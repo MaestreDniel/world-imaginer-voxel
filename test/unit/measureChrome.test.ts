@@ -1,12 +1,13 @@
 import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
 import { BENCH_SHOTS } from '../../src/ui/world/bench';
 import { parseWorldQuery } from '../../src/ui/world/query';
 import {
   ASSETS, benchLine, chromeArgs, drawnByProblem, endOfRunWarnings, ENTER_END_PATH, ENTER_NEW_WORLD_PATH, enterLine, enterOrder, enterPaths, enterSummary, flightLine, gpuMatches, launchEnv, machineTelemetry, MEASURE_LOAD_MAX, outputName,
-  newWorldLeg, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, routePath, shaderCacheOf, SHOTS, viewportProblem, watchPage, windowProblem, withTimeout, type EnterPair,
-  type MeasureArgs, type WindowBounds,
+  nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, routePath, shaderCacheOf, SHOTS, viewportProblem,
+  watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
 } from '../tools/measureChrome';
 
 const IRIS = 'ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)';
@@ -14,16 +15,16 @@ const RTX = 'ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/
 const SWIFTSHADER = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device …))';
 
 const args = (o: Partial<MeasureArgs>): MeasureArgs => ({
-  route: 'spike', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ...o,
+  route: 'spike', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, ...o,
 });
 
 describe('measureChrome: arguments (SP4a spec §9.5)', () => {
   test('the route, the GPU and 4 workers; --probe-only sets probeOnly', () => {
     expect(parseMeasureArgs(['--route', 'flight', '--gpu', 'rtx', '--workers', '4']))
-      .toEqual({ route: 'flight', gpu: 'rtx', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null });
+      .toEqual({ route: 'flight', gpu: 'rtx', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false });
     expect(parseMeasureArgs(['--route', 'spike', '--gpu', 'iris', '--probe-only']).probeOnly).toBe(true);
     expect(parseMeasureArgs(['--route', 'spike', '--gpu', 'iris', '--skip-build', '--renderer', 'mesh']))
-      .toEqual({ route: 'spike', gpu: 'iris', workers: null, skipBuild: true, renderer: 'mesh', probeOnly: false, shot: null });
+      .toEqual({ route: 'spike', gpu: 'iris', workers: null, skipBuild: true, renderer: 'mesh', probeOnly: false, shot: null, ozoneX11: false });
   });
 
   test('--gpu defaults to the gate machine, the Iris Xe', () => {
@@ -52,10 +53,10 @@ describe('measureChrome: arguments (SP4a spec §9.5)', () => {
 describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
   test('parseMeasureArgs([\'--route\', \'bench\', \'--workers\', \'4\'])', () => {
     expect(parseMeasureArgs(['--route', 'bench', '--workers', '4']))
-      .toEqual({ route: 'bench', gpu: 'iris', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null });
+      .toEqual({ route: 'bench', gpu: 'iris', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false });
     expect(parseMeasureArgs(['--route', 'bench', '--gpu', 'iris', '--probe-only']).probeOnly).toBe(true);
     expect(parseMeasureArgs(['--route', 'bench', '--shot', 'fly96', '--renderer', 'mesh']))
-      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: 'mesh', probeOnly: false, shot: 'fly96' });
+      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: 'mesh', probeOnly: false, shot: 'fly96', ozoneX11: false });
   });
 
   test('--shot fly96 is refused without --route bench and without --renderer; an unknown shot is refused', () => {
@@ -93,9 +94,9 @@ describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
     expect(routePath(args({ route: 'bench', workers: 4, renderer: 'mesh', shot: 'rd8' }))).toBe('/?bench=medium&workers=4&renderer=mesh&shot=rd8');
   });
 
-  test('every route writes to assets/sp7a since SP7a (SP7a spec §13.6, D36); SP4a\'s-SP6b\'s files stay where they are', () => {
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7a');
-    expect(ASSETS.endsWith('assets/sp7a')).toBe(true);
+  test('every route writes to assets/sp7b since SP7b (SP7b spec §1.3); SP4a\'s-SP7a\'s files stay where they are', () => {
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7b');
+    expect(ASSETS.endsWith('assets/sp7b')).toBe(true);
   });
 
   test('the bench summary line, read defensively', () => {
@@ -113,7 +114,7 @@ const loadOf = (revealMs: number, saved: boolean) => ({
 describe('measureChrome: the enter route (SP5b spec §6.2)', () => {
   test('`--route enter` parses; `--workers` and `--shot` refuse it', () => {
     expect(parseMeasureArgs(['--route', 'enter', '--gpu', 'rtx']))
-      .toEqual({ route: 'enter', gpu: 'rtx', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null });
+      .toEqual({ route: 'enter', gpu: 'rtx', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false });
     expect(parseMeasureArgs(['--route', 'enter']).gpu).toBe('iris');
     expect(() => parseMeasureArgs(['--route', 'enter', '--workers', '4'])).toThrow(/--workers 4 applies to --route flight or bench only/);
     expect(() => parseMeasureArgs(['--route', 'enter', '--shot', 'fly96', '--renderer', 'batch'])).toThrow(/--shot applies to --route bench only/);
@@ -145,10 +146,10 @@ describe('measureChrome: the enter route (SP5b spec §6.2)', () => {
     expect(enterSummary([], { gpu: 'iris', renderer: IRIS, shaderCache: 'cold', newWorldRevealMs: ms }).newWorldRevealMs).toBe(2345.5);
   });
 
-  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp7a/`', () => {
+  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp7b/`', () => {
     expect(outputName(args({ route: 'enter', gpu: 'iris' }))).toBe('enter-iris-chrome.json');
     expect(outputName(args({ route: 'enter', gpu: 'rtx' }))).toBe('enter-rtx-chrome.json');
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7a');
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7b');
   });
 
   test('`enterRatio` of pairs whose first is 10× slower is the median of the five kept pairs\' ratios (the first discarded)', () => {
@@ -384,7 +385,7 @@ describe('measureChrome: the window on the panel eDP-1 (ruling P59)', () => {
     expect(w.sets).toEqual([]);
   });
 
-  test('placeWindow moves a window fullscreen on HDMI-1-0 or maximized: normal, then (0, 0) 1920 × 1080, then fullscreen', async () => {
+  test('placeWindow moves a window fullscreen on HDMI-1 or maximized: normal, then (0, 0) 1920 × 1080, then fullscreen', async () => {
     for (const start of [FULL_HDMI, MAXIMIZED]) {
       // The window keeps its start bounds until the sequence's fullscreen step, then reads fullscreen at (0, 0).
       let placed = false;
@@ -417,7 +418,7 @@ describe('measureChrome: the window on the panel eDP-1 (ruling P59)', () => {
 describe('measureChrome: a shot\'s checks (final review GOV-8)', () => {
   const FULL_EDP = { left: 0, top: 0, width: 1920, height: 1080, windowState: 'fullscreen' } as const;
   const VIEWPORT = { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1 } as const;
-  const clean = { loadAvg1After: 0.4, window: FULL_EDP, viewport: VIEWPORT, consoleErrors: [] } as const;
+  const clean = { loadAvg1After: 0.4, window: FULL_EDP, viewport: VIEWPORT, consoleErrors: [], displayIntervalMs: 4.166, nativeWayland: false } as const;
 
   test('drawnByProblem: null only when exactly one canvas names the --renderer in data-renderer', () => {
     expect(drawnByProblem('batch', ['batch'])).toBeNull();
@@ -440,6 +441,79 @@ describe('measureChrome: a shot\'s checks (final review GOV-8)', () => {
     expect(small[0]).toMatch(/^at the end of the run the viewport is 1920x987@1.*; rerun this cell$/);
     expect(endOfRunWarnings({ ...clean, consoleErrors: ['exception: x', 'log: y'] }, 'cell'))
       .toEqual(['2 console error(s):\nexception: x\nlog: y']);
+  });
+});
+
+describe('measureChrome under Wayland: the pacing gate and the window check (SP7b spec §1.3)', () => {
+  const FULL_HDMI = { left: 1920, top: 0, width: 1920, height: 1080, windowState: 'fullscreen' } as const;
+  const VIEWPORT = { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1 } as const;
+  const WAYLAND_ENV = { WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0' } as const;
+  const intervals = (ms: number) => Array.from({ length: 240 }, () => ms);
+
+  test('the gate is 4.165 ± 0.05 ms (240 Hz on eDP-1)', () => {
+    expect(PACE_TARGET_MS).toBe(4.165);
+    expect(PACE_TOLERANCE_MS).toBe(0.05);
+  });
+
+  test('paceProblem: null for 240 intervals at 4.166; 4.10 and 4.23 are problems; 6.964 names HDMI-1; an empty list is a problem', () => {
+    expect(paceProblem(intervals(4.166))).toBeNull();
+    expect(paceProblem(intervals(4.10))).toMatch(/^the display interval is 4\.100 ms, not 4\.165 ± 0\.05 \(240 Hz eDP-1\)/);
+    expect(paceProblem(intervals(4.23))).toMatch(/4\.230 ms, not 4\.165 ± 0\.05/);
+    const hdmi = paceProblem(intervals(6.964));
+    expect(hdmi).toMatch(/6\.964 ms/);
+    expect(hdmi).toMatch(/≈ 6\.96 ms means HDMI-1/);
+    expect(paceProblem([])).not.toBeNull();
+    // The median decides: a few long frames (a GC, a compositor hiccup) do not fail a 240 Hz display.
+    expect(paceProblem([...intervals(4.166).slice(0, 230), ...Array.from({ length: 10 }, () => 8.333)])).toBeNull();
+  });
+
+  test('the pre-run probe: 240 requestAnimationFrame intervals after 60 warm-up frames', async () => {
+    expect([PACE_WARMUP_FRAMES, PACE_FRAMES]).toEqual([60, 240]);
+    // The page script on a fake display: the warm-up frames at 16.7 ms, then 4.1667 ms frames.
+    let t = 0;
+    let frames = 0;
+    const requestAnimationFrame = (cb: (now: number) => void) => {
+      t += frames++ <= PACE_WARMUP_FRAMES ? 16.7 : 4.1667;
+      queueMicrotask(() => cb(t));
+    };
+    const got = await (runInNewContext(PACE_PROBE, { requestAnimationFrame }) as Promise<number[]>);
+    expect(got).toHaveLength(240);
+    expect(got.every((ms) => Math.abs(ms - 4.1667) < 1e-9)).toBe(true);
+    expect(paceProblem(got)).toBeNull();
+  });
+
+  test('endOfRunWarnings: the run\'s own displayIntervalMs 6.96 warns; 4.166 and null (no interval in the result) do not', () => {
+    const clean = { loadAvg1After: 0.4, window: { left: 0, top: 0, width: 1920, height: 1080, windowState: 'fullscreen' }, viewport: VIEWPORT, consoleErrors: [], nativeWayland: false } as const;
+    expect(endOfRunWarnings({ ...clean, displayIntervalMs: 4.166 }, 'cell')).toEqual([]);
+    expect(endOfRunWarnings({ ...clean, displayIntervalMs: null }, 'cell')).toEqual([]);
+    const slow = endOfRunWarnings({ ...clean, displayIntervalMs: 6.96 }, 'cell');
+    expect(slow).toHaveLength(1);
+    expect(slow[0]).toMatch(/displayIntervalMs.*6\.960 ms.*HDMI-1.*; rerun this cell$/);
+  });
+
+  test('under a Wayland env without --ozone-platform x11 the window check is skipped (a window at 1920,0 passes); with it, or under X11, the old rule holds', () => {
+    const native = nativeWayland(WAYLAND_ENV, parseMeasureArgs(['--route', 'bench']));
+    expect(native).toBe(true);
+    expect(windowCheck(FULL_HDMI, native)).toBeNull();
+    const x11 = parseMeasureArgs(['--route', 'bench', '--ozone-platform', 'x11']);
+    expect(x11.ozoneX11).toBe(true);
+    expect(nativeWayland(WAYLAND_ENV, x11)).toBe(false);
+    expect(windowCheck(FULL_HDMI, nativeWayland(WAYLAND_ENV, x11))).toMatch(/fullscreen at 1920,0/);
+    expect(windowProblem(FULL_HDMI)).toMatch(/fullscreen at 1920,0/);
+    // An X11 session (no WAYLAND_DISPLAY, or an empty one) keeps the rule too.
+    expect(nativeWayland({ DISPLAY: ':0' }, parseMeasureArgs(['--route', 'bench']))).toBe(false);
+    expect(nativeWayland({ DISPLAY: ':0', WAYLAND_DISPLAY: '' }, parseMeasureArgs(['--route', 'bench']))).toBe(false);
+    // The end-of-run window warning follows the same rule.
+    const end = { loadAvg1After: 0.4, window: FULL_HDMI, viewport: VIEWPORT, consoleErrors: [], displayIntervalMs: 4.166 } as const;
+    expect(endOfRunWarnings({ ...end, nativeWayland: true }, 'cell')).toEqual([]);
+    expect(endOfRunWarnings({ ...end, nativeWayland: false }, 'cell')[0]).toMatch(/fullscreen at 1920,0/);
+  });
+
+  test('--ozone-platform x11 (the XWayland fallback) passes --ozone-platform=x11 to Chrome; it takes only x11', () => {
+    expect(chromeArgs(args({ ozoneX11: true }), '/tmp/wi10-x')).toContain('--ozone-platform=x11');
+    expect(chromeArgs(args({}), '/tmp/wi10-x').filter((f) => f.startsWith('--ozone-platform'))).toEqual([]);
+    expect(() => parseMeasureArgs(['--route', 'bench', '--ozone-platform', 'wayland'])).toThrow(/--ozone-platform takes only x11/);
+    expect(() => parseMeasureArgs(['--route', 'bench', '--ozone-platform'])).toThrow(/--ozone-platform needs a value/);
   });
 });
 

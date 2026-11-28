@@ -173,6 +173,8 @@ const ASSETS = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp4a/'
 const ASSETS_SP6A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp6a/', import.meta.url));
 const ASSETS_SP6B = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp6b/', import.meta.url));
 const ASSETS_SP7A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7a/', import.meta.url));
+/** SP7b's cells (SP7b spec §1.3): read beside the gated files by `othersDir` first; the gated reads move here in Task 29. */
+const ASSETS_SP7B = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7b/', import.meta.url));
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
 const GATED = 'flight-iris-chrome.json';
 const OTHERS = ['flight-iris-chrome-w4.json', 'flight-rtx-chrome.json', 'flight-iris-firefox.json', 'flight-rtx-firefox.json'] as const;
@@ -237,13 +239,14 @@ const BENCH_W4 = 'bench-iris-chrome-w4.json';
 const BENCH_OTHERS = ['bench-rtx-chrome.json', 'bench-iris-firefox.json', 'bench-rtx-firefox.json'] as const;
 
 /**
- * Where a recorded file beside the gated ones is read: `assets/sp7a/` when it was measured there (the w4 file, SP7a's
- * Firefox bench, SP7a Task 47), else `assets/sp6b/` (SP6b's Firefox bench, Task 52's), else `assets/sp6a/` (the RTX
- * Chrome files and SP6a's Firefox bench, not re-measured since SP6a, so their records stay in `.out/*.others.json`); null
- * when none holds it. The newest directory wins, so an older copy never shadows a file re-measured in SP7a. The w4 file
- * never falls back: it is gated from sp7a.
+ * Where a recorded file beside the gated ones is read: `assets/sp7b/` when it was measured there (SP7b spec §1.3), else
+ * `assets/sp7a/` (the w4 file, SP7a's Firefox bench, SP7a Task 47), else `assets/sp6b/` (SP6b's Firefox bench, Task
+ * 52's), else `assets/sp6a/` (the RTX Chrome files and SP6a's Firefox bench, not re-measured since SP6a, so their records
+ * stay in `.out/*.others.json`); null when none holds it. The newest directory wins, so an older copy never shadows a
+ * file re-measured later. The w4 file never falls back past sp7a: it is gated from there.
  */
 function othersDir(file: string): string | null {
+  if (existsSync(join(ASSETS_SP7B, file))) return ASSETS_SP7B;
   if (existsSync(join(ASSETS_SP7A, file))) return ASSETS_SP7A;
   if (file === BENCH_W4) return null;
   if (existsSync(join(ASSETS_SP6B, file))) return ASSETS_SP6B;
@@ -251,8 +254,8 @@ function othersDir(file: string): string | null {
   return null;
 }
 /** The `dir` field of an others record: which assets directory `othersDir` read it from. */
-function dirLabel(dir: string): 'assets/sp7a' | 'assets/sp6b' | 'assets/sp6a' {
-  return dir === ASSETS_SP7A ? 'assets/sp7a' : dir === ASSETS_SP6B ? 'assets/sp6b' : 'assets/sp6a';
+function dirLabel(dir: string): 'assets/sp7b' | 'assets/sp7a' | 'assets/sp6b' | 'assets/sp6a' {
+  return dir === ASSETS_SP7B ? 'assets/sp7b' : dir === ASSETS_SP7A ? 'assets/sp7a' : dir === ASSETS_SP6B ? 'assets/sp6b' : 'assets/sp6a';
 }
 /** SP4a's rule (spec §8.4): a snapped frame time above 33 ms counts; here, a structural frame's `stutterMs`. */
 const OVER_MS = 33;

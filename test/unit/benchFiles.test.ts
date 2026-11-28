@@ -9,6 +9,8 @@ const ASSETS_SP6A = new URL('../../docs/superpowers/specs/assets/sp6a/', import.
  * are not read, since a file present in both is read from sp7a.
  */
 const ASSETS_SP7A = new URL('../../docs/superpowers/specs/assets/sp7a/', import.meta.url);
+/** SP7b's cells (SP7b spec §1.3), where measureChrome writes since SP7b; the reads above move here in Task 29. */
+const ASSETS_SP7B = new URL('../../docs/superpowers/specs/assets/sp7b/', import.meta.url);
 const read = <T>(file: string, dir: URL = ASSETS_SP7A): T => JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as T;
 
 const FULL = { window: { width: 1920, height: 1080, windowState: 'fullscreen' }, viewport: { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1 } };

@@ -3,13 +3,13 @@
  * §8.7; SP5b spec §6.2; not in CI): drives the spike page (`?spike=batch`), the flight route (`?flight=sp4a`), the
  * streaming bench (`?bench=medium`: SP4c's live legs, SP5a's edit, SP5b's save, SP5c's paste, SP6a's cave and X-ray legs) or the
  * enter bench (`?bench=enter`, `runEnter`) in our own headful Chrome on a hardware GPU, reads the page's JSON over CDP
- * and writes it into `docs/superpowers/specs/assets/sp6b/` (every route since SP6b, D31; SP4a's-SP6a's files stay in
- * `assets/sp4a/` … `assets/sp6a/`). With `--shot` the bench freezes at a review shot's moment and the
+ * and writes it into `docs/superpowers/specs/assets/sp7b/` (every route since SP7b, SP7b spec §1.3; SP4a's-SP7a's files
+ * stay in `assets/sp4a/` … `assets/sp7a/`). With `--shot` the bench freezes at a review shot's moment and the
  * tool saves a 1920 × 1080 PNG there instead (§8.7, amended while planning: the shots need the GPU). A page cannot write
  * files, which is why this tool exists; the Firefox cells are the user's, by hand (the enter bench's `&auto=1` form).
  *
  * Run it with `npm run measure:chrome -- --route spike|flight|bench|enter [--gpu iris|rtx] [--workers 4]
- * [--renderer batch|mesh] [--shot <name>] [--skip-build] [--probe-only]`. In order:
+ * [--renderer batch|mesh] [--shot <name>] [--skip-build] [--probe-only] [--ozone-platform x11]`. In order:
  * 1. it refuses without DISPLAY or WAYLAND_DISPLAY: headful only, since headless rAF is not tied to the display;
  * 2. it refuses when the 1-minute load average is above MEASURE_LOAD_MAX, printing `uptime` (a quiet machine);
  * 3. it reads the PRIME profile (`prime-select query`, never with an argument) and passes the GPU choice to Chrome as
@@ -17,21 +17,28 @@
  *    (`chromeArgs`, ruling P60); the flight and the bench run on a cold driver shader cache (`shaderCacheOf`, rulings
  *    R11), recorded as the JSON's `shaderCache`;
  * 4. it builds (unless --skip-build), starts its own `vite preview` on a free port (never 5183) and its own headful
- *    Chrome, fullscreen at 1920 × 1080 @ 1, with a fresh temporary profile and no SwiftShader flag;
- * 5. it probes the WebGL renderer and refuses unless it names the expected GPU (`gpuMatches`); it makes sure the window is
- *    fullscreen on the panel eDP-1 at (0, 0) (`placeWindow`, ruling P59) and refuses otherwise (`windowProblem`), then
- *    refuses unless the viewport is exactly 1920 × 1080 @ 1 (ruling P7); --probe-only stops here with exit 0;
+ *    Chrome, fullscreen at 1920 × 1080 @ 1, with a fresh temporary profile and no SwiftShader flag; under the Wayland
+ *    session that Chrome is a native Wayland client, or an XWayland one with `--ozone-platform x11` (the fallback,
+ *    SP7b spec §1.3, recorded in the JSON's `ozonePlatform`);
+ * 5. it probes the WebGL renderer and refuses unless it names the expected GPU (`gpuMatches`); it asks for the window
+ *    fullscreen (`placeWindow`, ruling P59) and, except under native Wayland, refuses unless it is fullscreen on the
+ *    panel eDP-1 at (0, 0) (`windowCheck`: a native Wayland client cannot place its window, so the compositor ignores
+ *    CDP's left and top); it refuses unless the viewport is exactly 1920 × 1080 @ 1 (ruling P7); then it measures the
+ *    display's frame pacing in the page (`PACE_PROBE`) and refuses unless the median interval is 4.165 ± 0.05 ms, the
+ *    panel eDP-1 at 240 Hz (`paceProblem`, SP7b spec §1.3: the gate that proves the display); --probe-only stops here
+ *    with exit 0;
  * 6. it records the page's console errors (ruling P8), navigates, and polls the route's result every second (15 min);
  *    every CDP call is bounded, and the poll fails fast when Chrome exits or the tab crashes (`pollResult`, `watchPage`);
  *    the enter route instead loads its setup page, six (a)/(b) pairs (their legs in `enterOrder`'s alternating order),
  *    a new world created from the start screen (`newWorldLeg`) and its end page, each a fresh page load polled for its
  *    own result, recording each pair load's machine telemetry
  *    (`machineTelemetry`; `runEnter`), and summarises them (`enterSummary`);
- * 7. it adds who measured, the load averages, the Chrome version, the window (warning when it left eDP-1), the viewport
- *    and the console errors, writes the JSON pretty-printed and prints its path and summary (ruling P9); for a shot it
- *    polls `__wiBench.shotReady` instead, refuses unless the canvas's `data-renderer` is the `--renderer`, and writes
- *    `Page.captureScreenshot`'s PNG; both then warn on the same end-of-run checks (`endOfRunWarnings`: the load after,
- *    the window, the viewport, the console; final review GOV-8);
+ * 7. it adds who measured, the load averages, the Chrome version, the window (warning when it left eDP-1), the viewport,
+ *    the probe's display interval and the console errors, writes the JSON pretty-printed and prints its path and summary
+ *    (ruling P9); for a shot it polls `__wiBench.shotReady` instead, refuses unless the canvas's `data-renderer` is the
+ *    `--renderer`, and writes `Page.captureScreenshot`'s PNG; both then warn on the same end-of-run checks
+ *    (`endOfRunWarnings`: the load after, the window, the viewport, the run's own `displayIntervalMs`, the console;
+ *    final review GOV-8);
  * 8. it stops only its own Chrome and preview, then removes the profile.
  *
  * Tools run under plain Node (type stripping), so this file imports no `src/` module.
@@ -65,11 +72,22 @@ const WINDOW_READS = 8;
 /** The pause between two steps of the sequence, so the window manager applies each one before the next. */
 const WINDOW_STEP_MS = 300;
 /**
- * Where every route writes (SP7a spec §13.6, D36: SP7a's assets, every route re-measured there with the generated water,
- * L13 on dry cave air and the water segment LW; SP4a's-SP6b's files stay in `assets/sp4a/`, `assets/sp4b/`,
- * `assets/sp4c/`, `assets/sp5a/`, `assets/sp5b/`, `assets/sp5c/`, `assets/sp6a/` and `assets/sp6b/`).
+ * Where every route writes (SP7b spec §1.3: SP7b's assets, the OS cells of Ubuntu 26.04 and every SP7b cell; SP4a's-SP7a's
+ * files stay in `assets/sp4a/`, `assets/sp4b/`, `assets/sp4c/`, `assets/sp5a/`, `assets/sp5b/`, `assets/sp5c/`,
+ * `assets/sp6a/`, `assets/sp6b/` and `assets/sp7a/`).
  */
-export const ASSETS = 'docs/superpowers/specs/assets/sp7a';
+export const ASSETS = 'docs/superpowers/specs/assets/sp7b';
+
+/**
+ * The display's frame interval the cells are measured at (SP7b spec §1.3): the panel eDP-1 at 240 Hz, ± the tolerance.
+ * Under native Wayland the tool cannot place its window, so this pacing is the proof of the display (HDMI-1 runs at
+ * 143.6 Hz, about 6.96 ms).
+ */
+export const PACE_TARGET_MS = 4.165;
+export const PACE_TOLERANCE_MS = 0.05;
+/** The pre-run pacing probe (plan): this many requestAnimationFrame intervals, after PACE_WARMUP_FRAMES frames. */
+export const PACE_FRAMES = 240;
+export const PACE_WARMUP_FRAMES = 60;
 
 /**
  * The bench's review shots (SP4b spec §8.7; SP4c spec §8.7's `apply-before`, `apply-mid`, `apply-after`, `teleport`;
@@ -91,13 +109,16 @@ export interface MeasureArgs {
   readonly probeOnly: boolean;
   /** A review shot of the bench (SP4b spec §8.7), or null for the JSON. */
   readonly shot: Shot | null;
+  /** `--ozone-platform x11`: Chrome on XWayland, the fallback when native Wayland pacing is unstable (SP7b spec §1.3). */
+  readonly ozoneX11: boolean;
 }
 
 /**
  * The command line. `--route` is required; `--gpu` defaults to the gate machine's Iris Xe (spec §9.5 writes it as
  * optional). `--workers` takes only 4 and only on the flight and bench routes, the cells with a `-w4` file name.
  * `--shot` belongs to the bench and needs `--renderer`, whose name the shot's file carries. The enter route measures
- * the probe's renderer, as `G1.enter` reads it, so it takes no `--renderer`.
+ * the probe's renderer, as `G1.enter` reads it, so it takes no `--renderer`. `--ozone-platform` takes only x11 (native
+ * Wayland is Chrome's own choice under the Wayland session).
  */
 export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
   let route: MeasureArgs['route'] | null = null;
@@ -107,6 +128,7 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
   let renderer: MeasureArgs['renderer'] = null;
   let probeOnly = false;
   let shot: MeasureArgs['shot'] = null;
+  let ozoneX11 = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const value = (): string => {
@@ -135,6 +157,10 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
       const known = SHOTS.find((s) => s === v);
       if (known === undefined) throw new Error(`--shot must be one of ${SHOTS.join(', ')}, not ${v}`);
       shot = known;
+    } else if (a === '--ozone-platform') {
+      const v = value();
+      if (v !== 'x11') throw new Error(`--ozone-platform takes only x11 (native Wayland is the default), not ${v}`);
+      ozoneX11 = true;
     } else if (a === '--skip-build') skipBuild = true;
     else if (a === '--probe-only') probeOnly = true;
     else throw new Error(`unknown argument ${a}`);
@@ -144,7 +170,7 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
   if (shot !== null && route !== 'bench') throw new Error('--shot applies to --route bench only');
   if (shot !== null && renderer === null) throw new Error('--shot needs --renderer batch|mesh (the shot\'s file names the renderer)');
   if (renderer !== null && route === 'enter') throw new Error('--renderer does not apply to --route enter (the cell is the probe\'s renderer)');
-  return { route, gpu, workers, skipBuild, renderer, probeOnly, shot };
+  return { route, gpu, workers, skipBuild, renderer, probeOnly, shot, ozoneX11 };
 }
 
 /**
@@ -222,7 +248,8 @@ const RTX_ANGLE_VULKAN = ['--use-angle=vulkan', '--enable-features=Vulkan,Vulkan
 /**
  * The headful window's flags, added after startChrome's own (ruling P4; the `--user-data-dir` repeat is harmless and
  * keeps this list complete on its own). The environment carries the GPU choice (ruling P6); the RTX alone also gets
- * ANGLE's Vulkan backend (ruling P60), while the Iris Xe keeps ANGLE's default OpenGL backend.
+ * ANGLE's Vulkan backend (ruling P60), while the Iris Xe keeps ANGLE's default OpenGL backend. `--ozone-platform x11`
+ * runs Chrome on XWayland (SP7b spec §1.3's fallback).
  */
 export function chromeArgs(a: MeasureArgs, profileDir: string): string[] {
   return [
@@ -235,6 +262,7 @@ export function chromeArgs(a: MeasureArgs, profileDir: string): string[] {
     '--disable-backgrounding-occluded-windows',
     '--password-store=basic',
     ...(a.gpu === 'rtx' ? RTX_ANGLE_VULKAN : []),
+    ...(a.ozoneX11 ? ['--ozone-platform=x11'] : []),
   ];
 }
 
@@ -254,13 +282,44 @@ export interface WindowBounds {
 }
 
 /**
- * Null only for a fullscreen window at (0, 0), which is the panel eDP-1 (the primary output at +0+0; HDMI-1-0 sits at
- * +1920+0): the cells are measured there (ruling P59). Otherwise the bounds and the state. The viewport check alone
- * (ruling P7) cannot tell the panels apart: a window fullscreen on HDMI-1-0 is 1920 × 1080 @ 1 too, at 143.6 Hz.
+ * Null only for a fullscreen window at (0, 0), which is the panel eDP-1 when it is the primary output at +0+0 (HDMI-1
+ * then sits at +1920+0): the cells are measured there (ruling P59). Otherwise the bounds and the state. The viewport
+ * check alone (ruling P7) cannot tell the panels apart: a window fullscreen on HDMI-1 is 1920 × 1080 @ 1 too, at
+ * 143.6 Hz. An X11 (or XWayland) window's rule; under native Wayland `windowCheck` skips it.
  */
 export function windowProblem(b: WindowBounds): string | null {
   if (b.left === 0 && b.top === 0 && b.windowState === 'fullscreen') return null;
   return `the window is ${b.windowState ?? 'unknown'} at ${b.left ?? '?'},${b.top ?? '?'} (${b.width ?? '?'}x${b.height ?? '?'}), not fullscreen at 0,0 on eDP-1`;
+}
+
+/**
+ * Whether our Chrome runs as a native Wayland client (plan): the session has a `WAYLAND_DISPLAY` and the run did not ask
+ * for `--ozone-platform x11`. The compositor then ignores CDP's left and top, so the window's position proves nothing.
+ */
+export function nativeWayland(env: Readonly<Record<string, string | undefined>>, a: Pick<MeasureArgs, 'ozoneX11'>): boolean {
+  return (env['WAYLAND_DISPLAY'] ?? '') !== '' && !a.ozoneX11;
+}
+
+/**
+ * The window check of a run: `windowProblem` on X11 and XWayland; skipped (null) under native Wayland, where a fake
+ * (0, 0) would pass vacuously and the pacing gate (`paceProblem`) proves the display instead (SP7b spec §1.3).
+ */
+export function windowCheck(b: WindowBounds, wayland: boolean): string | null {
+  return wayland ? null : windowProblem(b);
+}
+
+/**
+ * Null when the median of the display's frame intervals lies in PACE_TARGET_MS ± PACE_TOLERANCE_MS (240 Hz on eDP-1),
+ * otherwise what is wrong (SP7b spec §1.3). The median, so a few long frames (a GC, a compositor hiccup) do not fail a
+ * 240 Hz display; an empty list (no frame drawn) is a problem.
+ */
+export function paceProblem(intervalsMs: readonly number[]): string | null {
+  const m = medianOf(intervalsMs.filter((v) => Number.isFinite(v)));
+  const want = `${PACE_TARGET_MS} ± ${PACE_TOLERANCE_MS} (240 Hz eDP-1)`;
+  if (m === null) return `no display interval was measured (no requestAnimationFrame interval), not ${want}`;
+  // A hair of slack, so 4.115 and 4.215 themselves pass despite binary rounding.
+  if (Math.abs(m - PACE_TARGET_MS) <= PACE_TOLERANCE_MS + 1e-9) return null;
+  return `the display interval is ${m.toFixed(3)} ms, not ${want}; ≈ 6.96 ms means HDMI-1`;
 }
 
 /**
@@ -277,19 +336,26 @@ export function drawnByProblem(expected: 'batch' | 'mesh', drawn: readonly strin
 
 /**
  * The end-of-run checks, the JSON cells' and the shots' alike (final review GOV-8): the load average after the run
- * above MEASURE_LOAD_MAX, the window no longer fullscreen on eDP-1, the viewport no longer 1920 × 1080 @ 1, and the
- * console's errors. Each is a warning: the output is written, and the warning says to rerun it.
+ * above MEASURE_LOAD_MAX, the window no longer fullscreen on eDP-1 (`windowCheck`: not under native Wayland), the
+ * viewport no longer 1920 × 1080 @ 1, the run's own `displayIntervalMs` (the page's median idle rAF interval; null where
+ * the result has none: a shot, the enter route) outside the pacing gate (SP7b spec §1.3), and the console's errors.
+ * Each is a warning: the output is written, and the warning says to rerun it.
  */
 export function endOfRunWarnings(
-  o: { readonly loadAvg1After: number; readonly window: WindowBounds; readonly viewport: Viewport; readonly consoleErrors: readonly string[] },
+  o: {
+    readonly loadAvg1After: number; readonly window: WindowBounds; readonly viewport: Viewport; readonly consoleErrors: readonly string[];
+    readonly displayIntervalMs: number | null; readonly nativeWayland: boolean;
+  },
   what: 'cell' | 'shot',
 ): string[] {
   const out: string[] = [];
   if (o.loadAvg1After > MEASURE_LOAD_MAX) out.push(`the load average rose to ${o.loadAvg1After.toFixed(2)} during the run; rerun this ${what} on a quiet machine`);
-  const movedAway = windowProblem(o.window);
+  const movedAway = windowCheck(o.window, o.nativeWayland);
   if (movedAway !== null) out.push(`at the end of the run ${movedAway}; rerun this ${what}`);
   const resized = viewportProblem(o.viewport);
   if (resized !== null) out.push(`at the end of the run ${resized}; rerun this ${what}`);
+  const paced = o.displayIntervalMs === null ? null : paceProblem([o.displayIntervalMs]);
+  if (paced !== null) out.push(`the run's own displayIntervalMs: ${paced}; rerun this ${what}`);
   if (o.consoleErrors.length > 0) out.push(`${o.consoleErrors.length} console error(s):\n${o.consoleErrors.join('\n')}`);
   return out;
 }
@@ -312,11 +378,12 @@ async function settledWindow(w: WindowControl, b: WindowBounds): Promise<WindowB
 
 /**
  * Makes sure the window is fullscreen on eDP-1 (ruling P59). `--window-position=0,0` and `--start-fullscreen` are
- * hints the window manager may ignore: it has left the window maximized (inner height 958), opened it on HDMI-1-0
+ * hints the window manager may ignore: it has left the window maximized (inner height 958), opened it on HDMI-1
  * (maximized, 993; or fullscreen, which the viewport check accepts). A window already placed is left alone, since the
  * sequence itself can leave a placed window normal. Otherwise: normal, then (0, 0) at 1920 × 1080, then fullscreen,
  * re-read until settled, at most `attempts` times. Returns the last bounds and how many sequences ran; the caller
- * refuses on `windowProblem`.
+ * refuses on `windowCheck`. Under native Wayland only the fullscreen request takes (the compositor ignores left and
+ * top), the caller skips the window check, and the pacing gate proves the display (SP7b spec §1.3).
  */
 export async function placeWindow(w: WindowControl, attempts = PLACE_ATTEMPTS): Promise<{ bounds: WindowBounds; attempts: number }> {
   let b = await settledWindow(w, await w.read());
@@ -572,6 +639,21 @@ const PROBE_RENDERER = `(() => {
   const ext = gl.getExtension('WEBGL_debug_renderer_info');
   return String(gl.getParameter(ext === null ? gl.RENDERER : ext.UNMASKED_RENDERER_WEBGL));
 })()`;
+/**
+ * The pre-run pacing probe (SP7b spec §1.3; plan): PACE_WARMUP_FRAMES + PACE_FRAMES requestAnimationFrame intervals in
+ * our page, the warm-up ones dropped, so `paceProblem` reads the display's interval before anything is measured.
+ */
+export const PACE_PROBE = `new Promise((resolve) => {
+  const out = [];
+  let last = null;
+  const step = (now) => {
+    if (last !== null) out.push(now - last);
+    last = now;
+    if (out.length >= ${PACE_WARMUP_FRAMES + PACE_FRAMES}) resolve(out.slice(${PACE_WARMUP_FRAMES}));
+    else requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+})`;
 const READ_VIEWPORT = '({ innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio })';
 const RESULT_GLOBAL: Readonly<Record<Exclude<MeasureArgs['route'], 'enter'>, string>> = { spike: '__wiSpike', flight: '__wiFlight', bench: '__wiBench' };
 const readResult = (a: MeasureArgs & { route: Exclude<MeasureArgs['route'], 'enter'> }) => `(() => {
@@ -829,6 +911,8 @@ async function main(argv: readonly string[]): Promise<number> {
     console.error(`refused: the 1-minute load average ${loadAvg1Before.toFixed(2)} is above ${MEASURE_LOAD_MAX}; keep the machine quiet\n${uptimeText()}`);
     return 2;
   }
+  const wayland = nativeWayland(process.env, a);
+  const ozonePlatform = wayland ? 'wayland' : 'x11';
   const prime = primeProfile();
   const shaderCache = shaderCacheOf(a);
   const env = launchEnv(a.gpu, prime, shaderCache);
@@ -862,7 +946,7 @@ async function main(argv: readonly string[]): Promise<number> {
     profile = mkdtempSync(join(tmpdir(), 'wi10-measure-chrome-'));
     chrome = await startChrome({ headless: false, profileDir: profile, args: chromeArgs(a, profile), env });
     const envText = Object.keys(env).length === 0 ? 'no extra environment' : Object.entries(env).map(([k, v]) => `${k}=${v}`).join(' ');
-    console.log(`headful Chrome (pid ${chrome.proc.pid}) with DevTools on port ${chrome.port}, profile ${profile}, PRIME ${prime ?? 'unknown'}, ${shaderCache} shader cache, ${envText}`);
+    console.log(`headful Chrome (pid ${chrome.proc.pid}) with DevTools on port ${chrome.port}, profile ${profile}, PRIME ${prime ?? 'unknown'}, ${shaderCache} shader cache, ${envText}, ${wayland ? 'native Wayland' : a.ozoneX11 ? 'XWayland (--ozone-platform=x11)' : 'X11'}`);
     const version = await (await fetch(`http://127.0.0.1:${chrome.port}/json/version`)).json() as { Browser?: string };
     const chromeVersion = version.Browser ?? 'unknown';
     const targets = await (await fetch(`http://127.0.0.1:${chrome.port}/json/list`)).json() as Array<{ type: string; id: string; webSocketDebuggerUrl: string }>;
@@ -901,7 +985,8 @@ async function main(argv: readonly string[]): Promise<number> {
     const { bounds: placed, attempts } = await placeWindow(win);
     const how = attempts === 0 ? 'as opened' : `after ${attempts} placement attempt${attempts === 1 ? '' : 's'}`;
     console.log(`window: ${placed.windowState ?? 'unknown'} at ${placed.left ?? '?'},${placed.top ?? '?'} ${placed.width ?? '?'}x${placed.height ?? '?'}, ${how}`);
-    const misplaced = windowProblem(placed);
+    if (wayland) console.log('window check skipped: native Wayland ignores CDP\'s left and top; the pacing gate proves the display');
+    const misplaced = windowCheck(placed, wayland);
     if (misplaced !== null) {
       console.error(`refused: ${misplaced}, ${how}`);
       return 1;
@@ -911,6 +996,16 @@ async function main(argv: readonly string[]): Promise<number> {
     const problem = viewportProblem(vp);
     if (problem !== null) {
       console.error(`refused: ${problem}`);
+      return 1;
+    }
+    const paceIntervals = await evaluate<number[]>(cdp, PACE_PROBE);
+    const paceProbeMs = medianOf(paceIntervals);
+    const sorted = [...paceIntervals].sort((x, y) => x - y);
+    const pct = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]?.toFixed(3) ?? 'n/a';
+    console.log(`display interval: median ${paceProbeMs === null ? 'n/a' : paceProbeMs.toFixed(3)} ms over ${paceIntervals.length} rAF intervals (p5 ${pct(0.05)}, p95 ${pct(0.95)})`);
+    const unpaced = paceProblem(paceIntervals);
+    if (unpaced !== null) {
+      console.error(`refused: ${unpaced}; make eDP-1 the display the window opens on (the user's action)`);
       return 1;
     }
     if (a.probeOnly) return 0;
@@ -929,14 +1024,15 @@ async function main(argv: readonly string[]): Promise<number> {
       const result = {
         ...enterSummary(run.pairs, { gpu: a.gpu, renderer, shaderCache, newWorldRevealMs: run.newWorldRevealMs }),
         loads: run.loads,
-        measuredBy: 'measureChrome', loadAvg1Before, loadAvg1After, chromeVersion, window: windowBounds, viewport, consoleErrors: [...consoleErrors],
+        measuredBy: 'measureChrome', loadAvg1Before, loadAvg1After, chromeVersion, ozonePlatform, paceProbeMs, window: windowBounds, viewport,
+        consoleErrors: [...consoleErrors],
       };
       const file = join(ROOT, ASSETS, outputName(a));
       mkdirSync(join(ROOT, ASSETS), { recursive: true });
       writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
       console.log(`wrote ${file}`);
       console.log(enterLine(result));
-      for (const w of endOfRunWarnings({ loadAvg1After, window: windowBounds, viewport, consoleErrors }, 'cell')) console.warn(`WARNING: ${w}`);
+      for (const w of endOfRunWarnings({ loadAvg1After, window: windowBounds, viewport, consoleErrors, displayIntervalMs: null, nativeWayland: wayland }, 'cell')) console.warn(`WARNING: ${w}`);
       return 0;
     }
     const route = a.route;
@@ -967,6 +1063,7 @@ async function main(argv: readonly string[]): Promise<number> {
       console.log(`wrote ${file}`);
       const warnings = endOfRunWarnings({
         loadAvg1After: loadavg()[0]!, window: await win.read(), viewport: await evaluate<Viewport>(cdp, READ_VIEWPORT), consoleErrors,
+        displayIntervalMs: null, nativeWayland: wayland,
       }, 'shot');
       for (const w of warnings) console.warn(`WARNING: ${w}`);
       return 0;
@@ -985,8 +1082,8 @@ async function main(argv: readonly string[]): Promise<number> {
     const windowBounds = await win.read();
     const result: Record<string, unknown> = {
       ...(JSON.parse(text) as Record<string, unknown>),
-      measuredBy: 'measureChrome', loadAvg1Before, loadAvg1After, chromeVersion, shaderCache, window: windowBounds, viewport,
-      consoleErrors: [...consoleErrors],
+      measuredBy: 'measureChrome', loadAvg1Before, loadAvg1After, chromeVersion, shaderCache, ozonePlatform, paceProbeMs, window: windowBounds,
+      viewport, consoleErrors: [...consoleErrors],
     };
     mkdirSync(join(ROOT, ASSETS), { recursive: true });
     writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
@@ -994,7 +1091,8 @@ async function main(argv: readonly string[]): Promise<number> {
     if (a.route === 'spike') console.log(`verdict: ${JSON.stringify(result['verdict'] ?? null)}`);
     else if (a.route === 'bench') console.log(benchLine(result));
     else console.log(flightLine(result));
-    for (const w of endOfRunWarnings({ loadAvg1After, window: windowBounds, viewport, consoleErrors }, 'cell')) console.warn(`WARNING: ${w}`);
+    const displayIntervalMs = numberAt(result, ['displayIntervalMs']) ?? null;
+    for (const w of endOfRunWarnings({ loadAvg1After, window: windowBounds, viewport, consoleErrors, displayIntervalMs, nativeWayland: wayland }, 'cell')) console.warn(`WARNING: ${w}`);
     return 0;
   } finally {
     process.off('SIGINT', onSignal);
