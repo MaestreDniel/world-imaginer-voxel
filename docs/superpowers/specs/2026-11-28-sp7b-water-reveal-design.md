@@ -849,6 +849,31 @@ Ids: O1-O50 are recon-obligations §1's rows; B1-B14 are critic §B's gaps; V1-V
 | brief | baselines after Ubuntu 26.04 (the bench; the Chrome and Firefox cells) | §1, D27; the Firefox cell §1.4 |
 | brief | "Waterfalls visible but not everywhere"; "abrupt cuts" | unchanged generation (SP7a's gates stand); the reveal ends in the generated state (F4) |
 
+## Exit evidence
+
+(Filled during and at the exit: the machine checks on Ubuntu 26.04.1 and the healthy EC readings; the Node bench re-recorded; `measureChrome` under Wayland and its mode; the OS baseline cells of f267c5f and the user's Firefox run; CI's measured runs and job tables; F4's parts; the R5 checkpoint; the bench rows and LR; every Chrome cell on SP7b's code against its gate and its OS cell; the review links and shot sequences; the cut line and D31's outcome; the full-tier run; the exit's CI runs.)
+
+### The machine on Ubuntu 26.04.1 (Task 2)
+
+§1.1's checks, read-only, in its order, on 2026-11-28 at 18:18-18:22 (CET) on the branch at 3b03ab7: nothing was installed, enabled, switched or configured; the only processes started were the check's own busy threads (`node -e 'for(;;);'`), each stopped by its recorded PID after 16 s. Session: GNOME on Wayland (`loginctl`: `Type=wayland`, seat0, `LockedHint=no`; `WAYLAND_DISPLAY=wayland-0`, XWayland on `DISPLAY=:0`).
+
+| check | expected | reading |
+|---|---|---|
+| third-party apt sources | Chrome's and NVIDIA's still present after the release upgrade | `grep -rl 'dl.google.com\|nvidia' /etc/apt/sources.list.d/` → `google-chrome.sources` only; it is present but carries `Enabled: no` (disabled by the release upgrade), so `apt-cache policy google-chrome-stable` lists only the installed 158.0.8127.88-1 from `/var/lib/dpkg/status` (priority 100), no repository candidate. No NVIDIA source exists: the driver is Ubuntu's own `nvidia-driver-595-open` 595.99.02-0ubuntu0.26.04.1 (`resolute-updates/restricted`). Left as found (read-only); Chrome stays at 158.0.8127.88 until the source is re-enabled, which keeps every SP7b Chrome cell on one version |
+| `free -m` | ≥ 6,000 MB available; total 15,197 MB | total 15,197 MB, 10,558 MB available (swap 4,095 MB, 51 used); `MemTotal` 15,561,976 kB |
+| the kdump reservation | `crashkernel` 512 MB | `crashkernel=2G-4G:320M,4G-32G:512M,32G-64G:1024M,64G-128G:2048M,128G-:4096M`; `/sys/kernel/kexec_crash_size` 536,870,912 B (512 MB) |
+| `/sys/class/power_supply/ADP1/online` | 1 | 1 (read before each EC pass too) |
+| `prime-select query` | on-demand | on-demand |
+| displays (`gdbus` Mutter `GetCurrentState`, read only) | eDP-1 at 240.001 Hz; HDMI-1 at 143.6 Hz, primary | eDP-1 (SHP LQ156M1JW03) 1920 × 1080 @ 240.001 Hz (240.0008), logical (0, 0), scale 1.0, **not primary**; HDMI-1 (AUS VG249Q1R) 1920 × 1080 @ 143.600 Hz (143.5998), logical (1920, 0), scale 1.0, **primary**; layout mode 1 (logical) |
+| 1-minute load | < 1 | 0.30 (`/proc/loadavg` 0.30 1.25 3.05; 0.23 right before the first EC pass) |
+| versions | kernel 7.0.0-44, Node 24.21, Chrome 158, Firefox 161, NVIDIA 595.99.02 | `uname -r` 7.0.0-44-generic; `node -v` v24.21.0; Google Chrome 158.0.8127.88; Mozilla Firefox 161.0; `nvidia-smi` driver 595.99.02 |
+| the EC check, 6 threads (top-6 mean at 5 / 10 / 14 s) | no cap: not falling to 1.6-1.8 GHz | pass 1 (18:19:35): 4.084 / 4.100 / 4.100 GHz at 65 / 68 / 70 °C; pass 2 (18:20:50): 4.100 / 4.100 / 4.100 GHz at 68 / 70 / 71 °C |
+| the EC check, 20 threads (top-20 mean at 5 / 10 / 14 s) | no cap: not near 1.3 GHz below 70 °C | pass 1 (18:19:55): 3.595 / 3.780 / 2.896 GHz at 78 / 79 / 60 °C (the 5 s sample's slowest core 0.400 GHz, a thread still being scheduled; 3.30-4.10 at 10 s, 2.60-3.10 at 14 s); pass 2 (18:21:27): 3.780 / 3.780 / 2.833 GHz at 75 / 79 / 60 °C (2.60-3.00 at 14 s) |
+
+`x86_pkg_temp` is the package temperature (the hottest zone of the six read the same within 2 °C); `package_throttle_count` stayed at 1,030 through all four passes; the governor `powersave` (intel_pstate), the platform profile `performance`. No cap's signs (§1.1): the 6-thread mean held 4.1 GHz for the whole 16 s, and the 20 threads ran at PL2 (3.6-3.8 GHz) for about 10 s and were leaving it for PL1 at 14 s (2.8-2.9 GHz at 60 °C), as after the 2026-11-16 reset (the global notes: 3.5-3.7 GHz briefly, then PL1).
+
+**The healthy readings on 26.04.1, the reference for every later EC check in SP7b** (rulings P1): **6 threads 4.10 GHz (top-6 mean) at 68-71 °C; 20 threads 3.6-3.8 GHz to 10 s, then 2.8-2.9 GHz at 14 s at 60 °C (top-20 mean)**. Beside them: rulings R6's 2026-11-28 figures after the user's EC reset (the controller's check at 00:03: 6 threads 4.10 GHz, 20 threads 2.32-2.37 GHz at 60 °C) and 24.04's (2026-11-24: 6 threads 2.9-3.1 GHz at about 70 °C, 20 threads 2.2-2.3 GHz at 62-64 °C). The 6-thread figure agrees with R6's; the 20-thread 14 s sample sits above R6's, the package not yet settled at PL1 when it is taken (the 16 s window ends inside the PL2-to-PL1 descent), so a later 20-thread 14 s reading between about 2.2 and 2.9 GHz at about 60 °C is healthy too. A cap is still read by §1.1's signs alone (20 threads near 1.3 GHz below 70 °C, 6 threads falling to 1.6-1.8 GHz, or AC offline); a later 6-thread mean well below 4.1 GHz below 70 °C without those signs goes to the controller with its readings (rulings P1).
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)
