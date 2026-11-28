@@ -874,6 +874,79 @@ Ids: O1-O50 are recon-obligations §1's rows; B1-B14 are critic §B's gaps; V1-V
 
 **The healthy readings on 26.04.1, the reference for every later EC check in SP7b** (rulings P1): **6 threads 4.10 GHz (top-6 mean) at 68-71 °C; 20 threads 3.6-3.8 GHz to 10 s, then 2.8-2.9 GHz at 14 s at 60 °C (top-20 mean)**. Beside them: rulings R6's 2026-11-28 figures after the user's EC reset (the controller's check at 00:03: 6 threads 4.10 GHz, 20 threads 2.32-2.37 GHz at 60 °C) and 24.04's (2026-11-24: 6 threads 2.9-3.1 GHz at about 70 °C, 20 threads 2.2-2.3 GHz at 62-64 °C). The 6-thread figure agrees with R6's; the 20-thread 14 s sample sits above R6's, the package not yet settled at PL1 when it is taken (the 16 s window ends inside the PL2-to-PL1 descent), so a later 20-thread 14 s reading between about 2.2 and 2.9 GHz at about 60 °C is healthy too. A cap is still read by §1.1's signs alone (20 threads near 1.3 GHz below 70 °C, 6 threads falling to 1.6-1.8 GHz, or AC offline); a later 6-thread mean well below 4.1 GHz below 70 °C without those signs goes to the controller with its readings (rulings P1).
 
+### The bench after the upgrade (Task 3)
+
+§1.2's protocol on 2026-11-28 at 18:40-19:18 (CET) on the branch at f6b3085, no code changed. Every command ran as `flock .superpowers/sdd/heavy.lock systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=512M npm run bench|bench:record`, each right after its own EC check (6 then 20 own busy threads, 16 s each, sampled at 5, 10 and 14 s while busy, stopped by their PIDs), with `free -m` ≥ 6,000 MB available (10,596-11,966 MB) and, except the first drift run, the 1-minute load ≤ 1.5 (0.87-0.95 at each start). Each run took 143.7-145.2 s inside vitest.
+
+**EC checks** (top-N mean at 5 / 10 / 14 s; AC online read 1 before each): no cap's signs on any of the six (§1.1, rulings P1).
+
+| before | 6 threads | 20 threads |
+|---|---|---|
+| the drift run (18:40) | 4.080 / 4.100 / 4.100 GHz at 67 / 71 / 71 °C | 3.780 / 3.780 / 2.891 GHz at 78 / 81 / 60 °C |
+| the record (18:44) | 4.094 / 4.071 / 4.075 GHz at 68 / 70 / 70 °C | 3.780 / 2.892 / 2.892 GHz at 78 / 58 / 58 °C |
+| gated run 1 (18:54) | 4.100 / 4.100 / 4.090 GHz at 67 / 68 / 68 °C | 3.780 / 3.780 / 2.900 GHz at 77 / 79 / 59 °C |
+| gated run 2 (18:59) | 4.091 / 4.100 / 4.100 GHz at 67 / 67 / 70 °C | 2.900 / 2.869 / 2.888 GHz at 57 / 57 / 57 °C |
+| gated run 3 (19:04) | 4.100 / 4.100 / 4.081 GHz at 68 / 68 / 70 °C | 2.900 / 2.893 / 2.900 GHz at 56 / 56 / 56 °C |
+| the drift run repeated (19:12) | 4.092 / 4.090 / 4.099 GHz at 70 / 68 / 68 °C | 3.776 / 3.766 / 2.894 GHz at 75 / 77 / 57 °C |
+
+The 6-thread mean held Task 2's 4.10 GHz every time; the 20 threads ran at PL2 (3.78 GHz) for 5-10 s or, when the previous bench had just spent the package's PL2 budget (runs 2 and 3), at PL1 from the start, 2.87-2.90 GHz at 56-60 °C: inside Task 2's healthy 2.2-2.9 GHz at about 60 °C. `package_throttle_count` did not move during any EC check (2,076, 2,351, 2,646, 3,244, 3,646, 3,937 before each), and rose only during the bench runs themselves (the power limits under a whole-core load, not the EC cap).
+
+**1. The drift** (`npm run bench` against the 2026-11-27 baselines; evidence, not a gate). The first run (18:41) was started right after its EC check, before the 1-minute load had fallen back to ≤ 1.5; it passed every gate against the 2026-11-27 baselines (rows −5.9 % `paste.max` to +7.6 % `map.tile.b256.relief`, kill criterion 0.849), and it is kept only as a cross-check. The drift of record is the repeat at 19:15 under every condition (load 0.87), after the record and on the same code: its rows' ratios, which the bench prints whatever baseline it gates against, are compared below with the 2026-11-27 record (the table's "drift run" column). The calibration kernel read 0.636 ns per evaluation in both, the same as the 2026-11-27 record, so the clock did not move with the upgrade; the rows moved between −7.7 % (`paste.max`) and +5.3 % (`caveBiome.column`), far inside the +30 % ratio gate; the kill criterion read 0.826 (baseline 0.844; gate 1.6). Its absolute gates (reading against gate): P1 column p50 0.341 / p95 (through p99) 0.472 ms (0.7 / 1.2); `terrain.real` 10.065 / 15.366 (13 / 20); `aquifer.column` 0.297 / 0.998 (1.0 / 2.5); `slice.vertical128` p50 117.193 (300); `slice.partWorst` 63.409 (250); `session.commitMaxTree` 3.404 (4); `terrain.islands` 11.407 / 18.550 (14.5 / 26.5); `light.column` 3.157 / 4.828 and `light.column.lava` 3.541 / 4.051 (4 / 8); `mesh.section` 0.336 / 0.786 (1.0 / 2.5); `relight.edit` p99 0.487 (3); `persist.flush` p99 0.795 (2); `paste.max` p99 140.116 (800); `paste.maxLit` p99 235.680 (1,600); `slice.caves128` 245.823 (300); `slice.biome3d128` 240.146 (300). Gated against the new record it also passed (a fourth consecutive pass).
+
+**2. The record** (`npm run bench:record`): no absolute gate failed, so it wrote `test/baselines.json`: `date` 2026-11-27 → 2026-11-28, `killRatio` 0.844 → 0.846, and the 45 kernels; `machine` (12th Gen Intel(R) Core(TM) i7-12700H) and `node` (v24.21.0) unchanged. Its absolutes: P1 column 0.355 / 0.543 ms; `terrain.real` 10.078 / 15.563; `aquifer.column` 0.303 / 1.018; `terrain.islands` 11.260 / 18.060; `light.column` 3.135 / 4.762; `light.column.lava` 3.567 / 4.065; `mesh.section` 0.341 / 0.818; `relight.edit` p99 0.475; `persist.flush` p99 0.799; `paste.max` p99 150.614; `paste.maxLit` p99 245.117; `slice.caves128` 250.744; `slice.biome3d128` 241.851. `density.corner`'s ×1.089 (S7a:1830) resets with it: recorded at 3,620.003 (2026-11-27: 3,885.241).
+
+**3. Three passes**: gated `npm run bench` runs 1, 2 and 3 passed in a row (3 of 3; rulings R22's protocol), each against the new record. The largest rise over the record per run: `density.corner` +8.9 % (run 1), `decorate.column` +4.3 % (run 2), `map.tile.b256.relief` +4.3 % (run 3); the kill criterion 0.829 / 0.847 / 0.846. Their absolutes, runs 1 / 2 / 3: P1 column p50 0.341 / 0.340 / 0.351, p99 0.490 / 0.480 / 0.490 ms; `terrain.real` p50 10.177 / 10.038 / 10.029, p99 15.760 / 15.719 / 15.533; `aquifer.column` p99 1.004 / 1.039 / 1.007; `terrain.islands` p99 17.893 / 18.200 / 18.606; `light.column.lava` p50 3.517 / 3.529 / 3.586; `mesh.section` p50 0.330 / 0.334 / 0.339, p99 0.767 / 0.779 / 0.770; `session.commitMaxTree` p50 3.302 / 3.299 / 3.356; `slice.caves128` 243.508 / 243.777 / 250.403; `paste.maxLit` p99 243.800 / 244.590 / 238.779.
+
+Every row's ratio (`calibration.fmix32` = 1; the gate is +30 % over the recorded ratio):
+
+| row | ratio 2026-11-27 | drift run | change | recorded 2026-11-28 | gated 1 / 2 / 3 vs the record |
+|---|---|---|---|---|---|
+| `calibration.fmix32` | 1 | 1 | +0.0 % | 1 | +0.0 % / +0.0 % / +0.0 % |
+| `lattice3.slice` | 35.069 | 35.136 | +0.2 % | 35.034 | −0.7 % / +0.2 % / +0.2 % |
+| `perm512.slice` | 43.097 | 42.527 | −1.3 % | 43.114 | −1.2 % / −0.5 % / −0.5 % |
+| `lattice3.random` | 35.521 | 35.987 | +1.3 % | 35.634 | +0.3 % / −0.3 % / −0.2 % |
+| `perm512.random` | 42.108 | 43.693 | +3.8 % | 42.14 | +2.3 % / −0.4 % / −0.2 % |
+| `normal.z2.climateC` | 500.475 | 498.057 | −0.5 % | 499.797 | +1.0 % / +0.1 % / −0.3 % |
+| `normal.z3.density3d` | 339.876 | 339.933 | +0.0 % | 347.296 | −1.7 % / −1.3 % / +1.1 % |
+| `spline.offset` | 70.323 | 69.94 | −0.5 % | 70.255 | +0.0 % / −0.3 % / +0.1 % |
+| `spline.mix3` | 136.411 | 136.561 | +0.1 % | 136.447 | +0.3 % / −0.0 % / +0.0 % |
+| `detErf` | 4.901 | 4.903 | +0.0 % | 4.897 | +0.1 % / +0.2 % / +0.2 % |
+| `stageHashes.genKey` | 829444.565 | 829141.661 | −0.0 % | 834255.368 | −0.0 % / −1.0 % / −0.1 % |
+| `column.point` | 24461.45 | 24014.23 | −1.8 % | 27041.911 | −1.5 % / −8.0 % / −5.9 % |
+| `column.sample` | 542042.047 | 535408.519 | −1.2 % | 557035.618 | −3.8 % / −4.1 % / −1.1 % |
+| `map.tile.b64.biome` | 487706605.336 | 488798369.842 | +0.2 % | 497330479.574 | −0.7 % / +0.2 % / +2.0 % |
+| `map.tile.b16.relief` | 473784548.994 | 473918788.049 | +0.0 % | 483087382.928 | −0.9 % / −0.2 % / +1.9 % |
+| `worker.configure` | 5686026.847 | 5713881.538 | +0.5 % | 5732699.478 | −0.9 % / +0.0 % / −0.5 % |
+| `map.tile.b256.biome` | 77432393.849 | 79584945.625 | +2.8 % | 80451749.862 | +4.4 % / −3.0 % / +1.5 % |
+| `map.tile.b256.relief` | 80563628.01 | 80084249.163 | −0.6 % | 81477715.882 | −1.6 % / +0.7 % / +4.3 % |
+| `store.alloc` | 244.13 | 244.201 | +0.0 % | 246.321 | −0.5 % / +0.0 % / −0.1 % |
+| `density.corner` | 3885.241 | 3935.759 | +1.3 % | 3620.003 | +8.9 % / +3.9 % / +1.2 % |
+| `density.cornerInlined` | 1293.364 | 1295.772 | +0.2 % | 1290.303 | −1.1 % / −0.4 % / +2.2 % |
+| `terrain.real` | 15622927.561 | 15804572.616 | +1.2 % | 15812462.45 | +1.1 % / −0.3 % / −0.3 % |
+| `aquifer.column` | 466034.301 | 466744.693 | +0.2 % | 476210.258 | −0.5 % / +0.1 % / −3.0 % |
+| `caveBiome.column` | 406898.133 | 428447.877 | +5.3 % | 414362.571 | −2.8 % / −1.3 % / +0.2 % |
+| `surface.column` | 2204565.206 | 2211316.142 | +0.3 % | 2258953.416 | −2.8 % / −2.8 % / −3.8 % |
+| `slice.vertical128` | 184219910.105 | 183882089.429 | −0.2 % | 182804783.056 | −0.1 % / +0.0 % / +0.7 % |
+| `slice.horizontal128` | 1509607812.044 | 1507097776.941 | −0.2 % | 1508062422.164 | −0.1 % / −0.6 % / +0.3 % |
+| `slice.partWorst` | 103524019.279 | 99567803.935 | −3.8 % | 103675702.293 | −3.2 % / −2.1 % / −1.3 % |
+| `session.commitMaxTree` | 5185543.855 | 5343736.251 | +3.1 % | 5248669.057 | −1.2 % / −1.3 % / +0.4 % |
+| `terrain.islands` | 17603465.998 | 17898170.596 | +1.7 % | 17681022.681 | −1.6 % / +0.2 % / −0.5 % |
+| `light.column` | 4999060.372 | 4953749.488 | −0.9 % | 4922556.795 | +0.9 % / −0.9 % / +0.3 % |
+| `light.column.lava` | 5545349.621 | 5560422.461 | +0.3 % | 5599962.821 | −1.3 % / −1.0 % / +0.5 % |
+| `decorate.column` | 1851482.34 | 1805143.067 | −2.5 % | 1813490.653 | +0.9 % / +4.3 % / +0.1 % |
+| `mesh.section` | 521935.531 | 527384.917 | +1.0 % | 536186.503 | −3.5 % / −2.2 % / −0.6 % |
+| `relight.edit` | 38752.528 | 38383.421 | −1.0 % | 37406.522 | +2.6 % / +3.1 % / +2.2 % |
+| `persist.flush` | 1153649.864 | 1151615.632 | −0.2 % | 1155963.389 | +0.3 % / −0.1 % / −0.4 % |
+| `paste.max` | 231628838.117 | 213865068.759 | −7.7 % | 226677852.619 | +0.8 % / +1.0 % / −3.7 % |
+| `paste.maxLit` | 387035465.62 | 363632199.666 | −6.0 % | 376034216.152 | −0.9 % / +0.2 % / −0.8 % |
+| `terrain.caves.warm` | 14666462.503 | 14813141.202 | +1.0 % | 14813991.723 | −2.1 % / +0.9 % / −1.3 % |
+| `carver.paths` | 39176.74 | 39937.767 | +1.9 % | 39711.411 | −1.5 % / +0.4 % / −1.6 % |
+| `mesh.xray` | 118805.207 | 118236.558 | −0.5 % | 118663.876 | −0.0 % / +0.0 % / +0.0 % |
+| `slice.caves128` | 387000915.931 | 386003255.837 | −0.3 % | 393730686.531 | −2.8 % / −2.7 % / −0.1 % |
+| `slice.biome3d128` | 371501810.587 | 377089794.543 | +1.5 % | 379840385.99 | −3.4 % / −3.2 % / −0.9 % |
+| `cull.walk.rd12` | 548869.496 | 545690.952 | −0.6 % | 555910.847 | −1.6 % / −1.6 % / −1.7 % |
+| `cull.walk.rd16` | 1003131.214 | 1005423.089 | +0.2 % | 1002713.052 | +0.2 % / −0.1 % / +0.3 % |
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)
