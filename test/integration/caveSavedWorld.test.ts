@@ -20,7 +20,7 @@
  * `test/fixtures/gv9-surface-trees.json`) whose diff digs three voxels of a cave that today's aquifer floods (air with
  * fluid 0 at three tagged voxels stacked on the cave's floor voxel, each where today's `fluidAt` is water) and places
  * stone at that floor voxel, opens with today's surface tree and the older-generator flag; the dug voxels stay a dry
- * pocket (no sim until SP7b) with the water around them as D generated it (`WATER_SOURCE`, or the settled byte where
+ * pocket (no sim until SP7c) with the water around them as D generated it (`WATER_SOURCE`, or the settled byte where
  * the generated-fluid layer holds the section); the stone keeps its state and its column's cave byte; a `revert` of a
  * dug voxel writes the generated value (`store.generated`), removes its entry, and reads the same after a reload; and
  * `meshFluid` draws the water's faces toward the pocket.
@@ -466,7 +466,7 @@ test('a GV9 world with edits in a cave that now floods opens with the water: tod
       const mask = p.store.table.ints[p.store.table.find(cx, cz) + REC_GEN_FLUID_MASK]!;
       // The open's D settles as the scan's did: the layer holds the dug voxels' sections exactly when the scan found so.
       expect(dug.every((v) => ((mask >>> sectionOf(v)) & 1) !== 0)).toBe(settled);
-      // The dug voxels: air with fluid 0, a dry pocket (saved diffs are absolute; no sim until SP7b).
+      // The dug voxels: air with fluid 0, a dry pocket (saved diffs are absolute; no sim until SP7c).
       for (const v of dug) expect([key(v), valueAt(p.store, v)]).toEqual([key(v), (AIR << 8) | NO_FLUID]);
       // Their unedited neighbours: the water D generated, a proto source or, where the layer holds the section, the
       // settled byte.

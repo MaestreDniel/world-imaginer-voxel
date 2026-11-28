@@ -20,7 +20,7 @@
  *   records the cap flag (`unsettled`) from the voxel's value. The rules are monotone, so the result is their least
  *   fixed point whatever the pop order (`popOrder`, a test hook, draws it).
  * - **The merge.** Per voxel of the box: a voxel both types reached takes lava's byte with `unsettled` set (a contact,
- *   SP7b's reactions); else its type's `packFluid(type, level, falling, unsettled)`; every voxel whose byte differs
+ *   SP7c's reactions); else its type's `packFluid(type, level, falling, unsettled)`; every voxel whose byte differs
  *   from its proto byte goes to the sink, in packed-position order, after convergence. A stop writes nothing.
  * `stop()` is polled before the first pop and once per 1,024 pops; `settleWindow` returns the pops (−1 on a stop).
  * - **Seeds** (§1.7, rulings P17): one per-voxel predicate, `isInColumnSeed` (a fluid voxel whose voxel below, or a

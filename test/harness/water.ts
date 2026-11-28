@@ -58,7 +58,7 @@
  * - **A2** (Task 23; `a2RegionCounts`, `a2Parts`): over the interior's fluid voxels after settle, `unsupported` those one
  *   application of §4.1's rules (`ruleOffers`) would change, counting the unsettled (an offer of a lower value into a
  *   voxel of the offering type, or any offer into a voxel with no fluid, which counts the offering voxel), and
- *   `unsettled` those with bit 6 outside the water/lava contacts (a contact is SP7b's reaction, counted apart), each
+ *   `unsettled` those with bit 6 outside the water/lava contacts (a contact is SP7c's reaction, counted apart), each
  *   over all fluid voxels; recorded by origin (`refs.ts`' `referenceSettleOrigins`: a spring's when its own front,
  *   `springFront`, reaches the voxel, else its nearest proto source's, sky-open before aquifer at equal distance; a
  *   proto fluid voxel is its own, `protoOrigin`) and per km².
@@ -81,7 +81,7 @@
  *   nibble (rulings R23: the abyss generates no water, but the settle may carry water into it): the voxels whose proto
  *   byte (T's, `orig` where the settle changed it) holds water, since T writes water at a tagged voxel only from the
  *   aquifer (springs and sky-open water are untagged, nibble 0); `springsTruncated` (Spec corrections 11, 19) the water springs one of whose voxels carries bit 6 in the
- *   region's settle outside the water/lava contacts (a contact is SP7b's reaction, counted in A2's `contacts`), over
+ *   region's settle outside the water/lava contacts (a contact is SP7c's reaction, counted in A2's `contacts`), over
  *   the water springs, over the default group's regions and the presets group's amplified region; each part per
  *   group over the group's own such regions (a CI job reads only its own). Recorded: `clarkEvans` of the visible
  *   falls' outlets per region over its interior, pooled from the regions' mean nearest-neighbour distances
@@ -795,7 +795,7 @@ export interface A2RegionCounts {
  * A2's counts of one region (SP7a spec §13.1) on `interior`, after the settle reference (`settled`, keyed
  * `referenceSettleKey`), with `referenceSettleOrigins`' `origins` and `contacts` (same keys):
  * - each fluid voxel after settle counts in its origin (`origins`' label, else `protoOrigin` of its cave tag);
- * - `unsettled`: a fluid voxel whose bit 6 is set and that is not a contact (a contact is SP7b's reaction, counted
+ * - `unsettled`: a fluid voxel whose bit 6 is set and that is not a contact (a contact is SP7c's reaction, counted
  *   apart in `contacts`);
  * - `unsupported`: the fluid voxels one application of §4.1's rules (`ruleOffers` over the proto, `protoRuleReader`)
  *   would change, counting the unsettled: at each fluid voxel u (of the interior grown by a block, so a feeder outside

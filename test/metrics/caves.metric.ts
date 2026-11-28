@@ -80,7 +80,7 @@ import { THRESHOLDS } from '../thresholds';
  *   (`.out/A5.springs.json`) and `A5.islandFalls` in the groups their literals name (`A5.waterfalls` reads its own
  *   steep-land sample, `test/metrics/waterfalls.metric.ts`); from the user's round-2 decisions (rulings R24, Task 31c)
  *   `A5.lavaFalls` (`.out/A5.lavaFalls.json`) and `A5.borderRatio` (`.out/A5.borderRatio.json`) likewise, and
- *   `C7.waterWall` recorded, not gated (its row `activeFrom` 'SP7b': SP7b owns its definition and bound), its fronts
+ *   `C7.waterWall` recorded, not gated (its row `activeFrom` 'SP7d': SP7d owns its definition and bound), its fronts
  *   listed for the user's in-world review in the job's `.out/sp7a.examples.<group>.json` (`wallFronts`, §13.9, Task 47).
  * - the biomes group (SP7a Task 55b, §14's lever (2); rulings P53): B5's lake windows, moved from `region.metric.ts`
  *   (they read none of the group's regions; `.out/B5.lake.json`, at the end of this file).
@@ -478,7 +478,7 @@ const C79_NAN_ON_FAST: readonly string[] = ['C8.aperiodicity', 'C8.sizeSpread', 
 
 /**
  * C7's and C9's per-group parts (each the worst of the groups measured, `c7c9Parts`), in every group's job (C7.waterWall
- * recorded there, not gated: its row is SP7b's, rulings R24 item 1).
+ * recorded there, not gated: its row is SP7d's, rulings R24 item 1 and the SP7b split).
  */
 const PER_GROUP_C7: readonly string[] = ['verticalStep', 'flatWallShare', 'waterWall'];
 const PER_GROUP_C9: readonly string[] = ['nearestEntrance', 'holedSurface'];

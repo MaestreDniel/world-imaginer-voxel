@@ -71,8 +71,8 @@ import { nearestRank } from '../harness/zMetrics';
  *   unless the measurement misses them, which goes to the user.
  * - R4 (recorded, activeFrom SP8b): quads per interior column (opaque and water, the Medium meshing), `medianQuads` and
  *   `p95Quads` by nearest rank.
- * - R5 (recorded, activeFrom SP7b; gated from SP7a by the commit that reaches ≤ 0.1, the SP7a spec §6.5, §13.3, D27),
- *   on the Medium meshing over R5's regions' interior columns, pooled; a ratio over no faces reads 0:
+ * - R5 (recorded, activeFrom SP7c until SP7b's checkpoint; gated from SP7a by the commit that reaches ≤ 0.1, the SP7a
+ *   spec §6.5, §13.3, D27), on the Medium meshing over R5's regions' interior columns, pooled; a ratio over no faces reads 0:
  *   `waterQuadsPerFace`, water quads on top faces of surface voxels over the distinct surface top faces
  *   (`water.ts`' `surfaceTopWaterCounts`: a surface voxel holds water with no water above; `waterQuads`, `waterFaces`);
  *   sloped tops are in the ratio and recorded apart (`slopedQuads`, `slopedShare` their share of `waterQuads`). The

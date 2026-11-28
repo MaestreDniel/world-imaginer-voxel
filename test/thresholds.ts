@@ -134,10 +134,10 @@ export const THRESHOLDS: ThresholdTable = {
     borderPlaneRatio: { min: 0.9, max: 1.1, activeFrom: 'SP6a' }, verticalStep: { max: 8.1, activeFrom: 'SP6a' },
     flatWallShare: { max: 0.037, activeFrom: 'SP6a' }, switchWall: { max: 2, activeFrom: 'SP6a' },
     // SP7a spec §13.2 (the user, rulings R24 item 1; a LOOSEN): `waterWall` (after settle, over truncated fronts with a
-    // dry target) recorded, not gated, in SP7a (`.out/C7.tuning.json`, `C7.waterWallAny` beside it): SP7b, the runtime
-    // sim, owns its final definition and bound; the user reviews the fronts in-world (SP7a's Task 47, from §13.9's
-    // `wallFrontN` links).
-    waterWall: { max: 3.3, activeFrom: 'SP7b' },
+    // dry target) recorded, not gated, in SP7a (`.out/C7.tuning.json`, `C7.waterWallAny` beside it): SP7d owns its final
+    // definition and bound (the SP7b spec §15.1, the user's LOOSEN with option C); the user reviews the fronts in-world
+    // (SP7a's Task 47, from §13.9's `wallFrontN` links).
+    waterWall: { max: 3.3, activeFrom: 'SP7d' },
     // SP6b spec §12.3 (D6, D26; Task 20): the flat floor faces on the bedrock plane (y −63) over all flat faces, per group
     // and the worst group's (`.out/C7.bottomPlane.json`); 15.7-34.5 % before the rock floor, which holds it by construction.
     bottomPlane: { max: 0.01, activeFrom: 'SP6b' },
@@ -223,9 +223,9 @@ export const THRESHOLDS: ThresholdTable = {
   // underground poses, every tier.
   R3: { wronglyCulled: { max: 0, activeFrom: 'SP6b' }, popIn: { max: 0, activeFrom: 'SP6b' }, culledUnderground: { min: 0.5, activeFrom: 'SP6b' } },
   R4: { medianQuads: { max: 2000, activeFrom: 'SP8b' }, p95Quads: { max: 4000, activeFrom: 'SP8b' } },
-  // SP7a spec §13.3 (the plan's Spec correction 1): ungated under 'SP7b' (not started) until the commit that reaches ≤ 0.1
-  // moves it to 'SP7a'.
-  R5: { waterQuadsPerFace: { max: 0.1, activeFrom: 'SP7b' } },
+  // SP7a spec §13.3 (the plan's Spec correction 1): ungated, parked at 'SP7c' by SP7b's first commit (the user's Point 2
+  // (a)); the R5 checkpoint (SP7b Task 25) moves it back to 'SP7b' with its bound.
+  R5: { waterQuadsPerFace: { max: 0.1, activeFrom: 'SP7c' } },
   // SP4b spec §8.1-§8.2 (D24): the atomic reveal while streaming, from the scripted flight in Node over both section
   // renderers (`stream.metric.ts`), every tier. SP4c spec §8.1-§8.2 (D21): the Apply part, from the scripted edits, undo
   // and teleport in Node over both renderers (`apply.metric.ts`, `.out/R7.apply.json`), every tier.
@@ -246,19 +246,19 @@ export const THRESHOLDS: ThresholdTable = {
     pasteDirtyMissing: { max: 0, activeFrom: 'SP5c' },
   },
   // SP7a spec §13.1 (Task 24): master §6.4's F1-F3 rows (the runtime sim's) with their bounds, recorded as inactive in SP7a
-  // and gated from SP7b, whose sim they measure: F1 the ticks for one source to converge to the radius-7 diamond and the
-  // tick logs of two runs that differ; F2's worst-case flood, its updates over the cap in a tick, the diff bytes per
-  // changed voxel, a section's remesh rate and the tick p95; F3 (D18) a loaded region with the sim running 2000 ticks and
-  // no edits, its ticks run, DiffStore entries and unsettled voxels changed, and the ticks an edit beside an unsettled
-  // front schedules outside that front's connected fluid.
-  F1: { convergeTicks: { max: 40, activeFrom: 'SP7b' }, tickLogDiffs: { max: 0, activeFrom: 'SP7b' } },
+  // and gated from SP7c, whose sim they measure (the SP7b split): F1 the ticks for one source to converge to the radius-7
+  // diamond and the tick logs of two runs that differ; F2's worst-case flood, its updates over the cap in a tick, the diff
+  // bytes per changed voxel, a section's remesh rate and the tick p95; F3 (D18) a loaded region with the sim running 2000
+  // ticks and no edits, its ticks run, DiffStore entries and unsettled voxels changed, and the ticks an edit beside an
+  // unsettled front schedules outside that front's connected fluid.
+  F1: { convergeTicks: { max: 40, activeFrom: 'SP7c' }, tickLogDiffs: { max: 0, activeFrom: 'SP7c' } },
   F2: {
-    updatesOverCap: { max: 0, activeFrom: 'SP7b' }, diffBytesPerVoxel: { max: 5, activeFrom: 'SP7b' }, remeshHz: { max: 10, activeFrom: 'SP7b' },
-    tickP95Ms: { max: 4, activeFrom: 'SP7b' },
+    updatesOverCap: { max: 0, activeFrom: 'SP7c' }, diffBytesPerVoxel: { max: 5, activeFrom: 'SP7c' }, remeshHz: { max: 10, activeFrom: 'SP7c' },
+    tickP95Ms: { max: 4, activeFrom: 'SP7c' },
   },
   F3: {
-    idleTicks: { max: 0, activeFrom: 'SP7b' }, idleDiffEntries: { max: 0, activeFrom: 'SP7b' }, idleUnsettledChanged: { max: 0, activeFrom: 'SP7b' },
-    ticksOutsideFront: { max: 0, activeFrom: 'SP7b' },
+    idleTicks: { max: 0, activeFrom: 'SP7c' }, idleDiffEntries: { max: 0, activeFrom: 'SP7c' }, idleUnsettledChanged: { max: 0, activeFrom: 'SP7c' },
+    ticksOutsideFront: { max: 0, activeFrom: 'SP7c' },
   },
   // SP5b spec §6.1 (D28): the codec, `.wiworld`, reload, aborted-flush, older-generator and backup, and per-world parts
   // (`persist.metric.ts`), every tier. SP5c spec §10.1 (D27): E3's paste part, pastes, a move and a cut undone and redone,

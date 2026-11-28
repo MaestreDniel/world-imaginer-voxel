@@ -240,7 +240,7 @@ export const CAVE_SLICE_SOLID = 16;
  * (water 12, lava 14), the nearest-drop search reach (water 4, lava 2; cap + search = 16, the 3 × 3's margin around K),
  * the level step per block sideways (water 1, lava 2) and the last level reached (water 7; lava 6, so lava's levels are
  * 0, 2, 4, 6 and it reaches 3 blocks, Minecraft's overworld lava, **MC (memory)**). Here rather than in `gen/fluids/`,
- * which exports functions and types only (gen exports no numeric data): gen, the harness and SP7b's sim read them.
+ * which exports functions and types only (gen exports no numeric data): gen, the harness and SP7c's sim read them.
  */
 export const FLUID_CAP_WATER = 12;
 export const FLUID_CAP_LAVA = 14;

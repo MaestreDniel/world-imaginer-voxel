@@ -1,5 +1,5 @@
 /**
- * The fluid rules shared by the gen-time settle, its global reference, A2 and SP7b's sim, and the fluid surface and
+ * The fluid rules shared by the gen-time settle, its global reference, A2 and SP7c's sim, and the fluid surface and
  * corner heights shared by the mesher, the eye test and the walk (SP7a spec §4.1, §6.1, §6.2, D22). Every function is
  * pure and allocation-free (the nearest-drop search runs on module scratch).
  *
@@ -231,7 +231,7 @@ export function nearestDropDirs(type: number, r: PassableReader, x: number, y: n
  * `nearestDropDirs`, but a voxel holding the other type's proto fluid is `block`, and a voxel holding a proto source of
  * `type` is neither a first side nor walked through; a drop is a searched voxel whose voxel below is open for the type
  * (its own proto fluid there counts). 0 when none is in reach. The settle, the reference, A2, C7.waterWall's
- * `spreadSides` and SP7b's sim all read this search, never a copy of it.
+ * `spreadSides` and SP7c's sim all read this search, never a copy of it.
  */
 export function nearestDropDirsFor(type: number, r: FluidRuleReader, x: number, y: number, z: number): number {
   return dropDirs(type, r, type === WATER ? LAVA : WATER, x, y, z);
@@ -260,7 +260,7 @@ function put(out: Int32Array, n: number, dx: number, dy: number, dz: number, val
  *   spreads, and u is flagged when a target exists.
  * - **New sources** (water, when u is a proto water source): each passable proto-dry side with ≥ 2 horizontal proto
  *   water sources beside it (u among them) and a solid voxel or a proto water source below: (source, dist + 1).
- * The settle, its reference and A2 call this, never a copy of the rules; SP7b's sim applies it to a scheduled voxel.
+ * The settle, its reference and A2 call this, never a copy of the rules; SP7c's sim applies it to a scheduled voxel.
  */
 export function ruleOffers(type: number, r: FluidRuleReader, x: number, y: number, z: number, value: number, dist: number, out: Int32Array): number {
   const water = type === WATER;

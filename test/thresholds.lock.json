@@ -1,5 +1,5 @@
 {
-  "sha256": "784645b3e5b306c5a059507af279ed252223926bdcab11c3a27880115d6eeb9c",
+  "sha256": "47f6346a04230ae0c9babd005bb0afa4950b59afc956bdf64c7822129a93780a",
   "canonical": {
     "startedSps": [
       "SP0",
@@ -19,7 +19,8 @@
       "SP5c",
       "SP6a",
       "SP6b",
-      "SP7a"
+      "SP7a",
+      "SP7b"
     ],
     "thresholds": {
       "A1": {
@@ -432,7 +433,7 @@
           "max": 8.1
         },
         "waterWall": {
-          "activeFrom": "SP7b",
+          "activeFrom": "SP7d",
           "max": 3.3
         }
       },
@@ -692,47 +693,47 @@
       },
       "F1": {
         "convergeTicks": {
-          "activeFrom": "SP7b",
+          "activeFrom": "SP7c",
           "max": 40
         },
         "tickLogDiffs": {
-          "activeFrom": "SP7b",
+          "activeFrom": "SP7c",
           "max": 0
         }
       },
       "F2": {
         "diffBytesPerVoxel": {
-          "activeFrom": "SP7b",
+          "activeFrom": "SP7c",
           "max": 5
         },
         "remeshHz": {
-          "activeFrom": "SP7b",
+          "activeFrom": "SP7c",
           "max": 10
         },
         "tickP95Ms": {
-          "activeFrom": "SP7b",
+          "activeFrom": "SP7c",
           "max": 4
         },
         "updatesOverCap": {
-          "activeFrom": "SP7b",
+          "activeFrom": "SP7c",
           "max": 0
         }
       },
       "F3": {
         "idleDiffEntries": {
-          "activeFrom": "SP7b",
+          "activeFrom": "SP7c",
           "max": 0
         },
         "idleTicks": {
-          "activeFrom": "SP7b",
+          "activeFrom": "SP7c",
           "max": 0
         },
         "idleUnsettledChanged": {
-          "activeFrom": "SP7b",
+          "activeFrom": "SP7c",
           "max": 0
         },
         "ticksOutsideFront": {
-          "activeFrom": "SP7b",
+          "activeFrom": "SP7c",
           "max": 0
         }
       },
@@ -1074,7 +1075,7 @@
       },
       "R5": {
         "waterQuadsPerFace": {
-          "activeFrom": "SP7b",
+          "activeFrom": "SP7c",
           "max": 0.1
         }
       },
