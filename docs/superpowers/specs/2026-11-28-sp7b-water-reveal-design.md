@@ -1045,6 +1045,37 @@ Measured on fc0dc8c (Task 6's shards fe1e31f, rulings R14's B5 worker directory 
 
 **Outcome: missed on one cold run.** Cold #2's wall 5:50 is under 6:00; cold #3's is 6:12, bound by `metrics-fast (rest)` 5:54, whose vitest is U2's own 337 s on a slow runner (the four reference runs read 132-240 s; that 240 s maximum is what §2 item 3's estimate for fast `rest`, about 144-258 s, rests on). No order can shorten a job that is one single-threaded file, and none of Task 8's levers moves fast `rest` (8a moves quick U2; 8b `check`; 8c `unit (liveness)`); the only lever on fast U2 that §2 names is the LOOSEN (U2 on `tiers: ['quick', 'full']`) offered to the user at Task 8's STOP. Per the plan, Task 8 follows.
 
+### CI after the U2 lever (Task 8)
+
+**Task 7 missed the target**: its cold #3 read 6:12 (cold #2 5:50, push 5:59), bound by `metrics-fast (rest)`, which was fast U2 alone (337 s). The user chose the LOOSEN offered for it (rulings R15, "Quitar la copia fast (Recomendado)", 2026-11-29; Threshold log): U2 on `tiers: ['quick', 'full']`, registered as a skipped test on fast, in 954b71e, which also skips the region-cache steps of `metrics-fast (surface-persist)` and `metrics-quick (rest)` (their cold runs had logged "no cache is being saved"). Measured on 954b71e: the push run 46267218662 #1 (cold by itself: `test/harness/fileCost.ts` changed the key, every region-cache job logged "Cache not found") and two cold re-runs of it, #2 and #3, each after deleting this branch's seven `regions-*` caches of the current key (`…-8b062859…`; "Cache not found" on all seven jobs of both). Columns as Task 7's; 20 test jobs, every job green.
+
+| job | push #1 | cold #2 | cold #3 | §2's line |
+|---|---|---|---|---|
+| **wall** | **5:57** | **6:36** | **5:49** | ≤ 6:00 |
+| check | 3:21 v185 | 3:56 v210 | 4:22 v241 | about 5:38 |
+| unit (heavy-a) | 2:48 v155 | 4:01 v224 | 5:11 v292 | about 5:38 |
+| unit (heavy-b) | 5:12 v298 | 5:25 v306 | 3:44 v199 | about 5:38 |
+| unit (liveness) | 5:41 v323 | 5:45 v329 | 4:32 v257 | about 5:38 |
+| unit (rest) | 4:01 v226 | 5:14 v295 | 5:16 v299 | about 5:38 |
+| metrics-fast (terrain) | 4:12 v233 | 2:16 v121 | 3:46 v211 | about 5:38 |
+| metrics-fast (caves) | 1:44 v91 | 2:55 v160 | 2:19 v115 | about 5:38 |
+| metrics-fast (surface-persist) | 4:34 v261 | **6:16 v353** | 4:34 v260 | about 5:38 (estimate 4:00-5:20) |
+| metrics-fast (rest) | 2:39 v137 | 3:26 v182 | 2:26 v119 | about 5:38 |
+| metrics-quick (terrain-surface-default) | 3:21 v183 | 3:32 v190 | 2:27 v132 | about 5:20 |
+| metrics-quick (terrain-large-waterfalls-slice-0) | 3:50 v207 | 3:19 v173 | 5:06 v287 | about 5:20 |
+| metrics-quick (terrain-large-waterfalls-slice-1) | 2:51 v153 | 3:49 v209 | 5:10 v287 | about 5:20 |
+| metrics-quick (surface-large-slice-0) | 3:19 v177 | 2:42 v135 | 3:17 v174 | about 5:20 |
+| metrics-quick (surface-large-slice-1) | 3:24 v177 | 1:53 v93 | 1:59 v101 | about 5:20 |
+| metrics-quick (render) | 2:54 v140 | 3:50 v201 | 2:54 v155 | about 5:20 |
+| metrics-quick (caves) | 2:27 v130 | 4:06 v224 | 4:27 v247 | about 5:20 |
+| metrics-quick (caves-presets-edit-clipboard) | 2:45 v144 | 4:38 v248 | 3:13 v160 | about 5:20 |
+| metrics-quick (caves-biomes-persist) | 4:52 v261 | 3:43 v204 | 4:42 v262 | about 5:20 |
+| metrics-quick (region-params) | 5:08 v281 | 4:06 v223 | 4:02 v220 | about 5:20 |
+| metrics-quick (rest) | 3:54 v215 | 3:33 v193 | 3:51 v211 | about 5:20 |
+| metrics-merge (after metrics-quick) | 0:14 | 0:15 | 0:17 | 12-20 s |
+
+**Reading.** The lever did what it was for: fast `params.metric.ts` now runs U4 alone (0.5-0.9 s, U2 skipped), and `metrics-fast (rest)` fell from 4:09-5:54 to 2:26-3:26 (its longest file `edit.metric.ts`, 89-131 s). Quick's U2 still gates every push in `region-params` (U2 220-280 s; the job 4:02-5:08). **Outcome: missed on one cold run again.** Cold #3's wall 5:49 is under 6:00; cold #2's is 6:36, bound by `metrics-fast (surface-persist)` 6:16 on a slow runner: its three files run side by side on 3 workers and each was about 1.35 times its time on the other runs (clipboard 255 s against 177-182, surface 337 against 249-251, persist 349 against 257-259), so the job is bound by its longest single file. `unit (liveness)` (5:41-5:45 on two runs; `livenessSp7a.test.ts` 256-329 s) is also past its line, and bound the push run's wall. None of Task 8's remaining levers moves `surface-persist`: 8a's condition (`region-params` past 5:20) does not hold (4:02-5:08), 8b moves integration out of `check` (3:21-4:22 here, no longer near its line), 8c splits `livenessSp7a.test.ts` in `unit (liveness)`. The next step is the controller's.
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)
