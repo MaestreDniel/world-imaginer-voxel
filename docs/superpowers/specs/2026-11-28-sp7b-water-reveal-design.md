@@ -947,6 +947,59 @@ Every row's ratio (`calibration.fmix32` = 1; the gate is +30 % over the recorded
 | `cull.walk.rd12` | 548869.496 | 545690.952 | −0.6 % | 555910.847 | −1.6 % / −1.6 % / −1.7 % |
 | `cull.walk.rd16` | 1003131.214 | 1005423.089 | +0.2 % | 1002713.052 | +0.2 % / −0.1 % / +0.3 % |
 
+### `measureChrome` under Wayland (Task 4)
+
+On 2026-11-29 at 00:53-01:55 (CET) on the branch at 6912663, after the user made eDP-1 the primary display (Mutter: eDP-1 at (0, 0) primary, HDMI-1 at (1920, 0) not primary; PRIME on-demand, AC online, `LockedHint=no`). **Mode: native Wayland** (no `--ozone-platform x11`). Two Iris `--probe-only` runs (`--route bench --gpu iris`) read a display-interval median of 4.200 ms and 4.200 ms over 240 rAF intervals (p5 4.100, p95 4.300): inside 4.165 ± 0.05 and stable, so the XWayland fallback was not needed. The RTX `--probe-only` run gave `ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA GeForce RTX 3060 Laptop GPU))`, so `gpuMatches` holds with the existing `NV_OFFLOAD` and `__EGL_VENDOR_LIBRARY_FILENAMES` was not added; its median was 4.200 ms. Each run came right after an EC check with no cap's signs (6 threads 4.04-4.10 GHz at 67-71 °C; 20 threads 3.76-3.78 GHz to 10 s, then 2.87-2.90 GHz at 58-62 °C at 14 s), with load ≤ 1.0 and the hottest zone at 42 °C. Sanity checks on Chrome 158: uiSmoke 598/598 (`?selftest=1` 68/68 goldens, IndexedDB 10/10); `mapLatency` all gated runs pass (biome and relief max ≤ 249.9 ms, no blank draw); Bun goldens 68/68 (Bun 1.4.5); `npm run typecheck && npm test` green (7506 passed, 1 expected fail, 17 skipped).
+
+### The OS cells of f267c5f (Task 5)
+
+Every Iris Chrome route measured on **f267c5f** under Ubuntu 26.04.1 (§1.4), twice each (rulings P7), on 2026-11-29 at 02:03-03:07 (CET) by the agent. f267c5f's tree was exported read-only into the session scratchpad (`git archive f267c5f`), `npm ci` there, and Task 4's `test/tools/measureChrome.ts` copied over its own, with Task 4's `test/unit/measureChrome.test.ts` beside it so that the export's `npm run build` (typecheck first) compiles: the built app (`index-C6xAMIYE.js`) is f267c5f's (`src/`, `index.html`, `vite.config.ts`, `public/` and the lockfile compared byte for byte with `git show f267c5f:…`). Built once, then every run `--skip-build` from the export (its own preview on a free port, its own headful Chrome and `mktemp` profile, a cold driver shader cache: `MESA_SHADER_CACHE_DISABLE=true` in that Chrome's environment only). **Mode: native Wayland** (Task 4; `ozonePlatform` `wayland` in every file). The second run of each route is committed in `assets/sp7b/os-f267c5f/`; both runs' raw files and logs are in `test/metrics/.out/task5/` (git-ignored).
+
+**Conditions**, read-only right before each run, each run under the heavy lock: PRIME on-demand; eDP-1 the primary display (Mutter `GetCurrentState`: eDP-1 at (0, 0) primary, 240.001 Hz; HDMI-1 at 143.600 Hz beside it); the Wayland session `LockedHint=no`; AC online; at least 11,200 MB available; the 1-minute load ≤ 1.0 and `x86_pkg_temp` below 65 °C at each start (waited down in a bounded loop after the EC check); nothing else of the agent's running. Every run's pacing probe read a median of 4.200 ms (p5 4.100, p95 4.200-4.300) and every run's own `displayIntervalMs` read **4.165** (rulings R11 (c): the run's median over its whole frame stream; the probe's 4.200 is the 100 µs quantisation of native Wayland's rAF timestamps), with frame p50 and p95 4.165 in every timed block: the window paced at 240 Hz on eDP-1 (fullscreen at 0, 0, 1920 × 1080, viewport 1920 × 1080 @ 1), never at 6.9 ms. Renderer `ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL ES 3.2)`, Chrome 158.0.8127.88, RegionBatch.
+
+**The EC check** (rulings R6, P1) right before each run: 6 own busy threads, then 20, 16 s each, the top-N cores' `scaling_cur_freq` sampled at 5, 10 and 14 s while busy, each thread stopped by its PID. No cap's signs on any of the eight; `package_throttle_count` did not move during any check (it rose only during the bench runs, the power limits under the bench's own load).
+
+| run | EC check | 6 threads (5 / 10 / 14 s) | 20 threads (5 / 10 / 14 s) | at the start: load, `x86_pkg_temp`, hottest zone | load at the end | exit |
+|---|---|---|---|---|---|---|
+| flight 1 | 02:03 | 4.100 / 4.073 / 4.100 GHz at 68-71 °C | 3.780 / 3.780 / 2.873 GHz at 76 / 79 / 60 °C | 0.99, 45 °C, `TCPU_PCI` 42 °C | 1.15 | 0 |
+| flight 2 (committed) | 02:07 | 4.097 / 4.100 / 4.103 GHz at 74-75 °C | 3.780 / 2.887 / 2.900 GHz at 80 / 63 / 62 °C | 0.86, 44 °C, `x86_pkg_temp` 46 °C | 1.57 | 0 |
+| bench 1 | 02:11 | 4.038 / 4.080 / 4.084 GHz at 75-77 °C | 3.771 / 2.878 / 2.896 GHz at 83 / 62 / 62 °C | 0.89, 42 °C, `TCPU_PCI` 45 °C | 1.94 | 0 |
+| bench 2 (committed) | 02:23 | 4.103 / 4.094 / 4.100 GHz at 79-82 °C | 2.895 / 2.894 / 2.894 GHz at 64-66 °C | 0.95, 47 °C, `TCPU_PCI` 47 °C | 2.16 | 0 |
+| bench w4 1 | 02:34 | 4.100 / 4.100 / 4.100 GHz at 82 °C | 2.878 / 2.889 / 2.900 GHz at 66 °C | 0.98, 46 °C, `TCPU_PCI` 46 °C | 1.81 | 0 |
+| bench w4 2 (committed) | 02:46 | 4.046 / 4.100 / 4.100 GHz at 81-82 °C | 2.900 / 2.900 / 2.890 GHz at 64-66 °C | 0.87, 48 °C, `x86_pkg_temp` 47 °C | 1.80 | 0 |
+| enter 1 | 02:59 | 4.100 / 4.100 / 4.100 GHz at 81 °C | 2.882 / 2.893 / 2.889 GHz at 64 °C | 0.93, 48 °C, `TCPU_PCI` 47 °C | 4.56 | 0 |
+| enter 2 (committed) | 03:03 | 4.083 / 4.100 / 4.069 GHz at 78-79 °C | 2.894 / 2.886 / 2.900 GHz at 62-63 °C | 0.93, 44 °C, `TCPU_PCI` 45 °C | 3.50 | 0 |
+
+The 6-thread mean held Task 2's 4.10 GHz every time; the 20 threads ran at PL2 for 5-10 s or, right after a bench, at PL1 from the start (2.88-2.90 GHz at 62-66 °C), inside Task 2's healthy range. The tool's end-of-run load warning (1.8-4.96 at the end) is the bench's and the enter route's own workers, as in SP7a. Each enter file's 13 console entries are Chrome's "Blocked attempt to show a 'beforeunload' confirmation panel" notices, the same 13 as SP7a's file; the flight and bench files have none.
+
+**The gate check** (Step 3): `g1.metric.ts`' ten calls read these files through a scratch override of its gated directory (an env read only by this check, reverted, not committed). The committed cells (the second runs): **10 of 10 calls pass**. The first runs: the flight, w4 and enter cells pass; **bench 1 fails three checks** (below). Times in ms; spread = |run 2 − run 1|; SP7a = SP7a's committed cells (Chrome 155 under X11, e250eac).
+
+| cell | gate | run 2 (committed) | run 1 | spread | SP7a |
+|---|---|---|---|---|---|
+| flight: p95 / draw calls / main p95 | 16.7 / 100 / 6 | 4.165 / 18 / 1.55 | 4.165 / 18 / 1.475 | 0 / 0 / 0.075 | 4.165 / 18 / 2.33 |
+| flight GPU p50 / p95 (recorded) | – | 1.43 / 2.01 | 1.44 / 2.13 | 0.01 / 0.11 | 0.86 / 2.26 |
+| stream p95 / over33 / draw calls / main p95 | 16.7 / 0 / 100 / 6 | 4.165 / 0 / 17 / 2.95 | 4.165 / **1** / 17 / 2.985 | 0 / 1 / 0 / 0.035 | 4.165 / 0 / 15 / 3.61 |
+| `mediumGpuMB` (`stream.gpuMB`) | ≤ 150 | 139.5 | 141.4 | 1.9 | 138.5 |
+| `mediumFill4wMs` (the w4 run) | ≤ 6,000 | 5,520.9 | 5,554.6 | 33.7 | 5,724.5 |
+| w4 stream p95 / over33 / draw calls / main p95 (recorded) | – | 4.165 / 0 / 17 / 2.235 | 4.165 / 0 / 17 / 2.19 | 0 / 0 / 0 / 0.045 | 4.165 / 0 / 15 / 2.88 |
+| live p95 / over33 / gpuMB | 16.7 / 0 / 150 | 4.165 / 0 / 117.3 | 8.33 / 0 / 117.6 | 4.165 / 0 / 0.3 | 8.33 / 0 / 117.5 |
+| `editVisibleP95` | ≤ 50 | 25.2 | 29.1 | 3.9 | 29.0 |
+| flush: over33Added / p95AddedMs / editVisibleAddedMs / flushEditVisibleP95 / replyDuringFlushP95Ms | 1 / 4.17 / 8.33 / 50 / 5 | 0 / 0 / 0.31 / 21.0 / 1.40 | 0 / 0 / −0.03 / 21.0 / 1.28 | 0 / 0 / 0.35 / 0.06 / 0.12 | 0 / 0 / −1.52 / 25.7 / 3.71 |
+| paste: over33 / sweep over33 / p95Added / house p95 / max paste / ghost slice | 0 / 0 / 4.17 / 500 / 2,000 / 4 | 0 / 0 / 0 / 144.2 / 390.8 / 1.68 | **1** / 0 / 0 / 142.5 / 408.8 / 1.73 | 1 / 0 / 0 / 1.7 / 18.0 / 0.05 | 0 / 0 / 0 / 148.6 / 446 / 1.94 |
+| caves p95 / over33 / main p95 / cullMainMeanMs / cullMainMaxMs | 16.7 / 0 / 6 / 1.0 / 1.5 | 4.165 / 0 / 1.44 / 0.019 / 0.55 | 4.165 / 0 / 1.49 / 0.020 / 0.54 | 0 / 0 / 0.05 / 0.001 / 0.01 | 4.165 / 0 / 2.54 / 0.027 / 0.615 |
+| xray p95 / over33 / main p95 / gpuMB / draw calls / toggle | 16.7 / 0 / 6 / 150 / 100 / 33 | 4.165 / 0 / 1.78 / 130.8 / 8 / 4.165 | 4.165 / 0 / 1.78 / 131.1 / 8 / 4.165 | 0 / 0 / 0 / 0.3 / 0 / 0 | 4.165 / 0 / 3.18 / 131.0 / 8 / 8.33 |
+| xray biome p95 / over33 / colour toggle | 16.7 / 0 / 33 | 4.165 / 0 / 4.165 | the same | 0 | the same |
+| water: `waterFancyGpuMs` / Fancy p95 / tier toggle / under water p95 | 1.2 / 16.7 / 33 / 16.7 | 0.049 / 4.165 / 4.165 / 4.165 | 0.156 / 4.165 / 4.165 / 4.165 | 0.107 / 0 / 0 / 0 | 0.486 / 4.165 / 4.165 / 4.165 |
+| `enterRatio` (median of pairs 1-5) | ≤ 1.10 | 0.998 (median (a) 4,907.3, (b) 4,877.2; the new world 4,214.7) | 1.028 (4,891.7, 4,665.9; 4,468.7) | 0.030 | 1.030 |
+
+Every run: L13 walked dry cave air (258 route blocks, `timedOut` [], `stoppedBy` null); L7-L12, L14 and LW ran whole (`timedOut` [], LW's `teleportError` null); `partialColumnFrames` and `mixedColumnFrames` 0 in the stream and live legs; `failed` and `storeFull` 0 (`dropped` 0, except 19 in the first w4 run's stream). Recorded beside the gates: the first reveal 4,142.6 / 4,083.5 (w4 5,520.9 / 5,554.6; SP7a about 4.3 s / 5,724.5), L5's refill 3,270.7 / 3,225.6, L9's teleport refill 5,445.8 / 5,325.0, `xrayApplyRefillMs` 4,620.8 / 4,600.0 (SP7a 7.8 s), LW's arrival 4,366.6 / 4,412.5, LW's `gpuMB` 88.8, the store's fluid slots per column at the coast pose 2.94 (as SP7a's), LW's GPU p50 Fast 2.54 / Fancy 2.59 / under water 2.59 (run 2; SP7a 1.69 / 2.17 / 1.99).
+
+The frames over 33 ms: L0's one in every bench run (the hover's first frames, 50.0 ms at frame 486-487, 54.1 in the w4 runs; outside every gated cell, as in SP7a). **Bench 1** had three more, each a single long frame with an idle main thread (main ≤ 2.0 ms, the frame before ≤ 5.7 ms): L1 frame 1,400, 149.9 ms, after a RegionBatch grow on frame 1,399 (5.3 MB, main 5.7 ms), so that structural frame's `stutterMs` is 149.9; L12 frame 78,299, 141.6 ms; L14 frame 114,873, 174.9 ms, the map's open (`xrayMapOpenMaxMs`, left out of the X-ray segment's figures and recorded only; 20.8 in bench 2). The first two fail bench 1's G1 streaming shape check (an SP4b-leg structural frame's `stutterMs` ≤ 33, so the eight calls that read the bench file stop there), `G1.mediumStreamOver33` (1 > 0) and `G2.pasteOver33` (1 > 0). Bench 2 and both w4 runs have none of them. **This is spec §1.4's case "an OS cell already over its gate"**: the committed cell (bench 2) passes every gate, its first run does not; it goes to the user before any SP7b code is measured (see the Task 5 report's question; the outcome is recorded here when ruled).
+
+**The OS's effect** against SP7a's X11 cells (recorded, not gated): the main-thread p95s fell (stream 3.61 → 2.95, flight 2.33 → 1.55, caves 2.54 → 1.44, X-ray 3.18 → 1.78), the X-ray toggle's frames from 8.33 to 4.165, and the reveals and refills shortened (`xrayApplyRefillMs` 7.8 → 4.6 s); the stream's draw calls rose 15 → 17; `waterFancyGpuMs` fell from 0.486 to 0.049-0.156 (Fast's GPU p50 rose 1.69 → 2.54 while Fancy's rose 2.17 → 2.59: the new Mesa draws Fast slower and the difference shrinks); the flight's GPU p50 rose 0.86 → 1.43.
+
+**The Firefox cell** (`bench-iris-firefox.json`, the user's run on production): pending the user (Step 2); its G1 checks (`partialColumnFrames` and `mixedColumnFrames` 0 in the streaming and live blocks) are recorded here when it lands.
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)
