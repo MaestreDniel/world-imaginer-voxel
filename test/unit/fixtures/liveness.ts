@@ -1,7 +1,8 @@
 /**
  * The pins and helpers U2's liveness tests share (`liveness.test.ts`, `livenessBands.test.ts`, `livenessSp6b.test.ts`,
  * `livenessCaveBiomes.test.ts`, `livenessSp7a.test.ts`; split by leaf group in SP6b Task 58, ruling U14, so CI's unit shards run them in
- * parallel). Each test file imports its own copy: the class-column scan (`columns()`) runs once per file.
+ * parallel; `livenessSp7a`'s springs groups split from it in SP7b Task 8, with their own `fixtures/livenessSp7a.ts`). Each test file
+ * imports its own copy: the class-column scan (`columns()`) runs once per file.
  */
 import { DEFAULTS } from '../../../src/core/params/defaults';
 import { patchAt } from '../../../src/core/params/kit';

@@ -33,9 +33,11 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     water: 8.9, relief: 6.4, params: 0.3, g1: 0.2, blocks: 0,
   }),
   ...costs('unit', 'test/unit', '.test.ts', {
-    livenessSp7a: 303, cavesMetric: 262.1, surfaceFuzz: 174.5, sliceJob: 171.8, livenessCaveBiomes: 143.1,
+    // livenessSp7a (303 s) split by leaf group in SP7b Task 8's lever 8c (spec §2, rulings P4): each part's median over
+    // Task 8's runs 46267218662 #1-#3 (the aquifer group with the audit; the water, island and lava springs groups).
+    cavesMetric: 262.1, surfaceFuzz: 174.5, sliceJob: 171.8, livenessCaveBiomes: 143.1, livenessSp7aWater: 134.6,
     livenessBands: 109.6, liveness: 95, livenessSp6b: 76.1, workerPool: 64.9, treeMutator: 64.5, terrainHeap: 63,
-    terrainStage: 51.9, terrainScatter: 49.2, floatingRules: 48.5, relight: 45.9, water: 44.1, zeroAlloc: 39.3,
+    livenessSp7a: 61.6, livenessSp7aIsland: 61.1, livenessSp7aLava: 53.6, terrainStage: 51.9, terrainScatter: 49.2, floatingRules: 48.5, relight: 45.9, water: 44.1, zeroAlloc: 39.3,
     springs: 36.1, fieldSlice: 36, simEdits: 26.7, densityFast: 25.5, densityDefaults: 25.1, 'goldens.sp7a': 20.9,
     floatingIslands: 20.8, 'goldens.sp6b': 20, carve: 16.4, surfaceProbe: 15.7, aquifer: 15.6, refsSettle: 15.1,
     tile: 14.9, caveTerms: 14.3, reviewSlices: 14.3, regionHarness: 14, protocol: 13.3, carverPaths: 13.1,
