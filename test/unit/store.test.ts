@@ -8,7 +8,7 @@ import { AIR, BEDROCK, PASS } from '../../src/world/blocks/index';
 import { AUX_A_OFFSETS, AUX_B_OFFSETS } from '../../src/world/store/aux';
 import {
   finalAt, NO_COLUMN, protoAt, RECORD_COUNT, RECORD_INTS, REC_AUX_A, REC_AUX_B, REC_BLOCK_VERSION, REC_CLAIMED,
-  REC_CX, REC_CZ, REC_DIFF_FLAG, REC_EPOCH, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_LIGHT_VERSION, REC_PROTO_FLAGS, REC_STATUS,
+  REC_CX, REC_CZ, REC_DIFF_FLAG, REC_EPOCH, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_LIGHT_VERSION, REC_PROTO_FLAGS, REC_REVEAL, REC_STATUS,
   SECTIONS, STATUS_ABSENT, PROTO_ALIVE, WriterStale,
 } from '../../src/world/store/columnTable';
 import { EPOCH_CELL } from '../../src/world/store/epochs';
@@ -940,6 +940,68 @@ describe.each([true, false])('shared %s', (shared) => {
     // The view reads the record live: the writer's later bytes are visible through it.
     b.surfaceBiomeQ[0] = 5;
     expect(s.proto(1, 0)!.auxB()!.surfaceBiomeQ[0]).toBe(5);
+  });
+
+  test('the reveal table (SP7b D19, spec §3.5): setRevealTable round-trips 1,021 entries through one byte slot (a copy), rewrites a truncated header (count 0) in the same slot, and null releases it (the view null); a bad header or length is refused', () => {
+    const s = newStore();
+    warm(s);
+    const w = s.claimColumn(4, -2, 0);
+    const base = s.table.find(4, -2);
+    const ints = s.table.ints;
+    expect(ints[base + REC_REVEAL]).toBe(-1);
+    w.setRevealTable(null); // nothing held: nothing released
+    expect(ints[base + REC_REVEAL]).toBe(-1);
+    const words = new Uint32Array(3 + 1021);
+    words[0] = 1021;
+    words[1] = 0x80000001;
+    words[2] = 0xf;
+    for (let i = 0; i < 1021; i++) words[3 + i] = (((i * 37) % 9) << 27 | (i % 500) << 17 | (i * 96)) >>> 0;
+    const free = s.bytePool.freeCount();
+    w.setRevealTable(words);
+    expect(s.bytePool.freeCount()).toBe(free - 1);
+    const slot = ints[base + REC_REVEAL]!;
+    expect(slot).toBeGreaterThanOrEqual(0);
+    const kept = words.slice();
+    words.fill(0); // copied: the store keeps what it was given
+    // A block write, published with the commit (blockVersion 1 from a claim that wrote nothing else).
+    w.commit(1);
+    expect(s.table.blockVersion(base)).toBe(1);
+    const t = s.proto(4, -2)!.revealTable()!;
+    expect(t.length).toBe(1024);
+    expect([...t]).toEqual([...kept]);
+    // A truncated header (bit 16, count 0) rewrites the same slot; the view holds the 3 header words.
+    const d = s.reopenColumn(4, -2, 1);
+    d.setRevealTable(Uint32Array.of(1 << 16, 5, 0));
+    expect(ints[base + REC_REVEAL]).toBe(slot);
+    expect(s.bytePool.freeCount()).toBe(free - 1);
+    d.commit(2);
+    for (const v of [s.proto(4, -2)!, s.final(4, -2)!]) expect([...v.revealTable()!]).toEqual([1 << 16, 5, 0]);
+    // A header whose count is not the entries', fewer than 3 words or more than 1,024 are refused.
+    const e = s.reopenColumn(4, -2, 2);
+    expect(() => e.setRevealTable(Uint32Array.of(2, 0, 0, 7))).toThrow(RangeError);
+    expect(() => e.setRevealTable(Uint32Array.of(0, 0))).toThrow(RangeError);
+    const long = new Uint32Array(1025);
+    long[0] = 1022;
+    expect(() => e.setRevealTable(long)).toThrow(RangeError);
+    expect(ints[base + REC_REVEAL]).toBe(slot);
+    e.setRevealTable(null);
+    expect(ints[base + REC_REVEAL]).toBe(-1);
+    expect(s.bytePool.freeCount()).toBe(free);
+    expect(s.final(4, -2)!.revealTable()).toBeNull();
+  });
+
+  test('freeColumn releases the reveal slot (the pools back to their counts before the column); the writer\'s setRevealTable is stale after it', () => {
+    const s = newStore();
+    warm(s);
+    const before = snapStore(s);
+    const w = s.claimColumn(0, 5, 0);
+    w.setProto(6, mixedBlocks(), mixedFluid());
+    w.setRevealTable(Uint32Array.of(2, 1, 0, 300, 301));
+    w.commit(3);
+    expect([...s.final(0, 5)!.revealTable()!]).toEqual([2, 1, 0, 300, 301]);
+    s.freeColumn(0, 5);
+    expect(snapStore(s)).toEqual(before);
+    expect(() => w.setRevealTable(null)).toThrow(WriterStale);
   });
 
   test('StoreFull at the maximum; the descriptor keeps its old value and freeColumn releases everything', () => {

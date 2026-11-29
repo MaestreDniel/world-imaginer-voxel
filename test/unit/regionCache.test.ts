@@ -8,7 +8,7 @@ import { genKey, stageHashes } from '../../src/core/stage/hash';
 import { fillColumnD, regionHash } from '../../src/metrics/region';
 import { WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
-import { finalAt, protoAt, REC_AUX_B, REC_GEN_FLUID, REC_GEN_FLUID_MASK } from '../../src/world/store/columnTable';
+import { finalAt, protoAt, REC_AUX_B, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_REVEAL } from '../../src/world/store/columnTable';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import {
   encodeRegionDump, parseRegionDump, rebuildRegion, REGION_CACHE_DIR, REGION_CACHE_FORMAT, REGION_CACHE_PRUNE_MS, regionCacheKey,
@@ -36,8 +36,8 @@ const header = (over: Partial<RegionCacheHeader> = {}): RegionCacheHeader => ({
 });
 
 describe('the cache key (§6.1)', () => {
-  test('REGION_CACHE_FORMAT is 5 (SP7a D23: the settled final fluid of the masked sections joined the dump); the dumps live in test/.cache/regions/<hex64 of the key>.bin', () => {
-    expect(REGION_CACHE_FORMAT).toBe(5);
+  test('REGION_CACHE_FORMAT is 6 (SP7b D19, spec §3.5: the reveal slot\'s words joined the dump after aux B); the dumps live in test/.cache/regions/<hex64 of the key>.bin', () => {
+    expect(REGION_CACHE_FORMAT).toBe(6);
     expect(REGION_CACHE_DIR).toBe(fileURLToPath(new URL('../.cache/regions/', import.meta.url)));
     const h = header();
     expect(regionCachePath(h)).toBe(join(REGION_CACHE_DIR, `${hex64(regionCacheKey(h))}.bin`));
@@ -295,7 +295,7 @@ describe('genRegion with the cache (§6.1)', () => {
     const r = await genRegion(base);
     expect(r.cacheHit).toBe(false);
     expect(r.view.hash()).toBe(first.view.hash());
-    expect(readFileSync(path).readUInt32LE(4)).toBe(5);
+    expect(readFileSync(path).readUInt32LE(4)).toBe(REGION_CACHE_FORMAT);
     const old = new Date(Date.now() - 2 * REGION_CACHE_PRUNE_MS);
     utimesSync(join(DIR, name2), old, old);
     await genRegion({ ...base, cx0: 4 });
@@ -354,9 +354,12 @@ describe('the dump of D and L regions (SP4a spec §9.2, format 3; ruling P31)', 
     expect(parseRegionDump(damaged, h)).toBeNull();
   });
 
-  test('a settled D column round-trips (SP7a D23, rulings P1, P10): final fluid, the generated-fluid layer and its mask, generated(), the versions and the proto hash equal', () => {
-    // A 3 × 3 around (0, 0) built through setProto: stone below y 60, air above, a water source at (8, 75, 8) of the
-    // centre in a stone face (lx ≥ 8, y 60 … 79) that falls west into the open; D settles the centre.
+  /**
+   * A 3 × 3 around (0, 0) built through setProto: stone below y 60, air above, a water source at (8, 75, 8) of the
+   * centre in a stone face (lx ≥ 8, y 60 … 79) that falls west into the open (a spring by its shape, SP7b spec §3.4);
+   * D settles the centre, and its step 2b gives it a reveal slot (SP7b D19).
+   */
+  function springColumn(): VoxelStore {
     const src = createStore({ shared: false, maxBlockBytes: 16 * MiB, maxByteBytes: 16 * MiB });
     const blocks = new Uint16Array(4096);
     const fluid = new Uint8Array(4096);
@@ -379,6 +382,11 @@ describe('the dump of D and L regions (SP4a spec §9.2, format 3; ruling P31)', 
       }
     }
     expect(fillColumnD(src, ctxFor('42'), 0, 0, () => false)).toBe(true);
+    return src;
+  }
+
+  test('a settled D column round-trips (SP7a D23, rulings P1, P10): final fluid, the generated-fluid layer and its mask, generated(), the versions and the proto hash equal', () => {
+    const src = springColumn();
     const bs = src.table.find(0, 0);
     const mask = src.table.ints[bs + REC_GEN_FLUID_MASK]!;
     expect(mask, 'D settled at least one section').not.toBe(0);
@@ -409,6 +417,52 @@ describe('the dump of D and L regions (SP4a spec §9.2, format 3; ruling P31)', 
     src.table.ints[bs + REC_GEN_FLUID + settledSy] = -1;
     expect(() => encodeRegionDump(src, hd)).toThrow(/generated-fluid layer/);
     src.table.ints[bs + REC_GEN_FLUID + settledSy] = keep;
+  });
+
+  test('a dump of a region holding a spring column round-trips its reveal slot\'s words after aux B (SP7b D19, spec §3.5, format 6); REC_REVEAL\'s presence joins the rebuild check', () => {
+    const src = springColumn();
+    const words = src.final(0, 0)!.revealTable()!;
+    expect(words, 'the spring column holds a reveal slot').not.toBeNull();
+    expect(words.length).toBeGreaterThan(3);
+    const hd: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 0, cz0: 0, w: 1, h: 1, upTo: 'D' };
+    const b = Buffer.from(encodeRegionDump(src, hd));
+    // The slot's 3 + count words are the column's last bytes, after its 4096 aux B bytes.
+    const at = b.length - 8 - 4 * words.length;
+    expect([...new Uint32Array(b.buffer.slice(b.byteOffset + at, b.byteOffset + at + 4 * words.length))]).toEqual([...words]);
+    const cols = parseRegionDump(b, hd)!;
+    expect(cols).not.toBeNull();
+    const dst = createStore({ shared: false, maxBlockBytes: 16 * MiB, maxByteBytes: 16 * MiB });
+    rebuildRegion(dst, cols);
+    const bd = dst.table.find(0, 0);
+    expect(dst.table.ints[bd + REC_REVEAL]).toBeGreaterThanOrEqual(0);
+    expect([...dst.final(0, 0)!.revealTable()!]).toEqual([...words]);
+    // A record whose int 14 says −1 beside a restored slot (or the converse) fails the rebuild check.
+    const again = parseRegionDump(b, hd)!;
+    again[0]!.record[REC_REVEAL] = -1;
+    const other = createStore({ shared: false, maxBlockBytes: 16 * MiB, maxByteBytes: 16 * MiB });
+    expect(() => rebuildRegion(other, again)).toThrow(/record int 14/);
+  });
+
+  test('a dump whose record has int 14 ≥ 0 but no reveal slot block is refused (a miss)', () => {
+    const src = springColumn();
+    const n = src.final(0, 0)!.revealTable()!.length;
+    const hd: RegionCacheHeader = { genKey: [5, 6], srcKey: [7, 8], cx0: 0, cz0: 0, w: 1, h: 1, upTo: 'D' };
+    const b = Buffer.from(encodeRegionDump(src, hd));
+    expect(b.readInt32LE(44 + 4 * REC_REVEAL)).toBeGreaterThanOrEqual(0);
+    // The same dump without the slot's words, summed again: well-formed but for the missing block.
+    const cut = Buffer.alloc(b.length - 4 * n);
+    b.copy(cut, 0, 0, b.length - 8 - 4 * n);
+    const sum = fnv1a64Bytes(cut.subarray(0, cut.length - 8));
+    cut.writeUInt32LE(sum[0], cut.length - 8);
+    cut.writeUInt32LE(sum[1], cut.length - 4);
+    expect(parseRegionDump(cut, hd)).toBeNull();
+    // The column's record relabelled −1 over the same bytes is a miss too (a slot block no record names).
+    const relabelled = Buffer.from(b);
+    relabelled.writeInt32LE(-1, 44 + 4 * REC_REVEAL);
+    const sum2 = fnv1a64Bytes(relabelled.subarray(0, relabelled.length - 8));
+    relabelled.writeUInt32LE(sum2[0], relabelled.length - 8);
+    relabelled.writeUInt32LE(sum2[1], relabelled.length - 4);
+    expect(parseRegionDump(relabelled, hd)).toBeNull();
   });
 
   test("a dump of R needs R at upTo's status; 'MESH' is never dumped", async () => {

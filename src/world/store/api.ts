@@ -118,11 +118,19 @@ export interface ColumnWriter {
    * first step, so a retry after a stopped D starts from an empty layer (`reopenColumn` clears nothing). No block write.
    */
   clearGeneratedFluid(): void;
+  /**
+   * The column's reveal table (SP7b D19, spec §3.5; D's step 2b): `words` (the 3 header words, then the entries; its
+   * length 3 + the header's count, at most 1,024) is copied into the record's byte-pool slot (`REC_REVEAL`), allocated
+   * when there is none (zero-filled) and rewritten in place when there is one; null releases a held slot (deferred
+   * reclamation, SP4b spec §2.5) and sets −1. A length or a header count that disagree throw `RangeError`. Counts as a
+   * block write (a null with no slot held changes nothing), so it is published with the commit as the descriptors are.
+   */
+  setRevealTable(words: Uint32Array | null): void;
   /** Sets the record's diff flag (`REC_DIFF_FLAG`, an `Atomics.store` of 1; SP5a spec §1.2, D23). */
   setDiffFlag(): void;
   /**
    * `blockVersion` + 1 when this writer wrote blocks or fluid since its previous commit (`setProto`, `setFinal`,
-   * `shareFinal`, `replaceBlocks`, `replaceFluid`), `lightVersion` + 1 when it wrote light (`setFinal`, `setLight`, or `shareFinal` with a non-zero
+   * `shareFinal`, `replaceBlocks`, `replaceFluid`, `setRevealTable`), `lightVersion` + 1 when it wrote light (`setFinal`, `setLight`, or `shareFinal` with a non-zero
    * light byte; the D skeleton's all-zero light is no light change), then `status` (stored last, so a reader never
    * sees a partial column). A commit with no write bumps no version (SP4a spec §2.5). `status` is a status above the
    * one the writer opened at, never below its last commit (SP4b): anything else throws `RangeError` before any version
@@ -196,6 +204,11 @@ export interface ColumnView {
   aux(): AuxView | null;
   /** The column's aux B, or null when it has none (no stage of the column called the writer's `auxB()`). */
   auxB(): AuxBView | null;
+  /**
+   * The column's reveal table (SP7b D19, spec §3.5): a view of its slot's 3 header words and its entries (3 + the
+   * header's count words), or null when the record holds none (`REC_REVEAL` −1). Read live from the record.
+   */
+  revealTable(): Uint32Array | null;
 }
 
 /**

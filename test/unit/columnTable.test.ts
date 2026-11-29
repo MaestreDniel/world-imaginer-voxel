@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   attachColumnTable, COLUMN_TABLE_BYTES, createColumnTable, finalAt, NO_COLUMN, protoAt, RECORD_COUNT, RECORD_INTS, recordBase,
   REC_AUX_A, REC_AUX_B, REC_BLOCK_VERSION, REC_CLAIMED, REC_CX, REC_CZ, REC_DIFF_FLAG, REC_EPOCH, REC_FINAL, REC_GEN,
-  REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_LIGHT_VERSION, REC_PROTO, REC_PROTO_FLAGS, REC_STATUS, REC_UNSETTLED, SECTIONS,
+  REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_LIGHT_VERSION, REC_PROTO, REC_PROTO_FLAGS, REC_REVEAL, REC_STATUS, REC_UNSETTLED, SECTIONS,
   SlotBusy, STATUS_ABSENT,
   STATUS_DECORATED, STATUS_PROTO, STATUS_PUBLISHED, TORUS, type ColumnTable,
 } from '../../src/world/store/columnTable';
@@ -16,6 +16,7 @@ function expectFree(t: ColumnTable, base: number): void {
   expect(r[base + REC_STATUS]).toBe(STATUS_ABSENT);
   expect(r[base + REC_AUX_A]).toBe(-1);
   expect(r[base + REC_AUX_B]).toBe(-1);
+  expect(r[base + REC_REVEAL]).toBe(-1);
   for (let sy = 0; sy < SECTIONS; sy++) {
     const f = finalAt(base, sy);
     expect([r[f], r[f + 1], r[f + 2], r[f + 3], r[f + 4]]).toEqual([-1, -1, -1, 0, -1]);
@@ -39,6 +40,8 @@ test('record layout (SP3a spec §3.2, master §2.3; the cave entries, SP6a spec 
   expect(REC_GEN).toBe(12);
   // The generated-fluid mask in int 13 and the layer's 24 fluid entries after the proto descriptors (SP7a D23).
   expect([REC_GEN_FLUID_MASK, REC_GEN_FLUID]).toEqual([13, 208]);
+  // The reveal table's byte-pool slot in int 14 (SP7b D19, spec §3.5); int 15 unassigned.
+  expect(REC_REVEAL).toBe(14);
   expect([REC_FINAL, REC_PROTO]).toEqual([16, 136]);
   expect([STATUS_ABSENT, STATUS_PROTO, STATUS_DECORATED, STATUS_PUBLISHED]).toEqual([0, 1, 2, 3]);
   // 24 final descriptors of 5 ints (blocks, light, fluid, meta, cave) fill 16-135, 24 proto descriptors of 3 ints
@@ -148,12 +151,25 @@ describe.each([true, false])('shared %s', (shared) => {
     // The generated-fluid mask and a layer entry (SP7a D23).
     t.ints[base + REC_GEN_FLUID_MASK] = 1 << 5;
     t.ints[base + REC_GEN_FLUID + 5] = 3;
+    // The reveal table's slot (SP7b D19).
+    t.ints[base + REC_REVEAL] = 6;
     t.bumpBlockVersion(base);
     t.unclaim(base);
     t.claim(1, 2, 1);
     t.unclaim(base);
     expectFree(t, base);
     expect(t.blockVersion(base)).toBe(1);
+  });
+
+  test('a fresh claim reads int 14 (REC_REVEAL) as −1, not 0 (byte slot 0), on a never-used record and on one left at 0 (SP7b spec §3.5)', () => {
+    const t = createColumnTable(shared);
+    const fresh = t.claim(7, 8, 0);
+    expect(t.ints[fresh + REC_REVEAL]).toBe(-1);
+    const base = t.claim(9, 8, 0);
+    t.ints[base + REC_REVEAL] = 0;
+    t.unclaim(base);
+    expect(t.claim(9, 8, 1)).toBe(base);
+    expect(t.ints[base + REC_REVEAL]).toBe(-1);
   });
 
   test('the generation is even while free and odd while held: 0, claim → 1, unclaim → 2, claim → 3 (SP4b spec §2.2)', () => {

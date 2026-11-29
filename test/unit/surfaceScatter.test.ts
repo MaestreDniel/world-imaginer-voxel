@@ -155,6 +155,7 @@ describe('the analyser and the worker handler on real columns', () => {
         cave: (lx, y, lz) => view.cave(lx, y, lz),
         aux: () => view.aux(),
         auxB: () => view.auxB(),
+        revealTable: () => null,
       };
       for (let sy = 0; sy < 24; sy++) { const b = view.sectionBlocks(sy); if (typeof b === 'number') uniform.add(b); }
       const a = newSurfaceAcc();
@@ -188,6 +189,7 @@ describe('the analyser and the worker handler on real columns', () => {
       cave: (lx, y, lz) => real.cave(lx, y, lz),
       aux: () => real.aux(),
       auxB: () => real.auxB(),
+      revealTable: () => null,
     });
     for (const shift of [0, 1]) {
       const a = newSurfaceAcc();

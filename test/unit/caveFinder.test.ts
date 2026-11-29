@@ -88,7 +88,7 @@ function storedColumn(cx: number, cz: number, tags: ReadonlyMap<string, number>)
   const no = (): never => { throw new Error('the finder reads only the cave channel'); };
   return {
     cx, cz, block: no, fluid: no, light: no, sectionBlocks: no, sectionFluid: no, sectionLight: no, aux: no, auxB: no,
-    sectionCave: section, cave: at,
+    revealTable: no, sectionCave: section, cave: at,
   };
 }
 

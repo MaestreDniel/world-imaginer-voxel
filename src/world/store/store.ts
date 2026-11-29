@@ -12,8 +12,9 @@
  * `ProtoWriter` that rewrites a freed proto of a Decorated or Published column (`T(protoOnly)`, SP4b spec §2.4, §3.7);
  * `freeColumn` releases every reference the record holds and frees the record; `reopenPublished` returns the sim's
  * copy-on-write `EditWriter` for a Published column (SP5a spec §2.2, D18). `generated` reads the proto set with D's
- * generated-fluid layer over its fluid (SP7a D23, §9.3: the column's generated value). A writer captures the record's
- * claim generation and throws `WriterStale` once the record was freed or claimed again (SP4b spec §2.2).
+ * generated-fluid layer over its fluid (SP7a D23, §9.3: the column's generated value). D's step 2b keeps the column's
+ * reveal table in a byte-pool slot of its own (`REC_REVEAL`, SP7b D19), freed with the column. A writer captures the
+ * record's claim generation and throws `WriterStale` once the record was freed or claimed again (SP4b spec §2.2).
  *
  * The main thread's per-frame reads take no view (SP4b spec §2.4, §3.10): `lightAt` and `heightAt` read a Published
  * column directly, as SP5a's walk-step reads `blockAt`, `fluidAt` and `publishedAt` do (D25), `versionsInto` fills the
@@ -28,6 +29,7 @@
  * a thread marked dead (`markDead`) throws `StoreCorrupt` (SP4b spec §2.6).
  * `gen` imports only the types of `api.ts`, never this file.
  */
+import { REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS } from '../../core/constants';
 import { AIR, BEDROCK, PASS } from '../blocks/index';
 import type {
   AuxBView, AuxView, ColumnView, ColumnWriter, CommitStatus, EditWriter, HeightmapKind, NeighborhoodReader, ProtoWriter,
@@ -35,7 +37,7 @@ import type {
 import { allocAux, AUX_A_OFFSETS, AUX_BYTES, auxBView, auxView, createScratchAux } from './aux';
 import {
   attachColumnTable, createColumnTable, finalAt, PROTO_ALIVE, protoAt, recordBase, REC_AUX_A, REC_AUX_B, REC_CLAIMED,
-  REC_CX, REC_CZ, REC_DIFF_FLAG, REC_GEN, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_PROTO_FLAGS, SECTIONS, STATUS_ABSENT,
+  REC_CX, REC_CZ, REC_DIFF_FLAG, REC_GEN, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_PROTO_FLAGS, REC_REVEAL, SECTIONS, STATUS_ABSENT,
   STATUS_DECORATED, STATUS_PROTO, STATUS_PUBLISHED, WriterStale, type ColumnTable,
 } from './columnTable';
 import { attachEpochCells, createEpochCells, type EpochCells } from './epochs';
@@ -117,8 +119,9 @@ export interface VoxelStore {
   /**
    * A writer for the committed column (cx, cz) (SP4a spec §2.5): D reopens at Proto (1), L at Decorated (2).
    * Throws `reopenColumn: (cx, cz) is not at status <from>` unless the record holds (cx, cz) at status `from`. It
-   * clears nothing (a stopped D's generated-fluid layer included: D's `clearGeneratedFluid` releases it, SP7a D23), and
-   * its `aux()`/`auxB()` return the record's existing slots, allocating only when there are none.
+   * clears nothing (a stopped D's generated-fluid layer included: D's `clearGeneratedFluid` releases it, SP7a D23; so
+   * is the reveal slot, which D's `setRevealTable` rewrites or releases, SP7b D19), and its `aux()`/`auxB()` return the
+   * record's existing slots, allocating only when there are none.
    */
   reopenColumn(cx: number, cz: number, from: 1 | 2): ColumnWriter;
   /**
@@ -338,6 +341,14 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
         const slot = ints[base + REC_AUX_B]!;
         return slot < 0 ? null : auxBView(bytePool, slot);
       },
+      revealTable() {
+        const slot = ints[base + REC_REVEAL]!;
+        if (slot < 0) return null;
+        const at = slot * BYTE_SLOT_BYTES;
+        // Header word 0's bits 0-15: the entry count (SP7b spec §3.5).
+        const count = new Uint32Array(bytePool.buffer, at, 1)[0]! & 0xffff;
+        return new Uint32Array(bytePool.buffer, at, REVEAL_HEADER_WORDS + count);
+      },
     };
   }
 
@@ -535,6 +546,24 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
       clearGeneratedFluid() {
         check();
         releaseGeneratedFluid(base);
+      },
+      setRevealTable(words) {
+        check();
+        const at = base + REC_REVEAL;
+        if (words === null) {
+          if (ints[at]! < 0) return;
+          wroteBlocks = true;
+          releaseEntry(bytePool, ints, at, retire);
+          return;
+        }
+        const n = words.length;
+        if (n < REVEAL_HEADER_WORDS || n > REVEAL_HEADER_WORDS + REVEAL_ENTRIES_MAX || (words[0]! & 0xffff) !== n - REVEAL_HEADER_WORDS) {
+          throw new RangeError(`store: a reveal table of ${n} words (3 to 1,024) whose header counts ${n > 0 ? words[0]! & 0xffff : 'nothing'}`);
+        }
+        wroteBlocks = true;
+        // A held slot is rewritten in place: D runs on a record at Proto, whose table no mesh job reads.
+        if (ints[at]! < 0) ints[at] = allocAux(bytePool);
+        new Uint32Array(bytePool.buffer, ints[at]! * BYTE_SLOT_BYTES, n).set(words);
       },
       setDiffFlag() {
         check();
@@ -759,6 +788,7 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
       releaseGeneratedFluid(base);
       releaseEntry(bytePool, ints, base + REC_AUX_A, retire);
       releaseEntry(bytePool, ints, base + REC_AUX_B, retire);
+      releaseEntry(bytePool, ints, base + REC_REVEAL, retire);
       table.clear(base);
       table.unclaim(base);
     },

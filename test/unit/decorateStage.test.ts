@@ -11,6 +11,9 @@
  * seeds through aux B's `seedSections`, the 12 boundaries' cross-column seeds, the cap, the shared and replaced
  * entries, the generated-fluid layer, the overlay on settled output, the heightmaps counting a waterfall, the stops, and
  * Review Focus 5's missing source column.
+ * SP7b (spec §3.3, §3.5, D19): D's step 2b, the reveal table of the springs found in the window: the springs and entries
+ * `decorateStatsInto` reports on `SETTLE_WINDOWS[0]`'s spring column, and no slot (`REC_REVEAL` −1) for a column with no
+ * spring in its window or none of whose voxels a spring's flow enters (rulings P13).
  */
 import { beforeAll, describe, expect, test } from 'vitest';
 import { STAGES } from '../../src/core/stage/registry';
@@ -22,10 +25,13 @@ import { fillColumnD, fillColumnT } from '../../src/metrics/region';
 import { FLUID_WATER, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, GLASS, OAK_PLANKS, STONE, TORCH } from '../../src/world/blocks/index';
 import type { AuxBView, AuxView, ColumnDiff, ColumnWriter } from '../../src/world/store/api';
-import { finalAt, protoAt, REC_GEN_FLUID, REC_GEN_FLUID_MASK, SECTIONS, STATUS_DECORATED, STATUS_PROTO } from '../../src/world/store/columnTable';
+import { finalAt, protoAt, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_REVEAL, SECTIONS, STATUS_DECORATED, STATUS_PROTO } from '../../src/world/store/columnTable';
 import { FINAL_BLOCKS, FINAL_FLUID, PROTO_BLOCKS, PROTO_FLUID } from '../../src/world/store/section';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { ctxFor } from '../harness/gen';
+import { SETTLE_WINDOWS } from '../harness/settleWindows';
+import { newSpringList } from '../../src/gen/fluids/springs';
+import { terrainSpringsDebug } from '../../src/gen/pipeline/terrainStage';
 
 const MiB = 1 << 20;
 const NEVER = () => false;
@@ -86,6 +92,7 @@ function recordingWriter(): { w: ColumnWriter; calls: string[] } {
     replaceFluid: () => { calls.push('replaceFluid'); },
     setGeneratedFluid: () => { calls.push('setGeneratedFluid'); },
     clearGeneratedFluid: () => { calls.push('clearGeneratedFluid'); },
+    setRevealTable: () => { calls.push('setRevealTable'); },
     setDiffFlag: () => { calls.push('setDiffFlag'); },
     commit: () => { calls.push('commit'); },
   };
@@ -437,11 +444,11 @@ function synthetic(world: (x: number, y: number, z: number) => number, skip: (cx
 }
 
 /** D of (KX, KZ) on `s` through `fillColumnD`, then the stats of the run. */
-function runD(s: VoxelStore, diff: ColumnDiff | null = null): { visits: number; seeds: number; changed: number } {
+function runD(s: VoxelStore, diff: ColumnDiff | null = null): { visits: number; seeds: number; changed: number; springs: number; entries: number } {
   expect(fillColumnD(s, ctx, KX, KZ, NEVER, diff)).toBe(true);
-  const out = new Int32Array(3);
+  const out = new Int32Array(5);
   decorateStatsInto(out);
-  return { visits: out[0]!, seeds: out[1]!, changed: out[2]! };
+  return { visits: out[0]!, seeds: out[1]!, changed: out[2]!, springs: out[3]!, entries: out[4]! };
 }
 
 /** K's final descriptors (blocks, fluid per section), its layer mask and its 24 layer entries. */
@@ -627,5 +634,72 @@ describe("D's settle (SP7a spec §4.2, D22, D23)", () => {
     expect(() => fillColumnD(s, ctx, KX, KZ, NEVER)).toThrow(/is not at Proto/);
     expect(finalState(s)).toEqual(before);
     expect(statusOf(s, KX, KZ)).toBe(STATUS_PROTO);
+  });
+});
+
+describe("D's step 2b: the reveal table (SP7b spec §3.3, §3.5, D19)", () => {
+  test("decorateStatsInto reports the springs and entries on SETTLE_WINDOWS[0]'s spring column: one spring in its window, the slot's header count of entries", () => {
+    // The interior column whose springs step accepts the window's water spring (`terrainSpringsDebug`).
+    const w = SETTLE_WINDOWS[0]!;
+    const list = newSpringList();
+    const found: Array<[number, number]> = [];
+    for (let cz = 6 * w.b; cz < 6 * w.b + 6; cz++) {
+      for (let cx = 6 * w.a; cx < 6 * w.a + 6; cx++) {
+        terrainSpringsDebug(ctx, cx, cz, list);
+        if (list.n > 0) found.push([cx, cz]);
+      }
+    }
+    expect(found).toHaveLength(1);
+    const [sx, sz] = found[0]!;
+    const s = createStore({ shared: true, maxBlockBytes: 32 * MiB, maxByteBytes: 32 * MiB });
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) expect(fillColumnT(s, ctx, sx + dx, sz + dz, NEVER)).toBe(true);
+    expect(fillColumnD(s, ctx, sx, sz, NEVER)).toBe(true);
+    const out = new Int32Array(5);
+    decorateStatsInto(out);
+    const table = s.final(sx, sz)!.revealTable();
+    expect(table, 'the spring column holds a reveal slot').not.toBeNull();
+    expect(out[3], 'springs').toBe(1);
+    expect(out[4], 'entries').toBe(table!.length - 3);
+    expect(out[4]).toBeGreaterThan(0);
+    expect(table![0]! & 0xffff).toBe(out[4]);
+  }, 60_000);
+
+  test('a column with no spring in its window holds REC_REVEAL −1 (a source on the floor under open air is no spring)', () => {
+    const s = synthetic((x, y, z) => {
+      if (y < 60) return STONE << 8;
+      return x === X0 + 8 && y === 60 && z === Z0 + 8 ? (AIR << 8) | WATER_SOURCE : AIR << 8;
+    });
+    const r = runD(s);
+    expect(r.changed).toBeGreaterThan(0);
+    expect([r.springs, r.entries]).toEqual([0, 0]);
+    expect(s.table.ints[s.table.find(KX, KZ) + REC_REVEAL]).toBe(-1);
+    expect(s.final(KX, KZ)!.revealTable()).toBeNull();
+  });
+
+  test("a column whose 3 × 3 holds a spring within the cap whose flow never enters the column holds REC_REVEAL −1, no empty slot (rulings P13)", () => {
+    // A rock face in the +x neighbour, its spring 11 blocks from K (within water's cap 12), the outlet west at x = X0 + 25:
+    // the fall lands on the floor at y 60 and spreads 7, to x = X0 + 18 at the nearest, never into K.
+    const sx = X0 + 26;
+    const s = synthetic((x, y, z) => {
+      if (y < 60) return STONE << 8;
+      if (x === sx && y === 75 && z === Z0 + 8) return (AIR << 8) | WATER_SOURCE;
+      if (x >= sx && x < X0 + 32 && y < 80) return STONE << 8;
+      return AIR << 8;
+    });
+    const r = runD(s);
+    expect(r.springs).toBe(1);
+    expect(r.entries).toBe(0);
+    expect(r.changed, 'the flow stays out of K').toBe(0);
+    expect(s.table.ints[s.table.find(KX, KZ) + REC_REVEAL]).toBe(-1);
+  });
+
+  test("the rock face's spring flow in K gets a slot: one spring, its entries the slot's (the fall and the spill below)", () => {
+    const s = synthetic(rockFace);
+    const r = runD(s);
+    expect(r.springs).toBe(1);
+    const table = s.final(KX, KZ)!.revealTable()!;
+    expect(table).not.toBeNull();
+    expect(r.entries).toBe(table.length - 3);
+    expect(r.entries).toBeGreaterThan(15);
   });
 });

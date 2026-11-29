@@ -10,7 +10,8 @@
  * `claimColumn`, `setProto` per section with the expanded data (the cave channel's included), the aux A and aux B
  * bytes, `commit(1)`; then, at Decorated or above, D's writes replayed: `reopenColumn(1)`, `shareFinal(sy, zeros)` per
  * section, then `replaceFluid` and `setGeneratedFluid` for each section the generated-fluid mask holds (the settled
- * fluid, SP7a D23) and `commit(2)`; then, at Published, `reopenColumn(2)`, `setLight` per section and `commit(3)`. A hit refreshes the dump's mtime, so
+ * fluid, SP7a D23), `setRevealTable` with the reveal slot's words when the column has one (SP7b D19) and `commit(2)`;
+ * then, at Published, `reopenColumn(2)`, `setLight` per section and `commit(3)`. A hit refreshes the dump's mtime, so
  * the prune grace below counts from its last use.
  *
  * Dump layout (little-endian): a 44-byte header (magic `WIRC`, format u32, genKey lo/hi u32, srcKey lo/hi u32,
@@ -21,15 +22,18 @@
  * descriptor (i32) and the dense slot it references (4096 bytes, none for a uniform entry); at Published only, the 24
  * final light descriptors (24 i32) and the dense light slots they reference (4096 bytes each); then the 4096 aux A bytes
  * (the whole slot: the T fields and D's final heightmaps), then the 4096 aux B bytes (each zeros when the column has no
- * such slot; the record ints say whether it has one); last, the FNV-1a 64 (lo, hi u32) of every byte before it. The
- * final blocks and cave, and the final fluid outside the mask, are not dumped: D shares the proto into the final set
- * (SP4a spec §3.1; the cave channel is shared like the blocks, SP6a spec §3.3) and replaces only the fluid of the
- * sections its settle changed, each referenced by the generated-fluid layer (SP7a spec §4.2, D23); a dump of a column
+ * such slot; the record ints say whether it has one); then, when record int 14 (`REC_REVEAL`) is ≥ 0 (D's reveal
+ * table, at Decorated or above), the slot's 3 header words and its entries (3 + the header's count u32, SP7b spec
+ * §3.5); last, the FNV-1a 64 (lo, hi u32) of every byte before it. The final blocks and cave, and the final fluid
+ * outside the mask, are not dumped: D shares the proto into the final set (SP4a spec §3.1; the cave channel is shared
+ * like the blocks, SP6a spec §3.3) and replaces only the fluid of the sections its settle changed, each referenced by
+ * the generated-fluid layer (SP7a spec §4.2, D23); a dump of a column
  * whose final blocks or cave are not its proto entries, or whose final fluid differs from the proto's outside the mask
  * or from the layer's inside it, throws (a D that places blocks, or a diff overlay, needs a new format). Format 1 had
  * no aux B bytes (SP3a); format 2 adds them (SP3b spec §7); format 3 adds the D and L statuses and the final light
  * (SP4a spec §9.2); format 4 adds the proto cave channel (SP6a spec §3.3); format 5 adds the settled final fluid of the
- * masked sections (SP7a D23, rulings P1, P10).
+ * masked sections (SP7a D23, rulings P1, P10); format 6 adds the reveal slot's words (SP7b spec §3.5, D19), so a hit
+ * never hands the mesh parts a missing or foreign table, and `REC_REVEAL`'s presence joins the rebuild check.
  * Anything that disagrees with the expected header, the layout or the checksum is a miss (a damaged dump is never
  * rebuilt); the caller regenerates and overwrites.
  *
@@ -43,10 +47,11 @@ import {
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { threadId } from 'node:worker_threads';
+import { REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS } from '../../src/core/constants';
 import { createFnv64, fnv1a64, hex64, type Hash64 } from '../../src/core/hash';
 import {
   finalAt, protoAt, REC_AUX_A, REC_AUX_B, REC_BLOCK_VERSION, REC_CLAIMED, REC_CX, REC_CZ, REC_GEN_FLUID, REC_GEN_FLUID_MASK,
-  REC_LIGHT_VERSION, REC_STATUS, STATUS_DECORATED, STATUS_PROTO, STATUS_PUBLISHED,
+  REC_LIGHT_VERSION, REC_REVEAL, REC_STATUS, STATUS_DECORATED, STATUS_PROTO, STATUS_PUBLISHED,
 } from '../../src/world/store/columnTable';
 import {
   FINAL_BLOCKS, FINAL_CAVE, FINAL_FLUID, FINAL_LIGHT, PROTO_BLOCKS, PROTO_CAVE, PROTO_FLUID, PROTO_INTS,
@@ -54,7 +59,7 @@ import {
 import type { VoxelStore } from '../../src/world/store/store';
 
 /** Bumped whenever the dump layout changes. */
-export const REGION_CACHE_FORMAT = 5;
+export const REGION_CACHE_FORMAT = 6;
 /** A dump that cannot hit for the current code is deleted once it has not been modified for this long (15 min). */
 export const REGION_CACHE_PRUNE_MS = 15 * 60 * 1000;
 
@@ -205,6 +210,7 @@ export function encodeRegionDump(store: VoxelStore, h: RegionCacheHeader): Uint8
     for (let cx = h.cx0; cx < h.cx0 + h.w; cx++) {
       const base = columnBase(store, cx, cz, status);
       size += COLUMN_HEAD_BYTES + 2 * AUX_BYTES + (lit ? LIGHT_HEAD_BYTES : 0);
+      if (ints[base + REC_REVEAL]! >= 0) size += 4 * store.proto(cx, cz)!.revealTable()!.length;
       for (let sy = 0; sy < 24; sy++) {
         const p = protoAt(base, sy);
         if (ints[p + PROTO_BLOCKS]! >= 0) size += BLOCK_SLOT;
@@ -271,6 +277,11 @@ export function encodeRegionDump(store: VoxelStore, h: RegionCacheHeader): Uint8
         b.set(new Uint8Array(a.buffer, a.byteOffset, AUX_BYTES), o);
       }
       o += AUX_BYTES;
+      if (ints[base + REC_REVEAL]! >= 0) {
+        // The reveal table (SP7b D19): its header and entries, as the view reads them.
+        const t = store.proto(cx, cz)!.revealTable()!;
+        for (let i = 0; i < t.length; i++, o += 4) b.writeUInt32LE(t[i]!, o);
+      }
     }
   }
   const sum = checksum(b.subarray(0, o));
@@ -308,6 +319,8 @@ interface DumpColumn {
   readonly light: Array<Uint8Array | null> | null;
   readonly aux: Uint8Array;
   readonly auxB: Uint8Array;
+  /** The reveal slot's words (3 header words and the entries, SP7b D19) when record int 14 is ≥ 0, else null. */
+  readonly reveal: Uint32Array | null;
 }
 
 /** The columns of a dump whose header and layout agree with `h`, or null (a miss). Reads nothing into a store. */
@@ -394,11 +407,19 @@ export function parseRegionDump(bytes: Uint8Array, h: RegionCacheHeader): DumpCo
         }
       }
       if (o + 2 * AUX_BYTES > b.length) return null;
-      out.push({
-        cx, cz, record, descriptors, blocks, fluid, cave, settled, lightDescriptors, light,
-        aux: b.subarray(o, o + AUX_BYTES), auxB: b.subarray(o + AUX_BYTES, o + 2 * AUX_BYTES),
-      });
+      const aux = b.subarray(o, o + AUX_BYTES);
+      const auxB = b.subarray(o + AUX_BYTES, o + 2 * AUX_BYTES);
       o += 2 * AUX_BYTES;
+      let reveal: Uint32Array | null = null;
+      if (record[REC_REVEAL]! >= 0) {
+        // Only D writes a reveal table; its block holds 3 + the header's count words.
+        if (status < STATUS_DECORATED || o + 4 * REVEAL_HEADER_WORDS > b.length) return null;
+        const count = b.readUInt32LE(o) & 0xffff;
+        if (count > REVEAL_ENTRIES_MAX || o + 4 * (REVEAL_HEADER_WORDS + count) > b.length) return null;
+        reveal = new Uint32Array(REVEAL_HEADER_WORDS + count);
+        for (let i = 0; i < reveal.length; i++, o += 4) reveal[i] = b.readUInt32LE(o);
+      }
+      out.push({ cx, cz, record, descriptors, blocks, fluid, cave, settled, lightDescriptors, light, aux, auxB, reveal });
     }
   }
   return o === b.length ? out : null;
@@ -409,10 +430,10 @@ const ZERO_LIGHT = new Uint8Array(4096);
 
 /**
  * Rebuilds the parsed columns into `store` through the writer API (epoch from the dump; `commit(1)`, then D's writes,
- * the shares and the settled sections with their layer, and `commit(2)` at Decorated or above, then `setLight` and
- * `commit(3)` at Published); returns the milliseconds per
- * column, in dump order (row-major). Throws when the store decides another uniform/dense layout, or ends at other
- * versions, than the dump records (a store change the format did not track).
+ * the shares, the settled sections with their layer and the reveal table, and `commit(2)` at Decorated or above, then
+ * `setLight` and `commit(3)` at Published); returns the milliseconds per column, in dump order (row-major). Throws when
+ * the store decides another uniform/dense layout, ends at other versions, or holds a reveal slot where the dump has
+ * none (or none where it has one), than the dump records (a store change the format did not track).
  */
 export function rebuildRegion(store: VoxelStore, cols: readonly DumpColumn[]): Float64Array {
   checkHost();
@@ -460,6 +481,7 @@ export function rebuildRegion(store: VoxelStore, cols: readonly DumpColumn[]): F
         d.replaceFluid(sy, fluid);
         d.setGeneratedFluid(sy);
       }
+      if (c.reveal !== null) d.setRevealTable(c.reveal);
       d.commit(2);
     }
     if (status === STATUS_PUBLISHED) {
@@ -488,6 +510,8 @@ export function rebuildRegion(store: VoxelStore, cols: readonly DumpColumn[]): F
     if (c.lightDescriptors !== null) {
       for (let sy = 0; sy < 24; sy++) mismatch(`light descriptor ${sy}`, c.lightDescriptors[sy]!, ints[finalAt(base, sy) + FINAL_LIGHT]!);
     }
+    // The reveal slot's presence (SP7b D19): held on both sides or −1 on both.
+    mismatch(`record int ${REC_REVEAL} (the reveal slot)`, c.record[REC_REVEAL]!, ints[base + REC_REVEAL]!);
     for (const at of [REC_BLOCK_VERSION, REC_LIGHT_VERSION, REC_GEN_FLUID_MASK]) {
       if (ints[base + at] !== c.record[at]) {
         throw new Error(`region cache: column (${c.cx}, ${c.cz}) rebuilt record int ${at} as ${ints[base + at]}, the dump has ${c.record[at]}`);

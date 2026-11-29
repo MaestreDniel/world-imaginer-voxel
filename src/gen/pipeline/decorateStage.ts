@@ -10,13 +10,20 @@
  *   boundary, `isSeedTarget`), section pairs whose fluid is uniform on both sides with nothing to tell apart skipped;
  *   every seed goes to `settleWindow` (its cap skip drops the far ones, rulings P17) over a `SettleSource` reading the
  *   nine proto views' sections (no region copy), with K as the box; `stop()` is polled inside it once per 1,024 visits.
- *   K's changed voxels land in a per-section scratch over the proto fluid. A stop anywhere writes nothing.
+ *   K's changed voxels land in a per-section scratch over the proto fluid. A stop anywhere writes nothing. The springs
+ *   among the seeds (`findSprings`, SP7b spec §3.4) go to the settle as its spring seeds, so it runs in two phases (the
+ *   springs withheld, then added; the same bytes, SP7b D17) and reports K's spring flow; a window with no spring runs
+ *   the one phase (the same fixed point).
  * - The writes: `w.clearGeneratedFluid()` (a stopped earlier D's layer released), then for each section
  *   `w.shareFinal(sy, ZERO_LIGHT)` (the final blocks, fluid and cave share the proto slots; the all-zero light is
  *   uniform and stores no slot, SP4a spec §2.5), then for each section the settle changed `w.replaceFluid` (copy-on-
  *   write: blocks and cave stay shared) and `w.setGeneratedFluid` (the layer references the settled entry). An
  *   unchanged section stays shared and carries no bit 6, since the proto carries none (§1.7); bit 6 in the final set
  *   marks only truncated fronts and contacts (§4.1).
+ * - Step 2b, the reveal table (SP7b spec §3.3, §3.5, D19), after the settled writes and before the overlay, so it is
+ *   the proto's alone: with a spring in the window and spring flow in K, `arrivalTable` gives each of K's spring-flow
+ *   voxels its arrival hop, and its words (`packRevealWords`) go to `w.setRevealTable`; a column with no entry (and not
+ *   truncated) holds no slot (`w.setRevealTable(null)`, rulings P13), which also releases a slot an earlier D left.
  * - SP5a (spec §2.5, D21), step 5 on the settled output: with a diff (the column's edit entries, `ColumnDiff`), each
  *   section holding entries is rebuilt from the settled section (the proto's where the settle changed nothing) plus the
  *   entries into this module's scratch and written with `w.replaceBlocks` (copy-on-write, so the proto and the layer
@@ -28,17 +35,21 @@
  * - Step 6, the final heightmaps of aux A (`finalHeightmaps.ts`, §3.2), over the final blocks and fluid: the proto's
  *   sections, the settled ones and the overlay's rebuilt ones (`nb.final` is null below Decorated), so WORLD_SURFACE
  *   and MOTION_BLOCKING count the waterfalls. `tintTH` stays 0 (SP8a writes it) and no proto is freed.
- * `decorateStatsInto` is a test and bench hook (the last run's visits, seeds and changed sections). freeze_top_layer
+ * `decorateStatsInto` is a test and bench hook (the last run's visits, seeds, changed sections, springs and reveal
+ * entries). freeze_top_layer
  * (SP8b) is a later step. Never commits: the caller does (`fillColumnD`, `metrics/region.ts`). Follows the gen
  * determinism rules.
  */
-import { MIN_Y } from '../../core/constants';
+import { MIN_Y, REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS } from '../../core/constants';
 import type { ColumnDiff as ColumnDiffT, ColumnView as ColumnViewT, ColumnWriter as ColumnWriterT, NeighborhoodReader as NeighborhoodReaderT } from '../../world/store/api';
 import { NO_FLUID } from '../../world/blocks/fluid';
 import { isPassable } from '../../world/blocks/fluidRules';
-import { EMIT } from '../../world/blocks/index';
+import { EMIT, FLUID_MODE } from '../../world/blocks/index';
 import type { GenContext } from '../context';
-import { createSettleScratch, isInColumnSeed, isSeedTarget, settleWindow, type SeedColumn, type SettleSink, type SettleSource } from '../fluids/settle';
+import { arrivalTable, createRevealOut, createRevealScratch, findSprings, packRevealWords } from '../fluids/reveal';
+import {
+  createSettleScratch, isInColumnSeed, isSeedTarget, settleWindow, type SeedColumn, type SettleFlowSink, type SettleSink, type SettleSource,
+} from '../fluids/settle';
 import { writeFinalHeightmaps } from './finalHeightmaps';
 
 const WRITE_HEIGHTMAPS = writeFinalHeightmaps;
@@ -50,6 +61,14 @@ const SEED = isInColumnSeed;
 const TARGET = isSeedTarget;
 const SETTLE = settleWindow;
 const CREATE_SCRATCH = createSettleScratch;
+const MODES = FLUID_MODE;
+const FIND_SPRINGS = findSprings;
+const ARRIVAL = arrivalTable;
+const PACK_WORDS = packRevealWords;
+const CREATE_REVEAL_OUT = createRevealOut;
+const CREATE_REVEAL_SCRATCH = createRevealScratch;
+const HEADER_WORDS = REVEAL_HEADER_WORDS;
+const ENTRIES_MAX = REVEAL_ENTRIES_MAX;
 
 /** Master §3.12's steps, in order; each places nothing until its features arrive (SP8b onwards). */
 const STEPS: readonly string[] = [
@@ -92,7 +111,21 @@ const SCRATCH = CREATE_SCRATCH();
 let seeds = new Int32Array(4096);
 let nSeeds = 0;
 const BOX = new Int32Array(4);
-const STATS = new Int32Array(3);
+const STATS = new Int32Array(5);
+
+/**
+ * Step 2b's state (SP7b): the window's springs (settle-packed, ascending; grown with the seeds), K's spring flow from the
+ * two-phase settle (packed keys and final types, grown by doubling), the arrival's output and scratch, and the slot's
+ * words.
+ */
+let springs = new Int32Array(4096);
+let nSprings = 0;
+let flowKeys = new Int32Array(1024);
+let flowTypes = new Uint8Array(1024);
+let nFlow = 0;
+const REVEAL_OUT = CREATE_REVEAL_OUT();
+const REVEAL_SCRATCH = CREATE_REVEAL_SCRATCH();
+const REVEAL_WORDS = new Uint32Array(HEADER_WORDS + ENTRIES_MAX);
 
 /** The window's world origin and K's, set once per run. */
 let wx0 = 0;
@@ -218,6 +251,22 @@ const SINK: SettleSink = {
   },
 };
 
+/** Receives K's spring flow (the two-phase settle's, SP7b spec §3.3), packed as the seeds are (W = 48). */
+const FLOW: SettleFlowSink = {
+  flow(x, y, z, type) {
+    if (nFlow === flowKeys.length) {
+      const keys = new Int32Array(flowKeys.length * 2);
+      keys.set(flowKeys);
+      flowKeys = keys;
+      const types = new Uint8Array(flowTypes.length * 2);
+      types.set(flowTypes);
+      flowTypes = types;
+    }
+    flowKeys[nFlow] = ((y - Y_MIN) * 48 + (z - wz0)) * 48 + (x - wx0);
+    flowTypes[nFlow++] = type;
+  },
+};
+
 /**
  * Rebuilds every section of `d` from K's settled sections (`SECTION_BLOCKS`, `SECTION_FLUID`) plus the entries into
  * the scratch, marking it in TOUCHED and setting `emitting` when an entry's state emits; entries in any order, a later
@@ -268,8 +317,9 @@ function source(nb: NeighborhoodReaderT, dx: number, dz: number): ColumnViewT {
 }
 
 /**
- * Step 2, the settle (SP7a spec §4.2): the 3 × 3's sections, the seeds, then `settleWindow` with K as the box into
- * SETTLED/CHANGED. False when `stop()` returned true (nothing written anywhere). Records the stats.
+ * Step 2, the settle (SP7a spec §4.2): the 3 × 3's sections, the seeds, the springs among them (SP7b spec §3.4), then
+ * `settleWindow` with K as the box into SETTLED/CHANGED, two-phase with the springs (K's spring flow into FLOW). False
+ * when `stop()` returned true (nothing written anywhere). Records the stats.
  */
 function settle(nb: NeighborhoodReaderT, stop: () => boolean): boolean {
   wx0 = 16 * (nb.cx - 1);
@@ -304,7 +354,10 @@ function settle(nb: NeighborhoodReaderT, stop: () => boolean): boolean {
   BOX[1] = kz0;
   BOX[2] = kx0 + 16;
   BOX[3] = kz0 + 16;
-  const visits = SETTLE(SOURCE, seeds, nSeeds, BOX, SINK, SCRATCH, stop);
+  if (springs.length < nSeeds) springs = new Int32Array(seeds.length);
+  nSprings = FIND_SPRINGS(SOURCE, seeds, nSeeds, springs);
+  nFlow = 0;
+  const visits = SETTLE(SOURCE, seeds, nSeeds, BOX, SINK, SCRATCH, stop, MODES, nSprings > 0 ? springs : null, nSprings, FLOW);
   if (visits < 0) return false;
   let changed = 0;
   for (let sy = 0; sy < 24; sy++) changed += CHANGED[sy]!;
@@ -315,19 +368,40 @@ function settle(nb: NeighborhoodReaderT, stop: () => boolean): boolean {
 }
 
 /**
- * Test and bench hook: the last completed run's [visits, seeds, changedSections] into `out[0 … 2]` (the settle's pops,
- * the seeds it was given, K's sections it changed).
+ * Step 2b (SP7b spec §3.3, §3.5, D19): K's reveal table from the last settle's springs and spring flow, through `w`;
+ * no slot when it has no entry and is not truncated (rulings P13). Records the springs and the entries.
+ */
+function reveal(w: ColumnWriterT): void {
+  REVEAL_OUT.count = 0;
+  REVEAL_OUT.truncated = false;
+  if (nSprings > 0 && nFlow > 0) ARRIVAL(SOURCE, springs, nSprings, BOX, flowKeys, flowTypes, nFlow, REVEAL_OUT, REVEAL_SCRATCH);
+  STATS[3] = nSprings;
+  STATS[4] = REVEAL_OUT.count;
+  if (REVEAL_OUT.count === 0 && !REVEAL_OUT.truncated) {
+    w.setRevealTable(null);
+    return;
+  }
+  w.setRevealTable(REVEAL_WORDS.subarray(0, PACK_WORDS(REVEAL_OUT, REVEAL_WORDS)));
+}
+
+/**
+ * Test and bench hook: the last completed run's [visits, seeds, changedSections, springs, revealEntries] into
+ * `out[0 … 4]` (the settle's pops, the seeds it was given, K's sections it changed, the springs found among the seeds,
+ * the entries of K's reveal table: 0 without one or when truncated); an `out` shorter than 5 takes its first values.
  */
 export function decorateStatsInto(out: Int32Array): void {
   out[0] = STATS[0]!;
   out[1] = STATS[1]!;
   out[2] = STATS[2]!;
+  out[3] = STATS[3]!;
+  out[4] = STATS[4]!;
 }
 
 /**
  * Decorates column K = (nb.cx, nb.cz) through `w` (a writer of K reopened at Proto): the steps over the 3 × 3, the
- * settle, the shares and the settled sections with their generated-fluid layer, the overlay of `diff` (SP5a; null, the
- * default, overlays nothing) and the final heightmaps. False, with nothing written, as soon as `stop()` returns true.
+ * settle, the shares and the settled sections with their generated-fluid layer, the reveal table (SP7b), the overlay
+ * of `diff` (SP5a; null, the default, overlays nothing) and the final heightmaps. False, with nothing written, as soon
+ * as `stop()` returns true.
  */
 export function decorateStage(ctx: GenContext, nb: NeighborhoodReaderT, w: ColumnWriterT, stop: () => boolean, diff: ColumnDiffT | null = null): boolean {
   void ctx; // The features' placements read the seed and params (master §3.12); none exist yet.
@@ -356,6 +430,7 @@ export function decorateStage(ctx: GenContext, nb: NeighborhoodReaderT, w: Colum
       w.setGeneratedFluid(sy);
       SECTION_FLUID[sy] = SETTLED[sy]!;
     }
+    reveal(w);
     if (diff !== null && rebuild(diff)) {
       for (let sy = 0; sy < 24; sy++) {
         if (TOUCHED[sy] === 0) continue;

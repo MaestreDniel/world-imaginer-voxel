@@ -340,7 +340,7 @@ import { PIN_MAX } from '../../src/ui/inspector/sliceModel';
 import { MAX_HISTORY_EDITS } from '../../src/ui/world/blockHistory';
 import { REGISTRY } from '../../src/world/blocks';
 import { AUX_B_OFFSETS } from '../../src/world/store/aux';
-import { COLUMN_TABLE_BYTES, REC_GEN_FLUID, REC_GEN_FLUID_MASK, RECORD_INTS } from '../../src/world/store/columnTable';
+import { COLUMN_TABLE_BYTES, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_REVEAL, RECORD_INTS } from '../../src/world/store/columnTable';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
 import { RULE_KINDS } from '../../src/gen/surface/rules';
 import {
@@ -4500,6 +4500,33 @@ describe('master spec amendments (SP7b §16)', () => {
     const s412 = text.slice(at, text.indexOf('### 4.13 ', at));
     expect(s412).toContain('schedules fluid ticks for the 6 neighbours (SP7c)');
     expect(s412).not.toContain('(SP7b)');
+  });
+
+  test('§2.3\'s record names REC_REVEAL (SP7b spec §16 item 10)', () => {
+    const lines = text.split('\n');
+    const from = lines.findIndex((l) => l.startsWith('### 2.3 '));
+    const to = lines.findIndex((l, i) => i > from && l.startsWith('### 2.4 '));
+    const block = lines.slice(from, to).join('\n');
+    expect(block).toContain('| 13 | the generated-fluid mask (bit sy set when the layer holds section sy; SP7a) |\n| 14 | `REC_REVEAL`: a byte-pool slot of the reveal table, or −1 (D\'s step 2b writes it from the proto, published with D\'s commit and released with the column; SP7b) |\n| 16-135 |');
+    expect(REC_REVEAL).toBe(14);
+    // §2.5's interfaces (rulings P9, the plan's Spec correction 12; method by method against api.ts by the SP3b describe).
+    const at = text.indexOf('interface ColumnWriter {');
+    const writer = text.slice(at, text.indexOf('interface ProtoWriter', at));
+    expect(writer).toContain('setRevealTable(words:Uint32Array|null): void /* the reveal table\'s header and entries into the record\'s byte-pool slot (int 14), allocated when there is none; null releases it through reclamation; D\'s step 2b (SP7b) */;');
+    const v = text.indexOf('interface ColumnView {');
+    const view = text.slice(v, text.indexOf('interface NeighborhoodReader', v));
+    expect(view).toContain('revealTable(): Uint32Array|null /* the reveal table\'s 3 + count words in its slot, null when int 14 is −1 (SP7b) */ }');
+  });
+
+  test('§3.14 as built (SP7b spec §16 item 12)', () => {
+    const at = text.indexOf('### 3.14 ');
+    const s314 = text.slice(at, text.indexOf('### 3.15 ', at));
+    expect(s314).toContain('D writes the sections whose fluid changed copy-on-write (`replaceFluid`) and keeps them as the generated-fluid layer. The settle runs in two phases (spring seeds withheld, then added; the same fixed point), and D\'s step 2b records each spring-flow voxel\'s arrival hop (SP7b).');
+  });
+
+  test('the Region cache paragraph names format 6: the reveal table after aux B (SP7b spec §3.5; regionCache.test.ts pins the constant)', () => {
+    const line = text.split('\n').find((l) => l.startsWith('**Region cache** (`cache.ts`)'));
+    expect(line).toContain('Format 5 adds the final fluid and the generated-fluid layer of the sections D\'s settle changed (amended by SP7a). Format 6 adds the reveal table\'s words after aux B when record int 14 (`REC_REVEAL`) holds a slot, and the slot\'s presence joins the rebuild check (amended by SP7b).');
   });
 
   test('§3.14\'s reactions are SP7c\'s (SP7b spec §16 item 12)', () => {

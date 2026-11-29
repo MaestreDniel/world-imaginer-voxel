@@ -371,6 +371,7 @@ Each channel is stored on its own: uniform when every value of that channel is e
 | 11 | `claimed` (Atomics: 0 free, 1 held; claiming a held record throws `SlotBusy`, and a read of a record that holds another column returns absent; amended by SP3a) |
 | 12 | claim generation (Atomics; even free, odd held; bumped by claim and unclaim; lookups and writers validate it; SP4b) |
 | 13 | the generated-fluid mask (bit sy set when the layer holds section sy; SP7a) |
+| 14 | `REC_REVEAL`: a byte-pool slot of the reveal table, or −1 (D's step 2b writes it from the proto, published with D's commit and released with the column; SP7b) |
 | 16-135 | final descriptors (24 × 5) |
 | 136-207 | proto descriptors (24 × 3) |
 | 208-231 | the generated-fluid layer (24 fluid entries; SP7a): D's settled fluid of each section its settle changed, before the diff overlay, each a retained reference to the final fluid entry as it stood (a slot, or its uniform code), so it costs a slot of its own only where the overlay rewrote a settled section; released with the final set and by D's `clearGeneratedFluid`; `store.generated(cx, cz)` reads the proto set with this fluid over it (the SP7a spec D23) |
@@ -458,6 +459,7 @@ interface ColumnWriter { setProto(sy:number, blocks:Uint16Array, fluid:Uint8Arra
   replaceFluid(sy:number, fluid:Uint8Array): void /* copy-on-write, fluid only: blocks and cave stay shared with the proto; D's settle (SP7a) */;
   setGeneratedFluid(sy:number): void /* the generated-fluid layer's entry of sy references the final fluid entry (retained), its mask bit set (SP7a) */;
   clearGeneratedFluid(): void /* releases the layer's 24 entries through reclamation and clears the mask; D's first step (SP7a) */;
+  setRevealTable(words:Uint32Array|null): void /* the reveal table's header and entries into the record's byte-pool slot (int 14), allocated when there is none; null releases it through reclamation; D's step 2b (SP7b) */;
   setDiffFlag(): void /* REC_DIFF_FLAG (SP5a) */;
   commit(status: 1|2|3): void /* blockVersion += 1 when blocks or fluid were written, lightVersion += 1 when light was, then status last;
     a status above the one the writer opened at (SP4b) */ }
@@ -467,7 +469,8 @@ interface ColumnView { block(lx:number, y:number, lz:number): number; fluid(lx:n
   light(lx:number, y:number, lz:number): number; sectionBlocks(sy:number): Uint16Array|number; sectionFluid(sy:number): Uint8Array|number;
   sectionLight(sy:number): Uint8Array|number /* the final light entry; 0 on a proto view (SP4a: padded.ts copies through it) */;
   sectionCave(sy:number): Uint8Array|number; cave(lx:number, y:number, lz:number): number /* SP6a: the cave channel; a proto view reads the proto set */;
-  aux(): AuxView | null; auxB(): AuxBView | null /* null when the column has no such slot; auxB amended by SP3b */ }
+  aux(): AuxView | null; auxB(): AuxBView | null /* null when the column has no such slot; auxB amended by SP3b */;
+  revealTable(): Uint32Array|null /* the reveal table's 3 + count words in its slot, null when int 14 is −1 (SP7b) */ }
 interface NeighborhoodReader { proto(dx:number, dz:number): ColumnView | null; final(dx:number, dz:number): ColumnView | null;
   versions(): Int32Array /* 3x3 in (dz, dx) order, blockVersion then lightVersion, -1 when absent */;
   versionsInto(out: Int32Array): void /* the same 18 values into a caller's array, allocation-free (SP4b) */ }
@@ -947,7 +950,7 @@ Map markers come from the same start function. Structure starts never lie below 
 
 **Exactness** (amended by SP7a; the SP7a spec §4.1, D22). Every fluid-deciding read is the proto's, never another front's result. Each voxel keeps one least horizontal distance per value, the least over the feeders that give the voxel its level (+1 per sideways step, +0 for a fall), never restarted by a new source, so its level and its distance come from one derivation. A front stops at **12 (water) and 14 (lava)**; the nearest-drop search reads up to 4 (2) blocks beyond a front, so every read that decides a voxel of K lies within cap + search ≤ 16 blocks of it (12 + 4 for water, 14 + 2 for lava), inside K's 3×3: the result on K equals a global settle and is identical from any receiver. The rules are monotone, so the settled world is their least fixed point from the proto, whatever the processing order. Every non-AIR state's `FLUID_MODE` is read from the table (`block` stops fluid, `hold` takes the byte, `displace` becomes AIR plus fluid). Water and lava settle as two fixed points, each treating the other type's proto fluid as `block`, merged per voxel with lava winning (a contact, kept `unsettled` for SP7c's reactions). A water front enters abyss air as any other (no abyss stop; the SP7a spec's rulings R23).
 
-**Seeds** (SP7a): T records the sections holding in-column seeds in aux B (`seedSections`; a fluid voxel whose voxel below, or a horizontal neighbour inside the column, is passable with no fluid); D rescans those sections and adds the cross-column seeds of the 12 boundaries between the 3×3's columns. D writes the sections whose fluid changed copy-on-write (`replaceFluid`) and keeps them as the generated-fluid layer.
+**Seeds** (SP7a): T records the sections holding in-column seeds in aux B (`seedSections`; a fluid voxel whose voxel below, or a horizontal neighbour inside the column, is passable with no fluid); D rescans those sections and adds the cross-column seeds of the 12 boundaries between the 3×3's columns. D writes the sections whose fluid changed copy-on-write (`replaceFluid`) and keeps them as the generated-fluid layer. The settle runs in two phases (spring seeds withheld, then added; the same fixed point), and D's step 2b records each spring-flow voxel's arrival hop (SP7b).
 
 **Truncation.** A front that reaches the cap keeps `unsettled = 1`. The runtime sim does not tick it until a user-caused block update touches it (D18). A2 bounds the share of unsettled voxels.
 
@@ -1465,7 +1468,7 @@ WASD; Space (up/jump); Shift (down/sneak); R or double-tap W (sprint; SP5a, Ctrl
 - 3D sky flood and components; a global carver reference (SP6a);
 - the raycast visibility reference: DDA rays in cube-map directions from the eye, the sections they enter (SP6b, `harness/refs.ts`) (amended by SP6a and SP6b).
 
-**Region cache** (`cache.ts`): binary dumps keyed by `genKey + srcKey + REGION_CACHE_FORMAT + region + upTo` (SP4a: upTo 'MESH' meshes the cached 'L' region in process and is not cached; format 3 dumps the final light), in `test/.cache/regions`. `srcKey` hashes the generator sources and the format version is bumped when the dump layout changes, because `genKey` does not track code changes made without a stage bump (amended by SP3a). Format 2 stores each column's aux A and then aux B, and the region hash covers aux B too; CI restores `test/.cache/regions` with `actions/cache` before `npm run test:metrics` (amended by SP3b), with a key of its own in each metrics job (amended 2026-10-20: parallel CI jobs). Format 5 adds the final fluid and the generated-fluid layer of the sections D's settle changed (amended by SP7a).
+**Region cache** (`cache.ts`): binary dumps keyed by `genKey + srcKey + REGION_CACHE_FORMAT + region + upTo` (SP4a: upTo 'MESH' meshes the cached 'L' region in process and is not cached; format 3 dumps the final light), in `test/.cache/regions`. `srcKey` hashes the generator sources and the format version is bumped when the dump layout changes, because `genKey` does not track code changes made without a stage bump (amended by SP3a). Format 2 stores each column's aux A and then aux B, and the region hash covers aux B too; CI restores `test/.cache/regions` with `actions/cache` before `npm run test:metrics` (amended by SP3b), with a key of its own in each metrics job (amended 2026-10-20: parallel CI jobs). Format 5 adds the final fluid and the generated-fluid layer of the sections D's settle changed (amended by SP7a). Format 6 adds the reveal table's words after aux B when record int 14 (`REC_REVEAL`) holds a slot, and the slot's presence joins the rebuild check (amended by SP7b).
 
 **Suites:**
 

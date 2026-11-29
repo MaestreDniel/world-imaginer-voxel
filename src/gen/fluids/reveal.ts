@@ -24,7 +24,7 @@
  *   (`FLUID_MODE`).
  * Follows the gen determinism rules; allocation-free once the scratch has grown.
  */
-import { HEIGHT, MIN_Y, REVEAL_ENTRIES_MAX } from '../../core/constants';
+import { HEIGHT, MIN_Y, REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS } from '../../core/constants';
 import { packRevealEntry, revealOffsetOf, revealPairBit } from '../../core/revealEntry';
 import { FLUID_LAVA, FLUID_WATER, NO_FLUID, fluidType, packFluid } from '../../world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, capOf, isPassable, ruleOffers } from '../../world/blocks/fluidRules';
@@ -139,6 +139,26 @@ export interface RevealOut {
 /** An empty `RevealOut` whose `entries` hold `REVEAL_ENTRIES_MAX` + 1 words. */
 export function createRevealOut(): RevealOut {
   return { entries: new Uint32Array(ENTRIES_MAX + 1), count: 0, truncated: false, links: 0, linksHi: 0 };
+}
+
+const HEADER_WORDS = REVEAL_HEADER_WORDS;
+/** Header word 0's truncated flag (bit 16; the count in bits 0-15). */
+const TRUNCATED_BIT = 1 << 16;
+
+/**
+ * The reveal slot's words of `out` (SP7b spec §3.5) into `words` (a RangeError when it holds fewer than 3 + `out.count`):
+ * header word 0 the count in bits 0-15 and `truncated` in bit 16, words 1-2 the link mask (`links`, then `linksHi`),
+ * then the `count` entries in order. Returns the length written, 3 + `out.count`.
+ */
+export function packRevealWords(out: RevealOut, words: Uint32Array): number {
+  const n = HEADER_WORDS + out.count;
+  if (words.length < n) throw new RangeError(`packRevealWords: ${words.length} words hold no ${n}-word table`);
+  words[0] = out.count | (out.truncated ? TRUNCATED_BIT : 0);
+  words[1] = out.links;
+  words[2] = out.linksHi;
+  const e = out.entries;
+  for (let i = 0; i < out.count; i++) words[HEADER_WORDS + i] = e[i]!;
+  return n;
 }
 
 /** The arrival's reusable state: open-addressing tables keyed by the settle-packed position, grown by doubling. */

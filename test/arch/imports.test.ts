@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { checkImports } from './rules/imports';
-import { resolveTarget, ROOT, scanTree, sortViolations } from './scan';
+import { listFiles, resolveTarget, ROOT, scanFile, scanTree, sortViolations, SOURCE_EXTS } from './scan';
 
 const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/imports/${name}`, import.meta.url));
 const brief = (root: string) => sortViolations(checkImports(scanTree(root), root)).map((v) => `${v.file}:${v.line} ${v.rule}`);
@@ -36,6 +36,22 @@ test('the repository follows the layer table', () => {
 test('?map does not import the lab (SP2b spec §1.5: shared helpers live in ui/common)', () => {
   const found = scanTree(ROOT).filter((f) => f.path.startsWith('src/ui/map/')).flatMap((f) => f.edges
     .filter((e) => { const t = resolveTarget(f.path, e.spec, e.kind, ROOT); return t.kind === 'repo' && t.path.startsWith('src/ui/lab/'); })
+    .map((e) => `${f.path}:${e.line} ${e.spec}`));
+  expect(found).toEqual([]);
+});
+
+test('no metrics module or golden builder imports `gen/fluids/reveal.ts` directly (SP7b spec §3.5)', () => {
+  // The reveal table is hashed by no golden: `src/metrics/**`, the golden harness and the golden tests may reach it only
+  // through D (`metrics/sp7aGoldens.ts` → `metrics/region.ts` → D imports it by design).
+  const goldenTests = listFiles(ROOT, 'test/unit', SOURCE_EXTS).filter((p) => /^test\/unit\/goldens\.[^/]+\.test\.ts$/.test(p));
+  const files = [
+    ...scanTree(ROOT).filter((f) => f.path.startsWith('src/metrics/')),
+    ...['test/harness/goldens.ts', ...goldenTests].map((p) => scanFile(ROOT, p)),
+  ];
+  expect(files.some((f) => f.path === 'src/metrics/sp7aGoldens.ts')).toBe(true);
+  expect(goldenTests).toContain('test/unit/goldens.sp7a.test.ts');
+  const found = files.flatMap((f) => f.edges
+    .filter((e) => { const t = resolveTarget(f.path, e.spec, e.kind, ROOT); return t.kind === 'repo' && t.path === 'src/gen/fluids/reveal.ts'; })
     .map((e) => `${f.path}:${e.line} ${e.spec}`));
   expect(found).toEqual([]);
 });

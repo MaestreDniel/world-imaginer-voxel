@@ -804,6 +804,7 @@ function spyWriter(): { w: ColumnWriter; sections: number[]; aux: number; auxB: 
     replaceFluid() { throw new Error('the T stage writes no final set'); },
     setGeneratedFluid() { throw new Error('the T stage writes no generated-fluid layer'); },
     clearGeneratedFluid() { throw new Error('the T stage writes no generated-fluid layer'); },
+    setRevealTable() { throw new Error('the T stage writes no reveal table'); },
     setDiffFlag() { throw new Error('the T stage sets no diff flag'); },
     commit() { log.commits++; },
   };

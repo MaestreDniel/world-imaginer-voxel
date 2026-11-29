@@ -60,6 +60,7 @@ function nibbledColumn(v: ColumnView, nib: Nibble = nibbleOf): ColumnView {
     },
     aux: () => v.aux(),
     auxB: () => v.auxB(),
+    revealTable: () => v.revealTable(),
   };
 }
 
