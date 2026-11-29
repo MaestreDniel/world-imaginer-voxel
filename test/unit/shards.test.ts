@@ -12,11 +12,12 @@
  * `clipboard`, and gives `region.metric.ts` a shard; the user's ruling U15 slices the large profile's terrain and surface
  * by column (`METRICS_SLICE`, Stage 2 item 1: two slice shards each and the merge, `MERGE`, which `metrics-merge` runs)
  * and folds `edit-clipboard` into the preset caves group and `persist` into the biomes group. The metrics-fast table (SP4b spec §9's lever, taken after SP4c's
- * merge run) is `terrain-caves` (SP6a's `caves` folded into `terrain` by Task 58), `surface` and Task 58's `persist`,
- * plus `rest`. With `check`, 20 parallel test jobs (SP6b spec §13). SP7a Task 55's lever (0) (spec §14; rulings R27 item 2)
- * moves `waterfalls.metric.ts` off `render`: its sample in two halves riding the large profile's terrain slices
- * (`terrain-large-waterfalls-slice-k`), summed by the merge. Lever (5) (rulings R28) moves `clipboard.metric.ts` from the
- * metrics-fast `rest` into `persist`.
+ * merge run) is `terrain`, `caves` and `surface-persist` (SP7b spec §2 item 2, D26: Task 58's `terrain-caves` split in
+ * two, `surface` and `persist` folded), plus `rest`. With `check`, 20 parallel test jobs (SP6b spec §13). SP7a Task 55's
+ * lever (0) (spec §14; rulings R27 item 2) moves `waterfalls.metric.ts` off `render`: its sample in two halves riding the
+ * large profile's terrain slices (`terrain-large-waterfalls-slice-k`), summed by the merge. Lever (5) (rulings R28) moves
+ * `clipboard.metric.ts` from the metrics-fast `rest` into `persist`. SP7b spec §2 item 1 (D26) moves U2
+ * (`params.metric.ts`) out of the metrics-quick `rest` into `region-params`, beside `region.metric.ts`.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -60,14 +61,14 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(() => shardArgs(SHARDS, 'nope')).toThrow('unknown shard nope; shards: heavy-a, heavy-b, liveness, rest');
   });
 
-  test('the metrics-quick table by (file, env) (SP6b spec §13 L1-L4): T1-T5 and S1-S3 by profile, the caves by group (caves-biomes after caves-presets, Task 27), apply with the default profile; Task 58\'s folds, region shard and the large profile\'s column slices (ruling U15)', () => {
+  test('the metrics-quick table by (file, env) (SP6b spec §13 L1-L4): T1-T5 and S1-S3 by profile, the caves by group (caves-biomes after caves-presets, Task 27), apply with the default profile; Task 58\'s folds, the large profile\'s column slices (ruling U15) and region-params (SP7b spec §2 item 1)', () => {
     const T = 'test/metrics/terrain.metric.ts';
     const S = 'test/metrics/surface.metric.ts';
     const C = 'test/metrics/caves.metric.ts';
     expect(Object.keys(METRIC_SHARDS)).toEqual([
       'terrain-surface-default', 'terrain-large-waterfalls-slice-0', 'terrain-large-waterfalls-slice-1', 'surface-large-slice-0',
       'surface-large-slice-1', 'render',
-      'caves', 'caves-presets-edit-clipboard', 'caves-biomes-persist', 'region', 'rest',
+      'caves', 'caves-presets-edit-clipboard', 'caves-biomes-persist', 'region-params', 'rest',
     ]);
     const W = 'test/metrics/waterfalls.metric.ts';
     const large = (slice: string): Record<string, string> => ({ METRICS_PROFILES: 'large_biomes', METRICS_SLICE: slice });
@@ -85,7 +86,8 @@ describe('shardArgs (SP4b spec §1.1)', () => {
         files: [C, 'test/metrics/edit.metric.ts', 'test/metrics/clipboard.metric.ts'], env: { METRICS_CAVE_GROUPS: 'presets' },
       },
       'caves-biomes-persist': { files: [C, 'test/metrics/persist.metric.ts'], env: { METRICS_CAVE_GROUPS: 'biomes' } },
-      region: ['test/metrics/region.metric.ts'],
+      // SP7b spec §2 item 1 (D26): U2 (`params.metric.ts`) out of `rest`, beside region (no env).
+      'region-params': ['test/metrics/region.metric.ts', 'test/metrics/params.metric.ts'],
       rest: null,
     });
     // The merge (the `metrics-merge` job): the three sliced files with the slices' profile, reading the two slices.
@@ -99,7 +101,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(shardArgs(METRIC_SHARDS, 'caves-presets-edit-clipboard')).toEqual([C, 'test/metrics/edit.metric.ts', 'test/metrics/clipboard.metric.ts']);
     expect(shardEnv(METRIC_SHARDS, 'caves-biomes-persist')).toEqual({ METRICS_CAVE_GROUPS: 'biomes' });
     expect(shardEnv(METRIC_SHARDS, 'render')).toEqual({});
-    expect(shardEnv(METRIC_SHARDS, 'region')).toEqual({});
+    expect(shardEnv(METRIC_SHARDS, 'region-params')).toEqual({});
     expect(shardEnv(METRIC_SHARDS, 'rest')).toEqual({});
     // apply.metric.ts runs once, with the default profile (L1); edit, clipboard and persist once each.
     const shardsOf = (f: string): string[] => Object.entries(METRIC_SHARDS)
@@ -110,14 +112,21 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(shardsOf(S)).toEqual(['terrain-surface-default', 'surface-large-slice-0', 'surface-large-slice-1']);
     expect(shardsOf(C)).toEqual(['caves', 'caves-presets-edit-clipboard', 'caves-biomes-persist']);
     for (const f of ['edit', 'clipboard', 'persist']) expect(shardsOf(`test/metrics/${f}.metric.ts`)).toHaveLength(1);
+    expect(shardsOf('test/metrics/params.metric.ts')).toEqual(['region-params']);
+    expect(shardsOf('test/metrics/region.metric.ts')).toEqual(['region-params']);
     // 11 shards: with the unit table's 4, metrics-fast's 4 and `check`, the 20 parallel test jobs (SP6b spec §13; the
     // Free plan's 20 concurrent jobs); `metrics-merge` runs after metrics-quick and is not counted.
+    expect(Object.keys(METRIC_SHARDS)).toHaveLength(11);
+    expect(Object.keys(FAST_SHARDS)).toHaveLength(4);
+    expect(Object.keys(SHARDS)).toHaveLength(4);
     expect(Object.keys(METRIC_SHARDS).length + Object.keys(SHARDS).length + Object.keys(FAST_SHARDS).length + 1).toBe(20);
-    // The catch-all excludes each named file once.
+    // The catch-all excludes each named file once, params.metric.ts among them (noise.metric.ts stays in `rest`).
     const rest = shardArgs(METRIC_SHARDS, 'rest');
     expect(rest.filter((a) => a === T)).toHaveLength(1);
     expect(rest.filter((a) => a === C)).toHaveLength(1);
-    expect(rest).toHaveLength(2 * 13);
+    expect(rest.filter((a) => a === 'test/metrics/params.metric.ts')).toHaveLength(1);
+    expect(rest).not.toContain('test/metrics/noise.metric.ts');
+    expect(rest).toHaveLength(2 * 14);
   });
 
   test('B5\'s lake windows ride caves-biomes-persist (SP7a Task 55b, spec §14\'s lever (2); rulings P53): their test sits in caves.metric.ts\'s biomes-group block, not in region.metric.ts', () => {
@@ -129,7 +138,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     const block = caves.lastIndexOf('\nif (BIOMES_GROUP) {\n', caves.indexOf(title));
     expect(block, 'the B5 test inside an if (BIOMES_GROUP) block').toBeGreaterThan(0);
     expect(caves.slice(block, caves.indexOf(title)).match(/^}/m), 'no top-level block closes between').toBeNull();
-    // The biomes group's job runs caves.metric.ts with METRICS_CAVE_GROUPS=biomes, and region.metric.ts is its own shard.
+    // The biomes group's job runs caves.metric.ts with METRICS_CAVE_GROUPS=biomes, and region.metric.ts runs in region-params.
     expect(shardEnv(METRIC_SHARDS, 'caves-biomes-persist')).toEqual({ METRICS_CAVE_GROUPS: 'biomes' });
     expect(shardArgs(METRIC_SHARDS, 'caves-biomes-persist')).toContain('test/metrics/caves.metric.ts');
   });
@@ -141,18 +150,20 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(r.stdout).toMatch(/^terrain-large-waterfalls-slice-1: test\/metrics\/terrain\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^render: test\/metrics\/g1\.metric\.ts test\/metrics\/light\.metric\.ts test\/metrics\/render\.metric\.ts test\/metrics\/stream\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^surface-large-slice-0: test\/metrics\/surface\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^region: test\/metrics\/region\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^region-params: test\/metrics\/params\.metric\.ts test\/metrics\/region\.metric\.ts$/m);
+    expect(r.stdout).not.toMatch(/^region:/m);
+    expect(r.stdout).not.toMatch(/^rest: .*params\.metric\.ts/m);
     expect(r.stdout).toMatch(/^caves-presets-edit-clipboard: test\/metrics\/caves\.metric\.ts test\/metrics\/clipboard\.metric\.ts test\/metrics\/edit\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves-biomes-persist: test\/metrics\/caves\.metric\.ts test\/metrics\/persist\.metric\.ts$/m);
     expect(r.stdout).toMatch(/shards cover the \d+ metrics-quick files exactly once/);
     expect(r.stdout).toMatch(/^merge: test\/metrics\/terrain\.metric\.ts test\/metrics\/surface\.metric\.ts test\/metrics\/waterfalls\.metric\.ts \(METRICS_PROFILES=large_biomes METRICS_SLICE=merge\/2\), its slices sound$/m);
   }, 120_000);
 
-  test('the metrics-fast table (SP6b Task 58, ruling U14; SP7a §14 lever (5), rulings R28): terrain with caves, surface, persist with clipboard, rest excludes the five', () => {
+  test('the metrics-fast table (SP7b spec §2 item 2, D26): terrain, caves, surface-persist (surface, persist, clipboard), rest excludes the five', () => {
     expect(FAST_SHARDS).toEqual({
-      'terrain-caves': ['test/metrics/terrain.metric.ts', 'test/metrics/caves.metric.ts'],
-      surface: ['test/metrics/surface.metric.ts'],
-      persist: ['test/metrics/persist.metric.ts', 'test/metrics/clipboard.metric.ts'],
+      terrain: ['test/metrics/terrain.metric.ts'],
+      caves: ['test/metrics/caves.metric.ts'],
+      'surface-persist': ['test/metrics/surface.metric.ts', 'test/metrics/persist.metric.ts', 'test/metrics/clipboard.metric.ts'],
       rest: null,
     });
     expect(shardArgs(FAST_SHARDS, 'rest')).toEqual([

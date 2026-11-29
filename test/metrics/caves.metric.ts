@@ -1479,7 +1479,7 @@ if (BIOMES_GROUP) {
 
 // B5's lake windows (SP7a spec §13.2, §14's lever (2), Task 55b; rulings P53): moved here from `region.metric.ts`, so
 // metrics-quick reads them in the biomes group's job (`caves-biomes-persist`) instead of `region`, and the fast tier
-// in `terrain-caves` (every group in one process) instead of metrics-fast `rest`. Their record and reading are
+// in `caves` (every group in one process) instead of metrics-fast `rest`. Their record and reading are
 // unchanged: they read none of the group's regions.
 if (BIOMES_GROUP) {
   /**

@@ -20,16 +20,21 @@ const DIR = 'test/metrics';
 export const SHARDS = {
   // SP6a spec §11 (D26): the caves' metrics (`caves.metric.ts`), planned at 20-40 s on fast, in a shard of its own (Task
   // 30: 24 s alone, a cold region cache for one of its two regions). SP6b Task 58 (the user's ruling U14; spec §13
-  // Stage 2 item 3's fold): with `terrain` (run 44041739227 #4: vitest 127 s in `terrain`'s job, 66 s in `caves`'), so the
-  // job count stays at 20; the shard keeps its region cache for the caves' dumps (terrain's T4 regions run with `cache: false`).
-  'terrain-caves': [`${DIR}/terrain.metric.ts`, `${DIR}/caves.metric.ts`],
-  surface: [`${DIR}/surface.metric.ts`],
+  // Stage 2 item 3's fold) put it with `terrain` (run 44041739227 #4: vitest 127 s in `terrain`'s job, 66 s in
+  // `caves`'). SP7b spec §2 item 2 (D26): `terrain-caves` (4:01-5:53 on SP7a's last cold runs, with B5's lake windows
+  // since SP7a Task 55b) split back in two, `terrain` and `caves`, with `surface` and `persist` folded below, so fast
+  // stays at 4 jobs and the total at 20. `caves` keeps its region cache for the caves' dumps; `terrain`'s T4 regions run
+  // with `cache: false`.
+  terrain: [`${DIR}/terrain.metric.ts`],
+  caves: [`${DIR}/caves.metric.ts`],
   // SP6b Task 58 (ruling U14; spec §13 Stage 2 item 3): E1-E7 and E5's flush part (`persist.metric.ts`) in a shard of
   // its own, out of `rest`, which ran 5:04-6:15 at the exit (vitest 350 s: persist 235 s, clipboard 144 s, params 124 s).
-  // SP7a §14 lever (5) (the user's rulings R28): `clipboard.metric.ts` joins it, out of `rest`, the long pole of 7 of
-  // Task 55's 9 runs (job 5:20-8:02; params 165-239 s, clipboard 112-195 s). Over those runs persist + clipboard sum to
-  // 201-316 s of vitest (this job 1:45-2:52), surface + clipboard to 248-390 s (that job 2:03-4:03): the lower worst case.
-  persist: [`${DIR}/persist.metric.ts`, `${DIR}/clipboard.metric.ts`],
+  // SP7a §14 lever (5) (the user's rulings R28): `clipboard.metric.ts` joined it, out of `rest`, the long pole of 7 of
+  // Task 55's 9 runs (job 5:20-8:02; params 165-239 s, clipboard 112-195 s): over those runs persist + clipboard summed
+  // 201-316 s of vitest (job 1:45-2:52). SP7b spec §2 item 2 (D26): `surface` (job 2:09-4:03 on SP7a's last cold runs)
+  // and `persist` (2:07-2:54) folded into one shard, which frees the job `terrain-caves`' split takes: estimate vitest
+  // 220-300 s, job 4:00-5:20, measured by SP7b Task 7.
+  'surface-persist': [`${DIR}/surface.metric.ts`, `${DIR}/persist.metric.ts`, `${DIR}/clipboard.metric.ts`],
   rest: null,
 };
 

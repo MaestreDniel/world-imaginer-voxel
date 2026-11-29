@@ -18,7 +18,9 @@ const DIR = 'test/metrics';
  * `rest` is the catch-all. Measured 2026-10-20 (cold region cache, alone on 4 CPUs of an i7-12700H): terrain 167 s
  * (T1), surface 167 s (S1), noise 108 s, the other seven files 80 s together; noise in `rest`. SP6b's split (§13
  * L1-L4) measured 2026-11-12 on the laptop (each shard alone through `run`, the caves on a warm region cache; CI's
- * cold times are SP6b Task 5's): see each.
+ * cold times are SP6b Task 5's): see each. SP7b spec §2 item 1 (D26): U2 (`params.metric.ts`) out of `rest` into
+ * `region-params`, beside `region.metric.ts`; `rest` keeps `noise.metric.ts` with biomes, blocks, presets, relief and
+ * water, so params and noise run in different jobs.
  */
 export const SHARDS = {
   // SP6b spec §13 L1, L2: T1-T5 by profile (`METRICS_PROFILES`; terrain.metric.ts draws every profile's columns and
@@ -90,8 +92,11 @@ export const SHARDS = {
   'caves-biomes-persist': { files: [`${DIR}/caves.metric.ts`, `${DIR}/persist.metric.ts`], env: { METRICS_CAVE_GROUPS: 'biomes' } },
   // SP6b Task 58 (the user's ruling U14): DT1 and the region parts (`region.metric.ts`) out of `rest`, which ran
   // 5:08-6:08 at the exit (vitest 325 s in run 44041739227 #4: region 274 s, noise 218 s, params 129 s). Without B5's
-  // lake windows since SP7a Task 55b (above).
-  region: [`${DIR}/region.metric.ts`],
+  // lake windows since SP7a Task 55b (above). SP7b spec §2 item 1 (D26): U2 (`params.metric.ts`, single-threaded over
+  // every leaf, 132-257 s whatever the tier) out of `rest` (5:46 and 5:38 on two of SP7a's last cold runs; params 256 s,
+  // noise 227 s on the second), folded with region (vitest 177-226 s) so the two start together on the job's 3
+  // workers: estimate vitest 226-295 s, job 4:10-5:20, measured by SP7b Task 7. No env; quick stays at 11 jobs.
+  'region-params': [`${DIR}/region.metric.ts`, `${DIR}/params.metric.ts`],
   rest: null,
 };
 
