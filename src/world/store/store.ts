@@ -344,10 +344,10 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
       revealTable() {
         const slot = ints[base + REC_REVEAL]!;
         if (slot < 0) return null;
-        const at = slot * BYTE_SLOT_BYTES;
-        // Header word 0's bits 0-15: the entry count (SP7b spec §3.5).
-        const count = new Uint32Array(bytePool.buffer, at, 1)[0]! & 0xffff;
-        return new Uint32Array(bytePool.buffer, at, REVEAL_HEADER_WORDS + count);
+        // The pool's checked view of the slot (as `auxView`); header word 0's bits 0-15, its first two bytes
+        // (little-endian, native on every target), are the entry count (SP7b spec §3.5).
+        const head = bytePool.u8(slot);
+        return new Uint32Array(bytePool.buffer, head.byteOffset, REVEAL_HEADER_WORDS + (head[0]! | head[1]! << 8));
       },
     };
   }

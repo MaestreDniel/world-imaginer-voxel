@@ -124,6 +124,9 @@ export interface ColumnWriter {
    * when there is none (zero-filled) and rewritten in place when there is one; null releases a held slot (deferred
    * reclamation, SP4b spec §2.5) and sets −1. A length or a header count that disagree throw `RangeError`. Counts as a
    * block write (a null with no slot held changes nothing), so it is published with the commit as the descriptors are.
+   * A non-null write is valid only from a writer opened at or below Proto (a claim, or D's `reopenColumn(cx, cz, 1)`):
+   * the in-place rewrite is not atomic, and no mesh job reads a column below Published, whereas one reading a
+   * Published column's slot could see it half rewritten. Not checked (rulings R17 item 3).
    */
   setRevealTable(words: Uint32Array | null): void;
   /** Sets the record's diff flag (`REC_DIFF_FLAG`, an `Atomics.store` of 1; SP5a spec §1.2, D23). */
