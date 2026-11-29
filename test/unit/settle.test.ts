@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { CAVE_BIOME, FLUID_CAP_LAVA, FLUID_CAP_WATER, MIN_Y } from '../../src/core/constants';
 import { Xoshiro128 } from '../../src/core/rng';
 import { createSettleScratch, seedSectionsOf, settleWindow, type SettleScratch, type SettleSource } from '../../src/gen/fluids/settle';
-import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, FLUID_MODE, SANDSTONE, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_DISPLACE, FLUID_MODE_HOLD } from '../../src/world/blocks/kinds';
 
@@ -52,12 +52,14 @@ class World implements SettleSource {
   setBlock(x: number, y: number, z: number, state: number): this { this.blocks[this.index(x, y, z)] = state; return this; }
   setFluid(x: number, y: number, z: number, byte: number): this { this.blocks[this.index(x, y, z)] = AIR; this.fluids[this.index(x, y, z)] = byte; return this; }
   setCave(x: number, y: number, z: number, byte: number): this { this.caves[this.index(x, y, z)] = byte; return this; }
+  /** The packed key of (x, y, z), as `settleWindow`'s seeds. */
+  key(x: number, y: number, z: number): number { return ((y - MIN_Y) * this.W + (z - this.z0)) * this.W + (x - this.x0); }
   /** Every proto fluid voxel of the band, packed as `settleWindow`'s seeds. */
   seeds(): Int32Array {
     const out: number[] = [];
     for (let y = this.yLo; y < this.yLo + this.H; y++) {
       for (let z = this.z0; z < this.z1; z++) {
-        for (let x = this.x0; x < this.x1; x++) if (this.fluid(x, y, z) !== NO_FLUID) out.push(((y - MIN_Y) * this.W + (z - this.z0)) * this.W + (x - this.x0));
+        for (let x = this.x0; x < this.x1; x++) if (this.fluid(x, y, z) !== NO_FLUID) out.push(this.key(x, y, z));
       }
     }
     return Int32Array.from(out);
@@ -76,19 +78,29 @@ interface Settled {
   /** The sink's calls in order, as `x,y,z=byte` strings. */
   calls: string[];
   s: SettleScratch;
+  /** The flow sink's calls in order, as `x,y,z=type` strings (two phases only, `springs` given). */
+  flow: string[];
   /** The final byte: the sink's, else the proto's. */
   at(x: number, y: number, z: number): number;
 }
 
-function settle(w: World, o: { box?: number[]; s?: SettleScratch; stop?: () => boolean; modes?: ArrayLike<number>; seeds?: Int32Array } = {}): Settled {
+interface SettleOptions { box?: number[]; s?: SettleScratch; stop?: () => boolean; modes?: ArrayLike<number>; seeds?: Int32Array; springs?: Int32Array }
+
+/** One settle of `w`; with `springs`, the two-phase settle (SP7b spec §3.3) with a flow sink. */
+function settle(w: World, o: SettleOptions = {}): Settled {
   const set = new Map<string, number>();
   const calls: string[] = [];
+  const flow: string[] = [];
   const s = o.s ?? createSettleScratch();
   const seeds = o.seeds ?? w.seeds();
   const box = Int32Array.from(o.box ?? [w.x0, w.z0, w.x1, w.z1]);
   const sink = { set(x: number, y: number, z: number, byte: number) { set.set(`${x},${y},${z}`, byte); calls.push(`${x},${y},${z}=${byte}`); } };
-  const visits = settleWindow(w, seeds, seeds.length, box, sink, s, o.stop ?? (() => false), o.modes ?? FLUID_MODE);
-  return { visits, set, calls, s, at: (x, y, z) => set.get(`${x},${y},${z}`) ?? w.fluid(x, y, z) };
+  const flowSink = { flow(x: number, y: number, z: number, type: number) { flow.push(`${x},${y},${z}=${type}`); } };
+  const stop = o.stop ?? (() => false);
+  const visits = o.springs === undefined
+    ? settleWindow(w, seeds, seeds.length, box, sink, s, stop, o.modes ?? FLUID_MODE)
+    : settleWindow(w, seeds, seeds.length, box, sink, s, stop, o.modes ?? FLUID_MODE, o.springs, o.springs.length, flowSink);
+  return { visits, set, calls, s, flow, at: (x, y, z) => set.get(`${x},${y},${z}`) ?? w.fluid(x, y, z) };
 }
 
 /**
@@ -553,6 +565,130 @@ describe('settleWindow: the least fixed point, the visits and stop (SP7a spec §
     expect(run(48, 32)).toThrow(/square/);
     expect(run(2365, 2365)).toThrow(/square/);
     expect(run(2364, 2364)()).toBe(0);
+  });
+});
+
+/** About a third of `w`'s proto fluid voxels, drawn with `seed`, as springs (ascending, as `findSprings` gives them). */
+function someSprings(w: World, seed: number): Int32Array {
+  const rng = new Xoshiro128(seed);
+  return w.seeds().filter(() => rng.nextInt(3) === 0);
+}
+
+/** `key`'s voxel of `w` as `x,y,z`. */
+function voxelOf(w: World, key: number): string {
+  return `${w.x0 + (key % w.W)},${MIN_Y + Math.floor(key / (w.W * w.W))},${w.z0 + (Math.floor(key / w.W) % w.W)}`;
+}
+
+describe('settleWindow: the two phases, spring seeds withheld then added (SP7b spec §3.3, D17)', () => {
+  test('8 random windows × 50 pop orders, a random third of the proto sources springs: the two-phase sink equals the one-phase sink byte for byte, and the flow sink is order-free', () => {
+    const s = createSettleScratch(1 << 10);
+    let flows = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const w = randomWorld(seed);
+      const springs = someSprings(w, 500 + seed);
+      expect(springs.length).toBeGreaterThan(0);
+      s.popOrder = 0;
+      const ref = settle(w, { s });
+      const two = settle(w, { s, springs });
+      expect(two.calls).toEqual(ref.calls);
+      flows += two.flow.length;
+      for (let order = 1; order <= 50; order++) {
+        s.popOrder = seed * 1000 + order;
+        const r = settle(w, { s, springs });
+        expect(r.calls).toEqual(ref.calls);
+        expect(r.flow).toEqual(two.flow);
+      }
+    }
+    expect(flows).toBeGreaterThan(500);
+  });
+
+  test("flow's set equals (the run with every seed) minus (the run with the springs removed from the seeds), by final type, in packed order; no spring key in it (rulings P15)", () => {
+    let flows = 0;
+    let lavaContacts = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const w = randomWorld(seed);
+      const springs = someSprings(w, 500 + seed);
+      const springSet = new Set(springs);
+      const full = settle(w);
+      const noSprings = settle(w, { seeds: w.seeds().filter((key) => !springSet.has(key)) });
+      const two = settle(w, { springs });
+      expect(two.calls).toEqual(full.calls);
+      // y, then z, then x ascending is the packed order.
+      const expected: string[] = [];
+      for (let y = w.yLo; y < w.yLo + w.H; y++) {
+        for (let z = w.z0; z < w.z1; z++) {
+          for (let x = w.x0; x < w.x1; x++) {
+            const t = fluidType(full.at(x, y, z));
+            if (t === 0 || t === fluidType(noSprings.at(x, y, z)) || springSet.has(w.key(x, y, z))) continue;
+            expected.push(`${x},${y},${z}=${t}`);
+            if (t === FLUID_LAVA && (full.at(x, y, z) & 64) !== 0) lavaContacts++;
+          }
+        }
+      }
+      expect(two.flow).toEqual(expected);
+      for (const key of springs) expect(two.flow.some((f) => f.startsWith(`${voxelOf(w, key)}=`))).toBe(false);
+      flows += expected.length;
+    }
+    expect(flows).toBeGreaterThan(500);
+    expect(lavaContacts).toBeGreaterThan(0);
+  });
+
+  test("a spring above a proto lake: the lake's voxels and the spill the lake makes alone are not in flow, the stream above the lake is", () => {
+    // In rock: a corridor at y 2 (x 0 … 8, z 0) with the spring at (0, 2, 0); a lake of proto water under it at y 1
+    // (x 3 … 8), spilling east into a channel at y 1 (x 9 … 14). The seeds are the in-column ones only (the spring and
+    // the lake's edge (8, 1, 0)). The lake's (5, 1, 0) holds a proto flowing byte, so the stream's fall offers into it:
+    // that interior voxel, no seed and not reached in phase 1, is first touched in phase 2 (standing as it is made).
+    const w = rock();
+    for (let x = 0; x <= 8; x++) w.setBlock(x, 2, 0, AIR);
+    for (let x = 3; x <= 8; x++) w.setFluid(x, 1, 0, x === 5 ? water(1) : WATER_SOURCE);
+    for (let x = 9; x <= 14; x++) w.setBlock(x, 1, 0, AIR);
+    w.setFluid(0, 2, 0, WATER_SOURCE);
+    const seeds = Int32Array.of(w.key(0, 2, 0), w.key(8, 1, 0));
+    const one = settle(w, { seeds });
+    const two = settle(w, { seeds, springs: Int32Array.of(w.key(0, 2, 0)) });
+    expect(two.calls).toEqual(one.calls);
+    // Without the spring nothing touches (5, 1, 0); with it, the settle reads that proto voxel as a source.
+    expect(settle(w, { seeds: seeds.subarray(1) }).set.has('5,1,0')).toBe(false);
+    expect(two.at(5, 1, 0)).toBe(WATER_SOURCE);
+    // The lake spills alone (levels 1 … 6 along the channel); the stream runs over the lake at levels 1 … 7.
+    for (let x = 9; x <= 14; x++) expect(two.at(x, 1, 0)).toBe(water(x - 8));
+    for (let x = 1; x <= 7; x++) expect(two.at(x, 2, 0)).toBe(water(x));
+    expect(two.at(8, 2, 0)).toBe(NO_FLUID);
+    expect(two.flow).toEqual([1, 2, 3, 4, 5, 6, 7].map((x) => `${x},2,0=${FLUID_WATER}`));
+  });
+
+  test('a stop inside phase 2, or in phase 1, returns −1 and neither sink receives anything', () => {
+    // Every seed but the first is a spring, so phase 1 pops fewer than 1,024 times and the second poll falls in phase 2.
+    const w = randomWorld(5);
+    const seeds = w.seeds();
+    const springs = seeds.subarray(1);
+    expect(settle(w, { seeds: seeds.subarray(0, 1) }).visits).toBeGreaterThan(0);
+    expect(settle(w, { seeds: seeds.subarray(0, 1) }).visits).toBeLessThan(1024);
+    expect(settle(w, { springs }).visits).toBeGreaterThan(1024);
+    let polls = 0;
+    const second = settle(w, { springs, stop: () => ++polls >= 2 });
+    expect(second.visits).toBe(-1);
+    expect(polls).toBe(2);
+    expect(second.set.size).toBe(0);
+    expect(second.flow).toEqual([]);
+    const first = settle(w, { springs, stop: () => true });
+    expect(first.visits).toBe(-1);
+    expect(first.set.size).toBe(0);
+    expect(first.flow).toEqual([]);
+  });
+
+  test("`springs` null leaves the visits equal to today's (the one-phase path, 48b716c's counts)", () => {
+    const visits: number[] = [];
+    for (let seed = 1; seed <= 8; seed++) {
+      const w = randomWorld(seed);
+      const seeds = w.seeds();
+      const box = Int32Array.of(w.x0, w.z0, w.x1, w.z1);
+      const flow = { flow() { throw new Error('flow called with springs null'); } };
+      const v = settleWindow(w, seeds, seeds.length, box, { set() {} }, createSettleScratch(), () => false, FLUID_MODE, null, 0, flow);
+      expect(settle(w).visits).toBe(v);
+      visits.push(v);
+    }
+    expect(visits).toEqual([2311, 2046, 2332, 1540, 1592, 2251, 1463, 2430]);
   });
 });
 

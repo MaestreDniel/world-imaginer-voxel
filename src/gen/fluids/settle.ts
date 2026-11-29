@@ -23,6 +23,13 @@
  *   SP7c's reactions); else its type's `packFluid(type, level, falling, unsettled)`; every voxel whose byte differs
  *   from its proto byte goes to the sink, in packed-position order, after convergence. A stop writes nothing.
  * `stop()` is polled before the first pop and once per 1,024 pops; `settleWindow` returns the pops (−1 on a stop).
+ * - **The two phases** (SP7b spec §3.3, D17; only when `springs` is passed): per type, phase 1 runs the fixed point
+ *   with the spring seeds withheld (a withheld spring is touched as (source, 0) but never pushed: no offer beats
+ *   distance 0 at code 0), and phase 2 pushes them and continues to convergence without clearing. The least fixed
+ *   point does not depend on order and a voxel's last pop follows its last improvement, so the bytes and the
+ *   `unsettled` flags equal the one-phase run's. An entry is standing for a type when it holds the type's proto fluid
+ *   (set when it is created, in either phase) or the type after phase 1; the merge hands the flow sink every voxel of
+ *   the box whose final type is not standing (spring flow, the reveal's voxels), never a spring's own voxel.
  * - **Seeds** (§1.7, rulings P17): one per-voxel predicate, `isInColumnSeed` (a fluid voxel whose voxel below, or a
  *   horizontal neighbour inside the column, is passable with no fluid, `isSeedTarget`), read by T's `seedSectionsOf`
  *   (aux B's `seedSections`) and by D's rescan of those sections; D's cross-column scan asks `isSeedTarget` across a
@@ -131,6 +138,13 @@ const CODES = VALUE_DRY;
 const FLAG_WATER_UNSETTLED = 1;
 const FLAG_LAVA_UNSETTLED = 2;
 const FLAG_QUEUED = 4;
+/**
+ * The two phases' bits (SP7b spec §3.3): a spring seed (withheld in phase 1), and water / lava standing (the type's
+ * proto fluid, or the type held after the type's phase 1).
+ */
+const FLAG_SPRING = 8;
+const FLAG_WATER_STANDING = 16;
+const FLAG_LAVA_STANDING = 32;
 /** `ruleOffers`' cap bit in its return value (u's `unsettled`); the low 4 bits count the offers. */
 const OFFERS_CAP = 16;
 const OFFERS_COUNT = 15;
@@ -155,6 +169,14 @@ export interface SettleSource {
 
 /** Receives every voxel of the box whose settled byte differs from its proto byte, after convergence. */
 export interface SettleSink { set(x: number, y: number, z: number, byte: number): void }
+
+/**
+ * The two-phase settle's spring flow (SP7b spec §3.3): after convergence and in packed-position order, every voxel of
+ * the box whose final type's fluid first appeared in phase 2, with that type (`FLUID_WATER` or `FLUID_LAVA`; a contact
+ * is lava, so it is listed only when its lava is spring flow, §3.2); never a voxel that held its final type's fluid
+ * after phase 1 (proto fluid included), never a spring's own voxel.
+ */
+export interface SettleFlowSink { flow(x: number, y: number, z: number, type: number): void }
 
 /** The settle's reusable state: tables grown by doubling, kept between calls (one per worker or caller). */
 export interface SettleScratch {
@@ -195,6 +217,8 @@ class Scratch implements SettleScratch, FluidRuleReader {
   readonly offers = new Int32Array(45);
   /** The changed bytes of the box as key·256 + byte, sorted before the sink sees them. */
   changed: Float64Array;
+  /** The spring flow of the box as key·4 + type, sorted before the flow sink sees it; made by the first two-phase call. */
+  flowed: Float64Array | null = null;
   // The window of the current (or last) call.
   src: SettleSource | null = null;
   modes: ArrayLike<number> = MODES;
@@ -280,7 +304,7 @@ class Scratch implements SettleScratch, FluidRuleReader {
     this.vL[e] = type === LAVA ? VALUE_SOURCE : VALUE_DRY;
     this.dL.fill(DIST_DRY, e * CODES, e * CODES + CODES);
     if (type === LAVA) this.dL[e * CODES] = 0;
-    this.flags[e] = 0;
+    this.flags[e] = type === WATER ? FLAG_WATER_STANDING : type === LAVA ? FLAG_LAVA_STANDING : 0;
     return e;
   }
 
@@ -345,31 +369,42 @@ function byteOf(type: number, value: number, unsettled: boolean): number {
 }
 
 /**
- * One type's least fixed point (§4.1) into the scratch's fields of `type`; returns the pop count after `visits`, or
- * −1 when `stop()` returned true. The field arrays are read through the scratch after every `entry`, which may grow
- * them.
+ * The entry of the seed `key` when it holds `type`'s proto fluid within the type's cap of `box` (Manhattan; a farther
+ * seed is skipped, as no derivation travels farther from its source), else −1.
  */
-function fixedPoint(type: number, s: Scratch, seeds: Int32Array, nSeeds: number, box: Int32Array, stop: () => boolean, visits: number): number {
-  const water = type === WATER;
-  const unsettled = water ? FLAG_WATER_UNSETTLED : FLAG_LAVA_UNSETTLED;
-  const cap = CAP_OF(type);
+function seedEntry(type: number, s: Scratch, key: number, box: Int32Array): number {
   const w = s.width;
-  const bx0 = box[0]!;
-  const bz0 = box[1]!;
+  const x = s.x0 + (key % w);
+  const z = s.z0 + (((key / w) | 0) % w);
+  const y = Y_MIN + ((key / (w * w)) | 0);
+  if (typeOf(s.protoFluid(x, y, z)) !== type) return -1;
   const bx1 = box[2]! - 1;
   const bz1 = box[3]! - 1;
-  for (let i = 0; i < nSeeds; i++) {
-    const key = seeds[i]!;
-    const x = s.x0 + (key % w);
-    const z = s.z0 + (((key / w) | 0) % w);
-    const y = Y_MIN + ((key / (w * w)) | 0);
-    if (typeOf(s.protoFluid(x, y, z)) !== type) continue;
-    const gx = x < bx0 ? bx0 - x : x > bx1 ? x - bx1 : 0;
-    const gz = z < bz0 ? bz0 - z : z > bz1 ? z - bz1 : 0;
-    if (gx + gz > cap) continue;
-    const e = s.entry(key, x, y, z);
-    if ((s.flags[e]! & FLAG_QUEUED) === 0) s.push(e);
+  const gx = x < box[0]! ? box[0]! - x : x > bx1 ? x - bx1 : 0;
+  const gz = z < box[1]! ? box[1]! - z : z > bz1 ? z - bz1 : 0;
+  return gx + gz > CAP_OF(type) ? -1 : s.entry(key, x, y, z);
+}
+
+/**
+ * Pushes `keys`' seed entries of `type` (`seedEntry`) that are not queued; `withhold` skips the springs (phase 1).
+ */
+function pushSeeds(type: number, s: Scratch, keys: Int32Array, nKeys: number, box: Int32Array, withhold: boolean): void {
+  const skip = withhold ? FLAG_QUEUED | FLAG_SPRING : FLAG_QUEUED;
+  for (let i = 0; i < nKeys; i++) {
+    const e = seedEntry(type, s, keys[i]!, box);
+    if (e >= 0 && (s.flags[e]! & skip) === 0) s.push(e);
   }
+}
+
+/**
+ * One type's least fixed point (§4.1) into the scratch's fields of `type`, from the entries already queued (the
+ * worklist is not cleared, so phase 2 continues phase 1); returns the pop count after `visits`, or −1 when `stop()`
+ * returned true. The field arrays are read through the scratch after every `entry`, which may grow them.
+ */
+function fixedPoint(type: number, s: Scratch, stop: () => boolean, visits: number): number {
+  const water = type === WATER;
+  const unsettled = water ? FLAG_WATER_UNSETTLED : FLAG_LAVA_UNSETTLED;
+  const w = s.width;
   const rng = s.popOrder === 0 ? null : new RNG(s.popOrder);
   const out = s.offers;
   while (s.qLen > 0) {
@@ -426,6 +461,11 @@ function fixedPoint(type: number, s: Scratch, seeds: Int32Array, nSeeds: number,
   return visits;
 }
 
+/** Marks every entry holding `type` (`vs` below dry) as standing (`flag`): the state after the type's phase 1. */
+function markStanding(s: Scratch, vs: Uint8Array, flag: number): void {
+  for (let e = 0; e < s.n; e++) if (vs[e]! < VALUE_DRY) s.flags[e] = s.flags[e]! | flag;
+}
+
 /**
  * Settles water and lava over the window `src` from `seeds` (world voxels packed `((y + 64)·W + (z − z0))·W +
  * (x − x0)`, W = x1 − x0; the window must be square with W ≤ 2,364, so a packed key fits an Int32, or it throws) and
@@ -433,10 +473,14 @@ function fixedPoint(type: number, s: Scratch, seeds: Int32Array, nSeeds: number,
  * byte differs from its proto byte (SP7a spec §4.1, D22). Returns the pops (each applies `ruleOffers` once per
  * spreading value, rulings R9), or −1 when `stop()` returned true (polled before the first pop and once per 1,024
  * pops), in which case `out` receives nothing.
+ *
+ * With `springs` (the first `nSprings` keys, packed as the seeds and each one of them: `findSprings`' output), the two
+ * phases (SP7b spec §3.3, D17): the same bytes to `out`, and the spring flow to `flow` (`SettleFlowSink`); a stop in
+ * either phase returns −1 and neither sink receives anything. With `springs` null, one phase (`flow` unused).
  */
 export function settleWindow(
   src: SettleSource, seeds: Int32Array, nSeeds: number, box: Int32Array, out: SettleSink, s: SettleScratch, stop: () => boolean,
-  modes: ArrayLike<number> = MODES,
+  modes: ArrayLike<number> = MODES, springs: Int32Array | null = null, nSprings = 0, flow: SettleFlowSink | null = null,
 ): number {
   const width = src.x1 - src.x0;
   if (src.z1 - src.z0 !== width || Y_SPAN * width * width > MAX_KEYS) {
@@ -451,17 +495,48 @@ export function settleWindow(
   sc.x1 = src.x1;
   sc.z1 = src.z1;
   sc.width = width;
-  let visits = fixedPoint(WATER, sc, seeds, nSeeds, box, stop, 0);
+  const twoPhase = springs !== null;
+  if (twoPhase) {
+    // Each spring (a seed of its type within the cap) gets its entry and FLAG_SPRING before water's phase 1.
+    for (let i = 0; i < nSprings; i++) {
+      const key = springs[i]!;
+      let e = seedEntry(WATER, sc, key, box);
+      if (e < 0) e = seedEntry(LAVA, sc, key, box);
+      if (e >= 0) sc.flags[e] = sc.flags[e]! | FLAG_SPRING;
+    }
+  }
+  pushSeeds(WATER, sc, seeds, nSeeds, box, twoPhase);
+  let visits = fixedPoint(WATER, sc, stop, 0);
   if (visits < 0) return -1;
-  visits = fixedPoint(LAVA, sc, seeds, nSeeds, box, stop, visits);
+  if (twoPhase) {
+    markStanding(sc, sc.vW, FLAG_WATER_STANDING);
+    pushSeeds(WATER, sc, springs, nSprings, box, false);
+    visits = fixedPoint(WATER, sc, stop, visits);
+    if (visits < 0) return -1;
+  }
+  pushSeeds(LAVA, sc, seeds, nSeeds, box, twoPhase);
+  visits = fixedPoint(LAVA, sc, stop, visits);
   if (visits < 0) return -1;
+  if (twoPhase) {
+    markStanding(sc, sc.vL, FLAG_LAVA_STANDING);
+    pushSeeds(LAVA, sc, springs, nSprings, box, false);
+    visits = fixedPoint(LAVA, sc, stop, visits);
+    if (visits < 0) return -1;
+  }
   // The merge, over the entries inside the box; unvisited voxels keep their proto byte.
   const bx0 = box[0]!;
   const bz0 = box[1]!;
   const bx1 = box[2]!;
   const bz1 = box[3]!;
   const w = sc.width;
+  const flowOut = twoPhase ? flow : null;
+  let flowed: Float64Array | null = null;
+  if (flowOut !== null) {
+    if (sc.flowed === null || sc.flowed.length < sc.ekey.length) sc.flowed = new Float64Array(sc.ekey.length);
+    flowed = sc.flowed;
+  }
   let nChanged = 0;
+  let nFlowed = 0;
   for (let e = 0; e < sc.n; e++) {
     const key = sc.ekey[e]!;
     const x = sc.x0 + (key % w);
@@ -471,9 +546,13 @@ export function settleWindow(
     const vl = sc.vL[e]!;
     const flags = sc.flags[e]!;
     let byte: number;
-    if (vl < VALUE_DRY) byte = byteOf(LAVA, vl, vw < VALUE_DRY || (flags & FLAG_LAVA_UNSETTLED) !== 0);
-    else if (vw < VALUE_DRY) byte = byteOf(WATER, vw, (flags & FLAG_WATER_UNSETTLED) !== 0);
-    else continue;
+    if (vl < VALUE_DRY) {
+      byte = byteOf(LAVA, vl, vw < VALUE_DRY || (flags & FLAG_LAVA_UNSETTLED) !== 0);
+      if (flowed !== null && (flags & (FLAG_LAVA_STANDING | FLAG_SPRING)) === 0) flowed[nFlowed++] = key * 4 + LAVA;
+    } else if (vw < VALUE_DRY) {
+      byte = byteOf(WATER, vw, (flags & FLAG_WATER_UNSETTLED) !== 0);
+      if (flowed !== null && (flags & (FLAG_WATER_STANDING | FLAG_SPRING)) === 0) flowed[nFlowed++] = key * 4 + WATER;
+    } else continue;
     const y = Y_MIN + ((key / (w * w)) | 0);
     if (byte === src.fluid(x, y, z)) continue;
     sc.changed[nChanged++] = key * 256 + byte;
@@ -483,6 +562,14 @@ export function settleWindow(
     const c = changed[i]!;
     const key = Math.floor(c / 256);
     out.set(sc.x0 + (key % w), Y_MIN + ((key / (w * w)) | 0), sc.z0 + (((key / w) | 0) % w), c - key * 256);
+  }
+  if (flowOut !== null && flowed !== null) {
+    const listed = flowed.subarray(0, nFlowed).sort();
+    for (let i = 0; i < nFlowed; i++) {
+      const c = listed[i]!;
+      const key = Math.floor(c / 4);
+      flowOut.flow(sc.x0 + (key % w), Y_MIN + ((key / (w * w)) | 0), sc.z0 + (((key / w) | 0) % w), c - key * 4);
+    }
   }
   return visits;
 }
