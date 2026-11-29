@@ -27,9 +27,10 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     biomes: 55.2, presets: 49.5, water: 26.9, relief: 20.5, g1: 0.2, blocks: 0,
   }),
   ...costs('metrics-fast', 'test/metrics', '.metric.ts', {
-    caves: 273.1, terrain: 268.7, params: 187.1, surface: 150, persist: 136.1, edit: 94.4, clipboard: 92.3,
+    // `params`: U4 alone since SP7b Task 8 (U2 skipped on fast, rulings R15; 0.3 s locally), was 187.1 with U2.
+    caves: 273.1, terrain: 268.7, surface: 150, persist: 136.1, edit: 94.4, clipboard: 92.3,
     region: 56.8, render: 49.1, apply: 47.8, light: 38.2, stream: 37, presets: 23.7, noise: 17.9, biomes: 15,
-    water: 8.9, relief: 6.4, g1: 0.2, blocks: 0,
+    water: 8.9, relief: 6.4, params: 0.3, g1: 0.2, blocks: 0,
   }),
   ...costs('unit', 'test/unit', '.test.ts', {
     livenessSp7a: 303, cavesMetric: 262.1, surfaceFuzz: 174.5, sliceJob: 171.8, livenessCaveBiomes: 143.1,

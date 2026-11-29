@@ -1,5 +1,5 @@
 {
-  "sha256": "47f6346a04230ae0c9babd005bb0afa4950b59afc956bdf64c7822129a93780a",
+  "sha256": "7d0e9749615a92910e39cee3d80ccdcf44c382faf03bc01044d13adab124a5f2",
   "canonical": {
     "startedSps": [
       "SP0",
@@ -1240,7 +1240,11 @@
       "U2": {
         "value": {
           "activeFrom": "SP2b",
-          "min": 1
+          "min": 1,
+          "tiers": [
+            "quick",
+            "full"
+          ]
         }
       },
       "U4": {

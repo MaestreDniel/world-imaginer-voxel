@@ -63,7 +63,10 @@ export const THRESHOLDS: ThresholdTable = {
     abyssRockStraight: { max: 0.1, activeFrom: 'SP6b' },
     zonePeriodicDip: { min: 0.9, activeFrom: 'SP6b' },
   },
-  U2: { value: { min: 1, activeFrom: 'SP2b' } },
+  // SP7b Task 8 (spec §2; the user's LOOSEN, rulings R15, "Quitar la copia fast", 2026-11-29): `u2()` takes no tier, so
+  // fast's U2 was quick's computation again (fast `rest`'s whole job, 337 s on a slow runner); on quick and full only,
+  // and `params.metric.ts` registers it skipped on fast.
+  U2: { value: { min: 1, activeFrom: 'SP2b', tiers: ['quick', 'full'] } },
   // SP4a spec §9.1 (D25): the light part, the upTo 'L' region hash over threads and orders (`light.metric.ts`).
   // SP6a spec §10.3: the carver path cache's parts, the region hash at an LRU of 1, of 1,024 and warm from another
   // region, and a column generated alone (`isolatedColumn`), each against the cold region (`region.metric.ts`).

@@ -1,10 +1,10 @@
 /**
  * The cost-ordered sequencer (SP7b spec §2 item 3, D26): `costOrder`'s permutation, `FILE_COST` against the files on
  * disk, vitest's projects and the shard tables as Task 6 left them (U2 longest in both `rest` shards it was late in,
- * recon-obligations §2.3), and `CostSequencer` on fake specifications sized as on disk (CI's cold order: unknown files
- * larger first).
+ * recon-obligations §2.3; on fast dropped since Task 8, the user's LOOSEN, rulings R15), and `CostSequencer` on fake
+ * specifications sized as on disk (CI's cold order: unknown files larger first).
  */
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
@@ -13,6 +13,7 @@ import { SHARDS as FAST_SHARDS } from '../../.github/scripts/fastShards.mjs';
 import { SHARDS as METRIC_SHARDS } from '../../.github/scripts/metricShards.mjs';
 import config from '../../vitest.config';
 import { CostSequencer, costOrder, FILE_COST } from '../harness/fileCost';
+import { THRESHOLDS } from '../thresholds';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const PARAMS = 'test/metrics/params.metric.ts';
@@ -51,11 +52,14 @@ describe('FILE_COST (CI runs 46070335203 #1-#3 and 46082054948, each file\'s med
     }
   });
 
-  test('U2 is the longest of metrics-fast rest\'s files', () => {
+  test('fast\'s U2 dropped (SP7b Task 8, the user\'s LOOSEN, rulings R15): U2 gated on quick and full, params.metric.ts registers it skipped on fast, so fast rest\'s params costs U4 alone', () => {
+    // On fast, U2 was the same computation as quick's (`u2()` takes no tier) and fast `rest`'s whole job (cold #3: 337 s).
+    expect(THRESHOLDS.U2?.value?.tiers).toEqual(['quick', 'full']);
+    expect(readFileSync(join(ROOT, PARAMS), 'utf8')).toMatch(/\nif \(TIER === 'fast'\) \{\n {2}test\.skip\('U2: /);
     const rest = restOf(FAST_SHARDS);
     expect(rest).toContain(PARAMS);
-    const params = FILE_COST[`metrics-fast:${PARAMS}`]!;
-    for (const f of rest) if (f !== PARAMS) expect(FILE_COST[`metrics-fast:${f}`] ?? 0, f).toBeLessThan(params);
+    expect(FILE_COST[`metrics-fast:${PARAMS}`]).toBeLessThan(1);
+    expect(FILE_COST[`metrics-quick:${PARAMS}`]).toBeGreaterThan(100);
   });
 
   test('U2 on quick (in region-params since Task 6) exceeds every file of metrics-quick\'s rest', () => {
@@ -81,12 +85,13 @@ describe('CostSequencer', () => {
   }) as unknown as TestSpecification;
   const names = (specs: TestSpecification[]): string[] => specs.map((s) => `${s.project.name}:${s.moduleId.slice(ROOT.length)}`);
 
-  test('metrics-fast rest\'s files: vitest alone starts U2 late; the sequencer starts it first, the unknown file last', async () => {
-    const files = [...restOf(FAST_SHARDS).map((f) => spec('metrics-fast', f)), spec('metrics-full', 'test/metrics/noise.metric.ts')];
+  test('metrics-quick rest\'s files with U2 (its shard before Task 6): vitest alone starts U2 late; the sequencer starts it first, the unknown file last', async () => {
+    const files = [...[...restOf(METRIC_SHARDS), PARAMS].map((f) => spec('metrics-quick', f)), spec('metrics-full', 'test/metrics/noise.metric.ts')];
     const sorted = await new CostSequencer(ctx).sort(files);
-    expect(names(sorted)[0]).toBe(`metrics-fast:${PARAMS}`);
+    expect(names(sorted)[0]).toBe(`metrics-quick:${PARAMS}`);
     expect(names(sorted).at(-1)).toBe('metrics-full:test/metrics/noise.metric.ts');
+    expect(sorted).toHaveLength(files.length);
     expect(new Set(sorted)).toEqual(new Set(files));
-    expect(names(await new BaseSequencer(ctx).sort(files)).indexOf(`metrics-fast:${PARAMS}`)).toBeGreaterThan(0);
+    expect(names(await new BaseSequencer(ctx).sort(files)).indexOf(`metrics-quick:${PARAMS}`)).toBeGreaterThan(0);
   });
 });

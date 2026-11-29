@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { expect } from 'vitest';
+import { expect, test } from 'vitest';
 import { canonicalJSON } from '../../src/core/params/canonical';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { renderReference } from '../../src/core/params/kit';
@@ -9,7 +9,7 @@ import { PROFILE_IDS, resolveProfile } from '../../src/core/params/profiles';
 import { SCHEMA } from '../../src/core/params/schema';
 import { checkRegistry, STAGES } from '../../src/core/stage/registry';
 import { u2 } from '../../src/metrics/liveness';
-import { metricTest } from '../harness/metric';
+import { currentTier, metricTest } from '../harness/metric';
 import { randomParams } from '../harness/params';
 import { currentShape, README_PATH, readmeBlock, readShapeLock, shapeViolations } from '../harness/schemaShape';
 import { testRng } from '../harness/stats';
@@ -40,12 +40,21 @@ metricTest('U4', ['registryIssues', 'migrationFailures', 'shapeLockViolations', 
   return { registryIssues, migrationFailures, shapeLockViolations, readmeStale };
 });
 
-metricTest('U2', ['value'], () => {
-  const r = u2();
-  const out = new URL('./.out/', import.meta.url);
-  mkdirSync(out, { recursive: true });
-  writeFileSync(new URL('U2.leaves.json', out), `${JSON.stringify(r.results, null, 2)}\n`);
-  const dead = r.results.filter((l) => !l.live).map((l) => `${l.path} (class ${l.cls ?? '?'})`);
-  expect.soft(dead, 'dead leaves, each with the class meant to exercise it').toEqual([]);
-  return { value: r.value };
-});
+const TIER = currentTier();
+
+// U2 takes no tier (`u2()` reads every leaf the same way on each), so it is gated on quick and full only and fast
+// registers a skipped test, as `waterfalls.metric.ts` does for A5 (SP7b Task 8, the user's LOOSEN, rulings R15):
+// metrics-fast pays nothing for it, and quick's U2 still gates every push.
+if (TIER === 'fast') {
+  test.skip('U2: read on quick and full only (the same computation on every tier; SP7b spec §2, rulings R15)', () => {});
+} else {
+  metricTest('U2', ['value'], () => {
+    const r = u2();
+    const out = new URL('./.out/', import.meta.url);
+    mkdirSync(out, { recursive: true });
+    writeFileSync(new URL('U2.leaves.json', out), `${JSON.stringify(r.results, null, 2)}\n`);
+    const dead = r.results.filter((l) => !l.live).map((l) => `${l.path} (class ${l.cls ?? '?'})`);
+    expect.soft(dead, 'dead leaves, each with the class meant to exercise it').toEqual([]);
+    return { value: r.value };
+  });
+}
