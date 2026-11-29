@@ -38,11 +38,14 @@ const DIR = 'test/unit';
  * and simEdits 29 s, the SP7a files the plan names into the heavy shards); the job is about its longest file
  * (livenessSp7a 232 s, cavesMetric 211 s, surfaceFuzz 153 s) or its sum over about 2.6. Those five join `heavy-a`
  * (579 s); densityFast (36 s) and carve (22 s) leave `liveness` (610 s) for `rest` (605 s); `heavy-b` stays (571 s).
+ *
+ * SP7b (its spec §14): every new unit test file joins `heavy-a` (the most room, vitest 217-269 s), never `rest` or
+ * `liveness`: Task 7's `fileCost` first.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
   'heavy-a': named('surfaceFuzz', 'floatingRules', 'fieldSlice', 'relight', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity',
-    'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits'),
+    'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost'),
   'heavy-b': named('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode'),
   liveness: named('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'densityDefaults',

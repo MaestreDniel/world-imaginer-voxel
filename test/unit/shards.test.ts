@@ -31,9 +31,10 @@ import { SHARDS } from '../../.github/scripts/unitShards.mjs';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 const unitFiles = (...names: string[]): string[] => names.map((n) => `test/unit/${n}.test.ts`);
-// SP7a Task 55a: terrainScatter, water, springs, aquifer and simEdits (the slowest of rest) join heavy-a.
+// SP7a Task 55a: terrainScatter, water, springs, aquifer and simEdits (the slowest of rest) join heavy-a; SP7b's new unit
+// files join it too (its spec §14), Task 7's fileCost first.
 const HEAVY_A = unitFiles('surfaceFuzz', 'floatingRules', 'fieldSlice', 'relight', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity',
-  'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits');
+  'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost');
 const HEAVY_B = unitFiles('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
   'surfaceProbe', 'columnStage', 'modifyMode');
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
@@ -46,13 +47,13 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(shardArgs(SHARDS, 'heavy-a')).toEqual(HEAVY_A);
     expect(shardArgs(SHARDS, 'heavy-b')).toEqual(HEAVY_B);
     expect(shardArgs(SHARDS, 'liveness')).toEqual(LIVENESS);
-    // The 21 heavy files of SP6b Task 31 and SP7a Task 55a's five are heavy-a's and heavy-b's.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(26);
+    // The 21 heavy files of SP6b Task 31, SP7a Task 55a's five and SP7b Task 7's fileCost are heavy-a's and heavy-b's.
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(27);
     const named = [...HEAVY_A, ...HEAVY_B, ...LIVENESS];
-    expect(new Set(named).size).toBe(33);
+    expect(new Set(named).size).toBe(34);
     for (const f of unitFiles('densityFast', 'carve')) expect(named).not.toContain(f);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 33);
+    expect(rest).toHaveLength(2 * 34);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });

@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { CostSequencer } from './test/harness/fileCost.ts';
 
 type Tier = 'fast' | 'quick' | 'full';
 
@@ -10,6 +11,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     passWithNoTests: true,
+    // Files start longest first by their measured CI times, unknown files after them (SP7b spec §2 item 3).
+    sequence: { sequencer: CostSequencer },
     projects: [
       // Several unit tests make ~1M evaluations (spline test 6, q15): ~2.5 s locally, ~6 s on a CI runner.
       { test: { name: 'unit', include: ['test/unit/**/*.test.ts'], testTimeout: 30_000 } },

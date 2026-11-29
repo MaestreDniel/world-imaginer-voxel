@@ -122,8 +122,10 @@ jobs:
       # The region cache (SP3b spec §7): dumps only, never the bundled workers (test/.cache/taskHandler* etc.). The key
       # covers everything a dump's srcKey hashes; no restore-keys, so a code change starts cold instead of restoring
       # dumps that can never hit. Each metrics job (every metrics-fast shard, every metrics-quick shard) has its own key
-      # suffix, so each restores and saves only the dumps of its own tier and files.
+      # suffix, so each restores and saves only the dumps of its own tier and files. None for `terrain`, which never
+      # saves a dump (SP7b rulings R14).
       - uses: actions/cache@v6
+        if: ${{ matrix.shard != 'terrain' }}
         with:
           path: test/.cache/regions
           key: regions-${{ runner.os }}-metrics-fast-${{ matrix.shard }}-${{ hashFiles('src/**', 'test/harness/**', 'package-lock.json') }}
