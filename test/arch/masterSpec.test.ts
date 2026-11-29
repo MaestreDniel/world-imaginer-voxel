@@ -4603,11 +4603,35 @@ describe('master spec amendments (SP7b §16)', () => {
       from = i;
     }
     expect(cells[1]).toContain('adjacent springs stay A5\'s `adjacentSprings`');
-    expect(cells[1]).toContain('recorded `tableBytesMax`, `tableColumnsShare`, `crossColumnMeets`, `lavaRevealMaxS` (amended by SP7b)');
+    expect(cells[1]).toContain('recorded `tableBytesMax`, `tableColumnsShare`, `crossColumnMeets`, `lavaRevealMaxS`, ');
     expect(cells[2]).toBe('0 each |');
     for (const part of parts) expect(THRESHOLDS.F4?.[part], `THRESHOLDS.F4.${part}`).toEqual({ max: 0, activeFrom: 'SP7b' });
-    expect(Object.keys(THRESHOLDS.F4 ?? {})).toEqual(parts);
+    // The caves parts first, then Task 15's render parts (the next test).
+    expect(Object.keys(THRESHOLDS.F4 ?? {}).slice(0, parts.length)).toEqual(parts);
     const ids = readFileSync(fileURLToPath(new URL('../../src/core/ids.ts', import.meta.url)), 'utf8');
     expect(ids).toContain("| 'F1' | 'F2' | 'F3' | 'F4'\n");
+  });
+
+  test('§6.4\'s F4 row with its render parts and R7\'s wording (SP7b spec §16 item 11)', () => {
+    const rows = text.split('\n');
+    const f4 = rows.find((l) => l.startsWith('| F4 |'));
+    expect(f4, 'no F4 row in §6.4').toBeDefined();
+    const cells = f4!.split(' | ');
+    expect(cells[1]).toContain('/ `truncatedColumns` (tables over one slot); its render parts over R1\'s spring window meshed with no offset done: `endFaces` (R1\'s `hiddenEmitted` and `visibleMissing` of the revealing mesh in its final state, every listed quad shown and every cap hidden; the cutout faces kept by D30 counted apart) / `capOverlap` (coplanar overlapping fluid quads, listed or unconditional, that can be visible at one moment for some start times of the linked sets); recorded `tableBytesMax`, `tableColumnsShare`, `crossColumnMeets`, `lavaRevealMaxS`, `revealQuadRatio`, `capsPerVoxel`, `cutoutKept` (amended by SP7b)');
+    expect(cells[2]).toBe('0 each |');
+    for (const part of ['endFaces', 'capOverlap']) expect(THRESHOLDS.F4?.[part], `THRESHOLDS.F4.${part}`).toEqual({ max: 0, activeFrom: 'SP7b' });
+    expect(Object.keys(THRESHOLDS.F4 ?? {})).toEqual([
+      'arrivalMismatch', 'standingAnimated', 'finalBytes', 'isolated', 'springMisses', 'springFalseHits', 'truncatedColumns', 'endFaces', 'capOverlap',
+    ]);
+    const r7 = rows.find((l) => l.startsWith('| R7 |'));
+    expect(r7).toContain('(edit/fluid remeshes, including the static remesh after a reveal, and fluid reveals inside a revealed row excluded; amended by SP7b)');
+    expect(r7).not.toContain('(edit/fluid remeshes excluded)');
+  });
+
+  test('master §4.4 as built: reveal keys, caps and kept cutout faces (SP7b spec §16 item 10)', () => {
+    const at = text.indexOf('**Fluid mesh:**');
+    expect(at, 'no **Fluid mesh:** block in §4.4').toBeGreaterThan(text.indexOf('### 4.4 '));
+    const block = text.slice(at, text.indexOf('**Vertex = 8 B**', at)).split('\n');
+    expect(block[5], 'the reveal meshes, after the still surfaces').toBe('- Reveal meshes (SP7b, its spec §4.1-§4.2, D9, D21, D30): for the 3 × 3 spring offsets a MESH request\'s `revealDone` leaves not done, every quad of a voxel the reveal tables list carries a reveal key (offset << 12 | hop) in merge key C (water\'s bits 13 up, lava\'s whole key; never in a vertex word), so it merges only within one arrival, and the payload lists it (row, quad, show, hide). Front caps close a flow\'s leading edge: for adjacent voxels u and t of one fluid whose keys differ, t listed, a cap where u is static or earlier on the same offset, and in each direction between two offsets; the cap is u\'s face toward t as against a dry neighbour (a side up to u\'s corners, or only from u\'s bottom up to its strip\'s bottom vertices where u has a strip toward t; a top at u\'s corners; a full down face), emitted 1 × 1, never merged, listed with show = u\'s key (or always) and hide = t\'s key. A cutout face (and a box face) toward a fluid voxel listed for a not-done offset is kept, as against air (D30). With every offset done no key, cap or kept face is emitted: static meshes are unchanged (amended by SP7b).');
   });
 });

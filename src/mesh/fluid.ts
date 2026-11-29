@@ -45,6 +45,16 @@
  * flat tops merge greedily, a sloped top is one quad per voxel with water's split. Its block light 15 makes it bright
  * through the lightmap. The face tables, the corner light, the merge loop and the corner positions are
  * `mesh/faces.ts`'s, shared with `mesh/greedy.ts`.
+ *
+ * Front caps (SP7b spec §4.2, D9; reveal meshes only): same-fluid faces are culled, so where a keyed voxel's neighbour
+ * of one fluid arrives later, the face between is missing while it is hidden. For every voxel u of the section and
+ * neighbour t of the same fluid type whose keys differ, t listed (its key not `REVEAL_ALWAYS`): with the same spring
+ * offset a cap where u is `REVEAL_ALWAYS` or u's hop is below t's; with different offsets a cap in each direction (each
+ * is visited as its own (u, t)). The cap is u's face toward t as against a dry neighbour, listed with show = u's key and
+ * hide = t's key: a side from u's bottom to u's own corner drops, or, where u's strip toward t is drawn (u drawn full, t
+ * lower), from u's bottom up to the strip's bottom vertices, the strip staying as it is; a top at u's corners (all 0:
+ * u has the same fluid above); a full down face. Its light is sampled in t's plane, as any face's. Caps are emitted 1 × 1
+ * (`emitCap`), never through the merge masks, so their keys need no room in key C.
  */
 import { CORNER_DRY, CORNER_FULL, CORNER_SOLID, REVEAL_ALWAYS, REVEAL_NEVER } from '../core/constants';
 import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidType, hasFluid } from '../world/blocks/fluid';
@@ -217,6 +227,20 @@ for (let f = 0; f < 6; f++) {
 }
 /** Per xz corner (`DROPS`' order), the padded offset from a voxel to the voxel whose −x−z corner it is. */
 const CORNER_AT = [0, 1, 1 + SIDE, SIDE] as const;
+/**
+ * Per side face and vertex (`f·4 + k`), the vertex on the same xz corner at the other end of the side (a cap cut below a
+ * strip takes each top vertex's drop from that bottom vertex of the strip).
+ */
+const PARTNER = new Uint8Array(24);
+for (let f = 0; f < 4; f++) {
+  for (let k = 0; k < 4; k++) {
+    for (let k2 = 0; k2 < 4; k2++) {
+      if (k2 !== k && CORNER_OF[f * 4 + k2] === CORNER_OF[f * 4 + k]) PARTNER[f * 4 + k] = k2;
+    }
+  }
+}
+/** A cap's four vertex drops, in vertex order. */
+const CAP = new Uint8Array(4);
 
 /**
  * A voxel's value in `cornerHeight` for fluid type `ft` (SP7a spec §6.1): `CORNER_FULL` for that fluid with the same
@@ -298,7 +322,9 @@ function topCornerDrops(blocks: Uint16Array, fluid: Uint8Array): void {
  * `kc` bits 13 and up as key + 1, lava's `kc` as key + 1, where a static quad's is 0; `fluidWords` reads only water's
  * bits 0-12, so no key bit reaches a vertex): its quads never merge with a static quad or another arrival, and every
  * quad whose key C carries a key, its strips included, is listed in `reveal.list` with show = the key and hide =
- * `REVEAL_NEVER`. Without it (null, the default) every voxel is static and the output is unchanged.
+ * `REVEAL_NEVER`; and every front cap (header; spec §4.2, D9) is emitted and listed with show = u's key (or
+ * `REVEAL_ALWAYS`) and hide = t's key. Without it (null, the default) every voxel is static, no cap is emitted, and the
+ * output is unchanged.
  */
 export function meshFluid(
   p: PaddedSection, depth: Uint8Array, b: MeshBuilder, t: MeshTables = TABLES, keyMask = 0, reveal: RevealSection | null = null,
@@ -352,12 +378,16 @@ export function meshFluid(
           const occluded = pass[ns] === OPAQUE && (full[ns]! & oppBit) !== 0;
           if (occluded && (f !== FACE_UP || DROPS[li] === 0)) continue;
           const nt = typeOf(fluid[q]!);
-          // Two voxels of one fluid share their corners, so only one drawn full beside one that is not can need a strip.
-          if (nt === ft && (f >= FACE_UP || !(isFalling(fluid[v]!) || typeOf(fluid[v + UP]!) === ft))) continue;
+          // Toward the same fluid only a strip (one drawn full beside one that is not: two voxels of one fluid share
+          // their corners) or a front cap (t listed, header) can show.
+          const same = nt === ft;
+          const rt = same && keys !== null ? keys[q]! : ALWAYS;
+          const drawnFull = same && f < FACE_UP && (isFalling(fluid[v]!) || typeOf(fluid[v + UP]!) === ft);
+          if (same && !drawnFull && rt === ALWAYS) continue;
           // Water's surface under lava sits below lava's bottom face, on no shared plane, and stays; its down face over
           // lava stays unless that lava is drawn full, its top on the shared plane (SP7a spec §6.1: lava with water above
           // sits at its corners). Its top face is drawn only when no water is above (the skip above).
-          if (nt === LAVA && f === FACE_DOWN && topDrops(blocks, fluid, q, LAVA) === 0) continue;
+          if (nt === LAVA && !same && f === FACE_DOWN && topDrops(blocks, fluid, q, LAVA) === 0) continue;
           const lava = ft === LAVA;
           // Lava's keys carry no depth and no state (its words hold neither).
           const dep = lava ? 0 : depth[li]!;
@@ -367,10 +397,31 @@ export function meshFluid(
           // A keyed voxel's reveal key rides key C as key + 1 (bits 13 up for water, the whole key for lava), so a static
           // quad's key C is today's.
           const rk = keys === null ? ALWAYS : keys[v]!;
-          const kc = rk === ALWAYS ? (lava ? 0 : s | tint[s]! << 10) : lava ? rk + 1 : s | tint[s]! << 10 | (rk + 1) << 13;
-          // A side toward the same fluid, or water's toward lava, is a strip, drawn only where the neighbour's shared
-          // corners are lower; lava's side toward water is an ordinary side, from its bottom to its corners.
-          if (f < FACE_UP && (nt === ft || (nt === LAVA && !lava))) {
+          const kcStatic = lava ? 0 : s | tint[s]! << 10;
+          const kc = rk === ALWAYS ? kcStatic : lava ? rk + 1 : kcStatic | (rk + 1) << 13;
+          if (same) {
+            const strip = drawnFull && stripOf(blocks, fluid, f, v, q, nt, drops);
+            // A front cap (header; SP7b spec §4.2): the keys differ, and u is static, earlier on the same offset, or on
+            // another offset.
+            const cap = rt !== ALWAYS && rt !== rk && (rk === ALWAYS || rk >>> 12 !== rt >>> 12 || (rk & 0xFFF) < (rt & 0xFFF));
+            if (!strip && !cap) continue;
+            const kb = CORNER_LIGHT(light, blocks, solid, SMOOTH, q, su, sv, VERTS);
+            if (strip) {
+              const ka = (KA_PRESENT | kind | f | dep << KA_DEPTH
+                | STRIP[0]! << KA_DROP | STRIP[1]! << (KA_DROP + 4) | STRIP[2]! << (KA_DROP + 8) | STRIP[3]! << (KA_DROP + 12)) >>> 0;
+              emitStrip(f, d, i, j, ka, kb, kc, b);
+            }
+            if (cap) {
+              capDrops(blocks, fluid, f, v, ft, drops, strip);
+              const ka = (KA_PRESENT | kind | f | dep << KA_DEPTH
+                | CAP[0]! << KA_DROP | CAP[1]! << (KA_DROP + 4) | CAP[2]! << (KA_DROP + 8) | CAP[3]! << (KA_DROP + 12)) >>> 0;
+              emitCap(f, d, i, j, ka, kb, kcStatic, rk, rt, b);
+            }
+            continue;
+          }
+          // Water's side toward lava is a strip, drawn only where lava's shared corners are lower; lava's side toward
+          // water is an ordinary side, from its bottom to its corners.
+          if (f < FACE_UP && nt === LAVA && !lava) {
             if (!stripOf(blocks, fluid, f, v, q, nt, drops)) continue;
             const ka = (KA_PRESENT | kind | f | dep << KA_DEPTH
               | STRIP[0]! << KA_DROP | STRIP[1]! << (KA_DROP + 4) | STRIP[2]! << (KA_DROP + 8) | STRIP[3]! << (KA_DROP + 12)) >>> 0;
@@ -431,6 +482,44 @@ function emitStrip(f: number, d: number, i: number, j: number, ka: number, kb: n
   const pass = fluidWords(f, ka, kb, kc);
   if (LIST !== null) listQuad(LIST, pass, ka, kc, b);
   b.quad(pass, CORNERS, WORDS, false);
+}
+
+/**
+ * Fills `CAP` with the vertex drops of fluid voxel `v`'s cap through face `f` (header; SP7b spec §4.2): the up face at
+ * `v`'s top corners (`cornerDropAt`, all 0 since `v` has the same fluid above), the down face 0; a side's bottom vertices
+ * 0 and its top ones at `v`'s own corner drops (`drops`, its `DROPS` entry), or, when its strip toward the neighbour is
+ * drawn (`strip`, `STRIP` filled), at the strip's bottom vertex on the same xz corner, so the cap ends where the strip
+ * begins.
+ */
+function capDrops(blocks: Uint16Array, fluid: Uint8Array, f: number, v: number, ft: number, drops: number, strip: boolean): void {
+  for (let k = 0; k < 4; k++) {
+    const fk = f * 4 + k;
+    CAP[k] = f === FACE_UP ? cornerDropAt(blocks, fluid, v + CORNER_AT[CORNER_OF[fk]!]!, ft)
+      : f === FACE_DOWN || DROP_SHIFT_OF[fk] === 16 ? 0
+        : strip ? STRIP[PARTNER[fk]!]! : drops >>> DROP_SHIFT_OF[fk]! & 15;
+  }
+}
+
+/**
+ * Writes one front cap (SP7b spec §4.2, D9): voxel (d, i, j)'s face `f` at full height, 1 × 1, its drops in key A (an
+ * up face split as `emit`'s), `kc` the static quad's key C; listed with show = `show` (u's key or `REVEAL_ALWAYS`) and
+ * hide = `hide` (t's key).
+ */
+function emitCap(f: number, d: number, i: number, j: number, ka: number, kb: number, kc: number, show: number, hide: number, b: MeshBuilder): void {
+  QUAD_CORNERS(f, d, i, j, 1, 1, CORNERS);
+  const flip = f === FACE_UP && !SPLIT_V0V2(
+    9 - (ka >>> KA_DROP & 15), 9 - (ka >>> (KA_DROP + 4) & 15), 9 - (ka >>> (KA_DROP + 8) & 15), 9 - (ka >>> (KA_DROP + 12) & 15),
+  );
+  const pass = fluidWords(f, ka, kb, kc);
+  const l = LIST!;
+  if (l.n === l.pass.length) growList(l);
+  const n = l.n;
+  l.pass[n] = pass;
+  l.quad[n] = b.quads(pass);
+  l.show[n] = show;
+  l.hide[n] = hide;
+  l.n = n + 1;
+  b.quad(pass, CORNERS, WORDS, flip);
 }
 
 /**

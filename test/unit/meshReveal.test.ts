@@ -5,20 +5,25 @@
  * settle and its table written by `setRevealTable`:
  * - all done (0x1FF), or the fall's offset 4 done: the payload is byte-identical to the one without tables, and lists
  *   nothing;
- * - nothing done: the falling column's sides are one quad per block per side (35, the landing without a strip, P21), no
- *   listed quad merges across two arrivals, each listed (row, q) names the quad on its voxel's face, the lists are
- *   grouped by row and sorted by show key, and `revealVoxels`, `revealMax` and `revealLinks` carry K's table;
+ * - nothing done: the falling column's sides are one quad per block per side (35; the landing has no strip, only its four
+ *   caps, P21), no listed quad merges across two arrivals, each listed (row, q) names the quad on its voxel's face, the
+ *   lists are grouped by row and sorted by show key, and `revealVoxels`, `revealMax` and `revealLinks` carry K's table;
  * - a lava fall in one section: its listed quads come after the terrain quads `meshSolid` put in the opaque row;
  * - a table entry whose voxel a diff dried emits nothing; `payloadProblem` refuses an unsorted list and a quad past its
  *   row;
  * - the worker's MESH job: the message's `revealDone` reaches the payload, whose twelve buffers round-trip through the
  *   reply guard and `payloadOfMeshResult`.
+ * Task 15 (SP7b spec §4.2, D9, D30; rulings P21, P29): the front caps of each pair kind (the straight fall's down caps,
+ * the landing's and the spill's side caps, a standing pool's up cap under a fall, two offsets meeting), a strip with its
+ * cap cut below it on a synthetic falling voxel, a full-height cap and no strip beside a source drawn full by the same
+ * fluid above; the cutout faces kept beside a listed fluid voxel (glass and a box state, inside the column and across its
+ * +x border); and `revealFinalFaces` against `bruteFaces` (`F4.endFaces`).
  */
 import { describe, expect, test } from 'vitest';
 import { MIN_Y, REVEAL_ALWAYS, REVEAL_NEVER } from '../../src/core/constants';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { MEDIUM as MEDIUM_PRESET } from '../../src/core/params/graphicsPresets';
-import { revealEntryHop, revealEntryIndex, revealEntryOffset } from '../../src/core/revealEntry';
+import { packRevealEntry, revealEntryHop, revealEntryIndex, revealEntryOffset, revealPairBit } from '../../src/core/revealEntry';
 import { arrivalTable, createRevealOut, createRevealScratch, findSprings, packRevealWords } from '../../src/gen/fluids/reveal';
 import { createSettleScratch, settleWindow, type SettleSource } from '../../src/gen/fluids/settle';
 import { meshBoxes } from '../../src/mesh/boxes';
@@ -26,16 +31,20 @@ import { createMeshBuilder } from '../../src/mesh/builder';
 import {
   createMeshScratch, MESH_PASS_OPAQUE, MESH_PASS_TRANSLUCENT, meshColumnPayload, payloadProblem, ROW_INTS, type ColumnMeshPayload,
 } from '../../src/mesh/column';
+import { createRevealQuadList, meshFluid } from '../../src/mesh/fluid';
 import { LAVA_LAYER, meshSolid, type MeshOptions } from '../../src/mesh/greedy';
 import { unpackFluid, unpackSolid } from '../../src/mesh/packing';
-import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
-import { FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_WEST } from '../../src/world/blocks/kinds';
+import { FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, FLUID_MODE, GLASS, STONE, TORCH } from '../../src/world/blocks/index';
+import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../src/world/blocks/kinds';
 import { SECTIONS } from '../../src/world/store/columnTable';
-import { copyPaddedSection, createPaddedSection } from '../../src/world/store/padded';
+import { copyPaddedSection, createPaddedSection, PAD_VOXELS, padIndex } from '../../src/world/store/padded';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { parseFromWorker, payloadOfMeshResult, type MeshColumnResultMsg } from '../../src/workers/protocol';
 import { createTaskHandler } from '../../src/workers/taskHandler';
+import { bruteFaces, meshFaceCounts, revealFinalFaces } from '../harness/refs';
+import { regionView } from '../harness/regionView';
+import { paddedFrom, quadsOf, type ReadQuad } from './fixtures/padded';
 
 const MiB = 1 << 20;
 const MEDIUM: MeshOptions = { ao: true, smoothLight: true };
@@ -249,7 +258,7 @@ describe('the reveal keys and the payload\'s reveal lists (SP7b spec §4.1, D21)
       expect(listed.length).toBeGreaterThan(0);
     });
 
-    test('the falling column\'s sides: one quad per block per side, 35 for (8, 91 … 99, 8) (the west face of (8, 99, 8) is against the stone under the spring), each within one voxel, hide REVEAL_NEVER; the landing has no strip (rulings P21)', () => {
+    test('the falling column\'s sides: one quad per block per side, 35 for (8, 91 … 99, 8) (the west face of (8, 99, 8) is against the stone under the spring), each within one voxel, hide REVEAL_NEVER; the landing\'s sides are its four caps (show 11, hide 12), no strip (rulings P21)', () => {
       const sides = listed.filter((l) => l.face < 4 && l.voxels.some((v) => /^8,(9[1-9]),8$/.test(v)));
       expect(sides).toHaveLength(35);
       for (const l of sides) {
@@ -263,15 +272,18 @@ describe('the reveal keys and the payload\'s reveal lists (SP7b spec §4.1, D21)
         const faces = sides.filter((l) => l.voxels[0] === at(8, y, 8)).map((l) => l.face).sort();
         expect(faces, `y ${y}`).toEqual(y === 99 ? [FACE_NORTH, FACE_EAST, FACE_SOUTH] : [FACE_NORTH, FACE_EAST, FACE_SOUTH, FACE_WEST]);
       }
-      expect(listed.filter((l) => l.face < 4 && l.voxels.includes(at(8, 90, 8)))).toEqual([]);
+      const landing = listed.filter((l) => l.face < 4 && l.voxels.includes(at(8, 90, 8)));
+      expect(landing.map((l) => l.face).sort()).toEqual([FACE_NORTH, FACE_EAST, FACE_SOUTH, FACE_WEST]);
+      for (const l of landing) expect([l.show, l.hide]).toEqual([(OFFSET << 12) | 11, (OFFSET << 12) | 12]);
     });
 
-    test('no listed quad merges across two arrivals: every voxel a listed quad covers holds that quad\'s key (the spill\'s flat tops of one hop merge only among themselves)', () => {
-      for (const l of listed) {
+    test('no listed quad merges across two arrivals: every voxel a listed quad covers holds that quad\'s key (the spill\'s flat tops of one hop merge only among themselves); caps are 1 × 1', () => {
+      for (const l of listed.filter((q) => q.hide === REVEAL_NEVER)) {
         for (const v of l.voxels) expect(FALL_KEYS.get(v), `quad ${l.k} at ${v}`).toBe(l.show);
       }
-      // The falling column's quads each lie within one voxel.
+      // The falling column's quads each lie within one voxel, and so does every cap.
       for (const l of listed.filter((q) => q.voxels.some((v) => /^8,(9[1-9]|100),8$/.test(v)))) expect(l.voxels, `quad ${l.k}`).toHaveLength(1);
+      for (const l of listed.filter((q) => q.hide !== REVEAL_NEVER)) expect(l.voxels, `cap ${l.k}`).toHaveLength(1);
     });
 
     test('each listed (row, q): the six indices at the row\'s indexStart + 6q name 4 distinct vertices of the row, on the plane of the listed voxel\'s face, the voxel holding water', () => {
@@ -289,17 +301,21 @@ describe('the reveal keys and the payload\'s reveal lists (SP7b spec §4.1, D21)
       }
     });
 
-    test('`reveal` is grouped by row ascending, each row sorted by show key (REVEAL_ALWAYS last); `revealOrder` is each row\'s hide order (all REVEAL_NEVER: the identity)', () => {
+    test('`reveal` is grouped by row ascending, each row sorted by show key (the spring\'s cap, show REVEAL_ALWAYS, last in its row); `revealOrder` is each row\'s hide order, ties by position', () => {
       for (let k = 1; k < listed.length; k++) {
         const [a, b] = [listed[k - 1]!, listed[k]!];
         expect(b.row).toBeGreaterThanOrEqual(a.row);
         if (b.row === a.row) expect(b.show).toBeGreaterThanOrEqual(a.show);
       }
-      expect(listed.every((l) => l.show !== REVEAL_ALWAYS)).toBe(true);
+      const always = listed.filter((l) => l.show === REVEAL_ALWAYS);
+      expect(always.map((l) => [l.voxels[0], l.face, l.hide])).toEqual([[at(7, 100, 8), FACE_EAST, (OFFSET << 12) | 1]]);
+      expect(listed[always[0]!.k + 1]?.row ?? -1).not.toBe(always[0]!.row);
       let start = 0;
       for (let k = 1; k <= listed.length; k++) {
         if (k < listed.length && listed[k]!.row === listed[start]!.row) continue;
-        expect([...p.revealOrder.subarray(start, k)]).toEqual(Array.from({ length: k - start }, (_, i) => i));
+        const group = listed.slice(start, k);
+        const byHide = group.map((l, i) => i).sort((a, b) => group[a]!.hide - group[b]!.hide || a - b);
+        expect([...p.revealOrder.subarray(start, k)]).toEqual(byHide);
         start = k;
       }
       // The sections 9 (y 80 … 95) and 10 (y 96 … 111) hold the fall, both in their translucent rows.
@@ -388,6 +404,8 @@ describe('the reveal keys and the payload\'s reveal lists (SP7b spec §4.1, D21)
     for (const l of listed) {
       expect(l.q, `quad ${l.k}`).toBeGreaterThanOrEqual(terrain);
       expect(unpackSolid(p.data[vertexStart + l.verts[0]!]!).layer).toBe(LAVA_LAYER);
+      // A cap (hide not REVEAL_NEVER) lies on its own voxel's face, which may be the spring's (unlisted).
+      if (l.hide !== REVEAL_NEVER) continue;
       for (const v of l.voxels) {
         expect(lavaKeys.get(v), v).toBe(l.show);
         const [x, y, z] = v.split(',').map(Number) as [number, number, number];
@@ -399,5 +417,316 @@ describe('the reveal keys and the payload\'s reveal lists (SP7b spec §4.1, D21)
     max[2 * OFFSET + 1] = 12;
     expect([...p.revealMax]).toEqual(max);
     expect(Math.max(...[...lavaKeys.values()].map((key) => key & 0xfff))).toBe(12);
+  });
+});
+
+/** The direction of each face (`mesh/faces.ts`' order: north −z, east +x, south +z, west −x, up, down). */
+const DIRS: ReadonlyArray<readonly [number, number, number]> = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
+/** The pair rule (spec §4.2): whether u (key `ku`) has a cap toward t (key `kt`), both of one fluid. */
+const capRule = (ku: number, kt: number): boolean =>
+  kt !== REVEAL_ALWAYS && ku !== kt && (ku === REVEAL_ALWAYS || ku >>> 12 !== kt >>> 12 || (ku & 0xfff) < (kt & 0xfff));
+const keyOfHop = (hop: number, offset = OFFSET): number => (offset << 12) | hop;
+
+/** Every quad of a payload row with its face, its world corners and each vertex's drop (water's `cornerDrop`, lava's `flags`). */
+interface RowQuad { readonly q: number; readonly face: number; readonly corners: Array<[number, number, number]>; readonly drops: number[] }
+function rowQuads(p: ColumnMeshPayload, row: number): RowQuad[] {
+  const o = row * ROW_INTS;
+  const [sy, pass, vertexStart, vertexCount] = [p.rows[o]!, p.rows[o + 1]!, p.rows[o + 2]!, p.rows[o + 3]!];
+  const out: RowQuad[] = [];
+  for (let q = 0; 4 * q < vertexCount; q++) {
+    const corners: Array<[number, number, number]> = [];
+    const drops: number[] = [];
+    for (let k = 0; k < 4; k++) {
+      const a = 4 * (vertexStart + 4 * q + k);
+      corners.push([16 * p.cx + p.position[a]! / 8, MIN_Y + 16 * sy + p.position[a + 1]! / 8, 16 * p.cz + p.position[a + 2]! / 8]);
+      const w = p.data[vertexStart + 4 * q + k]!;
+      drops.push(pass === MESH_PASS_TRANSLUCENT ? unpackFluid(w).cornerDrop : unpackSolid(w).flags);
+    }
+    const w0 = p.data[vertexStart + 4 * q]!;
+    out.push({ q, face: pass === MESH_PASS_TRANSLUCENT ? unpackFluid(w0).face : unpackSolid(w0).face, corners, drops });
+  }
+  return out;
+}
+/** A listed quad's vertices as `x,y,z` → drop. */
+const dropsAt = (p: ColumnMeshPayload, l: Listed): Map<string, number> => {
+  const q = rowQuads(p, l.row)[l.q]!;
+  return new Map(q.corners.map((c, k) => [c.join(','), q.drops[k]!]));
+};
+
+/** A table's words from its entries [x, y, z, hop, offset] (column-local x, z) and its link pairs, sorted by index. */
+function tableOf(entries: ReadonlyArray<readonly [number, number, number, number, number]>, links: ReadonlyArray<readonly [number, number]> = []): Uint32Array {
+  const e = entries.map(([x, y, z, hop, offset]) => packRevealEntry((y - MIN_Y) * 256 + z * 16 + x, hop, offset)).sort((a, b) => (a & 0x1ffff) - (b & 0x1ffff));
+  let lo = 0;
+  let hi = 0;
+  for (const [i, j] of links) {
+    const bit = revealPairBit(i, j);
+    if (bit < 32) lo = (lo | (1 << bit)) >>> 0;
+    else hi |= 1 << (bit - 32);
+  }
+  return Uint32Array.of(e.length, lo, hi, ...e);
+}
+
+/**
+ * A hand-built 3 × 3 of Published final sets around (0, 0), light 0xF0: `block(x, y, z)` (world), the fluid bytes of
+ * `fluid` (`x,y,z` → byte, world) and the tables of `tables` (`cx,cz` → words).
+ */
+function handStore(block: (x: number, y: number, z: number) => number, fluid: ReadonlyMap<string, number>, tables: ReadonlyMap<string, Uint32Array>): VoxelStore {
+  const s = createStore({ shared: false, maxBlockBytes: 32 * MiB, maxByteBytes: 32 * MiB });
+  for (let cz = -1; cz <= 1; cz++) {
+    for (let cx = -1; cx <= 1; cx++) {
+      const w = s.claimColumn(cx, cz, 0);
+      for (let sy = 0; sy < SECTIONS; sy++) {
+        const blocks = new Uint16Array(4096);
+        const bytes = new Uint8Array(4096);
+        for (let i = 0; i < 4096; i++) {
+          const [x, y, z] = [16 * cx + (i & 15), MIN_Y + 16 * sy + (i >> 8), 16 * cz + ((i >> 4) & 15)];
+          blocks[i] = block(x, y, z);
+          bytes[i] = fluid.get(at(x, y, z)) ?? NO_FLUID;
+        }
+        w.setFinal(sy, blocks, new Uint8Array(4096).fill(0xF0), bytes);
+      }
+      const t = tables.get(`${cx},${cz}`);
+      if (t !== undefined) w.setRevealTable(t);
+      w.commit(3);
+    }
+  }
+  return s;
+}
+
+describe('front caps (SP7b spec §4.2, D9; rulings P21, P29)', () => {
+  const p = mesh(withTable, 0);
+  const listed = listedOf(p);
+  const caps = listed.filter((l) => l.hide !== REVEAL_NEVER);
+  const typeAt = (x: number, y: number, z: number): number => fluidType(withTable.final(Math.floor(x / 16), Math.floor(z / 16))!.fluid(x, y, z));
+
+  test('the straight fall: every cap is one the pair rule names on K\'s voxels, and every such pair has its cap, 1 × 1 on u\'s face toward t (show key(u) or REVEAL_ALWAYS, hide key(t))', () => {
+    const want: string[] = [];
+    for (const [t, kt] of FALL_KEYS) {
+      const [tx, ty, tz] = t.split(',').map(Number) as [number, number, number];
+      DIRS.forEach(([dx, dy, dz], face) => {
+        const [ux, uy, uz] = [tx - dx, ty - dy, tz - dz];
+        if (ux < 0 || ux > 15 || uz < 0 || uz > 15 || typeAt(ux, uy, uz) !== FLUID_WATER) return;
+        const ku = FALL_KEYS.get(at(ux, uy, uz)) ?? REVEAL_ALWAYS;
+        if (capRule(ku, kt)) want.push(`${at(ux, uy, uz)}|${face}|${ku}|${kt}`);
+      });
+    }
+    expect(want.length).toBeGreaterThan(100);
+    expect(caps.map((l) => `${l.voxels.join(';')}|${l.face}|${l.show}|${l.hide}`).sort()).toEqual(want.sort());
+    expect(payloadProblem(p)).toBeNull();
+  });
+
+  test('each falling voxel (and the outlet) has one cap, a down cap toward the voxel below: show hop(u), hide hop(u) + 1, its four drops 0', () => {
+    for (let y = 91; y <= 100; y++) {
+      const c = caps.filter((l) => l.voxels[0] === at(8, y, 8));
+      expect(c.map((l) => [l.face, l.show, l.hide]), `y ${y}`).toEqual([[FACE_DOWN, keyOfHop(1 + 100 - y), keyOfHop(2 + 100 - y)]]);
+      expect([...dropsAt(p, c[0]!).values()]).toEqual([0, 0, 0, 0]);
+    }
+  });
+
+  test('the landing\'s four side caps (show 11, hide 12) are full height and no strip shares their faces; each spill voxel at hop m has its side caps toward its m + 1 neighbours', () => {
+    const landing = caps.filter((l) => l.voxels[0] === at(8, 90, 8));
+    expect(landing).toHaveLength(4);
+    for (const l of landing) {
+      expect(l.corners.map((c) => c[1]).sort()).toEqual([90, 90, 91, 91]);
+      expect([...dropsAt(p, l).values()]).toEqual([0, 0, 0, 0]);
+    }
+    // The spill (y 90, the landing aside): each side cap steps one hop, and every (m, m + 1) side pair has one.
+    const spill = caps.filter((l) => /^\d+,90,\d+$/.test(l.voxels[0]!) && l.voxels[0] !== at(8, 90, 8));
+    for (const l of spill) {
+      expect(l.face).toBeLessThan(4);
+      expect(l.hide).toBe(l.show + 1);
+    }
+    let pairs = 0;
+    for (const [v, kv] of FALL_KEYS) {
+      const [x, y, z] = v.split(',').map(Number) as [number, number, number];
+      if (y !== 90 || v === at(8, 90, 8)) continue;
+      for (const [dx, , dz] of DIRS.slice(0, 4)) if (FALL_KEYS.get(at(x + dx, y, z + dz)) === kv + 1) pairs++;
+    }
+    expect(spill).toHaveLength(pairs);
+  });
+
+  test('the spring\'s cap toward the outlet (show REVEAL_ALWAYS, hide hop 1): its top vertices at the spring\'s own corner drops, its bottom ones 0', () => {
+    const cap = caps.find((l) => l.voxels[0] === at(7, 100, 8))!;
+    expect([cap.face, cap.show, cap.hide]).toEqual([FACE_EAST, REVEAL_ALWAYS, keyOfHop(1)]);
+    // The spring's own top (drawn under the stone above it: a lowered top).
+    const top = rowQuads(p, cap.row).find((q) => q.face === FACE_UP && q.corners.some((c) => c[0] === 7 && c[2] === 8) && q.corners.every((c) => c[0] >= 7 && c[0] <= 8 && c[2] >= 8 && c[2] <= 9))!;
+    const topDrop = (x: number, z: number): number => top.drops[top.corners.findIndex((c) => c[0] === x && c[2] === z)]!;
+    const drops = dropsAt(p, cap);
+    expect(drops.get('8,101,8')).toBe(topDrop(8, 8));
+    expect(drops.get('8,101,9')).toBe(topDrop(8, 9));
+    expect(topDrop(8, 8)).toBeGreaterThan(0);
+    expect([drops.get('8,100,8'), drops.get('8,100,9')]).toEqual([0, 0]);
+  });
+
+  test('a standing pool under the fall: an up cap on the pool voxel the fall lands in (show REVEAL_ALWAYS, hide the landing\'s key, drops 0); the fall\'s lowest voxel has no down cap', () => {
+    // Task 11's pool: proto sources at y 90, x 6 … 10, z 6 … 10, in a stone ring open on its west side.
+    const h = straightFall();
+    for (let x = 5; x <= 11; x++) for (let z = 5; z <= 11; z++) {
+      if (x >= 6 && x <= 10 && z >= 6 && z <= 10) h.set(x, 90, z, AIR, WATER_SOURCE);
+      else if (x !== 5 || z === 5 || z === 11) h.set(x, 90, z, STONE);
+    }
+    const pool = settled(h);
+    const keys = keysOf(pool.words);
+    expect(keys.has(at(8, 90, 8))).toBe(false);
+    const landingKey = keys.get(at(8, 91, 8))!;
+    expect(landingKey).toBe(keyOfHop(10));
+    const q = mesh(storeOf(h, pool.bytes, pool.words), 0);
+    expect(payloadProblem(q)).toBeNull();
+    const qc = listedOf(q).filter((l) => l.hide !== REVEAL_NEVER);
+    const up = qc.filter((l) => l.voxels[0] === at(8, 90, 8));
+    expect(up.map((l) => [l.face, l.show, l.hide])).toEqual([[FACE_UP, REVEAL_ALWAYS, landingKey]]);
+    expect([...dropsAt(q, up[0]!).values()]).toEqual([0, 0, 0, 0]);
+    // Its other caps are sides toward the flow spreading over the pool at y 91.
+    expect(qc.filter((l) => l.voxels[0] === at(8, 91, 8) && l.face === FACE_DOWN)).toEqual([]);
+  });
+
+  test('two flows of different offsets meeting: a cap in each direction at the meeting face, each hidden by the other\'s key; within each flow, caps toward the next hop only', () => {
+    // At y 4 on stone (y ≤ 3) along z 8: K's own flow at x 4 … 7 (levels 1 … 4, hops 1 … 4, offset 4) and the east
+    // spring column's at x 8 … 11 (levels 4 … 1, hops 4 … 1, offset 5), linked.
+    const fluid = new Map<string, number>();
+    const entries: Array<[number, number, number, number, number]> = [];
+    for (let k = 1; k <= 4; k++) {
+      fluid.set(at(3 + k, 4, 8), packFluid(FLUID_WATER, k));
+      fluid.set(at(12 - k, 4, 8), packFluid(FLUID_WATER, k));
+      entries.push([3 + k, 4, 8, k, 4], [12 - k, 4, 8, k, 5]);
+    }
+    const s = handStore((_x, y) => (y <= 3 ? STONE : AIR), fluid, new Map([['0,0', tableOf(entries, [[4, 5]])]]));
+    const q = mesh(s, 0);
+    expect(payloadProblem(q)).toBeNull();
+    const c = listedOf(q).filter((l) => l.hide !== REVEAL_NEVER).map((l) => `${l.voxels[0]}|${l.face}|${l.show}|${l.hide}`).sort();
+    expect(c).toEqual([
+      `${at(4, 4, 8)}|${FACE_EAST}|${keyOfHop(1)}|${keyOfHop(2)}`, `${at(5, 4, 8)}|${FACE_EAST}|${keyOfHop(2)}|${keyOfHop(3)}`,
+      `${at(6, 4, 8)}|${FACE_EAST}|${keyOfHop(3)}|${keyOfHop(4)}`,
+      `${at(7, 4, 8)}|${FACE_EAST}|${keyOfHop(4)}|${keyOfHop(4, 5)}`, `${at(8, 4, 8)}|${FACE_WEST}|${keyOfHop(4, 5)}|${keyOfHop(4)}`,
+      `${at(9, 4, 8)}|${FACE_WEST}|${keyOfHop(3, 5)}|${keyOfHop(4, 5)}`, `${at(10, 4, 8)}|${FACE_WEST}|${keyOfHop(2, 5)}|${keyOfHop(3, 5)}`,
+      `${at(11, 4, 8)}|${FACE_WEST}|${keyOfHop(1, 5)}|${keyOfHop(2, 5)}`,
+    ].sort());
+    expect([...q.revealLinks]).toEqual([1 << revealPairBit(4, 5), 0]);
+  });
+
+  /** meshFluid on a hand-built padded section with reveal keys: the translucent quads and the listed ones (quad, show, hide). */
+  function meshKeyed(p: ReturnType<typeof paddedFrom>, keyed: ReadonlyMap<number, number>): { quads: ReadQuad[]; listed: Array<{ quad: ReadQuad; show: number; hide: number }> } {
+    const keys = new Uint16Array(PAD_VOXELS).fill(REVEAL_ALWAYS);
+    for (const [i, k] of keyed) keys[i] = k;
+    const list = createRevealQuadList();
+    const b = createMeshBuilder();
+    const depth = new Uint8Array(4096);
+    for (let y = 0; y < 16; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) depth[(y << 8) | (z << 4) | x] = hasFluid(p.fluid[padIndex(x, y, z)]!) ? 1 : 0;
+    meshFluid(p, depth, b, undefined, 0, { keys, list });
+    const quads = quadsOf(b.view(2));
+    return { quads, listed: Array.from({ length: list.n }, (_, n) => ({ quad: quads[list.quad[n]!]!, show: list.show[n]!, hide: list.hide[n]! })) };
+  }
+  /** The quads whose face is east and whose plane is x = 9 at y 4 (positions in eighths): the unit face 8,4,8 east. */
+  const onEast = (quads: readonly ReadQuad[]): ReadQuad[] =>
+    quads.filter((q) => unpackFluid(q.words[0]!).face === FACE_EAST && q.corners.every((c) => c[0] === 72 && c[1] >= 32 && c[1] <= 40));
+  /** Two voxels at y 4 on a stone floor, (8, 4, 8) holding `a` and (9, 4, 8) holding `b`, `above` at (8, 5, 8). */
+  const pair = (a: number, b: number, above = NO_FLUID) => paddedFrom((_x, y) => (y <= 3 ? STONE : AIR), () => 0xF0,
+    (x, y, z) => (z !== 8 ? NO_FLUID : y === 4 ? (x === 8 ? a : x === 9 ? b : NO_FLUID) : y === 5 && x === 8 ? above : NO_FLUID));
+
+  test('strip + cap: a falling voxel with no water above beside a lower listed voxel keeps its strip (listed with u, never hidden) and gets a cap from its bottom up to the strip\'s bottom vertices, never overlapping it', () => {
+    // meshFluid.test.ts' strip case (the fall's corners at drop 2 on the shared edge), keyed: u hop 3, t hop 4.
+    const { listed } = meshKeyed(pair(packFluid(FLUID_WATER, 0, true), packFluid(FLUID_WATER, 3)), new Map([[padIndex(8, 4, 8), keyOfHop(3)], [padIndex(9, 4, 8), keyOfHop(4)]]));
+    const east = listed.filter((l) => onEast([l.quad]).length === 1);
+    expect(east).toHaveLength(2);
+    const strip = east.find((l) => l.quad.corners.every((c) => c[1] === 40))!;
+    const cap = east.find((l) => l !== strip)!;
+    expect([strip.show, strip.hide]).toEqual([keyOfHop(3), REVEAL_NEVER]);
+    expect([cap.show, cap.hide]).toEqual([keyOfHop(3), keyOfHop(4)]);
+    const drop = (q: ReadQuad, k: number): number => unpackFluid(q.words[k]!).cornerDrop;
+    // Drawn heights in 1/72 block: 9·(position in eighths) − 8·drop. At each xz corner the cap's top meets the strip's bottom.
+    for (const z of [64, 72]) {
+      const sk = [0, 1, 2, 3].filter((k) => strip.quad.corners[k]![2] === z);
+      const ck = [0, 1, 2, 3].filter((k) => cap.quad.corners[k]![2] === z);
+      const stripBottom = Math.min(...sk.map((k) => 9 * strip.quad.corners[k]![1] - 8 * drop(strip.quad, k)));
+      const capTop = Math.max(...ck.map((k) => 9 * cap.quad.corners[k]![1] - 8 * drop(cap.quad, k)));
+      const capBottom = Math.min(...ck.map((k) => 9 * cap.quad.corners[k]![1] - 8 * drop(cap.quad, k)));
+      expect(capTop, `z ${z / 8}`).toBe(stripBottom);
+      expect(capBottom).toBe(9 * 32);
+      expect(stripBottom).toBe(9 * 40 - 8 * 2);
+    }
+  });
+
+  test('a source drawn full by the same fluid above beside a lower listed voxel (the outlet under ceiling-full, Task 22 adds the rock): one full-height cap, no strip', () => {
+    const { quads, listed } = meshKeyed(pair(WATER_SOURCE, packFluid(FLUID_WATER, 1), WATER_SOURCE), new Map([[padIndex(9, 4, 8), keyOfHop(1)]]));
+    const east = onEast(quads);
+    expect(east).toHaveLength(1);
+    const cap = listed.find((l) => l.quad === east[0])!;
+    expect([cap.show, cap.hide]).toEqual([REVEAL_ALWAYS, keyOfHop(1)]);
+    expect(east[0]!.corners.map((c) => c[1]).sort()).toEqual([32, 32, 40, 40]);
+    expect(east[0]!.words.map((w) => unpackFluid(w).cornerDrop)).toEqual([0, 0, 0, 0]);
+  });
+
+  test('without keys (a static mesh) no cap is emitted: meshFluid\'s output is unchanged', () => {
+    const p2 = pair(packFluid(FLUID_WATER, 0, true), packFluid(FLUID_WATER, 3));
+    const plain = createMeshBuilder();
+    meshFluid(p2, new Uint8Array(4096).fill(1), plain);
+    const keyedAlways = meshKeyed(p2, new Map());
+    expect(keyedAlways.listed).toEqual([]);
+    expect(keyedAlways.quads).toEqual(quadsOf(plain.view(2)));
+  });
+});
+
+describe('cutout faces beside a hidden flow (SP7b spec §4.2, D30; Spec correction 7)', () => {
+  // On stone (y ≤ 60), in section 8 (y 64 … 79): glass at (5, 70, 8) beside water at (6, 70, 8), listed in K's table (K's
+  // own spring, offset 4, hop 3); glass at (15, 70, 4) beside water at (16, 70, 4) across K's +x border, listed in the
+  // east column's table (its own offset 4, offset 5 in K's frame); a torch at (10, 70, 10) over water at (10, 69, 10),
+  // listed in K's table; glass at (5, 70, 12) beside unlisted water at (6, 70, 12).
+  const BLOCKS = new Map<string, number>([[at(5, 70, 8), GLASS], [at(15, 70, 4), GLASS], [at(10, 70, 10), TORCH], [at(5, 70, 12), GLASS]]);
+  const FLUID = new Map<string, number>([[at(6, 70, 8), WATER_SOURCE], [at(16, 70, 4), WATER_SOURCE], [at(10, 69, 10), WATER_SOURCE], [at(6, 70, 12), WATER_SOURCE]]);
+  const s = handStore((x, y, z) => BLOCKS.get(at(x, y, z)) ?? (y <= 60 ? STONE : AIR), FLUID, new Map([
+    ['0,0', tableOf([[6, 70, 8, 3, 4], [10, 69, 10, 2, 4]])], ['1,0', tableOf([[0, 70, 4, 5, 4]])],
+  ]));
+  /** The cutout pass's faces of section 8 as `x,y,z,face`, the owner voxel by the face's plane (a box face inside its voxel by its floor). */
+  const cutoutFaces = (p: ColumnMeshPayload): string[] => {
+    const out: string[] = [];
+    for (let r = 0; r < p.rows.length / ROW_INTS; r++) {
+      if (p.rows[r * ROW_INTS]! !== 8 || p.rows[r * ROW_INTS + 1]! !== 1) continue;
+      for (const q of rowQuads(p, r)) {
+        const a = AXIS[q.face]!;
+        const lo = [0, 1, 2].map((ax) => Math.floor(Math.min(...q.corners.map((c) => c[ax]!))));
+        if (SIGN[q.face]! > 0 && Number.isInteger(q.corners[0]![a]!)) lo[a] = q.corners[0]![a]! - 1;
+        out.push(`${lo.join(',')},${q.face}`);
+      }
+    }
+    return out.sort();
+  };
+  const KEPT = [`5,70,8,${FACE_EAST}`, `15,70,4,${FACE_EAST}`, '10,70,10,5'];
+
+  test('nothing done: a glass block keeps its face toward a listed water voxel inside the column and across its +x border, and the torch its bottom face (a box state); an unlisted fluid neighbour still culls', () => {
+    const faces = cutoutFaces(mesh(s, 0));
+    for (const k of KEPT) expect(faces, k).toContain(k);
+    expect(faces).not.toContain(`5,70,12,${FACE_EAST}`);
+    // Three glass faces kept or culled, the torch's six, the unlisted glass's five: 6 + 6 + 6 + 5.
+    expect(faces).toHaveLength(23);
+  });
+
+  test('with the offsets done both faces are culled as today (the payload byte-identical to the one without tables); with only K\'s offset done, the border glass keeps its face', () => {
+    const done = mesh(s, ALL_DONE);
+    for (const k of KEPT) expect(cutoutFaces(done), k).not.toContain(k);
+    expect(cutoutFaces(done)).toHaveLength(20);
+    const plain = handStore((x, y, z) => BLOCKS.get(at(x, y, z)) ?? (y <= 60 ? STONE : AIR), FLUID, new Map());
+    expect(bytesOf(done)).toEqual(bytesOf(mesh(plain, 0)));
+    const kDone = cutoutFaces(mesh(s, 1 << OFFSET));
+    expect(KEPT.filter((k) => kDone.includes(k))).toEqual([`15,70,4,${FACE_EAST}`]);
+  });
+});
+
+describe('revealFinalFaces (SP7b spec §13.1: F4.endFaces)', () => {
+  test('the straight fall: the reveal mesh\'s final faces (shows on, caps off) equal bruteFaces plus the kept cutout faces (none here): endFaces 0; the raw faces add the caps\'', () => {
+    const brute = bruteFaces(regionView(withTable, -1, -1, 3, 3), 0, 0);
+    const p = mesh(withTable, 0);
+    const final = revealFinalFaces(p);
+    expect([...final.water]).toEqual([...brute.water]);
+    expect([...final.opaque]).toEqual([...brute.opaque]);
+    // The caps cover faces the final state has inside the flow (a down cap's face, the spill's sides): the raw mesh has more.
+    const caps = listedOf(p).filter((l) => l.hide !== REVEAL_NEVER).length;
+    expect(caps).toBeGreaterThan(0);
+    expect(meshFaceCounts(p).water.length).toBe(final.water.length + caps);
+    expect(final.quadsWater).toBe(meshFaceCounts(p).quadsWater - caps);
+    // The static mesh (every offset done) is R1's: equal to the brute force, and revealFinalFaces is meshFaceCounts there.
+    const st = mesh(withTable, ALL_DONE);
+    expect([...meshFaceCounts(st).water]).toEqual([...brute.water]);
+    expect([...meshFaceCounts(st).opaque]).toEqual([...brute.opaque]);
+    expect(revealFinalFaces(st)).toEqual(meshFaceCounts(st));
   });
 });

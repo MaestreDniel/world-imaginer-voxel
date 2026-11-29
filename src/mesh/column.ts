@@ -6,7 +6,9 @@
  * `meshFluid` (ruling P24), SP6a's `meshXray` (the X-ray's pass 3, its spec §5.1) and `connectivity15` (§5.7). The job's
  * two levers (SP4b spec §3.13, D27): the nine views are fetched once per column, and a section `fluidDepths` finds dry
  * skips `meshFluid`. SP7b (spec §4.1, D21): for the spring offsets a MESH request's `revealDone` leaves not done, the
- * voxels the nine reveal tables list carry reveal keys into `meshFluid`, and the payload lists their quads.
+ * voxels the nine reveal tables list carry reveal keys into `meshFluid`, and the payload lists their quads and the front
+ * caps (§4.2, D9); the voxels among them holding fluid are `meshSolid`'s and `meshBoxes`' `listed` mask, so no cutout or
+ * box face is culled against a hidden flow (§4.2, D30).
  */
 import { MIN_Y, REVEAL_ALWAYS as ALWAYS_KEY, REVEAL_HEADER_WORDS } from '../core/constants';
 import { revealEntryHop, revealEntryIndex, revealEntryOffset } from '../core/revealEntry';
@@ -240,6 +242,11 @@ export interface MeshScratch {
   readonly revealKeys: Uint16Array;
   /** `meshFluid`'s reveal input over `revealKeys` and the section's quad list. */
   readonly reveal: RevealSection;
+  /**
+   * The section's D30 mask (SP7b spec §4.2): 18³ padded (`padIndex`), 1 where a padded voxel holds fluid listed for a
+   * not-done offset in K's or a neighbour's table, else 0; `meshSolid`'s and `meshBoxes`' `listed`.
+   */
+  readonly revealListed: Uint8Array;
   /** The column's listed quads by row. */
   readonly listed: ListedQuads;
   /** The nine views' reveal tables, index (dx + 1) + 3·(dz + 1), null where a column holds none. */
@@ -254,6 +261,7 @@ export function createMeshScratch(): MeshScratch {
     depth: new Uint8Array(4096),
     revealKeys,
     reveal: { keys: revealKeys, list: NEW_LIST() },
+    revealListed: new Uint8Array(PADDED_VOXELS),
     listed: { n: 0, row: new Uint8Array(256), quad: new Uint32Array(256), show: new Uint16Array(256), hide: new Uint16Array(256) },
     tables: new Array<Uint32Array | null>(9).fill(null),
     column: {
@@ -482,6 +490,23 @@ function fillRevealKeys(s: MeshScratch, sy: number, revealDone: number): boolean
   return any;
 }
 
+/**
+ * Fills `s.revealListed` from the section's reveal keys (`fillRevealKeys`, written) and its padded fluid (SP7b spec §4.2,
+ * D30): 1 where a voxel is keyed and holds fluid (an entry a diff dried lists nothing). Returns whether any is set.
+ */
+function fillRevealListed(s: MeshScratch): boolean {
+  const keys = s.revealKeys;
+  const fluid = s.padded.fluid;
+  const out = s.revealListed;
+  let any = false;
+  for (let i = 0; i < PADDED_VOXELS; i++) {
+    const on = keys[i] !== ALWAYS && isFluid(fluid[i]!);
+    out[i] = on ? 1 : 0;
+    if (on) any = true;
+  }
+  return any;
+}
+
 /** Room for `n` more listed quads, doubling the column's list as needed. */
 function reserveListed(l: ListedQuads, n: number): void {
   if (l.n + n <= l.row.length) return;
@@ -605,7 +630,8 @@ function revealArrays(s: MeshScratch, revealDone: number, rows: Int32Array): Rev
  * (cx + dx, cz + dz) is done. For the others, the voxels the nine views' reveal tables list (an absent table lists
  * nothing) carry reveal keys into `meshFluid` (`fillRevealKeys`), so their quads merge apart and are listed, each mapped
  * to its row as the row is appended; the payload's reveal arrays follow (`revealArrays`). With every listed offset done
- * no section is keyed: the payload is byte-identical to the one without tables and its reveal arrays are empty.
+ * no section is keyed: the payload is byte-identical to the one without tables and its reveal arrays are empty. A keyed
+ * section's listed fluid voxels (`fillRevealListed`) are `meshSolid`'s and `meshBoxes`' mask (§4.2, D30).
  */
 export function meshColumnPayload(nb: NeighborhoodReader, s: MeshScratch, o: MeshOptions, revealDone = ALL_DONE): ColumnMeshPayload {
   const versions = nb.versions();
@@ -626,9 +652,10 @@ export function meshColumnPayload(nb: NeighborhoodReader, s: MeshScratch, o: Mes
     }
     COPY_PADDED(once, sy, s.padded);
     s.builder.reset();
-    MESH_SOLID(s.padded, o, s.builder);
-    MESH_BOXES(s.padded, o, s.builder);
     const reveal = keyed && fillRevealKeys(s, sy, revealDone) ? s.reveal : null;
+    const listed = reveal !== null && fillRevealListed(s) ? s.revealListed : null;
+    MESH_SOLID(s.padded, o, s.builder, TABLES, listed);
+    MESH_BOXES(s.padded, o, s.builder, TABLES, listed);
     list.n = 0;
     if (FLUID_DEPTHS(once, sy, s.depth)) MESH_FLUID(s.padded, s.depth, s.builder, TABLES, o.fluidKeyMask ?? 0, reveal);
     MESH_XRAY(s.padded, s.builder);

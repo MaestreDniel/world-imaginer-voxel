@@ -18,9 +18,13 @@
  * settle's kernel, `water.ts`' `springFront`). SP7b (spec §13.1, D23; Task 13): `referenceSettle` runs in two phases when
  * given the springs (the springs withheld, then added; the same bytes), and `referenceReveal`, F4's replay reference,
  * replays phase 2 by synchronous rounds per spring column from the standing world between them, over the same fixed
- * points (no second global settle); the replay shares no code with `gen/fluids/reveal.ts` (D's arrival BFS).
+ * points (no second global settle); the replay shares no code with `gen/fluids/reveal.ts` (D's arrival BFS). SP7b (spec
+ * §13.1, Task 15): `revealFinalFaces`, a reveal mesh's faces in its final state (every listed show quad on, every front
+ * cap off), `F4.endFaces`' side against `bruteFaces`.
  */
-import { CARVER_WINDOW_R, CAVE_FILM_KIND, CAVE_KIND, CORNER_DRY, CORNER_FULL, CORNER_SOLID, caveBiomeOf, caveKindOf } from '../../src/core/constants';
+import {
+  CARVER_WINDOW_R, CAVE_FILM_KIND, CAVE_KIND, CORNER_DRY, CORNER_FULL, CORNER_SOLID, REVEAL_NEVER, caveBiomeOf, caveKindOf,
+} from '../../src/core/constants';
 import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
 import { carveTest, densityTopOf, floorYAt, wetAt } from '../../src/gen/caves/carve';
@@ -405,6 +409,38 @@ export function meshFaceCounts(p: ColumnMeshPayload): {
     opaque: Uint32Array.from(opaque).sort(), water: Uint32Array.from(water).sort(), xray: Uint32Array.from(xray).sort(),
     quadsOpaque, quadsWater, quadsXray,
   };
+}
+
+/**
+ * A reveal mesh's unit faces in its final state (SP7b spec §13.1, `F4.endFaces`): `meshFaceCounts` of `p` without its
+ * front caps (the listed quads whose hide key is not `REVEAL_NEVER`), every other quad counted as it is, so every listed
+ * show quad is on. A row's quad q is its vertices 4q … 4q + 3 (`MeshBuilder.quad`), which the quad's six indices are
+ * checked to name. Without caps it is `meshFaceCounts(p)`.
+ */
+export function revealFinalFaces(p: ColumnMeshPayload): ReturnType<typeof meshFaceCounts> {
+  const caps = new Set<number>();
+  for (let k = 0; 2 * k < p.reveal.length; k++) if ((p.reveal[2 * k + 1]! & 0xffff) !== REVEAL_NEVER) caps.add(p.reveal[2 * k]!);
+  if (caps.size === 0) return meshFaceCounts(p);
+  const rowCount = p.rows.length / 6;
+  const rows = p.rows.slice();
+  const position: number[] = [];
+  const data: number[] = [];
+  for (let r = 0; r < rowCount; r++) {
+    const [vertexStart, vertexCount, indexStart] = [p.rows[6 * r + 2]!, p.rows[6 * r + 3]!, p.rows[6 * r + 4]!];
+    rows[6 * r + 2] = data.length;
+    for (let q = 0; 4 * q < vertexCount; q++) {
+      const six = p.index.subarray(indexStart + 6 * q, indexStart + 6 * q + 6);
+      if (Math.min(...six) !== 4 * q || Math.max(...six) !== 4 * q + 3) throw new Error(`revealFinalFaces: row ${r} quad ${q} does not name vertices ${4 * q} … ${4 * q + 3}`);
+      if (caps.has(((r << 16) | q) >>> 0)) continue;
+      for (let k = 0; k < 4; k++) {
+        const v = vertexStart + 4 * q + k;
+        position.push(p.position[4 * v]!, p.position[4 * v + 1]!, p.position[4 * v + 2]!, p.position[4 * v + 3]!);
+        data.push(p.data[v]!);
+      }
+    }
+    rows[6 * r + 3] = data.length - rows[6 * r + 2]!;
+  }
+  return meshFaceCounts({ ...p, position: Uint8Array.from(position), data: Uint32Array.from(data), rows });
 }
 
 /** The carver kinds in the window's order (`carve.ts`: worm, ravine, underground worm), with their `CAVE_KIND` tags. */

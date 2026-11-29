@@ -2,10 +2,12 @@
  * The padded greedy mesher (SP4a spec §5.2-§5.5; master §4.4): face visibility and passes, AO with 09's flip rule,
  * smooth light's integer rounding, the two-key greedy merge, the real padding below and above the world, and the
  * builder's growable buffers. SP5a (spec §1.3): box states are left to `meshBoxes`, and cutout cubes are culled
- * against water and lava and glass against ice. Sections are hand-built with `fixtures/padded.ts`; one test copies
- * them from a store.
+ * against water and lava and glass against ice. SP7b (spec §4.2, D30; Spec correction 7): with a reveal mesh's listed
+ * mask, a cutout face (and a box face) toward a listed fluid voxel is kept. Sections are hand-built with
+ * `fixtures/padded.ts`; one test copies them from a store.
  */
 import { describe, expect, test } from 'vitest';
+import { meshBoxes } from '../../src/mesh/boxes';
 import { createMeshBuilder, type MeshBuilder } from '../../src/mesh/builder';
 import { meshFluid } from '../../src/mesh/fluid';
 import { AO_FACTORS, DEFAULT_MESH_TABLES, flipDiagonal, LOG_END_LAYER, meshSolid, type MeshOptions, type MeshTables } from '../../src/mesh/greedy';
@@ -540,6 +542,88 @@ describe('meshSolid', () => {
       }
       expect(bad).toEqual([]);
     }
+  });
+});
+
+describe('cutout faces beside a hidden flow (SP7b spec §4.2, D30; Spec correction 7)', () => {
+  // DIRT is injected as cutout leaves (SP4a's world has none), GLASS is the registry's cutout block.
+  const pass = new Uint8Array(DEFAULT_MESH_TABLES.pass);
+  pass[DIRT] = PASS_CUTOUT;
+  const leavesOf = new Uint8Array(pass.length);
+  leavesOf[DIRT] = 1;
+  const T: MeshTables = { ...DEFAULT_MESH_TABLES, pass, leaves: leavesOf };
+  /**
+   * Leaves at (8, 8, 8) and (15, 8, 4), glass at (8, 8, 10) and (15, 8, 6), each with water (lava at (16, 8, 6)) east of
+   * it, the two at x 16 in the padded border (the +x neighbour column's voxels); glass at (8, 8, 12) beside water at
+   * (9, 8, 12), and glass at (3, 8, 3) beside glass at (4, 8, 3).
+   */
+  const CUTOUTS = new Map<number, number>([
+    [padIndex(8, 8, 8), DIRT], [padIndex(15, 8, 4), DIRT], [padIndex(8, 8, 10), GLASS], [padIndex(15, 8, 6), GLASS],
+    [padIndex(8, 8, 12), GLASS], [padIndex(3, 8, 3), GLASS], [padIndex(4, 8, 3), GLASS],
+  ]);
+  const FLUIDS = new Map<number, number>([
+    [padIndex(9, 8, 8), WATER_SOURCE], [padIndex(16, 8, 4), WATER_SOURCE], [padIndex(9, 8, 10), WATER_SOURCE],
+    [padIndex(16, 8, 6), LAVA_SOURCE], [padIndex(9, 8, 12), WATER_SOURCE],
+  ]);
+  const p = paddedFrom((x, y, z) => CUTOUTS.get(padIndex(x, y, z)) ?? AIR, () => 0xF0, (x, y, z) => FLUIDS.get(padIndex(x, y, z)) ?? 0);
+  /** A reveal mesh's mask: the four fluid voxels beside the leaves and the glass, of not-done offsets; (9, 8, 12) unlisted. */
+  const listed = new Uint8Array(p.blocks.length);
+  for (const at of [padIndex(9, 8, 8), padIndex(16, 8, 4), padIndex(9, 8, 10), padIndex(16, 8, 6)]) listed[at] = 1;
+  // A bit on a voxel without fluid (column.ts never sets one) leaves glass beside glass culled.
+  listed[padIndex(4, 8, 3)] = 1;
+  const meshWith = (mask: Uint8Array | null): ReadQuad[] => {
+    const b = createMeshBuilder();
+    meshSolid(p, ON, b, T, mask);
+    return quadsOf(b.view(1));
+  };
+  const KEPT = ['8,8,8,1', '15,8,4,1', '8,8,10,1', '15,8,6,1'];
+
+  test('a leaves and a glass block beside a listed fluid voxel keep their face toward it, inside the section and across its +x border', () => {
+    const faces = allUnitFaces(meshWith(listed));
+    for (const k of KEPT) expect(faces, k).toContain(k);
+  });
+
+  test('with the offset done (no mask, or no bit set) both faces are culled as today, byte for byte', () => {
+    const none = meshWith(null);
+    for (const k of KEPT) expect(allUnitFaces(none), k).not.toContain(k);
+    expect(meshWith(new Uint8Array(p.blocks.length))).toEqual(none);
+    // The kept faces are the only difference.
+    expect(allUnitFaces(meshWith(listed))).toEqual([...allUnitFaces(none), ...KEPT].sort());
+  });
+
+  test('an unlisted fluid neighbour still culls; the same-block and glass rules are unchanged', () => {
+    const faces = allUnitFaces(meshWith(listed));
+    expect(faces).not.toContain('8,8,12,1');
+    expect(faces).not.toContain('3,8,3,1');
+    expect(faces).not.toContain('4,8,3,3');
+    // Leaves against leaves still draw (the injected table), with or without the mask.
+    const leaves = paddedFromMap('@ 8 8 8\nLL', { L: DIRT });
+    for (const mask of [null, listed]) {
+      const b = createMeshBuilder();
+      meshSolid(leaves, ON, b, T, mask);
+      expect(allUnitFaces(quadsOf(b.view(1)))).toContain('8,8,8,1');
+    }
+  });
+
+  test('a box state likewise (meshBoxes, Spec correction 7): a torch\'s bottom face over a listed water voxel is kept, over an unlisted one culled', () => {
+    // Torches at (8, 8, 8) and (4, 8, 4), water under each; only (8, 7, 8) listed.
+    const torch = paddedFrom((x, y, z) => ((x === 8 || x === 4) && y === 8 && z === x ? TORCH : AIR), () => 0xF0,
+      (x, y, z) => ((x === 8 || x === 4) && y === 7 && z === x ? WATER_SOURCE : 0));
+    const mask = new Uint8Array(torch.blocks.length);
+    mask[padIndex(8, 7, 8)] = 1;
+    const boxes = (m: Uint8Array | null): ReadQuad[] => {
+      const b = createMeshBuilder();
+      meshBoxes(torch, ON, b, DEFAULT_MESH_TABLES, m);
+      return quadsOf(b.view(1));
+    };
+    /** The block (x, z) of each bottom face (face 5). */
+    const bottoms = (quads: readonly ReadQuad[]): number[][] =>
+      quads.filter((q) => faceOf(q) === 5).map((q) => [Math.min(...q.corners.map((c) => c[0]!)) >> 3, Math.min(...q.corners.map((c) => c[2]!)) >> 3]);
+    expect(boxes(null)).toHaveLength(10);
+    expect(bottoms(boxes(null))).toEqual([]);
+    expect(boxes(mask)).toHaveLength(11);
+    expect(bottoms(boxes(mask))).toEqual([[8, 8]]);
+    expect(boxes(new Uint8Array(torch.blocks.length))).toEqual(boxes(null));
   });
 });
 

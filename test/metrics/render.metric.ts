@@ -1,5 +1,10 @@
-import { expect } from 'vitest';
-import { CAVE_FILM_KIND, caveBiomeOf } from '../../src/core/constants';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect, test } from 'vitest';
+import {
+  CAVE_FILM_KIND, MIN_Y, REVEAL_ALWAYS, REVEAL_NEVER, REVEAL_TICKS_LAVA, REVEAL_TICKS_WATER, caveBiomeOf,
+} from '../../src/core/constants';
 import { MEDIUM } from '../../src/core/params/graphicsPresets';
 import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
@@ -7,13 +12,16 @@ import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
 import { sp3eWindow, type Sp3ePreset } from '../../src/metrics/sp3eGoldens';
 import { MESH_PASS_TRANSLUCENT, createMeshScratch, type ColumnMeshPayload } from '../../src/mesh/column';
+import { revealEntryIndex, revealEntryOffset, revealPairBit } from '../../src/core/revealEntry';
 import { FLUID_KEY_DEPTH, FLUID_KEY_DROP, FLUID_KEY_LIGHT } from '../../src/mesh/fluid';
-import type { MeshOptions } from '../../src/mesh/greedy';
-import { PACK_LAYOUT } from '../../src/mesh/packing';
-import { FACE_DOWN, FACE_UP } from '../../src/world/blocks/kinds';
+import { LAVA_LAYER, type MeshOptions } from '../../src/mesh/greedy';
+import { PACK_LAYOUT, unpackFluid, unpackSolid } from '../../src/mesh/packing';
+import { hasFluid } from '../../src/world/blocks/fluid';
+import { PASS } from '../../src/world/blocks/index';
+import { FACE_DOWN, FACE_UP, PASS_CUTOUT } from '../../src/world/blocks/kinds';
 import { meshColumnJob } from '../../src/workers/worldJobs';
 import { metricTest } from '../harness/metric';
-import { bruteFaces, bruteXrayFaces, meshFaceCounts, xrayFluidMismatches, xrayKeyFields } from '../harness/refs';
+import { bruteFaces, bruteXrayFaces, meshFaceCounts, revealFinalFaces, xrayFluidMismatches, xrayKeyFields } from '../harness/refs';
 import { genRegion, type RegionView } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
 import { surfaceTopWaterCounts } from '../harness/water';
@@ -86,6 +94,21 @@ import { nearestRank } from '../harness/zMetrics';
  *   `noDropQuadsPerFace`, `noLightQuadsPerFace` (R5's ratio) and `allFacesNoDepth`, `allFacesNoDrop`,
  *   `allFacesNoLight` (the definition before Task 33). `regions` and `columns` are R5's.
  * The four tests share one measurement (the first to run takes it).
+ * F4's render parts (SP7b spec §13.1, §4.2, D9, D30; Task 15), every tier, on R1's first settle window (the coast with
+ * its water spring), each interior column meshed revealing (`revealDone` 0, nothing done) and static (all done):
+ * - `endFaces` (gated, max 0): R1's `hiddenEmitted` + `visibleMissing` of the revealing mesh in its final state
+ *   (`refs.ts`' `revealFinalFaces`: every listed show quad on, every cap off) against `bruteFaces`, both categories; a
+ *   CUTOUT face toward a fluid voxel the window's tables list (D30's kept faces) is left out of both sides and counted
+ *   in `cutoutKept` instead;
+ * - `capOverlap` (gated, max 0): pairs of fluid quads (water's pass, lava's `LAVA_LAYER` quads) of the window's revealing
+ *   meshes, listed or unconditional, that are coplanar (either facing: water is double-sided), overlap with positive
+ *   area in their drawn shape (positions lowered by their drops) and can be visible at one moment: for some start
+ *   times of the spring columns' linked sets (the payloads' link masks; members start together), the two [show, hide)
+ *   intervals (water 5, lava 30 ticks per hop; `REVEAL_ALWAYS` −∞, `REVEAL_NEVER` +∞) meet, decided exactly as a system
+ *   of strict difference constraints (the plan: every interval endpoint tested against the other);
+ * - recorded in `.out/F4.render.recorded.json`: `revealQuadRatio` (the revealing mesh's quads over the static mesh's,
+ *   the worst column and pooled over the columns that list quads), `capsPerVoxel` (caps over the listed voxels holding
+ *   fluid) and `cutoutKept` (the worst column and pooled).
  */
 type Tier = 'fast' | 'quick' | 'full';
 const TIER = (process.env.METRICS_TIER ?? 'fast') as Tier;
@@ -417,3 +440,320 @@ metricTest('R5', ['waterQuadsPerFace'], async () => {
   expect.soft(m.waterProblems, `R5's water windows (tier ${TIER})`).toEqual([]);
   return m.R5;
 });
+
+// ---------------------------------------------------------------- F4's render parts (SP7b §13.1, D9, D30; Task 15)
+
+/** F4's render window (header): R1's first settle window, the coast with its water spring. */
+const F4_WINDOW = R1_SETTLE_WINDOWS[0]!;
+const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
+const json = (v: unknown): string => `${JSON.stringify(v, (_, x: unknown) => (typeof x === 'number' && !Number.isFinite(x) ? String(x) : x), 2)}\n`;
+/** Every offset not done, and all done (SP7b spec §4.1). */
+const NONE_DONE = 0;
+const ALL_DONE = 0x1FF;
+/** Per face (north, east, south, west, up, down): its normal axis (0 x, 1 y, 2 z) and its direction. */
+const F_AXIS = [2, 0, 2, 0, 1, 1] as const;
+const F_DIR: ReadonlyArray<readonly [number, number, number]> = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
+
+/** A moment of a quad's interval: −∞ / +∞, or the start time of linked set `root` plus `c` ticks. */
+type Moment = { readonly inf: -1 | 1 } | { readonly root: number; readonly c: number };
+/** A fluid quad of the window: its interval and whether it is listed. */
+interface FluidQuad { readonly show: Moment; readonly hide: Moment; readonly listed: boolean; readonly label: string }
+/** A quad's part on one unit cell of a plane: y faces by the cell's four drawn corner heights, sides by the two edges. */
+interface SidePart { readonly id: number; readonly b0: number; readonly b1: number; readonly t0: number; readonly t1: number }
+
+/**
+ * Whether two intervals [s1, h1) and [s2, h2) can meet for some start times (header): s1 < h1, s2 < h2, s1 < h2 and
+ * s2 < h1, each `T_a + c_a < T_b + c_b` a strict difference constraint T_a − T_b < c_b − c_a; feasible iff no cycle of
+ * the constraint graph weighs ≤ 0 (Floyd-Warshall over the at most four sets involved).
+ */
+function canMeet(s1: Moment, h1: Moment, s2: Moment, h2: Moment): boolean {
+  const roots: number[] = [];
+  const idx = (r: number): number => {
+    let i = roots.indexOf(r);
+    if (i < 0) i = roots.push(r) - 1;
+    return i;
+  };
+  const edges: Array<[from: number, to: number, w: number]> = [];
+  for (const [a, b] of [[s1, h1], [s2, h2], [s1, h2], [s2, h1]] as const) {
+    if (('inf' in a && a.inf < 0) || ('inf' in b && b.inf > 0)) continue;
+    if ('inf' in a || 'inf' in b) return false;
+    // T_a − T_b < c_b − c_a: an edge b → a.
+    edges.push([idx(b.root), idx(a.root), b.c - a.c]);
+  }
+  const n = roots.length;
+  const dist = Array.from({ length: n }, () => new Array<number>(n).fill(Infinity));
+  for (const [from, to, w] of edges) dist[from]![to] = Math.min(dist[from]![to]!, w);
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) dist[i]![j] = Math.min(dist[i]![j]!, dist[i]![k]! + dist[k]![j]!);
+  for (let i = 0; i < n; i++) if (dist[i]![i]! <= 0) return false;
+  return true;
+}
+
+/** Whether two side parts on one cell overlap with positive area: min(t) − max(b), concave and linear in pieces, > 0 somewhere in the cell. */
+function sidesOverlap(a: SidePart, b: SidePart): boolean {
+  const at = (p: SidePart, s: number): [number, number] => [p.b0 + (p.b1 - p.b0) * s, p.t0 + (p.t1 - p.t0) * s];
+  const ss = [0, 1];
+  // The breakpoints: where the two tops or the two bottoms cross.
+  for (const [u0, u1, v0, v1] of [[a.t0, a.t1, b.t0, b.t1], [a.b0, a.b1, b.b0, b.b1]] as const) {
+    const den = (u1 - u0) - (v1 - v0);
+    if (den !== 0) {
+      const s = (v0 - u0) / den;
+      if (s > 0 && s < 1) ss.push(s);
+    }
+  }
+  return ss.some((s) => {
+    const [ba, ta] = at(a, s);
+    const [bb, tb] = at(b, s);
+    return Math.min(ta, tb) - Math.max(ba, bb) > 1e-9;
+  });
+}
+
+interface F4Render {
+  readonly parts: Record<string, number>;
+  readonly recorded: Record<string, number>;
+  readonly columns: Array<Record<string, number | string>>;
+  readonly problems: string[];
+}
+
+async function measureF4(): Promise<F4Render> {
+  const t0 = performance.now();
+  const w = F4_WINDOW;
+  const site = { cx0: 6 * w.a - 1, cz0: 6 * w.b - 1, size: 8 };
+  const r = await genRegion({
+    seed: '42', params: resolveProfile('default'), cx0: site.cx0, cz0: site.cz0, w: site.size, h: site.size, upTo: 'MESH',
+    order: 'spiral', threads: 4, cache: true, workerDir: `renderRegionWorker-${TIER}`, meshOptions: MEDIUM_OPTIONS,
+  });
+  const view = r.view;
+  const scratch = createMeshScratch();
+  const problems: string[] = [];
+  // Every voxel a table of the region lists (`x,y,z`), the D30 test's "listed".
+  const listedVoxels = new Set<string>();
+  for (let cz = site.cz0; cz < site.cz0 + site.size; cz++) {
+    for (let cx = site.cx0; cx < site.cx0 + site.size; cx++) {
+      const t = view.store.final(cx, cz)?.revealTable() ?? null;
+      if (t === null) continue;
+      for (let i = 3; i < t.length; i++) {
+        const index = revealEntryIndex(t[i]!);
+        listedVoxels.add(`${16 * cx + (index & 15)},${(index >> 8) + MIN_Y},${16 * cz + ((index >> 4) & 15)}`);
+      }
+    }
+  }
+  // The spring columns' linked sets (union-find over `sx,sz`), from the interior payloads' link masks.
+  const parent = new Map<string, string>();
+  const find = (k: string): string => {
+    let x = k;
+    while ((parent.get(x) ?? x) !== x) x = parent.get(x)!;
+    parent.set(k, x);
+    return x;
+  };
+  const springOf = (cx: number, cz: number, o: number): string => `${cx + (o % 3) - 1},${cz + Math.floor(o / 3) - 1}`;
+  const interior: Array<[number, number]> = [];
+  for (let cz = site.cz0 + 1; cz < site.cz0 + site.size - 1; cz++) for (let cx = site.cx0 + 1; cx < site.cx0 + site.size - 1; cx++) interior.push([cx, cz]);
+  const revealing = new Map<string, ColumnMeshPayload>();
+  for (const [cx, cz] of interior) {
+    const p = meshColumnJob(view.store, cx, cz, scratch, MEDIUM_OPTIONS, NONE_DONE);
+    revealing.set(`${cx},${cz}`, p);
+    if (p.revealLinks.length !== 2) continue;
+    for (let i = 0; i < 9; i++) {
+      for (let j = i + 1; j < 9; j++) {
+        const bit = revealPairBit(i, j);
+        if (((bit < 32 ? p.revealLinks[0]! >>> bit : p.revealLinks[1]! >>> (bit - 32)) & 1) === 0) continue;
+        const a = find(springOf(cx, cz, i));
+        const b = find(springOf(cx, cz, j));
+        if (a !== b) parent.set(a, b);
+      }
+    }
+  }
+  const rootIds = new Map<string, number>();
+  const rootOf = (spring: string): number => {
+    const root = find(spring);
+    let id = rootIds.get(root);
+    if (id === undefined) rootIds.set(root, (id = rootIds.size));
+    return id;
+  };
+  const moment = (key: number, cx: number, cz: number, rate: number, inf: -1 | 1): Moment =>
+    (key === REVEAL_ALWAYS ? { inf } : { root: rootOf(springOf(cx, cz, key >>> 12)), c: rate * (key & 0xfff) });
+
+  let endHidden = 0;
+  let endMissing = 0;
+  let cutoutKept = 0;
+  let cutoutKeptWorst = 0;
+  let caps = 0;
+  let animated = 0;
+  let quadsReveal = 0;
+  let quadsStatic = 0;
+  let ratioWorst = 1;
+  let revealColumns = 0;
+  const columns: Array<Record<string, number | string>> = [];
+  const quads: FluidQuad[] = [];
+  const yCells = new Map<string, number[]>();
+  const sideCells = new Map<string, SidePart[]>();
+  for (const [cx, cz] of interior) {
+    const p = revealing.get(`${cx},${cz}`)!;
+    const ps = meshColumnJob(view.store, cx, cz, scratch, MEDIUM_OPTIONS, ALL_DONE);
+    const brute = bruteFaces(view, cx, cz);
+    const fin = revealFinalFaces(p);
+    // D30's kept faces: a CUTOUT owner whose neighbour across the face holds fluid a table lists.
+    const kept = new Set<number>();
+    for (const key of fin.opaque) {
+      const face = key % 6;
+      const rest = (key - face) / 6;
+      const [x, y, z] = [16 * cx + (rest & 15), (rest >> 8) + MIN_Y, 16 * cz + ((rest >> 4) & 15)];
+      const [dx, dy, dz] = F_DIR[face]!;
+      if (PASS[view.block(x, y, z)] !== PASS_CUTOUT || !hasFluid(view.fluid(x + dx, y + dy, z + dz))) continue;
+      if (listedVoxels.has(`${x + dx},${y + dy},${z + dz}`)) kept.add(key);
+    }
+    const opaque = faceDiff(fin.opaque.filter((k) => !kept.has(k)), brute.opaque.filter((k) => !kept.has(k)));
+    const water = faceDiff(fin.water, brute.water);
+    endHidden += opaque.hidden + water.hidden;
+    endMissing += opaque.missing + water.missing;
+    if (opaque.hidden + opaque.missing + water.hidden + water.missing > 0) {
+      problems.push(`(${cx}, ${cz}) endFaces: opaque ${opaque.hidden} hidden emitted, ${opaque.missing} visible missing; water ${water.hidden} hidden emitted, ${water.missing} visible missing`);
+    }
+    cutoutKept += kept.size;
+    cutoutKeptWorst = Math.max(cutoutKeptWorst, kept.size);
+    const n = p.reveal.length / 2;
+    let colCaps = 0;
+    for (let k = 0; k < n; k++) if ((p.reveal[2 * k + 1]! & 0xffff) !== REVEAL_NEVER) colCaps++;
+    let colAnimated = 0;
+    for (const e of p.revealVoxels) {
+      const index = revealEntryIndex(e);
+      if (hasFluid(view.fluid(16 * cx + (index & 15), (index >> 8) + MIN_Y, 16 * cz + ((index >> 4) & 15)))) colAnimated++;
+    }
+    caps += colCaps;
+    animated += colAnimated;
+    const qr = p.index.length / 6;
+    const qs = ps.index.length / 6;
+    if (n > 0) {
+      revealColumns++;
+      quadsReveal += qr;
+      quadsStatic += qs;
+      ratioWorst = Math.max(ratioWorst, qr / qs);
+      columns.push({ column: `${cx},${cz}`, listed: n, caps: colCaps, animated: colAnimated, quads: qr, staticQuads: qs, cutoutKept: kept.size });
+    }
+    // capOverlap's quads: water's rows and lava's LAVA_LAYER quads, each with its interval and its cells.
+    const listedAt = new Map<number, number>();
+    for (let k = 0; k < n; k++) listedAt.set(p.reveal[2 * k]!, p.reveal[2 * k + 1]!);
+    for (let row = 0; row < p.rows.length / 6; row++) {
+      const [sy, pass, vertexStart, vertexCount] = [p.rows[6 * row]!, p.rows[6 * row + 1]!, p.rows[6 * row + 2]!, p.rows[6 * row + 3]!];
+      if (pass !== MESH_PASS_TRANSLUCENT && pass !== 0) continue;
+      const rate = pass === MESH_PASS_TRANSLUCENT ? REVEAL_TICKS_WATER : REVEAL_TICKS_LAVA;
+      for (let q = 0; 4 * q < vertexCount; q++) {
+        const v0 = vertexStart + 4 * q;
+        const word = p.data[v0]!;
+        if (pass === 0 && unpackSolid(word).layer !== LAVA_LAYER) continue;
+        const face = pass === MESH_PASS_TRANSLUCENT ? unpackFluid(word).face : unpackSolid(word).face;
+        const keys = listedAt.get(((row << 16) | q) >>> 0);
+        const id = quads.length;
+        quads.push({
+          show: keys === undefined ? { inf: -1 } : moment(keys >>> 16, cx, cz, rate, -1),
+          hide: keys === undefined ? { inf: 1 } : moment(keys & 0xffff, cx, cz, rate, 1),
+          listed: keys !== undefined, label: `(${cx}, ${cz}) row ${row} quad ${q} face ${face}`,
+        });
+        // The vertices in world eighths and their drawn heights in 1/72 block (9·y8 − 8·drop).
+        const vx: number[] = [];
+        const vy: number[] = [];
+        const vz: number[] = [];
+        const h: number[] = [];
+        for (let k = 0; k < 4; k++) {
+          const a = 4 * (v0 + k);
+          vx.push(128 * cx + p.position[a]!);
+          const y8 = 8 * (MIN_Y + 16 * sy) + p.position[a + 1]!;
+          vy.push(y8);
+          vz.push(128 * cz + p.position[a + 2]!);
+          const wk = p.data[v0 + k]!;
+          h.push(9 * y8 - 8 * (pass === MESH_PASS_TRANSLUCENT ? unpackFluid(wk).cornerDrop : unpackSolid(wk).flags));
+        }
+        const axis = F_AXIS[face]!;
+        if (axis === 1) {
+          const [x0, x1, z0, z1] = [Math.min(...vx), Math.max(...vx), Math.min(...vz), Math.max(...vz)];
+          const flat = h.every((y) => y === h[0]);
+          if (!flat && (x1 - x0 !== 8 || z1 - z0 !== 8)) throw new Error(`F4: ${quads[id]!.label}: a sloped quad of more than one cell`);
+          const hAt = (X: number, Z: number): number => h[[0, 1, 2, 3].find((k) => vx[k] === X && vz[k] === Z)!]!;
+          for (let X = x0; X < x1; X += 8) {
+            for (let Z = z0; Z < z1; Z += 8) {
+              const corners = flat ? [h[0], h[0], h[0], h[0]] : [hAt(X, Z), hAt(X + 8, Z), hAt(X + 8, Z + 8), hAt(X, Z + 8)];
+              const key = `y|${X},${Z}|${corners.join(',')}`;
+              yCells.set(key, [...(yCells.get(key) ?? []), id]);
+            }
+          }
+          continue;
+        }
+        // A side: its horizontal axis, the drawn bottom and top at each end, interpolated to each cell's edges.
+        const hz = axis === 0 ? vz : vx;
+        const lo = Math.min(...hz);
+        const hi = Math.max(...hz);
+        const ends = [lo, hi].map((e) => {
+          const at = [0, 1, 2, 3].filter((k) => hz[k] === e).map((k) => h[k]!);
+          return [Math.min(...at), Math.max(...at)] as const;
+        });
+        if (ends[0]![1] === ends[0]![0] && ends[1]![1] === ends[1]![0]) continue;
+        const plane = axis === 0 ? vx[0]! : vz[0]!;
+        for (let c = lo; c < hi; c += 8) {
+          const sA = (c - lo) / (hi - lo);
+          const sB = (c + 8 - lo) / (hi - lo);
+          const lerp = (a: number, b: number, s: number): number => a + (b - a) * s;
+          const part: SidePart = {
+            id, b0: lerp(ends[0]![0], ends[1]![0], sA), b1: lerp(ends[0]![0], ends[1]![0], sB),
+            t0: lerp(ends[0]![1], ends[1]![1], sA), t1: lerp(ends[0]![1], ends[1]![1], sB),
+          };
+          const key = `${axis}|${plane}|${c}`;
+          const list = sideCells.get(key);
+          if (list === undefined) sideCells.set(key, [part]);
+          else list.push(part);
+        }
+      }
+    }
+  }
+  // The pairs: coplanar, overlapping, able to meet in time.
+  const pairs = new Set<string>();
+  let staticPairs = 0;
+  const consider = (i: number, j: number): void => {
+    if (i === j) return;
+    const key = i < j ? `${i}:${j}` : `${j}:${i}`;
+    if (pairs.has(key)) return;
+    const [a, b] = [quads[i]!, quads[j]!];
+    if (!canMeet(a.show, a.hide, b.show, b.hide)) return;
+    pairs.add(key);
+    if (!a.listed && !b.listed) staticPairs++;
+    if (pairs.size <= 20) problems.push(`capOverlap: ${a.label} and ${b.label}`);
+  };
+  for (const ids of yCells.values()) for (let x = 0; x < ids.length; x++) for (let y = x + 1; y < ids.length; y++) consider(ids[x]!, ids[y]!);
+  for (const parts of sideCells.values()) {
+    for (let x = 0; x < parts.length; x++) {
+      for (let y = x + 1; y < parts.length; y++) if (sidesOverlap(parts[x]!, parts[y]!)) consider(parts[x]!.id, parts[y]!.id);
+    }
+  }
+  const seconds = Math.round(performance.now() - t0) / 1000;
+  const label = `settle window 0 (${w.feature}) S(${w.a}, ${w.b}) interior`;
+  return {
+    parts: {
+      endFaces: endHidden + endMissing, capOverlap: pairs.size, endHiddenEmitted: endHidden, endVisibleMissing: endMissing,
+      staticPairs, fluidQuads: quads.length, linkedSets: rootIds.size, revealColumns, columns: interior.length, seconds,
+    },
+    recorded: {
+      revealQuadRatio: revealColumns === 0 ? 1 : quadsReveal / quadsStatic, revealQuadRatioWorst: ratioWorst,
+      capsPerVoxel: animated === 0 ? 0 : caps / animated, caps, animatedVoxels: animated,
+      cutoutKept, cutoutKeptWorst, revealColumns, columns: interior.length,
+    },
+    columns: [{ window: label }, ...columns],
+    problems,
+  };
+}
+
+let f4Measured: Promise<F4Render> | null = null;
+const f4Measurement = (): Promise<F4Render> => (f4Measured ??= measureF4());
+
+metricTest('F4', ['endFaces', 'capOverlap'], async () => {
+  const m = await f4Measurement();
+  expect.soft(m.problems.slice(0, 20), `F4's render parts (tier ${TIER}), first 20 of ${m.problems.length}`).toEqual([]);
+  expect(m.parts.revealColumns, 'F4: the window\'s interior lists no quad (the spring\'s flow is no longer there)').toBeGreaterThan(0);
+  return m.parts;
+}, 600_000, { outName: 'F4.render' });
+
+/** F4's recorded render figures (header), in `.out/F4.render.recorded.json`, with each listing column's counts. */
+test('F4 render recorded: revealQuadRatio, capsPerVoxel, cutoutKept', async () => {
+  const m = await f4Measurement();
+  mkdirSync(OUT_DIR, { recursive: true });
+  writeFileSync(join(OUT_DIR, 'F4.render.recorded.json'), json({ id: 'F4', tier: process.env.METRICS_TIER ?? null, values: m.recorded, columns: m.columns }));
+  expect(m.recorded.revealColumns).toBeGreaterThan(0);
+}, 600_000);

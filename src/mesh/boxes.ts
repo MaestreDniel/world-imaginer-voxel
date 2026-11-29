@@ -3,10 +3,11 @@
  * state (torch, wall torch, ladder) of one section's 18³ padded view gets the six faces of its box
  * (`world/blocks/provisionalBoxes.ts`, shared with the raycast) in the cutout pass (1), positions in whole 1/8 units.
  * A face on the voxel's boundary is culled when the neighbour across it is a `SHAPE` cube state (opaque or cutout, so a
- * ladder on glass leaves no coplanar face) or holds water or lava (whose own faces are drawn there); a face inside the
- * voxel is always drawn. Every vertex carries AO 1 (`ao2` 0) and the box voxel's own light, whatever the options, and
- * the solid word's `layer` (the state), `face`, `tint` and `flags` 0, as `meshSolid` writes them. Quads split along
- * v0-v2 and never merge; the corner order and winding are `mesh/faces.ts`'s.
+ * ladder on glass leaves no coplanar face) or holds water or lava (whose own faces are drawn there), except, in a reveal
+ * mesh (SP7b spec §4.2, D30; the plan's Spec correction 7), a fluid voxel the `listed` mask marks, counted as air; a
+ * face inside the voxel is always drawn. Every vertex carries AO 1 (`ao2` 0) and the box voxel's own light, whatever
+ * the options, and the solid word's `layer` (the state), `face`, `tint` and `flags` 0, as `meshSolid` writes them.
+ * Quads split along v0-v2 and never merge; the corner order and winding are `mesh/faces.ts`'s.
  */
 import { SHAPE } from '../world/blocks/index';
 import { FLUID_LAVA, FLUID_WATER, fluidType } from '../world/blocks/fluid';
@@ -54,9 +55,9 @@ const WORDS = new Uint32Array(4);
 
 /**
  * Meshes the box states of the padded section `p` into `b`'s cutout pass (pass 1), adding to what `b` holds (SP5a spec
- * §1.3). `o` keeps the meshers' common signature; `t` supplies `tint`.
+ * §1.3). `o` keeps the meshers' common signature; `t` supplies `tint`; `listed` (or null) is `meshSolid`'s D30 mask.
  */
-export function meshBoxes(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: MeshTables = TABLES): void {
+export function meshBoxes(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: MeshTables = TABLES, listed: Uint8Array | null = null): void {
   void o; // A box's faces take AO 1 and the voxel's own light under any options (spec §1.3).
   const { blocks, light, fluid } = p;
   const tint = t.tint;
@@ -81,7 +82,7 @@ export function meshBoxes(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: M
             const q = v + sign * STRIDES[an];
             if (SHAPE_OF[blocks[q]!] === CUBE) continue;
             const ft = typeOf(fluid[q]!);
-            if (ft === WATER || ft === LAVA) continue;
+            if ((ft === WATER || ft === LAVA) && (listed === null || listed[q] === 0)) continue;
           }
           const au = AX_U[f]!;
           const av = AX_V[f]!;

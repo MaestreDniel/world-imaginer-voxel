@@ -8,7 +8,10 @@
  *   state), nor are `SHAPE` box states (`mesh/boxes.ts`'s; SP5a spec §1.3);
  * - **cutout against water, lava and ice** (SP5a spec §1.3, D12): a cutout face (glass, ice) is not drawn against a
  *   voxel holding water or lava, whose own face is drawn there (both materials are double-sided, so two coplanar faces
- *   would flicker); a glass face is not drawn against ice, while ice's face against glass is;
+ *   would flicker); a glass face is not drawn against ice, while ice's face against glass is; in a reveal mesh (SP7b
+ *   spec §4.2, D30) a cutout face toward a fluid voxel the `listed` mask marks (fluid listed for a spring offset not yet
+ *   done) is drawn as against air, so no hole shows in a tree or a pane beside a hidden flow (static meshes pass no
+ *   mask and cull as before);
  * - **AO** per vertex from the two edge voxels s1, s2 and the corner c on the face's air side, "opaque" meaning PASS
  *   opaque with `fullFaces` 63: `ao2 = (s1 ∧ s2) ? 3 : s1 + s2 + c`, its factor `AO_FACTORS[ao2]`;
  * - **smooth light** per vertex and channel: `⌊(2·sum + n) / (2n)⌋` over the face voxel F and the non-opaque edge
@@ -145,9 +148,11 @@ const WORDS = new Uint32Array(4);
 
 /**
  * Meshes the opaque and cutout cube faces of the padded section `p` into `b` (passes 0 and 1), adding to what `b` holds
- * (SP4a spec §5.2-§5.5; SP5a spec §1.3: box states are `meshBoxes`').
+ * (SP4a spec §5.2-§5.5; SP5a spec §1.3: box states are `meshBoxes`'). `listed` (SP7b spec §4.2, D30; the mesh job's
+ * `MeshScratch.revealListed`, 18³ by `padIndex`, or null): where it is 1, a cutout face toward that voxel skips its
+ * fluid clause; the same-block rule and the glass/ice rule are unchanged.
  */
-export function meshSolid(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: MeshTables = DEFAULT_MESH_TABLES): void {
+export function meshSolid(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: MeshTables = DEFAULT_MESH_TABLES, listed: Uint8Array | null = null): void {
   const { blocks, light, fluid } = p;
   const pass = t.pass;
   const full = t.fullFaces;
@@ -178,8 +183,10 @@ export function meshSolid(p: PaddedSection, o: MeshOptions, b: MeshBuilder, t: M
           if (pass[ns] === OPAQUE && (full[ns]! & oppBit) !== 0) continue;
           if (ps === CUTOUT) {
             if (ns === s && (leaves === undefined || leaves[s] === 0)) continue;
+            if (s === GLASS_STATE && ns === ICE_STATE) continue;
+            // A fluid voxel listed for a not-done offset counts as air (D30).
             const ft = typeOf(fluid[q]!);
-            if (ft === WATER || ft === LAVA || (s === GLASS_STATE && ns === ICE_STATE)) continue;
+            if ((ft === WATER || ft === LAVA) && (listed === null || listed[q] === 0)) continue;
           }
           MASK_B[m] = CORNER_LIGHT(light, blocks, solid, o, q, su, sv, VERTS);
           MASK_A[m] = (KA_PRESENT | s | tint[s]! << KA_TINT | faceBits | (VERTS[0]! & 3) << KA_AO

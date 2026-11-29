@@ -268,11 +268,14 @@ export const THRESHOLDS: ThresholdTable = {
   // spring-flow voxels whose hop, spring column or listing differs and the columns whose links differ, the listed voxels
   // whose origin is not a spring, those whose settled byte differs from the replay's fixed point, a column's table alone
   // against the region's, the spring predicate's misses and false hits against T's springs, the truncated tables; each
-  // 0, gated from its commit (new parts). The render parts (`endFaces`, `capOverlap`) join with Task 15.
+  // 0, gated from its commit (new parts). Its render parts (SP7b spec §13.1, §4.2, D9, D30; Task 15; `render.metric.ts`,
+  // `.out/F4.render.json`) on R1's spring window meshed revealing: `endFaces`, R1's two counts of the revealing mesh in
+  // its final state (shows on, caps off) against the brute force, D30's kept cutout faces aside; `capOverlap`, coplanar
+  // overlapping fluid quads that can be visible at one moment; each 0, gated from Task 15's commit (new parts).
   F4: {
     arrivalMismatch: { max: 0, activeFrom: 'SP7b' }, standingAnimated: { max: 0, activeFrom: 'SP7b' }, finalBytes: { max: 0, activeFrom: 'SP7b' },
     isolated: { max: 0, activeFrom: 'SP7b' }, springMisses: { max: 0, activeFrom: 'SP7b' }, springFalseHits: { max: 0, activeFrom: 'SP7b' },
-    truncatedColumns: { max: 0, activeFrom: 'SP7b' },
+    truncatedColumns: { max: 0, activeFrom: 'SP7b' }, endFaces: { max: 0, activeFrom: 'SP7b' }, capOverlap: { max: 0, activeFrom: 'SP7b' },
   },
   // SP5b spec §6.1 (D28): the codec, `.wiworld`, reload, aborted-flush, older-generator and backup, and per-world parts
   // (`persist.metric.ts`), every tier. SP5c spec §10.1 (D27): E3's paste part, pastes, a move and a cut undone and redone,

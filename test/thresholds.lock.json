@@ -1,5 +1,5 @@
 {
-  "sha256": "147909abf784070cba8bd43769395659b79a303dacb8435c2cf5049e50f6f57c",
+  "sha256": "6fd40fef893d0f8ce76f89bc4f93f7b337139c4d245f567a0e44d909ea974d83",
   "canonical": {
     "startedSps": [
       "SP0",
@@ -739,6 +739,14 @@
       },
       "F4": {
         "arrivalMismatch": {
+          "activeFrom": "SP7b",
+          "max": 0
+        },
+        "capOverlap": {
+          "activeFrom": "SP7b",
+          "max": 0
+        },
+        "endFaces": {
           "activeFrom": "SP7b",
           "max": 0
         },
