@@ -584,7 +584,7 @@ SP7a's generated world entire (aquifers, springs, the settle and its bytes, the 
 ### 13.1 F4: the natural reveal (D23)
 
 A new id with a master row (§16 item 11), every part `activeFrom` 'SP7b', gated from its commit (by construction or measured at 0), in the caves metric's region workers beside the settle reference (`test/harness/caveRegionWorker.ts`), over the default, presets (amplified for mountain falls, floating_islands for island falls) and biomes (abyss lava falls) groups, unless stated:
-- **The replay reference** (`test/harness/refs.ts`, `referenceReveal`), sharing `referenceSettle`'s work so that no second global settle runs: over a region's T dump, phase 1 is the global settle with the spring seeds withheld (the standing world); phase 2 continues from it by synchronous double-buffered rounds of `ruleOffers` from the spring seeds, each tagged with its spring column, under the settle's acceptance against the whole current state (standing included), recording the first round each voxel gains fluid and which spring columns reach it. Phase 2's fixed point is the least fixed point, so it is also `DT1.settleReference`'s reference (`settle.ts:20-21`); `referenceSettle` becomes this two-phase computation, still slow, plain and independent of D's code (SP7a's pattern), and reusable by SP7c for F1. Within a linked set the replay's simultaneous start is what the manager plays (§5.2).
+- **The replay reference** (`test/harness/refs.ts`, `referenceReveal`), sharing `referenceSettle`'s work so that no second global settle runs: over a region's T dump, phase 1 is the global settle with the spring seeds withheld (the standing world); phase 2 continues from it by synchronous double-buffered rounds of `ruleOffers` from the spring seeds, each tagged with its spring column, under the settle's acceptance against the phase-1 (standing) state plus that spring column's own states, each spring column alone (§3.2; a withheld spring's own (source, 0) is its column's round 0, not a standing state), recording the first round each voxel gains fluid and which spring columns reach it (per the voxel's final type, as D's links). Phase 2's fixed point is the least fixed point, so it is also `DT1.settleReference`'s reference (`settle.ts:20-21`); `referenceSettle` becomes this two-phase computation, still slow, plain and independent of D's code (SP7a's pattern), and reusable by SP7c for F1. Within a linked set the replay's simultaneous start is what the manager plays (§5.2).
 - `arrivalMismatch`: spring-flow voxels of the interior whose table hop differs from the replay's round, or whose stored spring column is not the replay's by §3.2's tie-break, or that one side lists and the other not, or whose links differ; max 0.
 - `standingAnimated`: listed voxels whose origin, by the reference's origins (`referenceSettleOrigins`), is not one of T's springs; max 0 (widened if D31's stretch is attempted, below).
 - `finalBytes`: spring-flow voxels whose replay fixed point differs from the settled byte; max 0.
@@ -1134,9 +1134,47 @@ Measured as before: each commit's push run (64f4b5c: run 46274204183; 3042701: r
 
 The predicate matched no proto source of the interiors where T placed no spring (the default, large_biomes and archipelago regions and one cave_heavy region), so no sky-open notch of the false-hit shape occurs there. F4 gates `springMisses` and `springFalseHits` at 0 on the caves regions from Task 13 (§13.1).
 
+### F4 (Task 13)
+
+**Every caves part is 0 on quick; F4 is gated from Task 13's commit** (§13.1, D23). Each settle tile of a caves region now runs `referenceSettle` in two phases with the replay's springs, which are T's springs with the adjacent ones left out (§3.4). `referenceReveal` then reads that tile's fixed points before A2's origins take them, so there is no second global settle (rulings P11). Last in each region's pass (rulings P10), D runs on every interior column whose 3 × 3 holds one of T's springs, and its tables are compared with the replay (`test/harness/caveRegionWorker.ts`' `measureF4`, `f4RegionCounts`). The replay accepts an offer against the phase-1 state plus the spring column's own states (Spec correction 13, §13.1 reworded). A withheld spring's own (source, 0) counts as its column's round 0, not as standing water.
+
+| group (quick) | regions | T's springs | listed voxels | `arrivalMismatch` | `standingAnimated` | `finalBytes` | `isolated` | `springMisses` | `springFalseHits` | `truncatedColumns` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| default | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| presets | 3 | 33 | 3,028 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| biomes | 3 | 8 | 525 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+The default group's regions hold no spring (Task 9's scan), so its parts are 0 with no D run.
+
+**Recorded** (`.out/F4.recorded.<group>.json`):
+
+| group | `tableBytesMax` | `tableColumnsShare` | `crossColumnMeets` | `lavaRevealMaxS` |
+|---|---|---|---|---|
+| presets | 900 (222 entries) | 0.0225 (53 of 2,352 interior columns) | 47 | 78 s (hop 52, amplified) |
+| biomes | 464 | 0.0055 (13 of 2,352) | 0 | 99 s (hop 66, the biome region) |
+| default | 0 | 0 | 0 | 0 |
+
+No lava reveal is over 180 s, so there is no STOP (Point 4 (a)). No table is truncated: the largest uses 900 of the slot's 4,096 B.
+
+**Cost before hosts** (Step 0; rulings P19, P20):
+- The two runs' logs (46070335203, 46082054948) have no per-region settle line, so the cost was read from the caves file's test time per job:
+  - `caves` 246.9 / 164.6 s;
+  - `caves-presets-edit-clipboard` 164.0 / 223.0 s;
+  - `caves-biomes-persist` 243.6 / 232.9 s, with job walls 4:49 / 4:41;
+  - fast `terrain-caves` 296.6 / 249.6 s.
+- Local quick biomes group, settle per region:
+  - on 05ace7e (one phase): 11.7-12.2 s;
+  - with the two phases and the replay: 12.9-14.2 s (+1.0-2.0 s per region);
+  - the replay itself: 0-10 ms per region (`referenceReplayMs`).
+- F4's D runs, isolated runs and counts took 0.25-0.78 s per region (146 D runs on the amplified region, 80 on floating_islands, 60 on the biome region).
+- Local file times were 89 s (biomes, against 88 s on 05ace7e), 66 s (presets) and 118 s (default).
+- The vitest process's resident set, sampled around each tile with its 4 region workers, peaked at 2.3-4.0 GB. That is under the 6 GB scope.
+- **Placement:** quick `caves-biomes-persist` adds about 2 s per region on 4 workers. It stays well under about 5:20, so the lever does not fire and every group gates F4 on every tier.
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)
 
 - 2026-11-28 — SP7b Task 1: startedSps gains 'SP7b' (spec §15.1); R5.waterQuadsPerFace activeFrom 'SP7b' → 'SP7c' (LOOSEN, parked: it reads quick 0.5171, fast 0.7693, full 0.5605 against 0.1; the user's Point 2 (a), "Ok a todo"; Task 25 moves it back with its bound); C7.waterWall activeFrom 'SP7b' → 'SP7d' (LOOSEN, the user's option C and the split, design brief); F1 convergeTicks, tickLogDiffs, F2 updatesOverCap, diffBytesPerVoxel, remeshHz, tickP95Ms, F3 idleTicks, idleDiffEntries, idleUnsettledChanged, ticksOutsideFront activeFrom 'SP7b' → 'SP7c' (LOOSEN, the user's split: the sim is SP7c's).
 - 2026-11-29 — SP7b Task 8: U2.value tiers all → ['quick', 'full'] (LOOSEN; the user's decision, "Quitar la copia fast (Recomendado)", 2026-11-29, rulings R15). Why: `u2()` takes no tier, so fast's U2 was an exact duplicate of quick's (fast `rest`'s whole job, 337 s on Task 7's cold #3, which missed the 6:00 wall at 6:12); quick's U2, unchanged, still gates every push, and full's every full-tier run. `params.metric.ts` registers U2 as a skipped test on fast (`waterfalls.metric.ts`' pattern); U4 unchanged on every tier.
+- 2026-11-29 — SP7b Task 13: F4 arrivalMismatch, standingAnimated, finalBytes, isolated, springMisses, springFalseHits, truncatedColumns max 0, activeFrom 'SP7b' (new parts, gated from this commit; spec §13.1, D23); measured 0 each per group on quick (default 6 regions, presets 3, biomes 3; 3,553 listed voxels); recorded tableBytesMax 900, tableColumnsShare 0.0225 (presets) / 0.0055 (biomes) / 0 (default), crossColumnMeets 47 / 0 / 0, lavaRevealMaxS 78 s / 99 s / 0.

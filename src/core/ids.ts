@@ -31,7 +31,10 @@ export const SUB_PROJECTS: readonly SubProjectId[] = [
  */
 export const CURRENT_SP: SubProjectId = 'SP7b';
 
-/** Every metric id of master spec §6.4 (E1-E7 expanded; C7-C9 are SP6a's, its spec §10.1, §13 item 18; A5 SP7a's, its spec §13.1). */
+/**
+ * Every metric id of master spec §6.4 (E1-E7 expanded; C7-C9 are SP6a's, its spec §10.1, §13 item 18; A5 SP7a's, its spec
+ * §13.1; F4 SP7b's, its spec §13.1, D23).
+ */
 export type MetricId =
   | 'N1' | 'N2' | 'N3' | 'N4' | 'N5' | 'N6'
   | 'T1' | 'T1lowland' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'T8'
@@ -45,7 +48,7 @@ export type MetricId =
   | 'DT1' | 'DT2'
   | 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6' | 'R7'
   | 'L1' | 'L2' | 'L3'
-  | 'F1' | 'F2' | 'F3'
+  | 'F1' | 'F2' | 'F3' | 'F4'
   | 'E1' | 'E2' | 'E3' | 'E4' | 'E5' | 'E6' | 'E7'
   | 'U1' | 'U2' | 'U3' | 'U4'
   | 'Z1' | 'Z2' | 'Z3' | 'Z4'

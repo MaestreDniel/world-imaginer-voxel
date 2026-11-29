@@ -1,5 +1,5 @@
 {
-  "sha256": "7d0e9749615a92910e39cee3d80ccdcf44c382faf03bc01044d13adab124a5f2",
+  "sha256": "147909abf784070cba8bd43769395659b79a303dacb8435c2cf5049e50f6f57c",
   "canonical": {
     "startedSps": [
       "SP0",
@@ -734,6 +734,36 @@
         },
         "ticksOutsideFront": {
           "activeFrom": "SP7c",
+          "max": 0
+        }
+      },
+      "F4": {
+        "arrivalMismatch": {
+          "activeFrom": "SP7b",
+          "max": 0
+        },
+        "finalBytes": {
+          "activeFrom": "SP7b",
+          "max": 0
+        },
+        "isolated": {
+          "activeFrom": "SP7b",
+          "max": 0
+        },
+        "springFalseHits": {
+          "activeFrom": "SP7b",
+          "max": 0
+        },
+        "springMisses": {
+          "activeFrom": "SP7b",
+          "max": 0
+        },
+        "standingAnimated": {
+          "activeFrom": "SP7b",
+          "max": 0
+        },
+        "truncatedColumns": {
+          "activeFrom": "SP7b",
           "max": 0
         }
       },

@@ -263,6 +263,17 @@ export const THRESHOLDS: ThresholdTable = {
     idleTicks: { max: 0, activeFrom: 'SP7c' }, idleDiffEntries: { max: 0, activeFrom: 'SP7c' }, idleUnsettledChanged: { max: 0, activeFrom: 'SP7c' },
     ticksOutsideFront: { max: 0, activeFrom: 'SP7c' },
   },
+  // SP7b spec §13.1 (D23; Task 13): F4, the natural reveal, its caves parts (`caves.metric.ts`, `.out/F4.caves.json`) over
+  // the caves regions' interiors, D's reveal tables against the replay reference (`refs.ts`' `referenceReveal`): the
+  // spring-flow voxels whose hop, spring column or listing differs and the columns whose links differ, the listed voxels
+  // whose origin is not a spring, those whose settled byte differs from the replay's fixed point, a column's table alone
+  // against the region's, the spring predicate's misses and false hits against T's springs, the truncated tables; each
+  // 0, gated from its commit (new parts). The render parts (`endFaces`, `capOverlap`) join with Task 15.
+  F4: {
+    arrivalMismatch: { max: 0, activeFrom: 'SP7b' }, standingAnimated: { max: 0, activeFrom: 'SP7b' }, finalBytes: { max: 0, activeFrom: 'SP7b' },
+    isolated: { max: 0, activeFrom: 'SP7b' }, springMisses: { max: 0, activeFrom: 'SP7b' }, springFalseHits: { max: 0, activeFrom: 'SP7b' },
+    truncatedColumns: { max: 0, activeFrom: 'SP7b' },
+  },
   // SP5b spec §6.1 (D28): the codec, `.wiworld`, reload, aborted-flush, older-generator and backup, and per-world parts
   // (`persist.metric.ts`), every tier. SP5c spec §10.1 (D27): E3's paste part, pastes, a move and a cut undone and redone,
   // across a reload, the clipboard across a reload and into another world, and a leave right after a maximum paste

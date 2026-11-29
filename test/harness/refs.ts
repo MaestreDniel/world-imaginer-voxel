@@ -15,7 +15,10 @@
  * `ruleOffers` over a whole region's proto in plain sweeps, sharing no code with `gen/fluids/settle.ts` (no window,
  * seeds, worklist or table); SP7a (spec §13.1, Task 23): `referenceSettleOrigins`, A2's origin of each voxel the
  * settle filled and the water/lava contacts, over the same fixed points (a spring's own voxels are its front by the
- * settle's kernel, `water.ts`' `springFront`).
+ * settle's kernel, `water.ts`' `springFront`). SP7b (spec §13.1, D23; Task 13): `referenceSettle` runs in two phases when
+ * given the springs (the springs withheld, then added; the same bytes), and `referenceReveal`, F4's replay reference,
+ * replays phase 2 by synchronous rounds per spring column from the standing world between them, over the same fixed
+ * points (no second global settle); the replay shares no code with `gen/fluids/reveal.ts` (D's arrival BFS).
  */
 import { CARVER_WINDOW_R, CAVE_FILM_KIND, CAVE_KIND, CORNER_DRY, CORNER_FULL, CORNER_SOLID, caveBiomeOf, caveKindOf } from '../../src/core/constants';
 import type { Params } from '../../src/core/params/schema';
@@ -610,8 +613,19 @@ export function referenceSettleKey(view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 
   return ((y + 64) * 16 * view.h + (z - 16 * view.cz0)) * 16 * view.w + (x - 16 * view.cx0);
 }
 
-/** `referenceSettle`'s reads and its two fixed points over the view's region (`referenceSettle`'s doc states them). */
-function referenceFixedPoints(view: RegionView): ReferenceFixedPoints {
+/**
+ * `referenceReveal`'s spring column of a chunk of `view`: its index `(cz − cz0)·w + (cx − cx0)` in the view, which
+ * ascends with the world key (cz, then cx).
+ */
+export function referenceRevealColumn(view: Pick<RegionView, 'cx0' | 'cz0' | 'w'>, cx: number, cz: number): number {
+  return (cz - view.cz0) * view.w + (cx - view.cx0);
+}
+
+/**
+ * `referenceSettle`'s reads and its two fixed points over the view's region (`referenceSettle`'s doc states them); with
+ * `springs`, each type in two phases with the replay between them (`referenceReveal`'s doc).
+ */
+function referenceFixedPoints(view: RegionView, springs: SpringList | null): ReferenceFixedPoints {
   const W = 16 * view.w;
   const D = 16 * view.h;
   const x0 = 16 * view.cx0;
@@ -651,18 +665,23 @@ function referenceFixedPoints(view: RegionView): ReferenceFixedPoints {
   const out = new Int32Array(45);
   const dist = new Uint8Array(n * SETTLE_CODES);
   const changed = new Uint8Array(n);
-  /** Per type: each voxel's value (its least code with a distance, else dry) and its `unsettled`. */
-  const settled = (type: number): { value: Uint8Array; unsettled: Uint8Array } => {
-    dist.fill(SETTLE_NO_DIST);
-    changed.fill(0);
-    for (let i = 0; i < n; i++) {
-      const x = x0 + (i % W);
-      const z = z0 + (Math.floor(i / W) % D);
-      const y = Math.floor(i / layer) - 64;
-      if (fluidType(reader.protoFluid(x, y, z)) !== type) continue;
-      dist[i * SETTLE_CODES + FLUID_VALUE_SOURCE] = 0;
-      changed[i] = 1;
+  // The springs' voxels (two phases): withheld in phase 1, each its spring column's round 0 in the replay.
+  const springColumn = new Map<number, number>();
+  if (springs !== null) {
+    for (let s = 0; s < springs.n; s++) {
+      const k = springs.pos[s]!;
+      if (k < 0 || k >= n) throw new RangeError(`referenceSettle: spring ${s}'s key ${k} lies outside the view`);
+      springColumn.set(k, referenceRevealColumn(view, view.cx0 + ((k % W) >> 4), view.cz0 + ((Math.floor(k / W) % D) >> 4)));
     }
+  }
+  /** Bit 1 water, bit 2 lava: the voxels holding the type after its phase 1 (two phases only). */
+  const standing = springs === null ? null : new Uint8Array(n);
+  let replayMs = 0;
+  /**
+   * Sweeps until nothing changes (the doc's fixed point), from the voxels marked in `changed`; every voxel it lowers
+   * gains `mark` in `standing` (phase 1's standing bit; 0 marks nothing).
+   */
+  const sweep = (type: number, mark: number): void => {
     for (let again = true; again;) {
       again = false;
       for (let l = 383; l >= 0; l--) {
@@ -691,11 +710,133 @@ function referenceFixedPoints(view: RegionView): ReferenceFixedPoints {
               if (d >= least) continue;
               dist[t * SETTLE_CODES + v] = d;
               changed[t] = 1;
+              if (mark !== 0) standing![t] = standing![t]! | mark;
               again = true;
             }
           }
         }
       }
+    }
+  };
+  /**
+   * One type's replay (two phases only), between its phase 1 (`dist` holds the standing world) and its phase 2: per
+   * spring column of the type in world-key order, synchronous double-buffered rounds of `ruleOffers` from its springs
+   * at (source, 0) in round 0, each round applying the rules once to every Pareto state of the voxels that gained a
+   * state in the round before, as those states stood at the round's start; an offer (v, d) is accepted when d is below
+   * the least distance over the codes ≤ v among the phase-1 state and the column's own states accepted so far (the
+   * settle's acceptance, each spring column alone, §3.2). A withheld spring's (source, 0) is its column's round 0, not
+   * a standing state (phase 1 never applies it), so it does not refuse another column's offer. Per voxel the least
+   * round over the columns, ties to the lower world key (columns run ascending, a later one replaces only a strictly
+   * earlier round), and the columns reaching it, ascending.
+   */
+  const replay = (type: number): ReferenceReplay => {
+    const hops = new Map<number, number>();
+    const columns = new Map<number, number>();
+    const reach = new Map<number, number[]>();
+    const byColumn = new Map<number, number[]>();
+    for (const [k, c] of springColumn) {
+      if (fluidType(fluid[k]!) !== type) continue;
+      const list = byColumn.get(c);
+      if (list === undefined) byColumn.set(c, [k]);
+      else list.push(k);
+    }
+    for (const c of [...byColumn.keys()].sort((a, b) => a - b)) {
+      const own = new Map<number, Uint8Array>();
+      const first = new Map<number, number>();
+      let front: number[] = [];
+      for (const k of byColumn.get(c)!) {
+        const row = new Uint8Array(SETTLE_CODES).fill(SETTLE_NO_DIST);
+        row[FLUID_VALUE_SOURCE] = 0;
+        own.set(k, row);
+        first.set(k, 0);
+        front.push(k);
+      }
+      for (let r = 0; front.length > 0; r++) {
+        const snap = front.map((k) => own.get(k)!.slice());
+        const next: number[] = [];
+        const queued = new Set<number>();
+        for (let f = 0; f < front.length; f++) {
+          const i = front[f]!;
+          const x = x0 + (i % W);
+          const z = z0 + (Math.floor(i / W) % D);
+          const y = Math.floor(i / layer) - 64;
+          let best = SETTLE_NO_DIST;
+          for (let k = 0; k < SETTLE_CODES; k++) {
+            const dk = snap[f]![k]!;
+            if (dk >= best) continue;
+            best = dk;
+            const count = ruleOffers(type, reader, x, y, z, k, dk, out) & 15;
+            for (let o = 0; o < 5 * count; o += 5) {
+              const tx = x + out[o]!;
+              const ty = y + out[o + 1]!;
+              const tz = z + out[o + 2]!;
+              if (!inside(tx, ty, tz)) throw new Error(`referenceReveal: an offer outside the region at (${tx}, ${ty}, ${tz})`);
+              const t = index(tx, ty, tz);
+              const v = out[o + 3]!;
+              const d = out[o + 4]!;
+              let row = own.get(t);
+              const standingHere = !springColumn.has(t);
+              let least = SETTLE_NO_DIST;
+              for (let j = 0; j <= v; j++) {
+                if (row !== undefined) least = Math.min(least, row[j]!);
+                if (standingHere) least = Math.min(least, dist[t * SETTLE_CODES + j]!);
+              }
+              if (d >= least) continue;
+              if (row === undefined) {
+                row = new Uint8Array(SETTLE_CODES).fill(SETTLE_NO_DIST);
+                own.set(t, row);
+              }
+              row[v] = d;
+              if (!first.has(t)) first.set(t, r + 1);
+              if (!queued.has(t)) {
+                queued.add(t);
+                next.push(t);
+              }
+            }
+          }
+        }
+        front = next;
+      }
+      for (const [t, round] of first) {
+        const h = hops.get(t);
+        if (h === undefined || round < h) {
+          hops.set(t, round);
+          columns.set(t, c);
+        }
+        const list = reach.get(t);
+        if (list === undefined) reach.set(t, [c]);
+        else list.push(c);
+      }
+    }
+    return { hops, columns, reach };
+  };
+  /**
+   * Per type: each voxel's value (its least code with a distance, else dry) and its `unsettled`; with springs, phase 1
+   * (the springs at (source, 0), never applied), the standing bit, the replay, then phase 2 (the springs applied).
+   */
+  const settled = (type: number): ReferenceTypeResult => {
+    /** The type's standing bit (two phases only). */
+    const bit = standing === null ? 0 : type === FLUID_WATER ? 1 : 2;
+    dist.fill(SETTLE_NO_DIST);
+    changed.fill(0);
+    for (let i = 0; i < n; i++) {
+      const x = x0 + (i % W);
+      const z = z0 + (Math.floor(i / W) % D);
+      const y = Math.floor(i / layer) - 64;
+      if (fluidType(reader.protoFluid(x, y, z)) !== type) continue;
+      dist[i * SETTLE_CODES + FLUID_VALUE_SOURCE] = 0;
+      changed[i] = springColumn.has(i) ? 0 : 1;
+      // A proto fluid voxel (a withheld spring's too) holds its type after phase 1.
+      if (standing !== null) standing[i] = standing[i]! | bit;
+    }
+    sweep(type, bit);
+    let rep: ReferenceReplay | null = null;
+    if (standing !== null) {
+      const t0 = performance.now();
+      rep = replay(type);
+      replayMs += performance.now() - t0;
+      for (const k of springColumn.keys()) if (fluidType(fluid[k]!) === type) changed[k] = 1;
+      sweep(type, 0);
     }
     const value = new Uint8Array(n).fill(FLUID_VALUE_DRY);
     const unsettled = new Uint8Array(n);
@@ -709,20 +850,35 @@ function referenceFixedPoints(view: RegionView): ReferenceFixedPoints {
       const y = Math.floor(i / layer) - 64;
       if ((ruleOffers(type, reader, x, y, z, k, dist[i * SETTLE_CODES + k]!, out) & 16) !== 0) unsettled[i] = 1;
     }
-    return { value, unsettled };
+    return { value, unsettled, replay: rep };
   };
   const water = settled(FLUID_WATER);
   const lava = settled(FLUID_LAVA);
-  return { view, W, D, x0, z0, fluid, cave, water, lava };
+  return { view, W, D, x0, z0, fluid, cave, water, lava, springs, standing, replayMs };
 }
 
-/** A type's settled `value` (its least code with a distance, else dry) and `unsettled` per voxel of the region. */
+/** A type's replay over the region, keyed `referenceSettleKey` (`referenceReveal`'s fields, before the box and phase 2). */
+interface ReferenceReplay {
+  readonly hops: Map<number, number>;
+  readonly columns: Map<number, number>;
+  readonly reach: Map<number, number[]>;
+}
+
+/**
+ * A type's settled `value` (its least code with a distance, else dry) and `unsettled` per voxel of the region, and its
+ * replay (two phases only, else null).
+ */
 interface ReferenceTypeResult {
   readonly value: Uint8Array;
   readonly unsettled: Uint8Array;
+  readonly replay: ReferenceReplay | null;
 }
 
-/** `referenceSettle`'s fixed points over a view: the region's proto fluid and cave bytes, and each type's result. */
+/**
+ * `referenceSettle`'s fixed points over a view: the region's proto fluid and cave bytes, and each type's result; with
+ * springs (two phases), those springs, the standing bits (bit 1 water, bit 2 lava: the type held after its phase 1)
+ * and the replays' milliseconds.
+ */
 interface ReferenceFixedPoints {
   readonly view: RegionView;
   readonly W: number;
@@ -733,12 +889,15 @@ interface ReferenceFixedPoints {
   readonly cave: Uint8Array;
   readonly water: ReferenceTypeResult;
   readonly lava: ReferenceTypeResult;
+  readonly springs: SpringList | null;
+  readonly standing: Uint8Array | null;
+  readonly replayMs: number;
 }
 
 /**
- * The fixed points of the last `referenceSettle` call, kept for `referenceSettleOrigins` on the same view object (which
- * takes them and clears the slot), so a region worker that asks both settles each region once; the view's store must
- * not change between the two calls.
+ * The fixed points of the last `referenceSettle` call, kept for `referenceReveal` (which reads them and keeps the slot)
+ * and `referenceSettleOrigins` (which takes them and clears the slot) on the same view object, so a region worker that
+ * asks all three settles each region once (SP7b rulings P11); the view's store must not change between the calls.
  */
 let lastFixedPoints: ReferenceFixedPoints | null = null;
 
@@ -764,10 +923,17 @@ let lastFixedPoints: ReferenceFixedPoints | null = null;
  * - **The bytes.** A voxel's value is its least code with a distance; its type's `unsettled` is the cap bit of one
  *   more application at that value and distance. A voxel both types reached takes lava's byte with `unsettled` set (a
  *   contact); else its type's `packFluid` (falling for the falling code, level 0 for a source, k for flowing 1 + k).
- * The fixed points are kept for a following `referenceSettleOrigins` on the same view (`lastFixedPoints`).
+ * - **Two phases** (SP7b spec §13.1, D17, D23; with `springs`, each `pos` keyed on this view, `water.ts`'
+ *   `springsOfRegion`): per type, phase 1 is the fixed point with the springs' voxels at (source, 0) and never applied
+ *   (the standing world), then `referenceReveal`'s replay from it, then phase 2 marks the springs changed and sweeps on
+ *   to convergence. The least fixed point does not depend on order, so the bytes are the one phase's (null).
+ * The fixed points are kept for a following `referenceReveal` and `referenceSettleOrigins` on the same view
+ * (`lastFixedPoints`).
  */
-export function referenceSettle(view: RegionView, box: { x0: number; z0: number; x1: number; z1: number }): Map<number, number> {
-  const f = referenceFixedPoints(view);
+export function referenceSettle(
+  view: RegionView, box: { x0: number; z0: number; x1: number; z1: number }, springs: SpringList | null = null,
+): Map<number, number> {
+  const f = referenceFixedPoints(view, springs);
   lastFixedPoints = f;
   const { W, D, x0, z0, fluid, water, lava } = f;
   const byteOf = (type: number, value: number, flag: boolean): number =>
@@ -791,6 +957,72 @@ export function referenceSettle(view: RegionView, box: { x0: number; z0: number;
 }
 
 /**
+ * The replay reference of the natural reveal (SP7b spec §13.1, D23; rulings P11, P12, P19), keyed
+ * `referenceSettleKey(view, …)`: per voxel of `box` that gains its settled type's fluid only in phase 2 (its final type
+ * lava where lava reached it, a contact included, else water; not held by that type after phase 1, the proto's fluid
+ * and the springs' voxels included), from that type's replay alone (Task 11's review: the reach and the links are
+ * counted per final type, as `arrivalTable`'s):
+ * - `hops`: the least round in which a spring column's state is accepted there (§3.2's arrival hop);
+ * - `columns`: that column (`referenceRevealColumn`), the lower world key on a tie;
+ * - `reach`: every spring column reaching it, ascending (two or more link them, §3.5).
+ * The replay is `referenceSettle`'s (two phases, between each type's phase 1 and phase 2: its doc), over the fixed
+ * points of the last `referenceSettle(view, …, springs)` call with this very view and `springs`, which it reads and
+ * leaves in place for `referenceSettleOrigins`; it throws when the slot holds no such call (no second global settle,
+ * §13.1). Such a voxel no spring column of its type reaches throws: phase 2's fixed point is the union of the
+ * per-column ones (§3.2), so it would be a replay that misses a derivation.
+ */
+export function referenceReveal(
+  view: RegionView, box: { x0: number; z0: number; x1: number; z1: number }, springs: SpringList,
+): ReferenceReveal {
+  const f = twoPhaseFixedPoints(view, springs, 'referenceReveal');
+  const { W, D, x0, z0, water, lava } = f;
+  const standing = f.standing!;
+  const hops = new Map<number, number>();
+  const columns = new Map<number, number>();
+  const reach = new Map<number, number[]>();
+  for (let y = -64; y < 320; y++) {
+    for (let z = Math.max(box.z0, z0); z < Math.min(box.z1, z0 + D); z++) {
+      for (let x = Math.max(box.x0, x0); x < Math.min(box.x1, x0 + W); x++) {
+        const i = ((y + 64) * D + (z - z0)) * W + (x - x0);
+        const lavaHere = lava.value[i]! < FLUID_VALUE_DRY;
+        if (!lavaHere && water.value[i]! === FLUID_VALUE_DRY) continue;
+        if ((standing[i]! & (lavaHere ? 2 : 1)) !== 0) continue;
+        const rep = (lavaHere ? lava : water).replay!;
+        const h = rep.hops.get(i);
+        if (h === undefined) {
+          throw new Error(`referenceReveal: (${x}, ${y}, ${z}) gains ${lavaHere ? 'lava' : 'water'} only in phase 2, and no spring column of its type reaches it`);
+        }
+        hops.set(i, h);
+        columns.set(i, rep.columns.get(i)!);
+        reach.set(i, rep.reach.get(i)!.slice());
+      }
+    }
+  }
+  return { hops, columns, reach };
+}
+
+/** `referenceReveal`'s result (its doc), keyed `referenceSettleKey(view, …)`. */
+export interface ReferenceReveal {
+  readonly hops: Map<number, number>;
+  readonly columns: Map<number, number>;
+  readonly reach: Map<number, number[]>;
+}
+
+/** The milliseconds the replays of the last `referenceSettle(view, …, springs)` took (Task 13 Step 0's cost record). */
+export function referenceReplayMs(view: RegionView, springs: SpringList): number {
+  return twoPhaseFixedPoints(view, springs, 'referenceReplayMs').replayMs;
+}
+
+/** The slot's fixed points when the last `referenceSettle` was two-phase on this very view and springs, else throws. */
+function twoPhaseFixedPoints(view: RegionView, springs: SpringList, who: string): ReferenceFixedPoints {
+  const f = lastFixedPoints;
+  if (f === null || f.view !== view || f.springs !== springs || f.standing === null) {
+    throw new Error(`${who}: the last referenceSettle was not two-phase on this view with these springs (call referenceSettle(view, box, springs) first)`);
+  }
+  return f;
+}
+
+/**
  * The settle reference's origins and contacts (SP7a spec §13.1, §4.1's merge; A2 by origin), over the same fixed points
  * as `referenceSettle` (the last call's on this view object, else computed again), keyed `referenceSettleKey`, for the
  * voxels of `box`:
@@ -810,7 +1042,7 @@ export function referenceSettle(view: RegionView, box: { x0: number; z0: number;
 export function referenceSettleOrigins(
   view: RegionView, box: { x0: number; z0: number; x1: number; z1: number }, springs: SpringList, origins: Map<number, number>, contacts: Set<number>,
 ): void {
-  const f = lastFixedPoints !== null && lastFixedPoints.view === view ? lastFixedPoints : referenceFixedPoints(view);
+  const f = lastFixedPoints !== null && lastFixedPoints.view === view ? lastFixedPoints : referenceFixedPoints(view, null);
   lastFixedPoints = null;
   const { W, D, x0, z0, fluid, cave, water, lava } = f;
   const layer = W * D;

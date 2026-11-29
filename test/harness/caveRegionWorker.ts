@@ -27,13 +27,23 @@
  * `a5Examples`, by distance to the region's profile's spawn, found once). Before the settle, the region's springs are
  * found from its proto (`springsOfRegion`), and each settle tile also gives A2's origins and the water/lava contacts
  * (`referenceSettleOrigins`, over the tile's own fixed points). C7.waterWall reads the settled bytes on the interior, the
- * proto's rules reader for the spread sides and the contacts (`caveC7C9Counts`' `water`).
+ * proto's rules reader for the spread sides and the contacts (`caveC7C9Counts`' `water`). SP7b (spec §13.1, D23; Task
+ * 13): each settle tile runs in two phases with the replay's springs (`revealSpringList`) and gives the replay reference
+ * (`referenceReveal`, over the tile's fixed points, before A2's origins take them; rulings P11), and last of all, since
+ * D turns the view's columns to their final sets (rulings P10), F4's caves parts (`measureF4`): D on the interior columns
+ * near a spring, their tables against the replay, the isolated tables and the spring predicate (`f4RegionCounts`).
  */
 import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
 import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
+import { REVEAL_TICKS_LAVA, SIM_TPS } from '../../src/core/constants';
+import { revealEntryHop, revealEntryIndex, revealEntryOffset, revealOffsetOf, revealPairBit } from '../../src/core/revealEntry';
+import type { GenContext } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
+import { fillColumnD } from '../../src/metrics/region';
+import { FLUID_LAVA, fluidType } from '../../src/world/blocks/fluid';
+import { createStore } from '../../src/world/store/store';
 import type { SpringList } from '../../src/gen/fluids/springs';
 import { attachStore, type StoreHandles } from '../../src/world/store/store';
 import {
@@ -43,13 +53,16 @@ import {
   type Sp6bExampleId,
 } from './caveMetrics';
 import type { Site } from './caveSites';
-import { referenceCarve, referenceSettle, referenceSettleKey, referenceSettleOrigins } from './refs';
+import {
+  referenceCarve, referenceReplayMs, referenceReveal, referenceRevealColumn, referenceSettle, referenceSettleKey, referenceSettleOrigins,
+  type ReferenceReveal,
+} from './refs';
 import { regionView, type RegionView } from './regionView';
 import { genContextWith } from './regionWorker';
 import {
-  a2RegionCounts, a5Examples, a5RegionCounts, loadWaterRegion, marginProbes, protoRuleReader, regionSpringList, regionVoxelOf, settledBytes, springFacts,
-  springsOfRegion, steepMaskOf, waterExamples, waterRegionCounts, type A2RegionCounts, type A5Examples, type A5RegionCounts, type WaterBox,
-  type WaterExampleId, type WaterRegionCounts,
+  a2RegionCounts, a5Examples, a5RegionCounts, loadWaterRegion, marginProbes, ORIGIN_SPRING, protoRuleReader, regionSpringList, regionVoxelOf,
+  settledBytes, springFacts, springMatches, springsOfRegion, steepMaskOf, waterExamples, waterRegionCounts, type A2RegionCounts, type A5Examples,
+  type A5RegionCounts, type SpringMatches, type WaterBox, type WaterExampleId, type WaterRegionCounts,
 } from './water';
 
 /** One region's measurements (ruling P6): every field structured-cloneable. */
@@ -90,10 +103,12 @@ export interface CaveRegionResult {
   /**
    * The ms of the shared grid and components, of C1-C6 (with the thickness), of C7-C9, of the bottom, of the border
    * counts, of the abyss rock's counts, of the poses (every list, and the biome region's tile masks); SP7a: of the settle
-   * reference (with the springs and A2's origins, Task 23) and of the A counts with SP7a's poses (A5's, Task 24, included).
+   * reference (with the springs and A2's origins, Task 23) and of the A counts with SP7a's poses (A5's, Task 24, included);
+   * SP7b (Task 13): of the replay inside the settle (`referenceReplayMs`) and of F4's D runs, isolated runs and counts.
    */
   readonly ms: {
     shared: number; c16: number; c79: number; bottom: number; borders: number; abyssRock: number; examples: number; settle: number; water: number;
+    replay: number; f4: number;
   };
   /**
    * C7's construction counts: `regionCounts(view, referenceCarve(…), capY, barrierProbe(…))` (SP7a: the aquifer's
@@ -114,6 +129,10 @@ export interface CaveRegionResult {
   readonly a5: A5RegionCounts | null;
   /** A5's review poses (§13.9, `a5Examples`, by distance to its profile's spawn): the seed '42' regions only, else null. */
   readonly a5Examples: A5Examples | null;
+  /** F4's caves parts on the interior (SP7b spec §13.1, `f4RegionCounts`; Task 13); null as `water`. */
+  readonly f4: F4RegionCounts | null;
+  /** The worker's largest resident set sampled around the settle's tiles, in MB (`SettleReveal`'s; rulings P19). */
+  readonly rssPeakMB: number;
 }
 
 export interface CaveRegionMsg {
@@ -153,6 +172,22 @@ export interface SettleOrigins {
 }
 
 /**
+ * `settleRegion`'s replay (SP7b spec §13.1, D23; Task 13): its springs in, `referenceReveal`'s result over the whole
+ * region out (keyed `referenceSettleKey(view, …)`, the columns as `referenceRevealColumn(view, …)`), with the cost.
+ */
+export interface SettleReveal {
+  /** The replay's springs (`revealSpringList`: T's springs of the view, the adjacent ones left out). */
+  readonly springs: SpringList;
+  readonly hops: Map<number, number>;
+  readonly columns: Map<number, number>;
+  readonly reach: Map<number, number[]>;
+  /** The replays' milliseconds summed over the tiles (`referenceReplayMs`). */
+  replayMs: number;
+  /** The worker's largest resident set sampled around each tile's settle, in MB (rulings P19). */
+  rssPeakMB: number;
+}
+
+/**
  * The global settle reference over the view's region (SP7a spec §13.4, D30), keyed `referenceSettleKey(view, …)`:
  * `referenceSettle` over each tile of at most `tile` × `tile` chunks (from the region's corner) grown by one chunk on
  * every side inside the region, its entries on the tile kept. A voxel's settled byte reads the proto within the settle's
@@ -161,10 +196,19 @@ export interface SettleOrigins {
  * memory (the unit test compares the two). With `withOrigins` (Task 23), each tile also runs `referenceSettleOrigins` on
  * its grown view right after its `referenceSettle` (so over the same fixed points), with the springs inside that view
  * (a spring's front reaches at most the cap, 14 blocks, from its spring, so a spring feeding the tile lies within the
- * grown view), its labels and contacts on the tile kept.
+ * grown view), its labels and contacts on the tile kept. With `withReveal` (SP7b, Task 13; rulings P11), each tile's
+ * `referenceSettle` runs in two phases with the replay's springs inside its grown view (the same bytes), and
+ * `referenceReveal` reads that tile's fixed points right after it, before `referenceSettleOrigins` takes them, its
+ * hops, columns and reach on the tile kept (a spring column reaching the tile lies within the cap of it, so inside the
+ * grown view): one global settle per tile.
  */
-export function settleRegion(view: RegionView, tile = SETTLE_TILE_CHUNKS, withOrigins: SettleOrigins | null = null): Map<number, number> {
+export function settleRegion(
+  view: RegionView, tile = SETTLE_TILE_CHUNKS, withOrigins: SettleOrigins | null = null, withReveal: SettleReveal | null = null,
+): Map<number, number> {
   const out = new Map<number, number>();
+  const rss = (): void => {
+    if (withReveal !== null) withReveal.rssPeakMB = Math.max(withReveal.rssPeakMB, Math.round(process.memoryUsage().rss / (1 << 20)));
+  };
   for (let tz = 0; tz < view.h; tz += tile) {
     for (let tx = 0; tx < view.w; tx += tile) {
       const ax0 = Math.max(0, tx - 1);
@@ -184,17 +228,37 @@ export function settleRegion(view: RegionView, tile = SETTLE_TILE_CHUNKS, withOr
         const z = 16 * sub.cz0 + (Math.floor(k / W) % D);
         return referenceSettleKey(view, x, Math.floor(k / (W * D)) - 64, z);
       };
-      for (const [k, v] of referenceSettle(sub, box)) out.set(toView(k), v);
-      if (withOrigins === null) continue;
-      const springs: SpringList = { n: 0, pos: new Int32Array(withOrigins.springs.n), kind: new Uint8Array(withOrigins.springs.n), dir: new Uint8Array(withOrigins.springs.n) };
-      for (let i = 0; i < withOrigins.springs.n; i++) {
-        const [x, y, z] = regionVoxelOf(view, withOrigins.springs.pos[i]!);
-        if (x < 16 * sub.cx0 || x >= 16 * sub.cx0 + W || z < 16 * sub.cz0 || z >= 16 * sub.cz0 + D) continue;
-        const j = springs.n++;
-        springs.pos[j] = referenceSettleKey(sub, x, y, z);
-        springs.kind[j] = withOrigins.springs.kind[i]!;
-        springs.dir[j] = withOrigins.springs.dir[i]!;
+      /** The springs of `list` inside the grown view, keyed on it. */
+      const inSub = (list: SpringList): SpringList => {
+        const springs: SpringList = { n: 0, pos: new Int32Array(list.n), kind: new Uint8Array(list.n), dir: new Uint8Array(list.n) };
+        for (let i = 0; i < list.n; i++) {
+          const [x, y, z] = regionVoxelOf(view, list.pos[i]!);
+          if (x < 16 * sub.cx0 || x >= 16 * sub.cx0 + W || z < 16 * sub.cz0 || z >= 16 * sub.cz0 + D) continue;
+          const j = springs.n++;
+          springs.pos[j] = referenceSettleKey(sub, x, y, z);
+          springs.kind[j] = list.kind[i]!;
+          springs.dir[j] = list.dir[i]!;
+        }
+        return springs;
+      };
+      const revealSprings = withReveal === null ? null : inSub(withReveal.springs);
+      rss();
+      for (const [k, v] of referenceSettle(sub, box, revealSprings)) out.set(toView(k), v);
+      if (withReveal !== null) {
+        rss();
+        const r = referenceReveal(sub, box, revealSprings!);
+        /** A spring column of `sub` as one of `view`. */
+        const columnToView = (c: number): number => referenceRevealColumn(view, sub.cx0 + (c % sub.w), sub.cz0 + Math.floor(c / sub.w));
+        for (const [k, h] of r.hops) {
+          const kv = toView(k);
+          withReveal.hops.set(kv, h);
+          withReveal.columns.set(kv, columnToView(r.columns.get(k)!));
+          withReveal.reach.set(kv, r.reach.get(k)!.map(columnToView));
+        }
+        withReveal.replayMs += referenceReplayMs(sub, revealSprings!);
       }
+      if (withOrigins === null) continue;
+      const springs = inSub(withOrigins.springs);
       const origins = new Map<number, number>();
       const contacts = new Set<number>();
       referenceSettleOrigins(sub, box, springs, origins, contacts);
@@ -205,10 +269,222 @@ export function settleRegion(view: RegionView, tile = SETTLE_TILE_CHUNKS, withOr
   return out;
 }
 
+/**
+ * The replay's springs (SP7b spec §3.4, §13.1): T's springs of `springs` (`springsOfRegion` over `view`) but those with
+ * another of them among their 6 neighbours (two-faced, `A5.adjacentSprings`' rule), which fail D's predicate by design:
+ * their flow is standing in D's phase 1 and shows complete, so the replay leaves them standing too.
+ */
+export function revealSpringList(view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'>, springs: SpringList): SpringList {
+  const all = new Set<number>();
+  for (let i = 0; i < springs.n; i++) all.add(springs.pos[i]!);
+  const out: SpringList = { n: 0, pos: new Int32Array(springs.n), kind: new Uint8Array(springs.n), dir: new Uint8Array(springs.n) };
+  const x0 = 16 * view.cx0, z0 = 16 * view.cz0, x1 = x0 + 16 * view.w, z1 = z0 + 16 * view.h;
+  const at = (x: number, y: number, z: number): boolean => x >= x0 && x < x1 && z >= z0 && z < z1 && y >= -64 && y < 320 && all.has(referenceSettleKey(view, x, y, z));
+  for (let i = 0; i < springs.n; i++) {
+    const [x, y, z] = regionVoxelOf(view, springs.pos[i]!);
+    if (at(x, y + 1, z) || at(x, y - 1, z) || at(x + 1, y, z) || at(x - 1, y, z) || at(x, y, z + 1) || at(x, y, z - 1)) continue;
+    const j = out.n++;
+    out.pos[j] = springs.pos[i]!;
+    out.kind[j] = springs.kind[i]!;
+    out.dir[j] = springs.dir[i]!;
+  }
+  return out;
+}
+
+/**
+ * F4's caves parts on one region's interior (SP7b spec §13.1, D23; Task 13), and the recorded figures' sums: every
+ * field structured-cloneable and independent of the worker count.
+ */
+export interface F4RegionCounts {
+  /**
+   * Interior spring-flow voxels whose table hop differs from the replay's round, whose stored offset is not the
+   * replay's column, or that one side lists and the other not, plus the interior columns whose link mask differs from
+   * the replay's reach pairs. A truncated column's entries are not compared (its flow shows complete, by design:
+   * `truncatedColumns`); its links are.
+   */
+  readonly arrivalMismatch: number;
+  /** Listed voxels whose origin (`referenceSettleOrigins`) is not a spring's (`ORIGIN_SPRING`). */
+  readonly standingAnimated: number;
+  /** Listed voxels whose replay fixed point (`referenceSettle`'s byte) differs from D's settled byte. */
+  readonly finalBytes: number;
+  /**
+   * On the interior's columns holding entries, the differences between the table D writes from the column's own 3 × 3
+   * on a fresh store and the region's (entries in one and not the other, plus 1 for the links, plus 1 for the
+   * truncated bit).
+   */
+  readonly isolated: number;
+  /** `springMatches`' misses (adjacent springs excluded) and false hits on the interior. */
+  readonly springMisses: number;
+  readonly springFalseHits: number;
+  /** Interior columns whose header has the truncated bit. */
+  readonly truncatedColumns: number;
+  /** The largest slot use of an interior column, 12 + 4·count (0 with no slot). */
+  readonly tableBytesMax: number;
+  /** The interior's columns holding a slot, and its columns (`tableColumnsShare` pools their sums). */
+  readonly tableColumns: number;
+  readonly interiorColumns: number;
+  /** The interior's replayed voxels two or more spring columns reach. */
+  readonly crossColumnMeets: number;
+  /** The largest hop of a listed lava voxel, −1 with none (`lavaRevealMaxS` = its 1.5 s per hop). */
+  readonly lavaHopMax: number;
+  /** The sample: listed entries, replayed voxels, T's springs and the predicate's hits on the interior, adjacent springs. */
+  readonly listed: number;
+  readonly replayed: number;
+  readonly tSprings: number;
+  readonly hits: number;
+  readonly adjacent: number;
+  /** The interior columns D ran on (a spring in their 3 × 3), and the isolated D runs. */
+  readonly decorated: number;
+  readonly isolatedColumns: number;
+}
+
+/** `f4RegionCounts`' inputs, keyed on the view as `referenceSettleKey` and `referenceRevealColumn`. */
+export interface F4Inputs {
+  /** The interior (`interiorOf`), whole chunks. */
+  readonly interior: WaterBox;
+  /** D's reveal slot (its 3 + count words) per column holding one; a column absent holds no slot. */
+  readonly tables: ReadonlyMap<number, Uint32Array>;
+  /** The table D writes from each such column's own 3 × 3 on a fresh store (null: no slot), for `isolated`. */
+  readonly isolated: ReadonlyMap<number, Uint32Array | null>;
+  /** `referenceReveal`'s result over the region (`SettleReveal`'s). */
+  readonly replay: ReferenceReveal;
+  /** `referenceSettleOrigins`' labels over the region. */
+  readonly origins: ReadonlyMap<number, number>;
+  /** The reference's settled fluid byte at a key (`settledBytes`' `fl`). */
+  readonly settled: (key: number) => number;
+  /** D's settled fluid byte at world voxel (x, y, z) (the final set, no diff). */
+  readonly final: (x: number, y: number, z: number) => number;
+  /** `springMatches` on the interior. */
+  readonly matches: SpringMatches;
+  /** The interior columns D ran on (recorded). */
+  readonly decorated: number;
+}
+
+/** The differences between two reveal slots' words (null: no slot): entries in one only, the links, the truncated bit. */
+function slotDifferences(a: Uint32Array | null, b: Uint32Array | null): number {
+  const entries = (t: Uint32Array | null): Set<number> => new Set(t === null ? [] : t.subarray(3));
+  const ea = entries(a);
+  const eb = entries(b);
+  let n = 0;
+  for (const e of ea) if (!eb.has(e)) n++;
+  for (const e of eb) if (!ea.has(e)) n++;
+  if ((a?.[1] ?? 0) !== (b?.[1] ?? 0) || (a?.[2] ?? 0) !== (b?.[2] ?? 0)) n++;
+  if (((a?.[0] ?? 0) >>> 16 & 1) !== ((b?.[0] ?? 0) >>> 16 & 1)) n++;
+  return n;
+}
+
+/** F4's caves parts over the interior's columns (`F4RegionCounts`' doc), from D's tables against the replay. */
+export function f4RegionCounts(view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'>, o: F4Inputs): F4RegionCounts {
+  const W = 16 * view.w;
+  const D = 16 * view.h;
+  const { interior: b, replay } = o;
+  const [icx0, icz0, icx1, icz1] = [b.x0 >> 4, b.z0 >> 4, b.x1 >> 4, b.z1 >> 4];
+  // The replay's voxels by interior column.
+  const byColumn = new Map<number, number[]>();
+  for (const k of replay.hops.keys()) {
+    const x = 16 * view.cx0 + (k % W);
+    const z = 16 * view.cz0 + (Math.floor(k / W) % D);
+    if (x < b.x0 || x >= b.x1 || z < b.z0 || z >= b.z1) continue;
+    const c = referenceRevealColumn(view, x >> 4, z >> 4);
+    const list = byColumn.get(c);
+    if (list === undefined) byColumn.set(c, [k]);
+    else list.push(k);
+  }
+  let arrivalMismatch = 0, standingAnimated = 0, finalBytes = 0, isolated = 0, truncatedColumns = 0;
+  let tableBytesMax = 0, tableColumns = 0, crossColumnMeets = 0, lavaHopMax = -1, listed = 0, replayed = 0, isolatedColumns = 0;
+  for (let cz = icz0; cz < icz1; cz++) {
+    for (let cx = icx0; cx < icx1; cx++) {
+      const c = referenceRevealColumn(view, cx, cz);
+      const words = o.tables.get(c) ?? null;
+      const count = words === null ? 0 : words[0]! & 0xffff;
+      const truncated = words !== null && ((words[0]! >>> 16) & 1) === 1;
+      const keys = byColumn.get(c) ?? [];
+      replayed += keys.length;
+      if (words !== null) {
+        tableColumns++;
+        tableBytesMax = Math.max(tableBytesMax, 4 * (3 + count));
+      }
+      if (truncated) truncatedColumns++;
+      if (!truncated) {
+        const seen = new Set<number>();
+        for (let i = 0; i < count; i++) {
+          const e = words![3 + i]!;
+          const index = revealEntryIndex(e);
+          const x = 16 * cx + (index & 15);
+          const y = (index >> 8) - 64;
+          const z = 16 * cz + ((index >> 4) & 15);
+          const k = referenceSettleKey(view, x, y, z);
+          const hop = revealEntryHop(e);
+          const off = revealEntryOffset(e);
+          const spring = referenceRevealColumn(view, cx + (off % 3) - 1, cz + Math.floor(off / 3) - 1);
+          listed++;
+          seen.add(k);
+          if (replay.hops.get(k) !== hop || replay.columns.get(k) !== spring) arrivalMismatch++;
+          if (o.origins.get(k) !== ORIGIN_SPRING) standingAnimated++;
+          const fin = o.final(x, y, z);
+          if (o.settled(k) !== fin) finalBytes++;
+          if (fluidType(fin) === FLUID_LAVA) lavaHopMax = Math.max(lavaHopMax, hop);
+        }
+        for (const k of keys) if (!seen.has(k)) arrivalMismatch++;
+      }
+      // The replay's links: the pairs of offsets among each voxel's reaching columns.
+      let lo = 0;
+      let hi = 0;
+      let outside = false;
+      for (const k of keys) {
+        const r = replay.reach.get(k)!;
+        if (r.length >= 2) crossColumnMeets++;
+        const offs = r.map((s) => {
+          const dx = view.cx0 + (s % view.w) - cx;
+          const dz = view.cz0 + Math.floor(s / view.w) - cz;
+          if (Math.abs(dx) > 1 || Math.abs(dz) > 1) outside = true;
+          return revealOffsetOf(Math.max(-1, Math.min(1, dx)), Math.max(-1, Math.min(1, dz)));
+        }).sort((p, q) => p - q);
+        for (let i = 0; i < offs.length; i++) {
+          for (let j = i + 1; j < offs.length; j++) {
+            const bit = revealPairBit(offs[i]!, offs[j]!);
+            if (bit < 32) lo |= 1 << bit;
+            else hi |= 1 << (bit - 32);
+          }
+        }
+      }
+      if (outside || (lo >>> 0) !== (words?.[1] ?? 0) || hi !== (words?.[2] ?? 0)) arrivalMismatch++;
+      if (words !== null && (count > 0 || truncated)) {
+        isolatedColumns++;
+        isolated += slotDifferences(words, o.isolated.get(c) ?? null);
+      }
+    }
+  }
+  return {
+    arrivalMismatch, standingAnimated, finalBytes, isolated, springMisses: o.matches.misses, springFalseHits: o.matches.falseHits,
+    truncatedColumns, tableBytesMax, tableColumns, interiorColumns: (icx1 - icx0) * (icz1 - icz0), crossColumnMeets, lavaHopMax,
+    listed, replayed, tSprings: o.matches.tSprings, hits: o.matches.hits, adjacent: o.matches.adjacent, decorated: o.decorated,
+    isolatedColumns,
+  };
+}
+
+/** F4's caves parts pooled over regions (sums; the recorded figures as §13.1 names them). */
+export function f4Parts(rs: readonly F4RegionCounts[]): {
+  arrivalMismatch: number; standingAnimated: number; finalBytes: number; isolated: number; springMisses: number; springFalseHits: number;
+  truncatedColumns: number; tableBytesMax: number; tableColumnsShare: number; crossColumnMeets: number; lavaRevealMaxS: number;
+} {
+  const sum = (f: (r: F4RegionCounts) => number): number => rs.reduce((a, r) => a + f(r), 0);
+  const interior = sum((r) => r.interiorColumns);
+  return {
+    arrivalMismatch: sum((r) => r.arrivalMismatch), standingAnimated: sum((r) => r.standingAnimated), finalBytes: sum((r) => r.finalBytes),
+    isolated: sum((r) => r.isolated), springMisses: sum((r) => r.springMisses), springFalseHits: sum((r) => r.springFalseHits),
+    truncatedColumns: sum((r) => r.truncatedColumns), tableBytesMax: Math.max(0, ...rs.map((r) => r.tableBytesMax)),
+    tableColumnsShare: interior === 0 ? Number.NaN : sum((r) => r.tableColumns) / interior, crossColumnMeets: sum((r) => r.crossColumnMeets),
+    lavaRevealMaxS: Math.max(0, ...rs.map((r) => r.lavaHopMax)) * (REVEAL_TICKS_LAVA / SIM_TPS),
+  };
+}
+
 /** The parts of `measureCaveRegion` that read the grid (its own function, so the grid is released before the carver pass). */
 function measureGrid(
   view: RegionView, site: Site, params: Params, stride: number, water: C7C9Options['water'],
-): Omit<CaveRegionResult, 'carver' | 'water' | 'a2' | 'waterExamples' | 'a5' | 'a5Examples' | 'ms'> & { ms: Omit<CaveRegionResult['ms'], 'settle' | 'water'> } {
+): Omit<CaveRegionResult, 'carver' | 'water' | 'a2' | 'waterExamples' | 'a5' | 'a5Examples' | 'f4' | 'rssPeakMB' | 'ms'> & {
+  ms: Omit<CaveRegionResult['ms'], 'settle' | 'water' | 'replay' | 'f4'>;
+} {
   // The default group (the default and large_biomes profiles; C7-C9's "default" group), `cave_heavy`'s regions (C1, C2
   // and C9 recorded on it, SP6b spec §12.3) and the biome region (the biomes group's default-profile region, §12.2).
   const isDefault = site.group === 'default';
@@ -253,6 +529,93 @@ function measureGrid(
   };
 }
 
+const NEVER = (): boolean => false;
+/** A section's 4096 entries from a view's section (its slot, or its uniform value). */
+const fillSection = <T extends Uint16Array | Uint8Array>(dst: T, src: T | number): T => {
+  if (typeof src === 'number') dst.fill(src);
+  else dst.set(src);
+  return dst;
+};
+
+/**
+ * The reveal table D writes for (cx, cz) from its own 3 × 3 alone (F4's `isolated`, `DT1.settleIsolated`'s pattern;
+ * rulings P10): the nine columns' proto sets (sections, aux A, aux B) copied into a fresh plain store at Proto, D on the
+ * column there; a copy of its slot's words, or null with no slot.
+ */
+export function isolatedRevealTable(view: RegionView, ctx: GenContext, cx: number, cz: number): Uint32Array | null {
+  const store = createStore({ shared: false, maxBlockBytes: 64 << 20, maxByteBytes: 64 << 20 });
+  const blocks = new Uint16Array(4096);
+  const fluid = new Uint8Array(4096);
+  const cave = new Uint8Array(4096);
+  for (let z = cz - 1; z <= cz + 1; z++) {
+    for (let x = cx - 1; x <= cx + 1; x++) {
+      const v = view.store.proto(x, z);
+      if (v === null) throw new Error(`isolatedRevealTable: column (${x}, ${z}) has no proto set`);
+      const w = store.claimColumn(x, z, 0);
+      for (let sy = 0; sy < 24; sy++) {
+        w.setProto(sy, fillSection(blocks, v.sectionBlocks(sy)), fillSection(fluid, v.sectionFluid(sy)), fillSection(cave, v.sectionCave(sy)));
+      }
+      const a = v.aux();
+      if (a !== null) {
+        const dst = w.aux().worldSurfaceWG;
+        new Uint8Array(dst.buffer, dst.byteOffset, 4096).set(new Uint8Array(a.worldSurfaceWG.buffer, a.worldSurfaceWG.byteOffset, 4096));
+      }
+      const ab = v.auxB();
+      if (ab !== null) {
+        const dst = w.auxB().caveBiomeQ;
+        new Uint8Array(dst.buffer, dst.byteOffset, 4096).set(new Uint8Array(ab.caveBiomeQ.buffer, ab.caveBiomeQ.byteOffset, 4096));
+      }
+      w.commit(1);
+    }
+  }
+  if (!fillColumnD(store, ctx, cx, cz, NEVER)) throw new Error(`isolatedRevealTable: D of (${cx}, ${cz}) stopped`);
+  return store.final(cx, cz)!.revealTable()?.slice() ?? null;
+}
+
+/**
+ * F4's caves parts on the region's interior (SP7b spec §13.1, D23; Task 13; rulings P10): run last, after every part
+ * that reads the view, since the view reads a column's final set once it is Decorated. D (`fillColumnD`, the worker's
+ * GenContext of the site's seed and params: the two-phase settle and step 2b) on each interior column whose 3 × 3
+ * holds one of T's springs (`springs`; a column without one holds no flow of a spring, as the replay's springs are
+ * among them) on the region's store; each table holding entries against `isolatedRevealTable`; the predicate against
+ * T's springs (`springMatches`); then `f4RegionCounts` against the replay. The regions and their caches stay T-deep
+ * (D writes only the worker's attached store, after the dump).
+ */
+function measureF4(
+  view: RegionView, site: Site, params: Params, interior: WaterBox, springs: SpringList, replay: ReferenceReveal,
+  origins: ReadonlyMap<number, number>, bytes: Uint8Array,
+): F4RegionCounts {
+  const matches = springMatches(view, seedFromInput(site.seed), params, interior);
+  const springChunks = new Set<number>();
+  for (let i = 0; i < springs.n; i++) {
+    const [x, , z] = regionVoxelOf(view, springs.pos[i]!);
+    springChunks.add(referenceRevealColumn(view, x >> 4, z >> 4));
+  }
+  const ctx = genContextWith(site.seed, params);
+  const tables = new Map<number, Uint32Array>();
+  const isolated = new Map<number, Uint32Array | null>();
+  let decorated = 0;
+  for (let cz = interior.z0 >> 4; cz < interior.z1 >> 4; cz++) {
+    for (let cx = interior.x0 >> 4; cx < interior.x1 >> 4; cx++) {
+      let near = false;
+      for (let dz = -1; dz <= 1 && !near; dz++) for (let dx = -1; dx <= 1 && !near; dx++) near = springChunks.has(referenceRevealColumn(view, cx + dx, cz + dz));
+      if (!near) continue;
+      if (!fillColumnD(view.store, ctx, cx, cz, NEVER)) throw new Error(`measureF4: D of (${cx}, ${cz}) stopped`);
+      decorated++;
+      const t = view.store.final(cx, cz)!.revealTable();
+      if (t === null) continue;
+      const c = referenceRevealColumn(view, cx, cz);
+      tables.set(c, t.slice());
+      if ((t[0]! & 0x1ffff) !== 0) isolated.set(c, isolatedRevealTable(view, ctx, cx, cz));
+    }
+  }
+  return f4RegionCounts(view, {
+    interior, tables, isolated, replay, origins, matches, decorated,
+    settled: (k) => bytes[k]!,
+    final: (x, y, z) => view.store.final(x >> 4, z >> 4)!.fluid(x & 15, y, z & 15),
+  });
+}
+
 /**
  * One region's measurements (see the header) over `view`, which must carry the debug readings (`debugTags`, or a
  * DensityContext of the region's seed and params). `params` are the site's profile's, `stride` C7.switchWall's.
@@ -263,7 +626,8 @@ export function measureCaveRegion(view: RegionView, site: Site, params: Params, 
   const springs = regionSpringList(view, params);
   springsOfRegion(view, seedFromInput(site.seed), params, springs);
   const withOrigins: SettleOrigins = { springs, origins: new Map(), contacts: new Set() };
-  const settled = settleRegion(view, SETTLE_TILE_CHUNKS, withOrigins);
+  const reveal: SettleReveal = { springs: revealSpringList(view, springs), hops: new Map(), columns: new Map(), reach: new Map(), replayMs: 0, rssPeakMB: 0 };
+  const settled = settleRegion(view, SETTLE_TILE_CHUNKS, withOrigins, reveal);
   const bytes = settledBytes(view, settled);
   const t1 = performance.now();
   const water = interior === null
@@ -303,9 +667,12 @@ export function measureCaveRegion(view: RegionView, site: Site, params: Params, 
     }
   }
   const t3 = performance.now();
+  // F4 last (rulings P10): D turns the view's columns to their final sets.
+  const f4 = interior === null ? null : measureF4(view, site, params, interior, springs, reveal, withOrigins.origins, bytes.fl);
+  const t4 = performance.now();
   return {
-    ...measured, carver, water: counts, a2, waterExamples: waterEx, a5, a5Examples: a5Ex,
-    ms: { ...measured.ms, settle: Math.round(t1 - t0), water: Math.round(t3 - t2) },
+    ...measured, carver, water: counts, a2, waterExamples: waterEx, a5, a5Examples: a5Ex, f4, rssPeakMB: reveal.rssPeakMB,
+    ms: { ...measured.ms, settle: Math.round(t1 - t0), water: Math.round(t3 - t2), replay: Math.round(reveal.replayMs), f4: Math.round(t4 - t3) },
   };
 }
 

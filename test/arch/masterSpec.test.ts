@@ -4587,4 +4587,27 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(spEntry('SP7c', 'SP7d')).toContain('**MVP line:** after SP7c the app is a complete explorer and editor with caves, entrances and real water');
     expect(spEntry('SP7b', 'SP7c')).not.toContain('MVP line');
   });
+
+  test('§6.4\'s F4 row with its caves parts, after F3, which THRESHOLDS holds max 0 activeFrom SP7b (SP7b spec §16 item 11)', () => {
+    const rows = text.split('\n');
+    const at = rows.findIndex((l) => l.startsWith('| F4 |'));
+    expect(at, 'no F4 row in §6.4').toBeGreaterThan(-1);
+    expect(rows[at - 1]!.startsWith('| F3 |'), 'F4 follows F3').toBe(true);
+    const cells = rows[at]!.split(' | ');
+    expect(cells[1]!.startsWith('the natural reveal (SP7b): over the caves regions\' interiors (the default, presets and biomes groups), D\'s reveal tables against the replay reference (`referenceReveal`, ')).toBe(true);
+    const parts = ['arrivalMismatch', 'standingAnimated', 'finalBytes', 'isolated', 'springMisses', 'springFalseHits', 'truncatedColumns'];
+    let from = 0;
+    for (const part of parts) {
+      const i = cells[1]!.indexOf(`\`${part}\``, from);
+      expect(i, `§6.4's F4 row does not name \`${part}\` after the previous part`).toBeGreaterThan(-1);
+      from = i;
+    }
+    expect(cells[1]).toContain('adjacent springs stay A5\'s `adjacentSprings`');
+    expect(cells[1]).toContain('recorded `tableBytesMax`, `tableColumnsShare`, `crossColumnMeets`, `lavaRevealMaxS` (amended by SP7b)');
+    expect(cells[2]).toBe('0 each |');
+    for (const part of parts) expect(THRESHOLDS.F4?.[part], `THRESHOLDS.F4.${part}`).toEqual({ max: 0, activeFrom: 'SP7b' });
+    expect(Object.keys(THRESHOLDS.F4 ?? {})).toEqual(parts);
+    const ids = readFileSync(fileURLToPath(new URL('../../src/core/ids.ts', import.meta.url)), 'utf8');
+    expect(ids).toContain("| 'F1' | 'F2' | 'F3' | 'F4'\n");
+  });
 });

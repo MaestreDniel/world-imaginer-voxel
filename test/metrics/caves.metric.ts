@@ -17,7 +17,7 @@ import {
   emptyLayerCounts, emptyWallResidues, EXAMPLE_IDS, floorFaceResidues, GRID_H, GRID_Y0, SP6B_EXAMPLE_IDS, verticalStepDetail, worstToBound,
   type C1C6Part, type C7C9Part, type CaveBottomParts, type CaveC7C9Counts, type CavePose, type CaveRegionCounts,
 } from '../harness/caveMetrics';
-import type { CaveRegionResult } from '../harness/caveRegionWorker';
+import { f4Parts, type CaveRegionResult } from '../harness/caveRegionWorker';
 import { CARVER_DEFAULTS, CARVER_MAXIMA } from '../harness/carverParams';
 import { BIOME_REGION, biomeTiles, caveGroupOf, caveSites, firstBiomeTile, measureCaveRegions, type CaveGroup, type Site } from '../harness/caveSites';
 import { caveZoneGrid, caveZoneParts, ZONE_CELLS, ZONE_DEPTHS, ZONE_LAGS, ZONE_ORIGIN, ZONE_STEP, type ZoneParts } from '../harness/caveZones';
@@ -84,6 +84,10 @@ import { THRESHOLDS } from '../thresholds';
  *   listed for the user's in-world review in the job's `.out/sp7a.examples.<group>.json` (`wallFronts`, §13.9, Task 47).
  * - the biomes group (SP7a Task 55b, §14's lever (2); rulings P53): B5's lake windows, moved from `region.metric.ts`
  *   (they read none of the group's regions; `.out/B5.lake.json`, at the end of this file).
+ * - every group (SP7b spec §13.1, D23; Task 13): F4's caves parts, D's reveal tables against the replay reference over
+ *   each region's interior (`caveRegionWorker.ts`' `measureF4`, last in the region's pass), gated max 0 from that
+ *   commit (`.out/F4.caves.json`, the sums over the run's regions, so each job gates its own group), and its recorded
+ *   figures per job in `.out/F4.recorded.<group>.json`.
  *
  * C7's construction parts (D26: hold by construction, gated from this commit, max 0):
  * - `carverReference`: over every region of the run's groups (the preset regions included), the voxels of the region
@@ -896,6 +900,55 @@ metricTest('A3', ['aquiferLavaAbove10'], async () => {
   expect(rs.length).toBeGreaterThan(0);
   return { aquiferLavaAbove10: waterParts(rs).aquiferLavaAbove10, regions: rs.length };
 }, 900_000);
+
+// ---------------------------------------------------------------- F4, the natural reveal (SP7b §13.1, D23; Task 13)
+
+/**
+ * F4's caves parts (SP7b spec §13.1, D23; Task 13), as built in `test/harness/caveRegionWorker.ts` (`measureF4`,
+ * `f4RegionCounts`, `f4Parts`): over the interiors of the run's regions, D's reveal tables (D run on the interior
+ * columns near a spring, last in each region's pass) against the replay reference (`refs.ts`' `referenceReveal`, phase 2
+ * of each settle tile's two-phase `referenceSettle`), every part max 0 from this commit: `arrivalMismatch`,
+ * `standingAnimated`, `finalBytes`, `isolated` (each table from its column's own 3 × 3 on a fresh store), the spring
+ * predicate's `springMisses` and `springFalseHits` against T's springs (adjacent springs excluded, `A5.adjacentSprings`)
+ * and `truncatedColumns`; the sums over the regions, so each job gates its own group (max 0 per region).
+ */
+metricTest('F4', ['arrivalMismatch', 'standingAnimated', 'finalBytes', 'isolated', 'springMisses', 'springFalseHits', 'truncatedColumns'], async () => {
+  const rs = (await measuredRegions()).filter((m) => m.f4 !== null).map((m) => m.f4!);
+  expect(rs.length).toBeGreaterThan(0);
+  const p = f4Parts(rs);
+  return {
+    arrivalMismatch: p.arrivalMismatch, standingAnimated: p.standingAnimated, finalBytes: p.finalBytes, isolated: p.isolated,
+    springMisses: p.springMisses, springFalseHits: p.springFalseHits, truncatedColumns: p.truncatedColumns, regions: rs.length,
+    listed: rs.reduce((a, r) => a + r.listed, 0), tSprings: rs.reduce((a, r) => a + r.tSprings, 0),
+  };
+}, 900_000, { outName: 'F4.caves' });
+
+/**
+ * F4's recorded figures (SP7b spec §13.1; Task 13), per job over its regions' interiors, in
+ * `.out/F4.recorded.<group>.json`: `tableBytesMax` (the largest slot use, 12 + 4·count), `tableColumnsShare` (the
+ * interior columns holding a slot over the interior columns), `crossColumnMeets` (replayed voxels two or more spring
+ * columns reach) and `lavaRevealMaxS` (the largest listed lava hop × 1.5 s; one above 180 s goes to the user, Point 4
+ * (a)); with each region's figures, its sample and the cost of its replay, D and isolated runs and its peak RSS.
+ */
+test('F4 recorded per job: tableBytesMax, tableColumnsShare, crossColumnMeets, lavaRevealMaxS', async () => {
+  const measured = await measuredRegions();
+  const jobs = [...new Set(measured.map((m) => jobOf(m.site)))];
+  mkdirSync(OUT_DIR, { recursive: true });
+  for (const job of jobs) {
+    const rs = measured.filter((m) => jobOf(m.site) === job && m.f4 !== null);
+    const p = f4Parts(rs.map((m) => m.f4!));
+    writeFileSync(join(OUT_DIR, `F4.recorded.${job}.json`), json({
+      id: 'F4', tier: process.env.METRICS_TIER ?? null, group: job,
+      values: { tableBytesMax: p.tableBytesMax, tableColumnsShare: p.tableColumnsShare, crossColumnMeets: p.crossColumnMeets, lavaRevealMaxS: p.lavaRevealMaxS },
+      parts: p,
+      regions: rs.map((m) => ({
+        label: m.site.label, ...f4Parts([m.f4!]), counts: m.f4,
+        ms: { settle: m.ms.settle, replay: m.ms.replay, f4: m.ms.f4 }, rssPeakMB: m.rssPeakMB,
+      })),
+    }));
+    expect(rs.length, `F4: the ${job} job's regions`).toBeGreaterThan(0);
+  }
+}, 900_000 * TIMEOUT_SCALE);
 
 // ---------------------------------------------------------------- A1-A5 at their bounds (SP7a §13.1; Task 31)
 
