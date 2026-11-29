@@ -1,4 +1,4 @@
-import { MESH_PASS_OPAQUE, MESH_PASS_TRANSLUCENT, ROW_INTS, type ColumnMeshPayload } from '../../mesh/column';
+import { MESH_PASS_OPAQUE, MESH_PASS_TRANSLUCENT, NO_REVEAL, ROW_INTS, type ColumnMeshPayload } from '../../mesh/column';
 import { packFluid, packSolid } from '../../mesh/packing';
 import { REGISTRY } from '../../world/blocks/index';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../world/blocks/kinds';
@@ -207,7 +207,7 @@ function column(seed: number, cx: number, cz: number): ColumnMeshPayload {
     v += 4 * p.quads;
     i += 6 * p.quads;
   });
-  return { cx, cz, versions: new Int32Array(18).fill(1), connectivity, position, data, index, rows, spheres };
+  return { cx, cz, versions: new Int32Array(18).fill(1), connectivity, position, data, index, rows, spheres, ...NO_REVEAL };
 }
 
 /** The stress scene's 489 column payloads; deterministic for a seed. */

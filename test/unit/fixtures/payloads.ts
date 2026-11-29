@@ -1,4 +1,4 @@
-import { payloadProblem, ROW_INTS, type ColumnMeshPayload } from '../../../src/mesh/column';
+import { NO_REVEAL, payloadProblem, ROW_INTS, type ColumnMeshPayload } from '../../../src/mesh/column';
 
 /** One row of a fake payload: section sy, pass, and its quad count (4 vertices and 6 indices per quad). */
 export interface FakeRow {
@@ -46,7 +46,7 @@ export function fakePayload(cx: number, cz: number, rows: Array<{ sy: number; pa
     i += 6 * row.quads;
   });
   const p: ColumnMeshPayload = {
-    cx, cz, versions: new Int32Array(18), connectivity: new Uint16Array(24), position, data, index, rows: table, spheres,
+    cx, cz, versions: new Int32Array(18), connectivity: new Uint16Array(24), position, data, index, rows: table, spheres, ...NO_REVEAL,
   };
   const problem = payloadProblem(p);
   if (problem !== null) throw new Error(`fakePayload(${cx}, ${cz}): ${problem}`);

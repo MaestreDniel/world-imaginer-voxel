@@ -2885,7 +2885,7 @@ describe('worldJobsOf (ruling P30, SP4b spec §3.13)', () => {
     terrain: (cx: number, cz: number, protoOnly?: boolean) => { calls.push(`terrain ${cx} ${cz} ${String(protoOnly)}`); return Promise.resolve(done(cx, cz, null)); },
     decorate: (cx: number, cz: number) => { calls.push(`decorate ${cx} ${cz}`); return Promise.resolve(done(cx, cz, null)); },
     light: (cx: number, cz: number) => { calls.push(`light ${cx} ${cz}`); return Promise.resolve(done(cx, cz, lightVersions)); },
-    meshColumn: (cx: number, cz: number, o?: { readonly edit: boolean }) => {
+    meshColumn: (cx: number, cz: number, o?: { readonly edit?: boolean; readonly revealDone?: number }) => {
       calls.push(o === undefined ? `meshColumn ${cx} ${cz}` : `meshColumn ${cx} ${cz} ${JSON.stringify(o)}`);
       return Promise.resolve({ payload, generation: 0 });
     },
@@ -2918,6 +2918,17 @@ describe('worldJobsOf (ruling P30, SP4b spec §3.13)', () => {
     const m = await worldJobsOf(pool).run('MESH', 4, 5, false, true);
     expect(m.payload).toBe(payload);
     expect(calls).toEqual(['meshColumn 4 5 {"edit":true}']);
+  });
+
+  test('with `revealDoneOf` (SP7b spec §4.1, D21), every MESH passes { edit, revealDone } with its value for the column; T, D and L are unchanged', async () => {
+    calls.length = 0;
+    const asked: string[] = [];
+    const jobs = worldJobsOf(pool, null, (cx, cz) => { asked.push(`${cx} ${cz}`); return cx === 4 ? 0x1EF : 3; });
+    expect((await jobs.run('MESH', 4, 5, false, false)).payload).toBe(payload);
+    expect((await jobs.run('MESH', 6, 5, false, true)).payload).toBe(payload);
+    await jobs.run('T', 1, 2, false, false);
+    expect(calls).toEqual(['meshColumn 4 5 {"edit":false,"revealDone":495}', 'meshColumn 6 5 {"edit":true,"revealDone":3}', 'terrain 1 2 false']);
+    expect(asked).toEqual(['4 5', '6 5']);
   });
 
   test('cancel is cancelWorld and liveWorkers the pool\'s', () => {

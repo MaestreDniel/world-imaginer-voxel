@@ -5,17 +5,20 @@
  * the trivial-section rule (§5.1), else the padded copy, `meshSolid`, `meshBoxes` (SP5a spec §1.3), `fluidDepths` and
  * `meshFluid` (ruling P24), SP6a's `meshXray` (the X-ray's pass 3, its spec §5.1) and `connectivity15` (§5.7). The job's
  * two levers (SP4b spec §3.13, D27): the nine views are fetched once per column, and a section `fluidDepths` finds dry
- * skips `meshFluid`.
+ * skips `meshFluid`. SP7b (spec §4.1, D21): for the spring offsets a MESH request's `revealDone` leaves not done, the
+ * voxels the nine reveal tables list carry reveal keys into `meshFluid`, and the payload lists their quads.
  */
+import { MIN_Y, REVEAL_ALWAYS as ALWAYS_KEY, REVEAL_HEADER_WORDS } from '../core/constants';
+import { revealEntryHop, revealEntryIndex, revealEntryOffset } from '../core/revealEntry';
 import { AIR, BEDROCK, FULL_FACES, PASS } from '../world/blocks/index';
 import { hasFluid } from '../world/blocks/fluid';
 import { ALL_FACES, PASS_OPAQUE } from '../world/blocks/kinds';
 import type { ColumnView, NeighborhoodReader } from '../world/store/api';
-import { copyPaddedSection, createPaddedSection, type PaddedSection } from '../world/store/padded';
+import { copyPaddedSection, createPaddedSection, PAD_VOXELS, padIndex, type PaddedSection } from '../world/store/padded';
 import { meshBoxes } from './boxes';
 import { createMeshBuilder, type MeshBuilder, type MeshPass, type MeshView } from './builder';
 import { connectivity15 } from './connectivity';
-import { fluidDepths, meshFluid } from './fluid';
+import { createRevealQuadList, fluidDepths, meshFluid, type RevealQuadList, type RevealSection } from './fluid';
 import { DEFAULT_MESH_TABLES, meshSolid, type MeshOptions } from './greedy';
 import { meshXray } from './xray';
 
@@ -36,6 +39,18 @@ const FLUID_DEPTHS = fluidDepths;
 const CONNECTIVITY = connectivity15;
 const NEW_PADDED = createPaddedSection;
 const NEW_BUILDER = createMeshBuilder;
+const NEW_LIST = createRevealQuadList;
+const PAD_INDEX = padIndex;
+const ENTRY_INDEX = revealEntryIndex;
+const ENTRY_HOP = revealEntryHop;
+const ENTRY_OFFSET = revealEntryOffset;
+const ALWAYS = ALWAYS_KEY;
+const HEADER = REVEAL_HEADER_WORDS;
+
+const PADDED_VOXELS = PAD_VOXELS;
+
+/** The reveal keys' u16 sentinels (SP7b spec §4.1; defined in `core/constants.ts`, rulings P22). */
+export { REVEAL_ALWAYS, REVEAL_NEVER } from '../core/constants';
 
 /** The passes of a row (SP4a spec §5.2), and the X-ray's cave walls and surface film (SP6a spec §5.1, D23). */
 export const MESH_PASS_OPAQUE = 0;
@@ -66,7 +81,38 @@ export interface ColumnMeshPayload {
   readonly rows: Int32Array;
   /** Four per row: the bounding sphere x, y, z, r in section-local blocks. */
   readonly spheres: Float32Array;
+  /**
+   * The listed quads (SP7b spec §4.1, D21), two u32 each: `row << 16 | quad` (quad q of the row, its six indices at the
+   * row's `indexStart + 6q`), then `show << 16 | hide`, each a u16 reveal key (offset << 12) | hop, `REVEAL_ALWAYS` as
+   * show, `REVEAL_NEVER` as hide. Grouped by row in row order, each row's entries sorted by show key (offset, then hop;
+   * `REVEAL_ALWAYS` last), ties in emit order.
+   */
+  readonly reveal: Uint32Array;
+  /**
+   * Per row, its listed quads' positions within the row's group of `reveal` (0 … m − 1), sorted by hide key (offset,
+   * then hop; `REVEAL_NEVER` last), ties by position: entry k of the group holds the position of the k-th hide.
+   */
+  readonly revealOrder: Uint16Array;
+  /** The centre column's table entries of the not-done offsets, sorted by index (the readers' masks, spec §7). */
+  readonly revealVoxels: Uint32Array;
+  /** 18 (or 0, below): per offset 0 … 8, the largest water hop listed, then the largest lava hop listed. */
+  readonly revealMax: Uint16Array;
+  /** 2 (or 0): the centre column's table's link mask, its header words 1-2 (0, 0 without a table). */
+  readonly revealLinks: Uint32Array;
 }
+
+/**
+ * The reveal fields of a payload that lists nothing (every offset done, or no listed voxel; rulings P23: `revealMax` and
+ * `revealLinks` are empty exactly when `reveal` and `revealVoxels` are): payload literals spread it.
+ */
+export const NO_REVEAL = Object.freeze({
+  reveal: new Uint32Array(0), revealOrder: new Uint16Array(0), revealVoxels: new Uint32Array(0), revealMax: new Uint16Array(0),
+  revealLinks: new Uint32Array(0),
+});
+
+/** `revealMax`'s and `revealLinks`' lengths when the payload lists anything. */
+const REVEAL_MAX_VALUES = 18;
+const REVEAL_LINK_WORDS = 2;
 
 /** Null when the payload's buffers are consistent, otherwise the first problem found. */
 export function payloadProblem(p: ColumnMeshPayload): string | null {
@@ -94,6 +140,48 @@ export function payloadProblem(p: ColumnMeshPayload): string | null {
     }
     for (let i = indexStart; i < indexStart + indexCount; i++) {
       if (p.index[i]! >= vertexCount) return `row ${r}: index ${p.index[i]} at ${i} is not below the row's vertexCount ${vertexCount}`;
+    }
+  }
+  return revealProblem(p, rowCount);
+}
+
+/**
+ * The reveal fields' problem (SP7b spec §4.1; rulings P23), or null: two values per listed quad and one `revealOrder`
+ * entry each; `revealMax` 18 and `revealLinks` 2 values, or both empty exactly when `reveal` and `revealVoxels` are; each
+ * listed row below the row count and its quad below the row's indexCount / 6; rows non-decreasing, each row's show
+ * keys sorted; each row's `revealOrder` a permutation of its group's positions.
+ */
+function revealProblem(p: ColumnMeshPayload, rowCount: number): string | null {
+  const r = p.reveal;
+  if (r.length % 2 !== 0) return `reveal has ${r.length} values, not two per listed quad`;
+  const n = r.length / 2;
+  if (p.revealOrder.length !== n) return `revealOrder has ${p.revealOrder.length} values, expected one per listed quad (${n})`;
+  const empty = n === 0 && p.revealVoxels.length === 0;
+  if (p.revealMax.length !== (empty ? 0 : REVEAL_MAX_VALUES)) return `revealMax has ${p.revealMax.length} values, expected ${empty ? 0 : REVEAL_MAX_VALUES}`;
+  if (p.revealLinks.length !== (empty ? 0 : REVEAL_LINK_WORDS)) return `revealLinks has ${p.revealLinks.length} values, expected ${empty ? 0 : REVEAL_LINK_WORDS}`;
+  let start = 0;
+  for (let k = 0; k <= n; k++) {
+    const row = k < n ? r[2 * k]! >>> 16 : rowCount;
+    const prev = k > start ? r[2 * (k - 1)]! >>> 16 : -1;
+    if (k > start && row !== prev) {
+      // The group [start, k) of row `prev` ends: its hide order must be a permutation of 0 … m − 1.
+      if (row < prev) return `reveal entry ${k}: row ${row} after row ${prev}`;
+      const m = k - start;
+      const seen = new Uint8Array(m);
+      for (let j = start; j < k; j++) {
+        const at = p.revealOrder[j]!;
+        if (at >= m || seen[at] === 1) return `revealOrder of row ${prev} is not a permutation of its ${m} listed quads (entry ${j}: ${at})`;
+        seen[at] = 1;
+      }
+      start = k;
+    }
+    if (k === n) break;
+    if (row >= rowCount) return `reveal entry ${k}: row ${row} is not below the ${rowCount} rows`;
+    const quad = r[2 * k]! & 0xffff;
+    const quads = p.rows[row * ROW_INTS + 5]! / 6;
+    if (quad >= quads) return `reveal entry ${k}: quad ${quad} is past row ${row}'s ${quads} quads`;
+    if (k > start && r[2 * k + 1]! >>> 16 < r[2 * k - 1]! >>> 16) {
+      return `reveal entry ${k}: show key ${r[2 * k + 1]! >>> 16} of row ${row} below the previous ${r[2 * k - 1]! >>> 16}`;
     }
   }
   return null;
@@ -127,8 +215,20 @@ export interface ColumnBuffers {
 }
 
 /**
+ * The column's listed quads so far (SP7b spec §4.1), reused across columns and grown by doubling: per quad its row, its
+ * index in the row and its show and hide keys, rows in row order (each section's quads join as its rows are appended).
+ */
+interface ListedQuads {
+  n: number;
+  row: Uint8Array;
+  quad: Uint32Array;
+  show: Uint16Array;
+  hide: Uint16Array;
+}
+
+/**
  * The mesh job's worker-local scratch (allocated once per worker, reused for every column): the padded view, the
- * builder, `fluidDepths`' output (ruling P24) and the column buffers.
+ * builder, `fluidDepths`' output (ruling P24), the column buffers, and SP7b's reveal scratch (spec §4.1).
  */
 export interface MeshScratch {
   readonly padded: PaddedSection;
@@ -136,13 +236,26 @@ export interface MeshScratch {
   /** The water depth of the section being meshed: 4096, section-local `y·256 + z·16 + x` (`fluidDepths`). */
   readonly depth: Uint8Array;
   readonly column: ColumnBuffers;
+  /** The section's reveal keys: 18³ padded (`padIndex`), (offset << 12) | hop in the centre column's frame, else `REVEAL_ALWAYS`. */
+  readonly revealKeys: Uint16Array;
+  /** `meshFluid`'s reveal input over `revealKeys` and the section's quad list. */
+  readonly reveal: RevealSection;
+  /** The column's listed quads by row. */
+  readonly listed: ListedQuads;
+  /** The nine views' reveal tables, index (dx + 1) + 3·(dz + 1), null where a column holds none. */
+  readonly tables: (Uint32Array | null)[];
 }
 
 export function createMeshScratch(): MeshScratch {
+  const revealKeys = new Uint16Array(PADDED_VOXELS);
   return {
     padded: NEW_PADDED(),
     builder: NEW_BUILDER(),
     depth: new Uint8Array(4096),
+    revealKeys,
+    reveal: { keys: revealKeys, list: NEW_LIST() },
+    listed: { n: 0, row: new Uint8Array(256), quad: new Uint32Array(256), show: new Uint16Array(256), hide: new Uint16Array(256) },
+    tables: new Array<Uint32Array | null>(9).fill(null),
     column: {
       position: new Uint8Array(4 * INITIAL_VERTICES),
       data: new Uint32Array(INITIAL_VERTICES),
@@ -295,6 +408,188 @@ function finalsOnce(nb: NeighborhoodReader): NeighborhoodReader {
   };
 }
 
+/** Every spring offset of the 3 × 3 done: the mask where no reveal manager exists (SP7b spec §4.1). */
+const ALL_DONE = 0x1FF;
+/** The column's lowest world y, and its voxels per y (a table entry's index is (y − Y_MIN)·256 + z·16 + x). */
+const Y_MIN = MIN_Y;
+const PER_Y = 256;
+
+/**
+ * Reads the nine views' reveal tables into `s.tables` (SP7b spec §3.5: the centre's for its own voxels, the
+ * neighbours' for the padded border) and returns whether any holds an entry.
+ */
+function readTables(once: NeighborhoodReader, s: MeshScratch): boolean {
+  let any = false;
+  for (let k = 0; k < 9; k++) {
+    const v = once.final((k % 3) - 1, ((k / 3) | 0) - 1);
+    const t = v === null ? null : v.revealTable();
+    s.tables[k] = t !== null && t.length > HEADER ? t : null;
+    if (s.tables[k] !== null) any = true;
+  }
+  return any;
+}
+
+/** The first entry of `t` (a table, entries sorted by index from word 3) whose column voxel index is at least `index`. */
+function firstEntryAt(t: Uint32Array, index: number): number {
+  let lo = HEADER;
+  let hi = t.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (ENTRY_INDEX(t[mid]!) < index) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Fills `s.revealKeys` for section `sy` (SP7b spec §4.1): every voxel of the padded box (x, z −1 … 16, y −1 … 16 of the
+ * section) that a table of the 3 × 3 lists for a spring offset not done in `revealDone` gets (offset << 12) | hop, its
+ * offset in the centre column's frame (a neighbour's (dxn, dzn) seen from (cx + ndx, cz + ndz) is (dxn + ndx,
+ * dzn + ndz), always in −1 … 1 within the pad); every other voxel `REVEAL_ALWAYS`. Returns whether any voxel is keyed
+ * (the keys are written only then).
+ */
+function fillRevealKeys(s: MeshScratch, sy: number, revealDone: number): boolean {
+  const keys = s.revealKeys;
+  const y0 = Y_MIN + 16 * sy;
+  // The padded box's entries lie between the first index at y0 − 1 and the last at y0 + 16.
+  const last = (y0 + 16 - Y_MIN) * PER_Y + PER_Y - 1;
+  let any = false;
+  for (let k = 0; k < 9; k++) {
+    const t = s.tables[k] ?? null;
+    if (t === null) continue;
+    const ndx = (k % 3) - 1;
+    const ndz = ((k / 3) | 0) - 1;
+    for (let i = firstEntryAt(t, (y0 - 1 - Y_MIN) * PER_Y); i < t.length; i++) {
+      const e = t[i]!;
+      const index = ENTRY_INDEX(e);
+      if (index > last) break;
+      const px = (index & 15) + 16 * ndx;
+      const pz = ((index >> 4) & 15) + 16 * ndz;
+      if (px < -1 || px > 16 || pz < -1 || pz > 16) continue;
+      const o = ENTRY_OFFSET(e);
+      const odx = (o % 3) - 1 + ndx;
+      const odz = ((o / 3) | 0) - 1 + ndz;
+      if (odx < -1 || odx > 1 || odz < -1 || odz > 1) continue;
+      const ko = odx + 1 + 3 * (odz + 1);
+      if ((revealDone >> ko & 1) !== 0) continue;
+      if (!any) {
+        keys.fill(ALWAYS);
+        any = true;
+      }
+      keys[PAD_INDEX(px, (index >> 8) + Y_MIN - y0, pz)] = (ko << 12) | ENTRY_HOP(e);
+    }
+  }
+  return any;
+}
+
+/** Room for `n` more listed quads, doubling the column's list as needed. */
+function reserveListed(l: ListedQuads, n: number): void {
+  if (l.n + n <= l.row.length) return;
+  let cap = l.row.length;
+  while (l.n + n > cap) cap *= 2;
+  const row = new Uint8Array(cap);
+  const quad = new Uint32Array(cap);
+  const show = new Uint16Array(cap);
+  const hide = new Uint16Array(cap);
+  row.set(l.row.subarray(0, l.n));
+  quad.set(l.quad.subarray(0, l.n));
+  show.set(l.show.subarray(0, l.n));
+  hide.set(l.hide.subarray(0, l.n));
+  l.row = row;
+  l.quad = quad;
+  l.show = show;
+  l.hide = hide;
+}
+
+/** Appends the section list's quads of `pass` to the column's listed quads as row `row`, in emit order. */
+function listRow(l: ListedQuads, list: RevealQuadList, pass: MeshPass, row: number): void {
+  reserveListed(l, list.n);
+  for (let i = 0; i < list.n; i++) {
+    if (list.pass[i] !== pass) continue;
+    const n = l.n;
+    l.row[n] = row;
+    l.quad[n] = list.quad[i]!;
+    l.show[n] = list.show[i]!;
+    l.hide[n] = list.hide[i]!;
+    l.n = n + 1;
+  }
+}
+
+/** The payload's five reveal arrays (SP7b spec §4.1), fresh and exact (ruling P27). */
+interface RevealArrays {
+  readonly reveal: Uint32Array;
+  readonly revealOrder: Uint16Array;
+  readonly revealVoxels: Uint32Array;
+  readonly revealMax: Uint16Array;
+  readonly revealLinks: Uint32Array;
+}
+
+/** Five fresh empty reveal arrays: a payload that lists nothing. */
+const noReveal = (): RevealArrays => ({
+  reveal: new Uint32Array(0), revealOrder: new Uint16Array(0), revealVoxels: new Uint32Array(0), revealMax: new Uint16Array(0),
+  revealLinks: new Uint32Array(0),
+});
+
+/** Raises `revealMax`'s entry for `key`'s offset and type (`lava` 0 water, 1 lava) to its hop; `REVEAL_ALWAYS` (or `NEVER`) raises nothing. */
+function maxHop(revealMax: Uint16Array, key: number, lava: number): void {
+  if (key === ALWAYS) return;
+  const at = 2 * (key >>> 12) + lava;
+  if ((key & 0xfff) > revealMax[at]!) revealMax[at] = key & 0xfff;
+}
+
+/** 2^24: an emit position below it sorts beneath a key in one float64 (rows × show keys × positions < 2^53). */
+const POSITIONS = 16777216;
+
+/**
+ * The payload's reveal arrays from the column's listed quads and the centre table (`s.tables[4]`): `reveal` by row,
+ * each row's entries stably sorted by show key; `revealOrder` per row by hide key; `revealVoxels` the centre's entries
+ * of the not-done offsets; `revealMax` per offset the largest water (pass 2) and lava (pass 0) hop among the listed show
+ * and hide keys; `revealLinks` the centre table's words 1-2. All empty when nothing is listed (rulings P23).
+ */
+function revealArrays(s: MeshScratch, revealDone: number, rows: Int32Array): RevealArrays {
+  const l = s.listed;
+  const centre = s.tables[4] ?? null;
+  let voxels = 0;
+  if (centre !== null) for (let i = HEADER; i < centre.length; i++) if ((revealDone >> ENTRY_OFFSET(centre[i]!) & 1) === 0) voxels++;
+  const n = l.n;
+  if (n === 0 && voxels === 0) return noReveal();
+  const revealVoxels = new Uint32Array(voxels);
+  if (centre !== null) {
+    for (let i = HEADER, j = 0; i < centre.length; i++) if ((revealDone >> ENTRY_OFFSET(centre[i]!) & 1) === 0) revealVoxels[j++] = centre[i]!;
+  }
+  // Stable by (row, show): the emit position breaks ties.
+  const order = new Float64Array(n);
+  for (let i = 0; i < n; i++) order[i] = (l.row[i]! * 65536 + l.show[i]!) * POSITIONS + i;
+  order.sort();
+  const reveal = new Uint32Array(2 * n);
+  const revealMax = new Uint16Array(REVEAL_MAX_VALUES);
+  for (let k = 0; k < n; k++) {
+    const i = order[k]! % POSITIONS;
+    const show = l.show[i]!;
+    const hide = l.hide[i]!;
+    reveal[2 * k] = (l.row[i]! << 16 | l.quad[i]!) >>> 0;
+    reveal[2 * k + 1] = (show << 16 | hide) >>> 0;
+    // Water rows are the translucent pass, lava's the opaque one.
+    const lava = rows[l.row[i]! * ROW_INTS + 1] === MESH_PASS_OPAQUE ? 1 : 0;
+    maxHop(revealMax, show, lava);
+    maxHop(revealMax, hide, lava);
+  }
+  // Per row, the group's positions by (hide, position): one u32 each, hide << 16 | position.
+  const revealOrder = new Uint16Array(n);
+  const byHide = new Uint32Array(n);
+  for (let a = 0; a < n;) {
+    const row = reveal[2 * a]! >>> 16;
+    let b = a;
+    while (b < n && reveal[2 * b]! >>> 16 === row) b++;
+    for (let k = a; k < b; k++) byHide[k] = ((reveal[2 * k + 1]! & 0xffff) << 16 | (k - a)) >>> 0;
+    byHide.subarray(a, b).sort();
+    for (let k = a; k < b; k++) revealOrder[k] = byHide[k]! & 0xffff;
+    a = b;
+  }
+  const revealLinks = centre === null ? new Uint32Array(REVEAL_LINK_WORDS) : centre.slice(1, 1 + REVEAL_LINK_WORDS);
+  return { reveal, revealOrder, revealVoxels, revealMax, revealLinks };
+}
+
 /**
  * The mesh payload of the centre column of `nb` (SP4a spec §5.8), whose 3 × 3 holds final sets (the job checks they are
  * Published). `versions` is read first, before any copy. Per section: a trivial one (`isTrivial`) gets connectivity
@@ -305,8 +600,14 @@ function finalsOnce(nb: NeighborhoodReader): NeighborhoodReader {
  * call, and the job transfers each buffer. The nine views are fetched once, after `versions` (SP4b spec §3.13, D27):
  * `nb.final` runs at most 9 times. A dry section's `meshFluid` would add nothing, so skipping it leaves the payload
  * byte-identical.
+ *
+ * `revealDone` (SP7b spec §4.1, D21; default all done, 0x1FF): bit (dx + 1) + 3·(dz + 1) set when the spring column
+ * (cx + dx, cz + dz) is done. For the others, the voxels the nine views' reveal tables list (an absent table lists
+ * nothing) carry reveal keys into `meshFluid` (`fillRevealKeys`), so their quads merge apart and are listed, each mapped
+ * to its row as the row is appended; the payload's reveal arrays follow (`revealArrays`). With every listed offset done
+ * no section is keyed: the payload is byte-identical to the one without tables and its reveal arrays are empty.
  */
-export function meshColumnPayload(nb: NeighborhoodReader, s: MeshScratch, o: MeshOptions): ColumnMeshPayload {
+export function meshColumnPayload(nb: NeighborhoodReader, s: MeshScratch, o: MeshOptions, revealDone = ALL_DONE): ColumnMeshPayload {
   const versions = nb.versions();
   const once = finalsOnce(nb);
   const connectivity = new Uint16Array(SECTIONS);
@@ -314,6 +615,9 @@ export function meshColumnPayload(nb: NeighborhoodReader, s: MeshScratch, o: Mes
   c.vertices = 0;
   c.indices = 0;
   c.rowCount = 0;
+  const keyed = (revealDone & ALL_DONE) !== ALL_DONE && readTables(once, s);
+  const list = s.reveal.list;
+  s.listed.n = 0;
   for (let sy = 0; sy < SECTIONS; sy++) {
     const t = isTrivial(once, sy);
     if (t !== 0) {
@@ -324,14 +628,19 @@ export function meshColumnPayload(nb: NeighborhoodReader, s: MeshScratch, o: Mes
     s.builder.reset();
     MESH_SOLID(s.padded, o, s.builder);
     MESH_BOXES(s.padded, o, s.builder);
-    if (FLUID_DEPTHS(once, sy, s.depth)) MESH_FLUID(s.padded, s.depth, s.builder, TABLES, o.fluidKeyMask ?? 0);
+    const reveal = keyed && fillRevealKeys(s, sy, revealDone) ? s.reveal : null;
+    list.n = 0;
+    if (FLUID_DEPTHS(once, sy, s.depth)) MESH_FLUID(s.padded, s.depth, s.builder, TABLES, o.fluidKeyMask ?? 0, reveal);
     MESH_XRAY(s.padded, s.builder);
     connectivity[sy] = CONNECTIVITY(s.padded);
     for (const pass of PASSES) {
       const v = s.builder.view(pass);
-      if (v.indices > 0) appendRow(c, sy, pass, v);
+      if (v.indices === 0) continue;
+      appendRow(c, sy, pass, v);
+      if (list.n > 0) listRow(s.listed, list, pass, c.rowCount - 1);
     }
   }
+  const rows = c.rows.slice(0, ROW_INTS * c.rowCount);
   return {
     cx: nb.cx,
     cz: nb.cz,
@@ -340,7 +649,8 @@ export function meshColumnPayload(nb: NeighborhoodReader, s: MeshScratch, o: Mes
     position: c.position.slice(0, 4 * c.vertices),
     data: c.data.slice(0, c.vertices),
     index: c.index.slice(0, c.indices),
-    rows: c.rows.slice(0, ROW_INTS * c.rowCount),
+    rows,
     spheres: c.spheres.slice(0, 4 * c.rowCount),
+    ...(keyed ? revealArrays(s, revealDone, rows) : noReveal()),
   };
 }

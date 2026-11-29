@@ -28,6 +28,8 @@ export interface MeshBuilder {
    * and (0, 2, 3), or with `flip` (1, 2, 3) and (1, 3, 0), so the split runs along v1-v3.
    */
   quad(pass: MeshPass, corners: ArrayLike<number>, data: ArrayLike<number>, flip: boolean): void;
+  /** The quads `pass` holds so far (its index count / 6): the index in its row of the next quad `quad` appends. */
+  quads(pass: MeshPass): number;
   /** The pass's buffers so far (subarray views; valid until the next `quad` or `reset`). */
   view(pass: MeshPass): MeshView;
 }
@@ -110,6 +112,9 @@ export function createMeshBuilder(): MeshBuilder {
       }
       p.vertices = v + 4;
       p.indices = i + 6;
+    },
+    quads(pass: MeshPass): number {
+      return passes[pass]!.indices / 6;
     },
     view(pass: MeshPass): MeshView {
       const p = passes[pass]!;

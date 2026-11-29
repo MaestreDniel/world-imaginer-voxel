@@ -4,6 +4,7 @@ import {
   MESH_PASS_OPAQUE,
   MESH_PASS_TRANSLUCENT,
   MESH_PASS_XRAY,
+  NO_REVEAL,
   payloadProblem,
   ROW_INTS,
   type ColumnMeshPayload,
@@ -27,6 +28,7 @@ function valid(): Mutable<ColumnMeshPayload> {
     index: new Uint32Array([...quad, ...quad.map((i) => i + 4), ...quad]),
     rows: new Int32Array([4, MESH_PASS_OPAQUE, 0, 8, 0, 12, 5, MESH_PASS_TRANSLUCENT, 8, 4, 12, 6]),
     spheres: new Float32Array([8, 8, 8, 13.9, 8, 15, 8, 11.4]),
+    ...NO_REVEAL,
   };
 }
 

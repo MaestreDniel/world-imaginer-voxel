@@ -41,7 +41,7 @@ const DIR = 'test/unit';
  *
  * SP7b (its spec §14): every new unit test file joins `heavy-a` (the most room, vitest 217-269 s), never `rest` or
  * `liveness`: Task 7's `fileCost` first, Task 9's `revealSprings`, Task 11's `revealArrival`, Task 12's `revealTable`,
- * Task 13's `refsReveal`.
+ * Task 13's `refsReveal`, Task 14's `meshReveal`.
  *
  * SP7b Task 8's lever 8c (its spec §2; rulings P4: placed by measured time, not by §14's rule for new files): in Task
  * 8's runs 46267218662 #1-#3 `unit (liveness)` ran 5:41, 5:45 and 4:32, bound by `livenessSp7a` alone (323, 329 and
@@ -57,7 +57,7 @@ const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
   'heavy-a': named('surfaceFuzz', 'floatingRules', 'fieldSlice', 'relight', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity',
     'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost',
-    'revealSprings', 'revealArrival', 'revealTable', 'refsReveal'),
+    'revealSprings', 'revealArrival', 'revealTable', 'refsReveal', 'meshReveal'),
   'heavy-b': named('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode'),
   liveness: named('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aWater',

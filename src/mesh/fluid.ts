@@ -46,7 +46,7 @@
  * through the lightmap. The face tables, the corner light, the merge loop and the corner positions are
  * `mesh/faces.ts`'s, shared with `mesh/greedy.ts`.
  */
-import { CORNER_DRY, CORNER_FULL, CORNER_SOLID } from '../core/constants';
+import { CORNER_DRY, CORNER_FULL, CORNER_SOLID, REVEAL_ALWAYS, REVEAL_NEVER } from '../core/constants';
 import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidType, hasFluid } from '../world/blocks/fluid';
 import { cornerDrop, cornerHeight, isPassable, splitV0V2, surfaceHeight } from '../world/blocks/fluidRules';
 import { ALL_FACES, PASS_OPAQUE } from '../world/blocks/kinds';
@@ -88,6 +88,8 @@ const MERGE_SLICE = mergeSlice;
 const QUAD_CORNERS = quadCorners;
 const TABLES = DEFAULT_MESH_TABLES;
 const LAYOUT = PACK_LAYOUT;
+const ALWAYS = REVEAL_ALWAYS;
+const NEVER = REVEAL_NEVER;
 
 const FLUID = LAYOUT.fluid;
 const FACE_SHIFT = FLUID.face.offset;
@@ -137,6 +139,46 @@ const KA_PRESENT = 0x80000000;
 export const FLUID_KEY_DEPTH = 1;
 export const FLUID_KEY_DROP = 2;
 export const FLUID_KEY_LIGHT = 4;
+
+/**
+ * The quads a reveal mesh lists (SP7b spec §4.1, D21), in emit order: per quad its pass, its index in that pass (the
+ * builder's `quads(pass)` before it, so lava's count the terrain quads ahead of it in the opaque pass), its show key and
+ * its hide key (u16 (offset << 12) | hop, `REVEAL_ALWAYS` / `REVEAL_NEVER`); `n` entries used, the arrays grown by
+ * doubling.
+ */
+export interface RevealQuadList { n: number; pass: Uint8Array; quad: Uint32Array; show: Uint16Array; hide: Uint16Array }
+
+/**
+ * A section's reveal input to `meshFluid` (SP7b spec §4.1): `keys`, per padded voxel (18³, `padIndex`), its reveal key
+ * (offset << 12) | hop for a voxel listed for a not-done spring offset, else `REVEAL_ALWAYS`; `list`, where the quads of
+ * keyed voxels are listed.
+ */
+export interface RevealSection { readonly keys: Uint16Array; readonly list: RevealQuadList }
+
+/** An empty `RevealQuadList` with room for `capacity` quads before its first growth. */
+export function createRevealQuadList(capacity = 256): RevealQuadList {
+  return { n: 0, pass: new Uint8Array(capacity), quad: new Uint32Array(capacity), show: new Uint16Array(capacity), hide: new Uint16Array(capacity) };
+}
+
+/** Doubles a list's capacity, keeping its entries. */
+function growList(l: RevealQuadList): void {
+  const n = 2 * Math.max(1, l.pass.length);
+  const pass = new Uint8Array(n);
+  const quad = new Uint32Array(n);
+  const show = new Uint16Array(n);
+  const hide = new Uint16Array(n);
+  pass.set(l.pass);
+  quad.set(l.quad);
+  show.set(l.show);
+  hide.set(l.hide);
+  l.pass = pass;
+  l.quad = quad;
+  l.show = show;
+  l.hide = hide;
+}
+
+/** The current call's reveal list (null without a `RevealSection`), which `emit` and `emitStrip` list through. */
+let LIST: RevealQuadList | null = null;
 
 /** The slice masks (index v·16 + u), reused by every call (the mesher runs one section at a time). */
 const MASK_A = new Uint32Array(256);
@@ -251,9 +293,19 @@ function topCornerDrops(blocks: Uint16Array, fluid: Uint8Array): void {
  * values, section-local `y·256 + z·16 + x` (`fluidDepths`; water's only); the padded view is used for face
  * visibility, light and the top corners' heights. `keyMask` (test-only, `FLUID_KEY_*`, default 0) drops those parts
  * from the merged faces' keys (header).
+ *
+ * With `reveal` (SP7b spec §4.1, D21), a fluid voxel whose key is not `REVEAL_ALWAYS` carries it in merge key C (water's
+ * `kc` bits 13 and up as key + 1, lava's `kc` as key + 1, where a static quad's is 0; `fluidWords` reads only water's
+ * bits 0-12, so no key bit reaches a vertex): its quads never merge with a static quad or another arrival, and every
+ * quad whose key C carries a key, its strips included, is listed in `reveal.list` with show = the key and hide =
+ * `REVEAL_NEVER`. Without it (null, the default) every voxel is static and the output is unchanged.
  */
-export function meshFluid(p: PaddedSection, depth: Uint8Array, b: MeshBuilder, t: MeshTables = TABLES, keyMask = 0): void {
+export function meshFluid(
+  p: PaddedSection, depth: Uint8Array, b: MeshBuilder, t: MeshTables = TABLES, keyMask = 0, reveal: RevealSection | null = null,
+): void {
   const { blocks, light, fluid } = p;
+  const keys = reveal === null ? null : reveal.keys;
+  LIST = reveal === null ? null : reveal.list;
   const pass = t.pass;
   const full = t.fullFaces;
   const tint = t.tint;
@@ -312,7 +364,10 @@ export function meshFluid(p: PaddedSection, depth: Uint8Array, b: MeshBuilder, t
           const kind = lava ? KA_LAVA : 0;
           const drops = DROPS[li]!;
           const s = blocks[v]!;
-          const kc = lava ? 0 : s | tint[s]! << 10;
+          // A keyed voxel's reveal key rides key C as key + 1 (bits 13 up for water, the whole key for lava), so a static
+          // quad's key C is today's.
+          const rk = keys === null ? ALWAYS : keys[v]!;
+          const kc = rk === ALWAYS ? (lava ? 0 : s | tint[s]! << 10) : lava ? rk + 1 : s | tint[s]! << 10 | (rk + 1) << 13;
           // A side toward the same fluid, or water's toward lava, is a strip, drawn only where the neighbour's shared
           // corners are lower; lava's side toward water is an ordinary side, from its bottom to its corners.
           if (f < FACE_UP && (nt === ft || (nt === LAVA && !lava))) {
@@ -356,7 +411,9 @@ function emit(f: number, d: number, i: number, j: number, w: number, h: number, 
   const flip = f === FACE_UP && !SPLIT_V0V2(
     9 - (ka >>> KA_DROP & 15), 9 - (ka >>> (KA_DROP + 4) & 15), 9 - (ka >>> (KA_DROP + 8) & 15), 9 - (ka >>> (KA_DROP + 12) & 15),
   );
-  b.quad(fluidWords(f, ka, kb, kc), CORNERS, WORDS, flip);
+  const pass = fluidWords(f, ka, kb, kc);
+  if (LIST !== null) listQuad(LIST, pass, ka, kc, b);
+  b.quad(pass, CORNERS, WORDS, flip);
 }
 
 /**
@@ -371,7 +428,25 @@ function emitStrip(f: number, d: number, i: number, j: number, ka: number, kb: n
   CORNERS[4] = top;
   CORNERS[7] = top;
   CORNERS[10] = top;
-  b.quad(fluidWords(f, ka, kb, kc), CORNERS, WORDS, false);
+  const pass = fluidWords(f, ka, kb, kc);
+  if (LIST !== null) listQuad(LIST, pass, ka, kc, b);
+  b.quad(pass, CORNERS, WORDS, false);
+}
+
+/**
+ * Lists the quad about to be appended to `pass` when its key C carries a reveal key (water's `kc >>> 13`, lava's `kc`,
+ * each the key + 1; 0 for a static quad): its pass, its index in the pass, show = the key, hide = `REVEAL_NEVER`.
+ */
+function listQuad(l: RevealQuadList, pass: MeshPass, ka: number, kc: number, b: MeshBuilder): void {
+  const key = ((ka & KA_LAVA) !== 0 ? kc : kc >>> 13) - 1;
+  if (key < 0) return;
+  if (l.n === l.pass.length) growList(l);
+  const n = l.n;
+  l.pass[n] = pass;
+  l.quad[n] = b.quads(pass);
+  l.show[n] = key;
+  l.hide[n] = NEVER;
+  l.n = n + 1;
 }
 
 /**

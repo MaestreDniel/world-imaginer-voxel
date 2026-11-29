@@ -148,10 +148,13 @@ export type WorldJobType = 'terrain' | 'decorate' | 'light' | 'meshColumn';
  * `protoOnly` (terrain only, a boolean when present; SP4b spec §3.7): `T(protoOnly)`, which regenerates the freed proto of
  * a Decorated or Published column through `reopenProto`. `diff` (decorate only; SP5a spec §2.5): the column's edit
  * entries, which D overlays; equal lengths, `sy` < 24, `idx` < 4096 and every value's state (`value >>> 8`) a registry
- * state. The pool posts it without a transfer list, so it is cloned (a few KB).
+ * state. The pool posts it without a transfer list, so it is cloned (a few KB). `revealDone` (meshColumn only, a number
+ * when present; SP7b spec §4.1, D21): the 3 × 3's spring offsets already done, bit (dx + 1) + 3·(dz + 1); an integer
+ * 0 … 511, anything else the handler's BAD_ARGS; absent, all done (0x1FF).
  */
 export interface WorldJobMsg extends Scoped {
   readonly type: WorldJobType; readonly cx: number; readonly cz: number; readonly protoOnly?: boolean; readonly diff?: ColumnDiff;
+  readonly revealDone?: number;
 }
 /**
  * The teleport's landing at block (x, z) (SP4c spec §3.2, D12): integers here (the guard refuses anything else; the
@@ -260,14 +263,18 @@ export interface ColumnDoneMsg {
   readonly versions: ArrayBuffer | null;
 }
 /**
- * A column's mesh payload (SP4a spec §5.8), each of its seven arrays as its own transferred buffer: versions Int32 × 18,
+ * A column's mesh payload (SP4a spec §5.8), each of its twelve arrays as its own transferred buffer: versions Int32 × 18,
  * connectivity Uint16 × 24, position Uint8 × 4 per vertex, data Uint32 per vertex, index Uint32, rows Int32 × `ROW_INTS`
- * per row, spheres Float32 × 4 per row. `payloadOfMeshResult` rebuilds the payload.
+ * per row, spheres Float32 × 4 per row; SP7b's reveal lists (spec §4.1): reveal Uint32 × 2 per listed quad, revealOrder
+ * Uint16 per listed quad, revealVoxels Uint32, revealMax Uint16 × 18 and revealLinks Uint32 × 2 (both empty when nothing
+ * is listed). `payloadOfMeshResult` rebuilds the payload.
  */
 export interface MeshColumnResultMsg {
   readonly type: 'meshColumnResult'; readonly jobId: number; readonly epoch: number; readonly cx: number; readonly cz: number; readonly ms: number;
   readonly versions: ArrayBuffer; readonly connectivity: ArrayBuffer; readonly position: ArrayBuffer; readonly data: ArrayBuffer;
   readonly index: ArrayBuffer; readonly rows: ArrayBuffer; readonly spheres: ArrayBuffer;
+  readonly reveal: ArrayBuffer; readonly revealOrder: ArrayBuffer; readonly revealVoxels: ArrayBuffer; readonly revealMax: ArrayBuffer;
+  readonly revealLinks: ArrayBuffer;
 }
 /**
  * A landing's answer (SP4c spec §3.2): `surface`, `landingSurface` at the job's (x, z) (an integer); `water`, the column's
@@ -506,6 +513,9 @@ const isWorkerThread = (t: unknown): boolean => isInt(t) && t >= 1 && t < RECLAI
 /** `protoOnly` absent, or a boolean on a terrain job (SP4b spec §3.7). */
 const protoOnlyOk = (m: Record<string, unknown>): boolean =>
   m['protoOnly'] === undefined || (m['type'] === 'terrain' && typeof m['protoOnly'] === 'boolean');
+/** `revealDone` absent, or a number on a meshColumn job (SP7b spec §4.1; its range is the handler's BAD_ARGS). */
+const revealDoneOk = (m: Record<string, unknown>): boolean =>
+  m['revealDone'] === undefined || (m['type'] === 'meshColumn' && typeof m['revealDone'] === 'number');
 /** Every value's state (`value >>> 8`) below the registry's `stateCount`. */
 const diffStatesOk = (value: Uint32Array): boolean => {
   const n = REGISTRY.stateCount;
@@ -561,7 +571,7 @@ export function parseToWorker(m: unknown): ToWorker | null {
     case 'attach':
       return storeHandlesOk(m['handles']) && isWorkerThread(m['thread']) ? (m as unknown as AttachMsg) : null;
     case 'terrain': case 'decorate': case 'light': case 'meshColumn':
-      return scopedOk(m) && isColumn(m['cx'], m['cz']) && protoOnlyOk(m) && diffOk(m) ? (m as unknown as WorldJobMsg) : null;
+      return scopedOk(m) && isColumn(m['cx'], m['cz']) && protoOnlyOk(m) && revealDoneOk(m) && diffOk(m) ? (m as unknown as WorldJobMsg) : null;
     case 'landing':
       return scopedOk(m) && isInt(m['x']) && isInt(m['z']) ? (m as unknown as LandingMsg) : null;
     case 'findCave':
@@ -628,6 +638,11 @@ const CONNECTIVITY_BYTES = 48;
 /** Bytes per row of a payload's table (Int32 × `ROW_INTS`) and of its spheres (Float32 × 4). */
 const ROW_BYTES = 24;
 const SPHERE_BYTES = 16;
+/** Bytes per listed quad of `reveal` (Uint32 × 2) and of `revealOrder` (Uint16), and of a listing payload's `revealMax` (Uint16 × 18) and `revealLinks` (Uint32 × 2). */
+const REVEAL_QUAD_BYTES = 8;
+const REVEAL_ORDER_BYTES = 2;
+const REVEAL_MAX_BYTES = 36;
+const REVEAL_LINKS_BYTES = 8;
 /** The column and the time a world reply carries. */
 const columnProblem = (m: Record<string, unknown>): string | null =>
   all(epochProblem(m), isColumn(m['cx'], m['cz']) ? null : `cx, cz (${String(m['cx'])}, ${String(m['cz'])}) is not a column of the world window`,
@@ -647,13 +662,20 @@ const meshColumnCheck: ReplyCheck = (m) => {
   const shape = all(columnProblem(m),
     exactProblem('versions', m['versions'], VERSIONS_BYTES), exactProblem('connectivity', m['connectivity'], CONNECTIVITY_BYTES),
     unitsProblem('position', m['position'], 4), unitsProblem('data', m['data'], 4), unitsProblem('index', m['index'], 4),
-    unitsProblem('rows', m['rows'], ROW_BYTES));
+    unitsProblem('rows', m['rows'], ROW_BYTES), unitsProblem('reveal', m['reveal'], REVEAL_QUAD_BYTES),
+    unitsProblem('revealOrder', m['revealOrder'], REVEAL_ORDER_BYTES), unitsProblem('revealVoxels', m['revealVoxels'], 4),
+    unitsProblem('revealMax', m['revealMax'], 2), unitsProblem('revealLinks', m['revealLinks'], 4));
   if (shape !== null) return shape;
   const r = m as unknown as MeshColumnResultMsg;
   // One Uint8 × 4 position and one Uint32 data word per vertex; one sphere per row; each row's pass 0 … 3, the X-ray's
-  // pass 3 included (SP6a spec §5.1; `payloadProblem`).
+  // pass 3 included (SP6a spec §5.1; `payloadProblem`). One revealOrder entry per listed quad; revealMax and revealLinks
+  // empty or whole, as `payloadProblem` then checks against the lists (rulings P23).
+  const listing = r.revealMax.byteLength !== 0;
   return all(r.position.byteLength === r.data.byteLength ? null : `position (${r.position.byteLength} bytes) and data (${r.data.byteLength} bytes) hold different vertex counts`,
-    exactProblem('spheres', r.spheres, SPHERE_BYTES * (r.rows.byteLength / ROW_BYTES)))
+    exactProblem('spheres', r.spheres, SPHERE_BYTES * (r.rows.byteLength / ROW_BYTES)),
+    exactProblem('revealOrder', r.revealOrder, REVEAL_ORDER_BYTES * (r.reveal.byteLength / REVEAL_QUAD_BYTES)),
+    exactProblem('revealMax', r.revealMax, listing ? REVEAL_MAX_BYTES : 0),
+    exactProblem('revealLinks', r.revealLinks, listing ? REVEAL_LINKS_BYTES : 0))
     ?? payloadProblem(payloadOfMeshResult(r));
 };
 /** Why a point result's optional `caveBiome` is not `{ id: an integer 0-255, depth: a finite number }`, or null. */
@@ -715,15 +737,17 @@ export function parseFromWorker(m: unknown): FromWorker | BadReply | null {
 }
 
 /**
- * The column payload of a `meshColumnResult` (SP4a spec §5.8): whole-buffer typed views over its seven transferred
- * buffers (ruling P27), its rows of every pass (the X-ray's pass 3 included, SP6a spec §5.1) as they came. The byte
- * lengths must already be whole items (the reply guard checks them first).
+ * The column payload of a `meshColumnResult` (SP4a spec §5.8): whole-buffer typed views over its twelve transferred
+ * buffers (ruling P27), its rows of every pass (the X-ray's pass 3 included, SP6a spec §5.1) as they came, and its
+ * reveal lists (SP7b spec §4.1). The byte lengths must already be whole items (the reply guard checks them first).
  */
 export function payloadOfMeshResult(m: MeshColumnResultMsg): ColumnMeshPayload {
   return {
     cx: m.cx, cz: m.cz,
     versions: new Int32Array(m.versions), connectivity: new Uint16Array(m.connectivity), position: new Uint8Array(m.position),
     data: new Uint32Array(m.data), index: new Uint32Array(m.index), rows: new Int32Array(m.rows), spheres: new Float32Array(m.spheres),
+    reveal: new Uint32Array(m.reveal), revealOrder: new Uint16Array(m.revealOrder), revealVoxels: new Uint32Array(m.revealVoxels),
+    revealMax: new Uint16Array(m.revealMax), revealLinks: new Uint32Array(m.revealLinks),
   };
 }
 

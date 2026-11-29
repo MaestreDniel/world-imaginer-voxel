@@ -15,7 +15,7 @@ import { describe, expect, test } from 'vitest';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { createLightScratch } from '../../src/light/initial';
 import { fillColumnD, fillColumnT, regionHash } from '../../src/metrics/region';
-import { ROW_INTS } from '../../src/mesh/column';
+import { ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
 import { CAVE_KIND, caveKindOf } from '../../src/core/constants';
 import { caveTagAt } from '../../src/gen/caves/tags';
 import { createDensityContext } from '../../src/gen/density/context';
@@ -52,11 +52,16 @@ const columnDone = (job: string, versions: ArrayBuffer | null) => ({ type: 'colu
 
 /** A meshColumnResult carrying `fakePayload`'s buffers (each its own, as the worker transfers them). */
 function meshResult(rows: Array<{ sy: number; pass: 0 | 1 | 2 | 3; quads: number }> = [{ sy: 4, pass: 0, quads: 3 }, { sy: 5, pass: 2, quads: 1 }]) {
-  const p = fakePayload(2, -1, rows);
+  return resultOf(fakePayload(2, -1, rows));
+}
+/** A meshColumnResult carrying `p`'s twelve buffers (the reveal lists copied, each its own). */
+function resultOf(p: ColumnMeshPayload) {
   return {
     type: 'meshColumnResult', jobId: 4, epoch: 0, cx: 2, cz: -1, ms: 3,
     versions: p.versions.buffer, connectivity: p.connectivity.buffer, position: p.position.buffer, data: p.data.buffer,
-    index: p.index.buffer, rows: p.rows.buffer, spheres: p.spheres.buffer,
+    index: p.index.buffer, rows: p.rows.buffer, spheres: p.spheres.buffer, reveal: p.reveal.slice().buffer,
+    revealOrder: p.revealOrder.slice().buffer, revealVoxels: p.revealVoxels.slice().buffer, revealMax: p.revealMax.slice().buffer,
+    revealLinks: p.revealLinks.slice().buffer,
   } as Record<string, unknown>;
 }
 
@@ -122,6 +127,13 @@ describe('parseToWorker: the world jobs', () => {
     expect(parseToWorker({ ...job(type, 0), epoch: null })).toBeNull();
     expect(parseToWorker({ ...job(type, 0), scope: 1.5 })).toBeNull();
   });
+  test('`revealDone` (SP7b spec §4.1) is a number on meshColumn only; its range is the handler\'s', () => {
+    for (const revealDone of [0, 511, 512, 1.5, -1]) {
+      expect(parseToWorker({ ...job('meshColumn', 1, 2), revealDone }), String(revealDone)).toEqual({ ...job('meshColumn', 1, 2), revealDone });
+    }
+    for (const revealDone of ['0', null, true]) expect(parseToWorker({ ...job('meshColumn', 1, 2), revealDone }), String(revealDone)).toBeNull();
+    for (const type of ['terrain', 'decorate', 'light']) expect(parseToWorker({ ...job(type, 1, 2), revealDone: 0 }), type).toBeNull();
+  });
 });
 
 describe('parseFromWorker: the world replies', () => {
@@ -169,6 +181,31 @@ describe('parseFromWorker: the world replies', () => {
     index[rows[ROW_INTS + 4]!] = 4;
     expect(reason(m)).toMatch(/^meshColumnResult: row 1: index 4/);
   });
+  test('meshColumnResult: the reveal lists (SP7b spec §4.1) round-trip through payloadOfMeshResult; their byte lengths and payloadProblem are checked', () => {
+    const base = fakePayload(2, -1, [{ sy: 4, pass: 0, quads: 3 }, { sy: 5, pass: 2, quads: 1 }]);
+    // Row 0: quads 1 and 2 shown at hops 3 and 5 of offset 4; row 1: quad 0 at hop 2 of offset 4, hidden at hop 6 of offset 3.
+    const p: ColumnMeshPayload = {
+      ...base,
+      reveal: Uint32Array.of(1, (0x4003 << 16 | 0xFFFF) >>> 0, 2, (0x4005 << 16 | 0xFFFF) >>> 0, 1 << 16, (0x4002 << 16 | 0x3006) >>> 0),
+      revealOrder: Uint16Array.of(0, 1, 0),
+      revealVoxels: Uint32Array.of(5, 300, 77000),
+      revealMax: Uint16Array.from({ length: 18 }, (_, i) => (i === 8 ? 5 : i === 6 ? 6 : 0)),
+      revealLinks: Uint32Array.of(1, 0),
+    };
+    const m = resultOf(p);
+    expect(valid(m)).toBe(true);
+    expect(payloadOfMeshResult(parseFromWorker(m) as MeshColumnResultMsg)).toEqual(p);
+    expect(reason({ ...m, reveal: new ArrayBuffer(12) })).toMatch(/^meshColumnResult: reveal is not/);
+    expect(reason({ ...m, revealOrder: new ArrayBuffer(4) })).toMatch(/^meshColumnResult: revealOrder is not an ArrayBuffer of 6 bytes/);
+    expect(reason({ ...m, revealMax: new ArrayBuffer(34) })).toMatch(/^meshColumnResult: revealMax is not an ArrayBuffer of 36 bytes/);
+    expect(reason({ ...m, revealLinks: new ArrayBuffer(4) })).toMatch(/^meshColumnResult: revealLinks is not an ArrayBuffer of 8 bytes/);
+    expect(reason({ ...m, revealVoxels: new ArrayBuffer(6) })).toMatch(/^meshColumnResult: revealVoxels is not/);
+    // A listed quad past its row (row 1 holds one quad): payloadProblem over the rebuilt views.
+    const past = resultOf({ ...p, reveal: Uint32Array.of(1, 0x4003FFFF, 2, 0x4005FFFF, 1 << 16 | 1, 0x40023006) });
+    expect(reason(past)).toMatch(/^meshColumnResult: reveal entry 2: quad 1 is past row 1's 1 quads/);
+    // Nothing listed: revealMax and revealLinks must be empty too (rulings P23).
+    expect(reason(resultOf({ ...base, revealMax: new Uint16Array(18), revealLinks: new Uint32Array(2) }))).toMatch(/revealMax has 18 values, expected 0/);
+  });
   test('meshColumnResult: the byte lengths of every buffer', () => {
     const m = meshResult();
     expect(reason({ ...m, versions: new ArrayBuffer(68) })).toMatch(/versions/);
@@ -214,6 +251,14 @@ describe('the task handler\'s world branches (SP4a spec §2.3, ruling P29)', () 
     expect(pick(h.handle(attach({ ...shared(), table: new ArrayBuffer(4) })))).toEqual(['BAD_MESSAGE', null, null]);
     expect(h.handle(attach(shared()))).toEqual({ msg: { type: 'attached' }, transfer: [] });
     expect(pick(h.handle(attach(shared())))).toEqual(['BAD_MESSAGE', null, null]);
+  });
+  test('a meshColumn whose `revealDone` is not an integer 0 … 511 is BAD_ARGS before the store is read (SP7b spec §4.1)', () => {
+    const h = createTaskHandler();
+    expect(h.handle(configure).msg.type).toBe('ready');
+    for (const revealDone of [512, 1.5, -1, Number.NaN, Infinity]) {
+      expect(pick(h.handle({ ...job('meshColumn', 0), revealDone })), String(revealDone)).toEqual(['BAD_ARGS', 1, 0]);
+    }
+    for (const revealDone of [0, 511]) expect(pick(h.handle({ ...job('meshColumn', 0), revealDone })), String(revealDone)).toEqual(['NOT_ATTACHED', 1, 0]);
   });
   test('a world job before configure is NOT_CONFIGURED, before attach NOT_ATTACHED', () => {
     const h = createTaskHandler();

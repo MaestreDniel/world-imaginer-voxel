@@ -409,6 +409,8 @@ function replyingWorker(log: ToWorker[] = [], cells: Int32Array | null = null): 
         return {
           type: 'meshColumnResult', jobId: j.jobId, epoch: j.epoch, cx: j.cx, cz: j.cz, ms: 1, versions: p.versions.buffer, connectivity: p.connectivity.buffer,
           position: p.position.buffer, data: p.data.buffer, index: p.index.buffer, rows: p.rows.buffer, spheres: p.spheres.buffer,
+          reveal: p.reveal.slice().buffer, revealOrder: p.revealOrder.slice().buffer, revealVoxels: p.revealVoxels.slice().buffer,
+          revealMax: p.revealMax.slice().buffer, revealLinks: p.revealLinks.slice().buffer,
         };
       }
       case 'mapTile': return { type: 'tile', jobId: j.jobId, epoch: j.epoch, rgba: new ArrayBuffer(262144) };
@@ -1100,6 +1102,19 @@ describe('worker pool: landing jobs (SP4c spec §3.2, §6.2; D12)', () => {
     expect(await req).toBeInstanceOf(JobCancelled);
     expect((await next).epoch).toBe(2);
     expect(landingsOf(log)).toEqual([]);
+    pool.terminate();
+  });
+
+  test('meshColumn\'s `revealDone` (SP7b spec §4.1, D21) goes into the message only when given, an edit\'s too; 512 or 1.5 rejects with the worker\'s BAD_ARGS', async () => {
+    const log: ToWorker[] = [];
+    const pool = createWorkerPool(1, () => fakeWorker(log));
+    await pool.configure('42', DEFAULTS);
+    await expect(pool.meshColumn(1, 2, { revealDone: 512 })).rejects.toThrow(/^BAD_ARGS: revealDone 512 is not an integer 0 … 511/);
+    await expect(pool.meshColumn(1, 2, { revealDone: 1.5 })).rejects.toThrow(/^BAD_ARGS: /);
+    // A valid mask passes the check; with no store attached the job then stops at NOT_ATTACHED.
+    for (const o of [{ revealDone: 0x1FF }, { edit: true, revealDone: 7 }, undefined]) await expect(pool.meshColumn(1, 2, o)).rejects.toThrow(/^NOT_ATTACHED: /);
+    const mesh = log.filter((m) => m.type === 'meshColumn');
+    expect(mesh.map((m) => ('revealDone' in m ? m.revealDone : 'absent'))).toEqual([512, 1.5, 0x1FF, 7, 'absent']);
     pool.terminate();
   });
 

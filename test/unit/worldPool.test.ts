@@ -173,19 +173,24 @@ describe('the world jobs (SP4a spec §2.3, ruling P30)', () => {
     const p = fakePayload(7, 8, [{ sy: 3, pass: 0, quads: 4 }, { sy: 9, pass: 2, quads: 2 }]);
     p.versions.set(Array.from({ length: 18 }, (_, i) => i + 1));
     p.connectivity.set(Array.from({ length: 24 }, (_, i) => i * 100));
-    const bufs = [p.versions, p.connectivity, p.position, p.data, p.index, p.rows, p.spheres].map((a) => a.buffer);
+    // SP7b spec §4.1: the five reveal lists (empty here) are their own transferred buffers too.
+    const bufs = [p.versions, p.connectivity, p.position, p.data, p.index, p.rows, p.spheres].map((a) => a.buffer)
+      .concat([new Uint32Array(0), new Uint16Array(0), new Uint32Array(0), new Uint16Array(0), new Uint32Array(0)].map((a) => a.buffer));
     const pool = createWorkerPool(1, () => scripted((msg) => {
       const m = jobOf(msg);
-      const [versions, connectivity, position, data, index, rows, spheres] = bufs;
-      return { type: 'meshColumnResult', jobId: m.jobId, epoch: m.epoch, cx: m.cx, cz: m.cz, ms: 4, versions, connectivity, position, data, index, rows, spheres };
+      const [versions, connectivity, position, data, index, rows, spheres, reveal, revealOrder, revealVoxels, revealMax, revealLinks] = bufs;
+      return {
+        type: 'meshColumnResult', jobId: m.jobId, epoch: m.epoch, cx: m.cx, cz: m.cz, ms: 4, versions, connectivity, position, data, index, rows, spheres,
+        reveal, revealOrder, revealVoxels, revealMax, revealLinks,
+      };
     }));
     await pool.configure('42', {});
     const res = await pool.meshColumn(7, 8);
     expect([Object.keys(res).sort(), res.generation]).toEqual([['generation', 'payload'], 0]);
     const r = res.payload;
     expect([r.cx, r.cz]).toEqual([7, 8]);
-    const views = [r.versions, r.connectivity, r.position, r.data, r.index, r.rows, r.spheres];
-    const types = [Int32Array, Uint16Array, Uint8Array, Uint32Array, Uint32Array, Int32Array, Float32Array];
+    const views = [r.versions, r.connectivity, r.position, r.data, r.index, r.rows, r.spheres, r.reveal, r.revealOrder, r.revealVoxels, r.revealMax, r.revealLinks];
+    const types = [Int32Array, Uint16Array, Uint8Array, Uint32Array, Uint32Array, Int32Array, Float32Array, Uint32Array, Uint16Array, Uint32Array, Uint16Array, Uint32Array];
     views.forEach((v, i) => {
       expect(v).toBeInstanceOf(types[i]!);
       expect(v.buffer).toBe(bufs[i]);

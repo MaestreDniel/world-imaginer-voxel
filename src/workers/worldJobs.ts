@@ -83,9 +83,9 @@ export function fillProtoOnly(store: VoxelStore, ctx: GenContext, cx: number, cz
  * The MESH_COLUMN job of (cx, cz) (SP4a spec §2.3, §5.8): the column payload of `meshColumnPayload` over
  * `store.neighborhood(cx, cz)`, its `versions` read before the copy. Throws unless every column of the 3 × 3 is
  * Published (the coordinator never runs it earlier). It writes nothing to the store and takes no stop: the reply
- * wrapper polls once before it (ruling P29).
+ * wrapper polls once before it (ruling P29). `revealDone` (SP7b spec §4.1; default all done) is `meshColumnPayload`'s.
  */
-export function meshColumnJob(store: VoxelStore, cx: number, cz: number, s: MeshScratch, o: MeshOptions): ColumnMeshPayload {
+export function meshColumnJob(store: VoxelStore, cx: number, cz: number, s: MeshScratch, o: MeshOptions, revealDone = 0x1FF): ColumnMeshPayload {
   for (let dz = -1; dz <= 1; dz++) {
     for (let dx = -1; dx <= 1; dx++) {
       const base = store.table.find(cx + dx, cz + dz);
@@ -94,7 +94,7 @@ export function meshColumnJob(store: VoxelStore, cx: number, cz: number, s: Mesh
       }
     }
   }
-  return MESH_COLUMN(store.neighborhood(cx, cz), s, o);
+  return MESH_COLUMN(store.neighborhood(cx, cz), s, o, revealDone);
 }
 
 /** A world job's reply and the buffers to transfer with it. */
@@ -147,20 +147,29 @@ export function lightReply(store: VoxelStore, m: WorldJobMsg, s: LightScratch, s
 }
 
 /**
- * The MESH_COLUMN job's reply (SP4a spec §2.3, §5.8): polls `stop` once, then `meshColumnJob`, which takes no stop
- * (ruling P29); every one of the payload's seven buffers is transferred.
+ * The MESH_COLUMN job's reply (SP4a spec §2.3, §5.8): polls `stop` once, then `meshColumnJob` with the message's
+ * `revealDone` (all done, 0x1FF, when absent; SP7b spec §4.1), which takes no stop (ruling P29); every one of the
+ * payload's twelve buffers is transferred.
  */
 export function meshColumnReply(
   store: VoxelStore, m: WorldJobMsg, s: MeshScratch, o: MeshOptions, stop: () => boolean,
 ): WorldJobReply<MeshColumnResultMsg> | null {
   if (stop()) return null;
   const t0 = performance.now();
-  const p = meshColumnJob(store, m.cx, m.cz, s, o);
+  const p = meshColumnJob(store, m.cx, m.cz, s, o, m.revealDone ?? 0x1FF);
   const ms = performance.now() - t0;
-  const transfer = [p.versions, p.connectivity, p.position, p.data, p.index, p.rows, p.spheres].map(owned);
-  const [versions, connectivity, position, data, index, rows, spheres] = transfer as [ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer];
+  const transfer = [
+    p.versions, p.connectivity, p.position, p.data, p.index, p.rows, p.spheres, p.reveal, p.revealOrder, p.revealVoxels, p.revealMax,
+    p.revealLinks,
+  ].map(owned);
+  const [versions, connectivity, position, data, index, rows, spheres, reveal, revealOrder, revealVoxels, revealMax, revealLinks] = transfer as [
+    ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer, ArrayBuffer,
+  ];
   return {
-    msg: { type: 'meshColumnResult', jobId: m.jobId, epoch: m.epoch, cx: m.cx, cz: m.cz, ms, versions, connectivity, position, data, index, rows, spheres },
+    msg: {
+      type: 'meshColumnResult', jobId: m.jobId, epoch: m.epoch, cx: m.cx, cz: m.cz, ms, versions, connectivity, position, data, index, rows, spheres,
+      reveal, revealOrder, revealVoxels, revealMax, revealLinks,
+    },
     transfer,
   };
 }

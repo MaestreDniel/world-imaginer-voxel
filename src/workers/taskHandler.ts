@@ -37,6 +37,8 @@
  * evaluates density or for its whole 2 s; its clock is `now` (the
  * worker's `performance.now`, a test seam), its deadline `budgetMs` after its start, and it stops (`stopped`) once its
  * epoch cell moves (`stopFor`). It answers `caveFound`, whatever the reason.
+ * SP7b (spec §4.1, D21): a `meshColumn` carrying `revealDone` passes it to `meshColumnReply`; one that is not an integer
+ * 0 … 511 is BAD_ARGS, before the store is read.
  */
 import { hex64 } from '../core/hash';
 import { MEDIUM } from '../core/params/graphicsPresets';
@@ -397,8 +399,14 @@ export function createTaskHandler(slices: SliceJob = CREATE_SLICE_JOB(), now: ()
           }
           case 'light':
             return worldReply((s) => LIGHT_REPLY(s, m, lightScratch ??= LIGHT_SCRATCH(), stopFor(m.type, m.scope)));
-          case 'meshColumn':
+          case 'meshColumn': {
+            // SP7b spec §4.1: the 3 × 3's done spring offsets, 9 bits.
+            const done = m.revealDone;
+            if (done !== undefined && !(Number.isInteger(done) && done >= 0 && done <= 0x1FF)) {
+              return err(m.jobId, m.epoch, 'BAD_ARGS', `revealDone ${done} is not an integer 0 … 511`);
+            }
             return worldReply((s) => MESH_COLUMN_REPLY(s, m, meshScratch ??= MESH_SCRATCH(), MESH_OPTIONS, stopFor(m.type, m.scope)));
+          }
           default: {
             const never: never = m;
             return err(jobId, msgEpoch, 'BAD_MESSAGE', `no handler for ${(never as { type: string }).type}`);

@@ -312,3 +312,10 @@ export const REVEAL_OFFSET_SHIFT = 27;
 export const REVEAL_SPILL_BIT = 31;
 export const REVEAL_HEADER_WORDS = 3;
 export const REVEAL_ENTRIES_MAX = 1021;
+/**
+ * A listed quad's reveal keys (SP7b spec §4.1, D21; `mesh/column.ts`' payload): a u16 (offset << 12) | hop, with 0xFFFF
+ * as a show key meaning "always" (a standing voxel's) and as a hide key "never". Here rather than in `mesh/column.ts`,
+ * which re-exports them, so the fluid mesher's hot loop and the reveal manager read them from `core` (rulings P22).
+ */
+export const REVEAL_ALWAYS = 0xFFFF;
+export const REVEAL_NEVER = 0xFFFF;

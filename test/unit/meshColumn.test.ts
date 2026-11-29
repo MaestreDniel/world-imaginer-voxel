@@ -19,6 +19,7 @@ import {
   MESH_PASS_TRANSLUCENT,
   MESH_PASS_XRAY,
   meshColumnPayload,
+  NO_REVEAL,
   payloadProblem,
   ROW_INTS,
   type ColumnMeshPayload,
@@ -97,10 +98,11 @@ function rowsOf(p: ColumnMeshPayload): Row[] {
   return out;
 }
 
-/** Every array of a payload, by name. */
+/** Every array of a payload, by name (SP7b's five reveal lists included, spec §4.1). */
 const arraysOf = (p: ColumnMeshPayload) => ({
   versions: p.versions, connectivity: p.connectivity, position: p.position, data: p.data, index: p.index, rows: p.rows,
-  spheres: p.spheres,
+  spheres: p.spheres, reveal: p.reveal, revealOrder: p.revealOrder, revealVoxels: p.revealVoxels, revealMax: p.revealMax,
+  revealLinks: p.revealLinks,
 });
 
 /** A byte copy of each of a payload's arrays. */
@@ -178,7 +180,7 @@ function sp4aPayload(nb: NeighborhoodReader, o: MeshOptions): ColumnMeshPayload 
   }
   return {
     cx: nb.cx, cz: nb.cz, versions, connectivity, position: new Uint8Array(position), data: new Uint32Array(data),
-    index: new Uint32Array(index), rows: new Int32Array(rows), spheres: new Float32Array(spheres),
+    index: new Uint32Array(index), rows: new Int32Array(rows), spheres: new Float32Array(spheres), ...NO_REVEAL,
   };
 }
 
@@ -452,7 +454,7 @@ describe('meshColumnPayload on a Published 3 × 3 (SP4a spec §5.8)', () => {
     }
   });
 
-  test('ruling P27: seven fresh, exact, unshared buffers that alias no scratch', () => {
+  test('ruling P27: twelve fresh, exact, unshared buffers (SP7b\'s five reveal lists included) that alias no scratch', () => {
     const arrays = Object.values(arraysOf(p));
     const buffers = arrays.map((a) => a.buffer);
     for (const [name, a] of Object.entries(arraysOf(p))) {
@@ -460,11 +462,11 @@ describe('meshColumnPayload on a Published 3 × 3 (SP4a spec §5.8)', () => {
       expect(a.byteLength, name).toBe(a.buffer.byteLength);
       expect(a.buffer instanceof SharedArrayBuffer, name).toBe(false);
     }
-    expect(new Set(buffers).size).toBe(7);
+    expect(new Set(buffers).size).toBe(12);
     const scratchBuffers = new Set<ArrayBufferLike>([
       scratch.padded.blocks.buffer, scratch.padded.light.buffer, scratch.padded.fluid.buffer, scratch.depth.buffer,
       scratch.column.position.buffer, scratch.column.data.buffer, scratch.column.index.buffer, scratch.column.rows.buffer,
-      scratch.column.spheres.buffer,
+      scratch.column.spheres.buffer, scratch.revealKeys.buffer, scratch.reveal.list.quad.buffer, scratch.listed.quad.buffer,
       ...([0, 1, 2] as const).flatMap((k) => {
         const v = scratch.builder.view(k);
         return [v.position.buffer, v.data.buffer, v.index.buffer];
@@ -503,9 +505,9 @@ describe('meshColumnPayload on an all-trivial column', () => {
     expect(isTrivial(nb, 0)).toBe(0);
     for (let sy = 1; sy < SECTIONS; sy++) expect(isTrivial(nb, sy), `sy ${sy}`).toBe(1);
     expect([...p.connectivity]).toEqual(new Array(SECTIONS).fill(ALL_PAIRS));
-    for (const a of [p.position, p.data, p.index, p.rows, p.spheres]) expect(a.length).toBe(0);
+    for (const a of [p.position, p.data, p.index, p.rows, p.spheres, p.reveal, p.revealOrder, p.revealVoxels, p.revealMax, p.revealLinks]) expect(a.length).toBe(0);
     const buffers = Object.values(arraysOf(p)).map((a) => a.buffer);
-    expect(new Set(buffers).size).toBe(7);
+    expect(new Set(buffers).size).toBe(12);
   });
 });
 

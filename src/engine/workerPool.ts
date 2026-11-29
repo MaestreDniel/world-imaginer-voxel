@@ -311,9 +311,10 @@ export interface WorkerPool {
   /**
    * MESH; with `edit` true (SP5a spec §2.6, D22), an edit's remesh: queued on the aux lane at EDIT_MESH_PRIORITY instead of
    * the world FIFO, so a free worker takes it before every other job, uncapped by `auxCap`. Its reply settles as any
-   * world job's.
+   * world job's. With `revealDone` (SP7b spec §4.1, D21), the message carries the 3 × 3's done spring offsets (9 bits;
+   * the worker's BAD_ARGS unless an integer 0 … 511); without it, the worker meshes every offset done.
    */
-  meshColumn(cx: number, cz: number, o?: { readonly edit: boolean }): Promise<MeshColumnDone>;
+  meshColumn(cx: number, cz: number, o?: { readonly edit?: boolean; readonly revealDone?: number }): Promise<MeshColumnDone>;
   /** Lower priority runs first. */
   tile(req: TileRequest, priority: number): Promise<TileResult>;
   /** The point job at (x, z) (priority default −1); with `y` (an integer in −64 … 319) it also answers the cave biome there. */
@@ -638,12 +639,15 @@ export function createWorkerPool(size: number, spawn: () => WorkerLike, opts: Po
    * A world job of (cx, cz) at priority 0, issued under the pool's epoch now (its generation); `protoOnly` (terrain only)
    * goes into the message only when true, `diff` (decorate only, SP5a) only when given. Jobs are posted without a
    * transfer list, so the diff is cloned. `edit` (meshColumn only, SP5a spec §2.6) queues it on the aux lane at
-   * EDIT_MESH_PRIORITY.
+   * EDIT_MESH_PRIORITY; `revealDone` (meshColumn only, SP7b spec §4.1) goes into the message only when given.
    */
-  const worldJob = (type: WorldJobType, cx: number, cz: number, protoOnly = false, diff?: ColumnDiff, edit = false): Promise<FromWorker> => {
+  const worldJob = (
+    type: WorldJobType, cx: number, cz: number, protoOnly = false, diff?: ColumnDiff, edit = false, revealDone?: number,
+  ): Promise<FromWorker> => {
     const e = epoch;
     return enqueue(edit ? EDIT_MESH_PRIORITY : 0, type, (jobId, scope) => (protoOnly ? { type, jobId, epoch: e, scope, cx, cz, protoOnly }
-      : diff !== undefined ? { type, jobId, epoch: e, scope, cx, cz, diff } : { type, jobId, epoch: e, scope, cx, cz }), null, 0, edit);
+      : diff !== undefined ? { type, jobId, epoch: e, scope, cx, cz, diff }
+        : revealDone !== undefined ? { type, jobId, epoch: e, scope, cx, cz, revealDone } : { type, jobId, epoch: e, scope, cx, cz }), null, 0, edit);
   };
 
   return {
@@ -707,7 +711,7 @@ export function createWorkerPool(size: number, spawn: () => WorkerLike, opts: Po
     light: (cx, cz) => columnJob('light', cx, cz),
     async meshColumn(cx, cz, o) {
       const generation = epoch;
-      const r = await worldJob('meshColumn', cx, cz, false, undefined, o?.edit === true);
+      const r = await worldJob('meshColumn', cx, cz, false, undefined, o?.edit === true, o?.revealDone);
       if (r.type !== 'meshColumnResult') throw new Error(`unexpected reply ${r.type}`);
       if (r.cx !== cx || r.cz !== cz) throw new Error(`world job reply: meshColumn of column (${r.cx}, ${r.cz}), expected meshColumn (${cx}, ${cz})`);
       return { payload: payloadOfMeshResult(r), generation };

@@ -404,10 +404,15 @@ export interface ReadThrough {
  * (`scopeOf`) before the wait: if either moved when the diff resolves (a configure or a `bumpScope` meanwhile), it
  * rejects with JobCancelled, as a queued D would, and decorates nothing; the coordinator requeues it behind its
  * generation gate (SIM-4).
+ *
+ * With a `revealDoneOf` (SP7b spec §4.1, D21; the page's reveal manager), every MESH runs `meshColumn(cx, cz, { edit,
+ * revealDone: revealDoneOf(cx, cz) })`, the 3 × 3's done spring offsets read when the job is issued; without one, the
+ * worker meshes every offset done.
  */
 export function worldJobsOf(
   pool: Pick<WorkerPool, 'epoch' | 'scopeOf' | 'terrain' | 'decorate' | 'light' | 'meshColumn' | 'cancelWorld' | 'liveWorkers'>,
   readThrough: ReadThrough | null = null,
+  revealDoneOf: ((cx: number, cz: number) => number) | null = null,
 ): CoordinatorJobs {
   const column = (d: ColumnDone): JobOutcome => ({ versions: d.versions, payload: null, generation: d.generation });
   const mesh = ({ payload, generation }: { readonly payload: ColumnMeshPayload; readonly generation: number }): JobOutcome => (
@@ -427,7 +432,8 @@ export function worldJobsOf(
         case 'T': return pool.terrain(cx, cz, protoOnly).then(column);
         case 'D': return (readThrough !== null && readThrough.hasEntries(cx, cz) ? readDecorate(readThrough, cx, cz) : pool.decorate(cx, cz)).then(column);
         case 'L': return pool.light(cx, cz).then(column);
-        case 'MESH': return (edit ? pool.meshColumn(cx, cz, EDIT_MESH) : pool.meshColumn(cx, cz)).then(mesh);
+        case 'MESH': return (revealDoneOf !== null ? pool.meshColumn(cx, cz, { edit, revealDone: revealDoneOf(cx, cz) })
+          : edit ? pool.meshColumn(cx, cz, EDIT_MESH) : pool.meshColumn(cx, cz)).then(mesh);
       }
     },
     cancel(pred) {

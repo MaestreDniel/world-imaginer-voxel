@@ -8,7 +8,7 @@
  */
 import { describe, expect, test } from 'vitest';
 import { createMeshBuilder, type MeshBuilder } from '../../src/mesh/builder';
-import { createMeshScratch, meshColumnPayload, type ColumnMeshPayload } from '../../src/mesh/column';
+import { createMeshScratch, meshColumnPayload, NO_REVEAL, type ColumnMeshPayload } from '../../src/mesh/column';
 import { FLUID_KEY_DEPTH, fluidDepths, meshFluid } from '../../src/mesh/fluid';
 import { LAVA_LAYER, type MeshOptions, type MeshTables } from '../../src/mesh/greedy';
 import { packFluid as packFluidWord, packSolid, unpackFluid, unpackSolid, type FluidFields } from '../../src/mesh/packing';
@@ -1008,7 +1008,7 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
       data: new Uint32Array([solid, solid, solid, solid, fluidWord(4), fluidWord(0), fluidWord(0), fluidWord(4)]),
       index: new Uint32Array([0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3]),
       rows: new Int32Array([4, 0, 0, 4, 0, 6, 4, 2, 4, 4, 6, 6]),
-      spheres: new Float32Array(8),
+      spheres: new Float32Array(8), ...NO_REVEAL,
     };
     const m = meshFaceCounts(payload);
     expect([...m.opaque]).toEqual([key(3, 2, 5, FACE_NORTH)]);
