@@ -47,17 +47,19 @@ const DIR = 'test/unit';
  * 256 s; the shards summed heavy-a 453-858 s, heavy-b 525-855, liveness 641-852, rest 592-782). It is split by leaf
  * group into four files (medians: the aquifer group with the audit 62 s, the water springs 135 s, the island springs
  * 61 s, the lava springs 54 s): three stay in `liveness` (about 760 s summed by the medians, its longest file now
- * livenessCaveBiomes at 148-214 s) and `livenessSp7aLava` joins `heavy-a` (the least summed, median 658 s → about 712).
+ * livenessCaveBiomes at 148-214 s) and `livenessSp7aLava` joined `heavy-a` (the least summed, median 658 s → about 712).
+ * Measured on 64f4b5c (run 46274204183 #1-#3): `heavy-a` bound both cold walls (5:37 and 5:34, vitest 324 and 319 s;
+ * livenessSp7aLava 68-98 s there beside surfaceFuzz's 181-280 s, summed 604-957 s) while `liveness` ran 3:52-4:29
+ * (vitest 217-257 s), so livenessSp7aLava moves to `liveness` too: all four files there.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
   'heavy-a': named('surfaceFuzz', 'floatingRules', 'fieldSlice', 'relight', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity',
-    'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost',
-    'livenessSp7aLava'),
+    'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost'),
   'heavy-b': named('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode'),
   liveness: named('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aWater',
-    'livenessSp7aIsland', 'densityDefaults', 'floatingIslands'),
+    'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands'),
   rest: null,
 };
 

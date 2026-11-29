@@ -1,7 +1,7 @@
 /**
  * U2's liveness tests (`src/metrics/liveness.ts`) for SP7a's lava springs' leaves (its spec §3.4, §3.5, §13.7, Task 21;
  * the plan's Spec correction 5), split from `livenessSp7a.test.ts` by leaf group in SP7b Task 8's lever 8c (its spec §2).
- * In the `heavy-a` shard of CI's unit jobs (`.github/scripts/unitShards.mjs`, by the measured times); the verdicts
+ * In the `liveness` shard of CI's unit jobs (`.github/scripts/unitShards.mjs`, by the measured times); the verdicts
  * (`LAVA_SPRING_VERDICT`, which the full-tier audit in `livenessSp7a.test.ts` reads too) and the helpers are in
  * `fixtures/livenessSp7a.ts`.
  */

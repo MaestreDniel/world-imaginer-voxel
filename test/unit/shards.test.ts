@@ -32,15 +32,15 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 const unitFiles = (...names: string[]): string[] => names.map((n) => `test/unit/${n}.test.ts`);
 // SP7a Task 55a: terrainScatter, water, springs, aquifer and simEdits (the slowest of rest) join heavy-a; SP7b's new unit
-// files join it too (its spec §14), Task 7's fileCost first; SP7b Task 8's lever 8c: livenessSp7a's lava springs group.
+// files join it too (its spec §14), Task 7's fileCost first.
 const HEAVY_A = unitFiles('surfaceFuzz', 'floatingRules', 'fieldSlice', 'relight', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity',
-  'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'livenessSp7aLava');
+  'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost');
 const HEAVY_B = unitFiles('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
   'surfaceProbe', 'columnStage', 'modifyMode');
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
-// SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, its water and island springs groups here.
+// SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, all four files here by the measured times.
 const LIVENESS = unitFiles('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aWater',
-  'livenessSp7aIsland', 'densityDefaults', 'floatingIslands');
+  'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands');
 
 describe('shardArgs (SP4b spec §1.1)', () => {
   test('the unit table (SP6b Task 58, ruling U14): heavy-a, heavy-b and liveness are their files, rest excludes each of them', () => {
@@ -48,9 +48,8 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(shardArgs(SHARDS, 'heavy-a')).toEqual(HEAVY_A);
     expect(shardArgs(SHARDS, 'heavy-b')).toEqual(HEAVY_B);
     expect(shardArgs(SHARDS, 'liveness')).toEqual(LIVENESS);
-    // The 21 heavy files of SP6b Task 31, SP7a Task 55a's five, SP7b Task 7's fileCost and Task 8's livenessSp7aLava are
-    // heavy-a's and heavy-b's.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(28);
+    // The 21 heavy files of SP6b Task 31, SP7a Task 55a's five and SP7b Task 7's fileCost are heavy-a's and heavy-b's.
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(27);
     const named = [...HEAVY_A, ...HEAVY_B, ...LIVENESS];
     expect(new Set(named).size).toBe(37);
     for (const f of unitFiles('densityFast', 'carve')) expect(named).not.toContain(f);
