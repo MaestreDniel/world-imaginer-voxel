@@ -1076,6 +1076,45 @@ Measured on fc0dc8c (Task 6's shards fe1e31f, rulings R14's B5 worker directory 
 
 **Reading.** The lever did what it was for: fast `params.metric.ts` now runs U4 alone (0.5-0.9 s, U2 skipped), and `metrics-fast (rest)` fell from 4:09-5:54 to 2:26-3:26 (its longest file `edit.metric.ts`, 89-131 s). Quick's U2 still gates every push in `region-params` (U2 220-280 s; the job 4:02-5:08). **Outcome: missed on one cold run again.** Cold #3's wall 5:49 is under 6:00; cold #2's is 6:36, bound by `metrics-fast (surface-persist)` 6:16 on a slow runner: its three files run side by side on 3 workers and each was about 1.35 times its time on the other runs (clipboard 255 s against 177-182, surface 337 against 249-251, persist 349 against 257-259), so the job is bound by its longest single file. `unit (liveness)` (5:41-5:45 on two runs; `livenessSp7a.test.ts` 256-329 s) is also past its line, and bound the push run's wall. None of Task 8's remaining levers moves `surface-persist`: 8a's condition (`region-params` past 5:20) does not hold (4:02-5:08), 8b moves integration out of `check` (3:21-4:22 here, no longer near its line), 8c splits `livenessSp7a.test.ts` in `unit (liveness)`. The next step is the controller's.
 
+### CI after lever 8c (Task 8)
+
+**8a and 8b not taken, 8c taken** (§2 "If missed, in order"; rulings R15, P4). 8a's own condition, `region-params` past 5:20, did not hold (4:02-5:08 above). 8b needs "a fold of two jobs whose measured sum fits" to keep 20 jobs. On the three runs above, no two jobs of one matrix fit their line on every run. The closest pairs, by summed vitest per run, were: quick `surface-large-slice-1` + `render` 317 / 294 / 256 s against about 295; fast `caves` + `terrain` 324 / 281 / 326 against about 320; fast `caves` + `rest` 228 / 342 / 234; and the two `surface-large` slices 354 / 228 / 275. Every other pair was higher. Any fold would therefore put a job past its line, and `check` (3:21-4:22, its integration project 185-241 s) was no longer near its own. 8c, `livenessSp7a.test.ts` split by leaf group, was taken:
+- **64f4b5c.** Four files: `livenessSp7a` (the aquifer group and the full-tier audit), `livenessSp7aWater`, `livenessSp7aIsland` and `livenessSp7aLava`. Their shared verdicts and helpers moved to `test/unit/fixtures/livenessSp7a.ts`, with no test changed. FILE_COST's `livenessSp7a` key gave way to the four parts' medians. `livenessSp7aLava` went to `heavy-a`, the shard with the least summed time.
+- **3042701.** The lava group joined the other three files in `liveness` after 64f4b5c's runs showed `heavy-a` binding both cold walls (below).
+
+Measured as before: each commit's push run (64f4b5c: run 46274204183; 3042701: run 46277447174), then two re-runs, each cold after deleting this branch's seven `regions-*` caches of the current key `…-3ef9a4d9…`. Every region-cache job logged "Cache not found" on the four cold re-runs and on 64f4b5c's push, whose `test/harness/fileCost.ts` change moved the key. 3042701's push run restored all seven caches, so it is warm. 20 test jobs, every job green.
+
+| job | 64f4b5c push #1 | 64f4b5c cold #2 | 64f4b5c cold #3 | 3042701 push #1 (warm) | 3042701 cold #2 | 3042701 cold #3 | §2's line |
+|---|---|---|---|---|---|---|---|
+| **wall** | **5:33** | **6:04** | **5:52** | **6:23** | **5:40** | **5:46** | ≤ 6:00 |
+| check | 3:27 v191 | 3:55 v211 | 3:43 v207 | 4:30 v249 | 3:10 v177 | 5:27 v307 | about 5:38 |
+| unit (heavy-a) | 3:46 v206 | 5:37 v324 | 5:34 v319 | 2:58 v164 | 5:13 v293 | 2:42 v149 | about 5:38 |
+| unit (heavy-b) | 5:17 v303 | 3:42 v199 | 4:17 v233 | 3:43 v196 | 4:01 v230 | 3:19 v185 | about 5:38 |
+| unit (liveness) | 3:55 v217 | 4:29 v257 | 3:52 v218 | 3:11 v178 | 4:12 v235 | 4:24 v247 | about 5:38 |
+| unit (rest) | 5:16 v295 | 4:38 v264 | 3:56 v225 | 5:16 v297 | 3:07 v174 | 5:10 v297 | about 5:38 |
+| metrics-fast (terrain) | 3:13 v175 | 4:11 v233 | 4:16 v241 | 3:06 v172 | 2:30 v138 | 4:06 v232 | about 5:38 |
+| metrics-fast (caves) | 2:56 v160 | 2:59 v163 | 1:51 v94 | 2:06 v100 | 2:18 v114 | 1:40 v89 | about 5:38 |
+| metrics-fast (surface-persist) | 4:06 v222 | 4:32 v259 | 3:15 v182 | 6:08 v350 | 4:40 v262 | 3:30 v195 | about 5:38 |
+| metrics-fast (rest) | 2:38 v138 | 3:21 v178 | 3:15 v178 | 2:04 v104 | 2:30 v135 | 2:20 v118 | about 5:38 |
+| metrics-quick (terrain-surface-default) | 2:39 v143 | 2:31 v136 | 4:23 v247 | 4:22 v243 | 3:32 v189 | 3:03 v160 | about 5:20 |
+| metrics-quick (terrain-large-waterfalls-slice-0) | 3:18 v175 | 5:03 v285 | 5:10 v283 | 5:04 v286 | 5:03 v284 | 4:30 v247 | about 5:20 |
+| metrics-quick (terrain-large-waterfalls-slice-1) | 3:54 v212 | 3:50 v212 | 3:48 v209 | 3:31 v179 | 5:08 v288 | 3:19 v178 | about 5:20 |
+| metrics-quick (surface-large-slice-0) | 2:52 v153 | 2:09 v108 | 3:21 v177 | 1:48 v91 | 3:21 v177 | 1:49 v92 | about 5:20 |
+| metrics-quick (surface-large-slice-1) | 2:30 v133 | 2:30 v131 | 2:36 v134 | 2:28 v131 | 3:19 v178 | 1:59 v100 | about 5:20 |
+| metrics-quick (render) | 2:59 v155 | 2:16 v119 | 2:15 v119 | 2:16 v110 | 2:51 v153 | 3:47 v204 | about 5:20 |
+| metrics-quick (caves) | 4:34 v248 | 2:38 v140 | 4:33 v246 | 2:37 v131 | 3:35 v192 | 4:27 v247 | about 5:20 |
+| metrics-quick (caves-presets-edit-clipboard) | 4:31 v250 | 3:03 v161 | 3:08 v156 | 2:22 v120 | 3:35 v193 | 3:06 v163 | about 5:20 |
+| metrics-quick (caves-biomes-persist) | 4:44 v261 | 4:43 v262 | 4:41 v262 | 4:22 v239 | 3:47 v207 | 3:48 v211 | about 5:20 |
+| metrics-quick (region-params) | 3:00 v163 | 5:16 v286 | 3:07 v170 | 4:53 v268 | 5:07 v283 | 4:03 v222 | about 5:20 |
+| metrics-quick (rest) | 3:20 v180 | 2:20 v121 | 3:07 v168 | 3:39 v201 | 3:10 v175 | 4:01 v218 | about 5:20 |
+| metrics-merge (after metrics-quick) | 0:12 | 0:15 | 0:16 | 0:11 | 0:11 | 0:12 | 12-20 s |
+
+**Reading.**
+- **64f4b5c.** The split did what it was for: `unit (liveness)` fell from 5:41-5:45 to 3:52-4:29, and its longest file is now `livenessCaveBiomes` (145-193 s). But `livenessSp7aLava` took 68-98 s on its own in `heavy-a`, against 43-55 s inside the old file, beside `surfaceFuzz`'s 181-280 s. `heavy-a` then bound both cold walls, 5:37 and 5:34, and cold #2 missed by 4 s (6:04).
+- **3042701.** With all four files in `liveness`, `liveness` ran 3:11-4:24 and `heavy-a` 2:42-5:13.
+- **Outcome: met on the last two cold runs (5:40 and 5:46)**, which is the brief's "until two read ≤ 6:00". Cold #2 was bound by the metrics-quick jobs ahead of `metrics-merge` (`terrain-large-waterfalls-slice-1` and `region-params` both ended at 5:22, the merge at 5:36). Cold #3 was bound by `check` at 5:27 (it ended at 5:40).
+- **The remaining risk.** 3042701's warm push run read 6:23. It was bound by `metrics-fast (surface-persist)` at 6:08 on a slow runner (clipboard 247 s, surface 338 s, persist 345 s; the job saves no region cache, so warm or cold does not matter to it). That is the same job and slowdown as the U2 lever's cold #2 (6:16). It has now bound 2 of the 9 runs since 954b71e, and none of Task 8's levers moves it. `check` (5:27 on 3042701's cold #3) and `unit (rest)` (5:10-5:16) also sit near the line. Task 38's exit runs measure these again.
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)
