@@ -1012,6 +1012,39 @@ The gate check on run 3 ran as on runs 1 and 2: the ten calls read bench 3 in pl
 
 **The Firefox cell** (`bench-iris-firefox.json`, the user's run on production, f267c5f, 2026-11-29, saved 11:45): byte-identical (`cmp`) to the user's download `bench-firefox(11).json`. Firefox 161.0 (X11 UA string, Wayland session), `bench=medium`, seed 42, RD 12, 6 workers, mesh renderer, no multi-draw, no timer query, 1760×990 at DPR 1.09, `displayIntervalMs` 4 (SP7a's cell: 4.23). Its G1 checks pass: `partialColumnFrames` and `mixedColumnFrames` 0 in the streaming and live blocks, in every leg (L0-L14, LW) and in the edit frames; `failed` and `storeFull` 0; `timedOut` [] and `stoppedBy`/`teleportError` null everywhere. Recorded, not gated (as SP7a's Firefox cell): 5 frames over 33 ms against SP7a's cell's 9: L0 54 and 184 ms (idle main, 0.28 ms; SP7a's cell had the same pair, 67 and 193 ms), L14 36, 172 and 46 ms (SP7a's: five in L14, 34-228 ms, plus one in L1 and one in LW); the largest frame 184 ms (SP7a's: 228); `editVisibleP95` 32.2 ms (36.8); the water leg's `arriveMs` 6,766 (7,775); stream `gpuMB` 188.0 (180.6). One difference: `dropped` 23 in the stream, live and edit blocks (SP7a's cell: 0), with `failed` and `storeFull` 0; recorded for Task 29's Firefox comparison. The OS did not make the Firefox cell worse; it is the reference for SP7b's Firefox run at the production check (§13.6).
 
+### CI at the start (Task 7)
+
+Measured on fc0dc8c (Task 6's shards fe1e31f, rulings R14's B5 worker directory dd9583a and the cost-ordered sequencer; `regions-*` skipped on fast `terrain`, R14 item 2): the push run 46260743699 #1 and two cold re-runs of it, #2 and #3, each after deleting this branch's seven `regions-*` caches of the current key (`…-23d4c246…`, `gh cache list --ref refs/heads/sp7b/water-reveal --key regions-`; every region-cache job logged "Cache not found" on both). Job = start → completion; v = vitest's Duration in seconds; the wall = the run's start → `ci-ok`'s end. 20 test jobs, every job green.
+
+| job | push #1 | cold #2 | cold #3 | §2's line |
+|---|---|---|---|---|
+| **wall** | **5:59** | **5:50** | **6:12** | ≤ 6:00 |
+| check | 3:52 v214 | 5:30 v307 | 5:32 v305 | about 5:38 |
+| unit (heavy-a) | 2:55 v162 | 3:07 v171 | 5:02 v288 | about 5:38 |
+| unit (heavy-b) | 3:34 v198 | 5:20 v298 | 5:24 v306 | about 5:38 |
+| unit (liveness) | 4:34 v253 | 3:20 v182 | 4:28 v255 | about 5:38 |
+| unit (rest) | 3:32 v193 | 4:01 v226 | 4:41 v266 | about 5:38 |
+| metrics-fast (terrain) | 4:03 v229 | 4:21 v237 | 3:05 v174 | about 5:38 |
+| metrics-fast (caves) | 2:27 v127 | 2:56 v161 | 1:49 v96 | about 5:38 |
+| metrics-fast (surface-persist) | 3:47 v213 | 4:40 v265 | 4:39 v262 | about 5:38 (estimate 4:00-5:20) |
+| metrics-fast (rest) | 4:09 v229 | 4:38 v267 | **5:54 v338** | about 5:38 (estimate with the sequencer 2:50-4:40) |
+| metrics-quick (terrain-surface-default) | 3:28 v187 | 3:24 v187 | 3:20 v186 | about 5:20 |
+| metrics-quick (terrain-large-waterfalls-slice-0) | 5:06 v287 | 5:13 v286 | 3:04 v168 | about 5:20 |
+| metrics-quick (terrain-large-waterfalls-slice-1) | 3:25 v174 | 3:48 v211 | 5:13 v294 | about 5:20 |
+| metrics-quick (surface-large-slice-0) | 2:30 v131 | 3:19 v179 | 3:16 v175 | about 5:20 |
+| metrics-quick (surface-large-slice-1) | 1:56 v97 | 2:33 v131 | 2:32 v131 | about 5:20 |
+| metrics-quick (render) | 2:44 v133 | 2:57 v155 | 3:44 v201 | about 5:20 |
+| metrics-quick (caves) | 4:29 v249 | 4:26 v245 | 2:45 v144 | about 5:20 |
+| metrics-quick (caves-presets-edit-clipboard) | 3:03 v161 | 3:54 v213 | 4:27 v245 | about 5:20 |
+| metrics-quick (caves-biomes-persist) | 4:51 v266 | 3:49 v208 | 3:28 v177 | about 5:20 |
+| metrics-quick (region-params) | 5:05 v281 | 5:12 v284 | 5:08 v285 | about 5:20 (estimate 4:10-5:20) |
+| metrics-quick (rest) | 2:29 v128 | 3:12 v173 | 3:10 v173 | about 5:20 (estimate v130-235) |
+| metrics-merge (after metrics-quick) | 0:27 | 0:12 | 0:16 | 12-20 s |
+
+**Against §2's estimates.** The sequencer does what §2 item 3 says: in every `rest` job U2 (`params.metric.ts`) starts at t = 0 and ends last, so its job is U2 alone (fast `rest`: U2 228, 266 and 337 s against vitest 229, 267 and 338 s; the other 13 files end by +163-245 s). Quick `rest` (noise 128-172 s) fell to 2:29-3:12 from SP7a's 5:38-5:46. `region-params` ran 5:05-5:12, inside "about 5:20" but marginal as §2 said: U2 ran 280-284 s there beside region's workers (region 246-249 s), above its 136-257 s alone. The fast split held: `terrain` 3:05-4:21 and `caves` 1:49-2:56 (were `terrain-caves` 4:01-5:53), `surface-persist` 3:47-4:40, inside its estimate. `check` (5:30-5:32), `unit (heavy-b)` (5:20-5:24) and `unit (heavy-a)` on #3 (5:02) sit near the line, as §2 expected.
+
+**Outcome: missed on one cold run.** Cold #2's wall 5:50 is under 6:00; cold #3's is 6:12, bound by `metrics-fast (rest)` 5:54, whose vitest is U2's own 337 s on a slow runner (the four reference runs read 132-240 s; §2's sequencer estimate assumed ≤ 240 s). No order can shorten a job that is one single-threaded file, and none of Task 8's levers moves fast `rest` (8a moves quick U2; 8b `check`; 8c `unit (liveness)`); the only lever on fast U2 that §2 names is the LOOSEN (U2 on `tiers: ['quick', 'full']`) offered to the user at Task 8's STOP. Per the plan, Task 8 follows.
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)
