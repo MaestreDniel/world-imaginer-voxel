@@ -23,7 +23,7 @@ import { regionCachePath, srcKey, type RegionCacheHeader } from '../harness/cach
 import { ctxFor, paramsWith } from '../harness/gen';
 import { bruteFaces, bruteXrayFaces, meshFaceCounts } from '../harness/refs';
 import {
-  caveDebugColumn, dt1WorkerDir, genRegion, isolatedColumn, litRegionHash, regionColumns, regionDiff, regionView, type GenRegionOptions,
+  b5WorkerDir, caveDebugColumn, dt1WorkerDir, genRegion, isolatedColumn, litRegionHash, regionColumns, regionDiff, regionView, type GenRegionOptions,
 } from '../harness/region';
 
 const MiB = 1 << 20;
@@ -209,6 +209,14 @@ test('dt1WorkerDir: one worker directory per metrics tier, none shared with the 
   const dirs = (['fast', 'quick', 'full'] as const).map((t) => dt1WorkerDir(t));
   expect(new Set([...dirs, 'regionWorker']).size).toBe(4);
   expect(dt1WorkerDir('quick')).toBe(dt1WorkerDir('quick'));
+  for (const d of dirs) expect(d).toMatch(/^[A-Za-z0-9-]+$/);
+});
+
+test('b5WorkerDir: B5\'s lake windows build apart from region.metric.ts\'s DT1 directory of every tier (SP7b rulings R14)', () => {
+  const tiers = ['fast', 'quick', 'full'] as const;
+  for (const t of tiers) expect(b5WorkerDir(t)).toBe(`dt1RegionWorker-${t}-b5`);
+  const dirs = [...tiers.map((t) => dt1WorkerDir(t)), ...tiers.map((t) => b5WorkerDir(t)), 'regionWorker'];
+  expect(new Set(dirs).size).toBe(7);
   for (const d of dirs) expect(d).toMatch(/^[A-Za-z0-9-]+$/);
 });
 

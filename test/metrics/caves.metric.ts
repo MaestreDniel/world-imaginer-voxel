@@ -23,7 +23,7 @@ import { BIOME_REGION, biomeTiles, caveGroupOf, caveSites, firstBiomeTile, measu
 import { caveZoneGrid, caveZoneParts, ZONE_CELLS, ZONE_DEPTHS, ZONE_LAGS, ZONE_ORIGIN, ZONE_STEP, type ZoneParts } from '../harness/caveZones';
 import { r3PathCounts, r3Paths, r3PoseCounts, r3Poses, r3Region, R3_POSE_COUNTS, type CaveRegion, type R3PathCounts, type R3PoseCounts } from '../harness/cull';
 import { metricTest } from '../harness/metric';
-import { dt1WorkerDir, genRegion } from '../harness/region';
+import { b5WorkerDir, genRegion } from '../harness/region';
 import { referenceSettle } from '../harness/refs';
 import { a2Parts, A5_EXAMPLE_IDS, a5Parts, lakeAirAdjacentCount, lakeSpillCount, WATER_EXAMPLE_IDS, waterParts, type A5Pose } from '../harness/water';
 import { THRESHOLDS } from '../thresholds';
@@ -1558,7 +1558,7 @@ if (BIOMES_GROUP) {
       const cx0 = Math.floor(cell.cx / 16) - LAKE_WINDOW_SIDE / 2;
       const cz0 = Math.floor(cell.cz / 16) - LAKE_WINDOW_SIDE / 2;
       const g = await genRegion({
-        seed: '42', params, cx0, cz0, w: LAKE_WINDOW_SIDE, h: LAKE_WINDOW_SIDE, upTo: 'T', order: 'spiral', threads: 4, workerDir: dt1WorkerDir(TIER),
+        seed: '42', params, cx0, cz0, w: LAKE_WINDOW_SIDE, h: LAKE_WINDOW_SIDE, upTo: 'T', order: 'spiral', threads: 4, workerDir: b5WorkerDir(TIER),
       });
       genMs += g.timings.totalMs;
       const mask = lakeMaskOf(ctx, cx0, cz0, LAKE_WINDOW_SIDE);
