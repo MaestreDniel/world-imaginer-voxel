@@ -1115,6 +1115,25 @@ Measured as before: each commit's push run (64f4b5c: run 46274204183; 3042701: r
 - **Outcome: met on the last two cold runs (5:40 and 5:46)**, which is the brief's "until two read ≤ 6:00". Cold #2 was bound by the metrics-quick jobs ahead of `metrics-merge` (`terrain-large-waterfalls-slice-1` and `region-params` both ended at 5:22, the merge at 5:36). Cold #3 was bound by `check` at 5:27 (it ended at 5:40).
 - **The remaining risk.** 3042701's warm push run read 6:23. It was bound by `metrics-fast (surface-persist)` at 6:08 on a slow runner (clipboard 247 s, surface 338 s, persist 345 s; the job saves no region cache, so warm or cold does not matter to it). That is the same job and slowdown as the U2 lever's cold #2 (6:16). It has now bound 2 of the 9 runs since 954b71e, and none of Task 8's levers moves it. `check` (5:27 on 3042701's cold #3) and `unit (rest)` (5:10-5:16) also sit near the line. Task 38's exit runs measure these again.
 
+### The spring predicate (Task 9)
+
+**No false hit, no miss: D18 stands** (§3.4). `springMatches` (`test/harness/water.ts`) runs the predicate (`src/gen/fluids/reveal.ts`' `springOutlet`) over every proto source of each region's interior, 2 chunks in from its edge, and compares the hits with T's springs found from the proto (`springsOfRegion`, pinned equal to T's). Adjacent springs (`A5.adjacentSprings`' rule) are counted apart, never as misses. The regions are every seed-'42' region of the three caves groups on quick (`test/harness/caveSites.ts`), each generated to T (4 threads, no region cache). The scan ran from a scratch vitest file outside the repository, one group at a time under the memory cap, and each run executed 1 test.
+
+| group | region | profile | chunk origin | T's springs | hits | misses | false hits | adjacent |
+|---|---|---|---|---|---|---|---|---|
+| default | default (−16, −16) | default | (−16, −16) | 0 | 0 | 0 | 0 | 0 |
+| default | default (16, −16) | default | (16, −16) | 0 | 0 | 0 | 0 | 0 |
+| default | large_biomes (−16, −16) | large_biomes | (−16, −16) | 0 | 0 | 0 | 0 | 0 |
+| presets | archipelago R(1, −2) | archipelago | (−8, −32) | 0 | 0 | 0 | 0 | 0 |
+| presets | amplified R(−5, −1) | amplified | (−56, −24) | 23 | 23 | 0 | 0 | 0 |
+| presets | floating_islands R(−2, −1) | floating_islands | (−32, −24) | 10 | 10 | 0 | 0 | 0 |
+| biomes | cave_heavy (−16, −16) | cave_heavy | (−16, −16) | 1 | 1 | 0 | 0 | 0 |
+| biomes | cave_heavy (16, −16) | cave_heavy | (16, −16) | 0 | 0 | 0 | 0 | 0 |
+| biomes | biome region | default | (−112, 80) | 7 | 7 | 0 | 0 | 0 |
+| **all** | 9 regions | | | **41** | **41** | **0** | **0** | **0** |
+
+The predicate matched no proto source of the interiors where T placed no spring (the default, large_biomes and archipelago regions and one cave_heavy region), so no sky-open notch of the false-hit shape occurs there. F4 gates `springMisses` and `springFalseHits` at 0 on the caves regions from Task 13 (§13.1).
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)

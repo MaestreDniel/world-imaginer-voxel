@@ -65,7 +65,9 @@
  * - The springs of a region (`springsOfRegion`, from its proto alone, so the A parts need no generator context): the
  *   voxels matched by a replay of `springTries` per chunk and kind (its doc states the match), each a spring when its
  *   faces other than the outlet are solid or another matched voxel; a unit test pins them equal to T's springs
- *   (`springsColumn`) on real columns of seed '42'.
+ *   (`springsColumn`) on real columns of seed '42'. SP7b (its spec §3.4, D18; Task 9): `springMatches` compares the
+ *   spring predicate by shape (`reveal.ts`' `springOutlet`, D's) over the interior's proto sources with those springs:
+ *   hits, misses and false hits, the adjacent springs (`A5.adjacentSprings`' rule) counted apart, not as misses.
  * - **A5** (Task 24; `springFacts`, `a5RegionCounts`, `a5Parts`): over the springs whose voxel lies in the interior. Each
  *   spring's lone front (`springFront`) decides only which voxels belong to it (the front's voxels and the spring) and
  *   its straight fall (the front's consecutive falling voxels below the outlet); the settled world decides the rest
@@ -131,6 +133,7 @@ import { buildColumnSample, newColumnSample, readField } from '../../src/gen/col
 import { createGenContext } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { aquiferOf, barrierAt, inAbyssMargin } from '../../src/gen/fluids/aquifer';
+import { springOutlet } from '../../src/gen/fluids/reveal';
 import { createSettleScratch, settleWindow, type SettleScratch, type SettleSink, type SettleSource } from '../../src/gen/fluids/settle';
 import { springTries, type SpringKind, type SpringList } from '../../src/gen/fluids/springs';
 import { MESH_PASS_TRANSLUCENT, type ColumnMeshPayload } from '../../src/mesh/column';
@@ -389,6 +392,93 @@ export function springFront(view: RegionView, springs: SpringList, i: number, s:
   };
   const seeds = Int32Array.of(((y - GRID_Y0) * W + R) * W + R);
   return settleWindow(src, seeds, 1, Int32Array.of(src.x0, src.z0, src.x1, src.z1), out, s, () => false);
+}
+
+/** `springMatches`' default interior: 2 chunks in from each edge of the region (`caveRegionWorker.ts`' `interiorOf`). */
+const MATCH_INTERIOR_CHUNKS = 2;
+
+/** The spring predicate against T's springs on a region's interior (`springMatches`): numbers only. */
+export interface SpringMatches {
+  /** The interior's proto sources the predicate (`springOutlet`) matches. */
+  readonly hits: number;
+  /** T's springs (`springsOfRegion`) in the interior. */
+  readonly tSprings: number;
+  /** T's springs in the interior the predicate does not match, the adjacent ones excluded. */
+  readonly misses: number;
+  /** The hits that are not T's springs. */
+  readonly falseHits: number;
+  /** T's springs in the interior with another of T's springs among their 6 neighbours (`A5.adjacentSprings`' rule). */
+  readonly adjacent: number;
+}
+
+/**
+ * The spring predicate by shape (SP7b spec §3.4, D18; `reveal.ts`' `springOutlet`) over every proto source
+ * (`WATER_SOURCE` or `LAVA_SOURCE`) of the region's interior (`box`, by default 2 chunks in from each edge, as the caves
+ * metric's parts; a RangeError when the region holds none), against T's springs found from the proto
+ * (`springsOfRegion`) in the same interior. The predicate reads the proto through a `SettleSource` over the whole region
+ * (outside it a voxel is not passable), so its ±1 reads around the interior are the generated ones. Adjacent springs
+ * (two-faced, `A5.adjacentSprings`) fail the shape by design and are counted apart, never as misses (§3.4). The false-hit
+ * scan of Task 9 and F4's `springMisses` and `springFalseHits` (§13.1) read it.
+ */
+export function springMatches(view: RegionView, seed: Seed64, params: Params, box?: WaterBox): SpringMatches {
+  const m = MATCH_INTERIOR_CHUNKS;
+  if (box === undefined && (view.w <= 2 * m || view.h <= 2 * m)) throw new RangeError(`springMatches: a ${view.w} × ${view.h} region has no interior`);
+  const b: WaterBox = box ?? {
+    x0: 16 * (view.cx0 + m), z0: 16 * (view.cz0 + m), x1: 16 * (view.cx0 + view.w - m), z1: 16 * (view.cz0 + view.h - m),
+  };
+  const inside = (x: number, z: number): boolean => x >= b.x0 && x < b.x1 && z >= b.z0 && z < b.z1;
+  const column = protoColumns(view, 'springMatches');
+  const src: SettleSource = {
+    x0: 16 * view.cx0, z0: 16 * view.cz0, x1: 16 * (view.cx0 + view.w), z1: 16 * (view.cz0 + view.h),
+    block: (x, y, z) => column(x, y, z)!.block(x & 15, y, z & 15),
+    fluid: (x, y, z) => column(x, y, z)!.fluid(x & 15, y, z & 15),
+    cave: (x, y, z) => column(x, y, z)!.cave(x & 15, y, z & 15),
+  };
+  // T's springs in the interior, and the adjacent ones among them.
+  const list = regionSpringList(view, params);
+  springsOfRegion(view, seed, params, list);
+  const all = new Set<number>();
+  for (let i = 0; i < list.n; i++) all.add(list.pos[i]!);
+  const tKeys: number[] = [];
+  const adjacentKeys = new Set<number>();
+  for (let i = 0; i < list.n; i++) {
+    const [x, y, z] = regionVoxelOf(view, list.pos[i]!);
+    if (!inside(x, z)) continue;
+    tKeys.push(list.pos[i]!);
+    let adjacent = all.has(keyAt(view, x, y + 1, z)) || all.has(keyAt(view, x, y - 1, z));
+    for (let f = 0; f < 4 && !adjacent; f++) adjacent = all.has(keyAt(view, x + DIR_DX[f]!, y, z + DIR_DZ[f]!));
+    if (adjacent) adjacentKeys.add(list.pos[i]!);
+  }
+  // The predicate over the interior's proto sources (a uniform section of another byte holds none).
+  const hitKeys = new Set<number>();
+  let falseHits = 0;
+  for (let cz = Math.floor(b.z0 / 16); cz < Math.ceil(b.z1 / 16); cz++) {
+    for (let cx = Math.floor(b.x0 / 16); cx < Math.ceil(b.x1 / 16); cx++) {
+      const col = view.store.proto(cx, cz);
+      if (col === null) throw new Error(`springMatches: column (${cx}, ${cz}) has no proto set`);
+      for (let sy = 0; sy < 24; sy++) {
+        const sf = col.sectionFluid(sy);
+        if (typeof sf === 'number' && sf !== WATER_SOURCE && sf !== LAVA_SOURCE) continue;
+        for (let y = GRID_Y0 + 16 * sy; y < GRID_Y0 + 16 * sy + 16; y++) {
+          for (let lz = 0; lz < 16; lz++) {
+            for (let lx = 0; lx < 16; lx++) {
+              const x = 16 * cx + lx, z = 16 * cz + lz;
+              if (!inside(x, z)) continue;
+              const f = col.fluid(lx, y, lz);
+              if (f !== WATER_SOURCE && f !== LAVA_SOURCE) continue;
+              if (springOutlet(src, x, y, z) < 0) continue;
+              const key = keyAt(view, x, y, z);
+              hitKeys.add(key);
+              if (!all.has(key)) falseHits++;
+            }
+          }
+        }
+      }
+    }
+  }
+  let misses = 0;
+  for (const k of tKeys) if (!adjacentKeys.has(k) && !hitKeys.has(k)) misses++;
+  return { hits: hitKeys.size, tSprings: tKeys.length, misses, falseHits, adjacent: adjacentKeys.size };
 }
 
 /**

@@ -317,8 +317,9 @@
  * (item 16); SP8a, the parallelism line and the visible value, the critical path unchanged (item 20). Every
  * `spEntry('SP7b', 'SP8a')` became `spEntry('SP7b', 'SP7c')`, or `spEntry('SP7c', 'SP7d')` / `spEntry('SP7d', 'SP8a')`
  * where the line moved; the SP7a describe's "Received from SP7a" test checks SP7a §17's SP7b phrases against the union
- * of the three entries' received lines. `SP7B_MODULES` and its test arrive with the first SP7b module (Task 9); the
- * completeness test over §16's 21 items with Task 31.
+ * of the three entries' received lines. `SP7B_MODULES` and its test arrive with the first SP7b module (Task 9: §1's
+ * `gen/fluids/` line gains `reveal.ts (SP7b)`, its first row, and the SP7a describe's pin of that line is rewritten in
+ * place); the completeness test over §16's 21 items with Task 31.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -3949,7 +3950,9 @@ describe('master spec amendments (SP7a §16)', () => {
 
   test('§1\'s gen/fluids entry (SP7a spec §16 item 19)', () => {
     const entry = layoutEntry(/^\s+fluids\//);
-    expect(entry.trim()).toBe('fluids/aquifer.ts springs.ts settle.ts solidAt.ts (SP7a)');
+    // SP7b appends its reveal module (the SP7b spec §16 item 17, an `SP7B_MODULES` row; rewritten in place, the SP7b
+    // plan's Spec correction 10).
+    expect(entry.trim()).toBe('fluids/aquifer.ts springs.ts settle.ts solidAt.ts (SP7a) reveal.ts (SP7b)');
     for (const f of ['aquifer', 'springs', 'settle', 'solidAt']) expect(existsSync(`${ROOT_DIR}src/gen/fluids/${f}.ts`), f).toBe(true);
   });
 
@@ -4381,6 +4384,21 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(l, `no line starting ${head}`).toBeDefined();
     return l!;
   };
+
+  /** §1's entries naming SP7b's modules (item 17): the entry's head, the token it must hold, and the file that must exist. */
+  const SP7B_MODULES: Array<[head: RegExp, token: string, file: string]> = [
+    [/^\s+fluids\//, 'reveal.ts (SP7b)', 'src/gen/fluids/reveal.ts'],
+  ];
+
+  test('§1 names each SP7b module in its entry, which exists (SP7b spec §16 item 17)', () => {
+    expect(SP7B_MODULES.length, 'SP7B_MODULES has no rows').toBeGreaterThan(0);
+    for (const [head, token, file] of SP7B_MODULES) {
+      const entry = layoutEntry(head);
+      expect(entry, `§1 has no entry matching ${head}`).not.toBe('');
+      expect(entry, `§1's ${head} entry does not name ${token}`).toContain(token);
+      expect(existsSync(`${ROOT_DIR}${file}`), `${file} does not exist`).toBe(true);
+    }
+  });
 
   test('§10\'s SP7b split paragraph (SP7b spec §16 item 1)', () => {
     const split = 'SP7b was split on 2026-11-28 into SP7b, SP7c and SP7d (the user: "Sí, de acuerdo con la división y el orden"): SP7b (the water is seen falling, and the surface is right), SP7c (the water moves when you touch it) and SP7d (the generated water fronts), after the user chose option C for SP7b\'s scope ("Vamos con la C") and the natural reveal built by approach B ("Sí, vamos con la B"); each is testable on its own (the SP7b spec\'s "What was agreed", items 1-5).';

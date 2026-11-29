@@ -289,3 +289,12 @@ export const AQUIFER_EMPTY = 0;
  */
 export const AQUIFER_BARRIER = -1;
 export const AQUIFER_EMPTY_LEVEL = -32512;
+/**
+ * The natural reveal's speeds (SP7b spec §3.2, D16; master §4.11, M:1209: "20 TPS; water acts every 5 ticks, lava every
+ * 30"): a revealed flow advances one hop (one block of fall or one sideways step) every 5 ticks for water and every 30
+ * for lava at 20 ticks per second, 0.25 s and 1.5 s a hop; SP7c's sim runs at the same rate. Here rather than in
+ * `gen/fluids/reveal.ts`, which exports functions and types only.
+ */
+export const SIM_TPS = 20;
+export const REVEAL_TICKS_WATER = 5;
+export const REVEAL_TICKS_LAVA = 30;

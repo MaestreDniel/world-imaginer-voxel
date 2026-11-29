@@ -125,7 +125,7 @@ world-imaginer-voxel/          (repository root)
                                 its tier-2 validation, resolveDensity and resolveDensityNode; the default expression is data,
                                 so the builder module of SP3b is removed; amended by SP3d)
       caves/carvers.ts carverCache.ts carve.ts tags.ts (SP6a)
-      fluids/aquifer.ts springs.ts settle.ts solidAt.ts (SP7a)
+      fluids/aquifer.ts springs.ts settle.ts solidAt.ts (SP7a) reveal.ts (SP7b)
       inspect/cost.ts fieldSlice.ts   (SP3d) cost.ts: the structural, work and column costs of density and surface-rule
                                 trees, one function each, shared by tier-2 validation, the inspector and the worker; fieldSlice.ts:
                                 the slice sample geometry (the vertical points injected from metrics/crossSection.ts's
