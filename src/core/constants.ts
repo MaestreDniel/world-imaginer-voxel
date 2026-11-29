@@ -298,3 +298,17 @@ export const AQUIFER_EMPTY_LEVEL = -32512;
 export const SIM_TPS = 20;
 export const REVEAL_TICKS_WATER = 5;
 export const REVEAL_TICKS_LAVA = 30;
+/**
+ * The reveal table's entry and slot (SP7b spec §3.5, D19; `core/revealEntry.ts` packs and reads it): a u32 per
+ * spring-flow voxel, bits 0-16 the column voxel index (y + 64)·256 + z·16 + x, bits 17-26 the arrival hop, bits 27-30
+ * the spring column's 3 × 3 offset (dx + 1) + 3·(dz + 1), bit 31 left 0 (D31's spill mark). One byte-pool slot
+ * (4,096 B) holds a 3-word header (the count and the truncated flag, then the 36-bit link mask) and at most 1,021
+ * entries sorted by index.
+ */
+export const REVEAL_INDEX_BITS = 17;
+export const REVEAL_HOP_SHIFT = 17;
+export const REVEAL_HOP_BITS = 10;
+export const REVEAL_OFFSET_SHIFT = 27;
+export const REVEAL_SPILL_BIT = 31;
+export const REVEAL_HEADER_WORDS = 3;
+export const REVEAL_ENTRIES_MAX = 1021;

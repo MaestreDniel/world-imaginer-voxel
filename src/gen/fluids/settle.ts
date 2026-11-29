@@ -5,6 +5,7 @@
  * - **Reads.** Every fluid-deciding read is the proto's, through `SettleSource` (blocks, proto fluid, cave bytes) at
  *   world voxels inside the window x0 ≤ x < x1, z0 ≤ z < z1, y −64 … 319; outside it a voxel is `block`, and its
  *   proto fluid and nibble read NO_FLUID and 0 (rulings R7). Passability is `isPassable` over `modes` (`FLUID_MODE`).
+ *   The reader is `SettleWindowReader`, exported for the reveal's arrival BFS (SP7b rulings P16).
  * - **State.** Per visited voxel and per type, one least horizontal distance per value code (`FLUID_VALUE_SOURCE` 0
  *   < falling 1 < flowing level k as 1 + k; 255 where no derivation gives that code), only ever lowered (rulings
  *   R9): the voxel's value is its best code below `FLUID_VALUE_DRY` 9 and its distance that code's, so its level and
@@ -178,6 +179,48 @@ export interface SettleSink { set(x: number, y: number, z: number, byte: number)
  */
 export interface SettleFlowSink { flow(x: number, y: number, z: number, type: number): void }
 
+/**
+ * The settle's reader over a proto window (rulings R7; SP7b rulings P16: the reveal's arrival BFS reads through the
+ * same reader): `passable` is `isPassable` over `modes` of `src.block` inside the window x0 ≤ x < x1, z0 ≤ z < z1,
+ * y −64 … 319 and false outside it; `protoFluid` and `nibble` read `src` only where `passable` is true (NO_FLUID and 0
+ * elsewhere).
+ */
+export interface SettleWindowReader extends FluidRuleReader {
+  /** Reads `src` (its window bounds) through `modes` from now on. */
+  bind(src: SettleSource, modes: ArrayLike<number>): void;
+}
+
+/** The reader behind `SettleWindowReader`. */
+class WindowReader implements SettleWindowReader {
+  src: SettleSource | null = null;
+  modes: ArrayLike<number> = MODES;
+  x0 = 0;
+  z0 = 0;
+  x1 = 0;
+  z1 = 0;
+
+  bind(src: SettleSource, modes: ArrayLike<number>): void {
+    this.src = src;
+    this.modes = modes;
+    this.x0 = src.x0;
+    this.z0 = src.z0;
+    this.x1 = src.x1;
+    this.z1 = src.z1;
+  }
+
+  passable(x: number, y: number, z: number): boolean {
+    if (x < this.x0 || x >= this.x1 || z < this.z0 || z >= this.z1 || y < Y_MIN || y >= Y_END) return false;
+    return PASSABLE(this.src!.block(x, y, z), this.modes);
+  }
+  protoFluid(x: number, y: number, z: number): number { return this.passable(x, y, z) ? this.src!.fluid(x, y, z) : DRY_BYTE; }
+  nibble(x: number, y: number, z: number): number { return this.passable(x, y, z) ? NIBBLE_OF(this.src!.cave(x, y, z)) : 0; }
+}
+
+/** A window reader, unbound until its first `bind` (one per caller, reused). */
+export function createSettleWindowReader(): SettleWindowReader {
+  return new WindowReader();
+}
+
 /** The settle's reusable state: tables grown by doubling, kept between calls (one per worker or caller). */
 export interface SettleScratch {
   /** Test hook: 0 pops first in, first out; any other value draws each pop from the worklist with that seed. */
@@ -191,7 +234,7 @@ export interface SettleScratch {
  * to an entry index, and the entries' fields in arrays indexed by entry (stable across a table growth, so the
  * worklist holds entry indices).
  */
-class Scratch implements SettleScratch, FluidRuleReader {
+class Scratch implements SettleScratch {
   popOrder = 0;
   // The table.
   keys: Int32Array;
@@ -219,9 +262,9 @@ class Scratch implements SettleScratch, FluidRuleReader {
   changed: Float64Array;
   /** The spring flow of the box as key·4 + type, sorted before the flow sink sees it; made by the first two-phase call. */
   flowed: Float64Array | null = null;
-  // The window of the current (or last) call.
+  // The window of the current (or last) call, and its reader (`ruleOffers` and the proto starts read through it).
+  readonly reader = new WindowReader();
   src: SettleSource | null = null;
-  modes: ArrayLike<number> = MODES;
   x0 = 0;
   z0 = 0;
   x1 = 0;
@@ -246,14 +289,6 @@ class Scratch implements SettleScratch, FluidRuleReader {
     this.queue = new Int32Array(entries);
     this.changed = new Float64Array(entries);
   }
-
-  // FluidRuleReader over the window (rulings R7: fluid and nibble read nothing where `passable` is false).
-  passable(x: number, y: number, z: number): boolean {
-    if (x < this.x0 || x >= this.x1 || z < this.z0 || z >= this.z1 || y < Y_MIN || y >= Y_END) return false;
-    return PASSABLE(this.src!.block(x, y, z), this.modes);
-  }
-  protoFluid(x: number, y: number, z: number): number { return this.passable(x, y, z) ? this.src!.fluid(x, y, z) : DRY_BYTE; }
-  nibble(x: number, y: number, z: number): number { return this.passable(x, y, z) ? NIBBLE_OF(this.src!.cave(x, y, z)) : 0; }
 
   keyOf(x: number, y: number, z: number): number { return ((y - Y_MIN) * this.width + (z - this.z0)) * this.width + (x - this.x0); }
 
@@ -297,7 +332,7 @@ class Scratch implements SettleScratch, FluidRuleReader {
     this.ids[slot] = e;
     this.ekey[e] = key;
     this.eslot[e] = slot;
-    const type = typeOf(this.protoFluid(x, y, z));
+    const type = typeOf(this.reader.protoFluid(x, y, z));
     this.vW[e] = type === WATER ? VALUE_SOURCE : VALUE_DRY;
     this.dW.fill(DIST_DRY, e * CODES, e * CODES + CODES);
     if (type === WATER) this.dW[e * CODES] = 0;
@@ -377,7 +412,7 @@ function seedEntry(type: number, s: Scratch, key: number, box: Int32Array): numb
   const x = s.x0 + (key % w);
   const z = s.z0 + (((key / w) | 0) % w);
   const y = Y_MIN + ((key / (w * w)) | 0);
-  if (typeOf(s.protoFluid(x, y, z)) !== type) return -1;
+  if (typeOf(s.reader.protoFluid(x, y, z)) !== type) return -1;
   const bx1 = box[2]! - 1;
   const bz1 = box[3]! - 1;
   const gx = x < box[0]! ? box[0]! - x : x > bx1 ? x - bx1 : 0;
@@ -432,7 +467,7 @@ function fixedPoint(type: number, s: Scratch, stop: () => boolean, visits: numbe
       const dk = (water ? s.dW : s.dL)[e * CODES + k]!;
       if (dk >= best) continue;
       best = dk;
-      const ret = OFFERS(type, s, x, y, z, k, dk, out);
+      const ret = OFFERS(type, s.reader, x, y, z, k, dk, out);
       if (first) {
         const flags = s.flags[e]! & ~FLAG_QUEUED;
         s.flags[e] = (ret & OFFERS_CAP) !== 0 ? flags | unsettled : flags & ~unsettled;
@@ -489,7 +524,7 @@ export function settleWindow(
   const sc = s as Scratch;
   sc.clear();
   sc.src = src;
-  sc.modes = modes;
+  sc.reader.bind(src, modes);
   sc.x0 = src.x0;
   sc.z0 = src.z0;
   sc.x1 = src.x1;
