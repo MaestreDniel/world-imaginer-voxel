@@ -237,6 +237,71 @@ describe('mountSettingsPanel (SP5b spec §1.4, D9; the rows moved from the help,
     expect(dom.el('setting-water').value).toBe('fast');
   });
 
+  /** The Simulation distance row's choices as shown: each option's text. */
+  const simTexts = () => dom.el('setting-sim-distance').options.map((op) => op.textContent);
+  const range = (lo: number, hi: number) => Array.from({ length: hi - lo + 1 }, (_, i) => String(lo + i));
+
+  test('"Simulation distance": at RD 12 "Default (6)", 2 … 12; at RD 4 "Default (4)", 2 … 4; a stored 10 shown as 4 at RD 4 and as 10 again at RD 12, the stored choice kept (SP7b spec §8, D10)', () => {
+    mount({ settings: { ...SETTINGS_DEFAULTS, rd: 12 } });
+    const sim = dom.el('setting-sim-distance');
+    expect(sim.tagName).toBe('SELECT');
+    expect(simTexts()).toEqual(['Default (6)', ...range(2, 12)]);
+    expect(sim.options.map((op) => op.value)).toEqual(['', ...range(2, 12)]);
+    expect(sim.value).toBe('');
+    dom.body.replaceChildren();
+    mount({ settings: { ...SETTINGS_DEFAULTS, rd: 4 } });
+    expect(simTexts()).toEqual(['Default (4)', ...range(2, 4)]);
+    // A stored 10 at RD 4 shows as 4; RD back to 12 shows 10 again, and the stored choice was never changed.
+    dom.body.replaceChildren();
+    const at4 = mount({ settings: { ...SETTINGS_DEFAULTS, rd: 4, simDistance: 10 } });
+    expect(dom.el('setting-sim-distance').value).toBe('4');
+    change('setting-rd', '12');
+    expect(simTexts()).toEqual(['Default (6)', ...range(2, 12)]);
+    expect(dom.el('setting-sim-distance').value).toBe('10');
+    expect(at4.o.onSettings).toHaveBeenLastCalledWith({ ...SETTINGS_DEFAULTS, rd: 12, simDistance: 10 });
+    // Rebuilt when the RD changes elsewhere too (a notice's "Lower to RD n", `setRd`), without calling onSettings.
+    at4.panel.setRd(4);
+    expect(simTexts()).toEqual(['Default (4)', ...range(2, 4)]);
+    expect(dom.el('setting-sim-distance').value).toBe('4');
+    expect(at4.o.onSettings).toHaveBeenCalledTimes(1);
+  });
+
+  test('"Simulation distance" sits right after "Render distance" under Graphics; a change writes `wi.world.settings`, live through onSettings (SP7b spec §8, D10)', () => {
+    const items = new Map<string, string>();
+    const storage = { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => { items.set(k, v); } };
+    const { o } = mount({ settings: loadSettings(storage) });
+    o.onSettings.mockImplementation((s) => saveSettings(storage, s));
+    const rows = dom.el('settings-graphics').children;
+    const rdRow = rows.findIndex((r) => r.querySelector('#setting-rd') !== null);
+    const simRow = rows.findIndex((r) => r.querySelector('#setting-sim-distance') !== null);
+    expect(rdRow).toBeGreaterThanOrEqual(0);
+    expect(simRow).toBe(rdRow + 1);
+    expect(rows[simRow]!.querySelectorAll('span').map((sp) => sp.textContent)).toEqual(['Simulation distance']);
+    change('setting-sim-distance', '9');
+    expect(o.onSettings).toHaveBeenCalledTimes(1);
+    expect(o.onSettings).toHaveBeenLastCalledWith({ ...SETTINGS_DEFAULTS, simDistance: 9 });
+    expect(JSON.parse(items.get(SETTINGS_KEY)!)).toMatchObject({ simDistance: 9 });
+    // "Default" stores the default; a new page reads a stored choice back selected.
+    change('setting-sim-distance', '');
+    expect(loadSettings(storage).simDistance).toBe(6);
+    change('setting-sim-distance', '3');
+    dom.body.replaceChildren();
+    mount({ settings: loadSettings(storage) });
+    expect(dom.el('setting-sim-distance').value).toBe('3');
+  });
+
+  test('"Simulation distance" mounted as the start screen does (rdMax and defaultRd null): RD Default offers 2 … 16 and "Default (6)"; a stored RD 8 offers 2 … 8 and shows a stored 10 as 8; defaultRd 8 offers 2 … 8 (SP7b spec §8, D10)', () => {
+    mount({ rdMax: null, defaultRd: null, settings: { ...SETTINGS_DEFAULTS, rd: null } });
+    expect(simTexts()).toEqual(['Default (6)', ...range(2, 16)]);
+    dom.body.replaceChildren();
+    mount({ rdMax: null, defaultRd: null, settings: { ...SETTINGS_DEFAULTS, rd: 8, simDistance: 10 } });
+    expect(simTexts()).toEqual(['Default (6)', ...range(2, 8)]);
+    expect(dom.el('setting-sim-distance').value).toBe('8');
+    dom.body.replaceChildren();
+    mount({ rdMax: null, defaultRd: 8, settings: { ...SETTINGS_DEFAULTS, rd: null } });
+    expect(simTexts()).toEqual(['Default (6)', ...range(2, 8)]);
+  });
+
   test('the greyed rows are disabled and change nothing', () => {
     const { o } = mount();
     const greyed = dom.el('settings-greyed');

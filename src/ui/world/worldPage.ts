@@ -167,7 +167,7 @@ import {
   createCoordinator, createCoordinatorCounts, phaseName, progressFraction, worldJobsOf, type Coordinator, type StreamEvent,
 } from '../../engine/coordinator';
 import { appliedDraftOf, type WorldStage } from '../../engine/invalidation';
-import { RD_MAX, defaultRenderDistance, reservationRdCap, resolveRenderDistance } from '../../engine/renderDistance';
+import { RD_MAX, defaultRenderDistance, effectiveSimDistance, reservationRdCap, resolveRenderDistance } from '../../engine/renderDistance';
 import { discOffsets, type Stage } from '../../engine/rings';
 import type { SessionState, WorldSession } from '../../engine/session';
 import { SimFailed, createBrowserSim, type SimClient } from '../../engine/simClient';
@@ -4457,11 +4457,12 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // The reveal (SP7b spec §4.5, §5; D20, D22): the manager writes through the section renderer's reveal writes, hears
     // its staging, and is stepped by the renderer's frame; every MESH request carries its done offsets, and its static
     // remeshes go through the coordinator's ordinary MESH lane. Reveals start once the loading screen lifts (`setLive`).
-    // The simulation distance is 6 (Medium's) until its setting exists (SP7b spec §8, Task 21).
+    // The simulation distance in effect, min(the setting, the RD in effect), is read each frame, so a change from the
+    // Settings screen acts at once (SP7b spec §8, D10).
     const reveal = createRevealManager({
       backend: { writeQuads: (cx, cz, row, quads, from, n, originals) => sections.writeRevealQuads(cx, cz, row, quads, from, n, originals) },
       remesh: (cx, cz) => coordinator.requestRemesh(cx, cz),
-      simDistance: () => 6,
+      simDistance: () => effectiveSimDistance(settings.simDistance, rd ?? loadRd),
       rd: () => rd ?? loadRd,
     });
     teardown.push(sections.addColumnListener(reveal));

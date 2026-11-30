@@ -18,6 +18,12 @@ export interface GraphicsPreset {
   readonly pixelRatioCap: number;
   /** Blocks from the fog's start to its end, which is (RD − 1)·16 (SP4b spec §6.3). */
   readonly fogBand: number;
+  /**
+   * The simulation distance in columns (SP7b spec §8, D10): how far generated falls start revealing (and SP7c's ticks
+   * run). The default of the user's setting, which overrides it; clamped to RD at use. SP11 adds Low 4, High 8 and
+   * Ultra 8, each clamped to RD.
+   */
+  readonly simDistance: number;
 }
 
 /** The Medium row (the iGPU 60 fps target), SP4a's fields only. */
@@ -30,4 +36,5 @@ export const MEDIUM: GraphicsPreset = Object.freeze({
   water: 'fancy',
   pixelRatioCap: 1,
   fogBand: 64,
+  simDistance: 6,
 });

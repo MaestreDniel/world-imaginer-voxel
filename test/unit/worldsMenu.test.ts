@@ -226,6 +226,28 @@ describe('mountWorldsMenu: the start screen and New world (SP5b spec §1.1, §1.
     await flush();
   });
 
+  test('the start screen\'s Settings shows the Simulation distance row, 2 … the stored RD (16 for Default), a stored choice above it shown as the RD; a change is kept at once (SP7b spec §8, D10)', async () => {
+    local.setItem(SETTINGS_KEY, JSON.stringify({ ...SETTINGS_DEFAULTS, rd: 8, simDistance: 10 }));
+    mount();
+    dom.el('start-settings').click();
+    const rows = dom.el('settings-graphics').children;
+    const simRow = rows.findIndex((r) => r.querySelector('#setting-sim-distance') !== null);
+    expect(simRow).toBe(rows.findIndex((r) => r.querySelector('#setting-rd') !== null) + 1);
+    const sim = dom.el('setting-sim-distance');
+    expect(sim.options.map((op) => op.textContent)).toEqual(['Default (6)', ...Array.from({ length: 7 }, (_, i) => String(2 + i))]);
+    expect(sim.value).toBe('8');
+    // RD back to Default: 2 … 16, the stored 10 shown again.
+    const rd = dom.el('setting-rd');
+    rd.value = '';
+    rd.dispatchEvent(new Event('change'));
+    expect(sim.options.at(-1)!.textContent).toBe('16');
+    expect(sim.value).toBe('10');
+    sim.value = '5';
+    sim.dispatchEvent(new Event('change'));
+    expect(JSON.parse(local.map.get(SETTINGS_KEY)!)).toEqual({ ...SETTINGS_DEFAULTS, rd: null, simDistance: 5 });
+    await flush();
+  });
+
   test('a refusal\'s notice appears in `#start-notice`', async () => {
     mount({ notice: 'This world is open in another tab' });
     expect(dom.el('start-notice').textContent).toContain('This world is open in another tab');

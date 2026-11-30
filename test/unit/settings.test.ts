@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { effectiveSimDistance } from '../../src/engine/renderDistance';
 import { loadSettings, normalizeSettings, saveSettings, SETTINGS_DEFAULTS, SETTINGS_KEY, type WorldSettings } from '../../src/ui/settings';
 
 /** A storage holding `text` under the settings key. */
@@ -12,7 +13,7 @@ function memoryStorage(): Pick<Storage, 'getItem' | 'setItem'> & { readonly item
 describe('loadSettings (SP4a spec §7.4, D31)', () => {
   test('the key and the defaults', () => {
     expect(SETTINGS_KEY).toBe('wi.world.settings');
-    expect(SETTINGS_DEFAULTS).toEqual({ rd: null, fpsCap: 0, fov: 70, sensitivity: 1, brightness: 0.3, mapMode: 'full', watchLive: true, holdRepeat: false, nightVision: false, water: 'fancy' });
+    expect(SETTINGS_DEFAULTS).toEqual({ rd: null, fpsCap: 0, fov: 70, sensitivity: 1, brightness: 0.3, mapMode: 'full', watchLive: true, holdRepeat: false, nightVision: false, water: 'fancy', simDistance: 6 });
   });
 
   test('defaults with a null storage, with a throwing storage and with bad JSON', () => {
@@ -49,7 +50,7 @@ describe('loadSettings (SP4a spec §7.4, D31)', () => {
     }
     // SP4b's stored object (no mapMode, no watchLive): its fields kept, the two new ones at their defaults.
     const old = { rd: 8, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55 };
-    expect(loadSettings(holding(JSON.stringify(old)))).toEqual({ ...old, mapMode: 'full', watchLive: true, holdRepeat: false, nightVision: false, water: 'fancy' });
+    expect(loadSettings(holding(JSON.stringify(old)))).toEqual({ ...old, mapMode: 'full', watchLive: true, holdRepeat: false, nightVision: false, water: 'fancy', simDistance: 6 });
   });
 
   test('`holdRepeat` false for a missing or non-boolean value; a boolean kept (SP5a spec §4.1, D6)', () => {
@@ -59,7 +60,7 @@ describe('loadSettings (SP4a spec §7.4, D31)', () => {
     expect(normalizeSettings({ holdRepeat: false }).holdRepeat).toBe(false);
     // SP4c's stored object (no holdRepeat): its fields kept, the setting off.
     const sp4c = { rd: 8, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false };
-    expect(loadSettings(holding(JSON.stringify(sp4c)))).toEqual({ ...sp4c, holdRepeat: false, nightVision: false, water: 'fancy' });
+    expect(loadSettings(holding(JSON.stringify(sp4c)))).toEqual({ ...sp4c, holdRepeat: false, nightVision: false, water: 'fancy', simDistance: 6 });
   });
 
   test('`nightVision`: a stored object without it normalises to false; a non-boolean defaults; true survives a round trip (SP6a spec §6.2, D15)', () => {
@@ -67,7 +68,7 @@ describe('loadSettings (SP4a spec §7.4, D31)', () => {
     for (const bad of [undefined, null, 1, 'true', {}]) expect(normalizeSettings({ nightVision: bad }).nightVision, String(bad)).toBe(false);
     // SP5c's stored object (no nightVision): its fields kept, night vision off.
     const sp5c = { rd: 8, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false, holdRepeat: true };
-    expect(loadSettings(holding(JSON.stringify(sp5c)))).toEqual({ ...sp5c, nightVision: false, water: 'fancy' });
+    expect(loadSettings(holding(JSON.stringify(sp5c)))).toEqual({ ...sp5c, nightVision: false, water: 'fancy', simDistance: 6 });
     const storage = memoryStorage();
     saveSettings(storage, { ...SETTINGS_DEFAULTS, nightVision: true });
     expect(JSON.parse(storage.items.get(SETTINGS_KEY)!)).toMatchObject({ nightVision: true });
@@ -83,18 +84,37 @@ describe('loadSettings (SP4a spec §7.4, D31)', () => {
     for (const bad of [undefined, null, 0, 1, true, 'Fast', 'fabulous', '', {}]) expect(normalizeSettings({ water: bad }).water, String(bad)).toBe('fancy');
     // SP6b's stored object (no water): its fields kept, Fancy (Medium's tier).
     const sp6b = { rd: 8, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false, holdRepeat: true, nightVision: true };
-    expect(loadSettings(holding(JSON.stringify(sp6b)))).toEqual({ ...sp6b, water: 'fancy' });
+    expect(loadSettings(holding(JSON.stringify(sp6b)))).toEqual({ ...sp6b, water: 'fancy', simDistance: 6 });
     const storage = memoryStorage();
     saveSettings(storage, { ...SETTINGS_DEFAULTS, water: 'fast' });
     expect(JSON.parse(storage.items.get(SETTINGS_KEY)!)).toMatchObject({ water: 'fast' });
     expect(loadSettings(storage)).toEqual({ ...SETTINGS_DEFAULTS, water: 'fast' });
+  });
+
+  test('`simDistance`: a stored object without it normalises to 6; 1 → 2, 17 → 16, 7.4 → 7, \'x\' → 6; the effective value is min(stored, RD) (SP7b spec §8, D10)', () => {
+    expect(SETTINGS_DEFAULTS.simDistance).toBe(6);
+    expect(normalizeSettings({}).simDistance).toBe(6);
+    expect(normalizeSettings({ simDistance: 1 }).simDistance).toBe(2);
+    expect(normalizeSettings({ simDistance: 17 }).simDistance).toBe(16);
+    expect(normalizeSettings({ simDistance: 7.4 }).simDistance).toBe(7);
+    expect(normalizeSettings({ simDistance: 'x' }).simDistance).toBe(6);
+    for (const bad of [undefined, null, Number.NaN, Number.POSITIVE_INFINITY, true, '8', {}]) expect(normalizeSettings({ simDistance: bad }).simDistance, String(bad)).toBe(6);
+    // SP7a's stored object (no simDistance): its fields kept, the default 6, with no migration.
+    const sp7a = { rd: 8, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false, holdRepeat: true, nightVision: true, water: 'fast' };
+    expect(loadSettings(holding(JSON.stringify(sp7a)))).toEqual({ ...sp7a, simDistance: 6 });
+    const storage = memoryStorage();
+    saveSettings(storage, { ...SETTINGS_DEFAULTS, simDistance: 10 });
+    expect(JSON.parse(storage.items.get(SETTINGS_KEY)!)).toMatchObject({ simDistance: 10 });
+    expect(loadSettings(storage)).toEqual({ ...SETTINGS_DEFAULTS, simDistance: 10 });
+    expect(effectiveSimDistance(10, 8)).toBe(8);
+    expect(effectiveSimDistance(4, 12)).toBe(4);
   });
 });
 
 describe('saveSettings', () => {
   test('a round-trip', () => {
     const storage = memoryStorage();
-    const s: WorldSettings = { rd: 10, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false, holdRepeat: true, nightVision: true, water: 'fast' };
+    const s: WorldSettings = { rd: 10, fpsCap: 60, fov: 85, sensitivity: 1.7, brightness: 0.55, mapMode: 'split', watchLive: false, holdRepeat: true, nightVision: true, water: 'fast', simDistance: 9 };
     saveSettings(storage, s);
     expect([...storage.items.keys()]).toEqual(['wi.world.settings']);
     expect(loadSettings(storage)).toEqual(s);

@@ -1,19 +1,22 @@
 /**
  * The Settings screen (SP5b spec §1.4, D9), over the start screen (its Settings) or over the world (G, and the help's
  * "Settings (G)"); it replaces the help's settings block (SP4a spec §7.4, D31). Two tabs: **Graphics**, the render
- * distance (applied live since SP4b, spec §5), the FPS cap, the field of view, the brightness, "Night vision (L)"
- * (SP6a spec §6.2, D15) and "Water" (Fast / Fancy, SP7a spec §7, D10), then the rows SP11 fills, greyed (disabled
- * elements with no setting behind them); **Controls**, the mouse sensitivity and "Hold mouse button to repeat" (SP5a spec
- * §4.1). The rows keep the help's ids (`#setting-rd`, `#setting-fps-cap`, `#setting-fov`, `#setting-brightness`,
- * `#setting-sensitivity`, `#setting-hold-repeat`), night vision's is `#setting-night-vision` and the water's
- * `#setting-water`. Every change applies at once: `onSettings` gets the whole new settings, which its owner keeps in this
- * browser (`wi.world.settings`, `settings.ts`). The render distance's choices are "Default (n)" and 4 … `rdMax` in the
- * world; from the start screen, where no capability probe runs, "Default" with no number and 4 … 16. Esc closes it and is
+ * distance (applied live since SP4b, spec §5), the simulation distance (SP7b spec §8, D10), the FPS cap, the field of
+ * view, the brightness, "Night vision (L)" (SP6a spec §6.2, D15) and "Water" (Fast / Fancy, SP7a spec §7, D10), then the
+ * rows SP11 fills, greyed (disabled elements with no setting behind them); **Controls**, the mouse sensitivity and "Hold
+ * mouse button to repeat" (SP5a spec §4.1). The rows keep the help's ids (`#setting-rd`, `#setting-fps-cap`,
+ * `#setting-fov`, `#setting-brightness`, `#setting-sensitivity`, `#setting-hold-repeat`), night vision's is
+ * `#setting-night-vision`, the water's `#setting-water` and the simulation distance's `#setting-sim-distance`. Every
+ * change applies at once: `onSettings` gets the whole new settings, which its owner keeps in this browser
+ * (`wi.world.settings`, `settings.ts`). The render distance's choices are "Default (n)" and 4 … `rdMax` in the
+ * world; from the start screen, where no capability probe runs, "Default" with no number and 4 … 16. The simulation
+ * distance's are "Default (6)" (or "Default (n)" when the RD in effect n is below 6) and 2 … the RD in effect (the
+ * stored RD, else the default RD, else the RD select's last choice), rebuilt when the RD changes. Esc closes it and is
  * consumed. All text goes through `textContent`.
  */
-import { RD_MAX, RD_MIN } from '../engine/renderDistance';
+import { RD_MAX, RD_MIN, SIM_MIN } from '../engine/renderDistance';
 import { el } from './common/dom';
-import { FPS_CAPS, normalizeSettings, SETTING_RANGES, type WorldSettings } from './settings';
+import { FPS_CAPS, normalizeSettings, SETTING_RANGES, SETTINGS_DEFAULTS, type WorldSettings } from './settings';
 
 export interface SettingsPanelOptions {
   readonly settings: WorldSettings;
@@ -40,7 +43,8 @@ export interface SettingsPanel {
   /**
    * Shows `rd` (null: "Default") in `#setting-rd` and the screen's copy of the settings, without calling
    * `onSettings`: a render distance applied elsewhere (a notice's "Lower to RD n") is what a later FOV or brightness
-   * change sends back (SP4b spec §5: nothing changes the saved RD except the user).
+   * change sends back (SP4b spec §5: nothing changes the saved RD except the user). The simulation distance's choices
+   * follow it (SP7b spec §8).
    */
   setRd(rd: number | null): void;
   /**
@@ -78,6 +82,32 @@ function rdSelect(defaultRd: number | null, rdMax: number): HTMLSelectElement {
 /** Selects `rd` in the RD select ('' for null, "Default"); a saved rd above `rdMax` shows as `rdMax`. */
 function showRd(select: HTMLSelectElement, rd: number | null, rdMax: number): void {
   select.value = rd === null ? '' : String(Math.min(rd, rdMax));
+}
+
+/**
+ * The simulation distance's bound (SP7b spec §8, D10): the RD in effect, which is the stored rd, else the default RD
+ * ("Default (n)"'s n), else `rdMax` (the start screen's Default), never above `rdMax`.
+ */
+function simBound(rd: number | null, defaultRd: number | null, rdMax: number): number {
+  return Math.min(rd ?? defaultRd ?? rdMax, rdMax);
+}
+
+/**
+ * The simulation distance's choices under `bound`: "Default (n)" (n the default clamped to the bound), then SIM_MIN …
+ * bound; `sim` selected, the default as "Default" and a value above the bound as the bound (the stored choice kept).
+ */
+function showSim(select: HTMLSelectElement, sim: number, bound: number): void {
+  const def = SETTINGS_DEFAULTS.simDistance;
+  const first = el('option', '', `Default (${Math.min(def, bound)})`);
+  first.value = '';
+  const options = [first];
+  for (let n = SIM_MIN; n <= bound; n++) {
+    const opt = el('option', '', String(n));
+    opt.value = String(n);
+    options.push(opt);
+  }
+  select.replaceChildren(...options);
+  select.value = sim === def ? '' : String(Math.min(sim, bound));
 }
 
 function fpsSelect(cap: WorldSettings['fpsCap']): HTMLSelectElement {
@@ -167,10 +197,20 @@ export function mountSettingsPanel(host: HTMLElement, o: SettingsPanelOptions): 
   graphics.id = 'settings-graphics';
   const rd = rdSelect(o.defaultRd, rdMax);
   showRd(rd, settings.rd, rdMax);
-  rd.addEventListener('change', () => change({ rd: rd.value === '' ? null : Number(rd.value) }));
+  // The simulation distance (SP7b spec §8, D10): right after the RD, offered up to the RD in effect and rebuilt when it
+  // changes; live (the page's reveal manager reads it each frame).
+  const sim = el('select');
+  sim.id = 'setting-sim-distance';
+  const simShown = (): void => showSim(sim, settings.simDistance, simBound(settings.rd, o.defaultRd, rdMax));
+  simShown();
+  sim.addEventListener('change', () => change({ simDistance: sim.value === '' ? SETTINGS_DEFAULTS.simDistance : Number(sim.value) }));
+  rd.addEventListener('change', () => {
+    change({ rd: rd.value === '' ? null : Number(rd.value) });
+    simShown();
+  });
   const fps = fpsSelect(settings.fpsCap);
   fps.addEventListener('change', () => change({ fpsCap: Number(fps.value) as WorldSettings['fpsCap'] }));
-  graphics.append(settingRow('Render distance', rd), settingRow('FPS cap', fps));
+  graphics.append(settingRow('Render distance', rd), settingRow('Simulation distance', sim), settingRow('FPS cap', fps));
 
   // Controls.
   const controls = el('section', 'help-settings');
@@ -274,6 +314,7 @@ export function mountSettingsPanel(host: HTMLElement, o: SettingsPanelOptions): 
     setRd(value) {
       settings = normalizeSettings({ ...settings, rd: value });
       showRd(rd, settings.rd, rdMax);
+      simShown();
     },
     setNightVision(on) {
       settings = normalizeSettings({ ...settings, nightVision: on });

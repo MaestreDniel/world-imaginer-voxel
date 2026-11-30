@@ -1171,7 +1171,7 @@ Because the 15-block padding covers the maximum light reach, the result equals a
 **Incremental relight** (sim worker, after edits or fluid changes):
 - the standard removal BFS followed by a re-add BFS, per channel;
 - sky gets a re-seed from the `LIGHT_BLOCKING` delta, so opening or closing a shaft propagates the full height of the shaft;
-- it spans at most the 3×3 Published columns (the sim distance is capped at ≤ RD−2);
+- it spans at most the 3×3 Published columns (the sim distance is ≤ RD, a user setting; SP7c checks that a tick's 3 × 3 stays Published at the RD ring);
 - it returns the set of dirty sections.
 
 This replaces the ±15-block slab relight rejected in §9. L3 includes shaft cases.
@@ -1226,7 +1226,7 @@ MeshPhysicalMaterial transmission and Reflector are never used.
 **The reveal (SP7b).** Generated spring flows are replayed, not ticked (D18; the SP7b spec §3-§5). D's step 2b records, from the proto, each spring-flow voxel's arrival hop: the settle runs in two phases (spring seeds withheld, then added; the same fixed point), and a layered search over the rule offers from each spring column gives each voxel that only phase 2 fills its least hop, ties to the lowest world key, with the links between spring columns whose flows meet; the table sits in one byte-pool slot (record int 14, `REC_REVEAL`), hashed by no golden. The mesher keys each listed voxel's quads by (spring offset, hop) for the offsets a MESH request's `revealDone` leaves not done, closes a flow's leading edge with front caps, and lists those quads in the payload. The page's reveal manager (`render/reveal.ts`, on the main thread) keeps each spring column unseen, revealing or done in a session map, linked spring columns sharing one start (T0); a set starts at the first live frame where a member lies within the simulation distance and every column of its members' 3 × 3 inside the MESH disc is shown; its listed quads are written at their hops' times (water 0.25 s a hop, lava 1.5 s) on a clock of clamped drawn-frame steps, through `writeQuads` on RegionBatch and RegionMesh, a hidden quad being six copies of its row's first vertex; once a set is done, each column listing it is remeshed static, one per frame on the ordinary MESH lane. A spring seen in the session never replays; when a saved world with a saved pose is opened, its falls around the camera are shown complete (a world just created, with no pose yet, reveals as a new one), as are the falls an edit touches; nothing is saved.
 
 **Limits:**
-- simulation distance by preset (Low 4, Medium 6, High 8), always ≤ RD−2;
+- simulation distance: a user setting from 2 to the render distance, never above it (the user, SP7b), default 6 (Medium) clamped to RD; it bounds SP7b's reveal (an unseen fall beyond it shows only its spring's notch) and SP7c's ticks;
 - at most 8k updates per tick (about 4 ms), with overflow deferred;
 - ticks for columns outside sim distance are kept in the DiffStore trailer and resume when the column re-enters;
 - changes coalesce per tick into dirty sections plus relight;
@@ -1298,6 +1298,7 @@ Target: edit → visible ≤ 50 ms p95, measured in the HUD (SP5a: gated from th
 | audio: emitter+SFX voice cap / spatialisation / reverb | 16 / equal-power / off | 24 / equal-power / on | 32 / HRTF / on | 48 / HRTF / on |
 | upload budget | 1.5 ms | 2 ms | 3 ms | 4 ms |
 
+- The sim distance row holds the presets' defaults, each clamped to RD, the user's setting overriding (SP7b: Settings › Graphics' "Simulation distance", 2 … RD, default Medium's 6); only Medium exists until SP11, which adds Low 4, High 8 and Ultra 8.
 - Every setting can be overridden individually (SP5b: the Settings screen, G: Graphics with RD, FPS cap, FOV and brightness, the water tier (Fast / Fancy, live from SP7a), the rest greyed until SP11; Controls with mouse sensitivity and hold to repeat): RD, LOD, FOV, brightness, night vision (SP6a), fog start, resolution scale, FPS cap, anisotropy, biome blend, water tier (live from SP7a), shadows, clouds, AO.
 - Changes are Live (the render distance live since SP4b, within the reservation's cap), except MSAA (a controlled renderer rebuild that keeps the world store) and AO or leaves (a remesh of loaded sections through mesh jobs).
 - Settings persist in localStorage (try/catch).

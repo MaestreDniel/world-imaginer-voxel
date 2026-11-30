@@ -4646,6 +4646,27 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(s411.indexOf(para!)).toBeLessThan(s411.indexOf('**Limits:**'));
   });
 
+  test('§4.8\'s sim distance ≤ RD (SP7b spec §16 item 8)', () => {
+    const at = text.indexOf('### 4.8 Lighting');
+    const s48 = text.slice(at, text.indexOf('### 4.9 ', at));
+    expect(s48).toContain('- it spans at most the 3×3 Published columns (the sim distance is ≤ RD, a user setting; SP7c checks that a tick\'s 3 × 3 stays Published at the RD ring);');
+    expect(s48).not.toContain('RD−2');
+  });
+
+  test('§4.11\'s limits and §4.16\'s reading (SP7b spec §16 item 9)', () => {
+    const at = text.indexOf('### 4.11 ');
+    const s411 = text.slice(at, text.indexOf('### 4.12 ', at)).split('\n');
+    const limits = s411.indexOf('**Limits:**');
+    expect(limits, 'no **Limits:** in §4.11').toBeGreaterThan(0);
+    expect(s411[limits + 1]).toBe('- simulation distance: a user setting from 2 to the render distance, never above it (the user, SP7b), default 6 (Medium) clamped to RD; it bounds SP7b\'s reveal (an unseen fall beyond it shows only its spring\'s notch) and SP7c\'s ticks;');
+    expect(s411.join('\n')).not.toContain('RD−2');
+    const at416 = text.indexOf('### 4.16 Graphics presets');
+    const s416 = text.slice(at416, text.indexOf('### 4.17 ', at416)).split('\n');
+    // The row stays; it is read as the presets' defaults, each clamped to RD, the user's setting overriding.
+    expect(s416).toContain('| sim distance | 4 | 6 | 8 | 8 |');
+    expect(s416).toContain('- The sim distance row holds the presets\' defaults, each clamped to RD, the user\'s setting overriding (SP7b: Settings › Graphics\' "Simulation distance", 2 … RD, default Medium\'s 6); only Medium exists until SP11, which adds Low 4, High 8 and Ultra 8.');
+  });
+
   test('master §4.4 as built: reveal keys, caps and kept cutout faces (SP7b spec §16 item 10)', () => {
     const at = text.indexOf('**Fluid mesh:**');
     expect(at, 'no **Fluid mesh:** block in §4.4').toBeGreaterThan(text.indexOf('### 4.4 '));

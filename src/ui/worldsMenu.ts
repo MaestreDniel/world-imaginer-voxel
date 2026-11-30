@@ -322,7 +322,9 @@ export function mountWorldsMenu(root: HTMLElement, o: WorldsMenuOptions): { disp
 
   screen.append(start, create, load);
 
-  // Settings (D9): over the start screen, kept in this browser as the world page keeps them.
+  // Settings (D9): over the start screen, kept in this browser as the world page keeps them. No capability probe runs
+  // here, so the RD's Default names no number and the Simulation distance row offers 2 … the stored RD (16 for
+  // Default; SP7b spec §8, D10).
   const settingsStorage = localStorageOrNull();
   const settingsPanel = mountSettingsPanel(screen, {
     settings: loadSettings(settingsStorage),

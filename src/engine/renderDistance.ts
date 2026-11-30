@@ -8,8 +8,18 @@ import type { CapabilityReport, StoreReservation } from './capabilityRules';
 /** The render distance's range in columns (the `?rd` and settings clamps). */
 export const RD_MIN = 4;
 export const RD_MAX = 16;
+/** The simulation distance's least value in columns (SP7b spec §8, D10): the setting runs `SIM_MIN` … `RD_MAX`. */
+export const SIM_MIN = 2;
 
 const MIB = 1 << 20;
+
+/**
+ * The simulation distance in effect (SP7b spec §8, D10): the stored setting, never above the render distance in effect,
+ * taken at use, so lowering and then raising the render distance restores the choice.
+ */
+export function effectiveSimDistance(stored: number, rd: number): number {
+  return Math.min(stored, rd);
+}
 
 /** Whether the renderer string names a software rasteriser. Firefox masks the string, so this only fires when it names one. */
 export function isSoftwareRenderer(renderer: string): boolean {
