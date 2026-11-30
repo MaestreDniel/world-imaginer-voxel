@@ -2865,6 +2865,9 @@ describe('createCoordinator: requestRemesh, the static remesh after a reveal (SP
     // Total at N (1): nothing more is issued until the edit's MESH settles.
     expect(w.fake.issued.length).toBe(before + 1);
     expect(read(c).MESH.queued).toBe(1);
+    // A second request while the first waits stays that one: still one queued, one MESH issued below.
+    expect(c.requestRemesh(1, 2)).toBe(true);
+    expect(read(c).MESH.queued).toBe(1);
     w.settle();
     await flush();
     expect(w.fake.issued.slice(before)).toEqual([{ stage: 'MESH', cx: 0, cz: 1 }, { stage: 'MESH', cx: 1, cz: 2 }]);

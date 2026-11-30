@@ -47,7 +47,7 @@ import { XRAY_ORDER } from './selection';
  * above) and their rows keep being written; the materials' vertex collapse stays as a second guard. Every draw-range
  * write goes through one function, `applyDrawRange`, which derives the range from the X-ray's state and the high-water
  * mark, so no span writer (the upload's first row, a compaction, a growth, the last row's release) can undo it for a
- * frame; a reveal or a hide writes no draw range. `rowVisible` reads the high-water mark, not the draw range.
+ * frame; a reveal or a hide writes no draw range. `rowVisible` reads the span's shown state, not the draw range.
  *
  * SP6b (spec §8.4, D23): region culling. A terrain or water arena whose region holds no live column with a section the
  * staging's cave culler draws (`setCuller`; its draw rule, spec §8.1) gets the draw range (0, 0) through
