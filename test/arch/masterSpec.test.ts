@@ -3758,7 +3758,7 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(text, 'the pre-SP7a underwater sentence is gone').not.toContain('fog switches to exponential (about 48-60 blocks) with a screen tint');
   });
 
-  test('§4.11 and §4.12 name SP7b, SP7c since the SP7b split; the bench route\'s flood is SP7c\'s and R5\'s row is gated from SP7b (SP7a spec §16 item 13; rulings R26 item 1)', () => {
+  test('§4.11 and §4.12 name SP7b, SP7c since the SP7b split; the bench route\'s flood is SP7c\'s (SP7a spec §16 item 13)', () => {
     const at = text.indexOf('### 4.11 ');
     const s411to412 = text.slice(at, text.indexOf('### 4.13 ', at));
     expect(s411to412).toContain('schedules fluid ticks for the 6 neighbours (SP7c)');
@@ -3768,14 +3768,8 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(bench).toContain('SP6a adds the cave scenario, ');
     expect(bench).toContain('SP7c the flood (L15))');
     expect(bench).not.toContain('SP7b the flood');
-    const r5 = text.split('\n').find((l) => l.startsWith('| R5 |'));
-    expect(r5).toBe('| R5 | water surface quads per face | ≤ 0.1 (recorded from SP4a; gated from SP7b, amended by SP7a) |');
-    // R5 is record-only in SP7a (the user reverted Lever 1, SP7a spec §6.5's rulings R26 item 1; §13.3, the plan's Spec
-    // correction 1): SP7b gates it at its checkpoint; until then SP7b's first commit parks it at 'SP7c', which has not
-    // started (the SP7b spec §15.1, the user's Point 2 (a)).
-    expect(THRESHOLDS.R5?.waterQuadsPerFace).toEqual({ max: 0.1, activeFrom: 'SP7c' });
-    expect(STARTED_SPS).toContain('SP7b');
-    expect(STARTED_SPS).not.toContain('SP7c');
+    // R5's row and its THRESHOLDS row moved to the SP7b describe at SP7b's R5 checkpoint (its Task 25; the SP7b plan's
+    // Spec correction 10).
   });
 
   test('§3.7\'s caching line (SP7a spec §16 item 6)', () => {
@@ -4631,6 +4625,17 @@ describe('master spec amendments (SP7b §16)', () => {
     const r7 = rows.find((l) => l.startsWith('| R7 |'));
     expect(r7).toContain('(edit/fluid remeshes, including the static remesh after a reveal, and fluid reveals inside a revealed row excluded; amended by SP7b)');
     expect(r7).not.toContain('(edit/fluid remeshes excluded)');
+  });
+
+  test('§6.4\'s R5 row gated from SP7b on quick and full at the checkpoint\'s bound, which THRESHOLDS holds (SP7b spec §16 item 11)', () => {
+    // Moved from the SP7a describe's §16 item 13 test at the R5 checkpoint (Task 25; the plan's Spec correction 10). R5
+    // was record-only in SP7a (SP7a spec §6.5's rulings R26 item 1) and parked at 'SP7c' by SP7b's first commit; after
+    // L1 and L2 the bound is the larger of quick's and full's readings rounded up to the next 0.05, fast recorded (the
+    // user's Point 2 (a); SP7b spec §9.1, D25): quick 0.2643, full 0.2880 → 0.30.
+    const r5 = THRESHOLDS.R5?.waterQuadsPerFace;
+    expect(r5).toEqual({ max: 0.3, activeFrom: 'SP7b', tiers: ['quick', 'full'] });
+    expect(line('| R5 |')).toBe(`| R5 | water surface quads per face | ≤ ${r5!.max!.toFixed(2)} on quick and full, fast recorded (recorded from SP4a; gated from SP7b, amended by SP7a, SP7b) |`);
+    expect(STARTED_SPS).toContain('SP7b');
   });
 
   test('D18 is amended for the natural reveal (SP7b spec §16 item 7)', () => {

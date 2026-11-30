@@ -226,9 +226,11 @@ export const THRESHOLDS: ThresholdTable = {
   // underground poses, every tier.
   R3: { wronglyCulled: { max: 0, activeFrom: 'SP6b' }, popIn: { max: 0, activeFrom: 'SP6b' }, culledUnderground: { min: 0.5, activeFrom: 'SP6b' } },
   R4: { medianQuads: { max: 2000, activeFrom: 'SP8b' }, p95Quads: { max: 4000, activeFrom: 'SP8b' } },
-  // SP7a spec §13.3 (the plan's Spec correction 1): ungated, parked at 'SP7c' by SP7b's first commit (the user's Point 2
-  // (a)); the R5 checkpoint (SP7b Task 25) moves it back to 'SP7b' with its bound.
-  R5: { waterQuadsPerFace: { max: 0.1, activeFrom: 'SP7c' } },
+  // SP7a spec §13.3 (the plan's Spec correction 1): ungated in SP7a, parked at 'SP7c' by SP7b's first commit. SP7b spec
+  // §9.1 (D25): the R5 checkpoint (Task 25) gates it from SP7b on quick and full by the user's Point 2 (a), "Ok a todo":
+  // the larger of quick's and full's readings after L1 and L2 rounded up to the next 0.05 (quick 0.2643, full 0.2880 →
+  // 0.30); fast's 0.4516 is recorded. The 0.1 aim and the renderer lever go to SP11 (SP7b spec §17).
+  R5: { waterQuadsPerFace: { max: 0.3, activeFrom: 'SP7b', tiers: ['quick', 'full'] } },
   // SP4b spec §8.1-§8.2 (D24): the atomic reveal while streaming, from the scripted flight in Node over both section
   // renderers (`stream.metric.ts`), every tier. SP4c spec §8.1-§8.2 (D21): the Apply part, from the scripted edits, undo
   // and teleport in Node over both renderers (`apply.metric.ts`, `.out/R7.apply.json`), every tier.

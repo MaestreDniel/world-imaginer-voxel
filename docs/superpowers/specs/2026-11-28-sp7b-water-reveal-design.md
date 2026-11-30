@@ -1277,6 +1277,45 @@ Fast's one region is R5's coast window V(−15, −15), the fast row above.
   - None of these views frames a large merged sloped top close up, so the check is as wide as these poses.
 - **The machine:** the EC check ran right before the runs. AC was online. Six threads ran at 3.31-3.43 GHz at 71 °C and twenty at 1.72-2.90 GHz at 56-67 °C, near Task 22's reading and not a cap sign (§1.1). Nothing timed was read.
 
+### The R5 checkpoint (Task 25)
+
+**Read after L1, L2 and M4** (§9.1, D25; `render.metric.ts`, Medium meshing, the static mesh; at 703092c). M4 is a shader change, so it moves no quad; quick and fast read what Task 23 read.
+
+| tier | `waterQuadsPerFace` | faces | quads | sloped | `slopedShare` | open faces | open quads | open sloped | occ faces | occ quads | occ sources | occ flowing | regions / columns |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| quick | **0.2643** | 48,059 | 12,704 | 4,531 | 0.357 | 47,557 | 12,213 | 4,050 | 502 | 491 | 0 | 502 | 9 / 472 |
+| full | **0.2880** | 63,259 | 18,216 | 6,384 | 0.350 | 62,669 | 17,648 | 5,830 | 590 | 568 | 0 | 590 | 15 / 856 |
+| fast | **0.4516** | 1,003 | 453 | 122 | 0.269 | 994 | 445 | 114 | 9 | 8 | 0 | 9 | 1 / 16 |
+
+- **The commands:** `npx vitest run --project metrics-quick test/metrics/render.metric.ts`, `--project metrics-fast` and `METRICS_TIMEOUT_SCALE=3 npx vitest run --project metrics-full test/metrics/render.metric.ts`, each green (5 passed, 2 skipped).
+- **Against §9.1:** quick 0.5171 → 0.2643, fast 0.7693 → 0.4516 and full 0.5605 → 0.2880 since SP7a. The model said about 0.26 on quick (L2 + L1), about 0.46 on fast and about 0.29 on full (L2).
+- **No STOP:** neither quick nor full is above 0.35 (Point 2 (a)). Fast's reading is recorded only.
+- **The bound** by Point 2 (a)'s rule, `up(r) = ⌈round(r · 10⁶) / 50,000⌉ · 0.05`: quick up(0.264342) = 0.30, full up(0.287959) = 0.30, so **max 0.30** on quick and full (`tiers: ['quick', 'full']`), `activeFrom` 'SP7b'. Quick passes with 0.036 of room and full with 0.012.
+- **What is left under the bound:** no source under rock is counted on any tier. The occluded tops left are flowing water under rock (502 on quick, 590 on full), which ceiling-full does not fill. Open tops are 99 % of the counted faces and 96.1 % (quick) and 96.9 % (full) of their quads. The 0.1 aim needs `depth` and light out of the vertex word, the renderer lever, which goes to SP11 (§17).
+- **R1 and F4 on full:** R1's `hiddenEmitted` and `visibleMissing` are 0 (86,442 visible water faces), and `xray` and `xrayFluid` are 0. `F4.endFaces` and `capOverlap` are 0. F4's recorded figures are the same on every tier: `revealQuadRatio` 1.0513 pooled (worst column 1.1054), `capsPerVoxel` 1.328, `cutoutKept` 0.
+
+Full, per region (`.out/R5split.json`; the quick per-region figures are Task 23's):
+
+| region | open faces | open quads | open sloped | occ faces | occ quads | occ flowing |
+|---|---|---|---|---|---|---|
+| seed '42' spawn (0, 0) | 610 | 354 | 205 | 25 | 22 | 25 |
+| seed '1' spawn (64, 0) | 5,329 | 2,136 | 677 | 36 | 36 | 36 |
+| seed '2' spawn (448, 384) | 3,405 | 1,494 | 583 | 11 | 11 | 11 |
+| seed '3' spawn (−320, 256) | 8,354 | 1,881 | 203 | 4 | 4 | 4 |
+| seed '4' spawn (0, 0) | 552 | 466 | 84 | 20 | 16 | 20 |
+| seed '5' spawn (−64, 0) | 120 | 102 | 82 | 11 | 9 | 11 |
+| seed '6' spawn (0, 0) | 1,099 | 405 | 116 | 3 | 2 | 3 |
+| seed '7' spawn (0, 0) | 1,582 | 1,087 | 712 | 39 | 35 | 39 |
+| amplified window (−640, 0) | 4,770 | 2,096 | 1,163 | 311 | 307 | 311 |
+| floating_islands window (−768, −1408) | 17,075 | 3,599 | 561 | 21 | 21 | 21 |
+| cave region C(0, 0) | 156 | 103 | 69 | 6 | 6 | 6 |
+| settle window 0 (coast) S(19, −30) | 1,637 | 834 | 360 | 29 | 29 | 29 |
+| settle window 1 (contact) S(1, 0) | 694 | 559 | 379 | 37 | 37 | 37 |
+| R5 coast window V(−8, −8) | 13,374 | 1,302 | 256 | 22 | 18 | 22 |
+| R5 lake window V(−2, 0) | 3,912 | 1,230 | 380 | 15 | 15 | 15 |
+
+No region counts a source under rock (occ sources 0 in every row).
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)
@@ -1285,3 +1324,4 @@ Fast's one region is R5's coast window V(−15, −15), the fast row above.
 - 2026-11-29 — SP7b Task 8: U2.value tiers all → ['quick', 'full'] (LOOSEN; the user's decision, "Quitar la copia fast (Recomendado)", 2026-11-29, rulings R15). Why: `u2()` takes no tier, so fast's U2 was an exact duplicate of quick's (fast `rest`'s whole job, 337 s on Task 7's cold #3, which missed the 6:00 wall at 6:12); quick's U2, unchanged, still gates every push, and full's every full-tier run. `params.metric.ts` registers U2 as a skipped test on fast (`waterfalls.metric.ts`' pattern); U4 unchanged on every tier.
 - 2026-11-29 — SP7b Task 13: F4 arrivalMismatch, standingAnimated, finalBytes, isolated, springMisses, springFalseHits, truncatedColumns max 0, activeFrom 'SP7b' (new parts, gated from this commit; spec §13.1, D23); measured 0 each per group on quick (default 6 regions, presets 3, biomes 3; 3,553 listed voxels); recorded tableBytesMax 900, tableColumnsShare 0.0225 (presets) / 0.0055 (biomes) / 0 (default), crossColumnMeets 47 / 0 / 0, lavaRevealMaxS 78 s / 99 s / 0.
 - 2026-11-29 — SP7b Task 15: F4 endFaces and capOverlap max 0, activeFrom 'SP7b' (new parts; spec §13.1, §4.2, D9, D30); measured 0 and 0 on R1's spring window (settle window 0, the coast S(19, −30), its 36 interior columns meshed with no offset done) on fast and quick, the same window on every tier (full meshes it too), R1 0 / 0; recorded revealQuadRatio 1.0504 pooled over the 2 columns that list quads (worst column 1.1035), capsPerVoxel 1.328 (85 caps over 64 listed voxels), cutoutKept 0 (worst column 0: the window holds no cutout block).
+- 2026-11-30 — SP7b Task 25: R5.waterQuadsPerFace activeFrom 'SP7c' → 'SP7b' (TIGHTEN of when), max 0.1 → 0.30 and tiers all → [quick, full] (LOOSENs approved in advance by the user's Point 2 (a), "Ok a todo": the bound is the larger of quick's and full's checkpoint readings rounded up to the next 0.05; fast recorded); measured fast 0.4516, quick 0.2643, full 0.2880 after L1, L2 and M4; the 0.1 aim and the renderer lever go to SP11 (spec §17).
