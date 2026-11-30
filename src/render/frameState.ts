@@ -31,4 +31,11 @@ export interface FrameState {
    * (the frame step's `eyeFluidAt`); the underwater and lava fog follow it. Required, so every frame writes it.
    */
   readonly eyeFluid: number;
+  /**
+   * The drawn frame's clamped step in seconds (SP7b spec §4.5, D22; the plan's Spec correction 6): min(dt / 1000,
+   * `MAX_STEP_S` 0.25) of the frame clock's rendered delta, written on every rendered tick, paused or not, and 0 on a
+   * tick the limiter skips; the reveal clock adds it, so a tab back after 30 s advances it by 0.25 s and an FPS cap by
+   * the time between drawn frames. Required, so every frame writes it.
+   */
+  readonly stepS: number;
 }

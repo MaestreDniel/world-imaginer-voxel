@@ -1,5 +1,5 @@
 import {
-  BatchedMesh, Matrix4, PerspectiveCamera, Quaternion, REVISION, Vector3, type Box3, type BufferAttribute, type BufferGeometry,
+  BatchedMesh, BufferAttribute, BufferGeometry, Matrix4, PerspectiveCamera, Quaternion, REVISION, Vector3, type Box3,
   type Material, type Object3D, type Sphere,
 } from 'three';
 import v8 from 'node:v8';
@@ -1115,6 +1115,94 @@ describe('RegionBatch\'s idle shrink (SP6a spec §5.1, Task 48)', () => {
     expect(idle(r, 1)).toEqual(['shrink']);
     expect(batchOf(r, 0)!.geometry.getAttribute('position').count).toBe(Math.ceil(30 * 4096 * SHRINK_HEADROOM));
     r.dispose();
+  });
+});
+
+describe('the reveal\'s index-write spike on three r186 (SP7b spec §4.3)', () => {
+  /** A geometry of `quads` unit quads (4 vertices, 6 indices each, relative to its first vertex). */
+  const quadGeometry = (quads: number): BufferGeometry => {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(12 * quads).map((_, i) => i % 7), 3));
+    const index = new Uint32Array(6 * quads);
+    for (let q = 0; q < quads; q++) index.set(originals(q), 6 * q);
+    g.setIndex(new BufferAttribute(index, 1));
+    return g;
+  };
+  /** The six payload-relative indices of quad q (`quadGeometry`'s own). */
+  const originals = (q: number): number[] => [0, 1, 2, 0, 2, 3].map((k) => 4 * q + k);
+  const indexOf = (b: BatchedMesh): Uint32Array => b.geometry.getIndex()!.array as Uint32Array;
+  /** Every drawn range's indices lie in its own vertex range, so max(index) < the vertex count. */
+  const inRange = (b: BatchedMesh, ids: readonly number[]): void => {
+    const index = indexOf(b);
+    const vertices = b.geometry.getAttribute('position').count;
+    for (const id of ids) {
+      const g = b.getGeometryRangeAt(id)!;
+      for (let i = g.indexStart; i < g.indexStart + g.indexCount; i++) {
+        expect(index[i]).toBeGreaterThanOrEqual(g.vertexStart);
+        expect(index[i]).toBeLessThan(g.vertexStart + g.vertexCount);
+        expect(index[i]).toBeLessThan(vertices);
+      }
+    }
+  };
+  /** Geometry `id`'s first 12 indices: quads 0 and 1. */
+  const firstTwo = (b: BatchedMesh, id: number): number[] => {
+    const g = b.getGeometryRangeAt(id)!;
+    return [...indexOf(b).subarray(g.indexStart, g.indexStart + 12)];
+  };
+  /** Quad 0 shown (its originals rebased by the range's vertexStart), quad 1 hidden (six copies of vertexStart). */
+  const written = (b: BatchedMesh, id: number): number[] => {
+    const v = b.getGeometryRangeAt(id)!.vertexStart;
+    return [...originals(0).map((o) => v + o), ...Array<number>(6).fill(v)];
+  };
+
+  test('quad writes survive deleteGeometry + optimize (rebased with their range) and setGeometrySize × 1.25 (copied); max(index) < the vertex count after every operation; a geometry added with zeros stores them as its vertexStart', () => {
+    expect(REVISION).toBe('186');
+    const b = new BatchedMesh(8, 64, 96);
+    const ids = [quadGeometry(3), quadGeometry(2), quadGeometry(2)].map((g) => b.addGeometry(g));
+    expect(ids).toEqual([0, 1, 2]);
+    inRange(b, ids);
+    // The manager's write at "now", into the batch's own index attribute at indexStart + 6q of the current range.
+    const g2 = b.getGeometryRangeAt(2)!;
+    expect([g2.vertexStart, g2.indexStart]).toEqual([20, 30]);
+    const index = indexOf(b);
+    originals(0).forEach((o, k) => { index[g2.indexStart + k] = g2.vertexStart + o; });
+    index.fill(g2.vertexStart, g2.indexStart + 6, g2.indexStart + 12);
+    expect(firstTwo(b, 2)).toEqual(written(b, 2));
+    inRange(b, ids);
+
+    // optimize moves geometry 2 down and shifts its indices by the vertex move: the hidden quad stays its vertexStart.
+    b.deleteGeometry(0);
+    b.optimize();
+    const moved = b.getGeometryRangeAt(2)!;
+    expect([moved.vertexStart, moved.indexStart]).toEqual([8, 12]);
+    expect(firstTwo(b, 2)).toEqual(written(b, 2));
+    expect(firstTwo(b, 2).slice(6)).toEqual(Array(6).fill(8));
+    inRange(b, [1, 2]);
+
+    // Growth copies the current arrays into the new geometry.
+    b.setGeometrySize(80, 120);
+    expect(b.geometry.getAttribute('position').count).toBe(80);
+    expect(b.geometry.getIndex()!.count).toBe(120);
+    expect(firstTwo(b, 2)).toEqual(written(b, 2));
+    inRange(b, [1, 2]);
+
+    // A row uploaded with a listed quad zeroed (the manager's `staged`): setGeometryAt rebases 0 to vertexStart.
+    const zeroed = quadGeometry(2);
+    (zeroed.getIndex()!.array as Uint32Array).fill(0, 6, 12);
+    const id = b.addGeometry(zeroed);
+    const g = b.getGeometryRangeAt(id)!;
+    expect(g.vertexStart).toBeGreaterThan(0);
+    expect(firstTwo(b, id)).toEqual(written(b, id));
+    inRange(b, [1, 2, id]);
+    // ... and that hidden state is rebased like any index when its geometry moves down.
+    b.deleteGeometry(1);
+    b.optimize();
+    const down = b.getGeometryRangeAt(id)!;
+    expect(down.vertexStart).toBeLessThan(g.vertexStart);
+    expect(firstTwo(b, id)).toEqual(written(b, id));
+    expect(firstTwo(b, 2)).toEqual(written(b, 2));
+    inRange(b, [2, id]);
+    b.dispose();
   });
 });
 

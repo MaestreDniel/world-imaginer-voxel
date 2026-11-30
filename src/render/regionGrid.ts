@@ -115,9 +115,9 @@ export function rowBounds(
 
 /**
  * A column key for |cx|, |cz| < 2^20 (the world is ±31,250 columns): exact in a double. The same for region
- * coordinates.
+ * coordinates. The reveal manager keys its spring columns by it (SP7b spec §5.1).
  */
-const columnKey = (cx: number, cz: number): number => (cx + 1_048_576) * 2_097_152 + (cz + 1_048_576);
+export const columnKey = (cx: number, cz: number): number => (cx + 1_048_576) * 2_097_152 + (cz + 1_048_576);
 
 /** Whether payload row `r` holds no index (nothing to draw: it takes no upload and counts nowhere). */
 export const rowIsEmpty = (p: ColumnMeshPayload, r: number): boolean => p.rows[r * ROW_INTS + 5] === 0;

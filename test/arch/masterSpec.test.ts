@@ -4388,6 +4388,7 @@ describe('master spec amendments (SP7b §16)', () => {
   /** §1's entries naming SP7b's modules (item 17): the entry's head, the token it must hold, and the file that must exist. */
   const SP7B_MODULES: Array<[head: RegExp, token: string, file: string]> = [
     [/^\s+fluids\//, 'reveal.ts (SP7b)', 'src/gen/fluids/reveal.ts'],
+    [/^\s+render\//, 'reveal.ts (SP7b)', 'src/render/reveal.ts'],
   ];
 
   test('§1 names each SP7b module in its entry, which exists (SP7b spec §16 item 17)', () => {

@@ -4506,6 +4506,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // Night vision starts at the saved setting, not eased (SP6a spec §6.2); the frame step eases it after the reveal.
     const frame = {
       t, brightness: settings.brightness, eyeSky: 15, rd: loadRd, fogBand: MEDIUM.fogBand, nightVision: settings.nightVision ? 1 : 0, seconds: 0, eyeFluid: 0,
+      stepS: 0,
     };
     const frameState = (): FrameState => {
       frame.t = t;

@@ -28,7 +28,8 @@
  *    above y 319, 0 below −64) and the eye's fluid (`eyeFluidAt`, SP7a spec §8, D29); then the time, the fog's RD
  *    (`fogStep`), night vision eased toward the setting (`easeNightVision`, SP6a spec §6.2), the frame clock
  *    (`advanceSeconds`, SP7a spec §7), `world.frame` (materials, translucent sort, render), then `onRendered`. A skipped
- *    tick never aims.
+ *    tick never aims. Every tick that reaches the limiter's verdict writes the reveal's step, `state.stepS` (SP7b spec
+ *    §4.5, D22): min(dt / 1000, `MAX_STEP_S`) of the rendered delta, paused or not, 0 on a skipped tick.
  *
  * With `timing` (the bench, SP5a spec §6.2) the frame's input and motion step (1) and its `aim` (6) are timed on the
  * bench's clock, and their sum since the last rendered frame is recorded once per rendered frame, before `onRendered`:
@@ -51,7 +52,10 @@ import { surfaceHeight } from '../../world/blocks/fluidRules';
 import type { VoxelStore } from '../../world/store/store';
 import type { FrameClock } from './frameNotice';
 
-/** The longest step the fly or walk controller takes in one tick, s: a tab back from the background does not jump. */
+/**
+ * The longest step the fly or walk controller takes in one tick, s, and the reveal clock in one drawn frame (SP7b spec
+ * §4.5): a tab back from the background does not jump.
+ */
 export const MAX_STEP_S = 0.25;
 /** rAF deltas whose on-time cluster gives the display interval (rulings R13, R16): about 1 s at 240 Hz, 4 s at 60 Hz. */
 const DELTA_WINDOW = 240;
@@ -115,11 +119,11 @@ export interface FrameStepDeps {
    */
   aim(read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, paused: boolean): void;
   /**
-   * The one reused FrameState (SP4b spec §3.10): `t`, `eyeSky`, `rd`, `nightVision`, `seconds` and `eyeFluid` are
-   * written here, `brightness` by the page; a teleport resets `eyeSky` to 15 (SP4c spec §3.4) and `eyeFluid` to 0
+   * The one reused FrameState (SP4b spec §3.10): `t`, `eyeSky`, `rd`, `nightVision`, `seconds`, `eyeFluid` and `stepS`
+   * are written here, `brightness` by the page; a teleport resets `eyeSky` to 15 (SP4c spec §3.4) and `eyeFluid` to 0
    * (SP7a spec §8).
    */
-  readonly state: { t: number; brightness: number; eyeSky: number; rd: number; fogBand: number; nightVision: number; seconds: number; eyeFluid: number };
+  readonly state: { t: number; brightness: number; eyeSky: number; rd: number; fogBand: number; nightVision: number; seconds: number; eyeFluid: number; stepS: number };
   /** One of `TIME_SPEEDS`, or 0 when the clock is fixed. */
   timeSpeed(): number;
   /** The fog's RD after `dtMs` (the page's easing toward the target RD, `fogEase.ts`, SP4b spec §5). */
@@ -228,6 +232,8 @@ export function createFrameStep(d: FrameStepDeps): { tick(now: number): void } {
       if (d.stopped()) return;
       coordinator.counts(counts);
       d.afterCounts(counts);
+      // The reveal's step (SP7b spec §4.5, D22): the rendered delta clamped, paused or not (a drawn frame); 0 when skipped.
+      state.stepS = dt === null ? 0 : Math.min(dt / 1000, MAX_STEP_S);
       if (dt === null) return;
 
       // 4. Uploads under the frame's budget, from the last rebuild's centre and yaw.

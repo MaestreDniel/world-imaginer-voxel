@@ -9,7 +9,9 @@ import type { Action } from '../../src/player/keymap';
 import { createFloatingOrigin } from '../../src/render/floatingOrigin';
 import { createFpsLimiter, type FpsCap } from '../../src/render/fpsLimiter';
 import { createFrameClock } from '../../src/ui/world/frameNotice';
-import { createFrameStep, displayInterval, eyeFluidAt, eyeSkyLight, NIGHT_VISION_EASE_S, SECONDS_WRAP, type FrameStepDeps } from '../../src/ui/world/frameStep';
+import {
+  createFrameStep, displayInterval, eyeFluidAt, eyeSkyLight, MAX_STEP_S, NIGHT_VISION_EASE_S, SECONDS_WRAP, type FrameStepDeps,
+} from '../../src/ui/world/frameStep';
 import { createTeleport } from '../../src/ui/world/teleport';
 import { EYE, createWalkState, type WalkState } from '../../src/player/walk';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -62,7 +64,7 @@ function rig(o: { cap?: FpsCap; max?: number; y?: number; held?: Action[]; pause
   const pushes: Rig['pushes'] = [];
   const fly: FlyState = { x: 8, y: o.y ?? 100, z: 8, yaw: 0, pitch: 0, vx: 0, vy: 0, vz: 0, speed: SPEED_DEFAULT, mode: o.mode ?? 'fly' };
   const walk = createWalkState();
-  const state = { t: 0.1, brightness: 0.5, eyeSky: 15, rd: 12, fogBand: MEDIUM.fogBand, nightVision: 0, seconds: 0, eyeFluid: 0 };
+  const state = { t: 0.1, brightness: 0.5, eyeSky: 15, rd: 12, fogBand: MEDIUM.fogBand, nightVision: 0, seconds: 0, eyeFluid: 0, stepS: -1 };
   const held: ReadonlySet<Action> = new Set(o.held ?? []);
   const origin = createFloatingOrigin(0, 0, 0);
   // The page's `stopped` flag, set by `update` when it raises a fatal synchronously (the page's failAfterReveal).
@@ -465,6 +467,49 @@ describe('createFrameStep (SP4b spec §7.2)', () => {
     expect(w.state.seconds).toBeLessThan(1e-9);
     w.step.tick(1010);
     expect(w.state.seconds).toBeCloseTo(1, 9);
+  });
+
+  test('the reveal\'s step (SP7b spec §4.5, D22; the plan\'s Spec correction 6): a rendered tick writes state.stepS = min(dt / 1000, MAX_STEP_S) of the rendered delta, 30,000 ms after the last rendered frame 0.25; a skipped tick 0', () => {
+    const r = rig();
+    r.step.tick(10);
+    expect(r.state.stepS).toBeCloseTo(0.01, 12);
+    r.step.tick(30_010);
+    expect(r.rendered.at(-1)).toBe(30_000);
+    expect(r.state.stepS).toBe(MAX_STEP_S);
+    expect(MAX_STEP_S).toBe(0.25);
+    const capped = rig({ cap: 30 });
+    let skipped = 0;
+    for (let i = 1; i <= 20; i++) {
+      const before = capped.rendered.length;
+      capped.step.tick(i * HZ60);
+      if (capped.rendered.length === before) {
+        skipped++;
+        expect(capped.state.stepS).toBe(0);
+      } else {
+        expect(capped.state.stepS).toBeCloseTo(capped.rendered.at(-1)! / 1000, 12);
+      }
+    }
+    expect(skipped).toBeGreaterThan(5);
+  });
+
+  test('a 60 fps cap at a 240 Hz tick rate: each rendered frame writes stepS ≈ 0.0167 s, the time since the last rendered frame, not the 4.17 ms since the last tick; a paused rendered tick still writes its step (a drawn frame)', () => {
+    const r = rig({ cap: 60 });
+    const steps: number[] = [];
+    for (let i = 1; i <= 480; i++) {
+      const before = r.rendered.length;
+      r.step.tick(i * (1000 / 240));
+      if (i > 240 && r.rendered.length > before) steps.push(r.state.stepS);
+    }
+    expect(steps.length).toBeGreaterThan(50);
+    expect(steps.length).toBeLessThan(70);
+    const mean = steps.reduce((a, b) => a + b, 0) / steps.length;
+    expect(mean).toBeCloseTo(1 / 60, 3);
+    for (const s of steps) expect(s).toBeGreaterThan(2 / 240);
+    const p = rig({ paused: () => true });
+    p.step.tick(10);
+    p.step.tick(110);
+    expect(p.rendered).toEqual([10, 100]);
+    expect(p.state.stepS).toBeCloseTo(0.1, 12);
   });
 
   test('night vision eases toward the setting by the rendered delta over NIGHT_VISION_EASE_S, on rendered ticks only (SP6a spec §6.2)', () => {

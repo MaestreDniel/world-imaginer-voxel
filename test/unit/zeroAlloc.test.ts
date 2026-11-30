@@ -20,6 +20,7 @@
  * SP5c's selection tool (spec §1.2, §1.3, §10.5) is in the page's aim from SP5a's tests on, as the page wires it (the
  * tool's clicks, its reach, `createSelectActions` as the aim's `selection`), off until its own test turns it on with
  * both corners set: then the frame step writes the box and the label only when the tool's state changes.
+ * SP7b's reveal manager (spec §4.5, D22) is pinned on its own, its `step` over a fake backend while 32 sets reveal.
  *
  * This measures allocation, not retention (the plan's spec correction to §8.5): `terrainHeap.test.ts` runs `gc()`
  * twice before every reading, which collects the short-lived per-call objects D25 bans. Here, after a double `gc()`,
@@ -46,6 +47,7 @@
 import v8 from 'node:v8';
 import { BatchedMesh, Color, PerspectiveCamera, type Camera, type Material, type Mesh } from 'three';
 import { afterAll, describe, expect, test, vi } from 'vitest';
+import { REVEAL_NEVER } from '../../src/core/constants';
 import { colKey } from '../../src/core/coords';
 import { hex64 } from '../../src/core/hash';
 import { MEDIUM } from '../../src/core/params/graphicsPresets';
@@ -70,6 +72,7 @@ import {
 } from '../../src/render/renderer';
 import { createSectionRenderer, createSectionRendererCounts } from '../../src/render/sectionRenderer';
 import { REFUSED_RED, SELECTION_YELLOW, createSelection, createVolumeBox, type Selection } from '../../src/render/selection';
+import { createRevealManager } from '../../src/render/reveal';
 import { createSky } from '../../src/render/sky';
 import { createFlatColorArray } from '../../src/render/textureArray';
 import { createFrameStats } from '../../src/ui/frameStats';
@@ -192,6 +195,12 @@ const FRAME_WARM_UP = N;
 /** `apply` + `update` pairs measured (and warmed up) in the Apply test: each is a pass over the 4,096 slots and a rebuild. */
 const APPLY_N = 1_000;
 const TIMEOUT_MS = 120_000;
+/**
+ * The reveal manager's step: a quarter of a water hop (an arrival step every 5 calls), a constant so the harness boxes
+ * nothing; and its warm-up, half of N: its sets must keep revealing through the warm-up and every attempt.
+ */
+const REVEAL_STEP_S = 0.05;
+const REVEAL_WARM_UP = N / 2;
 
 /**
  * Timestamps as rAF hands them: numbers already boxed (a holey array of tagged values), so the harness passes each
@@ -369,7 +378,7 @@ async function buildAtRest(): Promise<AtRest> {
   expect(speed60).toBeGreaterThanOrEqual(0);
   const fog = createFogEase(12);
   const frames = createFrameStats();
-  const state = { t: OPENING_T, brightness: 0.5, eyeSky: 15, rd: 12, fogBand: MEDIUM.fogBand, nightVision: 0, seconds: 0, eyeFluid: 0 };
+  const state = { t: OPENING_T, brightness: 0.5, eyeSky: 15, rd: 12, fogBand: MEDIUM.fogBand, nightVision: 0, seconds: 0, eyeFluid: 0, stepS: 0 };
   let nightVision = false;
   const none: ReadonlySet<Action> = new Set();
   // A 144 Hz display under a cap of 144: the limiter's median runs on every tick and every tick renders. Enough
@@ -1582,5 +1591,60 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     sections.dispose();
     materials.dispose();
     albedo.dispose();
+  }, TIMEOUT_MS);
+
+  test(`${N} reveal-manager steps holding 32 revealing sets of 1,000 listed quads each (an arrival step every 5 calls, a fake backend) grow the heap by less than 256 KB (SP7b spec §4.5, D22)`, () => {
+    let written = 0;
+    const m = createRevealManager({
+      backend: { writeQuads: (_cx, _cz, _row, _quads, _from, n) => { written += n; return true; } },
+      remesh: () => true,
+      simDistance: () => 16,
+      rd: () => 16,
+    });
+    // Per set, in its spring column's one water row: pair j (0 … 499) a side quad 2j shown at hop 8j and a cap 2j + 1
+    // shown at 8j, hidden at 8j + 8. The hops run past the generator's bound of 511 (the keys hold 12 bits) only so
+    // that every set keeps revealing through the warm-up and the measurement: the last arrival is 1,000 s away, 20,000
+    // steps of 0.05 s.
+    const QUADS = 1000;
+    const springs: Array<[number, number]> = [];
+    for (let z = -9; z <= 9; z += 3) for (let x = -9; x <= 9; x += 3) if (springs.length < 32 && Math.hypot(x, z) <= 12) springs.push([x, z]);
+    expect(springs).toHaveLength(32);
+    const shown = new Set<string>();
+    for (const [sx, sz] of springs) {
+      const base = fakePayload(sx, sz, [{ sy: 5, pass: 2, quads: QUADS }]);
+      const reveal = new Uint32Array(2 * QUADS);
+      for (let k = 0; k < QUADS; k++) {
+        const show = (4 << 12) | (8 * (k >> 1));
+        reveal[2 * k] = k;
+        reveal[2 * k + 1] = ((show << 16) | ((k & 1) === 1 ? show + 8 : REVEAL_NEVER)) >>> 0;
+      }
+      // The hide order: the caps by hop, then the sides (never hidden).
+      const revealOrder = Uint16Array.from({ length: QUADS }, (_, i) => (i < QUADS / 2 ? 2 * i + 1 : 2 * (i - QUADS / 2)));
+      const revealMax = new Uint16Array(18);
+      revealMax[8] = 8 * (QUADS / 2 - 1) + 8;
+      m.staged({ ...base, reveal, revealOrder, revealVoxels: new Uint32Array(0), revealMax, revealLinks: new Uint32Array(2) });
+      m.shown(sx, sz);
+      shown.add(`${sx},${sz}`);
+    }
+    for (const [sx, sz] of springs) {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (shown.has(`${sx + dx},${sz + dz}`)) continue;
+          m.staged(fakePayload(sx + dx, sz + dz, []));
+          m.shown(sx + dx, sz + dz);
+          shown.add(`${sx + dx},${sz + dz}`);
+        }
+      }
+    }
+    m.setLive(true);
+    m.step(REVEAL_STEP_S, 8, 8);
+    expect(m.active).toBe(32);
+    const before = written;
+    const g = allocationOver(() => { m.step(REVEAL_STEP_S, 8, 8); }, REVEAL_WARM_UP, ZERO_ALLOC_MAX);
+    expectAtRest(g);
+    // Still revealing, and the walks wrote all along (two shows and a hide per set every 40 steps; 41-42 KB read over
+    // N on Node 24). An attempt after a high reading may run past the 20,000 steps: the sets are done by then.
+    if (g.calls < 19_000) expect(m.active).toBe(32);
+    expect(written - before).toBeGreaterThan((3 * 32 * Math.min(g.calls, 19_000)) / 40 - 3 * 32 * 2);
   }, TIMEOUT_MS);
 });
