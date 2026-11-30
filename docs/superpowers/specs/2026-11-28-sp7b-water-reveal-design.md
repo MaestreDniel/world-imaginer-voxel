@@ -1221,6 +1221,30 @@ Fast's one region is R5's coast window V(−15, −15), the fast row above.
 - **Verdict: the water meets the rock on both tiers.** Where the ceiling comes down, the open surface slopes up to the rock's lower edge. No slit and no lowered top shows under the rock, and the waterline runs flush along the stone. Fancy shows the same geometry with its facet shading.
 - **The machine:** the EC check right before the run read AC online. Six threads ran at 3.32-3.46 GHz at 68-71 °C and twenty at 1.66-2.58 GHz at 52-57 °C (Task 2's reference is about 4.1 and 2.2-2.9 GHz). That is low but not a cap sign (§1.1). It was recorded and reported, and nothing timed was read.
 
+### The sloped-top merge (Task 23)
+
+**L1 is in** (§9.3, D12), in `fluid.ts`, for water and lava tops alike:
+- **L1a.** A sloped top enters the slice masks with key A's bit 24 (`KA_SLOPED`) and its whole keys whatever the test-only `keyMask` (the plan's rulings P38). So `mergeSlice` merges only identical (face, depth, four drops, light, key C) tuples, never with a flat top. Neighbours share their corners, so identical tuples meet only along an axis where the drops do not change, and each such merge is exact.
+- **L1b.** `mergeSloped` then takes the slice's sloped tops that L1a left 1 × 1. It grows rectangles in `mergeSlice`'s order while every member's four drops lie on the affine field its first member sets (whole ninths per cell on each axis). Members also need the first member's face, depth, light (key B, equal across members) and key C. A first member that is not planar stays 1 × 1 with its own drops. Each rectangle goes through `emit` with its corners' drops, so it is split by `splitV0V2` over them (planar: v0-v2) and listed as any quad.
+- **Reveal keys.** Key C carries the reveal key, so a reveal-keyed top merges only with tops of the same arrival. Caps are emitted 1 × 1 and never enter the masks.
+
+**Measured** (`render.metric.ts`, Medium meshing; R5 is parked at 'SP7c', so these are recorded only). "Before" is Task 22's reading at b0d6324 (ceiling-full in, L1 not).
+
+| tier | | `waterQuadsPerFace` | faces | quads | sloped | `slopedShare` | open quads | open sloped | occ quads |
+|---|---|---|---|---|---|---|---|---|---|
+| quick | before | 0.2740 | 48,059 | 13,168 | 4,995 | 0.379 | 12,666 | 4,503 | 502 |
+| quick | after | **0.2643** | 48,059 | 12,704 | 4,531 | 0.357 | 12,213 | 4,050 | 491 |
+| fast | before | 0.4696 | 1,003 | 471 | 140 | 0.297 | 462 | 131 | 9 |
+| fast | after | **0.4516** | 1,003 | 453 | 122 | 0.269 | 445 | 114 | 8 |
+
+- **Against the model** (recon-surface §1.3): L2 + L1 is about 0.26 on quick, and 0.2643 is read. Sloped quads fall 9.3 % on quick (4,995 → 4,531) and 12.9 % on fast. Recon's −9.8 % (28,188 → 25,426) was read before L2, on a population L2 has since cut by more than four fifths.
+- **Faces are unchanged** on both tiers: L1 merges only, and it draws exactly the faces it drew before.
+- **Quick per region**, open quads and open sloped before → after: seed '42' spawn 376 → 354 and 227 → 205; seed '1' spawn 2,216 → 2,136 and 757 → 677; amplified 2,265 → 2,096 and 1,332 → 1,163; floating_islands 3,673 → 3,599 and 635 → 561; cave C(0, 0) 113 → 103 and 79 → 69; settle window 0 854 → 834 and 380 → 360; settle window 1 594 → 559 and 414 → 379; R5 coast 1,332 → 1,302 and 286 → 256; R5 lake 1,243 → 1,230 and 393 → 380. The occluded flowing tops' quads are 502 → 491 (some of the tunnel streams' sloped tops merge).
+- **R1 is 0 / 0** on quick (64,333 visible water faces) and on fast (7,815); `xray` and `xrayFluid` are 0.
+- **F4's render parts are 0 / 0** on both tiers (`endFaces`, `capOverlap`). F4's capOverlap now reads a sloped quad over several cells per cell, on its plane, and refuses one off its plane. The recorded `revealQuadRatio` moves 1.0506 → 1.0513 pooled (worst column 1.1038 → 1.1054), because the static mesh merges a little more than the revealing one. `capsPerVoxel` is unchanged at 1.328 and `cutoutKept` at 0.
+- **Coplanarity** is pinned exactly in ninths in `meshFluid.test.ts`. Every merged top's corners equal the unmerged voxels' corner drops, and every voxel corner it covers lies on its plane. This holds on the pool, the spill, a valley, an x ramp and a two-axis ramp. A two-axis ramp with one voxel's light or depth differing does not merge across that voxel. Under each `keyMask` part the sloped quads are byte-identical to the unmasked mesh's.
+- `mesh.section` is re-measured at Task 27 (§13.3).
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)

@@ -122,9 +122,9 @@
  *   ceiling-full, SP7b spec §9.2: a lowered top, below its voxel's top at any corner by SP7a spec §6.1's rule, never
  *   reaches the shared plane, rulings R27 item 3; y 319's above is air), so a water top under lava counts; `quads` the
  *   payload's water quads (pass 2) on the up face, which `meshFluid` draws only on such voxels; `sloped` those whose
- *   four vertices' `cornerDrop`s are not all equal (SP7a spec §6.2: one quad per voxel). R5 reads quads over faces.
- *   `surfaceTopSplit` splits the same tops and up quads into open and under an occluder (R5's population split, SP7b
- *   spec §13.2; the plan's Spec correction 3).
+ *   four vertices' `cornerDrop`s are not all equal (SP7a spec §6.2; merged only where coplanar, SP7b spec §9.3). R5
+ *   reads quads over faces. `surfaceTopSplit` splits the same tops and up quads into open and under an occluder (R5's
+ *   population split, SP7b spec §13.2; the plan's Spec correction 3).
  */
 import { CAVE_BIOME, caveBiomeOf, CORNER_DRY, CORNER_FULL, CORNER_SOLID, ISLAND_SPRING_MIN_FALL } from '../../src/core/constants';
 import type { Seed64 } from '../../src/core/hash';
@@ -1707,7 +1707,7 @@ export function lakeSpillCount(view: RegionView, settled: Map<number, number>, l
 export interface SurfaceTopCounts {
   /** Water quads on the up face. */
   readonly quads: number;
-  /** Of `quads`, those whose four vertices' corner drops differ (sloped tops, one per voxel). */
+  /** Of `quads`, those whose four vertices' corner drops differ (sloped tops, merged only where coplanar). */
   readonly sloped: number;
   /** The surface voxels' visible top faces (distinct unit faces). */
   readonly faces: number;

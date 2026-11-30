@@ -34,12 +34,18 @@
  * - **merge:** per axis and slice, the greedy keys `(face, depth, cornerDrop×4)`, `(sky×4, block×4)` and
  *   `(layer, tint)` (spec §5.6; the third key is constant in SP4a's world, where a water voxel's state is air, and
  *   keeps a merged quad's words exact if a waterlogged state ever meshes here). A flat top (four equal drops) merges
- *   greedily; a sloped top is one quad per voxel, split along the diagonal joining the two corners of lower summed
- *   height (`splitV0V2` over the drawn heights in ninths, ties v0-v2; SP7a spec §6.2); every other quad splits along
- *   v0-v2. A test-only `keyMask` (`FLUID_KEY_*`; R5's split, SP7a spec §6.5, D27) drops the parts it names from the
- *   merged faces' keys (key A's `depth` or its four `cornerDrop`s, or key B's light), so faces differing only there
- *   merge; the merged quad's words then carry 0 for those parts, which only a measurement reads. The page never sets
- *   it (`MeshOptions.fluidKeyMask` absent: 0).
+ *   greedily. Sloped tops merge only where coplanar (SP7b spec §9.3, D12): **L1a** they enter the same masks with
+ *   `KA_SLOPED`, so `mergeSlice` merges identical (face, depth, four drops, light, key C) tuples, which neighbours
+ *   share only along an axis where the drops do not change; **L1b** `mergeSloped` then grows rectangles over the
+ *   slice's remaining 1 × 1 sloped tops while every member's four drops lie on one affine field in ninths and its other
+ *   keys (face, depth, light, key C) equal the first member's. A top is split along the diagonal joining the two
+ *   corners of lower summed height (`splitV0V2` over the drawn heights in ninths, ties v0-v2; SP7a spec §6.2), a merged
+ *   sloped top over its rectangle's corners (planar: v0-v2); every other quad splits along v0-v2. A test-only
+ *   `keyMask` (`FLUID_KEY_*`; R5's split, SP7a spec §6.5, D27) drops the parts it names from the merged flat faces'
+ *   keys (key A's `depth` or its four `cornerDrop`s, or key B's light), so faces differing only there merge; the merged
+ *   quad's words then carry 0 for those parts, which only a measurement reads. Sloped tops keep their whole keys
+ *   whatever the mask (SP7b rulings P38), so they merge as in the unmasked mesh. The page never sets it
+ *   (`MeshOptions.fluidKeyMask` absent: 0).
  *
  * Lava (SP5a spec §1.3; SP7a spec §6.3, D9, D26): a lava voxel draws a face against a neighbour that does not occlude
  * it and is not lava (so also against glass, ice and the box states, whose faces toward it are culled; against water
@@ -47,8 +53,8 @@
  * word: `LAVA_LAYER`, water's smooth light, AO, tint and frame 0, and in `flags` each vertex's corner drop (0 … 8
  * ninths below the voxel's top, by the same §6.1 rule for lava: a source among sources at 8/9, drop 1), which the
  * terrain vertex shader subtracts for that layer as the water shader does `cornerDrop`. Positions stay at full height;
- * flat tops merge greedily, a sloped top is one quad per voxel with water's split. Its block light 15 makes it bright
- * through the lightmap. The face tables, the corner light, the merge loop and the corner positions are
+ * flat tops merge greedily, sloped tops only where coplanar, with water's split (as water's). Its block light 15 makes
+ * it bright through the lightmap. The face tables, the corner light, the merge loop and the corner positions are
  * `mesh/faces.ts`'s, shared with `mesh/greedy.ts`.
  *
  * Front caps (SP7b spec §4.2, D9; reveal meshes only): same-fluid faces are culled, so where a keyed voxel's neighbour
@@ -141,18 +147,21 @@ const FACE_DOWN = 5;
 const DOWN_BIT = 1 << FACE_DOWN;
 
 /**
- * Key A's bits: face 0-2, depth 3-6, cornerDrop of v0 … v3 7-22 (four bits each), bit 23 "a lava face" (depth 0), and
- * bit 31 "a face here".
+ * Key A's bits: face 0-2, depth 3-6, cornerDrop of v0 … v3 7-22 (four bits each), bit 23 "a lava face" (depth 0),
+ * bit 24 "a sloped top" (SP7b), and bit 31 "a face here".
  */
 const KA_DEPTH = 3;
 const KA_DROP = 7;
 const KA_LAVA = 1 << 23;
+const KA_SLOPED = 1 << 24;
 const KA_PRESENT = 0x80000000;
+/** Key A's four cornerDrops. */
+const KA_DROPS = 0xFFFF << KA_DROP;
 
 /**
  * The parts of the merge keys a test-only `keyMask` can drop (R5's split by key, SP7a spec §6.5, D27): key A's `depth`,
- * key A's four `cornerDrop`s, key B's light (sky and block per vertex). Sloped tops and side strips are one quad per
- * voxel whatever the mask.
+ * key A's four `cornerDrop`s, key B's light (sky and block per vertex). Sloped tops merge only as L1a/L1b allow,
+ * whatever the mask; side strips are one quad per voxel.
  */
 export const FLUID_KEY_DEPTH = 1;
 export const FLUID_KEY_DROP = 2;
@@ -202,6 +211,10 @@ let LIST: RevealQuadList | null = null;
 const MASK_A = new Uint32Array(256);
 const MASK_B = new Uint32Array(256);
 const MASK_C = new Uint32Array(256);
+/** L1b's slice masks (index v·16 + u): the sloped tops L1a left 1 × 1, their three keys (key A 0: none). */
+const SLOPED_A = new Uint32Array(256);
+const SLOPED_B = new Uint32Array(256);
+const SLOPED_C = new Uint32Array(256);
 const VERTS = new Uint16Array(4);
 const CORNERS = new Uint8Array(12);
 const WORDS = new Uint32Array(4);
@@ -370,7 +383,19 @@ export function meshFluid(
   const keepB = (keyMask & FLUID_KEY_LIGHT) !== 0 ? 0 : -1;
   /** 1 when the state is opaque for smooth light (PASS opaque, `fullFaces` 63), else 0. */
   const solid = (s: number): number => (pass[s] === OPAQUE && full[s] === FULL ? 1 : 0);
-  const sink: QuadSink = (f, d, i, j, w, h, ka, kb, kc) => emit(f, d, i, j, w, h, ka, kb, kc, b);
+  // Whether the slice holds a sloped top L1a left 1 × 1, which the sink sets aside for L1b (SP7b spec §9.3).
+  let loose = false;
+  const sink: QuadSink = (f, d, i, j, w, h, ka, kb, kc) => {
+    if ((ka & KA_SLOPED) !== 0 && w === 1 && h === 1) {
+      const m = j * 16 + i;
+      SLOPED_A[m] = ka;
+      SLOPED_B[m] = kb;
+      SLOPED_C[m] = kc;
+      loose = true;
+      return;
+    }
+    emit(f, d, i, j, w, h, ka, kb, kc, b);
+  };
   topCornerDrops(blocks, fluid, pass, full);
   for (let f = 0; f < 6; f++) {
     const an = AX_N[f]!;
@@ -465,20 +490,79 @@ export function meshFluid(
           const ka = (KA_PRESENT | kind | f | dep << KA_DEPTH
             | d0 << KA_DROP | d1 << (KA_DROP + 4) | d2 << (KA_DROP + 8) | d3 << (KA_DROP + 12)) >>> 0;
           const kb = CORNER_LIGHT(light, blocks, solid, SMOOTH, occluded ? v : q, su, sv, VERTS);
-          // A sloped top is one quad per voxel (SP7a spec §6.2): emitted here, never merged.
-          if (f === FACE_UP && (d0 !== d1 || d1 !== d2 || d2 !== d3)) {
-            emit(f, d, i, j, 1, 1, ka, kb, kc, b);
-            continue;
-          }
-          MASK_A[m] = (ka & keepA) >>> 0;
-          MASK_B[m] = (kb & keepB) >>> 0;
+          // A sloped top (SP7a spec §6.2) enters the masks flagged, with its whole keys whatever `keyMask` (L1a, SP7b
+          // spec §9.3, D12; rulings P38): it merges only with identical tuples, never with a flat top.
+          const sloped = f === FACE_UP && (d0 !== d1 || d1 !== d2 || d2 !== d3);
+          MASK_A[m] = sloped ? (ka | KA_SLOPED) >>> 0 : (ka & keepA) >>> 0;
+          MASK_B[m] = sloped ? kb : (kb & keepB) >>> 0;
           MASK_C[m] = kc;
           any = true;
         }
       }
       if (any) MERGE_SLICE(f, d, MASK_A, MASK_B, MASK_C, sink);
+      if (loose) {
+        mergeSloped(f, d, b);
+        loose = false;
+      }
     }
   }
+}
+
+/**
+ * L1b (SP7b spec §9.3, D12): over the slice's sloped tops L1a left 1 × 1 (`SLOPED_*`), in `mergeSlice`'s order (rows
+ * along u, then extended along v), grows each rectangle while every member's four drops lie on the affine field
+ * d(u, v) = d0 + gu·u + gv·v (in ninths) that its first member sets, and the member's other keys equal the first's:
+ * key A's face, depth, kind and flags (so equal `depth`), key B (the light) and key C (so a reveal key merges only
+ * with its own). A first member that is not planar (d0 + d2 ≠ d1 + d3) stays 1 × 1. Each rectangle is emitted through
+ * `emit` with its corners' drops, so it is split by `splitV0V2` over them and listed as any quad; the masks are cleared
+ * as their cells are taken.
+ */
+function mergeSloped(f: number, d: number, b: MeshBuilder): void {
+  for (let j = 0; j < 16; j++) {
+    for (let i = 0; i < 16;) {
+      const m = j * 16 + i;
+      const ka = SLOPED_A[m]!;
+      if (ka === 0) {
+        i++;
+        continue;
+      }
+      const kb = SLOPED_B[m]!;
+      const kc = SLOPED_C[m]!;
+      const rest = ka & ~KA_DROPS;
+      const d0 = ka >>> KA_DROP & 15;
+      const gu = (ka >>> (KA_DROP + 4) & 15) - d0;
+      const gv = (ka >>> (KA_DROP + 12) & 15) - d0;
+      let w = 1;
+      let h = 1;
+      if ((ka >>> (KA_DROP + 8) & 15) === d0 + gu + gv) {
+        while (i + w < 16 && onField(m + w, rest, kb, kc, d0 + gu * w, gu, gv)) w++;
+        grow: while (j + h < 16) {
+          const row = m + 16 * h;
+          for (let k = 0; k < w; k++) if (!onField(row + k, rest, kb, kc, d0 + gu * k + gv * h, gu, gv)) break grow;
+          h++;
+        }
+      }
+      for (let y = 0; y < h; y++) SLOPED_A.fill(0, m + 16 * y, m + 16 * y + w);
+      // A lone top keeps its own drops (planar or not); a rectangle takes the field's at its corners.
+      const c1 = d0 + gu * w;
+      const c3 = d0 + gv * h;
+      const kr = w === 1 && h === 1 ? ka
+        : (rest | d0 << KA_DROP | c1 << (KA_DROP + 4) | (c1 + gv * h) << (KA_DROP + 8) | c3 << (KA_DROP + 12)) >>> 0;
+      emit(f, d, i, j, w, h, kr, kb, kc, b);
+      i += w;
+    }
+  }
+}
+
+/**
+ * Whether L1b's cell `m` holds a sloped top whose keys but the drops are `rest`, `kb` and `kc`, and whose four drops
+ * (v0 … v3 at (u, v), (u + 1, v), (u + 1, v + 1), (u, v + 1)) lie on the field: `c0` at v0, gradients `gu`, `gv`.
+ */
+function onField(m: number, rest: number, kb: number, kc: number, c0: number, gu: number, gv: number): boolean {
+  const ka = SLOPED_A[m]!;
+  return ka !== 0 && (ka & ~KA_DROPS) === rest && SLOPED_B[m] === kb && SLOPED_C[m] === kc
+    && (ka >>> KA_DROP & 15) === c0 && (ka >>> (KA_DROP + 4) & 15) === c0 + gu
+    && (ka >>> (KA_DROP + 8) & 15) === c0 + gu + gv && (ka >>> (KA_DROP + 12) & 15) === c0 + gv;
 }
 
 /**

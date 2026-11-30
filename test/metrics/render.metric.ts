@@ -697,11 +697,19 @@ async function measureF4(): Promise<F4Render> {
         if (axis === 1) {
           const [x0, x1, z0, z1] = [Math.min(...vx), Math.max(...vx), Math.min(...vz), Math.max(...vz)];
           const flat = h.every((y) => y === h[0]);
-          if (!flat && (x1 - x0 !== 8 || z1 - z0 !== 8)) throw new Error(`F4: ${quads[id]!.label}: a sloped quad of more than one cell`);
           const hAt = (X: number, Z: number): number => h[[0, 1, 2, 3].find((k) => vx[k] === X && vz[k] === Z)!]!;
+          // A sloped quad over more than one cell is one of L1's coplanar merges (SP7b spec §9.3): planar, each cell's
+          // corners read on its plane (whole 1/72 steps, its members' drops being whole ninths on one affine field).
+          const single = x1 - x0 === 8 && z1 - z0 === 8;
+          if (!flat && !single && hAt(x0, z0) + hAt(x1, z1) !== hAt(x1, z0) + hAt(x0, z1)) {
+            throw new Error(`F4: ${quads[id]!.label}: a sloped quad of more than one cell off one plane`);
+          }
+          const onPlane = (X: number, Z: number): number => hAt(x0, z0) + (hAt(x1, z0) - hAt(x0, z0)) * (X - x0) / (x1 - x0)
+            + (hAt(x0, z1) - hAt(x0, z0)) * (Z - z0) / (z1 - z0);
+          const cornerAt = single ? hAt : onPlane;
           for (let X = x0; X < x1; X += 8) {
             for (let Z = z0; Z < z1; Z += 8) {
-              const corners = flat ? [h[0], h[0], h[0], h[0]] : [hAt(X, Z), hAt(X + 8, Z), hAt(X + 8, Z + 8), hAt(X, Z + 8)];
+              const corners = flat ? [h[0], h[0], h[0], h[0]] : [cornerAt(X, Z), cornerAt(X + 8, Z), cornerAt(X + 8, Z + 8), cornerAt(X, Z + 8)];
               const key = `y|${X},${Z}|${corners.join(',')}`;
               yCells.set(key, [...(yCells.get(key) ?? []), id]);
             }

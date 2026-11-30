@@ -18,7 +18,8 @@
  * cap cut below it on a synthetic falling voxel, a full-height cap and no strip beside a source drawn full by the same
  * fluid above or by a stone ceiling (Task 22's ceiling-full, SP7b spec §9.2: the spring under its rock too); the cutout
  * faces kept beside a listed fluid voxel (glass and a box state, inside the column and across its +x border); and
- * `revealFinalFaces` against `bruteFaces` (`F4.endFaces`).
+ * `revealFinalFaces` against `bruteFaces` (`F4.endFaces`). Task 23 (SP7b spec §9.3, D12): sloped tops of different
+ * hops never merge, and sloped tops of one key merge (L1a and L1b) into one listed quad.
  */
 import { describe, expect, test } from 'vitest';
 import { MIN_Y, REVEAL_ALWAYS, REVEAL_NEVER } from '../../src/core/constants';
@@ -664,6 +665,54 @@ describe('front caps (SP7b spec §4.2, D9; rulings P21, P29)', () => {
     expect([cap.show, cap.hide]).toEqual([REVEAL_ALWAYS, keyOfHop(1)]);
     expect(east[0]!.corners.map((c) => c[1]).sort()).toEqual([32, 32, 40, 40]);
     expect(east[0]!.words.map((w) => unpackFluid(w).cornerDrop)).toEqual([0, 0, 0, 0]);
+  });
+
+  /**
+   * L1's fixtures (SP7b spec §9.3; meshFluid.test.ts'): at y 4 on a stone floor, stone around, `rows[r][c]` the voxel
+   * (x0 + c, 4, z0 + r), '#' stone, 'S' a water source, '1' … '7' water of that level. The valley from (7, 7): level-3
+   * rows z 8 and 9 two wide, (8, 4, 8) and (9, 4, 8) each sloped (1, 1, 4, 4); the two-axis ramp from (5, 7): its six
+   * voxels x 6 … 8, z 8 … 9 on one plane, no two with one drop tuple.
+   */
+  const slabOf = (rows: readonly string[], x0: number, z0: number) => {
+    const cell = (x: number, z: number): string => rows[z - z0]?.[x - x0] ?? '#';
+    return paddedFrom((x, y, z) => (y <= 3 || (y === 4 && cell(x, z) === '#') ? STONE : AIR), () => 0xF0, (x, y, z) => {
+      const c = y === 4 ? cell(x, z) : '#';
+      return c === 'S' ? WATER_SOURCE : c >= '1' && c <= '7' ? packFluid(FLUID_WATER, Number(c)) : NO_FLUID;
+    });
+  };
+  /** The up quads whose footprint holds the unit top of (x, 4, z). */
+  const topsOver = (quads: readonly ReadQuad[], x: number, z: number): ReadQuad[] => quads.filter((q) => unpackFluid(q.words[0]!).face === FACE_UP
+    && Math.min(...q.corners.map((c) => c[0])) <= 8 * x && Math.max(...q.corners.map((c) => c[0])) >= 8 * x + 8
+    && Math.min(...q.corners.map((c) => c[2])) <= 8 * z && Math.max(...q.corners.map((c) => c[2])) >= 8 * z + 8);
+
+  test('sloped tops (L1, SP7b spec §9.3): two of different hops never merge; two of one key merge into one listed quad', () => {
+    const valley = slabOf(['#SS#', '#33#', '#33#', '#SS#'], 7, 7);
+    const apart = meshKeyed(valley, new Map([[padIndex(8, 4, 8), keyOfHop(3)], [padIndex(9, 4, 8), keyOfHop(4)]]));
+    const [a, b] = [topsOver(apart.quads, 8, 8), topsOver(apart.quads, 9, 8)];
+    expect(a).toHaveLength(1);
+    expect(b).toHaveLength(1);
+    expect(a[0]).not.toBe(b[0]);
+    expect(apart.listed.filter((l) => l.quad === a[0]).map((l) => [l.show, l.hide])).toEqual([[keyOfHop(3), REVEAL_NEVER]]);
+    expect(apart.listed.filter((l) => l.quad === b[0]).map((l) => [l.show, l.hide])).toEqual([[keyOfHop(4), REVEAL_NEVER]]);
+    const together = meshKeyed(valley, new Map([[padIndex(8, 4, 8), keyOfHop(3)], [padIndex(9, 4, 8), keyOfHop(3)]]));
+    const one = topsOver(together.quads, 8, 8);
+    expect(one).toHaveLength(1);
+    expect(topsOver(together.quads, 9, 8)).toEqual(one);
+    expect(together.listed.filter((l) => l.quad === one[0]).map((l) => [l.show, l.hide])).toEqual([[keyOfHop(3), REVEAL_NEVER]]);
+    // The two-axis ramp (L1b): its six voxels at one hop merge into one listed quad; one voxel at another hop stays
+    // its own quad, and no quad spans the two keys.
+    const ramp = slabOf(['S####', '#113#', '#135#', '#4###'], 5, 7);
+    const cells = [[6, 8], [7, 8], [8, 8], [6, 9], [7, 9], [8, 9]] as const;
+    const oneKey = meshKeyed(ramp, new Map(cells.map(([x, z]) => [padIndex(x, 4, z), keyOfHop(5)])));
+    const plane = topsOver(oneKey.quads, 6, 8);
+    expect(plane).toHaveLength(1);
+    for (const [x, z] of cells) expect(topsOver(oneKey.quads, x, z), `(${x}, ${z})`).toEqual(plane);
+    expect(oneKey.listed.filter((l) => l.quad === plane[0]).map((l) => [l.show, l.hide])).toEqual([[keyOfHop(5), REVEAL_NEVER]]);
+    const split = meshKeyed(ramp, new Map(cells.map(([x, z]) => [padIndex(x, 4, z), keyOfHop(x === 7 && z === 8 ? 6 : 5)])));
+    const lone = topsOver(split.quads, 7, 8);
+    expect(lone).toHaveLength(1);
+    for (const [x, z] of cells) if (x !== 7 || z !== 8) expect(topsOver(split.quads, x, z)[0], `(${x}, ${z})`).not.toBe(lone[0]);
+    expect(split.listed.filter((l) => l.quad === lone[0]).map((l) => [l.show, l.hide])).toEqual([[keyOfHop(6), REVEAL_NEVER]]);
   });
 
   test('without keys (a static mesh) no cap is emitted: meshFluid\'s output is unchanged', () => {

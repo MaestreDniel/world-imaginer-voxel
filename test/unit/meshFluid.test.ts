@@ -1,20 +1,22 @@
 /**
  * The fluid mesher and the water depth (SP4a spec §5.5, §5.6; rulings P11, P24, P25; SP7a spec §6.1-§6.3, D9, D26):
  * faces against non-occluders that are not the same fluid, full-height positions with each top corner's drop from the
- * 4 voxels around it (a still source among stone keeps drop 1), sloped tops one quad per voxel with the fixed split,
- * falls at full height, side strips between levels of one fluid and between water and lava, the column's `depth` in
- * every water word and key, water in the translucent pass; lava in the opaque pass with its drops in the solid word's
- * `flags`; a source under an occluder drawn full (ceiling-full, SP7b spec §9.2, D11); R1's brute force in lockstep on
- * a hand-built view; and `fluidDepths` on a hand-built store.
+ * 4 voxels around it (a still source among stone keeps drop 1), sloped tops with the fixed split, merged only where
+ * coplanar (L1, SP7b spec §9.3, D12), falls at full height, side strips between levels of one fluid and between water
+ * and lava, the column's `depth` in every water word and key, water in the translucent pass; lava in the opaque pass
+ * with its drops in the solid word's `flags`; a source under an occluder drawn full (ceiling-full, SP7b spec §9.2,
+ * D11); R1's brute force in lockstep on a hand-built view; and `fluidDepths` on a hand-built store.
  */
 import { describe, expect, test } from 'vitest';
+import { CORNER_DRY, CORNER_FULL, CORNER_SOLID } from '../../src/core/constants';
 import { createMeshBuilder, type MeshBuilder } from '../../src/mesh/builder';
 import { createMeshScratch, meshColumnPayload, NO_REVEAL, type ColumnMeshPayload } from '../../src/mesh/column';
-import { FLUID_KEY_DEPTH, fluidDepths, meshFluid } from '../../src/mesh/fluid';
+import { FLUID_KEY_DEPTH, FLUID_KEY_DROP, FLUID_KEY_LIGHT, fluidDepths, meshFluid } from '../../src/mesh/fluid';
 import { LAVA_LAYER, type MeshOptions, type MeshTables } from '../../src/mesh/greedy';
 import { packFluid as packFluidWord, packSolid, unpackFluid, unpackSolid, type FluidFields } from '../../src/mesh/packing';
 import { AIR, GLASS, ICE, LADDER, REGISTRY, STONE, TORCH } from '../../src/world/blocks/index';
-import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, WATER_SOURCE, packFluid } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, WATER_SOURCE, fluidType, packFluid } from '../../src/world/blocks/fluid';
+import { cornerDrop, cornerHeight, isPassable, surfaceHeight } from '../../src/world/blocks/fluidRules';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST, PASS_NONE, PASS_OPAQUE } from '../../src/world/blocks/kinds';
 import { SECTIONS } from '../../src/world/store/columnTable';
 import { padIndex, type PaddedSection } from '../../src/world/store/padded';
@@ -434,20 +436,22 @@ describe('flowing water (SP7a spec §6.1-§6.2, D26)', () => {
     expect(allUnitFaces(passes[2])).toEqual(bruteWaterFaces(p));
     const tops = passes[2].filter((q) => faceOf(q) === 4);
     const drops = dropsByPosition(tops);
-    // Every rim corner is a vertex; an inner corner is one where a rim voxel's quad meets the inner quad.
+    // The outer corners are vertices; every other rim corner lies on the top over it: a vertex, or inside a side's
+    // merged middle three (below); an inner corner is one where a rim quad meets the inner quad.
     const edgesOf = (X: number, Z: number): number => (X === 6 || X === 11 ? 1 : 0) + (Z === 6 || Z === 11 ? 1 : 0);
-    for (let X = 6; X <= 11; X++) {
-      for (let Z = 6; Z <= 11; Z++) if (edgesOf(X, Z) > 0) expect(drops.get(`${8 * X},40,${8 * Z}`), `corner (${X}, ${Z})`).toBe([1, 2, 3][edgesOf(X, Z)]);
-    }
+    for (const X of [6, 11]) for (const Z of [6, 11]) expect(drops.get(`${8 * X},40,${8 * Z}`), `corner (${X}, ${Z})`).toBe(3);
     for (const [key, drop] of drops) {
       const [x8, y8, z8] = key.split(',').map(Number) as [number, number, number];
       expect(y8).toBe(40);
       expect(drop, `corner ${key}`).toBe([1, 2, 3][edgesOf(x8 / 8, z8 / 8)]);
     }
     expect(drops.get('56,40,56'), 'the inner corner (7, 7)').toBe(1);
-    // The inner 3 × 3 is flat (drop 1) and merges into one quad; the 16 rim voxels are sloped, one quad each.
-    expect(tops).toHaveLength(17);
+    expectCoplanar(p, tops);
+    // The inner 3 × 3 is flat (drop 1) and merges into one quad; the 16 rim voxels are sloped: per side the middle three
+    // share the tuple (2, 2, 1, 1) turned to face out and merge (L1, SP7b spec §9.3, D12), the four corners stay alone.
+    expect(tops).toHaveLength(9);
     expect(tops.filter((q) => q.words.every((w) => fieldsOf(w).cornerDrop === 1))).toHaveLength(1);
+    expect(tops.filter((q) => unitFaces(q).length === 3)).toHaveLength(4);
     // The sides against air take the same top corners: per side the middle three merge (2, 2), the ends (3, 2), (2, 3).
     const sides = passes[2].filter((q) => faceOf(q) < 4);
     expect(sides).toHaveLength(12);
@@ -943,6 +947,209 @@ describe('ceiling-full: sources under rock fill to the ceiling (SP7b spec §9.2,
   });
 });
 
+/**
+ * L1's fixtures (SP7b spec §9.3), rows of a slab at y 4 (`slab`): `rows[r][c]` is the voxel (x0 + c, 4, z0 + r), '#'
+ * stone, '.' air, 'S' a water source, '1' … '7' water of that level; stone elsewhere at y 4.
+ * - `VALLEY` at (7, 7): two wide (x 8, 9, stone walls at x 7 and 10), sources along z 7 and 10, level 3 along z 8 and 9.
+ *   Rows 8 and 9 slope along z only, (1, 1, 4, 4) and (4, 4, 1, 1) by corner (x, z), (x + 1, z), (x + 1, z + 1),
+ *   (x, z + 1).
+ * - `RAMP_X` at (5, 8): sources at x 5, levels 1, 1, 3 at x 6 … 8, stone at x 9 (z 8, 9, walled): corner drops 1, 2, 3, 4
+ *   at x 6 … 9, equal along z.
+ * - `RAMP_2` at (5, 7): the 3 × 2 voxels x 6 … 8, z 8 … 9 (levels 1 1 3 / 1 3 5), whose 4 × 3 corners hold
+ *   d = 1 + (x − 6) + (z − 8), 1 … 6; a source at (5, 4, 7) and level 4 at (6, 4, 10) set its border corners, stone
+ *   around. No two of its voxels share a drop tuple, so L1a merges none of them.
+ */
+const VALLEY = ['#SS#', '#33#', '#33#', '#SS#'];
+const RAMP_X = ['S113', 'S113'];
+const RAMP_2 = ['S####', '#113#', '#135#', '#4###'];
+/** The ramps' six voxels (x, z). */
+const RAMP_CELLS = [[6, 8], [7, 8], [8, 8], [6, 9], [7, 9], [8, 9]] as const;
+
+/** A slab row character's fluid byte: 'S' a water source, '1' … '7' water of that level, else none. */
+const slabByte = (c: string): number => (c === 'S' ? WATER_SOURCE : c >= '1' && c <= '7' ? packFluid(FLUID_WATER, Number(c)) : NO_FLUID);
+
+/** A slab at y 4 on a stone floor (y ≤ 3), air above, light from `light` (default 0xF0), from `rows` as above. */
+function slab(rows: readonly string[], x0: number, z0: number, light: VoxelFn = () => 0xF0): PaddedSection {
+  const cell = (x: number, z: number): string => rows[z - z0]?.[x - x0] ?? '#';
+  return paddedFrom(
+    (x, y, z) => (y <= 3 || (y === 4 && cell(x, z) === '#') ? STONE : AIR), light,
+    (x, y, z) => (y === 4 ? slabByte(cell(x, z)) : NO_FLUID),
+  );
+}
+
+/** `depth` 1 on every fluid voxel of the section. */
+const depthOne = (p: PaddedSection): Uint8Array => depthFrom((x, y, z) => (p.fluid[padIndex(x, y, z)] !== NO_FLUID ? 1 : 0));
+
+/**
+ * The drop at top corner (X, Z) (blocks) of the water at section-local y, from the 4 voxels around it (SP7a spec
+ * §6.1), computed here from `fluidRules` as each unmerged voxel takes it (water fixtures without ceilings): full with
+ * water above, else the voxel's surface height; dry for a passable voxel without fluid; else solid.
+ */
+function refDrop(p: PaddedSection, X: number, y: number, Z: number): number {
+  const code = (x: number, z: number): number => {
+    const b = p.fluid[padIndex(x, y, z)]!;
+    if (fluidType(b) === FLUID_WATER) return fluidType(p.fluid[padIndex(x, y + 1, z)]!) === FLUID_WATER ? CORNER_FULL : surfaceHeight(b, false);
+    return b === NO_FLUID && isPassable(p.blocks[padIndex(x, y, z)]!) ? CORNER_DRY : CORNER_SOLID;
+  };
+  return cornerDrop(cornerHeight(code(X - 1, Z - 1), code(X, Z - 1), code(X, Z), code(X - 1, Z)));
+}
+
+interface Footprint { x0: number; z0: number; x1: number; z1: number; y: number; dropAt: (X: number, Z: number) => number }
+
+/** A top quad's footprint in blocks (x0, z0) … (x1, z1), its voxels' section-local y, and its drop at a footprint corner. */
+function footprint(q: ReadQuad): Footprint {
+  const xs = q.corners.map((c) => c[0] / 8);
+  const zs = q.corners.map((c) => c[2] / 8);
+  const dropAt = (X: number, Z: number): number => fieldsOf(q.words[q.corners.findIndex((c) => c[0] === 8 * X && c[2] === 8 * Z)]!).cornerDrop;
+  return { x0: Math.min(...xs), z0: Math.min(...zs), x1: Math.max(...xs), z1: Math.max(...zs), y: q.corners[0]![1] / 8 - 1, dropAt };
+}
+
+/** Whether a quad's four vertices carry different drops (a sloped top). */
+const isSloped = (q: ReadQuad): boolean => new Set(q.words.map((w) => fieldsOf(w).cornerDrop)).size > 1;
+
+/**
+ * Coplanarity, exactly in ninths: a top quad over one voxel carries that voxel's four corner drops (`refDrop`); a
+ * larger one's four corner drops lie on one plane (d00 + d11 = d10 + d01), and at every voxel corner (X, Z) of its
+ * footprint the plane's value equals the unmerged voxels' drop there, compared as integers scaled by the footprint's W·H.
+ */
+function expectCoplanar(p: PaddedSection, tops: readonly ReadQuad[]): void {
+  for (const q of tops) {
+    const { x0, z0, x1, z1, y, dropAt } = footprint(q);
+    const W = x1 - x0;
+    const H = z1 - z0;
+    const [d00, d10, d11, d01] = [dropAt(x0, z0), dropAt(x1, z0), dropAt(x1, z1), dropAt(x0, z1)];
+    const where = `top (${x0}, ${z0}) … (${x1}, ${z1})`;
+    if (W * H === 1) {
+      expect([d00, d10, d11, d01], where).toEqual([refDrop(p, x0, y, z0), refDrop(p, x1, y, z0), refDrop(p, x1, y, z1), refDrop(p, x0, y, z1)]);
+      continue;
+    }
+    expect(d00 + d11, `${where}: planar`).toBe(d10 + d01);
+    for (let X = x0; X <= x1; X++) {
+      for (let Z = z0; Z <= z1; Z++) {
+        expect(d00 * W * H + (d10 - d00) * (X - x0) * H + (d01 - d00) * (Z - z0) * W, `${where} at (${X}, ${Z})`).toBe(refDrop(p, X, y, Z) * W * H);
+      }
+    }
+  }
+}
+
+describe('coplanar sloped tops merge (L1, SP7b spec §9.3, D12; rulings P38)', () => {
+  const valley = slab(VALLEY, 7, 7);
+  const rampX = slab(RAMP_X, 5, 8);
+  const ramp2 = slab(RAMP_2, 5, 7);
+  /** The two-axis ramp with sky 8 in the air over (7, 4, 8): that voxel's four vertices read 13, its neighbours' there too. */
+  const dimmed = slab(RAMP_2, 5, 7, (x, y, z) => (x === 7 && y === 5 && z === 8 ? 0x80 : 0xF0));
+  /** The two-axis ramp's voxels at depths 1 … 6, the rest 1. */
+  const rampDepths = depthFrom((x, y, z) => (ramp2.fluid[padIndex(x, y, z)] === NO_FLUID ? 0 : x >= 6 && x <= 8 && z >= 8 && z <= 9 ? 1 + (x - 6) + 3 * (z - 8) : 1));
+  /** A spill as the flowing-water tests' (levels 1 … 7 in two rows), here walled in stone. */
+  const spill = slab(['S1234567', '1234567'], 0, 8);
+  /** The flowing-water tests' 5 × 5 pool (x, z 6 … 10) against air. */
+  const pool = slab(['.......', '.SSSSS.', '.SSSSS.', '.SSSSS.', '.SSSSS.', '.SSSSS.', '.......'], 5, 5);
+  const topsOf = (p: PaddedSection, keyMask = 0, depth = depthOne(p)): ReadQuad[] => {
+    const b = createMeshBuilder();
+    meshFluid(p, depth, b, undefined, keyMask);
+    return quadsOf(b.view(2)).filter((q) => faceOf(q) === FACE_UP);
+  };
+  /** The top quads covering any of the unit tops (x, 4, z) in `cells`. */
+  const covering = (tops: readonly ReadQuad[], cells: ReadonlyArray<readonly [number, number]>): ReadQuad[] =>
+    tops.filter((q) => cells.some(([x, z]) => unitFaces(q).includes(`${x},4,${z},4`)));
+  const unitTops = (cells: ReadonlyArray<readonly [number, number]>): string[] => cells.map(([x, z]) => `${x},4,${z},4`).sort();
+
+  test('two adjacent sloped tops with identical drops (1, 1, 4, 4) along x merge into one quad, (1, 1, 4, 4) at the rectangle\'s corners; along z (the gradient axis) they do not', () => {
+    const tops = topsOf(valley);
+    // The source rows (flat) and the two sloped rows, each one quad two voxels wide.
+    expect(tops).toHaveLength(4);
+    const row8 = covering(tops, [[8, 8], [9, 8]]);
+    expect(row8).toHaveLength(1);
+    const f8 = footprint(row8[0]!);
+    expect([f8.x0, f8.z0, f8.x1, f8.z1]).toEqual([8, 8, 10, 9]);
+    expect([f8.dropAt(8, 8), f8.dropAt(10, 8), f8.dropAt(10, 9), f8.dropAt(8, 9)]).toEqual([1, 1, 4, 4]);
+    const row9 = covering(tops, [[8, 9], [9, 9]]);
+    expect(row9).toHaveLength(1);
+    expect(row9[0]).not.toBe(row8[0]);
+    const f9 = footprint(row9[0]!);
+    expect([f9.x0, f9.z0, f9.x1, f9.z1]).toEqual([8, 9, 10, 10]);
+    expect([f9.dropAt(8, 9), f9.dropAt(10, 9), f9.dropAt(10, 10), f9.dropAt(8, 10)]).toEqual([4, 4, 1, 1]);
+    expect(tops.filter(isSloped)).toHaveLength(2);
+    expectCoplanar(valley, tops);
+    expect(allUnitFaces(tops)).toEqual(unitTops([[8, 7], [9, 7], [8, 8], [9, 8], [8, 9], [9, 9], [8, 10], [9, 10]]));
+  });
+
+  test('a 3 × 2 affine ramp with a gradient on both axes (corner drops 1 + x + z, 1 … 6) and uniform light merges into one quad (L1b), split v0-v2', () => {
+    // L1a merges none of its voxels: no two share a drop tuple.
+    for (const [x, z] of RAMP_CELLS) {
+      expect([refDrop(ramp2, x, 4, z), refDrop(ramp2, x + 1, 4, z), refDrop(ramp2, x + 1, 4, z + 1), refDrop(ramp2, x, 4, z + 1)], `voxel (${x}, ${z})`)
+        .toEqual([x + z - 13, x + z - 12, x + z - 11, x + z - 12]);
+    }
+    const tops = topsOf(ramp2);
+    const ramp = covering(tops, RAMP_CELLS);
+    expect(ramp).toHaveLength(1);
+    const f = footprint(ramp[0]!);
+    expect([f.x0, f.z0, f.x1, f.z1]).toEqual([6, 8, 9, 10]);
+    expect([f.dropAt(6, 8), f.dropAt(9, 8), f.dropAt(9, 10), f.dropAt(6, 10)]).toEqual([1, 4, 6, 3]);
+    // A planar quad's two diagonals tie: split v0-v2.
+    expect(ramp[0]!.index).toEqual(SPLIT_02);
+    expectCoplanar(ramp2, tops);
+    // The border voxels stay their own: the source's flat top and level 4's sloped one.
+    expect(tops).toHaveLength(3);
+    expect(allUnitFaces(tops)).toEqual(unitTops([[5, 7], [6, 10], ...RAMP_CELLS]));
+  });
+
+  test('a 3 × 2 affine ramp along x only (corner drops 1, 2, 3, 4 by x, equal along z): exact quads, at most 3 (L1a merges along z first)', () => {
+    for (let X = 6; X <= 9; X++) for (const Z of [8, 9, 10]) expect(refDrop(rampX, X, 4, Z), `corner (${X}, ${Z})`).toBe(X - 5);
+    const tops = topsOf(rampX);
+    const ramp = covering(tops, RAMP_CELLS);
+    expect(ramp.length).toBeGreaterThanOrEqual(1);
+    expect(ramp.length).toBeLessThanOrEqual(3);
+    expectCoplanar(rampX, tops);
+    expect(allUnitFaces(ramp)).toEqual(unitTops(RAMP_CELLS));
+  });
+
+  test('the two-axis ramp with one voxel\'s light differing does not merge across it; nor with its voxels at different depths (L1b: equal depth only)', () => {
+    const tops = topsOf(dimmed);
+    const ramp = covering(tops, RAMP_CELLS);
+    expect(ramp.length).toBeGreaterThan(1);
+    const own = covering(tops, [[7, 8]]);
+    expect(own).toHaveLength(1);
+    expect(unitFaces(own[0]!)).toEqual(['7,4,8,4']);
+    expectCoplanar(dimmed, tops);
+    expect(allUnitFaces(ramp)).toEqual(unitTops(RAMP_CELLS));
+    expect(covering(topsOf(ramp2, 0, rampDepths), RAMP_CELLS)).toHaveLength(6);
+  });
+
+  test('keyMask (R5\'s split): with FLUID_KEY_DROP two adjacent sloped tops with different drops stay two quads; under each of FLUID_KEY_DEPTH, FLUID_KEY_DROP and FLUID_KEY_LIGHT the sloped quads equal the unmasked mesh\'s (rulings P38)', () => {
+    // x 6 and x 7 of the x ramp differ in drops ((1, 2, 2, 1) and (2, 3, 3, 2)): each stays its own quad.
+    const masked = topsOf(rampX, FLUID_KEY_DROP);
+    const a = covering(masked, [[6, 8]]);
+    const b = covering(masked, [[7, 8]]);
+    expect(a).toHaveLength(1);
+    expect(b).toHaveLength(1);
+    expect(a[0]).not.toBe(b[0]);
+    // Fixtures with varied drops, light and depth: the sloped quads (positions, words, split) are the unmasked ones.
+    const sloped = (p: PaddedSection, depth: Uint8Array, keyMask: number): string[] =>
+      topsOf(p, keyMask, depth).filter(isSloped).map((q) => JSON.stringify([q.corners, q.words, q.index])).sort();
+    const cases: Array<[string, PaddedSection, Uint8Array]> = [
+      ['the spill', spill, depthOne(spill)], ['the pool', pool, depthOne(pool)], ['the valley', valley, depthOne(valley)],
+      ['the x ramp', rampX, depthOne(rampX)], ['the two-axis ramp', ramp2, depthOne(ramp2)], ['the dimmed ramp', dimmed, depthOne(dimmed)],
+      ['the ramp by depth', ramp2, rampDepths],
+    ];
+    for (const [name, p, depth] of cases) {
+      const plain = sloped(p, depth, 0);
+      expect(plain.length, name).toBeGreaterThan(0);
+      for (const m of [FLUID_KEY_DEPTH, FLUID_KEY_DROP, FLUID_KEY_LIGHT]) expect(sloped(p, depth, m), `${name}, mask ${m}`).toEqual(plain);
+    }
+  });
+
+  test('coplanarity: every merged top\'s corners equal the unmerged voxels\' corner drops there, and every voxel corner inside it lies on its plane (exactly in ninths)', () => {
+    for (const p of [pool, spill, valley, rampX, ramp2, dimmed]) expectCoplanar(p, topsOf(p));
+    expectCoplanar(ramp2, topsOf(ramp2, 0, rampDepths));
+    // The pool's rim: per side its three middle voxels share a tuple and merge; the four corners stay alone; the inner
+    // 3 × 3 is flat: 4 + 4 + 1 tops (17, one per sloped voxel, before L1).
+    const poolTops = topsOf(pool);
+    expect(poolTops).toHaveLength(9);
+    expect(poolTops.filter(isSloped)).toHaveLength(8);
+  });
+});
+
 describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3; ruling P11)", () => {
   /** A face key as `bruteFaces` builds it: ((y + 64)·256 + lz·16 + lx)·6 + face. */
   const key = (lx: number, y: number, lz: number, f: number): number => ((y + 64) * 256 + lz * 16 + lx) * 6 + f;
@@ -1112,6 +1319,37 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
       const m = meshFaceCounts(meshColumnPayload(s.neighborhood(0, 0), createMeshScratch(), o));
       expect(diff(m.water, brute.water), 'water').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
       expect(diff(m.opaque, brute.opaque), 'opaque').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
+    }
+  });
+
+  test('the sloped-top merge (L1, SP7b spec §9.3, D12): the valley, the x ramp and the two-axis ramp: bruteFaces and meshFaceCounts agree (0 / 0)', () => {
+    // L1's fixtures at y 4, each walled by a ring of stone: the valley from (1, 1), the x ramp from (1, 9), the two-axis
+    // ramp from (8, 1).
+    const at = new Map<string, number>();
+    const rock = new Set<string>();
+    const place = (rows: readonly string[], x0: number, z0: number): void => {
+      const w = Math.max(...rows.map((r) => r.length));
+      for (let z = z0 - 1; z <= z0 + rows.length; z++) {
+        for (let x = x0 - 1; x <= x0 + w; x++) {
+          const c = rows[z - z0]?.[x - x0] ?? '#';
+          if (c === '#') rock.add(`${x},4,${z}`);
+          else if (c !== '.') at.set(`${x},4,${z}`, slabByte(c));
+        }
+      }
+    };
+    place(VALLEY, 1, 1);
+    place(RAMP_X, 1, 9);
+    place(RAMP_2, 8, 1);
+    const s = storeFrom(at, rock);
+    const brute = bruteFaces(regionView(s, -1, -1, 3, 3), 0, 0);
+    for (const o of [{ ao: true, smoothLight: true }, { ao: false, smoothLight: false }]) {
+      const payload = meshColumnPayload(s.neighborhood(0, 0), createMeshScratch(), o);
+      const m = meshFaceCounts(payload);
+      expect(diff(m.water, brute.water), 'water').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
+      expect(diff(m.opaque, brute.opaque), 'opaque').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
+      // Merged: 2 sources + 2 valley rows, 1 source + at most 3 x-ramp quads, 1 source + 1 ramp + 1 border top.
+      expect(m.water.length).toBe(8 + 8 + 8);
+      expect(m.quadsWater).toBeLessThanOrEqual(4 + 4 + 3);
     }
   });
 

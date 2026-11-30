@@ -818,8 +818,8 @@ describe("R5's surface top faces (SP7a spec §6.5, D27; rulings P34)", () => {
   /**
    * A hand-built 3 × 3 of Published columns around (0, 0), light 0xF0, on a stone floor (y ≤ 3), at y 4 …:
    * - a 4 × 4 pool of sources two deep (x, z 2 … 5, y 4 … 5) in the air: 16 surface voxels at y 5, whose tops are the
-   *   inner 2 × 2 (every corner drop 1, flat: one merged quad) and the ring of 12 (sloped: one quad each); the 16 at y 4
-   *   have water above;
+   *   inner 2 × 2 (every corner drop 1, flat: one merged quad) and the ring of 12 (sloped: the four corners one quad
+   *   each, each side's middle two one merged quad, SP7b spec §9.3, D12); the 16 at y 4 have water above;
    * - water level 6 under stone at (8, 4, 8): a surface voxel whose top, lowered (alone in the air: flat, drop 8), the
    *   stone does not hide (rulings R27 item 3);
    * - a source under stone at (8, 4, 12): drawn full (ceiling-full, SP7b spec §9.2, D11), whose top the stone hides (no
@@ -859,15 +859,15 @@ describe("R5's surface top faces (SP7a spec §6.5, D27; rulings P34)", () => {
     const s = scene();
     const view = regionView(s, -1, -1, 3, 3);
     const p = meshColumnPayload(s.neighborhood(0, 0), createMeshScratch(), { ao: true, smoothLight: true });
-    expect(surfaceTopWaterCounts(view, 0, 0, p)).toEqual({ quads: 1 + 12 + 1 + 1, sloped: 12, faces: 16 + 1 + 1 });
+    expect(surfaceTopWaterCounts(view, 0, 0, p)).toEqual({ quads: 1 + 8 + 1 + 1, sloped: 8, faces: 16 + 1 + 1 });
     // The mesh's own water faces: the counted tops are exactly its up faces, and its sides and down faces are more quads.
     const m = meshFaceCounts(p);
     expect(new Set([...m.water].filter((k) => k % 6 === FACE_UP)).size).toBe(18);
-    expect(m.quadsWater).toBeGreaterThan(15);
+    expect(m.quadsWater).toBeGreaterThan(11);
     // R5's population split (SP7b spec §13.2; Spec correction 3): the level-6 top is the one under an occluder; the
     // source under stone is not counted (ceiling-full); the top under lava is open (lava is not PASS opaque).
     expect(surfaceTopSplit(view, 0, 0, p)).toEqual({
-      openFaces: 16 + 1, openQuads: 1 + 12 + 1, openSloped: 12, occFaces: 1, occQuads: 1, occSources: 0, occFlowing: 1,
+      openFaces: 16 + 1, openQuads: 1 + 8 + 1, openSloped: 8, occFaces: 1, occQuads: 1, occSources: 0, occFlowing: 1,
     });
   });
 
