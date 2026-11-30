@@ -1952,8 +1952,12 @@ export interface ClickQueue {
    * (§4.6; final review UI-3); without `t` the post's own time starts it.
    */
   push(b: 0 | 1 | 2, t?: number): void;
-  /** Runs every queued button against `hit` and empties the queue. Allocates nothing while it is empty. */
-  run(hit: RayHit, read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>): void;
+  /**
+   * Runs every queued button against `hit` and empties the queue. Allocates nothing while it is empty. The empty
+   * bucket's `'fluid'` ray reads `read` (the masked reader: it passes through fluid not yet revealed, SP7b D8); every
+   * edit's value and `expect` read `edits` (absent, `read`; the page: the unmasked store, SP7b spec §7).
+   */
+  run(hit: RayHit, read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, edits?: Pick<VoxelStore, 'blockAt' | 'fluidAt'>): void;
   /** Empties the queue unrun (a paused frame: the help, the palette, map mode B). */
   clear(): void;
 }
@@ -1990,17 +1994,17 @@ export function createClickQueue(o: {
   const body: BodyBox = { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 };
   const fluidHit = createRayHit();
   const dir = new Float64Array(3);
-  const place = (hit: RayHit, read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>): Edit | null => {
+  const place = (hit: RayHit, read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, edits: Pick<VoxelStore, 'blockAt' | 'fluidAt'>): Edit | null => {
     const slot = o.hotbar.slots[o.hotbar.active]!;
     if (!('tool' in slot)) {
       const b = fly.mode === 'walk'
         ? bodyOf('walk', walk.x, walk.y + EYE, walk.z, body)
         : bodyOf('fly', fly.x, fly.y, fly.z, body);
-      return placeAt(hit, slot, fly.yaw, b, read, o.editable);
+      return placeAt(hit, slot, fly.yaw, b, edits, o.editable);
     }
     lookVectorInto(dir, fly.yaw, fly.pitch);
     castRay(read, fly.x, fly.y, fly.z, dir[0]!, dir[1]!, dir[2]!, fly.mode === 'walk' ? REACH_WALK : REACH_FLY, 'fluid', fluidHit);
-    return emptyBucketAt(fluidHit, read);
+    return emptyBucketAt(fluidHit, edits);
   };
   return {
     push(b, t) {
@@ -2008,7 +2012,7 @@ export function createClickQueue(o: {
       times[n] = t ?? Number.NaN;
       buttons[n++] = b;
     },
-    run(hit, read) {
+    run(hit, read, edits = read) {
       const tool = o.tool;
       for (let i = 0; i < n; i++) {
         const b = buttons[i];
@@ -2024,7 +2028,7 @@ export function createClickQueue(o: {
           if (type !== null) o.hotbar.pick(type);
           continue;
         }
-        const edit = b === 0 ? breakAt(hit, read) : place(hit, read);
+        const edit = b === 0 ? breakAt(hit, edits) : place(hit, read, edits);
         if (edit === null) continue;
         const t = times[i]!;
         o.post(edit, Number.isNaN(t) ? undefined : t);
@@ -2063,6 +2067,8 @@ export interface Aim {
  * SP5c (spec §1.2, D2): the cast's reach is `reach()` (the page's `aimReach`: 32 with the selection tool on, else the
  * mode's), one cast per frame either way; after the outline, `selection.frame` runs on every call, a miss and a paused
  * frame included (the selection's box and label, and from Task 22 the ghost).
+ * SP7b (spec §7, D8): the DDA and the empty bucket's ray read `read` (the frame step's masked reader), the clicks' edits
+ * `edits` (the page: the unmasked store), so an edit in a fall not yet revealed is accepted and finishes it (§5.5).
  */
 export function createAim(o: {
   readonly fly: Pick<FlyState, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'mode'>;
@@ -2079,6 +2085,11 @@ export function createAim(o: {
   reach?(): number;
   /** The selection tool's frame step (the page's `SelectActions`), run after the outline on every call (SP5c §1.2). */
   readonly selection?: Pick<SelectActions, 'frame'>;
+  /**
+   * The reads the queued clicks' edits make (each `expect`, the sim's `validate` compares it with the store): the
+   * unmasked store, since edits need no mask and an edit finishes the reveal (SP7b spec §7, §5.5); absent, `read`.
+   */
+  readonly edits?: Pick<VoxelStore, 'blockAt' | 'fluidAt'>;
 }): Aim {
   const { fly, world } = o;
   const hit = createRayHit();
@@ -2104,7 +2115,7 @@ export function createAim(o: {
         o.clicks?.clear();
       } else {
         o.repeat?.hold.tick(o.repeat.now());
-        o.clicks?.run(hit, read);
+        o.clicks?.run(hit, read, o.edits ?? read);
       }
       if (!hit.hit) {
         world.hideOutline();
@@ -5973,7 +5984,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // The selection tool's reach and its box and label (SP5c spec §1.2, §1.3).
     const pageAim = createAim({
       fly, world, locked: () => document.pointerLockElement === canvas, hud, clicks, repeat: { hold: holdRepeat, now: nowS },
-      reach: () => aimReach(tool, fly), selection: selectActions,
+      reach: () => aimReach(tool, fly), selection: selectActions, edits: store,
     });
     const step = createFrameStep({
       fly,

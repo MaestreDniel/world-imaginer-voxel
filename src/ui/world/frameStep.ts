@@ -122,9 +122,10 @@ export interface FrameStepDeps {
   readonly reveal: Pick<RevealManager, 'fluidAt'> | null;
   /**
    * On every rendered tick, inside the frame's second read section, before the eye light and `world.frame` (SP5a spec
-   * §3.5): the page's DDA, its queued clicks and the outline, reading through `read` (the masked reader, or the store
-   * without a reveal manager). `paused` is this tick's `paused()`: the page then hides the outline and runs no queued
-   * clicks (the frame keeps rendering behind the help, the palette and the map's mode B).
+   * §3.5): the page's DDA, its queued clicks and the outline. The DDA and the empty bucket's ray read through `read`
+   * (the masked reader, or the store without a reveal manager); the clicks' edits read the unmasked store (the page's
+   * `createAim` `edits`: edits need no mask, SP7b spec §7). `paused` is this tick's `paused()`: the page then hides the
+   * outline and runs no queued clicks (the frame keeps rendering behind the help, the palette and the map's mode B).
    */
   aim(read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, paused: boolean): void;
   /**

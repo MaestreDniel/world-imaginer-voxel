@@ -2401,6 +2401,48 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     expect(r.posted[1]).toEqual({ x: 0, y: 69, z: 0, op: 'set', value: AIR << 8, expect: (AIR << 8) | WATER_SOURCE });
   });
 
+  test('`edits` (the unmasked store): the clicks\' `expect` reads it, the empty bucket\'s ray the masked reader (SP7b spec §7 "Edits need no mask", §5.5; Task 20 review I1)', () => {
+    // The store holds an unarrived fall's water at (0, 69, 0), above the stone; the frame step's masked reader hides it.
+    const world = { origin: { x: 0, y: 0, z: 0 }, setOutline: () => {}, hideOutline: () => {} };
+    const fly = { x: 0.5, y: 72.5, z: 0.5, yaw: 0, pitch: -90, mode: 'fly' as const };
+    const store = {
+      blockAt: (x: number, y: number, z: number) => (x === 0 && y === 68 && z === 0 ? STONE : AIR),
+      fluidAt: (x: number, y: number, z: number) => (x === 0 && y === 69 && z === 0 ? WATER_SOURCE : 0),
+    };
+    const masked = { blockAt: store.blockAt, fluidAt: () => 0 };
+    const rigWith = (edits: typeof store | undefined) => {
+      const posted: Array<{ x: number; y: number; z: number; expect: number }> = [];
+      const hotbar = createHotbar(null);
+      const clicks = createClickQueue({ post: (e) => { posted.push(e as never); }, hotbar, fly, walk: createWalkState(), editable: () => true });
+      const aim = createAim({ fly, world: world as never, locked: () => true, hud: true, clicks, edits });
+      return { posted, hotbar, clicks, aim };
+    };
+    // A block placed into the hidden fall's voxel: posted with the store's value as `expect`, the very value the sim's
+    // `validate` compares (src/sim/edits.ts:345), so it is accepted and its `markEdited` finishes the reveal.
+    const r = rigWith(store);
+    r.hotbar.select(3);
+    r.clicks.push(2);
+    r.aim.aim(masked, false);
+    expect(r.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', value: OAK_PLANKS << 8, expect: (AIR << 8) | WATER_SOURCE }]);
+    expect(r.posted[0]!.expect).toBe(((store.blockAt(0, 69, 0) << 8) | store.fluidAt(0, 69, 0)) >>> 0);
+    // Without `edits` the masked reader's air is the `expect`: the sim would refuse it as 'changed' until the hop comes.
+    const bare = rigWith(undefined);
+    bare.hotbar.select(3);
+    bare.clicks.push(2);
+    bare.aim.aim(masked, false);
+    expect(bare.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', value: OAK_PLANKS << 8, expect: AIR << 8 }]);
+    // The empty bucket aims with the masked reader (D8: the crosshair passes through what has not appeared): the hidden
+    // water drains nothing; read unmasked, the same click drains it with the store's `expect`.
+    const b = rigWith(store);
+    b.hotbar.assign({ tool: 'emptyBucket' });
+    b.clicks.push(2);
+    b.aim.aim(masked, false);
+    expect(b.posted).toEqual([]);
+    b.clicks.push(2);
+    b.aim.aim(store, false);
+    expect(b.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', value: AIR << 8, expect: (AIR << 8) | WATER_SOURCE }]);
+  });
+
   test('MMB picks the aimed type: the slot holding it becomes active, else the active slot takes it; nothing is posted', () => {
     const r = rig();
     r.hotbar.select(4);
@@ -2681,7 +2723,8 @@ describe('hold to repeat in the page (SP5a spec §4.1, D6; Review Focus 1, rulin
     // The page installs it on the canvas, and F (a mode switch) stops it too.
     expect(src()).toMatch(/teardown\.push\(installRepeatStop\(\{ doc: document, canvas, repeat: holdRepeat \}\)\);/);
     expect(src()).toMatch(/case 'toggleWalk': switchMode\(\{ fly, walk, world, repeat: holdRepeat \}\); break;/);
-    expect(src()).toMatch(/createAim\(\{\s+fly, world, locked: \(\) => document\.pointerLockElement === canvas, hud, clicks, repeat: \{ hold: holdRepeat, now: nowS \},\s+reach: \(\) => aimReach\(tool, fly\), selection: selectActions,\s+\}\)/);
+    // The queued clicks' edits read the unmasked store (SP7b spec §7 "Edits need no mask"; Task 20 review I1).
+    expect(src()).toMatch(/createAim\(\{\s+fly, world, locked: \(\) => document\.pointerLockElement === canvas, hud, clicks, repeat: \{ hold: holdRepeat, now: nowS \},\s+reach: \(\) => aimReach\(tool, fly\), selection: selectActions, edits: store,\s+\}\)/);
   });
 });
 
