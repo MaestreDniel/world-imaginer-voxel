@@ -195,10 +195,10 @@ export interface RegionBackend<R> {
    * held row r of the shown record `c`, each to its six original indices (row-relative, `originals[6i … 6i + 5]` for
    * `quads[i]`) rebased by the row's first vertex where it lies now, or with `originals` null to six copies of that
    * vertex (the hidden state, never a literal 0); one update range per contiguous run. False, writing nothing, when the
-   * row's geometry (RegionBatch) or span (RegionMesh, `!s.shown`) is not shown. Optional until RegionMesh has its own
-   * (SP7b Task 18): without it the staging's write returns false.
+   * row's geometry (RegionBatch) or span (RegionMesh, `!s.shown`) is not shown; a quad past the row throws a RangeError
+   * before anything is written.
    */
-  writeQuads?(c: StagedColumn<R>, r: number, quads: Uint32Array, from: number, n: number, originals: Uint32Array | null): boolean;
+  writeQuads(c: StagedColumn<R>, r: number, quads: Uint32Array, from: number, n: number, originals: Uint32Array | null): boolean;
   /** Whether held row r is drawn: read from three's objects (its instance or index range, its object and the root). */
   rowVisible(c: StagedColumn<R>, r: number): boolean;
   /** The pump's first step: culling restored on the objects whose attributes hold no pending update range. */
@@ -641,7 +641,6 @@ export function createStreamingRenderer<R>(
       };
     },
     writeRevealQuads(cx, cz, row, quads, from, n, originals) {
-      if (b.writeQuads === undefined) return false;
       const c = live.get(columnKey(cx, cz));
       // The record the column draws: the live one once revealed, its `prev` during a swap.
       const shown = c === undefined ? null : c.revealed ? c : c.prev;

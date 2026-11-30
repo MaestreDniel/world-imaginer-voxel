@@ -8,6 +8,7 @@ import { OPENING_T } from '../daynight/dayNight';
 import type { CaveCuller } from './culling/caveCulling';
 import { firstOrigin, type FloatingOrigin } from './floatingOrigin';
 import type { FrameState } from './frameState';
+import type { RevealManager } from './reveal';
 import {
   createGhost, createGhostPlaceholder, createReplacedOverlay, type Ghost, type GhostBuild, type ReplacedOverlay,
 } from './ghost';
@@ -66,6 +67,21 @@ export function applyRenderDistance(camera: PerspectiveCamera, rd: number, culle
 const NOW = (): number => performance.now();
 /** The walk's slice per frame, ms (SP6b spec §8.2: lowered from the master's 1.5 for `live`'s main-thread p95). */
 export const CULL_SLICE_MS = 0.5;
+
+/**
+ * The reveal manager's step in the frame (SP7b spec §4.5, D22): `m.step(stepS, x, z)` at the camera's world position, the
+ * floating origin plus `camera.position`, floored to its block (the manager reads only the camera's column, and an
+ * integer crosses the call unboxed where a fresh double would be boxed every frame: SP4b D25's boxing budget); nothing
+ * when there is no manager.
+ */
+export function stepReveal(
+  m: Pick<RevealManager, 'step'> | null,
+  stepS: number,
+  origin: { readonly x: number; readonly z: number },
+  camera: { readonly position: { readonly x: number; readonly z: number } },
+): void {
+  if (m !== null) m.step(stepS, Math.floor(origin.x + camera.position.x), Math.floor(origin.z + camera.position.z));
+}
 
 /**
  * The frame step's cave culling (SP6b spec §8.2), made once: each call gives `culler` the camera's world position (the
@@ -176,8 +192,16 @@ export interface WorldRenderer {
    * hidden replaced-cell overlay (`compileWorldScene`), so the first Ctrl+V links no program.
    */
   compile(): Promise<void>;
-  /** Sorts the translucent regions from the camera, writes the frame uniforms and renders (inside the GPU timer). */
+  /**
+   * Steps the reveal manager (`setReveal`; SP7b spec §4.5) with the state's `stepS`, sorts the translucent regions from
+   * the camera, writes the frame uniforms and renders (inside the GPU timer).
+   */
   frame(state: FrameState): void;
+  /**
+   * The reveal manager the frame steps (SP7b spec §4.5, D22): once per `frame`, after the cave culler's step and before
+   * `sortTranslucent`, with the state's `stepS` at the camera's world position; null steps none. `warmUp` steps none.
+   */
+  setReveal(m: RevealManager | null): void;
   /**
    * One frame behind the opaque loading overlay (spec §8.4 step 5's three frames): as `frame`, with every built section
    * drawn whether revealed or not and every region unculled (three uploads only what passes culling, SP4b spec §4.5),
@@ -815,6 +839,8 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
 
   // The tool's objects drawn by the last frame (`toolDrawCalls`, SP5c spec §10.4).
   let toolCalls = 0;
+  // The reveal manager the frame steps (`setReveal`, SP7b spec §4.5).
+  let reveal: Pick<RevealManager, 'step'> | null = null;
   const draw = (state: FrameState): void => {
     // The camera in scene coordinates, relative to the floating origin (ruling P17).
     sections.sortTranslucent(camera.position.x, camera.position.y, camera.position.z);
@@ -848,7 +874,11 @@ export function createWorldRenderer(host: HTMLElement, o: WorldRendererOptions):
       const t0 = NOW();
       cull();
       cullWalkMs[0] = NOW() - t0;
+      stepReveal(reveal, state.stepS, origin, camera);
       draw(state);
+    },
+    setReveal(m) {
+      reveal = m;
     },
     warmUp(state) {
       // Held, everything draws (SP6b spec §8.2, ruling P45); the hold stays while the reveals are held (the root hidden).

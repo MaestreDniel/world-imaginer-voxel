@@ -7,11 +7,9 @@
  * hidden) at quad 2h and, but for the last hop, a down cap (show h, hide h + 1) at quad 2h + 1 (rulings P29).
  */
 import { describe, expect, test } from 'vitest';
-import { REVEAL_ALWAYS, REVEAL_NEVER } from '../../src/core/constants';
-import { packRevealEntry, revealPairBit } from '../../src/core/revealEntry';
-import { payloadProblem, ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
+import { ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
 import { createRevealManager, type RevealManager } from '../../src/render/reveal';
-import { fakePayload, type FakeRow } from './fixtures/payloads';
+import { fakePayload, revealFall as fall, revealPayload as payload, type FakeRow } from './fixtures/payloads';
 
 const WATER = 2;
 const LAVA = 0;
@@ -21,62 +19,8 @@ const keyOf = (offset: number, hop: number): number => (offset << 12) | hop;
 /** The offset of spring column (sx, sz) seen from column (cx, cz). */
 const offsetOf = (cx: number, cz: number, sx: number, sz: number): number => (sx - cx + 1) + 3 * (sz - cz + 1);
 
-interface Listed { readonly row: number; readonly quad: number; readonly show: number; readonly hide: number }
-
-/** A fall of `hops` hops of `offset` in row `row`: per hop h the side quad 2h (show h) and the cap 2h + 1 (show h, hide h + 1). */
-function fall(offset: number, hops: number, row = 0): Listed[] {
-  const out: Listed[] = [];
-  for (let h = 0; h < hops; h++) {
-    out.push({ row, quad: 2 * h, show: keyOf(offset, h), hide: REVEAL_NEVER });
-    if (h < hops - 1) out.push({ row, quad: 2 * h + 1, show: keyOf(offset, h), hide: keyOf(offset, h + 1) });
-  }
-  return out;
-}
 /** The row a fall of `hops` hops needs. */
 const fallRow = (hops: number, pass: 0 | 2 = WATER, sy = 5): FakeRow => ({ sy, pass, quads: 2 * hops - 1 });
-
-/**
- * Column (cx, cz)'s payload with `rows` and the listed quads, its reveal arrays as `revealArrays` writes them; `links`
- * the offset pairs of the centre table's link mask, `voxels` extra `revealVoxels` entries (column voxel 0 at hop 1).
- */
-function payload(cx: number, cz: number, rows: FakeRow[], listed: readonly Listed[], links: ReadonlyArray<readonly [number, number]> = [], voxels: readonly number[] = []): ColumnMeshPayload {
-  const base = fakePayload(cx, cz, rows);
-  const sorted = listed.map((l, i) => ({ ...l, i })).sort((a, b) => a.row - b.row || a.show - b.show || a.i - b.i);
-  const n = sorted.length;
-  const reveal = new Uint32Array(2 * n);
-  const revealOrder = new Uint16Array(n);
-  const revealMax = new Uint16Array(18);
-  sorted.forEach((l, k) => {
-    reveal[2 * k] = ((l.row << 16) | l.quad) >>> 0;
-    reveal[2 * k + 1] = ((l.show << 16) | l.hide) >>> 0;
-    const lava = base.rows[l.row * ROW_INTS + 1] === LAVA ? 1 : 0;
-    for (const key of [l.show, l.hide]) {
-      if (key === REVEAL_ALWAYS) continue;
-      const at = 2 * (key >>> 12) + lava;
-      revealMax[at] = Math.max(revealMax[at]!, key & 0xfff);
-    }
-  });
-  for (let a = 0; a < n;) {
-    let b = a;
-    while (b < n && sorted[b]!.row === sorted[a]!.row) b++;
-    const positions = Array.from({ length: b - a }, (_, k) => k).sort((x, y) => sorted[a + x]!.hide - sorted[a + y]!.hide || x - y);
-    revealOrder.set(positions, a);
-    a = b;
-  }
-  const words = new Uint32Array(2);
-  for (const [i, j] of links) {
-    const bit = revealPairBit(Math.min(i, j), Math.max(i, j));
-    words[bit >> 5] = (words[bit >> 5]! | (1 << (bit & 31))) >>> 0;
-  }
-  const revealVoxels = Uint32Array.from(voxels.map((off) => packRevealEntry(0, 1, off)));
-  const empty = n === 0 && revealVoxels.length === 0;
-  const p: ColumnMeshPayload = {
-    ...base, reveal, revealOrder, revealVoxels, revealMax: empty ? new Uint16Array(0) : revealMax, revealLinks: empty ? new Uint32Array(0) : words,
-  };
-  const problem = payloadProblem(p);
-  if (problem !== null) throw new Error(`payload(${cx}, ${cz}): ${problem}`);
-  return p;
-}
 
 interface Write { readonly cx: number; readonly cz: number; readonly row: number; readonly quads: number[]; readonly originals: number[] | null }
 

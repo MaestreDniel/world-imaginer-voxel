@@ -68,11 +68,11 @@ import { createFpsLimiter } from '../../src/render/fpsLimiter';
 import { createGhost, type Ghost } from '../../src/render/ghost';
 import { createMaterialSystem } from '../../src/render/materials/index';
 import {
-  applyRenderDistance, createCullStep, createXrayControl, gpuEstimateOf, XRAY_CLEAR, type GpuEstimate, type WorldRenderer,
+  applyRenderDistance, createCullStep, createXrayControl, gpuEstimateOf, stepReveal, XRAY_CLEAR, type GpuEstimate, type WorldRenderer,
 } from '../../src/render/renderer';
 import { createSectionRenderer, createSectionRendererCounts } from '../../src/render/sectionRenderer';
 import { REFUSED_RED, SELECTION_YELLOW, createSelection, createVolumeBox, type Selection } from '../../src/render/selection';
-import { createRevealManager } from '../../src/render/reveal';
+import { createRevealManager, type RevealManager } from '../../src/render/reveal';
 import { createSky } from '../../src/render/sky';
 import { createFlatColorArray } from '../../src/render/textureArray';
 import { createFrameStats } from '../../src/ui/frameStats';
@@ -303,6 +303,8 @@ interface AtRest {
    * the cave culler's step (SP6b's culling test lists its batches there, as three's `renderObject` does).
    */
   setRender(fn: (() => void) | null): void;
+  /** The reveal manager `frame` steps (`WorldRenderer.setReveal`, SP7b spec §4.5): none until its test sets one. */
+  setReveal(m: RevealManager | null): void;
 }
 
 /**
@@ -349,13 +351,16 @@ async function buildAtRest(): Promise<AtRest> {
   let cullPolls = 0;
   const cull = createCullStep(sections.culler, origin, camera, () => times[ticks + cullPolls++]!);
   let render: (() => void) | null = null;
+  let reveal: RevealManager | null = null;
   const world: FrameStepDeps['world'] = {
     origin,
     camera,
     sections,
     frame(state) {
-      // `WorldRenderer.frame`: the cave culler's step before the draw (SP6b spec §8.2).
+      // `WorldRenderer.frame`: the cave culler's step, then the reveal manager's (SP7b spec §4.5), before the draw (SP6b
+      // spec §8.2).
       cull();
+      stepReveal(reveal, state.stepS, origin, camera);
       sections.sortTranslucent(camera.position.x, camera.position.y, camera.position.z);
       materials.setFrameUniforms(state);
       xrayControl.syncRadius();
@@ -636,6 +641,7 @@ async function buildAtRest(): Promise<AtRest> {
     fly, coordinator, counts, tick, state, t0, sections, overlay, applied,
     xray: pageXray,
     setRender(fn) { render = fn; },
+    setReveal(m) { reveal = m; },
     setNightVision(on) { nightVision = on; },
     setWaterTier(tier) { materials.setWaterTier(tier); },
     waterState: () => ({
@@ -1321,6 +1327,45 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
       f.setRender(null);
       for (const [cx, cz] of cols) sections.remove(cx, cz);
       c.setRadius(12);
+      for (let i = 0; i < 200; i++) f.tick();
+    }
+    expect(sections.counts(createSectionRendererCounts())).toMatchObject({ columnsStaged: 0, columnsRemoving: 0, regions: 0 });
+  }, TIMEOUT_MS);
+
+  test(`${N} frame steps at rest with an idle reveal manager (SP7b spec §4.5, D22: live, wired to the real RegionBatch's writes and listeners, columns shown that list nothing) grow the heap by less than the boxing budget of 256 B per tick`, async () => {
+    const f = await atRest();
+    const sections = f.sections;
+    const remeshes: string[] = [];
+    const m = createRevealManager({
+      backend: { writeQuads: (cx, cz, row, quads, from, n, originals) => sections.writeRevealQuads(cx, cz, row, quads, from, n, originals) },
+      remesh: (cx, cz) => { remeshes.push(`${cx},${cz}`); return true; },
+      simDistance: () => 6,
+      rd: () => 12,
+    });
+    const unlisten = sections.addColumnListener(m);
+    // A 3 × 3 of columns around the camera's, none listing a reveal quad: the manager's shown list holds them all.
+    const cols: Array<[number, number]> = [];
+    for (let cz = -1; cz <= 1; cz++) for (let cx = -1; cx <= 1; cx++) cols.push([cx, cz]);
+    for (const [cx, cz] of cols) sections.stage(fakePayload(cx, cz, [{ sy: 6, pass: 0, quads: 1 }, { sy: 6, pass: 2, quads: 1 }]), 1);
+    const unbounded = { exhausted: () => false, spend() {}, structural: () => true };
+    for (let i = 0; i < 100 && sections.pump(unbounded, 0, 0, 0) > 0; i++);
+    m.setLive(true);
+    f.setReveal(m);
+    try {
+      for (let i = 0; i < FRAME_WARM_UP; i++) f.tick();
+      const clock0 = m.clockS;
+      const before = f.stats();
+      const g = allocationOver(f.tick, 0, FRAME_STEP_ALLOC_MAX);
+      expectAtRest(g, FRAME_STEP_ALLOC_MAX);
+      expectSp4cAtRest(f);
+      expect(f.stats().rendered - before.rendered).toBe(g.calls);
+      // Stepped on every rendered frame, idle throughout.
+      expect(m.clockS).toBeGreaterThan(clock0);
+      expect([m.active, m.writesThisFrame, remeshes.length]).toEqual([0, 0, 0]);
+    } finally {
+      f.setReveal(null);
+      unlisten();
+      for (const [cx, cz] of cols) sections.remove(cx, cz);
       for (let i = 0; i < 200; i++) f.tick();
     }
     expect(sections.counts(createSectionRendererCounts())).toMatchObject({ columnsStaged: 0, columnsRemoving: 0, regions: 0 });

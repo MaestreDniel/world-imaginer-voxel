@@ -60,6 +60,16 @@ import { XRAY_ORDER } from './selection';
  * `sortTranslucent` into a preallocated pair: the rows of the shown spans in the terrain and water arenas region culling
  * set to (0, 0) (`culledSections`, counted while any region is culled) and the re-apply's ms on the clock
  * `createRegionMesh` is given (`cullFilterMs`; none: untimed).
+ *
+ * SP7b (spec §4.4, D20): the reveal manager's writes (`writeQuads`, through the staging's `writeRevealQuads`). A row's
+ * listed quads arrive zeroed in the payload (the manager's `staged`), so the reveal frame's writer, unchanged, rebases
+ * them to six copies of their row's first vertex, never a literal 0, which compaction's rebase keeps in range and growth
+ * copies. A write goes only to a shown span (false otherwise): quad q of row r at `ids[2r] + 6q`, each of its six
+ * original indices plus the row's first vertex (`v0` plus the vertex counts of the pass's earlier rows, as the reveal
+ * frame lays them out), or six copies of that vertex, one update range per contiguous run (`mark`, so
+ * `HIDDEN_RANGES_MAX` applies), drawn unculled until three has uploaded it; no draw range is written. `rowVisible`
+ * reads the span's shown state, not its indices (the plan's Spec correction 8): a row whose every quad is listed and
+ * hidden is drawn, so R7's probe never counts its column partial.
  */
 
 /** A region's half extent in blocks: 8 columns across, 24 sections (384 blocks) high. */
@@ -655,17 +665,49 @@ export function createRegionMesh(materials: MaterialSystem, clock: (() => number
       a.spans.splice(a.spans.indexOf(s), 1);
       setHighWater(a);
     },
+    writeQuads(c, r, quads, from, n, originals) {
+      const base = c.ids[2 * r]!;
+      if (base < 0) return false;
+      const pass = passOf(c, r);
+      const a = c.region.data.passes[pass] ?? null;
+      const s = a === null ? null : spanOf(a, c);
+      if (a === null || s === null || !s.shown) return false;
+      if (n === 0) return true;
+      // The whole slice is checked before any quad is written, so a stray quad leaves no write without its range.
+      const quadsIn = c.ids[2 * r + 1]! / 6;
+      for (let i = from; i < from + n; i++) {
+        const q = quads[i]!;
+        if (!(q < quadsIn)) throw new RangeError(`reveal write: quad ${q} of row ${r} of column (${c.cx}, ${c.cz}), which holds ${quadsIn}`);
+      }
+      // The row's first vertex: the pass's rows lie in payload order from v0, as `reveal` lays them out.
+      let v = s.v0;
+      for (let k = c.released, o = k * ROW_INTS; k < r; k++, o += ROW_INTS) if (c.p.rows[o + 1] === pass && c.ids[2 * k]! >= 0) v += c.p.rows[o + 3]!;
+      const index = a.index.array as Uint32Array;
+      let runStart = 0;
+      let runEnd = -1;
+      for (let i = from; i < from + n; i++) {
+        const at = base + 6 * quads[i]!;
+        if (originals === null) index.fill(v, at, at + 6);
+        else for (let k = 0; k < 6; k++) index[at + k] = v + originals[6 * i + k]!;
+        if (at !== runEnd) {
+          if (runEnd >= 0) mark(a, 2, runStart, runEnd - runStart);
+          runStart = at;
+        }
+        runEnd = at + 6;
+      }
+      mark(a, 2, runStart, runEnd - runStart);
+      touch(a);
+      return true;
+    },
     rowVisible(c, r) {
-      const start = c.ids[2 * r]!;
-      if (start < 0) return false;
+      if (c.ids[2 * r]! < 0) return false;
       const pass = passOf(c, r);
       const a = c.region.data.passes[pass] ?? null;
       // An X-ray arena's visibility is the X-ray's toggle, not a reveal: its rows read as they would with it on.
       if (a === null || !root.visible || !(a.mesh.visible || pass === MESH_PASS_XRAY) || a.mesh.parent !== root) return false;
-      const index = a.index.array;
-      const end = Math.min(start + c.ids[2 * r + 1]!, a.highWater);
-      for (let k = start; k + 2 < end; k += 3) if (index[k] !== index[k + 1] || index[k + 1] !== index[k + 2]) return true;
-      return false;
+      // The span's shown state, not its indices: a held row whose every quad is listed and hidden is drawn (SP7b).
+      const s = spanOf(a, c);
+      return s !== null && s.shown;
     },
     settle() {
       for (let i = unculled.length - 1; i >= 0; i--) {

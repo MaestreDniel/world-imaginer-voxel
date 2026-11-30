@@ -13,7 +13,7 @@ import type { Ghost } from '../../src/render/ghost';
 import { createMaterialSystem } from '../../src/render/materials/index';
 import {
   CULL_SLICE_MS, NEAR_FLY, NEAR_WALK, XRAY_CLEAR, applyNear, applyRenderDistance, compileScene, compileWorldScene, createCullStep, createGpuTimer,
-  createWorldScene, createXrayControl, createXrayDrawCounter, gpuEstimateOf, opaquePassSort, toolDrawCallsOf, withRegionsUnculled,
+  createWorldScene, createXrayControl, createXrayDrawCounter, gpuEstimateOf, opaquePassSort, stepReveal, toolDrawCallsOf, withRegionsUnculled,
   withSectionsShown, type GpuEstimate,
 } from '../../src/render/renderer';
 import {
@@ -804,8 +804,37 @@ describe('cave culling in the renderer\'s frame step (SP6b spec §8.2)', () => {
     const src = readFileSync(RENDERER_SRC, 'utf8');
     expect(src).toContain('\nconst NOW = (): number => performance.now();\n');
     expect(src).toContain('  const cull = createCullStep(sections.culler, origin, camera);\n');
-    expect(src).toContain('    frame(state) {\n      const t0 = NOW();\n      cull();\n      cullWalkMs[0] = NOW() - t0;\n      draw(state);\n    },');
+    expect(src).toContain('    frame(state) {\n      const t0 = NOW();\n      cull();\n      cullWalkMs[0] = NOW() - t0;\n      stepReveal(reveal, state.stepS, origin, camera);\n      draw(state);\n    },');
     expect(src).toContain('      sections.culler.setHold(true);\n      try {\n        withSectionsShown(sections.root, () => withRegionsUnculled(sections.root, () => draw(state)));\n      } finally {\n        sections.culler.setHold(!sections.root.visible);\n      }');
+  });
+});
+
+describe('the reveal manager\'s step in the renderer\'s frame (SP7b spec §4.5, D22)', () => {
+  const RENDERER_SRC = new URL('../../src/render/renderer.ts', import.meta.url);
+
+  test('stepReveal calls the manager\'s step once with the frame\'s stepS at the camera\'s world position (the floating origin plus camera.position) floored to its block, so no fresh double crosses the call; with no manager it does nothing', () => {
+    const calls: number[][] = [];
+    const m = { step: (stepS: number, x: number, z: number) => { calls.push([stepS, x, z]); } };
+    const camera = new PerspectiveCamera();
+    camera.position.set(8.5, 40.25, -7.5);
+    const origin = { x: 512, y: 0, z: -1024 };
+    stepReveal(m, 0.0167, origin, camera);
+    expect(calls).toEqual([[0.0167, 520, -1032]]);
+    stepReveal(null, 0.25, origin, camera);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('`frame` steps the manager `setReveal` set once per frame, after the cave culler\'s step and before `sortTranslucent` (the draw\'s first call), with the state\'s stepS; `warmUp` does not step it (no GL context in Node: the source)', () => {
+    const src = readFileSync(RENDERER_SRC, 'utf8');
+    const frame = src.slice(src.indexOf('    frame(state) {'), src.indexOf('    warmUp(state) {'));
+    expect(frame.match(/stepReveal\(/g)).toHaveLength(1);
+    expect(frame.indexOf('cull();')).toBeLessThan(frame.indexOf('stepReveal(reveal, state.stepS, origin, camera);'));
+    expect(frame.indexOf('stepReveal(reveal, state.stepS, origin, camera);')).toBeLessThan(frame.indexOf('draw(state);'));
+    expect(src).toContain('  const draw = (state: FrameState): void => {\n    // The camera in scene coordinates, relative to the floating origin (ruling P17).\n    sections.sortTranslucent(');
+    const warm = src.slice(src.indexOf('    warmUp(state) {'), src.indexOf('    setRenderDistance(rd) {'));
+    expect(warm).not.toContain('stepReveal');
+    expect(src).toContain('    setReveal(m) {\n      reveal = m;\n    },');
+    expect(src).toContain('  let reveal: Pick<RevealManager, \'step\'> | null = null;');
   });
 });
 
@@ -867,7 +896,7 @@ describe('the culled sections and the culling\'s main-thread time of the last fr
   test('the WorldRenderer reads them per frame (no GL context in Node: the source): `culledSections()` is the section renderer\'s, `cullMainMs()` the frame\'s walk slice timed on the module\'s clock plus the section renderer\'s filter ms; the section renderer times its filter on that clock; `warmUp` walks nothing', () => {
     const src = readFileSync(RENDERER_SRC, 'utf8');
     expect(src).toContain('    sections = createSectionRenderer(o.kind, materials, NOW);\n');
-    expect(src).toContain('    frame(state) {\n      const t0 = NOW();\n      cull();\n      cullWalkMs[0] = NOW() - t0;\n      draw(state);\n    },');
+    expect(src).toContain('    frame(state) {\n      const t0 = NOW();\n      cull();\n      cullWalkMs[0] = NOW() - t0;\n      stepReveal(reveal, state.stepS, origin, camera);\n      draw(state);\n    },');
     expect(src).toContain('    culledSections() {\n      return sections.culledSections();\n    },');
     expect(src).toContain('    cullMainMs() {\n      return cullWalkMs[0]! + sections.cullFilterMs();\n    },');
     expect(src).toContain('      cullWalkMs[0] = 0;\n      sections.culler.setHold(true);');

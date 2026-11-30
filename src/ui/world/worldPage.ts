@@ -193,6 +193,7 @@ import { createFpsLimiter, type FpsLimiter } from '../../render/fpsLimiter';
 import type { FloatingOrigin } from '../../render/floatingOrigin';
 import type { FrameState } from '../../render/frameState';
 import { NEAR_FLY, NEAR_WALK, createWorldRenderer, type GpuEstimate, type WorldRenderer } from '../../render/renderer';
+import { createRevealManager } from '../../render/reveal';
 import { REPLACED_MAX } from '../../render/ghost';
 import { createSectionRendererCounts, selectSectionRenderer, type SectionRenderer, type SectionRendererKind } from '../../render/sectionRenderer';
 import { GHOST_CYAN, REFUSED_RED, SELECTION_YELLOW, outlineBounds } from '../../render/selection';
@@ -234,7 +235,7 @@ import { createActionPost, createBlockHistory, type BlockHistory, type BlockStep
 import { turnedCell, type Clipboard } from './clipboard';
 import { createClipboardStore, type ClipboardStore } from './clipboardStore';
 import { EDIT_FULL_NOTICE, createEditPath, formatCount, type EditOutcome, type EditPath } from './editPath';
-import { createFrameStep, eyeSkyLight } from './frameStep';
+import { MAX_STEP_S, createFrameStep, eyeSkyLight } from './frameStep';
 import { createHoldRepeat, type HoldRepeat } from './holdRepeat';
 import { createMapOverlay, followSession, frameCapFor, worldMapView, type ControlsOwner, type MapOverlay } from './mapOverlay';
 import { createModifyMode, createModifySwitch, type ModifyMode } from './modifyMode';
@@ -1293,6 +1294,11 @@ export interface WiTest {
    */
   filled(): number;
   /**
+   * The reveal manager's `active` (SP7b spec §4.5): its revealing sets plus its queued static remeshes, 0 when idle; the
+   * smoke's parity shots wait for 0 (the reveals ended).
+   */
+  revealActive(): number;
+  /**
    * The last teleport's landing as `onArrive` received it, `water` null for −∞ (which CDP's `returnByValue` cannot
    * carry); null before one.
    */
@@ -1378,7 +1384,7 @@ export interface WiTest {
 
 /** The parts of the hook the world page supplies once its streaming route runs. */
 export type WiTestPage = Pick<WiTest,
-  'listenerCount' | 'closeOverlay' | 'disposeTool' | 'forceFatal' | 'owner' | 'stale' | 'rd' | 'filled' | 'edit' | 'blockAt' | 'mode' | 'aim' | 'hotbar' | 'blockHistory'
+  'listenerCount' | 'closeOverlay' | 'disposeTool' | 'forceFatal' | 'owner' | 'stale' | 'rd' | 'filled' | 'revealActive' | 'edit' | 'blockAt' | 'mode' | 'aim' | 'hotbar' | 'blockHistory'
   | 'lightAt' | 'feet' | 'heightAt' | 'worldId' | 'flushNow' | 'places' | 'modify' | 'worldHash' | 'pose' | 'clock' | 'fov' | 'markOlderGenerator'
   | SelectionHook>;
 
@@ -1556,6 +1562,7 @@ export function installWiTest(win: TimerHost & { __wiTest?: WiTest }): WiTestIns
     stale: () => attached().stale(),
     rd: () => attached().rd(),
     filled: () => attached().filled(),
+    revealActive: () => attached().revealActive(),
     lastLanding: () => landing,
     edit: (x, y, z, state, fluid) => attached().edit(x, y, z, state, fluid),
     blockAt: (x, y, z) => attached().blockAt(x, y, z),
@@ -4421,9 +4428,21 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     const throttle = createThrottle({ max: Math.max(1, workers.size - 1) });
     // The per-column epoch's interning (SP4c spec §4.4), session-wide: the first entry's draft is epoch 1.
     const epochs = createEpochs();
+    // The reveal (SP7b spec §4.5, §5; D20, D22): the manager writes through the section renderer's reveal writes, hears
+    // its staging, and is stepped by the renderer's frame; every MESH request carries its done offsets, and its static
+    // remeshes go through the coordinator's ordinary MESH lane. Reveals start once the loading screen lifts (`setLive`).
+    // The simulation distance is 6 (Medium's) until its setting exists (SP7b spec §8, Task 21).
+    const reveal = createRevealManager({
+      backend: { writeQuads: (cx, cz, row, quads, from, n, originals) => sections.writeRevealQuads(cx, cz, row, quads, from, n, originals) },
+      remesh: (cx, cz) => coordinator.requestRemesh(cx, cz),
+      simDistance: () => 6,
+      rd: () => rd ?? loadRd,
+    });
+    teardown.push(sections.addColumnListener(reveal));
+    world.setReveal(reveal);
     const coordinator = createCoordinator({
-      // D reads the sim's entries through (SP5a spec §2.5); null on the flight route.
-      jobs: worldJobsOf(workers, benchLog?.sim ?? simClient),
+      // D reads the sim's entries through (SP5a spec §2.5); null on the flight route. MESH reads the reveal's done offsets.
+      jobs: worldJobsOf(workers, benchLog?.sim ?? simClient, (cx, cz) => reveal.revealDone(cx, cz)),
       store,
       sink: {
         stage: (p, seq) => sections.stage(p, seq),
@@ -4552,6 +4571,10 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // The flight route (spec §9.5): the flight drives the camera and the clock; the page's own loop never starts.
     if (opts.flight !== undefined) {
       loading.dispose();
+      reveal.setLive(true);
+      // The reveal's clock (SP7b spec §4.5, D22): each rendered frame's step, its delta clamped to MAX_STEP_S, as the
+      // page's frame step writes it.
+      let renderedAt = Number.NaN;
       let lost = false;
       world.onContextLost(() => { lost = true; });
       let flown = 0;
@@ -4577,6 +4600,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           fly.pitch = pose.pitch;
           t = tt;
           placeCamera();
+          const now = performance.now();
+          frame.stepS = renderedAt === renderedAt ? Math.min((now - renderedAt) / 1000, MAX_STEP_S) : 0;
+          renderedAt = now;
           world.frame(frameState());
           flown++;
           progressHook.frames = flown;
@@ -4597,6 +4623,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     if (opts.bench !== undefined) {
       const bench = opts.bench;
       loading.dispose();
+      reveal.setLive(true);
       settle();
       let stopped = false;
       const stop = (): void => {
@@ -5306,6 +5333,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       },
     });
     teardown.push(() => applyControl.dispose());
+    // The loading screen lifts (fading, or at once): the reveals may start (SP7b spec §5.2).
+    reveal.setLive(true);
     if (overlay) {
       void loading.fadeOut(FADE_MS);
       const hint = el('div', 'world-click-hint', 'Click to fly');
@@ -5800,6 +5829,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       stale: () => coordinator.counts(counts).stale,
       rd: () => liveRd,
       filled: () => filledRadius(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, liveRd, isRevealed),
+      revealActive: () => reveal.active,
       edit: createHookEdit(actionPost, (x, y, z) => voxelValue(store, x, y, z)),
       blockAt: (x, y, z) => blockRead(store, x, y, z),
       // The build and walk steps' reads (SP5a spec §6.4); the aim is created below, before the first frame.

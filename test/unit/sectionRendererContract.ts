@@ -4,19 +4,23 @@ import { createUploadBudget } from '../../src/engine/uploadBudget';
 import { ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
 import { createMaterialSystem } from '../../src/render/materials/index';
 import { BATCH_GROWTH } from '../../src/render/regionBatch';
+import { createRevealManager, type RevealManager } from '../../src/render/reveal';
 import {
   createRevealProbe, createSectionRenderer, createSectionRendererCounts, regionOf, type RevealProbe, type SectionRenderer,
   type SectionRendererCounts, type SectionRendererKind, type UploadGate,
 } from '../../src/render/sectionRenderer';
 import { createFlatColorArray } from '../../src/render/textureArray';
-import { fakePayload, type FakeRow } from './fixtures/payloads';
+import { fakePayload, revealFall, revealPayload, type FakeRow } from './fixtures/payloads';
 
 /**
  * The streaming `SectionRenderer` contract (SP4b spec §4.1, §3.9): nearest-first uploads under the gate's row cap and
  * structural slot, a column shown only in the call that uploads its last row, removal, re-staging, the held reveal,
  * the origin rebase, counts and `gpuBytes`, and the probe. It is run against both implementations, RegionBatch
  * (`regionBatch.test.ts`) and RegionMesh (`regionMesh.test.ts`). What a test sees drawn it reads from three's objects
- * under `root` (`visibleIndices`), independently of the renderer's own state.
+ * under `root` (`visibleIndices`), independently of the renderer's own state. SP7b's reveal (spec §4.3-§4.5, D20)
+ * runs the real manager over the staging's `writeRevealQuads` and its column listeners (`wireReveal`, as the page wires
+ * it) and reads the quads drawn as non-degenerate triangles (`drawnTriangles`), a hidden quad being six copies of one
+ * vertex on both backends.
  */
 
 const ALBEDO = createFlatColorArray();
@@ -128,6 +132,72 @@ function lcg(seed: number): () => number {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
     return s / 4294967296;
   };
+}
+
+
+/** The centre offset of a 3 × 3: a column's own spring (SP7b spec §3.5). */
+export const SELF = 4;
+
+/**
+ * The reveal manager over `r` as the page wires it (SP7b spec §4.5; Task 18): writing through `r.writeRevealQuads`,
+ * listening to `r`'s staging (`addColumnListener`), the simulation distance 6 and the RD 12; its static remeshes are
+ * recorded in `remeshes` and accepted. A fall's spring is in the camera's column when `step` is given (8, 8).
+ */
+export function wireReveal(r: SectionRenderer, remeshes: string[] = []): RevealManager {
+  const m = createRevealManager({
+    backend: { writeQuads: (cx, cz, row, quads, from, n, originals) => r.writeRevealQuads(cx, cz, row, quads, from, n, originals) },
+    remesh: (cx, cz) => {
+      remeshes.push(`${cx},${cz}`);
+      return true;
+    },
+    simDistance: () => 6,
+    rd: () => 12,
+  });
+  r.addColumnListener(m);
+  return m;
+}
+
+/** Stages an empty payload on every column of (cx, cz)'s 3 × 3 that `skip` does not name (`x,z`). */
+export function revealNeighbours(r: SectionRenderer, cx: number, cz: number, skip: readonly string[]): void {
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (!skip.includes(`${cx + dx},${cz + dz}`)) r.stage(fakePayload(cx + dx, cz + dz, []), 1);
+}
+
+/**
+ * The non-degenerate triangles three would draw under `root`: on a BatchedMesh those of its active visible instances'
+ * geometry ranges, on a Mesh those of its draw range. A hidden quad (six copies of one vertex) draws none on either
+ * backend, where `visibleIndices` counts a batch instance's whole range.
+ */
+export function drawnTriangles(root: Object3D): number {
+  let n = 0;
+  const live = (index: ArrayLike<number>, from: number, to: number): void => {
+    for (let k = from; k + 2 < to; k += 3) if (index[k] !== index[k + 1] || index[k + 1] !== index[k + 2]) n++;
+  };
+  for (const m of regionObjects(root)) {
+    if (!shown(m)) continue;
+    const index = m.geometry.getIndex()!.array;
+    if (isBatch(m)) {
+      const b = m as unknown as BatchedMesh;
+      const info = (b as unknown as { _instanceInfo: Array<{ active: boolean }> })._instanceInfo;
+      for (let i = 0; i < info.length; i++) {
+        if (!info[i]!.active || !b.getVisibleAt(i)) continue;
+        const g = b.getGeometryRangeAt(b.getGeometryIdAt(i))!;
+        live(index, g.indexStart, g.indexStart + g.indexCount);
+      }
+    } else {
+      live(index, m.geometry.drawRange.start, Math.min(index.length, m.geometry.drawRange.start + m.geometry.drawRange.count));
+    }
+  }
+  return n;
+}
+
+/** Every region object under `root`: max(index) < its vertex count (SP7b spec §4.3: no index wraps past the arena). */
+export function expectIndicesInRange(root: Object3D, what = ''): void {
+  for (const m of regionObjects(root)) {
+    const index = m.geometry.getIndex()!.array;
+    let max = 0;
+    for (let k = 0; k < index.length; k++) if (index[k]! > max) max = index[k]!;
+    expect(max, `${what} ${m.name}`).toBeLessThan(m.geometry.getAttribute('position').count);
+  }
 }
 
 export function sectionRendererContract(kind: SectionRendererKind): void {
@@ -1075,6 +1145,114 @@ export function sectionRendererContract(kind: SectionRendererKind): void {
       expect(counts(r)).toMatchObject({ regions: 1, columnsRemoving: 0, rows: 3 });
       expect(visibleIndices(r.root)).toBe(indexSum([a2]));
       expect(probe(r)).toEqual({ columns: 1, partial: 0, mixed: 0 });
+      r.dispose();
+    });
+  });
+
+  describe(`SectionRenderer reveal contract: ${kind} (SP7b spec §4.3-§4.5, D20)`, () => {
+    test('writeRevealQuads returns false, writing nothing, before the column is shown, for an empty row and for a row past the payload, and once the column is removed; the manager then drops it and writes nothing', () => {
+      const r = make();
+      const m = wireReveal(r);
+      // A fall of 10 hops in row 0 (every quad of the row listed), an empty row 1.
+      const p = revealPayload(0, 0, [water(5, 19), water(6, 0)], revealFall(SELF, 10));
+      const orig = p.index.slice();
+      r.stage(p, 1);
+      revealNeighbours(r, 0, 0, ['0,0']);
+      const one = Uint32Array.of(0);
+      const quad0 = Uint32Array.from(orig.subarray(0, 6));
+      expect(r.writeRevealQuads(0, 0, 0, one, 0, 1, quad0)).toBe(false);
+      pumpAll(r);
+      // Shown, its listed quads uploaded hidden (the manager is not live: nothing starts).
+      expect(r.isRevealed(0, 0)).toBe(true);
+      expect(drawnTriangles(r.root)).toBe(0);
+      expect(r.writeRevealQuads(0, 0, 0, one, 0, 1, quad0)).toBe(true);
+      expect(drawnTriangles(r.root)).toBe(2);
+      expect(r.writeRevealQuads(0, 0, 0, one, 0, 1, null)).toBe(true);
+      expect(drawnTriangles(r.root)).toBe(0);
+      expectIndicesInRange(r.root);
+      expect(r.writeRevealQuads(0, 0, 1, one, 0, 1, null)).toBe(false);
+      expect(r.writeRevealQuads(0, 0, 2, one, 0, 1, null)).toBe(false);
+      expect(r.writeRevealQuads(5, 5, 0, one, 0, 1, null)).toBe(false);
+      r.remove(0, 0);
+      expect(r.writeRevealQuads(0, 0, 0, one, 0, 1, quad0)).toBe(false);
+      m.setLive(true);
+      m.step(0.25, 8, 8);
+      expect(m.writesThisFrame).toBe(0);
+      expect(drawnTriangles(r.root)).toBe(0);
+      r.dispose();
+    });
+
+    test('a shown column whose water row holds only hidden listed quads draws every row for R7\'s probe (partial 0, the column revealed), before, during and after its reveal (SP7b spec §4.1; the plan\'s Spec correction 8)', () => {
+      const r = make();
+      const m = wireReveal(r);
+      r.stage(revealPayload(0, 0, [opaque(3, 2), water(5, 9)], revealFall(SELF, 5, 1)), 1);
+      revealNeighbours(r, 0, 0, ['0,0']);
+      pumpAll(r);
+      expect(r.isRevealed(0, 0)).toBe(true);
+      expect(drawnTriangles(r.root)).toBe(4);
+      expect(probe(r)).toEqual({ columns: 9, partial: 0, mixed: 0 });
+      m.setLive(true);
+      for (let h = 0; h < 8; h++) {
+        m.step(0.25, 8, 8);
+        expect(probe(r), `step ${h}`).toEqual({ columns: 9, partial: 0, mixed: 0 });
+      }
+      // Every side shown, every cap hidden.
+      expect(drawnTriangles(r.root)).toBe(4 + 2 * 5);
+      r.dispose();
+    });
+
+    test('the manager reveals a fall at 4 Hz: each step draws exactly the quads due (the sides up to hop h and hop h\'s cap), the others degenerate, with max(index) < the vertex count after every write; once done it queues the column\'s static remesh and writes nothing more (SP7b spec §4.3-§4.5)', () => {
+      const r = make();
+      const remeshes: string[] = [];
+      const m = wireReveal(r, remeshes);
+      // A filler column first, so the fall's row does not start at vertex 0.
+      r.stage(fakePayload(1, 1, [water(6, 8)]), 1);
+      pumpAll(r);
+      r.stage(revealPayload(0, 0, [water(5, 59)], revealFall(SELF, 30)), 1);
+      revealNeighbours(r, 0, 0, ['0,0', '1,1']);
+      pumpAll(r);
+      expect(drawnTriangles(r.root)).toBe(16);
+      m.setLive(true);
+      for (let h = 0; h < 30; h++) {
+        m.step(0.25, 8, 8);
+        // Hop 0 shows a side and its cap; each later hop a side and its cap and hides the last cap (the last hop has no cap).
+        expect(m.writesThisFrame, `hop ${h}`).toBe(h === 0 ? 2 : h === 29 ? 2 : 3);
+        expect(drawnTriangles(r.root), `hop ${h}`).toBe(16 + 2 * (h + 1 + (h < 29 ? 1 : 0)));
+        expectIndicesInRange(r.root, `hop ${h}`);
+      }
+      for (let i = 0; i < 4 && remeshes.length === 0; i++) m.step(0.25, 8, 8);
+      expect(remeshes).toEqual(['0,0']);
+      expect(m.active).toBe(0);
+      m.step(0.25, 8, 8);
+      expect(m.writesThisFrame).toBe(0);
+      expect(drawnTriangles(r.root)).toBe(16 + 2 * 30);
+      r.dispose();
+    });
+
+    test('a swap at clock hop 40 (Review Focus 2): in the swap\'s own pump the new record draws exactly the quads due at hop 40 and the others degenerate, max(index) < the vertex count after the swap and after the old record\'s release, and the next step\'s writes land in the new record', () => {
+      const r = make();
+      const m = wireReveal(r);
+      r.stage(revealPayload(0, 0, [water(5, 119)], revealFall(SELF, 60)), 1);
+      revealNeighbours(r, 0, 0, ['0,0']);
+      pumpAll(r);
+      m.setLive(true);
+      for (let h = 0; h <= 40; h++) m.step(0.25, 8, 8);
+      expect(drawnTriangles(r.root)).toBe(2 * 42);
+      // The replacement (a neighbour's late light, say) lists the same fall in its second row, beside 3 opaque quads.
+      r.stage(revealPayload(0, 0, [opaque(2, 3), water(5, 119)], revealFall(SELF, 60, 1)), 2);
+      expect(r.pump(fakeGate(32), 0, 0, 0)).toBe(2);
+      expect(r.isRevealed(0, 0)).toBe(true);
+      expect(drawnTriangles(r.root)).toBe(6 + 2 * 42);
+      expect(probe(r)).toMatchObject({ partial: 0, mixed: 0 });
+      expectIndicesInRange(r.root, 'the swap');
+      pumpAll(r);
+      expect(counts(r).columnsRemoving).toBe(0);
+      expect(drawnTriangles(r.root)).toBe(6 + 2 * 42);
+      expectIndicesInRange(r.root, 'the release');
+      m.step(0.25, 8, 8);
+      expect(m.writesThisFrame).toBe(3);
+      expect(drawnTriangles(r.root)).toBe(6 + 2 * 43);
+      expectIndicesInRange(r.root, 'hop 41');
       r.dispose();
     });
   });

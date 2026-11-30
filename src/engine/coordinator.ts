@@ -329,6 +329,14 @@ export interface Coordinator {
    * caps and the generation gate (a busy slot at its settle).
    */
   markEdited(keys: ArrayLike<number>): void;
+  /**
+   * The reveal's static remesh (SP7b spec §4.5): a tracked column whose MESH is done (Published, current, in the MESH
+   * set, its payload staged at the applied epoch) is queued for one MESH on the world lane, at the pool's priority 0
+   * under the ordinary MESH caps and the generation gate, never the edit ring (`EDIT_MESH_PRIORITY`); its payload is
+   * staged again at the same epoch, an ordinary remesh (a swap). A MESH of it in flight absorbs the request. False,
+   * queuing nothing, when the column is untracked, failed or not MESH-done.
+   */
+  requestRemesh(cx: number, cz: number): boolean;
   counts(out: CoordinatorCounts): CoordinatorCounts;
   /**
    * Whether the world regenerates inside RD (SP6a, Task 48e lever b): set by `apply`; cleared by the first `counts`
@@ -547,6 +555,9 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
   const stagedEditSeq = new Uint32Array(SLOTS);
   const editRing = new Int32Array(SLOTS);
   const onRing = new Uint8Array(SLOTS);
+  // The reveal's static remeshes (SP7b spec §4.5): a slot `requestRemesh` queued, exempt from the "already meshed" rules
+  // until its next payload is staged.
+  const remeshWanted = new Uint8Array(SLOTS);
   let ringHead = 0;
   let ringLen = 0;
   const onEditStaged = o.onEditStaged ?? null;
@@ -642,8 +653,9 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     const f = flagsOf(s);
     if (f === 0) return -1;
     const st = stage[s]!;
-    // An edited column is meshed again whatever its mesh (SP5a spec §2.6): neither "already meshed" rule applies.
-    const edited = editPending(s);
+    // An edited column is meshed again whatever its mesh (SP5a spec §2.6), and so is one the reveal asked to remesh
+    // (SP7b spec §4.5): neither "already meshed" rule applies.
+    const edited = editPending(s) || remeshWanted[s] !== 0;
     if (st === 3 && meshed[s] !== 0 && !edited) return -1;
     if ((f & SET_FLAG[st]!) === 0) return -1;
     if (paused && (st === 0 || waitFull[s] !== 0)) return -1;
@@ -944,6 +956,7 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     waitFull[s] = 0;
     // A new (or regenerated) column has no edit pending: its first MESH reads its edits (D's overlay, SP5a spec §2.5).
     stagedEditSeq[s] = editSeq[s]!;
+    remeshWanted[s] = 0;
   }
 
   // ---- unloads (spec §3.5, §3.7)
@@ -1026,6 +1039,7 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     stagedEpoch[s] = 0;
     meshed[s] = 0;
     meshSeq[s] = meshSeq[s]! + 1;
+    remeshWanted[s] = 0;
     remove(H_MESH_OUT, s);
   }
 
@@ -1341,9 +1355,10 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
       }
       // A column is staged at most once per epoch (SP4c spec §4.4): a pending payload of another epoch was resolved by
       // `apply` before this MESH was issued, and one at this epoch makes the target this epoch (no MESH); an edit's
-      // payload (issued with a newer `editSeq` than the staged one) is staged again at the same epoch (SP5a spec §2.6).
+      // payload (issued with a newer `editSeq` than the staged one) is staged again at the same epoch (SP5a spec §2.6),
+      // and so is the reveal's static remesh (SP7b spec §4.5).
       const edited = issuedEditSeq[s]! > stagedEditSeq[s]!;
-      if (stagedEpoch[s] !== 0 && !(edited && stagedEpoch[s] === wEpoch)) {
+      if (stagedEpoch[s] !== 0 && !((edited || remeshWanted[s] !== 0) && stagedEpoch[s] === wEpoch)) {
         throw new Error(`MESH at (${cx}, ${cz}) staged over a pending payload of epoch ${stagedEpoch[s]}`);
       }
       sink.stage(out.payload!, seq);
@@ -1351,6 +1366,7 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
       sinkCz[s] = cz;
       stagedEpoch[s] = wEpoch;
       stagedEditSeq[s] = issuedEditSeq[s]!;
+      remeshWanted[s] = 0;
       meshed[s] = 1;
       if (edited && onEditStaged !== null) onEditStaged(cx, cz);
       considerAround(cx, cz);
@@ -1573,6 +1589,7 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
           // A MESH in flight is dropped at intake; the column is freed by the unloads (queued below) once unpinned.
           meshSeq[s] = meshSeq[s]! + 1;
           meshed[s] = 0;
+          remeshWanted[s] = 0;
         } else if (stage[s] === 0) {
           // A column skipped at T failed under another draft: it is retried under the applied one (a stale column's
           // marks go with its free, `follow`). `failedTotal` still counts the session's failures.
@@ -1647,6 +1664,19 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
         ringPush(s);
       }
       pump();
+    },
+
+    requestRemesh(cx, cz) {
+      const s = slotOf(cx, cz);
+      if (stopped || !tracks(s, cx, cz) || failed[s] !== 0 || stage[s] !== 3 || colEpoch[s] !== wEpoch || meshed[s] === 0) return false;
+      if ((flagsOf(s) & M_MESH) === 0 || targetOf(s) !== wEpoch || sinkCx[s] !== cx || sinkCz[s] !== cz) return false;
+      // A MESH in flight absorbs it (its payload is the remesh); one already queued stays the one.
+      if (busy[s] === 4 || remeshWanted[s] !== 0) return true;
+      remeshWanted[s] = 1;
+      meshSeq[s] = meshSeq[s]! + 1;
+      consider(s);
+      pump();
+      return true;
     },
 
     firstFill() {

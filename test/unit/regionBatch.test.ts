@@ -6,10 +6,10 @@ import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { REVEAL_NEVER } from '../../src/core/constants';
-import { MESH_PASS_XRAY, payloadProblem, ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
+import { MESH_PASS_XRAY, ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
 import { torusSlot } from '../../src/render/culling/caveCulling';
 import { createMaterialSystem, type MaterialSystem, type MaterialVariant } from '../../src/render/materials/index';
-import { createRevealManager, type RevealManager } from '../../src/render/reveal';
+import type { RevealManager } from '../../src/render/reveal';
 import {
   BATCH_GROWTH, cullDrawList, OPTIMIZE_AT, SHRINK_HEADROOM, SHRINK_IDLE_PUMPS, SHRINK_MIN_SLACK, type BatchDrawList,
 } from '../../src/render/regionBatch';
@@ -19,8 +19,10 @@ import {
 } from '../../src/render/sectionRenderer';
 import { GHOST_ORDER, XRAY_ORDER } from '../../src/render/selection';
 import { createFlatColorArray } from '../../src/render/textureArray';
-import { fakePayload, fakeSphere, type FakeRow } from './fixtures/payloads';
-import { fakeGate, indexSum, opaque, pumpAll, rowsOf, sectionRendererContract, visibleIndices, water } from './sectionRendererContract';
+import { fakePayload, fakeSphere, revealFall, revealFallHidden, revealKey, revealPayload, type FakeRow, type Listed } from './fixtures/payloads';
+import {
+  fakeGate, indexSum, opaque, pumpAll, revealNeighbours, rowsOf, sectionRendererContract, SELF, visibleIndices, water, wireReveal,
+} from './sectionRendererContract';
 
 sectionRendererContract('batch');
 
@@ -82,69 +84,17 @@ function spyAdded(): BufferGeometry[] {
 }
 
 /**
- * The reveal on RegionBatch (SP7b spec §4.3, D20): the manager (`createRevealManager`) over the staging's
- * `writeRevealQuads`, subscribed with `addColumnListener`, as the page wires it (Task 18). A spring fall of `hops` hops
- * of the centre offset lists, per hop h, a side quad 2h (show h, never hidden) and, but for the last hop, a down cap
- * 2h + 1 (show h, hide h + 1; rulings P29); the manager's camera is at column (cx, cz)'s centre, the simulation
- * distance 6 and the RD 12. Each water hop is one 0.25 s step.
+ * The reveal on RegionBatch (SP7b spec §4.3, D20): the manager over the staging's `writeRevealQuads`, subscribed with
+ * `addColumnListener`, as the page wires it (`wireReveal`, the contract's); the fixture's fall (`revealFall`) lists, per
+ * hop h, a side quad 2h and, but for the last hop, a down cap 2h + 1 (rulings P29). The manager's camera is at column
+ * (0, 0)'s centre. Each water hop is one 0.25 s step. The contract runs the shared cases on both backends; these pin
+ * RegionBatch's own: the stored vertexStart, the coalesced update ranges, `optimize` and growth mid-reveal.
  */
-const SELF = 4;
-const keyOf = (offset: number, hop: number): number => (offset << 12) | hop;
-interface Listed { readonly row: number; readonly quad: number; readonly show: number; readonly hide: number }
-function fall(hops: number, row: number): Listed[] {
-  const out: Listed[] = [];
-  for (let h = 0; h < hops; h++) {
-    out.push({ row, quad: 2 * h, show: keyOf(SELF, h), hide: REVEAL_NEVER });
-    if (h < hops - 1) out.push({ row, quad: 2 * h + 1, show: keyOf(SELF, h), hide: keyOf(SELF, h + 1) });
-  }
-  return out;
-}
-/** The listed quads of a fall of `hops` hops drawn at hop h: the sides 0 … h and the cap of hop h. */
-function fallHidden(hops: number, h: number): Set<number> {
-  const hidden = new Set<number>();
-  for (let q = 0; q < 2 * hops - 1; q++) if (q % 2 === 0 ? q / 2 > h : (q - 1) / 2 !== h) hidden.add(q);
-  return hidden;
-}
-/** Column (cx, cz)'s payload over `rows` listing `listed`, its reveal arrays as the mesher writes them (§4.1). */
-function revealPayload(cx: number, cz: number, rows: FakeRow[], listed: readonly Listed[]): ColumnMeshPayload {
-  const base = fakePayload(cx, cz, rows);
-  const sorted = [...listed].sort((a, b) => a.row - b.row || a.show - b.show || a.quad - b.quad);
-  const n = sorted.length;
-  const reveal = new Uint32Array(2 * n);
-  const revealOrder = new Uint16Array(n);
-  const revealMax = new Uint16Array(18);
-  sorted.forEach((l, k) => {
-    reveal[2 * k] = ((l.row << 16) | l.quad) >>> 0;
-    reveal[2 * k + 1] = ((l.show << 16) | l.hide) >>> 0;
-    const lava = base.rows[l.row * ROW_INTS + 1] === 0 ? 1 : 0;
-    for (const key of [l.show, l.hide]) if (key !== REVEAL_NEVER) revealMax[2 * (key >>> 12) + lava] = Math.max(revealMax[2 * (key >>> 12) + lava]!, key & 0xfff);
-  });
-  for (let a = 0; a < n;) {
-    let b = a;
-    while (b < n && sorted[b]!.row === sorted[a]!.row) b++;
-    revealOrder.set(Array.from({ length: b - a }, (_, k) => k).sort((x, y) => sorted[a + x]!.hide - sorted[a + y]!.hide || x - y), a);
-    a = b;
-  }
-  const p: ColumnMeshPayload = { ...base, reveal, revealOrder, revealVoxels: new Uint32Array(0), revealMax, revealLinks: new Uint32Array(2) };
-  const problem = payloadProblem(p);
-  if (problem !== null) throw new Error(`revealPayload(${cx}, ${cz}): ${problem}`);
-  return p;
-}
-/** A reveal manager writing through `r.writeRevealQuads` and listening to `r`'s staging. */
-function wire(r: SectionRenderer): RevealManager {
-  const m = createRevealManager({
-    backend: { writeQuads: (cx, cz, row, quads, from, n, originals) => r.writeRevealQuads(cx, cz, row, quads, from, n, originals) },
-    remesh: () => true,
-    simDistance: () => 6,
-    rd: () => 12,
-  });
-  r.addColumnListener(m);
-  return m;
-}
-/** Stages an empty payload on every column of (cx, cz)'s 3 × 3 that `skip` does not name (`x,z`). */
-function neighbours(r: SectionRenderer, cx: number, cz: number, skip: readonly string[]): void {
-  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (!skip.includes(`${cx + dx},${cz + dz}`)) r.stage(fakePayload(cx + dx, cz + dz, []), 1);
-}
+const keyOf = revealKey;
+const fall = (hops: number, row: number): Listed[] => revealFall(SELF, hops, row);
+const fallHidden = revealFallHidden;
+const wire = (r: SectionRenderer): RevealManager => wireReveal(r);
+const neighbours = revealNeighbours;
 /** Every geometry handed to a batch's `addGeometry` from now on (its batch and id), to find a payload row's. */
 function spyGeometries(): Array<{ mesh: BatchedMesh; g: BufferGeometry; id: number }> {
   const added: Array<{ mesh: BatchedMesh; g: BufferGeometry; id: number }> = [];
@@ -1365,10 +1315,10 @@ describe('the reveal\'s index-write spike on three r186 (SP7b spec §4.3)', () =
 });
 
 describe('RegionBatch\'s reveal writes (SP7b spec §4.3, D20)', () => {
-  test('an uploaded row whose listed quads the manager zeroed stores them as its vertexStart; writeRevealQuads writes vertexStart + original at indexStart + 6q of the current range, with null six copies of vertexStart, one addUpdateRange per contiguous run, coalesced per batch per frame, needsUpdate set; false before the reveal, for an empty row and once removed', () => {
+  test('an uploaded row whose listed quads the manager zeroed stores them as its vertexStart; writeRevealQuads writes vertexStart + original at indexStart + 6q of the current range, with null six copies of vertexStart, one addUpdateRange per contiguous run, coalesced per batch per frame, needsUpdate set; a slice with a quad past the row throws before writing anything (the contract runs the false cases on both backends)', () => {
     const added = spyGeometries();
     const r = make();
-    const m = wire(r);
+    wire(r);
     // A column first, so the rows below start past vertex 0 in both batches.
     r.stage(fakePayload(1, 0, [opaque(3, 2), water(3, 2)]), 1);
     pumpAll(r);
@@ -1387,7 +1337,6 @@ describe('RegionBatch\'s reveal writes (SP7b spec §4.3, D20)', () => {
       expect([...p.index.subarray(at, at + 6)]).toEqual([0, 0, 0, 0, 0, 0]);
     }
     expect(p.index.subarray(0, 6)).toEqual(orig.subarray(0, 6));
-    expect(r.writeRevealQuads(0, 0, 2, Uint32Array.of(1), 0, 1, null)).toBe(false);
     pumpAll(r);
     const lava = geometryOf(added, p, 0);
     const wet = geometryOf(added, p, 2);
@@ -1432,8 +1381,6 @@ describe('RegionBatch\'s reveal writes (SP7b spec §4.3, D20)', () => {
     expect(r.writeRevealQuads(0, 0, 0, Uint32Array.of(1, 2), 0, 2, Uint32Array.from(orig.subarray(6, 18)))).toBe(true);
     expectRow(lava.b, lava.id, p, orig, 0, new Set());
     expectInRange(lava.b);
-    expect(r.writeRevealQuads(0, 0, 1, quads, 0, 1, null)).toBe(false);
-    expect(r.writeRevealQuads(0, 0, 3, quads, 0, 1, null)).toBe(false);
     expect(() => r.writeRevealQuads(0, 0, 2, Uint32Array.of(6), 0, 1, null)).toThrow(RangeError);
     // A slice whose last quad lies past the row writes nothing before it throws (its hidden quads 1 and 2 stay hidden):
     // no index, no range, no upload.
@@ -1444,13 +1391,6 @@ describe('RegionBatch\'s reveal writes (SP7b spec §4.3, D20)', () => {
     expect([...index.array]).toEqual(frozen);
     expect(index.updateRanges).toEqual([]);
     expect(index.version).toBe(before);
-
-    r.remove(0, 0);
-    expect(r.writeRevealQuads(0, 0, 2, quads, 0, 1, null)).toBe(false);
-    // The manager dropped the column with it: nothing to write.
-    m.setLive(true);
-    m.step(0.25, 8, 8);
-    expect(m.writesThisFrame).toBe(0);
     r.dispose();
   });
 
@@ -1510,7 +1450,7 @@ describe('RegionBatch\'s reveal writes (SP7b spec §4.3, D20)', () => {
     r.dispose();
   });
 
-  test('a swap at clock hop 40 (Review Focus 2): in the swap\'s own pump the new record\'s quads due at 40 are drawn and the others degenerate; max(index) < the vertex count after the swap and after an optimize moving the new row down before the next step, whose writes land in its range', () => {
+  test('a swap at clock hop 40 (Review Focus 2) on RegionBatch: in the swap\'s own pump the new geometry holds the quads due at 40 written and the others as its vertexStart; max(index) < the vertex count after the swap and after an optimize moving the new row down in the same frame, before the next step, whose writes land in its range', () => {
     const added = spyGeometries();
     const r = make();
     const m = wire(r);

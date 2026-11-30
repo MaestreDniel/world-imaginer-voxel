@@ -384,6 +384,16 @@ function make(mo: MakeOptions = {}): { w: World; c: Coordinator } {
       for (let i = 0; i < keys.length; i++) w.fake.edited.add(keys[i]!);
       inner.markEdited(keys);
     },
+    requestRemesh(cx, cz) {
+      // A static remesh queued (SP7b spec §4.5) is meshed and staged again at the same epoch, once, as an edit's is; one
+      // absorbed by a MESH in flight adds nothing.
+      const k = colKey(cx, cz);
+      const had = w.fake.edited.has(k);
+      if (!w.fake.pending.some((p) => p.stage === 'MESH' && p.cx === cx && p.cz === cz)) w.fake.edited.add(k);
+      const queued = inner.requestRemesh(cx, cz);
+      if (!queued && !had) w.fake.edited.delete(k);
+      return queued;
+    },
   };
   return { w, c };
 }
@@ -2819,6 +2829,69 @@ describe('createCoordinator: edit remeshes, the edit queue and restaging (SP5a s
     c.adopt(w.fake.generation);
     c.update(cam(1, 0));
     expect(w.fake.issued.length).toBeGreaterThan(before + 3);
+    expect(w.fake.violations).toEqual([]);
+  });
+});
+
+describe('createCoordinator: requestRemesh, the static remesh after a reveal (SP7b spec §4.5)', () => {
+  test('on a MESH-done column it issues one MESH on the world lane (edit false: the pool\'s priority 0), not the edit lane; its payload stages as an ordinary remesh (a swap with a newer seq, no onEditStaged), and the column is meshed again afterwards only by a new request', async () => {
+    const { w, c } = make({ rd: 4 });
+    await fill(w, c, cam(0, 0));
+    const seq0 = stagesOf(w, 1, 2).at(-1)!.seq;
+    const before = w.fake.issued.length;
+    expect(c.requestRemesh(1, 2)).toBe(true);
+    expect(w.fake.issued.slice(before)).toEqual([{ stage: 'MESH', cx: 1, cz: 2 }]);
+    expect(w.fake.issuedEdit.slice(before)).toEqual([false]);
+    await settleAll(w);
+    const staged = stagesOf(w, 1, 2);
+    expect(staged).toHaveLength(2);
+    expect(staged[1]!.seq).toBeGreaterThan(seq0);
+    expect(w.fake.editStaged).toEqual([]);
+    // Meshed: nothing more is issued for it.
+    await fill(w, c, cam(0, 0));
+    expect(w.fake.issued.length).toBe(before + 1);
+    expect(read(c)).toMatchObject({ dropped: 0, editDropped: 0 });
+    expect(w.fake.violations).toEqual([]);
+    expect(w.fake.events).toEqual([]);
+  });
+
+  test('the remesh waits under the ordinary MESH caps (an edit\'s MESH is issued past them): with one worker and an edit\'s MESH in flight it is queued, and issued at that MESH\'s settle', async () => {
+    const { w, c } = make({ rd: 4, workers: 1 });
+    await fill(w, c, cam(0, 0));
+    const before = w.fake.issued.length;
+    c.markEdited([colKey(0, 1)]);
+    expect(w.fake.issued.slice(before)).toEqual([{ stage: 'MESH', cx: 0, cz: 1 }]);
+    expect(c.requestRemesh(1, 2)).toBe(true);
+    // Total at N (1): nothing more is issued until the edit's MESH settles.
+    expect(w.fake.issued.length).toBe(before + 1);
+    expect(read(c).MESH.queued).toBe(1);
+    w.settle();
+    await flush();
+    expect(w.fake.issued.slice(before)).toEqual([{ stage: 'MESH', cx: 0, cz: 1 }, { stage: 'MESH', cx: 1, cz: 2 }]);
+    expect(w.fake.issuedEdit.slice(before)).toEqual([true, false]);
+    await settleAll(w);
+    expect(stagesOf(w, 1, 2)).toHaveLength(2);
+    expect(w.fake.editStaged).toEqual([[0, 1]]);
+    expect(w.fake.violations).toEqual([]);
+  });
+
+  test('false for an untracked column and for a tracked column not MESH-done; two requests before the job runs issue one MESH (a MESH in flight absorbs the second)', async () => {
+    const { w, c } = make({ rd: 4 });
+    expect(c.requestRemesh(0, 0)).toBe(false);
+    c.update(cam(0, 0));
+    await flush();
+    // Tracked, its T in flight: not MESH-done.
+    expect(c.requestRemesh(0, 0)).toBe(false);
+    expect(c.requestRemesh(100, 100)).toBe(false);
+    await settleAll(w);
+    const before = w.fake.issued.length;
+    expect(c.requestRemesh(2, 0)).toBe(true);
+    expect(c.requestRemesh(2, 0)).toBe(true);
+    expect(w.fake.issued.slice(before)).toEqual([{ stage: 'MESH', cx: 2, cz: 0 }]);
+    await settleAll(w);
+    expect(stagesOf(w, 2, 0)).toHaveLength(2);
+    expect(w.fake.issued.length).toBe(before + 1);
+    expect(read(c)).toMatchObject({ dropped: 0, editDropped: 0 });
     expect(w.fake.violations).toEqual([]);
   });
 });

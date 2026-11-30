@@ -644,6 +644,14 @@ export const PARITY_VIEWS: ReadonlyArray<{ readonly name: 'spawn' | 'water'; rea
   { name: 'water', view: PARITY_WATER_VIEW, file: 'world-mesh-water.png' },
 ];
 
+/**
+ * The parity shots' reveal wait (SP7b spec §4.5, Task 18): the page's reveal manager idle (`__wiTest.revealActive`: no
+ * set revealing, no static remesh queued). Each parity world opens with its falls revealing; both shots are of their end.
+ */
+export const REVEALS_IDLE = '__wiTest.revealActive() === 0';
+/** How long a parity shot waits for its reveals to end (ms): SwiftShader's frames may each pass the 0.25 s step cap. */
+export const REVEALS_IDLE_MS = 60_000;
+
 /** Spec §9.6's parity check: at most 1 % of the pixels may differ by more than 2/255 in a channel. */
 export const PARITY_TOL = 2;
 export const PARITY_MAX_SHARE = 0.01;
@@ -3466,15 +3474,18 @@ async function runWorld(t: Smoke): Promise<void> {
   }
   t.check(t.errors.length === errors0, `/?rd=${WORLD_RD}: no page error`, t.errors.slice(errors0));
 
-  t.step('world-mesh: RegionMesh and RegionBatch at the same views (the spawn, the ocean) in the capture mode (08:00, no HUD), read back after the reveal and three frames');
+  t.step('world-mesh: RegionMesh and RegionBatch at the same views (the spawn, the ocean) in the capture mode (08:00, no HUD), read back after the reveal, three frames and the end of the falls\' reveals');
   for (const { name, view, file } of PARITY_VIEWS) {
     const shots: Partial<Record<'mesh' | 'batch', { readonly png: Buffer; readonly width: number; readonly height: number; readonly rgba: Uint8Array }>> = {};
     for (const renderer of ['mesh', 'batch'] as const) {
       errors0 = t.errors.length;
-      const url = `${p.base}${worldMeshQuery(renderer, view)}`;
+      // The test hook for the reveal wait (SP7b): the capture mode draws the same with it.
+      const url = `${p.base}${worldMeshQuery(renderer, view)}&wiTest=1`;
       await p.goto(url, `window.__wiWorld !== undefined`);
       if (!(await worldRevealed(t, `${name}, renderer=${renderer}`))) continue;
       await p.until('window.__wiWorld.frames >= 3', `three frames after the ${name} ${renderer} reveal`, 30000);
+      // The falls the world opens with reveal first (SP7b spec §4.5): the shot is taken once every reveal has ended.
+      await p.until(REVEALS_IDLE, `the ${name} ${renderer} reveals ended`, REVEALS_IDLE_MS);
       await checkDrawnBy(t, `${name}, renderer=${renderer}`, renderer);
       const bare3d = await p.eval<boolean>(`document.querySelector('.world-hud') === null && document.getElementById('loading-screen') === null && document.getElementById('world-click-hint') === null`);
       t.check(bare3d, `${name}, renderer=${renderer}: no HUD, no overlay, no "Click to fly"`);

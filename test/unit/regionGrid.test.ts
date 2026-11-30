@@ -196,6 +196,8 @@ function recordingBackend(): { backend: RegionBackend<null>; log: string[]; visi
       c.ids[2 * r] = -1;
       log.push(`release ${c.seq}:${r}`);
     },
+    // The reveal's write (SP7b spec §4.3-§4.5): refused unless a test replaces it (rulings P25).
+    writeQuads: () => false,
     rowVisible: (c, r) => visible.has(`${c.seq}:${r}`),
     settle() {},
     disposeRegion: (g) => { log.push(`dispose ${g.rx},${g.rz}`); },
@@ -373,7 +375,7 @@ describe('regionGrid: the staging\'s column listeners and the reveal\'s writes (
     expect(hooks).toBe(2);
   });
 
-  test('writeRevealQuads hands the write to the record the column draws: none before its reveal, the shown record, during a swap its prev, then the replacement; false once removed, for a row out of its rows, or when the backend has no writeQuads; the backend\'s false is returned', () => {
+  test('writeRevealQuads hands the write to the record the column draws: none before its reveal, the shown record, during a swap its prev, then the replacement; false once removed or for a row out of its rows; the backend\'s false is returned (the recording backend\'s own writeQuads refuses every write)', () => {
     const rec = recordingBackend();
     const writes: string[] = [];
     let answer = true;
@@ -406,6 +408,7 @@ describe('regionGrid: the staging\'s column listeners and the reveal\'s writes (
     expect(r.writeRevealQuads(1, 1, 2, quads, 0, 1, null)).toBe(false);
     expect(writes).toHaveLength(4);
 
+    // A backend that refuses (the recording backend's `writeQuads: () => false`, rulings P25): false, nothing written.
     const plain = createStreamingRenderer('batch', new Group(), recordingBackend().backend);
     plain.stage(fakePayload(1, 1, ROWS2), 1);
     pumpAll(plain);

@@ -4629,6 +4629,23 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(r7).not.toContain('(edit/fluid remeshes excluded)');
   });
 
+  test('D18 is amended for the natural reveal (SP7b spec §16 item 7)', () => {
+    expect(line('| D18 |')).toBe('| D18 | Runtime fluids are **edit-triggered only**; truncated generation fronts stay frozen until an edit touches them (fallback policy in §8). Generated spring flows are **revealed**, not simulated: the first time a spring\'s column enters the simulation distance, its settled flow (water or lava) appears voxel by voxel at the tick the flow reaches it from the spring at the sim\'s speeds (water 5, lava 30 ticks a step at 20 TPS), and ends exactly in the generated state. Nothing is written to the world, the goldens or the saves; standing water and its spills are never animated; a revealed spring does not replay (SP7b; the user, 2026-11-28). |');
+    // §9's rejected "natural ticks + lineage bit" stays, noted.
+    expect(line('| runtime fluids |')).toBe('| runtime fluids | edit-triggered only (the reveal replays generated state; it is not natural ticks: SP7b) | natural ticks + lineage bit (sim storms entering sim distance; world ≠ gen + diffs) |');
+  });
+
+  test('§4.11\'s reveal paragraph (SP7b spec §16 item 9)', () => {
+    const at = text.indexOf('### 4.11 ');
+    const s411 = text.slice(at, text.indexOf('### 4.12 ', at));
+    const para = s411.split('\n').find((l) => l.startsWith('**The reveal (SP7b).** '));
+    expect(para, 'no reveal paragraph in §4.11').toBeDefined();
+    expect(para).toBe('**The reveal (SP7b).** Generated spring flows are replayed, not ticked (D18; the SP7b spec §3-§5). D\'s step 2b records, from the proto, each spring-flow voxel\'s arrival hop: the settle runs in two phases (spring seeds withheld, then added; the same fixed point), and a layered search over the rule offers from each spring column gives each voxel that only phase 2 fills its least hop, ties to the lowest world key, with the links between spring columns whose flows meet; the table sits in one byte-pool slot (record int 14, `REC_REVEAL`), hashed by no golden. The mesher keys each listed voxel\'s quads by (spring offset, hop) for the offsets a MESH request\'s `revealDone` leaves not done, closes a flow\'s leading edge with front caps, and lists those quads in the payload. The page\'s reveal manager (`render/reveal.ts`, on the main thread) keeps each spring column unseen, revealing or done in a session map, linked spring columns sharing one start (T0); a set starts at the first live frame where a member lies within the simulation distance and every column of its members\' 3 × 3 inside the MESH disc is shown; its listed quads are written at their hops\' times (water 0.25 s a hop, lava 1.5 s) on a clock of clamped drawn-frame steps, through `writeQuads` on RegionBatch and RegionMesh, a hidden quad being six copies of its row\'s first vertex; once a set is done, each column listing it is remeshed static, one per frame on the ordinary MESH lane. A spring seen in the session never replays; an opened world\'s falls around the camera and the falls an edit touches are shown complete; nothing is saved.');
+    // After the activation rule, before the limits.
+    expect(s411.indexOf('**Activation.**')).toBeLessThan(s411.indexOf(para!));
+    expect(s411.indexOf(para!)).toBeLessThan(s411.indexOf('**Limits:**'));
+  });
+
   test('master §4.4 as built: reveal keys, caps and kept cutout faces (SP7b spec §16 item 10)', () => {
     const at = text.indexOf('**Fluid mesh:**');
     expect(at, 'no **Fluid mesh:** block in §4.4').toBeGreaterThan(text.indexOf('### 4.4 '));

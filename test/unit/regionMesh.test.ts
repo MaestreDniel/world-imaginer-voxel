@@ -1,5 +1,6 @@
 import { Frustum, Matrix4, PerspectiveCamera, Quaternion, Sphere, Vector3, type BufferAttribute, type Camera, type Material, type Mesh, type Object3D } from 'three';
 import { describe, expect, test } from 'vitest';
+import { REVEAL_NEVER } from '../../src/core/constants';
 import { MESH_PASS_CUTOUT, MESH_PASS_OPAQUE, MESH_PASS_TRANSLUCENT, MESH_PASS_XRAY, ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
 import { createMaterialSystem, type MaterialSystem, type MaterialVariant } from '../../src/render/materials/index';
 import { RESERVATION } from '../../src/render/regionGrid';
@@ -10,9 +11,10 @@ import {
 } from '../../src/render/sectionRenderer';
 import { GHOST_ORDER, XRAY_ORDER } from '../../src/render/selection';
 import { createFlatColorArray } from '../../src/render/textureArray';
-import { fakePayload, type FakeRow } from './fixtures/payloads';
+import { fakePayload, revealFall, revealFallHidden, revealKey, revealPayload, type FakeRow, type Listed } from './fixtures/payloads';
 import {
-  fakeGate, indexSum, opaque, pumpAll, regionObjects, sectionRendererContract, UNBOUNDED, visibleIndices, water,
+  fakeGate, indexSum, opaque, pumpAll, regionObjects, revealNeighbours, sectionRendererContract, SELF, UNBOUNDED, visibleIndices, water,
+  wireReveal,
 } from './sectionRendererContract';
 
 sectionRendererContract('mesh');
@@ -1387,6 +1389,167 @@ describe('RegionMesh\'s swap (SP4c spec §5.3, D9)', () => {
     expect(boundsOf(m)).toEqual(alone(nextRows));
     expect(covers(next)).toBe(true);
     expect(boxHolds(old)).toBe(false);
+    r.dispose();
+  });
+});
+
+describe('RegionMesh\'s reveal writes (SP7b spec §4.4, D20; the plan\'s Spec correction 8)', () => {
+  const make = (): SectionRenderer => createSectionRenderer('mesh', system('mesh'));
+  const indexOf = (m: Mesh): Uint32Array => m.geometry.getIndex()!.array as Uint32Array;
+  /**
+   * The `quads` quads at arena index `i0` hold payload row quads from payload index `at` (`orig`, the payload's indices
+   * before the manager zeroed them) rebased by the row's first vertex `v`: each quad in `hidden` six copies of `v`.
+   */
+  const expectRow = (m: Mesh, i0: number, v: number, orig: Uint32Array, at: number, quads: number, hidden: ReadonlySet<number>, what = ''): void => {
+    const want: number[] = [];
+    for (let q = 0; q < quads; q++) {
+      if (hidden.has(q)) want.push(...Array<number>(6).fill(v));
+      else for (let k = 0; k < 6; k++) want.push(v + orig[at + 6 * q + k]!);
+    }
+    expect(Array.from(indexOf(m).subarray(i0, i0 + 6 * quads)), what).toEqual(want);
+  };
+  /** max(index) < the arena's vertex count. */
+  const expectInRange = (m: Mesh, what = ''): void => {
+    const index = indexOf(m);
+    let max = 0;
+    for (let k = 0; k < index.length; k++) if (index[k]! > max) max = index[k]!;
+    expect(max, what).toBeLessThan(m.geometry.getAttribute('position').count);
+  };
+  const fall = (hops: number, row = 0): Listed[] => revealFall(SELF, hops, row);
+
+  test('the reveal frame writes a second row\'s listed quads as six copies of that row\'s first vertex (never 0); writeRevealQuads rebases each quad by its row\'s first vertex, not the span\'s, with one update range per contiguous run and needsUpdate set; a slice with a quad past the row throws before writing; remove zeroes the span at once, and the manager drops the column', () => {
+    const r = make();
+    const m = wireReveal(r);
+    // A column first: the next column's span starts at vertex 8 and index 12.
+    r.stage(fakePayload(1, 0, [water(3, 2)]), 1);
+    pumpAll(r);
+    // Row 0: 3 quads, none listed (12 vertices, indices 12 … 29); row 1: 6 quads from vertex 20 (indices 30 … 65), its
+    // quads 1, 2 and 4 listed.
+    const listed: Listed[] = [
+      { row: 1, quad: 1, show: revealKey(SELF, 0), hide: REVEAL_NEVER },
+      { row: 1, quad: 2, show: revealKey(SELF, 0), hide: revealKey(SELF, 1) },
+      { row: 1, quad: 4, show: revealKey(SELF, 1), hide: REVEAL_NEVER },
+    ];
+    const p = revealPayload(0, 0, [water(4, 3), water(5, 6)], listed);
+    const orig = p.index.slice();
+    r.stage(p, 1);
+    pumpAll(r);
+    const a = arenaOf(r, MESH_PASS_TRANSLUCENT)!;
+    expectRow(a, 12, 8, orig, 0, 3, new Set());
+    expectRow(a, 30, 20, orig, 18, 6, new Set([1, 2, 4]));
+    expectInRange(a);
+    const index = a.geometry.getIndex()!;
+    uploaded(a);
+    const version = index.version;
+    const quads = Uint32Array.of(1, 2, 4);
+    const originals = Uint32Array.from([1, 2, 4].flatMap((q) => [...orig.subarray(18 + 6 * q, 24 + 6 * q)]));
+    expect(r.writeRevealQuads(0, 0, 1, quads, 0, 3, originals)).toBe(true);
+    // Rebased by vertex 20, the row's first (the span's is 8): quad 1's first index is 20 + 4.
+    expectRow(a, 30, 20, orig, 18, 6, new Set());
+    expect(indexOf(a)[36]).toBe(24);
+    expect(index.updateRanges).toEqual([{ start: 36, count: 12 }, { start: 54, count: 6 }]);
+    expect(index.version).toBeGreaterThan(version);
+    expectInRange(a);
+    // Hidden again: six copies of vertex 20, never 0; row 0 untouched.
+    expect(r.writeRevealQuads(0, 0, 1, quads, 1, 2, null)).toBe(true);
+    expectRow(a, 30, 20, orig, 18, 6, new Set([2, 4]));
+    expectRow(a, 12, 8, orig, 0, 3, new Set());
+    const before = Array.from(indexOf(a));
+    expect(() => r.writeRevealQuads(0, 0, 1, Uint32Array.of(1, 6), 0, 2, originals)).toThrow(RangeError);
+    expect(Array.from(indexOf(a))).toEqual(before);
+    r.remove(0, 0);
+    expect(Array.from(indexOf(a).subarray(12, 66))).toEqual(new Array<number>(54).fill(0));
+    expect(r.writeRevealQuads(0, 0, 1, quads, 0, 3, originals)).toBe(false);
+    m.setLive(true);
+    m.step(0.25, 8, 8);
+    expect(m.writesThisFrame).toBe(0);
+    expect(Array.from(indexOf(a).subarray(12, 66))).toEqual(new Array<number>(54).fill(0));
+    r.dispose();
+  });
+
+  test('a compaction moving the span down mid-reveal with hidden and cap-hidden quads keeps them in range and the next write lands at the moved row; a growth likewise; max(index) < the vertex count after every structural operation and every write', () => {
+    const r = make();
+    const m = wireReveal(r);
+    // F's 4,096 water vertices sit before K's fall in the arena, so F's release and a compaction move K's span down.
+    r.stage(fakePayload(1, 1, [water(6, 1024)]), 1);
+    pumpAll(r);
+    const k = revealPayload(0, 0, [water(5, 59)], fall(30));
+    const orig = k.index.slice();
+    r.stage(k, 1);
+    revealNeighbours(r, 0, 0, ['0,0', '1,1']);
+    pumpAll(r);
+    const a = arenaOf(r, MESH_PASS_TRANSLUCENT)!;
+    expectRow(a, 6144, 4096, orig, 0, 59, revealFallHidden(30, -1));
+    m.setLive(true);
+    for (let h = 0; h <= 10; h++) {
+      m.step(0.25, 8, 8);
+      expect(m.writesThisFrame, `hop ${h}`).toBe(h === 0 ? 2 : 3);
+      expectRow(a, 6144, 4096, orig, 0, 59, revealFallHidden(30, h), `hop ${h}`);
+      expectInRange(a, `hop ${h}`);
+    }
+    // F leaves; a column of 12,288 vertices fits in no free range but in the free 40 %: the pump compacts mid-reveal.
+    r.remove(1, 1);
+    pumpAll(r);
+    r.stage(fakePayload(3, 3, [water(1, 1024), water(2, 1024), water(3, 1024)]), 1);
+    r.pump(fakeGate(32), 0, 0, 0);
+    expect(counts(r).lastStructural).toBe('compact');
+    expectRow(a, 0, 0, orig, 0, 59, revealFallHidden(30, 10), 'compacted');
+    expectInRange(a, 'compacted');
+    m.step(0.25, 8, 8);
+    expect(m.writesThisFrame).toBe(3);
+    expectRow(a, 0, 0, orig, 0, 59, revealFallHidden(30, 11), 'hop 11');
+    expectInRange(a, 'hop 11');
+    // A growth (under 40 % free) copies the arrays into a new geometry: the state persists and the next write lands.
+    pumpAll(r);
+    r.stage(fakePayload(4, 4, [water(1, 1024)]), 1);
+    r.pump(fakeGate(32), 0, 0, 0);
+    expect(counts(r).lastStructural).toBe('grow');
+    expect(a.geometry.getAttribute('position').count).toBeGreaterThan(16_384);
+    expectRow(a, 0, 0, orig, 0, 59, revealFallHidden(30, 11), 'grown');
+    expectInRange(a, 'grown');
+    m.step(0.25, 8, 8);
+    expectRow(a, 0, 0, orig, 0, 59, revealFallHidden(30, 12), 'hop 12');
+    expectInRange(a, 'hop 12');
+    r.remove(0, 0);
+    expect(Array.from(indexOf(a).subarray(0, 354))).toEqual(new Array<number>(354).fill(0));
+    m.step(0.25, 8, 8);
+    expect(m.writesThisFrame).toBe(0);
+    r.dispose();
+  });
+
+  test('a swap at clock hop 40 (Review Focus 2) on RegionMesh: in the swap\'s own pump the new span holds the quads due at 40 written and the others as its row\'s first vertex; max(index) < the vertex count after the swap and after a compaction moving the new span down in the same frame, before the next step, whose writes land in it', () => {
+    const r = make();
+    const m = wireReveal(r);
+    const old = revealPayload(0, 0, [water(5, 119)], fall(60));
+    const oldOrig = old.index.slice();
+    r.stage(old, 1);
+    revealNeighbours(r, 0, 0, ['0,0']);
+    pumpAll(r);
+    m.setLive(true);
+    for (let h = 0; h <= 40; h++) m.step(0.25, 8, 8);
+    const a = arenaOf(r, MESH_PASS_TRANSLUCENT)!;
+    expectRow(a, 0, 0, oldOrig, 0, 119, revealFallHidden(60, 40));
+    // The replacement lists the same fall in its second row: its water span beside the old one, at vertex 476, index 714.
+    const next = revealPayload(0, 0, [opaque(2, 3), water(5, 119)], fall(60, 1));
+    const orig = next.index.slice();
+    r.stage(next, 2);
+    expect(r.pump(fakeGate(32), 0, 0, 0)).toBe(2);
+    expect(r.isRevealed(0, 0)).toBe(true);
+    expectRow(a, 714, 476, orig, 18, 119, revealFallHidden(60, 40), 'the swap');
+    expect(Array.from(indexOf(a).subarray(0, 714))).toEqual(new Array<number>(714).fill(0));
+    expectInRange(a, 'the swap');
+    expectInRange(arenaOf(r, MESH_PASS_OPAQUE)!, 'the swap (opaque)');
+    // The same frame: prev's rows released, then a column of 15,600 vertices that fits in no free range compacts.
+    pumpAll(r);
+    r.stage(fakePayload(2, 2, [water(7, 3900)]), 1);
+    r.pump(fakeGate(32), 0, 0, 0);
+    expect(counts(r).lastStructural).toBe('compact');
+    expectRow(a, 0, 0, orig, 18, 119, revealFallHidden(60, 40), 'compacted');
+    expectInRange(a, 'compacted');
+    m.step(0.25, 8, 8);
+    expect(m.writesThisFrame).toBe(3);
+    expectRow(a, 0, 0, orig, 18, 119, revealFallHidden(60, 41), 'hop 41');
+    expectInRange(a, 'hop 41');
     r.dispose();
   });
 });

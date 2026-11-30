@@ -415,7 +415,7 @@ The predicate runs on the 3 × 3 proto over D's proto source seeds (every spring
   - `revealVoxels: Uint32Array`: K's table entries for the not-done offsets (§7's masks).
   - `revealMax: Uint16Array(18)`: per offset, the largest water hop and the largest lava hop listed.
   - `revealLinks`: K's table's link mask (§3.5), for the manager's linked sets (§5.2).
-- **R7 unchanged.** The column's rows are revealed atomically as today (`src/render/regionGrid.ts:246-259`); R7's probe reads reveal state, not indices (`regionGrid.ts:637-640`, `regionMesh.ts:47-49`), and excludes fluid remeshes (M:1576). A fluid reveal inside a revealed row is not a partial column, and §16 item 11 says so in R7's row.
+- **R7 unchanged.** The column's rows are revealed atomically as today (`src/render/regionGrid.ts:246-259`); R7's probe reads reveal state, not indices, and excludes fluid remeshes (M:1576): RegionBatch's `rowVisible` reads the instance's visibility (`regionBatch.ts:514`), and RegionMesh's (`regionMesh.ts:702`) reads its span's shown state, the flag the reveal frame sets and a hide clears (the plan's Spec correction 8: until SP7b it read the indices, so a held row whose every quad is listed and hidden, a section holding only an unseen or unarrived fall, would have read as not drawn and its column as partial). A fluid reveal inside a revealed row is not a partial column, and §16 item 11 says so in R7's row.
 
 ### 4.2 Front caps (D9)
 

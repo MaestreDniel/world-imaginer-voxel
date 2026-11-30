@@ -1195,6 +1195,21 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     expect(counted.epoch).toBe(7);
   });
 
+  test('the page plays the reveal (SP7b spec §4.5, §5.2; Task 18): one manager over the section renderer\'s reveal writes, hearing its staging and stepped by the renderer\'s frame, its done offsets on every MESH request and its static remeshes on the coordinator\'s ordinary lane; live where each route lifts the loading screen; the flight route writes its clamped rendered step (the source)', () => {
+    const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
+    expect(src.match(/createRevealManager\(/g)).toHaveLength(1);
+    expect(src).toContain('    const reveal = createRevealManager({\n      backend: { writeQuads: (cx, cz, row, quads, from, n, originals) => sections.writeRevealQuads(cx, cz, row, quads, from, n, originals) },\n      remesh: (cx, cz) => coordinator.requestRemesh(cx, cz),\n      simDistance: () => 6,\n      rd: () => rd ?? loadRd,\n    });\n    teardown.push(sections.addColumnListener(reveal));\n    world.setReveal(reveal);\n');
+    expect(src).toContain('      jobs: worldJobsOf(workers, benchLog?.sim ?? simClient, (cx, cz) => reveal.revealDone(cx, cz)),\n');
+    // The manager exists before the coordinator issues its first MESH.
+    expect(src.indexOf('const reveal = createRevealManager(')).toBeLessThan(src.indexOf('const coordinator = createCoordinator('));
+    // Live on each route once its loading screen goes: the flight, the bench and the streaming route (one each).
+    expect(src.match(/reveal\.setLive\(true\);/g)).toHaveLength(3);
+    expect(src).toContain('      loading.dispose();\n      reveal.setLive(true);\n      // The reveal\'s clock');
+    expect(src).toContain('      const bench = opts.bench;\n      loading.dispose();\n      reveal.setLive(true);\n');
+    expect(src).toContain('    reveal.setLive(true);\n    if (overlay) {\n      void loading.fadeOut(FADE_MS);');
+    expect(src).toContain('          frame.stepS = renderedAt === renderedAt ? Math.min((now - renderedAt) / 1000, MAX_STEP_S) : 0;\n          renderedAt = now;\n          world.frame(frameState());\n');
+  });
+
   test('installWiTest puts the hook on the window: timers at once; the page\'s parts after attach (throwing before, edit and blockAt included, and the build and walk steps\' reads); lastLanding with null water for −∞', async () => {
     const win: ReturnType<typeof timerWindow> & { __wiTest?: WiTest } = timerWindow();
     const install = installWiTest(win);
@@ -1216,6 +1231,7 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
       stale: () => 17,
       rd: () => 12,
       filled: () => 11,
+      revealActive: () => 3,
       edit: vi.fn(async (x: number, y: number, z: number, state: number, fluid: number) => `${x} ${y} ${z} ${state} ${fluid}`),
       blockAt: (x, y, z) => x + y + z,
       mode: () => 'walk',
@@ -1248,6 +1264,9 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     expect([hook.rd(), hook.filled()]).toEqual([12, 11]);
     const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
     expect(src).toContain('      rd: () => liveRd,\n      filled: () => filledRadius(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, liveRd, isRevealed),\n');
+    // The smoke's reveal wait (SP7b spec §4.5, Task 18): the page's reveal manager's `active`, 0 when idle.
+    expect(hook.revealActive()).toBe(3);
+    expect(src).toContain('      revealActive: () => reveal.active,\n');
     // The SP5a parts (spec §6.4): the edit and the read-back pass through to the page.
     expect(await hook.edit(1, 70, -3, 25, 0)).toBe('1 70 -3 25 0');
     expect(hook.blockAt(1, 2, 3)).toBe(6);
