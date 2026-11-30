@@ -18,6 +18,10 @@ import type { Action } from '../../src/player/keymap';
 import { AIR, ICE, LADDER, PACKED_ICE, STONE } from '../../src/world/blocks/index';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, WATER_SOURCE, packFluid } from '../../src/world/blocks/fluid';
 import { FLUID_WADE_DEPTH } from '../../src/core/constants';
+import { packRevealEntry } from '../../src/core/revealEntry';
+import { createRevealManager, type RevealManager } from '../../src/render/reveal';
+import { createMaskedReader } from '../../src/ui/world/frameStep';
+import { revealPayload } from './fixtures/payloads';
 
 interface Canned extends WalkReader {
   /** Sets one voxel (block and fluid byte); the rest follows the floor and the fluid layer. */
@@ -676,5 +680,62 @@ describe('walkStep: the accumulator and the drawn eye (SP5a spec §3.1, §3.2)',
       k++;
     };
     expectNoAllocation(call);
+  });
+});
+
+describe('the walk through the masked reader (SP7b spec §7, D8; the plan\'s Spec correction 5)', () => {
+  /**
+   * A reveal manager whose column (0, 0) lists `voxels` ([y, hop] at x 0, z 0) for its own spring, never live: the spring
+   * column stays unseen, so every listed voxel reads as no fluid, until `openDisc` sets it done.
+   */
+  function unrevealed(voxels: ReadonlyArray<readonly [number, number]>): RevealManager {
+    const m = createRevealManager({ backend: { writeQuads: () => true }, remesh: () => true, simDistance: () => 6, rd: () => 12 });
+    const p = revealPayload(0, 0, [], [], [], [4]);
+    m.staged({ ...p, revealVoxels: Uint32Array.from(voxels.map(([y, hop]) => packRevealEntry((y + 64) * 256, hop, 4))) });
+    m.shown(0, 0);
+    return m;
+  }
+
+  test('a body in an unrevealed falling column does not swim: it falls and stands as in air; once the fall is done, the water row applies as before', () => {
+    // SP7a's falling water column at x 0, z 0 over y 70 … 199, stone below 70, listed at hop 199 − y.
+    const store = canned({ fluid: (x, y, z) => (x === 0 && z === 0 && y >= 70 && y < 200 ? packFluid(FLUID_WATER, 0, true) : 0) });
+    const m = unrevealed(Array.from({ length: 130 }, (_, i) => [70 + i, 129 - i] as const));
+    const r = createMaskedReader(store, m);
+    // Falling through it at vy −1: the air row, (−1 − 0.08) · 0.98, not the water's −1 · 0.8 − 0.005.
+    const fall = bodyAt(0.5, 150, 0.5, false);
+    fall.vy = -1;
+    run(fall, r, 1);
+    expect(fall.vy).toBeCloseTo((-1 - GRAVITY) * VDRAG, 12);
+    // Standing at its foot (the feet on the stone at 70): the air row's −0.0784, not the water's −0.005.
+    const foot = bodyAt(0.5, 70, 0.5);
+    run(foot, r, 1);
+    expect(foot.vy).toBeCloseTo(-GRAVITY * VDRAG, 12);
+    // The reveal done (seen): the same reads swim.
+    m.openDisc();
+    const swim = bodyAt(0.5, 150, 0.5, false);
+    swim.vy = -1;
+    run(swim, r, 1);
+    expect(swim.vy).toBeCloseTo(-1 * 0.8 - 0.005, 12);
+    const wet = bodyAt(0.5, 70, 0.5);
+    run(wet, r, 1);
+    expect(wet.vy).toBeCloseTo(-0.005, 12);
+  });
+
+  test('a body standing in an unarrived lava voxel is not in lava (no lava row: drag 0.5, gravity 0.02, the walk\'s only lava effect); arrived, it is', () => {
+    // A lava source at (0, 70, 0) on stone, listed at hop 3.
+    const store = canned().set(0, 70, 0, AIR, LAVA_SOURCE);
+    const m = unrevealed([[70, 3]]);
+    const r = createMaskedReader(store, m);
+    const dry = bodyAt(0.5, 70, 0.5);
+    run(dry, r, 1);
+    expect(dry.vy).toBeCloseTo(-GRAVITY * VDRAG, 12);
+    // The store's own reads: the lava row, 0 · 0.5 − 0.02.
+    const burnt = bodyAt(0.5, 70, 0.5);
+    run(burnt, store, 1);
+    expect(burnt.vy).toBeCloseTo(-0.02, 12);
+    m.openDisc();
+    const arrived = bodyAt(0.5, 70, 0.5);
+    run(arrived, r, 1);
+    expect(arrived.vy).toBeCloseTo(-0.02, 12);
   });
 });

@@ -48,6 +48,7 @@ import v8 from 'node:v8';
 import { BatchedMesh, Color, PerspectiveCamera, type Camera, type Material, type Mesh } from 'three';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { REVEAL_NEVER } from '../../src/core/constants';
+import { packRevealEntry } from '../../src/core/revealEntry';
 import { colKey } from '../../src/core/coords';
 import { hex64 } from '../../src/core/hash';
 import { MEDIUM } from '../../src/core/params/graphicsPresets';
@@ -84,7 +85,7 @@ import { coversWorld, createApplyControl, createEpochs, updateAuxPolicy } from '
 import { mountBuildHud } from '../../src/ui/world/buildHud';
 import { createFogEase } from '../../src/ui/world/fogEase';
 import { createFrameClock, createFrameNotice } from '../../src/ui/world/frameNotice';
-import { createFrameStep, type FrameStepDeps } from '../../src/ui/world/frameStep';
+import { createFrameStep, createMaskedReader, type FrameStepDeps } from '../../src/ui/world/frameStep';
 import { createHoldRepeat } from '../../src/ui/world/holdRepeat';
 import { createMapOverlay, type MapOverlay } from '../../src/ui/world/mapOverlay';
 import { createModifyMode, createModifySwitch } from '../../src/ui/world/modifyMode';
@@ -391,7 +392,8 @@ async function buildAtRest(): Promise<AtRest> {
   // SP5a's two tests warm up again and measure on their own (`sp5a`); so do SP5c's tool tests (the box, the ghost).
   // SP6a's X-ray test and its night-vision test warm up and measure on their own too.
   // SP6b's culling test warms up and measures on its own too (and a few polls past the last tick: `cullPolls`).
-  const times = boxedTimes(1000 / 144, FRAME_WARM_UP + SHOWN_WARM_UP + 7 * FRAME_WARM_UP + 5 * ATTEMPTS * ATTEMPTS * N + 1000);
+  // SP7b's revealing-manager test warms up three times (SP5a's mode switch there and back, the manager) and measures.
+  const times = boxedTimes(1000 / 144, FRAME_WARM_UP + SHOWN_WARM_UP + 10 * FRAME_WARM_UP + 5 * ATTEMPTS * ATTEMPTS * N + 1000);
   let ticks = 0;
   // The budget's clock is the tick's timestamp: Node's `performance.now()` allocates on each call (88 B measured),
   // the browser's does not concern this code.
@@ -611,6 +613,8 @@ async function buildAtRest(): Promise<AtRest> {
     sections,
     world,
     store,
+    // The masked readers consult the manager `frame` steps (SP7b spec §7, D8): the store's bytes while none is set.
+    reveal: { fluidAt: (x, y, z, byte) => (reveal === null ? byte : reveal.fluidAt(x, y, z, byte)) },
     // The page's aim once SP5a's tests switch it on; SP4c's frame at rest has none.
     aim: (read, paused) => { if (sp5aOn) pageAim.aim(read, paused); },
     state,
@@ -1636,6 +1640,97 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     sections.dispose();
     materials.dispose();
     albedo.dispose();
+  }, TIMEOUT_MS);
+
+  test(`${N} frame steps with a revealing manager and the eye in a revealing column (the masked readers: the eye's fluid, aim's DDA; a fake backend, its walks writing every water hop) grow the heap by less than the boxing budget of 256 B per tick (SP7b spec §7, D8)`, async () => {
+    const f = await atRest();
+    // Flying with SP5a's aim (the fixture's other tests may leave it walking); the eye in the fixture's water source at
+    // (8, 103, 8), under its surface, as SP7a's crossing test puts it.
+    const mode = f.fly.mode;
+    f.sp5a('fly');
+    const y0 = f.fly.y;
+    let written = 0;
+    const m = createRevealManager({
+      backend: { writeQuads: (_cx, _cz, _row, _quads, _from, n) => { written += n; return true; } },
+      remesh: () => true,
+      simDistance: () => 6,
+      rd: () => 12,
+    });
+    // Column (0, 0) lists its own spring's 1,000-hop fall in one water row (side 2j shown at hop j, cap 2j + 1 shown at
+    // j and hidden at j + 1), `revealMax` putting the set's end at hop 20,000 (5,000 s, past any run's clock), and 301
+    // voxel entries: the eye's (8, 103, 8) at hop 1,023 (255.75 s) and 300 more at y −30 … 44, so every eye read searches.
+    const QUADS = 2000;
+    const base = fakePayload(0, 0, [{ sy: 5, pass: 2, quads: QUADS }]);
+    const reveal = new Uint32Array(2 * QUADS);
+    for (let k = 0; k < QUADS; k++) {
+      const show = (4 << 12) | (k >> 1);
+      reveal[2 * k] = k;
+      reveal[2 * k + 1] = ((show << 16) | ((k & 1) === 1 ? show + 1 : REVEAL_NEVER)) >>> 0;
+    }
+    const revealOrder = Uint16Array.from({ length: QUADS }, (_, i) => (i < QUADS / 2 ? 2 * i + 1 : 2 * (i - QUADS / 2)));
+    const revealMax = new Uint16Array(18);
+    revealMax[8] = 20_000;
+    const entries = [packRevealEntry((103 + 64) * 256 + 8 * 16 + 8, 1023, 4)];
+    for (let i = 0; i < 300; i++) entries.push(packRevealEntry((-30 + (i >> 2) + 64) * 256 + (i & 3) * 16 + 2, i, 4));
+    const revealVoxels = Uint32Array.from(entries.sort((a, b) => a - b));
+    m.staged({ ...base, reveal, revealOrder, revealVoxels, revealMax, revealLinks: new Uint32Array(2) });
+    m.shown(0, 0);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dz === 0) continue;
+        m.staged(fakePayload(dx, dz, []));
+        m.shown(dx, dz);
+      }
+    }
+    m.setLive(true);
+    f.setReveal(m);
+    f.fly.y = 103.5;
+    const masked = createMaskedReader({ blockAt: () => 0, fluidAt: () => WATER_SOURCE, publishedAt: () => true, heightAt: () => null }, m);
+    try {
+      f.tick();
+      // T0 at this frame's clock.
+      expect(m.active).toBe(1);
+      const t0 = m.clockS;
+      for (let i = 0; i < FRAME_WARM_UP; i++) f.tick();
+      const before = f.stats();
+      const writtenBefore = written;
+      const g = allocationOver(f.tick, 0, FRAME_STEP_ALLOC_MAX);
+      expectAtRest(g, FRAME_STEP_ALLOC_MAX);
+      expectSp4cAtRest(f);
+      expect(f.stats().rendered - before.rendered).toBe(g.calls);
+      // Still revealing, its walks writing all along; the eye's water hidden until its hop (255.75 s from T0) comes.
+      expect(m.active).toBe(1);
+      expect(written).toBeGreaterThan(writtenBefore);
+      const arrived = m.clockS - t0 >= 1023 * 0.25;
+      expect(f.state.eyeFluid).toBe(arrived ? 1 : 0);
+      expect(masked.fluidAt(8, 103, 8)).toBe(arrived ? WATER_SOURCE : 0);
+    } finally {
+      f.setReveal(null);
+      f.fly.y = y0;
+      f.sp5a(mode);
+    }
+    expect(f.state.eyeFluid).toBe(0);
+  }, TIMEOUT_MS);
+
+  test(`${N} masked fluidAt calls (a revealing column's search, a hit and a miss, and a column listing none) grow the heap by less than 256 KB (SP7b spec §7, D8)`, () => {
+    const m = createRevealManager({ backend: { writeQuads: () => true }, remesh: () => true, simDistance: () => 6, rd: () => 12 });
+    const entries: number[] = [];
+    for (let i = 0; i < 1000; i++) entries.push(packRevealEntry((i >> 4) * 256 + (i & 15) * 16 + 3, i & 511, 4));
+    m.staged({ ...fakePayload(0, 0, []), revealVoxels: Uint32Array.from(entries), revealMax: new Uint16Array(18), revealLinks: new Uint32Array(2) });
+    m.shown(0, 0);
+    const store = { blockAt: () => 0, fluidAt: () => WATER_SOURCE, publishedAt: () => true, heightAt: () => null };
+    const read = createMaskedReader(store, m);
+    let sink = 0;
+    let k = 0;
+    const call = (): void => {
+      // A listed voxel (unseen: no fluid), an unlisted one in the same column, and one in a column the manager lacks.
+      sink += read.fluidAt(3, (k & 31) - 64, k & 15) + read.fluidAt(4, 0, 0) + read.fluidAt(40, 0, 40);
+      k++;
+    };
+    const g = allocationOver(call, WARM_UP, ZERO_ALLOC_MAX);
+    expectAtRest(g);
+    expect(read.fluidAt(3, -64, 0)).toBe(0);
+    expect(sink).toBeGreaterThan(0);
   }, TIMEOUT_MS);
 
   test(`${N} reveal-manager steps holding 32 revealing sets of 8,000 listed quads each (an arrival step and its writes every 5 calls, a fake backend) grow the heap by less than 256 KB (SP7b spec §4.5, D22)`, () => {

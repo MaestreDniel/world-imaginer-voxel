@@ -6,7 +6,10 @@ import { createThrottle, type Throttle } from '../../src/engine/throttle';
 import { createUploadBudget } from '../../src/engine/uploadBudget';
 import { SPEED_DEFAULT, type FlyState } from '../../src/player/fly';
 import type { Action } from '../../src/player/keymap';
+import { packRevealEntry } from '../../src/core/revealEntry';
+import { castRay, createRayHit } from '../../src/player/raycast';
 import { createFloatingOrigin } from '../../src/render/floatingOrigin';
+import { createRevealManager, type RevealManager } from '../../src/render/reveal';
 import { createFpsLimiter, type FpsCap } from '../../src/render/fpsLimiter';
 import { createFrameClock } from '../../src/ui/world/frameNotice';
 import {
@@ -16,6 +19,8 @@ import { createTeleport } from '../../src/ui/world/teleport';
 import { EYE, createWalkState, type WalkState } from '../../src/player/walk';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR } from '../../src/world/blocks/index';
+import type { VoxelStore } from '../../src/world/store/store';
+import { revealPayload } from './fixtures/payloads';
 
 const HZ60 = 1000 / 60;
 
@@ -57,7 +62,7 @@ interface Rig {
 }
 
 /** A frame step over fakes: every call it makes is logged in order; the clock, limiter and throttle are real. */
-function rig(o: { cap?: FpsCap; max?: number; y?: number; held?: Action[]; paused?: () => boolean; fatalInUpdate?: () => boolean; hooks?: boolean; mode?: FlyState['mode']; timing?: boolean; timeSpeed?: number } = {}): Rig {
+function rig(o: { cap?: FpsCap; max?: number; y?: number; held?: Action[]; paused?: () => boolean; fatalInUpdate?: () => boolean; hooks?: boolean; mode?: FlyState['mode']; timing?: boolean; timeSpeed?: number; reveal?: Pick<RevealManager, 'fluidAt'> } = {}): Rig {
   const log: string[] = [];
   const counts = createCoordinatorCounts();
   const throttle = createThrottle({ max: o.max ?? 3 });
@@ -178,6 +183,8 @@ function rig(o: { cap?: FpsCap; max?: number; y?: number; held?: Action[]; pause
       sections: { setOrigin: () => { log.push('setOrigin'); } },
     } as unknown as FrameStepDeps['world'],
     store,
+    // The reveal manager masking the fluid read (SP7b spec §7, D8), when the case gives one.
+    reveal: o.reveal ?? null,
     // The page's aim (SP5a spec §3.5): the DDA, the queued clicks and the outline, inside the second read section.
     aim: (read, paused) => {
       log.push(paused ? 'aim paused' : 'aim');
@@ -433,6 +440,32 @@ describe('createFrameStep (SP4b spec §7.2)', () => {
     expect(r.state.eyeFluid).toBe(0);
     r.step.tick(3 * HZ60);
     expect(r.fluids.at(-1)).toBe(0);
+  });
+
+  test('the masked reader (SP7b spec §7, D8): the eye inside an unrevealed fall reads `eyeFluid` 0 and aim\'s DDA passes through it; seen, both meet the water', () => {
+    // A falling column at (8, 60 … 69, 8), listed in column (0, 0) at hop 69 − y for its own spring, which stays unseen
+    // (the manager never live) until `openDisc` sets it done.
+    const FALLING = packFluid(FLUID_WATER, 0, true);
+    const m = createRevealManager({ backend: { writeQuads: () => true }, remesh: () => true, simDistance: () => 6, rd: () => 12 });
+    const p = revealPayload(0, 0, [], [], [], [4]);
+    m.staged({ ...p, revealVoxels: Uint32Array.from({ length: 10 }, (_, i) => packRevealEntry((60 + i + 64) * 256 + 8 * 16 + 8, 9 - i, 4)) });
+    m.shown(0, 0);
+    const r = rig({ y: 64.5, reveal: m });
+    r.fluid = (bx, by, bz) => (bx === 8 && bz === 8 && by >= 60 && by < 70 ? FALLING : NO_FLUID);
+    r.step.tick(HZ60);
+    expect(r.fluids).toEqual([0]);
+    // aim reads through the masked reader: its DDA (fluid mode, straight down from the eye) passes through the fall,
+    // which the store's own reads stop in at the eye's voxel.
+    const read = r.aimReads[0] as Pick<VoxelStore, 'blockAt' | 'fluidAt'>;
+    expect(read).not.toBe(r.store);
+    const down = (via: Pick<VoxelStore, 'blockAt' | 'fluidAt'>) => castRay(via, 8.5, 64.5, 8.5, 0, -1, 0, 10, 'fluid', createRayHit());
+    expect(down(read).hit).toBe(false);
+    expect(down(r.store)).toMatchObject({ hit: true, x: 8, y: 64, z: 8 });
+    m.openDisc();
+    r.step.tick(2 * HZ60);
+    expect(r.fluids).toEqual([0, 1]);
+    expect(r.aimReads[1]).toBe(read);
+    expect(down(read)).toMatchObject({ hit: true, x: 8, y: 64, z: 8 });
   });
 
   test('the time advances by the rendered delta and the fog RD comes from fogStep on rendered ticks', () => {

@@ -15,6 +15,9 @@
  * - `shown(cx, cz)`: the column's newest staged record is drawn (a reveal or a swap); each listed quad is written in
  *   its state at "now" (visible iff its show key has come and its hide key has not; a key of an unseen set never
  *   comes), so only the visible ones are written, the hidden ones being hidden already.
+ * - `fluidAt(x, y, z, byte)` (§7, D8): what the walk, the eye and aim touch. The store's byte, but no fluid at a voxel
+ *   its column's drawn record lists in `revealVoxels` (K's not-done entries, sorted by index) whose spring column is
+ *   unseen or whose hop has not come; a column listing none costs one `Map` lookup.
  * - `step(stepS, camX, camZ)`, once per drawn frame: the clock adds `stepS` (the frame step's clamped rendered step,
  *   `FrameState.stepS`; the plan's Spec correction 6); while live, §5.2's start test over the unseen sets a shown column
  *   references; a set is done once the clock passes T0 + its members' largest listed arrival + one step; then per drawn
@@ -40,15 +43,21 @@
  * test reads the columns through a Smi key (rulings P40); maps and lists change only on events.
  */
 import { REVEAL_ALWAYS, REVEAL_NEVER, REVEAL_TICKS_LAVA, REVEAL_TICKS_WATER, SIM_TPS } from '../core/constants';
-import { revealEntryOffset, revealPairBit } from '../core/revealEntry';
+import { revealEntryHop, revealEntryIndex, revealEntryOffset, revealPairBit } from '../core/revealEntry';
 import { colKeyCx, colKeyCz } from '../core/coords';
 import { MESH_PASS_OPAQUE, ROW_INTS, type ColumnMeshPayload } from '../mesh/column';
+import { FLUID_LAVA, NO_FLUID, fluidType } from '../world/blocks/fluid';
 import { columnKey } from './regionGrid';
 
 const ALWAYS = REVEAL_ALWAYS;
 const NEVER = REVEAL_NEVER;
 const ENTRY_OFFSET = revealEntryOffset;
+const ENTRY_INDEX = revealEntryIndex;
+const ENTRY_HOP = revealEntryHop;
 const COLUMN_KEY = columnKey;
+const NONE = NO_FLUID;
+const LAVA = FLUID_LAVA;
+const TYPE_OF = fluidType;
 
 /** A hop no listed key reaches (keys hold 12 bits): a done set's, or an elapsed time past every key. */
 const HOP_ALL = 1 << 30;
@@ -107,6 +116,12 @@ export interface RevealManager {
   markEdited(keys: ArrayLike<number>): void;
   /** A terrain Apply (§5.1): the map, the sets, the columns and every row's state dropped. */
   clear(): void;
+  /**
+   * The fluid the player touches at voxel (x, y, z) (SP7b spec §7, D8), `byte` being the store's: `byte`, unless the
+   * voxel's column's drawn record lists it in its `revealVoxels` with its spring column unseen or its hop not come (at
+   * `REVEAL_TICKS_WATER` or `REVEAL_TICKS_LAVA` ticks per hop, by the byte's type): then `NO_FLUID`.
+   */
+  fluidAt(x: number, y: number, z: number, byte: number): number;
 }
 
 /** A spring column's node in the union-find; a root carries its linked set's state. */
@@ -147,6 +162,8 @@ interface RevealRecord {
   readonly order: Uint16Array;
   readonly groups: Int32Array;
   readonly segs: Int32Array;
+  /** The payload's `revealVoxels` (K's table entries of the not-done offsets, sorted by index): what `fluidAt` searches. */
+  readonly voxels: Uint32Array;
 }
 
 interface RevealColumn {
@@ -171,7 +188,7 @@ const EMPTY_I32 = new Int32Array(0);
 /** A record that lists and references nothing (a payload without reveal arrays, or a column shown with none staged). */
 const EMPTY_RECORD: RevealRecord = Object.freeze({
   sets: Object.freeze(Array<SpringSet | null>(OFFSETS).fill(null)) as Array<SpringSet | null>, n: 0, quad: EMPTY_U32, show: EMPTY_U16,
-  hide: EMPTY_U16, orig: EMPTY_U32, vis: new Uint8Array(0), order: EMPTY_U16, groups: EMPTY_I32, segs: EMPTY_I32,
+  hide: EMPTY_U16, orig: EMPTY_U32, vis: new Uint8Array(0), order: EMPTY_U16, groups: EMPTY_I32, segs: EMPTY_I32, voxels: EMPTY_U32,
 });
 
 /** A Smi key of a column for the per-frame lookups (rulings P40): each entry keeps cx and cz, which the lookup checks. */
@@ -452,7 +469,7 @@ export function createRevealManager(o: {
     }
     return {
       sets: recSets, n, quad, show, hide, orig, vis: new Uint8Array(n), order: p.revealOrder ?? EMPTY_U16, groups,
-      segs: Int32Array.from(segList),
+      segs: Int32Array.from(segList), voxels: voxels ?? EMPTY_U32,
     };
   };
 
@@ -830,6 +847,34 @@ export function createRevealManager(o: {
         }
       }
       finishListing();
+    },
+
+    fluidAt(x, y, z, byte) {
+      if (byte === NONE) return byte;
+      const cx = x >> 4;
+      const cz = z >> 4;
+      const c = cols.get(smiKey(cx, cz));
+      if (c === undefined || c.cx !== cx || c.cz !== cz || c.drawn === null) return byte;
+      const rec = c.drawn;
+      const v = rec.voxels;
+      // The column voxel index (y + 64)·256 + z·16 + x, searched among the entries (none for a column listing none).
+      const index = ((y + 64) << 8) | ((z & 15) << 4) | (x & 15);
+      let lo = 0;
+      let hi = v.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        const e = v[mid]!;
+        const at = ENTRY_INDEX(e);
+        if (at < index) {
+          lo = mid + 1;
+        } else if (at > index) {
+          hi = mid - 1;
+        } else {
+          const rate = TYPE_OF(byte) === LAVA ? REVEAL_TICKS_LAVA : REVEAL_TICKS_WATER;
+          return hopOf(find(rec.sets[ENTRY_OFFSET(e)]!), rate) >= ENTRY_HOP(e) ? byte : NONE;
+        }
+      }
+      return byte;
     },
 
     clear() {

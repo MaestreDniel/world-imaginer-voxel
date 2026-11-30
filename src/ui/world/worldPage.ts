@@ -5037,6 +5037,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           sections: timedSections,
           world,
           store,
+          // The bench's walk, eye and aim touch the fluid as its reveals show it (SP7b spec §7, D8).
+          reveal,
           aim: (read) => benchAim.aim(read, false),
           state: frame,
           timeSpeed: () => benchClock.speed,
@@ -5989,6 +5991,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       sections,
       world,
       store,
+      // The walk, the eye and aim touch the fluid as the reveal shows it (SP7b spec §7, D8).
+      reveal,
       aim: (read, paused) => pageAim.aim(read, paused),
       state: frame,
       timeSpeed,

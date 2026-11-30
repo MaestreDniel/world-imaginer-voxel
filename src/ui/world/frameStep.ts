@@ -35,6 +35,9 @@
  * bench's clock, and their sum since the last rendered frame is recorded once per rendered frame, before `onRendered`:
  * L10's `mainP95Ms` (master §7's "input, physics, raycast").
  *
+ * The walk step, `aim` and the eye's fluid read through one masked reader built at creation (SP7b spec §7, D8;
+ * `createMaskedReader`): fluid where the reveal shows it, the rest the store's.
+ *
  * Nothing here allocates per tick: the delta window, its scratch, the camera and the frame state are reused.
  */
 import type { Coordinator, CoordinatorCounts } from '../../engine/coordinator';
@@ -46,6 +49,7 @@ import type { Action } from '../../player/keymap';
 import { walkStep, type WalkState } from '../../player/walk';
 import { onTimeIntervalInto, snapFrameTime } from '../../render/frameTiming';
 import type { WorldRenderer } from '../../render/renderer';
+import type { RevealManager } from '../../render/reveal';
 import type { SectionRenderer } from '../../render/sectionRenderer';
 import { FLUID_NONE, fluidType } from '../../world/blocks/fluid';
 import { surfaceHeight } from '../../world/blocks/fluidRules';
@@ -112,10 +116,15 @@ export interface FrameStepDeps {
   readonly world: Pick<WorldRenderer, 'origin' | 'camera' | 'frame' | 'sections'>;
   readonly store: Pick<VoxelStore, 'enterRead' | 'exitRead' | 'lightAt' | 'drain' | 'blockAt' | 'fluidAt' | 'publishedAt' | 'heightAt'>;
   /**
+   * The reveal manager whose `fluidAt` masks the fluid the walk, the eye and aim read (SP7b spec §7, D8); null: the
+   * store's reads as they are.
+   */
+  readonly reveal: Pick<RevealManager, 'fluidAt'> | null;
+  /**
    * On every rendered tick, inside the frame's second read section, before the eye light and `world.frame` (SP5a spec
-   * §3.5): the page's DDA, its queued clicks and the outline, reading through `read` (the store). `paused` is this
-   * tick's `paused()`: the page then hides the outline and runs no queued clicks (the frame keeps rendering behind the
-   * help, the palette and the map's mode B).
+   * §3.5): the page's DDA, its queued clicks and the outline, reading through `read` (the masked reader, or the store
+   * without a reveal manager). `paused` is this tick's `paused()`: the page then hides the outline and runs no queued
+   * clicks (the frame keeps rendering behind the help, the palette and the map's mode B).
    */
   aim(read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, paused: boolean): void;
   /**
@@ -182,8 +191,28 @@ export function eyeFluidAt(store: Pick<VoxelStore, 'fluidAt' | 'publishedAt'>, x
   return y - by < surfaceHeight(byte, sameAbove) ? type : 0;
 }
 
+/** The view-free reads the walk step, `aim` and the eye's fluid make. */
+export type FrameReader = Pick<VoxelStore, 'blockAt' | 'fluidAt' | 'publishedAt' | 'heightAt'>;
+
+/**
+ * The masked reader (SP7b spec §7, D8): `fluidAt(x, y, z)` is `reveal.fluidAt(x, y, z, store.fluidAt(x, y, z))`, no
+ * fluid where a listed voxel's water or lava has not arrived, and the other reads are the store's; `store` itself
+ * without a reveal manager. Built once (its closures allocate nothing per call).
+ */
+export function createMaskedReader(store: FrameReader, reveal: Pick<RevealManager, 'fluidAt'> | null): FrameReader {
+  if (reveal === null) return store;
+  return {
+    blockAt: (bx, by, bz) => store.blockAt(bx, by, bz),
+    fluidAt: (bx, by, bz) => reveal.fluidAt(bx, by, bz, store.fluidAt(bx, by, bz)),
+    publishedAt: (bx, bz) => store.publishedAt(bx, bz),
+    heightAt: (kind, bx, bz) => store.heightAt(kind, bx, bz),
+  };
+}
+
 export function createFrameStep(d: FrameStepDeps): { tick(now: number): void } {
   const { fly, clock, coordinator, counts, throttle, budget, sections, world, store, state } = d;
+  // What the player touches: the fluid as the reveal shows it (SP7b spec §7, D8).
+  const read = createMaskedReader(store, d.reveal);
   const deltas = new Float64Array(DELTA_WINDOW);
   const scratch = new Float64Array(DELTA_WINDOW);
   let count = 0;
@@ -214,7 +243,7 @@ export function createFrameStep(d: FrameStepDeps): { tick(now: number): void } {
         if (fly.mode === 'walk') {
           store.enterRead();
           try {
-            walkStep(d.walk, store, d.held(), fly.yaw, dtS, fly);
+            walkStep(d.walk, read, d.held(), fly.yaw, dtS, fly);
           } finally {
             store.exitRead();
           }
@@ -250,12 +279,12 @@ export function createFrameStep(d: FrameStepDeps): { tick(now: number): void } {
       store.enterRead();
       try {
         if (timing !== undefined) spans[1] = timing.now();
-        d.aim(store, paused);
+        d.aim(read, paused);
         if (timing !== undefined) spans[0] = spans[0]! + timing.now() - spans[1]!;
         state.eyeSky = eyeSkyLight(store, fly.x, fly.y, fly.z, state.eyeSky);
         // x and z cross floored (small integers, unboxed); only y, whose fraction the test needs, crosses as a double
         // (each fresh double at a call not inlined is a 16 B HeapNumber, the frame's boxing budget, SP4b D25).
-        state.eyeFluid = eyeFluidAt(store, Math.floor(fly.x), fly.y, Math.floor(fly.z), state.eyeFluid);
+        state.eyeFluid = eyeFluidAt(read, Math.floor(fly.x), fly.y, Math.floor(fly.z), state.eyeFluid);
       } finally {
         store.exitRead();
       }

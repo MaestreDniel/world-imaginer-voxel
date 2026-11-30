@@ -8,8 +8,10 @@
  */
 import { describe, expect, test } from 'vitest';
 import { colKey } from '../../src/core/coords';
+import { packRevealEntry } from '../../src/core/revealEntry';
 import { ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
 import { createRevealManager, type RevealManager } from '../../src/render/reveal';
+import { LAVA_SOURCE, NO_FLUID, WATER_SOURCE, packFluid, FLUID_WATER } from '../../src/world/blocks/fluid';
 import { fakePayload, revealFall as fall, revealPayload as payload, type FakeRow } from './fixtures/payloads';
 
 const WATER = 2;
@@ -805,5 +807,104 @@ describe('the reveal manager: seen (SP7b spec §5.3-§5.5, D5, D7)', () => {
     expect(t.shownQuads(19, 0)).toEqual([]);
     t.around(19, 0);
     expect(shownIn(t.step().filter((w) => w.cx === 19))).toEqual([0, 1]);
+  });
+});
+
+describe('the reveal manager: what the player touches (SP7b spec §7, D8)', () => {
+  const FALLING = packFluid(FLUID_WATER, 0, true);
+  /** The column voxel index of world voxel (x, y, z). */
+  const indexOf = (x: number, y: number, z: number): number => (y + 64) * 256 + (z & 15) * 16 + (x & 15);
+  /** `p` with its `revealVoxels` the entries [x, y, z, hop, offset], sorted by index as K's table is. */
+  const withVoxels = (p: ColumnMeshPayload, entries: ReadonlyArray<readonly [number, number, number, number, number]>): ColumnMeshPayload => ({
+    ...p,
+    revealVoxels: Uint32Array.from(entries.map(([x, y, z, hop, off]) => packRevealEntry(indexOf(x, y, z), hop, off)).sort((a, b) => (a & 0x1ffff) - (b & 0x1ffff))),
+  });
+  /** A falling column of the spring's own fall at (x, 70 … 89, z) of column (cx, cz), hop 89 − y, plus a hop-12 voxel at y 50. */
+  const fallVoxels = (cx: number, cz: number): Array<[number, number, number, number, number]> => {
+    const [x, z] = [16 * cx + 3, 16 * cz + 5];
+    return [...Array.from({ length: 20 }, (_, i): [number, number, number, number, number] => [x, 70 + i, z, 19 - i, SELF]), [x, 50, z, 12, SELF]];
+  };
+
+  test('an unseen set\'s listed voxel reads NO_FLUID (also in a column at negative coordinates); an unlisted voxel and a voxel holding no fluid read the byte', () => {
+    const t = harness();
+    for (const [cx, cz] of [[0, 0], [-1, -2]] as const) {
+      t.put(withVoxels(payload(cx, cz, [fallRow(20)], fall(SELF, 20)), fallVoxels(cx, cz)));
+      t.around(cx, cz);
+      const [x, z] = [16 * cx + 3, 16 * cz + 5];
+      expect(t.m.revealDone(cx, cz) & (1 << SELF)).toBe(0);
+      for (const y of [50, 70, 80, 89]) expect(t.m.fluidAt(x, y, z, FALLING), `${cx},${cz} y ${y}`).toBe(NO_FLUID);
+      expect(t.m.fluidAt(x, 71, z, LAVA_SOURCE)).toBe(NO_FLUID);
+      // Unlisted: the next x, and y 90 above the fall.
+      expect(t.m.fluidAt(x + 1, 80, z, WATER_SOURCE)).toBe(WATER_SOURCE);
+      expect(t.m.fluidAt(x, 90, z, WATER_SOURCE)).toBe(WATER_SOURCE);
+      expect(t.m.fluidAt(x, 80, z, NO_FLUID)).toBe(NO_FLUID);
+    }
+  });
+
+  test('a revealing set\'s voxel of hop 12 reads NO_FLUID before 3.0 s and the byte from 3.0 s (water, 5 ticks a hop); a lava byte there waits for 18 s (30 ticks a hop)', () => {
+    const t = harness();
+    t.m.setLive(true);
+    // A 100-hop fall listed (25 s), so the set still reveals at 18 s.
+    t.put(withVoxels(payload(0, 0, [fallRow(100)], fall(SELF, 100)), fallVoxels(0, 0)));
+    t.around(0, 0);
+    // T0 at this step's clock; then 11 steps: 2.75 s.
+    t.step();
+    for (let i = 0; i < 11; i++) t.step();
+    expect(t.m.active).toBe(1);
+    expect(t.m.fluidAt(3, 50, 5, FALLING)).toBe(NO_FLUID);
+    // Hop 11 (y 78) has come, hop 12 (y 77) not.
+    expect(t.m.fluidAt(3, 78, 5, FALLING)).toBe(FALLING);
+    expect(t.m.fluidAt(3, 77, 5, FALLING)).toBe(NO_FLUID);
+    t.step();
+    expect(t.m.fluidAt(3, 50, 5, FALLING)).toBe(FALLING);
+    expect(t.m.fluidAt(3, 77, 5, FALLING)).toBe(FALLING);
+    expect(t.m.fluidAt(3, 50, 5, LAVA_SOURCE)).toBe(NO_FLUID);
+    // 18 s from T0: 72 steps of 0.25 s in all.
+    for (let i = 0; i < 59; i++) t.step();
+    expect(t.m.fluidAt(3, 50, 5, LAVA_SOURCE)).toBe(NO_FLUID);
+    t.step();
+    expect(t.m.fluidAt(3, 50, 5, LAVA_SOURCE)).toBe(LAVA_SOURCE);
+    expect(t.m.active).toBe(1);
+  });
+
+  test('a done set\'s voxel reads the byte: done by its walk, and done by openDisc while unseen', () => {
+    const t = harness();
+    t.m.setLive(true);
+    t.put(withVoxels(payload(0, 0, [fallRow(20)], fall(SELF, 20)), fallVoxels(0, 0)));
+    t.around(0, 0);
+    for (let i = 0; i < 30; i++) t.step();
+    expect(t.m.revealDone(0, 0) & (1 << SELF)).not.toBe(0);
+    for (const y of [50, 70, 89]) expect(t.m.fluidAt(3, y, 5, FALLING)).toBe(FALLING);
+    const u = harness();
+    u.put(withVoxels(payload(0, 0, [fallRow(20)], fall(SELF, 20)), fallVoxels(0, 0)));
+    u.around(0, 0);
+    expect(u.m.fluidAt(3, 89, 5, FALLING)).toBe(NO_FLUID);
+    u.m.openDisc();
+    expect(u.m.fluidAt(3, 89, 5, FALLING)).toBe(FALLING);
+  });
+
+  test('a voxel of a column with no active reveal reads the byte with no binary search (a spy on the revealing column\'s entries)', () => {
+    const t = harness();
+    t.m.setLive(true);
+    let reads = 0;
+    const entries = withVoxels(payload(0, 0, [fallRow(20)], fall(SELF, 20)), fallVoxels(0, 0)).revealVoxels;
+    const spy = new Proxy(entries, {
+      get(target, key) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+        return Reflect.get(target, key) as unknown;
+      },
+    });
+    t.put({ ...payload(0, 0, [fallRow(20)], fall(SELF, 20)), revealVoxels: spy });
+    t.around(0, 0);
+    // Column (1, 0) shown with a static payload (lists nothing), column (5, 5) never staged.
+    t.step();
+    reads = 0;
+    expect(t.m.fluidAt(20, 80, 5, FALLING)).toBe(FALLING);
+    expect(t.m.fluidAt(85, 80, 85, FALLING)).toBe(FALLING);
+    expect(t.m.fluidAt(-13, 80, 5, WATER_SOURCE)).toBe(WATER_SOURCE);
+    expect(reads).toBe(0);
+    // The spy sees the revealing column's search.
+    expect(t.m.fluidAt(3, 50, 5, FALLING)).toBe(NO_FLUID);
+    expect(reads).toBeGreaterThan(0);
   });
 });
