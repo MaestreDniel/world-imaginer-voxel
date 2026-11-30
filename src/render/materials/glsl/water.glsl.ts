@@ -5,27 +5,35 @@
  * ripple normals driven by `timeSeconds`, and Schlick Fresnel toward the sky in the reflected direction, at alpha
  * 0.6 + 0.3·Fresnel; the tier is a uniform, so a toggle relinks nothing. The mesher keeps every position at the voxel's
  * full height (ruling P25), and the vertex shader lowers each corner by its `cornerDrop` ninths of a block, so a still
- * surface sits at y + 8/9. SP6a (spec §5.3): every vertex is collapsed while the X-ray is on (`xrayOn` 1).
+ * surface sits at y + 8/9. SP6a (spec §5.3): every vertex is collapsed while the X-ray is on (`xrayOn` 1). SP7b (spec
+ * §9.4, D13): on an up face, Fancy damps the derivative normal toward the up axis on its own side by `FACET_K` before
+ * the ripples and the Fresnel, so a spill rim's steep sloped triangles shade more like the flat water around them.
  */
+import { FACE_UP } from '../../../world/blocks/kinds';
 import type { MaterialVariant } from '../index';
 import {
   COLLAPSED_GLSL, FOG_GLSL, FRAGMENT_OUTPUT, LIGHT_INTERP_GLSL, LIGHTMAP_GLSL, SKY_GLSL, vertexHead, vertexPlace,
 } from './common.glsl';
 import { packingGlsl } from './packing.glsl';
 
-/** The water vertex shader: decodes the fluid `data` word; positions are in 1/8-block units, so a ninth is 8/9. */
+/**
+ * The water vertex shader: decodes the fluid `data` word; positions are in 1/8-block units, so a ninth is 8/9. `vUp`
+ * is 1.0 on an up face (the word's `face` field), flat, for Fancy's damped facets.
+ */
 export function waterVertex(variant: MaterialVariant): string {
   return `${vertexHead(variant)}${LIGHT_INTERP_GLSL}
 ${packingGlsl()}${COLLAPSED_GLSL}in uint data;
 LIGHT_INTERP out float vSky;
 LIGHT_INTERP out float vBlock;
 flat out float vDepth;
+flat out float vUp;
 out vec3 vViewPos;
 out vec3 vWorldPos;
 void main() {
   vSky = float(pkF_sky(data));
   vBlock = float(pkF_block(data));
   vDepth = float(pkF_depth(data));
+  vUp = pkF_face(data) == ${FACE_UP}u ? 1.0 : 0.0;
   float cornerDrop = float(pkF_cornerDrop(data));
   vec3 p = vec3(position.x, position.y - cornerDrop * (8.0 / 9.0), position.z);
 ${vertexPlace(variant, 'p')}  vViewPos = mvPos4.xyz;
@@ -73,7 +81,11 @@ vec3 rippleTilt(vec2 xz, float t) {
 /**
  * The water fragment shader, shared by both variants; `waterShallow` and `waterDeep` are linear. Fancy's reflected sky
  * is darkened by the lightmap's sky term at the fragment's sky light (block 0), as the fog is at the eye's, so water
- * under rock reflects no daylight.
+ * under rock reflects no daylight. On an up face (`vUp`), Fancy first damps the derivative normal n to
+ * `normalize(mix(±up, n, FACET_K))`, the axis on n's side: water is double-sided and n faces the camera, so a top seen
+ * from below has n ≈ (0, −1, 0), which a fixed +y axis would mix toward the zero vector (SP7b spec §9.4, D13). FACET_K
+ * 0.3 was chosen in the shots at the user's two coast positions (the spec's Exit evidence); a flat top's n is the axis
+ * itself, so the open sea and its ripples are unchanged.
  */
 export const WATER_FRAGMENT = `${FRAGMENT_OUTPUT}${LIGHT_INTERP_GLSL}
 uniform float alpha;
@@ -81,10 +93,12 @@ uniform vec3 waterShallow;
 uniform vec3 waterDeep;
 uniform float waterTier;
 uniform float timeSeconds;
+const float FACET_K = 0.3;
 ${LIGHTMAP_GLSL}${SKY_GLSL}${FOG_GLSL}${RIPPLE_GLSL}
 LIGHT_INTERP in float vSky;
 LIGHT_INTERP in float vBlock;
 flat in float vDepth;
+flat in float vUp;
 in vec3 vViewPos;
 in vec3 vWorldPos;
 void main() {
@@ -92,6 +106,7 @@ void main() {
   float a = alpha;
   if (waterTier > 0.5) {
     vec3 n = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+    if (vUp > 0.5) n = normalize(mix(vec3(0.0, n.y < 0.0 ? -1.0 : 1.0, 0.0), n, FACET_K));
     n = normalize(n + rippleTilt(vWorldPos.xz, timeSeconds));
     vec3 viewDir = normalize(vWorldPos - cameraPosition);
     float fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(-viewDir, n), 0.0, 1.0), 5.0);

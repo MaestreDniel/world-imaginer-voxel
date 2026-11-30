@@ -1245,6 +1245,38 @@ Fast's one region is R5's coast window V(−15, −15), the fast row above.
 - **Coplanarity** is pinned exactly in ninths in `meshFluid.test.ts`. Every merged top's corners equal the unmerged voxels' corner drops, and every voxel corner it covers lies on its plane. This holds on the pool, the spill, a valley, an x ramp and a two-axis ramp. A two-axis ramp with one voxel's light or depth differing does not merge across that voxel. Under each `keyMask` part the sloped quads are byte-identical to the unmasked mesh's.
 - `mesh.section` is re-measured at Task 27 (§13.3).
 
+### Fancy's facets (Task 24)
+
+**M4 is in** (§9.4, D13), in `water.glsl.ts`. The vertex shader passes a flat `vUp`, 1.0 when the word's `face` field is up. Inside Fancy's branch, on an up face, the derivative normal n becomes `normalize(mix(vec3(0.0, n.y < 0.0 ? -1.0 : 1.0, 0.0), n, FACET_K))` before the ripples and the Fresnel. The axis is the up axis on n's own side: water is double-sided and n faces the camera, so a top seen from below has n ≈ (0, −1, 0), which a fixed +y axis would mix to zero. A flat top's n is the axis itself, so the open sea and its ripples are unchanged at any k. Fast is byte-identical, and the program is still one program with the tier uniform (no relink). **k = 0.3.**
+
+**The shots** (scratch, not committed; Task 32 takes the committed shots). They were taken in headless SwiftShader at RD 12, 1400 × 900, with night vision off, on the archipelago world of seed '42'. There were four builds of the branch's code, k = 1.0 (today's look: `mix(up, n, 1)` is n), 0.3, 0.5 and 0.7, plus Fast. The script is the scratch `t24-shots.ts`, Task 22's with one preview per build.
+
+| pose | eye x, y, z | yaw | pitch | time | query |
+|---|---|---|---|---|---|
+| `coastFancy1` | 432, 72.7, 13 | 90 | −65 | 10.5 | `?at=432,13&y=72.7&yaw=90&pitch=-65&time=10.5` |
+| `coastFancy2` | 209, 65.6, −77 | 290 | −20 | 8.47 | `?at=209,-77&y=65.6&yaw=290&pitch=-20&time=8.47` |
+
+- **Where.** `?at` places the eye at the integer x, z it is given, within 0.8 blocks of the user's screenshot eyes (432.8, 72.7, 13.3) and (209.2, 65.6, −76.3). The times are the screenshots' clocks (10:30, 08:28). Yaw and pitch frame each screenshot: `coastFancy1` looks down at the pit x 432-437, z 12-13, with the sea on the left and the sand steps on the right. `coastFancy2` faces the hollow's sea edge with the beach on the left, and its spill rim's light-blue triangle sits left of centre.
+- **What moves.** The pixels that change between k 1.0 and k 0.3 by more than 30 (summed RGB) are only the spill rims' sloped tops. That is 15,540 at `coastFancy2` and 18,456 in a second view from the same eye (yaw 0, pitch −15, the shore's spill slopes). The open sea's ripples do not change. At `coastFancy1`'s steep downward view, no pixel moves by more than 30: the Fresnel is low at that angle for every k.
+- **Facets against the flat water around them** at `coastFancy2`. Each figure is the sliver pixels' mean colour against the flat water's mean in the same box, as a summed RGB distance:
+
+  | k | 1.0 (before) | 0.7 | 0.5 | 0.3 |
+  |---|---|---|---|---|
+  | distance | 72.4 | 44.2 | 30.3 | **22.7** |
+
+  The shore view reads 106.5 / 77.4 / 64.6 / 54.3.
+- **Verdict: k 0.3.** Its facets read closest to the flat sea around them. The bright triangle the user saw at `coastFancy2` is gone at 0.3, faint at 0.5 and still visible at 0.7. The open sea's ripples are unchanged at every k, so none flattens them.
+  - The rim's saturated-blue patch beside the triangle is its side face toward the dry hollow, seen through the water. It is the same at every k and in Fast, so the pit stays visible (the fill is SP7d's, Point 3 (a)).
+  - On the amplified `spillSlope` (k 1.0 against 0.3, 4,310 pixels move), the steep facets' bright streaks are gone, and the slope's shape still reads from its edges and side faces.
+- **Underwater.** An underwater shot looks up at the sea's tops at Fancy, from eye (208, 58, −91), yaw 180, pitch 45, at k 0.5 (the plan's check), 0.3 and 1.0. Every shot shows no NaN or black pixel: none is (0, 0, 0), and the smallest summed RGB is 94 in each. The same holds for all 46 shots of the task (the framing passes included): none has a (0, 0, 0) pixel.
+- **Light seams on merged sloped tops** (rulings R26 item 2). A pre-L1 build of b0d6324 was compared with this code at k 1.0 and in Fast.
+  - At every pose, L1 changes at most 41 pixels at Fancy and 286 in Fast. Those pixels lie only along the far shoreline; no merged top near the eye differs.
+  - The poses: the shore view from `coastFancy2`'s eye, two views of `coastFancy1`'s spill ramps and `spillSlope`.
+  - No light seam shows on any sloped top.
+  - The faint one-pixel lines inside `spillSlope`'s pool are not L1's: they show in the pre-L1 build, at every k and in Fast. They run along edges of faces under the surface.
+  - None of these views frames a large merged sloped top close up, so the check is as wide as these poses.
+- **The machine:** the EC check ran right before the runs. AC was online. Six threads ran at 3.31-3.43 GHz at 71 °C and twenty at 1.72-2.90 GHz at 56-67 °C, near Task 22's reading and not a cap sign (§1.1). Nothing timed was read.
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)

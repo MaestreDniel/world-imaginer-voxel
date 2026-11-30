@@ -793,6 +793,84 @@ describe('the water tiers (SP7a spec §7, D10, D28)', () => {
   });
 });
 
+describe('Fancy\'s damped facets (SP7b spec §9.4, D13)', () => {
+  const mainOf = (src: string): string => src.slice(src.indexOf('void main() {'));
+  const DAMPED = 'if (vUp > 0.5) n = normalize(mix(vec3(0.0, n.y < 0.0 ? -1.0 : 1.0, 0.0), n, FACET_K));';
+  /** The Fancy branch of the water fragment's `main`: its lines, from `  if (waterTier > 0.5) {` to its closing brace's. */
+  const fancyOf = (body: string): { start: number; end: number } => {
+    const start = body.indexOf('\n  if (waterTier > 0.5) {') + 1;
+    return { start, end: body.indexOf('\n  }\n', start) + '\n  }\n'.length };
+  };
+
+  test('the water vertex shader passes a flat vUp, 1.0 when the fluid word\'s face field is up', () => {
+    for (const v of VARIANTS) {
+      const src = SYSTEMS[v].water.vertexShader;
+      expect(src.split('flat out float vUp;').length - 1, v).toBe(1);
+      expect(src.split(`vUp = pkF_face(data) == ${FACE_UP}u ? 1.0 : 0.0;`).length - 1, v).toBe(1);
+    }
+  });
+
+  test('the fragment damps the derivative normal toward the up axis on n\'s own side, by FACET_K in [0.3, 0.7], on up faces inside the Fancy branch only, before the ripples and the Fresnel', () => {
+    for (const v of VARIANTS) {
+      const src = SYSTEMS[v].water.fragmentShader;
+      expect(src.split('flat in float vUp;').length - 1, `${v}: vUp declared once`).toBe(1);
+      const consts = [...src.matchAll(/const float FACET_K = ([0-9.]+);/g)];
+      expect(consts, `${v}: one FACET_K`).toHaveLength(1);
+      const k = Number(consts[0]![1]);
+      expect(k, `${v}: FACET_K`).toBeGreaterThanOrEqual(0.3);
+      expect(k, `${v}: FACET_K`).toBeLessThanOrEqual(0.7);
+      const body = mainOf(src);
+      const { start, end } = fancyOf(body);
+      const fancy = body.slice(start, end);
+      // The damped normal, once, inside the Fancy branch. Its axis is +y or −y by n.y's sign, so a top seen from below
+      // (n ≈ (0, −1, 0): water is double-sided and the derivative normal faces the camera) never mixes to zero.
+      expect(src.split(DAMPED).length - 1, `${v}: the damped normal, once`).toBe(1);
+      expect(fancy, `${v}: inside the Fancy branch`).toContain(DAMPED);
+      const derivative = fancy.indexOf('vec3 n = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));');
+      expect(derivative, `${v}: the derivative normal first`).toBeGreaterThan(0);
+      expect(fancy.indexOf(DAMPED), `${v}: after the derivative normal`).toBeGreaterThan(derivative);
+      expect(fancy.indexOf(DAMPED), `${v}: before the ripples`).toBeLessThan(fancy.indexOf('n = normalize(n + rippleTilt(vWorldPos.xz, timeSeconds));'));
+      expect(fancy.indexOf(DAMPED), `${v}: before the Fresnel`).toBeLessThan(fancy.indexOf('float fresnel = '));
+      // Outside the Fancy branch, main reads neither vUp nor FACET_K.
+      const fast = body.slice(0, start) + body.slice(end);
+      expect(fast, `${v}: Fast reads no vUp`).not.toContain('vUp');
+      expect(fast, `${v}: Fast reads no FACET_K`).not.toContain('FACET_K');
+    }
+  });
+
+  test('the Fast branch is byte-identical to before: main without its Fancy branch', () => {
+    for (const v of VARIANTS) {
+      const body = mainOf(SYSTEMS[v].water.fragmentShader);
+      const { start, end } = fancyOf(body);
+      expect(body.slice(0, start) + body.slice(end), v).toBe([
+        'void main() {',
+        '  vec3 color = mix(waterShallow, waterDeep, vDepth / 15.0) * lightmapAt(vBlock, vSky);',
+        '  float a = alpha;',
+        '  gl_FragColor = vec4(applyFog(color, vViewPos, vWorldPos), a);',
+        '  #include <colorspace_fragment>',
+        '}',
+        '',
+      ].join('\n'));
+    }
+  });
+
+  test('the water material\'s program key is unchanged by a tier toggle (no relink)', () => {
+    for (const v of VARIANTS) {
+      const m = system(v);
+      // What three's program cache key takes from a material: its sources, defines and custom cache key; a version
+      // bump forces a recompile.
+      const key = (): string => JSON.stringify([
+        m.water.vertexShader, m.water.fragmentShader, m.water.defines, m.water.customProgramCacheKey(), m.water.version,
+      ]);
+      const before = key();
+      m.setWaterTier(0);
+      expect(key(), `${v}: Fast`).toBe(before);
+      m.setWaterTier(1);
+      expect(key(), `${v}: Fancy again`).toBe(before);
+    }
+  });
+});
+
 describe('the underwater and lava fog (SP7a spec §8, D11)', () => {
   /** The occurrences of `needle` in `src`. */
   const count = (src: string, needle: string): number => src.split(needle).length - 1;

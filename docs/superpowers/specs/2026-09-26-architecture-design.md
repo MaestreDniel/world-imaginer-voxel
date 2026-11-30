@@ -1124,7 +1124,7 @@ On Ultra, passes 2-4 (after the LOD depth clear) render into a `WebGLRenderTarge
 
 ### 4.6 Materials (`render/materials`, the only GLSL boundary)
 
-`createMaterialSystem(settings)` returns `terrainOpaque`, `terrainCutout`, `water(tier)` (one program for every tier: a `waterTier` uniform branches, SP7a), `lava`, `sky`, `clouds`, `lod`, `shadowDepth` and `selection`, plus `setFrameUniforms(frame)`. All are `ShaderMaterial({glslVersion: GLSL3})` and include `batching_pars_vertex` and `batching_vertex`.
+`createMaterialSystem(settings)` returns `terrainOpaque`, `terrainCutout`, `water(tier)` (one program for every tier: a `waterTier` uniform branches, SP7a; at Fancy an up face's derivative normal n is damped to `normalize(mix(±up, n, 0.3))`, the up axis on n's side, before the ripples and the Fresnel, so a spill rim's steep sloped triangles shade like the flat water around them, SP7b, its spec §9.4 and D13), `lava`, `sky`, `clouds`, `lod`, `shadowDepth` and `selection`, plus `setFrameUniforms(frame)`. All are `ShaderMaterial({glslVersion: GLSL3})` and include `batching_pars_vertex` and `batching_vertex`.
 
 **terrain.frag:**
 - `layer = base + hash(floor(worldPos)) % variantCount`, where the variant count comes from a layer-info `usampler2D`;

@@ -352,6 +352,7 @@ import { SP_DEPS, STARTED_SPS } from '../harness/sp';
 import { DET_FILES } from './rules/banned';
 import { BATCH_GROWTH, OPTIMIZE_AT, SHRINK_HEADROOM, SHRINK_IDLE_PUMPS, SHRINK_MIN_SLACK } from '../../src/render/regionBatch';
 import { GROWTH } from '../../src/render/regionGrid';
+import { WATER_FRAGMENT } from '../../src/render/materials/glsl/water.glsl';
 import { SHARDS as FAST_SHARDS } from '../../.github/scripts/fastShards.mjs';
 import { SHARDS as METRIC_SHARDS } from '../../.github/scripts/metricShards.mjs';
 import { SHARDS as UNIT_SHARDS } from '../../.github/scripts/unitShards.mjs';
@@ -3738,7 +3739,9 @@ describe('master spec amendments (SP7a §16)', () => {
     // Item 12's Fancy half (Task 35): `water(tier)` is one program with a `waterTier` uniform; Fancy as built (Fresnel and
     // procedural ripples; the animated texture SP8a/SP11, vertex waves SP11). The underwater fog half is Task 38's.
     const s46 = text.slice(text.indexOf('### 4.6 '), text.indexOf('### 4.7 '));
-    expect(s46.split('\n')[2], '§4.6\'s material list').toBe('`createMaterialSystem(settings)` returns `terrainOpaque`, `terrainCutout`, `water(tier)` (one program for every tier: a `waterTier` uniform branches, SP7a), `lava`, `sky`, `clouds`, `lod`, `shadowDepth` and `selection`, plus `setFrameUniforms(frame)`. All are `ShaderMaterial({glslVersion: GLSL3})` and include `batching_pars_vertex` and `batching_vertex`.');
+    // SP7b's damped facets (its spec §9.4, D13) reword the water(tier) parenthesis: rewritten in place (Spec correction
+    // 10); the SP7b describe pins the clause (SP7b spec §16 item 10).
+    expect(s46.split('\n')[2], '§4.6\'s material list').toBe('`createMaterialSystem(settings)` returns `terrainOpaque`, `terrainCutout`, `water(tier)` (one program for every tier: a `waterTier` uniform branches, SP7a; at Fancy an up face\'s derivative normal n is damped to `normalize(mix(±up, n, 0.3))`, the up axis on n\'s side, before the ripples and the Fresnel, so a spill rim\'s steep sloped triangles shade like the flat water around them, SP7b, its spec §9.4 and D13), `lava`, `sky`, `clouds`, `lod`, `shadowDepth` and `selection`, plus `setFrameUniforms(frame)`. All are `ShaderMaterial({glslVersion: GLSL3})` and include `batching_pars_vertex` and `batching_vertex`.');
     const s410 = text.slice(text.indexOf('### 4.10 '), text.indexOf('### 4.11 ')).split('\n');
     expect(s410.find((l) => l.startsWith('| Fancy |')), 'the Fancy row as built').toBe('| Fancy | adds Schlick Fresnel (F0 0.02) toward `skyColor(reflect(view, n))`, 2 scrolling procedural ripple-normal octaves (value-noise gradients at λ 4 and 1.7 blocks, no texture; SP7a), on sloped surfaces the normal from `dFdx`/`dFdy` of the world position, alpha 0.6 + 0.3·Fresnel (SP7a); animated texture (SP8a\'s animation frames, cut to SP11); vertex waves on ungreedy near-camera water (High+; SP11) |');
     expect(s410, 'the one-program paragraph').toContain('Fast and Fancy are one water program (SP7a, its D28): the `waterTier` uniform (0 Fast, 1 Fancy) branches in the fragment shader and `timeSeconds` (the frame\'s clock, wrapped every 3,600 s) scrolls the ripples, so a toggle writes one uniform and relinks nothing.');
@@ -4696,5 +4699,17 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(at, 'no **Fluid mesh:** block in §4.4').toBeGreaterThan(text.indexOf('### 4.4 '));
     const block = text.slice(at, text.indexOf('**Vertex = 8 B**', at)).split('\n');
     expect(block.find((l) => l.startsWith('- Reveal meshes (SP7b')), 'the reveal meshes, after the still surfaces').toBe('- Reveal meshes (SP7b, its spec §4.1-§4.2, D9, D21, D30): for the 3 × 3 spring offsets a MESH request\'s `revealDone` leaves not done, every quad of a voxel the reveal tables list carries a reveal key (offset << 12 | hop) in merge key C (water\'s bits 13 up, lava\'s whole key; never in a vertex word), so it merges only within one arrival, and the payload lists it (row, quad, show, hide). Front caps close a flow\'s leading edge: for adjacent voxels u and t of one fluid whose keys differ, t listed, a cap where u is static or earlier on the same offset, and in each direction between two offsets; the cap is u\'s face toward t as against a dry neighbour (a side up to u\'s corners, or only from u\'s bottom up to its strip\'s bottom vertices where u has a strip toward t; a top at u\'s corners; a full down face), emitted 1 × 1, never merged, listed with show = u\'s key (or always) and hide = t\'s key. A cutout face (and a box face) toward a fluid voxel listed for a not-done offset is kept, as against air (D30). With every offset done no key, cap or kept face is emitted: static meshes are unchanged (amended by SP7b).');
+  });
+
+  test('master §4.6 as built: water(tier)\'s damped up-face normal at Fancy (SP7b spec §16 item 10)', () => {
+    // Task 24 (SP7b spec §9.4, D13): the clause names the shader's FACET_K, which a unit test bounds to [0.3, 0.7].
+    const s46 = text.slice(text.indexOf('### 4.6 '), text.indexOf('### 4.7 '));
+    const list = s46.split('\n').find((l) => l.startsWith('`createMaterialSystem(settings)` returns '));
+    expect(list, 'no material list in §4.6').toBeDefined();
+    expect(list).toContain('`water(tier)` (one program for every tier: a `waterTier` uniform branches, SP7a; at Fancy an up face\'s derivative normal n is damped to `normalize(mix(±up, n, 0.3))`, the up axis on n\'s side, before the ripples and the Fresnel, so a spill rim\'s steep sloped triangles shade like the flat water around them, SP7b, its spec §9.4 and D13), `lava`');
+    const k = /const float FACET_K = ([0-9.]+);/.exec(WATER_FRAGMENT)?.[1];
+    expect(k, 'the shader\'s FACET_K').toBeDefined();
+    expect(list, 'the master names the shader\'s k').toContain(`normalize(mix(±up, n, ${k}))`);
+    expect(text, 'the SP7a parenthesis alone is gone').not.toContain('a `waterTier` uniform branches, SP7a), `lava`');
   });
 });
