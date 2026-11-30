@@ -1593,7 +1593,7 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     albedo.dispose();
   }, TIMEOUT_MS);
 
-  test(`${N} reveal-manager steps holding 32 revealing sets of 1,000 listed quads each (an arrival step every 5 calls, a fake backend) grow the heap by less than 256 KB (SP7b spec §4.5, D22)`, () => {
+  test(`${N} reveal-manager steps holding 32 revealing sets of 8,000 listed quads each (an arrival step and its writes every 5 calls, a fake backend) grow the heap by less than 256 KB (SP7b spec §4.5, D22)`, () => {
     let written = 0;
     const m = createRevealManager({
       backend: { writeQuads: (_cx, _cz, _row, _quads, _from, n) => { written += n; return true; } },
@@ -1601,11 +1601,13 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
       simDistance: () => 16,
       rd: () => 16,
     });
-    // Per set, in its spring column's one water row: pair j (0 … 499) a side quad 2j shown at hop 8j and a cap 2j + 1
-    // shown at 8j, hidden at 8j + 8. The hops run past the generator's bound of 511 (the keys hold 12 bits) only so
-    // that every set keeps revealing through the warm-up and the measurement: the last arrival is 1,000 s away, 20,000
-    // steps of 0.05 s.
-    const QUADS = 1000;
+    // Per set, in its spring column's one water row: pair j (0 … 3,999) a side quad 2j shown at hop j and a cap 2j + 1
+    // shown at j, hidden at j + 1, so every arrival step (every 5 calls) writes 2 shows and a hide per set until hop
+    // 4,000 (step 20,000). The hops run past the generator's bound of 511 (the keys hold 12 bits) and `revealMax` puts
+    // the set's end at hop 20,000 (5,000 s), past the longest run `allocationOver` can make (5,000 warm-up calls and 3
+    // attempts of 10 chunks tried up to 3 times: 95,001 steps of 0.05 s, 4,750 s), so every set is still revealing at
+    // the end of any run (SP7b rulings R19 item (a)).
+    const QUADS = 8000;
     const springs: Array<[number, number]> = [];
     for (let z = -9; z <= 9; z += 3) for (let x = -9; x <= 9; x += 3) if (springs.length < 32 && Math.hypot(x, z) <= 12) springs.push([x, z]);
     expect(springs).toHaveLength(32);
@@ -1614,14 +1616,14 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
       const base = fakePayload(sx, sz, [{ sy: 5, pass: 2, quads: QUADS }]);
       const reveal = new Uint32Array(2 * QUADS);
       for (let k = 0; k < QUADS; k++) {
-        const show = (4 << 12) | (8 * (k >> 1));
+        const show = (4 << 12) | (k >> 1);
         reveal[2 * k] = k;
-        reveal[2 * k + 1] = ((show << 16) | ((k & 1) === 1 ? show + 8 : REVEAL_NEVER)) >>> 0;
+        reveal[2 * k + 1] = ((show << 16) | ((k & 1) === 1 ? show + 1 : REVEAL_NEVER)) >>> 0;
       }
       // The hide order: the caps by hop, then the sides (never hidden).
       const revealOrder = Uint16Array.from({ length: QUADS }, (_, i) => (i < QUADS / 2 ? 2 * i + 1 : 2 * (i - QUADS / 2)));
       const revealMax = new Uint16Array(18);
-      revealMax[8] = 8 * (QUADS / 2 - 1) + 8;
+      revealMax[8] = 20_000;
       m.staged({ ...base, reveal, revealOrder, revealVoxels: new Uint32Array(0), revealMax, revealLinks: new Uint32Array(2) });
       m.shown(sx, sz);
       shown.add(`${sx},${sz}`);
@@ -1642,9 +1644,10 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     const before = written;
     const g = allocationOver(() => { m.step(REVEAL_STEP_S, 8, 8); }, REVEAL_WARM_UP, ZERO_ALLOC_MAX);
     expectAtRest(g);
-    // Still revealing, and the walks wrote all along (two shows and a hide per set every 40 steps; 41-42 KB read over
-    // N on Node 24). An attempt after a high reading may run past the 20,000 steps: the sets are done by then.
-    if (g.calls < 19_000) expect(m.active).toBe(32);
-    expect(written - before).toBeGreaterThan((3 * 32 * Math.min(g.calls, 19_000)) / 40 - 3 * 32 * 2);
+    // Still revealing whatever the run's length, and the walks wrote all along: two shows and a hide per set every 5
+    // steps, up to the last key's step 20,000 (40,920 B read over N on Node 24; 287,904 quads written over 15,000
+    // calls; the clock's summed steps may land a hop late, hence the slack).
+    expect(m.active).toBe(32);
+    expect(written - before).toBeGreaterThan((3 * 32 * Math.min(g.calls, 19_000)) / 5 - 3 * 32 * 3);
   }, TIMEOUT_MS);
 });

@@ -78,7 +78,7 @@ export interface RevealManager {
   /** Quads written since the last `step` began (its own writes, read after it). */
   writesThisFrame: number;
   /** Columns waiting in the static remesh FIFO. */
-  remeshesQueued: number;
+  readonly remeshesQueued: number;
   /** Revealing sets plus queued static remeshes plus pending finishing writes: 0 when idle (the smoke's hook, Task 18). */
   readonly active: number;
 }
