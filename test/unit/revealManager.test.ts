@@ -352,6 +352,45 @@ describe('the reveal manager: staging and writes at "now" (SP7b spec §4.3, §4.
     // A at frame 0 (hop 4 at frame 4), B at frame 8 (hop 4 at frame 12): drawn on frames 4 … 11.
     expect(run(false).flatMap((v, i) => (v ? [i] : []))).toEqual([4, 5, 6, 7, 8, 9, 10, 11]);
   });
+
+  test('a row listing two offsets\' flows: each offset\'s show and cap-hide walks start at its own entries, so every step writes exactly the newly due quads of both, whichever starts first', () => {
+    // Row 0 of column (0, 0): A's fall (spring (0, 0), offset 4) at quads 0 … 10, B's (spring (1, 0), offset 5) at
+    // quads 11 … 21, 6 hops each. Sorted by show key, B's entries follow A's; by hide key, B's caps follow A's.
+    const hops = 6;
+    const span = 2 * hops - 1;
+    const B = offsetOf(0, 0, 1, 0);
+    const run = (bFirst: boolean): void => {
+      const t = harness();
+      t.m.setLive(true);
+      const listed = [...fall(SELF, hops), ...fall(B, hops).map((l) => ({ ...l, quad: l.quad + span }))];
+      t.put(payload(0, 0, [{ sy: 5, pass: WATER, quads: 2 * span }], listed));
+      // Whichever 3 × 3 is completed first starts first: A needs x −1, B needs x 2.
+      t.around(0, 0, (x) => x === -1);
+      t.around(1, 0, (x) => x === 2);
+      const startA = bFirst ? 3 : 0;
+      const startB = bFirst ? 0 : 3;
+      const drawnAt = (i: number): number[] => {
+        const out: number[] = [];
+        if (i >= startA) out.push(...fallAt(Math.min(i - startA, hops - 1), hops));
+        if (i >= startB) out.push(...fallAt(Math.min(i - startB, hops - 1), hops).map((q) => q + span));
+        return out.sort((a, b) => a - b);
+      };
+      let prev: number[] = [];
+      for (let i = 0; i < 12; i++) {
+        if (i === 0) bFirst ? t.around(1, 0) : t.around(0, 0);
+        if (i === 3) bFirst ? t.around(0, 0) : t.around(1, 0);
+        const ws = t.step();
+        const now = drawnAt(i);
+        const label = `${bFirst ? 'B' : 'A'} first, frame ${i}`;
+        expect(shownIn(ws), label).toEqual(now.filter((q) => !prev.includes(q)));
+        expect(hiddenIn(ws), label).toEqual(prev.filter((q) => !now.includes(q)));
+        expect(t.shownQuads(0, 0), label).toEqual(now);
+        prev = now;
+      }
+    };
+    run(false);
+    run(true);
+  });
 });
 
 describe('the reveal manager: linked sets (also pinned, Review Focus preamble; SP7b spec §5.1-§5.2)', () => {

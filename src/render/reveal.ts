@@ -45,7 +45,7 @@ const HOP_ALL = 1 << 30;
 const OFFSETS = 9;
 /** Ints per row group of a record: the payload row, its first listed quad, its count, its rate (ticks per hop). */
 const GROUP_INTS = 4;
-/** Ints per segment of a record: kind (0 show, 1 hide), group, offset, first, end (both in the group's order), pointer. */
+/** Ints per segment of a record: kind (0 show, 1 hide), group, offset, first, end (both in the group's order), pointer (from first). */
 const SEG_INTS = 6;
 const SHOW = 0;
 const HIDE = 1;
@@ -368,7 +368,7 @@ export function createRevealManager(o: {
         const off = show[k + a]! >>> 12;
         let b = a + 1;
         while (b < e - k && show[k + b]! >>> 12 === off) b++;
-        if (show[k + a] !== ALWAYS) segList.push(SHOW, g, off, a, b, 0);
+        if (show[k + a] !== ALWAYS) segList.push(SHOW, g, off, a, b, a);
         a = b;
       }
       const order = p.revealOrder;
@@ -376,7 +376,7 @@ export function createRevealManager(o: {
         const off = hide[k + order[k + a]!]! >>> 12;
         let b = a + 1;
         while (b < e - k && hide[k + order[k + b]!]! >>> 12 === off) b++;
-        if (hide[k + order[k + a]!] !== NEVER) segList.push(HIDE, g, off, a, b, 0);
+        if (hide[k + order[k + a]!] !== NEVER) segList.push(HIDE, g, off, a, b, a);
         a = b;
       }
       for (let i = k; i < e; i++) {
