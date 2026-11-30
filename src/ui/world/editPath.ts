@@ -6,7 +6,8 @@
  *   (`editState` 1: `unloaded`, else 2: `regenerating`), when the path is disabled or the sim failed (`failed`).
  * - **The post:** the post time is recorded, each distinct edited column's 3 × 3 pinned once (`simPin`), and the batch
  *   sent to the sim. In the reply's task: each pin released (`simUnpin`), the reply's dirty columns remeshed
- *   (`markEdited`, a refusal's too: a `full` rollback moved its columns' versions, §2.2), and an accepted batch of at
+ *   (`markEdited`, a refusal's too: a `full` rollback moved its columns' versions, §2.2; the reveal manager hears the
+ *   same keys first, SP7b spec §5.5, so the remesh it requests carries their finished reveals), and an accepted batch of at
  *   most two edits (SP5c D23) has its latency sample opened (`latency.posted`, its edited column the first edit's: every
  *   SP5a action is one voxel, and a door's two halves are timed by the first; from the click's time when the page
  *   passes one, §4.6, else from the post). A refusal resolves `{ ok: false, why }`; `full` shows "Could not
@@ -27,6 +28,7 @@
 import { colKey, colKeyCx, colKeyCz } from '../../core/coords';
 import type { Coordinator } from '../../engine/coordinator';
 import { SimFailed, type SimClient } from '../../engine/simClient';
+import type { RevealManager } from '../../render/reveal';
 import { PACKED_MIN_EDITS, type Edit } from '../../workers/protocol';
 import type { EditLatency } from './editLatency';
 
@@ -91,6 +93,11 @@ export function createEditPath(o: {
   notices: { show(text: string, ms: number): void; hide(text: string): void };
   /** The working notice's timer; `globalThis`'s `setTimeout` and `clearTimeout` when absent. */
   timers?: { set(f: () => void, ms: number): number; clear(id: number): void };
+  /**
+   * The reveal manager (SP7b spec §5.5, D7; rulings P36): told the reply's dirty columns before the coordinator's
+   * `markEdited` requests their remesh, so its MESH carries the reveals the edit finished. Null or absent: none.
+   */
+  reveal?: Pick<RevealManager, 'markEdited'> | null;
 }): EditPath {
   // Under Node (the harnesses, the metrics) `setTimeout` returns a `Timeout`, which `clearTimeout` takes back as it was.
   const timers = o.timers ?? {
@@ -151,6 +158,7 @@ export function createEditPath(o: {
         inFlight--;
         answered();
         for (const k of cols) o.coordinator.simUnpin(colKeyCx(k), colKeyCz(k));
+        o.reveal?.markEdited(reply.dirty);
         o.coordinator.markEdited(reply.dirty);
         if (reply.refused === null) {
           if (!bulk) o.latency.posted(tPost, o.now(), cols[0]!, reply.dirty, reply.relightMs, reply.editMs, tClick ?? tPost);

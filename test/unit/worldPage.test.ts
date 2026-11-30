@@ -87,7 +87,7 @@ import {
 import {
   EDIT_FAILED_NOTICE, HISTORY_RESET_NOTICE, SAVED_EDIT_FAILED_NOTICE, STATE_RESET_NOTICE, countAccepted, createPageAutosave, hotbarStorage, lastFlush, leaveAfterSave,
   installWorldLock, lowerRdHref, OLDER_GENERATOR_NOTICE, OLDER_GENERATOR_NOTICE_MS, olderGeneratorRecord, openOlderGenerator, openRequest, openSavedWorld,
-  readSavedWorld, refuseOpen, restoreMode, restoredStart, revealOlderGenerator, savePlaceKey, savedWorldUrlRules, settingsKey, timeOfHours, addPlaceAt,
+  readSavedWorld, refuseOpen, restoreMode, restoredStart, revealOlderGenerator, revealOpenOf, savePlaceKey, savedWorldUrlRules, settingsKey, timeOfHours, addPlaceAt,
   worldIgnoresKeys, CLOSED_NOTICE, QUOTA_NOTICE, watchStorage,
   UNSAVED_NOTICE, unsavedNoticeOf, windowCanStore, askLeaveUnsaved, LEAVE_UNSAVED_NOTICE, type WorldPageOptions,
 } from '../../src/ui/world/worldPage';
@@ -104,7 +104,7 @@ import { inProcessSimWorker } from '../harness/inProcessSim';
 import { genRegion } from '../harness/region';
 import { parseWorldQuery } from '../../src/ui/world/query';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
-import { AUTOSAVE_MS } from '../../src/ui/world/autosave';
+import { AUTOSAVE_MS, snapshotState } from '../../src/ui/world/autosave';
 import { colKey } from '../../src/core/coords';
 import { installDom, type FakeElement } from './fixtures/domShim';
 import { densityTree } from './fixtures/editedTrees';
@@ -3389,6 +3389,39 @@ describe('the unsaved world\'s notice (SP5b spec Point 2, §1.1, D14)', () => {
     // The page asks it.
     const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
     expect(src).toMatch(/const unsaved = unsavedNoticeOf\(q, opts, windowCanStore\(\)\);/);
+  });
+});
+
+describe('revealOpenOf: an opened world or a new one, for the reveal (SP7b spec §5.3, D5; Review Focus 3; Spec correction 11)', () => {
+  const ID = 'w1';
+  const fly = { x: 100.5, y: 80.25, z: -40.75, yaw: 90, pitch: -20, mode: 'fly' as const, speed: 12 };
+  const autosaved = (f: typeof fly): StateRecord => snapshotState({
+    worldId: ID, fly: f, time: { t: 0.5, speedIndex: 0 }, hotbar: STATE_BOUNDS.normalizeHotbar(null), places: [], updated: 1,
+  });
+
+  test('a world just created by the menu (its record `newState`\'s, `player: null`, then `?world=<id>` in a new page) → \'new\'; the same record after an autosave wrote a pose → \'opened\' (a reload, or a menu Play of a world flown in before)', () => {
+    const created = newState(ID, STATE_BOUNDS);
+    expect(created.player).toBeNull();
+    expect(revealOpenOf({ saved: { state: created }, route: 'world' })).toBe('new');
+    const posed = autosaved(fly);
+    expect(posed.player).not.toBeNull();
+    expect(revealOpenOf({ saved: { state: posed }, route: 'world' })).toBe('opened');
+    // A bad pose saves no player (the spawn): it opens as new, its spawn's falls replayed (accepted as rare).
+    const bad = autosaved({ ...fly, x: Number.NaN });
+    expect(bad.player).toBeNull();
+    expect(revealOpenOf({ saved: { state: bad }, route: 'world' })).toBe('new');
+  });
+
+  test('`?flight`, `?bench` and a review link\'s fresh world (no saved world) → \'new\'', () => {
+    expect(revealOpenOf({ saved: null, route: 'flight' })).toBe('new');
+    expect(revealOpenOf({ saved: null, route: 'bench' })).toBe('new');
+    expect(revealOpenOf({ saved: null, route: 'world' })).toBe('new');
+    // The page asks it once, and opens the disc where the streaming route lifts the loading screen, before reveals may
+    // start (the flight's and the bench's worlds are new).
+    const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
+    expect(src).toMatch(/const revealOpen = revealOpenOf\(\{ saved, route: /);
+    expect(src.match(/reveal\.openDisc\(\);/g)).toHaveLength(1);
+    expect(src).toMatch(/if \(revealOpen === 'opened'\) reveal\.openDisc\(\);\n\s*reveal\.setLive\(true\);\n\s*if \(overlay\) \{/);
   });
 });
 

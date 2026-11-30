@@ -24,6 +24,16 @@
  *   remesh on the ordinary MESH lane (`remesh`), meshed with those offsets done (§4.5); a payload shown while a set it
  *   lists is already done (meshed before done) is written final and queued too. A `remesh` that returns false drops the
  *   column (rulings P28).
+ * - Seen (§5.3-§5.5, D5, D7): `openDisc()` (an opened saved world, at the lift) sets done every spring column a payload
+ *   staged so far references; `setEdited(test)` makes each later staged payload of a column `test` accepts (one with
+ *   DiffStore entries) set done every spring column it references; `markEdited(keys)` (an edit's dirty columns) sets
+ *   done every linked set the current payloads of those columns and of their 3 × 3 neighbours reference. Each sets
+ *   T0 −∞ beside done, so a set linked to it later has every hop come and is done at the next step (rulings P35). The
+ *   shown columns listing a set so finished are queued for the static remesh, and their listed quads are written in
+ *   their final state at most `writeCap` (512) quads per frame, nearest the camera's column first, their walks for the
+ *   finished sets moving without writing meanwhile (a record swapped in or freed meanwhile drops its pending writes:
+ *   its own reveal writes it at "now"). `clear()` (a terrain Apply, §5.1) drops the map, the sets, the columns and
+ *   every row's state: the regenerated world reveals as a new one.
  *
  * The step allocates nothing (SP4b D25; `zeroAlloc.test.ts`): the walks run over typed arrays kept per record, the
  * clock is a `Float64Array` slot (a closure double would be boxed), hops cross calls as small integers, and the start
@@ -31,6 +41,7 @@
  */
 import { REVEAL_ALWAYS, REVEAL_NEVER, REVEAL_TICKS_LAVA, REVEAL_TICKS_WATER, SIM_TPS } from '../core/constants';
 import { revealEntryOffset, revealPairBit } from '../core/revealEntry';
+import { colKeyCx, colKeyCz } from '../core/coords';
 import { MESH_PASS_OPAQUE, ROW_INTS, type ColumnMeshPayload } from '../mesh/column';
 import { columnKey } from './regionGrid';
 
@@ -79,8 +90,23 @@ export interface RevealManager {
   writesThisFrame: number;
   /** Columns waiting in the static remesh FIFO. */
   readonly remeshesQueued: number;
-  /** Revealing sets plus queued static remeshes plus pending finishing writes: 0 when idle (the smoke's hook, Task 18). */
+  /**
+   * Revealing sets plus queued static remeshes plus columns with finishing writes pending (rulings R19 item (b)): 0 when
+   * idle (the smoke's hook, Task 18).
+   */
   readonly active: number;
+  /** An opened saved world at the lift (SP7b spec §5.3): every spring column a payload staged so far references done. */
+  openDisc(): void;
+  /** Edited columns (§5.3): a payload staged from now on of a column `test` accepts sets every spring column it references done. */
+  setEdited(test: (cx: number, cz: number) => boolean): void;
+  /**
+   * An edit (§5.5): every linked set referenced by the current payloads of the columns `keys` names (core/coords
+   * `colKey`s, as the coordinator's `markEdited` takes them; rulings P36) and of their 3 × 3 neighbours done, their
+   * listed quads written final at most `writeCap` a frame, nearest first.
+   */
+  markEdited(keys: ArrayLike<number>): void;
+  /** A terrain Apply (§5.1): the map, the sets, the columns and every row's state dropped. */
+  clear(): void;
 }
 
 /** A spring column's node in the union-find; a root carries its linked set's state. */
@@ -100,6 +126,8 @@ interface SpringSet {
   revealingAt: number;
   /** The candidate list's rebuild that took it. */
   stamp: number;
+  /** The finishing pass (openDisc, setEdited, markEdited) that set it done (a root's). */
+  mark: number;
 }
 
 /** A staged payload as the manager keeps it. */
@@ -129,6 +157,12 @@ interface RevealColumn {
   /** Its index in the shown list, −1 when not drawn. */
   shownAt: number;
   queued: boolean;
+  /** The drawn record whose finishing writes are pending, or null; the sweep's next row group and quad. */
+  finish: RevealRecord | null;
+  finishG: number;
+  finishK: number;
+  /** Whether it sits in the finishing list (possibly stale, `finish` null). */
+  inFinishing: boolean;
 }
 
 const EMPTY_U32 = new Uint32Array(0);
@@ -152,10 +186,11 @@ export function createRevealManager(o: {
   readonly remesh: (cx: number, cz: number) => boolean;
   readonly simDistance: () => number;
   readonly rd: () => number;
-  /** Quads per frame for the finishing writes of edits (SP7b spec §5.5; 512 by default), from Task 19. */
+  /** Quads per frame for the finishing writes (SP7b spec §5.5; 512 by default). */
   readonly writeCap?: number;
 }): RevealManager {
   const backend = o.backend;
+  const writeCap = o.writeCap ?? 512;
   const sets = new Map<number, SpringSet>();
   const cols = new Map<number, RevealColumn>();
   const zeroed = new WeakMap<ColumnMeshPayload, Uint32Array>();
@@ -165,6 +200,14 @@ export function createRevealManager(o: {
   const queue: RevealColumn[] = [];
   let queueHead = 0;
   let queuedN = 0;
+  // The columns with finishing writes pending, nearest the camera's column first (sorted when a pass adds some).
+  const finishing: RevealColumn[] = [];
+  let finishHead = 0;
+  let finishN = 0;
+  let markGen = 0;
+  let edited: ((cx: number, cz: number) => boolean) | null = null;
+  // [cx, cz] of the camera's column at the last step.
+  const camCol = new Int32Array(2);
   let candDirty = false;
   let stamp = 0;
   let live = false;
@@ -235,13 +278,18 @@ export function createRevealManager(o: {
     runVis = want;
   };
 
-  /** Advances segment s of `rec` past every key its set has reached, touching each quad passed when `write`. */
+  /**
+   * Advances segment s of `rec` past every key its set has reached, touching each quad passed when `write` (and its set
+   * is not done while the column's finishing writes are pending: the finishing sweep writes those, capped).
+   */
   const walk = (col: RevealColumn, rec: RevealRecord, s: number, write: boolean): void => {
     const segs = rec.segs;
     const at = s * SEG_INTS;
     const g = segs[at + 1]!;
     const start = rec.groups[g * GROUP_INTS + 1]!;
-    const h = hopOf(find(rec.sets[segs[at + 2]!]!), rec.groups[g * GROUP_INTS + 3]!);
+    const r = find(rec.sets[segs[at + 2]!]!);
+    const h = hopOf(r, rec.groups[g * GROUP_INTS + 3]!);
+    if (r.done && col.finish === rec) write = false;
     const end = segs[at + 4]!;
     let ptr = segs[at + 5]!;
     if (segs[at] === SHOW) {
@@ -266,7 +314,7 @@ export function createRevealManager(o: {
     if (s === undefined) {
       const fresh: SpringSet = {
         key, cx, cz, parent: null as unknown as SpringSet, t0: Number.NaN, done: false, endS: 0, members: [],
-        revealingAt: -1, stamp: 0,
+        revealingAt: -1, stamp: 0, mark: 0,
       };
       fresh.parent = fresh;
       fresh.members.push(fresh);
@@ -406,6 +454,10 @@ export function createRevealManager(o: {
     };
   };
 
+  const newColumn = (cx: number, cz: number): RevealColumn => ({
+    cx, cz, pending: null, drawn: null, shownAt: -1, queued: false, finish: null, finishG: 0, finishK: 0, inFinishing: false,
+  });
+
   const columnAt = (cx: number, cz: number): RevealColumn | undefined => {
     const c = cols.get(smiKey(cx, cz));
     return c !== undefined && c.cx === cx && c.cz === cz ? c : undefined;
@@ -426,6 +478,104 @@ export function createRevealManager(o: {
   const listsDone = (rec: RevealRecord): boolean => {
     for (let s = 0; s < rec.segs.length; s += SEG_INTS) if (find(rec.sets[rec.segs[s + 2]!]!).done) return true;
     return false;
+  };
+
+  /**
+   * Root `r` done now, without its walk (§5.3, §5.5): T0 −∞ beside done, so a later link keeps every hop come and the
+   * merged set is done at the next step (rulings P35); marked for this pass. False when it was done already.
+   */
+  const finishSet = (r: SpringSet): boolean => {
+    if (r.done) return false;
+    r.done = true;
+    r.t0 = Number.NEGATIVE_INFINITY;
+    r.mark = markGen;
+    dropRevealing(r);
+    candDirty = true;
+    return true;
+  };
+  /** Every spring column record `rec` references, with its linked set, done (this pass). */
+  const finishReferenced = (rec: RevealRecord | null): void => {
+    if (rec === null) return;
+    for (let off = 0; off < OFFSETS; off++) {
+      const s = rec.sets[off];
+      if (s !== null && s !== undefined) finishSet(find(s));
+    }
+  };
+  /** Whether record `rec` lists a quad of a set this pass finished. */
+  const listsMarked = (rec: RevealRecord): boolean => {
+    for (let s = 0; s < rec.segs.length; s += SEG_INTS) if (find(rec.sets[rec.segs[s + 2]!]!).mark === markGen) return true;
+    return false;
+  };
+  const camDist2 = (c: RevealColumn): number => (c.cx - camCol[0]!) * (c.cx - camCol[0]!) + (c.cz - camCol[1]!) * (c.cz - camCol[1]!);
+  /** The end of a pass: each shown column listing a set it finished queued for the static remesh and for its finishing writes. */
+  const finishListing = (): void => {
+    let added = false;
+    for (let c = 0; c < shownList.length; c++) {
+      const col = shownList[c]!;
+      const rec = col.drawn!;
+      if (rec.n === 0 || !listsMarked(rec)) continue;
+      enqueue(col);
+      if (col.finish === null) finishN++;
+      col.finish = rec;
+      col.finishG = 0;
+      col.finishK = 0;
+      if (!col.inFinishing) {
+        col.inFinishing = true;
+        finishing.push(col);
+      }
+      added = true;
+    }
+    if (!added) return;
+    if (finishHead > 0) {
+      finishing.splice(0, finishHead);
+      finishHead = 0;
+    }
+    finishing.sort((a, b) => camDist2(a) - camDist2(b));
+  };
+  /** A column's pending finishing writes dropped (its record replaced or freed: its own reveal writes it at "now"). */
+  const dropFinish = (col: RevealColumn): void => {
+    if (col.finish === null) return;
+    col.finish = null;
+    finishN--;
+  };
+  /** The finishing sweep: the pending columns' listed quads written at "now", at most `writeCap` this frame, nearest first. */
+  const finishStep = (): void => {
+    let budget = writeCap;
+    while (finishHead < finishing.length) {
+      const col = finishing[finishHead]!;
+      const rec = col.finish;
+      if (rec !== null && rec === col.drawn) {
+        const gn = rec.groups.length / GROUP_INTS;
+        let g = col.finishG;
+        let k = col.finishK;
+        while (g < gn && budget > 0) {
+          const end = rec.groups[g * GROUP_INTS + 1]! + rec.groups[g * GROUP_INTS + 2]!;
+          while (k < end && budget > 0) {
+            if (stateOf(rec, g, k) !== rec.vis[k]) {
+              touch(col, rec, g, k);
+              budget--;
+            }
+            k++;
+          }
+          if (k === end) g++;
+        }
+        // Past the budget, a run of unchanged quads may remain: the next frame's sweep passes over them.
+        if (g < gn) {
+          col.finishG = g;
+          col.finishK = k;
+          break;
+        }
+        dropFinish(col);
+      } else {
+        dropFinish(col);
+      }
+      col.inFinishing = false;
+      finishHead++;
+    }
+    if (finishHead === finishing.length && finishHead > 0) {
+      finishing.length = 0;
+      finishHead = 0;
+    }
   };
 
   const dropShown = (col: RevealColumn): void => {
@@ -490,17 +640,19 @@ export function createRevealManager(o: {
     get clockS() { return clock[0]!; },
     writesThisFrame: 0,
     get remeshesQueued() { return queuedN; },
-    get active() { return revealing.length + queuedN; },
+    get active() { return revealing.length + queuedN + finishN; },
 
     step(stepS, camX, camZ) {
       clock[0] = clock[0]! + stepS;
       m.writesThisFrame = 0;
+      const camCx = Math.floor(camX / 16);
+      const camCz = Math.floor(camZ / 16);
+      camCol[0] = camCx;
+      camCol[1] = camCz;
       // §5.2's start test over the unseen sets a shown column references.
       if (live) {
         if (candDirty) rebuildCandidates();
         if (cands.length > 0) {
-          const camCx = Math.floor(camX / 16);
-          const camCz = Math.floor(camZ / 16);
           const sim = o.simDistance() + 0.5;
           const rd = o.rd() + 0.5;
           const simR2 = Math.floor(sim * sim);
@@ -533,6 +685,8 @@ export function createRevealManager(o: {
         const segN = rec.segs.length / SEG_INTS;
         for (let s = 0; s < segN; s++) walk(col, rec, s, true);
       }
+      // The finishing writes of the sets a pass finished, capped.
+      if (finishHead < finishing.length) finishStep();
       flush();
       // One static remesh per frame, on the ordinary MESH lane.
       while (queueHead < queue.length) {
@@ -552,24 +706,32 @@ export function createRevealManager(o: {
     staged(p) {
       let col = columnAt(p.cx, p.cz);
       if (col === undefined) {
-        col = { cx: p.cx, cz: p.cz, pending: null, drawn: null, shownAt: -1, queued: false };
+        col = newColumn(p.cx, p.cz);
         const old = cols.get(smiKey(p.cx, p.cz));
         if (old !== undefined) m.removed(old.cx, old.cz);
         cols.set(smiKey(p.cx, p.cz), col);
       }
-      col.pending = recordOf(p);
+      const rec = recordOf(p);
+      col.pending = rec;
       candDirty = true;
+      // An edited column's payload (§5.3): every spring column it references done.
+      if (edited !== null && rec !== EMPTY_RECORD && edited(p.cx, p.cz)) {
+        markGen++;
+        finishReferenced(rec);
+        finishListing();
+      }
     },
 
     shown(cx, cz) {
       let col = columnAt(cx, cz);
       if (col === undefined) {
-        col = { cx, cz, pending: null, drawn: null, shownAt: -1, queued: false };
+        col = newColumn(cx, cz);
         const old = cols.get(smiKey(cx, cz));
         if (old !== undefined) m.removed(old.cx, old.cz);
         cols.set(smiKey(cx, cz), col);
       }
       if (col.pending !== null) {
+        dropFinish(col);
         col.drawn = col.pending;
         col.pending = null;
       } else if (col.drawn === null) {
@@ -599,6 +761,7 @@ export function createRevealManager(o: {
       const col = columnAt(cx, cz);
       if (col === undefined) return;
       dropShown(col);
+      dropFinish(col);
       if (col.queued) {
         col.queued = false;
         queuedN--;
@@ -618,6 +781,49 @@ export function createRevealManager(o: {
 
     setLive(on) {
       live = on;
+    },
+
+    openDisc() {
+      markGen++;
+      for (const col of cols.values()) {
+        finishReferenced(col.drawn);
+        finishReferenced(col.pending);
+      }
+      finishListing();
+    },
+
+    setEdited(test) {
+      edited = test;
+    },
+
+    markEdited(keys) {
+      markGen++;
+      for (let i = 0; i < keys.length; i++) {
+        const cx = colKeyCx(keys[i]!);
+        const cz = colKeyCz(keys[i]!);
+        for (let k = 0; k < OFFSETS; k++) {
+          const col = columnAt(cx + (k % 3) - 1, cz + ((k / 3) | 0) - 1);
+          if (col === undefined) continue;
+          finishReferenced(col.drawn);
+          finishReferenced(col.pending);
+        }
+      }
+      finishListing();
+    },
+
+    clear() {
+      sets.clear();
+      cols.clear();
+      shownList.length = 0;
+      revealing.length = 0;
+      cands.length = 0;
+      queue.length = 0;
+      queueHead = 0;
+      queuedN = 0;
+      finishing.length = 0;
+      finishHead = 0;
+      finishN = 0;
+      candDirty = false;
     },
   };
   return m;

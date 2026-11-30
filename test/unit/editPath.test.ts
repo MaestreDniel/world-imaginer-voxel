@@ -30,7 +30,7 @@ const reply = (n: number, o: Partial<EditedMsg> = {}): EditedMsg => ({
 });
 
 /** A sim whose `edits` the test answers by hand, and a coordinator that logs the calls the path makes. */
-function fakes(states: (cx: number, cz: number) => 0 | 1 | 2 = () => 0) {
+function fakes(states: (cx: number, cz: number) => 0 | 1 | 2 = () => 0, withReveal = false) {
   const log: string[] = [];
   const answers: Array<{ resolve(m: EditedMsg): void; reject(e: Error): void }> = [];
   const sim = {
@@ -46,6 +46,8 @@ function fakes(states: (cx: number, cz: number) => 0 | 1 | 2 = () => 0) {
     simUnpin: vi.fn((cx: number, cz: number) => { log.push(`unpin ${cx},${cz}`); }),
     markEdited: vi.fn((keys: ArrayLike<number>) => { log.push(`markEdited ${keys.length}`); }),
   };
+  // The reveal manager's edit hook (SP7b spec §5.5), logged beside the coordinator's calls.
+  const reveal = withReveal ? { markEdited: vi.fn((keys: ArrayLike<number>) => { log.push(`reveal.markEdited ${keys.length}`); }) } : null;
   const latency: EditLatency = createEditLatency();
   const posted = vi.spyOn(latency, 'posted');
   const notices = { show: vi.fn<(text: string, ms: number) => void>(), hide: vi.fn<(text: string) => void>() };
@@ -68,8 +70,8 @@ function fakes(states: (cx: number, cz: number) => 0 | 1 | 2 = () => 0) {
     }
     t = v;
   };
-  const path = createEditPath({ sim, coordinator, latency, now: () => t, notices, timers });
-  return { log, answers, sim, coordinator, latency, posted, notices, path, setNow, timersPending: () => due.size };
+  const path = createEditPath({ sim, coordinator, latency, now: () => t, notices, timers, reveal });
+  return { log, answers, sim, coordinator, reveal, latency, posted, notices, path, setNow, timersPending: () => due.size };
 }
 
 /** `n` edits in column (0, 0). */
@@ -93,6 +95,18 @@ describe('createEditPath (SP5a spec §2.1, §2.6, §2.7)', () => {
     expect(f.log).toEqual(['pin 0,0', 'pin 1,0', 'edits 3', 'unpin 0,0', 'unpin 1,0', 'markEdited 2']);
     expect(f.coordinator.markEdited).toHaveBeenCalledWith(r.dirty);
     expect(f.path.pending()).toBe(false);
+  });
+
+  test('an edit tells the reveal manager (SP7b spec §5.5, D7; rulings P36): its `markEdited` gets the reply\'s `dirty`, the same keys as the coordinator\'s `markEdited`, before that call requests the edit\'s remesh', async () => {
+    const f = fakes(() => 0, true);
+    const p = f.path.post([at(3, 4), at(17, 4)]);
+    const r = reply(2);
+    f.answers[0]!.resolve(r);
+    await p;
+    expect(f.log).toEqual(['pin 0,0', 'pin 1,0', 'edits 2', 'unpin 0,0', 'unpin 1,0', 'reveal.markEdited 2', 'markEdited 2']);
+    expect(f.reveal!.markEdited).toHaveBeenCalledTimes(1);
+    expect(f.reveal!.markEdited.mock.calls[0]![0]).toBe(r.dirty);
+    expect(f.coordinator.markEdited.mock.calls[0]![0]).toBe(r.dirty);
   });
 
   test('`editState` 2 → `{ ok: false, why: \'regenerating\' }` and nothing posted', async () => {

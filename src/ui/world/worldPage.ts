@@ -3543,6 +3543,21 @@ export function restoredStart(state: StateRecord, q: WorldQuery, fixedT: number 
   };
 }
 
+/**
+ * Whether the reveal treats this load as an opened world or a new one (SP7b spec §5.3, D5; the plan's Spec correction
+ * 11): `'opened'` for a saved world (`?world=<id>`) whose state holds a saved pose (`player` not null: a reload of a
+ * saved world, a menu Play of a world flown in before), whose falls around the camera are done at the lift
+ * (`openDisc`); `'new'` otherwise: a world just created by the menu (its record `newState`'s, `player: null`, then
+ * opened in a new page), a review link's fresh world, the bench and `?flight`, whose spawn's falls start together at
+ * the lift. A saved world whose pose was bad, saved as no player, opens as new (accepted as rare).
+ */
+export function revealOpenOf(load: {
+  readonly saved: { readonly state: Pick<StateRecord, 'player'> } | null;
+  readonly route: 'world' | 'bench' | 'flight';
+}): 'new' | 'opened' {
+  return load.route === 'world' && load.saved !== null && load.saved.state.player !== null ? 'opened' : 'new';
+}
+
 /** After a saved world's reveal (SP5b spec §3.4 step 5): a player left walking walks again, through F's `switchMode`. */
 export function restoreMode(start: Pick<RestoredStart, 'walk'>, switchMode: () => void): void {
   if (start.walk) switchMode();
@@ -4440,6 +4455,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     });
     teardown.push(sections.addColumnListener(reveal));
     world.setReveal(reveal);
+    // Seen (SP7b spec §5.3, D5): a column with DiffStore entries (the read-through's test) has its springs done; an
+    // opened saved world (one with a saved pose) has every spring staged before the lift done at the lift (the
+    // streaming route's; the flight's and the bench's worlds are new).
+    if (simClient !== null) reveal.setEdited((cx, cz) => simClient.hasEntries(cx, cz));
+    const revealOpen = revealOpenOf({ saved, route: opts.flight !== undefined ? 'flight' : opts.bench !== undefined ? 'bench' : 'world' });
     const coordinator = createCoordinator({
       // D reads the sim's entries through (SP5a spec §2.5); null on the flight route. MESH reads the reveal's done offsets.
       jobs: worldJobsOf(workers, benchLog?.sim ?? simClient, (cx, cz) => reveal.revealDone(cx, cz)),
@@ -4687,6 +4707,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           latency: editLatency,
           now: () => performance.now(),
           notices: { show() {}, hide() {} },
+          reveal,
         });
         // The sim's failure: thread 15 dead, the path disabled, every sim pin released, and the script ends with it.
         simFailure = () => {
@@ -5156,6 +5177,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       latency: editLatency,
       now: () => performance.now(),
       notices: editPathNotices(notices),
+      reveal,
     });
     simFailure = () => onSimFailure({ store, coordinator, editPath, notices, saved: saved !== null });
     // The edit path's accepted replies, counted for the autosave (SP5b spec §3.2); every post below goes through it.
@@ -5307,7 +5329,14 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // The world-modification mode, created with the overlay below; its `beforeApply` holds a terrain change for its copy.
     let modifyRef: ModifyMode | null = null;
     const applyControl = createApplyControl({
-      coordinator,
+      // A terrain Apply regenerates the world with new springs: the reveal's session state is dropped first (SP7b spec §5.1).
+      coordinator: {
+        apply: (a) => {
+          if (a.from === 'T') reveal.clear();
+          coordinator.apply(a);
+        },
+        adopt: (generation) => coordinator.adopt(generation),
+      },
       driver: previewDriver,
       session,
       pool: workers,
@@ -5333,7 +5362,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       },
     });
     teardown.push(() => applyControl.dispose());
-    // The loading screen lifts (fading, or at once): the reveals may start (SP7b spec §5.2).
+    // The loading screen lifts (fading, or at once): an opened world's falls around the camera done (SP7b spec §5.3),
+    // and the reveals may start (§5.2).
+    if (revealOpen === 'opened') reveal.openDisc();
     reveal.setLive(true);
     if (overlay) {
       void loading.fadeOut(FADE_MS);

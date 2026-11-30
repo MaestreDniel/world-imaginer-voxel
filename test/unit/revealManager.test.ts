@@ -7,6 +7,7 @@
  * hidden) at quad 2h and, but for the last hop, a down cap (show h, hide h + 1) at quad 2h + 1 (rulings P29).
  */
 import { describe, expect, test } from 'vitest';
+import { colKey } from '../../src/core/coords';
 import { ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
 import { createRevealManager, type RevealManager } from '../../src/render/reveal';
 import { fakePayload, revealFall as fall, revealPayload as payload, type FakeRow } from './fixtures/payloads';
@@ -544,5 +545,220 @@ describe('the reveal manager: done and the static remesh (SP7b spec §4.5, §5.1
     t.put(payload(0, 0, [fallRow(200)], fall(SELF, 200)));
     expect(shownIn(t.writes.slice(again))).toEqual(Array.from({ length: 200 }, (_, k) => 2 * k));
     expect(hiddenIn(t.writes.slice(again))).toEqual([]);
+  });
+});
+
+describe('the reveal manager: seen (SP7b spec §5.3-§5.5, D5, D7)', () => {
+  /** The side quads of a fall of `hops` hops: its final state (every side shown, every cap hidden). */
+  const sides = (hops: number): number[] => Array.from({ length: hops }, (_, k) => 2 * k);
+  /** 40 spring columns 7 to 14 chunks from (0, 0), 3 apart. */
+  const forty = (): Array<[number, number]> => {
+    const out: Array<[number, number]> = [];
+    for (let z = -15; z <= 15 && out.length < 40; z += 3) {
+      for (let x = -15; x <= 15 && out.length < 40; x += 3) {
+        const d = Math.hypot(x, z);
+        if (d > 7 && d < 14) out.push([x, z]);
+      }
+    }
+    return out;
+  };
+
+  test('openDisc after 40 staged payloads (an opened world at the lift): every set they reference is done and written final, and none starts later; a payload staged afterwards of a set it marked is written final', () => {
+    const t = harness({ rd: 16 });
+    const springs = forty();
+    expect(springs).toHaveLength(40);
+    for (const [x, z] of springs) springAt(t, x, z);
+    expect(t.writes).toEqual([]);
+    t.m.openDisc();
+    for (const [x, z] of springs) expect(t.m.revealDone(x, z) & (1 << SELF), `${x},${z}`).not.toBe(0);
+    // Written final at the next frame (400 quads, under the 512 cap): every side shown, no cap.
+    const ws = t.step();
+    expect(quadsIn(ws)).toBe(400);
+    expect(hiddenIn(ws)).toEqual([]);
+    for (const [x, z] of springs) expect(t.shownQuads(x, z), `${x},${z}`).toEqual(sides(10));
+    // Live: nothing starts or is written again; the listing columns are remeshed static, one per frame.
+    t.m.setLive(true);
+    for (let i = 0; i < 45; i++) expect(t.step()).toEqual([]);
+    expect(t.m.active).toBe(0);
+    expect(t.env.remeshes).toHaveLength(40);
+    // A column beside the first spring listing that spring's fall, staged after the lift: written final at shown.
+    const [x0, z0] = springs[0]!;
+    const before = t.writes.length;
+    t.put(payload(x0, z0 + 1, [fallRow(10)], fall(offsetOf(x0, z0 + 1, x0, z0), 10)));
+    expect(shownIn(t.writes.slice(before))).toEqual(sides(10));
+    expect(hiddenIn(t.writes.slice(before))).toEqual([]);
+  });
+
+  test('a set made done by openDisc, linked later by a payload\'s revealLinks to an unseen set, stays shown (never re-hidden) and the merged set is done at the next step (rulings P35)', () => {
+    const t = harness();
+    springAt(t, 0, 0, 4);
+    t.m.openDisc();
+    t.m.setLive(true);
+    t.step();
+    expect(t.shownQuads(0, 0)).toEqual(sides(4));
+    // B (1, 1), unseen: its 3 × 3 misses column (2, 2).
+    t.put(payload(1, 1, [fallRow(30)], fall(SELF, 30)));
+    t.around(1, 1, (x, z) => x === 2 && z === 2);
+    for (let i = 0; i < 4; i++) t.step();
+    expect(t.shownQuads(1, 1)).toEqual([]);
+    const before = t.writes.length;
+    // Column (0, 1) restaged with a table linking A (its offset 1) and B (its offset 5).
+    t.put(payload(0, 1, [], [], [[offsetOf(0, 1, 0, 0), offsetOf(0, 1, 1, 1)]], [offsetOf(0, 1, 1, 1)]));
+    t.step();
+    const ws = t.writes.slice(before);
+    expect(hiddenIn(ws.filter((w) => w.cx === 0 && w.cz === 0))).toEqual([]);
+    expect(t.shownQuads(0, 0)).toEqual(sides(4));
+    expect(t.m.revealDone(1, 1)).toBe((1 << SELF) | (1 << offsetOf(1, 1, 0, 0)));
+    expect(t.shownQuads(1, 1)).toEqual(sides(30));
+    expect(hiddenIn(ws)).toEqual([]);
+    // Never re-hidden afterwards.
+    for (let i = 0; i < 8; i++) expect(hiddenIn(t.step())).toEqual([]);
+    expect(t.shownQuads(0, 0)).toEqual(sides(4));
+  });
+
+  test('setEdited: a staged payload of a column the test accepts (E) sets every spring column it references done at its staged, written final at shown; a column the test rejects reveals as before', () => {
+    const t = harness();
+    t.m.setEdited((cx, cz) => cx === 0 && cz === 1);
+    t.m.setLive(true);
+    // E (0, 1) lists the fall of the spring column (0, 0) (its offset 1) and holds a voxel of (1, 1)'s (its offset 5).
+    const e = payload(0, 1, [fallRow(10)], fall(offsetOf(0, 1, 0, 0), 10), [], [offsetOf(0, 1, 1, 1)]);
+    t.m.staged(e);
+    expect(t.m.revealDone(0, 1)).toBe((1 << offsetOf(0, 1, 0, 0)) | (1 << offsetOf(0, 1, 1, 1)));
+    const before = t.writes.length;
+    t.m.shown(0, 1);
+    expect(shownIn(t.writes.slice(before))).toEqual(sides(10));
+    expect(hiddenIn(t.writes.slice(before))).toEqual([]);
+    // (0, 0)'s own column, staged afterwards (the test rejects it): written final too, its set being done.
+    const own = t.writes.length;
+    t.put(payload(0, 0, [fallRow(10)], fall(SELF, 10)));
+    expect(shownIn(t.writes.slice(own))).toEqual(sides(10));
+    // A spring column whose payloads the test rejects starts as before at its first ready frame.
+    springAt(t, 3, 0);
+    t.step();
+    expect(t.shownQuads(3, 0)).toEqual([0, 1]);
+    expect(t.m.revealDone(3, 0) & (1 << SELF)).toBe(0);
+  });
+
+  test('a new world (no openDisc): the spawn\'s sets, staged before the lift, start together at the first live frame', () => {
+    const t = harness();
+    const spawn: Array<[number, number]> = [[0, 0], [3, 0], [0, 3], [-3, -3]];
+    for (const [x, z] of spawn) springAt(t, x, z);
+    expect(t.step()).toEqual([]);
+    t.m.setLive(true);
+    const ws = t.step();
+    expect(ws.map((w) => `${w.cx},${w.cz}`).sort()).toEqual(spawn.map(([x, z]) => `${x},${z}`).sort());
+    for (const w of ws) expect([w.quads, w.originals !== null]).toEqual([[0, 1], true]);
+    expect(t.m.active).toBe(4);
+  });
+
+  test('clear (a terrain Apply): the map, the sets and every row\'s state dropped; a payload staged afterwards at the same spring column starts as unseen at a new T0, its old neighbours not counted as shown', () => {
+    const t = harness();
+    t.m.setLive(true);
+    springAt(t, 0, 0, 4);
+    for (let i = 0; i < 8; i++) t.step();
+    expect(t.m.revealDone(0, 0)).toBe(1 << SELF);
+    springAt(t, 3, 0, 20);
+    t.step();
+    expect(t.m.active).toBeGreaterThan(0);
+    t.m.clear();
+    expect([t.m.revealDone(0, 0), t.m.revealDone(3, 0), t.m.active, t.m.remeshesQueued]).toEqual([0, 0, 0, 0]);
+    // The revealing (3, 0) is not walked on, and nothing is remeshed.
+    const remeshes = t.env.remeshes.length;
+    for (let i = 0; i < 4; i++) expect(t.step()).toEqual([]);
+    // The new world's (0, 0): unseen at shown (nothing written), not started while its 3 × 3 is only the old world's.
+    const before = t.writes.length;
+    t.put(payload(0, 0, [fallRow(4)], fall(SELF, 4)));
+    expect(t.writes.slice(before)).toEqual([]);
+    for (let i = 0; i < 4; i++) expect(t.step()).toEqual([]);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dz === 0) continue;
+        t.m.staged(fakePayload(dx, dz, []));
+        t.m.shown(dx, dz);
+      }
+    }
+    const clock = t.m.clockS;
+    expect(shownIn(t.step())).toEqual([0, 1]);
+    // A new T0 (this frame's clock): hop 1 at the next frame, done 4 frames on, remeshed then.
+    expect([shownIn(t.step()), t.m.clockS - clock]).toEqual([[2, 3], 0.5]);
+    for (let i = 0; i < 4; i++) t.step();
+    expect(t.m.revealDone(0, 0)).toBe(1 << SELF);
+    expect(t.env.remeshes.slice(remeshes)).toEqual(['0,0']);
+  });
+
+  test('markEdited on a column of a revealing set whose member M lies outside the MESH disc (Review Focus 5): the set is done, its listed quads written shown and caps hidden at most 512 per frame over successive frames, nearest columns first; M\'s payload staged later is written final and revealDone(M) has M\'s bit', () => {
+    // RD 3 from column (0, 0): A (3, 0) is inside the MESH disc (9 ≤ 12.25), M (4, 0) outside (16).
+    const t = harness({ rd: 3 });
+    t.m.setLive(true);
+    const M = offsetOf(3, 0, 4, 0);
+    t.put(payload(3, 0, [fallRow(400)], fall(SELF, 400), [[SELF, M]]));
+    t.put(payload(2, 0, [fallRow(400)], fall(offsetOf(2, 0, 3, 0), 400)));
+    for (const [x, z] of [[2, -1], [2, 1], [3, -1], [3, 1]] as const) t.put(fakePayload(x, z, []));
+    t.step();
+    for (let i = 0; i < 3; i++) t.step();
+    expect(t.shownQuads(2, 0)).toEqual(fallAt(3, 400));
+    expect(t.shownQuads(3, 0)).toEqual(fallAt(3, 400));
+    t.m.markEdited([colKey(2, 0)]);
+    expect(t.m.revealDone(3, 0)).toBe((1 << SELF) | (1 << M));
+    expect(t.m.revealDone(4, 0) & (1 << SELF)).not.toBe(0);
+    // 397 quads to write in each column (sides 4 … 399 shown, cap 3 hidden): (2, 0), the nearer, first.
+    const first = t.step();
+    expect(t.m.writesThisFrame).toBe(512);
+    expect(quadsIn(first)).toBe(512);
+    const firstFar = first.findIndex((w) => w.cx === 3);
+    expect(first.slice(0, firstFar).every((w) => w.cx === 2)).toBe(true);
+    expect(quadsIn(first.filter((w) => w.cx === 2))).toBe(397);
+    expect(quadsIn(first.filter((w) => w.cx === 3))).toBe(115);
+    const second = t.step();
+    expect([t.m.writesThisFrame, quadsIn(second)]).toEqual([282, 282]);
+    expect(second.every((w) => w.cx === 3)).toBe(true);
+    expect(t.step()).toEqual([]);
+    for (const x of [2, 3]) expect(t.shownQuads(x, 0), `${x}`).toEqual(sides(400));
+    expect(hiddenIn([...first, ...second])).toEqual([7, 7]);
+    // M's own column, meshed late: written final at shown.
+    const before = t.writes.length;
+    t.put(payload(4, 0, [fallRow(400)], fall(SELF, 400)));
+    expect(shownIn(t.writes.slice(before))).toEqual(sides(400));
+    expect(hiddenIn(t.writes.slice(before))).toEqual([]);
+    expect(t.m.revealDone(4, 0) & (1 << SELF)).not.toBe(0);
+    for (let i = 0; i < 4; i++) t.step();
+    expect([...t.env.remeshes].sort()).toEqual(['2,0', '3,0', '4,0']);
+  });
+
+  test('active counts the pending finishing writes (rulings R19 item (b)): after markEdited it stays above 0 until the last capped write, also once the static remesh is issued', () => {
+    const t = harness();
+    t.m.setLive(true);
+    springAt(t, 0, 0, 700);
+    t.step();
+    expect(t.m.active).toBe(1);
+    t.m.markEdited([colKey(0, 0)]);
+    // The set done (no longer revealing): one static remesh queued, one column with writes pending.
+    expect([t.m.active, t.m.remeshesQueued]).toEqual([2, 1]);
+    t.step();
+    // 700 to write (sides 1 … 699, cap 0): 512 now; the remesh issued.
+    expect([t.m.writesThisFrame, t.env.remeshes.length, t.m.remeshesQueued, t.m.active]).toEqual([512, 1, 0, 1]);
+    t.step();
+    expect([t.m.writesThisFrame, t.m.active]).toEqual([188, 0]);
+    expect(t.shownQuads(0, 0)).toEqual(sides(700));
+  });
+
+  test('a teleport (the camera 300 blocks away in one frame) changes no state: a revealing set walks on hop by hop, a done set stays done, and an unseen spring at the destination waits for its 3 × 3', () => {
+    const t = harness();
+    t.m.setLive(true);
+    springAt(t, 0, 0, 4);
+    for (let i = 0; i < 8; i++) t.step();
+    springAt(t, 3, 0, 40);
+    t.step();
+    for (let i = 0; i < 3; i++) t.step();
+    expect(t.shownQuads(3, 0)).toEqual(fallAt(3, 40));
+    t.put(payload(19, 0, [fallRow(10)], fall(SELF, 10)));
+    t.cam.cx = 19;
+    const ws = t.step();
+    expect(ws.every((w) => w.cx === 3 && w.cz === 0)).toBe(true);
+    expect([shownIn(ws), hiddenIn(ws)]).toEqual([[8, 9], [7]]);
+    expect(t.m.revealDone(0, 0)).toBe(1 << SELF);
+    expect(t.shownQuads(19, 0)).toEqual([]);
+    t.around(19, 0);
+    expect(shownIn(t.step().filter((w) => w.cx === 19))).toEqual([0, 1]);
   });
 });
