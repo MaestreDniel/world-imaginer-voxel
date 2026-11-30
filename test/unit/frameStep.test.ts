@@ -18,7 +18,7 @@ import {
 import { createTeleport } from '../../src/ui/world/teleport';
 import { EYE, createWalkState, type WalkState } from '../../src/player/walk';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR } from '../../src/world/blocks/index';
+import { AIR, GLASS, STONE } from '../../src/world/blocks/index';
 import type { VoxelStore } from '../../src/world/store/store';
 import { revealPayload } from './fixtures/payloads';
 
@@ -357,9 +357,10 @@ describe('createFrameStep (SP4b spec §7.2)', () => {
   });
 
   test('eyeFluidAt: the eye is in a fluid only below its surface height, 1 with the same fluid above or falling (SP7a spec §8, D29; Review Focus 3)', () => {
-    /** `here` at (0, 64, 0) and `above` at (0, 65, 0), no fluid elsewhere, every column Published. */
-    const at = (here: number, above: number = NO_FLUID) => ({
+    /** `here` at (0, 64, 0) and `above` at (0, 65, 0), no fluid elsewhere, the block `ceiling` at (0, 65, 0), every column Published. */
+    const at = (here: number, above: number = NO_FLUID, ceiling: number = AIR) => ({
       fluidAt: (bx: number, by: number, bz: number) => (bx !== 0 || bz !== 0 ? NO_FLUID : by === 64 ? here : by === 65 ? above : NO_FLUID),
+      blockAt: (bx: number, by: number, bz: number) => (bx === 0 && by === 65 && bz === 0 ? ceiling : AIR),
       publishedAt: () => true,
     });
     // A source, h 8/9 ≈ 0.889.
@@ -380,8 +381,26 @@ describe('createFrameStep (SP4b spec §7.2)', () => {
     expect(eyeFluidAt(at(NO_FLUID), 0.5, 64.5, 0.5, 2)).toBe(0);
   });
 
+  test('eyeFluidAt: a source under stone is full height (ceiling-full, SP7b spec §9.2, D11), as the mesh draws it; a flowing level under stone keeps its height', () => {
+    const at = (here: number, ceiling: number) => ({
+      fluidAt: (bx: number, by: number, bz: number) => (bx === 0 && by === 64 && bz === 0 ? here : NO_FLUID),
+      blockAt: (bx: number, by: number, bz: number) => (bx === 0 && by === 65 && bz === 0 ? ceiling : AIR),
+      publishedAt: () => true,
+    });
+    // The eye at y + 0.95 in a source: water under stone (h 1), none under air (h 8/9, as before).
+    expect(eyeFluidAt(at(WATER_SOURCE, STONE), 0.5, 64.95, 0.5, 0)).toBe(1);
+    expect(eyeFluidAt(at(WATER_SOURCE, AIR), 0.5, 64.95, 0.5, 0)).toBe(0);
+    expect(eyeFluidAt(at(LAVA_SOURCE, STONE), 0.5, 64.95, 0.5, 0)).toBe(2);
+    // Glass does not occlude (not PASS opaque); a level-3 voxel under stone keeps 5/9.
+    expect(eyeFluidAt(at(WATER_SOURCE, GLASS), 0.5, 64.95, 0.5, 0)).toBe(0);
+    expect(eyeFluidAt(at(packFluid(FLUID_WATER, 3), STONE), 0.5, 64.6, 0.5, 0)).toBe(0);
+  });
+
   test('eyeFluidAt: 0 above y 319 and below −64 without a read; `last` for a column not Published (SP7a spec §8)', () => {
-    const throws = { fluidAt: (): number => { throw new RangeError('outside'); }, publishedAt: (): boolean => { throw new RangeError('outside'); } };
+    const throws = {
+      fluidAt: (): number => { throw new RangeError('outside'); }, blockAt: (): number => { throw new RangeError('outside'); },
+      publishedAt: (): boolean => { throw new RangeError('outside'); },
+    };
     expect(eyeFluidAt(throws, 0.5, 320, 0.5, 1)).toBe(0);
     expect(eyeFluidAt(throws, 0.5, -64.5, 0.5, 2)).toBe(0);
     // The top voxel reads, with nothing above it to read.
@@ -390,11 +409,12 @@ describe('createFrameStep (SP4b spec §7.2)', () => {
         if (by > 319) throw new RangeError('outside');
         return by === 319 ? WATER_SOURCE : NO_FLUID;
       },
+      blockAt: (): number => { throw new RangeError('outside'); },
       publishedAt: () => true,
     };
     expect(eyeFluidAt(top, 0.5, 319.5, 0.5, 0)).toBe(1);
     // The camera's column freed by an Apply, or not yet generated (`fluidAt` 0): the last value stays.
-    const unpublished = { fluidAt: () => NO_FLUID, publishedAt: () => false };
+    const unpublished = { fluidAt: () => NO_FLUID, blockAt: () => -1, publishedAt: () => false };
     expect(eyeFluidAt(unpublished, 0.5, 64.5, 0.5, 1)).toBe(1);
     expect(eyeFluidAt(unpublished, 0.5, 64.5, 0.5, 2)).toBe(2);
     expect(eyeFluidAt(unpublished, 0.5, 64.5, 0.5, 0)).toBe(0);

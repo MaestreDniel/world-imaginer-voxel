@@ -24,7 +24,7 @@ import { metricTest } from '../harness/metric';
 import { bruteFaces, bruteXrayFaces, meshFaceCounts, revealFinalFaces, xrayFluidMismatches, xrayKeyFields } from '../harness/refs';
 import { genRegion, type RegionView } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
-import { surfaceTopWaterCounts } from '../harness/water';
+import { surfaceTopSplit, surfaceTopWaterCounts, type SurfaceTopSplit } from '../harness/water';
 import {
   caveRegionAt, caveRegionHolds, crossingPairs, MIN_CROSSING_PAIRS, waterWindowAt, waterWindowFeatures, waterWindowHolds, type WaterWindowKind,
 } from '../harness/windowScans';
@@ -93,6 +93,11 @@ import { nearestRank } from '../harness/zMetrics';
  *   (only a column whose Medium meshing holds water, the others' water quads staying 0): `noDepthQuadsPerFace`,
  *   `noDropQuadsPerFace`, `noLightQuadsPerFace` (R5's ratio) and `allFacesNoDepth`, `allFacesNoDrop`,
  *   `allFacesNoLight` (the definition before Task 33). `regions` and `columns` are R5's.
+ *   R5's population split (SP7b spec §13.2, §9.2; the plan's Spec correction 3; `water.ts`' `surfaceTopSplit`), pooled:
+ *   the counted tops with no occluder above (`splitOpenFaces`), their up quads (`splitOpenQuads`) and the sloped ones
+ *   (`splitOpenSloped`); the counted tops under an occluder (`splitOccFaces`, lowered tops drawn under it), their up
+ *   quads (`splitOccQuads`: every covered voxel under an occluder) and those tops' sources and flowing voxels
+ *   (`splitOccSources`, `splitOccFlowing`; ceiling-full leaves no source there). Per region in `.out/R5split.json`.
  * The four tests share one measurement (the first to run takes it).
  * F4's render parts (SP7b spec §13.1, §4.2, D9, D30; Task 15), every tier, on R1's first settle window (the coast with
  * its water spring), each interior column meshed revealing (`revealDone` 0, nothing done) and static (all done):
@@ -260,6 +265,8 @@ interface Measurement {
   readonly R2: Record<string, number>;
   readonly R4: Record<string, number>;
   readonly R5: Record<string, number>;
+  /** R5's population split per R5 region (header), by the region's label. */
+  readonly R5split: Record<string, SurfaceTopSplit>;
   readonly problems: string[];
   /** R5's water windows that no longer hold their scan's predicate. */
   readonly waterProblems: string[];
@@ -291,6 +298,8 @@ async function measure(): Promise<Measurement> {
   const facesOfClass = [0, 0, 0];
   const neutral = { top: [0, 0, 0], all: [0, 0, 0] };
   const windows = { coastSea: NaN, coastLand: NaN, coastFlowing: NaN, lakePositions: NaN };
+  const split: Record<string, SurfaceTopSplit> = {};
+  const pooled = { openFaces: 0, openQuads: 0, openSloped: 0, occFaces: 0, occQuads: 0, occSources: 0, occFlowing: 0 };
   const scratch = createMeshScratch();
   for (const s of list) {
     const views: Array<[keyof typeof hidden, RegionView]> = [];
@@ -364,6 +373,12 @@ async function measure(): Promise<Measurement> {
           r5.topQuads += top.quads;
           r5.sloped += top.sloped;
           r5.topFaces += top.faces;
+          const sp = surfaceTopSplit(view, cx, cz, p);
+          const region = (split[s.label] ??= { openFaces: 0, openQuads: 0, openSloped: 0, occFaces: 0, occQuads: 0, occSources: 0, occFlowing: 0 });
+          for (const k of Object.keys(pooled) as Array<keyof SurfaceTopSplit>) {
+            (region as Record<keyof SurfaceTopSplit, number>)[k] += sp[k];
+            pooled[k] += sp[k];
+          }
           const q = waterQuadsByClass(p);
           const fc = facesByClass(m.water);
           for (let c = 0; c < 3; c++) {
@@ -411,16 +426,23 @@ async function measure(): Promise<Measurement> {
     R5: {
       waterQuadsPerFace: ratio(r5.topQuads, r5.topFaces), waterQuads: r5.topQuads, waterFaces: r5.topFaces,
       slopedQuads: r5.sloped, slopedShare: ratio(r5.sloped, r5.topQuads),
+      splitOpenFaces: pooled.openFaces, splitOpenQuads: pooled.openQuads, splitOpenSloped: pooled.openSloped,
+      splitOccFaces: pooled.occFaces, splitOccQuads: pooled.occQuads, splitOccSources: pooled.occSources, splitOccFlowing: pooled.occFlowing,
       allFacesQuadsPerFace: ratio(allQuads, allFaces), allQuads, allFaces,
       sideQuadsPerFace: ratio(quadsByClass[SIDE]!, facesOfClass[SIDE]!), sideQuads: quadsByClass[SIDE]!, sideFaces: facesOfClass[SIDE]!,
       downQuadsPerFace: ratio(quadsByClass[DOWN]!, facesOfClass[DOWN]!), downQuads: quadsByClass[DOWN]!, downFaces: facesOfClass[DOWN]!,
       topQuadShare: ratio(quadsByClass[TOP]!, allQuads), sideQuadShare: ratio(quadsByClass[SIDE]!, allQuads), downQuadShare: ratio(quadsByClass[DOWN]!, allQuads),
       ...byKey, ...windows, ...common, regions: r5.regions, columns: r5.columns,
     },
+    R5split: split,
     problems,
     waterProblems,
   };
 }
+
+/** Where the recorded figures go, and their JSON (a non-finite number as a string). */
+const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
+const json = (v: unknown): string => `${JSON.stringify(v, (_, x: unknown) => (typeof x === 'number' && !Number.isFinite(x) ? String(x) : x), 2)}\n`;
 
 let measured: Promise<Measurement> | null = null;
 const measurement = (): Promise<Measurement> => (measured ??= measure());
@@ -441,12 +463,20 @@ metricTest('R5', ['waterQuadsPerFace'], async () => {
   return m.R5;
 });
 
+/** R5's population split per region (header), in `.out/R5split.json`; the pooled split sums to R5's counts. */
+test('R5 split recorded: open and occluded tops per region', async () => {
+  const m = await measurement();
+  mkdirSync(OUT_DIR, { recursive: true });
+  writeFileSync(join(OUT_DIR, 'R5split.json'), json({ id: 'R5', tier: process.env.METRICS_TIER ?? null, regions: m.R5split }));
+  expect(m.R5.splitOpenFaces! + m.R5.splitOccFaces!).toBe(m.R5.waterFaces);
+  expect(m.R5.splitOpenQuads! + m.R5.splitOccQuads!).toBe(m.R5.waterQuads);
+  expect(m.R5.splitOccSources! + m.R5.splitOccFlowing!).toBe(m.R5.splitOccFaces);
+}, 600_000);
+
 // ---------------------------------------------------------------- F4's render parts (SP7b §13.1, D9, D30; Task 15)
 
 /** F4's render window (header): R1's first settle window, the coast with its water spring. */
 const F4_WINDOW = R1_SETTLE_WINDOWS[0]!;
-const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
-const json = (v: unknown): string => `${JSON.stringify(v, (_, x: unknown) => (typeof x === 'number' && !Number.isFinite(x) ? String(x) : x), 2)}\n`;
 /** Every offset not done, and all done (SP7b spec §4.1). */
 const NONE_DONE = 0;
 const ALL_DONE = 0x1FF;

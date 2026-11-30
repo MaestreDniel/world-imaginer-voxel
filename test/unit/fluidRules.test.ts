@@ -6,9 +6,9 @@ import {
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import {
   capOf, cornerDrop, cornerHeight, FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, lastLevelOf, nearestDropDirs,
-  nearestDropDirsFor, nextLevel, ruleOffers, searchOf, splitV0V2, stepOf, surfaceHeight, type FluidRuleReader, type PassableReader,
+  nearestDropDirsFor, nextLevel, occludesDown, ruleOffers, searchOf, splitV0V2, stepOf, surfaceHeight, type FluidRuleReader, type PassableReader,
 } from '../../src/world/blocks/fluidRules';
-import { AIR, STONE } from '../../src/world/blocks/index';
+import { AIR, GLASS, STONE, TORCH } from '../../src/world/blocks/index';
 import { FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_WEST } from '../../src/world/blocks/kinds';
 
 const N = 1 << FACE_NORTH;
@@ -103,6 +103,22 @@ describe('fluidRules: surface and corner heights (SP7a spec §6.1, §6.2)', () =
     expect(surfaceHeight(packFluid(FLUID_LAVA, 0, true), false)).toBe(1);
     expect(surfaceHeight(WATER_SOURCE, true)).toBe(1);
     expect(surfaceHeight(packFluid(FLUID_WATER, 5), true)).toBe(1);
+  });
+
+  test('surfaceHeight under an occluder (ceiling-full, SP7b spec §9.2, D11): a source 1, a flowing level as before', () => {
+    expect(surfaceHeight(WATER_SOURCE, false, true)).toBe(1);
+    expect(surfaceHeight(packFluid(FLUID_WATER, 1), false, true)).toBe(7 / 9);
+    expect(surfaceHeight(LAVA_SOURCE, false, true)).toBe(1);
+    expect(surfaceHeight(packFluid(FLUID_LAVA, 2), false, true)).toBe(6 / 9);
+    expect(surfaceHeight(packFluid(FLUID_WATER, 0, true), false, true)).toBe(1);
+    // Without an occluder (the default) a source keeps its 8/9.
+    expect(surfaceHeight(WATER_SOURCE, false, false)).toBe(8 / 9);
+    expect(surfaceHeight(LAVA_SOURCE, false)).toBe(8 / 9);
+  });
+
+  test('occludesDown: a PASS opaque state with its down face full (stone); not air, glass, a torch or an unpublished −1', () => {
+    expect(occludesDown(STONE)).toBe(true);
+    for (const s of [AIR, GLASS, TORCH, -1]) expect(occludesDown(s), `state ${s}`).toBe(false);
   });
 
   test('the corner codes', () => {

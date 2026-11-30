@@ -36,7 +36,7 @@ import type { SpringList } from '../../src/gen/fluids/springs';
 import { DEFAULT_MESH_TABLES, type MeshTables } from '../../src/mesh/greedy';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
 import { MESH_PASS_TRANSLUCENT, MESH_PASS_XRAY, type ColumnMeshPayload } from '../../src/mesh/column';
-import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, NO_FLUID, fluidFalling, fluidType, hasFluid, packFluid } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, NO_FLUID, fluidFalling, fluidLevel, fluidType, hasFluid, packFluid } from '../../src/world/blocks/fluid';
 import {
   FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, cornerDrop, cornerHeight, isPassable, ruleOffers, surfaceHeight,
   type FluidRuleReader,
@@ -154,10 +154,12 @@ const faceKey = (lx: number, y: number, lz: number, face: number): number => ((y
  * shows against an occluding neighbour too (SP7a spec §6.2; rulings R27 item 3), by the rules above for a neighbour
  * holding no fluid.
  * A drawn top corner is read voxel by voxel by SP7a spec §6.1 for the voxel's fluid type: 1 (drop 0) when the voxel
- * holds the same fluid above it or is falling; else `cornerDrop(cornerHeight(…))` of the 4 voxels around the corner at
- * the voxel's y, in the spec's world order (−x−z, +x−z, +x+z, −x+z), each `CORNER_FULL` when it holds that fluid with
- * the same fluid above, its `surfaceHeight` when it holds that fluid, `CORNER_DRY` when passable without fluid, else
- * `CORNER_SOLID` (the other fluid included). Below y −64 is bedrock (opaque) and above y 319 air without fluid, as in
+ * holds the same fluid above it, is falling, or is a source under an occluder (ceiling-full, SP7b spec §9.2: PASS opaque
+ * with its down face full above it); else `cornerDrop(cornerHeight(…))` of the 4 voxels around the corner at the
+ * voxel's y, in the spec's world order (−x−z, +x−z, +x+z, −x+z), each `CORNER_FULL` when it holds that fluid with the
+ * same fluid above or is such a source, its `surfaceHeight` when it holds that fluid, `CORNER_DRY` when passable
+ * without fluid, else `CORNER_SOLID` (the other fluid included). A ceiling-full source's top is thus never below its
+ * voxel's top, and an occluder hides it as a falling top's. Below y −64 is bedrock (opaque) and above y 319 air without fluid, as in
  * the padded view (§5.1). PASS translucent states are not counted (SP4a's world has none; SP8a meshes them). The
  * column's four side neighbours must be in the view (RangeError otherwise), and with them, the view being a
  * rectangle, its diagonal neighbours, which the corners read.
@@ -169,15 +171,22 @@ export function bruteFaces(view: RegionView, cx: number, cz: number, t: MeshTabl
   const { pass, fullFaces, leaves } = t;
   const blockAt = (x: number, y: number, z: number): number => (y < -64 ? BEDROCK : y > 319 ? AIR : view.block(x, y, z));
   const typeAt = (x: number, y: number, z: number): number => (y < -64 || y > 319 ? FLUID_NONE : fluidType(view.fluid(x, y, z)));
+  /** Whether voxel (x, y, z), holding fluid, is a source under an occluder (ceiling-full, SP7b spec §9.2). */
+  const ceilingFull = (x: number, y: number, z: number): boolean => {
+    const b = view.fluid(x, y, z);
+    if (fluidFalling(b) || fluidLevel(b) !== 0) return false;
+    const above = blockAt(x, y + 1, z);
+    return pass[above] === PASS_OPAQUE && ((fullFaces[above]! >> FACE_DOWN) & 1) !== 0;
+  };
   /** A voxel's value in `cornerHeight` for fluid type `t`. */
   const code = (x: number, y: number, z: number, t: number): number => {
     const own = typeAt(x, y, z);
-    if (own === t) return typeAt(x, y + 1, z) === t ? CORNER_FULL : surfaceHeight(view.fluid(x, y, z), false);
+    if (own === t) return typeAt(x, y + 1, z) === t || ceilingFull(x, y, z) ? CORNER_FULL : surfaceHeight(view.fluid(x, y, z), false);
     return own === FLUID_NONE && isPassable(blockAt(x, y, z)) ? CORNER_DRY : CORNER_SOLID;
   };
   /** The drawn top of voxel (x, y, z), holding fluid type `t`, at the corner point (X, Z), as a drop in ninths. */
   const topDrop = (x: number, y: number, z: number, t: number, X: number, Z: number): number => {
-    if (fluidFalling(view.fluid(x, y, z)) || typeAt(x, y + 1, z) === t) return 0;
+    if (fluidFalling(view.fluid(x, y, z)) || typeAt(x, y + 1, z) === t || ceilingFull(x, y, z)) return 0;
     return cornerDrop(cornerHeight(code(X - 1, y, Z - 1, t), code(X, y, Z - 1, t), code(X, y, Z, t), code(X - 1, y, Z, t)));
   };
   /**

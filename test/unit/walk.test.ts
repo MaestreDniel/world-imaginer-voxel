@@ -326,6 +326,20 @@ describe('walkTick in thin water (SP7a spec §9.2, D15; Spec correction 15)', ()
     expect(wade.vy).toBeCloseTo(-0.0784, 12);
   });
 
+  test('a source under an opaque block counts at full height (ceiling-full, SP7b spec §9.2, D11), as the mesh and the eye read it: the feet 0.3 under its top swim', () => {
+    // A body 1.8 high cannot reach a source's top ninth under a full block without overlapping the block, so the reader's
+    // `collideTop` empties the ceiling's collision box (−1: it never reaches the feet). The walk reads the block above a
+    // fluid voxel for its height only. One tick from rest at feet 70.7: under the ceiling the source's surface is 71
+    // (0.3 above the feet: the water row, vy 0 · 0.8 − 0.005); under air it is 70 + 8/9 (0.189: the air row, as before).
+    const under = (ceiling: number): WalkReader => ({ ...film(WATER_SOURCE).set(0, 71, 0, ceiling), collideTop: (st) => (st === PACKED_ICE ? -1 : 1) });
+    const capped = bodyAt(0.5, 70.7, 0.5, false);
+    run(capped, under(PACKED_ICE), 1);
+    expect(capped.vy).toBeCloseTo(-0.005, 12);
+    const open = bodyAt(0.5, 70.7, 0.5, false);
+    run(open, under(AIR), 1);
+    expect(open.vy).toBeCloseTo(-0.0784, 12);
+  });
+
   test('a falling column slows a fall as before (drag 0.8): vy −1 becomes −0.805 in one tick; it sinks at −0.025 and holds the body at its foot', () => {
     // A falling water column at x 0, z 0 over y 70 … 199, stone below 70.
     const r = canned({ fluid: (x, y, z) => (x === 0 && z === 0 && y >= 70 && y < 200 ? packFluid(FLUID_WATER, 0, true) : 0) });

@@ -6,21 +6,26 @@
  *   own faces toward the water are the ones culled (`greedy.ts`, `boxes.ts`; SP5a spec §1.3); against lava its up face,
  *   and its down face unless that lava is drawn full (its top on the shared plane at all four corners); its up face
  *   even under an occluder when its top is lowered (not drawn full: below the shared plane, SP7a spec §6.2; rulings
- *   R27 item 3), as lava's;
+ *   R27 item 3), as lava's; a source under an occluder (PASS opaque with its down face full) is drawn full instead
+ *   (ceiling-full, SP7b spec §9.2, D11), so its top is culled as a falling top's and a flooded cave meets its rock;
+ *   lowered flowing tops under rock stay drawn;
  * - **side strips** (SP7a spec §6.2): a water voxel's side toward water or lava is a strip where the neighbour's top
  *   corners on the shared edge are lower than this voxel's drawn top there: its bottom vertices at the neighbour's
  *   corner drops (this voxel's where the neighbour's is higher), its top vertices at this voxel's, all four positions at
  *   the voxel's top, one quad per voxel. Each fluid computes its corners counting the other as solid, so water and lava
  *   may differ on a shared corner; two voxels of one fluid share theirs (below), so a same-fluid strip only rises where
- *   a voxel is drawn full (the same fluid above, or falling) beside one that is not;
+ *   a voxel is drawn full (the same fluid above, falling, or a source under an occluder) beside one that is not, and
+ *   only beside a falling one in fact: a corner beside a voxel with the same fluid above or ceiling-full is full on
+ *   both sides (SP7b rulings P21);
  * - **height** (SP7a spec §6.1): positions stay at the voxel's full height, `8·(ly + 1)` at the top (positions are
  *   whole 1/8 units); the water shader lowers each corner by its `cornerDrop` ninths. A surface voxel (no water above,
  *   not falling) takes on each top corner, of its top face and of its side faces, `cornerDrop(cornerHeight(…))` of the
  *   4 voxels around that corner at its y, always read in one world order (−x−z, +x−z, +x+z, −x+z around the corner),
  *   so neighbouring voxels, and the sections either side of a border through their pads, compute the same double and
- *   share every corner exactly: a water voxel with water above is `CORNER_FULL`, any other water voxel its
- *   `surfaceHeight`, a passable fluid-free voxel `CORNER_DRY` and anything else (solid, lava) `CORNER_SOLID`. A voxel
- *   with water above and a falling voxel are full height (drop 0 on every corner); bottom corners are 0;
+ *   share every corner exactly: a water voxel with water above, or a source under an occluder (ceiling-full), is
+ *   `CORNER_FULL`, any other water voxel its `surfaceHeight`, a passable fluid-free voxel `CORNER_DRY` and anything else
+ *   (solid, lava) `CORNER_SOLID`. A voxel with water above, a source under an occluder and a falling voxel are full
+ *   height (drop 0 on every corner), so an open neighbour's top rises to the rock's edge; bottom corners are 0;
  * - **depth:** every face of voxel i carries `depth[i]` (`fluidDepths`: the column's vertical water run, clamped to
  *   15) in its data word and its key;
  * - **light:** §5.3's smooth light per vertex, AO off, sampled in the plane of the voxel the face looks into, except a
@@ -57,7 +62,7 @@
  * (`emitCap`), never through the merge masks, so their keys need no room in key C.
  */
 import { CORNER_DRY, CORNER_FULL, CORNER_SOLID, REVEAL_ALWAYS, REVEAL_NEVER } from '../core/constants';
-import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidType, hasFluid } from '../world/blocks/fluid';
+import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid } from '../world/blocks/fluid';
 import { cornerDrop, cornerHeight, isPassable, splitV0V2, surfaceHeight } from '../world/blocks/fluidRules';
 import { ALL_FACES, PASS_OPAQUE } from '../world/blocks/kinds';
 import type { NeighborhoodReader } from '../world/store/api';
@@ -75,6 +80,7 @@ const NONE = FLUID_NONE;
 const typeOf = fluidType;
 const isFluid = hasFluid;
 const isFalling = fluidFalling;
+const levelOf = fluidLevel;
 const C_DRY = CORNER_DRY;
 const C_FULL = CORNER_FULL;
 const C_SOLID = CORNER_SOLID;
@@ -131,6 +137,8 @@ const UP = SIDE * SIDE;
 /** The face indices of up and down (`mesh/faces.ts`'s face order); the four side faces come before them. */
 const FACE_UP = 4;
 const FACE_DOWN = 5;
+/** The down face's bit in `fullFaces`: a block whose down face is full occludes the fluid below it. */
+const DOWN_BIT = 1 << FACE_DOWN;
 
 /**
  * Key A's bits: face 0-2, depth 3-6, cornerDrop of v0 … v3 7-22 (four bits each), bit 23 "a lava face" (depth 0), and
@@ -243,14 +251,33 @@ for (let f = 0; f < 4; f++) {
 const CAP = new Uint8Array(4);
 
 /**
- * A voxel's value in `cornerHeight` for fluid type `ft` (SP7a spec §6.1): `CORNER_FULL` for that fluid with the same
- * fluid above, the `surfaceHeight` of any other voxel of that fluid, `CORNER_DRY` for a passable voxel without fluid,
- * else `CORNER_SOLID` (the other fluid included).
+ * Whether fluid voxel `q` (padded) is drawn full under a ceiling (ceiling-full, SP7b spec §9.2, D11): a source (level 0,
+ * not falling) whose voxel above is PASS opaque with its down face full (`pass`, `full`: the call's tables).
  */
-function heightCode(blocks: Uint16Array, fluid: Uint8Array, q: number, ft: number): number {
+function ceilingFull(blocks: Uint16Array, fluid: Uint8Array, q: number, pass: Uint8Array, full: Uint8Array): boolean {
+  const b = fluid[q]!;
+  if (isFalling(b) || levelOf(b) !== 0) return false;
+  const above = blocks[q + UP]!;
+  return pass[above] === OPAQUE && (full[above]! & DOWN_BIT) !== 0;
+}
+
+/**
+ * Whether fluid voxel `q` (padded), of fluid type `ft`, is drawn full (its top at the voxel's top on all four corners,
+ * drop 0): falling, the same fluid above, or ceiling-full (SP7b rulings P31).
+ */
+function drawnFull(blocks: Uint16Array, fluid: Uint8Array, q: number, ft: number, pass: Uint8Array, full: Uint8Array): boolean {
+  return isFalling(fluid[q]!) || typeOf(fluid[q + UP]!) === ft || ceilingFull(blocks, fluid, q, pass, full);
+}
+
+/**
+ * A voxel's value in `cornerHeight` for fluid type `ft` (SP7a spec §6.1): `CORNER_FULL` for that fluid with the same
+ * fluid above or ceiling-full (a falling voxel is not: its height 1 is averaged), the `surfaceHeight` of any other voxel
+ * of that fluid, `CORNER_DRY` for a passable voxel without fluid, else `CORNER_SOLID` (the other fluid included).
+ */
+function heightCode(blocks: Uint16Array, fluid: Uint8Array, q: number, ft: number, pass: Uint8Array, full: Uint8Array): number {
   const b = fluid[q]!;
   const t = typeOf(b);
-  if (t === ft) return typeOf(fluid[q + UP]!) === ft ? C_FULL : SURFACE_HEIGHT(b, false);
+  if (t === ft) return typeOf(fluid[q + UP]!) === ft || ceilingFull(blocks, fluid, q, pass, full) ? C_FULL : SURFACE_HEIGHT(b, false);
   return t === NONE && PASSABLE(blocks[q]!) ? C_DRY : C_SOLID;
 }
 
@@ -258,10 +285,10 @@ function heightCode(blocks: Uint16Array, fluid: Uint8Array, q: number, ft: numbe
  * The drop of fluid type `ft`'s top corner at the −x−z corner of padded voxel `q`, from the 4 voxels around it read in
  * one world order (−x−z, +x−z, +x+z, −x+z of the corner), so every voxel sharing the corner computes the same double.
  */
-function cornerDropAt(blocks: Uint16Array, fluid: Uint8Array, q: number, ft: number): number {
+function cornerDropAt(blocks: Uint16Array, fluid: Uint8Array, q: number, ft: number, pass: Uint8Array, full: Uint8Array): number {
   return CORNER_DROP(CORNER_HEIGHT(
-    heightCode(blocks, fluid, q - 1 - SIDE, ft), heightCode(blocks, fluid, q - SIDE, ft), heightCode(blocks, fluid, q, ft),
-    heightCode(blocks, fluid, q - 1, ft),
+    heightCode(blocks, fluid, q - 1 - SIDE, ft, pass, full), heightCode(blocks, fluid, q - SIDE, ft, pass, full),
+    heightCode(blocks, fluid, q, ft, pass, full), heightCode(blocks, fluid, q - 1, ft, pass, full),
   ));
 }
 
@@ -269,17 +296,20 @@ function cornerDropAt(blocks: Uint16Array, fluid: Uint8Array, q: number, ft: num
  * Fills `STRIP` with the side strip of fluid voxel `v` (padded; `drops` its `DROPS` entry) through side face `f`
  * toward padded `q`, which holds fluid type `nt` (SP7a spec §6.2): top vertices at `v`'s corner drops, bottom vertices
  * at `nt`'s corner drops on the shared edge where they are lower, else at `v`'s. Returns whether any bottom vertex lies
- * below its top one (a strip to draw). A neighbour drawn full (the same fluid above, or falling) is never lower.
+ * below its top one (a strip to draw). A neighbour drawn full (the same fluid above, falling, or ceiling-full) is never
+ * lower.
  */
-function stripOf(blocks: Uint16Array, fluid: Uint8Array, f: number, v: number, q: number, nt: number, drops: number): boolean {
-  if (isFalling(fluid[q]!) || typeOf(fluid[q + UP]!) === nt) return false;
+function stripOf(
+  blocks: Uint16Array, fluid: Uint8Array, f: number, v: number, q: number, nt: number, drops: number, pass: Uint8Array, full: Uint8Array,
+): boolean {
+  if (drawnFull(blocks, fluid, q, nt, pass, full)) return false;
   let lower = false;
   for (let k = 0; k < 4; k++) {
     const c = CORNER_OF[f * 4 + k]!;
     const own = drops >>> (4 * c) & 15;
     STRIP[k] = own;
     if (DROP_SHIFT_OF[f * 4 + k] !== 16) continue;
-    const nb = cornerDropAt(blocks, fluid, v + CORNER_AT[c]!, nt);
+    const nb = cornerDropAt(blocks, fluid, v + CORNER_AT[c]!, nt, pass, full);
     if (nb > own) {
       STRIP[k] = nb;
       lower = true;
@@ -290,22 +320,22 @@ function stripOf(blocks: Uint16Array, fluid: Uint8Array, f: number, v: number, q
 
 /**
  * The four top-corner drops of padded voxel `q`, which holds fluid type `ft`, packed as a `DROPS` entry (SP7a spec
- * §6.1); 0 when it is drawn full (falling, or the same fluid above).
+ * §6.1); 0 when it is drawn full (falling, the same fluid above, or ceiling-full: SP7b spec §9.2).
  */
-function topDrops(blocks: Uint16Array, fluid: Uint8Array, q: number, ft: number): number {
-  if (isFalling(fluid[q]!) || typeOf(fluid[q + UP]!) === ft) return 0;
-  return cornerDropAt(blocks, fluid, q, ft) | cornerDropAt(blocks, fluid, q + 1, ft) << 4
-    | cornerDropAt(blocks, fluid, q + 1 + SIDE, ft) << 8 | cornerDropAt(blocks, fluid, q + SIDE, ft) << 12;
+function topDrops(blocks: Uint16Array, fluid: Uint8Array, q: number, ft: number, pass: Uint8Array, full: Uint8Array): number {
+  if (drawnFull(blocks, fluid, q, ft, pass, full)) return 0;
+  return cornerDropAt(blocks, fluid, q, ft, pass, full) | cornerDropAt(blocks, fluid, q + 1, ft, pass, full) << 4
+    | cornerDropAt(blocks, fluid, q + 1 + SIDE, ft, pass, full) << 8 | cornerDropAt(blocks, fluid, q + SIDE, ft, pass, full) << 12;
 }
 
 /** Fills `DROPS` for every water and lava voxel of the padded section (SP7a spec §6.1, §6.3). */
-function topCornerDrops(blocks: Uint16Array, fluid: Uint8Array): void {
+function topCornerDrops(blocks: Uint16Array, fluid: Uint8Array, pass: Uint8Array, full: Uint8Array): void {
   for (let y = 0; y < 16; y++) {
     for (let z = 0; z < 16; z++) {
       for (let x = 0; x < 16; x++) {
         const q = ORIGIN_AT + y * UP + z * SIDE + x;
         const t = typeOf(fluid[q]!);
-        if (t === WATER || t === LAVA) DROPS[(y << 8) | (z << 4) | x] = topDrops(blocks, fluid, q, t);
+        if (t === WATER || t === LAVA) DROPS[(y << 8) | (z << 4) | x] = topDrops(blocks, fluid, q, t, pass, full);
       }
     }
   }
@@ -341,7 +371,7 @@ export function meshFluid(
   /** 1 when the state is opaque for smooth light (PASS opaque, `fullFaces` 63), else 0. */
   const solid = (s: number): number => (pass[s] === OPAQUE && full[s] === FULL ? 1 : 0);
   const sink: QuadSink = (f, d, i, j, w, h, ka, kb, kc) => emit(f, d, i, j, w, h, ka, kb, kc, b);
-  topCornerDrops(blocks, fluid);
+  topCornerDrops(blocks, fluid, pass, full);
   for (let f = 0; f < 6; f++) {
     const an = AX_N[f]!;
     const au = AX_U[f]!;
@@ -372,22 +402,22 @@ export function meshFluid(
           const ns = blocks[q]!;
           const li = d * la + i * lu + j * lv;
           // An occluder hides the face, except a lowered top (DROPS ≠ 0), which never reaches the plane it shares with the
-          // block above (SP7a spec §6.2; rulings R27 item 3): only a top drawn full (falling, or the same fluid above) is
-          // culled. A lowered top drawn under an occluder takes its light from its own voxel's plane, not the occluder's,
-          // which the light engine never enters (light 0).
+          // block above (SP7a spec §6.2; rulings R27 item 3): only a top drawn full (falling, the same fluid above, or a
+          // source under this occluder: ceiling-full, SP7b spec §9.2) is culled. A lowered top drawn under an occluder takes
+          // its light from its own voxel's plane, not the occluder's, which the light engine never enters (light 0).
           const occluded = pass[ns] === OPAQUE && (full[ns]! & oppBit) !== 0;
           if (occluded && (f !== FACE_UP || DROPS[li] === 0)) continue;
           const nt = typeOf(fluid[q]!);
-          // Toward the same fluid only a strip (one drawn full beside one that is not: two voxels of one fluid share
-          // their corners) or a front cap (t listed, header) can show.
+          // Toward the same fluid only a strip (one drawn full beside one that is not: falling, the same fluid above or
+          // ceiling-full; two voxels of one fluid share their corners) or a front cap (t listed, header) can show.
           const same = nt === ft;
           const rt = same && keys !== null ? keys[q]! : ALWAYS;
-          const drawnFull = same && f < FACE_UP && (isFalling(fluid[v]!) || typeOf(fluid[v + UP]!) === ft);
-          if (same && !drawnFull && rt === ALWAYS) continue;
+          const ownFull = same && f < FACE_UP && drawnFull(blocks, fluid, v, ft, pass, full);
+          if (same && !ownFull && rt === ALWAYS) continue;
           // Water's surface under lava sits below lava's bottom face, on no shared plane, and stays; its down face over
           // lava stays unless that lava is drawn full, its top on the shared plane (SP7a spec §6.1: lava with water above
           // sits at its corners). Its top face is drawn only when no water is above (the skip above).
-          if (nt === LAVA && !same && f === FACE_DOWN && topDrops(blocks, fluid, q, LAVA) === 0) continue;
+          if (nt === LAVA && !same && f === FACE_DOWN && topDrops(blocks, fluid, q, LAVA, pass, full) === 0) continue;
           const lava = ft === LAVA;
           // Lava's keys carry no depth and no state (its words hold neither).
           const dep = lava ? 0 : depth[li]!;
@@ -400,7 +430,7 @@ export function meshFluid(
           const kcStatic = lava ? 0 : s | tint[s]! << 10;
           const kc = rk === ALWAYS ? kcStatic : lava ? rk + 1 : kcStatic | (rk + 1) << 13;
           if (same) {
-            const strip = drawnFull && stripOf(blocks, fluid, f, v, q, nt, drops);
+            const strip = ownFull && stripOf(blocks, fluid, f, v, q, nt, drops, pass, full);
             // A front cap (header; SP7b spec §4.2): the keys differ, and u is static, earlier on the same offset, or on
             // another offset.
             const cap = rt !== ALWAYS && rt !== rk && (rk === ALWAYS || rk >>> 12 !== rt >>> 12 || (rk & 0xFFF) < (rt & 0xFFF));
@@ -412,7 +442,7 @@ export function meshFluid(
               emitStrip(f, d, i, j, ka, kb, kc, b);
             }
             if (cap) {
-              capDrops(blocks, fluid, f, v, ft, drops, strip);
+              capDrops(blocks, fluid, f, v, ft, drops, strip, pass, full);
               const ka = (KA_PRESENT | kind | f | dep << KA_DEPTH
                 | CAP[0]! << KA_DROP | CAP[1]! << (KA_DROP + 4) | CAP[2]! << (KA_DROP + 8) | CAP[3]! << (KA_DROP + 12)) >>> 0;
               emitCap(f, d, i, j, ka, kb, kcStatic, rk, rt, b);
@@ -422,7 +452,7 @@ export function meshFluid(
           // Water's side toward lava is a strip, drawn only where lava's shared corners are lower; lava's side toward
           // water is an ordinary side, from its bottom to its corners.
           if (f < FACE_UP && nt === LAVA && !lava) {
-            if (!stripOf(blocks, fluid, f, v, q, nt, drops)) continue;
+            if (!stripOf(blocks, fluid, f, v, q, nt, drops, pass, full)) continue;
             const ka = (KA_PRESENT | kind | f | dep << KA_DEPTH
               | STRIP[0]! << KA_DROP | STRIP[1]! << (KA_DROP + 4) | STRIP[2]! << (KA_DROP + 8) | STRIP[3]! << (KA_DROP + 12)) >>> 0;
             emitStrip(f, d, i, j, ka, CORNER_LIGHT(light, blocks, solid, SMOOTH, q, su, sv, VERTS), kc, b);
@@ -491,10 +521,12 @@ function emitStrip(f: number, d: number, i: number, j: number, ka: number, kb: n
  * drawn (`strip`, `STRIP` filled), at the strip's bottom vertex on the same xz corner, so the cap ends where the strip
  * begins.
  */
-function capDrops(blocks: Uint16Array, fluid: Uint8Array, f: number, v: number, ft: number, drops: number, strip: boolean): void {
+function capDrops(
+  blocks: Uint16Array, fluid: Uint8Array, f: number, v: number, ft: number, drops: number, strip: boolean, pass: Uint8Array, full: Uint8Array,
+): void {
   for (let k = 0; k < 4; k++) {
     const fk = f * 4 + k;
-    CAP[k] = f === FACE_UP ? cornerDropAt(blocks, fluid, v + CORNER_AT[CORNER_OF[fk]!]!, ft)
+    CAP[k] = f === FACE_UP ? cornerDropAt(blocks, fluid, v + CORNER_AT[CORNER_OF[fk]!]!, ft, pass, full)
       : f === FACE_DOWN || DROP_SHIFT_OF[fk] === 16 ? 0
         : strip ? STRIP[PARTNER[fk]!]! : drops >>> DROP_SHIFT_OF[fk]! & 15;
   }

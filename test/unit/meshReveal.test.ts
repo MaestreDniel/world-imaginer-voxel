@@ -16,8 +16,9 @@
  * Task 15 (SP7b spec §4.2, D9, D30; rulings P21, P29): the front caps of each pair kind (the straight fall's down caps,
  * the landing's and the spill's side caps, a standing pool's up cap under a fall, two offsets meeting), a strip with its
  * cap cut below it on a synthetic falling voxel, a full-height cap and no strip beside a source drawn full by the same
- * fluid above; the cutout faces kept beside a listed fluid voxel (glass and a box state, inside the column and across its
- * +x border); and `revealFinalFaces` against `bruteFaces` (`F4.endFaces`).
+ * fluid above or by a stone ceiling (Task 22's ceiling-full, SP7b spec §9.2: the spring under its rock too); the cutout
+ * faces kept beside a listed fluid voxel (glass and a box state, inside the column and across its +x border); and
+ * `revealFinalFaces` against `bruteFaces` (`F4.endFaces`).
  */
 import { describe, expect, test } from 'vitest';
 import { MIN_Y, REVEAL_ALWAYS, REVEAL_NEVER } from '../../src/core/constants';
@@ -545,17 +546,20 @@ describe('front caps (SP7b spec §4.2, D9; rulings P21, P29)', () => {
     expect(spill).toHaveLength(pairs);
   });
 
-  test('the spring\'s cap toward the outlet (show REVEAL_ALWAYS, hide hop 1): its top vertices at the spring\'s own corner drops, its bottom ones 0', () => {
+  test('the spring under its rock, drawn full (ceiling-full, SP7b spec §9.2; rulings P21): its cap toward the outlet (show REVEAL_ALWAYS, hide hop 1) is full height, no strip shares its face, the spring has no up face, and the outlet\'s top rises to the rock', () => {
     const cap = caps.find((l) => l.voxels[0] === at(7, 100, 8))!;
     expect([cap.face, cap.show, cap.hide]).toEqual([FACE_EAST, REVEAL_ALWAYS, keyOfHop(1)]);
-    // The spring's own top (drawn under the stone above it: a lowered top).
-    const top = rowQuads(p, cap.row).find((q) => q.face === FACE_UP && q.corners.some((c) => c[0] === 7 && c[2] === 8) && q.corners.every((c) => c[0] >= 7 && c[0] <= 8 && c[2] >= 8 && c[2] <= 9))!;
-    const topDrop = (x: number, z: number): number => top.drops[top.corners.findIndex((c) => c[0] === x && c[2] === z)]!;
-    const drops = dropsAt(p, cap);
-    expect(drops.get('8,101,8')).toBe(topDrop(8, 8));
-    expect(drops.get('8,101,9')).toBe(topDrop(8, 9));
-    expect(topDrop(8, 8)).toBeGreaterThan(0);
-    expect([drops.get('8,100,8'), drops.get('8,100,9')]).toEqual([0, 0]);
+    expect(cap.corners.map((c) => c[1]).sort()).toEqual([100, 100, 101, 101]);
+    expect([...dropsAt(p, cap).values()]).toEqual([0, 0, 0, 0]);
+    const row = rowQuads(p, cap.row);
+    const within = (q: { corners: Array<[number, number, number]> }, x0: number, x1: number): boolean =>
+      q.corners.every((c) => c[0] >= x0 && c[0] <= x1 && c[2] >= 8 && c[2] <= 9 && c[1] >= 100 && c[1] <= 101);
+    // The cap is the only quad on the spring's east face (no strip: a corner beside a voxel drawn full is full) …
+    expect(row.filter((q) => q.face === FACE_EAST && within(q, 8, 8))).toHaveLength(1);
+    // … the spring's top is culled by the stone, and the outlet's top meets the stone's edge (drop 0 at x 8).
+    expect(row.filter((q) => q.face === FACE_UP && within(q, 7, 8))).toEqual([]);
+    const outletTop = listed.find((l) => l.voxels[0] === at(8, 100, 8) && l.face === FACE_UP)!;
+    expect([dropsAt(p, outletTop).get('8,101,8'), dropsAt(p, outletTop).get('8,101,9')]).toEqual([0, 0]);
   });
 
   test('a standing pool under the fall: an up cap on the pool voxel the fall lands in (show REVEAL_ALWAYS, hide the landing\'s key, drops 0); the fall\'s lowest voxel has no down cap', () => {
@@ -619,8 +623,11 @@ describe('front caps (SP7b spec §4.2, D9; rulings P21, P29)', () => {
   /** The quads whose face is east and whose plane is x = 9 at y 4 (positions in eighths): the unit face 8,4,8 east. */
   const onEast = (quads: readonly ReadQuad[]): ReadQuad[] =>
     quads.filter((q) => unpackFluid(q.words[0]!).face === FACE_EAST && q.corners.every((c) => c[0] === 72 && c[1] >= 32 && c[1] <= 40));
-  /** Two voxels at y 4 on a stone floor, (8, 4, 8) holding `a` and (9, 4, 8) holding `b`, `above` at (8, 5, 8). */
-  const pair = (a: number, b: number, above = NO_FLUID) => paddedFrom((_x, y) => (y <= 3 ? STONE : AIR), () => 0xF0,
+  /**
+   * Two voxels at y 4 on a stone floor, (8, 4, 8) holding `a` and (9, 4, 8) holding `b`, the fluid `above` and the block
+   * `ceiling` at (8, 5, 8).
+   */
+  const pair = (a: number, b: number, above = NO_FLUID, ceiling = AIR) => paddedFrom((x, y, z) => (y <= 3 ? STONE : x === 8 && y === 5 && z === 8 ? ceiling : AIR), () => 0xF0,
     (x, y, z) => (z !== 8 ? NO_FLUID : y === 4 ? (x === 8 ? a : x === 9 ? b : NO_FLUID) : y === 5 && x === 8 ? above : NO_FLUID));
 
   test('strip + cap: a falling voxel with no water above beside a lower listed voxel keeps its strip (listed with u, never hidden) and gets a cap from its bottom up to the strip\'s bottom vertices, never overlapping it', () => {
@@ -646,8 +653,11 @@ describe('front caps (SP7b spec §4.2, D9; rulings P21, P29)', () => {
     }
   });
 
-  test('a source drawn full by the same fluid above beside a lower listed voxel (the outlet under ceiling-full, Task 22 adds the rock): one full-height cap, no strip', () => {
-    const { quads, listed } = meshKeyed(pair(WATER_SOURCE, packFluid(FLUID_WATER, 1), WATER_SOURCE), new Map([[padIndex(9, 4, 8), keyOfHop(1)]]));
+  test.each([
+    ['the same fluid above', WATER_SOURCE, AIR],
+    ['a stone ceiling (the outlet under ceiling-full, SP7b spec §9.2)', NO_FLUID, STONE],
+  ])('a source drawn full by %s beside a lower listed voxel: one full-height cap, no strip (rulings P21)', (_name, above, ceiling) => {
+    const { quads, listed } = meshKeyed(pair(WATER_SOURCE, packFluid(FLUID_WATER, 1), above, ceiling), new Map([[padIndex(9, 4, 8), keyOfHop(1)]]));
     const east = onEast(quads);
     expect(east).toHaveLength(1);
     const cap = listed.find((l) => l.quad === east[0])!;

@@ -33,7 +33,7 @@ import { genRegion, regionView, type RegionView } from '../harness/region';
 import {
   a2Parts, a2RegionCounts, a5Examples, a5Parts, a5RegionCounts, lakeAirAdjacentCount, lakeSpillCount, loadWaterRegion, ORIGIN_AQUIFER, ORIGIN_SKY_OPEN,
   ORIGIN_SPRING, pooledClarkEvans, protoRuleReader, regionSpringList, regionVoxelOf, SPILL_SLOPE_MIN, springFacts, springFront, springsOfRegion,
-  surfaceTopWaterCounts, waterExamples, waterParts, waterRegionCounts,
+  surfaceTopSplit, surfaceTopWaterCounts, waterExamples, waterParts, waterRegionCounts,
   type A2RegionCounts, type A5RegionOptions, type WaterBox, type WaterRegionCounts,
 } from '../harness/water';
 
@@ -820,15 +820,18 @@ describe("R5's surface top faces (SP7a spec §6.5, D27; rulings P34)", () => {
    * - a 4 × 4 pool of sources two deep (x, z 2 … 5, y 4 … 5) in the air: 16 surface voxels at y 5, whose tops are the
    *   inner 2 × 2 (every corner drop 1, flat: one merged quad) and the ring of 12 (sloped: one quad each); the 16 at y 4
    *   have water above;
-   * - a source under stone at (8, 4, 8): a surface voxel whose top, lowered (alone in the air: flat, drop 3), the stone
-   *   does not hide (rulings R27 item 3);
+   * - water level 6 under stone at (8, 4, 8): a surface voxel whose top, lowered (alone in the air: flat, drop 8), the
+   *   stone does not hide (rulings R27 item 3);
+   * - a source under stone at (8, 4, 12): drawn full (ceiling-full, SP7b spec §9.2, D11), whose top the stone hides (no
+   *   face; before SP7b's Task 22 it was the lowered top above, rulings P32);
    * - falling water under stone at (13, 4, 4): a surface voxel drawn full, whose top the stone hides (no face);
    * - a source under a lava source at (11, 4, 11): no water above, so a surface voxel, its top drawn (flat, drop 3).
    */
   function scene(): VoxelStore {
     const at = new Map<string, number>();
     for (let y = 4; y <= 5; y++) for (let z = 2; z <= 5; z++) for (let x = 2; x <= 5; x++) at.set(key(x, y, z), WATER_SOURCE);
-    at.set(key(8, 4, 8), WATER_SOURCE);
+    at.set(key(8, 4, 8), packFluid(FLUID_WATER, 6));
+    at.set(key(8, 4, 12), WATER_SOURCE);
     at.set(key(11, 4, 11), WATER_SOURCE);
     at.set(key(11, 5, 11), LAVA_SOURCE);
     at.set(key(13, 4, 4), packFluid(FLUID_WATER, 0, true));
@@ -841,7 +844,7 @@ describe("R5's surface top faces (SP7a spec §6.5, D27; rulings P34)", () => {
           const fluid = new Uint8Array(4096);
           for (let i = 0; i < 4096; i++) {
             const [x, y, z] = [16 * cx + (i & 15), -64 + 16 * sy + (i >> 8), 16 * cz + ((i >> 4) & 15)];
-            blocks[i] = y <= 3 || (x === 8 && y === 5 && z === 8) || (x === 13 && y === 5 && z === 4) ? STONE : AIR;
+            blocks[i] = y <= 3 || (x === 8 && y === 5 && (z === 8 || z === 12)) || (x === 13 && y === 5 && z === 4) ? STONE : AIR;
             fluid[i] = at.get(key(x, y, z)) ?? NO_FLUID;
           }
           w.setFinal(sy, blocks, new Uint8Array(4096).fill(0xF0), fluid);
@@ -861,6 +864,11 @@ describe("R5's surface top faces (SP7a spec §6.5, D27; rulings P34)", () => {
     const m = meshFaceCounts(p);
     expect(new Set([...m.water].filter((k) => k % 6 === FACE_UP)).size).toBe(18);
     expect(m.quadsWater).toBeGreaterThan(15);
+    // R5's population split (SP7b spec §13.2; Spec correction 3): the level-6 top is the one under an occluder; the
+    // source under stone is not counted (ceiling-full); the top under lava is open (lava is not PASS opaque).
+    expect(surfaceTopSplit(view, 0, 0, p)).toEqual({
+      openFaces: 16 + 1, openQuads: 1 + 12 + 1, openSloped: 12, occFaces: 1, occQuads: 1, occSources: 0, occFlowing: 1,
+    });
   });
 
   test("the payload must be the column's own", () => {

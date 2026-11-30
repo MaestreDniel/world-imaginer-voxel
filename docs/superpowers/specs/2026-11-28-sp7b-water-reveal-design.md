@@ -39,14 +39,14 @@ The controller put eight questions to the user on 2026-11-28: the six Points bel
 - **(ii) Cutout faces beside a hidden flow** (builder check 6; D30, §4.2). A cutout solid face (leaves, glass) beside a fluid voxel on a reveal list is never culled against that voxel. So no hole shows in a tree or a pane while a flow is hidden. This adds a mesher rule, its test, and a small number of extra triangles in reveal meshes only, which go away at the static remesh.
 - **R5's bound ahead of the checkpoint** (builder check 3): answered by Point 2's rounding rule.
 
-1. **SP7b's size.** **The user's decision: the full L, about 34 tasks (realistic ceiling 40).** Counted as plan tasks: the first commit, which splits SP7b and moves the gates (1); the machine checks, the bench re-record, `measureChrome` on Wayland and the Chrome cells of f267c5f under the new OS, with your Firefox cell beside them (4); the CI work item, its shards and its sequencer (2); the reveal in D: the springs, the two-phase settle, the arrival ticks, the table and its storage (4); the replay reference and F4's parts (1); the mesher's reveal keys, front caps and the cutout rule (2); the reveal manager and its two backends (3); "seen", opening, teleporting and edits (1); what the player touches during a reveal (1); the simulation-distance setting (1); the surface: R5's split and the planar merge, ceiling-full, Fancy's facets, R5's gate (4); `riverMouth` (1); the bench rows, the reveal leg and the Chrome cells on SP7b's code (3); master pins and the obligations audit (1); review links, shots and the smoke (1); the full-tier run, CI at the exit with the exit, the production check and the user's check (4). About **34 tasks: L** (master's L is 2-3 weeks, M:1831; the brief's 30-35). Past SPs overran their plans by 6-8 tasks (critic C12), so 40 is the realistic ceiling.
+1. **SP7b's size.** **The user's decision: the full L, about 34 tasks (realistic ceiling 40).** Counted as plan tasks: the first commit, which splits SP7b and moves the gates (1); the machine checks, the bench re-record, `measureChrome` on Wayland and the Chrome cells of f267c5f under the new OS, with your Firefox cell beside them (4); the CI work item, its shards and its sequencer (2); the reveal in D: the springs, the two-phase settle, the arrival ticks, the table and its storage (4); the replay reference and F4's parts (1); the mesher's reveal keys, front caps and the cutout rule (2); the reveal manager and its two backends (3); "seen", opening, teleporting and edits (1); what the player touches during a reveal (1); the simulation-distance setting (1); the surface: the planar merge, ceiling-full with R5's population split (the plan's Spec correction 3), Fancy's facets, R5's gate (4); `riverMouth` (1); the bench rows, the reveal leg and the Chrome cells on SP7b's code (3); master pins and the obligations audit (1); review links, shots and the smoke (1); the full-tier run, CI at the exit with the exit, the production check and the user's check (4). About **34 tasks: L** (master's L is 2-3 weeks, M:1831; the brief's 30-35). Past SPs overran their plans by 6-8 tasks (critic C12), so 40 is the realistic ceiling.
    - **Chosen (the recommendation): build it as specified.**
    - **Not taken (trimmed, about 29 tasks):**
      - (a) the walk, the eye and aim read the final world during a reveal, so you could swim in a fall that has not appeared yet (D8; −1);
      - (b) Fancy's facets stay as they are at the coast (D13; −1);
      - (c) no reveal leg: G1 with reveals would be read only where the stream legs cross springs, which may be few (D24; −1);
      - (d) SP7b's Chrome cells not split from the OS's: no Chrome cells of f267c5f on the new OS (§1.4), your Firefox cell staying (−1);
-     - (e) the task that adds R5's recorded `slopedShare` part (§13.2) and L1 folded into one task (−1).
+     - (e) R5's recorded population split (§13.2; `slopedShare` is already recorded, the plan's Spec correction 3) and L1 folded into one task (−1).
 
    **What the choice settles:** D8, D13, D24 and D27 stand as written, and so do §1.4, §7, §13.4 and §18. The size in the header is L, about 34 tasks.
 
@@ -62,7 +62,7 @@ The controller put eight questions to the user on 2026-11-28: the six Points bel
      - **L1, merging coplanar sloped tops** (§9.3), the lever SP7a named, gives quick about 0.49: sloped tops rarely repeat a corner pattern.
      - **L2, ceiling-full** (§9.2), stops drawing a water top pressed against a rock ceiling. It gives quick about 0.27, full about 0.29 and fast about 0.46; with L1, quick about 0.26.
        - Most of that drop is a smaller counted population, not fewer quads per face. R5 counts what is drawn (SP7a's R27 item 3), and the cave-ceiling source tops that L2 stops drawing leave both sides of the ratio. On quick the counted faces fall from 81,402 to 48,059 (−41 %), and the modelled quads from 43,320 to 14,374 (recon-surface §1.3).
-       - L2 also brings back a source drawn full height under rock. That is the look R27 item 3 (71161d7) replaced after the slit you saw. Ceiling-full closes that slit from the other side, with a strip up to the rock (§9.2), and the `floodedCeiling` shot is taken at that very spot (§13.6).
+       - L2 also brings back a source drawn full height under rock. That is the look R27 item 3 (71161d7) replaced after the slit you saw. Ceiling-full closes that slit from the other side, the open neighbour's top rising to the rock (§9.2; no strip, the plan's rulings P21), and the `floodedCeiling` shot is taken at that very spot (§13.6).
      - **Below that, only a renderer change helps:** `depth` and light read in the shader from per-column textures instead of from the vertex word. With L1, L2 and both of these, quick reads 0.113 and fast 0.147.
    - **So ≤ 0.1 is not reachable on any tier**, even with every lever.
 
@@ -528,11 +528,11 @@ The walk reads `fluidAt` (`src/player/walk.ts:207-211`), the eye's fog `eyeFluid
 
 ### 9.2 Ceiling-full (L2, D11)
 
-- **Rule:** a water or lava **source** whose voxel above is PASS opaque with a full down face is drawn full: its top is culled exactly as a falling top is (`fluid.ts:296-301`), and its corner code is `CORNER_FULL` for its neighbours (`fluid.ts:184-189`), as for "same fluid above". `stripOf`'s "drawn full" test (`fluid.ts:208-210`) counts it, so a lower open neighbour gets a strip up to the rock, which closes the slit SP7a's R27 item 3 fixed (71161d7) from the side it was seen. Lowered **flowing** tops under rock stay drawn, so a thin stream in a 1-high tunnel does not render as a full block.
+- **Rule:** a water or lava **source** whose voxel above is PASS opaque with a full down face is drawn full: its top is culled exactly as a falling top is (`fluid.ts:296-301`), and its corner code is `CORNER_FULL` for its neighbours (`fluid.ts:184-189`), as for "same fluid above". `stripOf`'s "drawn full" test (`fluid.ts:208-210`) and the same-fluid side gate count it (one `drawnFull` predicate: falling, the same fluid above or ceiling-full; the plan's rulings P31). A corner beside a voxel drawn full is full, so a lower open neighbour's top rises to the rock at their shared edge and no strip is drawn on either side of it (corrected with Task 22, the plan's rulings P21); that closes the slit SP7a's R27 item 3 fixed (71161d7) from the side it was seen. Lowered **flowing** tops under rock stay drawn, so a thin stream in a 1-high tunnel does not render as a full block.
 - **One function:** in `fluidRules.ts`' `surfaceHeight(byte, sameAbove)` (:77-79) the condition becomes "the same fluid or, for a source, an occluder above", so the eye's fog test and the walk agree with the mesh (a change of at most 1/9 of a block). `surfaceHeight` feeds the mesher, the eye and the walk, not the settle (S7a:277), so no generated byte changes.
 - **Lockstep:** R1's brute force (its corner rule `test/harness/refs.ts:168`, its occluder rule :208-211) and `surfaceTopWaterCounts`' `lowered` (`water.ts:1641-1655`); master §4.4's face rule and its pin, as 71161d7 moved them.
 - **Effect** (measured model): R5 as §9.1; about −29.6k up quads (about 59k triangles) over quick's 472 R5 columns; 281 more sloped open tops on quick where the open surface rises to meet a stepped or overhanging ceiling. Judged in shots on both tiers (`floodedCeiling` at the spot of the slit 71161d7 fixed, and a spring notch, §13.6). Not a gate change (R5 counts what the mesher draws, as R27 item 3 set), but it shrinks R5's counted population (Point 2).
-- **With the caps:** a spring's source is drawn full under ceiling-full, so its strip and its cap toward the outlet voxel would coincide until the outlet arrives; §4.2 cuts the cap to the part below the strip.
+- **With the caps:** a spring's source is drawn full under ceiling-full. A corner beside a voxel drawn full is full, so the source has no strip toward the outlet voxel, only a full-height cap until the outlet arrives (§4.2; corrected with Task 22, the plan's rulings P21).
 
 ### 9.3 Coplanar sloped tops (L1, D12)
 
@@ -600,7 +600,7 @@ A new id with a master row (§16 item 11), every part `activeFrom` 'SP7b', gated
 
 ### 13.2 R5, R1, DT1 and the re-asserted parts
 
-- **R5** (`test/thresholds.ts:228`; `render.metric.ts:415`): parked at 'SP7c' by the first commit; after L1 and L2 the checkpoint task reads fast, quick and full, then sets the row by Point 2 (a)'s rule (quick and full at the reading rounded up to the next 0.05; fast recorded; a quick or full reading above 0.35 stops for the user) and moves it to 'SP7b' (a TIGHTEN of when); `R5.slopedShare` recorded.
+- **R5** (`test/thresholds.ts:228`; `render.metric.ts:415`): parked at 'SP7c' by the first commit; after L1 and L2 the checkpoint task reads fast, quick and full, then sets the row by Point 2 (a)'s rule (quick and full at the reading rounded up to the next 0.05; fast recorded; a quick or full reading above 0.35 stops for the user) and moves it to 'SP7b' (a TIGHTEN of when); `R5.slopedShare` already recorded (since SP7a's Task 33). R5's population split is recorded with ceiling-full (the plan's Spec correction 3): the counted tops open and under an occluder, the latter's sources and flowing voxels, faces and quads, pooled in `.out/R5.json` (`splitOpenFaces`, `splitOpenQuads`, `splitOpenSloped`, `splitOccFaces`, `splitOccQuads`, `splitOccSources`, `splitOccFlowing`) and per region in `.out/R5split.json`, read before and after L2 in Exit evidence.
 - **R1:** 0 / 0 with ceiling-full in the brute force and the static mesh (caps and D30's kept cutout faces are never in a static mesh).
 - **DT1:** `settleReference`, `settleIsolated` (two-phase settle; the reference now two-phase too, §13.1), `DT1.lightMismatches` (`metricTest('DT1', ['lightMismatches'])`, `test/metrics/light.metric.ts:411`); goldens 68/68 (Bun, `?selftest=1` in Chrome and Firefox).
 - **L1, L3, R3, R7, E1-E6** re-asserted unchanged (light final; the diff format untouched; R7's probe unchanged, §4.1).
@@ -627,7 +627,7 @@ On the re-recorded `test/baselines.json` (§1.2), the DoD's +30 % (M:1826) on ev
 
 ### 13.6 Review links, the user's check and the production check (D15)
 
-- **Links** (`docs/superpowers/specs/assets/sp7b/water.examples.json`, mirrored in `test/tools/uiSmoke.ts` as `SP7B_POSES`): `waterfall1`-`waterfall3`, `islandFall`, `lavaFall` (SP7a's poses; each opens a fresh world, so its fall plays when the loading screen lifts; night vision suggested at `lavaFall`); `approach1` (the eye 9 chunks from `waterfall1`, facing it, outside the default simulation distance: fly toward it and watch it start at 6 chunks); `coastFancy1`, `coastFancy2` (the user's screenshots' eyes, x 432.8 y 72.7 z 13.3 and x 209.2 y 65.6 z −76.3, archipelago, seed '42'); `floodedCeiling` (the flooded cave at the spot of the slit the user saw before 71161d7, whose ceiling steps; if no such spot is recorded, one found by the harness, and a second pose there if the slit's spot is small; if it is larger than `floodedUnderSea` it also serves SP7c's larger-example item); `springNotch` (a spring's outlet under a rock ceiling, where ceiling-full's strip meets the outlet's cap, §4.2); `riverMouth` (§10).
+- **Links** (`docs/superpowers/specs/assets/sp7b/water.examples.json`, mirrored in `test/tools/uiSmoke.ts` as `SP7B_POSES`): `waterfall1`-`waterfall3`, `islandFall`, `lavaFall` (SP7a's poses; each opens a fresh world, so its fall plays when the loading screen lifts; night vision suggested at `lavaFall`); `approach1` (the eye 9 chunks from `waterfall1`, facing it, outside the default simulation distance: fly toward it and watch it start at 6 chunks); `coastFancy1`, `coastFancy2` (the user's screenshots' eyes, x 432.8 y 72.7 z 13.3 and x 209.2 y 65.6 z −76.3, archipelago, seed '42'); `floodedCeiling` (the flooded cave at the spot of the slit the user saw before 71161d7, whose ceiling steps; if no such spot is recorded, one found by the harness, and a second pose there if the slit's spot is small; if it is larger than `floodedUnderSea` it also serves SP7c's larger-example item); `springNotch` (a spring's outlet under a rock ceiling, where the source drawn full by ceiling-full meets the outlet: its full-height cap, no strip, §4.2, the plan's rulings P21); `riverMouth` (§10).
 - **Shots** (`--shots`, RD 12): a sequence of 4 frames per fall link (0, 2, 5 and 12 s after the loading screen lifts; `lavaFall` at 0, 15, 40 and 70 s), one per other link, Fast and Fancy at the coast links, `floodedCeiling` and `springNotch` on both tiers (`springNotch` also at 0 and 2 s, during its reveal).
 - **Smoke:** the Simulation distance row in step with RD and live; a reveal step at `waterfall1` (a pixel column below the outlet dry at 0.5 s and water at 12 s, SwiftShader tolerance).
 - **The user's check** (in the user's own Firefox on production, from the links): waterfalls falling the first time (`waterfall1`-`3`, `islandFall`), and starting as you approach (`approach1`); a lava fall in the abyss falling (and the walls' glow, accepted, Point 4 (a)); a fall you watched not falling again when you fly away and come back; the coast at the screenshots' positions (`coastFancy1`, `coastFancy2`: the pits remain until SP7d, Point 3 (a); the facets softer at Fancy); a flooded cave meeting its ceiling (`floodedCeiling`); a river mouth (`riverMouth`); the Simulation distance setting (2 to RD, live, restored after RD goes down and up). A finding the user asks to fix in SP7b is a finding before `main`.
@@ -1171,6 +1171,55 @@ No lava reveal is over 180 s, so there is no STOP (Point 4 (a)). No table is tru
 - Local file times were 89 s (biomes, against 88 s on 05ace7e), 66 s (presets) and 118 s (default).
 - The vitest process's resident set, sampled around each tile with its 4 region workers, peaked at 2.3-4.0 GB. That is under the 6 GB scope.
 - **Placement:** quick `caves-biomes-persist` adds about 2 s per region on 4 workers. It stays well under about 5:20, so the lever does not fire and every group gates F4 on every tier.
+
+### Ceiling-full and R5's split (Task 22)
+
+**Ceiling-full is in** (§9.2, D11): a water or lava source under a PASS-opaque block with a full down face is drawn full in `surfaceHeight` (the eye and the walk), in the mesher (`drawnFull`/`ceilingFull`, the plan's rulings P31), in R1's brute force and in R5's `lowered`. No generated byte moves (goldens below).
+
+**Corrected while building** (the plan's rulings P21): a corner beside a voxel drawn full is full, so no strip is drawn toward or from a ceiling-full source. A lower open neighbour's top rises to the rock at their shared edge instead, and the spring's cap toward its outlet is full height with no strip. §9.2's rule and "With the caps" bullets, Point 2's record and §13.6's `springNotch` are reworded to match. R1's brute force agrees on hand-built cases (a flooded cell, a stepped ceiling, a source beside a lower flowing voxel, lava) and on every metric region: R1 is 0 / 0.
+
+**R5 and its population split** (`render.metric.ts`, Medium meshing; `.out/R5.json` pooled, `.out/R5split.json` per region; the plan's Spec correction 3). "Open" means no occluder above the counted top. "Occ" means under a PASS-opaque block with a full down face.
+
+| tier | | `waterQuadsPerFace` | faces | quads | sloped | open faces | open quads | open sloped | occ faces | occ quads | occ sources | occ flowing |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| quick | before | 0.5171 | 81,402 | 42,095 | 28,188 | 47,557 | 12,521 | 4,204 | 33,845 | 29,574 | 33,332 | 513 |
+| quick | after | **0.2740** | 48,059 | 13,168 | 4,995 | 47,557 | 12,666 | 4,503 | 502 | 502 | 0 | 502 |
+| fast | before | 0.7693 | 3,871 | 2,978 | 2,166 | 994 | 462 | 131 | 2,877 | 2,516 | 2,868 | 9 |
+| fast | after | **0.4696** | 1,003 | 471 | 140 | 994 | 462 | 131 | 9 | 9 | 0 | 9 |
+
+- **Against the model** (recon-surface §1.3; Point 2): quick about 0.27 (read 0.2740), fast about 0.46 (read 0.4696). Quick's counted faces fall from 81,402 to 48,059, exactly the model's figure; the 502 flowing tops under rock it keeps are the 502 read here.
+- **The occluded population is gone but for flowing tops.** Every source under rock leaves both sides of the ratio. 11 flowing tops under rock leave with them: every corner of each touches a ceiling-full source, so each is drawn full and culled.
+- **The open tops gain 145 quads on quick** (12,521 → 12,666) and **299 sloped tops** (4,204 → 4,503; the model said about 281). These are open surfaces that now rise to meet a stepped or overhanging ceiling. Fast's open tops are unchanged.
+- **Full** is read at the R5 checkpoint (Task 25; the model says about 0.29).
+
+Quick, per region (before → after; open faces unchanged by construction):
+
+| region | open faces | open quads | open sloped | occ faces | occ quads | occ sources | occ flowing |
+|---|---|---|---|---|---|---|---|
+| seed '42' spawn (0, 0) | 610 | 362 → 376 | 204 → 227 | 2,977 → 25 | 2,615 → 25 | 2,952 → 0 | 25 → 25 |
+| seed '1' spawn (64, 0) | 5,329 | 2,202 → 2,216 | 716 → 757 | 5,502 → 36 | 4,736 → 36 | 5,465 → 0 | 37 → 36 |
+| amplified window (−640, 0) | 4,770 | 2,224 → 2,265 | 1,277 → 1,332 | 3,608 → 311 | 3,404 → 311 | 3,288 → 0 | 320 → 311 |
+| floating_islands window (−768, −1408) | 17,075 | 3,671 → 3,673 | 628 → 635 | 2,670 → 21 | 2,259 → 21 | 2,649 → 0 | 21 → 21 |
+| cave region C(0, 0) | 156 | 110 → 113 | 74 → 79 | 184 → 6 | 156 → 6 | 178 → 0 | 6 → 6 |
+| settle window 0 (coast) S(19, −30) | 1,637 | 818 → 854 | 288 → 380 | 4,781 → 29 | 4,252 → 29 | 4,752 → 0 | 29 → 29 |
+| settle window 1 (contact) S(1, 0) | 694 | 560 → 594 | 367 → 414 | 3,605 → 37 | 3,084 → 37 | 3,568 → 0 | 37 → 37 |
+| R5 coast window V(−8, −8) | 13,374 | 1,332 → 1,332 | 287 → 286 | 9,404 → 22 | 8,144 → 22 | 9,381 → 0 | 23 → 22 |
+| R5 lake window V(−2, 0) | 3,912 | 1,242 → 1,243 | 363 → 393 | 1,114 → 15 | 924 → 15 | 1,099 → 0 | 15 → 15 |
+
+Fast's one region is R5's coast window V(−15, −15), the fast row above.
+
+**R1 and F4 after ceiling-full:**
+- R1 `hiddenEmitted` 0 and `visibleMissing` 0 on quick (64,333 visible water faces, from 97,680) and on fast (7,815, from 20,854); `xray` and `xrayFluid` 0.
+- `F4.endFaces` 0 and `capOverlap` 0 on both tiers.
+- F4's recorded figures are unchanged: `revealQuadRatio` 1.0506 pooled (worst 1.1038), `capsPerVoxel` 1.328 (85 caps over 64 voxels), `cutoutKept` 0.
+
+**The shot** (scratch, not committed; Task 32 takes the committed `floodedCeiling` shots):
+- **Where.** No spot of the slit the user saw before 71161d7 is recorded, so a scratch scan found one. It searched the archipelago world of seed '42' around SP7a's `floodedUnderSea` (chunks 6 … 15, −14 … −5) for pockets of open water beside sources under rock. It found two such pockets. The better one is 18 blocks from `floodedUnderSea`: a 63-voxel pocket at y 23 whose ceiling steps down to the water along a 6-voxel edge, step (188, 23, −146) toward +z.
+- **The two shots,** at RD 12, night vision on (the pocket's sky light is 0), headless SwiftShader, 1400 × 900, Fast and Fancy:
+  - `?at=189,-151&y=24.6&yaw=184.8&pitch=-6`: 6 blocks back, just above the water;
+  - `?at=189,-147&y=25.4&yaw=194.4&pitch=-35.4`: 2 blocks back, looking down at the edge.
+- **Verdict: the water meets the rock on both tiers.** Where the ceiling comes down, the open surface slopes up to the rock's lower edge. No slit and no lowered top shows under the rock, and the waterline runs flush along the stone. Fancy shows the same geometry with its facet shading.
+- **The machine:** the EC check right before the run read AC online. Six threads ran at 3.32-3.46 GHz at 68-71 °C and twenty at 1.66-2.58 GHz at 52-57 °C (Task 2's reference is about 4.1 and 2.2-2.9 GHz). That is low but not a cap sign (§1.1). It was recorded and reported, and nothing timed was read.
 
 ## Threshold log
 

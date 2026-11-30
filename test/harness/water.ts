@@ -118,11 +118,13 @@
  * - **R5** (Task 33, SP7a spec §6.5, D27; `surfaceTopWaterCounts`; `render.metric.ts` reads it per interior column of
  *   its water regions, rulings P34): over one column's final set and its mesh payload, `faces` the surface voxels'
  *   top faces, one per water voxel (fluid type water) with no water above whose voxel above does not hide its top (a
- *   PASS opaque state with its down face full hides only a top drawn full, a falling voxel's: a lowered top, below its
- *   voxel's top at any corner by SP7a spec §6.1's rule, never reaches the shared plane, rulings R27 item 3; y 319's
- *   above is air), so a water top under lava counts; `quads` the
+ *   PASS opaque state with its down face full hides only a top drawn full, a falling voxel's or a source's under it,
+ *   ceiling-full, SP7b spec §9.2: a lowered top, below its voxel's top at any corner by SP7a spec §6.1's rule, never
+ *   reaches the shared plane, rulings R27 item 3; y 319's above is air), so a water top under lava counts; `quads` the
  *   payload's water quads (pass 2) on the up face, which `meshFluid` draws only on such voxels; `sloped` those whose
  *   four vertices' `cornerDrop`s are not all equal (SP7a spec §6.2: one quad per voxel). R5 reads quads over faces.
+ *   `surfaceTopSplit` splits the same tops and up quads into open and under an occluder (R5's population split, SP7b
+ *   spec §13.2; the plan's Spec correction 3).
  */
 import { CAVE_BIOME, caveBiomeOf, CORNER_DRY, CORNER_FULL, CORNER_SOLID, ISLAND_SPRING_MIN_FALL } from '../../src/core/constants';
 import type { Seed64 } from '../../src/core/hash';
@@ -1712,26 +1714,38 @@ export interface SurfaceTopCounts {
 }
 
 /**
- * R5's counts over column (cx, cz) of `view` (its final set) and `p`, the column's own mesh payload (SP7a spec §6.5, D27;
- * rulings P34; see the header). Throws a RangeError when `p` is another column's.
+ * Calls `visit(x, y, z, occluded)` for every surface top of column (cx, cz) of `view` that R5 counts (its final set; the
+ * header's `faces`): a water voxel with no water above whose voxel above does not hide its top; `occluded` when that
+ * voxel is PASS opaque with its down face full, the top then lowered and drawn under it. `who` names the caller.
  */
-export function surfaceTopWaterCounts(view: RegionView, cx: number, cz: number, p: ColumnMeshPayload): SurfaceTopCounts {
-  if (p.cx !== cx || p.cz !== cz) throw new RangeError(`surfaceTopWaterCounts: the payload is column (${p.cx}, ${p.cz})'s, not (${cx}, ${cz})'s`);
+function forEachSurfaceTop(
+  view: RegionView, cx: number, cz: number, who: string, visit: (x: number, y: number, z: number, occluded: boolean) => void,
+): void {
   const col = view.store.final(cx, cz);
-  if (col === null) throw new Error(`surfaceTopWaterCounts: column (${cx}, ${cz}) has no final set`);
+  if (col === null) throw new Error(`${who}: column (${cx}, ${cz}) has no final set`);
   const { pass, fullFaces } = DEFAULT_MESH_TABLES;
   const downBit = 1 << FACE_DOWN;
-  /** A voxel's value in `cornerHeight` for water (SP7a spec §6.1; above y 319 air without fluid). */
+  /** Whether block state `s` hides a top drawn full below it: PASS opaque with its down face full. */
+  const occludes = (s: number): boolean => pass[s] === PASS_OPAQUE && (fullFaces[s]! & downBit) !== 0;
+  /**
+   * A voxel's value in `cornerHeight` for water (SP7a spec §6.1; above y 319 air without fluid): `CORNER_FULL` with water
+   * above or for a source under an occluder (ceiling-full, SP7b spec §9.2), so such a source is never lowered.
+   */
   const code = (x: number, y: number, z: number): number => {
     const own = view.fluid(x, y, z);
     if (fluidType(own) !== FLUID_WATER) return !hasFluid(own) && isPassable(view.block(x, y, z)) ? CORNER_DRY : CORNER_SOLID;
-    return y < GRID_Y0 + GRID_H - 1 && fluidType(view.fluid(x, y + 1, z)) === FLUID_WATER ? CORNER_FULL : surfaceHeight(own, false);
+    if (y >= GRID_Y0 + GRID_H - 1) return surfaceHeight(own, false);
+    const full = fluidType(view.fluid(x, y + 1, z)) === FLUID_WATER
+      || (!fluidFalling(own) && fluidLevel(own) === 0 && occludes(view.block(x, y + 1, z)));
+    return full ? CORNER_FULL : surfaceHeight(own, false);
   };
-  /** Whether water voxel (x, y, z), with no water above, has its drawn top below its voxel's top at any corner. */
+  /**
+   * Whether water voxel (x, y, z), with no water above, has its drawn top below its voxel's top at any corner (never a
+   * ceiling-full source: its own corners are full).
+   */
   const lowered = (x: number, y: number, z: number): boolean => !fluidFalling(view.fluid(x, y, z))
     && [[x, z], [x + 1, z], [x + 1, z + 1], [x, z + 1]].some(([X, Z]) =>
       cornerDrop(cornerHeight(code(X! - 1, y, Z! - 1), code(X!, y, Z! - 1), code(X!, y, Z!), code(X! - 1, y, Z!))) > 0);
-  let faces = 0;
   for (let sy = 0; sy < 24; sy++) {
     const own = col.sectionFluid(sy);
     if (typeof own === 'number' && fluidType(own) !== FLUID_WATER) continue;
@@ -1739,30 +1753,118 @@ export function surfaceTopWaterCounts(view: RegionView, cx: number, cz: number, 
       for (let lz = 0; lz < 16; lz++) {
         for (let lx = 0; lx < 16; lx++) {
           if (fluidType(col.fluid(lx, y, lz)) !== FLUID_WATER) continue;
+          let occluded = false;
           if (y < GRID_Y0 + GRID_H - 1) {
             if (fluidType(col.fluid(lx, y + 1, lz)) === FLUID_WATER) continue;
             const above = col.block(lx, y + 1, lz);
-            if (pass[above] === PASS_OPAQUE && (fullFaces[above]! & downBit) !== 0 && !lowered(16 * cx + lx, y, 16 * cz + lz)) continue;
+            occluded = occludes(above);
+            if (occluded && !lowered(16 * cx + lx, y, 16 * cz + lz)) continue;
           }
-          faces++;
+          visit(16 * cx + lx, y, 16 * cz + lz, occluded);
         }
       }
     }
   }
+}
+
+/** Calls `visit(row, v)` for every water quad (pass 2) of `p` on the up face, `v` its first vertex. */
+function forEachTopQuad(p: ColumnMeshPayload, visit: (row: number, v: number) => void): void {
   const face = PACK_LAYOUT.fluid.face;
-  const drop = PACK_LAYOUT.fluid.cornerDrop;
-  const field = (w: number, f: { offset: number; bits: number }): number => (w >>> f.offset) & ((1 << f.bits) - 1);
-  let quads = 0;
-  let sloped = 0;
   for (let r = 0; r < p.rows.length / 6; r++) {
     if (p.rows[6 * r + 1] !== MESH_PASS_TRANSLUCENT) continue;
     const v0 = p.rows[6 * r + 2]!;
-    for (let v = v0; v < v0 + p.rows[6 * r + 3]!; v += 4) {
-      if (field(p.data[v]!, face) !== FACE_UP) continue;
-      quads++;
-      const d = field(p.data[v]!, drop);
-      if (field(p.data[v + 1]!, drop) !== d || field(p.data[v + 2]!, drop) !== d || field(p.data[v + 3]!, drop) !== d) sloped++;
-    }
+    for (let v = v0; v < v0 + p.rows[6 * r + 3]!; v += 4) if (((p.data[v]! >>> face.offset) & ((1 << face.bits) - 1)) === FACE_UP) visit(r, v);
   }
+}
+
+/** Whether the water quad whose first vertex is `v` is sloped: its four vertices' `cornerDrop`s not all equal. */
+function slopedAt(p: ColumnMeshPayload, v: number): boolean {
+  const { offset, bits } = PACK_LAYOUT.fluid.cornerDrop;
+  const d = (k: number): number => (p.data[v + k]! >>> offset) & ((1 << bits) - 1);
+  return d(1) !== d(0) || d(2) !== d(0) || d(3) !== d(0);
+}
+
+/**
+ * R5's counts over column (cx, cz) of `view` (its final set) and `p`, the column's own mesh payload (SP7a spec §6.5, D27;
+ * rulings P34; see the header). Throws a RangeError when `p` is another column's.
+ */
+export function surfaceTopWaterCounts(view: RegionView, cx: number, cz: number, p: ColumnMeshPayload): SurfaceTopCounts {
+  if (p.cx !== cx || p.cz !== cz) throw new RangeError(`surfaceTopWaterCounts: the payload is column (${p.cx}, ${p.cz})'s, not (${cx}, ${cz})'s`);
+  let faces = 0;
+  forEachSurfaceTop(view, cx, cz, 'surfaceTopWaterCounts', () => { faces++; });
+  let quads = 0;
+  let sloped = 0;
+  forEachTopQuad(p, (_r, v) => {
+    quads++;
+    if (slopedAt(p, v)) sloped++;
+  });
   return { quads, sloped, faces };
+}
+
+/**
+ * R5's population split of one column (SP7b spec §13.2; the plan's Spec correction 3): R5's counted tops and their up
+ * quads, open (no occluder above) or under an occluder (PASS opaque with its down face full).
+ */
+export interface SurfaceTopSplit {
+  /** Counted tops with no occluder above, their up quads, and the sloped ones among those quads. */
+  readonly openFaces: number;
+  readonly openQuads: number;
+  readonly openSloped: number;
+  /** Counted tops under an occluder (lowered tops), their up quads, and those tops' sources and flowing voxels. */
+  readonly occFaces: number;
+  readonly occQuads: number;
+  readonly occSources: number;
+  readonly occFlowing: number;
+}
+
+/**
+ * R5's population split over column (cx, cz) of `view` and its payload `p` (see `SurfaceTopSplit`): the tops of
+ * `surfaceTopWaterCounts`' `faces`, by occluder; a source is level 0 and not falling, any other top flowing. An up quad
+ * is under an occluder when every voxel it covers is (its corners at the voxels' top, `p.position`'s 1/8 units), else
+ * open, so `openQuads + occQuads` is `quads` and `openFaces + occFaces` is `faces`. Throws a RangeError when `p` is
+ * another column's.
+ */
+export function surfaceTopSplit(view: RegionView, cx: number, cz: number, p: ColumnMeshPayload): SurfaceTopSplit {
+  if (p.cx !== cx || p.cz !== cz) throw new RangeError(`surfaceTopSplit: the payload is column (${p.cx}, ${p.cz})'s, not (${cx}, ${cz})'s`);
+  const out = { openFaces: 0, openQuads: 0, openSloped: 0, occFaces: 0, occQuads: 0, occSources: 0, occFlowing: 0 };
+  forEachSurfaceTop(view, cx, cz, 'surfaceTopSplit', (x, y, z, occluded) => {
+    if (!occluded) {
+      out.openFaces++;
+      return;
+    }
+    out.occFaces++;
+    const b = view.fluid(x, y, z);
+    if (!fluidFalling(b) && fluidLevel(b) === 0) out.occSources++;
+    else out.occFlowing++;
+  });
+  const { pass, fullFaces } = DEFAULT_MESH_TABLES;
+  const downBit = 1 << FACE_DOWN;
+  forEachTopQuad(p, (r, v) => {
+    const sy = p.rows[6 * r]!;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (let k = 0; k < 4; k++) {
+      x0 = Math.min(x0, p.position[4 * (v + k)]! / 8);
+      x1 = Math.max(x1, p.position[4 * (v + k)]! / 8);
+      z0 = Math.min(z0, p.position[4 * (v + k) + 2]! / 8);
+      z1 = Math.max(z1, p.position[4 * (v + k) + 2]! / 8);
+    }
+    // The covered voxels' y: the quad lies on their top.
+    const y = GRID_Y0 + 16 * sy + p.position[4 * v + 1]! / 8 - 1;
+    let occluded = y < GRID_Y0 + GRID_H - 1;
+    for (let lx = x0; lx < x1 && occluded; lx++) {
+      for (let lz = z0; lz < z1 && occluded; lz++) {
+        const above = view.block(16 * cx + lx, y + 1, 16 * cz + lz);
+        occluded = pass[above] === PASS_OPAQUE && (fullFaces[above]! & downBit) !== 0;
+      }
+    }
+    if (occluded) out.occQuads++;
+    else {
+      out.openQuads++;
+      if (slopedAt(p, v)) out.openSloped++;
+    }
+  });
+  return out;
 }

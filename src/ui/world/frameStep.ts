@@ -52,7 +52,7 @@ import type { WorldRenderer } from '../../render/renderer';
 import type { RevealManager } from '../../render/reveal';
 import type { SectionRenderer } from '../../render/sectionRenderer';
 import { FLUID_NONE, fluidType } from '../../world/blocks/fluid';
-import { surfaceHeight } from '../../world/blocks/fluidRules';
+import { occludesDown, surfaceHeight } from '../../world/blocks/fluidRules';
 import type { VoxelStore } from '../../world/store/store';
 import type { FrameClock } from './frameNotice';
 
@@ -176,11 +176,12 @@ export function eyeSkyLight(store: Pick<VoxelStore, 'lightAt'>, x: number, y: nu
 /**
  * The fluid at the eye (SP7a spec §8, D29): 0 none, 1 water, 2 lava. The eye is in its voxel's fluid only while its
  * height in the voxel is below the fluid's surface height (`surfaceHeight`, §6.1: 8/9 for a source, (8 − level)/9
- * flowing, 1 when falling or with the same fluid in the voxel above), so the fog switches where the surface is drawn.
+ * flowing, 1 when falling, with the same fluid in the voxel above, or for a source under an occluder: SP7b spec §9.2's
+ * ceiling-full), so the fog switches where the surface is drawn.
  * 0 above y 319 and below −64; `last` for a column that is not Published (`fluidAt`'s 0 there is no answer), as
  * `eyeSkyLight` keeps its last value. Call it inside a read section.
  */
-export function eyeFluidAt(store: Pick<VoxelStore, 'fluidAt' | 'publishedAt'>, x: number, y: number, z: number, last: number): number {
+export function eyeFluidAt(store: Pick<VoxelStore, 'fluidAt' | 'blockAt' | 'publishedAt'>, x: number, y: number, z: number, last: number): number {
   const by = Math.floor(y);
   if (by > 319 || by < -64) return 0;
   const bx = Math.floor(x);
@@ -189,7 +190,8 @@ export function eyeFluidAt(store: Pick<VoxelStore, 'fluidAt' | 'publishedAt'>, x
   const type = fluidType(byte);
   if (type === FLUID_NONE) return store.publishedAt(bx, bz) ? 0 : last;
   const sameAbove = by < 319 && fluidType(store.fluidAt(bx, by + 1, bz)) === type;
-  return y - by < surfaceHeight(byte, sameAbove) ? type : 0;
+  const occluderAbove = !sameAbove && by < 319 && occludesDown(store.blockAt(bx, by + 1, bz));
+  return y - by < surfaceHeight(byte, sameAbove, occluderAbove) ? type : 0;
 }
 
 /** The view-free reads the walk step, `aim` and the eye's fluid make. */

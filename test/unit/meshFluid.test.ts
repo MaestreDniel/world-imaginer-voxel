@@ -4,7 +4,8 @@
  * 4 voxels around it (a still source among stone keeps drop 1), sloped tops one quad per voxel with the fixed split,
  * falls at full height, side strips between levels of one fluid and between water and lava, the column's `depth` in
  * every water word and key, water in the translucent pass; lava in the opaque pass with its drops in the solid word's
- * `flags`; R1's brute force in lockstep on a hand-built view; and `fluidDepths` on a hand-built store.
+ * `flags`; a source under an occluder drawn full (ceiling-full, SP7b spec §9.2, D11); R1's brute force in lockstep on
+ * a hand-built view; and `fluidDepths` on a hand-built store.
  */
 import { describe, expect, test } from 'vitest';
 import { createMeshBuilder, type MeshBuilder } from '../../src/mesh/builder';
@@ -819,15 +820,13 @@ describe('a lowered top under an occluder (SP7a spec §6.2; rulings R27 item 3)'
   const lid = new Set([padIndex(8, 9, 8)]);
   const depth = depthFrom((x, y, z) => (x === 8 && y === 8 && z === 8 ? 1 : 0));
 
-  test('a lava source under stone with air beside: its up face drawn at its corner drops (flags 3, alone in the air), its sides up to them', () => {
+  test('a lava source under stone with air beside is drawn full (ceiling-full, SP7b spec §9.2; rulings P32): no up face, its sides up to the stone (flags 0)', () => {
     const { passes } = mesh(under(new Map([[padIndex(8, 8, 8), LAVA_SOURCE]]), lid), depth);
-    expect(allUnitFaces(passes[0])).toEqual(['8,8,8,0', '8,8,8,1', '8,8,8,2', '8,8,8,3', '8,8,8,4']);
-    const top = passes[0].find((q) => unpackSolid(q.words[0]!).face === FACE_UP)!;
-    expect(ys(top)).toEqual([72, 72, 72, 72]);
-    for (const w of top.words) expect(unpackSolid(w).flags).toBe(3);
-    // The side toward the air reaches the same corners: no slit between it and the top.
+    expect(allUnitFaces(passes[0])).toEqual(['8,8,8,0', '8,8,8,1', '8,8,8,2', '8,8,8,3']);
+    // The side toward the air reaches the stone's underside: no slit between it and the block above.
     const east = passes[0].find((q) => unpackSolid(q.words[0]!).face === FACE_EAST)!;
-    east.corners.forEach((c, k) => expect(unpackSolid(east.words[k]!).flags).toBe(c[1] === 72 ? 3 : 0));
+    expect(ys(east).sort()).toEqual([64, 64, 72, 72]);
+    for (const w of east.words) expect(unpackSolid(w).flags).toBe(0);
   });
 
   test('a level-6 water voxel under stone with air beside: its up face drawn at its corner drops (8: (2/9)/4 ≈ 0.056)', () => {
@@ -838,21 +837,22 @@ describe('a lowered top under an occluder (SP7a spec §6.2; rulings R27 item 3)'
     for (const w of top.words) expect(fieldsOf(w).cornerDrop).toBe(8);
   });
 
-  test('drawn full under stone, no up face: a falling voxel, and a source with the same fluid above (the one above it, lowered, draws its own)', () => {
+  test('drawn full under stone, no up face: a falling voxel, a source with the same fluid above, and the source under the stone itself (ceiling-full, SP7b spec §9.2; rulings P32)', () => {
     const falling = mesh(under(new Map([[padIndex(8, 8, 8), FALLING]]), lid), depth).passes[2];
     expect(allUnitFaces(falling)).toEqual(['8,8,8,0', '8,8,8,1', '8,8,8,2', '8,8,8,3']);
     for (const q of falling) for (const w of q.words) expect(fieldsOf(w).cornerDrop).toBe(0);
-    // Two sources at (8, 8 … 9, 8) under stone at (8, 10, 8): the lower one is drawn full (water above), no up face; the
-    // upper one sits at its corners (alone in the air: 3), its up face drawn.
+    // Two sources at (8, 8 … 9, 8) under stone at (8, 10, 8): the lower one is drawn full (water above), the upper one
+    // too (a source under the stone): neither has an up face, and their sides reach the stone (drop 0).
     const column = under(new Map([[padIndex(8, 8, 8), WATER_SOURCE], [padIndex(8, 9, 8), WATER_SOURCE]]), new Set([padIndex(8, 10, 8)]));
     const quads = mesh(column, depthFrom((x, y, z) => (x === 8 && (y === 8 || y === 9) && z === 8 ? 2 : 0))).passes[2];
     const faces = allUnitFaces(quads);
     expect(faces).not.toContain('8,8,8,4');
-    expect(faces).toContain('8,9,8,4');
-    for (const w of quads.find((q) => faceOf(q) === FACE_UP)!.words) expect(fieldsOf(w).cornerDrop).toBe(3);
+    expect(faces).not.toContain('8,9,8,4');
+    expect(faces).toContain('8,9,8,1');
+    for (const q of quads) for (const w of q.words) expect(fieldsOf(w).cornerDrop).toBe(0);
   });
 
-  test('its light comes from the fluid voxel\'s own plane, not from the occluder (stone at light 0, as the light engine leaves it)', () => {
+  test('its light comes from the fluid voxel\'s own plane, not from the occluder (stone at light 0, as the light engine leaves it); flowing level 6 (rulings P32: a source there is drawn full)', () => {
     // A stone floor (y ≤ 7) and a stone ceiling (y 9) holding light 0; lit air and fluid between them at sky 14, block
     // 14. Sampled at the ceiling, the top would read 0 at every vertex; sampled at the voxel, its in-plane neighbours
     // are lit air.
@@ -861,8 +861,8 @@ describe('a lowered top under an occluder (SP7a spec §6.2; rulings R27 item 3)'
       (_x, y) => (y <= 7 || y === 9 ? 0 : 0xEE),
       (x, y, z) => at.get(padIndex(x, y, z)) ?? NO_FLUID,
     );
-    const lavaQuads = mesh(lit(new Map([[padIndex(8, 8, 8), LAVA_SOURCE]])), depth).passes[0];
-    const waterQuads = mesh(lit(new Map([[padIndex(8, 8, 8), WATER_SOURCE]])), depth).passes[2];
+    const lavaQuads = mesh(lit(new Map([[padIndex(8, 8, 8), packFluid(FLUID_LAVA, 6)]])), depth).passes[0];
+    const waterQuads = mesh(lit(new Map([[padIndex(8, 8, 8), packFluid(FLUID_WATER, 6)]])), depth).passes[2];
     const lavaTop = lavaQuads.find((q) => unpackSolid(q.words[0]!).face === FACE_UP)!;
     const waterTop = waterQuads.find((q) => faceOf(q) === FACE_UP)!;
     expect(lavaTop.words.map((w) => [unpackSolid(w).sky, unpackSolid(w).block])).toEqual([[14, 14], [14, 14], [14, 14], [14, 14]]);
@@ -870,6 +870,76 @@ describe('a lowered top under an occluder (SP7a spec §6.2; rulings R27 item 3)'
     // The sides, unchanged, sample the lit air beside them.
     const east = waterQuads.find((q) => faceOf(q) === FACE_EAST)!;
     expect(east.words.map((w) => [fieldsOf(w).sky, fieldsOf(w).block])).toEqual([[14, 14], [14, 14], [14, 14], [14, 14]]);
+  });
+});
+
+describe('ceiling-full: sources under rock fill to the ceiling (SP7b spec §9.2, D11; rulings P21, P31)', () => {
+  const water = (level: number): number => packFluid(FLUID_WATER, level);
+  /** The drop at corner (X, Z) (blocks) of the up quad owning the unit face `x,y,z,4`. */
+  const topDropAt = (quads: readonly ReadQuad[], key: string, X: number, Z: number): number => {
+    const top = quads.find((q) => faceOf(q) === FACE_UP && unitFaces(q).includes(key))!;
+    return fieldsOf(top.words[top.corners.findIndex((c) => c[0] === 8 * X && c[2] === 8 * Z)]!).cornerDrop;
+  };
+
+  test('a flooded cave cell (5 × 5 sources under a stone ceiling, walled): no up face, and no face at all; lava likewise', () => {
+    const cell = (byte: number): PaddedSection => paddedFrom(
+      (x, y, z) => (y === 8 && x >= 6 && x <= 10 && z >= 6 && z <= 10 ? AIR : STONE), () => 0xF0,
+      (x, y, z) => (y === 8 && x >= 6 && x <= 10 && z >= 6 && z <= 10 ? byte : NO_FLUID),
+    );
+    const d = depthFrom((x, y, z) => (y === 8 && x >= 6 && x <= 10 && z >= 6 && z <= 10 ? 1 : 0));
+    expect(mesh(cell(WATER_SOURCE), d).passes[2]).toEqual([]);
+    expect(mesh(cell(LAVA_SOURCE), d).passes[0]).toEqual([]);
+  });
+
+  /**
+   * A stepped ceiling: a channel of sources along z 8 at y 8, x 4 … 12 (stone walls, floor and ends), under stone at y 9
+   * for x ≤ 8 and open above for x ≥ 9.
+   */
+  const stepped = paddedFrom(
+    (x, y, z) => (y <= 7 || (y === 8 && (z !== 8 || x < 4 || x > 12)) || (y === 9 && x <= 8) ? STONE : AIR), () => 0xF0,
+    (x, y, z) => (y === 8 && z === 8 && x >= 4 && x <= 12 ? WATER_SOURCE : NO_FLUID),
+  );
+  const steppedDepth = depthFrom((x, y, z) => (y === 8 && z === 8 && x >= 4 && x <= 12 ? 1 : 0));
+
+  test('a stepped ceiling: no top under the rock; the open neighbour\'s top rises to the rock\'s edge (drop 0 on the shared edge, 1 beyond), with no face on the shared side', () => {
+    const quads = mesh(stepped, steppedDepth).passes[2];
+    const faces = allUnitFaces(quads);
+    for (let x = 4; x <= 8; x++) expect(faces, `x ${x}`).not.toContain(`${x},8,8,4`);
+    for (let x = 9; x <= 12; x++) expect(faces, `x ${x}`).toContain(`${x},8,8,4`);
+    expect([topDropAt(quads, '9,8,8,4', 9, 8), topDropAt(quads, '9,8,8,4', 9, 9)]).toEqual([0, 0]);
+    expect([topDropAt(quads, '9,8,8,4', 10, 8), topDropAt(quads, '9,8,8,4', 10, 9)]).toEqual([1, 1]);
+    // The source under the rock and its open neighbour share full corners on that edge: neither draws the shared side.
+    expect(faces).not.toContain('8,8,8,1');
+    expect(faces).not.toContain('9,8,8,3');
+    // The walled channel shows nothing but the open tops.
+    expect(faces).toEqual([9, 10, 11, 12].map((x) => `${x},8,8,4`).sort());
+  });
+
+  test('a flowing level-3 top under rock is still drawn (lowered: drop 4 at every corner, between walls)', () => {
+    const p = paddedFrom((x, y, z) => (y === 8 && x === 8 && z === 8 ? AIR : STONE), () => 0xF0,
+      (x, y, z) => (x === 8 && y === 8 && z === 8 ? water(3) : NO_FLUID));
+    const quads = mesh(p, depthFrom((x, y, z) => (x === 8 && y === 8 && z === 8 ? 1 : 0))).passes[2];
+    expect(allUnitFaces(quads)).toEqual(['8,8,8,4']);
+    for (const w of quads[0]!.words) expect(fieldsOf(w).cornerDrop).toBe(4);
+  });
+
+  test('a source under rock beside a lower open flowing neighbour: the neighbour\'s top rises to the rock on the shared edge (its corners there are full, rulings P21), so neither side of it draws a strip', () => {
+    // (8, 8, 8) a source under stone at (8, 9, 8); (9, 8, 8) level 2 with air above and dry air at (10, 8, 8); stone
+    // walls along z 7 and 9 and at x 7.
+    const p = paddedFrom(
+      (x, y, z) => (y <= 7 || (y === 8 && (z !== 8 || x < 8)) || (y === 9 && x === 8 && z === 8) ? STONE : AIR), () => 0xF0,
+      (x, y, z) => (y === 8 && z === 8 ? (x === 8 ? WATER_SOURCE : x === 9 ? water(2) : NO_FLUID) : NO_FLUID),
+    );
+    const quads = mesh(p, depthFrom((x, y, z) => (y === 8 && z === 8 && (x === 8 || x === 9) ? 1 : 0))).passes[2];
+    const faces = allUnitFaces(quads);
+    expect(faces).not.toContain('8,8,8,4');
+    expect(faces).not.toContain('8,8,8,1');
+    expect(faces).not.toContain('9,8,8,3');
+    // On the shared edge the neighbour's top is at the rock (drop 0); toward the dry air it falls to (6/9 + 0)/2 (drop 6).
+    expect([topDropAt(quads, '9,8,8,4', 9, 8), topDropAt(quads, '9,8,8,4', 9, 9)]).toEqual([0, 0]);
+    expect([topDropAt(quads, '9,8,8,4', 10, 8), topDropAt(quads, '9,8,8,4', 10, 9)]).toEqual([6, 6]);
+    // Its side toward the dry air rises from its bottom to those corners.
+    expect(faces).toContain('9,8,8,1');
   });
 });
 
@@ -974,21 +1044,70 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
     }
   });
 
-  test('lowered tops under stone (rulings R27 item 3): bruteFaces and meshFaceCounts agree (hiddenEmitted 0, visibleMissing 0 for water and opaque)', () => {
-    // Each under a stone voxel at y + 1, air beside: a lava source at (3, 4, 3), water level 6 at (8, 4, 8), lava level 4
-    // at the seam (15, 4, 6) beside level 6 at (16, 4, 6) (the east column), falling water at (12, 4, 12) (drawn full),
-    // and two water sources at (5, 4 … 5, 12) under stone at (5, 6, 12) (the lower drawn full).
+  test('lowered tops under stone (rulings R27 item 3) and sources under stone drawn full (ceiling-full, SP7b spec §9.2; rulings P32): bruteFaces and meshFaceCounts agree (hiddenEmitted 0, visibleMissing 0 for water and opaque)', () => {
+    // Each under a stone voxel at y + 1, air beside: a lava source at (3, 4, 3) (drawn full), water level 6 at (8, 4, 8),
+    // lava level 4 at the seam (15, 4, 6) beside level 6 at (16, 4, 6) (the east column), falling water at (12, 4, 12)
+    // (drawn full), and two water sources at (5, 4 … 5, 12) under stone at (5, 6, 12) (both drawn full).
     const at = new Map<string, number>([
       ['3,4,3', LAVA_SOURCE], ['8,4,8', water(6)], ['15,4,6', lava(4)], ['16,4,6', lava(6)], ['12,4,12', FALLING],
       ['5,4,12', WATER_SOURCE], ['5,5,12', WATER_SOURCE],
     ]);
     const s = storeFrom(at, new Set(['3,5,3', '8,5,8', '15,5,6', '16,5,6', '12,5,12', '5,6,12']));
     const brute = bruteFaces(regionView(s, -1, -1, 3, 3), 0, 0);
-    for (const k of [key(3, 4, 3, FACE_UP), key(15, 4, 6, FACE_UP)]) expect(brute.opaque).toContain(k);
-    for (const k of [key(8, 4, 8, FACE_UP), key(5, 5, 12, FACE_UP)]) expect(brute.water).toContain(k);
-    for (const k of [key(12, 4, 12, FACE_UP), key(5, 4, 12, FACE_UP)]) expect(brute.water).not.toContain(k);
+    expect(brute.opaque).toContain(key(15, 4, 6, FACE_UP));
+    expect(brute.opaque).not.toContain(key(3, 4, 3, FACE_UP));
+    expect(brute.water).toContain(key(8, 4, 8, FACE_UP));
+    for (const k of [key(12, 4, 12, FACE_UP), key(5, 4, 12, FACE_UP), key(5, 5, 12, FACE_UP)]) expect(brute.water).not.toContain(k);
     // The stone's down faces toward the fluid stay (a fluid voxel's state is air).
     expect(brute.opaque).toContain(key(3, 5, 3, FACE_DOWN));
+    for (const o of [{ ao: true, smoothLight: true }, { ao: false, smoothLight: false }]) {
+      const m = meshFaceCounts(meshColumnPayload(s.neighborhood(0, 0), createMeshScratch(), o));
+      expect(diff(m.water, brute.water), 'water').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
+      expect(diff(m.opaque, brute.opaque), 'opaque').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
+    }
+  });
+
+  test('ceiling-full (SP7b spec §9.2, D11): a flooded cave cell, a stepped ceiling, a source under rock beside a lower flowing voxel, lava too: bruteFaces and meshFaceCounts agree (0 / 0)', () => {
+    // At y 4 on the floor, stone at y 5 over the cell and the steps' rock, walls elsewhere at y 4 around the water:
+    // - a flooded cell: water sources at x 1 … 3, z 1 … 3 under stone;
+    // - a stepped ceiling along z 6: sources at x 1 … 9, under stone for x ≤ 5, open above x 6 … 9 (the open tops rise to
+    //   the rock's edge at x 6);
+    // - a source under rock at (12, 4, 10) beside level 2 at (13, 4, 10) and dry air at (14, 4, 10), open above x 13 …;
+    // - lava: sources at x 1 … 4 along z 12, under stone for x ≤ 2, beside level 2 at (5, 4, 12) and dry air at x 6.
+    const at = new Map<string, number>();
+    const rock = new Set<string>();
+    const wet = new Set<string>();
+    const put = (x: number, z: number, byte: number, roofed: boolean): void => {
+      at.set(`${x},4,${z}`, byte);
+      wet.add(`${x},${z}`);
+      if (roofed) rock.add(`${x},5,${z}`);
+    };
+    for (let x = 1; x <= 3; x++) for (let z = 1; z <= 3; z++) put(x, z, WATER_SOURCE, true);
+    for (let x = 1; x <= 9; x++) put(x, 6, WATER_SOURCE, x <= 5);
+    put(12, 10, WATER_SOURCE, true);
+    put(13, 10, water(2), false);
+    for (let x = 1; x <= 4; x++) put(x, 12, LAVA_SOURCE, x <= 2);
+    put(5, 12, lava(2), false);
+    // Walls at y 4 around every wet voxel, except the dry air past each stream's end.
+    const dry = new Set(['14,10', '6,12']);
+    for (const k of wet) {
+      const [x, z] = k.split(',').map(Number) as [number, number];
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const n = `${x + dx},${z + dz}`;
+        if (!wet.has(n) && !dry.has(n)) rock.add(`${x + dx},4,${z + dz}`);
+      }
+    }
+    const s = storeFrom(at, rock);
+    const brute = bruteFaces(regionView(s, -1, -1, 3, 3), 0, 0);
+    // No top under the rock; the open tops beside it drawn; no strip on either side of the step.
+    for (const k of [key(2, 4, 2, FACE_UP), key(5, 4, 6, FACE_UP), key(12, 4, 10, FACE_UP)]) expect(brute.water).not.toContain(k);
+    for (const k of [key(6, 4, 6, FACE_UP), key(13, 4, 10, FACE_UP)]) expect(brute.water).toContain(k);
+    for (const k of [key(5, 4, 6, FACE_EAST), key(6, 4, 6, FACE_WEST), key(12, 4, 10, FACE_EAST), key(13, 4, 10, FACE_WEST)]) {
+      expect(brute.water).not.toContain(k);
+    }
+    expect(brute.opaque).not.toContain(key(2, 4, 12, FACE_UP));
+    for (const k of [key(3, 4, 12, FACE_UP), key(5, 4, 12, FACE_UP)]) expect(brute.opaque).toContain(k);
+    expect(brute.opaque).not.toContain(key(2, 4, 12, FACE_EAST));
     for (const o of [{ ao: true, smoothLight: true }, { ao: false, smoothLight: false }]) {
       const m = meshFaceCounts(meshColumnPayload(s.neighborhood(0, 0), createMeshScratch(), o));
       expect(diff(m.water, brute.water), 'water').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
