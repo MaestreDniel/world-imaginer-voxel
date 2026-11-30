@@ -94,12 +94,13 @@ function simBound(rd: number | null, defaultRd: number | null, rdMax: number): n
 
 /**
  * The simulation distance's choices under `bound`: "Default (n)" (n the default clamped to the bound), then SIM_MIN …
- * bound; `sim` selected, the default as "Default" and a value above the bound as the bound (the stored choice kept).
+ * bound; `sim` selected, a value above the bound as the bound (the stored choice kept). Default's value is the default's
+ * own ('6'), so a stored 6 selects it: the first option with that value, and at a bound below 6 the only one.
  */
 function showSim(select: HTMLSelectElement, sim: number, bound: number): void {
   const def = SETTINGS_DEFAULTS.simDistance;
   const first = el('option', '', `Default (${Math.min(def, bound)})`);
-  first.value = '';
+  first.value = String(def);
   const options = [first];
   for (let n = SIM_MIN; n <= bound; n++) {
     const opt = el('option', '', String(n));
@@ -107,7 +108,7 @@ function showSim(select: HTMLSelectElement, sim: number, bound: number): void {
     options.push(opt);
   }
   select.replaceChildren(...options);
-  select.value = sim === def ? '' : String(Math.min(sim, bound));
+  select.value = String(sim === def ? def : Math.min(sim, bound));
 }
 
 function fpsSelect(cap: WorldSettings['fpsCap']): HTMLSelectElement {
@@ -203,7 +204,10 @@ export function mountSettingsPanel(host: HTMLElement, o: SettingsPanelOptions): 
   sim.id = 'setting-sim-distance';
   const simShown = (): void => showSim(sim, settings.simDistance, simBound(settings.rd, o.defaultRd, rdMax));
   simShown();
-  sim.addEventListener('change', () => change({ simDistance: sim.value === '' ? SETTINGS_DEFAULTS.simDistance : Number(sim.value) }));
+  sim.addEventListener('change', () => {
+    change({ simDistance: Number(sim.value) });
+    simShown(); // a picked 6 shows as Default, as a stored 6 does
+  });
   rd.addEventListener('change', () => {
     change({ rd: rd.value === '' ? null : Number(rd.value) });
     simShown();

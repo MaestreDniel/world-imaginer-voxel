@@ -240,17 +240,27 @@ describe('mountSettingsPanel (SP5b spec §1.4, D9; the rows moved from the help,
   /** The Simulation distance row's choices as shown: each option's text. */
   const simTexts = () => dom.el('setting-sim-distance').options.map((op) => op.textContent);
   const range = (lo: number, hi: number) => Array.from({ length: hi - lo + 1 }, (_, i) => String(lo + i));
+  /** The option a select shows: the first whose value is the select's (a browser's rule for `select.value = v`). */
+  const simShownText = () => {
+    const sim = dom.el('setting-sim-distance');
+    return sim.options.find((op) => op.value === sim.value)?.textContent;
+  };
 
   test('"Simulation distance": at RD 12 "Default (6)", 2 … 12; at RD 4 "Default (4)", 2 … 4; a stored 10 shown as 4 at RD 4 and as 10 again at RD 12, the stored choice kept (SP7b spec §8, D10)', () => {
     mount({ settings: { ...SETTINGS_DEFAULTS, rd: 12 } });
     const sim = dom.el('setting-sim-distance');
     expect(sim.tagName).toBe('SELECT');
     expect(simTexts()).toEqual(['Default (6)', ...range(2, 12)]);
-    expect(sim.options.map((op) => op.value)).toEqual(['', ...range(2, 12)]);
-    expect(sim.value).toBe('');
+    // Default's value is '6' (MEDIUM.simDistance, rulings P34): a stored 6 shows Default, the first option valued '6'.
+    expect(sim.options.map((op) => op.value)).toEqual(['6', ...range(2, 12)]);
+    expect(sim.value).toBe('6');
+    expect(simShownText()).toBe('Default (6)');
     dom.body.replaceChildren();
     mount({ settings: { ...SETTINGS_DEFAULTS, rd: 4 } });
     expect(simTexts()).toEqual(['Default (4)', ...range(2, 4)]);
+    expect(dom.el('setting-sim-distance').options.map((op) => op.value)).toEqual(['6', ...range(2, 4)]);
+    expect(dom.el('setting-sim-distance').value).toBe('6');
+    expect(simShownText()).toBe('Default (4)');
     // A stored 10 at RD 4 shows as 4; RD back to 12 shows 10 again, and the stored choice was never changed.
     dom.body.replaceChildren();
     const at4 = mount({ settings: { ...SETTINGS_DEFAULTS, rd: 4, simDistance: 10 } });
@@ -281,9 +291,11 @@ describe('mountSettingsPanel (SP5b spec §1.4, D9; the rows moved from the help,
     expect(o.onSettings).toHaveBeenCalledTimes(1);
     expect(o.onSettings).toHaveBeenLastCalledWith({ ...SETTINGS_DEFAULTS, simDistance: 9 });
     expect(JSON.parse(items.get(SETTINGS_KEY)!)).toMatchObject({ simDistance: 9 });
-    // "Default" stores the default; a new page reads a stored choice back selected.
-    change('setting-sim-distance', '');
+    // "Default" (value '6') stores the default and stays shown as Default; a new page reads a stored choice back selected.
+    change('setting-sim-distance', '6');
+    expect(o.onSettings).toHaveBeenLastCalledWith({ ...SETTINGS_DEFAULTS, simDistance: 6 });
     expect(loadSettings(storage).simDistance).toBe(6);
+    expect(simShownText()).toBe('Default (6)');
     change('setting-sim-distance', '3');
     dom.body.replaceChildren();
     mount({ settings: loadSettings(storage) });
@@ -300,6 +312,14 @@ describe('mountSettingsPanel (SP5b spec §1.4, D9; the rows moved from the help,
     dom.body.replaceChildren();
     mount({ rdMax: null, defaultRd: 8, settings: { ...SETTINGS_DEFAULTS, rd: null } });
     expect(simTexts()).toEqual(['Default (6)', ...range(2, 8)]);
+  });
+
+  test('"Simulation distance" is bounded by rdMax too: a stored RD 16 with rdMax 8 offers 2 … 8 and shows a stored 12 as 8 (SP7b spec §8, D10; rulings P33)', () => {
+    const { o } = mount({ rdMax: 8, settings: { ...SETTINGS_DEFAULTS, rd: 16, simDistance: 12 } });
+    expect(simTexts()).toEqual(['Default (6)', ...range(2, 8)]);
+    expect(dom.el('setting-sim-distance').value).toBe('8');
+    // Shown as 8, stored 12: nothing is written until the user changes the row.
+    expect(o.onSettings).not.toHaveBeenCalled();
   });
 
   test('the greyed rows are disabled and change nothing', () => {
