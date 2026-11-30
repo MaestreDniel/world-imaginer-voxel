@@ -730,3 +730,20 @@ describe('revealFinalFaces (SP7b spec §13.1: F4.endFaces)', () => {
     expect(revealFinalFaces(st)).toEqual(meshFaceCounts(st));
   });
 });
+
+describe('fillRevealKeys\' invariant (SP7b spec §3.5; rulings R18 item 5)', () => {
+  // A spring lies within the cap (≤ 14 blocks) of every voxel of its flow, so a neighbour's entry inside K's padded box
+  // names a spring column inside K's 3 × 3: (0, 70, 4) of the east column at offset 5 (that column's own east neighbour)
+  // would be K's offset (2, 0), outside the 3 × 3. A neighbour's entry outside the padded box is skipped as before.
+  const tableStore = (east: Uint32Array): VoxelStore =>
+    handStore((_x, y) => (y <= 60 ? STONE : AIR), new Map([[at(16, 70, 4), WATER_SOURCE], [at(21, 70, 4), WATER_SOURCE]]), new Map([['1,0', east]]));
+
+  test('a neighbour\'s entry inside the padded box whose spring column falls outside K\'s 3 × 3 throws (a broken table), not dropped silently', () => {
+    expect(() => mesh(tableStore(tableOf([[0, 70, 4, 5, 5]])), 0)).toThrow(/outside the 3 × 3/);
+  });
+
+  test('a neighbour\'s entry outside the padded box (column-local x 5 of the east column, padded x 21) is skipped, whatever its offset; one inside at an offset in the 3 × 3 meshes', () => {
+    expect(listedOf(mesh(tableStore(tableOf([[5, 70, 4, 5, 5]])), 0))).toEqual([]);
+    expect(() => mesh(tableStore(tableOf([[0, 70, 4, 5, 4], [5, 70, 4, 5, 5]])), 0)).not.toThrow();
+  });
+});
