@@ -5,9 +5,11 @@ import {
 import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { MESH_PASS_XRAY, ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
+import { REVEAL_NEVER } from '../../src/core/constants';
+import { MESH_PASS_XRAY, payloadProblem, ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
 import { torusSlot } from '../../src/render/culling/caveCulling';
 import { createMaterialSystem, type MaterialSystem, type MaterialVariant } from '../../src/render/materials/index';
+import { createRevealManager, type RevealManager } from '../../src/render/reveal';
 import {
   BATCH_GROWTH, cullDrawList, OPTIMIZE_AT, SHRINK_HEADROOM, SHRINK_IDLE_PUMPS, SHRINK_MIN_SLACK, type BatchDrawList,
 } from '../../src/render/regionBatch';
@@ -77,6 +79,125 @@ function spyAdded(): BufferGeometry[] {
     return add.call(this, g, ...rest);
   });
   return added;
+}
+
+/**
+ * The reveal on RegionBatch (SP7b spec §4.3, D20): the manager (`createRevealManager`) over the staging's
+ * `writeRevealQuads`, subscribed with `addColumnListener`, as the page wires it (Task 18). A spring fall of `hops` hops
+ * of the centre offset lists, per hop h, a side quad 2h (show h, never hidden) and, but for the last hop, a down cap
+ * 2h + 1 (show h, hide h + 1; rulings P29); the manager's camera is at column (cx, cz)'s centre, the simulation
+ * distance 6 and the RD 12. Each water hop is one 0.25 s step.
+ */
+const SELF = 4;
+const keyOf = (offset: number, hop: number): number => (offset << 12) | hop;
+interface Listed { readonly row: number; readonly quad: number; readonly show: number; readonly hide: number }
+function fall(hops: number, row: number): Listed[] {
+  const out: Listed[] = [];
+  for (let h = 0; h < hops; h++) {
+    out.push({ row, quad: 2 * h, show: keyOf(SELF, h), hide: REVEAL_NEVER });
+    if (h < hops - 1) out.push({ row, quad: 2 * h + 1, show: keyOf(SELF, h), hide: keyOf(SELF, h + 1) });
+  }
+  return out;
+}
+/** The listed quads of a fall of `hops` hops drawn at hop h: the sides 0 … h and the cap of hop h. */
+function fallHidden(hops: number, h: number): Set<number> {
+  const hidden = new Set<number>();
+  for (let q = 0; q < 2 * hops - 1; q++) if (q % 2 === 0 ? q / 2 > h : (q - 1) / 2 !== h) hidden.add(q);
+  return hidden;
+}
+/** Column (cx, cz)'s payload over `rows` listing `listed`, its reveal arrays as the mesher writes them (§4.1). */
+function revealPayload(cx: number, cz: number, rows: FakeRow[], listed: readonly Listed[]): ColumnMeshPayload {
+  const base = fakePayload(cx, cz, rows);
+  const sorted = [...listed].sort((a, b) => a.row - b.row || a.show - b.show || a.quad - b.quad);
+  const n = sorted.length;
+  const reveal = new Uint32Array(2 * n);
+  const revealOrder = new Uint16Array(n);
+  const revealMax = new Uint16Array(18);
+  sorted.forEach((l, k) => {
+    reveal[2 * k] = ((l.row << 16) | l.quad) >>> 0;
+    reveal[2 * k + 1] = ((l.show << 16) | l.hide) >>> 0;
+    const lava = base.rows[l.row * ROW_INTS + 1] === 0 ? 1 : 0;
+    for (const key of [l.show, l.hide]) if (key !== REVEAL_NEVER) revealMax[2 * (key >>> 12) + lava] = Math.max(revealMax[2 * (key >>> 12) + lava]!, key & 0xfff);
+  });
+  for (let a = 0; a < n;) {
+    let b = a;
+    while (b < n && sorted[b]!.row === sorted[a]!.row) b++;
+    revealOrder.set(Array.from({ length: b - a }, (_, k) => k).sort((x, y) => sorted[a + x]!.hide - sorted[a + y]!.hide || x - y), a);
+    a = b;
+  }
+  const p: ColumnMeshPayload = { ...base, reveal, revealOrder, revealVoxels: new Uint32Array(0), revealMax, revealLinks: new Uint32Array(2) };
+  const problem = payloadProblem(p);
+  if (problem !== null) throw new Error(`revealPayload(${cx}, ${cz}): ${problem}`);
+  return p;
+}
+/** A reveal manager writing through `r.writeRevealQuads` and listening to `r`'s staging. */
+function wire(r: SectionRenderer): RevealManager {
+  const m = createRevealManager({
+    backend: { writeQuads: (cx, cz, row, quads, from, n, originals) => r.writeRevealQuads(cx, cz, row, quads, from, n, originals) },
+    remesh: () => true,
+    simDistance: () => 6,
+    rd: () => 12,
+  });
+  r.addColumnListener(m);
+  return m;
+}
+/** Stages an empty payload on every column of (cx, cz)'s 3 × 3 that `skip` does not name (`x,z`). */
+function neighbours(r: SectionRenderer, cx: number, cz: number, skip: readonly string[]): void {
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (!skip.includes(`${cx + dx},${cz + dz}`)) r.stage(fakePayload(cx + dx, cz + dz, []), 1);
+}
+/** Every geometry handed to a batch's `addGeometry` from now on (its batch and id), to find a payload row's. */
+function spyGeometries(): Array<{ mesh: BatchedMesh; g: BufferGeometry; id: number }> {
+  const added: Array<{ mesh: BatchedMesh; g: BufferGeometry; id: number }> = [];
+  const add = BatchedMesh.prototype.addGeometry;
+  vi.spyOn(BatchedMesh.prototype, 'addGeometry').mockImplementation(function (this: BatchedMesh, g, ...rest) {
+    const id = add.call(this, g, ...rest);
+    added.push({ mesh: this, g, id });
+    return id;
+  });
+  return added;
+}
+/** The batch and geometry id of payload row `row` of `p` (its geometry views the payload's index). */
+function geometryOf(added: ReturnType<typeof spyGeometries>, p: ColumnMeshPayload, row: number): { b: BatchedMesh; id: number } {
+  const at = p.rows[row * ROW_INTS + 4]!;
+  const e = added.find(({ g }) => {
+    const a = g.getIndex()?.array;
+    return a !== undefined && a.buffer === p.index.buffer && a.byteOffset === p.index.byteOffset + 4 * at && a.length === p.rows[row * ROW_INTS + 5];
+  });
+  if (e === undefined) throw new Error(`row ${row} of (${p.cx}, ${p.cz}) was never added`);
+  return { b: e.mesh, id: e.id };
+}
+/**
+ * Geometry `id` of `b` holds payload row `row` (`orig` the payload's indices before the manager zeroed them): every quad
+ * in `hidden` is six copies of the geometry's vertexStart, every other quad its originals + vertexStart.
+ */
+function expectRow(b: BatchedMesh, id: number, p: ColumnMeshPayload, orig: Uint32Array, row: number, hidden: ReadonlySet<number>): void {
+  const g = b.getGeometryRangeAt(id)!;
+  const quads = p.rows[row * ROW_INTS + 5]! / 6;
+  const at = p.rows[row * ROW_INTS + 4]!;
+  const want: number[] = [];
+  for (let q = 0; q < quads; q++) {
+    if (hidden.has(q)) want.push(...Array<number>(6).fill(g.vertexStart));
+    else for (let k = 0; k < 6; k++) want.push(g.vertexStart + orig[at + 6 * q + k]!);
+  }
+  expect([...b.geometry.getIndex()!.array.subarray(g.indexStart, g.indexStart + 6 * quads)]).toEqual(want);
+}
+/** Every active geometry's indices lie in its own vertex range, so max(index) < the batch's vertex count. */
+function expectInRange(b: BatchedMesh): void {
+  const info = (b as unknown as { _geometryInfo: Array<{ active: boolean }> })._geometryInfo;
+  const index = b.geometry.getIndex()!.array;
+  const vertices = b.geometry.getAttribute('position').count;
+  let bad = 0;
+  let max = -1;
+  for (let id = 0; id < info.length; id++) {
+    if (!info[id]!.active) continue;
+    const g = b.getGeometryRangeAt(id)!;
+    for (let i = g.indexStart; i < g.indexStart + g.indexCount; i++) {
+      if (index[i]! < g.vertexStart || index[i]! >= g.vertexStart + g.vertexCount) bad++;
+      max = Math.max(max, index[i]!);
+    }
+  }
+  expect(bad).toBe(0);
+  expect(max).toBeLessThan(vertices);
 }
 
 afterEach(() => {
@@ -742,6 +863,43 @@ describe('RegionBatch\'s cave-culling draw filter (SP6b spec §8.3)', () => {
     r.dispose();
   });
 
+  test('the reveal\'s writes leave three\'s draw lists, the cave-culling filter\'s lists and the translucent sort unchanged, and touch no instance\'s visibility (SP7b spec §4.3)', () => {
+    const r = createSectionRenderer('batch', system('batch'));
+    const m = wire(r);
+    // Column (1, 1) holds a fall in its water row among opaque rows; its 3 × 3 is shown, so the fall starts.
+    const k = revealPayload(1, 1, [opaque(2, 2), water(4, 19), opaque(6)], fall(10, 1));
+    r.stage(k, 1);
+    r.stage(fakePayload(0, 0, [opaque(2), opaque(4, 2), water(4), opaque(6), { sy: 6, pass: 1, quads: 1 }]), 1);
+    r.stage(fakePayload(1, 0, [opaque(2, 3), water(2), opaque(4), opaque(9)]), 1);
+    neighbours(r, 1, 1, ['1,1', '0,0', '1,0']);
+    pumpAll(r, 1, 1);
+    r.root.updateMatrixWorld(true);
+    const terrain = [0, 1, 2].map((pass) => batchOf(r, pass)!);
+    const visibility = (b: BatchedMesh): boolean[] => Array.from({ length: b.instanceCount }, (_, i) => b.getVisibleAt(i));
+    const own = terrain.map(threes);
+    const shown = terrain.map(visibility);
+    showOnly(r, [sectionAt(0, 0, 4), sectionAt(1, 1, 4), sectionAt(1, 1, 2)]);
+    const filtered = terrain.map((b) => {
+      beforeRender(b);
+      return entries(b);
+    });
+    expect(filtered.map((e) => e.length)).toEqual([2, 0, 2]);
+    m.setLive(true);
+    let written = 0;
+    for (let i = 0; i < 6; i++) {
+      m.step(0.25, 24, 24);
+      written += m.writesThisFrame;
+      terrain.forEach((b, j) => {
+        beforeRender(b);
+        expect(entries(b)).toEqual(filtered[j]);
+      });
+    }
+    expect(written).toBe(2 + 5 * 3);
+    expect(terrain.map(threes)).toEqual(own);
+    expect(terrain.map(visibility)).toEqual(shown);
+    r.dispose();
+  });
+
   test('X-ray on: the count stays 0 whatever the culler holds', () => {
     const r = twoColumns();
     const terrain = [0, 1, 2].map((pass) => batchOf(r, pass)!);
@@ -1203,6 +1361,184 @@ describe('the reveal\'s index-write spike on three r186 (SP7b spec §4.3)', () =
     expect(firstTwo(b, 2)).toEqual(written(b, 2));
     inRange(b, [2, id]);
     b.dispose();
+  });
+});
+
+describe('RegionBatch\'s reveal writes (SP7b spec §4.3, D20)', () => {
+  test('an uploaded row whose listed quads the manager zeroed stores them as its vertexStart; writeRevealQuads writes vertexStart + original at indexStart + 6q of the current range, with null six copies of vertexStart, one addUpdateRange per contiguous run, coalesced per batch per frame, needsUpdate set; false before the reveal, for an empty row and once removed', () => {
+    const added = spyGeometries();
+    const r = make();
+    const m = wire(r);
+    // A column first, so the rows below start past vertex 0 in both batches.
+    r.stage(fakePayload(1, 0, [opaque(3, 2), water(3, 2)]), 1);
+    pumpAll(r);
+    // Lava in the opaque batch's Uint32 index (row 0), an empty row, water in the translucent batch's Uint16 index
+    // (row 2); the manager is not live, so nothing starts.
+    const listed: Listed[] = [
+      { row: 0, quad: 1, show: keyOf(SELF, 0), hide: REVEAL_NEVER }, { row: 0, quad: 2, show: keyOf(SELF, 1), hide: REVEAL_NEVER },
+      { row: 2, quad: 1, show: keyOf(SELF, 0), hide: REVEAL_NEVER }, { row: 2, quad: 2, show: keyOf(SELF, 0), hide: keyOf(SELF, 1) },
+      { row: 2, quad: 4, show: keyOf(SELF, 1), hide: REVEAL_NEVER },
+    ];
+    const p = revealPayload(0, 0, [opaque(3, 4), water(4, 0), water(5, 6)], listed);
+    const orig = p.index.slice();
+    r.stage(p, 1);
+    for (const { row, quad } of listed) {
+      const at = p.rows[row * ROW_INTS + 4]! + 6 * quad;
+      expect([...p.index.subarray(at, at + 6)]).toEqual([0, 0, 0, 0, 0, 0]);
+    }
+    expect(p.index.subarray(0, 6)).toEqual(orig.subarray(0, 6));
+    expect(r.writeRevealQuads(0, 0, 2, Uint32Array.of(1), 0, 1, null)).toBe(false);
+    pumpAll(r);
+    const lava = geometryOf(added, p, 0);
+    const wet = geometryOf(added, p, 2);
+    expect(lava.b.geometry.getIndex()!.array).toBeInstanceOf(Uint32Array);
+    expect(wet.b.geometry.getIndex()!.array).toBeInstanceOf(Uint16Array);
+    expect(lava.b.getGeometryRangeAt(lava.id)!.vertexStart).toBe(8);
+    expect(wet.b.getGeometryRangeAt(wet.id)!.vertexStart).toBe(8);
+    expectRow(lava.b, lava.id, p, orig, 0, new Set([1, 2]));
+    expectRow(wet.b, wet.id, p, orig, 2, new Set([1, 2, 4]));
+    expectInRange(lava.b);
+    expectInRange(wet.b);
+
+    const index = wet.b.geometry.getIndex()!;
+    const s = wet.b.getGeometryRangeAt(wet.id)!.indexStart;
+    const quads = Uint32Array.of(1, 2, 4);
+    const at2 = p.rows[2 * ROW_INTS + 4]!;
+    const originals = Uint32Array.from([1, 2, 4].flatMap((q) => [...orig.subarray(at2 + 6 * q, at2 + 6 * q + 6)]));
+    index.clearUpdateRanges();
+    const version = index.version;
+    expect(r.writeRevealQuads(0, 0, 2, quads, 0, 2, originals)).toBe(true);
+    expectRow(wet.b, wet.id, p, orig, 2, new Set([4]));
+    expect(index.updateRanges).toEqual([{ start: s + 6, count: 12 }]);
+    expect(index.version).toBe(version + 1);
+    expectInRange(wet.b);
+    // A second run in the same frame: its own range; a write inside a range of the frame widens nothing new.
+    expect(r.writeRevealQuads(0, 0, 2, quads, 2, 1, originals)).toBe(true);
+    expectRow(wet.b, wet.id, p, orig, 2, new Set());
+    expect(r.writeRevealQuads(0, 0, 2, quads, 1, 1, null)).toBe(true);
+    expectRow(wet.b, wet.id, p, orig, 2, new Set([2]));
+    expect(index.updateRanges).toEqual([{ start: s + 6, count: 12 }, { start: s + 24, count: 6 }]);
+    // A quad between two ranges of the frame joins the one it touches.
+    expect(r.writeRevealQuads(0, 0, 2, Uint32Array.of(3), 0, 1, Uint32Array.from(orig.subarray(at2 + 18, at2 + 24)))).toBe(true);
+    expect(index.updateRanges).toEqual([{ start: s + 6, count: 18 }, { start: s + 24, count: 6 }]);
+    expectInRange(wet.b);
+    // A new frame (three uploaded the ranges and cleared them): one call, two runs, two ranges.
+    index.clearUpdateRanges();
+    expect(r.writeRevealQuads(0, 0, 2, quads, 0, 3, null)).toBe(true);
+    expectRow(wet.b, wet.id, p, orig, 2, new Set([1, 2, 4]));
+    expect(index.updateRanges).toEqual([{ start: s + 6, count: 12 }, { start: s + 24, count: 6 }]);
+    expectInRange(wet.b);
+
+    expect(r.writeRevealQuads(0, 0, 0, Uint32Array.of(1, 2), 0, 2, Uint32Array.from(orig.subarray(6, 18)))).toBe(true);
+    expectRow(lava.b, lava.id, p, orig, 0, new Set());
+    expectInRange(lava.b);
+    expect(r.writeRevealQuads(0, 0, 1, quads, 0, 1, null)).toBe(false);
+    expect(r.writeRevealQuads(0, 0, 3, quads, 0, 1, null)).toBe(false);
+    expect(() => r.writeRevealQuads(0, 0, 2, Uint32Array.of(6), 0, 1, null)).toThrow(RangeError);
+
+    r.remove(0, 0);
+    expect(r.writeRevealQuads(0, 0, 2, quads, 0, 1, null)).toBe(false);
+    // The manager dropped the column with it: nothing to write.
+    m.setLive(true);
+    m.step(0.25, 8, 8);
+    expect(m.writesThisFrame).toBe(0);
+    r.dispose();
+  });
+
+  test('the manager reveals a fall at 4 Hz through writeRevealQuads; after an optimize moving the row down mid-reveal with hidden and cap-hidden quads, and after a growth, the next writes land in the row\'s current range; max(index) < the vertex count after every structural operation and every write; a removed row\'s writes return false', () => {
+    const added = spyGeometries();
+    const r = make();
+    const m = wire(r);
+    // F's 4,096 water vertices sit before K's fall in the batch, so F's release and an optimize move K's row down.
+    r.stage(fakePayload(1, 1, [water(6, 1024)]), 1);
+    pumpAll(r);
+    const k = revealPayload(0, 0, [water(5, 59)], fall(30, 0));
+    const orig = k.index.slice();
+    r.stage(k, 1);
+    neighbours(r, 0, 0, ['0,0', '1,1']);
+    pumpAll(r);
+    const { b, id } = geometryOf(added, k, 0);
+    expect(b.getGeometryRangeAt(id)!.vertexStart).toBe(4096);
+    expectRow(b, id, k, orig, 0, fallHidden(30, -1));
+    m.setLive(true);
+    for (let h = 0; h <= 10; h++) {
+      m.step(0.25, 8, 8);
+      expect(m.writesThisFrame).toBe(h === 0 ? 2 : 3);
+      expectRow(b, id, k, orig, 0, fallHidden(30, h));
+      expectInRange(b);
+    }
+
+    // F leaves; a column needing 12,288 more vertices makes the pump optimize (4,096 deleted ≥ 10 %), mid-reveal.
+    r.remove(1, 1);
+    pumpAll(r);
+    r.stage(fakePayload(3, 3, big(3, 1024, 2)), 1);
+    r.pump(fakeGate(32), 0, 0, 0);
+    expect(counts(r).lastStructural).toBe('optimize');
+    expect(b.getGeometryRangeAt(id)!.vertexStart).toBe(0);
+    expectRow(b, id, k, orig, 0, fallHidden(30, 10));
+    expectInRange(b);
+    m.step(0.25, 8, 8);
+    expect(m.writesThisFrame).toBe(3);
+    expectRow(b, id, k, orig, 0, fallHidden(30, 11));
+    expectInRange(b);
+
+    // A growth (no deleted space) copies the arrays: the state persists, and the next write lands.
+    pumpAll(r);
+    r.stage(fakePayload(4, 4, big(1, 1024, 2)), 1);
+    r.pump(fakeGate(32), 0, 0, 0);
+    expect(counts(r).lastStructural).toBe('grow');
+    expect(b.geometry.getAttribute('position').count).toBeGreaterThan(16_384);
+    expectRow(b, id, k, orig, 0, fallHidden(30, 11));
+    expectInRange(b);
+    m.step(0.25, 8, 8);
+    expectRow(b, id, k, orig, 0, fallHidden(30, 12));
+    expectInRange(b);
+
+    r.remove(0, 0);
+    expect(r.writeRevealQuads(0, 0, 0, Uint32Array.of(26), 0, 1, null)).toBe(false);
+    m.step(0.25, 8, 8);
+    expect(m.writesThisFrame).toBe(0);
+    r.dispose();
+  });
+
+  test('a swap at clock hop 40 (Review Focus 2): in the swap\'s own pump the new record\'s quads due at 40 are drawn and the others degenerate; max(index) < the vertex count after the swap and after an optimize moving the new row down before the next step, whose writes land in its range', () => {
+    const added = spyGeometries();
+    const r = make();
+    const m = wire(r);
+    const old = revealPayload(0, 0, [water(5, 119)], fall(60, 0));
+    const oldOrig = old.index.slice();
+    r.stage(old, 1);
+    neighbours(r, 0, 0, ['0,0']);
+    pumpAll(r);
+    m.setLive(true);
+    for (let h = 0; h <= 40; h++) m.step(0.25, 8, 8);
+    const first = geometryOf(added, old, 0);
+    expectRow(first.b, first.id, old, oldOrig, 0, fallHidden(60, 40));
+
+    // The replacement (a neighbour's late light, say) lists the same fall in its second row.
+    const next = revealPayload(0, 0, [opaque(2, 3), water(5, 119)], fall(60, 1));
+    const orig = next.index.slice();
+    r.stage(next, 2);
+    expect(r.pump(fakeGate(32), 0, 0, 0)).toBe(2);
+    const { b, id } = geometryOf(added, next, 1);
+    expect(b).toBe(first.b);
+    expect(r.isRevealed(0, 0)).toBe(true);
+    expectRow(b, id, next, orig, 1, fallHidden(60, 40));
+    expectInRange(b);
+    expectInRange(geometryOf(added, next, 0).b);
+
+    // The same frame: prev's row released, then an optimize moves the new row down.
+    pumpAll(r);
+    const before = b.getGeometryRangeAt(id)!.vertexStart;
+    b.optimize();
+    expect(b.getGeometryRangeAt(id)!.vertexStart).toBeLessThan(before);
+    expectRow(b, id, next, orig, 1, fallHidden(60, 40));
+    expectInRange(b);
+    m.step(0.25, 8, 8);
+    expect(m.writesThisFrame).toBe(3);
+    expectRow(b, id, next, orig, 1, fallHidden(60, 41));
+    expectInRange(b);
+    r.dispose();
   });
 });
 

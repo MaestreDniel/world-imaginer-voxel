@@ -3,7 +3,7 @@ import { STAGE_BONUS, streamScore } from '../core/streamScore';
 import { MESH_PASS_CUTOUT, MESH_PASS_OPAQUE, MESH_PASS_TRANSLUCENT, MESH_PASS_XRAY, ROW_INTS, type ColumnMeshPayload } from '../mesh/column';
 import { createCaveCuller, type CaveCuller } from './culling/caveCulling';
 import type {
-  RevealProbe, SectionRenderer, SectionRendererCounts, SectionRendererKind, StructuralKind, UploadGate,
+  ColumnListener, RevealProbe, SectionRenderer, SectionRendererCounts, SectionRendererKind, StructuralKind, UploadGate,
 } from './sectionRenderer';
 
 /**
@@ -190,6 +190,15 @@ export interface RegionBackend<R> {
   swap(prev: StagedColumn<R>, next: StagedColumn<R>): void;
   /** Releases held row r. */
   release(c: StagedColumn<R>, r: number): void;
+  /**
+   * The reveal's write (SP7b spec §4.3-§4.5, `SectionRenderer.writeRevealQuads`): quads `quads[from … from + n)` of
+   * held row r of the shown record `c`, each to its six original indices (row-relative, `originals[6i … 6i + 5]` for
+   * `quads[i]`) rebased by the row's first vertex where it lies now, or with `originals` null to six copies of that
+   * vertex (the hidden state, never a literal 0); one update range per contiguous run. False, writing nothing, when the
+   * row's geometry (RegionBatch) or span (RegionMesh, `!s.shown`) is not shown. Optional until RegionMesh has its own
+   * (SP7b Task 18): without it the staging's write returns false.
+   */
+  writeQuads?(c: StagedColumn<R>, r: number, quads: Uint32Array, from: number, n: number, originals: Uint32Array | null): boolean;
   /** Whether held row r is drawn: read from three's objects (its instance or index range, its object and the root). */
   rowVisible(c: StagedColumn<R>, r: number): boolean;
   /** The pump's first step: culling restored on the objects whose attributes hold no pending update range. */
@@ -269,6 +278,11 @@ export const RELEASE_SHARE = 16;
  * revealed: `remove`'s), never for a pending record whose `prev` still shows (`stage`'s replacement, `unstage`; ruling
  * P44). `holdReveals(true)` holds it and `revealAll` releases it (ruling P45); `setXray` and the bench's `setCulling`
  * reach it. `onColumnRevealed` stays the bench's and the edit-latency probe's.
+ *
+ * The reveal (SP7b spec §4.5): a listener list (`addColumnListener`) hears `staged` in `stage` before the record is
+ * attached (before any of its rows uploads), `shown` right after each reveal or swap of step (5) and the stage call's
+ * own swap, and `removed` in `remove`; `writeRevealQuads` hands the reveal manager's writes to the backend for the
+ * record the column draws. The listeners are called by index: a pump with nothing staged still allocates nothing.
  */
 export function createStreamingRenderer<R>(
   kind: SectionRendererKind,
@@ -295,6 +309,7 @@ export function createStreamingRenderer<R>(
   let stamp = 0;
   const culler = createCaveCuller();
   b.setCuller?.(culler);
+  const listeners: ColumnListener[] = [];
 
   const regionFor = (cx: number, cz: number): StagingRegion<R> => {
     const rx = cx >> 3;
@@ -368,6 +383,11 @@ export function createStreamingRenderer<R>(
     b.hide(c);
     queueRelease(c);
     if (shown) culler.onRetire(c.key, c.cx, c.cz);
+  };
+
+  /** Tells the listeners that column (cx, cz)'s newest record is drawn. */
+  const shownToListeners = (cx: number, cz: number): void => {
+    for (let i = 0; i < listeners.length; i++) listeners[i]!.shown(cx, cz);
   };
 
   /** The swap of a live record whose every row is uploaded: `prev` hidden and `c` shown in one call, `prev` released. */
@@ -480,9 +500,11 @@ export function createStreamingRenderer<R>(
         cx: p.cx, cz: p.cz, key, region, p, seq, rows: n, nonEmpty, uploaded: now ? n : 0, released: 0, revealed: false,
         prev, ids: new Int32Array(2 * n).fill(-1), score: 0, liveAt: -1, pendingAt: -1, blockedAt: -1,
       };
+      for (let i = 0; i < listeners.length; i++) listeners[i]!.staged(p);
       attach(c, !now);
       if (now) {
         swapIn(c);
+        shownToListeners(c.cx, c.cz);
         const hook = self.onColumnRevealed;
         if (hook !== null) hook(c.cx, c.cz);
       }
@@ -506,6 +528,7 @@ export function createStreamingRenderer<R>(
       c.prev = null;
       if (prev !== null) retire(prev);
       retire(c);
+      for (let i = 0; i < listeners.length; i++) listeners[i]!.removed(cx, cz);
     },
     pump(gate: UploadGate, cx, cz, yawDeg) {
       stamp++;
@@ -603,11 +626,27 @@ export function createStreamingRenderer<R>(
           b.reveal(c);
           culler.onReveal(c.key, c.cx, c.cz, c.p.connectivity);
         }
+        shownToListeners(c.cx, c.cz);
       }
       const hook = self.onColumnRevealed;
       if (hook !== null) for (let i = 0; i < completed.length; i++) hook(completed[i]!.cx, completed[i]!.cz);
       completed.length = 0;
       return spent;
+    },
+    addColumnListener(l) {
+      listeners.push(l);
+      return () => {
+        const at = listeners.indexOf(l);
+        if (at >= 0) listeners.splice(at, 1);
+      };
+    },
+    writeRevealQuads(cx, cz, row, quads, from, n, originals) {
+      if (b.writeQuads === undefined) return false;
+      const c = live.get(columnKey(cx, cz));
+      // The record the column draws: the live one once revealed, its `prev` during a swap.
+      const shown = c === undefined ? null : c.revealed ? c : c.prev;
+      if (shown === null || row < shown.released || row >= shown.uploaded) return false;
+      return b.writeQuads(shown, row, quads, from, n, originals);
     },
     holdReveals(hold) {
       if (!hold) return;

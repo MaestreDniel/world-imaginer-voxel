@@ -10,7 +10,7 @@ import {
   type RegionBackend, type StagedColumn,
 } from '../../src/render/regionGrid';
 import {
-  createRevealProbe, createSectionRenderer, createSectionRendererCounts, type SectionRenderer,
+  createRevealProbe, createSectionRenderer, createSectionRendererCounts, type ColumnListener, type SectionRenderer,
 } from '../../src/render/sectionRenderer';
 import { createFlatColorArray } from '../../src/render/textureArray';
 import { fakePayload } from './fixtures/payloads';
@@ -285,6 +285,132 @@ describe('regionGrid: the staging\'s swap over the backend (SP4c spec §5.1, D9)
     pumpAll(r);
     // The region emptied: disposed with the pending rows purged, never released one by one (SP4c spec §5.4).
     expect(log).toEqual(['hide 2', 'hide 3', 'dispose 0,0']);
+  });
+});
+
+describe('regionGrid: the staging\'s column listeners and the reveal\'s writes (SP7b spec §4.5, D20)', () => {
+  const ROWS2 = [{ sy: 1, pass: 0 as const, quads: 1 }, { sy: 2, pass: 0 as const, quads: 1 }];
+  const ROWS3 = [...ROWS2, { sy: 3, pass: 2 as const, quads: 1 }];
+
+  /** A listener that logs into `log` (`staged cx,cz` with the staged count it saw, `shown`, `removed`). */
+  const logging = (r: SectionRenderer, log: string[]): ColumnListener => ({
+    staged: (p) => { log.push(`staged ${p.cx},${p.cz} (${r.counts(createSectionRendererCounts()).columnsStaged} staged)`); },
+    shown: (cx, cz) => { log.push(`shown ${cx},${cz}`); },
+    removed: (cx, cz) => { log.push(`removed ${cx},${cz}`); },
+  });
+
+  test('the listener order: staged before the first upload (before the record is attached); shown after the reveal and after a swap, in the same pump; removed on remove; onColumnRevealed still fires once per column and per swap, after the listeners', () => {
+    const { backend, log } = recordingBackend();
+    const r = createStreamingRenderer('batch', new Group(), backend);
+    r.addColumnListener(logging(r, log));
+    r.onColumnRevealed = (cx, cz) => log.push(`hook ${cx},${cz}`);
+    const p = fakePayload(1, 1, ROWS2);
+    const seen: ColumnMeshPayload[] = [];
+    r.addColumnListener({ staged: (q) => { seen.push(q); }, shown() {}, removed() {} });
+    r.stage(p, 1);
+    expect(log).toEqual(['staged 1,1 (0 staged)']);
+    expect(seen[0]).toBe(p);
+    r.pump(fakeGate(1), 1, 1, 0);
+    expect(log.slice(1)).toEqual(['upload 1:0']);
+    r.pump(fakeGate(1), 1, 1, 0);
+    expect(log.slice(2)).toEqual(['upload 1:1', 'reveal 1', 'shown 1,1', 'hook 1,1']);
+
+    // A swap: staged in the stage call (the shown record detached, so 0 staged); shown in the pump that swaps.
+    log.length = 0;
+    r.stage(fakePayload(1, 1, ROWS3), 2);
+    expect(log).toEqual(['staged 1,1 (0 staged)']);
+    r.pump(fakeGate(2), 1, 1, 0);
+    expect(log.slice(1)).toEqual(['upload 2:0', 'upload 2:1']);
+    r.pump(fakeGate(2), 1, 1, 0);
+    expect(log.slice(3)).toEqual(['upload 2:2', 'swap 1→2', 'shown 1,1', 'hook 1,1']);
+
+    // The stage call's own swap (a replacement with no non-empty row): staged, swap, shown, the hook, in that call.
+    log.length = 0;
+    r.stage(fakePayload(1, 1, []), 3);
+    expect(log).toEqual(['staged 1,1 (0 staged)', 'swap 2→3', 'shown 1,1', 'hook 1,1']);
+
+    // unstage fires nothing; remove fires removed after the column is hidden; a column not staged fires nothing.
+    pumpAll(r, 1, 1);
+    r.stage(fakePayload(1, 1, ROWS2), 4);
+    log.length = 0;
+    expect(r.unstage(1, 1)).toBe(true);
+    expect(log).toEqual(['hide 4']);
+    r.stage(fakePayload(1, 1, ROWS2), 5);
+    r.pump(fakeGate(1), 1, 1, 0);
+    log.length = 0;
+    r.remove(1, 1);
+    expect(log).toEqual(['hide 3', 'hide 5', 'removed 1,1']);
+    r.remove(1, 1);
+    r.remove(4, 4);
+    expect(log).toHaveLength(3);
+    expect(log.filter((l) => l.startsWith('hook'))).toEqual([]);
+  });
+
+  test('a first-staged column with no non-empty row fires shown when the pump completes it (and the hook once); the call addColumnListener returns removes that listener only', () => {
+    const { backend, log } = recordingBackend();
+    const r = createStreamingRenderer('batch', new Group(), backend);
+    const other: string[] = [];
+    const off = r.addColumnListener(logging(r, log));
+    r.addColumnListener(logging(r, other));
+    let hooks = 0;
+    r.onColumnRevealed = () => { hooks++; };
+    r.stage(fakePayload(2, 2, []), 1);
+    expect(log).toEqual(['staged 2,2 (0 staged)']);
+    r.pump(fakeGate(1), 0, 0, 0);
+    expect(log).toEqual(['staged 2,2 (0 staged)', 'reveal 1', 'shown 2,2']);
+    expect(hooks).toBe(1);
+    expect(other).toEqual(['staged 2,2 (0 staged)', 'shown 2,2']);
+    pumpAll(r);
+    expect(hooks).toBe(1);
+
+    off();
+    off();
+    r.stage(fakePayload(3, 2, ROWS2), 2);
+    pumpAll(r);
+    r.remove(3, 2);
+    expect(log).toEqual(['staged 2,2 (0 staged)', 'reveal 1', 'shown 2,2', 'upload 2:0', 'upload 2:1', 'reveal 2', 'hide 2']);
+    expect(other.slice(2)).toEqual(['staged 3,2 (1 staged)', 'shown 3,2', 'removed 3,2']);
+    expect(hooks).toBe(2);
+  });
+
+  test('writeRevealQuads hands the write to the record the column draws: none before its reveal, the shown record, during a swap its prev, then the replacement; false once removed, for a row out of its rows, or when the backend has no writeQuads; the backend\'s false is returned', () => {
+    const rec = recordingBackend();
+    const writes: string[] = [];
+    let answer = true;
+    rec.backend.writeQuads = (c, row, quads, from, n, originals) => {
+      writes.push(`${c.seq}:${row} [${[...quads.subarray(from, from + n)].join(',')}] ${originals === null ? 'hidden' : `from ${originals[6 * from]}`}`);
+      return answer;
+    };
+    const r = createStreamingRenderer('batch', new Group(), rec.backend);
+    const quads = Uint32Array.of(0, 1, 2);
+    const originals = Uint32Array.from({ length: 18 }, (_, i) => 100 + i);
+    expect(r.writeRevealQuads(1, 1, 0, quads, 0, 1, null)).toBe(false);
+    r.stage(fakePayload(1, 1, ROWS2), 1);
+    r.pump(fakeGate(1), 1, 1, 0);
+    expect(r.writeRevealQuads(1, 1, 0, quads, 0, 1, null)).toBe(false);
+    r.pump(fakeGate(1), 1, 1, 0);
+    expect(r.isRevealed(1, 1)).toBe(true);
+    expect(r.writeRevealQuads(1, 1, 1, quads, 1, 2, originals)).toBe(true);
+    expect(r.writeRevealQuads(1, 1, 2, quads, 0, 1, null)).toBe(false);
+    expect(r.writeRevealQuads(1, 1, -1, quads, 0, 1, null)).toBe(false);
+    r.stage(fakePayload(1, 1, ROWS3), 2);
+    r.pump(fakeGate(2), 1, 1, 0);
+    expect(r.writeRevealQuads(1, 1, 0, quads, 2, 1, null)).toBe(true);
+    answer = false;
+    expect(r.writeRevealQuads(1, 1, 1, quads, 0, 1, null)).toBe(false);
+    answer = true;
+    r.pump(fakeGate(2), 1, 1, 0);
+    expect(r.writeRevealQuads(1, 1, 2, quads, 0, 3, originals)).toBe(true);
+    expect(writes).toEqual(['1:1 [1,2] from 106', '1:0 [2] hidden', '1:1 [0] hidden', '2:2 [0,1,2] from 100']);
+    r.remove(1, 1);
+    expect(r.writeRevealQuads(1, 1, 2, quads, 0, 1, null)).toBe(false);
+    expect(writes).toHaveLength(4);
+
+    const plain = createStreamingRenderer('batch', new Group(), recordingBackend().backend);
+    plain.stage(fakePayload(1, 1, ROWS2), 1);
+    pumpAll(plain);
+    expect(plain.isRevealed(1, 1)).toBe(true);
+    expect(plain.writeRevealQuads(1, 1, 0, quads, 0, 1, null)).toBe(false);
   });
 });
 

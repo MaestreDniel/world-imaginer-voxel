@@ -1,4 +1,4 @@
-import { BatchedMesh, Box3, BufferAttribute, BufferGeometry, Group, Matrix4, Sphere, Vector3 } from 'three';
+import { BatchedMesh, Box3, BufferAttribute, BufferGeometry, Group, Matrix4, Sphere, Vector3, type BatchedMeshGeometryRange } from 'three';
 import { MESH_PASS_CUTOUT, MESH_PASS_OPAQUE, MESH_PASS_TRANSLUCENT, MESH_PASS_XRAY, ROW_INTS, type ColumnMeshPayload } from '../mesh/column';
 import { torusSlot, type CaveCuller } from './culling/caveCulling';
 import type { MaterialSystem } from './materials/index';
@@ -53,6 +53,16 @@ import { XRAY_ORDER } from './selection';
  * figures (SP6b spec §8.5, §12.6; rulings P41, P55): the entries the filter dropped and its main-thread ms on the clock
  * `createRegionBatch` is given (none: untimed), summed over the frame's batches into a preallocated pair, which
  * `sortTranslucent`, the renderer's step before three's render, zeroes (`culledSections`, `cullFilterMs`).
+ *
+ * SP7b (spec §4.3, D20): the reveal manager's writes (`writeQuads`, through the staging's `writeRevealQuads`). A row's
+ * listed quads arrive zeroed in the payload (the manager's `staged`), and `addGeometry` rebases every index by the
+ * geometry's vertex start, so they are stored hidden: six copies of the row's first vertex, never a literal 0, which
+ * `optimize` keeps in range by the same rebase and growth copies. A write re-resolves the geometry's current range,
+ * writes each quad's six original indices plus its `vertexStart` (or six copies of `vertexStart`) at `indexStart + 6q`
+ * of the batch's own index attribute, adds one update range per contiguous run, widening a range of the frame it
+ * touches instead (coalesced per batch per frame), sets `needsUpdate` and draws the batch unculled until three has
+ * uploaded it, as any write. Only a shown row is written. Instance visibility, the draw lists, their cave-culling
+ * filter and the translucent sort are untouched.
  */
 
 /** Instances a batch starts with: a mountain region holds up to 64 columns × 24 opaque rows. */
@@ -176,6 +186,28 @@ function clearRangesOnFirstUpload(g: BufferGeometry): void {
 
 const scratchSphere = new Sphere();
 const scratchBox = new Box3();
+/** A geometry's current range, read by `writeQuads` at every write (`optimize` moves ranges). */
+const scratchRange: BatchedMeshGeometryRange = {
+  vertexStart: 0, vertexCount: 0, reservedVertexCount: 0, indexStart: 0, indexCount: 0, reservedIndexCount: 0, start: 0, count: 0,
+};
+
+/**
+ * Index range `[start, start + count)` into `index`'s update ranges: a range already there (this frame's: three uploads
+ * and clears them when it draws the batch) that it touches or overlaps is widened in place, else one range is added.
+ */
+function addIndexRange(index: BufferAttribute, start: number, count: number): void {
+  const ranges = index.updateRanges;
+  const end = start + count;
+  for (let i = 0; i < ranges.length; i++) {
+    const g = ranges[i]!;
+    const gEnd = g.start + g.count;
+    if (start > gEnd || end < g.start) continue;
+    g.start = Math.min(g.start, start);
+    g.count = Math.max(gEnd, end) - g.start;
+    return;
+  }
+  index.addUpdateRange(start, count);
+}
 
 /**
  * The geometry of payload row `r` at offset `o` in `p.rows`: subarrays of the payload's buffers, bounds from its sphere
@@ -442,6 +474,39 @@ export function createRegionBatch(materials: MaterialSystem, clock: (() => numbe
       bp.lastWrite = pumpNo;
       c.ids[2 * r] = -1;
       c.ids[2 * r + 1] = -1;
+    },
+    writeQuads(c, r, quads, from, n, originals) {
+      const geometryId = c.ids[2 * r]!;
+      const instance = c.ids[2 * r + 1]!;
+      if (!(geometryId >= 0 && instance >= 0)) return false;
+      const bp = c.region.data.passes[passOf(c, r)];
+      if (bp === null || bp === undefined || !bp.mesh.getVisibleAt(instance)) return false;
+      if (n === 0) return true;
+      const mesh = bp.mesh;
+      mesh.getGeometryRangeAt(geometryId, scratchRange);
+      const v = scratchRange.vertexStart;
+      const base = scratchRange.indexStart;
+      const quadsIn = scratchRange.indexCount / 6;
+      const index = mesh.geometry.getIndex()!;
+      const a = index.array;
+      let runStart = 0;
+      let runEnd = -1;
+      for (let i = from; i < from + n; i++) {
+        const q = quads[i]!;
+        if (!(q < quadsIn)) throw new RangeError(`reveal write: quad ${q} of row ${r} of column (${c.cx}, ${c.cz}), which holds ${quadsIn}`);
+        const at = base + 6 * q;
+        if (originals === null) a.fill(v, at, at + 6);
+        else for (let k = 0; k < 6; k++) a[at + k] = v + originals[6 * i + k]!;
+        if (at !== runEnd) {
+          if (runEnd >= 0) addIndexRange(index, runStart, runEnd - runStart);
+          runStart = at;
+        }
+        runEnd = at + 6;
+      }
+      addIndexRange(index, runStart, runEnd - runStart);
+      index.needsUpdate = true;
+      touch(bp);
+      return true;
     },
     rowVisible(c, r) {
       const instance = c.ids[2 * r + 1]!;

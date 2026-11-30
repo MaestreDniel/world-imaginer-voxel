@@ -90,6 +90,19 @@ export function createRevealProbe(): RevealProbe {
   return { columns: 0, partial: 0, mixed: 0 };
 }
 
+/**
+ * A subscriber to the staging's column events (SP7b spec §4.5: the reveal manager): `staged` in `stage`, before the
+ * record is attached and before any of its rows uploads (so the listener may rewrite `p.index`); `shown` once the
+ * column's newest record is drawn, right after its reveal or its swap in the pump (or in the `stage` call of a
+ * replacement with no non-empty row), a column with no non-empty row included; `removed` in `remove`, after the column
+ * is hidden. `unstage` fires nothing.
+ */
+export interface ColumnListener {
+  staged(p: ColumnMeshPayload): void;
+  shown(cx: number, cz: number): void;
+  removed(cx: number, cz: number): void;
+}
+
 export interface SectionRenderer {
   readonly kind: SectionRendererKind;
   /** Holds every region object; hidden by `holdReveals(true)` until `revealAll` (the first entry, SP4b spec §3.11). */
@@ -186,6 +199,19 @@ export interface SectionRenderer {
    * that swaps (for a replacement with no non-empty row, in the `stage` call that hides `prev`); never by `unstage`.
    */
   onColumnRevealed: ((cx: number, cz: number) => void) | null;
+  /**
+   * Adds a column listener (SP7b spec §4.5), called after those added before it; the call it returns removes it.
+   * `onColumnRevealed` stays the bench's and the edit probe's own.
+   */
+  addColumnListener(l: ColumnListener): () => void;
+  /**
+   * The reveal manager's write (SP7b spec §4.3-§4.5): quads `quads[from … from + n)` of payload row `row` of the record
+   * column (cx, cz) draws (the live record once revealed; during a swap its `prev`, still shown), each to its six
+   * original indices (row-relative, `originals[6i … 6i + 5]` for `quads[i]`) rebased by the row's first vertex, or with
+   * `originals` null to the hidden state, six copies of that vertex. False, writing nothing, when no such record
+   * exists, the backend has no reveal writes, or the row is not shown.
+   */
+  writeRevealQuads(cx: number, cz: number, row: number, quads: Uint32Array, from: number, n: number, originals: Uint32Array | null): boolean;
   /** Frees every geometry and object and empties `root`; the materials stay the system's. */
   dispose(): void;
 }
