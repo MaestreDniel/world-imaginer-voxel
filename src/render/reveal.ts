@@ -205,6 +205,8 @@ export function createRevealManager(o: {
   let finishHead = 0;
   let finishN = 0;
   let markGen = 0;
+  // The last pass in which `finishSet` set a set done (equal to `markGen` when the current pass finished one).
+  let markedGen = 0;
   let edited: ((cx: number, cz: number) => boolean) | null = null;
   // [cx, cz] of the camera's column at the last step.
   const camCol = new Int32Array(2);
@@ -489,6 +491,7 @@ export function createRevealManager(o: {
     r.done = true;
     r.t0 = Number.NEGATIVE_INFINITY;
     r.mark = markGen;
+    markedGen = markGen;
     dropRevealing(r);
     candDirty = true;
     return true;
@@ -507,8 +510,12 @@ export function createRevealManager(o: {
     return false;
   };
   const camDist2 = (c: RevealColumn): number => (c.cx - camCol[0]!) * (c.cx - camCol[0]!) + (c.cz - camCol[1]!) * (c.cz - camCol[1]!);
-  /** The end of a pass: each shown column listing a set it finished queued for the static remesh and for its finishing writes. */
+  /**
+   * The end of a pass: each shown column listing a set it finished queued for the static remesh and for its finishing
+   * writes; nothing to scan when the pass finished none (every set it reached was done already).
+   */
   const finishListing = (): void => {
+    if (markedGen !== markGen) return;
     let added = false;
     for (let c = 0; c < shownList.length; c++) {
       const col = shownList[c]!;
@@ -538,9 +545,16 @@ export function createRevealManager(o: {
     col.finish = null;
     finishN--;
   };
+  /**
+   * The sweep's quads left this frame: `writeCap` less those it wrote since `w0` (`writesThisFrame` then; a run whose
+   * `writeQuads` returned false wrote none) and those of the run pending.
+   */
+  const sweepLeft = (w0: number): number => writeCap - (m.writesThisFrame - w0) - runN;
   /** The finishing sweep: the pending columns' listed quads written at "now", at most `writeCap` this frame, nearest first. */
   const finishStep = (): void => {
-    let budget = writeCap;
+    // The walks' last run first, so the sweep reads `vis` as written: no quad written or counted twice.
+    flush();
+    const w0 = m.writesThisFrame;
     while (finishHead < finishing.length) {
       const col = finishing[finishHead]!;
       const rec = col.finish;
@@ -548,19 +562,26 @@ export function createRevealManager(o: {
         const gn = rec.groups.length / GROUP_INTS;
         let g = col.finishG;
         let k = col.finishK;
-        while (g < gn && budget > 0) {
+        let full = false;
+        while (g < gn) {
           const end = rec.groups[g * GROUP_INTS + 1]! + rec.groups[g * GROUP_INTS + 2]!;
-          while (k < end && budget > 0) {
-            if (stateOf(rec, g, k) !== rec.vis[k]) {
-              touch(col, rec, g, k);
-              budget--;
+          while (k < end) {
+            // At the cap the pending run is written first: a refused one gives its quads back.
+            if (sweepLeft(w0) <= 0) {
+              flush();
+              if (sweepLeft(w0) <= 0) {
+                full = true;
+                break;
+              }
             }
+            if (stateOf(rec, g, k) !== rec.vis[k]) touch(col, rec, g, k);
             k++;
           }
-          if (k === end) g++;
+          if (full) break;
+          g++;
         }
-        // Past the budget, a run of unchanged quads may remain: the next frame's sweep passes over them.
-        if (g < gn) {
+        // Past the budget, the next frame's sweep carries on from here.
+        if (full) {
           col.finishG = g;
           col.finishK = k;
           break;

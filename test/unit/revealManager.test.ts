@@ -29,10 +29,12 @@ interface Write { readonly cx: number; readonly cz: number; readonly row: number
 function harness(o: { sim?: number; rd?: number } = {}) {
   const writes: Write[] = [];
   const visible = new Map<string, boolean>();
-  const env = { sim: o.sim ?? 6, rd: o.rd ?? 12, remeshOk: true, remeshes: [] as string[] };
+  // `refused`: columns whose writes the backend refuses (not drawn: `writeQuads` false, nothing recorded).
+  const env = { sim: o.sim ?? 6, rd: o.rd ?? 12, remeshOk: true, remeshes: [] as string[], refused: new Set<string>() };
   const m = createRevealManager({
     backend: {
       writeQuads(cx, cz, row, quads, from, n, originals) {
+        if (env.refused.has(`${cx},${cz}`)) return false;
         const q = [...quads.subarray(from, from + n)];
         writes.push({ cx, cz, row, quads: q, originals: originals === null ? null : [...originals.subarray(6 * from, 6 * (from + n))] });
         for (const x of q) visible.set(`${cx},${cz},${row},${x}`, originals !== null);
@@ -740,6 +742,49 @@ describe('the reveal manager: seen (SP7b spec §5.3-§5.5, D5, D7)', () => {
     t.step();
     expect([t.m.writesThisFrame, t.m.active]).toEqual([188, 0]);
     expect(t.shownQuads(0, 0)).toEqual(sides(700));
+  });
+
+  test('a finishing sweep over a record whose revealing set\'s walk wrote this frame writes each quad once and counts it once (rulings R22)', () => {
+    // Column (0, 0) lists Y's fall (spring (−1, 0), offset 3) at quads 0 … 8 and A's (spring (1, 0), offset 5) at 9 … 17;
+    // the edit at (2, 0) finishes A (column (1, 0) references it) but not Y, whose walk writes hop 4 in the same frame.
+    const t = harness();
+    t.m.setLive(true);
+    const hops = 5;
+    const span = 2 * hops - 1;
+    const Y = offsetOf(0, 0, -1, 0);
+    const A = offsetOf(0, 0, 1, 0);
+    const listed = [...fall(Y, hops), ...fall(A, hops).map((l) => ({ ...l, quad: l.quad + span }))];
+    t.put(payload(0, 0, [{ sy: 5, pass: WATER, quads: 2 * span }], listed));
+    t.put(payload(1, 0, [], [], [], [SELF]));
+    for (const x of [-1, 0, 1, 2]) t.around(x, 0);
+    t.step();
+    for (let i = 0; i < 3; i++) t.step();
+    expect(t.shownQuads(0, 0)).toEqual([...fallAt(3, hops), ...fallAt(3, hops).map((q) => q + span)].sort((a, b) => a - b));
+    t.m.markEdited([colKey(2, 0)]);
+    const ws = t.step();
+    const keys = ws.flatMap((w) => w.quads.map((q) => `${w.cx},${w.cz},${w.row},${q}`));
+    expect(new Set(keys).size).toBe(keys.length);
+    // Y's hop 4 (side 8 shown, cap 7 hidden; no cap at the last hop) and A finished (side 17 shown, cap 16 hidden).
+    expect([shownIn(ws), hiddenIn(ws)]).toEqual([[8, 17], [7, 16]]);
+    expect(t.m.writesThisFrame).toBe(4);
+  });
+
+  test('a write the backend refuses takes nothing from the finishing writes\' 512 a frame (rulings R22)', () => {
+    // The Review Focus 5 fixture: 397 quads to write in (2, 0) and in (3, 0); (2, 0), the nearer, is refused.
+    const t = harness({ rd: 3 });
+    t.m.setLive(true);
+    const M = offsetOf(3, 0, 4, 0);
+    t.put(payload(3, 0, [fallRow(400)], fall(SELF, 400), [[SELF, M]]));
+    t.put(payload(2, 0, [fallRow(400)], fall(offsetOf(2, 0, 3, 0), 400)));
+    for (const [x, z] of [[2, -1], [2, 1], [3, -1], [3, 1]] as const) t.put(fakePayload(x, z, []));
+    t.step();
+    for (let i = 0; i < 3; i++) t.step();
+    t.m.markEdited([colKey(2, 0)]);
+    t.env.refused.add('2,0');
+    const ws = t.step();
+    expect(ws.every((w) => w.cx === 3)).toBe(true);
+    expect([t.m.writesThisFrame, quadsIn(ws)]).toEqual([397, 397]);
+    expect(t.shownQuads(3, 0)).toEqual(Array.from({ length: 400 }, (_, k) => 2 * k));
   });
 
   test('a teleport (the camera 300 blocks away in one frame) changes no state: a revealing set walks on hop by hop, a done set stays done, and an unseen spring at the destination waits for its 3 × 3', () => {
