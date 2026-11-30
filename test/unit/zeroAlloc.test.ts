@@ -1712,24 +1712,56 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     expect(f.state.eyeFluid).toBe(0);
   }, TIMEOUT_MS);
 
-  test(`${N} masked fluidAt calls (a revealing column's search, a hit and a miss, and a column listing none) grow the heap by less than 256 KB (SP7b spec §7, D8)`, () => {
+  test(`${N} masked fluidAt calls (a revealing column's search, a hit and a miss; an unseen column's; a done column's short-circuit; and a column the manager lacks) grow the heap by less than 256 KB (SP7b spec §7, D8; rulings R23)`, () => {
     const m = createRevealManager({ backend: { writeQuads: () => true }, remesh: () => true, simDistance: () => 6, rd: () => 12 });
+    // Each column lists voxel i (y + 64 = i >> 4, z = i & 15, x 3) at hop i & 511 of its own spring (offset 4).
     const entries: number[] = [];
     for (let i = 0; i < 1000; i++) entries.push(packRevealEntry((i >> 4) * 256 + (i & 15) * 16 + 3, i & 511, 4));
-    m.staged({ ...fakePayload(0, 0, []), revealVoxels: Uint32Array.from(entries), revealMax: new Uint16Array(18), revealLinks: new Uint32Array(2) });
-    m.shown(0, 0);
+    const revealVoxels = Uint32Array.from(entries);
+    const stage = (cx: number, cz: number, endHop: number): void => {
+      const revealMax = new Uint16Array(18);
+      revealMax[8] = endHop;
+      m.staged({ ...fakePayload(cx, cz, []), revealVoxels, revealMax, revealLinks: new Uint32Array(2) });
+      m.shown(cx, cz);
+    };
+    // Column (−6, 0) done before the others are staged (an opened world's disc): its reads skip the search.
+    stage(-6, 0, 511);
+    m.openDisc();
+    // Column (0, 0) revealing, its end at hop 20,000 (5,000 s) so no read meets it done; its 3 × 3 drawn, so it starts.
+    stage(0, 0, 20_000);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dz === 0) continue;
+        m.staged(fakePayload(dx, dz, []));
+        m.shown(dx, dz);
+      }
+    }
+    // Column (6, 6) unseen: outside the simulation disc (72 > 6.5²), it never starts.
+    stage(6, 6, 511);
+    m.setLive(true);
+    m.step(0, 8, 8);
+    // Hop 256 reached (64 s at 4 hops a second): of the revealing column's voxels read, i ≤ 256 arrived, the rest not.
+    m.step(64, 8, 8);
+    expect(m.active).toBe(1);
     const store = { blockAt: () => 0, fluidAt: () => WATER_SOURCE, publishedAt: () => true, heightAt: () => null };
     const read = createMaskedReader(store, m);
     let sink = 0;
     let k = 0;
     const call = (): void => {
-      // A listed voxel (unseen: no fluid), an unlisted one in the same column, and one in a column the manager lacks.
-      sink += read.fluidAt(3, (k & 31) - 64, k & 15) + read.fluidAt(4, 0, 0) + read.fluidAt(40, 0, 40);
+      // The revealing column's listed voxel i = (k & 31)·16 + (k & 15) (0 … 511: arrived or not), an unlisted one in the
+      // same column, the unseen column's and the done column's listed voxels, and one in a column the manager lacks.
+      const y = (k & 31) - 64;
+      const z = k & 15;
+      sink += read.fluidAt(3, y, z) + read.fluidAt(4, 0, 0) + read.fluidAt(99, y, 96 + z) + read.fluidAt(-93, y, z) + read.fluidAt(40, 0, 40);
       k++;
     };
     const g = allocationOver(call, WARM_UP, ZERO_ALLOC_MAX);
     expectAtRest(g);
-    expect(read.fluidAt(3, -64, 0)).toBe(0);
+    expect(m.active).toBe(1);
+    expect(read.fluidAt(3, -64, 0)).toBe(WATER_SOURCE);
+    expect(read.fluidAt(3, 31 - 64, 15)).toBe(0);
+    expect(read.fluidAt(99, -64, 96)).toBe(0);
+    expect(read.fluidAt(-93, 31 - 64, 15)).toBe(WATER_SOURCE);
     expect(sink).toBeGreaterThan(0);
   }, TIMEOUT_MS);
 

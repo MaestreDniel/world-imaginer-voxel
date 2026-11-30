@@ -17,7 +17,7 @@
  *   comes), so only the visible ones are written, the hidden ones being hidden already.
  * - `fluidAt(x, y, z, byte)` (§7, D8): what the walk, the eye and aim touch. The store's byte, but no fluid at a voxel
  *   its column's drawn record lists in `revealVoxels` (K's not-done entries, sorted by index) whose spring column is
- *   unseen or whose hop has not come; a column listing none costs one `Map` lookup.
+ *   unseen or whose hop has not come; a column listing none, or whose sets are all done, costs one `Map` lookup.
  * - `step(stepS, camX, camZ)`, once per drawn frame: the clock adds `stepS` (the frame step's clamped rendered step,
  *   `FrameState.stepS`; the plan's Spec correction 6); while live, §5.2's start test over the unseen sets a shown column
  *   references; a set is done once the clock passes T0 + its members' largest listed arrival + one step; then per drawn
@@ -164,6 +164,15 @@ interface RevealRecord {
   readonly segs: Int32Array;
   /** The payload's `revealVoxels` (K's table entries of the not-done offsets, sorted by index): what `fluidAt` searches. */
   readonly voxels: Uint32Array;
+  /** The offsets `voxels` names, bit per offset. */
+  readonly voxelOffsets: number;
+  /**
+   * Whether every set `voxels` names is done (`fluidAt`'s short-circuit: no search; SP7b spec §7, rulings R23). It
+   * stays true: a done set's arrivals stay come (a link keeps the earlier T0, and the clock only advances).
+   */
+  allDone: boolean;
+  /** The `doneGen` at which `allDone` was last found false (re-checked only after a set is done). */
+  checkedGen: number;
 }
 
 interface RevealColumn {
@@ -189,6 +198,7 @@ const EMPTY_I32 = new Int32Array(0);
 const EMPTY_RECORD: RevealRecord = Object.freeze({
   sets: Object.freeze(Array<SpringSet | null>(OFFSETS).fill(null)) as Array<SpringSet | null>, n: 0, quad: EMPTY_U32, show: EMPTY_U16,
   hide: EMPTY_U16, orig: EMPTY_U32, vis: new Uint8Array(0), order: EMPTY_U16, groups: EMPTY_I32, segs: EMPTY_I32, voxels: EMPTY_U32,
+  voxelOffsets: 0, allDone: true, checkedGen: 0,
 });
 
 /** A Smi key of a column for the per-frame lookups (rulings P40): each entry keeps cx and cz, which the lookup checks. */
@@ -222,6 +232,8 @@ export function createRevealManager(o: {
   let finishHead = 0;
   let finishN = 0;
   let markGen = 0;
+  // Bumped whenever a set is done: a record's `allDone` found false is re-checked only after it moves.
+  let doneGen = 0;
   // The last pass in which `finishSet` set a set done (equal to `markGen` when the current pass finished one).
   let markedGen = 0;
   let edited: ((cx: number, cz: number) => boolean) | null = null;
@@ -452,7 +464,13 @@ export function createRevealManager(o: {
       }
       k = e;
     }
-    if (voxels !== undefined) for (let i = 0; i < voxels.length; i++) setOf(ENTRY_OFFSET(voxels[i]!));
+    let voxelOffsets = 0;
+    if (voxels !== undefined) {
+      for (let i = 0; i < voxels.length; i++) {
+        setOf(ENTRY_OFFSET(voxels[i]!));
+        voxelOffsets |= 1 << ENTRY_OFFSET(voxels[i]!);
+      }
+    }
     if (max !== undefined && max.length === 2 * OFFSETS) {
       for (let off = 0; off < OFFSETS; off++) {
         if (max[2 * off]! > 0) raise(setOf(off), max[2 * off]!, REVEAL_TICKS_WATER);
@@ -469,7 +487,7 @@ export function createRevealManager(o: {
     }
     return {
       sets: recSets, n, quad, show, hide, orig, vis: new Uint8Array(n), order: p.revealOrder ?? EMPTY_U16, groups,
-      segs: Int32Array.from(segList), voxels: voxels ?? EMPTY_U32,
+      segs: Int32Array.from(segList), voxels: voxels ?? EMPTY_U32, voxelOffsets, allDone: voxelOffsets === 0, checkedGen: -1,
     };
   };
 
@@ -494,6 +512,17 @@ export function createRevealManager(o: {
     for (let s = 0; s < rec.segs.length; s += SEG_INTS) if (find(rec.sets[rec.segs[s + 2]!]!) === r) return true;
     return false;
   };
+  /** Whether every set record `rec`'s voxels name is done: `allDone` set if so, else `checkedGen` stamped. */
+  const voxelsDone = (rec: RevealRecord): boolean => {
+    for (let off = 0; off < OFFSETS; off++) {
+      if (((rec.voxelOffsets >>> off) & 1) !== 0 && !find(rec.sets[off]!).done) {
+        rec.checkedGen = doneGen;
+        return false;
+      }
+    }
+    rec.allDone = true;
+    return true;
+  };
   const listsDone = (rec: RevealRecord): boolean => {
     for (let s = 0; s < rec.segs.length; s += SEG_INTS) if (find(rec.sets[rec.segs[s + 2]!]!).done) return true;
     return false;
@@ -506,6 +535,7 @@ export function createRevealManager(o: {
   const finishSet = (r: SpringSet): boolean => {
     if (r.done) return false;
     r.done = true;
+    doneGen++;
     r.t0 = Number.NEGATIVE_INFINITY;
     r.mark = markGen;
     markedGen = markGen;
@@ -710,6 +740,7 @@ export function createRevealManager(o: {
         const r = revealing[i]!;
         if (clock[0]! <= r.t0 + r.endS) continue;
         r.done = true;
+        doneGen++;
         dropRevealing(r);
         for (let c = 0; c < shownList.length; c++) {
           const col = shownList[c]!;
@@ -856,6 +887,8 @@ export function createRevealManager(o: {
       const c = cols.get(smiKey(cx, cz));
       if (c === undefined || c.cx !== cx || c.cz !== cz || c.drawn === null) return byte;
       const rec = c.drawn;
+      // A column with no active reveal (every set its voxels name done, or none named) answers without a search.
+      if (rec.allDone || (rec.checkedGen !== doneGen && voxelsDone(rec))) return byte;
       const v = rec.voxels;
       // The column voxel index (y + 64)·256 + z·16 + x, searched among the entries (none for a column listing none).
       const index = ((y + 64) << 8) | ((z & 15) << 4) | (x & 15);
