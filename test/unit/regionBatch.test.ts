@@ -1435,6 +1435,15 @@ describe('RegionBatch\'s reveal writes (SP7b spec §4.3, D20)', () => {
     expect(r.writeRevealQuads(0, 0, 1, quads, 0, 1, null)).toBe(false);
     expect(r.writeRevealQuads(0, 0, 3, quads, 0, 1, null)).toBe(false);
     expect(() => r.writeRevealQuads(0, 0, 2, Uint32Array.of(6), 0, 1, null)).toThrow(RangeError);
+    // A slice whose last quad lies past the row writes nothing before it throws (its hidden quads 1 and 2 stay hidden):
+    // no index, no range, no upload.
+    index.clearUpdateRanges();
+    const frozen = [...index.array];
+    const before = index.version;
+    expect(() => r.writeRevealQuads(0, 0, 2, Uint32Array.of(1, 2, 6), 0, 3, Uint32Array.from([...originals, ...originals.subarray(0, 6)]))).toThrow(RangeError);
+    expect([...index.array]).toEqual(frozen);
+    expect(index.updateRanges).toEqual([]);
+    expect(index.version).toBe(before);
 
     r.remove(0, 0);
     expect(r.writeRevealQuads(0, 0, 2, quads, 0, 1, null)).toBe(false);

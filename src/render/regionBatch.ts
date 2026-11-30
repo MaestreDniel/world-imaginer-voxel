@@ -489,12 +489,15 @@ export function createRegionBatch(materials: MaterialSystem, clock: (() => numbe
       const quadsIn = scratchRange.indexCount / 6;
       const index = mesh.geometry.getIndex()!;
       const a = index.array;
-      let runStart = 0;
-      let runEnd = -1;
+      // The whole slice is checked before any quad is written, so a stray quad leaves no write without its range.
       for (let i = from; i < from + n; i++) {
         const q = quads[i]!;
         if (!(q < quadsIn)) throw new RangeError(`reveal write: quad ${q} of row ${r} of column (${c.cx}, ${c.cz}), which holds ${quadsIn}`);
-        const at = base + 6 * q;
+      }
+      let runStart = 0;
+      let runEnd = -1;
+      for (let i = from; i < from + n; i++) {
+        const at = base + 6 * quads[i]!;
         if (originals === null) a.fill(v, at, at + 6);
         else for (let k = 0; k < 6; k++) a[at + k] = v + originals[6 * i + k]!;
         if (at !== runEnd) {
