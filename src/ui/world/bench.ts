@@ -47,11 +47,12 @@
  *    store's fluid slots per column;
  * 2i. then the reveal leg LR (SP7b spec §13.4, D24; `BENCH_REVEAL`), a leg of its own after LW (Spec correction 2), at
  *    RD 12: the teleport to `BENCH_REVEAL_POSE`'s column, the pose held there until the disc is revealed (frames not
- *    counted), then 10 s hovering facing the falls while their reveals run and 10 s flying west at 96 blocks/s over
- *    steep land never visited before; the `reveal` block holds G1's `revealP95`, `revealOver33`, `revealMainP95` and
- *    `revealGpuMB` and, recorded, the manager's writes per frame, its upload bytes, its static remeshes and its peak
- *    store. `&sim=rd` (bench only) sets the manager's simulation distance to the RD for the whole run (§13.4's worst
- *    case, recorded once);
+ *    counted), then 10 s hovering facing the falls while their reveals run (every fall in view, nearer than the fog's
+ *    start) and 10 s flying west at 96 blocks/s high over steep land never visited before; the `reveal` block holds
+ *    G1's `revealP95`, `revealOver33`, `revealMainP95` (the frame's main-thread time, as G1's other main parts) and
+ *    `revealGpuMB` and, recorded, the manager's step with the frame's input and aim, its writes per frame, its upload
+ *    bytes, its static remeshes and its peak store. `&sim=rd` (bench only) sets the manager's simulation distance to
+ *    the RD for the whole run (§13.4's worst case, recorded once);
  * 3. hands the driver the run's fixed figures (`done`); the driver publishes `summarizeBench`'s JSON as
  *    `window.__wiBench.result` (read by `measureChrome.ts --route bench`) and a "Download JSON" button (the Firefox
  *    cells, by hand).
@@ -422,13 +423,14 @@ export const BENCH_WATER_LEG: BenchLeg = {
  * arrives, then posed at the reveal pose until the RD 12 disc around it is revealed since the teleport
  * (`BenchRevealHooks.settled`), at most `refillMaxS` s from LR's start (frames not counted; a teleport that never
  * arrives or a disc never revealed is named in the `reveal` block's `timedOut` as `'refill'` and ends the script, as
- * LW's arrival does); then `hoverS` s at the reveal pose, facing the falls while their reveals run, and `flyS` s from it
- * at `flySpeed` blocks/s on `heading` at the pose's y and pitch (yaw the heading), over steep land first visited there.
- * The heading (plan): west, the steepest of the cardinal headings not towards L0-L6's columns (the land along it
- * rises from the lake at 87 to 268, trees included, within 2 blocks of the line over the 960 flown, below the pose's
- * y 285), as the scan found it.
+ * LW's arrival does); then `hoverS` s at the reveal pose, facing the falls while their reveals run, and `flyS` s from
+ * its x and z at `flySpeed` blocks/s on `heading` at `flyY` and `flyPitch` (yaw the heading), over steep land first
+ * visited there. The heading (plan): west, the steepest of the cardinal headings not towards L0-L6's columns (the land
+ * along it rises from the lake at 87 to 268, trees included, within 2 blocks of the line over the 960 flown), as the
+ * scan found it; the flight at y 285, above that land, looking down at it at −68° (the hover's eye sits low, 47 blocks
+ * over the lake, so the flight has its own height).
  */
-export const BENCH_REVEAL = { refillMaxS: 20, hoverS: 10, flyS: 10, flySpeed: 96, heading: 270 } as const;
+export const BENCH_REVEAL = { refillMaxS: 20, hoverS: 10, flyS: 10, flySpeed: 96, heading: 270, flyY: 285, flyPitch: -68 } as const;
 
 /**
  * LR's pose (plan; SP7b spec §13.4, rulings P52), at seed '42' in the default profile: found by a scan of the column field
@@ -436,10 +438,12 @@ export const BENCH_REVEAL = { refillMaxS: 20, hoverS: 10, flyS: 10, flySpeed: 96
  * simulation disc at its default (6: dx² + dz² ≤ 6.5²) holds at least 2 water spring columns, none of whose linked
  * sets has a member inside the simulation disc of any column L0-L14 or LW pose the camera at; the nearest is
  * waterfall1's own column (−41, −6), with three: (−42, −1), its fall from y 174 to the lake at 88; (−41, −1), from 102;
- * (−37, −3), from 120. The eye at y 285 (above the flight's land) faces their centroid, at yaw 165 and pitch −68.
- * `bench.test.ts` pins its springs on the generated world.
+ * (−37, −3), from 120. The eye at y 134, 47 blocks over the lake, sees every voxel of the three falls in a clear line,
+ * 96 blocks away at most (RD 12's fog starts at 112), all of them in the view at yaw 165 and pitch −4 (their
+ * bearings 122.5-195.8°, their elevations −34.6 to 27.5°, inside the default 70° field of view on a 16:9 window).
+ * `bench.test.ts` pins its springs, the eye's open air, the fog distance and the view on the generated world.
  */
-export const BENCH_REVEAL_POSE = { x: -652.5, y: 285, z: -88.5, yaw: 165, pitch: -68 } as const;
+export const BENCH_REVEAL_POSE = { x: -652.5, y: 134, z: -88.5, yaw: 165, pitch: -4 } as const;
 
 /** LR as a leg (`seconds` its caps: the refill's, the hover's and the flight's); it ends on its own, not on a timeline. */
 export const BENCH_REVEAL_LEG: BenchLeg = {
@@ -1399,12 +1403,14 @@ export interface WaterFigures {
  * LR's start (6 by default, the RD under `&sim=rd`); `refillMs`, from LR's start (the teleport's post) to the frame that
  * found the disc revealed (null when it never did). Over the hover's and the flight's frames (the refill's not counted):
  * G1's parts `revealP95` (the snapped frame p95), `revealOver33` (the frames over 33 ms), `revealMainP95` (the p95 of
- * each frame's manager step plus its input, walk step and aim, as L10's `mainP95Ms` reads the latter) and `revealGpuMB`
- * (the GPU estimate's peak); recorded: `revealWritesPerFrame` (the quads the manager's step wrote per frame, max and
- * mean) and `revealUploadKB` (the worst frame's reveal index bytes marked for upload, the backends' update ranges'
- * counts × the index array's `BYTES_PER_ELEMENT`, rulings P53). Recorded over the whole leg, its refill included:
- * `revealRemeshes` (§4.5's static remeshes the coordinator accepted) and `revealMainKB` (the manager's store at its peak).
- * `timedOut` (`'refill'`) and `teleportError` (as LW's). A figure with no sample is null.
+ * the frame's main-thread time, `mainMs`, as G1's `mediumStreamMainP95`, `caveMainP95` and `xrayMainP95` read it at the
+ * same bound of 6 ms) and `revealGpuMB` (the GPU estimate's peak); recorded: `revealStepMainP95` (the p95 of each
+ * frame's manager step plus its input, walk step and aim, as L10's `mainP95Ms` reads the latter), `revealWritesPerFrame`
+ * (the quads the manager's step wrote per frame, max and mean) and `revealUploadKB` (the worst frame's reveal index
+ * bytes marked for upload, the backends' update ranges' counts × the index array's `BYTES_PER_ELEMENT`, rulings P53).
+ * Recorded over the whole leg, its refill included: `revealRemeshes` (§4.5's static remeshes the coordinator accepted)
+ * and `revealMainKB` (the manager's store at its peak). `timedOut` (`'refill'`) and `teleportError` (as LW's). A figure
+ * with no sample is null.
  */
 export interface RevealFigures {
   readonly pose: typeof BENCH_REVEAL_POSE;
@@ -1415,6 +1421,7 @@ export interface RevealFigures {
   readonly revealOver33: number;
   readonly revealMainP95: number | null;
   readonly revealGpuMB: number | null;
+  readonly revealStepMainP95: number | null;
   readonly revealWritesPerFrame: { readonly max: number; readonly mean: number } | null;
   readonly revealUploadKB: number | null;
   readonly revealRemeshes: number;
@@ -2462,7 +2469,7 @@ function revealFiguresOf(rec: BenchRecord, idx: readonly number[], run: BenchRev
     w === null ? [] : idx.filter((i) => rec.tMs[i]! >= w.tS0 * 1000 && rec.tMs[i]! < w.tS1 * 1000);
   const rows = [...within(run.hover), ...within(run.fly)];
   const snapped = pick(rec.snappedMs, rows);
-  const main = new Float64Array(rows.length);
+  const step = new Float64Array(rows.length);
   // −∞ until a row is read (reported as null).
   let peakMB = Number.NEGATIVE_INFINITY;
   let writes = 0;
@@ -2470,7 +2477,7 @@ function revealFiguresOf(rec: BenchRecord, idx: readonly number[], run: BenchRev
   let bytesMax = Number.NEGATIVE_INFINITY;
   for (let k = 0; k < rows.length; k++) {
     const i = rows[k]!;
-    main[k] = rec.revealMs[i]! + rec.playerMs[i]!;
+    step[k] = rec.revealMs[i]! + rec.playerMs[i]!;
     peakMB = Math.max(peakMB, rec.geometryMB[i]! + rec.texturesMB[i]! + rec.drawingBufferMB[i]!);
     writes += rec.revealWrites[i]!;
     writesMax = Math.max(writesMax, rec.revealWrites[i]!);
@@ -2489,8 +2496,9 @@ function revealFiguresOf(rec: BenchRecord, idx: readonly number[], run: BenchRev
     refillMs: run.refillMs,
     revealP95: percentileOrNull(snapped, 95),
     revealOver33: countIf(snapped, (v) => v > LONG_FRAME_MS),
-    revealMainP95: percentileOrNull(main, 95),
+    revealMainP95: percentileOrNull(pick(rec.mainMs, rows), 95),
     revealGpuMB: finiteOrNull(peakMB),
+    revealStepMainP95: percentileOrNull(step, 95),
     revealWritesPerFrame: rows.length === 0 ? null : { max: writesMax, mean: writes / rows.length },
     revealUploadKB: rows.length === 0 ? null : bytesMax / KIB,
     revealRemeshes: remeshes,
@@ -4163,7 +4171,8 @@ export function createBenchDriver(o: {
    * One frame of LR at `tS` (SP7b spec §13.4), after `livePose`: at its first frame the teleport posted (RD 12) and the
    * manager's simulation distance read, the camera left where it is until it arrives, then the reveal pose until the
    * disc is revealed (at most `refillMaxS` from LR's start); the hover from that frame for `hoverS`, the flight for
-   * `flyS` more (from the pose along `heading` at `flySpeed`, its y and pitch kept, the yaw the heading), then the end.
+   * `flyS` more (from the pose's x and z along `heading` at `flySpeed`, at `flyY` and `flyPitch`, the yaw the heading),
+   * then the end.
    * False once the leg has ended (a refill at its cap is named in `timedOut`).
    */
   const revealStep = (tS: number, out: BenchPose): boolean => {
@@ -4205,7 +4214,9 @@ export function createBenchDriver(o: {
       const d = BENCH_REVEAL.flySpeed * (tS - revealTimes[LR_FLY]!);
       out.x += d * headingX(BENCH_REVEAL.heading);
       out.z += d * headingZ(BENCH_REVEAL.heading);
+      out.y = BENCH_REVEAL.flyY;
       out.yaw = BENCH_REVEAL.heading;
+      out.pitch = BENCH_REVEAL.flyPitch;
     }
     return true;
   };

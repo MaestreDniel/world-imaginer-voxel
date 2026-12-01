@@ -143,7 +143,7 @@ describe('revealFigures: the reveal leg LR\'s block (SP7b spec §13.4, D24)', ()
   /** A fixture bench's `reveal` block, as `bench.ts`' summarizeBench writes it after a whole LR. */
   const lr = (over: Partial<RevealOf> = {}): { reveal: RevealOf } => ({
     reveal: {
-      simDistance: 6, refillMs: 4200, revealP95: 4.17, revealOver33: 0, revealMainP95: 1.9, revealGpuMB: 120.5,
+      simDistance: 6, refillMs: 4200, revealP95: 4.17, revealOver33: 0, revealMainP95: 1.9, revealGpuMB: 120.5, revealStepMainP95: 0.31,
       revealWritesPerFrame: { max: 512, mean: 37.5 }, revealUploadKB: 12, revealRemeshes: 41, revealMainKB: 1536, timedOut: [], teleportError: null, ...over,
     },
   });
@@ -152,7 +152,7 @@ describe('revealFigures: the reveal leg LR\'s block (SP7b spec §13.4, D24)', ()
     expect(revealFigures(lr())).toEqual({
       failures: [],
       gate: { revealP95: 4.17, revealOver33: 0, revealMainP95: 1.9, revealGpuMB: 120.5 },
-      recorded: { simDistance: 6, refillMs: 4200, revealWritesPerFrame: { max: 512, mean: 37.5 }, revealUploadKB: 12, revealRemeshes: 41, revealMainKB: 1536 },
+      recorded: { simDistance: 6, refillMs: 4200, revealStepMainP95: 0.31, revealWritesPerFrame: { max: 512, mean: 37.5 }, revealUploadKB: 12, revealRemeshes: 41, revealMainKB: 1536 },
     });
     // The sim = RD run's block: the same parts, its distance recorded.
     expect(revealFigures(lr({ simDistance: 12, revealOver33: 2 })).gate.revealOver33).toBe(2);

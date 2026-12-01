@@ -47,7 +47,9 @@ import { seedFromInput } from '../../src/core/seed';
 import { revealEntryHop, revealEntryIndex, revealEntryOffset } from '../../src/core/revealEntry';
 import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
-import { createMaterialSystem } from '../../src/render/materials/index';
+import { createMaterialSystem, fogRange } from '../../src/render/materials/index';
+import { MEDIUM } from '../../src/core/params/graphicsPresets';
+import { SETTINGS_DEFAULTS } from '../../src/ui/settings';
 import { createRevealManager } from '../../src/render/reveal';
 import { createSectionRenderer, createSectionRendererCounts, type SectionRendererKind } from '../../src/render/sectionRenderer';
 import { createFlatColorArray } from '../../src/render/textureArray';
@@ -4230,11 +4232,11 @@ const sectionRendererOf = (kind: SectionRendererKind) =>
   createSectionRenderer(kind, createMaterialSystem({ variant: kind, ao: true, smoothLight: true }, createFlatColorArray()));
 
 describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec correction 2; plan)', () => {
-  test('LR\'s constants: the refill\'s 20 s cap, a 10 s hover and a 10 s flight west at 96 blocks/s; the reveal pose and the heading as literals; L0-L6, the timed script\'s 95 s and L5\'s refill window unchanged; LR after LW, its frames leg 16 (`WATER_LEG + 1`)', () => {
-    expect(BENCH_REVEAL).toEqual({ refillMaxS: 20, hoverS: 10, flyS: 10, flySpeed: 96, heading: 270 });
+  test('LR\'s constants: the refill\'s 20 s cap, a 10 s hover and a 10 s flight west at 96 blocks/s at y 285 and pitch −68; the reveal pose and the heading as literals; L0-L6, the timed script\'s 95 s and L5\'s refill window unchanged; LR after LW, its frames leg 16 (`WATER_LEG + 1`)', () => {
+    expect(BENCH_REVEAL).toEqual({ refillMaxS: 20, hoverS: 10, flyS: 10, flySpeed: 96, heading: 270, flyY: 285, flyPitch: -68 });
     expect(BENCH_REVEAL_LEG).toEqual({ name: 'LR', seconds: 40, speed: 0, headings: [], rdSteps: [] });
-    // waterfall1's (x, z), 285 blocks up, facing the three falls' centroid.
-    expect(BENCH_REVEAL_POSE).toEqual({ x: -652.5, y: 285, z: -88.5, yaw: 165, pitch: -68 });
+    // waterfall1's (x, z), 134 blocks up over the lake, facing the three falls (every fall in view, inside the fog's start).
+    expect(BENCH_REVEAL_POSE).toEqual({ x: -652.5, y: 134, z: -88.5, yaw: 165, pitch: -4 });
     expect(BENCH_LEGS.map((l) => l.name)).toEqual(['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6']);
     expect(BENCH_SECONDS).toBe(95);
     expect(BENCH_REFILL).toEqual({ leg: 5, fromS: 70, toS: 80, rd: 12 });
@@ -4244,11 +4246,35 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
     expect([r.legs.LW.frames.count, r.legs.LR.frames.count]).toEqual([1, 2]);
   });
 
-  test('the reveal pose at seed \'42\' (the default profile, after D): three water spring columns, each listing its own fall from its outlet (174, 102, 120) down to the lake at 88, inside the pose column\'s simulation disc at its default 6 and outside every L0-L6 and LW column\'s; L9-L14 lie 20,000 blocks east', async () => {
+  test('the reveal pose at seed \'42\' (the default profile, after D): three water spring columns, each listing its own fall from its outlet (174, 102, 120) down to the lake at 88, inside the pose column\'s simulation disc at its default 6 and outside every L0-L6 and LW column\'s; L9-L14 lie 20,000 blocks east; the eye in open air, every listed voxel of the three falls inside the view (70°, 16:9) and nearer than RD 12\'s fog start (112)', async () => {
     const { view } = await genRegion({ seed: BENCH_SEED, params: resolveProfile(BENCH_PROFILE), cx0: -42, cz0: -3, w: 6, h: 3, upTo: 'D', order: 'spiral', threads: 1 });
     const pcx = Math.floor(BENCH_REVEAL_POSE.x / 16);
     const pcz = Math.floor(BENCH_REVEAL_POSE.z / 16);
     expect([pcx, pcz]).toEqual([-41, -6]);
+    // The eye: air with no fluid in the 3 × 3 × 3 blocks around it (the pose column is the lake's, its surface at 87).
+    const eye = await genRegion({ seed: BENCH_SEED, params: resolveProfile(BENCH_PROFILE), cx0: pcx, cz0: pcz, w: 1, h: 1, upTo: 'D', order: 'spiral', threads: 1 });
+    const ex = BENCH_REVEAL_POSE.x;
+    const ey = BENCH_REVEAL_POSE.y;
+    const ez = BENCH_REVEAL_POSE.z;
+    for (let a = -1; a <= 1; a++) {
+      for (let b = -1; b <= 1; b++) {
+        for (let c = -1; c <= 1; c++) {
+          const [bx, by, bz] = [Math.floor(ex) + a, Math.floor(ey) + b, Math.floor(ez) + c];
+          expect([eye.view.block(bx, by, bz), eye.view.fluid(bx, by, bz)], `${bx},${by},${bz}`).toEqual([AIR, 0]);
+        }
+      }
+    }
+    // The camera's axes (yaw 0 faces −z, 90 +x; pitch up positive) and the bench window's view (measureChrome's 1920 ×
+    // 1080, the default 70° vertical field of view).
+    const yaw = (BENCH_REVEAL_POSE.yaw * Math.PI) / 180;
+    const pitch = (BENCH_REVEAL_POSE.pitch * Math.PI) / 180;
+    const fwd = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)] as const;
+    const right = [Math.cos(yaw), 0, Math.sin(yaw)] as const;
+    const up = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), Math.cos(yaw) * Math.sin(pitch)] as const;
+    const tanV = Math.tan((SETTINGS_DEFAULTS.fov * Math.PI) / 360);
+    const tanH = (tanV * 1920) / 1080;
+    const fogStart = fogRange(BENCH_RD, MEDIUM.fogBand, { start: 0, end: 0 }).start;
+    expect(fogStart).toBe(112);
     const inSim = (ax: number, az: number, bx: number, bz: number): boolean => (ax - bx) ** 2 + (az - bz) ** 2 <= 6.5 * 6.5;
     // The camera's columns before LR: L0-L6 from the spawn (where the page places the camera), LW's coast pose.
     const spawn = findSpawn(createGenContext(seedFromInput(BENCH_SEED), resolveProfile(BENCH_PROFILE)));
@@ -4284,13 +4310,20 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
       expect([Math.max(...ys), Math.min(...ys)], `${cx},${cz}`).toEqual([outlet, 88]);
       for (const [x, y, z] of fall) expect(fluidType(view.fluid(x, y, z)), `${cx},${cz}: ${x},${y},${z}`).toBe(FLUID_WATER);
       expect(inSim(cx, cz, pcx, pcz), `${cx},${cz} in the pose's disc`).toBe(true);
+      for (const [x, y, z] of fall) {
+        const d = [x + 0.5 - ex, y + 0.5 - ey, z + 0.5 - ez] as const;
+        const dot = (v: readonly [number, number, number]): number => d[0] * v[0] + d[1] * v[1] + d[2] * v[2];
+        const depth = dot(fwd);
+        expect(Math.hypot(...d), `${cx},${cz}: ${x},${y},${z} nearer than the fog's start`).toBeLessThan(fogStart);
+        expect(Math.abs(dot(right)) < depth * tanH && Math.abs(dot(up)) < depth * tanV, `${cx},${cz}: ${x},${y},${z} in view`).toBe(true);
+      }
       expect(earlier.filter(([ex, ez]) => inSim(cx, cz, ex, ez)), `${cx},${cz} seen before LR`).toEqual([]);
       // L9 teleports 20,000 blocks east of L6's end; L10-L14 stay within L13's 512-block find and 258-block route.
       expect(16 * cx).toBeLessThan(spawn.x + 400 + BENCH_LIVE.teleportEast - 2000);
     }
   }, 120_000);
 
-  test('LR follows LW at RD 12: the teleport to the reveal pose\'s column at the frame LW ends at, the camera left there until it arrives, then the reveal pose until the disc is revealed; 10 s hovering there; 10 s flying west at 96 blocks/s at the pose\'s y and pitch, the yaw 270; its frames are LR\'s', async () => {
+  test('LR follows LW at RD 12: the teleport to the reveal pose\'s column at the frame LW ends at, the camera left there until it arrives, then the reveal pose until the disc is revealed; 10 s hovering there; 10 s flying west at 96 blocks/s from the pose\'s x and z at the flight\'s y and pitch, the yaw 270; its frames are LR\'s', async () => {
     let w: ReturnType<typeof fakeReveal> | null = null;
     const run = await runL13(fakeCaves(found(20010, 41, 0)).hooks, (at) => fakeXray(at).hooks, {
       water: (at) => fakeWater(at).hooks, reveal: (at) => (w = fakeReveal(at)).hooks,
@@ -4314,7 +4347,7 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
     expect(fly.length).toBeGreaterThan(95);
     for (const q of fly) {
       expect(q.x, `${q.t}`).toBeCloseTo(BENCH_REVEAL_POSE.x - 96 * (q.t - tFly), 6);
-      expect([q.y, q.z, q.yaw, q.pitch], `${q.t}`).toEqual([BENCH_REVEAL_POSE.y, BENCH_REVEAL_POSE.z, 270, BENCH_REVEAL_POSE.pitch]);
+      expect([q.y, q.z, q.yaw, q.pitch], `${q.t}`).toEqual([285, BENCH_REVEAL_POSE.z, 270, -68]);
     }
     expect(run.end).toBeCloseTo(tFly + BENCH_REVEAL.flyS, 6);
     // What the driver hands `summarizeBench` (no rows kept here, so the frame figures are empty).
@@ -4331,6 +4364,7 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
       lrRow: (rec, i, t) => {
         rec.snappedMs[i] = HZ240;
         rec.rawMs[i] = HZ240;
+        rec.mainMs[i] = 3;
         rec.playerMs[i] = 1;
         rec.revealMs[i] = 0.25;
         rec.revealWrites[i] = 4;
@@ -4341,7 +4375,7 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
     });
     const r = run.result.reveal;
     expect(r.timedOut).toEqual([]);
-    expect([r.revealP95, r.revealOver33, r.revealMainP95, r.revealWritesPerFrame, r.revealMainKB, r.simDistance]).toEqual([HZ240, 0, 1.25, { max: 4, mean: 4 }, 2, 12]);
+    expect([r.revealP95, r.revealOver33, r.revealMainP95, r.revealStepMainP95, r.revealWritesPerFrame, r.revealMainKB, r.simDistance]).toEqual([HZ240, 0, 3, 1.25, { max: 4, mean: 4 }, 2, 12]);
     expect(run.result.legs.LR.frames.count).toBe(run.lr.length);
   });
 
@@ -4392,6 +4426,7 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
       frames.push({
         leg: 16, tMs: 1000 * i,
         snappedMs: i < 5 ? 20 * HZ240 : i === 7 ? 9 * HZ240 : i === 17 ? 5 * HZ240 : HZ240,
+        mainMs: i === 3 ? 40 : i === 9 ? 7 : i === 19 ? 5.5 : 2,
         playerMs: i === 10 ? 2 : 1,
         revealMs: i === 2 ? 50 : i === 20 ? 3 : i === 10 ? 0.5 : 0.25,
         geometryMB: i === 3 ? 500 : i === 12 ? 90 : 30,
@@ -4405,15 +4440,18 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
     const all = summarizeBench(recordOf(frames), FIXED, null, undefined, undefined, undefined, undefined, undefined, undefined, run);
     const r = all.reveal;
     expect(Object.keys(r)).toEqual([
-      'pose', 'heading', 'simDistance', 'refillMs', 'revealP95', 'revealOver33', 'revealMainP95', 'revealGpuMB', 'revealWritesPerFrame', 'revealUploadKB',
-      'revealRemeshes', 'revealMainKB', 'timedOut', 'teleportError',
+      'pose', 'heading', 'simDistance', 'refillMs', 'revealP95', 'revealOver33', 'revealMainP95', 'revealGpuMB', 'revealStepMainP95', 'revealWritesPerFrame',
+      'revealUploadKB', 'revealRemeshes', 'revealMainKB', 'timedOut', 'teleportError',
     ]);
     expect([r.pose, r.heading, r.simDistance, r.refillMs]).toEqual([BENCH_REVEAL_POSE, 270, 6, 5000]);
     // The 20 measured frames (nearest rank: p95 the 19th smallest): one over 33 ms (9 × 4.17 = 37.5), the 20.8 ms frame
     // the p95.
     expect([r.revealP95, r.revealOver33]).toEqual([5 * HZ240, 1]);
-    // Each frame's manager step plus its input, walk step and aim: 18 × 1.25, 2.5 and 4 (the refill's 50 ms left out).
-    expect(r.revealMainP95).toBe(2.5);
+    // The frame's whole main-thread time, as G1's other main parts: 18 × 2, 5.5 and 7 (the refill's 40 ms left out).
+    expect(r.revealMainP95).toBe(5.5);
+    // Recorded: each frame's manager step plus its input, walk step and aim: 18 × 1.25, 2.5 and 4 (the refill's 50 ms
+    // left out).
+    expect(r.revealStepMainP95).toBe(2.5);
     // The GPU estimate's peak over the measured frames (90 + 10 + 15.8; the refill's 500 left out).
     expect(r.revealGpuMB).toBeCloseTo(115.8, 9);
     expect(r.revealWritesPerFrame).toEqual({ max: 512, mean: (18 * 10 + 512 + 100) / 20 });
@@ -4428,7 +4466,7 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
     // No LR: every figure empty, the pose and heading kept.
     expect(summarizeBench(recordOf([{ leg: 1 }]), FIXED).reveal).toEqual({
       pose: BENCH_REVEAL_POSE, heading: 270, simDistance: null, refillMs: null, revealP95: null, revealOver33: 0, revealMainP95: null, revealGpuMB: null,
-      revealWritesPerFrame: null, revealUploadKB: null, revealRemeshes: 0, revealMainKB: null, timedOut: [], teleportError: null,
+      revealStepMainP95: null, revealWritesPerFrame: null, revealUploadKB: null, revealRemeshes: 0, revealMainKB: null, timedOut: [], teleportError: null,
     });
   });
 

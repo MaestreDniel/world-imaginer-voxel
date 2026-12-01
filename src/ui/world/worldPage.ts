@@ -3592,8 +3592,8 @@ export function benchReveal(o: {
 /**
  * The bench's reveal manager as the renderer steps it (SP7b spec §13.4, LR): `m` itself but for `step`, whose time on
  * `now`'s clock is added to `out[0]` (the page writes it into the record's `revealMs` before the recorder; LR's
- * `revealMainP95`). Every other member is `m`'s own (read through the prototype), so the page, the renderer and the
- * recorder see one manager.
+ * recorded `revealStepMainP95`). Every other member is `m`'s own (read through the prototype), so the page, the
+ * renderer and the recorder see one manager.
  */
 export function timedRevealStep(m: RevealManager, now: () => number, out: Float64Array): RevealManager {
   const step = m.step;

@@ -227,6 +227,7 @@ export interface RevealOf {
   readonly revealOver33: number;
   readonly revealMainP95: number | null;
   readonly revealGpuMB: number | null;
+  readonly revealStepMainP95: number | null;
   readonly revealWritesPerFrame: { readonly max: number; readonly mean: number } | null;
   readonly revealUploadKB: number | null;
   readonly revealRemeshes: number;
@@ -243,10 +244,14 @@ export interface RevealGate {
   readonly revealGpuMB: number;
 }
 
-/** LR's recorded figures (SP7b spec §13.4), never gated. */
+/**
+ * LR's recorded figures (SP7b spec §13.4), never gated; `revealStepMainP95` the manager's step plus the frame's input
+ * and aim (G1's `revealMainP95` is the frame's whole main-thread time).
+ */
 export interface RevealRecorded {
   readonly simDistance: number | null;
   readonly refillMs: number | null;
+  readonly revealStepMainP95: number | null;
   readonly revealWritesPerFrame: { readonly max: number; readonly mean: number } | null;
   readonly revealUploadKB: number | null;
   readonly revealRemeshes: number;
@@ -273,7 +278,7 @@ export function revealFigures(bench: { readonly reveal?: RevealOf }): { readonly
     failures,
     gate: { revealP95: num(r.revealP95), revealOver33: r.revealOver33, revealMainP95: num(r.revealMainP95), revealGpuMB: num(r.revealGpuMB) },
     recorded: {
-      simDistance: r.simDistance, refillMs: r.refillMs, revealWritesPerFrame: r.revealWritesPerFrame, revealUploadKB: r.revealUploadKB,
+      simDistance: r.simDistance, refillMs: r.refillMs, revealStepMainP95: r.revealStepMainP95, revealWritesPerFrame: r.revealWritesPerFrame, revealUploadKB: r.revealUploadKB,
       revealRemeshes: r.revealRemeshes, revealMainKB: r.revealMainKB,
     },
   };

@@ -1199,7 +1199,7 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
     expect(src.match(/createRevealManager\(/g)).toHaveLength(1);
     expect(src).toContain('    const reveal = createRevealManager({\n      backend: { writeQuads: (cx, cz, row, quads, from, n, originals) => sections.writeRevealQuads(cx, cz, row, quads, from, n, originals) },\n      remesh: (cx, cz) => coordinator.requestRemesh(cx, cz),\n      // The bench\'s `&sim=rd` runs it at the RD (SP7b spec §13.4).\n      simDistance: () => revealSimDistance({ bench: opts.bench, stored: settings.simDistance, rd: rd ?? loadRd }),\n      rd: () => rd ?? loadRd,\n    });\n    teardown.push(sections.addColumnListener(reveal));\n    world.setReveal(reveal);\n');
-    // The bench's renderer steps the same manager with its step timed (SP7b spec §13.4, LR's `revealMainP95`).
+    // The bench's renderer steps the same manager with its step timed (SP7b spec §13.4, LR's `revealStepMainP95`).
     expect(src).toContain('        world.setReveal(timedRevealStep(reveal, () => performance.now(), revealTiming));\n');
     expect(src).toContain('      jobs: worldJobsOf(workers, benchLog?.sim ?? simClient, (cx, cz) => reveal.revealDone(cx, cz)),\n');
     // The manager exists before the coordinator issues its first MESH.
