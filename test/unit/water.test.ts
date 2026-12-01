@@ -2,7 +2,8 @@
  * The A parts' instruments (SP7a spec §13.1, D30; `test/harness/water.ts`) on hand-built 4 × 4-column views (a plain
  * store's proto, chunks −2 … 1 on each axis), each read after the global settle reference over the view
  * (`referenceSettle`), as the caves metric's region worker reads its regions: A1's population and dry share, A3's four
- * counts, A4's bodies, the pooled parts, and SP7a's review poses; A2 by origin with the water/lava contacts
+ * counts, A4's bodies, the pooled parts, and SP7a's review poses (`riverMouth` with SP7b's tightened predicate, its
+ * spec §10); A2 by origin with the water/lava contacts
  * (`referenceSettleOrigins`, `a2RegionCounts`), and the springs found from a region's proto (`springsOfRegion`, on
  * real columns of seed '42' and on hand-built side-by-side springs) with a spring's own front (`springFront`); A5's
  * springs and falls (`springFacts`, `a5RegionCounts`, `a5Parts`) and their review poses (`a5Examples`); B5's lake rim on T
@@ -259,19 +260,28 @@ describe('the recorded values and the interior (SP7a §13.1)', () => {
 });
 
 describe('SP7a\'s review poses (§13.9)', () => {
+  // The river: the sea's column x −1 at z 0 … 3 (river positions beside sea that is not river).
+  const river = (): Uint8Array => {
+    const m = new Uint8Array(64 * 64);
+    for (let z = 0; z <= 3; z++) m[(z - X0) * 64 + (-1 - X0)] = 1;
+    return m;
+  };
+  /** The `low` mask (`offset0` < 63, SP7b §10) marking the view's positions where `at(x, z)` holds. */
+  const lowWhere = (at: (x: number, z: number) => boolean) => (): Uint8Array => {
+    const m = new Uint8Array(64 * 64);
+    for (let z = X0; z < X1; z++) for (let x = X0; x < X1; x++) if (at(x, z)) m[(z - X0) * 64 + (x - X0)] = 1;
+    return m;
+  };
+  /** The sea floor beyond the river (x ≤ −2) low: the river at x −1 meets it, a mouth. */
+  const mouth = lowWhere((x) => x <= -2);
+  const spawn = { x: 0.5, z: 0.5 };
+
   test('per pose the candidate nearest the spawn: a flooded cave under the sea, a dry cave below sea level, a river mouth, a coast, under water; no lake', () => {
     const h = coast();
     floodedUnderSea(h);
     fill(h, CHEESE, NO_FLUID, 5, 10, 20, 25, -5, 0);
     const view = viewOf(h);
-    // The river: the sea's column x −1 at z 0 … 3 (river positions beside sea that is not river).
-    const river = (): Uint8Array => {
-      const m = new Uint8Array(64 * 64);
-      for (let z = 0; z <= 3; z++) m[(z - X0) * 64 + (-1 - X0)] = 1;
-      return m;
-    };
-    const spawn = { x: 0.5, z: 0.5 };
-    const poses = waterExamples(view, referenceSettle(view, ALL), ALL, spawn, river);
+    const poses = waterExamples(view, referenceSettle(view, ALL), ALL, spawn, river, mouth);
     expect(poses.floodedUnderSea?.voxel).toEqual([-10, 30, 0]);
     expect(poses.dryBelowSea?.voxel).toEqual([5, 21, 0]);
     expect(poses.riverMouth?.voxel).toEqual([-1, 63, 0]);
@@ -282,7 +292,21 @@ describe('SP7a\'s review poses (§13.9)', () => {
     // A lake in the land (x 10 … 14, z 10 … 14 holding sky-open water from y 61 to its surface at 70).
     fill(h, 0, WATER_SOURCE, 10, 14, 61, 70, 10, 14);
     const lake = viewOf(h);
-    expect(waterExamples(lake, referenceSettle(lake, ALL), ALL, spawn, river).lake?.voxel).toEqual([11, 70, 11]);
+    expect(waterExamples(lake, referenceSettle(lake, ALL), ALL, spawn, river, mouth).lake?.voxel).toEqual([11, 70, 11]);
+  });
+
+  test('the tightened riverMouth (SP7b §10): a river bank beside river water with no `offset0` < 63 within 2 blocks (Chebyshev) of the water is rejected; at a mouth it is accepted', () => {
+    const view = viewOf(coast());
+    const settled = referenceSettle(view, ALL);
+    const poseWith = (low: () => Uint8Array) => waterExamples(view, settled, ALL, spawn, river, low).riverMouth;
+    // A plain bank: the water beside the river (x −2, or x −1 at z −1 and 4) is river water the mask misses, with no
+    // low position near it; and the nearest low position 3 blocks from that water (x ≤ −5).
+    expect(poseWith(lowWhere(() => false))).toBeNull();
+    expect(poseWith(lowWhere((x) => x <= -5))).toBeNull();
+    // At a mouth: a low position 2 blocks from the water beside the river (x ≤ −4, or one at (−4, −2), diagonal).
+    expect(poseWith(lowWhere((x) => x <= -4))?.voxel).toEqual([-1, 63, 0]);
+    expect(poseWith(lowWhere((x, z) => x === -4 && z === -2))?.voxel).toEqual([-1, 63, 0]);
+    expect(poseWith(mouth)).toMatchObject({ voxel: [-1, 63, 0], y: 63 + 17, pitch: -60 });
   });
 });
 

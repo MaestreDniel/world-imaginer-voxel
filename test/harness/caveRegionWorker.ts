@@ -23,7 +23,8 @@
  * `referenceCarve`, whose raw reference array never leaves the thread (ruling P6), except in the biomes group, whose
  * job registers no `carverReference`; then the A parts' counts (`water.ts`' `waterRegionCounts`, with the margin
  * barriers' probes), A2's by origin (`a2RegionCounts`, Task 23), A5's (`springFacts`, `a5RegionCounts`, with the steep
- * land of `steepMaskOf`, Task 24) and, on the seed '42' regions, SP7a's review poses (`waterExamples` and A5's
+ * land of `steepMaskOf`, Task 24) and, on the seed '42' regions, SP7a's review poses (`waterExamples`, its `riverMouth`
+ * tightened by `lowMaskOf`, SP7b spec §10, and A5's
  * `a5Examples`, by distance to the region's profile's spawn, found once). Before the settle, the region's springs are
  * found from its proto (`springsOfRegion`), and each settle tile also gives A2's origins and the water/lava contacts
  * (`referenceSettleOrigins`, over the tile's own fixed points). C7.waterWall reads the settled bytes on the interior, the
@@ -60,9 +61,9 @@ import {
 import { regionView, type RegionView } from './regionView';
 import { genContextWith } from './regionWorker';
 import {
-  a2RegionCounts, a5Examples, a5RegionCounts, loadWaterRegion, marginProbes, ORIGIN_SPRING, protoRuleReader, regionSpringList, regionVoxelOf,
-  settledBytes, springFacts, springMatches, springsOfRegion, steepMaskOf, waterExamples, waterRegionCounts, type A2RegionCounts, type A5Examples,
-  type A5RegionCounts, type SpringMatches, type WaterBox, type WaterExampleId, type WaterRegionCounts,
+  a2RegionCounts, a5Examples, a5RegionCounts, loadWaterRegion, lowMaskOf, marginProbes, ORIGIN_SPRING, protoRuleReader, regionSpringList,
+  regionVoxelOf, settledBytes, springFacts, springMatches, springsOfRegion, steepMaskOf, waterExamples, waterRegionCounts, type A2RegionCounts,
+  type A5Examples, type A5RegionCounts, type SpringMatches, type WaterBox, type WaterExampleId, type WaterRegionCounts,
 } from './water';
 
 /** One region's measurements (ruling P6): every field structured-cloneable. */
@@ -662,7 +663,7 @@ export function measureCaveRegion(view: RegionView, site: Site, params: Params, 
     });
     if (site.seed === '42') {
       const spawn = findSpawn(createGenContext(seedFromInput(site.seed), params));
-      waterEx = waterExamples(view, settled, interior, spawn, (g) => riverMaskOf(g, site.seed, params), region);
+      waterEx = waterExamples(view, settled, interior, spawn, (g) => riverMaskOf(g, site.seed, params), (g) => lowMaskOf(g, site.seed, params), region);
       a5Ex = a5Examples(region, facts, spawn, biomeRegion);
     }
   }

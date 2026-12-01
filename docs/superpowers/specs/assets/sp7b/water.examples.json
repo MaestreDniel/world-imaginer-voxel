@@ -1,0 +1,24 @@
+{
+  "id": "sp7b.water.examples",
+  "seed": "42",
+  "source": "SP7b Task 26 (spec §10, D15; rulings P42): riverMouthPrescan('42', 'archipelago') (test/harness/riverMouth.ts) gives the first mouth (64, 448), 452.5 blocks from the spawn (0, 0); one region there generated T-deep single-threaded (genRegion) and settled by the settle reference (caveRegionWorker.ts' settleRegion, as the caves metric's poses are), then waterExamples with the tightened riverMouth predicate (riverMaskOf and lowMaskOf, test/harness/water.ts): its first hit nearest the spawn, the eye 17 above at pitch -60 (SP7a's riverMouth rule). A tool run in a scratch vitest file, not a CI test. Each pose carries its own provenance (tier, head); Task 32 adds the other links in the same shape.",
+  "poses": {
+    "riverMouth": {
+      "x": 63.5,
+      "y": 80,
+      "z": 447.5,
+      "yaw": 0,
+      "pitch": -60,
+      "voxel": [
+        63,
+        63,
+        447
+      ],
+      "profile": "archipelago",
+      "region": "seed '42' archipelago chunks (0, 23) 10 × 10 (interior x 32 … 127, z 400 … 495), around the prescan's first mouth (64, 448)",
+      "distance": 451.98285365708284,
+      "tier": "tool",
+      "head": "e0384dd74c0e9454475fb526003f750bf62c0284"
+    }
+  }
+}

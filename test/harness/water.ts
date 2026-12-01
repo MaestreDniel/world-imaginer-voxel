@@ -48,7 +48,9 @@
  *   after settle in an A1-linked component below its level-63 position's pre-cave top (the eye there, as a cave pose);
  *   `dryBelowSea` a dry cave voxel of A1's population over a dry cave voxel over solid, under land (the eye
  *   there); `riverMouth` a sky-open water voxel at y 63 of a river position (`riverMaskOf`) beside one of a level-63
- *   position that is not river (the eye 17 above, looking down at 60°); `lake` a sky-open water voxel at y ≥ 64 under an
+ *   position that is not river, a position within 2 blocks (Chebyshev) of that one low (`lowMaskOf`: `offset0` < 63, the
+ *   sea floor a river meets; SP7b spec §10, so a plain bank beside a river's water wider than its mask is not one) (the
+ *   eye 17 above, looking down at 60°); `lake` a sky-open water voxel at y ≥ 64 under an
  *   untagged dry non-solid voxel, its four sides sky-open water (a lake's surface, not a spring; the eye 8 above it, 45°
  *   down); `coastFancy` a sky-open water voxel at
  *   y 63 of a level-63 position beside a land position (the eye 2.5 above the surface, facing away from the
@@ -1011,15 +1013,18 @@ export function a2Parts(regions: readonly A2RegionCounts[]): A2Parts {
 
 /** The four sides as [dx, dz, the yaw facing that way]. */
 const SIDES: ReadonlyArray<readonly [number, number, number]> = [[0, -1, 0], [1, 0, 90], [0, 1, 180], [-1, 0, 270]];
+/** `riverMouth`'s reach (SP7b spec §10): a low position (`lowMaskOf`) within this many blocks (Chebyshev) of the water beside the river. */
+const MOUTH_REACH = 2;
 
 /**
  * The review poses of one region (see the header): at most one per id, from the view's proto and the overlay, on
- * `interior`; `spawn` is `findSpawn`'s (x, z) and `river` `riverMaskOf`'s over the region (per position (z − z0)·W +
- * (x − x0)); the region worker finds both from the region's seed and params. `region` as `waterRegionCounts`'.
+ * `interior`; `spawn` is `findSpawn`'s (x, z), `river` `riverMaskOf`'s and `low` `lowMaskOf`'s over the region (per
+ * position (z − z0)·W + (x − x0)); the region worker finds them from the region's seed and params. `region` as
+ * `waterRegionCounts`'.
  */
 export function waterExamples(
   view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h' | 'store'>, settled: ReadonlyMap<number, number>, interior: WaterBox,
-  spawn: { readonly x: number; readonly z: number }, river: (g: CaveGrid) => Uint8Array,
+  spawn: { readonly x: number; readonly z: number }, river: (g: CaveGrid) => Uint8Array, low: (g: CaveGrid) => Uint8Array,
   region: WaterRegion = loadWaterRegion(view, settled, interior),
 ): Record<WaterExampleId, CavePose | null> {
   const L = region;
@@ -1027,6 +1032,16 @@ export function waterExamples(
   const { fl, tops, groundTop } = L;
   const plane = w * d;
   const riv = river(L.g);
+  // Built on the first riverMouth candidate only (a region with none never samples it).
+  let lowAt: Uint8Array | null = null;
+  /** Whether a position within `MOUTH_REACH` blocks (Chebyshev) of (x, z) is low (SP7b §10's tightened riverMouth). */
+  const nearLow = (x: number, z: number): boolean => {
+    lowAt ??= low(L.g);
+    for (let nz = Math.max(0, z - MOUTH_REACH); nz <= Math.min(d - 1, z + MOUTH_REACH); nz++) {
+      for (let nx = Math.max(0, x - MOUTH_REACH); nx <= Math.min(w - 1, x + MOUTH_REACH); nx++) if (lowAt[nz * w + nx] === 1) return true;
+    }
+    return false;
+  };
   const { sea, label, linked } = a1Of(L);
   const best = new Map<WaterExampleId, { d2: number; pose: CavePose }>();
   const offer = (id: WaterExampleId, x: number, y: number, z: number, eye: (wx: number, wz: number) => Omit<CavePose, 'voxel' | 'component'>, component: number): void => {
@@ -1059,7 +1074,7 @@ export function waterExamples(
             const nz = z + dz;
             if (nx < 0 || nx >= w || nz < 0 || nz >= d) continue;
             const q = nz * w + nx;
-            if (riv[p] === 1 && riv[q] === 0 && sea[q] === 1 && skyOpen(L, i + q - p)) {
+            if (riv[p] === 1 && riv[q] === 0 && sea[q] === 1 && skyOpen(L, i + q - p) && nearLow(nx, nz)) {
               offer('riverMouth', x, y, z, (wx, wz) => ({ x: wx + 0.5, y: SEA_Y + 17, z: wz + 0.5, yaw: 0, pitch: -60 }), 0);
             }
             if (groundTop[q]! >= SEA_Y && (cells[i + q - p]! & SOLID_BIT) !== 0) {
@@ -1164,6 +1179,29 @@ export function steepMaskOf(g: CaveGrid, seed: string, params: Params): Uint8Arr
       for (let z = Math.max(z0, 16 * cz); z < Math.min(z0 + d, 16 * cz + 16); z++) {
         for (let x = Math.max(x0, 16 * cx); x < Math.min(x0 + w, 16 * cx + 16); x++) {
           if (readField(sample, 'steep', x, z) >= STEEP_MIN && readField(sample, 'offset', x, z) >= STEEP_OFFSET_MIN) out[(z - z0) * w + (x - x0)] = 1;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Per position of the grid ((z − z0)·w + (x − x0)), 1 where the column sample of (seed, params) reads (`readField`)
+ * `offset0` < 63 (`SEA_Y`): the sea floor, where `rivers.ts` wets no column, so a river's water beside such a
+ * position meets the sea (SP7b spec §10; `waterExamples`' tightened `riverMouth`).
+ */
+export function lowMaskOf(g: CaveGrid, seed: string, params: Params): Uint8Array {
+  const { x0, z0, w, d } = g;
+  const ctx = createGenContext(seedFromInput(seed), params);
+  const sample = newColumnSample();
+  const out = new Uint8Array(w * d);
+  for (let cz = Math.floor(z0 / 16); 16 * cz < z0 + d; cz++) {
+    for (let cx = Math.floor(x0 / 16); 16 * cx < x0 + w; cx++) {
+      buildColumnSample(ctx, cx, cz, sample);
+      for (let z = Math.max(z0, 16 * cz); z < Math.min(z0 + d, 16 * cz + 16); z++) {
+        for (let x = Math.max(x0, 16 * cx); x < Math.min(x0 + w, 16 * cx + 16); x++) {
+          if (readField(sample, 'offset0', x, z) < SEA_Y) out[(z - z0) * w + (x - x0)] = 1;
         }
       }
     }
