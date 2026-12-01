@@ -323,7 +323,9 @@ export const THRESHOLDS: ThresholdTable = {
   // `xrayBiomeOver33`, `xrayColorToggleMaxMs`, the longest of the three frames from each C). SP7a spec §13.6 (D36): every
   // cell re-read from `assets/sp7a/` (the generated water, L13 on dry cave air), and the water segment LW at a coast pose
   // (`G1.water`): Fancy's GPU p50 over Fast's (`waterFancyGpuMs`, master :1706), Fancy's frame p95, the longest frame
-  // of a tier toggle and the frame p95 under water.
+  // of a tier toggle and the frame p95 under water. SP7b spec §13.4 (D24): every cell re-read from `assets/sp7b/` (SP7b's
+  // code on Ubuntu 26.04.1 under native Wayland), and the reveal leg LR (`G1.reveal`) at G1's bounds: its frame p95, its
+  // frames over 33 ms, its frame main-thread p95 and its GPU memory peak.
   G1: {
     mediumStaticP95: { max: 16.7, activeFrom: 'SP4a' }, mediumStaticDrawCalls: { max: 100, activeFrom: 'SP4a' }, mediumStaticMainP95: { max: 6, activeFrom: 'SP4a' },
     mediumStreamP95: { max: 16.7, activeFrom: 'SP4b' },
@@ -354,6 +356,10 @@ export const THRESHOLDS: ThresholdTable = {
     waterFancyP95: { max: 16.7, activeFrom: 'SP7a' },
     waterTierToggleMaxMs: { max: 33, activeFrom: 'SP7a' },
     underwaterP95: { max: 16.7, activeFrom: 'SP7a' },
+    revealP95: { max: 16.7, activeFrom: 'SP7b' },
+    revealOver33: { max: 0, activeFrom: 'SP7b' },
+    revealMainP95: { max: 6, activeFrom: 'SP7b' },
+    revealGpuMB: { max: 150, activeFrom: 'SP7b' },
   },
   // SP5a spec §6.2 (D26): G2's edit part, the post → the frame the edited column's new mesh is shown, over the bench's
   // edit leg L10, from `assets/sp6b/bench-iris-chrome.json`'s `edit` block (`g1.metric.ts`, `G2.edit`). SP5b spec §6.2

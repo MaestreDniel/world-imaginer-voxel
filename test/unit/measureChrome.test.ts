@@ -2,11 +2,11 @@ import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
-import { BENCH_SHOTS } from '../../src/ui/world/bench';
+import { BENCH_FRAME_CAPACITY, BENCH_SHOTS } from '../../src/ui/world/bench';
 import { parseWorldQuery } from '../../src/ui/world/query';
 import {
   ASSETS, benchLine, chromeArgs, drawnByProblem, endOfRunWarnings, ENTER_END_PATH, ENTER_NEW_WORLD_PATH, enterLine, enterOrder, enterPaths, enterSummary, flightLine, gpuMatches, launchEnv, machineTelemetry, MEASURE_LOAD_MAX, outputName,
-  nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, routePath, shaderCacheOf, SHOTS, viewportProblem,
+  nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, RESULT_TIMEOUT_MS, routePath, shaderCacheOf, SHOTS, viewportProblem,
   watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
 } from '../tools/measureChrome';
 
@@ -15,16 +15,16 @@ const RTX = 'ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/
 const SWIFTSHADER = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device …))';
 
 const args = (o: Partial<MeasureArgs>): MeasureArgs => ({
-  route: 'spike', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, ...o,
+  route: 'spike', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, ...o,
 });
 
 describe('measureChrome: arguments (SP4a spec §9.5)', () => {
   test('the route, the GPU and 4 workers; --probe-only sets probeOnly', () => {
     expect(parseMeasureArgs(['--route', 'flight', '--gpu', 'rtx', '--workers', '4']))
-      .toEqual({ route: 'flight', gpu: 'rtx', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false });
+      .toEqual({ route: 'flight', gpu: 'rtx', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false });
     expect(parseMeasureArgs(['--route', 'spike', '--gpu', 'iris', '--probe-only']).probeOnly).toBe(true);
     expect(parseMeasureArgs(['--route', 'spike', '--gpu', 'iris', '--skip-build', '--renderer', 'mesh']))
-      .toEqual({ route: 'spike', gpu: 'iris', workers: null, skipBuild: true, renderer: 'mesh', probeOnly: false, shot: null, ozoneX11: false });
+      .toEqual({ route: 'spike', gpu: 'iris', workers: null, skipBuild: true, renderer: 'mesh', probeOnly: false, shot: null, ozoneX11: false, simRd: false });
   });
 
   test('--gpu defaults to the gate machine, the Iris Xe', () => {
@@ -53,10 +53,10 @@ describe('measureChrome: arguments (SP4a spec §9.5)', () => {
 describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
   test('parseMeasureArgs([\'--route\', \'bench\', \'--workers\', \'4\'])', () => {
     expect(parseMeasureArgs(['--route', 'bench', '--workers', '4']))
-      .toEqual({ route: 'bench', gpu: 'iris', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false });
+      .toEqual({ route: 'bench', gpu: 'iris', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false });
     expect(parseMeasureArgs(['--route', 'bench', '--gpu', 'iris', '--probe-only']).probeOnly).toBe(true);
     expect(parseMeasureArgs(['--route', 'bench', '--shot', 'fly96', '--renderer', 'mesh']))
-      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: 'mesh', probeOnly: false, shot: 'fly96', ozoneX11: false });
+      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: 'mesh', probeOnly: false, shot: 'fly96', ozoneX11: false, simRd: false });
   });
 
   test('--shot fly96 is refused without --route bench and without --renderer; an unknown shot is refused', () => {
@@ -94,6 +94,26 @@ describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
     expect(routePath(args({ route: 'bench', workers: 4, renderer: 'mesh', shot: 'rd8' }))).toBe('/?bench=medium&workers=4&renderer=mesh&shot=rd8');
   });
 
+  test('--sim rd (SP7b spec §13.4): the bench route only; it appends &sim=rd to the path and -sim-rd to the file name, so the gated cell is never overwritten', () => {
+    expect(parseMeasureArgs(['--route', 'bench', '--sim', 'rd']))
+      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: true });
+    expect(parseMeasureArgs(['--route', 'bench']).simRd).toBe(false);
+    for (const route of ['flight', 'enter', 'spike']) {
+      expect(() => parseMeasureArgs(['--route', route, '--sim', 'rd'])).toThrow(/--sim rd applies to --route bench only/);
+    }
+    expect(() => parseMeasureArgs(['--route', 'bench', '--sim', '6'])).toThrow(/--sim takes only rd/);
+    expect(() => parseMeasureArgs(['--route', 'bench', '--sim'])).toThrow(/--sim needs a value/);
+    expect(routePath(args({ route: 'bench', simRd: true }))).toBe('/?bench=medium&sim=rd');
+    expect(routePath(args({ route: 'bench', workers: 4, simRd: true }))).toBe('/?bench=medium&workers=4&sim=rd');
+    expect(outputName(args({ route: 'bench', gpu: 'iris', simRd: true }))).toBe('bench-iris-chrome-sim-rd.json');
+    expect(outputName(args({ route: 'bench', gpu: 'iris', workers: 4, simRd: true }))).toBe('bench-iris-chrome-w4-sim-rd.json');
+    expect(outputName(args({ route: 'bench', gpu: 'iris' }))).toBe('bench-iris-chrome.json');
+  });
+
+  test('the result poll\'s timeout covers the whole bench script at its caps (813 s at 240 Hz) with 10 minutes to spare for the load (SP7b rulings R33 (6))', () => {
+    expect(RESULT_TIMEOUT_MS).toBeGreaterThanOrEqual((Math.floor(BENCH_FRAME_CAPACITY / 240) + 600) * 1000);
+  });
+
   test('every route writes to assets/sp7b since SP7b (SP7b spec §1.3); SP4a\'s-SP7a\'s files stay where they are', () => {
     expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7b');
     expect(ASSETS.endsWith('assets/sp7b')).toBe(true);
@@ -114,7 +134,7 @@ const loadOf = (revealMs: number, saved: boolean) => ({
 describe('measureChrome: the enter route (SP5b spec §6.2)', () => {
   test('`--route enter` parses; `--workers` and `--shot` refuse it', () => {
     expect(parseMeasureArgs(['--route', 'enter', '--gpu', 'rtx']))
-      .toEqual({ route: 'enter', gpu: 'rtx', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false });
+      .toEqual({ route: 'enter', gpu: 'rtx', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false });
     expect(parseMeasureArgs(['--route', 'enter']).gpu).toBe('iris');
     expect(() => parseMeasureArgs(['--route', 'enter', '--workers', '4'])).toThrow(/--workers 4 applies to --route flight or bench only/);
     expect(() => parseMeasureArgs(['--route', 'enter', '--shot', 'fly96', '--renderer', 'batch'])).toThrow(/--shot applies to --route bench only/);

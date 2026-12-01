@@ -1,5 +1,5 @@
 {
-  "sha256": "78949e14b73ed22011c6e0861cf53b0fbff558b3186824de7fec094d16c6de3c",
+  "sha256": "f03b5edebae8f7970a367f051357b469116c324d56ba2fa8a0028936165a40f5",
   "canonical": {
     "startedSps": [
       "SP0",
@@ -846,6 +846,22 @@
         },
         "mediumStreamP95": {
           "activeFrom": "SP4b",
+          "max": 16.7
+        },
+        "revealGpuMB": {
+          "activeFrom": "SP7b",
+          "max": 150
+        },
+        "revealMainP95": {
+          "activeFrom": "SP7b",
+          "max": 6
+        },
+        "revealOver33": {
+          "activeFrom": "SP7b",
+          "max": 0
+        },
+        "revealP95": {
+          "activeFrom": "SP7b",
           "max": 16.7
         },
         "underwaterP95": {

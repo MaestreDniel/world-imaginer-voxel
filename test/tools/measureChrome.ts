@@ -9,7 +9,7 @@
  * files, which is why this tool exists; the Firefox cells are the user's, by hand (the enter bench's `&auto=1` form).
  *
  * Run it with `npm run measure:chrome -- --route spike|flight|bench|enter [--gpu iris|rtx] [--workers 4]
- * [--renderer batch|mesh] [--shot <name>] [--skip-build] [--probe-only] [--ozone-platform x11]`. In order:
+ * [--renderer batch|mesh] [--shot <name>] [--skip-build] [--probe-only] [--ozone-platform x11] [--sim rd]`. In order:
  * 1. it refuses without DISPLAY or WAYLAND_DISPLAY: headful only, since headless rAF is not tied to the display;
  * 2. it refuses when the 1-minute load average is above MEASURE_LOAD_MAX, printing `uptime` (a quiet machine);
  * 3. it reads the PRIME profile (`prime-select query`, never with an argument) and passes the GPU choice to Chrome as
@@ -56,7 +56,12 @@ export const MEASURE_LOAD_MAX = 2;
 /** The measured window (SP4a spec §1.2 item 2, §9.5). */
 const SCREEN = { width: 1920, height: 1080, dpr: 1 } as const;
 const POLL_MS = 1000;
-const RESULT_TIMEOUT_MS = 15 * 60 * 1000;
+/**
+ * How long the result poll waits for the page's JSON: the bench script at every cap is 811 s (813 s of frame capacity at
+ * 240 Hz, SP7b's LR included) plus the page's load, so 25 min leaves about 10 min to spare (a tool timeout, not a
+ * gate; SP7b rulings R33 (6)).
+ */
+export const RESULT_TIMEOUT_MS = 25 * 60 * 1000;
 /**
  * The longest any one CDP call may take. A send on a closed socket never settles (Node's WebSocket.send returns
  * silently once CLOSED) and a crashed tab never answers Runtime.evaluate, so an unbounded await would hang the tool.
@@ -111,6 +116,8 @@ export interface MeasureArgs {
   readonly shot: Shot | null;
   /** `--ozone-platform x11`: Chrome on XWayland, the fallback when native Wayland pacing is unstable (SP7b spec §1.3). */
   readonly ozoneX11: boolean;
+  /** `--sim rd` (SP7b spec §13.4): the bench's reveal manager at the RD (`&sim=rd`), the worst case, recorded once. */
+  readonly simRd: boolean;
 }
 
 /**
@@ -118,7 +125,8 @@ export interface MeasureArgs {
  * optional). `--workers` takes only 4 and only on the flight and bench routes, the cells with a `-w4` file name.
  * `--shot` belongs to the bench and needs `--renderer`, whose name the shot's file carries. The enter route measures
  * the probe's renderer, as `G1.enter` reads it, so it takes no `--renderer`. `--ozone-platform` takes only x11 (native
- * Wayland is Chrome's own choice under the Wayland session).
+ * Wayland is Chrome's own choice under the Wayland session). `--sim` takes only rd and only on the bench route (SP7b spec
+ * §13.4), whose file name then carries `-sim-rd`.
  */
 export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
   let route: MeasureArgs['route'] | null = null;
@@ -129,6 +137,7 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
   let probeOnly = false;
   let shot: MeasureArgs['shot'] = null;
   let ozoneX11 = false;
+  let simRd = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const value = (): string => {
@@ -161,6 +170,10 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
       const v = value();
       if (v !== 'x11') throw new Error(`--ozone-platform takes only x11 (native Wayland is the default), not ${v}`);
       ozoneX11 = true;
+    } else if (a === '--sim') {
+      const v = value();
+      if (v !== 'rd') throw new Error(`--sim takes only rd (the simulation distance at the RD), not ${v}`);
+      simRd = true;
     } else if (a === '--skip-build') skipBuild = true;
     else if (a === '--probe-only') probeOnly = true;
     else throw new Error(`unknown argument ${a}`);
@@ -170,32 +183,35 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
   if (shot !== null && route !== 'bench') throw new Error('--shot applies to --route bench only');
   if (shot !== null && renderer === null) throw new Error('--shot needs --renderer batch|mesh (the shot\'s file names the renderer)');
   if (renderer !== null && route === 'enter') throw new Error('--renderer does not apply to --route enter (the cell is the probe\'s renderer)');
-  return { route, gpu, workers, skipBuild, renderer, probeOnly, shot, ozoneX11 };
+  if (simRd && route !== 'bench') throw new Error('--sim rd applies to --route bench only');
+  return { route, gpu, workers, skipBuild, renderer, probeOnly, shot, ozoneX11, simRd };
 }
 
 /**
  * The output's file name (SP4a spec §1.2, §9.5; SP4b spec §8.3, §8.7; SP5b spec §6.2): `spike-chrome-<gpu>.json`,
  * `flight-<gpu>-chrome.json`, `bench-<gpu>-chrome.json`, `enter-<gpu>-chrome.json`, `-w4` for a 4-worker run. A forced
  * `--renderer` adds `-<renderer>`, so it never overwrites the cell the probe's renderer selected (G1 reads
- * `flight-iris-chrome.json` and `bench-iris-chrome.json`). A shot is `review-<shot>-<renderer>.png`.
+ * `flight-iris-chrome.json` and `bench-iris-chrome.json`). `--sim rd` adds `-sim-rd` last, so the worst-case run never
+ * overwrites the gated bench cell (SP7b spec §13.4). A shot is `review-<shot>-<renderer>.png`.
  */
 export function outputName(a: MeasureArgs): string {
   if (a.shot !== null) return `review-${a.shot}-${a.renderer ?? 'auto'}.png`;
   const base = a.route === 'spike' ? `spike-chrome-${a.gpu}` : `${a.route}-${a.gpu}-chrome`;
-  return `${base}${a.workers === null ? '' : `-w${a.workers}`}${a.renderer === null ? '' : `-${a.renderer}`}.json`;
+  return `${base}${a.workers === null ? '' : `-w${a.workers}`}${a.renderer === null ? '' : `-${a.renderer}`}${a.simRd ? '-sim-rd' : ''}.json`;
 }
 
 const ROUTE_QUERY: Readonly<Record<MeasureArgs['route'], string>> = { spike: 'spike=batch', flight: 'flight=sp4a', bench: 'bench=medium', enter: 'bench=enter' };
 
 /**
  * The page path: `/?spike=batch`, `/?flight=sp4a`, `/?bench=medium` or `/?bench=enter` (the enter bench's setup page),
- * then `&workers=4`, `&renderer=` and `&shot=` when given.
+ * then `&workers=4`, `&renderer=`, `&shot=` and `&sim=rd` when given.
  */
 export function routePath(a: MeasureArgs): string {
   const q = [ROUTE_QUERY[a.route]];
   if (a.workers !== null) q.push(`workers=${a.workers}`);
   if (a.renderer !== null) q.push(`renderer=${a.renderer}`);
   if (a.shot !== null) q.push(`shot=${a.shot}`);
+  if (a.simRd) q.push('sim=rd');
   return `/?${q.join('&')}`;
 }
 

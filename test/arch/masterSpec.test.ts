@@ -4626,6 +4626,26 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(r7).not.toContain('(edit/fluid remeshes excluded)');
   });
 
+  test('§6.4\'s G1 row names LR\'s parts and their bounds, which THRESHOLDS holds activeFrom SP7b (SP7b spec §16 item 11)', () => {
+    const g1 = text.split('\n').find((l) => l.startsWith('| G1 |'));
+    expect(g1, 'no G1 row in §6.4').toBeDefined();
+    const cells = g1!.split(' | ');
+    expect(cells.length, 'G1\'s row has three cells').toBe(3);
+    // LR's four parts, at G1's bounds (no new bound; SP7b spec §13.4, D24), in the definition cell after SP6a's.
+    const parts: Array<[part: string, max: number]> = [['revealP95', 16.7], ['revealOver33', 0], ['revealMainP95', 6], ['revealGpuMB', 150]];
+    let from = cells[1]!.indexOf('(the SP6a spec §10.6, D29; amended by SP6a)');
+    expect(from, 'SP6a\'s G1 sentence first').toBeGreaterThan(-1);
+    for (const [part, max] of parts) {
+      const i = cells[1]!.indexOf(`\`${part}\``, from);
+      expect(i, `§6.4's G1 row does not name \`${part}\` after the previous part`).toBeGreaterThan(-1);
+      from = i;
+      expect(THRESHOLDS.G1?.[part], `THRESHOLDS.G1.${part}`).toEqual({ max, activeFrom: 'SP7b' });
+    }
+    expect(Object.keys(THRESHOLDS.G1 ?? {}).filter((p) => THRESHOLDS.G1?.[p]?.activeFrom === 'SP7b')).toEqual(parts.map(([p]) => p));
+    expect(cells[1]).toContain('; SP7b re-measures every Chrome cell on its code into `assets/sp7b/` and gates the bench\'s reveal leg LR (`revealP95`, `revealOver33`, `revealMainP95`, `revealGpuMB`, `G1.reveal`; the run with the simulation distance at the RD recorded) (the SP7b spec §13.4, D24; amended by SP7b)');
+    expect(cells[2]).toContain('; the reveal leg LR: frame p95 ≤ 16.7 ms, no frame > 33 ms, main thread p95 ≤ 6 ms, GPU ≤ 150 MB (SP7b, G1\'s bounds; its write, upload, remesh and memory figures recorded, the SP7b spec §13.4). High:');
+  });
+
   test('§6.4\'s R5 row gated from SP7b on quick and full at the checkpoint\'s bound, which THRESHOLDS holds (SP7b spec §16 item 11)', () => {
     // Moved from the SP7a describe's §16 item 13 test at the R5 checkpoint (Task 25; the plan's Spec correction 10). R5
     // was record-only in SP7a (SP7a spec §6.5's rulings R26 item 1) and parked at 'SP7c' by SP7b's first commit; after

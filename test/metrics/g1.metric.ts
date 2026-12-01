@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect } from 'vitest';
-import { enterFileFailures, pasteFailures, pasteGateOf, persistFailures, screenFailures, type PasteOf, type RevealOf, type ScreenOf } from '../harness/benchFiles';
+import { expect, test } from 'vitest';
+import { enterFileFailures, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type PasteOf, type RevealOf, type ScreenOf } from '../harness/benchFiles';
 import { metricTest } from '../harness/metric';
 
 /**
@@ -169,16 +169,29 @@ import { metricTest } from '../harness/metric';
  * §2.6's "~1.5"), `arriveMs` and each part's figures. The w4, RTX and Firefox bench files' `water` blocks are recorded,
  * when present, in `.out/G1.water.others.json`, never gated.
  *
- * SP7b's reveal leg LR (SP7b spec §13.4, D24), after LW: its block (`reveal`) is parsed and its figures computed by
- * `revealFigures` (`test/harness/benchFiles.ts`); its frames are known to the structural-frame check (`REVEAL_LEGS`).
- * Its four G1 parts (`revealP95`, `revealOver33`, `revealMainP95`, `revealGpuMB`) are gated, and its recorded figures
- * written, once SP7b's files carry the leg (the SP7b plan's Task 29).
+ * SP7b's reveal leg LR (SP7b spec §13.4, D24), after LW, every tier, an eleventh call (`G1.reveal`): its block (`reveal`)
+ * is parsed and its figures computed by `revealFigures` (`test/harness/benchFiles.ts`); its frames are known to the
+ * structural-frame check (`REVEAL_LEGS`). The file's shape is checked as the streaming call's, plus the `reveal` block's
+ * (LR present, its refill within its cap, its teleport landed, every gated part measured). The gated parts, at G1's
+ * bounds (no new bound):
+ * - `revealP95`: LR's snapped frame p95, max 16.7;
+ * - `revealOver33`: LR's frames over 33 ms, max 0;
+ * - `revealMainP95`: LR's frame main-thread p95, max 6;
+ * - `revealGpuMB`: LR's GPU memory estimate's peak, max 150.
+ * Recorded beside them in `.out/G1.reveal.recorded.json` by a plain test (never `metricTest`, which fails a part with no
+ * THRESHOLDS row): LR's recorded figures (`revealStepMainP95`, `revealWritesPerFrame`, `revealUploadKB`,
+ * `revealRemeshes`, `revealMainKB`, the refill and the simulation distance), and the same for the one Iris run with the
+ * simulation distance at the RD (`bench-iris-chrome-sim-rd.json`, `&sim=rd`, the worst case, never gated) and, when
+ * present, the w4, RTX and Firefox bench files' `reveal` blocks.
+ *
+ * Since SP7b (spec §13.4, §19) every gated Iris Xe Chrome read (the flight, the bench, the w4 bench and the enter file)
+ * is from `assets/sp7b/`, the cells re-measured on SP7b's code on Ubuntu 26.04.1 under native Wayland.
  */
 const ASSETS = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp4a/', import.meta.url));
 const ASSETS_SP6A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp6a/', import.meta.url));
 const ASSETS_SP6B = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp6b/', import.meta.url));
 const ASSETS_SP7A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7a/', import.meta.url));
-/** SP7b's cells (SP7b spec §1.3): read beside the gated files by `othersDir` first; the gated reads move here in Task 29. */
+/** SP7b's cells (SP7b spec §1.3, §13.4): every gated Iris Xe read, and `othersDir`'s first choice. */
 const ASSETS_SP7B = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7b/', import.meta.url));
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
 const GATED = 'flight-iris-chrome.json';
@@ -205,8 +218,8 @@ interface Flight extends ScreenOf {
 const read = <T = Flight>(dir: string, file: string): T => JSON.parse(readFileSync(join(dir, file), 'utf8')) as T;
 
 metricTest('G1', ['mediumStaticP95', 'mediumStaticDrawCalls', 'mediumStaticMainP95'], () => {
-  expect(existsSync(join(ASSETS_SP7A, GATED)), `${GATED} missing: run npm run measure:chrome -- --route flight --gpu iris`).toBe(true);
-  const f = read(ASSETS_SP7A, GATED);
+  expect(existsSync(join(ASSETS_SP7B, GATED)), `${GATED} missing: run npm run measure:chrome -- --route flight --gpu iris`).toBe(true);
+  const f = read(ASSETS_SP7B, GATED);
   expect(f.route, 'the ?flight=sp4a JSON').toBe('flight=sp4a');
   expect(f.renderer ?? '', 'the renderer names the Iris Xe').toMatch(/Iris/i);
   expect(f.sectionRenderer, 'measured on RegionBatch').toBe('batch');
@@ -248,12 +261,12 @@ const BENCH_OTHERS = ['bench-rtx-chrome.json', 'bench-iris-firefox.json', 'bench
  * `assets/sp7a/` (the w4 file, SP7a's Firefox bench, SP7a Task 47), else `assets/sp6b/` (SP6b's Firefox bench, Task
  * 52's), else `assets/sp6a/` (the RTX Chrome files and SP6a's Firefox bench, not re-measured since SP6a, so their records
  * stay in `.out/*.others.json`); null when none holds it. The newest directory wins, so an older copy never shadows a
- * file re-measured later. The w4 file never falls back past sp7a: it is gated from there.
+ * file re-measured later. The w4 file never falls back past sp7b: it is gated from there (SP7b spec §13.4).
  */
 function othersDir(file: string): string | null {
   if (existsSync(join(ASSETS_SP7B, file))) return ASSETS_SP7B;
-  if (existsSync(join(ASSETS_SP7A, file))) return ASSETS_SP7A;
   if (file === BENCH_W4) return null;
+  if (existsSync(join(ASSETS_SP7A, file))) return ASSETS_SP7A;
   if (existsSync(join(ASSETS_SP6B, file))) return ASSETS_SP6B;
   if (existsSync(join(ASSETS_SP6A, file))) return ASSETS_SP6A;
   return null;
@@ -517,8 +530,8 @@ function checkReveal(file: string, b: Bench): void {
 
 /** The shape of a gated Iris Xe Chrome bench file (spec §8.4). */
 function checkBench(file: string, workers: number | null): Bench {
-  expect(existsSync(join(ASSETS_SP7A, file)), `${file} missing: run npm run measure:chrome -- --route bench --gpu iris${workers === 4 ? ' --workers 4' : ''}`).toBe(true);
-  const b = read<Bench>(ASSETS_SP7A, file);
+  expect(existsSync(join(ASSETS_SP7B, file)), `${file} missing: run npm run measure:chrome -- --route bench --gpu iris${workers === 4 ? ' --workers 4' : ''}`).toBe(true);
+  const b = read<Bench>(ASSETS_SP7B, file);
   expect(b.route, `${file}: the ?bench=medium JSON`).toBe('bench=medium');
   expect(b.renderer ?? '', `${file}: the renderer names the Iris Xe`).toMatch(/Iris/i);
   expect(b.sectionRenderer, `${file}: measured on RegionBatch`).toBe('batch');
@@ -785,8 +798,8 @@ interface Enter extends ScreenOf {
 }
 
 metricTest('G1', ['enterRatio'], () => {
-  expect(existsSync(join(ASSETS_SP7A, ENTER)), `${ENTER} missing: run npm run measure:chrome -- --route enter --gpu iris`).toBe(true);
-  const e = read<Enter>(ASSETS_SP7A, ENTER);
+  expect(existsSync(join(ASSETS_SP7B, ENTER)), `${ENTER} missing: run npm run measure:chrome -- --route enter --gpu iris`).toBe(true);
+  const e = read<Enter>(ASSETS_SP7B, ENTER);
   expect(e.route, `${ENTER}: the ?bench=enter JSON`).toBe('bench=enter');
   expect(e.renderer ?? '', `${ENTER}: the renderer names the Iris Xe (rulings P42)`).toMatch(/Iris/i);
   expect(e.shaderCache, `${ENTER}: measured on a cold driver shader cache (rulings R11)`).toBe('cold');
@@ -1108,3 +1121,44 @@ metricTest('G1', ['waterFancyGpuMs', 'waterFancyP95', 'waterTierToggleMaxMs', 'u
     ...waterPartRecord('under', w.under),
   };
 }, 600_000, { outName: 'G1.water' });
+
+const BENCH_SIM_RD = 'bench-iris-chrome-sim-rd.json';
+
+metricTest('G1', ['revealP95', 'revealOver33', 'revealMainP95', 'revealGpuMB'], () => {
+  // The streaming call's shape checks (route, Iris Xe, RegionBatch, RD 12, default profile, cold cache), then the reveal
+  // block's: LR present, its refill within its cap, its teleport landed, every gated part measured (SP7b spec §13.4).
+  const b = checkBench(BENCH, null);
+  const lr = revealFigures(b);
+  expect(lr.failures, `${BENCH}: LR's reveal block (present, not timed out, every part measured)`).toEqual([]);
+  expect(b.reveal!.simDistance, `${BENCH}: LR at the default simulation distance`).toBe(6);
+  return { ...lr.gate, displayIntervalMs: b.displayIntervalMs };
+}, 600_000, { outName: 'G1.reveal' });
+
+/** LR's recorded figures (SP7b spec §13.4): the gated file's, the sim = RD run's and the other bench files', never gated. */
+test('G1.reveal recorded: LR\'s recorded figures, the sim = RD run and the other bench files', () => {
+  const b = read<Bench>(ASSETS_SP7B, BENCH);
+  const recorded = revealFigures(b).recorded;
+  expect(recorded, `${BENCH}: LR's recorded figures`).not.toBeNull();
+  expect(existsSync(join(ASSETS_SP7B, BENCH_SIM_RD)), `${BENCH_SIM_RD} missing: run npm run measure:chrome -- --route bench --gpu iris --sim rd`).toBe(true);
+  const rd = read<Bench>(ASSETS_SP7B, BENCH_SIM_RD);
+  checkReveal(BENCH_SIM_RD, rd);
+  const simRd = revealFigures(rd);
+  expect(simRd.failures, `${BENCH_SIM_RD}: LR's reveal block (present, not timed out, every part measured)`).toEqual([]);
+  expect(rd.reveal!.simDistance, `${BENCH_SIM_RD}: LR at the RD`).toBe(rd.rd);
+  const others: Record<string, unknown> = {};
+  for (const file of [BENCH_W4, ...BENCH_OTHERS]) {
+    const dir = othersDir(file);
+    if (dir === null) continue;
+    const o = read<Bench>(dir, file);
+    if (o.reveal === undefined) continue;
+    const f = revealFigures(o);
+    others[file] = { dir: dirLabel(dir), renderer: o.renderer, sectionRenderer: o.sectionRenderer, workers: o.workers, displayIntervalMs: o.displayIntervalMs, failures: f.failures, ...f.gate, ...f.recorded };
+  }
+  mkdirSync(OUT_DIR, { recursive: true });
+  writeFileSync(join(OUT_DIR, 'G1.reveal.recorded.json'), `${JSON.stringify({
+    id: 'G1', tier: process.env.METRICS_TIER ?? null,
+    [BENCH]: { displayIntervalMs: b.displayIntervalMs, ...recorded },
+    [BENCH_SIM_RD]: { displayIntervalMs: rd.displayIntervalMs, ...simRd.gate, ...simRd.recorded },
+    others,
+  }, null, 2)}\n`);
+}, 600_000);

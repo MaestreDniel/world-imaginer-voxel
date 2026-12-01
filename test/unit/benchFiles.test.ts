@@ -1,19 +1,19 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
   enterFileFailures, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type EnterFileOf, type PasteOf, type PersistOf, type RevealOf,
 } from '../harness/benchFiles';
 
-/** The RTX cells, measured last in SP6a (SP6b and SP7a measure no RTX cell, SP6b spec §12.6, SP7a spec §13.6). */
+/** The RTX cells measured in SP6a (SP6b and SP7a measure no RTX cell, SP6b spec §12.6, SP7a spec §13.6). */
 const ASSETS_SP6A = new URL('../../docs/superpowers/specs/assets/sp6a/', import.meta.url);
 /**
- * The gated Iris Xe Chrome cells, re-measured into `assets/sp7a/` (SP7a spec §13.6, D36); SP6b's copies in `assets/sp6b/`
- * are not read, since a file present in both is read from sp7a.
+ * The gated Iris Xe Chrome cells, re-measured on SP7b's code into `assets/sp7b/` (SP7b spec §1.3, §13.4), and SP7b's RTX
+ * bench cell (recorded); older copies in `assets/sp7a/` and `assets/sp6b/` are not read.
  */
-const ASSETS_SP7A = new URL('../../docs/superpowers/specs/assets/sp7a/', import.meta.url);
-/** SP7b's cells (SP7b spec §1.3), where measureChrome writes since SP7b; the reads above move here in Task 29. */
 const ASSETS_SP7B = new URL('../../docs/superpowers/specs/assets/sp7b/', import.meta.url);
-const read = <T>(file: string, dir: URL = ASSETS_SP7A): T => JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as T;
+const read = <T>(file: string, dir: URL = ASSETS_SP7B): T => JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as T;
+/** The RTX bench file: SP7b's when it was measured (SP7b spec §13.4, recorded), else SP6a's. */
+const RTX_BENCH_DIR = existsSync(new URL('bench-rtx-chrome.json', ASSETS_SP7B)) ? ASSETS_SP7B : ASSETS_SP6A;
 
 const FULL = { window: { width: 1920, height: 1080, windowState: 'fullscreen' }, viewport: { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1 } };
 
@@ -65,7 +65,7 @@ describe('the committed browser files\' derived figures (SP5b spec §6.2; final 
   });
 
   test('persistFailures: the committed bench files\' added parts are their parts\' differences', () => {
-    for (const [file, dir] of [['bench-iris-chrome.json', ASSETS_SP7A], ['bench-iris-chrome-w4.json', ASSETS_SP7A], ['bench-rtx-chrome.json', ASSETS_SP6A]] as const) {
+    for (const [file, dir] of [['bench-iris-chrome.json', ASSETS_SP7B], ['bench-iris-chrome-w4.json', ASSETS_SP7B], ['bench-rtx-chrome.json', RTX_BENCH_DIR]] as const) {
       expect(persistFailures(read<{ persist: PersistOf }>(file, dir).persist), file).toEqual([]);
     }
   });
@@ -168,5 +168,13 @@ describe('revealFigures: the reveal leg LR\'s block (SP7b spec §13.4, D24)', ()
     const unmeasured = revealFigures(lr({ revealP95: null, revealMainP95: null, revealGpuMB: null }));
     expect(unmeasured.failures).toEqual(['revealP95 not measured', 'revealMainP95 not measured', 'revealGpuMB not measured']);
     expect([Number.isNaN(unmeasured.gate.revealP95), Number.isNaN(unmeasured.gate.revealMainP95), Number.isNaN(unmeasured.gate.revealGpuMB)]).toEqual([true, true, true]);
+  });
+  test('the committed Iris Xe Chrome bench files\' LR ran whole: the gated cell at the default simulation distance, the sim = RD run at the RD', () => {
+    const gated = read<{ reveal?: RevealOf }>('bench-iris-chrome.json');
+    expect(revealFigures(gated).failures).toEqual([]);
+    expect(gated.reveal!.simDistance).toBe(6);
+    const simRd = read<{ rd: number; reveal?: RevealOf }>('bench-iris-chrome-sim-rd.json');
+    expect(revealFigures(simRd).failures).toEqual([]);
+    expect(simRd.reveal!.simDistance).toBe(simRd.rd);
   });
 });
