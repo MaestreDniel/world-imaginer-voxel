@@ -77,12 +77,18 @@ export interface SectionRendererCounts {
    */
   lastStructural: StructuralKind | null;
   lastStructuralBytes: number;
+  /**
+   * The reveal's index bytes marked for upload since the renderer was created (SP7b spec §13.4, rulings P53): every update
+   * range a `writeRevealQuads` adds, its count × the index array's `BYTES_PER_ELEMENT` (the bench's LR reads its increase
+   * per frame, `revealUploadKB`).
+   */
+  revealUploadBytes: number;
 }
 
 export function createSectionRendererCounts(): SectionRendererCounts {
   return {
     columnsStaged: 0, columnsComplete: 0, columnsRevealed: 0, columnsRemoving: 0, regions: 0, rows: 0, vertices: 0,
-    indices: 0, structuralOps: 0, structuralMs: 0, lastStructural: null, lastStructuralBytes: 0,
+    indices: 0, structuralOps: 0, structuralMs: 0, lastStructural: null, lastStructuralBytes: 0, revealUploadBytes: 0,
   };
 }
 

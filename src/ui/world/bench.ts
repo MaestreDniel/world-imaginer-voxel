@@ -45,6 +45,13 @@
  *    same pose 6 blocks under the sea's surface; the `water` block holds each part's figures, G1's `waterFancyGpuMs`,
  *    `waterFancyP95`, `waterTierToggleMaxMs` and `underwaterP95`, and, recorded, the GPU MB, the draw calls and the
  *    store's fluid slots per column;
+ * 2i. then the reveal leg LR (SP7b spec §13.4, D24; `BENCH_REVEAL`), a leg of its own after LW (Spec correction 2), at
+ *    RD 12: the teleport to `BENCH_REVEAL_POSE`'s column, the pose held there until the disc is revealed (frames not
+ *    counted), then 10 s hovering facing the falls while their reveals run and 10 s flying west at 96 blocks/s over
+ *    steep land never visited before; the `reveal` block holds G1's `revealP95`, `revealOver33`, `revealMainP95` and
+ *    `revealGpuMB` and, recorded, the manager's writes per frame, its upload bytes, its static remeshes and its peak
+ *    store. `&sim=rd` (bench only) sets the manager's simulation distance to the RD for the whole run (§13.4's worst
+ *    case, recorded once);
  * 3. hands the driver the run's fixed figures (`done`); the driver publishes `summarizeBench`'s JSON as
  *    `window.__wiBench.result` (read by `measureChrome.ts --route bench`) and a "Download JSON" button (the Firefox
  *    cells, by hand).
@@ -72,6 +79,7 @@ import { RD_MAX } from '../../engine/renderDistance';
 import { discOffsets, type Stage } from '../../engine/rings';
 import { medianInterval, percentile, snapFrameTime } from '../../render/frameTiming';
 import type { GpuEstimate, WorldRenderer } from '../../render/renderer';
+import type { RevealManager } from '../../render/reveal';
 import type { RevealProbe, SectionRenderer, SectionRendererCounts, SectionRendererKind, StructuralKind } from '../../render/sectionRenderer';
 import { el } from '../common/dom';
 import { downloadText } from '../common/files';
@@ -124,12 +132,14 @@ export const BENCH_IDLE_FRAMES = 120;
  * 603 s, the script's 601; and L14's 82 s at its caps (`BENCH_XRAY_LEG`), 19,680 frames: 164,448 holds 685 s, the
  * script's 683. SP6b spec §12.6 adds L13's culling-off 20 s and L14's biome segment's 18 s, 9,120 frames: 173,568 holds
  * 723 s, the script's 721. SP7a spec §13.6 adds LW's 50 s at its caps (`BENCH_WATER_LEG`: the arrival's 20 s and its three
- * 10 s parts; ruling P46), 12,000 frames: 185,568 holds 773 s, the script's 771.
+ * 10 s parts; ruling P46), 12,000 frames: 185,568 holds 773 s, the script's 771. SP7b spec §13.4 adds LR's 40 s at its
+ * caps (`BENCH_REVEAL_LEG`: the refill's 20 s, the hover's 10 s and the flight's 10 s; Spec correction 2), 9,600 frames:
+ * 195,168 holds 813 s, the script's 811.
  */
-export const BENCH_FRAME_CAPACITY = 185_568;
+export const BENCH_FRAME_CAPACITY = 195_168;
 
 export interface BenchLeg {
-  readonly name: 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5' | 'L6' | 'L7' | 'L8' | 'L9' | 'L10' | 'L11' | 'L12' | 'L13' | 'L14' | 'LW';
+  readonly name: 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5' | 'L6' | 'L7' | 'L8' | 'L9' | 'L10' | 'L11' | 'L12' | 'L13' | 'L14' | 'LW' | 'LR';
   readonly seconds: number;
   /** Blocks per second; 0 hovers. */
   readonly speed: number;
@@ -406,11 +416,47 @@ export const BENCH_WATER_LEG: BenchLeg = {
 };
 
 /**
+ * The reveal leg LR (SP7b spec §13.4, D24), after LW, a leg of its own as LW is (Spec correction 2): `LEG_STARTS`,
+ * `BENCH_SECONDS`, `BENCH_REFILL` and G1's stream cells stay as they were. At RD 12, at its first frame the teleport
+ * (the page's, as L9's and LW's) to `BENCH_REVEAL_POSE`'s column; the camera left where it is until the teleport
+ * arrives, then posed at the reveal pose until the RD 12 disc around it is revealed since the teleport
+ * (`BenchRevealHooks.settled`), at most `refillMaxS` s from LR's start (frames not counted; a teleport that never
+ * arrives or a disc never revealed is named in the `reveal` block's `timedOut` as `'refill'` and ends the script, as
+ * LW's arrival does); then `hoverS` s at the reveal pose, facing the falls while their reveals run, and `flyS` s from it
+ * at `flySpeed` blocks/s on `heading` at the pose's y and pitch (yaw the heading), over steep land first visited there.
+ * The heading (plan): west, the steepest of the cardinal headings not towards L0-L6's columns (the land along it
+ * rises from the lake at 87 to 268, trees included, within 2 blocks of the line over the 960 flown, below the pose's
+ * y 285), as the scan found it.
+ */
+export const BENCH_REVEAL = { refillMaxS: 20, hoverS: 10, flyS: 10, flySpeed: 96, heading: 270 } as const;
+
+/**
+ * LR's pose (plan; SP7b spec §13.4, rulings P52), at seed '42' in the default profile: found by a scan of the column field
+ * after D from `waterfall1`'s (x, z) (an amplified review pose; here only the search's start), of the columns whose
+ * simulation disc at its default (6: dx² + dz² ≤ 6.5²) holds at least 2 water spring columns, none of whose linked
+ * sets has a member inside the simulation disc of any column L0-L14 or LW pose the camera at; the nearest is
+ * waterfall1's own column (−41, −6), with three: (−42, −1), its fall from y 174 to the lake at 88; (−41, −1), from 102;
+ * (−37, −3), from 120. The eye at y 285 (above the flight's land) faces their centroid, at yaw 165 and pitch −68.
+ * `bench.test.ts` pins its springs on the generated world.
+ */
+export const BENCH_REVEAL_POSE = { x: -652.5, y: 285, z: -88.5, yaw: 165, pitch: -68 } as const;
+
+/** LR as a leg (`seconds` its caps: the refill's, the hover's and the flight's); it ends on its own, not on a timeline. */
+export const BENCH_REVEAL_LEG: BenchLeg = {
+  name: 'LR',
+  seconds: BENCH_REVEAL.refillMaxS + BENCH_REVEAL.hoverS + BENCH_REVEAL.flyS,
+  speed: 0,
+  headings: [],
+  rdSteps: [],
+};
+
+/**
  * Every leg, index = the record's `leg` (L0-L6 the timed script, L7-L9 the live legs, L10 the edit leg, L11 the save
- * leg, L12 the paste leg, L13 the cave leg, L14 the X-ray leg, LW the water segment).
+ * leg, L12 the paste leg, L13 the cave leg, L14 the X-ray leg, LW the water segment, LR the reveal leg).
  */
 const ALL_LEGS: readonly BenchLeg[] = [
   ...BENCH_LEGS, ...BENCH_LIVE_LEGS, BENCH_EDIT_LEG, BENCH_SAVE_LEG, BENCH_PASTE_LEG, BENCH_CAVES_LEG, BENCH_XRAY_LEG, BENCH_WATER_LEG,
+  BENCH_REVEAL_LEG,
 ];
 /** The first live leg's index. */
 const FIRST_LIVE = BENCH_LEGS.length;
@@ -426,6 +472,8 @@ const CAVES_LEG = PASTE_LEG + 1;
 const XRAY_LEG = CAVES_LEG + 1;
 /** LW's index. */
 const WATER_LEG = XRAY_LEG + 1;
+/** LR's index (SP7b spec §13.4: after LW, out of L0-L6's stream cells). */
+const REVEAL_LEG = WATER_LEG + 1;
 
 /** Each leg's start, s, and the timed script's length (95 s; the live legs follow it). */
 const LEG_STARTS: readonly number[] = BENCH_LEGS.map((_, i) => BENCH_LEGS.slice(0, i).reduce((s, l) => s + l.seconds, 0));
@@ -703,12 +751,18 @@ export function caveRoute(
  * clock, written by the page from the frame step's `timing` before the recorder; L10's `mainP95Ms` is its p95. SP6b
  * (spec §8.5, §12.6) adds `cullMs` (the frame's cave-culling walk and filter, main thread, `WorldRenderer.cullMainMs`),
  * `culled` (the sections culling left undrawn, `WorldRenderer.culledSections`) and `walks` (the culler's last completed
- * walk, `shown`), read by the recorder.
+ * walk, `shown`), read by the recorder. SP7b (spec §13.4, LR) adds `revealMs` (the reveal manager's step on the bench's
+ * clock, written by the page before the recorder, as `playerMs`), and, read by the recorder from the manager and the
+ * section renderer: `revealWrites` (the quads the manager's step wrote, `writesThisFrame`), `revealBytes` (the reveal's
+ * index bytes marked for upload since the last row: the backends' update ranges' counts × the index array's
+ * `BYTES_PER_ELEMENT`, `SectionRendererCounts.revealUploadBytes`; rulings P53), `revealRemeshes` (the static remeshes the
+ * coordinator accepted from the manager since the last row) and `revealStore` (the bytes the manager's store holds).
  */
 export const BENCH_FIELDS = [
   'leg', 'rawMs', 'snappedMs', 'mainMs', 'coordinatorMs', 'uploadMs', 'rows', 'structuralKind', 'structuralMB', 'gpuMs', 'calls',
   'triangles', 'geometryMB', 'texturesMB', 'drawingBufferMB', 'heapMB', 'sabMB', 'partial', 'mixed', 'genCap',
   'tMs', 'mark', 'revealed2', 'revealed4', 'revealedRd', 'playerMs', 'cullMs', 'culled', 'walks',
+  'revealMs', 'revealWrites', 'revealBytes', 'revealRemeshes', 'revealStore',
 ] as const;
 export type BenchField = (typeof BENCH_FIELDS)[number];
 
@@ -748,6 +802,11 @@ export interface BenchSources {
   heapMB(): number;
   /** The store's SharedArrayBuffers in MiB (read every 30 frames). */
   sabMB(): number;
+  /**
+   * The reveal manager (SP7b spec §13.4, LR): its step's writes, its static remeshes so far and its store's bytes; absent,
+   * the reveal's fields read 0.
+   */
+  readonly reveal?: Pick<RevealManager, 'writesThisFrame' | 'remeshes' | 'storeBytes'>;
 }
 
 /**
@@ -759,14 +818,16 @@ export interface BenchSources {
  * (SP6b spec §12.6); every 30 frames the memory. The GPU timer's samples finish 1-3
  * frames after their draw: each frame keeps its draw's tag (`timer.draws() − 1`, the page renders once per recorded
  * frame) and every finished sample is written to the row of the draw it timed (Task 26b), so a structural frame's
- * `gpuMs` is its own; a sample of a draw before the first row (the warm-up, the reveal) has no row and is dropped.
+ * `gpuMs` is its own; a sample of a draw before the first row (the warm-up, the reveal) has no row and is dropped. The
+ * reveal's fields (SP7b spec §13.4): the manager's `writesThisFrame` and `storeBytes` as they are, its `remeshes` and the
+ * section renderer's `revealUploadBytes` as their increase since the last recorded frame (both count from creation).
  */
 export function createBenchRecorder(rec: BenchRecord, src: BenchSources, intervalMs: number): {
   frame(rawMs: number, mainMs: number, coordinatorMs: number, uploadMs: number, rows: number, genCap: number): void;
 } {
   const counts: SectionRendererCounts = {
     columnsStaged: 0, columnsComplete: 0, columnsRevealed: 0, columnsRemoving: 0, regions: 0, rows: 0, vertices: 0, indices: 0,
-    structuralOps: 0, structuralMs: 0, lastStructural: null, lastStructuralBytes: 0,
+    structuralOps: 0, structuralMs: 0, lastStructural: null, lastStructuralBytes: 0, revealUploadBytes: 0,
   };
   const probe: RevealProbe = { columns: 0, partial: 0, mixed: 0 };
   const gpu: GpuEstimate = { sectionsBytes: 0, skyBytes: 0, textureBytes: 0, lightmapBytes: 0, drawingBufferBytes: 0 };
@@ -782,6 +843,9 @@ export function createBenchRecorder(rec: BenchRecord, src: BenchSources, interva
   };
   // The last memory samples, in a typed array (a closure double would be boxed on each write).
   const memory = Float64Array.of(Number.NaN, Number.NaN);
+  // [the reveal's upload bytes, the manager's remeshes] at the last recorded frame (counted from creation).
+  const revealLast = Float64Array.of(0, 0);
+  const reveal = src.reveal ?? null;
   return {
     frame(rawMs, mainMs, coordinatorMs, uploadMs, rows, genCap) {
       const i = rec.n;
@@ -822,6 +886,14 @@ export function createBenchRecorder(rec: BenchRecord, src: BenchSources, interva
       rec.cullMs[i] = src.world.cullMainMs();
       rec.culled[i] = src.world.culledSections();
       rec.walks[i] = src.sections.culler.shown;
+      rec.revealBytes[i] = counts.revealUploadBytes - revealLast[0]!;
+      revealLast[0] = counts.revealUploadBytes;
+      if (reveal !== null) {
+        rec.revealWrites[i] = reveal.writesThisFrame;
+        rec.revealRemeshes[i] = reveal.remeshes - revealLast[1]!;
+        revealLast[1] = reveal.remeshes;
+        rec.revealStore[i] = reveal.storeBytes;
+      }
       rec.n = i + 1;
     },
   };
@@ -1322,6 +1394,35 @@ export interface WaterFigures {
   readonly teleportError: string | null;
 }
 
+/**
+ * LR's block (SP7b spec §13.4, D24): the reveal pose and the flight's heading; `simDistance`, the manager's in effect at
+ * LR's start (6 by default, the RD under `&sim=rd`); `refillMs`, from LR's start (the teleport's post) to the frame that
+ * found the disc revealed (null when it never did). Over the hover's and the flight's frames (the refill's not counted):
+ * G1's parts `revealP95` (the snapped frame p95), `revealOver33` (the frames over 33 ms), `revealMainP95` (the p95 of
+ * each frame's manager step plus its input, walk step and aim, as L10's `mainP95Ms` reads the latter) and `revealGpuMB`
+ * (the GPU estimate's peak); recorded: `revealWritesPerFrame` (the quads the manager's step wrote per frame, max and
+ * mean) and `revealUploadKB` (the worst frame's reveal index bytes marked for upload, the backends' update ranges'
+ * counts × the index array's `BYTES_PER_ELEMENT`, rulings P53). Recorded over the whole leg, its refill included:
+ * `revealRemeshes` (§4.5's static remeshes the coordinator accepted) and `revealMainKB` (the manager's store at its peak).
+ * `timedOut` (`'refill'`) and `teleportError` (as LW's). A figure with no sample is null.
+ */
+export interface RevealFigures {
+  readonly pose: typeof BENCH_REVEAL_POSE;
+  readonly heading: number;
+  readonly simDistance: number | null;
+  readonly refillMs: number | null;
+  readonly revealP95: number | null;
+  readonly revealOver33: number;
+  readonly revealMainP95: number | null;
+  readonly revealGpuMB: number | null;
+  readonly revealWritesPerFrame: { readonly max: number; readonly mean: number } | null;
+  readonly revealUploadKB: number | null;
+  readonly revealRemeshes: number;
+  readonly revealMainKB: number | null;
+  readonly timedOut: readonly string[];
+  readonly teleportError: string | null;
+}
+
 /** What the driver knows of L10 (SP5a spec §6.2) and hands `summarizeBench`. */
 export interface BenchEditRun {
   /**
@@ -1796,6 +1897,35 @@ const NO_WATER_RUN: BenchWaterRun = {
   arriveMs: null, fast: null, fancy: null, under: null, toggles: [], fluidSlots: null, timedOut: [], teleportError: null,
 };
 
+/**
+ * LR's hooks (SP7b spec §13.4): the page's teleport to block column (x, z) (as LW's: true once the camera moved there),
+ * whether the RD 12 disc around the camera's column was revealed since that teleport, and the reveal manager's
+ * simulation distance in effect (recorded).
+ */
+export interface BenchRevealHooks {
+  teleport(x: number, z: number): Promise<boolean>;
+  settled(): boolean;
+  simDistance(): number;
+}
+
+/** What the driver knows of LR (SP7b spec §13.4) and hands `summarizeBench`. */
+export interface BenchRevealRun {
+  /** From LR's start to the frame that found the disc revealed, ms; null when it never did. */
+  readonly refillMs: number | null;
+  /** The hover's and the flight's script windows [tS0, tS1), s; null for a part that never started. */
+  readonly hover: { readonly tS0: number; readonly tS1: number } | null;
+  readonly fly: { readonly tS0: number; readonly tS1: number } | null;
+  /** The manager's simulation distance at LR's start; null without it. */
+  readonly simDistance: number | null;
+  /** `'refill'` for a refill still pending at its cap. */
+  readonly timedOut: readonly string[];
+  /** Why the teleport did not arrive (`name: message`, or that it did not move the camera); null otherwise. */
+  readonly teleportError: string | null;
+}
+
+/** No LR (a run that ended before it, or a driver bound without the reveal hooks). */
+const NO_REVEAL_RUN: BenchRevealRun = { refillMs: null, hover: null, fly: null, simDistance: null, timedOut: [], teleportError: null };
+
 /** The bench's JSON (spec §8.3; SP4c spec §8.4's `live`; SP5a spec §6.2's `edit`). */
 export interface BenchResult {
   readonly route: 'bench=medium';
@@ -1834,6 +1964,8 @@ export interface BenchResult {
   readonly xray: XrayFigures;
   /** LW: the water segment (SP7a spec §13.6). */
   readonly water: WaterFigures;
+  /** LR: the reveal leg (SP7b spec §13.4). */
+  readonly reveal: RevealFigures;
   /** Every frame whose snapped time is over 33 ms: its raw delta and its own and the previous frame's main ms. */
   readonly longFrames: ReadonlyArray<{
     readonly frame: number; readonly leg: string; readonly rawMs: number; readonly snappedMs: number; readonly mainMs: number;
@@ -2322,13 +2454,60 @@ function waterFiguresOf(rec: BenchRecord, idx: readonly number[], run: BenchWate
   };
 }
 
+const KIB = 1024;
+
+/** LR's block (SP7b spec §13.4) over its rows `idx`: G1's parts over the hover's and the flight's frames. */
+function revealFiguresOf(rec: BenchRecord, idx: readonly number[], run: BenchRevealRun): RevealFigures {
+  const within = (w: { readonly tS0: number; readonly tS1: number } | null): number[] =>
+    w === null ? [] : idx.filter((i) => rec.tMs[i]! >= w.tS0 * 1000 && rec.tMs[i]! < w.tS1 * 1000);
+  const rows = [...within(run.hover), ...within(run.fly)];
+  const snapped = pick(rec.snappedMs, rows);
+  const main = new Float64Array(rows.length);
+  // −∞ until a row is read (reported as null).
+  let peakMB = Number.NEGATIVE_INFINITY;
+  let writes = 0;
+  let writesMax = Number.NEGATIVE_INFINITY;
+  let bytesMax = Number.NEGATIVE_INFINITY;
+  for (let k = 0; k < rows.length; k++) {
+    const i = rows[k]!;
+    main[k] = rec.revealMs[i]! + rec.playerMs[i]!;
+    peakMB = Math.max(peakMB, rec.geometryMB[i]! + rec.texturesMB[i]! + rec.drawingBufferMB[i]!);
+    writes += rec.revealWrites[i]!;
+    writesMax = Math.max(writesMax, rec.revealWrites[i]!);
+    bytesMax = Math.max(bytesMax, rec.revealBytes[i]!);
+  }
+  let remeshes = 0;
+  let storeMax = Number.NEGATIVE_INFINITY;
+  for (const i of idx) {
+    remeshes += rec.revealRemeshes[i]!;
+    storeMax = Math.max(storeMax, rec.revealStore[i]!);
+  }
+  return {
+    pose: BENCH_REVEAL_POSE,
+    heading: BENCH_REVEAL.heading,
+    simDistance: run.simDistance,
+    refillMs: run.refillMs,
+    revealP95: percentileOrNull(snapped, 95),
+    revealOver33: countIf(snapped, (v) => v > LONG_FRAME_MS),
+    revealMainP95: percentileOrNull(main, 95),
+    revealGpuMB: finiteOrNull(peakMB),
+    revealWritesPerFrame: rows.length === 0 ? null : { max: writesMax, mean: writes / rows.length },
+    revealUploadKB: rows.length === 0 ? null : bytesMax / KIB,
+    revealRemeshes: remeshes,
+    revealMainKB: idx.length === 0 ? null : storeMax / KIB,
+    timedOut: [...run.timedOut],
+    teleportError: run.teleportError,
+  };
+}
+
 /**
  * The bench's JSON from its record and the fixed figures (spec §8.3): `stream` over L1-L6 (the streaming legs; L0's
  * hover only settles the first frames), the same frame figures per leg, L5's refill and L6's frames, `live` over L7-L9
  * (SP4c spec §8.4), `edit` over L10 with the driver's `editRun` (SP5a spec §6.2), `persist` over L11 with the driver's
  * `saveRun` (SP5b spec §6.2), `paste` over L12 with the driver's `pasteRun` and `saveRun`'s flushes (SP5c spec §10.4),
  * `caves` over L13 with the driver's `caveRun` and `xray` over L14 with its `xrayRun` (SP6a spec §10.6), `water` over LW
- * with its `waterRun` (SP7a spec §13.6; its frames are its own leg's, never the stream's), every long frame and every
+ * with its `waterRun` (SP7a spec §13.6; its frames are its own leg's, never the stream's), `reveal` over LR with its
+ * `revealRun` (SP7b spec §13.4; its frames its own leg's, as LW's), every long frame and every
  * structural frame. `gpuMB` is the largest per-frame sum of the breakdown, which is reported at that
  * frame. The live legs' MESH set is the RD they ran at: 12, or the reservation's
  * cap below it. It throws on a full record (`n` at `capacity`), whose last frames were dropped (final review GOV-7).
@@ -2343,6 +2522,7 @@ export function summarizeBench(
   caveRun: BenchCaveRun = NO_CAVE_RUN,
   xrayRun: BenchXrayRun = NO_XRAY_RUN,
   waterRun: BenchWaterRun = NO_WATER_RUN,
+  revealRun: BenchRevealRun = NO_REVEAL_RUN,
 ): BenchResult {
   // A full record dropped the frames after it, so the last legs' figures (L11's parts) would read a cut part (final
   // review GOV-7): an error, not a JSON.
@@ -2432,6 +2612,7 @@ export function summarizeBench(
     caves: caveFiguresOf(rec, byLeg[CAVES_LEG]!, caveRun),
     xray: xrayFiguresOf(rec, byLeg[XRAY_LEG]!, xrayRun),
     water: waterFiguresOf(rec, byLeg[WATER_LEG]!, waterRun),
+    reveal: revealFiguresOf(rec, byLeg[REVEAL_LEG]!, revealRun),
     longFrames,
     structuralFrames,
   };
@@ -2699,6 +2880,8 @@ export interface BenchWorld {
   readonly xray?: BenchXrayHooks;
   /** LW's hooks (SP7a spec §13.6): the teleport, its disc, the water tier, the fluid slots. Absent, the script ends after L14. */
   readonly water?: BenchWaterHooks;
+  /** LR's hooks (SP7b spec §13.4): the teleport, its disc, the simulation distance. Absent, the script ends after LW. */
+  readonly reveal?: BenchRevealHooks;
   /** The review scenes' clock (SP5a spec §6.5): fixed at `hours` (0 … 24) and paused. */
   setTime(hours: number): void;
   /** The review scenes' mode (SP5a spec §6.5): F's path (`toggleMode`, the near plane) when the mode differs. */
@@ -2727,12 +2910,16 @@ export interface BenchWorld {
  * after an L13 time-out) where L13 left the camera; its RD 16 part returns RD 16 (under `rdMax`). With `water` bound too,
  * LW follows L14 (`BENCH_WATER`, SP7a spec §13.6) at RD 12: L14's X-ray off (`xray.toggle`) and its edit set back
  * (`xray.set`), `water.teleport` to the coast pose's column, its parts at the
- * coast pose through `water.setWaterTier`. The page writes each
+ * coast pose through `water.setWaterTier`. With `reveal` bound too, LR follows LW (`BENCH_REVEAL`, SP7b spec §13.4; never
+ * after LW's time-out): `reveal.teleport` to the reveal pose's column, the refill, the hover and the flight. `simRd`
+ * (`&sim=rd`, bench only) tells the page to run its reveal manager at the RD. The page writes each
  * rendered frame into
  * `record` (`createBenchRecorder`). `fail` ends the script with an error (a failure after the reveal), once.
  */
 export interface BenchDriver {
   readonly record: BenchRecord;
+  /** `&sim=rd` (SP7b spec §13.4): the page's reveal manager runs with its simulation distance at the RD. */
+  readonly simRd: boolean;
   /** The RD the script's steps were clamped to (the reservation's cap below 12), or null. */
   readonly rdClampedTo: number | null;
   bind(world: BenchWorld): void;
@@ -2804,8 +2991,8 @@ const L11_FLUSH = 1;
 const L11_PARTS = 2;
 /** L12's parts' caps, s, in `BENCH_PASTE_PARTS`' order. */
 const PASTE_CAPS: readonly number[] = [BENCH_PASTE.hoverS, BENCH_PASTE.houseMaxS, BENCH_PASTE.maxMaxS, BENCH_PASTE.sweepS];
-/** The leg index after the last leg: the script has ended. */
-const DONE_LEG = WATER_LEG + 1;
+/** The leg index after the last leg: the script has ended (rulings P51). */
+const DONE_LEG = REVEAL_LEG + 1;
 /** L13's phases: the finder's answer awaited, the flight to the route's start, the walk, the culling-off segment. */
 const L13_FIND = 0;
 const L13_FLY = 1;
@@ -2840,6 +3027,13 @@ const LW_UNDER = 3;
 /** LW's script times in the driver's `waterTimes`: its start, then each part's start (Fast, Fancy, under water), its end. */
 const LWT_START = 0;
 const LWT_END = 4;
+/** LR's phases: the refill (the teleport and the disc's), the hover, the flight. */
+const LR_REFILL = 0;
+const LR_HOVER = 1;
+const LR_FLY = 2;
+/** LR's script times in the driver's `revealTimes`: its start, the hover's start, the flight's start, its end. */
+const LRT_START = 0;
+const LRT_END = 3;
 /** One L14 segment's slots in the driver's `xraySeg` (`SEGMENTS` segments): see `BenchXraySegment`. */
 const SEG_RD = 0;
 const SEG_ON0 = 1;
@@ -2870,7 +3064,9 @@ const sweepOffset = (k: number): number => {
   return m < span ? m : 2 * span - m;
 };
 
-export function createBenchDriver(o: { readonly shot: BenchShot | null; readonly capacity?: number; readonly publish: BenchPublish }): BenchDriver {
+export function createBenchDriver(o: {
+  readonly shot: BenchShot | null; readonly capacity?: number; readonly publish: BenchPublish; readonly simRd?: boolean;
+}): BenchDriver {
   const record = createBenchRecord(o.capacity ?? BENCH_FRAME_CAPACITY);
   const start = { x: 0, z: 0 };
   let started = false;
@@ -3015,6 +3211,17 @@ export function createBenchDriver(o: { readonly shot: BenchShot | null; readonly
   const waterTimes = new Float64Array(5).fill(Number.NaN);
   let fluidSlots = Number.NaN;
   const waterTimedOut: string[] = [];
+  // LR (SP7b spec §13.4): its hooks (null until `bind`, and without them no LR), whether it started, its phase, whether
+  // its teleport arrived and why it did not, its script times (`LRT_*`: the start, the hover's, the flight's, the end;
+  // NaN where not reached), the manager's simulation distance at its start (NaN before) and the time-outs.
+  let revealHooks: BenchRevealHooks | null = null;
+  let revealStarted = false;
+  let revealPhase = LR_REFILL;
+  let revealArrived = false;
+  let revealError: string | null = null;
+  const revealTimes = new Float64Array(4).fill(Number.NaN);
+  let revealSim = Number.NaN;
+  const revealTimedOut: string[] = [];
   const capped = (rd: number): number => Math.min(rd, rdMax);
 
   /** The live legs' pose (SP4c spec §8.4): x, z and the yaw kept; pitch −15; y 150 until L9's arrival, then kept. */
@@ -3944,6 +4151,71 @@ export function createBenchDriver(o: { readonly shot: BenchShot | null; readonly
     waterPose(out, waterPhase === LW_UNDER);
     return true;
   };
+  /** LR's reveal pose (SP7b spec §13.4). */
+  const revealPose = (out: BenchPose): void => {
+    out.x = BENCH_REVEAL_POSE.x;
+    out.y = BENCH_REVEAL_POSE.y;
+    out.z = BENCH_REVEAL_POSE.z;
+    out.yaw = BENCH_REVEAL_POSE.yaw;
+    out.pitch = BENCH_REVEAL_POSE.pitch;
+  };
+  /**
+   * One frame of LR at `tS` (SP7b spec §13.4), after `livePose`: at its first frame the teleport posted (RD 12) and the
+   * manager's simulation distance read, the camera left where it is until it arrives, then the reveal pose until the
+   * disc is revealed (at most `refillMaxS` from LR's start); the hover from that frame for `hoverS`, the flight for
+   * `flyS` more (from the pose along `heading` at `flySpeed`, its y and pitch kept, the yaw the heading), then the end.
+   * False once the leg has ended (a refill at its cap is named in `timedOut`).
+   */
+  const revealStep = (tS: number, out: BenchPose): boolean => {
+    const h = revealHooks!;
+    if (!revealStarted) {
+      revealStarted = true;
+      revealTimes[LRT_START] = tS;
+      scriptRd = BENCH_RD;
+      revealSim = h.simDistance();
+      h.teleport(BENCH_REVEAL_POSE.x, BENCH_REVEAL_POSE.z).then((ok) => {
+        if (ok) revealArrived = true;
+        else revealError = 'the teleport did not move the camera';
+      }, (e: unknown) => {
+        revealError = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+      });
+      return true;
+    }
+    if (revealPhase === LR_REFILL) {
+      if (revealArrived) revealPose(out);
+      if (!revealArrived || !h.settled()) {
+        if (tS - revealTimes[LRT_START]! < BENCH_REVEAL.refillMaxS - XRAY_EPS_S) return true;
+        revealTimedOut.push('refill');
+        revealTimes[LRT_END] = tS;
+        return false;
+      }
+      revealPhase = LR_HOVER;
+      revealTimes[LR_HOVER] = tS;
+    }
+    if (revealPhase === LR_HOVER && tS - revealTimes[LR_HOVER]! >= BENCH_REVEAL.hoverS - XRAY_EPS_S) {
+      revealPhase = LR_FLY;
+      revealTimes[LR_FLY] = tS;
+    }
+    if (revealPhase === LR_FLY && tS - revealTimes[LR_FLY]! >= BENCH_REVEAL.flyS - XRAY_EPS_S) {
+      revealTimes[LRT_END] = tS;
+      return false;
+    }
+    revealPose(out);
+    if (revealPhase === LR_FLY) {
+      const d = BENCH_REVEAL.flySpeed * (tS - revealTimes[LR_FLY]!);
+      out.x += d * headingX(BENCH_REVEAL.heading);
+      out.z += d * headingZ(BENCH_REVEAL.heading);
+      out.yaw = BENCH_REVEAL.heading;
+    }
+    return true;
+  };
+  /** LR's part `phase`'s window [its start, the next's or the end), or null when it never started. */
+  const revealWindow = (phase: number): { tS0: number; tS1: number } | null => {
+    const t0 = revealTimes[phase]!;
+    if (Number.isNaN(t0)) return null;
+    const t1 = revealTimes[phase + 1]!;
+    return { tS0: t0, tS1: Number.isNaN(t1) ? Number.POSITIVE_INFINITY : t1 };
+  };
   /** LW's part `phase`'s window [its start, the next's or the end), or null when it never started. */
   const waterWindow = (phase: number): { tS0: number; tS1: number } | null => {
     const t0 = waterTimes[phase]!;
@@ -3993,7 +4265,7 @@ export function createBenchDriver(o: { readonly shot: BenchShot | null; readonly
         if (leg === 9) toEdit = true;
         else next = (leg + 1) as LiveLeg;
       }
-    } else if (liveLeg < EDIT_LEG || liveLeg > WATER_LEG) return false;
+    } else if (liveLeg < EDIT_LEG || liveLeg > REVEAL_LEG) return false;
     if (o.shot === 'apply-mid' && !Number.isNaN(l7StartS) && tS - l7StartS >= APPLY_MID_AFTER_S) frozenLive = true;
     if (o.shot === 'teleport' && !Number.isNaN(arrivedS) && tS - arrivedS >= TELEPORT_SHOT_AFTER_S) frozenLive = true;
     if (frozenLive) return true;
@@ -4051,6 +4323,15 @@ export function createBenchDriver(o: { readonly shot: BenchShot | null; readonly
       legStartS = tS;
     }
     if (liveLeg === WATER_LEG && !waterStep(tS, out)) {
+      // LW ended: LR follows when its hooks are bound (SP7b spec §13.4; never after LW's time-out).
+      if (revealHooks === null || waterTimedOut.length > 0) {
+        liveLeg = DONE_LEG;
+        return false;
+      }
+      liveLeg = REVEAL_LEG;
+      legStartS = tS;
+    }
+    if (liveLeg === REVEAL_LEG && !revealStep(tS, out)) {
       liveLeg = DONE_LEG;
       return false;
     }
@@ -4061,6 +4342,7 @@ export function createBenchDriver(o: { readonly shot: BenchShot | null; readonly
 
   return {
     record,
+    simRd: o.simRd === true,
     get rdClampedTo() {
       return rdMax < BENCH_RD ? rdMax : null;
     },
@@ -4074,6 +4356,7 @@ export function createBenchDriver(o: { readonly shot: BenchShot | null; readonly
       caves = world.caves ?? null;
       xray = world.xray ?? null;
       water = world.water ?? null;
+      revealHooks = world.reveal ?? null;
       sceneHooks = { setTime: (h) => world.setTime(h), walk: (on) => world.walk(on) };
     },
     pose(tS, out, fogRd) {
@@ -4165,6 +4448,11 @@ export function createBenchDriver(o: { readonly shot: BenchShot | null; readonly
             toggles: [waterTimes[LW_FAST]!, waterTimes[LW_FANCY]!].filter((t) => !Number.isNaN(t)),
             fluidSlots: Number.isNaN(fluidSlots) ? null : fluidSlots, timedOut: [...waterTimedOut], teleportError: waterError,
           },
+          {
+            refillMs: Number.isNaN(revealTimes[LR_HOVER]!) ? null : (revealTimes[LR_HOVER]! - revealTimes[LRT_START]!) * 1000,
+            hover: revealWindow(LR_HOVER), fly: revealWindow(LR_FLY), simDistance: Number.isNaN(revealSim) ? null : revealSim,
+            timedOut: [...revealTimedOut], teleportError: revealError,
+          },
         );
       } catch (e) {
         result = { route: 'bench=medium', error: e instanceof Error ? e.stack ?? e.message : String(e) };
@@ -4203,6 +4491,12 @@ declare global {
     __wiEnterResult?: EnterResult | { readonly error: string };
   }
 }
+
+/**
+ * `&sim=rd` (SP7b spec §13.4; plan): the bench's reveal manager runs with its simulation distance at the RD (12), for
+ * §13.4's worst case, recorded once. Bench only: the world route never reads it.
+ */
+export const benchSimRd = (query: URLSearchParams): boolean => query.get('sim') === 'rd';
 
 /** The route's query: the given `workers` and `renderer`, RD 12, no position (the spawn), no capture mode. */
 export function benchQuery(query: URLSearchParams): WorldQuery {
@@ -4272,13 +4566,14 @@ export async function mountBenchRoute(app: HTMLElement, query: URLSearchParams):
     publish.result({ route: 'bench=medium', error: `unknown shot ${shotText}; one of ${BENCH_SHOTS.join(', ')}` });
     return;
   }
-  const driver = createBenchDriver({ shot, publish });
+  const driver = createBenchDriver({ shot, publish, simRd: benchSimRd(query) });
   const { mountWorldPage } = await import('./worldPage');
   // The legs after the timed script at their caps: the live legs, L10, L11 (its hover included), L12 (its fill included),
-  // L13, L14 and LW.
+  // L13, L14, LW and LR.
   const liveS = BENCH_LIVE_LEGS.reduce((t, l) => t + l.seconds, 0) + BENCH_EDIT_LEG.seconds + BENCH_SAVE_LEG.seconds
-    + BENCH_PASTE.fillMaxS + BENCH_PASTE_LEG.seconds + BENCH_CAVES_LEG.seconds + BENCH_XRAY_LEG.seconds + BENCH_WATER_LEG.seconds;
-  panel?.say(`running the ${BENCH_SECONDS} s script, then the live, edit, save, paste, cave, X-ray and water legs (up to ${liveS} s more) after the reveal (keep this tab in front)…`);
+    + BENCH_PASTE.fillMaxS + BENCH_PASTE_LEG.seconds + BENCH_CAVES_LEG.seconds + BENCH_XRAY_LEG.seconds + BENCH_WATER_LEG.seconds
+    + BENCH_REVEAL_LEG.seconds;
+  panel?.say(`running the ${BENCH_SECONDS} s script, then the live, edit, save, paste, cave, X-ray, water and reveal legs (up to ${liveS} s more) after the reveal (keep this tab in front)…`);
   const page = await mountWorldPage(app, benchQuery(query), benchHash(), { hud: false, overlay: false, bench: driver });
   if (page.state !== 'revealed' && !published) publish.result({ route: 'bench=medium', error: `the world did not load (page ${page.state})` });
 }

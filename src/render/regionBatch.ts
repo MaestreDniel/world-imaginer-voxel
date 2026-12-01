@@ -261,6 +261,8 @@ export function createRegionBatch(materials: MaterialSystem, clock: (() => numbe
   // The frame's filter figures, zeroed by `sortTranslucent`: [the entries dropped, the filter's ms] (a typed array: a
   // double kept in a closure would be boxed on each write).
   const cullStats = new Float64Array(2);
+  // [the reveal's index bytes marked for upload since creation] (SP7b spec §13.4, rulings P53; a closure double would box).
+  const revealBytes = new Float64Array(1);
   /** An X-ray batch's `onBeforeRender`: three's own (cull, list) while the X-ray is on, else a zero multi-draw count. */
   const xrayBeforeRender: BatchedMesh['onBeforeRender'] = function (this: BatchedMesh, renderer, scene, camera, geometry, material, group) {
     if (!xrayShown) {
@@ -501,12 +503,16 @@ export function createRegionBatch(materials: MaterialSystem, clock: (() => numbe
         if (originals === null) a.fill(v, at, at + 6);
         else for (let k = 0; k < 6; k++) a[at + k] = v + originals[6 * i + k]!;
         if (at !== runEnd) {
-          if (runEnd >= 0) addIndexRange(index, runStart, runEnd - runStart);
+          if (runEnd >= 0) {
+            addIndexRange(index, runStart, runEnd - runStart);
+            revealBytes[0] += (runEnd - runStart) * a.BYTES_PER_ELEMENT;
+          }
           runStart = at;
         }
         runEnd = at + 6;
       }
       addIndexRange(index, runStart, runEnd - runStart);
+      revealBytes[0] += (runEnd - runStart) * a.BYTES_PER_ELEMENT;
       index.needsUpdate = true;
       touch(bp);
       return true;
@@ -607,6 +613,9 @@ export function createRegionBatch(materials: MaterialSystem, clock: (() => numbe
     },
     culledSections() {
       return cullStats[0]!;
+    },
+    revealUploadBytes() {
+      return revealBytes[0]!;
     },
     cullFilterMs() {
       return cullStats[1]!;

@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { enterFileFailures, pasteFailures, pasteGateOf, persistFailures, screenFailures, type EnterFileOf, type PasteOf, type PersistOf } from '../harness/benchFiles';
+import {
+  enterFileFailures, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type EnterFileOf, type PasteOf, type PersistOf, type RevealOf,
+} from '../harness/benchFiles';
 
 /** The RTX cells, measured last in SP6a (SP6b and SP7a measure no RTX cell, SP6b spec §12.6, SP7a spec §13.6). */
 const ASSETS_SP6A = new URL('../../docs/superpowers/specs/assets/sp6a/', import.meta.url);
@@ -134,5 +136,37 @@ describe('the committed bench files\' `paste` block and `G2.paste`\'s parts (SP5
 
   test('pasteFailures: the committed Iris Xe Chrome bench file\'s L12 ran whole', () => {
     expect(pasteFailures(read<{ paste: PasteOf }>('bench-iris-chrome.json').paste)).toEqual([]);
+  });
+});
+
+describe('revealFigures: the reveal leg LR\'s block (SP7b spec §13.4, D24)', () => {
+  /** A fixture bench's `reveal` block, as `bench.ts`' summarizeBench writes it after a whole LR. */
+  const lr = (over: Partial<RevealOf> = {}): { reveal: RevealOf } => ({
+    reveal: {
+      simDistance: 6, refillMs: 4200, revealP95: 4.17, revealOver33: 0, revealMainP95: 1.9, revealGpuMB: 120.5,
+      revealWritesPerFrame: { max: 512, mean: 37.5 }, revealUploadKB: 12, revealRemeshes: 41, revealMainKB: 1536, timedOut: [], teleportError: null, ...over,
+    },
+  });
+
+  test('a whole LR: no failure; G1\'s four parts and the recorded figures as the block holds them', () => {
+    expect(revealFigures(lr())).toEqual({
+      failures: [],
+      gate: { revealP95: 4.17, revealOver33: 0, revealMainP95: 1.9, revealGpuMB: 120.5 },
+      recorded: { simDistance: 6, refillMs: 4200, revealWritesPerFrame: { max: 512, mean: 37.5 }, revealUploadKB: 12, revealRemeshes: 41, revealMainKB: 1536 },
+    });
+    // The sim = RD run's block: the same parts, its distance recorded.
+    expect(revealFigures(lr({ simDistance: 12, revealOver33: 2 })).gate.revealOver33).toBe(2);
+    expect(revealFigures(lr({ simDistance: 12 })).recorded!.simDistance).toBe(12);
+  });
+
+  test('a block that cannot be gated: none (a file from before SP7b), a refill at its cap, a failed teleport, a part not measured; a missing part gates as NaN', () => {
+    const none = revealFigures({});
+    expect([none.failures, none.recorded]).toEqual([['no reveal block (LR)'], null]);
+    expect(Object.values(none.gate).every((v) => Number.isNaN(v))).toBe(true);
+    expect(revealFigures(lr({ timedOut: ['refill'], refillMs: null })).failures).toEqual(['timedOut refill']);
+    expect(revealFigures(lr({ teleportError: 'Error: NO_LANDING' })).failures).toEqual(['teleportError Error: NO_LANDING']);
+    const unmeasured = revealFigures(lr({ revealP95: null, revealMainP95: null, revealGpuMB: null }));
+    expect(unmeasured.failures).toEqual(['revealP95 not measured', 'revealMainP95 not measured', 'revealGpuMB not measured']);
+    expect([Number.isNaN(unmeasured.gate.revealP95), Number.isNaN(unmeasured.gate.revealMainP95), Number.isNaN(unmeasured.gate.revealGpuMB)]).toEqual([true, true, true]);
   });
 });

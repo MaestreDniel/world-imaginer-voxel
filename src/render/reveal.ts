@@ -41,6 +41,10 @@
  *   its own reveal writes it at "now"). `clear()` (a terrain Apply, §5.1) drops the map, the sets, the columns and
  *   every row's state: the regenerated world reveals as a new one.
  *
+ * The bench's counters (SP7b spec §13.4, LR), kept on events and read as they are: `remeshes`, the static remeshes the
+ * coordinator accepted since the manager was made, and `storeBytes`, the bytes of the typed arrays the staged and drawn
+ * records hold (the store each listed quad's originals are copied into), beside the step's `writesThisFrame`.
+ *
  * The step allocates nothing (SP4b D25; `zeroAlloc.test.ts`): the walks run over typed arrays kept per record, the
  * clock is a `Float64Array` slot (a closure double would be boxed), hops cross calls as small integers, and the start
  * test reads the columns through a Smi key (rulings P40); maps and lists change only on events.
@@ -102,6 +106,10 @@ export interface RevealManager {
   writesThisFrame: number;
   /** Columns waiting in the static remesh FIFO. */
   readonly remeshesQueued: number;
+  /** Static remeshes the coordinator accepted (`remesh` returned true) since the manager was made (the bench's LR). */
+  readonly remeshes: number;
+  /** Bytes of the typed arrays the columns' staged and drawn records hold (the bench's LR: the manager's store). */
+  readonly storeBytes: number;
   /**
    * Revealing sets plus queued static remeshes plus columns with finishing writes pending (rulings R19 item (b)), plus 1
    * while the walks stopped at their `writeCap` in the last step (lever 30b): 0 when idle (the smoke's hook, Task 18).
@@ -230,6 +238,9 @@ export function createRevealManager(o: {
   const queue: RevealColumn[] = [];
   let queueHead = 0;
   let queuedN = 0;
+  // The bench's counters (small integers: no boxing on the step's write).
+  let remeshCount = 0;
+  let storeBytes = 0;
   // The columns with finishing writes pending, nearest the camera's column first (sorted when a pass adds some).
   const finishing: RevealColumn[] = [];
   let finishHead = 0;
@@ -529,6 +540,13 @@ export function createRevealManager(o: {
     };
   };
 
+  /** The bytes of the typed arrays record `rec` holds (`storeBytes`' unit; 0 for the shared empty record). */
+  const bytesOf = (rec: RevealRecord | null): number =>
+    rec === null || rec === EMPTY_RECORD
+      ? 0
+      : rec.quad.byteLength + rec.show.byteLength + rec.hide.byteLength + rec.orig.byteLength + rec.vis.byteLength
+        + rec.order.byteLength + rec.groups.byteLength + rec.segs.byteLength + rec.voxels.byteLength;
+
   const newColumn = (cx: number, cz: number): RevealColumn => ({
     cx, cz, pending: null, drawn: null, shownAt: -1, queued: false, finish: null, finishG: 0, finishK: 0, inFinishing: false,
   });
@@ -766,6 +784,8 @@ export function createRevealManager(o: {
     get clockS() { return clock[0]!; },
     writesThisFrame: 0,
     get remeshesQueued() { return queuedN; },
+    get remeshes() { return remeshCount; },
+    get storeBytes() { return storeBytes; },
     get active() { return revealing.length + queuedN + finishN + (behind ? 1 : 0); },
 
     step(stepS, camX, camZ) {
@@ -830,7 +850,7 @@ export function createRevealManager(o: {
         if (!col.queued) continue;
         col.queued = false;
         queuedN--;
-        o.remesh(col.cx, col.cz);
+        if (o.remesh(col.cx, col.cz)) remeshCount++;
         break;
       }
       if (queueHead === queue.length && queueHead > 0) {
@@ -848,6 +868,7 @@ export function createRevealManager(o: {
         cols.set(smiKey(p.cx, p.cz), col);
       }
       const rec = recordOf(p);
+      storeBytes += bytesOf(rec) - bytesOf(col.pending);
       col.pending = rec;
       candDirty = true;
       // An edited column's payload (§5.3): every spring column it references done.
@@ -868,6 +889,7 @@ export function createRevealManager(o: {
       }
       if (col.pending !== null) {
         dropFinish(col);
+        storeBytes -= bytesOf(col.drawn);
         col.drawn = col.pending;
         col.pending = null;
       } else if (col.drawn === null) {
@@ -904,6 +926,7 @@ export function createRevealManager(o: {
         queuedN--;
       }
       cols.delete(smiKey(cx, cz));
+      storeBytes -= bytesOf(col.pending) + bytesOf(col.drawn);
       candDirty = true;
     },
 
@@ -981,6 +1004,7 @@ export function createRevealManager(o: {
     clear() {
       sets.clear();
       cols.clear();
+      storeBytes = 0;
       shownList.length = 0;
       revealing.length = 0;
       cands.length = 0;

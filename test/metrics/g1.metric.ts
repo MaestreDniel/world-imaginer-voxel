@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
-import { enterFileFailures, pasteFailures, pasteGateOf, persistFailures, screenFailures, type PasteOf, type ScreenOf } from '../harness/benchFiles';
+import { enterFileFailures, pasteFailures, pasteGateOf, persistFailures, screenFailures, type PasteOf, type RevealOf, type ScreenOf } from '../harness/benchFiles';
 import { metricTest } from '../harness/metric';
 
 /**
@@ -168,6 +168,11 @@ import { metricTest } from '../harness/metric';
  * Recorded: LW's `gpuMB` peak, draw calls (max, mean; no new pass, D26), the store's fluid slots per column (master
  * §2.6's "~1.5"), `arriveMs` and each part's figures. The w4, RTX and Firefox bench files' `water` blocks are recorded,
  * when present, in `.out/G1.water.others.json`, never gated.
+ *
+ * SP7b's reveal leg LR (SP7b spec §13.4, D24), after LW: its block (`reveal`) is parsed and its figures computed by
+ * `revealFigures` (`test/harness/benchFiles.ts`); its frames are known to the structural-frame check (`REVEAL_LEGS`).
+ * Its four G1 parts (`revealP95`, `revealOver33`, `revealMainP95`, `revealGpuMB`) are gated, and its recorded figures
+ * written, once SP7b's files carry the leg (the SP7b plan's Task 29).
  */
 const ASSETS = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp4a/', import.meta.url));
 const ASSETS_SP6A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp6a/', import.meta.url));
@@ -274,6 +279,8 @@ const PASTE_LEGS: ReadonlySet<string> = new Set(['L12']);
 const CAVE_LEGS: ReadonlySet<string> = new Set(['L13', 'L14']);
 /** SP7a's water segment LW, after L14, whose frames are `G1.water`'s parts (SP7a spec §13.6, D36): known. */
 const WATER_LEGS: ReadonlySet<string> = new Set(['LW']);
+/** SP7b's reveal leg LR, after LW (SP7b spec §13.4, D24): known; its parts are read from the `reveal` block. */
+const REVEAL_LEGS: ReadonlySet<string> = new Set(['LR']);
 
 /** A frame block of a bench JSON (`stream` over L1-L6, `live` over L7-L9, `edit.frames` over L10; `bench.ts`' StreamFigures). */
 interface BenchFrames {
@@ -496,6 +503,8 @@ interface Bench extends ScreenOf {
   readonly xray?: Xray;
   /** SP7a's water segment LW (SP7a spec §13.6, D36; `bench.ts`' WaterFigures); absent from SP6b's files. */
   readonly water?: Water;
+  /** SP7b's reveal leg LR (SP7b spec §13.4, D24; `bench.ts`' RevealFigures, read by `revealFigures`); absent from SP7a's files. */
+  readonly reveal?: RevealOf;
   readonly structuralFrames?: ReadonlyArray<{ readonly frame: number; readonly leg: string; readonly kind: string; readonly stutterMs: number }>;
   readonly shaderCache?: string;
 }
@@ -526,9 +535,10 @@ function checkBench(file: string, workers: number | null): Bench {
   // Every entry names a known leg, so a relabelled leg cannot leave either stutter check reading an empty set (final
   // review GOV-3).
   const unknown = b.structuralFrames!
-    .filter((e) => !SP4B_LEGS.has(e.leg) && !LIVE_LEGS.has(e.leg) && !EDIT_LEGS.has(e.leg) && !PASTE_LEGS.has(e.leg) && !CAVE_LEGS.has(e.leg) && !WATER_LEGS.has(e.leg))
+    .filter((e) => !SP4B_LEGS.has(e.leg) && !LIVE_LEGS.has(e.leg) && !EDIT_LEGS.has(e.leg) && !PASTE_LEGS.has(e.leg) && !CAVE_LEGS.has(e.leg) && !WATER_LEGS.has(e.leg)
+      && !REVEAL_LEGS.has(e.leg))
     .map((e) => e.leg);
-  expect(unknown, `${file}: structural frames of a leg outside L0-L14 and LW`).toEqual([]);
+  expect(unknown, `${file}: structural frames of a leg outside L0-L14, LW and LR`).toEqual([]);
   // SP4b's legs only, so the re-asserted streaming cells stay as SP4b gated them; L7-L9 are `G1.live`'s (SP4c spec §8.4);
   // L10's long frames are its `over33`, an exit check (SP5a spec §6.2), recorded by `G2.edit`.
   const over = b.structuralFrames!.filter((e) => SP4B_LEGS.has(e.leg) && !(e.stutterMs <= OVER_MS));

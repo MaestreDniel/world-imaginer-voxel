@@ -4535,11 +4535,10 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(s314).not.toContain('SP7b\'s reactions');
   });
 
-  test('the bench route names SP7c\'s flood (SP7b spec §16 item 13, its first part)', () => {
-    // Worded so Task 28's LR clause, inserted before SP7c's, keeps it green (rulings P5).
+  test('the bench route names SP7b\'s reveal leg (LR) and SP7c\'s flood (SP7b spec §16 item 13)', () => {
+    // Task 1's first part rewritten in place on the full clause with SP7b's LR (rulings P49).
     const bench = line('**Bench route `?bench=<preset>`');
-    expect(bench).toContain('SP6a adds the cave scenario, ');
-    expect(bench).toContain('SP7c the flood (L15))');
+    expect(bench).toContain('(SP4b: `?bench=medium`, 95 s, plains, mountains and ocean along straight legs at 20, 96 and 384 blocks/s with turns, a hover and a live RD change; SP6a adds the cave scenario, SP7b the reveal leg (LR), SP7c the flood (L15)).');
     expect(bench).not.toContain('SP7b the flood');
   });
 

@@ -193,7 +193,7 @@ import { createFpsLimiter, type FpsLimiter } from '../../render/fpsLimiter';
 import type { FloatingOrigin } from '../../render/floatingOrigin';
 import type { FrameState } from '../../render/frameState';
 import { NEAR_FLY, NEAR_WALK, createWorldRenderer, type GpuEstimate, type WorldRenderer } from '../../render/renderer';
-import { createRevealManager } from '../../render/reveal';
+import { createRevealManager, type RevealManager } from '../../render/reveal';
 import { REPLACED_MAX } from '../../render/ghost';
 import { createSectionRendererCounts, selectSectionRenderer, type SectionRenderer, type SectionRendererKind } from '../../render/sectionRenderer';
 import { GHOST_CYAN, REFUSED_RED, SELECTION_YELLOW, outlineBounds } from '../../render/selection';
@@ -220,7 +220,7 @@ import { mountSettingsPanel, type SettingsPanel } from '../settingsPanel';
 import {
   BENCH_DB, BENCH_IDLE_FRAMES, BENCH_REFILL, BENCH_TIME_SPEED, benchInterval, createBenchRecorder, createBenchSimLog, createLiveReveals, jsHeapMB,
   type BenchCaveHooks, type BenchDriver, type BenchFlush, type BenchGhostBuild, type BenchPasteHooks, type BenchPose, type BenchSimLog, type BenchTimed, type BenchWorld,
-  type BenchWaterHooks, type BenchXrayHooks, type EnterResult,
+  type BenchRevealHooks, type BenchWaterHooks, type BenchXrayHooks, type EnterResult,
 } from './bench';
 import { firstView } from './firstView';
 import type { FlightContext } from './flight';
@@ -3569,6 +3569,43 @@ export function revealOpenOf(load: {
   return load.route === 'world' && load.saved !== null && load.saved.state.player !== null ? 'opened' : 'new';
 }
 
+/**
+ * The reveal manager's simulation distance (SP7b spec §8, D10; §13.4): min(the setting, the RD in effect), or the RD
+ * itself on the bench route under `&sim=rd` (`BenchDriver.simRd`, read by `bench.ts` from its own query; the world route
+ * never reads it, so a `sim` parameter there changes nothing).
+ */
+export function revealSimDistance(o: { readonly bench: Pick<BenchDriver, 'simRd'> | undefined; readonly stored: number; readonly rd: number }): number {
+  return o.bench?.simRd === true ? o.rd : effectiveSimDistance(o.stored, o.rd);
+}
+
+/**
+ * LR's hooks as the bench route composes them (SP7b spec §13.4): the teleport and its disc through the live legs' (as
+ * LW's, `benchWater`), and the reveal manager's simulation distance in effect (`revealSimDistance`).
+ */
+export function benchReveal(o: {
+  readonly live: { teleport(x: number, z: number): Promise<boolean>; settled(): boolean };
+  simDistance(): number;
+}): BenchRevealHooks {
+  return { teleport: (x, z) => o.live.teleport(x, z), settled: () => o.live.settled(), simDistance: () => o.simDistance() };
+}
+
+/**
+ * The bench's reveal manager as the renderer steps it (SP7b spec §13.4, LR): `m` itself but for `step`, whose time on
+ * `now`'s clock is added to `out[0]` (the page writes it into the record's `revealMs` before the recorder; LR's
+ * `revealMainP95`). Every other member is `m`'s own (read through the prototype), so the page, the renderer and the
+ * recorder see one manager.
+ */
+export function timedRevealStep(m: RevealManager, now: () => number, out: Float64Array): RevealManager {
+  const step = m.step;
+  const timed = Object.create(m) as RevealManager;
+  timed.step = (stepS, camX, camZ) => {
+    const t0 = now();
+    step(stepS, camX, camZ);
+    out[0] += now() - t0;
+  };
+  return timed;
+}
+
 /** After a saved world's reveal (SP5b spec §3.4 step 5): a player left walking walks again, through F's `switchMode`. */
 export function restoreMode(start: Pick<RestoredStart, 'walk'>, switchMode: () => void): void {
   if (start.walk) switchMode();
@@ -4462,7 +4499,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     const reveal = createRevealManager({
       backend: { writeQuads: (cx, cz, row, quads, from, n, originals) => sections.writeRevealQuads(cx, cz, row, quads, from, n, originals) },
       remesh: (cx, cz) => coordinator.requestRemesh(cx, cz),
-      simDistance: () => effectiveSimDistance(settings.simDistance, rd ?? loadRd),
+      // The bench's `&sim=rd` runs it at the RD (SP7b spec §13.4).
+      simDistance: () => revealSimDistance({ bench: opts.bench, stored: settings.simDistance, rd: rd ?? loadRd }),
       rd: () => rd ?? loadRd,
     });
     teardown.push(sections.addColumnListener(reveal));
@@ -4959,6 +4997,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             centre: () => [Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4],
             rd: () => refillRd,
           }),
+          // LR (SP7b spec §13.4): the teleport and its refill as LW's, the manager's simulation distance.
+          reveal: benchReveal({
+            live: { teleport: benchLiveTeleport, settled: () => reveals.filled },
+            simDistance: () => revealSimDistance({ bench, stored: settings.simDistance, rd: rd ?? loadRd }),
+          }),
           setTime: (hours) => benchSetTime(frame, benchClock, hours),
           walk: (on) => benchWalk({ fly, walk, world, repeat: NO_REPEAT }, on),
         });
@@ -5021,7 +5064,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             return rows;
           },
         };
-        const recorder = createBenchRecorder(bench.record, { sections, world, heapMB: jsHeapMB, sabMB: () => storeSabMiB(store) }, interval);
+        // LR's figures (SP7b spec §13.4): the manager's step timed on the bench's clock (`revealMs`, its time since the last
+        // recorded frame), its writes, remeshes and store read by the recorder.
+        const revealTiming = new Float64Array(1);
+        world.setReveal(timedRevealStep(reveal, () => performance.now(), revealTiming));
+        const recorder = createBenchRecorder(bench.record, { sections, world, heapMB: jsHeapMB, sabMB: () => storeSabMiB(store), reveal }, interval);
         const noKeys: ReadonlySet<Action> = new Set();
         let n = 0;
         let firstMax = 0;
@@ -5076,6 +5123,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             // (L0 hovers 5 s and is not gated), its tool mounted hidden by the overlay's premount 2 s later.
             benchMap?.tick(counts);
             if (bench.record.n === 1) benchMapCreate();
+            if (bench.record.n < bench.record.capacity) bench.record.revealMs[bench.record.n] = revealTiming[0]!;
+            revealTiming[0] = 0;
             recorder.frame(timing[T_RAW]!, performance.now() - timing[T_START]!, timing[T_COORD]!, timing[T_UPLOAD]!, timing[T_ROWS]!, counts.genCap);
             timing[T_COORD] = 0;
             timing[T_UPLOAD] = 0;

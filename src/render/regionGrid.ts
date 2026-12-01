@@ -239,6 +239,12 @@ export interface RegionBackend<R> {
    */
   culledSections?(): number;
   cullFilterMs?(): number;
+  /**
+   * The reveal's index bytes marked for upload since the backend was made (`SectionRendererCounts.revealUploadBytes`;
+   * SP7b spec §13.4, rulings P53): each update range `writeQuads` adds, its count × the index array's
+   * `BYTES_PER_ELEMENT`. A backend without it reads 0.
+   */
+  revealUploadBytes?(): number;
   gpuBytes(): number;
 }
 
@@ -708,6 +714,7 @@ export function createStreamingRenderer<R>(
       out.structuralMs = structuralMs;
       out.lastStructural = lastStructural;
       out.lastStructuralBytes = lastStructuralBytes;
+      out.revealUploadBytes = b.revealUploadBytes?.() ?? 0;
       return out;
     },
     gpuBytes() {

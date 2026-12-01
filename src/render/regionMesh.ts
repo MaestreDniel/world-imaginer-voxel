@@ -275,6 +275,8 @@ export function createRegionMesh(materials: MaterialSystem, clock: (() => number
   // arenas' rows, the re-apply's ms] (a typed array: a double kept in a closure would be boxed on each write).
   let anyCulled = false;
   const cullStats = new Float64Array(2);
+  // [the reveal's index bytes marked for upload since creation] (SP7b spec §13.4, rulings P53; a closure double would box).
+  const revealBytes = new Float64Array(1);
 
   const passOf = (c: Column, r: number): number => c.p.rows[r * ROW_INTS + 1]!;
 
@@ -690,12 +692,16 @@ export function createRegionMesh(materials: MaterialSystem, clock: (() => number
         if (originals === null) index.fill(v, at, at + 6);
         else for (let k = 0; k < 6; k++) index[at + k] = v + originals[6 * i + k]!;
         if (at !== runEnd) {
-          if (runEnd >= 0) mark(a, 2, runStart, runEnd - runStart);
+          if (runEnd >= 0) {
+            mark(a, 2, runStart, runEnd - runStart);
+            revealBytes[0] += (runEnd - runStart) * index.BYTES_PER_ELEMENT;
+          }
           runStart = at;
         }
         runEnd = at + 6;
       }
       mark(a, 2, runStart, runEnd - runStart);
+      revealBytes[0] += (runEnd - runStart) * index.BYTES_PER_ELEMENT;
       touch(a);
       return true;
     },
@@ -802,6 +808,9 @@ export function createRegionMesh(materials: MaterialSystem, clock: (() => number
     },
     culledSections() {
       return cullStats[0]!;
+    },
+    revealUploadBytes() {
+      return revealBytes[0]!;
     },
     cullFilterMs() {
       return cullStats[1]!;

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { CAVE_KIND, GENERATOR_VERSION } from '../../src/core/constants';
+import { CAVE_KIND, GENERATOR_VERSION, MIN_Y } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
 import { hex64, parseHex64 } from '../../src/core/hash';
 import { DEFAULTS } from '../../src/core/params/defaults';
@@ -20,13 +20,14 @@ import type { RayHit } from '../../src/player/raycast';
 import { EYE } from '../../src/player/walk';
 import { MAX_STEP_EDITS } from '../../src/sim/edits';
 import {
-  BENCH_CAVE_ROUTE, BENCH_CAVES, BENCH_CAVES_LEG, BENCH_WATER, BENCH_WATER_LEG, BENCH_WATER_POSE, BENCH_SECONDS, BENCH_MAP_OPEN_FRAMES, BENCH_TOGGLE_FRAMES, BENCH_XRAY, BENCH_XRAY_LEG, BENCH_XRAY_SCRIPT, BENCH_EDIT, BENCH_FIELDS, BENCH_FRAME_CAPACITY, BENCH_IDLE_FRAMES, BENCH_LEGS, BENCH_LIVE, BENCH_LIVE_LEGS, BENCH_PITCH, BENCH_RD, BENCH_REFILL,
+  BENCH_CAVE_ROUTE, BENCH_CAVES, BENCH_CAVES_LEG, BENCH_REVEAL, BENCH_REVEAL_LEG, BENCH_REVEAL_POSE, BENCH_WATER, BENCH_WATER_LEG, BENCH_WATER_POSE, BENCH_SECONDS, BENCH_MAP_OPEN_FRAMES, BENCH_TOGGLE_FRAMES, BENCH_XRAY, BENCH_XRAY_LEG, BENCH_XRAY_SCRIPT, BENCH_EDIT, BENCH_FIELDS, BENCH_FRAME_CAPACITY, BENCH_IDLE_FRAMES, BENCH_LEGS, BENCH_LIVE, BENCH_LIVE_LEGS, BENCH_PITCH, BENCH_RD, BENCH_REFILL,
   BENCH_PASTE, BENCH_PASTE_LEG, BENCH_PASTE_PARTS, BENCH_PASTE_SCRIPT, BENCH_PROFILE, BENCH_SAVE, BENCH_SAVE_LEG, BENCH_SAVE_PARTS, BENCH_SEED, BENCH_SHOT_ABOVE, BENCH_SHOT_PITCH, BENCH_SHOTS, BENCH_TIME_SPEED, BENCH_Y, benchInterval, benchPose, createBenchDriver,
   createBenchRecord, createBenchRecorder, createLiveReveals, ENTER_AUTO_KEY, ENTER_AUTO_SETUP_PATH, ENTER_DENSE_COLUMNS, ENTER_DISC_RD, ENTER_PAIRS, ENTER_POSE, ENTER_SPARSE,
   enterAutoEnded, enterAutoJson, enterAutoRecorded, enterAutoStart, enterOrder as benchEnterOrder, enterPaths as benchEnterPaths, enterSaveDump, gpuOfRenderer, summarizeEnter, REVIEW_HOUSE, REVIEW_POOL, REVIEW_SCENE_BATCH, REVIEW_SCENES, REVIEW_SETTLE_S, REVIEW_SITE,
   REVIEW_SHOTS, benchHouse, caveRoute, createBenchSimLog, reviewSceneEdits, summarizeBench, type BenchCaveHooks, type BenchCaveRun, type BenchEditsRecord, type BenchError, type BenchFixed, type BenchFlush,
   type BenchPasteHooks, type BenchPasteRun, type BenchPose, type BenchRecord, type BenchResult, type BenchSaveRun, type BenchSources, type BenchWorld,
   type BenchXrayHooks, type BenchXrayRun, type BenchWaterHooks, type BenchWaterRun, type ReviewShot, type SceneVoxel,
+  benchSimRd, type BenchRevealHooks, type BenchRevealRun,
 } from '../../src/ui/world/bench';
 import { turnClipboard, turnedCell } from '../../src/ui/world/clipboard';
 import { createEditLatency } from '../../src/ui/world/editLatency';
@@ -36,9 +37,23 @@ import { pasteLitBlock, pasteMaxBlock } from '../../src/ui/world/pasteBlocks';
 import { DEFAULT_MAP_STATE, openMapSession } from '../../src/ui/map/mapState';
 import { parseWorldQuery } from '../../src/ui/world/query';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
-import { BENCH_DB, benchCaves, benchWater, benchXray, closeBenchSave, createBenchPaste, createBenchSave, enterResult, newWorldRecord, openBenchSave, type GhostHost } from '../../src/ui/world/worldPage';
+import {
+  BENCH_DB, benchCaves, benchReveal, benchWater, benchXray, closeBenchSave, createBenchPaste, createBenchSave, enterResult, newWorldRecord, openBenchSave, revealSimDistance,
+  timedRevealStep, type GhostHost,
+} from '../../src/ui/world/worldPage';
 import { ENTER_PAIRS as TOOL_ENTER_PAIRS, enterOrder as toolEnterOrder, enterPaths as toolEnterPaths, enterSummary, type EnterPair } from '../tools/measureChrome';
 import { genRegion } from '../harness/region';
+import { seedFromInput } from '../../src/core/seed';
+import { revealEntryHop, revealEntryIndex, revealEntryOffset } from '../../src/core/revealEntry';
+import { findSpawn } from '../../src/gen/column/spawn';
+import { createGenContext } from '../../src/gen/context';
+import { createMaterialSystem } from '../../src/render/materials/index';
+import { createRevealManager } from '../../src/render/reveal';
+import { createSectionRenderer, createSectionRendererCounts, type SectionRendererKind } from '../../src/render/sectionRenderer';
+import { createFlatColorArray } from '../../src/render/textureArray';
+import { fakePayload, revealFall, revealPayload } from './fixtures/payloads';
+import { pumpAll, regionObjects, revealNeighbours, SELF, water as waterRow } from './sectionRendererContract';
+import type { Material } from 'three';
 
 const START = { x: 1000, z: -2000 };
 const HZ240 = 1000 / 240;
@@ -60,17 +75,20 @@ describe('the bench script (SP4b spec §8.3, D22)', () => {
     expect(BENCH_FRAME_CAPACITY).toBeGreaterThan(95 * 240);
   });
 
-  test('`BENCH_FRAME_CAPACITY` is 185,568 (SP7a spec §13.6, ruling P46: SP6b\'s 173,568 and LW\'s 50 s at its caps, its arrival\'s 20 s and three 10 s parts, at 240 Hz)', () => {
-    expect(BENCH_FRAME_CAPACITY).toBe(185_568);
+  test('`BENCH_FRAME_CAPACITY` is 195,168 (SP7b spec §13.4, Spec correction 2: SP7a\'s 185,568, SP6b\'s 173,568 and LW\'s 50 s at its caps, then LR\'s 40 s at its caps, its refill\'s 20 s, its hover\'s 10 s and its flight\'s 10 s, at 240 Hz)', () => {
+    expect(BENCH_FRAME_CAPACITY).toBe(195_168);
     expect(87_168 + 150 * 240).toBe(123_168);
     expect(123_168 + 90 * 240).toBe(144_768);
     expect(144_768 + 82 * 240).toBe(164_448);
     expect(164_448 + (20 + 18) * 240).toBe(173_568);
     expect(BENCH_WATER_LEG.seconds).toBe(BENCH_WATER.arriveMaxS + 3 * BENCH_WATER.partS);
     expect(173_568 + BENCH_WATER_LEG.seconds * 240).toBe(185_568);
+    expect(BENCH_REVEAL_LEG.seconds).toBe(BENCH_REVEAL.refillMaxS + BENCH_REVEAL.hoverS + BENCH_REVEAL.flyS);
+    expect((20 + 10 + 10) * 240).toBe(9_600);
+    expect(185_568 + BENCH_REVEAL_LEG.seconds * 240).toBe(195_168);
   });
 
-  test('the capacity holds the script\'s 771 s at 240 Hz (SP4c\'s 150 s, L10\'s 91 s at its caps, L11\'s four 30 s parts, L12\'s 150 s, L13\'s 110 s, L14\'s 100 s, LW\'s 50 s): 773 s', () => {
+  test('the capacity holds the script\'s 811 s at 240 Hz (SP4c\'s 150 s, L10\'s 91 s at its caps, L11\'s four 30 s parts, L12\'s 150 s, L13\'s 110 s, L14\'s 100 s, LW\'s 50 s, LR\'s 40 s): 813 s', () => {
     expect(BENCH_EDIT).toEqual({ count: 100, everyMs: 250, radius: 8, hoverMaxS: 60, streamingCount: 20, streamingFlightS: 6, streamingSpeed: 20 });
     const liveS = BENCH_LIVE_LEGS.reduce((s, l) => s + l.seconds, 0);
     const l10S = BENCH_EDIT.hoverMaxS + (BENCH_EDIT.count * BENCH_EDIT.everyMs) / 1000 + BENCH_EDIT.streamingFlightS;
@@ -93,11 +111,14 @@ describe('the bench script (SP4b spec §8.3, D22)', () => {
     // under water, 10 s each.
     const lwS = BENCH_WATER.arriveMaxS + 3 * BENCH_WATER.partS;
     expect(BENCH_WATER_LEG).toEqual({ name: 'LW', seconds: lwS, speed: 0, headings: [], rdSteps: [] });
-    expect([95 + liveS, l10S, l11S, l12S, l13S, l14S, lwS]).toEqual([150, 91, 120, 150, 110, 100, 50]);
-    expect(95 + liveS + l10S + l11S + l12S + l13S + l14S + lwS).toBe(771);
-    expect(BENCH_FRAME_CAPACITY).toBeGreaterThanOrEqual(771 * 240);
-    // 773 s at 240 Hz.
-    expect(Math.floor(BENCH_FRAME_CAPACITY / 240)).toBe(773);
+    // LR's caps (SP7b spec §13.4): the refill's 20 s (the teleport and the disc's), the hover's 10 s, the flight's 10 s.
+    const lrS = BENCH_REVEAL.refillMaxS + BENCH_REVEAL.hoverS + BENCH_REVEAL.flyS;
+    expect(BENCH_REVEAL_LEG).toEqual({ name: 'LR', seconds: lrS, speed: 0, headings: [], rdSteps: [] });
+    expect([95 + liveS, l10S, l11S, l12S, l13S, l14S, lwS, lrS]).toEqual([150, 91, 120, 150, 110, 100, 50, 40]);
+    expect(95 + liveS + l10S + l11S + l12S + l13S + l14S + lwS + lrS).toBe(811);
+    expect(BENCH_FRAME_CAPACITY).toBeGreaterThanOrEqual(811 * 240);
+    // 813 s at 240 Hz.
+    expect(Math.floor(BENCH_FRAME_CAPACITY / 240)).toBe(813);
   });
 
   test('the capacity holds 150 s at 240 Hz (36,000 frames): the 95 s script and the live legs at their caps (SP4c spec §8.4)', () => {
@@ -215,6 +236,11 @@ interface Frame {
   cullMs?: number;
   culled?: number;
   walks?: number;
+  revealMs?: number;
+  revealWrites?: number;
+  revealBytes?: number;
+  revealRemeshes?: number;
+  revealStore?: number;
 }
 
 function recordOf(frames: readonly Frame[]): BenchRecord {
@@ -250,6 +276,11 @@ function recordOf(frames: readonly Frame[]): BenchRecord {
     rec.cullMs[i] = f.cullMs ?? 0;
     rec.culled[i] = f.culled ?? 0;
     rec.walks[i] = f.walks ?? 0;
+    rec.revealMs[i] = f.revealMs ?? 0;
+    rec.revealWrites[i] = f.revealWrites ?? 0;
+    rec.revealBytes[i] = f.revealBytes ?? 0;
+    rec.revealRemeshes[i] = f.revealRemeshes ?? 0;
+    rec.revealStore[i] = f.revealStore ?? 0;
   }
   return rec;
 }
@@ -274,7 +305,7 @@ describe('summarizeBench (SP4b spec §8.3)', () => {
     expect(Object.keys(r)).toEqual([
       'route', 'seed', 'profile', 'rd', 'rdClampedTo', 'workers', 'sectionRenderer', 'userAgent', 'renderer', 'vendor', 'multiDraw', 'timerQuery', 'screen', 'dpr',
       'pixelRatio', 'displayIntervalMs', 'load', 'stream', 'legs', 'L5', 'L6', 'live', 'edit', 'persist', 'paste', 'caves', 'xray', 'water',
-      'longFrames', 'structuralFrames',
+      'reveal', 'longFrames', 'structuralFrames',
     ]);
     expect(r.route).toBe('bench=medium');
     expect(r.rdClampedTo).toBeNull();
@@ -291,7 +322,7 @@ describe('summarizeBench (SP4b spec §8.3)', () => {
     expect(Object.keys(r.stream.coordinatorMs)).toEqual(['p95', 'max']);
     expect(Object.keys(r.stream.uploadMs)).toEqual(['p95', 'max']);
     expect(Object.keys(r.stream.drawCalls)).toEqual(['max', 'mean']);
-    expect(Object.keys(r.legs)).toEqual(['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'L9', 'L10', 'L11', 'L12', 'L13', 'L14', 'LW']);
+    expect(Object.keys(r.legs)).toEqual(['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'L9', 'L10', 'L11', 'L12', 'L13', 'L14', 'LW', 'LR']);
     expect(Object.keys(r.legs.L1.frames)).toEqual(['count', 'p50', 'p95', 'p99', 'max', 'over33']);
     expect(r.L5).toEqual({ refillMs: 1234 });
     expect(Object.keys(r.L6)).toEqual(['frames']);
@@ -741,6 +772,9 @@ describe('createBenchRecorder: one frame\'s fields, nothing allocated per frame 
       // The world renderer's walk and filter ms and culled sections of the frame, the culler's last completed walk (SP6b
       // spec §8.5, §12.6).
       cullMs: 0.375, culled: 31, walks: 7,
+      // The reveal manager's step ms, the page's; with no manager and no reveal write, its writes, upload bytes,
+      // remeshes and store read 0 (SP7b spec §13.4).
+      revealMs: 0, revealWrites: 0, revealBytes: 0, revealRemeshes: 0, revealStore: 0,
     });
     src.gpu.draw();
     recorder.frame(HZ240, 1, 0, 0, 0, 4);
@@ -786,6 +820,32 @@ describe('createBenchRecorder: one frame\'s fields, nothing allocated per frame 
     const recorder = createBenchRecorder(rec, sources(), HZ240);
     for (let i = 0; i < 5; i++) recorder.frame(HZ240, 1, 0, 0, 0, 1);
     expect(rec.n).toBe(2);
+  });
+
+  test('the reveal\'s fields (SP7b spec §13.4, LR): the manager\'s step writes and store as they are; its remeshes and the section renderer\'s reveal upload bytes as their increase since the last frame (rulings P53)', () => {
+    const rec = createBenchRecord(8);
+    const src = sources();
+    const reveal = { writesThisFrame: 8, remeshes: 1, storeBytes: 4096 };
+    let uploaded = 48;
+    const counts = src.sections.counts;
+    const recorder = createBenchRecorder(rec, {
+      ...src,
+      sections: { ...src.sections, counts: (out) => { counts(out); out.revealUploadBytes = uploaded; return out; } },
+      reveal,
+    }, HZ240);
+    const fields = (i: number): number[] => [rec.revealWrites[i]!, rec.revealBytes[i]!, rec.revealRemeshes[i]!, rec.revealStore[i]!, rec.revealMs[i]!];
+    recorder.frame(HZ240, 1, 0, 0, 0, 1);
+    expect(fields(0)).toEqual([8, 48, 1, 4096, 0]);
+    // Nothing written or remeshed since: 0 bytes and 0 remeshes; the store held.
+    reveal.writesThisFrame = 0;
+    recorder.frame(HZ240, 1, 0, 0, 0, 1);
+    expect(fields(1)).toEqual([0, 0, 0, 4096, 0]);
+    reveal.writesThisFrame = 3;
+    reveal.remeshes = 3;
+    reveal.storeBytes = 1024;
+    uploaded = 120;
+    recorder.frame(HZ240, 1, 0, 0, 0, 1);
+    expect(fields(2)).toEqual([3, 72, 2, 1024, 0]);
   });
 });
 
@@ -1367,13 +1427,14 @@ function fakeSave(o: { filled?: () => boolean } = {}) {
  */
 async function toL11(
   save: NonNullable<BenchWorld['save']>, paste?: BenchPasteHooks, caves?: BenchCaveHooks, xray?: BenchXrayHooks, capacity?: number, water?: BenchWaterHooks,
+  reveal?: BenchRevealHooks,
 ) {
   const run = driverOf(null, capacity);
   const f = fakeLive();
   f.settle[7] = true;
   f.settle[8] = true;
   f.settle[9] = true;
-  run.driver.bind({ rdMax: 16, heightAt: () => 70, live: f.live, edit: fakeEdit().edit, save, paste, caves, xray, water, ...NO_SCENE });
+  run.driver.bind({ rdMax: 16, heightAt: () => 70, live: f.live, edit: fakeEdit().edit, save, paste, caves, xray, water, reveal, ...NO_SCENE });
   const p: BenchPose = { x: 0.5, y: 80, z: 0.5, yaw: 0, pitch: 0 };
   run.driver.pose(0, p, 12);
   run.driver.pose(95, p, 12);
@@ -3078,18 +3139,19 @@ function fakeCaves(answer: (() => Promise<Awaited<ReturnType<BenchCaveHooks['fin
 const found = (x: number, y: number, z: number) => () => Promise.resolve({ hit: { x, y, z, yaw: 90 }, reason: 'found' });
 
 /**
- * Runs L1-L12 with `caves` (and `xray`, and `water`) bound (L12's hooks answering at once), then L12, L13 (and L14, and
- * LW) at `o.stepS` (0.1 s) steps until the script ends. Returns the published JSON, L13's, L14's and LW's frames (script
- * time, pose, the RD asked for) and the script's end. `clock` follows the script time, for the hooks' logs. With
- * `o.l14Row` (`o.lwRow`), each L14 (LW) frame's row is kept in the record (the fake record is otherwise never advanced),
- * the function filling its timings.
+ * Runs L1-L12 with `caves` (and `xray`, and `water`, and `reveal`) bound (L12's hooks answering at once), then L12, L13
+ * (and L14, LW and LR) at `o.stepS` (0.1 s) steps until the script ends. Returns the published JSON, L13's, L14's, LW's
+ * and LR's frames (script time, pose, the RD asked for) and the script's end. `clock` follows the script time, for the
+ * hooks' logs. With `o.l14Row` (`o.lwRow`, `o.lrRow`), each L14 (LW, LR) frame's row is kept in the record (the fake
+ * record is otherwise never advanced), the function filling its timings.
  */
 async function runL13(
   caves: BenchCaveHooks,
   xray?: (at: () => number) => BenchXrayHooks,
   o: {
     stepS?: number; l14Row?: (rec: BenchRecord, i: number, t: number) => void; water?: (at: () => number) => BenchWaterHooks;
-    lwRow?: (rec: BenchRecord, i: number, t: number) => void;
+    lwRow?: (rec: BenchRecord, i: number, t: number) => void; reveal?: (at: () => number) => BenchRevealHooks;
+    lrRow?: (rec: BenchRecord, i: number, t: number) => void;
   } = {},
 ) {
   const stepS = o.stepS ?? 0.1;
@@ -3097,8 +3159,8 @@ async function runL13(
   const s = fakeSave();
   const stub = stubPaste({ at: () => t });
   // Room for every L14 row `o.l14Row` keeps (82 s at the smallest step).
-  const keep = o.l14Row !== undefined || o.lwRow !== undefined;
-  const { driver, p, published } = await toL11(s.save, stub.hooks, caves, xray?.(() => t), keep ? 4096 : undefined, o.water?.(() => t));
+  const keep = o.l14Row !== undefined || o.lwRow !== undefined || o.lrRow !== undefined;
+  const { driver, p, published } = await toL11(s.save, stub.hooks, caves, xray?.(() => t), keep ? 4096 : undefined, o.water?.(() => t), o.reveal?.(() => t));
   driver.pose(129.05, p, 12);
   await flush();
   const t0 = 129.1;
@@ -3113,6 +3175,7 @@ async function runL13(
   const l13: LegFrame[] = [];
   const l14: LegFrame[] = [];
   const lw: LegFrame[] = [];
+  const lr: LegFrame[] = [];
   let lastL12: BenchPose | null = null;
   let end = Number.NaN;
   for (let i = 0; i < 8000; i++) {
@@ -3140,11 +3203,17 @@ async function runL13(
         o.lwRow(rec, rec.n, t);
         rec.n++;
       }
+    } else if (leg === 16) {
+      lr.push(frame);
+      if (o.lrRow !== undefined) {
+        o.lrRow(rec, rec.n, t);
+        rec.n++;
+      }
     } else lastL12 = { ...p };
     await microtasks();
   }
   driver.done(FIXED);
-  return { result: published[0] as BenchResult, l13, l14, lw, end, lastL12: lastL12! };
+  return { result: published[0] as BenchResult, l13, l14, lw, lr, end, lastL12: lastL12! };
 }
 
 describe('createBenchDriver: the cave leg L13 (SP6a spec §10.6, D29; plan)', () => {
@@ -4120,6 +4189,386 @@ describe('createBenchDriver: the water segment LW (SP7a spec §13.6, D36, Spec c
     expect([sections, reads]).toEqual([0, published]);
   });
 });
+
+// ---------------------------------------------------------------- LR (SP7b spec §13.4, D24)
+
+/**
+ * LR's hooks on a fake page, each call logged with the script time (`at`): the teleport arriving at once (`'ok'`, the
+ * default), resolving false, rejecting or never settling; the disc revealed `settleAfterS` s after the arrival (2 s by
+ * default; null: never); the manager's simulation distance `sim` (6).
+ */
+function fakeReveal(at: () => number, o: { arrive?: 'ok' | 'false' | 'reject' | 'never'; settleAfterS?: number | null; sim?: number } = {}) {
+  const events: Array<{ readonly what: string; readonly t: number }> = [];
+  let arrivedAt = Number.NaN;
+  const hooks: BenchRevealHooks = {
+    teleport(x, z) {
+      events.push({ what: `teleport ${x} ${z}`, t: at() });
+      const a = o.arrive ?? 'ok';
+      if (a === 'never') return new Promise(() => {});
+      if (a === 'reject') return Promise.reject(new Error('NO_LANDING'));
+      if (a === 'false') return Promise.resolve(false);
+      arrivedAt = at();
+      return Promise.resolve(true);
+    },
+    settled() {
+      const d = o.settleAfterS === undefined ? 2 : o.settleAfterS;
+      return d !== null && !Number.isNaN(arrivedAt) && at() - arrivedAt >= d - 1e-9;
+    },
+    simDistance() {
+      events.push({ what: 'sim', t: at() });
+      return o.sim ?? 6;
+    },
+  };
+  return { hooks, events };
+}
+
+/** The reveal pose as an array: x, y, z, yaw, pitch. */
+const lrPose = (): number[] => [BENCH_REVEAL_POSE.x, BENCH_REVEAL_POSE.y, BENCH_REVEAL_POSE.z, BENCH_REVEAL_POSE.yaw, BENCH_REVEAL_POSE.pitch];
+
+/** A section renderer of `kind` as the page makes it (the contract's `make`). */
+const sectionRendererOf = (kind: SectionRendererKind) =>
+  createSectionRenderer(kind, createMaterialSystem({ variant: kind, ao: true, smoothLight: true }, createFlatColorArray()));
+
+describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec correction 2; plan)', () => {
+  test('LR\'s constants: the refill\'s 20 s cap, a 10 s hover and a 10 s flight west at 96 blocks/s; the reveal pose and the heading as literals; L0-L6, the timed script\'s 95 s and L5\'s refill window unchanged; LR after LW, its frames leg 16 (`WATER_LEG + 1`)', () => {
+    expect(BENCH_REVEAL).toEqual({ refillMaxS: 20, hoverS: 10, flyS: 10, flySpeed: 96, heading: 270 });
+    expect(BENCH_REVEAL_LEG).toEqual({ name: 'LR', seconds: 40, speed: 0, headings: [], rdSteps: [] });
+    // waterfall1's (x, z), 285 blocks up, facing the three falls' centroid.
+    expect(BENCH_REVEAL_POSE).toEqual({ x: -652.5, y: 285, z: -88.5, yaw: 165, pitch: -68 });
+    expect(BENCH_LEGS.map((l) => l.name)).toEqual(['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6']);
+    expect(BENCH_SECONDS).toBe(95);
+    expect(BENCH_REFILL).toEqual({ leg: 5, fromS: 70, toS: 80, rd: 12 });
+    // The record's leg index: L0-L6 0-6, L7-L9 7-9, L10-L14 10-14, LW 15, LR 16.
+    const r = summarizeBench(recordOf([{ leg: 15 }, { leg: 16 }, { leg: 16 }]), FIXED);
+    expect(Object.keys(r.legs).slice(-2)).toEqual(['LW', 'LR']);
+    expect([r.legs.LW.frames.count, r.legs.LR.frames.count]).toEqual([1, 2]);
+  });
+
+  test('the reveal pose at seed \'42\' (the default profile, after D): three water spring columns, each listing its own fall from its outlet (174, 102, 120) down to the lake at 88, inside the pose column\'s simulation disc at its default 6 and outside every L0-L6 and LW column\'s; L9-L14 lie 20,000 blocks east', async () => {
+    const { view } = await genRegion({ seed: BENCH_SEED, params: resolveProfile(BENCH_PROFILE), cx0: -42, cz0: -3, w: 6, h: 3, upTo: 'D', order: 'spiral', threads: 1 });
+    const pcx = Math.floor(BENCH_REVEAL_POSE.x / 16);
+    const pcz = Math.floor(BENCH_REVEAL_POSE.z / 16);
+    expect([pcx, pcz]).toEqual([-41, -6]);
+    const inSim = (ax: number, az: number, bx: number, bz: number): boolean => (ax - bx) ** 2 + (az - bz) ** 2 <= 6.5 * 6.5;
+    // The camera's columns before LR: L0-L6 from the spawn (where the page places the camera), LW's coast pose.
+    const spawn = findSpawn(createGenContext(seedFromInput(BENCH_SEED), resolveProfile(BENCH_PROFILE)));
+    const earlier: Array<[number, number]> = [];
+    const q = pose();
+    for (let t = 0; t <= BENCH_SECONDS; t += 0.25) {
+      benchPose(t, { x: spawn.x + 0.5, z: spawn.z + 0.5 }, q);
+      earlier.push([Math.floor(q.x / 16), Math.floor(q.z / 16)]);
+    }
+    earlier.push([Math.floor(BENCH_WATER_POSE.x / 16), Math.floor(BENCH_WATER_POSE.z / 16)]);
+    // Each table entry of the region as [x, y, z, hop] under its spring column's `cx,cz`.
+    const falls = new Map<string, Array<[number, number, number, number]>>();
+    for (let cz = -3; cz < 0; cz++) {
+      for (let cx = -42; cx < -36; cx++) {
+        const t = view.store.final(cx, cz)!.revealTable();
+        if (t === null) continue;
+        for (const e of t.subarray(3)) {
+          const i = revealEntryIndex(e);
+          const off = revealEntryOffset(e);
+          const key = `${cx + (off % 3) - 1},${cz + Math.floor(off / 3) - 1}`;
+          if (!falls.has(key)) falls.set(key, []);
+          falls.get(key)!.push([16 * cx + (i & 15), (i >> 8) + MIN_Y, 16 * cz + ((i >> 4) & 15), revealEntryHop(e)]);
+        }
+      }
+    }
+    for (const [cx, cz, outlet] of [[-42, -1, 174], [-41, -1, 102], [-37, -3, 120]] as const) {
+      // The spring column's fall: water, from its outlet at hop 1 (in the spring column) down to the lake at y 88.
+      const fall = falls.get(`${cx},${cz}`) ?? [];
+      expect(fall.length, `${cx},${cz}`).toBeGreaterThan(0);
+      const first = fall.find((v) => v[3] === 1)!;
+      expect([Math.floor(first[0] / 16), first[1], Math.floor(first[2] / 16)], `${cx},${cz}`).toEqual([cx, outlet, cz]);
+      const ys = fall.map((v) => v[1]);
+      expect([Math.max(...ys), Math.min(...ys)], `${cx},${cz}`).toEqual([outlet, 88]);
+      for (const [x, y, z] of fall) expect(fluidType(view.fluid(x, y, z)), `${cx},${cz}: ${x},${y},${z}`).toBe(FLUID_WATER);
+      expect(inSim(cx, cz, pcx, pcz), `${cx},${cz} in the pose's disc`).toBe(true);
+      expect(earlier.filter(([ex, ez]) => inSim(cx, cz, ex, ez)), `${cx},${cz} seen before LR`).toEqual([]);
+      // L9 teleports 20,000 blocks east of L6's end; L10-L14 stay within L13's 512-block find and 258-block route.
+      expect(16 * cx).toBeLessThan(spawn.x + 400 + BENCH_LIVE.teleportEast - 2000);
+    }
+  }, 120_000);
+
+  test('LR follows LW at RD 12: the teleport to the reveal pose\'s column at the frame LW ends at, the camera left there until it arrives, then the reveal pose until the disc is revealed; 10 s hovering there; 10 s flying west at 96 blocks/s at the pose\'s y and pitch, the yaw 270; its frames are LR\'s', async () => {
+    let w: ReturnType<typeof fakeReveal> | null = null;
+    const run = await runL13(fakeCaves(found(20010, 41, 0)).hooks, (at) => fakeXray(at).hooks, {
+      water: (at) => fakeWater(at).hooks, reveal: (at) => (w = fakeReveal(at)).hooks,
+    });
+    const f = w!;
+    expect(run.result.water.timedOut).toEqual([]);
+    expect(run.lr.length).toBeGreaterThan(0);
+    const t0 = run.lr[0]!.t;
+    // LR starts at the frame LW ends at (LW's last frame is the one before), where LW left the camera (under water).
+    const lastLw = run.lw[run.lw.length - 1]!;
+    expect(t0).toBeCloseTo(lastLw.t + 0.1, 6);
+    expect([run.lr[0]!.x, run.lr[0]!.y, run.lr[0]!.z]).toEqual([lastLw.x, lastLw.y, lastLw.z]);
+    expect(f.events).toEqual([{ what: 'sim', t: t0 }, { what: `teleport ${BENCH_REVEAL_POSE.x} ${BENCH_REVEAL_POSE.z}`, t: t0 }]);
+    expect(run.lr.every((q) => q.rd === 12)).toBe(true);
+    // Arrived (its promise settles before the next frame): the reveal pose from the next frame; the disc revealed 2 s
+    // after the arrival, where the hover starts; the flight 10 s later, for 10 s.
+    const tHover = firstAt(run.lr, t0 + 2).t;
+    const tFly = firstAt(run.lr, tHover + BENCH_REVEAL.hoverS).t;
+    for (const q of run.lr.filter((q) => q.t > t0 && q.t < tFly)) expect([q.x, q.y, q.z, q.yaw, q.pitch], `${q.t}`).toEqual(lrPose());
+    const fly = run.lr.filter((q) => q.t >= tFly);
+    expect(fly.length).toBeGreaterThan(95);
+    for (const q of fly) {
+      expect(q.x, `${q.t}`).toBeCloseTo(BENCH_REVEAL_POSE.x - 96 * (q.t - tFly), 6);
+      expect([q.y, q.z, q.yaw, q.pitch], `${q.t}`).toEqual([BENCH_REVEAL_POSE.y, BENCH_REVEAL_POSE.z, 270, BENCH_REVEAL_POSE.pitch]);
+    }
+    expect(run.end).toBeCloseTo(tFly + BENCH_REVEAL.flyS, 6);
+    // What the driver hands `summarizeBench` (no rows kept here, so the frame figures are empty).
+    const r = run.result.reveal;
+    expect(r.refillMs).toBeCloseTo((tHover - t0) * 1000, 6);
+    expect([r.timedOut, r.teleportError, r.simDistance, r.heading]).toEqual([[], null, 6, 270]);
+    expect(r.pose).toEqual(BENCH_REVEAL_POSE);
+  });
+
+  test('LR\'s figures read their own rows: the hover\'s and the flight\'s frames, the refill\'s left out', async () => {
+    const run = await runL13(fakeCaves(found(20010, 41, 0)).hooks, (at) => fakeXray(at).hooks, {
+      water: (at) => fakeWater(at).hooks,
+      reveal: (at) => fakeReveal(at, { sim: 12 }).hooks,
+      lrRow: (rec, i, t) => {
+        rec.snappedMs[i] = HZ240;
+        rec.rawMs[i] = HZ240;
+        rec.playerMs[i] = 1;
+        rec.revealMs[i] = 0.25;
+        rec.revealWrites[i] = 4;
+        rec.revealStore[i] = 2048;
+        rec.tMs[i] = t * 1000;
+        rec.gpuMs[i] = Number.NaN;
+      },
+    });
+    const r = run.result.reveal;
+    expect(r.timedOut).toEqual([]);
+    expect([r.revealP95, r.revealOver33, r.revealMainP95, r.revealWritesPerFrame, r.revealMainKB, r.simDistance]).toEqual([HZ240, 0, 1.25, { max: 4, mean: 4 }, 2, 12]);
+    expect(run.result.legs.LR.frames.count).toBe(run.lr.length);
+  });
+
+  test('LR ends at its refill\'s cap, `timedOut` [\'refill\'], with no hover and no flight: a teleport that never settles, one that resolves false or fails (its cause kept), a disc never revealed', async () => {
+    const run = async (o: Parameters<typeof fakeReveal>[1]) => {
+      let w: ReturnType<typeof fakeReveal> | null = null;
+      const r = await runL13(fakeCaves(found(20010, 41, 0)).hooks, (at) => fakeXray(at).hooks, { water: (at) => fakeWater(at).hooks, reveal: (at) => (w = fakeReveal(at, o)).hooks });
+      return { ...r, f: w! };
+    };
+    for (const [o, error] of [
+      [{ arrive: 'never' }, null], [{ arrive: 'false' }, 'the teleport did not move the camera'], [{ arrive: 'reject' }, 'Error: NO_LANDING'], [{ settleAfterS: null }, null],
+    ] as const) {
+      const r = await run(o);
+      const t0 = r.lr[0]!.t;
+      expect(r.result.reveal.timedOut, JSON.stringify(o)).toEqual(['refill']);
+      expect(r.result.reveal.teleportError, JSON.stringify(o)).toBe(error);
+      expect(r.end - t0).toBeGreaterThanOrEqual(BENCH_REVEAL.refillMaxS - 1e-9);
+      expect(r.end - t0).toBeLessThan(BENCH_REVEAL.refillMaxS + 0.1 + 1e-9);
+      expect([r.result.reveal.refillMs, r.result.reveal.revealP95]).toEqual([null, null]);
+    }
+    // Arrived but never revealed: held at the reveal pose while it waited.
+    const held = await run({ settleAfterS: null });
+    for (const q of held.lr.slice(1)) expect([q.x, q.y, q.z, q.yaw, q.pitch]).toEqual(lrPose());
+  });
+
+  test('LR runs only after LW: without the reveal hooks the script ends after LW; after LW\'s time-out it does not run', async () => {
+    const without = await runL13(fakeCaves(found(20010, 41, 0)).hooks, (at) => fakeXray(at).hooks, { water: (at) => fakeWater(at).hooks });
+    expect(without.lw.length).toBeGreaterThan(0);
+    expect(without.lr).toEqual([]);
+    expect(without.result.reveal.timedOut).toEqual([]);
+    let w: ReturnType<typeof fakeReveal> | null = null;
+    const lwOut = await runL13(fakeCaves(found(20010, 41, 0)).hooks, (at) => fakeXray(at).hooks, {
+      water: (at) => fakeWater(at, { arrive: 'never' }).hooks, reveal: (at) => (w = fakeReveal(at)).hooks,
+    });
+    expect(lwOut.result.water.timedOut).toEqual(['arrive']);
+    expect([lwOut.lr, w!.events]).toEqual([[], []]);
+  });
+
+  test('the `reveal` block\'s fields and shapes: G1\'s four parts over the hover\'s and the flight\'s frames; the writes per frame and the worst frame\'s upload recorded over them; the remeshes and the store\'s peak over the whole leg; LR\'s frames outside L0-L6\'s stream cells, the live legs\' and LW\'s', () => {
+    const frames: Frame[] = [];
+    // L1, L7 and LW frames, which LR's must not join.
+    for (let i = 0; i < 5; i++) frames.push({ leg: 1, tMs: 10_000 + 100 * i });
+    for (let i = 0; i < 5; i++) frames.push({ leg: 7, tMs: 100_000 + 100 * i });
+    for (let i = 0; i < 5; i++) frames.push({ leg: 15, tMs: 200_000 + 100 * i, revealWrites: 777 });
+    // LR at 1 s a frame from 0 s: the refill [0, 5) (its figures never counted, but its remeshes and store), the hover
+    // [5, 15), the flight [15, 25).
+    for (let i = 0; i < 25; i++) {
+      frames.push({
+        leg: 16, tMs: 1000 * i,
+        snappedMs: i < 5 ? 20 * HZ240 : i === 7 ? 9 * HZ240 : i === 17 ? 5 * HZ240 : HZ240,
+        playerMs: i === 10 ? 2 : 1,
+        revealMs: i === 2 ? 50 : i === 20 ? 3 : i === 10 ? 0.5 : 0.25,
+        geometryMB: i === 3 ? 500 : i === 12 ? 90 : 30,
+        revealWrites: i === 1 ? 999 : i === 6 ? 512 : i === 16 ? 100 : 10,
+        revealBytes: i === 1 ? 99_999 : i === 8 ? 12_288 : 240,
+        revealRemeshes: i === 2 ? 1 : i === 22 ? 2 : 0,
+        revealStore: i === 4 ? 2 * 1024 * 1024 : 100 * 1024,
+      });
+    }
+    const run: BenchRevealRun = { refillMs: 5000, hover: { tS0: 5, tS1: 15 }, fly: { tS0: 15, tS1: 25 }, simDistance: 6, timedOut: [], teleportError: null };
+    const all = summarizeBench(recordOf(frames), FIXED, null, undefined, undefined, undefined, undefined, undefined, undefined, run);
+    const r = all.reveal;
+    expect(Object.keys(r)).toEqual([
+      'pose', 'heading', 'simDistance', 'refillMs', 'revealP95', 'revealOver33', 'revealMainP95', 'revealGpuMB', 'revealWritesPerFrame', 'revealUploadKB',
+      'revealRemeshes', 'revealMainKB', 'timedOut', 'teleportError',
+    ]);
+    expect([r.pose, r.heading, r.simDistance, r.refillMs]).toEqual([BENCH_REVEAL_POSE, 270, 6, 5000]);
+    // The 20 measured frames (nearest rank: p95 the 19th smallest): one over 33 ms (9 × 4.17 = 37.5), the 20.8 ms frame
+    // the p95.
+    expect([r.revealP95, r.revealOver33]).toEqual([5 * HZ240, 1]);
+    // Each frame's manager step plus its input, walk step and aim: 18 × 1.25, 2.5 and 4 (the refill's 50 ms left out).
+    expect(r.revealMainP95).toBe(2.5);
+    // The GPU estimate's peak over the measured frames (90 + 10 + 15.8; the refill's 500 left out).
+    expect(r.revealGpuMB).toBeCloseTo(115.8, 9);
+    expect(r.revealWritesPerFrame).toEqual({ max: 512, mean: (18 * 10 + 512 + 100) / 20 });
+    expect(r.revealUploadKB).toBe(12);
+    // Over the whole leg, its refill included: three remeshes, the store's 2 MiB peak.
+    expect([r.revealRemeshes, r.revealMainKB]).toEqual([3, 2048]);
+    expect([r.timedOut, r.teleportError]).toEqual([[], null]);
+    expect([all.stream.frames.count, all.live.frames.count, all.legs.LW.frames.count, all.legs.LR.frames.count]).toEqual([5, 5, 5, 25]);
+    const json = JSON.stringify(r);
+    expect(json).not.toContain('NaN');
+    expect(JSON.parse(json)).toEqual(r);
+    // No LR: every figure empty, the pose and heading kept.
+    expect(summarizeBench(recordOf([{ leg: 1 }]), FIXED).reveal).toEqual({
+      pose: BENCH_REVEAL_POSE, heading: 270, simDistance: null, refillMs: null, revealP95: null, revealOver33: 0, revealMainP95: null, revealGpuMB: null,
+      revealWritesPerFrame: null, revealUploadKB: null, revealRemeshes: 0, revealMainKB: null, timedOut: [], teleportError: null,
+    });
+  });
+
+  test('the page\'s reveal hooks (`benchReveal`): the teleport and its settling as given, the simulation distance read each call; `timedRevealStep` times the manager\'s step into its slot and is the manager for every other member', () => {
+    const calls: string[] = [];
+    let sim = 6;
+    const hooks = benchReveal({
+      live: {
+        teleport: (x, z) => {
+          calls.push(`teleport ${x} ${z}`);
+          return Promise.resolve(true);
+        },
+        settled: () => true,
+      },
+      simDistance: () => sim,
+    });
+    void hooks.teleport(-652.5, -88.5);
+    expect([calls, hooks.settled(), hooks.simDistance()]).toEqual([['teleport -652.5 -88.5'], true, 6]);
+    sim = 12;
+    expect(hooks.simDistance()).toBe(12);
+    const m = createRevealManager({ backend: { writeQuads: () => true }, remesh: () => true, simDistance: () => 6, rd: () => 12 });
+    const slot = new Float64Array(1);
+    let clock = 10;
+    const steps: number[] = [];
+    const inner = m.step;
+    m.step = (stepS, x, z) => {
+      steps.push(stepS);
+      clock += 0.75;
+      inner(stepS, x, z);
+    };
+    const timed = timedRevealStep(m, () => clock, slot);
+    timed.step(0.25, 8, 8);
+    timed.step(0.5, 8, 8);
+    expect([steps, slot[0], m.clockS, timed.clockS]).toEqual([[0.25, 0.5], 1.5, 0.75, 0.75]);
+    timed.setLive(true);
+    expect([timed.writesThisFrame, timed.remeshes, timed.storeBytes, timed.active]).toEqual([m.writesThisFrame, 0, 0, 0]);
+  });
+
+  test('`&sim=rd` (bench only): the driver carries it and the page\'s manager then runs at the RD; without it, and on the world route (which never reads it), min(the setting, the RD)', () => {
+    expect(benchSimRd(new URLSearchParams('bench=medium&sim=rd'))).toBe(true);
+    expect(benchSimRd(new URLSearchParams('bench=medium'))).toBe(false);
+    expect(benchSimRd(new URLSearchParams('bench=medium&sim=12'))).toBe(false);
+    const publish = { result() {}, shotReady() {} };
+    expect(createBenchDriver({ shot: null, publish, simRd: true }).simRd).toBe(true);
+    expect(createBenchDriver({ shot: null, publish }).simRd).toBe(false);
+    expect(revealSimDistance({ bench: { simRd: true }, stored: 6, rd: 12 })).toBe(12);
+    expect(revealSimDistance({ bench: { simRd: false }, stored: 6, rd: 12 })).toBe(6);
+    expect(revealSimDistance({ bench: { simRd: false }, stored: 16, rd: 8 })).toBe(8);
+    // The world route: no bench driver, whatever its URL says; its query has no such field.
+    expect(revealSimDistance({ bench: undefined, stored: 6, rd: 12 })).toBe(6);
+    expect('sim' in parseWorldQuery(new URLSearchParams('sim=rd'))).toBe(false);
+  });
+
+  test('the manager\'s counters the bench reads: `storeBytes` follows the staged and drawn records (a swap holds both until it shows; a payload listing nothing holds none), `remeshes` counts the static remeshes the coordinator accepted', () => {
+    const accept = [true];
+    const m = createRevealManager({ backend: { writeQuads: () => true }, remesh: () => accept[0]!, simDistance: () => 6, rd: () => 12 });
+    const fall = (cx: number, cz: number) => revealPayload(cx, cz, [waterRow(5, 19)], revealFall(SELF, 10));
+    m.staged(fall(0, 0));
+    const one = m.storeBytes;
+    // At least each listed quad's quad, show, hide, its six originals and its state (19 × 33 bytes).
+    expect(one).toBeGreaterThanOrEqual(19 * (4 + 2 + 2 + 24 + 1));
+    m.staged(fall(1, 0));
+    expect(m.storeBytes).toBe(2 * one);
+    // Re-staged before it shows: the pending record replaced.
+    m.staged(fall(0, 0));
+    expect(m.storeBytes).toBe(2 * one);
+    m.shown(0, 0);
+    expect(m.storeBytes).toBe(2 * one);
+    // A swap: the drawn record and the pending one, until it shows.
+    m.staged(fall(0, 0));
+    expect(m.storeBytes).toBe(3 * one);
+    m.shown(0, 0);
+    expect(m.storeBytes).toBe(2 * one);
+    m.staged(fakePayload(2, 0, [waterRow(5)]));
+    expect(m.storeBytes).toBe(2 * one);
+    m.removed(1, 0);
+    expect(m.storeBytes).toBe(one);
+    // The fall at (0, 0) revealed to its end: one static remesh, accepted.
+    revealNeighboursOf(m, 0, 0);
+    m.setLive(true);
+    m.step(0.25, 8, 8);
+    expect(m.remeshes).toBe(0);
+    m.step(3, 8, 8);
+    expect([m.remeshes, m.remeshesQueued]).toEqual([1, 0]);
+    m.removed(0, 0);
+    expect(m.storeBytes).toBe(0);
+    // A remesh refused is dropped and not counted (rulings P28).
+    accept[0] = false;
+    m.staged(fall(5, 5));
+    m.shown(5, 5);
+    m.markEdited([colKey(5, 5)]);
+    m.step(0, 88, 88);
+    expect([m.remeshes, m.remeshesQueued]).toEqual([1, 0]);
+    m.clear();
+    expect(m.storeBytes).toBe(0);
+  });
+
+  for (const kind of ['batch', 'mesh'] as const) {
+    test(`the reveal's upload bytes on ${kind === 'batch' ? 'RegionBatch' : 'RegionMesh'} (rulings P53): every update range a reveal write adds, its count × the index array's bytes per element; a write of two runs adds two ranges, and the recorder takes each frame's increase`, () => {
+      const r = sectionRendererOf(kind);
+      r.stage(revealPayload(0, 0, [waterRow(5, 19)], revealFall(SELF, 10)), 1);
+      revealNeighbours(r, 0, 0, ['0,0']);
+      pumpAll(r);
+      expect(r.isRevealed(0, 0)).toBe(true);
+      const counts = createSectionRendererCounts();
+      expect(r.counts(counts).revealUploadBytes).toBe(0);
+      // The column's water object's index array (a BatchedMesh this small holds 16-bit indices, a region mesh 32-bit).
+      const water = regionObjects(r.root).filter((o) => o.geometry.getIndex() !== null && (o.material as Material).transparent);
+      expect(water).toHaveLength(1);
+      const bpe = water[0]!.geometry.getIndex()!.array.BYTES_PER_ELEMENT;
+      expect(bpe).toBe(kind === 'batch' ? 2 : 4);
+      const rec = createBenchRecord(4);
+      const src = sources();
+      const recorder = createBenchRecorder(rec, { ...src, sections: { counts: (out) => r.counts(out), probe: (out) => r.probe(out), culler: { shown: 0 } } }, HZ240);
+      // Quads 0 and 2: two runs, two ranges of 6 indices.
+      expect(r.writeRevealQuads(0, 0, 0, Uint32Array.of(0, 2), 0, 2, null)).toBe(true);
+      expect(r.counts(counts).revealUploadBytes).toBe(2 * 6 * bpe);
+      recorder.frame(HZ240, 1, 0, 0, 0, 1);
+      // Quads 4 and 5: one run, one range of 12; a refused write (a column not shown) adds nothing.
+      expect(r.writeRevealQuads(0, 0, 0, Uint32Array.of(4, 5), 0, 2, null)).toBe(true);
+      expect(r.writeRevealQuads(7, 7, 0, Uint32Array.of(0), 0, 1, null)).toBe(false);
+      recorder.frame(HZ240, 1, 0, 0, 0, 1);
+      recorder.frame(HZ240, 1, 0, 0, 0, 1);
+      expect(Array.from(rec.revealBytes.subarray(0, 3))).toEqual([12 * bpe, 12 * bpe, 0]);
+      expect(r.counts(counts).revealUploadBytes).toBe(24 * bpe);
+      r.dispose();
+    });
+  }
+});
+
+/** Stages and shows an empty payload on every column of (cx, cz)'s 3 × 3 but itself, for the manager's start test. */
+function revealNeighboursOf(m: ReturnType<typeof createRevealManager>, cx: number, cz: number): void {
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dz === 0) continue;
+      m.staged(fakePayload(cx + dx, cz + dz, []));
+      m.shown(cx + dx, cz + dz);
+    }
+  }
+}
 
 describe('benchInterval (the idle frames\' display interval, rulings R5 (a); review M5)', () => {
   test('the median of the idle deltas, or 1000/60 when it is not finite', () => {

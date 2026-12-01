@@ -218,3 +218,63 @@ export function pasteGateOf(p: PasteOf): PasteGate {
     ghostSliceMaxMs: slices.length === 0 ? Number.NaN : Math.max(...slices),
   };
 }
+
+/** The `reveal` block of a bench file (`bench.ts`' RevealFigures, SP7b spec §13.4): the reveal leg LR's. */
+export interface RevealOf {
+  readonly simDistance: number | null;
+  readonly refillMs: number | null;
+  readonly revealP95: number | null;
+  readonly revealOver33: number;
+  readonly revealMainP95: number | null;
+  readonly revealGpuMB: number | null;
+  readonly revealWritesPerFrame: { readonly max: number; readonly mean: number } | null;
+  readonly revealUploadKB: number | null;
+  readonly revealRemeshes: number;
+  readonly revealMainKB: number | null;
+  readonly timedOut: readonly string[];
+  readonly teleportError: string | null;
+}
+
+/** G1's four LR parts (SP7b spec §13.4, D24; gated from Task 29 at G1's bounds 16.7, 0, 6 and 150). */
+export interface RevealGate {
+  readonly revealP95: number;
+  readonly revealOver33: number;
+  readonly revealMainP95: number;
+  readonly revealGpuMB: number;
+}
+
+/** LR's recorded figures (SP7b spec §13.4), never gated. */
+export interface RevealRecorded {
+  readonly simDistance: number | null;
+  readonly refillMs: number | null;
+  readonly revealWritesPerFrame: { readonly max: number; readonly mean: number } | null;
+  readonly revealUploadKB: number | null;
+  readonly revealRemeshes: number;
+  readonly revealMainKB: number | null;
+}
+
+/**
+ * LR's figures from a bench file (SP7b spec §13.4): its `reveal` block parsed; `failures` the reasons it cannot be gated
+ * (no block, as in a file from before SP7b; a refill at its cap or a teleport that failed; a part not measured), [] when
+ * none; `gate` G1's four parts (NaN where missing, which no gate passes, as `pasteGateOf`'s); `recorded` the recorded
+ * figures, null with no block.
+ */
+export function revealFigures(bench: { readonly reveal?: RevealOf }): { readonly failures: string[]; readonly gate: RevealGate; readonly recorded: RevealRecorded | null } {
+  const r = bench.reveal;
+  if (r === undefined) {
+    return { failures: ['no reveal block (LR)'], gate: { revealP95: Number.NaN, revealOver33: Number.NaN, revealMainP95: Number.NaN, revealGpuMB: Number.NaN }, recorded: null };
+  }
+  const failures: string[] = [];
+  if (r.timedOut.length > 0) failures.push(`timedOut ${r.timedOut.join(', ')}`);
+  if (r.teleportError !== null) failures.push(`teleportError ${r.teleportError}`);
+  for (const k of ['revealP95', 'revealMainP95', 'revealGpuMB'] as const) if (r[k] === null) failures.push(`${k} not measured`);
+  const num = (v: number | null): number => v ?? Number.NaN;
+  return {
+    failures,
+    gate: { revealP95: num(r.revealP95), revealOver33: r.revealOver33, revealMainP95: num(r.revealMainP95), revealGpuMB: num(r.revealGpuMB) },
+    recorded: {
+      simDistance: r.simDistance, refillMs: r.refillMs, revealWritesPerFrame: r.revealWritesPerFrame, revealUploadKB: r.revealUploadKB,
+      revealRemeshes: r.revealRemeshes, revealMainKB: r.revealMainKB,
+    },
+  };
+}
