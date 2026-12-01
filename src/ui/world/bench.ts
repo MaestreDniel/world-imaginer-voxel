@@ -48,11 +48,11 @@
  * 2i. then the reveal leg LR (SP7b spec §13.4, D24; `BENCH_REVEAL`), a leg of its own after LW (Spec correction 2), at
  *    RD 12: the teleport to `BENCH_REVEAL_POSE`'s column, the pose held there until the disc is revealed (frames not
  *    counted), then 10 s hovering facing the falls while their reveals run (every fall in view, nearer than the fog's
- *    start) and 10 s flying west at 96 blocks/s high over steep land never visited before; the `reveal` block holds
- *    G1's `revealP95`, `revealOver33`, `revealMainP95` (the frame's main-thread time, as G1's other main parts) and
- *    `revealGpuMB` and, recorded, the manager's step with the frame's input and aim, its writes per frame, its upload
- *    bytes, its static remeshes and its peak store. `&sim=rd` (bench only) sets the manager's simulation distance to
- *    the RD for the whole run (§13.4's worst case, recorded once);
+ *    start) and 10 s flying west-south-west at 96 blocks/s at the stream legs' height and pitch over land never visited;
+ *    the `reveal` block holds G1's `revealP95`, `revealOver33`, `revealMainP95` (the frame's main-thread time, as G1's
+ *    other main parts) and `revealGpuMB` and, recorded, the manager's step with the frame's input and aim, its writes
+ *    per frame, its upload bytes, its static remeshes and its peak store. `&sim=rd` (bench only) sets the manager's
+ *    simulation distance to the RD for the whole run (§13.4's worst case, recorded once);
  * 3. hands the driver the run's fixed figures (`done`); the driver publishes `summarizeBench`'s JSON as
  *    `window.__wiBench.result` (read by `measureChrome.ts --route bench`) and a "Download JSON" button (the Firefox
  *    cells, by hand).
@@ -424,26 +424,32 @@ export const BENCH_WATER_LEG: BenchLeg = {
  * (`BenchRevealHooks.settled`), at most `refillMaxS` s from LR's start (frames not counted; a teleport that never
  * arrives or a disc never revealed is named in the `reveal` block's `timedOut` as `'refill'` and ends the script, as
  * LW's arrival does); then `hoverS` s at the reveal pose, facing the falls while their reveals run, and `flyS` s from
- * its x and z at `flySpeed` blocks/s on `heading` at `flyY` and `flyPitch` (yaw the heading), over steep land first
- * visited there. The heading (plan): west, the steepest of the cardinal headings not towards L0-L6's columns (the land
- * along it rises from the lake at 87 to 268, trees included, within 2 blocks of the line over the 960 flown), as the
- * scan found it; the flight at y 285, above that land, looking down at it at −68° (the hover's eye sits low, 47 blocks
- * over the lake, so the flight has its own height).
+ * its x and z at `flySpeed` blocks/s on `heading` at `flyY` and `flyPitch` (yaw the heading), over land first visited
+ * there. The heading, height and pitch (plan; rulings R34): west-south-west (230°) at the stream legs' y 150 and pitch
+ * −15, so the flight's terrain is the stream's kind (the land along it 62-109, trees included, within a column of the
+ * line over the 960 flown; its RD 12 discs at most the hover's 2.83 M triangles, at most 0.52 M drawn, the stream's
+ * up to 0.60 M), and another spring column, (−118, 38), outside the pose's simulation disc, enters it within the
+ * flight's first 32 blocks, so a reveal starts inside the flight's measured frames whatever the refill took. The
+ * first pose's flight, west at y 285 and −68° over steep land, drew 1.80 M and missed G1's 150 MB (rulings R34).
  */
-export const BENCH_REVEAL = { refillMaxS: 20, hoverS: 10, flyS: 10, flySpeed: 96, heading: 270, flyY: 285, flyPitch: -68 } as const;
+export const BENCH_REVEAL = { refillMaxS: 20, hoverS: 10, flyS: 10, flySpeed: 96, heading: 230, flyY: 150, flyPitch: -15 } as const;
 
 /**
- * LR's pose (plan; SP7b spec §13.4, rulings P52), at seed '42' in the default profile: found by a scan of the column field
- * after D from `waterfall1`'s (x, z) (an amplified review pose; here only the search's start), of the columns whose
- * simulation disc at its default (6: dx² + dz² ≤ 6.5²) holds at least 2 water spring columns, none of whose linked
- * sets has a member inside the simulation disc of any column L0-L14 or LW pose the camera at; the nearest is
- * waterfall1's own column (−41, −6), with three: (−42, −1), its fall from y 174 to the lake at 88; (−41, −1), from 102;
- * (−37, −3), from 120. The eye at y 134, 47 blocks over the lake, sees every voxel of the three falls in a clear line,
- * 96 blocks away at most (RD 12's fog starts at 112), all of them in the view at yaw 165 and pitch −4 (their
- * bearings 122.5-195.8°, their elevations −34.6 to 27.5°, inside the default 70° field of view on a 16:9 window).
- * `bench.test.ts` pins its springs, the eye's open air, the fog distance and the view on the generated world.
+ * LR's pose (plan; SP7b spec §13.4, rulings P52, R34), at seed '42' in the default profile: found by a scan of the
+ * column field after D and meshing from `waterfall1`'s (x, z) (an amplified review pose; here only the search's
+ * start), of the columns whose simulation disc at its default (6: dx² + dz² ≤ 6.5²) holds at least 2 water spring
+ * columns, none of whose linked sets has a member inside the simulation disc of any column L0-L14 or LW pose the
+ * camera at, and whose terrain at RD 12 is the stream legs' kind (R34): the RD 12 disc's meshes at most 2.9 M
+ * triangles at the hover and along the flight (the stream legs' up to 3.0 M; waterfall1's column, the first pose, 3.9 M
+ * and 4.1 M along its flight), at most 0.6 M drawn. The nearest is column (−122, 32), 1.4 km west-south-west of
+ * waterfall1, with seven such springs; the eye faces three: (−120, 37), (−121, 38) and (−122, 38), each falling from
+ * its outlet at y 89 to the sea at 63. The eye at y 78, 15 blocks over the sea, sees every voxel of the three falls
+ * in a clear line, 96 blocks away at most (RD 12's fog starts at 112), all of them in the view at yaw 165 and pitch −1
+ * (their bearings 149.2-182.6°, their elevations −11.5 to 8.5°, inside the default 70° field of view on a 16:9
+ * window); its disc holds 2.83 M triangles, 0.37 M drawn. `bench.test.ts` pins its springs, the eye's open air, the
+ * fog distance, the view, the flight's first visits and the spring it brings in on the generated world.
  */
-export const BENCH_REVEAL_POSE = { x: -652.5, y: 134, z: -88.5, yaw: 165, pitch: -4 } as const;
+export const BENCH_REVEAL_POSE = { x: -1942.5, y: 78, z: 527.5, yaw: 165, pitch: -1 } as const;
 
 /** LR as a leg (`seconds` its caps: the refill's, the hover's and the flight's); it ends on its own, not on a timeline. */
 export const BENCH_REVEAL_LEG: BenchLeg = {
