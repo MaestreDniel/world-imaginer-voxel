@@ -1316,6 +1316,84 @@ Full, per region (`.out/R5split.json`; the quick per-region figures are Task 23'
 
 No region counts a source under rock (occ sources 0 in every row).
 
+### The bench on SP7b's code (Task 27)
+
+§13.3's rows on 2026-12-01 at 03:55-04:10 (CET), on the branch at a283b00 (lever 30b) with Task 27's bench changes. Every command ran as `flock .superpowers/sdd/heavy.lock systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=512M npm run bench|bench:record`, each right after its own EC check (rulings R6, R29: AC online read 1; 6 then 20 own busy threads, 16 s each, sampled at 5, 10 and 14 s while busy, the P-cores cpu0-11 and the E-cores cpu12-19 apart, stopped by their PIDs), with `free -m` ≥ 6,000 MB available (11,979-12,112 MB). Each run took 147.5-149.2 s inside vitest.
+
+**EC checks**: no cap's signs on any of the three (§1.1, rulings P1, R29: the P-cores never near 0.4-1.2 GHz under 20 threads).
+
+| before | 6 threads, top-6 | 20 threads: P-cores / E-cores |
+|---|---|---|
+| the exempt run (03:55) | 4.10 / 4.10 / 4.10 GHz at 90 / 92 / 92 °C | P 2.39 / 2.40 / 2.40, E 2.18 / 2.20 / 2.20 GHz at 60 / 59 / 60 °C |
+| the record (04:00) | 4.10 / 4.10 / 4.10 GHz at 86 / 89 / 89 °C | P 2.40 / 2.40 / 2.39, E 2.20 / 2.20 / 2.20 GHz at 59 / 58 / 58 °C |
+| the gated run (04:04) | 4.10 / 4.10 / 4.10 GHz at 86 / 88 / 89 °C | P 2.39 / 2.39 / 2.39, E 2.20 / 2.20 / 2.20 GHz at 58 / 58 / 58 °C |
+
+The 20 threads ran at PL1 from the start (the goldens check and the previous bench had just spent the package's PL2 budget), P 2.36-2.40 GHz at 58-60 °C: rulings R29's healthy P ≥ about 2.2 GHz. The 6-thread package read 86-92 °C (Task 3: 67-71 °C) at the full 4.10 GHz; `package_throttle_count` rose during the checks and the runs (6,714 before the first check, 8,083 after the last): thermal limits under load, not the EC cap.
+
+**Lever 30b first** (rulings R31). Task 27's first run (2026-12-01 03:07, the EC check healthy) read `reveal.frame` p50 1.200 / p99 1.366 ms against the 0.25 ms gate: the one arrival step wrote all 32,000 due quads. Task 30's lever 30b (a283b00) caps the manager's walks at 512 quads a frame, the columns nearest the camera's first, each quad whole; the synthetic worst case is unchanged (32 revealing spring columns, 1,000 listed quads each, all 32,000 changing state in the timed step), and its untimed setup now also steps 0 s until the walks are no longer behind, so every hop-0 cap is written before the timed step. With the cap the step writes 512 of the 32,000 due: `reveal.frame` p50 0.016-0.017 / p99 0.019-0.020 ms over the three runs, inside the gate with 12× headroom. Levers 30a and 30c were not needed for it (rulings P47: 30a cannot move this bench).
+
+**1. The exempt run** (`BENCH_EXEMPT=decorate.column,mesh.section,mesh.xray npm run bench`, against Task 3's record): every gate passed, exit 0. Against Task 3's ratios the rows moved between −4.3 % (`column.sample`) and +2.0 % (`terrain.real`); `decorate.column` +0.8 %, `mesh.section` −3.0 %, `mesh.xray` −0.3 % (the three exempted rows, all inside +30 % anyway); kill criterion 0.85. Its absolutes: P1 column p50 0.339 / p99 0.483 ms; `terrain.real` 10.274 / 17.006 (run 1 of the previous attempt read p99 20.722, a one-off spike); `aquifer.column` 0.299 / 1.046; `terrain.islands` 11.164 / 18.191; `light.column` 3.161 / 4.780; `light.column.lava` 3.511 / 4.028; `mesh.section` 0.331 / 0.900; `reveal.frame` p99 0.019; `relight.edit` p99 0.482; `persist.flush` p99 0.791; `paste.max` p99 147.483; `paste.maxLit` p99 242.862; `slice.caves128` 241.348; `slice.biome3d128` 235.550.
+
+**2. The record** (`npm run bench:record`): no absolute gate failed, so it wrote `test/baselines.json`: `date` 2026-11-28 → 2026-12-01, `killRatio` 0.846 → 0.853, and the 47 kernels, the two new `BENCH_ROWS` (`reveal.table` after `decorate.column`, `reveal.frame` after `mesh.section`) among them; `machine` and `node` unchanged. The rows moved between −8.5 % (`column.point`) and +6.6 % (`density.cornerInlined`) on Task 3's ratios. The SP7b rows:
+- `decorate.column` p50 1.221 / p99 1.652 ms (master's target 3 / 8 ms), ratio 1,911,994.478 (Task 3: 1,813,490.653, +5.4 %): its rise by design is declared here (the two-phase settle and the arrival BFS, run inside D), small on this sample because 9 of its 292 columns hold a spring in their window (two phases) and 2 list reveal entries (64 in all).
+- `reveal.table` p50 0.071 / p99 0.166 ms, ratio 110,127.433: `arrivalTable` alone on settle window 0's spring column (118, −176), 1 spring, 59 spring-flow voxels, 59 entries, 65 states; recorded, no gate.
+- `mesh.section` p50 0.333 / p99 0.906 ms (gate 1.0 / 2.5) with L1, L2 and the static path, on its unchanged sample (1,853 sections); the revealing path beside it, `mesh.section.reveal` (a log line, not a row), p50 0.329 / p99 0.700 ms (6 keyed sections, 225 listed quads). Not tight, so rulings R25's strip-gate narrowing is not needed (rulings R31 item (4)).
+- `reveal.frame` p50 0.017 / p99 0.019 ms (gate 0.25 ms p95, gated through p99), ratio 26,845.311.
+
+**3. The gated run** (`npm run bench`, against the new record): every gate passed, exit 0. Against the record the rows moved between −9.7 % (`column.sample`) and +3.6 % (`terrain.caves.warm`); against Task 3's ratios between −11.3 % (`column.point`) and +1.3 % (`map.tile.b256.relief`), so every row also sits inside +30 % of Task 3's baselines. Kill criterion 0.85. Its absolutes (reading against gate): P1 column p50 0.340 / p99 0.471 ms (0.7 / 1.2); `terrain.real` 10.011 / 15.597 (13 / 20); `aquifer.column` 0.296 / 1.104 (1.0 / 2.5); `slice.vertical128` p50 115.415 (300); `slice.partWorst` 63.936 (250); `session.commitMaxTree` 3.290 (4); `terrain.islands` 11.351 / 18.455 (14.5 / 26.5); `light.column` 3.161 / 4.796 and `light.column.lava` 3.552 / 4.141 (4 / 8); `decorate.column` 1.159 / 1.606 (recorded against 3 / 8); `reveal.table` 0.065 / 0.157 (recorded); `mesh.section` 0.333 / 0.891 (1.0 / 2.5); `mesh.section.reveal` 0.326 / 0.698 (logged); `reveal.frame` p99 0.020 (0.25); `relight.edit` p99 0.491 (3); `persist.flush` p99 0.806 (2); `paste.max` p99 142.522 (800); `paste.maxLit` p99 240.028 (1,600); `slice.caves128` 245.997 (300); `slice.biome3d128` 231.992 (300).
+
+Every row's ratio (`calibration.fmix32` = 1; the gate is +30 % over the recorded ratio):
+
+| row | ratio Task 3 (2026-11-28) | exempt run | vs Task 3 | recorded 2026-12-01 | vs Task 3 | gated run vs the record |
+|---|---|---|---|---|---|---|
+| `calibration.fmix32` | 1 | 1.0 | +0.0 % | 1 | +0.0 % | +0.0 % |
+| `lattice3.slice` | 35.034 | 34.975 | −0.2 % | 34.513 | −1.5 % | +0.7 % |
+| `perm512.slice` | 43.114 | 42.589 | −1.2 % | 42.533 | −1.3 % | +0.9 % |
+| `lattice3.random` | 35.634 | 35.608 | −0.1 % | 35.244 | −1.1 % | +1.2 % |
+| `perm512.random` | 42.14 | 41.906 | −0.6 % | 41.651 | −1.2 % | +0.8 % |
+| `normal.z2.climateC` | 499.797 | 499.438 | −0.1 % | 492.678 | −1.4 % | +0.1 % |
+| `normal.z3.density3d` | 347.296 | 342.715 | −1.3 % | 336.778 | −3.0 % | +0.6 % |
+| `spline.offset` | 70.255 | 70.486 | +0.3 % | 69.578 | −1.0 % | +0.9 % |
+| `spline.mix3` | 136.447 | 136.382 | −0.0 % | 134.811 | −1.2 % | +1.2 % |
+| `detErf` | 4.897 | 4.902 | +0.1 % | 4.807 | −1.8 % | +2.1 % |
+| `stageHashes.genKey` | 834255.368 | 829447.409 | −0.6 % | 821317.287 | −1.6 % | +0.9 % |
+| `column.point` | 27041.911 | 26261.677 | −2.9 % | 24756.704 | −8.5 % | −3.1 % |
+| `column.sample` | 557035.618 | 533177.325 | −4.3 % | 590519.003 | +6.0 % | −9.7 % |
+| `map.tile.b64.biome` | 497330479.574 | 491089191.115 | −1.3 % | 498429803.814 | +0.2 % | −1.1 % |
+| `map.tile.b16.relief` | 483087382.928 | 479143967.136 | −0.8 % | 485602667.448 | +0.5 % | −1.7 % |
+| `worker.configure` | 5732699.478 | 5672021.777 | −1.1 % | 5670830.453 | −1.1 % | −0.3 % |
+| `map.tile.b256.biome` | 80451749.862 | 77242438.69 | −4.0 % | 79452063.703 | −1.2 % | +0.2 % |
+| `map.tile.b256.relief` | 81477715.882 | 80676331.755 | −1.0 % | 83181491.348 | +2.1 % | −0.8 % |
+| `store.alloc` | 246.321 | 244.212 | −0.9 % | 241.647 | −1.9 % | +1.4 % |
+| `density.corner` | 3620.003 | 3499.889 | −3.3 % | 3692.883 | +2.0 % | −5.5 % |
+| `density.cornerInlined` | 1290.303 | 1272.295 | −1.4 % | 1375.504 | +6.6 % | −7.0 % |
+| `terrain.real` | 15812462.45 | 16127330.918 | +2.0 % | 15525581.718 | −1.8 % | +1.3 % |
+| `aquifer.column` | 476210.258 | 468617.247 | −1.6 % | 480330.946 | +0.9 % | −3.3 % |
+| `caveBiome.column` | 414362.571 | 403295.08 | −2.7 % | 417573.63 | +0.8 % | −2.2 % |
+| `surface.column` | 2258953.416 | 2283208.246 | +1.1 % | 2195137.92 | −2.8 % | +0.6 % |
+| `slice.vertical128` | 182804783.056 | 182100600.866 | −0.4 % | 181796701.44 | −0.6 % | −0.4 % |
+| `slice.horizontal128` | 1508062422.164 | 1498718477.435 | −0.6 % | 1521493986.93 | +0.9 % | −1.4 % |
+| `slice.partWorst` | 103675702.293 | 101601969.381 | −2.0 % | 100237844.268 | −3.3 % | +0.1 % |
+| `session.commitMaxTree` | 5248669.057 | 5168442.527 | −1.5 % | 5154090.697 | −1.8 % | +0.1 % |
+| `terrain.islands` | 17681022.681 | 17523647.06 | −0.9 % | 17425296.807 | −1.4 % | +2.2 % |
+| `light.column` | 4922556.795 | 4962871.532 | +0.8 % | 4966815.536 | +0.9 % | −0.2 % |
+| `light.column.lava` | 5599962.821 | 5510802.665 | −1.6 % | 5594128.389 | −0.1 % | −0.4 % |
+| `decorate.column` | 1813490.653 | 1827778.009 | +0.8 % | 1911994.478 | +5.4 % | −4.9 % |
+| `reveal.table` | (new) | 102356.033 | — | 110127.433 | — | −7.7 % |
+| `mesh.section` | 536186.503 | 520111.932 | −3.0 % | 519130.246 | −3.2 % | +0.7 % |
+| `reveal.frame` | (new) | 25427.698 | — | 26845.311 | — | −2.5 % |
+| `relight.edit` | 37406.522 | 37755.903 | +0.9 % | 37829.597 | +1.1 % | −1.8 % |
+| `persist.flush` | 1155963.389 | 1147767.192 | −0.7 % | 1140643.671 | −1.3 % | +0.9 % |
+| `paste.max` | 226677852.619 | 224377171.023 | −1.0 % | 240745557.395 | +6.2 % | −9.4 % |
+| `paste.maxLit` | 376034216.152 | 373808045.895 | −0.6 % | 394700282.55 | +5.0 % | −6.2 % |
+| `terrain.caves.warm` | 14813991.723 | 14617551.34 | −1.3 % | 14335274.37 | −3.2 % | +3.6 % |
+| `carver.paths` | 39711.411 | 38590.491 | −2.8 % | 38866.109 | −2.1 % | −0.6 % |
+| `mesh.xray` | 118663.876 | 118277.788 | −0.3 % | 118001.056 | −0.6 % | +0.7 % |
+| `slice.caves128` | 393730686.531 | 378903782.248 | −3.8 % | 379552312.632 | −3.6 % | +1.7 % |
+| `slice.biome3d128` | 379840385.99 | 369873195.269 | −2.6 % | 363422150.013 | −4.3 % | +0.2 % |
+| `cull.walk.rd12` | 555910.847 | 544352.202 | −2.1 % | 546693.331 | −1.7 % | −0.6 % |
+| `cull.walk.rd16` | 1002713.052 | 1002152.054 | −0.1 % | 993573.795 | −0.9 % | +1.7 % |
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)
@@ -1325,3 +1403,4 @@ No region counts a source under rock (occ sources 0 in every row).
 - 2026-11-29 — SP7b Task 13: F4 arrivalMismatch, standingAnimated, finalBytes, isolated, springMisses, springFalseHits, truncatedColumns max 0, activeFrom 'SP7b' (new parts, gated from this commit; spec §13.1, D23); measured 0 each per group on quick (default 6 regions, presets 3, biomes 3; 3,553 listed voxels); recorded tableBytesMax 900, tableColumnsShare 0.0225 (presets) / 0.0055 (biomes) / 0 (default), crossColumnMeets 47 / 0 / 0, lavaRevealMaxS 78 s / 99 s / 0.
 - 2026-11-29 — SP7b Task 15: F4 endFaces and capOverlap max 0, activeFrom 'SP7b' (new parts; spec §13.1, §4.2, D9, D30); measured 0 and 0 on R1's spring window (settle window 0, the coast S(19, −30), its 36 interior columns meshed with no offset done) on fast and quick, the same window on every tier (full meshes it too), R1 0 / 0; recorded revealQuadRatio 1.0504 pooled over the 2 columns that list quads (worst column 1.1035), capsPerVoxel 1.328 (85 caps over 64 listed voxels), cutoutKept 0 (worst column 0: the window holds no cutout block).
 - 2026-11-30 — SP7b Task 25: R5.waterQuadsPerFace activeFrom 'SP7c' → 'SP7b' (TIGHTEN of when), max 0.1 → 0.30 and tiers all → [quick, full] (LOOSENs approved in advance by the user's Point 2 (a), "Ok a todo": the bound is the larger of quick's and full's checkpoint readings rounded up to the next 0.05; fast recorded); measured fast 0.4516, quick 0.2643, full 0.2880 after L1, L2 and M4; the 0.1 aim and the renderer lever go to SP11 (spec §17).
+- 2026-12-01 — SP7b Task 27: bench gate reveal.frame ≤ 0.25 ms p95 (gated through p99; a new gate, a TIGHTEN approved with the spec, §13.3), met after Task 30's lever 30b (the walks' 512 quads a frame, a283b00; rulings R31): p99 0.019 ms recorded, 0.020 gated (1.366 before the lever); reveal.table and decorate.column recorded (reveal.table p50 0.071 / p99 0.166 ms, ratio 110,127.433; decorate.column p50 1.221 / p99 1.652 ms against master's 3 / 8 ms, ratio 1,911,994.478, +5.4 % on Task 3's; decorate.column's rise by design: the two-phase settle and the BFS); mesh.section p50 0.333 / p99 0.906 ms with L1 and L2 (gate 1.0 / 2.5; mesh.section.reveal 0.329 / 0.700 logged); the second record of test/baselines.json (two new BENCH_ROWS; killRatio 0.846 → 0.853).

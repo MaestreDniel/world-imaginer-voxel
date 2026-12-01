@@ -5,7 +5,7 @@ import {
   absoluteGateFailures, AQUIFER_P50_MAX_MS, AQUIFER_P99_MAX_MS, BENCH_ROWS, benchKernels, CALIBRATION_BESIDE_RUN, CALIBRATION_SPREAD_MAX, calibrationSpread, COLUMN_P50_MAX_MS, COLUMN_P95_MAX_MS,
   D31_LIT_P50_MAX_MS, D31_MAX_P99_MAX_MS, gateFailures, ISLANDS_COLUMNS, ISLANDS_P50_MAX_MS, ISLANDS_P99_MAX_MS, ISLANDS_RUN, KILL_RATIO_MAX,
   LIGHT_P50_MAX_MS, LIGHT_P99_MAX_MS, LIGHT_RUN, MESH_P50_MAX_MS, MESH_P99_MAX_MS, MESH_RUN, measureBracketed, P1_MAX_REGRESSION, parseBenchExempt,
-  PASTE_LIT_P99_MAX_MS, PASTE_LIT_RUN, PASTE_MAX_P99_MAX_MS, PASTE_RUN, PERSIST_FLUSH_P99_MAX_MS, PERSIST_RUN, ratioOf, RELIGHT_P95_MAX_MS, RELIGHT_RUN, ROW_ATTEMPTS_MAX, SESSION_COMMIT_P50_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, SLICE_PART_P50_MAX_MS, SLICE_V128_P50_MAX_MS, TERRAIN_P50_MAX_MS, TERRAIN_P99_MAX_MS,
+  PASTE_LIT_P99_MAX_MS, PASTE_LIT_RUN, PASTE_MAX_P99_MAX_MS, PASTE_RUN, PERSIST_FLUSH_P99_MAX_MS, PERSIST_RUN, ratioOf, RELIGHT_P95_MAX_MS, REVEAL_FRAME_P95_MAX_MS, RELIGHT_RUN, ROW_ATTEMPTS_MAX, SESSION_COMMIT_P50_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, SLICE_PART_P50_MAX_MS, SLICE_V128_P50_MAX_MS, TERRAIN_P50_MAX_MS, TERRAIN_P99_MAX_MS,
   CARVER_PATH_SOURCES, spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL, type Baselines,
 } from '../bench/gates';
 
@@ -31,6 +31,8 @@ test('constants', () => {
   expect([LIGHT_P50_MAX_MS, LIGHT_P99_MAX_MS, MESH_P50_MAX_MS, MESH_P99_MAX_MS]).toEqual([4, 8, 1.0, 2.5]);
   // SP5a §6.2: one edit's relight, p95 ≤ 3 ms (gated through p99).
   expect(RELIGHT_P95_MAX_MS).toBe(3);
+  // SP7b §13.3: the reveal manager's per-frame step over the synthetic worst case, p95 ≤ 0.25 ms (gated through p99).
+  expect(REVEAL_FRAME_P95_MAX_MS).toBe(0.25);
   // SP5b §6.2: one flush's synchronous part, p99 ≤ 2 ms.
   expect(PERSIST_FLUSH_P99_MAX_MS).toBe(2);
   // SP5c §10.3: the maximum paste, solid and relight-heavy, p99 ≤ 800 and 1,600 ms; D31's rule (§10.3, D31): the lit
@@ -42,7 +44,7 @@ test('constants', () => {
 /** Latencies within every absolute gate, at their bounds. */
 const AT_GATES = {
   columnP50: 0.7, columnP95: 1.2, terrainP50: 13, terrainP99: 20, aquiferP50: 1.0, aquiferP99: 2.5, sliceV128P50: 300, slicePartP50: 250, sessionCommitP50: 4, islandsP50: 14.5, islandsP99: 26.5,
-  lightP50: 4, lightP99: 8, lightLavaP50: 4, lightLavaP99: 8, meshP50: 1.0, meshP99: 2.5, relightP95: 3, persistFlushP99: 2, pasteMaxP99: 800, pasteLitP99: 1600, sliceCaves128P50: 300,
+  lightP50: 4, lightP99: 8, lightLavaP50: 4, lightLavaP99: 8, meshP50: 1.0, meshP99: 2.5, revealFrameP95: 0.25, relightP95: 3, persistFlushP99: 2, pasteMaxP99: 800, pasteLitP99: 1600, sliceCaves128P50: 300,
   sliceBiome3d128P50: 300,
 };
 
@@ -175,6 +177,16 @@ test('absolute gate (SP5a §6.2): relight.edit p99 (relightP95, the upper bound 
   expect(absoluteGateFailures({ ...AT_GATES, relightP95: 3.1 })).toEqual(['relight.edit p99 3.100 ms > 3 ms']);
   expect(absoluteGateFailures({ ...AT_GATES, relightP95: 2.9 })).toEqual([]);
   expect(absoluteGateFailures({ ...AT_GATES, meshP99: 3, relightP95: 3.1 })).toEqual(['mesh.section p99 3.000 ms > 2.5 ms', 'relight.edit p99 3.100 ms > 3 ms']);
+});
+
+test('absolute gate (SP7b §13.3): reveal.frame p99 (revealFrameP95, the upper bound of p95) ≤ 0.25 ms, inclusive, after mesh.section and before relight.edit', () => {
+  expect(absoluteGateFailures({ ...AT_GATES, revealFrameP95: 0.26 })).toEqual(['reveal.frame p99 0.260 ms > 0.25 ms']);
+  expect(absoluteGateFailures({ ...AT_GATES, revealFrameP95: 0.24 })).toEqual([]);
+  expect(absoluteGateFailures({ ...AT_GATES, meshP99: 3, revealFrameP95: 0.26, relightP95: 3.1 })).toEqual([
+    'mesh.section p99 3.000 ms > 2.5 ms',
+    'reveal.frame p99 0.260 ms > 0.25 ms',
+    'relight.edit p99 3.100 ms > 3 ms',
+  ]);
 });
 
 test('absolute gate (SP5b §6.2): a `persist.flush` p99 of 2.1 ms fails `absoluteGateFailures`, 1.9 passes; inclusive, after the earlier rows', () => {
@@ -329,19 +341,24 @@ test('parseBenchExempt: a comma-separated list of BENCH_ROWS names, empty when u
   expect(parseBenchExempt([...BENCH_ROWS].reverse().join(','))).toEqual([...BENCH_ROWS].reverse());
 });
 
-test('the bench rows: SP1 to SP2b, the SP3a store row, the SP3b density corner and real T rows, SP3c surface.column, SP3d\'s slice and session rows, SP3e\'s terrain.islands, SP4a\'s light.column and mesh.section, SP5a\'s relight.edit, SP5b\'s persist.flush, SP5c\'s paste.max and paste.maxLit, then SP6a\'s terrain.caves.warm, carver.paths, mesh.xray and slice.caves128, then SP6b\'s slice.biome3d128, cull.walk.rd12 and cull.walk.rd16, with SP6a\'s density.cornerInlined right after density.corner, SP7a\'s aquifer.column right after terrain.real, then SP6b\'s caveBiome.column, and SP7a\'s light.column.lava right after light.column, then decorate.column', () => {
+test('the bench rows: SP1 to SP2b, the SP3a store row, the SP3b density corner and real T rows, SP3c surface.column, SP3d\'s slice and session rows, SP3e\'s terrain.islands, SP4a\'s light.column and mesh.section, SP5a\'s relight.edit, SP5b\'s persist.flush, SP5c\'s paste.max and paste.maxLit, then SP6a\'s terrain.caves.warm, carver.paths, mesh.xray and slice.caves128, then SP6b\'s slice.biome3d128, cull.walk.rd12 and cull.walk.rd16, with SP6a\'s density.cornerInlined right after density.corner, SP7a\'s aquifer.column right after terrain.real, then SP6b\'s caveBiome.column, and SP7a\'s light.column.lava right after light.column, then decorate.column, then SP7b\'s reveal.table right after decorate.column and reveal.frame right after mesh.section (47 rows)', () => {
   expect(BENCH_ROWS).toEqual([
     'calibration.fmix32', 'lattice3.slice', 'perm512.slice', 'lattice3.random', 'perm512.random', 'normal.z2.climateC',
     'normal.z3.density3d', 'spline.offset', 'spline.mix3', 'detErf', 'stageHashes.genKey', 'column.point', 'column.sample',
     'map.tile.b64.biome', 'map.tile.b16.relief', 'worker.configure', 'map.tile.b256.biome', 'map.tile.b256.relief',
     'store.alloc', 'density.corner', 'density.cornerInlined', 'terrain.real', 'aquifer.column', 'caveBiome.column', 'surface.column',
     'slice.vertical128', 'slice.horizontal128', 'slice.partWorst', 'session.commitMaxTree', 'terrain.islands',
-    'light.column', 'light.column.lava', 'decorate.column', 'mesh.section', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
+    'light.column', 'light.column.lava', 'decorate.column', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
     'terrain.caves.warm', 'carver.paths', 'mesh.xray', 'slice.caves128', 'slice.biome3d128', 'cull.walk.rd12', 'cull.walk.rd16',
   ]);
+  expect(BENCH_ROWS).toHaveLength(47);
   // SP7a §13.5 (D14, D32): light.column's lava twin on a region holding generated lava (light.column.lava), measured
-  // right after light.column; then D with its settle (decorate.column) on light.column's region.
-  expect(BENCH_ROWS.slice(-15, -9)).toEqual(['light.column', 'light.column.lava', 'decorate.column', 'mesh.section', 'relight.edit', 'persist.flush']);
+  // right after light.column; then D with its settle (decorate.column) on light.column's region. SP7b §13.3: the
+  // arrival BFS alone (reveal.table) right after decorate.column, the reveal manager's step (reveal.frame) right after
+  // mesh.section, where each is measured.
+  expect(BENCH_ROWS.slice(-17, -9)).toEqual([
+    'light.column', 'light.column.lava', 'decorate.column', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush',
+  ]);
   expect(BENCH_ROWS.slice(BENCH_ROWS.indexOf('density.corner'), BENCH_ROWS.indexOf('density.corner') + 3)).toEqual(['density.corner', 'density.cornerInlined', 'terrain.real']);
   // SP7a §13.5 (D32): T's aquifer step alone, measured right after terrain.real; then SP6b §12.5's (D25) cave-biome step
   // of T alone (the column pass and the picks at T's tagged voxels).

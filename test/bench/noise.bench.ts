@@ -27,6 +27,8 @@ import { buildColumnSample, newColumnSample, type ColumnSample } from '../../src
 import { columnCaveBiomes, newAquiferStepInputs, terrainAquiferDebug, type AquiferStepInputs } from '../../src/gen/pipeline/terrainStage';
 import { decorateStage, decorateStatsInto } from '../../src/gen/pipeline/decorateStage';
 import { aquiferColumn, aquiferOf, createAquiferScratch } from '../../src/gen/fluids/aquifer';
+import { arrivalTable, createRevealOut, createRevealScratch, findSprings } from '../../src/gen/fluids/reveal';
+import { createSettleScratch, settleWindow, type SettleSource } from '../../src/gen/fluids/settle';
 import type { CavePickerInputs } from '../../src/gen/biomes/cavePicker';
 import { paintTile } from '../../src/gen/map/tile';
 import { fillColumnD, fillColumnT } from '../../src/metrics/region';
@@ -35,24 +37,27 @@ import { createDiffStore, type DiffStore } from '../../src/sim/diffStore';
 import type { StateRecord } from '../../src/persist/saves';
 import { flushSyncPart } from '../../src/workers/simHandler';
 import { applyEdits, createEditScratch, type Edit, type EditResult } from '../../src/sim/edits';
-import { FLUID_LAVA, fluidType, NO_FLUID } from '../../src/world/blocks/fluid';
-import { AIR, OPACITY, STONE, TORCH } from '../../src/world/blocks/index';
+import { FLUID_LAVA, fluidType, hasFluid, NO_FLUID } from '../../src/world/blocks/fluid';
+import { isPassable } from '../../src/world/blocks/fluidRules';
+import { AIR, FLUID_MODE, OPACITY, STONE, TORCH } from '../../src/world/blocks/index';
 import { createTaskHandler } from '../../src/workers/taskHandler';
 import { fillColumnL } from '../../src/workers/worldJobs';
 import { MEDIUM } from '../../src/core/params/graphicsPresets';
 import { centreSection, createLightScratch, DEFAULT_LIGHT_TABLES, lightRegion } from '../../src/light/initial';
-import { createMeshScratch, isTrivial } from '../../src/mesh/column';
+import { createMeshScratch, isTrivial, type ColumnMeshPayload } from '../../src/mesh/column';
 import { connectivity15 } from '../../src/mesh/connectivity';
-import { fluidDepths, meshFluid } from '../../src/mesh/fluid';
-import { meshSolid, type MeshOptions } from '../../src/mesh/greedy';
+import { createRevealQuadList, fluidDepths, meshFluid, type RevealSection } from '../../src/mesh/fluid';
+import { DEFAULT_MESH_TABLES, meshSolid, type MeshOptions } from '../../src/mesh/greedy';
 import type { NeighborhoodReader } from '../../src/world/store/api';
-import { copyLightRegion, copyPaddedSection } from '../../src/world/store/padded';
-import { CAVE_KIND, caveKindOf, PART_BUDGET, REQUEST_BUDGET } from '../../src/core/constants';
+import { copyLightRegion, copyPaddedSection, PAD_VOXELS, padIndex } from '../../src/world/store/padded';
+import { CAVE_KIND, caveKindOf, MIN_Y, PART_BUDGET, REQUEST_BUDGET, REVEAL_ALWAYS, REVEAL_HEADER_WORDS, REVEAL_NEVER } from '../../src/core/constants';
+import { revealEntryHop, revealEntryIndex, revealEntryOffset } from '../../src/core/revealEntry';
 import { caveReadersOf, nearestCave, tagColumn } from '../../src/gen/caves/tags';
 import { carverParamsOf, carverPath, type CarverKind } from '../../src/gen/caves/carvers';
 import { carverCacheOf } from '../../src/gen/caves/carverCache';
 import { meshXray } from '../../src/mesh/xray';
 import { newCaveWalk, setColumnConn, startWalk, stepWalk } from '../../src/render/culling/caveCulling';
+import { createRevealManager } from '../../src/render/reveal';
 import { BIOME_SCAN_REGION } from '../../src/metrics/sp6bGoldens';
 import { fillDensityColumn } from '../../src/gen/density/bounds';
 import type { Params } from '../../src/core/params/schema';
@@ -67,6 +72,7 @@ import { genRegion } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
 import { settleWindowAt } from '../harness/windowScans';
 import { PART_WORST_LEAVES, partWorstParams } from '../harness/sliceTrees';
+import { fakePayload } from '../unit/fixtures/payloads';
 import {
   absoluteGateFailures, BENCH_ROWS, benchKernels, CALIBRATION_BESIDE_RUN, CARVER_PATH_SOURCES, D31_LIT_P50_MAX_MS, D31_MAX_P99_MAX_MS, gateFailures,
   ISLANDS_COLUMNS, ISLANDS_RUN, LIGHT_RUN, MESH_RUN, measureBracketed, parseBenchExempt, PASTE_LIT_RUN, PASTE_RUN, PERSIST_RUN, RELIGHT_RUN,
@@ -87,6 +93,7 @@ const MESH_XRAY = meshXray;
 const CAVE_BIOMES = columnCaveBiomes;
 const AQUIFER = aquiferColumn;
 const DECORATE = decorateStage;
+const ARRIVAL = arrivalTable;
 const START_WALK = startWalk;
 const STEP_WALK = stepWalk;
 const BASELINE_PATH = fileURLToPath(new URL('../baselines.json', import.meta.url));
@@ -535,7 +542,9 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and 
   // `settleWindowAt`), their 3 × 3s generated to T on a store of their own. Each call times the reopen and the stage;
   // the store's limbo is drained untimed after it. Each column's visits (`decorateStatsInto`: the settle's pops, the same
   // on every run of it) are logged at p50 / p99 against master's 20k; one probe, one warm-up and one timed call per
-  // column, cyclic. Recorded against master's D ≤ 3 / 8 ms (gated in SP8b), only the ratio gated.
+  // column, cyclic. Recorded against master's D ≤ 3 / 8 ms (gated in SP8b), only the ratio gated. SP7b §13.3: re-measured
+  // with SP7b's D, whose settle runs in two phases where its window holds a spring and whose step 2b runs the arrival
+  // BFS (`arrivalTable`) for a column holding spring flow; each column's springs and reveal entries are logged.
   const decGen = createGenContext(seedFromInput('42'), DEFAULTS);
   const decStore = createStore({ shared: true });
   const settle0 = SETTLE_WINDOWS[0]!;
@@ -555,9 +564,11 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and 
       }
     }
   }
-  const decStats = new Int32Array(3);
+  const decStats = new Int32Array(5);
   const decVisits = new Int32Array(decCols.length);
   const decChanged = new Int32Array(decCols.length);
+  const decSprings = new Int32Array(decCols.length);
+  const decEntries = new Int32Array(decCols.length);
   let dc2 = 0;
   const decorateRun = await measure('decorate.column', 1, () => {
     const k = dc2++ % decCols.length;
@@ -569,11 +580,109 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and 
     decorateStatsInto(decStats);
     decVisits[k] = decStats[0]!;
     decChanged[k] = decStats[2]!;
+    decSprings[k] = decStats[3]!;
+    decEntries[k] = decStats[4]!;
     decStore.drain();
     sink += decStats[0]!;
     return { overriddenDuration: ms };
   }, { ...LIGHT_RUN, iterations: decCols.length }, () => { dc2 = 0; });
   expect(dc2, 'decorate.column: one probe, one warm-up and one timed call per column').toBe(1 + LIGHT_RUN.warmupIterations + decCols.length);
+  // SP7b §13.3: reveal.table — D's step 2b alone, `arrivalTable` (the arrival BFS per spring column, spec §3.2) on the
+  // first settle window's spring column K: the first of the window's 36 interior columns, in (cz, cx) order, whose D
+  // above found spring flow (reveal entries) and whose own column holds a spring. Untimed, on decorate.column's store
+  // (each interior column's 3 × 3 at Proto): the 48 × 48 proto window around K over the nine views' sections, as D's
+  // settle reads it; its seeds, every fluid voxel of the window beside a seed target below or across a face inside the
+  // window (§1.7's test over the whole window: D's in-column and cross-column seeds together), ascending; the springs
+  // among them (`findSprings`); and K's spring flow from the two-phase settle (`settleWindow` with the springs and a flow
+  // sink). Each call times `arrivalTable` alone into an output and scratch reused across calls, as a worker's D reuses
+  // them; its entry count and springs are checked against D's own for K (`decorateStatsInto` above).
+  /** The proto window of the 3 × 3 around `nb`'s column (x, z from 16·(c − 1), 48 wide), as D's settle reads it. */
+  const protoWindowOf = (nb: NeighborhoodReader): SettleSource => {
+    const x0 = 16 * (nb.cx - 1);
+    const z0 = 16 * (nb.cz - 1);
+    const blocks: Array<Uint16Array | number> = [];
+    const fluid: Array<Uint8Array | number> = [];
+    const cave: Array<Uint8Array | number> = [];
+    for (let col = 0; col < 9; col++) {
+      const v = nb.proto((col % 3) - 1, ((col / 3) | 0) - 1);
+      if (v === null) throw new Error(`reveal.table: column (${nb.cx + (col % 3) - 1}, ${nb.cz + ((col / 3) | 0) - 1}) is not at Proto`);
+      for (let sy = 0; sy < 24; sy++) {
+        blocks.push(v.sectionBlocks(sy));
+        fluid.push(v.sectionFluid(sy));
+        cave.push(v.sectionCave(sy));
+      }
+    }
+    const read = (a: ReadonlyArray<ArrayLike<number> | number>, x: number, y: number, z: number): number => {
+      const u = x - x0;
+      const w = z - z0;
+      const yy = y - MIN_Y;
+      const e = a[((w >> 4) * 3 + (u >> 4)) * 24 + (yy >> 4)]!;
+      return typeof e === 'number' ? e : e[((yy & 15) << 8) | ((w & 15) << 4) | (u & 15)]!;
+    };
+    return {
+      x0, z0, x1: x0 + 48, z1: z0 + 48,
+      block: (x, y, z) => read(blocks, x, y, z),
+      fluid: (x, y, z) => read(fluid, x, y, z),
+      cave: (x, y, z) => read(cave, x, y, z),
+    };
+  };
+  /** The window's seeds, packed as `settleWindow` reads them (W = 48), ascending. */
+  const windowSeedsOf = (src: SettleSource): Int32Array => {
+    const target = (x: number, y: number, z: number): boolean =>
+      x >= src.x0 && x < src.x1 && z >= src.z0 && z < src.z1 && y >= MIN_Y && isPassable(src.block(x, y, z)) && src.fluid(x, y, z) === NO_FLUID;
+    const out: number[] = [];
+    for (let y = MIN_Y; y < MIN_Y + 384; y++) {
+      for (let z = src.z0; z < src.z1; z++) {
+        for (let x = src.x0; x < src.x1; x++) {
+          if (src.fluid(x, y, z) === NO_FLUID) continue;
+          if (target(x, y - 1, z) || target(x - 1, y, z) || target(x + 1, y, z) || target(x, y, z - 1) || target(x, y, z + 1)) {
+            out.push(((y - MIN_Y) * 48 + (z - src.z0)) * 48 + (x - src.x0));
+          }
+        }
+      }
+    }
+    return Int32Array.from(out);
+  };
+  let revealK = -1;
+  let revealSrc: SettleSource | null = null;
+  let revealSeeds: Int32Array = new Int32Array(0);
+  let revealSprings: Int32Array = new Int32Array(0);
+  for (let k = litCols.length; k < decCols.length && revealK < 0; k++) {
+    if (decEntries[k] === 0) continue;
+    const [x, z] = decCols[k]!;
+    const src = protoWindowOf(decStore.neighborhood(x, z));
+    const seeds = windowSeedsOf(src);
+    const found = new Int32Array(seeds.length);
+    const springs = found.slice(0, findSprings(src, seeds, seeds.length, found));
+    // A spring of K: its packed key's x and z inside the window's middle column.
+    if (!Array.from(springs).some((key) => (key % 48) >> 4 === 1 && ((key / 48 | 0) % 48) >> 4 === 1)) continue;
+    revealK = k;
+    revealSrc = src;
+    revealSeeds = seeds;
+    revealSprings = springs;
+  }
+  expect(revealK, 'reveal.table: an interior column of settle window 0 holds a spring and spring flow').toBeGreaterThanOrEqual(0);
+  const [rkx, rkz] = decCols[revealK]!;
+  const revealBox = Int32Array.of(16 * rkx, 16 * rkz, 16 * rkx + 16, 16 * rkz + 16);
+  const flowKeyList: number[] = [];
+  const flowTypeList: number[] = [];
+  const settleVisits = settleWindow(revealSrc!, revealSeeds, revealSeeds.length, revealBox, { set: () => {} }, createSettleScratch(), never, FLUID_MODE,
+    revealSprings, revealSprings.length, { flow: (x, y, z, type) => { flowKeyList.push(((y - MIN_Y) * 48 + (z - revealSrc!.z0)) * 48 + (x - revealSrc!.x0)); flowTypeList.push(type); } });
+  expect(settleVisits, 'reveal.table: the two-phase settle converges').toBeGreaterThan(0);
+  const revealFlowKeys = Int32Array.from(flowKeyList);
+  const revealFlowTypes = Uint8Array.from(flowTypeList);
+  const revealOut = createRevealOut();
+  const revealScratch = createRevealScratch();
+  let revealStates = 0;
+  let rtc = 0;
+  const revealTableRun = await measure('reveal.table', 1, () => {
+    revealStates = ARRIVAL(revealSrc!, revealSprings, revealSprings.length, revealBox, revealFlowKeys, revealFlowTypes, revealFlowKeys.length, revealOut, revealScratch);
+    sink += revealOut.count;
+    rtc++;
+  }, LIGHT_RUN, () => { rtc = 0; });
+  expect(rtc, 'reveal.table: one probe, one warm-up and 256 timed calls').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
+  expect(revealOut.truncated, 'reveal.table: K\'s table is not truncated').toBe(false);
+  expect([revealSprings.length, revealOut.count], 'reveal.table: the springs and K\'s entries are D\'s').toEqual([decSprings[revealK], decEntries[revealK]]);
   // The 256 columns lit to L for real (fillColumnL commits them Published), then the non-trivial sections (`isTrivial`)
   // of the 14 × 14 columns whose 3 × 3 is Published, in (cz, cx, sy) order; 1024 of them evenly spread over the list.
   for (const [x, z] of litCols) if (fillColumnL(worldStore, x, z, lightScratch, never) === null) throw new Error(`L of (${x}, ${z}) stopped`);
@@ -635,7 +744,9 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and 
   // column buffers' append): the padded copy, the solid passes, the water depths and the flowing water (SP7a's corner
   // heights, sloped tops, strips and lava's drops), SP6a's X-ray pass (`meshXray`, pass 3, since Task 34: §10.5 keeps
   // the row's gates with pass 3 inside it) and the connectivity, with the Medium preset's AO and smooth light (the page's
-  // jobs); cyclic over the region's 1024 sections and the windows', each section timed once.
+  // jobs); cyclic over the region's 1024 sections and the windows', each section timed once. SP7b §13.3: the static path
+  // (no reveal keys: every offset done) with L1's sloped-top merge and L2's ceiling-full, both inside `meshFluid`; the
+  // sample is unchanged, so its population matches its baseline's.
   const meshScratch = createMeshScratch();
   const meshOptions: MeshOptions = { ao: MEDIUM.ao, smoothLight: MEDIUM.smoothLight };
   let mc = 0;
@@ -653,6 +764,168 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and 
   }, meshSampleRun, () => { mc = 0; quads = 0; });
   expect(mc, 'mesh.section: one probe, one warm-up and one timed call per section of the sample').toBe(1 + MESH_RUN.warmupIterations + meshSections.length);
   expect(quads, 'mesh.section meshes quads').toBeGreaterThan(0);
+  // SP7b §13.3 (plan: a log line, not a row): mesh.section.reveal, the same work on the same sample along the revealing
+  // path, `revealDone` 0 (nothing done): per section the reveal keys of the 3 × 3's tables over the padded box, as
+  // `meshColumnPayload`'s `fillRevealKeys` writes them (`revealKeysOf` below mirrors that private function of
+  // src/mesh/column.ts, kept in step by hand; it feeds this log line only), the D30 mask of the keyed fluid voxels
+  // (`meshSolid`'s `listed`) and `meshFluid` with the keys and the section's quad list; a section no table lists runs
+  // the static path. One untimed pass over the sample, then each section timed once; p50 / p99 logged beside
+  // mesh.section's.
+  const revealKeys = new Uint16Array(PAD_VOXELS);
+  const revealListed = new Uint8Array(PAD_VOXELS);
+  const revealSection: RevealSection = { keys: revealKeys, list: createRevealQuadList() };
+  /** The first entry of table `t` (entries sorted by index from word 3) whose column voxel index is at least `index`. */
+  const firstEntryAt = (t: Uint32Array, index: number): number => {
+    let lo = REVEAL_HEADER_WORDS;
+    let hi = t.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (revealEntryIndex(t[mid]!) < index) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  /** Section `sy`'s reveal keys and D30 mask with nothing done; whether any voxel is keyed. */
+  const revealKeysOf = (nb: NeighborhoodReader, sy: number): boolean => {
+    const y0 = MIN_Y + 16 * sy;
+    const last = (y0 + 16 - MIN_Y) * 256 + 255;
+    let any = false;
+    for (let k = 0; k < 9; k++) {
+      const ndx = (k % 3) - 1;
+      const ndz = ((k / 3) | 0) - 1;
+      const t = nb.final(ndx, ndz)!.revealTable();
+      if (t === null) continue;
+      for (let i = firstEntryAt(t, (y0 - 1 - MIN_Y) * 256); i < t.length; i++) {
+        const e = t[i]!;
+        const index = revealEntryIndex(e);
+        if (index > last) break;
+        const px = (index & 15) + 16 * ndx;
+        const pz = ((index >> 4) & 15) + 16 * ndz;
+        if (px < -1 || px > 16 || pz < -1 || pz > 16) continue;
+        const o = revealEntryOffset(e);
+        if (!any) {
+          revealKeys.fill(REVEAL_ALWAYS);
+          any = true;
+        }
+        revealKeys[padIndex(px, (index >> 8) + MIN_Y - y0, pz)] = (((o % 3) + ndx + 3 * (((o / 3) | 0) + ndz)) << 12) | revealEntryHop(e);
+      }
+    }
+    if (!any) return false;
+    const fluid = meshScratch.padded.fluid;
+    let listed = false;
+    for (let i = 0; i < PAD_VOXELS; i++) {
+      const on = revealKeys[i] !== REVEAL_ALWAYS && hasFluid(fluid[i]!);
+      revealListed[i] = on ? 1 : 0;
+      if (on) listed = true;
+    }
+    return listed;
+  };
+  let keyedSections = 0;
+  let revealListedQuads = 0;
+  const meshRevealSection = (nb: NeighborhoodReader, sy: number): void => {
+    copyPaddedSection(nb, sy, meshScratch.padded);
+    meshScratch.builder.reset();
+    const keyed = revealKeysOf(nb, sy);
+    meshSolid(meshScratch.padded, meshOptions, meshScratch.builder, DEFAULT_MESH_TABLES, keyed ? revealListed : null);
+    fluidDepths(nb, sy, meshScratch.depth);
+    revealSection.list.n = 0;
+    meshFluid(meshScratch.padded, meshScratch.depth, meshScratch.builder, DEFAULT_MESH_TABLES, 0, keyed ? revealSection : null);
+    MESH_XRAY(meshScratch.padded, meshScratch.builder);
+    sink += connectivity15(meshScratch.padded);
+    if (keyed) {
+      keyedSections++;
+      revealListedQuads += revealSection.list.n;
+    }
+  };
+  for (const { nb, sy } of meshSections) meshRevealSection(nb, sy);
+  keyedSections = 0;
+  revealListedQuads = 0;
+  const meshRevealMs: number[] = [];
+  for (const { nb, sy } of meshSections) {
+    const t0 = performance.now();
+    meshRevealSection(nb, sy);
+    meshRevealMs.push(performance.now() - t0);
+  }
+
+  // SP7b §13.3: reveal.frame — the reveal manager's per-frame `step` (spec §4.5) over a synthetic worst case: 32
+  // revealing spring columns (the 32 nearest the camera's column on a 3-column grid within 12 columns, every 3 × 3
+  // shown), each listing 1,000 quads in one water row, and one arrival step for all, every listed quad of every column
+  // changing state in that step (32,000 quads due, about 770 KB of index uploads uncapped), of which the walks write the
+  // 512 nearest the camera (their cap a frame, lever 30b, rulings R31), on a fake backend that only counts. Per column:
+  // 500 caps shown at hop 0 and hidden at hop 1, 500 sides shown at hop 1 (never hidden), the set's end at hop 400, so the
+  // step is no set's last. Each call, untimed: the manager cleared, the 32 payloads and their neighbours' empty ones
+  // staged and shown again (a payload staged twice keeps its originals), live, one step of 0.25 s that starts the 32 sets
+  // and steps of 0 s until their 16,000 hop-0 caps are all written (the walks no longer behind); then the timed step of
+  // 0.25 s, hop 1 for all.
+  let revealWritten = 0;
+  const revealManager = createRevealManager({
+    backend: { writeQuads: (_cx, _cz, _row, _quads, _from, n) => { revealWritten += n; return true; } },
+    remesh: () => true,
+    simDistance: () => 16,
+    rd: () => 16,
+  });
+  const REVEAL_QUADS = 1000;
+  // The walks' quads a frame (the manager's default `writeCap`, lever 30b), below the 32,000 due.
+  const REVEAL_WALK_CAP = 512;
+  const revealSpringCols: Array<[number, number]> = [];
+  for (let z = -9; z <= 9; z += 3) for (let x = -9; x <= 9; x += 3) if (revealSpringCols.length < 32 && Math.hypot(x, z) <= 12) revealSpringCols.push([x, z]);
+  expect(revealSpringCols, 'reveal.frame: 32 spring columns').toHaveLength(32);
+  const revealPayloads = revealSpringCols.map(([sx, sz]) => {
+    const base = fakePayload(sx, sz, [{ sy: 5, pass: 2, quads: REVEAL_QUADS }]);
+    const reveal = new Uint32Array(2 * REVEAL_QUADS);
+    // Listed in show order: the caps (odd quads, show 0, hide 1), then the sides (even quads, show 1); offset 4, the column's own.
+    for (let k = 0; k < REVEAL_QUADS; k++) {
+      const cap = k < REVEAL_QUADS / 2;
+      const show = (4 << 12) | (cap ? 0 : 1);
+      reveal[2 * k] = cap ? 2 * k + 1 : 2 * (k - REVEAL_QUADS / 2);
+      reveal[2 * k + 1] = ((show << 16) | (cap ? (4 << 12) | 1 : REVEAL_NEVER)) >>> 0;
+    }
+    // By hide key: the caps (hide 1), then the sides (never).
+    const revealOrder = Uint16Array.from({ length: REVEAL_QUADS }, (_, i) => i);
+    const revealMax = new Uint16Array(18);
+    revealMax[8] = 400;
+    return { ...base, reveal, revealOrder, revealVoxels: new Uint32Array(0), revealMax, revealLinks: new Uint32Array(2) };
+  });
+  const revealAround = new Set(revealSpringCols.map(([x, z]) => `${x},${z}`));
+  const revealNeighbours: ColumnMeshPayload[] = [];
+  for (const [sx, sz] of revealSpringCols) {
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (revealAround.has(`${sx + dx},${sz + dz}`)) continue;
+        revealAround.add(`${sx + dx},${sz + dz}`);
+        revealNeighbours.push(fakePayload(sx + dx, sz + dz, []));
+      }
+    }
+  }
+  let rfc = 0;
+  let revealStepWrites = 0;
+  let revealActive = 0;
+  const revealFrameRun = await measure('reveal.frame', 1, () => {
+    revealManager.clear();
+    for (const p of revealPayloads) {
+      revealManager.staged(p);
+      revealManager.shown(p.cx, p.cz);
+    }
+    for (const p of revealNeighbours) {
+      revealManager.staged(p);
+      revealManager.shown(p.cx, p.cz);
+    }
+    revealManager.setLive(true);
+    revealManager.step(0.25, 8, 8);
+    // `active` counts 1 beside the 32 revealing sets while the walks are behind their cap.
+    for (let i = 0; i < 64 && revealManager.active > 32; i++) revealManager.step(0, 8, 8);
+    revealActive = revealManager.active;
+    const w0 = revealWritten;
+    const t0 = performance.now();
+    revealManager.step(0.25, 8, 8);
+    const ms = performance.now() - t0;
+    revealStepWrites = revealWritten - w0;
+    if (revealStepWrites !== REVEAL_WALK_CAP) throw new Error(`reveal.frame: the step wrote ${revealStepWrites} quads, not ${REVEAL_WALK_CAP}`);
+    rfc++;
+    return { overriddenDuration: ms };
+  }, LIGHT_RUN, () => { rfc = 0; });
+  expect(rfc, 'reveal.frame: one probe, one warm-up and 256 timed calls').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
+  expect(revealActive, 'reveal.frame: the 32 sets reveal, their hop-0 writes done').toBe(32);
 
   // SP5a §6.2: relight.edit — one edit's relight on the lit region, each call a one-edit `applyEdits` (the sim's own
   // pipeline, on a DiffStore of its own) on the next of a 6-edit cycle: a torch placed on the surface and broken, a
@@ -1293,12 +1566,29 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and 
     console.log(
       `decorate.column ${ms(decorateRun)} (${decCols.length} columns: light.column's ${litCols.length} and the ${decCols.length - litCols.length} interior columns of settle window 0 `
       + `(${settle0.feature}) S(${settle0.a}, ${settle0.b}); ${dc2} calls; recorded against 3 / 8 ms); visits per column p50 ${q(vs, 0.5)}, p99 ${q(vs, 0.99)}, max ${q(vs, 1)} `
-      + `(light region p50 ${q(lit, 0.5)}, p99 ${q(lit, 0.99)}; settle window p50 ${q(win, 0.5)}, p99 ${q(win, 0.99)}; target 20k); ${changedCols} columns with a settled section`,
+      + `(light region p50 ${q(lit, 0.5)}, p99 ${q(lit, 0.99)}; settle window p50 ${q(win, 0.5)}, p99 ${q(win, 0.99)}; target 20k); ${changedCols} columns with a settled section; `
+      + `${decSprings.reduce((n, v) => n + (v > 0 ? 1 : 0), 0)} columns whose window holds a spring (two phases), ${decEntries.reduce((n, v) => n + (v > 0 ? 1 : 0), 0)} with reveal entries `
+      + `(${decEntries.reduce((n, v) => n + v, 0)} in all)`,
     );
   }
   console.log(
+    `reveal.table ${ms(revealTableRun)} (arrivalTable alone on settle window 0's spring column (${rkx}, ${rkz}): ${revealSprings.length} springs in its window, `
+    + `${revealFlowKeys.length} spring-flow voxels, ${revealOut.count} entries, ${revealStates} states; ${rtc} calls)`,
+  );
+  console.log(
     `mesh.section ${ms(meshRun)} (${regionSections.length} of the ${nonTrivial.length} non-trivial sections of its 14 × 14 inner columns and the ${winSections.length} of settle windows 0-1's `
     + `6 × 6 interiors, ${winFlowing} with flowing fluid, ${winLava} with lava; ${mc} calls, ${quads} quads)`,
+  );
+  {
+    const rv = sortedOf(meshRevealMs);
+    console.log(
+      `mesh.section.reveal p50 ${q(rv, 0.5).toFixed(3)} ms, p99 ${q(rv, 0.99).toFixed(3)} ms (revealDone 0 on mesh.section's ${meshSections.length} sections, each timed once after an untimed pass; `
+      + `${keyedSections} keyed, ${revealListedQuads} listed quads; logged, not a row; mesh.section ${ms(meshRun)})`,
+    );
+  }
+  console.log(
+    `reveal.frame ${ms(revealFrameRun)} (one step over ${revealSpringCols.length} revealing spring columns of ${REVEAL_QUADS} listed quads each, one arrival step for all: `
+    + `${revealStepWrites} of the ${revealSpringCols.length * REVEAL_QUADS} quads due written in the step (the walks' cap, lever 30b), a counting backend; ${rfc} calls)`,
   );
   console.log(`relight.edit ${ms(relightRun)} (torch at (${tx}, ${ty}, ${tz}), stone at (${sx}, ${sy}, ${sz}), shaft cap at (${hx}, ${hy}, ${hz}) over a room topped at y ${roomTop}; ${rc} calls)`);
   console.log(`persist.flush ${ms(persistRun)} (64 columns, ${persistDenseAt.length} dense, ${persistEntries} entries, ${persistBytes} bytes encoded; ${pc} calls)`);
@@ -1369,7 +1659,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and 
     sliceV128P50: vRun.latency.p50, slicePartP50: wRun.latency.p50, sessionCommitP50: commitRun.latency.p50,
     islandsP50: islandsRun.latency.p50, islandsP99: islandsRun.latency.p99,
     lightP50: lightRun.latency.p50, lightP99: lightRun.latency.p99, lightLavaP50: lightLavaRun.latency.p50, lightLavaP99: lightLavaRun.latency.p99,
-    meshP50: meshRun.latency.p50, meshP99: meshRun.latency.p99,
+    meshP50: meshRun.latency.p50, meshP99: meshRun.latency.p99, revealFrameP95: revealFrameRun.latency.p99,
     relightP95: relightRun.latency.p99, persistFlushP99: persistRun.latency.p99,
     pasteMaxP99: pasteMax.run.latency.p99, pasteLitP99: pasteLit.run.latency.p99, sliceCaves128P50: cRun.latency.p50,
     sliceBiome3d128P50: bRun.latency.p50,

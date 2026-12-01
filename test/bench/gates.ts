@@ -57,6 +57,12 @@ export const MESH_P99_MAX_MS = 2.5;
  */
 export const RELIGHT_P95_MAX_MS = 3;
 /**
+ * SP7b §13.3 (a new gate, a TIGHTEN approved with the spec): the reveal manager's per-frame step (`reveal.frame`: one
+ * `step` over the synthetic worst case, 32 revealing spring columns of 1,000 listed quads each and one arrival step
+ * for all, a fake backend that only counts), p95 in ms, gated through p99 (the upper bound of p95, as `relight.edit`).
+ */
+export const REVEAL_FRAME_P95_MAX_MS = 0.25;
+/**
  * SP5b §6.2: one flush's synchronous part (`persist.flush`: the sim's `flushSyncPart`, the dirty walk, the encode of
  * each column and the batch, for 64 dirty columns), p99 in ms.
  */
@@ -171,7 +177,10 @@ export function spiralCells(n: number): Array<readonly [number, number]> {
  * and of the first settle window, recorded against master's 3 / 8 ms, gated only by the ratio) right after
  * `light.column`, where each is measured. SP7a §13.5 (D14, D32) inserts `light.column.lava` (light.column's job on
  * 256 columns of a scanned area whose light region holds generated lava, rulings P43, gated at LIGHT_P50_MAX_MS /
- * LIGHT_P99_MAX_MS) right after `light.column`, before `decorate.column`, where it is measured.
+ * LIGHT_P99_MAX_MS) right after `light.column`, before `decorate.column`, where it is measured. SP7b §13.3 inserts
+ * `reveal.table` (D's step 2b alone: `arrivalTable` on the first settle window's spring column, recorded) right after
+ * `decorate.column` and `reveal.frame` (the reveal manager's per-frame step over a synthetic worst case, gated at
+ * REVEAL_FRAME_P95_MAX_MS) right after `mesh.section`, where each is measured.
  */
 export const BENCH_ROWS = [
   'calibration.fmix32', 'lattice3.slice', 'perm512.slice', 'lattice3.random', 'perm512.random', 'normal.z2.climateC',
@@ -179,7 +188,7 @@ export const BENCH_ROWS = [
   'map.tile.b64.biome', 'map.tile.b16.relief', 'worker.configure', 'map.tile.b256.biome', 'map.tile.b256.relief',
   'store.alloc', 'density.corner', 'density.cornerInlined', 'terrain.real', 'aquifer.column', 'caveBiome.column', 'surface.column',
   'slice.vertical128', 'slice.horizontal128', 'slice.partWorst', 'session.commitMaxTree', 'terrain.islands',
-  'light.column', 'light.column.lava', 'decorate.column', 'mesh.section', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
+  'light.column', 'light.column.lava', 'decorate.column', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
   'terrain.caves.warm', 'carver.paths', 'mesh.xray', 'slice.caves128', 'slice.biome3d128', 'cull.walk.rd12', 'cull.walk.rd16',
 ] as const;
 
@@ -348,6 +357,8 @@ export interface AbsoluteLatencies {
   readonly lightLavaP99: number;
   readonly meshP50: number;
   readonly meshP99: number;
+  /** SP7b §13.3: `reveal.frame` p99 (the upper bound of p95), gated at REVEAL_FRAME_P95_MAX_MS. */
+  readonly revealFrameP95: number;
   /** SP5a §6.2: `relight.edit` p99 (the upper bound of p95), gated at RELIGHT_P95_MAX_MS. */
   readonly relightP95: number;
   /** SP5b §6.2: `persist.flush` p99, gated at PERSIST_FLUSH_P99_MAX_MS. */
@@ -365,7 +376,7 @@ export interface AbsoluteLatencies {
  * The absolute gates (P1 column budget, SP2a; the real T budget, SP3b, its p50 and p99 with caves, SP6a; the slice and
  * session commit budgets, SP3d; the light and mesh budgets, SP4a; the relight budget, SP5a; the flush's synchronous part,
  * SP5b; the maximum pastes, SP5c; the caves slice, SP6a; the cave-biome slice, SP6b; T's aquifer step and the light job
- * on generated lava, SP7a): checked by `npm run bench` and before `npm run bench:record` writes, so a record refuses to
+ * on generated lava, SP7a; the reveal manager's per-frame step, SP7b): checked by `npm run bench` and before `npm run bench:record` writes, so a record refuses to
  * write when one fails.
  */
 export function absoluteGateFailures(l: AbsoluteLatencies): string[] {
@@ -387,6 +398,7 @@ export function absoluteGateFailures(l: AbsoluteLatencies): string[] {
   if (l.lightLavaP99 > LIGHT_P99_MAX_MS) out.push(`light.column.lava p99 ${l.lightLavaP99.toFixed(3)} ms > ${LIGHT_P99_MAX_MS} ms`);
   if (l.meshP50 > MESH_P50_MAX_MS) out.push(`mesh.section p50 ${l.meshP50.toFixed(3)} ms > ${MESH_P50_MAX_MS} ms`);
   if (l.meshP99 > MESH_P99_MAX_MS) out.push(`mesh.section p99 ${l.meshP99.toFixed(3)} ms > ${MESH_P99_MAX_MS} ms`);
+  if (l.revealFrameP95 > REVEAL_FRAME_P95_MAX_MS) out.push(`reveal.frame p99 ${l.revealFrameP95.toFixed(3)} ms > ${REVEAL_FRAME_P95_MAX_MS} ms`);
   if (l.relightP95 > RELIGHT_P95_MAX_MS) out.push(`relight.edit p99 ${l.relightP95.toFixed(3)} ms > ${RELIGHT_P95_MAX_MS} ms`);
   if (l.persistFlushP99 > PERSIST_FLUSH_P99_MAX_MS) out.push(`persist.flush p99 ${l.persistFlushP99.toFixed(3)} ms > ${PERSIST_FLUSH_P99_MAX_MS} ms`);
   if (l.pasteMaxP99 > PASTE_MAX_P99_MAX_MS) out.push(`paste.max p99 ${l.pasteMaxP99.toFixed(3)} ms > ${PASTE_MAX_P99_MAX_MS} ms`);
