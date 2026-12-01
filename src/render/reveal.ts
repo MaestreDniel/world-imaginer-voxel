@@ -21,8 +21,11 @@
  * - `step(stepS, camX, camZ)`, once per drawn frame: the clock adds `stepS` (the frame step's clamped rendered step,
  *   `FrameState.stepS`; the plan's Spec correction 6); while live, §5.2's start test over the unseen sets a shown column
  *   references; a set is done once the clock passes T0 + its members' largest listed arrival + one step; then per drawn
- *   row a pointer walk over its show order and its hide order writes only the quads whose show or hide key came since
- *   the last frame, runs of consecutive quads as one `writeQuads` call; then at most one queued static remesh.
+ *   row, the columns nearest the camera's column first, a pointer walk over its show order and its hide order writes
+ *   only the quads whose show or hide key came since the last frame, runs of consecutive quads as one `writeQuads` call,
+ *   at most `writeCap` (512) quads a frame (§11's lever 30b, rulings R31): past it the walks stop where they are and
+ *   carry on the next frame, each quad written whole (its six indices together), so a frame running late never shows a
+ *   partial one; then at most one queued static remesh.
  * - When a set is done, every shown column whose payload lists quads of a member is queued (deduplicated) for one
  *   remesh on the ordinary MESH lane (`remesh`), meshed with those offsets done (§4.5); a payload shown while a set it
  *   lists is already done (meshed before done) is written final and queued too. A `remesh` that returns false drops the
@@ -100,8 +103,8 @@ export interface RevealManager {
   /** Columns waiting in the static remesh FIFO. */
   readonly remeshesQueued: number;
   /**
-   * Revealing sets plus queued static remeshes plus columns with finishing writes pending (rulings R19 item (b)): 0 when
-   * idle (the smoke's hook, Task 18).
+   * Revealing sets plus queued static remeshes plus columns with finishing writes pending (rulings R19 item (b)), plus 1
+   * while the walks stopped at their `writeCap` in the last step (lever 30b): 0 when idle (the smoke's hook, Task 18).
    */
   readonly active: number;
   /** An opened saved world at the lift (SP7b spec §5.3): every spring column a payload staged so far references done. */
@@ -213,7 +216,7 @@ export function createRevealManager(o: {
   readonly remesh: (cx: number, cz: number) => boolean;
   readonly simDistance: () => number;
   readonly rd: () => number;
-  /** Quads per frame for the finishing writes (SP7b spec §5.5; 512 by default). */
+  /** Quads per frame for the walks and, apart, for the finishing writes (SP7b spec §5.5, §11's lever 30b; 512 by default). */
   readonly writeCap?: number;
 }): RevealManager {
   const backend = o.backend;
@@ -239,6 +242,11 @@ export function createRevealManager(o: {
   let edited: ((cx: number, cz: number) => boolean) | null = null;
   // [cx, cz] of the camera's column at the last step.
   const camCol = new Int32Array(2);
+  // Whether the shown list may be out of nearest-first order (a column shown or dropped, or the camera's column moved).
+  let orderDirty = false;
+  // `writesThisFrame` when the walks began this step; whether they stopped at `writeCap` (quads left for the next step).
+  let walkW0 = 0;
+  let behind = false;
   let candDirty = false;
   let stamp = 0;
   let live = false;
@@ -310,10 +318,26 @@ export function createRevealManager(o: {
   };
 
   /**
-   * Advances segment s of `rec` past every key its set has reached, touching each quad passed when `write` (and its set
-   * is not done while the column's finishing writes are pending: the finishing sweep writes those, capped).
+   * Quads left this frame of a `writeCap` budget begun at `w0`: `writeCap` less those written since (`writesThisFrame`
+   * then; a run whose `writeQuads` returned false wrote none) and those of the run pending.
    */
-  const walk = (col: RevealColumn, rec: RevealRecord, s: number, write: boolean): void => {
+  const budgetLeft = (w0: number): number => writeCap - (m.writesThisFrame - w0) - runN;
+  /**
+   * Whether the walks may touch one more quad this frame: at the cap the pending run is written first (a refused one
+   * gives its quads back).
+   */
+  const walkRoom = (): boolean => {
+    if (budgetLeft(walkW0) > 0) return true;
+    flush();
+    return budgetLeft(walkW0) > 0;
+  };
+
+  /**
+   * Advances segment s of `rec` past every key its set has reached, touching each quad passed when `write` (and its set
+   * is not done while the column's finishing writes are pending: the finishing sweep writes those, capped). A writing
+   * walk stops before a quad once the walks hold no more of this frame's `writeCap` (false; the pointer stays there).
+   */
+  const walk = (col: RevealColumn, rec: RevealRecord, s: number, write: boolean): boolean => {
     const segs = rec.segs;
     const at = s * SEG_INTS;
     const g = segs[at + 1]!;
@@ -323,20 +347,34 @@ export function createRevealManager(o: {
     if (r.done && col.finish === rec) write = false;
     const end = segs[at + 4]!;
     let ptr = segs[at + 5]!;
+    let room = true;
     if (segs[at] === SHOW) {
       while (ptr < end && (rec.show[start + ptr]! & 0xfff) <= h) {
-        if (write) touch(col, rec, g, start + ptr);
+        if (write) {
+          if (!walkRoom()) {
+            room = false;
+            break;
+          }
+          touch(col, rec, g, start + ptr);
+        }
         ptr++;
       }
     } else {
       while (ptr < end) {
         const k = start + rec.order[start + ptr]!;
         if ((rec.hide[k]! & 0xfff) > h) break;
-        if (write) touch(col, rec, g, k);
+        if (write) {
+          if (!walkRoom()) {
+            room = false;
+            break;
+          }
+          touch(col, rec, g, k);
+        }
         ptr++;
       }
     }
     segs[at + 5] = ptr;
+    return room;
   };
 
   const make = (cx: number, cz: number): SpringSet => {
@@ -593,11 +631,9 @@ export function createRevealManager(o: {
     finishN--;
   };
   /**
-   * The sweep's quads left this frame: `writeCap` less those it wrote since `w0` (`writesThisFrame` then; a run whose
-   * `writeQuads` returned false wrote none) and those of the run pending.
+   * The finishing sweep: the pending columns' listed quads written at "now", at most `writeCap` this frame (a budget of
+   * its own, beside the walks'), nearest first.
    */
-  const sweepLeft = (w0: number): number => writeCap - (m.writesThisFrame - w0) - runN;
-  /** The finishing sweep: the pending columns' listed quads written at "now", at most `writeCap` this frame, nearest first. */
   const finishStep = (): void => {
     // The walks' last run first, so the sweep reads `vis` as written: no quad written or counted twice.
     flush();
@@ -614,9 +650,9 @@ export function createRevealManager(o: {
           const end = rec.groups[g * GROUP_INTS + 1]! + rec.groups[g * GROUP_INTS + 2]!;
           while (k < end) {
             // At the cap the pending run is written first: a refused one gives its quads back.
-            if (sweepLeft(w0) <= 0) {
+            if (budgetLeft(w0) <= 0) {
               flush();
-              if (sweepLeft(w0) <= 0) {
+              if (budgetLeft(w0) <= 0) {
                 full = true;
                 break;
               }
@@ -652,8 +688,30 @@ export function createRevealManager(o: {
     if (last !== col) {
       shownList[col.shownAt] = last;
       last.shownAt = col.shownAt;
+      orderDirty = true;
     }
     col.shownAt = -1;
+  };
+
+  /**
+   * The shown list put nearest the camera's column first (the walks' order, lever 30b): an insertion sort in place,
+   * stable, allocating nothing, about linear on the nearly sorted list a moved camera or a shown or dropped column leaves.
+   */
+  const sortShown = (): void => {
+    orderDirty = false;
+    for (let i = 1; i < shownList.length; i++) {
+      const col = shownList[i]!;
+      const d = camDist2(col);
+      let j = i - 1;
+      while (j >= 0 && camDist2(shownList[j]!) > d) {
+        const prev = shownList[j]!;
+        shownList[j + 1] = prev;
+        prev.shownAt = j + 1;
+        j--;
+      }
+      shownList[j + 1] = col;
+      col.shownAt = j + 1;
+    }
   };
 
   /** The unseen roots a shown column references (§5.2's candidates), rebuilt after an event. */
@@ -708,13 +766,14 @@ export function createRevealManager(o: {
     get clockS() { return clock[0]!; },
     writesThisFrame: 0,
     get remeshesQueued() { return queuedN; },
-    get active() { return revealing.length + queuedN + finishN; },
+    get active() { return revealing.length + queuedN + finishN + (behind ? 1 : 0); },
 
     step(stepS, camX, camZ) {
       clock[0] = clock[0]! + stepS;
       m.writesThisFrame = 0;
       const camCx = Math.floor(camX / 16);
       const camCz = Math.floor(camZ / 16);
+      if (camCx !== camCol[0] || camCz !== camCol[1]) orderDirty = true;
       camCol[0] = camCx;
       camCol[1] = camCz;
       // §5.2's start test over the unseen sets a shown column references.
@@ -747,12 +806,20 @@ export function createRevealManager(o: {
           if (col.drawn!.n > 0 && lists(col.drawn!, r)) enqueue(col);
         }
       }
-      // The walks: the quads whose show or hide key came since the last frame.
-      for (let c = 0; c < shownList.length; c++) {
+      // The walks: the quads whose show or hide key came since the last frame, nearest columns first, at most `writeCap`.
+      if (orderDirty) sortShown();
+      walkW0 = m.writesThisFrame;
+      behind = false;
+      for (let c = 0; c < shownList.length && !behind; c++) {
         const col = shownList[c]!;
         const rec = col.drawn!;
         const segN = rec.segs.length / SEG_INTS;
-        for (let s = 0; s < segN; s++) walk(col, rec, s, true);
+        for (let s = 0; s < segN; s++) {
+          if (!walk(col, rec, s, true)) {
+            behind = true;
+            break;
+          }
+        }
       }
       // The finishing writes of the sets a pass finished, capped.
       if (finishHead < finishing.length) finishStep();
@@ -811,6 +878,7 @@ export function createRevealManager(o: {
       if (col.shownAt < 0) {
         col.shownAt = shownList.length;
         shownList.push(col);
+        orderDirty = true;
       }
       candDirty = true;
       const rec = col.drawn;
@@ -923,6 +991,8 @@ export function createRevealManager(o: {
       finishHead = 0;
       finishN = 0;
       candDirty = false;
+      orderDirty = false;
+      behind = false;
     },
   };
   return m;

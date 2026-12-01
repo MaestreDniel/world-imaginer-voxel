@@ -7,6 +7,7 @@
  * hidden) at quad 2h and, but for the last hop, a down cap (show h, hide h + 1) at quad 2h + 1 (rulings P29).
  */
 import { describe, expect, test } from 'vitest';
+import { REVEAL_NEVER } from '../../src/core/constants';
 import { colKey } from '../../src/core/coords';
 import { packRevealEntry } from '../../src/core/revealEntry';
 import { ROW_INTS, type ColumnMeshPayload } from '../../src/mesh/column';
@@ -101,6 +102,19 @@ function springAt(t: Harness, sx: number, sz: number, hops = 10, pass: 0 | 2 = W
   return p;
 }
 
+/** The walks' quads a frame (lever 30b, SP7b spec §11; rulings R31): the manager's default `writeCap`. */
+const WALK_CAP = 512;
+/** A row of `n` quads in spring column (sx, sz)'s own column, every one shown at hop 0 and never hidden; its 3 × 3 shown. */
+function wideAt(t: Harness, sx: number, sz: number, n: number): ColumnMeshPayload {
+  const listed = Array.from({ length: n }, (_, quad) => ({ row: 0, quad, show: keyOf(SELF, 0), hide: REVEAL_NEVER }));
+  const p = payload(sx, sz, [{ sy: 5, pass: WATER, quads: n }], listed);
+  t.put(p);
+  t.around(sx, sz);
+  return p;
+}
+/** Quads 0 … n − 1. */
+const upTo = (n: number): number[] => Array.from({ length: n }, (_, k) => k);
+
 describe('the reveal manager: T0 (SP7b spec §5.2)', () => {
   test('a spring column inside the simulation disc whose 3 × 3 is shown starts at the first live frame, not before setLive(true); its hop-0 quads are the first written', () => {
     const t = harness();
@@ -160,7 +174,7 @@ describe('the reveal manager: T0 (SP7b spec §5.2)', () => {
     expect(shownIn(u.step())).toEqual([0, 1]);
   });
 
-  test('the simulation distance changed live (Review Focus 4): 40 unseen sets in a 16-chunk disc start in the frame simDistance goes 6 → 16, writing only their hop-0 quads; lowered to 2, running walks continue to done and an unseen set at dx 4 does not start', () => {
+  test('the simulation distance changed live (Review Focus 4): 40 unseen sets in a 16-chunk disc start in the frame simDistance goes 6 → 16, writing only their hop-0 quads (writesThisFrame min(their count, 512), nearest columns first); lowered to 2, running walks continue to done and an unseen set at dx 4 does not start', () => {
     const t = harness({ rd: 16 });
     t.m.setLive(true);
     const springs: Array<[number, number]> = [];
@@ -175,12 +189,36 @@ describe('the reveal manager: T0 (SP7b spec §5.2)', () => {
     for (let i = 0; i < 4; i++) expect(t.step()).toEqual([]);
     t.env.sim = 16;
     const ws = t.step();
-    expect(t.m.writesThisFrame).toBe(80);
+    expect(t.m.writesThisFrame).toBe(Math.min(80, WALK_CAP));
     expect(quadsIn(ws)).toBe(80);
     expect(hiddenIn(ws)).toEqual([]);
     expect(new Set(ws.map((w) => `${w.cx},${w.cz}`)).size).toBe(40);
     for (const w of ws) expect(w.quads).toEqual([0, 1]);
     expect(t.m.active).toBe(40);
+
+    // The same 40 sets each listing 21 quads at hop 0 (840 in all): the raise writes 512, the nearest columns first (24
+    // whole and 8 quads of the 25th), no hidden quad; the next frame the 328 left. Meanwhile active counts the walks
+    // behind beside the 40 revealing sets.
+    const v = harness({ rd: 16 });
+    v.m.setLive(true);
+    for (const [x, z] of springs) wideAt(v, x, z, 21);
+    for (let i = 0; i < 4; i++) expect(v.step()).toEqual([]);
+    v.env.sim = 16;
+    const raised = v.step();
+    expect([v.m.writesThisFrame, quadsIn(raised)]).toEqual([Math.min(840, WALK_CAP), WALK_CAP]);
+    expect(hiddenIn(raised)).toEqual([]);
+    const perCol = new Map<string, number>();
+    for (const w of raised) perCol.set(`${w.cx},${w.cz}`, (perCol.get(`${w.cx},${w.cz}`) ?? 0) + w.quads.length);
+    expect([...perCol.values()].sort((a, b) => b - a)).toEqual([...Array(24).fill(21), 8]);
+    const dist2 = (k: string): number => k.split(',').map(Number).reduce((n, c) => n + c * c, 0);
+    const written = [...perCol.keys()].map(dist2);
+    const unwritten = springs.map(([x, z]) => `${x},${z}`).filter((k) => !perCol.has(k)).map(dist2);
+    expect(Math.max(...written)).toBeLessThanOrEqual(Math.min(...unwritten));
+    expect(v.m.active).toBe(41);
+    const rest = v.step();
+    expect([v.m.writesThisFrame, quadsIn(rest), hiddenIn(rest).length]).toEqual([328, 328, 0]);
+    for (const [x, z] of springs) expect(v.shownQuads(x, z), `${x},${z}`).toEqual(upTo(21));
+    expect(v.m.active).toBe(40);
 
     // Ten sets revealing within 6 of the camera, and one at dx 4 whose 3 × 3 is still missing a column.
     const u = harness({ rd: 16 });
@@ -264,7 +302,7 @@ describe('the reveal manager: staging and writes at "now" (SP7b spec §4.3, §4.
     expect([shownIn(ws), hiddenIn(ws)]).toEqual([[2, 3], [1]]);
   });
 
-  test('the clock (Review Focus 1): step(0.25) after a 30 s gap advances 0.25 s; at hop 200 of 400 it writes only hop 201\'s quads, writesThisFrame their count', () => {
+  test('the clock (Review Focus 1): step(0.25) after a 30 s gap advances 0.25 s; at hop 200 of 400 it writes only hop 201\'s quads, writesThisFrame min(their count, 512)', () => {
     const t = harness();
     t.m.setLive(true);
     springAt(t, 0, 0, 400);
@@ -275,7 +313,29 @@ describe('the reveal manager: staging and writes at "now" (SP7b spec §4.3, §4.
     const ws = t.step(0.25);
     expect(t.m.clockS - clock).toBe(0.25);
     expect([shownIn(ws), hiddenIn(ws)]).toEqual([[402, 403], [401]]);
-    expect(t.m.writesThisFrame).toBe(3);
+    expect(t.m.writesThisFrame).toBe(Math.min(3, WALK_CAP));
+
+    // Hop 201 listing 703 quads (its side and cap shown, hop 200's cap hidden, and 700 more of a second row shown): 512
+    // written (row 0's 3, then 509 of row 1's, each quad's six indices in one write), the 191 left the next frame after
+    // hop 202's 3.
+    const w = harness();
+    w.m.setLive(true);
+    const extra = Array.from({ length: 700 }, (_, quad) => ({ row: 1, quad, show: keyOf(SELF, 201), hide: REVEAL_NEVER }));
+    w.put(payload(0, 0, [fallRow(400), { sy: 6, pass: WATER, quads: 700 }], [...fall(SELF, 400), ...extra]));
+    w.around(0, 0);
+    w.step();
+    for (let i = 0; i < 200; i++) w.step();
+    const wide = w.step(0.25);
+    expect([w.m.writesThisFrame, quadsIn(wide)]).toEqual([Math.min(703, WALK_CAP), WALK_CAP]);
+    for (const x of wide) expect(x.originals === null || x.originals.length === 6 * x.quads.length).toBe(true);
+    const row0 = wide.filter((x) => x.row === 0);
+    expect([shownIn(row0), hiddenIn(row0)]).toEqual([[402, 403], [401]]);
+    expect(w.shownQuads(0, 0, 1)).toEqual(upTo(509));
+    const next = w.step(0.25);
+    expect([w.m.writesThisFrame, quadsIn(next)]).toEqual([194, 194]);
+    expect(next[0]!.row).toBe(0);
+    expect(w.shownQuads(0, 0)).toEqual(fallAt(202, 400));
+    expect(w.shownQuads(0, 0, 1)).toEqual(upTo(700));
   });
 
   test('unlinked adjacent flows at different start times: a cap shown by A\'s key and hidden by B\'s is drawn exactly while A has arrived and B has not, B starting 2 s before or 2 s after A', () => {
@@ -339,6 +399,52 @@ describe('the reveal manager: staging and writes at "now" (SP7b spec §4.3, §4.
     };
     run(false);
     run(true);
+  });
+});
+
+describe('the reveal manager: the walks\' 512 quads a frame (lever 30b, SP7b spec §11; rulings R31)', () => {
+  test('two columns of 600 quads due at one hop: the nearer column\'s 512 first; the camera moved, the now-nearer column\'s; then the 88 left of each, nearest first; nothing written twice or lost', () => {
+    const t = harness({ sim: 8 });
+    t.m.setLive(true);
+    wideAt(t, 1, 0, 600);
+    wideAt(t, 5, 0, 600);
+    const first = t.step();
+    expect([t.m.writesThisFrame, quadsIn(first)]).toEqual([WALK_CAP, WALK_CAP]);
+    expect(first.every((w) => w.cx === 1)).toBe(true);
+    expect(t.shownQuads(1, 0)).toEqual(upTo(512));
+    // Two sets revealing, and the walks behind.
+    expect(t.m.active).toBe(3);
+    t.cam.cx = 6;
+    const second = t.step();
+    expect([t.m.writesThisFrame, quadsIn(second)]).toEqual([WALK_CAP, WALK_CAP]);
+    expect(second.every((w) => w.cx === 5)).toBe(true);
+    const third = t.step();
+    expect([t.m.writesThisFrame, quadsIn(third)]).toEqual([176, 176]);
+    const firstFar = third.findIndex((w) => w.cx === 1);
+    expect(firstFar).toBeGreaterThan(0);
+    expect(third.slice(0, firstFar).every((w) => w.cx === 5)).toBe(true);
+    expect(quadsIn(third.filter((w) => w.cx === 1))).toBe(88);
+    const keys = [...first, ...second, ...third].flatMap((w) => w.quads.map((q) => `${w.cx},${q}`));
+    expect(new Set(keys).size).toBe(1200);
+    for (const x of [1, 5]) expect(t.shownQuads(x, 0), `${x}`).toEqual(upTo(600));
+    expect(t.step()).toEqual([]);
+  });
+
+  test('a set done while its walks are behind (2,001 quads at hop 0): they carry on at 512 a frame past done and the static remesh, and active stays above 0 until the last write', () => {
+    const t = harness();
+    t.m.setLive(true);
+    wideAt(t, 0, 0, 2001);
+    t.step();
+    expect([t.m.writesThisFrame, t.m.active]).toEqual([WALK_CAP, 2]);
+    t.step();
+    expect([t.m.writesThisFrame, t.m.active]).toEqual([WALK_CAP, 2]);
+    // Done at the third frame (T0 + one step passed): no longer revealing, its remesh issued, its walks still behind.
+    t.step();
+    expect([t.m.writesThisFrame, t.env.remeshes, t.m.remeshesQueued, t.m.active]).toEqual([WALK_CAP, ['0,0'], 0, 1]);
+    t.step();
+    expect([t.m.writesThisFrame, t.m.active]).toEqual([465, 0]);
+    expect(t.shownQuads(0, 0)).toEqual(upTo(2001));
+    expect(t.step()).toEqual([]);
   });
 });
 
