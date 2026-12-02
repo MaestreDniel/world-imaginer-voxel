@@ -1212,6 +1212,46 @@ describe('RegionBatch\'s idle shrink (SP6a spec §5.1, Task 48)', () => {
     w.dispose();
   });
 
+  test('a shrink over a row holding listed reveal quads, some written shown and some hidden (as its vertexStart): max(index) < the vertex count after it, and the next writes land in the row\'s new range (SP7b spec §4.3; Task 36 D2)', () => {
+    const added = spyGeometries();
+    const r = make();
+    const m = wire(r);
+    // F's 8,192 water vertices sit before K's fall in the translucent batch (16,384 reserved), so F's release leaves a
+    // hole the shrink's compaction moves K's row down over.
+    r.stage(fakePayload(1, 1, big(2, 1024, 2)), 1);
+    pumpAll(r);
+    const k = revealPayload(0, 0, [water(5, 59)], fall(30, 0));
+    const orig = k.index.slice();
+    r.stage(k, 1);
+    neighbours(r, 0, 0, ['0,0', '1,1']);
+    pumpAll(r);
+    const { b, id } = geometryOf(added, k, 0);
+    expect(b.getGeometryRangeAt(id)!.vertexStart).toBe(8192);
+    m.setLive(true);
+    for (let h = 0; h <= 10; h++) m.step(0.25, 8, 8);
+    expectRow(b, id, k, orig, 0, fallHidden(30, 10));
+    // G grows the batch past its reservation; F leaves: 16,620 vertices live of 20,480 → 8,428 (59 % slack).
+    r.stage(fakePayload(2, 2, big(2, 1024, 2)), 1);
+    pumpAll(r);
+    expect(b.geometry.getAttribute('position').count).toBe(Math.ceil(16_384 * BATCH_GROWTH));
+    r.remove(1, 1);
+    pumpAll(r);
+    // Idle (no step writes meanwhile, the release's pumps the last write): the batch is shrunk once, compacted first.
+    const ops = counts(r).structuralOps;
+    expect(idle(r, SHRINK_IDLE_PUMPS).filter((kind) => kind !== null)).toEqual(['shrink']);
+    expect(counts(r).structuralOps).toBe(ops + 1);
+    expect(b.geometry.getAttribute('position').count).toBe(16_384);
+    expect(b.getGeometryRangeAt(id)!.vertexStart).toBeLessThan(8192);
+    expectRow(b, id, k, orig, 0, fallHidden(30, 10));
+    expectInRange(b);
+    // The next step's writes (hop 11's side shown, cap 11 shown and cap 10 hidden) land in the row's new range.
+    m.step(0.25, 8, 8);
+    expect(m.writesThisFrame).toBe(3);
+    expectRow(b, id, k, orig, 0, fallHidden(30, 11));
+    expectInRange(b);
+    r.dispose();
+  });
+
   test('a staged column\'s structural operation takes the slot first, and a pump with no structural grant shrinks nothing', () => {
     const r = grownThenHoled();
     expect(none(idle(r, SHRINK_IDLE_PUMPS - 1))).toBe(true);
