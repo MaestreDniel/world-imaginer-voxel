@@ -2956,6 +2956,10 @@ describe('UI smoke test: SP7b\'s review links, shot sequences and the reveal ste
     const open = body('revealOpenedChecks');
     expect(open).toContain('__wiTest.revealActive()');
     expect(open).toContain("getElementById('loading-screen') === null");
+    // Then held at 0 on every frame for SIM_IDLE_MS, so a replay or a capped finish starting frames later fails (R38 M1).
+    expect(open).toContain('requestAnimationFrame(f)');
+    expect(open).toContain('revealActive() stays 0 for ${SIM_IDLE_MS / 1000} s after the fade');
+    expect(open.indexOf('requestAnimationFrame(f)')).toBeGreaterThan(open.indexOf("getElementById('loading-screen') === null"));
   });
 
   test('the SP7b spec\'s Exit evidence lists every review link, one `/?at=x,z&y=…&yaw=…&pitch=…&rd=12#<hash>` per pose', () => {

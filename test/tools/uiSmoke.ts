@@ -170,7 +170,7 @@
  *   under the outlet (`fallPixels`, from its link's eye at the page's FOV, `__wiTest.fov()`) reads dry on the first frame after the lift and water once the
  *   reveals ended, SwiftShader's tolerance (`revealFallChecks`); a world created in the menu (seed 42, amplified),
  *   teleported to `waterfall1`'s eye and reloaded opens at its saved pose with `revealActive()` 0 once the loading
- *   screen's fade ends: no fall partial (rulings R22, `revealOpenedChecks`);
+ *   screen's fade ends and on every frame for `SIM_IDLE_MS` after: no fall partial (rulings R22, `revealOpenedChecks`);
  * - console: no exception, console error or failed load, except the known favicon.ico 404 and Chrome's notice that it
  *   blocked a world page's `beforeunload` prompt when a step left it (`leaveGuardLog`); every step ran.
  * With --shots DIR it then writes the spec §12 screenshots into DIR, at seed 42 from a newly loaded page (the
@@ -7119,7 +7119,7 @@ async function revealFallChecks(t: Smoke): Promise<void> {
  * The opened world (rulings R22, spec §5.3): New world with seed 42 and amplified, its page with the hook at RD 4, M and
  * a click teleport to `waterfall1`'s eye, the stream settled and the pose flushed; a reload opens it with its pose saved
  * (`openDisc` at the lift), and at the first reading once the loading screen is removed (the fade ended)
- * `revealActive()` reads 0: no fall is partial.
+ * `revealActive()` reads 0: no fall is partial; it stays 0 on every frame for `SIM_IDLE_MS` (rulings R38 M1).
  */
 async function revealOpenedChecks(t: Smoke): Promise<void> {
   const p = t.page;
@@ -7163,6 +7163,12 @@ async function revealOpenedChecks(t: Smoke): Promise<void> {
     `reveal: the reload opens the world at its saved pose (${read === null ? '?' : `${read.value.x.toFixed(1)}, ${read.value.z.toFixed(1)}`})`, read);
   t.check(read !== null && read.value.active === 0,
     `reveal: once the loading screen's fade ends the opened world shows no partial fall: revealActive() ${read?.value.active ?? '?'} (frame ${read?.value.frames ?? '?'}; rulings R22)`, read);
+  // Held at 0 on every frame (rAF, so a short replay cannot fall between polls) while the stream stays settled: a replay
+  // or a capped finishing write starting frames after the fade fails it (SP7b rulings R38 M1).
+  if (read !== null && read.value.active === 0) {
+    const most = await p.eval<number>(`new Promise((done) => { const t0 = performance.now(); let m = 0; const f = () => { m = Math.max(m, __wiTest.revealActive()); if (performance.now() - t0 < ${SIM_IDLE_MS}) requestAnimationFrame(f); else done(m); }; f(); })`, untilBoundMs(SIM_IDLE_MS));
+    t.check(most === 0, `reveal: revealActive() stays 0 for ${SIM_IDLE_MS / 1000} s after the fade (largest ${most}; no fall partial or replaying, rulings R22)`, most);
+  }
 }
 
 /** The "Frames are slow" notice dismissed if it shows (the capture mode keeps it: SwiftShader at RD 12 trips it). */
