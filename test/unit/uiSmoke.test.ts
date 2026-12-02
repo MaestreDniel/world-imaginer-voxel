@@ -2852,6 +2852,12 @@ describe('UI smoke test: SP7b\'s review links, shot sequences and the reveal ste
     expect(shots).toContain(REVEALS_IDLE_TEXT);
     expect(shots.indexOf("'__wiTest.revealActive() > 0'")).toBeLessThan(shots.indexOf(`holds(t, ${REVEALS_IDLE_TEXT}`));
     expect(REVEAL_START_MS).toBe(3000);
+    // Every shot stores its tier, Fancy (the default) unless a tier's shot, and the stored tier is put back exactly, an
+    // absent one deleted (R38 M3).
+    expect(shots).not.toContain('storeShotSettings(p, night, null)');
+    expect(shots).toContain("storeShotSettings(p, night, 'fancy')");
+    expect(shots).toContain("storeShotSettings(p, night, s.tier ?? 'fancy')");
+    expect(shots).toContain("stored.water === null ? 'delete s.water;'");
   });
 
   test('the reveal step\'s Simulation distance checks are the page\'s: the start screen offers 2 … the stored RD (16 with none), the world page 2 … its RD (RD 8 → 2 … 8, RD 6 → 2 … 6), "Default (n)" first valued 6 (spec §8, §19)', () => {

@@ -1795,7 +1795,7 @@ export function shotTimes(id: Sp7bPoseId): readonly number[] {
   return id === 'springNotch' ? [0, 2] : [];
 }
 
-/** One SP7b review shot: its link, its second in a sequence (null: once the reveals ended), its tier (null: the stored one). */
+/** One SP7b review shot: its link, its second in a sequence (null: once the reveals ended), its tier (null: Fancy, the default, stored explicitly). */
 export interface Sp7bShot { readonly pose: Sp7bPoseId; readonly t: number | null; readonly tier: 'fast' | 'fancy' | null; readonly file: string }
 
 /** A shot's file: `review-<link in kebab case>[-<t>s][-fast|-fancy].png` (spec §13.6; `review-lava-fall-15s.png`). */
@@ -7185,9 +7185,9 @@ async function storeShotSettings(p: Page, nightVision: boolean, water: 'fast' | 
 /**
  * SP7b's review shots (`SP7B_SHOTS`, spec §13.6), with --shots only, each on a page of its own at its link's place
  * (`sp7bShotQuery`: RD 12, the capture mode), night vision stored for `SP7B_NIGHT_VISION` and the tier for a tier's
- * shot before the page opens: a link's sequence (`shotTimes`) on the wall clock from its loading screen's lift (rulings
- * P45), then its other shots once the stream settled at RD 12 and the reveals ended (`REVEALS_IDLE`). The stored
- * settings are put back.
+ * shot before the page opens (Fancy, the default, for every other shot): a link's sequence (`shotTimes`) on the wall
+ * clock from its loading screen's lift (rulings P45), then its other shots once the stream settled at RD 12 and the
+ * reveals ended (`REVEALS_IDLE`). The stored settings are put back as read (an absent tier deleted).
  */
 async function revealShots(t: Smoke): Promise<void> {
   const p = t.page;
@@ -7197,7 +7197,7 @@ async function revealShots(t: Smoke): Promise<void> {
       const night = SP7B_NIGHT_VISION.includes(id);
       const times = shotTimes(id);
       if (times.length > 0) {
-        await storeShotSettings(p, night, null);
+        await storeShotSettings(p, night, 'fancy');
         await p.goto(`${p.base}${sp7bShotQuery(id)}`, 'window.__wiWorld !== undefined');
         const lift = await pollValue<boolean>(p, 'window.__wiWorld.revealed === true || null', WORLD_MS);
         if (lift === null) {
@@ -7215,7 +7215,7 @@ async function revealShots(t: Smoke): Promise<void> {
         console.log(`  ${id}'s sequence after the lift: ${taken.join(', ')}`);
       }
       for (const s of SP7B_SHOTS.filter((x) => x.pose === id && x.t === null)) {
-        await storeShotSettings(p, night, s.tier);
+        await storeShotSettings(p, night, s.tier ?? 'fancy');
         if (!(await openCavePage(t, sp7bShotQuery(id), `reveal shots: ${s.file}`))) continue;
         await holds(t, STREAM_SETTLED, `reveal shots: the stream settled at RD ${SHOT_RD} before ${s.file}`, STREAM_SETTLED_MS, () => p.eval('[__wiTest.rd(), __wiTest.filled()]'));
         // The reveals start a few frames after the lift (§5.2: every member's 3 × 3 shown): one is waited for (a link
@@ -7229,7 +7229,8 @@ async function revealShots(t: Smoke): Promise<void> {
       }
     }
   } finally {
-    await storeShotSettings(p, stored.nightVision, stored.water).catch(() => undefined);
+    // Exactly as read: an absent tier deleted, not left at the last shot's.
+    await p.eval(`(() => { const k = ${JSON.stringify(SETTINGS_KEY)}; let s = {}; try { s = JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { s = {}; } s.nightVision = ${stored.nightVision}; ${stored.water === null ? 'delete s.water;' : `s.water = ${JSON.stringify(stored.water)};`} localStorage.setItem(k, JSON.stringify(s)); return true; })()`).catch(() => undefined);
   }
 }
 
