@@ -141,6 +141,29 @@ describe('the reveal manager: T0 (SP7b spec §5.2)', () => {
     expect(shownIn(t.step())).toEqual([0, 1]);
   });
 
+  test('a waiting set with no member in the simulation disc costs no 3 × 3 lookup a frame (the near test first, Task 36 R2); the camera come near, it starts that frame', () => {
+    const t = harness();
+    t.m.setLive(true);
+    // Spring column (8, 0): outside sim 6's disc, inside RD 12's, its 3 × 3 shown.
+    springAt(t, 8, 0);
+    t.step();
+    const get = Map.prototype.get;
+    let gets = 0;
+    Map.prototype.get = function (this: Map<unknown, unknown>, key: unknown) {
+      gets++;
+      return get.call(this, key);
+    };
+    try {
+      for (let i = 0; i < 10; i++) expect(t.step()).toEqual([]);
+    } finally {
+      Map.prototype.get = get;
+    }
+    expect([gets, t.m.active]).toEqual([0, 0]);
+    t.cam.cx = 3;
+    expect(t.step().map((w) => [w.cx, w.cz, w.quads])).toEqual([[8, 0, [0, 1]]]);
+    expect(t.m.active).toBe(1);
+  });
+
   test('one column of the 3 × 3 not shown → not started; once shown, it starts; a 3 × 3 column outside the MESH disc does not block', () => {
     const t = harness();
     t.m.setLive(true);

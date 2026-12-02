@@ -766,17 +766,21 @@ export function createRevealManager(o: {
 
   /**
    * §5.2's test for root `r` from camera column (camCx, camCz): a member within the simulation disc, and every column of
-   * every member's 3 × 3 inside the MESH disc drawn. The discs' bounds are ⌊(d + 0.5)²⌋, exact for integer squares and
-   * small integers across the call.
+   * every member's 3 × 3 inside the MESH disc drawn. The near test first: a set with no member in the simulation disc
+   * (most of those waiting, between it and the RD) costs no lookup (SP7b Task 36 R2). The discs' bounds are
+   * ⌊(d + 0.5)²⌋, exact for integer squares and small integers across the call.
    */
   const ready = (r: SpringSet, camCx: number, camCz: number, simR2: number, rdR2: number): boolean => {
     let near = false;
     const members = r.members;
+    for (let i = 0; i < members.length && !near; i++) {
+      const dx = members[i]!.cx - camCx;
+      const dz = members[i]!.cz - camCz;
+      near = dx * dx + dz * dz <= simR2;
+    }
+    if (!near) return false;
     for (let i = 0; i < members.length; i++) {
       const m = members[i]!;
-      const dx = m.cx - camCx;
-      const dz = m.cz - camCz;
-      if (dx * dx + dz * dz <= simR2) near = true;
       for (let k = 0; k < OFFSETS; k++) {
         const x = m.cx + (k % 3) - 1;
         const z = m.cz + ((k / 3) | 0) - 1;
@@ -785,7 +789,7 @@ export function createRevealManager(o: {
         if (ex * ex + ez * ez <= rdR2 && !isShown(x, z)) return false;
       }
     }
-    return near;
+    return true;
   };
 
   const m: RevealManager = {
