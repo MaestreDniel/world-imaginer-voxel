@@ -1,8 +1,211 @@
 {
   "id": "sp7b.water.examples",
   "seed": "42",
-  "source": "SP7b Task 26 (spec §10, D15; rulings P42): riverMouthPrescan('42', 'archipelago') (test/harness/riverMouth.ts) gives the first mouth (64, 448), 452.5 blocks from the spawn (0, 0); one region there generated T-deep single-threaded (genRegion) and settled by the settle reference (caveRegionWorker.ts' settleRegion, as the caves metric's poses are), then waterExamples with the tightened riverMouth predicate (riverMaskOf and lowMaskOf, test/harness/water.ts): its first hit nearest the spawn, the eye 17 above at pitch -60 (SP7a's riverMouth rule). A tool run in a scratch vitest file, not a CI test. Each pose carries its own provenance (tier, head); Task 32 adds the other links in the same shape.",
+  "source": "SP7b Task 26 (spec §10, D15; rulings P42): riverMouthPrescan('42', 'archipelago') (test/harness/riverMouth.ts) gives the first mouth (64, 448), 452.5 blocks from the spawn (0, 0); one region there generated T-deep single-threaded (genRegion) and settled by the settle reference (caveRegionWorker.ts' settleRegion, as the caves metric's poses are), then waterExamples with the tightened riverMouth predicate (riverMaskOf and lowMaskOf, test/harness/water.ts): its first hit nearest the spawn, the eye 17 above at pitch -60 (SP7a's riverMouth rule). A tool run in a scratch vitest file, not a CI test. Each pose carries its own provenance (tier, head). SP7b Task 32 (spec §13.6, D15; rulings P42, P43, R27 item 3, R30): the other links, each from a scratch run at its head (tier 'tool'): waterfall1-waterfall3, islandFall and lavaFall are SP7a's poses (assets/sp7a/water.examples.json; waterfall1's and lavaFall's eyes with them), re-checked against the generator at head (each voxel still a spring by the predicate, its listed voxels in its eye's view with a clear line: 28, 95, 27, 35 and 4 of 72, 224, 91, 201 and 17); approach1, the coast links, floodedCeiling and floodedCeiling2, springNotch and slopedRamp as each pose's region says; riverMouth's eye (its eyeNote) from Task 32's framing shots.",
   "poses": {
+    "waterfall1": {
+      "x": -652.5,
+      "y": 85,
+      "z": -88.5,
+      "yaw": 0,
+      "pitch": 0,
+      "voxel": [
+        -653,
+        105,
+        -114
+      ],
+      "profile": "amplified",
+      "region": "seed '42' amplified R(-5, -1)",
+      "distance": 662.2978937004103,
+      "tier": "tool",
+      "head": "0f297d1af3754d9bbc4300d61aabde18c14f3960",
+      "eye": {
+        "x": -632,
+        "y": 99.5,
+        "z": -100,
+        "yaw": 301.4,
+        "pitch": -9.5
+      },
+      "eyeNote": "the computed eye (24 blocks out at the fall's mid-height, y 85) stands in the lake at the fall's foot (its surface at y 87), whose water hides the fall; the eye is shots.mjs' aimed eye at the falling voxel (-653, 95, -113), above the lake (a clear line, 24.3 blocks; Task 51), checked by its screenshot"
+    },
+    "waterfall2": {
+      "x": -510.5,
+      "y": 115,
+      "z": -114.5,
+      "yaw": 90,
+      "pitch": 0,
+      "voxel": [
+        -486,
+        124,
+        -115
+      ],
+      "profile": "amplified",
+      "region": "seed '42' amplified R(-5, -1)",
+      "distance": 498.8191054881519,
+      "tier": "tool",
+      "head": "0f297d1af3754d9bbc4300d61aabde18c14f3960"
+    },
+    "waterfall3": {
+      "x": -491.5,
+      "y": 164.5,
+      "z": -132.5,
+      "yaw": 180,
+      "pitch": 0,
+      "voxel": [
+        -492,
+        173,
+        -108
+      ],
+      "profile": "amplified",
+      "region": "seed '42' amplified R(-5, -1)",
+      "distance": 503.11877325339395,
+      "tier": "tool",
+      "head": "0f297d1af3754d9bbc4300d61aabde18c14f3960"
+    },
+    "islandFall": {
+      "x": -314.5,
+      "y": 165.5,
+      "z": 60.5,
+      "yaw": 180,
+      "pitch": 0,
+      "voxel": [
+        -315,
+        209,
+        85
+      ],
+      "profile": "floating_islands",
+      "region": "seed '42' floating_islands R(-2, -1)",
+      "distance": 325.9148661844072,
+      "tier": "tool",
+      "head": "0f297d1af3754d9bbc4300d61aabde18c14f3960"
+    },
+    "lavaFall": {
+      "x": -1424.5,
+      "y": -45,
+      "z": 1435.5,
+      "yaw": 90,
+      "pitch": 0,
+      "voxel": [
+        -1408,
+        -43,
+        1435
+      ],
+      "profile": "default",
+      "region": "seed '42' default biome region (-112, 80)",
+      "distance": 2010.402074213017,
+      "tier": "tool",
+      "head": "0f297d1af3754d9bbc4300d61aabde18c14f3960",
+      "eye": {
+        "x": -1405,
+        "y": -42.5,
+        "z": 1447,
+        "yaw": 347.7,
+        "pitch": -9.6
+      },
+      "eyeNote": "the computed eye (16 blocks out, level) stands inside rock; the eye is Task 26's aimed eye for this spring (shots.mjs: a clear line to the voxel (-1408, -45, 1435), 11.9 blocks), checked by its screenshot"
+    },
+    "approach1": {
+      "x": -524,
+      "y": 150.5,
+      "z": -60,
+      "yaw": 291.7,
+      "pitch": -28.3,
+      "voxel": [
+        -653,
+        105,
+        -114
+      ],
+      "profile": "amplified",
+      "region": "seed '42' amplified chunks (-52, -19) 22 × 22 to D around waterfall1's spring column (-41, -8): the eye's chunk (-33, -4), 8.94 chunks from it (outside the default simulation distance, 6), aimed at the centroid of the spring's 72 listed voxels, 157.9 blocks from it (inside RD 12's fog), 48 of them in view with a clear line (the eye seeing most of them within that reach)",
+      "distance": 662.2978937004103,
+      "tier": "tool",
+      "head": "0f297d1af3754d9bbc4300d61aabde18c14f3960"
+    },
+    "coastFancy1": {
+      "x": 432.8,
+      "y": 72.7,
+      "z": 13.3,
+      "yaw": 90,
+      "pitch": -65,
+      "voxel": [
+        437,
+        62,
+        13
+      ],
+      "profile": "archipelago",
+      "region": "seed '42' archipelago chunks (25, -2) 4 × 4 to D: the user's first screenshot's eye (Task 24's Exit evidence), the voxel its view's centre ray meets first (the pit's sand at x 432-437, z 12-13)",
+      "distance": 437.7082361573746,
+      "tier": "tool",
+      "head": "0f297d1af3754d9bbc4300d61aabde18c14f3960"
+    },
+    "coastFancy2": {
+      "x": 209.2,
+      "y": 65.6,
+      "z": -76.3,
+      "yaw": 290,
+      "pitch": -20,
+      "voxel": [
+        202,
+        63,
+        -79
+      ],
+      "profile": "archipelago",
+      "region": "seed '42' archipelago chunks (11, -7) 4 × 4 to D: the user's second screenshot's eye (Task 24's Exit evidence, yaw 290 / pitch -20, rulings R27 item 2), the voxel its view's centre ray meets first (the hollow's sand)",
+      "distance": 217.18310247346594,
+      "tier": "tool",
+      "head": "0f297d1af3754d9bbc4300d61aabde18c14f3960"
+    },
+    "floodedCeiling": {
+      "x": 189,
+      "y": 24.6,
+      "z": -151,
+      "yaw": 184.8,
+      "pitch": -6,
+      "voxel": [
+        188,
+        23,
+        -146
+      ],
+      "profile": "archipelago",
+      "region": "seed '42' archipelago chunks (5, -15) 12 × 12 to L (Task 22's scan re-run at HEAD): no spot of the slit seen before 71161d7 is recorded, so the best pocket of open water beside sources under rock, 63 voxels at y 23, 18 blocks from floodedUnderSea, whose ceiling steps down to the water along a 6-voxel edge at (188, 23, -146) toward +z; the eye 6 blocks back, just above the water",
+      "distance": 238.12286744451907,
+      "tier": "tool",
+      "head": "0f297d1af3754d9bbc4300d61aabde18c14f3960"
+    },
+    "floodedCeiling2": {
+      "x": 189,
+      "y": 25.4,
+      "z": -147,
+      "yaw": 194.4,
+      "pitch": -35.4,
+      "voxel": [
+        188,
+        23,
+        -146
+      ],
+      "profile": "archipelago",
+      "region": "seed '42' archipelago chunks (5, -15) 12 × 12 to L (Task 22's scan re-run at HEAD): no spot of the slit seen before 71161d7 is recorded, so the best pocket of open water beside sources under rock, 63 voxels at y 23, 18 blocks from floodedUnderSea, whose ceiling steps down to the water along a 6-voxel edge at (188, 23, -146) toward +z; the pocket is small (63 voxels, under floodedUnderSea's), so a second pose: the eye 2 blocks back, looking down at the edge",
+      "distance": 238.12286744451907,
+      "tier": "tool",
+      "head": "0f297d1af3754d9bbc4300d61aabde18c14f3960"
+    },
+    "springNotch": {
+      "x": -370,
+      "y": 128.5,
+      "z": 296,
+      "yaw": 93.6,
+      "pitch": -20.5,
+      "voxel": [
+        -362,
+        125,
+        296
+      ],
+      "profile": "default",
+      "region": "seed '42' default chunks (-36 … 11, -36 … 11) to L, nine 24 × 24 regions around the spawn: the nearest water spring to the spawn whose outlet is in view from the open (the four nearer open into caves, sky light 0), its outlet toward -x; the eye 8.5 blocks out from the spring's centre on the outlet axis and 3.5 above, sky light 15, a clear line to the outlet face",
+      "distance": 467.54090730116866,
+      "tier": "tool",
+      "head": "0f297d1af3754d9bbc4300d61aabde18c14f3960"
+    },
     "riverMouth": {
       "x": 63.5,
       "y": 80,
@@ -18,7 +221,32 @@
       "region": "seed '42' archipelago chunks (0, 23) 10 × 10 (interior x 32 … 127, z 400 … 495), around the prescan's first mouth (64, 448)",
       "distance": 451.98285365708284,
       "tier": "tool",
-      "head": "e0384dd74c0e9454475fb526003f750bf62c0284"
+      "head": "e0384dd74c0e9454475fb526003f750bf62c0284",
+      "eye": {
+        "x": 79,
+        "y": 84,
+        "z": 472,
+        "yaw": 0,
+        "pitch": -45
+      },
+      "eyeNote": "the computed eye (17 above the mouth's west end (63, 63, 447), pitch -60) frames mostly open sea; the eye looks north over the mouth from the river's side, centred on its opening (x 63-95), the river's channel running into the sea (Task 32's framing shots at 0f297d1, rulings R30 item 2)"
+    },
+    "slopedRamp": {
+      "x": 424,
+      "y": 67.5,
+      "z": 18,
+      "yaw": 187.1,
+      "pitch": -44.1,
+      "voxel": [
+        422,
+        63,
+        21
+      ],
+      "profile": "archipelago",
+      "region": "seed '42' archipelago chunks (24, -3) 8 × 8 and (10, -8) 8 × 8 meshed to MESH (Medium): the largest merged sloped open water top, 3 × 2 at x 422-425, z 21-23, y 63 (rulings R27 item 3: a close pose on a merged sloped ramp); the eye 4 back and 3 above its centre, sky light 15, a clear line to it",
+      "distance": 423.0466877307988,
+      "tier": "tool",
+      "head": "0f297d1af3754d9bbc4300d61aabde18c14f3960"
     }
   }
 }

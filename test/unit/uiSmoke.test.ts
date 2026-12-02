@@ -120,6 +120,13 @@ import { FLUID_LAVA } from '../../src/world/blocks/fluid';
 import { caveSliceY } from '../../src/ui/map/cavesTab';
 import { createGenContext } from '../../src/gen/context';
 import { seedFromInput } from '../../src/core/seed';
+import {
+  FALL_COLUMN, FALL_DELTA_MIN, FALL_DRY_MAX, FALL_HALF_PX, FALL_REVEAL_MS, FALL_STRIP_PX, FALL_WATER_MIN, fallPageQuery, fallPixels, fallStripPixels, pixelChanged, projectPoint,
+  REVEAL_RD, REVEAL_RD_LOWER, REVEAL_SIM_LOW, REVEAL_START_MS, REVEAL_WORLD, SHOT_FOV, SIM_LIVE_POSE, SIM_SETTING, simLiveQuery, simOptions, SP7B_AT, SP7B_EYES, SP7B_FALLS,
+  SP7B_NIGHT_VISION, SP7B_POSE_IDS, SP7B_POSES, SP7B_SHOTS, SP7B_TIERS, sp7bLink, sp7bPose, sp7bShotFile, sp7bShotQuery, shotTimes, startSimBound,
+  type Sp7bPoseId,
+} from '../tools/uiSmoke';
+import { RD_MAX, RD_MIN, SIM_MIN } from '../../src/engine/renderDistance';
 
 const EDITED: MapState = {
   v: 1, seed: '42', profile: 'default',
@@ -357,15 +364,15 @@ describe('UI smoke test: pure parts (SP2b spec §8 Tools, §12)', () => {
     expect(() => surfaceWaterSamples(new Uint8ClampedArray(16))).toThrow(/512 × 384/);
   });
 
-  test('the steps run in SMOKE_STEPS order: the Density steps after rule, then preset profiles (SP3e), then start, world and world-mesh (SP4a), then SP4b\'s stream, then SP4c\'s overlay and overlay-mesh, then SP5a\'s build and walk, then SP5b\'s menus, save, crash, two tabs, export/import, places, modify and settings-world, then SP5c\'s select, then SP6a\'s caves, then SP7a\'s water before console (SP3d spec §6, SP3e spec §8, SP4a spec §9.6, SP4b spec §8.6, SP4c spec §8.6, SP5a spec §6.4, SP5b spec §6.5, SP5c spec §10.8, SP6a spec §10.9, SP7a spec §13.9, ruling P52)', () => {
+  test('the steps run in SMOKE_STEPS order: the Density steps after rule, then preset profiles (SP3e), then start, world and world-mesh (SP4a), then SP4b\'s stream, then SP4c\'s overlay and overlay-mesh, then SP5a\'s build and walk, then SP5b\'s menus, save, crash, two tabs, export/import, places, modify and settings-world, then SP5c\'s select, then SP6a\'s caves, then SP7a\'s water, then SP7b\'s reveal before console (SP3d spec §6, SP3e spec §8, SP4a spec §9.6, SP4b spec §8.6, SP4c spec §8.6, SP5a spec §6.4, SP5b spec §6.5, SP5c spec §10.8, SP6a spec §10.9, SP7a spec §13.9, SP7b spec §13.6, ruling P52)', () => {
     expect(SMOKE_STEPS).toEqual([
       'selftest', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
       'density tab', 'density node', 'density mute', 'density json', 'density narrow', 'density horizontal', 'density drag', 'density times',
       'preset profiles', 'start', 'world', 'world-mesh', 'stream', 'overlay', 'overlay-mesh', 'build', 'walk', 'menus', 'save', 'crash', 'two tabs',
-      'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'console',
+      'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'console',
     ]);
     expect(SMOKE_STEPS.slice(SMOKE_STEPS.indexOf('walk'), SMOKE_STEPS.indexOf('console') + 1)).toEqual([
-      'walk', 'menus', 'save', 'crash', 'two tabs', 'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'console',
+      'walk', 'menus', 'save', 'crash', 'two tabs', 'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'console',
     ]);
     expect(SMOKE_STEPS.indexOf('density tab')).toBe(SMOKE_STEPS.indexOf('rule') + 1);
     expect(SMOKE_STEPS.indexOf('start')).toBe(SMOKE_STEPS.indexOf('preset profiles') + 1);
@@ -378,10 +385,12 @@ describe('UI smoke test: pure parts (SP2b spec §8 Tools, §12)', () => {
     expect(SMOKE_STEPS.indexOf('select')).toBe(SMOKE_STEPS.indexOf('settings-world') + 1);
     expect(SMOKE_STEPS.indexOf('caves')).toBe(SMOKE_STEPS.indexOf('select') + 1);
     expect(SMOKE_STEPS.indexOf('water')).toBe(SMOKE_STEPS.indexOf('caves') + 1);
-    expect(SMOKE_STEPS.indexOf('water')).toBe(SMOKE_STEPS.indexOf('console') - 1);
+    expect(SMOKE_STEPS.indexOf('reveal')).toBe(SMOKE_STEPS.indexOf('water') + 1);
+    expect(SMOKE_STEPS.indexOf('reveal')).toBe(SMOKE_STEPS.indexOf('console') - 1);
     expect(stepId('select: a house, Q, Ctrl+C, Ctrl+V, one turn')).toBe('select');
     expect(stepId('caves: X, PageDown, Home, L; the Caves tab, Cave slice, a cave parameter live')).toBe('caves');
     expect(stepId('water: the Water row live; the underwater fog; the X-ray and slice legends')).toBe('water');
+    expect(stepId('reveal: the Simulation distance row in step with RD and live; waterfall1 dry, then water')).toBe('reveal');
     expect(stepId('export/import: Export, Delete, Import; worldHash() equal')).toBe('export/import');
     expect(stepId('settings-world: G opens, FOV 80 applies, Esc closes')).toBe('settings-world');
     expect(SMOKE_STEPS.indexOf('console')).toBe(SMOKE_STEPS.length - 1);
@@ -2683,5 +2692,265 @@ describe('UI smoke test: SP7a\'s review links and screenshots (SP7a spec §13.9,
     expect(section).toContain('**`truncatedN`: none.**');
     expect(section).toContain('**`riverMouth`: not found.**');
     expect(section).toContain(examples.head);
+  });
+});
+
+describe('UI smoke test: SP7b\'s review links, shot sequences and the reveal step (SP7b spec §13.6, D15)', () => {
+  type Sp7bFilePose = {
+    x: number; y: number; z: number; yaw: number; pitch: number; voxel: [number, number, number]; profile: Sp7aProfile; region: string; distance: number;
+    tier: string; head: string; eye?: { x: number; y: number; z: number; yaw: number; pitch: number }; eyeNote?: string;
+  };
+  /** The committed SP7b review poses (rulings P42: Task 26's riverMouth, Task 32's others, each with its tier and head). */
+  const readSp7b = () => JSON.parse(readFileSync(new URL('../../docs/superpowers/specs/assets/sp7b/water.examples.json', import.meta.url), 'utf8')) as {
+    id: string; seed: string; source: string; poses: Record<string, Sp7bFilePose>;
+  };
+  const src = readFileSync(new URL('../tools/uiSmoke.ts', import.meta.url), 'utf8');
+  /** The body of the tool's function `name` (to its closing brace at the line start). */
+  const body = (name: string): string => {
+    const start = src.indexOf(`async function ${name}(`);
+    expect(start, name).toBeGreaterThan(-1);
+    return src.slice(start, src.indexOf('\n}\n', start));
+  };
+  /** The reveal manager's idle wait, as the tool names it (`REVEALS_IDLE`). */
+  const REVEALS_IDLE_TEXT = 'REVEALS_IDLE';
+  /** §13.6's links in order, then R27 item 3's ramp; floodedCeiling's second pose beside it (its pocket is small). */
+  const LINKS = [
+    'waterfall1', 'waterfall2', 'waterfall3', 'islandFall', 'lavaFall', 'approach1', 'coastFancy1', 'coastFancy2', 'floodedCeiling', 'floodedCeiling2',
+    'springNotch', 'riverMouth', 'slopedRamp',
+  ];
+
+  test('the committed water.examples.json: P42\'s shape (tier "tool" accepted, rulings R30), §13.6\'s links in order; SP7a\'s falls and eyes copied; approach1 9 chunks from waterfall1\'s spring column', () => {
+    const file = readSp7b();
+    expect([file.id, file.seed]).toEqual(['sp7b.water.examples', '42']);
+    expect(Object.keys(file.poses)).toEqual(LINKS);
+    for (const [id, e] of Object.entries(file.poses)) {
+      expect(Object.keys(e).slice(0, 11), id).toEqual(['x', 'y', 'z', 'yaw', 'pitch', 'voxel', 'profile', 'region', 'distance', 'tier', 'head']);
+      expect(Object.keys(e).slice(11).every((k) => k === 'eye' || k === 'eyeNote'), id).toBe(true);
+      expect(['tool', 'quick', 'full'], id).toContain(e.tier);
+      expect(e.head, id).toMatch(/^[0-9a-f]{40}$/);
+      expect(e.distance, id).toBeCloseTo(Math.hypot(e.voxel[0] + 0.5, e.voxel[2] + 0.5), 9);
+    }
+    const sp7a = JSON.parse(readFileSync(new URL('../../docs/superpowers/specs/assets/sp7a/water.examples.json', import.meta.url), 'utf8')) as { poses: Record<string, Record<string, unknown>> };
+    for (const id of SP7B_FALLS) {
+      const a = sp7a.poses[id]!;
+      const b = file.poses[id] as unknown as Record<string, unknown>;
+      for (const k of ['x', 'y', 'z', 'yaw', 'pitch', 'voxel', 'profile', 'region', 'distance', 'eye', 'eyeNote']) expect(b[k], `${id}.${k}`).toEqual(a[k]);
+    }
+    // approach1: the eye's chunk 9 chunks (8.9 … 9.5) from waterfall1's spring column (−653, −114), so outside the default
+    // simulation distance's start disc (chunk distance² ≤ ⌊6.5²⌋), facing the fall; its voxel is waterfall1's.
+    const ap = file.poses.approach1!;
+    expect(ap.voxel).toEqual(file.poses.waterfall1!.voxel);
+    const d = Math.hypot(Math.floor(ap.x / 16) - Math.floor(-653 / 16), Math.floor(ap.z / 16) - Math.floor(-114 / 16));
+    expect(d).toBeGreaterThanOrEqual(8.9);
+    expect(d).toBeLessThanOrEqual(9.5);
+    expect(d * d).toBeGreaterThan(Math.floor(6.5 * 6.5));
+    const [fx, , fz] = lookVector(ap.yaw, ap.pitch);
+    expect(fx * (-653 - ap.x) + fz * (-114 - ap.z)).toBeGreaterThan(0.9 * Math.hypot(-653 - ap.x, -114 - ap.z) * Math.hypot(fx, fz));
+    // The coast links at the user's screenshots' eyes with Task 24's yaw and pitch (rulings P44, R27 item 2).
+    expect(['x', 'y', 'z', 'yaw', 'pitch'].map((k) => (file.poses.coastFancy1 as unknown as Record<string, number>)[k])).toEqual([432.8, 72.7, 13.3, 90, -65]);
+    expect(['x', 'y', 'z', 'yaw', 'pitch'].map((k) => (file.poses.coastFancy2 as unknown as Record<string, number>)[k])).toEqual([209.2, 65.6, -76.3, 290, -20]);
+    // springNotch's eye 8 blocks out from its notch, on the outlet's axis.
+    const sn = file.poses.springNotch!;
+    expect(Math.abs(sn.x - (sn.voxel[0] + 0.5))).toBe(8.5);
+    expect(sn.z).toBe(sn.voxel[2]);
+    expect(file.poses.floodedCeiling2!.voxel).toEqual(file.poses.floodedCeiling!.voxel);
+  });
+
+  test('SP7B_POSES mirror the committed poses (x, y, z, yaw, pitch, profile) and SP7B_EYES their eyes; a link opens at its eye where one is recorded (rulings P43)', () => {
+    const file = readSp7b();
+    expect(SP7B_POSE_IDS).toEqual(LINKS);
+    for (const id of SP7B_POSE_IDS) {
+      const e = file.poses[id]!;
+      expect(SP7B_POSES[id], id).toEqual({ x: e.x, y: e.y, z: e.z, yaw: e.yaw, pitch: e.pitch, profile: e.profile });
+      expect((SP7B_EYES as Partial<Record<Sp7bPoseId, unknown>>)[id], id).toEqual(e.eye);
+      const { at: _at, ...opened } = sp7bPose(id);
+      expect(opened, id).toEqual({ ...SP7B_POSES[id], ...e.eye });
+    }
+    expect(Object.keys(SP7B_EYES)).toEqual(['waterfall1', 'lavaFall', 'riverMouth']);
+    // riverMouth keeps Task 26's computed pose (spec §10 item 3) and its tier and head; the link opens at Task 32's eye.
+    expect(file.poses.riverMouth!.head).toBe('e0384dd74c0e9454475fb526003f750bf62c0284');
+    expect(file.poses.riverMouth!.eyeNote).toMatch(/^the computed eye \(17 above the mouth's west end \(63, 63, 447\), pitch -60\) frames mostly open sea; /);
+  });
+
+  test('each SP7b link\'s `at` is SP7A_AT\'s corner of its eye\'s voxel on its own profile\'s generator (terrainSolidAt)', () => {
+    expect(Object.keys(SP7B_AT)).toEqual([...SP7B_POSE_IDS]);
+    const dcs = new Map<Sp7aProfile, ReturnType<typeof createDensityContext>>();
+    const densityOf = (profile: Sp7aProfile) => {
+      let dc = dcs.get(profile);
+      if (dc === undefined) dcs.set(profile, dc = createDensityContext(createGenContext(seedFromInput('42'), resolveProfile(profile))));
+      return dc;
+    };
+    for (const id of SP7B_POSE_IDS) {
+      const pose = sp7bPose(id);
+      const dc = densityOf(pose.profile);
+      const solid = (x: number, y: number, z: number): boolean => terrainSolidAt(aquiferOf(dc.ctx), dc, x, y, z);
+      const [vx, vy, vz] = [Math.floor(pose.x), Math.floor(pose.y), Math.floor(pose.z)];
+      expect(solid(vx, vy, vz), `${id}: its eye's voxel is open`).toBe(false);
+      const [fx, , fz] = lookVector(pose.yaw, 0);
+      const corners: Array<[number, number]> = [[vx, vz], [vx + 1, vz], [vx, vz + 1], [vx + 1, vz + 1]];
+      const solids = corners.map(([ax, az]) => ([[-1, -1], [0, -1], [-1, 0], [0, 0]] as const)
+        .filter(([dx, dz]) => solid(ax + dx, vy, az + dz))
+        .map(([dx, dz]) => [dx + 0.5, dz + 0.5] as const));
+      const clear = solids.findIndex((s) => s.length === 0);
+      const k = clear >= 0 ? clear : solids.findIndex((s) => s.every(([ox, oz]) => ox * fx + oz * fz < -1e-9));
+      expect(k, `${id}: a corner of its eye's voxel`).toBeGreaterThanOrEqual(0);
+      expect(SP7B_AT[id], id).toEqual(corners[k]);
+      expect(pose.at, id).toEqual(SP7B_AT[id]);
+    }
+  });
+
+  test('a review link opens seed 42 on the pose\'s profile in flight at RD 12 (`/?at=x,z&y=…&yaw=…&pitch=…&rd=12#<hash>`); its shot\'s page the same place on batch with the hook, in the capture mode', () => {
+    for (const id of SP7B_POSE_IDS) {
+      const pose = sp7bPose(id);
+      const link = sp7bLink(id);
+      expect(link, id).toMatch(/^\/\?at=-?\d+,-?\d+&y=-?[\d.]+&yaw=[\d.]+&pitch=-?[\d.]+&rd=12#/);
+      const url = new URL(link, 'http://127.0.0.1');
+      expect(url.hash, id).toBe(profileHash(pose.profile));
+      expect(decodeMapState(url.hash.slice(1)).state, id).toEqual({ ...DEFAULT_MAP_STATE, profile: pose.profile });
+      const q = parseWorldQuery(url.searchParams);
+      expect(q.at, id).toEqual({ x: SP7B_AT[id][0], z: SP7B_AT[id][1] });
+      expect([q.y, q.yaw, q.pitch, q.rd, q.renderer, q.world, q.shot], id).toEqual([pose.y, pose.yaw, pose.pitch, SHOT_RD, null, null, false]);
+      const here = new URL(hereUrl(pose, null, profileHash(pose.profile)), 'http://127.0.0.1').searchParams;
+      expect([url.searchParams.get('yaw'), url.searchParams.get('pitch')], id).toEqual([here.get('yaw'), here.get('pitch')]);
+      const shot = new URL(`/${sp7bShotQuery(id)}`, 'http://127.0.0.1');
+      const sq = parseWorldQuery(shot.searchParams);
+      expect([sq.at, sq.y, sq.yaw, sq.pitch, sq.rd, sq.renderer, sq.shot, shot.searchParams.get('wiTest'), shot.hash], id)
+        .toEqual([q.at, q.y, q.yaw, q.pitch, SHOT_RD, 'batch', true, '1', url.hash]);
+    }
+  });
+
+  test('--shots writes SP7b\'s sequences and shots (spec §13.6): falls at 0, 2, 5 and 12 s (lavaFall 0, 15, 40, 70), springNotch also at 0 and 2 s, Fast and Fancy at the coast links, the flooded cave and the notch; each PNG committed in assets/sp7b at 1400 × 900', () => {
+    expect(SP7B_FALLS).toEqual(['waterfall1', 'waterfall2', 'waterfall3', 'islandFall', 'lavaFall']);
+    expect(SP7B_TIERS).toEqual(['coastFancy1', 'coastFancy2', 'floodedCeiling', 'floodedCeiling2', 'springNotch']);
+    expect(SP7B_NIGHT_VISION).toEqual(['floodedCeiling', 'floodedCeiling2']);
+    expect(shotTimes('waterfall1')).toEqual([0, 2, 5, 12]);
+    expect(shotTimes('lavaFall')).toEqual([0, 15, 40, 70]);
+    expect(shotTimes('springNotch')).toEqual([0, 2]);
+    expect(shotTimes('riverMouth')).toEqual([]);
+    expect([sp7bShotFile('lavaFall', 15, null), sp7bShotFile('coastFancy1', null, 'fast'), sp7bShotFile('riverMouth', null, null)])
+      .toEqual(['review-lava-fall-15s.png', 'review-coast-fancy1-fast.png', 'review-river-mouth.png']);
+    expect(SP7B_SHOTS.map((s) => s.file)).toEqual([
+      ...['waterfall1', 'waterfall2', 'waterfall3', 'island-fall'].flatMap((k) => [0, 2, 5, 12].map((t) => `review-${k}-${t}s.png`)),
+      ...[0, 15, 40, 70].map((t) => `review-lava-fall-${t}s.png`),
+      'review-approach1.png',
+      ...['coast-fancy1', 'coast-fancy2', 'flooded-ceiling', 'flooded-ceiling2'].flatMap((k) => [`review-${k}-fast.png`, `review-${k}-fancy.png`]),
+      'review-spring-notch-0s.png', 'review-spring-notch-2s.png', 'review-spring-notch-fast.png', 'review-spring-notch-fancy.png',
+      'review-river-mouth.png', 'review-sloped-ramp.png',
+    ]);
+    for (const { file } of SP7B_SHOTS) {
+      const png = readFileSync(new URL(`../../docs/superpowers/specs/assets/sp7b/${file}`, import.meta.url));
+      expect(png.subarray(1, 4).toString('latin1'), file).toBe('PNG');
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], file).toEqual([VIEWPORT.width, VIEWPORT.height]);
+    }
+    // runReveal takes them after its checks, with --shots only; each sequence on the wall clock from the lift (rulings P45).
+    const run = body('runReveal');
+    expect(run.indexOf('await revealShots(t);')).toBeGreaterThan(run.indexOf('if (t.shots === null) return;'));
+    const shots = body('revealShots');
+    expect(shots).toContain('for (const id of SP7B_POSE_IDS) {');
+    expect(shots).toContain('sp7bShotQuery(id)');
+    expect(shots).toContain('shotTimes(id)');
+    expect(shots).toContain(REVEALS_IDLE_TEXT);
+    expect(shots.indexOf("'__wiTest.revealActive() > 0'")).toBeLessThan(shots.indexOf(`holds(t, ${REVEALS_IDLE_TEXT}`));
+    expect(REVEAL_START_MS).toBe(3000);
+  });
+
+  test('the reveal step\'s Simulation distance checks are the page\'s: the start screen offers 2 … the stored RD (16 with none), the world page 2 … its RD (RD 8 → 2 … 8, RD 6 → 2 … 6), "Default (n)" first valued 6 (spec §8, §19)', () => {
+    expect([SIM_SETTING.min, SIM_SETTING.defaultSim, SIM_SETTING.rdMax]).toEqual([SIM_MIN, SETTINGS_DEFAULTS.simDistance, RD_MAX]);
+    expect(simOptions(8)).toEqual({ values: ['6', '2', '3', '4', '5', '6', '7', '8'], labels: ['Default (6)', '2', '3', '4', '5', '6', '7', '8'] });
+    expect(simOptions(4).labels[0]).toBe('Default (4)');
+    expect([startSimBound(null), startSimBound(8), startSimBound(12)]).toEqual([16, 8, 12]);
+    expect([REVEAL_RD, REVEAL_RD_LOWER, REVEAL_SIM_LOW]).toEqual([8, 6, 2]);
+    expect(REVEAL_RD_LOWER).toBeGreaterThanOrEqual(RD_MIN);
+    const read = (o: { rd: number | null; rdMax: number | null; defaultRd: number | null }) => {
+      const dom = installDom();
+      try {
+        mountSettingsPanel(dom.body as unknown as HTMLElement, {
+          settings: { ...SETTINGS_DEFAULTS, rd: o.rd }, onSettings: () => undefined, rdMax: o.rdMax, defaultRd: o.defaultRd, onClose: () => undefined,
+        });
+        const select = dom.el(SIM_SETTING.id);
+        const row = dom.el('settings-graphics').children.find((r) => r.querySelector(`#${SIM_SETTING.id}`) !== null)!;
+        expect(dom.el(SIM_SETTING.rdId).tagName).toBe('SELECT');
+        return {
+          label: row.querySelectorAll('span').filter((sp) => sp.className === 'help-setting-label').map((sp) => sp.textContent)[0],
+          values: select.options.map((x) => x.value), labels: select.options.map((x) => x.textContent), value: select.value,
+        };
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    };
+    // The start screen (`worldsMenu.ts`: rdMax and defaultRd null), with no RD stored and with one.
+    for (const rd of [null, 8, 12]) {
+      const r = read({ rd, rdMax: null, defaultRd: null });
+      expect({ ...r, value: undefined }, String(rd)).toEqual({ label: SIM_SETTING.label, ...simOptions(startSimBound(rd)), value: undefined });
+      expect(r.value).toBe('6');
+    }
+    // The world page at ?rd=8 (the RD in force shown) and at RD 6.
+    for (const rd of [REVEAL_RD, REVEAL_RD_LOWER]) expect(read({ rd, rdMax: RD_MAX, defaultRd: 8 }), String(rd)).toMatchObject({ label: SIM_SETTING.label, ...simOptions(rd) });
+    // The step: the start screen's row first, then the world page's; the sims through the select, live (no reload).
+    const step = body('revealSettingsChecks');
+    expect(step.indexOf("p.click('#start-settings')")).toBeLessThan(step.indexOf('simLiveQuery()'));
+    expect(step).toContain('startSimBound(');
+    expect(step).toContain(`p.choose(\`#\${SIM_SETTING.rdId}\`, String(REVEAL_RD_LOWER))`);
+    expect(step).not.toContain('p.reload(');
+  });
+
+  test('the reveal step reads waterfall1\'s fall from its link\'s eye (rulings P43): the pixel column under the outlet, dry on the first frame after the lift and water once the reveals ended (rulings P45); the opened world\'s check (rulings R22)', () => {
+    expect(SHOT_FOV).toBe(SETTINGS_DEFAULTS.fov);
+    // The projection: the view's centre ray lands on the viewport's centre; a point right of it lands right of the centre.
+    const pose = { x: 0, y: 0, z: 0, yaw: 30, pitch: -10 };
+    const [fx, fy, fz] = lookVector(pose.yaw, pose.pitch);
+    expect(projectPoint(pose, [10 * fx, 10 * fy, 10 * fz])!.map((v) => Math.round(v * 1e6) / 1e6)).toEqual([VIEWPORT.width / 2, VIEWPORT.height / 2]);
+    expect(projectPoint(pose, [-10 * fx, -10 * fy, -10 * fz])).toBeNull();
+    // The column's voxels are open in the generator (the fall's), up to the outlet (−653, 105, −113), the spring's voxel
+    // (−653, 105, −114) in the rock face behind it; and the column in view.
+    const dc = createDensityContext(createGenContext(seedFromInput('42'), resolveProfile('amplified')));
+    const solid = (x: number, y: number, z: number): boolean => terrainSolidAt(aquiferOf(dc.ctx), dc, x, y, z);
+    for (let y = FALL_COLUMN.yBottom; y <= FALL_COLUMN.yTop + 3; y++) expect(solid(FALL_COLUMN.x, y, FALL_COLUMN.z), String(y)).toBe(false);
+    expect(solid(FALL_COLUMN.x, FALL_COLUMN.yTop + 3, FALL_COLUMN.z - 1)).toBe(true);
+    const px = fallPixels();
+    expect(px).toHaveLength((FALL_COLUMN.yTop - FALL_COLUMN.yBottom + 1) * (2 * FALL_HALF_PX + 1));
+    for (const [x, y] of px) expect(x >= 0 && x < VIEWPORT.width && y >= 0 && y < VIEWPORT.height, `${x}, ${y}`).toBe(true);
+    // The strips beside the column, inside the viewport and clear of the fall (about 26 px wide at its 24 blocks).
+    const strips = fallStripPixels();
+    expect(strips).toHaveLength(2 * px.length);
+    for (const [x, y] of strips) expect(x >= 0 && x < VIEWPORT.width && y >= 0 && y < VIEWPORT.height, `${x}, ${y}`).toBe(true);
+    expect(FALL_STRIP_PX - FALL_HALF_PX).toBeGreaterThan(26);
+    // A changed pixel: the summed channel change at least FALL_DELTA_MIN (Task 32's frames: dry (146, 172, 203), water
+    // (132, 159, 194) in the fogged column at RD 4, 36 summed; the column's least change over three runs 23, the strips' 0).
+    expect(pixelChanged([146, 172, 203], [132, 159, 194])).toBe(true);
+    expect(pixelChanged([146, 172, 203], [139, 166, 201])).toBe(true);
+    expect(pixelChanged([146, 172, 203], [142, 168, 201])).toBe(false);
+    expect(FALL_DELTA_MIN).toBe(15);
+    expect(FALL_DRY_MAX).toBeLessThan(FALL_WATER_MIN);
+    expect(FALL_REVEAL_MS).toBe(60_000);
+    const fq = parseWorldQuery(new URL(`/${fallPageQuery()}`, 'http://127.0.0.1').searchParams);
+    expect([fq.at, fq.y, fq.yaw, fq.pitch, fq.rd, fq.renderer, fq.shot]).toEqual([{ x: -632, z: -100 }, 99.5, 301.4, -9.5, WORLD_RD, 'batch', true]);
+    // The live check's place: its eye's voxel and row open (the corner rule's first corner), in chunk (−34, −2).
+    const lq = parseWorldQuery(new URL(`/${simLiveQuery()}`, 'http://127.0.0.1').searchParams);
+    expect([lq.at, lq.y, lq.rd, lq.renderer]).toEqual([{ x: SIM_LIVE_POSE.at[0], z: SIM_LIVE_POSE.at[1] }, SIM_LIVE_POSE.y, REVEAL_RD, 'batch']);
+    expect(SIM_LIVE_POSE.at).toEqual([Math.floor(SIM_LIVE_POSE.x), Math.floor(SIM_LIVE_POSE.z)]);
+    expect([Math.floor(SIM_LIVE_POSE.x / 16), Math.floor(SIM_LIVE_POSE.z / 16)]).toEqual([-34, -2]);
+    for (const [dx, dz] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) expect(solid(SIM_LIVE_POSE.at[0] + dx, Math.floor(SIM_LIVE_POSE.y), SIM_LIVE_POSE.at[1] + dz)).toBe(false);
+    expect(REVEAL_WORLD).toEqual({ seed: '42', preset: 'amplified' });
+    const fall = body('revealFallChecks');
+    expect(fall).toContain('fallPageQuery()');
+    expect(fall.indexOf('const first = await p.capture();')).toBeGreaterThan(fall.indexOf("pollValue<boolean>(p, 'window.__wiWorld.revealed === true || null'"));
+    expect(fall.indexOf('const first = await p.capture();')).toBeLessThan(fall.indexOf(REVEALS_IDLE_TEXT));
+    expect(fall.indexOf(REVEALS_IDLE_TEXT)).toBeLessThan(fall.indexOf('const last = await p.capture();'));
+    expect(fall).toContain('changedShare(first, last, fallPixels())');
+    expect(fall).toContain('changedShare(first, last, fallStripPixels())');
+    const open = body('revealOpenedChecks');
+    expect(open).toContain('__wiTest.revealActive()');
+    expect(open).toContain("getElementById('loading-screen') === null");
+  });
+
+  test('the SP7b spec\'s Exit evidence lists every review link, one `/?at=x,z&y=…&yaw=…&pitch=…&rd=12#<hash>` per pose', () => {
+    const spec = readFileSync(new URL('../../docs/superpowers/specs/2026-11-28-sp7b-water-reveal-design.md', import.meta.url), 'utf8');
+    const head = '### The review links and shot sequences (Task 32)';
+    const from = spec.indexOf(head);
+    expect(from).toBeGreaterThan(0);
+    const end = spec.indexOf('\n### ', from + head.length);
+    const section = spec.slice(from, end < 0 ? spec.indexOf('\n## ', from) : end);
+    for (const id of SP7B_POSE_IDS) expect(section, id).toContain(`| \`${id}\` | ${SP7B_POSES[id].profile} | \`${sp7bLink(id)}\` |`);
   });
 });

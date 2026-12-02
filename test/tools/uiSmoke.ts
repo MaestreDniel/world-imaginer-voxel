@@ -162,6 +162,15 @@
  *   over the surface (back within 8 of the surface reading, the fog off; `underwaterChecks`); in the lava pool
  *   (`lavaSliceQuery`) X's kinds' legend and C's biome legend end with Flooded and Lava, and "Cave slice" cuts the pool,
  *   its legend listing lava (`lavaLegendChecks`);
+ * - reveal (SP7b spec §8, §13.6, §19): on the start screen (`/`), Settings shows the Simulation distance row offering
+ *   2 … the stored RD ("Default (6)" first; 2 stored from there); at `SIM_LIVE_POSE` at RD 8 (`simLiveQuery`) the row
+ *   offers 2 … 8 reading 2, no reveal starts at sim 2, 8 picked starts one with no reload (live), the RD 6 and back
+ *   rebuild it to 2 … 6 and 2 … 8 with 8 restored (in step), and the explicit 6 shows as "Default (6)"
+ *   (`revealSettingsChecks`); at `waterfall1` at RD 4 in the capture mode (`fallPageQuery`) the fall's pixel column
+ *   under the outlet (`fallPixels`, from its link's eye) reads dry on the first frame after the lift and water once the
+ *   reveals ended, SwiftShader's tolerance (`revealFallChecks`); a world created in the menu (seed 42, amplified),
+ *   teleported to `waterfall1`'s eye and reloaded opens at its saved pose with `revealActive()` 0 once the loading
+ *   screen's fade ends: no fall partial (rulings R22, `revealOpenedChecks`);
  * - console: no exception, console error or failed load, except the known favicon.ico 404 and Chrome's notice that it
  *   blocked a world page's `beforeunload` prompt when a step left it (`leaveGuardLog`); every step ran.
  * With --shots DIR it then writes the spec §12 screenshots into DIR, at seed 42 from a newly loaded page (the
@@ -194,7 +203,12 @@
  * committed in `assets/sp6b/`. SP7a's twenty (`SP7A_SHOTS`, SP7a spec §13.9, 1400 × 900) close the `water` step
  * (`waterShots`): one at each review link (`sp7aPose`: its eye at its corner `SP7A_AT` on its profile, at RD 12), the
  * X-ray at `floodedUnderSea`, the caves slice through its voxel and the two water tiers at `coastFancy`; all are
- * committed, in `assets/sp7a/`.
+ * committed, in `assets/sp7a/`. SP7b's (`SP7B_SHOTS`, SP7b spec §13.6, 1400 × 900) close the `reveal` step
+ * (`revealShots`, each page at its link's place at RD 12 in the capture mode, `sp7bShotQuery`): per fall link a
+ * sequence at 0, 2, 5 and 12 s after the loading screen lifts (`lavaFall` at 0, 15, 40 and 70 s), `springNotch` at 0
+ * and 2 s, then once the reveals ended Fast and Fancy at the coast links, the flooded cave's two poses and
+ * `springNotch`, and one shot at each other link; all are committed, in `assets/sp7b/` (the step's two frames of
+ * `waterfall1`'s fall, `reveal-fall-dry.png` and `reveal-fall-water.png`, are not).
  * Every command to a page is bounded (`guardedCdp`, SP6a ruling R16): a page-side wait by its own time plus a minute,
  * any other command by 5 minutes, and every command in flight fails at once when the page's renderer crashes
  * (`Inspector.targetCrashed`), so a dead renderer fails its step with a message instead of hanging the smoke.
@@ -587,13 +601,14 @@ export function presetProblems(text: string, expected: { readonly name: string; 
  * `two tabs`, `export/import`, `places`, `modify` and `settings-world` (SP5b spec §6.5, on the saved world `menus`
  * creates and, from `export/import` on, its import), then SP5c's `select` (SP5c spec §10.8, on that import), then
  * SP6a's `caves` (SP6a spec §10.9, on unsaved pages of its own), then SP7a's `water` (SP7a spec §13.9, on unsaved pages
- * of its own); `console` stays last, the closing step main() runs after `runSmoke` (ruling P52).
+ * of its own), then SP7b's `reveal` (SP7b spec §13.6, §19); `console` stays last, the closing step main() runs after
+ * `runSmoke` (ruling P52).
  */
 export const SMOKE_STEPS = [
   'selftest', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
   'density tab', 'density node', 'density mute', 'density json', 'density narrow', 'density horizontal', 'density drag', 'density times',
   'preset profiles', 'start', 'world', 'world-mesh', 'stream', 'overlay', 'overlay-mesh', 'build', 'walk', 'menus', 'save', 'crash', 'two tabs',
-  'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'console',
+  'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'console',
 ] as const;
 export type SmokeStep = (typeof SMOKE_STEPS)[number];
 
@@ -1675,6 +1690,256 @@ export const SP7A_SHOTS = {
 
 /** Each tier's half of `review-fast-vs-fancy.png`: the centre 700 × 900 of its 1400 × 900 frame (rulings P52). */
 export const FAST_FANCY_CLIP = { x: VIEWPORT.width / 4, y: 0, width: VIEWPORT.width / 2, height: VIEWPORT.height } as const;
+
+// ---------------------------------------------------------------- SP7b's review links and shot sequences (SP7b spec §13.6, D15)
+
+/**
+ * SP7b's review poses at seed '42' (spec §13.6, D15), in §13.6's order and then R27 item 3's ramp, each on its own
+ * profile, committed as `docs/superpowers/specs/assets/sp7b/water.examples.json` (rulings P42: each pose with its own
+ * tier and head; a unit test keeps every pose equal to it). `waterfall1`-`waterfall3`, `islandFall` and `lavaFall` are
+ * SP7a's (re-checked at head: each still faces its fall), each opening a fresh world whose fall plays when the loading
+ * screen lifts; `approach1` the eye 9 chunks from `waterfall1`'s spring column, facing it, outside the default
+ * simulation distance; `coastFancy1` and `coastFancy2` the user's screenshots' eyes (Task 24's yaw and pitch, rulings
+ * P44); `floodedCeiling` the flooded pocket whose ceiling steps (Task 22's scan: no spot of the slit seen before 71161d7
+ * is recorded) and, the pocket being small, `floodedCeiling2` closer over its edge; `springNotch` the nearest water
+ * spring to spawn whose outlet is in view from the open, the eye 8 blocks out facing the notch; `riverMouth` (Task 26);
+ * `slopedRamp` close over the largest merged sloped water top of the coast (rulings R27 item 3). A link opens at
+ * `sp7bPose`.
+ */
+export const SP7B_POSES = {
+  waterfall1: { x: -652.5, y: 85, z: -88.5, yaw: 0, pitch: 0, profile: 'amplified' },
+  waterfall2: { x: -510.5, y: 115, z: -114.5, yaw: 90, pitch: 0, profile: 'amplified' },
+  waterfall3: { x: -491.5, y: 164.5, z: -132.5, yaw: 180, pitch: 0, profile: 'amplified' },
+  islandFall: { x: -314.5, y: 165.5, z: 60.5, yaw: 180, pitch: 0, profile: 'floating_islands' },
+  lavaFall: { x: -1424.5, y: -45, z: 1435.5, yaw: 90, pitch: 0, profile: 'default' },
+  approach1: { x: -524, y: 150.5, z: -60, yaw: 291.7, pitch: -28.3, profile: 'amplified' },
+  coastFancy1: { x: 432.8, y: 72.7, z: 13.3, yaw: 90, pitch: -65, profile: 'archipelago' },
+  coastFancy2: { x: 209.2, y: 65.6, z: -76.3, yaw: 290, pitch: -20, profile: 'archipelago' },
+  floodedCeiling: { x: 189, y: 24.6, z: -151, yaw: 184.8, pitch: -6, profile: 'archipelago' },
+  floodedCeiling2: { x: 189, y: 25.4, z: -147, yaw: 194.4, pitch: -35.4, profile: 'archipelago' },
+  springNotch: { x: -370, y: 128.5, z: 296, yaw: 93.6, pitch: -20.5, profile: 'default' },
+  riverMouth: { x: 63.5, y: 80, z: 447.5, yaw: 0, pitch: -60, profile: 'archipelago' },
+  slopedRamp: { x: 424, y: 67.5, z: 18, yaw: 187.1, pitch: -44.1, profile: 'archipelago' },
+} as const satisfies Record<string, CaveExamplePose & { readonly profile: Sp7aProfile }>;
+export type Sp7bPoseId = keyof typeof SP7B_POSES;
+/** The SP7b poses in the file's order. */
+export const SP7B_POSE_IDS = Object.keys(SP7B_POSES) as readonly Sp7bPoseId[];
+
+/**
+ * The eyes SP7b's links open at in place of the computed pose (the file's `eye` beside the pose, with why): SP7a's
+ * recorded ones (rulings P43; `SP7A_EYES`'), and `riverMouth`'s, which looks north over the mouth from the river's side
+ * where the computed one (17 above its west end, pitch −60) frames mostly open sea (rulings R30 item 2).
+ */
+export const SP7B_EYES = {
+  waterfall1: { x: -632, y: 99.5, z: -100, yaw: 301.4, pitch: -9.5 },
+  lavaFall: { x: -1405, y: -42.5, z: 1447, yaw: 347.7, pitch: -9.6 },
+  riverMouth: { x: 79, y: 84, z: 472, yaw: 0, pitch: -45 },
+} as const satisfies Partial<Record<Sp7bPoseId, CaveExamplePose>>;
+
+/**
+ * Where an SP7b link puts its eye (`SP7B_EYES`' where given, else the pose's): `SP7A_AT`'s rule on the eye's voxel, on
+ * the pose's own profile (`uiSmoke.test.ts` computes each with `terrainSolidAt`).
+ */
+export const SP7B_AT = {
+  waterfall1: [-632, -100],
+  waterfall2: [-511, -115],
+  waterfall3: [-492, -133],
+  islandFall: [-315, 60],
+  lavaFall: [-1405, 1447],
+  approach1: [-524, -60],
+  coastFancy1: [432, 13],
+  coastFancy2: [209, -77],
+  floodedCeiling: [189, -151],
+  floodedCeiling2: [189, -147],
+  springNotch: [-370, 296],
+  riverMouth: [79, 472],
+  slopedRamp: [424, 18],
+} as const satisfies Record<Sp7bPoseId, readonly [number, number]>;
+
+/** An SP7b review pose as its link opens it: its eye (`SP7B_EYES`' or the pose's) at its corner (`SP7B_AT`), its profile. */
+export function sp7bPose(id: Sp7bPoseId): CaveExamplePose & { readonly profile: Sp7aProfile } {
+  const eyes: Partial<Record<Sp7bPoseId, CaveExamplePose>> = SP7B_EYES;
+  return { ...SP7B_POSES[id], ...eyes[id], at: SP7B_AT[id] };
+}
+
+/** An SP7b review link as the Exit evidence writes it: its pose on its profile's world, in flight at `SHOT_RD`. */
+export function sp7bLink(id: Sp7bPoseId): string {
+  const pose = sp7bPose(id);
+  return `/${caveQuery(pose, `&rd=${SHOT_RD}`, profileHash(pose.profile))}`;
+}
+
+/**
+ * The query of an SP7b shot's page: the link's place at SHOT_RD on batch with the hook, in the capture mode (`shot=1`:
+ * no HUD, no notices, no loading screen's fade, 08:00 paused), so a sequence's first frame is the first after the lift.
+ */
+export function sp7bShotQuery(id: Sp7bPoseId): string {
+  const pose = sp7bPose(id);
+  return caveQuery(pose, `&rd=${SHOT_RD}&renderer=batch&wiTest=1&shot=1`, profileHash(pose.profile));
+}
+
+/** The fall links, each shot as a sequence after the loading screen lifts (spec §13.6). */
+export const SP7B_FALLS: readonly Sp7bPoseId[] = ['waterfall1', 'waterfall2', 'waterfall3', 'islandFall', 'lavaFall'];
+/** The links shot on both water tiers once their reveals ended (spec §13.6: the coast links, the flooded cave, the notch). */
+export const SP7B_TIERS: readonly Sp7bPoseId[] = ['coastFancy1', 'coastFancy2', 'floodedCeiling', 'floodedCeiling2', 'springNotch'];
+/** The links shot with night vision: the flooded pocket, whose sky light is 0 (Task 22's shots). */
+export const SP7B_NIGHT_VISION: readonly Sp7bPoseId[] = ['floodedCeiling', 'floodedCeiling2'];
+
+/**
+ * The seconds after the loading screen lifts at which a link's sequence is shot (spec §13.6, rulings P45: the wall
+ * clock): a fall's 0, 2, 5 and 12 (lava's 0, 15, 40 and 70, six times slower), `springNotch`'s 0 and 2 (during its
+ * reveal); none for the others.
+ */
+export function shotTimes(id: Sp7bPoseId): readonly number[] {
+  if (id === 'lavaFall') return [0, 15, 40, 70];
+  if (SP7B_FALLS.includes(id)) return [0, 2, 5, 12];
+  return id === 'springNotch' ? [0, 2] : [];
+}
+
+/** One SP7b review shot: its link, its second in a sequence (null: once the reveals ended), its tier (null: the stored one). */
+export interface Sp7bShot { readonly pose: Sp7bPoseId; readonly t: number | null; readonly tier: 'fast' | 'fancy' | null; readonly file: string }
+
+/** A shot's file: `review-<link in kebab case>[-<t>s][-fast|-fancy].png` (spec §13.6; `review-lava-fall-15s.png`). */
+export function sp7bShotFile(pose: Sp7bPoseId, t: number | null, tier: 'fast' | 'fancy' | null): string {
+  const kebab = pose.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  return `review-${kebab}${t === null ? '' : `-${t}s`}${tier === null ? '' : `-${tier}`}.png`;
+}
+
+/**
+ * SP7b's review shots (spec §13.6, 1400 × 900, committed in `assets/sp7b/`), per link in order: its sequence
+ * (`shotTimes`), then Fast and Fancy for `SP7B_TIERS`, else one shot, unless the link had a sequence of its own.
+ */
+export const SP7B_SHOTS: readonly Sp7bShot[] = SP7B_POSE_IDS.flatMap((pose): Sp7bShot[] => {
+  const seq = shotTimes(pose).map((t) => ({ pose, t, tier: null, file: sp7bShotFile(pose, t, null) }));
+  const tiers = SP7B_TIERS.includes(pose)
+    ? (['fast', 'fancy'] as const).map((tier) => ({ pose, t: null, tier, file: sp7bShotFile(pose, null, tier) }))
+    : seq.length > 0 ? [] : [{ pose, t: null, tier: null, file: sp7bShotFile(pose, null, null) }];
+  return [...seq, ...tiers];
+});
+
+// ---------------------------------------------------------------- the reveal step (SP7b spec §8, §13.6, §19)
+
+/**
+ * The Settings' Simulation distance row (SP7b spec §8, D10; `settingsPanel.ts`, a unit test mounts it): its select's
+ * id, its label, the lowest choice (`SIM_MIN`), the default (Medium's 6), the RD select's id and the RD the start
+ * screen offers up to with no RD stored (`RD_MAX`).
+ */
+export const SIM_SETTING = { id: 'setting-sim-distance', label: 'Simulation distance', min: 2, defaultSim: 6, rdId: 'setting-rd', rdMax: 16 } as const;
+
+/** The row's choices under `bound` as the page builds them: "Default (min(6, bound))" valued 6, then 2 … bound. */
+export function simOptions(bound: number): { readonly values: string[]; readonly labels: string[] } {
+  const values = [String(SIM_SETTING.defaultSim)];
+  const labels = [`Default (${Math.min(SIM_SETTING.defaultSim, bound)})`];
+  for (let n = SIM_SETTING.min; n <= bound; n++) {
+    values.push(String(n));
+    labels.push(String(n));
+  }
+  return { values, labels };
+}
+
+/** The start screen's bound (spec §8, §19 "on the start screen"): the stored RD, `RD_MAX` with none stored. */
+export function startSimBound(storedRd: number | null): number {
+  return Math.min(storedRd ?? SIM_SETTING.rdMax, SIM_SETTING.rdMax);
+}
+
+/** The world page's RD for the row's checks (RD 8 → the row offers 2 … 8), the RD it lowers to and back, and the sims set. */
+export const REVEAL_RD = 8;
+export const REVEAL_RD_LOWER = 6;
+export const REVEAL_SIM_LOW = 2;
+/**
+ * The row's live check's place (amplified, seed '42'): an eye in the sky east of `waterfall1`, in chunk (−34, −2), whose
+ * nearest spring column lies √10 chunks away (Task 32's scan of the spring columns the tables list around waterfall1:
+ * outside sim 2's start disc, r² ≤ 6, inside sim 8's), so at sim 2 no reveal starts and at sim 8 one does.
+ */
+export const SIM_LIVE_POSE = { x: -540, y: 208.5, z: -24, yaw: 307.7, pitch: -42.9, at: [-540, -24], profile: 'amplified' } as const;
+/** The row's live check's page: `SIM_LIVE_POSE` at `REVEAL_RD` on batch with the hook. */
+export function simLiveQuery(): string {
+  return caveQuery(SIM_LIVE_POSE, `&rd=${REVEAL_RD}&renderer=batch&wiTest=1`, profileHash(SIM_LIVE_POSE.profile));
+}
+/** How long sim 2 must keep the reveals idle, and how long sim 8 may take to start one (the stream settled first). */
+export const SIM_IDLE_MS = 4000;
+export const SIM_START_MS = 30_000;
+
+/** The camera's vertical field of view (the settings' default) and the page's projection of world point `p` (page px). */
+export const SHOT_FOV = 70;
+export function projectPoint(pose: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly pitch: number }, p: readonly [number, number, number]): [number, number] | null {
+  const a = (pose.yaw * Math.PI) / 180;
+  const b = (pose.pitch * Math.PI) / 180;
+  const f = [Math.sin(a) * Math.cos(b), Math.sin(b), -Math.cos(a) * Math.cos(b)];
+  const r = [Math.cos(a), 0, Math.sin(a)];
+  const u = [-Math.sin(a) * Math.sin(b), Math.cos(b), Math.cos(a) * Math.sin(b)];
+  const d = [p[0] - pose.x, p[1] - pose.y, p[2] - pose.z];
+  const depth = d[0]! * f[0]! + d[1]! * f[1]! + d[2]! * f[2]!;
+  if (depth <= 0) return null;
+  const tv = Math.tan((SHOT_FOV * Math.PI) / 360);
+  const nx = (d[0]! * r[0]! + d[2]! * r[2]!) / (depth * tv * (VIEWPORT.width / VIEWPORT.height));
+  const ny = (d[0]! * u[0]! + d[1]! * u[1]! + d[2]! * u[2]!) / (depth * tv);
+  return [((nx + 1) / 2) * VIEWPORT.width, ((1 - ny) / 2) * VIEWPORT.height];
+}
+
+/**
+ * The fall the reveal step reads at `waterfall1` (Task 32's scan of its listed voxels): the falling column at x −653,
+ * z −113 under the outlet (−653, 105, −113), y 102 down to 90 (hops 4 to 16: at least a second after the start), in front
+ * of the cliff from the link's eye (rulings P43).
+ */
+export const FALL_COLUMN = { x: -653, z: -113, yTop: 102, yBottom: 90 } as const;
+/** Half the width of the pixel column read, CSS px (the fall is about 26 px wide at its 24 blocks). */
+export const FALL_HALF_PX = 6;
+/**
+ * The pixels the reveal step reads (page px at 1400 × 900): per voxel of `FALL_COLUMN`, its centre projected from
+ * `waterfall1`'s link eye (`sp7bPose`: its corner, y, yaw and pitch) and the 2·`FALL_HALF_PX` + 1 pixels across it.
+ */
+export function fallPixels(): Array<[number, number]> {
+  const pose = sp7bPose('waterfall1');
+  const eye = { ...pose, x: pose.at![0], z: pose.at![1] };
+  const out: Array<[number, number]> = [];
+  for (let y = FALL_COLUMN.yTop; y >= FALL_COLUMN.yBottom; y--) {
+    const s = projectPoint(eye, [FALL_COLUMN.x + 0.5, y + 0.5, FALL_COLUMN.z + 0.5]);
+    if (s === null) continue;
+    for (let dx = -FALL_HALF_PX; dx <= FALL_HALF_PX; dx++) out.push([Math.round(s[0]) + dx, Math.round(s[1])]);
+  }
+  return out;
+}
+/**
+ * The pixels beside the column, `FALL_STRIP_PX` to each side of each of its rows (2·`FALL_HALF_PX` + 1 each): the
+ * fog and the cliff around the fall, which its reveal leaves as they are.
+ */
+export const FALL_STRIP_PX = 48;
+export function fallStripPixels(): Array<[number, number]> {
+  return fallPixels().flatMap(([x, y]): Array<[number, number]> => [[x - FALL_STRIP_PX, y], [x + FALL_STRIP_PX, y]]);
+}
+/**
+ * Whether a pixel changed between two frames of one view: its summed |Δr| + |Δg| + |Δb| at least `FALL_DELTA_MIN`.
+ * The fall's water darkens the fogged column by 23 to 58 summed (Task 32's three SwiftShader runs at RD 4), while the
+ * strips beside it read the same to the unit (0); the fog itself reads blue, so the reading is the change from the
+ * first frame, not a colour.
+ */
+export const FALL_DELTA_MIN = 15;
+export function pixelChanged(a: readonly number[], b: readonly number[]): boolean {
+  return Math.abs(a[0]! - b[0]!) + Math.abs(a[1]! - b[1]!) + Math.abs(a[2]! - b[2]!) >= FALL_DELTA_MIN;
+}
+/**
+ * The column dry on the first frame and water at the end: at least `FALL_WATER_MIN` of its pixels changed; and nothing
+ * else moved meanwhile: at most `FALL_DRY_MAX` of the strips' (SwiftShader's tolerance).
+ */
+export const FALL_WATER_MIN = 0.6;
+export const FALL_DRY_MAX = 0.1;
+/** The longest wait for a link's first reveal to start before a shot taken once the reveals ended. */
+export const REVEAL_START_MS = 3000;
+/** The longest wait for the reveals to end before the water reading (rulings P45). */
+export const FALL_REVEAL_MS = 60_000;
+/** The reveal step's fall page: `waterfall1`'s link at WORLD_RD on batch with the hook, in the capture mode. */
+export function fallPageQuery(): string {
+  const pose = sp7bPose('waterfall1');
+  return caveQuery(pose, `&rd=${WORLD_RD}&renderer=batch&wiTest=1&shot=1`, profileHash(pose.profile));
+}
+
+/**
+ * The opened world's check (rulings R22): a world created in the menu (seed 42, amplified), teleported to `waterfall1`'s
+ * eye and reloaded, opens with its pose saved, so its falls around the camera are done at the lift (`openDisc`); once
+ * the loading screen's fade ends no fall is partial: the reveal manager reads 0 (`revealActive`, which counts the
+ * finishing writes still pending).
+ */
+export const REVEAL_WORLD = { seed: '42', preset: 'amplified' } as const;
 
 // ---------------------------------------------------------------- the caves step's SP6b checks (SP6b spec §12.8)
 
@@ -2930,6 +3195,7 @@ async function runSmoke(t: Smoke): Promise<void> {
   await runSaved(t);
   await runCaves(t);
   await runWater(t);
+  await runReveal(t);
 }
 
 const statsOf = (s: SliceRead): SliceStatsText | null => parseSliceStats(s.stats);
@@ -6692,6 +6958,278 @@ async function runWater(t: Smoke): Promise<void> {
     await setViewport(p, VIEWPORT.width, VIEWPORT.height);
   }
   t.check(t.errors.length === errors0, 'water: no page error during the shots', t.errors.slice(errors0));
+}
+
+// ---------------------------------------------------------------- the reveal step (SP7b spec §8, §13.6, §19)
+
+/** The Simulation distance row as it reads (null when absent), with the stored simulation distance and RD. */
+const SIM_ROW_READ = `(() => {
+  const s = document.getElementById(${JSON.stringify(SIM_SETTING.id)});
+  if (s === null) return null;
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem(${JSON.stringify(SETTINGS_KEY)}) ?? '{}'); } catch { stored = {}; }
+  return {
+    label: s.closest('.help-setting')?.querySelector('.help-setting-label')?.textContent ?? null, shown: s.offsetParent !== null,
+    values: [...s.options].map((o) => o.value), labels: [...s.options].map((o) => o.textContent), value: s.value,
+    text: s.selectedOptions[0]?.textContent ?? null, storedSim: stored.simDistance ?? null, storedRd: stored.rd ?? null,
+  };
+})()`;
+interface SimRowRead {
+  readonly label: string | null; readonly shown: boolean; readonly values: string[]; readonly labels: string[]; readonly value: string;
+  readonly text: string | null; readonly storedSim: number | null; readonly storedRd: number | null;
+}
+/** Whether the row reads labelled, shown, and offering `simOptions(bound)`. */
+const simRowOk = (r: SimRowRead | null, bound: number): boolean => r !== null && r.shown && r.label === SIM_SETTING.label
+  && sameJson(r.values, simOptions(bound).values) && sameJson(r.labels, simOptions(bound).labels);
+
+/**
+ * The Simulation distance row (SP7b spec §8, D10, §19): on the start screen (`/`), Settings shows it offering 2 … the
+ * stored RD (`startSimBound`), and 2 is stored from there; at `SIM_LIVE_POSE` at RD 8 (`simLiveQuery`) G shows it offering
+ * 2 … 8 with 2 selected, and with the stream settled the reveals stay idle for `SIM_IDLE_MS` (no spring column within
+ * sim 2's disc); 8 picked, the Settings closed, a reveal starts within `SIM_START_MS` with no reload (live); the RD set
+ * to 6 rebuilds the row to 2 … 6, back to 8 to 2 … 8 with 8 restored (in step with the RD); the explicit 6 picked shows
+ * as "Default (6)", as a stored 6 does (rulings R24). The stored RD is put back as the start screen read it.
+ */
+async function revealSettingsChecks(t: Smoke): Promise<void> {
+  const p = t.page;
+  await p.goto(p.base, `document.getElementById('start-settings') !== null`);
+  await p.click('#start-settings');
+  if (!(await holds(t, SETTINGS_SHOWN, 'reveal: Settings opens over the start screen', 5000, () => p.eval(START_READ)))) return;
+  const start = await p.eval<SimRowRead | null>(SIM_ROW_READ);
+  const storedRd = start?.storedRd ?? null;
+  const bound = startSimBound(storedRd);
+  t.check(simRowOk(start, bound) && start!.value === String(start!.storedSim ?? SIM_SETTING.defaultSim),
+    `reveal: on the start screen (/), Settings shows the "${SIM_SETTING.label}" row offering 2 … ${bound} (the stored RD: ${storedRd ?? `none, ${SIM_SETTING.rdMax}`}), "Default (${Math.min(SIM_SETTING.defaultSim, bound)})" first`, start);
+  await p.choose(`#${SIM_SETTING.id}`, String(REVEAL_SIM_LOW));
+  await holds(t, `(${SIM_ROW_READ})?.storedSim === ${REVEAL_SIM_LOW}`, `reveal: the start screen's ${REVEAL_SIM_LOW} is stored`, 5000, () => p.eval(SIM_ROW_READ));
+  await p.key('Escape', 'Escape', 27);
+  await holds(t, SETTINGS_HIDDEN, 'reveal: Esc closes the Settings over the start screen', 5000, () => p.eval(START_READ));
+
+  const settings = async (what: string): Promise<SimRowRead | null> => {
+    await worldKey(p, 'g', SMOKE_KEYS.settings, 71);
+    if (!(await holds(t, SETTINGS_SHOWN, `reveal: G opens the Settings (${what})`, 5000, () => p.eval(FOCUSED)))) return null;
+    return p.eval<SimRowRead | null>(SIM_ROW_READ);
+  };
+  const close = async (what: string): Promise<boolean> => {
+    await p.key('Escape', 'Escape', 27);
+    return holds(t, SETTINGS_HIDDEN, `reveal: Esc closes the Settings (${what})`, 5000, () => p.eval(FOCUSED));
+  };
+  try {
+    if (!(await openCavePage(t, simLiveQuery(), `reveal: the live check's place at RD ${REVEAL_RD}`))) return;
+    const settled = `__wiTest.rd() >= ${REVEAL_RD} && __wiTest.filled() === __wiTest.rd()`;
+    if (!(await holds(t, settled, `reveal: the stream settled at RD ${REVEAL_RD}`, STREAM_SETTLED_MS, () => p.eval('[__wiTest.rd(), __wiTest.filled()]')))) return;
+    const atLow = await settings(`RD ${REVEAL_RD}, sim ${REVEAL_SIM_LOW}`);
+    t.check(simRowOk(atLow, REVEAL_RD) && atLow!.value === String(REVEAL_SIM_LOW),
+      `reveal: at RD ${REVEAL_RD} the row offers 2 … ${REVEAL_RD} and reads the stored ${REVEAL_SIM_LOW}`, atLow);
+    if (!(await close(`sim ${REVEAL_SIM_LOW}`))) return;
+    let busy = 0;
+    for (const t0 = Date.now(); Date.now() - t0 < SIM_IDLE_MS; await sleep(250)) busy = Math.max(busy, await p.eval<number>('__wiTest.revealActive()'));
+    t.check(busy === 0, `reveal: at sim ${REVEAL_SIM_LOW} no reveal starts in ${SIM_IDLE_MS / 1000} s (revealActive() read at most ${busy}: no spring column within its disc)`, busy);
+    if ((await settings(`sim ${REVEAL_SIM_LOW} → ${REVEAL_RD}`)) === null) return;
+    await p.choose(`#${SIM_SETTING.id}`, String(REVEAL_RD));
+    await holds(t, `(${SIM_ROW_READ})?.storedSim === ${REVEAL_RD}`, `reveal: the row's ${REVEAL_RD} is stored`, 5000, () => p.eval(SIM_ROW_READ));
+    if (!(await close(`sim ${REVEAL_RD}`))) return;
+    await holds(t, '__wiTest.revealActive() > 0', `reveal: sim ${REVEAL_SIM_LOW} → ${REVEAL_RD} is live: a reveal starts with no reload`, SIM_START_MS, () => p.eval('__wiTest.revealActive()'));
+    if ((await settings('the RD changes')) === null) return;
+    await p.choose(`#${SIM_SETTING.rdId}`, String(REVEAL_RD_LOWER));
+    const lower = await p.eval<SimRowRead | null>(SIM_ROW_READ);
+    t.check(simRowOk(lower, REVEAL_RD_LOWER) && lower!.storedSim === REVEAL_RD,
+      `reveal: the RD ${REVEAL_RD} → ${REVEAL_RD_LOWER} rebuilds the row to 2 … ${REVEAL_RD_LOWER}, the stored ${REVEAL_RD} kept (in step with the RD)`, lower);
+    await p.choose(`#${SIM_SETTING.rdId}`, String(REVEAL_RD));
+    const back = await p.eval<SimRowRead | null>(SIM_ROW_READ);
+    t.check(simRowOk(back, REVEAL_RD) && back!.value === String(REVEAL_RD),
+      `reveal: the RD back to ${REVEAL_RD} offers 2 … ${REVEAL_RD} again and restores ${REVEAL_RD}`, back);
+    await p.eval(`(() => { const s = document.getElementById(${JSON.stringify(SIM_SETTING.id)}); s.focus(); s.selectedIndex = [...s.options].findIndex((o) => o.textContent === '6'); s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    const six = await p.eval<SimRowRead | null>(SIM_ROW_READ);
+    t.check(six !== null && six.storedSim === SIM_SETTING.defaultSim && six.text === `Default (${SIM_SETTING.defaultSim})`,
+      `reveal: the explicit 6 picked is stored and shows as "Default (${SIM_SETTING.defaultSim})" (rulings R24)`, six);
+    await close('the RD changes');
+  } finally {
+    // The stored RD and simulation distance as the start screen read them (the profile `--shots` keeps).
+    await p.eval(`(() => { const k = ${JSON.stringify(SETTINGS_KEY)}; let s = {}; try { s = JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { s = {}; } s.rd = ${JSON.stringify(storedRd)}; s.simDistance = ${start?.storedSim ?? SIM_SETTING.defaultSim}; localStorage.setItem(k, JSON.stringify(s)); return true; })()`).catch(() => undefined);
+  }
+}
+
+/** The share of `px` that changed between captures `a` and `b` (`pixelChanged`). */
+function changedShare(a: { readonly width: number; readonly rgba: Uint8Array }, b: { readonly width: number; readonly rgba: Uint8Array }, px: ReadonlyArray<readonly [number, number]>): number {
+  return px.filter(([x, y]) => pixelChanged(pixelAt(a, x, y), pixelAt(b, x, y))).length / px.length;
+}
+
+/**
+ * Polls the page expression `pred` every 25 ms (bounded by `ms`): its first value that is not null with the wall clock
+ * then, or null. For the first frame after the loading screen lifts (`until`'s once-a-frame check runs after it).
+ */
+async function pollValue<T>(p: Page, pred: string, ms: number): Promise<{ readonly value: T; readonly at: number } | null> {
+  for (const t0 = Date.now(); Date.now() - t0 <= ms; await sleep(25)) {
+    const value = await p.eval<T | null>(`(() => { try { return ${pred}; } catch { return null; } })()`).catch(() => null);
+    if (value !== null) return { value, at: Date.now() };
+  }
+  return null;
+}
+
+/**
+ * The reveal at `waterfall1` (spec §13.6, rulings P43, P45), its link at RD 4 in the capture mode (`fallPageQuery`):
+ * the first frame after the loading screen lifts, then, once the fall's reveal started and the reveals ended
+ * (`REVEALS_IDLE`, at most `FALL_REVEAL_MS`), three frames and the last: the pixel column under the outlet
+ * (`fallPixels`) was dry on the first and is water on the last (at least `FALL_WATER_MIN` of it changed,
+ * `pixelChanged`), while the strips beside it (`fallStripPixels`) did not move (at most `FALL_DRY_MAX`). With --shots
+ * both frames are kept (`reveal-fall-dry.png`, `reveal-fall-water.png`, not committed).
+ */
+async function revealFallChecks(t: Smoke): Promise<void> {
+  const p = t.page;
+  await p.goto(`${p.base}${fallPageQuery()}`, 'window.__wiWorld !== undefined');
+  const lift = await pollValue<boolean>(p, 'window.__wiWorld.revealed === true || null', WORLD_MS);
+  if (lift === null) {
+    t.check(false, `reveal: waterfall1's page revealed within ${WORLD_MS / 1000} s`);
+    return;
+  }
+  const first = await p.capture();
+  const firstMs = Date.now() - lift.at;
+  t.save('reveal-fall-dry.png', first.png);
+  await holds(t, '__wiTest.revealActive() > 0', "reveal: waterfall1's reveal starts", 30_000, () => p.eval('__wiTest.revealActive()'));
+  if (!(await holds(t, REVEALS_IDLE, 'reveal: the reveals end', FALL_REVEAL_MS, () => p.eval('__wiTest.revealActive()')))) return;
+  await frames(p, 3, 'reveal: three frames after the reveals ended');
+  const last = await p.capture();
+  t.save('reveal-fall-water.png', last.png);
+  const column = changedShare(first, last, fallPixels());
+  const strips = changedShare(first, last, fallStripPixels());
+  t.check(column >= FALL_WATER_MIN,
+    `reveal: at waterfall1 (RD ${WORLD_RD}) the fall's pixel column under the outlet was dry on the first frame after the lift (${firstMs} ms after it) and is water once the reveals ended: ${(column * 100).toFixed(1)} % of its ${fallPixels().length} px changed by ≥ ${FALL_DELTA_MIN} (≥ ${FALL_WATER_MIN * 100} %; SwiftShader's tolerance)`, column);
+  t.check(strips <= FALL_DRY_MAX,
+    `reveal: the strips ${FALL_STRIP_PX} px beside the column did not move meanwhile: ${(strips * 100).toFixed(1)} % changed (≤ ${FALL_DRY_MAX * 100} %), so the change is the fall's`, strips);
+}
+
+/**
+ * The opened world (rulings R22, spec §5.3): New world with seed 42 and amplified, its page with the hook at RD 4, M and
+ * a click teleport to `waterfall1`'s eye, the stream settled and the pose flushed; a reload opens it with its pose saved
+ * (`openDisc` at the lift), and at the first reading once the loading screen is removed (the fade ended)
+ * `revealActive()` reads 0: no fall is partial.
+ */
+async function revealOpenedChecks(t: Smoke): Promise<void> {
+  const p = t.page;
+  await p.goto(p.base, `document.getElementById('start-new') !== null`);
+  await p.click('#start-new');
+  await p.until(`document.getElementById('new-world')?.hidden === false`, 'reveal: New world', 5000);
+  await p.typeInto('#new-seed', REVEAL_WORLD.seed);
+  await p.choose('#new-preset', REVEAL_WORLD.preset);
+  await p.click('#new-create');
+  const reached = await polled(p, 'window.__wiWorld !== undefined', 30_000);
+  const id = createdWorldId(await p.eval<string>('location.pathname + location.search'));
+  t.check(reached !== null && id !== null, `reveal: Create (seed ${REVEAL_WORLD.seed}, ${REVEAL_WORLD.preset}) reaches /?world=<id>`, id);
+  if (id === null) return;
+  await p.goto(`${p.base}${savedWorldQuery(id)}&rd=${WORLD_RD}`, 'window.__wiWorld !== undefined');
+  if (!(await savedRevealed(t, 'reveal: the new world'))) return;
+  const target = { x: SP7B_AT.waterfall1[0], z: SP7B_AT.waterfall1[1] };
+  const cam = await hookPose(p);
+  await pressM(p);
+  await p.until(OVERLAY_SHOWN, 'reveal: the overlay after M', 15_000);
+  if (await p.eval<boolean>(WORLD_SPLIT)) {
+    await p.click('#map-mode-full');
+    await p.until(`!(${WORLD_SPLIT})`, 'reveal: the map in full screen', 5000);
+  }
+  const box = await p.eval<Box>(MAP_CANVAS_BOX);
+  const click = { x: Math.round(box.x + box.width / 2 + (target.x - cam.x) / WORLD_MAP_BPP), y: Math.round(box.y + box.height / 2 + (target.z - cam.z) / WORLD_MAP_BPP) };
+  await p.clickAt(click.x, click.y);
+  if (!(await holds(t, `__wiTest.lastLanding() !== null && (${OVERLAY_CLOSED})`, `reveal: the click at waterfall1's eye (${target.x}, ${target.z}) teleports`, 10_000, () => hookPose(p)))) return;
+  const landed = await hookPose(p);
+  t.check(Math.abs(landed.x - target.x) <= WORLD_MAP_BPP && Math.abs(landed.z - target.z) <= WORLD_MAP_BPP,
+    `reveal: the camera at (${landed.x.toFixed(1)}, ${landed.z.toFixed(1)}), within ${WORLD_MAP_BPP} blocks of waterfall1's eye`, { cam, click, landed });
+  await holds(t, WATER_STREAM_SETTLED, `reveal: the stream settled at RD ${WORLD_RD} at waterfall1`, STREAM_SETTLED_MS, () => p.eval('[__wiTest.rd(), __wiTest.filled()]'));
+  await holds(t, REVEALS_IDLE, "reveal: the new world's reveals end there", FALL_REVEAL_MS, () => p.eval('__wiTest.revealActive()'));
+  const flushed = await p.eval<{ ok: boolean }>('__wiTest.flushNow()');
+  t.check(flushed.ok, 'reveal: flushNow() saves the pose', flushed);
+  await p.eval(MARK_DOCUMENT);
+  await p.cdp.send('Page.reload', {});
+  const read = await pollValue<{ active: number; frames: number; x: number; z: number }>(p,
+    `window.__wiSmokeOld === undefined && window.__wiWorld?.revealed === true && document.getElementById('loading-screen') === null && typeof __wiTest === 'object' ? { active: __wiTest.revealActive(), frames: window.__wiWorld.frames, x: __wiTest.pose().x, z: __wiTest.pose().z } : null`,
+    WORLD_MS);
+  t.check(read !== null && Math.abs(read.value.x - landed.x) <= 0.5 && Math.abs(read.value.z - landed.z) <= 0.5,
+    `reveal: the reload opens the world at its saved pose (${read === null ? '?' : `${read.value.x.toFixed(1)}, ${read.value.z.toFixed(1)}`})`, read);
+  t.check(read !== null && read.value.active === 0,
+    `reveal: once the loading screen's fade ends the opened world shows no partial fall: revealActive() ${read?.value.active ?? '?'} (frame ${read?.value.frames ?? '?'}; rulings R22)`, read);
+}
+
+/** The "Frames are slow" notice dismissed if it shows (the capture mode keeps it: SwiftShader at RD 12 trips it). */
+async function dismissSlow(p: Page): Promise<void> {
+  if (await p.eval<boolean>(`document.getElementById('world-slow-dismiss') !== null`)) await p.click('#world-slow-dismiss');
+}
+
+/** Sets the stored night vision and, when given, the water tier, on the current page's origin (the next page opens with them). */
+async function storeShotSettings(p: Page, nightVision: boolean, water: 'fast' | 'fancy' | null): Promise<void> {
+  await p.eval(`(() => { const k = ${JSON.stringify(SETTINGS_KEY)}; let s = {}; try { s = JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { s = {}; } s.nightVision = ${nightVision}; ${water === null ? '' : `s.water = ${JSON.stringify(water)};`} localStorage.setItem(k, JSON.stringify(s)); return true; })()`);
+}
+
+/**
+ * SP7b's review shots (`SP7B_SHOTS`, spec §13.6), with --shots only, each on a page of its own at its link's place
+ * (`sp7bShotQuery`: RD 12, the capture mode), night vision stored for `SP7B_NIGHT_VISION` and the tier for a tier's
+ * shot before the page opens: a link's sequence (`shotTimes`) on the wall clock from its loading screen's lift (rulings
+ * P45), then its other shots once the stream settled at RD 12 and the reveals ended (`REVEALS_IDLE`). The stored
+ * settings are put back.
+ */
+async function revealShots(t: Smoke): Promise<void> {
+  const p = t.page;
+  const stored = await p.eval<{ nightVision: boolean; water: 'fast' | 'fancy' | null }>(`(() => { let s = {}; try { s = JSON.parse(localStorage.getItem(${JSON.stringify(SETTINGS_KEY)}) ?? '{}'); } catch { s = {}; } return { nightVision: s.nightVision === true, water: s.water ?? null }; })()`);
+  try {
+    for (const id of SP7B_POSE_IDS) {
+      const night = SP7B_NIGHT_VISION.includes(id);
+      const times = shotTimes(id);
+      if (times.length > 0) {
+        await storeShotSettings(p, night, null);
+        await p.goto(`${p.base}${sp7bShotQuery(id)}`, 'window.__wiWorld !== undefined');
+        const lift = await pollValue<boolean>(p, 'window.__wiWorld.revealed === true || null', WORLD_MS);
+        if (lift === null) {
+          t.check(false, `reveal shots: ${id} revealed within ${WORLD_MS / 1000} s`);
+          continue;
+        }
+        const taken: string[] = [];
+        for (const s of times) {
+          await sleep(lift.at + 1000 * s - Date.now());
+          await dismissSlow(p);
+          const r = await p.cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+          taken.push(`${s} s at ${((Date.now() - lift.at) / 1000).toFixed(2)} s`);
+          t.save(sp7bShotFile(id, s, null), Buffer.from(String(r['data']), 'base64'));
+        }
+        console.log(`  ${id}'s sequence after the lift: ${taken.join(', ')}`);
+      }
+      for (const s of SP7B_SHOTS.filter((x) => x.pose === id && x.t === null)) {
+        await storeShotSettings(p, night, s.tier);
+        if (!(await openCavePage(t, sp7bShotQuery(id), `reveal shots: ${s.file}`))) continue;
+        await holds(t, STREAM_SETTLED, `reveal shots: the stream settled at RD ${SHOT_RD} before ${s.file}`, STREAM_SETTLED_MS, () => p.eval('[__wiTest.rd(), __wiTest.filled()]'));
+        // The reveals start a few frames after the lift (§5.2: every member's 3 × 3 shown): one is waited for (a link
+        // with none in its simulation distance waits out the bound), then their end.
+        await p.until('__wiTest.revealActive() > 0', `reveal shots: a reveal starts before ${s.file}`, REVEAL_START_MS).catch(() => 0);
+        await holds(t, REVEALS_IDLE, `reveal shots: the reveals ended before ${s.file}`, REVEALS_IDLE_MS, () => p.eval('__wiTest.revealActive()'));
+        await sleep(night ? 1600 : 500);
+        await dismissSlow(p);
+        await frames(p, 3, `reveal shots: three frames before ${s.file}`);
+        t.save(s.file, (await p.capture()).png);
+      }
+    }
+  } finally {
+    await storeShotSettings(p, stored.nightVision, stored.water).catch(() => undefined);
+  }
+}
+
+async function runReveal(t: Smoke): Promise<void> {
+  const p = t.page;
+  t.step(`reveal: the Simulation distance row on the start screen (2 … the stored RD) and at RD ${REVEAL_RD} (2 … ${REVEAL_RD}, in step with the RD and live); ${fallPageQuery()} (waterfall1): the fall's pixel column dry on the first frame after the lift and water once the reveals ended; an opened world with no partial fall after the fade`);
+  const errors0 = t.errors.length;
+  await setViewport(p, VIEWPORT.width, VIEWPORT.height);
+  for (const [part, run] of [['the Simulation distance row', revealSettingsChecks], ["waterfall1's fall", revealFallChecks], ['the opened world', revealOpenedChecks]] as const) {
+    try {
+      await run(t);
+    } catch (e) {
+      t.check(false, `reveal: ${part} stopped: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  t.check(t.errors.length === errors0, 'reveal: no page error', t.errors.slice(errors0));
+  if (t.shots === null) return;
+  try {
+    await revealShots(t);
+  } catch (e) {
+    t.check(false, `reveal: the shots stopped: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  t.check(t.errors.length === errors0, 'reveal: no page error during the shots', t.errors.slice(errors0));
 }
 
 // ---------------------------------------------------------------- screenshots (spec §12)
