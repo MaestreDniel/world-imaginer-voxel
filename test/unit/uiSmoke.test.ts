@@ -122,7 +122,7 @@ import { createGenContext } from '../../src/gen/context';
 import { seedFromInput } from '../../src/core/seed';
 import {
   FALL_COLUMN, FALL_DELTA_MIN, FALL_DRY_MAX, FALL_HALF_PX, FALL_REVEAL_MS, FALL_STRIP_PX, FALL_WATER_MIN, fallPageQuery, fallPixels, fallStripPixels, pixelChanged, projectPoint,
-  REVEAL_RD, REVEAL_RD_LOWER, REVEAL_SIM_LOW, REVEAL_START_MS, REVEAL_WORLD, SHOT_FOV, SIM_LIVE_POSE, SIM_SETTING, simLiveQuery, simOptions, SP7B_AT, SP7B_EYES, SP7B_FALLS,
+  REVEAL_RD, REVEAL_RD_LOWER, REVEAL_SIM_LOW, REVEAL_START_MS, REVEAL_WORLD, SIM_LIVE_POSE, SIM_SETTING, simLiveQuery, simOptions, SP7B_AT, SP7B_EYES, SP7B_FALLS,
   SP7B_NIGHT_VISION, SP7B_POSE_IDS, SP7B_POSES, SP7B_SHOTS, SP7B_TIERS, sp7bLink, sp7bPose, sp7bShotFile, sp7bShotQuery, shotTimes, startSimBound,
   type Sp7bPoseId,
 } from '../tools/uiSmoke';
@@ -2895,28 +2895,38 @@ describe('UI smoke test: SP7b\'s review links, shot sequences and the reveal ste
   });
 
   test('the reveal step reads waterfall1\'s fall from its link\'s eye (rulings P43): the pixel column under the outlet, dry on the first frame after the lift and water once the reveals ended (rulings P45); the opened world\'s check (rulings R22)', () => {
-    expect(SHOT_FOV).toBe(SETTINGS_DEFAULTS.fov);
-    // The projection: the view's centre ray lands on the viewport's centre; a point right of it lands right of the centre.
+    // The projection, at the field of view it is given: the view's centre ray lands on the viewport's centre, a point
+    // behind the eye nowhere, and a point fov/2 above the axis on the viewport's top edge, at the default 70 and at the
+    // 80 that settings-world leaves stored for every later page (Task 32 review I1).
     const pose = { x: 0, y: 0, z: 0, yaw: 30, pitch: -10 };
     const [fx, fy, fz] = lookVector(pose.yaw, pose.pitch);
-    expect(projectPoint(pose, [10 * fx, 10 * fy, 10 * fz])!.map((v) => Math.round(v * 1e6) / 1e6)).toEqual([VIEWPORT.width / 2, VIEWPORT.height / 2]);
-    expect(projectPoint(pose, [-10 * fx, -10 * fy, -10 * fz])).toBeNull();
+    const round = (v: readonly number[] | null): number[] | null => v === null ? null : v.map((c) => Math.round(c * 1e6) / 1e6);
+    for (const fov of [SETTINGS_DEFAULTS.fov, SETTINGS_FOV]) {
+      expect(round(projectPoint(pose, [10 * fx, 10 * fy, 10 * fz], fov)), String(fov)).toEqual([VIEWPORT.width / 2, VIEWPORT.height / 2]);
+      expect(projectPoint(pose, [-10 * fx, -10 * fy, -10 * fz], fov)).toBeNull();
+      const up = Math.tan((fov * Math.PI) / 360);
+      expect(round(projectPoint({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, [0, 10 * up, -10], fov)), String(fov)).toEqual([VIEWPORT.width / 2, 0]);
+    }
+    // The column read follows the field of view: at 80 its rows sit lower than at 70 (above the centre they come nearer it).
+    expect(fallPixels(SETTINGS_FOV)).not.toEqual(fallPixels(SETTINGS_DEFAULTS.fov));
     // The column's voxels are open in the generator (the fall's), up to the outlet (−653, 105, −113), the spring's voxel
     // (−653, 105, −114) in the rock face behind it; and the column in view.
     const dc = createDensityContext(createGenContext(seedFromInput('42'), resolveProfile('amplified')));
     const solid = (x: number, y: number, z: number): boolean => terrainSolidAt(aquiferOf(dc.ctx), dc, x, y, z);
     for (let y = FALL_COLUMN.yBottom; y <= FALL_COLUMN.yTop + 3; y++) expect(solid(FALL_COLUMN.x, y, FALL_COLUMN.z), String(y)).toBe(false);
     expect(solid(FALL_COLUMN.x, FALL_COLUMN.yTop + 3, FALL_COLUMN.z - 1)).toBe(true);
-    const px = fallPixels();
-    expect(px).toHaveLength((FALL_COLUMN.yTop - FALL_COLUMN.yBottom + 1) * (2 * FALL_HALF_PX + 1));
-    for (const [x, y] of px) expect(x >= 0 && x < VIEWPORT.width && y >= 0 && y < VIEWPORT.height, `${x}, ${y}`).toBe(true);
-    // The strips beside the column, inside the viewport and clear of the fall (about 26 px wide at its 24 blocks).
-    const strips = fallStripPixels();
-    expect(strips).toHaveLength(2 * px.length);
-    for (const [x, y] of strips) expect(x >= 0 && x < VIEWPORT.width && y >= 0 && y < VIEWPORT.height, `${x}, ${y}`).toBe(true);
+    for (const fov of [SETTINGS_DEFAULTS.fov, SETTINGS_FOV]) {
+      const px = fallPixels(fov);
+      expect(px).toHaveLength((FALL_COLUMN.yTop - FALL_COLUMN.yBottom + 1) * (2 * FALL_HALF_PX + 1));
+      for (const [x, y] of px) expect(x >= 0 && x < VIEWPORT.width && y >= 0 && y < VIEWPORT.height, `${fov}: ${x}, ${y}`).toBe(true);
+      // The strips beside the column, inside the viewport and clear of the fall (about 26 px wide at its 24 blocks).
+      const strips = fallStripPixels(fov);
+      expect(strips).toHaveLength(2 * px.length);
+      for (const [x, y] of strips) expect(x >= 0 && x < VIEWPORT.width && y >= 0 && y < VIEWPORT.height, `${fov}: ${x}, ${y}`).toBe(true);
+    }
     expect(FALL_STRIP_PX - FALL_HALF_PX).toBeGreaterThan(26);
     // A changed pixel: the summed channel change at least FALL_DELTA_MIN (Task 32's frames: dry (146, 172, 203), water
-    // (132, 159, 194) in the fogged column at RD 4, 36 summed; the column's least change over three runs 23, the strips' 0).
+    // (132, 159, 194) in the fogged column at RD 4, 36 summed; at the page's FOV 80 the column's least change 25, the strips' 0).
     expect(pixelChanged([146, 172, 203], [132, 159, 194])).toBe(true);
     expect(pixelChanged([146, 172, 203], [139, 166, 201])).toBe(true);
     expect(pixelChanged([146, 172, 203], [142, 168, 201])).toBe(false);
@@ -2937,8 +2947,12 @@ describe('UI smoke test: SP7b\'s review links, shot sequences and the reveal ste
     expect(fall.indexOf('const first = await p.capture();')).toBeGreaterThan(fall.indexOf("pollValue<boolean>(p, 'window.__wiWorld.revealed === true || null'"));
     expect(fall.indexOf('const first = await p.capture();')).toBeLessThan(fall.indexOf(REVEALS_IDLE_TEXT));
     expect(fall.indexOf(REVEALS_IDLE_TEXT)).toBeLessThan(fall.indexOf('const last = await p.capture();'));
-    expect(fall).toContain('changedShare(first, last, fallPixels())');
-    expect(fall).toContain('changedShare(first, last, fallStripPixels())');
+    // The page's own field of view read after the lift, and both pixel sets projected at it.
+    expect(fall).toContain("const fov = await p.eval<number>('__wiTest.fov()');");
+    expect(fall.indexOf("'__wiTest.fov()'")).toBeLessThan(fall.indexOf('changedShare('));
+    expect(fall).toContain('changedShare(first, last, fallPixels(fov))');
+    expect(fall).toContain('changedShare(first, last, fallStripPixels(fov))');
+    expect(fall).not.toMatch(/fall(?:Strip)?Pixels\(\)/);
     const open = body('revealOpenedChecks');
     expect(open).toContain('__wiTest.revealActive()');
     expect(open).toContain("getElementById('loading-screen') === null");

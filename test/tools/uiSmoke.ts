@@ -167,7 +167,7 @@
  *   offers 2 … 8 reading 2, no reveal starts at sim 2, 8 picked starts one with no reload (live), the RD 6 and back
  *   rebuild it to 2 … 6 and 2 … 8 with 8 restored (in step), and the explicit 6 shows as "Default (6)"
  *   (`revealSettingsChecks`); at `waterfall1` at RD 4 in the capture mode (`fallPageQuery`) the fall's pixel column
- *   under the outlet (`fallPixels`, from its link's eye) reads dry on the first frame after the lift and water once the
+ *   under the outlet (`fallPixels`, from its link's eye at the page's FOV, `__wiTest.fov()`) reads dry on the first frame after the lift and water once the
  *   reveals ended, SwiftShader's tolerance (`revealFallChecks`); a world created in the menu (seed 42, amplified),
  *   teleported to `waterfall1`'s eye and reloaded opens at its saved pose with `revealActive()` 0 once the loading
  *   screen's fade ends: no fall partial (rulings R22, `revealOpenedChecks`);
@@ -1859,9 +1859,12 @@ export function simLiveQuery(): string {
 export const SIM_IDLE_MS = 4000;
 export const SIM_START_MS = 30_000;
 
-/** The camera's vertical field of view (the settings' default) and the page's projection of world point `p` (page px). */
-export const SHOT_FOV = 70;
-export function projectPoint(pose: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly pitch: number }, p: readonly [number, number, number]): [number, number] | null {
+/**
+ * The page's projection of world point `p` (page px) from `pose` at the camera's vertical field of view `fov` (degrees).
+ * The caller passes the page's own (`__wiTest.fov()`): the settings are shared by every page of the profile, and
+ * `settings-world` leaves `SETTINGS_FOV` 80 stored, not the default 70 (Task 32 review I1).
+ */
+export function projectPoint(pose: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly pitch: number }, p: readonly [number, number, number], fov: number): [number, number] | null {
   const a = (pose.yaw * Math.PI) / 180;
   const b = (pose.pitch * Math.PI) / 180;
   const f = [Math.sin(a) * Math.cos(b), Math.sin(b), -Math.cos(a) * Math.cos(b)];
@@ -1870,7 +1873,7 @@ export function projectPoint(pose: { readonly x: number; readonly y: number; rea
   const d = [p[0] - pose.x, p[1] - pose.y, p[2] - pose.z];
   const depth = d[0]! * f[0]! + d[1]! * f[1]! + d[2]! * f[2]!;
   if (depth <= 0) return null;
-  const tv = Math.tan((SHOT_FOV * Math.PI) / 360);
+  const tv = Math.tan((fov * Math.PI) / 360);
   const nx = (d[0]! * r[0]! + d[2]! * r[2]!) / (depth * tv * (VIEWPORT.width / VIEWPORT.height));
   const ny = (d[0]! * u[0]! + d[1]! * u[1]! + d[2]! * u[2]!) / (depth * tv);
   return [((nx + 1) / 2) * VIEWPORT.width, ((1 - ny) / 2) * VIEWPORT.height];
@@ -1886,14 +1889,15 @@ export const FALL_COLUMN = { x: -653, z: -113, yTop: 102, yBottom: 90 } as const
 export const FALL_HALF_PX = 6;
 /**
  * The pixels the reveal step reads (page px at 1400 × 900): per voxel of `FALL_COLUMN`, its centre projected from
- * `waterfall1`'s link eye (`sp7bPose`: its corner, y, yaw and pitch) and the 2·`FALL_HALF_PX` + 1 pixels across it.
+ * `waterfall1`'s link eye (`sp7bPose`: its corner, y, yaw and pitch) at the page's field of view `fov`, and the
+ * 2·`FALL_HALF_PX` + 1 pixels across it.
  */
-export function fallPixels(): Array<[number, number]> {
+export function fallPixels(fov: number): Array<[number, number]> {
   const pose = sp7bPose('waterfall1');
   const eye = { ...pose, x: pose.at![0], z: pose.at![1] };
   const out: Array<[number, number]> = [];
   for (let y = FALL_COLUMN.yTop; y >= FALL_COLUMN.yBottom; y--) {
-    const s = projectPoint(eye, [FALL_COLUMN.x + 0.5, y + 0.5, FALL_COLUMN.z + 0.5]);
+    const s = projectPoint(eye, [FALL_COLUMN.x + 0.5, y + 0.5, FALL_COLUMN.z + 0.5], fov);
     if (s === null) continue;
     for (let dx = -FALL_HALF_PX; dx <= FALL_HALF_PX; dx++) out.push([Math.round(s[0]) + dx, Math.round(s[1])]);
   }
@@ -1904,14 +1908,14 @@ export function fallPixels(): Array<[number, number]> {
  * fog and the cliff around the fall, which its reveal leaves as they are.
  */
 export const FALL_STRIP_PX = 48;
-export function fallStripPixels(): Array<[number, number]> {
-  return fallPixels().flatMap(([x, y]): Array<[number, number]> => [[x - FALL_STRIP_PX, y], [x + FALL_STRIP_PX, y]]);
+export function fallStripPixels(fov: number): Array<[number, number]> {
+  return fallPixels(fov).flatMap(([x, y]): Array<[number, number]> => [[x - FALL_STRIP_PX, y], [x + FALL_STRIP_PX, y]]);
 }
 /**
  * Whether a pixel changed between two frames of one view: its summed |Δr| + |Δg| + |Δb| at least `FALL_DELTA_MIN`.
- * The fall's water darkens the fogged column by 23 to 58 summed (Task 32's three SwiftShader runs at RD 4), while the
- * strips beside it read the same to the unit (0); the fog itself reads blue, so the reading is the change from the
- * first frame, not a colour.
+ * The fall's water darkens the fogged column by 25 to 59 summed (median 39; Task 32's fix run on SwiftShader at RD 4,
+ * the column projected at the page's FOV 80), while the strips beside it read the same to the unit (0); the fog itself
+ * reads blue, so the reading is the change from the first frame, not a colour.
  */
 export const FALL_DELTA_MIN = 15;
 export function pixelChanged(a: readonly number[], b: readonly number[]): boolean {
@@ -7050,6 +7054,12 @@ async function revealSettingsChecks(t: Smoke): Promise<void> {
   }
 }
 
+/** The least, median and largest summed |Δr| + |Δg| + |Δb| of `px` between captures `a` and `b` (the calibration's record). */
+function changeRange(a: { readonly width: number; readonly rgba: Uint8Array }, b: { readonly width: number; readonly rgba: Uint8Array }, px: ReadonlyArray<readonly [number, number]>): string {
+  const d = px.map(([x, y]) => { const u = pixelAt(a, x, y); const v = pixelAt(b, x, y); return Math.abs(u[0]! - v[0]!) + Math.abs(u[1]! - v[1]!) + Math.abs(u[2]! - v[2]!); }).sort((m, n) => m - n);
+  return `${d[0]} / ${d[d.length >> 1]} / ${d[d.length - 1]}`;
+}
+
 /** The share of `px` that changed between captures `a` and `b` (`pixelChanged`). */
 function changedShare(a: { readonly width: number; readonly rgba: Uint8Array }, b: { readonly width: number; readonly rgba: Uint8Array }, px: ReadonlyArray<readonly [number, number]>): number {
   return px.filter(([x, y]) => pixelChanged(pixelAt(a, x, y), pixelAt(b, x, y))).length / px.length;
@@ -7086,15 +7096,21 @@ async function revealFallChecks(t: Smoke): Promise<void> {
   const first = await p.capture();
   const firstMs = Date.now() - lift.at;
   t.save('reveal-fall-dry.png', first.png);
+  // The column is projected at the page's own field of view: the stored one, which `settings-world` leaves at 80.
+  const fov = await p.eval<number>('__wiTest.fov()');
+  const fovOk = typeof fov === 'number' && fov > 0 && fov < 180;
+  t.check(fovOk, `reveal: waterfall1's page reads its field of view (__wiTest.fov() ${fov})`, fov);
+  if (!fovOk) return;
   await holds(t, '__wiTest.revealActive() > 0', "reveal: waterfall1's reveal starts", 30_000, () => p.eval('__wiTest.revealActive()'));
   if (!(await holds(t, REVEALS_IDLE, 'reveal: the reveals end', FALL_REVEAL_MS, () => p.eval('__wiTest.revealActive()')))) return;
   await frames(p, 3, 'reveal: three frames after the reveals ended');
   const last = await p.capture();
   t.save('reveal-fall-water.png', last.png);
-  const column = changedShare(first, last, fallPixels());
-  const strips = changedShare(first, last, fallStripPixels());
+  const column = changedShare(first, last, fallPixels(fov));
+  const strips = changedShare(first, last, fallStripPixels(fov));
+  t.record(`the fall's summed change at FOV ${fov}: column ${changeRange(first, last, fallPixels(fov))}, strips ${changeRange(first, last, fallStripPixels(fov))}`);
   t.check(column >= FALL_WATER_MIN,
-    `reveal: at waterfall1 (RD ${WORLD_RD}) the fall's pixel column under the outlet was dry on the first frame after the lift (${firstMs} ms after it) and is water once the reveals ended: ${(column * 100).toFixed(1)} % of its ${fallPixels().length} px changed by ≥ ${FALL_DELTA_MIN} (≥ ${FALL_WATER_MIN * 100} %; SwiftShader's tolerance)`, column);
+    `reveal: at waterfall1 (RD ${WORLD_RD}, FOV ${fov}) the fall's pixel column under the outlet was dry on the first frame after the lift (${firstMs} ms after it) and is water once the reveals ended: ${(column * 100).toFixed(1)} % of its ${fallPixels(fov).length} px changed by ≥ ${FALL_DELTA_MIN} (≥ ${FALL_WATER_MIN * 100} %; SwiftShader's tolerance)`, column);
   t.check(strips <= FALL_DRY_MAX,
     `reveal: the strips ${FALL_STRIP_PX} px beside the column did not move meanwhile: ${(strips * 100).toFixed(1)} % changed (≤ ${FALL_DRY_MAX * 100} %), so the change is the fall's`, strips);
 }
