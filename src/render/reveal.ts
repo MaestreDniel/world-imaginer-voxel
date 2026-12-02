@@ -36,10 +36,10 @@
  *   done every linked set the current payloads of those columns and of their 3 × 3 neighbours reference. Each sets
  *   T0 −∞ beside done, so a set linked to it later has every hop come and is done at the next step (rulings P35). The
  *   shown columns listing a set so finished are queued for the static remesh, and their listed quads are written in
- *   their final state at most `writeCap` (512) quads per frame, nearest the camera's column first, their walks for the
- *   finished sets moving without writing meanwhile (a record swapped in or freed meanwhile drops its pending writes:
- *   its own reveal writes it at "now"). `clear()` (a terrain Apply, §5.1) drops the map, the sets, the columns and
- *   every row's state: the regenerated world reveals as a new one.
+ *   their final state at most `writeCap` (512) quads per frame, nearest the camera's column first, the walks of a done
+ *   set leaving to that sweep the quads it has yet to reach (a record swapped in or freed meanwhile drops its pending
+ *   writes: its own reveal writes it at "now"). `clear()` (a terrain Apply, §5.1) drops the map, the sets, the columns
+ *   and every row's state: the regenerated world reveals as a new one.
  *
  * The bench's counters (SP7b spec §13.4, LR), kept on events and read as they are: `remeshes`, the static remeshes the
  * coordinator accepted since the manager was made, and `storeBytes`, the bytes of the typed arrays the staged and drawn
@@ -349,8 +349,10 @@ export function createRevealManager(o: {
   };
 
   /**
-   * Advances segment s of `rec` past every key its set has reached, touching each quad passed when `write` (and its set
-   * is not done while the column's finishing writes are pending: the finishing sweep writes those, capped). A writing
+   * Advances segment s of `rec` past every key its set has reached, touching each quad passed when `write`. While the
+   * column's finishing writes are pending, a done set's quads the finishing sweep has yet to reach are left to it (it
+   * writes them, capped); those it passed already (before the set was done: a set linked late to a finished one, or
+   * done by its clock while the walks were behind) are the walk's, so none stays hidden (SP7b Task 36 D1). A writing
    * walk stops before a quad once the walks hold no more of this frame's `writeCap` (false; the pointer stays there).
    */
   const walk = (col: RevealColumn, rec: RevealRecord, s: number, write: boolean): boolean => {
@@ -360,13 +362,14 @@ export function createRevealManager(o: {
     const start = rec.groups[g * GROUP_INTS + 1]!;
     const r = find(rec.sets[segs[at + 2]!]!);
     const h = hopOf(r, rec.groups[g * GROUP_INTS + 3]!);
-    if (r.done && col.finish === rec) write = false;
+    // The quads from this one on are the finishing sweep's (its cursor runs over the record's quads in order).
+    const sweptTo = r.done && col.finish === rec ? col.finishK : rec.n;
     const end = segs[at + 4]!;
     let ptr = segs[at + 5]!;
     let room = true;
     if (segs[at] === SHOW) {
       while (ptr < end && (rec.show[start + ptr]! & 0xfff) <= h) {
-        if (write) {
+        if (write && start + ptr < sweptTo) {
           if (!walkRoom()) {
             room = false;
             break;
@@ -379,7 +382,7 @@ export function createRevealManager(o: {
       while (ptr < end) {
         const k = start + rec.order[start + ptr]!;
         if ((rec.hide[k]! & 0xfff) > h) break;
-        if (write) {
+        if (write && k < sweptTo) {
           if (!walkRoom()) {
             room = false;
             break;

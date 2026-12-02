@@ -28,8 +28,8 @@ const fallRow = (hops: number, pass: 0 | 2 = WATER, sy = 5): FakeRow => ({ sy, p
 
 interface Write { readonly cx: number; readonly cz: number; readonly row: number; readonly quads: number[]; readonly originals: number[] | null }
 
-/** A manager over a recording backend; `env` holds the simulation distance, the RD and what `remesh` returns. */
-function harness(o: { sim?: number; rd?: number } = {}) {
+/** A manager over a recording backend; `env` holds the simulation distance, the RD and what `remesh` returns; `cap` its `writeCap`. */
+function harness(o: { sim?: number; rd?: number; cap?: number } = {}) {
   const writes: Write[] = [];
   const visible = new Map<string, boolean>();
   // `refused`: columns whose writes the backend refuses (not drawn: `writeQuads` false, nothing recorded).
@@ -50,6 +50,7 @@ function harness(o: { sim?: number; rd?: number } = {}) {
     },
     simDistance: () => env.sim,
     rd: () => env.rd,
+    ...(o.cap === undefined ? {} : { writeCap: o.cap }),
   });
   const staged = new Set<string>();
   const cam = { cx: 0, cz: 0 };
@@ -875,6 +876,55 @@ describe('the reveal manager: seen (SP7b spec §5.3-§5.5, D5, D7)', () => {
     // Y's hop 4 (side 8 shown, cap 7 hidden; no cap at the last hop) and A finished (side 17 shown, cap 16 hidden).
     expect([shownIn(ws), hiddenIn(ws)]).toEqual([[8, 17], [7, 16]]);
     expect(t.m.writesThisFrame).toBe(4);
+  });
+
+  test('a set done after the finishing sweep passed its quads (linked by a later payload to a set a pass finished, rulings P35) has them written by its walk before any remesh (Task 36 D1)', () => {
+    // Column C (0, 0) lists B's fall (spring (−1, 0), offset 3) at quads 0 … 2 and E's (spring (1, 0), offset 5) at 3 … 5;
+    // column (1, 0) lists E's. Not live: B stays unseen. The edit at (2, 0) finishes E; with a cap of 1 quad a frame C's
+    // sweep passes B's hidden quads and stops after E's first.
+    const t = harness({ cap: 1 });
+    const B = offsetOf(0, 0, -1, 0);
+    const E = offsetOf(0, 0, 1, 0);
+    t.put(payload(0, 0, [{ sy: 5, pass: WATER, quads: 6 }], [...fall(B, 2), ...fall(E, 2).map((l) => ({ ...l, quad: l.quad + 3 }))]));
+    t.put(payload(1, 0, [fallRow(2)], fall(SELF, 2)));
+    t.m.markEdited([colKey(2, 0)]);
+    t.step();
+    expect(t.shownQuads(0, 0)).toEqual([3]);
+    // Column (0, 1) staged with a table linking B (its offset 0) and E (its offset 2): the merged set has T0 −∞ and is
+    // done at the next step, while C's sweep is still pending.
+    t.put(payload(0, 1, [], [], [[offsetOf(0, 1, -1, 0), offsetOf(0, 1, 1, 0)]], [offsetOf(0, 1, -1, 0)]));
+    for (let i = 0; i < 20; i++) t.step();
+    expect(t.m.revealDone(0, 0)).toBe((1 << B) | (1 << E));
+    // The harness swaps in no remesh: B's side quads 0 and 2 are drawn by the reveal's own writes, its cap hidden.
+    expect(t.shownQuads(0, 0)).toEqual([0, 2, 3, 5]);
+    expect(t.m.active).toBe(0);
+  });
+
+  test('a set done by its clock while the walks are behind, in a column whose finishing sweep passed its quads before they came, has them written by its walk (Task 36 D1)', () => {
+    // A cap of 4 quads a frame. D (0, 0), the camera's column, lists W's 40 quads at hop 0 (its own spring): its walk
+    // stays behind for 10 frames, so the walks reach no farther column meanwhile. C (1, 0) lists its own spring B's quad
+    // 0 at hop 1 and E's (spring (2, 0), offset 5) quads 1 … 80 at hop 0; the edit at (4, 0) finishes E (column (3, 0)
+    // lists it), so C's sweep, 4 a frame, passes B's quad before hop 1 and runs 20 frames, past B's done at frame 4.
+    const t = harness({ cap: 4 });
+    t.m.setLive(true);
+    wideAt(t, 0, 0, 40);
+    const E = offsetOf(1, 0, 2, 0);
+    const listed = [
+      { row: 0, quad: 0, show: keyOf(SELF, 1), hide: REVEAL_NEVER },
+      ...Array.from({ length: 80 }, (_, k) => ({ row: 0, quad: 1 + k, show: keyOf(E, 0), hide: REVEAL_NEVER })),
+    ];
+    t.put(payload(1, 0, [{ sy: 5, pass: WATER, quads: 81 }], listed));
+    t.around(1, 0);
+    t.put(payload(3, 0, [fallRow(1)], fall(offsetOf(3, 0, 2, 0), 1)));
+    t.m.markEdited([colKey(4, 0)]);
+    t.step();
+    // B started with W; the sweep passed B's quad 0 (hop 1 not come) and wrote E's quads 1 … 4.
+    expect(t.shownQuads(1, 0)).toEqual([1, 2, 3, 4]);
+    for (let i = 0; i < 30; i++) t.step();
+    expect(t.m.revealDone(1, 0) & (1 << SELF)).not.toBe(0);
+    expect(t.shownQuads(0, 0)).toEqual(upTo(40));
+    expect(t.shownQuads(1, 0)).toEqual(upTo(81));
+    expect(t.m.active).toBe(0);
   });
 
   test('a write the backend refuses takes nothing from the finishing writes\' 512 a frame (rulings R22)', () => {
