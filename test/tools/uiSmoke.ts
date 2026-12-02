@@ -1929,6 +1929,11 @@ export const FALL_WATER_MIN = 0.6;
 export const FALL_DRY_MAX = 0.1;
 /** The longest wait for a link's first reveal to start before a shot taken once the reveals ended. */
 export const REVEAL_START_MS = 3000;
+/**
+ * The latest a sequence frame may be requested after its time, s (read before the capture, which takes about 0.3-0.6 s
+ * itself): a frame taken later would show a further-advanced fall under its label (SP7b rulings R38 M7).
+ */
+export const SHOT_LATE_MAX_S = 1.5;
 /** The longest wait for the reveals to end before the water reading (rulings P45). */
 export const FALL_REVEAL_MS = 60_000;
 /** The reveal step's fall page: `waterfall1`'s link at WORLD_RD on batch with the hook, in the capture mode. */
@@ -7186,8 +7191,9 @@ async function storeShotSettings(p: Page, nightVision: boolean, water: 'fast' | 
  * SP7b's review shots (`SP7B_SHOTS`, spec §13.6), with --shots only, each on a page of its own at its link's place
  * (`sp7bShotQuery`: RD 12, the capture mode), night vision stored for `SP7B_NIGHT_VISION` and the tier for a tier's
  * shot before the page opens (Fancy, the default, for every other shot): a link's sequence (`shotTimes`) on the wall
- * clock from its loading screen's lift (rulings P45), then its other shots once the stream settled at RD 12 and the
- * reveals ended (`REVEALS_IDLE`). The stored settings are put back as read (an absent tier deleted).
+ * clock from its loading screen's lift (rulings P45), each frame requested at most `SHOT_LATE_MAX_S` after its time,
+ * then its other shots once the stream settled at RD 12 and the reveals ended (`REVEALS_IDLE`). The stored settings are
+ * put back as read (an absent tier deleted).
  */
 async function revealShots(t: Smoke): Promise<void> {
   const p = t.page;
@@ -7208,9 +7214,11 @@ async function revealShots(t: Smoke): Promise<void> {
         for (const s of times) {
           await sleep(lift.at + 1000 * s - Date.now());
           await dismissSlow(p);
+          const late = (Date.now() - lift.at) / 1000 - s;
           const r = await p.cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
           taken.push(`${s} s at ${((Date.now() - lift.at) / 1000).toFixed(2)} s`);
           t.save(sp7bShotFile(id, s, null), Buffer.from(String(r['data']), 'base64'));
+          t.check(late <= SHOT_LATE_MAX_S, `reveal shots: ${id}'s ${s} s frame requested ${late.toFixed(2)} s after its time (≤ ${SHOT_LATE_MAX_S} s)`, late);
         }
         console.log(`  ${id}'s sequence after the lift: ${taken.join(', ')}`);
       }

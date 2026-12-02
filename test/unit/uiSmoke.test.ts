@@ -123,8 +123,8 @@ import { seedFromInput } from '../../src/core/seed';
 import {
   FALL_COLUMN, FALL_DELTA_MIN, FALL_DRY_MAX, FALL_HALF_PX, FALL_REVEAL_MS, FALL_STRIP_PX, FALL_WATER_MIN, fallPageQuery, fallPixels, fallStripPixels, pixelChanged, projectPoint,
   REVEAL_RD, REVEAL_RD_LOWER, REVEAL_SIM_LOW, REVEAL_START_MS, REVEAL_WORLD, SIM_LIVE_POSE, SIM_SETTING, simLiveQuery, simOptions, SP7B_AT, SP7B_EYES, SP7B_FALLS,
-  SP7B_NIGHT_VISION, SP7B_POSE_IDS, SP7B_POSES, SP7B_SHOTS, SP7B_TIERS, sp7bLink, sp7bPose, sp7bShotFile, sp7bShotQuery, shotTimes, startSimBound,
-  type Sp7bPoseId,
+  SHOT_LATE_MAX_S, SP7B_NIGHT_VISION, SP7B_POSE_IDS, SP7B_POSES, SP7B_SHOTS, SP7B_TIERS, sp7bLink, sp7bPose, sp7bShotFile, sp7bShotQuery, shotTimes,
+  startSimBound, type Sp7bPoseId,
 } from '../tools/uiSmoke';
 import { RD_MAX, RD_MIN, SIM_MIN } from '../../src/engine/renderDistance';
 
@@ -2858,6 +2858,11 @@ describe('UI smoke test: SP7b\'s review links, shot sequences and the reveal ste
     expect(shots).toContain("storeShotSettings(p, night, 'fancy')");
     expect(shots).toContain("storeShotSettings(p, night, s.tier ?? 'fancy')");
     expect(shots).toContain("stored.water === null ? 'delete s.water;'");
+    // Each sequence frame requested at most SHOT_LATE_MAX_S after its time, read before the capture (R38 M7).
+    expect(SHOT_LATE_MAX_S).toBe(1.5);
+    expect(shots).toContain('late <= SHOT_LATE_MAX_S');
+    expect(shots.indexOf('const late = ')).toBeGreaterThan(shots.indexOf('await dismissSlow(p);'));
+    expect(shots.indexOf('const late = ')).toBeLessThan(shots.indexOf("p.cdp.send('Page.captureScreenshot'"));
   });
 
   test('the reveal step\'s Simulation distance checks are the page\'s: the start screen offers 2 … the stored RD (16 with none), the world page 2 … its RD (RD 8 → 2 … 8, RD 6 → 2 … 6), "Default (n)" first valued 6 (spec §8, §19)', () => {
