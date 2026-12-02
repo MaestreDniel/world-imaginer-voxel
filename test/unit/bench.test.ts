@@ -4569,11 +4569,11 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
     const publish = { result() {}, shotReady() {} };
     expect(createBenchDriver({ shot: null, publish, simRd: true }).simRd).toBe(true);
     expect(createBenchDriver({ shot: null, publish }).simRd).toBe(false);
-    expect(revealSimDistance({ bench: { simRd: true }, stored: 6, rd: 12 })).toBe(12);
-    expect(revealSimDistance({ bench: { simRd: false }, stored: 6, rd: 12 })).toBe(6);
-    expect(revealSimDistance({ bench: { simRd: false }, stored: 16, rd: 8 })).toBe(8);
+    expect(revealSimDistance({ simRd: true }, 6, 12)).toBe(12);
+    expect(revealSimDistance({ simRd: false }, 6, 12)).toBe(6);
+    expect(revealSimDistance({ simRd: false }, 16, 8)).toBe(8);
     // The world route: no bench driver, whatever its URL says; its query has no such field.
-    expect(revealSimDistance({ bench: undefined, stored: 6, rd: 12 })).toBe(6);
+    expect(revealSimDistance(undefined, 6, 12)).toBe(6);
     expect('sim' in parseWorldQuery(new URLSearchParams('sim=rd'))).toBe(false);
   });
 

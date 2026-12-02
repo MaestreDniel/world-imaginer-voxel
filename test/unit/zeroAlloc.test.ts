@@ -92,12 +92,12 @@ import { createModifyMode, createModifySwitch } from '../../src/ui/world/modifyM
 import { createPlaces, PLACE_COLOURS } from '../../src/ui/world/places';
 import { AUTOSAVE_MS } from '../../src/ui/world/autosave';
 import {
-  aimReach, applyWaterSetting, createAim, createClickQueue, createPageAutosave, createPageXray, createSelectActions, newWorldRecord, pageKeyName, toolClicks,
-  type Aim, type GhostHost, type PageXray, type SelectActions,
+  aimReach, applyWaterSetting, createAim, createClickQueue, createPageAutosave, createPageXray, createSelectActions, newWorldRecord, pageKeyName,
+  revealSimDistance, toolClicks, type Aim, type GhostHost, type PageXray, type SelectActions,
 } from '../../src/ui/world/worldPage';
 import { SETTINGS_DEFAULTS, type WorldSettings } from '../../src/ui/settings';
 import { createXrayStrip } from '../../src/ui/world/xrayStrip';
-import { fakePayload } from './fixtures/payloads';
+import { fakePayload, revealFall, revealPayload } from './fixtures/payloads';
 import {
   ATTEMPTS, N, ZERO_ALLOC_MAX, allocationOver, applyLoop, expectAtRest, fakeWorld, filledCoordinator, flush, gc,
 } from './fixtures/heapGrowth';
@@ -1861,5 +1861,41 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     expect(atCap, 'calls at the cap').toBeGreaterThanOrEqual(Math.min(g.calls, 20_000) - 1);
     expect(written - before).toBeGreaterThanOrEqual(CAPPED_WRITES * (Math.min(g.calls, 20_000) - 1));
     expect(written - before).toBeLessThanOrEqual(CAPPED_WRITES * g.calls);
+  }, TIMEOUT_MS);
+
+  test(`${N} reveal-manager steps at rest holding an unseen set outside the simulation disc but inside the RD (the usual resting state: §5.2's start test every frame, through the page's simDistance closure over revealSimDistance; nothing starts or is written) grow the heap by less than 256 KB (SP7b spec §5.2, §8; Task 36 R1)`, () => {
+    // The page's closure (worldPage.ts: the settings, the live RD or the load's); the start test calls it every frame.
+    const settings: Pick<WorldSettings, 'simDistance'> = { simDistance: 6 };
+    const rd = null as number | null;
+    const loadRd = 12;
+    let simCalls = 0;
+    let written = 0;
+    const m = createRevealManager({
+      backend: { writeQuads: (_cx, _cz, _row, _quads, _from, n) => { written += n; return true; } },
+      remesh: () => true,
+      simDistance: () => {
+        simCalls++;
+        return revealSimDistance(undefined, settings.simDistance, rd ?? loadRd);
+      },
+      rd: () => rd ?? loadRd,
+    });
+    // Spring column (8, 0), 8 chunks from the camera's (0, 0): outside sim 6's disc, inside RD 12's; its 3 × 3 shown.
+    m.staged(revealPayload(8, 0, [{ sy: 5, pass: 2, quads: 3 }], revealFall(4, 2)));
+    m.shown(8, 0);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dz === 0) continue;
+        m.staged(fakePayload(8 + dx, dz, []));
+        m.shown(8 + dx, dz);
+      }
+    }
+    m.setLive(true);
+    m.step(REVEAL_STEP_S, 8, 8);
+    const before = simCalls;
+    const g = allocationOver(() => { m.step(REVEAL_STEP_S, 8, 8); }, REVEAL_WARM_UP, ZERO_ALLOC_MAX);
+    expectAtRest(g);
+    // The start test ran on every step, and the set never started.
+    expect(simCalls - before).toBe(g.calls);
+    expect([m.active, written, m.revealDone(8, 0)]).toEqual([0, 0, 0]);
   }, TIMEOUT_MS);
 });

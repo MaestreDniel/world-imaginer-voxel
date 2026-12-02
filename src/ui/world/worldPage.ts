@@ -3570,12 +3570,13 @@ export function revealOpenOf(load: {
 }
 
 /**
- * The reveal manager's simulation distance (SP7b spec §8, D10; §13.4): min(the setting, the RD in effect), or the RD
- * itself on the bench route under `&sim=rd` (`BenchDriver.simRd`, read by `bench.ts` from its own query; the world route
- * never reads it, so a `sim` parameter there changes nothing).
+ * The reveal manager's simulation distance (SP7b spec §8, D10; §13.4): min(the setting `stored`, the RD in effect `rd`),
+ * or the RD itself on the bench route under `&sim=rd` (`bench`'s `BenchDriver.simRd`, read by `bench.ts` from its own
+ * query; the world route never reads it, so a `sim` parameter there changes nothing). Positional: the manager's start
+ * test calls it every frame while an unseen set waits, so it takes no object to build (SP4b D25; SP7b Task 36 R1).
  */
-export function revealSimDistance(o: { readonly bench: Pick<BenchDriver, 'simRd'> | undefined; readonly stored: number; readonly rd: number }): number {
-  return o.bench?.simRd === true ? o.rd : effectiveSimDistance(o.stored, o.rd);
+export function revealSimDistance(bench: Pick<BenchDriver, 'simRd'> | undefined, stored: number, rd: number): number {
+  return bench?.simRd === true ? rd : effectiveSimDistance(stored, rd);
 }
 
 /**
@@ -4500,7 +4501,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       backend: { writeQuads: (cx, cz, row, quads, from, n, originals) => sections.writeRevealQuads(cx, cz, row, quads, from, n, originals) },
       remesh: (cx, cz) => coordinator.requestRemesh(cx, cz),
       // The bench's `&sim=rd` runs it at the RD (SP7b spec §13.4).
-      simDistance: () => revealSimDistance({ bench: opts.bench, stored: settings.simDistance, rd: rd ?? loadRd }),
+      simDistance: () => revealSimDistance(opts.bench, settings.simDistance, rd ?? loadRd),
       rd: () => rd ?? loadRd,
     });
     teardown.push(sections.addColumnListener(reveal));
@@ -5000,7 +5001,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           // LR (SP7b spec §13.4): the teleport and its refill as LW's, the manager's simulation distance.
           reveal: benchReveal({
             live: { teleport: benchLiveTeleport, settled: () => reveals.filled },
-            simDistance: () => revealSimDistance({ bench, stored: settings.simDistance, rd: rd ?? loadRd }),
+            simDistance: () => revealSimDistance(bench, settings.simDistance, rd ?? loadRd),
           }),
           setTime: (hours) => benchSetTime(frame, benchClock, hours),
           walk: (on) => benchWalk({ fly, walk, world, repeat: NO_REPEAT }, on),
