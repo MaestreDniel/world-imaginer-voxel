@@ -57,6 +57,8 @@ import { FLUID_LAVA, NO_FLUID, fluidType } from '../world/blocks/fluid';
 import { columnKey } from './regionGrid';
 
 const ALWAYS = REVEAL_ALWAYS;
+// Read inside the timed `reveal.frame` step (`hopOf`, `raise`): a module const, not an import getter (SP7b rulings R32 item (4)).
+const TPS = SIM_TPS;
 const NEVER = REVEAL_NEVER;
 const ENTRY_OFFSET = revealEntryOffset;
 const ENTRY_INDEX = revealEntryIndex;
@@ -179,7 +181,10 @@ interface RevealRecord {
   readonly voxelOffsets: number;
   /**
    * Whether every set `voxels` names is done (`fluidAt`'s short-circuit: no search; SP7b spec §7, rulings R23). It
-   * stays true: a done set's arrivals stay come (a link keeps the earlier T0, and the clock only advances).
+   * stays true: a done set's arrivals stay come (a link keeps the earlier T0, and the clock only advances). Premise
+   * (rulings R24 item (1)): the payload's `revealMax` (the largest hop among the listed quads' keys, per offset and
+   * type) covers every hop `voxels` lists, so a set is done only after each arrival `voxels` holds; a voxel whose hop
+   * passed every listed quad's of its offset would read as come from the set's done, before its time.
    */
   allDone: boolean;
   /** The `doneGen` at which `allDone` was last found false (re-checked only after a set is done). */
@@ -284,7 +289,7 @@ export function createRevealManager(o: {
     if (r.done) return HOP_ALL;
     const t0 = r.t0;
     if (t0 !== t0) return -1;
-    const h = (clock[0]! - t0) * SIM_TPS / rate;
+    const h = (clock[0]! - t0) * TPS / rate;
     return h >= HOP_ALL ? HOP_ALL : Math.floor(h);
   };
 
@@ -442,7 +447,7 @@ export function createRevealManager(o: {
 
   /** A listed arrival of spring column `s` (`hop` at `rate` ticks per hop): its set's end raised to it plus one step. */
   const raise = (s: SpringSet, hop: number, rate: number): void => {
-    const end = (hop + 1) * rate / SIM_TPS;
+    const end = (hop + 1) * rate / TPS;
     const r = find(s);
     if (end > r.endS) r.endS = end;
   };

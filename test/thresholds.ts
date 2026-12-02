@@ -206,7 +206,8 @@ export const THRESHOLDS: ThresholdTable = {
   S2: { deepslateBelow0: { min: 0.95, activeFrom: 'SP3c' }, deepslateAbove8: { max: 0.01, activeFrom: 'SP3c' }, bedrockFloor: { min: 1, activeFrom: 'SP3c' } },
   S3: { snowAboveLine: { min: 0.9, activeFrom: 'SP3c' }, snowNoSky: { max: 0, activeFrom: 'SP3c' } },
   // SP4a spec §9.1 (D26): the mesher's rows (`render.metric.ts`). R2 is retuned to SP3b's density terrain (0.85 / 0.55,
-  // the user's decision of 2026-10-22; the master's 0.6 / 0.35 came from 09's flat terrain); R4 and R5 are recorded.
+  // the user's decision of 2026-10-22; the master's 0.6 / 0.35 came from 09's flat terrain); R4 and R5 are recorded
+  // (R5 gated from SP7b's checkpoint, below).
   R1: {
     hiddenEmitted: { max: 0, activeFrom: 'SP4a' }, visibleMissing: { max: 0, activeFrom: 'SP4a' },
     // SP6a spec §10.4: the X-ray faces missing + extra against a brute force over hollow voxels and the film.
@@ -367,7 +368,8 @@ export const THRESHOLDS: ThresholdTable = {
   // (`G2.flush`); the spec's `flushMainP95Ms` max 0.3 is recorded, not gated (the user's check decided it under D28).
   // SP5c spec §10.4 (D28): the paste parts over the bench's paste leg L12, pasting, moving and cutting a large build,
   // the maximum pastes and the ghost swept, from the same file's `paste` block (`G2.paste`). G2's Apply part stays
-  // SP10's. SP7a spec §13.6 (D36): every part re-read from `assets/sp7a/bench-iris-chrome.json`.
+  // SP10's. SP7a spec §13.6 (D36): every part re-read from `assets/sp7a/bench-iris-chrome.json`; SP7b spec §13.4:
+  // from `assets/sp7b/bench-iris-chrome.json`.
   G2: {
     editVisibleP95: { max: 50, activeFrom: 'SP5a' },
     over33Added: { max: 1, activeFrom: 'SP5b' },

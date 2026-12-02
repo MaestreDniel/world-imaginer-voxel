@@ -915,6 +915,8 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and 
     // `active` counts 1 beside the 32 revealing sets while the walks are behind their cap.
     for (let i = 0; i < 64 && revealManager.active > 32; i++) revealManager.step(0, 8, 8);
     revealActive = revealManager.active;
+    // Every call's setup flushed (rulings R32 item (3)): a lagging setup would still write the cap in the timed step.
+    if (revealActive !== 32) throw new Error(`reveal.frame: the setup left active ${revealActive}, not the 32 revealing sets`);
     const w0 = revealWritten;
     const t0 = performance.now();
     revealManager.step(0.25, 8, 8);

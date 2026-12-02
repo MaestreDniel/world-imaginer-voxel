@@ -968,12 +968,18 @@ const RAMP_CELLS = [[6, 8], [7, 8], [8, 8], [6, 9], [7, 9], [8, 9]] as const;
 /** A slab row character's fluid byte: 'S' a water source, '1' … '7' water of that level, else none. */
 const slabByte = (c: string): number => (c === 'S' ? WATER_SOURCE : c >= '1' && c <= '7' ? packFluid(FLUID_WATER, Number(c)) : NO_FLUID);
 
-/** A slab at y 4 on a stone floor (y ≤ 3), air above, light from `light` (default 0xF0), from `rows` as above. */
-function slab(rows: readonly string[], x0: number, z0: number, light: VoxelFn = () => 0xF0): PaddedSection {
+/** The same for lava: 'S' a lava source, '1' … '7' lava of that level (L1 applies to lava's sloped tops too, rulings R26). */
+const slabLavaByte = (c: string): number => (c === 'S' ? LAVA_SOURCE : c >= '1' && c <= '7' ? packFluid(FLUID_LAVA, Number(c)) : NO_FLUID);
+
+/**
+ * A slab at y 4 on a stone floor (y ≤ 3), air above, light from `light` (default 0xF0), from `rows` as above, its
+ * fluid bytes from `byteOf` (water by default).
+ */
+function slab(rows: readonly string[], x0: number, z0: number, light: VoxelFn = () => 0xF0, byteOf: (c: string) => number = slabByte): PaddedSection {
   const cell = (x: number, z: number): string => rows[z - z0]?.[x - x0] ?? '#';
   return paddedFrom(
     (x, y, z) => (y <= 3 || (y === 4 && cell(x, z) === '#') ? STONE : AIR), light,
-    (x, y, z) => (y === 4 ? slabByte(cell(x, z)) : NO_FLUID),
+    (x, y, z) => (y === 4 ? byteOf(cell(x, z)) : NO_FLUID),
   );
 }
 
@@ -1137,6 +1143,23 @@ describe('coplanar sloped tops merge (L1, SP7b spec §9.3, D12; rulings P38)', (
       expect(plain.length, name).toBeGreaterThan(0);
       for (const m of [FLUID_KEY_DEPTH, FLUID_KEY_DROP, FLUID_KEY_LIGHT]) expect(sloped(p, depth, m), `${name}, mask ${m}`).toEqual(plain);
     }
+  });
+
+  test('the two-axis ramp in lava (pass 0, its drops in the solid word\'s flags) merges as water\'s does: one quad over the six voxels, flags (1, 4, 6, 3) at the rectangle\'s corners, split v0-v2 (rulings R26)', () => {
+    const lavaRamp = slab(RAMP_2, 5, 7, undefined, slabLavaByte);
+    const tops = mesh(lavaRamp, depthOne(lavaRamp)).passes[0].filter((q) => unpackSolid(q.words[0]!).face === FACE_UP);
+    for (const q of tops) for (const w of q.words) expect(unpackSolid(w).layer).toBe(LAVA_LAYER);
+    const ramp = covering(tops, RAMP_CELLS);
+    expect(ramp).toHaveLength(1);
+    const xs = ramp[0]!.corners.map((c) => c[0] / 8);
+    const zs = ramp[0]!.corners.map((c) => c[2] / 8);
+    expect([Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]).toEqual([6, 8, 9, 10]);
+    const flagsAt = (X: number, Z: number): number => unpackSolid(ramp[0]!.words[ramp[0]!.corners.findIndex((c) => c[0] === 8 * X && c[2] === 8 * Z)]!).flags;
+    expect([flagsAt(6, 8), flagsAt(9, 8), flagsAt(9, 10), flagsAt(6, 10)]).toEqual([1, 4, 6, 3]);
+    expect(ramp[0]!.index).toEqual(SPLIT_02);
+    // The border voxels stay their own, as in water: the source's flat top and level 4's sloped one.
+    expect(tops).toHaveLength(3);
+    expect(allUnitFaces(tops)).toEqual(unitTops([[5, 7], [6, 10], ...RAMP_CELLS]));
   });
 
   test('coplanarity: every merged top\'s corners equal the unmerged voxels\' corner drops there, and every voxel corner inside it lies on its plane (exactly in ninths)', () => {
@@ -1319,6 +1342,26 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
       const m = meshFaceCounts(meshColumnPayload(s.neighborhood(0, 0), createMeshScratch(), o));
       expect(diff(m.water, brute.water), 'water').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
       expect(diff(m.opaque, brute.opaque), 'opaque').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
+    }
+  });
+
+  test('the sloped-top merge in lava (L1 on lava\'s sloped tops, rulings R26): the two-axis ramp: bruteFaces and meshFaceCounts agree (0 / 0)', () => {
+    // The lava ramp walled by stone at (8, 1), as the water fixtures' test below places the water one.
+    const at = new Map<string, number>();
+    const rock = new Set<string>();
+    for (let z = 0; z <= RAMP_2.length + 1; z++) {
+      for (let x = 7; x <= 13; x++) {
+        const c = RAMP_2[z - 1]?.[x - 8] ?? '#';
+        if (c === '#') rock.add(`${x},4,${z}`);
+        else if (c !== '.') at.set(`${x},4,${z}`, slabLavaByte(c));
+      }
+    }
+    const st = storeFrom(at, rock);
+    const brute = bruteFaces(regionView(st, -1, -1, 3, 3), 0, 0);
+    for (const o of [{ ao: true, smoothLight: true }, { ao: false, smoothLight: false }]) {
+      const m = meshFaceCounts(meshColumnPayload(st.neighborhood(0, 0), createMeshScratch(), o));
+      expect(diff(m.opaque, brute.opaque), 'opaque').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
+      expect(diff(m.water, brute.water), 'water').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
     }
   });
 

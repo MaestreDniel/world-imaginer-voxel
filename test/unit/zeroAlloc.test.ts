@@ -203,6 +203,50 @@ const TIMEOUT_MS = 120_000;
 const REVEAL_STEP_S = 0.05;
 const REVEAL_WARM_UP = N / 2;
 
+/** The capped case's `writeCap`: under the 96 quads the 32 sets bring due every arrival step (5 calls), over 96 / 5. */
+const CAPPED_WRITES = 16;
+
+/** Stages and shows the 32 revealing sets of the reveal-manager cases (SP7b spec §4.5), each spring column's 3 × 3 shown. */
+function stage32Revealing(m: RevealManager): void {
+  // Per set, in its spring column's one water row: pair j (0 … 3,999) a side quad 2j shown at hop j and a cap 2j + 1
+  // shown at j, hidden at j + 1, so every arrival step (every 5 calls) writes 2 shows and a hide per set until hop
+  // 4,000 (step 20,000). The hops run past the generator's bound of 511 (the keys hold 12 bits) and `revealMax` puts
+  // the set's end at hop 20,000 (5,000 s), past the longest run `allocationOver` can make (5,000 warm-up calls and 3
+  // attempts of 10 chunks tried up to 3 times: 95,001 steps of 0.05 s, 4,750 s), so every set is still revealing at
+  // the end of any run (SP7b rulings R19 item (a)).
+  const QUADS = 8000;
+  const springs: Array<[number, number]> = [];
+  for (let z = -9; z <= 9; z += 3) for (let x = -9; x <= 9; x += 3) if (springs.length < 32 && Math.hypot(x, z) <= 12) springs.push([x, z]);
+  expect(springs).toHaveLength(32);
+  const shown = new Set<string>();
+  for (const [sx, sz] of springs) {
+    const base = fakePayload(sx, sz, [{ sy: 5, pass: 2, quads: QUADS }]);
+    const reveal = new Uint32Array(2 * QUADS);
+    for (let k = 0; k < QUADS; k++) {
+      const show = (4 << 12) | (k >> 1);
+      reveal[2 * k] = k;
+      reveal[2 * k + 1] = ((show << 16) | ((k & 1) === 1 ? show + 1 : REVEAL_NEVER)) >>> 0;
+    }
+    // The hide order: the caps by hop, then the sides (never hidden).
+    const revealOrder = Uint16Array.from({ length: QUADS }, (_, i) => (i < QUADS / 2 ? 2 * i + 1 : 2 * (i - QUADS / 2)));
+    const revealMax = new Uint16Array(18);
+    revealMax[8] = 20_000;
+    m.staged({ ...base, reveal, revealOrder, revealVoxels: new Uint32Array(0), revealMax, revealLinks: new Uint32Array(2) });
+    m.shown(sx, sz);
+    shown.add(`${sx},${sz}`);
+  }
+  for (const [sx, sz] of springs) {
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (shown.has(`${sx + dx},${sz + dz}`)) continue;
+        m.staged(fakePayload(sx + dx, sz + dz, []));
+        m.shown(sx + dx, sz + dz);
+        shown.add(`${sx + dx},${sz + dz}`);
+      }
+    }
+  }
+}
+
 /**
  * Timestamps as rAF hands them: numbers already boxed (a holey array of tagged values), so the harness passes each
  * without allocating; a timestamp computed per call would be boxed by the harness itself.
@@ -1773,43 +1817,7 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
       simDistance: () => 16,
       rd: () => 16,
     });
-    // Per set, in its spring column's one water row: pair j (0 … 3,999) a side quad 2j shown at hop j and a cap 2j + 1
-    // shown at j, hidden at j + 1, so every arrival step (every 5 calls) writes 2 shows and a hide per set until hop
-    // 4,000 (step 20,000). The hops run past the generator's bound of 511 (the keys hold 12 bits) and `revealMax` puts
-    // the set's end at hop 20,000 (5,000 s), past the longest run `allocationOver` can make (5,000 warm-up calls and 3
-    // attempts of 10 chunks tried up to 3 times: 95,001 steps of 0.05 s, 4,750 s), so every set is still revealing at
-    // the end of any run (SP7b rulings R19 item (a)).
-    const QUADS = 8000;
-    const springs: Array<[number, number]> = [];
-    for (let z = -9; z <= 9; z += 3) for (let x = -9; x <= 9; x += 3) if (springs.length < 32 && Math.hypot(x, z) <= 12) springs.push([x, z]);
-    expect(springs).toHaveLength(32);
-    const shown = new Set<string>();
-    for (const [sx, sz] of springs) {
-      const base = fakePayload(sx, sz, [{ sy: 5, pass: 2, quads: QUADS }]);
-      const reveal = new Uint32Array(2 * QUADS);
-      for (let k = 0; k < QUADS; k++) {
-        const show = (4 << 12) | (k >> 1);
-        reveal[2 * k] = k;
-        reveal[2 * k + 1] = ((show << 16) | ((k & 1) === 1 ? show + 1 : REVEAL_NEVER)) >>> 0;
-      }
-      // The hide order: the caps by hop, then the sides (never hidden).
-      const revealOrder = Uint16Array.from({ length: QUADS }, (_, i) => (i < QUADS / 2 ? 2 * i + 1 : 2 * (i - QUADS / 2)));
-      const revealMax = new Uint16Array(18);
-      revealMax[8] = 20_000;
-      m.staged({ ...base, reveal, revealOrder, revealVoxels: new Uint32Array(0), revealMax, revealLinks: new Uint32Array(2) });
-      m.shown(sx, sz);
-      shown.add(`${sx},${sz}`);
-    }
-    for (const [sx, sz] of springs) {
-      for (let dz = -1; dz <= 1; dz++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          if (shown.has(`${sx + dx},${sz + dz}`)) continue;
-          m.staged(fakePayload(sx + dx, sz + dz, []));
-          m.shown(sx + dx, sz + dz);
-          shown.add(`${sx + dx},${sz + dz}`);
-        }
-      }
-    }
+    stage32Revealing(m);
     m.setLive(true);
     m.step(REVEAL_STEP_S, 8, 8);
     expect(m.active).toBe(32);
@@ -1821,5 +1829,37 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     // calls; the clock's summed steps may land a hop late, hence the slack).
     expect(m.active).toBe(32);
     expect(written - before).toBeGreaterThan((3 * 32 * Math.min(g.calls, 19_000)) / 5 - 3 * 32 * 3);
+  }, TIMEOUT_MS);
+
+  test(`${N} reveal-manager steps with the walks behind (the same 32 sets, \`writeCap\` 16 against 96 quads due an arrival step, the camera crossing a column border every 64 calls) grow the heap by less than 256 KB (SP7b spec §11's lever 30b; rulings R32 item (6))`, () => {
+    // The capped path: every call the walks reach the cap (\`walkRoom\` refuses, the pending run flushed), stop where
+    // they are and carry on next frame (\`behind\`); a camera move re-sorts the shown list nearest first (\`sortShown\`).
+    let written = 0;
+    const m = createRevealManager({
+      backend: { writeQuads: (_cx, _cz, _row, _quads, _from, n) => { written += n; return true; } },
+      remesh: () => true,
+      simDistance: () => 16,
+      rd: () => 16,
+      writeCap: CAPPED_WRITES,
+    });
+    stage32Revealing(m);
+    m.setLive(true);
+    m.step(REVEAL_STEP_S, 8, 8);
+    expect(m.writesThisFrame, 'the first step writes the cap of its 64 hop-0 shows').toBe(CAPPED_WRITES);
+    expect(m.active, '32 revealing sets and the walks behind').toBe(33);
+    let i = 0;
+    let atCap = 0;
+    const before = written;
+    const g = allocationOver(() => {
+      m.step(REVEAL_STEP_S, (i++ & 64) === 0 ? 8 : 24, 8);
+      if (m.writesThisFrame === CAPPED_WRITES) atCap++;
+    }, REVEAL_WARM_UP, ZERO_ALLOC_MAX);
+    expectAtRest(g);
+    // Hop 0's 64 shows take the first step and 3 calls, so the 4th call has none due; from hop 1 on, 96 quads come due
+    // every 5 calls and 80 are written, so the walks stay behind until the last key's step 20,000 and catch up by about
+    // call 24,000: every other call before then writes exactly the cap, never more.
+    expect(atCap, 'calls at the cap').toBeGreaterThanOrEqual(Math.min(g.calls, 20_000) - 1);
+    expect(written - before).toBeGreaterThanOrEqual(CAPPED_WRITES * (Math.min(g.calls, 20_000) - 1));
+    expect(written - before).toBeLessThanOrEqual(CAPPED_WRITES * g.calls);
   }, TIMEOUT_MS);
 });

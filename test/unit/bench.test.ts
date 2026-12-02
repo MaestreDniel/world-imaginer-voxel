@@ -44,7 +44,7 @@ import {
 import { ENTER_PAIRS as TOOL_ENTER_PAIRS, enterOrder as toolEnterOrder, enterPaths as toolEnterPaths, enterSummary, type EnterPair } from '../tools/measureChrome';
 import { genRegion } from '../harness/region';
 import { seedFromInput } from '../../src/core/seed';
-import { revealEntryHop, revealEntryIndex, revealEntryOffset } from '../../src/core/revealEntry';
+import { revealEntryHop, revealEntryIndex, revealEntryOffset, revealPairBit } from '../../src/core/revealEntry';
 import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
 import { createMaterialSystem, fogRange } from '../../src/render/materials/index';
@@ -4232,7 +4232,7 @@ const sectionRendererOf = (kind: SectionRendererKind) =>
   createSectionRenderer(kind, createMaterialSystem({ variant: kind, ao: true, smoothLight: true }, createFlatColorArray()));
 
 describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec correction 2; plan)', () => {
-  test('LR\'s constants: the refill\'s 20 s cap, a 10 s hover and a 10 s flight west-south-west (230°) at 96 blocks/s at y 150 and pitch −15 (the stream legs\' height and pitch); the reveal pose and the heading as literals; L0-L6, the timed script\'s 95 s and L5\'s refill window unchanged; LR after LW, its frames leg 16 (`WATER_LEG + 1`)', () => {
+  test('LR\'s constants: the refill\'s 20 s cap, a 10 s hover and a 10 s flight south-west (230°) at 96 blocks/s at y 150 and pitch −15 (the stream legs\' height and pitch); the reveal pose and the heading as literals; L0-L6, the timed script\'s 95 s and L5\'s refill window unchanged; LR after LW, its frames leg 16 (`WATER_LEG + 1`)', () => {
     expect(BENCH_REVEAL).toEqual({ refillMaxS: 20, hoverS: 10, flyS: 10, flySpeed: 96, heading: 230, flyY: 150, flyPitch: -15 });
     expect([BENCH_REVEAL.flyY, BENCH_REVEAL.flyPitch]).toEqual([BENCH_Y, BENCH_PITCH]);
     expect(BENCH_REVEAL_LEG).toEqual({ name: 'LR', seconds: 40, speed: 0, headings: [], rdSteps: [] });
@@ -4247,7 +4247,7 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
     expect([r.legs.LW.frames.count, r.legs.LR.frames.count]).toEqual([1, 2]);
   });
 
-  test('the reveal pose at seed \'42\' (the default profile, after D): three water spring columns, each listing its own fall from its outlet at 89 down to the sea at 63, inside the pose column\'s simulation disc at its default 6 and outside every L0-L6 and LW column\'s; L9-L14 lie 20,000 blocks east; the eye in open air, every listed voxel of the three falls inside the view (70°, 16:9) and nearer than RD 12\'s fog start (112); the flight (230°) over land no earlier camera column\'s RD 12 disc held, another water spring column, (−118, 38), outside the pose\'s simulation disc, entering it in the flight\'s first 32 blocks (rulings R34)', async () => {
+  test('the reveal pose at seed \'42\' (the default profile, after D): three water spring columns, each listing its own fall from its outlet at 89 down to the sea at 63, inside the pose column\'s simulation disc at its default 6 and outside every L0-L6 and LW column\'s; L9-L14 lie 20,000 blocks east; the eye in open air, every listed voxel of the three falls inside the view (70°, 16:9) and nearer than RD 12\'s fog start (112); the flight (230°) over land no earlier camera column\'s RD 12 disc held, another water spring column, (−118, 38), outside the pose\'s simulation disc, entering it in the flight\'s first 32 blocks (rulings R34); every member of those four springs\' linked sets likewise outside the earlier discs, and of (−118, 38)\'s outside the pose\'s (rulings R33 item (7), R35 item (3))', async () => {
     const { view } = await genRegion({ seed: BENCH_SEED, params: resolveProfile(BENCH_PROFILE), cx0: -123, cz0: 36, w: 7, h: 4, upTo: 'D', order: 'spiral', threads: 1 });
     const pcx = Math.floor(BENCH_REVEAL_POSE.x / 16);
     const pcz = Math.floor(BENCH_REVEAL_POSE.z / 16);
@@ -4342,6 +4342,41 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
     expect(inSim(-118, 38, pcx, pcz)).toBe(false);
     expect(flown.find(([, fx, fz]) => inSim(-118, 38, fx, fz))?.[0]).toBeLessThanOrEqual(32);
     expect(earlier.filter(([ax, az]) => inSim(-118, 38, ax, az))).toEqual([]);
+    // The linked sets (rulings R33 item (7), R35 item (3)): a set shares one T0 and starts when any member's column
+    // enters the disc (src/render/reveal.ts), so the pose comment's "none of whose linked sets has a member inside an
+    // earlier disc" and "(−118, 38) starts during the flight" hold only if every member does. The sets from the tables'
+    // link words (header words 1-2: the pair (i < j) of offsets whose flows meet in that column at `revealPairBit`),
+    // complete because every member's 3 × 3, where its links are recorded, lies inside the region read.
+    const parent = new Map<string, string>();
+    const root = (k: string): string => {
+      while (parent.has(k) && parent.get(k) !== k) k = parent.get(k)!;
+      return k;
+    };
+    for (let cz = 36; cz < 40; cz++) {
+      for (let cx = -123; cx < -116; cx++) {
+        const t = view.store.final(cx, cz)!.revealTable();
+        if (t === null) continue;
+        for (let i = 0; i < 9; i++) {
+          for (let j = i + 1; j < 9; j++) {
+            const bit = revealPairBit(i, j);
+            if (((bit < 32 ? t[1]! >>> bit : t[2]! >>> (bit - 32)) & 1) === 0) continue;
+            const a = root(`${cx + (i % 3) - 1},${cz + Math.floor(i / 3) - 1}`);
+            const b = root(`${cx + (j % 3) - 1},${cz + Math.floor(j / 3) - 1}`);
+            parent.set(a, a);
+            parent.set(b, a);
+          }
+        }
+      }
+    }
+    const members = (k: string): Array<[number, number]> => [...new Set([k, ...falls.keys(), ...parent.keys()])]
+      .filter((m) => root(m) === root(k)).map((m) => m.split(',').map(Number) as [number, number]);
+    for (const k of ['-120,37', '-121,38', '-122,38', '-118,38']) {
+      for (const [mx, mz] of members(k)) {
+        expect(mx - 1 >= -123 && mx + 1 < -116 && mz - 1 >= 36 && mz + 1 < 40, `${k}'s member ${mx},${mz}: its 3 × 3 inside the region`).toBe(true);
+        expect(earlier.filter(([ax, az]) => inSim(mx, mz, ax, az)), `${k}'s member ${mx},${mz} seen before LR`).toEqual([]);
+        if (k === '-118,38') expect(inSim(mx, mz, pcx, pcz), `${k}'s member ${mx},${mz} in the pose's disc`).toBe(false);
+      }
+    }
   }, 120_000);
 
   test('LR follows LW at RD 12: the teleport to the reveal pose\'s column at the frame LW ends at, the camera left there until it arrives, then the reveal pose until the disc is revealed; 10 s hovering there; 10 s flying at 96 blocks/s on the heading (230°) from the pose\'s x and z at the flight\'s y and pitch, the yaw the heading; its frames are LR\'s', async () => {

@@ -48,7 +48,7 @@
  * 2i. then the reveal leg LR (SP7b spec §13.4, D24; `BENCH_REVEAL`), a leg of its own after LW (Spec correction 2), at
  *    RD 12: the teleport to `BENCH_REVEAL_POSE`'s column, the pose held there until the disc is revealed (frames not
  *    counted), then 10 s hovering facing the falls while their reveals run (every fall in view, nearer than the fog's
- *    start) and 10 s flying west-south-west at 96 blocks/s at the stream legs' height and pitch over land never visited;
+ *    start) and 10 s flying south-west (230°) at 96 blocks/s at the stream legs' height and pitch over land never visited;
  *    the `reveal` block holds G1's `revealP95`, `revealOver33`, `revealMainP95` (the frame's main-thread time, as G1's
  *    other main parts) and `revealGpuMB` and, recorded, the manager's step with the frame's input and aim, its writes
  *    per frame, its upload bytes, its static remeshes and its peak store. `&sim=rd` (bench only) sets the manager's
@@ -425,11 +425,12 @@ export const BENCH_WATER_LEG: BenchLeg = {
  * arrives or a disc never revealed is named in the `reveal` block's `timedOut` as `'refill'` and ends the script, as
  * LW's arrival does); then `hoverS` s at the reveal pose, facing the falls while their reveals run, and `flyS` s from
  * its x and z at `flySpeed` blocks/s on `heading` at `flyY` and `flyPitch` (yaw the heading), over land first visited
- * there. The heading, height and pitch (plan; rulings R34): west-south-west (230°) at the stream legs' y 150 and pitch
+ * there. The heading, height and pitch (plan; rulings R34): south-west (230°) at the stream legs' y 150 and pitch
  * −15, so the flight's terrain is the stream's kind (the land along it 62-109, trees included, within a column of the
  * line over the 960 flown; its RD 12 discs at most the hover's 2.83 M triangles, at most 0.52 M drawn, the stream's
  * up to 0.60 M), and another spring column, (−118, 38), outside the pose's simulation disc, enters it within the
- * flight's first 32 blocks, so a reveal starts inside the flight's measured frames whatever the refill took. The
+ * flight's first 32 blocks, so a reveal starts inside the flight's measured frames whatever the refill took (no member
+ * of its linked set lies inside the pose's disc, `bench.test.ts`, rulings R35 item (3)). The
  * first pose's flight, west at y 285 and −68° over steep land, drew 1.80 M and missed G1's 150 MB (rulings R34).
  */
 export const BENCH_REVEAL = { refillMaxS: 20, hoverS: 10, flyS: 10, flySpeed: 96, heading: 230, flyY: 150, flyPitch: -15 } as const;

@@ -7,10 +7,11 @@ import { metricTest } from '../harness/metric';
 
 /**
  * G1's static cells (SP4a spec §9.1, §9.5, D24), every tier, milliseconds: read from the Chrome flight on the Iris Xe
- * re-measured on SP7a's code with the generated water, `docs/superpowers/specs/assets/sp7a/flight-iris-chrome.json` (`npm
- * run measure:chrome -- --route flight`, the `?flight=sp4a` route; SP4b spec §8.4; SP4c spec §8.4; SP5a spec §6.2; SP5b
- * spec §6.2; SP5c spec §10.4, D30; SP6a spec §10.6, D29; SP6b spec §12.6, D31; SP7a spec §13.6, D36: every G1 file
- * re-measured into `assets/sp7a/`, the SP6a and SP6b files staying in `assets/sp6a/` and `assets/sp6b/`). Its shape
+ * re-measured on SP7b's code, `docs/superpowers/specs/assets/sp7b/flight-iris-chrome.json` (`npm run measure:chrome --
+ * --route flight`, the `?flight=sp4a` route; SP4b spec §8.4; SP4c spec §8.4; SP5a spec §6.2; SP5b spec §6.2; SP5c spec
+ * §10.4, D30; SP6a spec §10.6, D29; SP6b spec §12.6, D31; SP7a spec §13.6, D36: every G1 file re-measured into
+ * `assets/sp7a/`; SP7b spec §13.4: every gated file re-measured into `assets/sp7b/`, the earlier files staying where they
+ * were). Its shape
  * is checked first: the route's JSON with the renderer naming the Iris Xe (as reported), the section renderer
  * RegionBatch ('batch'), RD 12, the default profile, a cold driver shader cache (`shaderCache`, rulings R11) and the
  * window fullscreen at 1920 × 1080 with a 1920 × 1080 @ 1 viewport (`screenFailures`, final review GOV-4). The three
@@ -22,8 +23,8 @@ import { metricTest } from '../harness/metric';
  * recorded, when present, in `.out/G1.others.json`, never gated (§9.5: the Firefox cells are checked at the exit).
  *
  * G1's streaming cells (SP4b spec §8.2, §8.4, D23), every tier, a second call (`G1.streaming`): read from the committed
- * Iris Xe Chrome bench files `assets/sp7a/bench-iris-chrome.json` (the default pool) and `bench-iris-chrome-w4.json`
- * (4 workers), `npm run measure:chrome -- --route bench`, re-measured on SP7a's code (SP7a spec §13.6, D36). Each file's
+ * Iris Xe Chrome bench files `assets/sp7b/bench-iris-chrome.json` (the default pool) and `bench-iris-chrome-w4.json`
+ * (4 workers), `npm run measure:chrome -- --route bench`, re-measured on SP7b's code (SP7b spec §13.4). Each file's
  * shape is checked first: route `bench=medium`, the renderer naming the Iris Xe, RegionBatch, RD 12, the default
  * profile, a cold driver shader cache (rulings R11), the window fullscreen at 1920 × 1080 with a 1920 × 1080 @ 1
  * viewport (final review GOV-4), 4 workers in the w4 file, the `gpuMB` breakdown fields,
@@ -44,7 +45,7 @@ import { metricTest } from '../harness/metric';
  * `partialColumnFrames` and `mixedColumnFrames` 0; the RTX cell is checked at SP4b's exit (§8.4).
  *
  * G1's live cells (SP4c spec §8.2, §8.4, D22), every tier, a third call (`G1.live`): read from the same
- * `assets/sp7a/bench-iris-chrome.json`'s `live` block (the bench's Apply, undo and teleport legs L7-L9). The file's
+ * `assets/sp7b/bench-iris-chrome.json`'s `live` block (the bench's Apply, undo and teleport legs L7-L9). The file's
  * shape is checked as the streaming call's, plus the `live` block's: frames measured, the `gpuMB` breakdown, at least
  * one L7-L9 structural frame and every one's `stutterMs` ≤ 33 ms, `live.partialColumnFrames` and
  * `live.mixedColumnFrames` 0. The three
@@ -57,7 +58,7 @@ import { metricTest } from '../harness/metric';
  * p95 and over33 are exit checks (§8.4), not rows.
  *
  * G2's edit part (SP5a spec §6.2, D26), every tier, a fourth call (`G2.edit`): read from the same
- * `assets/sp7a/bench-iris-chrome.json`'s `edit` block (the bench's edit leg L10: 100 scripted edits through the page's
+ * `assets/sp7b/bench-iris-chrome.json`'s `edit` block (the bench's edit leg L10: 100 scripted edits through the page's
  * edit path). The file's shape is checked as the streaming call's, plus the `edit` block's: `timedOut` empty (the
  * hover's RD 12 disc filled) and `editVisibleP95` measured. The gated part:
  * - `editVisibleP95`: `edit.editVisibleP95`, the post → the frame the edited column's new mesh is shown, max 50.
@@ -66,7 +67,7 @@ import { metricTest } from '../harness/metric';
  * bench files' `edit` blocks are recorded, when present, in `.out/G2.edit.others.json`, never gated.
  *
  * G2's flush parts (SP5b spec §6.2, D28), every tier, a fifth call (`G2.flush`): read from the same
- * `assets/sp7a/bench-iris-chrome.json`'s `persist` block (the bench's save leg L11: four 30 s parts at one place,
+ * `assets/sp7b/bench-iris-chrome.json`'s `persist` block (the bench's save leg L11: four 30 s parts at one place,
  * autosave off, on, off, on, L11a-L11d). The file's shape is checked as the streaming call's, plus the `persist`
  * block's: `timedOut` empty, at least 20 flushes in the "on" parts, every figure a gated part reads measured, both
  * "on" parts' `editVisibleP95` measured (rulings P42), and at least 20 edits overlapping a flush
@@ -85,7 +86,7 @@ import { metricTest } from '../harness/metric';
  * Firefox bench files' `persist` blocks are recorded, when present, in `.out/G2.flush.others.json`, never gated.
  *
  * G1's enter part (SP5b spec §6.2, D28), every tier, a sixth call (`G1.enter`): read from the committed Iris Xe Chrome
- * enter file `assets/sp7a/enter-iris-chrome.json` (`npm run measure:chrome -- --route enter --gpu iris`). Its shape is
+ * enter file `assets/sp7b/enter-iris-chrome.json` (`npm run measure:chrome -- --route enter --gpu iris`). Its shape is
  * checked first: route `bench=enter`, the renderer naming the Iris Xe (rulings P42), a cold driver shader cache, six
  * pairs with the first (the cold cache) discarded, five kept, and (`enterFileFailures`, final review GOV-4) six
  * `pairRatios` each its pair's (b) / (a), `enterRatio` their median over pairs 1-5 recomputed, `gpu` 'iris' and the window
@@ -95,7 +96,7 @@ import { metricTest } from '../harness/metric';
  * and Firefox enter files are recorded, when present, in `.out/G1.enter.others.json`, never gated.
  *
  * G2's paste parts (SP5c spec §10.4, D28), every tier, a seventh call (`G2.paste`): read from the same
- * `assets/sp7a/bench-iris-chrome.json`'s `paste` block (the bench's paste leg L12: L12a the hover with the tool off,
+ * `assets/sp7b/bench-iris-chrome.json`'s `paste` block (the bench's paste leg L12: L12a the hover with the tool off,
  * L12b the house's 28 pastes, undos, redos, a move and a cut, L12c the two maximum blocks' 12 pastes and undos, L12d the
  * ghost swept). The file's shape is checked as the streaming call's, plus the `paste` block's (`pasteFailures`): L12 ran
  * whole (`timedOut` empty, `stoppedBy` null), L12b's 28 and L12c's 12 operations present, each 'ok' and shown, every
@@ -111,7 +112,7 @@ import { metricTest } from '../harness/metric';
  * The w4 and RTX bench files' `paste` blocks are recorded, when present, in `.out/G2.paste.others.json`, never gated.
  *
  * G1's cave parts (SP6a spec §10.6, D29), every tier, an eighth call (`G1.caves`): read from the same
- * `assets/sp7a/bench-iris-chrome.json`'s `caves` block (the bench's cave leg L13: the finder's nearest entrance, a flight
+ * `assets/sp7b/bench-iris-chrome.json`'s `caves` block (the bench's cave leg L13: the finder's nearest entrance, a flight
  * to it, then 60 s walking a route through cave air at 4.3 blocks per second while the world streams). The file's shape
  * is checked as the streaming call's, plus the `caves` block's: L13 ran whole (`timedOut` empty, `stoppedBy` null), the
  * finder answered with a hit, a route was walked and every gated figure measured. The gated parts:
@@ -1141,6 +1142,15 @@ test('G1.reveal recorded: LR\'s recorded figures, the sim = RD run and the other
   expect(recorded, `${BENCH}: LR's recorded figures`).not.toBeNull();
   expect(existsSync(join(ASSETS_SP7B, BENCH_SIM_RD)), `${BENCH_SIM_RD} missing: run npm run measure:chrome -- --route bench --gpu iris --sim rd`).toBe(true);
   const rd = read<Bench>(ASSETS_SP7B, BENCH_SIM_RD);
+  // Recorded, never gated, but measured as the gated file is (rulings R36 item (4)): the bench route on the Iris Xe,
+  // RegionBatch, RD 12, the default profile, a cold driver shader cache, fullscreen at 1920 × 1080 @ 1.
+  expect(rd.route, `${BENCH_SIM_RD}: the ?bench=medium JSON`).toBe('bench=medium');
+  expect(rd.renderer ?? '', `${BENCH_SIM_RD}: the renderer names the Iris Xe`).toMatch(/Iris/i);
+  expect(rd.sectionRenderer, `${BENCH_SIM_RD}: measured on RegionBatch`).toBe('batch');
+  expect(rd.rd, `${BENCH_SIM_RD}: at RD 12`).toBe(12);
+  expect(rd.profile, `${BENCH_SIM_RD}: on the default profile`).toBe('default');
+  expect(rd.shaderCache, `${BENCH_SIM_RD}: measured on a cold driver shader cache (rulings R11)`).toBe('cold');
+  expect(screenFailures(rd), `${BENCH_SIM_RD}: measured fullscreen at 1920 × 1080 @ 1`).toEqual([]);
   checkReveal(BENCH_SIM_RD, rd);
   const simRd = revealFigures(rd);
   expect(simRd.failures, `${BENCH_SIM_RD}: LR's reveal block (present, not timed out, every part measured)`).toEqual([]);
