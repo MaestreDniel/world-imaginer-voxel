@@ -1599,6 +1599,38 @@ Every row of §20 against the branch `sp7b/water-reveal` at 2b4b340 plus Task 31
 
 **The machine:** the EC check ran right before the run (02:26). AC was online. Six threads ran with the P-cores at 4.10 GHz and the E-cores at 2.66-3.32 GHz, at 75-78 °C. Twenty threads ran with the P-cores at 3.09-4.08 GHz and the E-cores at 2.60-3.30 GHz, at 62-83 °C. That is healthy (rulings R29). Nothing timed was read.
 
+### D31's outcome: the stretch dropped (Tasks 33-35)
+
+**Outcome: dropped**, the controller's decision of 2026-12-02 (rulings R39, R4; D31's landing rule). Falls spilled by lakes and flooded caves do not animate in SP7b: everything stays as D2, and their spills show complete from the start, as BC5's row says (only spring flows are listed). Nothing of the stretch was committed, so there is nothing to revert. `GENERATOR_VERSION` stays 10 and the goldens are unchanged; with the dropped pass applied, `git diff --exit-code HEAD -- test/goldens.json` also read empty.
+
+**What fired, and what was built.** Task 33 checked what D can read before writing the pass, and the condition held. T's column sample is a pure function of the GenContext, and D can rebuild it. In that sample, `lakeLevel` at the seed's quart corner is finite exactly inside a lake (`src/gen/column/columnPoint.ts:53-56`, `src/gen/fluids/lakes.ts:63-80`). Untagged water above y 63 can only be a lake's. One column sample costs 0.349 ms (200 builds, a throwaway probe). The pass was then built test-first: the settle's spill sink, the spill table with bit 31, the merged slot in D, and F4's bit-31 skips. It was kept outside the repository, uncommitted, for the receiving SP.
+
+**The reason: slot space** (D31's risk "Slot space … `truncatedColumns` must stay 0"; `F4.truncatedColumns` is gated at max 0, `test/thresholds.ts:281`, and is not loosened). A single column's spills overflow one slot of `REVEAL_ENTRIES_MAX` = 1,021 entries (§3.5):
+- **Lava**, on the first run (lava included): fast's caves biomes group, column (−86, 96) of seed '42''s default biome region (−112, 80), held **1,226 lava spill voxels**, 1,193 of them falling (y −49 … −11). It is a lava curtain out of aquifer lava into the abyss. `npm test` failed on `F4.truncatedColumns = 1 > max 0`.
+- **Water alone**, with lava spills taken out of the pass: fast's F4 read 0 on every part and `npm test` was green. Quick's caves presets group, however, read `truncatedColumns` 1 and `arrivalMismatch` 1 in the amplified region R(−5, −1).
+  - Column (−52, −22) holds **1,145 water spill voxels**, 1,014 of them falling (y 44 … 106), with no spring in its window.
+  - The mismatch is the same column. Truncated, it lists no entry, yet its header keeps the spills' link pairs, which the per-entry bit-31 skip cannot see.
+  - `tableBytesMax` was 2,584 there.
+  - Quick's default and biomes groups read F4 0 on every part (biomes `tableBytesMax` 1,536).
+- No reading of the listing rule fits one slot. D31's proposal (a component holding a falling voxel) lists a superset of the derivation rule Task 33 settled. The 1,014 falling voxels alone, plus the flowing voxels they feed, overflow under either rule.
+
+**What was measured, and what was not:**
+- **Spill columns:** in amplified R(−5, −1), 114 of the interior's 784 columns hold spill entries (13,897 entries, the largest untruncated column 801). In the fast biomes region above, 156 of 784 columns hold listed spill entries (lava then included).
+- **`spillVoxels`** by feeding body: never measured over the groups. Task 34, the replay's spill rounds and F4's spill parts, built nothing (no-op), so `spillArrivalMismatch`, `spillIsolated`, `spillColumnsShare` and `spillRevealMaxS` do not exist.
+- **The cost:** never benched. Phase 1's spill pass runs on every window with gains in K, coasts included. `decorate.column`'s cost with the spill pass was not benched, and neither was the caves jobs' CI time. Task 35's cost re-check (Step 3: the bench, a cold CI run, the Chrome cells) and its other steps (the bit-31 mesher and manager cases, the `lakeFall` and `caveFall` links and shots) were skipped.
+
+**The classification's caveats** (D31's risk "Classification"), for a revival:
+- **The lake edge.** The lake test reads `lakeLevel` at the seed's own quart corner. The aquifer's near-surface cells instead take ⌊`surfaceWaterLevel`⌋ at the cell's un-jittered grid column (16i, 16k) (`src/gen/fluids/aquifer.ts:10-11`). A spill fed by such a cell can sit at a seed whose own corner reads differently: a lake fall left static, or a sea or river spill listed.
+- **Truncated columns.** F4's link skip for spill entries (rulings P56) misses truncated columns, since they hold no entry but keep their links.
+- **Lake and sea spills meeting.** A voxel reached by a lake spill and a sea spill takes the lake's hop.
+
+**The levers a later SP would need:**
+1. Chained or larger slots: F4's slot bound, §3.5's lever.
+2. The window-independent listing rule: Task 33's derivation rule (a voxel is listed when a derivation through it holds a fall), which stays within the cap and so is exact, in place of D31's geometric component, which can leave the 3 × 3 window, where the window's edge reads can fake states.
+3. Lava's curtains out of aquifer lava into the abyss.
+
+**The receiving SP: SP7c** (rulings R39). SP7c owns the runtime sim, the masked readers and the lava reveal, and the slot bound is F4's. Task 39 Step 0 writes it into the master: D18's spill sentence as D31 ended (§16 item 7, "standing water and its spills are never animated") and the note in SP7c's "Received from SP7b" line (§16 item 21).
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)
