@@ -7004,21 +7004,22 @@ async function revealSettingsChecks(t: Smoke): Promise<void> {
   const bound = startSimBound(storedRd);
   t.check(simRowOk(start, bound) && start!.value === String(start!.storedSim ?? SIM_SETTING.defaultSim),
     `reveal: on the start screen (/), Settings shows the "${SIM_SETTING.label}" row offering 2 … ${bound} (the stored RD: ${storedRd ?? `none, ${SIM_SETTING.rdMax}`}), "Default (${Math.min(SIM_SETTING.defaultSim, bound)})" first`, start);
-  await p.choose(`#${SIM_SETTING.id}`, String(REVEAL_SIM_LOW));
-  await holds(t, `(${SIM_ROW_READ})?.storedSim === ${REVEAL_SIM_LOW}`, `reveal: the start screen's ${REVEAL_SIM_LOW} is stored`, 5000, () => p.eval(SIM_ROW_READ));
-  await p.key('Escape', 'Escape', 27);
-  await holds(t, SETTINGS_HIDDEN, 'reveal: Esc closes the Settings over the start screen', 5000, () => p.eval(START_READ));
-
-  const settings = async (what: string): Promise<SimRowRead | null> => {
-    await worldKey(p, 'g', SMOKE_KEYS.settings, 71);
-    if (!(await holds(t, SETTINGS_SHOWN, `reveal: G opens the Settings (${what})`, 5000, () => p.eval(FOCUSED)))) return null;
-    return p.eval<SimRowRead | null>(SIM_ROW_READ);
-  };
-  const close = async (what: string): Promise<boolean> => {
-    await p.key('Escape', 'Escape', 27);
-    return holds(t, SETTINGS_HIDDEN, `reveal: Esc closes the Settings (${what})`, 5000, () => p.eval(FOCUSED));
-  };
+  // From storing sim 2 on, the finally puts the stored values back whatever throws (SP7b rulings R38 M2).
   try {
+    await p.choose(`#${SIM_SETTING.id}`, String(REVEAL_SIM_LOW));
+    await holds(t, `(${SIM_ROW_READ})?.storedSim === ${REVEAL_SIM_LOW}`, `reveal: the start screen's ${REVEAL_SIM_LOW} is stored`, 5000, () => p.eval(SIM_ROW_READ));
+    await p.key('Escape', 'Escape', 27);
+    await holds(t, SETTINGS_HIDDEN, 'reveal: Esc closes the Settings over the start screen', 5000, () => p.eval(START_READ));
+
+    const settings = async (what: string): Promise<SimRowRead | null> => {
+      await worldKey(p, 'g', SMOKE_KEYS.settings, 71);
+      if (!(await holds(t, SETTINGS_SHOWN, `reveal: G opens the Settings (${what})`, 5000, () => p.eval(FOCUSED)))) return null;
+      return p.eval<SimRowRead | null>(SIM_ROW_READ);
+    };
+    const close = async (what: string): Promise<boolean> => {
+      await p.key('Escape', 'Escape', 27);
+      return holds(t, SETTINGS_HIDDEN, `reveal: Esc closes the Settings (${what})`, 5000, () => p.eval(FOCUSED));
+    };
     if (!(await openCavePage(t, simLiveQuery(), `reveal: the live check's place at RD ${REVEAL_RD}`))) return;
     const settled = `__wiTest.rd() >= ${REVEAL_RD} && __wiTest.filled() === __wiTest.rd()`;
     if (!(await holds(t, settled, `reveal: the stream settled at RD ${REVEAL_RD}`, STREAM_SETTLED_MS, () => p.eval('[__wiTest.rd(), __wiTest.filled()]')))) return;

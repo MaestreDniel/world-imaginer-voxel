@@ -2892,6 +2892,10 @@ describe('UI smoke test: SP7b\'s review links, shot sequences and the reveal ste
     expect(step).toContain('startSimBound(');
     expect(step).toContain(`p.choose(\`#\${SIM_SETTING.rdId}\`, String(REVEAL_RD_LOWER))`);
     expect(step).not.toContain('p.reload(');
+    // Sim 2 is stored inside the try, so its finally restores the stored values whatever throws after it (R38 M2).
+    const choose = step.indexOf('p.choose(`#${SIM_SETTING.id}`, String(REVEAL_SIM_LOW))');
+    expect(choose).toBeGreaterThan(0);
+    expect(step.indexOf('try {')).toBeLessThan(choose);
   });
 
   test('the reveal step reads waterfall1\'s fall from its link\'s eye (rulings P43): the pixel column under the outlet, dry on the first frame after the lift and water once the reveals ended (rulings P45); the opened world\'s check (rulings R22)', () => {
