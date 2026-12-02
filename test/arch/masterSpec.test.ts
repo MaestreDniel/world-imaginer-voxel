@@ -319,7 +319,12 @@
  * where the line moved; the SP7a describe's "Received from SP7a" test checks SP7a §17's SP7b phrases against the union
  * of the three entries' received lines. `SP7B_MODULES` and its test arrive with the first SP7b module (Task 9: §1's
  * `gen/fluids/` line gains `reveal.ts (SP7b)`, its first row, and the SP7a describe's pin of that line is rewritten in
- * place); the completeness test over §16's 21 items with Task 31.
+ * place). Task 31 adds the test entry's `SP7B_MODULES` rows and §1's `sim/fluidSim.ts (SP7c)` (item 17); the
+ * coastFancy wording as SP7b measured it, in §10 and as a dated note under the SP7a spec's §17 (item 18; item 2's
+ * assertion rewritten in place, rulings P50); §7's "Measured in SP7b" line, cross-checked against `test/baselines.json`,
+ * the committed bench files and the gate constants (item 19); the pre-exit form of items 11, 15 and 21 (rulings P55;
+ * Task 39 Step 0 re-pins items 2, 7, 11, 15 and 21 on the exit wording); and the completeness test over §16's 21
+ * items, the describe's last.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -345,8 +350,9 @@ import { PACK_LAYOUT } from '../../src/mesh/packing';
 import { RULE_KINDS } from '../../src/gen/surface/rules';
 import {
   AQUIFER_P50_MAX_MS, AQUIFER_P99_MAX_MS, BENCH_ROWS, ISLANDS_P50_MAX_MS, ISLANDS_P99_MAX_MS, LIGHT_P50_MAX_MS, LIGHT_P99_MAX_MS, MESH_P50_MAX_MS, MESH_P99_MAX_MS,
-  SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, TERRAIN_P50_MAX_MS, TERRAIN_P99_MAX_MS,
+  REVEAL_FRAME_P95_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, TERRAIN_P50_MAX_MS, TERRAIN_P99_MAX_MS,
 } from '../bench/gates';
+import { revealFigures, type RevealOf } from '../harness/benchFiles';
 import { THRESHOLDS } from '../thresholds';
 import { SP_DEPS, STARTED_SPS } from '../harness/sp';
 import { DET_FILES } from './rules/banned';
@@ -4387,6 +4393,8 @@ describe('master spec amendments (SP7b §16)', () => {
   const SP7B_MODULES: Array<[head: RegExp, token: string, file: string]> = [
     [/^\s+fluids\//, 'reveal.ts (SP7b)', 'src/gen/fluids/reveal.ts'],
     [/^\s+render\//, 'reveal.ts (SP7b)', 'src/render/reveal.ts'],
+    [/^\s+test\/ unit\/ metrics\//, '(SP7b: the replay reference in harness/refs.ts', 'test/harness/refs.ts'],
+    [/^\s+test\/ unit\/ metrics\//, 'F4 in metrics/caves.metric.ts and render.metric.ts)', 'test/metrics/caves.metric.ts'],
   ];
 
   test('§1 names each SP7b module in its entry, which exists (SP7b spec §16 item 17)', () => {
@@ -4397,6 +4405,11 @@ describe('master spec amendments (SP7b §16)', () => {
       expect(entry, `§1's ${head} entry does not name ${token}`).toContain(token);
       expect(existsSync(`${ROOT_DIR}${file}`), `${file} does not exist`).toBe(true);
     }
+    // The test entry's SP7b parenthesis names render.metric.ts too (F4's render parts, Task 15).
+    expect(existsSync(`${ROOT_DIR}test/metrics/render.metric.ts`)).toBe(true);
+    // The sim is SP7c's since the split: its module is not built yet, so it is marked, not checked on disk.
+    expect(layoutEntry(/^\s+sim\/fluidSim\.ts /).trim().startsWith('sim/fluidSim.ts (SP7c) edits.ts diffStore.ts (SP5a)'), '§1\'s sim entry marks fluidSim.ts (SP7c)').toBe(true);
+    expect(existsSync(`${ROOT_DIR}src/sim/fluidSim.ts`), 'fluidSim.ts arrives with SP7c').toBe(false);
   });
 
   test('§10\'s SP7b split paragraph (SP7b spec §16 item 1)', () => {
@@ -4417,10 +4430,11 @@ describe('master spec amendments (SP7b §16)', () => {
     }
     expect(lines[2]).toBe('- **Deliverable:** "the first time a spring comes within the simulation distance, its water (or lava) is seen falling and ends in the generated state; flooded caves meet their ceilings".');
     // Its "Received from SP7a" line redistributed: R5, coastFancy, riverMouth and the CI work item stay SP7b's. The
-    // coastFancy clause keeps M:1993's shape sentence (the plan's Spec correction 9; Task 31 re-pins its parenthesis).
+    // coastFancy clause keeps M:1993's shape sentence (the plan's Spec correction 9), its parenthesis as item 18 measured
+    // it (rewritten in place at Task 31, rulings P50; item 18's own test below).
     const received = lines.find((l) => l.startsWith('- Received from SP7a (its spec §17; amended by SP7a; redistributed by SP7b): ')) ?? '';
     expect(received, 'SP7b\'s "Received from SP7a" line').not.toBe('');
-    expect(received).toContain('R5\'s gate and its lever; coastFancy (its cause corrected, §9.5; the fill → SP7d, Point 3 (a)): the shape is the SP7a spec §6.1-§6.2\'s heights, corners and sloped tops (read from the screenshots, not measured); the `riverMouth` link; the CI work item');
+    expect(received).toContain('R5\'s gate and its lever; coastFancy (its cause corrected, §9.5; the fill → SP7d, Point 3 (a)): the shape is the SP7a spec §6.1-§6.2\'s heights, corners and sloped tops (measured in SP7b: dry pits below sea level beside the sea, `dryPitsBelowSea`, filled only by the settle\'s capped spill; the slivers are those rims\' sloped tops; the fill needs a generator change, → SP7d); the `riverMouth` link; the CI work item');
     // Pre-exit form: the Exit and the Cut line are worded at the exit (Task 39 Step 0).
     expect(lines.find((l) => l.startsWith('- **Exit:** '))).toBe('- **Exit:** as the SP7b spec §19.');
     expect(lines.find((l) => l.startsWith('- **Cut line:** '))).toContain('§18\'s four items, worded at the exit');
@@ -4523,7 +4537,7 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(s314).toContain('D writes the sections whose fluid changed copy-on-write (`replaceFluid`) and keeps them as the generated-fluid layer. The settle runs in two phases (spring seeds withheld, then added; the same fixed point), and D\'s step 2b records each spring-flow voxel\'s arrival hop (SP7b).');
   });
 
-  test('the Region cache paragraph names format 6: the reveal table after aux B (SP7b spec §3.5; regionCache.test.ts pins the constant)', () => {
+  test('the Region cache paragraph names format 6: the reveal table after aux B (SP7b spec §16 item 10; rulings R17; regionCache.test.ts pins the constant)', () => {
     const line = text.split('\n').find((l) => l.startsWith('**Region cache** (`cache.ts`)'));
     expect(line).toContain('Format 5 adds the final fluid and the generated-fluid layer of the sections D\'s settle changed (amended by SP7a). Format 6 adds the reveal table\'s words after aux B when record int 14 (`REC_REVEAL`) holds a slot, and the slot\'s presence joins the rebuild check (amended by SP7b).');
   });
@@ -4735,5 +4749,81 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(k, 'the shader\'s FACET_K').toBeDefined();
     expect(list, 'the master names the shader\'s k').toContain(`normalize(mix(±up, n, ${k}))`);
     expect(text, 'the SP7a parenthesis alone is gone').not.toContain('a `waterTier` uniform branches, SP7a), `lava`');
+  });
+
+  test('§10\'s coastFancy wording as measured in SP7b, and the SP7a spec\'s §17 amended by a dated note (SP7b spec §16 item 18)', () => {
+    const measured = '(measured in SP7b: dry pits below sea level beside the sea, `dryPitsBelowSea`, filled only by the settle\'s capped spill; the slivers are those rims\' sloped tops; the fill needs a generator change, → SP7d)';
+    const old = '(read from the screenshots, not measured)';
+    const received = spEntry('SP7b', 'SP7c').split('\n').find((l) => l.startsWith('- Received from SP7a (its spec §17; amended by SP7a; redistributed by SP7b): ')) ?? '';
+    expect(received).toContain(`the shape is the SP7a spec §6.1-§6.2's heights, corners and sloped tops ${measured}; `);
+    expect(text, 'the master no longer reads the coast\'s shape from the screenshots').not.toContain(old);
+    // The SP7a spec is amended by a dated note under its §17's SP7b item, not rewritten: the bullet keeps SP7a's words.
+    const sp7a = readFileSync(`${ROOT_DIR}docs/superpowers/specs/2026-11-17-sp7a-water-design.md`, 'utf8');
+    const s17 = sp7a.slice(sp7a.indexOf('\n## 17. Notes handed to later SPs\n'), sp7a.indexOf('\n## 18. Cut line\n')).split('\n');
+    const at = s17.findIndex((l) => l.startsWith('- **SP7b:** '));
+    expect(at, 'the SP7a spec §17 has no SP7b bullet').toBeGreaterThan(-1);
+    expect(s17[at], 'the bullet keeps SP7a\'s parenthesis').toContain(`the shape is §6.1-§6.2's heights, corners and sloped tops ${old}`);
+    expect(s17[at + 1]).toBe('  - *Note (2026-12-02, SP7b; the SP7b spec §9.5 and §16 item 18):* the coast\'s shape above was measured in SP7b, not read from the screenshots: the gaps are dry pits below sea level beside the sea (`dryPitsBelowSea`), filled only by the settle\'s capped spill; the slivers are those rims\' sloped tops; the fill needs a generator change, → SP7d. This note amends the parenthesis "(read from the screenshots, not measured)" above, which stays as SP7a wrote it.');
+  });
+
+  test('§7 as measured in SP7b: reveal.frame, decorate.column, mesh.section and the LR leg, each against the baselines, the bench files and its gate (SP7b spec §16 item 19)', () => {
+    const measured = line('- **Measured in SP7b** (amended by SP7b): ');
+    // After SP7a's line, before the kill criterion.
+    expect(text).toContain(`${line('- **Measured in SP7a** (amended by SP7a): ')}\n${measured}\n- **Kill criterion:** `);
+    // Each Node row is a bench row; its p50 is the recorded baseline's (nsPerEval, to 3 decimals in ms).
+    const baselines = JSON.parse(readFileSync(`${ROOT_DIR}test/baselines.json`, 'utf8')) as { kernels: Record<string, { nsPerEval: number }> };
+    const rows: readonly string[] = BENCH_ROWS;
+    for (const row of ['decorate.column', 'reveal.table', 'mesh.section', 'reveal.frame']) {
+      expect(rows, `${row} is a bench row`).toContain(row);
+      const p50 = new RegExp(`\`${row.replace('.', '\\.')}\`[^;]*? p50 ([0-9.]+) ms`).exec(measured)?.[1];
+      expect(p50, `§7 states ${row}'s p50`).toBeDefined();
+      expect(p50, `${row}'s p50 is the baseline's`).toBe((baselines.kernels[row]!.nsPerEval / 1e6).toFixed(3));
+    }
+    // The gates it names are the bench's.
+    expect(measured).toContain(`gated at p50 ≤ ${MESH_P50_MAX_MS.toFixed(1)} ms, p99 ≤ ${MESH_P99_MAX_MS} ms by \`MESH_P50_MAX_MS\` and \`MESH_P99_MAX_MS\``);
+    expect(measured).toContain(`gated at p95 ≤ ${REVEAL_FRAME_P95_MAX_MS} ms (read through p99) by \`REVEAL_FRAME_P95_MAX_MS\``);
+    expect(measured).toContain('recorded against the D row\'s 3 / 8 ms');
+    expect(line('| D |')).toContain('≤ 3 / 8');
+    // LR: the committed bench file's and the sim = RD file's G1 parts, and G1's bounds.
+    const sp7b = (f: string): { reveal?: RevealOf } => JSON.parse(readFileSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7b/${f}`, 'utf8')) as { reveal?: RevealOf };
+    const lr = revealFigures(sp7b('bench-iris-chrome.json')).gate;
+    const rd = revealFigures(sp7b('bench-iris-chrome-sim-rd.json')).gate;
+    const stated = /`revealP95` ([0-9.]+) ms, `revealOver33` (\d+), `revealMainP95` ([0-9.]+) ms, `revealGpuMB` ([0-9.]+) MB, gated at ≤ ([0-9.]+) ms, (\d+), ≤ (\d+) ms and ≤ (\d+) MB \(G1's bounds\); with the simulation distance at the RD \(`assets\/sp7b\/bench-iris-chrome-sim-rd\.json`, recorded, not gated\) ([0-9.]+) ms, (\d+), ([0-9.]+) ms and ([0-9.]+) MB\./.exec(measured);
+    expect(stated, '§7 states LR\'s four parts, their bounds and the sim = RD run').not.toBeNull();
+    const n = stated!.slice(1).map(Number);
+    const parts = ['revealP95', 'revealOver33', 'revealMainP95', 'revealGpuMB'] as const;
+    parts.forEach((k, i) => {
+      expect(Math.abs(n[i]! - lr[k]), `LR's ${k} as measured`).toBeLessThan(0.006);
+      expect(n[4 + i], `LR's ${k} bound is G1's`).toBe(THRESHOLDS.G1?.[k]?.max);
+      expect(Math.abs(n[8 + i]! - rd[k]), `sim = RD's ${k} as measured`).toBeLessThan(0.006);
+    });
+  });
+
+  test('the exit wording not yet landed: §6.4\'s F4 row without spill parts, the Default receivers without §18\'s SP7b items, no "Received from SP7b" line in SP8a, SP8b, SP8c or SP11 (SP7b spec §16 items 11, 15 and 21; pre-exit form, rulings P55, re-pinned at Task 39 Step 0)', () => {
+    // Item 11: the stretch's spill parts join F4's row at the exit, if D31 lands.
+    expect(line('| F4 |')).not.toMatch(/spill/i);
+    // Item 15: §18's four SP7b items are worded in the Default receivers at the exit, by whether each was taken.
+    const receivers = line('**Cut lines.**');
+    for (const item of ['SP7b Fancy facets', 'SP7b reveal leg', 'SP7b masked readers', 'SP7b lava reveal']) expect(receivers, `${item} not yet a receiver entry`).not.toContain(item);
+    // Item 21: the later SPs' "Received from SP7b" lines land at the exit (SP7c's is item 3's, landed with the split).
+    const entries: Array<[id: SubProjectId, entry: string]> = [
+      ['SP8a', spEntry('SP8a', 'SP8b')], ['SP8b', spEntry('SP8b', 'SP8c')], ['SP8c', spEntry('SP8c', 'SP9')], ['SP11', spEntry('SP11', 'SP12')],
+    ];
+    for (const [id, entry] of entries) {
+      expect(entry.startsWith(`**${id} — `), `${id}'s entry`).toBe(true);
+      expect(entry, `${id} has no "Received from SP7b" line before the exit`).not.toContain('Received from SP7b');
+    }
+    expect(spEntry('SP7c', 'SP7d')).toContain('- Received from SP7b (its spec §17; amended by SP7b): ');
+    // Items 2 and 7's pre-exit forms are pinned by their own tests above (the Exit and Cut line; D18's spill clause).
+  });
+
+  /**
+   * Every item of the SP7b spec's §16 has a test in this describe naming it as "SP7b spec §16 item n" (the sign names the
+   * SP7b spec, so the SP7a describe's "(SP7a spec §16 item n)" titles never count; the plan's Spec correction 10); the
+   * items come from the describe's registered tests and from the spec's §16 as it stands, so an item added to §16
+   * without its pin turns this red (SP6b's and SP7a's pattern, through `expectSectionItemsPinned`).
+   */
+  test('every SP7b §16 item is pinned in this describe (SP7b spec §16; rulings P52\'s helper)', ({ task }) => {
+    expectSectionItemsPinned(task, 'SP7b', '2026-11-28-sp7b-water-reveal-design.md', '## 16. Master-spec amendments made with this spec', '## 17. Notes handed to later SPs', 'SP7b spec §16', 21);
   });
 });
