@@ -26,15 +26,22 @@ export const SHARDS = {
   // stays at 4 jobs and the total at 20. `caves` keeps its region cache for the caves' dumps; `terrain`'s T4 regions run
   // with `cache: false`.
   terrain: [`${DIR}/terrain.metric.ts`],
-  caves: [`${DIR}/caves.metric.ts`],
+  // SP7b Task 38's lever (rulings R42): `clipboard.metric.ts` (one region thread, 181-255 s) beside the caves' four
+  // region workers, out of `surface-persist` below.
+  'caves-clipboard': [`${DIR}/caves.metric.ts`, `${DIR}/clipboard.metric.ts`],
   // SP6b Task 58 (ruling U14; spec §13 Stage 2 item 3): E1-E7 and E5's flush part (`persist.metric.ts`) in a shard of
   // its own, out of `rest`, which ran 5:04-6:15 at the exit (vitest 350 s: persist 235 s, clipboard 144 s, params 124 s).
   // SP7a §14 lever (5) (the user's rulings R28): `clipboard.metric.ts` joined it, out of `rest`, the long pole of 7 of
   // Task 55's 9 runs (job 5:20-8:02; params 165-239 s, clipboard 112-195 s): over those runs persist + clipboard summed
   // 201-316 s of vitest (job 1:45-2:52). SP7b spec §2 item 2 (D26): `surface` (job 2:09-4:03 on SP7a's last cold runs)
   // and `persist` (2:07-2:54) folded into one shard, which frees the job `terrain-caves`' split takes: estimate vitest
-  // 220-300 s, job 4:00-5:20, measured by SP7b Task 7.
-  'surface-persist': [`${DIR}/surface.metric.ts`, `${DIR}/persist.metric.ts`, `${DIR}/clipboard.metric.ts`],
+  // 220-300 s, job 4:00-5:20, measured by SP7b Task 7. SP7b Task 38's lever (rulings R42): that shard bound 6 of 7 walls
+  // at 5:53-6:21 on the slow runners (surface 316-349 s, persist 334-356 s, clipboard 235-255 s side by side: S1's four
+  // region workers and the two files' threads on 4 vCPUs), so `surface` runs alone, `persist.metric.ts` (one region
+  // thread, first in `rest` by its cost) joins the catch-all and `clipboard.metric.ts` joins `caves`: fast stays at 4
+  // jobs, the total at 20. On 4 local CPUs (taskset, 2 cores with their hyperthreads) the old shard took 208 s, `surface`
+  // 138, `rest` with persist 159 and `caves-clipboard` 108 (cold).
+  surface: [`${DIR}/surface.metric.ts`],
   rest: null,
 };
 
