@@ -20,7 +20,9 @@
  * SP5c's selection tool (spec §1.2, §1.3, §10.5) is in the page's aim from SP5a's tests on, as the page wires it (the
  * tool's clicks, its reach, `createSelectActions` as the aim's `selection`), off until its own test turns it on with
  * both corners set: then the frame step writes the box and the label only when the tool's state changes.
- * SP7b's reveal manager (spec §4.5, D22) is pinned on its own, its `step` over a fake backend while 32 sets reveal.
+ * SP7b's reveal manager (spec §4.5, D22) is pinned on its own, its `step` over a fake backend while 32 sets reveal,
+ * and at rest with an unseen set outside the simulation disc but inside RD (Task 36 R1), the page's simulation
+ * distance read through its closure.
  *
  * This measures allocation, not retention (the plan's spec correction to §8.5): `terrainHeap.test.ts` runs `gc()`
  * twice before every reading, which collects the short-lived per-call objects D25 bans. Here, after a double `gc()`,
