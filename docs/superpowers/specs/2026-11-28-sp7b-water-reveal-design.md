@@ -1631,6 +1631,69 @@ Every row of §20 against the branch `sp7b/water-reveal` at 2b4b340 plus Task 31
 
 **The receiving SP: SP7c** (rulings R39). SP7c owns the runtime sim, the masked readers and the lava reveal, and the slot bound is F4's. Task 39 Step 0 writes it into the master: D18's spill sentence as D31 ended (§16 item 7, "standing water and its spills are never animated") and the note in SP7c's "Received from SP7b" line (§16 item 21).
 
+### The full-tier run (Task 37)
+
+§19's rows on every tier, on 932979d (Task 36's head: the whole-branch review's fixes, rulings R43), 2026-12-03 at 18:47-20:29 (CET). Every heavy command ran as `flock .superpowers/sdd/heavy.lock systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=512M …`, one at a time, each started with `free -m` ≥ 6,000 MB available (11,370-12,099 MB). No source changed in this task, so no generated output can have changed: `git diff --exit-code f267c5f -- test/goldens.json` is empty and `GENERATOR_VERSION` is 10.
+
+- **`npm run build && npm test`** (4 workers): the build (typecheck, `vite build`) exit 0. `npm test` exit 0 in 819 s: 390 files passed and 3 skipped, 7,806 tests passed, 1 expected fail, 18 skipped. No fork was SIGKILLed (the scope's memory peak was 5.83 GB).
+- **`METRICS_TIMEOUT_SCALE=3 npm run test:metrics:full`, one file at a time** (4 workers; `caves.metric.ts` once per group, `METRICS_CAVE_GROUPS` default, presets and biomes, at 2 workers, rulings R43): all 22 runs exit 0, 155 tests passed and 13 skipped, 3,365 s in all (about 56 minutes, the region caches warm). The longest: `region` 507 s, `terrain` 459 s, `surface` 355 s, `presets` 343 s, `caves` 157 / 260 / 194 s, `noise` 227 s; the others took 137 s or less. A skipped test is one with no part gated on full (record-only, gated on other tiers, or inactive until a later SP); it still records its values.
+- **Quick and fast for R5**: `render.metric.ts` alone on `metrics-quick` (6 passed, 1 skipped) and on `metrics-fast` (5 passed, 2 skipped). The rest of quick ran green on this head in Task 36 (`npm run test:metrics`, rulings R43), and fast ran in `npm test` above.
+- **F4's full-tier cost** (rulings R18 item 4): `caves.metric.ts` at 2 workers took 157 s for default (150 s on a re-run), 260 s for presets (237 s) and 194 s for biomes. SP7a's full-tier run at 4 workers took 151 / 251 / 159 s. The scope's memory peak (cgroup memory, page cache included) was 5.23 GB (5.68) for default, 5.63 GB for biomes, and the 6 GiB cap itself for presets on both runs. Nothing was killed and every test passed. With 3 or more workers, the full presets group would likely meet the cap's kill, as quick's caves runs did at 3-4 workers in Task 36.
+
+| §19 row (full unless named) | reading | bound |
+|---|---|---|
+| F4 `arrivalMismatch`, `standingAnimated`, `finalBytes`, `isolated`, `springMisses`, `springFalseHits`, `truncatedColumns`: default (12 regions) / presets (12) / biomes (9) | 0 each in every group (listed voxels 0 / 9,006 / 525; T's springs 0 / 90 / 8) | max 0 |
+| F4 recorded: `tableBytesMax`; `tableColumnsShare`; `crossColumnMeets`; `lavaRevealMaxS` (default / presets / biomes) | 0 / 3,000 / 464 B (747 entries at most, of 1,021); 0 / 0.0165 / 0.0018; 0 / 47 / 0; 0 / 133.5 / 99 s | recorded; a lava reveal over 180 s goes to the user (Point 4 (a)): none |
+| F4 `endFaces`, `capOverlap` (R1's spring window, 36 columns, 2 listing, 1,475 fluid quads; the same on quick) | 0, 0 | max 0 |
+| F4 recorded: `revealQuadRatio` (worst column); `capsPerVoxel`; `cutoutKept` | 1.0513 (1.1054); 1.328 (85 caps over 64 animated voxels); 0 | recorded |
+| DT1 `mismatches` (40 regions), `carverCache` (24 runs), `isolated` (128 columns) | 0, 0, 0 | 0 |
+| DT1 `settleReference`, `settleIsolated` (3 windows, 10,616,832 interior voxels; the reference changed 650 / 1,086 / 283; the isolated column (114, −180) changed 137) | 0, 0 | 0 |
+| DT1 `lightMismatches` (48 runs, 12 regions) | 0 | 0 |
+| DT2: `probeBulk`, `compiledReference`, `surfaceProbeBulk`, `surfaceReference`, the edited references; the preset parts | 0 each; 0 each | 0 |
+| R5 `waterQuadsPerFace`: quick; full; fast (recorded) | 0.2643 (12,704 / 48,059); 0.2880 (18,216 / 63,259); 0.4516 (453 / 1,003) | ≤ 0.30 on quick and full (`activeFrom` 'SP7b') |
+| R1 `hiddenEmitted`, `visibleMissing`, `xray`, `xrayFluid` (15 regions, 856 columns; ceiling-full in place); quick | 0, 0, 0, 0; 0, 0 | 0 |
+| R2 `quadsPerFaceAo`, `quadsPerFaceNoAo` | 0.822, 0.519 | ≤ 0.85, ≤ 0.55 |
+| L1 `mismatches` (11 regions, 704 columns, 69,206,016 voxels); L2 `enclosedLit` | 0; 0 | 0; 0 |
+| L3 `mismatches`, `referenceMismatches` (500 edits); the paste parts (21 pastes) | 0, 0; 0 each | 0 |
+| R3 `wronglyCulled`, `popIn`, `culledUnderground` (64 poses) | 0, 0, 0.709 | 0, 0, ≥ 0.5 |
+| R7 `partialColumnFrames`, `mixedColumnFrames` (3,447 frames); `applyPartialColumnFrames`, `mixedEpochFrames` | 0, 0; 0, 0 | 0 |
+| E1-E7 (round trips, reloads, faults, staleness, older generators, worlds) | 0 on every gated part | 0 |
+| A1 `dryShare`; A2 `unsupported` = `unsettled` (default / presets / biomes) | 0.660 / 0.765 / 0.693; 0.0000335 / 0.0000508 / 0.0000593 | ≥ 0.4; ≤ 0.001 |
+| A5 `waterfalls` (steep-land sample, 44 visible of 93 water springs); `islandFalls`; `lavaFalls` presets / biomes; `abyssWater` | 41.71 per km²; 116.3; 0.887 / 0.647; 0 | 25-100; ≥ 2; ≥ 0.6; 0 |
+| C7 `carverReference`; `verticalStep`, `flatWallShare` (default / archipelago) | 0; 2.57 / 7.01, 0.020 / 0.019 | 0; ≤ 8.1, ≤ 0.037 |
+| `C7.waterWall` (recorded, `activeFrom` 'SP7d') default / archipelago | 282.3 / 279.0 per km² | recorded (SP7d) |
+| F1-F3's ten parts | not measured by any metric file (the sim is SP7c's) | `activeFrom` 'SP7c' in the lock (inactive) |
+| U2 `value`; U4's four parts; M1 | 1; 0 / 0 / 0 / 0; 65 states, 0, 0 | ≥ 1; 0; ≤ 4,096, 0, 0 |
+| G1, G1.enter, G2 (`g1.metric.ts`: Task 29's committed cells read from `assets/sp7b/`) | 12 tests pass; LR `revealP95` 4.165, `revealOver33` 0, `revealMainP95` 2.94, `revealGpuMB` 121.93 | 16.7, 0, 6, 150 |
+
+Every other active part on full is within its bound: the 22 runs exit 0, and a gated part out of bounds fails its test. The generator's readings also show the world unchanged. A1, A2, A5, B2, C7's walls and `C7.waterWall` read exactly as SP7a's full-tier run (SP7a spec, "The full-tier run (Task 53)").
+
+**R5's margin on full** (rulings R28 item 2): 0.2880 against 0.30. It is the same reading as at the checkpoint (Task 25, 0.2880), so nothing since has moved it; the margin stays 0.012. The hand-off line to the later fluid-meshing SPs (Task 31) stands.
+
+**The EC check** (rulings R6, R29), right before the bench (20:05:49): AC online read 1; load 1.12. Six own busy threads: the top 6 cores at 4.10 GHz at 5, 10 and 14 s; the package at 67-68 °C, the hottest zone 70 °C (TCPU_PCI). Twenty own threads: P-cores (cpu0-11) 4.10 / 3.03 / 3.06 GHz and E-cores (cpu12-19) 3.30 / 2.60 / 2.60 GHz, at 74 / 56 / 55 °C (hottest zone 74 / 56 / 56 °C). `package_throttle_count` stayed at 7,168 throughout. The threads were stopped by their PIDs. That is healthy: P ≥ about 2.2 GHz after 10 s, above today's reference (P 2.38 / E 2.19 GHz). No cap's signs were seen.
+
+**The bench** (`npm run bench`, 20:06:34-20:09:04, 149.3 s inside vitest, against the record of 2026-12-01): every gate passed, exit 0; kill ratio 0.847 (max 1.6). Against the record the rows moved between −54.7 % (`reveal.frame`) and +4.3 % (`slice.biome3d128`), so every row sits inside +30 % of the re-recorded baselines. `test/baselines.json` is unchanged. Its absolutes (reading against gate):
+- P1 column p50 0.346 / p99 0.458 ms (0.7 / 1.2); `terrain.real` 10.295 / 15.731 (13 / 20); `aquifer.column` 0.297 / 0.993 (1.0 / 2.5).
+- `slice.vertical128` p50 115.297 (300); `slice.partWorst` 64.756 (250); `session.commitMaxTree` 3.290 (4); `terrain.islands` 11.152 / 18.202 (14.5 / 26.5).
+- `light.column` 3.131 / 4.807 and `light.column.lava` 3.515 / 4.035 (4 / 8).
+- **`decorate.column`** 1.184 / 1.629 (recorded, against master's 3 / 8; ratio −2.8 % on the record); **`reveal.table`** 0.065 / 0.158 (recorded; −7.9 %).
+- **`mesh.section`** 0.331 / 1.173 (1.0 / 2.5; ratio +0.0 %). Its p99 is higher than Task 27's 0.891-0.906 in this one run; the ratio is unchanged. `mesh.section.reveal` read 0.338 / 0.704 (logged).
+- **`reveal.frame`** p50 0.008 / p99 0.024 (0.25, gated through p99). Its ratio is 12,155.339 against 26,845.311 (−54.7 %), and its p50 halved from Task 27's 0.016-0.017. The probable cause is Task 31's cleanup (5b37555, rulings R32 item (4)). The manager's hop arithmetic read `SIM_TPS` through the module's export getter, and the cleanup bound it to a module-local `const`. Task 27's run warned about that getter ("Benchmark Warning"); this run does not. The cause was not isolated. It is a speed-up, so no gate is involved.
+- `relight.edit` p99 0.489 (3); `persist.flush` p99 0.787 (2); `paste.max` p99 139.279 (800); `paste.maxLit` p99 232.518 (1,600); `slice.caves128` 249.593 (300); `slice.biome3d128` 241.290 (300).
+- **The setup check of rulings R32 item (3)** (`test/bench/noise.bench.ts:919`, the throw when the setup leaves `active` other than 32; rulings R37 item (5)) ran on all 258 calls of `reveal.frame` and did not throw. The row passed its count check (1 probe, 1 warm-up, 256 timed) and wrote 512 of the 32,000 due quads in each timed step.
+
+**Goldens on JavaScriptCore**: `npx --yes bun@1 test/tools/goldensJsc.ts` read 68/68 match on Bun 1.4.5 (JavaScriptCore).
+
+**The smoke** (`node test/tools/uiSmoke.ts --profile-dir <its own mktemp -d> --shots <its own mktemp -d>`, 20:09:57-20:29:10): exit 0, "smoke: 813/813 checks pass". It ran headless (SwiftShader), with `vite preview` on 127.0.0.1:37789 (a port bound at 0, then stopped by the tool) and its own fresh profile. `?selftest=1` read "✓ all 68 goldens match" (14.0 s) and "IndexedDB contract: 10/10 passed". The reveal and settings steps all passed:
+- the start screen's Simulation distance row (2 … 6, "Default (6)" first, 2 stored);
+- at sim 2 no reveal starts in 4 s; 2 → 8 is live (a reveal starts in 48 ms, no reload);
+- RD 8 → 6 → 8 rebuilds the row and restores the stored 8;
+- `waterfall1`'s fall is dry on the first frame and water once the reveals end (100.0 % of its 169 px changed; the strips beside it 0.0 %);
+- the reloaded world shows no partial fall (`revealActive()` 0 from frame 7 and for 4 s after the fade);
+- every shot sequence's frames were requested at most 0.03 s after their times.
+
+The PNGs were not compared or re-committed (Task 36 compared the same head's). The profile and shots directories were removed through their variables.
+
 ## Threshold log
 
 (One line per commit that changes `test/thresholds.lock.json`, and per gate decision that changes no lock.)
