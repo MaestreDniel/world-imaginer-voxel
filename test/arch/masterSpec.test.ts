@@ -332,7 +332,10 @@
  * every "SP7b … →" entry is one of the four), and the "Received from SP7b" lines of SP8a, SP8b, SP8c and SP11 (SP11's
  * with the occluder-tables note and the pre-SP7b opaque-mesh T-junction crack, rulings R42 T5), SP7c's line gaining
  * R5's margin and the dropped stretch's note (rulings R39) and SP7d's new line with R5's margin; the pre-exit test is
- * replaced by the exit tests of items 11 and 21.
+ * replaced by the exit tests of items 11 and 21. Task 39 Step 2 follows it after Task 38's CI at the exit: SP7c's line
+ * gains the CI reduction SP7b owes (the user's ruling R46: cold 6:36 / 6:00 accepted as met at the line), checked
+ * against the SP7b spec's "CI at the exit (Task 38)" and §17; the Exit names §19's production check; SP8a's line
+ * reads "must follow" (rulings R45).
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -4464,7 +4467,7 @@ describe('master spec amendments (SP7b §16)', () => {
     ]) {
       expect(exit, `the Exit names ${part}`).toContain(part);
     }
-    expect(exit.endsWith('; the review links with `riverMouth`; the user\'s check).'), 'the Exit ends with the user\'s check').toBe(true);
+    expect(exit.endsWith('; the review links with `riverMouth`; the production check (headful: Chrome by the agent, Firefox by the user, recorded with LR); the user\'s check).'), 'the Exit ends with the production check and the user\'s check').toBe(true);
     const cut = lines.find((l) => l.startsWith('- **Cut line:** ')) ?? '';
     expect(cut).toBe('- **Cut line:** in this order, Fancy\'s damped facets (the coast\'s facets stay as in the screenshots; only with the user\'s approval) (→ SP11); the reveal leg LR (G1 with reveals still read on every stream cell) (→ SP11); the masked readers (the walk, the eye and aim read the final world during a reveal) (→ SP7c); lava\'s reveal (lava falls show complete; only with the user\'s approval) (→ SP7c). Each is cut whole. None was taken: Fancy\'s damped facets, the reveal leg LR, the masked readers and lava\'s reveal shipped in SP7b, so nothing moved.');
     // The Cut line's receivers are the SP7b spec §18's, in order.
@@ -4865,7 +4868,7 @@ describe('master spec amendments (SP7b §16)', () => {
     };
     // SP8a, SP8b, SP8c and SP11: each line right after the entry's "Received from SP7a" line (SP7a's §17 notes' pattern).
     const later: Array<[id: SubProjectId, entry: string, line: string]> = [
-      ['SP8a', spEntry('SP8a', 'SP8b'), `${SP7B}once cutout content can sit beside spring flows, a face a column keeps toward a flow a neighbour column lists must survive that set's static remesh (the SP7b spec §4.2's known gap), so the column's record references the neighbour sets its kept faces face; R1's brute force (\`bruteFaces\`, \`test/harness/refs.ts\`) gains SP5a's cutout-versus-fluid cull, with a fixture of glass beside a listed flow; the shared occluder tables: \`occludesDown\` (\`src/world/blocks/fluidRules.ts\`, the eye's and the walk's ceiling-full test) reads the registry's tables while the mesher reads the injected \`MeshTables\`, so if SP8a injects different tables the eye and the walk follow the mesh's.`],
+      ['SP8a', spEntry('SP8a', 'SP8b'), `${SP7B}once cutout content can sit beside spring flows, a face a column keeps toward a flow a neighbour column lists must survive that set's static remesh (the SP7b spec §4.2's known gap), so the column's record references the neighbour sets its kept faces face; R1's brute force (\`bruteFaces\`, \`test/harness/refs.ts\`) gains SP5a's cutout-versus-fluid cull, with a fixture of glass beside a listed flow; the shared occluder tables: \`occludesDown\` (\`src/world/blocks/fluidRules.ts\`, the eye's and the walk's ceiling-full test) reads the registry's tables while the mesher reads the injected \`MeshTables\`, so if SP8a injects different tables the eye and the walk must follow the mesh's.`],
       ['SP8b', spEntry('SP8b', 'SP8c'), `${SP7B}SP8a's first two SP7b notes when decorate content (trees and plants beside falls) enters generation: a face kept toward a neighbour column's listed flow survives that set's static remesh, and R1's brute force gains the cutout-versus-fluid cull.`],
       ['SP8c', spEntry('SP8c', 'SP9'), `${SP7B}waterfall and lava-fall emitters can start their sound at the reveal (the reveal table gives each voxel's arrival, except a truncated column, the SP7b spec §3.5).`],
       ['SP11', spEntry('SP11', 'SP12'), `${SP7B}R5's renderer lever (\`depth\` and light sampled in the shader from per-column textures) and R5's 0.1 aim, a proposal (the user's decision, the SP7b spec's Point 2 (a)); the Low, High and Ultra presets' simulation distance (4, 8, 8, clamped to RD); the shared occluder tables if a preset changes which blocks are PASS opaque (opaque leaves at Low: the eye's and the walk's \`occludesDown\` follow the mesh's tables, SP8a's note); a note for mesh quality: a crack in the opaque mesh that predates SP7b, a thin sky-coloured dotted line on a stone face (probably a greedy-mesh T-junction), seen in SP7a's \`review-waterfall2.png\` and SP7b's \`review-waterfall2-12s.png\`.`],
@@ -4877,11 +4880,14 @@ describe('master spec amendments (SP7b §16)', () => {
     }
     // The T-junction note's two shots exist (rulings R42 T5).
     for (const png of ['sp7a/review-waterfall2.png', 'sp7b/review-waterfall2-12s.png']) expect(existsSync(`${ROOT_DIR}docs/superpowers/specs/assets/${png}`), `${png} exists`).toBe(true);
-    // SP7c's line is item 3's: it gained the Task 31 notes (§20's O43, O44) and at the exit R5's margin at full and the
-    // dropped stretch's note (rulings R39: SP7c receives it; a note, not an obligation, pointing at the drop subsection).
+    // SP7c's line is item 3's: it gained the Task 31 notes (§20's O43, O44) and at the exit R5's margin at full, the CI
+    // reduction SP7b owes (the user's ruling at Task 38, rulings R46: the exit's cold walls 6:36 and 6:00 accepted as met
+    // at the line, §14's 6:00 not raised) and the dropped stretch's note (rulings R39: SP7c receives it; a note, not an
+    // obligation, pointing at the drop subsection).
     const sp7c = receivedOf('SP7c', spEntry('SP7c', 'SP7d'));
     expect(sp7c).toContain('the fluid rules\' unit tests for drains and reactions, and the HUD\'s sim TPS and tick ms (the SP7b spec §20\'s O43, O44); ');
-    expect(sp7c.endsWith('; R5\'s margin (at SP7b\'s checkpoint full read 0.2880 against the 0.30 bound, quick 0.2643, so about 4 % more top quads trips it: a change to the fluid surface re-reads R5 on quick and full); a note, not an obligation: the falls spilled by lakes and flooded caves animated as spring flows are (D31\'s stretch, dropped in SP7b because one column\'s spills overflow its single reveal slot, `F4.truncatedColumns` red; the SP7b spec\'s Exit evidence, "D31\'s outcome: the stretch dropped", with what was measured and the levers).'), 'SP7c\'s line ends with R5\'s margin and the stretch\'s note').toBe(true);
+    const CI_REDUCTION = 'a CI reduction (SP7b\'s exit read cold 6:36 and 6:00 against 6 min 0 s, accepted as met at the line by the user, the SP7b spec\'s Exit evidence, "CI at the exit (Task 38)"; SP7c brings CI back under 6 min 0 s with 20 jobs and no sample reduction, its first candidate U2\'s `params.metric.ts`, single-threaded over every leaf, split by leaf range, otherwise a structural cut)';
+    expect(sp7c.endsWith(`; R5's margin (at SP7b's checkpoint full read 0.2880 against the 0.30 bound, quick 0.2643, so about 4 % more top quads trips it: a change to the fluid surface re-reads R5 on quick and full); ${CI_REDUCTION}; a note, not an obligation: the falls spilled by lakes and flooded caves animated as spring flows are (D31's stretch, dropped in SP7b because one column's spills overflow its single reveal slot, \`F4.truncatedColumns\` red; the SP7b spec's Exit evidence, "D31's outcome: the stretch dropped", with what was measured and the levers).`), 'SP7c\'s line ends with R5\'s margin, the CI reduction and the stretch\'s note').toBe(true);
     expect(sp7c, 'R5\'s bound as THRESHOLDS holds it').toContain(`against the ${THRESHOLDS.R5?.waterQuadsPerFace?.max?.toFixed(2)} bound`);
     // SP7d's contents are item 4's; it gains a line with R5's margin and the reveal table's recompute.
     const sp7dEntry = spEntry('SP7d', 'SP8a');
@@ -4892,10 +4898,25 @@ describe('master spec amendments (SP7b §16)', () => {
     const spec = readFileSync(`${ROOT_DIR}docs/superpowers/specs/2026-11-28-sp7b-water-reveal-design.md`, 'utf8');
     expect(spec).toContain('\n### D31\'s outcome: the stretch dropped (Tasks 33-35)\n');
     expect(receivedOf('SP11', spEntry('SP11', 'SP12'))).not.toMatch(/D31|spilled by lakes/);
+    // The CI reduction's source: the Exit evidence subsection the line names, with its two cold walls and the user's
+    // outcome, and §17's SP7c note; it goes to SP7c only.
+    const ciExit = spec.slice(spec.indexOf('\n### CI at the exit (Task 38)\n'), spec.indexOf('\n## Threshold log\n'));
+    expect(ciExit.startsWith('\n### CI at the exit (Task 38)\n'), 'the SP7b spec\'s "CI at the exit (Task 38)"').toBe(true);
+    expect(ciExit).toContain('| **wall** | **6:09** | **6:36** | **5:55** | **6:00** | **6:34** |');
+    expect(ciExit).toContain('**Outcome: accepted as met at the line**');
+    expect(ciExit).toContain('**§14\'s 6 min 0 s is not raised.** **SP7c owes a CI reduction**');
+    const s17 = spec.slice(spec.indexOf('\n## 17. Notes handed to later SPs\n'), spec.indexOf('\n## 18. Cut line\n'));
+    expect(s17.split('\n').find((l) => l.startsWith('- **SP7c** ')), 'the SP7b spec §17\'s SP7c note').toContain('**a CI reduction owed**');
+    for (const [id, entry] of [['SP7d', sp7dEntry] as const, ...later.map(([i, e]) => [i, e] as const)]) {
+      expect(entry, `${id}'s entry names no CI reduction`).not.toContain('a CI reduction');
+    }
     // Item 21 quotes SP8c's and SP11's first sentences; the master holds them as quoted.
     const item21 = spec.split('\n').find((l) => l.startsWith('21. **The later SPs\' "Received from SP7b" lines**')) ?? '';
     expect(item21, 'the SP7b spec §16 item 21').not.toBe('');
-    for (const quoted of [...item21.matchAll(/gains "(Received from SP7b \(its spec §17; amended by SP7b\): [^"]+)"/g)].map((m) => m[1]!)) {
+    expect(item21, 'item 21 names the CI reduction in SP7c\'s line').toContain('the CI reduction SP7b owes');
+    const quotes = [...item21.matchAll(/gains "(Received from SP7b \(its spec §17; amended by SP7b\): [^"]+)"/g)].map((m) => m[1]!);
+    expect(quotes, 'item 21 quotes SP8c\'s and SP11\'s lines').toHaveLength(2);
+    for (const quoted of quotes) {
       expect(text, `the master holds item 21's quote ${quoted.slice(0, 80)}…`).toContain(`- ${quoted}`);
     }
   });
