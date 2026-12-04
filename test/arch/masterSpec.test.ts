@@ -4408,6 +4408,15 @@ describe('master spec amendments (SP7b §16)', () => {
     [/^\s+test\/ unit\/ metrics\//, 'F4 in metrics/caves.metric.ts and render.metric.ts)', 'test/metrics/caves.metric.ts'],
   ];
 
+  /**
+   * The user's observations at SP7b's check on production (Task 41, rulings R50) as SP7c's and SP7d's "Received from
+   * SP7b" lines end with them: (1), a fall left cut after an edit, is the sim's; (3), a flooded cave's spill cut on a
+   * cave staircase, is a generated front (the settle's distance cap 12 accumulated across falls) with the proposal to
+   * reset the horizontal distance after a fall. Observation (2), the coast's pits, was already SP7d's (Point 3 (a)).
+   */
+  const SP7C_OBSERVATION = 'the user\'s observation at SP7b\'s check on production (the SP7b spec\'s Exit evidence, "The user\'s check (Task 41)"): a block placed across a fall and then removed leaves the gap, since SP7b has no runtime flow; the fall flows again with the sim\'s activation by edits (§4.11), as the user\'s "Elijo la B" has it (a cut flow recedes, and flows again when uncut).';
+  const SP7D_OBSERVATION = 'the user\'s observation at SP7b\'s check on production, "Las cascadas a veces se cortan abruptamente" (the SP7b spec\'s Exit evidence, "The user\'s check (Task 41)"): near `floodedCeiling2` a flooded cave\'s spill down a cave staircase ends flat on a step, a generated front of the wallFront family: the settle\'s horizontal distance accumulates across falls, so the cap 12 (`CAP_WATER`) cuts a staircase after about 8 steps; the proposal: reset the horizontal distance after a fall (as Minecraft\'s levels do), with this SP\'s `GENERATOR_VERSION` bump; SP7c wakes such a front on an edit.';
+
   test('§1 names each SP7b module in its entry, which exists (SP7b spec §16 item 17)', () => {
     expect(SP7B_MODULES.length, 'SP7B_MODULES has no rows').toBeGreaterThan(0);
     for (const [head, token, file] of SP7B_MODULES) {
@@ -4883,15 +4892,16 @@ describe('master spec amendments (SP7b §16)', () => {
     // SP7c's line is item 3's: it gained the Task 31 notes (§20's O43, O44) and at the exit R5's margin at full, the CI
     // reduction SP7b owes (the user's ruling at Task 38, rulings R46: the exit's cold walls 6:36 and 6:00 accepted as met
     // at the line, §14's 6:00 not raised) and the dropped stretch's note (rulings R39: SP7c receives it; a note, not an
-    // obligation, pointing at the drop subsection).
+    // obligation, pointing at the drop subsection); at the user's check (Task 41, rulings R50) the user's observation (1).
     const sp7c = receivedOf('SP7c', spEntry('SP7c', 'SP7d'));
     expect(sp7c).toContain('the fluid rules\' unit tests for drains and reactions, and the HUD\'s sim TPS and tick ms (the SP7b spec §20\'s O43, O44); ');
     const CI_REDUCTION = 'a CI reduction (SP7b\'s exit read cold 6:36 and 6:00 against 6 min 0 s, accepted as met at the line by the user, the SP7b spec\'s Exit evidence, "CI at the exit (Task 38)"; SP7c brings CI back under 6 min 0 s with 20 jobs and no sample reduction, its first candidate U2\'s `params.metric.ts`, single-threaded over every leaf, split by leaf range, otherwise a structural cut)';
-    expect(sp7c.endsWith(`; R5's margin (at SP7b's checkpoint full read 0.2880 against the 0.30 bound, quick 0.2643, so about 4 % more top quads trips it: a change to the fluid surface re-reads R5 on quick and full); ${CI_REDUCTION}; a note, not an obligation: the falls spilled by lakes and flooded caves animated as spring flows are (D31's stretch, dropped in SP7b because one column's spills overflow its single reveal slot, \`F4.truncatedColumns\` red; the SP7b spec's Exit evidence, "D31's outcome: the stretch dropped", with what was measured and the levers).`), 'SP7c\'s line ends with R5\'s margin, the CI reduction and the stretch\'s note').toBe(true);
+    expect(sp7c.endsWith(`; R5's margin (at SP7b's checkpoint full read 0.2880 against the 0.30 bound, quick 0.2643, so about 4 % more top quads trips it: a change to the fluid surface re-reads R5 on quick and full); ${CI_REDUCTION}; a note, not an obligation: the falls spilled by lakes and flooded caves animated as spring flows are (D31's stretch, dropped in SP7b because one column's spills overflow its single reveal slot, \`F4.truncatedColumns\` red; the SP7b spec's Exit evidence, "D31's outcome: the stretch dropped", with what was measured and the levers); ${SP7C_OBSERVATION}`), 'SP7c\'s line ends with R5\'s margin, the CI reduction, the stretch\'s note and the user\'s observation (1)').toBe(true);
     expect(sp7c, 'R5\'s bound as THRESHOLDS holds it').toContain(`against the ${THRESHOLDS.R5?.waterQuadsPerFace?.max?.toFixed(2)} bound`);
-    // SP7d's contents are item 4's; it gains a line with R5's margin and the reveal table's recompute.
+    // SP7d's contents are item 4's; it gains a line with R5's margin and the reveal table's recompute and, at the user's
+    // check (Task 41, rulings R50), the user's observation (3) with the cap-12 staircase's cause and the proposal.
     const sp7dEntry = spEntry('SP7d', 'SP8a');
-    expect(receivedOf('SP7d', sp7dEntry)).toBe(`${SP7B}R5's margin, as SP7c's line gives it (the coast's fill adds water tops, so R5 is re-read on quick and full with it); the reveal table recomputes with the generator (no SP7b part changes meaning).`);
+    expect(receivedOf('SP7d', sp7dEntry)).toBe(`${SP7B}R5's margin, as SP7c's line gives it (the coast's fill adds water tops, so R5 is re-read on quick and full with it); the reveal table recomputes with the generator (no SP7b part changes meaning); ${SP7D_OBSERVATION}`);
     const sp7dLines = sp7dEntry.split('\n');
     expect(sp7dLines[sp7dLines.findIndex((l) => l.startsWith(SP7B)) - 1]!.startsWith('- Received from SP7a (via the SP7b split): '), 'SP7d\'s line follows its "Received from SP7a" line').toBe(true);
     // The stretch's note goes to one SP only (the SP7b spec §17: SP7c or SP11), and the drop subsection it points at exists.
@@ -4900,7 +4910,8 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(receivedOf('SP11', spEntry('SP11', 'SP12'))).not.toMatch(/D31|spilled by lakes/);
     // The CI reduction's source: the Exit evidence subsection the line names, with its two cold walls and the user's
     // outcome, and §17's SP7c note; it goes to SP7c only.
-    const ciExit = spec.slice(spec.indexOf('\n### CI at the exit (Task 38)\n'), spec.indexOf('\n## Threshold log\n'));
+    const ciAt = spec.indexOf('\n### CI at the exit (Task 38)\n');
+    const ciExit = spec.slice(ciAt, spec.indexOf('\n### ', ciAt + 1));
     expect(ciExit.startsWith('\n### CI at the exit (Task 38)\n'), 'the SP7b spec\'s "CI at the exit (Task 38)"').toBe(true);
     expect(ciExit).toContain('| **wall** | **6:09** | **6:36** | **5:55** | **6:00** | **6:34** |');
     expect(ciExit).toContain('**Outcome: accepted as met at the line**');
@@ -4919,6 +4930,61 @@ describe('master spec amendments (SP7b §16)', () => {
     for (const quoted of quotes) {
       expect(text, `the master holds item 21's quote ${quoted.slice(0, 80)}…`).toContain(`- ${quoted}`);
     }
+  });
+
+  test('SP7b complete: the Status, the cut line as taken, the production check and the user\'s check with its hand-offs (SP7b spec §16 item 21; Task 41, rulings R50)', () => {
+    const spec = readFileSync(`${ROOT_DIR}docs/superpowers/specs/2026-11-28-sp7b-water-reveal-design.md`, 'utf8');
+    const sub = (heading: string): string => {
+      const at = spec.indexOf(`\n### ${heading}\n`);
+      expect(at, `the SP7b spec's Exit evidence has "${heading}"`).toBeGreaterThan(-1);
+      const next = spec.indexOf('\n### ', at + 1);
+      return spec.slice(at, next === -1 ? spec.indexOf('\n## Threshold log\n') : next);
+    };
+    // The Status: complete after the user's check, the implementation and the merge kept beside it (SP7a's form).
+    const status = spec.split('\n').find((l) => l.startsWith('Status: ')) ?? '';
+    expect(status.startsWith('Status: **Complete (2026-12-04)**, after CI, the production check in Chrome and Firefox and the user\'s check, which passed with no finding to fix in SP7b'), 'the SP7b spec\'s Status').toBe(true);
+    expect(status).toContain('**Implemented (2026-12-03), merged to `main` (f1f4a1f).**');
+    expect(status).not.toMatch(/awaiting/i);
+    // The cut line, final: none of §18's four items was cut, as master §10's SP7b Cut line and the Default receivers say
+    // (item 2's and item 15's tests); the stretch, outside it, dropped.
+    const cutLine = sub('The cut line as taken');
+    expect(cutLine).toContain('**None of §18\'s four items was cut; each shipped in SP7b, so nothing moved**');
+    expect([...cutLine.matchAll(/^\d\. \*\*([^*]+)\*\*/gm)].map((m) => m[1]), 'the four items as taken, in §18\'s order').toEqual(['Fancy\'s damped facets', 'The reveal leg LR', 'The masked readers', 'Lava\'s reveal']);
+    expect(cutLine).toContain('**D31\'s stretch**, outside the cut line, was dropped');
+    // The production check (Task 40): main's CI, Chrome's eight steps and the user's Firefox part, with its file.
+    const production = sub('The production check (Task 40)');
+    for (const part of ['Main\'s run 47225652475 was green, 23 jobs, **5:53**', '**all 8 steps pass**', '`?selftest=1` 68/68 with "IndexedDB contract: 10/10 passed" (the user\'s pasted copy)', '`assets/sp7b/bench-iris-firefox.json`, byte-identical to the user\'s download']) {
+      expect(production, `the production check names ${part}`).toContain(part);
+    }
+    const check = JSON.parse(readFileSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7b/production-check.json`, 'utf8')) as { firefox: { status: string; links: { result: string } } };
+    expect(check.firefox.status, 'production-check.json\'s Firefox part is complete').not.toMatch(/pending/);
+    expect(check.firefox.links.result).toContain('"Cerrar y anotar"');
+    expect(existsSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7b/bench-iris-firefox.json`), 'the Firefox bench file').toBe(true);
+    // The user's check (Task 41): the six checks, the verdict and the three observations with their receivers.
+    const user = sub('The user\'s check (Task 41)');
+    expect([...user.matchAll(/^(\d)\. /gm)].map((m) => Number(m[1])), 'the six checks').toEqual([1, 2, 3, 4, 5, 6]);
+    expect(user).toContain('**The verdict:** "Cerrar y anotar"');
+    const rows = user.split('\n').filter((l) => /^\| [1-3] \| /.test(l)).map((l) => l.split(' | ')[2]);
+    expect(rows, 'the observations\' receivers').toEqual(['SP7c', 'SP7d', 'SP7d (SP7c wakes it on an edit)']);
+    expect(user).toContain('"Las cascadas a veces se cortan abruptamente"');
+    expect(user).toContain('reset the horizontal distance after a fall');
+    // §17's notes and the master's lines carry (1) to SP7c and (3) to SP7d, and only there.
+    const s17 = spec.slice(spec.indexOf('\n## 17. Notes handed to later SPs\n'), spec.indexOf('\n## 18. Cut line\n')).split('\n');
+    const sp7cNote = s17.find((l) => l.startsWith('- **SP7c** ')) ?? '';
+    const sp7dNote = s17.find((l) => l.startsWith('- **SP7d:** ')) ?? '';
+    expect(sp7cNote).toContain('**the user\'s observation (1) at SP7b\'s check on production**: a block placed across a fall and then removed leaves the gap.');
+    expect(sp7dNote).toContain('**the user\'s observation (3) at SP7b\'s check on production**, "Las cascadas a veces se cortan abruptamente"');
+    expect(sp7dNote).toContain('The proposal: reset the horizontal distance after a fall (as Minecraft\'s levels do, MC), with the `GENERATOR_VERSION` bump SP7d already owns');
+    expect(spEntry('SP7c', 'SP7d')).toContain(SP7C_OBSERVATION);
+    expect(spEntry('SP7d', 'SP8a')).toContain(SP7D_OBSERVATION);
+    expect(spEntry('SP7c', 'SP7d'), 'observation (3) is SP7d\'s').not.toContain('cortan abruptamente');
+    expect(spEntry('SP7d', 'SP8a'), 'observation (1) is SP7c\'s').not.toContain('a block placed across a fall');
+    // The CAP_WATER the cause names is the settle's water cap.
+    expect(FLUID_CAP_WATER).toBe(12);
+    // Item 21 names both additions.
+    const item21 = spec.split('\n').find((l) => l.startsWith('21. **The later SPs\' "Received from SP7b" lines**')) ?? '';
+    expect(item21).toContain('At the user\'s check (Task 41, rulings R50), SP7c\'s line gains the user\'s observation (1)');
+    expect(item21).toContain('SP7d\'s line the observation (3) ("Las cascadas a veces se cortan abruptamente": the cap-12 staircase, with the proposal to reset the horizontal distance after a fall)');
   });
 
   /**

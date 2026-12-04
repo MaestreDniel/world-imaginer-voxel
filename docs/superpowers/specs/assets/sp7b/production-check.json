@@ -3388,7 +3388,7 @@
     ]
   },
   "firefox": {
-    "status": "selftest and bench done by the user 2026-12-04 (Firefox 161.0, Iris Xe, RegionMesh, eDP-1 240 Hz; EC healthy at 14:09 after a Windows boot); the links pending the user's check (Task 41)",
+    "status": "done by the user 2026-12-04 (Firefox 161.0, Iris Xe, RegionMesh, eDP-1 240 Hz; EC healthy at 14:09 after a Windows boot): selftest and bench, then the links at the user's check (Task 41): passed, SP7b closed with no finding to fix in SP7b (rulings R50)",
     "links": {
       "urls": [
         "https://world-imaginer-voxel.vercel.app/?at=-632,-100&y=99.5&yaw=301.4&pitch=-9.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
@@ -3406,7 +3406,7 @@
         "https://world-imaginer-voxel.vercel.app/?at=424,18&y=67.5&yaw=187.1&pitch=-44.1&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
         "https://world-imaginer-voxel.vercel.app/?selftest=1"
       ],
-      "result": "pending the user's check (Task 41)"
+      "result": "the user's verdict 2026-12-04 (Task 41, rulings R50): \"Cerrar y anotar\" — SP7b closed, no finding to fix in SP7b. The six checks passed: (1) the falls fall the first time (waterfall1-3, islandFall) and start on approach (approach1); (2) a watched fall does not replay after flying away and back; (3) the abyss lava fall falls, with the walls' pre-glow; (4) the coast at coastFancy1/2 (the pits remain until SP7d, Point 3 (a)) with Fancy's softer facets; (5) floodedCeiling, springNotch and riverMouth; (6) the Simulation distance 2..RD, live. The three observations, each routed: (1) a block placed across a fall and then removed leaves the gap (SP7b has no runtime flow) -> SP7c (master §4.11's activation by edits; the user's \"Elijo la B\": a cut flow recedes, and flows again when uncut); (2) the coastFancy1/2 pits remain -> SP7d (Point 3 (a)), as expected; (3) \"Las cascadas a veces se cortan abruptamente\": near floodedCeiling2 (eye about (175.3, 16.7, -138.6), yaw about 40-50) a flooded cave's spill down a cave staircase ends flat on a step: generated data, not the reveal (its lower edge x 180..184, y 13..15, z -148..-144 at horizontal hop distance exactly 12 with bit 6, CAP_WATER 12; the distance accumulates across falls, so a staircase is cut after about 8 steps; no reveal table nearby; GENERATOR_VERSION 10 unchanged) -> SP7d (the wallFront family, C7.waterWall; the proposal: reset the horizontal distance after a fall, as Minecraft's levels do, with SP7d's GENERATOR_VERSION bump); SP7c wakes such a front on an edit (O15). Recorded in the SP7b spec's Exit evidence, \"The user's check (Task 41)\", §17 and master §10's SP7c and SP7d lines."
     },
     "bench": {
       "url": "https://world-imaginer-voxel.vercel.app/?bench=medium",
