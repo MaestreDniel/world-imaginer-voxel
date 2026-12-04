@@ -1,0 +1,3432 @@
+{
+  "task": "SP7b Task 40: the production check on main f1f4a1f (Step 0's world saved beside waterfall1 before the merge, Step 1's fast-forward merge and main CI, Step 2 in Chrome by the agent); Firefox by the user, by hand: selftest and bench 2026-12-04, the links at the user's check (Task 41)",
+  "date": "2026-12-03T23:28:23.734Z; Firefox selftest and bench 2026-12-04T13:25Z",
+  "url": "https://world-imaginer-voxel.vercel.app/",
+  "gitHead": "f1f4a1f6dcee806bad3280b853c8a9a36cb33519",
+  "merge": {
+    "how": "fast-forward: git merge --ff-only sp7b/water-reveal on main, then git push origin main (f267c5f..f1f4a1f); no merge commit, no force-push",
+    "pushedAt": "2026-12-03T23:15:36Z",
+    "previousMain": "f267c5f99b01b87f36dd4efec24b74aaf1eacbbe"
+  },
+  "servedBundle": "index-qNEpFsnx.js",
+  "localBundle": "index-qNEpFsnx.js",
+  "sameBuild": true,
+  "bundleCompare": {
+    "servedBundle": "index-qNEpFsnx.js",
+    "servedCss": "index-CvFmo4uU.css",
+    "localBundle": "index-qNEpFsnx.js",
+    "indexSha256": "e1a9eccf191152ab2486c2d948a0c7751f409852bb179190819e709685d2792e",
+    "localIndexHtmlEqual": true,
+    "distDir": "test/metrics/.out/task40/dist-main (vite build of f1f4a1f = main)",
+    "distBuiltAt": "2026-12-03T23:15:57.245Z",
+    "assetsCompared": 52,
+    "assetsEqual": 52,
+    "assetsDiffering": []
+  },
+  "ci": {
+    "mainRun": 47225652475,
+    "mainHead": "f1f4a1f",
+    "mainConclusion": "success",
+    "jobs": 23,
+    "jobConclusions": [
+      "success"
+    ],
+    "mainCreated": "2026-12-03T23:15:42Z",
+    "mainLastJobEnd": "2026-12-03T23:21:35.000Z",
+    "mainWall": "5:53",
+    "against": "6:00 (\u00a714; rulings R46: the exit measurement accepted at the line, 6:36 / 6:00 cold, SP7c owes a CI reduction): 5:53, under it",
+    "longestJobs": [
+      "unit (liveness) 5:34",
+      "metrics-quick (region-params) 5:06",
+      "unit (heavy-a) 4:57",
+      "metrics-quick (caves) 4:37",
+      "metrics-quick (caves-biomes-persist) 4:18",
+      "unit (heavy-b) 4:08"
+    ],
+    "deploy": "Vercel Production deployment 8271776041 (sha f1f4a1f, created 2026-12-03T23:16:08Z, status success 23:16:09Z, https://world-imaginer-voxel-ilu835eo3-dmaestre-4439s-projects.vercel.app); production served index-qNEpFsnx.js at the first poll (23:16:11Z), byte-identical to a local build of main (52/52, index.html equal)"
+  },
+  "ecChecks": {
+    "controller": [
+      "2026-12-04T00:04 (the controller, before the dispatch): 20 threads P 2.38 / E 2.19 GHz at 57-59 \u00b0C; 6 threads top-6 4.10 GHz at 90-92 \u00b0C; hottest zone afterwards TCPU_PCI 48 \u00b0C; AC 1, load 0.45, performance profile: healthy"
+    ],
+    "step0": [
+      "2026-12-04T00:08:36+01:00 load 0.27 0.87 1.09; pkg 42 C; hottest 42 C (TCPU_PCI); AC 1",
+      "  6 threads t=5s: busiest-6 mean 4,10 GHz; P (cpu0-11) 4,10 GHz; E (cpu12-19) 2,60 GHz; pkg 85 C; hottest 85 C (TCPU_PCI)",
+      "  6 threads t=10s: busiest-6 mean 4,10 GHz; P (cpu0-11) 3,79 GHz; E (cpu12-19) 2,94 GHz; pkg 88 C; hottest 88 C (TCPU_PCI)",
+      "  6 threads t=14s: busiest-6 mean 4,10 GHz; P (cpu0-11) 4,10 GHz; E (cpu12-19) 3,36 GHz; pkg 88 C; hottest 89 C (TCPU_PCI)",
+      "  20 threads t=5s: busiest-20 mean 2,35 GHz; P (cpu0-11) 2,42 GHz; E (cpu12-19) 2,20 GHz; pkg 58 C; hottest 58 C (TCPU_PCI)",
+      "  20 threads t=10s: busiest-20 mean 2,35 GHz; P (cpu0-11) 2,46 GHz; E (cpu12-19) 2,19 GHz; pkg 56 C; hottest 58 C (x86_pkg_temp)",
+      "  20 threads t=14s: busiest-20 mean 2,35 GHz; P (cpu0-11) 2,46 GHz; E (cpu12-19) 2,20 GHz; pkg 56 C; hottest 57 C (x86_pkg_temp)",
+      "2026-12-04T00:09:11+01:00 done; pkg 48 C; hottest 48 C (TCPU_PCI)"
+    ],
+    "step2": [
+      "2026-12-04T00:27:43+01:00 load 0.18 0.17 0.56; pkg 40 C; hottest 40 C (TCPU_PCI); AC 1",
+      "  6 threads t=5s: busiest-6 mean 4,10 GHz; P (cpu0-11) 4,10 GHz; E (cpu12-19) 2,67 GHz; pkg 83 C; hottest 83 C (TCPU_PCI)",
+      "  6 threads t=10s: busiest-6 mean 4,10 GHz; P (cpu0-11) 4,10 GHz; E (cpu12-19) 2,76 GHz; pkg 86 C; hottest 86 C (x86_pkg_temp)",
+      "  6 threads t=14s: busiest-6 mean 4,10 GHz; P (cpu0-11) 3,79 GHz; E (cpu12-19) 2,62 GHz; pkg 88 C; hottest 88 C (TCPU_PCI)",
+      "  20 threads t=5s: busiest-20 mean 2,35 GHz; P (cpu0-11) 2,47 GHz; E (cpu12-19) 2,19 GHz; pkg 57 C; hottest 56 C (TCPU_PCI)",
+      "  20 threads t=10s: busiest-20 mean 2,35 GHz; P (cpu0-11) 2,47 GHz; E (cpu12-19) 2,20 GHz; pkg 56 C; hottest 56 C (TCPU_PCI)",
+      "  20 threads t=14s: busiest-20 mean 2,36 GHz; P (cpu0-11) 2,49 GHz; E (cpu12-19) 2,19 GHz; pkg 58 C; hottest 56 C (TCPU_PCI)",
+      "2026-12-04T00:28:18+01:00 done; pkg 46 C; hottest 47 C (TCPU_PCI)"
+    ],
+    "verdict": "healthy each time (rulings R29: P \u2265 ~2.2 GHz with 20 threads; 6 threads at 4.10 GHz): no EC cap"
+  },
+  "conditions": {
+    "prime": "on-demand",
+    "displays": "gdctl show: eDP-1 1920x1080@240.001, its logical monitor at (0, 0), primary; HDMI-1 1920x1080@143.600 at (1920, 0) and the DisplayLink DVI-I-2 1920x1080@60.000 at (3840, 0) also connected (the controller's conditions; untouched)",
+    "session": "Wayland (GNOME/Mutter); Chrome a native Wayland client (rulings R11), --window-position=0,0, maximized; the display proven by the rAF pacing (a native Wayland client cannot place its window)",
+    "pacing": {
+      "step0": {
+        "intervals": 240,
+        "median": 4.165,
+        "p5": 4.16,
+        "p95": 4.17,
+        "mean": 4.167
+      },
+      "step2Start": {
+        "intervals": 240,
+        "median": 4.165,
+        "p5": 4.16,
+        "p95": 4.17,
+        "mean": 4.219
+      },
+      "step2End": {
+        "intervals": 240,
+        "median": 4.165,
+        "p5": 4.16,
+        "p95": 4.17,
+        "mean": 4.166
+      },
+      "verdict": "eDP-1's 240 Hz (4.167 ms); HDMI-1 would read ~6.96 ms, DVI-I-2 ~16.7 ms"
+    },
+    "window": {
+      "step0": {
+        "left": 0,
+        "top": 0,
+        "width": 1756,
+        "height": 956,
+        "windowState": "maximized"
+      },
+      "step2": {
+        "left": 0,
+        "top": 0,
+        "width": 1756,
+        "height": 956,
+        "windowState": "maximized"
+      }
+    },
+    "viewport": {
+      "innerWidth": 1756,
+      "innerHeight": 869,
+      "devicePixelRatio": 1.09375,
+      "hasFocus": false
+    },
+    "gl": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL ES 3.2)",
+    "multiDraw": true,
+    "chrome": "Chrome/158.0.8127.88",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "profile": "one mktemp -d /tmp/wi10-XXXX profile (/tmp/wi10-2mZE), its path kept in a variable (profile-path.txt) from Step 0 through Step 2, MESA_SHADER_CACHE_DISABLE=true in that Chrome's env only; removed through that variable after Step 2",
+    "hottestBeforeChrome": {
+      "step0": {
+        "zone": "thermal_zone3",
+        "type": "TCPU_PCI",
+        "c": 40
+      },
+      "step2": {
+        "zone": "thermal_zone3",
+        "type": "TCPU_PCI",
+        "c": 43
+      }
+    },
+    "load": {
+      "step0": [
+        0.06,
+        0.72,
+        1.04
+      ],
+      "step2": [
+        1.39,
+        1.26,
+        0.96
+      ]
+    },
+    "acOnline": "1"
+  },
+  "step0": {
+    "by": "the agent's own headful Chrome over CDP, before the merge, production serving f267c5f (index-C6xAMIYE.js, deployment 8127941516)",
+    "date": "2026-12-03T23:14:35.805Z",
+    "pass": true,
+    "world": {
+      "id": "d3f45f3d-045c-4597-84a2-51c9a556e6a0",
+      "name": "SP7b step 0 world",
+      "preset": "amplified",
+      "seed": "42"
+    },
+    "steps": [
+      {
+        "step": 0,
+        "name": "pre-checks (read-only: PRIME on-demand, eDP-1 primary at 240 Hz (Mutter), the session unlocked, load < 1.5, AC online, the hottest thermal zone); production still serves f267c5f",
+        "notes": [
+          "connected monitors (gdctl): Monitor HDMI-1 (ASUSTek COMPUTER INC 23\"); Monitor eDP-1 (Pantalla integrada); Monitor DVI-I-2 (ASUSTek COMPUTER INC 27\"); modes 1920x1080@143.600, 1920x1080@240.001, 1920x1080@60.000 (the controller's conditions: eDP-1 primary at 240.001 Hz, HDMI-1 and DisplayLink DVI-I-2 also connected; untouched)",
+          "the hottest thermal zone right before Chrome: 40 \u00b0C (TCPU_PCI, thermal_zone3)"
+        ],
+        "checks": [
+          {
+            "pass": true,
+            "what": "PRIME is on-demand (prime-select query: on-demand)"
+          },
+          {
+            "pass": true,
+            "what": "eDP-1 at 1920x1080@240.001, its logical monitor at (0, 0) primary yes (gdctl show)",
+            "detail": {
+              "edpMode": "240.001",
+              "edpLogical": {
+                "position": "0, 0",
+                "primary": "yes"
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "the session is active and unlocked (Seat=seat0, Type=wayland, Active=yes, LockedHint=no)"
+          },
+          {
+            "pass": true,
+            "what": "the 1-minute load 0.06 is below 1.5"
+          },
+          {
+            "pass": true,
+            "what": "AC online (/sys/class/power_supply/ADP1/online = 1)"
+          },
+          {
+            "pass": true,
+            "what": "production still serves f267c5f's build (index-C6xAMIYE.js; f267c5f's index-C6xAMIYE.js; origin/main f267c5f)"
+          }
+        ],
+        "pass": true,
+        "pre": {
+          "prime": "on-demand",
+          "edpMode": "240.001",
+          "edpLogical": {
+            "position": "0, 0",
+            "primary": "yes"
+          },
+          "monitors": [
+            "Monitor HDMI-1 (ASUSTek COMPUTER INC 23\")",
+            "Monitor eDP-1 (Pantalla integrada)",
+            "Monitor DVI-I-2 (ASUSTek COMPUTER INC 27\")"
+          ],
+          "modes": [
+            "1920x1080@143.600",
+            "1920x1080@240.001",
+            "1920x1080@60.000"
+          ],
+          "session": "2",
+          "sessionProps": "Seat=seat0\nType=wayland\nActive=yes\nLockedHint=no",
+          "waylandDisplay": "wayland-0",
+          "acOnline": "1",
+          "thermalZones": [
+            {
+              "zone": "thermal_zone0",
+              "type": "acpitz",
+              "c": 27.8
+            },
+            {
+              "zone": "thermal_zone1",
+              "type": "INT3400 Thermal",
+              "c": 20
+            },
+            {
+              "zone": "thermal_zone2",
+              "type": "DGPU",
+              "c": 26.85
+            },
+            {
+              "zone": "thermal_zone3",
+              "type": "TCPU_PCI",
+              "c": 40
+            },
+            {
+              "zone": "thermal_zone4",
+              "type": "iwlwifi_1",
+              "c": 38
+            },
+            {
+              "zone": "thermal_zone5",
+              "type": "x86_pkg_temp",
+              "c": 40
+            }
+          ],
+          "hottest": {
+            "zone": "thermal_zone3",
+            "type": "TCPU_PCI",
+            "c": 40
+          },
+          "gitBranch": "sp7b/water-reveal",
+          "gitHead": "f1f4a1f6dcee806bad3280b853c8a9a36cb33519",
+          "originMain": "f267c5f99b01b87f36dd4efec24b74aaf1eacbbe",
+          "loadavg": [
+            0.06,
+            0.72,
+            1.04
+          ],
+          "uptime": "00:14:35 up  5:37,  1 user,  load average: 0,06, 0,72, 1,04",
+          "gitStatus": "?? .superpowers/"
+        },
+        "servedBundle": "index-C6xAMIYE.js",
+        "wallMs": 360,
+        "pageErrorsDuring": 0,
+        "consoleErrorsDuring": 0
+      },
+      {
+        "step": 1,
+        "name": "Step 0: New world \"SP7b step 0 world\" (amplified, seed 42) in f267c5f's production, RD 12; the map's click teleport to waterfall1's eye (-632, -100), the eye flown to (-632, 99.5, -100) and turned toward the fall (yaw 301.4, pitch -9.5); flushNow",
+        "notes": [
+          "the profile's world settings set to { rd: 12 } (the review links' RD); the profile is this task's own"
+        ],
+        "checks": [
+          {
+            "pass": true,
+            "what": "the fresh profile holds no world ({\"diffs\":0,\"history\":0,\"historySteps\":0,\"meta\":0,\"state\":0,\"worlds\":0})"
+          },
+          {
+            "pass": true,
+            "what": "New world opens"
+          },
+          {
+            "pass": true,
+            "what": "preset amplified chosen"
+          },
+          {
+            "pass": true,
+            "what": "the form reads {\"name\":\"SP7b step 0 world\",\"preset\":\"amplified\",\"seed\":\"42\"}"
+          },
+          {
+            "pass": true,
+            "what": "Create navigates to /?world=<id> (/?world=d3f45f3d-045c-4597-84a2-51c9a556e6a0)"
+          },
+          {
+            "pass": true,
+            "what": "the new world reveals (5843 ms from Create)"
+          },
+          {
+            "pass": true,
+            "what": "production honours &wiTest=1: the hook names the world"
+          },
+          {
+            "pass": true,
+            "what": "M opens the map overlay"
+          },
+          {
+            "pass": true,
+            "what": "the click teleports and the map closes: the camera at (-629.5, 111, -99.5), within 8 blocks of (-632, -100)",
+            "detail": {
+              "landed": {
+                "x": -629.5,
+                "y": 111,
+                "z": -99.5,
+                "yaw": 315,
+                "pitch": -10
+              },
+              "click": {
+                "x": 548,
+                "y": 440
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "the camera flown (no collisions) to the eye (-632, 99.5, -100): at (-632, 99.5, -100) after 3 holds",
+            "detail": {
+              "ok": true,
+              "pose": {
+                "x": -632.002077361455,
+                "y": 99.50004000000003,
+                "z": -100.00121655835325,
+                "yaw": 315,
+                "pitch": -10
+              },
+              "iterations": 4,
+              "speed": 3.1510517641058677,
+              "log": [
+                {
+                  "i": 0,
+                  "action": "down",
+                  "ms": 958,
+                  "err": -11.5,
+                  "moved": 11.5
+                },
+                {
+                  "i": 2,
+                  "action": "forward",
+                  "ms": 674,
+                  "err": 2.12,
+                  "moved": 2.12
+                },
+                {
+                  "i": 3,
+                  "action": "left",
+                  "ms": 449,
+                  "err": -1.41,
+                  "moved": 1.41
+                }
+              ]
+            }
+          },
+          {
+            "pass": true,
+            "what": "the look turned toward the fall under the pointer lock: yaw 301.3 pitch -9.7 (target 301.4, -9.5)",
+            "detail": {
+              "looked": true,
+              "yaw": 301.3499999999999,
+              "pitch": -9.7
+            }
+          },
+          {
+            "pass": true,
+            "what": "flushNow ok (flushSeq 9)",
+            "detail": {
+              "ok": true,
+              "flushSeq": 9
+            }
+          },
+          {
+            "pass": true,
+            "what": "worlds[d3f45f3d-045c-4597-84a2-51c9a556e6a0]: \"SP7b step 0 world\", seed \"42\", amplified, generatorVersion 10, schemaVersion 6, genKey 69f0616704e88cf7",
+            "detail": {
+              "id": "d3f45f3d-045c-4597-84a2-51c9a556e6a0",
+              "name": "SP7b step 0 world",
+              "seedText": "42",
+              "seed": [
+                42,
+                0
+              ],
+              "profile": "amplified",
+              "schemaVersion": 6,
+              "paramsHash": "0ecce317b737a2bc",
+              "generatorVersion": 10,
+              "genKey": "69f0616704e88cf7",
+              "created": 1796339680733,
+              "backupOf": null,
+              "stateTableLength": 65,
+              "densityDefsKeys": 2,
+              "densityDefsNames": [
+                "defs",
+                "root"
+              ]
+            }
+          },
+          {
+            "pass": true,
+            "what": "the saved pose is the eye beside the fall: {\"x\":-632.0026003717161,\"y\":99.50004000000003,\"z\":-100.00069357485998,\"yaw\":301.3499999999999,\"pitch\":-9.7,\"mode\":\"fly\",\"speed\":3.1457280000000005}",
+            "detail": {
+              "worldId": "d3f45f3d-045c-4597-84a2-51c9a556e6a0",
+              "flushSeq": 10,
+              "player": {
+                "x": -632.0026003717161,
+                "y": 99.50004000000003,
+                "z": -100.00069357485998,
+                "yaw": 301.3499999999999,
+                "pitch": -9.7,
+                "mode": "fly",
+                "speed": 3.1457280000000005
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "Load world lists \"SP7b step 0 world\" (SP7b step 0 world \u00b7 amplified \u00b7 seed 42); badges []",
+            "detail": [
+              {
+                "id": "d3f45f3d-045c-4597-84a2-51c9a556e6a0",
+                "name": "SP7b step 0 world",
+                "title": "SP7b step 0 world \u00b7 amplified \u00b7 seed 42",
+                "info": [
+                  "Modified 2026-12-04 00:15"
+                ],
+                "badges": []
+              }
+            ]
+          }
+        ],
+        "pass": true,
+        "idbBefore": {
+          "diffs": 0,
+          "history": 0,
+          "historySteps": 0,
+          "meta": 0,
+          "state": 0,
+          "worlds": 0
+        },
+        "settingsBefore": null,
+        "settingsSet": "{\"rd\":12}",
+        "form": {
+          "name": "SP7b step 0 world",
+          "preset": "amplified",
+          "seed": "42"
+        },
+        "createToRevealMs": 5843,
+        "poseAtOpen": {
+          "x": 0,
+          "y": 145,
+          "z": 0,
+          "yaw": 315,
+          "pitch": -10
+        },
+        "rdAtOpen": 12,
+        "teleportClick": {
+          "cam": {
+            "x": 0,
+            "y": 145,
+            "z": 0,
+            "yaw": 315,
+            "pitch": -10
+          },
+          "box": {
+            "x": 0,
+            "y": 60.400001525878906,
+            "width": 1411.3428955078125,
+            "height": 809.085693359375
+          },
+          "click": {
+            "x": 548,
+            "y": 440
+          }
+        },
+        "landed": {
+          "x": -629.5,
+          "y": 111,
+          "z": -99.5,
+          "yaw": 315,
+          "pitch": -10
+        },
+        "flight": {
+          "ok": true,
+          "pose": {
+            "x": -632.002077361455,
+            "y": 99.50004000000003,
+            "z": -100.00121655835325,
+            "yaw": 315,
+            "pitch": -10
+          },
+          "holds": 3,
+          "speed": 3.1510517641058677
+        },
+        "look": {
+          "looked": true,
+          "yaw": 301.3499999999999,
+          "pitch": -9.7
+        },
+        "shotBeside": "test/metrics/.out/task40/production/step0-beside-waterfall1-f267c5f.png",
+        "view": {
+          "distinctColours": 189,
+          "mean": [
+            100,
+            88,
+            82
+          ]
+        },
+        "poseSaved": {
+          "x": -632.0026003717161,
+          "y": 99.50004000000003,
+          "z": -100.00069357485998,
+          "yaw": 301.3499999999999,
+          "pitch": -9.7
+        },
+        "storedWorld": {
+          "id": "d3f45f3d-045c-4597-84a2-51c9a556e6a0",
+          "name": "SP7b step 0 world",
+          "seedText": "42",
+          "seed": [
+            42,
+            0
+          ],
+          "profile": "amplified",
+          "schemaVersion": 6,
+          "paramsHash": "0ecce317b737a2bc",
+          "generatorVersion": 10,
+          "genKey": "69f0616704e88cf7",
+          "created": 1796339680733,
+          "backupOf": null,
+          "stateTableLength": 65,
+          "densityDefsKeys": 2,
+          "densityDefsNames": [
+            "defs",
+            "root"
+          ]
+        },
+        "storedState": {
+          "worldId": "d3f45f3d-045c-4597-84a2-51c9a556e6a0",
+          "flushSeq": 10,
+          "player": {
+            "x": -632.0026003717161,
+            "y": 99.50004000000003,
+            "z": -100.00069357485998,
+            "yaw": 301.3499999999999,
+            "pitch": -9.7,
+            "mode": "fly",
+            "speed": 3.1457280000000005
+          }
+        },
+        "idbAfter": {
+          "diffs": 0,
+          "history": 0,
+          "historySteps": 0,
+          "meta": 0,
+          "state": 1,
+          "worlds": 1
+        },
+        "loadList": [
+          {
+            "id": "d3f45f3d-045c-4597-84a2-51c9a556e6a0",
+            "name": "SP7b step 0 world",
+            "title": "SP7b step 0 world \u00b7 amplified \u00b7 seed 42",
+            "info": [
+              "Modified 2026-12-04 00:15"
+            ],
+            "badges": []
+          }
+        ],
+        "wallMs": 30361,
+        "pageErrorsDuring": 0,
+        "consoleErrorsDuring": 0
+      },
+      {
+        "step": 8,
+        "name": "page and console errors",
+        "notes": [],
+        "checks": [
+          {
+            "pass": true,
+            "what": "no page error (0)",
+            "detail": []
+          },
+          {
+            "pass": true,
+            "what": "no console error (0; 1 benign logs ignored and listed)",
+            "detail": []
+          }
+        ],
+        "pass": true,
+        "pageErrors": 0,
+        "consoleErrors": 0,
+        "ignored": 1,
+        "wallMs": 0,
+        "pageErrorsDuring": 0,
+        "consoleErrorsDuring": 0
+      }
+    ],
+    "pageErrors": [],
+    "consoleErrors": [],
+    "ignoredLogs": [
+      {
+        "step": "0-pre-checks (read-only: PRIME on-demand, eDP-1 primary at 240 Hz (Mutter), the session unlocked, load < 1.5, AC online, the hottest thermal zone); production still serves f267c5f",
+        "source": "log.network",
+        "text": "Failed to load resource: the server responded with a status of 404 ()",
+        "url": "https://world-imaginer-voxel.vercel.app/favicon.ico",
+        "why": "index.html declares no icon, so Chrome asks for /favicon.ico and the host answers 404 (the same ignore as test/tools/cdp.ts ignoredLog and SP5b/SP5c's checks)"
+      }
+    ],
+    "browserClose": "exited after Browser.close (code 0, signal null)"
+  },
+  "chrome": {
+    "by": "the agent's own headful Chrome over CDP (Task 40 Step 2, the Chrome part, RegionBatch), on the deployed build",
+    "date": "2026-12-03T23:28:23.734Z",
+    "pass": true,
+    "links": {
+      "waterfall1": "https://world-imaginer-voxel.vercel.app/?at=-632,-100&y=99.5&yaw=301.4&pitch=-9.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+      "waterfall2": "https://world-imaginer-voxel.vercel.app/?at=-511,-115&y=115&yaw=90.0&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+      "waterfall3": "https://world-imaginer-voxel.vercel.app/?at=-492,-133&y=164.5&yaw=180.0&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+      "islandFall": "https://world-imaginer-voxel.vercel.app/?at=-315,60&y=165.5&yaw=180.0&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJmbG9hdGluZ19pc2xhbmRzIiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+      "lavaFall": "https://world-imaginer-voxel.vercel.app/?at=-1405,1447&y=-42.5&yaw=347.7&pitch=-9.6&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+      "approach1": "https://world-imaginer-voxel.vercel.app/?at=-524,-60&y=150.5&yaw=291.7&pitch=-28.3&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+      "coastFancy1": "https://world-imaginer-voxel.vercel.app/?at=432,13&y=72.7&yaw=90.0&pitch=-65.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+      "coastFancy2": "https://world-imaginer-voxel.vercel.app/?at=209,-77&y=65.6&yaw=290.0&pitch=-20.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+      "floodedCeiling": "https://world-imaginer-voxel.vercel.app/?at=189,-151&y=24.6&yaw=184.8&pitch=-6.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+      "floodedCeiling2": "https://world-imaginer-voxel.vercel.app/?at=189,-147&y=25.4&yaw=194.4&pitch=-35.4&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+      "springNotch": "https://world-imaginer-voxel.vercel.app/?at=-370,296&y=128.5&yaw=93.6&pitch=-20.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+      "riverMouth": "https://world-imaginer-voxel.vercel.app/?at=79,472&y=84&yaw=0.0&pitch=-45.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+      "slopedRamp": "https://world-imaginer-voxel.vercel.app/?at=424,18&y=67.5&yaw=187.1&pitch=-44.1&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ"
+    },
+    "steps": [
+      {
+        "step": 0,
+        "name": "pre-checks (read-only: PRIME on-demand, eDP-1 primary at 240 Hz (Mutter), the session unlocked, load < 1.5, AC online, the hottest thermal zone) and the bundle compare against a local build of main",
+        "notes": [
+          "connected monitors (gdctl): Monitor HDMI-1 (ASUSTek COMPUTER INC 23\"); Monitor eDP-1 (Pantalla integrada); Monitor DVI-I-2 (ASUSTek COMPUTER INC 27\"); modes 1920x1080@143.600, 1920x1080@240.001, 1920x1080@60.000 (the controller's conditions: eDP-1 primary at 240.001 Hz, HDMI-1 and DisplayLink DVI-I-2 also connected; untouched)",
+          "the hottest thermal zone right before Chrome: 43 \u00b0C (TCPU_PCI, thermal_zone3)"
+        ],
+        "checks": [
+          {
+            "pass": true,
+            "what": "PRIME is on-demand (prime-select query: on-demand)"
+          },
+          {
+            "pass": true,
+            "what": "eDP-1 at 1920x1080@240.001, its logical monitor at (0, 0) primary yes (gdctl show)",
+            "detail": {
+              "edpMode": "240.001",
+              "edpLogical": {
+                "position": "0, 0",
+                "primary": "yes"
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "the session is active and unlocked (Seat=seat0, Type=wayland, Active=yes, LockedHint=no)"
+          },
+          {
+            "pass": true,
+            "what": "the 1-minute load 1.39 is below 1.5"
+          },
+          {
+            "pass": true,
+            "what": "AC online (/sys/class/power_supply/ADP1/online = 1)"
+          },
+          {
+            "pass": true,
+            "what": "the repo's HEAD f1f4a1f (sp7b/water-reveal) = origin/main f1f4a1f = the merged f1f4a1f, the tree clean but for the untracked .superpowers/ and the shots ([])"
+          },
+          {
+            "pass": true,
+            "what": "production serves the local build of main: served index-qNEpFsnx.js, local index-qNEpFsnx.js, index.html equal true, 52/52 files byte-identical",
+            "detail": {
+              "servedBundle": "index-qNEpFsnx.js",
+              "servedCss": "index-CvFmo4uU.css",
+              "localBundle": "index-qNEpFsnx.js",
+              "indexSha256": "e1a9eccf191152ab2486c2d948a0c7751f409852bb179190819e709685d2792e",
+              "localIndexHtmlEqual": true,
+              "distDir": "test/metrics/.out/task40/dist-main",
+              "distBuiltAt": "2026-12-03T23:15:57.245Z",
+              "assetsCompared": 52,
+              "assetsEqual": 52,
+              "assetsDiffering": []
+            }
+          }
+        ],
+        "pass": true,
+        "pre": {
+          "prime": "on-demand",
+          "edpMode": "240.001",
+          "edpLogical": {
+            "position": "0, 0",
+            "primary": "yes"
+          },
+          "monitors": [
+            "Monitor HDMI-1 (ASUSTek COMPUTER INC 23\")",
+            "Monitor eDP-1 (Pantalla integrada)",
+            "Monitor DVI-I-2 (ASUSTek COMPUTER INC 27\")"
+          ],
+          "modes": [
+            "1920x1080@143.600",
+            "1920x1080@240.001",
+            "1920x1080@60.000"
+          ],
+          "session": "2",
+          "sessionProps": "Seat=seat0\nType=wayland\nActive=yes\nLockedHint=no",
+          "waylandDisplay": "wayland-0",
+          "acOnline": "1",
+          "thermalZones": [
+            {
+              "zone": "thermal_zone0",
+              "type": "acpitz",
+              "c": 27.8
+            },
+            {
+              "zone": "thermal_zone1",
+              "type": "INT3400 Thermal",
+              "c": 20
+            },
+            {
+              "zone": "thermal_zone2",
+              "type": "DGPU",
+              "c": 26.85
+            },
+            {
+              "zone": "thermal_zone3",
+              "type": "TCPU_PCI",
+              "c": 43
+            },
+            {
+              "zone": "thermal_zone4",
+              "type": "iwlwifi_1",
+              "c": 36
+            },
+            {
+              "zone": "thermal_zone5",
+              "type": "x86_pkg_temp",
+              "c": 39
+            }
+          ],
+          "hottest": {
+            "zone": "thermal_zone3",
+            "type": "TCPU_PCI",
+            "c": 43
+          },
+          "gitBranch": "sp7b/water-reveal",
+          "gitHead": "f1f4a1f6dcee806bad3280b853c8a9a36cb33519",
+          "originMain": "f1f4a1f6dcee806bad3280b853c8a9a36cb33519",
+          "loadavg": [
+            1.39,
+            1.26,
+            0.96
+          ],
+          "uptime": "00:29:53 up  5:52,  1 user,  load average: 1,39, 1,26, 0,96",
+          "gitStatus": "?? .superpowers/\n?? docs/superpowers/specs/assets/sp7b/production/"
+        },
+        "wallMs": 101951,
+        "pageErrorsDuring": 0,
+        "consoleErrorsDuring": 0
+      },
+      {
+        "step": 1,
+        "name": "Step 0's world opened on SP7b: Play opens it at its saved pose beside waterfall1 with the fall complete at the lift (\u00a75.3's open disc), no replay; with &wiTest=1, revealActive() 0 once the loading screen is removed and on every frame for 4 s",
+        "notes": [
+          "Play: the canvas at the lift (+0.3 s) and at +12 s differ in 0.02 % of the sampled pixels (tolerance 24 per channel; the loading fade, water animation and HUD changes included); the shots are reviewed by eye",
+          "after the stream settled at RD 12: revealActive() 0 (a spring outside the opening disc may start later as its 3 \u00d7 3 shows; waterfall1's is inside it)"
+        ],
+        "checks": [
+          {
+            "pass": true,
+            "what": "Load world lists \"SP7b step 0 world\" with no badge (GENERATOR_VERSION unchanged): badges []",
+            "detail": {
+              "id": "d3f45f3d-045c-4597-84a2-51c9a556e6a0",
+              "name": "SP7b step 0 world",
+              "title": "SP7b step 0 world \u00b7 amplified \u00b7 seed 42",
+              "info": [
+                "Modified 2026-12-04 00:15"
+              ],
+              "badges": []
+            }
+          },
+          {
+            "pass": true,
+            "what": "Play opens /?world=d3f45f3d-045c-4597-84a2-51c9a556e6a0"
+          },
+          {
+            "pass": true,
+            "what": "the world reveals after Play"
+          },
+          {
+            "pass": true,
+            "what": "the world opens at its saved pose (-632, 99.5, -100; Step 0's eye {\"x\":-632,\"y\":99.5,\"z\":-100})",
+            "detail": {
+              "active": 0,
+              "frames": 69,
+              "pose": {
+                "x": -632.0026003717161,
+                "y": 99.50004000000003,
+                "z": -100.00069357485998,
+                "yaw": 301.3499999999999,
+                "pitch": -9.7
+              },
+              "rd": 12
+            }
+          },
+          {
+            "pass": true,
+            "what": "once the loading screen is removed (frame 69), revealActive() reads 0: no fall partial (the open disc)",
+            "detail": {
+              "active": 0,
+              "frames": 69,
+              "pose": {
+                "x": -632.0026003717161,
+                "y": 99.50004000000003,
+                "z": -100.00069357485998,
+                "yaw": 301.3499999999999,
+                "pitch": -9.7
+              },
+              "rd": 12
+            }
+          },
+          {
+            "pass": true,
+            "what": "revealActive() stays 0 on every frame for 4 s after (largest 0): no replay"
+          },
+          {
+            "pass": true,
+            "what": "the view is drawn (198 colours)"
+          }
+        ],
+        "pass": true,
+        "loadList": [
+          {
+            "id": "d3f45f3d-045c-4597-84a2-51c9a556e6a0",
+            "name": "SP7b step 0 world",
+            "title": "SP7b step 0 world \u00b7 amplified \u00b7 seed 42",
+            "info": [
+              "Modified 2026-12-04 00:15"
+            ],
+            "badges": []
+          }
+        ],
+        "shotLift": "test/metrics/.out/task40/production/opened-world-at-lift.png",
+        "shotLift12": "test/metrics/.out/task40/production/opened-world-12s.png",
+        "liftVs12s": {
+          "canvasDiffShare": 0.0002,
+          "at0": [
+            100,
+            88,
+            82
+          ],
+          "at12": [
+            100,
+            88,
+            82
+          ]
+        },
+        "firstRead": {
+          "active": 0,
+          "frames": 69,
+          "pose": {
+            "x": -632.0026003717161,
+            "y": 99.50004000000003,
+            "z": -100.00069357485998,
+            "yaw": 301.3499999999999,
+            "pitch": -9.7
+          },
+          "rd": 12
+        },
+        "mostActive": 0,
+        "activeAfterSettle": 0,
+        "shotSettled": "test/metrics/.out/task40/production/opened-world-settled.png",
+        "settledView": {
+          "distinctColours": 198,
+          "mean": [
+            100,
+            88,
+            82
+          ]
+        },
+        "wallMs": 29662,
+        "pageErrorsDuring": 0,
+        "consoleErrorsDuring": 0
+      },
+      {
+        "step": 2,
+        "name": "each review link of water.examples.json (13: RD 12, seed 42, each on its profile; production URLs + &wiTest=1): the falls' sequences (0, 2, 5, 12 s after the lift; lavaFall 0, 15, 40, 70 s; springNotch 0, 2 s), Fast and Fancy at the coast links, floodedCeiling(2) and springNotch (night vision at the flooded pocket), one shot at the others once the reveals ended",
+        "notes": [],
+        "checks": [
+          {
+            "pass": true,
+            "what": "every link in the spec's Exit evidence equals water.examples.json's pose (the eye where given) at uiSmoke's corner",
+            "detail": []
+          },
+          {
+            "pass": true,
+            "what": "waterfall1: the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "waterfall1 (amplified): the sequence 0 s at 0.18 s (revealActive 5), 2 s at 2.19 s (revealActive 5), 5 s at 5.18 s (revealActive 5), 12 s at 12.21 s (revealActive 2); the first and last frames differ in 97.22 % of the canvas; the eye in air or water (state 0); renderer batch",
+            "detail": {
+              "frames": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.18,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall1-0s.png"
+                },
+                {
+                  "t": 2,
+                  "takenAtS": 2.19,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall1-2s.png"
+                },
+                {
+                  "t": 5,
+                  "takenAtS": 5.18,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall1-5s.png"
+                },
+                {
+                  "t": 12,
+                  "takenAtS": 12.21,
+                  "lateS": 0.01,
+                  "revealActive": 2,
+                  "file": "waterfall1-12s.png"
+                }
+              ],
+              "firstVsLastDiff": 0.9722,
+              "renderer": "batch",
+              "pose": {
+                "x": -632,
+                "y": 99.5,
+                "z": -100,
+                "yaw": 301.4,
+                "pitch": -9.5
+              },
+              "eyeState": 0,
+              "lastView": {
+                "distinctColours": 206,
+                "mean": [
+                  101,
+                  89,
+                  82
+                ]
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "waterfall2: the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "waterfall2 (amplified): the sequence 0 s at 0.27 s (revealActive 4), 2 s at 2.1 s (revealActive 4), 5 s at 5.1 s (revealActive 3), 12 s at 12.11 s (revealActive 1); the first and last frames differ in 98.61 % of the canvas; the eye in air or water (state 0); renderer batch",
+            "detail": {
+              "frames": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.27,
+                  "lateS": 0,
+                  "revealActive": 4,
+                  "file": "waterfall2-0s.png"
+                },
+                {
+                  "t": 2,
+                  "takenAtS": 2.1,
+                  "lateS": 0,
+                  "revealActive": 4,
+                  "file": "waterfall2-2s.png"
+                },
+                {
+                  "t": 5,
+                  "takenAtS": 5.1,
+                  "lateS": 0,
+                  "revealActive": 3,
+                  "file": "waterfall2-5s.png"
+                },
+                {
+                  "t": 12,
+                  "takenAtS": 12.11,
+                  "lateS": 0,
+                  "revealActive": 1,
+                  "file": "waterfall2-12s.png"
+                }
+              ],
+              "firstVsLastDiff": 0.9861,
+              "renderer": "batch",
+              "pose": {
+                "x": -511,
+                "y": 115,
+                "z": -115,
+                "yaw": 90,
+                "pitch": 0
+              },
+              "eyeState": 0,
+              "lastView": {
+                "distinctColours": 125,
+                "mean": [
+                  100,
+                  103,
+                  109
+                ]
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "waterfall3: the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "waterfall3 (amplified): the sequence 0 s at 0.3 s (revealActive 6), 2 s at 2.25 s (revealActive 6), 5 s at 5.15 s (revealActive 5), 12 s at 12.16 s (revealActive 1); the first and last frames differ in 78.87 % of the canvas; the eye in air or water (state 0); renderer batch",
+            "detail": {
+              "frames": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.3,
+                  "lateS": 0,
+                  "revealActive": 6,
+                  "file": "waterfall3-0s.png"
+                },
+                {
+                  "t": 2,
+                  "takenAtS": 2.25,
+                  "lateS": 0,
+                  "revealActive": 6,
+                  "file": "waterfall3-2s.png"
+                },
+                {
+                  "t": 5,
+                  "takenAtS": 5.15,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall3-5s.png"
+                },
+                {
+                  "t": 12,
+                  "takenAtS": 12.16,
+                  "lateS": 0,
+                  "revealActive": 1,
+                  "file": "waterfall3-12s.png"
+                }
+              ],
+              "firstVsLastDiff": 0.7887,
+              "renderer": "batch",
+              "pose": {
+                "x": -492,
+                "y": 164.5,
+                "z": -133,
+                "yaw": 180,
+                "pitch": 0
+              },
+              "eyeState": 0,
+              "lastView": {
+                "distinctColours": 121,
+                "mean": [
+                  116,
+                  124,
+                  135
+                ]
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "islandFall: the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "islandFall (floating_islands): the sequence 0 s at 0.26 s (revealActive 3), 2 s at 2.24 s (revealActive 3), 5 s at 5.25 s (revealActive 3), 12 s at 12.25 s (revealActive 3); the first and last frames differ in 55.11 % of the canvas; the eye in air or water (state 0); renderer batch",
+            "detail": {
+              "frames": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.26,
+                  "lateS": 0,
+                  "revealActive": 3,
+                  "file": "island-fall-0s.png"
+                },
+                {
+                  "t": 2,
+                  "takenAtS": 2.24,
+                  "lateS": 0,
+                  "revealActive": 3,
+                  "file": "island-fall-2s.png"
+                },
+                {
+                  "t": 5,
+                  "takenAtS": 5.25,
+                  "lateS": 0,
+                  "revealActive": 3,
+                  "file": "island-fall-5s.png"
+                },
+                {
+                  "t": 12,
+                  "takenAtS": 12.25,
+                  "lateS": 0,
+                  "revealActive": 3,
+                  "file": "island-fall-12s.png"
+                }
+              ],
+              "firstVsLastDiff": 0.5511,
+              "renderer": "batch",
+              "pose": {
+                "x": -315,
+                "y": 165.5,
+                "z": 60,
+                "yaw": 180,
+                "pitch": 0
+              },
+              "eyeState": 0,
+              "lastView": {
+                "distinctColours": 289,
+                "mean": [
+                  105,
+                  126,
+                  138
+                ]
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "lavaFall: the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "lavaFall (default): the sequence 0 s at 0.16 s (revealActive 3), 15 s at 15.13 s (revealActive 2), 40 s at 40.13 s (revealActive 1), 70 s at 70.13 s (revealActive 1); the first and last frames differ in 100.00 % of the canvas; the eye in air or water (state 0); renderer batch",
+            "detail": {
+              "frames": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.16,
+                  "lateS": 0,
+                  "revealActive": 3,
+                  "file": "lava-fall-0s.png"
+                },
+                {
+                  "t": 15,
+                  "takenAtS": 15.13,
+                  "lateS": 0,
+                  "revealActive": 2,
+                  "file": "lava-fall-15s.png"
+                },
+                {
+                  "t": 40,
+                  "takenAtS": 40.13,
+                  "lateS": 0,
+                  "revealActive": 1,
+                  "file": "lava-fall-40s.png"
+                },
+                {
+                  "t": 70,
+                  "takenAtS": 70.13,
+                  "lateS": 0.01,
+                  "revealActive": 1,
+                  "file": "lava-fall-70s.png"
+                }
+              ],
+              "firstVsLastDiff": 1,
+              "renderer": "batch",
+              "pose": {
+                "x": -1405,
+                "y": -42.5,
+                "z": 1447,
+                "yaw": 347.7,
+                "pitch": -9.6
+              },
+              "eyeState": 0,
+              "lastView": {
+                "distinctColours": 102,
+                "mean": [
+                  23,
+                  20,
+                  19
+                ]
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "approach1 (fancy): the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "approach1 (amplified, fancy): settled at RD 12 in 3 ms, a reveal started at +2 ms, the reveals idle after 43508 ms; the eye in air or water (state 0); 318 colours; renderer batch",
+            "detail": {
+              "tier": "fancy",
+              "file": "approach1.png",
+              "settledMs": 3,
+              "revealStartedMs": 2,
+              "revealsIdleMs": 43508,
+              "renderer": "batch",
+              "eyeState": 0,
+              "nightVision": false,
+              "distinctColours": 318,
+              "mean": [
+                108,
+                114,
+                132
+              ],
+              "pose": {
+                "x": -524,
+                "y": 150.5,
+                "z": -60,
+                "yaw": 291.7,
+                "pitch": -28.3
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "coastFancy1 (fast): the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "coastFancy1 (archipelago, fast): settled at RD 12 in 5 ms, a reveal none started within 8 s, the reveals idle after 2 ms; the eye in air or water (state 0); 172 colours; renderer batch",
+            "detail": {
+              "tier": "fast",
+              "file": "coast-fancy1-fast.png",
+              "settledMs": 5,
+              "revealStartedMs": null,
+              "revealsIdleMs": 2,
+              "renderer": "batch",
+              "eyeState": 0,
+              "nightVision": false,
+              "distinctColours": 172,
+              "mean": [
+                150,
+                158,
+                155
+              ],
+              "pose": {
+                "x": 432,
+                "y": 72.7,
+                "z": 13,
+                "yaw": 90,
+                "pitch": -65
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "coastFancy1 (fancy): the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "coastFancy1 (archipelago, fancy): settled at RD 12 in 3 ms, a reveal none started within 8 s, the reveals idle after 1 ms; the eye in air or water (state 0); 177 colours; renderer batch",
+            "detail": {
+              "tier": "fancy",
+              "file": "coast-fancy1-fancy.png",
+              "settledMs": 3,
+              "revealStartedMs": null,
+              "revealsIdleMs": 1,
+              "renderer": "batch",
+              "eyeState": 0,
+              "nightVision": false,
+              "distinctColours": 177,
+              "mean": [
+                153,
+                158,
+                150
+              ],
+              "pose": {
+                "x": 432,
+                "y": 72.7,
+                "z": 13,
+                "yaw": 90,
+                "pitch": -65
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "coastFancy2 (fast): the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "coastFancy2 (archipelago, fast): settled at RD 12 in 3 ms, a reveal none started within 8 s, the reveals idle after 1 ms; the eye in air or water (state 0); 282 colours; renderer batch",
+            "detail": {
+              "tier": "fast",
+              "file": "coast-fancy2-fast.png",
+              "settledMs": 3,
+              "revealStartedMs": null,
+              "revealsIdleMs": 1,
+              "renderer": "batch",
+              "eyeState": 0,
+              "nightVision": false,
+              "distinctColours": 282,
+              "mean": [
+                142,
+                152,
+                149
+              ],
+              "pose": {
+                "x": 209,
+                "y": 65.6,
+                "z": -77,
+                "yaw": 290,
+                "pitch": -20
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "coastFancy2 (fancy): the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "coastFancy2 (archipelago, fancy): settled at RD 12 in 3 ms, a reveal none started within 8 s, the reveals idle after 1 ms; the eye in air or water (state 0); 293 colours; renderer batch",
+            "detail": {
+              "tier": "fancy",
+              "file": "coast-fancy2-fancy.png",
+              "settledMs": 3,
+              "revealStartedMs": null,
+              "revealsIdleMs": 1,
+              "renderer": "batch",
+              "eyeState": 0,
+              "nightVision": false,
+              "distinctColours": 293,
+              "mean": [
+                149,
+                156,
+                148
+              ],
+              "pose": {
+                "x": 209,
+                "y": 65.6,
+                "z": -77,
+                "yaw": 290,
+                "pitch": -20
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "floodedCeiling (fast): the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "floodedCeiling (archipelago, fast, night vision): settled at RD 12 in 5 ms, a reveal none started within 8 s, the reveals idle after 2 ms; the eye in air or water (state 0); 102 colours; renderer batch",
+            "detail": {
+              "tier": "fast",
+              "file": "flooded-ceiling-fast.png",
+              "settledMs": 5,
+              "revealStartedMs": null,
+              "revealsIdleMs": 2,
+              "renderer": "batch",
+              "eyeState": 0,
+              "nightVision": true,
+              "distinctColours": 102,
+              "mean": [
+                87,
+                105,
+                137
+              ],
+              "pose": {
+                "x": 189,
+                "y": 24.6,
+                "z": -151,
+                "yaw": 184.8,
+                "pitch": -6
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "floodedCeiling (fancy): the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "floodedCeiling (archipelago, fancy, night vision): settled at RD 12 in 3 ms, a reveal none started within 8 s, the reveals idle after 2 ms; the eye in air or water (state 0); 114 colours; renderer batch",
+            "detail": {
+              "tier": "fancy",
+              "file": "flooded-ceiling-fancy.png",
+              "settledMs": 3,
+              "revealStartedMs": null,
+              "revealsIdleMs": 2,
+              "renderer": "batch",
+              "eyeState": 0,
+              "nightVision": true,
+              "distinctColours": 114,
+              "mean": [
+                98,
+                112,
+                137
+              ],
+              "pose": {
+                "x": 189,
+                "y": 24.6,
+                "z": -151,
+                "yaw": 184.8,
+                "pitch": -6
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "floodedCeiling2 (fast): the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "floodedCeiling2 (archipelago, fast, night vision): settled at RD 12 in 3 ms, a reveal none started within 8 s, the reveals idle after 2 ms; the eye in air or water (state 0); 97 colours; renderer batch",
+            "detail": {
+              "tier": "fast",
+              "file": "flooded-ceiling2-fast.png",
+              "settledMs": 3,
+              "revealStartedMs": null,
+              "revealsIdleMs": 2,
+              "renderer": "batch",
+              "eyeState": 0,
+              "nightVision": true,
+              "distinctColours": 97,
+              "mean": [
+                89,
+                113,
+                153
+              ],
+              "pose": {
+                "x": 189,
+                "y": 25.4,
+                "z": -147,
+                "yaw": 194.4,
+                "pitch": -35.4
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "floodedCeiling2 (fancy): the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "floodedCeiling2 (archipelago, fancy, night vision): settled at RD 12 in 4 ms, a reveal none started within 8 s, the reveals idle after 2 ms; the eye in air or water (state 0); 99 colours; renderer batch",
+            "detail": {
+              "tier": "fancy",
+              "file": "flooded-ceiling2-fancy.png",
+              "settledMs": 4,
+              "revealStartedMs": null,
+              "revealsIdleMs": 2,
+              "renderer": "batch",
+              "eyeState": 0,
+              "nightVision": true,
+              "distinctColours": 99,
+              "mean": [
+                95,
+                114,
+                148
+              ],
+              "pose": {
+                "x": 189,
+                "y": 25.4,
+                "z": -147,
+                "yaw": 194.4,
+                "pitch": -35.4
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "springNotch: the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "springNotch (default): the sequence 0 s at 0.25 s (revealActive 2), 2 s at 2.16 s (revealActive 2); the first and last frames differ in 97.22 % of the canvas; the eye in air or water (state 0); renderer batch",
+            "detail": {
+              "frames": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.25,
+                  "lateS": 0,
+                  "revealActive": 2,
+                  "file": "spring-notch-0s.png"
+                },
+                {
+                  "t": 2,
+                  "takenAtS": 2.16,
+                  "lateS": 0,
+                  "revealActive": 2,
+                  "file": "spring-notch-2s.png"
+                }
+              ],
+              "firstVsLastDiff": 0.9722,
+              "renderer": "batch",
+              "pose": {
+                "x": -370,
+                "y": 128.5,
+                "z": 296,
+                "yaw": 93.6,
+                "pitch": -20.5
+              },
+              "eyeState": 0,
+              "lastView": {
+                "distinctColours": 183,
+                "mean": [
+                  107,
+                  103,
+                  90
+                ]
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "springNotch (fast): the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "springNotch (default, fast): settled at RD 12 in 4 ms, a reveal started at +4 ms, the reveals idle after 6274 ms; the eye in air or water (state 0); 177 colours; renderer batch",
+            "detail": {
+              "tier": "fast",
+              "file": "spring-notch-fast.png",
+              "settledMs": 4,
+              "revealStartedMs": 4,
+              "revealsIdleMs": 6274,
+              "renderer": "batch",
+              "eyeState": 0,
+              "nightVision": false,
+              "distinctColours": 177,
+              "mean": [
+                106,
+                103,
+                90
+              ],
+              "pose": {
+                "x": -370,
+                "y": 128.5,
+                "z": 296,
+                "yaw": 93.6,
+                "pitch": -20.5
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "springNotch (fancy): the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "springNotch (default, fancy): settled at RD 12 in 4 ms, a reveal started at +3 ms, the reveals idle after 6282 ms; the eye in air or water (state 0); 181 colours; renderer batch",
+            "detail": {
+              "tier": "fancy",
+              "file": "spring-notch-fancy.png",
+              "settledMs": 4,
+              "revealStartedMs": 3,
+              "revealsIdleMs": 6282,
+              "renderer": "batch",
+              "eyeState": 0,
+              "nightVision": false,
+              "distinctColours": 181,
+              "mean": [
+                106,
+                103,
+                90
+              ],
+              "pose": {
+                "x": -370,
+                "y": 128.5,
+                "z": 296,
+                "yaw": 93.6,
+                "pitch": -20.5
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "riverMouth (fancy): the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "riverMouth (archipelago, fancy): settled at RD 12 in 2 ms, a reveal none started within 8 s, the reveals idle after 1 ms; the eye in air or water (state 0); 308 colours; renderer batch",
+            "detail": {
+              "tier": "fancy",
+              "file": "river-mouth.png",
+              "settledMs": 2,
+              "revealStartedMs": null,
+              "revealsIdleMs": 1,
+              "renderer": "batch",
+              "eyeState": 0,
+              "nightVision": false,
+              "distinctColours": 308,
+              "mean": [
+                87,
+                123,
+                98
+              ],
+              "pose": {
+                "x": 79,
+                "y": 84,
+                "z": 472,
+                "yaw": 0,
+                "pitch": -45
+              }
+            }
+          },
+          {
+            "pass": true,
+            "what": "slopedRamp (fancy): the link reveals"
+          },
+          {
+            "pass": true,
+            "what": "slopedRamp (archipelago, fancy): settled at RD 12 in 4 ms, a reveal none started within 8 s, the reveals idle after 1 ms; the eye in air or water (state 0); 143 colours; renderer batch",
+            "detail": {
+              "tier": "fancy",
+              "file": "sloped-ramp.png",
+              "settledMs": 4,
+              "revealStartedMs": null,
+              "revealsIdleMs": 1,
+              "renderer": "batch",
+              "eyeState": 0,
+              "nightVision": false,
+              "distinctColours": 143,
+              "mean": [
+                165,
+                165,
+                145
+              ],
+              "pose": {
+                "x": 424,
+                "y": 67.5,
+                "z": 18,
+                "yaw": 187.1,
+                "pitch": -44.1
+              }
+            }
+          }
+        ],
+        "pass": true,
+        "links": {
+          "waterfall1": {
+            "link": "https://world-imaginer-voxel.vercel.app/?at=-632,-100&y=99.5&yaw=301.4&pitch=-9.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+            "computedEqual": true
+          },
+          "waterfall2": {
+            "link": "https://world-imaginer-voxel.vercel.app/?at=-511,-115&y=115&yaw=90.0&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+            "computedEqual": true
+          },
+          "waterfall3": {
+            "link": "https://world-imaginer-voxel.vercel.app/?at=-492,-133&y=164.5&yaw=180.0&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+            "computedEqual": true
+          },
+          "islandFall": {
+            "link": "https://world-imaginer-voxel.vercel.app/?at=-315,60&y=165.5&yaw=180.0&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJmbG9hdGluZ19pc2xhbmRzIiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+            "computedEqual": true
+          },
+          "lavaFall": {
+            "link": "https://world-imaginer-voxel.vercel.app/?at=-1405,1447&y=-42.5&yaw=347.7&pitch=-9.6&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+            "computedEqual": true
+          },
+          "approach1": {
+            "link": "https://world-imaginer-voxel.vercel.app/?at=-524,-60&y=150.5&yaw=291.7&pitch=-28.3&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+            "computedEqual": true
+          },
+          "coastFancy1": {
+            "link": "https://world-imaginer-voxel.vercel.app/?at=432,13&y=72.7&yaw=90.0&pitch=-65.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+            "computedEqual": true
+          },
+          "coastFancy2": {
+            "link": "https://world-imaginer-voxel.vercel.app/?at=209,-77&y=65.6&yaw=290.0&pitch=-20.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+            "computedEqual": true
+          },
+          "floodedCeiling": {
+            "link": "https://world-imaginer-voxel.vercel.app/?at=189,-151&y=24.6&yaw=184.8&pitch=-6.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+            "computedEqual": true
+          },
+          "floodedCeiling2": {
+            "link": "https://world-imaginer-voxel.vercel.app/?at=189,-147&y=25.4&yaw=194.4&pitch=-35.4&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+            "computedEqual": true
+          },
+          "springNotch": {
+            "link": "https://world-imaginer-voxel.vercel.app/?at=-370,296&y=128.5&yaw=93.6&pitch=-20.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+            "computedEqual": true
+          },
+          "riverMouth": {
+            "link": "https://world-imaginer-voxel.vercel.app/?at=79,472&y=84&yaw=0.0&pitch=-45.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+            "computedEqual": true
+          },
+          "slopedRamp": {
+            "link": "https://world-imaginer-voxel.vercel.app/?at=424,18&y=67.5&yaw=187.1&pitch=-44.1&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+            "computedEqual": true
+          }
+        },
+        "perLink": {
+          "waterfall1": {
+            "profile": "amplified",
+            "nightVision": false,
+            "sequence": {
+              "frames": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.18,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall1-0s.png"
+                },
+                {
+                  "t": 2,
+                  "takenAtS": 2.19,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall1-2s.png"
+                },
+                {
+                  "t": 5,
+                  "takenAtS": 5.18,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall1-5s.png"
+                },
+                {
+                  "t": 12,
+                  "takenAtS": 12.21,
+                  "lateS": 0.01,
+                  "revealActive": 2,
+                  "file": "waterfall1-12s.png"
+                }
+              ],
+              "firstVsLastDiff": 0.9722,
+              "renderer": "batch",
+              "pose": {
+                "x": -632,
+                "y": 99.5,
+                "z": -100,
+                "yaw": 301.4,
+                "pitch": -9.5
+              },
+              "eyeState": 0,
+              "lastView": {
+                "distinctColours": 206,
+                "mean": [
+                  101,
+                  89,
+                  82
+                ]
+              }
+            },
+            "shots": []
+          },
+          "waterfall2": {
+            "profile": "amplified",
+            "nightVision": false,
+            "sequence": {
+              "frames": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.27,
+                  "lateS": 0,
+                  "revealActive": 4,
+                  "file": "waterfall2-0s.png"
+                },
+                {
+                  "t": 2,
+                  "takenAtS": 2.1,
+                  "lateS": 0,
+                  "revealActive": 4,
+                  "file": "waterfall2-2s.png"
+                },
+                {
+                  "t": 5,
+                  "takenAtS": 5.1,
+                  "lateS": 0,
+                  "revealActive": 3,
+                  "file": "waterfall2-5s.png"
+                },
+                {
+                  "t": 12,
+                  "takenAtS": 12.11,
+                  "lateS": 0,
+                  "revealActive": 1,
+                  "file": "waterfall2-12s.png"
+                }
+              ],
+              "firstVsLastDiff": 0.9861,
+              "renderer": "batch",
+              "pose": {
+                "x": -511,
+                "y": 115,
+                "z": -115,
+                "yaw": 90,
+                "pitch": 0
+              },
+              "eyeState": 0,
+              "lastView": {
+                "distinctColours": 125,
+                "mean": [
+                  100,
+                  103,
+                  109
+                ]
+              }
+            },
+            "shots": []
+          },
+          "waterfall3": {
+            "profile": "amplified",
+            "nightVision": false,
+            "sequence": {
+              "frames": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.3,
+                  "lateS": 0,
+                  "revealActive": 6,
+                  "file": "waterfall3-0s.png"
+                },
+                {
+                  "t": 2,
+                  "takenAtS": 2.25,
+                  "lateS": 0,
+                  "revealActive": 6,
+                  "file": "waterfall3-2s.png"
+                },
+                {
+                  "t": 5,
+                  "takenAtS": 5.15,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall3-5s.png"
+                },
+                {
+                  "t": 12,
+                  "takenAtS": 12.16,
+                  "lateS": 0,
+                  "revealActive": 1,
+                  "file": "waterfall3-12s.png"
+                }
+              ],
+              "firstVsLastDiff": 0.7887,
+              "renderer": "batch",
+              "pose": {
+                "x": -492,
+                "y": 164.5,
+                "z": -133,
+                "yaw": 180,
+                "pitch": 0
+              },
+              "eyeState": 0,
+              "lastView": {
+                "distinctColours": 121,
+                "mean": [
+                  116,
+                  124,
+                  135
+                ]
+              }
+            },
+            "shots": []
+          },
+          "islandFall": {
+            "profile": "floating_islands",
+            "nightVision": false,
+            "sequence": {
+              "frames": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.26,
+                  "lateS": 0,
+                  "revealActive": 3,
+                  "file": "island-fall-0s.png"
+                },
+                {
+                  "t": 2,
+                  "takenAtS": 2.24,
+                  "lateS": 0,
+                  "revealActive": 3,
+                  "file": "island-fall-2s.png"
+                },
+                {
+                  "t": 5,
+                  "takenAtS": 5.25,
+                  "lateS": 0,
+                  "revealActive": 3,
+                  "file": "island-fall-5s.png"
+                },
+                {
+                  "t": 12,
+                  "takenAtS": 12.25,
+                  "lateS": 0,
+                  "revealActive": 3,
+                  "file": "island-fall-12s.png"
+                }
+              ],
+              "firstVsLastDiff": 0.5511,
+              "renderer": "batch",
+              "pose": {
+                "x": -315,
+                "y": 165.5,
+                "z": 60,
+                "yaw": 180,
+                "pitch": 0
+              },
+              "eyeState": 0,
+              "lastView": {
+                "distinctColours": 289,
+                "mean": [
+                  105,
+                  126,
+                  138
+                ]
+              }
+            },
+            "shots": []
+          },
+          "lavaFall": {
+            "profile": "default",
+            "nightVision": false,
+            "sequence": {
+              "frames": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.16,
+                  "lateS": 0,
+                  "revealActive": 3,
+                  "file": "lava-fall-0s.png"
+                },
+                {
+                  "t": 15,
+                  "takenAtS": 15.13,
+                  "lateS": 0,
+                  "revealActive": 2,
+                  "file": "lava-fall-15s.png"
+                },
+                {
+                  "t": 40,
+                  "takenAtS": 40.13,
+                  "lateS": 0,
+                  "revealActive": 1,
+                  "file": "lava-fall-40s.png"
+                },
+                {
+                  "t": 70,
+                  "takenAtS": 70.13,
+                  "lateS": 0.01,
+                  "revealActive": 1,
+                  "file": "lava-fall-70s.png"
+                }
+              ],
+              "firstVsLastDiff": 1,
+              "renderer": "batch",
+              "pose": {
+                "x": -1405,
+                "y": -42.5,
+                "z": 1447,
+                "yaw": 347.7,
+                "pitch": -9.6
+              },
+              "eyeState": 0,
+              "lastView": {
+                "distinctColours": 102,
+                "mean": [
+                  23,
+                  20,
+                  19
+                ]
+              }
+            },
+            "shots": []
+          },
+          "approach1": {
+            "profile": "amplified",
+            "nightVision": false,
+            "sequence": null,
+            "shots": [
+              {
+                "tier": "fancy",
+                "file": "approach1.png",
+                "settledMs": 3,
+                "revealStartedMs": 2,
+                "revealsIdleMs": 43508,
+                "renderer": "batch",
+                "eyeState": 0,
+                "nightVision": false,
+                "distinctColours": 318,
+                "mean": [
+                  108,
+                  114,
+                  132
+                ],
+                "pose": {
+                  "x": -524,
+                  "y": 150.5,
+                  "z": -60,
+                  "yaw": 291.7,
+                  "pitch": -28.3
+                }
+              }
+            ]
+          },
+          "coastFancy1": {
+            "profile": "archipelago",
+            "nightVision": false,
+            "sequence": null,
+            "shots": [
+              {
+                "tier": "fast",
+                "file": "coast-fancy1-fast.png",
+                "settledMs": 5,
+                "revealStartedMs": null,
+                "revealsIdleMs": 2,
+                "renderer": "batch",
+                "eyeState": 0,
+                "nightVision": false,
+                "distinctColours": 172,
+                "mean": [
+                  150,
+                  158,
+                  155
+                ],
+                "pose": {
+                  "x": 432,
+                  "y": 72.7,
+                  "z": 13,
+                  "yaw": 90,
+                  "pitch": -65
+                }
+              },
+              {
+                "tier": "fancy",
+                "file": "coast-fancy1-fancy.png",
+                "settledMs": 3,
+                "revealStartedMs": null,
+                "revealsIdleMs": 1,
+                "renderer": "batch",
+                "eyeState": 0,
+                "nightVision": false,
+                "distinctColours": 177,
+                "mean": [
+                  153,
+                  158,
+                  150
+                ],
+                "pose": {
+                  "x": 432,
+                  "y": 72.7,
+                  "z": 13,
+                  "yaw": 90,
+                  "pitch": -65
+                }
+              }
+            ]
+          },
+          "coastFancy2": {
+            "profile": "archipelago",
+            "nightVision": false,
+            "sequence": null,
+            "shots": [
+              {
+                "tier": "fast",
+                "file": "coast-fancy2-fast.png",
+                "settledMs": 3,
+                "revealStartedMs": null,
+                "revealsIdleMs": 1,
+                "renderer": "batch",
+                "eyeState": 0,
+                "nightVision": false,
+                "distinctColours": 282,
+                "mean": [
+                  142,
+                  152,
+                  149
+                ],
+                "pose": {
+                  "x": 209,
+                  "y": 65.6,
+                  "z": -77,
+                  "yaw": 290,
+                  "pitch": -20
+                }
+              },
+              {
+                "tier": "fancy",
+                "file": "coast-fancy2-fancy.png",
+                "settledMs": 3,
+                "revealStartedMs": null,
+                "revealsIdleMs": 1,
+                "renderer": "batch",
+                "eyeState": 0,
+                "nightVision": false,
+                "distinctColours": 293,
+                "mean": [
+                  149,
+                  156,
+                  148
+                ],
+                "pose": {
+                  "x": 209,
+                  "y": 65.6,
+                  "z": -77,
+                  "yaw": 290,
+                  "pitch": -20
+                }
+              }
+            ]
+          },
+          "floodedCeiling": {
+            "profile": "archipelago",
+            "nightVision": true,
+            "sequence": null,
+            "shots": [
+              {
+                "tier": "fast",
+                "file": "flooded-ceiling-fast.png",
+                "settledMs": 5,
+                "revealStartedMs": null,
+                "revealsIdleMs": 2,
+                "renderer": "batch",
+                "eyeState": 0,
+                "nightVision": true,
+                "distinctColours": 102,
+                "mean": [
+                  87,
+                  105,
+                  137
+                ],
+                "pose": {
+                  "x": 189,
+                  "y": 24.6,
+                  "z": -151,
+                  "yaw": 184.8,
+                  "pitch": -6
+                }
+              },
+              {
+                "tier": "fancy",
+                "file": "flooded-ceiling-fancy.png",
+                "settledMs": 3,
+                "revealStartedMs": null,
+                "revealsIdleMs": 2,
+                "renderer": "batch",
+                "eyeState": 0,
+                "nightVision": true,
+                "distinctColours": 114,
+                "mean": [
+                  98,
+                  112,
+                  137
+                ],
+                "pose": {
+                  "x": 189,
+                  "y": 24.6,
+                  "z": -151,
+                  "yaw": 184.8,
+                  "pitch": -6
+                }
+              }
+            ]
+          },
+          "floodedCeiling2": {
+            "profile": "archipelago",
+            "nightVision": true,
+            "sequence": null,
+            "shots": [
+              {
+                "tier": "fast",
+                "file": "flooded-ceiling2-fast.png",
+                "settledMs": 3,
+                "revealStartedMs": null,
+                "revealsIdleMs": 2,
+                "renderer": "batch",
+                "eyeState": 0,
+                "nightVision": true,
+                "distinctColours": 97,
+                "mean": [
+                  89,
+                  113,
+                  153
+                ],
+                "pose": {
+                  "x": 189,
+                  "y": 25.4,
+                  "z": -147,
+                  "yaw": 194.4,
+                  "pitch": -35.4
+                }
+              },
+              {
+                "tier": "fancy",
+                "file": "flooded-ceiling2-fancy.png",
+                "settledMs": 4,
+                "revealStartedMs": null,
+                "revealsIdleMs": 2,
+                "renderer": "batch",
+                "eyeState": 0,
+                "nightVision": true,
+                "distinctColours": 99,
+                "mean": [
+                  95,
+                  114,
+                  148
+                ],
+                "pose": {
+                  "x": 189,
+                  "y": 25.4,
+                  "z": -147,
+                  "yaw": 194.4,
+                  "pitch": -35.4
+                }
+              }
+            ]
+          },
+          "springNotch": {
+            "profile": "default",
+            "nightVision": false,
+            "sequence": {
+              "frames": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.25,
+                  "lateS": 0,
+                  "revealActive": 2,
+                  "file": "spring-notch-0s.png"
+                },
+                {
+                  "t": 2,
+                  "takenAtS": 2.16,
+                  "lateS": 0,
+                  "revealActive": 2,
+                  "file": "spring-notch-2s.png"
+                }
+              ],
+              "firstVsLastDiff": 0.9722,
+              "renderer": "batch",
+              "pose": {
+                "x": -370,
+                "y": 128.5,
+                "z": 296,
+                "yaw": 93.6,
+                "pitch": -20.5
+              },
+              "eyeState": 0,
+              "lastView": {
+                "distinctColours": 183,
+                "mean": [
+                  107,
+                  103,
+                  90
+                ]
+              }
+            },
+            "shots": [
+              {
+                "tier": "fast",
+                "file": "spring-notch-fast.png",
+                "settledMs": 4,
+                "revealStartedMs": 4,
+                "revealsIdleMs": 6274,
+                "renderer": "batch",
+                "eyeState": 0,
+                "nightVision": false,
+                "distinctColours": 177,
+                "mean": [
+                  106,
+                  103,
+                  90
+                ],
+                "pose": {
+                  "x": -370,
+                  "y": 128.5,
+                  "z": 296,
+                  "yaw": 93.6,
+                  "pitch": -20.5
+                }
+              },
+              {
+                "tier": "fancy",
+                "file": "spring-notch-fancy.png",
+                "settledMs": 4,
+                "revealStartedMs": 3,
+                "revealsIdleMs": 6282,
+                "renderer": "batch",
+                "eyeState": 0,
+                "nightVision": false,
+                "distinctColours": 181,
+                "mean": [
+                  106,
+                  103,
+                  90
+                ],
+                "pose": {
+                  "x": -370,
+                  "y": 128.5,
+                  "z": 296,
+                  "yaw": 93.6,
+                  "pitch": -20.5
+                }
+              }
+            ]
+          },
+          "riverMouth": {
+            "profile": "archipelago",
+            "nightVision": false,
+            "sequence": null,
+            "shots": [
+              {
+                "tier": "fancy",
+                "file": "river-mouth.png",
+                "settledMs": 2,
+                "revealStartedMs": null,
+                "revealsIdleMs": 1,
+                "renderer": "batch",
+                "eyeState": 0,
+                "nightVision": false,
+                "distinctColours": 308,
+                "mean": [
+                  87,
+                  123,
+                  98
+                ],
+                "pose": {
+                  "x": 79,
+                  "y": 84,
+                  "z": 472,
+                  "yaw": 0,
+                  "pitch": -45
+                }
+              }
+            ]
+          },
+          "slopedRamp": {
+            "profile": "archipelago",
+            "nightVision": false,
+            "sequence": null,
+            "shots": [
+              {
+                "tier": "fancy",
+                "file": "sloped-ramp.png",
+                "settledMs": 4,
+                "revealStartedMs": null,
+                "revealsIdleMs": 1,
+                "renderer": "batch",
+                "eyeState": 0,
+                "nightVision": false,
+                "distinctColours": 143,
+                "mean": [
+                  165,
+                  165,
+                  145
+                ],
+                "pose": {
+                  "x": 424,
+                  "y": 67.5,
+                  "z": 18,
+                  "yaw": 187.1,
+                  "pitch": -44.1
+                }
+              }
+            ]
+          }
+        },
+        "wallMs": 372998,
+        "pageErrorsDuring": 0,
+        "consoleErrorsDuring": 0
+      },
+      {
+        "step": 3,
+        "name": "approach1 flown toward waterfall1's spring column (chunk (-41, -8)): the eye starts 8.94 chunks out (outside the default simulation distance 6); with the reveals near the start ended, W held toward the spring; the first reveal starts when the camera's chunk comes within the disc dx\u00b2 + dz\u00b2 \u2264 (6 + 0.5)\u00b2 of the spring's",
+        "notes": [
+          "at the open: revealActive() 6 (rulings R38 M6: another spring column lies within sim 2 of the eye), idle after 43529 ms; the camera 8.94 chunks from waterfall1's spring column"
+        ],
+        "checks": [
+          {
+            "pass": true,
+            "what": "approach1 reveals"
+          },
+          {
+            "pass": true,
+            "what": "the reveals near approach1 end before the flight"
+          },
+          {
+            "pass": true,
+            "what": "the first reveal on the flight starts at chunk (-36, -5), 5.83 chunks from the spring's (inside 6.5: true); the sample before it 6.71 chunks (revealActive 0); 100.5 blocks from the spring",
+            "detail": {
+              "firstStart": {
+                "t": 3379,
+                "x": -560.6,
+                "z": -74.5,
+                "chunk": [
+                  -36,
+                  -5
+                ],
+                "chunkDist": 5.83,
+                "active": 3
+              },
+              "prevChunk": {
+                "t": 3315,
+                "x": -559.9,
+                "z": -74.3,
+                "chunk": [
+                  -35,
+                  -5
+                ],
+                "chunkDist": 6.71,
+                "active": 0
+              }
+            }
+          }
+        ],
+        "pass": true,
+        "atOpen": {
+          "pose": {
+            "x": -524,
+            "y": 150.5,
+            "z": -60,
+            "yaw": 291.70000000000005,
+            "pitch": -28.3
+          },
+          "active": 6,
+          "chunkDist": 8.94,
+          "settledMs": 5
+        },
+        "nearbyRevealsIdleMs": 43529,
+        "samples": [
+          {
+            "t": 2,
+            "x": -524,
+            "z": -60,
+            "chunk": [
+              -33,
+              -4
+            ],
+            "chunkDist": 8.94,
+            "active": 0
+          },
+          {
+            "t": 501,
+            "x": -528.5,
+            "z": -61.8,
+            "chunk": [
+              -34,
+              -4
+            ],
+            "chunkDist": 8.06,
+            "active": 0
+          },
+          {
+            "t": 1060,
+            "x": -534.7,
+            "z": -64.3,
+            "chunk": [
+              -34,
+              -5
+            ],
+            "chunkDist": 7.62,
+            "active": 0
+          },
+          {
+            "t": 1934,
+            "x": -544.4,
+            "z": -68.1,
+            "chunk": [
+              -35,
+              -5
+            ],
+            "chunkDist": 6.71,
+            "active": 0
+          },
+          {
+            "t": 3379,
+            "x": -560.6,
+            "z": -74.5,
+            "chunk": [
+              -36,
+              -5
+            ],
+            "chunkDist": 5.83,
+            "active": 3
+          },
+          {
+            "t": 4625,
+            "x": -574.5,
+            "z": -80.1,
+            "chunk": [
+              -36,
+              -6
+            ],
+            "chunkDist": 5.39,
+            "active": 3
+          },
+          {
+            "t": 4817,
+            "x": -576.5,
+            "z": -80.9,
+            "chunk": [
+              -37,
+              -6
+            ],
+            "chunkDist": 4.47,
+            "active": 3
+          },
+          {
+            "t": 6255,
+            "x": -592.6,
+            "z": -87.3,
+            "chunk": [
+              -38,
+              -6
+            ],
+            "chunkDist": 3.61,
+            "active": 4
+          },
+          {
+            "t": 7688,
+            "x": -608.6,
+            "z": -93.7,
+            "chunk": [
+              -39,
+              -6
+            ],
+            "chunkDist": 2.83,
+            "active": 4
+          }
+        ],
+        "firstStart": {
+          "t": 3379,
+          "x": -560.6,
+          "z": -74.5,
+          "chunk": [
+            -36,
+            -5
+          ],
+          "chunkDist": 5.83,
+          "active": 3
+        },
+        "chunkBeforeStart": {
+          "t": 3315,
+          "x": -559.9,
+          "z": -74.3,
+          "chunk": [
+            -35,
+            -5
+          ],
+          "chunkDist": 6.71,
+          "active": 0
+        },
+        "afterPose": {
+          "x": -609.8046310924514,
+          "y": 150.5,
+          "z": -94.14580984189973,
+          "yaw": 291.70000000000005,
+          "pitch": -28.3
+        },
+        "wallMs": 82701,
+        "pageErrorsDuring": 0,
+        "consoleErrorsDuring": 0
+      },
+      {
+        "step": 4,
+        "name": "an edit beside waterfall1's revealing fall (a fresh page of its link: the fall plays from the lift, about 13 s): about 2 s after the lift one voxel of the spring's own column 3 above the spring (-653, 108, -114) is edited (dug if solid, stone if air) through the page's edit path; the fall completes at once (\u00a75.5: its linked set done, the listed quads written at most 512 a frame)",
+        "notes": [
+          "the frame 0.5 s after the edit (2.84 s after the lift) differs from step 2's waterfall1 12 s frame (the complete fall) in 0.07 % of the canvas, from its 0 s frame in 97.23 % (the natural 0 s vs 12 s: 97.20 %), and from this page's frame 2 s after the lift, before the edit, in 0.82 % (reviewed by eye: the edited voxel is in view)"
+        ],
+        "checks": [
+          {
+            "pass": true,
+            "what": "waterfall1 reveals"
+          },
+          {
+            "pass": true,
+            "what": "the edit at (-653, 108, -114): dug (state 1 \u2192 0): ok; the block history 0 \u2192 1",
+            "detail": {
+              "voxel": {
+                "x": -653,
+                "y": 108,
+                "z": -114
+              },
+              "before": {
+                "active": 5,
+                "state": 1,
+                "history": {
+                  "size": 0,
+                  "redo": 0
+                }
+              },
+              "target": 0,
+              "outcome": "ok",
+              "editMs": 6,
+              "after": {
+                "state": 0,
+                "history": {
+                  "size": 1,
+                  "redo": 0
+                },
+                "active": 1
+              },
+              "afterFrameAtSecondsSinceLift": 2.84,
+              "dropAtMsAfterEdit": 10,
+              "zeroAtMsAfterEdit": null,
+              "traceChanges": [
+                [
+                  2,
+                  5
+                ],
+                [
+                  10,
+                  4
+                ],
+                [
+                  3073,
+                  3
+                ],
+                [
+                  4823,
+                  5
+                ],
+                [
+                  4827,
+                  4
+                ],
+                [
+                  4834,
+                  3
+                ],
+                [
+                  4837,
+                  2
+                ],
+                [
+                  9326,
+                  1
+                ],
+                [
+                  15001,
+                  1
+                ]
+              ],
+              "secondsSinceLiftAtEnd": 17.18,
+              "naturalSequence": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.18,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall1-0s.png"
+                },
+                {
+                  "t": 2,
+                  "takenAtS": 2.19,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall1-2s.png"
+                },
+                {
+                  "t": 5,
+                  "takenAtS": 5.18,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall1-5s.png"
+                },
+                {
+                  "t": 12,
+                  "takenAtS": 12.21,
+                  "lateS": 0.01,
+                  "revealActive": 2,
+                  "file": "waterfall1-12s.png"
+                }
+              ]
+            }
+          },
+          {
+            "pass": true,
+            "what": "the fall was revealing at the edit (revealActive 5, 2 s after the lift); after the edit revealActive fell below it at +10 ms and reached not 0 within 15 s (last 1) (changes [[2,5],[10,4],[3073,3],[4823,5],[4827,4],[4834,3],[4837,2],[9326,1],[15001,1]]); the frame after it matches the complete fall of the natural 12 s frame (the natural reveal takes about 13.25 s)",
+            "detail": {
+              "voxel": {
+                "x": -653,
+                "y": 108,
+                "z": -114
+              },
+              "before": {
+                "active": 5,
+                "state": 1,
+                "history": {
+                  "size": 0,
+                  "redo": 0
+                }
+              },
+              "target": 0,
+              "outcome": "ok",
+              "editMs": 6,
+              "after": {
+                "state": 0,
+                "history": {
+                  "size": 1,
+                  "redo": 0
+                },
+                "active": 1
+              },
+              "afterFrameAtSecondsSinceLift": 2.84,
+              "dropAtMsAfterEdit": 10,
+              "zeroAtMsAfterEdit": null,
+              "traceChanges": [
+                [
+                  2,
+                  5
+                ],
+                [
+                  10,
+                  4
+                ],
+                [
+                  3073,
+                  3
+                ],
+                [
+                  4823,
+                  5
+                ],
+                [
+                  4827,
+                  4
+                ],
+                [
+                  4834,
+                  3
+                ],
+                [
+                  4837,
+                  2
+                ],
+                [
+                  9326,
+                  1
+                ],
+                [
+                  15001,
+                  1
+                ]
+              ],
+              "secondsSinceLiftAtEnd": 17.18,
+              "naturalSequence": [
+                {
+                  "t": 0,
+                  "takenAtS": 0.18,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall1-0s.png"
+                },
+                {
+                  "t": 2,
+                  "takenAtS": 2.19,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall1-2s.png"
+                },
+                {
+                  "t": 5,
+                  "takenAtS": 5.18,
+                  "lateS": 0,
+                  "revealActive": 5,
+                  "file": "waterfall1-5s.png"
+                },
+                {
+                  "t": 12,
+                  "takenAtS": 12.21,
+                  "lateS": 0.01,
+                  "revealActive": 2,
+                  "file": "waterfall1-12s.png"
+                }
+              ]
+            }
+          }
+        ],
+        "pass": true,
+        "edit": {
+          "voxel": {
+            "x": -653,
+            "y": 108,
+            "z": -114
+          },
+          "before": {
+            "active": 5,
+            "state": 1,
+            "history": {
+              "size": 0,
+              "redo": 0
+            }
+          },
+          "target": 0,
+          "outcome": "ok",
+          "editMs": 6,
+          "after": {
+            "state": 0,
+            "history": {
+              "size": 1,
+              "redo": 0
+            },
+            "active": 1
+          },
+          "afterFrameAtSecondsSinceLift": 2.84,
+          "dropAtMsAfterEdit": 10,
+          "zeroAtMsAfterEdit": null,
+          "traceChanges": [
+            [
+              2,
+              5
+            ],
+            [
+              10,
+              4
+            ],
+            [
+              3073,
+              3
+            ],
+            [
+              4823,
+              5
+            ],
+            [
+              4827,
+              4
+            ],
+            [
+              4834,
+              3
+            ],
+            [
+              4837,
+              2
+            ],
+            [
+              9326,
+              1
+            ],
+            [
+              15001,
+              1
+            ]
+          ],
+          "secondsSinceLiftAtEnd": 17.18,
+          "naturalSequence": [
+            {
+              "t": 0,
+              "takenAtS": 0.18,
+              "lateS": 0,
+              "revealActive": 5,
+              "file": "waterfall1-0s.png"
+            },
+            {
+              "t": 2,
+              "takenAtS": 2.19,
+              "lateS": 0,
+              "revealActive": 5,
+              "file": "waterfall1-2s.png"
+            },
+            {
+              "t": 5,
+              "takenAtS": 5.18,
+              "lateS": 0,
+              "revealActive": 5,
+              "file": "waterfall1-5s.png"
+            },
+            {
+              "t": 12,
+              "takenAtS": 12.21,
+              "lateS": 0.01,
+              "revealActive": 2,
+              "file": "waterfall1-12s.png"
+            }
+          ]
+        },
+        "vsSequence": {
+          "afterVs12s": 0.0007,
+          "afterVsBeforeEdit": 0.0082,
+          "afterVs0s": 0.9723,
+          "natural0sVs12s": 0.972
+        },
+        "wallMs": 23843,
+        "pageErrorsDuring": 0,
+        "consoleErrorsDuring": 0
+      },
+      {
+        "step": 5,
+        "name": "the Simulation distance row (uiSmoke's revealSettingsChecks on production): on the start screen it offers 2 \u2026 the stored RD; at SIM_LIVE_POSE (RD 8) 2 \u2026 8; sim 2 keeps the reveals idle 4 s, 8 picked starts one with no reload (live); RD 6 rebuilds the row to 2 \u2026 6 (the stored 8 kept), RD 8 again restores 8",
+        "notes": [],
+        "checks": [
+          {
+            "pass": true,
+            "what": "Settings opens over the start screen"
+          },
+          {
+            "pass": true,
+            "what": "on the start screen the \"Simulation distance\" row offers 2 \u2026 12 (the stored RD 12), \"Default (6)\" first, value 6",
+            "detail": {
+              "label": "Simulation distance",
+              "shown": true,
+              "values": [
+                "6",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8",
+                "9",
+                "10",
+                "11",
+                "12"
+              ],
+              "labels": [
+                "Default (6)",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8",
+                "9",
+                "10",
+                "11",
+                "12"
+              ],
+              "value": "6",
+              "text": "Default (6)",
+              "storedSim": null,
+              "storedRd": 12
+            }
+          },
+          {
+            "pass": true,
+            "what": "the start screen's 2 is stored"
+          },
+          {
+            "pass": true,
+            "what": "Esc closes the Settings over the start screen"
+          },
+          {
+            "pass": true,
+            "what": "the live check's place reveals"
+          },
+          {
+            "pass": true,
+            "what": "the stream settled at RD 8"
+          },
+          {
+            "pass": true,
+            "what": "G: at RD 8 the row offers 2 \u2026 8 and reads the stored 2",
+            "detail": {
+              "label": "Simulation distance",
+              "shown": true,
+              "values": [
+                "6",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8"
+              ],
+              "labels": [
+                "Default (6)",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8"
+              ],
+              "value": "2",
+              "text": "2",
+              "storedSim": 2,
+              "storedRd": 12
+            }
+          },
+          {
+            "pass": true,
+            "what": "Esc closes the Settings"
+          },
+          {
+            "pass": true,
+            "what": "at sim 2 no reveal starts in 4 s (revealActive() at most 0)",
+            "detail": 0
+          },
+          {
+            "pass": true,
+            "what": "the row's 8 is stored"
+          },
+          {
+            "pass": true,
+            "what": "sim 2 \u2192 8 is live: a reveal starts 1 ms after, with no reload",
+            "detail": 1
+          },
+          {
+            "pass": true,
+            "what": "RD 8 \u2192 6 rebuilds the row to 2 \u2026 6 (value 6, \"Default (6)\"), the stored 8 kept",
+            "detail": {
+              "label": "Simulation distance",
+              "shown": true,
+              "values": [
+                "6",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6"
+              ],
+              "labels": [
+                "Default (6)",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6"
+              ],
+              "value": "6",
+              "text": "Default (6)",
+              "storedSim": 8,
+              "storedRd": 6
+            }
+          },
+          {
+            "pass": true,
+            "what": "RD back to 8 offers 2 \u2026 8 again and restores 8 (value 8)",
+            "detail": {
+              "label": "Simulation distance",
+              "shown": true,
+              "values": [
+                "6",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8"
+              ],
+              "labels": [
+                "Default (6)",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8"
+              ],
+              "value": "8",
+              "text": "8",
+              "storedSim": 8,
+              "storedRd": 8
+            }
+          }
+        ],
+        "pass": true,
+        "storedBefore": "{\"rd\":12,\"nightVision\":false,\"water\":\"fancy\"}",
+        "startRow": {
+          "label": "Simulation distance",
+          "shown": true,
+          "values": [
+            "6",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "10",
+            "11",
+            "12"
+          ],
+          "labels": [
+            "Default (6)",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "10",
+            "11",
+            "12"
+          ],
+          "value": "6",
+          "text": "Default (6)",
+          "storedSim": null,
+          "storedRd": 12
+        },
+        "liveQuery": "?at=-540,-24&y=208.5&yaw=307.7&pitch=-42.9&rd=8&wiTest=1#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+        "atLow": {
+          "label": "Simulation distance",
+          "shown": true,
+          "values": [
+            "6",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
+          ],
+          "labels": [
+            "Default (6)",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
+          ],
+          "value": "2",
+          "text": "2",
+          "storedSim": 2,
+          "storedRd": 12
+        },
+        "shotRow": "test/metrics/.out/task40/production/sim-row-rd8.png",
+        "shotLive": "test/metrics/.out/task40/production/sim-row-live-reveal.png",
+        "lower": {
+          "label": "Simulation distance",
+          "shown": true,
+          "values": [
+            "6",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6"
+          ],
+          "labels": [
+            "Default (6)",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6"
+          ],
+          "value": "6",
+          "text": "Default (6)",
+          "storedSim": 8,
+          "storedRd": 6
+        },
+        "back": {
+          "label": "Simulation distance",
+          "shown": true,
+          "values": [
+            "6",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
+          ],
+          "labels": [
+            "Default (6)",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
+          ],
+          "value": "8",
+          "text": "8",
+          "storedSim": 8,
+          "storedRd": 8
+        },
+        "storedAfterRestore": "{\"rd\":12,\"nightVision\":false,\"water\":\"fancy\"}",
+        "wallMs": 11481,
+        "pageErrorsDuring": 0,
+        "consoleErrorsDuring": 0
+      },
+      {
+        "step": 6,
+        "name": "?selftest=1 on production: 68/68 and \"IndexedDB contract: 10/10 passed\" (the profile's wi10 untouched)",
+        "notes": [],
+        "checks": [
+          {
+            "pass": true,
+            "what": "\u2713 all 68 goldens match (13.9 s) (test/goldens.json holds 68; 68 \u2713 rows, 68 of them the repo's keys)",
+            "detail": "\u2713 all 68 goldens match (13.9 s)"
+          },
+          {
+            "pass": true,
+            "what": "IndexedDB contract: 10/10 passed",
+            "detail": {
+              "kv": "IndexedDB contract: 10/10 passed",
+              "kvFailures": []
+            }
+          },
+          {
+            "pass": true,
+            "what": "the selftest database wi10-selftest is deleted after the run",
+            "detail": [
+              "wi10@2"
+            ]
+          },
+          {
+            "pass": true,
+            "what": "the profile's wi10 is the same before and after the selftest (counts {\"diffs\":0,\"history\":0,\"historySteps\":0,\"meta\":0,\"state\":1,\"worlds\":1})",
+            "detail": {
+              "before": {
+                "diffs": 0,
+                "history": 0,
+                "historySteps": 0,
+                "meta": 0,
+                "state": 1,
+                "worlds": 1
+              },
+              "after": {
+                "diffs": 0,
+                "history": 0,
+                "historySteps": 0,
+                "meta": 0,
+                "state": 1,
+                "worlds": 1
+              }
+            }
+          }
+        ],
+        "pass": true,
+        "summaryMs": 13848,
+        "summary": "\u2713 all 68 goldens match (13.9 s)",
+        "keyCount": 68,
+        "repoGoldenCount": 68,
+        "equalCount": 68,
+        "matchesRepoGoldens": 68,
+        "mismatches": [],
+        "kv": "IndexedDB contract: 10/10 passed",
+        "kvFailures": [],
+        "kvMs": 53,
+        "databasesAfter": [
+          "wi10@2"
+        ],
+        "wallMsTotal": 14438,
+        "shot": "test/metrics/.out/task40/production/selftest.png",
+        "wallMs": 15862,
+        "pageErrorsDuring": 0,
+        "consoleErrorsDuring": 0
+      },
+      {
+        "step": 7,
+        "name": "page and console errors",
+        "notes": [],
+        "checks": [
+          {
+            "pass": true,
+            "what": "no page error (0)",
+            "detail": []
+          },
+          {
+            "pass": true,
+            "what": "no console error (0; 1 benign logs ignored and listed)",
+            "detail": []
+          }
+        ],
+        "pass": true,
+        "pageErrors": 0,
+        "consoleErrors": 0,
+        "ignored": 1,
+        "wallMs": 0,
+        "pageErrorsDuring": 0,
+        "consoleErrorsDuring": 0
+      }
+    ],
+    "notes": [
+      "The sequences' 0 s frames are taken on the first frames after `__wiWorld.revealed` (0.16-0.30 s after it), while the loading screen still fades out over the world (production links, no ?shot=1): they show the loading backdrop over the world, so the first-vs-last canvas difference is large by the fade; the 2 s frames show each fall advancing (reviewed by eye).",
+      "approach1 opens with revealActive() 6 (rulings R38 M6: other spring columns within the default simulation distance of the eye); they end 43.5 s after the open; the flight starts after that.",
+      "At the edit, revealActive() fell from 5 to 4 within 10 ms (waterfall1's set done); the count did not reach 0 within 15 s because other springs in waterfall1's view keep revealing (the natural sequence reads 5 at 5 s and 2 at 12 s). The frame 0.5 s after the edit (2.84 s after the lift) shows waterfall1's fall complete to its foot: it differs from the natural 12 s frame in 0.07 % of the canvas."
+    ],
+    "shots": [
+      "test/metrics/.out/task40/production/approach1-before-flight.png",
+      "test/metrics/.out/task40/production/approach1-fall-complete.png",
+      "test/metrics/.out/task40/production/approach1-fall-starting-4s.png",
+      "test/metrics/.out/task40/production/approach1.png",
+      "test/metrics/.out/task40/production/coast-fancy1-fancy.png",
+      "test/metrics/.out/task40/production/coast-fancy1-fast.png",
+      "test/metrics/.out/task40/production/coast-fancy2-fancy.png",
+      "test/metrics/.out/task40/production/coast-fancy2-fast.png",
+      "test/metrics/.out/task40/production/edit-waterfall1-0.5s-after-edit.png",
+      "test/metrics/.out/task40/production/edit-waterfall1-after-trace.png",
+      "test/metrics/.out/task40/production/edit-waterfall1-before-edit-2s.png",
+      "test/metrics/.out/task40/production/flooded-ceiling-fancy.png",
+      "test/metrics/.out/task40/production/flooded-ceiling-fast.png",
+      "test/metrics/.out/task40/production/flooded-ceiling2-fancy.png",
+      "test/metrics/.out/task40/production/flooded-ceiling2-fast.png",
+      "test/metrics/.out/task40/production/island-fall-0s.png",
+      "test/metrics/.out/task40/production/island-fall-12s.png",
+      "test/metrics/.out/task40/production/island-fall-2s.png",
+      "test/metrics/.out/task40/production/island-fall-5s.png",
+      "test/metrics/.out/task40/production/lava-fall-0s.png",
+      "test/metrics/.out/task40/production/lava-fall-15s.png",
+      "test/metrics/.out/task40/production/lava-fall-40s.png",
+      "test/metrics/.out/task40/production/lava-fall-70s.png",
+      "test/metrics/.out/task40/production/opened-world-12s.png",
+      "test/metrics/.out/task40/production/opened-world-at-lift.png",
+      "test/metrics/.out/task40/production/opened-world-settled.png",
+      "test/metrics/.out/task40/production/river-mouth.png",
+      "test/metrics/.out/task40/production/selftest.png",
+      "test/metrics/.out/task40/production/sim-row-live-reveal.png",
+      "test/metrics/.out/task40/production/sim-row-rd8.png",
+      "test/metrics/.out/task40/production/sloped-ramp.png",
+      "test/metrics/.out/task40/production/spring-notch-0s.png",
+      "test/metrics/.out/task40/production/spring-notch-2s.png",
+      "test/metrics/.out/task40/production/spring-notch-fancy.png",
+      "test/metrics/.out/task40/production/spring-notch-fast.png",
+      "test/metrics/.out/task40/production/step0-beside-waterfall1-f267c5f.png",
+      "test/metrics/.out/task40/production/waterfall1-0s.png",
+      "test/metrics/.out/task40/production/waterfall1-12s.png",
+      "test/metrics/.out/task40/production/waterfall1-2s.png",
+      "test/metrics/.out/task40/production/waterfall1-5s.png",
+      "test/metrics/.out/task40/production/waterfall2-0s.png",
+      "test/metrics/.out/task40/production/waterfall2-12s.png",
+      "test/metrics/.out/task40/production/waterfall2-2s.png",
+      "test/metrics/.out/task40/production/waterfall2-5s.png",
+      "test/metrics/.out/task40/production/waterfall3-0s.png",
+      "test/metrics/.out/task40/production/waterfall3-12s.png",
+      "test/metrics/.out/task40/production/waterfall3-2s.png",
+      "test/metrics/.out/task40/production/waterfall3-5s.png"
+    ],
+    "pageErrors": 0,
+    "consoleErrors": 0,
+    "ignoredLogs": [
+      {
+        "step": "0-pre-checks (read-only: PRIME on-demand, eDP-1 primary at 240 Hz (Mutter), the session unlocked, load < 1.5, AC online, the hottest thermal zone) and the bundle compare against a local build of main",
+        "source": "log.network",
+        "text": "Failed to load resource: the server responded with a status of 404 ()",
+        "url": "https://world-imaginer-voxel.vercel.app/favicon.ico",
+        "why": "index.html declares no icon, so Chrome asks for /favicon.ico and the host answers 404 (the same ignore as test/tools/cdp.ts ignoredLog and SP5b/SP5c's checks)"
+      }
+    ],
+    "dialogs": [
+      {
+        "step": "1-Step 0's world opened on SP7b: Play opens it at its saved pose beside waterfall1 with the fall complete at the lift (\u00a75.3's open disc), no replay; with &wiTest=1, revealActive() 0 once the loading screen is removed and on every frame for 4 s",
+        "type": "beforeunload",
+        "message": "",
+        "url": "https://world-imaginer-voxel.vercel.app/?world=d3f45f3d-045c-4597-84a2-51c9a556e6a0"
+      },
+      {
+        "step": "4-an edit beside waterfall1's revealing fall (a fresh page of its link: the fall plays from the lift, about 13 s): about 2 s after the lift one voxel of the spring's own column 3 above the spring (-653, 108, -114) is edited (dug if solid, stone if air) through the page's edit path; the fall completes at once (\u00a75.5: its linked set done, the listed quads written at most 512 a frame)",
+        "type": "beforeunload",
+        "message": "",
+        "url": "https://world-imaginer-voxel.vercel.app/?at=-524,-60&y=150.5&yaw=291.7&pitch=-28.3&rd=12&wiTest=1#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0"
+      },
+      {
+        "step": "6-?selftest=1 on production: 68/68 and \"IndexedDB contract: 10/10 passed\" (the profile's wi10 untouched)",
+        "type": "beforeunload",
+        "message": "",
+        "url": "https://world-imaginer-voxel.vercel.app/?at=-540,-24&y=208.5&yaw=307.7&pitch=-42.9&rd=8&wiTest=1#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0"
+      }
+    ],
+    "browserClose": "exited after Browser.close (code 0, signal null)",
+    "settingsRestored": {
+      "before": "{\"rd\":12}",
+      "end": "{\"rd\":12}"
+    },
+    "controllerNotes": [
+      "Shots are kept out of git (as SP7a's production shots): the paths point at the git-ignored test/metrics/.out/task40/production/ on the controller's machine (rulings R48).",
+      "Step 2's pre-check accepted load 1.39 against a 1.5 threshold; spec \u00a713.4 (:625) says load <= 1.0. No timed cell is read in the production check, so no verdict changes (R48).",
+      "The fall sequences' 0 s frames are taken during the loading screen's fade (production links have no ?shot=1); the 2 s frames show each fall advancing (R48).",
+      "approach1's shots are context only (waterfall1's fall is not clearly in frame); the 6-chunk start rests on the revealActive samples: 0 at 6.71 chunks, the first reveal at 5.83 chunks, reveal.ts:815's sim + 0.5 disc (R48)."
+    ]
+  },
+  "firefox": {
+    "status": "selftest and bench done by the user 2026-12-04 (Firefox 161.0, Iris Xe, RegionMesh, eDP-1 240 Hz; EC healthy at 14:09 after a Windows boot); the links pending the user's check (Task 41)",
+    "links": {
+      "urls": [
+        "https://world-imaginer-voxel.vercel.app/?at=-632,-100&y=99.5&yaw=301.4&pitch=-9.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+        "https://world-imaginer-voxel.vercel.app/?at=-511,-115&y=115&yaw=90.0&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+        "https://world-imaginer-voxel.vercel.app/?at=-492,-133&y=164.5&yaw=180.0&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+        "https://world-imaginer-voxel.vercel.app/?at=-315,60&y=165.5&yaw=180.0&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJmbG9hdGluZ19pc2xhbmRzIiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+        "https://world-imaginer-voxel.vercel.app/?at=-1405,1447&y=-42.5&yaw=347.7&pitch=-9.6&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+        "https://world-imaginer-voxel.vercel.app/?at=-524,-60&y=150.5&yaw=291.7&pitch=-28.3&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+        "https://world-imaginer-voxel.vercel.app/?at=432,13&y=72.7&yaw=90.0&pitch=-65.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+        "https://world-imaginer-voxel.vercel.app/?at=209,-77&y=65.6&yaw=290.0&pitch=-20.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+        "https://world-imaginer-voxel.vercel.app/?at=189,-151&y=24.6&yaw=184.8&pitch=-6.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+        "https://world-imaginer-voxel.vercel.app/?at=189,-147&y=25.4&yaw=194.4&pitch=-35.4&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+        "https://world-imaginer-voxel.vercel.app/?at=-370,296&y=128.5&yaw=93.6&pitch=-20.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+        "https://world-imaginer-voxel.vercel.app/?at=79,472&y=84&yaw=0.0&pitch=-45.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+        "https://world-imaginer-voxel.vercel.app/?at=424,18&y=67.5&yaw=187.1&pitch=-44.1&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+        "https://world-imaginer-voxel.vercel.app/?selftest=1"
+      ],
+      "result": "pending the user's check (Task 41)"
+    },
+    "bench": {
+      "url": "https://world-imaginer-voxel.vercel.app/?bench=medium",
+      "saveAs": "docs/superpowers/specs/assets/sp7b/bench-iris-firefox.json (the user's download \"bench-firefox(N).json\" from ~/Descargas, compared byte for byte with cmp)",
+      "withLR": true,
+      "file": "docs/superpowers/specs/assets/sp7b/bench-iris-firefox.json",
+      "download": "~/Descargas/bench-firefox(12).json, saved 14:25",
+      "cmp": "identical",
+      "sha256": "83343034fd19cc191d683df24eddcd6e794dc22e794011cbe4dfdf1c5e60312b",
+      "header": "Firefox 161.0 (X11 UA, Wayland), bench=medium, seed 42, profile default, RD 12, 6 workers, mesh renderer, no multi-draw, no timer query, 1760x990 at DPR 1.09, displayIntervalMs 4; field for field as the OS cell os-f267c5f/bench-iris-firefox.json",
+      "g1Checks": "all pass: partialColumnFrames and mixedColumnFrames 0 in stream, live, edit frames and every leg L0-L14, LW, LR; failed and storeFull 0; timedOut [] in all 8 blocks; stoppedBy null (paste, caves); teleportError null (live, water, reveal)",
+      "LR": "recorded, not gated (spec :628, :763; g1.metric.ts gates only the Chrome RegionBatch file): ran whole (timedOut [], teleportError null, refillMs 7,236 of 20,000; LR partial/mixed 0, over33 0, max 20 ms). At Chrome's bounds for information: revealP95 8 (<= 16.7), revealOver33 0, revealMainP95 1.82 (<= 6), revealGpuMB 148.58 (<= 150, 1.42 to spare; Firefox's estimate runs 1.22-1.31x Chrome's on RegionMesh); Chrome Iris 4.165 / 0 / 2.94 / 121.93. revealWritesPerFrame max 89, revealRemeshes 14, revealMainKB 177.12 identical to Chrome; revealUploadKB 4.52 = 2x Chrome (32-bit vs 16-bit indices, same 193 quads)",
+      "vsOsCell": "recorded, not gated: frames over 33 ms 10 against 5 (SP7a's cell 9): L0 64/180 (the OS pair 54/184), L3 36 (main 3.94; stream over33 1 vs 0), L8 36 and 172 (live over33 2 vs 0; the 36 follows the live block's main max 23.22 vs 19.24), L14 34/168/50 (the OS cell's X-ray toggle and map-open frames 36/172/46) and 40 (the same 25.6 MB grow the OS cell had at 30.8 ms main / 32 ms, here 33.1 / 40), LW 158 (arrival window); R12's idle-main signature on L0 180, L8 172, L14 168, LW 158 besides R12a's first hover frame; largest frame 180 (184); editVisibleP95 33.7 (32.2; SP7a 36.8); water arriveMs 7,017 (6,766; SP7a 7,775); stream gpuMB 184.1 (188.0); dropped 3 (23), editDropped 4 (26); refill times 1.1-6.5% longer; waterTierToggleMaxMs 8 (4). Single run, no repeat (Firefox is recorded only)",
+      "readBy": "two independent analysts and an adversarial verifier (workflow wf_7b9095fa-dc8), figures recomputed from the JSON"
+    },
+    "selftest": {
+      "by": "the user",
+      "result": "68/68 goldens match (expected == actual for all 68 keys, the user's pasted copy), IndexedDB contract 10/10 passed",
+      "pass": true
+    }
+  },
+  "script": "test/metrics/.out/task40/prodcheck.mjs (git-ignored; Node, no npm dependency; PC_MODE=step0 for Step 0; a copy of SP7a Task 57's infrastructure with SP7b's steps), assemble.mjs for this file; cpucheck.sh for the EC checks; shots in docs/superpowers/specs/assets/sp7b/production/"
+}
