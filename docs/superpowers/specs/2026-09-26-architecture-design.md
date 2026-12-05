@@ -1213,7 +1213,7 @@ MeshPhysicalMaterial transmission and Reflector are never used.
 
 **Ticks.** 20 TPS; water acts every 5 ticks, lava every 30.
 
-**Scheduled ticks** sit in a heap keyed by `(dueTick, packedPos)` and are deduplicated with a Map.
+**Scheduled ticks** sit in a heap keyed by `(dueTick, cz, cx, column-local voxel index)`, a total order, so ties between columns are deterministic, and are deduplicated with a Map.
 
 **Rules** (`fluidRules.ts`, shared with settle):
 - permanent and finite water (the user's classes, derived from the generator at first touch; a flooded cave is sea-connected when a search through cave water inside its column's 3 × 3 reaches the sea or a river);

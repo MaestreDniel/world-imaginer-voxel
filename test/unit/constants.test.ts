@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   CARVER_CACHE_PATHS, CARVER_WINDOW_R, CAVE_BIOME, CAVE_BIOME_COLORS, CAVE_BIOME_NAMES, CAVE_FILM_KIND, CAVE_KIND, caveBiomeOf, caveKindOf,
-  GENERATOR_VERSION,
+  GENERATOR_VERSION, SIM_CATCHUP_TICKS, SIM_MAX_UPDATES, SIM_POST_MS, SIM_REMESH_MS, SIM_TPS,
 } from '../../src/core/constants';
 import { CARVER_MAXIMA, carverReachOf, carverWindowROf } from '../harness/carverParams';
 
@@ -54,4 +54,14 @@ test('CARVER_WINDOW_R is 11, recomputed from the carver leaves\' static maxima (
 
 test('CARVER_CACHE_PATHS is 1024: the carver path cache\'s capacity per worker (SP6a spec §2.5)', () => {
   expect(CARVER_CACHE_PATHS).toBe(1024);
+});
+
+test('the sim\'s constants (SP7c §4.2, §4.4, §5.1, §5.3)', () => {
+  // The update cap's start value (M:1231), lowered only by measurement (§4.2); posts and remeshes at most 10 Hz (§5.1,
+  // §5.3); at most two catch-up ticks per wake (§4.4); a tick every 50 ms at 20 TPS.
+  expect(SIM_MAX_UPDATES).toBe(8192);
+  expect(SIM_POST_MS).toBe(100);
+  expect(SIM_REMESH_MS).toBe(100);
+  expect(SIM_CATCHUP_TICKS).toBe(2);
+  expect(1000 / SIM_TPS).toBe(50);
 });

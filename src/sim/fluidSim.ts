@@ -1,6 +1,6 @@
 /**
- * The water sim's per-voxel stepper (SP7c spec §3, §3.2, §3.3; D3, D5, D19), owned by the sim worker; Task 19 adds the
- * tick engine below it. All rules run on water only (§3.7: lava is never scheduled or written, D11).
+ * The water sim's per-voxel stepper (SP7c spec §3, §3.2, §3.3; D3, D5, D19) and the tick engine that drives it (§4.1-
+ * §4.3, D21), owned by the sim worker. All rules run on water only (§3.7: lava is never scheduled or written, D11).
  * - **A voxel's class** (§2.2, Spec correction 8) reads its fluid byte, never its DiffStore entry (`voxelClass`): bit 7
  *   set → finite; else the fluid byte equal to the generated fluid byte → classified (`classOf`, §2.3); else
  *   permanent. So an edit that keeps a voxel's water keeps its class: a waterlogging block placed in an untouched lake
@@ -96,9 +96,21 @@
  *   own column's 3 × 3) is at most the distance read over p's opening columns, as every opening column whose window
  *   holds the receiver lies in the receiver's column's 3 × 3, so it is below d. (4) is a whole number bounded below
  *   and never rises in this phase, so no sequence of transfers repeats, and the water stops.
- * Task 20 caches the derivation across ticks (§3.3).
+ * - **The engine** (`createFluidSim`, §4.1-§4.3, D21): a binary heap of pending voxel ticks keyed **(dueTick, cz, cx,
+ *   column-local index (y + 64)·256 + lz·16 + lx)**, a total order, so ties between columns are deterministic and the
+ *   tick log is the same on every run; a Map keyed `colKey(cx, cz)·98,304 + index` (applyEdits' form, below 2^53)
+ *   deduplicates it, scheduling a pending voxel keeping the earlier dueTick. A tick: `simTick` += 1; the per-tick map
+ *   of before-values cleared and the stepper begun over the tick's start view; due entries (dueTick ≤ `simTick`) popped
+ *   in key order and stepped while fewer than the cap (`maxUpdates`, a count: the result depends on tick counts only);
+ *   then every due entry left is **deferred**, popped and re-pushed at `simTick` + 1 in key order, so a save and reload
+ *   keeps the order (§4.2, D27). The stepper schedules at `REVEAL_TICKS_WATER`, the next water step.
+ * - **Start-of-tick reads** (§4.3): the stepper writes through a wrapper that records a voxel's value before its first
+ *   write in the tick, then writes and logs; the tick's `StartView` (the derivation's and the drain map's) answers that
+ *   before-value, else the current value. So a front advances one block per water step whatever the pop order, and
+ *   the drain map does not depend on which voxels pop; finite transfers read the current values (`w.value`).
+ * Task 20 caches the derivation across ticks (§3.3) and adds parking (§4.2, §7), the store-full deferral and the loop.
  */
-import { HEIGHT, MIN_Y } from '../core/constants';
+import { HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_MAX_UPDATES } from '../core/constants';
 import { colKey } from '../core/coords';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, packFluid, volumeOf } from '../world/blocks/fluid';
 import { capOf, FLUID_VALUE_DRY, isPassable, nearestRoomDirs, shareEighths, type RoomReader } from '../world/blocks/fluidRules';
@@ -131,6 +143,10 @@ const C_FINITE = CLASS_FINITE;
 const C_PERMANENT = CLASS_PERMANENT;
 const C_MISSING = CLASS_MISSING;
 const CAP = capOf(FLUID_WATER);
+const WATER_TICKS = REVEAL_TICKS_WATER;
+const MAX_UPDATES = SIM_MAX_UPDATES;
+/** The column-local voxel indices, 384 · 256: a dedup key is `colKey · INDEX_SPAN + index` (§4.1). */
+const INDEX_SPAN = HEIGHT * 256;
 /** The horizontal sides in `FACES` order (N −z, E +x, S +z, W −x), as `shareEighths` and `nearestRoomDirs` index them. */
 const SIDE_DX = [0, 1, 0, -1] as const;
 const SIDE_DZ = [-1, 0, 1, 0] as const;
@@ -608,4 +624,260 @@ class Step implements Stepper {
  */
 export function createStepper(w: StepWorld, classOf: ClassOf, flow: PermanentFlow, o: StepperOptions = {}): Stepper {
   return new Step(w, classOf, flow, o);
+}
+
+/** One tick's figures (§4.2): `parked` and `storeFullDefers` stay 0 until Task 20. */
+export interface TickReport {
+  /** Popped evaluations (an "update"), at most the cap. */
+  readonly updates: number;
+  /** Due entries the cap left, re-keyed to the next tick. */
+  readonly deferred: number;
+  /** Popped entries parked instead of evaluated (§4.2, §7). */
+  readonly parked: number;
+  /** Due entries deferred because the store lacked room (§4.2 "Store limits"). */
+  readonly storeFullDefers: number;
+  /** Voxels the tick wrote. */
+  readonly changed: number;
+}
+
+/** The tick engine (§4.1-§4.3). */
+export interface FluidSim {
+  /** Schedules (x, y, z) at `simTick` + `delay` (default `REVEAL_TICKS_WATER`); a pending voxel keeps the earlier dueTick. */
+  schedule(x: number, y: number, z: number, delay?: number): void;
+  /** Runs one tick (§4.2). */
+  tick(): TickReport;
+  /** The ticks run so far. */
+  readonly simTick: number;
+  /** The pending entries. */
+  pendingCount(): number;
+  /** The heap top's dueTick, −1 when nothing is pending. */
+  nextDue(): number;
+}
+
+/** A tick write: its tick, the voxel, its value just before the write and the value written (F1's and DT1's log). */
+export type TickLog = (simTick: number, x: number, y: number, z: number, before: number, after: number) => void;
+
+/** The engine behind `FluidSim`. */
+class Engine implements FluidSim {
+  readonly world: StepWorld;
+  readonly stepper: Stepper;
+  readonly cap: number;
+  readonly log: TickLog | null;
+  tickN = 0;
+  /** The heap, slot by slot: dueTick, cz, cx, index and the dedup key, ordered by (dueTick, cz, cx, index). */
+  due = new Float64Array(1024);
+  hcz = new Int32Array(1024);
+  hcx = new Int32Array(1024);
+  hidx = new Int32Array(1024);
+  hkey = new Float64Array(1024);
+  size = 0;
+  /** Dedup key → heap slot. */
+  readonly pos = new Map<number, number>();
+  /** Dedup key → the voxel's value before its first write in this tick (§4.3); read only through `get`. */
+  readonly before = new Map<number, number>();
+  /** The deferral's scratch: the due entries the cap left, in key order (cz, cx, index). */
+  dcz = new Int32Array(256);
+  dcx = new Int32Array(256);
+  didx = new Int32Array(256);
+  readonly start: StartView;
+  readonly scheduleNext: (x: number, y: number, z: number) => void;
+
+  constructor(o: FluidSimOptions) {
+    const w = o.world;
+    this.world = w;
+    this.cap = o.maxUpdates ?? MAX_UPDATES;
+    this.log = o.log ?? null;
+    this.start = {
+      valueAt: (x, y, z) => {
+        if (y < Y_MIN || y >= Y_END) return w.value(x, y, z);
+        const b = this.before.get(KEY(x >> 4, z >> 4) * INDEX_SPAN + (((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15)));
+        return b !== undefined ? b : w.value(x, y, z);
+      },
+    };
+    const wrapped: StepWorld = {
+      published: (cx, cz) => w.published(cx, cz),
+      value: (x, y, z) => w.value(x, y, z),
+      protoFluid: (x, y, z) => w.protoFluid(x, y, z),
+      generated: (x, y, z) => w.generated(x, y, z),
+      entry: (x, y, z) => w.entry(x, y, z),
+      write: (x, y, z, value) => this.write(x, y, z, value),
+    };
+    this.stepper = createStepper(wrapped, o.classOf, o.flow, { drain: o.drain, openWater: o.openWater });
+    this.scheduleNext = (x, y, z) => this.schedule(x, y, z, WATER_TICKS);
+  }
+
+  get simTick(): number { return this.tickN; }
+  pendingCount(): number { return this.size; }
+  nextDue(): number { return this.size > 0 ? this.due[0]! : -1; }
+
+  /** The stepper's write: the before-value kept at the voxel's first write in the tick, then the write and the log. */
+  write(x: number, y: number, z: number, value: number): void {
+    const prev = this.world.value(x, y, z);
+    const key = KEY(x >> 4, z >> 4) * INDEX_SPAN + (((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15));
+    if (this.before.get(key) === undefined) this.before.set(key, prev);
+    this.world.write(x, y, z, value);
+    if (this.log !== null) this.log(this.tickN, x, y, z, prev, value);
+  }
+
+  /** Whether slot a orders before slot b by the full key. */
+  less(a: number, b: number): boolean {
+    const da = this.due[a]!;
+    const db = this.due[b]!;
+    if (da !== db) return da < db;
+    const za = this.hcz[a]!;
+    const zb = this.hcz[b]!;
+    if (za !== zb) return za < zb;
+    const xa = this.hcx[a]!;
+    const xb = this.hcx[b]!;
+    if (xa !== xb) return xa < xb;
+    return this.hidx[a]! < this.hidx[b]!;
+  }
+
+  /** Swaps slots a and b, keeping `pos`. */
+  swap(a: number, b: number): void {
+    const d = this.due[a]!; this.due[a] = this.due[b]!; this.due[b] = d;
+    const z = this.hcz[a]!; this.hcz[a] = this.hcz[b]!; this.hcz[b] = z;
+    const x = this.hcx[a]!; this.hcx[a] = this.hcx[b]!; this.hcx[b] = x;
+    const i = this.hidx[a]!; this.hidx[a] = this.hidx[b]!; this.hidx[b] = i;
+    const k = this.hkey[a]!; this.hkey[a] = this.hkey[b]!; this.hkey[b] = k;
+    this.pos.set(this.hkey[a]!, a);
+    this.pos.set(this.hkey[b]!, b);
+  }
+
+  siftUp(at: number): void {
+    while (at > 0) {
+      const parent = (at - 1) >> 1;
+      if (!this.less(at, parent)) return;
+      this.swap(at, parent);
+      at = parent;
+    }
+  }
+
+  siftDown(at: number): void {
+    for (;;) {
+      const l = 2 * at + 1;
+      if (l >= this.size) return;
+      const r = l + 1;
+      const c = r < this.size && this.less(r, l) ? r : l;
+      if (!this.less(c, at)) return;
+      this.swap(c, at);
+      at = c;
+    }
+  }
+
+  /** Pushes a voxel not pending (its dedup key `key`). */
+  push(dueTick: number, cz: number, cx: number, idx: number, key: number): void {
+    if (this.size === this.due.length) {
+      const n = 2 * this.size;
+      const due = new Float64Array(n); due.set(this.due); this.due = due;
+      const hcz = new Int32Array(n); hcz.set(this.hcz); this.hcz = hcz;
+      const hcx = new Int32Array(n); hcx.set(this.hcx); this.hcx = hcx;
+      const hidx = new Int32Array(n); hidx.set(this.hidx); this.hidx = hidx;
+      const hkey = new Float64Array(n); hkey.set(this.hkey); this.hkey = hkey;
+    }
+    const at = this.size++;
+    this.due[at] = dueTick;
+    this.hcz[at] = cz;
+    this.hcx[at] = cx;
+    this.hidx[at] = idx;
+    this.hkey[at] = key;
+    this.pos.set(key, at);
+    this.siftUp(at);
+  }
+
+  /** Removes the heap top (the caller read its slot 0 first). */
+  popTop(): void {
+    this.pos.delete(this.hkey[0]!);
+    const last = --this.size;
+    if (last === 0) return;
+    this.due[0] = this.due[last]!;
+    this.hcz[0] = this.hcz[last]!;
+    this.hcx[0] = this.hcx[last]!;
+    this.hidx[0] = this.hidx[last]!;
+    this.hkey[0] = this.hkey[last]!;
+    this.pos.set(this.hkey[0]!, 0);
+    this.siftDown(0);
+  }
+
+  schedule(x: number, y: number, z: number, delay: number = WATER_TICKS): void {
+    if (y < Y_MIN || y >= Y_END) return;
+    const cx = x >> 4;
+    const cz = z >> 4;
+    const idx = ((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15);
+    const key = KEY(cx, cz) * INDEX_SPAN + idx;
+    const dueTick = this.tickN + delay;
+    const at = this.pos.get(key);
+    if (at === undefined) {
+      this.push(dueTick, cz, cx, idx, key);
+      return;
+    }
+    if (dueTick < this.due[at]!) {
+      this.due[at] = dueTick;
+      this.siftUp(at);
+    }
+  }
+
+  tick(): TickReport {
+    const t = ++this.tickN;
+    this.before.clear();
+    this.stepper.beginTick(this.start);
+    let updates = 0;
+    while (this.size > 0 && this.due[0]! <= t && updates < this.cap) {
+      const cz = this.hcz[0]!;
+      const cx = this.hcx[0]!;
+      const idx = this.hidx[0]!;
+      this.popTop();
+      this.stepper.step(16 * cx + (idx & 15), (idx >> 8) + Y_MIN, 16 * cz + ((idx >> 4) & 15), this.scheduleNext);
+      updates++;
+    }
+    // The cap reached: every due entry left goes to the next tick, popped in key order and pushed again in it.
+    let deferred = 0;
+    while (this.size > 0 && this.due[0]! <= t) {
+      if (deferred === this.dcz.length) {
+        const n = 2 * deferred;
+        const dcz = new Int32Array(n); dcz.set(this.dcz); this.dcz = dcz;
+        const dcx = new Int32Array(n); dcx.set(this.dcx); this.dcx = dcx;
+        const didx = new Int32Array(n); didx.set(this.didx); this.didx = didx;
+      }
+      this.dcz[deferred] = this.hcz[0]!;
+      this.dcx[deferred] = this.hcx[0]!;
+      this.didx[deferred] = this.hidx[0]!;
+      deferred++;
+      this.popTop();
+    }
+    for (let i = 0; i < deferred; i++) {
+      const cz = this.dcz[i]!;
+      const cx = this.dcx[i]!;
+      const idx = this.didx[i]!;
+      this.push(t + 1, cz, cx, idx, KEY(cx, cz) * INDEX_SPAN + idx);
+    }
+    return { updates, deferred, parked: 0, storeFullDefers: 0, changed: this.before.size };
+  }
+}
+
+/** `createFluidSim`'s options. */
+export interface FluidSimOptions {
+  /** The world the stepper reads and writes. */
+  world: StepWorld;
+  /** The untouched voxels' class (`Permanence.classOf`). */
+  classOf: ClassOf;
+  /** The permanent derivation, reused per tick. */
+  flow: PermanentFlow;
+  /** The per-layer drain maps, begun over each tick's start. */
+  drain: DrainMaps;
+  /** Untouched open water (`Permanence.openWater`), permanent at a glance on the drain map; default nowhere. */
+  openWater?: (x: number, y: number, z: number) => boolean;
+  /** The per-tick update cap; default `SIM_MAX_UPDATES`. */
+  maxUpdates?: number;
+  /** Called after every tick write. */
+  log?: TickLog;
+}
+
+/**
+ * The tick engine over `o.world` (the module comment): a stepper (`createStepper`) over a write-recording wrapper of
+ * it, with `o.classOf`, `o.flow`, `o.drain` and `o.openWater`, whose `beginTick` begins the drain maps' tick over the
+ * tick's start view.
+ */
+export function createFluidSim(o: FluidSimOptions): FluidSim {
+  return new Engine(o);
 }

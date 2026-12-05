@@ -299,6 +299,18 @@ export const SIM_TPS = 20;
 export const REVEAL_TICKS_WATER = 5;
 export const REVEAL_TICKS_LAVA = 30;
 /**
+ * The sim's per-tick update cap (SP7c spec §4.2, D21): a count of popped evaluations, never a time, the rest deferred to
+ * the next tick, so the result depends on tick counts only. 8,192 to start (M:1231); lowered by measurement, SP7c §4.2,
+ * each change a Threshold-log line.
+ */
+export const SIM_MAX_UPDATES = 8192;
+/** The least interval between two unsolicited `ticked` posts of the sim, in ms (SP7c spec §5.1, D23: at most 10 Hz). */
+export const SIM_POST_MS = 100;
+/** The least interval between two sim remeshes of one column, in ms (SP7c spec §5.3, D25: at most 10 Hz per column). */
+export const SIM_REMESH_MS = 100;
+/** The most ticks the sim's loop runs per wake once it fell behind; the backlog past them is dropped (SP7c spec §4.4). */
+export const SIM_CATCHUP_TICKS = 2;
+/**
  * The reveal table's entry and slot (SP7b spec §3.5, D19; `core/revealEntry.ts` packs and reads it): a u32 per
  * spring-flow voxel, bits 0-16 the column voxel index (y + 64)·256 + z·16 + x, bits 17-26 the arrival hop, bits 27-30
  * the spring column's 3 × 3 offset (dx + 1) + 3·(dz + 1), bit 31 left 0 (D31's spill mark). One byte-pool slot

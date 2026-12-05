@@ -5191,6 +5191,11 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(line('Visible value in every SP: ')).toContain('the water seen falling in SP7b, lakes that drain and falls that pull back in SP7c, the water fronts in SP7d, lava and the tools meeting the water in SP7e. The riskiest integrations');
   });
 
+  test('§4.11\'s scheduled ticks (SP7c spec §16 item 7)', () => {
+    expect(line('**Scheduled ticks**')).toBe('**Scheduled ticks** sit in a heap keyed by `(dueTick, cz, cx, column-local voxel index)`, a total order, so ties between columns are deterministic, and are deduplicated with a Map.');
+    expect(text, 'the pre-SP7c heap key').not.toContain('(dueTick, packedPos)');
+  });
+
   test('§4.11\'s rules as built (SP7c spec §16 item 7)', () => {
     const s411 = text.slice(text.indexOf('### 4.11 '), text.indexOf('### 4.12 '));
     expect(s411).toContain('the rules read the generated proto as it still stands');
