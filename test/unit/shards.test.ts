@@ -40,9 +40,10 @@ const HEAVY_A = unitFiles('surfaceFuzz', 'floatingRules', 'fieldSlice', 'relight
   'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings',
   'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth');
 // SP7c (its spec §12.5; the plan's shard rule): its new unit files join heavy-b, Task 5's fluidFinite first, Task 7's
-// permanence, Task 10's simReader.
+// permanence, Task 10's simReader, Task 11's permanentFlow.
 const HEAVY_B = unitFiles('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
-  'surfaceProbe', 'columnStage', 'modifyMode', 'fluidFinite', 'permanence', 'simReader');
+  'surfaceProbe', 'columnStage', 'modifyMode', 'fluidFinite', 'permanence', 'simReader',
+  'permanentFlow');
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
 // SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, all four files here by the measured times.
 const LIVENESS = unitFiles('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aWater',
@@ -57,13 +58,13 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // The 21 heavy files of SP6b Task 31, SP7a Task 55a's five and SP7b's new files (Task 7's fileCost, Task 9's
     // revealSprings, Task 11's revealArrival, Task 12's revealTable, Task 13's refsReveal, Task 14's meshReveal, Task
     // 16's revealManager, Task 26's riverMouth) and SP7c's (Task 5's fluidFinite, Task 7's permanence, Task 10's
-    // simReader) are heavy-a's and heavy-b's.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(37);
+    // simReader, Task 11's permanentFlow) are heavy-a's and heavy-b's.
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(38);
     const named = [...HEAVY_A, ...HEAVY_B, ...LIVENESS];
-    expect(new Set(named).size).toBe(47);
+    expect(new Set(named).size).toBe(48);
     for (const f of unitFiles('densityFast', 'carve')) expect(named).not.toContain(f);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 47);
+    expect(rest).toHaveLength(2 * 48);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });

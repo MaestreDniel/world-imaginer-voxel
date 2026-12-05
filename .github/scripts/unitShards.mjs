@@ -54,7 +54,8 @@ const DIR = 'test/unit';
  * (vitest 217-257 s), so livenessSp7aLava moves to `liveness` too: all four files there.
  *
  * SP7c (its spec §12.5; the plan's shard rule): every new unit test file joins `heavy-b`, never `heavy-a`, `rest` or
- * `liveness`: Task 5's `fluidFinite` first, Task 7's `permanence`, Task 10's `simReader`.
+ * `liveness`: Task 5's `fluidFinite` first, Task 7's `permanence`, Task 10's `simReader`,
+ * Task 11's `permanentFlow`.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -62,7 +63,8 @@ export const SHARDS = {
     'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost',
     'revealSprings', 'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth'),
   'heavy-b': named('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
-    'surfaceProbe', 'columnStage', 'modifyMode', 'fluidFinite', 'permanence', 'simReader'),
+    'surfaceProbe', 'columnStage', 'modifyMode', 'fluidFinite', 'permanence', 'simReader',
+    'permanentFlow'),
   liveness: named('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aWater',
     'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands'),
   rest: null,

@@ -84,9 +84,11 @@ export function staircaseWorld(byte: number): ProtoWorld {
 
 /**
  * A random window 32 × 48 × 32 (y 0 … 47): stone up to a stepped height with random holes, water and lava sources on
- * random air voxels (some in pairs two apart, for the new-source rule), and abyss nibbles on some air voxels.
+ * random air voxels (some in pairs two apart, for the new-source rule), and abyss nibbles on some air voxels. With
+ * `lava: false` (SP7c's water-only windows, the SP7c plan, Task 11) the default window is built and then its lava
+ * voxels are cleared to air without fluid, so every other voxel is the default's.
  */
-export function randomProtoWorld(seed: number): ProtoWorld {
+export function randomProtoWorld(seed: number, o: { lava?: boolean } = {}): ProtoWorld {
   const rng = new Xoshiro128(seed);
   const w = new ProtoWorld(100, -40, 32, 0, 48, () => AIR);
   const heights = new Int32Array(64);
@@ -112,5 +114,6 @@ export function randomProtoWorld(seed: number): ProtoWorld {
     const [x, y, z] = air();
     if (x + 2 < 132 && w.block(x + 2, y, z) === AIR) w.setFluid(x, y, z, WATER_SOURCE).setFluid(x + 2, y, z, WATER_SOURCE);
   }
+  if (o.lava === false) for (let i = 0; i < w.fluids.length; i++) if (w.fluids[i] === LAVA_SOURCE) w.fluids[i] = NO_FLUID;
   return w;
 }
