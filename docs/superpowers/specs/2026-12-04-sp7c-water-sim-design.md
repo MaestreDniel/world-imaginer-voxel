@@ -229,7 +229,7 @@ Each decision names its source: "the user's" with the item above; or **controlle
 src/core/ids.ts                           SubProjectId gains 'SP7e' after 'SP7d'; CURRENT_SP 'SP7c' (§15.1)
 src/core/constants.ts                     SIM_MAX_UPDATES 8192, SIM_POST_MS 100, SIM_REMESH_MS 100, SIM_CATCHUP_TICKS 2 (§4-§5); SIM_TPS, REVEAL_TICKS_WATER kept (:298-300)
 src/world/blocks/fluid.ts                 FLUID_FINITE (bit 7), volumeOf/withVolume, fluidFinite; every accessor masks bit 7 (§2.1-§2.2)
-src/world/blocks/fluidRules.ts            unchanged rules; the finite step (fallShare) and the room search (nearestRoomDirs) beside them (§3.4)
+src/world/blocks/fluidRules.ts            unchanged rules; the share (`shareEighths`) and the room search (`nearestRoomDirs`) beside them; the fall is the stepper's (§3.4)
 src/sim/fluidSim.ts                       the tick engine: heap, dedup, the step per class, the update cap, parking, stats (§4)
 src/sim/permanentFlow.ts                  the permanent derivation: the settle's pairs over the standing permanent sources (§3.3)
 src/sim/drainMap.ts                       the per-layer drain map (§3.4; Point 1 (a))

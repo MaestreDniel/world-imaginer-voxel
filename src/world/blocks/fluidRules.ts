@@ -175,9 +175,11 @@ function searchable(r: PassableReader, type: number, other: number, x: number, y
   return typeOf(byte) !== other && !isSourceOf(byte, type);
 }
 
-/** `nearestDropDirs` over the voxels `searchable(r, type, other, …)`, the drop test `openFor(r, other, …)` below each. */
-function dropDirs(type: number, r: PassableReader, other: number, x: number, y: number, z: number): number {
-  const reach = searchOf(type);
+/**
+ * `nearestDropDirs` over the voxels `searchable(r, type, other, …)` within `reach`, the drop test below each
+ * `openFor(r, other, …)`, or with `room` (SP7c spec §3.4) `RoomReader.room` (`other` NONE then).
+ */
+function dropDirs(type: number, r: PassableReader, other: number, x: number, y: number, z: number, reach: number, room: boolean): number {
   const center = BFS_R * BFS_SIDE + BFS_R;
   bfsDist[center] = 0;
   bfsMask[center] = 0;
@@ -197,12 +199,12 @@ function dropDirs(type: number, r: PassableReader, other: number, x: number, y: 
   for (let d = 1; head < tail; d++) {
     const layerEnd = tail;
     // A drop on layer d: a searched voxel whose voxel below is open for the type (the type's own proto fluid there
-    // included); its mask holds the sides it is reached from at d.
+    // included), or has room (`room`); its mask holds the sides it is reached from at d.
     for (let i = head; i < layerEnd; i++) {
       const c = bfsQueue[i]!;
       const cx = x + (c % BFS_SIDE) - BFS_R;
       const cz = z + ((c / BFS_SIDE) | 0) - BFS_R;
-      if (openFor(r, other, cx, y - 1, cz)) result |= bfsMask[c]!;
+      if (room ? (r as RoomReader).room(cx, y - 1, cz) : openFor(r, other, cx, y - 1, cz)) result |= bfsMask[c]!;
     }
     if (result !== 0 || d === reach) break;
     for (let i = head; i < layerEnd; i++) {
@@ -238,7 +240,7 @@ function dropDirs(type: number, r: PassableReader, other: number, x: number, y: 
  * no source to skip; a caller that must agree with the settle reads the proto through `nearestDropDirsFor`.
  */
 export function nearestDropDirs(type: number, r: PassableReader, x: number, y: number, z: number): number {
-  return dropDirs(type, r, NONE, x, y, z);
+  return dropDirs(type, r, NONE, x, y, z, searchOf(type), false);
 }
 
 /**
@@ -249,7 +251,54 @@ export function nearestDropDirs(type: number, r: PassableReader, x: number, y: n
  * `spreadSides` and SP7c's sim all read this search, never a copy of it.
  */
 export function nearestDropDirsFor(type: number, r: FluidRuleReader, x: number, y: number, z: number): number {
-  return dropDirs(type, r, type === WATER ? LAVA : WATER, x, y, z);
+  return dropDirs(type, r, type === WATER ? LAVA : WATER, x, y, z, searchOf(type), false);
+}
+
+/** `PassableReader` plus §3.4's room (SP7c spec): whether a voxel takes what falls into it. */
+export interface RoomReader extends PassableReader { room(x: number, y: number, z: number): boolean }
+
+/**
+ * SP7c's room search (spec §3.4 step 2): the rules' search with one change. The 4-bit mask (N, E, S, W in `FACES`
+ * order) of the passable sides at minimal breadth-first distance, over passable voxels at y (never through the voxel
+ * itself), to a voxel whose voxel below has room (`r.room`), within `reach` (1 … 4, a side at distance 1); 0 when none
+ * is in reach. So water over a full lake finds no drop where the rules' search would take every side. A RangeError
+ * for `reach` outside 1 … 4 (the scratch's square).
+ */
+export function nearestRoomDirs(r: RoomReader, x: number, y: number, z: number, reach = SEARCH_WATER): number {
+  if (!(reach >= 1 && reach <= BFS_R)) throw new RangeError(`nearestRoomDirs: reach ${reach} outside 1 … ${BFS_R}`);
+  return dropDirs(WATER, r, NONE, x, y, z, reach, true);
+}
+
+// The share's scratch: the four sides' volumes as the share goes.
+const shareHeld = new Int32Array(4);
+/** The share's tie order over `FACES` indices (N 0, E 1, S 2, W 3): W, E, N, S, the spec's −x, +x, −z, +z. */
+const SHARE_ORDER = [3, 1, 0, 2] as const;
+
+/**
+ * SP7c's finite share (spec §3.4 step 2): a giver holding `n` eighths hands out one eighth at a time, each to the
+ * candidate holding the least (`sides`: four volumes in `FACES` order, −1 not a candidate), ties W, E, N, S, while
+ * that candidate holds at most the giver's current volume − `lead`. Writes the eighths given per side into `out`
+ * (`FACES` order) and returns the eighths kept. Volume is conserved, the giver never ends below a receiver, and at
+ * most `n` eighths are handed out; `sides` is not modified.
+ */
+export function shareEighths(n: number, sides: Int32Array, out: Int32Array, lead = 2): number {
+  for (let f = 0; f < 4; f++) {
+    shareHeld[f] = sides[f]!;
+    out[f] = 0;
+  }
+  let kept = n;
+  for (;;) {
+    let best = -1;
+    for (let i = 0; i < 4; i++) {
+      const f = SHARE_ORDER[i]!;
+      const h = shareHeld[f]!;
+      if (h >= 0 && (best < 0 || h < shareHeld[best]!)) best = f;
+    }
+    if (best < 0 || shareHeld[best]! > kept - lead) return kept;
+    shareHeld[best] = shareHeld[best]! + 1;
+    out[best] = out[best]! + 1;
+    kept--;
+  }
 }
 
 /** Writes one offer tuple at tuple index n. */
@@ -291,7 +340,7 @@ export function ruleOffers(type: number, r: FluidRuleReader, x: number, y: numbe
   if (value === FLUID_VALUE_SOURCE || !belowOpen || belowHolds) {
     const next = nextLevel(type, value <= FLUID_VALUE_FALLING ? 0 : value - 1);
     if (next >= 0) {
-      const dirs = dropDirs(type, r, other, x, y, z);
+      const dirs = dropDirs(type, r, other, x, y, z, searchOf(type), false);
       let targets = 0;
       for (let f = 0; f < 4; f++) {
         const sx = x + SIDE_DX[f]!;

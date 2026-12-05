@@ -3,10 +3,13 @@ import {
   CAVE_BIOME, CORNER_DRY, CORNER_FULL, CORNER_SOLID, FLUID_CAP_LAVA, FLUID_CAP_WATER, FLUID_LAST_LEVEL_LAVA, FLUID_LAST_LEVEL_WATER,
   FLUID_SEARCH_LAVA, FLUID_SEARCH_WATER, FLUID_STEP_LAVA, FLUID_STEP_WATER,
 } from '../../src/core/constants';
-import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import {
+  FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, volumeOf, WATER_SOURCE,
+} from '../../src/world/blocks/fluid';
 import {
   capOf, cornerDrop, cornerHeight, FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, lastLevelOf, nearestDropDirs,
-  nearestDropDirsFor, nextLevel, occludesDown, ruleOffers, searchOf, splitV0V2, stepOf, surfaceHeight, type FluidRuleReader, type PassableReader,
+  nearestDropDirsFor, nearestRoomDirs, nextLevel, occludesDown, ruleOffers, searchOf, shareEighths, splitV0V2, stepOf, surfaceHeight,
+  type FluidRuleReader, type PassableReader, type RoomReader,
 } from '../../src/world/blocks/fluidRules';
 import { AIR, GLASS, STONE, TORCH } from '../../src/world/blocks/index';
 import { FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_WEST } from '../../src/world/blocks/kinds';
@@ -391,5 +394,96 @@ describe('fluidRules: ruleOffers, one step of §4.1\'s rules (D22)', () => {
     const lava = new Grid().setFluid(0, 0, 0, LAVA_SOURCE).setFluid(-1, 0, 0, WATER_SOURCE).setOpen(1, -1, 0).setFluid(1, -1, 0, WATER_SOURCE);
     // (1, 0, 0)'s voxel below holds proto water: block for lava, so it is no drop and lava spreads to every open side.
     expect(offers(FLUID_LAVA, lava, 0, 0, 0, FLUID_VALUE_SOURCE, 0).list).toEqual([`0,0,-1,${flowing(2)},1`, `0,0,1,${flowing(2)},1`, `1,0,0,${flowing(2)},1`]);
+  });
+});
+
+describe('fluidRules: the finite share and the room search (SP7c §3.4)', () => {
+  /** `shareEighths(n, sides, out, lead)` as [out in FACES order (N, E, S, W), kept], `sides` checked unmodified. */
+  const share = (n: number, sides: number[], lead?: number): [number[], number] => {
+    const s = Int32Array.from(sides);
+    const out = new Int32Array(4).fill(99);
+    const kept = lead === undefined ? shareEighths(n, s, out) : shareEighths(n, s, out, lead);
+    expect(Array.from(s), 'sides unmodified').toEqual(sides);
+    return [Array.from(out), kept];
+  };
+
+  test('shareEighths(8, [0, 0, 0, 0]) gives W 2, E 2, N 1, S 1 and keeps 2', () => {
+    // Each eighth to the least, ties W, E, N, S, while the receiver holds ≤ giver − 2; "2, 2, 2, 1, kept 1" would leave
+    // the giver below a receiver, against §3.4.
+    expect(share(8, [0, 0, 0, 0])).toEqual([[1, 2, 1, 2], 2]);
+  });
+
+  test('shareEighths: a fuller side, a side that is no candidate, too little to give, a lone candidate, a larger lead', () => {
+    expect(share(5, [3, 0, -1, 0])).toEqual([[0, 1, 0, 2], 2]);
+    expect(share(1, [0, 0, 0, 0])).toEqual([[0, 0, 0, 0], 1]);
+    expect(share(8, [7, 7, 7, 7])).toEqual([[0, 0, 0, 0], 8]);
+    expect(share(3, [0, -1, -1, -1])).toEqual([[1, 0, 0, 0], 2]);
+    expect(share(8, [0, 0, 0, 0], 3), 'lead 3: W 2, E 1, N 1, S 1').toEqual([[1, 1, 1, 2], 3]);
+  });
+
+  test('shareEighths conserves volume and never leaves the giver below a receiver', () => {
+    for (let n = 0; n <= 8; n++) {
+      for (const sides of [[0, 0, 0, 0], [1, 2, 3, 4], [-1, 0, -1, 6], [5, 5, -1, -1], [-1, -1, -1, -1]]) {
+        const [out, kept] = share(n, sides);
+        expect(kept + out.reduce((a, b) => a + b, 0), `${n} ${sides}`).toBe(n);
+        for (let f = 0; f < 4; f++) {
+          if (sides[f]! < 0) expect(out[f], 'no candidate receives nothing').toBe(0);
+          else if (out[f]! > 0) expect(sides[f]! + out[f]!, `${n} ${sides} side ${f}`).toBeLessThanOrEqual(kept);
+        }
+      }
+    }
+  });
+
+  /**
+   * A `Grid` whose `room` is §3.4's for finite water alone: passable and dry, or holding finite water (bit 7) below 8/8.
+   * Proto bytes stand for current values here.
+   */
+  class RoomGrid extends Grid implements RoomReader {
+    room(x: number, y: number, z: number): boolean {
+      if (!this.passable(x, y, z)) return false;
+      const b = this.protoFluid(x, y, z);
+      return fluidType(b) === 0 || (fluidFinite(b) && volumeOf(b) < 8);
+    }
+  }
+  const FULL = WATER_SOURCE | FLUID_FINITE;
+
+  /** A full finite lake at y −1, x and z −5 … 5, under the open layer y 0 (the plane y < −1 stone). */
+  const lake = (): RoomGrid => {
+    const g = new RoomGrid();
+    for (let x = -5; x <= 5; x++) for (let z = -5; z <= 5; z++) g.setOpen(x, -1, z).setFluid(x, -1, z, FULL);
+    return g;
+  };
+
+  test('nearestRoomDirs: a hole 3 east → E only', () => {
+    const g = new RoomGrid().setOpen(3, -1, 0);
+    expect(g.room(3, -1, 0)).toBe(true);
+    expect(nearestRoomDirs(g, 0, 0, 0)).toBe(E);
+    // The rules' search otherwise: the nearest, round a wall, nothing beyond the reach.
+    expect(nearestRoomDirs(new RoomGrid().setOpen(3, -1, 0).setOpen(-2, -1, 0), 0, 0, 0)).toBe(W);
+    expect(nearestRoomDirs(new RoomGrid().setOpen(2, -1, 0).setSolid(1, 0, 0), 0, 0, 0)).toBe(N | S);
+    expect(nearestRoomDirs(new RoomGrid().setOpen(5, -1, 0), 0, 0, 0)).toBe(0);
+    expect(nearestRoomDirs(new RoomGrid().setOpen(3, -1, 0), 0, 0, 0, 2), 'reach 2').toBe(0);
+  });
+
+  test('water below a full lake is not a drop', () => {
+    const g = lake();
+    // Every voxel below the searched layer is passable, so the rules' drop test would take every side at distance 1.
+    expect(nearestDropDirs(FLUID_WATER, g, 0, 0, 0)).toBe(ALL);
+    expect(nearestRoomDirs(g, 0, 0, 0)).toBe(0);
+  });
+
+  test('finite 4/8 below a side is a drop', () => {
+    const g = lake().setFluid(1, -1, 0, packFluid(FLUID_WATER, 4, false, false, true));
+    expect(nearestRoomDirs(g, 0, 0, 0)).toBe(E);
+    // Below the voxel itself does not count: the search starts at its sides.
+    expect(nearestRoomDirs(lake().setFluid(0, -1, 0, packFluid(FLUID_WATER, 4, false, false, true)), 0, 0, 0)).toBe(0);
+  });
+
+  test('nearestRoomDirs: reach 1 … 4, a RangeError beyond', () => {
+    const g = new RoomGrid().setOpen(1, -1, 0);
+    expect(nearestRoomDirs(g, 0, 0, 0, 1)).toBe(E);
+    expect(nearestRoomDirs(g, 0, 0, 0, 4)).toBe(E);
+    expect(() => nearestRoomDirs(g, 0, 0, 0, 5)).toThrow(RangeError);
+    expect(() => nearestRoomDirs(g, 0, 0, 0, 0)).toThrow(RangeError);
   });
 });

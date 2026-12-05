@@ -4,7 +4,7 @@ import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createStepper, voxelClass, type ClassOf } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
-import { FLUID_WATER, fluidFinite, fluidType, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_WATER, fluidFinite, fluidType, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_HOLD } from '../../src/world/blocks/kinds';
 import { staircaseWorld, type ProtoWorld } from '../harness/protoWorld';
@@ -238,7 +238,7 @@ describe('the stepper: permanent flows derive, recede and return (SP7c §3.3, §
     expect(w.value(5, 1, 5)).toBe(AIR << 8);
   });
 
-  test('a spring flow continuing past an untouched lake spill voxel: touched, nothing changes (Spec correction 9)', () => {
+  test('a spring flow continuing past an untouched lake spill voxel: at its first touch the flow does not recede (Spec correction 9)', () => {
     // A staircase corridor at z 0 in rock (row y = 12 − ⌊x/2⌋, air up to y 13) inside C's 5 × 5 for columns 0 and 1:
     // the lake's source at (0, 12, 0), open above, reaches (12, 6, 0) at the cap (X, finite); a spring at (12, 6, 1)
     // flows into X, so X's spring pair carries the flow on to (13, 6, 0) (Y) and down the stairs, where only the
@@ -263,10 +263,15 @@ describe('the stepper: permanent flows derive, recede and return (SP7c §3.3, §
       if (x >= 13 && w.classOf(x, y, z) === CLASS_PERMANENT) permanentPastX++;
     }
     expect(permanentPastX, 'the spring\'s flow past X').toBeGreaterThan(5);
+    // One round, every water voxel touched: the derivation passes through X untouched, so no permanent voxel changes.
+    // (The lake's finite water moves from Task 14 on: its spill down the stairs shares on, §3.4; that is not this test's.)
     const s = stepperOf(w);
-    const r = runRounds(w, s, seeds, 20);
-    expect(r.log).toEqual([]);
-    expect(r.atRest).toBe(true);
+    const r = runRounds(w, s, seeds, 1);
+    expect(r.rounds).toBe(1);
+    for (const [x, y, z] of seeds) {
+      if (w.classOf(x, y, z) === CLASS_PERMANENT) expect(w.value(x, y, z), `${x},${y},${z}`).toBe(w.generated(x, y, z));
+    }
+    for (const e of r.log) expect(w.classOf(e.x, e.y, e.z), `${e.x},${e.y},${e.z}`).toBe(CLASS_FINITE);
     expect(s.missing).toBe(0);
   });
 
@@ -319,5 +324,163 @@ describe('the stepper: permanent flows derive, recede and return (SP7c §3.3, §
     expect(s.missing).toBe(1);
     expect(s.absorbed).toBe(0);
     expect(w.value(1, 1, 0)).toBe((AIR << 8) | water(1));
+  });
+});
+
+/** Finite water of n eighths (level 8 − n, bit 7), `falling` and `unsettled` as given. */
+const finite = (n: number, falling = false, unsettled = false): number => packFluid(FLUID_WATER, 8 - n, falling, unsettled, true);
+/** The full finite byte (`WATER_SOURCE | FLUID_FINITE`, the bucket's 144). */
+const FULL = WATER_SOURCE | FLUID_FINITE;
+
+/** Asserts that no write of `log` gives finite water bit 6 (§3.4: finite water is never written with bit 6). */
+function expectNoBit6(log: TickLogEntry[]): void {
+  for (const e of log) if ((e.after & FLUID_FINITE) !== 0) expect(e.after & 64, `${e.x},${e.y},${e.z} at tick ${e.tick}`).toBe(0);
+}
+
+/** `runRounds` asserting that the finite eighths are conserved and no write sets bit 6 on finite water. */
+function runConserved(w: SimWorld, seeds: Array<[number, number, number]>, maxRounds: number): ReturnType<typeof runRounds> {
+  const before = w.finiteEighths();
+  const r = runRounds(w, stepperOf(w), seeds, maxRounds);
+  expect(w.finiteEighths(), 'volume is conserved').toBe(before);
+  expectNoBit6(r.log);
+  return r;
+}
+
+describe('the stepper: finite water falls first, then shares in eighths (SP7c §3.4)', () => {
+  test('the fall moves min(n, 8 − m) into finite below', () => {
+    // A 1 × 1 shaft in rock, y 1 … 2: 6/8 over 5/8.
+    const w = rock();
+    w.setBlock(0, 1, 0, AIR).setBlock(0, 2, 0, AIR);
+    w.write(0, 1, 0, (AIR << 8) | finite(5));
+    w.write(0, 2, 0, (AIR << 8) | finite(6));
+    expect(w.finiteEighths()).toBe(11);
+    const s = stepperOf(w);
+    s.beginTick(w.snapshot());
+    const scheduled: Array<[number, number, number]> = [];
+    expect(s.step(0, 2, 0, (x, y, z) => { scheduled.push([x, y, z]); })).toBe(true);
+    expect(w.value(0, 1, 0), 'below: 8/8, not falling (stone under it)').toBe((AIR << 8) | FULL);
+    expect(w.value(0, 2, 0), 'p: 3/8, not falling (no room below)').toBe((AIR << 8) | finite(3));
+    expect(w.finiteEighths()).toBe(11);
+    // Both changed: each and its 6 neighbours.
+    for (const [x, y, z] of [[0, 1, 0], [0, 2, 0], [0, 0, 0], [0, 3, 0], [1, 2, 0], [-1, 1, 0]] as const) {
+      expect(scheduled, `${x},${y},${z}`).toContainEqual([x, y, z]);
+    }
+    // Nothing moves on: the shaft is at rest.
+    const r = runConserved(w, [[0, 1, 0], [0, 2, 0]], 20);
+    expect(r.log).toEqual([]);
+    expect(r.atRest).toBe(true);
+  });
+
+  test('into dry below the fall moves all and sets falling while the next below has room', () => {
+    const w = plane();
+    w.write(0, 3, 0, (AIR << 8) | finite(5));
+    const r = runConserved(w, [[0, 3, 0]], 200);
+    expect(atRound(r.log, 1)).toEqual([
+      { tick: 5, x: 0, y: 2, z: 0, before: AIR << 8, after: (AIR << 8) | finite(5, true) },
+      { tick: 5, x: 0, y: 3, z: 0, before: (AIR << 8) | finite(5), after: AIR << 8 },
+    ]);
+    expect(atRound(r.log, 2)).toEqual([
+      { tick: 10, x: 0, y: 1, z: 0, before: AIR << 8, after: (AIR << 8) | finite(5) },
+      { tick: 10, x: 0, y: 2, z: 0, before: (AIR << 8) | finite(5, true), after: AIR << 8 },
+    ]);
+    expect(r.atRest).toBe(true);
+  });
+
+  test('a finite voxel above a full finite lake is not falling and has no room', () => {
+    // A full finite lake over the whole plane at y 1; 8/8 placed at y 4 falls to y 2 and lands there.
+    const lake = (): SimWorld => {
+      const w = plane();
+      for (let z = -16; z < 16; z++) for (let x = -16; x < 16; x++) w.write(x, 1, z, (AIR << 8) | FULL);
+      return w;
+    };
+    const w = lake();
+    w.write(0, 4, 0, (AIR << 8) | FULL);
+    const r = runConserved(w, [[0, 4, 0]], 200);
+    expect(atRound(r.log, 1).find((e) => e.y === 3)!.after, 'y 3 over dry y 2: falling').toBe((AIR << 8) | finite(8, true));
+    expect(atRound(r.log, 2).find((e) => e.y === 2)!.after, 'y 2 over the lake: not falling').toBe((AIR << 8) | FULL);
+    for (const e of r.log) expect(e.y, 'no lake voxel changes: no room').toBeGreaterThan(1);
+    expect(r.atRest).toBe(true);
+    // It shared on the layer above the lake: a resting film, none of it falling.
+    let wet = 0;
+    for (let z = -16; z < 16; z++) for (let x = -16; x < 16; x++) {
+      expect(w.value(x, 1, z)).toBe((AIR << 8) | FULL);
+      const f = fluidAt(w, x, 2, z);
+      if (f === NO_FLUID) continue;
+      wet++;
+      expect(fluidFinite(f) && (f & 8) === 0, `${x},2,${z}`).toBe(true);
+    }
+    expect(wet).toBeGreaterThanOrEqual(6);
+    // A falling 1/8 placed over the lake lands: rewritten not falling, the lake unchanged.
+    const v = lake();
+    v.write(0, 2, 0, (AIR << 8) | finite(1, true));
+    const s = stepperOf(v);
+    s.beginTick(v.snapshot());
+    expect(s.step(0, 2, 0, () => {})).toBe(true);
+    expect(v.value(0, 2, 0)).toBe((AIR << 8) | finite(1));
+    expect(v.value(0, 1, 0)).toBe((AIR << 8) | FULL);
+  });
+
+  test('a bucket 8/8 on a plane comes to rest as a puddle of 6-8 cells', () => {
+    const w = plane();
+    w.write(0, 1, 0, (AIR << 8) | FULL);
+    const r = runConserved(w, [[0, 1, 0]], 200);
+    expect(r.atRest).toBe(true);
+    const vol = (x: number, z: number): number => volumeOf(fluidAt(w, x, 1, z));
+    let cells = 0;
+    let sum = 0;
+    for (let z = -15; z < 15; z++) for (let x = -15; x < 15; x++) {
+      const n = vol(x, z);
+      if (n > 0) cells++;
+      sum += n;
+      expect(Math.abs(n - vol(x + 1, z)), `${x},${z} east`).toBeLessThanOrEqual(1);
+      expect(Math.abs(n - vol(x, z + 1)), `${x},${z} south`).toBeLessThanOrEqual(1);
+    }
+    expect(cells).toBeGreaterThanOrEqual(6);
+    expect(cells).toBeLessThanOrEqual(8);
+    expect(sum).toBe(8);
+    for (const [x, y, z] of band(w)) if (y !== 1) expect(fluidAt(w, x, y, z), `${x},${y},${z}`).toBe(NO_FLUID);
+  });
+
+  test('a lone 1/8 never moves', () => {
+    const w = plane();
+    w.write(0, 1, 0, (AIR << 8) | packFluid(1, 7, false, false, true));
+    const r = runConserved(w, [[0, 1, 0]], 100);
+    expect(r.log).toEqual([]);
+    expect(r.atRest).toBe(true);
+  });
+
+  test('finite water is never written with bit 6', () => {
+    // A full finite voxel carrying bit 6 shares: every voxel it writes, itself included, has bit 6 clear.
+    const w = plane();
+    w.write(0, 1, 0, (AIR << 8) | finite(8, false, true));
+    const r = runConserved(w, [[0, 1, 0]], 200);
+    expect(r.atRest).toBe(true);
+    expect(r.log.some((e) => e.x === 0 && e.y === 1 && e.z === 0)).toBe(true);
+    for (const [x, y, z] of band(w)) expect(fluidAt(w, x, y, z) & 64, `${x},${y},${z}`).toBe(0);
+  });
+
+  test('a share goes only toward the nearest room below; with no candidate side toward it, nothing is shared', () => {
+    // A hole in the plane 2 east of p: p shares east alone.
+    const w = plane();
+    w.write(3, 0, 0, AIR << 8);
+    w.write(1, 1, 0, (AIR << 8) | finite(6));
+    const s = stepperOf(w);
+    s.beginTick(w.snapshot());
+    expect(s.step(1, 1, 0, () => {})).toBe(true);
+    expect(fluidAt(w, 2, 1, 0)).toBe(finite(3));
+    for (const [x, z] of [[0, 0], [1, -1], [1, 1]]) expect(fluidAt(w, x!, 1, z!), `${x},${z}`).toBe(NO_FLUID);
+    expect(fluidAt(w, 1, 1, 0)).toBe(finite(3));
+    // The hole reached only through permanent water (no candidate): the intersection is empty, nothing is shared.
+    const v = plane();
+    v.write(3, 0, 0, AIR << 8);
+    v.write(2, 1, 0, (AIR << 8) | water(1));
+    v.write(1, 1, 0, (AIR << 8) | finite(6));
+    const before = v.finiteEighths();
+    const t = stepperOf(v);
+    t.beginTick(v.snapshot());
+    t.step(1, 1, 0, () => {});
+    expect(fluidAt(v, 1, 1, 0)).toBe(finite(6));
+    for (const [x, z] of [[0, 0], [1, -1], [1, 1]]) expect(fluidAt(v, x!, 1, z!), `${x},${z}`).toBe(NO_FLUID);
+    expect(v.finiteEighths()).toBe(before);
   });
 });
