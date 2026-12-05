@@ -1,0 +1,987 @@
+# SP7c — The water moves when you touch it (Design)
+
+Date: 2026-12-04
+Status: **Draft after four spec reviews (builder, obligations, technical, user fidelity), revised 2026-12-05; the three questions answered by the user on 2026-12-05 ("1a, 2b, 3a") and applied; approvals I-IV given on 2026-12-05 ("Sí, apruébalas las cuatro"); awaiting the user's approval of the written spec** (below, "Points the user decided"). Size: **L+** (about 50 plan tasks, realistic ceiling 57; §18). Branch `sp7c/water-sim`, from `main` 393fbdd ("docs: SP7b complete").
+
+This spec turns the user's SP7c decisions (`.superpowers/sp7c/decisions.md`, 2026-12-04, binding) and the decisions SP7b recorded for SP7c (the SP7b spec's "What was agreed" item 7, S7b:205; the brief, `.superpowers/sp7b/design-brief.md:43-55`) into rules, values and tests. Items quoted as the user's words or choices are agreed. Every other decision is marked **controller's call** with its reason, or was put to the user in "Points the user decided" (three answered, four approvals pending). The user's decisions in force here:
+- **The split** ("La A, en dos partes", 2026-12-04): SP7c is the water core. A new **SP7e** takes lava and its reactions, the selection tool's fluid ticks, the ghost drawing fluids, a pasted generated waterfall flowing, the current's push and the "lagos como Minecraft" option (to the backlog if SP7e grows). SP7d keeps its name.
+- **Rivers** ("La (a), ríos permanentes como el mar", 2026-12-04).
+- **The playback** ("Todo cuadra, sigue adelante", 2026-12-04).
+- **The approach** ("Vamos con la A", 2026-12-04): local per-voxel rules.
+- **The spec's three questions** ("1a, 2b, 3a", 2026-12-05): lakes drain down to the gap; sea-connected flooded caves are found by a connection search; F2 measures the heaviest flood within 4 ms.
+
+Parent: master spec `2026-09-26-architecture-design.md`. The sections involved:
+- §10's SP7c entry (M:2009-2017), with its "Received from SP5c", "Received from SP7a" and "Received from SP7b" lines (M:2012-2014); SP7d's entry (M:2019-2022); the split paragraphs (M:1936-1938); the Default receivers (M:1844); SP12's received line (M:2101); the critical path, parallelism and visible-value lines (M:2108-2112).
+- D18 (M:40); §1's module layout (M:158); §2.2's fluid byte (M:328-337); §2.5's `SubProjectId` (M:407); §2.7's `ColumnDiffV1` trailer (M:506-513); §3.14's rules (M:944-952); §4.8 (M:1175); §4.11 (M:1212-1234); §4.12 step 2 (M:1254); the bench route (M:1453); the unit-test list (M:1511).
+- §6.4: A2 (M:1562), DT1 (M:1579), R5 (M:1586), F1-F3 (M:1591-1593), P1 (M:1605), G1 (M:1606).
+- §8 risks 9, 10, 11 and 15 (M:1796-1798, M:1802).
+
+Previous SP: `2026-11-28-sp7b-water-reveal-design.md` (complete, `GENERATOR_VERSION` 10, 68 goldens). **Received:** master §10's SP7c entry with its three "Received from" lines, SP7b's §17 SP7c notes (S7b:726) and the user's observation (1) at SP7b's check (S7b:1822-1840). §20 says where each item lands; nothing is dropped.
+
+**Text this spec replaces** (each amendment is listed in §16 and pinned):
+- master §10's SP7c entry, which becomes two entries (SP7c, SP7e);
+- the MVP line (M:2017), which moves to SP7e;
+- §4.11's heap key "(dueTick, packedPos)" (M:1216), which becomes (dueTick, cz, cx, voxel index); its rules (M:1218-1223), worded as built: permanent and finite water, and "a new source between two sources **of the generated world still standing**"; its limits (M:1229-1234), worded as built;
+- §2.2's bit 7 "reserved" (M:336), which becomes the finite flag;
+- §2.5's `SubProjectId` (M:407), which gains 'SP7e';
+- §2.7's trailer (M:506-513), whose ticks are written from SP7c;
+- §4.8's "SP7c checks that a tick's 3 × 3 stays Published at the RD ring" (M:1175);
+- §4.12 steps 2-3 (M:1254);
+- F1's "1 source" (M:1591), by approval I; F2's "worst-case flood" scenario (M:1592), by Point 3 (a); F3's "within that front's connected fluid" (M:1593), by approval II;
+- A2's "(`A2.contacts`, SP7c's reactions)" (M:1562) and §3.14's "kept `unsettled` for SP7c's reactions" (M:952), which become SP7e;
+- D18 (M:40), which gains the sim's diffs and ticks;
+- risk 9 (M:1796) and risk 15's "After SP7c" (M:1802);
+- the Default receivers' "SP7c extra lava reactions → SP12" (M:1844) and SP12's "(via SP7c)" (M:2101), which become SP7e;
+- §10's critical path, parallelism and visible-value lines (M:2108-2112);
+- §1's module layout (M:158) and the bench route (M:1453);
+- the unit-test list's "infinite source" (M:1511).
+
+References: "M:n" is the master spec's line n, "S7a:n" the SP7a spec's, "S7b:n" the SP7b spec's. A bare "§x" or "Dn" is this document. "The brief" is `.superpowers/sp7b/design-brief.md`. "The decisions" is `.superpowers/sp7c/decisions.md`. "The recon" is `.superpowers/sp7c/recon-wf_891163c9-679.json`: its `maps` (five readers), `syn` (the synthesis) and `crit` (the critic, whose corrections override the synthesis). Code is cited at `main` 393fbdd: `GENERATOR_VERSION` 10; `CURRENT_SP` 'SP7b', `src/core/ids.ts:29`; `STARTED_SPS` ending 'SP7b', `test/harness/sp.ts:41`; 68 goldens. Nothing was run for this spec. A figure marked **estimate** is not measured; each names the task that measures it. "MC" marks recalled Minecraft behaviour.
+
+## Points the user decided
+
+This spec put three questions and four approvals (I-IV; not to be confused with the master's row A2) to the user. A question changed what gets built or what a gate measures, where no decision of the user's covered it. An approval is one line: it asks you to accept a change to a gate or to the plan of SPs that this spec cannot make alone.
+
+**Your answer to the three questions, 2026-12-05: "1a, 2b, 3a"** (the decisions, 2026-12-05; "What was agreed", item 14). The rest of the spec is written to these answers. **The four approvals were given on 2026-12-05: "Sí, apruébalas las cuatro"** (the decisions, 2026-12-05).
+
+Approving the spec also approves its **size**, L+ with about 50 plan tasks and a realistic ceiling of 57 (§18; the brief gave XL, 50-60, for the SP7c before the split), and its **cut line**, two items the controller may drop whole (§18). The lanes you asked about are expected to save about 20-30 % of wall time, not to triple the speed, because heavy runs stay one at a time (§21.1).
+
+Not a question, a process step (§13.2): once lakes drain in-world, and before any tuning of the drain, the controller sends you a review link to a lake draining through a broken rim. You judge the pace, the ripple and how the lake ends, and only then is the drain tuned (D20). This is your "lakes drain as a slow ripple from the hole; a review link for the pace before tuning" (the decisions, 2026-12-04).
+
+### The answers
+
+1. **1a: a drained lake empties down to the gap (D1, D20, §3.4).** With local rules alone, water passed in eighths rests where neighbours differ by 1/8, so a lake broken at its rim would drain only about 8 blocks around the hole and keep a tilted surface beyond. Under 1a, finite water also passes single eighths downhill toward the opening along a **drain map**: per layer of water, the distance from each opening through the connected water, read from the world as it stands at each tick's start, each opening's map bounded to its own column's 3 × 3 (48 × 48 blocks; when you break a rim, the touched column). The lake's water at or above the gap then drains, as a ripple spreading back from the hole, until what is left lies below the gap. Beyond the gap column's 3 × 3 a 1/8-per-block tilt stays. The rule is built to come to rest, never to slosh (§3.4), and a fixture checks rest on every scenario. A block taken from a lake by the bucket still leaves a shallow dent (D6), because the map follows openings only. *You notice:* break a rim and the whole lake within reach sinks to the gap, slowly. Cost: +3 tasks, and the map's time inside each tick (`sim.tick`). It set D1, D20, §3.4, the lake-rim fixture's end state, `drainSeconds` and `drainResidue`, the `lakeRim` link, §13.2 and §18.
+2. **2b: sea-connected flooded caves are found by a connection search (D4, D17, §2.3).** The generator has no notion of "connected". Under 2b, at a column's first touch the sim searches the cave water of that column's 3 × 3 for open sea or river water. Cave water joined to them inside the window is permanent; the rest is finite, so a cave joined to the sea only beyond that window drains. The search reads only generated data, and each column is searched over its own window, so a voxel's class never depends on which column was touched first (§2.3). Option (a)'s rule, "permanent when filled to the sea's level 63", is not built. *You notice:* a flooded cave open to the sea nearby never drains; one whose only link to the sea lies beyond its column's 3 × 3 drains like a closed cave. Cost: +2 tasks, and each first touch's search inside the tick (`sim.tick`, `sim.classify`). It set D4, D9, D14, D17, §2.3, §5.2, §7, §10, §12.1's permanence parts and §13.1's links.
+3. **3a: F2 measures the heaviest flood, within 4 ms (D21, D30, D39).** Sea water entering a dry cave keeps its 12-block reach and does not fill it (D5), so the master's ocean wall alone never loads the sim, while finite water has no reach limit. F2's flood is therefore the heavier of a large lake or closed flooded cave breached into a cave net of at least 100k voxels and the ocean wall. Its busy-tick p95 must be ≤ 4 ms on the reference laptop, read from the committed bench row `sim.tick`. If a tick costs more, the per-tick update cap is lowered by measurement until it fits; the gate is not loosened. *You notice:* the biggest floods move slower than 4 blocks/s at their far fronts, and the HUD shows "+n deferred". It set §12.1's F2 rows, §12.3's `sim.tick` and L15's second leg, D21, D30, D39 and §16 item 9, and it takes the HUD's "+n deferred" off the cut line (§18).
+
+### Approvals given (2026-12-05, "Sí, apruébalas las cuatro")
+
+- **Approval I. F1 is measured from a spring (D34).** You agreed in the playback that F1 is re-measured from a spring. A spring as the generator makes it has three solid sides, so its flow fans out as half a diamond (49 voxels). F1 therefore measures both a real spring and a lone permanent source with four open sides, which makes the master's full radius-7 diamond (113 voxels). Each must settle within 40 ticks (35 by the rules), with tick logs identical over two runs. Two stricter checks are added: no finite water is lost or created, and a waterfall blocked and then unblocked ends exactly as generated. *Not taken:* measuring a bucket block (a new bound with nothing to base it on), or moving F1's diamond to SP7e's "lagos como Minecraft" mode.
+- **Approval II. F3's "connected fluid" (D36).** F3 checks that one edit beside a stopped front wakes only that water. A spring's front wakes and stays where it is, so it keeps the exact rule: ticks only in the front's water and the edited block's six neighbours. A lake spill's front, once touched, runs on until its water is spent, as you accepted, so it wets new ground by design. For it, F3 counts ticks outside the water connected to the front as it ends, plus a one-block shell around it. Both counts stay 0.
+- **Approval III. F1-F3 switch on as their measurements land (D33).** SP7c's first commit marks SP7c started, which would switch on all of F1-F3 at once, while the sim they measure lands around Task 22. They are switched on one by one as their measurements land, and every one must pass at SP7c's exit. SP7b did the same with R5, with your approval.
+- **Approval IV. SP5c's paste obligation and the MVP line move to SP7e.** SP5c's paste, cut and move obligation and the MVP line move to SP7e, and SP7c no longer depends on SP5c. The decisions marked both moves "to confirm in the playback", and the playback's summary did not list them (§16 items 3 and 22).
+
+## Goal
+
+**Break a lake rim and watch it drain. Block a waterfall and it pulls back; unblock it and it falls again.** The first half is the master's deliverable (M:2011). The second is the user's observation (1) at SP7b's check (S7b:1836): "a block placed across a fall and then removed leaves the gap".
+
+In SP7c water stops being frozen once you touch it. Lakes and closed flooded caves hold a finite volume. When you open them, the volume runs out through the gap as a ripple spreading back from the hole until what is left lies below the gap (Point 1, "1a"); a cave joined to the sea within its column's 3 × 3 counts as the sea (Point 2, "2b"); the water that left falls, spreads and settles into thin layers down to 1/8 of a block, and those layers stay. The sea, rivers, sea-connected flooded caves and springs never run out. A spring's flow keeps the reach it was generated with. It piles up nothing, pulls back if you cut it, and flows again when you unblock it, ending exactly as generated. A bucket takes or places one full block. Undo does not rewind water that has moved, and says so. Water only moves inside the simulation distance: beyond it, it pauses, and it resumes when you come back. Nothing moves until you touch it: the generated world, the goldens and old saves open unchanged, and from SP7c saves carry the moved water and the pending ticks. Water surfaces are drawn exactly as today.
+
+Underneath, a tick engine runs in the sim worker at 20 TPS on the generator's own rules (`fluidRules.ts`), within the gates F1, F2 on the heaviest flood (Point 3, "3a"), F3, DT1 with the sim's diffs, P1's tick p95 ≤ 4 ms and the bench's flood leg L15. The biggest floods slow down rather than stutter, and the HUD says so ("+n deferred"). At SP7c's start, CI comes back under 6 min 0 s (the user's ruling R46).
+
+## Non-goals
+
+- **SP7e** (the user's split): the lava sim (one sixth of water's speed); the reactions (obsidian, cobblestone, stone; `obsidian` appended to `test/stateIds.lock.json`; generated contacts at depth); the selection tool's fluid ticks (paste, cut and move, the maximum paste under the 8k cap; SP5c's "Received" obligation, M:2012); the ghost drawing fluids (`src/render/ghost.ts:19`); a pasted generated waterfall flowing; the current's push; the "lagos como Minecraft" option (to the backlog if SP7e grows, the user's fallback, brief:45). In SP7c lava stays still and water meeting lava stops at it (D11). Pasted water stays still until an edit touches it (D12).
+- **SP7d** (unchanged): the generated water fronts, wallFront5, `C7.waterWall`'s final definition and bound, the coast's fill, the reset of the horizontal distance after a fall (the cap-12 staircase), and a `GENERATOR_VERSION` bump.
+- **Approach B**, the lake as one body (communicating vessels). The user rejected it with "Vamos con la A" for four reasons: two systems, determinism, the brief's earlier rejection of a continuous-volume pressure sim (brief:39), and +8-10 tasks. **Approach C**, Minecraft's infinite sources where the lake never empties, was dropped because it has no conserved volume.
+- **Natural ticks and a lineage bit** (master D18, M:40, and its rejected alternative, M:1820): only edits activate the sim. Policy B (§8 risk 10) is not needed, since A2 passed (M:1797).
+- **Any change to the generated world:** `GENERATOR_VERSION` stays 10, the 68 goldens are unchanged, and so is the settle.
+- **Multiplayer** (M:61).
+- **Opening an SP7c save in an older build** (D38): not supported. An SP7b build refuses finite water in a save and would skip those columns.
+
+## What was agreed
+
+**From the SP7c conversation** (the decisions, dated; the Spanish quotes are verbatim, the rest follows the decisions' wording closely):
+1. **The split** (2026-12-04): "La A, en dos partes." SP7c = the water core (draining lakes, spring flows that pull back and return, bucket, undo notice, sim distance, saves/ticks, F1-F3/DT1/P1/L15, CI reduction first). SP7e (new) = lava and reactions, selection-tool fluid ticks (8k cap), ghost drawing fluids, pasted waterfalls, the current's push, "lagos como Minecraft" (backlog if SP7e grows). SP7d keeps its name. The decisions record what this implies: the MVP line moves to after SP7e, and SP5c's "Received" obligation moves to SP7e, "to confirm in the playback". The playback was then accepted ("Todo cuadra"), but its recorded summary does not list either move, so they are put to the user as approval IV.
+2. **Lanes** (2026-12-04): the user asked whether parallel lanes, like SP7a's M/L lanes, can be reused to speed up implementation. The answer was yes, planned at plan time (§21.1).
+3. **Rivers** (2026-12-04): "La (a), ríos permanentes como el mar". Permanent: the sea, rivers, sea-connected flooded caves, springs and their flows (fixed reach, per "Elijo la B"). Finite: lakes, flooded caves not open to the sea, their spills, and bucket water.
+4. **The playback** (2026-12-04): "Todo cuadra, sigue adelante". Accepted:
+   - the permanence classes;
+   - spring flows keep a fixed reach, and the cap-12 spring cut stays until SP7d;
+   - finite spills run until their volume is spent;
+   - outside the sim distance water pauses;
+   - nothing moves until touched, old saves too, and dry pockets stay dry until touched;
+   - old saves open unchanged, and from SP7c saves carry moved water and pending ticks;
+   - on-screen water heights are unchanged: volume in eighths, drawn as today, R5 untouched;
+   - F1 is re-measured from a spring (a Point for the user in the spec: approval I).
+5. **The approach** (2026-12-04): "Vamos con la A". Local per-voxel rules: fall first, then share volume in eighths with lower neighbours; empty → air; permanent water replenishes. They run in the sim worker at 20 TPS, the generator's rules extended. Lakes drain as a slow ripple from the hole, with a review link for the pace before tuning. B (the lake as one body, communicating vessels) was rejected: two systems, determinism, the brief's earlier rejection, +8-10 tasks. C (Minecraft's infinite sources, the lake vanishes) was dropped: no conserved volume.
+
+**From SP7b** (S7b:205, brief:43-55, carried by M:2014):
+6. Finite water by default: "me gusta la idea de que se pueda vaciar, así que aquí tenemos una personalidad diferente de Minecraft donde ya no tendríamos los bloques de "fuente permanente". Es la regla que me gustaría tener por defecto. […] Si tener la doble opción es muy caro, lo pasamos al backlog para más adelante y de primeras intentaremos tener lagos que se vacíen, sin la otra opción."
+7. "Capas finas que se conservan; mar y manantiales permanentes, sí".
+8. "Elijo la B": a spring's flow keeps a fixed reach, accumulates nothing and recedes if cut. A drained pond under a waterfall gets a Minecraft-like spread, not a refill to the brim, and the world stays as generated until touched.
+9. Accepted with "Todo ok":
+   - lava follows the same model and is slower (now SP7e);
+   - the bucket takes one full block of standing water, so the lake drops a little, and places the same amount; from the sea or a spring it refills without lowering them;
+   - the thinnest layer is 1/8 block;
+   - the "lagos como Minecraft" option is set at world creation, off by default and not changeable within a world (now SP7e);
+   - speeds are Minecraft's: water about 4 blocks/s;
+   - undo reverts the user's edit but does not rewind moved water, and Ctrl+Z refuses with a notice where water now occupies the voxel;
+   - permanence is derived from what the generator already knows, so the generated world is unchanged.
+10. The simulation distance (S7b:202): a user setting from 2 up to the render distance, default 6; in SP7c it also bounds the sim.
+11. What the user cares about (S7b:206): no stutter, especially while flying, on the Iris Xe and the RTX; a gate is never loosened without the user; the user checks in-world in Firefox while Chrome is run by the agent; CI wall time is watched; waterfalls visible but not everywhere; abrupt waterfall cuts minimised.
+12. The process (S7b:207): spec with reviews, Points, approval, plan, subagent-driven execution, merge after the go-ahead, production check, the user's check, "docs: SPx complete".
+13. The CI ruling R46 (S7b:1754): SP7b's exit read cold 6:36 and 6:00, accepted as met at the line. SP7c brings CI back under 6 min 0 s with 20 jobs and no sample reduction; its first candidate is U2 split by leaf range, otherwise a structural cut.
+
+**From this spec's Points** (the decisions, 2026-12-05):
+14. **"1a, 2b, 3a"**:
+    - **1a:** lakes drain down to the gap: finite water also passes single eighths downhill along a per-layer drain map from the openings, bounded to the touched 3 × 3 (about +3 tasks).
+    - **2b:** sea-connected flooded caves are decided by a real connection search within the touched column's 3 × 3 at first touch (about +2 tasks); caves joined to the sea farther away drain (finite).
+    - **3a:** F2 measures the heavier of a large lake or closed flooded cave breached into a ≥ 100k-voxel cave net and the ocean wall; tick p95 ≤ 4 ms (the committed `sim.tick` row); the per-tick cap is lowered by measurement until it fits; big floods move slower than 4 blocks/s and the HUD shows "+n deferred".
+    - Approvals I-IV: "Sí, apruébalas las cuatro" (2026-12-05).
+
+## Decisions
+
+Each decision names its source: "the user's" with the item above; or **controller's call**, with its reason and the alternative not taken.
+
+### Decisions with a visible effect
+
+- **D1 Lakes and closed flooded caves drain down to the gap** (§3.4; the user's, items 1, 3, 5 and 14 (1a)). *You notice:* break a lake's rim and the water next to the gap runs into it and falls. The lake's surface then sinks from the hole outward, as a ripple, until what is left lies below the gap, inside the 3 × 3 of the gap's column (48 × 48 blocks: 16 to 32 blocks from the hole on each side, by where the hole lies in its column). Beyond that a 1/8-per-block tilt stays (the drain map's bound, §3.4), and on the gap's own layer thin films may stay where the drained water left them cut off from the opening (D2). Only the layers at or above the gap leave: a rim broken at the surface drains one layer, a channel dug deeper drains more. At a 1-block hole, a lake of 1,000 blocks of volume takes about 4-8 minutes (**estimate**: about 4-8 eighths of a block cross the hole per water step, §3.4). The pace is judged in the review link before any tuning (§13.2).
+  - *You also notice:* touching the end of a lake's overflow stream can empty the lake. The generator stopped that stream at its 12-block reach; touched, it runs on, since finite water has no reach limit, and it keeps drawing on the lake until the lake's top lies below where the stream leaves it (the playback: "finite spills run until their volume is spent").
+- **D2 Thin layers stay** (§3.4; the user's, items 7 and 9). Water that runs out spreads into layers down to 1/8 of a block of volume and stays there; it does not evaporate. *You notice:* one bucket poured on flat ground becomes a thin puddle of about 6-8 cells, 1/8 or 2/8 deep, not Minecraft's 7-block stream. The thinnest layer is drawn as today's thinnest flowing water (1/9 of a block, D15).
+- **D3 Spring flows keep their reach; cut, they pull back; uncut, they return** (§3.3; the user's, items 3, 4 and 8, and observation 1). *You notice:* place a block across a waterfall and the water below it pulls back, one block every quarter second, down to where it lands. Break the block and the fall comes back at the same pace and ends exactly as generated. A spring flow that the generator stopped at its cap (the cap-12 staircase) stops there again when woken, until SP7d (the playback).
+  - **Controller's call:** the same holds for the flows of the sea and of rivers (a river's spill down a bank, the sea entering a cave). *Reason:* you made them permanent like springs (item 3), and a permanent flow follows one rule whatever its source. *Alternative:* finite spills from the sea, which would drain an endless source.
+- **D4 What is permanent and what is finite** (§2; the user's, items 3, 6-9 and 14 (2b)).
+  - **Permanent:** the sea, rivers, sea-connected flooded caves, springs and their flows. Permanent water never drops.
+  - **Finite:** lakes, closed flooded caves, their spills, and water from the bucket.
+  - **"Sea-connected"** (2b; §2.3): a flooded cave's water is permanent where it joins open sea or river water inside its column's 3 × 3, through cave water, and finite otherwise. *You notice:* a flooded cave open to the sea nearby never drains. One whose only link to the sea lies farther away drains like a closed cave, and so does the far end of a long flooded tunnel whose near end joins the sea: where it drains, the sea's water then flows in with its 12-block reach (D5) rather than refilling it.
+  - **Where they meet** (controller's call): finite water that falls into permanent water joins it and is gone. A permanent flow that reaches finite water takes its place when the flow is at least as full by the generator's order (a source, then a fall, then flowing levels 1 to 7). Finite water never spreads sideways into permanent water. *Reason:* the permanent body is endless, so adding to it changes nothing, and a lake beside a stream that feeds it must not drain into the stream. A spring falling into a half-drained lake then spreads over what is left, as "Elijo la B" says (a Minecraft-like spread, not a refill to the brim).
+  - *Alternative:* finite water stacks on permanent water. Not taken: the sea would grow puddles above sea level.
+- **D5 The sea into a dry cave flows; it does not fill** (§3.3; it follows from approach A, the controller's statement). *You notice:* break the sea or a river into a dry cave and the water pours in as Minecraft's does. It runs, falls and spreads up to 7 blocks on each floor, with the generator's reach cap, and it does not fill the cave to sea level. Filling to sea level is approach B, which the user rejected. A channel dug from the sea fills only where a voxel has two untouched sea sources beside it, as the generator's rule says (§3.6); elsewhere it holds flowing water.
+- **D6 The bucket** (§6.4).
+  - **The user's** (item 9): the water bucket places one full block of finite water, which then flows (it falls, spreads and thins out). The empty bucket on the sea, a river, a sea-connected cave or a spring takes nothing from it: the water stays as it was.
+  - **Controller's call:** the empty bucket takes the aimed finite voxel's water whatever its volume, thin layers included, as today's bucket clears any fluid voxel (`src/player/interaction.ts:198-205`). *Reason:* refusing thin layers would leave them impossible to clear by bucket. *Alternative:* take only full voxels (Minecraft's source-only rule).
+  - *You notice:* a block taken from a lake leaves a shallow dent a few blocks across, about 2/8 of a block deep at its centre, not an even drop of the whole lake. Local rules level a dent only to within 1/8 per block; an even drop is the lake as one body, approach B.
+  - The lava bucket places still lava, as today (SP7e).
+- **D7 Undo refuses where water has moved** (§6.5; the user's, item 9). Ctrl+Z and Ctrl+Y refuse a step when one of its voxels no longer holds what the step left there, and drop the step, as today's "changed" refusal does (`src/ui/world/blockHistory.ts:124-145`). When the difference is water, the notice reads **"Can't undo there: the water has moved"** (controller's wording). The sim's own changes never enter the history. *Example:* break a lake's rim, let water run through, and Ctrl+Z cannot put the rim back; place a block instead.
+  - **Controller's call:** this refuses slightly more often than "where water now occupies the voxel" (the user's words): it also refuses when water has left a voxel the step filled, such as an undo of a bucket placement after the water spread away. *Reason:* undo checks each voxel exactly, and putting back a block of water that has since spread would create water. *Alternative:* allow undo where water has only left, which would duplicate the water.
+- **D8 A click is never refused because water moved** (§6.2; controller's call). Breaking, placing and the buckets are checked against the voxel's block state only, not its fluid byte. *Reason:* a click reads the voxel about one frame before the sim worker applies it, and moving water changes the fluid byte every quarter second. Exact checking would make editing in moving water fail at random. Undo and redo keep exact checking, which is what D7 relies on. *Alternative:* exact checking everywhere.
+- **D9 The simulation distance bounds the water** (§7; the user's, items 4 and 10). Water moves only in columns inside the simulation distance (2 up to the render distance, default 6). *You notice:* a lake draining across that edge stops halfway at it and resumes when you come back. With the simulation distance set to the render distance or one below it, water in the disc's outer one or two rings can also wait until you come a column or two closer, because classifying the water a tick reads can need generated data up to three columns beyond the ticking column, and the drain map current data up to two (§2.3, §3.4). The default simulation distance 6 with the default render distance 8 or 12 is clear of this; a render distance of 6 (a software renderer or a small memory reservation) is not.
+- **D10 Nothing moves until you touch it** (§8; the user's, item 4). Opening any world, old or new, starts nothing. A pocket dug beside water before SP7c stays dry until an edit touches it, for example a block broken beside it. A world saved from SP7c on reopens with its moved water, and its pending ticks resume when their columns come within the simulation distance. *You also notice:* in a world saved before SP7c, water you placed with the bucket or pasted is finite from SP7c on, so once touched it spreads out or drains instead of staying as a block (§8.2).
+- **D11 Lava stays still until SP7e** (§3.7; it follows from the split, the controller's statement). Lava does not flow. Water treats lava as rock: it stops against it, never replaces it and does not react. The water/lava contacts the generator left (lava with `unsettled`) stay as they are. *You notice:* pouring water on lava does nothing yet.
+- **D12 Pasted, cut and moved water stays still until touched** (§6.3; controller's call). A paste writes water as copied, finite, and schedules no tick (paste ticks are SP7e's). When a later edit touches that water, it flows as finite water. *Reason:* SP7e owns paste ticks, and every water a user writes is finite (D16), so no paste can create a permanent source.
+- **D13 The HUD shows the sim** (§12.4; SP7b's O44). A line "sim 20.0 TPS · tick p95 1.2 ms · 340 upd" sits beside "edit p95" (`src/ui/hud.ts:144`), with "+n deferred" when the per-tick cap holds work back. The "+n deferred" part is the user's (item 14, 3a) and is not on the cut line (§18).
+- **D14 Review links** (§13.1): a lake rim to break, a waterfall to block and unblock, a flooded cave to open (the larger example SP7a owed, unless `floodedCeiling` serves), the sea broken into a dry cave, a bucket on flat ground, and two flooded caves for Point 2: one joined to the sea nearby, which stays, and one joined to it only farther away, which drains.
+- **D39 Big floods slow down rather than stutter** (§4.2; the user's, item 14 (3a)). The sim does at most a fixed number of voxel updates per tick and defers the rest to the next tick. *You notice:* a very large flood, such as a big lake breached into a cave network, advances slower than 4 blocks/s at its far fronts, and the HUD shows "+n deferred". A slow machine does not change this: the cap counts updates, not time (§4.2).
+- **D40 A terrain Apply stops moving water** (§8.3; controller's call). Applying a terrain change drops every pending tick, so water that was draining or flowing stops where it is until an edit touches it again. *Reason:* the terrain under those ticks changed, and the water's next step must be computed against the new terrain from an edit. SP7d's generator change will do the same to saved ticks (§17). *Alternative:* keep the ticks, which would move water against terrain they were not computed for.
+
+### Technical decisions (no visible effect)
+
+- **D15 Volume in eighths, in the level bits** (§2.1; the user's approach A and the playback: "volume in eighths, drawn as today, R5 untouched"). A finite voxel holding n eighths (1 … 8) stores level 8 − n. A full block is level 0, the source byte, and the thinnest is level 7. `surfaceHeight` is unchanged ((8 − level)/9, or 1 under the same fluid or when falling; `src/world/blocks/fluidRules.ts:77-86`), so n eighths are drawn n/9 high and every generated surface draws as today.
+- **D16 Bit 7 is the finite flag on written water** (§2.2; controller's call). The flag is 1 on every water byte the sim or a user edit writes as finite, and generated bytes never set it. Every reader except the sim masks it. A sim write removes the voxel's DiffStore entry when the value equals the generated value, with bit 7 ignored only where the generated voxel classifies finite.
+  - *Reason:* a sim-written finite layer must be told apart from a permanent flow of the same level. A permanent flow without support vanishes, while a finite layer stays (D2, D3). The byte has one free bit (M:336), and a flag only on written values changes no generated byte, so no golden and no `GENERATOR_VERSION` change.
+  - *Accepted edge:* a permanent value that equals a generated finite byte (a lake source the new-source rule re-forms beside an untouched lake) leaves no entry and reads as the lake's own water again. Cut its feed and it stays as lake water instead of receding. The byte has no room to say otherwise.
+  - *Alternatives:* a side table per column, which a save would not carry; or a "permanent" flag, which every untouched sea voxel would lack.
+- **D17 Permanence derived at first touch from the generator's own data** (§2.3; the user's "derived from what the generator already knows", item 9, and the connection search, item 14 (2b); the rest of the mechanism is a controller's call). Nothing new is stored in the generated world. The sim classifies an untouched water voxel from:
+  - the proto's cave byte;
+  - the surface water level at the quart corner the generator itself filled the voxel from (sea or river against a lake; `src/gen/fluids/aquifer.ts:20-21`, `columnPoint.ts:53-56`);
+  - for cave (aquifer) water, a **connection search** through the generated cave water of its column's 3 × 3 for open sea or river water (2b);
+  - SP7b's spring predicate;
+  - for a voxel that is not proto water, which permanent sources reproduce its generated byte (§2.3 rule 2).
+
+  The result is cached per column for the column's life and is not saved.
+  - **Each column is searched over its own window** (controller's call, to meet 2b's "the touched column's 3 × 3" deterministically): a voxel's class depends only on generated data, at most its own column's 5 × 5 (its column's window, and its neighbours' windows for the tagged sources rule 2 reads, §2.3), never on which column was touched first. *Reason:* the same voxel then gets the same class after any touch order, an unload or a reload, so nothing has to stick or be saved and DT1 stays exact. *Accepted edge:* one cave body can be permanent in the columns whose window reaches the sea and finite farther in (D4). *Alternative:* search from the first touched column and keep that answer for every column it reached, saved with the world. Not taken: it needs a new saved table, and a body's class would depend on where it was first touched.
+  - *Alternative not taken* (the user chose 2b): option (a), permanent when the generator filled the cave to the sea's level 63, which would have kept deep inland caves flooded to 63 from ever draining.
+- **D18 The runtime reader and the new-source rule** (§3.1; controller's call; resolves the owed "a reader serving current world fluid as proto", "new sources from non-proto sources" and the M:950/M:1221 conflict, S7b:705).
+  - `ruleOffers` is used unchanged, through a reader whose "proto" is **the generated proto as it still stands**: a proto fluid voxel that still holds its generated byte answers that byte; every other water answers none, as the settle's proto does for its own flows.
+  - So sources the sim or a user makes never count as sources for the rules: no chain of new sources across a floor, and no water a user makes ever becomes endless.
+  - So an untouched world reads exactly as the settle read it, and a woken permanent flow ends at exactly the settle's fixed point for the sources still standing. Finite water may end elsewhere, which is its purpose.
+- **D19 Permanent flows are re-derived, not stored; cap 12 kept** (§3.3; the playback's "cap-12 spring cut stays until SP7d"; the mechanism is a controller's call).
+  - Each tick, the permanent water around the voxels being evaluated is re-derived as the settle derives it: from the standing permanent sources, over the current blocks, keeping per voxel the settle's set of (value, least horizontal distance) pairs (S7a:242-243; `src/gen/fluids/settle.ts:463-475`), with cap 12. The derivation passes only through voxels already holding permanent water.
+  - A voxel takes the least offer that derivation makes it. With none, it recedes to air.
+  - *Reason:* the byte has no room for a distance, and a derived state is the same after a reload, which keeps DT1 exact. Keeping the settle's pairs, not one distance, is what makes a woken front near the cap end in the generated bytes.
+  - *Alternative:* a distance side table, which is lost at unload and would make a reload change the result.
+- **D20 Finite water: fall first, then share in eighths, then follow the drain map** (§3.4; the user's approach A, and the drain map by item 14 (1a); the share rule and the map's details are controller's calls, tuned only after the drain-pace review, §13.2). The share alone would leave a drained lake tilted at 1/8 per block from about 8 blocks out; the map carries single eighths on toward the opening, so the lake drains down to the gap within its bound, the opening column's 3 × 3. *Controller's calls in the map:* it is a function of the world at the tick's start alone, never of which voxels a tick pops, and each opening's map spreads over its own column's 3 × 3. *Reason:* a map that changed with the popped set could send an eighth back and forth forever; this one lets the rest argument hold (§3.4). *Alternative:* the map over the popped columns' 3 × 3s, not taken for that reason.
+- **D21 The tick engine** (§4; controller's call):
+  - a heap keyed (dueTick, cz, cx, voxel index), deduplicated with a Map;
+  - every popped voxel, wet or dry, first takes the permanent derivation's offer, then acts by its class;
+  - permanent derivations and the drain map read the world as it was at the tick's start; finite transfers and the replacement of finite water read current values;
+  - a per-tick update cap, a count with the rest deferred, so determinism holds whatever the machine's speed. It starts at 8,192 (M:1231) and is set by measurement so the worst flood's tick p95 stays ≤ 4 ms (item 14 (3a));
+  - the engine is a pure module, ticked by the sim worker's timer, or by `tick()` in tests and metrics.
+- **D22 One section writer, relight per tick** (§5.6; controller's call). Ticks write through `applyEdits`' section writer (`src/sim/edits.ts:505-586`). The tick's writes are coalesced per (column, section) and relit together; one (column, section) group holds at most 4,096 voxels, which is the relight's seed capacity (`src/light/relight.ts:105`). The relight counts in the tick's time.
+- **D23 Messages** (§5.1; controller's call):
+  - `view`/`viewed`: the camera column, the sim distance and a sequence number;
+  - `simPause`/`simResume` around a terrain Apply, `simResume` carrying the new params;
+  - an unsolicited `ticked` from the sim, at most every 100 ms, carrying the dirty columns, `entryAdded`/`entryRemoved` and the sim's figures. A pending `ticked` is always posted before any reply, so the page applies entry changes in the order the sim made them;
+  - `simClient` gains a path for `ticked` (it is fatal today, `src/engine/simClient.ts:157`).
+- **D24 A residency hold, separate from the edit pin** (§5.2; controller's call). The page holds the 3 × 3 of every column in the sim disc with a new `simHolds` count. `freeable` also needs it at 0, but a hold never drops a MESH result. *Reason:* `simPins` ≠ 0 drops every MESH result as an "edit drop" (`src/engine/coordinator.ts:1322`), so pinning the whole disc with it would stop meshing there.
+- **D25 Sim remeshes: whole columns, throttled** (§5.3; controller's call).
+  - A sim-dirty column is remeshed at most once per 100 ms, from a sim ring served after the edit ring, with a cap on sim meshes in flight. That throttle meets "≤ 10 Hz per section" (M:1234), since a column remesh covers its sections.
+  - The sim's MESH is staged again at the same epoch as the reveal's static remesh is (a `simWanted` flag beside `remeshWanted`), and `meshSeq` is bumped when the sim MESH is issued, not on every `ticked`, so a MESH in flight is not superseded by the next post.
+  - Section-granular remeshing is a lever, measured by L15, not built.
+- **D26 Autosave and flush** (§5.5; controller's call). `ticked` marks the autosave changed. The cadence stays 2,000 ms (`src/ui/world/autosave.ts`, `AUTOSAVE_MS`). A flush encodes every column that has entries or ticks, so a column holding only pending or parked ticks is saved too. Firefox's 160 ms commit is asynchronous to the tick loop (`docs/backlog.md:41`); L15's Firefox run records it.
+- **D27 The trailer** (§8.1; controller's call):
+  - `packedPos` is the column-local voxel index, 17 bits;
+  - `dueOffset` is the ticks remaining at encoding, frozen while a tick is parked; a deferred tick is re-keyed to the next tick when it is deferred, so a reload keeps its order;
+  - a column's ticks are dropped when its saved genKey is not today's (an older-generator open), and every tick is dropped after a terrain Apply, with the columns rewritten. DiffStore entries stay (D14 of SP5b).
+- **D28 The reveal and the sim** (§9; continues SP7b's D7; controller's call). `ticked`'s dirty columns go through `reveal.markEdited`, as an edit's do (`src/ui/world/editPath.ts:161-162`), so a reveal the sim reaches is finished and the sim continues from what is shown.
+- **D29 The sim worker builds a generator context** (§2.3; controller's call). It builds one from the world record's params, for the column point (the quart corners' surface water levels), with an import rule from `sim/` to those point functions pinned in arch; it is rebuilt from `simResume`'s params after an Apply. Its build time and memory are measured in the classifier's task (`sim.classify`). *Alternative:* D writes the classes into the column record's unassigned int 15 (`src/world/store/columnTable.ts:9-14`), as SP7b's reveal table did with int 14. That is the fallback if `sim.classify` (§12.3) breaks the tick budget or the context's memory is too large.
+- **D30 F2's tick p95 is read from the reference machine's run** (§12.1; the user's Point 3 (a), item 14). `F2.tickP95Ms` reads the committed `sim.tick` row recorded on the reference laptop, as G1 reads committed bench JSON (`test/metrics/g1.metric.ts:10-26`). *Reason:* CI's runners are not the reference machine (D16, M:38), and P1's own rows are read there.
+- **D31 The CI reduction comes first** (§1; the user's ruling R46).
+- **D32 The D31 spill note passes to SP11** (§17; controller's call; SP7b §17 left the pick to SP7c). SP7c's classification runs in the sim worker at first touch. Animating spills needs D-time arrival tables and chained slots (S7b:1612-1642), so nothing is shared.
+- **D33 The first commit** (§15.1; approval III).
+- **D34 F1 from a spring** (§12.1; approval I).
+- **D35 What F2's "diff ≤ 5 B per changed voxel" counts** (§12.1; controller's call). The flood's encoded column records, whole (header, sections, entries and trailer), in bytes per changed voxel, read once the flood has settled. Settled, no tick is pending, so the trailer is empty. The trailer's peak during the flood is recorded apart (`trailerBytesPeak`, `pendingTicksPeak`). *Reason:* the master's "diff" is the saved column diff (M:506-513). Counting the whole record, not the entries alone, keeps the gate able to fail: an entry alone is 5 B sparse and less dense (M:509-510), while headers and sections add bytes when few voxels change per column. *Alternative:* count entries alone, which could never fail.
+- **D36 F3 for a front that runs on** (§12.1; approval II).
+- **D37 Bit 7 is accepted where today's code refuses it** (§2.2; controller's call). Five sites refuse bit 7 today, and each would lose data or fail the sim once finite water exists. Each accepts bit 7 on a water byte (and still refuses it on any other fluid type):
+  - the column codec's decode (`src/persist/diffCodec.ts:318`), which otherwise skips the column at load (`simHandler.ts:211-215`) and deletes it on a state-table remap (:224-228);
+  - the edit messages (`src/workers/protocol.ts:935`, used at :939 and :953), which otherwise refuse a click or an undo over moved water and latch the handler;
+  - the `copied` reply (`protocol.ts:1061`), which otherwise fails the sim on a copy of moved water;
+  - the saved history (`src/persist/saves.ts:394`), which otherwise drops steps holding finite water at load;
+  - the clipboard decode (`src/persist/clipboard.ts:92`). The clipboard stores water with bit 7 cleared (a paste writes it finite again, §6.3), so its format is unchanged.
+  - *Reason:* masking the class out of every saved and sent byte would lose it at reload. *Alternative:* keep the class out of the byte, in a side table, which no save carries (D16).
+- **D38 Old saves are told apart by the world record** (§8.2; controller's call). `WorldRecord` gains an optional `fluidSim: 1`, written by SP7c's first flush of a world. At open, a world without it is a save from before SP7c: every water entry without bit 7 gains bit 7 once, in memory, and the next flush writes them with the field. A world with it is taken as it is. *Reason:* the column codec has no marker of its own, and an SP7c column with no pending ticks has an empty trailer like an old one, so the trailer cannot tell them apart. *Alternative:* a codec version bump, which refuses every column of an old save in the current decoder.
+  - An SP7b build opening an SP7c save is not supported: its decode refuses bit 7, so it skips those columns and would delete them on a remap. Only a rollback of the deployed app can run it, and §10 names it.
+
+## Module layout after SP7c
+
+```
+src/core/ids.ts                           SubProjectId gains 'SP7e' after 'SP7d'; CURRENT_SP 'SP7c' (§15.1)
+src/core/constants.ts                     SIM_MAX_UPDATES 8192, SIM_POST_MS 100, SIM_REMESH_MS 100, SIM_CATCHUP_TICKS 2 (§4-§5); SIM_TPS, REVEAL_TICKS_WATER kept (:298-300)
+src/world/blocks/fluid.ts                 FLUID_FINITE (bit 7), volumeOf/withVolume, isFinite; every accessor masks bit 7 (§2.1-§2.2)
+src/world/blocks/fluidRules.ts            unchanged rules; the finite step (fallShare) and the room search (nearestRoomDirs) beside them (§3.4)
+src/sim/fluidSim.ts                       the tick engine: heap, dedup, the step per class, the update cap, parking, stats (§4)
+src/sim/permanentFlow.ts                  the permanent derivation: the settle's pairs over the standing permanent sources (§3.3)
+src/sim/drainMap.ts                       the per-layer drain map (§3.4; Point 1 (a))
+src/sim/permanence.ts                     the classifier, its connection search and its per-column cache (§2.3; Point 2 (b))
+src/sim/simReader.ts                      the runtime FluidRuleReader over the final sets (§3.1)
+src/sim/edits.ts                          the shared section writer; 6-neighbour scheduling; fluid-loose clicks; user water finite (§5.6, §6)
+src/sim/diffStore.ts                      entry removal modulo bit 7 for generated-finite voxels (§2.2)
+src/persist/diffCodec.ts                  encodeColumnSections(col, genKey, ticks); decode accepts bit 7 on water (§8.1, D37)
+src/persist/saves.ts clipboard.ts         WorldRecord.fluidSim; history and clipboard accept or clear bit 7 (D37, D38)
+src/workers/protocol.ts simHandler.ts sim.worker.ts   view/viewed, simPause/simResume, ticked; validators accept bit 7 on water; the tick loop; flush with ticks; the old-save migration (§5.1, §8, D37)
+src/engine/simClient.ts                   the unsolicited `ticked` path; view sequencing (§5.1)
+src/engine/coordinator.ts workerPool.ts   simHolds; markSimEdited, the sim ring, its throttle and in-flight cap (§5.2-§5.3)
+src/ui/world/worldPage.ts editPath.ts     the sim disc's holds and `view`; routing `ticked` (reveal, coordinator, entries, autosave) (§5)
+src/ui/world/autosave.ts                  sim changes mark "changed" (§5.5)
+src/ui/world/blockHistory.ts              the water notice (§6.5)
+src/player/interaction.ts                 bucket semantics (§6.4)
+src/ui/hud.ts                             the sim line (§12.4)
+src/ui/world/bench.ts                     leg L15 (§12.3)
+test/metrics/fluidSim.metric.ts           F1, F2, F3 (§12.1)
+test/metrics/region.metric.ts             DT1.simDiffs (§12.1)
+test/harness/simScenarios.ts              the fixtures: lone source and spring planes, lake rim, bucket, lake and ocean wall into a cave net (§12.1)
+test/bench/gates.ts                       BENCH_ROWS sim.tick, sim.classify (§12.3)
+src/metrics/liveness.ts test/metrics/params.metric.ts .github/scripts/*   U2 by leaf range (§1)
+```
+
+## 1. The CI reduction (the first work item; D31)
+
+**Where CI stands** (S7b:1707-1754). There are 20 test jobs: `check` 1, `unit` 4, `metrics-fast` 4, `metrics-quick` 11 (`.github/workflows/ci.yml:46-189`). SP7b's exit read cold 6:36, bound by `metrics-quick (region-params)` at 5:32 (`params.metric.ts` 288 s beside `region.metric.ts` 250 s), and 6:00, bound by `terrain-large-waterfalls-slice-0` at 5:15. A 6:00 wall needs every quick job ≤ about 5:20 (vitest ≤ about 295 s), because `metrics-merge` follows them, and every other job ≤ about 5:38 (S7b:361). The worst readings across the exit's five attempts: `unit (heavy-a)` 5:46, `unit (liveness)` 5:34, `region-params` 5:32, `check` 5:26, `unit (rest)` 5:25.
+
+**The target** (R46): CI under 6 min 0 s on two cold runs, with 20 jobs, no sample reduction and no gate loosened. It is recorded before any sim metric lands (Task 2-4), and again at the exit with the sim metrics in place (§14).
+
+**Lever 1: U2 by leaf range. This is new work.** `u2(seedText = '42')` takes no range today. It runs one shared setup, then decides each of `u2Leaves()`' 213 leaves on one thread (`src/metrics/liveness.ts:2244-2268`; the critic's correction).
+- `u2()` gains a part `k/n`. The leaves are split into ranges balanced by measured cost, not by count: the about 38 witness-search leaves and the island leaves dominate. The islands base is built only in the part that holds island leaves.
+- `params.metric.ts` keeps exactly one `metricTest('U2', ['value'])` and runs in two **existing** quick shards whose env partitions it, `METRICS_U2_PART` 0/2 and 1/2 (`.github/scripts/shardLib.mjs:5-6`, :44-56): `region-params` and the quick shard with the most measured room. No job is added, so CI keeps 20 jobs (R46). Not `METRICS_SLICE`, whose merge rules do not apply (`shardLib.mjs:89-140`).
+- The file's other test, U4 (`params.metric.ts:17`), runs only in part 0, so both parts never write it twice; each part writes its own leaves file (`U2.leaves.0.json`, `U2.leaves.1.json`). A run with no env (local, full tier) runs every leaf in one part, as today.
+- No merge job is needed. The gate is min 1 (every leaf live, `test/thresholds.ts:66-69`), so each part's verdict implies the whole's.
+- A unit test asserts the parts cover `u2Leaves()` exactly once, as `test/unit/shards.test.ts` does for files. So the sample is not reduced.
+- Edits: `liveness.ts`, `params.metric.ts`, `metricShards.mjs` and its comment, `test/unit/shards.test.ts:72-123`, `test/harness/fileCost.ts:26` (keyed per file), `ci.yml:167`'s cache condition, and the comment at `thresholds.ts:66-68`.
+
+**The catch, measured locally first.** Each part repeats `u2()`'s setup (a 200,000-point stream scan, the cave and island scans), and that time is unmeasured. The unit file `livenessSp7aLava`, with a similar setup, has a 53.6 s contended median (`fileCost.ts:40`). No quick shard had room for the whole U2: SP7b's 8a measured +27-41 % on `render`, `caves` and `caves-biomes-persist` (S7b:1747). So the split is first simulated locally, one cold simulation on the 4-CPU set as 8a was (under `systemd-run --scope -p MemoryMax=6G`, one heavy command at a time). Only then is it pushed.
+
+**Fallbacks, in order:**
+- **Lever 2:** worker threads inside `u2()` over leaf ranges, with one shared setup. This keeps one shard but is still bound to its 4 CPUs.
+- **Lever 3:** if the next pole is `terrain-large-waterfalls-slice-0` (cold #4's 5:15), re-slice the terrain-large-waterfalls pair by measured cost. These are merge slices, so the sample is unchanged.
+- **Lever 4, a structural cut:** the `unit (liveness)` shard recomputes per-leaf verdicts on the same setup as quick's U2 (`.github/scripts/unitShards.mjs:61-62`; `test/unit/fixtures/liveness.ts:188`). Sharing or deriving them cuts duplicated work, but removing a test reduces coverage, so it goes to the user before it is taken.
+
+**Also at the line:** `unit (heavy-a)` read 5:46 and `check` 5:26 at SP7b's exit, at or over their 5:38 line, and SP7c adds unit tests and a few seconds of `check`. The levers above shorten U2 and terrain-large, not those. So SP7c's own unit files go to the unit shard with the most measured room, never `heavy-a` (§12.5), its integration cases stay a few seconds, and the two cold runs of the reduction read heavy-a and check too. If heavy-a is itself the pole, its files are re-placed by measured cost among the four unit shards (no job added).
+
+If none brings the wall under 6:00, the controller stops for the user before any sim metric lands.
+
+## 2. The fluid byte and the two classes
+
+### 2.1 Volume (D15)
+
+The byte stays §2.2's (`src/world/blocks/fluid.ts:1-27`): bits 0-2 level, bit 3 falling, bits 4-5 type, bit 6 `unsettled`, bit 7 (§2.2). For finite water the level encodes volume: **n eighths = level 8 − n**, n ∈ 1 … 8. A falling finite voxel keeps its volume in the level bits, with bit 3 set, and is drawn full height as every falling voxel is (`fluidRules.ts:77-86`).
+- Generated bytes read as volumes are already consistent: a lake source is 8/8, and a generated flowing level k is (8 − k)/8.
+- Generated **permanent** flows keep Minecraft's meaning: level k is k steps from the source (§3.3).
+- Nothing about drawing changes, so R5's population and its readings are unchanged (§12.2).
+
+### 2.2 The finite flag (D16, D37, D38)
+
+- **Bit 7 = 1:** finite water written by the sim or by a user edit (bucket, paste, move). `packFluid` gains the flag. Generated bytes never set it (the proto, D's settle and the generated-fluid layer are unchanged).
+- **Readers:** every reader except the sim masks bit 7: the mesher's keys and faces, light, the walk, the eye, aim, the X-ray and the reveal. A unit pin asserts that a byte with bit 7 meshes, lights and collides exactly as the same byte without it. The master says readers ignore the bit (M:336), and the plan's first fluid task greps every `fluid` read to confirm it.
+- **Validators** (D37): the codec's decode, the edit and `copied` messages and the saved history accept bit 7 on a water byte. The clipboard stores water with bit 7 cleared. Each site gets a unit case.
+- **DiffStore** (`src/sim/edits.ts:714-719`; `src/sim/diffStore.ts`): a sim write removes the entry when the value equals the generated value, with bit 7 ignored only where the generated voxel classifies finite (§2.3). So a lake voxel drained and refilled to 8/8 leaves no entry, and a spring flow that returns leaves none either (its bytes have bit 7 clear and equal the generated ones). Bit 6 on finite water is always written clear (finite water has no cap, so it is never "unsettled"), and the comparison is on the whole byte otherwise.
+- **A voxel's class:**
+  - bit 7 set → **finite**;
+  - else, no DiffStore entry → **classified** (§2.3);
+  - else, an entry written by the sim without bit 7 → **permanent**: a permanent flow, or a source re-formed by the new-source rule (§3.6).
+
+  User edits write the water they introduce with bit 7 (§6.3), and an edit that keeps a voxel's fluid keeps its byte, so the third case comes only from the sim's permanent rules or from a user's edit that kept a permanent voxel's water (a block placed in the sea that holds water).
+- **Old saves** (D38): their water entries are user edits from before SP7c, a bucket's sources or pasted bytes, with bit 7 clear. By the rule above they would read as permanent. So at the open of a world whose record lacks `fluidSim`, every water entry without bit 7 gains it once (§8.2). The rule then holds for every save.
+
+### 2.3 The classifier (D17, D29; Point 2 (b))
+
+`src/sim/permanence.ts` classifies an **untouched** generated water voxel v (no DiffStore entry, bit 7 clear) the first time the sim reads it. The result is cached per column for the column's life and dropped with it, with every cache after a terrain Apply. The classifier is a pure function of the seed, the params and v's position: it reads only generated data, never the current world, and v's class depends only on the generated data of v's column's 5 × 5 at most (rule 1 reads its column's window; rule 2 also reads its neighbours' windows, for their tagged sources). So a reload, an unload or another touch order re-derives the same classes, and nothing is saved.
+
+1. **v is a proto fluid voxel** (every proto fluid voxel is a source, `src/gen/fluids/settle.ts:335-341`):
+   - **A spring**, by SP7b's predicate: an AIR voxel with cave byte 0, solid above and below, exactly three horizontal sides solid (`src/gen/fluids/springs.ts:337-353`; SP7b D18; `F4.springFalseHits` 0). **Permanent.**
+   - **Untagged** (cave byte 0): surface water. The generator filled it from the surface water level at the nearest quart corner (`aquifer.ts:20-21`, :583), so the classifier reads that same corner's column sample, not the block column's: **permanent** when the corner's level is the sea's or a river's (not a lake, `lakeMask` ≠ 1, `columnPoint.ts:53-56`), **finite** under a lake. These permanent voxels are **open water**, the targets of the search below.
+   - **Tagged** (cave byte set: aquifer water), Point 2 (b): **permanent** when the connection search of v's column joins v to open water, **finite** otherwise, whatever level the generator filled it to.
+2. **v is not a proto fluid voxel** (a settled flow, a fall, a rule-made source): **permanent** when the permanent derivation (§3.3) over the generated world, from the permanent proto sources alone, gives v exactly its generated byte. **Finite** otherwise: its byte came from a lake's or a closed cave's sources, alone or fuller than the permanent sources make it.
+   - The derivation for a column is run once, at its first touch, over the column's 3 × 3 (cap 12 plus the search's 4 ≤ 16 blocks, S7a:244). Its result is the column's class map. A tagged source in a neighbour column takes that column's own class, from that column's own connection search (below).
+   - **A mixed voxel**, fed both by a spring's flow and by a lake's spill, is permanent when the spring's derivation alone gives its byte, finite when only the spill makes it that full. Touching it changes nothing either way: permanent, it is re-derived to the same byte; finite, it is at rest (§3.4), and the weaker permanent offer does not replace it (§3.5).
+   - **A fast path:** a voxel listed in its column's reveal table (SP7b's phase 2, `REC_REVEAL`) was dry without the springs, so only spring derivations reach it, and it is permanent. A unit case checks that the fast path and the derivation agree on the spring fixtures.
+
+**The connection search** (Point 2 (b); its window rule is D17's controller's call). Run at most once per column C in C's life, the first time a classification needs it (C's own first touch, or rule 2 of a neighbour reading C's tagged sources), before rule 2's derivation:
+- **Window:** C's 3 × 3, 48 × 48 blocks over the full height. It is the **bound**: the search never reads outside it.
+- **What it searches:** a breadth-first search over 6-neighbours, starting from every tagged proto water voxel of C and passing only through tagged proto water inside the window, as generated (edits are not read). A component **joins open water** when one of its voxels is a 6-neighbour of an open-water voxel (rule 1). Every tagged voxel of C in a component that joins open water is permanent; the rest of C's tagged water is finite. Sea or river water is a target, never a path, so a cave joined to the sea only through a lake or through flowing water is finite.
+- **At most** the tagged water of the window, each voxel visited once per search: 9 × 98,304 voxels in principle, in practice the flooded caves within 16 blocks of C. A component that reaches the window's edge still unjoined is a **bound hit**: it is classified finite and counted (`connectSearchAtBound`, §12.1), since it may join the sea farther away. That is 2b's accepted consequence: "caves joined to the sea farther away drain".
+- **The same voxel gets the same class whatever column is touched first.** Only C's own voxels take their class from C's search. A neighbour column's voxels that C's search passes through are not classified by it: they take their class from their own column's search, over their own window. So a class is a function of the voxel's column and the generated data alone. One cave body can be permanent in the columns whose window reaches the sea and finite farther in (D4); where those parts meet, they meet as §3.5 says. A unit case touches a flooded cave spanning four columns in every order and asserts identical classes; DT1's `simDiffs` (orders, threads, a mid-run reload) checks it in the regions.
+- **Where it is stored:** in C's class cache, a bitset over C's 98,304 voxels (12 KB) shared with rule 2's class map, created at C's first touch and dropped with C or at a terrain Apply. It is not saved: a reload re-derives it (D17).
+- **The data it needs:** the retained protos (`store.generated`) of the window. Rule 2's derivation needs the classes of tagged sources in C's neighbours, hence their searches, so classifying C reads the retained protos of C's 5 × 5. A tick that pops a voxel of column P reads the classes of the water in P's 3 × 3 (the permanent derivation, the transfers and the room search, §3.3-§3.4), so it can read the retained protos of P's 7 × 7. Where one it needs is missing, P's ticks are parked as for a dropped proto (below) and resume when it is back; the count is recorded as `classifyParked`. The L set reaches RD + 1 (S7b:523), so with the simulation distance at most RD − 2 every disc column's 7 × 7 is in it; at RD − 1 and RD, the disc's outer one or two rings can park near water until you come closer, as a drain pauses at the disc's edge (D9).
+- **Its cost in the tick budget:** the search runs inside the tick that first pops a voxel of C, so its time counts in that tick's p95 and in `sim.tick`; F2's worst flood, a closed flooded cave breached into a cave net, includes such first touches. `sim.classify` records each search's time and visited voxels (p95 and max) beside the derivation's. **Estimate:** about 20-50 ns per visited voxel, so about 2-5 ms for a 100k-voxel flooded cave inside one window, enough to break the 4 ms tick on its own. One tick can need many searches: the first tick near a large flooded cave classifies the columns of P's 3 × 3, which needs the searches of up to the 25 columns of P's 5 × 5, each over its own window, so such a tick can cost tens of milliseconds; a full window of tagged water (9 × 98,304 voxels) bounds each search at about 18-44 ms. **The levers**, in order: (1) **a held tick**: the searches are made resumable, each wall tick spends at most a fixed count of visits on them (a count, so determinism holds), and while a needed search is incomplete `simTick` does not advance and nothing else ticks, so every result is the one an instant search gives, a reload included (an interrupted search restarts, and the tick is still held). All moving water pauses for those wall ticks, and the HUD's TPS shows it. Deferring only the waiting column's voxels was not taken: the in-memory progress of a search is not saved, so a reload would shift those voxels' ticks and break DT1's reload leg. (2) D29's fallback below. Each is taken only if `sim.classify` shows the tick's p95 broken.
+
+**Cost.** One column-point sample per quart corner touched, one connection search per column (and per neighbour whose tagged sources a derivation needs), and one derivation per column at its first touch. It is measured as `sim.classify` (§12.3, recorded) and inside `sim.tick`. If first touches break the tick's p95 after the search's own lever, D29's fallback applies: D writes a per-column class map into record int 15 at generation, by the same rules and windows, and the classifier reads it. That map needs the protos of the column's 5 × 5 when D writes it, a generation-order dependency the fallback's task must solve without breaking DT1's order parts. A dropped proto (`noProto`) leaves v unclassified; the sim then treats v's column as not Published and parks its ticks (§7) until D's proto is back.
+
+**Checked** by `permanenceMismatch` (§12.1): on the caves regions, the runtime classes against a harness reference computed from the same quart-corner samples, the same per-column window searches written independently over the region's arrays, a global permanent-only settle (the settle with every finite proto source withheld, as SP7b's phase 1 withholds the springs) and a global flood of each body, recorded per class. Gated 0 for the spring, sea, river and tagged (cave) classes, whose reference is exact; the flow classes of rule 2 are recorded. Two figures are recorded for Point 2: `connectSearchAtBound`, how often a search hits its bound, and `farSeaCaveShare`, the share of tagged water classified finite that the global flood joins to open water (the caves 2b lets drain).
+
+## 3. The rules (approach A)
+
+All rules run per voxel, in the sim's tick (§4), on water only in SP7c. A voxel acts every 5 ticks (`REVEAL_TICKS_WATER` 5, `SIM_TPS` 20, `src/core/constants.ts:298-300`; M:1214). Every popped voxel, whatever it holds, is first offered the permanent derivation's pull (§3.3), then acts by its class:
+- **lava:** unchanged; water never writes it (D11);
+- **permanent water:** re-derived (§3.3);
+- **dry:** takes the pull, if any (§3.3);
+- **finite water:** replaced by the pull when the pull is at least as full (§3.5), else the finite step (§3.4).
+
+### 3.1 The runtime reader (D18)
+
+`src/sim/simReader.ts` implements `FluidRuleReader` over the store's final sets (the current world). `ruleOffers` (`fluidRules.ts:265-320`) and `nearestDropDirsFor` (:157-253) are used unchanged: "its single step is the SP7a spec §4.1's" (M:2013). `passable` reads the current blocks. The reader's `protoFluid(x)`, read by the rules' source tests, the fall test, "below holds the type", the search's source skip and the new-source count (:147-176, :285-318), answers **the generated proto as it still stands**:
+- **the proto byte** where x is a proto fluid voxel whose current value is still its generated value: a source of water, or lava (which water reads as `block`, the settle's convention, :9-10, :147-150; D11);
+- **none** for every other voxel: flows, falls, sources the settle or the sim formed, user water, proto water that has drained or changed, and lava flows. This is what the settle's proto answers for its own flows (`settle.ts:205`; S7a:239, "a stream reaching water the settle itself placed falls into it").
+
+So an untouched world reads exactly as the settle read it. A spring falling onto an untouched lake spreads over it as generated. Once the lake below has drained, even in part, its voxels no longer hold their generated bytes, and the fall continues into the basin and spreads there (item 8: "a Minecraft-like spread, not a refill to the brim"). No water the sim or a user makes is ever a source for the rules.
+
+### 3.2 Permanent sources
+
+A standing permanent proto source (classified permanent and still holding its generated byte) never changes its own volume. It seeds the permanent derivation (§3.3). It is never drained, taken by the bucket (D6) or absorbed. A block placed in one removes it as any edit does (an edit, not the sim), and breaking that block back reverts it to the generated value, a standing source again.
+
+### 3.3 Permanent flows: derive, recede, return (D3, D5, D19)
+
+**The derivation** (`src/sim/permanentFlow.ts`). Once per tick, over the union of the 3 × 3s of the columns whose voxels are popped, the engine runs the settle's worklist (S7a §4.1-§4.2; the Pareto loop of `settle.ts:440-490`, whose acceptance it reuses; the rules are `ruleOffers`, never a copy) over the world **as it was at the tick's start**, through §3.1's reader, with three differences:
+- **Seeds:** the standing permanent proto sources. A standing finite proto source (a lake's) is touched as (source, 0) but never pushed, as SP7b's phase 1 withholds the springs. A source whose passable neighbours are all sources is not pushed either: no offer beats (source, 0).
+- **Propagation:** an offer into a voxel that held permanent water at the tick's start is accepted and pushed as the settle accepts it. An offer into any other voxel (dry or finite) is kept as that voxel's **pull**, the least such offer by the settle's order, and is not pushed. An offer into lava is dropped.
+- **State:** per voxel the settle's pairs (value code → least horizontal distance, S7a:242-243), not one distance, so a woken front near the cap ends where the settle ended it.
+
+The result is kept per column window across ticks and recomputed only where a block or a permanent voxel changed since, within the cap plus the search (16 blocks). Its cost is inside `sim.tick` (§12.3); if it dominates, the lever is to recompute only downstream of a change.
+
+**The step for a permanent voxel p:**
+1. p's new value is its lowest derived pair, with bit 6 set exactly as the settle sets it (at the cap with a passable target).
+2. With no derived pair, p **recedes**: it becomes air (fluid 0).
+3. A dry voxel with a pull takes the pull's value, with bit 7 clear: it becomes permanent water. This is how a flow advances.
+4. When a voxel changes, it and its 6 neighbours are scheduled at now + 5.
+
+**Recede and return.** A block across a fall removes the derivation below it. The voxel just under the block is scheduled by the edit (§6.1), finds no pair and recedes; its change schedules the next, and so on, one block per water step (4 blocks/s). That is the fall pulling back. Breaking the block lets the derivation reach below again: the voxel under it takes its pull, and the fall advances one block per step. It converges to the settle's least fixed point for the same standing sources. That point is unique whatever the order (`settle.ts:20-21`; S7a:242), so the flow ends **exactly** in its generated bytes, its DiffStore entries vanish (§2.2), and F1's `returnMismatch` checks it.
+
+**No count-to-infinity.** The derivation starts only from standing sources, so two flows that feed each other with no source behind them get no pair and recede at their next tick.
+
+**The cap-12 staircase** (the playback; SP7d's note): a woken spring flow stops where the settle stopped it, because the derivation is the settle's. The reset after a fall is SP7d's change to `fluidRules.ts`. It will change the settle and this rule together, since both call the same function.
+
+### 3.4 Finite water: fall first, share, then drain (D1, D2, D20; Point 1 (a))
+
+A finite voxel p holding n eighths (bit 7 set, or classified finite), when the pull did not replace it, does the following at its tick, reading **current** values (§4.3). Finite water is never written with bit 6.
+1. **Fall first.** Let b be the voxel below. If b is passable and dry, or holds finite water of volume m < 8, p moves min(n, 8 − m) eighths into b. If b holds permanent water, all of p's volume moves into it and is gone (absorbed, D4). b's falling bit is set while the voxel below b has **room**, and cleared when b lands. A voxel has room when it is passable and dry, holds finite water below 8/8, or holds permanent water (which absorbs what falls into it).
+2. **Then share sideways** with what is left (n' eighths; skipped when n' ≤ 1):
+   - The candidates are the horizontal sides that are passable and dry or hold finite water, never permanent water or lava.
+   - If `nearestRoomDirs` finds a voxel with room below within 4 blocks, only the sides toward the nearest one are candidates. It is the rules' search (`fluidRules.ts:157-253`) with one change: a "drop" is a searched voxel whose voxel below has room (step 1), not merely passable, so water below a full lake is not a drop (inside a lake every side would otherwise read as one).
+   - p hands out one eighth at a time, each to the candidate holding the least, ties in the side order −x, +x, −z, +z, while that candidate holds at most p's current volume − 2. Volume is conserved exactly, p never ends below a receiver, and an evaluation hands out at most 8 eighths.
+3. **Then the drain map** (Point 1 (a)). If p still holds water and has a finite distance on its layer's drain map, it passes one eighth to the side with the least map distance below p's (ties in side order), when that side holds less than p and at most 6 eighths.
+   - **The map** (`src/sim/drainMap.ts`): for a layer y, a voxel's distance is the least, over the **openings** O at y (voxels that are passable, dry or finite, and have room below), of the breadth-first distance from O through voxels at y that hold finite water, inside **O's column's 3 × 3**. It is read from the world as at the tick's start, as the permanent derivation is (§4.3), built for a layer at the first evaluation in a tick that needs it and kept for the rest of the tick. So it is a function of the world alone, never of which voxels the tick pops.
+   - **Classes on the map** (controller's call): the map reads water as permanent only when it is permanent **at a glance**: a sim-written entry without bit 7, or untouched open water (rule 1's untagged sea or river water, §2.3, which needs only the column's own proto and the generator context). All other water counts as finite on the map, and room below is judged the same way. *Reason:* the exact class of every water voxel in a 5 × 5 would need the protos of a 9 × 9. Permanent water the map reads as finite (sea-connected cave water, a spring's flow) can only misdirect an eighth beside it, never receive one: the transfers use exact classes (§3.5). And room judged at a glance is always real room, which the rest argument below needs.
+   - **Its data and cost:** a voxel of column P can be reached only from openings in P's 3 × 3, so its map reads the current world and the retained protos of P's 5 × 5; a tick that needs a column of it that is not Published parks P's ticks (§4.2, §7). One opening column's map is at most 48 × 48 cells per layer, so a layer costs at most nine such searches per popped column's neighbourhood, inside `sim.tick` (**estimate**: well under 1 ms per layer). If it dominates in F2's flood, the lever is to keep each map across ticks and update it only where an opening or a wet voxel changed.
+   - **It comes to rest.** Without an edit the permanent water only grows (its sources stand and its offers only improve, §3.3) and its reach is bounded, so it stops changing after finitely many ticks. From then on every finite transfer lowers, in this order of priority, (1) the finite volume (an absorption), (2) the finite water's total height (a fall), (3) its sum of squared volumes (a share, or a map move to a neighbour at least 2 eighths lower; a map move to a neighbour exactly one eighth lower leaves it unchanged), and none raises a quantity of higher priority. These are whole numbers bounded below, so after finitely many transfers only map moves to a neighbour holding exactly one eighth less are left. None of them can empty its giver: that needs a receiver dry at the tick's start, which on the map is an opening, and it would fall at its next tick (a map move never fills its receiver, so the room below it stays). So no wet voxel disappears and no opening closes, the maps only shorten, and each move lowers (4) the total map distance of the finite eighths. So no sequence of transfers repeats, and the water stops. The rules task writes the argument out, and a fixture asserts rest on every scenario of §3.8.
+   - **What it gives** (the user's 1a): inside the 3 × 3 of the opening's column, the lake's water on the gap's layer and above it drains to the gap, as a ripple spreading back from the hole, until what is left lies below the gap. Beyond that 3 × 3 the share's 1/8-per-block tilt stays. On the gap's layer, thin films may stay where the water around them has drained and left them off the map (step 4). The lake-rim fixture (§3.8) checks this end state.
+4. **Empty → air.** A voxel left with 0 eighths becomes air (fluid 0). **Thin layers stay:** a voxel of 1/8 never shares (step 2 needs n' ≥ 2). It moves only by the map, toward an opening, where it falls. Away from any opening, a step of 1/8 between neighbours is at rest.
+5. **Scheduling.** Every voxel whose value changed, the givers and the receivers, is scheduled at now + 5 with its 6 neighbours.
+
+**At rest.** A generated lake is at rest under these rules: equal 8/8 neighbours, full water or rock below, and no opening on its layers (a generated fall is full, 8/8). So touching its surface far from any opening moves nothing. A generated spill whose levels fall by one per block is at rest too: neighbours differ by 1/8, and its flowing voxels rest on rock or on full water. The exception is a capped front, where the generator stopped a spill at its reach with a level above 7 left: touched, it shares on, since finite water has no cap, and it draws the lake down through the spill until the lake's surface lies below where the spill leaves it (the playback: "finite spills run until their volume is spent"; D1). F3 checks such a cascade (approval II).
+
+**Pace.** Through a 1-block opening, about 4-8 eighths cross per water step (**estimate**: the share hands the gap at most half its feeder's lead, the map adds an eighth per feeder), at 4 steps a second. So a lake of 1,000 blocks of volume takes about 4-8 minutes to pass a 1-block hole (**estimate**, measured as `drainSeconds`: the simulated time from the break until the lake-rim fixture is at rest, its water inside the gap column's 3 × 3 below the gap). The review link (§13.2) shows it to the user before any tuning. The levers then are the share's threshold, the search's reach and the map's step (how many eighths a map move passes; a move of k eighths still goes only to a neighbour holding at least k less and never fills it, so the rest argument holds), never a change of model, and never the map's bound, which is the user's "bounded to the touched 3 × 3" (1a).
+
+### 3.5 Where permanent and finite water meet (D4)
+
+- Finite water falling into permanent water is absorbed (§3.4 step 1). Finite water never shares or moves by the map into permanent water.
+- A permanent pull into a finite voxel replaces it when the pull is at least as full by the settle's order: a source (code 0), then a fall (1), then flowing level k (1 + k). A finite voxel's code is 0 for 8/8 standing, 1 when falling, else 1 + (8 − n). The comparison and the absorbed volume use the finite voxel's **current** value, so a share into it earlier in the same tick is counted, and `volumeDrift` balances the absorption exactly.
+- Otherwise the finite voxel stays. For the rules it reads as none (§3.1), unless it is untouched generated proto water, which reads as a source, so a permanent flow spreads over a full untouched lake as generated.
+
+### 3.6 New sources (D18)
+
+The rule (`fluidRules.ts:308-318`) applies at runtime as written, over §3.1's reader, inside the permanent derivation. So a dry voxel becomes a source only between ≥ 2 sources of the generated world still standing, offered by a standing permanent source, over rock or a standing source. A lake's untouched sources count, as they do in the settle, but a lake never offers (its sources are withheld, §3.3). A source the sim re-forms this way is a permanent flow at value source, re-derived each tick: it never counts as a source itself.
+- So no chain of sources crosses a floor, and lakes and bucket water never make permanent water: "ya no tendríamos los bloques de 'fuente permanente'".
+- A channel dug from the sea holds sources only where a voxel has two untouched sea sources beside it, in practice at its mouth; further in it holds flowing water, as the generated coast does (D5).
+- The master's two wordings are reconciled: generation keeps "proto sources" (M:950), and the runtime reads "sources of the generated world still standing" (§16 item 7). For permanent water a woken fixed point equals the settle's for the sources still standing. For finite water it may differ, by design. That answers the owed "whether a woken generated fixed point may differ from settle's" (S7b:726).
+
+### 3.7 Lava in SP7c (D11)
+
+No lava voxel is scheduled or written by the sim, and an offer into a voxel holding lava is dropped. The water rules read standing proto lava as `block`, the settle's convention. Water/lava contacts (lava with `unsettled`, S7a:238) stay as generated. `A2.contacts` stays recorded. The lava sim, its cap 14 at runtime, the contact step and the reactions are SP7e's (§17).
+
+### 3.8 Worked examples (each a unit fixture, §12.5)
+
+- **A lone permanent source on a plane:** the radius-7 diamond, 113 voxels (the source and 112 flows, level k at Manhattan distance k), in 35 ticks.
+- **A spring on a plane,** by SP7b's predicate (three solid sides): the half diamond, 49 voxels in front of its open side, in 35 ticks.
+- **A lake rim broken** above a valley, the lake inside the gap column's 3 × 3 (the map's bound): the gap voxel receives volume and falls; the lake's edge voxels level toward it; the surface sinks as a ripple until what is left lies below the gap (Point 1 (a)); the valley gets a stream that thins to layers. Volume is conserved (`volumeDrift` 0) and the end state comes to rest. **The end state asserted:** no water above the gap's layer, and on the gap's layer at most 1/8 per voxel on average (the thin films of step 4), recorded as `drainResidue`; the time to it is `drainSeconds`. A second, wider lake records the tilt beyond that 3 × 3.
+- **A spring's fall blocked and unblocked:** it recedes to the block, then returns to its generated bytes, with no entries left beyond the edit's own (`returnMismatch` 0).
+- **A woken capped spring front:** touched, it changes nothing.
+- **A bucket on flat ground:** 8/8 spreads to a resting puddle of about 6-8 cells, neighbours differing by ≤ 1/8, 8 eighths in all.
+- **A block taken from a lake by the bucket:** a dent of about 2/8 at its centre, at rest, the lake's volume less 8 eighths.
+- **A sea wall broken into a dry cave:** permanent flows with levels, falls and the cap; nothing fills to the brim.
+- **A spring falling into a lake that is then drained:** the fall continues into the basin and spreads there, Minecraft-like.
+- **Two flows feeding each other, their source cut:** both recede at their next tick.
+- **A flooded cave spanning four columns, joined to the sea inside one column's window only** (Point 2 (b)): the same classes whichever column is touched first; opened at its far end, the far part drains, and the sea's flow follows it in with its 12-block reach.
+
+## 4. The tick engine (D21)
+
+### 4.1 Schedule
+
+`src/sim/fluidSim.ts` keeps a binary heap of pending voxel ticks keyed **(dueTick, cz, cx, voxel index)**. The voxel index is the column-local `(y + 64)·256 + lz·16 + lx`, 17 bits. A Map keyed `colKey·98304 + index` deduplicates, applyEdits' key form (`src/sim/edits.ts:334-352`): scheduling an already pending voxel keeps the earlier dueTick. The full key order makes ties between columns deterministic, so F1's tick log is identical across runs (the owed "cross-column tiebreak", S7b:726). This replaces §4.11's "(dueTick, packedPos)" (§16 item 7). The coordinator's per-stage heaps are the pattern (`src/engine/coordinator.ts:565-567`).
+
+### 4.2 A tick
+
+1. `simTick` += 1.
+2. Pop entries with dueTick ≤ simTick in key order, at most **`SIM_MAX_UPDATES`** (8,192 to start, M:1231; set by measurement, below). The rest are **deferred**: re-keyed to dueTick simTick + 1 at once, so their order after a save and reload is the same as without one. An entry whose column is outside the sim disc, or whose 3 × 3 is not all Published, or that needs a column the classifier or the drain map reads and does not have (§2.3, §3.4), is parked instead (§7).
+3. Evaluate each popped voxel (§3). Permanent derivations read the tick's start; finite transfers read and write the section scratch at once (§4.3).
+4. Commit the tick's writes through the shared section writer: coalesced per (column, section), relit together, DiffStore entries updated, one `publish()` per writer (§5.6).
+5. Add the touched columns to the pending `ticked` post (§5.1).
+
+An "update" is one popped evaluation. The cap is a count, never a time, so the result depends on tick counts only, whatever the machine's speed. `F2.updatesOverCap` is 0 by construction; `deferredMax`, the most updates deferred in one tick, is the informative figure and is recorded.
+
+**The cost per update** (**estimate**, measured by `sim.tick`): a finite step is a few array reads and at most one room search (a breadth-first search of up to 41 cells, `fluidRules.ts:179-231`), about 1-3 µs; a permanent step reads its derivation, whose recomputation is shared by the tick's voxels and done only where something changed; the relight runs once per touched (column, section) group, about 24 µs for an edit-sized group (`test/baselines.json`, `kernels.relight.edit`) and more for a large one. Together, about 5-30 µs per update in a large flood, so 8,192 updates could take 40-250 ms, well past the 4 ms the master pairs with 8k (M:1231). Every voxel of one flood acts on the same tick modulo 5, since all are scheduled at now + 5, so the busy ticks carry it all. A column's first touch adds its connection search and derivation (§2.3) to the tick that pops it; F2's worst flood first-touches every column it reaches, so `sim.tick` counts them, and `sim.classify` measures them apart.
+- **The cap is set by measurement** (Point 3 (a)): the worst flood (§12.1) is run in the Node bench, and `SIM_MAX_UPDATES` is lowered to the largest power of two whose busy-tick p95 is ≤ 4 ms on the reference laptop. The cap counts updates, not search visits: if first-touch searches alone break the p95, their own lever applies (§2.3), not a lower cap. Each change is a constant, recorded in the Threshold log as a §4.11 amendment; the gate is not changed. A lower cap slows the largest floods (D39).
+- The tick p95 is taken over ticks that ran at least one update, so idle ticks do not dilute it.
+
+**Store limits.** A tick reserves the section writer's headroom before it writes, as edits do (`src/sim/edits.ts:41-60`). If the store lacks room, the tick writes nothing, defers every popped entry to the next tick and records `storeFullDefers`; it is not a sim failure. The engine reads the final sets at read depth 0 and releases each read section before writing, as `applyEdits` does (`edits.ts:28-31`).
+
+### 4.3 What a voxel reads
+
+- **Permanent derivations** read the world **as at the tick's start**. A voxel changed earlier in the same tick answers its before-value, from a per-tick map of before-values. *Reason:* a front then advances exactly one block per water step whatever the pop order, like the reveal's synchronous rounds. So F1's arrival matches SP7b's replay reference, `referenceReveal`, round × 5 ticks (`test/harness/refs.ts:1019-1069`; §12.1).
+- **The drain map** (§3.4) also reads the world as at the tick's start, so it does not depend on the pop order or on which voxels are popped, which the rest argument needs.
+- **Finite transfers,** and a pull's replacement of finite water (§3.5), read **current** values, so two givers never overfill one receiver, an absorption counts what is there, and volume is conserved exactly.
+
+### 4.4 The loop
+
+- The sim worker runs the engine from a drift-corrected 50 ms timer.
+- If the worker fell behind (a flush's synchronous encode, a long tick), it runs at most `SIM_CATCHUP_TICKS` = 2 ticks per wake and then drops the backlog. Sim time slows down rather than bursting. The HUD shows the effective TPS.
+- An edit message is applied between ticks, never inside one.
+- While the heap is empty, the timer stops. It restarts when a tick is scheduled, when a `view` brings parked ticks into the disc, or when a column with parked ticks inside the disc is Published (§7). Ticks parked outside the disc cost nothing. An idle world costs no tick (F3).
+- The engine is a pure module over a store and a DiffStore. Tests, metrics and the Node bench call `tick()` directly.
+
+### 4.5 Failure
+
+An exception in a tick is a sim failure, as any handler error is today: the worker latches, the page disables editing and shows the notice (`src/workers/simHandler.ts:241-260`; `src/ui/world/worldPage.ts:1605-1626`). A full store is not an exception (§4.2). The engine checks each popped voxel's 3 × 3, and the farther columns its classification and drain map read (§2.3, §3.4), through `publishedAt` before reading them; a column that is not Published is parked, not read (§7).
+
+## 5. The plumbing the recon found missing
+
+### 5.1 Messages (D23)
+
+- **ToSim `view {seq, cx, cz, simDistance}`** is posted when the camera column or the effective sim distance changes (`effectiveSimDistance`, `src/engine/renderDistance.ts:20-22`), after the page has taken the holds of §5.2. **FromSim `viewed {seq}`** answers once the sim has re-parked by the new disc. Only then does the page release the holds the new disc no longer needs.
+- **ToSim `simPause` / `simResume {params}`** (no reply): see §8.3. `simResume` carries the applied params, from which the sim rebuilds its generator context (D29).
+- **FromSim `ticked`** is **unsolicited** and has no id. It is posted at most every `SIM_POST_MS` = 100 ms, only when something changed, and carries:
+  - `dirty`, a Float64Array of colKeys;
+  - `entryAdded` and `entryRemoved`, as `edited` carries them (`src/workers/protocol.ts:875-879`);
+  - the figures: ticks run, the tick p95 over the last 2 s, updates, deferred, parked.
+- **Order** (D23): the sim posts any pending `ticked` immediately before any reply (`edited`, `copied`, a diff), and the page applies `entryAdded`/`entryRemoved` in message order. Otherwise a `ticked` held for up to 100 ms could remove a column from the entry set after an `edited` reply had added it back, and D would then skip that column's overlay at its next load, the user's edit included. An integration case drives that sequence (a tick empties column C, an edit refills it) and asserts C stays in the set.
+- **`simClient`** handles `ticked` before matching replies to requests. Today any message with no pending request is fatal (`src/engine/simClient.ts:156-157`); `ticked` gains its own branch and calls an `onTicked` callback. Parsers: `parseFromSim` and `parseToSim` (protocol.ts:1023, :1080) gain the new types, each with a unit test.
+
+### 5.2 Columns the sim may touch (D24)
+
+`applyEdits` throws when a 3 × 3 column's final data is missing (`src/sim/edits.ts:185-186`). Today safety rests on the page's `simPin` of an edit's 3 × 3 until its reply (`coordinator.ts:120-122`, :1003). Ticks have no reply. So:
+- The coordinator gains a second count, **`simHolds`**. `freeable` also needs it at 0. Unlike `simPins`, a hold never makes a MESH an edit drop (`coordinator.ts:1322`).
+- The page holds the 3 × 3 of every column in the sim disc, taking new holds before `view` and releasing old ones after `viewed`.
+- With the sim distance ≤ RD, every disc column is in the MESH set and its 3 × 3 in the L set (SP7b §8, S7b:516-523), so the holds never keep a column the coordinator would otherwise free in view. They matter when RD drops, on a teleport and during an Apply (§8.3). This is SP7c's check of §4.8's "a tick's 3 × 3 stays Published at the RD ring" (M:1175), asserted by an integration case at RD 2 and RD 16.
+- **The classifier and the drain map read farther than the holds:** a tick popping a voxel of P can need the retained protos of P's 7 × 7 (§2.3) and the current world of P's 5 × 5 (§3.4). The holds stay on the disc's 3 × 3; a column whose tick lacks one of them parks (§7) and resumes when it is back.
+- `SIM_MIN` 2 (`renderDistance.ts:12`) is re-checked for the sim: the disc of radius 2 holds the player's 3 × 3 and every click's reach (6 walking, 10 flying, both < 32). It is kept.
+
+### 5.3 Remeshing (D25)
+
+`coordinator.markSimEdited(keys)` is new. It sets a per-slot **`simWanted`** flag, not `editSeq`, since a sim change is not an edit in flight, and puts the slot on a **sim ring**: deduplicated, served after the edit ring, its MESH on the aux lane at a priority after the edit's −1000 (`src/engine/workerPool.ts:41-42`, :415-416). A slot is issued again only once `SIM_REMESH_MS` = 100 ms have passed since its last sim MESH, and at most 2 sim MESH jobs are in flight (**estimate**, set by L15). The unit stays the whole column (`src/mesh/column.ts:639-664`).
+- **Staging** (D25): `meshSeq` is bumped when the sim MESH is issued, as `requestRemesh` does for the reveal (`coordinator.ts:1667-1678`), not when `ticked` arrives, so a MESH in flight longer than 100 ms is not superseded by the next post. Intake stages a sim MESH again at the same epoch when `simWanted` is set, beside the `edited || remeshWanted` exception (`coordinator.ts:1356-1360`), which would otherwise throw "staged over a pending payload". A sim change arriving while a sim MESH is in flight sets `simWanted` again, and the slot is reissued after it.
+- **"≤ 10 Hz per section" holds by construction:** a section is remeshed at most when its column is, at most every 100 ms. F2's `remeshHz` measures it.
+- **The lever if L15 stutters on the Iris Xe** (`docs/backlog.md:42`): a section mask on the sim's MESH, so the payload replaces only the dirty sections. It is measured, not built.
+
+A MESH that reads a column the sim publishes during the job is caught by the version check at intake and requeued, as today. The count is recorded as `simDropped` (§12.3).
+
+### 5.4 The entry set and D's read-through
+
+`ticked`'s `entryAdded` and `entryRemoved` update `simClient`'s set of columns with entries (`simClient.ts:158-194`). The coordinator's D asks the sim for a column's diff only when that set holds it (`coordinator.ts:429-441`), so a column whose only entries came from the sim still gets its overlay after an unload and reload. The reveal's `setEdited` reads the same set (`worldPage.ts:4512`).
+
+### 5.5 Autosave and the flush (D26)
+
+- The page counts `ticked` posts with changes as the autosave's "changed", as `countAccepted` does for edit replies (`worldPage.ts:3709-3722`).
+- The cadence is unchanged: a 2,000 ms timer plus hide, close and leave (`autosave.ts`). A draining lake thus flushes at most every 2 s.
+- `flushSyncPart` (`simHandler.ts:135-150`) encodes each dirty column with its pending and parked ticks (§8.1). A column whose ticks changed is marked dirty for that reason. Today it writes a column only when it has entries and deletes its key otherwise (:141-146); from SP7c it writes every column with entries **or** ticks, with zero sections when it has only ticks, and deletes the key only when it has neither. The backup's copy (`backupCopyOps`, :157-160) walks the same union. The encode is synchronous on the sim worker and delays the next tick (§4.4).
+- **The flush's budget under ticks:** P1's `persist.flush` p99 ≤ 2 ms (`test/bench/gates.ts:66`, :110) is also measured with the worst flood's state at its peak, trailers included (a `persist.flush.flood` bench row, gated as `persist.flush`). If it fails, the lever is to encode only the columns whose ticks changed since the last flush, which this design already does, then to cap the trailer per flush.
+- Firefox's about-160 ms IndexedDB commit (`docs/backlog.md:41`) is asynchronous and does not stop ticks. L15's Firefox run records the tick p95 and frame times across flushes.
+- `beforeLeave`'s wait is unchanged.
+
+### 5.6 Writing and relighting (D22)
+
+`applyEdits`' section writer (`edits.ts:505-586`) becomes a shared internal entry point. It writes a group of voxels of one section, patches heightmaps, runs one `relightMany` over the 3 × 3 and updates DiffStore entries. `applyEdits` calls it after validation, and the tick engine calls it with no `expect`.
+- **Relight budget:** water's opacity is 1 (M:338), so every fluid change seeds light. One relight call holds at most 4,096 seeds in a 3 × 3 window (`src/light/relight.ts:105`, :415), which is exactly one (column, section) group's size, so a group never needs splitting.
+- The relight's time counts in the tick's time. P1's `sim.tick` and F2's `tickP95Ms` include it.
+- If the worst-case flood's p95 passes 4 ms, the lever is a lower `SIM_MAX_UPDATES` (§4.2; Point 3 (a)), a constant, so determinism is kept. Each step of it is recorded in the Threshold log as a §4.11 amendment, never as a change to the gate.
+- `relight.edit`'s p95 ≤ 3 ms and edit → visible ≤ 50 ms p95 (M:1259) are unchanged for user edits. Ticks share the sim worker with edits, and an edit waits for the tick in progress (§4.4), so edit → visible is also measured during a flood: L15's `floodEditVisibleP95`, gated ≤ 50 ms (§12.3).
+
+## 6. Edits, the bucket and undo
+
+### 6.1 Every edit schedules its neighbours
+
+§4.12 step 2 (M:1254): after an accepted edit's writes, `applyEdits` schedules each edited voxel and its 6 neighbours at now + 5, whatever they hold. The edited voxel is always scheduled: a block broken between the sea and a dry cave leaves air there, which only its own tick can fill (§3, the pull). Activation stays edit-only (D18). An edit that changes nothing schedules nothing. Paste, cut and move (`src/ui/world/pasteBatch.ts`) schedule nothing in SP7c (D12; SP7e).
+
+### 6.2 Fluid-loose clicks (D8)
+
+Break, place and both buckets send a per-edit flag **`looseFluid`**. Validation then compares the block state (`value >>> 8`) with `expect`'s, and the write keeps or clears the current fluid by the placed state's `FLUID_MODE`. The reply's `prev` is the voxel's actual previous value, so the history records what was really there. Undo, redo, paste, cut and move keep exact validation.
+
+### 6.3 User water is finite
+
+`applyEdits` sets bit 7 on the water a user edit introduces: the bucket, paste and move. Two exceptions keep the byte as it is: a revert to the generated value, which writes the generated byte, and an edit that keeps the voxel's current fluid (a block placed or broken in water by its `FLUID_MODE`, `interaction.ts:93`, :168), which keeps the voxel's class. So a block placed in the sea leaves sea water around it, not a finite voxel that would fall into the sea, and no user action makes a permanent source (D12, D16). Whether a pasted spring should stay a spring is SP7e's question (§17).
+
+### 6.4 The bucket (D6)
+
+- **Water bucket** (`interaction.ts:157-163`): it writes 8/8 finite water (`WATER_SOURCE | FLUID_FINITE`) into air or a `hold` state, as today, and §6.1 schedules it, so it flows ("buckets placing flowing water", M:2013).
+- **Empty bucket** (`interaction.ts:198-205`), on the first fluid voxel on the ray. The page cannot tell a sea voxel from a lake voxel (both are generated bytes with bit 7 clear, and the classifier lives in the sim worker, D29), so the **sim decides**: the edit carries a `bucket: 'take'` flag, and the sim answers by the voxel's class:
+  - finite water: removes it, whatever its volume, and the voxel and its neighbours are scheduled, so the lake around fills the hole by sharing, leaving a shallow dent ("the lake drops a little"; D6);
+  - permanent water: nothing is written, and the reply's refusal `permanent` adds no history step and shows no notice ("refills without lowering them");
+  - lava: as today.
+- **Lava bucket:** unchanged.
+
+### 6.5 Undo (D7)
+
+The sim's writes never enter block history; history is fed only by `actionPost` (`blockHistory.ts:217-229`). Undo and redo post their steps with exact `expect`. When the refusal is `changed` and every differing voxel differs in its fluid byte only, or the current value holds water the step did not write, the notice reads "Can't undo there: the water has moved". Otherwise it keeps today's text. The step is dropped either way (`blockHistory.ts:124-145`). This is the user's "refuses with a notice" (item 9), refusing also where water has left (D7). Undo refuses more often near water, which matches the decision.
+
+An old save's migration (D38) gives its water entries bit 7. It applies the same change to the water values of the saved history's steps, so an old step that placed water still matches the world and undoes as before.
+
+## 7. The simulation distance (D9)
+
+- **The disc** is the reveal's: a column is inside when its distance from the camera column is within `simDistance` + 0.5 (`src/render/reveal.ts:815-818`), with `simDistance` = `effectiveSimDistance(stored, RD)`.
+- **Parking.** A tick popped for a voxel whose column is outside the disc is moved to that column's **parked list** with its remaining delay (dueTick − simTick, ≥ 0). Writes from a tick inside the disc may still land in a neighbour column outside it, which is held and Published (§5.2), and that column's own ticks then park. A parked column's list is saved in its trailer (§8.1).
+- **Resuming.** When a column enters the disc (`view`), or a disc column whose 3 × 3 was not all Published becomes so, or whose tick lacked a column the classifier or the drain map reads (§2.3, §3.4) gets it back (the engine keeps the set of parked columns inside the disc and re-checks it each tick), its parked ticks re-enter the heap at simTick + their remaining delay. A draining lake crossing the disc's edge therefore stops at the edge and resumes on approach (the playback).
+- **Edits are always inside the disc:** its radius is at least 2 columns plus a half (40 blocks), beyond a click's reach of 6 walking and 10 flying.
+
+## 8. Saves, ticks and old worlds
+
+### 8.1 The trailer (D27)
+
+`encodeColumnSections(col, genKey, ticks)` gains a `ticks` parameter (it writes none today, `src/persist/diffCodec.ts:186-192`). A column's ticks are its pending heap entries and its parked list:
+- `packedPos` = the 17-bit voxel index (u32 field, M:511);
+- `dueOffset` = the remaining delay at encoding, clamped to 0 … 65,535; a deferred tick already sits at simTick + 1 (§4.2), so its offset is 1 and a reload keeps its order;
+- sorted by `packedPos`, canonical (M:513);
+- at most 65,535 per column, the u16 count (`diffCodec.ts:120`, which throws beyond it). A column holding more keeps the first 65,535 by `packedPos`; the rest are dropped, their water stays still until touched, and `trailerDropped` is recorded. A column has 98,304 voxels, so this needs a flood filling two thirds of one column at once.
+
+At load (`simHandler.ts:200`, which drops ticks today), a column whose header genKey equals the world's current genKey keeps its ticks, parked until the column enters the disc. A column with ticks and no entries loads its ticks alone. A column under another genKey (an older-generator open, §2.7) drops them, and its entries stay (they apply under any generator, M:507). `.wiworld` import (`src/persist/wiworld.ts:116-132`) carries the decoded ticks through its re-encode with the same genKey rule, and the bench's encoder passes none (`bench.ts:4724`).
+
+### 8.2 Old saves and dry pockets (D10)
+
+A save from before SP7c has empty trailers and no bit 7, and its world record lacks `fluidSim` (D38). Loading it schedules nothing. At its open, before any edit, every water entry without bit 7, all user edits, gains bit 7, and so do the water values of its saved history (§6.5); the world record gains `fluidSim: 1`, written with the next flush. So a pasted or bucket source in an old save is finite water once touched (D10). A world opened with `fluidSim` is never migrated again, so a permanent entry the sim wrote (a sea flow into a cave) stays permanent across reloads. An integration case saves an SP7c world whose sea flow has settled (empty trailers), reloads it, and asserts the flow still recedes when cut. A pocket dug beside water before SP7c stays dry with still water around it until an edit touches it (`test/integration/caveSavedWorld.test.ts:23`, :469, whose "no sim until SP7c" comment becomes "dry until touched"). A new case breaks a block beside the pocket and asserts that the water flows in.
+
+### 8.3 A terrain Apply
+
+- When the page starts an Apply that regenerates columns (`editState` 2), it posts `simPause`. The sim stops ticking and keeps its heap.
+- When the Apply completes, the page posts `simResume` with the applied params. The sim rebuilds its generator context from them (D29), drops every pending and parked tick (the terrain changed under them) and every permanence cache and derivation, and marks every column that held ticks dirty, so the next flush rewrites it without them. DiffStore entries stay at their coordinates (D14 of SP5b; `src/sim/diffStore.ts:5-6`).
+- So restoring the old params later (the old genKey again) cannot bring dropped ticks back from a column the flush did not rewrite.
+- Nothing moves until the next edit, as after a load (D40).
+
+## 9. How the reveal and the sim meet (D28)
+
+- SP7b's rule stands (S7b §5.5, D7): an edit finishes the reveals it touches, and the sim continues from what is shown.
+- The sim reads the final sets, where a revealing flow is already complete. `ticked`'s dirty columns go to `reveal.markEdited` before `coordinator.markSimEdited`, in `editPath`'s order (`src/ui/world/editPath.ts:161-162`). So any column the sim writes has its reveals finished, within ≤ 100 ms of the write. For that long the player may see a reveal still running beside a sim change, which is accepted.
+- The masked readers (the walk, the eye and aim read what is shown; SP7b §7) need no change.
+
+## 10. Failure modes and review focus
+
+- **Lost sim changes:** a column whose only entries came from ticks loses its overlay after a reload, or is never remeshed. This is covered by `ticked`'s entries and dirty lists (§5.1, §5.4) and an integration case: tick, unload, reload, compare.
+- **Freed columns mid-tick:** covered by the holds (§5.2) and the engine's `publishedAt` check (§4.5).
+- **Remeshes starving streaming or user edits:** the sim ring is served after the edit ring, with its in-flight cap. L15 and G1 measure it.
+- **Nondeterminism:** a time-based cutoff, a read order that leaks into permanent flows, a Map iteration order. These are covered by the count cap, start-of-tick reads, the sorted heap, DT1's `simDiffs` and F1's `tickLogDiffs`.
+- **Volume drift:** a rounding leak in the share rule, absorption miscounted. Covered by F1's `volumeDrift` and the unit fixtures.
+- **Loops of permanent flows** with no source (§3.3): they recede at once, since the derivation starts only from standing sources. A unit fixture asserts it.
+- **Finite water that never rests** (§3.4): ruled out by the rest argument; a fixture asserts rest on every scenario, and F3's idle parts catch a residue.
+- **Ticks lost at a save:** columns with ticks and no entries are saved (§5.5); deferred ticks keep their order across a reload (§8.1); DT1's `simDiffs` reload leg checks both.
+- **The entry set racing:** a `ticked` posted after an `edited` reply would undo its entry change; posts are ordered (§5.1).
+- **A woken front that differs from the generated one:** for permanent water this is a bug, caught by `returnMismatch` and a fixture of a woken capped front that changes nothing. For finite water it is the design.
+- **A lake resting on permanent water:** where the generator left a lake's bottom directly on sea-connected cave water (no barrier rock between), the touched lake falls into it and drains. The aquifer's barriers make this rare; `F3.restChanges` and the `lakeBySea` link show it. The connection search does not change it: the lake's water is classified by its surface level, not searched.
+- **Misclassification** (§2.3): `permanenceMismatch`. A lake classified as sea never drains; a sea voxel classified as lake drains the coast. Both are visible, and the review links cover a lake beside the sea.
+- **A cave whose class depends on the touch order** (§2.3): ruled out by each column's own window; the four-column unit case and DT1's `simDiffs` check it. **A cave body split by the windows** (permanent near the sea, finite farther in) is by design (D4): its finite part drains and the sea's flow follows with its reach. `connectSearchAtBound` and `farSeaCaveShare` show how often caves joined to the sea farther away drain.
+- **A first touch too slow:** a connection search over a large flooded cave inside one tick (§2.3). `sim.classify` measures it; the levers are a held tick with a resumable search counted per tick (reload-exact, §2.3), then D29's fallback.
+- **Bit 7 leaking into a reader:** a mesh seam or a light difference. Covered by the invariance pins.
+- **Undo refusing too often:** by design near moving water (D7). Clicks never are (D8).
+- **Old saves:** dry pockets stay dry (by design); a pre-SP7c user source becomes finite (§8.2); the migration runs once, keyed by the world record (D38).
+- **Bit 7 refused by an old validator:** a skipped or deleted column at load, a latched handler at a click, a failed copy. Each of D37's sites has a unit case.
+- **A rollback of the deployed app to an SP7b build** (D38): it would skip every column holding finite water and delete them on a state-table remap. Not supported; named here so a rollback is never done on a world with SP7c saves without a backup (`.wiworld` export).
+
+## 11. What is kept
+
+`GENERATOR_VERSION` 10 and the 68 goldens. The settle, the reveal table and F4. Every generated byte. `surfaceHeight` and every mesh and shader path. The save format's version (`wi10`, ColumnDiffV1 with the trailer it always had; the world record gains one optional field, D38). The block history's and the clipboard's formats. `applyEdits`' validation for undo, redo and the selection tool. SP7b's simulation-distance setting. Every active threshold part.
+
+## 12. Metrics, gates and tests
+
+### 12.1 The F rows, DT1 and the new parts
+
+| row.part | measures | bound | tier, file | status |
+|---|---|---|---|---|
+| F1.convergeTicks | the larger of two fixtures' ticks to converge: a lone permanent source on a flat plane (the radius-7 diamond, 113 voxels) and a spring by SP7b's predicate (the half diamond, 49 flowing voxels) (approval I) | ≤ 40 | fast, quick: `fluidSim.metric.ts` | gated from its commit (D33) |
+| F1.tickLogDiffs | the tick log (tick, voxel, before, after) of the two source fixtures, the lake-rim and the bucket fixtures over 2 runs | 0 | fast, quick | gated |
+| F1.volumeDrift (new) | finite eighths before vs after, plus absorbed, minus edits, on the lake-rim, bucket, lake-dent and flooded-cave fixtures | 0 | fast, quick | gated, a TIGHTEN |
+| F1.returnMismatch (new) | a spring fall cut by a placed block, settled, the block broken, settled: voxels whose byte ≠ generated, plus fluid entries left; and a woken capped front: voxels changed | 0 | fast, quick | gated, a TIGHTEN |
+| F1.revealArrivalMismatch (new) | the spring fixture's first-arrival tick per voxel vs 5 × `referenceReveal`'s hop | — | fast, quick | recorded |
+| F1.restTicks (new) | on every §3.8 fixture, ticks until no tick is pending; a fixture that does not come to rest within 20,000 ticks fails | finite | fast, quick | gated, a TIGHTEN |
+| F2.updatesOverCap | updates per tick above `SIM_MAX_UPDATES` in the worst flood: the heavier of a large lake or closed flooded cave breached into a ≥ 100k-voxel cave net and an ocean wall broken into it, from the caves regions (Point 3 (a)) | 0 | quick: cached caves regions (`ci.yml:166-170`) | gated |
+| F2.diffBytesPerVoxel | the flood's encoded column records, whole, in bytes per changed voxel, read once settled (D35) | ≤ 5 | quick | gated |
+| F2.remeshHz | sim MESH issues per section per second, max over sections | ≤ 10 | quick (the throttle in Node) | gated |
+| F2.tickP95Ms | the worst flood's busy-tick p95, read from the committed `sim.tick` row of the reference laptop (D30) | ≤ 4 | `fluidSim.metric.ts` reading `assets/sp7c/` | gated |
+| F2.trailerBytesPeak, pendingTicksPeak, deferredMax, storeFullDefers, trailerDropped, drainSeconds, drainResidue (new) | the flood's trailer at its peak; the most deferred updates; the store-full deferrals; the ticks dropped past a column's 65,535; the lake-rim fixture's simulated time from the break to rest, its water inside the gap column's 3 × 3 below the gap (Point 1 (a)); the eighths it leaves on the gap's layer, per voxel of that layer (§3.8) | — | quick | recorded |
+| F3.idleTicks, idleDiffEntries, idleUnsettledChanged | a caves region loaded with no pending ticks, 2,000 ticks, no edits | 0 / 0 / 0 | fast, quick | gated |
+| F3.ticksOutsideFront | one edit beside an unsettled front (approval II): for a capped spring front, ticks scheduled outside the front's connected fluid and the edited voxel's 6 neighbours; for a capped lake spill, ticks outside the fluid connected to the front as it ends and a one-voxel shell around it | 0 (exact) | fast, quick | gated |
+| F3.restChanges (new) | one edit inside a resting lake, away from its rim and spills: voxels changed beyond the edit | — | fast, quick | recorded (gated later only by amendment) |
+| DT1.simDiffs (new) | a scripted edit list plus 400 ticks on regions generated spiral vs shuffled, 1 vs 4 threads, cold vs warm, and across a save and reload at tick 200 (deferred and tick-only columns included): hashes of the DiffStore and the pending ticks that differ | 0 | quick: `region.metric.ts` | gated from its commit, a TIGHTEN |
+| permanenceMismatch (new, under A2) | runtime classes vs the harness reference, per class (§2.3) | 0 for spring, sea, river and tagged (cave) water; the flow classes recorded | quick: caves | gated / recorded, a TIGHTEN |
+| connectSearchAtBound (new, under A2) | the share of the connection searches' components that reach their window's edge unjoined, classified finite (Point 2 (b): how often a search hits its bound) | — | quick: caves | recorded |
+| farSeaCaveShare (new, under A2) | the share of tagged water classified finite that a global flood joins to open water: the caves 2b lets drain | — | quick: caves | recorded |
+| classifyParked (new, under A2) | ticks parked because a column the classifier or the drain map reads was missing (§2.3, §3.4), in the DT1 run | — | quick | recorded |
+
+Each new part is added with `npm run test:accept-thresholds` and a Threshold-log line (§15.2). The fixtures live in `test/harness/simScenarios.ts`: a lone permanent source and a spring on planes; a lake rim over a valley; a bucket on a plane; a block taken from a lake; a flooded cave; a lake and an ocean wall each over a cave net from the caves regions; a woken capped front; two flows feeding each other; a lake beside the sea; and a flooded cave spanning four columns, joined to the sea inside one column's window only (Point 2 (b)).
+
+### 12.2 R5
+
+The fluid surface code is not changed (D15). `surfaceHeight`, the mesher's fluid path and the shaders keep their bytes, and bit 7 is masked (§2.2). So R5's population is unchanged and R5 is not re-read. If any task touches `src/mesh/fluid.ts`, `surfaceHeight` or the fluid shaders, R5 is re-read on quick and full in that task (the margin: full 0.2880 against 0.30, S7b:1850). The invariance pins in §12.5 are the guard.
+
+### 12.3 P1, the bench and L15
+
+- **BENCH_ROWS** (`test/bench/gates.ts:185-192`) gains:
+  - **`sim.tick`**: the F2 worst flood in Node (Point 3 (a)), busy-tick p95 ≤ 4 ms. It follows the `reveal.frame` pattern: `SIM_TICK_P95_MAX_MS` = 4 beside `REVEAL_FRAME_P95_MAX_MS` (:64), a field in `AbsoluteLatencies` (:360), its check with p99 as the p95's upper bound (:401). This is M:2015's "P1 tick p95 ≤ 4 ms".
+  - **`sim.classify`**: one first touch per column (§2.3): the connection search's time and visited voxels (p95 and max, on the worst flood's closed flooded cave among others), the derivation's time, the class cache's memory, and the generator context's build time and size, recorded.
+  - **`persist.flush.flood`**: `persist.flush`'s run with the worst flood's state at its peak, trailers included, p99 ≤ 2 ms as `persist.flush` (§5.5).
+  - `test/baselines.json` gains the three rows (§15.2).
+- **L15** (M:1453; `src/ui/world/bench.ts:143`, after LR): a fixed pose at a lake whose rim borders a cave net, on the bench seed. The leg breaks the rim (and, second, a lake or flooded cave into a cave net if the first is not the heavier, Point 3 (a)) through the edit path and flies a short loop for 20 s while the water moves. It records:
+  - `floodP95`, `floodOver33`, `floodMainP95`: frame times;
+  - `floodTickP95`: the sim's own figure, from `ticked`;
+  - `floodRemeshHzMax`, `simDropped`;
+  - `floodEditVisibleP95`: a scripted click during the flood.
+
+  G1 gains `floodP95` ≤ 16.7, `floodOver33` 0, `floodMainP95` ≤ 6 and `floodTickP95` ≤ 4 on the Iris Xe at Medium in Chrome, the values of LR's parts (S7b §13.4), and `floodEditVisibleP95` ≤ 50, G2's edit → visible bound (M:1259) held during a flood. These are new gates, so not a loosening, and the rest is recorded. The Iris Xe's remesh load (whole-column sim MESHes at up to 10 Hz for every column a drain spans, plus their relight neighbours, and the drops from concurrent sim publishes) is what `floodMainP95` and `simDropped` show. Firefox is recorded by the user, as with LR. The leg costs Chrome bench time, not CI time (G1 reads committed JSON).
+
+### 12.4 The HUD (SP7b-O44, here O45; D13)
+
+`src/ui/hud.ts:144` gains the sim line, built from `ticked`'s figures: TPS, tick p95, updates, and "+n deferred" when n > 0. It allocates nothing per frame (SP4b D25). If cut-line item 1 is taken (§18), the line shows only "+n deferred", which the user's 3a requires.
+
+### 12.5 Unit tests (SP7b-O43, here O44) and locks
+
+New unit test files go to the unit shard with the most measured room, never `rest` or `liveness`. `heavy-a` read 5:46 at SP7b's exit, so it is not assumed to have room (§14). The tests:
+- the rules: the reader (standing proto only), derive and recede, a dry voxel taking its pull, return to the fixed point, the settle's pairs near the cap, loops receding, fall-first, the eighth-by-eighth share and conservation, the room search, the drain map (the same map whatever voxels a tick pops) and rest, thin layers at rest, absorb and replace by code, the new-source rule (standing sources only, no chains), lava never written;
+- the classifier's cases (§2.3), mixed voxels, the reveal fast path against the derivation; the connection search: a cave joined to the sea, one unjoined, a bound hit, sea water as a target never a path, every touch order of the four-column cave giving identical classes, and parking when a window's proto is missing;
+- bit-7 invariance for the mesher, light, the walk and the X-ray; bit 7 accepted by the codec, the edit and `copied` messages and the history, and cleared by the clipboard (D37);
+- heap order and dedup, the update cap and deferral re-keying, start-of-tick reads, the store-full deferral;
+- the trailer's encode and decode with ticks, `dueOffset`, the 65,535 limit, tick-only columns, park and resume; the old-save migration and `fluidSim` (D38);
+- `ticked`'s parsing and routing;
+- `looseFluid`; edits that keep a voxel's fluid keep its class; the bucket and the `permanent` refusal; the undo notice;
+- the coordinator's sim staging (`simWanted`) and the `ticked`-before-reply order.
+
+M:1511's list ("diamond of radius 7; fall; infinite source; drain; reactions; the settle distance cap") is amended: "permanent source; finite volume and thin layers; drain and recede" for SP7c, with reactions moved to SP7e (§16 item 13).
+
+**Integration:** `caveSavedWorld` (§8.2), the settled-world reload (§8.2), the entry-set order case (§5.1) and the reload case of §10 extend existing integration files, adding a few seconds to `check`. No live-worker sim test is added to `check` (5:11-5:26). The worker path is covered by the smoke (`node test/tools/uiSmoke.ts`, a new "sim" step: break, wait for `ticked`, read the HUD line) and by the production check.
+
+## 13. Review links and the user's check
+
+### 13.1 Links
+
+Each link opens a fresh world on the review seed at a pose. The plan's search picks the poses on the caves regions with a scratch scan, as SP7b did for `riverMouth`:
+- `lakeRim`: a lake whose rim borders a drop, with the block to break named, its far shore inside the gap column's 3 × 3 (the drain map's bound), so it drains down to the gap (Point 1 (a));
+- `springFall`: a mountain spring's fall, with a stone placed across it and then broken (observation 1);
+- `floodedCave`: a closed flooded cave (joined to no open water inside its columns' windows, §2.3) larger than `floodedUnderSea`'s, or SP7b's `floodedCeiling` if it serves (S7b §17);
+- `seaIntoCave`: a sea wall beside a dry cave;
+- `bucketPlain`: flat ground, and a lake to take a block from (the dent, D6);
+- `seaCave` and `farSeaCave` (Point 2 (b)): a flooded cave joined to the sea inside its column's 3 × 3, opened, which stays full; and one joined to the sea only beyond that window (a bound hit, §2.3), opened, which drains. Both are sent to the user with the drain-pace review (§13.2), the first moment water moves in-world, so 2b's consequence is seen before any tuning;
+- `lakeBySea`: a lake beside the sea, for the classification.
+
+The shots go to `docs/superpowers/specs/assets/sp7c/`.
+
+### 13.2 The drain-pace review (a process step, the user's)
+
+Once D1 works in-world (after the engine, the plumbing and the remesh land), the controller sends the user the `lakeRim` link and a short shot sequence, with the `seaCave` and `farSeaCave` links (Point 2 (b)), and asks whether the pace, the ripple and the way the lake ends (down to the gap, with any thin films left on its floor) read well. Tuning (D20's share threshold, search reach and map step; the map's 3 × 3 bound is the user's 1a and stays) happens only after that answer, and each change is re-shown. It is not a gate.
+
+### 13.3 The user's check
+
+At the end, in Firefox:
+- a lake drained through a broken rim, down to the gap (Point 1 (a));
+- a waterfall blocked, pulling back, and unblocked, falling again;
+- a closed flooded cave drained, a sea-connected one that stays full, and one joined to the sea only farther away that drains (Point 2 (b));
+- the sea broken into a dry cave (it flows, it does not fill);
+- a bucket placed and taken, a block taken from a lake, and the empty bucket on the sea;
+- undo near moved water, with its notice;
+- the simulation distance pausing a drain at its edge;
+- an old saved world, unchanged until touched;
+- the HUD's sim line, and "+n deferred" on a large flood (Point 3 (a)).
+
+## 14. CI impact
+
+**Today:** SP7b's exit read cold 6:36 and 6:00 (R46). 20 jobs.
+
+| addition | where | wall effect (estimate) |
+|---|---|---|
+| the reduction (§1) | `region-params` and one more existing quick shard (U2's two parts, no job added); possibly the terrain-large-waterfalls slices or a re-placement among the unit shards | the long poles under about 5:20 (quick) and 5:38 (others); measured locally first, then two cold runs |
+| `fluidSim.metric.ts` (F1-F3) | fast `rest` and quick `rest` catch-alls (`fastShards.mjs:45`, `metricShards.mjs:100`), with a `FILE_COST` entry from its first commit so it is not started last (`fileCost.ts:1-6`) | F1 and F3 fixtures a few seconds; F2's flood on cached caves regions +20-60 s on quick `rest` (3:13-4:04 at the exit), placed by measured cost |
+| DT1.simDiffs | quick `region-params`, `region.metric.ts` | +10-30 s on a job the reduction just shortened; measured with it |
+| permanence parts (with the reference's window searches and global flood, Point 2 (b)) | the caves shards' region workers | +10-30 s |
+| unit tests (§12.5) | the unit shard with the most room, not assumed `heavy-a` | +15-40 s |
+| arch pins, invariance pins | `check` | a few seconds |
+| integration (§12.5) | `check` | +2-5 s (no live-worker test) |
+| `sim.tick`, `sim.classify`, `persist.flush.flood`, L15 | the local bench and Chrome | 0 |
+| liveness | none: no new schema leaf (the sim's constants are not params; the Minecraft option is SP7e's) | 0 |
+
+**Budget:** ≤ 6 min 0 s on the last two cold runs before the exit commit (docs-only, so its CI skips the metrics jobs), 20 jobs, no sample reduction, no gate loosened. **If missed:** §1's levers in order, then the placement of SP7c's own files by measured cost, then the user.
+
+**At the line already:** `unit (heavy-a)` 5:46 and `check` 5:26 at SP7b's exit (§1). SP7c adds nothing to heavy-a and a few seconds to check; both are read in the reduction's cold runs.
+
+**The statement each SP spec carries:** SP7c adds one metric file, two parts in existing files, unit tests and three bench rows. It costs about +1 min of total CI work (**estimate**), placed so that no job passes its line, and it removes U2's pole first.
+
+## 15. Governance
+
+### 15.1 The first commit (D33)
+
+In one commit, with this spec and its `## Threshold log` in the same push (`test/harness/governance.ts:54-55`):
+- **Ids** (`src/core/ids.ts`):
+  - the union gains `'SP7e'` after `'SP7d'` (:11-14); `SUB_PROJECTS` 28 → 29 (:17-20);
+  - `CURRENT_SP` 'SP7c', which must equal `currentSpOf(STARTED_SPS)`;
+  - the header gains "SP7c was split on 2026-12-04 into SP7c (the water moves when you touch it) and SP7e (lava and the tools meet the water)".
+- **`test/harness/sp.ts`:**
+  - `SP_DEPS`: SP7c `['SP7b']`, SP7d `['SP7c']` (unchanged: it needs SP7c's wake-on-edit), SP7e `['SP7c', 'SP5c']`. **Controller's call:** SP7c's `SP5c` dependency was for the paste ticks, which move to SP7e with SP5c's obligation. SP5c is complete, so nothing changes in practice.
+  - `STARTED_SPS` appends 'SP7c'.
+  - `SP_ORDER` places SP7e after SP7d, following §10's order. SP7d and SP7e both follow SP7c, in either order, and the user picks the next SP at SP7c's exit.
+- **What goes red when 'SP7c' is appended:** F1-F3's ten parts, since `test/arch/thresholds.test.ts:29` fails each active part that no `metricTest` covers (`test/harness/metric.ts:154-190`). Approval III: they are parked at 'SP7e', a LOOSEN of when, logged with the user's approval. Each moves back to 'SP7c', a TIGHTEN, with its metric's commit. The literals (`test/arch/sp.test.ts`, the MST pins that assert `STARTED_SPS` not containing 'SP7c', `test/unit/profiles.test.ts`) are updated.
+- **The master:** §16 items 1-6, 13 (the renames) and 22, with every MST pin that quotes SP7c's entry: 127 mentions of "SP7c" in `test/arch/masterSpec.test.ts`. Among them, `spEntry('SP7c', 'SP7d')` at :1451, :3542-3551 (the MVP line literal), :3608 and :4230. SP7e's entry sits between SP7d's and SP8a's, so every `spEntry('SP7d', 'SP8a')` becomes `spEntry('SP7d', 'SP7e')` or `spEntry('SP7e', 'SP8a')`.
+- **Comments and status lines:** "no sim until SP7c" (`caveSavedWorld.test.ts:23`, :469), `diffCodec.ts:9`, :15, and the `CLAUDE.md` and `README.md` status sentences (`CLAUDE.md:9`).
+
+### 15.2 Locks
+
+The thresholds lock by `npm run test:accept-thresholds` at each part's commit (the new parts of §12.1; the F parts back to 'SP7c'; F2's and F3's redefinitions by Point 3 (a) and approval II), each with a Threshold-log line naming TIGHTEN or LOOSEN and its approval. `test/baselines.json` gains `sim.tick`, `sim.classify` and `persist.flush.flood` with the bench task, with a Threshold-log line. Each change of `SIM_MAX_UPDATES` gets a Threshold-log line as a §4.11 amendment (§4.2). `test/stateIds.lock.json` is unchanged: `obsidian` is SP7e's.
+
+### 15.3 `GENERATOR_VERSION` and goldens
+
+`GENERATOR_VERSION` stays **10**, and `test/goldens.json` keeps its 68 keys unchanged. No generated byte changes. Bit 7 appears only in written values, and the classifier writes nothing. If D29's fallback is taken, the class map in int 15 is gen output hashed by no golden, as `REC_REVEAL` is (S7b D19), and its region-cache format bump is listed then.
+
+### 15.4 Saves
+
+The format keeps its version. From SP7c on, saves write the trailer's ticks, bit 7 on finite water entries and the world record's `fluidSim` (D38). Old saves open as in §8.2. An SP7b build cannot read SP7c saves safely: its decoder refuses bit 7 (`diffCodec.ts:318`), so it skips those columns at load and deletes them on a state-table remap. Opening SP7c saves in an older build is not supported (D38, §10).
+
+## 16. Master-spec amendments made with this spec
+
+Each item lands with the commit that makes it true. The first commit lands items 1-6, 13's renames and 22 (§15.1). The "as built" parts land with their work (items 7-12 and 14-19), and items 20-21 land at the exit. Each is pinned in a new describe, 'master spec amendments (SP7c §16)', in `test/arch/masterSpec.test.ts`, with an `SP7C_MODULES` table checked against the files and a completeness test reading this section between "## 16. Master-spec amendments made with this spec" and "## 17. Notes handed to later SPs" (SP7b's pattern, S7b §16).
+
+1. **§10: the split paragraph** after M:1938: "SP7c was split on 2026-12-04 into SP7c and SP7e (the user: "La A, en dos partes"): SP7c (the water moves when you touch it) and SP7e (lava and the tools meet the water), so the water sim, the riskiest part, lands with its performance gates on its own; SP7c is built by approach A, local per-voxel rules ("Vamos con la A"); each is testable on its own (the SP7c spec's "What was agreed", items 1-5)."
+2. **§10: SP7c's entry rewritten** (M:2009-2017): `**SP7c — The water moves when you touch it** (L+; SP7b). Spec: \`2026-12-04-sp7c-water-sim-design.md\`.`
+   - **Contents:** at its start, the CI reduction (R46); the runtime water sim in the sim worker at 20 TPS on `fluidRules.ts` (approach A); permanent and finite water (the user's classes) with volume in eighths drawn with today's heights; lakes and closed flooded caves that drain; spring and sea flows that keep their reach, pull back when cut and return when uncut; the bucket's one full block; undo's water notice; the simulation distance bounding the sim; the trailer's ticks; the remesh throttle; the bench's flood scenario (L15); the HUD's sim line.
+   - **Deliverable:** "break a lake rim and watch it drain; block a waterfall and it pulls back, unblock it and it falls again".
+   - **Received from SP7a (via the SP7b and SP7c splits)** and **Received from SP7b (via the SP7c split):** each item of M:2013-2014 that §20 lands in SP7c, verbatim.
+   - **Exit:** "F1, F2, F3; DT1 with the sim's diffs; P1 tick p95 ≤ 4 ms" (M:2015), "as the SP7c spec §19".
+   - **Cut line:** §18's.
+   - No MVP line.
+3. **§10: SP7e's entry, new**, after SP7d's: `**SP7e — Lava and the tools meet the water** (size set by the SP7e spec; SP7c, SP5c)`.
+   - **Contents:** the lava sim at about 1/6 of water's speed on SP7c's model (lava springs and abyss falls permanent, lava pools finite); the reactions obsidian, cobblestone and stone, with `obsidian` appended as a state and generated contacts at depth resolved; the selection tool's fluid ticks with the maximum paste under the 8k cap; the ghost drawing fluids; a pasted generated waterfall flowing; the current's push; the "lagos como Minecraft" option (to the backlog if SP7e grows, the user's fallback).
+   - **Deliverable:** set by the SP7e spec. The controller's proposal: "pour water on lava and get obsidian; paste water and it flows; a river's current carries you".
+   - **Received from SP5c:** M:2012's line, verbatim (item 22).
+   - **Received from SP7a (via the SP7b and SP7c splits)** and **Received from SP7b (via the SP7c split):** each item §20 lands in SP7e, verbatim.
+   - **Exit:** F1-F3 with lava's cases added (no part moves); `A2.contacts` resolved; as its spec.
+   - **Cut line:** M:2016's, "lava reactions beyond obsidian and cobblestone (→ SP12)", moved here.
+   - **MVP line:** M:2017's, moved here (approval IV): "after SP7e the app is a complete explorer and editor with caves, entrances and real water".
+4. **§10: SP7d's entry:** text unchanged ("SP7c wakes such a front on an edit" stays true). It gains: "SP7c's woken spring fronts keep the settle's reach (the SP7c spec §3.3): the reset after a fall changes `fluidRules.ts` for the settle and SP7c's permanent flows together".
+5. **§2.5** (M:407): `'SP7e'` after `'SP7d'`.
+6. **§10's critical path, parallelism and visible value** (M:2108-2112):
+   - the critical path is unchanged;
+   - parallelism: "SP7b, SP7c and SP7d after SP7a, in that order" → "SP7b and SP7c after SP7a, in that order, then SP7d and SP7e after SP7c in either order";
+   - SP8a's "(alongside SP4b-SP7d …)" → "SP4b-SP7e";
+   - visible value: "… fluids that flow when edited in SP7c, the water fronts in SP7d" → "… lakes that drain and falls that pull back in SP7c, the water fronts in SP7d, lava and the tools meeting the water in SP7e".
+7. **§4.11 as built** (M:1212-1234):
+   - **Scheduled ticks:** "(dueTick, packedPos)" → "(dueTick, cz, cx, column-local voxel index), a total order, so ties between columns are deterministic".
+   - **Rules:** permanent and finite water (the user's classes, derived from the generator at first touch; a flooded cave is sea-connected when a search through cave water inside its column's 3 × 3 reaches the sea or a river); volume in eighths in the level bits; the rules read the generated proto as it still stands; permanent flows re-derived each tick as the settle derives them (its value/distance pairs, cap 12) from the standing permanent sources, receding when underived; finite water falls first, then shares in eighths toward the nearest voxel with room below, then follows the drain map toward the openings, each opening's map bounded to its column's 3 × 3 and read from the tick's start, so a lake drains down to the gap (Point 1 (a)), empty → air, layers of 1/8 kept; finite water falling into permanent water is absorbed, and a permanent flow replaces finite water at least as full; "a new source forms between two sources **of the generated world still standing** (generation: proto sources, §3.14)"; reactions → SP7e (lava still in SP7c).
+   - **Limits:** "at most 8k updates per tick (about 4 ms)" → "a per-tick update count cap, 8,192 to start, lowered by measurement until the worst flood's tick p95 ≤ 4 ms, with overflow deferred, so the biggest floods move slower than 4 blocks/s and the HUD shows '+n deferred'"; parking and resuming by the disc; `ticked` at ≤ 10 Hz; whole-column sim remeshes ≤ 10 Hz per column (hence per section); the trailer's `dueOffset` as remaining ticks; ticks dropped under another genKey and after an Apply.
+8. **§2.2's fluid byte** (M:336): bit 7 "reserved" → "finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; ignored by every reader but the sim".
+9. **§6.4 rows:**
+   - **F1** (M:1591): "a lone permanent source converges to a radius-7 diamond, and a spring to its half diamond / tick log over 2 runs / finite volume / a cut and uncut spring fall / every scenario comes to rest" with bounds "≤ 40 ticks / identical / 0 drift / 0 mismatches / finite" (approval I);
+   - **F2** (M:1592): "worst-case flood (the heavier of a finite lake or flooded cave and an ocean wall, each into a 100k-voxel cave net)" (Point 3 (a)); "diff ≤ 5 B per changed voxel (the whole encoded records, read once settled)" (D35); "tick p95 ≤ 4 ms over busy ticks, on the reference machine's bench row" (D30);
+   - **F3** (M:1593): "a region with no pending ticks"; "within that front's connected fluid" → "for a spring's front, within its connected fluid and the edited voxel's neighbours; for a lake spill's front, within the fluid connected to it as it ends and a one-voxel shell" (approval II);
+   - **DT1** (M:1579): "SP7c: `simDiffs`, the sim's DiffStore and pending ticks after a scripted edit list, over orders, threads, warmth and a mid-run reload";
+   - **A2** (M:1562): "(`A2.contacts`, SP7e's reactions)", plus `permanenceMismatch`, `connectSearchAtBound`, `farSeaCaveShare` and `classifyParked`;
+   - **P1** (M:1605): the `sim.tick` and `persist.flush.flood` rows;
+   - **G1** (M:1606): L15's flood parts, `floodEditVisibleP95` ≤ 50 ms among them;
+   - F1-F3's "(SP7c: … inactive until SP7c starts; amended by SP7a, SP7b)" gains "SP7c".
+10. **§4.12** (M:1254): step 2 "schedules fluid ticks for the 6 neighbours (SP7c)" as built, with "clicks validated on the block state (`looseFluid`, SP7c)". Step 3: "and the sim posts `ticked` for its own changes (SP7c)".
+11. **§4.8** (M:1175): "SP7c checks that a tick's 3 × 3 stays Published at the RD ring" → "the page holds the sim disc's 3 × 3 (`simHolds`, SP7c)".
+12. **§2.7** (M:506-513): "the trailer's ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey)".
+13. **Renames to SP7e:**
+    - §3.14's "kept `unsettled` for SP7c's reactions" (M:952) and A2's "(`A2.contacts`, SP7c's reactions)" (M:1562), and "SP7c's reactions" wherever else it appears;
+    - risk 15 (M:1802): "After SP7c" → "After SP7e";
+    - the Default receivers (M:1844): "SP7c extra lava reactions → SP12" → "SP7e extra lava reactions → SP12", plus §18's SP7c items worded at the exit;
+    - SP12 (M:2101): "(via SP7c)" → "(via SP7e)";
+    - the unit-test list (M:1511), as §12.5.
+14. **§8 risk 9** (M:1796) gains "SP7c: finite volume, permanent flows capped, the measured update cap, the remesh throttle, F2 and L15". **Risk 10** (M:1797): "policy B needs SP7c (the sim's ticks)" stays, "not needed (A2 met)". A **new risk 19**: "The drain's pace and look (SP7c): local rules drain a lake as a ripple from the hole; the pace is judged by the user before tuning".
+15. **D18** (M:40) gains: "Water the sim moves is edit-caused and saved as diffs and pending ticks; a world opens frozen and stays as generated until an edit touches it (SP7c)".
+    - **§2.7** also gains the world record's optional `fluidSim` (D38).
+16. **§1** (M:158): `sim/fluidSim.ts` "(SP7c)" as built, plus `sim/permanence.ts`, `sim/simReader.ts`, `sim/permanentFlow.ts` and `sim/drainMap.ts` (Point 1 (a)). Checked by `SP7C_MODULES`.
+17. **The bench route** (M:1453): "SP7c the flood (L15)" as built.
+18. **§7:** a "Measured in SP7c" line (`sim.tick`, `sim.classify`, L15).
+19. **§4.16:** no change (the sim distance's presets are SP11's).
+20. **The later SPs' "Received from SP7c" lines** (at the exit): SP7d, SP7e, SP11 and SP12, from §17.
+21. **The exit's wording:** §10 SP7c's Exit "as the SP7c spec §19", worded as built.
+22. **SP5c's obligation moved** (approval IV): M:2012's "Received from SP5c" line moves from SP7c's entry to SP7e's, verbatim, with "(moved from SP7c by the SP7c split)". Every item of M:2012-2014 is placed by §20, either in SP7c's rewritten lines or in SP7e's new lines; none is dropped, and the completeness test reads §20.
+
+## 17. Notes handed to later SPs
+
+- **SP7e:**
+  - **Lava:** lava on SP7c's model at 30 ticks a step, its springs and abyss falls permanent and its pools finite, through the same classifier (§2.3; its connection search reads water only, so SP7e states whether a lava pool's class follows the same search); cap 14 at runtime, derived as water's cap 12 is (§3.3).
+  - **The reactions:** the contact step, with `obsidian` appended (`test/stateIds.lock.json`, `npm run test:accept-state-ids`). The generated contacts at depth (lava with `unsettled`, the C7 rise to 718.9 came from them) resolve under SP7c's update cap with deferral, scoped by F3's connected-front rule, so one edit's burst is bounded per tick. `A2.contacts`. The reaction unit tests (O43's other half).
+  - **The selection tool's ticks:** paste, cut and move schedule ticks, with the maximum paste of 32,768 under SP7c's update cap, deferred. SP7c already writes pasted water finite (§6.3). Whether a pasted spring stays a spring is SP7e's question; the recommendation passed on is finite ("you paste a volume of water, not a spring").
+  - **The ghost** drawing fluids (`ghost.ts:19`).
+  - **A pasted generated waterfall** flowing (S7a:337), under that answer.
+  - **The current's push:** a flow vector from neighbour levels for permanent flows and from the share direction for finite water; the walk has none today (`src/player/walk.ts`).
+  - **"Lagos como Minecraft":** set at world creation, off by default and not changeable within a world (the user's, S7b item 7). With SP7c's classifier it is one switch (lake → permanent). Its cost is a world-creation option and running F1-F3 and the bench in both modes. Whether the flag is a WorldRecord params key (`src/persist/saves.ts:32-48`, `params: JsonObject`) or a genKey change is open (the critic). To the backlog if SP7e grows (the user's fallback).
+  - **The rest:** the MVP line; the lava bucket's ticks; SP7c's cut-line items if taken (§18).
+- **SP7d:** SP7c's woken spring fronts keep the settle's reach: cap 12 with distance accumulating across falls (§3.3), so the cap-12 staircase ("Las cascadas a veces se cortan abruptamente") stays until SP7d's reset after a fall. That reset changes `fluidRules.ts`, and with it the settle and SP7c's permanent flows together. Finite spills have no cap at runtime, so a touched lake or cave spill already runs down a staircase until its volume is spent. SP7d's `GENERATOR_VERSION` bump drops saved ticks by genKey (§8.1); the entries stay.
+- **SP11:**
+  - **The D31 note** (D32): animating falls spilled by lakes and flooded caves at their reveal. It needs D-time arrival tables for phase-1 spills and chained reveal slots, since one column's spills overflow the 1,021-entry slot (`F4.truncatedColumns`; S7b:1612-1642). SP7c's classification is a runtime, first-touch classification in the sim worker and gives neither, so the note passes on with SP7b's levers and its uncommitted patch. After SP7c a touched spill is live water anyway.
+  - The section-granular sim remesh lever, if L15 did not need it (§5.3).
+  - The presets' simulation distance (S7b §17).
+- **SP12:** extra lava reactions (via SP7e).
+
+## 18. Size and cut line
+
+**Size: L+, about 50 plan tasks; realistic ceiling about 57** (past SPs overran by 5-7 tasks: SP6b 55 → 60, SP7a 52 → 58, SP7b 34 → 41). The reviews added 6: the bit-7 sites (D37), the settle-pair derivation (§3.3), the old-save marker (D38) and the drain map (3, kept by the user's 1a). The user's answers added 2 more: the connection search (2b). Answer 3a adds no task: the worst-flood fixture, `sim.tick` and the cap's measurement were already counted. 50 tasks touch the low end of the brief's XL (50-60), which was given for the SP7c before the split; the size stays L+ because the ceiling is under 60. Counted as plan tasks:
+
+| group | tasks |
+|---|---|
+| the first commit: the split, ids, deps, F rows parked, master pins | 1 |
+| the CI reduction: local simulation, U2 by range, placement, two cold runs | 3 |
+| the fluid byte: bit 7, the readers' invariance, the five validators (D37) | 2 |
+| the classifier with its reference and parts | 3 |
+| the connection search (Point 2 (b)): per-column windows, the 7 × 7 data reach and parking, its cost in `sim.tick` and `sim.classify`, the order-independence case, `connectSearchAtBound` and `farSeaCaveShare` | 2 |
+| the rules: reader, the permanent derivation with the settle's pairs, recede and advance, finite fall/share with the room search, meeting, new sources | 5 |
+| the drain map and the rest argument (Point 1 (a)) | 3 |
+| the tick engine: heap, cap, loop, step hook | 2 |
+| the shared writer, coalescing, relight per tick | 2 |
+| the plumbing: messages, `simClient`, holds, routing, the sim ring and throttle, autosave | 4 |
+| edits: neighbour scheduling, `looseFluid`, user water finite, the bucket | 2 |
+| undo's notice | 1 |
+| the simulation distance: park/resume, RD-ring case | 1 |
+| saves: the trailer, tick-only columns, load rules, import, old saves and `fluidSim` (D38) | 3 |
+| a terrain Apply: pause, drop, resume | 1 |
+| metrics: F1, F2, F3, DT1.simDiffs | 4 |
+| P1 rows and baselines | 1 |
+| L15 and G1's flood parts | 2 |
+| the HUD's sim line, with "+n deferred" | 1 |
+| review links, the drain-pace review | 2 |
+| master pins, §20's audit | 1 |
+| the full-tier run, CI at the exit with the exit, the production check, the user's check | 4 |
+| **total** | **50** |
+
+**Cut line.** These may slip, in this order, each named in master §10's Default receivers and worded at the exit by whether it was taken:
+1. The HUD's sim figures (TPS, tick p95, updates; O45) → SP7e. The "+n deferred" notice stays: it is the user's 3a.
+2. The `floodedCave` review link larger than `floodedCeiling` → SP7e (nothing moves if `floodedCeiling` serves).
+
+Ticks through `.wiworld` import are not on the cut line: they belong to "saves/ticks", which the user's split names as SP7c's.
+
+Each is cut whole, by the controller.
+
+**Not cuttable** (the user's split names them as SP7c's): the CI reduction first; draining lakes; spring and sea flows that pull back and return; the permanence classes; the bucket; undo's notice; the simulation distance with parking; saves with ticks, `.wiworld` import included; F1, F2, F3, DT1 with the sim's diffs, P1's tick p95 and L15. And, by the user's answers: lakes draining down to the gap (1a), the connection search (2b), and F2's heaviest flood with the HUD's "+n deferred" (3a).
+
+## 19. Exit criteria
+
+| criterion | checked by |
+|---|---|
+| CI under 6 min 0 s on two cold runs before any sim metric (§1), and on the last two cold runs before the exit commit; 20 jobs; no sample reduction; no gate loosened; each run's job table recorded | GitHub Actions; Exit evidence |
+| F1: `convergeTicks` ≤ 40 (the lone source and the spring, approval I), `tickLogDiffs` 0, `volumeDrift` 0, `returnMismatch` 0, `restTicks` finite | `npm run test:metrics:full`, CI |
+| F2 on the worst flood (Point 3 (a)): `updatesOverCap` 0, `diffBytesPerVoxel` ≤ 5 (D35), `remeshHz` ≤ 10, `tickP95Ms` ≤ 4 | metrics; `assets/sp7c/` |
+| F3: `idleTicks`, `idleDiffEntries`, `idleUnsettledChanged`, `ticksOutsideFront` (approval II) 0 | metrics |
+| DT1: `simDiffs` 0, every other DT1 part 0, 68 goldens unchanged, `GENERATOR_VERSION` 10 (Bun, `?selftest=1` in Chrome and Firefox) | metrics; browsers; Bun |
+| `permanenceMismatch` 0 for spring, sea, river and tagged (cave) water; `connectSearchAtBound`, `farSeaCaveShare` and `classifyParked` recorded | metrics |
+| P1: `sim.tick` busy-tick p95 ≤ 4 ms; `persist.flush.flood` p99 ≤ 2 ms; every row within its gate and +30 % of the baselines; `sim.classify` recorded | `npm run bench` |
+| no stutter: L15's `floodP95` ≤ 16.7, `floodOver33` 0, `floodMainP95` ≤ 6, `floodTickP95` ≤ 4, `floodEditVisibleP95` ≤ 50 on the Iris Xe at Medium in Chrome; every other G1, G1.enter and G2 cell within its gate; Firefox recorded by the user | `g1.metric.ts`; `assets/sp7c/*.json` |
+| R5 unchanged (not re-read unless the surface code changed, §12.2); every other active part within its bounds | metrics; the lock |
+| old saves: `caveSavedWorld`'s pocket dry until touched, then flowing; an SP7b-era save opens unchanged and is migrated once (D38); a settled SP7c save reloads with its permanent flows still permanent | integration |
+| the smoke's sim step green; build, tests and full metrics green with SP7c's rows active | `npm run build && npm test && npm run test:metrics:full`; `node test/tools/uiSmoke.ts` |
+| the master amendments pinned in 'master spec amendments (SP7c §16)'; every obligation of §20 placed | `npm test` (arch); §20 |
+| the drain-pace review answered (§13.2) | Exit evidence |
+| the production check, headful: Chrome by the agent under §12.3's conditions with the EC CPU-cap check first; Firefox by the user | Exit evidence |
+| **the user's check** (§13.3) | the user's evaluation |
+
+The exit commit says in `CLAUDE.md` and `README.md` that SP7c is implemented and awaits CI, the production check and the user's check. The commit after them sets SP7c complete ("docs: SP7c complete").
+
+## 20. Where every obligation lands
+
+Ids: the O-rows split the master's SP7c entry, M:2010-2017, into items; they are this spec's own ids. SP7b's §20 ids are written "SP7b-O43" and mapped below the table. "→ SP7e" means handed on by the user's split.
+
+| id | obligation (source) | lands |
+|---|---|---|
+| O1 | the runtime fluid sim, edit-triggered, 20 TPS, rules from `fluidRules.ts` (M:2010, :2013, :2014) | SP7c §3-§4, water. Lava → SP7e |
+| O2 | reactions obsidian, cobblestone, stone; `obsidian` appended (M:2010, :2013, :2014) | → SP7e (§16 item 3) |
+| O3 | caps (M:2010, :2013) | water's cap 12 and the update cap (8,192 to start, set by measurement): SP7c §3.3, §4.2; lava's 14 → SP7e |
+| O4 | sim distance, the SP7b setting (M:2010, :2013); bounding the sim with §4.8's 3 × 3 reason re-argued at RD (M:2014) | SP7c §5.2, §7; §16 item 11 |
+| O5 | diffs and the trailer's ticks (M:2010, :2013, :2014) | SP7c §2.2, §8.1 |
+| O6 | SP5c's paste, cut and move ticks and the 8k cap (M:2010, :2012, :2013, :2014) | → SP7e (§16 items 3, 22). The update cap itself: SP7c §4.2 |
+| O7 | the ghost drawing fluids (M:2010, :2012, :2013, :2014) | → SP7e |
+| O8 | the bench's flood scenario L15 (M:2010, :2013, :2014) | SP7c §12.3 |
+| O9 | the current's push (M:2010, :2013, :2014) | → SP7e |
+| O10 | the deliverable "break a lake rim and watch it drain" (M:2011) | SP7c's, extended (Goal; §16 item 2) |
+| O11 | the single step is the SP7a spec §4.1's (M:2013) | SP7c §3.1 (`ruleOffers` unchanged) |
+| O12 | drains, unsupported flow (M:2013) | SP7c §3.3 (recede), §3.4 (finite) |
+| O13 | coalescing and the remesh throttle (M:2013) | SP7c §4.2, §5.3, §5.6 |
+| O14 | F1's tick log, F2, F3 (M:2013, :2014) | SP7c §12.1 |
+| O15 | truncated fronts wake only on an edit's update, bit 6 (M:2013, :2014) | SP7c §3.3, §3.4, §6.1; F3. Lava fronts → SP7e |
+| O16 | buckets placing flowing water (M:2013) | SP7c §6.4, water. Lava → SP7e |
+| O17 | policy B if A2 needed it / if ever needed (M:2013, :2014) | not needed (A2 met, M:1797); §16 item 14 |
+| O18 | a pasted generated waterfall then flows (M:2013, :2014) | → SP7e (§17) |
+| O19 | a larger flooded-cave review example, unless `floodedCeiling` serves (M:2013) | SP7c §13.1 `floodedCave`; cut-line item 2 |
+| O20 | the runtime sim at 20 TPS with the 8k cap (M:2014) | SP7c §4 |
+| O21 | permanent and finite water and draining lakes, with the user's decisions as the rules' brief (M:2014) | SP7c §2-§3 (water; caves by the connection search, lakes down to the gap: item 14). "Lava on the same model, slower" → SP7e |
+| O22 | "Todo ok": the bucket's one full block (M:2014) | SP7c §6.4 |
+| O23 | "Todo ok": thinnest layer 1/8 (M:2014) | SP7c §2.1, §3.4 |
+| O24 | "Todo ok": the "lagos como Minecraft" option (M:2014) | → SP7e, to the backlog if SP7e grows (the user's) |
+| O25 | "Todo ok": Minecraft's speeds (M:2014) | water: SP7c §3 (5 ticks). Lava (30) → SP7e |
+| O26 | "Todo ok": undo that does not rewind moved water (M:2014) | SP7c §6.5 |
+| O27 | the bucket, paste, cut and move ticks (M:2014) | bucket: SP7c §6.4; paste, cut, move → SP7e |
+| O28 | DT1 with the sim's diffs and P1's tick p95 ≤ 4 ms (M:2014, :2015) | SP7c §12.1, §12.3 |
+| O29 | SP7b's `referenceReveal` reusable for F1's tick log (M:2014) | SP7c §4.3, F1's `revealArrivalMismatch` (recorded) |
+| O30 | how the reveal and the sim meet (M:2014) | SP7c §9 |
+| O31 | owed: a reader serving current world fluid as "proto" (M:2014) | SP7c §3.1 |
+| O32 | owed: a contact step (M:2014) | → SP7e; lava as block in SP7c (§3.7) |
+| O33 | owed: a drain step (M:2014) | SP7c §3.3-§3.4 |
+| O34 | owed: new sources from non-proto sources; a woken fixed point vs the settle's (M:2014; S7b:726) | SP7c §3.6 (identical for permanent water) |
+| O35 | owed: caps 12 / 14 at runtime (M:2014) | 12: SP7c §3.3 (derived, kept); 14 → SP7e |
+| O36 | owed: the tick encoding: column-local `packedPos`, cross-column tiebreak, `dueOffset` base, flush cadence against Firefox's 160 ms, trailer bytes in F2 (M:2014) | SP7c §4.1, §8.1, §5.5; D35 |
+| O37 | owed: ticks and sim-written diffs after a terrain Apply or an older-generator open (M:2014) | SP7c §8.1, §8.3: ticks dropped (and the columns rewritten); sim-written entries stay at their coordinates, as every entry does |
+| O38 | owed: relight budgets per tick, with `persist.flush` p99 2 ms on the shared worker (M:2014; SP7b critic B6) | SP7c §5.6, §4.2; `persist.flush.flood` (§5.5, §12.3); `floodEditVisibleP95` gated (§12.3) |
+| O39 | owed: remesh granularity (M:2014) | SP7c §5.3 |
+| O40 | owed: undo against moving water; whether sim changes enter history (M:2014) | SP7c §6.5 (they do not) |
+| O41 | owed: old saves' dry pockets (M:2014) | SP7c §8.2 (dry until touched, the playback) |
+| O42 | owed: generated contacts bursting into reactions at depth (M:2014) | → SP7e (§17) |
+| O43 | owed: multiplayer stays out (M:2014) | both: Non-goals |
+| O44 | SP7b-O43: unit tests for drains and reactions (M:2014) | drains: SP7c §12.5; reactions → SP7e |
+| O45 | SP7b-O44: the HUD's sim TPS and tick ms (M:2014) | SP7c §12.4; cut-line item 1 (the figures; "+n deferred" stays, 3a) |
+| O46 | R5's margin, re-read on a fluid-surface change (M:2014) | SP7c §12.2 (no surface change) |
+| O47 | the CI reduction (M:2014; R46) | SP7c §1, first |
+| O48 | the D31 note, spills animated (M:2014) | → SP11 (D32, §17) |
+| O49 | the user's observation (1): a fall cut by a block flows again (M:2014) | SP7c §3.3; F1 `returnMismatch`; `springFall` link |
+| O50 | the MVP line (M:2017) | → SP7e (§16 item 3) |
+| O51 | the cut line: lava reactions beyond obsidian and cobblestone (M:2016) | → SP7e's entry (§16 item 3) |
+| O52 | the Exit (M:2015) | SP7c §19 |
+
+**SP7b's §20 rows handed to SP7c**, each to this table: SP7b-O2 (the contents) → O1-O9; SP7b-O3 (the deliverable) → O10; SP7b-O4 (Received from SP5c) → O6, approval IV; SP7b-O5 → O1; SP7b-O6 (drains) → O12, O33; SP7b-O7 (reactions) → O2; SP7b-O8 (caps) → O3, O35; SP7b-O9 (sim distance) → O4; SP7b-O10 (the trailer's ticks) → O5, O36; SP7b-O11 (coalescing, throttle) → O13; SP7b-O12 (paste ticks, 8k cap) → O6; SP7b-O13 (ghost) → O7; SP7b-O14 (L15, F1-F3) → O8, O14; SP7b-O15 (truncated fronts) → O15; SP7b-O16 (the current's push) → O9; SP7b-O17 (buckets) → O16; SP7b-O18 (policy B) → O17; SP7b-O19 (a pasted waterfall) → O18; SP7b-O23 (the larger flooded-cave example) → O19; SP7b-O26 (the cut line, receivers, SP12) → O51, §16 item 13; SP7b-O27 (the MVP line) → O50; SP7b-O28, -O33, -O34 (exit, DT1, P1) → O28, O52; SP7b-O30, -O31, -O32 (§4.11, §4.12, F rows) → §16 items 7, 10, 9; SP7b-O43 → O44; SP7b-O44 → O45; SP7b-O46 (SP7a §20's sim rows O8, O10, O11, O13-O16, O26, O42, O62-O64, O71, O73, O79, O80, O90-O92, as M:2013 carries them) → O1, O3-O6, O8, O11-O19, O21-O27 (O73's "drain and reactions" → O44; O80's policy B → O17; O13's MVP → O50); SP7b-O47 item 3 → O19; SP7b-B1 → O31-O34; SP7b-B2 → O35; SP7b-B4 → O36; SP7b-B5 → O37; SP7b-B6 → O38; SP7b-B7 → O39; SP7b-B9 → O40; SP7b-B10 → O41, O42; SP7b-B13 → O43; SP7b-B14 → O16; SP7b-Q2+ (the D31 stretch's note) → O48. The completeness test (§16) reads this paragraph too.
+
+## 21. Lanes and process
+
+### 21.1 Lanes (the user asked to reuse them, item 2)
+
+The plan splits the work into three lanes, SP7a's pattern (its M and L lanes beside the main sequence):
+- **Main lane:** the first commit, the fluid byte, the classifier with its connection search (Point 2 (b)), the rules with the drain map (Point 1 (a)), the tick engine, the shared writer, the plumbing, edits, the bucket, undo, the simulation distance, saves and Apply. This is the critical chain, and it holds every change to `test/thresholds.ts`, the thresholds lock, `STARTED_SPS` and `test/arch/masterSpec.test.ts`.
+- **CI lane, from the first day** (after the first commit): §1's reduction. It touches only `liveness.ts`'s `u2()`, `params.metric.ts`, `.github/scripts/*`, `test/unit/shards.test.ts`, `fileCost.ts` and `ci.yml`, none of which the main lane touches. Its cold runs land before any sim metric does.
+- **Metrics and HUD lane, once the engine's API is fixed** (after the tick engine's task): the scenario fixtures, `fluidSim.metric.ts`, DT1's part, the bench rows, L15, the HUD line, the review-link scans (`seaCave` and `farSeaCave` included, needed by the drain-pace review, §13.1-§13.2). Its threshold changes are handed to the main lane to land.
+
+**The constraint:** heavy commands stay serialized. One metrics, bench or browser run at a time, under `flock` on the SDD lock and `systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=512M`, with ≥ 6 GB free (the laptop's 15.7 GB is shared). Only editing, reading and light unit runs overlap, so the expected gain is about 20-30 % of wall time, not 3×. Lanes merge into `sp7c/water-sim` at checkpoints named in the plan.
+
+### 21.2 Process
+
+1. This spec's reviews, the Points answered by the user ("1a, 2b, 3a", 2026-12-05), approvals I-IV, and the user's approval.
+2. The plan (writing-plans), with the lanes.
+3. Subagent-driven execution.
+4. The drain-pace review (§13.2) mid-SP.
+5. The full-tier run, CI at the exit, the exit commit.
+6. Merge to `main` after the user's go-ahead.
+7. The production check: Chrome by the agent, after the EC CPU-cap check, AC online and the busy-loop clock samples; Firefox by the user.
+8. The user's check (§13.3).
+9. "docs: SP7c complete".
+
+Every dispatch prompt forbids killing or touching processes the agent did not start.
+
+## Threshold log
+
+Added by the first commit (§15.1), in SP7a's format: one line per change, naming TIGHTEN or LOOSEN and its approval.
