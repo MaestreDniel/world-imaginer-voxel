@@ -104,8 +104,10 @@ import { newSurfaceScan, scanColumn, type SurfaceScan } from '../gen/surface/sca
 import { createStore } from '../world/store/store';
 import { samplePoints } from './noiseStats';
 import { fillColumnT, regionHash } from './region';
+import { U2_LEAF_COST } from './u2Costs';
 
 const SEA = SEA_LEVEL;
+const U2_COST = U2_LEAF_COST;
 const BANDS = SPAGHETTI_BANDS;
 const FNV32 = fnv1a32;
 const Rng = Xoshiro128;
@@ -247,7 +249,7 @@ const ISLAND_DRAWS = 4096;
 const ISLAND_CORE = 0.75;
 
 /** The leaves decided on the islands base (SP3e spec §5.6): the `islands` group and NI, `density.noises.islands`. */
-const isIslandLeaf = (path: string): boolean => path.startsWith('islands.') || path === 'density.noises.islands';
+export const isIslandLeaf = (path: string): boolean => path.startsWith('islands.') || path === 'density.noises.islands';
 
 /** SP6a spec §4: the cave class column's stream and its draw limit; the leaves decided first on it (the `caves` group). */
 const CAVE_STREAM = 'sp6a.liveness.caves';
@@ -2226,6 +2228,47 @@ export function islandColumn(base: GenContext, leaves: readonly LeafInfo[] = isl
   return null;
 }
 
+/** One part of U2's leaves, `k` of `n` (SP7c spec §1, lever 1): `METRICS_U2_PART` 'k/n'. */
+export interface U2Part { readonly k: number; readonly n: number }
+
+/** `METRICS_U2_PART` as a part: null when unset or empty; 'k/n' with integers 0 ≤ k < n, n ≥ 2; anything else throws. */
+export function parseU2Part(raw: string | undefined): U2Part | null {
+  if (raw === undefined || raw === '') return null;
+  const m = /^(\d+)\/(\d+)$/.exec(raw);
+  const k = m === null ? NaN : Number(m[1]);
+  const n = m === null ? NaN : Number(m[2]);
+  if (!(n >= 2 && k >= 0 && k < n)) throw new Error(`METRICS_U2_PART '${raw}' is not k/n`);
+  return { k, n };
+}
+
+/**
+ * `u2Leaves()`' paths in `n` parts balanced by `cost` (seconds per leaf; SP7c spec §1, lever 1), each part in
+ * `u2Leaves()` order. Greedy longest-first: the island leaves are one unit (their summed cost; the islands base is built
+ * only in the part holding them), every other leaf its own; a leaf missing from `cost` costs the table's median. Units
+ * go by cost descending (ties by first path ascending), each to the least-loaded part (ties to the lower k).
+ */
+export function u2PartLeaves(n: number, cost: Readonly<Record<string, number>> = U2_COST): readonly (readonly string[])[] {
+  if (!(n >= 1) || n !== (n | 0)) throw new Error(`u2PartLeaves: ${n} parts`);
+  const paths = u2Leaves().map((l) => l.path);
+  const known = Object.values(cost).sort((a, b) => a - b);
+  const mid = known.length >> 1;
+  const median = known.length === 0 ? 1 : known.length % 2 === 1 ? known[mid]! : (known[mid - 1]! + known[mid]!) / 2;
+  const costOf = (p: string): number => cost[p] ?? median;
+  const islands = paths.filter(isIslandLeaf);
+  const units: Array<{ readonly paths: readonly string[]; readonly cost: number }> = paths.filter((p) => !isIslandLeaf(p)).map((p) => ({ paths: [p], cost: costOf(p) }));
+  if (islands.length > 0) units.push({ paths: islands, cost: islands.reduce((s, p) => s + costOf(p), 0) });
+  units.sort((a, b) => (b.cost - a.cost) || (a.paths[0]! < b.paths[0]! ? -1 : a.paths[0]! > b.paths[0]! ? 1 : 0));
+  const load = new Array<number>(n).fill(0);
+  const partOf = new Map<string, number>();
+  for (const u of units) {
+    let k = 0;
+    for (let i = 1; i < n; i++) if (load[i]! < load[k]!) k = i;
+    load[k]! += u.cost;
+    for (const p of u.paths) partOf.set(p, k);
+  }
+  return Array.from({ length: n }, (_, k) => paths.filter((p) => partOf.get(p) === k));
+}
+
 /**
  * U2 for every leaf of `u2Leaves()`: live when a perturbation changes the leaf's stage output hash on a class
  * column (its intended class first) or on its witness. value = live leaves / those leaves. The islands leaves are
@@ -2240,8 +2283,13 @@ export function islandColumn(base: GenContext, leaves: readonly LeafInfo[] = isl
  * (`islandSpringWitness`, SP7a Task 20), the lava springs' leaves on their abyss witness (`lavaSpringWitness`, SP7a
  * Task 21) and `caves.limits.capTop` on its floating_islands witness (`capTopWitness`,
  * Task 9).
+ * SP7c (its spec §1, lever 1): `part` k/n decides only the k-th of `u2PartLeaves(n)`, value = live / that part's leaves
+ * (null: every leaf, as before). The class and cave class columns are built in every part, from every leaf, so each
+ * verdict equals the whole run's; the islands base only in the part holding the island leaves. `onLeaf` is called
+ * before (`done` false) and after (true) each leaf's verdict, so a caller can time the leaves (this module reads no
+ * clock).
  */
-export function u2(seedText = '42'): { readonly value: number; readonly results: readonly LivenessResult[] } {
+export function u2(seedText = '42', part: U2Part | null = null, onLeaf: ((path: string, done: boolean) => void) | null = null): { readonly value: number; readonly results: readonly LivenessResult[] } {
   const base = CREATE(SEED(seedText), RESOLVE('default'));
   const caves: LivenessColumn[] = [];
   for (const slot of CAVE_SLOTS) {
@@ -2253,16 +2301,22 @@ export function u2(seedText = '42'): { readonly value: number; readonly results:
   }
   const columns = [...livenessColumns(base), ...caves];
   const baseHash = baseHasher(base);
-  const islands = islandLeaves();
+  const chosen = part === null ? null : new Set(u2PartLeaves(part.n)[part.k]);
+  const leaves = chosen === null ? u2Leaves() : u2Leaves().filter((l) => chosen.has(l.path));
   let decideIsland = (info: LeafInfo): LivenessResult => { throw new Error(`U2: ${info.path} has no islands base`); };
-  if (islands.length > 0) {
+  if (leaves.some((l) => isIslandLeaf(l.path))) {
     const ib = CREATE(SEED(seedText), RESOLVE('floating_islands'));
-    const col = islandColumn(ib, islands);
+    const col = islandColumn(ib, islandLeaves());
     if (col === null) throw new Error('U2: no island column');
     const ibHash = baseHasher(ib);
     decideIsland = (info) => decide(ib, info, [col], ibHash);
   }
-  const results = u2Leaves().map((info) => (isIslandLeaf(info.path) ? decideIsland(info) : decide(base, info, columns, baseHash)));
+  const results = leaves.map((info) => {
+    onLeaf?.(info.path, false);
+    const r = isIslandLeaf(info.path) ? decideIsland(info) : decide(base, info, columns, baseHash);
+    onLeaf?.(info.path, true);
+    return r;
+  });
   const live = results.filter((r) => r.live).length;
   return { value: results.length > 0 ? live / results.length : 0, results };
 }

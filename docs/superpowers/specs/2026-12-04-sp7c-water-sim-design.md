@@ -988,6 +988,20 @@ Every dispatch prompt forbids killing or touching processes the agent did not st
 
 ### CI at the start (Tasks 2-4)
 
+**Task 2: U2's profile** (2026-12-05, the laptop pinned to CPUs 0-3 by `taskset -c 0-3`, as SP7b's 8a, under `systemd-run --scope -p MemoryMax=6G`; plain Node, `u2('42', null, onLeaf)` timing each leaf with `performance.now()`). Setup (the default base, the class and cave class columns) 17.9 s; the 213 leaves 126.4 s; the islands base 0.06 s; 144.3 s in all. Four witness searches are 97.4 s of the leaves: `springs.water.tries` 38.5 s, `caves.biomes.abyss.cMin` 32.8 s, `springs.island.tries` 14.7 s, `springs.lava.tries` 11.4 s; then `aquifer.lavaThreshold` 2.0 s, `caves.cheese.maxY` 1.9 s, `springs.lava.minFall` 1.8 s, `caves.noodles.minY` 1.7 s; 134 leaves take under 0.05 s. The five island leaves take 0.05 s together. The per-leaf seconds, rounded to 0.1 s (at least 0.1), are `U2_LEAF_COST` (`src/metrics/u2Costs.ts`); `u2PartLeaves(2)` splits them greedy longest-first into 69.4 s (part 0, 104 leaves) and 69.3 s (part 1, 109 leaves, the island leaves among them), each part paying the 17.9 s setup again.
+
+**Task 2: the cold local simulation** (the same CPU set and scope, metrics-quick tier, `--maxWorkers=3`, `rm -rf test/.cache/regions` before each run, each run alone under the heavy lock). Projected CI job = local vitest × 1.69 (SP7b's local-to-CI factor, S7b:1748) + about 25 s; the line for a quick job is about 5:20 (local about 174 s).
+
+| run | files | env | local vitest | projected job | room to 5:20 |
+|---|---|---|---|---|---|
+| `region-params`, part 0 | region, params | `METRICS_U2_PART=0/2` | 150.1 s | 4:39 | 41 s |
+| `render`, part 1 | render, light, g1, stream, params | `METRICS_U2_PART=1/2` | 166.8 s | 5:07 | 13 s |
+| `region` without U2 | region | — | 137.1 s | 4:17 | 63 s |
+| `render` without U2 | render, light, g1, stream | — | 123.3 s | 3:53 | 87 s |
+| the whole U2 | params | — | 140.7 s | 4:23 | — |
+
+Check: `U2.leaves.0.json` ∪ `U2.leaves.1.json` equals `U2.leaves.json` (213 leaves, the same paths, `live`, `cls` and `via`); each part's U2 value 1 (104 of 104, 109 of 109). U2 adds 13 s to `region` and 44 s to `render`, against the 140.7 s it takes alone. **Decision:** both projected quick jobs are under about 5:20 (local 150.1 s and 166.8 s, under about 174 s), so Task 3 follows, with no Task 4a before the push; `render`'s part 1 has the least room (13 s projected).
+
 ### Main lane (Tasks 5-35)
 
 ### Measurements (Tasks 36-46)

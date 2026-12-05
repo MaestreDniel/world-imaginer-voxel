@@ -52,6 +52,9 @@ const DIR = 'test/unit';
  * Measured on 64f4b5c (run 46274204183 #1-#3): `heavy-a` bound both cold walls (5:37 and 5:34, vitest 324 and 319 s;
  * livenessSp7aLava 68-98 s there beside surfaceFuzz's 181-280 s, summed 604-957 s) while `liveness` ran 3:52-4:29
  * (vitest 217-257 s), so livenessSp7aLava moves to `liveness` too: all four files there.
+ *
+ * SP7c (its spec §12.5; the plan's shard rule): every new unit test file joins `heavy-b`, never `heavy-a`, `rest` or
+ * `liveness`: Task 2's `u2Parts` first.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -59,7 +62,7 @@ export const SHARDS = {
     'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost',
     'revealSprings', 'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth'),
   'heavy-b': named('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
-    'surfaceProbe', 'columnStage', 'modifyMode'),
+    'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts'),
   liveness: named('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aWater',
     'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands'),
   rest: null,
