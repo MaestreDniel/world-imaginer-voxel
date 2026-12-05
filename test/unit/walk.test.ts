@@ -16,11 +16,11 @@ import { toggleMode, type FlyState } from '../../src/player/fly';
 import { bodyIntersects } from '../../src/player/physics';
 import type { Action } from '../../src/player/keymap';
 import { AIR, ICE, LADDER, PACKED_ICE, STONE } from '../../src/world/blocks/index';
-import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, WATER_SOURCE, packFluid } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, WATER_SOURCE, packFluid } from '../../src/world/blocks/fluid';
 import { FLUID_WADE_DEPTH } from '../../src/core/constants';
 import { packRevealEntry } from '../../src/core/revealEntry';
 import { createRevealManager, type RevealManager } from '../../src/render/reveal';
-import { createMaskedReader } from '../../src/ui/world/frameStep';
+import { createMaskedReader, eyeFluidAt } from '../../src/ui/world/frameStep';
 import { revealPayload } from './fixtures/payloads';
 
 interface Canned extends WalkReader {
@@ -352,6 +352,49 @@ describe('walkTick in thin water (SP7a spec §9.2, D15; Spec correction 15)', ()
     const foot = bodyAt(0.5, 70, 0.5);
     run(foot, r, 1);
     expect(foot.vy).toBeCloseTo(-0.005, 12);
+  });
+});
+
+describe('bit 7 changes nothing (SP7c spec §2.2): the walk and the eye', () => {
+  test('collision and eye submersion over a water column of every level (still and falling, a top under stone), with and without bit 7', () => {
+    // A 3-high water column at x 0, z 0 (y 70 … 72) in a 1-voxel well of stone up to y 72, its top voxel of the byte
+    // under test, sources below; a second well at x 4 with stone over its top (y 73), so the top reads ceiling-full.
+    const world = (byte: number, flag: number): Canned => {
+      const r = canned({ floorTop: 73, fluid: (x, y, z) => ((x === 0 || x === 4) && z === 0 && y >= 70 && y <= 72 ? (y === 72 ? byte : WATER_SOURCE) | flag : 0) });
+      for (const x of [0, 4]) for (let y = 70; y <= 72; y++) r.set(x, y, 0, AIR, r.fluidAt(x, y, 0));
+      return r.set(4, 73, 0, STONE);
+    };
+    let wet = 0;
+    for (let level = 0; level < 8; level++) {
+      for (const falling of [false, true]) {
+        const byte = packFluid(FLUID_WATER, level, falling);
+        const plain = world(byte, 0);
+        const flagged = world(byte, FLUID_FINITE);
+        expect(flagged.fluidAt(0, 72, 0)).toBe(byte | FLUID_FINITE);
+        // The eye at every 1/32 block through the columns.
+        for (const x of [0, 4]) {
+          for (let y = 69.5; y < 74; y += 1 / 32) {
+            const want = eyeFluidAt(plain, x + 0.5, y, 0.5, 0);
+            if (want !== 0) wet++;
+            expect(eyeFluidAt(flagged, x + 0.5, y, 0.5, 0), `level ${level}, falling ${falling}, eye (${x}, ${y})`).toBe(want);
+          }
+        }
+        // A body dropped into the open well from several heights and kept swimming up, then sinking: every tick equal.
+        for (const y0 of [70, 71.2, 72.3, 72.7, 73.5]) {
+          for (const k of [{ jump: true }, {}, { down: true }]) {
+            const a = bodyAt(0.5, y0, 0.5, false);
+            const b = bodyAt(0.5, y0, 0.5, false);
+            for (let t = 0; t < 30; t++) {
+              run(a, plain, 1, k);
+              run(b, flagged, 1, k);
+              expect([b.x, b.y, b.z, b.vx, b.vy, b.vz, b.onGround], `level ${level}, falling ${falling}, from ${y0}, tick ${t}`)
+                .toEqual([a.x, a.y, a.z, a.vx, a.vy, a.vz, a.onGround]);
+            }
+          }
+        }
+      }
+    }
+    expect(wet, 'the eye was under water').toBeGreaterThan(0);
   });
 });
 

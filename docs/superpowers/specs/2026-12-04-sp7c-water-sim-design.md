@@ -3,7 +3,7 @@
 Date: 2026-12-04
 Status: **Approved by the user on 2026-12-05 ("Aprobado, escribe el plan con los carriles")**, after four spec reviews (builder, obligations, technical, user fidelity), revised 2026-12-05; the three questions answered by the user on 2026-12-05 ("1a, 2b, 3a") and applied; approvals I-IV given on 2026-12-05 ("Sí, apruébalas las cuatro") (below, "Points the user decided"). Size: **L+** (about 50 plan tasks, realistic ceiling 57; §18). Branch `sp7c/water-sim`, from `main` 393fbdd ("docs: SP7b complete").
 
-This spec turns the user's SP7c decisions (`.superpowers/sp7c/decisions.md`, 2026-12-04, binding) and the decisions SP7b recorded for SP7c (the SP7b spec's "What was agreed" item 7, S7b:205; the brief, `.superpowers/sp7b/design-brief.md:43-55`) into rules, values and tests. Items quoted as the user's words or choices are agreed. Every other decision is marked **controller's call** with its reason, or was put to the user in "Points the user decided" (three answered, four approvals pending). The user's decisions in force here:
+This spec turns the user's SP7c decisions (`.superpowers/sp7c/decisions.md`, 2026-12-04, binding) and the decisions SP7b recorded for SP7c (the SP7b spec's "What was agreed" item 7, S7b:205; the brief, `.superpowers/sp7b/design-brief.md:43-55`) into rules, values and tests. Items quoted as the user's words or choices are agreed. Every other decision is marked **controller's call** with its reason, or was put to the user in "Points the user decided" (the three questions answered and the four approvals given, 2026-12-05). The user's decisions in force here:
 - **The split** ("La A, en dos partes", 2026-12-04): SP7c is the water core. A new **SP7e** takes lava and its reactions, the selection tool's fluid ticks, the ghost drawing fluids, a pasted generated waterfall flowing, the current's push and the "lagos como Minecraft" option (to the backlog if SP7e grows). SP7d keeps its name.
 - **Rivers** ("La (a), ríos permanentes como el mar", 2026-12-04).
 - **The playback** ("Todo cuadra, sigue adelante", 2026-12-04).
@@ -228,7 +228,7 @@ Each decision names its source: "the user's" with the item above; or **controlle
 ```
 src/core/ids.ts                           SubProjectId gains 'SP7e' after 'SP7d'; CURRENT_SP 'SP7c' (§15.1)
 src/core/constants.ts                     SIM_MAX_UPDATES 8192, SIM_POST_MS 100, SIM_REMESH_MS 100, SIM_CATCHUP_TICKS 2 (§4-§5); SIM_TPS, REVEAL_TICKS_WATER kept (:298-300)
-src/world/blocks/fluid.ts                 FLUID_FINITE (bit 7), volumeOf/withVolume, isFinite; every accessor masks bit 7 (§2.1-§2.2)
+src/world/blocks/fluid.ts                 FLUID_FINITE (bit 7), volumeOf/withVolume, fluidFinite; every accessor masks bit 7 (§2.1-§2.2)
 src/world/blocks/fluidRules.ts            unchanged rules; the finite step (fallShare) and the room search (nearestRoomDirs) beside them (§3.4)
 src/sim/fluidSim.ts                       the tick engine: heap, dedup, the step per class, the update cap, parking, stats (§4)
 src/sim/permanentFlow.ts                  the permanent derivation: the settle's pairs over the standing permanent sources (§3.3)
@@ -989,6 +989,15 @@ Every dispatch prompt forbids killing or touching processes the agent did not st
 ### CI at the start (Tasks 2-4)
 
 ### Main lane (Tasks 5-35)
+
+**The reader audit (Task 5, §2.2).** `grep -rn "fluid" src --include=*.ts` outside `src/gen/` and `src/sim/` (758 lines in 76 files, after Task 5's `fluid.ts`), with `grep -rn "& 255\|& 0xFF\|>> 4) & 3\|& 0x30\|& 48"` and `grep -rn "WATER_SOURCE\|LAVA_SOURCE\|NO_FLUID"` over the same tree. Every read that decides on a fluid byte goes through the accessors (`fluidType`, `fluidLevel`, `fluidFalling`, `fluidUnsettled`, `hasFluid`) or through `surfaceHeight`, `effOpacity`, `effEmit` and `fallBlocked`, which use them: the mesher (`src/mesh/fluid.ts`, `greedy.ts`, `boxes.ts`, `column.ts`), the X-ray key (`src/mesh/xray.ts:135`), light (`src/light/initial.ts`, `relight.ts`, `src/world/blocks/light.ts`), the eye (`eyeFluidAt`, `src/ui/world/frameStep.ts:184`), aim (`src/player/raycast.ts:188`), the bucket (`src/player/interaction.ts:171`, `:197`) and the inspector's and cross-section's colours (`src/ui/inspector/sliceModel.ts`, `src/ui/crossSection/voxels.ts`). The raw uses, each reading only bits 0-6 or comparing with 0, which bit 7 (set only on water, D16, D37) never changes:
+- `src/player/walk.ts:211`, `:213`: `(f >> 4) & 3`, `fluidType`'s body inlined (pinned by `walk.test.ts`' bit-7 case);
+- `src/world/store/section.ts:171`, `:174` (`computeMeta`'s `META_FLUID`): `& FLUID_TYPE_MASK` (0x30), `hasFluid` (pinned by `meshFluid.test.ts`' bit-7 case, whose flooded section is stored uniform);
+- `src/light/initial.ts:172` (`anyLava`): bits 4-5 of each byte of a word, `fluidType(b) === FLUID_LAVA` (pinned by `fluidLight.test.ts`' bit-7 case);
+- `src/render/reveal.ts:987`: `byte === NO_FLUID`, an early return, `!hasFluid(byte)` on every valid byte; the reveal answers the byte itself or `NO_FLUID`;
+- `src/ui/world/bench.ts:627`, `:629`, `:632` (the bench's spot finder): `fluidAt(…) !== 0` and `=== 0`, `hasFluid` and `!hasFluid` on every valid byte.
+
+Carried whole, not read: the edit values and `expect` words (`src/player/interaction.ts:78`, `:93`, `:187`, `src/ui/world/worldPage.ts:446`, `:1470`, `src/persist/saves.ts:288`, `src/ui/world/clipboard.ts:30`), which compare with the store exactly; the slice copies (`src/workers/sliceJob.ts:202`, `src/engine/workerPool.ts:789-846`), read through the accessors; the generated-fluid hashes (`src/metrics/region.ts:115`, `:149`; generation never sets bit 7); the store's channel storage; the spike's fill (`src/workers/protocol.ts:1186`). The refusals of bit 7 (`src/persist/diffCodec.ts:319`, `src/persist/clipboard.ts:92`, the history in `src/persist/saves.ts`, the validators in `src/workers/protocol.ts` and `src/engine/simClient.ts`) are D37's sites (Task 6). No reader needed a fix.
 
 ### Measurements (Tasks 36-46)
 

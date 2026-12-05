@@ -333,7 +333,7 @@ Per-state SoA tables:
 | 3 | falling |
 | 4-5 | type (0 none, 1 water, 2 lava) |
 | 6 | `unsettled` (a truncated generation front): never set in the proto; in the final set only on truncated fronts and water/lava contacts (SP7a) |
-| 7 | reserved |
+| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; ignored by every reader but the sim |
 
 A pure fluid voxel is AIR plus a fluid byte. Waterlogging comes free: a state whose `FLUID_MODE` is `hold` plus a fluid byte. Effective opacity is `max(OPACITY[b], fluid?1:0)`, and lava emits 15.
 

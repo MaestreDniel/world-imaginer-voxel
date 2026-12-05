@@ -17,7 +17,7 @@ import { createMeshScratch, meshColumnPayload } from '../../src/mesh/column';
 import { unpackXray } from '../../src/mesh/packing';
 import { meshXray } from '../../src/mesh/xray';
 import { AIR, FULL_FACES, GLASS, GRASS_BLOCK, PASS, STONE } from '../../src/world/blocks/index';
-import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { ALL_FACES, PASS_OPAQUE } from '../../src/world/blocks/kinds';
 import { createPaddedSection, PAD_VOXELS, padIndex, type PaddedSection } from '../../src/world/store/padded';
 import { createStore } from '../../src/world/store/store';
@@ -419,6 +419,39 @@ describe('meshXray: the fluid tint (SP7a spec §10.1, D13)', () => {
     const dry = checked(row(() => false));
     expect([wet.quads.length, dry.quads.length]).toEqual([6, 6]);
     expect(wet.quads.map((q) => q.words)).toEqual(dry.quads.map((q) => q.words.map((w) => (w | FLUID_WATER << 11) >>> 0)));
+  });
+
+  test('bit 7 changes nothing (SP7c spec §2.2): sections with water bytes meshed again with each | 128 (and with half of them): payloads byte-identical', () => {
+    // Random sections (seeded): stone, grass, glass and air, tagged hollows of every kind and biome, air holding water of
+    // every level, falling or not, some unsettled, or lava; light sky 15 or dark, so films and walls both show.
+    const next = testRng(7202);
+    const pick = (n: number): number => Math.floor(next() / 2 ** 32 * n);
+    const STATES = [AIR, AIR, AIR, STONE, STONE, GRASS_BLOCK, GLASS] as const;
+    let wetWalls = 0;
+    for (let t = 0; t < 8; t++) {
+      const p = createPaddedSection();
+      for (let i = 0; i < PAD_VOXELS; i++) {
+        const s = STATES[pick(STATES.length)]!;
+        p.blocks[i] = s;
+        const f = pick(6);
+        p.fluid[i] = s !== AIR || f > 2 ? 0 : f === 2 ? LAVA_SOURCE : packFluid(FLUID_WATER, pick(8), pick(2) === 0, pick(4) === 0);
+        p.light[i] = (pick(2) === 0 ? 15 : pick(16)) << 4;
+        p.cave[i] = pick(3) === 0 ? 0 : pick(256);
+      }
+      const want = mesh(p).b.view(3);
+      wetWalls += quadsOf(want).filter((q) => fluidOf(q) === FLUID_WATER).length;
+      const water = p.fluid.slice();
+      // Every water byte flagged, then about half of them (flagged beside unflagged must still merge).
+      for (const half of [false, true]) {
+        for (let i = 0; i < PAD_VOXELS; i++) {
+          p.fluid[i] = fluidType(water[i]!) === FLUID_WATER && (!half || pick(2) === 0) ? water[i]! | FLUID_FINITE : water[i]!;
+        }
+        const got = mesh(p).b.view(3);
+        expect(got.vertices, `section ${t}, half ${half}`).toBe(want.vertices);
+        for (const k of ['position', 'data', 'index'] as const) expect(got[k], `section ${t}, half ${half}: ${k}`).toEqual(want[k]);
+      }
+    }
+    expect(wetWalls, 'walls tinted by water').toBeGreaterThan(0);
   });
 
   test('the film keeps fluid 0 over a flooded cave open to the sky; the water\'s down walls carry 1', () => {

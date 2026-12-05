@@ -15,7 +15,7 @@ import { FLUID_KEY_DEPTH, FLUID_KEY_DROP, FLUID_KEY_LIGHT, fluidDepths, meshFlui
 import { LAVA_LAYER, type MeshOptions, type MeshTables } from '../../src/mesh/greedy';
 import { packFluid as packFluidWord, packSolid, unpackFluid, unpackSolid, type FluidFields } from '../../src/mesh/packing';
 import { AIR, GLASS, ICE, LADDER, REGISTRY, STONE, TORCH } from '../../src/world/blocks/index';
-import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, WATER_SOURCE, fluidType, packFluid } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, WATER_SOURCE, fluidType, packFluid } from '../../src/world/blocks/fluid';
 import { cornerDrop, cornerHeight, isPassable, surfaceHeight } from '../../src/world/blocks/fluidRules';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST, PASS_NONE, PASS_OPAQUE } from '../../src/world/blocks/kinds';
 import { SECTIONS } from '../../src/world/store/columnTable';
@@ -1191,6 +1191,11 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
    * - a lava fall with nothing above at (9, 4, 14) beside lava level 4 at (10, 4, 14) (Task 11: a lava strip).
    */
   function scene(): VoxelStore {
+    return storeFrom(sceneFluid());
+  }
+
+  /** `scene`'s fluid, `x,y,z` → byte. */
+  function sceneFluid(): Map<string, number> {
     const at = new Map<string, number>();
     const put = (x: number, y: number, z: number, f: number): void => void at.set(`${x},${y},${z}`, f);
     put(1, 4, 2, WATER_SOURCE);
@@ -1211,7 +1216,7 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
     put(3, 5, 10, WATER_SOURCE);
     put(9, 4, 14, packFluid(FLUID_LAVA, 0, true));
     put(10, 4, 14, lava(4));
-    return storeFrom(at);
+    return at;
   }
 
   /**
@@ -1271,6 +1276,31 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
       const m = meshFaceCounts(meshColumnPayload(s.neighborhood(0, 0), createMeshScratch(), o));
       expect(diff(m.water, brute.water), 'water').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
       expect(diff(m.opaque, brute.opaque), 'opaque').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
+    }
+  });
+
+  test('bit 7 changes nothing (SP7c spec §2.2): the scene plus a flooded section (uniform water) meshed twice, the second with every water byte | 128: payloads byte-identical', () => {
+    // The scene's spill, falls and lava steps, and section 7 (y 48 … 63) of the 3 × 3 flooded with sources (uniform in
+    // every column) under a top layer at y 63 of levels 0 … 7 in the centre column, some unsettled.
+    const at = sceneFluid();
+    for (let z = -16; z < 32; z++) {
+      for (let x = -16; x < 32; x++) {
+        for (let y = 48; y < 64; y++) {
+          const inner = y === 63 && x >= 2 && x < 14 && z >= 2 && z < 14;
+          at.set(`${x},${y},${z}`, inner ? packFluid(FLUID_WATER, (x + z) & 7, false, (x & 3) === 0) : WATER_SOURCE);
+        }
+      }
+    }
+    const finite = new Map([...at].map(([k, b]) => [k, fluidType(b) === FLUID_WATER ? b | FLUID_FINITE : b]));
+    expect(finite.get('1,4,2')).toBe(WATER_SOURCE | FLUID_FINITE);
+    expect(finite.get('3,4,10')).toBe(LAVA_SOURCE);
+    const plain = storeFrom(at);
+    const flagged = storeFrom(finite);
+    expect(flagged.neighborhood(-1, -1).final(0, 0)!.sectionFluid(7)).toBe(WATER_SOURCE | FLUID_FINITE);
+    for (const o of [{ ao: true, smoothLight: true }, { ao: false, smoothLight: false }]) {
+      const want = meshColumnPayload(plain.neighborhood(0, 0), createMeshScratch(), o);
+      expect(want.data.length, 'the scene meshes').toBeGreaterThan(0);
+      expect(meshColumnPayload(flagged.neighborhood(0, 0), createMeshScratch(), o)).toEqual(want);
     }
   });
 

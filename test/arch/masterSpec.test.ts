@@ -369,6 +369,7 @@ import { MAX_STEP_EDITS, SUB_BATCH } from '../../src/sim/edits';
 import { PIN_MAX } from '../../src/ui/inspector/sliceModel';
 import { MAX_HISTORY_EDITS } from '../../src/ui/world/blockHistory';
 import { REGISTRY } from '../../src/world/blocks';
+import { FLUID_FINITE } from '../../src/world/blocks/fluid';
 import { AUX_B_OFFSETS } from '../../src/world/store/aux';
 import { COLUMN_TABLE_BYTES, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_REVEAL, RECORD_INTS } from '../../src/world/store/columnTable';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
@@ -5175,6 +5176,15 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(parallel).toContain('(alongside SP4b-SP7e;');
     // The list ends with SP7e (the paragraph's next sentence names the riskiest integrations).
     expect(line('Visible value in every SP: ')).toContain('the water seen falling in SP7b, lakes that drain and falls that pull back in SP7c, the water fronts in SP7d, lava and the tools meeting the water in SP7e. The riskiest integrations');
+  });
+
+  test('§2.2\'s bit 7 is the finite flag (SP7c spec §16 item 8)', () => {
+    const lines = text.split('\n');
+    expect(lines).toContain('| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; ignored by every reader but the sim |');
+    expect(lines, 'the master still reads bit 7 reserved').not.toContain('| 7 | reserved |');
+    // The row follows bit 6's in the fluid byte's table.
+    expect(lines[lines.indexOf('| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; ignored by every reader but the sim |') - 1]).toMatch(/^\| 6 \| `unsettled` /);
+    expect(FLUID_FINITE).toBe(128);
   });
 
   test('the renames to SP7e (SP7c spec §16 item 13)', () => {
