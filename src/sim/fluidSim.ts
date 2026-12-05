@@ -66,11 +66,12 @@
  *   `FLUID_MAP_STEP` eighths to the side, among those whose distance over **p's** opening columns is below d and that
  *   are passable and dry or finite (exact class), hold at most n − `FLUID_MAP_STEP` and at most 8 − 1 −
  *   `FLUID_MAP_STEP` (6) eighths, with the least such distance, ties W, E, N, S; the receiver is written finite, not
- *   falling. An opening (d 0) has no side below it; a voxel off the map (−1) makes no map move. (4) p left with 0
- *   eighths becomes `state << 8`; else it is written with its volume, bit 7, bit 6 clear (finite water is never written
- *   with bit 6, though `withVolume` would keep it) and falling only while the voxel below has room. With no eighth
- *   moved, p is written only when it already holds bit 7 and its falling bit is wrong (sim-written water that has
- *   landed); untouched generated water is never written then, a generated fall landed on rock or full water included,
+ *   falling. An opening (d 0) has no side below it; a voxel off the map (−1, a read that met a column not Published
+ *   included: `DrainMaps.missing`) makes no map move, nor does a side read −1. (4) p left with 0 eighths becomes
+ *   `state << 8`; else it is written with its volume, bit 7, bit 6 clear (finite water is never written with bit 6,
+ *   though `withVolume` would keep it) and falling only while the voxel below has room. With no eighth moved, p is
+ *   written only when it already holds bit 7 and its falling bit is wrong (sim-written water that has landed);
+ *   untouched generated water is never written then, a generated fall landed on rock or full water included,
  *   so §3.3's derivation still passes through it (Spec correction 9) and an untouched lake keeps its bytes.
  *   (5) Each changed voxel, giver or receiver, is scheduled with its 6 neighbours. Volume is conserved exactly
  *   (`finiteEighths` + `absorbed`), and a voxel of 1/8 never shares: thin layers stay (D2); it moves only by the map,
@@ -102,7 +103,7 @@ import { colKey } from '../core/coords';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, packFluid, volumeOf } from '../world/blocks/fluid';
 import { capOf, FLUID_VALUE_DRY, isPassable, nearestRoomDirs, shareEighths, type RoomReader } from '../world/blocks/fluidRules';
 import { FLUID_MODE } from '../world/blocks/index';
-import type { DrainMaps, DrainView } from './drainMap';
+import { drainView, type DrainMaps, type DrainView } from './drainMap';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from './permanence';
 import { feedsOut, type PermanentFlow, type PermanentWorld } from './permanentFlow';
 import { createSimReader, standingProto, type SimAccess, type SimReader, type StartView } from './simReader';
@@ -125,6 +126,7 @@ const VALUE_DRY = FLUID_VALUE_DRY;
 const FEEDS_OUT = feedsOut;
 const STANDING = standingProto;
 const KEY = colKey;
+const DRAIN_VIEW = drainView;
 const C_FINITE = CLASS_FINITE;
 const C_PERMANENT = CLASS_PERMANENT;
 const C_MISSING = CLASS_MISSING;
@@ -235,19 +237,9 @@ class Step implements Stepper {
     this.flow = flow;
     this.drain = o.drain ?? null;
     this.reader = createSimReader(w);
-    const openWater = o.openWater !== undefined ? o.openWater.bind(o) : null;
-    this.view = {
-      published: (cx, cz) => w.published(cx, cz),
-      startValue: (x, y, z) => this.startValue(x, y, z),
-      // Bit 7 clear and another fluid byte than the generated one (sim-written permanent water), or the generated one
-      // where `openWater` holds (untouched sea or river water); all other water is finite at a glance.
-      permanentAtAGlance: (x, y, z) => {
-        const sv = this.startValue(x, y, z);
-        if (sv < 0 || TYPE_OF(sv & 0xFF) !== WATER || (sv & FINITE) !== 0) return false;
-        const g = w.generated(x, y, z);
-        return g >= 0 && ((sv & 0xFF) !== (g & 0xFF) || (openWater !== null && openWater(x, y, z)));
-      },
-    };
+    // Bit 7 clear and another fluid byte than the generated one (sim-written permanent water), or the generated one
+    // where `openWater` holds (untouched sea or river water); all other water is finite at a glance.
+    this.view = DRAIN_VIEW(w, (x, y, z) => this.startValue(x, y, z), o.openWater !== undefined ? o.openWater.bind(o) : null);
     this.pw = {
       reader: this.reader,
       passes: (x, y, z) => {
@@ -526,7 +518,8 @@ class Step implements Stepper {
    * `FLUID_MAP_STEP` eighths to the side of least map distance below p's, read over p's opening columns, among the
    * sides that are passable and dry or finite (exact class) and hold at most n − `FLUID_MAP_STEP` and at most 8 − 1 −
    * `FLUID_MAP_STEP` eighths, ties W, E, N, S; writes and schedules the receiver (finite, not falling). Returns whether
-   * it moved; the caller writes p.
+   * it moved; the caller writes p. A distance of −1 (off the map, or a read that met a column not Published) moves
+   * nothing: p's makes no move, a side's is no candidate.
    */
   mapMove(x: number, y: number, z: number, n: number, schedule: (x: number, y: number, z: number) => void): boolean {
     const drain = this.drain!;

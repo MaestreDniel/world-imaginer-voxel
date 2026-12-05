@@ -4,13 +4,15 @@
  * breadth-first distance from the opening through voxels at y holding finite water at a glance, each opening's search
  * inside its own column's 3 × 3 (48 × 48). Openings are passable, dry or finite at a glance, with room below at a
  * glance. The map reads only the `DrainView` of the tick's start, and a grid per (layer, opening column) is built at
- * its first query and kept for the tick.
+ * its first query and kept for the tick. A distance over column P's 3 × 3 reads the world of P's 5 × 5 (`needs`); a
+ * build that meets a column not Published is not built, and the read returns −1, counted in `missing` (Task 18).
  */
 import { describe, expect, test } from 'vitest';
 import { CAVE_KIND } from '../../src/core/constants';
-import { createDrainMaps, type DrainView } from '../../src/sim/drainMap';
+import { colKey } from '../../src/core/coords';
+import { createDrainMaps, drainView, type DrainView } from '../../src/sim/drainMap';
 import { CLASS_PERMANENT, createPermanence } from '../../src/sim/permanence';
-import { FLUID_FINITE, FLUID_WATER, fluidType, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_WATER, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createSimWorld, uniformSample, type SimWorld } from '../harness/simWorld';
 
@@ -42,21 +44,13 @@ const permanenceOf = (w: SimWorld, lakeMask: 0 | 1) =>
   createPermanence({ ...w.columnViews(), sample: uniformSample({ lakeMask, surfaceWaterLevel: 10 }) });
 
 /**
- * The `DrainView` of `w`'s current values as they are now (a snapshot), by Task 16's rule: water is permanent at a
- * glance when its fluid byte has bit 7 clear and differs from the generated one, or equals it where `openWater` holds.
+ * The `DrainView` of `w`'s current values as they are now (a snapshot), by the stepper's own rule (`drainView`): water
+ * is permanent at a glance when its fluid byte has bit 7 clear and differs from the generated one, or equals it where
+ * `openWater` holds.
  */
 function viewOf(w: SimWorld, openWater: (x: number, y: number, z: number) => boolean): DrainView {
   const start = w.snapshot();
-  return {
-    published: (cx, cz) => w.published(cx, cz),
-    startValue: (x, y, z) => start.valueAt(x, y, z),
-    permanentAtAGlance: (x, y, z) => {
-      const sv = start.valueAt(x, y, z);
-      if (sv < 0 || fluidType(sv & 0xFF) !== FLUID_WATER || (sv & FLUID_FINITE) !== 0) return false;
-      const g = w.generated(x, y, z);
-      return g >= 0 && ((sv & 0xFF) !== (g & 0xFF) || openWater(x, y, z));
-    },
-  };
+  return drainView(w, (x, y, z) => start.valueAt(x, y, z), openWater);
 }
 
 /** The lake's view with its classifier's open water (`lakeMask` 1: the lake is finite at a glance). */
@@ -193,5 +187,65 @@ describe('the per-layer drain map (SP7c spec §3.4 step 3, Point 1 (a))', () => 
     expect(m.layersBuilt, 'a new tick').toBe(0);
     expect(m.distance(1, 10, 10)).toBe(1);
     expect(m.layersBuilt).toBe(1);
+  });
+
+  test('needs names P\'s 5 × 5', () => {
+    const m = createDrainMaps();
+    const out = new Float64Array(32).fill(-1);
+    expect(m.needs(2, -3, out)).toBe(25);
+    const want: number[] = [];
+    for (let cz = -5; cz <= -1; cz++) for (let cx = 0; cx <= 4; cx++) want.push(colKey(cx, cz));
+    expect(want[0]).toBe(colKey(0, -5));
+    expect(want[24]).toBe(colKey(4, -1));
+    expect(Array.from(out.subarray(0, 25))).toEqual(want);
+    expect(Array.from(out.subarray(25)), 'nothing past the 25').toEqual(new Array<number>(7).fill(-1));
+  });
+
+  test('a build with an unpublished column sets missing', () => {
+    // Task 16's lake: column (0, 0)'s search from the west rim's opening reaches the lake's voxels in column (1, 1).
+    const w = lakeWorld();
+    const p = permanenceOf(w, 1);
+    const open = (x: number, y: number, z: number): boolean => p.openWater(x, y, z);
+    w.unpublish(1, 1);
+    const m = createDrainMaps();
+    m.beginTick(viewOf(w, open));
+    expect(m.missing).toBe(0);
+    expect(m.distance(5, 10, 10)).toBe(-1);
+    expect(m.missing).toBe(1);
+    expect(m.layersBuilt, 'that grid is not built').toBe(0);
+    // Its own column (1, 1), not Published, holds no opening the map can read: a read of column (2, 2)'s voxel over
+    // its 3 × 3 consults only it and columns outside the box, nothing met.
+    expect(m.distance(40, 10, 40)).toBe(-1);
+    expect(m.missing).toBe(1);
+    // Published again after `beginTick`: its distance, nothing missing.
+    w.publish(1, 1);
+    m.beginTick(viewOf(w, open));
+    expect(m.missing).toBe(0);
+    expect(m.distance(5, 10, 10)).toBe(5);
+    expect(m.missing).toBe(0);
+    expect(m.layersBuilt).toBe(1);
+  });
+
+  test('the grids are kept for the tick', () => {
+    // The lake with an opening in each of its six columns (0 … 2, 0 … 1): a hole dug under one lake voxel each, and
+    // the west rim's dry opening in column (0, 0).
+    const w = lakeWorld();
+    for (const [x, z] of [[8, 8], [24, 8], [36, 8], [8, 18], [24, 18], [36, 18]] as const) w.setBlock(x, 9, z, AIR);
+    const m = createDrainMaps();
+    m.beginTick(lakeView(w));
+    // 10,000 queries over the layer, each a voxel of column (1, 0) or a side of one, over (1, 0)'s 3 × 3.
+    const reached = new Set<number>();
+    for (let i = 0; i < 10_000; i++) {
+      const x = 15 + ((i * 7) % 18);
+      const z = -1 + (((i * 13) / 7 | 0) % 18);
+      const d = m.distance(x, 10, z, 1, 0);
+      if (d >= 0) reached.add(d);
+    }
+    expect(m.layersBuilt, 'at most the nine opening columns of (1, 0)\'s 3 × 3').toBeLessThanOrEqual(9);
+    expect(m.layersBuilt, 'the six holding an opening').toBe(6);
+    expect(reached.size, 'the queries met the lake').toBeGreaterThan(5);
+    expect(m.missing).toBe(0);
+    for (let i = 0; i < 10_000; i++) m.distance(15 + (i % 18), 10, -1 + ((i >> 4) % 18), 1, 0);
+    expect(m.layersBuilt, 'kept for the tick').toBe(6);
   });
 });

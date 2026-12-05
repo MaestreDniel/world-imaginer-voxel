@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { CAVE_KIND } from '../../src/core/constants';
 import { springOutlet } from '../../src/gen/fluids/reveal';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
@@ -858,13 +859,18 @@ function lakeStaircase(): SimWorld {
 /**
  * A lake on a plateau spilling down an open-ground stair, every voxel finite. The plateau stone up to y 10 for x ≤ 3;
  * the lake's sources x −10 … 1, z −4 … 4, y 9 … 10 (its top layer y 10); its lip a notch (2 … 3, 10, 0) through the rim;
- * east of it terraces open across every z, stone up to 8 − ⌊(x − 4)/2⌋ (x 4 … 19), down to the plane (y ≤ 0).
+ * east of it terraces open across z −15 … 30, stone up to 8 − ⌊(x − 4)/2⌋ (x 4 … 19), down to the plane (y ≤ 0). The
+ * box's border (z −16 and 31, x 31) is a stone wall up to y 10, so the drain map's searches never read past the box
+ * (a column not Published there would leave their grids unbuilt, Task 18).
  */
 function openStairLake(): SimWorld {
   const w = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 48, h: 20, d: 48 }, (y) => (y <= 0 ? STONE : AIR));
   for (let z = -16; z < 32; z++) {
     for (let x = -16; x <= 3; x++) for (let y = 1; y <= 10; y++) w.setBlock(x, y, z, STONE);
-    for (let x = 4; x < 32; x++) for (let y = 1; y <= 8 - ((x - 4) >> 1); y++) w.setBlock(x, y, z, STONE);
+    for (let x = 4; x < 32; x++) {
+      const top = z === -16 || z === 31 || x === 31 ? 10 : 8 - ((x - 4) >> 1);
+      for (let y = 1; y <= top; y++) w.setBlock(x, y, z, STONE);
+    }
   }
   for (let y = 9; y <= 10; y++) for (let z = -4; z <= 4; z++) for (let x = -10; x <= 1; x++) w.setFluid(x, y, z, WATER_SOURCE);
   w.setBlock(2, 10, 0, AIR).setBlock(3, 10, 0, AIR);
@@ -1100,6 +1106,187 @@ describe('the stepper: finite water follows the drain map and comes to rest (SP7
         expect(s.missing, name).toBe(0);
         expectNoBit6(r.log);
       }
+    }
+  });
+});
+
+/**
+ * The drain map's end states (SP7c §3.4 "What it gives", §3.8; D1, Point 1 (a)): inside the opening column's 3 × 3 the
+ * water on the gap's layer and above drains to the gap until what is left lies below it, but for films of at most 1/8
+ * per voxel on average on the gap's layer; beyond that 3 × 3 the share's 1/8-per-block tilt stays. The worlds keep the
+ * drain map's searches inside their boxes (a stone border where open ground would reach the box's edge), since a search
+ * meeting a column not Published leaves its grid unbuilt (Task 18).
+ */
+describe('the drain map\'s reach: lakes drain down to the gap (SP7c §3.4, §3.8, D1)', () => {
+  /** Σ eighths of finite water over x0 … x1, z0 … z1 at layer y. */
+  const layerEighths = (w: SimWorld, x0: number, x1: number, y: number, z0: number, z1: number): number => {
+    let sum = 0;
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) sum += eighthsAt(w, x, y, z);
+    return sum;
+  };
+
+  test('the lake rim broken above a valley drains the lake down to the gap inside the gap column\'s 3 × 3', () => {
+    // An 80 × 80 box (x, z −16 … 63: the lake's columns 0 … 1 hold their classifier's 3 × 3), stone up to y 25; west of
+    // the valley (x ≤ 30) stone up to y 32 holding a 20 × 20 × 3 lake of proto sources (x, z 10 … 29, y 30 … 32), its
+    // east rim at x 30; the valley floor at y 25 for x 31 … 63, walled at the box's border (z −16 and 63, x 63).
+    const w = createSimWorld({ x0: -16, y0: 24, z0: -16, w: 80, h: 11, d: 80 }, (y) => (y <= 25 ? STONE : AIR));
+    for (let z = -16; z < 64; z++) {
+      for (let x = -16; x < 64; x++) {
+        const top = x <= 30 ? 32 : z === -16 || z === 63 || x === 63 ? 34 : 25;
+        for (let y = 26; y <= top; y++) w.setBlock(x, y, z, STONE);
+      }
+    }
+    for (let y = 30; y <= 32; y++) for (let z = 10; z <= 29; z++) for (let x = 10; x <= 29; x++) w.setFluid(x, y, z, WATER_SOURCE);
+    w.generate();
+    w.classOf = w.classify(uniformSample({ lakeMask: 1, surfaceWaterLevel: 32 }));
+    expect(w.classOf(20, 32, 20), 'the lake').toBe(CLASS_FINITE);
+    const total = w.finiteEighths();
+    expect(total).toBe(9600);
+    // The rim broken at the surface: (30, 32, 20) and (30, 31, 20), the gap's layers 31 and 32 (gap column (1, 1)).
+    w.write(30, 32, 20, AIR << 8);
+    w.write(30, 31, 20, AIR << 8);
+    const s = drainStepperOf(w);
+    const r = runRounds(w, s, [[30, 32, 20], [30, 31, 20]], 4000);
+    expect(r.atRest, `at rest within 4,000 rounds (${r.rounds})`).toBe(true);
+    expect(w.finiteEighths() + s.absorbed, 'volume is conserved').toBe(total);
+    expect(s.absorbed).toBe(0);
+    expect(s.missing).toBe(0);
+    expectNoBit6(r.log);
+    for (let y = 32; y <= 34; y++) expect(layerEighths(w, 10, 29, y, 10, 29), `no water at y ${y} in the footprint`).toBe(0);
+    const residue = layerEighths(w, 10, 29, 31, 10, 29) / 400;
+    expect(residue, 'drainResidue: at most 1/8 per voxel on the gap\'s layer').toBeLessThanOrEqual(1);
+    for (let z = 10; z <= 29; z++) for (let x = 10; x <= 29; x++) expect(w.value(x, 30, z), `y 30 at ${x},${z}`).toBe(w.generated(x, 30, z));
+    expect(layerEighths(w, 31, 62, 26, -15, 62), 'the valley got the water').toBeGreaterThan(0);
+  });
+
+  test('a wider lake keeps a 1/8-per-block tilt beyond the 3 × 3', () => {
+    // A 96 × 96 box of 8 layers (y 0 … 7), stone up to y 5; a 64 × 4 one-layer lake of finite sources at y 5 (x 17 …
+    // 80, z 20 … 23); its west rim at x 16, broken at (16, 5, 21) in column (1, 1) over a dry chamber (x 2 … 16,
+    // z 14 … 30, y 1 … 4). The gap column's 3 × 3 is x, z 0 … 47.
+    const w = createSimWorld({ x0: 0, y0: 0, z0: 0, w: 96, h: 8, d: 96 }, (y) => (y <= 5 ? STONE : AIR));
+    for (let y = 1; y <= 4; y++) for (let z = 14; z <= 30; z++) for (let x = 2; x <= 16; x++) w.setBlock(x, y, z, AIR);
+    for (let z = 20; z <= 23; z++) for (let x = 17; x <= 80; x++) w.setFluid(x, 5, z, WATER_SOURCE);
+    w.generate();
+    w.classOf = () => CLASS_FINITE;
+    const total = w.finiteEighths();
+    expect(total).toBe(2048);
+    w.write(16, 5, 21, AIR << 8);
+    const s = drainStepperOf(w);
+    const r = runRounds(w, s, [[16, 5, 21]], 4000);
+    expect(r.atRest, `at rest within 4,000 rounds (${r.rounds})`).toBe(true);
+    expect(w.finiteEighths() + s.absorbed, 'volume is conserved').toBe(total);
+    expect(s.missing).toBe(0);
+    expectNoBit6(r.log);
+    for (let z = 20; z <= 23; z++) {
+      for (let x = 17; x <= 47; x++) expect(eighthsAt(w, x, 5, z), `inside the 3 × 3 at ${x},${z}`).toBeLessThanOrEqual(1);
+      for (let x = 48; x <= 80; x++) {
+        expect(eighthsAt(w, x, 5, z) - eighthsAt(w, x - 1, 5, z), `the tilt at ${x},${z}`).toBeLessThanOrEqual(1);
+      }
+    }
+    // The tilt holds water beyond the bound: the lake's far end is still full.
+    expect(eighthsAt(w, 80, 5, 21)).toBe(8);
+  });
+
+  test('a 10 × 10 × 3 finite lake with a 1-voxel shaft opened at its floor\'s centre into a 20-deep dry cave: at rest no water remains above the floor layer inside the shaft column\'s 3 × 3, the floor layer averages ≤ 1/8 per voxel, and the eighths in the cave plus the films equal the lake\'s volume', () => {
+    // Review Focus 3 (a shaft dug through a lake's floor), verbatim.
+    // A 48 × 48 box (x, z 0 … 47: the shaft column (1, 1)'s 3 × 3), stone up to y 28; a 10 × 10 × 3 lake of proto
+    // sources (x, z 19 … 28, y 26 … 28) over rock; a dry 32 × 32 × 20 cave (x, z 8 … 39, y 2 … 21); the shaft
+    // (24, 22 … 25, 24) dug from the lake's floor's centre into the cave.
+    const w = createSimWorld({ x0: 0, y0: 0, z0: 0, w: 48, h: 32, d: 48 }, (y) => (y <= 28 ? STONE : AIR));
+    for (let y = 26; y <= 28; y++) for (let z = 19; z <= 28; z++) for (let x = 19; x <= 28; x++) w.setFluid(x, y, z, WATER_SOURCE);
+    for (let y = 2; y <= 21; y++) for (let z = 8; z <= 39; z++) for (let x = 8; x <= 39; x++) w.setBlock(x, y, z, AIR);
+    w.generate();
+    w.classOf = w.classify(uniformSample({ lakeMask: 1, surfaceWaterLevel: 28 }));
+    expect(w.classOf(24, 28, 24), 'the lake').toBe(CLASS_FINITE);
+    const total = w.finiteEighths();
+    expect(total, '2,400 eighths in all').toBe(2400);
+    for (let y = 22; y <= 25; y++) w.write(24, y, 24, AIR << 8);
+    const s = drainStepperOf(w);
+    const r = runRounds(w, s, [[24, 25, 24]], 4000);
+    expect(r.atRest, `at rest within 4,000 rounds (${r.rounds})`).toBe(true);
+    expect(s.absorbed).toBe(0);
+    expect(s.missing).toBe(0);
+    expectNoBit6(r.log);
+    for (let y = 27; y <= 28; y++) expect(layerEighths(w, 0, 47, y, 0, 47), `no water above the floor layer at y ${y}`).toBe(0);
+    const films = layerEighths(w, 19, 28, 26, 19, 28);
+    expect(films / 100, 'the floor layer averages ≤ 1/8 per voxel').toBeLessThanOrEqual(1);
+    let cave = 0;
+    for (let y = 2; y <= 25; y++) cave += layerEighths(w, 8, 39, y, 8, 39);
+    expect(cave + films, 'the eighths in the cave plus the films equal the lake\'s volume').toBe(total);
+  });
+
+  test('the four-column cave opened at its far end: the far part drains and the sea\'s flow follows it in with its 12-block reach', () => {
+    // Task 9's cave in a `simWorld` (x, z −32 … 79: the tube's columns 0 … 3 hold their windows' protos), solid stone
+    // (y 44 … 64): the sea (untagged proto sources, x −16 … −1, y 50 … 62, z 0 … 15) and a tagged tube of proto sources
+    // at y 55, z 8, x 0 … 63; a dry chamber (y 46 … 53, z 2 … 14, x within 5 of `at`) under the tube at x `at`. With
+    // `open`, the reference: the tube's finite part (x ≥ 16) dry and its floor broken at `at`.
+    const cave = (o: { at: number; open: boolean }): SimWorld => {
+      const w = createSimWorld({ x0: -32, y0: 44, z0: -32, w: 112, h: 21, d: 112 }, () => STONE);
+      for (let y = 50; y <= 62; y++) for (let z = 0; z <= 15; z++) for (let x = -16; x <= -1; x++) w.setFluid(x, y, z, WATER_SOURCE);
+      for (let x = 0; x <= 63; x++) {
+        if (o.open && x >= 16) w.setBlock(x, 55, 8, AIR);
+        else w.setFluid(x, 55, 8, WATER_SOURCE).setCave(x, 55, 8, CAVE_KIND.cheese);
+      }
+      for (let y = 46; y <= 53; y++) for (let z = 2; z <= 14; z++) for (let x = o.at - 5; x <= o.at + 5; x++) w.setBlock(x, y, z, AIR);
+      if (o.open) w.setBlock(o.at, 54, 8, AIR);
+      w.generate();
+      return w;
+    };
+    /** The tube's floor broken at x `at` (an edit), run to rest; returns the world and the stepper. */
+    const openAt = (at: number) => {
+      const w = cave({ at, open: false });
+      w.classOf = w.classify(uniformSample({ lakeMask: 0, surfaceWaterLevel: 62 }));
+      for (let x = 0; x <= 63; x++) expect(w.classOf(x, 55, 8), `the tube at x ${x}`).toBe(x < 16 ? CLASS_PERMANENT : CLASS_FINITE);
+      expect(w.openWater(-1, 55, 8), 'the sea').toBe(true);
+      const total = w.finiteEighths();
+      expect(total).toBe(48 * 8);
+      w.write(at, 54, 8, AIR << 8);
+      const s = drainStepperOf(w);
+      const r = runRounds(w, s, [[at, 54, 8]], 4000);
+      expect(r.atRest, `opened at x ${at}: at rest within 4,000 rounds (${r.rounds})`).toBe(true);
+      expect(w.finiteEighths() + s.absorbed, `opened at x ${at}: volume plus absorbed is conserved`).toBe(total);
+      expect(s.missing).toBe(0);
+      expectNoBit6(r.log);
+      // Inside the opening column's 3 × 3, the tube (the opening's layer; nothing lies above it) drained down to the
+      // films step 4 leaves off the map, at most 1/8 per voxel.
+      const cx = at >> 4;
+      for (let x = Math.max(16, 16 * (cx - 1)); x <= Math.min(63, 16 * (cx + 2) - 1); x++) {
+        const v = w.value(x, 55, 8);
+        if ((v & FLUID_FINITE) !== 0) expect(volumeOf(v & 0xFF), `opened at x ${at}: a film at most at x ${x}`).toBeLessThanOrEqual(1);
+        else expect(v === w.generated(x, 55, 8), `opened at x ${at}: no untouched tube water left at x ${x}`).toBe(false);
+      }
+      // The near part, x 0 … 15, and the sea unchanged.
+      for (let x = -16; x <= 15; x++) for (let y = 50; y <= 62; y++) for (let z = 0; z <= 15; z++) {
+        expect(w.value(x, y, z), `opened at x ${at}: ${x},${y},${z}`).toBe(w.generated(x, y, z));
+      }
+      // Each voxel of permanent water entered (bit 7 clear, not its generated byte) holds the settle's byte for the
+      // proto with the far end open, a flow of level ≤ 7 on the tube's floor, within the cap 12 of the permanent part.
+      const ref = cave({ at, open: true });
+      let entered = 0;
+      for (let x = 16; x <= 63; x++) {
+        const v = w.value(x, 55, 8);
+        if (!isWater(v & 0xFF) || (v & FLUID_FINITE) !== 0 || v === w.generated(x, 55, 8)) continue;
+        entered++;
+        expect(v, `opened at x ${at}: permanent water entered at x ${x}`).toBe(ref.generated(x, 55, 8));
+        expect((v & 8) === 0 && (v & 7) <= 7, `opened at x ${at}: a flow on the floor at x ${x}`).toBe(true);
+        expect(x - 15, `opened at x ${at}: within the cap 12 at x ${x}`).toBeLessThanOrEqual(12);
+      }
+      return { w, ref, entered };
+    };
+    // The far end, x 63 (column 3; its 3 × 3 is x 32 … 79): the far part drains to films. Column 1 (x 16 … 31) lies
+    // beyond that 3 × 3 and keeps the share's tilt, full next to the permanent part, so no permanent water enters.
+    const far = openAt(63);
+    expect(far.entered).toBe(0);
+    for (let x = 16; x <= 31; x++) {
+      expect(eighthsAt(far.w, x, 55, 8) - eighthsAt(far.w, x + 1, 55, 8), `the tilt at x ${x}`).toBeLessThanOrEqual(1);
+    }
+    // Opened where the drained part reaches the permanent part (x 31, column 1, its 3 × 3 x 0 … 47): the sea's flow
+    // follows it in, exactly the settle's flow from the permanent part (levels 1 … 7, x 16 … 22).
+    const near = openAt(31);
+    expect(near.entered).toBe(7);
+    for (let x = 16; x <= 63; x++) {
+      const g = near.ref.generated(x, 55, 8);
+      if (isWater(g & 0xFF)) expect(near.w.value(x, 55, 8), `the settle's flow at x ${x} entered`).toBe(g);
     }
   });
 });
