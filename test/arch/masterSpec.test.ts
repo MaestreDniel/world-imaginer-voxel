@@ -5104,6 +5104,7 @@ describe('master spec amendments (SP7c §16)', () => {
    */
   const SP7C_MODULES: Array<[head: RegExp, token: string, file: string]> = [
     [/^\s+sim\//, 'permanence.ts', 'src/sim/permanence.ts'],
+    [/^\s+sim\//, 'simReader.ts', 'src/sim/simReader.ts'],
   ];
 
   test('§10\'s SP7c split paragraph (SP7c spec §16 item 1)', () => {
