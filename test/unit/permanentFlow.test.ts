@@ -124,6 +124,39 @@ describe('the permanent derivation: the settle\'s pairs from standing permanent 
     }
   });
 
+  test('forEachInBox lists exactly the box\'s voxels holding a pair or a pull, with their answers (SP7c §3.3)', () => {
+    // The staircase's capped spring front (pairs, bit 6) beside written finite water (pulls), the box a part of the window.
+    const w = simOf(staircaseWorld(WATER_SOURCE), () => STONE);
+    w.generate();
+    const finite = (AIR << 8) | packFluid(FLUID_WATER, 4, false, false, true);
+    for (let x = 6; x <= 7; x++) for (let y = 8; y <= 12; y++) if (holdsWater(w)(x, y, 0)) w.write(x, y, 0, finite);
+    const perm = (x: number, y: number, z: number): boolean => holdsWater(w)(x, y, z) && !fluidFinite(fluidAt(w, x, y, z));
+    const f = createPermanentFlow();
+    const box = Int32Array.from([2, -3, 13, 4]);
+    f.derive(permWorld(w, perm, perm), windowOf(w), box, triples([0, 12, 0]), 1);
+    const seen = new Map<string, [number, number, number]>();
+    f.forEachInBox((x, y, z, derived, pullCode, pullByte) => {
+      expect(seen.has(`${x},${y},${z}`), 'each voxel once').toBe(false);
+      seen.set(`${x},${y},${z}`, [derived, pullCode, pullByte]);
+    });
+    let pairs = 0;
+    let pulls = 0;
+    for (let y = w.box.y0; y < w.box.y0 + w.box.h; y++) {
+      for (let z = w.box.z0; z < w.box.z0 + w.box.d; z++) {
+        for (let x = w.box.x0; x < w.box.x0 + w.box.w; x++) {
+          const want: [number, number, number] = [f.derivedByte(x, y, z), f.pullCode(x, y, z), f.pullByte(x, y, z)];
+          const listed = want[0] >= 0 || want[1] < FLUID_VALUE_DRY;
+          expect(seen.get(`${x},${y},${z}`), `${x},${y},${z}`).toEqual(listed ? want : undefined);
+          if (want[0] >= 0) pairs++;
+          if (want[1] < FLUID_VALUE_DRY) pulls++;
+        }
+      }
+    }
+    expect(pairs, 'pairs in the box').toBeGreaterThan(3);
+    expect(pulls, 'pulls in the box').toBeGreaterThan(0);
+    expect([...seen.keys()].every((k) => { const [x, , z] = k.split(',').map(Number); return x! >= 2 && x! < 13 && z! >= -3 && z! < 4; })).toBe(true);
+  });
+
   test('a voxel at the cap carries bit 6 exactly as the settle', () => {
     const w = simOf(staircaseWorld(WATER_SOURCE), () => STONE);
     w.generate();

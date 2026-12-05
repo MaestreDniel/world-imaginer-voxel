@@ -73,8 +73,11 @@ function fakeWorld() {
       return s === undefined ? handSample(cx, cz, 0, 63) : s;
     },
   };
+  /** `inputs` with `hasProto` (a presence test building no view), its calls counted in `presence`. */
+  const presence = { calls: 0 };
+  const heldInputs: PermanenceInputs = { ...inputs, hasProto: (cx, cz) => { presence.calls++; return hasProto(cx, cz); } };
   const w = {
-    inputs, calls,
+    inputs, calls, heldInputs, presence,
     /** Sets voxel (x, y, z): its block, proto fluid byte and cave byte. */
     set(x: number, y: number, z: number, block: number, fluid = NO_FLUID, cave = 0) {
       blocks.set(key(x, y, z), block);
@@ -219,6 +222,35 @@ describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
     expect(w.calls.sample, 'dropAll: both samples are built again').toBe(5);
     expect(w.calls.proto - before).toBe(18);
     expect(p.stats).toEqual({ ...NO_SEARCH, columns: 2, samplesBuilt: 5, classified: 6 });
+  });
+
+  test('with hasProto the proto views are held per column; a presence test builds no view (rulings R12, R15)', () => {
+    const w = fakeWorld().pool(5, 60, 5).pool(6, 60, 5).pool(7, 60, 5).pool(8, 60, 5).pool(21, 60, 5);
+    const p = createPermanence(w.heldInputs);
+    expect(p.classOf(5, 60, 5)).toBe(CLASS_PERMANENT);
+    expect(w.calls.proto, 'the 3 × 3 fetched once').toBe(9);
+    expect(p.classOf(6, 60, 5)).toBe(CLASS_PERMANENT);
+    expect(w.calls.proto, 'another voxel of the column: the held views').toBe(9);
+    expect(p.classOf(21, 60, 5)).toBe(CLASS_PERMANENT);
+    expect(w.calls.proto, 'column (1, 0): only the three columns not yet held').toBe(12);
+    expect(p.tickReady(1, 0)).toBe(true);
+    expect(p.openWater(5, 60, 5)).toBe(true);
+    expect(w.calls.proto, 'tickReady and openWater build no view').toBe(12);
+    expect(w.presence.calls).toBeGreaterThan(49);
+    // A proto gone: the presence test says so, and the held view is not read.
+    w.dropProto(1, 1);
+    expect(p.classOf(7, 60, 5)).toBe(CLASS_MISSING);
+    expect(p.tickReady(1, 0)).toBe(false);
+    w.restoreProto(1, 1);
+    expect(p.classOf(7, 60, 5)).toBe(CLASS_PERMANENT);
+    expect(w.calls.proto).toBe(12);
+    // drop releases the column's view, fetched again at its next use; dropAll releases every view.
+    p.drop(1, 1);
+    expect(p.classOf(8, 60, 5)).toBe(CLASS_PERMANENT);
+    expect(w.calls.proto).toBe(13);
+    p.dropAll();
+    expect(p.classOf(5, 60, 5)).toBe(CLASS_PERMANENT);
+    expect(w.calls.proto).toBe(22);
   });
 
   test('createSimSampler builds the column\'s sample', () => {

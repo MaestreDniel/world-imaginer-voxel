@@ -83,3 +83,12 @@ export const inWindow = (x: number, z: number): boolean =>
   x >= -WINDOW_HALF && x < WINDOW_HALF && z >= -WINDOW_HALF && z < WINDOW_HALF;
 /** True when the column (cx, cz) lies in the window: cx, cz ∈ [−2^15, 2^15). */
 export const columnInWindow = (cx: number, cz: number): boolean => cx >= -32768 && cx < 32768 && cz >= -32768 && cz < 32768;
+/**
+ * Whether a column (dx, dz) columns from the camera column lies inside the simulation disc of radius `simDistance`
+ * (SP7c §7, D9; the reveal's disc, SP7b §5.2): dx² + dz² ≤ ⌊(simDistance + 0.5)²⌋, exact for integer squares. The
+ * reveal's start test and the sim's parking share it.
+ */
+export function inSimDisc(dx: number, dz: number, simDistance: number): boolean {
+  const r = simDistance + 0.5;
+  return dx * dx + dz * dz <= Math.floor(r * r);
+}

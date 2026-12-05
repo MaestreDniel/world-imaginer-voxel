@@ -142,6 +142,11 @@ export interface VoxelStore {
   freeProto(cx: number, cz: number): void;
   /** The proto set, or null unless the record holds (cx, cz) at status ≥ Proto with the alive bit set. */
   proto(cx: number, cz: number): ColumnView | null;
+  /**
+   * Whether `proto(cx, cz)` would answer a view, building none: a table lookup and the alive bit (SP7c rulings R15, the
+   * sim's presence test for the protos a tick reads).
+   */
+  hasProto(cx: number, cz: number): boolean;
   /** The final set, or null unless the record holds (cx, cz) at status ≥ Decorated. */
   final(cx: number, cz: number): ColumnView | null;
   /**
@@ -803,6 +808,11 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
     proto(cx, cz) {
       const base = committed(cx, cz, STATUS_PROTO);
       return base < 0 || (Atomics.load(ints, base + REC_PROTO_FLAGS) & PROTO_ALIVE) === 0 ? null : view(base, cx, cz, false);
+    },
+
+    hasProto(cx, cz) {
+      const base = committed(cx, cz, STATUS_PROTO);
+      return base >= 0 && (Atomics.load(ints, base + REC_PROTO_FLAGS) & PROTO_ALIVE) !== 0;
     },
 
     final(cx, cz) {

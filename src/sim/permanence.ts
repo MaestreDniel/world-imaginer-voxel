@@ -43,9 +43,14 @@
  *   the class; `known`, classified), and the column's sample, built by `inp.sample` once per column life and kept until
  *   `drop`/`dropAll` (a column freed, a terrain Apply). `CLASS_MISSING` (missing data, as above, or a null sample) is
  *   never cached: the caller parks and asks again. Nothing is saved; a reload re-derives the same classes (D17).
+ * - **Presence and the held views** (rulings R12, R15): with `inp.hasProto` (the store's table lookup and alive bit),
+ *   a proto's presence is tested without building a view, and each column's proto view is held once fetched, so a
+ *   window's nine views, `tickReady`'s 49 tests and `openWater`'s read cost map lookups. A view reads its column's
+ *   record live, so a held view is read only after the presence test passes; `drop` releases the column's view, and
+ *   with it every window holding the column, `dropAll` every view. Without `hasProto` every read asks `inp.proto`.
  */
 import { HEIGHT, MIN_Y, REVEAL_HEADER_WORDS } from '../core/constants';
-import { colKey, colKeyInto } from '../core/coords';
+import { colKey, colKeyCx, colKeyCz, colKeyInto } from '../core/coords';
 import { revealEntryIndex } from '../core/revealEntry';
 import { buildColumnSample, nearestCornerIndex, newColumnSample, type ColumnSample } from '../gen/column/columnStage';
 import type { GenContext } from '../gen/context';
@@ -68,6 +73,11 @@ export type ProtoColumn = Pick<ColumnView, 'block' | 'fluid' | 'cave' | 'revealT
 export interface PermanenceInputs {
   /** The retained proto set of column (cx, cz) (`store.proto`). */
   proto(cx: number, cz: number): ProtoColumn | null;
+  /**
+   * Whether `proto(cx, cz)` would answer a view, building none (`store.hasProto`); given, the proto views are held per
+   * column (the module comment). Default: every read asks `proto`.
+   */
+  hasProto?(cx: number, cz: number): boolean;
   /** The column's generated value (`store.generated`; rule 2, Task 12). */
   generated(cx: number, cz: number): ProtoColumn | null;
   /** The column's sample (`createSimSampler`); called at most once per column life. */
@@ -128,7 +138,8 @@ export interface Permanence {
   classifyNeeds(cx: number, cz: number, out: Float64Array): number;
   /**
    * Whether every proto of the 7 × 7 centred on column (cx, cz) is present: a tick popping a voxel of the column reads
-   * the classes of its 3 × 3 (§2.3); false parks the column's ticks. Reads the protos only (no sample, no entry).
+   * the classes of its 3 × 3 (§2.3); false parks the column's ticks. Tests the protos' presence only (`inp.hasProto`
+   * when given, building no view; no sample, no entry).
    */
   tickReady(cx: number, cz: number): boolean;
   /** Forgets column (cx, cz)'s cache entry, its sample included; nothing when it holds none. */
@@ -255,6 +266,27 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   const win = new WindowSource();
   /** The column whose 3 × 3 `win` holds (`colKey`), NaN when released. */
   let winKey = NaN;
+  const hasProto = inp.hasProto;
+  /** The proto views held per column (`colKey`), only with `inp.hasProto`. */
+  const held = new Map<number, ProtoColumn>();
+
+  /**
+   * Column (cx, cz)'s proto view when its proto is present, else null: with `inp.hasProto`, the presence test and the
+   * held view (fetched once, then held); else `inp.proto`.
+   */
+  const protoOf = (cx: number, cz: number): ProtoColumn | null => {
+    if (hasProto === undefined) return inp.proto(cx, cz);
+    if (!hasProto(cx, cz)) return null;
+    const key = KEY(cx, cz);
+    const got = held.get(key);
+    if (got !== undefined) return got;
+    const v = inp.proto(cx, cz);
+    if (v !== null) held.set(key, v);
+    return v;
+  };
+
+  /** Whether column (cx, cz)'s proto is present (`inp.hasProto`, else `inp.proto` non-null). */
+  const present = (cx: number, cz: number): boolean => (hasProto !== undefined ? hasProto(cx, cz) : inp.proto(cx, cz) !== null);
   const onSearch = o.onSearch;
   const fastPath = o.fastPath !== false;
   // Rule 2's state, allocated at its first use and kept: the generated window, the derivation and its world, the
@@ -402,7 +434,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     let k = 0;
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
-        const v = inp.proto(cx + dx, cz + dz);
+        const v = protoOf(cx + dx, cz + dz);
         if (v === null) {
           releaseWindow();
           return false;
@@ -424,8 +456,9 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   };
 
   /**
-   * The rule 1 class of proto water voxel (x, y, z) by its own column N's window, sample and search (cached in N's
-   * entry); loads N's window into `win`. `CLASS_MISSING` when N's 3 × 3 proto or a needed sample is missing.
+   * The rule 1 class of proto fluid voxel (x, y, z) by its own column N's window, sample and search (cached in N's
+   * entry); loads N's window into `win`. `CLASS_MISSING` when N's 3 × 3 proto or a needed sample is missing; throws
+   * for a voxel without proto fluid (a caller's error: rule 2 classifies it).
    */
   const protoClass = (x: number, y: number, z: number): number => {
     const nx = x >> 4;
@@ -443,7 +476,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       if (!n.searched && !search(nx, nz, n)) return CLASS_MISSING;
       return (n.perm[byte]! & bit) !== 0 ? CLASS_PERMANENT : CLASS_FINITE;
     }
-    if (c !== CLASS_PERMANENT && c !== CLASS_FINITE) return CLASS_FINITE; // never: the caller passes proto water
+    if (c === NOT_PROTO) throw new Error(`permanence: (${x}, ${y}, ${z}) holds no proto fluid (rule 1 asked)`);
     n.known[byte]! |= bit;
     if (c === CLASS_PERMANENT) n.perm[byte]! |= bit;
     stats.classified++;
@@ -455,14 +488,14 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
    * derivation; false (nothing of C marked) when data it needs is missing.
    */
   const ruleTwo = (cx: number, cz: number, e: ColumnEntry): boolean => {
-    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (inp.proto(cx + dx, cz + dz) === null) return false;
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (!present(cx + dx, cz + dz)) return false;
     gwin ??= new GeneratedWindow();
     const g = gwin;
     let k = 0;
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
         const gv = inp.generated(cx + dx, cz + dz);
-        const pv = inp.proto(cx + dx, cz + dz);
+        const pv = protoOf(cx + dx, cz + dz);
         if (gv === null || pv === null) {
           g.release();
           return false;
@@ -599,29 +632,19 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
           if (n === null) return CLASS_MISSING;
           e = n;
         }
-        const c = ruleOne(win, e.sample, x, y, z);
-        if (c === NOT_PROTO) {
-          // Rule 2: dry and lava are finite; water takes its column's rule 2.
-          const g = inp.generated(cx, cz);
-          if (g === null) return CLASS_MISSING;
-          const f = g.fluid(x & 15, y, z & 15);
-          if (HAS_FLUID(f) && TYPE_OF(f) === WATER) {
-            if (!e.derived && !ruleTwo(cx, cz, e)) return CLASS_MISSING;
-            return (e.perm[byte]! & bit) !== 0 ? CLASS_PERMANENT : CLASS_FINITE;
-          }
-          e.known[byte]! |= bit;
-          stats.classified++;
-          return CLASS_FINITE;
-        }
-        if (c === TAGGED) {
-          // Every tagged voxel of C is classified by C's one search.
-          if (!e.searched && !search(cx, cz, e)) return CLASS_MISSING;
+        // Rule 1 for a proto fluid voxel (every tagged voxel of C classified by C's one search).
+        if (HAS_FLUID(win.fluid(x, y, z))) return protoClass(x, y, z);
+        // Rule 2: dry and lava are finite; water takes its column's rule 2.
+        const g = inp.generated(cx, cz);
+        if (g === null) return CLASS_MISSING;
+        const f = g.fluid(x & 15, y, z & 15);
+        if (HAS_FLUID(f) && TYPE_OF(f) === WATER) {
+          if (!e.derived && !ruleTwo(cx, cz, e)) return CLASS_MISSING;
           return (e.perm[byte]! & bit) !== 0 ? CLASS_PERMANENT : CLASS_FINITE;
         }
         e.known[byte]! |= bit;
-        if (c === CLASS_PERMANENT) e.perm[byte]! |= bit;
         stats.classified++;
-        return c;
+        return CLASS_FINITE;
       } finally {
         releaseWindow();
       }
@@ -630,7 +653,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       if (y < Y_MIN || y >= Y_END) return false;
       const cx = x >> 4;
       const cz = z >> 4;
-      const v = inp.proto(cx, cz);
+      const v = protoOf(cx, cz);
       if (v === null) return false;
       const lx = x & 15;
       const lz = z & 15;
@@ -645,15 +668,21 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       return k;
     },
     tickReady(cx, cz) {
-      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (inp.proto(cx + dx, cz + dz) === null) return false;
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (!present(cx + dx, cz + dz)) return false;
       return true;
     },
     drop(cx, cz) {
-      if (cache.delete(KEY(cx, cz))) stats.columns--;
+      const key = KEY(cx, cz);
+      if (cache.delete(key)) stats.columns--;
+      // The column's held view, and with it every window holding the column (`win` is one at most).
+      held.delete(key);
+      if (winKey === winKey && Math.abs(colKeyCx(winKey) - cx) <= 1 && Math.abs(colKeyCz(winKey) - cz) <= 1) releaseWindow();
     },
     dropAll() {
       cache.clear();
       stats.columns = 0;
+      held.clear();
+      releaseWindow();
     },
     stats,
   };

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  colKey, colKeyCx, colKeyCz, colKeyInto, columnIndex, columnInWindow, chunkCoord, inWindow, localCoord, localY, MAX_Y, quartCoord,
+  colKey, colKeyCx, colKeyCz, colKeyInto, columnIndex, columnInWindow, chunkCoord, inSimDisc, inWindow, localCoord, localY, MAX_Y, quartCoord,
   quartY, QUARTS_Y, SECTION_VOXELS, sectionBaseY, sectionKey, sectionKeyColKey, sectionKeySy, sectionY, SECTIONS,
   TORUS_RECORDS, TORUS_SIZE, torusSlot, voxelIndex, voxelLx, voxelLy, voxelLz, WINDOW_HALF, yInWorld,
 } from '../../src/core/coords';
@@ -198,6 +198,28 @@ describe('the half-open world window [−2^19, 2^19) (SP2b §6.3)', () => {
       const x = intIn(next, -WINDOW_HALF, WINDOW_HALF), z = intIn(next, -WINDOW_HALF, WINDOW_HALF);
       expect(inWindow(x, z)).toBe(true);
       expect(columnInWindow(chunkCoord(x), chunkCoord(z))).toBe(true);
+    }
+  });
+});
+
+describe('the simulation disc (SP7c §7, D9)', () => {
+  test('inSimDisc is the reveal\'s disc (SP7c §7)', () => {
+    expect(inSimDisc(2, 1, 2)).toBe(true);
+    expect(inSimDisc(2, 2, 2), '8 > ⌊6.25⌋').toBe(false);
+    expect(inSimDisc(3, 0, 2)).toBe(false);
+    const count = (sim: number): number => {
+      let n = 0;
+      for (let dz = -5; dz <= 5; dz++) for (let dx = -5; dx <= 5; dx++) if (inSimDisc(dx, dz, sim)) n++;
+      return n;
+    };
+    expect(count(2)).toBe(21);
+    expect(count(4)).toBe(69);
+    for (let sim = 2; sim <= 16; sim++) {
+      for (let dz = -17; dz <= 17; dz++) {
+        for (let dx = -17; dx <= 17; dx++) {
+          expect(inSimDisc(dx, dz, sim), `sim ${sim}: ${dx}, ${dz}`).toBe(dx * dx + dz * dz <= Math.floor((sim + 0.5) ** 2));
+        }
+      }
     }
   });
 });

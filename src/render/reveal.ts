@@ -51,7 +51,7 @@
  */
 import { REVEAL_ALWAYS, REVEAL_NEVER, REVEAL_TICKS_LAVA, REVEAL_TICKS_WATER, SIM_TPS } from '../core/constants';
 import { revealEntryHop, revealEntryIndex, revealEntryOffset, revealPairBit } from '../core/revealEntry';
-import { colKeyCx, colKeyCz } from '../core/coords';
+import { colKeyCx, colKeyCz, inSimDisc } from '../core/coords';
 import { MESH_PASS_OPAQUE, ROW_INTS, type ColumnMeshPayload } from '../mesh/column';
 import { FLUID_LAVA, NO_FLUID, fluidType } from '../world/blocks/fluid';
 import { columnKey } from './regionGrid';
@@ -67,6 +67,7 @@ const COLUMN_KEY = columnKey;
 const NONE = NO_FLUID;
 const LAVA = FLUID_LAVA;
 const TYPE_OF = fluidType;
+const IN_SIM_DISC = inSimDisc;
 
 /** A hop no listed key reaches (keys hold 12 bits): a done set's, or an elapsed time past every key. */
 const HOP_ALL = 1 << 30;
@@ -765,19 +766,16 @@ export function createRevealManager(o: {
   };
 
   /**
-   * §5.2's test for root `r` from camera column (camCx, camCz): a member within the simulation disc, and every column of
-   * every member's 3 × 3 inside the MESH disc drawn. The near test first: a set with no member in the simulation disc
-   * (most of those waiting, between it and the RD) costs no lookup (SP7b Task 36 R2). The discs' bounds are
-   * ⌊(d + 0.5)²⌋, exact for integer squares and small integers across the call.
+   * §5.2's test for root `r` from camera column (camCx, camCz): a member within the simulation disc of radius `sim`
+   * (`inSimDisc`, the sim's own disc, SP7c §7), and every column of every member's 3 × 3 inside the MESH disc drawn. The
+   * near test first: a set with no member in the simulation disc (most of those waiting, between it and the RD) costs no
+   * lookup (SP7b Task 36 R2). The discs' bounds are ⌊(d + 0.5)²⌋, exact for integer squares and small integers across
+   * the call.
    */
-  const ready = (r: SpringSet, camCx: number, camCz: number, simR2: number, rdR2: number): boolean => {
+  const ready = (r: SpringSet, camCx: number, camCz: number, sim: number, rdR2: number): boolean => {
     let near = false;
     const members = r.members;
-    for (let i = 0; i < members.length && !near; i++) {
-      const dx = members[i]!.cx - camCx;
-      const dz = members[i]!.cz - camCz;
-      near = dx * dx + dz * dz <= simR2;
-    }
+    for (let i = 0; i < members.length && !near; i++) near = IN_SIM_DISC(members[i]!.cx - camCx, members[i]!.cz - camCz, sim);
     if (!near) return false;
     for (let i = 0; i < members.length; i++) {
       const m = members[i]!;
@@ -812,14 +810,13 @@ export function createRevealManager(o: {
       if (live) {
         if (candDirty) rebuildCandidates();
         if (cands.length > 0) {
-          const sim = o.simDistance() + 0.5;
+          const sim = o.simDistance();
           const rd = o.rd() + 0.5;
-          const simR2 = Math.floor(sim * sim);
           const rdR2 = Math.floor(rd * rd);
           for (let i = 0; i < cands.length; i++) {
             const r = find(cands[i]!);
             if (r.t0 === r.t0 || r.done) continue;
-            if (ready(r, camCx, camCz, simR2, rdR2)) {
+            if (ready(r, camCx, camCz, sim, rdR2)) {
               r.t0 = clock[0]!;
               addRevealing(r);
             }

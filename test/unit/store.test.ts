@@ -577,6 +577,20 @@ describe.each([true, false])('shared %s', (shared) => {
     expect(s.table.ints[base + REC_GEN_FLUID_MASK]).toBe(1 << 5);
   });
 
+  test('hasProto() answers whether proto() gives a view: an absent column, a claimed uncommitted one, another column\'s record, a freed proto (SP7c rulings R15)', () => {
+    const s = newStore();
+    const both = (cx: number, cz: number): [boolean, boolean] => [s.hasProto(cx, cz), s.proto(cx, cz) !== null];
+    expect(both(0, 0)).toEqual([false, false]);
+    const w = s.claimColumn(0, 0, 0);
+    w.setProto(5, mixedBlocks(), mixedFluid());
+    expect(both(0, 0)).toEqual([false, false]);
+    w.commit(1);
+    expect(both(0, 0)).toEqual([true, true]);
+    expect(both(64, 0), 'another column\'s record').toEqual([false, false]);
+    s.freeProto(0, 0);
+    expect(both(0, 0)).toEqual([false, false]);
+  });
+
   test('clearGeneratedFluid releases every layer entry and clears the mask; then freeColumn returns the pools to their counts before the column (no leak)', () => {
     const s = newStore();
     warm(s);

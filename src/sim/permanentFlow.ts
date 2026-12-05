@@ -85,6 +85,11 @@ export interface PermanentFlow {
   pullByte(x: number, y: number, z: number): number;
   /** The pull's value code; `FLUID_VALUE_DRY` without a pull (or outside the box). */
   pullCode(x: number, y: number, z: number): number;
+  /**
+   * Calls `fn` for every voxel of the last derive's box holding a pair or a pull, in entry order, with the three answers
+   * above (the stepper's per-column copy, SP7c §3.3 "kept across ticks").
+   */
+  forEachInBox(fn: (x: number, y: number, z: number, derived: number, pullCode: number, pullByte: number) => void): void;
 }
 
 /**
@@ -380,6 +385,22 @@ class Flow implements PermanentFlow {
   pullCode(x: number, y: number, z: number): number {
     const e = this.at(x, y, z);
     return e < 0 ? VALUE_DRY : this.pullV[e]!;
+  }
+
+  forEachInBox(fn: (x: number, y: number, z: number, derived: number, pullCode: number, pullByte: number) => void): void {
+    const wx = this.wx;
+    const wz = this.wz;
+    for (let e = 0; e < this.n; e++) {
+      const v = this.val[e]!;
+      const pv = this.pullV[e]!;
+      if (v >= VALUE_DRY && pv >= VALUE_DRY) continue;
+      const key = this.ekey[e]!;
+      const x = this.x0 + (key % wx);
+      const z = this.z0 + (((key / wx) | 0) % wz);
+      if (x < this.bx0 || x >= this.bx1 || z < this.bz0 || z >= this.bz1) continue;
+      const y = Y_MIN + ((key / (wx * wz)) | 0);
+      fn(x, y, z, v >= VALUE_DRY ? -1 : byteOf(v, (this.flags[e]! & FLAG_UNSETTLED) !== 0), pv, pv >= VALUE_DRY ? -1 : byteOf(pv, false));
+    }
   }
 }
 

@@ -7,7 +7,8 @@
  *   stays finite. No generated value (a column without a proto) → `CLASS_MISSING`.
  * - **The tick's derivation** (§3.3): `beginTick(start)` binds §3.1's reader to the tick's start view (§4.3) and forgets
  *   the column derived last. A popped voxel p of column C, when C is not the column derived last in this tick (one
- *   column's pops are contiguous in the engine's key order), derives C's permanent water once (`permanentFlow.ts`):
+ *   column's pops are contiguous in the engine's key order), derives C's permanent water once (`permanentFlow.ts`; or
+ *   reads C's kept derivation, below):
  *   the window C's 3 × 3, the box C with a one-voxel rim (so every 6-neighbour of C's voxels has a result); the seeds
  *   the proto water sources of the window (a per-column list, cached until `dropColumn`) within the cap 12 of the box
  *   that still stand at the start, classify permanent there and feed out
@@ -108,10 +109,40 @@
  *   write in the tick, then writes and logs; the tick's `StartView` (the derivation's and the drain map's) answers that
  *   before-value, else the current value. So a front advances one block per water step whatever the pop order, and
  *   the drain map does not depend on which voxels pop; finite transfers read the current values (`w.value`).
- * Task 20 caches the derivation across ticks (§3.3) and adds parking (§4.2, §7), the store-full deferral and the loop.
+ * - **The derivation cache** (§3.3 "kept across ticks"; `deriveCache`, on in the engine): the stepper keeps per column
+ *   C a compact copy of its last derivation (the derived bytes and pulls over C's box, `ColumnFlow`) and derives C again
+ *   at its first pop in a tick only when C was never derived, or an invalidation reached C at or after the tick C was
+ *   derived in (a derivation reads its tick's start, so one made in this tick serves the rest of it). `invalidate(x, y,
+ *   z)` reaches every column whose box lies within 16 blocks of (x, z) on each axis (the cap 12 plus the search's 4:
+ *   a change farther away moves no pair or pull of the box). The engine's write wrapper invalidates each tick write
+ *   that changes the block or whose value before or after is water the derivation reads as permanent or untouched
+ *   (bit 7 clear, or the fluid byte with bit 7 masked equal to the generated one); the handler invalidates every edit
+ *   write (Task 29). A column gone (below) drops the kept copies of its 3 × 3.
+ * - **Parking** (§4.2, §7, D9): parked entries are kept per column (colKey → index → remaining delay), every walk over
+ *   sorted keys. Before the first `setDisc` every column is inside the disc. A column **may tick** (`check`, memoised
+ *   per tick) when it lies inside the disc (`inSimDisc`), every column of its 3 × 3 holds its proto and is Published,
+ *   `classReady` holds (the classifier's 7 × 7 protos, §2.3; false is counted in `classifyParked` at the pop) and every
+ *   column of `drain.needs` (its 5 × 5, §3.4) is Published. A column of the 3 × 3 without its proto is **gone**: its
+ *   caches drop with it (`onColumnGone`, the stepper's `dropColumn`), once until its proto is seen again. A popped entry
+ *   whose column may not tick parks with remaining 0, unevaluated and not counted against the cap. `schedule` into a
+ *   parked voxel keeps the least remaining delay, into a column outside the disc parks with its delay, else the heap.
+ *   `setDisc` parks every heap entry outside the new disc with max(0, due − simTick) (filtered and re-heaped). Each
+ *   tick's start (before simTick advances), `setDisc` and `resume(cx, cz)` re-queue every parked column inside the disc
+ *   that may tick, ascending, its entries in index order at simTick + remaining, keeping the earlier dueTick of a
+ *   pending voxel. A parked remaining delay does not run down: parked ticks cost nothing. `nextDue()` is the heap top,
+ *   else simTick + 1 while a parked column lies inside the disc (§4.4: re-checked each tick, as the sim worker sees no
+ *   Publish), else −1.
+ * - **Store limits** (§4.2): `tick(false)` takes the due entries as a tick does, up to the cap, parking as above, and
+ *   re-keys the rest of them to simTick + 1 unevaluated (`storeFullDefers`). A reserved tick ends with the world's
+ *   `endTick` (the commit, `createStoreSimAccess`'s, Task 22); `false` (refused) re-schedules every voxel the tick wrote
+ *   and its 6 neighbours at simTick + 1, each a store-full deferral, and the tick reports nothing changed.
+ * - **The loop** (§4.4, `createSimLoop`): on an injected `SimClock` (`sim/` reads no clock), a tick every 50 ms while
+ *   `nextDue()` ≠ −1, drift-corrected; a wake that fell behind runs at most `SIM_CATCHUP_TICKS` ticks and drops the
+ *   backlog (sim time slows, no burst); `effectiveTps` the ticks of the last 2,000 ms ÷ 2. A throw out of a tick stops it
+ *   and goes to `onError` (§4.5: the handler latches).
  */
-import { HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_MAX_UPDATES } from '../core/constants';
-import { colKey } from '../core/coords';
+import { HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_CATCHUP_TICKS, SIM_MAX_UPDATES, SIM_TPS } from '../core/constants';
+import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../core/coords';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, packFluid, volumeOf } from '../world/blocks/fluid';
 import { capOf, FLUID_VALUE_DRY, isPassable, nearestRoomDirs, shareEighths, type RoomReader } from '../world/blocks/fluidRules';
 import { FLUID_MODE } from '../world/blocks/index';
@@ -138,6 +169,9 @@ const VALUE_DRY = FLUID_VALUE_DRY;
 const FEEDS_OUT = feedsOut;
 const STANDING = standingProto;
 const KEY = colKey;
+const KEY_CX = colKeyCx;
+const KEY_CZ = colKeyCz;
+const IN_DISC = inSimDisc;
 const DRAIN_VIEW = drainView;
 const C_FINITE = CLASS_FINITE;
 const C_PERMANENT = CLASS_PERMANENT;
@@ -145,6 +179,17 @@ const C_MISSING = CLASS_MISSING;
 const CAP = capOf(FLUID_WATER);
 const WATER_TICKS = REVEAL_TICKS_WATER;
 const MAX_UPDATES = SIM_MAX_UPDATES;
+/** The loop's period (§4.4: 20 TPS, 50 ms) and its catch-up (at most 2 ticks per wake). */
+const PERIOD_MS = 1000 / SIM_TPS;
+const CATCHUP = SIM_CATCHUP_TICKS;
+/** `effectiveTps` counts the ticks of the last 2,000 ms, kept in a ring of tick times larger than they can number. */
+const TPS_WINDOW_MS = 2000;
+const TPS_RING = 256;
+/** A derivation's box: a column and its one-voxel rim, 18 × 18 cells per layer (§3.3 step 4). */
+const BOX_SIDE = 18;
+const BOX_LAYER = BOX_SIDE * BOX_SIDE;
+/** `invalidate`'s reach (§3.3): the cap 12 plus the search's 4, in blocks horizontally from a column's box. */
+const DERIVE_REACH = CAP + 4;
 /** The column-local voxel indices, 384 · 256: a dedup key is `colKey · INDEX_SPAN + index` (§4.1). */
 const INDEX_SPAN = HEIGHT * 256;
 /** The horizontal sides in `FACES` order (N −z, E +x, S +z, W −x), as `shareEighths` and `nearestRoomDirs` index them. */
@@ -180,6 +225,12 @@ export type ClassOf = (x: number, y: number, z: number) => number;
 export interface StepWorld extends SimAccess {
   /** Writes the current value (`state << 8 | fluid`) of a voxel of a Published column. */
   write(x: number, y: number, z: number, value: number): void;
+  /**
+   * Called by the engine after a tick's last evaluation (§4.2 step 4: the commit, `createStoreSimAccess`'s); `false`
+   * when the commit was refused (the store filled after `reserve`): the engine re-schedules every voxel the tick wrote
+   * and its 6 neighbours at `simTick` + 1, each a store-full deferral. Not called by `tick(false)`.
+   */
+  endTick?(): boolean | void;
 }
 
 /**
@@ -202,6 +253,57 @@ export interface StepperOptions {
    * permanent at a glance; none: false everywhere.
    */
   openWater?(x: number, y: number, z: number): boolean;
+  /**
+   * The derivation cache (§3.3, the module comment): each column's last derivation kept across ticks, re-derived only
+   * when never derived or invalidated (`invalidate`) since. Default false here (a caller writing the world must
+   * invalidate what it writes); `createFluidSim` turns it on.
+   */
+  deriveCache?: boolean;
+}
+
+/** The answers of a derivation over a column's box that the step reads (`PermanentFlow`'s, or a column's kept copy). */
+interface FlowResult {
+  derivedByte(x: number, y: number, z: number): number;
+  pullByte(x: number, y: number, z: number): number;
+  pullCode(x: number, y: number, z: number): number;
+}
+
+/**
+ * A column's kept derivation (§3.3): the answers over its box (the column and its one-voxel rim, 18 × 18 cells) on
+ * the layers [y0, y1) that hold one, 3 bytes per cell (the derived byte, 0xFF for none; the pull's code; the pull's
+ * byte, 0xFF for none); outside them none (−1, `FLUID_VALUE_DRY`, −1), as `PermanentFlow` answers outside its box.
+ */
+class ColumnFlow implements FlowResult {
+  bx0 = 0;
+  bz0 = 0;
+  y0 = 0;
+  y1 = 0;
+  data = new Uint8Array(0);
+  /** The tick whose start the copy derives (§4.3), −1 never; the last tick an invalidation reached it, −1 never. */
+  derivedTick = -1;
+  dirtyTick = -1;
+
+  /** The cell of (x, y, z) (its first byte is 3 × the cell), −1 outside the box or the layers. */
+  cell(x: number, y: number, z: number): number {
+    const dx = x - this.bx0;
+    const dz = z - this.bz0;
+    if (dx < 0 || dx >= BOX_SIDE || dz < 0 || dz >= BOX_SIDE || y < this.y0 || y >= this.y1) return -1;
+    return (y - this.y0) * BOX_LAYER + dz * BOX_SIDE + dx;
+  }
+  derivedByte(x: number, y: number, z: number): number {
+    const c = this.cell(x, y, z);
+    const b = c < 0 ? 0xFF : this.data[3 * c]!;
+    return b === 0xFF ? -1 : b;
+  }
+  pullCode(x: number, y: number, z: number): number {
+    const c = this.cell(x, y, z);
+    return c < 0 ? VALUE_DRY : this.data[3 * c + 1]!;
+  }
+  pullByte(x: number, y: number, z: number): number {
+    const c = this.cell(x, y, z);
+    const b = c < 0 ? 0xFF : this.data[3 * c + 2]!;
+    return b === 0xFF ? -1 : b;
+  }
 }
 
 export interface Stepper {
@@ -209,8 +311,18 @@ export interface Stepper {
   beginTick(start: StartView): void;
   /** Evaluates voxel (x, y, z) once; on a change, writes and schedules it and its 6 neighbours. Returns whether it changed. */
   step(x: number, y: number, z: number, schedule: (x: number, y: number, z: number) => void): boolean;
-  /** Forgets column (cx, cz)'s cached proto-source list and its derivation. */
+  /**
+   * Forgets column (cx, cz)'s cached proto-source list, and the kept derivation of every column of its 3 × 3 (whose
+   * window holds it).
+   */
   dropColumn(cx: number, cz: number): void;
+  /**
+   * The derivation cache's invalidation (§3.3): every column whose box lies within 16 blocks horizontally (the cap
+   * plus the search; per axis) of (x, z) is re-derived at its next pop after this tick. Nothing without the cache.
+   */
+  invalidate(x: number, y: number, z: number): void;
+  /** Derivations run (`permanentFlow.derive` calls). */
+  readonly derivations: number;
   /**
    * Finite eighths absorbed by permanent water (§3.5), net: all of a finite voxel falling into it, and the current
    * volume of one a pull replaced, less the eighths of a finite-classified generated byte a permanent write restores (the
@@ -229,8 +341,23 @@ class Step implements Stepper {
   readonly reader: SimReader;
   readonly pw: PermanentWorld;
   start: StartView | null = null;
-  /** The column derived last in this tick (`colKey`), NaN for none. */
+  /** The column whose derivation `res` answers in this tick (`colKey`), NaN for none. */
   derivedKey = NaN;
+  /** The derivation the step reads: `flow` (no cache) or the column's kept copy. */
+  res: FlowResult;
+  /** The derivation cache (null: off): per column (`colKey`) its kept derivation. */
+  readonly cache: Map<number, ColumnFlow> | null;
+  /** `beginTick` calls: the tick a derivation or an invalidation is stamped with. */
+  tickNo = 0;
+  derivations = 0;
+  /** The copy's scratch: per listed voxel its box cell index over the full height and its three answers packed. */
+  cellScratch = new Int32Array(1024);
+  valueScratch = new Int32Array(1024);
+  nScratch = 0;
+  readonly collect: (x: number, y: number, z: number, derived: number, pullCode: number, pullByte: number) => void;
+  /** The box origin of the copy being collected. */
+  cbx0 = 0;
+  cbz0 = 0;
   /** Per column (`colKey`): its proto water sources as (x, y, z) triples. */
   readonly sources = new Map<number, Int32Array>();
   seeds = new Int32Array(3 * 256);
@@ -251,6 +378,17 @@ class Step implements Stepper {
     this.w = w;
     this.classOf = classOf;
     this.flow = flow;
+    this.res = flow;
+    this.cache = o.deriveCache === true ? new Map() : null;
+    this.collect = (x, y, z, derived, pullCode, pullByte) => {
+      if (this.nScratch === this.cellScratch.length) {
+        const n = 2 * this.nScratch;
+        const c = new Int32Array(n); c.set(this.cellScratch); this.cellScratch = c;
+        const v = new Int32Array(n); v.set(this.valueScratch); this.valueScratch = v;
+      }
+      this.cellScratch[this.nScratch] = (y - Y_MIN) * BOX_LAYER + (z - this.cbz0) * BOX_SIDE + (x - this.cbx0);
+      this.valueScratch[this.nScratch++] = (derived & 0xFF) | (pullCode << 8) | ((pullByte & 0xFF) << 16);
+    };
     this.drain = o.drain ?? null;
     this.reader = createSimReader(w);
     // Bit 7 clear and another fluid byte than the generated one (sim-written permanent water), or the generated one
@@ -325,13 +463,99 @@ class Step implements Stepper {
     this.start = start;
     this.reader.bind(start);
     this.derivedKey = NaN;
+    this.tickNo++;
     this.drain?.beginTick(this.view);
   }
 
   dropColumn(cx: number, cz: number): void {
+    this.sources.delete(KEY(cx, cz));
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const key = KEY(cx + dx, cz + dz);
+        this.cache?.delete(key);
+        if (key === this.derivedKey) this.derivedKey = NaN;
+      }
+    }
+  }
+
+  invalidate(x: number, y: number, z: number): void {
+    const cache = this.cache;
+    if (cache === null || cache.size === 0) return;
+    // Column c's box spans 16c − 1 … 16c + 16 on each axis: within the reach when 16c − 1 − reach ≤ x ≤ 16c + 16 + reach.
+    for (let cz = (z - 16 - DERIVE_REACH) >> 4; cz <= (z + 1 + DERIVE_REACH) >> 4; cz++) {
+      if (z < 16 * cz - 1 - DERIVE_REACH || z > 16 * cz + 16 + DERIVE_REACH) continue;
+      for (let cx = (x - 16 - DERIVE_REACH) >> 4; cx <= (x + 1 + DERIVE_REACH) >> 4; cx++) {
+        if (x < 16 * cx - 1 - DERIVE_REACH || x > 16 * cx + 16 + DERIVE_REACH) continue;
+        const c = cache.get(KEY(cx, cz));
+        if (c !== undefined) c.dirtyTick = this.tickNo;
+      }
+    }
+  }
+
+  /**
+   * Makes `res` answer column (cx, cz)'s derivation over this tick's start: without the cache, a derivation; with it,
+   * the column's kept copy, derived again (and kept) when it was never derived, or an invalidation reached it at or
+   * after the tick it was derived in and that tick is over (a derivation in this tick reads this tick's start).
+   */
+  ensureDerived(cx: number, cz: number): void {
+    const cache = this.cache;
+    if (cache === null) {
+      this.derive(cx, cz);
+      this.res = this.flow;
+      return;
+    }
     const key = KEY(cx, cz);
-    this.sources.delete(key);
-    if (key === this.derivedKey) this.derivedKey = NaN;
+    let c = cache.get(key);
+    if (c === undefined || (c.derivedTick !== this.tickNo && c.derivedTick <= c.dirtyTick)) {
+      this.derive(cx, cz);
+      if (c === undefined) {
+        c = new ColumnFlow();
+        cache.set(key, c);
+      }
+      this.keep(c, cx, cz);
+    }
+    this.res = c;
+  }
+
+  /** Copies the derivation just run for column (cx, cz) into its kept copy `c`, stamped with this tick. */
+  keep(c: ColumnFlow, cx: number, cz: number): void {
+    this.cbx0 = 16 * cx - 1;
+    this.cbz0 = 16 * cz - 1;
+    this.nScratch = 0;
+    this.flow.forEachInBox(this.collect);
+    const n = this.nScratch;
+    let yLo = HEIGHT;
+    let yHi = -1;
+    for (let i = 0; i < n; i++) {
+      const ly = (this.cellScratch[i]! / BOX_LAYER) | 0;
+      if (ly < yLo) yLo = ly;
+      if (ly > yHi) yHi = ly;
+    }
+    c.bx0 = this.cbx0;
+    c.bz0 = this.cbz0;
+    c.derivedTick = this.tickNo;
+    if (n === 0) {
+      c.y0 = c.y1 = 0;
+      return;
+    }
+    c.y0 = Y_MIN + yLo;
+    c.y1 = Y_MIN + yHi + 1;
+    const cells = (yHi - yLo + 1) * BOX_LAYER;
+    if (c.data.length < 3 * cells) c.data = new Uint8Array(3 * cells);
+    const data = c.data;
+    for (let i = 0; i < cells; i++) {
+      data[3 * i] = 0xFF;
+      data[3 * i + 1] = VALUE_DRY;
+      data[3 * i + 2] = 0xFF;
+    }
+    const base = yLo * BOX_LAYER;
+    for (let i = 0; i < n; i++) {
+      const at = 3 * (this.cellScratch[i]! - base);
+      const v = this.valueScratch[i]!;
+      data[at] = v & 0xFF;
+      data[at + 1] = (v >> 8) & 0xFF;
+      data[at + 2] = (v >> 16) & 0xFF;
+    }
   }
 
   /** Column (cx, cz)'s proto water sources (every proto water voxel is a source), cached; null when not Published. */
@@ -393,6 +617,7 @@ class Step implements Stepper {
     this.box[2] = bx0 + 17;
     this.box[3] = bz0 + 17;
     this.flow.derive(this.pw, this.win, this.box, this.seeds, n);
+    this.derivations++;
   }
 
   /**
@@ -403,8 +628,8 @@ class Step implements Stepper {
   nextOf(x: number, y: number, z: number, v: number): number {
     const state = v >> 8;
     if (TYPE_OF(v & 0xFF) !== WATER) {
-      if (!PASSABLE(state, MODES) || this.flow.pullCode(x, y, z) >= VALUE_DRY) return v;
-      return (state << 8) | this.flow.pullByte(x, y, z);
+      if (!PASSABLE(state, MODES) || this.res.pullCode(x, y, z) >= VALUE_DRY) return v;
+      return (state << 8) | this.res.pullByte(x, y, z);
     }
     const c = voxelClass(v, this.w.generated(x, y, z), this.classOf, x, y, z);
     if (c === C_MISSING) return -1;
@@ -412,7 +637,7 @@ class Step implements Stepper {
     if (c !== C_PERMANENT) return this.held(x, y, z, v) ? v : this.pulled(x, y, z, v);
     // A standing permanent proto source keeps its byte (§3.2), whether the derivation pushed it or not.
     if (TYPE_OF(STANDING(this.w, v, x, y, z)) === WATER) return v;
-    const b = this.flow.derivedByte(x, y, z);
+    const b = this.res.derivedByte(x, y, z);
     return b < 0 ? state << 8 : (state << 8) | b;
   }
 
@@ -426,7 +651,7 @@ class Step implements Stepper {
    * classed by rule 1. Bit 7 set never matches: `derivedByte` has it clear.
    */
   held(x: number, y: number, z: number, v: number): boolean {
-    return this.flow.derivedByte(x, y, z) === (v & 0xFF) && this.w.protoFluid(x, y, z) <= 0;
+    return this.res.derivedByte(x, y, z) === (v & 0xFF) && this.w.protoFluid(x, y, z) <= 0;
   }
 
   /**
@@ -434,7 +659,7 @@ class Step implements Stepper {
    * the settle's order (`pullCode` ≤ `finiteCode` of the current value), else v.
    */
   pulled(x: number, y: number, z: number, v: number): number {
-    return this.flow.pullCode(x, y, z) <= finiteCode(v) ? ((v >> 8) << 8) | this.flow.pullByte(x, y, z) : v;
+    return this.res.pullCode(x, y, z) <= finiteCode(v) ? ((v >> 8) << 8) | this.res.pullByte(x, y, z) : v;
   }
 
   /**
@@ -571,7 +796,7 @@ class Step implements Stepper {
     if (v < 0 || TYPE_OF(v & 0xFF) === LAVA) return false;
     const key = KEY(x >> 4, z >> 4);
     if (key !== this.derivedKey) {
-      this.derive(x >> 4, z >> 4);
+      this.ensureDerived(x >> 4, z >> 4);
       this.derivedKey = key;
     }
     if (TYPE_OF(v & 0xFF) === WATER && voxelClass(v, w.generated(x, y, z), this.classOf, x, y, z) === C_FINITE) {
@@ -626,7 +851,7 @@ export function createStepper(w: StepWorld, classOf: ClassOf, flow: PermanentFlo
   return new Step(w, classOf, flow, o);
 }
 
-/** One tick's figures (§4.2): `parked` and `storeFullDefers` stay 0 until Task 20. */
+/** One tick's figures (§4.2). */
 export interface TickReport {
   /** Popped evaluations (an "update"), at most the cap. */
   readonly updates: number;
@@ -634,28 +859,59 @@ export interface TickReport {
   readonly deferred: number;
   /** Popped entries parked instead of evaluated (§4.2, §7). */
   readonly parked: number;
-  /** Due entries deferred because the store lacked room (§4.2 "Store limits"). */
+  /**
+   * Store-full deferrals (§4.2 "Store limits"): due entries `tick(false)` re-keyed unevaluated, or the voxels re-scheduled
+   * after a refused commit (`StepWorld.endTick` false).
+   */
   readonly storeFullDefers: number;
-  /** Voxels the tick wrote. */
+  /** Voxels the tick wrote (0 when its commit was refused). */
   readonly changed: number;
 }
 
-/** The tick engine (§4.1-§4.3). */
+/** The tick engine (§4.1-§4.3, §7). */
 export interface FluidSim {
-  /** Schedules (x, y, z) at `simTick` + `delay` (default `REVEAL_TICKS_WATER`); a pending voxel keeps the earlier dueTick. */
+  /**
+   * Schedules (x, y, z) at `simTick` + `delay` (default `REVEAL_TICKS_WATER`); a pending voxel keeps the earlier
+   * dueTick. A parked voxel keeps the least remaining delay; a voxel of a column outside the disc parks with `delay`.
+   */
   schedule(x: number, y: number, z: number, delay?: number): void;
-  /** Runs one tick (§4.2). */
-  tick(): TickReport;
+  /** Runs one tick (§4.2); `reserved` false (default true) is the store-full deferral: nothing evaluated or written. */
+  tick(reserved?: boolean): TickReport;
   /** The ticks run so far. */
   readonly simTick: number;
-  /** The pending entries. */
+  /** The pending entries (the heap; parked entries are not counted). */
   pendingCount(): number;
-  /** The heap top's dueTick, −1 when nothing is pending. */
+  /**
+   * The heap top's dueTick; with an empty heap, `simTick` + 1 while a parked column lies inside the disc (re-checked
+   * each tick, §4.4), else −1.
+   */
   nextDue(): number;
+  /**
+   * Sets the simulation disc (§7): column (cx, cz), radius `simDistance` (`inSimDisc`). Every pending entry outside it
+   * parks with its remaining delay, then every parked column inside it that may tick resumes.
+   */
+  setDisc(cx: number, cz: number, simDistance: number): void;
+  /** Re-checks parked column (cx, cz) at once, resuming its entries when it may tick (the handler's, on a Publish). */
+  resume(cx: number, cz: number): void;
+  /** The colKeys of the columns holding parked entries, ascending. */
+  parkedColumns(): Float64Array;
+  /** Popped entries parked because a proto the classifier reads was missing (`classReady` false), cumulative. */
+  readonly classifyParked: number;
+  /** The derivation cache's invalidation (§3.3, `Stepper.invalidate`): the handler calls it for every edit write. */
+  invalidate(x: number, y: number, z: number): void;
+  /** Derivations run (`Stepper.derivations`). */
+  readonly derivations: number;
 }
 
 /** A tick write: its tick, the voxel, its value just before the write and the value written (F1's and DT1's log). */
 export type TickLog = (simTick: number, x: number, y: number, z: number, before: number, after: number) => void;
+
+/** `check`'s answers: the column may tick; outside the disc; its 3 × 3 not Published (or a proto gone); a proto the classifier reads missing; a column the drain map reads not Published. */
+const OK = 0;
+const OUTSIDE = 1;
+const UNPUBLISHED = 2;
+const UNCLASSIFIED = 3;
+const NO_DRAIN = 4;
 
 /** The engine behind `FluidSim`. */
 class Engine implements FluidSim {
@@ -663,6 +919,10 @@ class Engine implements FluidSim {
   readonly stepper: Stepper;
   readonly cap: number;
   readonly log: TickLog | null;
+  readonly drain: DrainMaps;
+  readonly classReady: (cx: number, cz: number) => boolean;
+  readonly onColumnGone: ((cx: number, cz: number) => void) | null;
+  readonly cacheOn: boolean;
   tickN = 0;
   /** The heap, slot by slot: dueTick, cz, cx, index and the dedup key, ordered by (dueTick, cz, cx, index). */
   due = new Float64Array(1024);
@@ -675,18 +935,38 @@ class Engine implements FluidSim {
   readonly pos = new Map<number, number>();
   /** Dedup key → the voxel's value before its first write in this tick (§4.3); read only through `get`. */
   readonly before = new Map<number, number>();
-  /** The deferral's scratch: the due entries the cap left, in key order (cz, cx, index). */
+  /** The deferral's scratch: the due entries left unevaluated (store-full, then the cap's), in key order (cz, cx, index). */
   dcz = new Int32Array(256);
   dcx = new Int32Array(256);
   didx = new Int32Array(256);
   readonly start: StartView;
   readonly scheduleNext: (x: number, y: number, z: number) => void;
+  /** The disc (§7): none set yet (every column inside), else its column and radius. */
+  discSet = false;
+  discCx = 0;
+  discCz = 0;
+  discR = 0;
+  /** The parked entries: colKey → (column-local index → remaining delay); read only through `get` and sorted walks. */
+  readonly parked = new Map<number, Map<number, number>>();
+  /** The parked columns inside the disc (re-checked each tick, §7); read only through `has` and sorted walks. */
+  readonly inside = new Set<number>();
+  /** `check`'s answers this tick (colKey → answer), cleared at each tick's start, `setDisc` and `resume`. */
+  readonly checked = new Map<number, number>();
+  /** The columns reported to `onColumnGone` whose proto has not been seen back since. */
+  readonly gone = new Set<number>();
+  /** `drain.needs`' output. */
+  readonly needs = new Float64Array(25);
+  classifyParkedN = 0;
 
   constructor(o: FluidSimOptions) {
     const w = o.world;
     this.world = w;
     this.cap = o.maxUpdates ?? MAX_UPDATES;
     this.log = o.log ?? null;
+    this.drain = o.drain;
+    this.classReady = o.classReady ?? (() => true);
+    this.onColumnGone = o.onColumnGone ?? null;
+    this.cacheOn = o.deriveCache !== false;
     this.start = {
       valueAt: (x, y, z) => {
         if (y < Y_MIN || y >= Y_END) return w.value(x, y, z);
@@ -702,22 +982,36 @@ class Engine implements FluidSim {
       entry: (x, y, z) => w.entry(x, y, z),
       write: (x, y, z, value) => this.write(x, y, z, value),
     };
-    this.stepper = createStepper(wrapped, o.classOf, o.flow, { drain: o.drain, openWater: o.openWater });
+    this.stepper = createStepper(wrapped, o.classOf, o.flow, { drain: o.drain, openWater: o.openWater, deriveCache: this.cacheOn });
     this.scheduleNext = (x, y, z) => this.schedule(x, y, z, WATER_TICKS);
   }
 
   get simTick(): number { return this.tickN; }
+  get classifyParked(): number { return this.classifyParkedN; }
+  get derivations(): number { return this.stepper.derivations; }
   pendingCount(): number { return this.size; }
-  nextDue(): number { return this.size > 0 ? this.due[0]! : -1; }
+  nextDue(): number { return this.size > 0 ? this.due[0]! : this.inside.size > 0 ? this.tickN + 1 : -1; }
 
-  /** The stepper's write: the before-value kept at the voxel's first write in the tick, then the write and the log. */
+  /**
+   * The stepper's write: the before-value kept at the voxel's first write in the tick, then the write, the derivation
+   * cache's invalidation (a block changed, or a value before or after that the derivation reads as permanent or
+   * untouched generated water: water with bit 7 clear, or whose fluid byte with bit 7 masked is the generated one) and
+   * the log.
+   */
   write(x: number, y: number, z: number, value: number): void {
-    const prev = this.world.value(x, y, z);
+    const w = this.world;
+    const prev = w.value(x, y, z);
     const key = KEY(x >> 4, z >> 4) * INDEX_SPAN + (((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15));
     if (this.before.get(key) === undefined) this.before.set(key, prev);
-    this.world.write(x, y, z, value);
+    w.write(x, y, z, value);
+    if (this.cacheOn) {
+      const g = w.generated(x, y, z);
+      if ((prev >> 8) !== (value >> 8) || derivationReads(prev, g) || derivationReads(value, g)) this.stepper.invalidate(x, y, z);
+    }
     if (this.log !== null) this.log(this.tickN, x, y, z, prev, value);
   }
+
+  invalidate(x: number, y: number, z: number): void { this.stepper.invalidate(x, y, z); }
 
   /** Whether slot a orders before slot b by the full key. */
   less(a: number, b: number): boolean {
@@ -785,6 +1079,19 @@ class Engine implements FluidSim {
     this.siftUp(at);
   }
 
+  /** Pushes the voxel, or keeps the earlier dueTick when it is pending. */
+  enqueue(dueTick: number, cz: number, cx: number, idx: number, key: number): void {
+    const at = this.pos.get(key);
+    if (at === undefined) {
+      this.push(dueTick, cz, cx, idx, key);
+      return;
+    }
+    if (dueTick < this.due[at]!) {
+      this.due[at] = dueTick;
+      this.siftUp(at);
+    }
+  }
+
   /** Removes the heap top (the caller read its slot 0 first). */
   popTop(): void {
     this.pos.delete(this.hkey[0]!);
@@ -799,71 +1106,274 @@ class Engine implements FluidSim {
     this.siftDown(0);
   }
 
+  /** Whether column (cx, cz) lies inside the disc (every column before the first `setDisc`). */
+  inDisc(cx: number, cz: number): boolean {
+    return !this.discSet || IN_DISC(cx - this.discCx, cz - this.discCz, this.discR);
+  }
+
+  /** Parks voxel `idx` of column (cx, cz) with `remaining` ticks, keeping the least when it is parked already. */
+  park(cx: number, cz: number, idx: number, remaining: number): void {
+    const key = KEY(cx, cz);
+    let m = this.parked.get(key);
+    if (m === undefined) {
+      m = new Map();
+      this.parked.set(key, m);
+      if (this.inDisc(cx, cz)) this.inside.add(key);
+    }
+    const had = m.get(idx);
+    if (had === undefined || remaining < had) m.set(idx, remaining);
+  }
+
+  /** Whether column (cx, cz) may tick now (§4.2, §7; memoised for the tick): `OK` or the first reason it may not. */
+  check(cx: number, cz: number): number {
+    const key = KEY(cx, cz);
+    const got = this.checked.get(key);
+    if (got !== undefined) return got;
+    const c = this.checkNow(cx, cz);
+    this.checked.set(key, c);
+    return c;
+  }
+
+  /**
+   * `check` unmemoised: inside the disc; every column of the 3 × 3 holding its proto (a column without one is gone:
+   * `onColumnGone` and the stepper's `dropColumn`, once until its proto is back) and Published; the classifier's data
+   * (`classReady`: the protos of the 7 × 7, §2.3); every column the drain map reads Published (`drain.needs`, the 5 × 5,
+   * §3.4).
+   */
+  checkNow(cx: number, cz: number): number {
+    if (!this.inDisc(cx, cz)) return OUTSIDE;
+    const w = this.world;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx;
+        const nz = cz + dz;
+        if (w.protoFluid(16 * nx, Y_MIN, 16 * nz) < 0) {
+          this.goneColumn(nx, nz);
+          return UNPUBLISHED;
+        }
+        if (this.gone.size > 0) this.gone.delete(KEY(nx, nz));
+        if (!w.published(nx, nz)) return UNPUBLISHED;
+      }
+    }
+    if (!this.classReady(cx, cz)) return UNCLASSIFIED;
+    const needs = this.needs;
+    const n = this.drain.needs(cx, cz, needs);
+    for (let i = 0; i < n; i++) if (!w.published(KEY_CX(needs[i]!), KEY_CZ(needs[i]!))) return NO_DRAIN;
+    return OK;
+  }
+
+  /** Column (cx, cz) has no proto: its caches drop with it (`onColumnGone`, `dropColumn`), once until it is back. */
+  goneColumn(cx: number, cz: number): void {
+    const key = KEY(cx, cz);
+    if (this.gone.has(key)) return;
+    this.gone.add(key);
+    this.stepper.dropColumn(cx, cz);
+    this.onColumnGone?.(cx, cz);
+  }
+
+  /** Re-queues every entry of parked column `key` at `simTick` + its remaining delay, in index order. */
+  requeue(key: number): void {
+    const m = this.parked.get(key)!;
+    const cx = KEY_CX(key);
+    const cz = KEY_CZ(key);
+    const idxs = Array.from(m.keys()).sort((a, b) => a - b);
+    const kbase = key * INDEX_SPAN;
+    for (const idx of idxs) this.enqueue(this.tickN + m.get(idx)!, cz, cx, idx, kbase + idx);
+    this.parked.delete(key);
+    this.inside.delete(key);
+  }
+
+  /** Re-queues every parked column inside the disc that may tick, ascending. */
+  resumeInside(): void {
+    if (this.inside.size === 0) return;
+    const keys = Array.from(this.inside).sort((a, b) => a - b);
+    for (const key of keys) if (this.check(KEY_CX(key), KEY_CZ(key)) === OK) this.requeue(key);
+  }
+
+  setDisc(cx: number, cz: number, simDistance: number): void {
+    this.discSet = true;
+    this.discCx = cx;
+    this.discCz = cz;
+    this.discR = simDistance;
+    this.checked.clear();
+    // Every heap entry outside the new disc parks with max(0, due − simTick); the rest are compacted and re-heaped.
+    let k = 0;
+    for (let i = 0; i < this.size; i++) {
+      const ecx = this.hcx[i]!;
+      const ecz = this.hcz[i]!;
+      if (!this.inDisc(ecx, ecz)) {
+        this.pos.delete(this.hkey[i]!);
+        const left = this.due[i]! - this.tickN;
+        this.park(ecx, ecz, this.hidx[i]!, left > 0 ? left : 0);
+        continue;
+      }
+      if (k !== i) {
+        this.due[k] = this.due[i]!;
+        this.hcz[k] = ecz;
+        this.hcx[k] = ecx;
+        this.hidx[k] = this.hidx[i]!;
+        this.hkey[k] = this.hkey[i]!;
+      }
+      this.pos.set(this.hkey[k]!, k);
+      k++;
+    }
+    this.size = k;
+    for (let i = (k >> 1) - 1; i >= 0; i--) this.siftDown(i);
+    this.inside.clear();
+    for (const key of this.parked.keys()) if (this.inDisc(KEY_CX(key), KEY_CZ(key))) this.inside.add(key);
+    this.resumeInside();
+  }
+
+  resume(cx: number, cz: number): void {
+    const key = KEY(cx, cz);
+    if (!this.inside.has(key)) return;
+    this.checked.delete(key);
+    if (this.check(cx, cz) === OK) this.requeue(key);
+  }
+
+  parkedColumns(): Float64Array {
+    return Float64Array.from(this.parked.keys()).sort();
+  }
+
   schedule(x: number, y: number, z: number, delay: number = WATER_TICKS): void {
     if (y < Y_MIN || y >= Y_END) return;
     const cx = x >> 4;
     const cz = z >> 4;
     const idx = ((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15);
-    const key = KEY(cx, cz) * INDEX_SPAN + idx;
-    const dueTick = this.tickN + delay;
-    const at = this.pos.get(key);
-    if (at === undefined) {
-      this.push(dueTick, cz, cx, idx, key);
+    if (this.parked.size > 0) {
+      const m = this.parked.get(KEY(cx, cz));
+      if (m !== undefined && m.get(idx) !== undefined) {
+        if (delay < m.get(idx)!) m.set(idx, delay);
+        return;
+      }
+    }
+    if (!this.inDisc(cx, cz)) {
+      this.park(cx, cz, idx, delay);
       return;
     }
-    if (dueTick < this.due[at]!) {
-      this.due[at] = dueTick;
-      this.siftUp(at);
-    }
+    this.enqueue(this.tickN + delay, cz, cx, idx, KEY(cx, cz) * INDEX_SPAN + idx);
   }
 
-  tick(): TickReport {
+  /** Holds an unevaluated due entry for the re-push at the next tick (the deferral's scratch). */
+  hold(n: number, cz: number, cx: number, idx: number): void {
+    if (n === this.dcz.length) {
+      const m = 2 * n;
+      const dcz = new Int32Array(m); dcz.set(this.dcz); this.dcz = dcz;
+      const dcx = new Int32Array(m); dcx.set(this.dcx); this.dcx = dcx;
+      const didx = new Int32Array(m); didx.set(this.didx); this.didx = didx;
+    }
+    this.dcz[n] = cz;
+    this.dcx[n] = cx;
+    this.didx[n] = idx;
+  }
+
+  tick(reserved = true): TickReport {
+    // Each tick's start: the parked columns inside the disc that may tick now resume (§7), at the old simTick + their
+    // remaining delay (as a `setDisc` or `resume` between the ticks would), so an entry parked at its pop runs now.
+    this.checked.clear();
+    this.resumeInside();
     const t = ++this.tickN;
     this.before.clear();
     this.stepper.beginTick(this.start);
     let updates = 0;
-    while (this.size > 0 && this.due[0]! <= t && updates < this.cap) {
+    let parked = 0;
+    let storeFull = 0;
+    let held = 0;
+    // The due entries in key order, while fewer than the cap were taken: parked when their column may not tick,
+    // deferred unevaluated when the store is full, else evaluated.
+    while (this.size > 0 && this.due[0]! <= t && updates + storeFull < this.cap) {
       const cz = this.hcz[0]!;
       const cx = this.hcx[0]!;
       const idx = this.hidx[0]!;
       this.popTop();
+      const c = this.check(cx, cz);
+      if (c !== OK) {
+        this.park(cx, cz, idx, 0);
+        parked++;
+        if (c === UNCLASSIFIED) this.classifyParkedN++;
+        continue;
+      }
+      if (!reserved) {
+        this.hold(held++, cz, cx, idx);
+        storeFull++;
+        continue;
+      }
       this.stepper.step(16 * cx + (idx & 15), (idx >> 8) + Y_MIN, 16 * cz + ((idx >> 4) & 15), this.scheduleNext);
       updates++;
     }
     // The cap reached: every due entry left goes to the next tick, popped in key order and pushed again in it.
     let deferred = 0;
     while (this.size > 0 && this.due[0]! <= t) {
-      if (deferred === this.dcz.length) {
-        const n = 2 * deferred;
-        const dcz = new Int32Array(n); dcz.set(this.dcz); this.dcz = dcz;
-        const dcx = new Int32Array(n); dcx.set(this.dcx); this.dcx = dcx;
-        const didx = new Int32Array(n); didx.set(this.didx); this.didx = didx;
-      }
-      this.dcz[deferred] = this.hcz[0]!;
-      this.dcx[deferred] = this.hcx[0]!;
-      this.didx[deferred] = this.hidx[0]!;
+      this.hold(held++, this.hcz[0]!, this.hcx[0]!, this.hidx[0]!);
       deferred++;
       this.popTop();
     }
-    for (let i = 0; i < deferred; i++) {
+    for (let i = 0; i < held; i++) {
       const cz = this.dcz[i]!;
       const cx = this.dcx[i]!;
       const idx = this.didx[i]!;
       this.push(t + 1, cz, cx, idx, KEY(cx, cz) * INDEX_SPAN + idx);
     }
-    return { updates, deferred, parked: 0, storeFullDefers: 0, changed: this.before.size };
+    let changed = this.before.size;
+    // The commit (§4.2 step 4); refused (the store filled after `reserve`), every voxel the tick wrote and its 6
+    // neighbours are due at the next tick, each a store-full deferral.
+    if (reserved && this.world.endTick !== undefined && this.world.endTick() === false) {
+      storeFull += this.retryWrites();
+      changed = 0;
+    }
+    return { updates, deferred, parked, storeFullDefers: storeFull, changed };
   }
+
+  /** Schedules every voxel this tick wrote and its 6 neighbours at `simTick` + 1, ascending; returns how many. */
+  retryWrites(): number {
+    const keys = new Set<number>();
+    const add = (x: number, y: number, z: number): void => {
+      if (y >= Y_MIN && y < Y_END) keys.add(KEY(x >> 4, z >> 4) * INDEX_SPAN + (((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15)));
+    };
+    for (const key of this.before.keys()) {
+      const col = Math.floor(key / INDEX_SPAN);
+      const idx = key - col * INDEX_SPAN;
+      const x = 16 * KEY_CX(col) + (idx & 15);
+      const y = (idx >> 8) + Y_MIN;
+      const z = 16 * KEY_CZ(col) + ((idx >> 4) & 15);
+      add(x, y, z);
+      add(x - 1, y, z);
+      add(x + 1, y, z);
+      add(x, y - 1, z);
+      add(x, y + 1, z);
+      add(x, y, z - 1);
+      add(x, y, z + 1);
+    }
+    const sorted = Float64Array.from(keys).sort();
+    for (let i = 0; i < sorted.length; i++) {
+      const key = sorted[i]!;
+      const col = Math.floor(key / INDEX_SPAN);
+      const idx = key - col * INDEX_SPAN;
+      this.schedule(16 * KEY_CX(col) + (idx & 15), (idx >> 8) + Y_MIN, 16 * KEY_CZ(col) + ((idx >> 4) & 15), 1);
+    }
+    return sorted.length;
+  }
+}
+
+/**
+ * Whether value `v` at a voxel whose generated value is `g` is water the derivation reads as permanent or untouched
+ * generated (`passes`, standing protos): water with bit 7 clear, or whose fluid byte with bit 7 masked is the generated
+ * one (a lake voxel refilled to 8/8 included, Spec correction 7).
+ */
+function derivationReads(v: number, g: number): boolean {
+  if (v < 0 || TYPE_OF(v & 0xFF) !== WATER) return false;
+  return (v & FINITE) === 0 || ((v & 0xFF) & ~FINITE) === (g & 0xFF);
 }
 
 /** `createFluidSim`'s options. */
 export interface FluidSimOptions {
-  /** The world the stepper reads and writes. */
+  /** The world the stepper reads and writes; its `endTick`, when given, is the tick's commit. */
   world: StepWorld;
   /** The untouched voxels' class (`Permanence.classOf`). */
   classOf: ClassOf;
   /** The permanent derivation, reused per tick. */
   flow: PermanentFlow;
-  /** The per-layer drain maps, begun over each tick's start. */
+  /** The per-layer drain maps, begun over each tick's start; their `needs` park a column (§3.4). */
   drain: DrainMaps;
   /** Untouched open water (`Permanence.openWater`), permanent at a glance on the drain map; default nowhere. */
   openWater?: (x: number, y: number, z: number) => boolean;
@@ -871,13 +1381,141 @@ export interface FluidSimOptions {
   maxUpdates?: number;
   /** Called after every tick write. */
   log?: TickLog;
+  /** Whether the classifier's data for a tick of column (cx, cz) is present (`Permanence.tickReady`); default always. */
+  classReady?: (cx: number, cz: number) => boolean;
+  /** The derivation cache (§3.3); default true (false: a test hook, every column derived at its first pop in a tick). */
+  deriveCache?: boolean;
+  /** Called (with the stepper's `dropColumn`) when a parking check finds a column without its proto (`Permanence.drop`). */
+  onColumnGone?: (cx: number, cz: number) => void;
 }
 
 /**
  * The tick engine over `o.world` (the module comment): a stepper (`createStepper`) over a write-recording wrapper of
- * it, with `o.classOf`, `o.flow`, `o.drain` and `o.openWater`, whose `beginTick` begins the drain maps' tick over the
- * tick's start view.
+ * it, with `o.classOf`, `o.flow`, `o.drain`, `o.openWater` and the derivation cache (`o.deriveCache`, default on),
+ * whose `beginTick` begins the drain maps' tick over the tick's start view.
  */
 export function createFluidSim(o: FluidSimOptions): FluidSim {
   return new Engine(o);
+}
+
+/** The loop's clock (§4.4; `sim/` reads no global clock): the time in ms, and one-shot timers. */
+export interface SimClock {
+  now(): number;
+  set(fn: () => void, ms: number): unknown;
+  clear(h: unknown): void;
+}
+
+/** The engine's loop (§4.4). */
+export interface SimLoop {
+  /** Arms the timer when none is armed and the engine has work (`nextDue()` ≠ −1); the first tick 50 ms later. */
+  wake(): void;
+  /** Disarms the timer; `wake` arms it again. */
+  stop(): void;
+  /** The ticks run in the last 2,000 ms, ÷ 2. */
+  readonly effectiveTps: number;
+}
+
+/** The loop behind `SimLoop`. */
+class Loop implements SimLoop {
+  readonly o: { sim: FluidSim; clock: SimClock; onTick(r: TickReport, ms: number): void; reserve(): boolean; onError?(e: unknown): void };
+  timer: unknown = null;
+  armed = false;
+  running = false;
+  failed = false;
+  /** `stop` calls: a run that sees it change stops. */
+  stops = 0;
+  /** The clock time the next tick is due. */
+  next = 0;
+  /** The end times of the last ticks (a ring) and the ticks run. */
+  readonly stamps = new Float64Array(TPS_RING);
+  ran = 0;
+  readonly fire: () => void;
+
+  constructor(o: Loop['o']) {
+    this.o = o;
+    this.fire = () => this.run();
+  }
+
+  arm(ms: number): void {
+    this.armed = true;
+    this.timer = this.o.clock.set(this.fire, ms);
+  }
+
+  wake(): void {
+    if (this.armed || this.running || this.failed || this.o.sim.nextDue() === -1) return;
+    this.next = this.o.clock.now() + PERIOD_MS;
+    this.arm(PERIOD_MS);
+  }
+
+  stop(): void {
+    this.stops++;
+    if (!this.armed) return;
+    this.o.clock.clear(this.timer);
+    this.armed = false;
+    this.timer = null;
+  }
+
+  /**
+   * One wake: min(behind, `SIM_CATCHUP_TICKS`) ticks, behind = 1 + ⌊(now − next)/50⌋, each timed into `onTick`; then
+   * `next` advances by behind · 50 (the backlog past the catch-up dropped: sim time slows, no burst) and the timer is
+   * armed for `next` (drift-corrected), unless the engine has no work (`nextDue()` −1) or the loop was stopped. A throw
+   * out of a tick stops the loop for good and goes to `onError` (rethrown without one).
+   */
+  run(): void {
+    const o = this.o;
+    const clock = o.clock;
+    this.armed = false;
+    this.timer = null;
+    const now = clock.now();
+    if (now < this.next) {
+      this.arm(this.next - now);
+      return;
+    }
+    const behind = 1 + Math.floor((now - this.next) / PERIOD_MS);
+    const n = behind < CATCHUP ? behind : CATCHUP;
+    const stops = this.stops;
+    this.running = true;
+    try {
+      for (let i = 0; i < n; i++) {
+        const t0 = clock.now();
+        let r: TickReport;
+        try {
+          r = o.sim.tick(o.reserve());
+        } catch (e) {
+          this.failed = true;
+          if (o.onError === undefined) throw e;
+          o.onError(e);
+          return;
+        }
+        const t1 = clock.now();
+        this.stamps[this.ran++ % TPS_RING] = t1;
+        o.onTick(r, t1 - t0);
+        if (this.stops !== stops) return;
+      }
+    } finally {
+      this.running = false;
+    }
+    this.next += behind * PERIOD_MS;
+    if (o.sim.nextDue() === -1) return;
+    const after = clock.now();
+    this.arm(this.next > after ? this.next - after : 0);
+  }
+
+  get effectiveTps(): number {
+    const from = this.o.clock.now() - TPS_WINDOW_MS;
+    const n = this.ran < TPS_RING ? this.ran : TPS_RING;
+    let count = 0;
+    for (let i = 0; i < n; i++) if (this.stamps[i]! > from) count++;
+    return count / (TPS_WINDOW_MS / 1000);
+  }
+}
+
+/**
+ * The engine's loop (§4.4) on `o.clock`: a tick every `1000 / SIM_TPS` = 50 ms while the engine has work, at most
+ * `SIM_CATCHUP_TICKS` per wake when it fell behind (the backlog dropped), each tick `o.sim.tick(o.reserve())` timed into
+ * `o.onTick`; it stops when `nextDue()` is −1 and `wake` restarts it. A throw out of a tick stops it and is handed to
+ * `o.onError` once (the handler latches, §4.5).
+ */
+export function createSimLoop(o: { sim: FluidSim; clock: SimClock; onTick(r: TickReport, ms: number): void; reserve(): boolean; onError?(e: unknown): void }): SimLoop {
+  return new Loop(o);
 }
