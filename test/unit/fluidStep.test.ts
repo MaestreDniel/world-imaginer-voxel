@@ -238,7 +238,7 @@ describe('the stepper: permanent flows derive, recede and return (SP7c §3.3, §
     expect(w.value(5, 1, 5)).toBe(AIR << 8);
   });
 
-  test('a spring flow continuing past an untouched lake spill voxel: at its first touch the flow does not recede (Spec correction 9)', () => {
+  test('a spring flow continuing past an untouched lake spill voxel: touched, the flow does not recede (Spec correction 9)', () => {
     // A staircase corridor at z 0 in rock (row y = 12 − ⌊x/2⌋, air up to y 13) inside C's 5 × 5 for columns 0 and 1:
     // the lake's source at (0, 12, 0), open above, reaches (12, 6, 0) at the cap (X, finite); a spring at (12, 6, 1)
     // flows into X, so X's spring pair carries the flow on to (13, 6, 0) (Y) and down the stairs, where only the
@@ -263,15 +263,20 @@ describe('the stepper: permanent flows derive, recede and return (SP7c §3.3, §
       if (x >= 13 && w.classOf(x, y, z) === CLASS_PERMANENT) permanentPastX++;
     }
     expect(permanentPastX, 'the spring\'s flow past X').toBeGreaterThan(5);
-    // One round, every water voxel touched: the derivation passes through X untouched, so no permanent voxel changes.
-    // (The lake's finite water moves from Task 14 on: its spill down the stairs shares on, §3.4; that is not this test's.)
+    // 20 rounds, every water voxel touched: X (falling 8/8 on rock, nothing to move) is never written, so the
+    // derivation keeps passing through it and no permanent voxel changes. The lake's finite spill down the stairs may
+    // share on (§3.4, from Task 14), which is not this test's: the log is not asserted.
     const s = stepperOf(w);
-    const r = runRounds(w, s, seeds, 1);
-    expect(r.rounds).toBe(1);
+    const r = runRounds(w, s, seeds, 20);
+    expect(r.rounds).toBe(20);
+    expect(w.value(12, 6, 0), 'X untouched').toBe(w.generated(12, 6, 0));
+    let permanent = 0;
     for (const [x, y, z] of seeds) {
-      if (w.classOf(x, y, z) === CLASS_PERMANENT) expect(w.value(x, y, z), `${x},${y},${z}`).toBe(w.generated(x, y, z));
+      if (w.classOf(x, y, z) !== CLASS_PERMANENT) continue;
+      permanent++;
+      expect(w.value(x, y, z), `${x},${y},${z}`).toBe(w.generated(x, y, z));
     }
-    for (const e of r.log) expect(w.classOf(e.x, e.y, e.z), `${e.x},${e.y},${e.z}`).toBe(CLASS_FINITE);
+    expect(permanent).toBeGreaterThan(permanentPastX);
     expect(s.missing).toBe(0);
   });
 
@@ -439,6 +444,26 @@ describe('the stepper: finite water falls first, then shares in eighths (SP7c §
     expect(cells).toBeLessThanOrEqual(8);
     expect(sum).toBe(8);
     for (const [x, y, z] of band(w)) if (y !== 1) expect(fluidAt(w, x, y, z), `${x},${y},${z}`).toBe(NO_FLUID);
+  });
+
+  test('a generated landed fall (falling 8/8 on rock) touched with nothing to move is not written', () => {
+    // A finite source at (0, 2, 0) in rock, open east to (1, 2, 0) over (1, 1, 0): the settle leaves (1, 1, 0) falling
+    // 8/8 on rock, beside rock on every side, and (1, 2, 0) flowing over it. Nothing has room: touched, nothing changes.
+    const w = rock();
+    w.setBlock(0, 2, 0, AIR).setBlock(1, 2, 0, AIR).setBlock(1, 1, 0, AIR);
+    w.setFluid(0, 2, 0, WATER_SOURCE);
+    w.generate();
+    w.classOf = () => CLASS_FINITE;
+    const landed = fluidAt(w, 1, 1, 0);
+    expect(isWater(landed) && (landed & 8) !== 0 && volumeOf(landed) === 8 && !fluidFinite(landed), 'falling 8/8, untouched').toBe(true);
+    const s = stepperOf(w);
+    s.beginTick(w.snapshot());
+    expect(s.step(1, 1, 0, () => {})).toBe(false);
+    expect(w.value(1, 1, 0)).toBe(w.generated(1, 1, 0));
+    const r = runConserved(w, [[0, 2, 0], [1, 2, 0], [1, 1, 0]], 20);
+    expect(r.log).toEqual([]);
+    expect(r.atRest).toBe(true);
+    expectGenerated(w);
   });
 
   test('a lone 1/8 never moves', () => {
