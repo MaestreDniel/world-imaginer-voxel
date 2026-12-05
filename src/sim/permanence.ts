@@ -36,6 +36,9 @@
  *   `classifyNeeds` names (it reads its neighbours' searches), with the generated values of its 3 × 3. A tick popping a
  *   voxel of column P reads the classes of P's 3 × 3, so it needs the protos of P's 7 × 7 (`tickReady`); the engine
  *   parks P's ticks until then.
+ * - **Open water at a glance** (`openWater`, §3.4 "Classes on the map"): rule 1's untagged permanent test alone over the
+ *   voxel's column's own proto and sample, for the drain map, which reads the current world of P's 5 × 5 and cannot
+ *   afford the exact classes (they would read the protos of a 9 × 9).
  * - **The cache**: per column (`colKey`), two bitsets over its 98,304 voxels, index (y + 64)·256 + lz·16 + lx (`perm`,
  *   the class; `known`, classified), and the column's sample, built by `inp.sample` once per column life and kept until
  *   `drop`/`dropAll` (a column freed, a terrain Apply). `CLASS_MISSING` (missing data, as above, or a null sample) is
@@ -110,6 +113,14 @@ export interface PermanenceOptions {
 export interface Permanence {
   /** The class of world voxel (x, y, z), y in −64 … 319 (else `RangeError`): `CLASS_FINITE`, `CLASS_PERMANENT` or `CLASS_MISSING`. */
   classOf(x: number, y: number, z: number): number;
+  /**
+   * Whether world voxel (x, y, z) is open water by rule 1's untagged test alone (§3.4 "Classes on the map"): proto
+   * water with cave byte 0 whose nearest quart corner (its column's sample) is not a lake's. It reads the column's own
+   * proto and sample only: no spring test (untagged water under such a corner is permanent, a spring or not), no
+   * connection search, no derivation; false without the proto or the sample, or for y outside −64 … 319 (the safe
+   * side: the drain map then reads the water as finite).
+   */
+  openWater(x: number, y: number, z: number): boolean;
   /**
    * The colKeys of the 5 × 5 centred on column (cx, cz), whose protos classifying the column reads (rule 2 reads its
    * neighbours' searches, §2.3), into `out[0 … 24]`, dz outer, dx inner; returns 25.
@@ -614,6 +625,19 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       } finally {
         releaseWindow();
       }
+    },
+    openWater(x, y, z) {
+      if (y < Y_MIN || y >= Y_END) return false;
+      const cx = x >> 4;
+      const cz = z >> 4;
+      const v = inp.proto(cx, cz);
+      if (v === null) return false;
+      const lx = x & 15;
+      const lz = z & 15;
+      const f = v.fluid(lx, y, lz);
+      if (!HAS_FLUID(f) || TYPE_OF(f) !== WATER || v.cave(lx, y, lz) !== 0) return false;
+      const e = entryOf(cx, cz);
+      return e !== null && e.sample.f.lakeMask[CORNER(e.sample, x, z)] !== 1;
     },
     classifyNeeds(cx, cz, out) {
       let k = 0;

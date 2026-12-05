@@ -55,7 +55,7 @@ const DIR = 'test/unit';
  *
  * SP7c (its spec §12.5; the plan's shard rule): every new unit test file joins `heavy-b`, never `heavy-a`, `rest` or
  * `liveness`: Task 5's `fluidFinite` first, Task 7's `permanence`, Task 10's `simReader`,
- * Task 11's `permanentFlow`, Task 13's `fluidStep`.
+ * Task 11's `permanentFlow`, Task 13's `fluidStep`, Task 16's `drainMap`.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -64,7 +64,7 @@ export const SHARDS = {
     'revealSprings', 'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth'),
   'heavy-b': named('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'fluidFinite', 'permanence', 'simReader',
-    'permanentFlow', 'fluidStep'),
+    'permanentFlow', 'fluidStep', 'drainMap'),
   liveness: named('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aWater',
     'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands'),
   rest: null,

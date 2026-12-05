@@ -690,3 +690,45 @@ describe('rule 2: permanence of flows by derivation (SP7c spec §2.3)', () => {
     expect(p.stats.derivations).toBe(1);
   });
 });
+
+/**
+ * `openWater` (SP7c spec §3.4 "Classes on the map"; Task 16): rule 1's untagged permanent test alone, the drain map's
+ * "permanent at a glance" for untouched water. It reads the voxel's column's proto and sample only: no search, no
+ * derivation, no 3 × 3; false without them (the safe side: the map reads such water as finite).
+ */
+describe('openWater: open water at a glance (SP7c spec §3.4)', () => {
+  test('openWater: untagged sea water true; lake water false; tagged cave water joined to the sea false (no search); a column without a proto false', () => {
+    const sea = fakeWorld().pool(5, 60, 5).flow(6, 60, 5, packFluid(FLUID_WATER, 1)).set(9, 40, 9, AIR, LAVA_SOURCE).set(9, 41, 9, AIR);
+    const p = createPermanence(sea.inputs);
+    expect(p.openWater(5, 60, 5), 'untagged sea water').toBe(true);
+    expect(sea.calls, 'the column\'s own proto and sample').toEqual({ proto: 1, generated: 0, sample: 1 });
+    expect(p.openWater(6, 60, 5), 'a flow (not proto water)').toBe(false);
+    expect(p.openWater(9, 40, 9), 'lava').toBe(false);
+    expect(p.openWater(9, 41, 9), 'dry').toBe(false);
+    expect(p.openWater(5, 400, 5), 'above the world').toBe(false);
+    expect(p.stats).toEqual({ ...NO_SEARCH, columns: 1, samplesBuilt: 1, classified: 0 });
+    // Under a lake's corner: finite.
+    const lake = fakeWorld().sample(0, 0, handSample(0, 0, 1, 70)).pool(5, 68, 5);
+    expect(createPermanence(lake.inputs).openWater(5, 68, 5), 'lake water').toBe(false);
+    // Tagged water joined to the sea (as the connection search's first case): permanent by its class, never open water,
+    // and openWater runs no search.
+    const cave = fakeWorld().row(4, 20, 40, 8, true);
+    for (let y = 39; y <= 41; y++) for (let z = 7; z <= 9; z++) cave.row(21, 24, y, z, false);
+    const q = createPermanence(cave.inputs);
+    expect(q.openWater(4, 40, 8), 'tagged cave water').toBe(false);
+    expect(q.openWater(21, 40, 8), 'the sea beside it').toBe(true);
+    expect(q.stats, 'no search, no derivation').toMatchObject({ ...NO_SEARCH });
+    expect(q.classOf(4, 40, 8), 'joined to the sea').toBe(CLASS_PERMANENT);
+    // A column without a proto, or without a sample: false.
+    const gone = fakeWorld().pool(5, 60, 5).dropProto(0, 0);
+    expect(createPermanence(gone.inputs).openWater(5, 60, 5), 'no proto').toBe(false);
+    expect(gone.calls.sample, 'no sample without the proto').toBe(0);
+    const noSample = fakeWorld().pool(5, 60, 5).sample(0, 0, null);
+    const r = createPermanence(noSample.inputs);
+    expect(r.openWater(5, 60, 5), 'no sample').toBe(false);
+    expect(r.stats.columns, 'nothing cached').toBe(0);
+    // A neighbour's missing proto does not matter: no 3 × 3 is read.
+    const edge = fakeWorld().pool(5, 60, 5).dropProto(1, 0);
+    expect(createPermanence(edge.inputs).openWater(5, 60, 5)).toBe(true);
+  });
+});

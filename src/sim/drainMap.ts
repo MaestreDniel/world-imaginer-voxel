@@ -1,0 +1,199 @@
+/**
+ * The per-layer drain map (SP7c spec §3.4 step 3, "The map" and "Classes on the map"; Point 1 (a), D20), owned by the
+ * sim worker: finite water passes single eighths toward an opening along it (Task 17), so a lake broken at its rim
+ * drains down to the gap inside the gap column's 3 × 3.
+ * - **The view** (`DrainView`, built by the stepper over the tick's start, §4.3): the start values, the columns'
+ *   publication, and water **permanent at a glance**: a fluid byte with bit 7 clear that differs from the generated
+ *   one (sim-written permanent water), or equals it where `Permanence.openWater` holds (untouched sea or river water,
+ *   rule 1's untagged test alone). All other water is **finite at a glance**, sea-connected cave water and a spring's
+ *   flow included: they can only misdirect an eighth beside them, never receive one, as the transfers use exact
+ *   classes (§3.5). An unpublished column reads −1, so it is block (Task 18 adds the signal).
+ * - **Openings** at layer y: voxels that are passable, dry or finite at a glance, with **room below at a glance**: the
+ *   voxel below passable and dry, passable and finite at a glance below 8/8, or permanent at a glance. Room judged so
+ *   is always real room (the stepper's, by exact classes), which the rest argument needs.
+ * - **A grid** per (layer y, opening column O): a multi-source breadth-first search over the 4 horizontal neighbours
+ *   from every opening of O at y (in index order, lz outer), through voxels at y holding finite water at a glance,
+ *   inside O's 3 × 3 (48 × 48 cells, x and z from 16(O − 1) to 16(O + 2)); −1 where it does not reach. A column without
+ *   an opening at y builds no grid.
+ * - **The distance** of (x, y, z) over the 3 × 3 of column (cx, cz) (default (x, z)'s): the least of the grids of the
+ *   opening columns of that 3 × 3 whose window holds (x, z); −1 when none reaches it. So a voxel of column P reads the
+ *   world of P's 5 × 5, and a side of p compared over p's opening columns reads P's 5 × 5 too.
+ * - **Per tick**: `beginTick` binds the view and forgets the grids; each grid is built at its first query and kept for
+ *   the rest of the tick. The map reads the view alone, never which voxels a tick pops, so it is a function of the
+ *   world at the tick's start (D20's controller's call), which the rest argument needs. Grids are pooled across ticks;
+ *   no Map iteration order reaches a result.
+ */
+import { HEIGHT, MIN_Y } from '../core/constants';
+import { colKey } from '../core/coords';
+import { FLUID_NONE, FLUID_WATER, fluidType, volumeOf } from '../world/blocks/fluid';
+import { isPassable } from '../world/blocks/fluidRules';
+import { FLUID_MODE } from '../world/blocks/index';
+
+/** The tick's start as the drain map reads it (built by the stepper, Task 17). */
+export interface DrainView {
+  /** Whether column (cx, cz) is Published. */
+  published(cx: number, cz: number): boolean;
+  /** The value at the tick's start, `state << 8 | fluid`; −1 when its column is not Published. */
+  startValue(x: number, y: number, z: number): number;
+  /**
+   * Whether the voxel held water permanent at a glance at the tick's start: bit 7 clear and a fluid byte that differs
+   * from the generated one, or equals it where `Permanence.openWater` holds; false for other water and non-water.
+   */
+  permanentAtAGlance(x: number, y: number, z: number): boolean;
+}
+
+export interface DrainMaps {
+  /** Binds the tick's start view and forgets every grid (and `layersBuilt`). */
+  beginTick(v: DrainView): void;
+  /**
+   * The least, over the openings at layer y in the opening columns of (cx, cz)'s 3 × 3 (default (x, z)'s column), of
+   * the breadth-first distance from the opening through voxels at y holding finite water at a glance, each opening's
+   * search inside its own column's 3 × 3; 0 at an opening; −1 when none reaches (x, y, z) or y lies outside the world.
+   */
+  distance(x: number, y: number, z: number, cx?: number, cz?: number): number;
+  /** The grids built since `beginTick` (one per layer and opening column holding an opening at that layer). */
+  readonly layersBuilt: number;
+}
+
+// Imported values are read through top-level aliases (hot module: vitest turns an import binding into a getter).
+const Y_MIN = MIN_Y;
+const Y_END = MIN_Y + HEIGHT;
+const WATER = FLUID_WATER;
+const NONE = FLUID_NONE;
+const TYPE_OF = fluidType;
+const VOLUME_OF = volumeOf;
+const PASSABLE = isPassable;
+const MODES = FLUID_MODE;
+const KEY = colKey;
+/** A grid's side (an opening column's 3 × 3) and its cells. */
+const WIN = 48;
+const CELLS = WIN * WIN;
+/** The grid of an opening column without an opening at the layer: nothing reached. */
+const EMPTY = new Int16Array(0);
+/** The view before the first `beginTick`: nothing Published. */
+const NO_VIEW: DrainView = { published: () => false, startValue: () => -1, permanentAtAGlance: () => false };
+
+/** The maps behind `DrainMaps`. */
+class Maps implements DrainMaps {
+  view: DrainView = NO_VIEW;
+  /** This tick's grids by (opening column, layer): `colKey · HEIGHT + (y + 64)`; `EMPTY` for a column without openings. */
+  readonly grids = new Map<number, Int16Array>();
+  /** Grids for reuse across ticks; `used` of them are this tick's. */
+  readonly pool: Int16Array[] = [];
+  used = 0;
+  readonly queue = new Int32Array(CELLS);
+  layersBuilt = 0;
+
+  beginTick(v: DrainView): void {
+    this.view = v;
+    this.grids.clear();
+    this.used = 0;
+    this.layersBuilt = 0;
+  }
+
+  /** Whether (x, y, z) held water finite at a glance at the start (a path of the search). */
+  finiteAt(x: number, y: number, z: number): boolean {
+    const sv = this.view.startValue(x, y, z);
+    return sv >= 0 && TYPE_OF(sv & 0xFF) === WATER && !this.view.permanentAtAGlance(x, y, z);
+  }
+
+  /**
+   * Whether (x, y, z) has room at a glance: permanent water at a glance, or passable and dry, or passable and finite
+   * at a glance below 8/8.
+   */
+  roomAt(x: number, y: number, z: number): boolean {
+    if (y < Y_MIN) return false;
+    const sv = this.view.startValue(x, y, z);
+    if (sv < 0) return false;
+    const t = TYPE_OF(sv & 0xFF);
+    if (t === WATER && this.view.permanentAtAGlance(x, y, z)) return true;
+    if (!PASSABLE(sv >> 8, MODES)) return false;
+    return t === NONE || (t === WATER && VOLUME_OF(sv & 0xFF) < 8);
+  }
+
+  /** Whether (x, y, z) is an opening: passable, dry or finite at a glance, with room below at a glance. */
+  openingAt(x: number, y: number, z: number): boolean {
+    const sv = this.view.startValue(x, y, z);
+    if (sv < 0 || !PASSABLE(sv >> 8, MODES)) return false;
+    const t = TYPE_OF(sv & 0xFF);
+    if (t !== NONE && (t !== WATER || this.view.permanentAtAGlance(x, y, z))) return false;
+    return this.roomAt(x, y - 1, z);
+  }
+
+  /** Opening column (ocx, ocz)'s grid at layer y, built at its first query in the tick. */
+  grid(ocx: number, ocz: number, y: number): Int16Array {
+    const key = KEY(ocx, ocz) * HEIGHT + (y - Y_MIN);
+    const got = this.grids.get(key);
+    if (got !== undefined) return got;
+    const g = this.build(ocx, ocz, y);
+    this.grids.set(key, g);
+    return g;
+  }
+
+  /** Builds opening column (ocx, ocz)'s grid at layer y: the multi-source search from its openings (the module comment). */
+  build(ocx: number, ocz: number, y: number): Int16Array {
+    if (!this.view.published(ocx, ocz)) return EMPTY;
+    const x0 = 16 * (ocx - 1);
+    const z0 = 16 * (ocz - 1);
+    const q = this.queue;
+    let tail = 0;
+    // The openings of the column, the window's cells 16 … 31 in x and z, in index order.
+    for (let lz = 0; lz < 16; lz++) {
+      for (let lx = 0; lx < 16; lx++) {
+        if (this.openingAt(x0 + 16 + lx, y, z0 + 16 + lz)) q[tail++] = (lz + 16) * WIN + lx + 16;
+      }
+    }
+    if (tail === 0) return EMPTY;
+    let g = this.pool[this.used];
+    if (g === undefined) {
+      g = new Int16Array(CELLS);
+      this.pool.push(g);
+    }
+    this.used++;
+    this.layersBuilt++;
+    g.fill(-1);
+    for (let i = 0; i < tail; i++) g[q[i]!] = 0;
+    for (let head = 0; head < tail; head++) {
+      const c = q[head]!;
+      const wz = (c / WIN) | 0;
+      const wx = c - wz * WIN;
+      const d = g[c]! + 1;
+      for (let s = 0; s < 4; s++) {
+        let n: number;
+        if (s === 0) { if (wx === 0) continue; n = c - 1; }
+        else if (s === 1) { if (wx === WIN - 1) continue; n = c + 1; }
+        else if (s === 2) { if (wz === 0) continue; n = c - WIN; }
+        else { if (wz === WIN - 1) continue; n = c + WIN; }
+        if (g[n] !== -1) continue;
+        const nz = (n / WIN) | 0;
+        if (!this.finiteAt(x0 + n - nz * WIN, y, z0 + nz)) continue;
+        g[n] = d;
+        q[tail++] = n;
+      }
+    }
+    return g;
+  }
+
+  distance(x: number, y: number, z: number, cx: number = x >> 4, cz: number = z >> 4): number {
+    if (y < Y_MIN || y >= Y_END) return -1;
+    let best = -1;
+    for (let ocz = cz - 1; ocz <= cz + 1; ocz++) {
+      const wz = z - 16 * (ocz - 1);
+      if (wz < 0 || wz >= WIN) continue;
+      for (let ocx = cx - 1; ocx <= cx + 1; ocx++) {
+        const wx = x - 16 * (ocx - 1);
+        if (wx < 0 || wx >= WIN) continue;
+        const g = this.grid(ocx, ocz, y);
+        if (g === EMPTY) continue;
+        const d = g[wz * WIN + wx]!;
+        if (d >= 0 && (best < 0 || d < best)) best = d;
+      }
+    }
+    return best;
+  }
+}
+
+/** Drain maps with no view bound yet (every distance −1 until `beginTick`). */
+export function createDrainMaps(): DrainMaps {
+  return new Maps();
+}
