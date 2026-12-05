@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { springOutlet } from '../../src/gen/fluids/reveal';
 import { NO_ENTRY } from '../../src/sim/diffStore';
-import { createStepper, voxelClass, type ClassOf } from '../../src/sim/fluidSim';
+import { createStepper, finiteCode, voxelClass, type ClassOf } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
-import { FLUID_FINITE, FLUID_WATER, fluidFinite, fluidType, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_HOLD } from '../../src/world/blocks/kinds';
 import { staircaseWorld, type ProtoWorld } from '../harness/protoWorld';
@@ -507,5 +507,240 @@ describe('the stepper: finite water falls first, then shares in eighths (SP7c §
     expect(fluidAt(v, 1, 1, 0)).toBe(finite(6));
     for (const [x, z] of [[0, 0], [1, -1], [1, 1]]) expect(fluidAt(v, x!, 1, z!), `${x},${z}`).toBe(NO_FLUID);
     expect(v.finiteEighths()).toBe(before);
+  });
+});
+
+/**
+ * A spring on a 12-high cliff (x ≤ 0, stone up to y 12) whose fall lands in a two-layer lake: the spring at
+ * (0, 11, 0), its outlet (1, 11, 0) east, its fall x 1, y 10 … 3; the lake's sources at y 1 … 2 over the basin x 1 … 14,
+ * z −8 … 8, walled by stone at y 1 … 2 (x 15, z ±9) on the plane. Generated, the fall lands on the lake at (1, 3, 0) and
+ * spreads over it as the radius-7 half diamond at y 3. `lakeClass` is its class: the lake finite, the rest permanent.
+ */
+function springLake(): SimWorld {
+  const w = plane();
+  for (let y = 1; y <= 12; y++) for (let z = -16; z < 16; z++) for (let x = -16; x <= 0; x++) w.setBlock(x, y, z, STONE);
+  for (let y = 1; y <= 2; y++) {
+    for (let z = -9; z <= 9; z++) w.setBlock(15, y, z, STONE);
+    for (let x = 1; x <= 15; x++) w.setBlock(x, y, -9, STONE).setBlock(x, y, 9, STONE);
+    for (let z = -8; z <= 8; z++) for (let x = 1; x <= 14; x++) w.setFluid(x, y, z, WATER_SOURCE);
+  }
+  w.setFluid(0, 11, 0, WATER_SOURCE);
+  w.generate();
+  return w;
+}
+const inLake = (x: number, y: number, z: number): boolean => x >= 1 && x <= 14 && y >= 1 && y <= 2 && Math.abs(z) <= 8;
+const lakeClass: ClassOf = (x, y, z) => (inLake(x, y, z) ? CLASS_FINITE : CLASS_PERMANENT);
+
+/** Whether fluid byte `f` is a water source (level 0, not falling). */
+const isSource = (f: number): boolean => isWater(f) && (f & 15) === 0;
+
+describe('the stepper: where permanent and finite water meet; lava never written (SP7c §3.5, §3.7)', () => {
+  test('finite falling into permanent water is absorbed', () => {
+    // An untouched sea of sources over the whole plane at y 1 (permanent, the default class); 5/8 placed above it.
+    const w = plane();
+    for (let z = -16; z < 16; z++) for (let x = -16; x < 16; x++) w.setFluid(x, 1, z, WATER_SOURCE);
+    w.generate();
+    w.write(0, 2, 0, (AIR << 8) | finite(5));
+    const s = stepperOf(w);
+    const r = runRounds(w, s, [[0, 2, 0]], 1);
+    expect(r.log, 'air after one round').toEqual([{ tick: 5, x: 0, y: 2, z: 0, before: (AIR << 8) | finite(5), after: AIR << 8 }]);
+    expect(s.absorbed).toBe(5);
+    expect(runRounds(w, s, [[0, 2, 0]], 20).log).toEqual([]);
+    expect(expectGenerated(w), 'the sea unchanged').toBe(32 * 32);
+    expect(s.absorbed).toBe(5);
+  });
+
+  test('a permanent pull at least as full replaces the finite voxel, counting its current value', () => {
+    // A lone permanent source on the plane, its flows cleared; 3/8 finite beside it takes the source's pull, level 1.
+    const w = plane().setFluid(0, 1, 0, WATER_SOURCE);
+    w.generate();
+    w.clearFlows();
+    w.write(1, 1, 0, (AIR << 8) | finite(3));
+    const s = stepperOf(w);
+    s.beginTick(w.snapshot());
+    expect(s.step(1, 1, 0, () => {})).toBe(true);
+    expect(w.value(1, 1, 0)).toBe((AIR << 8) | packFluid(1, 1));
+    expect(fluidFinite(fluidAt(w, 1, 1, 0))).toBe(false);
+    expect(s.absorbed).toBe(3);
+    // Raised to 4/8 by a share earlier in the same tick: a 5/8 giver at (1, 1, −1), walled but toward (1, 1, 0), its
+    // column (cz −1) popped first, gives it one eighth; the replacement counts the 4 eighths it holds now.
+    const v = plane().setFluid(0, 1, 0, WATER_SOURCE);
+    for (const [x, z] of [[0, -1], [2, -1], [1, -2]] as const) v.setBlock(x, 1, z, STONE);
+    v.generate();
+    v.clearFlows();
+    v.write(1, 1, 0, (AIR << 8) | finite(3));
+    v.write(1, 1, -1, (AIR << 8) | finite(5));
+    const total = v.finiteEighths();
+    const t = stepperOf(v);
+    t.beginTick(v.snapshot());
+    expect(t.step(1, 1, -1, () => {})).toBe(true);
+    expect(fluidAt(v, 1, 1, 0), 'the share into it').toBe(finite(4));
+    expect(fluidAt(v, 1, 1, -1)).toBe(finite(4));
+    expect(t.absorbed).toBe(0);
+    expect(t.step(1, 1, 0, () => {})).toBe(true);
+    expect(v.value(1, 1, 0)).toBe((AIR << 8) | packFluid(1, 1));
+    expect(t.absorbed).toBe(4);
+    expect(v.finiteEighths() + t.absorbed).toBe(total);
+  });
+
+  test('a weaker pull leaves it', () => {
+    // A corridor x 0 … 1 at y 1, z 0 in rock: the source at x 0, 8/8 standing finite at x 1, whose pull (level 1,
+    // code 2) is weaker than its code 0: it stays, and with nowhere to go it is at rest.
+    const w = rock();
+    w.setBlock(1, 1, 0, AIR);
+    w.setFluid(0, 1, 0, WATER_SOURCE);
+    w.generate();
+    expect(fluidAt(w, 1, 1, 0)).toBe(water(1));
+    w.write(1, 1, 0, (AIR << 8) | FULL);
+    const s = stepperOf(w);
+    const r = runRounds(w, s, [[1, 1, 0]], 20);
+    expect(r.log).toEqual([]);
+    expect(r.atRest).toBe(true);
+    expect(w.value(1, 1, 0)).toBe((AIR << 8) | FULL);
+    expect(s.absorbed).toBe(0);
+  });
+
+  test('finiteCode: 0 for 8/8 standing, 1 falling, else 1 + (8 − n)', () => {
+    expect(finiteCode(144)).toBe(0);
+    expect(finiteCode(packFluid(1, 0, true, false, true))).toBe(1);
+    expect(finiteCode(finite(3))).toBe(6);
+    expect(finiteCode(finite(1))).toBe(8);
+  });
+
+  test('a spring falling onto an untouched full lake spreads over it as generated', () => {
+    const w = springLake();
+    w.classOf = lakeClass;
+    expect(springOutlet(w.proto, 0, 11, 0), 'a spring by SP7b\'s predicate').toBeGreaterThanOrEqual(0);
+    expect(fluidAt(w, 1, 3, 0), 'the landing on the lake').toBe(FALLING);
+    for (let z = -7; z <= 7; z++) for (let x = 1; x <= 8 - Math.abs(z); x++) {
+      const m = x - 1 + Math.abs(z);
+      if (m > 0) expect(fluidAt(w, x, 3, z), `the spread at ${x},3,${z}`).toBe(water(m));
+    }
+    // Every water voxel touched: nothing changes.
+    const seeds: Array<[number, number, number]> = [];
+    for (const [x, y, z] of band(w)) if (isWater(fluidAt(w, x, y, z))) seeds.push([x, y, z]);
+    const s = stepperOf(w);
+    const r = runRounds(w, s, seeds, 20);
+    expect(r.log).toEqual([]);
+    expect(r.atRest).toBe(true);
+    expect(s.absorbed).toBe(0);
+    expect(s.missing).toBe(0);
+    expectGenerated(w);
+  });
+
+  test('after the lake drains in part, the fall continues into the basin and spreads', () => {
+    const w = springLake();
+    w.classOf = lakeClass;
+    // The lake's top layer rewritten 2/8 finite: its voxels no longer read as sources (§3.1).
+    const top: Array<[number, number, number]> = [];
+    for (let z = -8; z <= 8; z++) for (let x = 1; x <= 14; x++) {
+      w.write(x, 2, z, (AIR << 8) | finite(2));
+      top.push([x, 2, z]);
+    }
+    const total = w.finiteEighths();
+    const s = stepperOf(w);
+    const r = runRounds(w, s, top, 100);
+    expect(r.atRest).toBe(true);
+    expect(w.finiteEighths() + s.absorbed, 'finiteEighths() + absorbed is constant').toBe(total);
+    // The landing (1, 2, 0) takes the falling pull; the fall lands on the lake's lower layer and spreads at y 2 at level
+    // k = Manhattan distance k: each 2/8 voxel (code 7) a pull of code 1 + k ≤ 7 reaches is replaced, its 2 eighths
+    // absorbed; at Manhattan 7 the pull (level 7, code 8) is weaker and the 2/8 stays.
+    expect(fluidAt(w, 1, 2, 0)).toBe(FALLING);
+    let replaced = 0;
+    for (let z = -8; z <= 8; z++) for (let x = 1; x <= 14; x++) {
+      const m = x - 1 + Math.abs(z);
+      const f = fluidAt(w, x, 2, z);
+      if (m <= 6) {
+        replaced++;
+        if (m > 0) expect(f, `${x},2,${z}`).toBe(water(m));
+      } else expect(f, `${x},2,${z}`).toBe(finite(2));
+      expect(w.value(x, 1, z), 'the lower layer untouched').toBe(w.generated(x, 1, z));
+    }
+    expect(replaced).toBe(49);
+    expect(s.absorbed).toBe(2 * replaced);
+    for (const e of r.log) if (e.y === 2 && (e.before & 0xFF) === finite(2)) expect(fluidFinite(e.after & 0xFF)).toBe(false);
+    // The spread at y 3 receded; the fall above the landing is as generated.
+    for (let z = -8; z <= 8; z++) for (let x = 1; x <= 14; x++) {
+      expect(fluidAt(w, x, 3, z), `${x},3,${z}`).toBe(x === 1 && z === 0 ? FALLING : NO_FLUID);
+    }
+    for (let y = 3; y <= 11; y++) expect(w.value(1, y, 0), `the fall at y ${y}`).toBe(w.generated(1, y, 0));
+    expect(s.missing).toBe(0);
+  });
+
+  test('a sea wall broken into a dry cave: permanent flows with levels, falls and the cap; nothing fills to the brim', () => {
+    // In rock: a sea of sources x −14 … −4, y 1 … 6, z −5 … 5 (permanent); its wall x −3; a dry cave beyond it, a
+    // ledge x −2 … 1 (air y 4 … 6) over a hall x 2 … 12 (air y 1 … 6), z −3 … 3. The wall voxel (−3, 4, 0) is broken.
+    const cave = (gap: boolean): SimWorld => {
+      const w = rock();
+      for (let y = 1; y <= 6; y++) for (let z = -5; z <= 5; z++) for (let x = -14; x <= -4; x++) w.setFluid(x, y, z, WATER_SOURCE);
+      for (let y = 1; y <= 6; y++) for (let z = -3; z <= 3; z++) for (let x = -2; x <= 12; x++) if (x >= 2 || y >= 4) w.setBlock(x, y, z, AIR);
+      if (gap) w.setBlock(-3, 4, 0, AIR);
+      w.generate();
+      return w;
+    };
+    const w = cave(false);
+    for (const [x, y, z] of band(w)) if (x >= -3) expect(fluidAt(w, x, y, z), 'the cave is dry').toBe(NO_FLUID);
+    w.write(-3, 4, 0, AIR << 8);
+    const s = stepperOf(w);
+    const r = runRounds(w, s, [[-3, 4, 0]], 200);
+    expect(r.atRest).toBe(true);
+    expect(s.missing).toBe(0);
+    // At rest every voxel holds the settle's byte for the proto with the wall voxel AIR.
+    const ref = cave(true);
+    expectSettled(w, ref);
+    let falls = 0;
+    let deepest = 0;
+    let capped = 0;
+    for (const [x, y, z] of band(w)) {
+      if (x < -3) continue;
+      const f = fluidAt(w, x, y, z);
+      if (!isWater(f)) continue;
+      expect(isSource(f), `no source in the cave at ${x},${y},${z}`).toBe(false);
+      expect(fluidFinite(f)).toBe(false);
+      if ((f & 8) !== 0) falls++;
+      else if ((f & 7) > deepest) deepest = f & 7;
+      if ((f & 64) !== 0) capped++;
+      // Nothing fills to the brim: in the hall, below the ledge's layer (y 4) and above its floor layer only the fall,
+      // and nothing above the ledge's layer.
+      if (x >= 2 && y >= 2 && y <= 3) expect((f & 8) !== 0, `only the fall above the hall's floor at ${x},${y},${z}`).toBe(true);
+      expect(y, `${x},${y},${z}`).toBeLessThanOrEqual(4);
+    }
+    expect(falls, 'the fall off the ledge').toBeGreaterThanOrEqual(3);
+    expect(deepest, 'flowing levels').toBeGreaterThanOrEqual(5);
+    expect(capped, 'the cap').toBeGreaterThan(0);
+    // The hall's floor layer ends short of its far wall (the cap 12 from the sea's source at x −4).
+    for (let z = -3; z <= 3; z++) expect(fluidAt(w, 12, 1, z)).toBe(NO_FLUID);
+  });
+
+  test('water against lava stops: no lava voxel written, no reaction', () => {
+    // Lava pools sunk into the plane at y 0 (stone around and below, so they never flow): one under a permanent
+    // source's diamond (x 2 … 4, z −1 … 1), one under 5/8 finite water at (−9, 1, −9) (x −10 … −8, z −10 … −8).
+    const w = plane();
+    const lava: Array<[number, number, number]> = [];
+    for (let z = -1; z <= 1; z++) for (let x = 2; x <= 4; x++) lava.push([x, 0, z]);
+    for (let z = -10; z <= -8; z++) for (let x = -10; x <= -8; x++) lava.push([x, 0, z]);
+    for (const [x, y, z] of lava) w.setFluid(x, y, z, LAVA_SOURCE);
+    w.setFluid(0, 1, 0, WATER_SOURCE);
+    w.generate();
+    w.clearFlows();
+    w.write(-9, 1, -9, (AIR << 8) | finite(5));
+    const s = stepperOf(w);
+    const r = runRounds(w, s, [[0, 1, 0], [-9, 1, -9], ...lava], 200);
+    expect(r.atRest).toBe(true);
+    for (const [x, y, z] of lava) expect(w.value(x, y, z), `lava at ${x},${y},${z}`).toBe((AIR << 8) | LAVA_SOURCE);
+    for (const e of r.log) {
+      expect(fluidType(e.before & 0xFF), `${e.x},${e.y},${e.z}`).not.toBe(FLUID_LAVA);
+      expect(fluidType(e.after & 0xFF), `${e.x},${e.y},${e.z}`).not.toBe(FLUID_LAVA);
+      expect(e.after >> 8, 'no block written').toBe(AIR);
+    }
+    // The diamond runs over the first pool as over stone; the finite water stays on the second, never into it.
+    expect(fluidAt(w, 3, 1, 0)).toBe(water(3));
+    expect(s.absorbed).toBe(0);
+    expect(w.finiteEighths()).toBe(5);
+    for (const e of r.log) if (fluidFinite(e.after & 0xFF)) expect(e.y).toBe(1);
+    // A popped lava voxel changes nothing and schedules nothing.
+    s.beginTick(w.snapshot());
+    expect(s.step(3, 0, 0, () => { throw new Error('scheduled'); })).toBe(false);
+    expect(s.step(-9, 0, -9, () => { throw new Error('scheduled'); })).toBe(false);
   });
 });
