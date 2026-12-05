@@ -20,7 +20,10 @@ const DIR = 'test/metrics';
  * L1-L4) measured 2026-11-12 on the laptop (each shard alone through `run`, the caves on a warm region cache; CI's
  * cold times are SP6b Task 5's): see each. SP7b spec §2 item 1 (D26): U2 (`params.metric.ts`) out of `rest` into
  * `region-params`, beside `region.metric.ts`; `rest` keeps `noise.metric.ts` with biomes, blocks, presets, relief and
- * water, so params and noise run in different jobs.
+ * water, so params and noise run in different jobs. SP7c spec §1 (D31, lever 1): U2 by balanced leaf range
+ * (`METRICS_U2_PART=k/n`, `parseU2Part` and `u2PartLeaves` in src/metrics/liveness.ts), its two parts in two existing
+ * shards whose envs partition `params.metric.ts` (0/2 in `region-params`, 1/2 in `render`; not `METRICS_SLICE`, so no
+ * merge), so the job count stays 20.
  */
 export const SHARDS = {
   // SP6b spec §13 L1, L2: T1-T5 by profile (`METRICS_PROFILES`; terrain.metric.ts draws every profile's columns and
@@ -58,8 +61,14 @@ export const SHARDS = {
   // 12 s alone on the laptop; final review GOV-1). SP7a Task 31 (spec §13.1, §14; rulings R20): `A5.waterfalls`' steep-land
   // sample (`waterfalls.metric.ts`, quick and full only, about 3.6 CPU-min read in 4 worker threads) joined this shard,
   // then the one with the most slack (2:04 in run 45144707470); SP7a Task 55's lever (0) moved it to the terrain slices
-  // (above).
-  render: [`${DIR}/render.metric.ts`, `${DIR}/light.metric.ts`, `${DIR}/g1.metric.ts`, `${DIR}/stream.metric.ts`],
+  // (above). SP7c spec §1 (lever 1): U2's leaf range 1/2 (`params.metric.ts` with `METRICS_U2_PART=1/2`, the island
+  // leaves among its 109; U4 runs in part 0), the quick shard with the most projected room (SP7c Task 2's cold local
+  // simulation: render alone 123.3 s, with part 1 166.8 s locally, projected job 5:07). The four renderer files do not
+  // read the variable.
+  render: {
+    files: [`${DIR}/render.metric.ts`, `${DIR}/light.metric.ts`, `${DIR}/g1.metric.ts`, `${DIR}/stream.metric.ts`, `${DIR}/params.metric.ts`],
+    env: { METRICS_U2_PART: '1/2' },
+  },
   // SP6a spec §10.1, §11 (D26): the caves' metrics (`caves.metric.ts`), in shards of their own (SP6a Task 30: 106 s
   // alone, cold region cache, before C1-C9). SP6b spec §13 L4: by group (`METRICS_CAVE_GROUPS`): the six default-group
   // regions (C1-C6, the default group's C7-C9 and their `carverReference`). 171 s.
@@ -95,8 +104,11 @@ export const SHARDS = {
   // lake windows since SP7a Task 55b (above). SP7b spec §2 item 1 (D26): U2 (`params.metric.ts`, single-threaded over
   // every leaf, 132-257 s whatever the tier) out of `rest` (5:46 and 5:38 on two of SP7a's last cold runs; params 256 s,
   // noise 227 s on the second), folded with region (vitest 177-226 s) so the two start together on the job's 3
-  // workers: estimate vitest 226-295 s, job 4:10-5:20, measured by SP7b Task 7. No env; quick stays at 11 jobs.
-  'region-params': [`${DIR}/region.metric.ts`, `${DIR}/params.metric.ts`],
+  // workers: estimate vitest 226-295 s, job 4:10-5:20, measured by SP7b Task 7. No env; quick stays at 11 jobs. SP7c
+  // spec §1 (lever 1): SP7b's exit read this job at 5:32 cold (params 288 s beside region 250 s), the wall's pole, so U2
+  // runs here as its leaf range 0/2 (`METRICS_U2_PART=0/2`, 104 leaves, and U4) and its range 1/2 in `render` (above);
+  // SP7c Task 2's cold local simulation: region alone 137.1 s, with part 0 150.1 s, projected job 4:39.
+  'region-params': { files: [`${DIR}/region.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_U2_PART: '0/2' } },
   rest: null,
 };
 
