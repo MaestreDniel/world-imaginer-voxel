@@ -4453,8 +4453,9 @@ describe('master spec amendments (SP7b §16)', () => {
     }
     // The test entry's SP7b parenthesis names render.metric.ts too (F4's render parts, Task 15).
     expect(existsSync(`${ROOT_DIR}test/metrics/render.metric.ts`)).toBe(true);
-    // The sim is SP7c's since the split: its module is not built yet, so it is marked, not checked on disk.
-    expect(layoutEntry(/^\s+sim\/fluidSim\.ts /).trim().startsWith('sim/fluidSim.ts (SP7c) edits.ts diffStore.ts (SP5a)'), '§1\'s sim entry marks fluidSim.ts (SP7c)').toBe(true);
+    // The sim is SP7c's since the split: its module is not built yet, so it is marked, not checked on disk. SP7c's own
+    // modules join the mark as they land (the SP7c spec §16 item 16, `SP7C_MODULES`).
+    expect(layoutEntry(/^\s+sim\/fluidSim\.ts /).trim(), '§1\'s sim entry marks fluidSim.ts (SP7c)').toMatch(/^sim\/fluidSim\.ts( \w+\.ts)* \(SP7c\) edits\.ts diffStore\.ts \(SP5a\)/);
     expect(existsSync(`${ROOT_DIR}src/sim/fluidSim.ts`), 'fluidSim.ts arrives with SP7c').toBe(false);
   });
 
@@ -5097,6 +5098,14 @@ describe('master spec amendments (SP7c §16)', () => {
   const joined = (rows: ReadonlyArray<[text: string, where: 'c' | 'e' | 'ce']>, skip: 'c' | 'e'): string =>
     `${rows.filter(([, w]) => w !== skip).map(([t]) => t).join('; ')}.`;
 
+  /**
+   * §1's entries naming SP7c's modules (item 16): the entry's head, the token it must hold, and the file that must exist.
+   * Tasks 10, 11, 16 and 22 append theirs; Task 47 the rest of item 16.
+   */
+  const SP7C_MODULES: Array<[head: RegExp, token: string, file: string]> = [
+    [/^\s+sim\//, 'permanence.ts', 'src/sim/permanence.ts'],
+  ];
+
   test('§10\'s SP7c split paragraph (SP7c spec §16 item 1)', () => {
     const split = 'SP7c was split on 2026-12-04 into SP7c and SP7e (the user: "La A, en dos partes"): SP7c (the water moves when you touch it) and SP7e (lava and the tools meet the water), so the water sim, the riskiest part, lands with its performance gates on its own; SP7c is built by approach A, local per-voxel rules ("Vamos con la A"); each is testable on its own (the SP7c spec\'s "What was agreed", items 1-5).';
     expect(text).toContain('SP7c was split on 2026-12-04 into SP7c and SP7e (the user: "La A, en dos partes"): SP7c (the water moves when you touch it) and SP7e (lava and the tools meet the water)');
@@ -5185,6 +5194,18 @@ describe('master spec amendments (SP7c §16)', () => {
     // The row follows bit 6's in the fluid byte's table.
     expect(lines[lines.indexOf('| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; ignored by every reader but the sim |') - 1]).toMatch(/^\| 6 \| `unsettled` /);
     expect(FLUID_FINITE).toBe(128);
+  });
+
+  test('§1 names each SP7c module in its entry, which exists (SP7c spec §16 item 16)', () => {
+    expect(SP7C_MODULES.length, 'SP7C_MODULES has no rows').toBeGreaterThan(0);
+    for (const [head, token, file] of SP7C_MODULES) {
+      const entry = layoutEntry(head);
+      expect(entry, `§1 has no entry matching ${head}`).not.toBe('');
+      expect(entry, `§1's ${head} entry does not name ${token}`).toContain(token);
+      expect(existsSync(`${ROOT_DIR}${file}`), `${file} does not exist`).toBe(true);
+    }
+    // The sim's modules stand before "(SP7c)", fluidSim.ts first; SP5a's edits.ts and diffStore.ts after it.
+    expect(layoutEntry(/^\s+sim\//).trim()).toMatch(/^sim\/fluidSim\.ts( \w+\.ts)* \(SP7c\) edits\.ts diffStore\.ts \(SP5a\)/);
   });
 
   test('the renames to SP7e (SP7c spec §16 item 13)', () => {

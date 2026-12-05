@@ -55,3 +55,22 @@ test('no metrics module or golden builder imports `gen/fluids/reveal.ts` directl
     .map((e) => `${f.path}:${e.line} ${e.spec}`));
   expect(found).toEqual([]);
 });
+
+test('sim/ value-imports from gen/ only gen/context.ts, gen/column/columnStage.ts, gen/fluids/reveal.ts, gen/fluids/settle.ts and gen/pipeline/finalHeightmaps.ts (SP7c D29)', () => {
+  // The sim builds its own generator context for the column point (the classifier's quart corners), reads the springs by
+  // SP7b's predicate through a settle source, and patches heightmaps after an edit (SP5a's `edits.ts`).
+  const allowed = new Set([
+    'src/gen/context.ts', 'src/gen/column/columnStage.ts', 'src/gen/fluids/reveal.ts', 'src/gen/fluids/settle.ts',
+    'src/gen/pipeline/finalHeightmaps.ts',
+  ]);
+  const edges = scanTree(ROOT).filter((f) => f.path.startsWith('src/sim/')).flatMap((f) => f.edges
+    .filter((e) => e.kind !== 'type')
+    .flatMap((e) => {
+      const t = resolveTarget(f.path, e.spec, e.kind, ROOT);
+      return t.kind === 'repo' && t.path.startsWith('src/gen/') ? [{ at: `${f.path}:${e.line} ${e.spec}`, from: f.path, to: t.path }] : [];
+    }));
+  expect(edges.filter((e) => !allowed.has(e.to)).map((e) => e.at)).toEqual([]);
+  // Not vacuous: SP5a's heightmap patch and the classifier's column sample are seen.
+  expect(edges.some((e) => e.from === 'src/sim/edits.ts' && e.to === 'src/gen/pipeline/finalHeightmaps.ts')).toBe(true);
+  expect(edges.some((e) => e.from === 'src/sim/permanence.ts' && e.to === 'src/gen/column/columnStage.ts')).toBe(true);
+});

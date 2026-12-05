@@ -155,7 +155,7 @@ world-imaginer-voxel/          (repository root)
     audio/soundPack.ts                              pure manifest parsing (wi10-sounds)
     audio/model/ambienceModel.ts emitterCluster.ts footstepCadence.ts musicScheduler.ts   pure decision logic used by sound/
                                 and by metrics AU2-AU4 (injected clock, NeighborhoodReader-like voxel/light view)
-    sim/fluidSim.ts (SP7c) edits.ts diffStore.ts (SP5a)   L2
+    sim/fluidSim.ts permanence.ts (SP7c) edits.ts diffStore.ts (SP5a)   L2
     persist/kv.ts idb.ts memory.ts kvContract.ts diffCodec.ts wiworld.ts saves.ts (SP5b) clipboard.ts (SP5c)   L2 (IStorage adapter; MemoryKV for tests; kvContract.ts, the contract suite both adapters pass)
     metrics/*.ts                                    pure metric definitions shared by vitest and the in-app dashboard (SP1: noiseStats.ts,
                                 sp1Fixtures.ts, sp1Goldens.ts; SP2a: columnStats.ts, sp2aGoldens.ts; SP2b: biomeShares.ts,
