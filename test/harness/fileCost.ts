@@ -22,8 +22,12 @@ const costs = (project: string, dir: string, suffix: string, seconds: Record<str
  */
 export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
   ...costs('metrics-quick', 'test/metrics', '.metric.ts', {
+    // SP7c spec §1 (lever 1; Task 3): `params` runs U2 in two leaf ranges (`METRICS_U2_PART` 0/2 in `region-params`, 1/2
+    // in `render`), so its entry is the larger part's median over the two cold runs of run 47483001286 (#1, #2): part 1
+    // in `render` 169.9 and 174.5 s (part 0 in `region-params` 135.8 and 172.6 s), was 198.1 for the whole U2. `noise`,
+    // quick `rest`'s longest file, re-read from the same runs (117.8 and 139.5 s), was 177.3; still `rest`'s longest.
     caves: 243.1, edit: 230.1, persist: 229.8, terrain: 229.7, clipboard: 212.3, region: 201.8, apply: 199.4,
-    params: 198.1, waterfalls: 187.5, surface: 181.4, noise: 177.3, light: 164, render: 161.7, stream: 89.6,
+    waterfalls: 187.5, surface: 181.4, params: 172.2, light: 164, render: 161.7, noise: 128.7, stream: 89.6,
     biomes: 55.2, presets: 49.5, water: 26.9, relief: 20.5, g1: 0.2, blocks: 0,
   }),
   ...costs('metrics-fast', 'test/metrics', '.metric.ts', {
