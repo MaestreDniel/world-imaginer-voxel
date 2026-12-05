@@ -1,8 +1,9 @@
 /**
  * The permanence classifier, rule 1 (SP7c spec §2.3, D17, D29; Spec correction 2): a proto water voxel is permanent
  * when it is a spring by SP7b's `springOutlet` over its column's 3 × 3, or untagged (cave byte 0) water whose nearest
- * quart corner is not a lake's; lava and, until the connection search (Task 8), tagged water are finite; a missing
- * 3 × 3 proto or sample gives `CLASS_MISSING`, never cached; the per-column cache answers without reading the inputs.
+ * quart corner is not a lake's; lava is finite; tagged water is permanent when its column's connection search (Point 2
+ * (b)) joins it to open water inside the column's 3 × 3, else finite; a missing 3 × 3 proto or sample gives
+ * `CLASS_MISSING`, never cached; the per-column cache answers without reading the inputs.
  */
 import { describe, expect, test } from 'vitest';
 import { CAVE_KIND } from '../../src/core/constants';
@@ -15,7 +16,7 @@ import { createGenContext } from '../../src/gen/context';
 import {
   CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, createSimSampler, type PermanenceInputs, type ProtoColumn,
 } from '../../src/sim/permanence';
-import { LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 
 /** A hand-built column sample: every lattice point holds the same lake mask, surface water level and flags. */
@@ -32,26 +33,30 @@ function handSample(cx: number, cz: number, lakeMask: number, level: number, fla
 
 /**
  * A test world over maps of block, proto fluid and cave byte by world voxel (every other voxel is stone, dry, cave 0),
- * with hand-built samples per column (by default the sea's: `lakeMask` 0, level 63), columns whose proto or sample is
- * missing, and a call counter per input method.
+ * flowing water in the generated value only (`flow`), hand-built samples per column (by default the sea's: `lakeMask`
+ * 0, level 63), columns whose proto or sample is missing, and a call counter per input method.
  */
 function fakeWorld() {
   const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
   const blocks = new Map<string, number>();
   const fluids = new Map<string, number>();
+  const flows = new Map<string, number>();
   const caves = new Map<string, number>();
   const samples = new Map<string, ColumnSample | null>();
   const noProto = new Set<string>();
   const calls = { proto: 0, generated: 0, sample: 0 };
-  const column = (cx: number, cz: number): ProtoColumn => ({
+  const column = (cx: number, cz: number, generated: boolean): ProtoColumn => ({
     block: (lx, y, lz) => blocks.get(key(16 * cx + lx, y, 16 * cz + lz)) ?? STONE,
-    fluid: (lx, y, lz) => fluids.get(key(16 * cx + lx, y, 16 * cz + lz)) ?? NO_FLUID,
+    fluid: (lx, y, lz) => {
+      const k = key(16 * cx + lx, y, 16 * cz + lz);
+      return (generated ? flows.get(k) : undefined) ?? fluids.get(k) ?? NO_FLUID;
+    },
     cave: (lx, y, lz) => caves.get(key(16 * cx + lx, y, 16 * cz + lz)) ?? 0,
     revealTable: () => null,
   });
   const inputs: PermanenceInputs = {
-    proto: (cx, cz) => { calls.proto++; return noProto.has(`${cx},${cz}`) ? null : column(cx, cz); },
-    generated: (cx, cz) => { calls.generated++; return noProto.has(`${cx},${cz}`) ? null : column(cx, cz); },
+    proto: (cx, cz) => { calls.proto++; return noProto.has(`${cx},${cz}`) ? null : column(cx, cz, false); },
+    generated: (cx, cz) => { calls.generated++; return noProto.has(`${cx},${cz}`) ? null : column(cx, cz, true); },
     sample: (cx, cz) => {
       calls.sample++;
       const s = samples.get(`${cx},${cz}`);
@@ -69,12 +74,22 @@ function fakeWorld() {
     },
     /** Water at (x, y, z) open to the air above (no spring: its top is passable). */
     pool(x: number, y: number, z: number, cave = 0) { return w.set(x, y, z, AIR, WATER_SOURCE, cave).set(x, y + 1, z, AIR); },
+    /** A row of water sources at x = xa … xb, (y, z): tagged (cheese) when `tagged`, else untagged. */
+    row(xa: number, xb: number, y: number, z: number, tagged: boolean) {
+      for (let x = xa; x <= xb; x++) w.set(x, y, z, AIR, WATER_SOURCE, tagged ? CAVE_KIND.cheese : 0);
+      return w;
+    },
+    /** An AIR voxel dry in the proto and holding flowing `fluid` in the generated value (a settled flow). */
+    flow(x: number, y: number, z: number, fluid: number) { w.set(x, y, z, AIR); flows.set(key(x, y, z), fluid); return w; },
     sample(cx: number, cz: number, s: ColumnSample | null) { samples.set(`${cx},${cz}`, s); return w; },
     dropProto(cx: number, cz: number) { noProto.add(`${cx},${cz}`); return w; },
     restoreProto(cx: number, cz: number) { noProto.delete(`${cx},${cz}`); return w; },
   };
   return w;
 }
+
+/** The connection search's stats of an instance that ran none. */
+const NO_SEARCH = { searches: 0, searchVisits: 0, searchVisitsMax: 0, components: 0, componentsAtBound: 0 };
 
 describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
   test('a spring by SP7b\'s predicate is permanent', () => {
@@ -124,8 +139,8 @@ describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
     expect(p.classOf(2, 66, 0), 'lx 2 ties to the lower corner').toBe(CLASS_FINITE);
   });
 
-  test('tagged water is finite until the connection search (Task 8)', () => {
-    // Under the sea's corners, a tagged (aquifer) voxel is still finite: only the search makes it permanent.
+  test('tagged water is classified by the connection search, not its corner', () => {
+    // Under the sea's corners, a tagged (aquifer) voxel joined to no open water is finite: only the search makes it permanent.
     const w = fakeWorld().pool(5, 40, 5, CAVE_KIND.cheese);
     expect(createPermanence(w.inputs).classOf(5, 40, 5)).toBe(CLASS_FINITE);
   });
@@ -148,13 +163,13 @@ describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
     w.restoreProto(1, 1).dropProto(0, 0);
     expect(p.classOf(5, 60, 5)).toBe(CLASS_MISSING);
     expect(w.calls.sample, 'no sample without the 3 × 3').toBe(0);
-    expect(p.stats).toEqual({ columns: 0, samplesBuilt: 0, classified: 0 });
+    expect(p.stats).toEqual({ ...NO_SEARCH, columns: 0, samplesBuilt: 0, classified: 0 });
     w.restoreProto(0, 0);
     expect(p.classOf(5, 60, 5)).toBe(CLASS_PERMANENT);
     // A null sample is missing too, and leaves no entry.
     const q = createPermanence(fakeWorld().pool(5, 60, 5).sample(0, 0, null).inputs);
     expect(q.classOf(5, 60, 5)).toBe(CLASS_MISSING);
-    expect(q.stats).toEqual({ columns: 0, samplesBuilt: 0, classified: 0 });
+    expect(q.stats).toEqual({ ...NO_SEARCH, columns: 0, samplesBuilt: 0, classified: 0 });
   });
 
   test('the cache answers without reading the inputs', () => {
@@ -167,7 +182,7 @@ describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
     // Another voxel of the column reads the protos but keeps the column's sample.
     expect(p.classOf(6, 60, 5)).toBe(CLASS_PERMANENT);
     expect(w.calls.sample).toBe(1);
-    expect(p.stats).toEqual({ columns: 1, samplesBuilt: 1, classified: 2 });
+    expect(p.stats).toEqual({ ...NO_SEARCH, columns: 1, samplesBuilt: 1, classified: 2 });
     // A finite class is cached as well.
     const lake = fakeWorld().sample(0, 0, handSample(0, 0, 1, 70)).pool(5, 60, 5);
     const q = createPermanence(lake.inputs);
@@ -188,7 +203,7 @@ describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
     expect(p.classOf(21, 60, 5)).toBe(CLASS_PERMANENT);
     expect(w.calls.sample, 'dropAll: both samples are built again').toBe(5);
     expect(w.calls.proto - before).toBe(18);
-    expect(p.stats).toEqual({ columns: 2, samplesBuilt: 5, classified: 6 });
+    expect(p.stats).toEqual({ ...NO_SEARCH, columns: 2, samplesBuilt: 5, classified: 6 });
   });
 
   test('createSimSampler builds the column\'s sample', () => {
@@ -205,4 +220,151 @@ describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
   });
 
   test.todo('a voxel that is not proto water is classified by rule 2 (Task 12)');
+});
+
+/**
+ * The connection search (SP7c spec §2.3, Point 2 (b)). Column C = (0, 0); its window W is x, z ∈ [−16, 32), y −64 … 319.
+ * Samples default to the sea's (`lakeMask` 0), so untagged water is open water unless a test gives it a lake's corner.
+ */
+describe('the connection search (SP7c spec §2.3, Point 2 (b))', () => {
+  test('a cave joined to the sea inside C\'s window is permanent', () => {
+    // A tagged tube x 4 … 20 (into column (1, 0)), its end a 6-neighbour of untagged sea water at x 21 … 24, inside W.
+    const w = fakeWorld().row(4, 20, 40, 8, true);
+    for (let y = 39; y <= 41; y++) for (let z = 7; z <= 9; z++) w.row(21, 24, y, z, false);
+    const p = createPermanence(w.inputs);
+    expect(p.classOf(4, 40, 8)).toBe(CLASS_PERMANENT);
+    expect(p.classOf(15, 40, 8)).toBe(CLASS_PERMANENT);
+    expect(p.stats).toMatchObject({ searches: 1, components: 1, componentsAtBound: 0, searchVisits: 17, searchVisitsMax: 17 });
+    // Only C's voxels (x 4 … 15) take C's result; the sea is never visited.
+    expect(p.stats.classified).toBe(12);
+    expect(w.calls, 'the 3 × 3\'s protos and samples, never the generated value').toEqual({ proto: 9, generated: 0, sample: 9 });
+  });
+
+  test('an unjoined cave is finite', () => {
+    const p = createPermanence(fakeWorld().row(4, 10, 40, 8, true).inputs);
+    expect(p.classOf(4, 40, 8)).toBe(CLASS_FINITE);
+    expect(p.classOf(10, 40, 8)).toBe(CLASS_FINITE);
+    expect(p.stats).toMatchObject({ searches: 1, components: 1, componentsAtBound: 0, searchVisits: 7, classified: 7 });
+  });
+
+  test('the sea is a target, never a path', () => {
+    // Two pockets joined only through sea voxels: A x 2 … 4, the sea x 5 … 6, B x 7 … 9. Each joins the sea it touches,
+    // but the search never walks through the sea: two components, the sea's voxels neither visited nor marked by it.
+    const w = fakeWorld().row(2, 4, 40, 8, true).row(5, 6, 40, 8, false).row(7, 9, 40, 8, true);
+    // A third pocket (x 5 … 6, y 41, z 9) whose only links to A, B and the sea are diagonal: no 6-neighbour, finite.
+    w.row(5, 6, 41, 9, true);
+    const p = createPermanence(w.inputs);
+    expect(p.classOf(2, 40, 8), 'A').toBe(CLASS_PERMANENT);
+    expect(p.classOf(9, 40, 8), 'B').toBe(CLASS_PERMANENT);
+    expect(p.classOf(5, 41, 9), 'the pocket not beside the sea').toBe(CLASS_FINITE);
+    expect(p.stats).toMatchObject({ searches: 1, components: 3, componentsAtBound: 0, searchVisits: 8, classified: 8 });
+    // The sea voxel is classified by rule 1 at its own first classOf, never by the search.
+    expect(p.classOf(5, 40, 8)).toBe(CLASS_PERMANENT);
+    expect(p.stats.classified).toBe(9);
+  });
+
+  test('a lake is neither path nor target', () => {
+    // Column (1, 0)'s corners at i = 0 (x 16 … 18) are a lake's, the rest the sea's. At y 40, z 8: A tagged x 12 … 15
+    // (in C), the lake x 16 … 17, B tagged x 18 … 19, the sea x 20 … 22. A touches only the lake: finite.
+    const s = handSample(1, 0, 0, 63);
+    for (let j = 0; j <= 4; j++) {
+      s.f.lakeMask[latticeIndex(0, j)] = 1;
+      s.f.surfaceWaterLevel[latticeIndex(0, j)] = 70;
+      s.f.lakeLevel[latticeIndex(0, j)] = 70;
+    }
+    const w = fakeWorld().sample(1, 0, s).row(12, 15, 40, 8, true).row(16, 17, 40, 8, false).row(18, 19, 40, 8, true)
+      .row(20, 22, 40, 8, false);
+    const p = createPermanence(w.inputs);
+    expect(p.classOf(16, 40, 8), 'the lake').toBe(CLASS_FINITE);
+    expect(p.classOf(12, 40, 8), 'A, joined to the sea only through the lake').toBe(CLASS_FINITE);
+    expect(p.classOf(18, 40, 8), 'B, by column (1, 0)\'s own search').toBe(CLASS_PERMANENT);
+    expect(p.stats).toMatchObject({ searches: 2, components: 2, componentsAtBound: 0 });
+  });
+
+  test('flowing water is not a path', () => {
+    // At z 8: A tagged x 10 … 12, flowing (non-proto) water at x 13, B tagged x 14 … 15 beside the sea at x 16 … 17.
+    // At z 4 the same with lava in the link's place.
+    const w = fakeWorld().row(10, 12, 40, 8, true).flow(13, 40, 8, packFluid(FLUID_WATER, 1)).row(14, 15, 40, 8, true)
+      .row(16, 17, 40, 8, false);
+    w.row(10, 12, 40, 4, true).set(13, 40, 4, AIR, LAVA_SOURCE).row(14, 15, 40, 4, true).row(16, 17, 40, 4, false);
+    const p = createPermanence(w.inputs);
+    expect(p.classOf(10, 40, 8), 'A, behind the flow').toBe(CLASS_FINITE);
+    expect(p.classOf(14, 40, 8), 'B').toBe(CLASS_PERMANENT);
+    expect(p.classOf(10, 40, 4), 'behind lava').toBe(CLASS_FINITE);
+    expect(p.classOf(14, 40, 4)).toBe(CLASS_PERMANENT);
+    expect(p.stats).toMatchObject({ searches: 1, components: 4, searchVisits: 10 });
+    expect(w.calls.generated, 'the search reads the protos only').toBe(0);
+  });
+
+  test('a bound hit is finite and counted', () => {
+    // A tagged tube x 4 … 31 reaches W's east ring (x 31); the sea beyond it at x 32 … 34 lies outside W.
+    const w = fakeWorld().row(4, 31, 40, 8, true).row(32, 34, 40, 8, false);
+    const p = createPermanence(w.inputs);
+    expect(p.classOf(4, 40, 8)).toBe(CLASS_FINITE);
+    expect(p.stats).toMatchObject({ searches: 1, components: 1, componentsAtBound: 1, searchVisits: 28, classified: 12 });
+    expect(w.calls.proto, 'nothing outside W is read').toBe(9);
+    // Column (1, 0)'s own window (x 0 … 47) reaches the sea: the same body is permanent there (D4).
+    expect(p.classOf(20, 40, 8)).toBe(CLASS_PERMANENT);
+    expect(p.stats).toMatchObject({ searches: 2, components: 2, componentsAtBound: 1 });
+  });
+
+  test('each voxel is visited at most once per search', () => {
+    // A 12 × 6 × 12 tagged block in C, a tube x 14 … 20 joining a 5 × 5 × 5 block in column (1, 0), a separate blob in
+    // C, and a tagged run in column (−1, 0) that no seed of C reaches.
+    const w = fakeWorld();
+    const block = (xa: number, xb: number, ya: number, yb: number, za: number, zb: number) => {
+      for (let y = ya; y <= yb; y++) for (let z = za; z <= zb; z++) w.row(xa, xb, y, z, true);
+    };
+    block(2, 13, 30, 35, 2, 13);
+    w.row(14, 20, 32, 7, true);
+    block(21, 25, 30, 34, 5, 9);
+    block(3, 5, 50, 51, 3, 5);
+    w.row(-10, -8, 30, 2, true);
+    const taggedInW = 864 + 7 + 125 + 18 + 3;
+    const p = createPermanence(w.inputs);
+    let n = 0;
+    for (let y = 30; y <= 35; y++) for (let z = 2; z <= 13; z++) for (let x = 2; x <= 13; x++) n += p.classOf(x, y, z) === CLASS_FINITE ? 1 : 0;
+    expect(n).toBe(864);
+    expect(p.classOf(15, 32, 7)).toBe(CLASS_FINITE);
+    expect(p.classOf(4, 51, 4)).toBe(CLASS_FINITE);
+    expect(p.stats.searchVisits).toBeLessThanOrEqual(taggedInW);
+    expect(p.stats).toMatchObject({
+      searches: 1, components: 2, componentsAtBound: 0, searchVisits: taggedInW - 3, searchVisitsMax: taggedInW - 3,
+      classified: 864 + 2 + 18,
+    });
+  });
+
+  test('a missing window proto', () => {
+    const w = fakeWorld().row(4, 10, 40, 8, true);
+    const p = createPermanence(w.inputs);
+    w.dropProto(1, 1);
+    expect(p.classOf(4, 40, 8)).toBe(CLASS_MISSING);
+    expect(p.stats).toMatchObject({ searches: 0, classified: 0 });
+    w.restoreProto(1, 1);
+    expect(p.classOf(4, 40, 8)).toBe(CLASS_FINITE);
+    expect(p.stats).toMatchObject({ searches: 1, classified: 7 });
+    // A missing sample of the 3 × 3 is missing too: no search, nothing of C marked; once back, the class.
+    const v = fakeWorld().row(4, 10, 40, 8, true).sample(-1, 1, null);
+    const q = createPermanence(v.inputs);
+    expect(q.classOf(4, 40, 8)).toBe(CLASS_MISSING);
+    expect(q.stats).toMatchObject({ searches: 0, classified: 0 });
+    v.sample(-1, 1, handSample(-1, 1, 0, 63));
+    expect(q.classOf(4, 40, 8)).toBe(CLASS_FINITE);
+    expect(q.stats).toMatchObject({ searches: 1, classified: 7 });
+  });
+
+  test('onSearch brackets each search with its visit count', () => {
+    const events: Array<[string, number]> = [];
+    const w = fakeWorld().row(4, 10, 40, 8, true).pool(4, 60, 8).row(50, 54, 40, 8, true);
+    const p = createPermanence(w.inputs, { onSearch: (phase, visits) => { events.push([phase, visits]); } });
+    expect(p.classOf(4, 60, 8), 'untagged water: no search').toBe(CLASS_PERMANENT);
+    expect(events).toEqual([]);
+    expect(p.classOf(4, 40, 8)).toBe(CLASS_FINITE);
+    expect(events).toEqual([['start', 0], ['end', 7]]);
+    expect(p.classOf(10, 40, 8), 'cached: no second search').toBe(CLASS_FINITE);
+    expect(events).toHaveLength(2);
+    expect(p.classOf(50, 40, 8)).toBe(CLASS_FINITE);
+    expect(events).toEqual([['start', 0], ['end', 7], ['start', 0], ['end', 5]]);
+    expect(p.stats).toMatchObject({ searches: 2, searchVisits: 12, searchVisitsMax: 7, components: 2 });
+  });
 });
