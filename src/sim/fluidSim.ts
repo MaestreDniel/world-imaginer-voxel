@@ -8,8 +8,9 @@
  * - **The tick's derivation** (§3.3): `beginTick(start)` binds §3.1's reader to the tick's start view (§4.3) and forgets
  *   the column derived last. A popped voxel p of column C, when C is not the column derived last in this tick (one
  *   column's pops are contiguous in the engine's key order), derives C's permanent water once (`permanentFlow.ts`):
- *   the window C's 3 × 3, the box C; the seeds the proto water sources of the window (a per-column list, cached until
- *   `dropColumn`) within the cap 12 of C that still stand at the start, classify permanent there and feed out
+ *   the window C's 3 × 3, the box C with a one-voxel rim (so every 6-neighbour of C's voxels has a result); the seeds
+ *   the proto water sources of the window (a per-column list, cached until `dropColumn`) within the cap 12 of the box
+ *   that still stand at the start, classify permanent there and feed out
  *   (`feedsOut`); `passes` = start water that is permanent or still holds its generated fluid byte (bit 7 masked: the
  *   derivation passes through all untouched generated water, Spec correction 9); `permanent` = start water classified
  *   permanent; `lava` = start lava.
@@ -18,7 +19,11 @@
  *   standing proto source keeps its byte (§3.2: it never changes its own volume, pushed or not); any other takes its
  *   lowest derived pair (bit 6 as the settle sets it) or, with none, recedes to `state << 8` (§3.3 steps 1-2).
  *   Finite water: unchanged here (§3.4-§3.5, Tasks 14-17). `CLASS_MISSING`: nothing, counted in `missing`. A change
- *   writes, schedules p and its 6 neighbours (−x, +x, −y, +y, −z, +z) and answers true (§3.3 step 4).
+ *   writes, schedules p and its 6 neighbours (−x, +x, −y, +y, −z, +z) and answers true (§3.3 step 4). Unchanged, p
+ *   schedules each 6-neighbour whose own step would change it (`probe`: a dry voxel with a pull, permanent water whose
+ *   pair or recede differs), since a change can move the derivation away from the voxels it changed: a block across a
+ *   fall leaves the voxel above it falling but gives its sides a pull, and a hole dug beside a flow leaves the voxel
+ *   above it as it was but takes the pairs of the flow beyond (the Task 13 review's correction to §3.3 step 4).
  * - **Recede and return** (§3.3): a block across a fall leaves the voxel under it without a pair, so it recedes, and
  *   its change schedules the next: one block per water step. Broken, the voxel under it takes its pull and the fall
  *   advances one block per step, to the settle's least fixed point for the standing sources (unique whatever the
@@ -188,8 +193,10 @@ class Step implements Stepper {
           const x = list[i]!;
           const y = list[i + 1]!;
           const z = list[i + 2]!;
-          const gx = x < bx0 ? bx0 - x : x > bx0 + 15 ? x - bx0 - 15 : 0;
-          const gz = z < bz0 ? bz0 - z : z > bz0 + 15 ? z - bz0 - 15 : 0;
+          // The cap from the box (C and its rim), as `permanentFlow.derive`'s own seed skip: a cheap test before the
+          // costlier `feedsOut` and class reads.
+          const gx = x < bx0 - 1 ? bx0 - 1 - x : x > bx0 + 16 ? x - bx0 - 16 : 0;
+          const gz = z < bz0 - 1 ? bz0 - 1 - z : z > bz0 + 16 ? z - bz0 - 16 : 0;
           if (gx + gz > CAP) continue;
           if (TYPE_OF(r.protoFluid(x, y, z)) !== WATER || !FEEDS_OUT(r, x, y, z) || this.startClass(x, y, z) !== C_PERMANENT) continue;
           if (3 * n + 3 > this.seeds.length) { const s2 = new Int32Array(this.seeds.length * 2); s2.set(this.seeds); this.seeds = s2; }
@@ -204,43 +211,64 @@ class Step implements Stepper {
     this.win[1] = bz0 - 16;
     this.win[2] = bx0 + 32;
     this.win[3] = bz0 + 32;
-    this.box[0] = bx0;
-    this.box[1] = bz0;
-    this.box[2] = bx0 + 16;
-    this.box[3] = bz0 + 16;
+    this.box[0] = bx0 - 1;
+    this.box[1] = bz0 - 1;
+    this.box[2] = bx0 + 17;
+    this.box[3] = bz0 + 17;
     this.flow.derive(this.pw, this.win, this.box, this.seeds, n);
+  }
+
+  /**
+   * The value voxel (x, y, z), holding v (≥ 0, not lava), takes now by the permanent rules over the derivation of the
+   * column derived last, whose box holds (x, z): v when none applies (finite water: Tasks 14-17); −1 for
+   * `CLASS_MISSING`.
+   */
+  nextOf(x: number, y: number, z: number, v: number): number {
+    const state = v >> 8;
+    if (TYPE_OF(v & 0xFF) !== WATER) {
+      if (!PASSABLE(state, MODES) || this.flow.pullCode(x, y, z) >= VALUE_DRY) return v;
+      return (state << 8) | this.flow.pullByte(x, y, z);
+    }
+    const c = voxelClass(v, this.w.generated(x, y, z), this.classOf, x, y, z);
+    if (c === C_MISSING) return -1;
+    if (c !== C_PERMANENT) return v; // finite water: Tasks 14-17
+    // A standing permanent proto source keeps its byte (§3.2), whether the derivation pushed it or not.
+    if (TYPE_OF(STANDING(this.w, v, x, y, z)) === WATER) return v;
+    const b = this.flow.derivedByte(x, y, z);
+    return b < 0 ? state << 8 : (state << 8) | b;
+  }
+
+  /** Schedules (x, y, z), a neighbour of a stepped voxel (so inside the box's rim), when `nextOf` would change it. */
+  probe(x: number, y: number, z: number, schedule: (x: number, y: number, z: number) => void): void {
+    if (y < Y_MIN || y >= Y_END) return;
+    const v = this.w.value(x, y, z);
+    if (v < 0 || TYPE_OF(v & 0xFF) === LAVA) return;
+    const next = this.nextOf(x, y, z, v);
+    if (next >= 0 && next !== v) schedule(x, y, z);
   }
 
   step(x: number, y: number, z: number, schedule: (x: number, y: number, z: number) => void): boolean {
     const w = this.w;
     const v = w.value(x, y, z);
-    if (v < 0) return false;
-    const fluid = v & 0xFF;
-    const type = TYPE_OF(fluid);
-    if (type === LAVA) return false;
+    if (v < 0 || TYPE_OF(v & 0xFF) === LAVA) return false;
     const key = KEY(x >> 4, z >> 4);
     if (key !== this.derivedKey) {
       this.derive(x >> 4, z >> 4);
       this.derivedKey = key;
     }
-    const state = v >> 8;
-    let next: number;
-    if (type !== WATER) {
-      if (!PASSABLE(state, MODES) || this.flow.pullCode(x, y, z) >= VALUE_DRY) return false;
-      next = (state << 8) | this.flow.pullByte(x, y, z);
-    } else {
-      const c = voxelClass(v, w.generated(x, y, z), this.classOf, x, y, z);
-      if (c === C_MISSING) {
-        this.missing++;
-        return false;
-      }
-      if (c !== C_PERMANENT) return false; // finite water: Tasks 14-17
-      // A standing permanent proto source keeps its byte (§3.2), whether the derivation pushed it or not.
-      if (TYPE_OF(STANDING(w, v, x, y, z)) === WATER) return false;
-      const b = this.flow.derivedByte(x, y, z);
-      next = b < 0 ? state << 8 : (state << 8) | b;
+    const next = this.nextOf(x, y, z, v);
+    if (next < 0) this.missing++;
+    if (next < 0 || next === v) {
+      // Unchanged: a neighbour whose own value the derivation changed (its pull, pair or recede) is scheduled all the
+      // same (§3.3 step 4), so a change reaches voxels whose derivation it moved beyond its own 6 neighbours.
+      this.probe(x - 1, y, z, schedule);
+      this.probe(x + 1, y, z, schedule);
+      this.probe(x, y - 1, z, schedule);
+      this.probe(x, y + 1, z, schedule);
+      this.probe(x, y, z - 1, schedule);
+      this.probe(x, y, z + 1, schedule);
+      return false;
     }
-    if (next === v) return false;
     w.write(x, y, z, next);
     schedule(x, y, z);
     schedule(x - 1, y, z);
