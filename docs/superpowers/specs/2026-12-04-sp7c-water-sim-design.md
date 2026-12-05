@@ -1,7 +1,7 @@
 # SP7c — The water moves when you touch it (Design)
 
 Date: 2026-12-04
-Status: **Draft after four spec reviews (builder, obligations, technical, user fidelity), revised 2026-12-05; the three questions answered by the user on 2026-12-05 ("1a, 2b, 3a") and applied; approvals I-IV given on 2026-12-05 ("Sí, apruébalas las cuatro"); awaiting the user's approval of the written spec** (below, "Points the user decided"). Size: **L+** (about 50 plan tasks, realistic ceiling 57; §18). Branch `sp7c/water-sim`, from `main` 393fbdd ("docs: SP7b complete").
+Status: **Approved by the user on 2026-12-05 ("Aprobado, escribe el plan con los carriles")**, after four spec reviews (builder, obligations, technical, user fidelity), revised 2026-12-05; the three questions answered by the user on 2026-12-05 ("1a, 2b, 3a") and applied; approvals I-IV given on 2026-12-05 ("Sí, apruébalas las cuatro") (below, "Points the user decided"). Size: **L+** (about 50 plan tasks, realistic ceiling 57; §18). Branch `sp7c/water-sim`, from `main` 393fbdd ("docs: SP7b complete").
 
 This spec turns the user's SP7c decisions (`.superpowers/sp7c/decisions.md`, 2026-12-04, binding) and the decisions SP7b recorded for SP7c (the SP7b spec's "What was agreed" item 7, S7b:205; the brief, `.superpowers/sp7b/design-brief.md:43-55`) into rules, values and tests. Items quoted as the user's words or choices are agreed. Every other decision is marked **controller's call** with its reason, or was put to the user in "Points the user decided" (three answered, four approvals pending). The user's decisions in force here:
 - **The split** ("La A, en dos partes", 2026-12-04): SP7c is the water core. A new **SP7e** takes lava and its reactions, the selection tool's fluid ticks, the ghost drawing fluids, a pasted generated waterfall flowing, the current's push and the "lagos como Minecraft" option (to the backlog if SP7e grows). SP7d keeps its name.
@@ -982,6 +982,18 @@ The plan splits the work into three lanes, SP7a's pattern (its M and L lanes bes
 
 Every dispatch prompt forbids killing or touching processes the agent did not start.
 
+## Exit evidence
+
+(Filled during and at the exit, each lane inside its own subsection: the CI lane's cold runs and job tables; the main lane's records; the metrics lane's measurements.)
+
+### CI at the start (Tasks 2-4)
+
+### Main lane (Tasks 5-35)
+
+### Measurements (Tasks 36-46)
+
 ## Threshold log
 
 Added by the first commit (§15.1), in SP7a's format: one line per change, naming TIGHTEN or LOOSEN and its approval.
+
+- 2026-12-05 — SP7c Task 1: startedSps gains 'SP7c' (spec §15.1); F1 convergeTicks, tickLogDiffs, F2 updatesOverCap, diffBytesPerVoxel, remeshHz, tickP95Ms, F3 idleTicks, idleDiffEntries, idleUnsettledChanged, ticksOutsideFront activeFrom 'SP7c' → 'SP7e' (LOOSEN, parked: approval III, "Sí, apruébalas las cuatro"; each returns to 'SP7c' with its metric); F1 volumeDrift max 0, returnMismatch max 0, restTicks max 20000 added at 'SP7e' (TIGHTEN; plan: parked until F1's metric lands, approval I's stricter checks).

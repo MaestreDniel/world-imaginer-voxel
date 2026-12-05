@@ -15,10 +15,10 @@ describe('started sub-projects', () => {
     expect(CURRENT_SP).toBe(currentSpOf(STARTED_SPS));
   });
 
-  test('SP7b has started and is the current SP (SP7b spec §15.1)', () => {
-    expect(STARTED_SPS).toEqual(['SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP3c', 'SP3d', 'SP3e', 'SP4a', 'SP4b', 'SP4c', 'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a', 'SP7b']);
-    expect(CURRENT_SP).toBe('SP7b');
-    expect(currentSpOf(STARTED_SPS)).toBe('SP7b');
+  test('SP7c has started and is the current SP (SP7c spec §15.1)', () => {
+    expect(STARTED_SPS).toEqual(['SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP3c', 'SP3d', 'SP3e', 'SP4a', 'SP4b', 'SP4c', 'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c']);
+    expect(CURRENT_SP).toBe('SP7c');
+    expect(currentSpOf(STARTED_SPS)).toBe('SP7c');
   });
 
   test('currentSpOf stops at the first unstarted SP (SP4a alongside SP3c, SP3d and SP3e)', () => {
@@ -31,14 +31,16 @@ describe('started sub-projects', () => {
     expect(currentSpOf([...upTo3b, 'SP4a', 'SP3c', 'SP3d', 'SP3e'])).toBe('SP4a');
   });
 
-  test('SP_DEPS covers all 28 sub-projects and SP_ORDER follows it', () => {
+  test('SP_DEPS covers all 29 sub-projects and SP_ORDER follows it', () => {
     expect(SP_ORDER).toEqual([
       'SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP3c', 'SP3d', 'SP3e', 'SP4a', 'SP4b', 'SP4c', 'SP5a', 'SP5b', 'SP5c',
-      'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP8a', 'SP8b', 'SP8c', 'SP9', 'SP10', 'SP11', 'SP12',
+      'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7e', 'SP8a', 'SP8b', 'SP8c', 'SP9', 'SP10', 'SP11', 'SP12',
     ]);
-    // SP7b was split into SP7b, SP7c and SP7d, in that order, before SP8a (SP7b spec §15.1).
+    // SP7b was split into SP7b, SP7c and SP7d, in that order (SP7b spec §15.1); SP7c into SP7c and SP7e, SP7e after SP7d
+    // (SP7c spec §15.1).
     expect(SP_ORDER.indexOf('SP7c')).toBe(SP_ORDER.indexOf('SP7b') + 1);
-    expect(SP_ORDER.indexOf('SP7d') + 1).toBe(SP_ORDER.indexOf('SP8a'));
+    expect(SP_ORDER.indexOf('SP7e')).toBe(SP_ORDER.indexOf('SP7d') + 1);
+    expect(SP_ORDER.indexOf('SP7e') + 1).toBe(SP_ORDER.indexOf('SP8a'));
     for (const sp of SP_ORDER) for (const dep of SP_DEPS[sp]) expect(spIndex(dep)).toBeLessThan(spIndex(sp));
     expect(SP_ORDER).toEqual([...SUB_PROJECTS]);
     expect([SP_DEPS.SP2a, SP_DEPS.SP2b]).toEqual([['SP1'], ['SP2a']]);
@@ -48,8 +50,8 @@ describe('started sub-projects', () => {
     ]).toEqual([
       ['SP2b'], ['SP3a'], ['SP3b'], ['SP3c'], ['SP3d'], ['SP3b'], ['SP4a'], ['SP4b'], ['SP4b', 'SP4c'], ['SP5a'], ['SP5b'], ['SP3c', 'SP5c'],
     ]);
-    expect([SP_DEPS.SP6a, SP_DEPS.SP6b, SP_DEPS.SP7a, SP_DEPS.SP7b, SP_DEPS.SP7c, SP_DEPS.SP7d]).toEqual([
-      ['SP3c', 'SP5c'], ['SP6a'], ['SP6b', 'SP5a'], ['SP7a'], ['SP7b', 'SP5c'], ['SP7c'],
+    expect([SP_DEPS.SP6a, SP_DEPS.SP6b, SP_DEPS.SP7a, SP_DEPS.SP7b, SP_DEPS.SP7c, SP_DEPS.SP7d, SP_DEPS.SP7e]).toEqual([
+      ['SP3c', 'SP5c'], ['SP6a'], ['SP6b', 'SP5a'], ['SP7a'], ['SP7b'], ['SP7c'], ['SP7c', 'SP5c'],
     ]);
     // SP8b keeps SP7a and SP8a (the controller's call (i)): the critical path is not lengthened (SP7b spec §16 item 20).
     expect(SP_DEPS.SP8b).toEqual(['SP7a', 'SP8a']);
@@ -91,7 +93,7 @@ describe('started sub-projects', () => {
     expect(validateStarted([...upTo3b, 'SP4a', 'SP4b', 'SP4c', ...sp5, 'SP3c', 'SP6a'])).toEqual([]);
   });
 
-  test('SP7a needs SP6b; SP7b needs SP7a; SP7c needs SP7b and SP5c; SP7d needs SP7c', () => {
+  test('SP7a needs SP6b; SP7b needs SP7a; SP7c needs SP7b; SP7d needs SP7c; SP7e needs SP7c and SP5c', () => {
     const upTo5c = ['SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP3c', 'SP3d', 'SP3e', 'SP4a', 'SP4b', 'SP4c', 'SP5a', 'SP5b', 'SP5c'];
     const upTo6b = [...upTo5c, 'SP6a', 'SP6b'];
     const upTo7a = [...upTo6b, 'SP7a'];
@@ -102,5 +104,8 @@ describe('started sub-projects', () => {
     expect(validateStarted([...upTo7a, 'SP7c'])).toEqual(['SP7c started before its dependency SP7b']);
     expect(validateStarted([...upTo7a, 'SP7b', 'SP7d'])).toEqual(['SP7d started before its dependency SP7c']);
     expect(validateStarted([...upTo7a, 'SP7b', 'SP7c', 'SP7d'])).toEqual([]);
+    expect(validateStarted([...upTo7a, 'SP7b', 'SP7e'])).toEqual(['SP7e started before its dependency SP7c']);
+    expect(validateStarted([...upTo7a, 'SP7b', 'SP7c', 'SP7e'])).toEqual([]);
+    expect(validateStarted([...upTo7a, 'SP7b', 'SP7c', 'SP7e', 'SP7d'])).toEqual([]);
   });
 });

@@ -336,6 +336,20 @@
  * gains the CI reduction SP7b owes (the user's ruling R46: cold 6:36 / 6:00 accepted as met at the line), checked
  * against the SP7b spec's "CI at the exit (Task 38)" and §17; the Exit names §19's production check; SP8a's line
  * reads "must follow" (rulings R45).
+ * SP7c (its spec §15.1, §16): §16's amendments land in the commit that makes each true, pinned in the new 'master spec
+ * amendments (SP7c §16)' describe, each test title naming its "SP7c spec §16 item n". A pin of an earlier describe that
+ * reads text SP7c rewords is rewritten in place, not moved (the SP7b describe keeps one test per SP7b item). The first
+ * commit (Task 1) splits SP7c into SP7c (the water moves when you touch it) and SP7e (lava and the tools meet the water)
+ * and lands items 1-6, 13 and 22: the split paragraph after SP7b's; SP7c's entry rewritten (its spec, the contents, the
+ * extended deliverable, the received lines holding the clauses §20 lands in SP7c, the Exit, §18's Cut line, no MVP line);
+ * SP7e's entry after SP7d's (SP5c's "Received from SP5c" line moved verbatim, the clauses §20 hands to SP7e, the Cut
+ * line and the MVP line); SP7d's reset note; §2.5's union; the parallelism line and the visible value, the critical path
+ * unchanged; the renames to SP7e (§3.14's and A2's reactions, risk 15, the Default receivers, SP12's line, the unit-test
+ * list's fluid rules). Each clause of M:2013-2014 goes to SP7c's line, SP7e's or both by the plan's clause rule
+ * (`M2013_CLAUSES`, `M2014_CLAUSES`, transcribed at f0806aa2). Every `spEntry('SP7d', 'SP8a')` became
+ * `spEntry('SP7d', 'SP7e')` or `spEntry('SP7e', 'SP8a')`; the SP7a describe's received-lines union reads four entries;
+ * F1-F3's ten parts are parked at 'SP7e' (approval III) and F1's three new parts added parked, so the pins that read
+ * their `activeFrom` accept 'SP7c' or 'SP7e'. `SP7C_MODULES` arrives with the first SP7c module (Task 7).
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -1447,8 +1461,8 @@ describe('master spec amendments (SP5a §9)', () => {
 
   test('SP7 hands swimming and the buckets to SP5a; SP10 and SP8b receive from SP5a', () => {
     // SP7's entry is SP7a's and SP7b's since the SP7a split (SP7a spec §15.1); SP7b's is SP7b's, SP7c's and SP7d's since
-    // the SP7b split (SP7b spec §15.1).
-    for (const sp7 of [spEntry('SP7a', 'SP7b'), spEntry('SP7b', 'SP7c'), spEntry('SP7c', 'SP7d'), spEntry('SP7d', 'SP8a')]) {
+    // the SP7b split (SP7b spec §15.1); SP7c's is SP7c's and SP7e's since the SP7c split (the SP7c spec §15.1).
+    for (const sp7 of [spEntry('SP7a', 'SP7b'), spEntry('SP7b', 'SP7c'), spEntry('SP7c', 'SP7d'), spEntry('SP7d', 'SP7e'), spEntry('SP7e', 'SP8a')]) {
       expect(sp7).not.toContain('swimming');
       expect(sp7).not.toContain('the empty bucket');
     }
@@ -2072,9 +2086,10 @@ describe('master spec amendments (SP5c §13)', () => {
     expect(receivers).toContain('SP5c replaced-block overlay → SP10 (delivered in SP5c, so nothing moved);');
     expect(receivers).not.toContain('(worded by the SP5c spec)');
     const received = (id: SubProjectId, next: SubProjectId): string | undefined =>
-      spEntry(id, next).split('\n').find((l) => l.startsWith('- Received from SP5c (its spec §14; amended by SP5c):'));
+      spEntry(id, next).split('\n').find((l) => l.startsWith('- Received from SP5c (its spec §14; amended by SP5c)'));
     const handed: Array<[id: SubProjectId, next: SubProjectId, phrases: string[]]> = [
-      ['SP7c', 'SP7d', ['8k-updates-per-tick']],
+      // SP7c's line moved to SP7e's entry with the SP7c split (the SP7c spec §16 item 22).
+      ['SP7e', 'SP8a', ['8k-updates-per-tick']],
       ['SP8a', 'SP8b', ['rotateState']],
       ['SP8c', 'SP9', ['one break-or-place event']],
       ['SP10', 'SP11', ['SP5c\'s nine actions', 'Configurable Ctrl+Z / Ctrl+Y for blocks', 'The replaced-block overlay, SP5c\'s cut line, was delivered in SP5c, so nothing moved here (the SP5c spec §15).']],
@@ -2089,6 +2104,7 @@ describe('master spec amendments (SP5c §13)', () => {
     expect(spEntry('SP6b', 'SP7a')).not.toContain('Received from SP5c');
     expect(spEntry('SP7a', 'SP7b')).not.toContain('Received from SP5c');
     expect(spEntry('SP7b', 'SP7c')).not.toContain('Received from SP5c');
+    expect(spEntry('SP7c', 'SP7d')).not.toContain('Received from SP5c');
     expect(received('SP10', 'SP11')).not.toContain('if SP5c\'s cut line is taken');
   });
 
@@ -3453,9 +3469,9 @@ describe('master spec amendments (SP6b §15)', () => {
     const delivered = entries.split('; ').map((e) => `${e} (delivered in SP6b, so nothing moved)`).join('; ');
     const receivers = text.split('\n').find((l) => l.startsWith('**Cut lines.**'));
     expect(receivers, 'no `**Cut lines.**` paragraph in §10').toBeDefined();
-    // After SP6a's entries (the SP6a describe's pin), before SP7c's (SP7b's before the SP7b split); none of the four was
-    // cut (§17, the Cut line's pin).
-    expect(receivers).toContain(`SP6a cave finder → SP10 (delivered in SP6a, so nothing moved); ${delivered}; SP7c extra lava reactions → SP12;`);
+    // After SP6a's entries (the SP6a describe's pin), before SP7e's (SP7b's before the SP7b split, SP7c's before the SP7c
+    // split); none of the four was cut (§17, the Cut line's pin).
+    expect(receivers).toContain(`SP6a cave finder → SP10 (delivered in SP6a, so nothing moved); ${delivered}; SP7e extra lava reactions → SP12;`);
     expect(receivers!.split('SP6b ').length - 1, 'SP6b\'s entries in the receivers').toBe(4);
     // §15 item 4 quotes the four entries; §17 lists the four items with the same receivers, in order.
     const item4 = spec.split('\n').find((l) => l.startsWith('4. **§10 Default receivers**'));
@@ -3537,18 +3553,21 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(sp7a[6]!.startsWith('- **Exit:** as the SP7a spec §19 ('), 'the Exit').toBe(true);
     expect(sp7a[7]!.startsWith('- **Cut line:** vertex waves (→ SP11); then, in this order, '), 'the Cut line').toBe(true);
     expect(sp7a.slice(8).join('\n').trim(), 'nothing after the Cut line').toBe('');
-    // SP7a's SP7b entry: since the SP7b split (SP7b spec §15.1, §16 items 2-4), its lines are SP7c's, the sim's (the
-    // header, the Deliverable and SP7b's own lines are pinned in the SP7b describe).
+    // SP7a's SP7b entry: since the SP7b split (SP7b spec §15.1, §16 items 2-4), its lines are SP7c's, the sim's, and since
+    // the SP7c split (the SP7c spec §15.1, §16 items 2, 3 and 22) SP7c's and SP7e's (the headers, the contents and the
+    // received lines are pinned in the SP7c describe).
     const sp7c = spEntry('SP7c', 'SP7d').split('\n');
-    expect(sp7c[0], 'the SP7c header').toBe('**SP7c — The water moves when you touch it** (XL; SP7b, SP5c)');
-    expect(sp7c[1], 'the SP7c contents, SP7a\'s SP7b contents with the SP7b setting').toBe('- The runtime fluid sim (edit-triggered, 20 TPS, rules from `fluidRules.ts`, reactions obsidian, cobblestone and stone, caps, sim distance (the SP7b setting), diffs and the trailer\'s ticks); SP5c\'s paste, cut and move ticks and the 8k cap; the ghost drawing fluids; the bench\'s flood scenario; the current\'s push.');
-    expect(sp7c[2]).toBe('- **Deliverable:** "break a lake rim and watch it drain".');
-    expect(sp7c[3], 'SP7c\'s "Received from SP5c" line, moved from SP7\'s').toMatch(/^- Received from SP5c \(its spec §14; amended by SP5c\): .*8k-updates-per-tick/);
-    // Item 2 (Task 48) added the "Received from SP7a" line after it; the SP7b split redistributed it (its own test).
-    expect(sp7c[4]!.startsWith('- Received from SP7a (via the SP7b split): '), 'SP7c\'s "Received from SP7a" line').toBe(true);
-    expect(sp7c[6]).toBe('- **Exit:** F1, F2, F3; DT1 with the sim\'s diffs; P1 tick p95 ≤ 4 ms.');
-    expect(sp7c[7]).toBe('- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).');
-    expect(sp7c[8]).toBe('- **MVP line:** after SP7c the app is a complete explorer and editor with caves, entrances and real water.');
+    const sp7e = spEntry('SP7e', 'SP8a').split('\n');
+    expect(sp7c[0], 'the SP7c header').toBe('**SP7c — The water moves when you touch it** (L+; SP7b). Spec: `2026-12-04-sp7c-water-sim-design.md`.');
+    expect(sp7c[1], 'the SP7c contents, the SP7c spec §16 item 2').toBe('- At its start, the CI reduction (R46); the runtime water sim in the sim worker at 20 TPS on `fluidRules.ts` (approach A); permanent and finite water (the user\'s classes) with volume in eighths drawn with today\'s heights; lakes and closed flooded caves that drain; spring and sea flows that keep their reach, pull back when cut and return when uncut; the bucket\'s one full block; undo\'s water notice; the simulation distance bounding the sim; the trailer\'s ticks; the remesh throttle; the bench\'s flood scenario (L15); the HUD\'s sim line.');
+    expect(sp7c[2]!.startsWith('- **Deliverable:** "break a lake rim and watch it drain'), 'the SP7c deliverable').toBe(true);
+    // SP7's "Received from SP5c" line, SP7c's since the SP7b split, is SP7e's since the SP7c split.
+    expect(sp7e[3], 'SP7e\'s "Received from SP5c" line, moved from SP7\'s').toMatch(/^- Received from SP5c \(its spec §14; amended by SP5c\) \(moved from SP7c by the SP7c split\): .*8k-updates-per-tick/);
+    // Item 2 (Task 48) added the "Received from SP7a" line; the SP7b and SP7c splits redistributed it (its own test).
+    expect(sp7c[3]!.startsWith('- Received from SP7a (via the SP7b and SP7c splits): '), 'SP7c\'s "Received from SP7a" line').toBe(true);
+    expect(sp7c[5]!.startsWith('- **Exit:** F1, F2, F3; DT1 with the sim\'s diffs; P1 tick p95 ≤ 4 ms'), 'the SP7c Exit').toBe(true);
+    expect(sp7e[7]).toBe('- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).');
+    expect(sp7e[8]).toBe('- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.');
   });
 
   // The exit (Task 56 Step 0, before Task 54's CI runs, rulings P49): none of §18's four items was cut, so item 1's
@@ -3671,14 +3690,15 @@ describe('master spec amendments (SP7a §16)', () => {
     // Moved from the SP6a describe (MST:2023's pin).
     expect(line('Critical path: ')).toContain('SP5c → SP6a → SP6b → SP7a → SP8b → SP9');
     const parallel = line('In parallel: ');
-    // SP7b's, SP7c's and SP7d's since the SP7b split (SP7b spec §16 item 20).
-    expect(parallel).toContain('SP8a\'s texture parts after SP4a (alongside SP4b-SP7d;');
-    expect(parallel).toContain('SP7b, SP7c and SP7d after SP7a, in that order (alongside SP8a/SP8b; SP7d and SP8b both bump `GENERATOR_VERSION`, and whichever merges second records from the other\'s push); SP8c after SP7a (alongside SP8a/SP8b);');
-    expect(line('Visible value in every SP: ')).toContain('cave biomes in SP6b, water in SP7a, the water seen falling in SP7b, fluids that flow when edited in SP7c, the water fronts in SP7d.');
+    // SP7b's, SP7c's and SP7d's since the SP7b split (SP7b spec §16 item 20); SP7e's since the SP7c split (the SP7c spec §16
+    // item 6).
+    expect(parallel).toContain('SP8a\'s texture parts after SP4a (alongside SP4b-SP7e;');
+    expect(parallel).toContain('SP7b and SP7c after SP7a, in that order, then SP7d and SP7e after SP7c in either order (alongside SP8a/SP8b; SP7d and SP8b both bump `GENERATOR_VERSION`, and whichever merges second records from the other\'s push); SP8c after SP7a (alongside SP8a/SP8b);');
+    expect(line('Visible value in every SP: ')).toContain('cave biomes in SP6b, water in SP7a, the water seen falling in SP7b, lakes that drain and falls that pull back in SP7c, the water fronts in SP7d, lava and the tools meeting the water in SP7e.');
     const receivers = line('**Cut lines.**');
     expect(receivers).toContain('SP5c replaced-block overlay → SP10 (delivered in SP5c, so nothing moved); SP7a vertex waves → SP11;');
-    expect(receivers).toContain('SP7c extra lava reactions → SP12;');
-    expect(line('15. **Scope creep.**')).toContain('After SP7c the app is a complete explorer and editor with water.');
+    expect(receivers).toContain('SP7e extra lava reactions → SP12;');
+    expect(line('15. **Scope creep.**')).toContain('After SP7e the app is a complete explorer and editor with water.');
     // A bare SP7 is gone from §10's headers, paths and receivers and from §8's risk 15.
     for (const l of [line('Critical path: '), parallel, line('Visible value in every SP: '), receivers, line('15. **Scope creep.**')]) {
       expect(l, `a bare SP7 in ${l.slice(0, 40)}`).not.toMatch(/\bSP7\b/);
@@ -3686,7 +3706,7 @@ describe('master spec amendments (SP7a §16)', () => {
     // §2.5's union (MST:245's pin) with the two ids in SUB_PROJECTS' order.
     const union = [...line('type SubProjectId =').matchAll(/'(SP[^']*)'/g)].map((m) => m[1]);
     expect(union).toEqual([...SUB_PROJECTS]);
-    expect(union.slice(union.indexOf('SP6b'), union.indexOf('SP8a') + 1)).toEqual(['SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP8a']);
+    expect(union.slice(union.indexOf('SP6b'), union.indexOf('SP8a') + 1)).toEqual(['SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7e', 'SP8a']);
   });
 
   test('§2.3\'s column record at 232 ints with the generated-fluid mask and layer, aux B\'s seedSections; §2.5\'s ColumnWriter names replaceFluid, setGeneratedFluid and clearGeneratedFluid (SP7a spec §16 item 4)', () => {
@@ -3998,7 +4018,7 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(block).toContain('cap + search ≤ 16 blocks of it (12 + 4 for water, 14 + 2 for lava)');
     expect(block).toContain('the settled world is their least fixed point from the proto, whatever the processing order');
     expect(block).toContain('Every non-AIR state\'s `FLUID_MODE` is read from the table');
-    expect(block).toContain('merged per voxel with lava winning (a contact, kept `unsettled` for SP7c\'s reactions)');
+    expect(block).toContain('merged per voxel with lava winning (a contact, kept `unsettled` for SP7e\'s reactions)');
     expect(block).toContain('A water front enters abyss air as any other (no abyss stop; the SP7a spec\'s rulings R23).');
     expect(block).not.toContain('A water front never enters a voxel whose cave nibble is the abyss.');
     expect(block).not.toContain('**stops at 16**');
@@ -4053,7 +4073,7 @@ describe('master spec amendments (SP7a §16)', () => {
   test('§6.4\'s A2 row after the settle reference, at its bounds (SP7a spec §16 item 16)', () => {
     const a2 = text.split('\n').find((l) => l.startsWith('| A2 |'));
     expect(a2, 'no A2 row in §6.4').toBeDefined();
-    expect(a2).toBe('| A2 | fluid voxels unsupported below or sideways after settle, **counting unsettled** / unsettled share. SP7a: over the caves regions\' interiors after the global settle reference, per group: `unsupported`, the fluid voxels the settle\'s rules (`fluidRules.ts`\' `ruleOffers`) would change in one application (a level a feeder would lower, a missing fall, a spread into a passable voxel), counting unsettled ones, over all fluid voxels / `unsettled`, the unsettled share (bit 6 outside the water/lava contacts); recorded by origin (sky-open, aquifer, spring: `harness/refs.ts`\' `referenceSettleOrigins`) and per km², the contacts apart (`A2.contacts`, SP7c\'s reactions); both gated from SP7a\'s tuning on every tier (amended by SP7a) | ≤ 0.1% / ≤ 0.1% of fluid voxels |');
+    expect(a2).toBe('| A2 | fluid voxels unsupported below or sideways after settle, **counting unsettled** / unsettled share. SP7a: over the caves regions\' interiors after the global settle reference, per group: `unsupported`, the fluid voxels the settle\'s rules (`fluidRules.ts`\' `ruleOffers`) would change in one application (a level a feeder would lower, a missing fall, a spread into a passable voxel), counting unsettled ones, over all fluid voxels / `unsettled`, the unsettled share (bit 6 outside the water/lava contacts); recorded by origin (sky-open, aquifer, spring: `harness/refs.ts`\' `referenceSettleOrigins`) and per km², the contacts apart (`A2.contacts`, SP7e\'s reactions); both gated from SP7a\'s tuning on every tier (amended by SP7a) | ≤ 0.1% / ≤ 0.1% of fluid voxels |');
     // Cross-checked against THRESHOLDS: gated from the tuning (Task 31) on every tier.
     expect(THRESHOLDS.A2).toEqual({ unsupported: { max: 0.001, activeFrom: 'SP7a' }, unsettled: { max: 0.001, activeFrom: 'SP7a' } });
   });
@@ -4085,11 +4105,14 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(row('F1')).toBe(`| F1 | fluid rules: 1 source converges to a radius-7 diamond / tick log over 2 runs${SP7C}≤ 40 ticks / identical |`);
     expect(row('F2')).toBe(`| F2 | worst-case flood (ocean wall into a 100k-voxel cave net)${SP7C}updates ≤ cap per tick; diff ≤ 5 B per changed voxel; remesh ≤ 10 Hz per section; tick p95 ≤ 4 ms |`);
     expect(row('F3')).toBe(`| F3 | D18: region loaded with the sim running 2000 ticks and no edits → ticks executed / DiffStore entries / unsettled voxels changed; one edit adjacent to an unsettled front → ticks scheduled only within that front\'s connected fluid${SP7C}0 / 0 / 0; exact |`);
+    // Parked at 'SP7e' by SP7c's first commit (the SP7c spec §15.1, approval III), each back to 'SP7c' with its metric.
     const max = (id: 'F1' | 'F2' | 'F3'): Record<string, number | undefined> => Object.fromEntries(Object.entries(THRESHOLDS[id] ?? {}).map(([k, t]) => {
-      expect(t, `${id}.${k}`).toMatchObject({ activeFrom: 'SP7c' });
+      expect(['SP7c', 'SP7e'], `${id}.${k}`).toContain(t.activeFrom);
       return [k, t.max];
     }));
-    expect(max('F1')).toEqual({ convergeTicks: 40, tickLogDiffs: 0 });
+    // F1 gains `volumeDrift`, `returnMismatch` and `restTicks` (the SP7c spec's approval I; its own describe's pin).
+    const f1 = max('F1');
+    expect({ convergeTicks: f1.convergeTicks, tickLogDiffs: f1.tickLogDiffs }).toEqual({ convergeTicks: 40, tickLogDiffs: 0 });
     expect(max('F2')).toEqual({ updatesOverCap: 0, diffBytesPerVoxel: 5, remeshHz: 10, tickP95Ms: 4 });
     expect(max('F3')).toEqual({ idleTicks: 0, idleDiffEntries: 0, idleUnsettledChanged: 0, ticksOutsideFront: 0 });
   });
@@ -4221,16 +4244,18 @@ describe('master spec amendments (SP7a §16)', () => {
       }
     }
     // SP7b's line, redistributed by the SP7b split (SP7b spec §16 items 2-4): R5, coastFancy, the `riverMouth` link and the
-    // CI work item stay SP7b's, summarised; the sim's items are SP7c's and `C7.waterWall`'s SP7d's, each as SP7a wrote it.
-    // Each pair is [§17's phrase, which §17's SP7b bullet holds; its text in the union of the three received lines].
+    // CI work item stay SP7b's, summarised; the sim's items are SP7c's and `C7.waterWall`'s SP7d's, each as SP7a wrote it;
+    // the SP7c split moved the lava, tool and walk items to SP7e's line (the SP7c spec §16 items 2-3).
+    // Each pair is [§17's phrase, which §17's SP7b bullet holds; its text in the union of the four received lines].
     const sp7bBullet = s17.split('\n').find((l) => l.startsWith('- **SP7b:** ')) ?? '';
     expect(sp7bBullet, 'the SP7a spec §17 has no SP7b bullet').not.toBe('');
     const sp7bLines = [
       spEntry('SP7b', 'SP7c').split('\n').find((l) => l.startsWith('- Received from SP7a (its spec §17; amended by SP7a; redistributed by SP7b): ')),
-      spEntry('SP7c', 'SP7d').split('\n').find((l) => l.startsWith('- Received from SP7a (via the SP7b split): ')),
-      spEntry('SP7d', 'SP8a').split('\n').find((l) => l.startsWith('- Received from SP7a (via the SP7b split): ')),
+      spEntry('SP7c', 'SP7d').split('\n').find((l) => l.startsWith('- Received from SP7a (via the SP7b and SP7c splits): ')),
+      spEntry('SP7d', 'SP7e').split('\n').find((l) => l.startsWith('- Received from SP7a (via the SP7b split): ')),
+      spEntry('SP7e', 'SP8a').split('\n').find((l) => l.startsWith('- Received from SP7a (via the SP7b and SP7c splits): ')),
     ];
-    for (const [i, l] of sp7bLines.entries()) expect(l, `the ${['SP7b', 'SP7c', 'SP7d'][i]!} entry's "Received from SP7a" line`).toBeDefined();
+    for (const [i, l] of sp7bLines.entries()) expect(l, `the ${['SP7b', 'SP7c', 'SP7d', 'SP7e'][i]!} entry's "Received from SP7a" line`).toBeDefined();
     const union = sp7bLines.join('\n');
     const moved = (phrase: string): [string, string] => [phrase, phrase];
     const sp7bPhrases: Array<[s17: string, master: string]> = [
@@ -4242,7 +4267,7 @@ describe('master spec amendments (SP7a §16)', () => {
     ];
     for (const [phrase, master] of sp7bPhrases) {
       expect(sp7bBullet, 'the SP7a spec §17\'s SP7b bullet').toContain(phrase);
-      expect(union, 'the SP7b, SP7c and SP7d "Received from SP7a" lines').toContain(master);
+      expect(union, 'the SP7b, SP7c, SP7d and SP7e "Received from SP7a" lines').toContain(master);
     }
     // The user's check on production (Task 58): the verdict, verbatim, in the Exit evidence; its hand-offs in §17 and in
     // the receivers' lines (SP7b: the shore water at a coast, wallFront5's early stop, a larger flooded-cave example, a
@@ -4262,7 +4287,7 @@ describe('master spec amendments (SP7a §16)', () => {
     ];
     for (const [phrase, master] of sp7bLate) {
       expect(sp7bBullet, 'the SP7a spec §17\'s SP7b bullet').toContain(phrase);
-      expect(union, 'the SP7b, SP7c and SP7d "Received from SP7a" lines').toContain(master);
+      expect(union, 'the SP7b, SP7c, SP7d and SP7e "Received from SP7a" lines').toContain(master);
     }
     const late: Array<[id: SubProjectId, entry: string, phrases: readonly string[]]> = [
       ['SP11', spEntry('SP11', 'SP12'), ['the underwater fog under night vision: in a dark flooded cave with night vision on (L) the underwater fog and tint read grey and hazy rather than blue', 'judged with the light floor, night vision and the night fog\'s tuning that SP11 receives from SP6a']],
@@ -4435,9 +4460,10 @@ describe('master spec amendments (SP7b §16)', () => {
   test('§10\'s SP7b split paragraph (SP7b spec §16 item 1)', () => {
     const split = 'SP7b was split on 2026-11-28 into SP7b, SP7c and SP7d (the user: "Sí, de acuerdo con la división y el orden"): SP7b (the water is seen falling, and the surface is right), SP7c (the water moves when you touch it) and SP7d (the generated water fronts), after the user chose option C for SP7b\'s scope ("Vamos con la C") and the natural reveal built by approach B ("Sí, vamos con la B"); each is testable on its own (the SP7b spec\'s "What was agreed", items 1-5).';
     expect(text).toContain('SP7b was split on 2026-11-28 into SP7b, SP7c and SP7d (the user: "Sí, de acuerdo con la división y el orden")');
-    // After SP7's split paragraph, the last before SP4a's entry (SP7a §16 item 1's pattern).
+    // After SP7's split paragraph (SP7a §16 item 1's pattern); SP7c's split paragraph follows it (the SP7c describe's item 1
+    // pin), then SP4a's entry.
     const sp7Split = line('SP7 was split on ');
-    expect(text).toContain(`${sp7Split}\n\n${split}\n\n**SP4a — `);
+    expect(text).toContain(`${sp7Split}\n\n${split}\n\nSP7c was split on `);
   });
 
   test('§10\'s SP7b entry (SP7b spec §16 item 2)', () => {
@@ -4489,36 +4515,41 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(sp7b, 'the sim\'s lines moved to SP7c').not.toContain('Received from SP5c');
   });
 
-  test('§10\'s SP7c entry (SP7b spec §16 item 3)', () => {
+  test('§10\'s SP7c entry (SP7b spec §16 item 3; across SP7c\'s and SP7e\'s entries since the SP7c split)', () => {
+    // The SP7c split (the SP7c spec §16 items 2, 3 and 22) rewrote SP7c's header and contents (the SP7c describe's pins)
+    // and moved the "Received from SP5c" line, the lava, tool and walk items, the Cut line and the MVP line to SP7e's entry.
     const sp7c = spEntry('SP7c', 'SP7d');
-    expect(sp7c.startsWith('**SP7c — The water moves when you touch it** (XL; SP7b, SP5c)\n'), 'the SP7c header').toBe(true);
+    const sp7e = spEntry('SP7e', 'SP8a');
+    expect(sp7c.startsWith('**SP7c — The water moves when you touch it** ('), 'the SP7c header').toBe(true);
     const lines = sp7c.split('\n');
-    // M:1990's contents, "sim distance" read as the SP7b setting.
-    expect(lines[1]).toBe('- The runtime fluid sim (edit-triggered, 20 TPS, rules from `fluidRules.ts`, reactions obsidian, cobblestone and stone, caps, sim distance (the SP7b setting), diffs and the trailer\'s ticks); SP5c\'s paste, cut and move ticks and the 8k cap; the ghost drawing fluids; the bench\'s flood scenario; the current\'s push.');
-    expect(sp7c).toContain('**Deliverable:** "break a lake rim and watch it drain"');
-    expect(lines[3], 'M:1992\'s "Received from SP5c" line').toMatch(/^- Received from SP5c \(its spec §14; amended by SP5c\): .*8k-updates-per-tick/);
+    const eLines = sp7e.split('\n');
+    expect(sp7c).toContain('**Deliverable:** "break a lake rim and watch it drain');
+    expect(eLines[3], 'M:1992\'s "Received from SP5c" line, SP7e\'s since the SP7c split').toMatch(/^- Received from SP5c \(its spec §14; amended by SP5c\) \(moved from SP7c by the SP7c split\): .*8k-updates-per-tick/);
     // Every item of M:1993 but R5, coastFancy, riverMouth, the CI work item and `C7.waterWall`/wallFront5.
-    const sp7a = lines[4]!;
-    expect(sp7a.startsWith('- Received from SP7a (via the SP7b split): the runtime sim on `fluidRules.ts` (its single step is the SP7a spec §4.1\'s); drains (unsupported flow); '), 'SP7c\'s "Received from SP7a" line').toBe(true);
-    for (const phrase of ['the bench\'s flood scenario (L15) and F1\'s tick log, F2, F3', 'policy B (§8 risk 10) if SP7a\'s A2 needed it', 'a pasted generated waterfall then flows', 'a larger flooded-cave review example than `floodedUnderSea`\'s pocket one or two voxels high']) {
+    const sp7a = lines[3]!;
+    const sp7aE = eLines.find((l) => l.startsWith('- Received from SP7a (via the SP7b and SP7c splits): ')) ?? '';
+    expect(sp7a.startsWith('- Received from SP7a (via the SP7b and SP7c splits): the runtime sim on `fluidRules.ts` (its single step is the SP7a spec §4.1\'s); drains (unsupported flow); '), 'SP7c\'s "Received from SP7a" line').toBe(true);
+    for (const phrase of ['the bench\'s flood scenario (L15) and F1\'s tick log, F2, F3', 'policy B (§8 risk 10) if SP7a\'s A2 needed it', 'a larger flooded-cave review example than `floodedUnderSea`\'s pocket one or two voxels high']) {
       expect(sp7a, `SP7c's "Received from SP7a" line names ${phrase}`).toContain(phrase);
     }
+    expect(sp7aE, 'SP7e\'s "Received from SP7a" line names a pasted generated waterfall').toContain('a pasted generated waterfall then flows');
     for (const kept of ['R5', 'coastFancy', 'riverMouth', 'the CI work item', 'C7.waterWall', 'wallFront5']) {
       expect(sp7a, `${kept} is not SP7c's`).not.toContain(kept);
+      expect(sp7aE, `${kept} is not SP7e's`).not.toContain(kept);
     }
-    const sp7b = lines[5]!;
-    expect(sp7b.startsWith('- Received from SP7b (its spec §17; amended by SP7b): '), 'SP7c\'s "Received from SP7b" line').toBe(true);
+    const sp7b = lines[4]!;
+    expect(sp7b.startsWith('- Received from SP7b (via the SP7c split): '), 'SP7c\'s "Received from SP7b" line').toBe(true);
     for (const quote of ['"me gusta la idea de que se pueda vaciar', '"Capas finas que se conservan; mar y manantiales permanentes, sí"', '"Elijo la B"', '"Todo ok"']) {
       expect(sp7b, `the user's decision ${quote}`).toContain(quote);
     }
-    expect(lines[6]).toBe('- **Exit:** F1, F2, F3; DT1 with the sim\'s diffs; P1 tick p95 ≤ 4 ms.');
-    expect(lines[7]).toBe('- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).');
-    expect(lines[8]).toBe('- **MVP line:** after SP7c the app is a complete explorer and editor with caves, entrances and real water.');
-    expect(lines.slice(9).join('\n').trim(), 'nothing after the MVP line').toBe('');
+    expect(lines[5]!.startsWith('- **Exit:** F1, F2, F3; DT1 with the sim\'s diffs; P1 tick p95 ≤ 4 ms'), 'the SP7c Exit').toBe(true);
+    expect(eLines[7]).toBe('- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).');
+    expect(eLines[8]).toBe('- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.');
+    expect(eLines.slice(9).join('\n').trim(), 'nothing after the MVP line').toBe('');
   });
 
   test('§10\'s SP7d entry (SP7b spec §16 item 4)', () => {
-    const sp7d = spEntry('SP7d', 'SP8a');
+    const sp7d = spEntry('SP7d', 'SP7e');
     const lines = sp7d.split('\n');
     expect(lines[0], 'the SP7d header').toBe('**SP7d — The generated water fronts** (size set by the SP7d spec; SP7c)');
     expect(lines[1]).toContain('`C7.waterWall`\'s final definition and bound (its row `activeFrom` \'SP7d\')');
@@ -4535,7 +4566,7 @@ describe('master spec amendments (SP7b §16)', () => {
   test('§2.5\'s union (SP7b spec §16 item 5)', () => {
     const union = [...line('type SubProjectId =').matchAll(/'(SP[^']*)'/g)].map((m) => m[1]);
     expect(union).toEqual([...SUB_PROJECTS]);
-    expect(union.slice(union.indexOf('SP7a'), union.indexOf('SP8a') + 1)).toEqual(['SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP8a']);
+    expect(union.slice(union.indexOf('SP7a'), union.indexOf('SP8a') + 1)).toEqual(['SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7e', 'SP8a']);
   });
 
   test('§6.4\'s F1-F3, C7 and A2 rows (SP7b spec §16 item 6)', () => {
@@ -4543,15 +4574,18 @@ describe('master spec amendments (SP7b §16)', () => {
     for (const id of ['F1', 'F2', 'F3']) expect(line(`| ${id} |`), `${id}'s row`).toContain(SP7C);
     expect(text, 'no F row reads SP7b').not.toContain('inactive until SP7b starts');
     expect(line('| C7 |')).toContain('recorded, not gated, in SP7a, SP7d owning its final definition and bound, the SP7a spec\'s rulings R24, the user\'s);');
-    expect(line('| A2 |')).toContain('(`A2.contacts`, SP7c\'s reactions)');
-    expect(THRESHOLDS.F1?.convergeTicks?.activeFrom).toBe('SP7c');
+    expect(line('| A2 |')).toContain('(`A2.contacts`, SP7e\'s reactions)');
     expect(THRESHOLDS.C7?.waterWall?.activeFrom).toBe('SP7d');
+    // SP7c's first commit parks the F1-F3 parts at 'SP7e' (the SP7c spec §15.1, approval III); each returns to 'SP7c' with
+    // its metric.
     for (const id of ['F1', 'F2', 'F3'] as const) {
-      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
+      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) expect(['SP7c', 'SP7e'], `${id}.${k}`).toContain(t.activeFrom);
     }
-    // SP7c and SP7d have not started, so `evaluate` skips these parts and `coverageErrors` asks nothing of them.
-    expect(STARTED_SPS).not.toContain('SP7c');
+    // SP7c has started; SP7d and SP7e have not, so `evaluate` skips the parked parts and `coverageErrors` asks nothing of
+    // them.
+    expect(STARTED_SPS).toContain('SP7c');
     expect(STARTED_SPS).not.toContain('SP7d');
+    expect(STARTED_SPS).not.toContain('SP7e');
   });
 
   test('§4.11 and §4.12 name SP7c (SP7b spec §16 item 9)', () => {
@@ -4589,10 +4623,10 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(line).toContain('Format 5 adds the final fluid and the generated-fluid layer of the sections D\'s settle changed (amended by SP7a). Format 6 adds the reveal table\'s words after aux B when record int 14 (`REC_REVEAL`) holds a slot, and the slot\'s presence joins the rebuild check (amended by SP7b).');
   });
 
-  test('§3.14\'s reactions are SP7c\'s (SP7b spec §16 item 12)', () => {
+  test('§3.14\'s reactions are SP7c\'s, SP7e\'s since the SP7c split (SP7b spec §16 item 12)', () => {
     const at = text.indexOf('### 3.14 ');
     const s314 = text.slice(at, text.indexOf('### 3.15 ', at));
-    expect(s314).toContain('merged per voxel with lava winning (a contact, kept `unsettled` for SP7c\'s reactions)');
+    expect(s314).toContain('merged per voxel with lava winning (a contact, kept `unsettled` for SP7e\'s reactions)');
     expect(s314).not.toContain('SP7b\'s reactions');
   });
 
@@ -4607,7 +4641,7 @@ describe('master spec amendments (SP7b §16)', () => {
     const r10 = line('10. **Truncated settle fronts that look like walls.**');
     expect(r10).toContain('policy B needs SP7c (the sim\'s ticks); `C7.waterWall`\'s final definition and bound are SP7d\'s, with the user\'s verdict on the fronts SP7a recorded ("quedan aceptables, anotamos para SP7b").');
     expect(r10).not.toContain('which also owns');
-    expect(line('15. **Scope creep.**')).toContain('After SP7c the app is a complete explorer and editor with water.');
+    expect(line('15. **Scope creep.**')).toContain('After SP7e the app is a complete explorer and editor with water.');
     expect(line('16. **Reveal cost while flying (SP7b).**')).toBe('16. **Reveal cost while flying (SP7b).** Index writes and caps on the main thread and the iGPU; `reveal.frame`, the LR leg and every G1 cell (the Iris Xe; `docs/backlog.md:42`).');
     // The risks after it renumbered, in order (u16 block states, audio autoplay).
     const s8 = text.slice(text.indexOf('## 8. Risks'), text.indexOf('## 9. '));
@@ -4618,18 +4652,19 @@ describe('master spec amendments (SP7b §16)', () => {
 
   test('the Default receivers and SP12\'s lines, §18\'s four SP7b items delivered (SP7b spec §16 item 15; the exit wording)', () => {
     const receivers = line('**Cut lines.**');
-    expect(receivers).toContain('SP7c extra lava reactions → SP12;');
+    expect(receivers).toContain('SP7e extra lava reactions → SP12;');
     expect(receivers).not.toContain('SP7b extra lava reactions');
     // At the exit (Task 39 Step 0) §18's four items, in its order and with its receivers, each "(delivered in SP7b, so
-    // nothing moved)": none was cut (the SP7b entry's Cut line, item 2's test). They follow SP7c's entry (SP7a's and SP6b's
+    // nothing moved)": none was cut (the SP7b entry's Cut line, item 2's test). They follow SP7e's entry, SP7c's before the
+    // SP7c split (SP7a's and SP6b's
     // pins hold their neighbours). Read form-agnostically: every receiver entry naming an SP7b item ("SP7b … →") is one
     // of these four, so no other SP7b entry, in any wording, sits in the line.
     const entries = ['SP7b Fancy facets → SP11', 'SP7b reveal leg → SP11', 'SP7b masked readers → SP7c', 'SP7b lava reveal → SP7c'].map((e) => `${e} (delivered in SP7b, so nothing moved)`);
-    expect(receivers).toContain(`SP7c extra lava reactions → SP12; ${entries.join('; ')}; SP10 seed sweep`);
+    expect(receivers).toContain(`SP7e extra lava reactions → SP12; ${entries.join('; ')}; SP10 seed sweep`);
     expect([...receivers.matchAll(/SP7b [^;→]*→[^;]*/g)].map((m) => m[0]), 'the receivers\' SP7b entries').toEqual(entries);
     const sp12 = sp12Entry();
     expect(sp12).toContain('`C7.waterWall` (→ SP7d: the SP7a spec\'s rulings R24 item 1; amended by SP7a)');
-    expect(sp12).toContain('extra lava reactions (via SP7c).');
+    expect(sp12).toContain('extra lava reactions (via SP7e).');
     expect(sp12).not.toMatch(/→ SP7b:|via SP7b/);
   });
 
@@ -4645,12 +4680,14 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(line('Critical path: ')).not.toMatch(/SP7[bcd]/);
     expect(spEntry('SP8b', 'SP8c').split('\n')[0]).toContain('(L; SP7a, SP8a)');
     const parallel = line('In parallel: ');
-    expect(parallel).toContain('SP7b, SP7c and SP7d after SP7a, in that order (alongside SP8a/SP8b; SP7d and SP8b both bump `GENERATOR_VERSION`, and whichever merges second records from the other\'s push);');
-    expect(parallel).toContain('SP8a\'s texture parts after SP4a (alongside SP4b-SP7d;');
+    // SP7e after SP7c since the SP7c split (the SP7c spec §16 item 6).
+    expect(parallel).toContain('SP7b and SP7c after SP7a, in that order, then SP7d and SP7e after SP7c in either order (alongside SP8a/SP8b; SP7d and SP8b both bump `GENERATOR_VERSION`, and whichever merges second records from the other\'s push);');
+    expect(parallel).toContain('SP8a\'s texture parts after SP4a (alongside SP4b-SP7e;');
     expect(spEntry('SP8a', 'SP8b').split('\n')[0]).toContain('the texture parts can run in parallel with SP5a-SP7d)');
-    expect(line('Visible value in every SP: ')).toContain('water in SP7a, the water seen falling in SP7b, fluids that flow when edited in SP7c, the water fronts in SP7d.');
-    // The MVP line is SP7c's, not SP7b's (item 3).
-    expect(spEntry('SP7c', 'SP7d')).toContain('**MVP line:** after SP7c the app is a complete explorer and editor with caves, entrances and real water');
+    expect(line('Visible value in every SP: ')).toContain('water in SP7a, the water seen falling in SP7b, lakes that drain and falls that pull back in SP7c, the water fronts in SP7d, lava and the tools meeting the water in SP7e.');
+    // The MVP line is SP7c's, not SP7b's (item 3), and SP7e's since the SP7c split (the SP7c spec's approval IV).
+    expect(spEntry('SP7e', 'SP8a')).toContain('**MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water');
+    expect(spEntry('SP7c', 'SP7d')).not.toContain('MVP line');
     expect(spEntry('SP7b', 'SP7c')).not.toContain('MVP line');
   });
 
@@ -4893,15 +4930,20 @@ describe('master spec amendments (SP7b §16)', () => {
     // reduction SP7b owes (the user's ruling at Task 38, rulings R46: the exit's cold walls 6:36 and 6:00 accepted as met
     // at the line, §14's 6:00 not raised) and the dropped stretch's note (rulings R39: SP7c receives it; a note, not an
     // obligation, pointing at the drop subsection); at the user's check (Task 41, rulings R50) the user's observation (1).
-    const sp7c = receivedOf('SP7c', spEntry('SP7c', 'SP7d'));
+    // Since the SP7c split the line reads "(via the SP7c split)" (the SP7c spec §16 item 2), its items SP7c's.
+    const SP7B_SPLIT = '- Received from SP7b (via the SP7c split): ';
+    const sp7cLines = spEntry('SP7c', 'SP7d').split('\n').filter((l) => l.startsWith(SP7B_SPLIT));
+    expect(sp7cLines.length, 'SP7c has one "Received from SP7b" line').toBe(1);
+    const sp7c = sp7cLines[0]!;
     expect(sp7c).toContain('the fluid rules\' unit tests for drains and reactions, and the HUD\'s sim TPS and tick ms (the SP7b spec §20\'s O43, O44); ');
     const CI_REDUCTION = 'a CI reduction (SP7b\'s exit read cold 6:36 and 6:00 against 6 min 0 s, accepted as met at the line by the user, the SP7b spec\'s Exit evidence, "CI at the exit (Task 38)"; SP7c brings CI back under 6 min 0 s with 20 jobs and no sample reduction, its first candidate U2\'s `params.metric.ts`, single-threaded over every leaf, split by leaf range, otherwise a structural cut)';
     expect(sp7c.endsWith(`; R5's margin (at SP7b's checkpoint full read 0.2880 against the 0.30 bound, quick 0.2643, so about 4 % more top quads trips it: a change to the fluid surface re-reads R5 on quick and full); ${CI_REDUCTION}; a note, not an obligation: the falls spilled by lakes and flooded caves animated as spring flows are (D31's stretch, dropped in SP7b because one column's spills overflow its single reveal slot, \`F4.truncatedColumns\` red; the SP7b spec's Exit evidence, "D31's outcome: the stretch dropped", with what was measured and the levers); ${SP7C_OBSERVATION}`), 'SP7c\'s line ends with R5\'s margin, the CI reduction, the stretch\'s note and the user\'s observation (1)').toBe(true);
     expect(sp7c, 'R5\'s bound as THRESHOLDS holds it').toContain(`against the ${THRESHOLDS.R5?.waterQuadsPerFace?.max?.toFixed(2)} bound`);
     // SP7d's contents are item 4's; it gains a line with R5's margin and the reveal table's recompute and, at the user's
     // check (Task 41, rulings R50), the user's observation (3) with the cap-12 staircase's cause and the proposal.
-    const sp7dEntry = spEntry('SP7d', 'SP8a');
-    expect(receivedOf('SP7d', sp7dEntry)).toBe(`${SP7B}R5's margin, as SP7c's line gives it (the coast's fill adds water tops, so R5 is re-read on quick and full with it); the reveal table recomputes with the generator (no SP7b part changes meaning); ${SP7D_OBSERVATION}`);
+    // SP7c's first commit appends the reset note (the SP7c spec §16 item 4; the SP7c describe's pin).
+    const sp7dEntry = spEntry('SP7d', 'SP7e');
+    expect(receivedOf('SP7d', sp7dEntry)).toBe(`${SP7B}R5's margin, as SP7c's line gives it (the coast's fill adds water tops, so R5 is re-read on quick and full with it); the reveal table recomputes with the generator (no SP7b part changes meaning); ${SP7D_OBSERVATION} SP7c's woken spring fronts keep the settle's reach (the SP7c spec §3.3): the reset after a fall changes \`fluidRules.ts\` for the settle and SP7c's permanent flows together.`);
     const sp7dLines = sp7dEntry.split('\n');
     expect(sp7dLines[sp7dLines.findIndex((l) => l.startsWith(SP7B)) - 1]!.startsWith('- Received from SP7a (via the SP7b split): '), 'SP7d\'s line follows its "Received from SP7a" line').toBe(true);
     // The stretch's note goes to one SP only (the SP7b spec §17: SP7c or SP11), and the drop subsection it points at exists.
@@ -4976,9 +5018,9 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(sp7dNote).toContain('**the user\'s observation (3) at SP7b\'s check on production**, "Las cascadas a veces se cortan abruptamente"');
     expect(sp7dNote).toContain('The proposal: reset the horizontal distance after a fall (as Minecraft\'s levels do, MC), with the `GENERATOR_VERSION` bump SP7d already owns');
     expect(spEntry('SP7c', 'SP7d')).toContain(SP7C_OBSERVATION);
-    expect(spEntry('SP7d', 'SP8a')).toContain(SP7D_OBSERVATION);
+    expect(spEntry('SP7d', 'SP7e')).toContain(SP7D_OBSERVATION);
     expect(spEntry('SP7c', 'SP7d'), 'observation (3) is SP7d\'s').not.toContain('cortan abruptamente');
-    expect(spEntry('SP7d', 'SP8a'), 'observation (1) is SP7c\'s').not.toContain('a block placed across a fall');
+    expect(spEntry('SP7d', 'SP7e'), 'observation (1) is SP7c\'s').not.toContain('a block placed across a fall');
     // The CAP_WATER the cause names is the settle's water cap.
     expect(FLUID_CAP_WATER).toBe(12);
     // Item 21 names both additions.
@@ -4995,5 +5037,173 @@ describe('master spec amendments (SP7b §16)', () => {
    */
   test('every SP7b §16 item is pinned in this describe (SP7b spec §16; SP6a\'s P52 helper)', ({ task }) => {
     expectSectionItemsPinned(task, 'SP7b', '2026-11-28-sp7b-water-reveal-design.md', '## 16. Master-spec amendments made with this spec', '## 17. Notes handed to later SPs', 'SP7b spec §16', 21);
+  });
+});
+
+describe('master spec amendments (SP7c §16)', () => {
+  const line = (head: string): string => {
+    const l = text.split('\n').find((x) => x.startsWith(head));
+    expect(l, `no line starting ${head}`).toBeDefined();
+    return l!;
+  };
+  const spec = readFileSync(`${ROOT_DIR}docs/superpowers/specs/2026-12-04-sp7c-water-sim-design.md`, 'utf8');
+
+  /** M:2013's "Received from SP7a (via the SP7b split)" line at f0806aa2, after its prefix, clause by clause (the SP7c plan's clause rule): 'c' SP7c's, 'e' SP7e's, 'ce' both. */
+  const M2013_CLAUSES: Array<[text: string, where: 'c' | 'e' | 'ce']> = [
+    ['the runtime sim on `fluidRules.ts` (its single step is the SP7a spec §4.1\'s)', 'c'],
+    ['drains (unsupported flow)', 'c'],
+    ['reactions (obsidian, cobblestone, stone; `obsidian` appended as a state)', 'e'],
+    ['the caps, sim distance, the trailer\'s ticks (`src/persist/diffCodec.ts:4-6`, `:15`), coalescing and the remesh throttle', 'c'],
+    ['SP5c\'s paste, cut and move ticks and the 8k cap', 'ce'],
+    ['the ghost drawing fluids', 'e'],
+    ['the bench\'s flood scenario (L15) and F1\'s tick log, F2, F3', 'c'],
+    ['truncated fronts wake only on an edit\'s update (bit 6 in the final set, §2.2)', 'c'],
+    ['the current\'s push in the walk controller', 'e'],
+    ['buckets placing flowing water', 'c'],
+    ['policy B (§8 risk 10) if SP7a\'s A2 needed it', 'c'],
+    ['a pasted generated waterfall then flows', 'e'],
+    ['from the user\'s check on production (Task 58; the SP7a spec\'s Exit evidence, "The user\'s check (Task 58)"), a larger flooded-cave review example than `floodedUnderSea`\'s pocket one or two voxels high (unless SP7b\'s `floodedCeiling` serves, the SP7b spec §17)', 'c'],
+  ];
+
+  /** M:2014's "Received from SP7b (its spec §17; amended by SP7b)" line at f0806aa2, after its prefix, clause by clause (the SP7c plan's clause rule): 'c' SP7c's, 'e' SP7e's, 'ce' both. */
+  const M2014_CLAUSES: Array<[text: string, where: 'c' | 'e' | 'ce']> = [
+    ['the runtime sim on `fluidRules.ts` at 20 TPS with the 8k-updates cap', 'c'],
+    ['permanent and finite water and draining lakes, with the user\'s decisions (the SP7b spec\'s "What was agreed" item 7) as its rules\' brief: "me gusta la idea de que se pueda vaciar, así que aquí tenemos una personalidad diferente de Minecraft donde ya no tendríamos los bloques de "fuente permanente". Es la regla que me gustaría tener por defecto. […]"; "Capas finas que se conservan; mar y manantiales permanentes, sí"; the waterfall into a drained pond, "Elijo la B" (a spring\'s flow keeps a fixed reach, accumulates nothing and recedes if cut); and the controller\'s proposals accepted with "Todo ok" (lava on the same model, slower; the bucket\'s one full block; the thinnest layer 1/8 block; the "lagos como Minecraft" world option, off by default; Minecraft\'s speeds; undo that does not rewind moved water)', 'ce'],
+    ['reactions with `obsidian` appended (`test/stateIds.lock.json`, `npm run test:accept-state-ids`)', 'e'],
+    ['the bucket, paste, cut and move ticks', 'ce'],
+    ['the ghost drawing fluids (`src/render/ghost.ts:19`)', 'e'],
+    ['the current\'s push', 'e'],
+    ['the trailer\'s ticks', 'c'],
+    ['the bench flood (L15) with F1, F2, F3, DT1 with the sim\'s diffs and P1\'s tick p95 ≤ 4 ms', 'c'],
+    ['truncated fronts waking on an edit', 'c'],
+    ['a pasted generated waterfall flowing', 'e'],
+    ['policy B if ever needed', 'c'],
+    ['the simulation distance bounding the sim, with §4.8\'s 3 × 3 reason re-argued at RD', 'c'],
+    ['SP7b\'s replay reference (`referenceReveal`) reusable for F1\'s tick log', 'c'],
+    ['how the reveal and the sim meet (an edit finishes the reveals it touches, and the sim continues from the shown state)', 'c'],
+    ['the owed decisions the SP7b recon found (a reader serving current world fluid as "proto", a contact step and a drain step; new sources from non-proto sources; the distance caps 12 / 14 at runtime; the tick encoding; ticks after a terrain Apply or an older-generator open; relight budgets per tick; remesh granularity; undo against moving water and whether sim changes enter history; old saves\' dry pockets and generated contacts bursting into reactions at depth; multiplayer stays out, §0)', 'ce'],
+    ['the fluid rules\' unit tests for drains and reactions, and the HUD\'s sim TPS and tick ms (the SP7b spec §20\'s O43, O44)', 'ce'],
+    ['R5\'s margin (at SP7b\'s checkpoint full read 0.2880 against the 0.30 bound, quick 0.2643, so about 4 % more top quads trips it: a change to the fluid surface re-reads R5 on quick and full)', 'c'],
+    ['a CI reduction (SP7b\'s exit read cold 6:36 and 6:00 against 6 min 0 s, accepted as met at the line by the user, the SP7b spec\'s Exit evidence, "CI at the exit (Task 38)"; SP7c brings CI back under 6 min 0 s with 20 jobs and no sample reduction, its first candidate U2\'s `params.metric.ts`, single-threaded over every leaf, split by leaf range, otherwise a structural cut)', 'c'],
+    ['a note, not an obligation: the falls spilled by lakes and flooded caves animated as spring flows are (D31\'s stretch, dropped in SP7b because one column\'s spills overflow its single reveal slot, `F4.truncatedColumns` red; the SP7b spec\'s Exit evidence, "D31\'s outcome: the stretch dropped", with what was measured and the levers)', 'c'],
+    ['the user\'s observation at SP7b\'s check on production (the SP7b spec\'s Exit evidence, "The user\'s check (Task 41)"): a block placed across a fall and then removed leaves the gap, since SP7b has no runtime flow; the fall flows again with the sim\'s activation by edits (§4.11), as the user\'s "Elijo la B" has it (a cut flow recedes, and flows again when uncut)', 'c'],
+  ];
+
+  /** M:2012's "Received from SP5c" body at f0806aa2, moved verbatim to SP7e's entry (item 22). */
+  const M2012_BODY = 'once fluids flow, a paste\'s fluid cells and the cells a cut or move empties schedule ticks as edits do (§4.12 step 2), and a maximum paste must fit the 8k-updates-per-tick cap with the overflow deferred (§4.11); the ghost may then draw fluids.';
+  /** A clause is SP7e's when it names an SP7e item (the clause rule). */
+  const SP7E_ITEM = /lava|reaction|paste|ghost|current's push|lagos como Minecraft|contact/;
+  const joined = (rows: ReadonlyArray<[text: string, where: 'c' | 'e' | 'ce']>, skip: 'c' | 'e'): string =>
+    `${rows.filter(([, w]) => w !== skip).map(([t]) => t).join('; ')}.`;
+
+  test('§10\'s SP7c split paragraph (SP7c spec §16 item 1)', () => {
+    const split = 'SP7c was split on 2026-12-04 into SP7c and SP7e (the user: "La A, en dos partes"): SP7c (the water moves when you touch it) and SP7e (lava and the tools meet the water), so the water sim, the riskiest part, lands with its performance gates on its own; SP7c is built by approach A, local per-voxel rules ("Vamos con la A"); each is testable on its own (the SP7c spec\'s "What was agreed", items 1-5).';
+    expect(text).toContain('SP7c was split on 2026-12-04 into SP7c and SP7e (the user: "La A, en dos partes"): SP7c (the water moves when you touch it) and SP7e (lava and the tools meet the water)');
+    // After the SP7b split paragraph, the last before SP4a's entry; verbatim as item 1 quotes it.
+    expect(text).toContain(`${line('SP7b was split on ')}\n\n${split}\n\n**SP4a — `);
+    expect(spec.split('\n').find((l) => l.startsWith('1. **§10: the split paragraph** after M:1938: '))).toContain(`"${split}"`);
+  });
+
+  test('§10\'s SP7c entry (SP7c spec §16 item 2)', () => {
+    const lines = spEntry('SP7c', 'SP7d').split('\n');
+    const contents = 'the CI reduction (R46); the runtime water sim in the sim worker at 20 TPS on `fluidRules.ts` (approach A); permanent and finite water (the user\'s classes) with volume in eighths drawn with today\'s heights; lakes and closed flooded caves that drain; spring and sea flows that keep their reach, pull back when cut and return when uncut; the bucket\'s one full block; undo\'s water notice; the simulation distance bounding the sim; the trailer\'s ticks; the remesh throttle; the bench\'s flood scenario (L15); the HUD\'s sim line.';
+    // Item 2's Contents, verbatim.
+    expect(spec.split('\n').find((l) => l.trimStart().startsWith('- **Contents:** at its start, '))?.trim()).toBe(`- **Contents:** at its start, ${contents}`);
+    expect(lines.slice(0, 7)).toEqual([
+      '**SP7c — The water moves when you touch it** (L+; SP7b). Spec: `2026-12-04-sp7c-water-sim-design.md`.',
+      `- At its start, ${contents}`,
+      '- **Deliverable:** "break a lake rim and watch it drain; block a waterfall and it pulls back, unblock it and it falls again".',
+      `- Received from SP7a (via the SP7b and SP7c splits): ${joined(M2013_CLAUSES, 'e')}`,
+      `- Received from SP7b (via the SP7c split): ${joined(M2014_CLAUSES, 'e')}`,
+      '- **Exit:** F1, F2, F3; DT1 with the sim\'s diffs; P1 tick p95 ≤ 4 ms; as the SP7c spec §19.',
+      '- **Cut line:** in this order, the HUD\'s sim figures (TPS, tick p95, updates; the "+n deferred" notice stays, the user\'s 3a) (→ SP7e); the `floodedCave` review link larger than `floodedCeiling` (→ SP7e). Each is cut whole.',
+    ]);
+    expect(lines.slice(7).join('\n').trim(), 'nothing after the Cut line').toBe('');
+    const entry = lines.join('\n');
+    expect(entry, 'no MVP line (approval IV: SP7e\'s)').not.toContain('**MVP line:**');
+    expect(entry, 'SP5c\'s line is SP7e\'s (item 22)').not.toContain('Received from SP5c');
+    // The spec's existence, as the header names it.
+    expect(existsSync(`${ROOT_DIR}docs/superpowers/specs/2026-12-04-sp7c-water-sim-design.md`)).toBe(true);
+  });
+
+  test('§10\'s SP7e entry (SP7c spec §16 item 3)', () => {
+    const lines = spEntry('SP7e', 'SP8a').split('\n');
+    expect(lines.slice(0, 9)).toEqual([
+      '**SP7e — Lava and the tools meet the water** (size set by the SP7e spec; SP7c, SP5c)',
+      '- The lava sim at about 1/6 of water\'s speed on SP7c\'s model (lava springs and abyss falls permanent, lava pools finite); the reactions obsidian, cobblestone and stone, with `obsidian` appended as a state and generated contacts at depth resolved; the selection tool\'s fluid ticks with the maximum paste under the 8k cap; the ghost drawing fluids; a pasted generated waterfall flowing; the current\'s push; the "lagos como Minecraft" option (to the backlog if SP7e grows, the user\'s fallback).',
+      '- **Deliverable:** set by the SP7e spec; the controller\'s proposal: "pour water on lava and get obsidian; paste water and it flows; a river\'s current carries you".',
+      `- Received from SP5c (its spec §14; amended by SP5c) (moved from SP7c by the SP7c split): ${M2012_BODY}`,
+      `- Received from SP7a (via the SP7b and SP7c splits): ${joined(M2013_CLAUSES, 'c')}`,
+      `- Received from SP7b (via the SP7c split): ${joined(M2014_CLAUSES, 'c')}`,
+      '- **Exit:** F1-F3 with lava\'s cases added (no part moves); `A2.contacts` resolved; as the SP7e spec.',
+      '- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).',
+      '- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.',
+    ]);
+    expect(lines.slice(9).join('\n').trim(), 'nothing after the MVP line').toBe('');
+    // Item 3's Contents, verbatim with a capital first letter.
+    const item3 = spec.split('\n').find((l) => l.trimStart().startsWith('- **Contents:** the lava sim at about 1/6 '))?.trim() ?? '';
+    expect(`- ${item3.slice('- **Contents:** '.length, '- **Contents:** '.length + 1).toUpperCase()}${item3.slice('- **Contents:** '.length + 1)}`).toBe(lines[1]);
+    // The clause rule: every clause of SP7e's lines names an SP7e item, and no SP7c-only clause does.
+    for (const [t, w] of [...M2013_CLAUSES, ...M2014_CLAUSES]) expect(SP7E_ITEM.test(t), `${w}: ${t.slice(0, 60)}`).toBe(w !== 'c');
+    // The header names SP7c and SP5c, SP_DEPS's (the SP3a describe checks every header against SP_DEPS).
+    const header = headers().find((h) => h.id === 'SP7e');
+    expect(header?.paren).toBe('size set by the SP7e spec; SP7c, SP5c');
+    expect(SP_DEPS.SP7e).toEqual(['SP7c', 'SP5c']);
+  });
+
+  test('SP7d\'s entry gains the reset note (SP7c spec §16 item 4)', () => {
+    const sp7d = spEntry('SP7d', 'SP7e');
+    const lines = sp7d.split('\n');
+    expect(lines[3]!.startsWith('- Received from SP7b (its spec §17; amended by SP7b): '), 'SP7d\'s "Received from SP7b" line').toBe(true);
+    expect(lines[3]!.endsWith('SP7c wakes such a front on an edit. SP7c\'s woken spring fronts keep the settle\'s reach (the SP7c spec §3.3): the reset after a fall changes `fluidRules.ts` for the settle and SP7c\'s permanent flows together.'), 'the reset note, after the observation').toBe(true);
+    expect(lines[3]).toContain('SP7c wakes such a front on an edit');
+    expect(sp7d).toContain('a `GENERATOR_VERSION` bump');
+    expect(SP_DEPS.SP7d).toEqual(['SP7c']);
+  });
+
+  test('§2.5\'s union (SP7c spec §16 item 5)', () => {
+    const union = [...line('type SubProjectId =').matchAll(/'(SP[^']*)'/g)].map((m) => m[1]);
+    expect(union).toEqual([...SUB_PROJECTS]);
+    expect(union.slice(union.indexOf('SP7a'), union.indexOf('SP8a') + 1)).toEqual(['SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7e', 'SP8a']);
+  });
+
+  test('the critical path, parallelism and visible value (SP7c spec §16 item 6)', () => {
+    // The critical path as M:2108 read at f0806aa2, unchanged.
+    expect(line('Critical path: ')).toBe('Critical path: SP0 → SP1 → SP2a → SP2b → SP3a → SP3b → SP4a → SP4b → SP4c → SP5a → SP5b → SP5c → SP6a → SP6b → SP7a → SP8b → SP9 → SP10 → SP11 → SP12.');
+    const parallel = line('In parallel: ');
+    expect(parallel).toContain('SP7b and SP7c after SP7a, in that order, then SP7d and SP7e after SP7c in either order (alongside SP8a/SP8b;');
+    expect(parallel).toContain('(alongside SP4b-SP7e;');
+    // The list ends with SP7e (the paragraph's next sentence names the riskiest integrations).
+    expect(line('Visible value in every SP: ')).toContain('the water seen falling in SP7b, lakes that drain and falls that pull back in SP7c, the water fronts in SP7d, lava and the tools meeting the water in SP7e. The riskiest integrations');
+  });
+
+  test('the renames to SP7e (SP7c spec §16 item 13)', () => {
+    for (const old of ['SP7c\'s reactions', 'After SP7c the app', 'SP7c extra lava reactions', '(via SP7c)']) expect(text, `the master still reads ${old}`).not.toContain(old);
+    for (const now of [
+      'kept `unsettled` for SP7e\'s reactions', '(`A2.contacts`, SP7e\'s reactions)', 'After SP7e the app is a complete explorer and editor with water.',
+      'SP7e extra lava reactions → SP12;', 'extra lava reactions (via SP7e).',
+    ]) expect(text, `the master reads ${now}`).toContain(now);
+    // The unit-test list's fluid rules, as §12.5 words them.
+    expect(text.split('\n')).toContain('- **Fluid rules:** diamond of radius 7; fall; permanent source; finite volume and thin layers; drain and recede (SP7c); reactions (SP7e); the settle distance cap.');
+  });
+
+  test('SP5c\'s obligation moved to SP7e (SP7c spec §16 item 22)', () => {
+    const sp7e = spEntry('SP7e', 'SP8a').split('\n');
+    expect(sp7e[3]).toBe(`- Received from SP5c (its spec §14; amended by SP5c) (moved from SP7c by the SP7c split): ${M2012_BODY}`);
+    expect(M2012_BODY).toContain('8k-updates-per-tick');
+    // Every item of M:2013-2014 is placed (§20): the tables hold M:2013's 13 clauses and M:2014's 20, each SP7c's, SP7e's or both.
+    expect(M2013_CLAUSES).toHaveLength(13);
+    expect(M2014_CLAUSES).toHaveLength(20);
+    for (const [t, w] of [...M2013_CLAUSES, ...M2014_CLAUSES]) expect(['c', 'e', 'ce'], t.slice(0, 60)).toContain(w);
+  });
+
+  test('F1-F3 parked at \'SP7e\' (SP7c spec §15.1, approval III)', () => {
+    expect(STARTED_SPS).toContain('SP7c');
+    for (const id of ['F1', 'F2', 'F3'] as const) {
+      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) expect(t.activeFrom, `${id}.${k}`).toBe('SP7e');
+    }
+    // F1 gains approval I's stricter checks, parked until F1's metric lands (S1 and S2 rewrite this test).
+    expect(Object.keys(THRESHOLDS.F1 ?? {})).toEqual(['convergeTicks', 'tickLogDiffs', 'volumeDrift', 'returnMismatch', 'restTicks']);
+    expect(Object.values(THRESHOLDS.F1 ?? {}).map((t) => t.max)).toEqual([40, 0, 0, 0, 20000]);
   });
 });

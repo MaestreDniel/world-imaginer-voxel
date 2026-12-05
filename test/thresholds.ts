@@ -256,15 +256,20 @@ export const THRESHOLDS: ThresholdTable = {
   // diamond and the tick logs of two runs that differ; F2's worst-case flood, its updates over the cap in a tick, the diff
   // bytes per changed voxel, a section's remesh rate and the tick p95; F3 (D18) a loaded region with the sim running 2000
   // ticks and no edits, its ticks run, DiffStore entries and unsettled voxels changed, and the ticks an edit beside an
-  // unsettled front schedules outside that front's connected fluid.
-  F1: { convergeTicks: { max: 40, activeFrom: 'SP7c' }, tickLogDiffs: { max: 0, activeFrom: 'SP7c' } },
+  // unsettled front schedules outside that front's connected fluid. SP7c's first commit parks the ten parts at 'SP7e' (the
+  // SP7c spec's approval III, "Sí, apruébalas las cuatro") and each returns to 'SP7c' with its metric; F1 gains
+  // `volumeDrift`, `returnMismatch` and `restTicks` (approval I), added parked.
+  F1: {
+    convergeTicks: { max: 40, activeFrom: 'SP7e' }, tickLogDiffs: { max: 0, activeFrom: 'SP7e' },
+    volumeDrift: { max: 0, activeFrom: 'SP7e' }, returnMismatch: { max: 0, activeFrom: 'SP7e' }, restTicks: { max: 20000, activeFrom: 'SP7e' },
+  },
   F2: {
-    updatesOverCap: { max: 0, activeFrom: 'SP7c' }, diffBytesPerVoxel: { max: 5, activeFrom: 'SP7c' }, remeshHz: { max: 10, activeFrom: 'SP7c' },
-    tickP95Ms: { max: 4, activeFrom: 'SP7c' },
+    updatesOverCap: { max: 0, activeFrom: 'SP7e' }, diffBytesPerVoxel: { max: 5, activeFrom: 'SP7e' }, remeshHz: { max: 10, activeFrom: 'SP7e' },
+    tickP95Ms: { max: 4, activeFrom: 'SP7e' },
   },
   F3: {
-    idleTicks: { max: 0, activeFrom: 'SP7c' }, idleDiffEntries: { max: 0, activeFrom: 'SP7c' }, idleUnsettledChanged: { max: 0, activeFrom: 'SP7c' },
-    ticksOutsideFront: { max: 0, activeFrom: 'SP7c' },
+    idleTicks: { max: 0, activeFrom: 'SP7e' }, idleDiffEntries: { max: 0, activeFrom: 'SP7e' }, idleUnsettledChanged: { max: 0, activeFrom: 'SP7e' },
+    ticksOutsideFront: { max: 0, activeFrom: 'SP7e' },
   },
   // SP7b spec §13.1 (D23; Task 13): F4, the natural reveal, its caves parts (`caves.metric.ts`, `.out/F4.caves.json`) over
   // the caves regions' interiors, D's reveal tables against the replay reference (`refs.ts`' `referenceReveal`): the

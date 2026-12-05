@@ -1,5 +1,5 @@
 {
-  "sha256": "f03b5edebae8f7970a367f051357b469116c324d56ba2fa8a0028936165a40f5",
+  "sha256": "7ce4f7bfd4d313ec486bc4e22979145244c265404c9750bd808cf075b120c324",
   "canonical": {
     "startedSps": [
       "SP0",
@@ -20,7 +20,8 @@
       "SP6a",
       "SP6b",
       "SP7a",
-      "SP7b"
+      "SP7b",
+      "SP7c"
     ],
     "thresholds": {
       "A1": {
@@ -693,47 +694,59 @@
       },
       "F1": {
         "convergeTicks": {
-          "activeFrom": "SP7c",
+          "activeFrom": "SP7e",
           "max": 40
         },
+        "restTicks": {
+          "activeFrom": "SP7e",
+          "max": 20000
+        },
+        "returnMismatch": {
+          "activeFrom": "SP7e",
+          "max": 0
+        },
         "tickLogDiffs": {
-          "activeFrom": "SP7c",
+          "activeFrom": "SP7e",
+          "max": 0
+        },
+        "volumeDrift": {
+          "activeFrom": "SP7e",
           "max": 0
         }
       },
       "F2": {
         "diffBytesPerVoxel": {
-          "activeFrom": "SP7c",
+          "activeFrom": "SP7e",
           "max": 5
         },
         "remeshHz": {
-          "activeFrom": "SP7c",
+          "activeFrom": "SP7e",
           "max": 10
         },
         "tickP95Ms": {
-          "activeFrom": "SP7c",
+          "activeFrom": "SP7e",
           "max": 4
         },
         "updatesOverCap": {
-          "activeFrom": "SP7c",
+          "activeFrom": "SP7e",
           "max": 0
         }
       },
       "F3": {
         "idleDiffEntries": {
-          "activeFrom": "SP7c",
+          "activeFrom": "SP7e",
           "max": 0
         },
         "idleTicks": {
-          "activeFrom": "SP7c",
+          "activeFrom": "SP7e",
           "max": 0
         },
         "idleUnsettledChanged": {
-          "activeFrom": "SP7c",
+          "activeFrom": "SP7e",
           "max": 0
         },
         "ticksOutsideFront": {
-          "activeFrom": "SP7c",
+          "activeFrom": "SP7e",
           "max": 0
         }
       },
