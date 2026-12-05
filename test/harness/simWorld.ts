@@ -4,7 +4,9 @@
  * values written by the test. Outside the box's columns (x0 ≤ x < x0 + w, z0 ≤ z < z0 + d), outside the world's height
  * or in an unpublished column every read is −1 (`entry` `NO_ENTRY`); inside, above the band y0 ≤ y < y0 + h is air and
  * below it stone (`ProtoWorld`'s convention). `columnViews` gives the classifier its inputs (Task 12: `ColumnView`s of
- * the proto and the generated value, with SP7b's reveal tables on request), `uniformSample` its column samples.
+ * the proto and the generated value, with SP7b's reveal tables on request), `uniformSample` its column samples. Task 13
+ * makes it the stepper's `StepWorld`: the class function `classOf`, the entry rule modulo bit 7, `classify`,
+ * `finiteEighths`, and the round driver `runRounds` with its tick log.
  */
 import { HEIGHT, MIN_Y, REVEAL_HEADER_WORDS } from '../../src/core/constants';
 import { colKey, SECTION_VOXELS, sectionBaseY } from '../../src/core/coords';
@@ -12,7 +14,10 @@ import { newColumnSample, type ColumnSample } from '../../src/gen/column/columnS
 import { arrivalTable, createRevealOut, createRevealScratch, findSprings, packRevealWords } from '../../src/gen/fluids/reveal';
 import { createSettleScratch, settleWindow } from '../../src/gen/fluids/settle';
 import { NO_ENTRY } from '../../src/sim/diffStore';
-import type { SimAccess, StartView } from '../../src/sim/simReader';
+import { voxelClass, type ClassOf, type Stepper, type StepWorld } from '../../src/sim/fluidSim';
+import { CLASS_FINITE, CLASS_PERMANENT, createPermanence } from '../../src/sim/permanence';
+import type { StartView } from '../../src/sim/simReader';
+import { FLUID_FINITE, FLUID_WATER, fluidType, volumeOf } from '../../src/world/blocks/fluid';
 import { AIR, FLUID_MODE } from '../../src/world/blocks/index';
 import type { ColumnView } from '../../src/world/store/api';
 import { ProtoWorld } from './protoWorld';
@@ -27,12 +32,32 @@ export interface SimWorldBox {
   readonly d: number;
 }
 
-export interface SimWorld extends SimAccess {
+export interface SimWorld extends StepWorld {
   readonly box: SimWorldBox;
   /** The proto (blocks, proto fluid, cave bytes). */
   readonly proto: ProtoWorld;
+  /**
+   * The untouched voxels' class (`voxelClass`' `classOf`), settable; default every voxel `CLASS_PERMANENT`. The entry
+   * rule and `finiteEighths` read it.
+   */
+  classOf: ClassOf;
+  /**
+   * Called after each `write` that changes a value, with the value before and after (`runRounds`' tick log); null for
+   * none.
+   */
+  writeHook: ((x: number, y: number, z: number, before: number, after: number) => void) | null;
   /** Writes the current value (`state << 8 | fluid`) of a band voxel. */
   write(x: number, y: number, z: number, value: number): void;
+  /**
+   * The voxel's DiffStore entry by §2.2's rule: `NO_ENTRY` when the current value equals the generated one, or when it
+   * does with bit 7 ignored (`(current & ~FLUID_FINITE) === generated`) and `classOf` is finite there; else the current
+   * value. −1 voxels read `NO_ENTRY`.
+   */
+  entry(x: number, y: number, z: number): number;
+  /** The classifier over `columnViews()` and `sample` (`createPermanence`), as a `ClassOf`. */
+  classify(sample: (cx: number, cz: number) => ColumnSample): ClassOf;
+  /** Σ `volumeOf` over the band's water whose `voxelClass` (by `classOf`) is finite: the finite eighths. */
+  finiteEighths(): number;
   /** Sets the proto's block (generated and current follow until `generate`). */
   setBlock(x: number, y: number, z: number, state: number): SimWorld;
   /** Sets the proto to AIR holding fluid `byte` (generated and current follow until `generate`). */
@@ -76,6 +101,8 @@ class ArrayWorld implements SimWorld {
   readonly gen: Int32Array;
   cur: Int32Array;
   readonly unpublished = new Set<number>();
+  classOf: ClassOf = () => CLASS_PERMANENT;
+  writeHook: ((x: number, y: number, z: number, before: number, after: number) => void) | null = null;
 
   constructor(box: SimWorldBox, fill: (y: number) => number) {
     if (box.w !== box.d) throw new Error(`createSimWorld: the box must be square in plan, got ${box.w} × ${box.d}`);
@@ -126,10 +153,37 @@ class ArrayWorld implements SimWorld {
   generated(x: number, y: number, z: number): number { return this.readable(x, y, z) ? this.at(this.gen, x, y, z) : -1; }
   entry(x: number, y: number, z: number): number {
     const v = this.value(x, y, z);
-    return v < 0 || v === this.generated(x, y, z) ? NO_ENTRY : v;
+    if (v < 0) return NO_ENTRY;
+    const g = this.generated(x, y, z);
+    if (v === g || ((v & ~FLUID_FINITE) === g && this.classOf(x, y, z) === CLASS_FINITE)) return NO_ENTRY;
+    return v;
   }
 
-  write(x: number, y: number, z: number, value: number): void { this.cur[this.bandIndex(x, y, z)] = value; }
+  write(x: number, y: number, z: number, value: number): void {
+    const i = this.bandIndex(x, y, z);
+    const before = this.cur[i]!;
+    this.cur[i] = value;
+    if (this.writeHook !== null && before !== value) this.writeHook(x, y, z, before, value);
+  }
+
+  classify(sample: (cx: number, cz: number) => ColumnSample): ClassOf {
+    const p = createPermanence({ ...this.columnViews(), sample });
+    return (x, y, z) => p.classOf(x, y, z);
+  }
+
+  finiteEighths(): number {
+    const b = this.box;
+    let sum = 0;
+    for (let i = 0; i < this.cur.length; i++) {
+      const v = this.cur[i]!;
+      if (fluidType(v & 0xFF) !== FLUID_WATER) continue;
+      const x = b.x0 + (i % b.w);
+      const z = b.z0 + (((i / b.w) | 0) % b.d);
+      const y = b.y0 + ((i / (b.w * b.d)) | 0);
+      if (voxelClass(v, this.gen[i]!, this.classOf, x, y, z) === CLASS_FINITE) sum += volumeOf(v & 0xFF);
+    }
+    return sum;
+  }
 
   setBlock(x: number, y: number, z: number, state: number): SimWorld {
     this.proto.setBlock(x, y, z, state);
@@ -277,4 +331,79 @@ export function uniformSample(o: { lakeMask: 0 | 1; surfaceWaterLevel: number; r
     s.flags.fill(o.riverWet === true ? 1 : 0);
     return s;
   };
+}
+
+/** One write of `runRounds`' tick log: its round's tick (round · 5), the voxel, and its value before and after. */
+export interface TickLogEntry {
+  readonly tick: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly before: number;
+  readonly after: number;
+}
+
+/** The engine's heap order within one dueTick (§4.1): (cz, cx, column-local index (y + 64)·256 + lz·16 + lx). */
+function heapOrder(a: readonly [number, number, number], b: readonly [number, number, number]): number {
+  const dz = (a[2] >> 4) - (b[2] >> 4);
+  if (dz !== 0) return dz;
+  const dx = (a[0] >> 4) - (b[0] >> 4);
+  if (dx !== 0) return dx;
+  return (((a[1] - MIN_Y) << 8) | ((a[2] & 15) << 4) | (a[0] & 15)) - (((b[1] - MIN_Y) << 8) | ((b[2] & 15) << 4) | (b[0] & 15));
+}
+
+/**
+ * Synchronous rounds of `stepper` over `world` (one round = one water step, 5 ticks): the seeds and their 6 neighbours
+ * are pending for round 1; each round takes `snapshot()`, calls `beginTick`, steps each pending voxel once in heap
+ * order (`heapOrder`), and what `schedule` names is pending for the next round. Stops when nothing is pending (`atRest`)
+ * or after `maxRounds`. `rounds` counts the rounds run, `lastChange` the last round whose step changed a voxel (0:
+ * none), and `log` every write that changed a value, its tick the round's · 5. Voxels outside the world's height are
+ * never pending.
+ */
+export function runRounds(world: SimWorld, stepper: Stepper, seeds: readonly (readonly [number, number, number])[], maxRounds: number): {
+  rounds: number;
+  lastChange: number;
+  atRest: boolean;
+  log: TickLogEntry[];
+} {
+  const log: TickLogEntry[] = [];
+  let pending = new Map<number, [number, number, number]>();
+  const schedule = (x: number, y: number, z: number): void => {
+    if (y < MIN_Y || y >= MIN_Y + HEIGHT) return;
+    const key = colKey(x >> 4, z >> 4) * 98_304 + (((y - MIN_Y) << 8) | ((z & 15) << 4) | (x & 15));
+    if (!pending.has(key)) pending.set(key, [x, y, z]);
+  };
+  for (const [x, y, z] of seeds) {
+    schedule(x, y, z);
+    schedule(x - 1, y, z);
+    schedule(x + 1, y, z);
+    schedule(x, y - 1, z);
+    schedule(x, y + 1, z);
+    schedule(x, y, z - 1);
+    schedule(x, y, z + 1);
+  }
+  let rounds = 0;
+  let lastChange = 0;
+  let atRest = false;
+  const hook = world.writeHook;
+  world.writeHook = (x, y, z, before, after) => { log.push({ tick: 5 * rounds, x, y, z, before, after }); };
+  try {
+    for (;;) {
+      if (pending.size === 0) {
+        atRest = true;
+        break;
+      }
+      if (rounds >= maxRounds) break;
+      rounds++;
+      const due = [...pending.values()].sort(heapOrder);
+      pending = new Map();
+      stepper.beginTick(world.snapshot());
+      let changed = false;
+      for (const [x, y, z] of due) if (stepper.step(x, y, z, schedule)) changed = true;
+      if (changed) lastChange = rounds;
+    }
+  } finally {
+    world.writeHook = hook;
+  }
+  return { rounds, lastChange, atRest, log };
 }

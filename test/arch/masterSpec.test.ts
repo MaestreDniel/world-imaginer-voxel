@@ -4443,7 +4443,7 @@ describe('master spec amendments (SP7b §16)', () => {
   const SP7C_OBSERVATION = 'the user\'s observation at SP7b\'s check on production (the SP7b spec\'s Exit evidence, "The user\'s check (Task 41)"): a block placed across a fall and then removed leaves the gap, since SP7b has no runtime flow; the fall flows again with the sim\'s activation by edits (§4.11), as the user\'s "Elijo la B" has it (a cut flow recedes, and flows again when uncut).';
   const SP7D_OBSERVATION = 'the user\'s observation at SP7b\'s check on production, "Las cascadas a veces se cortan abruptamente" (the SP7b spec\'s Exit evidence, "The user\'s check (Task 41)"): near `floodedCeiling2` a flooded cave\'s spill down a cave staircase ends flat on a step, a generated front of the wallFront family: the settle\'s horizontal distance accumulates across falls, so the cap 12 (`CAP_WATER`) cuts a staircase after about 8 steps; the proposal: reset the horizontal distance after a fall (as Minecraft\'s levels do), with this SP\'s `GENERATOR_VERSION` bump; SP7c wakes such a front on an edit.';
 
-  test('§1 names each SP7b module in its entry, which exists (SP7b spec §16 item 17)', () => {
+  test('§1 names each SP7b module in its entry, which exists (SP7b spec §16 item 17; SP7c spec §16 item 16)', () => {
     expect(SP7B_MODULES.length, 'SP7B_MODULES has no rows').toBeGreaterThan(0);
     for (const [head, token, file] of SP7B_MODULES) {
       const entry = layoutEntry(head);
@@ -4453,10 +4453,10 @@ describe('master spec amendments (SP7b §16)', () => {
     }
     // The test entry's SP7b parenthesis names render.metric.ts too (F4's render parts, Task 15).
     expect(existsSync(`${ROOT_DIR}test/metrics/render.metric.ts`)).toBe(true);
-    // The sim is SP7c's since the split: its module is not built yet, so it is marked, not checked on disk. SP7c's own
-    // modules join the mark as they land (the SP7c spec §16 item 16, `SP7C_MODULES`).
+    // The sim is SP7c's since the split: its module arrived with SP7c's stepper (the SP7c plan, Task 13), so it is
+    // checked on disk; SP7c's other modules join the mark as they land (the SP7c spec §16 item 16, `SP7C_MODULES`).
     expect(layoutEntry(/^\s+sim\/fluidSim\.ts /).trim(), '§1\'s sim entry marks fluidSim.ts (SP7c)').toMatch(/^sim\/fluidSim\.ts( \w+\.ts)* \(SP7c\) edits\.ts diffStore\.ts \(SP5a\)/);
-    expect(existsSync(`${ROOT_DIR}src/sim/fluidSim.ts`), 'fluidSim.ts arrives with SP7c').toBe(false);
+    expect(existsSync(`${ROOT_DIR}src/sim/fluidSim.ts`), 'fluidSim.ts arrives with SP7c').toBe(true);
   });
 
   test('§10\'s SP7b split paragraph (SP7b spec §16 item 1)', () => {
@@ -5106,6 +5106,7 @@ describe('master spec amendments (SP7c §16)', () => {
     [/^\s+sim\//, 'permanence.ts', 'src/sim/permanence.ts'],
     [/^\s+sim\//, 'simReader.ts', 'src/sim/simReader.ts'],
     [/^\s+sim\//, 'permanentFlow.ts', 'src/sim/permanentFlow.ts'],
+    [/^\s+sim\//, 'fluidSim.ts', 'src/sim/fluidSim.ts'],
   ];
 
   test('§10\'s SP7c split paragraph (SP7c spec §16 item 1)', () => {
