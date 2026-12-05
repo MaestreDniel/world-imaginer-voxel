@@ -3,14 +3,18 @@
  * (`protoWorld.ts`), its generated values the proto's blocks with `settleWindow`'s bytes (one phase), and its current
  * values written by the test. Outside the box's columns (x0 ≤ x < x0 + w, z0 ≤ z < z0 + d), outside the world's height
  * or in an unpublished column every read is −1 (`entry` `NO_ENTRY`); inside, above the band y0 ≤ y < y0 + h is air and
- * below it stone (`ProtoWorld`'s convention).
+ * below it stone (`ProtoWorld`'s convention). `columnViews` gives the classifier its inputs (Task 12: `ColumnView`s of
+ * the proto and the generated value, with SP7b's reveal tables on request), `uniformSample` its column samples.
  */
-import { HEIGHT, MIN_Y } from '../../src/core/constants';
-import { colKey } from '../../src/core/coords';
+import { HEIGHT, MIN_Y, REVEAL_HEADER_WORDS } from '../../src/core/constants';
+import { colKey, SECTION_VOXELS, sectionBaseY } from '../../src/core/coords';
+import { newColumnSample, type ColumnSample } from '../../src/gen/column/columnStage';
+import { arrivalTable, createRevealOut, createRevealScratch, findSprings, packRevealWords } from '../../src/gen/fluids/reveal';
 import { createSettleScratch, settleWindow } from '../../src/gen/fluids/settle';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import type { SimAccess, StartView } from '../../src/sim/simReader';
-import { AIR } from '../../src/world/blocks/index';
+import { AIR, FLUID_MODE } from '../../src/world/blocks/index';
+import type { ColumnView } from '../../src/world/store/api';
 import { ProtoWorld } from './protoWorld';
 
 /** The box: x0 ≤ x < x0 + w, y0 ≤ y < y0 + h, z0 ≤ z < z0 + d, square in plan (w === d, as `settleWindow` needs). */
@@ -47,6 +51,22 @@ export interface SimWorld extends SimAccess {
   /** Column (cx, cz) reads −1 until `publish`. */
   unpublish(cx: number, cz: number): void;
   publish(cx: number, cz: number): void;
+  /**
+   * The classifier's column views (`PermanenceInputs.proto`/`generated`): views over the arrays, read live, of column
+   * (cx, cz)'s proto (blocks, proto fluid, cave bytes) and its generated value (the proto's blocks and cave bytes with
+   * the generated fluid); null unless the column lies wholly inside the box and is Published. Light 0, `aux`/`auxB`
+   * null. `revealTable()` is null unless `reveal`; then it is the column's SP7b table as D builds it (step 2b), from
+   * `findSprings` over every proto fluid voxel, the two-phase settle's flow sink with the column as its box,
+   * `arrivalTable` and `packRevealWords`, and null when it holds no entry and is not truncated; computed at its first
+   * call and kept by these views.
+   */
+  columnViews(o?: { reveal?: boolean }): ColumnViews;
+}
+
+/** `SimWorld.columnViews`' answer. */
+export interface ColumnViews {
+  proto(cx: number, cz: number): ColumnView | null;
+  generated(cx: number, cz: number): ColumnView | null;
 }
 
 /** The array world behind `SimWorld`. */
@@ -161,9 +181,100 @@ class ArrayWorld implements SimWorld {
 
   unpublish(cx: number, cz: number): void { this.unpublished.add(colKey(cx, cz)); }
   publish(cx: number, cz: number): void { this.unpublished.delete(colKey(cx, cz)); }
+
+  columnViews(o: { reveal?: boolean } = {}): ColumnViews {
+    const tables = new Map<number, Uint32Array | null>();
+    const table = (cx: number, cz: number): Uint32Array | null => {
+      if (o.reveal !== true) return null;
+      const key = colKey(cx, cz);
+      if (!tables.has(key)) tables.set(key, this.revealTableOf(cx, cz));
+      return tables.get(key)!;
+    };
+    return {
+      proto: (cx, cz) => this.columnView(cx, cz, false, table),
+      generated: (cx, cz) => this.columnView(cx, cz, true, table),
+    };
+  }
+
+  /** Whether column (cx, cz) lies wholly inside the box's columns and is Published. */
+  private columnInside(cx: number, cz: number): boolean {
+    const b = this.box;
+    return 16 * cx >= b.x0 && 16 * cx + 16 <= b.x0 + b.w && 16 * cz >= b.z0 && 16 * cz + 16 <= b.z0 + b.d
+      && !this.unpublished.has(colKey(cx, cz));
+  }
+
+  /** Column (cx, cz)'s view of the proto or (`gen`) the generated value; null as `columnViews` says. */
+  private columnView(cx: number, cz: number, gen: boolean, table: (cx: number, cz: number) => Uint32Array | null): ColumnView | null {
+    if (!this.columnInside(cx, cz)) return null;
+    const p = this.proto;
+    const x0 = 16 * cx;
+    const z0 = 16 * cz;
+    const block = gen
+      ? (lx: number, y: number, lz: number): number => this.at(this.gen, x0 + lx, y, z0 + lz) >> 8
+      : (lx: number, y: number, lz: number): number => p.block(x0 + lx, y, z0 + lz);
+    const fluid = gen
+      ? (lx: number, y: number, lz: number): number => this.at(this.gen, x0 + lx, y, z0 + lz) & 0xFF
+      : (lx: number, y: number, lz: number): number => p.fluid(x0 + lx, y, z0 + lz);
+    const cave = (lx: number, y: number, lz: number): number => p.cave(x0 + lx, y, z0 + lz);
+    /** Section `sy` of `read`, voxel index ly << 8 | lz << 4 | lx. */
+    const section = <A extends Uint8Array | Uint16Array>(out: A, sy: number, read: (lx: number, y: number, lz: number) => number): A => {
+      const yb = sectionBaseY(sy);
+      for (let i = 0; i < SECTION_VOXELS; i++) out[i] = read(i & 15, yb + (i >> 8), (i >> 4) & 15);
+      return out;
+    };
+    return {
+      cx, cz, block, fluid, cave,
+      light: () => 0,
+      sectionBlocks: (sy) => section(new Uint16Array(SECTION_VOXELS), sy, block),
+      sectionFluid: (sy) => section(new Uint8Array(SECTION_VOXELS), sy, fluid),
+      sectionLight: () => 0,
+      sectionCave: (sy) => section(new Uint8Array(SECTION_VOXELS), sy, cave),
+      aux: () => null,
+      auxB: () => null,
+      revealTable: () => table(cx, cz),
+    };
+  }
+
+  /** Column (cx, cz)'s reveal table as D's step 2b builds it (`columnViews`), over the whole box as the window. */
+  private revealTableOf(cx: number, cz: number): Uint32Array | null {
+    const p = this.proto;
+    const seeds = p.seeds();
+    const springs = new Int32Array(Math.max(1, seeds.length));
+    const nSprings = findSprings(p, seeds, seeds.length, springs);
+    if (nSprings === 0) return null;
+    const box = Int32Array.of(16 * cx, 16 * cz, 16 * cx + 16, 16 * cz + 16);
+    const keys: number[] = [];
+    const types: number[] = [];
+    const flow = { flow: (x: number, y: number, z: number, type: number): void => { keys.push(p.key(x, y, z)); types.push(type); } };
+    settleWindow(p, seeds, seeds.length, box, { set: () => {} }, createSettleScratch(), () => false, FLUID_MODE, springs, nSprings, flow);
+    if (keys.length === 0) return null;
+    const out = createRevealOut();
+    arrivalTable(p, springs, nSprings, box, Int32Array.from(keys), Uint8Array.from(types), keys.length, out, createRevealScratch());
+    if (out.count === 0 && !out.truncated) return null;
+    const words = new Uint32Array(REVEAL_HEADER_WORDS + out.count);
+    packRevealWords(out, words);
+    return words;
+  }
 }
 
 /** A `SimWorld` over `box`, its proto block per layer `fill(y)` (default AIR), no fluid, generated = current = proto. */
 export function createSimWorld(box: SimWorldBox, fill: (y: number) => number = () => AIR): SimWorld {
   return new ArrayWorld(box, fill);
+}
+
+/**
+ * A column sampler whose every lattice point holds `lakeMask`, `surfaceWaterLevel` (also the lake level under a lake,
+ * else −∞) and the river flag (`flags` bit 0, `riverWetAt`): a fresh sample per call.
+ */
+export function uniformSample(o: { lakeMask: 0 | 1; surfaceWaterLevel: number; riverWet?: boolean }): (cx: number, cz: number) => ColumnSample {
+  return (cx, cz) => {
+    const s = newColumnSample();
+    s.cx = cx;
+    s.cz = cz;
+    s.f.lakeMask.fill(o.lakeMask);
+    s.f.lakeLevel.fill(o.lakeMask === 1 ? o.surfaceWaterLevel : -Infinity);
+    s.f.surfaceWaterLevel.fill(o.surfaceWaterLevel);
+    s.flags.fill(o.riverWet === true ? 1 : 0);
+    return s;
+  };
 }
