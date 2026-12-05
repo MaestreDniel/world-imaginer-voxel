@@ -320,6 +320,15 @@ describe('normalizeHistory (§2.1)', () => {
     expect(r.dropped).toBe(2);
   });
 
+  test('the history accepts bit 7 on water and refuses it on lava (SP7c D37)', () => {
+    const air = REGISTRY.parseStateKey('air');
+    const water = step({ before: air << 8 | 0x93 });
+    const raw = history([water, step({ before: air << 8 | 0xA0 })]);
+    const r = normalizeHistory(raw, WORLD, null);
+    expect(r.history).toEqual({ worldId: WORLD, done: [water], undone: [] });
+    expect(r.dropped).toBe(1);
+  });
+
   test('a step with any bad edit is dropped whole', () => {
     const raw = history([{ edits: [edit(), edit({ y: 320 })] }, { edits: 'x' }, { edits: [] }, 7]);
     const r = normalizeHistory(raw, WORLD, null);

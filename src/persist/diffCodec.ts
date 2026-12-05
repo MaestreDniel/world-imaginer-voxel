@@ -11,6 +11,7 @@
  * ticks (D21).
  */
 import type { Hash64 } from '../core/hash';
+import { fluidFlagOk } from '../world/blocks/fluid';
 import type { ColumnDiff } from '../world/store/api';
 
 /** A pending runtime fluid tick (SP7c's; written from its spec §8.1): the voxel's packed position and its due offset. */
@@ -46,8 +47,6 @@ const MASK = VOXELS / 8;
 const DENSE = MASK + 2 * VOXELS + VOXELS;
 const TRAILER = 2;
 const TICK = 6;
-/** The fluid byte's reserved bit (`world/blocks/fluid.ts`). */
-const FLUID_RESERVED = 0x80;
 
 const sectionSize = (n: number): number => SECTION_HEADER + (n < DENSE_MIN ? ENTRY * n : DENSE);
 
@@ -269,7 +268,7 @@ function popcount8(b: number): number {
  * `DiffDecodeError` naming the case on a bad `v` or `fmt`; more than 24 sections, a `sy` ≥ 24 or sections out of
  * order; a section with n = 0, a sparse one with n ≥ 2560, a dense one with n < 2560, whose mask's popcount is not n,
  * or with a non-zero state or fluid outside its mask; an `idx` ≥ 4096; unsorted or duplicate entries or ticks; a state
- * ≥ `stateCount`; a fluid byte with its reserved bit 7 set; a short or over-long buffer.
+ * ≥ `stateCount`; a fluid byte with bit 7 set on any fluid but water (SP7c spec D37); a short or over-long buffer.
  */
 export function decodeColumnDiff(b: Uint8Array, stateCount: number): DecodedColumn {
   const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -316,7 +315,7 @@ export function decodeColumnDiff(b: Uint8Array, stateCount: number): DecodedColu
   const value = new Uint32Array(total);
   const entry = (k: number, s: number, i: number, state: number, fluid: number): void => {
     if (state >= stateCount) throw new DiffDecodeError(`state ${state} ≥ ${stateCount} at sy ${s} idx ${i}`);
-    if (fluid & FLUID_RESERVED) throw new DiffDecodeError(`fluid ${fluid} has bit 7 set at sy ${s} idx ${i}`);
+    if (!fluidFlagOk(fluid)) throw new DiffDecodeError(`fluid ${fluid} has bit 7 set at sy ${s} idx ${i}`);
     sy[k] = s;
     idx[k] = i;
     value[k] = (state << 8 | fluid) >>> 0;

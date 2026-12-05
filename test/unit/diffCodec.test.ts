@@ -12,6 +12,7 @@ import {
   decodeColumnDiff, DENSE_MIN, DiffDecodeError, encodeColumnDiff, encodeColumnSections, encodedSize, type FluidTick,
 } from '../../src/persist/diffCodec';
 import { createDiffStore, type DiffStore } from '../../src/sim/diffStore';
+import { AIR, STONE } from '../../src/world/blocks/index';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { persistFlushFixture } from '../harness/persistFixture';
 import { testRng } from '../harness/stats';
@@ -456,6 +457,30 @@ interface FixtureCase {
   readonly hex: string;
 }
 const FIXTURE = new URL('../fixtures/columnDiffV1.json', import.meta.url);
+
+describe('bit 7 in the codec (SP7c spec §2.2, D37)', () => {
+  const water = ((AIR << 8) | 0x93) >>> 0;
+  const stone = (STONE << 8) | 0;
+
+  test('the codec accepts bit 7 on water and refuses it on lava (SP7c D37)', () => {
+    // Sparse (n 1) at sy 2, dense (n 2560: stone and finite water alternating) at sy 5.
+    const n = DENSE_MIN;
+    const d: ColumnDiff = {
+      sy: Uint8Array.from({ length: 1 + n }, (_, k) => (k === 0 ? 2 : 5)),
+      idx: Uint16Array.from({ length: 1 + n }, (_, k) => (k === 0 ? 7 : k - 1)),
+      value: Uint32Array.from({ length: 1 + n }, (_, k) => (k === 0 || k % 2 === 0 ? water : stone)),
+    };
+    const out = decodeColumnDiff(encodeColumnDiff(d, [1, 2]), STATE_COUNT);
+    expect(sameDiff(out.diff, d)).toBe(true);
+    expect(out.diff.value[0]).toBe(water);
+    // Lava (0xA0) and a fluid-less byte (0x80) with bit 7: encoded as given, refused at decode.
+    for (const fluid of [0xA0, 0x80]) {
+      const b = encodeColumnDiff({ sy: Uint8Array.of(2), idx: Uint16Array.of(7), value: Uint32Array.of((AIR << 8) | fluid) }, [1, 2]);
+      rejects(b, 'has bit 7 set', STATE_COUNT);
+      rejects(b, `fluid ${fluid} has bit 7 set at sy 2 idx 7`, STATE_COUNT);
+    }
+  });
+});
 
 describe('the committed hex fixture (SP5b spec §6.1 E1: `test/fixtures/columnDiffV1.json`)', () => {
   const { cases } = JSON.parse(readFileSync(FIXTURE, 'utf8')) as { cases: FixtureCase[] };

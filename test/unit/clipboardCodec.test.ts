@@ -160,6 +160,12 @@ describe('ClipboardV1 (SP5c §4.1, D24)', () => {
     }
   });
 
+  test('the clipboard clears bit 7 at encode and its decode keeps refusing it (SP7c D37)', () => {
+    expect(encodeClipboard(1, 1, 1, Uint32Array.of(AIR << 8 | 0x93)).fluids[0]).toBe(0x13);
+    const stored = encodeClipboard(1, 1, 1, Uint32Array.of(AIR << 8 | 0x13));
+    expect(decodeClipboard({ ...stored, fluids: Uint8Array.of(0x93) })).toEqual({ ok: false });
+  });
+
   test('SP6b\'s seven states (SP6b spec D36) round-trip by state key, in either key order; rotateState and mirrorState map each to itself', () => {
     const keys = ['moss_block', 'dripstone_block', 'abyss_stone', 'abyss_stone_veined', 'cracked_abyss_stone', 'abyss_shale', 'abyss_ash'];
     const states = keys.map((k) => REGISTRY.parseStateKey(k));

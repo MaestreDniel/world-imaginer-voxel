@@ -34,12 +34,16 @@ export const CLIPBOARD_KEY = 'clipboard';
 export const MAX_CLIPBOARD_KEYS = MAX_STATES;
 /** A side of the box is an integer 1-64 (§2.1's selection limit). */
 const MAX_SIDE = 64;
-/** The fluid byte's reserved bit (`world/blocks/fluid.ts`): set, the clipboard is unreadable. */
+/**
+ * The fluid byte's bit 7 (`world/blocks/fluid.ts`): set, the clipboard is unreadable. The decode still refuses it: SP7c
+ * stores water with bit 7 cleared (its spec D37), so an SP7c clipboard reads in an SP7b build.
+ */
 const FLUID_RESERVED = 0x80;
 
 /**
  * The clipboard of a W × H × D box of voxel values `state << 8 | fluid` (index `(y · d + z) · w + x`): `keys` the distinct
- * state keys in first-use order, `states[i]` an index into them, `fluids[i]` the fluid byte.
+ * state keys in first-use order, `states[i]` an index into them, `fluids[i]` the fluid byte with bit 7 cleared (SP7c D37:
+ * a paste writes it finite again).
  */
 export function encodeClipboard(w: number, h: number, d: number, values: Uint32Array): ClipboardV1 {
   const n = w * h * d;
@@ -57,7 +61,7 @@ export function encodeClipboard(w: number, h: number, d: number, values: Uint32A
       keys.push(REGISTRY.stateKey(s));
     }
     states[i] = k;
-    fluids[i] = v & 0xFF;
+    fluids[i] = v & 0x7F;
   }
   return { v: 1, w, h, d, keys, states, fluids };
 }

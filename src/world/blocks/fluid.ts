@@ -30,6 +30,8 @@ export const fluidUnsettled = (b: number): boolean => (b & 64) !== 0;
 export const hasFluid = (b: number): boolean => (b & 48) !== 0;
 /** True when bit 7, the finite flag, is set (SP7c spec §2.2). */
 export const fluidFinite = (b: number): boolean => (b & FLUID_FINITE) !== 0;
+/** True unless bit 7 is set on a byte whose type is not water: the validators' rule (SP7c spec §2.2, D37). */
+export const fluidFlagOk = (b: number): boolean => (b & FLUID_FINITE) === 0 || fluidType(b) === FLUID_WATER;
 /** The volume in eighths (SP7c spec §2.1, D15): 8 − level on a fluid byte, 0 without fluid. */
 export const volumeOf = (b: number): number => (hasFluid(b) ? 8 - (b & 7) : 0);
 /** `b` holding `n` eighths, n 1 … 8 (level 8 − n), its other bits kept; an empty voxel is written `NO_FLUID`. */

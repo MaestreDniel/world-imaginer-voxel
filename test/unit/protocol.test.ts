@@ -1162,6 +1162,25 @@ describe('the packed `edits` form (SP5c spec §10.4, D28\'s lever 1)', () => {
   });
 });
 
+describe('bit 7 in the sim\'s messages (SP7c spec §2.2, D37)', () => {
+  const edit = (o: Record<string, unknown> = {}) => ({ x: 5, y: 70, z: -3, op: 'set', value: 1 << 8, expect: 0, ...o });
+  const edits = (...es: unknown[]) => ({ type: 'edits', id: 4, edits: es });
+  const packed = (value: number, expect: number) => ({ type: 'edits', id: 4, packed: packEdits([edit({ value, expect }) as Edit]) });
+  const copied = (values: Uint32Array) => ({ type: 'copied', id: 9, values, generated: null, why: null });
+
+  test('the edit messages accept bit 7 on water and refuse it on lava (SP7c D37)', () => {
+    expect(parseToSim(edits(edit({ value: AIR << 8 | 0x90, expect: AIR << 8 | 0x93 })))).not.toBeNull();
+    expect(parseToSim(edits(edit({ value: AIR << 8 | 0xA0, expect: AIR << 8 | 0x93 })))).toBeNull();
+    expect(parseToSim(packed(AIR << 8 | 0x90, AIR << 8 | 0x93))).not.toBeNull();
+    expect(parseToSim(packed(AIR << 8 | 0xA0, AIR << 8 | 0x93))).toBeNull();
+  });
+
+  test('the `copied` reply accepts bit 7 on water and refuses it on lava (SP7c D37)', () => {
+    expect(parseFromSim(copied(Uint32Array.of(AIR << 8 | 0x93)))).not.toBeNull();
+    expect(parseFromSim(copied(Uint32Array.of(AIR << 8 | 0xA0)))).toBeNull();
+  });
+});
+
 
 describe('findCave with a cave biome (SP6b spec §9.3, D11; Task 48)', () => {
   const ok = { kind: 0, biome: 3, x: 20400, y: 222, z: -4800, radius: 1024, budgetMs: 2000 };

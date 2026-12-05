@@ -5,8 +5,8 @@
  */
 import { describe, expect, test } from 'vitest';
 import {
-  FLUID_FINITE, FLUID_WATER, fluidFalling, fluidFinite, fluidLevel, fluidType, fluidUnsettled, hasFluid, NO_FLUID, packFluid,
-  volumeOf, WATER_SOURCE, withVolume,
+  FLUID_FINITE, FLUID_WATER, fluidFalling, fluidFinite, fluidFlagOk, fluidLevel, fluidType, fluidUnsettled, hasFluid, NO_FLUID,
+  packFluid, volumeOf, WATER_SOURCE, withVolume,
 } from '../../src/world/blocks/fluid';
 import { surfaceHeight } from '../../src/world/blocks/fluidRules';
 
@@ -30,6 +30,16 @@ describe('the finite flag (SP7c spec §2.2, D16)', () => {
         for (const o of [false, true]) expect(surfaceHeight(f, s, o), `byte ${b}, sameAbove ${s}, occluder ${o}`).toBe(surfaceHeight(b, s, o));
       }
     }
+  });
+});
+
+describe('the validators\' bit-7 rule (SP7c spec §2.2, D37)', () => {
+  test('fluidFlagOk accepts bit 7 on water and refuses it on lava (SP7c D37)', () => {
+    expect(fluidFlagOk(0x93)).toBe(true);
+    expect(fluidFlagOk(0x13)).toBe(true);
+    expect(fluidFlagOk(0)).toBe(true);
+    expect(fluidFlagOk(0xA0)).toBe(false);
+    expect(fluidFlagOk(0x80)).toBe(false);
   });
 });
 

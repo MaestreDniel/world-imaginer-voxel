@@ -25,6 +25,7 @@ import { genKey, stageHashes } from '../core/stage/hash';
 import { NO_ENTRY } from '../sim/diffStore';
 import { MAX_STEP_EDITS } from '../sim/edits';
 import { REGISTRY } from '../world/blocks';
+import { fluidFlagOk } from '../world/blocks/fluid';
 import type { ColumnDiff } from '../world/store/api';
 import { worldRange, type KV, type WriteOp, type WriteResult } from './kv';
 
@@ -385,13 +386,13 @@ export function normalizeState(raw: unknown, worldId: string, b: StateBounds): {
 
 /**
  * A history value under today's ids, or −1 when the sim's `editOk` would refuse it: `NO_VALUE`, or a u32 whose state,
- * after the remap, is below `REGISTRY.stateCount` and whose fluid byte has its reserved bit 7 clear (the codec refuses
- * it). A state past the stored table is refused, an unknown one is air.
+ * after the remap, is below `REGISTRY.stateCount` and whose fluid byte has bit 7 only on water (SP7c D37; the codec
+ * refuses it on any other fluid). A state past the stored table is refused, an unknown one is air.
  */
 function historyValue(v: unknown, to: Int32Array | null): number {
   if (!isU32(v)) return -1;
   if (v === NO_VALUE) return v;
-  if ((v & 0x80) !== 0) return -1;
+  if (!fluidFlagOk(v & 0xFF)) return -1;
   if (to !== null && (v >>> 8) >= to.length) return -1;
   const r = to === null ? v + 0 : remapValue(v, to).value;
   return r >>> 8 < REGISTRY.stateCount ? r : -1;

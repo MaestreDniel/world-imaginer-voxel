@@ -50,6 +50,7 @@ import type { SplineLeaf } from '../metrics/splineStats';
 import { MAX_COPY_SIDE, MAX_STEP_EDITS, type Edit, type EditRefusal } from '../sim/edits';
 import { payloadProblem, type ColumnMeshPayload } from '../mesh/column';
 import type { HistoryWrite, StateRecord, WorldRecord } from '../persist/saves';
+import { fluidFlagOk } from '../world/blocks/fluid';
 import { REGISTRY } from '../world/blocks/index';
 import type { ColumnDiff, ColumnView } from '../world/store/api';
 import { COLUMN_TABLE_BYTES } from '../world/store/columnTable';
@@ -929,10 +930,11 @@ const EDIT_REFUSALS: Readonly<Record<EditRefusal, true>> = Object.freeze({ unloa
 const isU32 = (v: unknown): v is number => isInt(v) && v >= 0 && v <= 0xFFFFFFFF;
 /**
  * A u32 voxel value whose state (`v >>> 8`) is a registry state: D's guard (`diffStatesOk`) refuses any other, so an
- * entry the sim recorded from one would fail every later D of its column (SIM-3). Its fluid byte's reserved bit 7 is
- * clear: the column codec refuses it, so a flushed entry holding it would make its column unreadable (SP5b PER-1).
+ * entry the sim recorded from one would fail every later D of its column (SIM-3). Its fluid byte has bit 7 only on water
+ * (SP7c D37): the column codec refuses it on any other fluid, so a flushed entry holding it would make its column
+ * unreadable (SP5b PER-1).
  */
-const isVoxelValue = (v: unknown): v is number => isU32(v) && v >>> 8 < REGISTRY.stateCount && (v & 0x80) === 0;
+const isVoxelValue = (v: unknown): v is number => isU32(v) && v >>> 8 < REGISTRY.stateCount && fluidFlagOk(v & 0xFF);
 /** One edit of a batch: integer coordinates inside the world, a known op, value and expect u32 with a registry state. */
 const editOk = (e: unknown): boolean =>
   isObj(e) && isInt(e['x']) && isInt(e['z']) && pointInWindow(e['x'], e['z']) && isInt(e['y']) && e['y'] >= -64 && e['y'] <= 319
@@ -1055,18 +1057,18 @@ const diffEntriesOk = (sy: Uint8Array, idx: Uint16Array): boolean => {
   return true;
 };
 
-/** Every value a voxel value of a registry state with its fluid's bit 7 clear (`isVoxelValue`). */
+/** Every value a voxel value of a registry state with bit 7 only on water (SP7c D37; `isVoxelValue`). */
 const voxelValuesOk = (a: Uint32Array): boolean => {
   const n = REGISTRY.stateCount;
-  for (let k = 0; k < a.length; k++) if (a[k]! >>> 8 >= n || (a[k]! & 0x80) !== 0) return false;
+  for (let k = 0; k < a.length; k++) if (a[k]! >>> 8 >= n || !fluidFlagOk(a[k]! & 0xFF)) return false;
   return true;
 };
 /** A `copied`'s `why`: null (read) or one of the two reasons. */
 const COPY_WHYS: readonly unknown[] = [null, 'outside', 'unloaded'];
 /**
  * A `copied`'s shape (SP5c spec §3.3): an integer id, `why` one of the three; with `why` null a `Uint32Array` `values` and
- * `generated` null or a `Uint32Array`, every value of both a registry state with its fluid's bit 7 clear; with a reason
- * both null. The lengths, and whether `generated` was asked for, are the client's check (it holds the request).
+ * `generated` null or a `Uint32Array`, every value of both a registry state with bit 7 only on water (SP7c D37); with a
+ * reason both null. The lengths, and whether `generated` was asked for, are the client's check (it holds the request).
  */
 const copiedOk = (m: Record<string, unknown>): boolean => {
   const { values, generated, why } = m;
