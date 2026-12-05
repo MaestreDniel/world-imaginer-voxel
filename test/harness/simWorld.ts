@@ -83,13 +83,13 @@ export interface SimWorld extends StepWorld {
   unpublish(cx: number, cz: number): void;
   publish(cx: number, cz: number): void;
   /**
-   * The classifier's column views (`PermanenceInputs.proto`/`generated`): views over the arrays, read live, of column
-   * (cx, cz)'s proto (blocks, proto fluid, cave bytes) and its generated value (the proto's blocks and cave bytes with
-   * the generated fluid); null unless the column lies wholly inside the box and is Published. Light 0, `aux`/`auxB`
-   * null. `revealTable()` is null unless `reveal`; then it is the column's SP7b table as D builds it (step 2b), from
+   * The classifier's column views (`PermanenceInputs.proto`/`generated`/`hasProto`): views over the arrays, read
+   * live, of column (cx, cz)'s proto (blocks, proto fluid, cave bytes) and its generated value (the proto's blocks and
+   * cave bytes with the generated fluid); null unless the column lies wholly inside the box and is Published. Light 0,
+   * `aux`/`auxB` null. `revealTable()` is null unless `reveal`; then it is the column's SP7b table as D builds it (step 2b), from
    * `findSprings` over every proto fluid voxel, the two-phase settle's flow sink with the column as its box,
    * `arrivalTable` and `packRevealWords`, and null when it holds no entry and is not truncated; computed at its first
-   * call and kept by these views.
+   * call and kept by these views. `hasProto` answers whether `proto` would answer a view, building none.
    */
   columnViews(o?: { reveal?: boolean }): ColumnViews;
 }
@@ -98,6 +98,7 @@ export interface SimWorld extends StepWorld {
 export interface ColumnViews {
   proto(cx: number, cz: number): ColumnView | null;
   generated(cx: number, cz: number): ColumnView | null;
+  hasProto(cx: number, cz: number): boolean;
 }
 
 /** The array world behind `SimWorld`. */
@@ -258,6 +259,7 @@ class ArrayWorld implements SimWorld {
     return {
       proto: (cx, cz) => this.columnView(cx, cz, false, table),
       generated: (cx, cz) => this.columnView(cx, cz, true, table),
+      hasProto: (cx, cz) => this.columnInside(cx, cz),
     };
   }
 

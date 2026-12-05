@@ -55,6 +55,8 @@ function fakeWorld() {
   const hasProto = (cx: number, cz: number): boolean => !noProto.has(`${cx},${cz}`)
     && (protoRange === null || (cx >= protoRange[0] && cx <= protoRange[1] && cz >= protoRange[2] && cz <= protoRange[3]));
   const calls = { proto: 0, generated: 0, sample: 0 };
+  /** `hasProto`'s calls (a presence test building no view). */
+  const presence = { calls: 0 };
   const column = (cx: number, cz: number, generated: boolean): ProtoColumn => ({
     block: (lx, y, lz) => blocks.get(key(16 * cx + lx, y, 16 * cz + lz)) ?? STONE,
     fluid: (lx, y, lz) => {
@@ -66,6 +68,7 @@ function fakeWorld() {
   });
   const inputs: PermanenceInputs = {
     proto: (cx, cz) => { calls.proto++; return hasProto(cx, cz) ? column(cx, cz, false) : null; },
+    hasProto: (cx, cz) => { presence.calls++; return hasProto(cx, cz); },
     generated: (cx, cz) => { calls.generated++; return hasProto(cx, cz) ? column(cx, cz, true) : null; },
     sample: (cx, cz) => {
       calls.sample++;
@@ -73,11 +76,8 @@ function fakeWorld() {
       return s === undefined ? handSample(cx, cz, 0, 63) : s;
     },
   };
-  /** `inputs` with `hasProto` (a presence test building no view), its calls counted in `presence`. */
-  const presence = { calls: 0 };
-  const heldInputs: PermanenceInputs = { ...inputs, hasProto: (cx, cz) => { presence.calls++; return hasProto(cx, cz); } };
   const w = {
-    inputs, calls, heldInputs, presence,
+    inputs, calls, presence,
     /** Sets voxel (x, y, z): its block, proto fluid byte and cave byte. */
     set(x: number, y: number, z: number, block: number, fluid = NO_FLUID, cave = 0) {
       blocks.set(key(x, y, z), block);
@@ -220,13 +220,17 @@ describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
     expect(p.classOf(5, 60, 5)).toBe(CLASS_PERMANENT);
     expect(p.classOf(21, 60, 5)).toBe(CLASS_PERMANENT);
     expect(w.calls.sample, 'dropAll: both samples are built again').toBe(5);
-    expect(w.calls.proto - before).toBe(18);
+    expect(w.calls.proto - before, 'dropAll released every view: (0, 0)\'s 3 × 3, then the three (1, 0) adds').toBe(12);
     expect(p.stats).toEqual({ ...NO_SEARCH, columns: 2, samplesBuilt: 5, classified: 6 });
   });
 
-  test('with hasProto the proto views are held per column; a presence test builds no view (rulings R12, R15)', () => {
+  test('hasProto is required; the proto views are held per column; a presence test builds no view (rulings R12, R15)', () => {
     const w = fakeWorld().pool(5, 60, 5).pool(6, 60, 5).pool(7, 60, 5).pool(8, 60, 5).pool(21, 60, 5);
-    const p = createPermanence(w.heldInputs);
+    // No caller can leave the presence test out (so the handler's tickReady never builds its 49 views).
+    // @ts-expect-error -- inputs without hasProto do not type-check
+    const noPresence: PermanenceInputs = { proto: w.inputs.proto, generated: w.inputs.generated, sample: w.inputs.sample };
+    expect(noPresence.hasProto).toBeUndefined();
+    const p = createPermanence(w.inputs);
     expect(p.classOf(5, 60, 5)).toBe(CLASS_PERMANENT);
     expect(w.calls.proto, 'the 3 × 3 fetched once').toBe(9);
     expect(p.classOf(6, 60, 5)).toBe(CLASS_PERMANENT);
@@ -704,6 +708,7 @@ describe('rule 2: permanence of flows by derivation (SP7c spec §2.3)', () => {
     const p = createPermanence({
       proto: (cx, cz) => (noProto.has(colKey(cx, cz)) ? null : views.proto(cx, cz)),
       generated: (cx, cz) => (noGenerated.has(colKey(cx, cz)) ? null : views.generated(cx, cz)),
+      hasProto: (cx, cz) => !noProto.has(colKey(cx, cz)) && views.hasProto(cx, cz),
       sample: LAKE,
     });
     // A proto of C's 5 × 5 outside its 3 × 3: rule 2 parks, rule 1 still answers.

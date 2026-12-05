@@ -116,8 +116,10 @@
  *   z)` reaches every column whose box lies within 16 blocks of (x, z) on each axis (the cap 12 plus the search's 4:
  *   a change farther away moves no pair or pull of the box). The engine's write wrapper invalidates each tick write
  *   that changes the block or whose value before or after is water the derivation reads as permanent or untouched
- *   (bit 7 clear, or the fluid byte with bit 7 masked equal to the generated one); the handler invalidates every edit
- *   write (Task 29). A column gone (below) drops the kept copies of its 3 × 3.
+ *   (bit 7 clear, or the fluid byte with bit 7 masked equal to the generated one); the handler invalidates every voxel
+ *   an accepted edit batch writes, `still` edits (paste, cut, move) included though they schedule nothing (Tasks 24,
+ *   29): a write no invalidation reaches would leave a kept derivation stale, and the result would depend on the
+ *   cache's history (a reload starts it empty). A column gone (below) drops the kept copies of its 3 × 3.
  * - **Parking** (§4.2, §7, D9): parked entries are kept per column (colKey → index → remaining delay), every walk over
  *   sorted keys. Before the first `setDisc` every column is inside the disc. A column **may tick** (`check`, memoised
  *   per tick) when it lies inside the disc (`inSimDisc`), every column of its 3 × 3 holds its proto and is Published,
@@ -897,7 +899,10 @@ export interface FluidSim {
   parkedColumns(): Float64Array;
   /** Popped entries parked because a proto the classifier reads was missing (`classReady` false), cumulative. */
   readonly classifyParked: number;
-  /** The derivation cache's invalidation (§3.3, `Stepper.invalidate`): the handler calls it for every edit write. */
+  /**
+   * The derivation cache's invalidation (§3.3, `Stepper.invalidate`): the handler calls it for every voxel an accepted
+   * edit batch writes, `still` edits included (the module comment).
+   */
   invalidate(x: number, y: number, z: number): void;
   /** Derivations run (`Stepper.derivations`). */
   readonly derivations: number;

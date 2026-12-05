@@ -43,11 +43,11 @@
  *   the class; `known`, classified), and the column's sample, built by `inp.sample` once per column life and kept until
  *   `drop`/`dropAll` (a column freed, a terrain Apply). `CLASS_MISSING` (missing data, as above, or a null sample) is
  *   never cached: the caller parks and asks again. Nothing is saved; a reload re-derives the same classes (D17).
- * - **Presence and the held views** (rulings R12, R15): with `inp.hasProto` (the store's table lookup and alive bit),
- *   a proto's presence is tested without building a view, and each column's proto view is held once fetched, so a
- *   window's nine views, `tickReady`'s 49 tests and `openWater`'s read cost map lookups. A view reads its column's
- *   record live, so a held view is read only after the presence test passes; `drop` releases the column's view, and
- *   with it every window holding the column, `dropAll` every view. Without `hasProto` every read asks `inp.proto`.
+ * - **Presence and the held views** (rulings R12, R15): `inp.hasProto` (the store's table lookup and alive bit, a
+ *   required input, so no caller can leave it out) tests a proto's presence without building a view, and each
+ *   column's proto view is held once fetched, so a window's nine views, `tickReady`'s 49 tests and `openWater`'s read
+ *   cost map lookups. A view reads its column's record live, so a held view is read only after the presence test
+ *   passes; `drop` releases the column's view, and with it every window holding the column, `dropAll` every view.
  */
 import { HEIGHT, MIN_Y, REVEAL_HEADER_WORDS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz, colKeyInto } from '../core/coords';
@@ -74,10 +74,10 @@ export interface PermanenceInputs {
   /** The retained proto set of column (cx, cz) (`store.proto`). */
   proto(cx: number, cz: number): ProtoColumn | null;
   /**
-   * Whether `proto(cx, cz)` would answer a view, building none (`store.hasProto`); given, the proto views are held per
-   * column (the module comment). Default: every read asks `proto`.
+   * Whether `proto(cx, cz)` would answer a view, building none (`store.hasProto`); the proto views are held per column
+   * behind it (the module comment). Required (rulings R15): without it `tickReady` would build 49 views per check.
    */
-  hasProto?(cx: number, cz: number): boolean;
+  hasProto(cx: number, cz: number): boolean;
   /** The column's generated value (`store.generated`; rule 2, Task 12). */
   generated(cx: number, cz: number): ProtoColumn | null;
   /** The column's sample (`createSimSampler`); called at most once per column life. */
@@ -138,8 +138,8 @@ export interface Permanence {
   classifyNeeds(cx: number, cz: number, out: Float64Array): number;
   /**
    * Whether every proto of the 7 × 7 centred on column (cx, cz) is present: a tick popping a voxel of the column reads
-   * the classes of its 3 × 3 (§2.3); false parks the column's ticks. Tests the protos' presence only (`inp.hasProto`
-   * when given, building no view; no sample, no entry).
+   * the classes of its 3 × 3 (§2.3); false parks the column's ticks. Tests the protos' presence only (`inp.hasProto`,
+   * building no view; no sample, no entry).
    */
   tickReady(cx: number, cz: number): boolean;
   /** Forgets column (cx, cz)'s cache entry, its sample included; nothing when it holds none. */
@@ -267,15 +267,14 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   /** The column whose 3 × 3 `win` holds (`colKey`), NaN when released. */
   let winKey = NaN;
   const hasProto = inp.hasProto;
-  /** The proto views held per column (`colKey`), only with `inp.hasProto`. */
+  /** The proto views held per column (`colKey`). */
   const held = new Map<number, ProtoColumn>();
 
   /**
-   * Column (cx, cz)'s proto view when its proto is present, else null: with `inp.hasProto`, the presence test and the
-   * held view (fetched once, then held); else `inp.proto`.
+   * Column (cx, cz)'s proto view when its proto is present, else null: the presence test (`inp.hasProto`) and the held
+   * view (fetched once, then held).
    */
   const protoOf = (cx: number, cz: number): ProtoColumn | null => {
-    if (hasProto === undefined) return inp.proto(cx, cz);
     if (!hasProto(cx, cz)) return null;
     const key = KEY(cx, cz);
     const got = held.get(key);
@@ -285,8 +284,6 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     return v;
   };
 
-  /** Whether column (cx, cz)'s proto is present (`inp.hasProto`, else `inp.proto` non-null). */
-  const present = (cx: number, cz: number): boolean => (hasProto !== undefined ? hasProto(cx, cz) : inp.proto(cx, cz) !== null);
   const onSearch = o.onSearch;
   const fastPath = o.fastPath !== false;
   // Rule 2's state, allocated at its first use and kept: the generated window, the derivation and its world, the
@@ -488,7 +485,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
    * derivation; false (nothing of C marked) when data it needs is missing.
    */
   const ruleTwo = (cx: number, cz: number, e: ColumnEntry): boolean => {
-    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (!present(cx + dx, cz + dz)) return false;
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (!hasProto(cx + dx, cz + dz)) return false;
     gwin ??= new GeneratedWindow();
     const g = gwin;
     let k = 0;
@@ -668,7 +665,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       return k;
     },
     tickReady(cx, cz) {
-      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (!present(cx + dx, cz + dz)) return false;
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (!hasProto(cx + dx, cz + dz)) return false;
       return true;
     },
     drop(cx, cz) {
