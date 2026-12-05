@@ -5191,6 +5191,26 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(line('Visible value in every SP: ')).toContain('the water seen falling in SP7b, lakes that drain and falls that pull back in SP7c, the water fronts in SP7d, lava and the tools meeting the water in SP7e. The riskiest integrations');
   });
 
+  test('§4.11\'s rules as built (SP7c spec §16 item 7)', () => {
+    const s411 = text.slice(text.indexOf('### 4.11 '), text.indexOf('### 4.12 '));
+    expect(s411).toContain('the rules read the generated proto as it still stands');
+    expect(s411).toContain('volume in eighths in the level bits');
+    expect(s411).toContain('each opening\'s map bounded to its column\'s 3 × 3');
+    expect(s411).toContain('a new source forms between two sources **of the generated world still standing** (generation: proto sources, §3.14)');
+    expect(s411).toContain('reactions → SP7e');
+    expect(s411.split('\n'), 'the pre-SP7c new-source rule').not.toContain('- a new source forms between two sources;');
+    // The list is item 7's "Rules" text verbatim, a bullet per clause (the quoted clause unquoted).
+    const item7 = spec.split('\n').find((l) => l.trimStart().startsWith('- **Rules:** permanent and finite water '))?.trim() ?? '';
+    const lines = s411.split('\n');
+    const from = lines.indexOf('**Rules** (`fluidRules.ts`, shared with settle):');
+    expect(from, 'no **Rules** list in §4.11').toBeGreaterThan(0);
+    const to = lines.indexOf('', from + 1);
+    const bullets = lines.slice(from + 1, to);
+    expect(bullets).toHaveLength(8);
+    for (const b of bullets) expect(b.startsWith('- '), b).toBe(true);
+    expect(`- **Rules:** ${bullets.map((b) => b.slice(2)).join(' ')}`).toBe(item7.replace('; "a new source', '; a new source').replace('§3.14)";', '§3.14);'));
+  });
+
   test('§2.2\'s bit 7 is the finite flag (SP7c spec §16 item 8)', () => {
     const lines = text.split('\n');
     expect(lines).toContain('| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; ignored by every reader but the sim |');

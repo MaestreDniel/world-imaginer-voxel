@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { springOutlet } from '../../src/gen/fluids/reveal';
 import { NO_ENTRY } from '../../src/sim/diffStore';
+import { createDrainMaps } from '../../src/sim/drainMap';
 import { createStepper, finiteCode, voxelClass, type ClassOf } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
@@ -342,10 +343,13 @@ function expectNoBit6(log: TickLogEntry[]): void {
   for (const e of log) if ((e.after & FLUID_FINITE) !== 0) expect(e.after & 64, `${e.x},${e.y},${e.z} at tick ${e.tick}`).toBe(0);
 }
 
-/** `runRounds` asserting that the finite eighths are conserved and no write sets bit 6 on finite water. */
-function runConserved(w: SimWorld, seeds: Array<[number, number, number]>, maxRounds: number): ReturnType<typeof runRounds> {
+/**
+ * `runRounds` (with `stepper`, default `stepperOf(w)`) asserting that the finite eighths are conserved and no write sets
+ * bit 6 on finite water.
+ */
+function runConserved(w: SimWorld, seeds: Array<[number, number, number]>, maxRounds: number, stepper = stepperOf(w)): ReturnType<typeof runRounds> {
   const before = w.finiteEighths();
-  const r = runRounds(w, stepperOf(w), seeds, maxRounds);
+  const r = runRounds(w, stepper, seeds, maxRounds);
   expect(w.finiteEighths(), 'volume is conserved').toBe(before);
   expectNoBit6(r.log);
   return r;
@@ -804,5 +808,298 @@ describe('the stepper: where permanent and finite water meet; lava never written
     s.beginTick(w.snapshot());
     expect(s.step(3, 0, 0, () => { throw new Error('scheduled'); })).toBe(false);
     expect(s.step(-9, 0, -9, () => { throw new Error('scheduled'); })).toBe(false);
+  });
+});
+
+/** A stepper over `w` following the drain map (§3.4 step 3), `w.openWater` its untouched open water (Task 17's form). */
+const drainStepperOf = (w: SimWorld) =>
+  createStepper(w, w.classOf, createPermanentFlow(), { drain: createDrainMaps(), openWater: (x, y, z) => w.openWater(x, y, z) });
+
+/** Every water voxel of `w`'s band, as (x, y, z). */
+function wetVoxels(w: SimWorld): Array<[number, number, number]> {
+  const out: Array<[number, number, number]> = [];
+  for (const [x, y, z] of band(w)) if (isWater(fluidAt(w, x, y, z))) out.push([x, y, z]);
+  return out;
+}
+
+/** The finite eighths `w` holds at (x, y, z) (bit 7 or not: these fixtures' water is all finite). */
+const eighthsAt = (w: SimWorld, x: number, y: number, z: number): number => (isWater(fluidAt(w, x, y, z)) ? volumeOf(fluidAt(w, x, y, z)) : 0);
+
+/**
+ * A lake-fed spill along a walled channel in rock (1 high, 1 wide, at z 0), every voxel finite: the lake's sources
+ * x −6 … −1, z −1 … 1 at the channel's first layer, the channel from x 0 to 14: `flat` at y 1; `stair` at y 2 to x 3,
+ * then y 1; `ledge` at y 4 to x 3, a 3-block drop at x 3, then y 1.
+ */
+function walledSpill(kind: 'flat' | 'stair' | 'ledge'): SimWorld {
+  const w = rock();
+  const top = kind === 'flat' ? 1 : kind === 'stair' ? 2 : 4;
+  for (let x = 0; x <= 3; x++) w.setBlock(x, top, 0, AIR);
+  for (let y = 1; y <= top; y++) w.setBlock(3, y, 0, AIR);
+  for (let x = 3; x <= 14; x++) w.setBlock(x, 1, 0, AIR);
+  for (let z = -1; z <= 1; z++) for (let x = -6; x <= -1; x++) w.setFluid(x, top, z, WATER_SOURCE);
+  w.generate();
+  w.classOf = () => CLASS_FINITE;
+  return w;
+}
+
+/**
+ * `staircaseWorld`'s corridor fed by a lake, every voxel finite: the lake's sources x −3 … 0, z −2 … 2, y 11 … 12 (its
+ * top layer y 12, the corridor's first row, whose exit is (1, 12, 0)); the spill runs down the half-slope stairs and
+ * stops at the cap 12, its front at (12, 6, 0) capped (bit 6), the corridor open beyond it.
+ */
+function lakeStaircase(): SimWorld {
+  const w = simOf(staircaseWorld(WATER_SOURCE), () => STONE);
+  for (let y = 11; y <= 12; y++) for (let z = -2; z <= 2; z++) for (let x = -3; x <= 0; x++) w.setFluid(x, y, z, WATER_SOURCE);
+  w.generate();
+  w.classOf = () => CLASS_FINITE;
+  return w;
+}
+
+/**
+ * A lake on a plateau spilling down an open-ground stair, every voxel finite. The plateau stone up to y 10 for x ≤ 3;
+ * the lake's sources x −10 … 1, z −4 … 4, y 9 … 10 (its top layer y 10); its lip a notch (2 … 3, 10, 0) through the rim;
+ * east of it terraces open across every z, stone up to 8 − ⌊(x − 4)/2⌋ (x 4 … 19), down to the plane (y ≤ 0).
+ */
+function openStairLake(): SimWorld {
+  const w = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 48, h: 20, d: 48 }, (y) => (y <= 0 ? STONE : AIR));
+  for (let z = -16; z < 32; z++) {
+    for (let x = -16; x <= 3; x++) for (let y = 1; y <= 10; y++) w.setBlock(x, y, z, STONE);
+    for (let x = 4; x < 32; x++) for (let y = 1; y <= 8 - ((x - 4) >> 1); y++) w.setBlock(x, y, z, STONE);
+  }
+  for (let y = 9; y <= 10; y++) for (let z = -4; z <= 4; z++) for (let x = -10; x <= 1; x++) w.setFluid(x, y, z, WATER_SOURCE);
+  w.setBlock(2, 10, 0, AIR).setBlock(3, 10, 0, AIR);
+  w.generate();
+  w.classOf = () => CLASS_FINITE;
+  return w;
+}
+
+/**
+ * Asserts the lake drawn down to below its exit's layer `top` (x0 … x1, z0 … z1): at `top` at most a film of 1/8 per
+ * voxel (step 4: films left off the map stay), the layer below as generated (full), nothing above.
+ */
+function expectDrawnDown(w: SimWorld, x0: number, x1: number, z0: number, z1: number, top: number): void {
+  for (let z = z0; z <= z1; z++) {
+    for (let x = x0; x <= x1; x++) {
+      expect(eighthsAt(w, x, top, z), `the film at ${x},${top},${z}`).toBeLessThanOrEqual(1);
+      expect(w.value(x, top - 1, z), `the layer below at ${x},${top - 1},${z}`).toBe(w.generated(x, top - 1, z));
+      expect(eighthsAt(w, x, top - 1, z)).toBe(8);
+      expect(fluidAt(w, x, top + 1, z), `above at ${x},${top + 1},${z}`).toBe(NO_FLUID);
+    }
+  }
+}
+
+describe('the stepper: finite water follows the drain map and comes to rest (SP7c §3.4 step 3, "At rest")', () => {
+  test('a generated lake at rest moves nothing when touched far from an opening', () => {
+    // A 12 × 12 × 3 lake of proto sources (x, z 2 … 13, y 1 … 3) sunk into ground up to y 3, classified with every
+    // corner a lake's: finite. No voxel has room or a lower side; its centre surface voxel and neighbours touched.
+    const w = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 64, h: 24, d: 64 }, (y) => (y <= 3 ? STONE : AIR));
+    for (let y = 1; y <= 3; y++) for (let z = 2; z <= 13; z++) for (let x = 2; x <= 13; x++) w.setFluid(x, y, z, WATER_SOURCE);
+    w.generate();
+    w.classOf = w.classify(uniformSample({ lakeMask: 1, surfaceWaterLevel: 3 }));
+    expect(w.classOf(7, 3, 7), 'the lake').toBe(CLASS_FINITE);
+    expect(w.openWater(7, 3, 7), 'lake water is not open water').toBe(false);
+    const s = drainStepperOf(w);
+    const r = runRounds(w, s, [[7, 3, 7], [8, 3, 7], [7, 3, 8], [7, 2, 7]], 20);
+    expect(r.log).toEqual([]);
+    expect(r.atRest).toBe(true);
+    expect(s.absorbed).toBe(0);
+    expect(s.missing).toBe(0);
+  });
+
+  test('a spill falling by one per block is at rest', () => {
+    // §3.4 "At rest": a lake's spill over flat ground, or between walls down a stair or over a ledge; every water voxel
+    // touched, with the drain map.
+    for (const kind of ['flat', 'stair', 'ledge'] as const) {
+      const w = walledSpill(kind);
+      const levels: number[] = [];
+      for (let x = 0; x <= 14; x++) if (isWater(fluidAt(w, x, 1, 0)) && (fluidAt(w, x, 1, 0) & 8) === 0) levels.push(fluidAt(w, x, 1, 0) & 7);
+      expect(levels.length, `${kind}: a spill on the channel's floor`).toBeGreaterThan(3);
+      for (let i = 1; i < levels.length; i++) expect(levels[i]! - levels[i - 1]!, `${kind}: falling by one per block`).toBe(1);
+      const s = drainStepperOf(w);
+      const r = runRounds(w, s, wetVoxels(w), 40);
+      expect(r.log, kind).toEqual([]);
+      expect(r.atRest, kind).toBe(true);
+    }
+  });
+
+  test('a capped spill front shares on and draws the lake down until its top lies below the spill\'s exit', () => {
+    const w = lakeStaircase();
+    expect(fluidAt(w, 12, 6, 0), 'the capped front').toBe(water(0, true, true));
+    expect(fluidAt(w, 13, 6, 0)).toBe(NO_FLUID);
+    expect(fluidAt(w, 1, 12, 0), 'the exit').toBe(water(1));
+    for (let z = -2; z <= 2; z++) for (let x = -3; x <= 0; x++) expect(eighthsAt(w, x, 12, z)).toBe(8);
+    const total = w.finiteEighths();
+    // The voxel past the front broken (an edit writing air there), which schedules the front.
+    w.write(13, 6, 0, AIR << 8);
+    const s = drainStepperOf(w);
+    const r = runRounds(w, s, [[13, 6, 0]], 4000);
+    expect(r.atRest).toBe(true);
+    expect(w.finiteEighths() + s.absorbed, 'volume is conserved').toBe(total);
+    expect(s.absorbed).toBe(0);
+    expectNoBit6(r.log);
+    expect(r.log.some((e) => e.x === 13 && e.y === 6 && e.z === 0), 'the front shared on').toBe(true);
+    // The lake's top layer drained through the spill: what is left lies below the exit's layer, but for films.
+    expectDrawnDown(w, -3, 0, -2, 2, 12);
+  });
+
+  test('a touched stair spill draws the lake down to its lip and comes to rest', () => {
+    // Rulings R15 (§3.4 "At rest"): a voxel over a fall with a dry side that has room below shares on when touched.
+    const w = openStairLake();
+    expect(fluidAt(w, 3, 10, 0), 'the lip').toBe(water(2));
+    expect(fluidAt(w, 4, 9, 0), 'the fall off the lip').toBe(FALLING);
+    const total = w.finiteEighths();
+    const s = drainStepperOf(w);
+    const r = runRounds(w, s, [[3, 10, 0]], 4000);
+    expect(r.atRest).toBe(true);
+    expect(w.finiteEighths() + s.absorbed, 'volume is conserved').toBe(total);
+    expectNoBit6(r.log);
+    let below = 0;
+    for (let z = -16; z < 32; z++) for (let x = 20; x < 32; x++) below += eighthsAt(w, x, 1, z);
+    expect(below, 'the spill ran down to the plane').toBeGreaterThan(0);
+    expectDrawnDown(w, -10, 1, -4, 4, 10);
+  });
+
+  test('a voxel of 1/8 moves only by the map', () => {
+    // On the plane, 1/8 at (1, 1, 0) and at (2, 1, 0), two from the opening (0, 1, 0) over a dug hole (0, 0, 0).
+    const thin = (hole: boolean): SimWorld => {
+      const w = plane();
+      if (hole) w.setBlock(0, 0, 0, AIR);
+      w.generate();
+      w.write(1, 1, 0, (AIR << 8) | finite(1));
+      w.write(2, 1, 0, (AIR << 8) | finite(1));
+      return w;
+    };
+    const w = thin(true);
+    const r = runConserved(w, [[1, 1, 0], [2, 1, 0]], 100, drainStepperOf(w));
+    expect(r.atRest).toBe(true);
+    // Round 1: (1, 1, 0) passes its eighth to the opening, then (2, 1, 0), two from it, passes into (1, 1, 0).
+    expect(atRound(r.log, 1).filter((e) => e.x === 2)).toEqual([{ tick: 5, x: 2, y: 1, z: 0, before: (AIR << 8) | finite(1), after: AIR << 8 }]);
+    // Both eighths fell into the hole; the layer is dry.
+    expect(w.value(0, 0, 0)).toBe((AIR << 8) | finite(2));
+    for (let z = -16; z < 16; z++) for (let x = -16; x < 16; x++) expect(fluidAt(w, x, 1, z), `${x},1,${z}`).toBe(NO_FLUID);
+    // Without the map they never move (a 1/8 never shares, and the fall needs room below).
+    const v = thin(true);
+    const q = runConserved(v, [[1, 1, 0], [2, 1, 0]], 100, stepperOf(v));
+    expect(q.log).toEqual([]);
+    expect(q.atRest).toBe(true);
+    // With no opening on its layer, never.
+    const u = thin(false);
+    const t = runConserved(u, [[1, 1, 0], [2, 1, 0]], 100, drainStepperOf(u));
+    expect(t.log).toEqual([]);
+    expect(t.atRest).toBe(true);
+  });
+
+  test('the map move never fills its receiver', () => {
+    // A channel (0 … 2, 1, 0) in rock over a hole at (0, 0, 0): the opening (0, 1, 0), then 1 and 2 on the map.
+    const channel = (near: number, far: number): SimWorld => {
+      const w = rock();
+      for (let x = 0; x <= 2; x++) w.setBlock(x, 1, 0, AIR);
+      w.setBlock(0, 0, 0, AIR);
+      w.generate();
+      w.write(1, 1, 0, (AIR << 8) | finite(near));
+      w.write(2, 1, 0, (AIR << 8) | finite(far));
+      return w;
+    };
+    // 8/8 beside 7/8 nearer the opening: the move would fill it, so nothing moves (nor shares: 7 > 8 − 2).
+    const full = channel(7, 8);
+    const s = drainStepperOf(full);
+    s.beginTick(full.snapshot());
+    expect(s.step(2, 1, 0, () => {})).toBe(false);
+    expect(full.value(1, 1, 0)).toBe((AIR << 8) | finite(7));
+    expect(full.value(2, 1, 0)).toBe((AIR << 8) | FULL);
+    // 7/8 beside 6/8: one eighth moves; the receiver holds 7.
+    const fits = channel(6, 7);
+    const t = drainStepperOf(fits);
+    t.beginTick(fits.snapshot());
+    expect(t.step(2, 1, 0, () => {})).toBe(true);
+    expect(fits.value(1, 1, 0)).toBe((AIR << 8) | finite(7));
+    expect(fits.value(2, 1, 0)).toBe((AIR << 8) | finite(6));
+    // Over a whole drain (the capped spill's): every 1-eighth increase beside a 1-eighth decrease on its layer in the
+    // same round, with no decrease above it (not a fall), leaves its receiver at ≤ 7.
+    const w = lakeStaircase();
+    w.write(13, 6, 0, AIR << 8);
+    const r = runRounds(w, drainStepperOf(w), [[13, 6, 0]], 4000);
+    expect(r.atRest).toBe(true);
+    const delta = (e: TickLogEntry): number => (isWater(e.after & 0xFF) ? volumeOf(e.after & 0xFF) : 0) - (isWater(e.before & 0xFF) ? volumeOf(e.before & 0xFF) : 0);
+    const key = (e: TickLogEntry, dx: number, dy: number, dz: number): string => `${e.tick},${e.x + dx},${e.y + dy},${e.z + dz}`;
+    const decreases = new Set(r.log.filter((e) => delta(e) === -1).map((e) => key(e, 0, 0, 0)));
+    const lowered = new Set(r.log.filter((e) => delta(e) < 0).map((e) => key(e, 0, 0, 0)));
+    let pairs = 0;
+    for (const e of r.log) {
+      if (delta(e) !== 1 || lowered.has(key(e, 0, 1, 0))) continue;
+      if (![[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dx, dz]) => decreases.has(key(e, dx!, 0, dz!)))) continue;
+      pairs++;
+      expect(volumeOf(e.after & 0xFF), `${e.x},${e.y},${e.z} at tick ${e.tick}`).toBeLessThanOrEqual(7);
+    }
+    expect(pairs, 'the drain makes such moves').toBeGreaterThan(100);
+  });
+
+  test('every §3.8 fixture so far comes to rest within 20,000 ticks and conserves volume', () => {
+    /** A fixture: its world, then its phases, each an edit (the test's, counted) and the voxels it schedules. */
+    type Phase = { edit: (w: SimWorld) => void; seeds: Array<[number, number, number]> };
+    const none = (): void => {};
+    const lakeDent = (): SimWorld => {
+      // A 9 × 9 × 2 lake in a stone ring on the plane, finite.
+      const w = plane();
+      for (let y = 1; y <= 2; y++) for (let z = -5; z <= 5; z++) for (let x = -5; x <= 5; x++) {
+        if (Math.abs(x) === 5 || Math.abs(z) === 5) w.setBlock(x, y, z, STONE);
+        else w.setFluid(x, y, z, WATER_SOURCE);
+      }
+      w.generate();
+      w.classOf = (x, y, z) => (Math.abs(x) < 5 && Math.abs(z) < 5 && y >= 1 && y <= 2 ? CLASS_FINITE : CLASS_PERMANENT);
+      return w;
+    };
+    const drainedLakeTop: Array<[number, number, number]> = [];
+    for (let z = -8; z <= 8; z++) for (let x = 1; x <= 14; x++) drainedLakeTop.push([x, 2, z]);
+    const fixtures: Array<[string, () => SimWorld, Phase[]]> = [
+      ['the lone source', () => { const w = plane().setFluid(0, 1, 0, WATER_SOURCE); w.generate(); w.clearFlows(); return w; }, [{ edit: none, seeds: [[0, 1, 0]] }]],
+      ['the spring', () => {
+        const w = plane();
+        for (let y = 1; y <= 3; y++) for (let z = -16; z < 16; z++) for (let x = -16; x <= 0; x++) w.setBlock(x, y, z, STONE);
+        w.setFluid(0, 1, 0, WATER_SOURCE);
+        w.generate();
+        w.clearFlows();
+        return w;
+      }, [{ edit: none, seeds: [[0, 1, 0]] }]],
+      ['the cut and uncut fall', () => cliffSpring(), [
+        { edit: (w) => w.write(1, 8, 0, STONE << 8), seeds: [[1, 8, 0]] },
+        { edit: (w) => w.write(1, 8, 0, AIR << 8), seeds: [[1, 8, 0]] },
+      ]],
+      ['the capped front', () => {
+        const p = staircaseWorld(WATER_SOURCE);
+        p.setBlock(0, 13, 0, STONE);
+        const w = simOf(p, () => STONE);
+        w.generate();
+        return w;
+      }, [{ edit: none, seeds: [[12, 6, 0]] }]],
+      ['the bucket', () => plane(), [{ edit: (w) => w.write(0, 1, 0, (AIR << 8) | FULL), seeds: [[0, 1, 0]] }]],
+      ['the lake dent', lakeDent, [{ edit: (w) => w.write(0, 2, 0, AIR << 8), seeds: [[0, 2, 0]] }]],
+      ['the spring into a drained lake', () => { const w = springLake(); w.classOf = lakeClass; return w; }, [
+        { edit: (w) => { for (const [x, y, z] of drainedLakeTop) w.write(x, y, z, (AIR << 8) | finite(2)); }, seeds: drainedLakeTop },
+      ]],
+      ['the sea wall', () => seaWallCave(false), [{ edit: (w) => w.write(-3, 4, 0, AIR << 8), seeds: [[-3, 4, 0]] }]],
+      ['the feeding flows', () => {
+        const w = rock();
+        for (let x = 0; x <= 2; x++) w.setBlock(x, 1, 0, AIR);
+        w.setFluid(0, 1, 0, WATER_SOURCE);
+        w.generate();
+        return w;
+      }, [{ edit: (w) => w.write(0, 1, 0, STONE << 8), seeds: [[1, 1, 0], [2, 1, 0]] }]],
+    ];
+    for (const [name, make, phases] of fixtures) {
+      const w = make();
+      const s = drainStepperOf(w);
+      for (const [i, { edit, seeds }] of phases.entries()) {
+        const before = w.finiteEighths();
+        edit(w);
+        const edits = w.finiteEighths() - before;
+        const absorbed = s.absorbed;
+        const r = runRounds(w, s, seeds, 4000);
+        expect(r.atRest, `${name} (${i}): at rest within 4,000 rounds`).toBe(true);
+        expect(w.finiteEighths() + (s.absorbed - absorbed), `${name} (${i}): before + edits = after + absorbed`).toBe(before + edits);
+        expect(s.missing, name).toBe(0);
+        expectNoBit6(r.log);
+      }
+    }
   });
 });

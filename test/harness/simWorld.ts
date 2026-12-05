@@ -6,7 +6,8 @@
  * below it stone (`ProtoWorld`'s convention). `columnViews` gives the classifier its inputs (Task 12: `ColumnView`s of
  * the proto and the generated value, with SP7b's reveal tables on request), `uniformSample` its column samples. Task 13
  * makes it the stepper's `StepWorld`: the class function `classOf`, the entry rule modulo bit 7, `classify`,
- * `finiteEighths`, and the round driver `runRounds` with its tick log.
+ * `finiteEighths`, and the round driver `runRounds` with its tick log; Task 17 adds `openWater` from `classify`'s
+ * permanence (the stepper's `openWater` option).
  */
 import { HEIGHT, MIN_Y, REVEAL_HEADER_WORDS } from '../../src/core/constants';
 import { colKey, SECTION_VOXELS, sectionBaseY } from '../../src/core/coords';
@@ -15,7 +16,7 @@ import { arrivalTable, createRevealOut, createRevealScratch, findSprings, packRe
 import { createSettleScratch, settleWindow } from '../../src/gen/fluids/settle';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { voxelClass, type ClassOf, type Stepper, type StepWorld } from '../../src/sim/fluidSim';
-import { CLASS_FINITE, CLASS_PERMANENT, createPermanence } from '../../src/sim/permanence';
+import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import type { StartView } from '../../src/sim/simReader';
 import { FLUID_FINITE, FLUID_WATER, fluidType, volumeOf } from '../../src/world/blocks/fluid';
 import { AIR, FLUID_MODE } from '../../src/world/blocks/index';
@@ -54,8 +55,13 @@ export interface SimWorld extends StepWorld {
    * value. −1 voxels read `NO_ENTRY`.
    */
   entry(x: number, y: number, z: number): number;
-  /** The classifier over `columnViews()` and `sample` (`createPermanence`), as a `ClassOf`. */
+  /** The classifier over `columnViews()` and `sample` (`createPermanence`), as a `ClassOf`; `openWater` reads it too. */
   classify(sample: (cx: number, cz: number) => ColumnSample): ClassOf;
+  /**
+   * Untouched open water at (x, y, z) by the permanence the last `classify` built (`Permanence.openWater`: rule 1's
+   * untagged sea or river test); false before any `classify`. The stepper's `openWater` option.
+   */
+  openWater(x: number, y: number, z: number): boolean;
   /** Σ `volumeOf` over the band's water whose `voxelClass` (by `classOf`) is finite: the finite eighths. */
   finiteEighths(): number;
   /** Sets the proto's block (generated and current follow until `generate`). */
@@ -102,6 +108,8 @@ class ArrayWorld implements SimWorld {
   cur: Int32Array;
   readonly unpublished = new Set<number>();
   classOf: ClassOf = () => CLASS_PERMANENT;
+  /** The permanence the last `classify` built (`openWater`'s); null before. */
+  perm: Permanence | null = null;
   writeHook: ((x: number, y: number, z: number, before: number, after: number) => void) | null = null;
 
   constructor(box: SimWorldBox, fill: (y: number) => number) {
@@ -168,8 +176,11 @@ class ArrayWorld implements SimWorld {
 
   classify(sample: (cx: number, cz: number) => ColumnSample): ClassOf {
     const p = createPermanence({ ...this.columnViews(), sample });
+    this.perm = p;
     return (x, y, z) => p.classOf(x, y, z);
   }
+
+  openWater(x: number, y: number, z: number): boolean { return this.perm !== null && this.perm.openWater(x, y, z); }
 
   finiteEighths(): number {
     const b = this.box;

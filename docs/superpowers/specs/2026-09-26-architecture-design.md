@@ -1216,11 +1216,14 @@ MeshPhysicalMaterial transmission and Reflector are never used.
 **Scheduled ticks** sit in a heap keyed by `(dueTick, packedPos)` and are deduplicated with a Map.
 
 **Rules** (`fluidRules.ts`, shared with settle):
-- falling is unlimited; spread follows the level rules;
-- flow prefers the nearest drop;
-- a new source forms between two sources;
-- unsupported flow drains;
-- lava source + water → obsidian, flowing lava + water → cobblestone, water onto lava → stone.
+- permanent and finite water (the user's classes, derived from the generator at first touch; a flooded cave is sea-connected when a search through cave water inside its column's 3 × 3 reaches the sea or a river);
+- volume in eighths in the level bits;
+- the rules read the generated proto as it still stands;
+- permanent flows re-derived each tick as the settle derives them (its value/distance pairs, cap 12) from the standing permanent sources, receding when underived;
+- finite water falls first, then shares in eighths toward the nearest voxel with room below, then follows the drain map toward the openings, each opening's map bounded to its column's 3 × 3 and read from the tick's start, so a lake drains down to the gap (Point 1 (a)), empty → air, layers of 1/8 kept;
+- finite water falling into permanent water is absorbed, and a permanent flow replaces finite water at least as full;
+- a new source forms between two sources **of the generated world still standing** (generation: proto sources, §3.14);
+- reactions → SP7e (lava still in SP7c).
 
 **Activation.** Only block updates caused by user edits (and their consequences) schedule ticks. Truncated `unsettled` generation fronts wake only when such an update touches them. Every change the sim makes is edit-caused and goes into the DiffStore, so the world is always generated state plus diffs, with no lineage bit.
 
