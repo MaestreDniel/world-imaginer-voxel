@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from 'vitest';
 import { CAVE_KIND } from '../../src/core/constants';
+import { colKey } from '../../src/core/coords';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { seedFromInput } from '../../src/core/seed';
 import {
@@ -44,6 +45,10 @@ function fakeWorld() {
   const caves = new Map<string, number>();
   const samples = new Map<string, ColumnSample | null>();
   const noProto = new Set<string>();
+  /** When set, only columns inside [cxa, cxb] × [cza, czb] have a proto. */
+  let protoRange: [number, number, number, number] | null = null;
+  const hasProto = (cx: number, cz: number): boolean => !noProto.has(`${cx},${cz}`)
+    && (protoRange === null || (cx >= protoRange[0] && cx <= protoRange[1] && cz >= protoRange[2] && cz <= protoRange[3]));
   const calls = { proto: 0, generated: 0, sample: 0 };
   const column = (cx: number, cz: number, generated: boolean): ProtoColumn => ({
     block: (lx, y, lz) => blocks.get(key(16 * cx + lx, y, 16 * cz + lz)) ?? STONE,
@@ -55,8 +60,8 @@ function fakeWorld() {
     revealTable: () => null,
   });
   const inputs: PermanenceInputs = {
-    proto: (cx, cz) => { calls.proto++; return noProto.has(`${cx},${cz}`) ? null : column(cx, cz, false); },
-    generated: (cx, cz) => { calls.generated++; return noProto.has(`${cx},${cz}`) ? null : column(cx, cz, true); },
+    proto: (cx, cz) => { calls.proto++; return hasProto(cx, cz) ? column(cx, cz, false) : null; },
+    generated: (cx, cz) => { calls.generated++; return hasProto(cx, cz) ? column(cx, cz, true) : null; },
     sample: (cx, cz) => {
       calls.sample++;
       const s = samples.get(`${cx},${cz}`);
@@ -84,6 +89,8 @@ function fakeWorld() {
     sample(cx: number, cz: number, s: ColumnSample | null) { samples.set(`${cx},${cz}`, s); return w; },
     dropProto(cx: number, cz: number) { noProto.add(`${cx},${cz}`); return w; },
     restoreProto(cx: number, cz: number) { noProto.delete(`${cx},${cz}`); return w; },
+    /** Only columns cxa … cxb × cza … czb have a proto from now on. */
+    protosIn(cxa: number, cxb: number, cza: number, czb: number) { protoRange = [cxa, cxb, cza, czb]; return w; },
   };
   return w;
 }
@@ -366,5 +373,93 @@ describe('the connection search (SP7c spec §2.3, Point 2 (b))', () => {
     expect(p.classOf(50, 40, 8)).toBe(CLASS_FINITE);
     expect(events).toEqual([['start', 0], ['end', 7], ['start', 0], ['end', 5]]);
     expect(p.stats).toMatchObject({ searches: 2, searchVisits: 12, searchVisitsMax: 7, components: 2 });
+  });
+});
+
+/**
+ * Each column's own window and the classifier's data reach (SP7c spec §2.3): a class is a function of the voxel's
+ * column and the generated data alone, whatever column is touched first; classifying a column reads its 5 × 5's protos
+ * (`classifyNeeds`), a tick its 7 × 7's (`tickReady`).
+ */
+describe('per-column windows and the data reach (SP7c spec §2.3)', () => {
+  /** Every order of the given items. */
+  const orders = (xs: number[]): number[][] => xs.length <= 1 ? [xs]
+    : xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [x, ...rest]));
+  /** The sea (x −16 … −1, y 50 … 62, z 0 … 15) and a tagged tube at y 55, z 8, x 0 … 63; stone around. */
+  const fourColumnCave = () => {
+    const w = fakeWorld().protosIn(-3, 6, -3, 3);
+    for (let y = 50; y <= 62; y++) for (let z = 0; z <= 15; z++) w.row(-16, -1, y, z, false);
+    return w.row(0, 63, 55, 8, true);
+  };
+  /** The tube's classes, touching columns 0-3 in `order`, each column's voxels in x order. */
+  const touch = (p: ReturnType<typeof createPermanence>, order: number[]): number[] => {
+    const map = new Array<number>(64).fill(-2);
+    for (const c of order) for (let x = 16 * c; x < 16 * c + 16; x++) map[x] = p.classOf(x, 55, 8);
+    return map;
+  };
+
+  test('the four-column flooded cave gets the same classes in every touch order (SP7c §2.3)', () => {
+    const w = fourColumnCave();
+    const want = Array.from({ length: 64 }, (_, x) => x < 16 ? CLASS_PERMANENT : CLASS_FINITE);
+    const all = orders([0, 1, 2, 3]);
+    expect(all).toHaveLength(24);
+    for (const order of all) {
+      const p = createPermanence(w.inputs);
+      expect(touch(p, order), `order ${order.join('')}`).toEqual(want);
+      // Column 0's window reaches the sea; columns 1-3's windows end inside the tube: three bound hits.
+      expect(p.stats, `order ${order.join('')}`).toMatchObject({ searches: 4, components: 4, componentsAtBound: 3 });
+      p.dropAll();
+      expect(touch(p, [...order].reverse()), `order ${order.join('')}, reversed after dropAll`).toEqual(want);
+      expect(p.stats).toMatchObject({ searches: 8, components: 8, componentsAtBound: 6 });
+    }
+    // The protos given are exactly the union of the four columns' 7 × 7s.
+    const p = createPermanence(w.inputs);
+    for (let c = 0; c <= 3; c++) expect(p.tickReady(c, 0), `column ${c}`).toBe(true);
+    expect(p.tickReady(-1, 0)).toBe(false);
+    expect(p.tickReady(4, 0)).toBe(false);
+  });
+
+  test('classifyNeeds names the 5 × 5', () => {
+    const p = createPermanence(fakeWorld().inputs);
+    const out = new Float64Array(32).fill(-1);
+    expect(p.classifyNeeds(2, -1, out)).toBe(25);
+    const want: number[] = [];
+    for (let cz = -3; cz <= 1; cz++) for (let cx = 0; cx <= 4; cx++) want.push(colKey(cx, cz));
+    expect(want[0]).toBe(colKey(0, -3));
+    expect(want[24]).toBe(colKey(4, 1));
+    expect(Array.from(out.subarray(0, 25))).toEqual(want);
+    expect(Array.from(out.subarray(25)), 'nothing past the 25').toEqual(new Array<number>(7).fill(-1));
+  });
+
+  test('tickReady needs the 7 × 7', () => {
+    const w = fakeWorld();
+    const p = createPermanence(w.inputs);
+    const [cx, cz] = [2, -1];
+    expect(p.tickReady(cx, cz)).toBe(true);
+    w.dropProto(cx + 3, cz - 3);
+    expect(p.tickReady(cx, cz), 'a corner of the 7 × 7 missing').toBe(false);
+    w.restoreProto(cx + 3, cz - 3).dropProto(cx + 4, cz).dropProto(cx, cz - 4);
+    expect(p.tickReady(cx, cz), 'columns outside the 7 × 7 are not read').toBe(true);
+    w.dropProto(cx, cz);
+    expect(p.tickReady(cx, cz), 'the column itself').toBe(false);
+    expect(w.calls.sample, 'tickReady builds no sample').toBe(0);
+    expect(p.stats.columns).toBe(0);
+  });
+
+  test('a missing window proto parks the class', () => {
+    const w = fakeWorld().row(4, 10, 40, 8, true).pool(6, 60, 8);
+    const p = createPermanence(w.inputs);
+    const [cx, cz] = [0, 0];
+    w.dropProto(cx + 1, cz);
+    expect(p.classOf(4, 40, 8), 'tagged water').toBe(CLASS_MISSING);
+    expect(p.classOf(6, 60, 8), 'untagged water').toBe(CLASS_MISSING);
+    expect(p.tickReady(cx, cz)).toBe(false);
+    expect(p.stats).toMatchObject({ searches: 0, classified: 0 });
+    // Never cached: once the proto is back, the class with nothing missing.
+    w.restoreProto(cx + 1, cz);
+    expect(p.tickReady(cx, cz)).toBe(true);
+    expect(p.classOf(4, 40, 8)).toBe(CLASS_FINITE);
+    expect(p.classOf(6, 60, 8)).toBe(CLASS_PERMANENT);
+    expect(p.stats).toMatchObject({ searches: 1, classified: 8 });
   });
 });

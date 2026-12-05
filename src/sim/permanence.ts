@@ -18,13 +18,16 @@
  *   (finite, counted). Only C's voxels take C's result: a neighbour's voxels take their own column's search, so a class
  *   never depends on the touch order. A missing proto or sample of the 3 × 3 gives `CLASS_MISSING`, nothing marked.
  * - **Rule 2** (a voxel that is not proto fluid): Task 12; here `CLASS_MISSING`.
+ * - **The data reach**: `classOf` reads the protos of the voxel's column's 3 × 3 (Task 12's rule 2 widens it to the
+ *   5 × 5, which `classifyNeeds` names: rule 2 reads its neighbours' searches). A tick popping a voxel of column P reads
+ *   the classes of P's 3 × 3, so it needs the protos of P's 7 × 7 (`tickReady`); the engine parks P's ticks until then.
  * - **The cache**: per column (`colKey`), two bitsets over its 98,304 voxels, index (y + 64)·256 + lz·16 + lx (`perm`,
  *   the class; `known`, classified), and the column's sample, built by `inp.sample` once per column life and kept until
  *   `drop`/`dropAll` (a column freed, a terrain Apply). `CLASS_MISSING` (a missing 3 × 3 proto or a null sample) is never
  *   cached: the caller parks and asks again. Nothing is saved; a reload re-derives the same classes (D17).
  */
 import { HEIGHT, MIN_Y } from '../core/constants';
-import { colKey } from '../core/coords';
+import { colKey, colKeyInto } from '../core/coords';
 import { buildColumnSample, nearestCornerIndex, newColumnSample, type ColumnSample } from '../gen/column/columnStage';
 import type { GenContext } from '../gen/context';
 import { springOutlet } from '../gen/fluids/reveal';
@@ -79,6 +82,16 @@ export interface PermanenceOptions {
 export interface Permanence {
   /** The class of world voxel (x, y, z), y in −64 … 319 (else `RangeError`): `CLASS_FINITE`, `CLASS_PERMANENT` or `CLASS_MISSING`. */
   classOf(x: number, y: number, z: number): number;
+  /**
+   * The colKeys of the 5 × 5 centred on column (cx, cz), whose protos classifying the column reads (rule 2 reads its
+   * neighbours' searches, §2.3), into `out[0 … 24]`, dz outer, dx inner; returns 25.
+   */
+  classifyNeeds(cx: number, cz: number, out: Float64Array): number;
+  /**
+   * Whether every proto of the 7 × 7 centred on column (cx, cz) is present: a tick popping a voxel of the column reads
+   * the classes of its 3 × 3 (§2.3); false parks the column's ticks. Reads the protos only (no sample, no entry).
+   */
+  tickReady(cx: number, cz: number): boolean;
   /** Forgets column (cx, cz)'s cache entry, its sample included; nothing when it holds none. */
   drop(cx: number, cz: number): void;
   /** Forgets every column's entry (a terrain Apply). */
@@ -95,6 +108,7 @@ const HAS_FLUID = hasFluid;
 const SPRING_OUTLET = springOutlet;
 const CORNER = nearestCornerIndex;
 const KEY = colKey;
+const KEY_INTO = colKeyInto;
 /** A column's voxels, and its bitsets' bytes (12,288). */
 const COLUMN_VOXELS = HEIGHT * 256;
 const BITSET_BYTES = COLUMN_VOXELS >> 3;
@@ -331,6 +345,15 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       } finally {
         win.views.fill(null);
       }
+    },
+    classifyNeeds(cx, cz, out) {
+      let k = 0;
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) KEY_INTO(out, k++, cx + dx, cz + dz);
+      return k;
+    },
+    tickReady(cx, cz) {
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (inp.proto(cx + dx, cz + dz) === null) return false;
+      return true;
     },
     drop(cx, cz) {
       if (cache.delete(KEY(cx, cz))) stats.columns--;
