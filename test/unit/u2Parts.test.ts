@@ -61,11 +61,22 @@ describe('u2PartLeaves (SP7c spec §1, lever 1)', () => {
   test('u2PartLeaves(1) is one part with every leaf; the split is deterministic and longest-first', () => {
     expect(u2PartLeaves(1)).toEqual([PATHS]);
     expect(u2PartLeaves(2)).toEqual(parts);
-    const heavy = PATHS.find((p) => !isIslandLeaf(p))!;
-    const cost = { ...Object.fromEntries(PATHS.map((p) => [p, 1])), [heavy]: PATHS.length * 10 };
-    const split = u2PartLeaves(2, cost);
+    // The last non-island leaf: assigned in schema order, the leaves before it would already have split between the
+    // parts, so it ends up alone in part 0 only if the units go longest-first.
+    const nonIsland = PATHS.filter((p) => !isIslandLeaf(p));
+    const heavy = nonIsland.at(-1)!;
+    const ones = Object.fromEntries(PATHS.map((p) => [p, 1]));
+    const split = u2PartLeaves(2, { ...ones, [heavy]: PATHS.length * 10 });
     expect(split[0]).toEqual([heavy]);
     expect(split[1]).toEqual(PATHS.filter((p) => p !== heavy));
+    // Ties go by first path ascending, then to the lower k: two equal heavy leaves whose schema order is the reverse of
+    // their path order land with the smaller path in part 0.
+    const i = nonIsland.findIndex((p, j) => j > 0 && p < nonIsland[j - 1]!);
+    expect(i).toBeGreaterThan(0);
+    const [late, early] = [nonIsland[i]!, nonIsland[i - 1]!];
+    const tie = u2PartLeaves(2, { ...ones, [early]: PATHS.length * 10, [late]: PATHS.length * 10 });
+    expect(tie[0]).toContain(late);
+    expect(tie[1]).toContain(early);
   });
 });
 
