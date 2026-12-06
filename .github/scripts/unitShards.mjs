@@ -62,7 +62,10 @@ const DIR = 'test/unit';
  * 47487553128, 47642488990). Each job is about its longest file or its sum over about 2.6-2.8 (rest 774 s / 298 s;
  * heavy-a 922 s / 326 s). By those means the shards summed heavy-a about 789 s (surfaceFuzz 233 s its floor), heavy-b
  * about 700 (cavesMetric 225 s), rest about 700 and liveness about 658; heavy-a bound two of the three cold runs past
- * the line (5:41, 5:47). `relight` (mean 58 s) moves from `heavy-a` to `liveness`: about 731 and 716 s.
+ * the line (5:41, 5:47). `relight` (mean 58 s) moved from `heavy-a` to `liveness` (f6034a2): cold run 47644714755 #1-#2
+ * read 5:27 and 5:59, heavy-a 3:11 and 3:10, but `liveness` became the pole (5:02, 5:43; summed 957 s with relight's
+ * 59 s on a slow runner, livenessCaveBiomes 202 s), so `relight` moves on to `heavy-b`, floor-bound by cavesMetric
+ * (3:48 and 4:36 there; summed 612 s on #2, about 671 s with relight, about 231 s over 2.9 beside its 208 s floor).
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -71,9 +74,9 @@ export const SHARDS = {
     'revealSprings', 'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth'),
   'heavy-b': named('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
-    'permanentFlow', 'fluidStep', 'drainMap', 'fluidSim', 'simWriter'),
+    'permanentFlow', 'fluidStep', 'drainMap', 'fluidSim', 'simWriter', 'relight'),
   liveness: named('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aWater',
-    'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight'),
+    'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands'),
   rest: null,
 };
 
