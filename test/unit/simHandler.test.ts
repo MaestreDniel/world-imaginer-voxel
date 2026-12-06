@@ -19,7 +19,7 @@ import { seedFromInput } from '../../src/core/seed';
 import { createSimClient } from '../../src/engine/simClient';
 import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
-import { decodeColumnDiff, encodeColumnDiff } from '../../src/persist/diffCodec';
+import { decodeColumnDiff, encodeColumnDiff, encodeColumnSections, type FluidTick } from '../../src/persist/diffCodec';
 import type { KV, WriteOp } from '../../src/persist/kv';
 import { createMemoryKV, type MemoryKV } from '../../src/persist/memory';
 import { assembleHistory, createStepIds, flushOps, todayStateTable, wholeWrite, writeRecord, type HistoryRecord, type HistoryWrite, type StateRecord, type WorldRecord } from '../../src/persist/saves';
@@ -29,7 +29,7 @@ import { createFluidSim, type FluidSim } from '../../src/sim/fluidSim';
 import { WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, GLASS, STONE } from '../../src/world/blocks/index';
 import { packEdits, type BackedUpMsg, type CopiedMsg, type DiffMsg, type Edit, type EditedMsg, type ErrorMsg, type FlushedMsg, type FromSim, type LoadedMsg, type TickedMsg } from '../../src/workers/protocol';
-import { createMemorySimHandler, createSimHandler, flushSyncPart, SIM_DRAIN_MS, type SimHandler, type SimReply } from '../../src/workers/simHandler';
+import { createMemorySimHandler, createSimHandler, flushSyncPart, SIM_DRAIN_MS, type SimHandler, type SimReply, type TickSource } from '../../src/workers/simHandler';
 import { R_READER, SIM_THREAD } from '../../src/world/store/reclaim';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { attachStore, type VoxelStore } from '../../src/world/store/store';
@@ -555,7 +555,7 @@ describe('the sim handler on a shared seed-42 region (SP5a spec §2.1)', () => {
       undo(s.handler, a);
     });
 
-    test('a column reverted to its generated value deletes its key', async () => {
+    test('a column reverted to its generated value keeps its key while its edits\' ticks are pending: no section, the ticks in its trailer (SP7c §5.5; a column with neither is deleted, `flushSyncPart`\'s case)', async () => {
       const kv = createMemoryKV();
       const s = await opened(kv, 'wf2', { flushSeq: 0 });
       const a = spot(-1, 0, 14, 3);
@@ -569,8 +569,29 @@ describe('the sim handler on a shared seed-42 region (SP5a spec §2.1)', () => {
       s.send(flushOf(11, 'wf2'));
       await s.until(3);
       expect(okOf(s.got[2]!).columns).toBe(1);
-      expect(opsOf(write.mock.calls[0]![0])).toEqual([['delete', 'diffs', ['wf2', a.key]], ['put', 'state', 'wf2']]);
-      expect(diffsOf(kv, 'wf2').size).toBe(0);
+      // This sim never resumes, so the two edits' ticks (the voxel and its 6 neighbours, all in a's column) are pending.
+      expect(opsOf(write.mock.calls[0]![0])).toEqual([['put', 'diffs', ['wf2', a.key]], ['put', 'state', 'wf2']]);
+      const d = diffsOf(kv, 'wf2').get(a.key)!;
+      expect(d.diff.sy).toHaveLength(0);
+      expect(d.ticks.map((t) => t.dueOffset)).toEqual([5, 5, 5, 5, 5, 5, 5]);
+    });
+
+    test('an edit on a column\'s edge marks the column its neighbour\'s tick lands in: a flush before any tick writes it, ticks only (SP7c §5.5)', async () => {
+      const kv = createMemoryKV();
+      const s = await opened(kv, 'wf5', { flushSeq: 0 });
+      // lx 15: the +x neighbour's tick lands in the next column east, which holds no entry.
+      const a = spot(0, 0, 15, 6);
+      const east = colKey(a.cx + 1, a.cz);
+      place(s.handler, a);
+      s.send(flushOf(10, 'wf5'));
+      await s.until(2);
+      expect(okOf(s.got[1]!).columns).toBe(2);
+      const d = diffsOf(kv, 'wf5');
+      expect(sortedKeys(d.keys())).toEqual(sortedKeys([a.key, east]));
+      expect(d.get(east)!.diff.sy).toHaveLength(0);
+      expect(d.get(east)!.ticks).toEqual([{ packedPos: ((a.y + 64) << 8) | ((a.z & 15) << 4), dueOffset: 5 }]);
+      expect(d.get(a.key)!.ticks).toHaveLength(6);
+      undo(s.handler, a);
     });
 
     test('an abort (`failAt(3)`) merges the columns back: the next flush commits the union with `flushSeq` + 1, and a history and a `record` of the aborted batch are in it', async () => {
@@ -969,6 +990,32 @@ describe('the sim handler on a shared seed-42 region (SP5a spec §2.1)', () => {
         expect((await stateIn(kv, 'wb4')).updated).toBe(250);
         undo(s.handler, a);
       });
+
+      test('backupCopyOps walks the union: the columns with entries and those with ticks only, ascending (SP7c §5.5)', async () => {
+        const kv = createMemoryKV();
+        const s = await opened(kv, 'wb5', { flushSeq: 0 });
+        const a = spot(1, 0, 5, 9);
+        const b = spot(-1, -1, 10, 4);
+        // a placed and reverted: no entry left in its column, its 7 ticks pending (this sim never resumes); b kept.
+        place(s.handler, a);
+        undo(s.handler, a);
+        place(s.handler, b);
+        const write = vi.spyOn(kv, 'write');
+        s.send(backupOf(10, 'wb5', 'wb5c'));
+        await s.until(2);
+        expect(backedUpOf(s.got[1]!).ok).toBe(true);
+        const copied = write.mock.calls[0]![0].filter((op) => op.op === 'put' && op.store === 'diffs' && (op.key as readonly [string, number])[0] === 'wb5c');
+        expect(copied.map((op) => (op as { key: readonly [string, number] }).key[1])).toEqual(sortedKeys([a.key, b.key]));
+        const copy = diffsOf(kv, 'wb5c');
+        const packed = (x: number, y: number, z: number): number => ((y + 64) << 8) | ((z & 15) << 4) | (x & 15);
+        const around = (p: Spot): number[] => [[0, 0, 0], [-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]]
+          .map(([dx, dy, dz]) => packed(p.x + dx!, p.y + dy!, p.z + dz!)).sort((u, v) => u - v);
+        expect(copy.get(a.key)!.diff.sy).toHaveLength(0);
+        expect(copy.get(a.key)!.ticks).toEqual(around(a).map((packedPos) => ({ packedPos, dueOffset: 5 })));
+        expect(entriesOf(copy.get(b.key)!.diff)).toEqual(diffAt(s.handler, b));
+        expect(copy.get(b.key)!.ticks).toEqual(around(b).map((packedPos) => ({ packedPos, dueOffset: 5 })));
+        undo(s.handler, b);
+      });
     });
   });
 
@@ -1009,10 +1056,10 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
   let id = 500;
   const set = (x: number, y: number, z: number, value: number, expectV: number) => ({ x, y, z, op: 'set', value, expect: expectV });
   const edits = (...es: unknown[]) => ({ type: 'edits', id: ++id, edits: es });
-  /** A handler on a fake clock, attached as thread 15; what it posted, in order, with the clock's time of each post. */
-  const fresh = () => {
+  /** A handler on a fake clock over `kv`, attached as thread 15; what it posted, in order, with the clock's time of each post. */
+  const fresh = (kv: MemoryKV = createMemoryKV()) => {
     const clock = createFakeClock();
-    const handler = createSimHandler({ openKV: async () => createMemoryKV(), clock });
+    const handler = createSimHandler({ openKV: async () => kv, clock });
     const got: FromSim[] = [];
     const at: number[] = [];
     const send = (m: unknown): void => handler.handle(m, (r) => {
@@ -1060,6 +1107,35 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     store = (await genRegion({ seed: '42', params, cx0: C[0] - 3, cz0: C[1] - 3, w: 7, h: 7, upTo: 'L', order: 'spiral', threads: 1, shared: true })).view.store;
     expect(store.shared).toBe(true);
   }, 180_000);
+
+  test('the flush writes the engine\'s ticks: a flush before the tick lands encodes C\'s 7 ticks at dueOffset 5 − ticks run (SP7c §5.5, §8.1)', async () => {
+    const kv = createMemoryKV();
+    const t = fresh(kv);
+    t.send(loadMsg(1, 'wt1', { flushSeq: 0 }));
+    await vi.waitFor(() => expect(t.got.map((m) => m.type)).toEqual(['loaded']), { timeout: 2000 });
+    t.got.length = 0;
+    const p = spot(8, 8);
+    t.send(resume);
+    place(t, p);
+    // Two ticks run (50 and 100 ms); the source and its 6 neighbours, all in C, are due at the fifth.
+    t.clock.advance(100);
+    expect(valueAt(store, ...p)).toBe(SOURCE);
+    t.send({ type: 'flush', id: 2, state: { ...stateOf('wt1'), flushSeq: 0 }, history: null });
+    await vi.waitFor(() => expect(t.got.map((m) => m.type)).toEqual(['edited', 'flushed']), { timeout: 2000 });
+    expect(t.got[1]).toMatchObject({ type: 'flushed', id: 2, ok: true, columns: 1 });
+    const stored = (kv.dump('diffs') as Array<[readonly [string, number], Uint8Array]>).filter(([k]) => k[0] === 'wt1');
+    expect(stored.map(([k]) => k[1])).toEqual([colKey(...C)]);
+    const d = decodeColumnDiff(stored[0]![1], todayStateTable().length);
+    expect(entriesOf(d.diff)).toEqual([[sectionOf(p[1]), idxOf(...p), SOURCE]]);
+    const [x, y, z] = p;
+    const packed = (px: number, py: number, pz: number): number => ((py + 64) << 8) | ((pz & 15) << 4) | (px & 15);
+    const want = [[x, y, z], [x - 1, y, z], [x + 1, y, z], [x, y - 1, z], [x, y + 1, z], [x, y, z - 1], [x, y, z + 1]].map(([a, b, c]) => packed(a!, b!, c!)).sort((u, v) => u - v);
+    expect(d.ticks).toEqual(want.map((packedPos) => ({ packedPos, dueOffset: 5 - 2 })));
+    // The tick lands: the source recedes, leaving the store as it found it.
+    t.clock.advance(1000);
+    expect(valueAt(store, ...p)).toBe(val(AIR));
+    t.handler.stop();
+  });
 
   test('no tick before the first simResume', () => {
     const t = fresh();
@@ -1543,5 +1619,47 @@ describe('`flushSyncPart` (SP5b spec §6.2: the `persist.flush` bench row times 
     // Nothing marked: a batch of the state alone.
     const empty = flushSyncPart(diffs, 'wp', GEN, state, null, null);
     expect([empty.ops, [...empty.taken], empty.bytes]).toEqual([[{ op: 'put', store: 'state', key: 'wp', value: state }], [], 0]);
+  });
+
+  /** A `TickSource` holding `ticks` by colKey (unsorted, as the engine need not give them), none elsewhere. */
+  const ticksFrom = (ticks: ReadonlyMap<number, readonly FluidTick[]>): TickSource => ({
+    ticksOf: (cx, cz) => ticks.get(colKey(cx, cz)) ?? [],
+    trailerOver: () => 0,
+    columnsWithTicks: () => [...ticks.keys()].sort((a, b) => a - b),
+  });
+
+  test('flushSyncPart writes a tick-only column and deletes a column with neither (SP7c §5.5)', () => {
+    const diffs = createDiffStore();
+    const T = [{ packedPos: 900, dueOffset: 3 }, { packedPos: 12, dueOffset: 5 }, { packedPos: 4100, dueOffset: 1 }];
+    const tickOnly = colKey(2, -3);
+    const neither = colKey(-4, 1);
+    diffs.markDirty([tickOnly, neither]);
+    const state = { ...stateOf('wp'), flushSeq: 6 };
+    const r = flushSyncPart(diffs, 'wp', GEN, state, null, null, ticksFrom(new Map([[tickOnly, T]])));
+    const bytes = encodeColumnSections(null, GEN, T);
+    expect(r.ops).toEqual(flushOps('wp', [{ key: tickOnly, bytes }, { key: neither, bytes: null }], state, null, null));
+    expect(r.bytes).toBe(10 + 2 + 3 * 6);
+    const d = decodeColumnDiff((r.ops[0] as { value: Uint8Array }).value, 1);
+    expect([d.diff.sy.length, d.ticks]).toEqual([0, [T[1], T[0], T[2]]]);
+    // With no source (the bench's call) the same two keys are both deleted.
+    diffs.markDirty([tickOnly, neither]);
+    expect(flushSyncPart(diffs, 'wp', GEN, state, null, null).ops).toEqual(flushOps('wp', [{ key: tickOnly, bytes: null }, { key: neither, bytes: null }], state, null, null));
+  });
+
+  test('a column with entries and ticks encodes both (SP7c §8.1)', () => {
+    const diffs = createDiffStore();
+    const d = diffOf([[3, 9, val(STONE)], [17, 4000, val(DIRT, 3)]]);
+    diffs.setColumn(5, 5, d);
+    const key = colKey(5, 5);
+    diffs.markDirty([key]);
+    const T = [{ packedPos: 70_000, dueOffset: 2 }, { packedPos: 7, dueOffset: 0 }];
+    const state = { ...stateOf('wp'), flushSeq: 7 };
+    const r = flushSyncPart(diffs, 'wp', GEN, state, null, null, ticksFrom(new Map([[key, T]])));
+    const want = encodeColumnDiff(d, GEN, T);
+    expect(r.ops).toEqual(flushOps('wp', [{ key, bytes: want }], state, null, null));
+    expect(r.bytes).toBe(want.byteLength);
+    const got = decodeColumnDiff((r.ops[0] as { value: Uint8Array }).value, todayStateTable().length);
+    expect(entriesOf(got.diff)).toEqual(entriesOf(d));
+    expect(got.ticks).toEqual([T[1], T[0]]);
   });
 });

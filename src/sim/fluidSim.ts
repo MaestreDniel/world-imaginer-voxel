@@ -140,6 +140,11 @@
  *   writes through the shared section writer, per (column, section), entries by `entryFor`); `false` (refused)
  *   re-schedules every voxel the tick wrote and its 6 neighbours at simTick + 1, each a store-full deferral, and the
  *   tick reports nothing changed. This module stays pure: it reads and writes only its `StepWorld`.
+ * - **The trailer** (§5.5, §8.1; D26, D27): `ticksOf(cx, cz)` reads a column's ticks for its save, a pending entry's
+ *   `dueOffset` its remaining delay (a deferred one, due at the next tick, 1) and a parked entry's its frozen delay,
+ *   sorted by the column-local index, the first 65,535 (`trailerOver` counts the rest); the heap's per-column index is
+ *   rebuilt by one walk when the heap changed. The `markDirty` option receives, once per tick and once per `setDisc`,
+ *   the columns whose tick set changed (ascending), so the handler's flush re-encodes them.
  * - **The loop** (§4.4, `createSimLoop`): on an injected `SimClock` (`sim/` reads no clock), a tick every 50 ms while
  *   `nextDue()` ≠ −1, drift-corrected; a wake that fell behind runs at most `SIM_CATCHUP_TICKS` ticks and drops the
  *   backlog (sim time slows, no burst); `effectiveTps` the ticks of the last 2,000 ms ÷ 2. A throw out of a tick stops it
@@ -147,6 +152,7 @@
  */
 import { HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_CATCHUP_TICKS, SIM_MAX_UPDATES, SIM_TPS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../core/coords';
+import type { FluidTick } from '../persist/diffCodec';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, packFluid, volumeOf } from '../world/blocks/fluid';
 import { capOf, FLUID_VALUE_DRY, isPassable, nearestRoomDirs, shareEighths, type RoomReader } from '../world/blocks/fluidRules';
 import { FLUID_MODE } from '../world/blocks/index';
@@ -196,6 +202,9 @@ const BOX_LAYER = BOX_SIDE * BOX_SIDE;
 const DERIVE_REACH = CAP + 4;
 /** The column-local voxel indices, 384 · 256: a dedup key is `colKey · INDEX_SPAN + index` (§4.1). */
 const INDEX_SPAN = HEIGHT * 256;
+/** The trailer's ticks per column (its u16 count, §8.1) and the largest `dueOffset` (u16). */
+const TRAILER_MAX = 0xFFFF;
+const OFFSET_MAX = 0xFFFF;
 /** The horizontal sides in `FACES` order (N −z, E +x, S +z, W −x), as `shareEighths` and `nearestRoomDirs` index them. */
 const SIDE_DX = [0, 1, 0, -1] as const;
 const SIDE_DZ = [-1, 0, 1, 0] as const;
@@ -917,6 +926,16 @@ export interface FluidSim {
   invalidate(x: number, y: number, z: number): void;
   /** Derivations run (`Stepper.derivations`). */
   readonly derivations: number;
+  /**
+   * Column (cx, cz)'s ticks for the save's trailer (§8.1, D27), a pure read: its pending entries with `dueOffset` the
+   * remaining delay clamped to 0 … 65,535 (a deferred tick, due at the next tick, reads 1) and its parked entries with
+   * their frozen delay, sorted by `packedPos` (the column-local index); the first 65,535.
+   */
+  ticksOf(cx: number, cz: number): FluidTick[];
+  /** Column (cx, cz)'s ticks past the trailer's 65,535 (`ticksOf` drops them; F2's `trailerDropped`). */
+  trailerOver(cx: number, cz: number): number;
+  /** The colKeys of the columns holding pending or parked entries, ascending (the backup's copy walks them, §5.5). */
+  columnsWithTicks(): Float64Array;
 }
 
 /** A tick write: its tick, the voxel, its value just before the write and the value written (F1's and DT1's log). */
@@ -973,6 +992,18 @@ class Engine implements FluidSim {
   /** `drain.needs`' output. */
   readonly needs = new Float64Array(25);
   classifyParkedN = 0;
+  /**
+   * `markDirty` (§5.5): the option, the colKeys whose tick set changed since the last call (read only through sorted
+   * walks), and the last key added (pops and pushes run column by column, so most adds skip the set).
+   */
+  readonly markDirty: ((keys: Iterable<number>) => void) | null;
+  readonly marked = new Set<number>();
+  lastMarked = Number.NaN;
+  /** Bumped by every heap change; `ticksOf`'s per-column index of the heap is rebuilt when it moved. */
+  heapVer = 0;
+  indexVer = -1;
+  /** colKey → its pending entries as pairs (index, dueTick), slot order: `ticksOf`'s index of the heap. */
+  readonly heapIndex = new Map<number, number[]>();
 
   constructor(o: FluidSimOptions) {
     const w = o.world;
@@ -983,6 +1014,7 @@ class Engine implements FluidSim {
     this.classReady = o.classReady ?? (() => true);
     this.onColumnGone = o.onColumnGone ?? null;
     this.cacheOn = o.deriveCache !== false;
+    this.markDirty = o.markDirty ?? null;
     this.start = {
       valueAt: (x, y, z) => {
         if (y < Y_MIN || y >= Y_END) return w.value(x, y, z);
@@ -1093,6 +1125,24 @@ class Engine implements FluidSim {
     this.hkey[at] = key;
     this.pos.set(key, at);
     this.siftUp(at);
+    this.heapVer++;
+    if (this.markDirty !== null) this.mark(KEY(cx, cz));
+  }
+
+  /** Notes that column `key`'s tick set changed, for the next `markDirty` call. */
+  mark(key: number): void {
+    if (key === this.lastMarked) return;
+    this.marked.add(key);
+    this.lastMarked = key;
+  }
+
+  /** Hands the columns marked since the last call to `markDirty`, ascending, when there are any. */
+  flushMarked(): void {
+    if (this.markDirty === null || this.marked.size === 0) return;
+    const keys = Float64Array.from(this.marked).sort();
+    this.marked.clear();
+    this.lastMarked = Number.NaN;
+    this.markDirty(keys);
   }
 
   /** Pushes the voxel, or keeps the earlier dueTick when it is pending. */
@@ -1105,12 +1155,16 @@ class Engine implements FluidSim {
     if (dueTick < this.due[at]!) {
       this.due[at] = dueTick;
       this.siftUp(at);
+      this.heapVer++;
+      if (this.markDirty !== null) this.mark(KEY(cx, cz));
     }
   }
 
   /** Removes the heap top (the caller read its slot 0 first). */
   popTop(): void {
     this.pos.delete(this.hkey[0]!);
+    this.heapVer++;
+    if (this.markDirty !== null) this.mark(KEY(this.hcx[0]!, this.hcz[0]!));
     const last = --this.size;
     if (last === 0) return;
     this.due[0] = this.due[last]!;
@@ -1137,7 +1191,10 @@ class Engine implements FluidSim {
       if (this.inDisc(cx, cz)) this.inside.add(key);
     }
     const had = m.get(idx);
-    if (had === undefined || remaining < had) m.set(idx, remaining);
+    if (had === undefined || remaining < had) {
+      m.set(idx, remaining);
+      if (this.markDirty !== null) this.mark(key);
+    }
   }
 
   /** Whether column (cx, cz) may tick now (§4.2, §7; memoised for the tick): `OK` or the first reason it may not. */
@@ -1197,6 +1254,7 @@ class Engine implements FluidSim {
     for (const idx of idxs) this.enqueue(this.tickN + m.get(idx)!, cz, cx, idx, kbase + idx);
     this.parked.delete(key);
     this.inside.delete(key);
+    if (this.markDirty !== null) this.mark(key);
   }
 
   /** Re-queues every parked column inside the disc that may tick, ascending. */
@@ -1235,9 +1293,11 @@ class Engine implements FluidSim {
     }
     this.size = k;
     for (let i = (k >> 1) - 1; i >= 0; i--) this.siftDown(i);
+    this.heapVer++;
     this.inside.clear();
     for (const key of this.parked.keys()) if (this.inDisc(KEY_CX(key), KEY_CZ(key))) this.inside.add(key);
     this.resumeInside();
+    this.flushMarked();
   }
 
   resume(cx: number, cz: number): void {
@@ -1257,6 +1317,65 @@ class Engine implements FluidSim {
     return n;
   }
 
+  /** `ticksOf`'s index of the heap, rebuilt by one walk when the heap changed since the last build. */
+  indexed(): Map<number, number[]> {
+    if (this.indexVer === this.heapVer) return this.heapIndex;
+    const index = this.heapIndex;
+    index.clear();
+    for (let i = 0; i < this.size; i++) {
+      const key = KEY(this.hcx[i]!, this.hcz[i]!);
+      let list = index.get(key);
+      if (list === undefined) index.set(key, (list = []));
+      list.push(this.hidx[i]!, this.due[i]!);
+    }
+    this.indexVer = this.heapVer;
+    return index;
+  }
+
+  /** Column `key`'s pending and parked entries. */
+  tickCount(key: number): number {
+    const list = this.indexed().get(key);
+    const m = this.parked.get(key);
+    return (list === undefined ? 0 : list.length >> 1) + (m === undefined ? 0 : m.size);
+  }
+
+  ticksOf(cx: number, cz: number): FluidTick[] {
+    const key = KEY(cx, cz);
+    const list = this.indexed().get(key);
+    const m = this.parked.get(key);
+    const n = this.tickCount(key);
+    if (n === 0) return [];
+    // Each tick as index · 2^16 + offset (index < 2^17, offset < 2^16: exact in a double), sorted, so by index.
+    const packed = new Float64Array(n);
+    let k = 0;
+    if (list !== undefined) {
+      for (let i = 0; i < list.length; i += 2) {
+        const left = list[i + 1]! - this.tickN;
+        packed[k++] = list[i]! * 65536 + (left < 0 ? 0 : left > OFFSET_MAX ? OFFSET_MAX : left);
+      }
+    }
+    if (m !== undefined) for (const [idx, left] of m) packed[k++] = idx * 65536 + (left > OFFSET_MAX ? OFFSET_MAX : left);
+    packed.sort();
+    const out: FluidTick[] = new Array(n < TRAILER_MAX ? n : TRAILER_MAX);
+    for (let i = 0; i < out.length; i++) {
+      const v = packed[i]!;
+      const dueOffset = v % 65536;
+      out[i] = { packedPos: (v - dueOffset) / 65536, dueOffset };
+    }
+    return out;
+  }
+
+  trailerOver(cx: number, cz: number): number {
+    const n = this.tickCount(KEY(cx, cz));
+    return n > TRAILER_MAX ? n - TRAILER_MAX : 0;
+  }
+
+  columnsWithTicks(): Float64Array {
+    const keys = new Set<number>(this.indexed().keys());
+    for (const key of this.parked.keys()) keys.add(key);
+    return Float64Array.from(keys).sort();
+  }
+
   schedule(x: number, y: number, z: number, delay: number = WATER_TICKS): void {
     if (y < Y_MIN || y >= Y_END) return;
     const cx = x >> 4;
@@ -1265,7 +1384,10 @@ class Engine implements FluidSim {
     if (this.parked.size > 0) {
       const m = this.parked.get(KEY(cx, cz));
       if (m !== undefined && m.get(idx) !== undefined) {
-        if (delay < m.get(idx)!) m.set(idx, delay);
+        if (delay < m.get(idx)!) {
+          m.set(idx, delay);
+          if (this.markDirty !== null) this.mark(KEY(cx, cz));
+        }
         return;
       }
     }
@@ -1343,6 +1465,7 @@ class Engine implements FluidSim {
       storeFull += this.retryWrites();
       changed = 0;
     }
+    this.flushMarked();
     return { updates, deferred, parked, storeFullDefers: storeFull, changed };
   }
 
@@ -1409,6 +1532,12 @@ export interface FluidSimOptions {
   deriveCache?: boolean;
   /** Called (with the stepper's `dropColumn`) when a parking check finds a column without its proto (`Permanence.drop`). */
   onColumnGone?: (cx: number, cz: number) => void;
+  /**
+   * Called once per tick, and once by `setDisc`, with the colKeys whose tick set changed since the last call (a push, a
+   * pop, a park, a resume, a deferral; a `schedule` or `resume` between ticks counts with the next call), ascending; not
+   * called when none did. The handler marks them dirty in its DiffStore, so the flush writes their trailers (§5.5).
+   */
+  markDirty?: (keys: Iterable<number>) => void;
 }
 
 /**

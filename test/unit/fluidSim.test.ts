@@ -843,3 +843,119 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
   });
 });
 
+
+describe('the trailer\'s ticks: ticksOf, trailerOver, columnsWithTicks, markDirty (SP7c §5.5, §8.1, D26, D27)', () => {
+  /** The column-local voxel index, the trailer's `packedPos`. */
+  const idxOf = (x: number, y: number, z: number): number => ((y - MIN_Y) << 8) | ((z & 15) << 4) | (x & 15);
+  const ascending = (...keys: number[]): number[] => [...keys].sort((a, b) => a - b);
+
+  test('ticksOf sorts by packedPos with remaining delays', () => {
+    // Dry voxels over the plane: their pops change nothing and schedule nothing. The cap 1 defers one of two due at once.
+    const sim = simOf(plane(), { maxUpdates: 1 });
+    const D1: [number, number, number] = [3, 2, 0];
+    const D2: [number, number, number] = [4, 2, 0];
+    const X: [number, number, number] = [2, 3, 0];
+    const Y: [number, number, number] = [0, 1, 5];
+    const Z: [number, number, number] = [1, 1, 0];
+    const W: [number, number, number] = [-5, 1, -5];
+    sim.schedule(...Z, 6);
+    sim.schedule(...Y, 4);
+    sim.schedule(...X, 2);
+    sim.schedule(...D2, 1);
+    sim.schedule(...D1, 1);
+    sim.schedule(...W, 3);
+    const r = sim.tick();
+    // D1 popped (the lower index), D2 deferred to the next tick: its offset is 1, as X's.
+    expect([r.updates, r.deferred]).toEqual([1, 1]);
+    const want = ([[X, 1], [Y, 3], [Z, 5], [D2, 1]] as const).map(([p, o]) => ({ packedPos: idxOf(...p), dueOffset: o })).sort((a, b) => a.packedPos - b.packedPos);
+    expect(want.map((t) => t.packedPos), 'not the scheduling order').not.toEqual([Z, Y, X, D2].map((p) => idxOf(...p)));
+    expect(sim.ticksOf(0, 0)).toEqual(want);
+    expect(sim.ticksOf(-1, -1)).toEqual([{ packedPos: idxOf(...W), dueOffset: 2 }]);
+    expect(sim.ticksOf(-1, 0)).toEqual([]);
+    expect([sim.trailerOver(0, 0), sim.trailerOver(-1, 0)]).toEqual([0, 0]);
+    expect(Array.from(sim.columnsWithTicks())).toEqual(ascending(colKey(0, 0), colKey(-1, -1)));
+    // One tick on, a remaining delay is one less; D2 and X, both due, are one popped and one deferred again (offset 1).
+    sim.tick();
+    expect(sim.ticksOf(-1, -1)).toEqual([{ packedPos: idxOf(...W), dueOffset: 1 }]);
+    expect(sim.ticksOf(0, 0)).toEqual([...want.filter((t) => t.dueOffset > 1).map((t) => ({ ...t, dueOffset: t.dueOffset - 1 })), { packedPos: idxOf(...X), dueOffset: 1 }].sort((a, b) => a.packedPos - b.packedPos));
+  });
+
+  test('a parked tick keeps its frozen delay', () => {
+    const sim = simOf(plane());
+    sim.schedule(5, 1, 5);
+    sim.tick();
+    // 4 remaining when the disc leaves column (0, 0): parked, it keeps them however many ticks run.
+    sim.setDisc(40, 0, 2);
+    expect([sim.pendingCount(), sim.parkedCount()]).toEqual([0, 1]);
+    for (let t = 0; t < 10; t++) sim.tick();
+    expect(sim.ticksOf(0, 0)).toEqual([{ packedPos: idxOf(5, 1, 5), dueOffset: 4 }]);
+    expect(Array.from(sim.columnsWithTicks())).toEqual([colKey(0, 0)]);
+    // Back inside the disc it is pending at simTick + 4: still 4.
+    sim.setDisc(0, 0, 2);
+    expect([sim.pendingCount(), sim.parkedCount()]).toEqual([1, 0]);
+    expect(sim.ticksOf(0, 0)).toEqual([{ packedPos: idxOf(5, 1, 5), dueOffset: 4 }]);
+    // An entry parked at its pop (its 3 × 3 not Published) reads 0, beside a pending one of the same column.
+    const w = plane();
+    const s2 = simOf(w);
+    w.unpublish(-1, 0);
+    s2.schedule(9, 1, 9, 1);
+    expect(s2.tick().parked).toBe(1);
+    s2.schedule(2, 1, 2);
+    expect([s2.pendingCount(), s2.parkedCount()]).toEqual([1, 1]);
+    expect(s2.ticksOf(0, 0)).toEqual([{ packedPos: idxOf(2, 1, 2), dueOffset: 5 }, { packedPos: idxOf(9, 1, 9), dueOffset: 0 }]);
+  });
+
+  test('70,000 ticks in one column keep the first 65,535 by packedPos; trailerOver 4,465; ticksOf twice changes nothing', () => {
+    const sim = simOf(plane());
+    // 70,000 distinct voxels of column (0, 0)'s 98,304, scheduled in a shuffled order with delays 1 … 7.
+    const all = shuffled(Array.from({ length: HEIGHT * 256 }, (_, i) => i), 27).slice(0, 70_000);
+    const delayOf = (i: number): number => 1 + (i % 7);
+    for (const i of all) sim.schedule(i & 15, (i >> 8) + MIN_Y, (i >> 4) & 15, delayOf(i));
+    expect(sim.pendingCount()).toBe(70_000);
+    const first = sim.ticksOf(0, 0);
+    const want = [...all].sort((a, b) => a - b).slice(0, 65_535);
+    expect(first).toHaveLength(65_535);
+    let wrong = 0;
+    for (let k = 0; k < want.length; k++) if (first[k]!.packedPos !== want[k] || first[k]!.dueOffset !== delayOf(want[k]!)) wrong++;
+    expect(wrong).toBe(0);
+    expect(sim.trailerOver(0, 0)).toBe(4_465);
+    expect(sim.ticksOf(0, 0)).toEqual(first);
+    expect([sim.pendingCount(), sim.simTick, sim.nextDue(), sim.trailerOver(0, 0)]).toEqual([70_000, 0, 1, 4_465]);
+  });
+
+  test('markDirty receives each column whose tick set changed, once per tick, sorted', () => {
+    const calls: number[][] = [];
+    const sim = simOf(plane(), { maxUpdates: 1, markDirty: (keys) => { calls.push([...keys]); } });
+    const A = colKey(0, 0);
+    const B = colKey(-1, 0);
+    const C = colKey(-1, -1);
+    sim.schedule(5, 1, 5, 1);
+    sim.schedule(-5, 1, 5, 3);
+    expect(calls, 'scheduling between ticks is marked with the next tick').toEqual([]);
+    sim.tick();
+    expect(calls, 'the two pushes and A\'s pop').toEqual([ascending(A, B)]);
+    sim.tick();
+    expect(calls, 'nothing changed: no call').toHaveLength(1);
+    sim.tick();
+    expect(calls.at(-1), 'B\'s pop').toEqual([B]);
+    // Two due at once with the cap 1: C's (cz −1) evaluated, A's deferred to the next tick.
+    sim.schedule(6, 1, 6, 1);
+    sim.schedule(-6, 1, -6, 1);
+    const r = sim.tick();
+    expect([r.updates, r.deferred]).toEqual([1, 1]);
+    expect(calls.at(-1)).toEqual(ascending(A, C));
+    // The disc leaves A: its deferred entry parks, one call; parked, it changes nothing at a tick.
+    const n = calls.length;
+    sim.setDisc(40, 0, 2);
+    expect(calls.slice(n)).toEqual([[A]]);
+    sim.tick();
+    sim.tick();
+    expect(calls).toHaveLength(n + 1);
+    // Back: it resumes, one call; its pop, one more.
+    sim.setDisc(0, 0, 2);
+    expect(calls.slice(n + 1)).toEqual([[A]]);
+    sim.tick();
+    expect(calls.slice(n + 2)).toEqual([[A]]);
+    expect(sim.pendingCount() + sim.parkedCount()).toBe(0);
+  });
+});

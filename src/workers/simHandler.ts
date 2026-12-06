@@ -30,11 +30,12 @@
  * a second `load` is BAD_MESSAGE. The load's `flushSeq`, genKey (a `Hash64`) and `updated` are kept for the flush.
  *
  * `flush` (spec §3.2, D18): with none in flight its synchronous part (`flushSyncPart`) runs at once: the dirty-column
- * set is taken, each column encoded under the header genKey when it holds entries (else its key deleted), and `state`
- * with `flushSeq` = the last committed + 1, the history when given and a pending `record` go in one `write`. The history
- * is the page's `HistoryWrite` (SP5c spec §5, D28's lever 3): `historyOps` puts the steps it carries (those the page
- * does not know to be stored) under `[worldId, id]` in `historySteps`, deletes every other id's record and puts the
- * index in `history`, so the sim keeps no history of its own and never rewrites a stored step. One flush is in flight
+ * set is taken, each column encoded under the header genKey with its ticks when it holds entries or ticks (SP7c §5.5,
+ * §8.1; else its key deleted), and `state` with `flushSeq` = the last committed + 1, the history when given and a
+ * pending `record` go in one `write`. The history is the page's `HistoryWrite` (SP5c spec §5, D28's lever 3):
+ * `historyOps` puts the steps it carries (those the page does not know to be stored) under `[worldId, id]` in
+ * `historySteps`, deletes every other id's record and puts the index in `history`, so the sim keeps no history of its
+ * own and never rewrites a stored step. One flush is in flight
  * at a time: a later one waits, and a newer one replaces it (its state is newer; the waiting history is
  * kept unless the newer one carries one), answering every replaced id with its outcome (ruling P4). On `complete` the
  * flush's `flushSeq` and `updated` become the last committed; on `abort` or `closed` the taken columns are marked dirty
@@ -46,12 +47,12 @@
  * `backup` (spec §3.6, D11, D26): a flush whose write also holds the copy. Its flush part is the pending flush (the dirty
  * columns, the pending history and `record`) with the backup's state and whole history; then, under `newId`, `newWorld`,
  * the state with `updated` the last committed one (`load`'s until a write commits) and the history, and every column of
- * the DiffStore encoded under the header genKey (D19), all in one `write`. It is queued as a flush is: behind the one in
- * flight, its state and history replacing a queued flush's, which it absorbs (a flush arriving after it updates only the
- * flush part's); its `flushSeq` is the last committed + 1 when it runs. On `complete` the flush part commits as a
- * flush's, and the absorbed flushes are answered with its outcome (ruling P4); on `abort` or `closed` the flush part is
- * merged back as an aborted flush's, the copy is not written, and `backedUp` names the KV's error (`'closed'` for a
- * closed connection). The backup's history is a whole write (every step's record), stored under the world's id and
+ * the DiffStore or with ticks encoded under the header genKey with its ticks (D19; SP7c §5.5), all in one `write`. It
+ * is queued as a flush is: behind the one in flight, its state and history replacing a queued flush's, which it absorbs
+ * (a flush arriving after it updates only the flush part's); its `flushSeq` is the last committed + 1 when it runs. On
+ * `complete` the flush part commits as a flush's, and the absorbed flushes are answered with its outcome (ruling P4);
+ * on `abort` or `closed` the flush part is merged back as an aborted flush's, the copy is not written, and `backedUp`
+ * names the KV's error (`'closed'` for a closed connection). The backup's history is a whole write (every step's record), stored under the world's id and
  * under `newId`.
  *
  * SP7c (spec §4.4, §4.5, §5.1; D21, D23, D29, Spec correction 3): the water's tick engine and its loop.
@@ -70,7 +71,9 @@
  *   answered `viewed {seq}`; NOT_ATTACHED before the attach.
  * - **Scheduling** (provisional, until the edit rules' `written` hook): each edit of an accepted batch invalidates the
  *   engine's kept derivations its voxel reaches (`invalidate`, rulings R16: every voxel the batch writes, a paste's
- *   included) and schedules the voxel and its 6 neighbours `REVEAL_TICKS_WATER` ticks on, then wakes the loop.
+ *   included) and schedules the voxel and its 6 neighbours `REVEAL_TICKS_WATER` ticks on, marking their columns dirty
+ *   at once (the engine's `markDirty` reports with its next tick, which may not come before a flush), then wakes the
+ *   loop.
  * - **`ticked`** (unsolicited): each tick's commit (`takeCommitted`) is folded into the pending post: `dirty` a set of
  *   colKeys, and each touched column's `diffs.has` as it was before its first change since the last post, from which
  *   the entry changes are read at post time (a column whose entries came and went in between is in neither set). The
@@ -83,9 +86,13 @@
  * - **Failure** (§4.5): a throw out of a tick is an `error` reply on that channel (STORE_CORRUPT for `StoreCorrupt`,
  *   else INTERNAL, `jobId` null), which latches the handler as any `error` does; a latch stops the loop for good.
  * - **`stop()`** ends the loop's timer and the post's, for good (the in-process sim's `terminate`).
+ * - **The trailer** (§5.5, §8.1; D26, D27): the engine marks the columns whose tick set changed dirty in the DiffStore
+ *   (its `markDirty`), and the flush and the backup's copy encode each column's pending and parked ticks with it
+ *   (`TickSource`, the engine), a column holding ticks only included; the ticks past a column's 65,535 are dropped
+ *   from its trailer and counted (`trailerDropped`).
  */
 import { REVEAL_TICKS_WATER, SIM_POST_MS } from '../core/constants';
-import { colKeyCx, colKeyCz } from '../core/coords';
+import { colKey, colKeyCx, colKeyCz } from '../core/coords';
 import { parseHex64, type Hash64 } from '../core/hash';
 import { checkParams } from '../core/params/kit';
 import { SCHEMA } from '../core/params/schema';
@@ -93,7 +100,7 @@ import { seedFromInput } from '../core/seed';
 import type { ColumnSample } from '../gen/column/columnStage';
 import { createGenContext } from '../gen/context';
 import { validateParamTrees } from '../gen/trees';
-import { decodeColumnDiff, encodeColumnDiff, encodeColumnSections, type DecodedColumn } from '../persist/diffCodec';
+import { decodeColumnDiff, encodeColumnDiff, encodeColumnSections, type DecodedColumn, type FluidTick } from '../persist/diffCodec';
 import { worldRange, type KV, type WriteOp, type WriteResult } from '../persist/kv';
 import { createMemoryKV, type MemoryKV } from '../persist/memory';
 import { copyOps, flushOps, historyOps, remapDiff, remapOf, tableRelation, type HistoryWrite, type StateRecord, type WorldRecord } from '../persist/saves';
@@ -199,39 +206,62 @@ interface QueuedFlush {
   backup: PendingBackup | null;
 }
 
+/** The ticks the flush writes in each column's trailer (SP7c §8.1): the engine (`FluidSim`). */
+export interface TickSource {
+  /** Column (cx, cz)'s pending and parked ticks, at most 65,535. */
+  ticksOf(cx: number, cz: number): readonly FluidTick[];
+  /** Column (cx, cz)'s ticks past the trailer's 65,535, which `ticksOf` drops. */
+  trailerOver(cx: number, cz: number): number;
+  /** The colKeys of the columns holding ticks. */
+  columnsWithTicks(): Iterable<number>;
+}
+
+const NO_TICKS: readonly FluidTick[] = [];
+
 /**
  * A flush's synchronous part (spec §3.2; the `persist.flush` bench row times it, §6.2): the dirty-column set taken
- * (`takeDirty`, which clears it), each column encoded under `genKey` when it holds entries (else its key deleted), and
- * the batch with `state`, the history and the world record when given (`flushOps`). `taken` is the keys taken, which an
- * aborted write marks dirty again; `bytes` the encoded columns' total.
+ * (`takeDirty`, which clears it), each column encoded under `genKey` with its ticks from `ticks` when it holds entries
+ * or ticks (SP7c §5.5, §8.1: a column holding ticks only is written with 0 sections), else its key deleted, and the
+ * batch with `state`, the history and the world record when given (`flushOps`). `taken` is the keys taken, which an
+ * aborted write marks dirty again; `bytes` the encoded columns' total. With no `ticks` (the bench's call) no trailer
+ * carries any.
  */
 export function flushSyncPart(
   diffs: DiffStore, worldId: string, genKey: Hash64, state: StateRecord, history: HistoryWrite | null, world: WorldRecord | null,
+  ticks: TickSource | null = null,
 ): { ops: WriteOp[]; taken: Float64Array; bytes: number } {
   const taken = diffs.takeDirty();
   const cols: Array<{ key: number; bytes: Uint8Array | null }> = [];
   let bytes = 0;
   for (const key of taken) {
-    const cx = colKeyCx(key);
-    const cz = colKeyCz(key);
-    const col = diffs.columnSections(cx, cz);
-    const b = col === null ? null : encodeColumnSections(col, genKey);
+    const b = encodeColumn(diffs, ticks, key, genKey);
     if (b !== null) bytes += b.byteLength;
     cols.push({ key, bytes: b });
   }
   return { ops: flushOps(worldId, cols, state, history, world), taken, bytes };
 }
 
+/** Column `key` encoded under `genKey` with its entries and ticks, or null when it holds neither. */
+function encodeColumn(diffs: DiffStore, ticks: TickSource | null, key: number, genKey: Hash64): Uint8Array | null {
+  const cx = colKeyCx(key);
+  const cz = colKeyCz(key);
+  const col = diffs.columnSections(cx, cz);
+  const t = ticks === null ? NO_TICKS : ticks.ticksOf(cx, cz);
+  return col === null && t.length === 0 ? null : encodeColumnSections(col, genKey, t);
+}
+
 /**
  * The backup's copy (spec §3.6, D19): `newWorld`, the state under `newId` with `flushSeq` (the original's in the same
  * write) and `updated` (the original's last committed), the history under `newId` (its index and every step's record,
- * SP5c spec §5), and every column of the DiffStore encoded under `genKey`.
+ * SP5c spec §5), and every column of the DiffStore or of `ticks` (their sorted union, SP7c §5.5) encoded under
+ * `genKey` with its ticks.
  */
-function backupCopyOps(diffs: DiffStore, m: BackupMsg, genKey: Hash64, flushSeq: number, updated: number): WriteOp[] {
+function backupCopyOps(diffs: DiffStore, m: BackupMsg, genKey: Hash64, flushSeq: number, updated: number, ticks: TickSource | null): WriteOp[] {
+  const keys = new Set(diffs.columns());
+  if (ticks !== null) for (const key of ticks.columnsWithTicks()) keys.add(key);
   const cols: Array<{ key: number; bytes: Uint8Array }> = [];
-  for (const key of diffs.columns()) {
-    const col = diffs.columnSections(colKeyCx(key), colKeyCz(key));
-    const b = col === null ? null : encodeColumnSections(col, genKey);
+  for (const key of Float64Array.from(keys).sort()) {
+    const b = encodeColumn(diffs, ticks, key, genKey);
     if (b !== null) cols.push({ key, bytes: b });
   }
   const state: StateRecord = { ...m.state, worldId: m.newId, flushSeq, updated };
@@ -352,6 +382,8 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   const busyAt = new Float64Array(BUSY_RING);
   const busyMs = new Float64Array(BUSY_RING);
   let busyN = 0;
+  /** The ticks the flushes dropped past a column's 65,535 (§8.1), cumulative. */
+  let trailerDropped = 0;
 
   /** The busy ticks' p95 over the last `TICK_P95_WINDOW_MS` (nearest rank), 0 with none. */
   const tickP95 = (): number => {
@@ -453,18 +485,19 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     const access = createStoreSimAccess(s, diffs, scratch ??= createEditScratch(), perm.classOf, now);
     const sim = createFluidSim({
       world: access, classOf: perm.classOf, flow: createPermanentFlow(), drain: createDrainMaps(), classReady: perm.tickReady,
-      openWater: perm.openWater, onColumnGone: perm.drop,
+      openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys),
     });
     const loop = createSimLoop({ sim, clock, reserve: () => access.reserve(), onTick, onError });
     return { access, sim, loop, dropClasses: () => perm.dropAll() };
   };
   /**
    * The provisional scheduling (the module comment): each edit of an accepted batch invalidates the derivations its voxel
-   * reaches and schedules it and its 6 neighbours; then the loop wakes.
+   * reaches and schedules it and its 6 neighbours, whose columns are marked dirty at once; then the loop wakes.
    */
   const scheduleEdits = (edits: readonly Edit[]): void => {
     const sim = engine!.sim;
     const t = REVEAL_TICKS_WATER;
+    const cols = new Set<number>();
     for (const e of edits) {
       const { x, y, z } = e;
       sim.invalidate(x, y, z);
@@ -475,7 +508,15 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       sim.schedule(x, y + 1, z, t);
       sim.schedule(x, y, z - 1, t);
       sim.schedule(x, y, z + 1, t);
+      cols.add(colKey(x >> 4, z >> 4));
+      if ((x & 15) === 0) cols.add(colKey((x - 1) >> 4, z >> 4));
+      if ((x & 15) === 15) cols.add(colKey((x + 1) >> 4, z >> 4));
+      if ((z & 15) === 0) cols.add(colKey(x >> 4, (z - 1) >> 4));
+      if ((z & 15) === 15) cols.add(colKey(x >> 4, (z + 1) >> 4));
     }
+    // The engine reports tick-set changes with its next tick (`markDirty`); a flush before it, or while the loop does
+    // not run (before the first `simResume`, paused), still writes the columns these ticks landed in (§5.5).
+    diffs.markDirty(cols);
     wake();
   };
 
@@ -526,11 +567,13 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     try {
       hist = history ?? pendingHistory;
       record = pendingRecord;
-      const part = flushSyncPart(diffs, w.worldId, w.genKey, { ...state, flushSeq }, hist, record);
+      const ticks = engine === null ? null : engine.sim;
+      const part = flushSyncPart(diffs, w.worldId, w.genKey, { ...state, flushSeq }, hist, record, ticks);
       keys = part.taken;
       columns = keys.length;
       bytes = part.bytes;
-      const ops = backup === null ? part.ops : part.ops.concat(backupCopyOps(diffs, backup.m, w.genKey, flushSeq, w.updated));
+      if (ticks !== null) for (const key of keys) trailerDropped += ticks.trailerOver(colKeyCx(key), colKeyCz(key));
+      const ops = backup === null ? part.ops : part.ops.concat(backupCopyOps(diffs, backup.m, w.genKey, flushSeq, w.updated, ticks));
       pendingHistory = null;
       pendingRecord = null;
       syncMs = now() - t0;

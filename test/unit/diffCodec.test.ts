@@ -274,6 +274,57 @@ describe('the flush\'s direct encoding (`encodeColumnSections`, SP5b spec §3.2,
     const d: ColumnDiff = { sy: Uint8Array.from(ok, (e) => e[0]), idx: Uint16Array.from(ok, (e) => e[1]), value: Uint32Array.from(ok, (e) => e[2]) };
     expect(sameArray(encodeColumnSections(sectionsOf(ok), [1, 2]), encodeColumnDiff(d, [1, 2]))).toBe(true);
   });
+
+  test('encodeColumnSections with ticks equals encodeColumnDiff byte for byte (SP7c §8.1)', () => {
+    // Every 10th of the random columns, with 0, 1 and 300 ticks in turn: distinct 17-bit `packedPos`, shuffled.
+    const next = testRng(SEED + 3);
+    const failures: string[] = [];
+    for (let i = 0; i < COLUMNS; i += 10) {
+      const c = RUN.cols[i]!;
+      const n = [0, 1, 300][(i / 10) % 3]!;
+      const ticks = shuffled(next, Array.from(distinct(next, 4096, n), (p) => ({ packedPos: 24 * p + (next() % 24), dueOffset: next() & 0xFFFF })));
+      const store = createDiffStore();
+      store.setColumn(3, -7, shuffledDiff(next, c.diff));
+      const want = encodeColumnDiff(store.columnDiff(3, -7)!, c.genKey, ticks);
+      const got = encodeColumnSections(store.columnSections(3, -7)!, c.genKey, ticks);
+      if (!sameArray(got, want) || got.byteLength !== got.buffer.byteLength) failures.push(`seed ${SEED} column ${i}, ${n} ticks`);
+    }
+    expect(failures).toEqual([]);
+  });
+
+  test('null sections with 3 ticks encode a header, no sections and the trailer', () => {
+    const ticks = [{ packedPos: 70_000, dueOffset: 5 }, { packedPos: 3, dueOffset: 0 }, { packedPos: 4096, dueOffset: 1 }];
+    const b = encodeColumnSections(null, [0x01234567, 0x89abcdef], ticks);
+    expect(b.byteLength).toBe(10 + 2 + 3 * 6);
+    expect(b.byteLength).toBe(b.buffer.byteLength);
+    const view = new DataView(b.buffer);
+    expect([view.getUint8(0), view.getUint32(1, true), view.getUint32(5, true)]).toEqual([1, 0x01234567, 0x89abcdef]);
+    expect(view.getUint8(9), 'no sections').toBe(0);
+    expect(view.getUint16(10, true), 'the trailer\'s count').toBe(3);
+    expect([0, 1, 2].map((k) => [view.getUint32(12 + 6 * k, true), view.getUint16(16 + 6 * k, true)])).toEqual([[3, 0], [4096, 1], [70_000, 5]]);
+    const got = decodeColumnDiff(b, 2);
+    expect([got.diff.sy.length, got.diff.idx.length, got.diff.value.length]).toEqual([0, 0, 0]);
+    expect(got.ticks).toEqual([ticks[1], ticks[2], ticks[0]]);
+    // The same bytes as `encodeColumnDiff` of an empty diff; with no ticks either, the bare header and a count of 0.
+    expect(sameArray(b, encodeColumnDiff({ sy: new Uint8Array(0), idx: new Uint16Array(0), value: new Uint32Array(0) }, [0x01234567, 0x89abcdef], ticks))).toBe(true);
+    expect(Array.from(encodeColumnSections(null, [0, 0]))).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+
+  test('its tick throws mirror `encodeColumnDiff`\'s: a duplicate `packedPos`, a `dueOffset` of 65,536', () => {
+    const col = sectionsOf([[3, 9, 1 << 8]]);
+    const d: ColumnDiff = { sy: Uint8Array.of(3), idx: Uint16Array.of(9), value: Uint32Array.of(1 << 8) };
+    const dup = [{ packedPos: 5, dueOffset: 1 }, { packedPos: 9, dueOffset: 1 }, { packedPos: 5, dueOffset: 2 }];
+    const wide = [{ packedPos: 5, dueOffset: 65_536 }];
+    for (const ticks of [dup, wide]) {
+      let want = '';
+      try { encodeColumnDiff(d, [0, 0], ticks); } catch (e) { want = (e as Error).message; }
+      expect(want).not.toBe('');
+      expect(() => encodeColumnSections(col, [0, 0], ticks)).toThrow(want);
+      expect(() => encodeColumnSections(null, [0, 0], ticks)).toThrow(want);
+    }
+    expect(() => encodeColumnSections(null, [0, 0], dup)).toThrow(/duplicate tick at 5/);
+    expect(() => encodeColumnSections(null, [0, 0], wide)).toThrow(/dueOffset 65536 is not a u16/);
+  });
 });
 
 /** A little-endian byte writer for hand-built buffers. */

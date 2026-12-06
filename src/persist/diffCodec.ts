@@ -99,13 +99,10 @@ function entryOrder(d: ColumnDiff): Uint32Array {
 }
 
 /**
- * Encodes `d` (any order) with `genKey` and `ticks` (any order) into a fresh buffer of exactly `encodedSize` bytes,
- * never a view of a scratch buffer (IndexedDB and `postMessage` clone a view's whole `ArrayBuffer`). Throws on a
- * duplicate entry or tick and on a field outside its width.
+ * `ticks` (any order) sorted by `packedPos`, in a fresh array: both encoders' trailer. Throws on a `packedPos` not a
+ * u32, a `dueOffset` not a u16, a duplicate `packedPos` and more than 65,535 ticks (the u16 count).
  */
-export function encodeColumnDiff(d: ColumnDiff, genKey: Hash64, ticks: readonly FluidTick[] = []): Uint8Array {
-  const counts = countsBySy(d);
-  const order = entryOrder(d);
+function sortedTicks(ticks: readonly FluidTick[]): FluidTick[] {
   const sorted = [...ticks].sort((a, b) => a.packedPos - b.packedPos);
   for (let k = 0; k < sorted.length; k++) {
     const { packedPos, dueOffset } = sorted[k]!;
@@ -118,6 +115,18 @@ export function encodeColumnDiff(d: ColumnDiff, genKey: Hash64, ticks: readonly 
     if (k > 0 && packedPos === sorted[k - 1]!.packedPos) throw new RangeError(`ColumnDiffV1: duplicate tick at ${packedPos}`);
   }
   if (sorted.length > 0xFFFF) throw new RangeError(`ColumnDiffV1: ${sorted.length} ticks`);
+  return sorted;
+}
+
+/**
+ * Encodes `d` (any order) with `genKey` and `ticks` (any order) into a fresh buffer of exactly `encodedSize` bytes,
+ * never a view of a scratch buffer (IndexedDB and `postMessage` clone a view's whole `ArrayBuffer`). Throws on a
+ * duplicate entry or tick and on a field outside its width.
+ */
+export function encodeColumnDiff(d: ColumnDiff, genKey: Hash64, ticks: readonly FluidTick[] = []): Uint8Array {
+  const counts = countsBySy(d);
+  const order = entryOrder(d);
+  const sorted = sortedTicks(ticks);
 
   const out = new Uint8Array(encodedSize(d, sorted.length));
   const view = new DataView(out.buffer);
@@ -156,6 +165,12 @@ export function encodeColumnDiff(d: ColumnDiff, genKey: Hash64, ticks: readonly 
     }
     if (n >= DENSE_MIN) at += DENSE;
   }
+  writeTrailer(view, at, sorted);
+  return out;
+}
+
+/** Writes the trailer at `at`: the count, then each of `sorted` (by `packedPos`). */
+function writeTrailer(view: DataView, at: number, sorted: readonly FluidTick[]): void {
   view.setUint16(at, sorted.length, true);
   at += TRAILER;
   for (const t of sorted) {
@@ -163,7 +178,6 @@ export function encodeColumnDiff(d: ColumnDiff, genKey: Hash64, ticks: readonly 
     view.setUint16(at + 4, t.dueOffset, true);
     at += TICK;
   }
-  return out;
 }
 
 /** A column's entries as the DiffStore holds them (`DiffStore.columnSections`): sections by `sy`, entries by `idx`, unordered. */
@@ -176,6 +190,9 @@ export type ColumnSections = ReadonlyMap<number, ReadonlyMap<number, number>>;
 const gathered = new Uint32Array(VOXELS);
 const gatheredMask = new Int32Array(VOXELS / 32);
 
+/** A column holding no entry (`encodeColumnSections`' null `col`). */
+const NO_SECTIONS: ColumnSections = new Map();
+
 /** `Map.forEach`'s callback (a module function: the walk allocates no closure); an `idx` outside 0 … 4095 sets nothing. */
 function gather(value: number, idx: number): void {
   gathered[idx] = value;
@@ -184,16 +201,20 @@ function gather(value: number, idx: number): void {
 
 /**
  * The flush's encoding (SP5b spec §3.2; the `persist.flush` row times it, §6.2): exactly the bytes of
- * `encodeColumnDiff(diffs.columnDiff(cx, cz), genKey)`, with no ticks, written straight from the DiffStore's maps
- * (`columnSections`) with no intermediate `ColumnDiff` and no sort: each section's entries are gathered by `idx` into
- * scratch and written in `idx` order by walking its mask. A fresh buffer of exactly `encodedSize` bytes. Throws on a
- * `sy` outside 0 … 23, an `idx` outside 0 … 4095 and a state wider than u16.
+ * `encodeColumnDiff(diffs.columnDiff(cx, cz), genKey, ticks)`, with the column's ticks (SP7c §8.1; none by default),
+ * written straight from the DiffStore's maps (`columnSections`) with no intermediate `ColumnDiff` and no sort of the
+ * entries: each section's entries are gathered by `idx` into scratch and written in `idx` order by walking its mask.
+ * A null `col` (a column holding ticks only, SP7c §5.5) writes the header, 0 sections and the trailer. A fresh buffer
+ * of exactly `encodedSize` bytes. Throws on a `sy` outside 0 … 23, an `idx` outside 0 … 4095 and a state wider than
+ * u16, and on the ticks as `encodeColumnDiff` does.
  */
-export function encodeColumnSections(col: ColumnSections, genKey: Hash64): Uint8Array {
+export function encodeColumnSections(col: ColumnSections | null, genKey: Hash64, ticks: readonly FluidTick[] = []): Uint8Array {
+  const secs = col ?? NO_SECTIONS;
+  const sorted = sortedTicks(ticks);
   const counts = new Uint32Array(SECTIONS);
-  let size = HEADER + TRAILER;
+  let size = HEADER + TRAILER + TICK * sorted.length;
   let sections = 0;
-  for (const [sy, sec] of col) {
+  for (const [sy, sec] of secs) {
     if (!(Number.isInteger(sy) && sy >= 0 && sy < SECTIONS)) throw new RangeError(`ColumnDiffV1: sy ${sy} is outside 0 … ${SECTIONS - 1}`);
     if (sec.size === 0) continue;
     counts[sy] = sec.size;
@@ -217,7 +238,7 @@ export function encodeColumnSections(col: ColumnSections, genKey: Hash64): Uint8
     view.setUint8(at + 1, dense ? 1 : 0);
     view.setUint16(at + 2, n, true);
     at += SECTION_HEADER;
-    col.get(sy)!.forEach(gather);
+    secs.get(sy)!.forEach(gather);
     let written = 0;
     let wide = -1;
     for (let w = 0; w < VOXELS / 32; w++) {
@@ -253,7 +274,7 @@ export function encodeColumnSections(col: ColumnSections, genKey: Hash64): Uint8
     if (wide >= 0) throw new RangeError(`ColumnDiffV1: state ${gathered[wide]! >>> 8} at sy ${sy} idx ${wide} is not a u16`);
     if (dense) at += DENSE;
   }
-  view.setUint16(at, 0, true);
+  writeTrailer(view, at, sorted);
   return out;
 }
 

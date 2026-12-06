@@ -84,7 +84,8 @@ import { testRng } from '../harness/stats';
  *   whose DiffStore differs from it. `lostAfterRetry`: the next flush not committing the union with `flushSeq` + 1, or
  *   the aborted batch's history or record missing from it; an edit handled between a flush's encode and its completion
  *   missing from the next flush (after a completed flush and after an aborted one); a column whose entries were all
- *   reverted to the generated value keeping its key. `crashedFlushInconsistent`: after `crashNext()` and a flush that
+ *   reverted to the generated value keeping an entry (its key deleted, or, from SP7c, holding only the reverts' pending
+ *   ticks, its spec §5.5: this sim never resumes). `crashedFlushInconsistent`: after `crashNext()` and a flush that
  *   never settles, a fresh handler's `load` differing from the last committed snapshot, or the stored `flushSeq` moved.
  * - **E5's flush part** (`.out/E5.flush.json`): rounds (2 on the fast tier, 3 otherwise) of batches of 1-3 voxels, a
  *   completed flush, more batches, a flush posted and one more batch after it, the KV writing in 25 ms; the session torn
@@ -112,7 +113,7 @@ import { testRng } from '../harness/stats';
  *   record of the other world gone. `remapMismatches`: copies of the first world stored under today's table reversed
  *   plus an unknown key (one entry under it) and under a strict prefix of today's table, each opened with every voxel
  *   equal by state key, the unknown entry air and counted, the history equal and today's table stored, its columns
- *   re-encoded under today's ids; then an edit with a state outside the stored table (the last of today's), a flush and
+ *   re-encoded under today's ids (entries and genKey; the copies carry no ticks, SP7c §8.1); then an edit with a state outside the stored table (the last of today's), a flush and
  *   a reopen: voxels and history equal, today's table stored.
  * - **Recorded, not gated** (`.out/persist.json`): `flushSyncP95Ms` over every committed flush of the run's worlds, the
  *   frames to the first fill with an empty and a heavy save on `MemoryKV` (every column of the RD 4 + 3 disc with 64
@@ -1007,9 +1008,10 @@ async function measureE4(): Promise<{ values: Record<string, number>; problems: 
   };
 
   // All 64 columns edited again (the dense ones in their dense section), a record and a history: then an abort at every op.
+  // Each edit off its column's edge, so its neighbours' ticks (SP7c §5.5) dirty no other column.
   for (let i = 0; i < 64; i++) {
     const [cx, cz] = cols[i]!;
-    await edits([DENSE.has(i) ? at(16 * cx, 288, 16 * cz, val(STONE)) : at(16 * cx + 2, 301, 16 * cz + 9, val(GLASS))], `column ${i} again`);
+    await edits([DENSE.has(i) ? at(16 * cx + 1, 288, 16 * cz + 1, val(STONE)) : at(16 * cx + 2, 301, 16 * cz + 9, val(GLASS))], `column ${i} again`);
   }
   const record: WorldRecord = { ...world, name: 'E4 renamed' };
   h.handle({ type: 'record', world: record }, (r) => problems.add(`E4: the record answered ${r.msg.type}`));
@@ -1058,7 +1060,8 @@ async function measureE4(): Promise<{ values: Record<string, number>; problems: 
     lostAfterRetry += await storedAsLive([k], `the edit during a ${fault ? 'failing' : 'committing'} flush`);
   }
 
-  // A column whose entries are all reverted to the generated value loses its key.
+  // A column whose entries are all reverted to the generated value keeps no entry: its key is deleted, or, with the
+  // reverts' ticks pending (this sim never resumes), it holds them only (SP7c §5.5).
   {
     const k = allKeys[10]!;
     const d = await live(k);
@@ -1071,9 +1074,11 @@ async function measureE4(): Promise<{ values: Record<string, number>; problems: 
     }
     await edits(list, 'the reverts');
     const f = (await call(h, flushMsg(0.6, null))) as FlushedMsg;
-    if (!f.ok || storedCols(kv, 'e4').has(k) || (await live(k)).sy.length !== 0) {
+    const kept = storedCols(kv, 'e4').get(k);
+    const ticksOnly = kept === undefined || ((dec) => dec.diff.sy.length === 0 && dec.ticks.length > 0)(decodeColumnDiff(kept, todayStateTable().length));
+    if (!f.ok || !ticksOnly || (await live(k)).sy.length !== 0) {
       lostAfterRetry++;
-      problems.add('E4: a column reverted to its generated value kept its key');
+      problems.add('E4: a column reverted to its generated value kept an entry');
     }
   }
 
@@ -1481,7 +1486,11 @@ async function measureE7(): Promise<{ values: Record<string, number>; problems: 
       const rec = storedWorld(kv, id)!;
       const reencoded = [...storedCols(kv, id)].every(([k, bytes]) => {
         const own = dumpA.cols.find((c) => c.key === k);
-        return own === undefined ? unknown && k === extra!.key : hexOf(own.bytes) === hexOf(bytes);
+        if (own === undefined) return unknown && k === extra!.key;
+        // Entries and genKey: e7a's columns carry its pending ticks, which the copies (and the open's rewrite) do not.
+        const a = decodeColumnDiff(own.bytes, today.length);
+        const b = decodeColumnDiff(bytes, today.length);
+        return sameJson([[...a.diff.sy], [...a.diff.idx], [...a.diff.value], a.genKey], [[...b.diff.sy], [...b.diff.idx], [...b.diff.value], b.genKey]);
       });
       if (!sameJson(rec.stateTable, today) || !reencoded) {
         remapMismatches++;
