@@ -13,17 +13,25 @@
  * - **Recorded** (`.out/F1.recorded.json`): `revealArrivalMismatch`, the spring's voxels whose first-arrival tick
  *   differs from 5 × the replay's hop (`roundsReplay`, `referenceReveal`'s synchronous rounds); per fixture its rest
  *   ticks, finite eighths before and after, absorbed and edited eighths.
+ * - **The replay's check** (O29; Task 36's review): `roundsReplay` on the spring equals `referenceReveal`'s hops, the
+ *   spring's proto loaded into a plain store's region view, so F1's reference is SP7b's replay, not a copy of it.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
+import { MIN_Y } from '../../src/core/constants';
+import type { SpringList } from '../../src/gen/fluids/springs';
 import { NO_ENTRY } from '../../src/sim/diffStore';
-import { FLUID_WATER, fluidType } from '../../src/world/blocks/fluid';
+import { FLUID_WATER, fluidType, fluidUnsettled } from '../../src/world/blocks/fluid';
+import { AIR } from '../../src/world/blocks/index';
+import { createStore } from '../../src/world/store/store';
 import { metricTest } from '../harness/metric';
+import { referenceReveal, referenceSettle, referenceSettleKey } from '../harness/refs';
+import { regionView } from '../harness/region';
 import {
-  cappedVoxelDrained, finiteEighths, loneSourcePlane, REST_FIXTURES, roundsReplay, runScenario, scenarioHash, springPlane,
-  type ScenarioRun, type SimScenario,
+  cappedLakeSpill, cappedSpringFront, cappedVoxelDrained, finiteEighths, loneSourcePlane, REST_FIXTURES, roundsReplay, runScenario,
+  scenarioHash, springPlane, voxelKey, type ScenarioRun, type SimScenario,
 } from '../harness/simScenarios';
 
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
@@ -86,6 +94,50 @@ function logDiffs(a: ScenarioRun['log'], b: ScenarioRun['log']): number {
     if (p.tick !== q.tick || p.x !== q.x || p.y !== q.y || p.z !== q.z || p.before !== q.before || p.after !== q.after) n++;
   }
   return n;
+}
+
+/**
+ * `referenceReveal`'s hops (SP7b's replay reference, `refs.ts`) over scenario `s`'s proto with its seeds as the springs,
+ * keyed `voxelKey`: the proto of `s.world`'s box (whole chunks) loaded into a plain store, each column committed at
+ * Proto (`refsReveal.test.ts`' `viewOf`), the two-phase `referenceSettle`, then `referenceReveal` over the whole view.
+ */
+function referenceHops(s: SimScenario): Map<number, number> {
+  const b = s.world.box;
+  const p = s.world.proto;
+  if (((b.x0 | b.z0 | b.w | b.d) & 15) !== 0) throw new Error(`referenceHops: ${s.name}'s box is not whole chunks`);
+  const store = createStore({ shared: false, maxBlockBytes: 64 << 20, maxByteBytes: 64 << 20 });
+  const blocks = new Uint16Array(4096);
+  const fluids = new Uint8Array(4096);
+  const caves = new Uint8Array(4096);
+  for (let cz = b.z0 >> 4; cz < (b.z0 + b.d) >> 4; cz++) {
+    for (let cx = b.x0 >> 4; cx < (b.x0 + b.w) >> 4; cx++) {
+      const col = store.claimColumn(cx, cz, 0);
+      for (let sy = 0; sy < 24; sy++) {
+        for (let i = 0; i < 4096; i++) {
+          const x = 16 * cx + (i & 15);
+          const y = MIN_Y + 16 * sy + (i >> 8);
+          const z = 16 * cz + ((i >> 4) & 15);
+          blocks[i] = p.block(x, y, z);
+          fluids[i] = p.fluid(x, y, z);
+          caves[i] = p.cave(x, y, z);
+        }
+        col.setProto(sy, blocks, fluids, caves);
+      }
+      col.commit(1);
+    }
+  }
+  const view = regionView(store, b.x0 >> 4, b.z0 >> 4, b.w >> 4, b.d >> 4);
+  const springs: SpringList = { n: 0, pos: new Int32Array(s.seeds.length), kind: new Uint8Array(s.seeds.length), dir: new Uint8Array(s.seeds.length) };
+  for (const [x, y, z] of s.seeds) springs.pos[springs.n++] = referenceSettleKey(view, x, y, z);
+  const all = { x0: b.x0, z0: b.z0, x1: b.x0 + b.w, z1: b.z0 + b.d };
+  referenceSettle(view, all, springs);
+  const W = 16 * view.w;
+  const D = 16 * view.h;
+  const hops = new Map<number, number>();
+  for (const [k, hop] of referenceReveal(view, all, springs).hops) {
+    hops.set(voxelKey(b.x0 + (k % W), Math.floor(k / (W * D)) + MIN_Y, b.z0 + (Math.floor(k / W) % D)), hop);
+  }
+  return hops;
 }
 
 interface F1 {
@@ -156,6 +208,13 @@ test('F1 recorded', () => {
     'loneSourcePlane', 'springPlane', 'springFallCut', 'cappedSpringFront', 'cappedLakeSpill', 'feedingFlows', 'lakeRim',
     'lakeRimWide', 'bucketPlain', 'lakeDent', 'floodedCave', 'fourColumnCave', 'lakeBySea', 'seaWallCave', 'springIntoDrainedLake',
   ]);
+  // The capped fronts (§3.8, approval II): each spill stopped at the cap 12, its front (12, 6, 0) capped (bit 6) with
+  // the corridor open past it, (13, 6, 0) air, as `fluidStep.test.ts`' `lakeStaircase` and the spring's staircase.
+  for (const s of [cappedSpringFront(), cappedLakeSpill()]) {
+    const front = s.world.generated(12, 6, 0);
+    expect(wet(front) && fluidUnsettled(front & 0xFF), `${s.name}: the front capped`).toBe(true);
+    expect(s.world.generated(13, 6, 0), `${s.name}: the corridor open past the front`).toBe(AIR << 8);
+  }
   for (const make of [...REST_FIXTURES, cappedVoxelDrained]) {
     const a = make();
     expect(a.name, 'each builder names its scenario').toBe(make.name);
@@ -167,5 +226,16 @@ test('F1 recorded', () => {
   mkdirSync(OUT_DIR, { recursive: true });
   writeFileSync(join(OUT_DIR, 'F1.recorded.json'), `${JSON.stringify({ id: 'F1', tier: process.env.METRICS_TIER ?? null, revealArrivalMismatch, perFixture }, null, 2)}\n`);
 }, 600_000);
+
+test("F1's replay is referenceReveal's (O29)", () => {
+  // `roundsReplay`, which F1's `revealArrivalMismatch` reads, against SP7b's `referenceReveal` on the same spring: the
+  // spring voxel stands after phase 1 (hop 0 in `roundsReplay`, not listed by `referenceReveal`), its half diamond is
+  // the replay's.
+  const spring = springPlane();
+  const ref = referenceHops(spring);
+  const ours = new Map([...roundsReplay(spring.world, spring.seeds)].filter(([, hop]) => hop > 0));
+  expect(ref.size, "the spring's half diamond").toBe(49);
+  expect(ours).toEqual(ref);
+}, 120_000);
 
 metricTest('F1', ['convergeTicks', 'tickLogDiffs', 'volumeDrift', 'returnMismatch', 'restTicks'], () => f1().values);

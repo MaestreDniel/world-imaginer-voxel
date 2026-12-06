@@ -120,17 +120,16 @@ export function cappedSpringFront(): SimScenario {
 
 /**
  * A lake's spill stopped at the cap 12 (`fluidStep.test.ts`' `lakeStaircase`, every voxel finite): the lake's sources
- * x −3 … 0, z −2 … 2, y 11 … 12 feed `staircaseWorld`'s corridor, its front at (12, 6, 0); the voxel past the front,
- * (13, 6, 0), stone in the proto and broken.
+ * x −3 … 0, z −2 … 2, y 11 … 12 feed `staircaseWorld`'s corridor, its front (12, 6, 0) capped (bit 6), the corridor
+ * open beyond it. The voxel past the front, (13, 6, 0), air as generated, so a break there is a real write: stone
+ * placed there, then broken (as `cappedSpringFront`'s), after which the front shares on.
  */
 export function cappedLakeSpill(): SimScenario {
-  const p = staircaseWorld(WATER_SOURCE);
-  p.setBlock(13, 6, 0, STONE);
-  const w = fromProto(p, () => STONE);
+  const w = fromProto(staircaseWorld(WATER_SOURCE), () => STONE);
   for (let y = 11; y <= 12; y++) for (let z = -2; z <= 2; z++) for (let x = -3; x <= 0; x++) w.setFluid(x, y, z, WATER_SOURCE);
   w.generate();
   w.classOf = () => CLASS_FINITE;
-  return { name: 'cappedLakeSpill', world: w, edits: [[breakAt(13, 6, 0)]], seeds: [], meta: { box: bandOf(w) } };
+  return { name: 'cappedLakeSpill', world: w, edits: [[placeStone(13, 6, 0, AIR << 8)], [breakAt(13, 6, 0)]], seeds: [], meta: { box: bandOf(w) } };
 }
 
 /** Two flows feeding each other: a corridor x 0 … 2 at y 1, z 0 in rock, the source at x 0 (§3.3); the source cut by stone. */
@@ -445,7 +444,8 @@ const NO_DIST = 255;
  * (source, 0) in round 0: `referenceReveal`'s replay (`refs.ts`, its `replay`), each round applying the rules once to
  * every Pareto state of the voxels that gained one in the round before, as it stood at the round's start; an offer
  * (v, d) accepted when d is below the least distance over the codes ≤ v the voxel holds so far. Water only; with no
- * other water in the fixture there is no standing world to refuse an offer. The sources read hop 0.
+ * other water in the fixture there is no standing world to refuse an offer. The sources read hop 0. F1's file checks
+ * it equal to `referenceReveal`'s hops on the spring (`fluidSim.metric.ts`, O29), so the two cannot drift apart unseen.
  */
 export function roundsReplay(world: SimWorld, sources: SimScenario['seeds']): Map<number, number> {
   const b = world.box;
