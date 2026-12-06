@@ -57,17 +57,23 @@ const DIR = 'test/unit';
  * `liveness`: Task 2's `u2Parts` first (the CI lane), then Task 5's `fluidFinite`, Task 7's `permanence`, Task 10's
  * `simReader`, Task 11's `permanentFlow`, Task 13's `fluidStep`, Task 16's `drainMap`, Task 19's `fluidSim`, Task 22's
  * `simWriter`.
+ *
+ * SP7c Task 4c (its spec §1; rulings R14, R18): placed by the mean per-file times of four runs (47483001286 #1-#2,
+ * 47487553128, 47642488990). Each job is about its longest file or its sum over about 2.6-2.8 (rest 774 s / 298 s;
+ * heavy-a 922 s / 326 s). By those means the shards summed heavy-a about 789 s (surfaceFuzz 233 s its floor), heavy-b
+ * about 700 (cavesMetric 225 s), rest about 700 and liveness about 658; heavy-a bound two of the three cold runs past
+ * the line (5:41, 5:47). `relight` (mean 58 s) moves from `heavy-a` to `liveness`: about 731 and 716 s.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
-  'heavy-a': named('surfaceFuzz', 'floatingRules', 'fieldSlice', 'relight', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity',
+  'heavy-a': named('surfaceFuzz', 'floatingRules', 'fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity',
     'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost',
     'revealSprings', 'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth'),
   'heavy-b': named('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
     'permanentFlow', 'fluidStep', 'drainMap', 'fluidSim', 'simWriter'),
   liveness: named('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aWater',
-    'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands'),
+    'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight'),
   rest: null,
 };
 
