@@ -5108,6 +5108,7 @@ describe('master spec amendments (SP7c §16)', () => {
     [/^\s+sim\//, 'permanentFlow.ts', 'src/sim/permanentFlow.ts'],
     [/^\s+sim\//, 'fluidSim.ts', 'src/sim/fluidSim.ts'],
     [/^\s+sim\//, 'drainMap.ts', 'src/sim/drainMap.ts'],
+    [/^\s+sim\//, 'simAccess.ts', 'src/sim/simAccess.ts'],
   ];
 
   test('§10\'s SP7c split paragraph (SP7c spec §16 item 1)', () => {

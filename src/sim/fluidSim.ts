@@ -136,8 +136,10 @@
  *   Publish), else −1.
  * - **Store limits** (§4.2): `tick(false)` takes the due entries as a tick does, up to the cap, parking as above, and
  *   re-keys the rest of them to simTick + 1 unevaluated (`storeFullDefers`). A reserved tick ends with the world's
- *   `endTick` (the commit, `createStoreSimAccess`'s, Task 22); `false` (refused) re-schedules every voxel the tick wrote
- *   and its 6 neighbours at simTick + 1, each a store-full deferral, and the tick reports nothing changed.
+ *   `endTick`: over the store, `createStoreSimAccess`'s (`simAccess.ts`), whose `endTick` is the commit (the staged
+ *   writes through the shared section writer, per (column, section), entries by `entryFor`); `false` (refused)
+ *   re-schedules every voxel the tick wrote and its 6 neighbours at simTick + 1, each a store-full deferral, and the
+ *   tick reports nothing changed. This module stays pure: it reads and writes only its `StepWorld`.
  * - **The loop** (§4.4, `createSimLoop`): on an injected `SimClock` (`sim/` reads no clock), a tick every 50 ms while
  *   `nextDue()` ≠ −1, drift-corrected; a wake that fell behind runs at most `SIM_CATCHUP_TICKS` ticks and drops the
  *   backlog (sim time slows, no burst); `effectiveTps` the ticks of the last 2,000 ms ÷ 2. A throw out of a tick stops it
@@ -223,7 +225,11 @@ export function finiteCode(b: number): number {
 /** A voxel's class as generated: `CLASS_FINITE`, `CLASS_PERMANENT` or `CLASS_MISSING` (`Permanence.classOf`). */
 export type ClassOf = (x: number, y: number, z: number) => number;
 
-/** The world the stepper reads and writes. */
+/**
+ * The world the stepper reads and writes: over the store, `createStoreSimAccess` (`simAccess.ts`); in tests, `simWorld`.
+ * Its `value` reads −1 outside y −64 … 319 as in a column not Published (no voxel lies there): the finite step's fall
+ * reads y − 1 and y − 2 without the band check `probe` makes, and both worlds honour it (rulings R16).
+ */
 export interface StepWorld extends SimAccess {
   /** Writes the current value (`state << 8 | fluid`) of a voxel of a Published column. */
   write(x: number, y: number, z: number, value: number): void;
@@ -694,7 +700,10 @@ class Step implements Stepper {
     schedule(x, y, z + 1);
   }
 
-  /** The finite step of p = (x, y, z), finite water holding v (the module comment). Returns whether a voxel changed. */
+  /**
+   * The finite step of p = (x, y, z), finite water holding v (the module comment). Returns whether a voxel changed.
+   * Its reads below p (y − 1, y − 2) rely on `StepWorld.value`'s −1 outside the world, below y −64.
+   */
   finiteStep(x: number, y: number, z: number, v: number, schedule: (x: number, y: number, z: number) => void): boolean {
     const w = this.w;
     const state = v >> 8;
