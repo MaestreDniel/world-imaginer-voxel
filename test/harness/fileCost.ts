@@ -26,14 +26,16 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // in `render`), so its entry is the larger part's median over the two cold runs of run 47483001286 (#1, #2): part 1
     // in `render` 169.9 and 174.5 s (part 0 in `region-params` 135.8 and 172.6 s), was 198.1 for the whole U2. `noise`,
     // quick `rest`'s longest file, re-read from the same runs (117.8 and 139.5 s), was 177.3; still `rest`'s longest.
+    // SP7c spec §14 (Task 36): `fluidSim` (F1-F3, quick and fast `rest`) estimated until Task 38's measured run.
     caves: 243.1, edit: 230.1, persist: 229.8, terrain: 229.7, clipboard: 212.3, region: 201.8, apply: 199.4,
     waterfalls: 187.5, surface: 181.4, params: 172.2, light: 164, render: 161.7, noise: 128.7, stream: 89.6,
-    biomes: 55.2, presets: 49.5, water: 26.9, relief: 20.5, g1: 0.2, blocks: 0,
+    biomes: 55.2, presets: 49.5, water: 26.9, relief: 20.5, fluidSim: 20, g1: 0.2, blocks: 0,
   }),
   ...costs('metrics-fast', 'test/metrics', '.metric.ts', {
     // `params`: U4 alone since SP7b Task 8 (U2 skipped on fast, rulings R15; 0.3 s locally), was 187.1 with U2.
+    // SP7c spec §14 (Task 36): `fluidSim` (F1-F3) estimated until Task 38's measured run.
     caves: 273.1, terrain: 268.7, surface: 150, persist: 136.1, edit: 94.4, clipboard: 92.3,
-    region: 56.8, render: 49.1, apply: 47.8, light: 38.2, stream: 37, presets: 23.7, noise: 17.9, biomes: 15,
+    region: 56.8, render: 49.1, apply: 47.8, light: 38.2, stream: 37, presets: 23.7, noise: 17.9, fluidSim: 15, biomes: 15,
     water: 8.9, relief: 6.4, params: 0.3, g1: 0.2, blocks: 0,
   }),
   ...costs('unit', 'test/unit', '.test.ts', {
