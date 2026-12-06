@@ -40,6 +40,8 @@
  * SP4c §3.2 (D12): `landing(x, z)`, the teleport's surface and water at a block, is one aux job at −2.
  * SP5a §2.6 (D22): `meshColumn(cx, cz, {edit: true})`, an edit's remesh, is a world job on the aux lane at
  * EDIT_MESH_PRIORITY, so a free worker takes it first and `auxCap` never counts it; `cancelWorld` searches both lanes.
+ * SP7c §5.3 (D25): `meshColumn(cx, cz, {sim: true})`, the sim's throttled remesh, is a world job on the aux lane too, at
+ * SIM_MESH_PRIORITY, after the edit MESHes and before every other job; `edit` wins when both are set.
  * SP6a §7.3 (D12, D16): `findCave(req)`, the Caves tab's finder, is one aux job at −1 whose handle's `cancel()` rejects
  * its promise at once (JobCancelled): a queued job is dropped, and a running one's late reply is ignored (a worker runs
  * one message to completion, so no cancel message could reach a running search; it ends by its 2 s budget, or when its
@@ -310,11 +312,13 @@ export interface WorkerPool {
   light(cx: number, cz: number): Promise<ColumnDone>;
   /**
    * MESH; with `edit` true (SP5a spec §2.6, D22), an edit's remesh: queued on the aux lane at EDIT_MESH_PRIORITY instead of
-   * the world FIFO, so a free worker takes it before every other job, uncapped by `auxCap`. Its reply settles as any
-   * world job's. With `revealDone` (SP7b spec §4.1, D21), the message carries the 3 × 3's done spring offsets (9 bits;
-   * the worker's BAD_ARGS unless an integer 0 … 511); without it, the worker meshes every offset done.
+   * the world FIFO, so a free worker takes it before every other job, uncapped by `auxCap`. With `sim` true (and no
+   * `edit`; SP7c spec §5.3, D25), the sim's remesh: on the aux lane at SIM_MESH_PRIORITY, right after the edit MESHes,
+   * uncapped too. Its reply settles as any world job's. With `revealDone` (SP7b spec §4.1, D21), the message carries the
+   * 3 × 3's done spring offsets (9 bits; the worker's BAD_ARGS unless an integer 0 … 511); without it, the worker meshes
+   * every offset done.
    */
-  meshColumn(cx: number, cz: number, o?: { readonly edit?: boolean; readonly revealDone?: number }): Promise<MeshColumnDone>;
+  meshColumn(cx: number, cz: number, o?: { readonly edit?: boolean; readonly sim?: boolean; readonly revealDone?: number }): Promise<MeshColumnDone>;
   /** Lower priority runs first. */
   tile(req: TileRequest, priority: number): Promise<TileResult>;
   /** The point job at (x, z) (priority default −1); with `y` (an integer in −64 … 319) it also answers the cave biome there. */
@@ -380,8 +384,8 @@ export interface WorkerPool {
   cancelTiles(pred: (req: TileRequest) => boolean): void;
   /**
    * Rejects the queued world jobs matching `pred` with JobCancelled (SP4b spec §2.8, D8): `terrain` is stage T, `decorate`
-   * D, `light` L, `meshColumn` MESH (the world lane in issue order, then the edit MESHes of the aux lane, SP5a spec §2.6).
-   * In-flight jobs run to the end.
+   * D, `light` L, `meshColumn` MESH (the world lane in issue order, then the edit and sim MESHes of the aux lane, SP5a
+   * spec §2.6, SP7c spec §5.3). In-flight jobs run to the end.
    */
   cancelWorld(pred: (stage: Stage, cx: number, cz: number) => boolean): void;
   /** The workers that have not failed (SP4b spec §2.8; the coordinator's caps follow it); 0 once terminated. */
@@ -414,6 +418,8 @@ const STAGE_OF: Readonly<Partial<Record<string, Stage>>> = Object.freeze({ terra
 
 /** The aux-lane priority of an edit MESH (SP5a spec §2.6, D22): below every other job's, so a free worker takes it first. */
 export const EDIT_MESH_PRIORITY = -1000;
+/** The aux-lane priority of a sim MESH (SP7c spec §5.3, D25): right after the edit MESHes, before every other job. */
+export const SIM_MESH_PRIORITY = EDIT_MESH_PRIORITY + 1;
 
 /** Pool size: clamp(hardwareConcurrency − 2, 2, 6). */
 export const poolSize = (cores: number): number => Math.max(2, Math.min(6, cores - 2));
@@ -467,7 +473,7 @@ export function createWorkerPool(size: number, spawn: () => WorkerLike, opts: Po
   /** Whether a job's epoch cell moved since its issue (SP4b spec §2.7). */
   const moved = (job: Job): boolean => cells !== null && job.cell !== null && Atomics.load(cells, job.cell) !== job.scope;
 
-  /** Whether a job is a world job (the world lane's, or an edit MESH on the aux lane, SP5a spec §2.6). */
+  /** Whether a job is a world job (the world lane's, or an edit or sim MESH on the aux lane, SP5a spec §2.6, SP7c §5.3). */
   const isWorld = (job: Job): boolean => STAGE_OF[job.msg.type] !== undefined;
   /** The non-interactive aux jobs running (priority ≥ 0; what the cap counts). */
   const auxRunning = (): number => {
@@ -608,7 +614,7 @@ export function createWorkerPool(size: number, spawn: () => WorkerLike, opts: Po
   /**
    * Queues a job of `type`: `build` gets its id and its scope, the value of its epoch cell now (the generation without
    * cells; SP4b spec §2.7). A selftest has no cell and no scope (its build ignores the scope). A world job goes to the
-   * world lane unless `toAux` (an edit MESH, SP5a spec §2.6).
+   * world lane unless `toAux` (an edit MESH, SP5a spec §2.6, or a sim MESH, SP7c spec §5.3).
    */
   const enqueue = (
     priority: number, type: JobType, build: (id: number, scope: number) => ToWorker, tile: TileRequest | null, group = 0, toAux = false,
@@ -639,15 +645,16 @@ export function createWorkerPool(size: number, spawn: () => WorkerLike, opts: Po
    * A world job of (cx, cz) at priority 0, issued under the pool's epoch now (its generation); `protoOnly` (terrain only)
    * goes into the message only when true, `diff` (decorate only, SP5a) only when given. Jobs are posted without a
    * transfer list, so the diff is cloned. `edit` (meshColumn only, SP5a spec §2.6) queues it on the aux lane at
-   * EDIT_MESH_PRIORITY; `revealDone` (meshColumn only, SP7b spec §4.1) goes into the message only when given.
+   * EDIT_MESH_PRIORITY, `sim` (meshColumn only, SP7c spec §5.3) at SIM_MESH_PRIORITY; `revealDone` (meshColumn only,
+   * SP7b spec §4.1) goes into the message only when given.
    */
   const worldJob = (
-    type: WorldJobType, cx: number, cz: number, protoOnly = false, diff?: ColumnDiff, edit = false, revealDone?: number,
+    type: WorldJobType, cx: number, cz: number, protoOnly = false, diff?: ColumnDiff, edit = false, revealDone?: number, sim = false,
   ): Promise<FromWorker> => {
     const e = epoch;
-    return enqueue(edit ? EDIT_MESH_PRIORITY : 0, type, (jobId, scope) => (protoOnly ? { type, jobId, epoch: e, scope, cx, cz, protoOnly }
+    return enqueue(edit ? EDIT_MESH_PRIORITY : sim ? SIM_MESH_PRIORITY : 0, type, (jobId, scope) => (protoOnly ? { type, jobId, epoch: e, scope, cx, cz, protoOnly }
       : diff !== undefined ? { type, jobId, epoch: e, scope, cx, cz, diff }
-        : revealDone !== undefined ? { type, jobId, epoch: e, scope, cx, cz, revealDone } : { type, jobId, epoch: e, scope, cx, cz }), null, 0, edit);
+        : revealDone !== undefined ? { type, jobId, epoch: e, scope, cx, cz, revealDone } : { type, jobId, epoch: e, scope, cx, cz }), null, 0, edit || sim);
   };
 
   return {
@@ -711,7 +718,7 @@ export function createWorkerPool(size: number, spawn: () => WorkerLike, opts: Po
     light: (cx, cz) => columnJob('light', cx, cz),
     async meshColumn(cx, cz, o) {
       const generation = epoch;
-      const r = await worldJob('meshColumn', cx, cz, false, undefined, o?.edit === true, o?.revealDone);
+      const r = await worldJob('meshColumn', cx, cz, false, undefined, o?.edit === true, o?.revealDone, o?.sim === true);
       if (r.type !== 'meshColumnResult') throw new Error(`unexpected reply ${r.type}`);
       if (r.cx !== cx || r.cz !== cz) throw new Error(`world job reply: meshColumn of column (${r.cx}, ${r.cz}), expected meshColumn (${cx}, ${cz})`);
       return { payload: payloadOfMeshResult(r), generation };

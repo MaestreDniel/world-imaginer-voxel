@@ -56,7 +56,7 @@ const DIR = 'test/unit';
  * SP7c (its spec §12.5; the plan's shard rule): every new unit test file joins `heavy-b`, never `heavy-a`, `rest` or
  * `liveness`: Task 2's `u2Parts` first (the CI lane), then Task 5's `fluidFinite`, Task 7's `permanence`, Task 10's
  * `simReader`, Task 11's `permanentFlow`, Task 13's `fluidStep`, Task 16's `drainMap`, Task 19's `fluidSim`, Task 22's
- * `simWriter`.
+ * `simWriter`, Task 26's `simRing`.
  *
  * SP7c Task 4c (its spec §1; rulings R14, R18): placed by the mean per-file times of four runs (47483001286 #1-#2,
  * 47487553128, 47642488990). Each job is about its longest file or its sum over about 2.6-2.8 (rest 774 s / 298 s;
@@ -74,7 +74,7 @@ export const SHARDS = {
     'revealSprings', 'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth'),
   'heavy-b': named('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
-    'permanentFlow', 'fluidStep', 'drainMap', 'fluidSim', 'simWriter', 'relight'),
+    'permanentFlow', 'fluidStep', 'drainMap', 'fluidSim', 'simWriter', 'relight', 'simRing'),
   liveness: named('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aWater',
     'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands'),
   rest: null,

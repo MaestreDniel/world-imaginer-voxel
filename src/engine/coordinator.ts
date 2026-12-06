@@ -120,6 +120,21 @@
  * - **The sim's pins:** `simPin` adds 1 to `simPins` of the 3 × 3 until the reply's `simUnpin`; `freeable` also needs
  *   `simPins` 0. A sim reply is no job, so a slot whose count reaches 0 queues its unloads again itself, and a stale
  *   column pinned at `apply` is freed with no crossing. `simUnpinAll` is the sim failure path.
+ * - **The sim's holds** (SP7c spec §5.2, D24): `simHold(cx, cz)` adds 1 to `simHolds` of that one column's slot (the
+ *   page holds the 3 × 3 of every column in the sim disc, a set it dilates itself), `simUnhold` subtracts 1 (a slot
+ *   reaching 0 queues its unloads again, as `simUnpin`; 0 stays 0). `freeable` also needs `simHolds` 0, but unlike a
+ *   pin a hold never makes a MESH an edit drop, so the disc keeps meshing.
+ * - **Sim remeshes** (SP7c spec §5.3, D25): `markSimEdited(colKeys)`, the dirty columns of the sim's `ticked`, sets each
+ *   tracked slot's `simWanted` (no `editSeq` bump: a sim change is not an edit in flight) and marks it on the sim ring
+ *   (`simRing.ts`: a FIFO, a slot at most once, issued again only `SIM_REMESH_MS` after its last sim MESH, at most
+ *   `SIM_MESH_IN_FLIGHT` in flight), then pumps. `pump` drains the sim ring after the edit ring, past the generation gate
+ *   and the caps, counted in `inFlight[3]` and `total`: a busy slot is marked again (issued after its settle), an
+ *   `editReady` one with `simWanted` gets its MESH (`sim` true: the pool's aux lane at `SIM_MESH_PRIORITY`), any other
+ *   leaves the ring; only this drain issues sim MESHes, so the world heap never meshes a staged slot over its payload.
+ *   The sim MESH bumps `meshSeq` at issue (not at each `ticked`, so one in flight past 100 ms is not superseded by the
+ *   next post) and its payload is staged again at the same epoch. Every settle of a sim MESH frees its place on the
+ *   ring; a versions drop counts in `simDropped` (and `dropped`) and wants the slot again, as a failure or a
+ *   cancellation does (their requeue), and a slot wanted again meanwhile is marked again then.
  * - **Edit remeshes** (§2.6, D22): `markEdited(colKeys)`, called at the reply, bumps each tracked slot's `editSeq` and
  *   `meshSeq` and puts it on the edit ring (a preallocated FIFO, a slot at most once), then pumps. `pump` drains the ring
  *   before the generation gate and the caps (a MESH reads only final sets): a slot that is not busy, Published, current
@@ -134,6 +149,7 @@
  *   issues it again). `onEditStaged(cx, cz)` is called when a payload issued at or after the slot's latest
  *   `markEdited` is staged: the first reveal of that column after it is the edit's.
  */
+import { SIM_REMESH_MS } from '../core/constants';
 import { TORUS_SIZE, colKeyCx, colKeyCz, colKeyInto } from '../core/coords';
 import { STAGE_BONUS, streamScoreInto } from '../core/streamScore';
 import type { ColumnMeshPayload } from '../mesh/column';
@@ -145,6 +161,7 @@ import {
   stageOffsets, type Stage,
 } from './rings';
 import type { WorldStage } from './invalidation';
+import { SIM_MESH_IN_FLIGHT, createSimRing } from './simRing';
 import type { Throttle } from './throttle';
 import { JobCancelled, StoreCorruptError, StoreFullError, WorkerFailed, type ColumnDone, type WorkerPool } from './workerPool';
 
@@ -169,9 +186,10 @@ export interface JobOutcome {
 export interface CoordinatorJobs {
   /**
    * One job; `protoOnly` (T only) is `T(protoOnly)` (spec §3.7); `edit` (MESH only) is an edit's remesh, which the pool
-   * runs first (SP5a spec §2.6, D22).
+   * runs first (SP5a spec §2.6, D22); `sim` (MESH only) the sim's remesh, which the pool runs right after the edits'
+   * (SP7c spec §5.3, D25).
    */
-  run(stage: Stage, cx: number, cz: number, protoOnly: boolean, edit: boolean): Promise<JobOutcome>;
+  run(stage: Stage, cx: number, cz: number, protoOnly: boolean, edit: boolean, sim?: boolean): Promise<JobOutcome>;
   /** Rejects the queued world jobs matching `pred` with JobCancelled; jobs already running finish. */
   cancel(pred: (stage: Stage, cx: number, cz: number) => boolean): void;
   /** The workers that have not failed: the caps follow it. */
@@ -233,6 +251,8 @@ export interface CoordinatorOptions {
    * reveal of (cx, cz) after it shows the edit.
    */
   readonly onEditStaged?: (cx: number, cz: number) => void;
+  /** The clock of the sim ring's throttle (SP7c spec §5.3; ms); `performance.now` by default. */
+  readonly now?: () => number;
 }
 
 /** One stage's columns in the current set: needed, done, in flight and queued (in its heap). */
@@ -252,6 +272,8 @@ export interface CoordinatorCounts {
   dropped: number;
   /** MESH results dropped by an edit (SP5a spec §2.6): the slot's `editSeq` moved, or the sim pinned it; not in `dropped`. */
   editDropped: number;
+  /** Sim MESH results dropped by their versions (SP7c spec §5.3, §12.3): the sim published the column meanwhile; also in `dropped`. */
+  simDropped: number;
   failed: number;
   storeFull: number;
   collisionWaits: number;
@@ -324,6 +346,24 @@ export interface Coordinator {
   /** The sim failed (SP5a spec §2.1): every `simPins` count to 0, each such slot then as `simUnpin`. */
   simUnpinAll(): void;
   /**
+   * A residency hold of the sim disc (SP7c spec §5.2, D24): adds 1 to `simHolds` of (cx, cz)'s own slot (the page's set
+   * is already the disc's 3 × 3), so the column is not freed (`freeable` requires `simHolds` 0). Unlike `simPin`, a hold
+   * never drops a MESH result.
+   */
+  simHold(cx: number, cz: number): void;
+  /**
+   * Releases one hold of (cx, cz)'s slot (SP7c spec §5.2): a slot whose count reaches 0 runs `unloadCheck` and
+   * `considerAround`, as `simUnpin`'s does; a count already at 0 stays 0 and runs nothing.
+   */
+  simUnhold(cx: number, cz: number): void;
+  /**
+   * The dirty columns of the sim's `ticked` (SP7c spec §5.3, D25; colKeys): each tracked one's slot is wanted
+   * (`simWanted`, no `editSeq` bump) and marked on the sim ring, then the coordinator pumps: its MESH is issued past the
+   * caps and the generation gate, after the edit ring, at most once per `SIM_REMESH_MS` per column and at most
+   * `SIM_MESH_IN_FLIGHT` in flight (a busy slot at its settle).
+   */
+  markSimEdited(keys: ArrayLike<number>): void;
+  /**
    * The sim's `edited` reply's dirty columns (SP5a spec §2.6, D22; colKeys): each tracked one's `editSeq` and `meshSeq`
    * bumped (a MESH of it in flight drops at intake) and the slot queued on the edit ring, then issued at once past the
    * caps and the generation gate (a busy slot at its settle).
@@ -378,12 +418,14 @@ const HEAPS = 7;
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 /** The pool's option of an edit's remesh (SP5a spec §2.6), made once. */
 const EDIT_MESH = Object.freeze({ edit: true });
+/** The pool's option of the sim's remesh (SP7c spec §5.3), made once. */
+const SIM_MESH = Object.freeze({ sim: true });
 
 /** A fresh counts object for `Coordinator.counts` (the page keeps one and reuses it every frame). */
 export function createCoordinatorCounts(): CoordinatorCounts {
   const stage = (): StageCounts => ({ needed: 0, done: 0, inFlight: 0, queued: 0 });
   return {
-    T: stage(), D: stage(), L: stage(), MESH: stage(), dropped: 0, editDropped: 0, failed: 0, storeFull: 0, collisionWaits: 0, genCap: 0, rd: 0,
+    T: stage(), D: stage(), L: stage(), MESH: stage(), dropped: 0, editDropped: 0, simDropped: 0, failed: 0, storeFull: 0, collisionWaits: 0, genCap: 0, rd: 0,
     cx: 0, cz: 0, yawDeg: 0, stale: 0, epoch: 0,
   };
 }
@@ -415,7 +457,7 @@ export interface ReadThrough {
  *
  * With a `revealDoneOf` (SP7b spec §4.1, D21; the page's reveal manager), every MESH runs `meshColumn(cx, cz, { edit,
  * revealDone: revealDoneOf(cx, cz) })`, the 3 × 3's done spring offsets read when the job is issued; without one, the
- * worker meshes every offset done.
+ * worker meshes every offset done. A sim MESH (SP7c spec §5.3) adds `sim: true` to its options either way.
  */
 export function worldJobsOf(
   pool: Pick<WorkerPool, 'epoch' | 'scopeOf' | 'terrain' | 'decorate' | 'light' | 'meshColumn' | 'cancelWorld' | 'liveWorkers'>,
@@ -435,13 +477,14 @@ export function worldJobsOf(
     ));
   };
   return {
-    run(stage, cx, cz, protoOnly, edit) {
+    run(stage, cx, cz, protoOnly, edit, sim) {
       switch (stage) {
         case 'T': return pool.terrain(cx, cz, protoOnly).then(column);
         case 'D': return (readThrough !== null && readThrough.hasEntries(cx, cz) ? readDecorate(readThrough, cx, cz) : pool.decorate(cx, cz)).then(column);
         case 'L': return pool.light(cx, cz).then(column);
-        case 'MESH': return (revealDoneOf !== null ? pool.meshColumn(cx, cz, { edit, revealDone: revealDoneOf(cx, cz) })
-          : edit ? pool.meshColumn(cx, cz, EDIT_MESH) : pool.meshColumn(cx, cz)).then(mesh);
+        case 'MESH': return (revealDoneOf !== null ? pool.meshColumn(cx, cz, sim === true ? { edit, sim, revealDone: revealDoneOf(cx, cz) }
+          : { edit, revealDone: revealDoneOf(cx, cz) })
+          : edit ? pool.meshColumn(cx, cz, EDIT_MESH) : sim === true ? pool.meshColumn(cx, cz, SIM_MESH) : pool.meshColumn(cx, cz)).then(mesh);
       }
     },
     cancel(pred) {
@@ -561,6 +604,13 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
   let ringHead = 0;
   let ringLen = 0;
   const onEditStaged = o.onEditStaged ?? null;
+  // The sim (SP7c spec §5.2, §5.3, D24, D25): per slot the residency holds of the sim disc, whether the sim changed the
+  // column since its last sim MESH was issued, and whether the slot's MESH in flight is a sim MESH; the throttled ring.
+  const simHolds = new Uint16Array(SLOTS);
+  const simWanted = new Uint8Array(SLOTS);
+  const simIssued = new Uint8Array(SLOTS);
+  const simRing = createSimRing({ slots: SLOTS, intervalMs: SIM_REMESH_MS, inFlightCap: SIM_MESH_IN_FLIGHT });
+  const now = o.now ?? (() => performance.now());
 
   // The heaps (spec §3.3, §3.5, §3.7): heap h's entries at [h·SLOTS, h·SLOTS + len[h]); each entry's key and colKey tie
   // are stored per (heap, slot) when pushed, so a heap's order never depends on state that changes while it waits.
@@ -596,6 +646,7 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
 
   let dropped = 0;
   let editDropped = 0;
+  let simDropped = 0;
   let collisionWaits = 0;
   let storeFull = 0;
   /** New T jobs wait for the next voxel unload (StoreFull, spec §3.6). */
@@ -957,6 +1008,7 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     // A new (or regenerated) column has no edit pending: its first MESH reads its edits (D's overlay, SP5a spec §2.5).
     stagedEditSeq[s] = editSeq[s]!;
     remeshWanted[s] = 0;
+    simWanted[s] = 0;
   }
 
   // ---- unloads (spec §3.5, §3.7)
@@ -996,14 +1048,17 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
 
   /**
    * Whether the slot's column may be freed now: tracked at Proto or later, beyond keepVoxels or stale (SP4c spec §4.5),
-   * not busy, unpinned by jobs and by the sim's edits (SP5a spec §2.1).
+   * not busy, unpinned by jobs and by the sim's edits (SP5a spec §2.1), and not held by the sim disc (SP7c spec §5.2).
    */
   function freeable(s: number): boolean {
     return tcx[s] !== NO_COLUMN && (isStale(s) || (stage[s]! >= 1 && (flagsOf(s) & M_KEEP_VOXELS) === 0)) && busy[s] === 0
-      && protoReaders[s] === 0 && finalReaders[s] === 0 && simPins[s] === 0;
+      && protoReaders[s] === 0 && finalReaders[s] === 0 && simPins[s] === 0 && simHolds[s] === 0;
   }
 
-  /** A slot whose `simPins` reached 0 (SP5a spec §2.7): its unloads queued again and its 3 × 3 considered, as a settle. */
+  /**
+   * A slot whose `simPins` (SP5a spec §2.7) or `simHolds` (SP7c spec §5.2) reached 0: its unloads queued again and its
+   * 3 × 3 considered, as a settle.
+   */
   function simReleased(s: number): void {
     if (disposed) return;
     unloadCheck(s);
@@ -1167,12 +1222,30 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     }
   }
 
+  /**
+   * Drains the sim ring once round (SP7c spec §5.3, D25), past the caps and the generation gate, after the edit ring: each
+   * due slot the ring gives (while fewer than `SIM_MESH_IN_FLIGHT` are in flight) is marked again when busy (to the back,
+   * issued after its settle), gets its sim MESH when wanted and `editReady`, and otherwise leaves the ring.
+   */
+  function drainSim(): void {
+    const t = now();
+    for (let n = simRing.queued; n > 0 && !stopped; n--) {
+      const s = simRing.next(t);
+      if (s < 0) return;
+      if (simWanted[s] === 0) continue;
+      if (busy[s] !== 0) simRing.mark(s, t);
+      else if (editReady(s)) issue(3, s, false, true);
+    }
+  }
+
   /** Issues ready jobs, the smallest score first among the stages whose cap allows one more (spec §3.3, §3.8). */
   function pump(): void {
     if (stopped) return;
     checkLive();
-    // Edit remeshes first, past the gate and the caps (SP5a spec §2.6): they count in `inFlight[3]` and `total`.
+    // Edit remeshes first, past the gate and the caps (SP5a spec §2.6): they count in `inFlight[3]` and `total`. Then the
+    // sim's (SP7c spec §5.3), likewise.
     if (ringLen > 0) drainEdits();
+    if (simRing.queued > 0) drainSim();
     // The generation gate (SP4c spec §4.2, D3): a configure the world has not applied holds every world job.
     if (jobs.generation() !== appliedGeneration) return;
     for (;;) {
@@ -1220,8 +1293,11 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     }
   }
 
-  /** Issues stage h's job for slot s; `edit` (MESH only): an edit's remesh (SP5a spec §2.6). */
-  function issue(h: number, s: number, edit: boolean): void {
+  /**
+   * Issues stage h's job for slot s; `edit` (MESH only): an edit's remesh (SP5a spec §2.6); `sim` (MESH only): the sim's
+   * remesh (SP7c spec §5.3, D25), which bumps `meshSeq` here, not at each `ticked`, and takes its place on the sim ring.
+   */
+  function issue(h: number, s: number, edit: boolean, sim = false): void {
     const cx = tcx[s]!;
     const cz = tcz[s]!;
     const protoOnly = h === 0 && stage[s]! >= 2;
@@ -1231,6 +1307,12 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     total++;
     if (h === 0) colliding[s] = 0;
     if (h === 3) {
+      if (sim) {
+        meshSeq[s] = meshSeq[s]! + 1;
+        simIssued[s] = 1;
+        simWanted[s] = 0;
+        simRing.issued(s, now());
+      }
       issuedSeq[s] = meshSeq[s]!;
       issuedEditSeq[s] = editSeq[s]!;
     }
@@ -1238,7 +1320,7 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     pin(h, cx, cz, 1);
     let job: Promise<JobOutcome>;
     try {
-      job = jobs.run(STAGES[h]!, cx, cz, protoOnly, edit);
+      job = jobs.run(STAGES[h]!, cx, cz, protoOnly, edit, sim);
     } catch (e) {
       job = Promise.reject(e);
     }
@@ -1268,8 +1350,11 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     }
     try {
       if (stopped) return;
+      // A sim MESH that fails or is cancelled is wanted again, as `rejected` requeues any other job (SP7c spec §5.3).
+      if (out === null && h === 3 && simIssued[s] !== 0) simWanted[s] = 1;
       if (out === null) rejected(h, s, cx, cz, protoOnly, err);
       else intake(h, s, cx, cz, seq, protoOnly, out);
+      if (h === 3 && simIssued[s] !== 0) simSettled(s);
       unpinned(h, s, cx, cz);
       pump();
     } catch (e) {
@@ -1296,6 +1381,16 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     }
   }
 
+  /**
+   * A sim MESH settled, however (SP7c spec §5.3): its place on the ring is free, and a slot wanted again meanwhile (a
+   * change during the flight, a versions drop, a failure or a cancellation) is marked again.
+   */
+  function simSettled(s: number): void {
+    simIssued[s] = 0;
+    simRing.done(s);
+    if (simWanted[s] !== 0) simRing.mark(s, now());
+  }
+
   /** A dropped result (spec §3.6): counted, then requeued (fatal while strict). */
   function drop(h: number, s: number, cx: number, cz: number, why: string): void {
     dropped++;
@@ -1316,12 +1411,16 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     }
     if (h === 3 && out.payload === null) {
       if (strict) fatal(`MESH at (${cx}, ${cz}) returned no payload`, null);
-      else failure(h, s, cx, cz, new Error(`MESH at (${cx}, ${cz}) returned no payload`));
+      else {
+        if (simIssued[s] !== 0) simWanted[s] = 1;
+        failure(h, s, cx, cz, new Error(`MESH at (${cx}, ${cz}) returned no payload`));
+      }
       return;
     }
     if (h === 3 && (editSeq[s] !== issuedEditSeq[s] || simPins[s] !== 0)) {
       // An edit drop (SP5a spec §2.6), before the versions an edit's publish moves: the slot was marked edited since
       // the issue, or an edit is published and not yet answered. Never fatal; the ring issues a slot it holds again.
+      // The sim's holds (SP7c spec §5.2, D24) drop nothing here.
       editDropped++;
       if (onRing[s] === 0) requeue(s);
       return;
@@ -1334,6 +1433,11 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
       let same = v !== null && v.length === 18;
       for (let k = 0; same && k < 18; k += step) same = v![k] === scratch[k];
       if (!same) {
+        // A sim MESH that read a column the sim published meanwhile (SP7c spec §5.3): counted, and wanted again.
+        if (h === 3 && simIssued[s] !== 0) {
+          simDropped++;
+          simWanted[s] = 1;
+        }
         const got = v === null ? 'none' : `[${Array.from(v).join(', ')}]`;
         drop(h, s, cx, cz, `recorded versions ${got}, the store's at intake are [${Array.from(scratch).join(', ')}]`);
         return;
@@ -1356,9 +1460,9 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
       // A column is staged at most once per epoch (SP4c spec §4.4): a pending payload of another epoch was resolved by
       // `apply` before this MESH was issued, and one at this epoch makes the target this epoch (no MESH); an edit's
       // payload (issued with a newer `editSeq` than the staged one) is staged again at the same epoch (SP5a spec §2.6),
-      // and so is the reveal's static remesh (SP7b spec §4.5).
+      // and so are the reveal's static remesh (SP7b spec §4.5) and the sim's remesh (SP7c spec §5.3, D25).
       const edited = issuedEditSeq[s]! > stagedEditSeq[s]!;
-      if (stagedEpoch[s] !== 0 && !((edited || remeshWanted[s] !== 0) && stagedEpoch[s] === wEpoch)) {
+      if (stagedEpoch[s] !== 0 && !((edited || remeshWanted[s] !== 0 || simIssued[s] !== 0) && stagedEpoch[s] === wEpoch)) {
         throw new Error(`MESH at (${cx}, ${cz}) staged over a pending payload of epoch ${stagedEpoch[s]}`);
       }
       sink.stage(out.payload!, seq);
@@ -1652,6 +1756,32 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
       }
     },
 
+    simHold(cx, cz) {
+      const s = slotOf(cx, cz);
+      simHolds[s] = simHolds[s]! + 1;
+    },
+
+    simUnhold(cx, cz) {
+      const s = slotOf(cx, cz);
+      if (simHolds[s] === 0) return;
+      simHolds[s] = simHolds[s]! - 1;
+      if (simHolds[s] === 0) simReleased(s);
+    },
+
+    markSimEdited(keys) {
+      const t = now();
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i]!;
+        const cx = colKeyCx(k);
+        const cz = colKeyCz(k);
+        const s = slotOf(cx, cz);
+        if (!tracks(s, cx, cz)) continue;
+        simWanted[s] = 1;
+        simRing.mark(s, t);
+      }
+      pump();
+    },
+
     markEdited(keys) {
       for (let i = 0; i < keys.length; i++) {
         const k = keys[i]!;
@@ -1708,6 +1838,7 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
         + heapLen[2]! + heapLen[3]! + heapLen[H_FREE]! === 0)) regenerating = false;
       out.dropped = dropped;
       out.editDropped = editDropped;
+      out.simDropped = simDropped;
       out.storeFull = storeFull;
       out.collisionWaits = collisionWaits;
       out.genCap = throttle.cap();

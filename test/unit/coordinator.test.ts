@@ -75,7 +75,9 @@ interface FakeOptions {
  * applied epoch (one showing another epoch's mesh gets its MESH: the swap). The sink keeps each held column's shown and
  * pending epochs; `unstage` answers `fake.unstageReturns` (true: the pending payload is dropped; false: it is shown).
  * An edit remesh (SP5a spec §2.6, D22) is issued past the caps, so the caps are checked on the other jobs only; a column
- * passed to `markEdited` (`fake.edited`, set by `make`) may be meshed and staged again at the same epoch, once.
+ * passed to `markEdited` (`fake.edited`, set by `make`) may be meshed and staged again at the same epoch, once. A sim
+ * remesh (SP7c spec §5.3, D25) is issued past the caps too, and its payload (marked `sim`) may be staged again at the
+ * same epoch.
  */
 function fakeWorld(fo: FakeOptions = {}) {
   const fake = {
@@ -86,6 +88,8 @@ function fakeWorld(fo: FakeOptions = {}) {
     issued: [] as Issued[],
     /** Whether each job of `issued` was issued as an edit remesh (same indices). */
     issuedEdit: [] as boolean[],
+    /** Whether each job of `issued` was issued as a sim remesh (same indices; SP7c spec §5.3, D25). */
+    issuedSim: [] as boolean[],
     violations: [] as string[],
     frees: [] as Array<readonly [number, number]>,
     protoFrees: [] as Array<readonly [number, number]>,
@@ -189,7 +193,7 @@ function fakeWorld(fo: FakeOptions = {}) {
     const r = fake.records.get(slotOf(cx, cz));
     return r !== undefined && r.cx === cx && r.cz === cz ? r.epoch : undefined;
   };
-  const check = (stage: Stage, cx: number, cz: number, protoOnly: boolean, epoch: number, edit: boolean): void => {
+  const check = (stage: Stage, cx: number, cz: number, protoOnly: boolean, epoch: number, edit: boolean, sim: boolean): void => {
     const what = `${stage} at (${cx}, ${cz})`;
     if (fake.pending.some((p) => p.cx === cx && p.cz === cz)) violations(`${what} issued for a busy column`);
     if (protoOnly) {
@@ -211,13 +215,15 @@ function fakeWorld(fo: FakeOptions = {}) {
         }
       }
       // A column the sink holds at the applied epoch needs no MESH; one showing another epoch's mesh gets one (the swap).
-      // An edited column is meshed again at the same epoch (SP5a spec §2.6).
+      // An edited column is meshed again at the same epoch (SP5a spec §2.6), and so is one the sim changed (SP7c §5.3).
       const k = colKey(cx, cz);
-      if (stage === 'MESH' && fake.revealed.has(k) && fake.revealedEpoch.get(k) === epoch && !fake.edited.has(k)) violations(`${what} issued for a column held at epoch ${epoch}`);
+      if (stage === 'MESH' && fake.revealed.has(k) && fake.revealedEpoch.get(k) === epoch && !fake.edited.has(k) && !sim) violations(`${what} issued for a column held at epoch ${epoch}`);
     }
     if (edit && stage !== 'MESH') violations(`${what} issued as an edit`);
-    // An edit remesh is issued past the caps (SP5a spec §2.6), counted in them, so the other jobs still yield to it.
-    if (edit) return;
+    if (sim && stage !== 'MESH') violations(`${what} issued as a sim remesh`);
+    // An edit remesh is issued past the caps (SP5a spec §2.6), counted in them, so the other jobs still yield to it; a
+    // sim remesh too (SP7c spec §5.3).
+    if (edit || sim) return;
     // Each cap is checked when a job it bounds is issued (a cap that drops, as N does, binds the next such issue).
     const N = fake.live;
     // While the world regenerates (SP6a, Task 48e lever b), T, D and L may take the idle MESH slot: one more, at most N.
@@ -230,23 +236,25 @@ function fakeWorld(fo: FakeOptions = {}) {
   };
   const violations = (v: string): void => { fake.violations.push(v); };
 
-  const outcome = (stage: Stage, cx: number, cz: number, versions: Int32Array, generation: number, read: ColumnMeshPayload | null): JobOutcome => {
+  const outcome = (stage: Stage, cx: number, cz: number, versions: Int32Array, generation: number, read: ColumnMeshPayload | null, sim: boolean): JobOutcome => {
     const v = stage === 'L' || stage === 'MESH' ? versions : null;
-    const payload = stage === 'MESH' ? (read ?? ({ cx, cz, versions: v } as unknown as ColumnMeshPayload)) : null;
+    // A sim remesh's own payload is marked, so the sink may stage it again at the same epoch (SP7c spec §5.3).
+    const payload = stage === 'MESH' ? (read ?? ({ cx, cz, versions: v, ...(sim ? { sim } : {}) } as unknown as ColumnMeshPayload)) : null;
     return { versions: v, payload, generation };
   };
 
   const jobs: CoordinatorJobs = {
-    run(stage, cx, cz, protoOnly, edit) {
+    run(stage, cx, cz, protoOnly, edit, sim = false) {
       if (protoOnly) fake.protoOnly.push(fake.issued.length);
       fake.issued.push({ stage, cx, cz });
       fake.issuedEdit.push(edit);
+      fake.issuedSim.push(sim);
       const generation = fake.generation;
       fake.issuedGen.push(generation);
       inFlight[stage]++;
       total++;
       const epoch = fake.epochNow();
-      check(stage, cx, cz, protoOnly, epoch, edit);
+      check(stage, cx, cz, protoOnly, epoch, edit, sim);
       if (fo.claims === true && stage === 'T' && !protoOnly) fake.records.set(slotOf(cx, cz), { cx, cz, status: 0, block: 1, light: 0 });
       const versions = new Int32Array(18);
       store.versionsInto(cx, cz, versions);
@@ -259,7 +267,7 @@ function fakeWorld(fo: FakeOptions = {}) {
             done();
             fo.tamper?.({ stage, cx, cz }, versions);
             commit(stage, cx, cz, protoOnly, epoch);
-            resolve(outcome(stage, cx, cz, versions, generation, read));
+            resolve(outcome(stage, cx, cz, versions, generation, read, sim));
           },
           reject: (e) => { done(); reject(e); },
         };
@@ -287,8 +295,9 @@ function fakeWorld(fo: FakeOptions = {}) {
       // since, is a violation; over a column held at another epoch it is the swap.
       const k = colKey(p.cx, p.cz);
       const epoch = fake.epochNow();
-      // An edited column is restaged once at the same epoch (SP5a spec §2.6): the renderers replace a pending payload.
-      const edited = fake.edited.delete(k);
+      // An edited column is restaged once at the same epoch (SP5a spec §2.6): the renderers replace a pending payload. So
+      // is a sim remesh's payload (SP7c spec §5.3).
+      const edited = fake.edited.delete(k) || (p as { readonly sim?: boolean }).sim === true;
       if (!edited && fake.revealed.has(k) && fake.revealedEpoch.get(k) === epoch) violations(`(${p.cx}, ${p.cz}) staged again at epoch ${epoch} while held (D16)`);
       // A payload staged and not resolved since (no unstage, no remove) is still pending: staging over it would leave
       // the column with two pending seqs (SP4c spec §4.4: `stage` only with `stagedEpoch` 0).
@@ -356,6 +365,8 @@ interface MakeOptions extends FakeOptions {
   readonly epoch?: number;
   /** The coordinator's jobs over the fake world's (an adapter between them); the fake's own by default. */
   readonly jobsOf?: (inner: CoordinatorJobs) => CoordinatorJobs;
+  /** The coordinator's clock (SP7c: the sim ring's throttle); `performance.now` by default. */
+  readonly now?: () => number;
 }
 
 function make(mo: MakeOptions = {}): { w: World; c: Coordinator } {
@@ -366,6 +377,7 @@ function make(mo: MakeOptions = {}): { w: World; c: Coordinator } {
     generation: w.fake.generation, epoch: mo.epoch ?? 1,
     onEvent: (e) => { w.fake.events.push(e); w.fake.eventIssued.push(w.fake.issued.length); },
     onEditStaged: (cx, cz) => { w.fake.editStaged.push([cx, cz]); },
+    now: mo.now,
   });
   // The fake reads the coordinator's epoch (`counts().epoch`) at every issue and stage; only `apply` moves it, so it is
   // read once after each `apply` rather than counted over the 4,096 slots per job.
@@ -2899,6 +2911,325 @@ describe('createCoordinator: requestRemesh, the static remesh after a reveal (SP
   });
 });
 
+describe('createCoordinator: the sim\'s holds and the throttled sim remesh (SP7c spec §5.2, §5.3, D24, D25)', () => {
+  /** The MESH issues of (cx, cz) from index `from` of `issued`: their indices. */
+  const meshIssues = (w: World, cx: number, cz: number, from: number): number[] => {
+    const out: number[] = [];
+    w.fake.issued.forEach((j, i) => { if (i >= from && j.stage === 'MESH' && j.cx === cx && j.cz === cz) out.push(i); });
+    return out;
+  };
+
+  test('a held column is not freeable, and its MESH is staged', async () => {
+    const rd = 4;
+    const { w, c } = make({ rd });
+    c.update(cam(0, 0));
+    await flush();
+    let i = -1;
+    while (w.fake.pending.length > 0 && (i = w.fake.pending.findIndex((p) => p.stage === 'MESH')) < 0) { w.settle(); await flush(); }
+    expect(i).toBeGreaterThanOrEqual(0);
+    const { cx, cz } = w.fake.pending[i]!;
+    // A hold, unlike the edit's pin, never drops a MESH result (D24).
+    c.simHold(cx, cz);
+    w.settle(i);
+    await flush();
+    expect(stagesOf(w, cx, cz)).toHaveLength(1);
+    expect(read(c)).toMatchObject({ editDropped: 0, dropped: 0 });
+    await settleAll(w);
+    // 12 columns east, the held column and its west neighbour lie beyond keepVoxels (RD + 5): the neighbour is freed,
+    // the held column is not.
+    const at = cam(cx + 12, cz);
+    expect([hasFlag(M_KEEP_VOXELS, cx, cz, cx + 12, cz, rd), hasFlag(M_KEEP_VOXELS, cx - 1, cz, cx + 12, cz, rd)]).toEqual([false, false]);
+    for (let u = 0; u < 50 && !has(w.fake.frees, cx - 1, cz); u++) await fill(w, c, at);
+    expect(has(w.fake.frees, cx - 1, cz)).toBe(true);
+    for (let u = 0; u < 5; u++) await fill(w, c, at);
+    expect(has(w.fake.frees, cx, cz)).toBe(false);
+    expect(read(c)).toMatchObject({ editDropped: 0, dropped: 0 });
+    expect(w.fake.violations).toEqual([]);
+    expect(w.fake.events).toEqual([]);
+  });
+
+  test('simUnhold to 0 queues its unloads again', async () => {
+    const rd = 4;
+    const { w, c } = make({ rd });
+    await fill(w, c, cam(0, 0));
+    c.simHold(-4, 0);
+    c.simHold(-4, 0);
+    // A column never held: its count stays 0 (no wrap to 65,535), so it is freed as usual.
+    c.simUnhold(-4, 1);
+    // From (6, 0) the columns 10 or more to the west lie beyond keepVoxels (RD + 5).
+    expect([hasFlag(M_KEEP_VOXELS, -4, 0, 6, 0, rd), hasFlag(M_KEEP_VOXELS, -4, 1, 6, 0, rd)]).toEqual([false, false]);
+    for (let u = 0; u < 50 && !has(w.fake.frees, -4, 1); u++) await fill(w, c, cam(6, 0));
+    expect(has(w.fake.frees, -4, 1)).toBe(true);
+    for (let u = 0; u < 5; u++) await fill(w, c, cam(6, 0));
+    expect(has(w.fake.frees, -4, 0)).toBe(false);
+    // One hold left: still kept.
+    c.simUnhold(-4, 0);
+    await fill(w, c, cam(6, 0));
+    expect(has(w.fake.frees, -4, 0)).toBe(false);
+    // The last: the slot's unloads are queued again, and the next update frees it with no camera move.
+    c.simUnhold(-4, 0);
+    const f0 = w.fake.frees.length;
+    c.update(cam(6, 0));
+    expect(has(w.fake.frees.slice(f0), -4, 0)).toBe(true);
+    expect(w.fake.violations).toEqual([]);
+  });
+
+  test('markSimEdited queues on the sim ring, served after the edit ring', async () => {
+    let t = 0;
+    const { w, c } = make({ rd: 4, now: () => t });
+    await fill(w, c, cam(0, 0));
+    // B's first sim remesh, at 0 ms: issued at once, `sim` true (the pool's aux lane at SIM_MESH_PRIORITY), not `edit`.
+    let before = w.fake.issued.length;
+    c.markSimEdited([colKey(0, 1)]);
+    expect(w.fake.issued.slice(before)).toEqual([{ stage: 'MESH', cx: 0, cz: 1 }]);
+    expect([w.fake.issuedEdit[before], w.fake.issuedSim[before]]).toEqual([false, true]);
+    await settleAll(w);
+    expect(stagesOf(w, 0, 1)).toHaveLength(2);
+    // At 10 ms B changes again (due at 100 ms); A is edited twice: its first edit MESH runs, the second waits on the edit ring.
+    t = 10;
+    before = w.fake.issued.length;
+    c.markSimEdited([colKey(0, 1)]);
+    c.markEdited([colKey(1, 0)]);
+    c.markEdited([colKey(1, 0)]);
+    expect(w.fake.issued.slice(before)).toEqual([{ stage: 'MESH', cx: 1, cz: 0 }]);
+    // At 200 ms A's MESH settles (an edit drop): that pump drains the edit ring first, then the sim ring.
+    t = 200;
+    w.settle(pendingAt(w, 'MESH', 1, 0));
+    await flush();
+    expect(w.fake.issued.slice(before)).toEqual([{ stage: 'MESH', cx: 1, cz: 0 }, { stage: 'MESH', cx: 1, cz: 0 }, { stage: 'MESH', cx: 0, cz: 1 }]);
+    expect(w.fake.issuedEdit.slice(before)).toEqual([true, true, false]);
+    expect(w.fake.issuedSim.slice(before)).toEqual([false, false, true]);
+    await settleAll(w);
+    expect(stagesOf(w, 0, 1)).toHaveLength(3);
+    expect(w.fake.editStaged).toEqual([[1, 0]]);
+    expect(read(c)).toMatchObject({ dropped: 0, editDropped: 1, simDropped: 0 });
+    expect(w.fake.violations).toEqual([]);
+    expect(w.fake.events).toEqual([]);
+  });
+
+  test('a sim MESH in flight past 100 ms is not superseded by the next markSimEdited', async () => {
+    let t = 0;
+    const { w, c } = make({ rd: 4, now: () => t });
+    await fill(w, c, cam(0, 0));
+    const seq0 = stagesOf(w, 2, 0).at(-1)!.seq;
+    const i0 = w.fake.issued.length;
+    c.markSimEdited([colKey(2, 0)]);
+    expect(meshIssues(w, 2, 0, i0)).toHaveLength(1);
+    // 150 ms later, still in flight, the sim changes the column again: marked for after its settle, its seq kept.
+    t = 150;
+    c.markSimEdited([colKey(2, 0)]);
+    expect(meshIssues(w, 2, 0, i0)).toHaveLength(1);
+    w.settle(pendingAt(w, 'MESH', 2, 0));
+    await flush();
+    // Staged with the seq bumped once, at its issue (D25), not dropped.
+    expect(stagesOf(w, 2, 0).map((st) => st.seq)).toEqual([seq0, seq0 + 1]);
+    expect(read(c)).toMatchObject({ dropped: 0, editDropped: 0, simDropped: 0 });
+    // Due (150 ms since its issue): the change during the flight is issued at that settle.
+    expect(meshIssues(w, 2, 0, i0)).toHaveLength(2);
+    await settleAll(w);
+    expect(stagesOf(w, 2, 0).map((st) => st.seq)).toEqual([seq0, seq0 + 1, seq0 + 2]);
+    expect(meshIssues(w, 2, 0, i0).map((i) => w.fake.issuedSim[i])).toEqual([true, true]);
+    expect(w.fake.violations).toEqual([]);
+    expect(w.fake.events).toEqual([]);
+  });
+
+  test('staging a sim MESH at the same epoch does not throw \'staged over a pending payload\'', async () => {
+    const { w, c } = make({ rd: 4 });
+    await fill(w, c, cam(0, 0));
+    // Each column holds a payload staged at the applied epoch (`stagedEpoch` 1): the sim's MESH stages over it.
+    c.markSimEdited([colKey(0, 0), colKey(-1, 2)]);
+    await settleAll(w);
+    expect([stagesOf(w, 0, 0).length, stagesOf(w, -1, 2).length]).toEqual([2, 2]);
+    expect(w.fake.events).toEqual([]);
+    // The coordinator still issues (no fatal stopped it).
+    expect(c.requestRemesh(1, 1)).toBe(true);
+    await settleAll(w);
+    expect(stagesOf(w, 1, 1)).toHaveLength(2);
+    expect(w.fake.violations).toEqual([]);
+  });
+
+  test('a sim change during flight re-issues after the payload stages', async () => {
+    let t = 0;
+    const { w, c } = make({ rd: 4, now: () => t });
+    await fill(w, c, cam(0, 0));
+    const i0 = w.fake.issued.length;
+    c.markSimEdited([colKey(-2, 1)]);
+    t = 20;
+    c.markSimEdited([colKey(-2, 1)]);
+    expect(meshIssues(w, -2, 1, i0)).toHaveLength(1);
+    // Settled at 40 ms: staged; the change waits for 100 ms after the issue.
+    t = 40;
+    w.settle(pendingAt(w, 'MESH', -2, 1));
+    await flush();
+    expect(stagesOf(w, -2, 1)).toHaveLength(2);
+    c.update(cam(0, 0));
+    expect(meshIssues(w, -2, 1, i0)).toHaveLength(1);
+    t = 100;
+    c.update(cam(0, 0));
+    expect(meshIssues(w, -2, 1, i0)).toHaveLength(2);
+    await settleAll(w);
+    expect(stagesOf(w, -2, 1)).toHaveLength(3);
+    expect(read(c)).toMatchObject({ dropped: 0, editDropped: 0, simDropped: 0 });
+    expect(w.fake.violations).toEqual([]);
+  });
+
+  test('simDropped counts a sim MESH whose versions moved, requeued', async () => {
+    let t = 0;
+    const { w, c } = make({ rd: 4, now: () => t });
+    await fill(w, c, cam(0, 0));
+    const i0 = w.fake.issued.length;
+    c.markSimEdited([colKey(1, -1)]);
+    // The sim publishes the column again while its MESH runs: its block version moves.
+    recordOf(w, 1, -1)!.block++;
+    w.settle(pendingAt(w, 'MESH', 1, -1));
+    await flush();
+    expect(read(c)).toMatchObject({ simDropped: 1, dropped: 1, editDropped: 0 });
+    expect(stagesOf(w, 1, -1)).toHaveLength(1);
+    // Requeued on the sim ring: issued again once 100 ms have passed since the dropped one's issue.
+    c.update(cam(0, 0));
+    expect(meshIssues(w, 1, -1, i0)).toHaveLength(1);
+    t = 100;
+    c.update(cam(0, 0));
+    expect(meshIssues(w, 1, -1, i0).map((i) => w.fake.issuedSim[i])).toEqual([true, true]);
+    await settleAll(w);
+    expect(stagesOf(w, 1, -1)).toHaveLength(2);
+    expect(read(c)).toMatchObject({ simDropped: 1, dropped: 1, editDropped: 0 });
+    expect(w.fake.violations).toEqual([]);
+    expect(w.fake.events).toEqual([]);
+  });
+
+  test('at most 2 sim MESH in flight', async () => {
+    const { w, c } = make({ rd: 4 });
+    await fill(w, c, cam(0, 0));
+    const cols = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0]] as const;
+    const i0 = w.fake.issued.length;
+    c.markSimEdited(cols.map(([x, z]) => colKey(x, z)));
+    expect(w.fake.pending.length).toBe(2);
+    expect(read(c).MESH.inFlight).toBe(2);
+    while (w.fake.pending.length > 0) {
+      w.settle();
+      await flush();
+      expect(w.fake.pending.length).toBeLessThanOrEqual(2);
+    }
+    // Each issued once, in the order marked, all sim remeshes.
+    expect(w.fake.issued.slice(i0)).toEqual(cols.map(([x, z]) => ({ stage: 'MESH', cx: x, cz: z })));
+    expect(w.fake.issuedSim.slice(i0)).toEqual(cols.map(() => true));
+    for (const [x, z] of cols) expect(stagesOf(w, x, z)).toHaveLength(2);
+    expect(w.fake.violations).toEqual([]);
+  });
+
+  test('a sim MESH settled by an edit drop, an epoch drop, a failure or a cancel frees its in-flight place', async () => {
+    let t = 0;
+    /** The error each column's next MESH settles with (taken once). */
+    const fails = new Map<number, unknown>();
+    const { w, c } = make({
+      rd: 4, now: () => t,
+      failOf: (j) => {
+        const e = j.stage === 'MESH' ? fails.get(colKey(j.cx, j.cz)) ?? null : null;
+        fails.delete(colKey(j.cx, j.cz));
+        return e;
+      },
+    });
+    await fill(w, c, cam(0, 0));
+    const sims = (): Array<readonly [number, number]> => w.fake.pending.filter((p) => {
+      const i = w.fake.issued.findLastIndex((j) => j.stage === 'MESH' && j.cx === p.cx && j.cz === p.cz);
+      return p.stage === 'MESH' && w.fake.issuedSim[i] === true;
+    }).map((p) => [p.cx, p.cz] as const);
+    const [A, B, C, D, E, F, G] = [[-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1], [-1, 2]] as const;
+    c.markSimEdited([colKey(...A), colKey(...B), colKey(...C)]);
+    expect(sims()).toEqual([A, B]);
+    // An edit drop: A edited while its sim MESH runs; its settle frees a place, C is issued.
+    c.markEdited([colKey(...A)]);
+    w.settle(pendingAt(w, 'MESH', ...A));
+    await flush();
+    expect(read(c).editDropped).toBe(1);
+    expect(sims()).toEqual([B, C]);
+    w.settle(pendingAt(w, 'MESH', ...A));
+    await flush();
+    // A failure (INTERNAL, requeued): D takes B's place.
+    fails.set(colKey(...B), new Error('INTERNAL'));
+    w.settle(pendingAt(w, 'MESH', ...B));
+    await flush();
+    c.markSimEdited([colKey(...D)]);
+    expect(sims()).toEqual([C, D]);
+    // A cancel: E takes C's place.
+    fails.set(colKey(...C), new JobCancelled());
+    w.settle(pendingAt(w, 'MESH', ...C));
+    await flush();
+    c.markSimEdited([colKey(...E)]);
+    expect(sims()).toEqual([D, E]);
+    // Epoch drops: D and E settle under another applied epoch, then the world returns to epoch 1 (an undo with nothing
+    // freed): F and G take both places.
+    applyTo(w, c, 2);
+    w.settle(pendingAt(w, 'MESH', ...D));
+    await flush();
+    w.settle(pendingAt(w, 'MESH', ...E));
+    await flush();
+    applyTo(w, c, 1);
+    expect(read(c)).toMatchObject({ dropped: 2, editDropped: 1, simDropped: 0 });
+    c.markSimEdited([colKey(...F), colKey(...G)]);
+    expect(sims()).toEqual([F, G]);
+    await settleAll(w);
+    for (const [x, z] of [F, G]) expect(stagesOf(w, x, z)).toHaveLength(2);
+    // The failed and the cancelled sim MESH were requeued on the sim ring: issued again 100 ms after their issue.
+    const i1 = w.fake.issued.length;
+    t = 100;
+    c.update(cam(0, 0));
+    expect(w.fake.issued.slice(i1)).toEqual([{ stage: 'MESH', cx: B[0], cz: B[1] }, { stage: 'MESH', cx: C[0], cz: C[1] }]);
+    expect(w.fake.issuedSim.slice(i1)).toEqual([true, true]);
+    await settleAll(w);
+    for (const [x, z] of [B, C]) expect(stagesOf(w, x, z)).toHaveLength(2);
+    expect(w.fake.violations).toEqual([]);
+    expect(w.fake.events).toEqual([]);
+  });
+
+  test('drainSim ends when its only queued slot is busy (one pump returns)', async () => {
+    let t = 0;
+    const { w, c } = make({ rd: 4, now: () => t });
+    await fill(w, c, cam(0, 0));
+    const i0 = w.fake.issued.length;
+    c.markSimEdited([colKey(0, 2)]);
+    t = 150;
+    // Due and busy: one pump visits it once, marks it to the back and returns.
+    c.markSimEdited([colKey(0, 2)]);
+    c.update(cam(0, 0));
+    expect(w.fake.issued.length).toBe(i0 + 1);
+    w.settle(pendingAt(w, 'MESH', 0, 2));
+    await flush();
+    expect(meshIssues(w, 0, 2, i0)).toHaveLength(2);
+    await settleAll(w);
+    expect(stagesOf(w, 0, 2)).toHaveLength(3);
+    expect(w.fake.violations).toEqual([]);
+  });
+
+  test('a staged slot with simWanted gets no world-heap MESH; only drainSim issues it', async () => {
+    let t = 0;
+    const { w, c } = make({ rd: 4, now: () => t });
+    await fill(w, c, cam(0, 0));
+    const i0 = w.fake.issued.length;
+    c.markSimEdited([colKey(1, 1)]);
+    await settleAll(w);
+    // At 10 ms the sim changes it again: wanted, not due until 100 ms.
+    t = 10;
+    c.markSimEdited([colKey(1, 1)]);
+    // The world heap considers it again: a turn rebuilds every heap, and a neighbour's static remesh settles around it.
+    c.update(cam(0, 0, 90));
+    expect(c.requestRemesh(2, 1)).toBe(true);
+    await settleAll(w);
+    c.update(cam(0, 0, 180));
+    await settleAll(w);
+    expect(meshIssues(w, 1, 1, i0)).toHaveLength(1);
+    t = 100;
+    c.update(cam(0, 0, 180));
+    await settleAll(w);
+    const issues = meshIssues(w, 1, 1, i0);
+    expect(issues.map((i) => w.fake.issuedSim[i])).toEqual([true, true]);
+    expect(stagesOf(w, 1, 1)).toHaveLength(3);
+    expect(w.fake.violations).toEqual([]);
+    expect(w.fake.events).toEqual([]);
+  });
+});
+
 describe('progressFraction and phaseName (SP4a spec §8.3, over the coordinator counts)', () => {
   const p = (done: Partial<Record<Stage, number>>): CoordinatorCounts => {
     const c = createCoordinatorCounts();
@@ -2961,7 +3292,7 @@ describe('worldJobsOf (ruling P30, SP4b spec §3.13)', () => {
     terrain: (cx: number, cz: number, protoOnly?: boolean) => { calls.push(`terrain ${cx} ${cz} ${String(protoOnly)}`); return Promise.resolve(done(cx, cz, null)); },
     decorate: (cx: number, cz: number) => { calls.push(`decorate ${cx} ${cz}`); return Promise.resolve(done(cx, cz, null)); },
     light: (cx: number, cz: number) => { calls.push(`light ${cx} ${cz}`); return Promise.resolve(done(cx, cz, lightVersions)); },
-    meshColumn: (cx: number, cz: number, o?: { readonly edit?: boolean; readonly revealDone?: number }) => {
+    meshColumn: (cx: number, cz: number, o?: { readonly edit?: boolean; readonly sim?: boolean; readonly revealDone?: number }) => {
       calls.push(o === undefined ? `meshColumn ${cx} ${cz}` : `meshColumn ${cx} ${cz} ${JSON.stringify(o)}`);
       return Promise.resolve({ payload, generation: 0 });
     },
@@ -2994,6 +3325,13 @@ describe('worldJobsOf (ruling P30, SP4b spec §3.13)', () => {
     const m = await worldJobsOf(pool).run('MESH', 4, 5, false, true);
     expect(m.payload).toBe(payload);
     expect(calls).toEqual(['meshColumn 4 5 {"edit":true}']);
+  });
+
+  test('a sim MESH runs meshColumn(cx, cz, { sim: true }); with `revealDoneOf`, { edit: false, sim: true, revealDone } (SP7c spec §5.3, D25)', async () => {
+    calls.length = 0;
+    expect((await worldJobsOf(pool).run('MESH', 4, 5, false, false, true)).payload).toBe(payload);
+    expect((await worldJobsOf(pool, null, () => 7).run('MESH', 4, 5, false, false, true)).payload).toBe(payload);
+    expect(calls).toEqual(['meshColumn 4 5 {"sim":true}', 'meshColumn 4 5 {"edit":false,"sim":true,"revealDone":7}']);
   });
 
   test('with `revealDoneOf` (SP7b spec §4.1, D21), every MESH passes { edit, revealDone } with its value for the column; T, D and L are unchanged', async () => {

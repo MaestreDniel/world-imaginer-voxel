@@ -41,10 +41,10 @@ const HEAVY_A = unitFiles('surfaceFuzz', 'floatingRules', 'fieldSlice', 'zeroAll
   'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth');
 // SP7c (its spec §12.5; the plan's shard rule): its new unit files join heavy-b, Task 2's u2Parts first (the CI lane),
 // then Task 5's fluidFinite, Task 7's permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep,
-// Task 16's drainMap, Task 19's fluidSim, Task 22's simWriter.
+// Task 16's drainMap, Task 19's fluidSim, Task 22's simWriter, Task 26's simRing.
 const HEAVY_B = unitFiles('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
   'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
-  'permanentFlow', 'fluidStep', 'drainMap', 'fluidSim', 'simWriter', 'relight');
+  'permanentFlow', 'fluidStep', 'drainMap', 'fluidSim', 'simWriter', 'relight', 'simRing');
 // SP7c Task 4c (spec §1): relight leaves heavy-a for heavy-b by the measured cold runs (liveness had no room).
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
 // SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, all four files here by the measured times.
@@ -61,13 +61,14 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // revealSprings, Task 11's revealArrival, Task 12's revealTable, Task 13's refsReveal, Task 14's meshReveal, Task
     // 16's revealManager, Task 26's riverMouth) and SP7c's (Task 2's u2Parts, Task 5's fluidFinite, Task 7's
     // permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep, Task 16's drainMap, Task 19's
-    // fluidSim, Task 22's simWriter) are heavy-a's and heavy-b's (SP7c Task 4c moved relight from heavy-a to heavy-b).
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(43);
+    // fluidSim, Task 22's simWriter, Task 26's simRing) are heavy-a's and heavy-b's (SP7c Task 4c moved relight from
+    // heavy-a to heavy-b).
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(44);
     const named = [...HEAVY_A, ...HEAVY_B, ...LIVENESS];
-    expect(new Set(named).size).toBe(53);
+    expect(new Set(named).size).toBe(54);
     for (const f of unitFiles('densityFast', 'carve')) expect(named).not.toContain(f);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 53);
+    expect(rest).toHaveLength(2 * 54);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });

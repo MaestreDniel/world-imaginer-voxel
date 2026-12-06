@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { DEFAULTS } from '../../src/core/params/defaults';
-import { createWorkerPool, EDIT_MESH_PRIORITY, JobCancelled, poolSize, WorkerFailed, type WorkerLike } from '../../src/engine/workerPool';
+import { createWorkerPool, EDIT_MESH_PRIORITY, JobCancelled, poolSize, SIM_MESH_PRIORITY, WorkerFailed, type WorkerLike } from '../../src/engine/workerPool';
 import { BIOME_SHARES_POINTS, biomeSharePoints, biomeSharesInto, biomeSharesLength } from '../../src/metrics/biomeShares';
 import { caveBiomeAtPoint, cavePickerOf } from '../../src/gen/biomes/cavePicker';
 import { columnPoint } from '../../src/gen/column/columnPoint';
@@ -1660,6 +1660,40 @@ describe('worker pool: the world and aux lanes and the aux policy (SP4c spec §6
       b.finish(0);
       expect(colOf(b.logs[0]!.at(-1))).toEqual(['meshColumn', 5]);
       b.pool.terminate();
+      pool.terminate();
+    });
+
+    test('meshColumn with sim runs on the aux lane at SIM_MESH_PRIORITY (−999), after an edit MESH and before priority 0 (SP7c spec §5.3, D25)', () => {
+      expect(SIM_MESH_PRIORITY).toBe(-999);
+      expect(SIM_MESH_PRIORITY).toBe(EDIT_MESH_PRIORITY + 1);
+      const { pool, logs, finish, running } = manualPool(1);
+      void settle(pool.terrain(0, 0));
+      // Queued behind the running job, in this issue order: a tile at 0, a world job, the sim's MESH, an edit's MESH.
+      void settle(pool.tile(tile(1), 0));
+      void settle(pool.decorate(2, 0));
+      void settle(pool.meshColumn(60, 0, { sim: true }));
+      void settle(pool.meshColumn(50, 0, { edit: true }));
+      expect(pool.queued).toBe(4);
+      finish(0);
+      expect(colOf(logs[0]!.at(-1))).toEqual(['meshColumn', 50]);
+      finish(0);
+      expect(colOf(logs[0]!.at(-1))).toEqual(['meshColumn', 60]);
+      // A world job on the aux lane (it counts as world, not against the aux cap); the message carries no `sim`.
+      expect(running().world).toBe(1);
+      expect(logs[0]!.at(-1)).not.toHaveProperty('sim');
+      finish(0);
+      expect(colOf(logs[0]!.at(-1))).toEqual(['decorate', 2]);
+      finish(0);
+      expect(logs[0]!.at(-1)).toMatchObject({ type: 'mapTile', tx: 1 });
+      // An edit's flag wins over the sim's: { edit, sim } runs at EDIT_MESH_PRIORITY, before a sim MESH queued first.
+      void settle(pool.terrain(3, 0));
+      void settle(pool.meshColumn(61, 0, { sim: true }));
+      void settle(pool.meshColumn(51, 0, { edit: true, sim: true }));
+      finish(0);
+      expect(colOf(logs[0]!.at(-1))).toEqual(['meshColumn', 51]);
+      finish(0);
+      expect(colOf(logs[0]!.at(-1))).toEqual(['meshColumn', 61]);
+      finish(0);
       pool.terminate();
     });
   });
