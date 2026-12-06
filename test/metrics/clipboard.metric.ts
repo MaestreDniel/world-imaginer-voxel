@@ -25,7 +25,7 @@ import { moveBatch, pasteBatch, type Box } from '../../src/ui/world/pasteBatch';
 import { pasteLitBlock, pasteMaxBlock } from '../../src/ui/world/pasteBlocks';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import { createPageAutosave, newWorldRecord } from '../../src/ui/world/worldPage';
-import { NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, REGISTRY, STATE_TYPE, STONE, TYPE_NAMES } from '../../src/world/blocks/index';
 import { PLACEABLE } from '../../src/world/blocks/tags';
 import type { VoxelStore } from '../../src/world/store/store';
@@ -234,14 +234,25 @@ function eachCell(b: Box, f: (x: number, y: number, z: number, i: number) => voi
   for (let y = b.y0; y < b.y0 + b.h; y++) for (let z = b.z0; z < b.z0 + b.d; z++) for (let x = b.x0; x < b.x0 + b.w; x++, i++) f(x, y, z, i);
 }
 
-/** The cells of `got` that differ from `want(i)`, each a problem (the first few). */
-function cellDiffs(b: Box, got: Uint32Array, want: (x: number, y: number, z: number, i: number) => number, problems: Problems, what: string): number {
+/**
+ * Value `v` as every reader but the sim reads it (SP7c D16): bit 7, the finite flag a paste or move sets on the water it
+ * writes (SP7c §6.3), masked.
+ */
+const asRead = (v: number): number => (v & ~FLUID_FINITE) >>> 0;
+
+/**
+ * The cells of `got` that differ from `want(i)`, each a problem (the first few). `read` compares both as a reader reads
+ * them (`asRead`): the comparisons against clipboard or source values, whose water a paste or move writes finite.
+ */
+function cellDiffs(b: Box, got: Uint32Array, want: (x: number, y: number, z: number, i: number) => number, problems: Problems, what: string,
+  read = false): number {
   let n = 0;
   eachCell(b, (x, y, z, i) => {
-    const w = want(x, y, z, i);
-    if (got[i] === w) return;
+    const w = read ? asRead(want(x, y, z, i)) : want(x, y, z, i);
+    const g = read ? asRead(got[i]!) : got[i]!;
+    if (g === w) return;
     n++;
-    problems.add(`${what}: (${x}, ${y}, ${z}) reads ${keyOf(got[i]!)} ≠ ${keyOf(w)}`);
+    problems.add(`${what}: (${x}, ${y}, ${z}) reads ${keyOf(g)} ≠ ${keyOf(w)}`);
   });
   return n;
 }
@@ -438,7 +449,7 @@ async function measureL3Paste(): Promise<{ values: Record<string, number>; probl
       pasteLimboOver++;
       problems.add(`${what}: limboMax ${r.limboMax} > ${LIMBO_BOUND}`);
     }
-    pasteValueMismatches += cellDiffs(at, read(at).values!, (x, y, z) => turnedCell(clip, q, x - at.x0, y - at.y0, z - at.z0), problems, what);
+    pasteValueMismatches += cellDiffs(at, read(at).values!, (x, y, z) => turnedCell(clip, q, x - at.x0, y - at.y0, z - at.z0), problems, what, true);
     pasteLightMismatches += light(at, what);
     if (o.reference) pasteLightMismatches += reference(at, `${what}: referenceLight`);
     if (o.undoIt) await undo(at, before, what);
@@ -510,7 +521,7 @@ async function measureL3Paste(): Promise<{ values: Record<string, number>; probl
           if (inBox(at, x, y, z)) return turnedCell(moved, 1, x - at.x0, y - at.y0, z - at.z0);
           if (inBox(box, x, y, z)) return val(ref.view.block(x, y, z), ref.view.fluid(x, y, z));
           return before[i]!;
-        }, problems, what);
+        }, problems, what, true);
         pasteLightMismatches += light(all, what);
         await undo(all, before, what);
       }
@@ -743,7 +754,7 @@ async function measureE3Paste(): Promise<{ values: Record<string, number>; probl
     const r = await pasteAt(p, at.x0, y0, at.z0, 1, 'E3.paste: the house turned once');
     if (r.answer !== 'ok' || r.box === null) throw new Error(`E3.paste: the house's paste answered '${r.answer}'`);
     pasteB = r.box;
-    pasteRedoMismatches += cellDiffs(pasteB, (await cellsOf(p, pasteB)).values, (x, y, z) => turnedCell(HOUSE, 1, x - pasteB!.x0, y - pasteB!.y0, z - pasteB!.z0), problems, 'E3.paste: the house turned once');
+    pasteRedoMismatches += cellDiffs(pasteB, (await cellsOf(p, pasteB)).values, (x, y, z) => turnedCell(HOUSE, 1, x - pasteB!.x0, y - pasteB!.y0, z - pasteB!.z0), problems, 'E3.paste: the house turned once', true);
     snapAfter = { cells: (await cellsOf(p, shell)).values, entries: await entriesOf(p, colsOf(shell)) };
     pastedB = (await cellsOf(p, pasteB)).values;
     for (let k = 0; k < 3; k++) await undoRedo(p, pasteB, `E3.paste: the house's paste, round ${k + 1}`);
@@ -761,9 +772,9 @@ async function measureE3Paste(): Promise<{ values: Record<string, number>; probl
     let n = 0;
     eachCell(b, (x, y, z, i) => {
       const want = keyOf(HOUSE.values[i]!);
-      if (keyOf(got[i]!) === want) return;
+      if (keyOf(asRead(got[i]!)) === want) return;
       n++;
-      problems.add(`${what}: (${x}, ${y}, ${z}) is ${keyOf(got[i]!)} ≠ ${want}`);
+      problems.add(`${what}: (${x}, ${y}, ${z}) is ${keyOf(asRead(got[i]!))} ≠ ${want}`);
     });
     return n;
   };
@@ -831,7 +842,7 @@ async function measureE3Paste(): Promise<{ values: Record<string, number>; probl
           if (inBox(tgt, x, y, z)) return got[((y - src.y0 + 3) * src.d + (z - src.z0)) * src.w + (x - src.x0)]!;
           if (inBox(src, x, y, z)) return after.generated![i]!;
           return beforeMove[i]!;
-        }, problems, 'E3.paste: the move 3 down');
+        }, problems, 'E3.paste: the move 3 down', true);
         const said = await press(p, 'undo', 'E3.paste: the move 3 down: undo');
         if (!said.includes('Undo · blocks')) {
           pasteUndoMismatches++;
@@ -950,7 +961,7 @@ async function measureE3Paste(): Promise<{ values: Record<string, number>; probl
           if (inBox(tgt, x, y, z)) return srcNow.values[((y - src.y0 - 4) * src.d + (z - src.z0)) * src.w + (x - src.x0)]!;
           if (inBox(src, x, y, z)) return after.generated![i]!;
           return beforeMove[i]!;
-        }, problems, 'E3.paste: the buried house moved up');
+        }, problems, 'E3.paste: the buried house moved up', true);
         said = await press(p, 'undo', 'E3.paste: the buried house\'s move: undo');
         if (!said.includes('Undo · blocks')) {
           pasteUndoMismatches++;
@@ -968,7 +979,7 @@ async function measureE3Paste(): Promise<{ values: Record<string, number>; probl
         clipboardReloadMismatches++;
         problems.add(`E3.paste: the paste after the change answered '${r.answer}'`);
       } else {
-        clipboardReloadMismatches += cellDiffs(r.box, (await cellsOf(p, r.box)).values, (_x, _y, _z, i) => fCells[i]!, problems, 'E3.paste: the copy before the change pasted after it');
+        clipboardReloadMismatches += cellDiffs(r.box, (await cellsOf(p, r.box)).values, (_x, _y, _z, i) => fCells[i]!, problems, 'E3.paste: the copy before the change pasted after it', true);
       }
     }
 
@@ -1081,7 +1092,7 @@ async function measureE3Paste(): Promise<{ values: Record<string, number>; probl
     entries = p.opened.loaded.entries;
     decodeMs = p.opened.loaded.decodeMs;
     if (leaveBox !== null) {
-      pasteLeaveMismatches += cellDiffs(leaveBox, (await cellsOf(p, leaveBox)).values, (_x, _y, _z, i) => block.values[i]!, problems, 'E3.paste: after the leave');
+      pasteLeaveMismatches += cellDiffs(leaveBox, (await cellsOf(p, leaveBox)).values, (_x, _y, _z, i) => block.values[i]!, problems, 'E3.paste: after the leave', true);
     }
     const last = p.history.snapshot().done.at(-1);
     if (p.history.size !== leaveSteps + 1 || last === undefined || last.edits.length !== 32_768 || leaveBox === null
@@ -1215,7 +1226,7 @@ async function measureE5Paste(): Promise<{ values: Record<string, number>; probl
     const freed = (): boolean => ring().every((k) => !p.published(colKeyCx(k), colKeyCz(k)));
     const loaded = (): boolean => ring().every((k) => p.published(colKeyCx(k), colKeyCz(k)));
     const check = async (what: string): Promise<void> => {
-      for (const b of pasted) pasteStale += cellDiffs(b, (await cellsOf(p, b)).values, (_x, _y, _z, i) => block.values[i]!, problems, what);
+      for (const b of pasted) pasteStale += cellDiffs(b, (await cellsOf(p, b)).values, (_x, _y, _z, i) => block.values[i]!, problems, what, true);
       pasteStale += freshLightMismatches(p.store, pasted.flatMap(colsOf), report, what);
     };
     const back = async (what: string): Promise<void> => {

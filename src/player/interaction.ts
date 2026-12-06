@@ -15,6 +15,8 @@
  *   stays); anything else is refused. A bucket aimed at a ladder fills the voxel in front of the face, as any other.
  *   **Empty bucket:** the first voxel with fluid on the ray (the raycast's `'fluid'` mode) loses it.
  * - **Pick:** the hit state's type name, `wall_torch` as `torch`.
+ * Every click's edit is `looseFluid` (SP7c spec §6.2, D8): the sim checks it on the block state alone and keeps or
+ * clears the voxel's fluid as it stands when the edit lands, by the same modes, so moving water never refuses a click.
  */
 import { HEIGHT, MIN_Y } from '../core/constants';
 import { hasFluid, LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../world/blocks/fluid';
@@ -78,8 +80,10 @@ function valueAt(read: Read, x: number, y: number, z: number): number {
   return s < 0 ? -1 : ((s << 8) | read.fluidAt(x, y, z)) >>> 0;
 }
 
-function setEdit(x: number, y: number, z: number, state: number, fluid: number, expect: number): Edit {
-  return { x, y, z, op: 'set', value: ((state << 8) | fluid) >>> 0, expect };
+/** A `set` of (x, y, z) to `state` with `fluid`; `loose` marks a click's edit `looseFluid` (SP7c spec §6.2, D8). */
+function setEdit(x: number, y: number, z: number, state: number, fluid: number, expect: number, loose: boolean): Edit {
+  const value = ((state << 8) | fluid) >>> 0;
+  return loose ? { x, y, z, op: 'set', value, expect, looseFluid: true } : { x, y, z, op: 'set', value, expect };
 }
 
 /** The hit voxel becomes air; a `hold` state leaves its fluid (spec §4.2). Null with no hit. */
@@ -90,7 +94,7 @@ export function breakAt(hit: RayHit, read: Read): Edit | null {
   if (expect < 0) return null;
   const state = expect >>> 8;
   if (state === AIR) return null;
-  return setEdit(x, y, z, AIR, FLUID_MODE[state] === FLUID_MODE_HOLD ? expect & 255 : NO_FLUID, expect);
+  return setEdit(x, y, z, AIR, FLUID_MODE[state] === FLUID_MODE_HOLD ? expect & 255 : NO_FLUID, expect, true);
 }
 
 /**
@@ -186,7 +190,7 @@ function target(x: number, y: number, z: number, read: Read, editable: (cx: numb
   if (s < 0) return null;
   const f = typeof fluid === 'number' ? fluid : fluid(expect & 255);
   if (f < 0 || ((s << 8) | f) >>> 0 === expect) return null;
-  return setEdit(x, y, z, s, f, expect);
+  return setEdit(x, y, z, s, f, expect, true);
 }
 
 /** The empty bucket (spec §4.2): the voxel the raycast's `'fluid'` mode hit loses its fluid. Null with no hit. */
@@ -195,7 +199,7 @@ export function emptyBucketAt(fluidHit: RayHit, read: Read): Edit | null {
   const { x, y, z } = fluidHit;
   const expect = valueAt(read, x, y, z);
   if (expect < 0 || !hasFluid(expect & 255)) return null;
-  return setEdit(x, y, z, expect >>> 8, NO_FLUID, expect);
+  return setEdit(x, y, z, expect >>> 8, NO_FLUID, expect, true);
 }
 
 /** The hit state's type name (`wall_torch` → `torch`), or null with no hit (spec §4.2; fluids cannot be picked). */

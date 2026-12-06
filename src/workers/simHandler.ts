@@ -69,11 +69,14 @@
  *   never receives one (every user before the page posts it) runs no timer. **`simPause`** (no reply): the loop stopped,
  *   the heap kept. **`view`**: the engine's disc set (`setDisc`), the loop woken (parked ticks may now lie inside it),
  *   answered `viewed {seq}`; NOT_ATTACHED before the attach.
- * - **Scheduling** (provisional, until the edit rules' `written` hook): each edit of an accepted batch invalidates the
- *   engine's kept derivations its voxel reaches (`invalidate`, rulings R16: every voxel the batch writes, a paste's
- *   included) and schedules the voxel and its 6 neighbours `REVEAL_TICKS_WATER` ticks on, marking their columns dirty
- *   at once (the engine's `markDirty` reports with its next tick, which may not come before a flush), then wakes the
- *   loop.
+ * - **Scheduling** (§6.1, D12; `applyEdits`' hooks): an accepted batch's `written(x, y, z)`, once per edit whose value
+ *   changed and never for a `still` one (paste, cut, move), invalidates the engine's kept derivations the voxel reaches
+ *   (`invalidate`) and schedules the voxel and its 6 neighbours `REVEAL_TICKS_WATER` ticks on, straight into the engine
+ *   (it exists from `attach`, so an edit before the first `simResume` waits there for it), marking their columns dirty
+ *   at once (the engine's `markDirty` reports with its next tick, which may not come before a flush); every `still`
+ *   edit of the batch is invalidated too, though it schedules nothing (rulings R16: a write no invalidation reaches
+ *   would leave a kept derivation stale); then the loop wakes. `permanentSource(x, y, z)` (§3.2, Spec correction 1)
+ *   answers by the classifier, `classOf` permanent: false before the first `simResume` (`CLASS_MISSING`).
  * - **`ticked`** (unsolicited): each tick's commit (`takeCommitted`) is folded into the pending post: `dirty` a set of
  *   colKeys, and each touched column's `diffs.has` as it was before its first change since the last post, from which
  *   the entry changes are read at post time (a column whose entries came and went in between is in neither set). The
@@ -106,9 +109,9 @@ import { createMemoryKV, type MemoryKV } from '../persist/memory';
 import { copyOps, flushOps, historyOps, remapDiff, remapOf, tableRelation, type HistoryWrite, type StateRecord, type WorldRecord } from '../persist/saves';
 import { createDiffStore, type DiffStore } from '../sim/diffStore';
 import { createDrainMaps } from '../sim/drainMap';
-import { applyEdits, createEditScratch, readDiff, readVolume, type Edit, type EditScratch } from '../sim/edits';
+import { applyEdits, createEditScratch, readDiff, readVolume, type EditHooks, type EditScratch } from '../sim/edits';
 import { createFluidSim, createSimLoop, type FluidSim, type SimClock, type SimLoop, type TickReport } from '../sim/fluidSim';
-import { createPermanence, createSimSampler } from '../sim/permanence';
+import { CLASS_PERMANENT, createPermanence, createSimSampler } from '../sim/permanence';
 import { createPermanentFlow } from '../sim/permanentFlow';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../sim/simAccess';
 import type { ColumnDiff } from '../world/store/api';
@@ -175,6 +178,8 @@ interface SimEngine {
   readonly loop: SimLoop;
   /** Drops every class cache (`Permanence.dropAll`): a `simResume`'s new generator context. */
   readonly dropClasses: () => void;
+  /** Voxel (x, y, z) is classified permanent now (`applyEdits`' `permanentSource`, §3.2). */
+  readonly permanentSource: (x: number, y: number, z: number) => boolean;
 }
 
 /** The open world's save state, kept from its `load` for the flush (Task 9) and the backup's copy (Task 25). */
@@ -488,18 +493,17 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys),
     });
     const loop = createSimLoop({ sim, clock, reserve: () => access.reserve(), onTick, onError });
-    return { access, sim, loop, dropClasses: () => perm.dropAll() };
+    return { access, sim, loop, dropClasses: () => perm.dropAll(), permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT };
   };
   /**
-   * The provisional scheduling (the module comment): each edit of an accepted batch invalidates the derivations its voxel
-   * reaches and schedules it and its 6 neighbours, whose columns are marked dirty at once; then the loop wakes.
+   * The edit batch's hooks (the module comment's "Scheduling"): `written` invalidates and schedules the voxel and its 6
+   * neighbours into the engine, collecting their columns into `cols`, which the caller marks dirty before it wakes the
+   * loop; `permanentSource` the classifier's answer.
    */
-  const scheduleEdits = (edits: readonly Edit[]): void => {
-    const sim = engine!.sim;
-    const t = REVEAL_TICKS_WATER;
-    const cols = new Set<number>();
-    for (const e of edits) {
-      const { x, y, z } = e;
+  const editHooks = (e: SimEngine, cols: Set<number>): EditHooks => ({
+    written(x, y, z) {
+      const sim = e.sim;
+      const t = REVEAL_TICKS_WATER;
       sim.invalidate(x, y, z);
       sim.schedule(x, y, z, t);
       sim.schedule(x - 1, y, z, t);
@@ -513,12 +517,9 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       if ((x & 15) === 15) cols.add(colKey((x + 1) >> 4, z >> 4));
       if ((z & 15) === 0) cols.add(colKey(x >> 4, (z - 1) >> 4));
       if ((z & 15) === 15) cols.add(colKey(x >> 4, (z + 1) >> 4));
-    }
-    // The engine reports tick-set changes with its next tick (`markDirty`); a flush before it, or while the loop does
-    // not run (before the first `simResume`, paused), still writes the columns these ticks landed in (§5.5).
-    diffs.markDirty(cols);
-    wake();
-  };
+    },
+    permanentSource: e.permanentSource,
+  });
 
   /**
    * A `simResume` arriving (no reply): the params checked as a pool's `configure` (BAD_PARAMS, latching), the generator
@@ -718,8 +719,16 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
           if (failed !== null) return err(m.id, 'INTERNAL', `the sim failed earlier (${failed}): nothing written`);
           if (store === null) return err(m.id, 'NOT_ATTACHED', 'no attach yet');
           const batch = 'packed' in m ? unpackEdits(m.packed) : m.edits;
-          const r = applyEdits(store, diffs, scratch ??= createEditScratch(), batch, now);
-          if (r.refused === null) scheduleEdits(batch);
+          const cols = new Set<number>();
+          const r = applyEdits(store, diffs, scratch ??= createEditScratch(), batch, now, engine === null ? undefined : editHooks(engine, cols));
+          if (r.refused === null && engine !== null) {
+            // A `still` edit schedules nothing, yet its write reaches kept derivations (rulings R16).
+            for (const e of batch) if (e.still === true) engine.sim.invalidate(e.x, e.y, e.z);
+            // The engine reports tick-set changes with its next tick (`markDirty`); a flush before it, or while the loop
+            // does not run (before the first `simResume`, paused), still writes the columns these ticks landed in (§5.5).
+            if (cols.size > 0) diffs.markDirty(cols);
+            wake();
+          }
           const msg: FromSim = {
             type: 'edited', id: m.id, prev: r.prev, next: r.next, dirty: r.dirty, entryAdded: r.entryAdded, entryRemoved: r.entryRemoved,
             refused: r.refused, relightMs: r.relightMs, editMs: r.editMs, limboMax: r.limboMax, subBatchMaxMs: r.subBatchMaxMs,

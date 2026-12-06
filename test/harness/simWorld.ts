@@ -8,7 +8,7 @@
  * makes it the stepper's `StepWorld`: the class function `classOf`, the entry rule modulo bit 7, `classify`,
  * `finiteEighths`, and the round driver `runRounds` with its tick log; Task 17 adds `openWater` from `classify`'s
  * permanence (the stepper's `openWater` option); Task 22b the lake-rim fixture `lakeRimWorld` the stepper's and the
- * engine's tests share.
+ * engine's tests share; Task 29 `edit`, an edit by the sim's rules (`editedValue`).
  */
 import { HEIGHT, MIN_Y, REVEAL_HEADER_WORDS } from '../../src/core/constants';
 import { colKey, SECTION_VOXELS, sectionBaseY } from '../../src/core/coords';
@@ -16,6 +16,7 @@ import { newColumnSample, type ColumnSample } from '../../src/gen/column/columnS
 import { arrivalTable, createRevealOut, createRevealScratch, findSprings, packRevealWords } from '../../src/gen/fluids/reveal';
 import { createSettleScratch, settleWindow } from '../../src/gen/fluids/settle';
 import { NO_ENTRY } from '../../src/sim/diffStore';
+import { editedValue, type Edit } from '../../src/sim/edits';
 import { voxelClass, type ClassOf, type Stepper, type StepWorld } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import type { StartView } from '../../src/sim/simReader';
@@ -50,6 +51,14 @@ export interface SimWorld extends StepWorld {
   writeHook: ((x: number, y: number, z: number, before: number, after: number) => void) | null;
   /** Writes the current value (`state << 8 | fluid`) of a band voxel. */
   write(x: number, y: number, z: number, value: number): void;
+  /**
+   * Applies edit `e` by the sim's rules (SP7c Task 29, `editedValue`: a `looseFluid` click checked on the block state
+   * and written by the loose rule, a `still` set's water finite, a `revert` the generated value, a broken block in a
+   * source `o.permanentSource` answers true for reverted to it) and answers whether it was accepted: false for an
+   * unreadable voxel or a refusal (`'changed'`). An accepted edit whose value is the voxel's writes nothing. It
+   * schedules nothing: the caller seeds `runRounds` with the voxel (§6.1). Task 36 reuses it.
+   */
+  edit(e: Edit, o?: { permanentSource?(x: number, y: number, z: number): boolean }): boolean;
   /**
    * The voxel's DiffStore entry by §2.2's rule: `NO_ENTRY` when the current value equals the generated one, or when it
    * does with bit 7 ignored (`(current & ~FLUID_FINITE) === generated`) and `classOf` is finite there; else the current
@@ -174,6 +183,15 @@ class ArrayWorld implements SimWorld {
     const before = this.cur[i]!;
     this.cur[i] = value;
     if (this.writeHook !== null && before !== value) this.writeHook(x, y, z, before, value);
+  }
+
+  edit(e: Edit, o: { permanentSource?(x: number, y: number, z: number): boolean } = {}): boolean {
+    const current = this.value(e.x, e.y, e.z);
+    if (current < 0) return false;
+    const v = editedValue(e, current, this.generated(e.x, e.y, e.z), o.permanentSource === undefined ? undefined : (x, y, z) => o.permanentSource!(x, y, z));
+    if (v < 0) return false;
+    if (v !== current) this.write(e.x, e.y, e.z, v);
+    return true;
   }
 
   classify(sample: (cx: number, cz: number) => ColumnSample): ClassOf {

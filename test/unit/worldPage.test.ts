@@ -2325,7 +2325,7 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
       setEditable: (on: boolean) => { editable = on; },
     };
   }
-  const BREAK = { x: 0, y: 68, z: 0, op: 'set', value: AIR << 8, expect: STONE << 8 };
+  const BREAK = { x: 0, y: 68, z: 0, op: 'set', looseFluid: true, value: AIR << 8, expect: STONE << 8 };
   const OAK_PLANKS = REGISTRY.stateOf(REGISTRY.typeId('oak_planks'));
 
   test('an LMB press posts one break of the voxel aimed at the next frame, `expect` read then; later frames post nothing', () => {
@@ -2380,7 +2380,7 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     const r = rig();
     r.clicks.push(2);
     r.aim.aim(r.read, false);
-    expect(r.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', value: STONE << 8, expect: AIR << 8 }]);
+    expect(r.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: STONE << 8, expect: AIR << 8 }]);
     r.hotbar.select(3);
     r.setEditable(false);
     r.clicks.push(2);
@@ -2389,7 +2389,7 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     r.setEditable(true);
     r.clicks.push(2);
     r.aim.aim(r.read, false);
-    expect(r.posted[1]).toEqual({ x: 0, y: 69, z: 0, op: 'set', value: OAK_PLANKS << 8, expect: AIR << 8 });
+    expect(r.posted[1]).toEqual({ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: OAK_PLANKS << 8, expect: AIR << 8 });
   });
 
   test('RMB with a bucket: the water slot places a still source; the empty bucket drains the first fluid on the ray', () => {
@@ -2397,12 +2397,12 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     r.hotbar.select(7);
     r.clicks.push(2);
     r.aim.aim(r.read, false);
-    expect(r.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', value: (AIR << 8) | WATER_SOURCE, expect: AIR << 8 }]);
+    expect(r.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: (AIR << 8) | WATER_SOURCE, expect: AIR << 8 }]);
     r.setWater(true);
     r.hotbar.assign({ tool: 'emptyBucket' });
     r.clicks.push(2);
     r.aim.aim(r.read, false);
-    expect(r.posted[1]).toEqual({ x: 0, y: 69, z: 0, op: 'set', value: AIR << 8, expect: (AIR << 8) | WATER_SOURCE });
+    expect(r.posted[1]).toEqual({ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: AIR << 8, expect: (AIR << 8) | WATER_SOURCE });
   });
 
   test('`edits` (the unmasked store): the clicks\' `expect` reads it, the empty bucket\'s ray the masked reader (SP7b spec §7 "Edits need no mask", §5.5; Task 20 review I1)', () => {
@@ -2427,14 +2427,14 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     r.hotbar.select(3);
     r.clicks.push(2);
     r.aim.aim(masked, false);
-    expect(r.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', value: OAK_PLANKS << 8, expect: (AIR << 8) | WATER_SOURCE }]);
+    expect(r.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: OAK_PLANKS << 8, expect: (AIR << 8) | WATER_SOURCE }]);
     expect(r.posted[0]!.expect).toBe(((store.blockAt(0, 69, 0) << 8) | store.fluidAt(0, 69, 0)) >>> 0);
     // Without `edits` the masked reader's air is the `expect`: the sim would refuse it as 'changed' until the hop comes.
     const bare = rigWith(undefined);
     bare.hotbar.select(3);
     bare.clicks.push(2);
     bare.aim.aim(masked, false);
-    expect(bare.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', value: OAK_PLANKS << 8, expect: AIR << 8 }]);
+    expect(bare.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: OAK_PLANKS << 8, expect: AIR << 8 }]);
     // The empty bucket aims with the masked reader (D8: the crosshair passes through what has not appeared): the hidden
     // water drains nothing; read unmasked, the same click drains it with the store's `expect`.
     const b = rigWith(store);
@@ -2444,7 +2444,7 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     expect(b.posted).toEqual([]);
     b.clicks.push(2);
     b.aim.aim(store, false);
-    expect(b.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', value: AIR << 8, expect: (AIR << 8) | WATER_SOURCE }]);
+    expect(b.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: AIR << 8, expect: (AIR << 8) | WATER_SOURCE }]);
   });
 
   test('MMB picks the aimed type: the slot holding it becomes active, else the active slot takes it; nothing is posted', () => {
@@ -2535,7 +2535,7 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     r.win.dispatchEvent(keydown('z', { ctrlKey: true }));
     await flushMicrotasks();
     expect(r.posted).toEqual([
-      [{ x: 0, y: 69, z: 0, op: 'set', value: STONE << 8, expect: AIR << 8 }],
+      [{ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: STONE << 8, expect: AIR << 8 }],
       [{ x: 0, y: 69, z: 0, op: 'revert', value: 0, expect: STONE << 8 }],
     ]);
     expect([r.history.size, r.history.redoSize]).toEqual([0, 1]);
@@ -2816,7 +2816,7 @@ describe('modes in the page: F, the near plane, the reach, the wheel and + / −
     walk.y = 70.5;
     clicks.push(2);
     aim.aim(read, false);
-    expect(posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', value: STONE << 8, expect: AIR << 8 }]);
+    expect(posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: STONE << 8, expect: AIR << 8 }]);
   });
 
   test('Ctrl+wheel steps the slot while walking, the speed while flying', () => {
@@ -4618,7 +4618,7 @@ describe('the selection tool in the page I: Q, the corners, the box and Ctrl+C (
       r.actions.toggle();
       r.clicks.push(0);
       r.aim.aim(r.read, false);
-      expect(r.posted).toEqual([{ x: 7, y: 68, z: 0, op: 'set', value: AIR << 8, expect: STONE << 8 }]);
+      expect(r.posted).toEqual([{ x: 7, y: 68, z: 0, op: 'set', looseFluid: true, value: AIR << 8, expect: STONE << 8 }]);
       r.clicks.push(2);
       r.aim.aim(r.read, false);
       expect(r.posted).toHaveLength(2);
@@ -5312,7 +5312,7 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
     expect(r.cells().values.every((v) => v === 0)).toBe(true);
     // The ladder's water went with it: the voxel is 0, fluid byte included.
     expect(r.valueAt(1, 61, 1)).toBe(0);
-    expect(r.posted[0]!.find((e) => e.x === 1 && e.y === 61 && e.z === 1)).toEqual({ x: 1, y: 61, z: 1, op: 'set', value: 0, expect: LADDER_WATER });
+    expect(r.posted[0]!.find((e) => e.x === 1 && e.y === 61 && e.z === 1)).toEqual({ x: 1, y: 61, z: 1, op: 'set', value: 0, expect: LADDER_WATER, still: true });
     expect(r.blockHistory.size).toBe(1);
     expect(await r.stored()).toEqual(before);
     expect([r.tool.mode, r.tool.selection(), r.actions.busy()]).toEqual(['select', SEL, false]);
@@ -5637,10 +5637,10 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
       expect(r.actions.ghostState().shown).toBe(true);
       expect(await r.confirm()).toBe('ok');
       expect(r.posted).toEqual([[
-        { x: 5, y: 60, z: 5, op: 'set', value: 0, expect: val(STONE) },
-        { x: 6, y: 60, z: 5, op: 'set', value: val(DIRT), expect: val(STONE) },
-        { x: 7, y: 60, z: 5, op: 'set', value: 0, expect: val(STONE) },
-        { x: 8, y: 60, z: 5, op: 'set', value: 0, expect: val(STONE) },
+        { x: 5, y: 60, z: 5, op: 'set', value: 0, expect: val(STONE), still: true },
+        { x: 6, y: 60, z: 5, op: 'set', value: val(DIRT), expect: val(STONE), still: true },
+        { x: 7, y: 60, z: 5, op: 'set', value: 0, expect: val(STONE), still: true },
+        { x: 8, y: 60, z: 5, op: 'set', value: 0, expect: val(STONE), still: true },
       ]]);
       expect([r.valueAt(5, 60, 5), r.valueAt(6, 60, 5), r.valueAt(7, 60, 5), r.valueAt(8, 60, 5)]).toEqual([0, val(DIRT), 0, 0]);
     });
@@ -5802,7 +5802,7 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
       let i = 0;
       for (let y = 0; y < 2; y++) for (let z = 0; z < 3; z++) for (let x = 0; x < 2; x++, i++) {
         const v = turned.values[i]!;
-        if (v !== 0) want.push({ x: 10 + x, y: 61 + y, z: 10 + z, op: 'set', value: v, expect: 0 });
+        if (v !== 0) want.push({ x: 10 + x, y: 61 + y, z: 10 + z, op: 'set', value: v, expect: 0, still: true });
       }
       expect(r.posted).toEqual([want]);
       expect(r.tool.selection()).toEqual({ x0: 10, y0: 61, z0: 10, w: 2, h: 2, d: 3 });

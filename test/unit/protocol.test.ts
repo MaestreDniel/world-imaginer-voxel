@@ -20,7 +20,7 @@ import { surfaceProbe } from '../../src/gen/surface/probe';
 import { MAX_STEP_EDITS } from '../../src/sim/edits';
 import { AIR, BEDROCK, DEEPSLATE, REGISTRY, SNOW_BLOCK } from '../../src/world/blocks/index';
 import { leafOpts } from '../../src/ui/splineEditor/model';
-import { cellOf, FIND_BIOME_RADIUS, FIND_RADIUS, findCaveProblem, packEdits, parseFromSim, parseFromWorker, parseSpikeStoreFromWorker, parseSpikeStoreToWorker, parseToSim, parseToWorker, pointInWindow, SLICE_ROWS, SLICE_SAMPLES, sliceIndex, slicePartIndex, tileInWindow, unpackEdits, type Edit, type FromWorker, type ScopedJobType } from '../../src/workers/protocol';
+import { cellOf, FIND_BIOME_RADIUS, FIND_RADIUS, findCaveProblem, packEdits, PACKED_STILL, parseFromSim, parseFromWorker, parseSpikeStoreFromWorker, parseSpikeStoreToWorker, parseToSim, parseToWorker, pointInWindow, SLICE_ROWS, SLICE_SAMPLES, sliceIndex, slicePartIndex, tileInWindow, unpackEdits, type Edit, type FromWorker, type ScopedJobType } from '../../src/workers/protocol';
 import { createSliceJob } from '../../src/workers/sliceJob';
 import { createTaskHandler } from '../../src/workers/taskHandler';
 import { createStore } from '../../src/world/store/store';
@@ -1146,7 +1146,7 @@ describe('the packed `edits` form (SP5c spec §10.4, D28\'s lever 1)', () => {
     ['a y of −65', { xyz: Int32Array.of(5, -65, -3, 0, 70, 0, 0, 70, 0) }],
     ['an x outside the window', { xyz: Int32Array.of(524_288, 70, -3, 0, 70, 0, 0, 70, 0) }],
     ['a z outside the window', { xyz: Int32Array.of(5, 70, -524_289, 0, 70, 0, 0, 70, 0) }],
-    ['a revert flag of 2', { revert: Uint8Array.of(0, 2, 0) }],
+    ['a flags byte of 4', { revert: Uint8Array.of(0, 4, 0) }],
     ['a value whose state is stateCount', { value: Uint32Array.of(1 << 8, 0, REGISTRY.stateCount << 8) }],
     ['a value whose fluid byte has bit 7', { value: Uint32Array.of(1 << 8, 0x80, 0) }],
     ['an expect whose state is stateCount', { expect: Uint32Array.of(0, REGISTRY.stateCount << 8, 0) }],
@@ -1179,6 +1179,45 @@ describe('bit 7 in the sim\'s messages (SP7c spec §2.2, D37)', () => {
   test('the `copied` reply accepts bit 7 on water and refuses it on lava (SP7c D37)', () => {
     expect(parseFromSim(copied(Uint32Array.of(AIR << 8 | 0x93)))).not.toBeNull();
     expect(parseFromSim(copied(Uint32Array.of(AIR << 8 | 0xA0)))).toBeNull();
+  });
+});
+
+describe('the edits\' SP7c flags (SP7c spec §6.1-§6.3, D8, D12)', () => {
+  const edit = (o: Record<string, unknown> = {}) => ({ x: 5, y: 70, z: -3, op: 'set', value: 1 << 8, expect: 0, ...o });
+  const edits = (...es: unknown[]) => ({ type: 'edits', id: 4, edits: es });
+
+  test('`parseToSim` accepts `looseFluid: true` and `still: true`, refuses `looseFluid: 1`', () => {
+    expect(parseToSim(edits(edit({ looseFluid: true })))).not.toBeNull();
+    expect(parseToSim(edits(edit({ still: true })))).not.toBeNull();
+    expect(parseToSim(edits(edit({ looseFluid: false, still: false })))).not.toBeNull();
+    expect(parseToSim(edits(edit({ looseFluid: 1 })))).toBeNull();
+    expect(parseToSim(edits(edit({ still: 'yes' })))).toBeNull();
+  });
+
+  test('`packEdits` of 3 `still` edits sets bit 1 and `unpackEdits` restores `still`', () => {
+    const es: Edit[] = [
+      { x: 5, y: 70, z: -3, op: 'set', value: 1 << 8, expect: 0, still: true },
+      { x: 6, y: 70, z: -3, op: 'revert', value: 0, expect: 1 << 8, still: true },
+      { x: 7, y: 70, z: -3, op: 'set', value: 0x90, expect: 0, still: true },
+    ];
+    const p = packEdits(es);
+    expect(PACKED_STILL).toBe(2);
+    expect([...p.revert]).toEqual([PACKED_STILL, PACKED_STILL | 1, PACKED_STILL]);
+    expect(unpackEdits(p)).toEqual(es);
+    expect(unpackEdits(p).map((e) => e.still)).toEqual([true, true, true]);
+    expect(parseToSim({ type: 'edits', id: 4, packed: p })).not.toBeNull();
+    // Without `still`, no bit 1 and no `still` back.
+    expect(unpackEdits(packEdits([{ ...es[0]!, still: false }]))[0]!.still).toBeUndefined();
+  });
+
+  test('`packedOk` refuses a flags byte of 4', () => {
+    const p = packEdits([edit() as Edit, edit() as Edit, edit() as Edit]);
+    expect(parseToSim({ type: 'edits', id: 4, packed: { ...p, revert: Uint8Array.of(0, 3, 2) } })).not.toBeNull();
+    expect(parseToSim({ type: 'edits', id: 4, packed: { ...p, revert: Uint8Array.of(0, 4, 0) } })).toBeNull();
+  });
+
+  test('`packEdits` throws on a `looseFluid` edit', () => {
+    expect(() => packEdits([edit() as Edit, edit({ looseFluid: true }) as Edit, edit() as Edit])).toThrow(RangeError);
   });
 });
 

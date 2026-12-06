@@ -8,6 +8,9 @@
  *   turned source value read at RMB (`srcNow`) where it differs, a source cell outside the target is `revert`ed where
  *   its generated value differs from its read value. A voxel appears once, so the sim's in-batch rule is never needed.
  * - **Cut** (§2.2): every cell of the box whose value is not 0 becomes `{op: 'set', value: 0, expect: v}`.
+ * - Every edit of the three carries `still: true` (SP7c spec §6.1, §6.3, D12): it schedules no water tick, and the sim
+ *   writes the water it sets as finite. Nothing else tells a paste from an undo (both are exact batches through
+ *   `editPath.post`), and a packed batch keeps only this flag (`PACKED_STILL`).
  *
  * Every batch is written y ascending, then z, then x (§2.3: the room before the roof over it; the order that keeps §3.2's
  * limbo bound, ruling R5) and refused as `tooMany` over `MAX_STEP_EDITS`, counted after the unchanged cells are left
@@ -115,7 +118,7 @@ export function pasteBatch(c: Clipboard, q: number, at: Box, target: Uint32Array
         const value = turnedCell(c, q, x, y, z);
         const expect = target[i]!;
         if (value === expect) continue;
-        if (++n <= MAX_STEP_EDITS) edits.push({ x: at.x0 + x, y: at.y0 + y, z: at.z0 + z, op: 'set', value, expect });
+        if (++n <= MAX_STEP_EDITS) edits.push({ x: at.x0 + x, y: at.y0 + y, z: at.z0 + z, op: 'set', value, expect, still: true });
       }
     }
   }
@@ -144,11 +147,11 @@ export function moveBatch(q: number, src: Box, srcNow: Uint32Array, srcGen: Uint
     if (inAt) {
       const value = turnedCell(clip, q, x - at.x0, y - at.y0, z - at.z0);
       const expect = target[((y - at.y0) * at.d + (z - at.z0)) * at.w + (x - at.x0)]!;
-      if (value !== expect) edit = { x, y, z, op: 'set', value, expect };
+      if (value !== expect) edit = { x, y, z, op: 'set', value, expect, still: true };
     } else {
       const k = ((y - src.y0) * src.d + (z - src.z0)) * src.w + (x - src.x0);
       const expect = srcNow[k]!;
-      if (srcGen[k] !== expect) edit = { x, y, z, op: 'revert', value: 0, expect };
+      if (srcGen[k] !== expect) edit = { x, y, z, op: 'revert', value: 0, expect, still: true };
     }
     if (edit !== null && ++n <= MAX_STEP_EDITS) edits.push(edit);
   };
@@ -195,7 +198,7 @@ export function cutBatch(b: Box, values: Uint32Array): Edit[] | Refusal {
       for (let x = 0; x < b.w; x++, i++) {
         const expect = values[i]!;
         if (expect === 0) continue;
-        if (++n <= MAX_STEP_EDITS) edits.push({ x: b.x0 + x, y: b.y0 + y, z: b.z0 + z, op: 'set', value: 0, expect });
+        if (++n <= MAX_STEP_EDITS) edits.push({ x: b.x0 + x, y: b.y0 + y, z: b.z0 + z, op: 'set', value: 0, expect, still: true });
       }
     }
   }

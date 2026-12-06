@@ -3,10 +3,12 @@
  * runs one batch in sub-batches of `SUB_BATCH` edits (SP5c D21), each inside its own read section.
  * 1. **Validate all first** (§2.1): each voxel's column and its 3 × 3 Published (`'unloaded'`), its value still
  *    `expect` (`'changed'`; an earlier edit of the same voxel in the batch counts as written, found linear in the
- *    batch through a `Map` from the packed voxel position, SP5c D20), its column's proto retained (`'noProto'`). Any
- *    refusal refuses the batch with nothing written.
+ *    batch through a `Map` from the packed voxel position, SP5c D20; a click's `looseFluid` set compares the block
+ *    state alone, SP7c §6.2), its column's proto retained (`'noProto'`), and the value it writes (`editedValue`, SP7c
+ *    §6.2, §6.3: the loose rule, user water finite) not refused (`'changed'`). Any refusal refuses the batch with nothing
+ *    written.
  * 2. **Per edit** (§2.2): the column's `EditWriter` (`reopenPublished`); the voxel's section copied into scratch and
- *    the voxel set (`revert`: the generated value); `replaceBlocks` (copy-on-write, so the proto's shared slot stays the
+ *    the voxel set to `editedValue`'s value (`revert`: the generated value); `replaceBlocks` (copy-on-write, so the proto's shared slot stays the
  *    proto's); `setDiffFlag` (D23); `patchHeightmaps` from the old heights; `relight` over the 3 × 3 (D19) through a
  *    sparse section cache that reads the sections in place and copies a section's light on its first write; each
  *    changed light section written back with `replaceLight`; the DiffStore entry (a `revert`, or a `set` equal to the
@@ -74,7 +76,9 @@ import {
   createRelightScratch, createRelightSeeds, EDGE_E, EDGE_N, EDGE_NE, EDGE_NW, EDGE_S, EDGE_SE, EDGE_SW, EDGE_W, relight, relightMany,
   type RelightAccess, type RelightReport, type RelightScratch, type RelightSeeds,
 } from '../light/relight';
-import { FLUID_FINITE } from '../world/blocks/fluid';
+import { FLUID_FINITE, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, NO_FLUID } from '../world/blocks/fluid';
+import { AIR, FLUID_MODE } from '../world/blocks/index';
+import { FLUID_MODE_BLOCK, FLUID_MODE_HOLD } from '../world/blocks/kinds';
 import type { ColumnDiff, ColumnView, EditWriter } from '../world/store/api';
 import type { SlabPool } from '../world/store/pool';
 import { StoreFull, type VoxelStore } from '../world/store/store';
@@ -83,6 +87,9 @@ import { NO_ENTRY, type DiffStore } from './diffStore';
 /**
  * One voxel edit (§2.1): world block coordinates (y −64 … 319), `value` the voxel's new `state << 8 | fluid` (ignored
  * by `revert`, which writes the generated value), `expect` the voxel's value the main thread saw when it decided.
+ * SP7c (spec §6.1-§6.3, D8, D12): `looseFluid` marks a click's `set` (break, place, the buckets): validated on the block
+ * state alone and written by the loose rule (`editedValue`); `still` marks a paste's, cut's or move's edit, which
+ * schedules no tick and writes the water it sets as finite. Undo and redo carry neither (exact validation and values).
  */
 export interface Edit {
   readonly x: number;
@@ -91,6 +98,8 @@ export interface Edit {
   readonly op: 'set' | 'revert';
   readonly value: number;
   readonly expect: number;
+  readonly looseFluid?: boolean;
+  readonly still?: boolean;
 }
 
 /**
@@ -339,17 +348,73 @@ export function entryFor(value: number, generated: number, generatedFinite: bool
 /** @internal Test-only counter (SP5c D20): the `Map`s `validate` built, one per batch of more than one edit. */
 export const validateStats = { maps: 0 };
 
+/** True when `g` is an air voxel holding a standing water source (level 0, not falling): a proto source's generated value. */
+const airWaterSource = (g: number): boolean => {
+  const f = g & 0xFF;
+  return g >>> 8 === AIR && fluidType(f) === FLUID_WATER && fluidLevel(f) === 0 && !fluidFalling(f);
+};
+
+/**
+ * The value edit `e` writes over the voxel's value `current` (the batch's value so far, else the store's), or −1 when
+ * it is refused `'changed'` (SP7c spec §6.2, §6.3, §3.2; D8, D12, D16; Spec correction 1). `generated` is the voxel's
+ * generated value, read only by a `revert` and a `looseFluid` break (a caller may pass anything else for the others).
+ * - **`revert`:** `current` must be `expect`; the generated value.
+ * - **An exact `set`** (no `looseFluid`: undo, redo, paste, cut, move): `current` must be `expect`; `value`, except that
+ *   a `still` set whose fluid is water writes it finite (`value | FLUID_FINITE`, §6.3), unless its fluid byte's bits
+ *   0-6 equal `current`'s, which keeps `current`'s byte (the voxel keeps its class). Undo and redo write their history
+ *   values as they are, bit 7 included.
+ * - **A `looseFluid` set** (a click, D8): `current`'s block state must be `expect`'s (`>>> 8`); with s the new state and
+ *   c `current`'s, the loose rule (§6.2): a **break** (s air, c not) writes air holding `current`'s fluid when c's
+ *   `FLUID_MODE` is `hold`, else none, and when that leaves air without fluid on a voxel whose generated value is an air
+ *   standing water source and `permanentSource(x, y, z)` is true, the generated value instead (Spec correction 1: a
+ *   permanent source again; a finite one is not reverted, which would create water); a **place** (c air, s not) by s's
+ *   `FLUID_MODE`: `block` clears the fluid, `hold` keeps `current`'s, `displace` is refused where `current` holds fluid
+ *   and else holds none; a **bucket** (s equals c) writes `value`'s fluid, finite when it is water, except that water
+ *   poured where `current` already holds water leaves `current` as it is (a bucket aimed at water never turns the sea
+ *   finite); the empty and the lava bucket write their fluid byte as before (§6.4: the lava bucket unchanged; the take is
+ *   SP7c Task 30's). Any other change of state is refused.
+ */
+export function editedValue(e: Edit, current: number, generated: number, permanentSource?: (x: number, y: number, z: number) => boolean): number {
+  if (e.op === 'revert') return current === e.expect ? generated : -1;
+  if (e.looseFluid !== true) {
+    if (current !== e.expect) return -1;
+    if (e.still !== true || fluidType(e.value & 0xFF) !== FLUID_WATER) return e.value;
+    return ((e.value & 0x7F) === (current & 0x7F) ? (e.value & ~0xFF) | (current & 0xFF) : e.value | FLUID_FINITE) >>> 0;
+  }
+  const c = current >>> 8;
+  if (c !== e.expect >>> 8) return -1;
+  const s = e.value >>> 8;
+  const fluid = current & 0xFF;
+  if (s === c) {
+    const f = e.value & 0xFF;
+    if (fluidType(f) !== FLUID_WATER) return ((s << 8) | f) >>> 0;
+    return fluidType(fluid) === FLUID_WATER ? current : ((s << 8) | f | FLUID_FINITE) >>> 0;
+  }
+  if (s === AIR) {
+    const f = FLUID_MODE[c] === FLUID_MODE_HOLD ? fluid : NO_FLUID;
+    if (f === NO_FLUID && airWaterSource(generated) && permanentSource?.(e.x, e.y, e.z) === true) return generated;
+    return (AIR << 8) | f;
+  }
+  if (c !== AIR) return -1;
+  const mode = FLUID_MODE[s];
+  if (mode === FLUID_MODE_BLOCK) return s << 8;
+  if (mode === FLUID_MODE_HOLD) return ((s << 8) | fluid) >>> 0;
+  return hasFluid(fluid) ? -1 : s << 8;
+}
+
 /**
  * The batch's refusal, or null (§2.1): every edit's 3 × 3 Published, its value `expect` (the value an earlier edit of
- * the same voxel in the batch leaves, else the store's), its column's proto retained. Linear in the batch (SP5c D20):
+ * the same voxel in the batch leaves, else the store's; a `looseFluid` set compares the block state alone, SP7c §6.2),
+ * its column's proto retained, and its written value (`editedValue`) not refused. Linear in the batch (SP5c D20):
  * a batch of more than one edit keeps a `Map` from the voxel's packed position, `colKey · 98,304 + (y + 64) · 256 +
- * lz · 16 + lx` (below 2^53, as `colKey` < 2^32 and `(y + 64) · 256 + 255` ≤ 98,303), to the batch's value so far: a
- * `revert`'s generated value, else the edit's `value`. `prevValue[k]` receives the value edit k replaces (the batch's
- * value so far, else the store's), which a compensating pass writes back.
+ * lz · 16 + lx` (below 2^53, as `colKey` < 2^32 and `(y + 64) · 256 + 255` ≤ 98,303), to the batch's value so far:
+ * the value each edit writes. `prevValue[k]` receives the value edit k replaces (the batch's value so far, else the
+ * store's), which a compensating pass writes back, and `written[k]` the value it writes.
  */
-function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Array): EditRefusal | null {
+function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Array, written: Uint32Array, hooks?: EditHooks): EditRefusal | null {
   const inBatch = edits.length > 1 ? new Map<number, number>() : null;
   if (inBatch !== null) validateStats.maps++;
+  const permanentSource = hooks?.permanentSource?.bind(hooks);
   for (let k = 0; k < edits.length; k++) {
     const e = edits[k]!;
     checkEdit(e);
@@ -359,10 +424,15 @@ function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Ar
     const p = store.generated(cx, cz);
     const key = colKey(cx, cz) * 98_304 + (e.y + 64) * 256 + (e.z & 15) * 16 + (e.x & 15);
     const current = inBatch?.get(key) ?? ((store.blockAt(e.x, e.y, e.z) << 8) | store.fluidAt(e.x, e.y, e.z));
-    if (current !== e.expect) return 'changed';
+    const loose = e.looseFluid === true && e.op === 'set';
+    if (loose ? current >>> 8 !== e.expect >>> 8 : current !== e.expect) return 'changed';
     if (p === null) return 'noProto';
+    // The generated value is read only by a revert and a loose break (`editedValue`).
+    const w = editedValue(e, current, e.op === 'revert' || loose ? generatedAt(p, e.x, e.y, e.z) : 0, permanentSource);
+    if (w < 0) return 'changed';
     prevValue[k] = current;
-    inBatch?.set(key, e.op === 'revert' ? generatedAt(p, e.x, e.y, e.z) : e.value);
+    written[k] = w;
+    inBatch?.set(key, w);
   }
   return null;
 }
@@ -610,16 +680,26 @@ export function createSectionWriter(store: VoxelStore, s: EditScratch, now: () =
   return writer;
 }
 
-/** @internal The test seam of SP5c spec §3.2: `beforeEdit(k)` runs before edit k's write. Production passes none. */
+/**
+ * `applyEdits`' hooks. `beforeEdit(k)` runs before edit k's write (the test seam of SP5c spec §3.2; production passes
+ * none). SP7c (spec §6.1, §3.2; the sim handler's): `written(x, y, z)` is called once the batch is accepted whole,
+ * outside the read section, in edit order, once per edit whose written value differs from the one it replaced, never
+ * for a `still` edit (paste, cut and move schedule nothing, D12), and never for a refused or rolled-back batch;
+ * `permanentSource(x, y, z)`, asked during validation inside the read section, answers whether a `looseFluid` break
+ * leaving dry air at (x, y, z) reverts a permanent proto source (`editedValue`; absent, never).
+ */
 export interface EditHooks {
   beforeEdit?(k: number): void;
+  written?(x: number, y: number, z: number): void;
+  permanentSource?(x: number, y: number, z: number): boolean;
 }
 
 /**
  * Applies a batch of edits (§2.1, §2.2), validated whole first, then written in sub-batches of `SUB_BATCH` with a
  * drain between them (SP5c D21), all or nothing; see the module comment. Called outside any read section (the drain
  * needs depth 0). `now` is the clock behind `relightMs` (the relights' sum), `subBatchMaxMs` (the longest sub-batch)
- * and `editMs` (the whole call); `hooks` is a test seam.
+ * and `editMs` (the whole call); `hooks` as `EditHooks` says. Each edit writes `editedValue`'s value (SP7c §6.2, §6.3);
+ * a `looseFluid` edit whose value is the one it replaces (a bucket poured into water) writes nothing, its entry kept.
  */
 export function applyEdits(
   store: VoxelStore, diffs: DiffStore, s: EditScratch, edits: readonly Edit[], now: () => number, hooks?: EditHooks,
@@ -630,6 +710,8 @@ export function applyEdits(
   const next = new Uint32Array(n);
   /** The voxel value each edit replaces, from validation (SP5c D20): what the compensating pass writes back. */
   const prevValue = new Uint32Array(n);
+  /** The value each edit writes, from validation (`editedValue`, SP7c §6.2, §6.3). */
+  const written = new Uint32Array(n);
   /** The batch's writes, its dirty set and its relights' time (SP7c §5.6, D22). */
   const writer = createSectionWriter(store, s, now);
   /** Each edited column's `diffs.has` before the batch (D20's entry changes), gathered once the batch is valid. */
@@ -689,7 +771,7 @@ export function applyEdits(
   store.enterRead();
   reading = true;
   try {
-    refused = validate(store, edits, prevValue);
+    refused = validate(store, edits, prevValue, written, hooks);
     // The headroom check (SP5c spec §3.2): a batch that may need more than one sub-batch's slots is refused whole when
     // either pool could not hold one more sub-batch's worst case.
     if (refused === null && n > SUB_BATCH
@@ -699,8 +781,7 @@ export function applyEdits(
         const key = colKey(e.x >> 4, e.z >> 4);
         if (!had.has(key)) had.set(key, diffs.has(e.x >> 4, e.z >> 4));
       }
-      /** Each edit's value to write (a revert's generated value), and the sub-batch's edits by section (D28's lever 4). */
-      const values = new Uint32Array(n);
+      /** The sub-batch's edits by section (D28's lever 4). */
       const groupOf = new Map<number, number>();
       const most = Math.min(n, SUB_BATCH);
       const head = new Int32Array(most);
@@ -738,18 +819,21 @@ export function applyEdits(
             }
           }
           for (let g = 0; g < groups; g++) {
+            /** The group's edits (`ks[0 … nk)`) and the voxels handed to the writer (`groupIdx`, `groupValues` [0 … nw)). */
             let nk = 0;
+            let nw = 0;
             for (let j = head[g]!; j !== -1; j = link[j]!) {
               const k = s0 + j;
               hooks?.beforeEdit?.(k);
               const e = edits[k]!;
-              values[k] = e.op === 'revert' ? generatedAt(store.generated(e.x >> 4, e.z >> 4)!, e.x, e.y, e.z) : e.value;
-              groupIdx[nk] = (((e.y + 64) & 15) << 8) | ((e.z & 15) << 4) | (e.x & 15);
-              groupValues[nk] = values[k]!;
               ks[nk++] = k;
+              // A click that leaves the voxel as it is (a bucket poured into water, SP7c §6.2) writes nothing.
+              if (e.looseFluid === true && written[k] === prevValue[k]) continue;
+              groupIdx[nw] = (((e.y + 64) & 15) << 8) | ((e.z & 15) << 4) | (e.x & 15);
+              groupValues[nw++] = written[k]!;
             }
             const e0 = edits[ks[0]!]!;
-            writer.write(e0.x >> 4, e0.z >> 4, (e0.y + 64) >> 4, groupIdx, groupValues, nk);
+            if (nw > 0) writer.write(e0.x >> 4, e0.z >> 4, (e0.y + 64) >> 4, groupIdx, groupValues, nw);
             for (let j = 0; j < nk; j++) {
               const k = ks[j]!;
               const e = edits[k]!;
@@ -757,7 +841,12 @@ export function applyEdits(
               const cz = e.z >> 4;
               const sy = (e.y + 64) >> 4;
               const idx = (((e.y + 64) & 15) << 8) | ((e.z & 15) << 4) | (e.x & 15);
-              const value = values[k]!;
+              if (e.looseFluid === true && written[k] === prevValue[k]) {
+                // Nothing written: its entry stays.
+                prev[k] = next[k] = diffs.get(cx, cz, sy, idx);
+                continue;
+              }
+              const value = written[k]!;
               const generated = e.op === 'revert' ? value : generatedAt(store.generated(cx, cz)!, e.x, e.y, e.z);
               // The DiffStore (D20, `entryFor`): a revert, or a set equal to the generated value, removes the entry.
               prev[k] = diffs.get(cx, cz, sy, idx);
@@ -798,6 +887,13 @@ export function applyEdits(
     }
   } finally {
     if (reading) store.exitRead();
+  }
+  // SP7c §6.1: the accepted batch's changed voxels, in edit order, `still` edits excepted (D12).
+  if (refused === null && hooks?.written !== undefined) {
+    for (let k = 0; k < n; k++) {
+      const e = edits[k]!;
+      if (e.still !== true && written[k] !== prevValue[k]) hooks.written(e.x, e.y, e.z);
+    }
   }
   // A refused batch left the DiffStore as it found it: no change to report.
   const added: number[] = [];

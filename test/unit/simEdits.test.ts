@@ -20,10 +20,11 @@ import { centreSection, createLightScratch, DEFAULT_LIGHT_TABLES, lightRegion } 
 import { createDiffStore, NO_ENTRY, type DiffStore } from '../../src/sim/diffStore';
 import {
   applyEdits, createEditScratch, createSectionWriter, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, MAX_COPY_SIDE, MAX_STEP_EDITS, readDiff, readVolume, SUB_BATCH,
-  validateStats, type Edit, type EditRefusal, type EditResult,
+  validateStats, type Edit, type EditHooks, type EditRefusal, type EditResult,
 } from '../../src/sim/edits';
-import { FLUID_WATER, fluidType, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, DIRT, GLASS, ICE, OAK_PLANKS, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
+import { FLUID_FINITE, FLUID_WATER, fluidType, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, DIRT, FLUID_MODE, GLASS, ICE, LADDER, OAK_PLANKS, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
+import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { protoAt, REC_DIFF_FLAG, REC_GEN_FLUID_MASK, SECTIONS } from '../../src/world/store/columnTable';
 import { copyLightRegion, lightIndex } from '../../src/world/store/padded';
@@ -1490,4 +1491,211 @@ describe('a saved torch after a reload (SP5a spec §1.2, D23; SP5b lever 18f)', 
     }
     expect(litRegionHash(reloaded, region.cx0, region.cz0, region.w, region.h)).toBe(litRegionHash(live, region.cx0, region.cz0, region.w, region.h));
   }, 120_000);
+});
+
+/**
+ * SP7c (spec §6.1-§6.3, §3.2; D8, D12, D16; Spec correction 1; Review Focus 1): a click's `looseFluid` edit is checked
+ * on the block state and written by the loose rule, a paste's `still` water is written finite, a broken block in a
+ * permanent source reverts it, and the accepted batch's changed voxels reach the `written` hook (the sim handler's
+ * scheduling). Its own seed-42 region (the same 5 × 5 at the spawn): W is a proto water source of an inner column (an
+ * air voxel whose generated and proto fluid are `WATER_SOURCE`) with a solid neighbour R (`FLUID_MODE` block, no
+ * fluid); A a dry air voxel over the surface of the centre column. Each case leaves the voxels as it found them.
+ */
+describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c spec §6.1-§6.3, §3.2)', () => {
+  let store: VoxelStore;
+  const diffs = createDiffStore();
+  const scratch = createEditScratch();
+  let W = { x: 0, y: 0, z: 0 };
+  let R = { x: 0, y: 0, z: 0 };
+  let A = { x: 0, y: 0, z: 0 };
+  const SOURCE = val(AIR, WATER_SOURCE);
+  const at = (v: { x: number; y: number; z: number }): number => valueAt(store, v.x, v.y, v.z);
+  const entryAt = (v: { x: number; y: number; z: number }): number => entry(diffs, v.x, v.y, v.z);
+  /** The `written` calls and the hooks recording them; `permanentSource` true at `perm`'s voxels. */
+  const hooked = (perm: ReadonlyArray<{ x: number; y: number; z: number }> = []) => {
+    const calls: Array<[number, number, number]> = [];
+    const hooks: EditHooks = {
+      written: (x, y, z) => { calls.push([x, y, z]); },
+      permanentSource: (x, y, z) => perm.some((p) => p.x === x && p.y === y && p.z === z),
+    };
+    return { calls, hooks };
+  };
+  const run = (edits: readonly Edit[], hooks?: EditHooks): EditResult => applyEdits(store, diffs, scratch, edits, now, hooks);
+  const loose = (v: { x: number; y: number; z: number }, value: number, expectV: number): Edit => ({ ...v, op: 'set', value, expect: expectV, looseFluid: true });
+  const exact = (v: { x: number; y: number; z: number }, value: number, expectV: number): Edit => ({ ...v, op: 'set', value, expect: expectV });
+  /** Puts v back to its generated value with no entry. */
+  const regen = (v: { x: number; y: number; z: number }): void => {
+    expect(run([{ ...v, op: 'revert', value: 0, expect: at(v) }]).refused).toBeNull();
+    expect(entryAt(v)).toBe(NO_ENTRY);
+  };
+  const water = (level: number): number => (FLUID_WATER << 4) | level;
+
+  beforeAll(async () => {
+    const params = resolveProfile('default');
+    const sp = findSpawn(createGenContext(seedFromInput('42'), params));
+    const [scx, scz] = [sp.x >> 4, sp.z >> 4];
+    store = (await genRegion({ seed: '42', params, cx0: scx - 2, cz0: scz - 2, w: 5, h: 5, upTo: 'L', order: 'spiral', threads: 1 })).view.store;
+    let found = false;
+    for (let cz = scz - 1; cz <= scz + 1 && !found; cz++) {
+      for (let cx = scx - 1; cx <= scx + 1 && !found; cx++) {
+        const p = store.proto(cx, cz)!;
+        const g = store.generated(cx, cz)!;
+        for (let y = -63; y < 318 && !found; y++) {
+          for (let lz = 1; lz < 15 && !found; lz++) {
+            for (let lx = 1; lx < 15 && !found; lx++) {
+              if (g.block(lx, y, lz) !== AIR || g.fluid(lx, y, lz) !== WATER_SOURCE || p.fluid(lx, y, lz) !== WATER_SOURCE) continue;
+              for (const [dx, dy, dz] of [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 0, -1], [0, 0, 1]] as const) {
+                const b = g.block(lx + dx, y + dy, lz + dz);
+                if (b === AIR || FLUID_MODE[b] !== FLUID_MODE_BLOCK || g.fluid(lx + dx, y + dy, lz + dz) !== NO_FLUID) continue;
+                W = { x: 16 * cx + lx, y, z: 16 * cz + lz };
+                R = { x: W.x + dx, y: W.y + dy, z: W.z + dz };
+                found = true;
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(found, 'an inner proto water source beside a solid voxel').toBe(true);
+    const x = 16 * scx + 6;
+    const z = 16 * scz + 9;
+    A = { x, y: store.heightAt('worldSurface', x, z)!, z };
+    expect([at(W), at(A)]).toEqual([SOURCE, val(AIR)]);
+  }, 120_000);
+
+  test('a break beside a lake calls `written` once for the edited voxel; the handler schedules it and its 6 neighbours at now + 5', () => {
+    // The handler's half (its `written` schedules the voxel and its 6 neighbours at `REVEAL_TICKS_WATER`) is pinned in
+    // `simHandler.test.ts` ("after simResume, a break beside water: …").
+    const before = at(R);
+    const { calls, hooks } = hooked();
+    const r = run([loose(R, val(AIR), before)], hooks);
+    expect(r.refused).toBeNull();
+    expect(at(R), 'a solid block breaks to dry air').toBe(val(AIR));
+    expect(calls).toEqual([[R.x, R.y, R.z]]);
+    regen(R);
+    expect(at(R)).toBe(before);
+  });
+
+  test('an edit whose value equals the current value calls no `written`', () => {
+    const { calls, hooks } = hooked();
+    const stone = at(R);
+    expect(run([exact(R, stone, stone)], hooks).refused).toBeNull();
+    // A batch that sets A and puts it back: one call per edit whose value differs from the one it replaced.
+    expect(run([exact(A, val(GLASS), val(AIR)), exact(A, val(GLASS), val(GLASS)), exact(A, val(AIR), val(GLASS))], hooks).refused).toBeNull();
+    expect(calls).toEqual([[A.x, A.y, A.z], [A.x, A.y, A.z]]);
+    // A refused batch calls nothing.
+    calls.length = 0;
+    expect(run([exact(A, val(GLASS), val(AIR)), exact(A, val(STONE), val(DIRT))], hooks).refused).toBe('changed');
+    expect(calls).toEqual([]);
+    expect(at(A)).toBe(val(AIR));
+    regen(A);
+  });
+
+  test('a `looseFluid` place of stone over a voxel whose fluid changed since the click (`expect` 3/8, now 5/8): accepted, `prev` the actual 5/8 value\'s entry, fluid cleared', () => {
+    const now58 = val(AIR, water(3));
+    expect(run([exact(A, now58, val(AIR))]).refused).toBeNull();
+    const r = run([loose(A, val(STONE), val(AIR, water(5)))]);
+    expect(r.refused).toBeNull();
+    expect([[...r.prev], [...r.next]]).toEqual([[now58], [val(STONE)]]);
+    expect(at(A)).toBe(val(STONE));
+    regen(A);
+  });
+
+  test('the same place without `looseFluid`: refused `changed`', () => {
+    const now58 = val(AIR, water(3));
+    expect(run([exact(A, now58, val(AIR))]).refused).toBeNull();
+    const r = run([exact(A, val(STONE), val(AIR, water(5)))]);
+    expect(r.refused).toBe('changed');
+    expect(at(A)).toBe(now58);
+    regen(A);
+  });
+
+  test('a `looseFluid` break of a waterlogged ladder whose water moved keeps the current fluid byte', () => {
+    expect(run([exact(A, val(LADDER, water(3)), val(AIR))]).refused).toBeNull();
+    // The click read the ladder holding a source and broke it to air holding the source.
+    const r = run([loose(A, val(AIR, WATER_SOURCE), val(LADDER, WATER_SOURCE))]);
+    expect(r.refused).toBeNull();
+    expect(at(A)).toBe(val(AIR, water(3)));
+    regen(A);
+  });
+
+  test('a `looseFluid` place of a displace state (torch) where water arrived since the click: refused `changed`', () => {
+    expect(run([exact(A, val(AIR, water(3)), val(AIR))]).refused).toBeNull();
+    const r = run([loose(A, val(TORCH), val(AIR))]);
+    expect(r.refused).toBe('changed');
+    expect(at(A)).toBe(val(AIR, water(3)));
+    regen(A);
+  });
+
+  test('undo keeps exact validation: a `set` whose voxel\'s fluid moved is refused `changed`', () => {
+    // An undo step's set of A back to air, recorded when A held 3/8; the water moved to 5/8 since.
+    expect(run([exact(A, val(AIR, water(3)), val(AIR))]).refused).toBeNull();
+    const r = run([exact(A, val(AIR), val(AIR, water(5)))]);
+    expect(r.refused).toBe('changed');
+    expect(at(A)).toBe(val(AIR, water(3)));
+    regen(A);
+  });
+
+  test('a paste\'s water (`still`, `AIR << 8 | 0x10`) is written `0x90`; over the same water byte it keeps the voxel\'s byte (no bit 7); `still` edits call no `written`', () => {
+    const { calls, hooks } = hooked();
+    const r = run([{ ...exact(A, SOURCE, val(AIR)), still: true }], hooks);
+    expect(r.refused).toBeNull();
+    expect([at(A), entryAt(A)]).toEqual([val(AIR, 0x90), val(AIR, 0x90)]);
+    // A waterlogged ladder pasted over the sea's byte keeps the voxel's byte: its class stays.
+    expect(run([{ ...exact(W, val(LADDER, WATER_SOURCE), SOURCE), still: true }], hooks).refused).toBeNull();
+    expect(at(W)).toBe(val(LADDER, 0x10));
+    expect(calls, 'still edits schedule nothing').toEqual([]);
+    regen(A);
+    regen(W);
+  });
+
+  test('a stone placed in the sea clears the fluid; a waterlogged ladder placed in the sea keeps `0x10` with no bit 7', () => {
+    const r = run([loose(W, val(STONE), SOURCE)]);
+    expect(r.refused).toBeNull();
+    expect(at(W)).toBe(val(STONE));
+    regen(W);
+    expect(run([loose(W, val(LADDER, WATER_SOURCE), SOURCE)]).refused).toBeNull();
+    expect(at(W)).toBe(val(LADDER, 0x10));
+    regen(W);
+  });
+
+  test('a water bucket aimed at a sea voxel changes nothing', () => {
+    const { calls, hooks } = hooked();
+    const vs = versions(store, W.x >> 4, W.z >> 4, 1);
+    const r = run([loose(W, SOURCE, SOURCE)], hooks);
+    expect(r.refused).toBeNull();
+    expect([at(W), entryAt(W), [...r.prev], [...r.next], r.dirty.length]).toEqual([SOURCE, NO_ENTRY, [NO_ENTRY], [NO_ENTRY], 0]);
+    expect(versions(store, W.x >> 4, W.z >> 4, 1), 'nothing written').toEqual(vs);
+    expect(calls).toEqual([]);
+    // The bucket into dry air writes finite water.
+    expect(run([loose(A, SOURCE, val(AIR))], hooks).refused).toBeNull();
+    expect(at(A)).toBe(val(AIR, WATER_SOURCE | FLUID_FINITE));
+    expect(calls).toEqual([[A.x, A.y, A.z]]);
+    regen(A);
+  });
+
+  test('a stone placed into a spring voxel (`looseFluid`), then broken: the break writes the generated `WATER_SOURCE`, its entry is removed (`next` = `NO_ENTRY`), and after 60 rounds every voxel of the spring\'s fall equals its generated value with no fluid entry left (`returnMismatch` 0)', () => {
+    // `permanentSource` a fake true at W (the sim handler's answers by the classifier); the 60 rounds run on `simWorld`
+    // in `fluidStep.test.ts`.
+    const { calls, hooks } = hooked([W]);
+    const placed = run([loose(W, val(STONE), SOURCE)], hooks);
+    expect(placed.refused).toBeNull();
+    expect([at(W), entryAt(W)]).toEqual([val(STONE), val(STONE)]);
+    const broken = run([loose(W, val(AIR), val(STONE))], hooks);
+    expect(broken.refused).toBeNull();
+    expect([[...broken.prev], [...broken.next]]).toEqual([[val(STONE)], [NO_ENTRY]]);
+    expect([at(W), entryAt(W)]).toEqual([SOURCE, NO_ENTRY]);
+    expect(calls).toEqual([[W.x, W.y, W.z], [W.x, W.y, W.z]]);
+  });
+
+  test('the same on a lake source: the break leaves air (finite water is not created)', () => {
+    const { hooks } = hooked();
+    expect(run([loose(W, val(STONE), SOURCE)], hooks).refused).toBeNull();
+    const broken = run([loose(W, val(AIR), val(STONE))], hooks);
+    expect(broken.refused).toBeNull();
+    expect([at(W), entryAt(W), [...broken.next]]).toEqual([val(AIR), val(AIR), [val(AIR)]]);
+    regen(W);
+    expect(at(W)).toBe(SOURCE);
+  });
 });

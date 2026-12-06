@@ -26,8 +26,9 @@ import { assembleHistory, createStepIds, flushOps, todayStateTable, wholeWrite, 
 import { createDiffStore, NO_ENTRY } from '../../src/sim/diffStore';
 import { applyEdits, MAX_STEP_EDITS, readVolume } from '../../src/sim/edits';
 import { createFluidSim, type FluidSim } from '../../src/sim/fluidSim';
-import { WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, DIRT, GLASS, STONE } from '../../src/world/blocks/index';
+import { FLUID_WATER, fluidType, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, DIRT, FLUID_MODE, GLASS, STONE } from '../../src/world/blocks/index';
+import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import { packEdits, type BackedUpMsg, type CopiedMsg, type DiffMsg, type Edit, type EditedMsg, type ErrorMsg, type FlushedMsg, type FromSim, type LoadedMsg, type TickedMsg } from '../../src/workers/protocol';
 import { createMemorySimHandler, createSimHandler, flushSyncPart, SIM_DRAIN_MS, type SimHandler, type SimReply, type TickSource } from '../../src/workers/simHandler';
 import { R_READER, SIM_THREAD } from '../../src/world/store/reclaim';
@@ -1327,13 +1328,90 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(valueAt(store, ...p)).toBe(val(AIR));
     expect(t.clock.pending).toBe(0);
     const derived = t.sim.derivations;
-    // A paste's block beside it: the batch schedules it and invalidates the voxels it writes, so the next tick derives
-    // C again rather than reading the copy kept from before the block.
-    t.send(edits(set(...block, val(STONE), val(AIR))));
-    t.clock.advance(250);
+    /** A tick of p in C (scheduled straight into the engine, the loop woken by a `view` centred on C). */
+    const tickInC = (seq: number): void => {
+      t.sim.schedule(...p, 1);
+      t.send({ type: 'view', seq, cx: C[0], cz: C[1], simDistance: 4 });
+      t.clock.advance(250);
+      expect(t.sim.pendingCount()).toBe(0);
+    };
+    tickInC(1);
+    expect(t.sim.derivations, 'nothing written since: the kept derivation serves').toBe(derived);
+    // A paste's block beside it (`still`, SP7c D12): it schedules nothing, yet it invalidates the voxels it writes, so
+    // the next tick in C derives C again rather than reading the copy kept from before the block.
+    t.send(edits({ ...set(...block, val(STONE), val(AIR)), still: true }));
+    expect(t.sim.pendingCount(), 'a paste schedules nothing').toBe(0);
+    tickInC(2);
     expect(t.sim.derivations).toBe(derived + 1);
     t.handler.stop();
     restore(block);
+  });
+
+  /** A solid voxel of C (`FLUID_MODE` block, no fluid) with a water neighbour, its column's interior (lx, lz 1 … 14). */
+  const besideWater = (): [number, number, number] => {
+    const [cx, cz] = C;
+    for (let y = -63; y < 318; y++) {
+      for (let lz = 1; lz < 15; lz++) {
+        for (let lx = 1; lx < 15; lx++) {
+          const x = 16 * cx + lx;
+          const z = 16 * cz + lz;
+          const b = store.blockAt(x, y, z);
+          if (b === AIR || FLUID_MODE[b] !== FLUID_MODE_BLOCK || store.fluidAt(x, y, z) !== 0) continue;
+          for (const [dx, dy, dz] of [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]] as const) {
+            if (fluidType(store.fluidAt(x + dx, y + dy, z + dz)) === FLUID_WATER) return [x, y, z];
+          }
+        }
+      }
+    }
+    throw new Error('no solid voxel beside water in C');
+  };
+  /** Puts p back to `value` through a handler that never resumes (no tick). */
+  const putBack = (p: [number, number, number], value: number): void => {
+    const h = createMemorySimHandler();
+    expect(call(h, { type: 'attach', handles: store.handles(), thread: 15 }).msg).toEqual({ type: 'attached' });
+    expect((call(h, edits(set(...p, value, valueAt(store, ...p)))).msg as EditedMsg).refused).toBeNull();
+    expect(valueAt(store, ...p)).toBe(value);
+    h.drain();
+  };
+
+  test('after `simResume`, a break beside water: `pendingCount()` is 7, each due at `simTick` + 5; a paste batch (`still`) leaves it unchanged', () => {
+    const t = fresh();
+    const r = besideWater();
+    const before = valueAt(store, ...r);
+    const pasted = spot(8, 8);
+    t.send(resume);
+    t.clock.advance(100);
+    expect(t.sim.pendingCount()).toBe(0);
+    // A click's break (`looseFluid`, SP7c §6.2): the handler's `written` schedules the voxel and its 6 neighbours.
+    t.send(edits({ ...set(...r, val(AIR), before), looseFluid: true }));
+    expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
+    expect(t.sim.pendingCount()).toBe(7);
+    const ticks = t.sim.ticksOf(C[0], C[1]);
+    expect(ticks.length).toBe(7);
+    for (const k of ticks) expect(k.dueOffset, `due at simTick ${t.sim.simTick} + 5`).toBe(5);
+    // A paste (`still`) schedules nothing.
+    t.send(edits({ ...set(...pasted, val(STONE), val(AIR)), still: true }));
+    expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
+    expect(t.sim.pendingCount()).toBe(7);
+    t.handler.stop();
+    putBack(r, before);
+    restore(pasted);
+  });
+
+  test('an edit before the first `simResume` is scheduled at once and runs after it', () => {
+    const t = fresh();
+    const p = spot(8, 8);
+    place(t, p);
+    expect(t.sim.pendingCount(), 'the voxel and its 6 neighbours').toBe(7);
+    for (const k of t.sim.ticksOf(C[0], C[1])) expect(k.dueOffset).toBe(5);
+    t.clock.advance(1000);
+    expect(valueAt(store, ...p), 'no tick before the first simResume').toBe(SOURCE);
+    t.send(resume);
+    t.clock.advance(249);
+    expect(valueAt(store, ...p)).toBe(SOURCE);
+    t.clock.advance(1);
+    expect(valueAt(store, ...p), 'the source recedes at its tick, 5 ticks after the resume').toBe(val(AIR));
+    t.handler.stop();
   });
 
   test('a tick empties column C\'s entries, then an edit refills C: hasEntries(C) true after both messages are handled (§5.1, Spec correction 11)', async () => {

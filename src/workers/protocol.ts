@@ -768,8 +768,11 @@ export type { Edit, EditRefusal } from '../sim/edits';
 export interface EditsMsg { readonly type: 'edits'; readonly id: number; readonly edits: readonly Edit[] }
 /**
  * A batch's packed form (SP5c spec §10.4, D28's lever 1): edit k at `xyz[3k]`, `xyz[3k + 1]`, `xyz[3k + 2]` (x, y, z),
- * `value[k]`, `expect[k]` and `revert[k]` (1 for a `revert`, 0 for a `set`), four typed arrays the client transfers, so a
- * bulk batch's post clones no object per edit. The guard checks every element as it checks an `Edit`.
+ * `value[k]`, `expect[k]` and `revert[k]`, four typed arrays the client transfers, so a bulk batch's post clones no
+ * object per edit. `revert[k]` is the edit's flags byte (SP7c spec §6.1, D12): bit 0 a `revert` (else a `set`), bit 1
+ * (`PACKED_STILL`) `still`; a packed batch carries no other per-edit field, so a `looseFluid` click is never packed
+ * (clicks are 1-2 edits, below `PACKED_MIN_EDITS`). The guard checks every element as it checks an `Edit`, the flags
+ * byte at most 3.
  */
 export interface PackedEdits {
   readonly xyz: Int32Array;
@@ -785,7 +788,13 @@ export interface PackedEditsMsg { readonly type: 'edits'; readonly id: number; r
  */
 export const PACKED_MIN_EDITS = 3;
 
-/** `edits` in their packed form, in fresh arrays (transferable). */
+/** Bit 1 of a packed edit's flags byte (`PackedEdits.revert`): the edit is `still` (SP7c spec §6.1, D12). */
+export const PACKED_STILL = 2;
+
+/**
+ * `edits` in their packed form, in fresh arrays (transferable); a `looseFluid` edit throws (`RangeError`: the form has
+ * no bit for it, and clicks are never bulk).
+ */
 export function packEdits(edits: readonly Edit[]): PackedEdits {
   const n = edits.length;
   const xyz = new Int32Array(3 * n);
@@ -799,7 +808,8 @@ export function packEdits(edits: readonly Edit[]): PackedEdits {
     xyz[3 * k + 2] = e.z;
     value[k] = e.value;
     expect[k] = e.expect;
-    revert[k] = e.op === 'revert' ? 1 : 0;
+    if (e.looseFluid === true) throw new RangeError(`packEdits: edit ${k} is looseFluid (a click is never packed)`);
+    revert[k] = (e.op === 'revert' ? 1 : 0) | (e.still === true ? PACKED_STILL : 0);
   }
   return { xyz, value, expect, revert };
 }
@@ -809,7 +819,9 @@ export function unpackEdits(p: PackedEdits): Edit[] {
   const n = p.value.length;
   const out = new Array<Edit>(n);
   for (let k = 0; k < n; k++) {
-    out[k] = { x: p.xyz[3 * k]!, y: p.xyz[3 * k + 1]!, z: p.xyz[3 * k + 2]!, op: p.revert[k] === 1 ? 'revert' : 'set', value: p.value[k]!, expect: p.expect[k]! };
+    const f = p.revert[k]!;
+    const e: Edit = { x: p.xyz[3 * k]!, y: p.xyz[3 * k + 1]!, z: p.xyz[3 * k + 2]!, op: (f & 1) === 1 ? 'revert' : 'set', value: p.value[k]!, expect: p.expect[k]! };
+    out[k] = (f & PACKED_STILL) !== 0 ? { ...e, still: true } : e;
   }
   return out;
 }
@@ -970,14 +982,21 @@ const isU32 = (v: unknown): v is number => isInt(v) && v >= 0 && v <= 0xFFFFFFFF
  * unreadable (SP5b PER-1).
  */
 const isVoxelValue = (v: unknown): v is number => isU32(v) && v >>> 8 < REGISTRY.stateCount && fluidFlagOk(v & 0xFF);
-/** One edit of a batch: integer coordinates inside the world, a known op, value and expect u32 with a registry state. */
+/** Absent or a boolean: an edit's SP7c flags (`looseFluid`, `still`). */
+const optBool = (v: unknown): boolean => v === undefined || typeof v === 'boolean';
+/**
+ * One edit of a batch: integer coordinates inside the world, a known op, value and expect u32 with a registry state,
+ * `looseFluid` and `still` absent or booleans (SP7c spec §6.1-§6.3).
+ */
 const editOk = (e: unknown): boolean =>
   isObj(e) && isInt(e['x']) && isInt(e['z']) && pointInWindow(e['x'], e['z']) && isInt(e['y']) && e['y'] >= -64 && e['y'] <= 319
-  && (e['op'] === 'set' || e['op'] === 'revert') && isVoxelValue(e['value']) && isVoxelValue(e['expect']);
+  && (e['op'] === 'set' || e['op'] === 'revert') && isVoxelValue(e['value']) && isVoxelValue(e['expect'])
+  && optBool(e['looseFluid']) && optBool(e['still']);
 
 /**
  * A packed batch (D28's lever 1): the four typed arrays, at most `MAX_STEP_EDITS` edits, `xyz` three per edit, and every
- * element as `editOk` checks an edit (x and z in the window, y −64 … 319, `revert` 0 or 1, value and expect voxel values).
+ * element as `editOk` checks an edit (x and z in the window, y −64 … 319, the flags byte `revert` 0 … 3, value and
+ * expect voxel values).
  */
 const packedOk = (p: unknown): boolean => {
   if (!isObj(p)) return false;
@@ -987,7 +1006,7 @@ const packedOk = (p: unknown): boolean => {
   if (n > MAX_STEP_EDITS || xyz.length !== 3 * n || expect.length !== n || revert.length !== n) return false;
   for (let k = 0; k < n; k++) {
     const y = xyz[3 * k + 1]!;
-    if (!pointInWindow(xyz[3 * k]!, xyz[3 * k + 2]!) || y < -64 || y > 319 || revert[k]! > 1 || !isVoxelValue(value[k]) || !isVoxelValue(expect[k])) return false;
+    if (!pointInWindow(xyz[3 * k]!, xyz[3 * k + 2]!) || y < -64 || y > 319 || revert[k]! > (1 | PACKED_STILL) || !isVoxelValue(value[k]) || !isVoxelValue(expect[k])) return false;
   }
   return true;
 };

@@ -1501,7 +1501,7 @@ describe('master spec amendments (SP5a §9)', () => {
     expect(reclamation).not.toMatch(/\bSP5's/);
     const at412 = text.indexOf('### 4.12 ');
     const s412 = text.slice(at412, text.indexOf('### 4.13 ', at412));
-    expect(s412).toContain('schedules fluid ticks for the 6 neighbours (SP7c)');
+    expect(s412).toContain('schedules fluid ticks for each edited voxel and its 6 neighbours (SP7c; paste, cut and move schedule none until SP7e)');
     expect(s412).toContain('RMB on a door, trapdoor or fence gate toggles `open` (both door halves) instead of placing (SP8a)');
     expect(s412).toContain('(two entries for doors and double plants, applied atomically; SP8a)');
   });
@@ -3799,7 +3799,7 @@ describe('master spec amendments (SP7a §16)', () => {
   test('§4.11 and §4.12 name SP7b, SP7c since the SP7b split; the bench route\'s flood is SP7c\'s (SP7a spec §16 item 13)', () => {
     const at = text.indexOf('### 4.11 ');
     const s411to412 = text.slice(at, text.indexOf('### 4.13 ', at));
-    expect(s411to412).toContain('schedules fluid ticks for the 6 neighbours (SP7c)');
+    expect(s411to412).toContain('schedules fluid ticks for each edited voxel and its 6 neighbours (SP7c; paste, cut and move schedule none until SP7e)');
     expect(s411to412, 'a bare SP7 in §4.11 or §4.12').not.toMatch(/\bSP7\b/);
     const bench = text.split('\n').find((l) => l.startsWith('**Bench route `?bench=<preset>`'));
     // Worded to survive SP7b's LR clause (rulings P5).
@@ -4595,7 +4595,7 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(text.split('\n')).toContain('### 4.11 Runtime fluids (SP7c\'s sim worker; edit-triggered only; D18)');
     const at = text.indexOf('### 4.12 ');
     const s412 = text.slice(at, text.indexOf('### 4.13 ', at));
-    expect(s412).toContain('schedules fluid ticks for the 6 neighbours (SP7c)');
+    expect(s412).toContain('schedules fluid ticks for each edited voxel and its 6 neighbours (SP7c; paste, cut and move schedule none until SP7e)');
     expect(s412).not.toContain('(SP7b)');
   });
 
@@ -5271,6 +5271,14 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(M2013_CLAUSES).toHaveLength(13);
     expect(M2014_CLAUSES).toHaveLength(20);
     for (const [t, w] of [...M2013_CLAUSES, ...M2014_CLAUSES]) expect(['c', 'e', 'ce'], t.slice(0, 60)).toContain(w);
+  });
+
+  test('§4.12 step 2 schedules the 6 neighbours and validates clicks on the block state (SP7c spec §16 item 10)', () => {
+    const at = text.indexOf('### 4.12 ');
+    const s412 = text.slice(at, text.indexOf('### 4.13 ', at)).split('\n');
+    expect(s412).toContain('2. The sim worker, immediately and not on a tick: validates, writes block and fluid, bumps `blockVersion`, updates heightmaps, relights incrementally, records the diff and schedules fluid ticks for each edited voxel and its 6 neighbours (SP7c; paste, cut and move schedule none until SP7e), clicks validated on the block state (`looseFluid`, SP7c).');
+    expect(s412).toContain('3. It posts `{dirty: secKeys}`, and the sim posts `ticked` for its own changes (SP7c).');
+    expect(s412.join('\n'), 'the SP7b wording of step 2').not.toContain('schedules fluid ticks for the 6 neighbours (SP7c), and records the diff');
   });
 
   test('F1-F3 parked at \'SP7e\' (SP7c spec §15.1, approval III)', () => {

@@ -1254,8 +1254,8 @@ MeshPhysicalMaterial transmission and Reflector are never used.
 
 **Pipeline:**
 1. The main thread posts `{edits:[…]}` to the sim worker (two entries for doors and double plants, applied atomically; SP8a).
-2. The sim worker, immediately and not on a tick: validates, writes block and fluid, bumps `blockVersion`, updates heightmaps, relights incrementally, schedules fluid ticks for the 6 neighbours (SP7c), and records the diff.
-3. It posts `{dirty: secKeys}`.
+2. The sim worker, immediately and not on a tick: validates, writes block and fluid, bumps `blockVersion`, updates heightmaps, relights incrementally, records the diff and schedules fluid ticks for each edited voxel and its 6 neighbours (SP7c; paste, cut and move schedule none until SP7e), clicks validated on the block state (`looseFluid`, SP7c).
+3. It posts `{dirty: secKeys}`, and the sim posts `ticked` for its own changes (SP7c).
 4. The coordinator queues priority −1000 mesh jobs with a new `meshSeq`.
 5. Upload happens next frame.
 

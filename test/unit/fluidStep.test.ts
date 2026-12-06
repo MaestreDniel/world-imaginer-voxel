@@ -3,7 +3,7 @@ import { CAVE_KIND } from '../../src/core/constants';
 import { springOutlet } from '../../src/gen/fluids/reveal';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
-import { createStepper, finiteCode, voxelClass, type ClassOf } from '../../src/sim/fluidSim';
+import { createStepper, finiteCode, voxelClass, type ClassOf, type Stepper } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -164,6 +164,26 @@ describe('the stepper: permanent flows derive, recede and return (SP7c §3.3, §
       const before = k === 8 ? (AIR << 8) | water(1) : AIR << 8;
       expect(atRound(r.log, k).filter((e) => e.x === 1 && e.z === 0), `round ${k}`).toEqual([{ tick: 5 * k, x: 1, y: 9 - k, z: 0, before, after: (AIR << 8) | FALLING }]);
     }
+    expect(expectGenerated(w)).toBeGreaterThan(40);
+  });
+
+  test('a stone placed into a spring voxel (`looseFluid`), then broken: the break writes the generated `WATER_SOURCE`, its entry is removed (`next` = `NO_ENTRY`), and after 60 rounds every voxel of the spring\'s fall equals its generated value with no fluid entry left (`returnMismatch` 0)', () => {
+    // Review Focus 1 (SP7c Task 29, Spec correction 1): the edits through `SimWorld.edit` (the sim's rules), the spring
+    // (0, 11, 0) permanent (`permanentSource` true there, as the handler answers by the classifier).
+    const w = cliffSpring();
+    const spring = { permanentSource: (x: number, y: number, z: number): boolean => x === 0 && y === 11 && z === 0 };
+    const click = (value: number, expectV: number) => ({ x: 0, y: 11, z: 0, op: 'set', value, expect: expectV, looseFluid: true }) as const;
+    expect(w.edit(click(STONE << 8, (AIR << 8) | WATER_SOURCE), spring)).toBe(true);
+    expect(w.value(0, 11, 0)).toBe(STONE << 8);
+    const s = stepperOf(w);
+    expect(runRounds(w, s, [[0, 11, 0]], 100).atRest).toBe(true);
+    for (let y = 1; y <= 10; y++) expect(fluidAt(w, 1, y, 0), `the fall receded at y ${y}`).toBe(NO_FLUID);
+    // The break: the generated source, no entry.
+    expect(w.edit(click(AIR << 8, STONE << 8), spring)).toBe(true);
+    expect([w.value(0, 11, 0), w.entry(0, 11, 0)]).toEqual([(AIR << 8) | WATER_SOURCE, NO_ENTRY]);
+    const r = runRounds(w, s, [[0, 11, 0]], 60);
+    expect(r.atRest, `at rest within 60 rounds (${r.rounds})`).toBe(true);
+    // `returnMismatch` 0: every band voxel its generated value, no entry.
     expect(expectGenerated(w)).toBeGreaterThan(40);
   });
 
@@ -1148,6 +1168,70 @@ describe('the drain map\'s reach: lakes drain down to the gap (SP7c §3.4, §3.8
     expect(residue, 'drainResidue: at most 1/8 per voxel on the gap\'s layer').toBeLessThanOrEqual(1);
     for (let z = 18; z <= 29; z++) for (let x = 18; x <= 29; x++) expect(w.value(x, 30, z), `y 30 at ${x},${z}`).toBe(w.generated(x, 30, z));
     expect(layerEighths(w, 31, 42, 26, 18, 29), 'the valley got the water').toBeGreaterThan(0);
+  });
+
+  test('a lake draining through a 1-voxel gap; stone placed with `looseFluid` into the gap voxel holding 2/8 (the click saw 3/8): accepted, `prev` is the actual 2/8 value, the voxel\'s fluid cleared; the lake has no opening left, and 200 rounds later no voxel of the lake changes; `volumeDrift` counts the 2 eighths as an edit', () => {
+    // Review Focus 2 (SP7c Task 29, D8): `lakeRimWorld`'s rim broken at its top layer only, (30, 32, 24), through
+    // `SimWorld.edit`; the stone goes in between two rounds, mid-drain (at round 100's start), from a click that saw
+    // 3/8, and the gap and its 6 neighbours are pending for the next round (§6.1). Review Focus 2 names 5/8, which this
+    // gap never holds between two rounds: it holds 2/8 at every round's start from the second on while the lake drains
+    // (the share hands the gap about half its feeder's lead and the gap hands half on, §3.4 step 2).
+    const w = lakeRimWorld();
+    const total = w.finiteEighths();
+    expect(total).toBe(3456);
+    const gap = { x: 30, y: 32, z: 24 };
+    expect(w.edit({ ...gap, op: 'set', value: AIR << 8, expect: STONE << 8, looseFluid: true })).toBe(true);
+    const inner = drainStepperOf(w);
+    let round = 0;
+    let editRound = -1;
+    let actual = -1;
+    let afterEdit = -1;
+    let schedule: ((x: number, y: number, z: number) => void) | null = null;
+    /** The eighths in the lake's footprint (x, z 18 … 29, y 30 … 32). */
+    const lakeEighths = (): number => {
+      let n = 0;
+      for (let y = 30; y <= 32; y++) for (let z = 18; z <= 29; z++) for (let x = 18; x <= 29; x++) n += eighthsAt(w, x, y, z);
+      return n;
+    };
+    let drainedBefore = -1;
+    const s = {
+      beginTick(start: Parameters<typeof inner.beginTick>[0]): void {
+        round++;
+        if (editRound < 0 && schedule !== null && round === 100) {
+          actual = w.value(gap.x, gap.y, gap.z);
+          const before = w.finiteEighths();
+          drainedBefore = lakeEighths();
+          const click = { ...gap, op: 'set', value: STONE << 8, expect: (AIR << 8) | water(5) | FLUID_FINITE, looseFluid: true } as const;
+          expect(w.edit(click), 'accepted on the block state').toBe(true);
+          expect(w.value(gap.x, gap.y, gap.z), 'the fluid cleared').toBe(STONE << 8);
+          afterEdit = w.finiteEighths();
+          expect(before - afterEdit, '`volumeDrift` counts the 2 eighths as an edit').toBe(2);
+          for (const [dx, dy, dz] of [[0, 0, 0], [-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]] as const) schedule(gap.x + dx, gap.y + dy, gap.z + dz);
+          editRound = round;
+          // The round's start view after the edit (the edit lands between two rounds).
+          start = w.snapshot();
+        }
+        inner.beginTick(start);
+      },
+      step(x: number, y: number, z: number, sch: (x: number, y: number, z: number) => void): boolean {
+        schedule = sch;
+        return inner.step(x, y, z, sch);
+      },
+    } as unknown as Stepper;
+    const r = runRounds(w, s, [[gap.x, gap.y, gap.z]], 4000);
+    expect(editRound, 'the edit landed mid-drain').toBe(100);
+    expect([volumeOf(actual & 0xFF), fluidFinite(actual & 0xFF)], '`prev`: the actual 2/8 value').toEqual([2, true]);
+    expect(r.atRest, `at rest within 4,000 rounds (${r.rounds})`).toBe(true);
+    // The lake (x 18 … 30, z 18 … 29, y 30 … 32, the gap included) has no opening left: no write there 200 rounds on.
+    const inLake = (e: TickLogEntry): boolean => e.x >= 18 && e.x <= 30 && e.z >= 18 && e.z <= 29 && e.y >= 30 && e.y <= 32;
+    const late = r.log.filter((e) => inLake(e) && e.tick > 5 * (editRound + 200));
+    expect(late, 'no voxel of the lake changes 200 rounds after the edit').toEqual([]);
+    expect(w.value(gap.x, gap.y, gap.z)).toBe(STONE << 8);
+    expect(w.finiteEighths() + inner.absorbed, 'volume conserved after the edit').toBe(afterEdit);
+    expect(afterEdit).toBe(total - 2);
+    expect(drainedBefore, 'the lake was draining when the gap closed').toBeLessThan(total - 100);
+    expect(lakeEighths(), 'and kept the rest').toBe(drainedBefore);
+    expectNoBit6(r.log);
   });
 
   test('a wider lake keeps a 1/8-per-block tilt beyond the 3 × 3', () => {
