@@ -32,7 +32,7 @@ import { NIBBLE_REGION, nibbleRegion } from '../harness/caveNibbles';
 import { interiorOf, measureCaveRegion, settleRegion, type CaveRegionResult, type SettleOrigins } from '../harness/caveRegionWorker';
 import {
   BIOME_REGION, BIOME_SCAN_MIN_POINTS, BIOME_SCAN_SKIPPED, BIOME_TILE_ALL, biomeClimateHolds, biomeRegionClimate, biomeTiles, caveGroupOf,
-  caveSites, findBiomeRegion, firstBiomeTile, measureCaveRegions, tileBiomeMask,
+  caveSites, findBiomeRegion, firstBiomeTile, measureCaveRegions, tileBiomeMask, type Site,
 } from '../harness/caveSites';
 import {
   caveZoneGrid, caveZoneParts, clarkEvans, zoneAperiodicity, ZONE_CELLS, ZONE_DEPTHS, ZONE_LAGS, ZONE_ORIGIN, ZONE_STEP, zoneLagRatios,
@@ -1513,7 +1513,16 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
   const SITES = caveSites('fast', 'default');
   /** C7.switchWall's stride on fast (`caves.metric.ts`' SWITCH_STRIDE). */
   const STRIDE = 2;
-  const OPTS = { stride: STRIDE, regionWorkerDir: 'cavesMetricRegionWorker', workerDir: 'cavesMetricMeasureWorker' };
+  /**
+   * SP7c Task 29b (rulings R21): the permanence pass on the first region only, in process and in the workers: the
+   * cheaper of the two (about 1.1 s against 2.7 s), whose interior holds water of two classes (tagged and finite flow);
+   * the second region runs without it (`permanence` null).
+   */
+  const PERMANENCE_SITE = 0;
+  const OPTS = {
+    stride: STRIDE, regionWorkerDir: 'cavesMetricRegionWorker', workerDir: 'cavesMetricMeasureWorker',
+    permanence: (s: Site) => s.label === SITES[PERMANENCE_SITE]!.label,
+  };
   const inProcess: CaveRegionResult[] = [];
   let one: CaveRegionResult[] = [];
   let four: CaveRegionResult[] = [];
@@ -1533,7 +1542,7 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
         seed: s.seed, params, cx0: s.cx0, cz0: s.cz0, w: s.size, h: s.size, upTo: 'T', order: 'spiral', threads: 4,
         cache: true, workerDir: OPTS.regionWorkerDir, debugTags: true,
       });
-      inProcess.push(measureCaveRegion(view, s, params, STRIDE));
+      inProcess.push(measureCaveRegion(view, s, params, STRIDE, { permanence: k === PERMANENCE_SITE }));
       if (k === 0) {
         const springs = regionSpringList(view, params);
         springsOfRegion(view, seedFromInput(s.seed), params, springs);
@@ -1591,10 +1600,29 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
         expect(got.f4, `${s.label}, ${n} worker(s)`).toEqual(ref.f4);
         // SP7c Task 23: the permanence counts (the runtime classes against the reference).
         expect(got.permanence, `${s.label}, ${n} worker(s)`).toEqual(ref.permanence);
+        if (k !== PERMANENCE_SITE) expect(got.permanence, `${s.label}, ${n} worker(s)`).toBeNull();
         expect(got.rssPeakMB, `${s.label}, ${n} worker(s)`).toBeGreaterThan(0);
         // The timings differ by run; their fields do not.
         expect(Object.keys(got.ms)).toEqual(Object.keys(ref.ms));
         for (const v of Object.values(got.ms)) expect(Number.isFinite(v) && v >= 0).toBe(true);
+      }
+    }
+  });
+
+  test('SP7c Task 29b: the permanence pass runs where asked; without it permanence is null and its ms 0', () => {
+    for (const [k, s] of SITES.entries()) {
+      for (const [n, got] of [[0, inProcess[k]!], [1, one[k]!], [4, four[k]!]] as const) {
+        const at = `${s.label}, ${n === 0 ? 'in process' : `${n} worker(s)`}`;
+        if (k !== PERMANENCE_SITE) {
+          expect(got.permanence, at).toBeNull();
+          expect(got.ms.permanence, at).toBe(0);
+          continue;
+        }
+        // Not vacuous: the measured region's interior holds classified water in at least two classes.
+        const p = got.permanence!;
+        expect(p, at).not.toBeNull();
+        const classes = [p.spring, p.sea, p.river, p.tagged, p.flowPermanent, p.flowFinite].filter(([c]) => c > 0);
+        expect(classes.length, at).toBeGreaterThanOrEqual(2);
       }
     }
   });

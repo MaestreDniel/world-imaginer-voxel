@@ -96,6 +96,11 @@ const Y0 = -64;
 const bitAt = (a: Uint8Array, k: number): boolean => (a[k >> 3]! & (1 << (k & 7))) !== 0;
 const setBit = (a: Uint8Array, k: number): void => { a[k >> 3]! |= 1 << (k & 7); };
 
+/** The six neighbour steps of the searches, in their order: +x, −x, +z, −z, +y, −y. */
+const STEP_X = [1, -1, 0, 0, 0, 0] as const;
+const STEP_Y = [0, 0, 0, 0, 1, -1] as const;
+const STEP_Z = [0, 0, 1, -1, 0, 0] as const;
+
 /** The corner (lattice index) the aquifer filled column voxel (lx, lz) from: the nearest quart corner, ties low. */
 const cornerOf = (lx: number, lz: number): number => latticeIndex((lx + 1) >> 2, (lz + 1) >> 2);
 
@@ -201,6 +206,40 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
     }
   }
 
+  // The global flood: each tagged body over the whole region, joined when it touches open water. It runs before the
+  // window searches and marks the voxels it has seen in `taggedPerm`, cleared after it (the searches fill it), so it
+  // needs no bitset of its own.
+  const seen = taggedPerm;
+  const body = new Int32Array(Math.max(1, taggedCount));
+  for (let k0 = 0; k0 < n; k0++) {
+    if (!bitAt(tagged, k0) || bitAt(seen, k0)) continue;
+    setBit(seen, k0);
+    let tail = 0;
+    body[tail++] = k0;
+    let isJoined = false;
+    for (let head = 0; head < tail; head++) {
+      const k = body[head]!;
+      const x = k % W;
+      const z = Math.floor(k / W) % D;
+      const y = Math.floor(k / layer);
+      for (let d = 0; d < 6; d++) {
+        const nx = x + STEP_X[d]!, ny = y + STEP_Y[d]!, nz = z + STEP_Z[d]!;
+        if (nx < 0 || nx >= W || nz < 0 || nz >= D || ny < 0 || ny >= HEIGHT) continue;
+        const nk = (ny * D + nz) * W + nx;
+        if (bitAt(tagged, nk)) {
+          if (!bitAt(seen, nk)) {
+            setBit(seen, nk);
+            body[tail++] = nk;
+          }
+        } else if (bitAt(open, nk)) {
+          isJoined = true;
+        }
+      }
+    }
+    if (isJoined) for (let h = 0; h < tail; h++) setBit(joined, body[h]!);
+  }
+  seen.fill(0);
+
   // The window search of every column holding tagged water (counted on the interior's columns).
   const visited = new Uint8Array(48 * 48 * HEIGHT);
   const queue = new Int32Array(48 * 48 * HEIGHT);
@@ -235,8 +274,9 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
               const z = Math.floor(k / W) % D;
               const y = Math.floor(k / layer);
               if (x === bx - 16 || x === bx + 31 || z === bz - 16 || z === bz + 31) atBound = true;
-              const step = (nx: number, ny: number, nz: number): void => {
-                if (nx < wx0 || nx >= wx1 || nz < wz0 || nz >= wz1 || ny < 0 || ny >= HEIGHT) return;
+              for (let d = 0; d < 6; d++) {
+                const nx = x + STEP_X[d]!, ny = y + STEP_Y[d]!, nz = z + STEP_Z[d]!;
+                if (nx < wx0 || nx >= wx1 || nz < wz0 || nz >= wz1 || ny < 0 || ny >= HEIGHT) continue;
                 const nk = (ny * D + nz) * W + nx;
                 if (bitAt(tagged, nk)) {
                   const v = vi(nx, ny, nz);
@@ -247,13 +287,7 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
                 } else if (bitAt(open, nk)) {
                   isJoined = true;
                 }
-              };
-              step(x + 1, y, z);
-              step(x - 1, y, z);
-              step(x, y, z + 1);
-              step(x, y, z - 1);
-              step(x, y + 1, z);
-              step(x, y - 1, z);
+              }
             }
             if (isJoined) {
               for (let h = 0; h < tail; h++) {
@@ -274,41 +308,6 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
         }
       }
     }
-  }
-
-  // The global flood: each tagged body over the whole region, joined when it touches open water.
-  const seen = new Uint8Array(bytes);
-  const body = new Int32Array(Math.max(1, taggedCount));
-  for (let k0 = 0; k0 < n; k0++) {
-    if (!bitAt(tagged, k0) || bitAt(seen, k0)) continue;
-    setBit(seen, k0);
-    let tail = 0;
-    body[tail++] = k0;
-    let isJoined = false;
-    for (let head = 0; head < tail; head++) {
-      const k = body[head]!;
-      const x = k % W;
-      const z = Math.floor(k / W) % D;
-      const y = Math.floor(k / layer);
-      const step = (ok: boolean, nk: number): void => {
-        if (!ok) return;
-        if (bitAt(tagged, nk)) {
-          if (!bitAt(seen, nk)) {
-            setBit(seen, nk);
-            body[tail++] = nk;
-          }
-        } else if (bitAt(open, nk)) {
-          isJoined = true;
-        }
-      };
-      step(x < W - 1, k + 1);
-      step(x > 0, k - 1);
-      step(z < D - 1, k + W);
-      step(z > 0, k - W);
-      step(y < HEIGHT - 1, k + layer);
-      step(y > 0, k - layer);
-    }
-    if (isJoined) for (let h = 0; h < tail; h++) setBit(joined, body[h]!);
   }
 
   const group = (k: number): number => {

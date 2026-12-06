@@ -321,6 +321,11 @@ export interface CaveRegionsOptions {
   readonly workers?: number;
   /** `genRegion`'s cache directory (default `test/.cache/regions/`). */
   readonly cacheDir?: string;
+  /**
+   * Whether a region runs the permanence pass (`measureCaveRegion`'s `permanence`; default every region, as the metric
+   * needs; SP7c Task 29b: the unit test runs it on one region).
+   */
+  readonly permanence?: (site: Site) => boolean;
 }
 
 const caveWorkerScripts = new Map<string, Promise<string>>();
@@ -367,7 +372,10 @@ export async function measureCaveRegions(sites: readonly Site[], o: CaveRegionsO
         const site = sites[k]!;
         const params = resolveProfile(site.profile);
         const { view } = await generate(site, params);
-        const msg: CaveRegionMsg = { type: 'region', handles: view.store.handles(), site, params, stride: o.stride };
+        const msg: CaveRegionMsg = {
+          type: 'region', handles: view.store.handles(), site, params, stride: o.stride,
+          ...(o.permanence === undefined ? {} : { permanence: o.permanence(site) }),
+        };
         const reply = await ask<CaveRegionReply>(w, msg);
         if (reply.type !== 'measured') throw new Error(`cave region worker, ${site.label}: ${reply.type === 'error' ? reply.message : String((reply as { type: unknown }).type)}`);
         if (reply.label !== site.label) throw new Error(`cave region worker: asked ${site.label}, answered ${reply.label}`);
