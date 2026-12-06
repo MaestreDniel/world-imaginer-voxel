@@ -193,7 +193,7 @@ Each decision names its source: "the user's" with the item above; or **controlle
   - `view`/`viewed`: the camera column, the sim distance and a sequence number;
   - `simPause`/`simResume` around a terrain Apply, `simResume` carrying the seed text and the new params; the page also posts `simResume` once right after `attach` on every route with a sim, since the sim has no seed or params at open (`load` carries the genKey only), and no tick runs before the first (Spec correction 3);
   - an unsolicited `ticked` from the sim, at most every 100 ms, carrying the dirty columns, `entryAdded`/`entryRemoved` and the sim's figures. A pending `ticked` is always posted before any reply, so the page applies entry changes in the order the sim made them;
-  - `simClient` gains a path for `ticked` (it is fatal today, `src/engine/simClient.ts:157`).
+  - `simClient` gains a path for `ticked`, its own branch calling an `onTicked` callback (before SP7c any message answering no pending request was fatal).
 - **D24 A residency hold, separate from the edit pin** (§5.2; controller's call). The page holds the 3 × 3 of every column in the sim disc with a new `simHolds` count. `freeable` also needs it at 0, but a hold never drops a MESH result. *Reason:* `simPins` ≠ 0 drops every MESH result as an "edit drop" (`src/engine/coordinator.ts:1322`), so pinning the whole disc with it would stop meshing there.
 - **D25 Sim remeshes: whole columns, throttled** (§5.3; controller's call).
   - A sim-dirty column is remeshed at most once per 100 ms, from a sim ring served after the edit ring, with a cap on sim meshes in flight. That throttle meets "≤ 10 Hz per section" (M:1234), since a column remesh covers its sections.
@@ -473,15 +473,15 @@ An exception in a tick is a sim failure, as any handler error is today: the work
   - `dirty`, a Float64Array of colKeys;
   - `entryAdded` and `entryRemoved`, as `edited` carries them (`src/workers/protocol.ts:875-879`);
   - the figures: ticks run, the tick p95 over the last 2 s, updates, deferred, parked.
-- **Order** (D23): the sim posts any pending `ticked` immediately before any reply (`edited`, `copied`, a diff), and the page applies `entryAdded`/`entryRemoved` in message order. Otherwise a `ticked` held for up to 100 ms could remove a column from the entry set after an `edited` reply had added it back, and D would then skip that column's overlay at its next load, the user's edit included. An integration case drives that sequence (a tick empties column C, an edit refills it) and asserts C stays in the set.
-- **`simClient`** handles `ticked` before matching replies to requests. Today any message with no pending request is fatal (`src/engine/simClient.ts:156-157`); `ticked` gains its own branch and calls an `onTicked` callback. Parsers: `parseFromSim` and `parseToSim` (protocol.ts:1023, :1080) gain the new types, each with a unit test.
+- **Order** (D23): the sim posts any pending `ticked` immediately before any reply (`edited`, `copied`, a diff), and the page applies `entryAdded`/`entryRemoved` in message order. Otherwise a `ticked` held for up to 100 ms could remove a column from the entry set after an `edited` reply had added it back, and D would then skip that column's overlay at its next load, the user's edit included. An in-process case on the real handler and client (§12.5) drives that sequence (a tick empties column C, an edit refills it) and asserts C stays in the set (Spec correction 11).
+- **`simClient`** handles `ticked` before matching replies to requests. Before SP7c any message with no pending request was fatal; `ticked` gains its own branch and calls an `onTicked` callback. Parsers: `parseFromSim` and `parseToSim` (protocol.ts:1023, :1080) gain the new types, each with a unit test.
 
 ### 5.2 Columns the sim may touch (D24)
 
 `applyEdits` throws when a 3 × 3 column's final data is missing (`src/sim/edits.ts:185-186`). Today safety rests on the page's `simPin` of an edit's 3 × 3 until its reply (`coordinator.ts:120-122`, :1003). Ticks have no reply. So:
 - The coordinator gains a second count, **`simHolds`**. `freeable` also needs it at 0. Unlike `simPins`, a hold never makes a MESH an edit drop (`coordinator.ts:1322`).
 - The page holds the 3 × 3 of every column in the sim disc, taking new holds before `view` and releasing old ones after `viewed`.
-- With the sim distance ≤ RD, every disc column is in the MESH set and its 3 × 3 in the L set (SP7b §8, S7b:516-523), so the holds never keep a column the coordinator would otherwise free in view. They matter when RD drops, on a teleport and during an Apply (§8.3). This is SP7c's check of §4.8's "a tick's 3 × 3 stays Published at the RD ring" (M:1175), asserted by an integration case at RD 2 and RD 16.
+- With the sim distance ≤ RD, every disc column is in the MESH set and its 3 × 3 in the L set (SP7b §8, S7b:516-523), so the holds never keep a column the coordinator would otherwise free in view. They matter when RD drops, on a teleport and during an Apply (§8.3). This is SP7c's check of §4.8's "a tick's 3 × 3 stays Published at the RD ring" (M:1175), asserted by an in-process case on the real handler and client (§12.5) at RD 2 and RD 16.
 - **The classifier and the drain map read farther than the holds:** a tick popping a voxel of P can need the retained protos of P's 7 × 7 (§2.3) and the current world of P's 5 × 5 (§3.4). The holds stay on the disc's 3 × 3; a column whose tick lacks one of them parks (§7) and resumes when it is back.
 - `SIM_MIN` 2 (`renderDistance.ts:12`) is re-checked for the sim: the disc of radius 2 holds the player's 3 × 3 and every click's reach (6 walking, 10 flying, both < 32). It is kept.
 
@@ -565,7 +565,7 @@ At load (`simHandler.ts:200`, which drops ticks today), a column whose header ge
 
 ### 8.2 Old saves and dry pockets (D10)
 
-A save from before SP7c has empty trailers and no bit 7, and its world record lacks `fluidSim` (D38). Loading it schedules nothing. At its open, before any edit, every water entry without bit 7, all user edits, gains bit 7, and so do the water values of its saved history (§6.5); the world record gains `fluidSim: 1`, written with the next flush. So a pasted or bucket source in an old save is finite water once touched (D10). A world opened with `fluidSim` is never migrated again, so a permanent entry the sim wrote (a sea flow into a cave) stays permanent across reloads. An integration case saves an SP7c world whose sea flow has settled (empty trailers), reloads it, and asserts the flow still recedes when cut. A pocket dug beside water before SP7c stays dry with still water around it until an edit touches it (`test/integration/caveSavedWorld.test.ts:23`, :469, whose "no sim until SP7c" comment becomes "dry until touched"). A new case breaks a block beside the pocket and asserts that the water flows in.
+A save from before SP7c has empty trailers and no bit 7, and its world record lacks `fluidSim` (D38). Loading it schedules nothing. At its open, before any edit, every water entry without bit 7, all user edits, gains bit 7, and so do the water values of its saved history (§6.5); the world record gains `fluidSim: 1`, written with the next flush. So a pasted or bucket source in an old save is finite water once touched (D10). A world opened with `fluidSim` is never migrated again, so a permanent entry the sim wrote (a sea flow into a cave) stays permanent across reloads. An in-process case on the real handler and client (§12.5) saves an SP7c world whose sea flow has settled (empty trailers), reloads it, and asserts the flow still recedes when cut. A pocket dug beside water before SP7c stays dry with still water around it until an edit touches it (`test/integration/caveSavedWorld.test.ts:23`, :469, whose "no sim until SP7c" comment becomes "dry until touched"). A new in-process case (§12.5) breaks a block beside the pocket and asserts that the water flows in.
 
 ### 8.3 A terrain Apply
 
@@ -582,7 +582,7 @@ A save from before SP7c has empty trailers and no bit 7, and its world record la
 
 ## 10. Failure modes and review focus
 
-- **Lost sim changes:** a column whose only entries came from ticks loses its overlay after a reload, or is never remeshed. This is covered by `ticked`'s entries and dirty lists (§5.1, §5.4) and an integration case: tick, unload, reload, compare.
+- **Lost sim changes:** a column whose only entries came from ticks loses its overlay after a reload, or is never remeshed. This is covered by `ticked`'s entries and dirty lists (§5.1, §5.4) and an in-process case on the real handler and client (§12.5): tick, unload, reload, compare.
 - **Freed columns mid-tick:** covered by the holds (§5.2) and the engine's `publishedAt` check (§4.5).
 - **Remeshes starving streaming or user edits:** the sim ring is served after the edit ring, with its in-flight cap. L15 and G1 measure it.
 - **Nondeterminism:** a time-based cutoff, a read order that leaks into permanent flows, a Map iteration order. These are covered by the count cap, start-of-tick reads, the sorted heap, DT1's `simDiffs` and F1's `tickLogDiffs`.
@@ -671,7 +671,7 @@ New unit test files go to the unit shard with the most measured room, never `res
 
 M:1511's list ("diamond of radius 7; fall; infinite source; drain; reactions; the settle distance cap") is amended: "permanent source; finite volume and thin layers; drain and recede" for SP7c, with reactions moved to SP7e (§16 item 13).
 
-**Integration:** `caveSavedWorld` (§8.2), the settled-world reload (§8.2), the entry-set order case (§5.1) and the reload case of §10 extend existing integration files, adding a few seconds to `check`. No live-worker sim test is added to `check` (5:11-5:26). The worker path is covered by the smoke (`node test/tools/uiSmoke.ts`, a new "sim" step: break, wait for `ticked`, read the HUD line) and by the production check.
+**Integration, in process** (Spec correction 11): the end-to-end cases §5.1, §5.2, §8.2 and §10 name (the entry-set order, the RD ring, the settled-world reload and "dry until touched", the reload) run on the real handler and client in process (`inProcessSimWorker`) on the fake clock, in `test/unit/simHandler.test.ts`; `test/integration/*` gains no sim case (`caveSavedWorld`'s comment alone changes, §8.2). No live-worker sim test is added to `check` (5:11-5:26), and `test/integration/*` runs in `check`. The worker path is covered by the smoke (`node test/tools/uiSmoke.ts`, a new "sim" step: break, wait for `ticked`, read the HUD line) and by the production check.
 
 ## 13. Review links and the user's check
 
@@ -717,7 +717,7 @@ At the end, in Firefox:
 | permanence parts (with the reference's window searches and global flood, Point 2 (b)) | the caves shards' region workers | +10-30 s |
 | unit tests (§12.5) | the unit shard with the most room, not assumed `heavy-a` | +15-40 s |
 | arch pins, invariance pins | `check` | a few seconds |
-| integration (§12.5) | `check` | +2-5 s (no live-worker test) |
+| in-process integration cases (§12.5) | the unit shard holding `simHandler.test.ts` | +2-5 s (no live-worker test) |
 | `sim.tick`, `sim.classify`, `persist.flush.flood`, L15 | the local bench and Chrome | 0 |
 | liveness | none: no new schema leaf (the sim's constants are not params; the Minecraft option is SP7e's) | 0 |
 
@@ -888,7 +888,7 @@ Each is cut whole, by the controller.
 | P1: `sim.tick` busy-tick p95 ≤ 4 ms; `persist.flush.flood` p99 ≤ 2 ms; every row within its gate and +30 % of the baselines; `sim.classify` recorded | `npm run bench` |
 | no stutter: L15's `floodP95` ≤ 16.7, `floodOver33` 0, `floodMainP95` ≤ 6, `floodTickP95` ≤ 4, `floodEditVisibleP95` ≤ 50 on the Iris Xe at Medium in Chrome; every other G1, G1.enter and G2 cell within its gate; Firefox recorded by the user | `g1.metric.ts`; `assets/sp7c/*.json` |
 | R5 unchanged (not re-read unless the surface code changed, §12.2); every other active part within its bounds | metrics; the lock |
-| old saves: `caveSavedWorld`'s pocket dry until touched, then flowing; an SP7b-era save opens unchanged and is migrated once (D38); a settled SP7c save reloads with its permanent flows still permanent | integration |
+| old saves: `caveSavedWorld`'s pocket dry until touched, then flowing; an SP7b-era save opens unchanged and is migrated once (D38); a settled SP7c save reloads with its permanent flows still permanent | in-process cases on the real handler and client (§12.5) |
 | the smoke's sim step green; build, tests and full metrics green with SP7c's rows active | `npm run build && npm test && npm run test:metrics:full`; `node test/tools/uiSmoke.ts` |
 | the master amendments pinned in 'master spec amendments (SP7c §16)'; every obligation of §20 placed | `npm test` (arch); §20 |
 | the drain-pace review answered (§13.2) | Exit evidence |

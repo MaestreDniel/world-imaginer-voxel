@@ -3,7 +3,9 @@
  * posts `edits` and `diff` requests with ids and matches their replies, keeps the entry set from each reply's
  * `entryAdded`/`entryRemoved` (SP5b D20), and on the sim's failure (an `error` event, an `error` reply of any code, or
  * a reply its guard refuses) sets `failed`, empties the entry set, calls `onFailure` once and synchronously, then
- * rejects every pending `edits` with `SimFailed` and resolves every pending and later `diff` with null.
+ * rejects every pending `edits` with `SimFailed` and resolves every pending and later `diff` with null. SP7c (§5.1,
+ * D23): the unsolicited `ticked` updates the entry set in message order and calls `onTicked`; `view` resolves on its
+ * `viewed` (or a later one), on the failure and on dispose; `simPause`/`simResume` post with no reply.
  */
 import { describe, expect, test } from 'vitest';
 import { colKey } from '../../src/core/coords';
@@ -520,5 +522,150 @@ describe('the sim client\'s `copy` (SP5c spec §3.3, D22)', () => {
     const c2 = sim2.copy(BOX, true);
     sim2.dispose();
     await expect(c2).rejects.toBeInstanceOf(SimFailed);
+  });
+});
+
+describe('the sim client\'s tick-loop paths (SP7c spec §5.1, §5.4, D23)', () => {
+  const tickedReply = (added: Array<[number, number]>, removed: Array<[number, number]> = []) => ({
+    type: 'ticked', dirty: keysOf([...added, ...removed]), entryAdded: keysOf(added), entryRemoved: keysOf(removed),
+    ticks: 5, tickP95Ms: 0.5, updates: 7, deferred: 0, parked: 0, tps: 20,
+  });
+  const noFailure = { onFailure: () => { throw new Error('no failure expected'); } };
+
+  test('a ticked with no pending request calls onTicked and is not fatal', async () => {
+    const w = fakeSim();
+    const got: unknown[] = [];
+    const sim = createSimClient(() => w, { ...noFailure, onTicked: (m) => got.push(m) });
+    const m = tickedReply([[0, -2]]);
+    w.reply(m);
+    expect(got).toEqual([m]);
+    expect([sim.failed, w.terminated]).toEqual([false, false]);
+    // With a request pending, a ticked answers nothing: the batch still waits for its own `edited`.
+    let settled = false;
+    const e = sim.edits([STONE_AT]).then((r) => { settled = true; return r; });
+    w.reply(tickedReply([], [[0, -2]]));
+    await flush();
+    expect([got.length, settled, sim.failed]).toEqual([2, false, false]);
+    w.reply(editedReply(lastId(w), []));
+    expect((await e).type).toBe('edited');
+    // Without `onTicked` a ticked is handled the same way, its entry changes applied.
+    const w2 = fakeSim();
+    const sim2 = createSimClient(() => w2, noFailure);
+    w2.reply(tickedReply([[5, 7]]));
+    expect([sim2.failed, sim2.hasEntries(5, 7)]).toEqual([false, true]);
+  });
+
+  test('ticked\'s entryAdded/entryRemoved update hasEntries', async () => {
+    const w = fakeSim();
+    const sim = createSimClient(() => w, noFailure);
+    expect(sim.hasAnyEntries()).toBe(false);
+    w.reply(tickedReply([[0, -2], [5, 7]]));
+    expect([sim.hasEntries(0, -2), sim.hasEntries(5, 7), sim.hasAnyEntries()]).toEqual([true, true, true]);
+    w.reply(tickedReply([[1, 1]], [[0, -2]]));
+    expect([sim.hasEntries(0, -2), sim.hasEntries(5, 7), sim.hasEntries(1, 1)]).toEqual([false, true, true]);
+    // Applied in message order with the replies' changes (§5.1): an `edited` adding C then a ticked removing it leaves
+    // C out; a ticked removing C then an `edited` adding it leaves C in.
+    const a = sim.edits([STONE_AT]);
+    w.reply(editedReply(lastId(w), [[3, 3]]));
+    await a;
+    w.reply(tickedReply([], [[3, 3]]));
+    expect(sim.hasEntries(3, 3)).toBe(false);
+    w.reply(tickedReply([], [[5, 7]]));
+    const b = sim.edits([STONE_AT]);
+    w.reply(editedReply(lastId(w), [[5, 7]]));
+    await b;
+    expect(sim.hasEntries(5, 7)).toBe(true);
+    w.reply(tickedReply([], [[1, 1], [5, 7]]));
+    expect(sim.hasAnyEntries()).toBe(false);
+  });
+
+  test('view resolves when its viewed seq arrives; an older seq does not resolve a newer view', async () => {
+    const w = fakeSim();
+    const sim = createSimClient(() => w, noFailure);
+    const done: number[] = [];
+    const view = (cx: number, cz: number, d: number, k: number) => sim.view(cx, cz, d).then(() => { done.push(k); });
+    const v0 = view(0, -2, 4, 0);
+    expect(w.posted.at(-1)).toEqual({ type: 'view', seq: 0, cx: 0, cz: -2, simDistance: 4 });
+    const v1 = view(40, -2, 2, 1);
+    expect(w.posted.at(-1)).toEqual({ type: 'view', seq: 1, cx: 40, cz: -2, simDistance: 2 });
+    w.reply({ type: 'viewed', seq: 0 });
+    await v0;
+    await flush();
+    expect(done).toEqual([0]);
+    w.reply({ type: 'viewed', seq: 1 });
+    await v1;
+    expect(done).toEqual([0, 1]);
+    // A viewed resolves every view at or below its seq; a late, older one resolves nothing and is not fatal.
+    const v2 = view(1, 1, 6, 2);
+    const v3 = view(2, 1, 6, 3);
+    const v4 = view(3, 1, 6, 4);
+    expect(w.posted.slice(-3).map((m) => m['seq'])).toEqual([2, 3, 4]);
+    w.reply({ type: 'viewed', seq: 3 });
+    await Promise.all([v2, v3]);
+    w.reply({ type: 'viewed', seq: 2 });
+    await flush();
+    expect(done).toEqual([0, 1, 2, 3]);
+    expect(sim.failed).toBe(false);
+    w.reply({ type: 'viewed', seq: 4 });
+    await v4;
+    expect(done).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  test('a viewed above every posted seq is the sim\'s failure', async () => {
+    let failures = 0;
+    const w = fakeSim();
+    const sim = createSimClient(() => w, { onFailure: () => { failures++; } });
+    w.reply({ type: 'viewed', seq: 0 });
+    expect([sim.failed, failures, w.terminated]).toEqual([true, 1, true]);
+    const w2 = fakeSim();
+    const sim2 = createSimClient(() => w2, { onFailure: () => { failures++; } });
+    const a = sim2.view(0, 0, 4);
+    const b = sim2.view(1, 0, 4);
+    w2.reply({ type: 'viewed', seq: 2 });
+    expect([sim2.failed, failures]).toEqual([true, 2]);
+    // The waiting views resolve (the page's failure path releases its holds itself).
+    await expect(Promise.all([a, b])).resolves.toEqual([undefined, undefined]);
+  });
+
+  test('simPause and simResume post their messages and nothing on a closed client', () => {
+    const w = fakeSim();
+    const sim = createSimClient(() => w, noFailure);
+    const params = { terrain: { seaLevel: 62 } };
+    sim.simResume('42', params);
+    expect(w.posted.at(-1)).toEqual({ type: 'simResume', seedText: '42', params });
+    sim.simPause();
+    expect(w.posted.at(-1)).toEqual({ type: 'simPause' });
+    // Neither has a reply: nothing waits, and the client stays healthy.
+    expect([w.posted.length, sim.failed]).toEqual([2, false]);
+    sim.dispose();
+    sim.simPause();
+    sim.simResume('42', params);
+    expect(w.posted.length).toBe(2);
+    const w2 = fakeSim();
+    const sim2 = createSimClient(() => w2, { onFailure: () => {} });
+    w2.onerror!(new Error('the worker threw'));
+    sim2.simPause();
+    sim2.simResume('7', params);
+    expect(w2.posted).toEqual([]);
+  });
+
+  test('a view waiting at the sim\'s failure resolves', async () => {
+    const w = fakeSim();
+    const log: string[] = [];
+    const sim = createSimClient(() => w, { onFailure: () => log.push('onFailure') });
+    const v = sim.view(0, -2, 4).then(() => log.push('view resolved'));
+    w.reply({ type: 'error', jobId: null, epoch: null, code: 'INTERNAL', message: 'a tick threw' });
+    await v;
+    expect(log).toEqual(['onFailure', 'view resolved']);
+    // A view on the closed client resolves at once, with nothing posted.
+    const posted = w.posted.length;
+    await expect(sim.view(1, 1, 4)).resolves.toBeUndefined();
+    expect(w.posted.length).toBe(posted);
+    // Disposed: a waiting view resolves, with no `onFailure`.
+    const w2 = fakeSim();
+    const sim2 = createSimClient(() => w2, noFailure);
+    const v2 = sim2.view(0, 0, 2);
+    sim2.dispose();
+    await expect(v2).resolves.toBeUndefined();
   });
 });

@@ -7,6 +7,8 @@
  * every proto kept, as `retainAllProtos`); the handler attaches to its handles as the page's sim does.
  * SP7c (§4.4, §5.1, D23): the tick loop's cases run handlers on a fake clock over a seed-42 7 × 7 region at the spawn,
  * whose centre column C is the one column whose classifier data (the protos of its 7 × 7) the region holds whole.
+ * The entry-set order case (§5.1) runs the real client over the real handler in process (`inProcessSimWorker`, Spec
+ * correction 11: no live-worker sim test in `check`).
  */
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { SIM_POST_MS } from '../../src/core/constants';
@@ -14,6 +16,7 @@ import { colKey } from '../../src/core/coords';
 import { hex64, type Hash64 } from '../../src/core/hash';
 import { resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
+import { createSimClient } from '../../src/engine/simClient';
 import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
 import { decodeColumnDiff, encodeColumnDiff } from '../../src/persist/diffCodec';
@@ -31,6 +34,7 @@ import { R_READER, SIM_THREAD } from '../../src/world/store/reclaim';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { attachStore, type VoxelStore } from '../../src/world/store/store';
 import { createFakeClock } from '../harness/fakeClock';
+import { inProcessSimWorker } from '../harness/inProcessSim';
 import { genRegion } from '../harness/region';
 
 // The edit pipeline itself, wrapped so one case can inject a bug into it (every other call runs the real one).
@@ -997,6 +1001,8 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
   let store: VoxelStore;
   /** The centre column of the 7 × 7: its 7 × 7 holds every proto the classifier reads (`tickReady`), so it ticks. */
   let C: [number, number] = [0, 0];
+  /** The column west of C; its ticks run too (the order case's w1 recedes there), the region's protos reaching past its 7 × 7. */
+  let D: [number, number] = [0, 0];
   const params = resolveProfile('default');
   const resume = { type: 'simResume', seedText: '42', params } as const;
   const SOURCE = val(AIR, WATER_SOURCE);
@@ -1022,10 +1028,10 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     const ticked = (): TickedMsg[] => got.filter((m): m is TickedMsg => m.type === 'ticked');
     return { clock, handler, got, at, send, sim, ticked };
   };
-  /** The dry air voxel over the floor at (lx, lz) of C: the first above the column's highest non-air voxel, a solid one. */
-  const spot = (lx: number, lz: number): [number, number, number] => {
-    const x = 16 * C[0] + lx;
-    const z = 16 * C[1] + lz;
+  /** The dry air voxel over the floor at (lx, lz) of `col` (C by default): the first above the column's highest non-air voxel, a solid one. */
+  const spot = (lx: number, lz: number, col: readonly [number, number] = C): [number, number, number] => {
+    const x = 16 * col[0] + lx;
+    const z = 16 * col[1] + lz;
     const y = store.heightAt('worldSurface', x, z)!;
     expect(valueAt(store, x, y, z), `(${x}, ${y}, ${z}) is dry air`).toBe(val(AIR));
     expect(store.blockAt(x, y - 1, z), `the floor under (${x}, ${y}, ${z})`).not.toBe(AIR);
@@ -1050,6 +1056,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
   beforeAll(async () => {
     const sp = findSpawn(createGenContext(seedFromInput('42'), params));
     C = [sp.x >> 4, sp.z >> 4];
+    D = [C[0] - 1, C[1]];
     store = (await genRegion({ seed: '42', params, cx0: C[0] - 3, cz0: C[1] - 3, w: 7, h: 7, upTo: 'L', order: 'spiral', threads: 1, shared: true })).view.store;
     expect(store.shared).toBe(true);
   }, 180_000);
@@ -1251,6 +1258,58 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(t.sim.derivations).toBe(derived + 1);
     t.handler.stop();
     restore(block);
+  });
+
+  test('a tick empties column C\'s entries, then an edit refills C: hasEntries(C) true after both messages are handled (§5.1, Spec correction 11)', async () => {
+    // The real handler and client in process (`inProcessSimWorker`, messages delivered on the next macrotask), the
+    // ticks on the fake clock: §12.5 adds no live-worker sim test to `check`.
+    const clock = createFakeClock();
+    const handler = createSimHandler({ openKV: async () => createMemoryKV(), clock });
+    const order: string[] = [];
+    const failures: Error[] = [];
+    const keys = (a: Float64Array): string => [...a].map((k) => (k === colKey(...C) ? 'C' : k === colKey(...D) ? 'D' : String(k))).sort().join(',');
+    const client = createSimClient(() => inProcessSimWorker(handler, () => 0), {
+      onFailure: (e) => { failures.push(e); },
+      onTicked: (m) => { order.push(`ticked +[${keys(m.entryAdded)}] -[${keys(m.entryRemoved)}]`); },
+    });
+    const w1 = spot(8, 8, D);
+    const w2 = spot(0, 8);
+    const stone = spot(8, 8);
+    await client.attach(store.handles());
+    expect([client.hasEntries(...C), client.hasEntries(...D)], 'both columns entry-free').toEqual([false, false]);
+    client.simResume('42', params);
+    const placed = async (p: [number, number, number]) => {
+      const r = await client.edits([set(...p, SOURCE, val(AIR)) as Edit]);
+      expect(r.refused).toBeNull();
+      order.push(`edited +[${keys(r.entryAdded)}] -[${keys(r.entryRemoved)}]`);
+    };
+    await placed(w1);
+    clock.advance(50);
+    await placed(w2);
+    // w1 recedes at 250 ms and its ticked is posted at once; w2's recede (300 ms) lands within SIM_POST_MS of that
+    // post, so its ticked waits: the client still holds C.
+    clock.advance(200);
+    expect(valueAt(store, ...w1)).toBe(val(AIR));
+    expect(order.at(-1)).toBe('ticked +[] -[D]');
+    clock.advance(60);
+    expect(valueAt(store, ...w2)).toBe(val(AIR));
+    expect(order).toHaveLength(3);
+    expect(client.hasEntries(...C), 'the recede not posted yet').toBe(true);
+    // A stone edit in C arrives before the window ends: the sim posts the pending ticked first, then the reply.
+    const r = await client.edits([set(...stone, val(STONE), val(AIR)) as Edit]);
+    order.push(`edited +[${keys(r.entryAdded)}] -[${keys(r.entryRemoved)}]`);
+    expect(order).toEqual(['edited +[D] -[]', 'edited +[C] -[]', 'ticked +[] -[D]', 'ticked +[] -[C]', 'edited +[C] -[]']);
+    expect(client.hasEntries(...C)).toBe(true);
+    expect(client.hasEntries(...D)).toBe(false);
+    // And it stays so once everything queued has run and the stone's own ticks are done (nothing removes C later).
+    clock.advance(1000);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(order.slice(5).filter((l) => l.includes('-[C]')), 'no later ticked removes C').toEqual([]);
+    expect(client.hasEntries(...C)).toBe(true);
+    expect(failures).toEqual([]);
+    client.dispose();
+    expect(clock.pending, 'the handler stopped with the client').toBe(0);
+    restore(stone);
   });
 });
 

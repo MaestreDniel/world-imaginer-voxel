@@ -13,25 +13,36 @@
  * or not; `hasAnyEntries` tells the backup rule whether the world has any placed or removed block. `copy` (SP5c spec
  * §3.3, D22) posts a box read and resolves with its `copied` reply (`outside` and `unloaded` included); the reply must
  * answer a pending `copy` by id, with `values` of the box's w · h · d cells (`generated` too when asked, null when not),
- * every value a registry state with its fluid's bit 7 clear (`parseFromSim`), else it is the sim's failure.
+ * every value a registry state with bit 7 only on water (`parseFromSim`, SP7c D37), else it is the sim's failure.
+ *
+ * **The tick loop** (SP7c spec §5.1, §5.4, D23): `simResume` (the seed text and params, posted right after the attach
+ * and after an Apply) and `simPause` post with no reply. The sim's unsolicited `ticked` (no id) is handled before any
+ * reply is matched to a request: its `entryAdded`/`entryRemoved` update the entry set in message order with the
+ * replies' changes (the sim posts a pending `ticked` before any reply, so a tick that emptied a column and the edit
+ * that refilled it arrive in that order and the column stays in the set), then `onTicked` gets the message. `view`
+ * posts the camera column and the sim distance with the next `seq` (from 0) and resolves when a `viewed` with that
+ * `seq` or a later one arrives; a `viewed` above every posted `seq` is the sim's failure. A waiting `view` resolves (it
+ * never rejects) on the sim's failure and on dispose, and at once on a closed client: the page's failure path releases
+ * its holds itself.
  *
  * **The sim's failure** (§2.1): an `error` event, an `error` reply of any code, or a reply the guard refuses
  * (`parseFromSim`, or one that does not answer a pending request of its kind, its batch's length, its copy's box or
- * its column). In this order: `failed` turns true, the entry set empties, the worker is terminated (so no batch already
- * queued in its port writes after its pins are released; the sim's handler also refuses every batch after an `error`
- * reply), `onFailure` runs once and synchronously (the page marks thread 15 dead, releases every sim pin and shows the
- * notice), then every pending `edits`, `load`, `flush`, `backup` and `copy` rejects with `SimFailed` and every pending
- * `diff` resolves null, so a rejected post finds its pins already released. Later `edits`, `load`s, `flush`es, `backup`s
- * and `copy`s reject and later `diff`s resolve null at once, and a later `record` is dropped, with nothing posted
- * (autosave counts a rejected flush as not saved; the sim's own failure notice shows). `dispose` terminates the worker
- * and settles its requests the same way, without `onFailure`. The page opens a world whose `load` failed without
- * editing (SP5b spec §3.3).
+ * its column, or a `viewed` above every posted `seq`). In this order: `failed` turns true, the entry set empties, the
+ * worker is terminated (so no batch already queued in its port writes after its pins are released; the sim's handler
+ * also refuses every batch after an `error` reply), `onFailure` runs once and synchronously (the page marks thread 15
+ * dead, releases every sim pin and shows the notice), then every pending `edits`, `load`, `flush`, `backup` and `copy`
+ * rejects with `SimFailed`, every pending `diff` resolves null and every pending `view` resolves, so a rejected post
+ * finds its pins already released. Later `edits`, `load`s, `flush`es, `backup`s and `copy`s reject, later `diff`s
+ * resolve null and later `view`s resolve at once, and a later `record`, `simPause` or `simResume` is dropped, with
+ * nothing posted (autosave counts a rejected flush as not saved; the sim's own failure notice shows). `dispose`
+ * terminates the worker and settles its requests the same way, without `onFailure`. The page opens a world whose
+ * `load` failed without editing (SP5b spec §3.3).
  */
 import { colKey } from '../core/coords';
 import type { HistoryWrite, StateRecord, WorldRecord } from '../persist/saves';
 import {
   packEdits, PACKED_MIN_EDITS, parseFromSim, type BackedUpMsg, type BackupMsg, type CopiedMsg, type DiffMsg, type Edit, type EditedMsg, type FlushedMsg, type LoadedMsg,
-  type LoadMsg, type ToSim,
+  type LoadMsg, type TickedMsg, type ToSim,
 } from '../workers/protocol';
 import type { ColumnDiff } from '../world/store/api';
 import { SIM_THREAD } from '../world/store/reclaim';
@@ -82,7 +93,20 @@ export interface SimClient {
    * `SimFailed` as `flush` does.
    */
   backup(m: Omit<BackupMsg, 'type' | 'id'>): Promise<BackedUpMsg>;
-  /** Whether the column holds entries, as the `loaded` set and the `edited` replies' changes tell (false once the sim failed). */
+  /**
+   * Posts the camera column and the effective sim distance (SP7c spec §5.1) with the next `seq` (from 0); resolves when a
+   * `viewed` with that `seq` or a later one arrives (the sim re-parked by the new disc), and on the sim's failure, on
+   * dispose and at once on a closed client (never rejects).
+   */
+  view(cx: number, cz: number, simDistance: number): Promise<void>;
+  /** Stops the sim's ticks, its heap kept (SP7c spec §8.3); no reply, nothing on a closed client. */
+  simPause(): void;
+  /** Gives the sim its seed text and params and lets it tick (SP7c spec §5.1, §8.3, D29); no reply, nothing on a closed client. */
+  simResume(seedText: string, params: unknown): void;
+  /**
+   * Whether the column holds entries, as the `loaded` set and the `edited` and `ticked` messages' changes tell, in
+   * message order (false once the sim failed).
+   */
   hasEntries(cx: number, cz: number): boolean;
   /** Whether any column holds entries: the entry set is not empty (false once the sim failed). */
   hasAnyEntries(): boolean;
@@ -102,30 +126,41 @@ const REQUEST_OF: Readonly<Record<'loaded' | 'edited' | 'diff' | 'copied' | 'flu
   loaded: 'load', edited: 'edits', diff: 'diff', copied: 'copy', flushed: 'flush', backedUp: 'backup',
 };
 interface AttachWait { resolve(): void; reject(e: Error): void }
+/** A `view` waiting for its `viewed`. */
+interface ViewWait { readonly seq: number; resolve(): void }
 
 const text = (e: unknown): string => (e instanceof Error ? `${e.name}: ${e.message}` : typeof e === 'object' && e !== null && 'message' in e ? String(e.message) : String(e));
 
-export function createSimClient(spawn: () => SimWorkerLike, o: { onFailure(e: Error): void }): SimClient {
+export function createSimClient(spawn: () => SimWorkerLike, o: { onFailure(e: Error): void; onTicked?(m: TickedMsg): void }): SimClient {
   const worker = spawn();
   const pending = new Map<number, Pending>();
   /** The attaches not answered yet, oldest first (`attached` carries no id). */
   const attaches: AttachWait[] = [];
+  /** The views not answered yet, in `seq` order. */
+  const views: ViewWait[] = [];
   const entries = new Set<number>();
   let nextId = 1;
+  /** The next `view`'s `seq`: every `seq` below it was posted. */
+  let nextSeq = 0;
   let failed = false;
   /** Failed or disposed: requests settle at once and replies are ignored. */
   let closed = false;
 
-  /** Settles every request still waiting: an attach, a load, a batch, a flush or a backup rejects with `e`, a diff resolves null. */
+  /**
+   * Settles every request still waiting: an attach, a load, a batch, a flush, a backup or a copy rejects with `e`, a diff
+   * resolves null, a view resolves.
+   */
   const settleAll = (e: SimFailed): void => {
     const waits = [...pending.values()];
     pending.clear();
     const atts = attaches.splice(0);
+    const vs = views.splice(0);
     for (const a of atts) a.reject(e);
     for (const p of waits) {
       if (p.kind === 'diff') p.resolve(null);
       else p.reject(e);
     }
+    for (const v of vs) v.resolve();
   };
 
   const fail = (why: string): void => {
@@ -153,9 +188,21 @@ export function createSimClient(spawn: () => SimWorkerLike, o: { onFailure(e: Er
       a.resolve();
       return;
     }
-    // SP7c §5.1: the client posts no `view` or `simResume` yet, so neither answer can come; until it gains their paths,
-    // either is the sim's failure, as any message that answers no pending request.
-    if (m.type === 'ticked' || m.type === 'viewed') return fail(`a \`${m.type}\` the client has no path for`);
+    if (m.type === 'ticked') {
+      // Unsolicited (SP7c §5.1): its entry changes apply in message order, between the replies' (D23).
+      for (const k of m.entryAdded) entries.add(k);
+      for (const k of m.entryRemoved) entries.delete(k);
+      o.onTicked?.(m);
+      return;
+    }
+    if (m.type === 'viewed') {
+      if (m.seq >= nextSeq) return fail(`a \`viewed\` of seq ${m.seq} above every posted seq (${nextSeq - 1})`);
+      // Every view at or below its seq is answered; an older seq than a waiting view's resolves nothing.
+      let n = 0;
+      while (n < views.length && views[n]!.seq <= m.seq) n++;
+      for (const v of views.splice(0, n)) v.resolve();
+      return;
+    }
     const p = pending.get(m.id);
     if (p === undefined || p.kind !== REQUEST_OF[m.type]) return fail(`an \`${m.type}\` reply to no pending request ${m.id} of its kind`);
     if (p.kind === 'load') {
@@ -275,6 +322,20 @@ export function createSimClient(spawn: () => SimWorkerLike, o: { onFailure(e: Er
         pending.set(id, { kind: 'backup', resolve, reject });
       });
     },
+    view(cx, cz, simDistance) {
+      if (closed) return Promise.resolve();
+      const seq = nextSeq++;
+      return new Promise<void>((resolve) => {
+        post({ type: 'view', seq, cx, cz, simDistance });
+        views.push({ seq, resolve });
+      });
+    },
+    simPause() {
+      if (!closed) post({ type: 'simPause' });
+    },
+    simResume(seedText, params) {
+      if (!closed) post({ type: 'simResume', seedText, params });
+    },
     hasEntries: (cx, cz) => entries.has(colKey(cx, cz)),
     hasAnyEntries: () => entries.size > 0,
     get failed() {
@@ -296,6 +357,6 @@ export function createSimClient(spawn: () => SimWorkerLike, o: { onFailure(e: Er
 }
 
 /** The browser's sim: a module worker running `sim.worker.ts`, whose MessageEvent carries `data`. */
-export function createBrowserSim(o: { onFailure(e: Error): void }): SimClient {
+export function createBrowserSim(o: { onFailure(e: Error): void; onTicked?(m: TickedMsg): void }): SimClient {
   return createSimClient(() => new Worker(new URL('../workers/sim.worker.ts', import.meta.url), { type: 'module' }) as unknown as SimWorkerLike, o);
 }
