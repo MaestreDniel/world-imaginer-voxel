@@ -1061,6 +1061,19 @@ U2's parts: `params.metric.ts` 135.8 s and 172.6 s in `region-params` (part 0), 
 
 U2's parts: 116.8 s in `region-params` (beside `region.metric.ts` 168.8 s) and 192.4 s in `render` (beside light 176.3 s, render 174.9 s, stream 34.6 s); quick `rest`'s noise 153.5 s. No quick job passed about 5:20 (the longest `caves-biomes-persist` 5:01; `metrics-merge` ended at 5:37). The pole was `unit (heavy-a)`, 5:47 (vitest 329 s, `surfaceFuzz.test.ts` 265.9 s of it), ending at 5:55, with `unit (liveness)` 5:27 next: heavy-a read 5:41, 4:32 and 5:47 on the three cold runs, beside SP7b's 5:46, at or over its about 5:38 line on two of them. **Decision:** a cold wall past 6:00, so Task 4's trigger is met; the pole is `unit (heavy-a)`, not U2 nor terrain-large, so 4a and 4b do not apply and the lever is 4c (heavy-a's files re-placed by measured cost among the four unit shards, no job added; on `sp7c/water-sim` after MP1). Whether 4c runs now or later is the controller's ruling.
 
+**Task 4c (on `sp7c/water-sim` after MP1, 2026-12-06).** Before it, two pushes of the main lane (e53ffcf, 29daab1) failed `unit (heavy-b)`: three tests on Task 18's lake-rim fixture passed the unit tier's 30 s timeout on the runner. Task 22b (8c32fd8) shrank that fixture to Task 36's 12 × 12 × 3 and shared it; its push ran cold (it changed `test/harness/`) and green, wall 5:29, the pole `unit (rest)` 5:13. 4c placed `relight` (mean 58 s over the four runs) out of `heavy-a`: first into `liveness` (f6034a2; cold run 47644714755 #1 5:27, #2 5:59, `liveness` the pole at 5:02 and 5:43 on a slow runner, `heavy-a` 3:11 and 3:10), then into `heavy-b`, which is bound by `cavesMetric` (49f2420; cold run 47647237074, all seven region caches missed on each attempt):
+
+| job | #1 | #2 |
+|---|---|---|
+| `check` | 3:16 | 5:30 |
+| `unit (heavy-a)` | 3:44 | 3:28 |
+| `unit (heavy-b)` | 4:07 | 4:42 |
+| `unit (liveness)` | 3:01 | 5:15 |
+| `unit (rest)` | 3:12 | 5:18 |
+| **wall** | **5:23** | **5:47** |
+
+Both walls ≤ 6:00, so Task 4 ends; `heavy-a` is no longer the pole. On #2's slow runners `check`, `rest` and `liveness` each sit at 5:15-5:30, so Task 35's heavy-b projection and Task 49's exit runs watch them.
+
 ### Main lane (Tasks 5-35)
 
 **The reader audit (Task 5, §2.2).** `grep -rn "fluid" src --include=*.ts` outside `src/gen/` and `src/sim/` (758 lines in 76 files, after Task 5's `fluid.ts`), with `grep -rn "& 255\|& 0xFF\|>> 4) & 3\|& 0x30\|& 48"` and `grep -rn "WATER_SOURCE\|LAVA_SOURCE\|NO_FLUID"` over the same tree. Every read that decides on a fluid byte goes through the accessors (`fluidType`, `fluidLevel`, `fluidFalling`, `fluidUnsettled`, `hasFluid`) or through `surfaceHeight`, `effOpacity`, `effEmit` and `fallBlocked`, which use them: the mesher (`src/mesh/fluid.ts`, `greedy.ts`, `boxes.ts`, `column.ts`), the X-ray key (`src/mesh/xray.ts:135`), light (`src/light/initial.ts`, `relight.ts`, `src/world/blocks/light.ts`), the eye (`eyeFluidAt`, `src/ui/world/frameStep.ts:184`), aim (`src/player/raycast.ts:188`), the bucket (`src/player/interaction.ts:171`, `:197`) and the inspector's and cross-section's colours (`src/ui/inspector/sliceModel.ts`, `src/ui/crossSection/voxels.ts`). The raw uses, each reading only bits 0-6 or comparing with 0, which bit 7 (set only on water, D16, D37) never changes:
