@@ -627,7 +627,7 @@ A save from before SP7c has empty trailers and no bit 7, and its world record la
 | F3.ticksOutsideFront | one edit beside an unsettled front (approval II): for a capped spring front, ticks scheduled outside the front's connected fluid and the edited voxel's 6 neighbours; for a capped lake spill, ticks outside the fluid connected to the front as it ends and a one-voxel shell around it | 0 (exact) | fast, quick | gated |
 | F3.restChanges (new) | one edit inside a resting lake, away from its rim and spills: voxels changed beyond the edit | — | fast, quick | recorded (gated later only by amendment) |
 | DT1.simDiffs (new) | a scripted edit list plus 400 ticks on regions generated spiral vs shuffled, 1 vs 4 threads, cold vs warm, and across a save and reload at tick 200 (deferred and tick-only columns included): hashes of the DiffStore and the pending ticks that differ | 0 | quick: `region.metric.ts` | gated from its commit, a TIGHTEN |
-| permanenceMismatch (new, under A2) | runtime classes vs the harness reference, per class (§2.3) | 0 for spring, sea, river and tagged (cave) water; the flow classes recorded | quick: caves | gated / recorded, a TIGHTEN |
+| permanenceMismatch (new, under A2): four parts, `permanenceSpring`, `permanenceSea`, `permanenceRiver`, `permanenceTagged` (a part has one bound per class) | runtime classes vs the harness reference, per class (§2.3): springs whose runtime class is not permanent; untagged non-spring proto water at sea or lake corners (lake corners counted under `permanenceSea`: the sea/lake boundary, §10), at river corners; tagged (cave) proto water; each whose runtime class differs | 0 each; the flow classes recorded | quick: caves | gated / recorded, a TIGHTEN |
 | connectSearchAtBound (new, under A2) | the share of the connection searches' components that reach their window's edge unjoined, classified finite (Point 2 (b): how often a search hits its bound) | — | quick: caves | recorded |
 | farSeaCaveShare (new, under A2) | the share of tagged water classified finite that a global flood joins to open water: the caves 2b lets drain | — | quick: caves | recorded |
 | classifyParked (new, under A2) | ticks parked because a column the classifier or the drain map reads was missing (§2.3, §3.4), in the DT1 run | — | quick | recorded |
@@ -884,7 +884,7 @@ Each is cut whole, by the controller.
 | F2 on the worst flood (Point 3 (a)): `updatesOverCap` 0, `diffBytesPerVoxel` ≤ 5 (D35), `remeshHz` ≤ 10, `tickP95Ms` ≤ 4 | metrics; `assets/sp7c/` |
 | F3: `idleTicks`, `idleDiffEntries`, `idleUnsettledChanged`, `ticksOutsideFront` (approval II) 0 | metrics |
 | DT1: `simDiffs` 0, every other DT1 part 0, 68 goldens unchanged, `GENERATOR_VERSION` 10 (Bun, `?selftest=1` in Chrome and Firefox) | metrics; browsers; Bun |
-| `permanenceMismatch` 0 for spring, sea, river and tagged (cave) water; `connectSearchAtBound`, `farSeaCaveShare` and `classifyParked` recorded | metrics |
+| `permanenceMismatch`'s four parts 0: `permanenceSpring`, `permanenceSea` (sea and lake corners), `permanenceRiver`, `permanenceTagged`; `connectSearchAtBound`, `farSeaCaveShare` and `classifyParked` recorded | metrics |
 | P1: `sim.tick` busy-tick p95 ≤ 4 ms; `persist.flush.flood` p99 ≤ 2 ms; every row within its gate and +30 % of the baselines; `sim.classify` recorded | `npm run bench` |
 | no stutter: L15's `floodP95` ≤ 16.7, `floodOver33` 0, `floodMainP95` ≤ 6, `floodTickP95` ≤ 4, `floodEditVisibleP95` ≤ 50 on the Iris Xe at Medium in Chrome; every other G1, G1.enter and G2 cell within its gate; Firefox recorded by the user | `g1.metric.ts`; `assets/sp7c/*.json` |
 | R5 unchanged (not re-read unless the surface code changed, §12.2); every other active part within its bounds | metrics; the lock |
@@ -1089,6 +1089,16 @@ Carried whole, not read: the edit values and `expect` words (`src/player/interac
 
 **§3.8's four-column cave and §10's split cave body, reworded (Task 18's review).** Opened at its far end (x 63, column 3, its 3 × 3 x 32 … 79), the cave's finite part drains to films inside that 3 × 3, while column 1 (x 16 … 31) lies beyond it, keeps the share's tilt and stays 8/8 beside the permanent part (x ≤ 15), so no permanent water enters (`fluidStep.test.ts`, "the four-column cave opened at its far end"). Opened at x 31, whose 3 × 3 reaches the permanent part's edge, the finite part drains and the settle's flow from the permanent part enters, levels 1 … 7 at x 16 … 22 ("the four-column cave opened where the drained part reaches the permanent part"). The map's 3 × 3 bound is the user's 1a and stays; §3.8 and §10 now state both cases. No model, threshold or code change.
 
+**A2's permanence parts (Task 23, §2.3, §12.1; Spec correction 10).** The harness reference (`test/harness/permanenceRef.ts`, written without `src/sim/permanence.ts`) against the sim's classifier over each caves region's interior, on quick, one group at a time (`METRICS_CAVE_GROUPS`, `--maxWorkers=2`, 4 region workers), 2026-12-06:
+
+| group | regions | `permanenceSpring` / `Sea` / `River` / `Tagged` | springs, sea + lake, river, tagged voxels | flow classes permanent, finite `[n, mismatch]` | `connectSearchAtBound` | `farSeaCaveShare` | runtime searches, most visits | `ms.permanence` summed ÷ 4 (largest region) | job wall |
+|---|---|---|---|---|---|---|---|---|---|
+| default | 6 | 0 / 0 / 0 / 0 | 0, 1,262,304, 50,480, 2,930,476 | [12,373, 0], [88,204, 0] | 0.163 | 0.046 | 2,737, 80,519 | 15.9 s (20.1 s) | 109 s |
+| presets | 3 | 0 / 0 / 0 / 0 | 21, 931,805, 0, 949,380 | [3,922, 0], [47,413, 0] | 0.163 | 0.006 | 1,018, 73,418 | 7.7 s (14.6 s) | 71 s |
+| biomes | 3 | 0 / 0 / 0 / 0 | 5, 5,244, 24,703, 1,221,320 | [4,573, 0], [54,603, 0] | 0.183 | 0 | 1,217, 92,945 | 6.3 s (9.9 s) | 92 s |
+
+Each job's permanence pass is within §14's +10-30 s. The permanent-only settle runs over the sub-view around the permanent proto sources within one chunk of the interior (grown by 2 chunks, clipped to the interior grown by one), exact on the interior's water (checked against the whole-region settle on the three preset regions: 0 differing classes; 1.2-2.8× faster). `farSeaCaveShare`'s 0.046 on default is seed '1' default (−16, −16), where 131,071 of 707,051 finite tagged voxels join the sea farther than their column's 3 × 3: the caves 2b lets drain.
+
 ### Measurements (Tasks 36-46)
 
 ## Threshold log
@@ -1096,3 +1106,4 @@ Carried whole, not read: the edit values and `expect` words (`src/player/interac
 Added by the first commit (§15.1), in SP7a's format: one line per change, naming TIGHTEN or LOOSEN and its approval.
 
 - 2026-12-05 — SP7c Task 1: startedSps gains 'SP7c' (spec §15.1); F1 convergeTicks, tickLogDiffs, F2 updatesOverCap, diffBytesPerVoxel, remeshHz, tickP95Ms, F3 idleTicks, idleDiffEntries, idleUnsettledChanged, ticksOutsideFront activeFrom 'SP7c' → 'SP7e' (LOOSEN, parked: approval III, "Sí, apruébalas las cuatro"; each returns to 'SP7c' with its metric); F1 volumeDrift max 0, returnMismatch max 0, restTicks max 20000 added at 'SP7e' (TIGHTEN; plan: parked until F1's metric lands, approval I's stricter checks).
+- 2026-12-06 — SP7c Task 23: A2 permanenceSpring, permanenceSea, permanenceRiver, permanenceTagged added max 0 (TIGHTEN, new parts approved with the spec §12.1; Spec correction 10).

@@ -1,5 +1,5 @@
 {
-  "sha256": "7ce4f7bfd4d313ec486bc4e22979145244c265404c9750bd808cf075b120c324",
+  "sha256": "074b6fc3da90259b9e746c3a7dda711866f231bcd07559e5bbe2ee0b725a7df5",
   "canonical": {
     "startedSps": [
       "SP0",
@@ -31,6 +31,22 @@
         }
       },
       "A2": {
+        "permanenceRiver": {
+          "activeFrom": "SP7c",
+          "max": 0
+        },
+        "permanenceSea": {
+          "activeFrom": "SP7c",
+          "max": 0
+        },
+        "permanenceSpring": {
+          "activeFrom": "SP7c",
+          "max": 0
+        },
+        "permanenceTagged": {
+          "activeFrom": "SP7c",
+          "max": 0
+        },
         "unsettled": {
           "activeFrom": "SP7a",
           "max": 0.001

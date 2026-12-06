@@ -23,6 +23,7 @@ import { BIOME_REGION, biomeTiles, caveGroupOf, caveSites, firstBiomeTile, measu
 import { caveZoneGrid, caveZoneParts, ZONE_CELLS, ZONE_DEPTHS, ZONE_LAGS, ZONE_ORIGIN, ZONE_STEP, type ZoneParts } from '../harness/caveZones';
 import { r3PathCounts, r3Paths, r3PoseCounts, r3Poses, r3Region, R3_POSE_COUNTS, type CaveRegion, type R3PathCounts, type R3PoseCounts } from '../harness/cull';
 import { metricTest } from '../harness/metric';
+import { permanenceParts } from '../harness/permanenceRef';
 import { b5WorkerDir, genRegion } from '../harness/region';
 import { referenceSettle } from '../harness/refs';
 import { a2Parts, A5_EXAMPLE_IDS, a5Parts, lakeAirAdjacentCount, lakeSpillCount, WATER_EXAMPLE_IDS, waterParts, type A5Pose } from '../harness/water';
@@ -88,6 +89,10 @@ import { THRESHOLDS } from '../thresholds';
  *   each region's interior (`caveRegionWorker.ts`' `measureF4`, last in the region's pass), gated max 0 from that
  *   commit (`.out/F4.caves.json`, the sums over the run's regions, so each job gates its own group), and its recorded
  *   figures per job in `.out/F4.recorded.<group>.json`.
+ * - every group (SP7c spec §2.3, §12.1; Task 23): A2's permanence parts, the sim's classes of each region's interior
+ *   water against the harness reference (`caveRegionWorker.ts`' `measurePermanence`, after F4), gated max 0 from that
+ *   commit (`.out/A2.permanence.json`, the sums over the run's regions), and the flow classes, `connectSearchAtBound`
+ *   and `farSeaCaveShare` recorded per job in `.out/A2.permanence.recorded.<group>.json`.
  *
  * C7's construction parts (D26: hold by construction, gated from this commit, max 0):
  * - `carverReference`: over every region of the run's groups (the preset regions included), the voxels of the region
@@ -1023,6 +1028,56 @@ metricTest('A2', ['unsupported', 'unsettled'], async () => {
     ...rec,
   };
 }, 900_000);
+
+// A2's permanence parts (SP7c spec §2.3, §12.1; Task 23; Spec correction 10): `permanenceMismatch` as four parts, the
+// runtime classes (`src/sim/permanence.ts`) of the interior's water against the harness reference
+// (`test/harness/permanenceRef.ts`, `caveRegionWorker.ts`' `measurePermanence`, last in each region's pass), one per
+// class, each max 0 from this commit: `permanenceSpring` (T's water springs, adjacent ones left out, not permanent),
+// `permanenceSea` (untagged proto water at sea or lake corners: the sea/lake boundary), `permanenceRiver` (at river
+// corners), `permanenceTagged` (tagged proto water, against its column's window search); the sums over the run's
+// regions, so each job gates its own group (max 0 per region), with each class's population; the mismatches' examples
+// (≤ 20 per class and region) are in the job's recorded file below.
+metricTest('A2', ['permanenceSpring', 'permanenceSea', 'permanenceRiver', 'permanenceTagged'], async () => {
+  const measured = (await measuredRegions()).filter((m) => m.permanence !== null);
+  expect(measured.length).toBeGreaterThan(0);
+  const p = permanenceParts(measured.map((m) => m.permanence!));
+  return {
+    permanenceSpring: p.permanenceSpring, permanenceSea: p.permanenceSea, permanenceRiver: p.permanenceRiver, permanenceTagged: p.permanenceTagged,
+    regions: measured.length, springs: p.spring[0], seaVoxels: p.sea[0], riverVoxels: p.river[0], taggedVoxels: p.tagged[0],
+  };
+}, 900_000, { outName: 'A2.permanence' });
+
+/**
+ * A2's recorded permanence figures (SP7c spec §12.1; Task 23), per job over its regions' interiors, in
+ * `.out/A2.permanence.recorded.<group>.json`: the flow classes (rule 2's, `[n, mismatch]` against the permanent-only
+ * settle), `connectSearchAtBound` (the interior columns' search components reaching their window's edge unjoined, over
+ * the components), `farSeaCaveShare` (the interior's tagged water the reference classifies finite whose body the global
+ * flood joins to open water, over that water), the runtime's searches and its largest, and the slowest region's
+ * permanence pass in ms; with each region's counts and the cost of its passes.
+ */
+test('A2 permanence recorded per job: the flow classes, connectSearchAtBound, farSeaCaveShare', async () => {
+  const measured = await measuredRegions();
+  const jobs = [...new Set(measured.map((m) => jobOf(m.site)))];
+  mkdirSync(OUT_DIR, { recursive: true });
+  for (const job of jobs) {
+    const rs = measured.filter((m) => jobOf(m.site) === job && m.permanence !== null);
+    const p = permanenceParts(rs.map((m) => m.permanence!));
+    writeFileSync(join(OUT_DIR, `A2.permanence.recorded.${job}.json`), json({
+      id: 'A2', tier: process.env.METRICS_TIER ?? null, group: job,
+      values: {
+        flowClasses: { permanent: p.flowPermanent, finite: p.flowFinite }, connectSearchAtBound: p.connectSearchAtBound,
+        farSeaCaveShare: p.farSeaCaveShare, searches: p.searches, visitsMax: p.visitsMax,
+        permanenceMsMax: Math.max(0, ...rs.map((m) => m.ms.permanence)),
+      },
+      parts: p,
+      regions: rs.map((m) => ({
+        label: m.site.label, ...permanenceParts([m.permanence!]), counts: m.permanence,
+        ms: { settle: m.ms.settle, f4: m.ms.f4, permanence: m.ms.permanence }, rssPeakMB: m.rssPeakMB,
+      })),
+    }));
+    expect(rs.length, `A2 permanence: the ${job} job's regions`).toBeGreaterThan(0);
+  }
+}, 900_000 * TIMEOUT_SCALE);
 
 // A3 (master :1530; SP7a spec §13.1): `lavaBelow54` (the tagged voxels at y < `aquifer.lavaLevel` holding lava after
 // settle, pooled per group; ≥ 50 %; every group's population is non-empty on every tier, Task 31's dry run, so a group

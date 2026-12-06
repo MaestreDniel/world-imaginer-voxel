@@ -4074,9 +4074,10 @@ describe('master spec amendments (SP7a §16)', () => {
   test('§6.4\'s A2 row after the settle reference, at its bounds (SP7a spec §16 item 16)', () => {
     const a2 = text.split('\n').find((l) => l.startsWith('| A2 |'));
     expect(a2, 'no A2 row in §6.4').toBeDefined();
-    expect(a2).toBe('| A2 | fluid voxels unsupported below or sideways after settle, **counting unsettled** / unsettled share. SP7a: over the caves regions\' interiors after the global settle reference, per group: `unsupported`, the fluid voxels the settle\'s rules (`fluidRules.ts`\' `ruleOffers`) would change in one application (a level a feeder would lower, a missing fall, a spread into a passable voxel), counting unsettled ones, over all fluid voxels / `unsettled`, the unsettled share (bit 6 outside the water/lava contacts); recorded by origin (sky-open, aquifer, spring: `harness/refs.ts`\' `referenceSettleOrigins`) and per km², the contacts apart (`A2.contacts`, SP7e\'s reactions); both gated from SP7a\'s tuning on every tier (amended by SP7a) | ≤ 0.1% / ≤ 0.1% of fluid voxels |');
-    // Cross-checked against THRESHOLDS: gated from the tuning (Task 31) on every tier.
-    expect(THRESHOLDS.A2).toEqual({ unsupported: { max: 0.001, activeFrom: 'SP7a' }, unsettled: { max: 0.001, activeFrom: 'SP7a' } });
+    expect(a2).toBe('| A2 | fluid voxels unsupported below or sideways after settle, **counting unsettled** / unsettled share. SP7a: over the caves regions\' interiors after the global settle reference, per group: `unsupported`, the fluid voxels the settle\'s rules (`fluidRules.ts`\' `ruleOffers`) would change in one application (a level a feeder would lower, a missing fall, a spread into a passable voxel), counting unsettled ones, over all fluid voxels / `unsettled`, the unsettled share (bit 6 outside the water/lava contacts); recorded by origin (sky-open, aquifer, spring: `harness/refs.ts`\' `referenceSettleOrigins`) and per km², the contacts apart (`A2.contacts`, SP7e\'s reactions); SP7c: `permanenceMismatch`, the runtime water classes against a harness reference per class, gated 0 for spring, sea, river and tagged (cave) water with the flow classes recorded; `connectSearchAtBound` and `farSeaCaveShare` recorded over the caves regions; `classifyParked` recorded in DT1\'s run; both gated from SP7a\'s tuning on every tier (amended by SP7a) | ≤ 0.1% / ≤ 0.1% of fluid voxels |');
+    // Cross-checked against THRESHOLDS: gated from the tuning (Task 31) on every tier (SP7c's permanence parts beside
+    // them, pinned in the SP7c describe).
+    expect(THRESHOLDS.A2).toMatchObject({ unsupported: { max: 0.001, activeFrom: 'SP7a' }, unsettled: { max: 0.001, activeFrom: 'SP7a' } });
   });
 
   test('§6.4\'s A5 row at the tuning, and its F1-F3 rows for SP7b, SP7c since the SP7b split (SP7a spec §16 item 16)', () => {
@@ -5224,6 +5225,20 @@ describe('master spec amendments (SP7c §16)', () => {
     // The row follows bit 6's in the fluid byte's table.
     expect(lines[lines.indexOf('| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; ignored by every reader but the sim |') - 1]).toMatch(/^\| 6 \| `unsettled` /);
     expect(FLUID_FINITE).toBe(128);
+  });
+
+  test('§6.4\'s A2 row names the permanence parts (SP7c spec §16 item 9)', () => {
+    const a2 = line('| A2 |');
+    for (const name of ['`permanenceMismatch`', '`connectSearchAtBound`', '`farSeaCaveShare`', '`classifyParked` recorded in DT1\'s run']) {
+      expect(a2, `the A2 row does not name ${name}`).toContain(name);
+    }
+    // The clause follows the contacts' (item 9's A2 text).
+    expect(a2).toContain('(`A2.contacts`, SP7e\'s reactions); SP7c: `permanenceMismatch`, the runtime water classes against a harness reference per class, gated 0 for spring, sea, river and tagged (cave) water with the flow classes recorded; `connectSearchAtBound` and `farSeaCaveShare` recorded over the caves regions; `classifyParked` recorded in DT1\'s run;');
+    // Cross-checked against THRESHOLDS: `permanenceMismatch` as its four gated parts (Spec correction 10).
+    expect(THRESHOLDS.A2).toMatchObject({
+      permanenceSpring: { max: 0, activeFrom: 'SP7c' }, permanenceSea: { max: 0, activeFrom: 'SP7c' },
+      permanenceRiver: { max: 0, activeFrom: 'SP7c' }, permanenceTagged: { max: 0, activeFrom: 'SP7c' },
+    });
   });
 
   test('§1 names each SP7c module in its entry, which exists (SP7c spec §16 item 16)', () => {

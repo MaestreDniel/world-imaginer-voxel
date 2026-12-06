@@ -65,7 +65,9 @@ export const THRESHOLDS: ThresholdTable = {
   },
   // SP7b Task 8 (spec §2; the user's LOOSEN, rulings R15, "Quitar la copia fast", 2026-11-29): `u2()` takes no tier, so
   // fast's U2 was quick's computation again (fast `rest`'s whole job, 337 s on a slow runner); on quick and full only,
-  // and `params.metric.ts` registers it skipped on fast.
+  // and `params.metric.ts` registers it skipped on fast. SP7c spec §1 (lever 1): `params.metric.ts` runs U2 in two leaf
+  // ranges (`METRICS_U2_PART` 0/2 in `region-params`, 1/2 in `render`); the gate is min 1, so each part's verdict implies
+  // the whole's.
   U2: { value: { min: 1, activeFrom: 'SP2b', tiers: ['quick', 'full'] } },
   // SP4a spec §9.1 (D25): the light part, the upTo 'L' region hash over threads and orders (`light.metric.ts`).
   // SP6a spec §10.3: the carver path cache's parts, the region hash at an LRU of 1, of 1,024 and warm from another
@@ -169,7 +171,15 @@ export const THRESHOLDS: ThresholdTable = {
   // SP7a spec §13.1 (D30; Task 31, the tuning): A1-A4 at master :1528-1531's bounds over the caves regions' interiors
   // after the global settle reference (`caves.metric.ts`), per group, the worst group's (Spec correction 11), every tier.
   A1: { dryShare: { min: 0.4, activeFrom: 'SP7a' } },
-  A2: { unsupported: { max: 0.001, activeFrom: 'SP7a' }, unsettled: { max: 0.001, activeFrom: 'SP7a' } },
+  // SP7c spec §2.3, §12.1 (Task 23; Spec correction 10): `permanenceMismatch` as four parts, the runtime classes of the
+  // caves regions' interior water against the harness reference (`harness/permanenceRef.ts`), one per class: springs,
+  // untagged water at sea or lake corners, at river corners, and tagged (cave) water, each max 0 (`.out/A2.permanence.json`);
+  // the flow classes, `connectSearchAtBound` and `farSeaCaveShare` recorded (`.out/A2.permanence.recorded.<group>.json`).
+  A2: {
+    unsupported: { max: 0.001, activeFrom: 'SP7a' }, unsettled: { max: 0.001, activeFrom: 'SP7a' },
+    permanenceSpring: { max: 0, activeFrom: 'SP7c' }, permanenceSea: { max: 0, activeFrom: 'SP7c' },
+    permanenceRiver: { max: 0, activeFrom: 'SP7c' }, permanenceTagged: { max: 0, activeFrom: 'SP7c' },
+  },
   // A3: the tagged proto lava above y −10 (`.out/A3.json`), 0 by construction (springs are untagged; rulings P19), gated
   // from Task 22; the other three from the tuning (`.out/A3.tuning.json`; `lavaBelow54` at y < `aquifer.lavaLevel`,
   // rulings R23 item 5).

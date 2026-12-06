@@ -668,9 +668,10 @@ export function referenceRevealColumn(view: Pick<RegionView, 'cx0' | 'cz0' | 'w'
 
 /**
  * `referenceSettle`'s reads and its two fixed points over the view's region (`referenceSettle`'s doc states them); with
- * `springs`, each type in two phases with the replay between them (`referenceReveal`'s doc).
+ * `springs`, each type in two phases with the replay between them (`referenceReveal`'s doc); with `withheld`, the proto
+ * sources it names stand at (source, 0) and are never applied (`referenceSettle`'s doc).
  */
-function referenceFixedPoints(view: RegionView, springs: SpringList | null): ReferenceFixedPoints {
+function referenceFixedPoints(view: RegionView, springs: SpringList | null, withheld: ((key: number) => boolean) | null = null): ReferenceFixedPoints {
   const W = 16 * view.w;
   const D = 16 * view.h;
   const x0 = 16 * view.cx0;
@@ -870,7 +871,8 @@ function referenceFixedPoints(view: RegionView, springs: SpringList | null): Ref
       const y = Math.floor(i / layer) - 64;
       if (fluidType(reader.protoFluid(x, y, z)) !== type) continue;
       dist[i * SETTLE_CODES + FLUID_VALUE_SOURCE] = 0;
-      changed[i] = springColumn.has(i) ? 0 : 1;
+      // A spring (phase 1) or a `withheld` source (both phases) stands at (source, 0) and is never applied here.
+      changed[i] = springColumn.has(i) || (withheld !== null && withheld(i)) ? 0 : 1;
       // A proto fluid voxel (a withheld spring's too) holds its type after phase 1.
       if (standing !== null) standing[i] = standing[i]! | bit;
     }
@@ -972,14 +974,19 @@ let lastFixedPoints: ReferenceFixedPoints | null = null;
  *   `springsOfRegion`): per type, phase 1 is the fixed point with the springs' voxels at (source, 0) and never applied
  *   (the standing world), then `referenceReveal`'s replay from it, then phase 2 marks the springs changed and sweeps on
  *   to convergence. The least fixed point does not depend on order, so the bytes are the one phase's (null).
+ * - **Withheld sources** (SP7c spec §2.3, §12.1; Task 23: the permanent-only settle of `permanenceMismatch`'s
+ *   reference): each proto fluid voxel whose key (`referenceSettleKey(view, …)`) `withheld` names stands at (source, 0)
+ *   and is never applied, as phase 1 withholds the springs, with no phase 2 for it; null (the default) withholds
+ *   nothing, so every other caller's bytes are unchanged.
  * The fixed points are kept for a following `referenceReveal` and `referenceSettleOrigins` on the same view
- * (`lastFixedPoints`).
+ * (`lastFixedPoints`); a call with `withheld` leaves the slot as it was (its fixed points are not the settle's).
  */
 export function referenceSettle(
   view: RegionView, box: { x0: number; z0: number; x1: number; z1: number }, springs: SpringList | null = null,
+  withheld: ((key: number) => boolean) | null = null,
 ): Map<number, number> {
-  const f = referenceFixedPoints(view, springs);
-  lastFixedPoints = f;
+  const f = referenceFixedPoints(view, springs, withheld);
+  if (withheld === null) lastFixedPoints = f;
   const { W, D, x0, z0, fluid, water, lava } = f;
   const byteOf = (type: number, value: number, flag: boolean): number =>
     (value === FLUID_VALUE_FALLING ? packFluid(type, 0, true, flag) : packFluid(type, value === FLUID_VALUE_SOURCE ? 0 : value - 1, false, flag));

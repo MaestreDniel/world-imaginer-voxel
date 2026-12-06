@@ -1487,6 +1487,7 @@ describe('the caves metric by group (SP6b spec §13 L4: `METRICS_CAVE_GROUPS`)',
       'F4:arrivalMismatch|standingAnimated|finalBytes|isolated|springMisses|springFalseHits|truncatedColumns:F4.caves',
       'A1:dryShare:A1',
       'A2:unsupported|unsettled:A2',
+      'A2:permanenceSpring|permanenceSea|permanenceRiver|permanenceTagged:A2.permanence',
       'A3:lavaBelow54|lavaSupported|lavaSkyRegions:A3.tuning',
       'A4:aquiferBodies:A4',
       'A5:springsTruncated:A5.springs',
@@ -1588,6 +1589,8 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
         expect(got.a5Examples, `${s.label}, ${n} worker(s)`).toEqual(ref.a5Examples);
         // SP7b Task 13: F4's caves counts (the fast default regions hold no spring: every part 0, no D run).
         expect(got.f4, `${s.label}, ${n} worker(s)`).toEqual(ref.f4);
+        // SP7c Task 23: the permanence counts (the runtime classes against the reference).
+        expect(got.permanence, `${s.label}, ${n} worker(s)`).toEqual(ref.permanence);
         expect(got.rssPeakMB, `${s.label}, ${n} worker(s)`).toBeGreaterThan(0);
         // The timings differ by run; their fields do not.
         expect(Object.keys(got.ms)).toEqual(Object.keys(ref.ms));

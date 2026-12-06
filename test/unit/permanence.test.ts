@@ -23,7 +23,12 @@ import {
   FLUID_LAVA, FLUID_WATER, fluidFalling, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE,
 } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
+import { createStore } from '../../src/world/store/store';
+import { referenceSettleKey } from '../harness/refs';
+import { regionView } from '../harness/regionView';
+import { settledView } from '../harness/settledView';
 import { createSimWorld, uniformSample, type SimWorld } from '../harness/simWorld';
+import { settledBytes } from '../harness/water';
 
 /** A hand-built column sample: every lattice point holds the same lake mask, surface water level and flags. */
 function handSample(cx: number, cz: number, lakeMask: number, level: number, flags = 0): ColumnSample {
@@ -767,5 +772,51 @@ describe('openWater: open water at a glance (SP7c spec §3.4)', () => {
     // A neighbour's missing proto does not matter: no 3 × 3 is read.
     const edge = fakeWorld().pool(5, 60, 5).dropProto(1, 0);
     expect(createPermanence(edge.inputs).openWater(5, 60, 5)).toBe(true);
+  });
+});
+
+/**
+ * The region adapter of the harness reference (SP7c spec §2.3, §12.1; Task 23): `settledView` stands for the store's
+ * `generated` input over a caves region, the proto view with the global settle reference's bytes (`settledBytes`) as its
+ * fluid, no reveal table (rule 2 always derives there), and every other read the proto's.
+ */
+describe('the region adapter (SP7c spec §2.3; Task 23)', () => {
+  test('the region adapter: settledView answers the settled fluid and the proto\'s block and cave', () => {
+    // One column at (2, −1): stone, an air pocket at y 30 … 31 tagged as a worm carver's cave, a proto source at (35, 31, −14).
+    const s = createStore({ shared: false, maxBlockBytes: 16 << 20, maxByteBytes: 16 << 20 });
+    const blocks = new Uint16Array(4096);
+    const fluids = new Uint8Array(4096);
+    const caves = new Uint8Array(4096);
+    const w = s.claimColumn(2, -1, 0);
+    for (let sy = 0; sy < 24; sy++) {
+      for (let i = 0; i < 4096; i++) {
+        const y = -64 + 16 * sy + (i >> 8);
+        const lx = i & 15;
+        const lz = (i >> 4) & 15;
+        const pocket = (y === 30 || y === 31) && lx >= 2 && lx <= 5 && lz === 2;
+        blocks[i] = pocket ? AIR : STONE;
+        fluids[i] = pocket && y === 31 && lx === 3 ? WATER_SOURCE : NO_FLUID;
+        caves[i] = pocket ? CAVE_KIND.worm : 0;
+      }
+      w.setProto(sy, blocks, fluids, caves);
+    }
+    w.commit(1);
+    const view = regionView(s, 2, -1, 1, 1);
+    // The settle's one flow voxel beside the source.
+    const flow = packFluid(FLUID_WATER, 1);
+    const bytes = settledBytes(view, new Map([[referenceSettleKey(view, 36, 31, -14), flow]]));
+    const v = settledView(view, 2, -1, bytes.fl);
+    expect([v.cx, v.cz]).toEqual([2, -1]);
+    expect(v.fluid(4, 31, 2), 'the settled flow').toBe(flow);
+    expect(v.fluid(3, 31, 2), 'the proto source').toBe(WATER_SOURCE);
+    expect(v.fluid(5, 31, 2), 'dry air').toBe(NO_FLUID);
+    expect(s.proto(2, -1)!.fluid(4, 31, 2), 'the proto holds no flow there').toBe(NO_FLUID);
+    const section = v.sectionFluid((31 + 64) >> 4);
+    expect(typeof section === 'number' ? section : section[((31 + 64) & 15) * 256 + 2 * 16 + 4], 'sectionFluid holds the flow').toBe(flow);
+    expect(v.block(4, 31, 2), 'the proto\'s block').toBe(AIR);
+    expect(v.block(4, 29, 2)).toBe(STONE);
+    expect(v.cave(4, 31, 2), 'the proto\'s cave byte').toBe(CAVE_KIND.worm);
+    expect(v.cave(4, 29, 2)).toBe(0);
+    expect(v.revealTable(), 'no reveal table: rule 2 always derives').toBeNull();
   });
 });
