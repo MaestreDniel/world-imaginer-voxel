@@ -8,13 +8,17 @@ import { exportPreset, importPreset } from '../../src/core/params/presets';
 import { PROFILE_IDS, resolveProfile } from '../../src/core/params/profiles';
 import { SCHEMA } from '../../src/core/params/schema';
 import { checkRegistry, STAGES } from '../../src/core/stage/registry';
-import { u2 } from '../../src/metrics/liveness';
+import { parseU2Part, u2 } from '../../src/metrics/liveness';
 import { currentTier, metricTest } from '../harness/metric';
 import { randomParams } from '../harness/params';
 import { currentShape, README_PATH, readmeBlock, readShapeLock, shapeViolations } from '../harness/schemaShape';
 import { testRng } from '../harness/stats';
 
-metricTest('U4', ['registryIssues', 'migrationFailures', 'shapeLockViolations', 'readmeStale'], () => {
+// SP7c spec §1, lever 1: with `METRICS_U2_PART` k/n (CI's two quick shards, 0/2 and 1/2) the file decides only its
+// part of U2's leaves (`u2PartLeaves`); U4 runs only in part 0 (or with no part), so the parts never write it twice.
+const U2_PART = parseU2Part(process.env.METRICS_U2_PART);
+
+if (U2_PART === null || U2_PART.k === 0) metricTest('U4', ['registryIssues', 'migrationFailures', 'shapeLockViolations', 'readmeStale'], () => {
   const registryIssues = checkRegistry(SCHEMA, STAGES).length;
 
   let migrationFailures = 0;
@@ -48,11 +52,13 @@ const TIER = currentTier();
 if (TIER === 'fast') {
   test.skip('U2: read on quick and full only (the same computation on every tier; SP7b spec §2, rulings R15)', () => {});
 } else {
+  // One metricTest for U2 whatever the part: the gate is min 1 (every leaf live), so each part's verdict implies the
+  // whole's (SP7c spec §1); each part writes its own leaves file, `U2.leaves.<k>.json`, the whole run `U2.leaves.json`.
   metricTest('U2', ['value'], () => {
-    const r = u2();
+    const r = u2('42', U2_PART);
     const out = new URL('./.out/', import.meta.url);
     mkdirSync(out, { recursive: true });
-    writeFileSync(new URL('U2.leaves.json', out), `${JSON.stringify(r.results, null, 2)}\n`);
+    writeFileSync(new URL(U2_PART === null ? 'U2.leaves.json' : `U2.leaves.${U2_PART.k}.json`, out), `${JSON.stringify(r.results, null, 2)}\n`);
     const dead = r.results.filter((l) => !l.live).map((l) => `${l.path} (class ${l.cls ?? '?'})`);
     expect.soft(dead, 'dead leaves, each with the class meant to exercise it').toEqual([]);
     return { value: r.value };

@@ -39,11 +39,11 @@ const unitFiles = (...names: string[]): string[] => names.map((n) => `test/unit/
 const HEAVY_A = unitFiles('surfaceFuzz', 'floatingRules', 'fieldSlice', 'relight', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity',
   'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings',
   'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth');
-// SP7c (its spec §12.5; the plan's shard rule): its new unit files join heavy-b, Task 5's fluidFinite first, Task 7's
-// permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep, Task 16's drainMap, Task 19's fluidSim,
-// Task 22's simWriter.
+// SP7c (its spec §12.5; the plan's shard rule): its new unit files join heavy-b, Task 2's u2Parts first (the CI lane),
+// then Task 5's fluidFinite, Task 7's permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep,
+// Task 16's drainMap, Task 19's fluidSim, Task 22's simWriter.
 const HEAVY_B = unitFiles('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
-  'surfaceProbe', 'columnStage', 'modifyMode', 'fluidFinite', 'permanence', 'simReader',
+  'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
   'permanentFlow', 'fluidStep', 'drainMap', 'fluidSim', 'simWriter');
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
 // SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, all four files here by the measured times.
@@ -58,15 +58,15 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(shardArgs(SHARDS, 'liveness')).toEqual(LIVENESS);
     // The 21 heavy files of SP6b Task 31, SP7a Task 55a's five and SP7b's new files (Task 7's fileCost, Task 9's
     // revealSprings, Task 11's revealArrival, Task 12's revealTable, Task 13's refsReveal, Task 14's meshReveal, Task
-    // 16's revealManager, Task 26's riverMouth) and SP7c's (Task 5's fluidFinite, Task 7's permanence, Task 10's
-    // simReader, Task 11's permanentFlow, Task 13's fluidStep, Task 16's drainMap, Task 19's fluidSim, Task 22's
-    // simWriter) are heavy-a's and heavy-b's.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(42);
+    // 16's revealManager, Task 26's riverMouth) and SP7c's (Task 2's u2Parts, Task 5's fluidFinite, Task 7's
+    // permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep, Task 16's drainMap, Task 19's
+    // fluidSim, Task 22's simWriter) are heavy-a's and heavy-b's.
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(43);
     const named = [...HEAVY_A, ...HEAVY_B, ...LIVENESS];
-    expect(new Set(named).size).toBe(52);
+    expect(new Set(named).size).toBe(53);
     for (const f of unitFiles('densityFast', 'carve')) expect(named).not.toContain(f);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 52);
+    expect(rest).toHaveLength(2 * 53);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });
@@ -75,7 +75,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(() => shardArgs(SHARDS, 'nope')).toThrow('unknown shard nope; shards: heavy-a, heavy-b, liveness, rest');
   });
 
-  test('the metrics-quick table by (file, env) (SP6b spec §13 L1-L4): T1-T5 and S1-S3 by profile, the caves by group (caves-biomes after caves-presets, Task 27), apply with the default profile; Task 58\'s folds, the large profile\'s column slices (ruling U15) and region-params (SP7b spec §2 item 1)', () => {
+  test('the metrics-quick table by (file, env) (SP6b spec §13 L1-L4): T1-T5 and S1-S3 by profile, the caves by group (caves-biomes after caves-presets, Task 27), apply with the default profile; Task 58\'s folds, the large profile\'s column slices (ruling U15) and region-params (SP7b spec §2 item 1); U2 by leaf range in region-params and render (SP7c spec §1)', () => {
     const T = 'test/metrics/terrain.metric.ts';
     const S = 'test/metrics/surface.metric.ts';
     const C = 'test/metrics/caves.metric.ts';
@@ -94,14 +94,22 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       'terrain-large-waterfalls-slice-1': { files: [T, W], env: large('1/2') },
       'surface-large-slice-0': { files: [S], env: large('0/2') },
       'surface-large-slice-1': { files: [S], env: large('1/2') },
-      render: ['test/metrics/render.metric.ts', 'test/metrics/light.metric.ts', 'test/metrics/g1.metric.ts', 'test/metrics/stream.metric.ts'],
+      // SP7c spec §1 (lever 1): U2's leaf range 1/2 (`METRICS_U2_PART`) beside the renderer's files.
+      render: {
+        files: [
+          'test/metrics/render.metric.ts', 'test/metrics/light.metric.ts', 'test/metrics/g1.metric.ts', 'test/metrics/stream.metric.ts',
+          'test/metrics/params.metric.ts',
+        ],
+        env: { METRICS_U2_PART: '1/2' },
+      },
       caves: { files: [C], env: { METRICS_CAVE_GROUPS: 'default' } },
       'caves-presets-edit-clipboard': {
         files: [C, 'test/metrics/edit.metric.ts', 'test/metrics/clipboard.metric.ts'], env: { METRICS_CAVE_GROUPS: 'presets' },
       },
       'caves-biomes-persist': { files: [C, 'test/metrics/persist.metric.ts'], env: { METRICS_CAVE_GROUPS: 'biomes' } },
-      // SP7b spec §2 item 1 (D26): U2 (`params.metric.ts`) out of `rest`, beside region (no env).
-      'region-params': ['test/metrics/region.metric.ts', 'test/metrics/params.metric.ts'],
+      // SP7b spec §2 item 1 (D26): U2 (`params.metric.ts`) out of `rest`, beside region; SP7c spec §1: its leaf range 0/2
+      // (U4 with it), the two env shards partitioning the file.
+      'region-params': { files: ['test/metrics/region.metric.ts', 'test/metrics/params.metric.ts'], env: { METRICS_U2_PART: '0/2' } },
       rest: null,
     });
     // The merge (the `metrics-merge` job): the three sliced files with the slices' profile, reading the two slices.
@@ -114,8 +122,8 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(shardEnv(METRIC_SHARDS, 'surface-large-slice-1')).toEqual(large('1/2'));
     expect(shardArgs(METRIC_SHARDS, 'caves-presets-edit-clipboard')).toEqual([C, 'test/metrics/edit.metric.ts', 'test/metrics/clipboard.metric.ts']);
     expect(shardEnv(METRIC_SHARDS, 'caves-biomes-persist')).toEqual({ METRICS_CAVE_GROUPS: 'biomes' });
-    expect(shardEnv(METRIC_SHARDS, 'render')).toEqual({});
-    expect(shardEnv(METRIC_SHARDS, 'region-params')).toEqual({});
+    expect(shardEnv(METRIC_SHARDS, 'render')).toEqual({ METRICS_U2_PART: '1/2' });
+    expect(shardEnv(METRIC_SHARDS, 'region-params')).toEqual({ METRICS_U2_PART: '0/2' });
     expect(shardEnv(METRIC_SHARDS, 'rest')).toEqual({});
     // apply.metric.ts runs once, with the default profile (L1); edit, clipboard and persist once each.
     const shardsOf = (f: string): string[] => Object.entries(METRIC_SHARDS)
@@ -126,7 +134,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(shardsOf(S)).toEqual(['terrain-surface-default', 'surface-large-slice-0', 'surface-large-slice-1']);
     expect(shardsOf(C)).toEqual(['caves', 'caves-presets-edit-clipboard', 'caves-biomes-persist']);
     for (const f of ['edit', 'clipboard', 'persist']) expect(shardsOf(`test/metrics/${f}.metric.ts`)).toHaveLength(1);
-    expect(shardsOf('test/metrics/params.metric.ts')).toEqual(['region-params']);
+    expect(shardsOf('test/metrics/params.metric.ts')).toEqual(['render', 'region-params']);
     expect(shardsOf('test/metrics/region.metric.ts')).toEqual(['region-params']);
     // 11 shards: with the unit table's 4, metrics-fast's 4 and `check`, the 20 parallel test jobs (SP6b spec §13; the
     // Free plan's 20 concurrent jobs); `metrics-merge` runs after metrics-quick and is not counted.
@@ -162,7 +170,8 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
     expect(r.stdout).toMatch(/^terrain-surface-default: test\/metrics\/apply\.metric\.ts test\/metrics\/surface\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^terrain-large-waterfalls-slice-1: test\/metrics\/terrain\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^render: test\/metrics\/g1\.metric\.ts test\/metrics\/light\.metric\.ts test\/metrics\/render\.metric\.ts test\/metrics\/stream\.metric\.ts$/m);
+    // SP7c spec §1: `render` runs U2's leaf range 1/2 (`params.metric.ts`) beside its four files.
+    expect(r.stdout).toMatch(/^render: test\/metrics\/g1\.metric\.ts test\/metrics\/light\.metric\.ts test\/metrics\/params\.metric\.ts test\/metrics\/render\.metric\.ts test\/metrics\/stream\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^surface-large-slice-0: test\/metrics\/surface\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^region-params: test\/metrics\/params\.metric\.ts test\/metrics\/region\.metric\.ts$/m);
     expect(r.stdout).not.toMatch(/^region:/m);

@@ -989,6 +989,78 @@ Every dispatch prompt forbids killing or touching processes the agent did not st
 
 ### CI at the start (Tasks 2-4)
 
+**Task 2: U2's profile** (2026-12-05, the laptop pinned to CPUs 0-3 by `taskset -c 0-3`, as SP7b's 8a, under `systemd-run --scope -p MemoryMax=6G`; plain Node, `u2('42', null, onLeaf)` timing each leaf with `performance.now()`). Setup (the default base, the class and cave class columns) 17.9 s; the 213 leaves 126.4 s; the islands base 0.06 s; 144.3 s in all. Four witness searches are 97.4 s of the leaves: `springs.water.tries` 38.5 s, `caves.biomes.abyss.cMin` 32.8 s, `springs.island.tries` 14.7 s, `springs.lava.tries` 11.4 s; then `aquifer.lavaThreshold` 2.0 s, `caves.cheese.maxY` 1.9 s, `springs.lava.minFall` 1.8 s, `caves.noodles.minY` 1.7 s; 134 leaves take under 0.05 s. The five island leaves take 0.05 s together. The per-leaf seconds, rounded to 0.1 s (at least 0.1), are `U2_LEAF_COST` (`src/metrics/u2Costs.ts`); `u2PartLeaves(2)` splits them greedy longest-first into 69.4 s (part 0, 104 leaves) and 69.3 s (part 1, 109 leaves, the island leaves among them), each part paying the 17.9 s setup again.
+
+**Task 2: the cold local simulation** (the same CPU set and scope, metrics-quick tier, `--maxWorkers=3`, `rm -rf test/.cache/regions` before each run, each run alone under the heavy lock). Projected CI job = local vitest × 1.69 (SP7b's local-to-CI factor, S7b:1748) + about 25 s; the line for a quick job is about 5:20 (local about 174 s).
+
+| run | files | env | local vitest | projected job | room to 5:20 |
+|---|---|---|---|---|---|
+| `region-params`, part 0 | region, params | `METRICS_U2_PART=0/2` | 150.1 s | 4:39 | 41 s |
+| `render`, part 1 | render, light, g1, stream, params | `METRICS_U2_PART=1/2` | 166.8 s | 5:07 | 13 s |
+| `region` without U2 | region | — | 137.1 s | 4:17 | 63 s |
+| `render` without U2 | render, light, g1, stream | — | 123.3 s | 3:53 | 87 s |
+| the whole U2 | params | — | 140.7 s | 4:23 | — |
+
+Check: `U2.leaves.0.json` ∪ `U2.leaves.1.json` equals `U2.leaves.json` (213 leaves, the same paths, `live`, `cls` and `via`); each part's U2 value 1 (104 of 104, 109 of 109). U2 adds 13 s to `region` and 44 s to `render`, against the 140.7 s it takes alone. **Decision:** both projected quick jobs are under about 5:20 (local 150.1 s and 166.8 s, under about 174 s), so Task 3 follows, with no Task 4a before the push; `render`'s part 1 has the least room (13 s projected).
+
+**Task 3: the two cold runs** (`sp7c/lane-ci` at c7d2c30, `ci(sp7c): U2's two leaf ranges in region-params and render (spec §1)`; run 47483001286, attempts #1 and #2). `params.metric.ts` runs U2's leaf range 0/2 (104 leaves, and U4) in `region-params` and 1/2 (109 leaves, the island leaves among them) in `render`, through `METRICS_U2_PART`; the two env shards partition the file (`node .github/scripts/metricShards.mjs check`), so the job count stays 20 (`check` 1, `unit` 4, `metrics-fast` 4, `metrics-quick` 11; `changes`, `metrics-merge` and `ci-ok` beside). Both attempts were cold: every region-cache step of quick and fast (`region-params`, `render`, the three caves shards, fast `caves-clipboard` and fast `rest`; the other shards save no dump) logged "Cache not found", #1 on the branch's first push and #2 after the branch's seven `regions-*` caches were deleted. Wall = the first job's start to `ci-ok`'s end.
+
+| job | #1 job | #1 vitest | #2 job | #2 vitest |
+|---|---|---|---|---|
+| `check` | 5:42 | 315 s | 3:59 | 214 s |
+| `unit (heavy-a)` | 5:41 | 326 s | 4:32 | 252 s |
+| `unit (heavy-b)` | 5:03 | 286 s | 2:58 | 165 s |
+| `unit (liveness)` | 4:13 | 234 s | 3:00 | 168 s |
+| `unit (rest)` | 5:15 | 298 s | 4:04 | 231 s |
+| `metrics-fast (caves-clipboard)` | 3:14 | 176 s | 2:25 | 127 s |
+| `metrics-fast (rest)` | 3:12 | 171 s | 3:37 | 202 s |
+| `metrics-fast (surface)` | 4:05 | 225 s | 3:05 | 167 s |
+| `metrics-fast (terrain)` | 4:17 | 233 s | 4:10 | 235 s |
+| `metrics-quick (caves-biomes-persist)` | 4:49 | 263 s | 3:50 | 207 s |
+| `metrics-quick (caves-presets-edit-clipboard)` | 3:35 | 191 s | 4:32 | 250 s |
+| `metrics-quick (caves)` | 4:38 | 251 s | 3:30 | 192 s |
+| `metrics-quick (region-params)` | 3:36 | 192 s | 4:25 | 244 s |
+| `metrics-quick (render)` | 3:25 | 177 s | 3:33 | 181 s |
+| `metrics-quick (rest)` | 2:14 | 118 s | 2:37 | 140 s |
+| `metrics-quick (surface-large-slice-0)` | 3:18 | 177 s | 1:52 | 93 s |
+| `metrics-quick (surface-large-slice-1)` | 1:57 | 98 s | 2:02 | 107 s |
+| `metrics-quick (terrain-large-waterfalls-slice-0)` | 3:53 | 210 s | 3:20 | 175 s |
+| `metrics-quick (terrain-large-waterfalls-slice-1)` | 3:58 | 213 s | 3:26 | 173 s |
+| `metrics-quick (terrain-surface-default)` | 3:33 | 187 s | 3:27 | 190 s |
+| `metrics-merge` | 0:12 | 2 s | 0:15 | 2 s |
+| **wall** | **5:59** | | **5:06** | |
+
+U2's parts: `params.metric.ts` 135.8 s and 172.6 s in `region-params` (part 0), 169.9 s and 174.5 s in `render` (part 1), against 288 s whole at SP7b's exit; `region-params` fell from 5:32 to 3:36 and 4:25, and `render` took part 1 at 3:25 and 3:33. No quick job passed about 5:20 (the longest 4:49 and 4:32). The pole of #1 was `check` (5:42, ending at 5:54) with `unit (heavy-a)` beside it (5:41), both over their about 5:38 line on that run's slow runners (every unit job 1:09-2:05 slower than on #2); #2's were `caves-presets-edit-clipboard` and `unit (heavy-a)` (4:32 each). Both cold walls of run 47483001286 are ≤ 6:00 with 20 jobs; the third cold run (below) is not. `test/harness/fileCost.ts`' metrics-quick `params` entry becomes the larger part's median over #1 and #2 (part 1, 172.2 s; was 198.1 s), and `noise`, quick `rest`'s longest file, is re-read from the same runs (128.7 s; was 177.3 s), so U2 still sorts first among quick `rest`'s files.
+
+**Task 3: the third cold run** (run 47487553128, attempt 1, the push of f8714b4, `docs(sp7c): CI at the start measured (spec §1)`). It is cold too: that commit edits `test/harness/fileCost.ts`, so the region-cache key `hashFiles('src/**', 'test/harness/**', 'package-lock.json')` (`ci.yml:170`) changed (`850387f2…`, was `fe14…`), and all seven region-cache steps (quick `region-params`, `render`, `caves`, `caves-presets-edit-clipboard`, `caves-biomes-persist`; fast `caves-clipboard`, `rest`) logged "Cache not found", then "Cache saved". Its code is #1's and #2's but for the FILE_COST entries, which change no shard's file order. Wall = `changes`' start (06:10:37) to `ci-ok`'s end (06:16:40).
+
+| job | #3 job | #3 vitest |
+|---|---|---|
+| `check` | 3:04 | 168 s |
+| `unit (heavy-a)` | 5:47 | 329 s |
+| `unit (heavy-b)` | 3:38 | 202 s |
+| `unit (liveness)` | 5:27 | 302 s |
+| `unit (rest)` | 3:10 | 175 s |
+| `metrics-fast (caves-clipboard)` | 2:37 | 137 s |
+| `metrics-fast (rest)` | 4:40 | 260 s |
+| `metrics-fast (surface)` | 3:07 | 167 s |
+| `metrics-fast (terrain)` | 2:20 | 125 s |
+| `metrics-quick (caves-biomes-persist)` | 5:01 | 277 s |
+| `metrics-quick (caves-presets-edit-clipboard)` | 4:36 | 252 s |
+| `metrics-quick (caves)` | 4:35 | 254 s |
+| `metrics-quick (region-params)` | 3:13 | 170 s |
+| `metrics-quick (render)` | 3:56 | 212 s |
+| `metrics-quick (rest)` | 3:05 | 154 s |
+| `metrics-quick (surface-large-slice-0)` | 2:31 | 131 s |
+| `metrics-quick (surface-large-slice-1)` | 2:33 | 134 s |
+| `metrics-quick (terrain-large-waterfalls-slice-0)` | 3:26 | 180 s |
+| `metrics-quick (terrain-large-waterfalls-slice-1)` | 3:04 | 166 s |
+| `metrics-quick (terrain-surface-default)` | 4:28 | 248 s |
+| `metrics-merge` | 0:26 | 1 s |
+| **wall** | **6:03** | |
+
+U2's parts: 116.8 s in `region-params` (beside `region.metric.ts` 168.8 s) and 192.4 s in `render` (beside light 176.3 s, render 174.9 s, stream 34.6 s); quick `rest`'s noise 153.5 s. No quick job passed about 5:20 (the longest `caves-biomes-persist` 5:01; `metrics-merge` ended at 5:37). The pole was `unit (heavy-a)`, 5:47 (vitest 329 s, `surfaceFuzz.test.ts` 265.9 s of it), ending at 5:55, with `unit (liveness)` 5:27 next: heavy-a read 5:41, 4:32 and 5:47 on the three cold runs, beside SP7b's 5:46, at or over its about 5:38 line on two of them. **Decision:** a cold wall past 6:00, so Task 4's trigger is met; the pole is `unit (heavy-a)`, not U2 nor terrain-large, so 4a and 4b do not apply and the lever is 4c (heavy-a's files re-placed by measured cost among the four unit shards, no job added; on `sp7c/water-sim` after MP1). Whether 4c runs now or later is the controller's ruling.
+
 ### Main lane (Tasks 5-35)
 
 **The reader audit (Task 5, §2.2).** `grep -rn "fluid" src --include=*.ts` outside `src/gen/` and `src/sim/` (758 lines in 76 files, after Task 5's `fluid.ts`), with `grep -rn "& 255\|& 0xFF\|>> 4) & 3\|& 0x30\|& 48"` and `grep -rn "WATER_SOURCE\|LAVA_SOURCE\|NO_FLUID"` over the same tree. Every read that decides on a fluid byte goes through the accessors (`fluidType`, `fluidLevel`, `fluidFalling`, `fluidUnsettled`, `hasFluid`) or through `surfaceHeight`, `effOpacity`, `effEmit` and `fallBlocked`, which use them: the mesher (`src/mesh/fluid.ts`, `greedy.ts`, `boxes.ts`, `column.ts`), the X-ray key (`src/mesh/xray.ts:135`), light (`src/light/initial.ts`, `relight.ts`, `src/world/blocks/light.ts`), the eye (`eyeFluidAt`, `src/ui/world/frameStep.ts:184`), aim (`src/player/raycast.ts:188`), the bucket (`src/player/interaction.ts:171`, `:197`) and the inspector's and cross-section's colours (`src/ui/inspector/sliceModel.ts`, `src/ui/crossSection/voxels.ts`). The raw uses, each reading only bits 0-6 or comparing with 0, which bit 7 (set only on water, D16, D37) never changes:

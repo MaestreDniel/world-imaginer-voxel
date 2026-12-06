@@ -1,0 +1,91 @@
+/**
+ * U2 by balanced leaf range (SP7c spec §1, lever 1): `u2PartLeaves` splits `u2Leaves()` into parts balanced by the
+ * measured per-leaf cost (`U2_LEAF_COST`), greedy longest-first, the island leaves one unit (the islands base is built
+ * only in the part holding them); `parseU2Part` reads `METRICS_U2_PART`. The parts cover every leaf exactly once, as
+ * `shards.test.ts` does for files, so the sample is not reduced.
+ */
+import { describe, expect, test } from 'vitest';
+import { isIslandLeaf, parseU2Part, u2Leaves, u2PartLeaves } from '../../src/metrics/liveness';
+import { U2_LEAF_COST } from '../../src/metrics/u2Costs';
+
+const PATHS = u2Leaves().map((l) => l.path);
+const MEDIAN = ((): number => {
+  const v = Object.values(U2_LEAF_COST).sort((a, b) => a - b);
+  const m = v.length >> 1;
+  return v.length % 2 === 1 ? v[m]! : (v[m - 1]! + v[m]!) / 2;
+})();
+const costOf = (p: string): number => U2_LEAF_COST[p] ?? MEDIAN;
+const sum = (paths: readonly string[]): number => paths.reduce((s, p) => s + costOf(p), 0);
+
+describe('u2PartLeaves (SP7c spec §1, lever 1)', () => {
+  const parts = u2PartLeaves(2);
+
+  test('the two parts cover u2Leaves() exactly once', () => {
+    expect(parts).toHaveLength(2);
+    const all = parts.flat();
+    expect(all).toHaveLength(PATHS.length);
+    expect(new Set(all).size).toBe(PATHS.length);
+    expect([...all].sort()).toEqual([...PATHS].sort());
+    for (const part of parts) expect(part.length).toBeGreaterThan(0);
+  });
+
+  test('each part keeps u2Leaves() order', () => {
+    for (const part of parts) expect(part).toEqual(PATHS.filter((p) => part.includes(p)));
+  });
+
+  test('the island leaves lie in one part', () => {
+    const islands = PATHS.filter(isIslandLeaf);
+    expect(islands.length).toBeGreaterThan(0);
+    const holding = parts.filter((part) => part.some(isIslandLeaf));
+    expect(holding).toHaveLength(1);
+    for (const p of islands) expect(holding[0]).toContain(p);
+  });
+
+  test('the parts\' costs differ by at most the largest unit', () => {
+    const islandUnit = sum(PATHS.filter(isIslandLeaf));
+    const largest = Math.max(islandUnit, ...PATHS.filter((p) => !isIslandLeaf(p)).map(costOf));
+    const [a, b] = parts.map(sum) as [number, number];
+    console.log(`U2 parts: ${a.toFixed(1)} s and ${b.toFixed(1)} s (ratio ${(Math.max(a, b) / Math.min(a, b)).toFixed(3)}), largest unit ${largest.toFixed(1)} s`);
+    expect(Math.abs(a - b)).toBeLessThanOrEqual(largest);
+  });
+
+  test('every U2_LEAF_COST key is a leaf path, every value a finite positive number', () => {
+    const leaves = new Set(PATHS);
+    expect(Object.keys(U2_LEAF_COST).length).toBeGreaterThan(0);
+    for (const [k, v] of Object.entries(U2_LEAF_COST)) {
+      expect(leaves.has(k), `${k} is not a leaf of u2Leaves()`).toBe(true);
+      expect(Number.isFinite(v) && v > 0, `${k}: ${v}`).toBe(true);
+    }
+  });
+
+  test('u2PartLeaves(1) is one part with every leaf; the split is deterministic and longest-first', () => {
+    expect(u2PartLeaves(1)).toEqual([PATHS]);
+    expect(u2PartLeaves(2)).toEqual(parts);
+    // The last non-island leaf: assigned in schema order, the leaves before it would already have split between the
+    // parts, so it ends up alone in part 0 only if the units go longest-first.
+    const nonIsland = PATHS.filter((p) => !isIslandLeaf(p));
+    const heavy = nonIsland.at(-1)!;
+    const ones = Object.fromEntries(PATHS.map((p) => [p, 1]));
+    const split = u2PartLeaves(2, { ...ones, [heavy]: PATHS.length * 10 });
+    expect(split[0]).toEqual([heavy]);
+    expect(split[1]).toEqual(PATHS.filter((p) => p !== heavy));
+    // Ties go by first path ascending, then to the lower k: two equal heavy leaves whose schema order is the reverse of
+    // their path order land with the smaller path in part 0.
+    const i = nonIsland.findIndex((p, j) => j > 0 && p < nonIsland[j - 1]!);
+    expect(i).toBeGreaterThan(0);
+    const [late, early] = [nonIsland[i]!, nonIsland[i - 1]!];
+    const tie = u2PartLeaves(2, { ...ones, [early]: PATHS.length * 10, [late]: PATHS.length * 10 });
+    expect(tie[0]).toContain(late);
+    expect(tie[1]).toContain(early);
+  });
+});
+
+describe('parseU2Part (SP7c spec §1: METRICS_U2_PART)', () => {
+  test('parseU2Part', () => {
+    expect(parseU2Part(undefined)).toBeNull();
+    expect(parseU2Part('')).toBeNull();
+    expect(parseU2Part('0/2')).toEqual({ k: 0, n: 2 });
+    expect(parseU2Part('1/2')).toEqual({ k: 1, n: 2 });
+    for (const raw of ['2/2', '0/1', 'a/b', '1']) expect(() => parseU2Part(raw)).toThrow(`METRICS_U2_PART '${raw}' is not k/n`);
+  });
+});
