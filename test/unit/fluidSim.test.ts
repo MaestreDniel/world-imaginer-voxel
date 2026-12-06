@@ -11,7 +11,7 @@ import { FLUID_FINITE, FLUID_WATER, fluidType, packFluid, volumeOf, WATER_SOURCE
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createFakeClock } from '../harness/fakeClock';
 import { staircaseWorld, type ProtoWorld } from '../harness/protoWorld';
-import { createSimWorld, uniformSample, type SimWorld, type SimWorldBox } from '../harness/simWorld';
+import { createSimWorld, lakeRimWorld, type SimWorld, type SimWorldBox } from '../harness/simWorld';
 
 const water = (level: number): number => packFluid(FLUID_WATER, level, false, false);
 /** A finite 1/8 voxel marked falling: on rock its step writes it once, landed, and moves nothing (SP7c §3.4 step 4). */
@@ -309,22 +309,13 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
       w.clearFlows();
       return [w, [[0, 1, 0]]];
     };
-    /** Task 18's lake rim broken above a valley (`fluidStep.test.ts`' fixture, classified). */
+    /** Task 18's lake rim broken above a valley (`lakeRimWorld`, `fluidStep.test.ts`' fixture, classified). */
     const lakeRim = (): [SimWorld, Array<[number, number, number]>] => {
-      const w = createSimWorld({ x0: -16, y0: 24, z0: -16, w: 80, h: 11, d: 80 }, (y) => (y <= 25 ? STONE : AIR));
-      for (let z = -16; z < 64; z++) {
-        for (let x = -16; x < 64; x++) {
-          const top = x <= 30 ? 32 : z === -16 || z === 63 || x === 63 ? 34 : 25;
-          for (let y = 26; y <= top; y++) w.setBlock(x, y, z, STONE);
-        }
-      }
-      for (let y = 30; y <= 32; y++) for (let z = 10; z <= 29; z++) for (let x = 10; x <= 29; x++) w.setFluid(x, y, z, WATER_SOURCE);
-      w.generate();
-      w.classOf = w.classify(uniformSample({ lakeMask: 1, surfaceWaterLevel: 32 }));
-      expect(w.classOf(20, 32, 20), 'the lake').toBe(CLASS_FINITE);
-      w.write(30, 32, 20, AIR << 8);
-      w.write(30, 31, 20, AIR << 8);
-      return [w, [[30, 32, 20], [30, 31, 20]]];
+      const w = lakeRimWorld();
+      expect(w.classOf(24, 32, 24), 'the lake').toBe(CLASS_FINITE);
+      w.write(30, 32, 24, AIR << 8);
+      w.write(30, 31, 24, AIR << 8);
+      return [w, [[30, 32, 24], [30, 31, 24]]];
     };
     for (const [name, make, maxTicks] of [['the lone source', loneSource, 1000], ['the spring', spring, 1000], ['the lake rim', lakeRim, 20_000]] as const) {
       const logs: Logged[][] = [];
@@ -745,20 +736,6 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
       w.classOf = () => CLASS_FINITE;
       return w;
     };
-    /** Task 18's lake rim broken above a valley (the tick-log fixture above). */
-    const lakeRim = (): SimWorld => {
-      const w = createSimWorld({ x0: -16, y0: 24, z0: -16, w: 80, h: 11, d: 80 }, (y) => (y <= 25 ? STONE : AIR));
-      for (let z = -16; z < 64; z++) {
-        for (let x = -16; x < 64; x++) {
-          const top = x <= 30 ? 32 : z === -16 || z === 63 || x === 63 ? 34 : 25;
-          for (let y = 26; y <= top; y++) w.setBlock(x, y, z, STONE);
-        }
-      }
-      for (let y = 30; y <= 32; y++) for (let z = 10; z <= 29; z++) for (let x = 10; x <= 29; x++) w.setFluid(x, y, z, WATER_SOURCE);
-      w.generate();
-      w.classOf = w.classify(uniformSample({ lakeMask: 1, surfaceWaterLevel: 32 }));
-      return w;
-    };
     const fixtures: Fixture[] = [
       ['the lone source', loneSource, (w, sim) => { scheduleAround(sim, 0, 1, 0); runToRest(sim, 1000); }],
       ['the spring\'s cut and uncut fall', cliffSpring, (w, sim) => {
@@ -768,9 +745,10 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
         expect(runToRest(sim, 1000)).toBeLessThan(1000);
       }],
       ['the capped spill', lakeStaircase, (w, sim) => { edit(w, sim, 13, 6, 0, AIR << 8); expect(runToRest(sim, 20_000)).toBeLessThan(20_000); }],
-      ['the lake rim', lakeRim, (w, sim) => {
-        edit(w, sim, 30, 32, 20, AIR << 8);
-        edit(w, sim, 30, 31, 20, AIR << 8);
+      // Task 18's lake rim broken above a valley (`lakeRimWorld`, the tick-log fixture above).
+      ['the lake rim', lakeRimWorld, (w, sim) => {
+        edit(w, sim, 30, 32, 24, AIR << 8);
+        edit(w, sim, 30, 31, 24, AIR << 8);
         expect(runToRest(sim, 20_000)).toBeLessThan(20_000);
       }],
     ];

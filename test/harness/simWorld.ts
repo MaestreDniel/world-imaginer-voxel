@@ -7,7 +7,8 @@
  * the proto and the generated value, with SP7b's reveal tables on request), `uniformSample` its column samples. Task 13
  * makes it the stepper's `StepWorld`: the class function `classOf`, the entry rule modulo bit 7, `classify`,
  * `finiteEighths`, and the round driver `runRounds` with its tick log; Task 17 adds `openWater` from `classify`'s
- * permanence (the stepper's `openWater` option).
+ * permanence (the stepper's `openWater` option); Task 22b the lake-rim fixture `lakeRimWorld` the stepper's and the
+ * engine's tests share.
  */
 import { HEIGHT, MIN_Y, REVEAL_HEADER_WORDS } from '../../src/core/constants';
 import { colKey, SECTION_VOXELS, sectionBaseY } from '../../src/core/coords';
@@ -18,8 +19,8 @@ import { NO_ENTRY } from '../../src/sim/diffStore';
 import { voxelClass, type ClassOf, type Stepper, type StepWorld } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import type { StartView } from '../../src/sim/simReader';
-import { FLUID_FINITE, FLUID_WATER, fluidType, volumeOf } from '../../src/world/blocks/fluid';
-import { AIR, FLUID_MODE } from '../../src/world/blocks/index';
+import { FLUID_FINITE, FLUID_WATER, fluidType, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
 import type { ColumnView } from '../../src/world/store/api';
 import { ProtoWorld } from './protoWorld';
 
@@ -344,6 +345,29 @@ export function uniformSample(o: { lakeMask: 0 | 1; surfaceWaterLevel: number; r
     s.flags.fill(o.riverWet === true ? 1 : 0);
     return s;
   };
+}
+
+/**
+ * Task 18's lake rim above a valley at Task 36's `lakeRim` size (SP7c §3.8; rulings R18), generated and classified,
+ * the rim still whole: a 48 × 48 box (x, z 0 … 47: the gap column (1, 1)'s 3 × 3, which is also the lake column's
+ * classifier window), y 24 … 34, stone up to y 25; west of the valley (x ≤ 30) stone up to y 32 holding a 12 × 12 × 3
+ * lake of proto sources (x, z 18 … 29, y 30 … 32; 3,456 eighths), its east rim at x 30; the valley floor at y 25 for
+ * x 31 … 42, z 18 … 29 (144 voxels a layer: the lake's 2,304 eighths at y 31 … 32 fill two), walled up to y 34
+ * everywhere else east of the rim. `classOf` is `classify` over a lake sample at level 32. The tests break the rim at
+ * (30, 32, 24) and (30, 31, 24), the gap's layers 32 and 31 in column (1, 1).
+ */
+export function lakeRimWorld(): SimWorld {
+  const w = createSimWorld({ x0: 0, y0: 24, z0: 0, w: 48, h: 11, d: 48 }, (y) => (y <= 25 ? STONE : AIR));
+  for (let z = 0; z < 48; z++) {
+    for (let x = 0; x < 48; x++) {
+      const top = x <= 30 ? 32 : x <= 42 && z >= 18 && z <= 29 ? 25 : 34;
+      for (let y = 26; y <= top; y++) w.setBlock(x, y, z, STONE);
+    }
+  }
+  for (let y = 30; y <= 32; y++) for (let z = 18; z <= 29; z++) for (let x = 18; x <= 29; x++) w.setFluid(x, y, z, WATER_SOURCE);
+  w.generate();
+  w.classOf = w.classify(uniformSample({ lakeMask: 1, surfaceWaterLevel: 32 }));
+  return w;
 }
 
 /** One write of `runRounds`' tick log: its round's tick (round · 5), the voxel, and its value before and after. */

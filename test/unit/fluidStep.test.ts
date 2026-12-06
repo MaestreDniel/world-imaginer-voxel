@@ -10,7 +10,7 @@ import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOU
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_HOLD } from '../../src/world/blocks/kinds';
 import { staircaseWorld, type ProtoWorld } from '../harness/protoWorld';
-import { createSimWorld, runRounds, uniformSample, type SimWorld, type TickLogEntry } from '../harness/simWorld';
+import { createSimWorld, lakeRimWorld, runRounds, uniformSample, type SimWorld, type TickLogEntry } from '../harness/simWorld';
 
 const water = (level: number, falling = false, unsettled = false): number => packFluid(FLUID_WATER, level, falling, unsettled);
 const FALLING = water(0, true);
@@ -1126,37 +1126,28 @@ describe('the drain map\'s reach: lakes drain down to the gap (SP7c §3.4, §3.8
   };
 
   test('the lake rim broken above a valley drains the lake down to the gap inside the gap column\'s 3 × 3', () => {
-    // An 80 × 80 box (x, z −16 … 63: the lake's columns 0 … 1 hold their classifier's 3 × 3), stone up to y 25; west of
-    // the valley (x ≤ 30) stone up to y 32 holding a 20 × 20 × 3 lake of proto sources (x, z 10 … 29, y 30 … 32), its
-    // east rim at x 30; the valley floor at y 25 for x 31 … 63, walled at the box's border (z −16 and 63, x 63).
-    const w = createSimWorld({ x0: -16, y0: 24, z0: -16, w: 80, h: 11, d: 80 }, (y) => (y <= 25 ? STONE : AIR));
-    for (let z = -16; z < 64; z++) {
-      for (let x = -16; x < 64; x++) {
-        const top = x <= 30 ? 32 : z === -16 || z === 63 || x === 63 ? 34 : 25;
-        for (let y = 26; y <= top; y++) w.setBlock(x, y, z, STONE);
-      }
-    }
-    for (let y = 30; y <= 32; y++) for (let z = 10; z <= 29; z++) for (let x = 10; x <= 29; x++) w.setFluid(x, y, z, WATER_SOURCE);
-    w.generate();
-    w.classOf = w.classify(uniformSample({ lakeMask: 1, surfaceWaterLevel: 32 }));
-    expect(w.classOf(20, 32, 20), 'the lake').toBe(CLASS_FINITE);
+    // Task 36's `lakeRim` size (`lakeRimWorld`, rulings R18): a 48 × 48 box (the gap column (1, 1)'s 3 × 3), a
+    // 12 × 12 × 3 lake of proto sources (x, z 18 … 29, y 30 … 32) on stone up to y 32, its east rim at x 30; the valley
+    // floor at y 25 for x 31 … 42, z 18 … 29, walled.
+    const w = lakeRimWorld();
+    expect(w.classOf(24, 32, 24), 'the lake').toBe(CLASS_FINITE);
     const total = w.finiteEighths();
-    expect(total).toBe(9600);
-    // The rim broken at the surface: (30, 32, 20) and (30, 31, 20), the gap's layers 31 and 32 (gap column (1, 1)).
-    w.write(30, 32, 20, AIR << 8);
-    w.write(30, 31, 20, AIR << 8);
+    expect(total).toBe(3456);
+    // The rim broken at the surface: (30, 32, 24) and (30, 31, 24), the gap's layers 31 and 32 (gap column (1, 1)).
+    w.write(30, 32, 24, AIR << 8);
+    w.write(30, 31, 24, AIR << 8);
     const s = drainStepperOf(w);
-    const r = runRounds(w, s, [[30, 32, 20], [30, 31, 20]], 4000);
+    const r = runRounds(w, s, [[30, 32, 24], [30, 31, 24]], 4000);
     expect(r.atRest, `at rest within 4,000 rounds (${r.rounds})`).toBe(true);
     expect(w.finiteEighths() + s.absorbed, 'volume is conserved').toBe(total);
     expect(s.absorbed).toBe(0);
     expect(s.missing).toBe(0);
     expectNoBit6(r.log);
-    for (let y = 32; y <= 34; y++) expect(layerEighths(w, 10, 29, y, 10, 29), `no water at y ${y} in the footprint`).toBe(0);
-    const residue = layerEighths(w, 10, 29, 31, 10, 29) / 400;
+    for (let y = 32; y <= 34; y++) expect(layerEighths(w, 18, 29, y, 18, 29), `no water at y ${y} in the footprint`).toBe(0);
+    const residue = layerEighths(w, 18, 29, 31, 18, 29) / 144;
     expect(residue, 'drainResidue: at most 1/8 per voxel on the gap\'s layer').toBeLessThanOrEqual(1);
-    for (let z = 10; z <= 29; z++) for (let x = 10; x <= 29; x++) expect(w.value(x, 30, z), `y 30 at ${x},${z}`).toBe(w.generated(x, 30, z));
-    expect(layerEighths(w, 31, 62, 26, -15, 62), 'the valley got the water').toBeGreaterThan(0);
+    for (let z = 18; z <= 29; z++) for (let x = 18; x <= 29; x++) expect(w.value(x, 30, z), `y 30 at ${x},${z}`).toBe(w.generated(x, 30, z));
+    expect(layerEighths(w, 31, 42, 26, 18, 29), 'the valley got the water').toBeGreaterThan(0);
   });
 
   test('a wider lake keeps a 1/8-per-block tilt beyond the 3 × 3', () => {
