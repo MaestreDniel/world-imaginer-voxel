@@ -38,6 +38,10 @@
  * is `found`) and the reason it ended; there is no cancel message (the pool cancels its promise, and a running search
  * stops when its epoch cell moves). Only the shape is checked here; the ranges are the handler's BAD_ARGS
  * (`findCaveProblem`).
+ * SP7c (spec §5.1, D23; Spec correction 3): the sim's tick loop adds `view` (the camera column and the simulation distance,
+ * answered `viewed` with its sequence number), `simPause` and `simResume` (the generator's seed text and params, posted
+ * right after `attach` and after each Apply; no reply), and the unsolicited `ticked` (no id: the columns and entry changes
+ * the ticks made and the sim's figures), posted at most every `SIM_POST_MS` and before any reply.
  */
 import { MAP_LEVELS, MAP_TILE_PX, PART_BUDGET, SLICE_NS, type MapLevel } from '../core/constants';
 import type { StageId } from '../core/ids';
@@ -861,11 +865,26 @@ export interface CopyMsg {
   readonly w: number; readonly h: number; readonly d: number; readonly gen: boolean;
 }
 /**
+ * The camera's column and the simulation distance in effect (SP7c spec §5.1, §7; D23): posted when either changes, after
+ * the page took the new disc's holds. The sim sets its disc and answers `viewed` with `seq` (an integer ≥ 0); `cx`, `cz`
+ * a column in the window, `simDistance` an integer `SIM_MIN` … `RD_MAX` (2 … 16).
+ */
+export interface ViewMsg { readonly type: 'view'; readonly seq: number; readonly cx: number; readonly cz: number; readonly simDistance: number }
+/** A terrain Apply that regenerates columns starts (SP7c spec §8.3, D23): the sim stops ticking and keeps its heap. No reply. */
+export interface SimPauseMsg { readonly type: 'simPause' }
+/**
+ * The generator's seed text and params (SP7c spec §5.1, §8.3; D23, D29, Spec correction 3), guarded as `configure`'s
+ * (a non-blank `seedText`, `params` present; the schema's check is the sim's, `BAD_PARAMS`): posted once right after
+ * `attach` on every route with a sim, and after each Apply. The sim builds its generator context from them and ticks from
+ * the first; edits before it still apply and schedule. No reply.
+ */
+export interface SimResumeMsg { readonly type: 'simResume'; readonly seedText: string; readonly params: unknown }
+/**
  * What the main thread sends the sim: its store once, as thread 15 (an `AttachMsg` with `thread` 15 only), a saved
  * world's `load` (SP5b), then edits, diff requests and volume reads (`copy`, SP5c), and in a saved world `flush`,
- * `record` and `backup`.
+ * `record` and `backup`; from SP7c `simResume` right after the attach and the tick loop's `view` and `simPause`.
  */
-export type ToSim = AttachMsg | LoadMsg | EditsMsg | PackedEditsMsg | DiffRequestMsg | CopyMsg | FlushMsg | RecordMsg | BackupMsg;
+export type ToSim = AttachMsg | LoadMsg | EditsMsg | PackedEditsMsg | DiffRequestMsg | CopyMsg | FlushMsg | RecordMsg | BackupMsg | ViewMsg | SimPauseMsg | SimResumeMsg;
 /**
  * A batch's outcome (§2.1; `sim/edits.ts`'s `EditResult`): `prev[k]` and `next[k]` edit k's entry before and after it
  * (0xFFFFFFFF for none), `dirty` the colKeys to remesh (§2.6), `entryAdded` and `entryRemoved` the colKeys that
@@ -922,8 +941,24 @@ export interface CopiedMsg {
   readonly type: 'copied'; readonly id: number; readonly values: Uint32Array | null; readonly generated: Uint32Array | null;
   readonly why: 'outside' | 'unloaded' | null;
 }
-/** What the sim answers; an `error`'s `jobId` is the id of the message it answers (null when unreadable), its `epoch` null. */
-export type FromSim = AttachedMsg | LoadedMsg | EditedMsg | DiffMsg | CopiedMsg | FlushedMsg | BackedUpMsg | ErrorMsg;
+/** A `view`'s answer (SP7c spec §5.1): the sim re-parked by the new disc, so the page may release the old holds. */
+export interface ViewedMsg { readonly type: 'viewed'; readonly seq: number }
+/**
+ * The ticks' changes (SP7c spec §5.1, D23): unsolicited, no id, posted at most every `SIM_POST_MS` when something
+ * changed and before any reply. `dirty` the colKeys to remesh; `entryAdded`/`entryRemoved` the colKeys whose entries
+ * appeared or went since the last post, as `edited` carries them; `ticks` the ticks run since the last post, `tickP95Ms`
+ * the busy ticks' p95 over the last 2 s, `updates` the last busy tick's, `deferred` the last tick's, `parked` the parked
+ * entries now and `tps` the effective ticks per second.
+ */
+export interface TickedMsg {
+  readonly type: 'ticked'; readonly dirty: Float64Array; readonly entryAdded: Float64Array; readonly entryRemoved: Float64Array;
+  readonly ticks: number; readonly tickP95Ms: number; readonly updates: number; readonly deferred: number; readonly parked: number; readonly tps: number;
+}
+/**
+ * What the sim answers; an `error`'s `jobId` is the id of the message it answers (null when unreadable or unsolicited),
+ * its `epoch` null. `ticked` is unsolicited (SP7c).
+ */
+export type FromSim = AttachedMsg | LoadedMsg | EditedMsg | DiffMsg | CopiedMsg | FlushedMsg | BackedUpMsg | ErrorMsg | ViewedMsg | TickedMsg;
 
 /** Every `EditRefusal` (a record, so a new refusal cannot be left out of the reply guard). */
 const EDIT_REFUSALS: Readonly<Record<EditRefusal, true>> = Object.freeze({ unloaded: true, changed: true, noProto: true, full: true });
@@ -1021,6 +1056,18 @@ const copyOk = (m: Record<string, unknown>): boolean =>
   isInt(m['id']) && isInt(m['x0']) && isInt(m['y0']) && isInt(m['z0']) && isCopySide(m['w']) && isCopySide(m['h']) && isCopySide(m['d'])
   && typeof m['gen'] === 'boolean';
 
+/**
+ * The simulation distance's range (SP7b spec §8, D10): `SIM_MIN` … `RD_MAX` of `engine/renderDistance.ts`, as literals
+ * (`workers/` cannot import `engine/`); a protocol test pins them to those.
+ */
+const SIM_DISTANCE_MIN = 2;
+const SIM_DISTANCE_MAX = 16;
+/** A `view`'s sequence number an integer ≥ 0, its column in the window, its simulation distance an integer in range. */
+const viewOk = (m: Record<string, unknown>): boolean => {
+  const d = m['simDistance'];
+  return isInt(m['seq']) && m['seq'] >= 0 && isColumn(m['cx'], m['cz']) && isInt(d) && d >= SIM_DISTANCE_MIN && d <= SIM_DISTANCE_MAX;
+};
+
 /** Validates a message sent to the sim; null when malformed. */
 export function parseToSim(m: unknown): ToSim | null {
   if (!isObj(m)) return null;
@@ -1046,6 +1093,12 @@ export function parseToSim(m: unknown): ToSim | null {
     }
     case 'backup':
       return backupOk(m) ? (m as unknown as BackupMsg) : null;
+    case 'view':
+      return viewOk(m) ? (m as unknown as ViewMsg) : null;
+    case 'simPause':
+      return m as unknown as SimPauseMsg;
+    case 'simResume':
+      return typeof m['seedText'] === 'string' && m['seedText'].trim() !== '' && 'params' in m ? (m as unknown as SimResumeMsg) : null;
     default:
       return null;
   }
@@ -1122,6 +1175,15 @@ export function parseFromSim(m: unknown): FromSim | null {
         ? (m as unknown as BackedUpMsg) : null;
     case 'error':
       return (m['jobId'] === null || isInt(m['jobId'])) && REPLY_CHECKS['error']!(m) === null ? (m as unknown as ErrorMsg) : null;
+    case 'viewed':
+      return isInt(m['seq']) && m['seq'] >= 0 ? (m as unknown as ViewedMsg) : null;
+    case 'ticked': {
+      const count = (v: unknown): boolean => isInt(v) && v >= 0;
+      const amount = (v: unknown): boolean => isFiniteNum(v) && v >= 0;
+      return m['dirty'] instanceof Float64Array && m['entryAdded'] instanceof Float64Array && m['entryRemoved'] instanceof Float64Array
+        && count(m['ticks']) && amount(m['tickP95Ms']) && count(m['updates']) && count(m['deferred']) && count(m['parked']) && amount(m['tps'])
+        ? (m as unknown as TickedMsg) : null;
+    }
     default:
       return null;
   }

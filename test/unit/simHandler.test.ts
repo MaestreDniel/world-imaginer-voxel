@@ -5,8 +5,11 @@
  * pipeline is an `error` reply carrying the message's id (STORE_CORRUPT for `StoreCorrupt`, else INTERNAL). The store
  * is a seed-42 region generated to 'L' by the region harness on a shared store (5 × 5 columns at the spawn, 1 thread,
  * every proto kept, as `retainAllProtos`); the handler attaches to its handles as the page's sim does.
+ * SP7c (§4.4, §5.1, D23): the tick loop's cases run handlers on a fake clock over a seed-42 7 × 7 region at the spawn,
+ * whose centre column C is the one column whose classifier data (the protos of its 7 × 7) the region holds whole.
  */
 import { beforeAll, describe, expect, test, vi } from 'vitest';
+import { SIM_POST_MS } from '../../src/core/constants';
 import { colKey } from '../../src/core/coords';
 import { hex64, type Hash64 } from '../../src/core/hash';
 import { resolveProfile } from '../../src/core/params/profiles';
@@ -19,18 +22,31 @@ import { createMemoryKV, type MemoryKV } from '../../src/persist/memory';
 import { assembleHistory, createStepIds, flushOps, todayStateTable, wholeWrite, writeRecord, type HistoryRecord, type HistoryWrite, type StateRecord, type WorldRecord } from '../../src/persist/saves';
 import { createDiffStore, NO_ENTRY } from '../../src/sim/diffStore';
 import { applyEdits, MAX_STEP_EDITS, readVolume } from '../../src/sim/edits';
-import { DIRT, GLASS, STONE } from '../../src/world/blocks/index';
-import { packEdits, type BackedUpMsg, type CopiedMsg, type DiffMsg, type Edit, type EditedMsg, type ErrorMsg, type FlushedMsg, type FromSim, type LoadedMsg } from '../../src/workers/protocol';
+import { createFluidSim, type FluidSim } from '../../src/sim/fluidSim';
+import { WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, DIRT, GLASS, STONE } from '../../src/world/blocks/index';
+import { packEdits, type BackedUpMsg, type CopiedMsg, type DiffMsg, type Edit, type EditedMsg, type ErrorMsg, type FlushedMsg, type FromSim, type LoadedMsg, type TickedMsg } from '../../src/workers/protocol';
 import { createMemorySimHandler, createSimHandler, flushSyncPart, SIM_DRAIN_MS, type SimHandler, type SimReply } from '../../src/workers/simHandler';
 import { R_READER, SIM_THREAD } from '../../src/world/store/reclaim';
 import type { ColumnDiff } from '../../src/world/store/api';
-import type { VoxelStore } from '../../src/world/store/store';
+import { attachStore, type VoxelStore } from '../../src/world/store/store';
+import { createFakeClock } from '../harness/fakeClock';
 import { genRegion } from '../harness/region';
 
 // The edit pipeline itself, wrapped so one case can inject a bug into it (every other call runs the real one).
 vi.mock('../../src/sim/edits', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/sim/edits')>();
   return { ...real, applyEdits: vi.fn(real.applyEdits) };
+});
+// The tick engine and the store's attach, wrapped so the tick loop's cases can read the engine a handler built and
+// inject a throw into a tick's commit through its store (every call runs the real one).
+vi.mock('../../src/sim/fluidSim', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/sim/fluidSim')>();
+  return { ...real, createFluidSim: vi.fn(real.createFluidSim) };
+});
+vi.mock('../../src/world/store/store', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/world/store/store')>();
+  return { ...real, attachStore: vi.fn(real.attachStore) };
 });
 
 /** A voxel value as the sim holds it: `state << 8 | fluid`. */
@@ -974,6 +990,267 @@ describe('the sim handler on a shared seed-42 region (SP5a spec §2.1)', () => {
     // Nothing was written, and the handler left its read section: thread 15 announces no epoch.
     expect(valueAt(store, x, y, z)).toBe(before);
     expect(Atomics.load(new Int32Array(store.handles().reclaim), R_READER + SIM_THREAD)).toBe(0);
+  });
+});
+
+describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
+  let store: VoxelStore;
+  /** The centre column of the 7 × 7: its 7 × 7 holds every proto the classifier reads (`tickReady`), so it ticks. */
+  let C: [number, number] = [0, 0];
+  const params = resolveProfile('default');
+  const resume = { type: 'simResume', seedText: '42', params } as const;
+  const SOURCE = val(AIR, WATER_SOURCE);
+  let id = 500;
+  const set = (x: number, y: number, z: number, value: number, expectV: number) => ({ x, y, z, op: 'set', value, expect: expectV });
+  const edits = (...es: unknown[]) => ({ type: 'edits', id: ++id, edits: es });
+  /** A handler on a fake clock, attached as thread 15; what it posted, in order, with the clock's time of each post. */
+  const fresh = () => {
+    const clock = createFakeClock();
+    const handler = createSimHandler({ openKV: async () => createMemoryKV(), clock });
+    const got: FromSim[] = [];
+    const at: number[] = [];
+    const send = (m: unknown): void => handler.handle(m, (r) => {
+      got.push(r.msg);
+      at.push(clock.now());
+    });
+    send({ type: 'attach', handles: store.handles(), thread: 15 });
+    expect(got).toEqual([{ type: 'attached' }]);
+    got.length = 0;
+    at.length = 0;
+    // The engine the attach built (§4.4: it exists from `attach`).
+    const sim = vi.mocked(createFluidSim).mock.results.at(-1)!.value as FluidSim;
+    const ticked = (): TickedMsg[] => got.filter((m): m is TickedMsg => m.type === 'ticked');
+    return { clock, handler, got, at, send, sim, ticked };
+  };
+  /** The dry air voxel over the floor at (lx, lz) of C: the first above the column's highest non-air voxel, a solid one. */
+  const spot = (lx: number, lz: number): [number, number, number] => {
+    const x = 16 * C[0] + lx;
+    const z = 16 * C[1] + lz;
+    const y = store.heightAt('worldSurface', x, z)!;
+    expect(valueAt(store, x, y, z), `(${x}, ${y}, ${z}) is dry air`).toBe(val(AIR));
+    expect(store.blockAt(x, y - 1, z), `the floor under (${x}, ${y}, ${z})`).not.toBe(AIR);
+    return [x, y, z];
+  };
+  /** Places a water source (bit 7 clear) at p, accepted. */
+  const place = (t: ReturnType<typeof fresh>, p: [number, number, number]): void => {
+    const n = t.got.length;
+    t.send(edits(set(...p, SOURCE, val(AIR))));
+    expect((t.got[n] as EditedMsg).refused, JSON.stringify(t.got[n])).toBeNull();
+    expect(valueAt(store, ...p)).toBe(SOURCE);
+  };
+  /** Puts p back to dry air through a handler that never resumes (no tick), so each case leaves the store as it found it. */
+  const restore = (...ps: Array<[number, number, number]>): void => {
+    const h = createMemorySimHandler();
+    expect(call(h, { type: 'attach', handles: store.handles(), thread: 15 }).msg).toEqual({ type: 'attached' });
+    for (const p of ps) if (valueAt(store, ...p) !== val(AIR)) expect((call(h, edits(set(...p, val(AIR), valueAt(store, ...p)))).msg as EditedMsg).refused).toBeNull();
+    for (const p of ps) expect(valueAt(store, ...p)).toBe(val(AIR));
+    h.drain();
+  };
+
+  beforeAll(async () => {
+    const sp = findSpawn(createGenContext(seedFromInput('42'), params));
+    C = [sp.x >> 4, sp.z >> 4];
+    store = (await genRegion({ seed: '42', params, cx0: C[0] - 3, cz0: C[1] - 3, w: 7, h: 7, upTo: 'L', order: 'spiral', threads: 1, shared: true })).view.store;
+    expect(store.shared).toBe(true);
+  }, 180_000);
+
+  test('no tick before the first simResume', () => {
+    const t = fresh();
+    const p = spot(8, 8);
+    place(t, p);
+    t.clock.advance(1000);
+    expect(valueAt(store, ...p), 'still water').toBe(SOURCE);
+    expect(t.got.map((m) => m.type)).toEqual(['edited']);
+    expect(t.clock.pending, 'no timer armed').toBe(0);
+    // The edit was scheduled at once (the engine exists from `attach`): the first simResume runs it (Spec correction 3).
+    t.send(resume);
+    t.clock.advance(250);
+    expect(valueAt(store, ...p)).toBe(val(AIR));
+    t.handler.stop();
+  });
+
+  test('after simResume, a placed water source recedes at its tick and ticked carries it', () => {
+    const t = fresh();
+    const p = spot(8, 8);
+    t.send(resume);
+    expect(t.got, 'simResume has no reply').toEqual([]);
+    place(t, p);
+    expect([...(t.got[0] as EditedMsg).entryAdded]).toEqual([colKey(...C)]);
+    t.got.length = 0;
+    // The entry without bit 7 is permanent and underived (§3.3): it recedes at its tick, 5 ticks (250 ms) on.
+    t.clock.advance(249);
+    expect(t.got).toEqual([]);
+    expect(valueAt(store, ...p)).toBe(SOURCE);
+    t.clock.advance(1);
+    expect(valueAt(store, ...p)).toBe(val(AIR));
+    expect(t.got).toHaveLength(1);
+    const m = t.ticked()[0]!;
+    expect([...m.dirty]).toContain(colKey(...C));
+    expect([...m.entryAdded]).toEqual([]);
+    expect([...m.entryRemoved]).toEqual([colKey(...C)]);
+    expect(m.ticks).toBeGreaterThanOrEqual(1);
+    // The figures: 5 ticks since the start, the last busy one's 7 updates (the source and its 6 neighbours), nothing
+    // deferred or parked, 5 ticks in the last 2 s (2.5 TPS); the fake clock does not move inside a tick.
+    expect([m.ticks, m.updates, m.deferred, m.parked, m.tps, m.tickP95Ms]).toEqual([5, 7, 0, 0, 2.5, 0]);
+    // The recede's neighbours tick once more and change nothing: no post, and the loop sleeps.
+    t.clock.advance(1000);
+    expect(t.got).toHaveLength(1);
+    expect(t.clock.pending).toBe(0);
+  });
+
+  test('ticked is posted at most every SIM_POST_MS', () => {
+    const t = fresh();
+    // Four sources at C's mid-edges, placed 50 ms apart, each dirtying C and the column beside its edge: they recede
+    // at ticks 5 … 8, 250 … 400 ms.
+    const sides: Array<[lx: number, lz: number, dcx: number, dcz: number]> = [[0, 8, -1, 0], [8, 0, 0, -1], [15, 8, 1, 0], [8, 15, 0, 1]];
+    const ps = sides.map(([lx, lz]) => spot(lx, lz));
+    t.send(resume);
+    for (let i = 0; i < 4; i++) {
+      if (i > 0) t.clock.advance(50);
+      place(t, ps[i]!);
+    }
+    t.got.length = 0;
+    t.at.length = 0;
+    t.clock.advance(1000);
+    for (const p of ps) expect(valueAt(store, ...p)).toBe(val(AIR));
+    expect(t.got.every((m) => m.type === 'ticked')).toBe(true);
+    expect(t.at.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < t.at.length; i++) expect(t.at[i]! - t.at[i - 1]!, `post ${i}`).toBeGreaterThanOrEqual(SIM_POST_MS);
+    // Each column beside an edge is in exactly one post; C lost its last entry in exactly one.
+    for (const [, , dcx, dcz] of sides) {
+      const key = colKey(C[0] + dcx, C[1] + dcz);
+      expect(t.ticked().filter((m) => m.dirty.includes(key)), `column (${dcx}, ${dcz})`).toHaveLength(1);
+    }
+    expect(t.ticked().filter((m) => m.entryRemoved.includes(colKey(...C)))).toHaveLength(1);
+    expect(t.ticked().reduce((n, m) => n + m.ticks, 0), 'every tick counted once').toBeGreaterThanOrEqual(8);
+  });
+
+  test('a pending ticked is posted before the reply to the next message', () => {
+    const t = fresh();
+    const a = spot(0, 8);
+    const b = spot(15, 8);
+    const stone = spot(8, 8);
+    t.send(resume);
+    place(t, a);
+    t.clock.advance(50);
+    place(t, b);
+    t.got.length = 0;
+    // a recedes at 250 ms and is posted at once; b recedes at 300 ms, within SIM_POST_MS of that post, so it waits.
+    t.clock.advance(250);
+    expect(t.ticked()).toHaveLength(1);
+    expect(valueAt(store, ...b)).toBe(val(AIR));
+    t.clock.advance(10);
+    t.send(edits(set(...stone, val(STONE), val(AIR))));
+    expect(t.got.map((m) => m.type)).toEqual(['ticked', 'ticked', 'edited']);
+    expect([...t.ticked()[1]!.dirty]).toContain(colKey(C[0] + 1, C[1]));
+    // The post went out with the reply: its timer is gone, and nothing more changes.
+    t.clock.advance(1000);
+    expect(t.got).toHaveLength(3);
+    t.handler.stop();
+    restore(stone);
+  });
+
+  test('simPause stops ticking with the heap kept', () => {
+    const t = fresh();
+    const p = spot(8, 8);
+    t.send(resume);
+    place(t, p);
+    t.clock.advance(100);
+    t.send({ type: 'simPause' });
+    expect(t.clock.pending, 'the loop\'s timer disarmed').toBe(0);
+    t.clock.advance(1000);
+    expect(valueAt(store, ...p)).toBe(SOURCE);
+    expect(t.ticked()).toEqual([]);
+    expect(t.sim.pendingCount(), 'the heap kept').toBe(7);
+    // Resumed, the two ticks run before the pause count: the source recedes 3 ticks (150 ms) on.
+    t.send(resume);
+    t.clock.advance(149);
+    expect(valueAt(store, ...p)).toBe(SOURCE);
+    t.clock.advance(1);
+    expect(valueAt(store, ...p)).toBe(val(AIR));
+    expect(t.ticked()).toHaveLength(1);
+  });
+
+  test('view answers viewed with its seq', () => {
+    const t = fresh();
+    t.send({ type: 'view', seq: 7, cx: C[0], cz: C[1], simDistance: 4 });
+    expect(t.got).toEqual([{ type: 'viewed', seq: 7 }]);
+    t.send({ type: 'view', seq: 8, cx: C[0] + 40, cz: C[1], simDistance: 2 });
+    expect(t.got).toEqual([{ type: 'viewed', seq: 7 }, { type: 'viewed', seq: 8 }]);
+  });
+
+  test('a throw in a tick is an INTERNAL error reply and latches', () => {
+    const t = fresh();
+    const s = vi.mocked(attachStore).mock.results.at(-1)!.value as VoxelStore;
+    const p = spot(8, 8);
+    t.send(resume);
+    place(t, p);
+    t.got.length = 0;
+    // The tick's commit opens C's writer (`reopenPublished`): it throws once.
+    const spy = vi.spyOn(s, 'reopenPublished').mockImplementationOnce(() => {
+      throw new TypeError('injected writer bug');
+    });
+    t.clock.advance(250);
+    expect(spy).toHaveBeenCalled();
+    expect(t.got).toEqual([{ type: 'error', jobId: null, epoch: null, code: 'INTERNAL', message: 'injected writer bug' }]);
+    // The commit rolled back, the loop stopped and the handler latched: the next batch writes nothing.
+    expect(valueAt(store, ...p)).toBe(SOURCE);
+    expect(t.clock.pending).toBe(0);
+    t.send(edits(set(...p, val(AIR), SOURCE)));
+    expect([(t.got[1] as ErrorMsg).code, (t.got[1] as ErrorMsg).message]).toEqual(['INTERNAL', 'the sim failed earlier (INTERNAL: injected writer bug): nothing written']);
+    spy.mockRestore();
+    restore(p);
+  });
+
+  test('simResume with params the schema refuses is BAD_PARAMS', () => {
+    const t = fresh();
+    t.send({ type: 'simResume', seedText: '42', params: {} });
+    expect(t.got).toHaveLength(1);
+    const e = t.got[0] as ErrorMsg;
+    expect([e.type, e.jobId, e.code]).toEqual(['error', null, 'BAD_PARAMS']);
+    // It latches: a batch is refused and nothing ticks.
+    t.send(edits(set(...spot(8, 8), SOURCE, val(AIR))));
+    expect((t.got[1] as ErrorMsg).code).toBe('INTERNAL');
+    expect(t.clock.pending).toBe(0);
+  });
+
+  test('stop() ends the loop\'s timers', () => {
+    const t = fresh();
+    const a = spot(0, 8);
+    const b = spot(15, 8);
+    t.send(resume);
+    place(t, a);
+    t.clock.advance(50);
+    place(t, b);
+    t.got.length = 0;
+    // At 300 ms b's recede waits for its post (a's went at 250): the loop's timer and the post's are armed.
+    t.clock.advance(250);
+    expect(t.ticked()).toHaveLength(1);
+    expect(t.clock.pending).toBe(2);
+    t.handler.stop();
+    expect(t.clock.pending).toBe(0);
+    t.clock.advance(1000);
+    expect(t.got).toHaveLength(1);
+  });
+
+  test('an accepted batch invalidates the derivations it reaches: a pasted block next to a kept derivation re-derives on the next tick (rulings R16)', () => {
+    const t = fresh();
+    const p = spot(8, 8);
+    const block = spot(9, 8);
+    t.send(resume);
+    place(t, p);
+    // The source recedes at tick 5, its write re-derives C at tick 10, and then nothing changes: C's derivation is kept.
+    t.clock.advance(1000);
+    expect(valueAt(store, ...p)).toBe(val(AIR));
+    expect(t.clock.pending).toBe(0);
+    const derived = t.sim.derivations;
+    // A paste's block beside it: the batch schedules it and invalidates the voxels it writes, so the next tick derives
+    // C again rather than reading the copy kept from before the block.
+    t.send(edits(set(...block, val(STONE), val(AIR))));
+    t.clock.advance(250);
+    expect(t.sim.derivations).toBe(derived + 1);
+    t.handler.stop();
+    restore(block);
   });
 });
 

@@ -53,20 +53,63 @@
  * merged back as an aborted flush's, the copy is not written, and `backedUp` names the KV's error (`'closed'` for a
  * closed connection). The backup's history is a whole write (every step's record), stored under the world's id and
  * under `newId`.
+ *
+ * SP7c (spec §4.4, §4.5, §5.1; D21, D23, D29, Spec correction 3): the water's tick engine and its loop.
+ * - **At `attach`** the handler builds the engine, since edits apply and schedule before the first `simResume`, so it
+ *   exists from here on: the permanence classifier over the store's retained protos (`hasProto` the store's presence
+ *   test) and generated values, whose column sample answers null until a generator context exists; the store-backed
+ *   world (`createStoreSimAccess`) over the session's DiffStore and the edit scratch; the engine (`createFluidSim`) with
+ *   the classifier's `classOf`, `tickReady`, `openWater` and `drop`; and its loop (`createSimLoop`) on the handler's clock
+ *   (`clock`, default the real timers), each tick taking the store's headroom (`reserve`).
+ * - **`simResume {seedText, params}`** (no reply): the params checked as a pool's `configure` (`checkParams` over the
+ *   schema, then the trees); refused, a BAD_PARAMS `error` (`jobId` null), which latches. Else the generator context is
+ *   built and its column sampler set, every class cache dropped (`dropAll`), and the loop may run (`wake`). The loop
+ *   never arms a timer before the first `simResume`, while paused, after a latch or after `stop()`, so a handler that
+ *   never receives one (every user before the page posts it) runs no timer. **`simPause`** (no reply): the loop stopped,
+ *   the heap kept. **`view`**: the engine's disc set (`setDisc`), the loop woken (parked ticks may now lie inside it),
+ *   answered `viewed {seq}`; NOT_ATTACHED before the attach.
+ * - **Scheduling** (provisional, until the edit rules' `written` hook): each edit of an accepted batch invalidates the
+ *   engine's kept derivations its voxel reaches (`invalidate`, rulings R16: every voxel the batch writes, a paste's
+ *   included) and schedules the voxel and its 6 neighbours `REVEAL_TICKS_WATER` ticks on, then wakes the loop.
+ * - **`ticked`** (unsolicited): each tick's commit (`takeCommitted`) is folded into the pending post: `dirty` a set of
+ *   colKeys, and each touched column's `diffs.has` as it was before its first change since the last post, from which
+ *   the entry changes are read at post time (a column whose entries came and went in between is in neither set). The
+ *   post goes at once when at least `SIM_POST_MS` passed since the last one, else one timer posts it when they have.
+ *   Its figures: the ticks run since the last post, the busy ticks' (`updates` > 0) p95 over the last 2,000 ms of the
+ *   clock, the last busy tick's updates, the last tick's deferrals, the parked entries now and the loop's effective TPS.
+ * - **Order** (D23): every message first posts any pending `ticked`, then runs, and every reply is preceded by one too,
+ *   so the page applies entry changes in the order the sim made them. A `ticked` goes out on the latest message's
+ *   `post` (the worker's port, in the in-process sim its one `post`).
+ * - **Failure** (§4.5): a throw out of a tick is an `error` reply on that channel (STORE_CORRUPT for `StoreCorrupt`,
+ *   else INTERNAL, `jobId` null), which latches the handler as any `error` does; a latch stops the loop for good.
+ * - **`stop()`** ends the loop's timer and the post's, for good (the in-process sim's `terminate`).
  */
+import { REVEAL_TICKS_WATER, SIM_POST_MS } from '../core/constants';
 import { colKeyCx, colKeyCz } from '../core/coords';
 import { parseHex64, type Hash64 } from '../core/hash';
+import { checkParams } from '../core/params/kit';
+import { SCHEMA } from '../core/params/schema';
+import { seedFromInput } from '../core/seed';
+import type { ColumnSample } from '../gen/column/columnStage';
+import { createGenContext } from '../gen/context';
+import { validateParamTrees } from '../gen/trees';
 import { decodeColumnDiff, encodeColumnDiff, encodeColumnSections, type DecodedColumn } from '../persist/diffCodec';
 import { worldRange, type KV, type WriteOp, type WriteResult } from '../persist/kv';
 import { createMemoryKV, type MemoryKV } from '../persist/memory';
 import { copyOps, flushOps, historyOps, remapDiff, remapOf, tableRelation, type HistoryWrite, type StateRecord, type WorldRecord } from '../persist/saves';
 import { createDiffStore, type DiffStore } from '../sim/diffStore';
-import { applyEdits, createEditScratch, readDiff, readVolume, type EditScratch } from '../sim/edits';
+import { createDrainMaps } from '../sim/drainMap';
+import { applyEdits, createEditScratch, readDiff, readVolume, type Edit, type EditScratch } from '../sim/edits';
+import { createFluidSim, createSimLoop, type FluidSim, type SimClock, type SimLoop, type TickReport } from '../sim/fluidSim';
+import { createPermanence, createSimSampler } from '../sim/permanence';
+import { createPermanentFlow } from '../sim/permanentFlow';
+import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../sim/simAccess';
 import type { ColumnDiff } from '../world/store/api';
 import { R_STORE_ID, SIM_THREAD } from '../world/store/reclaim';
 import { attachStore, StoreCorrupt, type VoxelStore } from '../world/store/store';
 import {
-  parseToSim, unpackEdits, type BackedUpMsg, type BackupMsg, type ErrorCode, type FlushedMsg, type FlushMsg, type FromSim, type LoadMsg, type RecordMsg, type ToSim,
+  parseToSim, unpackEdits, type BackedUpMsg, type BackupMsg, type ErrorCode, type FlushedMsg, type FlushMsg, type FromSim, type LoadMsg, type RecordMsg,
+  type SimResumeMsg, type TickedMsg, type ToSim, type ViewMsg,
 } from './protocol';
 
 /** The sim's limbo retry interval while entries are left (§2.1: it has no reply loop like the pool's). */
@@ -78,10 +121,15 @@ export interface SimReply {
 }
 
 export interface SimHandler {
-  /** Handles `m`; its reply goes to `post`, at once or, for `load` and the messages after it, when the load settles. */
+  /**
+   * Handles `m`, after posting any pending `ticked` to `post` (SP7c D23); its reply goes to `post`, at once or, for
+   * `load` and the messages after it, when the load settles. A later `ticked` goes to the latest message's `post`.
+   */
   handle(m: unknown, post: (r: SimReply) => void): void;
   /** Frees this thread's limbo entries no live reader can hold (`store.drain()`); the entries left, 0 without a store. */
   drain(): number;
+  /** Ends the tick loop's timer and the pending post's, for good: nothing ticks or posts unsolicited after it (SP7c). */
+  stop(): void;
 }
 
 const err = (jobId: number | null, code: ErrorCode, message: string): SimReply => ({ msg: { type: 'error', jobId, epoch: null, code, message }, transfer: [] });
@@ -92,9 +140,34 @@ const idOf = (raw: unknown): number | null => {
 };
 const now = (): number => performance.now();
 
+/** The real timers (`workers/` may read the global clock): the tick loop's default clock. */
+const REAL_CLOCK: SimClock = {
+  now,
+  set: (fn, ms) => setTimeout(fn, ms),
+  clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+};
+/** The span of `ticked`'s tick p95 (SP7c §5.1: the last 2 s). */
+const TICK_P95_WINDOW_MS = 2000;
+/**
+ * The busy ticks' ring: more than 2 s can hold (at most `SIM_CATCHUP_TICKS` = 2 ticks per 50 ms wake, so 80), so the
+ * window is always whole.
+ */
+const BUSY_RING = 128;
+
 /** The sim's storage: `sim.worker.ts` opens IndexedDB (`openIdbKV`), tests a `MemoryKV`. */
 export interface SimHandlerOptions {
   openKV(db: string): Promise<KV>;
+  /** The tick loop's clock (SP7c §4.4); default the real timers. Tests pass a fake clock (`test/harness/fakeClock.ts`). */
+  clock?: SimClock;
+}
+
+/** The tick engine the handler builds at `attach` (SP7c §4.4). */
+interface SimEngine {
+  readonly access: StoreSimAccess;
+  readonly sim: FluidSim;
+  readonly loop: SimLoop;
+  /** Drops every class cache (`Permanence.dropAll`): a `simResume`'s new generator context. */
+  readonly dropClasses: () => void;
 }
 
 /** The open world's save state, kept from its `load` for the flush (Task 9) and the backup's copy (Task 25). */
@@ -236,7 +309,7 @@ async function runLoad(m: LoadMsg, o: SimHandlerOptions, diffs: DiffStore): Prom
 export function createSimHandler(o: SimHandlerOptions): SimHandler {
   let store: VoxelStore | null = null;
   const diffs = createDiffStore();
-  /** The relight rings and the 3 × 3 cache (≈ 9 MB), allocated on the first batch. */
+  /** The relight rings and the 3 × 3 cache (≈ 9 MB), shared by the batches and the ticks' commits; allocated at `attach`. */
   let scratch: EditScratch | null = null;
   /** The first `error` reply's code and message, once one was sent: later batches write nothing. */
   let failed: string | null = null;
@@ -253,10 +326,179 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   /** What the next flush writes besides its own: an aborted flush's history, and the latest `record` not yet committed. */
   let pendingHistory: HistoryWrite | null = null;
   let pendingRecord: WorldRecord | null = null;
-  /** Posts `r`, latching the handler on its first `error` reply. */
+  const clock = o.clock ?? REAL_CLOCK;
+  /** The tick engine, built at `attach` (SP7c §4.4). */
+  let engine: SimEngine | null = null;
+  /** The column sampler of the generator context the last accepted `simResume` built (D29); null before one. */
+  let sampler: ((cx: number, cz: number) => ColumnSample) | null = null;
+  /** A `simResume` was accepted and no `simPause` came after it: the loop may run. */
+  let resumed = false;
+  /** `stop()` was called. */
+  let stopped = false;
+  /** The latest message's `post`: where a `ticked` goes (D23). */
+  let channel: ((r: SimReply) => void) | null = null;
+  /** The pending `ticked`: its dirty colKeys, and each touched column's `diffs.has` before its first change since the last post. */
+  const postDirty = new Set<number>();
+  const hadEntries = new Map<number, boolean>();
+  /** The ticks run since the last post, the last post's clock time, and the post's timer (armed while `postArmed`). */
+  let postTicks = 0;
+  let lastPostAt = Number.NEGATIVE_INFINITY;
+  let postTimer: unknown = null;
+  let postArmed = false;
+  /** The last busy tick's updates and the last tick's deferrals. */
+  let lastUpdates = 0;
+  let lastDeferred = 0;
+  /** The busy ticks' clock times and durations, a ring of `BUSY_RING` (`busyN` written so far). */
+  const busyAt = new Float64Array(BUSY_RING);
+  const busyMs = new Float64Array(BUSY_RING);
+  let busyN = 0;
+
+  /** The busy ticks' p95 over the last `TICK_P95_WINDOW_MS` (nearest rank), 0 with none. */
+  const tickP95 = (): number => {
+    const from = clock.now() - TICK_P95_WINDOW_MS;
+    const n = busyN < BUSY_RING ? busyN : BUSY_RING;
+    const ms: number[] = [];
+    for (let k = 0; k < n; k++) if (busyAt[k]! > from) ms.push(busyMs[k]!);
+    if (ms.length === 0) return 0;
+    ms.sort((a, b) => a - b);
+    return ms[Math.ceil(0.95 * ms.length) - 1]!;
+  };
+  /** Posts the pending `ticked` to `post` (its timer disarmed), then starts the next window. */
+  const postTicked = (post: (r: SimReply) => void): void => {
+    if (postArmed) {
+      clock.clear(postTimer);
+      postArmed = false;
+      postTimer = null;
+    }
+    const added: number[] = [];
+    const removed: number[] = [];
+    for (const [col, before] of hadEntries) {
+      const after = diffs.has(colKeyCx(col), colKeyCz(col));
+      if (after && !before) added.push(col);
+      else if (before && !after) removed.push(col);
+    }
+    const dirty = Float64Array.from(postDirty).sort();
+    const entryAdded = Float64Array.from(added).sort();
+    const entryRemoved = Float64Array.from(removed).sort();
+    const msg: TickedMsg = {
+      type: 'ticked', dirty, entryAdded, entryRemoved, ticks: postTicks, tickP95Ms: tickP95(), updates: lastUpdates, deferred: lastDeferred,
+      parked: engine!.sim.parkedCount(), tps: engine!.loop.effectiveTps,
+    };
+    postDirty.clear();
+    hadEntries.clear();
+    postTicks = 0;
+    lastPostAt = clock.now();
+    post({ msg, transfer: [dirty.buffer, entryAdded.buffer, entryRemoved.buffer] });
+  };
+  /** The post's timer. */
+  const firePost = (): void => {
+    postArmed = false;
+    postTimer = null;
+    if (!stopped && hadEntries.size > 0 && channel !== null) postTicked(channel);
+  };
+  /** Folds a tick's commit into the pending post. */
+  const fold = (c: CommitReport): void => {
+    // A touched column's entries before the commit: absent when the commit added them, present when it removed them.
+    for (const col of c.entryAdded) if (!hadEntries.has(col)) hadEntries.set(col, false);
+    for (const col of c.entryRemoved) if (!hadEntries.has(col)) hadEntries.set(col, true);
+    for (const col of c.dirty) {
+      postDirty.add(col);
+      if (!hadEntries.has(col)) hadEntries.set(col, diffs.has(colKeyCx(col), colKeyCz(col)));
+    }
+  };
+  /** The loop's `onTick`: the tick's figures and commit into the pending post, posted at once or by the post's timer. */
+  const onTick = (r: TickReport, ms: number): void => {
+    postTicks++;
+    lastDeferred = r.deferred;
+    if (r.updates > 0) {
+      lastUpdates = r.updates;
+      const k = busyN++ % BUSY_RING;
+      busyAt[k] = clock.now();
+      busyMs[k] = ms;
+    }
+    fold(engine!.access.takeCommitted());
+    if (hadEntries.size === 0 || channel === null) return;
+    const since = clock.now() - lastPostAt;
+    if (since >= SIM_POST_MS) postTicked(channel);
+    else if (!postArmed) {
+      postArmed = true;
+      postTimer = clock.set(firePost, SIM_POST_MS - since);
+    }
+  };
+  /** Arms the loop's timer when it may run (resumed, not latched, not stopped) and the engine has work. */
+  const wake = (): void => {
+    if (engine !== null && resumed && failed === null && !stopped) engine.loop.wake();
+  };
+  /** Posts `r`, after any pending `ticked` (D23), latching the handler (and stopping the loop) on its first `error` reply. */
   const send = (r: SimReply, post: (r: SimReply) => void): void => {
-    if (r.msg.type === 'error' && failed === null) failed = `${r.msg.code}: ${r.msg.message}`;
+    if (hadEntries.size > 0 && !stopped) postTicked(post);
+    if (r.msg.type === 'error' && failed === null) {
+      failed = `${r.msg.code}: ${r.msg.message}`;
+      engine?.loop.stop();
+    }
     post(r);
+  };
+  /** A throw out of a tick (§4.5): an `error` reply on the channel, which latches. */
+  const onError = (e: unknown): void => {
+    send(err(null, e instanceof StoreCorrupt ? 'STORE_CORRUPT' : 'INTERNAL', e instanceof Error ? e.message : String(e)), channel ?? (() => {}));
+  };
+  /** The tick engine over the attached store `s` (the module comment's "At `attach`"). */
+  const buildEngine = (s: VoxelStore): SimEngine => {
+    const perm = createPermanence({
+      proto: (cx, cz) => s.proto(cx, cz),
+      hasProto: (cx, cz) => s.hasProto(cx, cz),
+      generated: (cx, cz) => s.generated(cx, cz),
+      sample: (cx, cz) => (sampler === null ? null : sampler(cx, cz)),
+    });
+    const access = createStoreSimAccess(s, diffs, scratch ??= createEditScratch(), perm.classOf, now);
+    const sim = createFluidSim({
+      world: access, classOf: perm.classOf, flow: createPermanentFlow(), drain: createDrainMaps(), classReady: perm.tickReady,
+      openWater: perm.openWater, onColumnGone: perm.drop,
+    });
+    const loop = createSimLoop({ sim, clock, reserve: () => access.reserve(), onTick, onError });
+    return { access, sim, loop, dropClasses: () => perm.dropAll() };
+  };
+  /**
+   * The provisional scheduling (the module comment): each edit of an accepted batch invalidates the derivations its voxel
+   * reaches and schedules it and its 6 neighbours; then the loop wakes.
+   */
+  const scheduleEdits = (edits: readonly Edit[]): void => {
+    const sim = engine!.sim;
+    const t = REVEAL_TICKS_WATER;
+    for (const e of edits) {
+      const { x, y, z } = e;
+      sim.invalidate(x, y, z);
+      sim.schedule(x, y, z, t);
+      sim.schedule(x - 1, y, z, t);
+      sim.schedule(x + 1, y, z, t);
+      sim.schedule(x, y - 1, z, t);
+      sim.schedule(x, y + 1, z, t);
+      sim.schedule(x, y, z - 1, t);
+      sim.schedule(x, y, z + 1, t);
+    }
+    wake();
+  };
+
+  /**
+   * A `simResume` arriving (no reply): the params checked as a pool's `configure` (BAD_PARAMS, latching), the generator
+   * context built, its sampler set, the class caches dropped and the loop woken.
+   */
+  const onSimResume = (m: SimResumeMsg, post: (r: SimReply) => void): void => {
+    if (failed !== null) return;
+    const r = checkParams(SCHEMA, m.params);
+    const issues = r.ok ? validateParamTrees(r.value) : r.issues;
+    if (!r.ok || issues.length > 0) return send(err(null, 'BAD_PARAMS', issues.slice(0, 5).map((i) => `${i.path}: ${i.code}`).join('; ')), post);
+    sampler = createSimSampler(createGenContext(seedFromInput(m.seedText), r.value));
+    engine?.dropClasses();
+    resumed = true;
+    wake();
+  };
+  /** A `view` arriving: the engine's disc set, the loop woken, answered `viewed`. */
+  const onView = (m: ViewMsg, post: (r: SimReply) => void): void => {
+    if (engine === null) return send(err(null, 'NOT_ATTACHED', 'no attach yet'), post);
+    engine.sim.setDisc(m.cx, m.cz, m.simDistance);
+    wake();
+    send({ msg: { type: 'viewed', seq: m.seq }, transfer: [] }, post);
   };
 
   /**
@@ -381,6 +623,13 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     if (m !== null && m.type === 'flush') return onFlush(m, post);
     if (m !== null && m.type === 'record') return onRecord(m, post);
     if (m !== null && m.type === 'backup') return onBackup(m, post);
+    if (m !== null && m.type === 'simResume') return onSimResume(m, post);
+    if (m !== null && m.type === 'view') return onView(m, post);
+    if (m !== null && m.type === 'simPause') {
+      resumed = false;
+      engine?.loop.stop();
+      return;
+    }
     if (m === null || m.type !== 'load') {
       send(reply(raw, m), post);
       return;
@@ -419,12 +668,15 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
             return same ? { msg: { type: 'attached' }, transfer: [] } : err(null, 'BAD_MESSAGE', 'the store is already attached');
           }
           store = attachStore(m.handles, SIM_THREAD);
+          engine = buildEngine(store);
           return { msg: { type: 'attached' }, transfer: [] };
         }
         case 'edits': {
           if (failed !== null) return err(m.id, 'INTERNAL', `the sim failed earlier (${failed}): nothing written`);
           if (store === null) return err(m.id, 'NOT_ATTACHED', 'no attach yet');
-          const r = applyEdits(store, diffs, scratch ??= createEditScratch(), 'packed' in m ? unpackEdits(m.packed) : m.edits, now);
+          const batch = 'packed' in m ? unpackEdits(m.packed) : m.edits;
+          const r = applyEdits(store, diffs, scratch ??= createEditScratch(), batch, now);
+          if (r.refused === null) scheduleEdits(batch);
           const msg: FromSim = {
             type: 'edited', id: m.id, prev: r.prev, next: r.next, dirty: r.dirty, entryAdded: r.entryAdded, entryRemoved: r.entryRemoved,
             refused: r.refused, relightMs: r.relightMs, editMs: r.editMs, limboMax: r.limboMax, subBatchMaxMs: r.subBatchMaxMs,
@@ -451,6 +703,9 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
         case 'flush':
         case 'record':
         case 'backup':
+        case 'view':
+        case 'simPause':
+        case 'simResume':
           // `run` handles these; none reaches here.
           return err(idOf(raw), 'BAD_MESSAGE', `a ${m.type} out of order`);
         default: {
@@ -465,10 +720,21 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   };
   return {
     handle(raw, post) {
+      channel = post;
+      if (hadEntries.size > 0 && !stopped) postTicked(post);
       if (loading) waiting.push({ raw, post });
       else run(raw, post);
     },
     drain: () => (store === null ? 0 : store.drain()),
+    stop() {
+      stopped = true;
+      engine?.loop.stop();
+      if (postArmed) {
+        clock.clear(postTimer);
+        postArmed = false;
+        postTimer = null;
+      }
+    },
   };
 }
 

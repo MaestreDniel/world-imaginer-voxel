@@ -906,6 +906,8 @@ export interface FluidSim {
   resume(cx: number, cz: number): void;
   /** The colKeys of the columns holding parked entries, ascending. */
   parkedColumns(): Float64Array;
+  /** The parked entries now, every column's (the handler's `ticked` figure `parked`, §5.1). */
+  parkedCount(): number;
   /** Popped entries parked because a proto the classifier reads was missing (`classReady` false), cumulative. */
   readonly classifyParked: number;
   /**
@@ -1247,6 +1249,12 @@ class Engine implements FluidSim {
 
   parkedColumns(): Float64Array {
     return Float64Array.from(this.parked.keys()).sort();
+  }
+
+  parkedCount(): number {
+    let n = 0;
+    for (const m of this.parked.values()) n += m.size;
+    return n;
   }
 
   schedule(x: number, y: number, z: number, delay: number = WATER_TICKS): void {

@@ -153,6 +153,9 @@ export function createSimClient(spawn: () => SimWorkerLike, o: { onFailure(e: Er
       a.resolve();
       return;
     }
+    // SP7c §5.1: the client posts no `view` or `simResume` yet, so neither answer can come; until it gains their paths,
+    // either is the sim's failure, as any message that answers no pending request.
+    if (m.type === 'ticked' || m.type === 'viewed') return fail(`a \`${m.type}\` the client has no path for`);
     const p = pending.get(m.id);
     if (p === undefined || p.kind !== REQUEST_OF[m.type]) return fail(`an \`${m.type}\` reply to no pending request ${m.id} of its kind`);
     if (p.kind === 'load') {

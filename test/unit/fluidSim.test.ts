@@ -398,10 +398,12 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     sim.schedule(16 * 4 + 2, 1, 1, 3);
     expect(Array.from(sim.parkedColumns())).toEqual([colKey(4, 0)]);
     expect(sim.pendingCount()).toBe(0);
+    expect(sim.parkedCount(), 'the parked entries now (the handler\'s `ticked.parked`)').toBe(2);
     expect(sim.nextDue(), 'parked outside the disc: nothing to wake for').toBe(-1);
     // Still at tick 4, the disc moves to (3, 0): the two re-queued at 4 + 5 = 9 and 4 + 3 = 7.
     sim.setDisc(3, 0, 2);
     expect(Array.from(sim.parkedColumns())).toEqual([]);
+    expect(sim.parkedCount()).toBe(0);
     expect(sim.pendingCount()).toBe(2);
     expect(sim.nextDue()).toBe(7);
     const updates: number[] = [];
@@ -416,6 +418,7 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     expect(sim.pendingCount()).toBe(3);
     sim.setDisc(40, 0, 2);
     expect(sim.pendingCount()).toBe(0);
+    expect(sim.parkedCount()).toBe(3);
     expect(Array.from(sim.parkedColumns())).toEqual([...new Set(cells.map(([x, , z]) => colKey(x >> 4, z >> 4)))].sort((a, b) => a - b));
     const r = sim.tick();
     expect([r.changed, r.updates, r.parked]).toEqual([0, 0, 0]);

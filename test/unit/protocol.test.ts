@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { colKey } from '../../src/core/coords';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { flattenKnot } from '../../src/core/spline/edit';
+import { RD_MAX, SIM_MIN } from '../../src/engine/renderDistance';
 import type { KnotPath } from '../../src/core/spline/types';
 import { caveBiomeAtPoint, cavePickerOf } from '../../src/gen/biomes/cavePicker';
 import { nearestCaveBiome } from '../../src/gen/caves/tags';
@@ -1178,6 +1179,69 @@ describe('bit 7 in the sim\'s messages (SP7c spec §2.2, D37)', () => {
   test('the `copied` reply accepts bit 7 on water and refuses it on lava (SP7c D37)', () => {
     expect(parseFromSim(copied(Uint32Array.of(AIR << 8 | 0x93)))).not.toBeNull();
     expect(parseFromSim(copied(Uint32Array.of(AIR << 8 | 0xA0)))).toBeNull();
+  });
+});
+
+describe('the sim\'s tick-loop messages (SP7c spec §5.1, D23)', () => {
+  const view = (o: Record<string, unknown> = {}) => ({ type: 'view', seq: 3, cx: 0, cz: -2, simDistance: 6, ...o });
+  const ticked = (o: Record<string, unknown> = {}) => ({
+    type: 'ticked', dirty: new Float64Array([colKey(0, -2), colKey(1, -2)]), entryAdded: new Float64Array([colKey(1, -2)]),
+    entryRemoved: new Float64Array([colKey(0, -2)]), ticks: 2, tickP95Ms: 0.8, updates: 14, deferred: 0, parked: 3, tps: 19.5, ...o,
+  });
+
+  test('`view` is accepted with a sequence number, a column in the window and a simulation distance 2 … 16', () => {
+    expect(parseToSim(view())).toEqual(view());
+    expect(parseToSim(view({ seq: 0, simDistance: 2 }))).not.toBeNull();
+    expect(parseToSim(view({ simDistance: 16 }))).not.toBeNull();
+  });
+  test.each<[string, unknown]>([
+    ['a simulation distance of 1', view({ simDistance: 1 })],
+    ['a simulation distance of 17', view({ simDistance: 17 })],
+    ['a simulation distance of 6.5', view({ simDistance: 6.5 })],
+    ['a negative seq', view({ seq: -1 })],
+    ['a non-integer seq', view({ seq: 0.5 })],
+    ['a column outside the window', view({ cx: 1_000_000 })],
+    ['a non-integer cz', view({ cz: -2.5 })],
+  ])('a view is refused: %s', (_n, m) => {
+    expect(parseToSim(m)).toBeNull();
+  });
+  test('the view guard\'s bounds are the simulation distance\'s range, SIM_MIN … RD_MAX (SP7b spec §8, D10)', () => {
+    expect(parseToSim(view({ simDistance: SIM_MIN }))).not.toBeNull();
+    expect(parseToSim(view({ simDistance: SIM_MIN - 1 }))).toBeNull();
+    expect(parseToSim(view({ simDistance: RD_MAX }))).not.toBeNull();
+    expect(parseToSim(view({ simDistance: RD_MAX + 1 }))).toBeNull();
+  });
+
+  test('`simPause` and `simResume` are accepted; `simResume` needs a non-blank seedText and params, as `configure` (Spec correction 3)', () => {
+    expect(parseToSim({ type: 'simPause' })).toEqual({ type: 'simPause' });
+    const resume = { type: 'simResume', seedText: '42', params: {} };
+    expect(parseToSim(resume)).toEqual(resume);
+    expect(parseToSim({ type: 'simResume', seedText: '  ', params: {} })).toBeNull();
+    expect(parseToSim({ type: 'simResume', seedText: '', params: {} })).toBeNull();
+    expect(parseToSim({ type: 'simResume', seedText: 42, params: {} })).toBeNull();
+    expect(parseToSim({ type: 'simResume', seedText: '42' })).toBeNull();
+  });
+
+  test('`ticked` is accepted with its three Float64Arrays and its figures; `viewed` with its seq', () => {
+    expect(parseFromSim(ticked())).toEqual(ticked());
+    expect(parseFromSim(ticked({ dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), tickP95Ms: 0, tps: 0 }))).not.toBeNull();
+    expect(parseFromSim({ type: 'viewed', seq: 0 })).toEqual({ type: 'viewed', seq: 0 });
+    expect(parseFromSim({ type: 'viewed', seq: -1 })).toBeNull();
+    expect(parseFromSim({ type: 'viewed', seq: 1.5 })).toBeNull();
+  });
+  test.each<[string, unknown]>([
+    ['a plain-array dirty', ticked({ dirty: [colKey(0, -2)] })],
+    ['an entryAdded that is not a Float64Array', ticked({ entryAdded: new Uint32Array(1) })],
+    ['no entryRemoved', ticked({ entryRemoved: undefined })],
+    ['a NaN tickP95Ms', ticked({ tickP95Ms: Number.NaN })],
+    ['a negative tickP95Ms', ticked({ tickP95Ms: -0.1 })],
+    ['a non-integer ticks', ticked({ ticks: 1.5 })],
+    ['a negative updates', ticked({ updates: -1 })],
+    ['a non-integer deferred', ticked({ deferred: 0.5 })],
+    ['no parked', ticked({ parked: undefined })],
+    ['an infinite tps', ticked({ tps: Number.POSITIVE_INFINITY })],
+  ])('a ticked is refused: %s', (_n, m) => {
+    expect(parseFromSim(m)).toBeNull();
   });
 });
 
