@@ -7,6 +7,7 @@
  * `lightRegion` and Published, protos kept. SP5b (lever 18f): a torch saved by the sim and overlaid by D after a reload
  * lights exactly as the one placed live, while the reload's air and planks overlays leave their columns unflagged.
  */
+import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
@@ -18,7 +19,7 @@ import { writeFinalHeightmaps } from '../../src/gen/pipeline/finalHeightmaps';
 import { centreSection, createLightScratch, DEFAULT_LIGHT_TABLES, lightRegion } from '../../src/light/initial';
 import { createDiffStore, NO_ENTRY, type DiffStore } from '../../src/sim/diffStore';
 import {
-  applyEdits, createEditScratch, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, MAX_COPY_SIDE, MAX_STEP_EDITS, readDiff, readVolume, SUB_BATCH,
+  applyEdits, createEditScratch, createSectionWriter, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, MAX_COPY_SIDE, MAX_STEP_EDITS, readDiff, readVolume, SUB_BATCH,
   validateStats, type Edit, type EditRefusal, type EditResult,
 } from '../../src/sim/edits';
 import { FLUID_WATER, fluidType, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -395,6 +396,80 @@ describe('applyEdits on a seed-42 region (SP5a spec §2.1, §2.2, §2.4)', () =>
     expect(run([set(x, y, z, val(STONE), val(GLASS)), set(x, y, z, val(GLASS), val(STONE))]).refused).toBeNull();
     expect(validateStats.maps).toBe(1);
     restore(x, y, z, orig);
+  });
+
+  test('createSectionWriter writes one group as applyEdits does (SP7c §5.6)', () => {
+    // Three voxels of one section of the centre column: stone placed on the ground, a water source poured into the
+    // air, and a buried stone broken to air. The columns are found by a scan: the second's first air voxel and the
+    // third's highest stone voxel lie in the first's section.
+    const [cx, cz] = C;
+    const sy = sectionOf(surface(16 * cx + 4, 16 * cz + 4));
+    const y0 = 16 * sy - 64;
+    const spots: Array<[number, number, number]> = [[16 * cx + 4, surface(16 * cx + 4, 16 * cz + 4), 16 * cz + 4]];
+    for (let lz = 1; lz < 15 && spots.length < 3; lz += 3) {
+      for (let lx = 7; lx < 15 && spots.length < 3; lx += 3) {
+        const x = 16 * cx + lx;
+        const z = 16 * cz + lz;
+        if (spots.length === 1) {
+          if (sectionOf(surface(x, z)) === sy) spots.push([x, surface(x, z), z]);
+          continue;
+        }
+        let y = y0 + 15;
+        while (y >= y0 && store.blockAt(x, y, z) !== STONE) y--;
+        if (y >= y0) spots.push([x, y, z]);
+      }
+    }
+    expect(spots.length).toBe(3);
+    const want = [val(STONE), val(AIR, WATER_SOURCE), val(AIR)];
+    const before = spots.map(([x, y, z]) => valueAt(store, x, y, z));
+    expect(before).toEqual([val(AIR), val(AIR), val(STONE)]);
+    /** Every section's light of the centre's 3 × 3, one SHA-1 per section (a uniform section by its byte). */
+    const lightHashes = (): string[] => {
+      const out: string[] = [];
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const f = store.final(cx + dx, cz + dz)!;
+          for (let s = 0; s < SECTIONS; s++) {
+            const l = f.sectionLight(s);
+            out.push(typeof l === 'number' ? `u${l}` : createHash('sha1').update(l).digest('hex'));
+          }
+        }
+      }
+      return out;
+    };
+    const light0 = lightHashes();
+    const size = diffs.size;
+    const revert = (): void => {
+      const r = run(spots.map(([x, y, z], k) => ({ x, y, z, op: 'revert' as const, value: 0, expect: want[k]! })));
+      expect(r.refused).toBeNull();
+      expect(spots.map(([x, y, z]) => valueAt(store, x, y, z))).toEqual(before);
+      expect(lightHashes()).toEqual(light0);
+    };
+
+    const r = run(spots.map(([x, y, z], k) => set(x, y, z, want[k]!, before[k]!)));
+    expect(r.refused).toBeNull();
+    const light1 = lightHashes();
+    expect(light1).not.toEqual(light0);
+    revert();
+
+    const writer = createSectionWriter(store, scratch, now);
+    const idx = Int32Array.from(spots, ([x, y, z]) => idxOf(x, y, z));
+    const values = Uint32Array.from(want);
+    store.enterRead();
+    try {
+      writer.write(cx, cz, sy, idx, values, 3);
+      writer.publishAll();
+    } finally {
+      store.exitRead();
+    }
+    expect(spots.map(([x, y, z]) => valueAt(store, x, y, z))).toEqual(want);
+    expect(lightHashes()).toEqual(light1);
+    expect(cols(Float64Array.from(writer.dirty))).toEqual(cols(r.dirty));
+    expect(writer.relightMs).toBeGreaterThanOrEqual(0);
+    // The writer records no DiffStore entry; the revert restores the generated terrain for the later cases.
+    expect(diffs.size).toBe(size);
+    revert();
+    expect(diffs.size).toBe(size);
   });
 
   test('a column whose proto was freed: `\'noProto\'`', () => {

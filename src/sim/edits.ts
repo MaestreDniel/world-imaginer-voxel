@@ -19,7 +19,11 @@
  *    the 3 × 3 seeded from every written voxel and light column. The light is a function of the blocks and every
  *    relight starts from light that matches the blocks before it, so the result is the per-edit one; each section's
  *    DiffStore entries are recorded after its write, in the batch's order (two edits of one voxel share a section, so
- *    every `prev`/`next` is the per-edit one). The compensating pass writes edit by edit (`write`).
+ *    every `prev`/`next` is the per-edit one). The compensating pass writes edit by edit (`writeOne`).
+ *    **The shared writer** (SP7c §5.6, D22): these writes, the heightmaps, the relights, the dirty set and the writers
+ *    published or rolled back are `createSectionWriter`'s, one per call; the tick commit writes through one of its own.
+ *    `applyEdits` keeps validation, the sub-batches, the DiffStore entries, the drain, `limboMax` and the compensating
+ *    pass.
  * 3. **Sub-batches** (SP5c spec §3.2, D21): step 2 runs `SUB_BATCH` (512) edits at a time; after each sub-batch
  *    `publish()` once per column it wrote, then, when edits remain, `exitRead` and `enterRead`, so the slots the
  *    sub-batch retired are reclaimed before the next (writers are reopened as needed). One result for the whole batch:
@@ -68,7 +72,7 @@ import { colKey, colKeyCx, colKeyCz, WINDOW_HALF, yInWorld } from '../core/coord
 import { patchHeightmaps } from '../gen/pipeline/finalHeightmaps';
 import {
   createRelightScratch, createRelightSeeds, EDGE_E, EDGE_N, EDGE_NE, EDGE_NW, EDGE_S, EDGE_SE, EDGE_SW, EDGE_W, relight, relightMany,
-  type RelightAccess, type RelightScratch, type RelightSeeds,
+  type RelightAccess, type RelightReport, type RelightScratch, type RelightSeeds,
 } from '../light/relight';
 import type { ColumnDiff, ColumnView, EditWriter } from '../world/store/api';
 import type { SlabPool } from '../world/store/pool';
@@ -386,6 +390,214 @@ export function headroom(pool: SlabPool): number {
   return pool.freeCount() + pool.maxSlots - pool.slotCount();
 }
 
+/**
+ * The section writer (SP7c §5.6, D22): `applyEdits`' writes, shared with the tick commit. It holds the columns' edit
+ * writers between publishes, the dirty set (§2.6) and the relights' time, and records no DiffStore entry (its caller
+ * does). Called inside a read section; `publishAll` or `rollback` ends each run of writes.
+ */
+export interface SectionWriter {
+  /**
+   * Writes voxels `idx[0 … n)` (indices in section `sy` of column (cx, cz)) with `values[0 … n)` at once (SP5c D28's
+   * lever 4): the section through scratch with every voxel set, one `replaceBlocks`, the diff flag, each written block
+   * column's heightmaps from its old heights (from the highest voxel), and one `relightMany` of the 3 × 3 seeded from
+   * every written voxel (its value before the section write) and every written light column (≤ 4,096 seeds, one
+   * section), with its light write-back. The result equals writing them one at a time: the light is a function of the
+   * blocks, and every relight starts from light that matches the blocks before it. A voxel listed twice keeps its
+   * last value. The dirty set gains the columns before the write, so a rollback remeshes what a MESH may have read.
+   */
+  write(cx: number, cz: number, sy: number, idx: Int32Array, values: Uint32Array, n: number): void;
+  /**
+   * Writes `value` at world voxel (x, y, z) (§2.2): the section through scratch, `replaceBlocks`, the diff flag, the
+   * heightmaps from the old heights and the single-seed relight of the 3 × 3 with its light write-back; the
+   * compensating pass's path.
+   */
+  writeOne(x: number, y: number, z: number, value: number): void;
+  /** Publishes, once each in opening order, and forgets the writers opened since the last `publishAll` or `rollback`. */
+  publishAll(): void;
+  /**
+   * Undoes the writes since the last `publishAll` or `rollback`: their writers rolled back (no allocation), the
+   * heightmaps of every block column handed to `write`/`writeOne` since rescanned whole (recorded before the write;
+   * an unwritten column's heights stay as they are), then each column whose block or light write began has that
+   * version bumped after the restore, so a MESH that read the replaced slots holds the old versions and is dropped
+   * (SP5a §2.1).
+   */
+  rollback(): void;
+  /** Every column whose padded view holds a changed voxel, over the writer's life (§2.6). */
+  readonly dirty: Set<number>;
+  /** The relights' time on `now`'s clock, summed over the writer's life. */
+  relightMs: number;
+}
+
+/** A section writer over `store` with the scratch `s`, timing its relights on `now` (SP7c §5.6, D22). */
+export function createSectionWriter(store: VoxelStore, s: EditScratch, now: () => number): SectionWriter {
+  /** The writers reopened since the last `publishAll` or `rollback` (each published once). */
+  const opened: EditWriter[] = [];
+  /** Those whose block or light writes began: their versions are bumped on a rollback. */
+  const wroteBlocks: EditWriter[] = [];
+  const wroteLight: EditWriter[] = [];
+  /** The world block columns (x, z) handed to `write`/`writeOne` since then: their heightmaps rescanned on a rollback. */
+  const colX: number[] = [];
+  const colZ: number[] = [];
+  const open = (cx: number, cz: number): EditWriter => {
+    const w = store.reopenPublished(cx, cz);
+    if (!opened.includes(w)) opened.push(w);
+    return w;
+  };
+  const forget = (): void => {
+    opened.length = 0;
+    wroteBlocks.length = 0;
+    wroteLight.length = 0;
+    colX.length = 0;
+    colZ.length = 0;
+  };
+  /**
+   * The relight `report` of the 3 × 3 around (cx, cz) into the dirty set (each column with a changed section, and the
+   * neighbours its border and corner bits face), then each section whose light changed written back.
+   */
+  const writeBack = (cx: number, cz: number, report: RelightReport): void => {
+    const cache = s.cache;
+    for (let c = 0; c < COLUMNS; c++) {
+      if (report.sections[c] !== 0 || report.edges[c] !== 0) addWithEdges(writer.dirty, cx + (c % 3) - 1, cz + ((c / 3) | 0) - 1, report.edges[c]!);
+    }
+    for (let m = 0; m < cache.copiedCount(); m++) {
+      const key = cache.copiedAt(m);
+      const c = (key / SECTIONS) | 0;
+      const ly = key - c * SECTIONS;
+      if (((report.sections[c]! >>> ly) & 1) === 0) continue;
+      const lw = open(cx + (c % 3) - 1, cz + ((c / 3) | 0) - 1);
+      if (!wroteLight.includes(lw)) wroteLight.push(lw);
+      lw.replaceLight(ly, cache.copy(key));
+    }
+  };
+  const writer: SectionWriter = {
+    dirty: new Set<number>(),
+    relightMs: 0,
+    writeOne(x, y, z, value) {
+      colX.push(x);
+      colZ.push(z);
+      const cx = x >> 4;
+      const cz = z >> 4;
+      const lx = x & 15;
+      const lz = z & 15;
+      const sy = (y + 64) >> 4;
+      const idx = (((y + 64) & 15) << 8) | (lz << 4) | lx;
+      const w = open(cx, cz);
+      const f = store.final(cx, cz)!;
+      const oldState = f.block(lx, y, lz);
+      const oldFluid = f.fluid(lx, y, lz);
+      // The section into scratch, the voxel set.
+      const b = f.sectionBlocks(sy);
+      const fl = f.sectionFluid(sy);
+      if (typeof b === 'number') s.blocks.fill(b);
+      else s.blocks.set(b);
+      if (typeof fl === 'number') s.fluid.fill(fl);
+      else s.fluid.set(fl);
+      s.blocks[idx] = value >>> 8;
+      s.fluid[idx] = value & 0xFF;
+      // The old heights, before the write (raw aux values, y + 1).
+      const aux = w.aux();
+      const at = (lz << 4) | lx;
+      const oldLb = aux.lightBlocking[at]!;
+      const fromY = Math.min(319, Math.max(y, aux.worldSurface[at]! - 1, aux.oceanFloor[at]! - 1, aux.motionBlocking[at]! - 1, oldLb - 1));
+      // The edited column and the neighbours whose ring holds the voxel.
+      addWithEdges(writer.dirty, cx, cz, edgesOf(lx, lz));
+      if (!wroteBlocks.includes(w)) wroteBlocks.push(w);
+      w.replaceBlocks(sy, s.blocks, s.fluid);
+      w.setDiffFlag();
+      patchHeightmaps(f.block, f.fluid, aux, lx, lz, fromY);
+
+      // Relight the 3 × 3 (D19), then write back each section whose light changed.
+      const r0 = now();
+      s.cache.open(store, cx, cz);
+      writeBack(cx, cz, relight(s.cache, s.relight, ((y + ROW0) * W + 16 + lz) * W + 16 + lx, { state: oldState, fluid: oldFluid, lightBlocking: oldLb + ROW0 }));
+      writer.relightMs += now() - r0;
+    },
+    write(cx, cz, sy, idx, values, n) {
+      const w = open(cx, cz);
+      const f = store.final(cx, cz)!;
+      const b = f.sectionBlocks(sy);
+      const fl = f.sectionFluid(sy);
+      if (typeof b === 'number') s.blocks.fill(b);
+      else s.blocks.set(b);
+      if (typeof fl === 'number') s.fluid.fill(fl);
+      else s.fluid.set(fl);
+      const aux = w.aux();
+      const seeds = s.seeds;
+      const y0 = (sy << 4) - 64;
+      seeds.n = 0;
+      seeds.cols = 0;
+      let nTouched = 0;
+      try {
+        for (let j = 0; j < n; j++) {
+          const i = idx[j]!;
+          const lx = i & 15;
+          const lz = (i >> 4) & 15;
+          const y = y0 + (i >> 8);
+          const at = (lz << 4) | lx;
+          if (s.seen[i] === 0) {
+            // The voxel's value before the section write (its first write here).
+            s.seen[i] = 1;
+            const k = seeds.n++;
+            seeds.at[k] = ((y + ROW0) * W + 16 + lz) * W + 16 + lx;
+            seeds.state[k] = s.blocks[i]!;
+            seeds.fluid[k] = s.fluid[i]!;
+          }
+          if (s.fromY[at] === -1000) {
+            // The block column's old heights, before the write (raw aux values, y + 1), as `writeOne` takes them.
+            const oldLb = aux.lightBlocking[at]!;
+            s.fromY[at] = Math.min(319, Math.max(y, aux.worldSurface[at]! - 1, aux.oceanFloor[at]! - 1, aux.motionBlocking[at]! - 1, oldLb - 1));
+            s.touched[nTouched++] = at;
+            colX.push((cx << 4) | lx);
+            colZ.push((cz << 4) | lz);
+            const c = seeds.cols++;
+            seeds.col[c] = (16 + lz) * W + 16 + lx;
+            seeds.colLb[c] = oldLb + ROW0;
+          } else if (y > s.fromY[at]!) s.fromY[at] = Math.min(319, y);
+          const value = values[j]!;
+          s.blocks[i] = value >>> 8;
+          s.fluid[i] = value & 0xFF;
+          addWithEdges(writer.dirty, cx, cz, edgesOf(lx, lz));
+        }
+        if (!wroteBlocks.includes(w)) wroteBlocks.push(w);
+        w.replaceBlocks(sy, s.blocks, s.fluid);
+        w.setDiffFlag();
+        for (let t = 0; t < nTouched; t++) {
+          const at = s.touched[t]!;
+          patchHeightmaps(f.block, f.fluid, aux, at & 15, at >> 4, s.fromY[at]!);
+        }
+
+        // Relight the 3 × 3 once (D28's lever 4), then write back each section whose light changed.
+        const r0 = now();
+        s.cache.open(store, cx, cz);
+        writeBack(cx, cz, relightMany(s.cache, s.relight, seeds));
+        writer.relightMs += now() - r0;
+      } finally {
+        for (let j = 0; j < n; j++) s.seen[idx[j]!] = 0;
+        for (let t = 0; t < nTouched; t++) s.fromY[s.touched[t]!] = -1000;
+      }
+    },
+    publishAll() {
+      for (const w of opened) w.publish();
+      forget();
+    },
+    rollback() {
+      for (const w of opened) w.rollback();
+      for (let k = 0; k < colX.length; k++) {
+        const x = colX[k]!;
+        const z = colZ[k]!;
+        const w = store.reopenPublished(x >> 4, z >> 4);
+        const f = store.final(x >> 4, z >> 4)!;
+        patchHeightmaps(f.block, f.fluid, w.aux(), x & 15, z & 15, 319);
+      }
+      const table = store.table;
+      for (const w of wroteBlocks) table.bumpBlockVersion(table.find(w.cx, w.cz));
+      for (const w of wroteLight) table.bumpLightVersion(table.find(w.cx, w.cz));
+      forget();
+    },
+  };
+  return writer;
+}
+
 /** @internal The test seam of SP5c spec §3.2: `beforeEdit(k)` runs before edit k's write. Production passes none. */
 export interface EditHooks {
   beforeEdit?(k: number): void;
@@ -406,25 +618,15 @@ export function applyEdits(
   const next = new Uint32Array(n);
   /** The voxel value each edit replaces, from validation (SP5c D20): what the compensating pass writes back. */
   const prevValue = new Uint32Array(n);
-  const dirty = new Set<number>();
+  /** The batch's writes, its dirty set and its relights' time (SP7c §5.6, D22). */
+  const writer = createSectionWriter(store, s, now);
   /** Each edited column's `diffs.has` before the batch (D20's entry changes), gathered once the batch is valid. */
   const had = new Map<number, boolean>();
   let refused: EditRefusal | null = null;
-  let relightMs = 0;
   let limboMax = 0;
   let subBatchMaxMs = 0;
   /** Inside this call's read section (false only between a drain's `exitRead` and `enterRead`). */
   let reading = false;
-  /** The writers the current sub-batch reopened (each published once at its end). */
-  const opened: EditWriter[] = [];
-  /** The current sub-batch's writers whose block or light writes began: their versions are bumped on a rollback. */
-  const wroteBlocks: EditWriter[] = [];
-  const wroteLight: EditWriter[] = [];
-  const open = (cx: number, cz: number): EditWriter => {
-    const w = store.reopenPublished(cx, cz);
-    if (!opened.includes(w)) opened.push(w);
-    return w;
-  };
   /** A sub-batch's end (SP5c spec §3.2): its retires still wait in this thread's limbo until the drain. */
   const endSubBatch = (ts: number): void => {
     limboMax = Math.max(limboMax, store.limboCount(store.thread));
@@ -437,153 +639,6 @@ export function applyEdits(
     store.enterRead();
     reading = true;
   };
-  /**
-   * Writes `value` at edit `e`'s voxel (§2.2): the section through scratch, `replaceBlocks`, the diff flag, the
-   * heightmaps from the old heights and the relight of the 3 × 3 with its light write-back. The dirty set gains each
-   * write's columns before the write, so a rollback remeshes what a MESH may have read. The DiffStore is the caller's.
-   */
-  const write = (e: Edit, value: number): void => {
-    const cx = e.x >> 4;
-    const cz = e.z >> 4;
-    const lx = e.x & 15;
-    const lz = e.z & 15;
-    const sy = (e.y + 64) >> 4;
-    const idx = (((e.y + 64) & 15) << 8) | (lz << 4) | lx;
-    const w = open(cx, cz);
-    const f = store.final(cx, cz)!;
-    const oldState = f.block(lx, e.y, lz);
-    const oldFluid = f.fluid(lx, e.y, lz);
-    // The section into scratch, the voxel set.
-    const b = f.sectionBlocks(sy);
-    const fl = f.sectionFluid(sy);
-    if (typeof b === 'number') s.blocks.fill(b);
-    else s.blocks.set(b);
-    if (typeof fl === 'number') s.fluid.fill(fl);
-    else s.fluid.set(fl);
-    s.blocks[idx] = value >>> 8;
-    s.fluid[idx] = value & 0xFF;
-    // The old heights, before the write (raw aux values, y + 1).
-    const aux = w.aux();
-    const at = (lz << 4) | lx;
-    const oldLb = aux.lightBlocking[at]!;
-    const fromY = Math.min(319, Math.max(e.y, aux.worldSurface[at]! - 1, aux.oceanFloor[at]! - 1, aux.motionBlocking[at]! - 1, oldLb - 1));
-    // The edited column and the neighbours whose ring holds the voxel.
-    addWithEdges(dirty, cx, cz, edgesOf(lx, lz));
-    if (!wroteBlocks.includes(w)) wroteBlocks.push(w);
-    w.replaceBlocks(sy, s.blocks, s.fluid);
-    w.setDiffFlag();
-    patchHeightmaps(f.block, f.fluid, aux, lx, lz, fromY);
-
-    // Relight the 3 × 3 (D19), then write back each section whose light changed.
-    const r0 = now();
-    const cache = s.cache;
-    cache.open(store, cx, cz);
-    const report = relight(cache, s.relight, ((e.y + ROW0) * W + 16 + lz) * W + 16 + lx, { state: oldState, fluid: oldFluid, lightBlocking: oldLb + ROW0 });
-    // The relight's columns: each with a changed section, and the neighbours its border and corner bits face.
-    for (let c = 0; c < COLUMNS; c++) {
-      if (report.sections[c] !== 0 || report.edges[c] !== 0) addWithEdges(dirty, cx + (c % 3) - 1, cz + ((c / 3) | 0) - 1, report.edges[c]!);
-    }
-    for (let m = 0; m < cache.copiedCount(); m++) {
-      const key = cache.copiedAt(m);
-      const c = (key / SECTIONS) | 0;
-      const ly = key - c * SECTIONS;
-      if (((report.sections[c]! >>> ly) & 1) === 0) continue;
-      const lw = open(cx + (c % 3) - 1, cz + ((c / 3) | 0) - 1);
-      if (!wroteLight.includes(lw)) wroteLight.push(lw);
-      lw.replaceLight(ly, cache.copy(key));
-    }
-    relightMs += now() - r0;
-  };
-  /**
-   * Writes the edits `ks[0 … nk)` (one section of one column, in batch order) with their `values` at once (SP5c D28's
-   * lever 4): the section through scratch with every voxel set, one `replaceBlocks`, the diff flag, each written block
-   * column's heightmaps from its old heights (from the highest edit), and one `relightMany` of the 3 × 3 seeded from
-   * every written voxel (its value before the section write) and every written light column, with its light write-back.
-   * The result equals writing them one at a time: the light is a function of the blocks, and every relight starts from
-   * light that matches the blocks before it. The dirty set gains the columns before the write, as `write` does.
-   */
-  const writeSection = (ks: Int32Array, nk: number, values: Uint32Array): void => {
-    const e0 = edits[ks[0]!]!;
-    const cx = e0.x >> 4;
-    const cz = e0.z >> 4;
-    const sy = (e0.y + 64) >> 4;
-    const w = open(cx, cz);
-    const f = store.final(cx, cz)!;
-    const b = f.sectionBlocks(sy);
-    const fl = f.sectionFluid(sy);
-    if (typeof b === 'number') s.blocks.fill(b);
-    else s.blocks.set(b);
-    if (typeof fl === 'number') s.fluid.fill(fl);
-    else s.fluid.set(fl);
-    const aux = w.aux();
-    const seeds = s.seeds;
-    seeds.n = 0;
-    seeds.cols = 0;
-    let nTouched = 0;
-    try {
-      for (let j = 0; j < nk; j++) {
-        const k = ks[j]!;
-        const e = edits[k]!;
-        const lx = e.x & 15;
-        const lz = e.z & 15;
-        const idx = (((e.y + 64) & 15) << 8) | (lz << 4) | lx;
-        const at = (lz << 4) | lx;
-        if (s.seen[idx] === 0) {
-          // The voxel's value before the section write (its first edit here).
-          s.seen[idx] = 1;
-          const n = seeds.n++;
-          seeds.at[n] = ((e.y + ROW0) * W + 16 + lz) * W + 16 + lx;
-          seeds.state[n] = s.blocks[idx]!;
-          seeds.fluid[n] = s.fluid[idx]!;
-        }
-        if (s.fromY[at] === -1000) {
-          // The block column's old heights, before the write (raw aux values, y + 1), as `write` takes them.
-          const oldLb = aux.lightBlocking[at]!;
-          s.fromY[at] = Math.min(319, Math.max(e.y, aux.worldSurface[at]! - 1, aux.oceanFloor[at]! - 1, aux.motionBlocking[at]! - 1, oldLb - 1));
-          s.touched[nTouched++] = at;
-          const c = seeds.cols++;
-          seeds.col[c] = (16 + lz) * W + 16 + lx;
-          seeds.colLb[c] = oldLb + ROW0;
-        } else if (e.y > s.fromY[at]!) s.fromY[at] = Math.min(319, e.y);
-        const value = values[k]!;
-        s.blocks[idx] = value >>> 8;
-        s.fluid[idx] = value & 0xFF;
-        addWithEdges(dirty, cx, cz, edgesOf(lx, lz));
-      }
-      if (!wroteBlocks.includes(w)) wroteBlocks.push(w);
-      w.replaceBlocks(sy, s.blocks, s.fluid);
-      w.setDiffFlag();
-      for (let t = 0; t < nTouched; t++) {
-        const at = s.touched[t]!;
-        patchHeightmaps(f.block, f.fluid, aux, at & 15, at >> 4, s.fromY[at]!);
-      }
-
-      // Relight the 3 × 3 once (D28's lever 4), then write back each section whose light changed.
-      const r0 = now();
-      const cache = s.cache;
-      cache.open(store, cx, cz);
-      const report = relightMany(cache, s.relight, seeds);
-      for (let c = 0; c < COLUMNS; c++) {
-        if (report.sections[c] !== 0 || report.edges[c] !== 0) addWithEdges(dirty, cx + (c % 3) - 1, cz + ((c / 3) | 0) - 1, report.edges[c]!);
-      }
-      for (let m = 0; m < cache.copiedCount(); m++) {
-        const key = cache.copiedAt(m);
-        const c = (key / SECTIONS) | 0;
-        const ly = key - c * SECTIONS;
-        if (((report.sections[c]! >>> ly) & 1) === 0) continue;
-        const lw = open(cx + (c % 3) - 1, cz + ((c / 3) | 0) - 1);
-        if (!wroteLight.includes(lw)) wroteLight.push(lw);
-        lw.replaceLight(ly, cache.copy(key));
-      }
-      relightMs += now() - r0;
-    } finally {
-      for (let j = 0; j < nk; j++) {
-        const e = edits[ks[j]!]!;
-        s.seen[(((e.y + 64) & 15) << 8) | ((e.z & 15) << 4) | (e.x & 15)] = 0;
-      }
-      for (let t = 0; t < nTouched; t++) s.fromY[s.touched[t]!] = -1000;
-    }
-  };
   /** Edit k's DiffStore entry set to `prev[k]`, its entry before the batch (a rollback's and the compensating pass's). */
   const restoreEntry = (k: number): void => {
     const e = edits[k]!;
@@ -591,29 +646,6 @@ export function applyEdits(
     const idx = (((e.y + 64) & 15) << 8) | ((e.z & 15) << 4) | (e.x & 15);
     if (prev[k] === NO_ENTRY) diffs.remove(e.x >> 4, e.z >> 4, sy, idx);
     else diffs.set(e.x >> 4, e.z >> 4, sy, idx, prev[k]!);
-  };
-  /**
-   * Undoes the current sub-batch's writes: its writers rolled back (no allocation), the heightmaps of edits [lo, hi)
-   * rescanned whole, then each column whose block or light write began has that version bumped after the restore, so a
-   * MESH that read the batch's slots holds the old versions and is dropped (§2.1).
-   */
-  const rollback = (lo: number, hi: number): void => {
-    for (const w of opened) w.rollback();
-    for (let k = lo; k < hi; k++) {
-      const e = edits[k]!;
-      const w = store.reopenPublished(e.x >> 4, e.z >> 4);
-      const f = store.final(e.x >> 4, e.z >> 4)!;
-      patchHeightmaps(f.block, f.fluid, w.aux(), e.x & 15, e.z & 15, 319);
-    }
-    const table = store.table;
-    for (const w of wroteBlocks) table.bumpBlockVersion(table.find(w.cx, w.cz));
-    for (const w of wroteLight) table.bumpLightVersion(table.find(w.cx, w.cz));
-  };
-  const beginSubBatch = (): number => {
-    opened.length = 0;
-    wroteBlocks.length = 0;
-    wroteLight.length = 0;
-    return now();
   };
   /**
    * The compensating pass (SP5c spec §3.2): after a `StoreFull` in the sub-batch starting at `s0` was rolled back and
@@ -625,16 +657,16 @@ export function applyEdits(
   const compensate = (s0: number): void => {
     for (let j = s0 - 1; j >= 0; j -= SUB_BATCH) {
       const lo = Math.max(0, j - SUB_BATCH + 1);
-      const ts = beginSubBatch();
-      let i = j;
+      const ts = now();
       try {
-        for (; i >= lo; i--) {
-          write(edits[i]!, prevValue[i]!);
+        for (let i = j; i >= lo; i--) {
+          const e = edits[i]!;
+          writer.writeOne(e.x, e.y, e.z, prevValue[i]!);
           restoreEntry(i);
         }
-        for (const w of opened) w.publish();
+        writer.publishAll();
       } catch (err) {
-        rollback(Math.max(i, lo), j + 1);
+        writer.rollback();
         throw err;
       }
       endSubBatch(ts);
@@ -663,15 +695,17 @@ export function applyEdits(
       const tail = new Int32Array(most);
       const link = new Int32Array(most);
       const ks = new Int32Array(most);
+      /** A section group's voxel indices and values, as the writer takes them. */
+      const groupIdx = new Int32Array(most);
+      const groupValues = new Uint32Array(most);
       const order = new Int32Array(most);
       for (let s0 = 0; s0 < n; s0 += SUB_BATCH) {
         const end = Math.min(s0 + SUB_BATCH, n);
-        const ts = beginSubBatch();
+        const ts = now();
         /**
-         * The sub-batch's edits whose writes began (heightmaps to rescan on a rollback), and how many entries were
-         * recorded (`order[0 … recorded)`, the edits in the order their entries were set, each section's after its write).
+         * How many entries were recorded (`order[0 … recorded)`, the edits in the order their entries were set, each
+         * section's after its write); the writer rescans the heightmaps of the block columns it was handed.
          */
-        let written = s0;
         let recorded = 0;
         try {
           // The sub-batch's sections, in the order of each one's first edit; within one, the batch's order.
@@ -691,8 +725,6 @@ export function applyEdits(
               tail[g] = k - s0;
             }
           }
-          // Every edit of the sub-batch may be written from here: a rollback rescans all their heightmaps.
-          written = end;
           for (let g = 0; g < groups; g++) {
             let nk = 0;
             for (let j = head[g]!; j !== -1; j = link[j]!) {
@@ -700,9 +732,12 @@ export function applyEdits(
               hooks?.beforeEdit?.(k);
               const e = edits[k]!;
               values[k] = e.op === 'revert' ? generatedAt(store.generated(e.x >> 4, e.z >> 4)!, e.x, e.y, e.z) : e.value;
+              groupIdx[nk] = (((e.y + 64) & 15) << 8) | ((e.z & 15) << 4) | (e.x & 15);
+              groupValues[nk] = values[k]!;
               ks[nk++] = k;
             }
-            writeSection(ks, nk, values);
+            const e0 = edits[ks[0]!]!;
+            writer.write(e0.x >> 4, e0.z >> 4, (e0.y + 64) >> 4, groupIdx, groupValues, nk);
             for (let j = 0; j < nk; j++) {
               const k = ks[j]!;
               const e = edits[k]!;
@@ -720,11 +755,11 @@ export function applyEdits(
               order[recorded++] = k;
             }
           }
-          for (const w of opened) w.publish();
+          writer.publishAll();
         } catch (err) {
           // Any throw after validation runs the same recovery over its own sub-batch (SIM-2): its writers, heightmaps
           // and entries (in reverse, from `prev`), loops limited to this sub-batch, so the published ones stay intact.
-          rollback(s0, written);
+          writer.rollback();
           for (let j = recorded - 1; j >= 0; j--) restoreEntry(order[j]!);
           if (!(err instanceof StoreFull)) throw err;
           // A StoreFull (another thread took the headroom after the check) refuses the batch: the rolled-back slots
@@ -764,11 +799,11 @@ export function applyEdits(
   return {
     prev,
     next,
-    dirty: Float64Array.from(dirty),
+    dirty: Float64Array.from(writer.dirty),
     entryAdded: Float64Array.from(added),
     entryRemoved: Float64Array.from(removed),
     refused,
-    relightMs,
+    relightMs: writer.relightMs,
     editMs: now() - t0,
     limboMax,
     subBatchMaxMs,
