@@ -7,10 +7,16 @@
  * - **The open** (§3.4 steps 1-6): `openSavedWorld` (a lock manager that always grants, the KV as the page's connection,
  *   `STATE_BOUNDS`), then the store and the pool (`createWorkerPool(2, inProcessWorker)`), the sim through
  *   `inProcessSimWorker(createSimHandler({ openKV: async () => kv }), delayMs)` attached as thread 15 with the open's
- *   `load` posted right after the attach and awaited with it before the first update, `openOlderGenerator` against the
+ *   `load` posted right after the attach and awaited with it before the first update (with `simResume: true`, the
+ *   page's `startSim`: the attach, then `simResume` with the session's seed text and params, before the `load`; by
+ *   default none is posted, so no tick runs: the metrics comparing exact entries keep their sims unticked, SP7c),
+ *   `openOlderGenerator` against the
  *   first configure's genKey, and `restoredStart` (the saved x, z the centre, else the pool's spawn). The real
  *   coordinator, `retainAllProtos`, strict until the first fill and `setStrict(false)` after it, as the page; the sink
  *   takes the payloads and draws nothing.
+ * - **The sim's ticks** (SP7c spec §5.5, §9), as the page routes them: each `ticked` post's dirty columns through
+ *   `routeSimDirty` (no reveal here: the coordinator's `markSimEdited`), and its posts with dirty columns counted as the
+ *   autosave's `simChanged`.
  * - **After the reveal**, as `run()` wires them: the edit path, `countAccepted`, the block history (restored from the
  *   saved steps) and `createActionPost`; the hotbar over `hotbarStorage`; `createPlaces` over the saved places; the
  *   configure driver (no preview wanted) fed every session change, and the apply control whose `beforeApply` is
@@ -67,7 +73,7 @@ import { createApplyControl, createEpochs, updateAuxPolicy } from '../../src/ui/
 import { createActionPost, createBlockHistory, type BlockHistory } from '../../src/ui/world/blockHistory';
 import { createEditLatency } from '../../src/ui/world/editLatency';
 import { createClipboardStore } from '../../src/ui/world/clipboardStore';
-import { createEditPath, type EditOutcome } from '../../src/ui/world/editPath';
+import { createEditPath, routeSimDirty, type EditOutcome } from '../../src/ui/world/editPath';
 import { createModifyMode, createModifySwitch } from '../../src/ui/world/modifyMode';
 import { createPlaces } from '../../src/ui/world/places';
 import type { Box } from '../../src/ui/world/pasteBatch';
@@ -77,9 +83,9 @@ import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import type { LockManagerLike } from '../../src/ui/world/worldLock';
 import {
   appliedRecord, countAccepted, createPageAutosave, createSelectActions, hotbarStorage, NO_GHOST, openOlderGenerator,
-  openSavedWorld, pageKeyName, restoredStart, revealOlderGenerator, SAVES_DB, type SelectActions,
+  openSavedWorld, pageKeyName, restoredStart, revealOlderGenerator, SAVES_DB, startSim, type SelectActions,
 } from '../../src/ui/world/worldPage';
-import type { BackedUpMsg, CopiedMsg, Edit, FlushedMsg, LoadedMsg } from '../../src/workers/protocol';
+import type { BackedUpMsg, CopiedMsg, Edit, FlushedMsg, LoadedMsg, TickedMsg } from '../../src/workers/protocol';
 import { createSimHandler } from '../../src/workers/simHandler';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { installDom } from '../unit/fixtures/domShim';
@@ -215,6 +221,12 @@ export async function openPersistWorld(o: {
   delayMs?: (msg: unknown) => number;
   /** The clipboard's KV (SP5c): passed again to each reopen and to another world, so the clipboard outlives `dispose`. */
   clipKv?: MemoryKV;
+  /**
+   * Starts the sim as the page does (`startSim`: `simResume` right after the attach, SP7c spec §5.1), so it ticks; default
+   * false: no `simResume`, no tick (the users comparing exact entries: `caveSavedWorld.test.ts`, `clipboard.metric.ts`,
+   * `persist.metric.ts`).
+   */
+  simResume?: boolean;
 }): Promise<PersistWorld> {
   const { kv, worldId, rd } = o;
   if (typeof (globalThis as { document?: unknown }).document === 'undefined') installDom();
@@ -252,10 +264,13 @@ export async function openPersistWorld(o: {
       };
       return w;
     };
-    const sim = createSimClient(spawnSim, { onFailure(e) { simFailure = e; } });
+    // The sim's `ticked` posts (SP7c spec §5.5, §9): routed once the coordinator exists, as the page's `simTicked`.
+    let simChanges = 0;
+    let simTicked: (m: TickedMsg) => void = () => {};
+    const sim = createSimClient(spawnSim, { onFailure(e) { simFailure = e; }, onTicked: (m) => simTicked(m) });
     teardown.push(() => sim.dispose());
     await pool.attachStore(store.handles());
-    const attaching = sim.attach(store.handles());
+    const attaching = o.simResume === true ? startSim(sim, store.handles(), session.state) : sim.attach(store.handles());
     const loading = sim.load(opened.load);
     const firstReady = await pool.configure(session.state.seedText, session.state.params);
     if (firstReady.type !== 'ready') throw new Error(`openPersistWorld: the first configure answered ${firstReady.type}`);
@@ -285,6 +300,10 @@ export async function openPersistWorld(o: {
       onEvent: (e) => { events.push(e); },
     });
     teardown.push(() => coordinator.dispose());
+    simTicked = (m) => {
+      routeSimDirty({ coordinator }, m.dirty);
+      if (m.dirty.length > 0) simChanges++;
+    };
     const counts = createCoordinatorCounts();
     let control: { tick(): void; readonly generation: number } | null = null;
 
@@ -465,6 +484,7 @@ export async function openPersistWorld(o: {
       bulkPending: editPath.bulkPending,
       pending: editPath.pending,
       editsSince: accepted.count,
+      simChanged: () => simChanges,
       now: () => Date.now(),
       clock: {
         now: () => performance.now(),

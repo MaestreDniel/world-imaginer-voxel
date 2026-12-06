@@ -74,7 +74,7 @@ import { mountPlaceDialog } from '../../src/ui/world/placeDialog';
 import { BACKUP_NOTICE_MS, backupFailureReason, createModifyMode, createModifySwitch } from '../../src/ui/world/modifyMode';
 import { TELEPORT_FAILED_MS, TELEPORT_FAILED_NOTICE } from '../../src/ui/world/teleport';
 import { NO_ENTRY } from '../../src/sim/diffStore';
-import type { CopiedMsg, Edit, EditedMsg, FlushedMsg } from '../../src/workers/protocol';
+import type { CopiedMsg, Edit, EditedMsg, FlushedMsg, TickedMsg } from '../../src/workers/protocol';
 import { hex64 } from '../../src/core/hash';
 import type { JsonObject } from '../../src/core/params/migrate';
 import { genKey, paramsHash, stageHashes } from '../../src/core/stage/hash';
@@ -105,7 +105,9 @@ import { genRegion } from '../harness/region';
 import { parseWorldQuery } from '../../src/ui/world/query';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import { AUTOSAVE_MS, snapshotState } from '../../src/ui/world/autosave';
-import { colKey } from '../../src/core/coords';
+import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
+import { createSimDisc, createSimFigures, simHoldSet, startSim } from '../../src/ui/world/worldPage';
+import { routeSimDirty } from '../../src/ui/world/editPath';
 import { installDom, type FakeElement } from './fixtures/domShim';
 import { densityTree } from './fixtures/editedTrees';
 
@@ -3969,7 +3971,7 @@ describe('autosave in the saved world: Reloads reopen /?world, navigations and f
     expect(text()).not.toContain(EDIT_FAILED_NOTICE);
     // An unsaved world keeps SP5a's (D29).
     expect(EDIT_FAILED_NOTICE).toBe('Editing stopped: the edit worker failed; this session\'s edits are lost');
-    expect(SRC()).toMatch(/simFailure = \(\) => onSimFailure\(\{ store, coordinator, editPath, notices, saved: saved !== null \}\);/);
+    expect(SRC()).toMatch(/simFailure = \(\) => onSimFailure\(\{ store, coordinator, editPath, notices, saved: saved !== null, simDisc: simDisc! \}\);/);
   });
 
   test('the page\'s autosave: the pose, the running clock (the stored time while a capture fixes it), the hotbar, the block history, the edits counted from the accepted replies', async () => {
@@ -7410,5 +7412,285 @@ describe('the Caves tab\'s Find on the page (SP6a spec §7.3, D12, D16; Task 44)
       '      },',
     ].join('\n'));
     expect(src).toContain('    teardown.push(() => caveFind.cancelFind());');
+  });
+});
+
+describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP7c spec §5.1, §5.2, §5.4, §5.5, §9, D23, D24, D26, D28)', () => {
+  const SRC = (): string => readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
+  /** (dx, dz) of each colKey relative to (cx, cz). */
+  const offsets = (keys: Float64Array, cx = 0, cz = 0): Array<[number, number]> => Array.from(keys, (k) => [colKeyCx(k) - cx, colKeyCz(k) - cz]);
+
+  /** A coordinator counting holds per column, and a sim whose `view`s the test resolves by hand; one log for both. */
+  function discRig() {
+    const log: string[] = [];
+    const holds = new Map<number, number>();
+    const coordinator = {
+      simHold(cx: number, cz: number) {
+        const k = colKey(cx, cz);
+        holds.set(k, (holds.get(k) ?? 0) + 1);
+        log.push('hold');
+      },
+      simUnhold(cx: number, cz: number) {
+        const k = colKey(cx, cz);
+        const n = holds.get(k) ?? 0;
+        if (n <= 1) holds.delete(k);
+        else holds.set(k, n - 1);
+        log.push('unhold');
+      },
+    };
+    const views: Array<{ readonly at: string; resolve(): void }> = [];
+    const sim = {
+      view(cx: number, cz: number, simDistance: number) {
+        log.push(`view ${cx},${cz},${simDistance}`);
+        return new Promise<void>((resolve) => { views.push({ at: `${cx},${cz},${simDistance}`, resolve }); });
+      },
+    };
+    const disc = createSimDisc({ sim, coordinator });
+    /** The held colKeys, ascending. */
+    const held = (): number[] => [...holds.keys()].sort((a, b) => a - b);
+    /** The log's entries since the last call, holds and unholds counted in runs. */
+    let read = 0;
+    const since = (): string[] => {
+      const out: string[] = [];
+      for (const e of log.slice(read)) {
+        const last = out[out.length - 1];
+        const m = last === undefined ? null : /^(hold|unhold) x(\d+)$/.exec(last);
+        if (m !== null && m[1] === e) out[out.length - 1] = `${e} x${Number(m[2]) + 1}`;
+        else out.push(e === 'hold' || e === 'unhold' ? `${e} x1` : e);
+      }
+      read = log.length;
+      return out;
+    };
+    /** Resolves view `i` and lets its continuation run. */
+    const resolve = async (i: number): Promise<void> => {
+      views[i]!.resolve();
+      await new Promise<void>((r) => setTimeout(r, 0));
+    };
+    return { disc, holds, views, held, since, resolve };
+  }
+  /** How many of `a`'s columns `b` lacks. */
+  const minus = (a: Float64Array, b: Float64Array): number => a.filter((k) => !b.includes(k)).length;
+
+  test('`simHoldSet(0, 0, 2)` holds the 21-column disc dilated by one column: 45 colKeys, ascending, every one within Chebyshev 1 of a column with dx² + dz² ≤ 6, and not (±3, ±3)', () => {
+    const keys = simHoldSet(0, 0, 2);
+    expect(keys).toBeInstanceOf(Float64Array);
+    expect(keys.length).toBe(45);
+    for (let i = 1; i < keys.length; i++) expect(keys[i]!).toBeGreaterThan(keys[i - 1]!);
+    const disc: Array<[number, number]> = [];
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (dx * dx + dz * dz <= 6) disc.push([dx, dz]);
+    expect(disc).toHaveLength(21);
+    const near = (dx: number, dz: number): boolean => disc.some(([x, z]) => Math.abs(x - dx) <= 1 && Math.abs(z - dz) <= 1);
+    const got = offsets(keys);
+    for (const [dx, dz] of got) expect(near(dx, dz), `${dx},${dz}`).toBe(true);
+    for (const c of [[3, 3], [3, -3], [-3, 3], [-3, -3]]) expect(got).not.toContainEqual(c);
+    // And every column within Chebyshev 1 of the disc is in it.
+    let want = 0;
+    for (let dz = -5; dz <= 5; dz++) for (let dx = -5; dx <= 5; dx++) if (near(dx, dz)) want++;
+    expect(want).toBe(45);
+    // The same shape around another column, through the shared predicate.
+    expect(offsets(simHoldSet(-7, 12, 2), -7, 12)).toEqual(got);
+    expect(simHoldSet(0, 0, 4).length).toBe(Array.from({ length: 121 }, (_, i) => [(i % 11) - 5, Math.floor(i / 11) - 5])
+      .filter(([dx, dz]) => inSimDisc(Math.max(0, Math.abs(dx!) - 1), Math.max(0, Math.abs(dz!) - 1), 4)).length);
+  });
+
+  test('`createSimDisc`: the first `update(0, 0, 2)` takes 45 holds and then posts `view(0, 0, 2)`; moving to (1, 0) holds the new set first, posts `view(1, 0, 2)`, and unholds the leftovers only after that view resolves (before it, `held` is the union)', async () => {
+    const r = discRig();
+    expect(r.disc.held).toBe(0);
+    r.disc.update(0, 0, 2);
+    expect(r.since()).toEqual(['hold x45', 'view 0,0,2']);
+    expect(r.held()).toEqual([...simHoldSet(0, 0, 2)]);
+    expect(r.disc.held).toBe(45);
+    await r.resolve(0);
+    // Nothing to release: the first set is the newest.
+    expect(r.since()).toEqual([]);
+    r.disc.update(1, 0, 2);
+    // The new edge (x = 4, |z| ≤ 2, and (3, ±3)) is held before the view.
+    const s0 = simHoldSet(0, 0, 2);
+    const s1 = simHoldSet(1, 0, 2);
+    expect(minus(s1, s0)).toBe(7);
+    expect(r.since()).toEqual(['hold x7', 'view 1,0,2']);
+    const union = [...new Set([...s0, ...s1])].sort((a, b) => a - b);
+    expect(r.held()).toEqual(union);
+    expect(r.disc.held).toBe(52);
+    await r.resolve(1);
+    expect(r.since()).toEqual([`unhold x${minus(s0, s1)}`]);
+    expect(r.held()).toEqual([...simHoldSet(1, 0, 2)]);
+    expect(r.disc.held).toBe(45);
+    // Every count is 1: a column is held once whatever the moves.
+    expect([...r.holds.values()].every((n) => n === 1)).toBe(true);
+  });
+
+  test('two moves before the first `viewed`: the first view\'s resolution releases nothing, the second\'s releases down to its own set', async () => {
+    const r = discRig();
+    r.disc.update(0, 0, 2);
+    await r.resolve(0);
+    r.since();
+    const [s0, s1, s2] = [simHoldSet(0, 0, 2), simHoldSet(1, 0, 2), simHoldSet(2, 0, 2)];
+    const union = new Set([...s0, ...s1, ...s2]);
+    r.disc.update(1, 0, 2);
+    r.disc.update(2, 0, 2);
+    expect(r.since()).toEqual(['hold x7', 'view 1,0,2', 'hold x7', 'view 2,0,2']);
+    expect(r.disc.held).toBe(union.size);
+    await r.resolve(1);
+    expect(r.since()).toEqual([]);
+    expect(r.disc.held).toBe(union.size);
+    await r.resolve(2);
+    expect(r.since()).toEqual([`unhold x${union.size - 45}`]);
+    expect(r.held()).toEqual([...s2]);
+    expect(r.disc.held).toBe(45);
+    // A move back: its view's resolution releases what the newest set no longer needs.
+    r.disc.update(1, 0, 2);
+    expect(r.since()).toEqual([`hold x${minus(s1, s2)}`, 'view 1,0,2']);
+    await r.resolve(3);
+    expect(r.since()).toEqual([`unhold x${minus(s2, s1)}`]);
+    expect(r.held()).toEqual([...s1]);
+  });
+
+  test('`update` with an unchanged column and distance posts nothing', async () => {
+    const r = discRig();
+    r.disc.update(3, -4, 2);
+    await r.resolve(0);
+    r.since();
+    for (let i = 0; i < 5; i++) r.disc.update(3, -4, 2);
+    expect(r.since()).toEqual([]);
+    expect(r.views).toHaveLength(1);
+    // A changed distance alone is a change: the larger disc's new columns held, then its view.
+    r.disc.update(3, -4, 3);
+    const grown = simHoldSet(3, -4, 3).length - 45;
+    expect(r.since()).toEqual([`hold x${grown}`, 'view 3,-4,3']);
+  });
+
+  test('`release()` unholds every held column, and a later `viewed` changes nothing', async () => {
+    const r = discRig();
+    r.disc.update(0, 0, 2);
+    await r.resolve(0);
+    r.disc.update(1, 0, 2);
+    r.since();
+    expect(r.disc.held).toBe(52);
+    r.disc.release();
+    expect(r.since()).toEqual(['unhold x52']);
+    expect(r.holds.size).toBe(0);
+    expect(r.disc.held).toBe(0);
+    await r.resolve(1);
+    expect(r.since()).toEqual([]);
+    // Released for good (the sim failed): a later frame's update takes no hold and posts no view.
+    r.disc.update(5, 5, 2);
+    expect(r.since()).toEqual([]);
+    expect(r.holds.size).toBe(0);
+  });
+
+  test('a `ticked` with dirty [k1, k2] calls `reveal.markEdited` before `coordinator.markSimEdited`, with the same keys', async () => {
+    const log: string[] = [];
+    const seen: Float64Array[] = [];
+    const reveal = { markEdited(keys: ArrayLike<number>) { log.push('reveal'); seen.push(keys as Float64Array); } };
+    const coordinator = { markSimEdited(keys: ArrayLike<number>) { log.push('coordinator'); seen.push(keys as Float64Array); } };
+    // The page's sim client: its `onTicked` routes the message through `routeSimDirty` (the page's `simTicked`).
+    let onmessage: ((e: { data: unknown }) => void) | null = null;
+    const client = createSimClient(() => ({
+      postMessage() {},
+      get onmessage() { return onmessage; },
+      set onmessage(f) { onmessage = f; },
+      onerror: null,
+      terminate() {},
+    }), { onFailure() { throw new Error('no failure expected'); }, onTicked: (m) => routeSimDirty({ reveal, coordinator }, m.dirty) });
+    const k1 = colKey(2, -3);
+    const k2 = colKey(4, 9);
+    const m: TickedMsg = {
+      type: 'ticked', dirty: new Float64Array([k1, k2]), entryAdded: new Float64Array([k1]), entryRemoved: new Float64Array(0),
+      ticks: 2, tickP95Ms: 0.5, updates: 40, deferred: 0, parked: 0, tps: 20,
+    };
+    onmessage!({ data: m });
+    expect(log).toEqual(['reveal', 'coordinator']);
+    expect(seen.map((k) => [...k])).toEqual([[k1, k2], [k1, k2]]);
+    // The entry set is the client's own (Task 25): no page code.
+    expect(client.hasEntries(2, -3)).toBe(true);
+    client.dispose();
+    // The page's `simTicked`, reassigned once the reveal and the coordinator exist, routes, counts the figures and
+    // counts a post with dirty columns as the autosave's change.
+    const src = SRC();
+    expect(src).toContain('createBrowserSim({ onFailure: () => simFailure(), onTicked: (m) => simTicked(m) })');
+    expect(src).toContain([
+      '    simTicked = (m) => {',
+      '      routeSimDirty({ reveal, coordinator }, m.dirty);',
+      '      simFigures.set(m);',
+      '      if (m.dirty.length > 0) simChanges++;',
+      '    };',
+    ].join('\n'));
+    // Both routes' autosaves read the count.
+    expect(src.match(/simChanged: \(\) => simChanges,/g)).toHaveLength(2);
+  });
+
+  test('`createSimFigures().set` keeps the newest figures and counts posts, `latest` null before the first', () => {
+    const f = createSimFigures();
+    expect(f.latest).toBeNull();
+    const msg = (tps: number, p95: number, updates: number, deferred: number): TickedMsg => ({
+      type: 'ticked', dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
+      ticks: 2, tickP95Ms: p95, updates, deferred, parked: 0, tps,
+    });
+    f.set(msg(20, 1.25, 300, 0));
+    const first = f.latest;
+    expect(first).toEqual({ tps: 20, tickP95Ms: 1.25, updates: 300, deferred: 0, posts: 1 });
+    f.set(msg(17.5, 3.75, 8192, 1200));
+    expect(f.latest).toEqual({ tps: 17.5, tickP95Ms: 3.75, updates: 8192, deferred: 1200, posts: 2 });
+    // In place: the same object, no allocation after the first.
+    expect(f.latest).toBe(first);
+  });
+
+  test('`startSim` attaches, then posts `simResume` once with the session\'s `seedText` and `params`, before any `load`', async () => {
+    const log: string[] = [];
+    const resumes: Array<[string, unknown]> = [];
+    let attached!: () => void;
+    const sim = {
+      attach: vi.fn(() => {
+        log.push('attach');
+        return new Promise<void>((r) => { attached = r; });
+      }),
+      simResume: vi.fn((seedText: string, params: unknown) => {
+        log.push('simResume');
+        resumes.push([seedText, params]);
+      }),
+      load: () => { log.push('load'); },
+    };
+    const params = { terrain: { amplitude: 3 } };
+    const handles = {} as Parameters<typeof startSim>[1];
+    const p = startSim(sim, handles, { seedText: 'lake-rim', params });
+    sim.load();
+    expect(log).toEqual(['attach', 'simResume', 'load']);
+    expect(sim.attach.mock.calls).toEqual([[handles]]);
+    expect(resumes).toEqual([['lake-rim', params]]);
+    // It returns the attach's promise.
+    let done = false;
+    void p.then(() => { done = true; });
+    await Promise.resolve();
+    expect(done).toBe(false);
+    attached();
+    await p;
+    expect(done).toBe(true);
+    expect(sim.simResume).toHaveBeenCalledTimes(1);
+    // The page starts the sim this way on both routes with a sim, before `savedLoad` posts `load` (Spec correction 3).
+    const src = SRC();
+    const start = src.indexOf('const attaching = simClient === null ? undefined : startSim(simClient, store.handles(), session.state);');
+    expect(start).toBeGreaterThan(0);
+    expect(start).toBeLessThan(src.indexOf('    const savedLoad = simClient === null ? null'));
+    expect(src).not.toContain('simClient?.attach(');
+  });
+
+  test('each frame step updates the disc at the camera column and the sim distance in effect, then ticks the apply control; the sim\'s failure releases the disc after `simUnpinAll`', () => {
+    const src = SRC();
+    expect(src).toContain('beforeUpdate: () => {\n            simDisc!.update(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, revealSimDistance(bench, settings.simDistance, rd ?? loadRd));\n            applyControl.tick();\n          },');
+    expect(src).toContain('beforeUpdate: () => {\n        simDisc!.update(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, revealSimDistance(opts.bench, settings.simDistance, rd ?? loadRd));\n        applyControl.tick();\n      },');
+    const fail = src.slice(src.indexOf('export function onSimFailure('), src.indexOf('export function editPathNotices('));
+    expect(fail).toContain('simDisc?: Pick<SimDisc, \'release\'>;');
+    expect(fail.indexOf('o.coordinator.simUnpinAll();')).toBeLessThan(fail.indexOf('o.simDisc?.release();'));
+    // Its behaviour: the disc released after the pins.
+    const log: string[] = [];
+    onSimFailure({
+      store: { markDead: () => { log.push('dead'); } },
+      coordinator: { simUnpinAll: () => { log.push('unpinAll'); } },
+      editPath: { disable: () => { log.push('disable'); } },
+      notices: { show: () => { log.push('notice'); } },
+      simDisc: { release: () => { log.push('release'); } },
+    });
+    expect(log).toEqual(['dead', 'disable', 'unpinAll', 'release', 'notice']);
   });
 });

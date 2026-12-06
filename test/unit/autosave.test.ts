@@ -90,6 +90,8 @@ function rig() {
     settled: (): Promise<void> => Promise.resolve(),
     /** What `bulkPending()` returns: whether a bulk batch is posted and not answered (SP5c spec §2.8). */
     bulk: false,
+    /** The sim's `ticked` posts with changes (SP7c spec §5.5, D26): a running count, as `edits`. */
+    sims: 0,
   };
   const history = (): HistoryWrite => wholeWrite({
     worldId: 'w1',
@@ -132,6 +134,7 @@ function rig() {
     settled: () => page.settled(),
     bulkPending: () => page.bulk,
     editsSince: () => page.edits,
+    simChanged: () => page.sims,
     onResult: (r) => results.push(r),
   });
   let flushSeq = 0;
@@ -373,6 +376,37 @@ describe('autosave (SP5b spec §3.2)', () => {
     r.ok(1);
     await r.clock.runTo(8000);
     expect(r.posts).toHaveLength(2);
+    r.autosave.dispose();
+  });
+
+  test('a `simChanged` count that moved since the last committed flush makes the next tick post; one that did not posts nothing; an aborted flush leaves it changed (SP7c spec §5.5, D26)', async () => {
+    const r = rig();
+    // Unmoved: nothing posts.
+    await r.clock.runTo(4000);
+    expect(r.posts).toHaveLength(0);
+    // A ticked post with changes: the next tick posts once, and nothing after its committed flush.
+    r.page.sims = 1;
+    await r.clock.runTo(6000);
+    expect(r.posts.map((p) => p.at)).toEqual([6000]);
+    expect(r.posts[0]!.history).toBeNull();
+    r.ok(0);
+    await r.clock.runTo(10000);
+    expect(r.posts).toHaveLength(1);
+    // Moved while a flush is in flight: its commit captured the count at its post, so the next tick posts again.
+    r.page.sims = 2;
+    await r.clock.runTo(12000);
+    expect(r.posts.map((p) => p.at)).toEqual([6000, 12000]);
+    r.page.sims = 3;
+    r.ok(1);
+    await r.clock.runTo(14000);
+    expect(r.posts.map((p) => p.at)).toEqual([6000, 12000, 14000]);
+    // An aborted flush: still changed, so the next tick posts with nothing new, and its commit ends it.
+    r.fail(2);
+    await r.clock.runTo(16000);
+    expect(r.posts.map((p) => p.at)).toEqual([6000, 12000, 14000, 16000]);
+    r.ok(3);
+    await r.clock.runTo(22000);
+    expect(r.posts).toHaveLength(4);
     r.autosave.dispose();
   });
 

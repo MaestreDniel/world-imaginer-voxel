@@ -17,7 +17,7 @@ import { SIM_THREAD } from '../../src/world/store/reclaim';
 import { createEditLatency, type EditLatency } from '../../src/ui/world/editLatency';
 import { createBlockHistory } from '../../src/ui/world/blockHistory';
 import { PACKED_MIN_EDITS } from '../../src/workers/protocol';
-import { BULK_MIN_EDITS, createEditPath, formatCount, WORKING_NOTICE_MS, workingNotice } from '../../src/ui/world/editPath';
+import { BULK_MIN_EDITS, createEditPath, formatCount, routeSimDirty, WORKING_NOTICE_MS, workingNotice } from '../../src/ui/world/editPath';
 import { onSimFailure } from '../../src/ui/world/worldPage';
 
 const STONE = 1 << 8;
@@ -478,5 +478,20 @@ describe('the sim\'s failure with posts pending (SP5a spec §2.1, §2.7)', () =>
     for (const [x, z] of beyond.values()) expect(freed(frees, x, z), `(${x}, ${z}) freed after the failure`).toBe(true);
     expect(frees.length).toBe(beyond.size);
     c.dispose();
+  });
+});
+
+describe('the sim\'s dirty columns (SP7c spec §9, D28)', () => {
+  test('`routeSimDirty` calls the reveal\'s `markEdited`, then the coordinator\'s `markSimEdited`; no reveal: only the coordinator', () => {
+    const log: Array<[string, number[]]> = [];
+    const reveal = { markEdited: (keys: ArrayLike<number>) => { log.push(['reveal', Array.from(keys)]); } };
+    const coordinator = { markSimEdited: (keys: ArrayLike<number>) => { log.push(['coordinator', Array.from(keys)]); } };
+    const keys = new Float64Array([colKey(0, 0), colKey(-3, 5)]);
+    routeSimDirty({ reveal, coordinator }, keys);
+    expect(log).toEqual([['reveal', [...keys]], ['coordinator', [...keys]]]);
+    log.length = 0;
+    routeSimDirty({ reveal: null, coordinator }, keys);
+    routeSimDirty({ coordinator }, keys);
+    expect(log).toEqual([['coordinator', [...keys]], ['coordinator', [...keys]]]);
   });
 });

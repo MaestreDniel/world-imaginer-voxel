@@ -127,12 +127,17 @@
  * `markEdited`), timed (`editLatency.ts`: staged through the coordinator's `onEditStaged`, revealed through
  * `sections.onColumnRevealed`); on the sim's failure the streaming route runs `onSimFailure` (thread 15 dead, editing
  * off, every sim pin released, the notice) and the bench releases the same and ends its script with the error. The
- * teardown and the failure releases dispose the sim. The streaming route's actions (the clicks, the smoke's hook) post
- * through `createActionPost`, which records each accepted one in the block history (`blockHistory.ts`, §4.5), and
- * Ctrl+Z / Ctrl+Y undo and redo blocks while the world owns the controls, the map's settings while the map does. A
- * mouse button goes through the hold repeat (`holdRepeat.ts`, §4.1, D6): a press queues once, and with the setting on
- * a held LMB or RMB is queued again by the frame's aim, until its release, the lock's release, a paused frame (the
- * palette, the map, the help, the Settings screen) or F.
+ * teardown and the failure releases dispose the sim. The sim's ticks (SP7c spec §5, D23-D28): the sim starts with
+ * `startSim` (the attach, then `simResume` with the session's seed text and params, before any `load`); each frame
+ * step's `beforeUpdate` gives the sim disc (`createSimDisc`) the camera column and the sim distance in effect, so the
+ * page holds the disc's 3 × 3 (`simHoldSet`) before each `view` and releases what it no longer needs after `viewed`;
+ * each `ticked` post goes to the reveal and the coordinator (`routeSimDirty`), its figures to `createSimFigures`, and a
+ * post with dirty columns counts as the autosave's change; the sim's failure releases the disc. The streaming route's
+ * actions (the clicks, the smoke's hook) post through `createActionPost`, which records each accepted one in the block
+ * history (`blockHistory.ts`, §4.5), and Ctrl+Z / Ctrl+Y undo and redo blocks while the world owns the controls, the
+ * map's settings while the map does. A mouse button goes through the hold repeat (`holdRepeat.ts`, §4.1, D6): a press
+ * queues once, and with the setting on a held LMB or RMB is queued again by the frame's aim, until its release, the
+ * lock's release, a paused frame (the palette, the map, the help, the Settings screen) or F.
  *
  * The selection tool (SP5c spec §1-§2): Q turns it on and off (`selectTool.ts`); with it on, the aim casts 32 blocks,
  * LMB and RMB are the tool's (`toolClicks` in the click queue; a press skips the hold repeat, `routeButton`), and the
@@ -154,7 +159,7 @@
  * world handles none of them (`worldIgnoresKeys`); otherwise H, G, M, B and E go through `paletteFirst`.
  */
 import { CAVE_KIND, GENERATOR_VERSION, MIN_Y } from '../../core/constants';
-import { chunkCoord, colKey, MAX_Y, SECTIONS } from '../../core/coords';
+import { chunkCoord, colKey, colKeyCx, colKeyCz, inSimDisc, MAX_Y, SECTIONS } from '../../core/coords';
 import { createFnv64, hex64, type Seed64 } from '../../core/hash';
 import { MEDIUM } from '../../core/params/graphicsPresets';
 import { SCHEMA_VERSION, type JsonObject } from '../../core/params/migrate';
@@ -197,9 +202,9 @@ import { createRevealManager, type RevealManager } from '../../render/reveal';
 import { REPLACED_MAX } from '../../render/ghost';
 import { createSectionRendererCounts, selectSectionRenderer, type SectionRenderer, type SectionRendererKind } from '../../render/sectionRenderer';
 import { GHOST_CYAN, REFUSED_RED, SELECTION_YELLOW, outlineBounds } from '../../render/selection';
-import type { CopiedMsg, Edit, FlushedMsg, LoadedMsg, LoadMsg } from '../../workers/protocol';
+import type { CopiedMsg, Edit, FlushedMsg, LoadedMsg, LoadMsg, TickedMsg } from '../../workers/protocol';
 import { SIM_THREAD } from '../../world/store/reclaim';
-import { createStore, type VoxelStore } from '../../world/store/store';
+import { createStore, type StoreHandles, type VoxelStore } from '../../world/store/store';
 import { renderErrorScreen } from '../capabilityReport';
 import { el } from '../common/dom';
 import { installShortcuts } from '../common/keys';
@@ -234,7 +239,7 @@ import { bandStep, createXrayStrip, XRAY_ALL, type XrayBand } from './xrayStrip'
 import { createActionPost, createBlockHistory, type BlockHistory, type BlockStep } from './blockHistory';
 import { turnedCell, type Clipboard } from './clipboard';
 import { createClipboardStore, type ClipboardStore } from './clipboardStore';
-import { EDIT_FULL_NOTICE, createEditPath, formatCount, type EditOutcome, type EditPath } from './editPath';
+import { EDIT_FULL_NOTICE, createEditPath, formatCount, routeSimDirty, type EditOutcome, type EditPath } from './editPath';
 import { MAX_STEP_S, createFrameStep, eyeSkyLight } from './frameStep';
 import { createHoldRepeat, type HoldRepeat } from './holdRepeat';
 import { createMapOverlay, followSession, frameCapFor, worldMapView, type ControlsOwner, type MapOverlay } from './mapOverlay';
@@ -1606,8 +1611,9 @@ export const SAVED_EDIT_FAILED_NOTICE = 'Editing stopped: the edit worker failed
 /**
  * The sim's failure (SP5a spec §2.1), which the route calls from the sim client's `onFailure`, before the client rejects
  * the pending batches: thread 15 marked dead (its reader epoch no longer holds releases in limbo), the edit path
- * disabled, every sim pin released (`simUnpinAll`, so a pending post's rejection needs no `simUnpin`) and the notice
- * shown with no timeout, `SAVED_EDIT_FAILED_NOTICE` in a saved world (SP5b spec D14). The world keeps streaming.
+ * disabled, every sim pin released (`simUnpinAll`, so a pending post's rejection needs no `simUnpin`), then the sim
+ * disc's holds (`simDisc.release`, SP7c spec §5.2: no tick runs any more) and the notice shown with no timeout,
+ * `SAVED_EDIT_FAILED_NOTICE` in a saved world (SP5b spec D14). The world keeps streaming.
  */
 export function onSimFailure(o: {
   store: Pick<VoxelStore, 'markDead'>;
@@ -1616,11 +1622,139 @@ export function onSimFailure(o: {
   notices: Pick<WorldNotices, 'show'>;
   /** A saved world's (default false: SP5a's notice). */
   saved?: boolean;
+  /** The page's sim disc (SP7c spec §5.2): released after the pins; none when not given. */
+  simDisc?: Pick<SimDisc, 'release'>;
 }): void {
   o.store.markDead(SIM_THREAD);
   o.editPath.disable();
   o.coordinator.simUnpinAll();
+  o.simDisc?.release();
   o.notices.show(o.saved === true ? SAVED_EDIT_FAILED_NOTICE : EDIT_FAILED_NOTICE, { kind: 'error' });
+}
+
+/**
+ * The columns the page holds for a sim disc centred on (cx, cz) (SP7c spec §5.2, D24): every column within Chebyshev 1
+ * of a column of the disc (`inSimDisc`), the colKeys ascending: every column a tick in the disc may write or relight. The
+ * disc is closed toward its centre on each axis, so a column is held when the column one step nearer the centre on each
+ * axis (or on the axis itself) is in it.
+ */
+export function simHoldSet(cx: number, cz: number, simDistance: number): Float64Array {
+  const r = Math.max(0, Math.floor(simDistance)) + 1;
+  const near = (d: number): number => Math.max(0, Math.abs(d) - 1);
+  let n = 0;
+  for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) if (inSimDisc(near(dx), near(dz), simDistance)) n++;
+  const out = new Float64Array(n);
+  let i = 0;
+  // cx outer, cz inner: ascending colKeys.
+  for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) if (inSimDisc(near(dx), near(dz), simDistance)) out[i++] = colKey(cx + dx, cz + dz);
+  return out;
+}
+
+/** The page's holds of the sim disc's 3 × 3 (SP7c spec §5.1, §5.2, D24). */
+export interface SimDisc {
+  /**
+   * The camera column and the sim distance in effect, each frame: on a change, the new set's columns not yet held are
+   * held, then `view` is posted; when that view resolves and no later `update` posted a newer one, every held column
+   * outside the newest set is released. Unchanged: nothing (no allocation).
+   */
+  update(cx: number, cz: number, simDistance: number): void;
+  /** Releases every hold (the sim's failure); later `viewed`s and `update`s change nothing. */
+  release(): void;
+  /** The columns held now: the newest set, with the older ones until the newest view resolves. */
+  readonly held: number;
+}
+
+/**
+ * The page's sim disc (SP7c spec §5.1, §5.2, D24) over the sim client's `view` and the coordinator's holds, one hold per
+ * column (`simHoldSet`): new holds are taken before the `view` that needs them, and old ones released only once the sim
+ * re-parked by the newest disc, so a newer `update` before `viewed` keeps the union until its own view resolves.
+ */
+export function createSimDisc(o: { sim: Pick<SimClient, 'view'>; coordinator: Pick<Coordinator, 'simHold' | 'simUnhold'> }): SimDisc {
+  /** The held colKeys (each held once). */
+  const held = new Set<number>();
+  let atCx = Number.NaN;
+  let atCz = Number.NaN;
+  let atDistance = Number.NaN;
+  /** The number of views posted: a view's resolution releases only when it is still the newest. */
+  let views = 0;
+  let released = false;
+  return {
+    update(cx, cz, simDistance) {
+      if (released || (cx === atCx && cz === atCz && simDistance === atDistance)) return;
+      atCx = cx;
+      atCz = cz;
+      atDistance = simDistance;
+      const set = simHoldSet(cx, cz, simDistance);
+      for (let i = 0; i < set.length; i++) {
+        const k = set[i]!;
+        if (held.has(k)) continue;
+        held.add(k);
+        o.coordinator.simHold(colKeyCx(k), colKeyCz(k));
+      }
+      const seq = ++views;
+      void o.sim.view(cx, cz, simDistance).then(() => {
+        if (released || seq !== views) return;
+        const keep = new Set<number>(set);
+        for (const k of held) {
+          if (keep.has(k)) continue;
+          held.delete(k);
+          o.coordinator.simUnhold(colKeyCx(k), colKeyCz(k));
+        }
+      });
+    },
+    release() {
+      if (released) return;
+      released = true;
+      for (const k of held) o.coordinator.simUnhold(colKeyCx(k), colKeyCz(k));
+      held.clear();
+    },
+    get held() {
+      return held.size;
+    },
+  };
+}
+
+/** The sim's newest figures as `ticked` carries them (SP7c spec §5.1; the HUD's sim line, §12.4), and the posts counted. */
+export interface SimFigures {
+  readonly tps: number;
+  readonly tickP95Ms: number;
+  readonly updates: number;
+  readonly deferred: number;
+  /** Every `ticked` post seen. */
+  readonly posts: number;
+}
+
+/** The page's copy of the newest `ticked` figures (SP7c spec §5.1): null before the first; written in place after it. */
+export function createSimFigures(): { readonly latest: SimFigures | null; set(m: TickedMsg): void } {
+  let latest: { tps: number; tickP95Ms: number; updates: number; deferred: number; posts: number } | null = null;
+  return {
+    get latest() {
+      return latest;
+    },
+    set(m) {
+      latest ??= { tps: 0, tickP95Ms: 0, updates: 0, deferred: 0, posts: 0 };
+      latest.tps = m.tps;
+      latest.tickP95Ms = m.tickP95Ms;
+      latest.updates = m.updates;
+      latest.deferred = m.deferred;
+      latest.posts++;
+    },
+  };
+}
+
+/**
+ * Starts the sim on a route with one (SP7c spec §5.1, D23, D29; Spec correction 3): attaches the store, then posts
+ * `simResume` with the session's seed text and params (the pair the pool's `configure` takes), so the sim builds its
+ * generator context before any `load` and no tick runs without it. Returns the attach's promise.
+ */
+export function startSim(
+  sim: Pick<SimClient, 'attach' | 'simResume'>,
+  handles: StoreHandles,
+  state: { readonly seedText: string; readonly params: unknown },
+): Promise<void> {
+  const attaching = sim.attach(handles);
+  sim.simResume(state.seedText, state.params);
+  return attaching;
 }
 
 /**
@@ -3757,7 +3891,8 @@ export interface PageAutosave extends Autosave {
  * the autosave's waits then lasting until the edit path has nothing in flight (`pending`) and the block history holds
  * no Ctrl+Z or Ctrl+Y, held or running (`idle`, `drained`), so a press held behind a bulk batch, whose own batch is
  * posted when that batch's reply lands, is answered and its step moved before the flush is built (SP5c spec §2.8);
- * `editsSince` the accepted replies (`countAccepted`); `onResult` every `flushed`; `onBuild`, when given, as each
+ * `editsSince` the accepted replies (`countAccepted`); `simChanged` the sim's `ticked` posts with changes (SP7c spec
+ * §5.5, D26; none: 0); `onResult` every `flushed`; `onBuild`, when given, as each
  * post's work starts (the bench's clock of a flush's main-thread work, SP5b spec §6.2). `build` gives the backup the
  * same state parts' record and history the next post would carry.
  */
@@ -3783,6 +3918,8 @@ export function createPageAutosave(o: {
   /** The edit path's `pending`: the waits last while it is true; none (false) when not given. */
   pending?(): boolean;
   editsSince(): number;
+  /** The page's count of `ticked` posts with dirty columns (SP7c spec §5.5, D26); none (0) when not given. */
+  simChanged?(): number;
   /** The wall clock (`Date.now()`), the state's `updated`. */
   now(): number;
   readonly clock: AutosaveDeps['clock'];
@@ -3826,6 +3963,7 @@ export function createPageAutosave(o: {
     settled,
     bulkPending: () => o.bulkPending?.() ?? false,
     editsSince: () => o.editsSince(),
+    simChanged: () => o.simChanged?.() ?? 0,
     onResult: (r) => o.onResult(r),
     onBuild: o.onBuild,
   });
@@ -3914,6 +4052,8 @@ export function createBenchSave(o: {
   flushPosted(): void;
   /** The autosave's timer fired, paused or not (the driver's `autosaveTicked`, final review GOV-1). */
   ticked(): void;
+  /** The page's count of the sim's `ticked` posts with changes (SP7c spec §5.5, D26), the autosave's; none (0) when not given. */
+  simChanged?(): number;
 }): { readonly autosave: Autosave; readonly blockHistory: BlockHistory; readonly hooks: NonNullable<BenchWorld['save']> } {
   const accepted = countAccepted(o.edits.post);
   const blockHistory = createBlockHistory({
@@ -3950,6 +4090,7 @@ export function createBenchSave(o: {
     bulkPending: o.edits.bulkPending,
     pending: o.edits.pending,
     editsSince: accepted.count,
+    simChanged: () => o.simChanged?.() ?? 0,
     now: () => o.wallNow(),
     // The timer's every fire reaches the driver first, paused or not (final review GOV-1).
     clock: { ...o.clock, setInterval: (f, ms) => o.clock.setInterval(() => { o.ticked(); f(); }, ms) },
@@ -4402,7 +4543,14 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // edit path exist, thread 15 is marked dead (and, once the coordinator exists, every sim pin released). A sim that
     // fails while attaching leaves editing off and the load going on (the world keeps streaming, §2.1).
     let simFailure = (): void => store.markDead(SIM_THREAD);
-    const simClient = opts.flight === undefined ? createBrowserSim({ onFailure: () => simFailure() }) : null;
+    // The sim's `ticked` posts (SP7c spec §5.1, §5.5, §9): their figures, and the posts with dirty columns counted for
+    // the autosave's "changed" (D26), as `countAccepted` counts edit replies. Until the reveal and the coordinator exist
+    // there is nothing to route them to (no column is staged yet); `simTicked` is reassigned below once they do. The
+    // entry set needs no page code: the client updates it (§5.4).
+    let simChanges = 0;
+    const simFigures = createSimFigures();
+    let simTicked: (m: TickedMsg) => void = () => {};
+    const simClient = opts.flight === undefined ? createBrowserSim({ onFailure: () => simFailure(), onTicked: (m) => simTicked(m) }) : null;
     sim = simClient;
     if (simClient !== null) teardown.push(() => simClient.dispose());
     // The bench's saved world (SP5b spec §6.2): `BENCH_DB` deleted and the route's world created in it before the sim
@@ -4415,7 +4563,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       teardown.push(() => kv.close());
       if (state !== 'loading') return;
     }
-    const attaching = simClient?.attach(store.handles());
+    // The attach, then `simResume` with the session's seed text and params (SP7c spec §5.1, Spec correction 3), before
+    // `savedLoad` posts `load`, so the sim's engine and generator context exist first.
+    const attaching = simClient === null ? undefined : startSim(simClient, store.handles(), session.state);
     // A saved world's `load` round trip and the sim's decode in it, for the enter bench (SP5b spec §6.2).
     const timedLoad = (client: SimClient, m: SavedLoad): Promise<LoadedMsg> => {
       const posted = performance.now();
@@ -4542,9 +4692,19 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       },
     });
     pushCoordinatorTeardown(teardown, coordinator, simClient, store);
+    // The sim disc's holds (SP7c spec §5.1, §5.2, D24): each frame step's `beforeUpdate` gives it the camera column and
+    // the sim distance in effect; released at the sim's failure.
+    const simDisc = simClient === null ? null : createSimDisc({ sim: simClient, coordinator });
     simFailure = () => {
       store.markDead(SIM_THREAD);
       coordinator.simUnpinAll();
+      simDisc?.release();
+    };
+    // A `ticked` post's dirty columns to the reveal, then the coordinator's sim remesh (D28, `editPath`'s order).
+    simTicked = (m) => {
+      routeSimDirty({ reveal, coordinator }, m.dirty);
+      simFigures.set(m);
+      if (m.dirty.length > 0) simChanges++;
     };
     const counts = createCoordinatorCounts();
     const loadCamera = { x: at.x, z: at.z, yawDeg: 0 };
@@ -4765,6 +4925,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           store.markDead(SIM_THREAD);
           benchEdits.disable();
           coordinator.simUnpinAll();
+          simDisc!.release();
           fail('The edit worker failed.', null);
         };
         if (simClient!.failed) simFailure();
@@ -4844,6 +5005,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           flushed: (f) => bench.flushed(f),
           flushPosted: () => bench.flushPosted(),
           ticked: () => bench.autosaveTicked(),
+          // The sim's `ticked` posts with changes (SP7c spec §5.5, D26).
+          simChanged: () => simChanges,
         });
         benchAutosave = benchSaving.autosave;
         teardown.push(() => benchSaving.autosave.dispose());
@@ -5104,9 +5267,13 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           timeSpeed: () => benchClock.speed,
           fogStep: (dtMs) => fogStep.step(dtMs),
           nightVision: () => settings.nightVision,
-          // The apply control before the coordinator's update; the aux policy from its counts, the map covering the 3D
-          // only were L14's ever in mode A (SP4c spec §4.3, §6.2, §8.4).
-          beforeUpdate: () => applyControl.tick(),
+          // The sim disc at the camera column and the sim distance in effect (`&sim=rd` drives it as it drives the
+          // reveal; SP7c spec §5.2), then the apply control before the coordinator's update; the aux policy from its
+          // counts, the map covering the 3D only were L14's ever in mode A (SP4c spec §4.3, §6.2, §8.4).
+          beforeUpdate: () => {
+            simDisc!.update(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, revealSimDistance(bench, settings.simDistance, rd ?? loadRd));
+            applyControl.tick();
+          },
           afterCounts: (c) => updateAuxPolicy(workers, applyControl.generation, coversWorld(benchMap), c, coordinator.regenerating),
           // The frame's input, walk step and aim on the bench's clock, into the row the recorder takes next (`playerMs`:
           // L10's `mainP95Ms`, SP5a spec §6.2).
@@ -5243,7 +5410,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       notices: editPathNotices(notices),
       reveal,
     });
-    simFailure = () => onSimFailure({ store, coordinator, editPath, notices, saved: saved !== null });
+    simFailure = () => onSimFailure({ store, coordinator, editPath, notices, saved: saved !== null, simDisc: simDisc! });
     // The edit path's accepted replies, counted for the autosave (SP5b spec §3.2); every post below goes through it.
     const accepted = countAccepted(editPath.post);
     // The block history (SP5a spec §4.5, D13): every action posts through `actionPost`, which records an accepted one;
@@ -5995,6 +6162,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         bulkPending: editPath.bulkPending,
         pending: editPath.pending,
         editsSince: accepted.count,
+        // The sim's `ticked` posts with changes (SP7c spec §5.5, D26).
+        simChanged: () => simChanges,
         now: () => Date.now(),
         clock: {
           now: () => performance.now(),
@@ -6063,8 +6232,12 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       fogStep: (dtMs) => fogStep.step(dtMs),
       // Night vision eases toward the setting over 0.3 s (SP6a spec §6.2): L or the Settings checkbox.
       nightVision: () => settings.nightVision,
-      // The apply control before the coordinator's update; the aux policy from its counts (SP4c spec §4.3, §6.2).
-      beforeUpdate: () => applyControl.tick(),
+      // The sim disc at the camera column and the sim distance in effect (SP7c spec §5.2), then the apply control before
+      // the coordinator's update; the aux policy from its counts (SP4c spec §4.3, §6.2).
+      beforeUpdate: () => {
+        simDisc!.update(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, revealSimDistance(opts.bench, settings.simDistance, rd ?? loadRd));
+        applyControl.tick();
+      },
       afterCounts: (c) => updateAuxPolicy(workers, applyControl.generation, coversWorld(mapRef), c, coordinator.regenerating),
       onRendered: (dtMs) => {
         frames.push(dtMs);

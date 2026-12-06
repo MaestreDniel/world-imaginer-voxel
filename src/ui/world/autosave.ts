@@ -5,9 +5,10 @@
  *   hidden, `pagehide` and `beforeunload`; `flushNow` (a failure after the reveal, the bench, the test hook); and
  *   `beforeLeave` before every navigation the page starts, which posts and waits for `flushed` at most 1,000 ms (after
  *   a pending bulk batch's reply, below).
- * - **Changed** since the last committed flush: an edit reply (`editsSince()` above the count that flush captured), the
- *   state's parts (`createStateParts`' version: the pose, the time, the hotbar, the places), the history's version, a
- *   `markChanged()` (a pending `record`, a place) or a failed flush. A post captures the four; its `flushed` ok commits
+ * - **Changed** since the last committed flush: an edit reply (`editsSince()` above the count that flush captured), a
+ *   `ticked` post with changes (`simChanged()`, SP7c spec §5.5, D26: the sim's moved water), the state's parts
+ *   (`createStateParts`' version: the pose, the time, the hotbar, the places), the history's version, a `markChanged()`
+ *   (a pending `record`, a place) or a failed flush. A post captures the five; its `flushed` ok commits
  *   only what it captured, so what arrives while it is in flight still counts for the next tick. A failed flush keeps
  *   "changed", so every later tick and trigger posts again. The check reads versions and counts only (D28's third
  *   lever): an unchanged tick builds nothing.
@@ -175,6 +176,11 @@ export interface AutosaveDeps {
   bulkPending(): boolean;
   /** The edit replies counted since the page opened (a running count, never reset: the autosave keeps its baseline). */
   editsSince(): number;
+  /**
+   * The sim's `ticked` posts with dirty columns counted since the page opened (SP7c spec §5.5, D26): a running count, as
+   * `editsSince`, so a draining lake flushes at the next tick, at most every 2 s.
+   */
+  simChanged(): number;
   /** Every `flushed` (the storage notices, Task 29); never called for a `SimFailed`. */
   onResult(r: FlushedMsg): void;
   /**
@@ -210,6 +216,7 @@ export interface Autosave {
 interface Capture {
   readonly seq: number;
   readonly edits: number;
+  readonly sims: number;
   readonly marks: number;
   readonly historyVersion: number;
   readonly stateVersion: number;
@@ -228,7 +235,9 @@ export function createAutosave(o: AutosaveDeps): Autosave {
   let ticking: Promise<void> | null = null;
 
   /** What the last committed flush captured; at the open, the world as opened. */
-  let committed: Capture = { seq: 0, edits: o.editsSince(), marks: 0, historyVersion: o.historyVersion(), stateVersion: o.state.version() };
+  let committed: Capture = {
+    seq: 0, edits: o.editsSince(), sims: o.simChanged(), marks: 0, historyVersion: o.historyVersion(), stateVersion: o.state.version(),
+  };
 
   const timer = o.clock.setInterval(() => { void tick(); }, AUTOSAVE_MS);
   let timerOn = true;
@@ -238,12 +247,14 @@ export function createAutosave(o: AutosaveDeps): Autosave {
   };
 
   const changed = (): boolean =>
-    failedSeq > committed.seq || o.editsSince() !== committed.edits || marks !== committed.marks
+    failedSeq > committed.seq || o.editsSince() !== committed.edits || o.simChanged() !== committed.sims || marks !== committed.marks
     || o.historyVersion() !== committed.historyVersion || o.state.version() !== committed.stateVersion;
 
   /** Builds the state, and the history when its version moved since the last committed flush, and posts them. */
   const post = (): Promise<FlushedMsg | null> => {
-    const cap: Capture = { seq: ++seq, edits: o.editsSince(), marks, historyVersion: o.historyVersion(), stateVersion: o.state.version() };
+    const cap: Capture = {
+      seq: ++seq, edits: o.editsSince(), sims: o.simChanged(), marks, historyVersion: o.historyVersion(), stateVersion: o.state.version(),
+    };
     const state = o.state.record();
     const history = cap.historyVersion !== committed.historyVersion ? o.history() : null;
     return o.flush(state, history).then((r) => {

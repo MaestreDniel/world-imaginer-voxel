@@ -20,6 +20,10 @@
  *   disabled, every pin released by `simUnpinAll`), then rejects each pending batch with `SimFailed`, which resolves
  *   `failed` here without a `simUnpin`.
  *
+ * - **The sim's ticks** (SP7c spec §9, D28): `routeSimDirty` sends a `ticked` post's dirty columns the same way, the
+ *   reveal manager first (`markEdited`, so a reveal the sim reaches is finished) and then the coordinator's
+ *   `markSimEdited` (the throttled sim remesh, not an edit's), in the reply's order.
+ *
  * An accepted batch resolves `{ ok: true, prev, next }`: each edit's DiffStore entry before and after it (`NO_ENTRY`
  * for none), which the block history records (§4.5). An empty batch resolves `{ ok: true }` with empty `prev` and
  * `next` and posts nothing. `settled` lets the block history hold a Ctrl+Z or Ctrl+Y until every pending reply has
@@ -78,6 +82,19 @@ export function formatCount(n: number): string {
 /** The notice of a bulk batch whose reply is pending past `WORKING_NOTICE_MS` (D23). */
 export function workingNotice(n: number): string {
   return `Working on ${formatCount(n)} blocks…`;
+}
+
+/**
+ * A `ticked` post's dirty columns (SP7c spec §9, D28; colKeys): the reveal manager hears them first (`markEdited`, its
+ * reveals there finished, as an edit reply's), then the coordinator remeshes them (`markSimEdited`), the order of the
+ * reply's `markEdited` pair below. No reveal (null or absent): the coordinator only.
+ */
+export function routeSimDirty(
+  o: { reveal?: Pick<RevealManager, 'markEdited'> | null; coordinator: Pick<Coordinator, 'markSimEdited'> },
+  keys: Float64Array,
+): void {
+  o.reveal?.markEdited(keys);
+  o.coordinator.markSimEdited(keys);
 }
 
 const FAILED: EditOutcome = Object.freeze({ ok: false, why: 'failed' });
