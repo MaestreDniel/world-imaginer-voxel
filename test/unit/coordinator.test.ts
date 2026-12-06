@@ -2974,6 +2974,30 @@ describe('createCoordinator: the sim\'s holds and the throttled sim remesh (SP7c
     expect(w.fake.violations).toEqual([]);
   });
 
+  test('a hold on a column whose torus slot still tracks another column (a jump by 64) does not keep that column: it is freed, and the held column loads, meshes and stays unfreeable', async () => {
+    const rd = 4;
+    const { w, c } = make({ rd });
+    await fill(w, c, cam(0, 0));
+    // The page holds the new disc before `view` (spec §5.2): (64, 0) shares (0, 0)'s slot, which still tracks (0, 0).
+    c.simHold(64, 0);
+    for (let u = 0; u < 60 && stagesOf(w, 65, 0).length === 0; u++) await fill(w, c, cam(64, 0));
+    expect(has(w.fake.frees, 0, 0)).toBe(true);
+    expect([stagesOf(w, 64, 0).length, stagesOf(w, 63, 0).length, stagesOf(w, 65, 0).length]).toEqual([1, 1, 1]);
+    // The hold keeps the column it names: 12 columns east, (63, 0) is freed and (64, 0) is not, until its unhold.
+    const at = cam(76, 0);
+    expect([hasFlag(M_KEEP_VOXELS, 64, 0, 76, 0, rd), hasFlag(M_KEEP_VOXELS, 63, 0, 76, 0, rd)]).toEqual([false, false]);
+    for (let u = 0; u < 50 && !has(w.fake.frees, 63, 0); u++) await fill(w, c, at);
+    expect(has(w.fake.frees, 63, 0)).toBe(true);
+    for (let u = 0; u < 5; u++) await fill(w, c, at);
+    expect(has(w.fake.frees, 64, 0)).toBe(false);
+    c.simUnhold(64, 0);
+    const f0 = w.fake.frees.length;
+    c.update(at);
+    expect(has(w.fake.frees.slice(f0), 64, 0)).toBe(true);
+    expect(read(c)).toMatchObject({ editDropped: 0 });
+    expect(w.fake.violations).toEqual([]);
+  });
+
   test('markSimEdited queues on the sim ring, served after the edit ring', async () => {
     let t = 0;
     const { w, c } = make({ rd: 4, now: () => t });

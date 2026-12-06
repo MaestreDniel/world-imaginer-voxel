@@ -120,10 +120,13 @@
  * - **The sim's pins:** `simPin` adds 1 to `simPins` of the 3 × 3 until the reply's `simUnpin`; `freeable` also needs
  *   `simPins` 0. A sim reply is no job, so a slot whose count reaches 0 queues its unloads again itself, and a stale
  *   column pinned at `apply` is freed with no crossing. `simUnpinAll` is the sim failure path.
- * - **The sim's holds** (SP7c spec §5.2, D24): `simHold(cx, cz)` adds 1 to `simHolds` of that one column's slot (the
- *   page holds the 3 × 3 of every column in the sim disc, a set it dilates itself), `simUnhold` subtracts 1 (a slot
- *   reaching 0 queues its unloads again, as `simUnpin`; 0 stays 0). `freeable` also needs `simHolds` 0, but unlike a
- *   pin a hold never makes a MESH an edit drop, so the disc keeps meshing.
+ * - **The sim's holds** (SP7c spec §5.2, D24): `simHold(cx, cz)` adds 1 to `simHolds` of that one column (the page
+ *   holds the 3 × 3 of every column in the sim disc, a set it dilates itself), `simUnhold` subtracts 1 (a column
+ *   reaching 0 whose slot tracks it queues its unloads again, as `simUnpin`; 0 stays 0). `freeable` also needs the
+ *   tracked column's count 0, but unlike a pin a hold never makes a MESH an edit drop, so the disc keeps meshing. Holds
+ *   are counted per column (a colKey map), not per slot: the page takes a jump's new holds before `view`, while a slot
+ *   may still track an old column of the same slot (64 away), and that column must still be freed for the held one to
+ *   load.
  * - **Sim remeshes** (SP7c spec §5.3, D25): `markSimEdited(colKeys)`, the dirty columns of the sim's `ticked`, sets each
  *   tracked slot's `simWanted` (no `editSeq` bump: a sim change is not an edit in flight) and marks it on the sim ring
  *   (`simRing.ts`: a FIFO, a slot at most once, issued again only `SIM_REMESH_MS` after its last sim MESH, at most
@@ -150,7 +153,7 @@
  *   `markEdited` is staged: the first reveal of that column after it is the edit's.
  */
 import { SIM_REMESH_MS } from '../core/constants';
-import { TORUS_SIZE, colKeyCx, colKeyCz, colKeyInto } from '../core/coords';
+import { TORUS_SIZE, colKey, colKeyCx, colKeyCz, colKeyInto } from '../core/coords';
 import { STAGE_BONUS, streamScoreInto } from '../core/streamScore';
 import type { ColumnMeshPayload } from '../mesh/column';
 import type { ColumnDiff } from '../world/store/api';
@@ -346,14 +349,15 @@ export interface Coordinator {
   /** The sim failed (SP5a spec §2.1): every `simPins` count to 0, each such slot then as `simUnpin`. */
   simUnpinAll(): void;
   /**
-   * A residency hold of the sim disc (SP7c spec §5.2, D24): adds 1 to `simHolds` of (cx, cz)'s own slot (the page's set
-   * is already the disc's 3 × 3), so the column is not freed (`freeable` requires `simHolds` 0). Unlike `simPin`, a hold
+   * A residency hold of the sim disc (SP7c spec §5.2, D24): adds 1 to `simHolds` of the column (cx, cz) itself (the
+   * page's set is already the disc's 3 × 3), so while its slot tracks it the column is not freed (`freeable` requires
+   * the tracked column's count 0); another column its slot still tracks is not held by it. Unlike `simPin`, a hold
    * never drops a MESH result.
    */
   simHold(cx: number, cz: number): void;
   /**
-   * Releases one hold of (cx, cz)'s slot (SP7c spec §5.2): a slot whose count reaches 0 runs `unloadCheck` and
-   * `considerAround`, as `simUnpin`'s does; a count already at 0 stays 0 and runs nothing.
+   * Releases one hold of the column (cx, cz) (SP7c spec §5.2): a count reaching 0 whose slot tracks the column runs
+   * `unloadCheck` and `considerAround`, as `simUnpin`'s does; a count already at 0 stays 0 and runs nothing.
    */
   simUnhold(cx: number, cz: number): void;
   /**
@@ -604,9 +608,10 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
   let ringHead = 0;
   let ringLen = 0;
   const onEditStaged = o.onEditStaged ?? null;
-  // The sim (SP7c spec §5.2, §5.3, D24, D25): per slot the residency holds of the sim disc, whether the sim changed the
-  // column since its last sim MESH was issued, and whether the slot's MESH in flight is a sim MESH; the throttled ring.
-  const simHolds = new Uint16Array(SLOTS);
+  // The sim (SP7c spec §5.2, §5.3, D24, D25): per column (colKey → count, no 0 entries) the residency holds of the sim
+  // disc; per slot whether the sim changed the column since its last sim MESH was issued, and whether the slot's MESH in
+  // flight is a sim MESH; the throttled ring.
+  const simHolds = new Map<number, number>();
   const simWanted = new Uint8Array(SLOTS);
   const simIssued = new Uint8Array(SLOTS);
   const simRing = createSimRing({ slots: SLOTS, intervalMs: SIM_REMESH_MS, inFlightCap: SIM_MESH_IN_FLIGHT });
@@ -1052,12 +1057,13 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
    */
   function freeable(s: number): boolean {
     return tcx[s] !== NO_COLUMN && (isStale(s) || (stage[s]! >= 1 && (flagsOf(s) & M_KEEP_VOXELS) === 0)) && busy[s] === 0
-      && protoReaders[s] === 0 && finalReaders[s] === 0 && simPins[s] === 0 && simHolds[s] === 0;
+      && protoReaders[s] === 0 && finalReaders[s] === 0 && simPins[s] === 0
+      && (simHolds.size === 0 || !simHolds.has(colKey(tcx[s]!, tcz[s]!)));
   }
 
   /**
-   * A slot whose `simPins` (SP5a spec §2.7) or `simHolds` (SP7c spec §5.2) reached 0: its unloads queued again and its
-   * 3 × 3 considered, as a settle.
+   * A slot whose `simPins` (SP5a spec §2.7) or tracked column's `simHolds` (SP7c spec §5.2) reached 0: its unloads queued
+   * again and its 3 × 3 considered, as a settle.
    */
   function simReleased(s: number): void {
     if (disposed) return;
@@ -1757,15 +1763,21 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     },
 
     simHold(cx, cz) {
-      const s = slotOf(cx, cz);
-      simHolds[s] = simHolds[s]! + 1;
+      const k = colKey(cx, cz);
+      simHolds.set(k, (simHolds.get(k) ?? 0) + 1);
     },
 
     simUnhold(cx, cz) {
+      const k = colKey(cx, cz);
+      const n = simHolds.get(k);
+      if (n === undefined) return;
+      if (n > 1) {
+        simHolds.set(k, n - 1);
+        return;
+      }
+      simHolds.delete(k);
       const s = slotOf(cx, cz);
-      if (simHolds[s] === 0) return;
-      simHolds[s] = simHolds[s]! - 1;
-      if (simHolds[s] === 0) simReleased(s);
+      if (tracks(s, cx, cz)) simReleased(s);
     },
 
     markSimEdited(keys) {
