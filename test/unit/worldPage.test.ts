@@ -40,7 +40,7 @@ import { URL_HASH_MAX, URL_OVERSIZE_NOTICE, createUrlWriter, oversizeNotice } fr
 import { DEFAULT_MAP_STATE, decodeMapState, openMapSession, type MapView } from '../../src/ui/map/mapState';
 import { ownerOf, WORLD_MAP_BPP, worldMapView } from '../../src/ui/world/mapOverlay';
 import { AIR, DIRT, GLASS, LADDER, REGISTRY, STONE } from '../../src/world/blocks/index';
-import { WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { createHotbar } from '../../src/player/hotbar';
 import { SPEED_DEFAULT, type FlyState } from '../../src/player/fly';
 import { attachInput } from '../../src/player/input';
@@ -2392,17 +2392,17 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     expect(r.posted[1]).toEqual({ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: OAK_PLANKS << 8, expect: AIR << 8 });
   });
 
-  test('RMB with a bucket: the water slot places a still source; the empty bucket drains the first fluid on the ray', () => {
+  test('RMB with a bucket: the water slot places 8/8 finite water (144, SP7c §6.4); the empty bucket takes the first fluid on the ray (`bucket: \'take\'`)', () => {
     const r = rig();
     r.hotbar.select(7);
     r.clicks.push(2);
     r.aim.aim(r.read, false);
-    expect(r.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: (AIR << 8) | WATER_SOURCE, expect: AIR << 8 }]);
+    expect(r.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: (AIR << 8) | WATER_SOURCE | FLUID_FINITE, expect: AIR << 8 }]);
     r.setWater(true);
     r.hotbar.assign({ tool: 'emptyBucket' });
     r.clicks.push(2);
     r.aim.aim(r.read, false);
-    expect(r.posted[1]).toEqual({ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: AIR << 8, expect: (AIR << 8) | WATER_SOURCE });
+    expect(r.posted[1]).toEqual({ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, bucket: 'take', value: AIR << 8, expect: (AIR << 8) | WATER_SOURCE });
   });
 
   test('`edits` (the unmasked store): the clicks\' `expect` reads it, the empty bucket\'s ray the masked reader (SP7b spec §7 "Edits need no mask", §5.5; Task 20 review I1)', () => {
@@ -2444,7 +2444,7 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     expect(b.posted).toEqual([]);
     b.clicks.push(2);
     b.aim.aim(store, false);
-    expect(b.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: AIR << 8, expect: (AIR << 8) | WATER_SOURCE }]);
+    expect(b.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, bucket: 'take', value: AIR << 8, expect: (AIR << 8) | WATER_SOURCE }]);
   });
 
   test('MMB picks the aimed type: the slot holding it becomes active, else the active slot takes it; nothing is posted', () => {

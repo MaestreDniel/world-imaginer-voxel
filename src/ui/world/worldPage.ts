@@ -2585,7 +2585,8 @@ function editGate(edits: readonly Edit[], editState: (cx: number, cz: number) =>
 
 /**
  * A cut's notice for a refused post (§2.2 step 5): the gate's `unloaded` (or the sim's, or `noProto`) and `regenerating`,
- * the sim's `changed`; `full` already has the edit path's notice and `failed` the sim's failure notice, so null.
+ * the sim's `changed`; `full` already has the edit path's notice and `failed` the sim's failure notice, so null;
+ * `permanent` is only the empty bucket's (SP7c spec §6.4), never a cut's, so null.
  */
 function cutRefusedText(why: Exclude<EditOutcome, { ok: true }>['why']): string | null {
   switch (why) {
@@ -2593,6 +2594,7 @@ function cutRefusedText(why: Exclude<EditOutcome, { ok: true }>['why']): string 
     case 'regenerating': return cantCut(batchRefusalText(GATE_REGENERATING));
     case 'changed': return cantCut(batchRefusalText({ why: 'changed' }));
     case 'full': case 'failed': return null;
+    case 'permanent': return null;
   }
 }
 
@@ -2600,7 +2602,8 @@ function cutRefusedText(why: Exclude<EditOutcome, { ok: true }>['why']): string 
  * A paste's or a move's refused post (§2.3, §2.4, D13; Spec correction 7), `cant` its "Can't paste here: …" or "Can't
  * move here: …": the gate's `unloaded` (or the sim's, or `noProto`: a move's source column whose generated values are
  * gone for a `revert`) and `regenerating`, the sim's `changed`, each shown; `full` is the edit path's own notice (shown
- * by it) and `failed` the sim's failure notice, so null.
+ * by it) and `failed` the sim's failure notice, so null; `permanent` is only the empty bucket's (SP7c spec §6.4), so
+ * null.
  */
 function placeRefusedText(why: Exclude<EditOutcome, { ok: true }>['why'], cant: (reason: string) => string): string | null {
   switch (why) {
@@ -2608,6 +2611,7 @@ function placeRefusedText(why: Exclude<EditOutcome, { ok: true }>['why'], cant: 
     case 'regenerating': return cant(batchRefusalText(GATE_REGENERATING));
     case 'changed': return cant(batchRefusalText({ why: 'changed' }));
     case 'full': case 'failed': return null;
+    case 'permanent': return null;
   }
 }
 

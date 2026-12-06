@@ -77,6 +77,8 @@
  *   edit of the batch is invalidated too, though it schedules nothing (rulings R16: a write no invalidation reaches
  *   would leave a kept derivation stale); then the loop wakes. `permanentSource(x, y, z)` (§3.2, Spec correction 1)
  *   answers by the classifier, `classOf` permanent: false before the first `simResume` (`CLASS_MISSING`).
+ *   `currentClass(x, y, z)` (§6.4, D6: the empty bucket's take) is `voxelClass` over the store's value and generated
+ *   value with the classifier's `classOf`, absent before the first `simResume` (a take then removes, as before SP7c).
  * - **`ticked`** (unsolicited): each tick's commit (`takeCommitted`) is folded into the pending post: `dirty` a set of
  *   colKeys, and each touched column's `diffs.has` as it was before its first change since the last post, from which
  *   the entry changes are read at post time (a column whose entries came and went in between is in neither set). The
@@ -109,8 +111,8 @@ import { createMemoryKV, type MemoryKV } from '../persist/memory';
 import { copyOps, flushOps, historyOps, remapDiff, remapOf, tableRelation, type HistoryWrite, type StateRecord, type WorldRecord } from '../persist/saves';
 import { createDiffStore, type DiffStore } from '../sim/diffStore';
 import { createDrainMaps } from '../sim/drainMap';
-import { applyEdits, createEditScratch, readDiff, readVolume, type EditHooks, type EditScratch } from '../sim/edits';
-import { createFluidSim, createSimLoop, type FluidSim, type SimClock, type SimLoop, type TickReport } from '../sim/fluidSim';
+import { applyEdits, createEditScratch, generatedAt, readDiff, readVolume, type EditHooks, type EditScratch } from '../sim/edits';
+import { createFluidSim, createSimLoop, voxelClass, type FluidSim, type SimClock, type SimLoop, type TickReport } from '../sim/fluidSim';
 import { CLASS_PERMANENT, createPermanence, createSimSampler } from '../sim/permanence';
 import { createPermanentFlow } from '../sim/permanentFlow';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../sim/simAccess';
@@ -180,6 +182,11 @@ interface SimEngine {
   readonly dropClasses: () => void;
   /** Voxel (x, y, z) is classified permanent now (`applyEdits`' `permanentSource`, §3.2). */
   readonly permanentSource: (x: number, y: number, z: number) => boolean;
+  /**
+   * The class of voxel (x, y, z) as it stands (`applyEdits`' `currentClass`, §6.4): `voxelClass` over the store's
+   * value and generated value with the classifier's `classOf`, the stepper's own rule.
+   */
+  readonly currentClass: (x: number, y: number, z: number) => number;
 }
 
 /** The open world's save state, kept from its `load` for the flush (Task 9) and the backup's copy (Task 25). */
@@ -493,12 +500,21 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys),
     });
     const loop = createSimLoop({ sim, clock, reserve: () => access.reserve(), onTick, onError });
-    return { access, sim, loop, dropClasses: () => perm.dropAll(), permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT };
+    const currentClass = (x: number, y: number, z: number): number => {
+      const g = s.generated(x >> 4, z >> 4);
+      return voxelClass((s.blockAt(x, y, z) << 8) | s.fluidAt(x, y, z), g === null ? -1 : generatedAt(g, x, y, z), perm.classOf, x, y, z);
+    };
+    return {
+      access, sim, loop, dropClasses: () => perm.dropAll(), permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
+      currentClass,
+    };
   };
   /**
    * The edit batch's hooks (the module comment's "Scheduling"): `written` invalidates and schedules the voxel and its 6
    * neighbours into the engine, collecting their columns into `cols`, which the caller marks dirty before it wakes the
-   * loop; `permanentSource` the classifier's answer.
+   * loop; `permanentSource` the classifier's answer; `currentClass` the engine's once a `simResume` built a generator
+   * context (before it every class would read `CLASS_MISSING`, so it is absent and a take removes, as before SP7c; the
+   * page posts `simResume` before any edit).
    */
   const editHooks = (e: SimEngine, cols: Set<number>): EditHooks => ({
     written(x, y, z) {
@@ -519,6 +535,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       if ((z & 15) === 15) cols.add(colKey(x >> 4, (z + 1) >> 4));
     },
     permanentSource: e.permanentSource,
+    ...(sampler === null ? {} : { currentClass: e.currentClass }),
   });
 
   /**

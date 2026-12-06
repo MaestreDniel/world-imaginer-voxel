@@ -11,7 +11,8 @@
  *   most two edits (SP5c D23) has its latency sample opened (`latency.posted`, its edited column the first edit's: every
  *   SP5a action is one voxel, and a door's two halves are timed by the first; from the click's time when the page
  *   passes one, §4.6, else from the post). A refusal resolves `{ ok: false, why }`; `full` shows "Could not
- *   edit: memory full" for 4 s.
+ *   edit: memory full" for 4 s. `permanent` (SP7c spec §6.4, D6: the empty bucket aimed at the sea, a river, a
+ *   sea-connected cave or a spring) shows nothing: the water stays as it was.
  * - **Bulk batches** (SP5c spec §3.4, D23): a batch of `BULK_MIN_EDITS` or more (a cut, paste or move, or the undo or
  *   redo of a large step) opens no latency sample, so the HUD's "edit p95" and G2 stay single-edit figures; while its
  *   reply is pending past `WORKING_NOTICE_MS` it shows "Working on n blocks…" (no timeout), hidden at its reply, refused,
@@ -38,7 +39,7 @@ import type { EditLatency } from './editLatency';
 
 export type EditOutcome =
   | { readonly ok: true; readonly prev: Uint32Array; readonly next: Uint32Array }
-  | { readonly ok: false; readonly why: 'unloaded' | 'regenerating' | 'changed' | 'noProto' | 'full' | 'failed' };
+  | { readonly ok: false; readonly why: 'unloaded' | 'regenerating' | 'changed' | 'noProto' | 'full' | 'permanent' | 'failed' };
 
 export interface EditPath {
   /**

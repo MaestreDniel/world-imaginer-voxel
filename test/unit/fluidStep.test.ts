@@ -1376,3 +1376,104 @@ describe('the drain map\'s reach: lakes drain down to the gap (SP7c §3.4, §3.8
     }
   });
 });
+
+/**
+ * The bucket (SP7c Task 30, spec §6.4, D6; Review Focus 4): the empty bucket's take and the water bucket's 8/8 finite
+ * block, through `SimWorld.edit` (the sim's rules, `editedValue`; the class check is the handler's, pinned in
+ * `simEdits.test.ts`), then the stepper with the drain map, as the engine runs it.
+ */
+describe('the bucket: a take leaves a dent, a poured block a film or nothing (SP7c §6.4, D6)', () => {
+  /** A one-layer lake of untouched proto sources at y 1 over the whole plane, classified finite (a lake). */
+  const planeLake = (): SimWorld => {
+    const w = plane();
+    for (let z = -16; z < 16; z++) for (let x = -16; x < 16; x++) w.setFluid(x, 1, z, WATER_SOURCE);
+    w.generate();
+    w.classOf = () => CLASS_FINITE;
+    return w;
+  };
+  /** The empty bucket's edit of (x, y, z) as the page builds it (`emptyBucketAt`). */
+  const takeAt = (w: SimWorld, x: number, y: number, z: number) =>
+    ({ x, y, z, op: 'set', value: w.value(x, y, z) & ~0xFF, expect: w.value(x, y, z), looseFluid: true, bucket: 'take' }) as const;
+  /** The water bucket's edit into (x, y, z) as the page builds it (`placeAt`: 8/8 finite, 144). */
+  const pourAt = (w: SimWorld, x: number, y: number, z: number) =>
+    ({ x, y, z, op: 'set', value: (w.value(x, y, z) & ~0xFF) | FULL, expect: w.value(x, y, z), looseFluid: true }) as const;
+  /** Asserts that neighbours on layer y of the plane differ by at most 1/8. */
+  const expectLevel = (w: SimWorld, y: number): void => {
+    for (let z = -16; z < 15; z++) for (let x = -16; x < 15; x++) {
+      const n = eighthsAt(w, x, y, z);
+      expect(Math.abs(n - eighthsAt(w, x + 1, y, z)), `${x},${y},${z} east`).toBeLessThanOrEqual(1);
+      expect(Math.abs(n - eighthsAt(w, x, y, z + 1)), `${x},${y},${z} south`).toBeLessThanOrEqual(1);
+    }
+  };
+
+  test('the empty bucket on a full lake voxel: at rest the lake\'s finite volume is 8 eighths less, the centre voxel holds 5/8 to 7/8, neighbours differ by ≤ 1/8', () => {
+    const w = planeLake();
+    const total = w.finiteEighths();
+    expect(total).toBe(32 * 32 * 8);
+    expect(w.edit(takeAt(w, 0, 1, 0))).toBe(true);
+    expect(w.value(0, 1, 0), 'the take: air, no fluid').toBe(AIR << 8);
+    expect(w.finiteEighths()).toBe(total - 8);
+    const s = drainStepperOf(w);
+    const r = runConserved(w, [[0, 1, 0]], 400, s);
+    expect(r.atRest, `at rest within 400 rounds (${r.rounds})`).toBe(true);
+    expect([w.finiteEighths(), s.absorbed, s.missing]).toEqual([total - 8, 0, 0]);
+    const centre = eighthsAt(w, 0, 1, 0);
+    expect(centre, 'a shallow dent').toBeGreaterThanOrEqual(5);
+    expect(centre).toBeLessThanOrEqual(7);
+    expectLevel(w, 1);
+    for (const [x, y, z] of band(w)) if (y !== 1) expect(fluidAt(w, x, y, z), `${x},${y},${z}`).toBe(NO_FLUID);
+  });
+
+  test('the empty bucket on a 3/8 film voxel removes 3 eighths', () => {
+    // A 5 × 5 room in rock (x, z −2 … 2, y 1) under a film of 3/8 finite everywhere: level, at rest.
+    const w = rock();
+    for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) w.setBlock(x, 1, z, AIR);
+    w.generate();
+    for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) w.write(x, 1, z, (AIR << 8) | finite(3));
+    expect(w.finiteEighths()).toBe(75);
+    expect(w.edit(takeAt(w, 1, 1, 0))).toBe(true);
+    expect(w.value(1, 1, 0)).toBe(AIR << 8);
+    expect(w.finiteEighths(), 'removes 3 eighths').toBe(72);
+    const s = drainStepperOf(w);
+    const r = runConserved(w, [[1, 1, 0]], 200, s);
+    expect(r.atRest).toBe(true);
+    expect([w.finiteEighths(), s.absorbed]).toEqual([72, 0]);
+  });
+
+  test('8/8 finite placed in the air voxel above a full lake: at rest the finite volume is +8 eighths, all on the layer above the lake within 3 blocks of the drop, neighbours differing by ≤ 1/8, no lake voxel changed; the same above untouched sea: the voxel is air after one water step and the absorbed counter is 8', () => {
+    // Review Focus 4 (D4).
+    const w = planeLake();
+    const total = w.finiteEighths();
+    expect(w.edit(pourAt(w, 0, 2, 0))).toBe(true);
+    expect(w.value(0, 2, 0), 'the bucket: 8/8 finite').toBe((AIR << 8) | 144);
+    expect(w.finiteEighths()).toBe(total + 8);
+    const s = drainStepperOf(w);
+    const r = runConserved(w, [[0, 2, 0]], 400, s);
+    expect(r.atRest, `at rest within 400 rounds (${r.rounds})`).toBe(true);
+    expect([w.finiteEighths(), s.absorbed]).toEqual([total + 8, 0]);
+    let film = 0;
+    for (const [x, y, z] of band(w)) {
+      if (y === 1) {
+        expect(w.value(x, y, z), `the lake at ${x},${z}`).toBe(w.generated(x, y, z));
+        continue;
+      }
+      const n = eighthsAt(w, x, y, z);
+      if (n === 0) continue;
+      expect(y, `${x},${y},${z}: on the layer above the lake`).toBe(2);
+      expect(Math.max(Math.abs(x), Math.abs(z)), `${x},${z}: within 3 blocks of the drop`).toBeLessThanOrEqual(3);
+      film += n;
+    }
+    expect(film).toBe(8);
+    expectLevel(w, 2);
+    // Above untouched sea (permanent, the default class): absorbed at its first step.
+    const sea = plane();
+    for (let z = -16; z < 16; z++) for (let x = -16; x < 16; x++) sea.setFluid(x, 1, z, WATER_SOURCE);
+    sea.generate();
+    expect(sea.edit(pourAt(sea, 0, 2, 0))).toBe(true);
+    const t = drainStepperOf(sea);
+    const one = runRounds(sea, t, [[0, 2, 0]], 1);
+    expect(sea.value(0, 2, 0), 'air after one water step').toBe(AIR << 8);
+    expect(one.log.filter((e) => e.y === 1), 'the sea unchanged').toEqual([]);
+    expect(t.absorbed).toBe(8);
+  });
+});
