@@ -121,7 +121,9 @@
  *   (bit 7 clear, or the fluid byte with bit 7 masked equal to the generated one); the handler invalidates every voxel
  *   an accepted edit batch writes, `still` edits (paste, cut, move) included though they schedule nothing (Tasks 24,
  *   29): a write no invalidation reaches would leave a kept derivation stale, and the result would depend on the
- *   cache's history (a reload starts it empty). A column gone (below) drops the kept copies of its 3 × 3.
+ *   cache's history (a reload starts it empty). A copy first made later in a tick that already invalidated is stale
+ *   from the next tick on, as that invalidation could not reach it (the Task 38a review's B2). A column gone (below)
+ *   drops the kept copies of its 3 × 3.
  *   With the cache, two more answers are kept the same way (rulings R26; each re-read only where a write can change
  *   it, so every answer is the one a fresh read would give): each proto source's **seed answer** (`ColumnSources`:
  *   it stands, feeds out and classifies permanent at the tick's start, read from the source and the 5 voxels
@@ -555,6 +557,11 @@ class Step implements Stepper {
    * its answers are stale from the next tick on (the write named no list then).
    */
   wroteTick = -1;
+  /**
+   * The tick of the last `invalidate` (a write within a derivation's reach): a column copy first made later in that tick
+   * reads the tick's start, so it is stale from the next tick on (the write stamped no copy of it then).
+   */
+  reachTick = -1;
   derivations = 0;
   /** The copy's scratch: per listed voxel its box cell index over the full height and its three answers packed. */
   cellScratch = new Int32Array(1024);
@@ -702,6 +709,7 @@ class Step implements Stepper {
     const cache = this.cache;
     if (cache === null) return;
     this.invalidateLocal(x, y, z, changed, after);
+    this.reachTick = this.tickNo;
     if (cache.size === 0) return;
     // Column c's box spans 16c − 1 … 16c + 16 on each axis: within the reach when 16c − 1 − reach ≤ x ≤ 16c + 16 + reach.
     for (let cz = (z - 16 - DERIVE_REACH) >> 4; cz <= (z + 1 + DERIVE_REACH) >> 4; cz++) {
@@ -757,6 +765,8 @@ class Step implements Stepper {
       this.derive(cx, cz);
       if (c === undefined) {
         c = new ColumnFlow();
+        // A write earlier in this tick could not stamp the copy: stale from the next tick on (the Task 38a review's B2).
+        if (this.reachTick === this.tickNo) c.dirtyTick = this.tickNo;
         cache.set(key, c);
       }
       this.keep(c, cx, cz);

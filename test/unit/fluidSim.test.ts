@@ -849,6 +849,37 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     expect(pop()).toBe(1);
   });
 
+  test('a column first derived later in a tick that already wrote within its reach is derived again at its next pop (the Task 38a review\'s B2)', () => {
+    // A corridor in rock at y 1, z 0, x −3 … 8, its source at x −3 in column A (−1, 0): the flow advances one block per
+    // water step and reaches A's last voxel (−1, 1, 0) at tick T. A rock voxel of C (0, 0), due at T, pops after it (A
+    // orders before C) and derives C for the first time, after that write. At T + 5 C's first pop is the flow's
+    // (0, 1, 0), and no pop before it writes: a copy of C kept from T would not pass (−1, 1, 0), so the flow would stop
+    // at C's edge with the cache and run on to x 4 without it.
+    const make = (): SimWorld => {
+      const w = rock();
+      for (let x = -3; x <= 8; x++) w.setBlock(x, 1, 0, AIR);
+      w.setFluid(-3, 1, 0, WATER_SOURCE);
+      w.generate();
+      w.clearFlows();
+      return w;
+    };
+    const run = (deriveCache: boolean, t: number): Logged[] => {
+      const w = make();
+      const log: Logged[] = [];
+      const sim = simOf(w, { log, deriveCache });
+      scheduleAround(sim, -3, 1, 0);
+      if (t > 0) sim.schedule(8, 5, 0, t);
+      runToRest(sim, 200);
+      return log;
+    };
+    const t = run(false, 0).find((e) => e.x === -1 && e.y === 1 && e.z === 0)!.tick;
+    const off = run(false, t);
+    expect(off.filter((e) => e.tick === t).map((e) => [e.x, e.y, e.z]), 'the only write of tick T').toEqual([[-1, 1, 0]]);
+    expect(off.filter((e) => e.tick === t + 5).map((e) => [e.x, e.y, e.z]), 'the only write of T + 5').toEqual([[0, 1, 0]]);
+    expect(off.some((e) => e.x === 4 && e.y === 1 && e.z === 0 && isWater(e.after & 0xFF)), 'the flow reaches x 4').toBe(true);
+    expect(run(true, t)).toEqual(off);
+  });
+
   test('a re-derived column reads its kept seed answers: only the sources a write can change are read again (rulings R26)', () => {
     // A finite pond of 768 proto sources (x, z 0 … 15, y 1 … 3) in column (0, 0); a dry voxel above it popped per tick.
     const w = widePlane();
