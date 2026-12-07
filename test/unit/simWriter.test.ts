@@ -315,6 +315,61 @@ describe('the tick commit (SP7c §2.2, §4.2, §5.6; D16, D22)', () => {
     expect(diffs.size).toBe(0);
   });
 
+  test('held sections: an evaluation reads a column\'s final set, proto and generated value each through one view (rulings R26)', () => {
+    const { cx, cz } = WATER_REGION;
+    const calls = { blockAt: 0, fluidAt: 0, final: 0, proto: 0, generated: 0 };
+    const counting: VoxelStore = {
+      ...store,
+      blockAt: (x, y, z) => { calls.blockAt++; return store.blockAt(x, y, z); },
+      fluidAt: (x, y, z) => { calls.fluidAt++; return store.fluidAt(x, y, z); },
+      final: (x, z) => { calls.final++; return store.final(x, z); },
+      proto: (x, z) => { calls.proto++; return store.proto(x, z); },
+      generated: (x, z) => { calls.generated++; return store.generated(x, z); },
+    };
+    const a = accessOf(always(CLASS_PERMANENT), counting);
+    // Section 7 (y 48 … 63) of the centre column, the sea's top layers: every read as the store holds it.
+    const p = store.proto(cx, cz)!;
+    let wrong = 0;
+    for (let k = 0; k < 4096; k++) {
+      const x = 16 * cx + (k & 15);
+      const y = 48 + (k >> 8);
+      const z = 16 * cz + ((k >> 4) & 15);
+      if (a.value(x, y, z) !== valueAt(store, x, y, z)) wrong++;
+      if (a.protoFluid(x, y, z) !== p.fluid(x & 15, y, z & 15)) wrong++;
+      if (a.generated(x, y, z) !== generatedOf(store, x, y, z)) wrong++;
+    }
+    expect(wrong).toBe(0);
+    expect(calls, 'one view each, no per-voxel store read').toEqual({ blockAt: 0, fluidAt: 0, final: 1, proto: 1, generated: 1 });
+    // A staged write reads back; the commit leaves the section and its views.
+    a.write(16 * cx + 3, 200, 16 * cz + 3, val(STONE));
+    expect(a.value(16 * cx + 3, 200, 16 * cz + 3)).toBe(val(STONE));
+    a.write(16 * cx + 3, 200, 16 * cz + 3, val(AIR));
+    a.commit();
+    const finals = calls.final;
+    expect(a.value(16 * cx + 4, 60, 16 * cz + 4)).toBe(valueAt(store, 16 * cx + 4, 60, 16 * cz + 4));
+    expect(calls.final, 'taken again after the commit').toBe(finals + 1);
+    a.beginTick!();
+  });
+
+  test('held sections: an edit between two ticks is read at the next tick (beginTick leaves the section)', () => {
+    const { cx, cz } = WATER_REGION;
+    const at: [number, number, number] = [16 * cx + 5, 200, 16 * cz + 6];
+    const a = accessOf(always(CLASS_PERMANENT));
+    expect(a.value(...at)).toBe(val(AIR));
+    const edit = (value: number): void => {
+      const r = applyEdits(store, diffs, scratch, [{ x: at[0], y: at[1], z: at[2], op: 'set', value, expect: valueAt(store, ...at) }], now);
+      expect(r.refused).toBeNull();
+    };
+    edit(val(STONE));
+    a.beginTick!();
+    expect(a.value(...at), 'the edit, read at the next tick').toBe(val(STONE));
+    edit(val(AIR));
+    a.beginTick!();
+    expect(a.value(...at)).toBe(val(AIR));
+    a.beginTick!();
+    expect(diffs.size).toBe(0);
+  });
+
   test('reads outside y −64 … 319: value, protoFluid and generated −1, entry NO_ENTRY; a write throws (rulings R16)', () => {
     const a = accessOf(always(CLASS_PERMANENT));
     const [x, z] = [16 * WATER_REGION.cx + 1, 16 * WATER_REGION.cz + 1];

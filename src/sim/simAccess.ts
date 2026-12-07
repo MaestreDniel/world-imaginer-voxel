@@ -7,12 +7,19 @@
  *   column freed meanwhile reads −1 from the block read last); `protoFluid` the retained proto's fluid byte
  *   (`store.proto`, −1 without); `generated` the generated value (`generatedAt` over `store.generated`, −1 without);
  *   `entry` the DiffStore's. `value` and `generated` read inside the evaluation's read section, entered at the tick's
- *   first such read and left by the commit; inside it the proto and generated views are kept per column, each read
- *   checked by `store.hasProto` (a lookup, no view built), so the stepper's per-column proto scan builds one view per
- *   column. A `protoFluid` read outside an evaluation (the engine's parking check before a tick's first step, or a
- *   store-full tick, which evaluates nothing and is never committed) takes a read section of its own, so no section
- *   stays open past a tick. Outside y −64 … 319 `value`, `protoFluid` and `generated` read −1 and `entry` `NO_ENTRY`
- *   (no voxel lies there; the stepper's fall reads y − 1 and y − 2 without a band check, rulings R16).
+ *   first such read and left by the commit or the next tick's start (`beginTick`). A protoFluid read outside an
+ *   evaluation (the engine's parking check before a tick's first step, or a store-full tick, which evaluates nothing
+ *   and is never committed) takes a read section of its own, so no section stays open past a tick. Outside y −64 … 319
+ *   `value`, `protoFluid` and `generated` read −1 and `entry` `NO_ENTRY` (no voxel lies there; the stepper's fall reads
+ *   y − 1 and y − 2 without a band check, rulings R16).
+ * - **Held sections** (SP7c §4.3; rulings R26, the held section views of R15): inside the evaluation's read section a
+ *   column's final view (once `publishedAt` holds), proto view and generated view (once `hasProto` holds) are taken at
+ *   its first such read, and each of their sections at its first read (`sectionBlocks`/`sectionFluid`: the slot or the
+ *   uniform value); later reads index those arrays, with no table lookup. The read section keeps every slot read
+ *   alive, and only this thread writes a Published column (the commit, and edits between ticks, both outside the
+ *   section, which the commit and `beginTick` leave), so the held sections are the store's current values: one tick's
+ *   evaluation reads one world. A column found not Published, or without its proto, is held as nothing and asked
+ *   again at its next read.
  * - **`write`** stages the value in a `Map` keyed `colKey · 98,304 + index` (the engine's dedup key, §4.1), read only
  *   by `get`: the store is not written before the commit.
  * - **`reserve`** (§4.2 "Store limits"): both pools' headroom (`headroom`) reaches `applyEdits`' batch headroom,
@@ -44,13 +51,15 @@ import type { ColumnView } from '../world/store/api';
 import { StoreFull, type VoxelStore } from '../world/store/store';
 import { NO_ENTRY, type DiffStore } from './diffStore';
 import { createSectionWriter, entryFor, generatedAt, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, type EditScratch } from './edits';
-import type { ClassOf, StepWorld } from './fluidSim';
+import { SectionMarks, SlotTable, type ClassOf, type StepWorld } from './fluidSim';
 import { CLASS_FINITE } from './permanence';
 
 /** The column-local voxel indices, 384 · 256: a staged key is `colKey · INDEX_SPAN + index` (§4.1). */
 const INDEX_SPAN = 98_304;
 /** A section's voxels: the most one (column, section) group holds. */
 const SECTION_VOXELS = 4096;
+/** A column's sections. */
+const SECTIONS = 24;
 
 /** A commit's outcome (§4.2 step 4), or the reports folded since the last `takeCommitted`; every array fresh. */
 export interface CommitReport {
@@ -64,6 +73,19 @@ export interface CommitReport {
   readonly relightMs: number;
   /** The (column, section) groups written: the writer's `write` calls, one relight each. */
   readonly groups: number;
+}
+
+/** A column's views and sections held inside the evaluation's read section (the module comment); undefined: not read yet. */
+class HeldColumn {
+  final: ColumnView | null = null;
+  proto: ColumnView | null = null;
+  generated: ColumnView | null = null;
+  /** The final set's blocks and fluid, the proto's fluid, the generated blocks and fluid, per section. */
+  readonly fb: Array<Uint16Array | number | undefined> = new Array<Uint16Array | number | undefined>(SECTIONS);
+  readonly ff: Array<Uint8Array | number | undefined> = new Array<Uint8Array | number | undefined>(SECTIONS);
+  readonly pf: Array<Uint8Array | number | undefined> = new Array<Uint8Array | number | undefined>(SECTIONS);
+  readonly gb: Array<Uint16Array | number | undefined> = new Array<Uint16Array | number | undefined>(SECTIONS);
+  readonly gf: Array<Uint8Array | number | undefined> = new Array<Uint8Array | number | undefined>(SECTIONS);
 }
 
 /** The store-backed `StepWorld` (the module comment). */
@@ -90,13 +112,19 @@ const sorted = (set: Set<number>): Float64Array => Float64Array.from(set).sort()
  * value differs from its generated value by bit 7 alone (D16).
  */
 export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: EditScratch, classOf: ClassOf, now: () => number): StoreSimAccess {
-  /** The tick's writes: key → value, read only through `get`. */
+  /**
+   * The tick's writes: key → value, read only through `get` (the commit walks its sorted keys); a table of them for
+   * `value`'s reads, and the sections holding one (a filter in front of it).
+   */
   const staged = new Map<number, number>();
+  const stagedTable = new SlotTable();
+  const stagedMarks = new SectionMarks();
   /** Inside the evaluation's read section. */
   let reading = false;
-  /** The proto and generated views kept per column (colKey) inside the evaluation's read section. */
-  const protoViews = new Map<number, ColumnView>();
-  const generatedViews = new Map<number, ColumnView>();
+  /** The columns held inside the evaluation's read section (colKey), and the last one read. */
+  const held = new Map<number, HeldColumn>();
+  let lastKey = Number.NaN;
+  let last: HeldColumn | null = null;
   /** The folded reports since the last `takeCommitted`. */
   const foldDirty = new Set<number>();
   const foldAdded = new Set<number>();
@@ -111,44 +139,69 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
     store.enterRead();
     reading = true;
   };
-  /** Leaves the evaluation's read section, forgetting the views kept in it. */
+  /** Leaves the evaluation's read section, forgetting the columns held in it. */
   const leave = (): void => {
     if (!reading) return;
     reading = false;
-    protoViews.clear();
-    generatedViews.clear();
+    held.clear();
+    lastKey = Number.NaN;
+    last = null;
     store.exitRead();
   };
-  /** Column (cx, cz)'s proto view (`generated`: its generated view), kept inside the read section; null without a proto. */
-  const viewOf = (views: Map<number, ColumnView>, cx: number, cz: number, generated: boolean): ColumnView | null => {
+  /** Column (cx, cz)'s held entry inside the read section (created empty at its first read). */
+  const heldOf = (cx: number, cz: number): HeldColumn => {
     const key = colKey(cx, cz);
-    if (!store.hasProto(cx, cz)) {
-      views.delete(key);
-      return null;
+    if (key === lastKey) return last!;
+    let h = held.get(key);
+    if (h === undefined) {
+      h = new HeldColumn();
+      held.set(key, h);
     }
-    const kept = views.get(key);
-    if (kept !== undefined) return kept;
-    const v = generated ? store.generated(cx, cz) : store.proto(cx, cz);
-    if (v !== null) views.set(key, v);
-    return v;
+    lastKey = key;
+    last = h;
+    return h;
+  };
+  /** Column (cx, cz)'s proto view held inside the read section (`hasProto` first); null without a proto. */
+  const protoOf = (h: HeldColumn, cx: number, cz: number): ColumnView | null => {
+    if (h.proto === null && store.hasProto(cx, cz)) h.proto = store.proto(cx, cz);
+    return h.proto;
   };
 
   const access: StoreSimAccess = {
     published: (cx, cz) => store.publishedAt(cx << 4, cz << 4),
     value(x, y, z) {
       if (!yInWorld(y)) return -1;
-      const v = staged.get(keyOf(x, y, z));
-      if (v !== undefined) return v;
+      if (staged.size > 0 && stagedMarks.may(x, y, z)) {
+        const v = stagedTable.get(keyOf(x, y, z));
+        if (v >= 0) return v;
+      }
       enter();
-      const fluid = store.fluidAt(x, y, z);
-      const block = store.blockAt(x, y, z);
-      return block < 0 ? -1 : (block << 8) | fluid;
+      const h = heldOf(x >> 4, z >> 4);
+      if (h.final === null) {
+        if (!store.publishedAt(x, z)) return -1;
+        h.final = store.final(x >> 4, z >> 4);
+        if (h.final === null) return -1;
+      }
+      const sy = (y + 64) >> 4;
+      const i = (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15);
+      let b = h.fb[sy];
+      let f = h.ff[sy];
+      if (b === undefined || f === undefined) {
+        b = h.fb[sy] = h.final.sectionBlocks(sy);
+        f = h.ff[sy] = h.final.sectionFluid(sy);
+      }
+      return ((typeof b === 'number' ? b : b[i]!) << 8) | (typeof f === 'number' ? f : f[i]!);
     },
     protoFluid(x, y, z) {
       if (!yInWorld(y)) return -1;
       if (reading) {
-        const p = viewOf(protoViews, x >> 4, z >> 4, false);
-        return p === null ? -1 : p.fluid(x & 15, y, z & 15);
+        const h = heldOf(x >> 4, z >> 4);
+        const p = protoOf(h, x >> 4, z >> 4);
+        if (p === null) return -1;
+        const sy = (y + 64) >> 4;
+        let f = h.pf[sy];
+        if (f === undefined) f = h.pf[sy] = p.sectionFluid(sy);
+        return typeof f === 'number' ? f : f[(((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)]!;
       }
       // Outside an evaluation: a read section of its own, so none stays open after a tick that commits nothing.
       store.enterRead();
@@ -162,13 +215,31 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
     generated(x, y, z) {
       if (!yInWorld(y)) return -1;
       enter();
-      const p = viewOf(generatedViews, x >> 4, z >> 4, true);
-      return p === null ? -1 : generatedAt(p, x, y, z);
+      const h = heldOf(x >> 4, z >> 4);
+      if (h.generated === null) {
+        if (!store.hasProto(x >> 4, z >> 4)) return -1;
+        h.generated = store.generated(x >> 4, z >> 4);
+        if (h.generated === null) return -1;
+      }
+      const sy = (y + 64) >> 4;
+      const i = (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15);
+      let b = h.gb[sy];
+      let f = h.gf[sy];
+      if (b === undefined || f === undefined) {
+        b = h.gb[sy] = h.generated.sectionBlocks(sy);
+        f = h.gf[sy] = h.generated.sectionFluid(sy);
+      }
+      return ((typeof b === 'number' ? b : b[i]!) << 8) | (typeof f === 'number' ? f : f[i]!);
     },
+    beginTick: leave,
     entry: (x, y, z) => (yInWorld(y) ? diffs.get(x >> 4, z >> 4, (y + 64) >> 4, (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)) : NO_ENTRY),
     write(x, y, z, value) {
       if (!yInWorld(y)) throw new RangeError(`simAccess: write at (${x}, ${y}, ${z}) outside the world`);
-      staged.set(keyOf(x, y, z), value);
+      if (value < 0) throw new RangeError(`simAccess: write of ${value} at (${x}, ${y}, ${z})`);
+      const key = keyOf(x, y, z);
+      staged.set(key, value);
+      stagedTable.set(key, value);
+      stagedMarks.mark(x, y, z);
     },
     reserve: () => headroom(store.blockPool) >= HEADROOM_BLOCK_SLOTS && headroom(store.bytePool) >= HEADROOM_BYTE_SLOTS,
     commit() {
@@ -178,6 +249,8 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
       const values = new Uint32Array(n);
       for (let i = 0; i < n; i++) values[i] = staged.get(keys[i]!)!;
       staged.clear();
+      stagedTable.clear();
+      stagedMarks.clear();
       const writer = createSectionWriter(store, s, now);
       /** Each written column's `diffs.has` before the commit (D20's entry changes), in ascending colKey. */
       const had = new Map<number, boolean>();
