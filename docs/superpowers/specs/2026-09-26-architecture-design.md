@@ -1231,10 +1231,13 @@ MeshPhysicalMaterial transmission and Reflector are never used.
 
 **Limits:**
 - simulation distance: a user setting from 2 to the render distance, never above it (the user, SP7b), default 6 (Medium) clamped to RD; it bounds SP7b's reveal (an unseen fall beyond it shows only its spring's notch) and SP7c's ticks;
-- at most 8k updates per tick (about 4 ms), with overflow deferred;
-- ticks for columns outside sim distance are kept in the DiffStore trailer and resume when the column re-enters;
+- a per-tick update count cap, 8,192 to start, lowered by measurement until the worst flood's tick p95 ≤ 4 ms, with overflow deferred, so the biggest floods move slower than 4 blocks/s and the HUD shows '+n deferred';
+- parking and resuming by the disc;
 - changes coalesce per tick into dirty sections plus relight;
-- sim-driven remeshes are throttled to ≤ 10 Hz per section.
+- `ticked` at ≤ 10 Hz;
+- whole-column sim remeshes ≤ 10 Hz per column (hence per section);
+- the trailer's `dueOffset` as remaining ticks;
+- ticks dropped under another genKey and after an Apply.
 
 ### 4.12 Editing
 

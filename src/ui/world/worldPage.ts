@@ -132,7 +132,10 @@
  * step's `beforeUpdate` gives the sim disc (`createSimDisc`) the camera column and the sim distance in effect, so the
  * page holds the disc's 3 × 3 (`simHoldSet`) before each `view` and releases what it no longer needs after `viewed`;
  * each `ticked` post goes to the reveal and the coordinator (`routeSimDirty`), its figures to `createSimFigures`, and a
- * post with dirty columns counts as the autosave's change; the sim's failure releases the disc. The streaming route's
+ * post with dirty columns counts as the autosave's change; the sim's failure releases the disc. A terrain Apply stops
+ * the moving water (SP7c spec §8.3, D40): each apply hook posts `simPause` before `coordinator.apply` and each frame
+ * step's counts post `simResume` with the applied seed text and params once the refill is done
+ * (`createSimApplyGate`), so the sim drops every tick and rewrites their columns. The streaming route's
  * actions (the clicks, the smoke's hook) post through `createActionPost`, which records each accepted one in the block
  * history (`blockHistory.ts`, §4.5), and Ctrl+Z / Ctrl+Y undo and redo blocks while the world owns the controls, the
  * map's settings while the map does. A mouse button goes through the hold repeat (`holdRepeat.ts`, §4.1, D6): a press
@@ -1755,6 +1758,41 @@ export function startSim(
   const attaching = sim.attach(handles);
   sim.simResume(state.seedText, state.params);
   return attaching;
+}
+
+/**
+ * The sim's pause over a terrain Apply (SP7c spec §8.3, D27, D40): `applying()` (an apply hook, before
+ * `coordinator.apply`) posts `simPause`, once per pause; `frame(regenerating)` (each frame step's counts, with
+ * `coordinator.regenerating`) posts `simResume` with `params()` read then, at the first frame with the refill done
+ * (`regenerating` false) after a frame of the refill or after the apply's own frame, so the sim rebuilds its generator
+ * context only once every column of the new world is filled (its classifier reads a 5 × 5, and edits are refused
+ * `regenerating` until then). A second `applying()` before the resume keeps the one pause and waits for its own refill.
+ */
+export function createSimApplyGate(o: {
+  sim: Pick<SimClient, 'simPause' | 'simResume'>;
+  params(): { readonly seedText: string; readonly params: unknown };
+}): { applying(): void; frame(regenerating: boolean): void } {
+  /** A `simPause` was posted and its `simResume` not yet. */
+  let paused = false;
+  /** A frame was seen since the last `applying()`: the next frame with the refill done resumes. */
+  let framed = false;
+  return {
+    applying() {
+      if (!paused) o.sim.simPause();
+      paused = true;
+      framed = false;
+    },
+    frame(regenerating) {
+      if (!paused) return;
+      if (regenerating || !framed) {
+        framed = true;
+        return;
+      }
+      paused = false;
+      const p = o.params();
+      o.sim.simResume(p.seedText, p.params);
+    },
+  };
 }
 
 /**
@@ -4754,6 +4792,15 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // The sim disc's holds (SP7c spec §5.1, §5.2, D24): each frame step's `beforeUpdate` gives it the camera column and
     // the sim distance in effect; released at the sim's failure.
     const simDisc = simClient === null ? null : createSimDisc({ sim: simClient, coordinator });
+    // A terrain Apply stops the moving water (SP7c spec §8.3, D40): each route's apply hook pauses the sim before the
+    // coordinator's `apply`, and its frame step's counts resume it once the refill is done, with the draft that Apply
+    // applied (the session's state at the hook: the apply control applies only the session's current draft).
+    let simApplied: { readonly seedText: string; readonly params: unknown } = session.state;
+    const simGate = simClient === null ? null : createSimApplyGate({ sim: simClient, params: () => simApplied });
+    const simApplying = (): void => {
+      simApplied = session.state;
+      simGate?.applying();
+    };
     simFailure = () => {
       store.markDead(SIM_THREAD);
       coordinator.simUnpinAll();
@@ -5012,7 +5059,14 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         // The apply control (§4.3): its `onApplied` marks the Apply frame, from which L7's and L8's times run (and L14's
         // refill is counted); the map overlay, once L14 created it, hears of it as on the streaming route.
         const applyControl = createApplyControl({
-          coordinator,
+          // Every Apply pauses the sim first (SP7c spec §8.3, D40).
+          coordinator: {
+            apply: (a) => {
+              simApplying();
+              coordinator.apply(a);
+            },
+            adopt: (generation) => coordinator.adopt(generation),
+          },
           driver: liveDriver,
           session,
           pool: workers,
@@ -5333,7 +5387,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             simDisc!.update(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, revealSimDistance(bench, settings.simDistance, rd ?? loadRd));
             applyControl.tick();
           },
-          afterCounts: (c) => updateAuxPolicy(workers, applyControl.generation, coversWorld(benchMap), c, coordinator.regenerating),
+          // The sim resumes once the refill is done (SP7c spec §8.3).
+          afterCounts: (c) => {
+            updateAuxPolicy(workers, applyControl.generation, coversWorld(benchMap), c, coordinator.regenerating);
+            simGate?.frame(coordinator.regenerating);
+          },
           // The frame's input, walk step and aim on the bench's clock, into the row the recorder takes next (`playerMs`:
           // L10's `mainP95Ms`, SP5a spec §6.2).
           timing: {
@@ -5620,9 +5678,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     let modifyRef: ModifyMode | null = null;
     const applyControl = createApplyControl({
       // A terrain Apply regenerates the world with new springs: the reveal's session state is dropped first (SP7b spec §5.1).
+      // Every Apply pauses the sim (SP7c spec §8.3, D40).
       coordinator: {
         apply: (a) => {
           if (a.from === 'T') reveal.clear();
+          simApplying();
           coordinator.apply(a);
         },
         adopt: (generation) => coordinator.adopt(generation),
@@ -6301,7 +6361,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         simDisc!.update(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, revealSimDistance(opts.bench, settings.simDistance, rd ?? loadRd));
         applyControl.tick();
       },
-      afterCounts: (c) => updateAuxPolicy(workers, applyControl.generation, coversWorld(mapRef), c, coordinator.regenerating),
+      // The sim resumes once the refill is done (SP7c spec §8.3).
+      afterCounts: (c) => {
+        updateAuxPolicy(workers, applyControl.generation, coversWorld(mapRef), c, coordinator.regenerating);
+        simGate?.frame(coordinator.regenerating);
+      },
       onRendered: (dtMs) => {
         frames.push(dtMs);
         // The map's arrow follows the camera while it is shown (SP4c spec §1.5).

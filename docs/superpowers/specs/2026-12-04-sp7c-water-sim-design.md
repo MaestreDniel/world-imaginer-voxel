@@ -570,7 +570,7 @@ A save from before SP7c has empty trailers and no bit 7, and its world record la
 ### 8.3 A terrain Apply
 
 - When the page starts an Apply that regenerates columns (`editState` 2), it posts `simPause`. The sim stops ticking and keeps its heap.
-- When the Apply completes, the page posts `simResume` with the applied params. The sim rebuilds its generator context from them (D29), drops every pending and parked tick (the terrain changed under them) and every permanence cache and derivation, and marks every column that held ticks dirty, so the next flush rewrites it without them. DiffStore entries stay at their coordinates (D14 of SP5b; `src/sim/diffStore.ts:5-6`).
+- When the Apply completes (its refill done: the coordinator's `regenerating` false), the page posts `simResume` with the applied seed text and params. The sim rebuilds its generator context from them (D29), drops every pending and parked tick (the terrain changed under them) and every permanence cache and derivation, and marks every column that held ticks dirty, so the next flush rewrites it without them. DiffStore entries stay at their coordinates (D14 of SP5b; `src/sim/diffStore.ts:5-6`).
 - So restoring the old params later (the old genKey again) cannot bring dropped ticks back from a column the flush did not rewrite.
 - Nothing moves until the next edit, as after a load (D40).
 
@@ -1098,6 +1098,8 @@ Carried whole, not read: the edit values and `expect` words (`src/player/interac
 | biomes | 3 | 0 / 0 / 0 / 0 | 5, 5,244, 24,703, 1,221,320 | [4,573, 0], [54,603, 0] | 0.183 | 0 | 1,217, 92,945 | 6.3 s (9.9 s) | 92 s |
 
 Each job's permanence pass is within §14's +10-30 s. The permanent-only settle runs over the sub-view around the permanent proto sources within one chunk of the interior (grown by 2 chunks, clipped to the interior grown by one), exact on the interior's water (checked against the whole-region settle on the three preset regions: 0 differing classes; 1.2-2.8× faster). `farSeaCaveShare`'s 0.046 on default is seed '1' default (−16, −16), where 131,071 of 707,051 finite tagged voxels join the sea farther than their column's 3 × 3: the caves 2b lets drain.
+
+**heavy-b's projection (Task 35, §14; rulings R19-R21).** heavy-b's 21 files in one local run on Task 35's tree (`npx vitest run --project unit <files> --maxWorkers=4` under the heavy lock, 2026-12-07, the CPU not capped: 20 threads P 2.5 / E 2.2 GHz at 59 °C, AC online): 124.3 s wall (vitest 123.9 s, 601 tests), × 1.69 → about 3:30 projected, under the 5:20 line, so no file is re-placed before MP3. The last CI reading is from before Task 29b (run 47695557126 on e0c3608: heavy-b 5:36, vitest 317.9 s, cavesMetric.test.ts 292.9 s its floor); the first CI run after Task 29b confirms the projection.
 
 ### Measurements (Tasks 36-46)
 

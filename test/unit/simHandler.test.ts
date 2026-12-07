@@ -11,7 +11,8 @@
  * teleport (§7, with the page's `createSimDisc`) run the real client over the real handler in process
  * (`inProcessSimWorker`, Spec correction 11: no live-worker sim test in `check`). §8.2's settled-world reload and
  * "dry until touched" run as handler cases on the fake clock (Spec correction 11): the store holds what the read-through
- * D would build from the loaded entries, written through a handler that never resumes.
+ * D would build from the loaded entries, written through a handler that never resumes. §8.3's terrain Apply (a
+ * `simPause`, then a `simResume`) runs as handler cases on the fake clock too, over a MemoryKV.
  */
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { REVEAL_TICKS_WATER, SIM_POST_MS } from '../../src/core/constants';
@@ -29,6 +30,7 @@ import { assembleHistory, createStepIds, flushOps, todayStateTable, wholeWrite, 
 import { createDiffStore, NO_ENTRY } from '../../src/sim/diffStore';
 import { applyEdits, MAX_STEP_EDITS, readVolume } from '../../src/sim/edits';
 import { createFluidSim, type FluidSim } from '../../src/sim/fluidSim';
+import { CLASS_FINITE, createPermanence, type Permanence } from '../../src/sim/permanence';
 import { createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
 import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, FLUID_MODE, GLASS, STONE } from '../../src/world/blocks/index';
@@ -52,6 +54,11 @@ vi.mock('../../src/sim/edits', async (importOriginal) => {
 vi.mock('../../src/sim/fluidSim', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/sim/fluidSim')>();
   return { ...real, createFluidSim: vi.fn(real.createFluidSim) };
+});
+// The classifier, wrapped so an Apply's case can read the class caches of the engine a handler built.
+vi.mock('../../src/sim/permanence', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/sim/permanence')>();
+  return { ...real, createPermanence: vi.fn(real.createPermanence) };
 });
 vi.mock('../../src/world/store/store', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/world/store/store')>();
@@ -1080,10 +1087,11 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(got).toEqual([{ type: 'attached' }]);
     got.length = 0;
     at.length = 0;
-    // The engine the attach built (§4.4: it exists from `attach`).
+    // The engine the attach built (§4.4: it exists from `attach`), and its classifier.
     const sim = vi.mocked(createFluidSim).mock.results.at(-1)!.value as FluidSim;
+    const perm = vi.mocked(createPermanence).mock.results.at(-1)!.value as Permanence;
     const ticked = (): TickedMsg[] => got.filter((m): m is TickedMsg => m.type === 'ticked');
-    return { clock, handler, got, at, send, sim, ticked };
+    return { clock, handler, got, at, send, sim, perm, ticked };
   };
   /** The dry air voxel over the floor at (lx, lz) of `col` (C by default): the first above the column's highest non-air voxel, a solid one. */
   const spot = (lx: number, lz: number, col: readonly [number, number] = C): [number, number, number] => {
@@ -1243,25 +1251,24 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     restore(stone);
   });
 
-  test('simPause stops ticking with the heap kept', () => {
+  test('during `simPause` nothing ticks and `pendingCount()` is kept', () => {
     const t = fresh();
     const p = spot(8, 8);
     t.send(resume);
     place(t, p);
     t.clock.advance(100);
+    expect(t.sim.simTick).toBe(2);
     t.send({ type: 'simPause' });
+    expect(t.got.map((m) => m.type), 'simPause has no reply').toEqual(['edited']);
     expect(t.clock.pending, 'the loop\'s timer disarmed').toBe(0);
     t.clock.advance(1000);
+    expect(t.sim.simTick, 'no tick ran').toBe(2);
     expect(valueAt(store, ...p)).toBe(SOURCE);
     expect(t.ticked()).toEqual([]);
     expect(t.sim.pendingCount(), 'the heap kept').toBe(7);
-    // Resumed, the two ticks run before the pause count: the source recedes 3 ticks (150 ms) on.
-    t.send(resume);
-    t.clock.advance(149);
-    expect(valueAt(store, ...p)).toBe(SOURCE);
-    t.clock.advance(1);
-    expect(valueAt(store, ...p)).toBe(val(AIR));
-    expect(t.ticked()).toHaveLength(1);
+    // What a `simResume` after it does is the Apply's cases' (§8.3); the source is put back by hand.
+    t.handler.stop();
+    restore(p);
   });
 
   test('view answers viewed with its seq', () => {
@@ -1977,6 +1984,140 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       putBack();
       expect(uninterrupted.ticks, 'still draining at tick 400').toBeGreaterThan(0);
       expect(interrupted).toEqual(uninterrupted);
+    });
+  });
+
+  describe('a terrain Apply: `simPause`, then `simResume` (SP7c §8.3, D27, D29, D40; Spec correction 11)', () => {
+    /** Posts `load` to `t` and waits for its `loaded`, which it returns (removed from `t.got`). */
+    const load = async (t: ReturnType<typeof fresh>, worldId: string, o: Record<string, unknown> = {}): Promise<LoadedMsg> => {
+      const n = t.got.length;
+      t.send(loadMsg(++id, worldId, o));
+      await vi.waitFor(() => expect(t.got.length).toBeGreaterThan(n), { timeout: 2000 });
+      const m = t.got.splice(n, 1)[0]!;
+      expect(m.type, JSON.stringify(m)).toBe('loaded');
+      return m as LoadedMsg;
+    };
+    /** Posts a flush of `worldId` and waits for its `flushed`, which it returns (removed from `t.got`). */
+    const flush = async (t: ReturnType<typeof fresh>, worldId: string): Promise<Extract<FlushedMsg, { ok: true }>> => {
+      const fid = ++id;
+      t.send({ type: 'flush', id: fid, state: { ...stateOf(worldId), flushSeq: 0 }, history: null });
+      await vi.waitFor(() => expect(t.got.some((m) => m.type === 'flushed' && m.id === fid)).toBe(true), { timeout: 2000 });
+      const m = t.got.splice(t.got.findIndex((x) => x.type === 'flushed' && x.id === fid), 1)[0] as FlushedMsg;
+      if (!m.ok) throw new Error(`the flush failed: ${JSON.stringify(m)}`);
+      return m;
+    };
+    /** `worldId`'s stored records, decoded, by colKey. */
+    const stored = (kv: MemoryKV, worldId: string) => new Map((kv.dump('diffs') as Array<[readonly [string, number], Uint8Array]>)
+      .filter(([k]) => k[0] === worldId).map(([k, b]) => [k[1], decodeColumnDiff(b, todayStateTable().length)] as const));
+    const ascending = (...keys: number[]): number[] => keys.sort((a, b) => a - b);
+    const ENTRY = diffOf([[4, 10, val(STONE)]]);
+    /**
+     * Two columns 10 east of C, outside the region (no proto), so their loaded ticks stay parked: F with an entry and 3
+     * ticks, G with 2 ticks and no entry.
+     */
+    const F = (): [number, number] => [C[0] + 10, C[1]];
+    const G = (): [number, number] => [C[0] + 10, C[1] + 1];
+    const F_TICKS: FluidTick[] = [{ packedPos: 100, dueOffset: 3 }, { packedPos: 200, dueOffset: 7 }, { packedPos: 300, dueOffset: 1 }];
+    const G_TICKS: FluidTick[] = [{ packedPos: 50, dueOffset: 2 }, { packedPos: 60, dueOffset: 4 }];
+    const seedFG = (kv: KV, worldId: string): Promise<void> => seedTicks(kv, worldId, [[...F(), ENTRY, F_TICKS, GEN], [...G(), diffOf([]), G_TICKS, GEN]]);
+    /**
+     * The Apply's start: a world loaded with F's and G's 5 parked ticks and resumed, a water source placed in C (its 7
+     * ticks pending) and 2 ticks run, a flush (C written with its ticks; F and G, loaded, not dirty), then `simPause`.
+     */
+    const pausedWorld = async (worldId: string) => {
+      const kv = createMemoryKV();
+      await seedFG(kv, worldId);
+      const t = fresh(kv);
+      t.send(resume);
+      await load(t, worldId, { flushSeq: 0 });
+      const p = spot(8, 8);
+      place(t, p);
+      t.clock.advance(100);
+      expect((await flush(t, worldId)).columns).toBe(1);
+      expect(stored(kv, worldId).get(colKey(...C))!.ticks).toHaveLength(7);
+      t.send({ type: 'simPause' });
+      expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([7, 5]);
+      t.got.length = 0;
+      return { kv, t, p };
+    };
+
+    test('a `simResume` after it drops every pending and parked tick and the class caches, and the next flush writes the columns that held ticks with empty trailers while their entries stay', async () => {
+      const { kv, t, p } = await pausedWorld('wa1');
+      // A class cached in C (p's generated voxel is dry: rule 2's finite).
+      expect(t.perm.classOf(...p)).toBe(CLASS_FINITE);
+      expect(t.perm.stats.columns).toBeGreaterThan(0);
+      t.send(resume);
+      expect(t.got, 'simResume has no reply').toEqual([]);
+      expect([t.sim.pendingCount(), t.sim.parkedCount(), [...t.sim.columnsWithTicks()]]).toEqual([0, 0, []]);
+      expect(t.perm.stats.columns, 'the class caches dropped').toBe(0);
+      expect(valueAt(store, ...p), 'the water stays where it is').toBe(SOURCE);
+      // C, F and G were marked: C and F written with their entries and no tick, G (ticks only) deleted.
+      expect((await flush(t, 'wa1')).columns).toBe(3);
+      const s = stored(kv, 'wa1');
+      expect([...s.keys()].sort((a, b) => a - b)).toEqual(ascending(colKey(...C), colKey(...F())));
+      expect([entriesOf(s.get(colKey(...C))!.diff), s.get(colKey(...C))!.ticks]).toEqual([[[sectionOf(p[1]), idxOf(...p), SOURCE]], []]);
+      expect([entriesOf(s.get(colKey(...F()))!.diff), s.get(colKey(...F()))!.ticks]).toEqual([entriesOf(ENTRY), []]);
+      t.handler.stop();
+      restore(p);
+    });
+
+    test('restoring the old params with another pause and resume brings no tick back', async () => {
+      const { kv, t, p } = await pausedWorld('wa2');
+      // Applied to seed 43's world, then back to seed 42's (the old genKey's): a pause and a resume each.
+      t.send({ ...resume, seedText: '43' });
+      expect((await flush(t, 'wa2')).columns).toBe(3);
+      t.send({ type: 'simPause' });
+      t.send(resume);
+      expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([0, 0]);
+      expect((await flush(t, 'wa2')).columns, 'nothing left to rewrite').toBe(0);
+      t.handler.stop();
+      // Reopened under the old genKey (GEN, as every record's header): no stored column carries a tick to load.
+      for (const [key, d] of stored(kv, 'wa2')) expect(d.ticks, `column ${key}`).toEqual([]);
+      const t2 = fresh(kv);
+      t2.send(resume);
+      const l = await load(t2, 'wa2');
+      expect([...l.entryCols]).toEqual(ascending(colKey(...C), colKey(...F())));
+      expect([t2.sim.pendingCount(), t2.sim.parkedCount(), [...t2.sim.columnsWithTicks()]]).toEqual([0, 0, []]);
+      t2.handler.stop();
+      restore(p);
+    });
+
+    test('nothing ticks after the resume until an edit (no timer scheduled; no `ticked` over 2 s)', async () => {
+      const { t, p } = await pausedWorld('wa3');
+      const tick0 = t.sim.simTick;
+      t.send(resume);
+      expect(t.clock.pending, 'no timer scheduled').toBe(0);
+      t.clock.advance(2000);
+      expect([t.sim.simTick, t.ticked().length]).toEqual([tick0, 0]);
+      expect(valueAt(store, ...p)).toBe(SOURCE);
+      // An edit wakes it: a stone set over the source schedules it, and the source (permanent, underived) recedes at its
+      // tick, a water step on (§3.3).
+      const above: [number, number, number] = [p[0], p[1] + 1, p[2]];
+      expect(valueAt(store, ...above), 'dry air over the source').toBe(val(AIR));
+      t.send(edits(set(...above, val(STONE), val(AIR))));
+      expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
+      t.clock.advance(REVEAL_TICKS_WATER * 50);
+      expect(valueAt(store, ...p)).toBe(val(AIR));
+      expect(t.ticked().length).toBeGreaterThan(0);
+      t.handler.stop();
+      restore(above);
+    });
+
+    test('the first `simResume` after a load keeps the loaded ticks', async () => {
+      const kv = createMemoryKV();
+      await seedFG(kv, 'wa4');
+      const t = fresh(kv);
+      await load(t, 'wa4');
+      expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([0, 5]);
+      t.send(resume);
+      expect([t.sim.parkedCount(), t.sim.ticksOf(...F()), t.sim.ticksOf(...G())]).toEqual([5, F_TICKS, G_TICKS]);
+      // A later `simResume` with no `simPause` before it rebuilds the context and drops nothing: no tick, no class.
+      expect(t.perm.classOf(...spot(8, 8))).toBe(CLASS_FINITE);
+      const classes = t.perm.stats.columns;
+      t.send(resume);
+      expect([t.sim.parkedCount(), t.perm.stats.columns]).toEqual([5, classes]);
+      expect(t.got, 'simResume has no reply').toEqual([]);
+      t.handler.stop();
     });
   });
 

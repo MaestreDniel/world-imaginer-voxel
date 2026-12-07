@@ -841,6 +841,47 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     sim.tick();
     expect(gone).toEqual([[1, 0], [1, 0]]);
   });
+
+  test('`dropAllTicks` returns the colKeys that held pending or parked ticks, ascending, and leaves the heap empty', () => {
+    // A terrain Apply (SP7c §8.3, D27, D40). The plane's columns −3 … 2; dry voxels, whose pops change nothing.
+    const w = widePlane();
+    const sim = simOf(w);
+    // C = (0, 0) derived at a dry voxel's first pop and kept at the next (the derivation cache).
+    const pop = (): number => {
+      const before = sim.derivations;
+      sim.schedule(5, 1, 5, 1);
+      sim.tick();
+      return sim.derivations - before;
+    };
+    expect(pop()).toBe(1);
+    expect(pop()).toBe(0);
+    // Pending in (1, 0) and (−2, 1); parked inside the disc in (0, −1), whose 3 × 3 holds the unpublished (−1, −2), and
+    // outside it in (40, 0).
+    sim.schedule(16 + 3, 1, 3, 9);
+    sim.schedule(-32 + 3, 1, 16 + 3, 9);
+    w.unpublish(-1, -2);
+    sim.schedule(3, 1, -16 + 3, 1);
+    expect(sim.tick().parked).toBe(1);
+    sim.setDisc(0, 0, 2);
+    sim.schedule(16 * 40 + 1, 1, 1, 4);
+    expect([sim.pendingCount(), sim.parkedCount(), Array.from(sim.parkedColumns())]).toEqual([2, 2, [colKey(0, -1), colKey(40, 0)].sort((a, b) => a - b)]);
+    const want = [colKey(1, 0), colKey(-2, 1), colKey(0, -1), colKey(40, 0)].sort((a, b) => a - b);
+    expect(Array.from(sim.columnsWithTicks())).toEqual(want);
+    const dropped = sim.dropAllTicks();
+    expect(dropped).toBeInstanceOf(Float64Array);
+    expect(Array.from(dropped)).toEqual(want);
+    // No parked column left inside the disc either: nothing to wake for.
+    expect([sim.pendingCount(), sim.parkedCount(), Array.from(sim.parkedColumns()), Array.from(sim.columnsWithTicks()), sim.nextDue()]).toEqual([0, 0, [], [], -1]);
+    expect([sim.ticksOf(1, 0), sim.ticksOf(0, -1)]).toEqual([[], []]);
+    expect(Array.from(sim.dropAllTicks()), 'nothing left to drop').toEqual([]);
+    // The dedup map went with the heap: the voxel pending at 9 before is pushed again, at its new delay.
+    sim.schedule(16 + 3, 1, 3, 20);
+    expect([sim.pendingCount(), sim.nextDue()]).toEqual([1, sim.simTick + 20]);
+    // The derivation cache went too: C, unchanged, is derived again at its next pop (its drain 5 × 5 Published again).
+    w.publish(-1, -2);
+    expect(pop()).toBe(1);
+    expect(pop()).toBe(0);
+  });
 });
 
 describe('the simulation distance (SP7c §5.2, §7, D9)', () => {

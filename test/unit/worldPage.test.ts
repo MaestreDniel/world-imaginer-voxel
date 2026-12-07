@@ -107,7 +107,7 @@ import { parseWorldQuery } from '../../src/ui/world/query';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import { AUTOSAVE_MS, snapshotState } from '../../src/ui/world/autosave';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
-import { createSimDisc, createSimFigures, simHoldSet, startSim } from '../../src/ui/world/worldPage';
+import { createSimApplyGate, createSimDisc, createSimFigures, simHoldSet, startSim } from '../../src/ui/world/worldPage';
 import { routeSimDirty } from '../../src/ui/world/editPath';
 import { installDom, type FakeElement } from './fixtures/domShim';
 import { densityTree } from './fixtures/editedTrees';
@@ -7864,6 +7864,97 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(start).toBeGreaterThan(0);
     expect(start).toBeLessThan(src.indexOf('    const savedLoad = simClient === null ? null'));
     expect(src).not.toContain('simClient?.attach(');
+  });
+
+  /** A gate over a sim logging its posts, and the session's state the test changes; `posts()` the log since the last call. */
+  function gateRig() {
+    const log: string[] = [];
+    let state: { seedText: string; params: unknown } = { seedText: 'lake-rim', params: { terrain: { amplitude: 3 } } };
+    const resumed: Array<[string, unknown]> = [];
+    const sim = {
+      simPause: vi.fn(() => { log.push('simPause'); }),
+      simResume: vi.fn((seedText: string, params: unknown) => {
+        log.push(`simResume ${seedText}`);
+        resumed.push([seedText, params]);
+      }),
+    };
+    const reads = { n: 0 };
+    const gate = createSimApplyGate({ sim, params: () => { reads.n++; return state; } });
+    let read = 0;
+    const posts = (): string[] => {
+      const out = log.slice(read);
+      read = log.length;
+      return out;
+    };
+    return { gate, sim, resumed, reads, posts, set: (s: { seedText: string; params: unknown }) => { state = s; } };
+  }
+
+  test('`createSimApplyGate`: `applying()` posts `simPause` once; frames with `regenerating` true post nothing; the first false frame posts `simResume` with the session\'s `seedText` and `params` (read then), once', () => {
+    const r = gateRig();
+    r.gate.applying();
+    expect(r.posts()).toEqual(['simPause']);
+    // The apply's own frame and the refill's: nothing, and the params not read yet.
+    for (let i = 0; i < 5; i++) r.gate.frame(true);
+    expect([r.posts(), r.reads.n]).toEqual([[], 0]);
+    // The session changes meanwhile: the resume reads it when it posts.
+    const applied = { seedText: 'lake-rim-2', params: { terrain: { amplitude: 4 } } };
+    r.set(applied);
+    r.gate.frame(false);
+    expect(r.posts()).toEqual(['simResume lake-rim-2']);
+    expect(r.resumed).toEqual([['lake-rim-2', applied.params]]);
+    expect(r.resumed[0]![1]).toBe(applied.params);
+    expect(r.reads.n).toBe(1);
+    // Once: later frames, false or true, post nothing.
+    for (const regenerating of [false, true, false]) r.gate.frame(regenerating);
+    expect([r.posts(), r.sim.simPause.mock.calls.length, r.sim.simResume.mock.calls.length]).toEqual([[], 1, 1]);
+    // An apply whose own frame reads the refill done already resumes at the next frame.
+    r.gate.applying();
+    r.gate.frame(false);
+    expect(r.posts()).toEqual(['simPause']);
+    r.gate.frame(false);
+    expect(r.posts()).toEqual(['simResume lake-rim-2']);
+  });
+
+  test('`createSimApplyGate`: two applies before the refill: one pause, one resume', () => {
+    const r = gateRig();
+    r.gate.applying();
+    r.gate.frame(true);
+    r.gate.frame(true);
+    r.gate.applying();
+    r.gate.frame(true);
+    r.gate.frame(false);
+    r.gate.frame(false);
+    expect(r.posts()).toEqual(['simPause', 'simResume lake-rim']);
+    // A second apply whose own frame reads false: the refill it starts is waited for too (its frame first).
+    r.gate.applying();
+    r.gate.frame(true);
+    r.gate.applying();
+    r.gate.frame(false);
+    expect(r.posts()).toEqual(['simPause']);
+    r.gate.frame(false);
+    expect(r.posts()).toEqual(['simResume lake-rim']);
+  });
+
+  test('`createSimApplyGate`: no apply: frames post nothing', () => {
+    const r = gateRig();
+    for (const regenerating of [false, true, true, false, false]) r.gate.frame(regenerating);
+    expect([r.posts(), r.reads.n]).toEqual([[], 0]);
+  });
+
+  test('both routes gate the sim on their apply control: the apply hook pauses before `coordinator.apply`, each frame step\'s counts resume (SP7c spec §8.3, D40)', () => {
+    const src = SRC();
+    // One gate, over the sim client, resuming with the draft the last Apply applied.
+    expect(src).toContain('const simGate = simClient === null ? null : createSimApplyGate({ sim: simClient, params: () => simApplied });');
+    const applying = src.slice(src.indexOf('const simApplying = (): void => {'), src.indexOf('};', src.indexOf('const simApplying = (): void => {')));
+    expect(applying).toContain('simApplied = session.state;');
+    expect(applying.indexOf('simApplied = session.state;')).toBeLessThan(applying.indexOf('simGate?.applying();'));
+    // The streaming route's hook (after the reveal's clear) and the bench's, each before `coordinator.apply(a)`.
+    expect(src).toContain('apply: (a) => {\n          if (a.from === \'T\') reveal.clear();\n          simApplying();\n          coordinator.apply(a);\n        },');
+    expect(src).toContain('coordinator: {\n            apply: (a) => {\n              simApplying();\n              coordinator.apply(a);\n            },\n            adopt: (generation) => coordinator.adopt(generation),\n          },');
+    expect(src.match(/simApplying\(\);/g)).toHaveLength(2);
+    // Both frame steps' counts, after the aux policy.
+    expect(src.match(/updateAuxPolicy\(workers, applyControl\.generation, coversWorld\((benchMap|mapRef)\), c, coordinator\.regenerating\);\n\s+simGate\?\.frame\(coordinator\.regenerating\);/g)).toHaveLength(2);
+    expect(src).not.toContain('afterCounts: (c) => updateAuxPolicy(');
   });
 
   test('each frame step updates the disc at the camera column and the sim distance in effect, then ticks the apply control; the sim\'s failure releases the disc after `simUnpinAll`', () => {

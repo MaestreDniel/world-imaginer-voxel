@@ -66,17 +66,22 @@
  *   (`clock`, default the real timers), each tick taking the store's headroom (`reserve`).
  * - **`simResume {seedText, params}`** (no reply): the params checked as a pool's `configure` (`checkParams` over the
  *   schema, then the trees); refused, a BAD_PARAMS `error` (`jobId` null), which latches. Else the generator context is
- *   built and its column sampler set, every class cache dropped (`dropAll`), and the loop may run (`wake`). The loop
- *   never arms a timer before the first `simResume`, while paused, after a latch or after `stop()`, so a handler that
- *   never receives one (every user before the page posts it) runs no timer. **`simPause`** (no reply): the loop stopped,
- *   the heap kept. **`view`** (§5.1, §7, D9): between ticks, the engine's disc set (`setDisc`: every pending entry
- *   outside the new disc parks at once with its remaining delay, and every entry popped outside it parks, so no tick
- *   writes outside the disc's 3 × 3, the page's `simHoldSet`), the loop woken (parked ticks may now lie inside it),
- *   then `viewed {seq}` at once, after any pending `ticked` (D23): the page releases the holds the new disc no longer
- *   needs only on it. The sim worker never sees a Publish, and the loop has no wake rule of its own for one: while a
- *   parked column lies inside the disc the engine's `nextDue` keeps it ticking, so that column resumes within one tick
- *   of being Published (§4.4); with neither the heap nor a parked column inside the disc holding work it sleeps.
- *   NOT_ATTACHED before the attach.
+ *   built from them and its column sampler set (D29), and the loop may run (`wake`). The first one also drops every
+ *   class cache (`dropAll`) and keeps the ticks a load gave the engine. One after a **`simPause`** (no reply: the loop
+ *   stopped, the heap kept) is a terrain Apply's (§8.3, D27, D40): every pending and parked tick and the derivation
+ *   cache dropped (`dropAllTicks`), every class cache dropped (`dropAll`; the drain maps keep nothing across ticks), and
+ *   every column that held ticks marked dirty, so the next flush rewrites it without them (its entries stay; a column
+ *   left with neither is deleted) and restoring the old params cannot bring them back; nothing moves until an edit. One
+ *   with no `simPause` since the last rebuilds the context and drops nothing. The loop never arms a timer before the
+ *   first `simResume`, while paused, after a latch or after `stop()`, so a handler that never receives one (every user
+ *   before the page posts it) runs no timer. **`view`** (§5.1, §7, D9): between ticks, the engine's disc set
+ *   (`setDisc`: every pending entry outside the new disc parks at once with its remaining delay, and every entry popped
+ *   outside it parks, so no tick writes outside the disc's 3 × 3, the page's `simHoldSet`), the loop woken (parked ticks
+ *   may now lie inside it), then `viewed {seq}` at once, after any pending `ticked` (D23): the page releases the holds
+ *   the new disc no longer needs only on it. The sim worker never sees a Publish, and the loop has no wake rule of its
+ *   own for one: while a parked column lies inside the disc the engine's `nextDue` keeps it ticking, so that column
+ *   resumes within one tick of being Published (§4.4); with neither the heap nor a parked column inside the disc holding
+ *   work it sleeps. NOT_ATTACHED before the attach.
  * - **Scheduling** (§6.1, D12; `applyEdits`' hooks): an accepted batch's `written(x, y, z)`, once per edit whose value
  *   changed and never for a `still` one (paste, cut, move), invalidates the engine's kept derivations the voxel reaches
  *   (`invalidate`) and schedules the voxel and its 6 neighbours `REVEAL_TICKS_WATER` ticks on, straight into the engine
@@ -195,7 +200,7 @@ interface SimEngine {
   readonly access: StoreSimAccess;
   readonly sim: FluidSim;
   readonly loop: SimLoop;
-  /** Drops every class cache (`Permanence.dropAll`): a `simResume`'s new generator context. */
+  /** Drops every class cache (`Permanence.dropAll`): the first `simResume`'s generator context, or an Apply's. */
   readonly dropClasses: () => void;
   /** Voxel (x, y, z) is classified permanent now (`applyEdits`' `permanentSource`, §3.2). */
   readonly permanentSource: (x: number, y: number, z: number) => boolean;
@@ -587,15 +592,25 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
 
   /**
    * A `simResume` arriving (no reply): the params checked as a pool's `configure` (BAD_PARAMS, latching), the generator
-   * context built, its sampler set, the class caches dropped and the loop woken.
+   * context built and its sampler set; the first also drops the class caches, one after a `simPause` (a terrain Apply,
+   * §8.3) every tick, derivation and class cache, marking the columns that held ticks dirty; then the loop is woken.
    */
   const onSimResume = (m: SimResumeMsg, post: (r: SimReply) => void): void => {
     if (failed !== null) return;
     const r = checkParams(SCHEMA, m.params);
     const issues = r.ok ? validateParamTrees(r.value) : r.issues;
     if (!r.ok || issues.length > 0) return send(err(null, 'BAD_PARAMS', issues.slice(0, 5).map((i) => `${i.path}: ${i.code}`).join('; ')), post);
+    const first = sampler === null;
+    // A `simPause` came after an accepted `simResume`: the page's Apply regenerated the terrain under every tick (D40).
+    const applied = !first && !resumed;
     sampler = createSimSampler(createGenContext(seedFromInput(m.seedText), r.value));
-    engine?.dropClasses();
+    if (engine !== null && (first || applied)) {
+      if (applied) {
+        const cols = engine.sim.dropAllTicks();
+        if (cols.length > 0) diffs.markDirty(cols);
+      }
+      engine.dropClasses();
+    }
     resumed = true;
     wake();
   };

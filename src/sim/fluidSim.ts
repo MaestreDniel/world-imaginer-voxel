@@ -148,6 +148,9 @@
  *   columns whose pending offsets fall with each tick. `loadTicks(cx, cz, ticks)` (a load, §8.1) parks a saved column's
  *   ticks with their `dueOffset`, so they re-enter the heap at `simTick` + `dueOffset` once the column may tick, in
  *   index order (a deferred tick, offset 1, before the rest), marking nothing: the loaded set is the saved one.
+ * - **A terrain Apply** (§8.3, D27, D40): `dropAllTicks()` empties the heap, its dedup map, every parked list and the
+ *   derivation cache (the stepper's `dropAll`: the kept derivations and the proto-source lists, read from protos the
+ *   Apply regenerates), and returns the colKeys that held ticks, so the handler's next flush rewrites them without.
  * - **The loop** (§4.4, `createSimLoop`): on an injected `SimClock` (`sim/` reads no clock), a tick every 50 ms while
  *   `nextDue()` ≠ −1, drift-corrected; a wake that fell behind runs at most `SIM_CATCHUP_TICKS` ticks and drops the
  *   backlog (sim time slows, no burst); `effectiveTps` the ticks of the last 2,000 ms ÷ 2. A throw out of a tick stops it
@@ -336,6 +339,8 @@ export interface Stepper {
    * window holds it).
    */
   dropColumn(cx: number, cz: number): void;
+  /** Forgets every column's cached proto-source list and kept derivation (a terrain Apply, §8.3). */
+  dropAll(): void;
   /**
    * The derivation cache's invalidation (§3.3): every column whose box lies within 16 blocks horizontally (the cap
    * plus the search; per axis) of (x, z) is re-derived at its next pop after this tick. Nothing without the cache.
@@ -496,6 +501,12 @@ class Step implements Stepper {
         if (key === this.derivedKey) this.derivedKey = NaN;
       }
     }
+  }
+
+  dropAll(): void {
+    this.sources.clear();
+    this.cache?.clear();
+    this.derivedKey = NaN;
   }
 
   invalidate(x: number, y: number, z: number): void {
@@ -948,6 +959,12 @@ export interface FluidSim {
    * 98,304) is ignored. The loaded set is the saved one, so no column is marked for `markDirty`.
    */
   loadTicks(cx: number, cz: number, ticks: readonly FluidTick[]): void;
+  /**
+   * A terrain Apply (§8.3, D27, D40): every pending and parked tick dropped (the heap, its dedup map, every parked list)
+   * and the derivation cache emptied (the stepper's `dropAll`); returns the colKeys that held ticks, ascending
+   * (`columnsWithTicks` before the drop), for the caller to mark dirty. Marks nothing for `markDirty` itself.
+   */
+  dropAllTicks(): Float64Array;
 }
 
 /** A tick write: its tick, the voxel, its value just before the write and the value written (F1's and DT1's log). */
@@ -1413,6 +1430,20 @@ class Engine implements FluidSim {
       const had = m.get(idx);
       if (had === undefined || t.dueOffset < had) m.set(idx, t.dueOffset);
     }
+  }
+
+  dropAllTicks(): Float64Array {
+    const keys = this.columnsWithTicks();
+    this.size = 0;
+    this.pos.clear();
+    this.heapVer++;
+    this.parked.clear();
+    this.inside.clear();
+    this.checked.clear();
+    this.gone.clear();
+    this.before.clear();
+    this.stepper.dropAll();
+    return keys;
   }
 
   schedule(x: number, y: number, z: number, delay: number = WATER_TICKS): void {

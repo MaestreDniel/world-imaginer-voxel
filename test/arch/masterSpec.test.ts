@@ -5220,6 +5220,27 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(`- **Rules:** ${bullets.map((b) => b.slice(2)).join(' ')}`).toBe(item7.replace('; "a new source', '; a new source').replace('§3.14)";', '§3.14);'));
   });
 
+  test('§4.11\'s limits as built (SP7c spec §16 item 7)', () => {
+    const s411 = text.slice(text.indexOf('### 4.11 '), text.indexOf('### 4.12 ')).split('\n');
+    const from = s411.indexOf('**Limits:**');
+    expect(from, 'no **Limits:** in §4.11').toBeGreaterThan(0);
+    const bullets = s411.slice(from + 1, s411.indexOf('', from + 1));
+    // Item 7's "Limits" text: the replacement of the update cap, then the limits as built, a bullet per clause, after
+    // the simulation distance's (SP7b's pin) and with "changes coalesce per tick" kept after the disc's.
+    const item7 = spec.split('\n').find((l) => l.trimStart().startsWith('- **Limits:** '))?.trim() ?? '';
+    const m = /^- \*\*Limits:\*\* "at most 8k updates per tick \(about 4 ms\)" → "(.+?)"; (.+)\.$/.exec(item7);
+    expect(m, 'item 7\'s Limits text').not.toBeNull();
+    const [cap, ...rest] = [m![1]!, ...m![2]!.split('; ')];
+    expect(rest).toEqual(['parking and resuming by the disc', '`ticked` at ≤ 10 Hz', 'whole-column sim remeshes ≤ 10 Hz per column (hence per section)', 'the trailer\'s `dueOffset` as remaining ticks', 'ticks dropped under another genKey and after an Apply']);
+    expect(bullets.slice(1)).toEqual([
+      `- ${cap};`, `- ${rest[0]};`, '- changes coalesce per tick into dirty sections plus relight;', ...rest.slice(1, -1).map((c) => `- ${c};`), `- ${rest.at(-1)}.`,
+    ]);
+    expect(bullets[0]).toMatch(/^- simulation distance: /);
+    for (const old of ['at most 8k updates per tick (about 4 ms)', 'ticks for columns outside sim distance are kept in the DiffStore trailer', 'sim-driven remeshes are throttled to ≤ 10 Hz per section']) {
+      expect(s411.join('\n'), `the pre-SP7c limit: ${old}`).not.toContain(old);
+    }
+  });
+
   test('§2.2\'s bit 7 is the finite flag (SP7c spec §16 item 8)', () => {
     const lines = text.split('\n');
     expect(lines).toContain('| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; ignored by every reader but the sim |');
