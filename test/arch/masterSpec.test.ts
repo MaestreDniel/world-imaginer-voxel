@@ -5290,6 +5290,14 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(spec).toContain('11. **§4.8** (M:1175): "SP7c checks that a tick\'s 3 × 3 stays Published at the RD ring" → "the page holds the sim disc\'s 3 × 3 (`simHolds`, SP7c)".');
   });
 
+  test('§2.7\'s trailer ticks are written from SP7c (SP7c spec §16 item 12)', () => {
+    const at = text.indexOf('### 2.7 Edits, saves, export, presets, session');
+    const s27 = text.slice(at, text.indexOf('## 3. Generation', at)).split('\n');
+    expect(s27).toContain('- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`; the ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey and after a terrain Apply).');
+    // The item's words; the master adds the Apply's drop (D27, §8.3), as the plan's Task 33 words the line.
+    expect(spec).toContain('12. **§2.7** (M:506-513): "the trailer\'s ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey)".');
+  });
+
   test('F1-F3 parked at \'SP7e\' (SP7c spec §15.1, approval III)', () => {
     expect(STARTED_SPS).toContain('SP7c');
     for (const id of ['F1', 'F2', 'F3'] as const) {

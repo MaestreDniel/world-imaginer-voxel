@@ -14,7 +14,7 @@
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { SIM_POST_MS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
-import { hex64, type Hash64 } from '../../src/core/hash';
+import { createFnv64, hex64, type Hash64 } from '../../src/core/hash';
 import { resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { createSimClient } from '../../src/engine/simClient';
@@ -100,6 +100,11 @@ const storedHistory = (kv: MemoryKV, worldId: string): HistoryRecord | null => a
 /** Writes `cols` (encoded under `genKey`) and the world's state through the sim's own flush batch. */
 async function seed(kv: KV, worldId: string, cols: ReadonlyArray<readonly [cx: number, cz: number, d: ColumnDiff]>, genKey: Hash64 = GEN): Promise<void> {
   const w = await kv.write(flushOps(worldId, cols.map(([cx, cz, d]) => ({ key: colKey(cx, cz), bytes: encodeColumnDiff(d, genKey) })), stateOf(worldId), null, null));
+  expect(w.status).toBe('complete');
+}
+/** Writes each column's record with its trailer's ticks under its own genKey (SP7c §8.1), as a flush would. */
+async function seedTicks(kv: KV, worldId: string, cols: ReadonlyArray<readonly [cx: number, cz: number, d: ColumnDiff, ticks: readonly FluidTick[], genKey: Hash64]>): Promise<void> {
+  const w = await kv.write(flushOps(worldId, cols.map(([cx, cz, d, ticks, genKey]) => ({ key: colKey(cx, cz), bytes: encodeColumnDiff(d, genKey, ticks) })), stateOf(worldId), null, null));
   expect(w.status).toBe('complete');
 }
 /** A column's bytes that `decodeColumnDiff` refuses (version 9). */
@@ -1725,6 +1730,253 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       putBackAll(saved);
     });
   });
+
+  describe('saved ticks at load (SP7c §8.1, §10, D27; Spec correction 11)', () => {
+    /** The column-local voxel index, the trailer's `packedPos`. */
+    const packed = (x: number, y: number, z: number): number => ((y + 64) << 8) | ((z & 15) << 4) | (x & 15);
+    const view = (seq: number) => ({ type: 'view', seq, cx: C[0], cz: C[1], simDistance: 2 });
+    /** Posts `load` to `t` and waits for its `loaded`, which it returns (removed from `t.got`). */
+    const load = async (t: ReturnType<typeof fresh>, worldId: string, o: Record<string, unknown> = {}): Promise<LoadedMsg> => {
+      const n = t.got.length;
+      t.send(loadMsg(++id, worldId, o));
+      await vi.waitFor(() => expect(t.got.length).toBeGreaterThan(n), { timeout: 2000 });
+      const m = t.got.splice(n, 1)[0]!;
+      expect(m.type, JSON.stringify(m)).toBe('loaded');
+      return m as LoadedMsg;
+    };
+    /** Posts a flush of `worldId` and waits for its `flushed`, which it returns (removed from `t.got`). */
+    const flush = async (t: ReturnType<typeof fresh>, worldId: string): Promise<Extract<FlushedMsg, { ok: true }>> => {
+      const fid = ++id;
+      t.send({ type: 'flush', id: fid, state: { ...stateOf(worldId), flushSeq: 0 }, history: null });
+      await vi.waitFor(() => expect(t.got.some((m) => m.type === 'flushed' && m.id === fid)).toBe(true), { timeout: 2000 });
+      const at = t.got.findIndex((m) => m.type === 'flushed' && m.id === fid);
+      const m = t.got.splice(at, 1)[0] as FlushedMsg;
+      if (!m.ok) throw new Error(`the flush failed: ${JSON.stringify(m)}`);
+      return m;
+    };
+    /** Column (cx, cz)'s stored record of `worldId`, decoded. */
+    const storedCol = (kv: MemoryKV, worldId: string, cx: number, cz: number) => {
+      const b = (kv.dump('diffs') as Array<[readonly [string, number], Uint8Array]>).find(([k]) => k[0] === worldId && k[1] === colKey(cx, cz));
+      expect(b, `(${cx}, ${cz}) stored`).toBeDefined();
+      return decodeColumnDiff(b![1], todayStateTable().length);
+    };
+    const NONE = diffOf([]);
+    const ENTRY = diffOf([[4, 10, val(STONE)]]);
+    /** 12 dry voxels of C over its floor, their saved offsets (an offset 0 is an entry parked at its pop). */
+    const TWELVE = [[2, 2], [2, 6], [2, 10], [2, 13], [6, 2], [6, 6], [6, 10], [6, 13], [10, 2], [10, 6], [10, 10], [10, 13]] as const;
+    const OFFSETS = [3, 0, 12, 1, 5, 1, 9, 2, 5, 7, 4, 5];
+
+    test('a column saved with 12 ticks under today\'s genKey reloads with 12 parked ticks, which resume at their offsets after `view`', async () => {
+      const ps = TWELVE.map(([lx, lz]) => spot(lx, lz));
+      const was = ps.map((p) => valueAt(store, ...p));
+      const ticks = ps.map((p, k) => ({ packedPos: packed(...p), dueOffset: OFFSETS[k]! })).sort((a, b) => a.packedPos - b.packedPos);
+      const kv = createMemoryKV();
+      await seedTicks(kv, 'wk1', [[...C, ENTRY, ticks, GEN]]);
+      const t = fresh(kv);
+      t.send(resume);
+      const l = await load(t, 'wk1');
+      expect([l.entries, [...l.entryCols]]).toEqual([1, [colKey(...C)]]);
+      expect([t.sim.pendingCount(), t.sim.parkedCount(), [...t.sim.parkedColumns()]]).toEqual([0, 12, [colKey(...C)]]);
+      expect(t.sim.ticksOf(...C)).toEqual(ticks);
+      // The view: C may tick, so its parked ticks enter the heap at simTick (0) + their offsets.
+      t.send(view(1));
+      expect(t.got.map((m) => m.type)).toEqual(['viewed']);
+      expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([12, 0]);
+      expect(t.sim.ticksOf(...C)).toEqual(ticks);
+      // Each runs at its offset (an offset 0 at the first tick): dry voxels, whose pops change and schedule nothing.
+      for (let k = 1; k <= 12; k++) {
+        t.clock.advance(50);
+        expect(t.sim.simTick).toBe(k);
+        expect(t.sim.pendingCount(), `pending after tick ${k}`).toBe(OFFSETS.filter((o) => o > k).length);
+      }
+      // The last ran at tick 12; the loop then sleeps.
+      t.clock.advance(1000);
+      expect([t.sim.simTick, t.clock.pending]).toEqual([12, 0]);
+      expect(ps.map((p) => valueAt(store, ...p))).toEqual(was);
+      t.handler.stop();
+    });
+
+    test('the same record under another genKey: the ticks are dropped and the entries stay', async () => {
+      const ticks = TWELVE.map(([lx, lz], k) => ({ packedPos: packed(...spot(lx, lz)), dueOffset: OFFSETS[k]! })).sort((a, b) => a.packedPos - b.packedPos);
+      const kv = createMemoryKV();
+      await seedTicks(kv, 'wk2', [[...C, ENTRY, ticks, GEN_OLD]]);
+      const t = fresh(kv);
+      t.send(resume);
+      const l = await load(t, 'wk2');
+      expect([l.entries, [...l.entryCols]]).toEqual([1, [colKey(...C)]]);
+      expect([t.sim.pendingCount(), t.sim.parkedCount(), [...t.sim.columnsWithTicks()]]).toEqual([0, 0, []]);
+      t.send({ type: 'diff', id: ++id, cx: C[0], cz: C[1] });
+      expect(entriesOf(t.got.at(-1) as DiffMsg)).toEqual(entriesOf(ENTRY));
+      t.handler.stop();
+    });
+
+    test('a tick-only column (no sections, 3 ticks) loads its ticks and adds nothing to the entry set', async () => {
+      const ticks = TWELVE.slice(0, 3).map(([lx, lz], k) => ({ packedPos: packed(...spot(lx, lz)), dueOffset: OFFSETS[k]! })).sort((a, b) => a.packedPos - b.packedPos);
+      const kv = createMemoryKV();
+      await seedTicks(kv, 'wk3', [[...C, NONE, ticks, GEN], [...D, ENTRY, [], GEN]]);
+      const t = fresh(kv);
+      t.send(resume);
+      const l = await load(t, 'wk3');
+      expect([l.entries, [...l.entryCols]]).toEqual([1, [colKey(...D)]]);
+      expect([t.sim.parkedCount(), [...t.sim.columnsWithTicks()]]).toEqual([3, [colKey(...C)]]);
+      expect(t.sim.ticksOf(...C)).toEqual(ticks);
+      t.send({ type: 'diff', id: ++id, cx: C[0], cz: C[1] });
+      expect(entriesOf(t.got.at(-1) as DiffMsg)).toEqual([]);
+      t.handler.stop();
+    });
+
+    test('a flush before the first `simResume` writes the loaded ticks of a column an edit dirtied', async () => {
+      const loaded = [spot(4, 12), spot(12, 3)].map((p, k) => ({ packedPos: packed(...p), dueOffset: [3, 9][k]! })).sort((a, b) => a.packedPos - b.packedPos);
+      const kv = createMemoryKV();
+      await seedTicks(kv, 'wk4', [[...C, NONE, loaded, GEN]]);
+      const t = fresh(kv);
+      await load(t, 'wk4', { flushSeq: 0 });
+      // An edit in C before any simResume: the voxel and its 6 neighbours are scheduled 5 ticks on (no tick runs).
+      const p = spot(8, 8);
+      place(t, p);
+      expect(t.clock.pending, 'no timer before the first simResume').toBe(0);
+      expect((await flush(t, 'wk4')).columns).toBe(1);
+      const d = storedCol(kv, 'wk4', ...C);
+      expect(entriesOf(d.diff)).toEqual([[sectionOf(p[1]), idxOf(...p), SOURCE]]);
+      const [x, y, z] = p;
+      const edited = [[x, y, z], [x - 1, y, z], [x + 1, y, z], [x, y - 1, z], [x, y + 1, z], [x, y, z - 1], [x, y, z + 1]].map(([a, b, c]) => ({ packedPos: packed(a!, b!, c!), dueOffset: 5 }));
+      expect(d.ticks).toEqual([...loaded, ...edited].sort((a, b) => a.packedPos - b.packedPos));
+      t.handler.stop();
+      restore(p);
+    });
+
+    test('a second flush a few ticks after the first rewrites a column whose pending ticks did not change, its offsets lower by the ticks run (Task 27 review)', async () => {
+      const kv = createMemoryKV();
+      const t = fresh(kv);
+      await load(t, 'wk5', { flushSeq: 0 });
+      t.send(resume);
+      const p = spot(8, 8);
+      place(t, p);
+      // Tick 1, a flush: C's 7 ticks at 4. Ticks 2 and 3 pop and push nothing in C, then a second flush: still C, at 2.
+      t.clock.advance(50);
+      expect((await flush(t, 'wk5')).columns).toBe(1);
+      expect(storedCol(kv, 'wk5', ...C).ticks.map((k) => k.dueOffset)).toEqual(new Array(7).fill(4));
+      t.clock.advance(100);
+      expect(t.sim.simTick).toBe(3);
+      expect((await flush(t, 'wk5')).columns).toBe(1);
+      expect(storedCol(kv, 'wk5', ...C).ticks.map((k) => k.dueOffset)).toEqual(new Array(7).fill(2));
+      // With no tick run since, a flush rewrites nothing.
+      expect((await flush(t, 'wk5')).columns).toBe(0);
+      t.clock.advance(1000);
+      expect(valueAt(store, ...p)).toBe(val(AIR));
+      t.handler.stop();
+    });
+
+    test('the reload case (§10): a finite pool draining, a flush at tick 200 and a fresh handler over the same store loading it run on as an uninterrupted 400-tick run: the DiffStore hash and the pending ticks\' hash equal', async () => {
+      // A 6 × 6 × 2 pocket of finite water 4 blocks under C's surface, its floor's 1-voxel hole over a dug 1 × 1 × 3
+      // shaft into a dug 4 × 4 × 3 chamber, all in solid ground (the first such place in C, scanned).
+      const solid = (x: number, y: number, z: number): boolean => {
+        const b = store.blockAt(x, y, z);
+        return b !== AIR && FLUID_MODE[b] === FLUID_MODE_BLOCK && store.fluidAt(x, y, z) === 0;
+      };
+      let found: { x0: number; z0: number; y0: number } | null = null;
+      for (let lz = 1; lz <= 9 && found === null; lz++) {
+        for (let lx = 1; lx <= 9 && found === null; lx++) {
+          const x0 = 16 * C[0] + lx;
+          const z0 = 16 * C[1] + lz;
+          let top = Infinity;
+          for (let z = z0 - 1; z <= z0 + 6; z++) for (let x = x0 - 1; x <= x0 + 6; x++) top = Math.min(top, store.heightAt('worldSurface', x, z)!);
+          const y0 = top - 7;
+          let ok = true;
+          for (let y = y0 - 8; y <= y0 + 5 && ok; y++) {
+            for (let z = z0 - 1; z <= z0 + 6 && ok; z++) for (let x = x0 - 1; x <= x0 + 6 && ok; x++) ok = solid(x, y, z);
+          }
+          if (ok) found = { x0, z0, y0 };
+        }
+      }
+      expect(found, 'a solid place for the pocket in C').not.toBeNull();
+      const { x0, z0, y0 } = found!;
+      const pool: Array<[number, number, number]> = [];
+      for (let y = y0; y <= y0 + 1; y++) for (let z = z0; z <= z0 + 5; z++) for (let x = x0; x <= x0 + 5; x++) pool.push([x, y, z]);
+      const dug: Array<[number, number, number]> = [...pool];
+      for (let y = y0 - 3; y <= y0 - 1; y++) dug.push([x0 + 2, y, z0 + 2]);
+      for (let y = y0 - 6; y <= y0 - 4; y++) for (let z = z0 + 1; z <= z0 + 4; z++) for (let x = x0 + 1; x <= x0 + 4; x++) dug.push([x, y, z]);
+      const saved = dug.map(([x, y, z]) => [x, y, z, valueAt(store, x, y, z)] as const);
+      const FULL = val(AIR, WATER_SOURCE | FLUID_FINITE);
+      /** A batch of exact sets: each voxel to `v`, expecting its current value. */
+      const setsTo = (ps: ReadonlyArray<readonly [number, number, number]>, v: number) => edits(...ps.map(([x, y, z]) => set(x, y, z, v, valueAt(store, x, y, z))));
+      /** Every voxel of `saved` back to its value, through a handler that never resumes. */
+      const putBack = (): void => {
+        const h = createMemorySimHandler();
+        expect(call(h, { type: 'attach', handles: store.handles(), thread: 15 }).msg).toEqual({ type: 'attached' });
+        expect((call(h, edits(...saved.map(([x, y, z, v]) => set(x, y, z, v, valueAt(store, x, y, z))))).msg as EditedMsg).refused).toBeNull();
+        for (const [x, y, z, v] of saved) expect(valueAt(store, x, y, z)).toBe(v);
+        h.drain();
+      };
+      /** A handler over `kv` with the world loaded, resumed and viewed (the page's open). */
+      const open = async (kv: MemoryKV, flushSeq: number) => {
+        const t = fresh(kv);
+        t.send(resume);
+        await load(t, 'wr', { flushSeq });
+        t.send(view(++id));
+        t.got.length = 0;
+        return t;
+      };
+      /** The pool dug and filled 8/8 finite by two exact batches, both accepted. */
+      const fill = (t: ReturnType<typeof fresh>): void => {
+        t.send(setsTo(dug, val(AIR)));
+        t.send(setsTo(pool, FULL));
+        expect(t.got.map((m) => (m as EditedMsg).refused)).toEqual([null, null]);
+        t.got.length = 0;
+      };
+      /** `ticks` ticks on the fake clock, exactly. */
+      const run = (t: ReturnType<typeof fresh>, ticks: number): void => {
+        const from = t.sim.simTick;
+        t.clock.advance(ticks * 50);
+        expect(t.sim.simTick).toBe(from + ticks);
+      };
+      /** The DiffStore's hash (every column of the 7 × 7, each its entries encoded) and the pending ticks' (every column's `ticksOf`). */
+      const hashes = (t: ReturnType<typeof fresh>) => {
+        const d = createFnv64();
+        let entries = 0;
+        for (let cz = C[1] - 3; cz <= C[1] + 3; cz++) {
+          for (let cx = C[0] - 3; cx <= C[0] + 3; cx++) {
+            const r = call(t.handler, { type: 'diff', id: ++id, cx, cz }).msg as DiffMsg;
+            entries += r.sy.length;
+            d.update(new Uint8Array(Float64Array.of(colKey(cx, cz)).buffer)).update(encodeColumnDiff({ sy: r.sy, idx: r.idx, value: r.value }, GEN));
+          }
+        }
+        const k = createFnv64();
+        let ticks = 0;
+        for (const key of t.sim.columnsWithTicks()) {
+          const ts = t.sim.ticksOf(colKeyCx(key), colKeyCz(key));
+          ticks += ts.length;
+          k.update(new Uint8Array(Float64Array.of(key, ...ts.flatMap((x) => [x.packedPos, x.dueOffset])).buffer));
+        }
+        return { entries, ticks, diffs: hex64(d.digest()), pending: hex64(k.digest()) };
+      };
+      // Interrupted: 200 ticks, a flush, the handler stopped; a fresh one over the same store and KV, 200 more.
+      const kvB = createMemoryKV();
+      const b1 = await open(kvB, 0);
+      fill(b1);
+      run(b1, 200);
+      const at200 = hashes(b1);
+      expect(at200.ticks, 'draining at tick 200').toBeGreaterThan(0);
+      await flush(b1, 'wr');
+      b1.handler.stop();
+      b1.handler.drain();
+      const b2 = await open(kvB, 1);
+      expect(hashes(b2), 'the reload holds the flushed entries and ticks').toEqual(at200);
+      run(b2, 200);
+      const interrupted = hashes(b2);
+      b2.handler.stop();
+      putBack();
+      // Uninterrupted: 400 ticks.
+      const a = await open(createMemoryKV(), 0);
+      fill(a);
+      run(a, 400);
+      const uninterrupted = hashes(a);
+      a.handler.stop();
+      putBack();
+      expect(uninterrupted.ticks, 'still draining at tick 400').toBeGreaterThan(0);
+      expect(interrupted).toEqual(uninterrupted);
+    });
+  });
 });
 
 describe('the sim handler before an attach', () => {
@@ -1864,6 +2116,29 @@ describe('`load` (SP5b spec §2.3, §3.3, D18, D19, D22)', () => {
     const decoded = diffsAt.map(([, b]) => decodeColumnDiff(b, N));
     expect(decoded.map((d) => entriesOf(d.diff))).toEqual([[[4, 10, val(STONE)], [5, 0, 0]], [[0, 0, val(DIRT, 5)]]]);
     expect(decoded.map((d) => d.genKey)).toEqual([GEN_OLD, GEN_OLD]);
+  });
+
+  test('a stateTable rewrite re-encodes each column with its kept ticks (SP7c §8.1, D27): under the world\'s genKey with them, under another without', async () => {
+    const N = todayStateTable().length;
+    const kv = createMemoryKV();
+    const s0 = diffOf([[4, 10, val(storedId(STONE))]]);
+    const s1 = diffOf([[0, 0, val(storedId(DIRT), 5)]]);
+    const t0: FluidTick[] = [{ packedPos: 5, dueOffset: 1 }, { packedPos: 70_000, dueOffset: 4 }, { packedPos: 98_303, dueOffset: 0 }];
+    const t1: FluidTick[] = [{ packedPos: 9, dueOffset: 2 }];
+    // A tick-only column under the world's genKey: re-encoded with 0 sections and its ticks.
+    const t2: FluidTick[] = [{ packedPos: 300, dueOffset: 5 }];
+    await seedTicks(kv, 'w1', [[0, 0, s0, t0, GEN], [5, -5, s1, t1, GEN_OLD], [6, -5, diffOf([]), t2, GEN]]);
+    const o = over(kv);
+    o.send(loadMsg(1, 'w1', { stateTable: permuted(), rewrite: { world: recordOf('w1'), history: null } }));
+    await o.until(1);
+    expect(loadedOf(o.got[0]!).entries).toBe(2);
+    const stored = (kv.dump('diffs') as Array<[readonly [string, number], Uint8Array]>).filter(([k]) => k[0] === 'w1');
+    expect(stored.map(([k]) => k[1])).toEqual(sortedKeys([colKey(0, 0), colKey(5, -5), colKey(6, -5)]));
+    const byKey = new Map(stored.map(([k, b]) => [k[1], b]));
+    expect(byKey.get(colKey(0, 0))).toEqual(encodeColumnDiff(diffOf([[4, 10, val(STONE)]]), GEN, t0));
+    expect(byKey.get(colKey(5, -5))).toEqual(encodeColumnDiff(diffOf([[0, 0, val(DIRT, 5)]]), GEN_OLD));
+    expect(byKey.get(colKey(6, -5))).toEqual(encodeColumnDiff(diffOf([]), GEN, t2));
+    expect(decodeColumnDiff(byKey.get(colKey(0, 0))!, N).ticks).toEqual(t0);
   });
 
   test('a permuted table with one undecodable column: after `load`, that key is gone and the others are re-encoded', async () => {

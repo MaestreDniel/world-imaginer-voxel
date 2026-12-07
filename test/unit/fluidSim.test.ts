@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { HEIGHT, MIN_Y, SIM_CATCHUP_TICKS } from '../../src/core/constants';
-import { colKey, inSimDisc } from '../../src/core/coords';
+import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { springOutlet } from '../../src/gen/fluids/reveal';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
@@ -1051,5 +1051,83 @@ describe('the trailer\'s ticks: ticksOf, trailerOver, columnsWithTicks, markDirt
     sim.tick();
     expect(calls.slice(n + 2)).toEqual([[A]]);
     expect(sim.pendingCount() + sim.parkedCount()).toBe(0);
+  });
+});
+
+describe('saved ticks at load: loadTicks (SP7c §8.1, D27)', () => {
+  /** The column-local voxel index, the trailer's `packedPos`. */
+  const idxOf = (x: number, y: number, z: number): number => ((y - MIN_Y) << 8) | ((z & 15) << 4) | (x & 15);
+
+  test('`loadTicks` then `ticksOf` round-trips `packedPos` and `dueOffset`; a loaded deferred tick (offset 1) runs before an offset-5 tick', () => {
+    // Three cells of column (0, 0), each holding `LANDING_EIGHTH` (its pop writes it once: the log), by packedPos P < Q < R.
+    const [P, Q, R] = CELLS.filter(([x, , z]) => x >= 0 && z >= 0).slice(0, 3).sort((a, b) => idxOf(...a) - idxOf(...b));
+    const w = cellsWorld([P!, Q!, R!]);
+    const log: Logged[] = [];
+    // The cap 1: of two ticks due at once, the lower packedPos runs and the other is deferred to the next tick.
+    const sim = simOf(w, { maxUpdates: 1, log });
+    const saved = [{ packedPos: idxOf(...P!), dueOffset: 5 }, { packedPos: idxOf(...Q!), dueOffset: 1 }, { packedPos: idxOf(...R!), dueOffset: 1 }];
+    // A packedPos outside the column's 98,304 voxels names no voxel: ignored.
+    sim.loadTicks(0, 0, [...saved, { packedPos: HEIGHT * 256, dueOffset: 2 }]);
+    expect(sim.ticksOf(0, 0)).toEqual(saved);
+    expect([sim.pendingCount(), sim.parkedCount(), Array.from(sim.parkedColumns())]).toEqual([0, 3, [colKey(0, 0)]]);
+    // Parked until the column may tick: outside the disc they keep their offsets however many ticks run.
+    sim.setDisc(40, 0, 2);
+    for (let t = 0; t < 3; t++) expect(sim.tick().updates).toBe(0);
+    expect(sim.ticksOf(0, 0)).toEqual(saved);
+    // In the disc they re-enter the heap at simTick + their offset: Q and R due at the next tick, P four ticks later.
+    sim.setDisc(0, 0, 2);
+    expect([sim.pendingCount(), sim.parkedCount()]).toEqual([3, 0]);
+    expect(sim.ticksOf(0, 0)).toEqual(saved);
+    const t0 = sim.simTick;
+    const r1 = sim.tick();
+    expect([r1.updates, r1.deferred]).toEqual([1, 1]);
+    // R, deferred, reads 1 again, so a second save and reload would keep its place before P (Q's write scheduled
+    // itself, 5, and its rock neighbours, whose pops write nothing).
+    const mine = new Set(saved.map((t) => t.packedPos));
+    expect(sim.ticksOf(0, 0).filter((t) => mine.has(t.packedPos))).toEqual([
+      { packedPos: idxOf(...P!), dueOffset: 4 }, { packedPos: idxOf(...Q!), dueOffset: 5 }, { packedPos: idxOf(...R!), dueOffset: 1 },
+    ]);
+    runToRest(sim, 20);
+    expect(log.map((e) => [e.tick - t0, idxOf(e.x, e.y, e.z)])).toEqual([[1, idxOf(...Q!)], [2, idxOf(...R!)], [5, idxOf(...P!)]]);
+  });
+
+  test('an engine reloaded from its ticks mid-drain runs on as the uninterrupted one, its deferred ticks in their order (the cap 16)', () => {
+    // The disc-edge case's lake (1,408 finite eighths in rock over a dry cavern, joined by a hole broken at (40, 9, 4))
+    // with the cap 16, so a drain defers ticks every tick. Run B stops at tick 200; a new engine over the same world
+    // loads every column's `ticksOf` (as a save and reload would) and runs 200 more.
+    const make = (): SimWorld => {
+      const w = createSimWorld({ x0: 0, y0: 0, z0: -16, w: 48, h: 16, d: 48 }, () => STONE);
+      for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.setBlock(x, y, z, AIR);
+      for (let x = 34; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 1; y <= 8; y++) w.setBlock(x, y, z, AIR);
+      for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.write(x, y, z, (AIR << 8) | (WATER_SOURCE | FLUID_FINITE));
+      return w;
+    };
+    const values = (w: SimWorld): number[] => {
+      const out: number[] = [];
+      for (let y = 0; y < 16; y++) for (let z = -16; z < 32; z++) for (let x = 0; x < 48; x++) out.push(w.value(x, y, z));
+      return out;
+    };
+    const ticksOfAll = (sim: FluidSim): Array<[number, ReturnType<FluidSim['ticksOf']>]> =>
+      Array.from(sim.columnsWithTicks(), (key) => [key, sim.ticksOf(colKeyCx(key), colKeyCz(key))]);
+    const a = make();
+    const simA = simOf(a, { maxUpdates: 16 });
+    edit(a, simA, 40, 9, 4, AIR << 8);
+    for (let t = 0; t < 400; t++) simA.tick();
+    const b = make();
+    const simB = simOf(b, { maxUpdates: 16 });
+    edit(b, simB, 40, 9, 4, AIR << 8);
+    let deferred = 0;
+    for (let t = 0; t < 200; t++) deferred = simB.tick().deferred;
+    expect(deferred, 'the cap deferred ticks at the stop').toBeGreaterThan(0);
+    const saved = ticksOfAll(simB);
+    const reloaded = simOf(b, { maxUpdates: 16 });
+    for (const [key, ticks] of saved) reloaded.loadTicks(colKeyCx(key), colKeyCz(key), ticks);
+    expect(ticksOfAll(reloaded)).toEqual(saved);
+    for (let t = 0; t < 200; t++) reloaded.tick();
+    expect(simA.pendingCount(), 'still draining at tick 400').toBeGreaterThan(0);
+    expect(reloaded.simTick).toBe(200);
+    expect(ticksOfAll(reloaded)).toEqual(ticksOfAll(simA));
+    expect(b.finiteEighths()).toBe(a.finiteEighths());
+    expect(values(b)).toEqual(values(a));
   });
 });

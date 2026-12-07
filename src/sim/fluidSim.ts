@@ -144,7 +144,10 @@
  *   `dueOffset` its remaining delay (a deferred one, due at the next tick, 1) and a parked entry's its frozen delay,
  *   sorted by the column-local index, the first 65,535 (`trailerOver` counts the rest); the heap's per-column index is
  *   rebuilt by one walk when the heap changed. The `markDirty` option receives, once per tick and once per `setDisc`,
- *   the columns whose tick set changed (ascending), so the handler's flush re-encodes them.
+ *   the columns whose tick set changed (ascending), so the handler's flush re-encodes them; `pendingColumns` names the
+ *   columns whose pending offsets fall with each tick. `loadTicks(cx, cz, ticks)` (a load, §8.1) parks a saved column's
+ *   ticks with their `dueOffset`, so they re-enter the heap at `simTick` + `dueOffset` once the column may tick, in
+ *   index order (a deferred tick, offset 1, before the rest), marking nothing: the loaded set is the saved one.
  * - **The loop** (§4.4, `createSimLoop`): on an injected `SimClock` (`sim/` reads no clock), a tick every 50 ms while
  *   `nextDue()` ≠ −1, drift-corrected; a wake that fell behind runs at most `SIM_CATCHUP_TICKS` ticks and drops the
  *   backlog (sim time slows, no burst); `effectiveTps` the ticks of the last 2,000 ms ÷ 2. A throw out of a tick stops it
@@ -936,6 +939,15 @@ export interface FluidSim {
   trailerOver(cx: number, cz: number): number;
   /** The colKeys of the columns holding pending or parked entries, ascending (the backup's copy walks them, §5.5). */
   columnsWithTicks(): Float64Array;
+  /** The colKeys of the columns holding pending entries (the heap's; parked ones not counted), ascending. */
+  pendingColumns(): Float64Array;
+  /**
+   * A saved column's ticks at load (§8.1, D27): each parked with its `dueOffset` as its remaining delay, so it re-enters
+   * the heap at `simTick` + `dueOffset` once column (cx, cz) may tick (in the disc, with its data); a voxel parked
+   * already keeps the least delay, a pending one the earlier dueTick. A `packedPos` naming no voxel of the column (≥
+   * 98,304) is ignored. The loaded set is the saved one, so no column is marked for `markDirty`.
+   */
+  loadTicks(cx: number, cz: number, ticks: readonly FluidTick[]): void;
 }
 
 /** A tick write: its tick, the voxel, its value just before the write and the value written (F1's and DT1's log). */
@@ -1374,6 +1386,33 @@ class Engine implements FluidSim {
     const keys = new Set<number>(this.indexed().keys());
     for (const key of this.parked.keys()) keys.add(key);
     return Float64Array.from(keys).sort();
+  }
+
+  pendingColumns(): Float64Array {
+    return Float64Array.from(this.indexed().keys()).sort();
+  }
+
+  loadTicks(cx: number, cz: number, ticks: readonly FluidTick[]): void {
+    if (ticks.length === 0) return;
+    const key = KEY(cx, cz);
+    const kbase = key * INDEX_SPAN;
+    for (const t of ticks) {
+      const idx = t.packedPos;
+      if (!(idx >= 0 && idx < INDEX_SPAN)) continue;
+      // A voxel is never pending and parked at once: one pending already (scheduled before the load) keeps the earlier.
+      if (this.pos.has(kbase + idx)) {
+        this.enqueue(this.tickN + t.dueOffset, cz, cx, idx, kbase + idx);
+        continue;
+      }
+      let m = this.parked.get(key);
+      if (m === undefined) {
+        m = new Map();
+        this.parked.set(key, m);
+        if (this.inDisc(cx, cz)) this.inside.add(key);
+      }
+      const had = m.get(idx);
+      if (had === undefined || t.dueOffset < had) m.set(idx, t.dueOffset);
+    }
   }
 
   schedule(x: number, y: number, z: number, delay: number = WATER_TICKS): void {

@@ -508,7 +508,7 @@ interface MetricDef { id: MetricId; run(region: RegionView): Record<string, numb
 - per section `u8 sy, u8 fmt, u16 n`:
   - fmt 0 (sparse): n × `{u16 idx, u16 state, u8 fluid}` (5 B);
   - fmt 1 (dense, used when n ≥ 2560): a 512 B edit bitmask, then 8192 B of states and 4096 B of fluid; voxels outside the mask are not edits;
-- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`.
+- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`; the ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey and after a terrain Apply).
 
 Sparse entries are sorted by idx, sections by sy, and trailer ticks by packedPos, so encoding is canonical. All multi-byte integers in ColumnDiffV1 and `.wiworld` are **little-endian** (DataView calls pass `littleEndian = true`). Block-state ids follow the append-only rule of §2.2, and every save and export carries its `stateTable`.
 
