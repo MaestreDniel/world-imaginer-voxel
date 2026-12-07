@@ -4,8 +4,8 @@ import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { springOutlet } from '../../src/gen/fluids/reveal';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
-import { createFluidSim, createSimLoop, type FluidSim, type FluidSimOptions, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
-import { CLASS_FINITE } from '../../src/sim/permanence';
+import { createFluidSim, createSimLoop, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
+import { CLASS_FINITE, CLASS_MISSING } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { FLUID_FINITE, FLUID_WATER, fluidType, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
@@ -1170,5 +1170,38 @@ describe('saved ticks at load: loadTicks (SP7c §8.1, D27)', () => {
     expect(ticksOfAll(reloaded)).toEqual(ticksOfAll(simA));
     expect(b.finiteEighths()).toBe(a.finiteEighths());
     expect(values(b)).toEqual(values(a));
+  });
+});
+
+describe('the stepper\'s counters through the engine: absorbed and missing (SP7c §2.2, §3.5; rulings R22)', () => {
+  /** The engine's own stepper (not on `FluidSim`): the source its `absorbed` and `missing` delegate to. */
+  const stepperOf = (sim: FluidSim): Stepper => (sim as unknown as { readonly stepper: Stepper }).stepper;
+
+  test('finite water falling into permanent water raises absorbed by its eighths, the stepper\'s figure; dropAllTicks keeps it', () => {
+    // An untouched sea of sources over the whole plane at y 1 (permanent, the default class); 5/8 placed above it.
+    const w = plane();
+    for (let z = -16; z < 16; z++) for (let x = -16; x < 16; x++) w.setFluid(x, 1, z, WATER_SOURCE);
+    w.generate();
+    const sim = simOf(w);
+    expect([sim.absorbed, sim.missing]).toEqual([0, 0]);
+    edit(w, sim, 0, 2, 0, (AIR << 8) | finite(5));
+    runToRest(sim, 100);
+    expect(w.value(0, 2, 0), 'absorbed whole: air').toBe(AIR << 8);
+    expect([sim.absorbed, sim.missing]).toEqual([5, 0]);
+    expect([sim.absorbed, sim.missing], 'the stepper\'s counters').toEqual([stepperOf(sim).absorbed, stepperOf(sim).missing]);
+    // Cumulative since the engine was created: a terrain Apply's drop does not reset them.
+    sim.dropAllTicks();
+    expect([sim.absorbed, sim.missing]).toEqual([5, 0]);
+  });
+
+  test('a voxel with no class raises missing, the stepper\'s figure', () => {
+    const w = plane().setFluid(0, 1, 0, WATER_SOURCE);
+    w.generate();
+    w.classOf = () => CLASS_MISSING;
+    const sim = simOf(w);
+    sim.schedule(1, 1, 0, 1);
+    expect(sim.tick().changed).toBe(0);
+    expect([sim.absorbed, sim.missing]).toEqual([0, 1]);
+    expect([sim.absorbed, sim.missing], 'the stepper\'s counters').toEqual([stepperOf(sim).absorbed, stepperOf(sim).missing]);
   });
 });

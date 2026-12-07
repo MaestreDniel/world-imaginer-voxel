@@ -941,6 +941,13 @@ export interface FluidSim {
   /** Derivations run (`Stepper.derivations`). */
   readonly derivations: number;
   /**
+   * Finite eighths absorbed by permanent water (§3.5, `Stepper.absorbed`), net, since the engine was created
+   * (`dropAllTicks` keeps it): `finiteEighths` + `absorbed` is conserved exactly.
+   */
+  readonly absorbed: number;
+  /** Evaluations that met `CLASS_MISSING` (§2.2, `Stepper.missing`), since the engine was created (`dropAllTicks` keeps it). */
+  readonly missing: number;
+  /**
    * Column (cx, cz)'s ticks for the save's trailer (§8.1, D27), a pure read: its pending entries with `dueOffset` the
    * remaining delay clamped to 0 … 65,535 (a deferred tick, due at the next tick, reads 1) and its parked entries with
    * their frozen delay, sorted by `packedPos` (the column-local index); the first 65,535.
@@ -1066,6 +1073,8 @@ class Engine implements FluidSim {
   get simTick(): number { return this.tickN; }
   get classifyParked(): number { return this.classifyParkedN; }
   get derivations(): number { return this.stepper.derivations; }
+  get absorbed(): number { return this.stepper.absorbed; }
+  get missing(): number { return this.stepper.missing; }
   pendingCount(): number { return this.size; }
   nextDue(): number { return this.size > 0 ? this.due[0]! : this.inside.size > 0 ? this.tickN + 1 : -1; }
 
