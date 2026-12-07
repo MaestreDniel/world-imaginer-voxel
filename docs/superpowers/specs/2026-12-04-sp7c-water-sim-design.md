@@ -1114,6 +1114,21 @@ Each job's permanence pass is within §14's +10-30 s. The permanent-only settle 
 
 The same files ran 1.6-1.8× slower on one attempt's runner than on the other's, and each attempt had one unit job past 5:20 (about 1,000 s summed on its slow runner). heavy-b read slow in 5 of 6 readings (`relight` 100-105 s there, 34-78 s in `liveness`). On slow runners heavy-a is floor-bound by surfaceFuzz.test.ts (278-282 s). The user chose (2026-12-08, rulings R27) a fifth unit shard, so CI runs 21 test jobs (`unit` 5) under the same 6:00 wall, and surfaceFuzz.test.ts split. Task 35d: surfaceFuzz.test.ts is one describe of 12 tests (106 s locally): its four fast-path fuzzes take 14, 29, 38 and 24 s, the other eight tests 0.7 s. The caveBiome and strata fuzz (38 s) moved verbatim to `surfaceFuzzCaves.test.ts` under the same describe title (12 tests unchanged, 11 + 1). The smaller part moved because the cost sequencer starts a file `FILE_COST` does not know after every known one. Each file was placed by its slowest reading over Task 35c's four attempts and runs 47695557126 and 47779837453, each shard simulated as three vitest workers in the sequencer's order plus 40 s setup (`rest` 65 s). The new `heavy-c` takes `sliceJob`, `terrainHeap`, `caveContinuity`, `livenessSp7aLava`, `relight`, `fluidSim`, `cavesBiomes`, `goldens.sp6b` and `surfaceFuzzCaves`; `simHandler` joins `heavy-a` and `goldens.sp7a` joins `liveness`. Projected on the slowest readings: `heavy-a` 5:07, `heavy-b` 5:07, `heavy-c` 5:08, `liveness` 5:06, `rest` 5:02 (3:48, 4:33, 3:52, 3:40, 3:58 on the medians). The slowest readings sum to 3,759 s, so no placement of five shards projects under about 4:56 on them.
 
+Task 35d's two cold runs (run 47910475216 #1 and #2 on 5b5c6d0; the branch's first push, then `gh run rerun` after its seven `regions-*` caches were deleted; every region-cache step logged "Cache not found"):
+
+| job | #1 | #2 |
+|---|---|---|
+| `check` | 3:14 | 5:32 |
+| `unit (heavy-a)` | 5:02 | 4:16 |
+| `unit (heavy-b)` | 2:35 | 3:54 |
+| `unit (heavy-c)` | 4:48 | 2:43 |
+| `unit (liveness)` | 4:38 | 4:37 |
+| `unit (rest)` | 2:38 | 3:54 |
+| the job that waited for a slot | `metrics-quick (terrain-surface-default)`: queued 156 s, started 2:46, 4:25 long, ended 7:11 | `metrics-fast (caves-clipboard)`: queued 163 s, started 2:51, 3:39 long, ended 6:30 |
+| **wall** | **7:30** | **6:35** |
+
+Every unit job read ≤ 5:20 on both runs (summed heavy-a 786 and 657 s, heavy-b 403 and 619 s, heavy-c 678 and 365 s, liveness 751 and 761 s, rest 367 and 544 s). Both walls are over 6:00 for another reason. GitHub's Free plan runs 20 jobs at once, so of the 21 test jobs one waits until the first job ends, about 2:35-2:45 in. In #1 the waiting job was a quick metrics job, and `metrics-merge` waited for it; in #2 it was a fast one. Without the wait, #1's last test job ended at 5:38 and #2's at 5:42 (`check`).
+
 ### Measurements (Tasks 36-46)
 
 ## Threshold log
