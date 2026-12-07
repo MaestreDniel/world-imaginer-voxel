@@ -24,14 +24,15 @@
  *   `ticksOutsideFront` the distinct voxels pending after some tick outside the allowed set, summed over two woken
  *   fronts, each run from its edit until nothing is pending: the capped spring front (`SPRING_FRONT_EDIT`; allowed: the
  *   front's water at the edit, the edited voxel's 6 neighbours and the 6 neighbours of each voxel the run changes) and
- *   the capped lake spill (`LAKE_SPILL_EDIT`; allowed: the one-voxel shell of the water connected to the front as the
- *   run ends, and the edited voxel's 6 neighbours). The added voxels are the ones the engine's scheduling rules name
- *   (§3.3 rule 4, §6.1), as rulings R22 and the user's choice of 2026-12-07 widen approval II; every other scheduled
- *   tick counts, dry or not.
+ *   the capped lake spill (`LAKE_SPILL_EDIT`, the corridor's wall beside the front broken, so the spill runs on and
+ *   draws the lake down; allowed: the one-voxel shell of the water connected to the front as the run ends, the
+ *   edited voxel's 6 neighbours and the 6 neighbours of each voxel the run changes). The added voxels are the ones the
+ *   engine's scheduling rules name (§3.3 rule 4, §6.1), as rulings R22-R23 and the user's choices of 2026-12-07 widen
+ *   approval II; every other scheduled tick counts, dry or not.
  * - **Recorded** (`.out/F3.recorded.json`): `restChanges`, the voxels beside the edited one that `REST_LAKE_EDIT`
  *   changes in the unbroken lake rim run to rest; `pendingAtLoad`; the idle run's `idleChangedAll` (every interior voxel
  *   changed) with its population (unsettled and water voxels); the coast window's idle run (`idleCoastWorld`); each
- *   front's run length, allowed set and outside voxels.
+ *   front's run length, allowed set and outside voxels; the spill's cascade (voxels changed, corridor wetted, lake drawn).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -362,8 +363,9 @@ interface FrontRun {
   readonly ticks: number;
   readonly atRest: boolean;
   /**
-   * The voxels F3 allows a tick in (rulings R22): the spring, the front's water at the edit, the edited voxel's 6
-   * neighbours and those of each voxel the run changes; the spill, the shell and the edited voxel's 6 neighbours.
+   * The voxels F3 allows a tick in (rulings R22-R23): the spring, the front's water at the edit, the edited voxel's 6
+   * neighbours and those of each voxel the run changes; the spill, the end water's shell, the edited voxel's 6
+   * neighbours and those of each voxel the run changes.
    */
   readonly allowed: number;
   /** The distinct voxels pending after some tick outside the allowed set, as (x, y, z), ascending by `voxelKey`. */
@@ -410,14 +412,18 @@ function springFrontRun(extra?: (sim: FluidSim) => void): FrontRun {
 }
 
 /**
- * The capped lake spill woken (approval II, a front that runs on; rulings R22): `LAKE_SPILL_EDIT` applied, then
+ * The capped lake spill woken (approval II, a front that runs on; rulings R22, R23): `LAKE_SPILL_EDIT` applied, then
  * `extra` (a test's mutation hook), then run until nothing is pending; every voxel pending after some tick, against the
- * one-voxel shell (`shellOf`) of the water connected to `CAPPED_FRONT` as the run ends and the edited voxel's 6
- * neighbours (§6.1 schedules them whatever they hold).
+ * one-voxel shell (`shellOf`) of the water connected to `CAPPED_FRONT` as the run ends, the edited voxel's 6
+ * neighbours (§6.1 schedules them whatever they hold), and each voxel the run changes with its 6 neighbours (§3.3 rule
+ * 4 schedules them; the spring's rule, R23: the cascade leaves thin films, so the end water's shell misses its path).
  */
-function lakeSpillRun(extra?: (sim: FluidSim) => void): FrontRun {
+function lakeSpillRun(extra?: (sim: FluidSim) => void): FrontRun & SpillCascade {
   const s = cappedLakeSpill();
-  const sim = createScenarioSim(s);
+  const changed = new Set<number>();
+  const sim = createScenarioSim(s, (_tick, x, y, z, before, after) => {
+    if (before !== after) changed.add(voxelKey(x, y, z));
+  });
   const e = LAKE_SPILL_EDIT;
   applyScenarioEdit(s.world, sim, e);
   extra?.(sim);
@@ -427,7 +433,23 @@ function lakeSpillRun(extra?: (sim: FluidSim) => void): FrontRun {
   });
   const allowed = shellOf(fluidComponent(s.world, ...CAPPED_FRONT));
   for (const k of shellOf(new Set([voxelKey(e.x, e.y, e.z)]))) allowed.add(k);
-  return { ...r, allowed: allowed.size, outside: asVoxels([...ever].filter((k) => !allowed.has(k))) };
+  for (const k of shellOf(changed)) allowed.add(k);
+  const g = s.world.generated.bind(s.world);
+  let wetBeyond = 0;
+  for (let x = CAPPED_FRONT[0] + 1; x < 28; x++) for (let y = -1; y <= 13; y++) if (!wet(g(x, y, 0)) && wet(s.world.value(x, y, 0))) wetBeyond++;
+  let lakeDrawn = 0;
+  for (let z = -2; z <= 2; z++) for (let x = -3; x <= 0; x++) if (s.world.value(x, 12, z) !== g(x, 12, z)) lakeDrawn++;
+  return { ...r, allowed: allowed.size, outside: asVoxels([...ever].filter((k) => !allowed.has(k))), changed: changed.size, wetBeyond, lakeDrawn };
+}
+
+/** What a woken spill did (§3.4 "At rest": touched, a capped front shares on and draws the lake down through the spill). */
+interface SpillCascade {
+  /** The distinct voxels the run wrote with a new value. */
+  readonly changed: number;
+  /** The corridor's voxels past the front (z 0) dry as generated and wet at the run's end. */
+  readonly wetBeyond: number;
+  /** The lake's top-layer voxels (x −3 … 0, y 12, z −2 … 2) whose value differs from the generated at the run's end. */
+  readonly lakeDrawn: number;
 }
 
 /** `restChanges` (§12.1, recorded): `lakeRim` unbroken, `REST_LAKE_EDIT` applied and run to rest; the voxels changed beside the edited one. */
@@ -446,7 +468,7 @@ interface F3 {
   readonly idle: IdleFigures;
   readonly coast: IdleFigures;
   readonly spring: FrontRun;
-  readonly lakeSpill: FrontRun;
+  readonly lakeSpill: FrontRun & SpillCascade;
   readonly rest: ReturnType<typeof restRun>;
 }
 
@@ -495,10 +517,19 @@ test('pendingVoxels lists a voxel scheduled 5 ticks ahead until it runs', () => 
   expect(pendingVoxels(sim), 'after tick 5').toEqual(new Set());
 });
 
+test('the lake spill edit wakes the capped front, and the spill runs on and draws the lake down', () => {
+  // Task 37's review I-1: stone ahead of the front (13, 6, 0) left it without room, a 5-tick run that wrote nothing.
+  const r = lakeSpillRun();
+  expect(r.atRest, 'at rest').toBe(true);
+  expect(r.ticks, 'the run goes past the edit\'s own tick').toBeGreaterThan(100);
+  expect(r.wetBeyond, 'the corridor past the front wetted').toBeGreaterThan(0);
+  expect(r.lakeDrawn, 'the lake\'s top layer drawn down').toBeGreaterThan(0);
+});
+
 test('ticksOutsideFront counts an extra tick scheduled two voxels from either front', () => {
-  // Rulings R22's mutation check: the widened allowed sets still leave every other scheduled tick counted. (12, 6, 2)
-  // lies two voxels from `CAPPED_FRONT` across the corridor's wall: no front water, no shell, no neighbour of the edit
-  // or of a changed voxel.
+  // Rulings R22-R23's mutation check: the widened allowed sets still leave every other scheduled tick counted.
+  // (12, 6, 2) lies two voxels from `CAPPED_FRONT` across the corridor's wall: no front water, no shell, no neighbour
+  // of the edit or of a changed voxel (on the spill, two voxels or more from everything its cascade changes).
   const far = [CAPPED_FRONT[0], CAPPED_FRONT[1], CAPPED_FRONT[2] + 2] as const;
   const extra = (sim: FluidSim): void => sim.schedule(far[0], far[1], far[2], 5);
   for (const [name, run] of [['spring front', springFrontRun], ['lake spill', lakeSpillRun]] as const) {
@@ -526,7 +557,10 @@ test('F3 recorded: restChanges, the coast run and the idle run', async () => {
     idleChangedAll: idle.idleChangedAll, idle, coast,
     fronts: {
       spring: { ticks: spring.ticks, atRest: spring.atRest, allowed: spring.allowed, outside: spring.outside },
-      lakeSpill: { ticks: lakeSpill.ticks, atRest: lakeSpill.atRest, allowed: lakeSpill.allowed, outside: lakeSpill.outside },
+      lakeSpill: {
+        ticks: lakeSpill.ticks, atRest: lakeSpill.atRest, changed: lakeSpill.changed, wetBeyond: lakeSpill.wetBeyond, lakeDrawn: lakeSpill.lakeDrawn,
+        allowed: lakeSpill.allowed, outside: lakeSpill.outside,
+      },
     },
   }, null, 2)}\n`);
 }, 600_000);

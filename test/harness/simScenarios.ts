@@ -10,8 +10,9 @@
  * F3 (Task 37; spec §12.1, approval II, D36) reads, beside the capped fronts above: `idleStoreWorld` and `idleCoastWorld`,
  * the tick engine over a generated region's store (`StoreSimRun`, the sim worker's wiring: the store-backed world,
  * the permanence classifier, the edits' hooks) with nothing pending; `pendingVoxels`, `fluidComponent` and `shellOf`,
- * the sets a woken front's ticks are read against; and the edits `SPRING_FRONT_EDIT`, `LAKE_SPILL_EDIT` (stone on the
- * dry side of the capped front) and `REST_LAKE_EDIT` (stone inside a resting lake).
+ * the sets a woken front's ticks are read against; and the edits `SPRING_FRONT_EDIT` (stone on the dry side of the
+ * capped spring front), `LAKE_SPILL_EDIT` (the corridor's wall beside the capped spill's front broken, so the spill runs
+ * on) and `REST_LAKE_EDIT` (stone inside a resting lake).
  */
 import { performance } from 'node:perf_hooks';
 import { CAVE_KIND, HEIGHT, MIN_Y, REVEAL_TICKS_WATER } from '../../src/core/constants';
@@ -317,8 +318,14 @@ export const REST_FIXTURES: readonly (() => SimScenario)[] = [
 export const CAPPED_FRONT = [12, 6, 0] as const;
 /** F3's spring front edit (§12.1, approval II): stone placed (a click) on the dry side of `cappedSpringFront`'s front. */
 export const SPRING_FRONT_EDIT: Edit = placeStone(13, 6, 0, AIR << 8);
-/** F3's lake spill edit (§12.1, approval II): stone placed (a click) on the dry side of `cappedLakeSpill`'s front. */
-export const LAKE_SPILL_EDIT: Edit = placeStone(13, 6, 0, AIR << 8);
+/**
+ * F3's lake spill edit (§12.1, approval II: "one edit beside an unsettled front"; Task 37's review I-1): the corridor's
+ * wall beside `cappedLakeSpill`'s front broken (a click). The front's only dry neighbours are the corridor ahead,
+ * (13, 6, 0), and the air above it, (12, 7, 0), through which the spill feeds it: stone on either stops the cascade
+ * §3.4 says F3 checks (the first leaves the front without room, the second cuts it off from the lake). The broken
+ * wall leaves both open: the front shares on, runs down the corridor and draws the lake down.
+ */
+export const LAKE_SPILL_EDIT: Edit = breakAt(12, 6, -1);
 /**
  * F3's `restChanges` edit (§12.1): stone placed (a click) at the centre of `lakeRim`'s top layer (y 32 of the lake x, z
  * 18 … 29), 6 or 7 blocks from its rim on each side; the lake, unbroken, has no spill.
