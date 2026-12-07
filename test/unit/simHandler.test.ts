@@ -7,12 +7,13 @@
  * every proto kept, as `retainAllProtos`); the handler attaches to its handles as the page's sim does.
  * SP7c (§4.4, §5.1, D23): the tick loop's cases run handlers on a fake clock over a seed-42 7 × 7 region at the spawn,
  * whose centre column C is the one column whose classifier data (the protos of its 7 × 7) the region holds whole.
- * The entry-set order case (§5.1) runs the real client over the real handler in process (`inProcessSimWorker`, Spec
- * correction 11: no live-worker sim test in `check`).
+ * The entry-set order case (§5.1), the RD ring's handler case at RD 4 (§5.2, Spec correction 4) and Review Focus 5's
+ * teleport (§7, with the page's `createSimDisc`) run the real client over the real handler in process
+ * (`inProcessSimWorker`, Spec correction 11: no live-worker sim test in `check`).
  */
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { SIM_POST_MS } from '../../src/core/constants';
-import { colKey } from '../../src/core/coords';
+import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
 import { hex64, type Hash64 } from '../../src/core/hash';
 import { resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
@@ -26,7 +27,8 @@ import { assembleHistory, createStepIds, flushOps, todayStateTable, wholeWrite, 
 import { createDiffStore, NO_ENTRY } from '../../src/sim/diffStore';
 import { applyEdits, MAX_STEP_EDITS, readVolume } from '../../src/sim/edits';
 import { createFluidSim, type FluidSim } from '../../src/sim/fluidSim';
-import { FLUID_WATER, fluidType, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
+import { FLUID_FINITE, FLUID_WATER, fluidType, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, FLUID_MODE, GLASS, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import { packEdits, type BackedUpMsg, type CopiedMsg, type DiffMsg, type Edit, type EditedMsg, type ErrorMsg, type FlushedMsg, type FromSim, type LoadedMsg, type TickedMsg } from '../../src/workers/protocol';
@@ -1464,6 +1466,264 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     client.dispose();
     expect(clock.pending, 'the handler stopped with the client').toBe(0);
     restore(stone);
+  });
+
+  describe('the simulation distance (SP7c §5.1, §5.2, §7, D9; Spec corrections 4, 11)', () => {
+    test('after `view(far)` posted while ticks are pending, `viewed` is posted before the next tick, and the next tick writes nothing and parks every entry (`parked` = the pending count)', () => {
+      const t = fresh();
+      const p = spot(8, 8);
+      t.send(resume);
+      place(t, p);
+      t.got.length = 0;
+      // Two ticks run (50 and 100 ms); the source and its 6 neighbours, all in C, are due at the fifth.
+      t.clock.advance(100);
+      const pending = t.sim.pendingCount();
+      expect([pending, t.sim.simTick]).toEqual([7, 2]);
+      t.send({ type: 'view', seq: 1, cx: C[0] + 40, cz: C[1], simDistance: 2 });
+      // Answered at once, no tick between: the sim re-parked by the new disc first (`setDisc`), every entry parked.
+      expect(t.got).toEqual([{ type: 'viewed', seq: 1 }]);
+      expect(t.sim.simTick).toBe(2);
+      expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([0, pending]);
+      expect(Array.from(t.sim.parkedColumns())).toEqual([colKey(...C)]);
+      // The next tick (the loop's timer, armed before the view) writes nothing and posts nothing; then the loop sleeps.
+      t.clock.advance(50);
+      expect(t.sim.simTick).toBe(3);
+      expect(valueAt(store, ...p)).toBe(SOURCE);
+      expect(t.got).toHaveLength(1);
+      expect(t.sim.parkedCount()).toBe(pending);
+      expect(t.clock.pending).toBe(0);
+      t.handler.stop();
+      restore(p);
+    });
+
+    test('a pending `ticked` goes before `viewed`', () => {
+      const t = fresh();
+      const a = spot(0, 8);
+      const b = spot(15, 8);
+      t.send(resume);
+      place(t, a);
+      t.clock.advance(50);
+      place(t, b);
+      t.got.length = 0;
+      // a recedes at 250 ms and is posted at once; b recedes at 300 ms, within SIM_POST_MS of that post, so it waits.
+      t.clock.advance(250);
+      expect(t.ticked()).toHaveLength(1);
+      expect(valueAt(store, ...b)).toBe(val(AIR));
+      t.clock.advance(10);
+      t.send({ type: 'view', seq: 4, cx: C[0], cz: C[1], simDistance: 2 });
+      expect(t.got.map((m) => m.type)).toEqual(['ticked', 'ticked', 'viewed']);
+      expect([...t.ticked()[1]!.dirty]).toContain(colKey(C[0] + 1, C[1]));
+      expect(t.got[2]).toEqual({ type: 'viewed', seq: 4 });
+      t.clock.advance(1000);
+      expect(t.got).toHaveLength(3);
+      t.handler.stop();
+    });
+
+    test('with parked ticks inside the disc and an empty heap, the loop keeps waking until the column is Published, then the ticks resume at their remaining delay', () => {
+      const t = fresh();
+      const s = vi.mocked(attachStore).mock.results.at(-1)!.value as VoxelStore;
+      const p = spot(8, 8);
+      const E = [C[0] + 1, C[1]] as const;
+      t.send(resume);
+      place(t, p);
+      t.got.length = 0;
+      // Two ticks run: the 7 entries are due 3 ticks on.
+      t.clock.advance(100);
+      // E, in C's 3 × 3, stops being Published (the store's view-free test, as the engine reads it).
+      const publishedAt = s.publishedAt.bind(s);
+      const spy = vi.spyOn(s, 'publishedAt').mockImplementation((bx, bz) => (bx >> 4 === E[0] && bz >> 4 === E[1] ? false : publishedAt(bx, bz)));
+      // A view away parks the entries with their remaining 3 ticks; the view back brings C inside, where it may not tick.
+      t.send({ type: 'view', seq: 1, cx: C[0] + 40, cz: C[1], simDistance: 2 });
+      t.send({ type: 'view', seq: 2, cx: C[0], cz: C[1], simDistance: 2 });
+      expect(t.got).toEqual([{ type: 'viewed', seq: 1 }, { type: 'viewed', seq: 2 }]);
+      expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([0, 7]);
+      expect(t.sim.nextDue(), 'a parked column inside the disc keeps the loop awake').toBe(t.sim.simTick + 1);
+      // The heap empty, the loop keeps waking, one tick per 50 ms, while C waits for E.
+      for (let i = 0; i < 10; i++) {
+        t.clock.advance(50);
+        expect(t.clock.pending, 'the loop\'s timer re-armed').toBe(1);
+      }
+      expect(t.sim.simTick).toBe(12);
+      expect(valueAt(store, ...p)).toBe(SOURCE);
+      expect(t.sim.parkedCount()).toBe(7);
+      expect(t.ticked()).toEqual([]);
+      // E Published again: the next tick's start (§4.4: within one tick) re-queues C's entries at simTick + their
+      // remaining 3, so the source recedes at tick 15.
+      spy.mockRestore();
+      t.clock.advance(50);
+      expect([t.sim.simTick, t.sim.parkedCount(), t.sim.pendingCount()]).toEqual([13, 0, 7]);
+      t.clock.advance(50);
+      expect(valueAt(store, ...p)).toBe(SOURCE);
+      t.clock.advance(50);
+      expect(t.sim.simTick).toBe(15);
+      expect(valueAt(store, ...p)).toBe(val(AIR));
+      t.handler.stop();
+    });
+
+    test('with nothing parked inside the disc and an empty heap, the fake clock schedules no timer', () => {
+      const t = fresh();
+      const p = spot(8, 8);
+      t.send(resume);
+      t.send({ type: 'view', seq: 1, cx: C[0], cz: C[1], simDistance: 2 });
+      expect(t.clock.pending, 'nothing pending or parked').toBe(0);
+      place(t, p);
+      expect(t.clock.pending).toBe(1);
+      // Every entry parked outside the disc: the timer armed before the view runs one empty tick, then none is armed.
+      t.send({ type: 'view', seq: 2, cx: C[0] + 40, cz: C[1], simDistance: 2 });
+      t.clock.advance(50);
+      expect([t.sim.pendingCount(), t.sim.parkedCount(), t.sim.nextDue()]).toEqual([0, 7, -1]);
+      expect(t.clock.pending).toBe(0);
+      t.clock.advance(1000);
+      expect(t.clock.pending).toBe(0);
+      expect(t.sim.simTick).toBe(1);
+      // Another view that brings no parked column in arms nothing either.
+      t.send({ type: 'view', seq: 3, cx: C[0] - 40, cz: C[1], simDistance: 2 });
+      expect(t.clock.pending).toBe(0);
+      expect(t.got.map((m) => m.type)).toEqual(['viewed', 'edited', 'viewed', 'viewed']);
+      expect(valueAt(store, ...p)).toBe(SOURCE);
+      t.handler.stop();
+      restore(p);
+    });
+
+    /** A batch of exact sets: each voxel to `value(x, y, z)`, expecting its current value. */
+    const setsTo = (ps: ReadonlyArray<readonly [number, number, number]>, value: (x: number, y: number, z: number) => number): Edit[] =>
+      ps.map(([x, y, z]) => set(x, y, z, value(x, y, z), valueAt(store, x, y, z)) as Edit);
+    /** Puts each voxel of `saved` back to its value through a handler that never resumes (no tick). */
+    const putBackAll = (saved: ReadonlyArray<readonly [number, number, number, number]>): void => {
+      const h = createMemorySimHandler();
+      expect(call(h, { type: 'attach', handles: store.handles(), thread: 15 }).msg).toEqual({ type: 'attached' });
+      const r = call(h, edits(...saved.map(([x, y, z, v]) => set(x, y, z, v, valueAt(store, x, y, z))))).msg as EditedMsg;
+      expect(r.refused).toBeNull();
+      for (const [x, y, z, v] of saved) expect(valueAt(store, x, y, z)).toBe(v);
+      h.drain();
+    };
+    /** A solid voxel: a fluid-blocking block holding no fluid. */
+    const solid = (x: number, y: number, z: number): boolean => {
+      const b = store.blockAt(x, y, z);
+      return b !== AIR && FLUID_MODE[b] === FLUID_MODE_BLOCK && store.fluidAt(x, y, z) === 0;
+    };
+    /** The in-process sim (the real client over the real handler on a fake clock) and what it posted unasked. */
+    const inProcess = (onTicked: (m: TickedMsg) => void = () => {}) => {
+      const clock = createFakeClock();
+      const handler = createSimHandler({ openKV: async () => createMemoryKV(), clock });
+      const failures: Error[] = [];
+      const client = createSimClient(() => inProcessSimWorker(handler, () => 0), { onFailure: (e) => { failures.push(e); }, onTicked });
+      return { clock, client, failures };
+    };
+    const FINITE_FULL = val(AIR, WATER_SOURCE | FLUID_FINITE);
+
+    test('at RD 4 with the simulation distance 2, a finite pool draining through its floor for 200 ticks writes only into Published columns', async () => {
+      // A 6 × 6 × 2 pocket dug 4 blocks under C's surface, its floor's 1-voxel hole over a dug 1 × 1 × 6 shaft, all in
+      // solid ground (the first such place in C, scanned). The page's sim distance at RD 4 is 2 (`effectiveSimDistance`).
+      let found: { x0: number; z0: number; y0: number } | null = null;
+      for (let lz = 1; lz <= 9 && found === null; lz++) {
+        for (let lx = 1; lx <= 9 && found === null; lx++) {
+          const x0 = 16 * C[0] + lx;
+          const z0 = 16 * C[1] + lz;
+          let top = Infinity;
+          for (let z = z0 - 1; z <= z0 + 6; z++) for (let x = x0 - 1; x <= x0 + 6; x++) top = Math.min(top, store.heightAt('worldSurface', x, z)!);
+          // The pocket's layers y0, y0 + 1; 4 blocks of ground over it (the surface block is top − 1); the hole y0 − 1,
+          // the shaft y0 − 7 … y0 − 2, under (x0 + 2, z0 + 2).
+          const y0 = top - 7;
+          let ok = true;
+          for (let y = y0 - 8; y <= y0 + 5 && ok; y++) {
+            for (let z = z0 - 1; z <= z0 + 6 && ok; z++) for (let x = x0 - 1; x <= x0 + 6 && ok; x++) ok = solid(x, y, z);
+          }
+          if (ok) found = { x0, z0, y0 };
+        }
+      }
+      expect(found, 'a solid place for the pocket in C').not.toBeNull();
+      const { x0, z0, y0 } = found!;
+      const pool: Array<[number, number, number]> = [];
+      for (let y = y0; y <= y0 + 1; y++) for (let z = z0; z <= z0 + 5; z++) for (let x = x0; x <= x0 + 5; x++) pool.push([x, y, z]);
+      const shaft: Array<[number, number, number]> = [];
+      for (let y = y0 - 7; y <= y0 - 1; y++) shaft.push([x0 + 2, y, z0 + 2]);
+      const dug = [...pool, ...shaft];
+      const saved = dug.map(([x, y, z]) => [x, y, z, valueAt(store, x, y, z)] as const);
+      const held = new Set(simHoldSet(C[0], C[1], 2));
+      const wrong: string[] = [];
+      let posts = 0;
+      const { clock, client, failures } = inProcess((m) => {
+        posts++;
+        for (const k of m.dirty) {
+          const [cx, cz] = [colKeyCx(k), colKeyCz(k)];
+          if (!store.publishedAt(16 * cx, 16 * cz)) wrong.push(`(${cx}, ${cz}) not Published`);
+          if (!held.has(k)) wrong.push(`(${cx}, ${cz}) outside the disc's 3 × 3`);
+        }
+      });
+      await client.attach(store.handles());
+      client.simResume('42', params);
+      await client.view(C[0], C[1], 2);
+      expect((await client.edits(setsTo(dug, () => val(AIR)))).refused).toBeNull();
+      expect((await client.edits(setsTo(pool, () => FINITE_FULL))).refused, 'one exact batch of 72').toBeNull();
+      clock.advance(200 * 50);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(failures, 'no latch').toEqual([]);
+      expect(client.failed).toBe(false);
+      expect(wrong).toEqual([]);
+      expect(posts).toBeGreaterThan(0);
+      // It drained: the shaft's bottom holds finite water.
+      expect(store.fluidAt(x0 + 2, y0 - 7, z0 + 2) & FLUID_FINITE).toBe(FLUID_FINITE);
+      client.dispose();
+      putBackAll(saved);
+    });
+
+    test('Review Focus 5: ticks pending (a 20 × 20 × 2 finite block\'s 1,760), a view 40 columns away: the next tick parks every entry and writes nothing, `viewed` arrives after the re-park, and the page releases the old holds only after it', async () => {
+      const { clock, client, failures } = inProcess();
+      await client.attach(store.handles());
+      const sim = vi.mocked(createFluidSim).mock.results.at(-1)!.value as FluidSim;
+      client.simResume('42', params);
+      // The page's disc over the client and a recording coordinator; each resolved view logged before the disc's release.
+      const log: string[] = [];
+      let atViewed: number[] = [];
+      const disc = createSimDisc({
+        sim: { view: (cx, cz, d) => client.view(cx, cz, d).then(() => { log.push(`viewed ${cx}`); atViewed = [sim.pendingCount(), sim.parkedCount()]; }) },
+        coordinator: { simHold: (cx, cz) => { log.push(`+${colKey(cx, cz)}`); }, simUnhold: (cx, cz) => { log.push(`-${colKey(cx, cz)}`); } },
+      });
+      disc.update(C[0], C[1], 2);
+      await vi.waitFor(() => expect(log).toContain(`viewed ${C[0]}`), { timeout: 2000 });
+      expect(disc.held).toBe(45);
+      // A 20 × 20 × 2 block 4 blocks under the lowest surface of its footprint, around C, dug and filled 8/8 finite by
+      // exact batches: its voxels and their 6 neighbours pending, due 5 ticks on (the clock has not moved).
+      const bx0 = 16 * C[0] - 2;
+      const bz0 = 16 * C[1] - 2;
+      let top = Infinity;
+      for (let z = bz0; z < bz0 + 20; z++) for (let x = bx0; x < bx0 + 20; x++) top = Math.min(top, store.heightAt('worldSurface', x, z)!);
+      const block: Array<[number, number, number]> = [];
+      for (let y = top - 7; y <= top - 6; y++) for (let z = bz0; z < bz0 + 20; z++) for (let x = bx0; x < bx0 + 20; x++) block.push([x, y, z]);
+      const saved = block.map(([x, y, z]) => [x, y, z, valueAt(store, x, y, z)] as const);
+      expect((await client.edits(setsTo(block, () => val(AIR)))).refused).toBeNull();
+      expect((await client.edits(setsTo(block, () => FINITE_FULL))).refused).toBeNull();
+      const pending = sim.pendingCount();
+      expect(pending, 'the block and its 6-neighbour shell').toBe(20 * 20 * 4 + 4 * 20 * 2);
+      expect(sim.parkedCount()).toBe(0);
+      // The teleport: the new set held first (the union until `viewed`), then the view.
+      log.length = 0;
+      disc.update(C[0] + 40, C[1], 2);
+      expect(disc.held).toBe(90);
+      expect(log.filter((l) => l.startsWith('+'))).toHaveLength(45);
+      expect(log.some((l) => l.startsWith('-')), 'nothing released before viewed').toBe(false);
+      await vi.waitFor(() => expect(log).toContain(`viewed ${C[0] + 40}`), { timeout: 2000 });
+      // `viewed` came after the re-park: every entry parked, none pending; then the old 45 were released, and only then.
+      expect(atViewed).toEqual([0, pending]);
+      const at = log.indexOf(`viewed ${C[0] + 40}`);
+      const released = log.filter((l) => l.startsWith('-'));
+      expect(released.map((l) => Number(l.slice(1))).sort((a, b) => a - b)).toEqual([...simHoldSet(C[0], C[1], 2)]);
+      expect(log.findIndex((l) => l.startsWith('-'))).toBeGreaterThan(at);
+      expect(disc.held).toBe(45);
+      // The next tick (the loop's timer, armed by the batches) writes nothing; the loop then sleeps.
+      const ticks = sim.simTick;
+      clock.advance(50);
+      expect(sim.simTick).toBe(ticks + 1);
+      clock.advance(1000);
+      expect(sim.simTick).toBe(ticks + 1);
+      expect(clock.pending).toBe(0);
+      expect([sim.pendingCount(), sim.parkedCount()]).toEqual([0, pending]);
+      for (const [x, y, z] of block) if (valueAt(store, x, y, z) !== FINITE_FULL) throw new Error(`(${x}, ${y}, ${z}) moved`);
+      expect(failures).toEqual([]);
+      client.dispose();
+      putBackAll(saved);
+    });
   });
 });
 

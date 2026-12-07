@@ -1172,7 +1172,7 @@ Because the 15-block padding covers the maximum light reach, the result equals a
 **Incremental relight** (sim worker, after edits or fluid changes):
 - the standard removal BFS followed by a re-add BFS, per channel;
 - sky gets a re-seed from the `LIGHT_BLOCKING` delta, so opening or closing a shaft propagates the full height of the shaft;
-- it spans at most the 3×3 Published columns (the sim distance is ≤ RD, a user setting; SP7c checks that a tick's 3 × 3 stays Published at the RD ring);
+- it spans at most the 3×3 Published columns (the sim distance is ≤ RD, a user setting; the page holds the sim disc's 3 × 3 (`simHolds`, SP7c));
 - it returns the set of dirty sections.
 
 This replaces the ±15-block slab relight rejected in §9. L3 includes shaft cases.

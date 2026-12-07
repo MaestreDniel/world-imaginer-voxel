@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { HEIGHT, MIN_Y, SIM_CATCHUP_TICKS } from '../../src/core/constants';
-import { colKey } from '../../src/core/coords';
+import { colKey, inSimDisc } from '../../src/core/coords';
 import { springOutlet } from '../../src/gen/fluids/reveal';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
@@ -840,6 +840,100 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     sim.schedule(cell[0], cell[1], cell[2], 1);
     sim.tick();
     expect(gone).toEqual([[1, 0], [1, 0]]);
+  });
+});
+
+describe('the simulation distance (SP7c §5.2, §7, D9)', () => {
+  test('at RD 16, sim 16: an outer-ring column whose 7 × 7 lacks one proto parks its ticks, counted in classifyParked, and resumes when the proto returns', () => {
+    // The disc (0, 0) radius 16 (the sim distance at the render distance, D9). Its outer-ring column (16, 0) needs the
+    // protos of x 13 … 19 (§2.3), past the L set's RD + 1: (19, 0)'s is missing. (12, 0)'s 7 × 7 holds every proto.
+    // Both columns lie outside the plane's box (read as block), so a pop changes nothing and `updates` shows each pop.
+    const missing = new Set<number>([colKey(19, 0)]);
+    const classReady = (cx: number, cz: number): boolean => {
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (missing.has(colKey(cx + dx, cz + dz))) return false;
+      return true;
+    };
+    const sim = simOf(plane(), { classReady });
+    sim.setDisc(0, 0, 16);
+    expect([inSimDisc(16, 0, 16), inSimDisc(17, 0, 16)], 'the outer ring is (16, 0)').toEqual([true, false]);
+    sim.schedule(16 * 16 + 3, 1, 5, 1);
+    sim.schedule(16 * 12 + 3, 1, 5, 1);
+    const r1 = sim.tick();
+    expect([r1.updates, r1.parked], '(12, 0) ticks, (16, 0) parks').toEqual([1, 1]);
+    expect(sim.classifyParked).toBe(1);
+    expect(Array.from(sim.parkedColumns())).toEqual([colKey(16, 0)]);
+    // Parked inside the disc: re-checked at each tick's start, the loop kept awake (`nextDue`), counted once.
+    for (let t = 2; t <= 4; t++) {
+      expect(sim.nextDue()).toBe(t);
+      expect(sim.tick().updates).toBe(0);
+    }
+    expect(sim.classifyParked).toBe(1);
+    // The proto returns (the player came a column closer): the next tick's start resumes it, and it runs.
+    missing.clear();
+    const r5 = sim.tick();
+    expect([r5.updates, r5.parked]).toEqual([1, 0]);
+    expect(Array.from(sim.parkedColumns())).toEqual([]);
+    expect(sim.nextDue()).toBe(-1);
+    expect(sim.classifyParked).toBe(1);
+  });
+
+  test('a lake draining across the disc\'s edge stops at it and resumes when setDisc brings the far columns in, ending at the same state as with the disc never moved', () => {
+    // A finite lake 3 columns wide (x 2 … 45, z 4 … 5, y 10 … 11: 1,408 eighths) in rock over a dry cavern under its far
+    // column (x 34 … 45, y 1 … 8), joined by a hole broken in the floor at (40, 9, 4), column 2. The drain runs across
+    // the column edge x 32: the water of columns 0 and 1 reaches the hole only through column 2. With the disc (−1, 0)
+    // radius 2 (columns ≤ 1 inside), the break's ticks park in column 2 and nothing moves: the lake stops at the edge.
+    // (An opening inside the disc would let the water inside spill into the parked columns, which only receive: the
+    // stream case above. Thin layers at rest depend on the order water arrives in (D2), so that run would end elsewhere.)
+    const make = (): SimWorld => {
+      const w = createSimWorld({ x0: 0, y0: 0, z0: -16, w: 48, h: 16, d: 48 }, () => STONE);
+      for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.setBlock(x, y, z, AIR);
+      for (let x = 34; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 1; y <= 8; y++) w.setBlock(x, y, z, AIR);
+      for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.write(x, y, z, (AIR << 8) | (WATER_SOURCE | FLUID_FINITE));
+      return w;
+    };
+    const values = (w: SimWorld): number[] => {
+      const out: number[] = [];
+      for (let y = 0; y < 16; y++) for (let z = -16; z < 32; z++) for (let x = 0; x < 48; x++) out.push(w.value(x, y, z));
+      return out;
+    };
+    // The disc never moved: every column inside, from the break to rest.
+    const a = make();
+    const simA = simOf(a);
+    edit(a, simA, 40, 9, 4, AIR << 8);
+    const ticksA = runToRest(simA, 20_000);
+    expect(simA.pendingCount(), `at rest (${ticksA} ticks)`).toBe(0);
+    let leftNear = 0;
+    for (let x = 16; x < 32; x++) for (let y = 10; y <= 11; y++) for (let z = 4; z <= 5; z++) leftNear += eighthsOf(a.value(x, y, z));
+    expect(leftNear, 'column 1\'s water drained across the edge').toBeLessThan(512);
+    let inCavern = 0;
+    for (let x = 34; x <= 45; x++) for (let y = 1; y <= 8; y++) for (let z = 4; z <= 5; z++) inCavern += eighthsOf(a.value(x, y, z));
+    expect(inCavern).toBeGreaterThan(512);
+    // The edge between: the break's 7 ticks park in column 2, and 200 ticks change nothing.
+    const b = make();
+    const simB = simOf(b);
+    simB.setDisc(-1, 0, 2);
+    edit(b, simB, 40, 9, 4, AIR << 8);
+    const start = values(b);
+    for (let t = 0; t < 200; t++) expect(simB.tick().changed).toBe(0);
+    expect(values(b), 'the lake stopped at the edge').toEqual(start);
+    expect([simB.pendingCount(), simB.parkedCount(), simB.nextDue()]).toEqual([0, 7, -1]);
+    expect(Array.from(simB.parkedColumns())).toEqual([colKey(2, 0)]);
+    // The far columns in (the disc (1, 0)): it drains; mid-drain the disc moves away from every column with ticks, and
+    // 200 ticks change nothing again; back, it runs to rest.
+    simB.setDisc(1, 0, 2);
+    for (let t = 0; t < 300; t++) simB.tick();
+    const mid = values(b);
+    expect(mid, 'draining').not.toEqual(start);
+    simB.setDisc(40, 0, 2);
+    expect(simB.pendingCount()).toBe(0);
+    for (let t = 0; t < 200; t++) expect(simB.tick().changed).toBe(0);
+    expect(values(b)).toEqual(mid);
+    simB.setDisc(1, 0, 2);
+    const ticksB = runToRest(simB, 20_000);
+    expect(simB.pendingCount()).toBe(0);
+    expect(ticksB + 300, 'the same ticks of water movement').toBe(ticksA);
+    expect(b.finiteEighths()).toBe(a.finiteEighths());
+    expect(values(b), 'the same state as with the disc never moved').toEqual(values(a));
   });
 });
 

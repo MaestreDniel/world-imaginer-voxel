@@ -4788,7 +4788,8 @@ describe('master spec amendments (SP7b §16)', () => {
   test('§4.8\'s sim distance ≤ RD (SP7b spec §16 item 8)', () => {
     const at = text.indexOf('### 4.8 Lighting');
     const s48 = text.slice(at, text.indexOf('### 4.9 ', at));
-    expect(s48).toContain('- it spans at most the 3×3 Published columns (the sim distance is ≤ RD, a user setting; SP7c checks that a tick\'s 3 × 3 stays Published at the RD ring);');
+    // SP7c's check became the page's holds (the SP7c spec §16 item 11; the SP7c describe's pin).
+    expect(s48).toContain('- it spans at most the 3×3 Published columns (the sim distance is ≤ RD, a user setting; the page holds the sim disc\'s 3 × 3 (`simHolds`, SP7c));');
     expect(s48).not.toContain('RD−2');
   });
 
@@ -5279,6 +5280,14 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(s412).toContain('2. The sim worker, immediately and not on a tick: validates, writes block and fluid, bumps `blockVersion`, updates heightmaps, relights incrementally, records the diff and schedules fluid ticks for each edited voxel and its 6 neighbours (SP7c; paste, cut and move schedule none until SP7e), clicks validated on the block state (`looseFluid`, SP7c).');
     expect(s412).toContain('3. It posts `{dirty: secKeys}`, and the sim posts `ticked` for its own changes (SP7c).');
     expect(s412.join('\n'), 'the SP7b wording of step 2').not.toContain('schedules fluid ticks for the 6 neighbours (SP7c), and records the diff');
+  });
+
+  test('§4.8: the page holds the sim disc\'s 3 × 3 (SP7c spec §16 item 11)', () => {
+    const at = text.indexOf('### 4.8 Lighting');
+    const s48 = text.slice(at, text.indexOf('### 4.9 ', at)).split('\n');
+    expect(s48).toContain('- it spans at most the 3×3 Published columns (the sim distance is ≤ RD, a user setting; the page holds the sim disc\'s 3 × 3 (`simHolds`, SP7c));');
+    expect(s48.join('\n'), 'the SP7b wording').not.toContain('SP7c checks that a tick\'s 3 × 3 stays Published at the RD ring');
+    expect(spec).toContain('11. **§4.8** (M:1175): "SP7c checks that a tick\'s 3 × 3 stays Published at the RD ring" → "the page holds the sim disc\'s 3 × 3 (`simHolds`, SP7c)".');
   });
 
   test('F1-F3 parked at \'SP7e\' (SP7c spec §15.1, approval III)', () => {

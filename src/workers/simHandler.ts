@@ -67,8 +67,14 @@
  *   built and its column sampler set, every class cache dropped (`dropAll`), and the loop may run (`wake`). The loop
  *   never arms a timer before the first `simResume`, while paused, after a latch or after `stop()`, so a handler that
  *   never receives one (every user before the page posts it) runs no timer. **`simPause`** (no reply): the loop stopped,
- *   the heap kept. **`view`**: the engine's disc set (`setDisc`), the loop woken (parked ticks may now lie inside it),
- *   answered `viewed {seq}`; NOT_ATTACHED before the attach.
+ *   the heap kept. **`view`** (§5.1, §7, D9): between ticks, the engine's disc set (`setDisc`: every pending entry
+ *   outside the new disc parks at once with its remaining delay, and every entry popped outside it parks, so no tick
+ *   writes outside the disc's 3 × 3, the page's `simHoldSet`), the loop woken (parked ticks may now lie inside it),
+ *   then `viewed {seq}` at once, after any pending `ticked` (D23): the page releases the holds the new disc no longer
+ *   needs only on it. The sim worker never sees a Publish, and the loop has no wake rule of its own for one: while a
+ *   parked column lies inside the disc the engine's `nextDue` keeps it ticking, so that column resumes within one tick
+ *   of being Published (§4.4); with neither the heap nor a parked column inside the disc holding work it sleeps.
+ *   NOT_ATTACHED before the attach.
  * - **Scheduling** (§6.1, D12; `applyEdits`' hooks): an accepted batch's `written(x, y, z)`, once per edit whose value
  *   changed and never for a `still` one (paste, cut, move), invalidates the engine's kept derivations the voxel reaches
  *   (`invalidate`) and schedules the voxel and its 6 neighbours `REVEAL_TICKS_WATER` ticks on, straight into the engine
@@ -552,7 +558,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     resumed = true;
     wake();
   };
-  /** A `view` arriving: the engine's disc set, the loop woken, answered `viewed`. */
+  /** A `view` arriving: the engine's disc set (the re-park), the loop woken, answered `viewed` after any pending `ticked`. */
   const onView = (m: ViewMsg, post: (r: SimReply) => void): void => {
     if (engine === null) return send(err(null, 'NOT_ATTACHED', 'no attach yet'), post);
     engine.sim.setDisc(m.cx, m.cz, m.simDistance);
