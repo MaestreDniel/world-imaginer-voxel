@@ -8,7 +8,8 @@
  * - **Changed** since the last committed flush: an edit reply (`editsSince()` above the count that flush captured), a
  *   `ticked` post with changes (`simChanged()`, SP7c spec §5.5, D26: the sim's moved water), the state's parts
  *   (`createStateParts`' version: the pose, the time, the hotbar, the places), the history's version, a `markChanged()`
- *   (a pending `record`, a place) or a failed flush. A post captures the five; its `flushed` ok commits
+ *   (a pending `record`, a place) or a failed flush. A `historyOwed` open (an old save's history migrated at the open,
+ *   SP7c spec §6.5, §8.2, D38) counts as a moved history until a flush commits it, so the first post carries it. A post captures the five; its `flushed` ok commits
  *   only what it captured, so what arrives while it is in flight still counts for the next tick. A failed flush keeps
  *   "changed", so every later tick and trigger posts again. The check reads versions and counts only (D28's third
  *   lever): an unchanged tick builds nothing.
@@ -184,6 +185,12 @@ export interface AutosaveDeps {
   /** Every `flushed` (the storage notices, Task 29); never called for a `SimFailed`. */
   onResult(r: FlushedMsg): void;
   /**
+   * True when the history as opened is not the stored one (an old save's steps migrated to finite water at the open,
+   * SP7c spec §6.5, §8.2, D38): the history counts as moved, and is posted, until a flush that carries it commits.
+   * None (false): the history as opened is the stored one.
+   */
+  readonly historyOwed?: boolean;
+  /**
    * When given, as the work for a post starts: a tick's or a trigger's change check, or `flushNow`'s and `beforeLeave`'s
    * build (the bench's clock of a flush's main-thread work, SP5b spec §6.2).
    */
@@ -234,9 +241,13 @@ export function createAutosave(o: AutosaveDeps): Autosave {
   let failedSeq = 0;
   let ticking: Promise<void> | null = null;
 
-  /** What the last committed flush captured; at the open, the world as opened. */
+  /**
+   * What the last committed flush captured; at the open, the world as opened. An owed history's version is NaN, equal
+   * to no version, so every post carries the history until one commits.
+   */
   let committed: Capture = {
-    seq: 0, edits: o.editsSince(), sims: o.simChanged(), marks: 0, historyVersion: o.historyVersion(), stateVersion: o.state.version(),
+    seq: 0, edits: o.editsSince(), sims: o.simChanged(), marks: 0, historyVersion: o.historyOwed === true ? Number.NaN : o.historyVersion(),
+    stateVersion: o.state.version(),
   };
 
   const timer = o.clock.setInterval(() => { void tick(); }, AUTOSAVE_MS);

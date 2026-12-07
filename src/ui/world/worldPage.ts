@@ -3590,6 +3590,12 @@ export interface SavedOpen {
   readonly load: SavedLoad;
   /** The record later `record` messages and the backup are built from (§3.6). */
   readonly kept: WorldRecord;
+  /**
+   * True when `history` is not what is stored and no rewrite stored it (an old save's steps migrated to finite water,
+   * SP7c spec §6.5, §8.2, D38): the autosave's first flush writes it (`createPageAutosave`'s `historyOwed`), in the
+   * transaction that writes `fluidSim: 1` and the migrated entries.
+   */
+  readonly historyOwed: boolean;
   /** The world's lock (§3.5), held until the page releases it on `pagehide` or at its teardown. */
   readonly lock: WorldHold;
 }
@@ -3648,17 +3654,20 @@ export async function openSavedWorld(o: {
   // A rewrite stores every step before `loaded` (SP5c spec §5): none of them is posted again.
   const rewritten = load.rewrite?.history ?? null;
   const historyIds = rewritten === null ? old.ids : { ...old.ids, stored: new Set([...rewritten.done, ...rewritten.undone]) };
-  return { ok: true, opened: { kv, session, state: read.state, history: old.history, historyIds, notices: read.notices, load, kept, lock } };
+  const historyOwed = old.migrated && rewritten === null;
+  return { ok: true, opened: { kv, session, state: read.state, history: old.history, historyIds, notices: read.notices, load, kept, historyOwed, lock } };
 }
 
 /**
  * The history of a world opened without `fluidSim` (a save from before SP7c; §6.5, §8.2, D38): both sides through
- * `migrateHistoryFluid`, each step keeping its id; when any value changed, no id counts as stored **(plan)**, so the
- * first flush writes every step whole, in the transaction that writes `fluidSim: 1` and the migrated entries. A world
- * with `fluidSim`, or a history with no water value to migrate, is returned as read.
+ * `migrateHistoryFluid`, each step keeping its id; when any value changed (`migrated`), no id counts as stored
+ * **(plan)**, so the first flush writes every step whole, in the transaction that writes `fluidSim: 1` and the migrated
+ * entries: the page's autosave is told the history is owed (`SavedOpen.historyOwed`), so that flush carries it even
+ * when the history never moves. A world with `fluidSim`, or a history with no water value to migrate, is returned as
+ * read.
  */
-function oldSaveHistory(world: WorldRecord, history: HistoryRecord, ids: HistoryIds): { history: HistoryRecord; ids: HistoryIds } {
-  if (world.fluidSim === 1) return { history, ids };
+function oldSaveHistory(world: WorldRecord, history: HistoryRecord, ids: HistoryIds): { history: HistoryRecord; ids: HistoryIds; migrated: boolean } {
+  if (world.fluidSim === 1) return { history, ids, migrated: false };
   const done = migrateHistoryFluid(history.done);
   const undone = migrateHistoryFluid(history.undone);
   const of = new Map(ids.of);
@@ -3673,8 +3682,8 @@ function oldSaveHistory(world: WorldRecord, history: HistoryRecord, ids: History
   };
   keep(history.done, done);
   keep(history.undone, undone);
-  if (!changed) return { history, ids };
-  return { history: { ...history, done, undone }, ids: { of, stored: new Set(), next: ids.next } };
+  if (!changed) return { history, ids, migrated: false };
+  return { history: { ...history, done, undone }, ids: { of, stored: new Set(), next: ids.next }, migrated: true };
 }
 
 /**
@@ -3953,6 +3962,8 @@ export function createPageAutosave(o: {
   readonly blockHistory: Pick<BlockHistory, 'snapshot' | 'version'> & Partial<Pick<BlockHistory, 'idle' | 'drained'>>;
   /** The open's step ids (`SavedOpen.historyIds`); none for a world opened with no stored step. */
   readonly historyIds?: HistoryIds | null;
+  /** `SavedOpen.historyOwed` (an old save's migrated history, SP7c D38): the first flush carries the history; none: false. */
+  readonly historyOwed?: boolean;
   readonly sim: Pick<SimClient, 'flush'>;
   settled(): Promise<void>;
   /** The edit path's `bulkPending` (SP5c spec §2.8): the tick's and a leave's 5,000 ms wait; none (false) when not given. */
@@ -4008,6 +4019,7 @@ export function createPageAutosave(o: {
     simChanged: () => o.simChanged?.() ?? 0,
     onResult: (r) => o.onResult(r),
     onBuild: o.onBuild,
+    historyOwed: o.historyOwed,
   });
   return { ...autosave, build: () => ({ state: state.record(), history: history(true) }) };
 }
@@ -6203,6 +6215,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         hotbar: () => worldHotbar,
         blockHistory,
         historyIds: opened.historyIds,
+        // An old save's migrated history (SP7c D38): written by the first tick with the record and the entries.
+        historyOwed: opened.historyOwed,
         sim: simClient!,
         places: () => worldPlaces.list,
         settled: editPath.settled,
