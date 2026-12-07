@@ -17,7 +17,12 @@
  * - **Accepted:** the step moves to the other side and "Undo · blocks" or "Redo · blocks" shows for 1.5 s. **Refused
  *   as `changed`** (SP5b D32; the step's blocks were changed since, by another edit or by an edit saved without its
  *   step before a reload): the step is dropped (by identity) and "Can't undo there: the blocks changed" ("Can't redo
- *   there: …") shows for 4 s, so the next press reaches the older steps. **Otherwise refused:** the step stays;
+ *   there: …") shows for 4 s, so the next press reaches the older steps. When the water moved instead (SP7c spec §6.5,
+ *   D7: the sim's writes never enter the history), `WATER_MOVED_UNDO` / `WATER_MOVED_REDO` show for the same 4 s: the
+ *   posted batch is re-read, a voxel *differing* where its value now is not its first edit's `expect`, and the water
+ *   notice shows when some voxel differs and either every differing voxel differs in its fluid byte only or some
+ *   differing voxel holds water now where its `expect` held none; otherwise (no voxel differing on the re-read
+ *   included) the blocks' text. **Otherwise refused:** the step stays;
  *   `unloaded` and `regenerating` show "Can't undo there: not loaded" / "… regenerating" ("Can't redo there: …") for
  *   4 s; `noProto`, `full` and `failed` show nothing of their own (the edit path already shows `full`'s notice, and the
  *   sim's failure its own).
@@ -35,6 +40,7 @@
 import { NO_ENTRY } from '../../sim/diffStore';
 import { MAX_STEP_EDITS } from '../../sim/edits';
 import type { Edit } from '../../workers/protocol';
+import { FLUID_WATER, fluidType } from '../../world/blocks/fluid';
 import type { EditOutcome } from './editPath';
 
 /** The steps the history keeps (spec §4.5). */
@@ -45,6 +51,10 @@ export const MAX_HISTORY_EDITS = 65_536;
 const DONE_NOTICE_MS = 1500;
 /** How long a refusal's "Can't undo there: …" shows (D13). */
 const REFUSED_NOTICE_MS = 4000;
+/** A `changed` undo's notice where the water moved (SP7c spec §6.5, D7; the controller's wording). */
+export const WATER_MOVED_UNDO = "Can't undo there: the water has moved";
+/** A `changed` redo's notice where the water moved (SP7c spec §6.5, D7). */
+export const WATER_MOVED_REDO = "Can't redo there: the water has moved";
 
 /** One action's edits, each voxel's DiffStore entry before and after it (`NO_ENTRY` for none). */
 export interface BlockStep {
@@ -127,11 +137,35 @@ export function createBlockHistory(o: {
     return out;
   };
 
+  /**
+   * Whether a `changed` refusal of `edits` is the water's (SP7c spec §6.5, D7): re-read, each voxel's value now against
+   * its first edit's `expect` (the one the sim checks against the world; a later edit of the voxel expects the earlier
+   * one's value); some voxel differs, and every differing voxel differs in its fluid byte only or some differing voxel
+   * holds water now where its `expect` held none.
+   */
+  const waterMoved = (edits: readonly Edit[]): boolean => {
+    const seen = new Set<string>();
+    let differs = false;
+    let fluidOnly = true;
+    for (const e of edits) {
+      const k = `${e.x},${e.y},${e.z}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const now = o.read(e.x, e.y, e.z);
+      if (now === e.expect) continue;
+      differs = true;
+      if (fluidType(now & 0xff) === FLUID_WATER && fluidType(e.expect & 0xff) !== FLUID_WATER) return true;
+      if (now >>> 8 !== e.expect >>> 8) fluidOnly = false;
+    }
+    return differs && fluidOnly;
+  };
+
   const run = async (press: Press): Promise<void> => {
     const from = press === 'undo' ? done : undone;
     const step = from[from.length - 1];
     if (step === undefined) return;
-    const out = await o.post(editsOf(step, press));
+    const edits = editsOf(step, press);
+    const out = await o.post(edits);
     // By identity: a step recorded (or restored) while this post was pending may sit above it now.
     const take = (): void => {
       const i = from.lastIndexOf(step);
@@ -144,7 +178,9 @@ export function createBlockHistory(o: {
       o.notices.show(press === 'undo' ? 'Undo · blocks' : 'Redo · blocks', DONE_NOTICE_MS);
     } else if (out.why === 'changed') {
       take();
-      o.notices.show(`Can't ${press} there: the blocks changed`, REFUSED_NOTICE_MS);
+      const text = !waterMoved(edits) ? `Can't ${press} there: the blocks changed`
+        : press === 'undo' ? WATER_MOVED_UNDO : WATER_MOVED_REDO;
+      o.notices.show(text, REFUSED_NOTICE_MS);
     } else if (out.why === 'unloaded' || out.why === 'regenerating') {
       o.notices.show(`Can't ${press} there: ${out.why === 'unloaded' ? 'not loaded' : 'regenerating'}`, REFUSED_NOTICE_MS);
     }

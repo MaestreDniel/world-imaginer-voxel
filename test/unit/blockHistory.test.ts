@@ -4,7 +4,8 @@
  * value read now when a side has no entry, a press held while a post is pending, and the refusals' notices. SP5b
  * (spec §3.4 step 6, D6, D32): `snapshot` and `restore` (each side the newest 100), `version`, and a step refused as
  * `'changed'` dropped. SP5c (spec §5, D14): at most 65,536 edits over both sides, the oldest undo steps dropped by
- * `record`; `restore` drops a step over `MAX_STEP_EDITS`, then the oldest undo steps, then `undone[0]`.
+ * `record`; `restore` drops a step over `MAX_STEP_EDITS`, then the oldest undo steps, then `undone[0]`. SP7c (spec §6.5,
+ * D7): a `'changed'` refusal where the water moved says so ("Can't undo there: the water has moved").
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { colKey } from '../../src/core/coords';
@@ -12,7 +13,9 @@ import { NO_ENTRY } from '../../src/sim/diffStore';
 import { MAX_STEP_EDITS } from '../../src/sim/edits';
 import type { Edit, EditedMsg } from '../../src/workers/protocol';
 import { AIR, DIRT, STONE } from '../../src/world/blocks/index';
-import { BLOCK_HISTORY_STEPS, createActionPost, createBlockHistory, MAX_HISTORY_EDITS, type BlockStep } from '../../src/ui/world/blockHistory';
+import {
+  BLOCK_HISTORY_STEPS, createActionPost, createBlockHistory, MAX_HISTORY_EDITS, WATER_MOVED_REDO, WATER_MOVED_UNDO, type BlockStep,
+} from '../../src/ui/world/blockHistory';
 import { createEditLatency } from '../../src/ui/world/editLatency';
 import { createEditPath } from '../../src/ui/world/editPath';
 
@@ -402,6 +405,100 @@ describe('createBlockHistory (SP5a spec §4.5, D13)', () => {
     expect([r.history.size, r.history.redoSize]).toEqual([5, 7]);
     // No press ran before the previous reply: no post while another waited.
     expect(r.overlaps).toEqual([]);
+  });
+});
+
+describe('undo\'s water notice (SP7c spec §6.5, D7)', () => {
+  /** Air holding a user's full block of water (8/8: level 0, finite), and the same voxel after the sim left 3/8. */
+  const WATER8_V = AIR_V | 0x90;
+  const WATER3_V = AIR_V | 0x95;
+
+  test('an undo refused `changed` where the only difference is a fluid byte (3/8 instead of 8/8) shows \'Can\'t undo there: the water has moved\' for 4 s and drops the step', async () => {
+    const r = rig();
+    await r.action([set(1, STONE_V, AIR_V)]);
+    await r.action([set(2, WATER8_V, AIR_V)]);
+    // The sim moved 5/8 of x 2's water away: same block, another fluid byte.
+    r.entries.set(r.key(2, Y, 0), WATER3_V);
+    await r.press('undo');
+    expect(WATER_MOVED_UNDO).toBe('Can\'t undo there: the water has moved');
+    expect(r.shown).toEqual([[WATER_MOVED_UNDO, 4000]]);
+    expect([r.history.size, r.history.redoSize]).toEqual([1, 0]);
+    expect(r.value(2, Y, 0)).toBe(WATER3_V);
+    // Dropped: the next press reaches the older step.
+    await r.press('undo');
+    expect(r.value(1, Y, 0)).toBe(AIR_V);
+    expect([r.history.size, r.history.redoSize]).toEqual([0, 1]);
+  });
+
+  test('a redo likewise shows \'Can\'t redo there: the water has moved\'', async () => {
+    const r = rig();
+    await r.action([set(1, WATER8_V, AIR_V)]);
+    await r.action([set(1, STONE_V, WATER8_V)]);
+    // The stone's undo gives the water back; the sim then moves it, so the redo (expecting the 8/8) is refused.
+    await r.press('undo');
+    expect(r.value(1, Y, 0)).toBe(WATER8_V);
+    r.entries.set(r.key(1, Y, 0), WATER3_V);
+    await r.press('redo');
+    expect(WATER_MOVED_REDO).toBe('Can\'t redo there: the water has moved');
+    expect(r.shown).toEqual([['Undo · blocks', 1500], [WATER_MOVED_REDO, 4000]]);
+    expect([r.history.size, r.history.redoSize]).toEqual([1, 0]);
+    expect(r.value(1, Y, 0)).toBe(WATER3_V);
+  });
+
+  test('water now in a voxel the step left dry (`expect` air with fluid 0, read air with 0x93) shows the water notice', async () => {
+    const r = rig();
+    r.gen.set(r.key(1, Y, 0), STONE_V);
+    r.gen.set(r.key(2, Y, 0), STONE_V);
+    // One step breaks x 1 and x 2 (each now air with fluid 0, an entry).
+    await r.action([set(1, AIR_V, STONE_V), set(2, AIR_V, STONE_V)]);
+    // Water ran into x 1; x 2 was filled with dirt since, a block difference, so only the water rule names the notice.
+    r.entries.set(r.key(1, Y, 0), AIR_V | 0x93);
+    r.entries.set(r.key(2, Y, 0), DIRT_V);
+    await r.press('undo');
+    expect(r.shown).toEqual([[WATER_MOVED_UNDO, 4000]]);
+    expect([r.history.size, r.history.redoSize]).toEqual([0, 0]);
+  });
+
+  test('a block difference keeps \'Can\'t undo there: the blocks changed\'', async () => {
+    const r = rig();
+    // One step: water at x 1, stone at x 2. Since, the sim moved x 1's water (fluid only) and x 2 became dirt.
+    await r.action([set(1, WATER8_V, AIR_V), set(2, STONE_V, AIR_V)]);
+    r.entries.set(r.key(1, Y, 0), WATER3_V);
+    r.entries.set(r.key(2, Y, 0), DIRT_V);
+    await r.press('undo');
+    expect(r.shown).toEqual([['Can\'t undo there: the blocks changed', 4000]]);
+    expect([r.history.size, r.history.redoSize]).toEqual([0, 0]);
+  });
+
+  test('a voxel edited twice in the step is re-read against its first edit\'s `expect` only (the one the sim checks against the world)', async () => {
+    const r = rig();
+    // One step: water at x 2, then x 1 made stone and the stone made dirt. Its undo posts x 1's set (expect the dirt),
+    // x 1's revert (expect the stone, the batch's earlier value) and x 2's revert (expect the 8/8).
+    await r.action([set(2, WATER8_V, AIR_V), set(1, STONE_V, AIR_V), set(1, DIRT_V, STONE_V)]);
+    r.entries.set(r.key(2, Y, 0), WATER3_V);
+    await r.press('undo');
+    expect(r.posts[1]!.map((e) => e.expect)).toEqual([DIRT_V, STONE_V, WATER8_V]);
+    // x 1 still holds its dirt: only x 2 differs, in its fluid byte.
+    expect(r.shown).toEqual([[WATER_MOVED_UNDO, 4000]]);
+  });
+
+  test('a refusal where the re-read differs nowhere keeps today\'s text', async () => {
+    // A fake post refusing `changed` while every voxel still reads what the step expects (it changed back since).
+    const shown: Array<[string, number]> = [];
+    const posted: Edit[][] = [];
+    const h = createBlockHistory({
+      post: (edits) => { posted.push([...edits]); return Promise.resolve({ ok: false, why: 'changed' }); },
+      read: () => WATER8_V,
+      pending: () => false,
+      settled: () => Promise.resolve(),
+      notices: { show: (text, ms) => { shown.push([text, ms]); } },
+    });
+    h.record({ edits: [{ x: 1, y: Y, z: 0, before: NO_ENTRY, after: WATER8_V }] });
+    h.undo();
+    await h.drained();
+    expect(posted).toEqual([[{ x: 1, y: Y, z: 0, op: 'revert', value: 0, expect: WATER8_V }]]);
+    expect(shown).toEqual([['Can\'t undo there: the blocks changed', 4000]]);
+    expect([h.size, h.redoSize]).toEqual([0, 0]);
   });
 });
 
