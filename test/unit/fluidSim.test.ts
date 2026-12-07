@@ -4,8 +4,8 @@ import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { springOutlet } from '../../src/gen/fluids/reveal';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
-import { createFluidSim, createSimLoop, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
-import { CLASS_FINITE, CLASS_MISSING } from '../../src/sim/permanence';
+import { createFluidSim, createSimLoop, SlotTable, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
+import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { FLUID_FINITE, FLUID_WATER, fluidType, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
@@ -739,6 +739,25 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
       w.classOf = () => CLASS_FINITE;
       return w;
     };
+    /**
+     * `rock()` with a sea basin (x −14 … −3) and a lake basin (x −1 … 10), z −6 … 6, y 1 … 3, each full of proto sources
+     * under open air, a stone wall at x −2 between them, and a dry cave (x 3 … 7, z −2 … 2, y −3 … −1) under the
+     * lake's stone floor; the sea classed permanent, every other voxel finite.
+     */
+    const lakeBySea = (): SimWorld => {
+      const w = rock();
+      for (let z = -6; z <= 6; z++) {
+        for (let x = -14; x <= 10; x++) {
+          if (x === -2) continue;
+          for (let y = 1; y <= 19; y++) w.setBlock(x, y, z, AIR);
+          for (let y = 1; y <= 3; y++) w.setFluid(x, y, z, WATER_SOURCE);
+        }
+      }
+      for (let z = -2; z <= 2; z++) for (let x = 3; x <= 7; x++) for (let y = -3; y <= -1; y++) w.setBlock(x, y, z, AIR);
+      w.generate();
+      w.classOf = (x) => (x <= -3 ? CLASS_PERMANENT : CLASS_FINITE);
+      return w;
+    };
     const fixtures: Fixture[] = [
       ['the lone source', loneSource, (w, sim) => { scheduleAround(sim, 0, 1, 0); runToRest(sim, 1000); }],
       ['the spring\'s cut and uncut fall', cliffSpring, (w, sim) => {
@@ -748,6 +767,15 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
         expect(runToRest(sim, 1000)).toBeLessThan(1000);
       }],
       ['the capped spill', lakeStaircase, (w, sim) => { edit(w, sim, 13, 6, 0, AIR << 8); expect(runToRest(sim, 20_000)).toBeLessThan(20_000); }],
+      // A finite lake beside a permanent sea (rulings R26: the kept seed answers and drain grids): its floor broken into a
+      // dry cave, then the wall between them, so the sea's sources come to feed out as the lake drains beside them.
+      ['the lake beside the sea', lakeBySea, (w, sim) => {
+        edit(w, sim, 5, 0, 0, AIR << 8);
+        expect(runToRest(sim, 400)).toBeGreaterThan(0);
+        edit(w, sim, -2, 2, 0, AIR << 8);
+        edit(w, sim, -2, 3, 0, AIR << 8);
+        expect(runToRest(sim, 20_000)).toBeLessThan(20_000);
+      }],
       // Task 18's lake rim broken above a valley (`lakeRimWorld`, the tick-log fixture above).
       ['the lake rim', lakeRimWorld, (w, sim) => {
         edit(w, sim, 30, 32, 24, AIR << 8);
@@ -819,6 +847,72 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     expect(pop()).toBe(1);
     sim.invalidate(-11, 1, -11);
     expect(pop()).toBe(1);
+  });
+
+  test('a column first derived later in a tick that already wrote within its reach is derived again at its next pop (the Task 38a review\'s B2)', () => {
+    // A corridor in rock at y 1, z 0, x −3 … 8, its source at x −3 in column A (−1, 0): the flow advances one block per
+    // water step and reaches A's last voxel (−1, 1, 0) at tick T. A rock voxel of C (0, 0), due at T, pops after it (A
+    // orders before C) and derives C for the first time, after that write. At T + 5 C's first pop is the flow's
+    // (0, 1, 0), and no pop before it writes: a copy of C kept from T would not pass (−1, 1, 0), so the flow would stop
+    // at C's edge with the cache and run on to x 4 without it.
+    const make = (): SimWorld => {
+      const w = rock();
+      for (let x = -3; x <= 8; x++) w.setBlock(x, 1, 0, AIR);
+      w.setFluid(-3, 1, 0, WATER_SOURCE);
+      w.generate();
+      w.clearFlows();
+      return w;
+    };
+    const run = (deriveCache: boolean, t: number): Logged[] => {
+      const w = make();
+      const log: Logged[] = [];
+      const sim = simOf(w, { log, deriveCache });
+      scheduleAround(sim, -3, 1, 0);
+      if (t > 0) sim.schedule(8, 5, 0, t);
+      runToRest(sim, 200);
+      return log;
+    };
+    const t = run(false, 0).find((e) => e.x === -1 && e.y === 1 && e.z === 0)!.tick;
+    const off = run(false, t);
+    expect(off.filter((e) => e.tick === t).map((e) => [e.x, e.y, e.z]), 'the only write of tick T').toEqual([[-1, 1, 0]]);
+    expect(off.filter((e) => e.tick === t + 5).map((e) => [e.x, e.y, e.z]), 'the only write of T + 5').toEqual([[0, 1, 0]]);
+    expect(off.some((e) => e.x === 4 && e.y === 1 && e.z === 0 && isWater(e.after & 0xFF)), 'the flow reaches x 4').toBe(true);
+    expect(run(true, t)).toEqual(off);
+  });
+
+  test('a re-derived column reads its kept seed answers: only the sources a write can change are read again (rulings R26)', () => {
+    // A finite pond of 768 proto sources (x, z 0 … 15, y 1 … 3) in column (0, 0); a dry voxel above it popped per tick.
+    const w = widePlane();
+    for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) for (let y = 1; y <= 3; y++) w.setFluid(x, y, z, WATER_SOURCE);
+    w.generate();
+    w.classOf = () => CLASS_FINITE;
+    const ew = engineWorld(w);
+    let reads = 0;
+    const counting: EngineWorld = { ...ew, protoFluid: (x, y, z) => { reads++; return ew.protoFluid(x, y, z); } };
+    const sim = simOf(w, { world: counting });
+    const pop = (): [derived: number, reads: number] => {
+      const d = sim.derivations;
+      reads = 0;
+      sim.schedule(5, 10, 5, 1);
+      sim.tick();
+      return [sim.derivations - d, reads];
+    };
+    const [d1, r1] = pop();
+    expect(d1, 'C derived at its first pop').toBe(1);
+    expect(r1, 'every source within the cap answered').toBeGreaterThanOrEqual(768);
+    // A block 15 blocks east of the pond (column (1, 0)): C derived again, its sources' answers kept.
+    w.write(20, 5, 5, STONE << 8);
+    sim.invalidate(20, 5, 5);
+    const [d2, r2] = pop();
+    expect(d2).toBe(1);
+    expect(r2, 'no source answered again').toBeLessThan(64);
+    // A write beside the pond's edge source (16, 2, 8) → its answer, and only the few the write can change, read again.
+    w.write(16, 2, 8, STONE << 8);
+    sim.invalidate(16, 2, 8);
+    const [d3, r3] = pop();
+    expect(d3).toBe(1);
+    expect(r3).toBeLessThan(64);
+    expect(r3).toBeGreaterThan(r2);
   });
 
   test('a column with no proto calls onColumnGone once', () => {
@@ -1203,5 +1297,32 @@ describe('the stepper\'s counters through the engine: absorbed and missing (SP7c
     expect(sim.tick().changed).toBe(0);
     expect([sim.absorbed, sim.missing]).toEqual([0, 1]);
     expect([sim.absorbed, sim.missing], 'the stepper\'s counters').toEqual([stepperOf(sim).absorbed, stepperOf(sim).missing]);
+  });
+});
+
+describe('SlotTable: the engine\'s voxel-key table (rulings R26)', () => {
+  test('answers as a Map over 20,000 random sets, gets and deletes of keys up to 2^48', () => {
+    const t = new SlotTable();
+    const m = new Map<number, number>();
+    const rnd = lcg(7);
+    // Keys as the heap's dedup keys: colKey · 98,304 + index, a few hundred columns.
+    const keys = Array.from({ length: 600 }, () => (2 ** 31 + Math.floor(rnd() * 300)) * 98_304 + Math.floor(rnd() * 98_304));
+    for (let i = 0; i < 20_000; i++) {
+      const k = keys[Math.floor(rnd() * keys.length)]!;
+      const op = rnd();
+      if (op < 0.5) {
+        const v = Math.floor(rnd() * 1_000_000);
+        t.set(k, v);
+        m.set(k, v);
+      } else if (op < 0.8) {
+        t.delete(k);
+        m.delete(k);
+      }
+      expect(t.get(k)).toBe(m.get(k) ?? -1);
+    }
+    expect(t.size).toBe(m.size);
+    for (const k of keys) expect(t.get(k)).toBe(m.get(k) ?? -1);
+    t.clear();
+    expect([t.size, t.get(keys[0]!)]).toEqual([0, -1]);
   });
 });

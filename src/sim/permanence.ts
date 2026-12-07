@@ -38,7 +38,9 @@
  *   parks P's ticks until then.
  * - **Open water at a glance** (`openWater`, §3.4 "Classes on the map"): rule 1's untagged permanent test alone over the
  *   voxel's column's own proto and sample, for the drain map, which reads the current world of P's 5 × 5 and cannot
- *   afford the exact classes (they would read the protos of a 9 × 9).
+ *   afford the exact classes (they would read the protos of a 9 × 9). A pure function of generated data, so each answer
+ *   read with the proto present is kept in the column's entry (two more bitsets, `open`/`openKnown`, allocated at the
+ *   first one kept) until `drop`/`dropAll` (rulings R26: the drain map asks it for every water voxel it reads).
  * - **The cache**: per column (`colKey`), two bitsets over its 98,304 voxels, index (y + 64)·256 + lz·16 + lx (`perm`,
  *   the class; `known`, classified), and the column's sample, built by `inp.sample` once per column life and kept until
  *   `drop`/`dropAll` (a column freed, a terrain Apply). `CLASS_MISSING` (missing data, as above, or a null sample) is
@@ -128,7 +130,9 @@ export interface Permanence {
    * water with cave byte 0 whose nearest quart corner (its column's sample) is not a lake's. It reads the column's own
    * proto and sample only: no spring test (untagged water under such a corner is permanent, a spring or not), no
    * connection search, no derivation; false without the proto or the sample, or for y outside −64 … 319 (the safe
-   * side: the drain map then reads the water as finite).
+   * side: the drain map then reads the water as finite). An answer read with the proto present is kept in the column's
+   * entry until `drop`/`dropAll` and answered without reading the proto again (a pure function of generated data: the
+   * engine asks it only inside a ticking column's 5 × 5, whose protos `tickReady` holds).
    */
   openWater(x: number, y: number, z: number): boolean;
   /**
@@ -189,6 +193,9 @@ interface ColumnEntry {
   searched: boolean;
   /** Rule 2 has classified every non-proto water voxel of the column. */
   derived: boolean;
+  /** `openWater`'s kept answers (null until the first is kept): the answer, and answered. */
+  open: Uint8Array | null;
+  openKnown: Uint8Array | null;
 }
 
 /**
@@ -309,7 +316,10 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     const s = inp.sample(cx, cz);
     if (s === null) return null;
     stats.samplesBuilt++;
-    e = { perm: new Uint8Array(BITSET_BYTES), known: new Uint8Array(BITSET_BYTES), sample: s, searched: false, derived: false };
+    e = {
+      perm: new Uint8Array(BITSET_BYTES), known: new Uint8Array(BITSET_BYTES), sample: s, searched: false, derived: false, open: null,
+      openKnown: null,
+    };
     cache.set(key, e);
     stats.columns++;
     return e;
@@ -650,14 +660,31 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       if (y < Y_MIN || y >= Y_END) return false;
       const cx = x >> 4;
       const cz = z >> 4;
-      const v = protoOf(cx, cz);
-      if (v === null) return false;
       const lx = x & 15;
       const lz = z & 15;
+      const i = ((y - Y_MIN) << 8) | (lz << 4) | lx;
+      const byte = i >> 3;
+      const bit = 1 << (i & 7);
+      const had = cache.get(KEY(cx, cz));
+      if (had !== undefined && had.openKnown !== null && (had.openKnown[byte]! & bit) !== 0) return (had.open![byte]! & bit) !== 0;
+      const v = protoOf(cx, cz);
+      if (v === null) return false;
       const f = v.fluid(lx, y, lz);
-      if (!HAS_FLUID(f) || TYPE_OF(f) !== WATER || v.cave(lx, y, lz) !== 0) return false;
-      const e = entryOf(cx, cz);
-      return e !== null && e.sample.f.lakeMask[CORNER(e.sample, x, z)] !== 1;
+      let e: ColumnEntry | null | undefined = had;
+      let open = false;
+      if (HAS_FLUID(f) && TYPE_OF(f) === WATER && v.cave(lx, y, lz) === 0) {
+        e = entryOf(cx, cz);
+        if (e === null) return false;
+        open = e.sample.f.lakeMask[CORNER(e.sample, x, z)] !== 1;
+      }
+      // Kept in the column's entry when it has one (none is created for it): the proto was present.
+      if (e !== undefined) {
+        e.openKnown ??= new Uint8Array(BITSET_BYTES);
+        e.open ??= new Uint8Array(BITSET_BYTES);
+        e.openKnown[byte]! |= bit;
+        if (open) e.open[byte]! |= bit;
+      }
+      return open;
     },
     classifyNeeds(cx, cz, out) {
       let k = 0;

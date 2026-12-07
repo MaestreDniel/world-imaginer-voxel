@@ -10,7 +10,7 @@
 import { describe, expect, test } from 'vitest';
 import { CAVE_KIND } from '../../src/core/constants';
 import { colKey } from '../../src/core/coords';
-import { createDrainMaps, drainView, type DrainView } from '../../src/sim/drainMap';
+import { createDrainMaps, drainCell, drainView, type DrainView } from '../../src/sim/drainMap';
 import { CLASS_PERMANENT, createPermanence } from '../../src/sim/permanence';
 import { FLUID_WATER, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
@@ -247,5 +247,92 @@ describe('the per-layer drain map (SP7c spec §3.4 step 3, Point 1 (a))', () => 
     expect(m.missing).toBe(0);
     for (let i = 0; i < 10_000; i++) m.distance(15 + (i % 18), 10, -1 + ((i >> 4) % 18), 1, 0);
     expect(m.layersBuilt, 'kept for the tick').toBe(6);
+  });
+});
+
+/**
+ * The grids kept across ticks (rulings R26; `beginTick(v, true)`, the engine's derivation cache): a grid is built again
+ * only once a write named to `invalidate` changed a `drainCell` bit it reads, and every answer is a fresh build's.
+ */
+describe('the drain map\'s grids kept across ticks (rulings R26)', () => {
+  /** The lake with an opening in each of its six columns, as 'the grids are kept for the tick'. */
+  const sixOpenings = (): SimWorld => {
+    const w = lakeWorld();
+    for (const [x, z] of [[8, 8], [24, 8], [36, 8], [8, 18], [24, 18], [36, 18]] as const) w.setBlock(x, 9, z, AIR);
+    return w;
+  };
+  /** The query points: layers 9 … 11 over the lake and its rim. */
+  const points: Array<[number, number, number]> = [];
+  for (let y = 9; y <= 11; y++) for (let z = -1; z <= 22; z++) for (let x = -1; x <= 42; x++) points.push([x, y, z]);
+
+  test('drainCell: a path, an opening\'s own test, room at a glance', () => {
+    const g = (AIR << 8) | WATER_SOURCE;
+    const none = null;
+    expect(drainCell(AIR << 8, AIR << 8, none, 0, 0, 0), 'dry air: an opening\'s test, room').toBe(2 | 4);
+    expect(drainCell(STONE << 8, STONE << 8, none, 0, 0, 0), 'stone').toBe(0);
+    expect(drainCell(g, g, none, 0, 0, 0), 'untouched water, finite at a glance: a path and an opening\'s test, no room (8/8)').toBe(1 | 2);
+    expect(drainCell(g, g, () => true, 0, 0, 0), 'untouched open water: permanent at a glance, room').toBe(4);
+    expect(drainCell((AIR << 8) | finite(5), g, none, 0, 0, 0), 'finite 5/8').toBe(1 | 2 | 4);
+    expect(drainCell((AIR << 8) | water(2), g, none, 0, 0, 0), 'permanent at a glance (another byte, bit 7 clear)').toBe(4);
+  });
+
+  test('a tick with no write builds no grid and answers as before; a write\'s grids are built again', () => {
+    const w = sixOpenings();
+    const p = permanenceOf(w, 1);
+    const open = (x: number, y: number, z: number): boolean => p.openWater(x, y, z);
+    const m = createDrainMaps();
+    m.beginTick(viewOf(w, open), true);
+    const first = points.map(([x, y, z]) => m.distance(x, y, z));
+    expect(m.layersBuilt).toBeGreaterThan(6);
+    m.beginTick(viewOf(w, open), true);
+    expect(points.map(([x, y, z]) => m.distance(x, y, z))).toEqual(first);
+    expect(m.layersBuilt, 'every grid kept').toBe(0);
+    // The west opening's rim voxel turns to stone: column (0, 0)'s grids at y 10 (its openings) are built again.
+    w.write(0, 10, 10, STONE << 8);
+    m.invalidate(0, 10, 10);
+    m.beginTick(viewOf(w, open), true);
+    const fresh = mapsOf(viewOf(w, open));
+    expect(points.map(([x, y, z]) => m.distance(x, y, z))).toEqual(points.map(([x, y, z]) => fresh.distance(x, y, z)));
+    expect(m.layersBuilt).toBeGreaterThan(0);
+    expect(m.layersBuilt).toBeLessThan(fresh.layersBuilt);
+  });
+
+  test('kept grids answer as fresh builds through 300 random writes, each named with the drainCell bits it changed', () => {
+    const w = sixOpenings();
+    const p = permanenceOf(w, 1);
+    const open = (x: number, y: number, z: number): boolean => p.openWater(x, y, z);
+    const m = createDrainMaps();
+    m.beginTick(viewOf(w, open), true);
+    const values = [AIR << 8, STONE << 8, (AIR << 8) | finite(8), (AIR << 8) | finite(3), (AIR << 8) | finite(1), (AIR << 8) | water(2), (AIR << 8) | WATER_SOURCE];
+    let s = 11;
+    const rnd = (): number => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 2 ** 32; };
+    let kept = 0;
+    let built = 0;
+    for (let round = 0; round < 30; round++) {
+      // Ten writes between two ticks, inside the lake and its rim at layers 9 … 11.
+      for (let k = 0; k < 10; k++) {
+        const x = Math.floor(rnd() * 44) - 1;
+        const y = 9 + Math.floor(rnd() * 3);
+        const z = Math.floor(rnd() * 24) - 1;
+        const before = w.value(x, y, z);
+        const after = values[Math.floor(rnd() * values.length)]!;
+        if (before < 0) continue;
+        w.write(x, y, z, after);
+        const g = w.generated(x, y, z);
+        const bits = drainCell(after, g, open, x, y, z);
+        m.invalidate(x, y, z, drainCell(before, g, open, x, y, z) ^ bits, bits);
+      }
+      const v = viewOf(w, open);
+      m.beginTick(v, true);
+      const fresh = mapsOf(v);
+      // Queried in a varying order (a grid's first query in the tick builds it).
+      const order = round % 2 === 0 ? points : [...points].reverse();
+      const a = order.map(([x, y, z]) => m.distance(x, y, z));
+      const b = order.map(([x, y, z]) => fresh.distance(x, y, z));
+      expect(a, `round ${round}`).toEqual(b);
+      kept += m.layersBuilt;
+      built += fresh.layersBuilt;
+    }
+    expect(kept, 'the kept grids built fewer').toBeLessThan(built);
   });
 });
