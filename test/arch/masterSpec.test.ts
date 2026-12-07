@@ -3150,14 +3150,15 @@ describe('master spec amendments (SP6b §15)', () => {
     expect(def).not.toContain('recorded until D25');
   });
 
-  test('§1\'s ci.yml line names the four unit shards and the 20 parallel test jobs, as the shard tables hold them (SP6b spec §15 item 6, Task 58)', () => {
+  test('§1\'s ci.yml line names the five unit shards and the 21 parallel test jobs, as the shard tables hold them (SP6b spec §15 item 6, Task 58; SP7c Task 35d, rulings R27)', () => {
     const entry = layoutEntry(/^\s+\.github\/workflows\/ci\.yml /);
-    // Moved from the SP4b and SP4c describes, which pinned "the two unit shards".
-    expect(entry).toContain('the four unit shards (`.github/scripts/unitShards.mjs`), the metrics-fast shards (`.github/scripts/fastShards.mjs`) and the metrics-quick shards (cached)');
-    expect(entry).toContain('(amended 2026-10-20: parallel CI jobs; SP4b: the unit shards; SP4c: the metrics-fast shards; SP6b: four unit shards, 20 parallel test jobs)');
-    expect(Object.keys(UNIT_SHARDS)).toHaveLength(4);
+    // Moved from the SP4b and SP4c describes, which pinned "the two unit shards"; SP6b's four, SP7c Task 35d's five (the
+    // user's choice of 2026-12-08, rulings R27: a fifth unit shard, `heavy-c`).
+    expect(entry).toContain('the five unit shards (`.github/scripts/unitShards.mjs`), the metrics-fast shards (`.github/scripts/fastShards.mjs`) and the metrics-quick shards (cached)');
+    expect(entry).toContain('(amended 2026-10-20: parallel CI jobs; SP4b: the unit shards; SP4c: the metrics-fast shards; SP6b: four unit shards, 20 parallel test jobs; SP7c: five unit shards, 21 parallel test jobs, the user\'s choice of 2026-12-08)');
+    expect(Object.keys(UNIT_SHARDS)).toHaveLength(5);
     // `check`, the unit shards, the metrics-fast shards and the metrics-quick shards (`changes` runs before, `ci-ok` after).
-    expect(1 + Object.keys(UNIT_SHARDS).length + Object.keys(FAST_SHARDS).length + Object.keys(METRIC_SHARDS).length).toBe(20);
+    expect(1 + Object.keys(UNIT_SHARDS).length + Object.keys(FAST_SHARDS).length + Object.keys(METRIC_SHARDS).length).toBe(21);
   });
 
   test('§1\'s test entry names R3\'s files (SP6b spec §15 item 6)', () => {

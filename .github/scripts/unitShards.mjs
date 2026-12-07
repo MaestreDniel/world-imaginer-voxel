@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The unit shards of CI (SP4b spec §1.1, D1): the heavy files in named shards (`heavy-a`, `heavy-b` and `liveness`
-// since SP6b Task 58), and the catch-all shard `rest`, which excludes them, so a unit file added later runs in `rest`
-// without touching this script. The shard names are CI's matrix (`matrix`), so a shard added here always runs. The
+// since SP6b Task 58, `heavy-c` since SP7c Task 35d), and the catch-all shard `rest`, which excludes them, so a unit file
+// added later runs in `rest` without touching this script. The shard names are CI's matrix (`matrix`), so a shard added here always runs. The
 // commands live in `shardLib.mjs`.
 //
 //   node .github/scripts/unitShards.mjs matrix            the shard names as a JSON array
@@ -90,18 +90,36 @@ const DIR = 'test/unit';
  * 28-35 s, heavy-b 20-25, liveness 20-24, rest 53-65): `livenessSp7aWater` (116 s mean) moves to `heavy-b`,
  * `floatingRules` (60 s) to `liveness` and `densityFast` (37 s) from `rest` to `heavy-a`. Projected heavy-a 4:27,
  * heavy-b 4:27, liveness 4:24, rest 4:32 (on the slower run 5:17, 5:34, 5:09, 5:28); new unit files still join `heavy-a`.
+ * Its cold runs (47890072359 #1, #2, 21e7a25) read walls 5:46 and 6:54: every attempt of both rounds had one unit job
+ * on a runner 1.6-1.8× slower than the others' (rest 6:19, heavy-b 5:31, liveness 6:26), about 1,000 s summed there.
+ *
+ * SP7c Task 35d (its spec §1; rulings R27, the user's choice of 2026-12-08): a fifth shard, `heavy-c`, and
+ * `surfaceFuzz` split. surfaceFuzz measured locally per test (106 s, one describe): its four fast-path fuzzes 14, 29, 38
+ * and 24 s, the other eight tests 0.7 s. The caveBiome and strata fuzz (38 s) moved verbatim to `surfaceFuzzCaves`
+ * (surfaceFuzz keeps 11 tests and the name `FILE_COST` knows, so its larger half still starts first; a new file starts
+ * after every known one, so the smaller part moved). Placed by each file's slowest reading over the six runs
+ * 47695557126, 47779837453, 47882375392 #1-#2 and 47890072359 #1-#2 (cavesMetric's two readings before Task 35c split
+ * 0.78 / 0.22 with cavesBiomes, surfaceFuzz's six split 0.64 / 0.36 by the local times), each shard simulated as
+ * three vitest workers in the sequencer's order plus 40 s of setup (rest 65 s): `heavy-c` takes `sliceJob` and
+ * `terrainHeap` from `heavy-b`, `livenessSp7aLava`, `relight`, `fluidSim` and `cavesBiomes` from `liveness`,
+ * `caveContinuity` from `heavy-a`, `goldens.sp6b` from `rest` and the new `surfaceFuzzCaves`; `simHandler` (rest) joins
+ * `heavy-a` and `goldens.sp7a` (rest) joins `liveness`. Projected on the slowest readings heavy-a 5:07 (summed 778 s),
+ * heavy-b 5:07 (792 s; cavesMetric's 260 s its floor, 5:00 alone), heavy-c 5:08 (695 s), liveness 5:06 (786 s) and
+ * rest 5:02 (708 s); on the median readings 3:48, 4:33, 3:52, 3:40 and 3:58. The slowest readings sum to 3,759 s, so no
+ * placement projects under about 4:56 on them. New unit files still join `heavy-a`.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
-  'heavy-a': named('surfaceFuzz', 'fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity',
-    'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost',
-    'revealSprings', 'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth', 'densityFast'),
-  'heavy-b': named('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
-    'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
-    'permanentFlow', 'fluidStep', 'drainMap', 'simWriter', 'simRing', 'livenessSp7aWater'),
+  'heavy-a': named('surfaceFuzz', 'fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveTags', 'splineFixtures',
+    'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival',
+    'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth', 'densityFast', 'simHandler'),
+  'heavy-b': named('cavesMetric', 'workerPool', 'treeMutator', 'terrainStage', 'carverPaths', 'surfaceProbe',
+    'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'permanentFlow', 'fluidStep',
+    'drainMap', 'simWriter', 'simRing', 'livenessSp7aWater'),
+  'heavy-c': named('sliceJob', 'terrainHeap', 'caveContinuity', 'livenessSp7aLava', 'relight', 'fluidSim', 'cavesBiomes',
+    'goldens.sp6b', 'surfaceFuzzCaves'),
   liveness: named('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a',
-    'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight', 'fluidSim', 'cavesBiomes',
-    'floatingRules'),
+    'livenessSp7aIsland', 'densityDefaults', 'floatingIslands', 'floatingRules', 'goldens.sp7a'),
   rest: null,
 };
 

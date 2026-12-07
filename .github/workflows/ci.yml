@@ -70,10 +70,10 @@ jobs:
       - if: ${{ !cancelled() }}
         run: node .github/scripts/slowest.mjs --title "Slowest test files (check)" "$RUNNER_TEMP/vitest.json"
 
-  # The unit project split by .github/scripts/unitShards.mjs (SP4b spec §1.2): named heavy files in `heavy-a`, `heavy-b`
-  # and `liveness` (SP6b Task 58) plus the catch-all `rest`, so a new unit file always runs; its `check` fails the job
-  # unless the shards cover the project's files exactly once. On both paths; no build (vitest transpiles; the typecheck
-  # stays in `check`) and no cache (only the metrics jobs cache).
+  # The unit project split by .github/scripts/unitShards.mjs (SP4b spec §1.2) into five shards: named heavy files in
+  # `heavy-a`, `heavy-b` and `liveness` (SP6b Task 58) and `heavy-c` (SP7c Task 35d), plus the catch-all `rest`, so a new
+  # unit file always runs; its `check` fails the job unless the shards cover the project's files exactly once. On both
+  # paths; no build (vitest transpiles; the typecheck stays in `check`) and no cache (only the metrics jobs cache).
   unit:
     needs: changes
     name: unit (${{ matrix.shard }})
