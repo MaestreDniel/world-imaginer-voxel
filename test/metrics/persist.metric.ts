@@ -113,8 +113,9 @@ import { testRng } from '../harness/stats';
  *   record of the other world gone. `remapMismatches`: copies of the first world stored under today's table reversed
  *   plus an unknown key (one entry under it) and under a strict prefix of today's table, each opened with every voxel
  *   equal by state key, the unknown entry air and counted, the history equal and today's table stored, its columns
- *   re-encoded under today's ids (entries and genKey; the copies carry no ticks, SP7c §8.1); then an edit with a state outside the stored table (the last of today's), a flush and
- *   a reopen: voxels and history equal, today's table stored.
+ *   re-encoded under today's ids, byte for byte (their pending ticks with them, SP7c §8.1); then an edit with a state
+ *   outside the stored table (the last of today's), a flush and a reopen: voxels and history equal, today's table
+ *   stored.
  * - **Recorded, not gated** (`.out/persist.json`): `flushSyncP95Ms` over every committed flush of the run's worlds, the
  *   frames to the first fill with an empty and a heavy save on `MemoryKV` (every column of the RD 4 + 3 disc with 64
  *   sparse entries, 16 of them with a dense section), the heavy save's `decodeMs`, its backup's time, the DiffStore's
@@ -937,7 +938,7 @@ async function measureE4(): Promise<{ values: Record<string, number>; problems: 
   const { world } = await createWorld(kv, 'e4');
   const stateCount = world.stateTable.length;
   let id = 1;
-  const loadOf = (flushSeq: number) => ({ type: 'load', id: id++, db: 'wi10', worldId: 'e4', flushSeq, genKey: world.genKey, updated: 0, stateTable: world.stateTable, rewrite: null });
+  const loadOf = (flushSeq: number) => ({ type: 'load', id: id++, db: 'wi10', worldId: 'e4', flushSeq, genKey: world.genKey, updated: 0, stateTable: world.stateTable, rewrite: null, fluidSim: true });
   const h = createSimHandler({ openKV: async () => kv });
   expect((await call(h, { type: 'attach', handles: store.handles(), thread: 15 })).type).toBe('attached');
   expect((await call(h, loadOf(0))).type).toBe('loaded');
@@ -1369,7 +1370,7 @@ async function copyUnderTable(
   const mapDiff = (d: ColumnDiff): ColumnDiff => ({ sy: d.sy, idx: d.idx, value: Uint32Array.from(d.value, to) });
   const cols = from.cols.map((c) => {
     const dec = decodeColumnDiff(c.bytes, from.world.stateTable.length);
-    return { key: c.key, bytes: encodeColumnDiff(mapDiff(dec.diff), dec.genKey) };
+    return { key: c.key, bytes: encodeColumnDiff(mapDiff(dec.diff), dec.genKey, dec.ticks) };
   });
   if (extra !== null) cols.push({ key: extra.key, bytes: encodeColumnDiff(extra.diff, parseHex64(from.world.genKey)) });
   cols.sort((a, b) => a.key - b.key);
@@ -1486,11 +1487,8 @@ async function measureE7(): Promise<{ values: Record<string, number>; problems: 
       const rec = storedWorld(kv, id)!;
       const reencoded = [...storedCols(kv, id)].every(([k, bytes]) => {
         const own = dumpA.cols.find((c) => c.key === k);
-        if (own === undefined) return unknown && k === extra!.key;
-        // Entries and genKey: e7a's columns carry its pending ticks, which the copies (and the open's rewrite) do not.
-        const a = decodeColumnDiff(own.bytes, today.length);
-        const b = decodeColumnDiff(bytes, today.length);
-        return sameJson([[...a.diff.sy], [...a.diff.idx], [...a.diff.value], a.genKey], [[...b.diff.sy], [...b.diff.idx], [...b.diff.value], b.genKey]);
+        // Byte equal: the copies and the open's rewrite carry e7a's pending ticks under its genKey (SP7c §8.1).
+        return own === undefined ? unknown && k === extra!.key : hexOf(own.bytes) === hexOf(bytes);
       });
       if (!sameJson(rec.stateTable, today) || !reencoded) {
         remapMismatches++;

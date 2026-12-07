@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { HEIGHT, MIN_Y, SIM_CATCHUP_TICKS } from '../../src/core/constants';
-import { colKey } from '../../src/core/coords';
+import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { springOutlet } from '../../src/gen/fluids/reveal';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
-import { createFluidSim, createSimLoop, type FluidSim, type FluidSimOptions, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
-import { CLASS_FINITE } from '../../src/sim/permanence';
+import { createFluidSim, createSimLoop, SlotTable, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
+import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { FLUID_FINITE, FLUID_WATER, fluidType, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
@@ -739,6 +739,25 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
       w.classOf = () => CLASS_FINITE;
       return w;
     };
+    /**
+     * `rock()` with a sea basin (x −14 … −3) and a lake basin (x −1 … 10), z −6 … 6, y 1 … 3, each full of proto sources
+     * under open air, a stone wall at x −2 between them, and a dry cave (x 3 … 7, z −2 … 2, y −3 … −1) under the
+     * lake's stone floor; the sea classed permanent, every other voxel finite.
+     */
+    const lakeBySea = (): SimWorld => {
+      const w = rock();
+      for (let z = -6; z <= 6; z++) {
+        for (let x = -14; x <= 10; x++) {
+          if (x === -2) continue;
+          for (let y = 1; y <= 19; y++) w.setBlock(x, y, z, AIR);
+          for (let y = 1; y <= 3; y++) w.setFluid(x, y, z, WATER_SOURCE);
+        }
+      }
+      for (let z = -2; z <= 2; z++) for (let x = 3; x <= 7; x++) for (let y = -3; y <= -1; y++) w.setBlock(x, y, z, AIR);
+      w.generate();
+      w.classOf = (x) => (x <= -3 ? CLASS_PERMANENT : CLASS_FINITE);
+      return w;
+    };
     const fixtures: Fixture[] = [
       ['the lone source', loneSource, (w, sim) => { scheduleAround(sim, 0, 1, 0); runToRest(sim, 1000); }],
       ['the spring\'s cut and uncut fall', cliffSpring, (w, sim) => {
@@ -748,6 +767,15 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
         expect(runToRest(sim, 1000)).toBeLessThan(1000);
       }],
       ['the capped spill', lakeStaircase, (w, sim) => { edit(w, sim, 13, 6, 0, AIR << 8); expect(runToRest(sim, 20_000)).toBeLessThan(20_000); }],
+      // A finite lake beside a permanent sea (rulings R26: the kept seed answers and drain grids): its floor broken into a
+      // dry cave, then the wall between them, so the sea's sources come to feed out as the lake drains beside them.
+      ['the lake beside the sea', lakeBySea, (w, sim) => {
+        edit(w, sim, 5, 0, 0, AIR << 8);
+        expect(runToRest(sim, 400)).toBeGreaterThan(0);
+        edit(w, sim, -2, 2, 0, AIR << 8);
+        edit(w, sim, -2, 3, 0, AIR << 8);
+        expect(runToRest(sim, 20_000)).toBeLessThan(20_000);
+      }],
       // Task 18's lake rim broken above a valley (`lakeRimWorld`, the tick-log fixture above).
       ['the lake rim', lakeRimWorld, (w, sim) => {
         edit(w, sim, 30, 32, 24, AIR << 8);
@@ -821,6 +849,72 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     expect(pop()).toBe(1);
   });
 
+  test('a column first derived later in a tick that already wrote within its reach is derived again at its next pop (the Task 38a review\'s B2)', () => {
+    // A corridor in rock at y 1, z 0, x −3 … 8, its source at x −3 in column A (−1, 0): the flow advances one block per
+    // water step and reaches A's last voxel (−1, 1, 0) at tick T. A rock voxel of C (0, 0), due at T, pops after it (A
+    // orders before C) and derives C for the first time, after that write. At T + 5 C's first pop is the flow's
+    // (0, 1, 0), and no pop before it writes: a copy of C kept from T would not pass (−1, 1, 0), so the flow would stop
+    // at C's edge with the cache and run on to x 4 without it.
+    const make = (): SimWorld => {
+      const w = rock();
+      for (let x = -3; x <= 8; x++) w.setBlock(x, 1, 0, AIR);
+      w.setFluid(-3, 1, 0, WATER_SOURCE);
+      w.generate();
+      w.clearFlows();
+      return w;
+    };
+    const run = (deriveCache: boolean, t: number): Logged[] => {
+      const w = make();
+      const log: Logged[] = [];
+      const sim = simOf(w, { log, deriveCache });
+      scheduleAround(sim, -3, 1, 0);
+      if (t > 0) sim.schedule(8, 5, 0, t);
+      runToRest(sim, 200);
+      return log;
+    };
+    const t = run(false, 0).find((e) => e.x === -1 && e.y === 1 && e.z === 0)!.tick;
+    const off = run(false, t);
+    expect(off.filter((e) => e.tick === t).map((e) => [e.x, e.y, e.z]), 'the only write of tick T').toEqual([[-1, 1, 0]]);
+    expect(off.filter((e) => e.tick === t + 5).map((e) => [e.x, e.y, e.z]), 'the only write of T + 5').toEqual([[0, 1, 0]]);
+    expect(off.some((e) => e.x === 4 && e.y === 1 && e.z === 0 && isWater(e.after & 0xFF)), 'the flow reaches x 4').toBe(true);
+    expect(run(true, t)).toEqual(off);
+  });
+
+  test('a re-derived column reads its kept seed answers: only the sources a write can change are read again (rulings R26)', () => {
+    // A finite pond of 768 proto sources (x, z 0 … 15, y 1 … 3) in column (0, 0); a dry voxel above it popped per tick.
+    const w = widePlane();
+    for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) for (let y = 1; y <= 3; y++) w.setFluid(x, y, z, WATER_SOURCE);
+    w.generate();
+    w.classOf = () => CLASS_FINITE;
+    const ew = engineWorld(w);
+    let reads = 0;
+    const counting: EngineWorld = { ...ew, protoFluid: (x, y, z) => { reads++; return ew.protoFluid(x, y, z); } };
+    const sim = simOf(w, { world: counting });
+    const pop = (): [derived: number, reads: number] => {
+      const d = sim.derivations;
+      reads = 0;
+      sim.schedule(5, 10, 5, 1);
+      sim.tick();
+      return [sim.derivations - d, reads];
+    };
+    const [d1, r1] = pop();
+    expect(d1, 'C derived at its first pop').toBe(1);
+    expect(r1, 'every source within the cap answered').toBeGreaterThanOrEqual(768);
+    // A block 15 blocks east of the pond (column (1, 0)): C derived again, its sources' answers kept.
+    w.write(20, 5, 5, STONE << 8);
+    sim.invalidate(20, 5, 5);
+    const [d2, r2] = pop();
+    expect(d2).toBe(1);
+    expect(r2, 'no source answered again').toBeLessThan(64);
+    // A write beside the pond's edge source (16, 2, 8) → its answer, and only the few the write can change, read again.
+    w.write(16, 2, 8, STONE << 8);
+    sim.invalidate(16, 2, 8);
+    const [d3, r3] = pop();
+    expect(d3).toBe(1);
+    expect(r3).toBeLessThan(64);
+    expect(r3).toBeGreaterThan(r2);
+  });
+
   test('a column with no proto calls onColumnGone once', () => {
     const cell = CELLS.find(([x, , z]) => x >> 4 === 0 && z >> 4 === 0)!;
     const w = cellsWorld([cell]);
@@ -840,6 +934,141 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     sim.schedule(cell[0], cell[1], cell[2], 1);
     sim.tick();
     expect(gone).toEqual([[1, 0], [1, 0]]);
+  });
+
+  test('`dropAllTicks` returns the colKeys that held pending or parked ticks, ascending, and leaves the heap empty', () => {
+    // A terrain Apply (SP7c §8.3, D27, D40). The plane's columns −3 … 2; dry voxels, whose pops change nothing.
+    const w = widePlane();
+    const sim = simOf(w);
+    // C = (0, 0) derived at a dry voxel's first pop and kept at the next (the derivation cache).
+    const pop = (): number => {
+      const before = sim.derivations;
+      sim.schedule(5, 1, 5, 1);
+      sim.tick();
+      return sim.derivations - before;
+    };
+    expect(pop()).toBe(1);
+    expect(pop()).toBe(0);
+    // Pending in (1, 0) and (−2, 1); parked inside the disc in (0, −1), whose 3 × 3 holds the unpublished (−1, −2), and
+    // outside it in (40, 0).
+    sim.schedule(16 + 3, 1, 3, 9);
+    sim.schedule(-32 + 3, 1, 16 + 3, 9);
+    w.unpublish(-1, -2);
+    sim.schedule(3, 1, -16 + 3, 1);
+    expect(sim.tick().parked).toBe(1);
+    sim.setDisc(0, 0, 2);
+    sim.schedule(16 * 40 + 1, 1, 1, 4);
+    expect([sim.pendingCount(), sim.parkedCount(), Array.from(sim.parkedColumns())]).toEqual([2, 2, [colKey(0, -1), colKey(40, 0)].sort((a, b) => a - b)]);
+    const want = [colKey(1, 0), colKey(-2, 1), colKey(0, -1), colKey(40, 0)].sort((a, b) => a - b);
+    expect(Array.from(sim.columnsWithTicks())).toEqual(want);
+    const dropped = sim.dropAllTicks();
+    expect(dropped).toBeInstanceOf(Float64Array);
+    expect(Array.from(dropped)).toEqual(want);
+    // No parked column left inside the disc either: nothing to wake for.
+    expect([sim.pendingCount(), sim.parkedCount(), Array.from(sim.parkedColumns()), Array.from(sim.columnsWithTicks()), sim.nextDue()]).toEqual([0, 0, [], [], -1]);
+    expect([sim.ticksOf(1, 0), sim.ticksOf(0, -1)]).toEqual([[], []]);
+    expect(Array.from(sim.dropAllTicks()), 'nothing left to drop').toEqual([]);
+    // The dedup map went with the heap: the voxel pending at 9 before is pushed again, at its new delay.
+    sim.schedule(16 + 3, 1, 3, 20);
+    expect([sim.pendingCount(), sim.nextDue()]).toEqual([1, sim.simTick + 20]);
+    // The derivation cache went too: C, unchanged, is derived again at its next pop (its drain 5 × 5 Published again).
+    w.publish(-1, -2);
+    expect(pop()).toBe(1);
+    expect(pop()).toBe(0);
+  });
+});
+
+describe('the simulation distance (SP7c §5.2, §7, D9)', () => {
+  test('at RD 16, sim 16: an outer-ring column whose 7 × 7 lacks one proto parks its ticks, counted in classifyParked, and resumes when the proto returns', () => {
+    // The disc (0, 0) radius 16 (the sim distance at the render distance, D9). Its outer-ring column (16, 0) needs the
+    // protos of x 13 … 19 (§2.3), past the L set's RD + 1: (19, 0)'s is missing. (12, 0)'s 7 × 7 holds every proto.
+    // Both columns lie outside the plane's box (read as block), so a pop changes nothing and `updates` shows each pop.
+    const missing = new Set<number>([colKey(19, 0)]);
+    const classReady = (cx: number, cz: number): boolean => {
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (missing.has(colKey(cx + dx, cz + dz))) return false;
+      return true;
+    };
+    const sim = simOf(plane(), { classReady });
+    sim.setDisc(0, 0, 16);
+    expect([inSimDisc(16, 0, 16), inSimDisc(17, 0, 16)], 'the outer ring is (16, 0)').toEqual([true, false]);
+    sim.schedule(16 * 16 + 3, 1, 5, 1);
+    sim.schedule(16 * 12 + 3, 1, 5, 1);
+    const r1 = sim.tick();
+    expect([r1.updates, r1.parked], '(12, 0) ticks, (16, 0) parks').toEqual([1, 1]);
+    expect(sim.classifyParked).toBe(1);
+    expect(Array.from(sim.parkedColumns())).toEqual([colKey(16, 0)]);
+    // Parked inside the disc: re-checked at each tick's start, the loop kept awake (`nextDue`), counted once.
+    for (let t = 2; t <= 4; t++) {
+      expect(sim.nextDue()).toBe(t);
+      expect(sim.tick().updates).toBe(0);
+    }
+    expect(sim.classifyParked).toBe(1);
+    // The proto returns (the player came a column closer): the next tick's start resumes it, and it runs.
+    missing.clear();
+    const r5 = sim.tick();
+    expect([r5.updates, r5.parked]).toEqual([1, 0]);
+    expect(Array.from(sim.parkedColumns())).toEqual([]);
+    expect(sim.nextDue()).toBe(-1);
+    expect(sim.classifyParked).toBe(1);
+  });
+
+  test('a lake draining across the disc\'s edge stops at it and resumes when setDisc brings the far columns in, ending at the same state as with the disc never moved', () => {
+    // A finite lake 3 columns wide (x 2 … 45, z 4 … 5, y 10 … 11: 1,408 eighths) in rock over a dry cavern under its far
+    // column (x 34 … 45, y 1 … 8), joined by a hole broken in the floor at (40, 9, 4), column 2. The drain runs across
+    // the column edge x 32: the water of columns 0 and 1 reaches the hole only through column 2. With the disc (−1, 0)
+    // radius 2 (columns ≤ 1 inside), the break's ticks park in column 2 and nothing moves: the lake stops at the edge.
+    // (An opening inside the disc would let the water inside spill into the parked columns, which only receive: the
+    // stream case above. Thin layers at rest depend on the order water arrives in (D2), so that run would end elsewhere.)
+    const make = (): SimWorld => {
+      const w = createSimWorld({ x0: 0, y0: 0, z0: -16, w: 48, h: 16, d: 48 }, () => STONE);
+      for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.setBlock(x, y, z, AIR);
+      for (let x = 34; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 1; y <= 8; y++) w.setBlock(x, y, z, AIR);
+      for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.write(x, y, z, (AIR << 8) | (WATER_SOURCE | FLUID_FINITE));
+      return w;
+    };
+    const values = (w: SimWorld): number[] => {
+      const out: number[] = [];
+      for (let y = 0; y < 16; y++) for (let z = -16; z < 32; z++) for (let x = 0; x < 48; x++) out.push(w.value(x, y, z));
+      return out;
+    };
+    // The disc never moved: every column inside, from the break to rest.
+    const a = make();
+    const simA = simOf(a);
+    edit(a, simA, 40, 9, 4, AIR << 8);
+    const ticksA = runToRest(simA, 20_000);
+    expect(simA.pendingCount(), `at rest (${ticksA} ticks)`).toBe(0);
+    let leftNear = 0;
+    for (let x = 16; x < 32; x++) for (let y = 10; y <= 11; y++) for (let z = 4; z <= 5; z++) leftNear += eighthsOf(a.value(x, y, z));
+    expect(leftNear, 'column 1\'s water drained across the edge').toBeLessThan(512);
+    let inCavern = 0;
+    for (let x = 34; x <= 45; x++) for (let y = 1; y <= 8; y++) for (let z = 4; z <= 5; z++) inCavern += eighthsOf(a.value(x, y, z));
+    expect(inCavern).toBeGreaterThan(512);
+    // The edge between: the break's 7 ticks park in column 2, and 200 ticks change nothing.
+    const b = make();
+    const simB = simOf(b);
+    simB.setDisc(-1, 0, 2);
+    edit(b, simB, 40, 9, 4, AIR << 8);
+    const start = values(b);
+    for (let t = 0; t < 200; t++) expect(simB.tick().changed).toBe(0);
+    expect(values(b), 'the lake stopped at the edge').toEqual(start);
+    expect([simB.pendingCount(), simB.parkedCount(), simB.nextDue()]).toEqual([0, 7, -1]);
+    expect(Array.from(simB.parkedColumns())).toEqual([colKey(2, 0)]);
+    // The far columns in (the disc (1, 0)): it drains; mid-drain the disc moves away from every column with ticks, and
+    // 200 ticks change nothing again; back, it runs to rest.
+    simB.setDisc(1, 0, 2);
+    for (let t = 0; t < 300; t++) simB.tick();
+    const mid = values(b);
+    expect(mid, 'draining').not.toEqual(start);
+    simB.setDisc(40, 0, 2);
+    expect(simB.pendingCount()).toBe(0);
+    for (let t = 0; t < 200; t++) expect(simB.tick().changed).toBe(0);
+    expect(values(b)).toEqual(mid);
+    simB.setDisc(1, 0, 2);
+    const ticksB = runToRest(simB, 20_000);
+    expect(simB.pendingCount()).toBe(0);
+    expect(ticksB + 300, 'the same ticks of water movement').toBe(ticksA);
+    expect(b.finiteEighths()).toBe(a.finiteEighths());
+    expect(values(b), 'the same state as with the disc never moved').toEqual(values(a));
   });
 });
 
@@ -957,5 +1186,143 @@ describe('the trailer\'s ticks: ticksOf, trailerOver, columnsWithTicks, markDirt
     sim.tick();
     expect(calls.slice(n + 2)).toEqual([[A]]);
     expect(sim.pendingCount() + sim.parkedCount()).toBe(0);
+  });
+});
+
+describe('saved ticks at load: loadTicks (SP7c §8.1, D27)', () => {
+  /** The column-local voxel index, the trailer's `packedPos`. */
+  const idxOf = (x: number, y: number, z: number): number => ((y - MIN_Y) << 8) | ((z & 15) << 4) | (x & 15);
+
+  test('`loadTicks` then `ticksOf` round-trips `packedPos` and `dueOffset`; a loaded deferred tick (offset 1) runs before an offset-5 tick', () => {
+    // Three cells of column (0, 0), each holding `LANDING_EIGHTH` (its pop writes it once: the log), by packedPos P < Q < R.
+    const [P, Q, R] = CELLS.filter(([x, , z]) => x >= 0 && z >= 0).slice(0, 3).sort((a, b) => idxOf(...a) - idxOf(...b));
+    const w = cellsWorld([P!, Q!, R!]);
+    const log: Logged[] = [];
+    // The cap 1: of two ticks due at once, the lower packedPos runs and the other is deferred to the next tick.
+    const sim = simOf(w, { maxUpdates: 1, log });
+    const saved = [{ packedPos: idxOf(...P!), dueOffset: 5 }, { packedPos: idxOf(...Q!), dueOffset: 1 }, { packedPos: idxOf(...R!), dueOffset: 1 }];
+    // A packedPos outside the column's 98,304 voxels names no voxel: ignored.
+    sim.loadTicks(0, 0, [...saved, { packedPos: HEIGHT * 256, dueOffset: 2 }]);
+    expect(sim.ticksOf(0, 0)).toEqual(saved);
+    expect([sim.pendingCount(), sim.parkedCount(), Array.from(sim.parkedColumns())]).toEqual([0, 3, [colKey(0, 0)]]);
+    // Parked until the column may tick: outside the disc they keep their offsets however many ticks run.
+    sim.setDisc(40, 0, 2);
+    for (let t = 0; t < 3; t++) expect(sim.tick().updates).toBe(0);
+    expect(sim.ticksOf(0, 0)).toEqual(saved);
+    // In the disc they re-enter the heap at simTick + their offset: Q and R due at the next tick, P four ticks later.
+    sim.setDisc(0, 0, 2);
+    expect([sim.pendingCount(), sim.parkedCount()]).toEqual([3, 0]);
+    expect(sim.ticksOf(0, 0)).toEqual(saved);
+    const t0 = sim.simTick;
+    const r1 = sim.tick();
+    expect([r1.updates, r1.deferred]).toEqual([1, 1]);
+    // R, deferred, reads 1 again, so a second save and reload would keep its place before P (Q's write scheduled
+    // itself, 5, and its rock neighbours, whose pops write nothing).
+    const mine = new Set(saved.map((t) => t.packedPos));
+    expect(sim.ticksOf(0, 0).filter((t) => mine.has(t.packedPos))).toEqual([
+      { packedPos: idxOf(...P!), dueOffset: 4 }, { packedPos: idxOf(...Q!), dueOffset: 5 }, { packedPos: idxOf(...R!), dueOffset: 1 },
+    ]);
+    runToRest(sim, 20);
+    expect(log.map((e) => [e.tick - t0, idxOf(e.x, e.y, e.z)])).toEqual([[1, idxOf(...Q!)], [2, idxOf(...R!)], [5, idxOf(...P!)]]);
+  });
+
+  test('an engine reloaded from its ticks mid-drain runs on as the uninterrupted one, its deferred ticks in their order (the cap 16)', () => {
+    // The disc-edge case's lake (1,408 finite eighths in rock over a dry cavern, joined by a hole broken at (40, 9, 4))
+    // with the cap 16, so a drain defers ticks every tick. Run B stops at tick 200; a new engine over the same world
+    // loads every column's `ticksOf` (as a save and reload would) and runs 200 more.
+    const make = (): SimWorld => {
+      const w = createSimWorld({ x0: 0, y0: 0, z0: -16, w: 48, h: 16, d: 48 }, () => STONE);
+      for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.setBlock(x, y, z, AIR);
+      for (let x = 34; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 1; y <= 8; y++) w.setBlock(x, y, z, AIR);
+      for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.write(x, y, z, (AIR << 8) | (WATER_SOURCE | FLUID_FINITE));
+      return w;
+    };
+    const values = (w: SimWorld): number[] => {
+      const out: number[] = [];
+      for (let y = 0; y < 16; y++) for (let z = -16; z < 32; z++) for (let x = 0; x < 48; x++) out.push(w.value(x, y, z));
+      return out;
+    };
+    const ticksOfAll = (sim: FluidSim): Array<[number, ReturnType<FluidSim['ticksOf']>]> =>
+      Array.from(sim.columnsWithTicks(), (key) => [key, sim.ticksOf(colKeyCx(key), colKeyCz(key))]);
+    const a = make();
+    const simA = simOf(a, { maxUpdates: 16 });
+    edit(a, simA, 40, 9, 4, AIR << 8);
+    for (let t = 0; t < 400; t++) simA.tick();
+    const b = make();
+    const simB = simOf(b, { maxUpdates: 16 });
+    edit(b, simB, 40, 9, 4, AIR << 8);
+    let deferred = 0;
+    for (let t = 0; t < 200; t++) deferred = simB.tick().deferred;
+    expect(deferred, 'the cap deferred ticks at the stop').toBeGreaterThan(0);
+    const saved = ticksOfAll(simB);
+    const reloaded = simOf(b, { maxUpdates: 16 });
+    for (const [key, ticks] of saved) reloaded.loadTicks(colKeyCx(key), colKeyCz(key), ticks);
+    expect(ticksOfAll(reloaded)).toEqual(saved);
+    for (let t = 0; t < 200; t++) reloaded.tick();
+    expect(simA.pendingCount(), 'still draining at tick 400').toBeGreaterThan(0);
+    expect(reloaded.simTick).toBe(200);
+    expect(ticksOfAll(reloaded)).toEqual(ticksOfAll(simA));
+    expect(b.finiteEighths()).toBe(a.finiteEighths());
+    expect(values(b)).toEqual(values(a));
+  });
+});
+
+describe('the stepper\'s counters through the engine: absorbed and missing (SP7c §2.2, §3.5; rulings R22)', () => {
+  /** The engine's own stepper (not on `FluidSim`): the source its `absorbed` and `missing` delegate to. */
+  const stepperOf = (sim: FluidSim): Stepper => (sim as unknown as { readonly stepper: Stepper }).stepper;
+
+  test('finite water falling into permanent water raises absorbed by its eighths, the stepper\'s figure; dropAllTicks keeps it', () => {
+    // An untouched sea of sources over the whole plane at y 1 (permanent, the default class); 5/8 placed above it.
+    const w = plane();
+    for (let z = -16; z < 16; z++) for (let x = -16; x < 16; x++) w.setFluid(x, 1, z, WATER_SOURCE);
+    w.generate();
+    const sim = simOf(w);
+    expect([sim.absorbed, sim.missing]).toEqual([0, 0]);
+    edit(w, sim, 0, 2, 0, (AIR << 8) | finite(5));
+    runToRest(sim, 100);
+    expect(w.value(0, 2, 0), 'absorbed whole: air').toBe(AIR << 8);
+    expect([sim.absorbed, sim.missing]).toEqual([5, 0]);
+    expect([sim.absorbed, sim.missing], 'the stepper\'s counters').toEqual([stepperOf(sim).absorbed, stepperOf(sim).missing]);
+    // Cumulative since the engine was created: a terrain Apply's drop does not reset them.
+    sim.dropAllTicks();
+    expect([sim.absorbed, sim.missing]).toEqual([5, 0]);
+  });
+
+  test('a voxel with no class raises missing, the stepper\'s figure', () => {
+    const w = plane().setFluid(0, 1, 0, WATER_SOURCE);
+    w.generate();
+    w.classOf = () => CLASS_MISSING;
+    const sim = simOf(w);
+    sim.schedule(1, 1, 0, 1);
+    expect(sim.tick().changed).toBe(0);
+    expect([sim.absorbed, sim.missing]).toEqual([0, 1]);
+    expect([sim.absorbed, sim.missing], 'the stepper\'s counters').toEqual([stepperOf(sim).absorbed, stepperOf(sim).missing]);
+  });
+});
+
+describe('SlotTable: the engine\'s voxel-key table (rulings R26)', () => {
+  test('answers as a Map over 20,000 random sets, gets and deletes of keys up to 2^48', () => {
+    const t = new SlotTable();
+    const m = new Map<number, number>();
+    const rnd = lcg(7);
+    // Keys as the heap's dedup keys: colKey · 98,304 + index, a few hundred columns.
+    const keys = Array.from({ length: 600 }, () => (2 ** 31 + Math.floor(rnd() * 300)) * 98_304 + Math.floor(rnd() * 98_304));
+    for (let i = 0; i < 20_000; i++) {
+      const k = keys[Math.floor(rnd() * keys.length)]!;
+      const op = rnd();
+      if (op < 0.5) {
+        const v = Math.floor(rnd() * 1_000_000);
+        t.set(k, v);
+        m.set(k, v);
+      } else if (op < 0.8) {
+        t.delete(k);
+        m.delete(k);
+      }
+      expect(t.get(k)).toBe(m.get(k) ?? -1);
+    }
+    expect(t.size).toBe(m.size);
+    for (const k of keys) expect(t.get(k)).toBe(m.get(k) ?? -1);
+    t.clear();
+    expect([t.size, t.get(keys[0]!)]).toEqual([0, -1]);
   });
 });

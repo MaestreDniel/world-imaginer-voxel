@@ -29,6 +29,15 @@
  *   the rest of the tick. The map reads the view alone, never which voxels a tick pops, so it is a function of the
  *   world at the tick's start (D20's controller's call), which the rest argument needs. Grids are pooled across ticks;
  *   no Map iteration order reaches a result.
+ * - **Kept across ticks** (`beginTick(v, true)`, the engine's derivation cache, SP7c §3.3 "kept across ticks"): a grid
+ *   (O, y) reads only the `drainCell` bits of the start values of O's own column at layers y and y − 1 (its openings at
+ *   y and the room below them) and, when it holds an opening, of O's 3 × 3 at layer y (its search's paths), so it is
+ *   kept with the tick whose start it reads and built again only once `invalidate` named a change it reads at or after
+ *   that tick (a path the search neither reached nor reaches changes nothing), as the stepper's kept derivations are;
+ *   a grid first kept after an `invalidate` in its tick is stale from the next tick on. A grid that met a column not
+ *   Published, and an opening column not Published, are kept for their tick only (publication changes with no write).
+ *   `drop` forgets the grids whose window holds a column gone, `dropAll` every grid (a terrain Apply). The answers are
+ *   the ones a fresh build would give.
  */
 import { HEIGHT, MIN_Y } from '../core/constants';
 import { colKey, colKeyInto } from '../core/coords';
@@ -51,6 +60,11 @@ export interface DrainView {
    * from the generated one, or equals it where `Permanence.openWater` holds; false for other water and non-water.
    */
   permanentAtAGlance(x: number, y: number, z: number): boolean;
+  /**
+   * The `drainCell` bits of the voxel's value at the tick's start (one read of it); −1 when it is −1 (its column not
+   * Published, or a test world's block). The grids read a voxel through these alone.
+   */
+  cell(x: number, y: number, z: number): number;
 }
 
 /**
@@ -73,12 +87,52 @@ export function drainView(
       const g = w.generated(x, y, z);
       return g >= 0 && ((sv & 0xFF) !== (g & 0xFF) || (openWater !== null && openWater(x, y, z)));
     },
+    cell: (x, y, z) => {
+      const sv = startValue(x, y, z);
+      if (sv < 0) return -1;
+      // The generated value is read only where `permanentAtAGlance` reads it: water with bit 7 clear.
+      const g = TYPE_OF(sv & 0xFF) === WATER && (sv & FINITE) === 0 ? w.generated(x, y, z) : -1;
+      return drainCell(sv, g, openWater, x, y, z);
+    },
   };
 }
 
+/**
+ * What a voxel holding `v` (≥ 0; generated value `g`; `openWater` the drain view's) is to the grids (the module
+ * comment): bit 0 a path of a search (water finite at a glance: water, and not permanent at a glance), bit 1 an
+ * opening's own test (passable, dry or finite at a glance), bit 2 room at a glance (the room below an opening above
+ * it). The grids read nothing else of a voxel, so a write that keeps all three bits changes no grid (rulings R26: the
+ * engine invalidates only the writes that change it). `openWater` is asked only for water whose fluid byte, bit 7
+ * clear, is the generated one, as `drainView`'s `permanentAtAGlance` asks it.
+ */
+export function drainCell(v: number, g: number, openWater: ((x: number, y: number, z: number) => boolean) | null, x: number, y: number, z: number): number {
+  const t = TYPE_OF(v & 0xFF);
+  const passable = PASSABLE(v >> 8, MODES);
+  const permanent = t === WATER && (v & FINITE) === 0 && g >= 0 && ((v & 0xFF) !== (g & 0xFF) || (openWater !== null && openWater(x, y, z)));
+  const path = t === WATER && !permanent;
+  const open = passable && (t === NONE || path);
+  const room = permanent || (passable && (t === NONE || (t === WATER && VOLUME_OF(v & 0xFF) < 8)));
+  return (path ? 1 : 0) | (open ? 2 : 0) | (room ? 4 : 0);
+}
+
 export interface DrainMaps {
-  /** Binds the tick's start view and forgets every grid (and `layersBuilt`, `missing`). */
-  beginTick(v: DrainView): void;
+  /**
+   * Binds the tick's start view and forgets every grid (and `layersBuilt`, `missing`); with `keep` (default false),
+   * keeps the grids no `invalidate` reached since the tick they were built in (the module comment).
+   */
+  beginTick(v: DrainView, keep?: boolean): void;
+  /**
+   * A write at (x, y, z) (between ticks, or in a tick: it moves the next tick's start): the kept grids that read it
+   * are built again at their next query after this tick. `changed` (default −1: unknown, every bit) names the
+   * `drainCell` bits the write changed and `after` its bits after it: the room bit moves the grid at y + 1 of the
+   * voxel's column, the opening bit its grid at y, the path bit the grids at y of the opening columns whose window
+   * holds it where their search reaches it (a kept grid not exact now takes the write's tick whatever it changed).
+   */
+  invalidate(x: number, y: number, z: number, changed?: number, after?: number): void;
+  /** Forgets the kept grids of the opening columns whose window holds column (cx, cz) (a column gone). */
+  drop(cx: number, cz: number): void;
+  /** Forgets every kept grid (a terrain Apply). */
+  dropAll(): void;
   /**
    * The least, over the openings at layer y in the opening columns of (cx, cz)'s 3 × 3 (default (x, z)'s column), of
    * the breadth-first distance from the opening through voxels at y holding finite water at a glance, each opening's
@@ -113,6 +167,10 @@ const MODES = FLUID_MODE;
 const KEY = colKey;
 const KEY_INTO = colKeyInto;
 const FINITE = FLUID_FINITE;
+/** `drainCell`'s bits: a path, an opening's own test, room at a glance. */
+const CELL_PATH = 1;
+const CELL_OPEN = 2;
+const CELL_ROOM = 4;
 /** A grid's side (an opening column's 3 × 3) and its cells. */
 const WIN = 48;
 const CELLS = WIN * WIN;
@@ -120,8 +178,18 @@ const CELLS = WIN * WIN;
 const EMPTY = new Int16Array(0);
 /** The grid of a build that met a column not Published: not built, a read consulting it returns −1. */
 const MISSING = new Int16Array(0);
+/** A grid kept across ticks: its answer, the buffer it owns, the tick it was built in, the last tick a write reached it. */
+interface KeptGrid {
+  data: Int16Array;
+  buf: Int16Array | null;
+  built: number;
+  dirty: number;
+  /** Valid in its own tick only (`MISSING`, or `EMPTY` for an opening column not Published). */
+  once: boolean;
+}
+
 /** The view before the first `beginTick`: nothing Published. */
-const NO_VIEW: DrainView = { published: () => false, startValue: () => -1, permanentAtAGlance: () => false };
+const NO_VIEW: DrainView = { published: () => false, startValue: () => -1, permanentAtAGlance: () => false, cell: () => -1 };
 
 /** The maps behind `DrainMaps`. */
 class Maps implements DrainMaps {
@@ -134,13 +202,83 @@ class Maps implements DrainMaps {
   readonly queue = new Int32Array(CELLS);
   layersBuilt = 0;
   missing = 0;
+  /** Whether grids are kept across ticks (`beginTick`'s `keep`); `beginTick` calls, the kept grids' stamp. */
+  keep = false;
+  tick = 0;
+  /** The kept grids by (opening column, layer), `grids`' key. */
+  readonly kept = new Map<number, KeptGrid>();
+  /** `build`'s target in keep mode: the kept grid being built, null to take a pooled one. */
+  target: KeptGrid | null = null;
+  /** The tick of the last `invalidate`: a grid first kept later in that tick is stale from the next tick on. */
+  invalTick = -1;
 
-  beginTick(v: DrainView): void {
+  beginTick(v: DrainView, keep = false): void {
     this.view = v;
     this.grids.clear();
     this.used = 0;
     this.layersBuilt = 0;
     this.missing = 0;
+    this.tick++;
+    if (!keep) this.kept.clear();
+    this.keep = keep;
+  }
+
+  invalidate(x: number, y: number, z: number, changed = -1, after = 0): void {
+    this.invalTick = this.tick;
+    if (this.kept.size === 0 || y < Y_MIN || y >= Y_END || changed === 0) return;
+    const cx = x >> 4;
+    const cz = z >> 4;
+    const base = KEY(cx, cz) * HEIGHT + (y - Y_MIN);
+    // The voxel's own column W: the room below the opening above it (W's grid at y + 1), its own opening test (at y).
+    if ((changed & CELL_ROOM) !== 0 && y + 1 < Y_END) this.mark(this.kept.get(base + 1));
+    if ((changed & CELL_OPEN) !== 0) this.mark(this.kept.get(base));
+    if ((changed & CELL_PATH) === 0) return;
+    // A path at y of the search of each opening column O whose window holds it (W's included).
+    for (let ocz = cz - 1; ocz <= cz + 1; ocz++) {
+      for (let ocx = cx - 1; ocx <= cx + 1; ocx++) {
+        const e = this.kept.get(KEY(ocx, ocz) * HEIGHT + (y - Y_MIN));
+        if (e === undefined) continue;
+        // A grid not kept as exact now (built again at its next query) takes the write's tick, so its build, if in
+        // this tick, is stale from the next one.
+        if (e.once || e.built <= e.dirty) {
+          e.dirty = this.tick;
+          continue;
+        }
+        // Exact: a grid without an opening reads no path; else the path matters only where the search reaches it.
+        if (e.data === EMPTY) continue;
+        if (changed < 0 || this.reaches(e.data, x - 16 * (ocx - 1), z - 16 * (ocz - 1), (after & CELL_PATH) !== 0)) e.dirty = this.tick;
+      }
+    }
+  }
+
+  /** Marks kept grid `e` (if any) stale from this tick on. */
+  mark(e: KeptGrid | undefined): void {
+    if (e !== undefined) e.dirty = this.tick;
+  }
+
+  /**
+   * Whether grid `g` changes when cell (wx, wz) of its window becomes a path (`added`) or stops being one: a path lost
+   * changes it only where the search reached the cell; a path gained only where it reaches a side of the cell (then
+   * the cell is reached). Elsewhere the search's reach and distances are unchanged.
+   */
+  reaches(g: Int16Array, wx: number, wz: number, added: boolean): boolean {
+    const c = wz * WIN + wx;
+    if (!added) return g[c]! >= 0;
+    return (wx > 0 && g[c - 1]! >= 0) || (wx < WIN - 1 && g[c + 1]! >= 0) || (wz > 0 && g[c - WIN]! >= 0) || (wz < WIN - 1 && g[c + WIN]! >= 0);
+  }
+
+  drop(cx: number, cz: number): void {
+    if (this.kept.size === 0) return;
+    for (let ocz = cz - 1; ocz <= cz + 1; ocz++) {
+      for (let ocx = cx - 1; ocx <= cx + 1; ocx++) {
+        const base = KEY(ocx, ocz) * HEIGHT;
+        for (let i = 0; i < HEIGHT; i++) this.kept.delete(base + i);
+      }
+    }
+  }
+
+  dropAll(): void {
+    this.kept.clear();
   }
 
   needs(cx: number, cz: number, out: Float64Array): number {
@@ -149,36 +287,32 @@ class Maps implements DrainMaps {
     return k;
   }
 
-  /**
-   * Whether (x, y, z) has room at a glance: permanent water at a glance, or passable and dry, or passable and finite
-   * at a glance below 8/8.
-   */
-  roomAt(x: number, y: number, z: number): boolean {
-    if (y < Y_MIN) return false;
-    const sv = this.view.startValue(x, y, z);
-    if (sv < 0) return false;
-    const t = TYPE_OF(sv & 0xFF);
-    if (t === WATER && this.view.permanentAtAGlance(x, y, z)) return true;
-    if (!PASSABLE(sv >> 8, MODES)) return false;
-    return t === NONE || (t === WATER && VOLUME_OF(sv & 0xFF) < 8);
-  }
-
-  /** Whether (x, y, z) is an opening: passable, dry or finite at a glance, with room below at a glance. */
-  openingAt(x: number, y: number, z: number): boolean {
-    const sv = this.view.startValue(x, y, z);
-    if (sv < 0 || !PASSABLE(sv >> 8, MODES)) return false;
-    const t = TYPE_OF(sv & 0xFF);
-    if (t !== NONE && (t !== WATER || this.view.permanentAtAGlance(x, y, z))) return false;
-    return this.roomAt(x, y - 1, z);
-  }
-
-  /** Opening column (ocx, ocz)'s grid at layer y, built at its first query in the tick. */
+  /** Opening column (ocx, ocz)'s grid at layer y, built at its first query in the tick (or kept, the module comment). */
   grid(ocx: number, ocz: number, y: number): Int16Array {
     const key = KEY(ocx, ocz) * HEIGHT + (y - Y_MIN);
+    if (this.keep) return this.keptGrid(ocx, ocz, y, key);
     const got = this.grids.get(key);
     if (got !== undefined) return got;
     const g = this.build(ocx, ocz, y);
     this.grids.set(key, g);
+    return g;
+  }
+
+  /** `grid` in keep mode: the kept grid when no write reached it since its tick, else built again into its buffer. */
+  keptGrid(ocx: number, ocz: number, y: number, key: number): Int16Array {
+    let e = this.kept.get(key);
+    if (e !== undefined && (e.built === this.tick || (!e.once && e.built > e.dirty))) return e.data;
+    if (e === undefined) {
+      // A write earlier in this tick could not name it: it reads this tick's start, stale from the next tick on.
+      e = { data: EMPTY, buf: null, built: -1, dirty: this.invalTick === this.tick ? this.tick : -1, once: false };
+      this.kept.set(key, e);
+    }
+    this.target = e;
+    const g = this.build(ocx, ocz, y);
+    this.target = null;
+    e.data = g;
+    e.built = this.tick;
+    e.once = g === MISSING || (g === EMPTY && !this.view.published(ocx, ocz));
     return g;
   }
 
@@ -193,17 +327,24 @@ class Maps implements DrainMaps {
     const z0 = 16 * (ocz - 1);
     const q = this.queue;
     let tail = 0;
-    // The openings of the column, the window's cells 16 … 31 in x and z, in index order.
+    // The openings of the column, the window's cells 16 … 31 in x and z, in index order, by the cells' `drainCell`
+    // bits: an opening's own test at y and room at a glance below it.
+    const v = this.view;
     for (let lz = 0; lz < 16; lz++) {
       for (let lx = 0; lx < 16; lx++) {
-        if (this.openingAt(x0 + 16 + lx, y, z0 + 16 + lz)) q[tail++] = (lz + 16) * WIN + lx + 16;
+        const c = v.cell(x0 + 16 + lx, y, z0 + 16 + lz);
+        if (c < 0 || (c & CELL_OPEN) === 0 || y - 1 < Y_MIN) continue;
+        const below = v.cell(x0 + 16 + lx, y - 1, z0 + 16 + lz);
+        if (below >= 0 && (below & CELL_ROOM) !== 0) q[tail++] = (lz + 16) * WIN + lx + 16;
       }
     }
     if (tail === 0) return EMPTY;
-    let g = this.pool[this.used];
-    if (g === undefined) {
+    const t = this.target;
+    let g = t !== null ? t.buf : this.pool[this.used];
+    if (g === undefined || g === null) {
       g = new Int16Array(CELLS);
-      this.pool.push(g);
+      if (t !== null) t.buf = g;
+      else this.pool.push(g);
     }
     g.fill(-1);
     for (let i = 0; i < tail; i++) g[q[i]!] = 0;
@@ -221,18 +362,19 @@ class Maps implements DrainMaps {
         if (g[n] !== -1) continue;
         const nz = (n / WIN) | 0;
         const nx = x0 + n - nz * WIN;
-        const sv = this.view.startValue(nx, y, z0 + nz);
-        if (sv < 0) {
+        const nc = v.cell(nx, y, z0 + nz);
+        if (nc < 0) {
           // A voxel of a column not Published could have been a path: the grid is not built (met).
-          if (!this.view.published(nx >> 4, (z0 + nz) >> 4)) return MISSING;
+          if (!v.published(nx >> 4, (z0 + nz) >> 4)) return MISSING;
           continue;
         }
-        if (TYPE_OF(sv & 0xFF) !== WATER || this.view.permanentAtAGlance(nx, y, z0 + nz)) continue;
+        // A path: water finite at a glance.
+        if ((nc & CELL_PATH) === 0) continue;
         g[n] = d;
         q[tail++] = n;
       }
     }
-    this.used++;
+    if (t === null) this.used++;
     this.layersBuilt++;
     return g;
   }

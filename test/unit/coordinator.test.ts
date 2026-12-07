@@ -1,7 +1,7 @@
 import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
-import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
+import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { MEDIUM } from '../../src/core/params/graphicsPresets';
 import { STAGE_BONUS, streamScore } from '../../src/core/streamScore';
 import {
@@ -26,6 +26,7 @@ import { SECTIONS } from '../../src/world/store/columnTable';
 import { lightIndex } from '../../src/world/store/padded';
 import { StoreCorrupt } from '../../src/world/store/pool';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
+import { createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
 
 const RANK: Record<Stage, number> = { T: 1, D: 2, L: 3, MESH: 4 };
 const FLAG: Record<Stage, number> = { T: M_T, D: M_D, L: M_L, MESH: M_MESH };
@@ -3605,5 +3606,113 @@ describe('worldJobsOf over the sim client: the sim failure path (SP5a spec §2.1
     // Later Ds ask nothing: the entry set emptied.
     expect(posted.filter((m) => m['type'] === 'diff').length).toBe(3);
     expect(w.fake.violations).toEqual([]);
+  });
+});
+
+describe('createCoordinator: the simulation distance\'s holds at the RD ring (SP7c spec §5.2, §7, D9, D24; Spec correction 4)', () => {
+  /** The colKeys of the fake's records (the loaded columns). */
+  const loaded = (w: World): number[] => [...w.fake.records.values()].map((r) => colKey(r.cx, r.cz));
+
+  test('at RD 4 with sim 2 and with sim 4, and at RD 16 with sim 16, every column of `simHoldSet(cam, sim)` held through `simHold` is in the L set and not freeable', async () => {
+    for (const [rd, sim] of [[4, 2], [4, 4], [16, 16]] as const) {
+      const at = `RD ${rd}, sim ${sim}`;
+      const set = [...simHoldSet(0, 0, sim)];
+      // The sets (SP7b §8): with the sim distance ≤ RD every disc column is in the MESH set, its 3 × 3 in the L set.
+      for (const k of set) {
+        const [x, z] = [colKeyCx(k), colKeyCz(k)];
+        expect(inSet('L', x, z, 0, 0, rd), `${at}: (${x}, ${z}) in the L set`).toBe(true);
+        if (inSimDisc(x, z, sim)) expect(inSet('MESH', x, z, 0, 0, rd), `${at}: (${x}, ${z}) in the MESH set`).toBe(true);
+      }
+      const { w, c } = make({ rd });
+      await fill(w, c, cam(0, 0));
+      for (const k of set) {
+        expect(recordOf(w, colKeyCx(k), colKeyCz(k))?.status, `${at}: (${colKeyCx(k)}, ${colKeyCz(k)}) Published`).toBe(3);
+        c.simHold(colKeyCx(k), colKeyCz(k));
+      }
+      // Then every column the coordinator would keep without the holds goes: at RD 16 the render distance drops to 4
+      // (keepVoxels 9: the disc reaches 17); at RD 4 the camera jumps 30 columns east (keepVoxels 9: the old window, x ≤
+      // 9, lies beyond it, in torus slots the new window does not use).
+      const old = loaded(w);
+      const cam1 = rd === 16 ? cam(0, 0) : cam(30, 0);
+      if (rd === 16) c.setRenderDistance(4);
+      const keep = (k: number): boolean => hasFlag(M_KEEP_VOXELS, colKeyCx(k), colKeyCz(k), cam1.x >> 4, cam1.z >> 4, 4);
+      const gone = old.filter((k) => !keep(k) && !set.includes(k));
+      expect(gone.length, `${at}: columns to free`).toBeGreaterThan(0);
+      for (let u = 0; u < 200 && gone.some((k) => recordOf(w, colKeyCx(k), colKeyCz(k)) !== undefined); u++) await fill(w, c, cam1);
+      for (const k of gone) expect(recordOf(w, colKeyCx(k), colKeyCz(k)), `${at}: (${colKeyCx(k)}, ${colKeyCz(k)}) freed`).toBeUndefined();
+      for (const k of set) {
+        expect(has(w.fake.frees, colKeyCx(k), colKeyCz(k)), `${at}: held (${colKeyCx(k)}, ${colKeyCz(k)}) not freed`).toBe(false);
+        expect(recordOf(w, colKeyCx(k), colKeyCz(k))?.status).toBe(3);
+      }
+      expect(read(c)).toMatchObject({ editDropped: 0 });
+      expect(w.fake.violations, at).toEqual([]);
+    }
+  });
+
+  test('a one-column camera move through `createSimDisc` keeps the old set held until `viewed` resolves', async () => {
+    const { w, c } = make({ rd: 4 });
+    await fill(w, c, cam(0, 0));
+    const viewed: Array<() => void> = [];
+    const disc = createSimDisc({ sim: { view: () => new Promise<void>((resolve) => { viewed.push(resolve); }) }, coordinator: c });
+    disc.update(0, 0, 2);
+    viewed[0]!();
+    await flush();
+    const s0 = [...simHoldSet(0, 0, 2)];
+    const s1 = [...simHoldSet(1, 0, 2)];
+    const left = s0.filter((k) => !s1.includes(k));
+    expect([disc.held, left.length]).toEqual([45, 7]);
+    // The camera moves one column east; the sim's answer is still out. Meanwhile every column the coordinator would
+    // keep without the holds goes (the coordinator's camera 30 columns away stands for the pressure of a teleport or a
+    // render-distance drop): the union of both sets stays.
+    disc.update(1, 0, 2);
+    expect(disc.held).toBe(45 + 7);
+    const far = cam(30, 0);
+    for (let u = 0; u < 60; u++) await fill(w, c, far);
+    expect(w.fake.frees.length, 'the old window freed around the union').toBeGreaterThan(100);
+    for (const k of [...s0, ...s1]) expect(has(w.fake.frees, colKeyCx(k), colKeyCz(k)), `(${colKeyCx(k)}, ${colKeyCz(k)}) kept before viewed`).toBe(false);
+    // `viewed`: the old set's leftovers are released and freed at the next update; the new set stays.
+    viewed[1]!();
+    await flush();
+    expect(disc.held).toBe(45);
+    const f0 = w.fake.frees.length;
+    c.update(far);
+    const frees = w.fake.frees.slice(f0);
+    expect(frees.map(([x, z]) => colKey(x, z)).sort((a, b) => a - b)).toEqual([...left].sort((a, b) => a - b));
+    for (const k of s1) expect(recordOf(w, colKeyCx(k), colKeyCz(k))?.status, `(${colKeyCx(k)}, ${colKeyCz(k)}) kept`).toBe(3);
+    expect(w.fake.violations).toEqual([]);
+  });
+
+  test('a hold never makes a MESH an edit drop', async () => {
+    const { w, c } = make({ rd: 4 });
+    c.update(cam(0, 0));
+    await flush();
+    /** The first pending MESH (settling the jobs before it in FIFO order until one is pending). */
+    const nextMesh = async (): Promise<Pending> => {
+      let i = -1;
+      while (w.fake.pending.length > 0 && (i = w.fake.pending.findIndex((p) => p.stage === 'MESH')) < 0) { w.settle(); await flush(); }
+      expect(i).toBeGreaterThanOrEqual(0);
+      return w.fake.pending[i]!;
+    };
+    // The page holds the disc's 3 × 3 around a MESH in flight: its result is staged, nothing dropped.
+    const a = await nextMesh();
+    const held = [...simHoldSet(a.cx, a.cz, 2)];
+    for (const k of held) c.simHold(colKeyCx(k), colKeyCz(k));
+    w.settle(w.fake.pending.indexOf(a));
+    await flush();
+    expect(stagesOf(w, a.cx, a.cz)).toHaveLength(1);
+    expect(read(c)).toMatchObject({ editDropped: 0, dropped: 0 });
+    // An edit's pin over another MESH in flight drops it (SP5a spec §2.6): the hold is not a pin.
+    const b = await nextMesh();
+    c.simPin(b.cx, b.cz);
+    w.settle(w.fake.pending.indexOf(b));
+    await flush();
+    expect(stagesOf(w, b.cx, b.cz)).toHaveLength(0);
+    expect(read(c)).toMatchObject({ editDropped: 1 });
+    c.simUnpin(b.cx, b.cz);
+    for (const k of held) c.simUnhold(colKeyCx(k), colKeyCz(k));
+    await settleAll(w);
+    expect(stagesOf(w, b.cx, b.cz)).toHaveLength(1);
+    expect(w.fake.violations).toEqual([]);
+    expect(w.fake.events).toEqual([]);
   });
 });

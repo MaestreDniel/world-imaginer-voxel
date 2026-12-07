@@ -773,6 +773,24 @@ describe('openWater: open water at a glance (SP7c spec §3.4)', () => {
     const edge = fakeWorld().pool(5, 60, 5).dropProto(1, 0);
     expect(createPermanence(edge.inputs).openWater(5, 60, 5)).toBe(true);
   });
+
+  test('openWater keeps each answer it read with the proto present in the column\'s entry until drop (rulings R26)', () => {
+    const w = fakeWorld().pool(5, 60, 5).sample(1, 0, handSample(1, 0, 1, 70)).pool(21, 68, 5);
+    const p = createPermanence(w.inputs);
+    const asks: Array<[number, number, number, boolean]> = [[5, 60, 5, true], [5, 61, 5, false], [21, 68, 5, false], [5, 40, 5, false]];
+    for (const [x, y, z, want] of asks) expect(p.openWater(x, y, z), `${x}, ${y}, ${z}`).toBe(want);
+    const presence = w.presence.calls;
+    const calls = { ...w.calls };
+    for (let i = 0; i < 3; i++) for (const [x, y, z, want] of asks) expect(p.openWater(x, y, z)).toBe(want);
+    expect(w.presence.calls, 'kept: no presence test, no view').toBe(presence);
+    expect(w.calls).toEqual(calls);
+    expect(p.stats).toEqual({ ...NO_SEARCH, columns: 2, samplesBuilt: 2, classified: 0 });
+    // `drop` forgets the column's answers with its entry: asked again, read again.
+    p.drop(0, 0);
+    expect(p.openWater(5, 60, 5)).toBe(true);
+    expect(w.presence.calls).toBeGreaterThan(presence);
+    expect(p.stats.samplesBuilt).toBe(3);
+  });
 });
 
 /**

@@ -23,7 +23,7 @@ import { CLIPBOARD_KEY, clipboardOps, encodeClipboard } from '../../src/persist/
 import { createMemoryKV } from '../../src/persist/memory';
 import {
   assembleHistory, backupName, copyOps, createSaves, createStepIds, DEFAULT_SPEED, DEFAULT_T, exportFileName, flushOps, HISTORY_STEPS, historyOps,
-  loadParams, MAX_HISTORY_EDITS, MAX_NAME, MAX_PLACES, newState, newWorldName, NO_VALUE, normalizeHistory, normalizeState, olderGenerator, openSaves,
+  loadParams, MAX_HISTORY_EDITS, MAX_NAME, MAX_PLACES, migrateHistoryFluid, newState, newWorldName, NO_VALUE, normalizeHistory, normalizeState, olderGenerator, openSaves,
   parseWorldRecord, remapDiff, remapOf, remapValue, STEP_ID_LIMIT, tableRelation, todayStateTable, wholeWrite, writeRecord, type HistoryEdit, type HistoryRecord,
   type StateBounds, type StateRecord, type WorldRecord,
 } from '../../src/persist/saves';
@@ -32,6 +32,8 @@ import { normalizeHotbar } from '../../src/player/hotbar';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { Y_MAX, Y_MIN } from '../../src/ui/world/query';
 import { REGISTRY } from '../../src/world/blocks';
+import { LAVA_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, STONE } from '../../src/world/blocks/index';
 import { gv8DensityTrees, gv8SurfaceTrees, type Gv8DensityKind } from '../harness/gv8Trees';
 import { gv9SurfaceTrees } from '../harness/gv9Trees';
 import { sp5cTrees, type Sp5cKind } from '../harness/sp5cTrees';
@@ -416,6 +418,16 @@ describe('parseWorldRecord', () => {
     expect(parseWorldRecord(null).ok).toBe(false);
   });
 
+  test('`parseWorldRecord` keeps `fluidSim: 1`, drops `fluidSim: 2` and `\'1\'` (SP7c §8.2, D38)', () => {
+    expect(parseWorldRecord({ ...good(), fluidSim: 1 })).toEqual({ ok: true, world: { ...good(), fluidSim: 1 } });
+    // Any other value reads as an old save (the plan: the migration is idempotent); the record still parses.
+    for (const v of [2, '1']) {
+      const r = parseWorldRecord({ ...good(), fluidSim: v });
+      expect(r, JSON.stringify(v)).toEqual({ ok: true, world: good() });
+      expect(r.ok && 'fluidSim' in r.world).toBe(false);
+    }
+  });
+
   const wrong: [field: keyof WorldRecord, value: unknown][] = [
     ['id', 7], ['name', null], ['seedText', 1], ['seed', [1]], ['seed', [1, 2 ** 32]], ['seed', [1.5, 2]], ['profile', 'nope'],
     ['params', []], ['params', 'x'], ['schemaVersion', 1.5], ['paramsHash', '0123456789ABCDEF'], ['paramsHash', 'abc'],
@@ -426,6 +438,26 @@ describe('parseWorldRecord', () => {
     const r = parseWorldRecord({ ...good(), [field]: value });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toContain(field);
+  });
+});
+
+describe('migrateHistoryFluid (SP7c §6.5, §8.2, D38)', () => {
+  test('`migrateHistoryFluid`: `before` `(AIR << 8) | 0x10` becomes `0x90`, `0x93` stays, lava and `NO_VALUE` stay; the input is not mutated', () => {
+    const steps = [
+      { edits: [{ x: 1, y: 70, z: 2, before: (AIR << 8) | 0x10, after: STONE << 8 }, { x: 2, y: 70, z: 2, before: NO_VALUE, after: (AIR << 8) | 0x93 }] },
+      { edits: [{ x: 3, y: 70, z: 2, before: NO_VALUE, after: (AIR << 8) | LAVA_SOURCE }, { x: 4, y: 70, z: 2, before: (AIR << 8) | 0x93, after: NO_VALUE }] },
+    ];
+    const before = structuredClone(steps);
+    const out = migrateHistoryFluid(steps);
+    expect(out).toEqual([
+      { edits: [{ x: 1, y: 70, z: 2, before: (AIR << 8) | 0x90, after: STONE << 8 }, { x: 2, y: 70, z: 2, before: NO_VALUE, after: (AIR << 8) | 0x93 }] },
+      steps[1],
+    ]);
+    expect(steps, 'the input is not mutated').toEqual(before);
+    expect(out[0], 'a changed step is a new step').not.toBe(steps[0]);
+    expect(out[1], 'a step with nothing to migrate is returned as it is').toBe(steps[1]);
+    // Idempotent: a second pass changes nothing.
+    expect(migrateHistoryFluid(out)).toEqual(out);
   });
 });
 

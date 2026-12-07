@@ -770,9 +770,9 @@ export interface EditsMsg { readonly type: 'edits'; readonly id: number; readonl
  * A batch's packed form (SP5c spec §10.4, D28's lever 1): edit k at `xyz[3k]`, `xyz[3k + 1]`, `xyz[3k + 2]` (x, y, z),
  * `value[k]`, `expect[k]` and `revert[k]`, four typed arrays the client transfers, so a bulk batch's post clones no
  * object per edit. `revert[k]` is the edit's flags byte (SP7c spec §6.1, D12): bit 0 a `revert` (else a `set`), bit 1
- * (`PACKED_STILL`) `still`; a packed batch carries no other per-edit field, so a `looseFluid` click is never packed
- * (clicks are 1-2 edits, below `PACKED_MIN_EDITS`). The guard checks every element as it checks an `Edit`, the flags
- * byte at most 3.
+ * (`PACKED_STILL`) `still`; a packed batch carries no other per-edit field, so a click (`looseFluid`, `bucket`) is
+ * never packed (clicks are 1-2 edits, below `PACKED_MIN_EDITS`). The guard checks every element as it checks an `Edit`,
+ * the flags byte at most 3.
  */
 export interface PackedEdits {
   readonly xyz: Int32Array;
@@ -792,8 +792,8 @@ export const PACKED_MIN_EDITS = 3;
 export const PACKED_STILL = 2;
 
 /**
- * `edits` in their packed form, in fresh arrays (transferable); a `looseFluid` edit throws (`RangeError`: the form has
- * no bit for it, and clicks are never bulk).
+ * `edits` in their packed form, in fresh arrays (transferable); a `looseFluid` or `bucket` edit throws (`RangeError`:
+ * the form has no bit for either, and clicks are never bulk).
  */
 export function packEdits(edits: readonly Edit[]): PackedEdits {
   const n = edits.length;
@@ -809,6 +809,7 @@ export function packEdits(edits: readonly Edit[]): PackedEdits {
     value[k] = e.value;
     expect[k] = e.expect;
     if (e.looseFluid === true) throw new RangeError(`packEdits: edit ${k} is looseFluid (a click is never packed)`);
+    if (e.bucket !== undefined) throw new RangeError(`packEdits: edit ${k} is a bucket's (a click is never packed)`);
     revert[k] = (e.op === 'revert' ? 1 : 0) | (e.still === true ? PACKED_STILL : 0);
   }
   return { xyz, value, expect, revert };
@@ -834,12 +835,14 @@ export interface DiffRequestMsg { readonly type: 'diff'; readonly id: number; re
  * header genKey of the columns the sim flushes until a `record` replaces it). With `rewrite` (a stored table that differs
  * from today's) the sim writes `worlds` ← `rewrite.world` and, when the stored table is not a prefix of today's, every
  * column re-encoded under today's ids and the history ← `rewrite.history` (a whole write: its index and every step,
- * SP5c spec §5), in one transaction before answering.
+ * SP5c spec §5), in one transaction before answering. `fluidSim` is the world record's (SP7c §8.2, D38): false for a
+ * save from before SP7c, whose water entries without bit 7 gain it as they load, their columns marked dirty.
  */
 export interface LoadMsg {
   readonly type: 'load'; readonly id: number; readonly db: string; readonly worldId: string; readonly flushSeq: number;
   readonly genKey: string; readonly updated: number; readonly stateTable: readonly string[];
   readonly rewrite: { readonly world: WorldRecord; readonly history: HistoryWrite | null } | null;
+  readonly fluidSim: boolean;
 }
 /**
  * A save of the open world (SP5b spec §3.2, D18): the sim writes its dirty columns, `state` (its `flushSeq` the sim's:
@@ -973,7 +976,7 @@ export interface TickedMsg {
 export type FromSim = AttachedMsg | LoadedMsg | EditedMsg | DiffMsg | CopiedMsg | FlushedMsg | BackedUpMsg | ErrorMsg | ViewedMsg | TickedMsg;
 
 /** Every `EditRefusal` (a record, so a new refusal cannot be left out of the reply guard). */
-const EDIT_REFUSALS: Readonly<Record<EditRefusal, true>> = Object.freeze({ unloaded: true, changed: true, noProto: true, full: true });
+const EDIT_REFUSALS: Readonly<Record<EditRefusal, true>> = Object.freeze({ unloaded: true, changed: true, noProto: true, full: true, permanent: true });
 const isU32 = (v: unknown): v is number => isInt(v) && v >= 0 && v <= 0xFFFFFFFF;
 /**
  * A u32 voxel value whose state (`v >>> 8`) is a registry state: D's guard (`diffStatesOk`) refuses any other, so an
@@ -986,12 +989,12 @@ const isVoxelValue = (v: unknown): v is number => isU32(v) && v >>> 8 < REGISTRY
 const optBool = (v: unknown): boolean => v === undefined || typeof v === 'boolean';
 /**
  * One edit of a batch: integer coordinates inside the world, a known op, value and expect u32 with a registry state,
- * `looseFluid` and `still` absent or booleans (SP7c spec §6.1-§6.3).
+ * `looseFluid` and `still` absent or booleans (SP7c spec §6.1-§6.3), `bucket` absent or `'take'` (§6.4).
  */
 const editOk = (e: unknown): boolean =>
   isObj(e) && isInt(e['x']) && isInt(e['z']) && pointInWindow(e['x'], e['z']) && isInt(e['y']) && e['y'] >= -64 && e['y'] <= 319
   && (e['op'] === 'set' || e['op'] === 'revert') && isVoxelValue(e['value']) && isVoxelValue(e['expect'])
-  && optBool(e['looseFluid']) && optBool(e['still']);
+  && optBool(e['looseFluid']) && optBool(e['still']) && (e['bucket'] === undefined || e['bucket'] === 'take');
 
 /**
  * A packed batch (D28's lever 1): the four typed arrays, at most `MAX_STEP_EDITS` edits, `xyz` three per edit, and every
@@ -1035,13 +1038,13 @@ const historyWriteOk = (h: unknown, whole: boolean): boolean => {
 };
 
 /**
- * A `load`'s scalars, its stored table an array of strings, and `rewrite` null or `{world, history}` with a string
- * `world.id` and a null or whole `HistoryWrite` history.
+ * A `load`'s scalars, its stored table an array of strings, `fluidSim` a boolean, and `rewrite` null or `{world,
+ * history}` with a string `world.id` and a null or whole `HistoryWrite` history.
  */
 const loadOk = (m: Record<string, unknown>): boolean => {
   const rw = m['rewrite'];
   return isInt(m['id']) && typeof m['db'] === 'string' && typeof m['worldId'] === 'string' && isInt(m['flushSeq']) && m['flushSeq'] >= 0
-    && isGenKeyHex(m['genKey']) && isFiniteNum(m['updated']) && isStrings(m['stateTable'])
+    && isGenKeyHex(m['genKey']) && isFiniteNum(m['updated']) && isStrings(m['stateTable']) && typeof m['fluidSim'] === 'boolean'
     && (rw === null || (isObj(rw) && isObj(rw['world']) && typeof rw['world']['id'] === 'string' && (rw['history'] === null || historyWriteOk(rw['history'], true))));
 };
 

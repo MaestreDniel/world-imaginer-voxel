@@ -10,7 +10,7 @@ import {
 } from '../../src/player/interaction';
 import { REACH_FLY, castRay, createRayHit, type RayHit } from '../../src/player/raycast';
 import { AIR, BEDROCK, GLASS, LADDER, REGISTRY, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
-import { LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../src/world/blocks/kinds';
 
 /** A Smi key for |x|, |z| < 128 and y in −64 … 319. */
@@ -56,6 +56,8 @@ const block = (type: string): Slot => ({ type, pinned: {} });
 const WATER: Slot = { fluid: 'water' };
 const LAVA: Slot = { fluid: 'lava' };
 const EMPTY: Slot = { tool: 'emptyBucket' };
+/** The water bucket's byte (SP7c spec §6.4, D6): 8/8 finite, `WATER_SOURCE | FLUID_FINITE` = 144. */
+const FULL = WATER_SOURCE | FLUID_FINITE;
 const always = (): boolean => true;
 /** A body far from every target of these tests. */
 const FAR: BodyBox = bodyOf('fly', 1000.5, 200, 1000.5, { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 });
@@ -254,41 +256,44 @@ describe('placeAt: oriented states (SP5a spec §4.2)', () => {
 });
 
 describe('placeAt: buckets (SP5a spec §4.2)', () => {
-  test('water or lava into air: a still source, any fluid there replaced', () => {
+  test('water or lava into air: a still source (water 8/8 finite), lava replacing any fluid there', () => {
     const r = canned().set(0, 68, 0, STONE).set(1, 68, 0, AIR, packFluid(1, 5));
     expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), WATER, 0, FAR, r, always)).toEqual(
-      { x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: value(AIR, WATER_SOURCE), expect: value(AIR) });
+      { x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: value(AIR, FULL), expect: value(AIR) });
     expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), LAVA, 0, FAR, r, always)?.value).toBe(value(AIR, LAVA_SOURCE));
     expect(placeAt(hitOf(r, 0, 68, 0, FACE_EAST), LAVA, 0, FAR, r, always)).toEqual(
       { x: 1, y: 68, z: 0, op: 'set', looseFluid: true, value: value(AIR, LAVA_SOURCE), expect: value(AIR, packFluid(1, 5)) });
   });
 
-  test('a bucket into the same still source is a no-op → null; into the other fluid\'s source it replaces it', () => {
+  test('a bucket into the same still source is a no-op → null (water into any water too: the sim keeps it); into the other fluid\'s source it replaces it', () => {
     // A lake bed's top face under water: the block ray passes the water and the target holds air + WATER_SOURCE.
     const r = canned().set(0, 10, 0, STONE).set(0, 11, 0, AIR, WATER_SOURCE).set(1, 10, 0, STONE).set(1, 11, 0, AIR, LAVA_SOURCE)
       .set(2, 10, 0, STONE).set(2, 11, 0, facing(LADDER, 'north'), WATER_SOURCE);
     expect(placeAt(hitOf(r, 0, 10, 0, FACE_UP), WATER, 0, FAR, r, always)).toBeNull();
     expect(placeAt(hitOf(r, 1, 10, 0, FACE_UP), LAVA, 0, FAR, r, always)).toBeNull();
     expect(placeAt(hitOf(r, 2, 10, 0, FACE_UP), WATER, 0, FAR, r, always)).toBeNull();
+    // Flowing water across the face: the sim would keep it (a bucket aimed at water never turns the sea finite).
+    const f = canned().set(0, 10, 0, STONE).set(0, 11, 0, AIR, packFluid(1, 5));
+    expect(placeAt(hitOf(f, 0, 10, 0, FACE_UP), WATER, 0, FAR, f, always)).toBeNull();
     expect(placeAt(hitOf(r, 0, 10, 0, FACE_UP), LAVA, 0, FAR, r, always)).toEqual(
       { x: 0, y: 11, z: 0, op: 'set', looseFluid: true, value: value(AIR, LAVA_SOURCE), expect: value(AIR, WATER_SOURCE) });
     expect(placeAt(hitOf(r, 1, 10, 0, FACE_UP), WATER, 0, FAR, r, always)).toEqual(
-      { x: 1, y: 11, z: 0, op: 'set', looseFluid: true, value: value(AIR, WATER_SOURCE), expect: value(AIR, LAVA_SOURCE) });
+      { x: 1, y: 11, z: 0, op: 'set', looseFluid: true, value: value(AIR, FULL), expect: value(AIR, LAVA_SOURCE) });
   });
 
-  test('water into a ladder → ladder + 16; lava into a ladder → null', () => {
+  test('water into a ladder → ladder + 144; lava into a ladder → null', () => {
     // The target is the voxel across the hit face: the stone floor is hit, the ladder stands on it.
     const ladder = facing(LADDER, 'north');
     const r = canned().set(0, 68, 0, STONE).set(0, 69, 0, ladder);
     expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), WATER, 0, FAR, r, always)).toEqual(
-      { x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: value(ladder, WATER_SOURCE), expect: value(ladder) });
+      { x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: value(ladder, FULL), expect: value(ladder) });
     expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), LAVA, 0, FAR, r, always)).toBeNull();
   });
 
   test('a bucket aimed at a ladder fills the voxel in front of the hit face, not the ladder', () => {
     const r = canned().set(0, 68, 0, LADDER);
     expect(placeAt(hitOf(r, 0, 68, 0, FACE_NORTH), WATER, 0, FAR, r, always)).toEqual(
-      { x: 0, y: 68, z: -1, op: 'set', looseFluid: true, value: value(AIR, WATER_SOURCE), expect: value(AIR) });
+      { x: 0, y: 68, z: -1, op: 'set', looseFluid: true, value: value(AIR, FULL), expect: value(AIR) });
     expect(placeAt(hitOf(r, 0, 68, 0, FACE_NORTH), LAVA, 0, FAR, r, always)).toEqual(
       { x: 0, y: 68, z: -1, op: 'set', looseFluid: true, value: value(AIR, LAVA_SOURCE), expect: value(AIR) });
   });
@@ -303,7 +308,7 @@ describe('placeAt: buckets (SP5a spec §4.2)', () => {
   test('a bucket ignores the body (a fluid has no collision box)', () => {
     const r = canned().set(0, 68, 0, STONE);
     const body = bodyOf('walk', 0.5, 69 + 1.62, 0.5, box());
-    expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), WATER, 0, body, r, always)?.value).toBe(value(AIR, WATER_SOURCE));
+    expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), WATER, 0, body, r, always)?.value).toBe(value(AIR, FULL));
   });
 });
 
@@ -317,13 +322,13 @@ describe('emptyBucketAt (SP5a spec §3.5, §4.2)', () => {
   test('the empty bucket removes the first fluid on the ray', () => {
     const r = canned().set(3, 70, 0, AIR, packFluid(1, 4)).set(4, 70, 0, AIR, WATER_SOURCE);
     expect(emptyBucketAt(fluidRay(r), r)).toEqual(
-      { x: 3, y: 70, z: 0, op: 'set', looseFluid: true, value: value(AIR), expect: value(AIR, packFluid(1, 4)) });
+      { x: 3, y: 70, z: 0, op: 'set', looseFluid: true, bucket: 'take', value: value(AIR), expect: value(AIR, packFluid(1, 4)) });
   });
 
   test('a waterlogged ladder keeps its ladder and loses its water', () => {
     const r = canned().set(2, 70, 0, facing(LADDER, 'east'), WATER_SOURCE);
     expect(emptyBucketAt(fluidRay(r), r)).toEqual(
-      { x: 2, y: 70, z: 0, op: 'set', looseFluid: true, value: value(facing(LADDER, 'east')), expect: value(facing(LADDER, 'east'), WATER_SOURCE) });
+      { x: 2, y: 70, z: 0, op: 'set', looseFluid: true, bucket: 'take', value: value(facing(LADDER, 'east')), expect: value(facing(LADDER, 'east'), WATER_SOURCE) });
   });
 
   test('water behind a wall is out of reach; a miss empties nothing', () => {
@@ -355,5 +360,39 @@ describe('clicks are fluid-loose (SP7c spec §6.2, D8)', () => {
     lookVectorInto(dir, 90, 0);
     const fluidHit = castRay(r, 0.5, 70.5, 0.5, dir[0]!, dir[1]!, dir[2]!, REACH_FLY, 'fluid', createRayHit());
     expect(emptyBucketAt(fluidHit, r)?.looseFluid).toBe(true);
+  });
+});
+
+describe('the bucket (SP7c spec §6.4, D6; O16, O22)', () => {
+  test('`placeAt` with the water slot into air: `(AIR << 8) | 144`, `looseFluid`', () => {
+    const r = canned().set(0, 68, 0, STONE);
+    const e = placeAt(hitOf(r, 0, 68, 0, FACE_UP), WATER, 0, FAR, r, always);
+    expect(FULL).toBe(144);
+    expect(e).toEqual({ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: (AIR << 8) | 144, expect: value(AIR) });
+  });
+
+  test('into a ladder: `(ladder << 8) | 144`', () => {
+    const ladder = facing(LADDER, 'north');
+    const r = canned().set(0, 68, 0, STONE).set(0, 69, 0, ladder);
+    expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), WATER, 0, FAR, r, always)?.value).toBe(((ladder << 8) | 144) >>> 0);
+  });
+
+  test('the lava slot: `LAVA_SOURCE` unchanged', () => {
+    const r = canned().set(0, 68, 0, STONE);
+    expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), LAVA, 0, FAR, r, always)).toEqual(
+      { x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: value(AIR, LAVA_SOURCE), expect: value(AIR) });
+  });
+
+  test('`emptyBucketAt` on water: `bucket: \'take\'`, `looseFluid: true`, the state with `NO_FLUID`', () => {
+    const r = canned().set(3, 70, 0, AIR, WATER_SOURCE).set(2, 71, 0, facing(LADDER, 'east'), WATER_SOURCE | FLUID_FINITE);
+    const dir = new Float64Array(3);
+    lookVectorInto(dir, 90, 0);
+    const ray = (y: number): RayHit => castRay(r, 0.5, y + 0.5, 0.5, dir[0]!, dir[1]!, dir[2]!, REACH_FLY, 'fluid', createRayHit());
+    expect(emptyBucketAt(ray(70), r)).toEqual(
+      { x: 3, y: 70, z: 0, op: 'set', looseFluid: true, bucket: 'take', value: value(AIR, NO_FLUID), expect: value(AIR, WATER_SOURCE) });
+    expect(emptyBucketAt(ray(71), r)).toEqual({
+      x: 2, y: 71, z: 0, op: 'set', looseFluid: true, bucket: 'take', value: value(facing(LADDER, 'east'), NO_FLUID),
+      expect: value(facing(LADDER, 'east'), WATER_SOURCE | FLUID_FINITE),
+    });
   });
 });

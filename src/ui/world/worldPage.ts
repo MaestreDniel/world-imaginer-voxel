@@ -132,7 +132,10 @@
  * step's `beforeUpdate` gives the sim disc (`createSimDisc`) the camera column and the sim distance in effect, so the
  * page holds the disc's 3 × 3 (`simHoldSet`) before each `view` and releases what it no longer needs after `viewed`;
  * each `ticked` post goes to the reveal and the coordinator (`routeSimDirty`), its figures to `createSimFigures`, and a
- * post with dirty columns counts as the autosave's change; the sim's failure releases the disc. The streaming route's
+ * post with dirty columns counts as the autosave's change; the sim's failure releases the disc. A terrain Apply stops
+ * the moving water (SP7c spec §8.3, D40): each apply hook posts `simPause` before `coordinator.apply` and each frame
+ * step's counts post `simResume` with the applied seed text and params once the refill is done
+ * (`createSimApplyGate`), so the sim drops every tick and rewrites their columns. The streaming route's
  * actions (the clicks, the smoke's hook) post through `createActionPost`, which records each accepted one in the block
  * history (`blockHistory.ts`, §4.5), and Ctrl+Z / Ctrl+Y undo and redo blocks while the world owns the controls, the
  * map's settings while the map does. A mouse button goes through the hold repeat (`holdRepeat.ts`, §4.1, D6): a press
@@ -182,7 +185,7 @@ import { JobCancelled, StoreFullError, WorkerFailed, createBrowserPool, poolSize
 import { deleteIdb, idbAvailable, openIdbKV } from '../../persist/idb';
 import type { KV } from '../../persist/kv';
 import {
-  MAX_PLACES, createSaves, createStepIds, loadParams, newState, normalizeHistory, normalizeState, parseWorldRecord, remapOf, tableRelation, todayStateTable, type HistoryIds, type HistoryRecord, type HistoryWrite,
+  MAX_PLACES, createSaves, createStepIds, loadParams, migrateHistoryFluid, newState, normalizeHistory, normalizeState, parseWorldRecord, remapOf, tableRelation, todayStateTable, type HistoryIds, type HistoryRecord, type HistoryWrite,
   type HotbarRecord, type Place, type Saves, type StateBounds, type StateRecord, type WorldRecord,
 } from '../../persist/saves';
 import { wiworldHash } from '../../persist/wiworld';
@@ -1758,6 +1761,41 @@ export function startSim(
 }
 
 /**
+ * The sim's pause over a terrain Apply (SP7c spec §8.3, D27, D40): `applying()` (an apply hook, before
+ * `coordinator.apply`) posts `simPause`, once per pause; `frame(regenerating)` (each frame step's counts, with
+ * `coordinator.regenerating`) posts `simResume` with `params()` read then, at the first frame with the refill done
+ * (`regenerating` false) after a frame of the refill or after the apply's own frame, so the sim rebuilds its generator
+ * context only once every column of the new world is filled (its classifier reads a 5 × 5, and edits are refused
+ * `regenerating` until then). A second `applying()` before the resume keeps the one pause and waits for its own refill.
+ */
+export function createSimApplyGate(o: {
+  sim: Pick<SimClient, 'simPause' | 'simResume'>;
+  params(): { readonly seedText: string; readonly params: unknown };
+}): { applying(): void; frame(regenerating: boolean): void } {
+  /** A `simPause` was posted and its `simResume` not yet. */
+  let paused = false;
+  /** A frame was seen since the last `applying()`: the next frame with the refill done resumes. */
+  let framed = false;
+  return {
+    applying() {
+      if (!paused) o.sim.simPause();
+      paused = true;
+      framed = false;
+    },
+    frame(regenerating) {
+      if (!paused) return;
+      if (regenerating || !framed) {
+        framed = true;
+        return;
+      }
+      paused = false;
+      const p = o.params();
+      o.sim.simResume(p.seedText, p.params);
+    },
+  };
+}
+
+/**
  * The streaming route's edit path notices (SP5a spec §2.2, SP5c spec §3.4, D23), as warnings: `ms` 0 shows one with no
  * timeout (the working notice, taken down by `hide` at its reply), since `WorldNotices.show` schedules a removal for
  * any `timeoutMs` it is given, 0 included; any other `ms` is its timeout.
@@ -2585,7 +2623,8 @@ function editGate(edits: readonly Edit[], editState: (cx: number, cz: number) =>
 
 /**
  * A cut's notice for a refused post (§2.2 step 5): the gate's `unloaded` (or the sim's, or `noProto`) and `regenerating`,
- * the sim's `changed`; `full` already has the edit path's notice and `failed` the sim's failure notice, so null.
+ * the sim's `changed`; `full` already has the edit path's notice and `failed` the sim's failure notice, so null;
+ * `permanent` is only the empty bucket's (SP7c spec §6.4), never a cut's, so null.
  */
 function cutRefusedText(why: Exclude<EditOutcome, { ok: true }>['why']): string | null {
   switch (why) {
@@ -2593,6 +2632,7 @@ function cutRefusedText(why: Exclude<EditOutcome, { ok: true }>['why']): string 
     case 'regenerating': return cantCut(batchRefusalText(GATE_REGENERATING));
     case 'changed': return cantCut(batchRefusalText({ why: 'changed' }));
     case 'full': case 'failed': return null;
+    case 'permanent': return null;
   }
 }
 
@@ -2600,7 +2640,8 @@ function cutRefusedText(why: Exclude<EditOutcome, { ok: true }>['why']): string 
  * A paste's or a move's refused post (§2.3, §2.4, D13; Spec correction 7), `cant` its "Can't paste here: …" or "Can't
  * move here: …": the gate's `unloaded` (or the sim's, or `noProto`: a move's source column whose generated values are
  * gone for a `revert`) and `regenerating`, the sim's `changed`, each shown; `full` is the edit path's own notice (shown
- * by it) and `failed` the sim's failure notice, so null.
+ * by it) and `failed` the sim's failure notice, so null; `permanent` is only the empty bucket's (SP7c spec §6.4), so
+ * null.
  */
 function placeRefusedText(why: Exclude<EditOutcome, { ok: true }>['why'], cant: (reason: string) => string): string | null {
   switch (why) {
@@ -2608,6 +2649,7 @@ function placeRefusedText(why: Exclude<EditOutcome, { ok: true }>['why'], cant: 
     case 'regenerating': return cant(batchRefusalText(GATE_REGENERATING));
     case 'changed': return cant(batchRefusalText({ why: 'changed' }));
     case 'full': case 'failed': return null;
+    case 'permanent': return null;
   }
 }
 
@@ -3498,14 +3540,25 @@ export type SavedLoad = Omit<LoadMsg, 'type' | 'id'>;
  * remapped) when the table is not a prefix of today's, which the sim writes before answering `loaded`; the page then
  * keeps that record, so a later `record` or backup never writes the old table back over today's ids. The history goes
  * as a whole write, each step under its id in `ids` (`readSavedWorld`'s `historyIds`; SP5c spec §5).
+ *
+ * SP7c (§8.2, D38): `load.fluidSim` is whether the record has `fluidSim: 1`, and the kept record always has it; a world
+ * without it (a save from before SP7c, its history already through `migrateHistoryFluid`) is migrated by the sim's
+ * `load`, and the page's `record` of the kept record writes the field with the next flush, beside the migrated entries.
+ * A prefix rewrite writes `worlds` alone, so its record keeps the stored `fluidSim` (none): a session that ends before
+ * that flush leaves an old save that migrates again, never a marked record over unmigrated entries. A non-prefix
+ * rewrite re-encodes every column, migrated, and the history in the same transaction, so its record carries the field.
  */
 export function openRequest(db: string, world: WorldRecord, state: StateRecord, history: HistoryRecord, ids: HistoryIds | null = null): { load: SavedLoad; kept: WorldRecord } {
   const relation = tableRelation(world.stateTable);
-  const kept = relation === 'equal' ? world : { ...world, stateTable: todayStateTable() };
+  const tabled = relation === 'equal' ? world : { ...world, stateTable: todayStateTable() };
+  const kept: WorldRecord = world.fluidSim === 1 ? tabled : { ...tabled, fluidSim: 1 };
   const rewritten = relation === 'other' ? createStepIds(ids).write(world.id, history.done, history.undone, true) : null;
-  const rewrite = relation === 'equal' ? null : { world: kept, history: rewritten };
+  const rewrite = relation === 'equal' ? null : { world: relation === 'other' ? kept : tabled, history: rewritten };
   return {
-    load: { db, worldId: world.id, flushSeq: state.flushSeq, genKey: world.genKey, updated: state.updated, stateTable: world.stateTable, rewrite },
+    load: {
+      db, worldId: world.id, flushSeq: state.flushSeq, genKey: world.genKey, updated: state.updated, stateTable: world.stateTable, rewrite,
+      fluidSim: world.fluidSim === 1,
+    },
     kept,
   };
 }
@@ -3575,6 +3628,12 @@ export interface SavedOpen {
   readonly load: SavedLoad;
   /** The record later `record` messages and the backup are built from (§3.6). */
   readonly kept: WorldRecord;
+  /**
+   * True when `history` is not what is stored and no rewrite stored it (an old save's steps migrated to finite water,
+   * SP7c spec §6.5, §8.2, D38): the autosave's first flush writes it (`createPageAutosave`'s `historyOwed`), in the
+   * transaction that writes `fluidSim: 1` and the migrated entries.
+   */
+  readonly historyOwed: boolean;
   /** The world's lock (§3.5), held until the page releases it on `pagehide` or at its teardown. */
   readonly lock: WorldHold;
 }
@@ -3628,11 +3687,41 @@ export async function openSavedWorld(o: {
   }
   // The modification mode is off at every open (§3.6): no terrain change until the user switches it on.
   session.setWritable(false);
-  const { load, kept } = openRequest(o.db, read.world, read.state, read.history, read.historyIds);
+  const old = oldSaveHistory(read.world, read.history, read.historyIds);
+  const { load, kept } = openRequest(o.db, read.world, read.state, old.history, old.ids);
   // A rewrite stores every step before `loaded` (SP5c spec §5): none of them is posted again.
   const rewritten = load.rewrite?.history ?? null;
-  const historyIds = rewritten === null ? read.historyIds : { ...read.historyIds, stored: new Set([...rewritten.done, ...rewritten.undone]) };
-  return { ok: true, opened: { kv, session, state: read.state, history: read.history, historyIds, notices: read.notices, load, kept, lock } };
+  const historyIds = rewritten === null ? old.ids : { ...old.ids, stored: new Set([...rewritten.done, ...rewritten.undone]) };
+  const historyOwed = old.migrated && rewritten === null;
+  return { ok: true, opened: { kv, session, state: read.state, history: old.history, historyIds, notices: read.notices, load, kept, historyOwed, lock } };
+}
+
+/**
+ * The history of a world opened without `fluidSim` (a save from before SP7c; §6.5, §8.2, D38): both sides through
+ * `migrateHistoryFluid`, each step keeping its id; when any value changed (`migrated`), no id counts as stored
+ * **(plan)**, so the first flush writes every step whole, in the transaction that writes `fluidSim: 1` and the migrated
+ * entries: the page's autosave is told the history is owed (`SavedOpen.historyOwed`), so that flush carries it even
+ * when the history never moves. A world with `fluidSim`, or a history with no water value to migrate, is returned as
+ * read.
+ */
+function oldSaveHistory(world: WorldRecord, history: HistoryRecord, ids: HistoryIds): { history: HistoryRecord; ids: HistoryIds; migrated: boolean } {
+  if (world.fluidSim === 1) return { history, ids, migrated: false };
+  const done = migrateHistoryFluid(history.done);
+  const undone = migrateHistoryFluid(history.undone);
+  const of = new Map(ids.of);
+  let changed = false;
+  const keep = (from: readonly object[], to: readonly object[]): void => {
+    for (let i = 0; i < to.length; i++) {
+      if (to[i] === from[i]) continue;
+      changed = true;
+      const id = ids.of.get(from[i]!);
+      if (id !== undefined) of.set(to[i]!, id);
+    }
+  };
+  keep(history.done, done);
+  keep(history.undone, undone);
+  if (!changed) return { history, ids, migrated: false };
+  return { history: { ...history, done, undone }, ids: { of, stored: new Set(), next: ids.next }, migrated: true };
 }
 
 /**
@@ -3911,6 +4000,8 @@ export function createPageAutosave(o: {
   readonly blockHistory: Pick<BlockHistory, 'snapshot' | 'version'> & Partial<Pick<BlockHistory, 'idle' | 'drained'>>;
   /** The open's step ids (`SavedOpen.historyIds`); none for a world opened with no stored step. */
   readonly historyIds?: HistoryIds | null;
+  /** `SavedOpen.historyOwed` (an old save's migrated history, SP7c D38): the first flush carries the history; none: false. */
+  readonly historyOwed?: boolean;
   readonly sim: Pick<SimClient, 'flush'>;
   settled(): Promise<void>;
   /** The edit path's `bulkPending` (SP5c spec §2.8): the tick's and a leave's 5,000 ms wait; none (false) when not given. */
@@ -3966,6 +4057,7 @@ export function createPageAutosave(o: {
     simChanged: () => o.simChanged?.() ?? 0,
     onResult: (r) => o.onResult(r),
     onBuild: o.onBuild,
+    historyOwed: o.historyOwed,
   });
   return { ...autosave, build: () => ({ state: state.record(), history: history(true) }) };
 }
@@ -3975,13 +4067,15 @@ export { BENCH_DB };
 
 /**
  * A `worlds` record of the session's seed and parameters (§2.1), as a new world's: today's schema, generator, genKey
- * and state table, `created` the given wall-clock time, no backup.
+ * and state table, `created` the given wall-clock time, no backup, `fluidSim: 1` (SP7c D38).
  */
 export function newWorldRecord(id: string, name: string, s: Pick<SessionState, 'seedText' | 'seed' | 'profile' | 'params'>, created: number): WorldRecord {
   return {
     id, name, seedText: s.seedText, seed: [s.seed[0], s.seed[1]], profile: s.profile, params: s.params as unknown as JsonObject,
     schemaVersion: SCHEMA_VERSION, paramsHash: hex64(paramsHash(s.params)), generatorVersion: GENERATOR_VERSION,
     genKey: hex64(genKey(s.seed, stageHashes(s.params))), stateTable: todayStateTable(), created, backupOf: null,
+    // A new world skips the old-save migration (SP7c §8.2, D38).
+    fluidSim: 1,
   };
 }
 
@@ -4600,6 +4694,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // now that its diffs are loaded (the sim refuses a `record` before `loaded`; a failed sim's client sends nothing), and
     // `generator.kept` is the record the page keeps from here (§3.6); the notice and the change wait for the reveal.
     const generator = saved === null ? null : openOlderGenerator({ kept: saved.kept, readyGenKey: firstReady.genKey, sim: simClient! });
+    // A save from before SP7c (SP7c §8.2, D38): the sim migrated its water entries at the load; the kept record with
+    // `fluidSim: 1` goes with them in the next flush (an older generator's record above already carries it).
+    if (saved !== null && !saved.load.fluidSim && !generator!.older) simClient!.record(generator!.kept);
 
     // 4. The centre, the renderer and the load.
     let at: { x: number; z: number };
@@ -4695,6 +4792,15 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // The sim disc's holds (SP7c spec §5.1, §5.2, D24): each frame step's `beforeUpdate` gives it the camera column and
     // the sim distance in effect; released at the sim's failure.
     const simDisc = simClient === null ? null : createSimDisc({ sim: simClient, coordinator });
+    // A terrain Apply stops the moving water (SP7c spec §8.3, D40): each route's apply hook pauses the sim before the
+    // coordinator's `apply`, and its frame step's counts resume it once the refill is done, with the draft that Apply
+    // applied (the session's state at the hook: the apply control applies only the session's current draft).
+    let simApplied: { readonly seedText: string; readonly params: unknown } = session.state;
+    const simGate = simClient === null ? null : createSimApplyGate({ sim: simClient, params: () => simApplied });
+    const simApplying = (): void => {
+      simApplied = session.state;
+      simGate?.applying();
+    };
     simFailure = () => {
       store.markDead(SIM_THREAD);
       coordinator.simUnpinAll();
@@ -4953,7 +5059,14 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         // The apply control (§4.3): its `onApplied` marks the Apply frame, from which L7's and L8's times run (and L14's
         // refill is counted); the map overlay, once L14 created it, hears of it as on the streaming route.
         const applyControl = createApplyControl({
-          coordinator,
+          // Every Apply pauses the sim first (SP7c spec §8.3, D40).
+          coordinator: {
+            apply: (a) => {
+              simApplying();
+              coordinator.apply(a);
+            },
+            adopt: (generation) => coordinator.adopt(generation),
+          },
           driver: liveDriver,
           session,
           pool: workers,
@@ -5274,7 +5387,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             simDisc!.update(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, revealSimDistance(bench, settings.simDistance, rd ?? loadRd));
             applyControl.tick();
           },
-          afterCounts: (c) => updateAuxPolicy(workers, applyControl.generation, coversWorld(benchMap), c, coordinator.regenerating),
+          // The sim resumes once the refill is done (SP7c spec §8.3).
+          afterCounts: (c) => {
+            updateAuxPolicy(workers, applyControl.generation, coversWorld(benchMap), c, coordinator.regenerating);
+            simGate?.frame(coordinator.regenerating);
+          },
           // The frame's input, walk step and aim on the bench's clock, into the row the recorder takes next (`playerMs`:
           // L10's `mainP95Ms`, SP5a spec §6.2).
           timing: {
@@ -5561,9 +5678,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     let modifyRef: ModifyMode | null = null;
     const applyControl = createApplyControl({
       // A terrain Apply regenerates the world with new springs: the reveal's session state is dropped first (SP7b spec §5.1).
+      // Every Apply pauses the sim (SP7c spec §8.3, D40).
       coordinator: {
         apply: (a) => {
           if (a.from === 'T') reveal.clear();
+          simApplying();
           coordinator.apply(a);
         },
         adopt: (generation) => coordinator.adopt(generation),
@@ -6156,6 +6275,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         hotbar: () => worldHotbar,
         blockHistory,
         historyIds: opened.historyIds,
+        // An old save's migrated history (SP7c D38): written by the first tick with the record and the entries.
+        historyOwed: opened.historyOwed,
         sim: simClient!,
         places: () => worldPlaces.list,
         settled: editPath.settled,
@@ -6191,6 +6312,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       teardown.push(worldLock!.onRelease(() => a.dispose()));
       // An older generator's open: D8's notice, and its `record` saved by the first tick (ruling P27).
       revealOlderGenerator(generator!, { notices, autosave: a });
+      // An old save's migration (SP7c D38): its record and migrated entries saved by the first tick, in one transaction.
+      if (!opened.load.fluidSim) a.markChanged();
       // A place added, edited or removed is saved by the next tick (its list is new at each change, rulings R9).
       teardown.push(worldPlaces.subscribe(() => a.markChanged()));
     }
@@ -6238,7 +6361,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         simDisc!.update(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, revealSimDistance(opts.bench, settings.simDistance, rd ?? loadRd));
         applyControl.tick();
       },
-      afterCounts: (c) => updateAuxPolicy(workers, applyControl.generation, coversWorld(mapRef), c, coordinator.regenerating),
+      // The sim resumes once the refill is done (SP7c spec §8.3).
+      afterCounts: (c) => {
+        updateAuxPolicy(workers, applyControl.generation, coversWorld(mapRef), c, coordinator.regenerating);
+        simGate?.frame(coordinator.regenerating);
+      },
       onRendered: (dtMs) => {
         frames.push(dtMs);
         // The map's arrow follows the camera while it is shown (SP4c spec §1.5).

@@ -37,7 +37,7 @@ Worth keeping from 09: the 6D multi-noise box picker (matches MC's; in practice 
 | D15 | A **creative block palette** (E) assigns any placeable block/state to the hotbar. |
 | D16 | Reference machine for performance gates: the developer's laptop — **i7-12700H**, **Intel Iris Xe** (Medium/iGPU gate) and **RTX 3060 Mobile** (High/dGPU gate). |
 | D17 | Fresh scaffold; 09 modules are ported deliberately (§1), never copied wholesale. The copyrighted C418 `.ogg` files are **not** copied into this repository. |
-| D18 | Runtime fluids are **edit-triggered only**; truncated generation fronts stay frozen until an edit touches them (fallback policy in §8). Generated spring flows are **revealed**, not simulated: the first time a spring's column enters the simulation distance, its settled flow (water or lava) appears voxel by voxel at the tick the flow reaches it from the spring at the sim's speeds (water 5, lava 30 ticks a step at 20 TPS), and ends exactly in the generated state. Nothing is written to the world, the goldens or the saves; standing water and its spills are never animated; a revealed spring does not replay (SP7b; the user, 2026-11-28). |
+| D18 | Runtime fluids are **edit-triggered only**; truncated generation fronts stay frozen until an edit touches them (fallback policy in §8). Generated spring flows are **revealed**, not simulated: the first time a spring's column enters the simulation distance, its settled flow (water or lava) appears voxel by voxel at the tick the flow reaches it from the spring at the sim's speeds (water 5, lava 30 ticks a step at 20 TPS), and ends exactly in the generated state. Nothing is written to the world, the goldens or the saves; standing water and its spills are never animated; a revealed spring does not replay (SP7b; the user, 2026-11-28). Water the sim moves is edit-caused and saved as diffs and pending ticks; a world opens frozen and stays as generated until an edit touches it (SP7c). |
 | D19 | **Separate public repository** `MaestreDniel/world-imaginer-voxel` (default branch `main`), independent of world-imaginer, with **GitHub Actions CI** (build, `npm test`, quick metrics) on push and PR. |
 | D20 | **Determinism references** (confirmed 2026-09-27): V8 (Chrome, Node), SpiderMonkey (Firefox) and JavaScriptCore (Safari). Goldens must match bit-for-bit in all three. Every SP exit checks V8 and SpiderMonkey in the browser and JavaScriptCore through Bun (no dependency added); Safari itself is checked by hand when a Mac is available. XS and QuickJS are not references. |
 
@@ -508,12 +508,12 @@ interface MetricDef { id: MetricId; run(region: RegionView): Record<string, numb
 - per section `u8 sy, u8 fmt, u16 n`:
   - fmt 0 (sparse): n × `{u16 idx, u16 state, u8 fluid}` (5 B);
   - fmt 1 (dense, used when n ≥ 2560): a 512 B edit bitmask, then 8192 B of states and 4096 B of fluid; voxels outside the mask are not edits;
-- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`.
+- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`; the ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey and after a terrain Apply).
 
 Sparse entries are sorted by idx, sections by sy, and trailer ticks by packedPos, so encoding is canonical. All multi-byte integers in ColumnDiffV1 and `.wiworld` are **little-endian** (DataView calls pass `littleEndian = true`). Block-state ids follow the append-only rule of §2.2, and every save and export carries its `stateTable`.
 
 **IndexedDB `wi10` v2** (six stores, split by how often they change; SP5b, and `historySteps` by SP5c's version bump, which keeps the other five and their records):
-- `worlds`: key `id`, `{id, name, seedText, seed: [lo, hi], profile, params, schemaVersion, paramsHash, generatorVersion, genKey, stateTable: string[], created, backupOf: string | null}` (`params` the full document; written at create, rename, Apply, the older-generator open, import, and at an open whose `stateTable` differs from today's);
+- `worlds`: key `id`, `{id, name, seedText, seed: [lo, hi], profile, params, schemaVersion, paramsHash, generatorVersion, genKey, stateTable: string[], created, backupOf: string | null}` and an optional `fluidSim: 1` (`params` the full document; `fluidSim: 1` marks a world saved from SP7c on: at the open of a record without it, a save from before SP7c, every water entry and saved history value without the finite bit gains it once and the next flush writes the field (SP7c); written at create, rename, Apply, the older-generator open, import, and at an open whose `stateTable` differs from today's);
 - `state`: key `worldId`, `{worldId, flushSeq, updated, player: {x, y, z, yaw, pitch, mode, speed} | null, time: {t, speedIndex}, hotbar: {v: 1, active, slots}, places: Place[]}` (written by every flush that has a change);
 - `history`: key `worldId`, `{worldId, done: stepId[], undone: stepId[]}`, each ≤ 100 steps (written only when it changed; v1's `{worldId, done: Step[], undone: Step[]}`, its steps inline, still reads, SP5c);
 - `diffs`: key `[worldId, colKey]`, `ColumnDiffV1` bytes;
@@ -1172,7 +1172,7 @@ Because the 15-block padding covers the maximum light reach, the result equals a
 **Incremental relight** (sim worker, after edits or fluid changes):
 - the standard removal BFS followed by a re-add BFS, per channel;
 - sky gets a re-seed from the `LIGHT_BLOCKING` delta, so opening or closing a shaft propagates the full height of the shaft;
-- it spans at most the 3×3 Published columns (the sim distance is ≤ RD, a user setting; SP7c checks that a tick's 3 × 3 stays Published at the RD ring);
+- it spans at most the 3×3 Published columns (the sim distance is ≤ RD, a user setting; the page holds the sim disc's 3 × 3 (`simHolds`, SP7c));
 - it returns the set of dirty sections.
 
 This replaces the ±15-block slab relight rejected in §9. L3 includes shaft cases.
@@ -1231,10 +1231,13 @@ MeshPhysicalMaterial transmission and Reflector are never used.
 
 **Limits:**
 - simulation distance: a user setting from 2 to the render distance, never above it (the user, SP7b), default 6 (Medium) clamped to RD; it bounds SP7b's reveal (an unseen fall beyond it shows only its spring's notch) and SP7c's ticks;
-- at most 8k updates per tick (about 4 ms), with overflow deferred;
-- ticks for columns outside sim distance are kept in the DiffStore trailer and resume when the column re-enters;
+- a per-tick update count cap, 8,192 to start, lowered by measurement until the worst flood's tick p95 ≤ 4 ms, with overflow deferred, so the biggest floods move slower than 4 blocks/s and the HUD shows '+n deferred';
+- parking and resuming by the disc;
 - changes coalesce per tick into dirty sections plus relight;
-- sim-driven remeshes are throttled to ≤ 10 Hz per section.
+- `ticked` at ≤ 10 Hz;
+- whole-column sim remeshes ≤ 10 Hz per column (hence per section);
+- the trailer's `dueOffset` as remaining ticks;
+- ticks dropped under another genKey and after an Apply.
 
 ### 4.12 Editing
 

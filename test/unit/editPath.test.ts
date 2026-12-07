@@ -15,7 +15,7 @@ import type { ColumnMeshPayload } from '../../src/mesh/column';
 import type { Edit, EditedMsg } from '../../src/workers/protocol';
 import { SIM_THREAD } from '../../src/world/store/reclaim';
 import { createEditLatency, type EditLatency } from '../../src/ui/world/editLatency';
-import { createBlockHistory } from '../../src/ui/world/blockHistory';
+import { createActionPost, createBlockHistory, type BlockStep } from '../../src/ui/world/blockHistory';
 import { PACKED_MIN_EDITS } from '../../src/workers/protocol';
 import { BULK_MIN_EDITS, createEditPath, formatCount, routeSimDirty, WORKING_NOTICE_MS, workingNotice } from '../../src/ui/world/editPath';
 import { onSimFailure } from '../../src/ui/world/worldPage';
@@ -493,5 +493,25 @@ describe('the sim\'s dirty columns (SP7c spec §9, D28)', () => {
     routeSimDirty({ reveal: null, coordinator }, keys);
     routeSimDirty({ coordinator }, keys);
     expect(log).toEqual([['coordinator', [...keys]], ['coordinator', [...keys]]]);
+  });
+});
+
+describe('the bucket\'s `permanent` refusal (SP7c spec §6.4, D6)', () => {
+  test('a reply refused `permanent` resolves `{ ok: false, why: \'permanent\' }`, shows no notice, and the action post records no step', async () => {
+    const f = fakes();
+    const steps: BlockStep[] = [];
+    const act = createActionPost({ post: f.path.post, record: (step) => { steps.push(step); } });
+    // The empty bucket aimed at the sea: the sim writes nothing and answers `permanent`.
+    const take: Edit = { x: 3, y: 62, z: 4, op: 'set', value: 0, expect: 0x10, looseFluid: true, bucket: 'take' };
+    const p = act([take]);
+    f.answers[0]!.resolve(reply(1, {
+      refused: 'permanent', prev: new Uint32Array([0xFFFFFFFF]), next: new Uint32Array([0xFFFFFFFF]), dirty: new Float64Array(0),
+      entryAdded: new Float64Array(0),
+    }));
+    expect(await p).toEqual({ ok: false, why: 'permanent' });
+    await f.path.settled();
+    expect(f.notices.show).not.toHaveBeenCalled();
+    expect(steps).toEqual([]);
+    expect(f.posted, 'a refusal is no edit: no latency sample').not.toHaveBeenCalled();
   });
 });

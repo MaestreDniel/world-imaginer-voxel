@@ -4,8 +4,8 @@
  * (`caveSites.ts`) with 4 of them; `test/metrics/caves.metric.ts` pools what they return. Never part of
  * `src/workers/protocol.ts`.
  *
- * Message: `{type: 'region', handles, site, params, stride}`, one per region: the worker attaches the shared store that
- * `genRegion` filled from the region's cached dump (or generated and dumped), reads the region through `regionView`
+ * Message: `{type: 'region', handles, site, params, stride, permanence?}`, one per region: the worker attaches the
+ * shared store that `genRegion` filled from the region's cached dump (or generated and dumped), reads the region through `regionView`
  * with the debug readings (`pillar`, `terrainT`) on its own DensityContext of the region's seed and params, as
  * `genRegion`'s `debugTags` does, and answers `{type: 'measured', label, result}` with `measureCaveRegion`'s result,
  * the typed arrays' buffers transferred (`countsTransfer`). Anything that throws is answered `{type: 'error', message}`.
@@ -155,6 +155,8 @@ export interface CaveRegionMsg {
   readonly params: Params;
   /** C7.switchWall's chunk stride. */
   readonly stride: number;
+  /** Whether the region runs the permanence pass (`MeasureCaveRegionOptions`; default true). */
+  readonly permanence?: boolean;
 }
 
 export type CaveRegionReply =
@@ -696,11 +698,22 @@ function measurePermanence(
   return permanenceRegionCounts(view, interior, ref, bytes, (x, y, z) => perm.classOf(x, y, z), permanentOnly, perm.stats);
 }
 
+/** `measureCaveRegion`'s options. */
+export interface MeasureCaveRegionOptions {
+  /**
+   * Whether to run the permanence pass (default true, so the metric gates every region): false gives `permanence` null
+   * and `ms.permanence` 0 (SP7c Task 29b, rulings R21: the unit test runs the pass on one region only).
+   */
+  readonly permanence?: boolean;
+}
+
 /**
  * One region's measurements (see the header) over `view`, which must carry the debug readings (`debugTags`, or a
  * DensityContext of the region's seed and params). `params` are the site's profile's, `stride` C7.switchWall's.
  */
-export function measureCaveRegion(view: RegionView, site: Site, params: Params, stride: number): CaveRegionResult {
+export function measureCaveRegion(
+  view: RegionView, site: Site, params: Params, stride: number, o: MeasureCaveRegionOptions = {},
+): CaveRegionResult {
   const t0 = performance.now();
   const interior = interiorOf(view);
   const springs = regionSpringList(view, params);
@@ -750,14 +763,16 @@ export function measureCaveRegion(view: RegionView, site: Site, params: Params, 
   // F4 last (rulings P10): D turns the view's columns to their final sets.
   const f4 = interior === null ? null : measureF4(view, site, params, interior, springs, reveal, withOrigins.origins, bytes.fl);
   const t4 = performance.now();
-  // The permanence counts (SP7c, Task 23), last.
-  const permanence = interior === null ? null : measurePermanence(view, site, params, interior, springs, bytes.fl);
+  // The permanence counts (SP7c, Task 23), last; skipped when not asked (Task 29b).
+  const permanence = interior === null || o.permanence === false
+    ? null
+    : measurePermanence(view, site, params, interior, springs, bytes.fl);
   const t5 = performance.now();
   return {
     ...measured, carver, water: counts, a2, waterExamples: waterEx, a5, a5Examples: a5Ex, f4, permanence, rssPeakMB: reveal.rssPeakMB,
     ms: {
       ...measured.ms, settle: Math.round(t1 - t0), water: Math.round(t3 - t2), replay: Math.round(reveal.replayMs), f4: Math.round(t4 - t3),
-      permanence: Math.round(t5 - t4),
+      permanence: permanence === null ? 0 : Math.round(t5 - t4),
     },
   };
 }
@@ -773,11 +788,11 @@ export function createTaskHandler(): { handle(raw: unknown): Reply } {
       try {
         const m = raw as { type?: unknown };
         if (m.type !== 'region') throw new Error(`cave region worker: unknown message '${String(m.type)}'`);
-        const { handles, site, params, stride } = raw as CaveRegionMsg;
+        const { handles, site, params, stride, permanence } = raw as CaveRegionMsg;
         const view = regionView(attachStore(handles), site.cx0, site.cz0, site.size, site.size, {
           debug: createDensityContext(genContextWith(site.seed, params)),
         });
-        const result = measureCaveRegion(view, site, params, stride);
+        const result = measureCaveRegion(view, site, params, stride, permanence === undefined ? {} : { permanence });
         return { msg: { type: 'measured', label: site.label, result }, transfer: countsTransfer(result) };
       } catch (e) {
         return { msg: { type: 'error', message: e instanceof Error ? `${e.name}: ${e.message}\n${e.stack ?? ''}` : String(e) }, transfer: [] };

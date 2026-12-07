@@ -13,7 +13,7 @@ import { canonicalJSON } from '../../src/core/params/canonical';
 import { SCHEMA_VERSION, type JsonObject } from '../../src/core/params/migrate';
 import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
 import { genKey, paramsHash, stageHashes } from '../../src/core/stage/hash';
-import { decodeColumnDiff, encodeColumnDiff } from '../../src/persist/diffCodec';
+import { decodeColumnDiff, encodeColumnDiff, type FluidTick } from '../../src/persist/diffCodec';
 import { createMemoryKV, type MemoryKV } from '../../src/persist/memory';
 import {
   createSaves, DEFAULT_SPEED, DEFAULT_T, HISTORY_STEPS, loadParams, MAX_NAME, MAX_PLACES, NO_VALUE, normalizeHistory,
@@ -186,6 +186,82 @@ describe('.wiworld export → import (SP5b spec §2.4, D15, D23, E2)', () => {
     expect(r.dump.cols).toEqual(d.cols);
     expect(r.dump.cols.map((c) => decodeColumnDiff(c.bytes, REGISTRY.stateCount).genKey)).toEqual([before, after]);
     expect(wiworldHash(r.dump)).toBe(wiworldHash(d));
+  });
+});
+
+describe('.wiworld and the trailer\'s ticks (SP7c spec §8.1, D27)', () => {
+  const T0: FluidTick[] = [{ packedPos: 5, dueOffset: 1 }, { packedPos: 70_000, dueOffset: 4 }];
+  const T1: FluidTick[] = [{ packedPos: 9, dueOffset: 0 }, { packedPos: 300, dueOffset: 5 }];
+  const OTHER: Hash64 = [0x11111111, 0x22222222];
+  /** A column's bytes with its trailer's ticks. */
+  const withTicks = (entries: readonly (readonly [number, number, number])[], gk: Hash64, ticks: readonly FluidTick[]): Uint8Array => encodeColumnDiff({
+    sy: Uint8Array.from(entries, (e) => e[0]), idx: Uint16Array.from(entries, (e) => e[1]), value: Uint32Array.from(entries, (e) => e[2]),
+  }, gk, ticks);
+  /** Today's table reversed: stored id i is today's N − 1 − i. */
+  const reversed = (): string[] => [...todayStateTable()].reverse();
+  const storedId = (s: number): number => todayStateTable().length - 1 - s;
+
+  test('an import of a column with ticks under the world\'s genKey keeps them', async () => {
+    const src = sourceDump();
+    const gk = parseHex64(src.world.genKey);
+    const d: WorldDump = {
+      ...src,
+      cols: [
+        { key: colKey(1, 1), bytes: withTicks([[3, 9, S('stone') << 8]], gk, T0) },
+        // A tick-only column (0 sections).
+        { key: colKey(1, 2), bytes: withTicks([], gk, T1) },
+      ],
+    };
+    const r = await importInto(createMemoryKV(), await writeWiworld(d));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.dump.cols).toEqual(d.cols);
+    expect(r.dump.cols.map((c) => decodeColumnDiff(c.bytes, REGISTRY.stateCount).ticks)).toEqual([T0, T1]);
+  });
+
+  test('a remapped column re-encodes with its ticks under the world\'s genKey and without them under another', async () => {
+    const src = sourceDump();
+    const gk = parseHex64(src.world.genKey);
+    const d: WorldDump = {
+      ...src,
+      world: { ...src.world, stateTable: reversed() },
+      cols: [
+        { key: colKey(1, 1), bytes: withTicks([[3, 9, storedId(S('stone')) << 8]], gk, T0) },
+        { key: colKey(1, 2), bytes: withTicks([[3, 9, storedId(S('dirt')) << 8]], OTHER, T1) },
+        { key: colKey(1, 3), bytes: withTicks([], gk, T1) },
+      ],
+    };
+    const r = await importInto(createMemoryKV(), await writeWiworld(d));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.dump.cols).toEqual([
+      { key: colKey(1, 1), bytes: withTicks([[3, 9, S('stone') << 8]], gk, T0) },
+      { key: colKey(1, 2), bytes: withTicks([[3, 9, S('dirt') << 8]], OTHER, []) },
+      { key: colKey(1, 3), bytes: withTicks([], gk, T1) },
+    ]);
+  });
+
+  test('an export and its import hash equal with ticks in a column', async () => {
+    const src = sourceDump();
+    const gk = parseHex64(src.world.genKey);
+    const cols = (id: (s: number) => number, t0: readonly FluidTick[], t1: readonly FluidTick[]): WorldDump['cols'] => [
+      { key: colKey(1, 1), bytes: withTicks([[3, 9, id(S('stone')) << 8]], gk, t0) },
+      { key: colKey(1, 2), bytes: withTicks([[3, 9, id(S('dirt')) << 8]], OTHER, t1) },
+    ];
+    const d: WorldDump = { ...src, cols: cols((s) => s, T0, T1) };
+    const r = await importInto(createMemoryKV(), await writeWiworld(d));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(wiworldHash(r.dump)).toBe(wiworldHash(d));
+    // The ticks are hashed: under today's table every record's bytes are kept, ticks included.
+    expect(wiworldHash({ ...d, cols: cols((s) => s, [], T1) })).not.toBe(wiworldHash(d));
+    expect(wiworldHash({ ...d, cols: cols((s) => s, T0, []) })).not.toBe(wiworldHash(d));
+    // Under a remapped table the hash re-encodes each record as the import does: the world's genKey's ticks kept,
+    // another's dropped.
+    const world = { ...src.world, stateTable: reversed() };
+    const m: WorldDump = { ...src, world, cols: cols(storedId, T0, T1) };
+    expect(wiworldHash({ ...m, cols: cols(storedId, T0, []) })).toBe(wiworldHash(m));
+    expect(wiworldHash({ ...m, cols: cols(storedId, [], T1) })).not.toBe(wiworldHash(m));
   });
 });
 

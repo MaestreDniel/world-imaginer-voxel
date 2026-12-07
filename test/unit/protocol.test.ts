@@ -818,7 +818,7 @@ describe('the sim worker\'s messages (SP5a spec §2.1)', () => {
   const world = { id: 'w1', name: 'My world', stateTable: ['air'] };
   const load = (o: Record<string, unknown> = {}) => ({
     type: 'load', id: 7, db: 'wi10', worldId: 'w1', flushSeq: 3, genKey: '0123456789abcdef', updated: 1_700_000_000_000,
-    stateTable: ['air', 'stone'], rewrite: null, ...o,
+    stateTable: ['air', 'stone'], rewrite: null, fluidSim: true, ...o,
   });
   const loaded = (o: Record<string, unknown> = {}) => ({
     type: 'loaded', id: 7, entryCols: new Float64Array([colKey(0, -1), colKey(3, 2)]), entries: 12, unknownStates: 0, skippedColumns: 1, decodeMs: 0.8, ...o,
@@ -827,6 +827,7 @@ describe('the sim worker\'s messages (SP5a spec §2.1)', () => {
   test('`load` and `loaded` are accepted (SP5b spec §3.3)', () => {
     expect(parseToSim(load())).not.toBeNull();
     expect(parseToSim(load({ flushSeq: 0, updated: 0, stateTable: [] }))).not.toBeNull();
+    expect(parseToSim(load({ fluidSim: false }))).not.toBeNull();
     expect(parseToSim(load({ rewrite: { world, history: null } }))).not.toBeNull();
     expect(parseToSim(load({ rewrite: { world, history: { worldId: 'w1', done: [], undone: [], steps: [] } } }))).not.toBeNull();
     expect(parseToSim(load({ rewrite: { world, history: { worldId: 'w1', done: [0], undone: [1], steps: [{ id: 0, edits: [] }, { id: 1, edits: [] }] } } }))).not.toBeNull();
@@ -852,6 +853,12 @@ describe('the sim worker\'s messages (SP5a spec §2.1)', () => {
     ['a load whose rewrite history lacks a step (a rewrite is whole)', load({ rewrite: { world, history: { worldId: 'w1', done: [0, 1], undone: [], steps: [{ id: 0, edits: [] }] } } })],
   ])('a load is refused: %s', (_n, m) => {
     expect(parseToSim(m)).toBeNull();
+  });
+  test('`parseToSim` refuses a `load` without a boolean `fluidSim` (SP7c §8.2, D38)', () => {
+    for (const fluidSim of [undefined, 1, 0, 'true', null]) expect(parseToSim(load({ fluidSim })), JSON.stringify(fluidSim)).toBeNull();
+    const without: Record<string, unknown> = load();
+    delete without['fluidSim'];
+    expect(parseToSim(without)).toBeNull();
   });
   test.each<[string, unknown]>([
     ['loaded whose entryCols is not a Float64Array', loaded({ entryCols: [colKey(0, -1)] })],
@@ -1218,6 +1225,35 @@ describe('the edits\' SP7c flags (SP7c spec §6.1-§6.3, D8, D12)', () => {
 
   test('`packEdits` throws on a `looseFluid` edit', () => {
     expect(() => packEdits([edit() as Edit, edit({ looseFluid: true }) as Edit, edit() as Edit])).toThrow(RangeError);
+  });
+});
+
+describe('the bucket\'s take and the `permanent` refusal (SP7c spec §6.4, D6)', () => {
+  const edit = (o: Record<string, unknown> = {}) => ({ x: 5, y: 70, z: -3, op: 'set', value: 0, expect: 0x10, looseFluid: true, ...o });
+  const edits = (...es: unknown[]) => ({ type: 'edits', id: 4, edits: es });
+  const edited = (o: Record<string, unknown> = {}) => ({
+    type: 'edited', id: 4, prev: new Uint32Array([0xFFFFFFFF]), next: new Uint32Array([0xFFFFFFFF]), dirty: new Float64Array(0),
+    entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 0, editMs: 0.5, limboMax: 0,
+    subBatchMaxMs: 0, ...o,
+  });
+
+  test('`parseFromSim` accepts `edited` with `refused: \'permanent\'`', () => {
+    expect(parseFromSim(edited())).not.toBeNull();
+    expect(parseFromSim(edited({ refused: 'permanent' }))).not.toBeNull();
+    expect(parseFromSim(edited({ refused: 'permanentWater' }))).toBeNull();
+  });
+
+  test('`parseToSim` accepts `bucket: \'take\'` and refuses `bucket: \'put\'`', () => {
+    expect(parseToSim(edits(edit({ bucket: 'take' })))).not.toBeNull();
+    expect(parseToSim(edits(edit()))).not.toBeNull();
+    expect(parseToSim(edits(edit({ bucket: 'put' })))).toBeNull();
+    expect(parseToSim(edits(edit({ bucket: true })))).toBeNull();
+  });
+
+  test('`packEdits` throws on a `bucket` edit', () => {
+    const plain = { x: 5, y: 70, z: -3, op: 'set', value: 1 << 8, expect: 0 } as const;
+    expect(() => packEdits([plain, { ...plain, bucket: 'take' }, plain])).toThrow(RangeError);
+    expect(() => packEdits([plain, plain, plain])).not.toThrow();
   });
 });
 

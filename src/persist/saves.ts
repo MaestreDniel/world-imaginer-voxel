@@ -8,7 +8,8 @@
  * every `state` and `history` record goes through, at open, at import and under the tick's snapshot; and the records
  * over the KV (§1.2, §1.3, §2.4, E7): the worlds menu's list, create, rename, delete and export and import batches, the
  * sim's flush and copy batches, and the names the menu proposes (D2, D11, D15); `openSaves` is null when storage
- * cannot open (§3.8, D14).
+ * cannot open (§3.8, D14). SP7c (§8.2, D38): the world record's optional `fluidSim` marks a world SP7c saved; an old
+ * save's values gain bit 7 on water once at its open (`migrateFluidValue`, `migrateHistoryFluid`).
  *
  * `persist/` value-imports the L2 core only, so the bounds that live in `player/`, `daynight/` and `ui/` (the hotbar's
  * `normalizeHotbar`, `TIME_SPEEDS`, the flying speed's range, the camera's y range) come in as `StateBounds`, which the
@@ -25,7 +26,7 @@ import { genKey, stageHashes } from '../core/stage/hash';
 import { NO_ENTRY } from '../sim/diffStore';
 import { MAX_STEP_EDITS } from '../sim/edits';
 import { REGISTRY } from '../world/blocks';
-import { fluidFlagOk } from '../world/blocks/fluid';
+import { FLUID_FINITE, FLUID_WATER, fluidFlagOk, fluidType } from '../world/blocks/fluid';
 import type { ColumnDiff } from '../world/store/api';
 import { worldRange, type KV, type WriteOp, type WriteResult } from './kv';
 
@@ -47,6 +48,11 @@ export interface WorldRecord {
   stateTable: string[];
   created: number;
   backupOf: string | null;
+  /**
+   * 1 once SP7c's first flush of the world wrote it (SP7c §8.2, D38): its water entries carry bit 7 where finite. A
+   * record without it is a save from before SP7c, migrated once at its open (`migrateHistoryFluid`, the sim's `load`).
+   */
+  fluidSim?: 1;
 }
 
 /** The saved pose: `y` is the eye (`player/fly.ts`). */
@@ -227,6 +233,8 @@ export function parseWorldRecord(raw: unknown): { ok: true; world: WorldRecord }
       id: r.id, name: r.name, seedText: r.seedText, seed: [r.seed[0], r.seed[1]], profile: r.profile, params: r.params,
       schemaVersion: r.schemaVersion, paramsHash: r.paramsHash, generatorVersion: r.generatorVersion, genKey: r.genKey,
       stateTable: [...r.stateTable], created: r.created, backupOf: r.backupOf,
+      // Any other value reads as an old save (SP7c D38): the migration only adds bit 7 where missing, so it is idempotent.
+      ...(raw['fluidSim'] === 1 ? { fluidSim: 1 as const } : {}),
     },
   };
 }
@@ -596,6 +604,37 @@ export function assembleHistory(raw: unknown, steps: ReadonlyMap<number, unknown
 /** A world's `historySteps` records read as `getAll` gives them, by id. */
 function stepsOf(all: { keys: readonly (readonly [string, number])[]; values: readonly unknown[] }): Map<number, unknown> {
   return new Map(all.keys.map((k, i) => [k[1], all.values[i]]));
+}
+
+// ---------------------------------------------------------------- old saves (SP7c §8.2, D38)
+
+/**
+ * A value of a save from before SP7c (a world record without `fluidSim`) as SP7c reads it (§2.2, D38): water without
+ * bit 7, all of it a user's edit (a bucket's source, pasted bytes), gains it and is finite from now on; anything else
+ * (`NO_VALUE`, lava, no fluid, water that already has it) is returned as it is.
+ */
+export function migrateFluidValue(v: number): number {
+  if (v === NO_VALUE || fluidType(v & 0xFF) !== FLUID_WATER || (v & FLUID_FINITE) !== 0) return v;
+  return (v | FLUID_FINITE) >>> 0;
+}
+
+/**
+ * An old save's history steps with every `before` and `after` through `migrateFluidValue` (§6.5, D38), so a step that
+ * placed water still matches the migrated entry and undoes as before. The input is not mutated: a step with a changed
+ * value is a new step, one without is returned as it is (the caller tells the two apart by identity).
+ */
+export function migrateHistoryFluid(steps: readonly HistoryStep[]): HistoryStep[] {
+  return steps.map((s) => {
+    let changed = false;
+    const edits = s.edits.map((e) => {
+      const before = migrateFluidValue(e.before);
+      const after = migrateFluidValue(e.after);
+      if (before === e.before && after === e.after) return e;
+      changed = true;
+      return { ...e, before, after };
+    });
+    return changed ? { edits } : s;
+  });
 }
 
 // ---------------------------------------------------------------- the records over the KV

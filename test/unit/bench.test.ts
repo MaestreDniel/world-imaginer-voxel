@@ -1745,7 +1745,9 @@ describe('the bench\'s saved world in `wi10-bench` (SP5b spec §6.2; plan)', () 
     expect(params.ok && olderGenerator(opened.world, params.value)).toBe(false);
     expect(opened.world).toMatchObject({ id: 'b1', seedText: '42', seed: [...session.seed], profile: 'default', generatorVersion: GENERATOR_VERSION, created: 1234, backupOf: null });
     expect(opened.world.genKey).toBe(hex64(genKey(session.seed, stageHashes(session.params))));
-    expect(opened.load).toEqual({ db: 'wi10-bench', worldId: 'b1', flushSeq: 0, genKey: opened.world.genKey, updated: 0, stateTable: todayStateTable(), rewrite: null });
+    // `fluidSim: 1` on the record (SP7c D38): the bench's world is never migrated.
+    expect(opened.world.fluidSim).toBe(1);
+    expect(opened.load).toEqual({ db: 'wi10-bench', worldId: 'b1', flushSeq: 0, genKey: opened.world.genKey, updated: 0, stateTable: todayStateTable(), rewrite: null, fluidSim: true });
     expect(opened.kv).toBe(kv);
     // At the end: the sim's connection (its worker terminated), then the page's, then the database.
     order.length = 0;

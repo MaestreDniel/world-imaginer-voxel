@@ -23,7 +23,10 @@
  *   `createModifyMode`'s (its checkbox a DOM-shim input, no map tool), whose `onApplied` keeps `appliedRecord`'s record,
  *   sends it with `record` and marks the autosave changed; and `createPageAutosave`, over a pose built from
  *   `restoredStart` (a player left walking walks), its 2,000 ms timer never firing (the metric posts with `flushNow`, as
- *   the hide and close triggers do: at once, without the settled wait), and `revealOlderGenerator`.
+ *   the hide and close triggers do: at once, without the settled wait), and `revealOlderGenerator`; a world whose
+ *   record lacks `fluidSim` (a save from before SP7c, D38) has the kept record sent with `record` once loaded and the
+ *   autosave marked changed, as the page does, so the next flush writes `fluidSim: 1` with the migrated entries and,
+ *   the autosave's history owed (`SavedOpen.historyOwed`), the migrated history.
  * - **A frame** is the page's: the apply control's tick, one `update` at the centre, the counts and the aux policy with
  *   the map hidden, the store's drain, and one turn of the event loop (`setImmediate`, so no frame waits out a timer's
  *   clamp: the in-process workers answer on their own timers). Every awaiting method runs frames until its promise
@@ -277,6 +280,8 @@ export async function openPersistWorld(o: {
     const [, loaded] = await Promise.all([attaching, loading]);
     // 4. An older generator's record goes to the sim once its diffs are loaded.
     const generator = openOlderGenerator({ kept: opened.kept, readyGenKey: firstReady.genKey, sim });
+    // A save from before SP7c (SP7c §8.2, D38), as the page: the kept record with `fluidSim: 1` goes to the sim.
+    if (!opened.load.fluidSim && !generator.older) sim.record(generator.kept);
 
     // 5. The saved pose, mode, speed and time (or the spawn search for a new world's first Play).
     const start = restoredStart(opened.state, parseWorldQuery(new URLSearchParams(`world=${worldId}`)), null);
@@ -479,6 +484,7 @@ export async function openPersistWorld(o: {
       places: () => places.list,
       blockHistory: history,
       historyIds: opened.historyIds,
+      historyOwed: opened.historyOwed,
       sim,
       settled: editPath.settled,
       bulkPending: editPath.bulkPending,
@@ -500,6 +506,7 @@ export async function openPersistWorld(o: {
     autosaveRef = autosave;
     teardown.push(() => autosave.dispose());
     revealOlderGenerator(generator, { notices: show, autosave });
+    if (!opened.load.fluidSim) autosave.markChanged();
     teardown.push(places.subscribe(() => autosave.markChanged()));
 
     // The selection tool (SP5c spec §1-§2), as the page wires it, over the clipboard's own KV (module comment).

@@ -18,11 +18,13 @@ import { createGenContext } from '../../src/gen/context';
 import { writeFinalHeightmaps } from '../../src/gen/pipeline/finalHeightmaps';
 import { centreSection, createLightScratch, DEFAULT_LIGHT_TABLES, lightRegion } from '../../src/light/initial';
 import { createDiffStore, NO_ENTRY, type DiffStore } from '../../src/sim/diffStore';
+import { voxelClass, type ClassOf } from '../../src/sim/fluidSim';
+import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import {
-  applyEdits, createEditScratch, createSectionWriter, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, MAX_COPY_SIDE, MAX_STEP_EDITS, readDiff, readVolume, SUB_BATCH,
+  applyEdits, createEditScratch, createSectionWriter, generatedAt, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, MAX_COPY_SIDE, MAX_STEP_EDITS, readDiff, readVolume, SUB_BATCH,
   validateStats, type Edit, type EditHooks, type EditRefusal, type EditResult,
 } from '../../src/sim/edits';
-import { FLUID_FINITE, FLUID_WATER, fluidType, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, FLUID_MODE, GLASS, ICE, LADDER, OAK_PLANKS, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import type { ColumnDiff } from '../../src/world/store/api';
@@ -1695,6 +1697,84 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     const broken = run([loose(W, val(AIR), val(STONE))], hooks);
     expect(broken.refused).toBeNull();
     expect([at(W), entryAt(W), [...broken.next]]).toEqual([val(AIR), val(AIR), [val(AIR)]]);
+    regen(W);
+    expect(at(W)).toBe(SOURCE);
+  });
+
+  // SP7c Task 30 (spec §6.4, D6): the empty bucket's `take`, answered by the voxel's class. `currentClass` is the sim
+  // handler's rule (`voxelClass` over the store's value and generated value) with a fake `classOf` for the untouched
+  // voxels (W the sea or a lake by the case).
+  /** The hooks of a take: `written` recorded, `currentClass` by `voxelClass` with `classOf` for untouched voxels. */
+  const takeHooks = (classOf: ClassOf) => {
+    const { calls, hooks } = hooked();
+    hooks.currentClass = (x, y, z) => {
+      const g = store.generated(x >> 4, z >> 4);
+      return voxelClass(valueAt(store, x, y, z), g === null ? -1 : generatedAt(g, x, y, z), classOf, x, y, z);
+    };
+    return { calls, hooks };
+  };
+  const take = (v: { x: number; y: number; z: number }, expectV: number): Edit => ({ ...loose(v, val(expectV >>> 8), expectV), bucket: 'take' });
+  const finite = (n: number): number => (FLUID_WATER << 4) | (8 - n) | FLUID_FINITE;
+
+  test('a take on a finite lake voxel holding 3/8: accepted, fluid 0, `written` called', () => {
+    expect(run([exact(A, val(AIR, finite(3)), val(AIR))]).refused).toBeNull();
+    const { calls, hooks } = takeHooks(() => CLASS_PERMANENT);
+    const r = run([take(A, val(AIR, finite(3)))], hooks);
+    expect(r.refused).toBeNull();
+    expect(at(A)).toBe(val(AIR, NO_FLUID));
+    expect([[...r.next]]).toEqual([[NO_ENTRY]]);
+    expect(calls).toEqual([[A.x, A.y, A.z]]);
+  });
+
+  test('a take on a sea voxel: refused `permanent`, nothing written, `dirty`, `entryAdded`, `entryRemoved` empty', () => {
+    const { calls, hooks } = takeHooks(() => CLASS_PERMANENT);
+    const vs = versions(store, (W.x >> 4) - 1, (W.z >> 4) - 1, 3);
+    const r = run([take(W, SOURCE)], hooks);
+    expect(r.refused).toBe('permanent');
+    expect([at(W), entryAt(W), [...r.prev], [...r.next]]).toEqual([SOURCE, NO_ENTRY, [NO_ENTRY], [NO_ENTRY]]);
+    expect([r.dirty.length, r.entryAdded.length, r.entryRemoved.length]).toEqual([0, 0, 0]);
+    expect(versions(store, (W.x >> 4) - 1, (W.z >> 4) - 1, 3), 'nothing written').toEqual(vs);
+    expect(calls).toEqual([]);
+  });
+
+  test('on `CLASS_MISSING`: refused `permanent`', () => {
+    const { calls, hooks } = takeHooks(() => CLASS_MISSING);
+    const r = run([take(W, SOURCE)], hooks);
+    expect(r.refused).toBe('permanent');
+    expect(at(W)).toBe(SOURCE);
+    expect(calls).toEqual([]);
+  });
+
+  test('on a voxel whose water left since the click: refused `changed`', () => {
+    // The click saw 3/8 finite at A; the water moved on and A is dry air now.
+    const { calls, hooks } = takeHooks(() => CLASS_FINITE);
+    const r = run([take(A, val(AIR, finite(3)))], hooks);
+    expect(r.refused).toBe('changed');
+    expect(at(A)).toBe(val(AIR));
+    expect(calls).toEqual([]);
+  });
+
+  test('on lava: taken, as today', () => {
+    expect(run([exact(A, val(AIR, LAVA_SOURCE), val(AIR))]).refused).toBeNull();
+    // Lava's class reads permanent by `voxelClass` (its byte differs from the generated dry air): the take still removes it.
+    const { calls, hooks } = takeHooks(() => CLASS_PERMANENT);
+    const r = run([take(A, val(AIR, LAVA_SOURCE))], hooks);
+    expect(r.refused).toBeNull();
+    expect([at(A), entryAt(A)]).toEqual([val(AIR), NO_ENTRY]);
+    expect(calls).toEqual([[A.x, A.y, A.z]]);
+  });
+
+  test('a waterlogging block placed in an untouched lake, then taken: accepted (finite by `voxelClass`)', () => {
+    // W an untouched lake voxel: `classOf` finite there. The ladder keeps the lake's generated byte (no bit 7).
+    const lake: ClassOf = (x, y, z) => (x === W.x && y === W.y && z === W.z ? CLASS_FINITE : CLASS_PERMANENT);
+    const { calls, hooks } = takeHooks(lake);
+    expect(run([loose(W, val(LADDER, WATER_SOURCE), SOURCE)], hooks).refused).toBeNull();
+    expect(at(W)).toBe(val(LADDER, WATER_SOURCE));
+    expect(hooks.currentClass!(W.x, W.y, W.z)).toBe(CLASS_FINITE);
+    const r = run([take(W, val(LADDER, WATER_SOURCE))], hooks);
+    expect(r.refused).toBeNull();
+    expect(at(W)).toBe(val(LADDER, NO_FLUID));
+    expect(calls).toEqual([[W.x, W.y, W.z], [W.x, W.y, W.z]]);
     regen(W);
     expect(at(W)).toBe(SOURCE);
   });

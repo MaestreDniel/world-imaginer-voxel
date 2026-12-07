@@ -4769,7 +4769,8 @@ describe('master spec amendments (SP7b §16)', () => {
     // D31's stretch was dropped (the SP7b spec's Exit evidence, "D31's outcome: the stretch dropped"; rulings R39), so the
     // exit keeps "standing water and its spills are never animated", not the landed form.
     expect(line('| D18 |')).not.toContain('of its spills only the falls spilled by lakes and flooded caves are revealed');
-    expect(line('| D18 |')).toBe('| D18 | Runtime fluids are **edit-triggered only**; truncated generation fronts stay frozen until an edit touches them (fallback policy in §8). Generated spring flows are **revealed**, not simulated: the first time a spring\'s column enters the simulation distance, its settled flow (water or lava) appears voxel by voxel at the tick the flow reaches it from the spring at the sim\'s speeds (water 5, lava 30 ticks a step at 20 TPS), and ends exactly in the generated state. Nothing is written to the world, the goldens or the saves; standing water and its spills are never animated; a revealed spring does not replay (SP7b; the user, 2026-11-28). |');
+    // SP7c appends its sentence (the SP7c spec §16 item 15; the SP7c describe's pin).
+    expect(line('| D18 |')).toBe('| D18 | Runtime fluids are **edit-triggered only**; truncated generation fronts stay frozen until an edit touches them (fallback policy in §8). Generated spring flows are **revealed**, not simulated: the first time a spring\'s column enters the simulation distance, its settled flow (water or lava) appears voxel by voxel at the tick the flow reaches it from the spring at the sim\'s speeds (water 5, lava 30 ticks a step at 20 TPS), and ends exactly in the generated state. Nothing is written to the world, the goldens or the saves; standing water and its spills are never animated; a revealed spring does not replay (SP7b; the user, 2026-11-28). Water the sim moves is edit-caused and saved as diffs and pending ticks; a world opens frozen and stays as generated until an edit touches it (SP7c). |');
     // §9's rejected "natural ticks + lineage bit" stays, noted.
     expect(line('| runtime fluids |')).toBe('| runtime fluids | edit-triggered only (the reveal replays generated state; it is not natural ticks: SP7b) | natural ticks + lineage bit (sim storms entering sim distance; world ≠ gen + diffs) |');
   });
@@ -4788,7 +4789,8 @@ describe('master spec amendments (SP7b §16)', () => {
   test('§4.8\'s sim distance ≤ RD (SP7b spec §16 item 8)', () => {
     const at = text.indexOf('### 4.8 Lighting');
     const s48 = text.slice(at, text.indexOf('### 4.9 ', at));
-    expect(s48).toContain('- it spans at most the 3×3 Published columns (the sim distance is ≤ RD, a user setting; SP7c checks that a tick\'s 3 × 3 stays Published at the RD ring);');
+    // SP7c's check became the page's holds (the SP7c spec §16 item 11; the SP7c describe's pin).
+    expect(s48).toContain('- it spans at most the 3×3 Published columns (the sim distance is ≤ RD, a user setting; the page holds the sim disc\'s 3 × 3 (`simHolds`, SP7c));');
     expect(s48).not.toContain('RD−2');
   });
 
@@ -5218,6 +5220,27 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(`- **Rules:** ${bullets.map((b) => b.slice(2)).join(' ')}`).toBe(item7.replace('; "a new source', '; a new source').replace('§3.14)";', '§3.14);'));
   });
 
+  test('§4.11\'s limits as built (SP7c spec §16 item 7)', () => {
+    const s411 = text.slice(text.indexOf('### 4.11 '), text.indexOf('### 4.12 ')).split('\n');
+    const from = s411.indexOf('**Limits:**');
+    expect(from, 'no **Limits:** in §4.11').toBeGreaterThan(0);
+    const bullets = s411.slice(from + 1, s411.indexOf('', from + 1));
+    // Item 7's "Limits" text: the replacement of the update cap, then the limits as built, a bullet per clause, after
+    // the simulation distance's (SP7b's pin) and with "changes coalesce per tick" kept after the disc's.
+    const item7 = spec.split('\n').find((l) => l.trimStart().startsWith('- **Limits:** '))?.trim() ?? '';
+    const m = /^- \*\*Limits:\*\* "at most 8k updates per tick \(about 4 ms\)" → "(.+?)"; (.+)\.$/.exec(item7);
+    expect(m, 'item 7\'s Limits text').not.toBeNull();
+    const [cap, ...rest] = [m![1]!, ...m![2]!.split('; ')];
+    expect(rest).toEqual(['parking and resuming by the disc', '`ticked` at ≤ 10 Hz', 'whole-column sim remeshes ≤ 10 Hz per column (hence per section)', 'the trailer\'s `dueOffset` as remaining ticks', 'ticks dropped under another genKey and after an Apply']);
+    expect(bullets.slice(1)).toEqual([
+      `- ${cap};`, `- ${rest[0]};`, '- changes coalesce per tick into dirty sections plus relight;', ...rest.slice(1, -1).map((c) => `- ${c};`), `- ${rest.at(-1)}.`,
+    ]);
+    expect(bullets[0]).toMatch(/^- simulation distance: /);
+    for (const old of ['at most 8k updates per tick (about 4 ms)', 'ticks for columns outside sim distance are kept in the DiffStore trailer', 'sim-driven remeshes are throttled to ≤ 10 Hz per section']) {
+      expect(s411.join('\n'), `the pre-SP7c limit: ${old}`).not.toContain(old);
+    }
+  });
+
   test('§2.2\'s bit 7 is the finite flag (SP7c spec §16 item 8)', () => {
     const lines = text.split('\n');
     expect(lines).toContain('| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; ignored by every reader but the sim |');
@@ -5279,6 +5302,35 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(s412).toContain('2. The sim worker, immediately and not on a tick: validates, writes block and fluid, bumps `blockVersion`, updates heightmaps, relights incrementally, records the diff and schedules fluid ticks for each edited voxel and its 6 neighbours (SP7c; paste, cut and move schedule none until SP7e), clicks validated on the block state (`looseFluid`, SP7c).');
     expect(s412).toContain('3. It posts `{dirty: secKeys}`, and the sim posts `ticked` for its own changes (SP7c).');
     expect(s412.join('\n'), 'the SP7b wording of step 2').not.toContain('schedules fluid ticks for the 6 neighbours (SP7c), and records the diff');
+  });
+
+  test('§4.8: the page holds the sim disc\'s 3 × 3 (SP7c spec §16 item 11)', () => {
+    const at = text.indexOf('### 4.8 Lighting');
+    const s48 = text.slice(at, text.indexOf('### 4.9 ', at)).split('\n');
+    expect(s48).toContain('- it spans at most the 3×3 Published columns (the sim distance is ≤ RD, a user setting; the page holds the sim disc\'s 3 × 3 (`simHolds`, SP7c));');
+    expect(s48.join('\n'), 'the SP7b wording').not.toContain('SP7c checks that a tick\'s 3 × 3 stays Published at the RD ring');
+    expect(spec).toContain('11. **§4.8** (M:1175): "SP7c checks that a tick\'s 3 × 3 stays Published at the RD ring" → "the page holds the sim disc\'s 3 × 3 (`simHolds`, SP7c)".');
+  });
+
+  test('§2.7\'s trailer ticks are written from SP7c (SP7c spec §16 item 12)', () => {
+    const at = text.indexOf('### 2.7 Edits, saves, export, presets, session');
+    const s27 = text.slice(at, text.indexOf('## 3. Generation', at)).split('\n');
+    expect(s27).toContain('- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`; the ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey and after a terrain Apply).');
+    // The item's words; the master adds the Apply's drop (D27, §8.3), as the plan's Task 33 words the line.
+    expect(spec).toContain('12. **§2.7** (M:506-513): "the trailer\'s ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey)".');
+  });
+
+  test('D18 gains the sim\'s diffs and ticks (SP7c spec §16 item 15)', () => {
+    expect(line('| D18 |').endsWith(' a revealed spring does not replay (SP7b; the user, 2026-11-28). Water the sim moves is edit-caused and saved as diffs and pending ticks; a world opens frozen and stays as generated until an edit touches it (SP7c). |')).toBe(true);
+    expect(spec).toContain('15. **D18** (M:40) gains: "Water the sim moves is edit-caused and saved as diffs and pending ticks; a world opens frozen and stays as generated until an edit touches it (SP7c)".');
+  });
+
+  test('§2.7 names the world record\'s optional `fluidSim` (SP7c spec §16 item 15)', () => {
+    const at = text.indexOf('### 2.7 Edits, saves, export, presets, session');
+    const s27 = text.slice(at, text.indexOf('## 3. Generation', at)).split('\n');
+    const worlds = s27.find((l) => l.startsWith('- `worlds`: key `id`, '));
+    expect(worlds).toBe('- `worlds`: key `id`, `{id, name, seedText, seed: [lo, hi], profile, params, schemaVersion, paramsHash, generatorVersion, genKey, stateTable: string[], created, backupOf: string | null}` and an optional `fluidSim: 1` (`params` the full document; `fluidSim: 1` marks a world saved from SP7c on: at the open of a record without it, a save from before SP7c, every water entry and saved history value without the finite bit gains it once and the next flush writes the field (SP7c); written at create, rename, Apply, the older-generator open, import, and at an open whose `stateTable` differs from today\'s);');
+    expect(spec).toContain('    - **§2.7** also gains the world record\'s optional `fluidSim` (D38).');
   });
 
   test('F1-F3 parked at \'SP7e\' (SP7c spec §15.1, approval III)', () => {

@@ -43,7 +43,7 @@ describe('buildNodeTaskWorker (test/harness/nodeWorker.ts)', () => {
   const sim = (dir: string, renew: boolean) =>
     buildNodeTaskWorker(dir, { entry: 'src/workers/simHandler.ts', factory: 'createMemorySimHandler', retryMs: SIM_DRAIN_MS, renew });
   const load = (id: number) => ({
-    type: 'load', id, db: 'harness-renew', worldId: 'w', flushSeq: 0, genKey: '0123456789abcdef', updated: 1, stateTable: todayStateTable(), rewrite: null,
+    type: 'load', id, db: 'harness-renew', worldId: 'w', flushSeq: 0, genKey: '0123456789abcdef', updated: 1, stateTable: todayStateTable(), rewrite: null, fluidSim: false,
   });
 
   test('`renew` adds the `__renew` branch to the wrapper (with `let h` and the drain check); without it the message reaches the handler (BAD_MESSAGE)', async () => {

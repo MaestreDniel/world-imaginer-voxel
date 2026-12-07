@@ -8,16 +8,17 @@
  * Import (`readWiworld`) refuses the whole file, so nothing is written, on a bad magic or `format` ("Not a .wiworld
  * file"), a newer version, or a header, parameters or record framing that cannot be read ("The file is damaged"); a
  * record that does not decode is skipped and counted, as at an open. The state and history go through §2.1's
- * normaliser, the history remapped; each record is remapped to today's ids, keeping its decoded header genKey (D21), so
- * a file under today's table imports its records' bytes unchanged. The world gets today's `stateTable`, a new id and
- * the header's name, trimmed and cut to `MAX_NAME` code points as Rename's (D2; an empty one `newWorldName`'s
- * proposal), and keeps its genKey (an older one follows D8 at its open).
+ * normaliser, the history remapped; each record is remapped to today's ids, keeping its decoded header genKey (D21)
+ * and, under the world's genKey, its trailer's ticks (SP7c §8.1), so a file under today's table imports its records'
+ * bytes unchanged. The world gets today's `stateTable`, a new id and the header's name, trimmed and cut to `MAX_NAME`
+ * code points as Rename's (D2; an empty one `newWorldName`'s proposal), and keeps its genKey (an older one follows D8
+ * at its open).
  *
  * E2's hash (`wiworldHash`, D23) reads the content, never the gzip bytes, which `CompressionStream` does not fix byte
  * for byte across engines.
  */
 import { colKey, colKeyCx, colKeyCz, columnInWindow } from '../core/coords';
-import { createFnv64, hex64, utf8Bytes } from '../core/hash';
+import { createFnv64, hex64, parseHex64, utf8Bytes, type Hash64 } from '../core/hash';
 import { canonicalJSON } from '../core/params/canonical';
 import { isObj } from '../core/params/kit';
 import { decodeColumnDiff, encodeColumnDiff } from './diffCodec';
@@ -116,11 +117,12 @@ export async function writeWiworld(d: WorldDump): Promise<Blob> {
 /**
  * One stored record under today's ids (D22), or null when it does not decode against the stored table (`length`
  * states): the stored bytes when the table is today's or a prefix of it (ids map to themselves, and a record that
- * decodes is canonical, so re-encoding it gives the same bytes), else its entries remapped through `to` (an unknown
- * state → air, counted in `unknown`) and re-encoded with its decoded header genKey, the ticks dropped as the sim's
- * rewrite drops them (D21).
+ * decodes is canonical, so re-encoding it gives the same bytes; its ticks with them, which a load under another
+ * genKey drops), else its entries remapped through `to` (an unknown state → air, counted in `unknown`) and re-encoded
+ * with its decoded header genKey and, when that is the world's `genKey`, its ticks, else none, as the sim's load and
+ * rewrite keep them (SP7c §8.1, D27).
  */
-function todayRecord(bytes: Uint8Array, length: number, to: Int32Array | null): { bytes: Uint8Array; unknown: number } | null {
+function todayRecord(bytes: Uint8Array, length: number, to: Int32Array | null, genKey: Hash64): { bytes: Uint8Array; unknown: number } | null {
   let decoded;
   try {
     decoded = decodeColumnDiff(bytes, length);
@@ -129,7 +131,8 @@ function todayRecord(bytes: Uint8Array, length: number, to: Int32Array | null): 
   }
   if (to === null) return { bytes, unknown: 0 };
   const r = remapDiff(decoded.diff, to);
-  return { bytes: encodeColumnDiff(r.diff, decoded.genKey), unknown: r.unknown };
+  const ticks = decoded.genKey[0] === genKey[0] && decoded.genKey[1] === genKey[1] ? decoded.ticks : [];
+  return { bytes: encodeColumnDiff(r.diff, decoded.genKey, ticks), unknown: r.unknown };
 }
 
 /** The remap a stored table needs: null when it is today's or a prefix of it. */
@@ -191,11 +194,12 @@ export async function readWiworld(
 
   const table = stored.world.stateTable;
   const to = remapFor(table);
+  const genKey = parseHex64(stored.world.genKey);
   const cols: WorldDump['cols'] = [];
   let skippedColumns = 0;
   let unknownStates = 0;
   for (const r of records) {
-    const today = todayRecord(r.bytes, table.length, to);
+    const today = todayRecord(r.bytes, table.length, to, genKey);
     if (today === null) {
       skippedColumns++;
       continue;
@@ -221,8 +225,8 @@ export async function readWiworld(
 /**
  * E2's hash (§2.4, D23): `hex64(fnv1a64(…))` over the header's canonical JSON with `id`, `worldId` and `updated`
  * removed, then every record in colKey order, framed as in the file (`i32 cx, i32 cz, u32 len`), decoded and
- * re-encoded under today's ids with its decoded genKey (a record that does not decode is left out, as an import skips
- * it). An export and its import hash equal, whatever the gzip bytes.
+ * re-encoded under today's ids with its decoded genKey and ticks as an import writes it (a record that does not decode
+ * is left out, as an import skips it). An export and its import hash equal, whatever the gzip bytes.
  */
 export function wiworldHash(d: WorldDump): string {
   const header = headerOf(d);
@@ -235,8 +239,9 @@ export function wiworldHash(d: WorldDump): string {
   const h = createFnv64().update(utf8Bytes(canonicalJSON(header)));
   const table = d.world.stateTable;
   const to = remapFor(table);
+  const genKey = parseHex64(d.world.genKey);
   for (const c of sortedCols(d)) {
-    const today = todayRecord(c.bytes, table.length, to);
+    const today = todayRecord(c.bytes, table.length, to, genKey);
     if (today === null) continue;
     h.update(frameOf(c.key, today.bytes.length)).update(today.bytes);
   }

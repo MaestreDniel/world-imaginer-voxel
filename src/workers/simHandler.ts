@@ -21,11 +21,13 @@
  * SP5b (spec §3.3, D18, D19, D22): the handler answers through `post` (`handle(m, post)`), so a reply can wait for a
  * transaction. `attach`, `edits` and `diff` post at once, as above. `load` opens the world's KV (`o.openKV(db)`), reads
  * every `diffs` record of the world in one key-range read, decodes each (a record that fails is skipped and counted),
- * drops its fluid ticks (D21), remaps it to today's ids when the stored table is not today's or a prefix of it (an
- * unknown state → air, counted), and, with `rewrite`, writes in one transaction `worlds` and, for such a table, every
- * column re-encoded under today's ids (each keeping its header genKey), the history (a whole write), and the deletes of the skipped
- * records (still under the old table's ids); only then does it fill the DiffStore (`setColumn`, nothing dirty) and post
- * `loaded`. A KV open or read failure, or a rewrite write that does not complete (ruling P3), is an INTERNAL `error`,
+ * keeps its fluid ticks when its header genKey is the world's and drops them under another (SP7c §8.1, D27), remaps it
+ * to today's ids when the stored table is not today's or a prefix of it (an unknown state → air, counted), and, with
+ * `rewrite`, writes in one transaction `worlds` and, for such a table, every column re-encoded under today's ids (each
+ * keeping its header genKey and its kept ticks), the history (a whole write), and the deletes of the skipped records
+ * (still under the old table's ids); only then does it fill the DiffStore (`setColumn`, nothing dirty; a tick-only
+ * column adds no entry) and the engine (`loadTicks`, each column's kept ticks parked until it may tick, SP7c §7), and
+ * post `loaded`. A KV open or read failure, or a rewrite write that does not complete (ruling P3), is an INTERNAL `error`,
  * with nothing in the DiffStore. From a `load`'s arrival until it settles every later message waits, in arrival order;
  * a second `load` is BAD_MESSAGE. The load's `flushSeq`, genKey (a `Hash64`) and `updated` are kept for the flush.
  *
@@ -64,11 +66,22 @@
  *   (`clock`, default the real timers), each tick taking the store's headroom (`reserve`).
  * - **`simResume {seedText, params}`** (no reply): the params checked as a pool's `configure` (`checkParams` over the
  *   schema, then the trees); refused, a BAD_PARAMS `error` (`jobId` null), which latches. Else the generator context is
- *   built and its column sampler set, every class cache dropped (`dropAll`), and the loop may run (`wake`). The loop
- *   never arms a timer before the first `simResume`, while paused, after a latch or after `stop()`, so a handler that
- *   never receives one (every user before the page posts it) runs no timer. **`simPause`** (no reply): the loop stopped,
- *   the heap kept. **`view`**: the engine's disc set (`setDisc`), the loop woken (parked ticks may now lie inside it),
- *   answered `viewed {seq}`; NOT_ATTACHED before the attach.
+ *   built from them and its column sampler set (D29), and the loop may run (`wake`). The first one also drops every
+ *   class cache (`dropAll`) and keeps the ticks a load gave the engine. One after a **`simPause`** (no reply: the loop
+ *   stopped, the heap kept) is a terrain Apply's (§8.3, D27, D40): every pending and parked tick and the derivation
+ *   cache dropped (`dropAllTicks`), every class cache dropped (`dropAll`; the drain maps keep nothing across ticks), and
+ *   every column that held ticks marked dirty, so the next flush rewrites it without them (its entries stay; a column
+ *   left with neither is deleted) and restoring the old params cannot bring them back; nothing moves until an edit. One
+ *   with no `simPause` since the last rebuilds the context and drops nothing. The loop never arms a timer before the
+ *   first `simResume`, while paused, after a latch or after `stop()`, so a handler that never receives one (every user
+ *   before the page posts it) runs no timer. **`view`** (§5.1, §7, D9): between ticks, the engine's disc set
+ *   (`setDisc`: every pending entry outside the new disc parks at once with its remaining delay, and every entry popped
+ *   outside it parks, so no tick writes outside the disc's 3 × 3, the page's `simHoldSet`), the loop woken (parked ticks
+ *   may now lie inside it), then `viewed {seq}` at once, after any pending `ticked` (D23): the page releases the holds
+ *   the new disc no longer needs only on it. The sim worker never sees a Publish, and the loop has no wake rule of its
+ *   own for one: while a parked column lies inside the disc the engine's `nextDue` keeps it ticking, so that column
+ *   resumes within one tick of being Published (§4.4); with neither the heap nor a parked column inside the disc holding
+ *   work it sleeps. NOT_ATTACHED before the attach.
  * - **Scheduling** (§6.1, D12; `applyEdits`' hooks): an accepted batch's `written(x, y, z)`, once per edit whose value
  *   changed and never for a `still` one (paste, cut, move), invalidates the engine's kept derivations the voxel reaches
  *   (`invalidate`) and schedules the voxel and its 6 neighbours `REVEAL_TICKS_WATER` ticks on, straight into the engine
@@ -77,6 +90,8 @@
  *   edit of the batch is invalidated too, though it schedules nothing (rulings R16: a write no invalidation reaches
  *   would leave a kept derivation stale); then the loop wakes. `permanentSource(x, y, z)` (§3.2, Spec correction 1)
  *   answers by the classifier, `classOf` permanent: false before the first `simResume` (`CLASS_MISSING`).
+ *   `currentClass(x, y, z)` (§6.4, D6: the empty bucket's take) is `voxelClass` over the store's value and generated
+ *   value with the classifier's `classOf`, absent before the first `simResume` (a take then removes, as before SP7c).
  * - **`ticked`** (unsolicited): each tick's commit (`takeCommitted`) is folded into the pending post: `dirty` a set of
  *   colKeys, and each touched column's `diffs.has` as it was before its first change since the last post, from which
  *   the entry changes are read at post time (a column whose entries came and went in between is in neither set). The
@@ -92,7 +107,16 @@
  * - **The trailer** (§5.5, §8.1; D26, D27): the engine marks the columns whose tick set changed dirty in the DiffStore
  *   (its `markDirty`), and the flush and the backup's copy encode each column's pending and parked ticks with it
  *   (`TickSource`, the engine), a column holding ticks only included; the ticks past a column's 65,535 are dropped
- *   from its trailer and counted (`trailerDropped`).
+ *   from its trailer and counted (`trailerDropped`). A pending tick's `dueOffset` is its remaining delay at encoding,
+ *   so a flush after ticks ran also re-encodes every column holding pending ticks (`pendingColumns`), changed or not
+ *   (Task 27's review: two flushes a few ticks apart would else leave offsets high); parked ticks keep theirs.
+ * - **At load** (§8.1, D27): each column's ticks kept under the world's genKey go to the engine's `loadTicks`, parked
+ *   with their offsets until the column may tick (in the disc, its data Published), then the loop is woken; a load
+ *   before the attach (no engine yet) hands them to the engine the attach builds.
+ * - **Old saves** (§8.2, D38): a `load` with `fluidSim` false (a world record without it, saved before SP7c) gives
+ *   every decoded water entry without bit 7 bit 7 (lava untouched) before the rewrite and `setColumn`, and marks
+ *   those columns dirty, so the next flush writes them with the page's `record` carrying `fluidSim: 1`; with `fluidSim`
+ *   true the entries load as they are, so a permanent entry the sim wrote stays permanent across reloads.
  */
 import { REVEAL_TICKS_WATER, SIM_POST_MS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../core/coords';
@@ -106,11 +130,11 @@ import { validateParamTrees } from '../gen/trees';
 import { decodeColumnDiff, encodeColumnDiff, encodeColumnSections, type DecodedColumn, type FluidTick } from '../persist/diffCodec';
 import { worldRange, type KV, type WriteOp, type WriteResult } from '../persist/kv';
 import { createMemoryKV, type MemoryKV } from '../persist/memory';
-import { copyOps, flushOps, historyOps, remapDiff, remapOf, tableRelation, type HistoryWrite, type StateRecord, type WorldRecord } from '../persist/saves';
+import { copyOps, flushOps, historyOps, migrateFluidValue, remapDiff, remapOf, tableRelation, type HistoryWrite, type StateRecord, type WorldRecord } from '../persist/saves';
 import { createDiffStore, type DiffStore } from '../sim/diffStore';
 import { createDrainMaps } from '../sim/drainMap';
-import { applyEdits, createEditScratch, readDiff, readVolume, type EditHooks, type EditScratch } from '../sim/edits';
-import { createFluidSim, createSimLoop, type FluidSim, type SimClock, type SimLoop, type TickReport } from '../sim/fluidSim';
+import { applyEdits, createEditScratch, generatedAt, readDiff, readVolume, type EditHooks, type EditScratch } from '../sim/edits';
+import { createFluidSim, createSimLoop, voxelClass, type FluidSim, type SimClock, type SimLoop, type TickReport } from '../sim/fluidSim';
 import { CLASS_PERMANENT, createPermanence, createSimSampler } from '../sim/permanence';
 import { createPermanentFlow } from '../sim/permanentFlow';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../sim/simAccess';
@@ -176,10 +200,15 @@ interface SimEngine {
   readonly access: StoreSimAccess;
   readonly sim: FluidSim;
   readonly loop: SimLoop;
-  /** Drops every class cache (`Permanence.dropAll`): a `simResume`'s new generator context. */
+  /** Drops every class cache (`Permanence.dropAll`): the first `simResume`'s generator context, or an Apply's. */
   readonly dropClasses: () => void;
   /** Voxel (x, y, z) is classified permanent now (`applyEdits`' `permanentSource`, §3.2). */
   readonly permanentSource: (x: number, y: number, z: number) => boolean;
+  /**
+   * The class of voxel (x, y, z) as it stands (`applyEdits`' `currentClass`, §6.4): `voxelClass` over the store's
+   * value and generated value with the classifier's `classOf`, the stepper's own rule.
+   */
+  readonly currentClass: (x: number, y: number, z: number) => number;
 }
 
 /** The open world's save state, kept from its `load` for the flush (Task 9) and the backup's copy (Task 25). */
@@ -273,26 +302,46 @@ function backupCopyOps(diffs: DiffStore, m: BackupMsg, genKey: Hash64, flushSeq:
   return copyOps(m.newWorld, state, m.history, cols);
 }
 
-/** A record decoded and remapped, waiting for the rewrite's write before it reaches the DiffStore. */
+/** A record decoded and remapped, waiting for the rewrite's write before it reaches the DiffStore and the engine. */
 interface LoadedColumn {
   readonly key: number;
   readonly diff: ColumnDiff;
   readonly genKey: Hash64;
+  /** Its trailer's ticks when its genKey is the world's, else none (SP7c §8.1, D27). */
+  readonly ticks: readonly FluidTick[];
+}
+
+/** `d`'s values through `migrateFluidValue`, in place (a freshly decoded column); whether any changed (SP7c D38). */
+function migrateColumn(d: ColumnDiff): boolean {
+  let changed = false;
+  for (let k = 0; k < d.value.length; k++) {
+    const v = migrateFluidValue(d.value[k]!);
+    if (v === d.value[k]) continue;
+    d.value[k] = v;
+    changed = true;
+  }
+  return changed;
 }
 
 /**
- * Runs a `load` (see the module comment): resolves its `loaded` reply once the read and the rewrite's write settled and
- * the DiffStore holds the world's entries; rejects (an INTERNAL `error`) on a KV failure, with the DiffStore untouched.
+ * Runs a `load` (see the module comment): resolves its `loaded` reply once the read and the rewrite's write settled,
+ * the DiffStore holds the world's entries and `loadTicks` received each column's kept ticks; rejects (an INTERNAL
+ * `error`) on a KV failure, with the DiffStore untouched and no tick loaded.
  */
-async function runLoad(m: LoadMsg, o: SimHandlerOptions, diffs: DiffStore): Promise<{ reply: SimReply; world: OpenWorld }> {
+async function runLoad(
+  m: LoadMsg, o: SimHandlerOptions, diffs: DiffStore, loadTicks: (cx: number, cz: number, ticks: readonly FluidTick[]) => void,
+): Promise<{ reply: SimReply; world: OpenWorld }> {
   const kv = await o.openKV(m.db);
   const [all] = await kv.read([{ op: 'getAll', store: 'diffs', range: worldRange(m.worldId) }]);
   const { keys, values } = all as { keys: ReadonlyArray<readonly [string, number]>; values: readonly unknown[] };
   const t0 = now();
+  const genKey = parseHex64(m.genKey);
   const relation = tableRelation(m.stateTable);
   const to = relation === 'other' ? remapOf(m.stateTable).to : null;
   const cols: LoadedColumn[] = [];
   const skipped: number[] = [];
+  /** The columns whose entries the old save's migration changed, written by the next flush. */
+  const migrated: number[] = [];
   let unknownStates = 0;
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i]![1];
@@ -305,20 +354,23 @@ async function runLoad(m: LoadMsg, o: SimHandlerOptions, diffs: DiffStore): Prom
       skipped.push(key);
       continue;
     }
-    // The ticks are dropped: the DiffStore has no place for them (D21).
+    // The ticks are kept under the world's genKey only: another generator's terrain moved under them (SP7c §8.1, D27).
+    const ticks = decoded.genKey[0] === genKey[0] && decoded.genKey[1] === genKey[1] ? decoded.ticks : NO_TICKS;
     let diff = decoded.diff;
     if (to !== null) {
       const r = remapDiff(diff, to);
       diff = r.diff;
       unknownStates += r.unknown;
     }
-    cols.push({ key, diff, genKey: decoded.genKey });
+    // A save from before SP7c (D38): its water entries without bit 7 gain it, before a rewrite re-encodes the column.
+    if (!m.fluidSim && migrateColumn(diff)) migrated.push(key);
+    cols.push({ key, diff, genKey: decoded.genKey, ticks });
   }
   let decodeMs = now() - t0;
   if (m.rewrite !== null) {
     const ops: WriteOp[] = [{ op: 'put', store: 'worlds', key: m.rewrite.world.id, value: m.rewrite.world }];
     if (relation === 'other') {
-      for (const c of cols) ops.push({ op: 'put', store: 'diffs', key: [m.worldId, c.key], value: encodeColumnDiff(c.diff, c.genKey) });
+      for (const c of cols) ops.push({ op: 'put', store: 'diffs', key: [m.worldId, c.key], value: encodeColumnDiff(c.diff, c.genKey, c.ticks) });
       if (m.rewrite.history !== null) ops.push(...historyOps(m.worldId, m.rewrite.history));
       // Still under the old table's ids, they would decode against the wrong table at the next open (D22).
       for (const key of skipped) ops.push({ op: 'delete', store: 'diffs', key: [m.worldId, key] });
@@ -329,15 +381,18 @@ async function runLoad(m: LoadMsg, o: SimHandlerOptions, diffs: DiffStore): Prom
   const t1 = now();
   let entries = 0;
   for (const c of cols) {
-    diffs.setColumn(colKeyCx(c.key), colKeyCz(c.key), c.diff);
+    // A tick-only column adds nothing to the entry set; its ticks still load.
+    if (c.diff.sy.length > 0) diffs.setColumn(colKeyCx(c.key), colKeyCz(c.key), c.diff);
     entries += c.diff.value.length;
   }
+  diffs.markDirty(migrated);
+  for (const c of cols) if (c.ticks.length > 0) loadTicks(colKeyCx(c.key), colKeyCz(c.key), c.ticks);
   decodeMs += now() - t1;
   const entryCols = Float64Array.from(diffs.columns());
   const msg: FromSim = { type: 'loaded', id: m.id, entryCols, entries, unknownStates, skippedColumns: skipped.length, decodeMs };
   return {
     reply: { msg, transfer: [entryCols.buffer] },
-    world: { kv, worldId: m.worldId, flushSeq: m.flushSeq, genKey: parseHex64(m.genKey), updated: m.updated },
+    world: { kv, worldId: m.worldId, flushSeq: m.flushSeq, genKey, updated: m.updated },
   };
 }
 
@@ -389,6 +444,10 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   let busyN = 0;
   /** The ticks the flushes dropped past a column's 65,535 (§8.1), cumulative. */
   let trailerDropped = 0;
+  /** A load's kept ticks with no engine yet (a load before the attach), handed to the engine the attach builds. */
+  const unloaded: Array<{ readonly cx: number; readonly cz: number; readonly ticks: readonly FluidTick[] }> = [];
+  /** The engine's `simTick` at the last flush's encoding (§8.1: a pending tick's `dueOffset` falls each tick). */
+  let flushedAtTick = 0;
 
   /** The busy ticks' p95 over the last `TICK_P95_WINDOW_MS` (nearest rank), 0 with none. */
   const tickP95 = (): number => {
@@ -493,12 +552,21 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys),
     });
     const loop = createSimLoop({ sim, clock, reserve: () => access.reserve(), onTick, onError });
-    return { access, sim, loop, dropClasses: () => perm.dropAll(), permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT };
+    const currentClass = (x: number, y: number, z: number): number => {
+      const g = s.generated(x >> 4, z >> 4);
+      return voxelClass((s.blockAt(x, y, z) << 8) | s.fluidAt(x, y, z), g === null ? -1 : generatedAt(g, x, y, z), perm.classOf, x, y, z);
+    };
+    return {
+      access, sim, loop, dropClasses: () => perm.dropAll(), permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
+      currentClass,
+    };
   };
   /**
    * The edit batch's hooks (the module comment's "Scheduling"): `written` invalidates and schedules the voxel and its 6
    * neighbours into the engine, collecting their columns into `cols`, which the caller marks dirty before it wakes the
-   * loop; `permanentSource` the classifier's answer.
+   * loop; `permanentSource` the classifier's answer; `currentClass` the engine's once a `simResume` built a generator
+   * context (before it every class would read `CLASS_MISSING`, so it is absent and a take removes, as before SP7c; the
+   * page posts `simResume` before any edit).
    */
   const editHooks = (e: SimEngine, cols: Set<number>): EditHooks => ({
     written(x, y, z) {
@@ -519,23 +587,34 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       if ((z & 15) === 15) cols.add(colKey(x >> 4, (z + 1) >> 4));
     },
     permanentSource: e.permanentSource,
+    ...(sampler === null ? {} : { currentClass: e.currentClass }),
   });
 
   /**
    * A `simResume` arriving (no reply): the params checked as a pool's `configure` (BAD_PARAMS, latching), the generator
-   * context built, its sampler set, the class caches dropped and the loop woken.
+   * context built and its sampler set; the first also drops the class caches, one after a `simPause` (a terrain Apply,
+   * §8.3) every tick, derivation and class cache, marking the columns that held ticks dirty; then the loop is woken.
    */
   const onSimResume = (m: SimResumeMsg, post: (r: SimReply) => void): void => {
     if (failed !== null) return;
     const r = checkParams(SCHEMA, m.params);
     const issues = r.ok ? validateParamTrees(r.value) : r.issues;
     if (!r.ok || issues.length > 0) return send(err(null, 'BAD_PARAMS', issues.slice(0, 5).map((i) => `${i.path}: ${i.code}`).join('; ')), post);
+    const first = sampler === null;
+    // A `simPause` came after an accepted `simResume`: the page's Apply regenerated the terrain under every tick (D40).
+    const applied = !first && !resumed;
     sampler = createSimSampler(createGenContext(seedFromInput(m.seedText), r.value));
-    engine?.dropClasses();
+    if (engine !== null && (first || applied)) {
+      if (applied) {
+        const cols = engine.sim.dropAllTicks();
+        if (cols.length > 0) diffs.markDirty(cols);
+      }
+      engine.dropClasses();
+    }
     resumed = true;
     wake();
   };
-  /** A `view` arriving: the engine's disc set, the loop woken, answered `viewed`. */
+  /** A `view` arriving: the engine's disc set (the re-park), the loop woken, answered `viewed` after any pending `ticked`. */
   const onView = (m: ViewMsg, post: (r: SimReply) => void): void => {
     if (engine === null) return send(err(null, 'NOT_ATTACHED', 'no attach yet'), post);
     engine.sim.setDisc(m.cx, m.cz, m.simDistance);
@@ -569,6 +648,13 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       hist = history ?? pendingHistory;
       record = pendingRecord;
       const ticks = engine === null ? null : engine.sim;
+      // A pending tick's `dueOffset` is its remaining delay at encoding, which falls each tick: a column whose pending
+      // ticks are unchanged since the last flush is encoded again when ticks ran since (Task 27's review), so a reload
+      // never runs them late. Parked ticks keep their delay, and a column whose tick set changed is dirty already.
+      if (ticks !== null && ticks.simTick !== flushedAtTick) {
+        diffs.markDirty(ticks.pendingColumns());
+        flushedAtTick = ticks.simTick;
+      }
       const part = flushSyncPart(diffs, w.worldId, w.genKey, { ...state, flushSeq }, hist, record, ticks);
       keys = part.taken;
       columns = keys.length;
@@ -684,7 +770,11 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     }
     loadSeen = true;
     loading = true;
-    runLoad(m, o, diffs).then(
+    const loadTicks = (cx: number, cz: number, ticks: readonly FluidTick[]): void => {
+      if (engine !== null) engine.sim.loadTicks(cx, cz, ticks);
+      else unloaded.push({ cx, cz, ticks });
+    };
+    runLoad(m, o, diffs, loadTicks).then(
       (r) => {
         world = r.world;
         return r.reply;
@@ -692,6 +782,8 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       (e: unknown) => err(m.id, 'INTERNAL', e instanceof Error ? e.message : String(e)),
     ).then((r) => {
       loading = false;
+      // Loaded ticks inside the disc resume once their columns may tick (§7).
+      wake();
       send(r, post);
       while (!loading && waiting.length > 0) {
         const next = waiting.shift()!;
@@ -713,6 +805,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
           }
           store = attachStore(m.handles, SIM_THREAD);
           engine = buildEngine(store);
+          for (const u of unloaded.splice(0)) engine.sim.loadTicks(u.cx, u.cz, u.ticks);
           return { msg: { type: 'attached' }, transfer: [] };
         }
         case 'edits': {

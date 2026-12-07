@@ -74,8 +74,11 @@ const HOTBAR: HotbarRecord = STATE_BOUNDS.normalizeHotbar(null);
 /** No places (the parts compare the places by identity). */
 const NO_PLACES: readonly Place[] = [];
 
-/** A saved world's page as the autosave sees it: a pose, an edit count, a block history and its version. */
-function rig() {
+/**
+ * A saved world's page as the autosave sees it: a pose, an edit count, a block history and its version; `historyOwed`
+ * the autosave's (an old save's migrated history, SP7c §8.2, D38).
+ */
+function rig(o: { historyOwed?: boolean } = {}) {
   const clock = fakeClock();
   const handlers = new Map<string, Set<() => void>>();
   const posts: Post[] = [];
@@ -136,6 +139,7 @@ function rig() {
     editsSince: () => page.edits,
     simChanged: () => page.sims,
     onResult: (r) => results.push(r),
+    historyOwed: o.historyOwed,
   });
   let flushSeq = 0;
   return {
@@ -296,6 +300,27 @@ describe('autosave (SP5b spec §3.2)', () => {
     await r.clock.runTo(10000);
     expect(r.posts[4]!.history).toBeNull();
     r.autosave.dispose();
+  });
+
+  test('an owed history (an old save\'s migrated steps, SP7c §6.5, §8.2, D38): the first tick posts it with nothing else changed; a failed flush keeps it owed; once committed, a tick posts nothing', async () => {
+    const r = rig({ historyOwed: true });
+    r.page.steps = 2;
+    await r.clock.runTo(2000);
+    expect(r.posts).toHaveLength(1);
+    expect(r.posts[0]!.history?.done).toHaveLength(2);
+    r.fail(0);
+    await r.clock.runTo(4000);
+    expect(r.posts[1]!.history?.done).toHaveLength(2);
+    r.ok(1);
+    await r.clock.runTo(8000);
+    expect(r.posts).toHaveLength(2);
+    // Not owed (the default): nothing changed, nothing posts.
+    const q = rig();
+    q.page.steps = 2;
+    await q.clock.runTo(4000);
+    expect(q.posts).toHaveLength(0);
+    r.autosave.dispose();
+    q.autosave.dispose();
   });
 
   test('`beforeLeave(1000)` resolves at `flushed` (200 ms) with it, or at 1,000 ms with null when none comes', async () => {
