@@ -81,17 +81,27 @@ const DIR = 'test/unit';
  * heavy-a 4:27 (summed 677 s), heavy-b 4:45 (791 s, cavesMetric 244 s its longest), liveness 4:40 (739 s) and rest
  * 4:44 (708 s), against 6:21 for heavy-b before; on each file's slower run 5:26, 5:02, 5:41 and 5:06 (surfaceFuzz's
  * 278 s alone keeps heavy-a past 4:45 there).
+ * Its two cold runs (47882375392 #1, #2, 67db66f) read walls 6:16 and 6:51: heavy-a 5:22 and 3:45 (surfaceFuzz 282 and
+ * 189 s), heavy-b 2:49 and 4:48 (cavesMetric 133 and 227 s), liveness 4:50 and 3:24 (cavesBiomes 54 and 41 s), rest
+ * 4:29 and 6:19 (summed 610 and 973 s); `metrics-quick (caves)` 5:44 bound #1. The same files ran 1.6-1.7× slower on one
+ * attempt's runner than the other's, and each file's share of its job held (cavesMetric about 0.3 of heavy-b's sum in
+ * all four runs), so the runner sets the job's time, not cavesMetric's worker threads. Second round, placed by the
+ * mean and the slower of those two runs per file (each job simulated as above, the setup re-read from them: heavy-a
+ * 28-35 s, heavy-b 20-25, liveness 20-24, rest 53-65): `livenessSp7aWater` (116 s mean) moves to `heavy-b`,
+ * `floatingRules` (60 s) to `liveness` and `densityFast` (37 s) from `rest` to `heavy-a`. Projected heavy-a 4:27,
+ * heavy-b 4:27, liveness 4:24, rest 4:32 (on the slower run 5:17, 5:34, 5:09, 5:28); new unit files still join `heavy-a`.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
-  'heavy-a': named('surfaceFuzz', 'floatingRules', 'fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity',
+  'heavy-a': named('surfaceFuzz', 'fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity',
     'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost',
-    'revealSprings', 'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth'),
+    'revealSprings', 'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth', 'densityFast'),
   'heavy-b': named('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
-    'permanentFlow', 'fluidStep', 'drainMap', 'simWriter', 'simRing'),
+    'permanentFlow', 'fluidStep', 'drainMap', 'simWriter', 'simRing', 'livenessSp7aWater'),
   liveness: named('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a',
-    'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight', 'fluidSim', 'cavesBiomes'),
+    'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight', 'fluidSim', 'cavesBiomes',
+    'floatingRules'),
   rest: null,
 };
 

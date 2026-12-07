@@ -36,22 +36,25 @@ const unitFiles = (...names: string[]): string[] => names.map((n) => `test/unit/
 // SP7a Task 55a: terrainScatter, water, springs, aquifer and simEdits (the slowest of rest) join heavy-a; SP7b's new unit
 // files join it too (its spec §14), Task 7's fileCost first, Task 9's revealSprings, Task 11's revealArrival, Task 12's
 // revealTable, Task 13's refsReveal, Task 14's meshReveal, Task 16's revealManager, Task 26's riverMouth.
-const HEAVY_A = unitFiles('surfaceFuzz', 'floatingRules', 'fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity',
+// SP7c Task 35c's second round: floatingRules leaves for liveness, densityFast joins from rest.
+const HEAVY_A = unitFiles('surfaceFuzz', 'fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity',
   'caveTags', 'splineFixtures', 'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings',
-  'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth');
+  'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth', 'densityFast');
 // SP7c (its spec §12.5; the plan's shard rule): its new unit files joined heavy-b, Task 2's u2Parts first (the CI lane),
 // then Task 5's fluidFinite, Task 7's permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep,
 // Task 16's drainMap, Task 19's fluidSim, Task 22's simWriter, Task 26's simRing (from Task 35c new files join heavy-a).
 const HEAVY_B = unitFiles('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
   'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
-  'permanentFlow', 'fluidStep', 'drainMap', 'simWriter', 'simRing');
+  'permanentFlow', 'fluidStep', 'drainMap', 'simWriter', 'simRing', 'livenessSp7aWater');
 // SP7c Task 4c (spec §1): relight leaves heavy-a for heavy-b by the measured cold runs (liveness had no room).
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
 // SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, all four files here by the measured times.
 // SP7c Task 35c (spec §1, rulings R25): cavesMetric's caves-biomes describe split off into cavesBiomes; relight, fluidSim
-// and cavesBiomes join liveness and livenessSp7aWater leaves it for rest, by the measured per-file means.
+// and cavesBiomes join liveness, by the measured per-file means; its second round (by the first round's two cold runs)
+// moves livenessSp7aWater to heavy-b and floatingRules here.
 const LIVENESS = unitFiles('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a',
-  'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight', 'fluidSim', 'cavesBiomes');
+  'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight', 'fluidSim', 'cavesBiomes',
+  'floatingRules');
 
 describe('shardArgs (SP4b spec §1.1)', () => {
   test('the unit table (SP6b Task 58, ruling U14): heavy-a, heavy-b and liveness are their files, rest excludes each of them', () => {
@@ -64,15 +67,16 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // 16's revealManager, Task 26's riverMouth) and SP7c's (Task 2's u2Parts, Task 5's fluidFinite, Task 7's
     // permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep, Task 16's drainMap, Task 19's
     // fluidSim, Task 22's simWriter, Task 26's simRing) are heavy-a's and heavy-b's (SP7c Task 4c moved relight from
-    // heavy-a to heavy-b; Task 35c moved relight and fluidSim on to liveness, beside the new cavesBiomes, and
-    // livenessSp7aWater to rest: 42 heavy files, 12 liveness files).
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(42);
-    expect(LIVENESS).toHaveLength(12);
+    // heavy-a to heavy-b; Task 35c moved relight and fluidSim on to liveness, beside the new cavesBiomes, then
+    // livenessSp7aWater to heavy-b, floatingRules to liveness and densityFast from rest to heavy-a: 43 heavy files, 13
+    // liveness files).
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(43);
+    expect(LIVENESS).toHaveLength(13);
     const named = [...HEAVY_A, ...HEAVY_B, ...LIVENESS];
-    expect(new Set(named).size).toBe(54);
-    for (const f of unitFiles('densityFast', 'carve', 'livenessSp7aWater')) expect(named).not.toContain(f);
+    expect(new Set(named).size).toBe(56);
+    for (const f of unitFiles('carve')) expect(named).not.toContain(f);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 54);
+    expect(rest).toHaveLength(2 * 56);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });
