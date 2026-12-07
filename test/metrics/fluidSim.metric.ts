@@ -15,6 +15,23 @@
  *   ticks, finite eighths before and after, absorbed and edited eighths.
  * - **The replay's check** (O29; Task 36's review): `roundsReplay` on the spring equals `referenceReveal`'s hops, the
  *   spring's proto loaded into a plain store's region view, so F1's reference is SP7b's replay, not a copy of it.
+ *
+ * F3, an idle world and woken fronts (SP7c spec §12.1, approval II, D36; Task 37):
+ * - **Gated** (`.out/F3.json`; the four parts parked at 'SP7e' until S1, approval III): on `idleStoreWorld` (the tier's
+ *   caves region on the store-backed engine, nothing pending at load) 2,000 ticks with no edit: `idleTicks` the updates
+ *   summed, `idleDiffEntries` the DiffStore's entries after, `idleUnsettledChanged` the interior's voxels (the region
+ *   less its outer 2 rings of columns) whose fluid byte had bit 6 before and whose value differs after;
+ *   `ticksOutsideFront` the distinct voxels pending after some tick outside the allowed set, summed over two woken
+ *   fronts, each run from its edit until nothing is pending: the capped spring front (`SPRING_FRONT_EDIT`; allowed: the
+ *   front's water at the edit, the edited voxel's 6 neighbours and the 6 neighbours of each voxel the run changes) and
+ *   the capped lake spill (`LAKE_SPILL_EDIT`; allowed: the one-voxel shell of the water connected to the front as the
+ *   run ends, and the edited voxel's 6 neighbours). The added voxels are the ones the engine's scheduling rules name
+ *   (§3.3 rule 4, §6.1), as rulings R22 and the user's choice of 2026-12-07 widen approval II; every other scheduled
+ *   tick counts, dry or not.
+ * - **Recorded** (`.out/F3.recorded.json`): `restChanges`, the voxels beside the edited one that `REST_LAKE_EDIT`
+ *   changes in the unbroken lake rim run to rest; `pendingAtLoad`; the idle run's `idleChangedAll` (every interior voxel
+ *   changed) with its population (unsettled and water voxels); the coast window's idle run (`idleCoastWorld`); each
+ *   front's run length, allowed set and outside voxels.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,15 +40,17 @@ import { expect, test } from 'vitest';
 import { MIN_Y } from '../../src/core/constants';
 import type { SpringList } from '../../src/gen/fluids/springs';
 import { NO_ENTRY } from '../../src/sim/diffStore';
+import type { FluidSim } from '../../src/sim/fluidSim';
 import { FLUID_WATER, fluidType, fluidUnsettled } from '../../src/world/blocks/fluid';
-import { AIR } from '../../src/world/blocks/index';
+import { AIR, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
-import { metricTest } from '../harness/metric';
+import { currentTier, metricTest } from '../harness/metric';
 import { referenceReveal, referenceSettle, referenceSettleKey } from '../harness/refs';
 import { regionView } from '../harness/region';
 import {
-  cappedLakeSpill, cappedSpringFront, cappedVoxelDrained, finiteEighths, loneSourcePlane, REST_FIXTURES, roundsReplay, runScenario,
-  scenarioHash, springPlane, voxelKey, type ScenarioRun, type SimScenario,
+  applyScenarioEdit, CAPPED_FRONT, cappedLakeSpill, cappedSpringFront, cappedVoxelDrained, createScenarioSim, finiteEighths, fluidComponent,
+  idleCoastWorld, idleStoreWorld, LAKE_SPILL_EDIT, lakeRim, loneSourcePlane, pendingVoxels, REST_FIXTURES, REST_LAKE_EDIT, roundsReplay,
+  runScenario, scenarioHash, shellOf, SPRING_FRONT_EDIT, springPlane, voxelKey, voxelOfKey, type ScenarioRun, type SimScenario, type StoreSimRun,
 } from '../harness/simScenarios';
 
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
@@ -239,3 +258,286 @@ test("F1's replay is referenceReveal's (O29)", () => {
 }, 120_000);
 
 metricTest('F1', ['convergeTicks', 'tickLogDiffs', 'volumeDrift', 'returnMismatch', 'restTicks'], () => f1().values);
+
+// ---------------------------------------------------------------- F3 (Task 37; §12.1, approval II, D36)
+
+/** F3's idle run (§12.1): ticks with no edit. */
+const IDLE_TICKS = 2_000;
+/** The rings of columns an idle region's interior leaves out (§12.1: the voxels read are the interior's). */
+const IDLE_RING = 2;
+
+/** One region's idle run (§12.1): F3's three idle figures and what is recorded beside them. */
+interface IdleFigures {
+  readonly region: { readonly cx0: number; readonly cz0: number; readonly w: number; readonly h: number };
+  /** `pendingCount()` at load, before the first tick (0). */
+  readonly pendingAtLoad: number;
+  /** Σ `updates` over the run. */
+  readonly idleTicks: number;
+  /** `diffs.size` after the run. */
+  readonly idleDiffEntries: number;
+  /** The interior's voxels whose fluid byte had bit 6 (`fluidUnsettled`) before and whose value differs after. */
+  readonly idleUnsettledChanged: number;
+  /** The interior's voxels whose value differs after (recorded). */
+  readonly idleChangedAll: number;
+  /** The interior's voxels whose fluid byte had bit 6 before: the population `idleUnsettledChanged` reads. */
+  readonly unsettledVoxels: number;
+  /** The interior's water voxels before. */
+  readonly waterVoxels: number;
+}
+
+/** A section of a column's final set, copied: blocks and fluid, a uniform section kept as its number. */
+interface SectionCopy { readonly blocks: Uint16Array | number; readonly fluid: Uint8Array | number }
+
+/** Column (cx, cz)'s final blocks and fluid per section, copied (`run.view.store`, inside a read section). */
+function copyColumn(run: StoreSimRun, cx: number, cz: number): SectionCopy[] {
+  const v = run.view.store.final(cx, cz);
+  if (v === null) throw new Error(`F3: column (${cx}, ${cz}) has no final set`);
+  const out: SectionCopy[] = [];
+  for (let sy = 0; sy < 24; sy++) {
+    const b = v.sectionBlocks(sy);
+    const f = v.sectionFluid(sy);
+    out.push({ blocks: typeof b === 'number' ? b : b.slice(), fluid: typeof f === 'number' ? f : f.slice() });
+  }
+  return out;
+}
+
+/**
+ * `run`'s idle run (§12.1): `pendingCount()` read at load, `IDLE_TICKS` `tick()`s with no edit, `updates` summed; then
+ * `diffs.size`, and over the interior (the region less `IDLE_RING` rings of columns) every voxel's value against a copy
+ * taken before the run: those that differ, and among them those whose fluid byte had bit 6.
+ */
+function idleFigures(run: StoreSimRun): IdleFigures {
+  const { view, sim, diffs } = run;
+  const store = view.store;
+  const cols: Array<[number, number]> = [];
+  for (let cz = view.cz0 + IDLE_RING; cz < view.cz0 + view.h - IDLE_RING; cz++) {
+    for (let cx = view.cx0 + IDLE_RING; cx < view.cx0 + view.w - IDLE_RING; cx++) cols.push([cx, cz]);
+  }
+  const pendingAtLoad = sim.pendingCount();
+  store.enterRead();
+  let before: SectionCopy[][];
+  try {
+    before = cols.map(([cx, cz]) => copyColumn(run, cx, cz));
+  } finally {
+    store.exitRead();
+  }
+  let idleTicks = 0;
+  for (let t = 0; t < IDLE_TICKS; t++) idleTicks += run.tick().updates;
+  const idleDiffEntries = diffs.size;
+  let idleUnsettledChanged = 0;
+  let idleChangedAll = 0;
+  let unsettledVoxels = 0;
+  let waterVoxels = 0;
+  store.enterRead();
+  try {
+    cols.forEach(([cx, cz], c) => {
+      const after = copyColumn(run, cx, cz);
+      for (let sy = 0; sy < 24; sy++) {
+        const a = after[sy]!;
+        const b = before[c]![sy]!;
+        for (let i = 0; i < 4096; i++) {
+          const f0 = typeof b.fluid === 'number' ? b.fluid : b.fluid[i]!;
+          const v0 = ((typeof b.blocks === 'number' ? b.blocks : b.blocks[i]!) << 8) | f0;
+          const v1 = ((typeof a.blocks === 'number' ? a.blocks : a.blocks[i]!) << 8) | (typeof a.fluid === 'number' ? a.fluid : a.fluid[i]!);
+          const unsettled = fluidUnsettled(f0);
+          if (unsettled) unsettledVoxels++;
+          if (fluidType(f0) === FLUID_WATER) waterVoxels++;
+          if (v0 === v1) continue;
+          idleChangedAll++;
+          if (unsettled) idleUnsettledChanged++;
+        }
+      }
+    });
+  } finally {
+    store.exitRead();
+  }
+  return {
+    region: { cx0: view.cx0, cz0: view.cz0, w: view.w, h: view.h }, pendingAtLoad, idleTicks, idleDiffEntries, idleUnsettledChanged, idleChangedAll,
+    unsettledVoxels, waterVoxels,
+  };
+}
+
+/** One woken front's run (approval II): its length, whether it ended with nothing pending, and the pending voxels outside. */
+interface FrontRun {
+  readonly ticks: number;
+  readonly atRest: boolean;
+  /**
+   * The voxels F3 allows a tick in (rulings R22): the spring, the front's water at the edit, the edited voxel's 6
+   * neighbours and those of each voxel the run changes; the spill, the shell and the edited voxel's 6 neighbours.
+   */
+  readonly allowed: number;
+  /** The distinct voxels pending after some tick outside the allowed set, as (x, y, z), ascending by `voxelKey`. */
+  readonly outside: ReadonlyArray<readonly [number, number, number]>;
+}
+
+/** Runs `sim` until nothing is pending, at most `REST_MAX` ticks, handing `seen` the pending voxels after every tick. */
+function runFront(sim: ReturnType<typeof createScenarioSim>, seen: (pending: Set<number>) => void): { ticks: number; atRest: boolean } {
+  let ticks = 0;
+  while (sim.pendingCount() > 0 && ticks < REST_MAX) {
+    sim.tick();
+    ticks++;
+    seen(pendingVoxels(sim));
+  }
+  return { ticks, atRest: sim.pendingCount() === 0 };
+}
+
+/** The keys of `keys` as voxels, ascending. */
+const asVoxels = (keys: Iterable<number>): Array<readonly [number, number, number]> => [...keys].sort((a, b) => a - b).map(voxelOfKey);
+
+/**
+ * The capped spring front woken (approval II, the exact rule; rulings R22): `SPRING_FRONT_EDIT` applied, then `extra`
+ * (a test's mutation hook), then run until nothing is pending; the voxels pending after some tick outside the front's
+ * water at the edit (`fluidComponent` of `CAPPED_FRONT` right after the edit), the edited voxel with its 6 neighbours,
+ * and each voxel the run changes with its 6 neighbours (§3.3 rule 4 schedules them).
+ */
+function springFrontRun(extra?: (sim: FluidSim) => void): FrontRun {
+  const s = cappedSpringFront();
+  const changed = new Set<number>();
+  const sim = createScenarioSim(s, (_tick, x, y, z, before, after) => {
+    if (before !== after) changed.add(voxelKey(x, y, z));
+  });
+  const e = SPRING_FRONT_EDIT;
+  applyScenarioEdit(s.world, sim, e);
+  extra?.(sim);
+  const allowed = fluidComponent(s.world, ...CAPPED_FRONT);
+  for (const k of shellOf(new Set([voxelKey(e.x, e.y, e.z)]))) allowed.add(k);
+  const ever = new Set<number>();
+  const r = runFront(sim, (pending) => {
+    for (const k of pending) ever.add(k);
+  });
+  for (const k of shellOf(changed)) allowed.add(k);
+  return { ...r, allowed: allowed.size, outside: asVoxels([...ever].filter((k) => !allowed.has(k))) };
+}
+
+/**
+ * The capped lake spill woken (approval II, a front that runs on; rulings R22): `LAKE_SPILL_EDIT` applied, then
+ * `extra` (a test's mutation hook), then run until nothing is pending; every voxel pending after some tick, against the
+ * one-voxel shell (`shellOf`) of the water connected to `CAPPED_FRONT` as the run ends and the edited voxel's 6
+ * neighbours (§6.1 schedules them whatever they hold).
+ */
+function lakeSpillRun(extra?: (sim: FluidSim) => void): FrontRun {
+  const s = cappedLakeSpill();
+  const sim = createScenarioSim(s);
+  const e = LAKE_SPILL_EDIT;
+  applyScenarioEdit(s.world, sim, e);
+  extra?.(sim);
+  const ever = new Set<number>();
+  const r = runFront(sim, (pending) => {
+    for (const k of pending) ever.add(k);
+  });
+  const allowed = shellOf(fluidComponent(s.world, ...CAPPED_FRONT));
+  for (const k of shellOf(new Set([voxelKey(e.x, e.y, e.z)]))) allowed.add(k);
+  return { ...r, allowed: allowed.size, outside: asVoxels([...ever].filter((k) => !allowed.has(k))) };
+}
+
+/** `restChanges` (§12.1, recorded): `lakeRim` unbroken, `REST_LAKE_EDIT` applied and run to rest; the voxels changed beside the edited one. */
+function restRun(): { restChanges: number; ticks: number; atRest: boolean; edited: number } {
+  const s: SimScenario = { ...lakeRim(), edits: [[REST_LAKE_EDIT]] };
+  const r = runScenario(s, REST_MAX);
+  const e = REST_LAKE_EDIT;
+  let restChanges = 0;
+  for (const [x, y, z] of voxels(s.meta.box)) {
+    if ((x !== e.x || y !== e.y || z !== e.z) && s.world.value(x, y, z) !== s.world.generated(x, y, z)) restChanges++;
+  }
+  return { restChanges, ticks: r.ticks, atRest: r.atRest, edited: s.world.value(e.x, e.y, e.z) };
+}
+
+interface F3 {
+  readonly idle: IdleFigures;
+  readonly coast: IdleFigures;
+  readonly spring: FrontRun;
+  readonly lakeSpill: FrontRun;
+  readonly rest: ReturnType<typeof restRun>;
+}
+
+/** F3's figures, computed once per file (both F3 tests read them); one region's store alive at a time. */
+let f3Memo: Promise<F3> | null = null;
+function f3(): Promise<F3> {
+  f3Memo ??= (async (): Promise<F3> => {
+    const tier = currentTier();
+    const idle = idleFigures(await idleStoreWorld(tier));
+    const coast = idleFigures(await idleCoastWorld(tier));
+    return { idle, coast, spring: springFrontRun(), lakeSpill: lakeSpillRun(), rest: restRun() };
+  })();
+  return f3Memo;
+}
+
+test('shellOf of one voxel holds 7', () => {
+  const shell = shellOf(new Set([voxelKey(0, 1, 0)]));
+  expect(shell.size).toBe(7);
+  for (const [x, y, z] of [[0, 1, 0], [-1, 1, 0], [1, 1, 0], [0, 0, 0], [0, 2, 0], [0, 1, -1], [0, 1, 1]] as const) {
+    expect(shell.has(voxelKey(x, y, z)), `(${x}, ${y}, ${z})`).toBe(true);
+  }
+});
+
+test('fluidComponent stops at a dry voxel and at a block', () => {
+  // Water at x 0 … 2 (y 1, z 0); dry air at x 3 with water past it at x 4; stone at (1, 1, 1) with water past it at (1, 1, 2).
+  const water = new Set([voxelKey(0, 1, 0), voxelKey(1, 1, 0), voxelKey(2, 1, 0), voxelKey(4, 1, 0), voxelKey(1, 1, 2)]);
+  const w = {
+    value: (x: number, y: number, z: number): number =>
+      water.has(voxelKey(x, y, z)) ? (AIR << 8) | 16 : x === 3 && y === 1 && z === 0 ? AIR << 8 : STONE << 8,
+  };
+  expect(fluidComponent(w, 0, 1, 0)).toEqual(new Set([voxelKey(0, 1, 0), voxelKey(1, 1, 0), voxelKey(2, 1, 0)]));
+  expect(fluidComponent(w, 3, 1, 0), 'a dry voxel has no component').toEqual(new Set());
+});
+
+test('pendingVoxels lists a voxel scheduled 5 ticks ahead until it runs', () => {
+  // Stone under the lone source's plane: its tick changes nothing and schedules nothing.
+  const sim = createScenarioSim(loneSourcePlane());
+  sim.schedule(0, -2, 0, 5);
+  const one = new Set([voxelKey(0, -2, 0)]);
+  expect(pendingVoxels(sim)).toEqual(one);
+  for (let t = 1; t <= 4; t++) {
+    sim.tick();
+    expect(pendingVoxels(sim), `after tick ${t}`).toEqual(one);
+  }
+  sim.tick();
+  expect(pendingVoxels(sim), 'after tick 5').toEqual(new Set());
+});
+
+test('ticksOutsideFront counts an extra tick scheduled two voxels from either front', () => {
+  // Rulings R22's mutation check: the widened allowed sets still leave every other scheduled tick counted. (12, 6, 2)
+  // lies two voxels from `CAPPED_FRONT` across the corridor's wall: no front water, no shell, no neighbour of the edit
+  // or of a changed voxel.
+  const far = [CAPPED_FRONT[0], CAPPED_FRONT[1], CAPPED_FRONT[2] + 2] as const;
+  const extra = (sim: FluidSim): void => sim.schedule(far[0], far[1], far[2], 5);
+  for (const [name, run] of [['spring front', springFrontRun], ['lake spill', lakeSpillRun]] as const) {
+    expect(run().outside, `${name}: nothing outside without the extra tick`).toEqual([]);
+    const mutated = run(extra);
+    expect(mutated.atRest, `${name}: at rest`).toBe(true);
+    expect(mutated.outside, `${name}: the extra tick is outside`).toEqual([far]);
+  }
+});
+
+test('F3 recorded: restChanges, the coast run and the idle run', async () => {
+  // `REST_LAKE_EDIT` lies inside `lakeRim`'s top layer at least 4 blocks from its rim (§12.1: away from its rim and spills).
+  const lake = lakeRim().world;
+  const e = REST_LAKE_EDIT;
+  for (let dz = -4; dz <= 4; dz++) {
+    for (let dx = -4; dx <= 4; dx++) expect(wet(lake.generated(e.x + dx, e.y, e.z + dz)), `lake water at (${e.x + dx}, ${e.y}, ${e.z + dz})`).toBe(true);
+  }
+  expect(wet(lake.generated(e.x, e.y + 1, e.z)), 'the top layer').toBe(false);
+  const { idle, coast, spring, lakeSpill, rest } = await f3();
+  expect(rest.edited, 'the stone placed').toBe(STONE << 8);
+  expect(rest.atRest, 'the lake comes to rest').toBe(true);
+  mkdirSync(OUT_DIR, { recursive: true });
+  writeFileSync(join(OUT_DIR, 'F3.recorded.json'), `${JSON.stringify({
+    id: 'F3', tier: process.env.METRICS_TIER ?? null, restChanges: rest.restChanges, restTicks: rest.ticks, pendingAtLoad: idle.pendingAtLoad,
+    idleChangedAll: idle.idleChangedAll, idle, coast,
+    fronts: {
+      spring: { ticks: spring.ticks, atRest: spring.atRest, allowed: spring.allowed, outside: spring.outside },
+      lakeSpill: { ticks: lakeSpill.ticks, atRest: lakeSpill.atRest, allowed: lakeSpill.allowed, outside: lakeSpill.outside },
+    },
+  }, null, 2)}\n`);
+}, 600_000);
+
+metricTest('F3', ['idleTicks', 'idleDiffEntries', 'idleUnsettledChanged', 'ticksOutsideFront'], async () => {
+  const { idle, spring, lakeSpill } = await f3();
+  expect.soft(idle.pendingAtLoad, 'nothing pending at load').toBe(0);
+  expect.soft(spring.atRest, 'the spring front run ends with nothing pending').toBe(true);
+  expect.soft(lakeSpill.atRest, 'the lake spill run ends with nothing pending').toBe(true);
+  return {
+    idleTicks: idle.idleTicks, idleDiffEntries: idle.idleDiffEntries, idleUnsettledChanged: idle.idleUnsettledChanged,
+    ticksOutsideFront: spring.outside.length + lakeSpill.outside.length,
+  };
+}, 600_000, { outName: 'F3' });

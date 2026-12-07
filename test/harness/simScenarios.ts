@@ -6,19 +6,37 @@
  * converge (113 and 49 voxels), two runs log the same writes, the finite eighths balance, a cut spring fall returns,
  * and every §3.8 fixture (`REST_FIXTURES`) comes to rest. `roundsReplay` is `referenceReveal`'s replay (synchronous
  * rounds of `ruleOffers`, `refs.ts`) over a fixture's proto, which needs no store-backed `RegionView`.
+ *
+ * F3 (Task 37; spec §12.1, approval II, D36) reads, beside the capped fronts above: `idleStoreWorld` and `idleCoastWorld`,
+ * the tick engine over a generated region's store (`StoreSimRun`, the sim worker's wiring: the store-backed world,
+ * the permanence classifier, the edits' hooks) with nothing pending; `pendingVoxels`, `fluidComponent` and `shellOf`,
+ * the sets a woken front's ticks are read against; and the edits `SPRING_FRONT_EDIT`, `LAKE_SPILL_EDIT` (stone on the
+ * dry side of the capped front) and `REST_LAKE_EDIT` (stone inside a resting lake).
  */
-import { CAVE_KIND, HEIGHT, MIN_Y } from '../../src/core/constants';
-import { colKey } from '../../src/core/coords';
+import { performance } from 'node:perf_hooks';
+import { CAVE_KIND, HEIGHT, MIN_Y, REVEAL_TICKS_WATER } from '../../src/core/constants';
+import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
+import type { Hash64 } from '../../src/core/hash';
+import { resolveProfile } from '../../src/core/params/profiles';
+import { seedFromInput } from '../../src/core/seed';
+import { genKey, stageHashes } from '../../src/core/stage/hash';
+import { createGenContext } from '../../src/gen/context';
+import { createDiffStore, type DiffStore } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
-import type { Edit } from '../../src/sim/edits';
-import { createFluidSim, voxelClass, type FluidSim, type Stepper, type StepWorld } from '../../src/sim/fluidSim';
-import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
+import { applyEdits, createEditScratch, type Edit, type EditHooks } from '../../src/sim/edits';
+import { createFluidSim, voxelClass, type FluidSim, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
+import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler, type Permanence } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
-import { FLUID_FINITE, FLUID_WATER, fluidType, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { createStoreSimAccess, type StoreSimAccess } from '../../src/sim/simAccess';
+import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, isPassable, ruleOffers, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
 import { AIR, STONE } from '../../src/world/blocks/index';
+import { caveSites } from './caveSites';
 import { staircaseWorld, type ProtoWorld } from './protoWorld';
+import { genRegion, type RegionView } from './region';
+import { SETTLE_WINDOWS } from './settleWindows';
 import { createSimWorld, lakeRimWorld, uniformSample, type SimWorld, type TickLogEntry } from './simWorld';
+import { settleWindowAt } from './windowScans';
 
 /** A box of voxels x0 ≤ x < x1, y0 ≤ y < y1, z0 ≤ z < z1. */
 export type ScenarioBox = readonly [x0: number, y0: number, z0: number, x1: number, y1: number, z1: number];
@@ -295,9 +313,28 @@ export const REST_FIXTURES: readonly (() => SimScenario)[] = [
   bucketPlain, lakeDent, floodedCave, fourColumnCave, lakeBySea, seaWallCave, springIntoDrainedLake,
 ];
 
+/** The capped front of `cappedSpringFront` and `cappedLakeSpill` (bit 6 as generated, the corridor open past it). */
+export const CAPPED_FRONT = [12, 6, 0] as const;
+/** F3's spring front edit (§12.1, approval II): stone placed (a click) on the dry side of `cappedSpringFront`'s front. */
+export const SPRING_FRONT_EDIT: Edit = placeStone(13, 6, 0, AIR << 8);
+/** F3's lake spill edit (§12.1, approval II): stone placed (a click) on the dry side of `cappedLakeSpill`'s front. */
+export const LAKE_SPILL_EDIT: Edit = placeStone(13, 6, 0, AIR << 8);
+/**
+ * F3's `restChanges` edit (§12.1): stone placed (a click) at the centre of `lakeRim`'s top layer (y 32 of the lake x, z
+ * 18 … 29), 6 or 7 blocks from its rim on each side; the lake, unbroken, has no spill.
+ */
+export const REST_LAKE_EDIT: Edit = placeStone(23, 32, 23, (AIR << 8) | WATER_SOURCE);
+
 /** A voxel's key, the engine's dedup form (§4.1): `colKey(cx, cz)` · 98,304 + the column-local index. */
 export const voxelKey = (x: number, y: number, z: number): number =>
   colKey(x >> 4, z >> 4) * 98_304 + (((y - MIN_Y) << 8) | ((z & 15) << 4) | (x & 15));
+
+/** World voxel (x, y, z) of `voxelKey` k. */
+export function voxelOfKey(k: number): [number, number, number] {
+  const ck = Math.floor(k / 98_304);
+  const idx = k - ck * 98_304;
+  return [16 * colKeyCx(ck) + (idx & 15), (idx >> 8) + MIN_Y, 16 * colKeyCz(ck) + ((idx >> 4) & 15)];
+}
 
 /** Schedules (x, y, z) and its 6 neighbours at the default delay (an edit's schedule, §6.1). */
 function scheduleAround(sim: FluidSim, x: number, y: number, z: number): void {
@@ -359,6 +396,22 @@ function stepperOf(sim: FluidSim): Stepper {
   return stepper;
 }
 
+/**
+ * The tick engine over `s.world` (`runScenario`'s; nothing scheduled): `createFluidSim` over its engine world, its class
+ * function, a permanent derivation, drain maps and `openWater`, the derivation cache on, every write handed to `log`.
+ */
+export function createScenarioSim(s: SimScenario, log?: TickLog): FluidSim {
+  const world = s.world;
+  return createFluidSim({
+    world: engineWorld(world),
+    classOf: (x, y, z) => world.classOf(x, y, z),
+    flow: createPermanentFlow(),
+    drain: createDrainMaps(),
+    openWater: (x, y, z) => world.openWater(x, y, z),
+    ...(log === undefined ? {} : { log }),
+  });
+}
+
 /** `runScenario`'s answer. */
 export interface ScenarioRun {
   /** The ticks run, every step's. */
@@ -388,17 +441,10 @@ export function runScenario(s: SimScenario, maxTicks: number): ScenarioRun {
   const world = s.world;
   const log: TickLogEntry[] = [];
   const firstArrival = new Map<number, number>();
-  const sim = createFluidSim({
-    world: engineWorld(world),
-    classOf: (x, y, z) => world.classOf(x, y, z),
-    flow: createPermanentFlow(),
-    drain: createDrainMaps(),
-    openWater: (x, y, z) => world.openWater(x, y, z),
-    log: (tick, x, y, z, before, after) => {
-      log.push({ tick, x, y, z, before, after });
-      const k = voxelKey(x, y, z);
-      if (fluidType(after & 0xFF) === FLUID_WATER && !firstArrival.has(k)) firstArrival.set(k, tick);
-    },
+  const sim = createScenarioSim(s, (tick, x, y, z, before, after) => {
+    log.push({ tick, x, y, z, before, after });
+    const k = voxelKey(x, y, z);
+    if (fluidType(after & 0xFF) === FLUID_WATER && !firstArrival.has(k)) firstArrival.set(k, tick);
   });
   for (const [x, y, z] of s.seeds) scheduleAround(sim, x, y, z);
   let ticks = 0;
@@ -548,4 +594,162 @@ export function scenarioHash(s: SimScenario): number {
   word(s.meta.expected ?? -1);
   word(s.meta.gapY ?? -1);
   return h >>> 0;
+}
+
+// ---------------------------------------------------------------- F3 (Task 37; §12.1, approval II, D36)
+
+/**
+ * The pending voxels of `sim` as `voxelKey`s: the union of `ticksOf` over `columnsWithTicks()` (pending and parked; at
+ * most 65,535 a column, the trailer's).
+ */
+export function pendingVoxels(sim: FluidSim): Set<number> {
+  const out = new Set<number>();
+  for (const key of sim.columnsWithTicks()) {
+    for (const t of sim.ticksOf(colKeyCx(key), colKeyCz(key))) out.add(key * 98_304 + t.packedPos);
+  }
+  return out;
+}
+
+/**
+ * The fluid 6-connected to (x, y, z) in `w`, as `voxelKey`s: every voxel whose value holds a fluid (water or lava), reached
+ * from (x, y, z) through such voxels; empty when (x, y, z) holds none. A block, a dry voxel and a voxel `w` cannot read
+ * (−1) stop it.
+ */
+export function fluidComponent(w: { value(x: number, y: number, z: number): number }, x: number, y: number, z: number): Set<number> {
+  const out = new Set<number>();
+  const holds = (v: number): boolean => v >= 0 && hasFluid(v & 0xFF);
+  if (!holds(w.value(x, y, z))) return out;
+  const queue: number[] = [x, y, z];
+  out.add(voxelKey(x, y, z));
+  for (let i = 0; i < queue.length; i += 3) {
+    const qx = queue[i]!;
+    const qy = queue[i + 1]!;
+    const qz = queue[i + 2]!;
+    for (const [nx, ny, nz] of [[qx - 1, qy, qz], [qx + 1, qy, qz], [qx, qy - 1, qz], [qx, qy + 1, qz], [qx, qy, qz - 1], [qx, qy, qz + 1]] as const) {
+      if (ny < MIN_Y || ny >= MIN_Y + HEIGHT) continue;
+      const k = voxelKey(nx, ny, nz);
+      if (out.has(k) || !holds(w.value(nx, ny, nz))) continue;
+      out.add(k);
+      queue.push(nx, ny, nz);
+    }
+  }
+  return out;
+}
+
+/** `s` with every member's 6 neighbours (`voxelKey`s), in a fresh set: a one-voxel shell around it. */
+export function shellOf(s: ReadonlySet<number>): Set<number> {
+  const out = new Set<number>(s);
+  for (const k of s) {
+    const [x, y, z] = voxelOfKey(k);
+    out.add(voxelKey(x - 1, y, z)).add(voxelKey(x + 1, y, z)).add(voxelKey(x, y, z - 1)).add(voxelKey(x, y, z + 1));
+    if (y > MIN_Y) out.add(voxelKey(x, y - 1, z));
+    if (y < MIN_Y + HEIGHT - 1) out.add(voxelKey(x, y + 1, z));
+  }
+  return out;
+}
+
+/**
+ * The tick engine over a generated region's store, wired as the sim worker wires it (`simHandler.ts`' `buildEngine`
+ * and edit hooks; SP7c §4.4, §6.1).
+ */
+export interface StoreSimRun {
+  readonly view: RegionView;
+  readonly diffs: DiffStore;
+  readonly sim: FluidSim;
+  readonly access: StoreSimAccess;
+  readonly perm: Permanence;
+  /** The region's genKey (seed and params' stage hashes). */
+  readonly genKey: Hash64;
+  /**
+   * `applyEdits` over the store and the DiffStore with the handler's hooks: each written voxel invalidated and scheduled
+   * with its 6 neighbours at `REVEAL_TICKS_WATER`, each `still` edit invalidated, `permanentSource` the classifier's.
+   * A refused batch throws.
+   */
+  edit(edits: readonly Edit[]): void;
+  /** One tick (`sim.tick(access.reserve())`), its commit's report taken (`takeCommitted`). */
+  tick(): TickReport;
+}
+
+/** The seed and profile of F3's regions (§12.1: the caves regions' default group, the coast window). */
+const F3_SEED = '42';
+
+/**
+ * The engine over the region of `cx0, cz0, w × h` (seed '42', default profile) generated up to 'L' through the region
+ * cache on 4 threads (`genRegion`, worker bundle `fluidSimRegionWorker-<tier>`), with a fresh DiffStore: the
+ * permanence classifier over the store's retained protos and generated values with the seed's column sampler, the
+ * store-backed world, `createFluidSim` (a permanent derivation, drain maps, the classifier's `classOf`, `tickReady`,
+ * `openWater` and `drop`, the DiffStore's `markDirty`), the disc at the region's centre column at simulation distance 4.
+ * Nothing is scheduled.
+ */
+async function storeSimRun(tier: 'fast' | 'quick' | 'full', cx0: number, cz0: number, w: number, h: number): Promise<StoreSimRun> {
+  const params = resolveProfile('default');
+  const { view } = await genRegion({
+    seed: F3_SEED, params, cx0, cz0, w, h, upTo: 'L', order: 'spiral', threads: 4, cache: true, workerDir: `fluidSimRegionWorker-${tier}`,
+  });
+  const store = view.store;
+  const diffs = createDiffStore();
+  const scratch = createEditScratch();
+  const sampler = createSimSampler(createGenContext(seedFromInput(F3_SEED), params));
+  const perm = createPermanence({
+    proto: (cx, cz) => store.proto(cx, cz),
+    hasProto: (cx, cz) => store.hasProto(cx, cz),
+    generated: (cx, cz) => store.generated(cx, cz),
+    sample: (cx, cz) => sampler(cx, cz),
+  });
+  const now = (): number => performance.now();
+  const access = createStoreSimAccess(store, diffs, scratch, perm.classOf, now);
+  const sim = createFluidSim({
+    world: access, classOf: perm.classOf, flow: createPermanentFlow(), drain: createDrainMaps(), classReady: perm.tickReady,
+    openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys),
+  });
+  sim.setDisc(cx0 + (w >> 1), cz0 + (h >> 1), 4);
+  const hooks: EditHooks = {
+    written(x, y, z) {
+      const t = REVEAL_TICKS_WATER;
+      sim.invalidate(x, y, z);
+      sim.schedule(x, y, z, t);
+      sim.schedule(x - 1, y, z, t);
+      sim.schedule(x + 1, y, z, t);
+      sim.schedule(x, y - 1, z, t);
+      sim.schedule(x, y + 1, z, t);
+      sim.schedule(x, y, z - 1, t);
+      sim.schedule(x, y, z + 1, t);
+    },
+    permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
+  };
+  return {
+    view, diffs, sim, access, perm, genKey: genKey(seedFromInput(F3_SEED), stageHashes(params)),
+    edit(edits) {
+      const r = applyEdits(store, diffs, scratch, edits, now, hooks);
+      if (r.refused !== null) throw new Error(`StoreSimRun.edit: the batch was refused (${JSON.stringify(r.refused)})`);
+      for (const e of edits) if (e.still === true) sim.invalidate(e.x, e.y, e.z);
+    },
+    tick() {
+      const r = sim.tick(access.reserve());
+      access.takeCommitted();
+      return r;
+    },
+  };
+}
+
+/**
+ * F3's idle world (§12.1; rulings R10 (6)): the caves region of the tier, the first `default`-group site `caveSites`
+ * lists (fast 16 × 16 at (−8, −8), quick and full 32 × 32 at (−16, −16); seed '42', the default profile), as
+ * `storeSimRun` builds it.
+ */
+export async function idleStoreWorld(tier: 'fast' | 'quick' | 'full'): Promise<StoreSimRun> {
+  const site = caveSites(tier, 'default')[0]!;
+  if (site.seed !== F3_SEED || site.profile !== 'default') throw new Error(`idleStoreWorld: the first default site is ${site.label}`);
+  return storeSimRun(tier, site.cx0, site.cz0, site.size, site.size);
+}
+
+/**
+ * F3's extra idle run (§12.1; rulings R10 (6)): DT1's coast window (`SETTLE_WINDOWS[0]`, S(19, −30), the 10 × 10 region
+ * at chunk (112, −182): the sea, 27 spills, a water spring and a flooded cave's border), as `storeSimRun` builds it.
+ */
+export async function idleCoastWorld(tier: 'fast' | 'quick' | 'full'): Promise<StoreSimRun> {
+  const win = SETTLE_WINDOWS[0]!;
+  if (win.feature !== 'coast') throw new Error(`idleCoastWorld: SETTLE_WINDOWS[0] is ${win.feature}`);
+  const r = settleWindowAt(win.a, win.b);
+  return storeSimRun(tier, r.cx0, r.cz0, r.size, r.size);
 }
