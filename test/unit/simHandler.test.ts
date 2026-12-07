@@ -9,10 +9,12 @@
  * whose centre column C is the one column whose classifier data (the protos of its 7 × 7) the region holds whole.
  * The entry-set order case (§5.1), the RD ring's handler case at RD 4 (§5.2, Spec correction 4) and Review Focus 5's
  * teleport (§7, with the page's `createSimDisc`) run the real client over the real handler in process
- * (`inProcessSimWorker`, Spec correction 11: no live-worker sim test in `check`).
+ * (`inProcessSimWorker`, Spec correction 11: no live-worker sim test in `check`). §8.2's settled-world reload and
+ * "dry until touched" run as handler cases on the fake clock (Spec correction 11): the store holds what the read-through
+ * D would build from the loaded entries, written through a handler that never resumes.
  */
 import { beforeAll, describe, expect, test, vi } from 'vitest';
-import { SIM_POST_MS } from '../../src/core/constants';
+import { REVEAL_TICKS_WATER, SIM_POST_MS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
 import { createFnv64, hex64, type Hash64 } from '../../src/core/hash';
 import { resolveProfile } from '../../src/core/params/profiles';
@@ -28,7 +30,7 @@ import { createDiffStore, NO_ENTRY } from '../../src/sim/diffStore';
 import { applyEdits, MAX_STEP_EDITS, readVolume } from '../../src/sim/edits';
 import { createFluidSim, type FluidSim } from '../../src/sim/fluidSim';
 import { createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
-import { FLUID_FINITE, FLUID_WATER, fluidType, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, FLUID_MODE, GLASS, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import { packEdits, type BackedUpMsg, type CopiedMsg, type DiffMsg, type Edit, type EditedMsg, type ErrorMsg, type FlushedMsg, type FromSim, type LoadedMsg, type TickedMsg } from '../../src/workers/protocol';
@@ -112,7 +114,7 @@ async function seedCorrupt(kv: KV, worldId: string, cx: number, cz: number): Pro
   expect((await kv.write([{ op: 'put', store: 'diffs', key: [worldId, colKey(cx, cz)], value: Uint8Array.of(9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) }])).status).toBe('complete');
 }
 const loadMsg = (id: number, worldId: string, o: Record<string, unknown> = {}) => ({
-  type: 'load', id, db: 'wi10-test', worldId, flushSeq: 4, genKey: hex64(GEN), updated: UPDATED, stateTable: todayStateTable(), rewrite: null, ...o,
+  type: 'load', id, db: 'wi10-test', worldId, flushSeq: 4, genKey: hex64(GEN), updated: UPDATED, stateTable: todayStateTable(), rewrite: null, fluidSim: true, ...o,
 });
 /** A handler over `kv` and the replies it posts, in order; `until(n)` waits for the n-th. */
 function over(kv: KV | (() => Promise<KV>), h?: SimHandler) {
@@ -1977,6 +1979,168 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect(interrupted).toEqual(uninterrupted);
     });
   });
+
+  describe('old saves and settled worlds reloaded (SP7c §8.2, D10, D38; Spec correction 11)', () => {
+    const view = (seq: number) => ({ type: 'view', seq, cx: C[0], cz: C[1], simDistance: 2 });
+    /** One water step on the fake clock: `REVEAL_TICKS_WATER` ticks. */
+    const STEP_MS = REVEAL_TICKS_WATER * 50;
+    /** Posts `load` to `t` and waits for its `loaded`, which it returns (removed from `t.got`). */
+    const load = async (t: ReturnType<typeof fresh>, worldId: string, o: Record<string, unknown>): Promise<LoadedMsg> => {
+      const n = t.got.length;
+      t.send(loadMsg(++id, worldId, o));
+      await vi.waitFor(() => expect(t.got.length).toBeGreaterThan(n), { timeout: 2000 });
+      const m = t.got.splice(n, 1)[0]!;
+      expect(m.type, JSON.stringify(m)).toBe('loaded');
+      return m as LoadedMsg;
+    };
+    /** Writes each voxel's value into the store through a handler that never resumes (no tick): the store as D builds it. */
+    const write = (vs: ReadonlyArray<readonly [x: number, y: number, z: number, v: number]>): void => {
+      const h = createMemorySimHandler();
+      expect(call(h, { type: 'attach', handles: store.handles(), thread: 15 }).msg).toEqual({ type: 'attached' });
+      const changed = vs.filter(([x, y, z, v]) => valueAt(store, x, y, z) !== v);
+      if (changed.length > 0) expect((call(h, edits(...changed.map(([x, y, z, v]) => set(x, y, z, v, valueAt(store, x, y, z))))).msg as EditedMsg).refused).toBeNull();
+      for (const [x, y, z, v] of vs) expect(valueAt(store, x, y, z)).toBe(v);
+      h.drain();
+    };
+    /** Every voxel of the box [x0, x1] × [y0, y1] × [z0, z1] with its value now, to put back with `write`. */
+    const snapshot = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => {
+      const out: Array<[number, number, number, number]> = [];
+      for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) out.push([x, y, z, valueAt(store, x, y, z)]);
+      return out;
+    };
+    /** The water's eighths in a snapshot's box now. */
+    const waterVolume = (box: ReadonlyArray<readonly [number, number, number, number]>): number => {
+      let n = 0;
+      for (const [x, y, z] of box) {
+        const f = store.fluidAt(x, y, z);
+        if (fluidType(f) === FLUID_WATER) n += volumeOf(f);
+      }
+      return n;
+    };
+    const solid = (x: number, y: number, z: number): boolean => {
+      const b = store.blockAt(x, y, z);
+      return b !== AIR && FLUID_MODE[b] === FLUID_MODE_BLOCK && store.fluidAt(x, y, z) === 0;
+    };
+    /** A level-3 water flow without bit 7 (5 eighths). */
+    const FLOW = val(AIR, packFluid(FLUID_WATER, 3));
+    /**
+     * The dry voxel over C's floor at (8, 8) on a solid floor, no fluid within its 13 × 10 × 13 box (the box the water's
+     * eighths are counted in), and the first of its 4 sides (then the voxel above) that is dry air: the stone's place.
+     */
+    const flowSpot = () => {
+      const p = spot(8, 8);
+      const [x, y, z] = p;
+      expect(solid(x, y - 1, z), 'a solid floor').toBe(true);
+      const box = snapshot(x - 6, x + 6, y - 8, y + 1, z - 6, z + 6);
+      expect(box.filter(([, , , v]) => (v & 0x30) !== 0), 'no fluid near').toEqual([]);
+      const sides: Array<[number, number, number]> = [[x + 1, y, z], [x - 1, y, z], [x, y, z + 1], [x, y, z - 1], [x, y + 1, z]];
+      const q = sides.find((n) => valueAt(store, ...n) === val(AIR))!;
+      return { p, q, box };
+    };
+
+    test('a saved world with `fluidSim: 1` whose entry is a level-3 water flow without bit 7 on a solid floor away from any source: after the load, `simResume`, `view` and a stone placed beside it, the voxel is air within 2 water steps', async () => {
+      const { p, q, box } = flowSpot();
+      const kv = createMemoryKV();
+      // An SP7c save whose sea flow settled: the entry permanent (bit 7 clear), empty trailers.
+      await seed(kv, 'wf1', [[...C, diffOf([[sectionOf(p[1]), idxOf(...p), FLOW]])]]);
+      write([[...p, FLOW]]);
+      const t = fresh(kv);
+      await load(t, 'wf1', { fluidSim: true });
+      t.send({ type: 'diff', id: ++id, cx: C[0], cz: C[1] });
+      expect(entriesOf(t.got.pop() as DiffMsg), 'taken as it is').toEqual([[sectionOf(p[1]), idxOf(...p), FLOW]]);
+      t.send(resume);
+      t.send(view(++id));
+      expect([t.sim.pendingCount(), t.sim.parkedCount()], 'nothing scheduled by the load').toEqual([0, 0]);
+      t.send(edits(set(...q, val(STONE), val(AIR))));
+      expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
+      // Still permanent across the reload: underived (no source), it recedes when touched.
+      t.clock.advance(2 * STEP_MS);
+      expect(valueAt(store, ...p)).toBe(val(AIR));
+      t.handler.stop();
+      write(box);
+    });
+
+    test('the same save without `fluidSim`: the entry gains bit 7 and, touched, stays water (its 5 eighths shared or kept, the volume unchanged)', async () => {
+      const { p, q, box } = flowSpot();
+      const kv = createMemoryKV();
+      await seed(kv, 'wf2', [[...C, diffOf([[sectionOf(p[1]), idxOf(...p), FLOW]])]]);
+      // The store as D builds it from the loaded (migrated) entry.
+      write([[...p, FLOW | FLUID_FINITE]]);
+      const t = fresh(kv);
+      await load(t, 'wf2', { fluidSim: false });
+      t.send({ type: 'diff', id: ++id, cx: C[0], cz: C[1] });
+      expect(entriesOf(t.got.pop() as DiffMsg), 'migrated').toEqual([[sectionOf(p[1]), idxOf(...p), FLOW | FLUID_FINITE]]);
+      t.send(resume);
+      t.send(view(++id));
+      t.send(edits(set(...q, val(STONE), val(AIR))));
+      expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
+      t.clock.advance(2 * STEP_MS);
+      expect(fluidType(store.fluidAt(...p)), 'still water').toBe(FLUID_WATER);
+      expect(store.fluidAt(...p) & FLUID_FINITE, 'finite').toBe(FLUID_FINITE);
+      // Its 5 eighths shared or kept: none lost (2 water steps reach no farther than the box).
+      expect(waterVolume(box), 'the volume after 2 water steps').toBe(5);
+      t.handler.stop();
+      write(box);
+    });
+
+    test('dry until touched: an old save of a world with a dry pocket beside flooded cave water loads with no ticks and posts no `ticked` over 2 s of the fake clock; a block broken between them lets the water in: within 10 water steps a pocket voxel holds water', async () => {
+      // The pocket: P dug 2 voxels from the cave's water W, N the solid block between them, each on a solid floor, P
+      // with no water among its 6 neighbours (the first such place in C, scanned).
+      const water = (x: number, y: number, z: number): boolean => fluidType(store.fluidAt(x, y, z)) === FLUID_WATER;
+      let found: { w: [number, number, number]; n: [number, number, number]; p: [number, number, number] } | null = null;
+      const x0 = 16 * C[0];
+      const z0 = 16 * C[1];
+      for (let y = -60; y < 60 && found === null; y++) {
+        for (let z = z0 + 2; z <= z0 + 13 && found === null; z++) {
+          for (let x = x0 + 2; x <= x0 + 13 && found === null; x++) {
+            if (!water(x, y, z) || store.heightAt('worldSurface', x, z)! - y < 8) continue;
+            for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+              const n: [number, number, number] = [x + dx, y, z + dz];
+              const p: [number, number, number] = [x + 2 * dx, y, z + 2 * dz];
+              if (!solid(...n) || !solid(...p) || !solid(n[0], y - 1, n[2]) || !solid(p[0], y - 1, p[2])) continue;
+              const near = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([a, b, c]) => water(p[0] + a!, p[1] + b!, p[2] + c!));
+              if (!near) {
+                found = { w: [x, y, z], n, p };
+                break;
+              }
+            }
+          }
+        }
+      }
+      expect(found, 'flooded cave water in C with a place for the pocket').not.toBeNull();
+      const { w, n, p } = found!;
+      const box = snapshot(w[0] - 12, w[0] + 12, w[1] - 6, w[1] + 6, w[2] - 12, w[2] + 12);
+      // The old save (no `fluidSim`): the pocket dug, and a bucket's source at (2, 2) of C (bit 7 clear).
+      const b = spot(2, 2);
+      const kv = createMemoryKV();
+      await seed(kv, 'wd1', [[...C, diffOf([[sectionOf(p[1]), idxOf(...p), val(AIR)], [sectionOf(b[1]), idxOf(...b), SOURCE]])]]);
+      write([[...p, val(AIR)], [...b, SOURCE | FLUID_FINITE]]);
+      const t = fresh(kv);
+      t.send(resume);
+      const l = await load(t, 'wd1', { fluidSim: false });
+      expect(l.entries).toBe(2);
+      t.send(view(++id));
+      expect([t.sim.pendingCount(), t.sim.parkedCount()], 'no ticks at load').toEqual([0, 0]);
+      t.got.length = 0;
+      t.clock.advance(2000);
+      expect(t.ticked(), 'no ticked over 2 s').toEqual([]);
+      expect([t.sim.simTick, t.clock.pending]).toEqual([0, 0]);
+      expect([valueAt(store, ...p), valueAt(store, ...b)], 'the pocket dry, the bucket\'s water still').toEqual([val(AIR), SOURCE | FLUID_FINITE]);
+      // A block broken between them: the water comes in.
+      t.send(edits(set(...n, val(AIR), valueAt(store, ...n))));
+      expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
+      let steps = 0;
+      while (steps < 10 && !water(...p)) {
+        t.clock.advance(STEP_MS);
+        steps++;
+      }
+      expect(water(...p), `the pocket voxel holds water after ${steps} water steps`).toBe(true);
+      expect(water(...n), 'and the broken block\'s voxel').toBe(true);
+      t.handler.stop();
+      write(box);
+      write([[...b, val(AIR)]]);
+    });
+  });
 });
 
 describe('the sim handler before an attach', () => {
@@ -2190,6 +2354,91 @@ describe('`load` (SP5b spec §2.3, §3.3, D18, D19, D22)', () => {
     r.send(loadMsg(3, 'w1'));
     await r.until(1);
     expect([(r.got[0]!.msg as ErrorMsg).jobId, (r.got[0]!.msg as ErrorMsg).code]).toEqual([3, 'INTERNAL']);
+  });
+});
+
+describe('old saves at `load` (SP7c §8.2, D38)', () => {
+  const WATER = val(AIR, WATER_SOURCE);
+  const OLD = diffOf([[4, 10, WATER], [4, 11, val(AIR, 0x93)], [4, 12, val(AIR, LAVA_SOURCE)], [5, 0, val(STONE)], [6, 7, val(AIR, packFluid(FLUID_WATER, 3))]]);
+  const MIGRATED = diffOf([[4, 10, val(AIR, 0x90)], [4, 11, val(AIR, 0x93)], [4, 12, val(AIR, LAVA_SOURCE)], [5, 0, val(STONE)], [6, 7, val(AIR, 0x93)]]);
+  const LAVA = diffOf([[4, 10, val(AIR, LAVA_SOURCE)], [4, 11, val(STONE)]]);
+  const flushMsg = (id: number, worldId: string) => ({ type: 'flush', id, state: { ...stateOf(worldId), flushSeq: 0 }, history: null });
+  const stored = (kv: MemoryKV, worldId: string) => new Map((kv.dump('diffs') as Array<[readonly [string, number], Uint8Array]>)
+    .filter(([k]) => k[0] === worldId).map(([k, b]) => [k[1], b]));
+  const entriesAt = (h: SimHandler, cx: number, cz: number) => entriesOf(call(h, { type: 'diff', id: 9, cx, cz }).msg as DiffMsg);
+  /** A flush of `worldId` through `o`; its `flushed`. */
+  const flushed = async (o: ReturnType<typeof over>, id: number, worldId: string): Promise<FlushedMsg> => {
+    const n = o.got.length;
+    o.send(flushMsg(id, worldId));
+    await o.until(n + 1);
+    return o.got[n]!.msg as FlushedMsg;
+  };
+
+  test('a load with `fluidSim` false turns every water entry without bit 7 into one with it, leaves lava entries, and marks those columns dirty (the next flush encodes `0x90`)', async () => {
+    const kv = createMemoryKV();
+    await seed(kv, 'wo1', [[0, 0, OLD], [1, 0, LAVA], [2, 0, diffOf([[0, 0, val(DIRT)]])]]);
+    const before = stored(kv, 'wo1');
+    const o = over(kv);
+    o.send(loadMsg(1, 'wo1', { fluidSim: false }));
+    await o.until(1);
+    expect(loadedOf(o.got[0]!).entries).toBe(5 + 2 + 1);
+    expect(entriesAt(o.handler, 0, 0)).toEqual(entriesOf(MIGRATED));
+    expect(entriesAt(o.handler, 1, 0)).toEqual(entriesOf(LAVA));
+    // Only the migrated column is dirty: the flush writes it, its water with bit 7, and leaves the others' bytes.
+    expect(await flushed(o, 2, 'wo1')).toMatchObject({ ok: true, columns: 1 });
+    const after = stored(kv, 'wo1');
+    expect(entriesOf(decodeColumnDiff(after.get(colKey(0, 0))!, todayStateTable().length).diff)).toEqual(entriesOf(MIGRATED));
+    expect(entriesOf(decodeColumnDiff(after.get(colKey(0, 0))!, todayStateTable().length).diff)[0]![2]! & 0xff).toBe(0x90);
+    expect(after.get(colKey(1, 0))).toEqual(before.get(colKey(1, 0)));
+    expect(after.get(colKey(2, 0))).toEqual(before.get(colKey(2, 0)));
+  });
+
+  test('with `fluidSim` true nothing changes and nothing is dirty', async () => {
+    const kv = createMemoryKV();
+    await seed(kv, 'wo2', [[0, 0, OLD], [1, 0, LAVA]]);
+    const before = stored(kv, 'wo2');
+    const o = over(kv);
+    o.send(loadMsg(1, 'wo2', { fluidSim: true }));
+    await o.until(1);
+    expect(entriesAt(o.handler, 0, 0)).toEqual(entriesOf(OLD));
+    expect(await flushed(o, 2, 'wo2')).toMatchObject({ ok: true, columns: 0 });
+    expect(stored(kv, 'wo2')).toEqual(before);
+  });
+
+  test('loading the migrated save again with `fluidSim` true changes nothing more', async () => {
+    const kv = createMemoryKV();
+    await seed(kv, 'wo3', [[0, 0, OLD]]);
+    const first = over(kv);
+    first.send(loadMsg(1, 'wo3', { fluidSim: false }));
+    await first.until(1);
+    expect(await flushed(first, 2, 'wo3')).toMatchObject({ ok: true, columns: 1 });
+    const migrated = stored(kv, 'wo3');
+    const again = over(kv);
+    again.send(loadMsg(1, 'wo3', { fluidSim: true }));
+    await again.until(1);
+    expect(entriesAt(again.handler, 0, 0)).toEqual(entriesOf(MIGRATED));
+    expect(await flushed(again, 2, 'wo3')).toMatchObject({ ok: true, columns: 0 });
+    expect(stored(kv, 'wo3')).toEqual(migrated);
+    // Even read as an old save again (a session that ended before the record's write), nothing changes: idempotent.
+    const twice = over(kv);
+    twice.send(loadMsg(1, 'wo3', { fluidSim: false }));
+    await twice.until(1);
+    expect(entriesAt(twice.handler, 0, 0)).toEqual(entriesOf(MIGRATED));
+    expect(await flushed(twice, 2, 'wo3')).toMatchObject({ ok: true, columns: 0 });
+  });
+
+  test('a non-prefix rewrite of an old save re-encodes its columns migrated, in the transaction that writes the record', async () => {
+    const kv = createMemoryKV();
+    const at = (s: number, f = 0) => val(storedId(s), f);
+    const w = await kv.write(flushOps('wo4', [{ key: colKey(0, 0), bytes: encodeColumnDiff(diffOf([[4, 10, at(AIR, WATER_SOURCE)], [4, 11, at(STONE)]]), GEN) }], stateOf('wo4'), null, null));
+    expect(w.status).toBe('complete');
+    const o = over(kv);
+    const world = { ...recordOf('wo4'), fluidSim: 1 as const };
+    o.send(loadMsg(1, 'wo4', { stateTable: permuted(), fluidSim: false, rewrite: { world, history: null } }));
+    await o.until(1);
+    expect(entriesAt(o.handler, 0, 0)).toEqual([[4, 10, val(AIR, 0x90)], [4, 11, val(STONE)]]);
+    expect(entriesOf(decodeColumnDiff(stored(kv, 'wo4').get(colKey(0, 0))!, todayStateTable().length).diff)).toEqual([[4, 10, val(AIR, 0x90)], [4, 11, val(STONE)]]);
+    expect(kv.dump('worlds').find(([k]) => k === 'wo4')?.[1]).toEqual(world);
   });
 });
 

@@ -4769,7 +4769,8 @@ describe('master spec amendments (SP7b §16)', () => {
     // D31's stretch was dropped (the SP7b spec's Exit evidence, "D31's outcome: the stretch dropped"; rulings R39), so the
     // exit keeps "standing water and its spills are never animated", not the landed form.
     expect(line('| D18 |')).not.toContain('of its spills only the falls spilled by lakes and flooded caves are revealed');
-    expect(line('| D18 |')).toBe('| D18 | Runtime fluids are **edit-triggered only**; truncated generation fronts stay frozen until an edit touches them (fallback policy in §8). Generated spring flows are **revealed**, not simulated: the first time a spring\'s column enters the simulation distance, its settled flow (water or lava) appears voxel by voxel at the tick the flow reaches it from the spring at the sim\'s speeds (water 5, lava 30 ticks a step at 20 TPS), and ends exactly in the generated state. Nothing is written to the world, the goldens or the saves; standing water and its spills are never animated; a revealed spring does not replay (SP7b; the user, 2026-11-28). |');
+    // SP7c appends its sentence (the SP7c spec §16 item 15; the SP7c describe's pin).
+    expect(line('| D18 |')).toBe('| D18 | Runtime fluids are **edit-triggered only**; truncated generation fronts stay frozen until an edit touches them (fallback policy in §8). Generated spring flows are **revealed**, not simulated: the first time a spring\'s column enters the simulation distance, its settled flow (water or lava) appears voxel by voxel at the tick the flow reaches it from the spring at the sim\'s speeds (water 5, lava 30 ticks a step at 20 TPS), and ends exactly in the generated state. Nothing is written to the world, the goldens or the saves; standing water and its spills are never animated; a revealed spring does not replay (SP7b; the user, 2026-11-28). Water the sim moves is edit-caused and saved as diffs and pending ticks; a world opens frozen and stays as generated until an edit touches it (SP7c). |');
     // §9's rejected "natural ticks + lineage bit" stays, noted.
     expect(line('| runtime fluids |')).toBe('| runtime fluids | edit-triggered only (the reveal replays generated state; it is not natural ticks: SP7b) | natural ticks + lineage bit (sim storms entering sim distance; world ≠ gen + diffs) |');
   });
@@ -5296,6 +5297,19 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(s27).toContain('- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`; the ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey and after a terrain Apply).');
     // The item's words; the master adds the Apply's drop (D27, §8.3), as the plan's Task 33 words the line.
     expect(spec).toContain('12. **§2.7** (M:506-513): "the trailer\'s ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey)".');
+  });
+
+  test('D18 gains the sim\'s diffs and ticks (SP7c spec §16 item 15)', () => {
+    expect(line('| D18 |').endsWith(' a revealed spring does not replay (SP7b; the user, 2026-11-28). Water the sim moves is edit-caused and saved as diffs and pending ticks; a world opens frozen and stays as generated until an edit touches it (SP7c). |')).toBe(true);
+    expect(spec).toContain('15. **D18** (M:40) gains: "Water the sim moves is edit-caused and saved as diffs and pending ticks; a world opens frozen and stays as generated until an edit touches it (SP7c)".');
+  });
+
+  test('§2.7 names the world record\'s optional `fluidSim` (SP7c spec §16 item 15)', () => {
+    const at = text.indexOf('### 2.7 Edits, saves, export, presets, session');
+    const s27 = text.slice(at, text.indexOf('## 3. Generation', at)).split('\n');
+    const worlds = s27.find((l) => l.startsWith('- `worlds`: key `id`, '));
+    expect(worlds).toBe('- `worlds`: key `id`, `{id, name, seedText, seed: [lo, hi], profile, params, schemaVersion, paramsHash, generatorVersion, genKey, stateTable: string[], created, backupOf: string | null}` and an optional `fluidSim: 1` (`params` the full document; `fluidSim: 1` marks a world saved from SP7c on: at the open of a record without it, a save from before SP7c, every water entry and saved history value without the finite bit gains it once and the next flush writes the field (SP7c); written at create, rename, Apply, the older-generator open, import, and at an open whose `stateTable` differs from today\'s);');
+    expect(spec).toContain('    - **§2.7** also gains the world record\'s optional `fluidSim` (D38).');
   });
 
   test('F1-F3 parked at \'SP7e\' (SP7c spec §15.1, approval III)', () => {

@@ -182,7 +182,7 @@ import { JobCancelled, StoreFullError, WorkerFailed, createBrowserPool, poolSize
 import { deleteIdb, idbAvailable, openIdbKV } from '../../persist/idb';
 import type { KV } from '../../persist/kv';
 import {
-  MAX_PLACES, createSaves, createStepIds, loadParams, newState, normalizeHistory, normalizeState, parseWorldRecord, remapOf, tableRelation, todayStateTable, type HistoryIds, type HistoryRecord, type HistoryWrite,
+  MAX_PLACES, createSaves, createStepIds, loadParams, migrateHistoryFluid, newState, normalizeHistory, normalizeState, parseWorldRecord, remapOf, tableRelation, todayStateTable, type HistoryIds, type HistoryRecord, type HistoryWrite,
   type HotbarRecord, type Place, type Saves, type StateBounds, type StateRecord, type WorldRecord,
 } from '../../persist/saves';
 import { wiworldHash } from '../../persist/wiworld';
@@ -3502,14 +3502,25 @@ export type SavedLoad = Omit<LoadMsg, 'type' | 'id'>;
  * remapped) when the table is not a prefix of today's, which the sim writes before answering `loaded`; the page then
  * keeps that record, so a later `record` or backup never writes the old table back over today's ids. The history goes
  * as a whole write, each step under its id in `ids` (`readSavedWorld`'s `historyIds`; SP5c spec §5).
+ *
+ * SP7c (§8.2, D38): `load.fluidSim` is whether the record has `fluidSim: 1`, and the kept record always has it; a world
+ * without it (a save from before SP7c, its history already through `migrateHistoryFluid`) is migrated by the sim's
+ * `load`, and the page's `record` of the kept record writes the field with the next flush, beside the migrated entries.
+ * A prefix rewrite writes `worlds` alone, so its record keeps the stored `fluidSim` (none): a session that ends before
+ * that flush leaves an old save that migrates again, never a marked record over unmigrated entries. A non-prefix
+ * rewrite re-encodes every column, migrated, and the history in the same transaction, so its record carries the field.
  */
 export function openRequest(db: string, world: WorldRecord, state: StateRecord, history: HistoryRecord, ids: HistoryIds | null = null): { load: SavedLoad; kept: WorldRecord } {
   const relation = tableRelation(world.stateTable);
-  const kept = relation === 'equal' ? world : { ...world, stateTable: todayStateTable() };
+  const tabled = relation === 'equal' ? world : { ...world, stateTable: todayStateTable() };
+  const kept: WorldRecord = world.fluidSim === 1 ? tabled : { ...tabled, fluidSim: 1 };
   const rewritten = relation === 'other' ? createStepIds(ids).write(world.id, history.done, history.undone, true) : null;
-  const rewrite = relation === 'equal' ? null : { world: kept, history: rewritten };
+  const rewrite = relation === 'equal' ? null : { world: relation === 'other' ? kept : tabled, history: rewritten };
   return {
-    load: { db, worldId: world.id, flushSeq: state.flushSeq, genKey: world.genKey, updated: state.updated, stateTable: world.stateTable, rewrite },
+    load: {
+      db, worldId: world.id, flushSeq: state.flushSeq, genKey: world.genKey, updated: state.updated, stateTable: world.stateTable, rewrite,
+      fluidSim: world.fluidSim === 1,
+    },
     kept,
   };
 }
@@ -3632,11 +3643,38 @@ export async function openSavedWorld(o: {
   }
   // The modification mode is off at every open (§3.6): no terrain change until the user switches it on.
   session.setWritable(false);
-  const { load, kept } = openRequest(o.db, read.world, read.state, read.history, read.historyIds);
+  const old = oldSaveHistory(read.world, read.history, read.historyIds);
+  const { load, kept } = openRequest(o.db, read.world, read.state, old.history, old.ids);
   // A rewrite stores every step before `loaded` (SP5c spec §5): none of them is posted again.
   const rewritten = load.rewrite?.history ?? null;
-  const historyIds = rewritten === null ? read.historyIds : { ...read.historyIds, stored: new Set([...rewritten.done, ...rewritten.undone]) };
-  return { ok: true, opened: { kv, session, state: read.state, history: read.history, historyIds, notices: read.notices, load, kept, lock } };
+  const historyIds = rewritten === null ? old.ids : { ...old.ids, stored: new Set([...rewritten.done, ...rewritten.undone]) };
+  return { ok: true, opened: { kv, session, state: read.state, history: old.history, historyIds, notices: read.notices, load, kept, lock } };
+}
+
+/**
+ * The history of a world opened without `fluidSim` (a save from before SP7c; §6.5, §8.2, D38): both sides through
+ * `migrateHistoryFluid`, each step keeping its id; when any value changed, no id counts as stored **(plan)**, so the
+ * first flush writes every step whole, in the transaction that writes `fluidSim: 1` and the migrated entries. A world
+ * with `fluidSim`, or a history with no water value to migrate, is returned as read.
+ */
+function oldSaveHistory(world: WorldRecord, history: HistoryRecord, ids: HistoryIds): { history: HistoryRecord; ids: HistoryIds } {
+  if (world.fluidSim === 1) return { history, ids };
+  const done = migrateHistoryFluid(history.done);
+  const undone = migrateHistoryFluid(history.undone);
+  const of = new Map(ids.of);
+  let changed = false;
+  const keep = (from: readonly object[], to: readonly object[]): void => {
+    for (let i = 0; i < to.length; i++) {
+      if (to[i] === from[i]) continue;
+      changed = true;
+      const id = ids.of.get(from[i]!);
+      if (id !== undefined) of.set(to[i]!, id);
+    }
+  };
+  keep(history.done, done);
+  keep(history.undone, undone);
+  if (!changed) return { history, ids };
+  return { history: { ...history, done, undone }, ids: { of, stored: new Set(), next: ids.next } };
 }
 
 /**
@@ -3979,13 +4017,15 @@ export { BENCH_DB };
 
 /**
  * A `worlds` record of the session's seed and parameters (§2.1), as a new world's: today's schema, generator, genKey
- * and state table, `created` the given wall-clock time, no backup.
+ * and state table, `created` the given wall-clock time, no backup, `fluidSim: 1` (SP7c D38).
  */
 export function newWorldRecord(id: string, name: string, s: Pick<SessionState, 'seedText' | 'seed' | 'profile' | 'params'>, created: number): WorldRecord {
   return {
     id, name, seedText: s.seedText, seed: [s.seed[0], s.seed[1]], profile: s.profile, params: s.params as unknown as JsonObject,
     schemaVersion: SCHEMA_VERSION, paramsHash: hex64(paramsHash(s.params)), generatorVersion: GENERATOR_VERSION,
     genKey: hex64(genKey(s.seed, stageHashes(s.params))), stateTable: todayStateTable(), created, backupOf: null,
+    // A new world skips the old-save migration (SP7c §8.2, D38).
+    fluidSim: 1,
   };
 }
 
@@ -4604,6 +4644,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // now that its diffs are loaded (the sim refuses a `record` before `loaded`; a failed sim's client sends nothing), and
     // `generator.kept` is the record the page keeps from here (§3.6); the notice and the change wait for the reveal.
     const generator = saved === null ? null : openOlderGenerator({ kept: saved.kept, readyGenKey: firstReady.genKey, sim: simClient! });
+    // A save from before SP7c (SP7c §8.2, D38): the sim migrated its water entries at the load; the kept record with
+    // `fluidSim: 1` goes with them in the next flush (an older generator's record above already carries it).
+    if (saved !== null && !saved.load.fluidSim && !generator!.older) simClient!.record(generator!.kept);
 
     // 4. The centre, the renderer and the load.
     let at: { x: number; z: number };
@@ -6195,6 +6238,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       teardown.push(worldLock!.onRelease(() => a.dispose()));
       // An older generator's open: D8's notice, and its `record` saved by the first tick (ruling P27).
       revealOlderGenerator(generator!, { notices, autosave: a });
+      // An old save's migration (SP7c D38): its record and migrated entries saved by the first tick, in one transaction.
+      if (!opened.load.fluidSim) a.markChanged();
       // A place added, edited or removed is saved by the next tick (its list is new at each change, rulings R9).
       teardown.push(worldPlaces.subscribe(() => a.markChanged()));
     }

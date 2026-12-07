@@ -642,7 +642,7 @@ describe('edits on the real store equal genRegion with the same entries (SP5a sp
     const UPDATED = 1_700_000_000_000;
     const noticesBefore = notices.length;
     // The header genKey of the columns the sim writes: the first draft's (16 hex digits).
-    const load = { db: 'edit-roundtrip', worldId: 'rt', genKey: w.firstReady.genKey, stateTable: todayStateTable(), rewrite: null } as const;
+    const load = { db: 'edit-roundtrip', worldId: 'rt', genKey: w.firstReady.genKey, stateTable: todayStateTable(), rewrite: null, fluidSim: true } as const;
     const state = (flushSeq: number): StateRecord => ({
       worldId: 'rt', flushSeq, updated: UPDATED, player: null, time: { t: 0.25, speedIndex: 0 }, hotbar: { v: 1, active: 0, slots: [] }, places: [],
     });

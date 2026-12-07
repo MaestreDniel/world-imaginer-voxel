@@ -81,12 +81,13 @@ import { genKey, paramsHash, stageHashes } from '../../src/core/stage/hash';
 import { GENERATOR_VERSION } from '../../src/core/constants';
 import type { KV, KvEvent } from '../../src/persist/kv';
 import { createMemoryKV, type MemoryKV } from '../../src/persist/memory';
+import { decodeColumnDiff, encodeColumnDiff } from '../../src/persist/diffCodec';
 import {
-  createSaves, loadParams, newState, NO_VALUE, olderGenerator, parseWorldRecord, todayStateTable, writeRecord, type HistoryRecord, type HistoryWrite, type HotbarRecord, type Place, type StateRecord, type WorldRecord,
+  createSaves, createStepIds, historyOps, loadParams, newState, NO_VALUE, olderGenerator, parseWorldRecord, todayStateTable, wholeWrite, writeRecord, type HistoryRecord, type HistoryWrite, type HotbarRecord, type Place, type StateRecord, type WorldRecord,
 } from '../../src/persist/saves';
 import {
   EDIT_FAILED_NOTICE, HISTORY_RESET_NOTICE, SAVED_EDIT_FAILED_NOTICE, STATE_RESET_NOTICE, countAccepted, createPageAutosave, hotbarStorage, lastFlush, leaveAfterSave,
-  installWorldLock, lowerRdHref, OLDER_GENERATOR_NOTICE, OLDER_GENERATOR_NOTICE_MS, olderGeneratorRecord, openOlderGenerator, openRequest, openSavedWorld,
+  installWorldLock, lowerRdHref, newWorldRecord, OLDER_GENERATOR_NOTICE, OLDER_GENERATOR_NOTICE_MS, olderGeneratorRecord, openOlderGenerator, openRequest, openSavedWorld,
   readSavedWorld, refuseOpen, restoreMode, restoredStart, revealOlderGenerator, revealOpenOf, savePlaceKey, savedWorldUrlRules, settingsKey, timeOfHours, addPlaceAt,
   worldIgnoresKeys, CLOSED_NOTICE, QUOTA_NOTICE, watchStorage,
   UNSAVED_NOTICE, unsavedNoticeOf, windowCanStore, askLeaveUnsaved, LEAVE_UNSAVED_NOTICE, type WorldPageOptions,
@@ -3166,8 +3167,9 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     const p = loadParams(record());
     expect(p.ok && o.session.state.params).toEqual(p.ok ? p.value : null);
     expect(hex64(genKey([1, 2], stageHashes(o.session.state.params)))).toBe(key);
-    expect(o.load).toEqual({ db: 'wi10', worldId: ID, flushSeq: 4, genKey: key, updated: 9_000, stateTable: todayStateTable(), rewrite: null });
-    expect(o.kept).toEqual(record());
+    expect(o.load).toEqual({ db: 'wi10', worldId: ID, flushSeq: 4, genKey: key, updated: 9_000, stateTable: todayStateTable(), rewrite: null, fluidSim: false });
+    // A record without `fluidSim` is an old save's (SP7c D38): the kept record carries it from the open.
+    expect(o.kept).toEqual({ ...record(), fluidSim: 1 });
     expect(o.notices).toEqual([]);
     // The opened world holds its lock until the page releases it (§3.5).
     await jobs();
@@ -3204,7 +3206,7 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     if (!r.ok) return;
     const { kept, load } = r.opened;
     expect(kept.stateTable).toEqual(todayStateTable());
-    expect(kept).toEqual({ ...record(), stateTable: todayStateTable() });
+    expect(kept).toEqual({ ...record(), stateTable: todayStateTable(), fluidSim: 1 });
     // The sim reads the stored ids through the stored table and writes today's record and the remapped history (D22).
     expect(load.stateTable).toEqual(permuted());
     // The history as a whole write (SP5c spec §5): every step under the id the page keeps for it, all stored by the rewrite.
@@ -3219,13 +3221,92 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     const history: HistoryRecord = { worldId: ID, done: [], undone: [] };
     const equal = openRequest('db', record(), state, history);
     expect(equal.load.rewrite).toBeNull();
-    expect(equal.kept).toEqual(record());
+    expect(equal.kept).toEqual({ ...record(), fluidSim: 1 });
+    // A prefix rewrite writes `worlds` alone: it keeps the stored `fluidSim` (none), which the next flush writes with
+    // the migrated entries (SP7c D38); a non-prefix one re-encodes every column, migrated, in the same transaction.
     const prefix = openRequest('db', record({ stateTable: todayStateTable().slice(0, -1) }), state, history);
     expect(prefix.load.rewrite).toEqual({ world: record(), history: null });
-    expect(prefix.kept).toEqual(record());
+    expect(prefix.kept).toEqual({ ...record(), fluidSim: 1 });
     const other = openRequest('db', record({ stateTable: permuted() }), state, history);
-    expect(other.load.rewrite).toEqual({ world: record(), history: { ...history, steps: [] } });
+    expect(other.load.rewrite).toEqual({ world: { ...record(), fluidSim: 1 }, history: { ...history, steps: [] } });
     expect(other.load).toMatchObject({ db: 'db', worldId: ID, flushSeq: 2, updated: 5, genKey: key, stateTable: permuted() });
+  });
+
+  test('`openRequest` of a record without `fluidSim` gives `load.fluidSim` false and `kept.fluidSim` 1; with it, true (SP7c §8.2, D38)', () => {
+    const state = { ...newState(ID, STATE_BOUNDS), flushSeq: 2, updated: 5 };
+    const history: HistoryRecord = { worldId: ID, done: [], undone: [] };
+    const old = openRequest('db', record(), state, history);
+    expect([old.load.fluidSim, old.kept.fluidSim]).toEqual([false, 1]);
+    const marked = openRequest('db', record({ fluidSim: 1 }), state, history);
+    expect([marked.load.fluidSim, marked.kept.fluidSim]).toEqual([true, 1]);
+    expect(marked.kept).toEqual(record({ fluidSim: 1 }));
+    // A prefix rewrite of a marked world keeps its mark.
+    expect(openRequest('db', record({ fluidSim: 1, stateTable: todayStateTable().slice(0, -1) }), state, history).load.rewrite?.world).toEqual(record({ fluidSim: 1 }));
+  });
+
+  test('an old save\'s history values gain bit 7 and its `stored` set is empty; an old bucket step (`after` `0x90` now) still undoes against the migrated entry (SP7c §6.5, §8.2, D38)', async () => {
+    const { kv } = await created();
+    // The old save: a bucket step (no entry → a water source, bit 7 clear) and a stone step, stored step by step (wi10
+    // v2), and the bucket's entry in its column.
+    const [x, y, z] = [3, 70, 5];
+    const bucket = (AIR << 8) | WATER_SOURCE;
+    const stone = { edits: [{ x: 4, y: 70, z: 5, before: NO_VALUE, after: STONE << 8 }] };
+    const stored: HistoryRecord = { worldId: ID, done: [{ edits: [{ x, y, z, before: NO_VALUE, after: bucket }] }, stone], undone: [] };
+    expect((await kv.write(historyOps(ID, wholeWrite(stored)))).status).toBe('complete');
+    const entry = { sy: Uint8Array.of((y + 64) >> 4), idx: Uint16Array.of((((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)), value: Uint32Array.of(bucket) };
+    expect((await kv.write([{ op: 'put', store: 'diffs', key: [ID, colKey(0, 0)], value: encodeColumnDiff(entry, [0, 0]) }])).status).toBe('complete');
+    const r = await openSavedWorld({ locks: free.locks, open: () => Promise.resolve(kv), db: 'wi10', id: ID, bounds: STATE_BOUNDS, random });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const o = r.opened;
+    expect(o.load.fluidSim).toBe(false);
+    expect(o.history.done).toEqual([{ edits: [{ x, y, z, before: NO_VALUE, after: bucket | FLUID_FINITE }] }, stone]);
+    // Each step keeps its id; none counts as stored (the plan), so the first flush writes every step whole.
+    expect(o.history.done.map((s) => o.historyIds.of.get(s))).toEqual([0, 1]);
+    expect([...o.historyIds.stored]).toEqual([]);
+    expect(createStepIds(o.historyIds).write(ID, o.history.done, o.history.undone, false).steps.map((s) => s.id)).toEqual([0, 1]);
+    // The sim's load of the same save migrates the entry to the same value.
+    const handler = createSimHandler({ openKV: async () => kv });
+    const got: unknown[] = [];
+    handler.handle({ type: 'load', id: 1, ...o.load }, (m) => got.push(m.msg));
+    await vi.waitFor(() => expect(got).toHaveLength(1));
+    handler.handle({ type: 'diff', id: 2, cx: 0, cz: 0 }, (m) => got.push(m.msg));
+    const migrated = (got[1] as { value: Uint32Array }).value[0];
+    expect(migrated).toBe(bucket | FLUID_FINITE);
+    // Undo of the stone, then of the bucket: the bucket's revert expects the migrated entry, which the world holds.
+    const world = new Map([[`${x},${y},${z}`, migrated!], ['4,70,5', STONE << 8]]);
+    const posted: Edit[][] = [];
+    const post = (edits: readonly Edit[]): Promise<EditOutcome> => {
+      posted.push([...edits]);
+      const ok = edits.every((e) => world.get(`${e.x},${e.y},${e.z}`) === e.expect);
+      return Promise.resolve(ok ? { ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY) } : { ok: false, why: 'changed' });
+    };
+    const history = createBlockHistory({ post, read: () => AIR << 8, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} } });
+    history.restore(o.history.done, o.history.undone);
+    history.undo();
+    await history.drained();
+    history.undo();
+    await history.drained();
+    expect(posted.at(-1)).toEqual([{ x, y, z, op: 'revert', value: 0, expect: bucket | FLUID_FINITE }]);
+    expect([history.size, history.redoSize], 'both undone: none refused').toEqual([0, 2]);
+    o.lock.release();
+  });
+
+  test('a new world\'s record carries `fluidSim: 1` (SP7c §8.2, D38)', async () => {
+    const session = openMapSession(DEFAULT_MAP_STATE, random);
+    const w = newWorldRecord('n1', 'New', session.state, 1);
+    expect(w.fluidSim).toBe(1);
+    expect(parseWorldRecord(w)).toEqual({ ok: true, world: w });
+    // Opened, it is never migrated: its `load` carries `fluidSim` true and the kept record is the record.
+    const kv = createMemoryKV();
+    expect((await createSaves(kv).create(w, newState('n1', STATE_BOUNDS))).status).toBe('complete');
+    const r = await openSavedWorld({ locks: free.locks, open: () => Promise.resolve(kv), db: 'wi10', id: 'n1', bounds: STATE_BOUNDS, random });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect([r.opened.load.fluidSim, r.opened.kept]).toEqual([true, w]);
+    r.opened.lock.release();
+    // The enter bench's world is a `newWorldRecord` too (the menu's Create: `worldsMenu.test.ts`).
+    expect(readFileSync(new URL('../../src/ui/world/bench.ts', import.meta.url), 'utf8')).toContain('newWorldRecord(crypto.randomUUID(), \'Enter bench\', session, Date.now())');
   });
 
   test('an enter bench\'s load (`?enterBench=1`) is refused in place, on the failure panel, so the bench records the error; the page hands every refusal to `refuseOpen` and leaves with `location.replace`', () => {
@@ -3259,23 +3340,32 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
   const todayHash = hex64(paramsHash(loaded));
   const STALE = 'ffffffffffffffff';
   const ID = 'w1';
+  /** A world SP7c saved (`fluidSim: 1`), so the older-generator cases see no old-save migration (SP7c D38). */
   const record = (over: Partial<WorldRecord> = {}): WorldRecord => ({
     id: ID, name: 'My world', seedText: 'hello', seed: [1, 2], profile: 'default', params: fixture().params,
     schemaVersion: fixture().schemaVersion, paramsHash: '0123456789abcdef', generatorVersion: 4, genKey: STALE,
-    stateTable: todayStateTable(), created: 1_000, backupOf: null, ...over,
+    stateTable: todayStateTable(), created: 1_000, backupOf: null, fluidSim: 1, ...over,
   });
+  /** The same world saved before SP7c: no `fluidSim`. */
+  const oldRecord = (over: Partial<WorldRecord> = {}): WorldRecord => {
+    const r = record(over);
+    delete r.fluidSim;
+    return r;
+  };
   const locks: LockManagerLike = { request: (_name, _o, cb) => Promise.resolve().then(() => cb({})) };
   const SRC = (): string => readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
 
   /**
    * The saved world's page from the open to the reveal, as `run()` composes it: `openSavedWorld` over a MemoryKV holding
    * `world`, the sim (the real handler, in process) loaded, `openOlderGenerator` with today's genKey as the first
-   * configure's `ReadyMsg` carries it, the autosave (its timer's tick driven by the test), and `revealOlderGenerator`.
-   * `types` lists every message the sim receives.
+   * configure's `ReadyMsg` carries it, the autosave (its timer's tick driven by the test), and `revealOlderGenerator`;
+   * an old save's (no `fluidSim`) `record` after the load and its change at the reveal (SP7c D38). `cols` are stored
+   * as the world's `diffs` first. `types` lists every message the sim receives.
    */
-  async function openPage(world: WorldRecord) {
+  async function openPage(world: WorldRecord, cols: ReadonlyArray<readonly [key: number, bytes: Uint8Array]> = []) {
     const kv = createMemoryKV();
     expect((await createSaves(kv).create(world, newState(ID, STATE_BOUNDS))).status).toBe('complete');
+    if (cols.length > 0) expect((await kv.write(cols.map(([key, bytes]) => ({ op: 'put' as const, store: 'diffs' as const, key: [ID, key], value: bytes })))).status).toBe('complete');
     const r = await openSavedWorld({ locks, open: () => Promise.resolve(kv), db: 'wi10', id: ID, bounds: STATE_BOUNDS, random: () => [7, 7] });
     if (!r.ok) throw new Error('not opened');
     const opened = r.opened;
@@ -3291,6 +3381,7 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
     }, () => 0), { onFailure: (e) => { failures.push(e); } });
     expect((await sim.load(opened.load)).type).toBe('loaded');
     const generator = openOlderGenerator({ kept: opened.kept, readyGenKey: today, sim });
+    if (!opened.load.fluidSim && !generator.older) sim.record(generator.kept);
     const results: FlushedMsg[] = [];
     const autosave = createPageAutosave({
       worldId: ID,
@@ -3316,6 +3407,7 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
     });
     const shown: Array<[string, unknown]> = [];
     revealOlderGenerator(generator, { notices: { show: (text, o) => { shown.push([text, o]); } }, autosave });
+    if (!opened.load.fluidSim) autosave.markChanged();
     return {
       kv, opened, generator, autosave, results, shown, types, failures,
       close() {
@@ -3382,6 +3474,32 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
     const src = SRC();
     expect(src).toMatch(/const firstReady = await workers\.configure\(session\.state\.seedText, session\.state\.params\);\n\s+await simAttached;\n\s+if \(state !== 'loading'\) return;\n(\s+\/\/.*\n)+\s+const generator = saved === null \? null : openOlderGenerator\(\{ kept: saved\.kept, readyGenKey: firstReady\.genKey, sim: simClient! \}\);/);
     expect(src).toMatch(/teardown\.push\(worldLock!\.onRelease\(\(\) => a\.dispose\(\)\)\);\n(\s+\/\/.*\n)*\s+revealOlderGenerator\(generator!, \{ notices, autosave: a \}\);/);
+    // An old save (SP7c D38): its record right after the generator check, its change right after the notice's.
+    expect(src).toMatch(/openOlderGenerator\(\{ kept: saved\.kept, readyGenKey: firstReady\.genKey, sim: simClient! \}\);\n(\s+\/\/.*\n)+\s+if \(saved !== null && !saved\.load\.fluidSim && !generator!\.older\) simClient!\.record\(generator!\.kept\);/);
+    expect(src).toMatch(/revealOlderGenerator\(generator!, \{ notices, autosave: a \}\);\n(\s+\/\/.*\n)+\s+if \(!opened\.load\.fluidSim\) a\.markChanged\(\);/);
+  });
+
+  test('an old save (no `fluidSim`): one `record` with `fluidSim: 1` after the load, written by the first tick\'s flush with the migrated entries in one transaction (SP7c §8.2, D38)', async () => {
+    const bucket = (AIR << 8) | WATER_SOURCE;
+    const entry = { sy: Uint8Array.of(8), idx: Uint16Array.of(77), value: Uint32Array.of(bucket) };
+    const world = oldRecord({ genKey: today, generatorVersion: GENERATOR_VERSION });
+    const p = await openPage(world, [[colKey(0, 0), encodeColumnDiff(entry, [0, 0])]]);
+    expect([p.opened.load.fluidSim, p.generator.older]).toEqual([false, false]);
+    await vi.waitFor(() => expect(p.types.filter((t) => t === 'record')).toEqual(['record']));
+    // Sent, not yet written: the stored record is the old one until a flush commits it.
+    expect(p.kv.dump('worlds')).toEqual([[ID, world]]);
+    const write = vi.spyOn(p.kv, 'write');
+    await p.autosave.tick();
+    await vi.waitFor(() => expect(p.results.map((r) => r.ok)).toEqual([true]));
+    expect(write).toHaveBeenCalledTimes(1);
+    const stores = write.mock.calls[0]![0].map((op) => `${op.op} ${op.store}`);
+    expect(stores).toContain('put worlds');
+    expect(stores).toContain('put diffs');
+    expect(p.kv.dump('worlds')).toEqual([[ID, { ...world, fluidSim: 1 }]]);
+    const [[, bytes]] = p.kv.dump('diffs') as Array<[unknown, Uint8Array]>;
+    expect([...decodeColumnDiff(bytes!, todayStateTable().length).diff.value]).toEqual([bucket | FLUID_FINITE]);
+    expect(p.shown, 'no older-generator notice').toEqual([]);
+    p.close();
   });
 });
 

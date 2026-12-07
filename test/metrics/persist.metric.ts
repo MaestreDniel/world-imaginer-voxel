@@ -938,7 +938,7 @@ async function measureE4(): Promise<{ values: Record<string, number>; problems: 
   const { world } = await createWorld(kv, 'e4');
   const stateCount = world.stateTable.length;
   let id = 1;
-  const loadOf = (flushSeq: number) => ({ type: 'load', id: id++, db: 'wi10', worldId: 'e4', flushSeq, genKey: world.genKey, updated: 0, stateTable: world.stateTable, rewrite: null });
+  const loadOf = (flushSeq: number) => ({ type: 'load', id: id++, db: 'wi10', worldId: 'e4', flushSeq, genKey: world.genKey, updated: 0, stateTable: world.stateTable, rewrite: null, fluidSim: true });
   const h = createSimHandler({ openKV: async () => kv });
   expect((await call(h, { type: 'attach', handles: store.handles(), thread: 15 })).type).toBe('attached');
   expect((await call(h, loadOf(0))).type).toBe('loaded');

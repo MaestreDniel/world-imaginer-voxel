@@ -108,6 +108,10 @@
  * - **At load** (§8.1, D27): each column's ticks kept under the world's genKey go to the engine's `loadTicks`, parked
  *   with their offsets until the column may tick (in the disc, its data Published), then the loop is woken; a load
  *   before the attach (no engine yet) hands them to the engine the attach builds.
+ * - **Old saves** (§8.2, D38): a `load` with `fluidSim` false (a world record without it, saved before SP7c) gives
+ *   every decoded water entry without bit 7 bit 7 (lava untouched) before the rewrite and `setColumn`, and marks
+ *   those columns dirty, so the next flush writes them with the page's `record` carrying `fluidSim: 1`; with `fluidSim`
+ *   true the entries load as they are, so a permanent entry the sim wrote stays permanent across reloads.
  */
 import { REVEAL_TICKS_WATER, SIM_POST_MS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../core/coords';
@@ -121,7 +125,7 @@ import { validateParamTrees } from '../gen/trees';
 import { decodeColumnDiff, encodeColumnDiff, encodeColumnSections, type DecodedColumn, type FluidTick } from '../persist/diffCodec';
 import { worldRange, type KV, type WriteOp, type WriteResult } from '../persist/kv';
 import { createMemoryKV, type MemoryKV } from '../persist/memory';
-import { copyOps, flushOps, historyOps, remapDiff, remapOf, tableRelation, type HistoryWrite, type StateRecord, type WorldRecord } from '../persist/saves';
+import { copyOps, flushOps, historyOps, migrateFluidValue, remapDiff, remapOf, tableRelation, type HistoryWrite, type StateRecord, type WorldRecord } from '../persist/saves';
 import { createDiffStore, type DiffStore } from '../sim/diffStore';
 import { createDrainMaps } from '../sim/drainMap';
 import { applyEdits, createEditScratch, generatedAt, readDiff, readVolume, type EditHooks, type EditScratch } from '../sim/edits';
@@ -302,6 +306,18 @@ interface LoadedColumn {
   readonly ticks: readonly FluidTick[];
 }
 
+/** `d`'s values through `migrateFluidValue`, in place (a freshly decoded column); whether any changed (SP7c D38). */
+function migrateColumn(d: ColumnDiff): boolean {
+  let changed = false;
+  for (let k = 0; k < d.value.length; k++) {
+    const v = migrateFluidValue(d.value[k]!);
+    if (v === d.value[k]) continue;
+    d.value[k] = v;
+    changed = true;
+  }
+  return changed;
+}
+
 /**
  * Runs a `load` (see the module comment): resolves its `loaded` reply once the read and the rewrite's write settled,
  * the DiffStore holds the world's entries and `loadTicks` received each column's kept ticks; rejects (an INTERNAL
@@ -319,6 +335,8 @@ async function runLoad(
   const to = relation === 'other' ? remapOf(m.stateTable).to : null;
   const cols: LoadedColumn[] = [];
   const skipped: number[] = [];
+  /** The columns whose entries the old save's migration changed, written by the next flush. */
+  const migrated: number[] = [];
   let unknownStates = 0;
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i]![1];
@@ -339,6 +357,8 @@ async function runLoad(
       diff = r.diff;
       unknownStates += r.unknown;
     }
+    // A save from before SP7c (D38): its water entries without bit 7 gain it, before a rewrite re-encodes the column.
+    if (!m.fluidSim && migrateColumn(diff)) migrated.push(key);
     cols.push({ key, diff, genKey: decoded.genKey, ticks });
   }
   let decodeMs = now() - t0;
@@ -360,6 +380,7 @@ async function runLoad(
     if (c.diff.sy.length > 0) diffs.setColumn(colKeyCx(c.key), colKeyCz(c.key), c.diff);
     entries += c.diff.value.length;
   }
+  diffs.markDirty(migrated);
   for (const c of cols) if (c.ticks.length > 0) loadTicks(colKeyCx(c.key), colKeyCz(c.key), c.ticks);
   decodeMs += now() - t1;
   const entryCols = Float64Array.from(diffs.columns());

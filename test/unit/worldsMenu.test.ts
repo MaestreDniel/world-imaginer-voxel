@@ -303,8 +303,9 @@ describe('mountWorldsMenu: the start screen and New world (SP5b spec §1.1, §1.
     expect(write.mock.calls.map(([batch]) => batch.map((op) => `${op.op} ${op.store}`))).toEqual([['put worlds', 'put state']]);
     expect(navigate).toHaveBeenLastCalledWith('/?world=w1');
     const [w] = worlds(kv);
-    // The record as the world page opens it: the preset's resolved parameters, today's generator, genKey and table.
-    expect(w).toMatchObject({ id: 'w1', name: 'My world', seedText: '1234', seed: seedFromInput('1234'), profile: 'amplified', generatorVersion: GENERATOR_VERSION, created: 1_700_000_000_000, backupOf: null });
+    // The record as the world page opens it: the preset's resolved parameters, today's generator, genKey and table;
+    // `fluidSim: 1`, so a new world skips the old-save migration (SP7c §8.2, D38).
+    expect(w).toMatchObject({ id: 'w1', name: 'My world', seedText: '1234', seed: seedFromInput('1234'), profile: 'amplified', generatorVersion: GENERATOR_VERSION, created: 1_700_000_000_000, backupOf: null, fluidSim: 1 });
     expect(w!.stateTable).toEqual(todayStateTable());
     expect(w!.paramsHash).toMatch(/^[0-9a-f]{16}$/);
     const p = loadParams(w!);
