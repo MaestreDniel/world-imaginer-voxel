@@ -53,10 +53,11 @@ const DIR = 'test/unit';
  * livenessSp7aLava 68-98 s there beside surfaceFuzz's 181-280 s, summed 604-957 s) while `liveness` ran 3:52-4:29
  * (vitest 217-257 s), so livenessSp7aLava moves to `liveness` too: all four files there.
  *
- * SP7c (its spec §12.5; the plan's shard rule): every new unit test file joins `heavy-b`, never `heavy-a`, `rest` or
+ * SP7c (its spec §12.5; the plan's shard rule): every new unit test file joined `heavy-b`, never `heavy-a`, `rest` or
  * `liveness`: Task 2's `u2Parts` first (the CI lane), then Task 5's `fluidFinite`, Task 7's `permanence`, Task 10's
  * `simReader`, Task 11's `permanentFlow`, Task 13's `fluidStep`, Task 16's `drainMap`, Task 19's `fluidSim`, Task 22's
- * `simWriter`, Task 26's `simRing`.
+ * `simWriter`, Task 26's `simRing`. From Task 35c (below) every new unit test file joins `heavy-a`, the shard with the
+ * most projected room, never `heavy-b`, `rest` or `liveness`.
  *
  * SP7c Task 4c (its spec §1; rulings R14, R18): placed by the mean per-file times of four runs (47483001286 #1-#2,
  * 47487553128, 47642488990). Each job is about its longest file or its sum over about 2.6-2.8 (rest 774 s / 298 s;
@@ -66,6 +67,20 @@ const DIR = 'test/unit';
  * read 5:27 and 5:59, heavy-a 3:11 and 3:10, but `liveness` became the pole (5:02, 5:43; summed 957 s with relight's
  * 59 s on a slow runner, livenessCaveBiomes 202 s), so `relight` moves on to `heavy-b`, floor-bound by cavesMetric
  * (3:48 and 4:36 there; summed 612 s on #2, about 671 s with relight, about 231 s over 2.9 beside its 208 s floor).
+ *
+ * SP7c Task 35c (its spec §1; rulings R25): run 47779837453 (707faa8) read `unit (heavy-b)` 6:21, past the 5:20 line,
+ * cavesMetric 333 s of its 1,053 s summed (293 s of 930 s in run 47695557126). cavesMetric measured locally per describe
+ * (101.6 s): the worker-threads describe about 78 s (its beforeAll: the two regions generated 3 s cold and measured in
+ * process 34 s, the settle 9 s, the regions in 1 worker 21 s and in 4 workers 11 s), the caves-biomes job's describe
+ * 22 s (its biome-region scan), the other 73 tests about 3 s. The caves-biomes describe moved verbatim to
+ * `cavesBiomes` (7 tests; cavesMetric keeps 79 and the name `FILE_COST` knows, so the sequencer still starts its larger
+ * half first; a new file starts after every known one). Placed by each file's mean over runs 47695557126 and
+ * 47779837453 (cavesMetric's mean 313 s split 0.78 / 0.22 by the local times), each shard simulated as three vitest
+ * workers in the sequencer's order plus its job's measured setup (heavy-a 33 s, heavy-b 13, liveness 16, rest 47):
+ * `relight`, `fluidSim` and `cavesBiomes` join `liveness`, and `livenessSp7aWater` leaves it for `rest`. Projected
+ * heavy-a 4:27 (summed 677 s), heavy-b 4:45 (791 s, cavesMetric 244 s its longest), liveness 4:40 (739 s) and rest
+ * 4:44 (708 s), against 6:21 for heavy-b before; on each file's slower run 5:26, 5:02, 5:41 and 5:06 (surfaceFuzz's
+ * 278 s alone keeps heavy-a past 4:45 there).
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -74,9 +89,9 @@ export const SHARDS = {
     'revealSprings', 'revealArrival', 'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth'),
   'heavy-b': named('cavesMetric', 'sliceJob', 'workerPool', 'treeMutator', 'terrainHeap', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader',
-    'permanentFlow', 'fluidStep', 'drainMap', 'fluidSim', 'simWriter', 'relight', 'simRing'),
-  liveness: named('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aWater',
-    'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands'),
+    'permanentFlow', 'fluidStep', 'drainMap', 'simWriter', 'simRing'),
+  liveness: named('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a',
+    'livenessSp7aIsland', 'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight', 'fluidSim', 'cavesBiomes'),
   rest: null,
 };
 
