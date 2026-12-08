@@ -111,7 +111,7 @@ Underneath, a tick engine runs in the sim worker at 20 TPS on the generator's ow
 10. The simulation distance (S7b:202): a user setting from 2 up to the render distance, default 6; in SP7c it also bounds the sim.
 11. What the user cares about (S7b:206): no stutter, especially while flying, on the Iris Xe and the RTX; a gate is never loosened without the user; the user checks in-world in Firefox while Chrome is run by the agent; CI wall time is watched; waterfalls visible but not everywhere; abrupt waterfall cuts minimised.
 12. The process (S7b:207): spec with reviews, Points, approval, plan, subagent-driven execution, merge after the go-ahead, production check, the user's check, "docs: SPx complete".
-13. The CI ruling R46 (S7b:1754): SP7b's exit read cold 6:36 and 6:00, accepted as met at the line. SP7c brings CI back under 6 min 0 s with 21 test jobs (`unit` 5), the user's choice of 2026-12-08 (rulings R27), and no sample reduction; its first candidate is U2 split by leaf range, otherwise a structural cut.
+13. The CI ruling R46 (S7b:1754): SP7b's exit read cold 6:36 and 6:00, accepted as met at the line. SP7c brings CI back under 6 min 0 s with 20 jobs and no sample reduction (Task 35d's 21st job queued behind GitHub's Free-plan limit of 20 jobs at once; back to 20, the user's choice of 2026-12-08, rulings R30); its first candidate is U2 split by leaf range, otherwise a structural cut.
 
 **From this spec's Points** (the decisions, 2026-12-05):
 14. **"1a, 2b, 3a"**:
@@ -258,13 +258,13 @@ src/metrics/liveness.ts test/metrics/params.metric.ts .github/scripts/*   U2 by 
 
 ## 1. The CI reduction (the first work item; D31)
 
-**Where CI stands** (S7b:1707-1754). There were 20 test jobs at SP7b's exit: `check` 1, `unit` 4, `metrics-fast` 4, `metrics-quick` 11 (`.github/workflows/ci.yml:46-189`); from Task 35d there are 21 test jobs (`unit` 5), the user's choice of 2026-12-08 (rulings R27). SP7b's exit read cold 6:36, bound by `metrics-quick (region-params)` at 5:32 (`params.metric.ts` 288 s beside `region.metric.ts` 250 s), and 6:00, bound by `terrain-large-waterfalls-slice-0` at 5:15. A 6:00 wall needs every quick job ≤ about 5:20 (vitest ≤ about 295 s), because `metrics-merge` follows them, and every other job ≤ about 5:38 (S7b:361). The worst readings across the exit's five attempts: `unit (heavy-a)` 5:46, `unit (liveness)` 5:34, `region-params` 5:32, `check` 5:26, `unit (rest)` 5:25.
+**Where CI stands** (S7b:1707-1754). There are 20 test jobs: `check` 1, `unit` 4, `metrics-fast` 4, `metrics-quick` 11 (`.github/workflows/ci.yml:46-189`); Task 35d's fifth unit shard (21 jobs, rulings R27) is folded back by Task 35e, the user's choice of 2026-12-08 (rulings R30). SP7b's exit read cold 6:36, bound by `metrics-quick (region-params)` at 5:32 (`params.metric.ts` 288 s beside `region.metric.ts` 250 s), and 6:00, bound by `terrain-large-waterfalls-slice-0` at 5:15. A 6:00 wall needs every quick job ≤ about 5:20 (vitest ≤ about 295 s), because `metrics-merge` follows them, and every other job ≤ about 5:38 (S7b:361). The worst readings across the exit's five attempts: `unit (heavy-a)` 5:46, `unit (liveness)` 5:34, `region-params` 5:32, `check` 5:26, `unit (rest)` 5:25.
 
-**The target** (R46): CI under 6 min 0 s on two cold runs, with 21 test jobs (`unit` 5), the user's choice of 2026-12-08 (rulings R27; Tasks 2-4 measured it with 20), no sample reduction and no gate loosened. It is recorded before any sim metric lands (Task 2-4), and again at the exit with the sim metrics in place (§14).
+**The target** (R46): CI under 6 min 0 s on two cold runs, with 20 jobs (GitHub's Free plan runs 20 at once: Task 35d's 21st queued, so back to 20, the user's choice of 2026-12-08, rulings R30), no sample reduction and no gate loosened. It is recorded before any sim metric lands (Task 2-4), and again at the exit with the sim metrics in place (§14).
 
 **Lever 1: U2 by leaf range. This is new work.** `u2(seedText = '42')` takes no range today. It runs one shared setup, then decides each of `u2Leaves()`' 213 leaves on one thread (`src/metrics/liveness.ts:2244-2268`; the critic's correction).
 - `u2()` gains a part `k/n`. The leaves are split into ranges balanced by measured cost, not by count: the about 38 witness-search leaves and the island leaves dominate. The islands base is built only in the part that holds island leaves.
-- `params.metric.ts` keeps exactly one `metricTest('U2', ['value'])` and runs in two **existing** quick shards whose env partitions it, `METRICS_U2_PART` 0/2 and 1/2 (`.github/scripts/shardLib.mjs:5-6`, :44-56): `region-params` and the quick shard with the most measured room. No job is added, so this lever keeps the job count (R46): 20 then, 21 test jobs (`unit` 5), the user's choice of 2026-12-08 (rulings R27) from Task 35d. Not `METRICS_SLICE`, whose merge rules do not apply (`shardLib.mjs:89-140`).
+- `params.metric.ts` keeps exactly one `metricTest('U2', ['value'])` and runs in two **existing** quick shards whose env partitions it, `METRICS_U2_PART` 0/2 and 1/2 (`.github/scripts/shardLib.mjs:5-6`, :44-56): `region-params` and the quick shard with the most measured room. No job is added, so CI keeps 20 jobs (R46; rulings R30). Not `METRICS_SLICE`, whose merge rules do not apply (`shardLib.mjs:89-140`).
 - The file's other test, U4 (`params.metric.ts:17`), runs only in part 0, so both parts never write it twice; each part writes its own leaves file (`U2.leaves.0.json`, `U2.leaves.1.json`). A run with no env (local, full tier) runs every leaf in one part, as today.
 - No merge job is needed. The gate is min 1 (every leaf live, `test/thresholds.ts:66-69`), so each part's verdict implies the whole's.
 - A unit test asserts the parts cover `u2Leaves()` exactly once, as `test/unit/shards.test.ts` does for files. So the sample is not reduced.
@@ -707,7 +707,7 @@ At the end, in Firefox:
 
 ## 14. CI impact
 
-**Today:** SP7b's exit read cold 6:36 and 6:00 (R46). 20 jobs then; 21 test jobs (`unit` 5), the user's choice of 2026-12-08 (rulings R27) from Task 35d.
+**Today:** SP7b's exit read cold 6:36 and 6:00 (R46). 20 jobs (Task 35d's 21st folded back by Task 35e, rulings R30).
 
 | addition | where | wall effect (estimate) |
 |---|---|---|
@@ -721,7 +721,7 @@ At the end, in Firefox:
 | `sim.tick`, `sim.classify`, `persist.flush.flood`, L15 | the local bench and Chrome | 0 |
 | liveness | none: no new schema leaf (the sim's constants are not params; the Minecraft option is SP7e's) | 0 |
 
-**Budget:** ≤ 6 min 0 s on the last two cold runs before the exit commit (docs-only, so its CI skips the metrics jobs), 21 test jobs (`unit` 5), the user's choice of 2026-12-08 (rulings R27), no sample reduction, no gate loosened. **If missed:** §1's levers in order, then the placement of SP7c's own files by measured cost, then the user.
+**Budget:** ≤ 6 min 0 s on the last two cold runs before the exit commit (docs-only, so its CI skips the metrics jobs), 20 jobs (the user's choice of 2026-12-08, rulings R30), no sample reduction, no gate loosened. **If missed:** §1's levers in order, then the placement of SP7c's own files by measured cost, then the user.
 
 **At the line already:** `unit (heavy-a)` 5:46 and `check` 5:26 at SP7b's exit (§1). SP7c adds nothing to heavy-a and a few seconds to check; both are read in the reduction's cold runs.
 
@@ -879,7 +879,7 @@ Each is cut whole, by the controller.
 
 | criterion | checked by |
 |---|---|
-| CI under 6 min 0 s on two cold runs before any sim metric (§1), and on the last two cold runs before the exit commit; 21 test jobs (`unit` 5), the user's choice of 2026-12-08 (rulings R27); no sample reduction; no gate loosened; each run's job table recorded | GitHub Actions; Exit evidence |
+| CI under 6 min 0 s on two cold runs before any sim metric (§1), and on the last two cold runs before the exit commit; 20 jobs (the user's choice of 2026-12-08, rulings R30); no sample reduction; no gate loosened; each run's job table recorded | GitHub Actions; Exit evidence |
 | F1: `convergeTicks` ≤ 40 (the lone source and the spring, approval I), `tickLogDiffs` 0, `volumeDrift` 0, `returnMismatch` 0, `restTicks` finite | `npm run test:metrics:full`, CI |
 | F2 on the worst flood (Point 3 (a)): `updatesOverCap` 0, `diffBytesPerVoxel` ≤ 5 (D35), `remeshHz` ≤ 10, `tickP95Ms` ≤ 4 | metrics; `assets/sp7c/` |
 | F3: `idleTicks`, `idleDiffEntries`, `idleUnsettledChanged`, `ticksOutsideFront` (approval II) 0 | metrics |
@@ -1101,7 +1101,7 @@ Each job's permanence pass is within §14's +10-30 s. The permanent-only settle 
 
 **heavy-b's projection (Task 35, §14; rulings R19-R21).** heavy-b's 21 files in one local run on Task 35's tree (`npx vitest run --project unit <files> --maxWorkers=4` under the heavy lock, 2026-12-07, the CPU not capped: 20 threads P 2.5 / E 2.2 GHz at 59 °C, AC online): 124.3 s wall (vitest 123.9 s, 601 tests), × 1.69 → about 3:30 projected, under the 5:20 line, so no file is re-placed before MP3. The last CI reading is from before Task 29b (run 47695557126 on e0c3608: heavy-b 5:36, vitest 317.9 s, cavesMetric.test.ts 292.9 s its floor); the first CI run after Task 29b confirms the projection.
 
-**Task 35c-35d (on `sp7c/water-sim`, 2026-12-08).** Run 47779837453 on 707faa8 read wall 6:37, with `unit (heavy-b)` at 6:21 (cavesMetric.test.ts 333 s of its 1,053 s summed). Locally, cavesMetric.test.ts spends about 78 s of its 101.6 s in its worker-threads describe and 22 s in its caves-biomes describe (the biome-region scan); the other 73 tests take about 3 s. Task 35c moved the caves-biomes describe verbatim to `cavesBiomes.test.ts` (86 tests unchanged, 79 + 7) and re-placed the unit files twice by the measured per-file means, simulated per shard (67db66f, 21e7a25):
+**Task 35c-35e (on `sp7c/water-sim`, 2026-12-08).** Run 47779837453 on 707faa8 read wall 6:37, with `unit (heavy-b)` at 6:21 (cavesMetric.test.ts 333 s of its 1,053 s summed). Locally, cavesMetric.test.ts spends about 78 s of its 101.6 s in its worker-threads describe and 22 s in its caves-biomes describe (the biome-region scan); the other 73 tests take about 3 s. Task 35c moved the caves-biomes describe verbatim to `cavesBiomes.test.ts` (86 tests unchanged, 79 + 7) and re-placed the unit files twice by the measured per-file means, simulated per shard (67db66f, 21e7a25):
 
 | job | 67db66f #1 | #2 | 21e7a25 #1 | #2 |
 |---|---|---|---|---|
@@ -1128,6 +1128,28 @@ Task 35d's two cold runs (run 47910475216 #1 and #2 on 5b5c6d0; the branch's fir
 | **wall** | **7:30** | **6:35** |
 
 Every unit job read ≤ 5:20 on both runs (summed heavy-a 786 and 657 s, heavy-b 403 and 619 s, heavy-c 678 and 365 s, liveness 751 and 761 s, rest 367 and 544 s). Both walls are over 6:00 for another reason. GitHub's Free plan runs 20 jobs at once, so of the 21 test jobs one waits until the first job ends, about 2:35-2:45 in. In #1 the waiting job was a quick metrics job, and `metrics-merge` waited for it; in #2 it was a fast one. Without the wait, #1's last test job ended at 5:38 and #2's at 5:42 (`check`).
+
+Task 35e (the user's choice of 2026-12-08, rulings R30): back to 20 jobs (four unit shards; Task 35d's fifth folded back, surfaceFuzz.test.ts's split kept), and the heaviest unit files made cheaper with no sample reduction, every case and assertion kept, no timeout raised and no gate changed. The cuts remove repeated work only:
+- The liveness files other than `liveness.test.ts` read the two cave class columns as pinned (`pinnedCaves()`, `CAVE_PINS`), which `liveness.test.ts`' "each slot's column" searches (`caveColumn`, about 15 s locally) and now asserts equal to the pins; before, each file searched them again (twice in `livenessBands.test.ts` and `livenessSp6b.test.ts`).
+- `src/metrics/liveness.ts` keeps one base hasher per base context (the cave columns' searches, the verdicts and the witness searches of one base share its stage output hashes), and runs a biome, springs, island springs or lava springs witness search once per (base, columns, leaf): a leaf's verdict (`leafLiveness`) and its own witness asked over the same columns read one search (the abyss's cMin 29 s locally, the springs' 2-5 s). Pure memos: the verdicts, the witnesses and their figures are unchanged (G).
+- `cavesMetric.test.ts`' 1-worker and 4-worker runs start before its in-process side and measure beside it (the region cache is written atomically).
+- `workerPool.test.ts` computes each line's single-worker slice once (4 pool sizes × 3 lines read 3 slices); `goldens.sp6b.test.ts` generates its window once for the mask and the hash and computes each golden once.
+
+| file | local before | local after | ratio | slowest CI reading → projected |
+|---|---|---|---|---|
+| `cavesMetric` | 101.5 s (alone: 79.5 warm, 82.7 cold) | 87.6 s with the two runs side by side (alone, beside the in-process side: 69.5 warm, 53.6 cold) | 0.76 (the alone mean) | 260 → 198 s |
+| `livenessCaveBiomes` | 97.0 | 42.8 | 0.44 | 205 → 91 |
+| `livenessSp7aWater` | 71.4 | 48.2 | 0.67 | 148 → 100 |
+| `livenessBands` | 53.8 | 15.3 | 0.28 | 115 → 33 |
+| `liveness` | 47.9 | 38.8 | 0.81 | 97 → 78 |
+| `livenessSp7aLava` | 38.7 | 19.9 | 0.51 | 91 → 47 |
+| `livenessSp6b` | 42.2 | 2.6 | 0.06 | 83 → 5 |
+| `livenessSp7aIsland` | 39.8 | 22.1 | 0.56 | 80 → 44 |
+| `workerPool` | 34.8 | 25.2 | 0.72 | 77 → 56 |
+| `livenessSp7a` | 32.4 | 10.9 | 0.34 | 67 → 23 |
+| `goldens.sp6b` | 13.6 | 13.1 | 0.96 | 34 → 33 |
+
+(Local: the eleven files in one run under the heavy lock, `--maxWorkers=4`, warm region cache, the tree before and after; 573 → 327 s.) Over the eight runs' slowest readings (47695557126, 47779837453, 47882375392 #1-#2, 47890072359 #1-#2, 47910475216 #1-#2; 35c's and 35d's splits applied to the earlier ones), the changed files scaled by their ratios, the unit files sum 3,301 s against 3,851 s (−14 %; medians 2,513 against 2,962 s, −15 %), short of the brief's −20 %: the other heavy files (surfaceFuzz's and surfaceFuzzCaves' fuzzes, sliceJob's 5,120 refreshed columns, relight's references, treeMutator's fuzz, terrainHeap's 1,000 columns) hold no repeated work. Placed as `unitShards.mjs` describes (each shard simulated as three vitest workers in the sequencer's order, setup 40 s, `rest` 65 s): `surfaceFuzz` to `heavy-b`, `sliceJob` and `terrainHeap` to `liveness`, `cavesBiomes` to `heavy-a`, `simHandler` from `rest` to `liveness`, `livenessBands` to `rest`. Projected on the slowest readings heavy-a 5:29, heavy-b 5:27, liveness 5:32, rest 5:37 (no four-shard placement under about 5:21 on them); on the medians 4:11, 4:28, 4:24, 4:22.
 
 ### Measurements (Tasks 36-46)
 

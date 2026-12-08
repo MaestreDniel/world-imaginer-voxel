@@ -15,7 +15,7 @@
  * merge run) is `terrain`, `caves-clipboard` and `surface`, plus `rest` (SP7b spec §2 item 2, D26: Task 58's
  * `terrain-caves` split in two, `surface` and `persist` folded into `surface-persist`; SP7b Task 38's lever, rulings R42:
  * `surface` alone, `persist` into `rest` and `clipboard` beside `caves`). With `check`, 20 parallel test jobs (SP6b spec
- * §13), 21 from SP7c Task 35d's fifth unit shard `heavy-c` (rulings R27). SP7a Task 55's
+ * §13; SP7c Task 35d's fifth unit shard `heavy-c`, 21 jobs, rulings R27, is folded back by Task 35e, rulings R30). SP7a Task 55's
  * lever (0) (spec §14; rulings R27 item 2) moves `waterfalls.metric.ts` off `render`: its sample in two halves riding the
  * large profile's terrain slices (`terrain-large-waterfalls-slice-k`), summed by the merge. Lever (5) (rulings R28) moves
  * `clipboard.metric.ts` from the metrics-fast `rest` into `persist`. SP7b spec §2 item 1 (D26) moves U2
@@ -36,38 +36,36 @@ const unitFiles = (...names: string[]): string[] => names.map((n) => `test/unit/
 // SP7a Task 55a: terrainScatter, water, springs, aquifer and simEdits (the slowest of rest) join heavy-a; SP7b's new unit
 // files join it too (its spec §14), Task 7's fileCost first, Task 9's revealSprings, Task 11's revealArrival, Task 12's
 // revealTable, Task 13's refsReveal, Task 14's meshReveal, Task 16's revealManager, Task 26's riverMouth.
-// SP7c Task 35c's second round: floatingRules leaves for liveness, densityFast joins from rest. Task 35d: caveContinuity
-// leaves for heavy-c, simHandler joins from rest.
-const HEAVY_A = unitFiles('surfaceFuzz', 'fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveTags', 'splineFixtures',
+// SP7c Task 35c's second round: floatingRules leaves for liveness, densityFast joins from rest. Task 35e (spec §1;
+// rulings R30, back to four shards): surfaceFuzz leaves for heavy-b; the new surfaceFuzzCaves (Task 35d) and cavesBiomes
+// join, by the slowest CI readings scaled by Task 35e's local cuts.
+const HEAVY_A = unitFiles('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity', 'caveTags', 'splineFixtures',
   'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival',
-  'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth', 'densityFast', 'simHandler');
+  'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes');
 // SP7c (its spec §12.5; the plan's shard rule): its new unit files joined heavy-b, Task 2's u2Parts first (the CI lane),
 // then Task 5's fluidFinite, Task 7's permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep,
 // Task 16's drainMap, Task 19's fluidSim, Task 22's simWriter, Task 26's simRing (from Task 35c new files join heavy-a).
-// Task 35d: sliceJob and terrainHeap leave for heavy-c.
-const HEAVY_B = unitFiles('cavesMetric', 'workerPool', 'treeMutator', 'terrainStage', 'carverPaths', 'surfaceProbe',
-  'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'permanentFlow', 'fluidStep',
-  'drainMap', 'simWriter', 'simRing', 'livenessSp7aWater');
-// SP7c Task 35d (spec §1; rulings R27, the user's choice of 2026-12-08): the fifth unit shard, placed by each file's
-// slowest CI reading; surfaceFuzz's caveBiome and strata fuzz split off into surfaceFuzzCaves.
-const HEAVY_C = unitFiles('sliceJob', 'terrainHeap', 'caveContinuity', 'livenessSp7aLava', 'relight', 'fluidSim', 'cavesBiomes',
-  'goldens.sp6b', 'surfaceFuzzCaves');
+// Task 35e: surfaceFuzz joins from heavy-a; sliceJob and terrainHeap leave for liveness.
+const HEAVY_B = unitFiles('cavesMetric', 'surfaceFuzz', 'workerPool', 'treeMutator', 'terrainStage', 'carverPaths',
+  'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'permanentFlow',
+  'fluidStep', 'drainMap', 'simWriter', 'simRing', 'livenessSp7aWater');
 // SP7c Task 4c (spec §1): relight leaves heavy-a for heavy-b by the measured cold runs (liveness had no room).
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
 // SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, all four files here by the measured times.
 // SP7c Task 35c (spec §1, rulings R25): cavesMetric's caves-biomes describe split off into cavesBiomes; relight, fluidSim
 // and cavesBiomes join liveness, by the measured per-file means; its second round (by the first round's two cold runs)
-// moves livenessSp7aWater to heavy-b and floatingRules here. Task 35d: livenessSp7aLava, relight, fluidSim and cavesBiomes
-// leave for heavy-c, goldens.sp7a joins from rest.
-const LIVENESS = unitFiles('liveness', 'livenessBands', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a',
-  'livenessSp7aIsland', 'densityDefaults', 'floatingIslands', 'floatingRules', 'goldens.sp7a');
+// moves livenessSp7aWater to heavy-b and floatingRules here. Task 35e (back to four shards; Task 35d's heavy-c and its
+// moves folded back): cavesBiomes leaves for heavy-a and livenessBands for rest (its cave columns now pinned), sliceJob
+// and terrainHeap join from heavy-b, simHandler from rest.
+const LIVENESS = unitFiles('liveness', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aIsland',
+  'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight', 'fluidSim', 'floatingRules', 'sliceJob',
+  'terrainHeap', 'simHandler');
 
 describe('shardArgs (SP4b spec §1.1)', () => {
-  test('the unit table (SP6b Task 58, ruling U14; SP7c Task 35d): heavy-a, heavy-b, heavy-c and liveness are their files, rest excludes each of them', () => {
-    expect(Object.keys(SHARDS)).toEqual(['heavy-a', 'heavy-b', 'heavy-c', 'liveness', 'rest']);
+  test('the unit table (SP6b Task 58, ruling U14; SP7c Task 35e): heavy-a, heavy-b and liveness are their files, rest excludes each of them', () => {
+    expect(Object.keys(SHARDS)).toEqual(['heavy-a', 'heavy-b', 'liveness', 'rest']);
     expect(shardArgs(SHARDS, 'heavy-a')).toEqual(HEAVY_A);
     expect(shardArgs(SHARDS, 'heavy-b')).toEqual(HEAVY_B);
-    expect(shardArgs(SHARDS, 'heavy-c')).toEqual(HEAVY_C);
     expect(shardArgs(SHARDS, 'liveness')).toEqual(LIVENESS);
     // The 21 heavy files of SP6b Task 31, SP7a Task 55a's five and SP7b's new files (Task 7's fileCost, Task 9's
     // revealSprings, Task 11's revealArrival, Task 12's revealTable, Task 13's refsReveal, Task 14's meshReveal, Task
@@ -75,22 +73,22 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep, Task 16's drainMap, Task 19's
     // fluidSim, Task 22's simWriter, Task 26's simRing) are heavy-a's and heavy-b's (SP7c Task 4c moved relight from
     // heavy-a to heavy-b; Task 35c moved relight and fluidSim on to liveness, beside the new cavesBiomes, then
-    // livenessSp7aWater to heavy-b, floatingRules to liveness and densityFast from rest to heavy-a; Task 35d's heavy-c
-    // took nine files, the new surfaceFuzzCaves among them, and simHandler, goldens.sp6b and goldens.sp7a left rest:
-    // 50 heavy files, 10 liveness files).
-    expect([...HEAVY_A, ...HEAVY_B, ...HEAVY_C]).toHaveLength(50);
-    expect(LIVENESS).toHaveLength(10);
-    const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
-    expect(new Set(named).size).toBe(60);
-    for (const f of unitFiles('carve')) expect(named).not.toContain(f);
+    // livenessSp7aWater to heavy-b, floatingRules to liveness and densityFast from rest to heavy-a; Task 35e, back to
+    // four shards, places Task 35d's new surfaceFuzzCaves and cavesBiomes in heavy-a, sliceJob, terrainHeap and
+    // simHandler (from rest) in liveness, and livenessBands in rest: 43 heavy files, 14 liveness files).
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(43);
+    expect(LIVENESS).toHaveLength(14);
+    const named = [...HEAVY_A, ...HEAVY_B, ...LIVENESS];
+    expect(new Set(named).size).toBe(57);
+    for (const f of unitFiles('carve', 'livenessBands')) expect(named).not.toContain(f);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 60);
+    expect(rest).toHaveLength(2 * 57);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });
 
   test('an unknown shard names the table\'s shards', () => {
-    expect(() => shardArgs(SHARDS, 'nope')).toThrow('unknown shard nope; shards: heavy-a, heavy-b, heavy-c, liveness, rest');
+    expect(() => shardArgs(SHARDS, 'nope')).toThrow('unknown shard nope; shards: heavy-a, heavy-b, liveness, rest');
   });
 
   test('the metrics-quick table by (file, env) (SP6b spec §13 L1-L4): T1-T5 and S1-S3 by profile, the caves by group (caves-biomes after caves-presets, Task 27), apply with the default profile; Task 58\'s folds, the large profile\'s column slices (ruling U15) and region-params (SP7b spec §2 item 1); U2 by leaf range in region-params and render (SP7c spec §1)', () => {
@@ -154,13 +152,13 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     for (const f of ['edit', 'clipboard', 'persist']) expect(shardsOf(`test/metrics/${f}.metric.ts`)).toHaveLength(1);
     expect(shardsOf('test/metrics/params.metric.ts')).toEqual(['render', 'region-params']);
     expect(shardsOf('test/metrics/region.metric.ts')).toEqual(['region-params']);
-    // 11 shards: with the unit table's 5, metrics-fast's 4 and `check`, the 21 parallel test jobs (SP6b spec §13 had 20,
-    // the Free plan's 20 concurrent jobs; SP7c Task 35d's fifth unit shard is the user's choice of 2026-12-08, rulings
-    // R27, so one job starts when the first ends); `metrics-merge` runs after metrics-quick and is not counted.
+    // 11 shards: with the unit table's 4, metrics-fast's 4 and `check`, the 20 parallel test jobs (SP6b spec §13; the
+    // Free plan's 20 concurrent jobs: SP7c Task 35d's 21st job waited for a slot, so Task 35e folds its fifth unit shard
+    // back, the user's choice of 2026-12-08, rulings R30); `metrics-merge` runs after metrics-quick and is not counted.
     expect(Object.keys(METRIC_SHARDS)).toHaveLength(11);
     expect(Object.keys(FAST_SHARDS)).toHaveLength(4);
-    expect(Object.keys(SHARDS)).toHaveLength(5);
-    expect(Object.keys(METRIC_SHARDS).length + Object.keys(SHARDS).length + Object.keys(FAST_SHARDS).length + 1).toBe(21);
+    expect(Object.keys(SHARDS)).toHaveLength(4);
+    expect(Object.keys(METRIC_SHARDS).length + Object.keys(SHARDS).length + Object.keys(FAST_SHARDS).length + 1).toBe(20);
     // The catch-all excludes each named file once, params.metric.ts among them (noise.metric.ts stays in `rest`).
     const rest = shardArgs(METRIC_SHARDS, 'rest');
     expect(rest.filter((a) => a === T)).toHaveLength(1);
