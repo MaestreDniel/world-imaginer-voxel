@@ -39,7 +39,7 @@
  * - **The flood:** on full `F2_FLOOD`, the worst flood (Task 38's scan: a 236,871-voxel flooded cave broken into a
  *   280,961-voxel net); on quick `F2_QUICK_FLOOD`, the heaviest scanned flood whose run to rest fits a metrics-quick job
  *   (the user's choice of 2026-12-08). Each is run from its breach until nothing is pending (`runFlood`, at most
- *   `F2_TICK_LIMIT` ticks), the remesh throttle in Node fed with the commits' dirty columns (`remeshRing`).
+ *   `f2TickLimit(cap)` ticks, rulings R33), the remesh throttle in Node fed with the commits' dirty columns (`remeshRing`).
  * - **Gated** (`.out/F2.json`; the three parts parked at 'SP7e' until S2, approval III): `updatesOverCap` Σ updates
  *   above the cap; `diffBytesPerVoxel` the encoded column records, whole, per voxel differing from generated, at rest
  *   (NaN when not, D35); `remeshHz` the most sim MESH issues of one column in a 1 s window.
@@ -52,7 +52,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { MIN_Y, SIM_TPS } from '../../src/core/constants';
+import { MIN_Y, SIM_MAX_UPDATES, SIM_TPS } from '../../src/core/constants';
 import { colKey } from '../../src/core/coords';
 import type { SpringList } from '../../src/gen/fluids/springs';
 import { NO_ENTRY } from '../../src/sim/diffStore';
@@ -66,7 +66,7 @@ import { referenceReveal, referenceSettle, referenceSettleKey } from '../harness
 import { regionView } from '../harness/region';
 import {
   applyScenarioEdit, CAPPED_FRONT, cappedLakeSpill, cappedSpringFront, cappedVoxelDrained, createScenarioSim, F2_FLOOD, F2_QUICK_FLOOD,
-  F2_TICK_LIMIT, f2FloodOf, finiteEighths, floodRunOf, fluidComponent, idleCoastWorld, idleStoreWorld, LAKE_SPILL_EDIT, lakeRim,
+  f2FloodOf, f2TickLimit, finiteEighths, floodRunOf, fluidComponent, idleCoastWorld, idleStoreWorld, LAKE_SPILL_EDIT, lakeRim,
   loneSourcePlane, pendingVoxels, remeshRing, REST_FIXTURES, REST_LAKE_EDIT, roundsReplay, runFlood, runScenario, scenarioHash, shellOf,
   SPRING_FRONT_EDIT, springPlane, voxelKey, voxelOfKey, WORST_FLOODS, type FloodFigures, type FloodRun, type ScenarioRun, type SimScenario,
   type StoreSimRun, type WorstFlood,
@@ -611,6 +611,14 @@ test('remeshRing issues a column marked every 100 ms at most 10 times in 1 s, an
   expect(ring.inFlightMax).toBe(2);
 });
 
+test('f2TickLimit: 60,000 ticks at cap 8,192, scaled by 8,192 ÷ the run\'s cap (rulings R33)', () => {
+  // A run at a lowered `SIM_MAX_UPDATES` still reaches rest: the quick flood needs 80,365 ticks at cap 128.
+  expect(f2TickLimit(8_192)).toBe(60_000);
+  expect(f2TickLimit(128)).toBe(3_840_000);
+  expect(f2TickLimit(3_001), 'rounded up').toBe(163_786);
+  expect(f2TickLimit(SIM_MAX_UPDATES)).toBe(Math.ceil((60_000 * 8_192) / SIM_MAX_UPDATES));
+});
+
 /** A worst flood's breach as `WORST_FLOODS`' test reads it at HEAD, before `breach()`. */
 interface BreachCheck {
   readonly kind: WorstFlood['kind'];
@@ -717,7 +725,8 @@ if (currentTier() === 'fast') {
 
   metricTest('F2', ['updatesOverCap', 'diffBytesPerVoxel', 'remeshHz'], async () => {
     const { flood } = await f2();
-    expect.soft(flood.atRest, `the flood at rest within ${F2_TICK_LIMIT} ticks`).toBe(true);
+    expect.soft(flood.atRest, `the flood at rest within ${flood.tickLimit} ticks (f2TickLimit at the cap)`).toBe(true);
+    expect.soft(flood.changedVoxels, 'the voxels differing from generated equal the DiffStore\'s entries').toBe(flood.diffEntries);
     return { updatesOverCap: flood.updatesOverCap, diffBytesPerVoxel: flood.diffBytesPerVoxel, remeshHz: flood.remeshHz };
   }, 900_000, { outName: 'F2' });
 

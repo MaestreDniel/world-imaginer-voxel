@@ -869,8 +869,14 @@ export function f2FloodOf(tier: 'fast' | 'quick' | 'full'): WorstFlood {
   return tier === 'full' ? F2_FLOOD : F2_QUICK_FLOOD;
 }
 
-/** F2's tick limit (plan): 60,000 ticks, 50 minutes simulated; a flood not at rest by then reads not at rest. */
-export const F2_TICK_LIMIT = 60_000;
+/**
+ * F2's tick limit at `cap` (plan, rulings R33): 60,000 ticks (50 minutes simulated) at cap 8,192, scaled by 8,192 ÷ the
+ * cap, so a run at a lowered `SIM_MAX_UPDATES` can still reach rest (the quick flood needs 80,365 ticks at cap 128); a
+ * flood not at rest by then reads not at rest.
+ */
+export function f2TickLimit(cap: number): number {
+  return Math.ceil((60_000 * 8_192) / cap);
+}
 /** The ticks between two trailer samples (the autosave's 2 s at 20 TPS, §5.5). */
 export const F2_TRAILER_SAMPLE_TICKS = 40;
 
@@ -1011,6 +1017,8 @@ export interface FloodFigures {
   readonly atRest: boolean;
   /** The ticks run from the breach until nothing was pending, or the limit. */
   readonly ticksToRest: number;
+  /** The run's tick limit (`o.tickLimit`, default `f2TickLimit` of the cap). */
+  readonly tickLimit: number;
   /** Σ `updates`. */
   readonly updatesTotal: number;
   /** Σ max(0, `updates` − the cap) (0 by construction). */
@@ -1116,16 +1124,16 @@ function changedVoxelsIn(run: StoreSimRun, cols: Iterable<number>): number {
 
 /**
  * F2's run (§12.1, Point 3 (a), D35, D39) on `run`, not yet breached: `breach()`, then ticks until nothing is pending,
- * at most `o.tickLimit` (default `F2_TICK_LIMIT`), at simulated time tick · 50 ms. Per tick: its time, `updates` against
- * the cap (`o.cap`, default `SIM_MAX_UPDATES`; the engine's own), `deferred`, `storeFullDefers`, `pendingCount()` and the
- * commit's groups; every `SIM_POST_MS` (2 ticks) the commits' dirty columns posted to `remeshRing`, advanced every tick;
- * every `F2_TRAILER_SAMPLE_TICKS` a trailer sample. At the stop: the encoded records of the columns with entries (with
- * their ticks) and the voxels differing from generated over the columns the commits dirtied, `diffBytesPerVoxel` their
- * ratio when at rest (nothing pending, no column holding ticks), else NaN.
+ * at most `o.tickLimit` (default `f2TickLimit` of the cap, rulings R33), at simulated time tick · 50 ms. Per tick: its
+ * time, `updates` against the cap (`o.cap`, default `SIM_MAX_UPDATES`; the engine's own), `deferred`, `storeFullDefers`,
+ * `pendingCount()` and the commit's groups; every `SIM_POST_MS` (2 ticks) the commits' dirty columns posted to
+ * `remeshRing`, advanced every tick; every `F2_TRAILER_SAMPLE_TICKS` a trailer sample. At the stop: the encoded records
+ * of the columns with entries (with their ticks) and the voxels differing from generated over the columns the commits
+ * dirtied, `diffBytesPerVoxel` their ratio when at rest (nothing pending, no column holding ticks), else NaN.
  */
 export function runFlood(run: FloodRun, o: { readonly tickLimit?: number; readonly cap?: number } = {}): FloodFigures {
-  const limit = o.tickLimit ?? F2_TICK_LIMIT;
   const cap = o.cap ?? SIM_MAX_UPDATES;
+  const limit = o.tickLimit ?? f2TickLimit(cap);
   const { view, sim, diffs } = run;
   const msPerTick = 1000 / SIM_TPS;
   const postEvery = SIM_POST_MS / msPerTick;
@@ -1189,7 +1197,7 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number; readon
   }
   const busyTicks = busy.length;
   return {
-    atRest, ticksToRest: ticks, updatesTotal, updatesOverCap, deferredMax, storeFullDefers, pendingTicksPeak, trailerBytesPeak, trailerDropped,
+    atRest, ticksToRest: ticks, tickLimit: limit, updatesTotal, updatesOverCap, deferredMax, storeFullDefers, pendingTicksPeak, trailerBytesPeak, trailerDropped,
     groupsPeak, diffBytes, changedVoxels, diffEntries: diffs.size, diffBytesPerVoxel: atRest ? diffBytes / changedVoxels : Number.NaN, remeshHz: ring.maxHz,
     busyTicks, busyP50Ms: quantile(busy, 0.5), busyP95Ms: quantile(busy, 0.95), busyMaxMs: quantile(busy, 1), seconds,
     touchedColumns: touched.size, touchedOutside, parkedEnd: sim.parkedCount(),
