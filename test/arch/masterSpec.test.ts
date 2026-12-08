@@ -4052,7 +4052,9 @@ describe('master spec amendments (SP7a §16)', () => {
   test('§6.4\'s DT1 row: settleReference and settleIsolated (SP7a spec §16 item 16)', () => {
     const dt1 = text.split('\n').find((l) => l.startsWith('| DT1 |'));
     expect(dt1, 'no DT1 row in §6.4').toBeDefined();
-    expect(dt1).toContain('(`DT1.light`) (amended by SP4a). SP7a: `settleReference` counts the voxels of the interior 6 × 6 columns of three 10 × 10-chunk settle windows (a coast with its spills and a flooded cave border, a water/lava contact, a stream over a pool the settle made) whose final fluid, each column decorated from its own 3 × 3, ≠ the global settle reference over the window\'s T (`harness/refs.ts`\' `referenceSettle`: the same `fluidRules.ts`, no window); `settleIsolated` counts a column decorated alone whose final fluid ≠ the window\'s; `DT1.light` re-asserted on the first settle window (amended by SP7a) | exact |');
+    expect(dt1).toContain('(`DT1.light`) (amended by SP4a). SP7a: `settleReference` counts the voxels of the interior 6 × 6 columns of three 10 × 10-chunk settle windows (a coast with its spills and a flooded cave border, a water/lava contact, a stream over a pool the settle made) whose final fluid, each column decorated from its own 3 × 3, ≠ the global settle reference over the window\'s T (`harness/refs.ts`\' `referenceSettle`: the same `fluidRules.ts`, no window); `settleIsolated` counts a column decorated alone whose final fluid ≠ the window\'s; `DT1.light` re-asserted on the first settle window (amended by SP7a)');
+    // The row's bound after SP7c's clause (the SP7c spec §16 item 9, pinned in the SP7c describe).
+    expect(dt1!.endsWith(' | exact |')).toBe(true);
     expect(THRESHOLDS.DT1?.settleReference).toEqual({ max: 0, activeFrom: 'SP7a' });
     expect(THRESHOLDS.DT1?.settleIsolated).toEqual({ max: 0, activeFrom: 'SP7a' });
   });
@@ -5387,6 +5389,14 @@ describe('master spec amendments (SP7c §16)', () => {
     // Cross-checked against THRESHOLDS (the row's four bounds) and the bench's gate.
     expect(Object.fromEntries(Object.entries(THRESHOLDS.F2 ?? {}).map(([k, t]) => [k, t.max]))).toEqual({ updatesOverCap: 0, diffBytesPerVoxel: 5.25, remeshHz: 10, tickP95Ms: 4 });
     expect(THRESHOLDS.F2?.tickP95Ms?.max).toBe(SIM_TICK_P95_MAX_MS);
+  });
+
+  test('§6.4\'s DT1 row names simDiffs, which THRESHOLDS holds max 0 activeFrom SP7c (SP7c spec §16 item 9)', () => {
+    const dt1 = line('| DT1 |');
+    // Item 9's DT1 text, after SP7a's clause, before the row's bound.
+    expect(dt1.endsWith('(amended by SP7a). SP7c: `simDiffs`, the sim\'s DiffStore and pending ticks after a scripted edit list, over orders, threads, warmth and a mid-run reload (amended by SP7c) | exact |')).toBe(true);
+    expect(spec).toContain('- **DT1** (M:1579): "SP7c: `simDiffs`, the sim\'s DiffStore and pending ticks after a scripted edit list, over orders, threads, warmth and a mid-run reload";');
+    expect(THRESHOLDS.DT1?.simDiffs).toEqual({ max: 0, activeFrom: 'SP7c' });
   });
 
   test('§6.4\'s P1 row names sim.tick and persist.flush.flood (SP7c spec §16 item 9)', () => {

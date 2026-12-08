@@ -1,5 +1,5 @@
 {
-  "sha256": "147f3ff13a9808fb457021ae31591ed3da71b34203114be78dacfa8944be0d4b",
+  "sha256": "87524f68bfece9d3c068604237db3937202792aacd30221caa6c6c346db0b113",
   "canonical": {
     "startedSps": [
       "SP0",
@@ -521,6 +521,10 @@
         },
         "settleReference": {
           "activeFrom": "SP7a",
+          "max": 0
+        },
+        "simDiffs": {
+          "activeFrom": "SP7c",
           "max": 0
         }
       },

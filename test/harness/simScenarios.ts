@@ -13,17 +13,23 @@
  * the sets a woken front's ticks are read against; and the edits `SPRING_FRONT_EDIT` (stone on the dry side of the
  * capped spring front), `LAKE_SPILL_EDIT` (the corridor's wall beside the capped spill's front broken, so the spill runs
  * on) and `REST_LAKE_EDIT` (stone inside a resting lake).
+ *
+ * DT1's `simDiffs` (Task 41; spec §12.1, §10): `runDt1Sim`, `DT1_SIM_EDITS` and 400 ticks on `DT1_SIM_REGION` over a
+ * region order, its threads, its warmth and a save and reload at tick 200, hashed by `simStateHash`.
  */
 import { performance } from 'node:perf_hooks';
 import { CAVE_KIND, HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_MAX_UPDATES, SIM_POST_MS, SIM_REMESH_MS, SIM_TPS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
-import type { Hash64 } from '../../src/core/hash';
+import { createFnv64, hex64, type Hash64 } from '../../src/core/hash';
 import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { genKey, stageHashes } from '../../src/core/stage/hash';
 import { createSimRing, SIM_MESH_IN_FLIGHT } from '../../src/engine/simRing';
 import { createGenContext } from '../../src/gen/context';
-import { encodeColumnSections } from '../../src/persist/diffCodec';
+import { decodeColumnDiff, encodeColumnSections, type DecodedColumn } from '../../src/persist/diffCodec';
+import { worldRange } from '../../src/persist/kv';
+import { createMemoryKV } from '../../src/persist/memory';
+import { todayStateTable, type StateRecord } from '../../src/persist/saves';
 import { createDiffStore, NO_ENTRY, type DiffStore } from '../../src/sim/diffStore';
 import { createDrainMaps, type DrainMaps } from '../../src/sim/drainMap';
 import { applyEdits, createEditScratch, entryFor, type Edit, type EditHooks } from '../../src/sim/edits';
@@ -33,10 +39,12 @@ import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../../src/sim/simAccess';
 import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, isPassable, ruleOffers, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
-import { AIR, STONE } from '../../src/world/blocks/index';
+import { AIR, SAND, STONE } from '../../src/world/blocks/index';
+import type { ColumnDiff } from '../../src/world/store/api';
+import { flushSyncPart } from '../../src/workers/simHandler';
 import { caveSites } from './caveSites';
 import { staircaseWorld, type ProtoWorld } from './protoWorld';
-import { genRegion, type RegionView } from './region';
+import { dt1WorkerDir, genRegion, type RegionOrder, type RegionView } from './region';
 import { SETTLE_WINDOWS } from './settleWindows';
 import { createSimWorld, lakeRimWorld, uniformSample, type SimWorld, type TickLogEntry } from './simWorld';
 import { settleWindowAt } from './windowScans';
@@ -662,6 +670,8 @@ export interface StoreSimRun {
   readonly genKey: Hash64;
   /** The engine's per-tick update cap (`o.maxUpdates`, default `SIM_MAX_UPDATES`): `runFlood`'s cap and tick limit. */
   readonly maxUpdates: number;
+  /** `genRegion` read the region from its dump (`RegionResult.cacheHit`). */
+  readonly cacheHit: boolean;
   /**
    * `applyEdits` over the store and the DiffStore with the handler's hooks: each written voxel invalidated and scheduled
    * with its 6 neighbours at `REVEAL_TICKS_WATER`, each `still` edit invalidated, `permanentSource` the classifier's.
@@ -732,11 +742,21 @@ interface StoreSimOptions {
   readonly disc: number | null;
   /** The engine's per-tick update cap (`FluidSimOptions.maxUpdates`); default `SIM_MAX_UPDATES`. */
   readonly maxUpdates?: number;
+  /** `genRegion`'s column order, threads and region cache (default spiral, 4 threads, cached: F2's and F3's). */
+  readonly order?: RegionOrder;
+  readonly threads?: 1 | 4;
+  readonly cache?: boolean;
+  /**
+   * Saved entries by colKey (DT1's reload, Task 41): overlaid by D (`genRegion`'s `diff`, which needs 1 thread and no
+   * cache) and set into the fresh DiffStore as the sim handler's load sets them (`setColumn`, nothing marked dirty).
+   */
+  readonly diff?: ReadonlyMap<number, ColumnDiff>;
 }
 
 /**
  * The engine over the region of `o` (`o.seed`, `o.profile`) generated up to 'L' through the region cache on 4 threads
- * (`genRegion`, worker bundle `o.workerDir`), with a fresh DiffStore: the permanence classifier over the store's retained
+ * (`genRegion`, worker bundle `o.workerDir`; `o.order`, `o.threads`, `o.cache` and `o.diff` change that, DT1's runs),
+ * with a fresh DiffStore (holding `o.diff`'s entries): the permanence classifier over the store's retained
  * protos and generated values with the seed's column sampler, the store-backed world, `createFluidSim` (a permanent
  * derivation, drain maps, the classifier's `classOf`, `tickReady`, `openWater` and `drop`, its `prepare` (inside a read
  * section of its own) and `ready` for the held tick (§2.3, Task 40a), the DiffStore's `markDirty`, the cap
@@ -746,11 +766,13 @@ interface StoreSimOptions {
  */
 async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   const params = resolveProfile(o.profile);
-  const { view } = await genRegion({
-    seed: o.seed, params, cx0: o.cx0, cz0: o.cz0, w: o.w, h: o.h, upTo: 'L', order: 'spiral', threads: 4, cache: true, workerDir: o.workerDir,
+  const { view, cacheHit } = await genRegion({
+    seed: o.seed, params, cx0: o.cx0, cz0: o.cz0, w: o.w, h: o.h, upTo: 'L', order: o.order ?? 'spiral', threads: o.threads ?? 4,
+    cache: o.cache ?? true, workerDir: o.workerDir, ...(o.diff === undefined ? {} : { diff: o.diff }),
   });
   const store = view.store;
   const diffs = createDiffStore();
+  if (o.diff !== undefined) for (const [key, d] of o.diff) diffs.setColumn(colKeyCx(key), colKeyCz(key), d);
   const scratch = createEditScratch();
   const sampler = createSimSampler(createGenContext(seedFromInput(o.seed), params));
   const perm = createPermanence({
@@ -802,7 +824,7 @@ async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
     permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
   };
   return {
-    view, diffs, sim, access, perm, drain, genKey: genKey(seedFromInput(o.seed), stageHashes(params)), maxUpdates,
+    view, diffs, sim, access, perm, drain, genKey: genKey(seedFromInput(o.seed), stageHashes(params)), maxUpdates, cacheHit,
     edit(edits) {
       cols.clear();
       const r = applyEdits(store, diffs, scratch, edits, now, hooks);
@@ -1259,5 +1281,206 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number } = {})
     groupsPeak, diffBytes, changedVoxels, diffEntries: diffs.size, diffBytesPerVoxel: atRest ? diffBytes / changedVoxels : Number.NaN, remeshHz: ring.maxHz,
     busyTicks, busyP50Ms: quantile(busy, 0.5), busyP95Ms: quantile(busy, 0.95), busyMaxMs: quantile(busy, 1), seconds,
     touchedColumns: touched.size, touchedOutside, parkedEnd: sim.parkedCount(), drainKeptPeak, drainKeptEnd: drainKept(run.drain),
+  };
+}
+
+// ---------------------------------------------------------------- DT1's simDiffs (Task 41; §12.1, §10)
+
+/**
+ * DT1's sim region (§12.1): the columns centred on the coast window's water spring (`SETTLE_WINDOWS[0]`, S(19, −30): the
+ * spring at (1897, 97, −2815), column (118, −176), its outlet west), seed '42', the default profile, generated up to 'L'
+ * (T on 2 rings more, D on 1): the engine's disc, simulation distance 4 at the spring's column (its columns within
+ * ±4), with the 3 rings around it that its columns' classifier reads (the 7 × 7 data reach, §2.3), 15 × 15. The plan's
+ * 6 × 6 (Task 41's brief) gave no run comparable with a cache hit: a dump holds the region's columns, never the T and D
+ * rings a cold run also generates, so on a hit the edge columns' classifier parked (`classifyParked` 35) where the cold
+ * run read the rings, and the hashes differed; its tickable 4 × 4 also held no sea. Columns outside the disc park
+ * whatever the generation; the region's outer ring is outside it.
+ */
+export const DT1_SIM_REGION = { seed: '42', profile: 'default', cx0: 111, cz0: -183, w: 15, h: 15 } as const;
+
+/** DT1's per-tick update cap (plan): low, so the edits' flows defer updates by tick 200 and the reload carries them. */
+export const DT1_SIM_MAX_UPDATES = 64;
+
+/** DT1's run length in ticks (§12.1): the edits, then 400 ticks in all. */
+export const DT1_SIM_TICKS = 400;
+
+/** A click (`looseFluid`) at (x, y, z) writing `value` where the player saw `seen`. */
+const dt1Click = (x: number, y: number, z: number, value: number, seen: number): Edit => ({ x, y, z, op: 'set', value, expect: seen, looseFluid: true });
+
+/**
+ * DT1's scripted edit list (§12.1; Task 41's scratch scan of `DT1_SIM_REGION` at HEAD), each a click applied once the
+ * engine's `simTick` reads `atTick` (before the next tick), with the sim handler's hooks; `expect` is the voxel's value
+ * then (`runDt1Sim` checks it):
+ * - tick 0: a stone rim block broken between a closed flooded cave (finite, tag 1, at x + 1 and z − 1) and a dry drop
+ *   (x − 1, dry below it), so the cave drains through it: of the scan's rims, one whose drain keeps more than the cap
+ *   due (327 updates deferred at tick 200, 31,892 over ticks 150-250), so the reload carries deferred ticks;
+ * - tick 20: stone placed across the spring's fall, in its outlet (level-1 water), so the fall pulls back;
+ * - tick 40: a bucket's 8/8 (`WATER_SOURCE | FLUID_FINITE`) placed in the air on land (snow below, no water within 4);
+ * - tick 60: a sand block broken beside the sea (sea level, the sea at x − 1), so the sea flows into it;
+ * - tick 120: the tick-20 stone broken, so the fall returns;
+ * - tick 198: stone placed in a dry voxel at lx 15 of column (117, −179), whose east neighbour (118, −179) holds no
+ *   entry, so at tick 200 that neighbour holds the edit's ticks (due at 203) and no entries: a tick-only column.
+ * Every edit's column lies inside the disc.
+ */
+export const DT1_SIM_EDITS: readonly { readonly atTick: number; readonly edit: Edit }[] = [
+  { atTick: 0, edit: dt1Click(1854, 29, -2838, AIR << 8, STONE << 8) },
+  { atTick: 20, edit: dt1Click(1896, 97, -2815, STONE << 8, (AIR << 8) | 17) },
+  { atTick: 40, edit: dt1Click(1864, 92, -2824, (AIR << 8) | WATER_SOURCE | FLUID_FINITE, AIR << 8) },
+  { atTick: 60, edit: dt1Click(1843, 63, -2860, AIR << 8, SAND << 8) },
+  { atTick: 120, edit: dt1Click(1896, 97, -2815, AIR << 8, STONE << 8) },
+  { atTick: 198, edit: dt1Click(1887, 68, -2856, STONE << 8, AIR << 8) },
+];
+
+/**
+ * DT1's hash of the sim's state (§12.1, §10): FNV-1a 64, hex, over every column holding entries or ticks in ascending
+ * colKey order, each folded as its cx, its cz (u32), its record's byte length (u32) and its record,
+ * `encodeColumnSections` of its DiffStore sections under `genKey` with its trailer's ticks (`sim.ticksOf`: the pending
+ * ones with their remaining delay, the parked ones with their frozen delay). Equal hashes: the same entries and the same
+ * pending ticks, due at the same remaining delays.
+ */
+export function simStateHash(diffs: DiffStore, sim: FluidSim, genKey: Hash64): string {
+  const keys = new Set<number>(diffs.columns());
+  for (const key of sim.columnsWithTicks()) keys.add(key);
+  const fnv = createFnv64();
+  for (const key of Float64Array.from(keys).sort()) {
+    const cx = colKeyCx(key);
+    const cz = colKeyCz(key);
+    const bytes = encodeColumnSections(diffs.columnSections(cx, cz), genKey, sim.ticksOf(cx, cz));
+    fnv.updateU32LE(cx).updateU32LE(cz).updateU32LE(bytes.byteLength).update(bytes);
+  }
+  return hex64(fnv.digest());
+}
+
+/** `runDt1Sim`'s options (§12.1): the region's order, threads and warmth, and the tick of the save and reload (null: none). */
+export interface Dt1SimOptions {
+  readonly order: RegionOrder;
+  readonly threads: 1 | 4;
+  readonly cache: boolean;
+  readonly reloadAt: number | null;
+}
+
+/** `runDt1Sim`'s answer. */
+export interface Dt1SimRun {
+  /** `simStateHash` after `DT1_SIM_TICKS` ticks. */
+  readonly hash: string;
+  /** The engine's `classifyParked` at the end (the reload run's: the engine before the reload plus the one after). */
+  readonly classifyParked: number;
+  /** At the reload, the decoded ticks with `dueOffset` 1 that were deferred: due by the reload's tick, not run (0 without). */
+  readonly deferredAtReload: number;
+  /** At the reload, the decoded columns holding ticks and no entries (0 without). */
+  readonly tickOnlyAtReload: number;
+  /** The region came from its dump (the first generation's, the one before any reload). */
+  readonly cacheHit: boolean;
+  /** The run's wall time (s), generation included. */
+  readonly seconds: number;
+}
+
+/** The world id DT1's reload flushes under. */
+const DT1_WORLD = 'dt1';
+
+/** DT1's engine over `DT1_SIM_REGION` (`storeSimRunOf`), at `DT1_SIM_MAX_UPDATES`, the disc of simulation distance 4. */
+function dt1Engine(o: { order: RegionOrder; threads: 1 | 4; cache: boolean; diff?: ReadonlyMap<number, ColumnDiff> }): Promise<StoreSimRun> {
+  const tier = (process.env.METRICS_TIER ?? 'fast') as 'fast' | 'quick' | 'full';
+  return storeSimRunOf({
+    ...DT1_SIM_REGION, workerDir: dt1WorkerDir(tier), disc: 4, maxUpdates: DT1_SIM_MAX_UPDATES, order: o.order, threads: o.threads, cache: o.cache,
+    ...(o.diff === undefined ? {} : { diff: o.diff }),
+  });
+}
+
+/** World voxel (x, y, z)'s final value in `run`'s store (`storeValue`). */
+const dt1Value = (run: StoreSimRun, x: number, y: number, z: number): number => storeValue(run.view.store, x, y, z);
+
+/**
+ * Applies `edit` on `run` (`StoreSimRun.edit`, the handler's hooks), throwing when the voxel's value is not its `expect`,
+ * when the batch is refused or when it writes nothing: DT1's edits are each accepted and each changes its voxel.
+ */
+function dt1Apply(run: StoreSimRun, atTick: number, e: Edit): void {
+  const before = dt1Value(run, e.x, e.y, e.z);
+  if (before !== e.expect) throw new Error(`DT1_SIM_EDITS: at tick ${atTick} (${e.x}, ${e.y}, ${e.z}) holds ${before}, not ${e.expect}`);
+  run.edit([e]);
+  if (dt1Value(run, e.x, e.y, e.z) === before) throw new Error(`DT1_SIM_EDITS: the edit at tick ${atTick} (${e.x}, ${e.y}, ${e.z}) wrote nothing`);
+}
+
+/**
+ * The sim handler's flush and load, through bytes (§5.5, §8.1; `simHandler.ts`' `runFlush` and `runLoad`): the pending
+ * columns marked dirty (the flush re-encodes them once ticks ran), `flushSyncPart` with the engine as its `TickSource`
+ * into a `MemoryKV`, then the world's records read back and decoded (`decodeColumnDiff` against today's state table).
+ */
+async function dt1SaveAndRead(run: StoreSimRun): Promise<Array<{ key: number; decoded: DecodedColumn }>> {
+  run.diffs.markDirty(run.sim.pendingColumns());
+  const state: StateRecord = {
+    worldId: DT1_WORLD, flushSeq: 1, updated: 1, player: null, time: { t: 0.25, speedIndex: 0 }, hotbar: { v: 1, active: 0, slots: [] }, places: [],
+  };
+  const part = flushSyncPart(run.diffs, DT1_WORLD, run.genKey, state, null, null, run.sim);
+  const kv = createMemoryKV();
+  const w = await kv.write(part.ops);
+  if (w.status !== 'complete') throw new Error(`DT1: the flush did not commit (${w.status})`);
+  const [all] = await kv.read([{ op: 'getAll', store: 'diffs', range: worldRange(DT1_WORLD) }]);
+  const { keys, values } = all as { keys: ReadonlyArray<readonly [string, number]>; values: readonly unknown[] };
+  const states = todayStateTable().length;
+  return keys.map((k, i) => ({ key: k[1], decoded: decodeColumnDiff(values[i] as Uint8Array, states) }));
+}
+
+/**
+ * One DT1 sim run (§12.1, §10; the SP7c plan's Task 41): `DT1_SIM_REGION` generated up to 'L' in `o.order` on
+ * `o.threads` threads, through the region cache when `o.cache`; the engine as the sim worker wires it (`storeSimRunOf`)
+ * at `DT1_SIM_MAX_UPDATES`, the disc over the region; `DT1_SIM_EDITS` at their ticks; ticks until `simTick` reads
+ * `DT1_SIM_TICKS` (a held tick, §2.3, does not advance it); `simStateHash`. With `o.reloadAt`, once `simTick` reads it:
+ * the flush and the load through bytes (`dt1SaveAndRead`), the region regenerated spiral on 1 thread with the decoded
+ * entries overlaid (`genRegion`'s `diff`), a fresh engine and DiffStore loading them and every column's decoded ticks
+ * (`loadTicks`), the same disc, then the remaining ticks. Every edit must fall at or before `o.reloadAt`.
+ */
+export async function runDt1Sim(o: Dt1SimOptions): Promise<Dt1SimRun> {
+  const t0 = performance.now();
+  if (o.reloadAt !== null && DT1_SIM_EDITS.some((e) => e.atTick > o.reloadAt!)) throw new Error('runDt1Sim: an edit after the reload');
+  let run = await dt1Engine(o);
+  const cacheHit = run.cacheHit;
+  let next = 0;
+  let offset = 0;
+  let classifyParked = 0;
+  let deferredAtReload = 0;
+  let tickOnlyAtReload = 0;
+  /** The voxels (`voxelKey`) pending and due by the reload's tick, read just before the tick that reaches it. */
+  let dueAtReload = new Set<number>();
+  for (;;) {
+    const t = offset + run.sim.simTick;
+    while (next < DT1_SIM_EDITS.length && DT1_SIM_EDITS[next]!.atTick === t) {
+      const { atTick, edit } = DT1_SIM_EDITS[next++]!;
+      dt1Apply(run, atTick, edit);
+    }
+    if (next < DT1_SIM_EDITS.length && DT1_SIM_EDITS[next]!.atTick < t) throw new Error('runDt1Sim: DT1_SIM_EDITS out of order');
+    if (o.reloadAt !== null && t === o.reloadAt && offset === 0) {
+      const saved = await dt1SaveAndRead(run);
+      classifyParked += run.sim.classifyParked;
+      const diff = new Map<number, ColumnDiff>();
+      for (const { key, decoded } of saved) {
+        if (decoded.diff.sy.length > 0) diff.set(key, decoded.diff);
+        else if (decoded.ticks.length > 0) tickOnlyAtReload++;
+        const cx = colKeyCx(key);
+        const cz = colKeyCz(key);
+        for (const tk of decoded.ticks) {
+          if (tk.dueOffset === 1 && dueAtReload.has(colKey(cx, cz) * 98_304 + tk.packedPos)) deferredAtReload++;
+        }
+      }
+      run = await dt1Engine({ order: 'spiral', threads: 1, cache: false, diff });
+      for (const { key, decoded } of saved) run.sim.loadTicks(colKeyCx(key), colKeyCz(key), decoded.ticks);
+      offset = o.reloadAt;
+      continue;
+    }
+    if (t >= DT1_SIM_TICKS) break;
+    if (o.reloadAt !== null && offset === 0 && t === o.reloadAt - 1) {
+      dueAtReload = new Set();
+      for (const key of run.sim.pendingColumns()) {
+        const cx = colKeyCx(key);
+        const cz = colKeyCz(key);
+        for (const tk of run.sim.ticksOf(cx, cz)) if (tk.dueOffset <= 1) dueAtReload.add(key * 98_304 + tk.packedPos);
+      }
+    }
+    run.tick();
+  }
+  if (next < DT1_SIM_EDITS.length) throw new Error(`runDt1Sim: ${DT1_SIM_EDITS.length - next} edits not applied by tick ${DT1_SIM_TICKS}`);
+  return {
+    hash: simStateHash(run.diffs, run.sim, run.genKey), classifyParked: classifyParked + run.sim.classifyParked, deferredAtReload, tickOnlyAtReload,
+    cacheHit, seconds: (performance.now() - t0) / 1000,
   };
 }
