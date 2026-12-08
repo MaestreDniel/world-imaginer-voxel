@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
-  enterFileFailures, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type EnterFileOf, type PasteOf, type PersistOf, type RevealOf,
+  enterFileFailures, floodFigures, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type EnterFileOf, type FloodOf, type PasteOf, type PersistOf,
+  type RevealOf,
 } from '../harness/benchFiles';
 
 /** The RTX cells measured in SP6a (SP6b and SP7a measure no RTX cell, SP6b spec §12.6, SP7a spec §13.6). */
@@ -176,5 +177,36 @@ describe('revealFigures: the reveal leg LR\'s block (SP7b spec §13.4, D24)', ()
     const simRd = read<{ rd: number; reveal?: RevealOf }>('bench-iris-chrome-sim-rd.json');
     expect(revealFigures(simRd).failures).toEqual([]);
     expect(simRd.reveal!.simDistance).toBe(simRd.rd);
+  });
+});
+
+describe('floodFigures: the flood leg L15\'s block (SP7c spec §12.3)', () => {
+  /** A fixture bench's `flood` block, as `bench.ts`' summarizeBench writes it after a whole L15. */
+  const l15 = (over: Partial<FloodOf> = {}): { flood: FloodOf } => ({
+    flood: {
+      refillMs: 3800, floodP95: 4.17, floodOver33: 0, floodMainP95: 2.4, floodTickP95: 1.88, floodRemeshHzMax: 10, simDropped: 2, floodEditVisibleP95: 31.5,
+      deferredMax: 812, posts: 199, timedOut: [], teleportError: null, ...over,
+    },
+  });
+
+  test('a whole L15, every part measured: no failure; G1\'s five parts and the recorded figures as the block holds them', () => {
+    expect(floodFigures(l15())).toEqual({
+      failures: [],
+      gate: { floodP95: 4.17, floodOver33: 0, floodMainP95: 2.4, floodTickP95: 1.88, floodEditVisibleP95: 31.5 },
+      recorded: { refillMs: 3800, floodRemeshHzMax: 10, simDropped: 2, deferredMax: 812, posts: 199 },
+    });
+  });
+
+  test('a block that cannot be gated: a null `floodTickP95` (no `ticked` post seen) is a failure and gates as NaN; none (a file from before SP7c), a refill at its cap, a failed teleport, the other parts not measured', () => {
+    const noTick = floodFigures(l15({ floodTickP95: null }));
+    expect(noTick.failures).toEqual(['floodTickP95 not measured']);
+    expect(Number.isNaN(noTick.gate.floodTickP95)).toBe(true);
+    const none = floodFigures({});
+    expect([none.failures, none.recorded]).toEqual([['no flood block (L15)'], null]);
+    expect(Object.values(none.gate).every((v) => Number.isNaN(v))).toBe(true);
+    expect(floodFigures(l15({ timedOut: ['refill'], refillMs: null })).failures).toEqual(['timedOut refill']);
+    expect(floodFigures(l15({ teleportError: 'Error: NO_LANDING' })).failures).toEqual(['teleportError Error: NO_LANDING']);
+    const unmeasured = floodFigures(l15({ floodP95: null, floodMainP95: null, floodEditVisibleP95: null }));
+    expect(unmeasured.failures).toEqual(['floodP95 not measured', 'floodMainP95 not measured', 'floodEditVisibleP95 not measured']);
   });
 });

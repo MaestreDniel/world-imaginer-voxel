@@ -53,6 +53,13 @@
  *    other main parts) and `revealGpuMB` and, recorded, the manager's step with the frame's input and aim, its writes
  *    per frame, its upload bytes, its static remeshes and its peak store. `&sim=rd` (bench only) sets the manager's
  *    simulation distance to the RD for the whole run (§13.4's worst case, recorded once);
+ * 2j. then the flood leg L15 (SP7c spec §12.3; `BENCH_FLOOD`), a leg of its own after LR, at RD 12: the teleport to
+ *    `BENCH_FLOOD_POSE`'s column, the pose held there until the disc is revealed (frames not counted), then the rim
+ *    between a closed flooded cave and the dry cave net the eye floats in broken through the page's edit path, and 20 s
+ *    flying a loop facing the rim while the water moves, with five scripted clicks from 8 s; the `flood` block holds
+ *    G1's `floodP95`, `floodOver33`, `floodMainP95`, `floodTickP95` (the sim's own, from `ticked`) and
+ *    `floodEditVisibleP95` and, recorded, the sim's remeshes per column per second, its dropped MESHes, its deferred
+ *    updates and its posts;
  * 3. hands the driver the run's fixed figures (`done`); the driver publishes `summarizeBench`'s JSON as
  *    `window.__wiBench.result` (read by `measureChrome.ts --route bench`) and a "Download JSON" button (the Firefox
  *    cells, by hand).
@@ -135,12 +142,13 @@ export const BENCH_IDLE_FRAMES = 120;
  * 723 s, the script's 721. SP7a spec §13.6 adds LW's 50 s at its caps (`BENCH_WATER_LEG`: the arrival's 20 s and its three
  * 10 s parts; ruling P46), 12,000 frames: 185,568 holds 773 s, the script's 771. SP7b spec §13.4 adds LR's 40 s at its
  * caps (`BENCH_REVEAL_LEG`: the refill's 20 s, the hover's 10 s and the flight's 10 s; Spec correction 2), 9,600 frames:
- * 195,168 holds 813 s, the script's 811.
+ * 195,168 holds 813 s, the script's 811. SP7c spec §12.3 adds L15's 40 s at its caps (`BENCH_FLOOD_LEG`: the refill's
+ * 20 s and the flood's 20 s), 9,600 frames: 204,768 holds 853 s, the script's 851.
  */
-export const BENCH_FRAME_CAPACITY = 195_168;
+export const BENCH_FRAME_CAPACITY = 204_768;
 
 export interface BenchLeg {
-  readonly name: 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5' | 'L6' | 'L7' | 'L8' | 'L9' | 'L10' | 'L11' | 'L12' | 'L13' | 'L14' | 'LW' | 'LR';
+  readonly name: 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5' | 'L6' | 'L7' | 'L8' | 'L9' | 'L10' | 'L11' | 'L12' | 'L13' | 'L14' | 'LW' | 'LR' | 'L15';
   readonly seconds: number;
   /** Blocks per second; 0 hovers. */
   readonly speed: number;
@@ -462,12 +470,56 @@ export const BENCH_REVEAL_LEG: BenchLeg = {
 };
 
 /**
- * Every leg, index = the record's `leg` (L0-L6 the timed script, L7-L9 the live legs, L10 the edit leg, L11 the save
- * leg, L12 the paste leg, L13 the cave leg, L14 the X-ray leg, LW the water segment, LR the reveal leg).
+ * The flood leg L15 (SP7c spec §12.3; M:1453), after LR, a leg of its own as LR is: `LEG_STARTS`, `BENCH_SECONDS`,
+ * `BENCH_REFILL` and G1's stream cells stay as they were. At RD 12, at its first frame the teleport (the page's, as LR's)
+ * to `BENCH_FLOOD_POSE`'s column; the camera left where it is until the teleport arrives, then posed at the flood pose
+ * until the RD 12 disc around it is revealed since the teleport (`BenchFloodHooks.settled`), at most `refillMaxS` s from
+ * L15's start (frames not counted; a teleport that never arrives or a disc never revealed is named in the `flood`
+ * block's `timedOut` as `'refill'` and ends the script, as LR's refill does). At the measured start (the flood's first
+ * frame) the rim voxel is broken through the page's edit path (AIR, no fluid, a click's edit); then `floodS` s flying a
+ * circle of `loopRadius` blocks at `loopSpeed` blocks/s at the pose's y, the eye facing the rim's centre (yaw and pitch)
+ * at every point (plan: the circle passes through the pose, its centre `loopRadius` farther from the rim's column along
+ * the horizontal line from the rim through the pose, so the pose is the loop's nearest point to the rim and the loop
+ * starts tangent to that line); from `clickFromS` s after the measured start, `clicks` edits every `clickEveryS` s
+ * through the same path, a stone placed at `click`, then broken, alternately (STONE, AIR, STONE, AIR, STONE), away from
+ * the water, each an edit-latency sample (`floodEditVisibleP95`).
  */
-const ALL_LEGS: readonly BenchLeg[] = [
+export const BENCH_FLOOD = { refillMaxS: 20, floodS: 20, loopRadius: 12, loopSpeed: 6, clickFromS: 8, clicks: 5, clickEveryS: 2 } as const;
+
+/**
+ * L15's pose (plan; SP7c spec §12.3, Point 3 (a)), at seed '42' in the default profile, by a scratch scan (Task 43
+ * Step 0): no lake of the default caves regions' ((−16, −16) and (16, −16), 32 × 32 columns each) borders a dry cave
+ * net (a lake's rim voxel with cave air on its other side), and Task 38's timed runs name the heavier flood on the bench
+ * world a closed flooded cave breached into a cave net, its `def110k` (the body around (212, 15, 24) into the 481,822-voxel
+ * net; busy p95 67.3 ms at cap 8,192, not at rest after 200 s), so the pose is that flood's (one pose, the heavier). The
+ * eye floats in the dry net under the body: `rim`, (187, −6, −1), is a solid voxel with the body's finite water above it
+ * and the net's air to its west and below it, 30 blocks east of the eye and 20 above it, at the view's centre (yaw 90,
+ * pitch atan(20 / 30) = 33.7°); the eye in open air in a chamber of the net (563,685 voxels inside the scan's 26 × 26
+ * columns), every point of the loop (centre (145.5, −0.5)) in open air with the rim in sight; `click`, (159, −34, 1), a
+ * dry solid voxel under air on the chamber's floor 8.0 blocks from the eye, outside the rim column's 3 × 3 (the drain
+ * map's bound: column (9, 0) against (11, −1)). Its RD 12 disc meshes 2.78 M triangles (the stream legs' up to 3.0 M,
+ * LR's rule), and no reveal table lies within 9 columns of the pose's column (9, −1), so no spring column of its disc
+ * reveals during the leg. `bench.test.ts` pins the rim, the click and the eye on the generated world.
+ */
+export const BENCH_FLOOD_POSE = { x: 157.5, y: -25.5, z: -0.5, yaw: 90, pitch: 33.7, rim: [187, -6, -1], click: [159, -34, 1] } as const;
+
+/** L15 as a leg (`seconds` its caps: the refill's and the flood's); it ends on its own, not on a timeline. */
+export const BENCH_FLOOD_LEG: BenchLeg = {
+  name: 'L15',
+  seconds: BENCH_FLOOD.refillMaxS + BENCH_FLOOD.floodS,
+  speed: 0,
+  headings: [],
+  rdSteps: [],
+};
+
+/**
+ * Every leg, index = the record's `leg` (L0-L6 the timed script, L7-L9 the live legs, L10 the edit leg, L11 the save
+ * leg, L12 the paste leg, L13 the cave leg, L14 the X-ray leg, LW the water segment, LR the reveal leg, L15 the flood
+ * leg).
+ */
+export const ALL_LEGS: readonly BenchLeg[] = [
   ...BENCH_LEGS, ...BENCH_LIVE_LEGS, BENCH_EDIT_LEG, BENCH_SAVE_LEG, BENCH_PASTE_LEG, BENCH_CAVES_LEG, BENCH_XRAY_LEG, BENCH_WATER_LEG,
-  BENCH_REVEAL_LEG,
+  BENCH_REVEAL_LEG, BENCH_FLOOD_LEG,
 ];
 /** The first live leg's index. */
 const FIRST_LIVE = BENCH_LEGS.length;
@@ -484,7 +536,9 @@ const XRAY_LEG = CAVES_LEG + 1;
 /** LW's index. */
 const WATER_LEG = XRAY_LEG + 1;
 /** LR's index (SP7b spec §13.4: after LW, out of L0-L6's stream cells). */
-const REVEAL_LEG = WATER_LEG + 1;
+export const REVEAL_LEG = WATER_LEG + 1;
+/** L15's index (SP7c spec §12.3: after LR, out of L0-L6's stream cells). */
+const FLOOD_LEG = REVEAL_LEG + 1;
 
 /** Each leg's start, s, and the timed script's length (95 s; the live legs follow it). */
 const LEG_STARTS: readonly number[] = BENCH_LEGS.map((_, i) => BENCH_LEGS.slice(0, i).reduce((s, l) => s + l.seconds, 0));
@@ -1437,6 +1491,34 @@ export interface RevealFigures {
   readonly teleportError: string | null;
 }
 
+/**
+ * L15's block (SP7c spec §12.3): the flood pose; `refillMs`, from L15's start (the teleport's post) to the frame that
+ * found the disc revealed (null when it never did). Over the flood's 20 s (the refill's frames not counted): G1's parts
+ * `floodP95` (the snapped frame p95), `floodOver33` (the frames over 33 ms), `floodMainP95` (the p95 of the frame's
+ * main-thread time, as LR's `revealMainP95`), `floodTickP95` (the sim's own figure: the largest `tickP95Ms` of the
+ * `ticked` posts the page saw during the flood, plan: an upper bound, the stricter reading; null with none) and
+ * `floodEditVisibleP95` (the scripted clicks' edit → visible latency, `editLatency.ts`' rule: the `visible` samples
+ * recorded from the first click to the flood's end; null with none); recorded: `floodRemeshHzMax` (the most sim MESHes
+ * any one column was issued in any 1 s window of the flood; null when no flood ran), `simDropped` (the coordinator's
+ * sim MESHes dropped during the flood), `deferredMax` (the largest "+n deferred" of those posts) and `posts` (the posts
+ * seen). `timedOut` (`'refill'`) and `teleportError` (as LR's). A figure with no sample is null.
+ */
+export interface FloodFigures {
+  readonly pose: typeof BENCH_FLOOD_POSE;
+  readonly refillMs: number | null;
+  readonly floodP95: number | null;
+  readonly floodOver33: number;
+  readonly floodMainP95: number | null;
+  readonly floodTickP95: number | null;
+  readonly floodRemeshHzMax: number | null;
+  readonly simDropped: number;
+  readonly floodEditVisibleP95: number | null;
+  readonly deferredMax: number;
+  readonly posts: number;
+  readonly timedOut: readonly string[];
+  readonly teleportError: string | null;
+}
+
 /** What the driver knows of L10 (SP5a spec §6.2) and hands `summarizeBench`. */
 export interface BenchEditRun {
   /**
@@ -1940,6 +2022,81 @@ export interface BenchRevealRun {
 /** No LR (a run that ended before it, or a driver bound without the reveal hooks). */
 const NO_REVEAL_RUN: BenchRevealRun = { refillMs: null, hover: null, fly: null, simDistance: null, timedOut: [], teleportError: null };
 
+/**
+ * L15's hooks (SP7c spec §12.3): the page's teleport to block column (x, z) (as LR's: true once the camera moved there;
+ * rejected with the landing's failure), whether the RD 12 disc around the camera's column was revealed since that
+ * teleport, one voxel edit through the page's edit path (`state` and fluid byte `fluid`, its `expect` the voxel's value
+ * now, a click's edit), the sim's newest `ticked` figures (`SimFigures`, null before the first post), the sim MESHes
+ * the coordinator issued (`onSimIssue`), cumulative, as (cx, cz, ms) triples on the page's clock, and the coordinator's
+ * `simDropped` so far.
+ */
+export interface BenchFloodHooks {
+  teleport(x: number, z: number): Promise<boolean>;
+  settled(): boolean;
+  edit(x: number, y: number, z: number, state: number, fluid: number): void;
+  simFigures(): { readonly tickP95Ms: number; readonly deferred: number; readonly posts: number } | null;
+  simIssues(): Float64Array /* sim MESH issue times per column, cumulative: (cx, cz, ms) triples */;
+  simDropped(): number;
+}
+
+/** What the driver knows of L15 (SP7c spec §12.3) and hands `summarizeBench`. */
+export interface BenchFloodRun {
+  /** From L15's start to the frame that found the disc revealed, ms; null when it never did. */
+  readonly refillMs: number | null;
+  /** The flood's script window [tS0, tS1), s; null when it never started. */
+  readonly flood: { readonly tS0: number; readonly tS1: number } | null;
+  /** The largest `tickP95Ms` of the `ticked` posts seen during the flood; null with none. */
+  readonly tickP95Ms: number | null;
+  /** The largest `deferred` of those posts (0 with none), and how many were seen. */
+  readonly deferredMax: number;
+  readonly posts: number;
+  /** The sim MESHes issued during the flood, (cx, cz, ms) triples. */
+  readonly issues: Float64Array;
+  /** The coordinator's sim MESHes dropped during the flood. */
+  readonly simDropped: number;
+  /** The edit latency's `visible` samples recorded from the first click to the flood's end, [from, to); null without. */
+  readonly samples: { readonly from: number; readonly to: number } | null;
+  /** `'refill'` for a refill still pending at its cap. */
+  readonly timedOut: readonly string[];
+  /** Why the teleport did not arrive (`name: message`, or that it did not move the camera); null otherwise. */
+  readonly teleportError: string | null;
+}
+
+/** No L15 (a run that ended before it, or a driver bound without the flood hooks). */
+const NO_FLOOD_RUN: BenchFloodRun = {
+  refillMs: null, flood: null, tickP95Ms: null, deferredMax: 0, posts: 0, issues: new Float64Array(0), simDropped: 0, samples: null, timedOut: [],
+  teleportError: null,
+};
+
+/**
+ * The page's log of the sim MESHes the coordinator issues (SP7c spec §12.3; `CoordinatorOptions.onSimIssue`): each as
+ * (cx, cz, ms) in a growable `Float64Array` (doubled when full), read by L15 through `view` (the triples so far; a later
+ * push may move them, so a reader keeps indices, not the array).
+ */
+export interface SimIssueLog {
+  push(cx: number, cz: number, tMs: number): void;
+  view(): Float64Array;
+}
+
+export function createSimIssueLog(): SimIssueLog {
+  let buf = new Float64Array(3 * 1024);
+  let n = 0;
+  return {
+    push(cx, cz, tMs) {
+      if (n + 3 > buf.length) {
+        const grown = new Float64Array(2 * buf.length);
+        grown.set(buf);
+        buf = grown;
+      }
+      buf[n] = cx;
+      buf[n + 1] = cz;
+      buf[n + 2] = tMs;
+      n += 3;
+    },
+    view: () => buf.subarray(0, n),
+  };
+}
+
 /** The bench's JSON (spec §8.3; SP4c spec §8.4's `live`; SP5a spec §6.2's `edit`). */
 export interface BenchResult {
   readonly route: 'bench=medium';
@@ -1980,6 +2137,8 @@ export interface BenchResult {
   readonly water: WaterFigures;
   /** LR: the reveal leg (SP7b spec §13.4). */
   readonly reveal: RevealFigures;
+  /** L15: the flood leg (SP7c spec §12.3). */
+  readonly flood: FloodFigures;
   /** Every frame whose snapped time is over 33 ms: its raw delta and its own and the previous frame's main ms. */
   readonly longFrames: ReadonlyArray<{
     readonly frame: number; readonly leg: string; readonly rawMs: number; readonly snappedMs: number; readonly mainMs: number;
@@ -2515,6 +2674,50 @@ function revealFiguresOf(rec: BenchRecord, idx: readonly number[], run: BenchRev
   };
 }
 
+/** The sim's remesh rate (SP7c spec §12.3): the most of `issues`' (cx, cz, ms) triples of one column in any 1 s window. */
+function remeshHzMax(issues: Float64Array): number {
+  const byColumn = new Map<number, number[]>();
+  for (let k = 0; k + 2 < issues.length; k += 3) {
+    const key = colKey(issues[k]!, issues[k + 1]!);
+    const times = byColumn.get(key);
+    if (times === undefined) byColumn.set(key, [issues[k + 2]!]);
+    else times.push(issues[k + 2]!);
+  }
+  let most = 0;
+  for (const times of byColumn.values()) {
+    times.sort((a, b) => a - b);
+    // The window [times[i], times[i] + 1000): its first issue is one of the column's.
+    for (let i = 0, j = 0; i < times.length; i++) {
+      while (j < times.length && times[j]! < times[i]! + 1000) j++;
+      most = Math.max(most, j - i);
+    }
+  }
+  return most;
+}
+
+/** L15's block (SP7c spec §12.3) over its rows `idx`: G1's frame parts over the flood's frames, the refill's left out. */
+function floodFiguresOf(rec: BenchRecord, idx: readonly number[], fixed: BenchFixed, run: BenchFloodRun): FloodFigures {
+  const w = run.flood;
+  const rows = w === null ? [] : idx.filter((i) => rec.tMs[i]! >= w.tS0 * 1000 && rec.tMs[i]! < w.tS1 * 1000);
+  const snapped = pick(rec.snappedMs, rows);
+  const s = run.samples;
+  return {
+    pose: BENCH_FLOOD_POSE,
+    refillMs: run.refillMs,
+    floodP95: percentileOrNull(snapped, 95),
+    floodOver33: countIf(snapped, (v) => v > LONG_FRAME_MS),
+    floodMainP95: percentileOrNull(pick(rec.mainMs, rows), 95),
+    floodTickP95: run.tickP95Ms,
+    floodRemeshHzMax: w === null ? null : remeshHzMax(run.issues),
+    simDropped: run.simDropped,
+    floodEditVisibleP95: s === null ? null : percentileOrNull(fixed.edit.visible.subarray(s.from, s.to), 95),
+    deferredMax: run.deferredMax,
+    posts: run.posts,
+    timedOut: [...run.timedOut],
+    teleportError: run.teleportError,
+  };
+}
+
 /**
  * The bench's JSON from its record and the fixed figures (spec §8.3): `stream` over L1-L6 (the streaming legs; L0's
  * hover only settles the first frames), the same frame figures per leg, L5's refill and L6's frames, `live` over L7-L9
@@ -2522,7 +2725,8 @@ function revealFiguresOf(rec: BenchRecord, idx: readonly number[], run: BenchRev
  * `saveRun` (SP5b spec §6.2), `paste` over L12 with the driver's `pasteRun` and `saveRun`'s flushes (SP5c spec §10.4),
  * `caves` over L13 with the driver's `caveRun` and `xray` over L14 with its `xrayRun` (SP6a spec §10.6), `water` over LW
  * with its `waterRun` (SP7a spec §13.6; its frames are its own leg's, never the stream's), `reveal` over LR with its
- * `revealRun` (SP7b spec §13.4; its frames its own leg's, as LW's), every long frame and every
+ * `revealRun` (SP7b spec §13.4; its frames its own leg's, as LW's), `flood` over L15 with its `floodRun` and the edit
+ * latency's samples (SP7c spec §12.3; its frames its own leg's), every long frame and every
  * structural frame. `gpuMB` is the largest per-frame sum of the breakdown, which is reported at that
  * frame. The live legs' MESH set is the RD they ran at: 12, or the reservation's
  * cap below it. It throws on a full record (`n` at `capacity`), whose last frames were dropped (final review GOV-7).
@@ -2538,6 +2742,7 @@ export function summarizeBench(
   xrayRun: BenchXrayRun = NO_XRAY_RUN,
   waterRun: BenchWaterRun = NO_WATER_RUN,
   revealRun: BenchRevealRun = NO_REVEAL_RUN,
+  floodRun: BenchFloodRun = NO_FLOOD_RUN,
 ): BenchResult {
   // A full record dropped the frames after it, so the last legs' figures (L11's parts) would read a cut part (final
   // review GOV-7): an error, not a JSON.
@@ -2628,6 +2833,7 @@ export function summarizeBench(
     xray: xrayFiguresOf(rec, byLeg[XRAY_LEG]!, xrayRun),
     water: waterFiguresOf(rec, byLeg[WATER_LEG]!, waterRun),
     reveal: revealFiguresOf(rec, byLeg[REVEAL_LEG]!, revealRun),
+    flood: floodFiguresOf(rec, byLeg[FLOOD_LEG]!, fixed, floodRun),
     longFrames,
     structuralFrames,
   };
@@ -2897,6 +3103,8 @@ export interface BenchWorld {
   readonly water?: BenchWaterHooks;
   /** LR's hooks (SP7b spec §13.4): the teleport, its disc, the simulation distance. Absent, the script ends after LW. */
   readonly reveal?: BenchRevealHooks;
+  /** L15's hooks (SP7c spec §12.3): the teleport, its disc, the edit, the sim's figures. Absent, the script ends after LR. */
+  readonly flood?: BenchFloodHooks;
   /** The review scenes' clock (SP5a spec §6.5): fixed at `hours` (0 … 24) and paused. */
   setTime(hours: number): void;
   /** The review scenes' mode (SP5a spec §6.5): F's path (`toggleMode`, the near plane) when the mode differs. */
@@ -2926,7 +3134,9 @@ export interface BenchWorld {
  * LW follows L14 (`BENCH_WATER`, SP7a spec §13.6) at RD 12: L14's X-ray off (`xray.toggle`) and its edit set back
  * (`xray.set`), `water.teleport` to the coast pose's column, its parts at the
  * coast pose through `water.setWaterTier`. With `reveal` bound too, LR follows LW (`BENCH_REVEAL`, SP7b spec §13.4; never
- * after LW's time-out): `reveal.teleport` to the reveal pose's column, the refill, the hover and the flight. `simRd`
+ * after LW's time-out): `reveal.teleport` to the reveal pose's column, the refill, the hover and the flight. With `flood`
+ * bound too, L15 follows LR (`BENCH_FLOOD`, SP7c spec §12.3; never after LR's time-out): `flood.teleport` to the flood
+ * pose's column, the refill, then the rim broken and the clicks through `flood.edit` while the camera loops. `simRd`
  * (`&sim=rd`, bench only) tells the page to run its reveal manager at the RD. The page writes each
  * rendered frame into
  * `record` (`createBenchRecorder`). `fail` ends the script with an error (a failure after the reveal), once.
@@ -3007,7 +3217,7 @@ const L11_PARTS = 2;
 /** L12's parts' caps, s, in `BENCH_PASTE_PARTS`' order. */
 const PASTE_CAPS: readonly number[] = [BENCH_PASTE.hoverS, BENCH_PASTE.houseMaxS, BENCH_PASTE.maxMaxS, BENCH_PASTE.sweepS];
 /** The leg index after the last leg: the script has ended (rulings P51). */
-const DONE_LEG = REVEAL_LEG + 1;
+const DONE_LEG = FLOOD_LEG + 1;
 /** L13's phases: the finder's answer awaited, the flight to the route's start, the walk, the culling-off segment. */
 const L13_FIND = 0;
 const L13_FLY = 1;
@@ -3049,6 +3259,10 @@ const LR_FLY = 2;
 /** LR's script times in the driver's `revealTimes`: its start, the hover's start, the flight's start, its end. */
 const LRT_START = 0;
 const LRT_END = 3;
+/** L15's script times in the driver's `floodTimes`: its start, the flood's start (the measured start), its end. */
+const L15_START = 0;
+const L15_FLOOD = 1;
+const L15_END = 2;
 /** One L14 segment's slots in the driver's `xraySeg` (`SEGMENTS` segments): see `BenchXraySegment`. */
 const SEG_RD = 0;
 const SEG_ON0 = 1;
@@ -3066,6 +3280,20 @@ const yawOf = (dx: number, dz: number): number => {
   const deg = (Math.atan2(dx, -dz) * 180) / Math.PI;
   return deg < 0 ? deg + 360 : deg;
 };
+/**
+ * L15's loop (SP7c spec §12.3; plan, `BENCH_FLOOD`): the rim's centre (x, y, z), the circle's centre (x, z),
+ * `loopRadius` farther from the rim's column than the pose along the horizontal line from the rim through it, and the
+ * pose's angle around it (x = centre + r·sin, z = centre + r·cos).
+ */
+const FLOOD_RIM = [BENCH_FLOOD_POSE.rim[0] + 0.5, BENCH_FLOOD_POSE.rim[1] + 0.5, BENCH_FLOOD_POSE.rim[2] + 0.5] as const;
+const FLOOD_LOOP = (() => {
+  const hx = BENCH_FLOOD_POSE.x - FLOOD_RIM[0];
+  const hz = BENCH_FLOOD_POSE.z - FLOOD_RIM[2];
+  const h = Math.hypot(hx, hz);
+  const cx = BENCH_FLOOD_POSE.x + (BENCH_FLOOD.loopRadius * hx) / h;
+  const cz = BENCH_FLOOD_POSE.z + (BENCH_FLOOD.loopRadius * hz) / h;
+  return { cx, cz, a0: Math.atan2(BENCH_FLOOD_POSE.x - cx, BENCH_FLOOD_POSE.z - cz) };
+})();
 /** The kinds' names by id (`CAVE_KIND`), for the `caves` block's `routeKinds`. */
 const CAVE_KIND_NAMES: readonly string[] = (() => {
   const names = Array.from({ length: 16 }, (_, k) => `kind${k}`);
@@ -3237,6 +3465,27 @@ export function createBenchDriver(o: {
   const revealTimes = new Float64Array(4).fill(Number.NaN);
   let revealSim = Number.NaN;
   const revealTimedOut: string[] = [];
+  // L15 (SP7c spec §12.3): its hooks (null until `bind`, and without them no L15), whether it started, whether its
+  // teleport arrived and why it did not, its script times (`L15_*`: the start, the flood's, the end; NaN where not
+  // reached), the clicks posted, and over the flood: the posts' count at its start and the last seen, the largest tick
+  // p95 (NaN before a post) and deferred count, the issue log's length and `simDropped` at its start, the edit latency's
+  // samples at the first click and at the end (NaN before), the issues logged and the drops, and the time-outs.
+  let floodHooks: BenchFloodHooks | null = null;
+  let floodStarted = false;
+  let floodArrived = false;
+  let floodError: string | null = null;
+  const floodTimes = new Float64Array(3).fill(Number.NaN);
+  let floodClicks = 0;
+  let floodPosts0 = 0;
+  let floodPostsSeen = 0;
+  let floodTickMax = Number.NaN;
+  let floodDeferredMax = 0;
+  let floodIssues0 = 0;
+  let floodDropped0 = 0;
+  const floodSamples = Float64Array.of(Number.NaN, Number.NaN);
+  let floodIssues: Float64Array = new Float64Array(0);
+  let floodDropped = 0;
+  const floodTimedOut: string[] = [];
   const capped = (rd: number): number => Math.min(rd, rdMax);
 
   /** The live legs' pose (SP4c spec §8.4): x, z and the yaw kept; pitch −15; y 150 until L9's arrival, then kept. */
@@ -4227,6 +4476,90 @@ export function createBenchDriver(o: {
     }
     return true;
   };
+  /** L15's flood pose (SP7c spec §12.3). */
+  const floodPose = (out: BenchPose): void => {
+    out.x = BENCH_FLOOD_POSE.x;
+    out.y = BENCH_FLOOD_POSE.y;
+    out.z = BENCH_FLOOD_POSE.z;
+    out.yaw = BENCH_FLOOD_POSE.yaw;
+    out.pitch = BENCH_FLOOD_POSE.pitch;
+  };
+  /** L15's loop `into` s after the measured start: on the circle at the pose's y, facing the rim's centre. */
+  const floodLoop = (into: number, out: BenchPose): void => {
+    const a = FLOOD_LOOP.a0 + (BENCH_FLOOD.loopSpeed / BENCH_FLOOD.loopRadius) * into;
+    out.x = FLOOD_LOOP.cx + BENCH_FLOOD.loopRadius * Math.sin(a);
+    out.y = BENCH_FLOOD_POSE.y;
+    out.z = FLOOD_LOOP.cz + BENCH_FLOOD.loopRadius * Math.cos(a);
+    const dx = FLOOD_RIM[0] - out.x;
+    const dz = FLOOD_RIM[2] - out.z;
+    out.yaw = yawOf(dx, dz);
+    out.pitch = (Math.atan2(FLOOD_RIM[1] - out.y, Math.hypot(dx, dz)) * 180) / Math.PI;
+  };
+  /** The sim's newest `ticked` figures read once a frame over the flood: a new post's tick p95 and deferred count. */
+  const floodSample = (h: BenchFloodHooks): void => {
+    const f = h.simFigures();
+    if (f === null || f.posts === floodPostsSeen) return;
+    floodPostsSeen = f.posts;
+    floodTickMax = Number.isNaN(floodTickMax) ? f.tickP95Ms : Math.max(floodTickMax, f.tickP95Ms);
+    floodDeferredMax = Math.max(floodDeferredMax, f.deferred);
+  };
+  /**
+   * One frame of L15 at `tS` (SP7c spec §12.3), after `livePose`: at its first frame the teleport posted (RD 12), the
+   * camera left where it is until it arrives, then the flood pose until the disc is revealed (at most `refillMaxS` from
+   * L15's start); at the flood's first frame (the measured start) the figures' starts read and the rim broken through
+   * `edit`; then the loop for `floodS`, each frame the sim's figures read, the clicks posted from `clickFromS` every
+   * `clickEveryS` (a stone placed at `click`, then broken, alternately); then the end, where the figures are read.
+   * False once the leg has ended (a refill at its cap is named in `timedOut`).
+   */
+  const floodStep = (tS: number, out: BenchPose): boolean => {
+    const h = floodHooks!;
+    if (!floodStarted) {
+      floodStarted = true;
+      floodTimes[L15_START] = tS;
+      scriptRd = BENCH_RD;
+      h.teleport(BENCH_FLOOD_POSE.x, BENCH_FLOOD_POSE.z).then((ok) => {
+        if (ok) floodArrived = true;
+        else floodError = 'the teleport did not move the camera';
+      }, (e: unknown) => {
+        floodError = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+      });
+      return true;
+    }
+    if (Number.isNaN(floodTimes[L15_FLOOD]!)) {
+      if (floodArrived) floodPose(out);
+      if (!floodArrived || !h.settled()) {
+        if (tS - floodTimes[L15_START]! < BENCH_FLOOD.refillMaxS - XRAY_EPS_S) return true;
+        floodTimedOut.push('refill');
+        floodTimes[L15_END] = tS;
+        return false;
+      }
+      // The measured start: the figures' starts read, then the rim broken.
+      floodTimes[L15_FLOOD] = tS;
+      floodPosts0 = floodPostsSeen = h.simFigures()?.posts ?? 0;
+      floodIssues0 = h.simIssues().length;
+      floodDropped0 = h.simDropped();
+      const [rx, ry, rz] = BENCH_FLOOD_POSE.rim;
+      h.edit(rx, ry, rz, AIR, 0);
+    }
+    const into = tS - floodTimes[L15_FLOOD]!;
+    floodSample(h);
+    if (into >= BENCH_FLOOD.floodS - XRAY_EPS_S) {
+      floodTimes[L15_END] = tS;
+      floodIssues = h.simIssues().slice(floodIssues0);
+      floodDropped = h.simDropped() - floodDropped0;
+      if (save !== null && floodClicks > 0) floodSamples[1] = save.samples();
+      return false;
+    }
+    // The clicks: k at `clickFromS + k · clickEveryS`, a stone on even k, air on odd.
+    while (floodClicks < BENCH_FLOOD.clicks && into >= BENCH_FLOOD.clickFromS + floodClicks * BENCH_FLOOD.clickEveryS - XRAY_EPS_S) {
+      if (floodClicks === 0 && save !== null) floodSamples[0] = save.samples();
+      const [cx, cy, cz] = BENCH_FLOOD_POSE.click;
+      h.edit(cx, cy, cz, floodClicks % 2 === 0 ? STONE : AIR, 0);
+      floodClicks++;
+    }
+    floodLoop(into, out);
+    return true;
+  };
   /** LR's part `phase`'s window [its start, the next's or the end), or null when it never started. */
   const revealWindow = (phase: number): { tS0: number; tS1: number } | null => {
     const t0 = revealTimes[phase]!;
@@ -4283,7 +4616,7 @@ export function createBenchDriver(o: {
         if (leg === 9) toEdit = true;
         else next = (leg + 1) as LiveLeg;
       }
-    } else if (liveLeg < EDIT_LEG || liveLeg > REVEAL_LEG) return false;
+    } else if (liveLeg < EDIT_LEG || liveLeg > FLOOD_LEG) return false;
     if (o.shot === 'apply-mid' && !Number.isNaN(l7StartS) && tS - l7StartS >= APPLY_MID_AFTER_S) frozenLive = true;
     if (o.shot === 'teleport' && !Number.isNaN(arrivedS) && tS - arrivedS >= TELEPORT_SHOT_AFTER_S) frozenLive = true;
     if (frozenLive) return true;
@@ -4350,6 +4683,15 @@ export function createBenchDriver(o: {
       legStartS = tS;
     }
     if (liveLeg === REVEAL_LEG && !revealStep(tS, out)) {
+      // LR ended: L15 follows when its hooks are bound (SP7c spec §12.3; never after LR's time-out).
+      if (floodHooks === null || revealTimedOut.length > 0) {
+        liveLeg = DONE_LEG;
+        return false;
+      }
+      liveLeg = FLOOD_LEG;
+      legStartS = tS;
+    }
+    if (liveLeg === FLOOD_LEG && !floodStep(tS, out)) {
       liveLeg = DONE_LEG;
       return false;
     }
@@ -4375,6 +4717,7 @@ export function createBenchDriver(o: {
       xray = world.xray ?? null;
       water = world.water ?? null;
       revealHooks = world.reveal ?? null;
+      floodHooks = world.flood ?? null;
       sceneHooks = { setTime: (h) => world.setTime(h), walk: (on) => world.walk(on) };
     },
     pose(tS, out, fogRd) {
@@ -4470,6 +4813,16 @@ export function createBenchDriver(o: {
             refillMs: Number.isNaN(revealTimes[LR_HOVER]!) ? null : (revealTimes[LR_HOVER]! - revealTimes[LRT_START]!) * 1000,
             hover: revealWindow(LR_HOVER), fly: revealWindow(LR_FLY), simDistance: Number.isNaN(revealSim) ? null : revealSim,
             timedOut: [...revealTimedOut], teleportError: revealError,
+          },
+          {
+            refillMs: Number.isNaN(floodTimes[L15_FLOOD]!) ? null : (floodTimes[L15_FLOOD]! - floodTimes[L15_START]!) * 1000,
+            flood: Number.isNaN(floodTimes[L15_FLOOD]!) ? null : {
+              tS0: floodTimes[L15_FLOOD]!, tS1: Number.isNaN(floodTimes[L15_END]!) ? Number.POSITIVE_INFINITY : floodTimes[L15_END]!,
+            },
+            tickP95Ms: Number.isNaN(floodTickMax) ? null : floodTickMax, deferredMax: floodDeferredMax, posts: floodPostsSeen - floodPosts0,
+            issues: floodIssues, simDropped: floodDropped,
+            samples: Number.isNaN(floodSamples[0]!) || Number.isNaN(floodSamples[1]!) ? null : { from: floodSamples[0]!, to: floodSamples[1]! },
+            timedOut: [...floodTimedOut], teleportError: floodError,
           },
         );
       } catch (e) {
@@ -4587,11 +4940,11 @@ export async function mountBenchRoute(app: HTMLElement, query: URLSearchParams):
   const driver = createBenchDriver({ shot, publish, simRd: benchSimRd(query) });
   const { mountWorldPage } = await import('./worldPage');
   // The legs after the timed script at their caps: the live legs, L10, L11 (its hover included), L12 (its fill included),
-  // L13, L14, LW and LR.
+  // L13, L14, LW, LR and L15.
   const liveS = BENCH_LIVE_LEGS.reduce((t, l) => t + l.seconds, 0) + BENCH_EDIT_LEG.seconds + BENCH_SAVE_LEG.seconds
     + BENCH_PASTE.fillMaxS + BENCH_PASTE_LEG.seconds + BENCH_CAVES_LEG.seconds + BENCH_XRAY_LEG.seconds + BENCH_WATER_LEG.seconds
-    + BENCH_REVEAL_LEG.seconds;
-  panel?.say(`running the ${BENCH_SECONDS} s script, then the live, edit, save, paste, cave, X-ray, water and reveal legs (up to ${liveS} s more) after the reveal (keep this tab in front)…`);
+    + BENCH_REVEAL_LEG.seconds + BENCH_FLOOD_LEG.seconds;
+  panel?.say(`running the ${BENCH_SECONDS} s script, then the live, edit, save, paste, cave, X-ray, water, reveal and flood legs (up to ${liveS} s more) after the reveal (keep this tab in front)…`);
   const page = await mountWorldPage(app, benchQuery(query), benchHash(), { hud: false, overlay: false, bench: driver });
   if (page.state !== 'revealed' && !published) publish.result({ route: 'bench=medium', error: `the world did not load (page ${page.state})` });
 }

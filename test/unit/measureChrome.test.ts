@@ -110,13 +110,13 @@ describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
     expect(outputName(args({ route: 'bench', gpu: 'iris' }))).toBe('bench-iris-chrome.json');
   });
 
-  test('the result poll\'s timeout covers the whole bench script at its caps (813 s at 240 Hz) with 10 minutes to spare for the load (SP7b rulings R33 (6))', () => {
+  test('the result poll\'s timeout covers the whole bench script at its caps (853 s at 240 Hz, SP7c\'s L15 included) with 10 minutes to spare for the load (SP7b rulings R33 (6))', () => {
     expect(RESULT_TIMEOUT_MS).toBeGreaterThanOrEqual((Math.floor(BENCH_FRAME_CAPACITY / 240) + 600) * 1000);
   });
 
-  test('every route writes to assets/sp7b since SP7b (SP7b spec §1.3); SP4a\'s-SP7a\'s files stay where they are', () => {
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7b');
-    expect(ASSETS.endsWith('assets/sp7b')).toBe(true);
+  test('every route writes to assets/sp7c since SP7c (SP7c spec §12.3); SP4a\'s-SP7b\'s files stay where they are', () => {
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7c');
+    expect(ASSETS.endsWith('assets/sp7c')).toBe(true);
   });
 
   test('the bench summary line, read defensively', () => {
@@ -166,10 +166,10 @@ describe('measureChrome: the enter route (SP5b spec §6.2)', () => {
     expect(enterSummary([], { gpu: 'iris', renderer: IRIS, shaderCache: 'cold', newWorldRevealMs: ms }).newWorldRevealMs).toBe(2345.5);
   });
 
-  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp7b/`', () => {
+  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp7c/`', () => {
     expect(outputName(args({ route: 'enter', gpu: 'iris' }))).toBe('enter-iris-chrome.json');
     expect(outputName(args({ route: 'enter', gpu: 'rtx' }))).toBe('enter-rtx-chrome.json');
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7b');
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7c');
   });
 
   test('`enterRatio` of pairs whose first is 10× slower is the median of the five kept pairs\' ratios (the first discarded)', () => {

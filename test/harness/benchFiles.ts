@@ -283,3 +283,70 @@ export function revealFigures(bench: { readonly reveal?: RevealOf }): { readonly
     },
   };
 }
+
+/** The `flood` block of a bench file (`bench.ts`' FloodFigures, SP7c spec §12.3): the flood leg L15's. */
+export interface FloodOf {
+  readonly refillMs: number | null;
+  readonly floodP95: number | null;
+  readonly floodOver33: number;
+  readonly floodMainP95: number | null;
+  readonly floodTickP95: number | null;
+  readonly floodRemeshHzMax: number | null;
+  readonly simDropped: number;
+  readonly floodEditVisibleP95: number | null;
+  readonly deferredMax: number;
+  readonly posts: number;
+  readonly timedOut: readonly string[];
+  readonly teleportError: string | null;
+}
+
+/**
+ * G1's five L15 parts (SP7c spec §12.3; added parked at 'SP7e' by Task 43, gated from Task 44 at 16.7, 0, 6, 4 and 50):
+ * LR's frame bounds, the sim's tick p95 bound and G2's edit → visible bound held during a flood.
+ */
+export interface FloodGate {
+  readonly floodP95: number;
+  readonly floodOver33: number;
+  readonly floodMainP95: number;
+  readonly floodTickP95: number;
+  readonly floodEditVisibleP95: number;
+}
+
+/** L15's recorded figures (SP7c spec §12.3), never gated: the refill, the remesh rate, the drops, the deferred and the posts. */
+export interface FloodRecorded {
+  readonly refillMs: number | null;
+  readonly floodRemeshHzMax: number | null;
+  readonly simDropped: number;
+  readonly deferredMax: number;
+  readonly posts: number;
+}
+
+/**
+ * L15's figures from a bench file (SP7c spec §12.3): its `flood` block parsed; `failures` the reasons it cannot be gated
+ * (no block, as in a file from before SP7c; a refill at its cap or a teleport that failed; a gated part not measured),
+ * [] when none; `gate` G1's five parts (NaN where missing, which no gate passes, as `revealFigures`'); `recorded` the
+ * recorded figures, null with no block.
+ */
+export function floodFigures(bench: { readonly flood?: FloodOf }): { readonly failures: string[]; readonly gate: FloodGate; readonly recorded: FloodRecorded | null } {
+  const f = bench.flood;
+  if (f === undefined) {
+    return {
+      failures: ['no flood block (L15)'],
+      gate: { floodP95: Number.NaN, floodOver33: Number.NaN, floodMainP95: Number.NaN, floodTickP95: Number.NaN, floodEditVisibleP95: Number.NaN },
+      recorded: null,
+    };
+  }
+  const failures: string[] = [];
+  if (f.timedOut.length > 0) failures.push(`timedOut ${f.timedOut.join(', ')}`);
+  if (f.teleportError !== null) failures.push(`teleportError ${f.teleportError}`);
+  for (const k of ['floodP95', 'floodMainP95', 'floodTickP95', 'floodEditVisibleP95'] as const) if (f[k] === null) failures.push(`${k} not measured`);
+  const num = (v: number | null): number => v ?? Number.NaN;
+  return {
+    failures,
+    gate: {
+      floodP95: num(f.floodP95), floodOver33: f.floodOver33, floodMainP95: num(f.floodMainP95), floodTickP95: num(f.floodTickP95),
+      floodEditVisibleP95: num(f.floodEditVisibleP95),
+    },
+    recorded: { refillMs: f.refillMs, floodRemeshHzMax: f.floodRemeshHzMax, simDropped: f.simDropped, deferredMax: f.deferredMax, posts: f.posts },
+  };
+}

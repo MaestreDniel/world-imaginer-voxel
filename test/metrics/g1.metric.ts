@@ -28,11 +28,12 @@ import { metricTest } from '../harness/metric';
  * shape is checked first: route `bench=medium`, the renderer naming the Iris Xe, RegionBatch, RD 12, the default
  * profile, a cold driver shader cache (rulings R11), the window fullscreen at 1920 × 1080 with a 1920 × 1080 @ 1
  * viewport (final review GOV-4), 4 workers in the w4 file, the `gpuMB` breakdown fields,
- * `structuralFrames` present, every entry's `leg` one of L0-L14 or LW, with every SP4b-leg entry's
+ * `structuralFrames` present, every entry's `leg` one of L0-L14, LW, LR or L15, with every SP4b-leg entry's
  * (`leg` L0-L6) `stutterMs` ≤ 33 ms (the larger of its own snapped frame and the next one's, §8.4; rulings R10; SP4c's
  * live legs L7-L9 are `G1.live`'s; SP5a's edit leg L10's long frames are its `over33`, an exit check, not a G1 part;
  * SP5b's save leg L11's are `G2.flush`'s parts, SP5c's paste leg L12's `G2.paste`'s, SP6a's cave and X-ray legs L13 and
- * L14's `G1.caves`' and `G1.xray`'s, SP7a's water segment LW's `G1.water`'s),
+ * L14's `G1.caves`' and `G1.xray`'s, SP7a's water segment LW's `G1.water`'s, SP7b's reveal leg LR's `G1.reveal`'s and
+ * SP7c's flood leg L15's G1's flood parts, parked until Task 44),
  * `partialColumnFrames` and `mixedColumnFrames` 0. The six gated parts:
  * - `mediumStreamP95`: the default run's `stream.frames.p95`, max 16.7;
  * - `mediumStreamOver33`: its `stream.frames.over33`, max 0;
@@ -295,6 +296,11 @@ const CAVE_LEGS: ReadonlySet<string> = new Set(['L13', 'L14']);
 const WATER_LEGS: ReadonlySet<string> = new Set(['LW']);
 /** SP7b's reveal leg LR, after LW (SP7b spec §13.4, D24): known; its parts are read from the `reveal` block. */
 const REVEAL_LEGS: ReadonlySet<string> = new Set(['LR']);
+/**
+ * SP7c's flood leg L15, after LR (SP7c spec §12.3): known; its parts are read from the `flood` block (`floodFigures`), its
+ * G1 parts parked at 'SP7e' until Task 44's Chrome files (no `G1.flood` call yet: the gated reads are `assets/sp7b`'s).
+ */
+const FLOOD_LEGS: ReadonlySet<string> = new Set(['L15']);
 
 /** A frame block of a bench JSON (`stream` over L1-L6, `live` over L7-L9, `edit.frames` over L10; `bench.ts`' StreamFigures). */
 interface BenchFrames {
@@ -550,9 +556,9 @@ function checkBench(file: string, workers: number | null): Bench {
   // review GOV-3).
   const unknown = b.structuralFrames!
     .filter((e) => !SP4B_LEGS.has(e.leg) && !LIVE_LEGS.has(e.leg) && !EDIT_LEGS.has(e.leg) && !PASTE_LEGS.has(e.leg) && !CAVE_LEGS.has(e.leg) && !WATER_LEGS.has(e.leg)
-      && !REVEAL_LEGS.has(e.leg))
+      && !REVEAL_LEGS.has(e.leg) && !FLOOD_LEGS.has(e.leg))
     .map((e) => e.leg);
-  expect(unknown, `${file}: structural frames of a leg outside L0-L14, LW and LR`).toEqual([]);
+  expect(unknown, `${file}: structural frames of a leg outside L0-L14, LW, LR and L15`).toEqual([]);
   // SP4b's legs only, so the re-asserted streaming cells stay as SP4b gated them; L7-L9 are `G1.live`'s (SP4c spec §8.4);
   // L10's long frames are its `over33`, an exit check (SP5a spec §6.2), recorded by `G2.edit`.
   const over = b.structuralFrames!.filter((e) => SP4B_LEGS.has(e.leg) && !(e.stutterMs <= OVER_MS));

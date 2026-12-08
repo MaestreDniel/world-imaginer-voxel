@@ -256,6 +256,11 @@ export interface CoordinatorOptions {
   readonly onEditStaged?: (cx: number, cz: number) => void;
   /** The clock of the sim ring's throttle (SP7c spec §5.3; ms); `performance.now` by default. */
   readonly now?: () => number;
+  /**
+   * Called at each sim MESH issued (SP7c spec §5.3, §12.3: the bench's L15 counts each column's sim remeshes per
+   * second), with its column and the issue's time on `now`'s clock.
+   */
+  readonly onSimIssue?: (cx: number, cz: number, nowMs: number) => void;
 }
 
 /** One stage's columns in the current set: needed, done, in flight and queued (in its heap). */
@@ -616,6 +621,7 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
   const simIssued = new Uint8Array(SLOTS);
   const simRing = createSimRing({ slots: SLOTS, intervalMs: SIM_REMESH_MS, inFlightCap: SIM_MESH_IN_FLIGHT });
   const now = o.now ?? (() => performance.now());
+  const onSimIssue = o.onSimIssue ?? null;
 
   // The heaps (spec §3.3, §3.5, §3.7): heap h's entries at [h·SLOTS, h·SLOTS + len[h]); each entry's key and colKey tie
   // are stored per (heap, slot) when pushed, so a heap's order never depends on state that changes while it waits.
@@ -1317,7 +1323,9 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
         meshSeq[s] = meshSeq[s]! + 1;
         simIssued[s] = 1;
         simWanted[s] = 0;
-        simRing.issued(s, now());
+        const t = now();
+        simRing.issued(s, t);
+        if (onSimIssue !== null) onSimIssue(cx, cz, t);
       }
       issuedSeq[s] = meshSeq[s]!;
       issuedEditSeq[s] = editSeq[s]!;

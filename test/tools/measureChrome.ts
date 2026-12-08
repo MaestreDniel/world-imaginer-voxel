@@ -1,10 +1,11 @@
 /**
  * The agents' Chrome cells of the GPU measurements (SP4a spec §1.2, §9.5; SP4b spec §8.3, §8.4, §8.7; SP4c spec §8.4,
  * §8.7; SP5b spec §6.2; not in CI): drives the spike page (`?spike=batch`), the flight route (`?flight=sp4a`), the
- * streaming bench (`?bench=medium`: SP4c's live legs, SP5a's edit, SP5b's save, SP5c's paste, SP6a's cave and X-ray legs) or the
+ * streaming bench (`?bench=medium`: SP4c's live legs, SP5a's edit, SP5b's save, SP5c's paste, SP6a's cave and X-ray legs,
+ * SP7a's water segment, SP7b's reveal leg, SP7c's flood leg) or the
  * enter bench (`?bench=enter`, `runEnter`) in our own headful Chrome on a hardware GPU, reads the page's JSON over CDP
- * and writes it into `docs/superpowers/specs/assets/sp7b/` (every route since SP7b, SP7b spec §1.3; SP4a's-SP7a's files
- * stay in `assets/sp4a/` … `assets/sp7a/`). With `--shot` the bench freezes at a review shot's moment and the
+ * and writes it into `docs/superpowers/specs/assets/sp7c/` (every route since SP7c, SP7c spec §12.3; SP4a's-SP7b's files
+ * stay in `assets/sp4a/` … `assets/sp7b/`). With `--shot` the bench freezes at a review shot's moment and the
  * tool saves a 1920 × 1080 PNG there instead (§8.7, amended while planning: the shots need the GPU). A page cannot write
  * files, which is why this tool exists; the Firefox cells are the user's, by hand (the enter bench's `&auto=1` form).
  *
@@ -57,9 +58,9 @@ export const MEASURE_LOAD_MAX = 2;
 const SCREEN = { width: 1920, height: 1080, dpr: 1 } as const;
 const POLL_MS = 1000;
 /**
- * How long the result poll waits for the page's JSON: the bench script at every cap is 811 s (813 s of frame capacity at
- * 240 Hz, SP7b's LR included) plus the page's load, so 25 min leaves about 10 min to spare (a tool timeout, not a
- * gate; SP7b rulings R33 (6)).
+ * How long the result poll waits for the page's JSON: the bench script at every cap is 851 s (853 s of frame capacity at
+ * 240 Hz, SP7b's LR and SP7c's L15 included) plus the page's load, so 25 min leaves about 10 min to spare (a tool timeout,
+ * not a gate; SP7b rulings R33 (6)).
  */
 export const RESULT_TIMEOUT_MS = 25 * 60 * 1000;
 /**
@@ -77,11 +78,12 @@ const WINDOW_READS = 8;
 /** The pause between two steps of the sequence, so the window manager applies each one before the next. */
 const WINDOW_STEP_MS = 300;
 /**
- * Where every route writes (SP7b spec §1.3: SP7b's assets, the OS cells of Ubuntu 26.04 and every SP7b cell; SP4a's-SP7a's
- * files stay in `assets/sp4a/`, `assets/sp4b/`, `assets/sp4c/`, `assets/sp5a/`, `assets/sp5b/`, `assets/sp5c/`,
- * `assets/sp6a/`, `assets/sp6b/` and `assets/sp7a/`).
+ * Where every route writes (SP7c spec §12.3: every SP7c cell, L15's included; SP7b spec §1.3 moved them to `assets/sp7b/`
+ * for SP7b's cells and the OS cells of Ubuntu 26.04). SP4a's-SP7b's files stay in `assets/sp4a/`, `assets/sp4b/`,
+ * `assets/sp4c/`, `assets/sp5a/`, `assets/sp5b/`, `assets/sp5c/`, `assets/sp6a/`, `assets/sp6b/`, `assets/sp7a/` and
+ * `assets/sp7b/`.
  */
-export const ASSETS = 'docs/superpowers/specs/assets/sp7b';
+export const ASSETS = 'docs/superpowers/specs/assets/sp7c';
 
 /**
  * The display's frame interval the cells are measured at (SP7b spec §1.3): the panel eDP-1 at 240 Hz, ± the tolerance.

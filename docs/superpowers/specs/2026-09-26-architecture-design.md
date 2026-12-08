@@ -1456,7 +1456,7 @@ Target: edit → visible ≤ 50 ms p95, measured in the HUD (SP5a: gated from th
 
 **Toggles:** chunk / section / region borders, wireframe per pass, freeze culling, light false colour, LOD tint.
 
-**Bench route `?bench=<preset>` (SP4b; SP4a's `?flight=sp4a` measures the static world):** a fixed seed and a scripted flight (SP4b: `?bench=medium`, 95 s, plains, mountains and ocean along straight legs at 20, 96 and 384 blocks/s with turns, a hover and a live RD change; SP6a adds the cave scenario, SP7b the reveal leg (LR), SP7c the flood (L15)). It downloads JSON (frame p50/p95/p99, max, fill time, draw calls, GPU ms, memory), which the vitest file check G1 asserts.
+**Bench route `?bench=<preset>` (SP4b; SP4a's `?flight=sp4a` measures the static world):** a fixed seed and a scripted flight (SP4b: `?bench=medium`, 95 s, plains, mountains and ocean along straight legs at 20, 96 and 384 blocks/s with turns, a hover and a live RD change; SP6a adds the cave scenario, SP7b the reveal leg (LR), SP7c the flood (L15): a closed flooded cave's rim broken into the dry cave net below it through the edit path, then 20 s flying a loop facing the rim while the water moves, with scripted clicks). It downloads JSON (frame p50/p95/p99, max, fill time, draw calls, GPU ms, memory), which the vitest file check G1 asserts.
 
 ### 5.9 Controls
 

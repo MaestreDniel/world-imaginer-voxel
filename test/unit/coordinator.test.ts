@@ -368,6 +368,8 @@ interface MakeOptions extends FakeOptions {
   readonly jobsOf?: (inner: CoordinatorJobs) => CoordinatorJobs;
   /** The coordinator's clock (SP7c: the sim ring's throttle); `performance.now` by default. */
   readonly now?: () => number;
+  /** Each sim MESH issued (SP7c spec §12.3, L15's remesh rate). */
+  readonly onSimIssue?: (cx: number, cz: number, nowMs: number) => void;
 }
 
 function make(mo: MakeOptions = {}): { w: World; c: Coordinator } {
@@ -379,6 +381,7 @@ function make(mo: MakeOptions = {}): { w: World; c: Coordinator } {
     onEvent: (e) => { w.fake.events.push(e); w.fake.eventIssued.push(w.fake.issued.length); },
     onEditStaged: (cx, cz) => { w.fake.editStaged.push([cx, cz]); },
     now: mo.now,
+    onSimIssue: mo.onSimIssue,
   });
   // The fake reads the coordinator's epoch (`counts().epoch`) at every issue and stage; only `apply` moves it, so it is
   // read once after each `apply` rather than counted over the 4,096 slots per job.
@@ -3030,6 +3033,39 @@ describe('createCoordinator: the sim\'s holds and the throttled sim remesh (SP7c
     expect(read(c)).toMatchObject({ dropped: 0, editDropped: 1, simDropped: 0 });
     expect(w.fake.violations).toEqual([]);
     expect(w.fake.events).toEqual([]);
+  });
+
+  test('onSimIssue is called once per sim MESH issued, with its column', async () => {
+    let t = 0;
+    const calls: Array<[number, number, number]> = [];
+    const { w, c } = make({ rd: 4, now: () => t, onSimIssue: (cx, cz, nowMs) => { calls.push([cx, cz, nowMs]); } });
+    await fill(w, c, cam(0, 0));
+    // No sim MESH yet: the fill's MESHes and an edit's are not the sim's.
+    c.markEdited([colKey(1, 0)]);
+    await settleAll(w);
+    expect(calls).toEqual([]);
+    // Two columns marked at 5 ms: two sim MESHes issued at once (`SIM_MESH_IN_FLIGHT` 2), each reported with its column.
+    t = 5;
+    let before = w.fake.issued.length;
+    c.markSimEdited([colKey(0, 1), colKey(-1, 2)]);
+    expect(w.fake.issuedSim.slice(before)).toEqual([true, true]);
+    expect(calls).toEqual([[0, 1, 5], [-1, 2, 5]]);
+    await settleAll(w);
+    // (0, 1) again at 50 ms: throttled (`SIM_REMESH_MS` 100 since its last issue), so not issued and not reported.
+    t = 50;
+    c.markSimEdited([colKey(0, 1)]);
+    expect(calls).toHaveLength(2);
+    // At 120 ms the ring serves it: reported once, at the issue's time.
+    t = 120;
+    before = w.fake.issued.length;
+    c.markSimEdited([colKey(3, -1)]);
+    const sims = w.fake.issued.slice(before).filter((_, i) => w.fake.issuedSim[before + i]);
+    expect(calls.slice(2)).toEqual(sims.map((j) => [j.cx, j.cz, 120]));
+    expect(calls.slice(2).map(([cx, cz]) => `${cx},${cz}`).sort()).toEqual(['0,1', '3,-1']);
+    await settleAll(w);
+    // One call per sim MESH issued, never for a stage's or an edit's MESH.
+    expect(calls).toHaveLength(w.fake.issuedSim.filter((s) => s).length);
+    expect(w.fake.violations).toEqual([]);
   });
 
   test('a sim MESH in flight past 100 ms is not superseded by the next markSimEdited', async () => {

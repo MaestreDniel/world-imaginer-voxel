@@ -2253,9 +2253,10 @@ describe('master spec amendments (SP6a §13)', () => {
     expect(line('**Greedy meshing.**')).toContain('R2 is re-baselined at SP6a (caves) and SP8b');
     // §5.4's cave-biome sentence moved to 'master spec amendments (SP6b §15)' (SP6b §15 item 18 rewords it).
     // Moved from the SP4b describe (§5.8's bench route).
-    // The flood is SP7c's since the SP7b split (SP7b spec §16 item 13), worded to survive SP7b's LR clause (rulings P5).
+    // The flood is SP7c's since the SP7b split (SP7b spec §16 item 13), worded to survive SP7b's LR clause (rulings P5)
+    // and SP7c's description of L15 as built (SP7c spec §16 item 17; rewritten in place).
     expect(line('**Bench route `?bench=<preset>`')).toContain('SP6a adds the cave scenario, ');
-    expect(line('**Bench route `?bench=<preset>`')).toContain('SP7c the flood (L15))');
+    expect(line('**Bench route `?bench=<preset>`')).toContain('SP7c the flood (L15)');
     expect(line('**Bench route `?bench=<preset>`')).not.toContain('SP7b the flood');
     expect(line('| S1 |')).toContain('gated from SP6a (amended by SP4a)');
     expect(line('| R2 |')).toContain('re-baselined at SP6a and SP8b');
@@ -3807,9 +3808,9 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(s411to412).toContain('schedules fluid ticks for each edited voxel and its 6 neighbours (SP7c; paste, cut and move schedule none until SP7e)');
     expect(s411to412, 'a bare SP7 in §4.11 or §4.12').not.toMatch(/\bSP7\b/);
     const bench = text.split('\n').find((l) => l.startsWith('**Bench route `?bench=<preset>`'));
-    // Worded to survive SP7b's LR clause (rulings P5).
+    // Worded to survive SP7b's LR clause (rulings P5) and SP7c's L15 as built (SP7c spec §16 item 17; rewritten in place).
     expect(bench).toContain('SP6a adds the cave scenario, ');
-    expect(bench).toContain('SP7c the flood (L15))');
+    expect(bench).toContain('SP7c the flood (L15)');
     expect(bench).not.toContain('SP7b the flood');
     // R5's row and its THRESHOLDS row moved to the SP7b describe at SP7b's R5 checkpoint (its Task 25; the SP7b plan's
     // Spec correction 10).
@@ -4645,9 +4646,10 @@ describe('master spec amendments (SP7b §16)', () => {
   });
 
   test('the bench route names SP7b\'s reveal leg (LR) and SP7c\'s flood (SP7b spec §16 item 13)', () => {
-    // Task 1's first part rewritten in place on the full clause with SP7b's LR (rulings P49).
+    // Task 1's first part rewritten in place on the full clause with SP7b's LR (rulings P49), and again with SP7c's L15
+    // as built (SP7c spec §16 item 17).
     const bench = line('**Bench route `?bench=<preset>`');
-    expect(bench).toContain('(SP4b: `?bench=medium`, 95 s, plains, mountains and ocean along straight legs at 20, 96 and 384 blocks/s with turns, a hover and a live RD change; SP6a adds the cave scenario, SP7b the reveal leg (LR), SP7c the flood (L15)).');
+    expect(bench).toContain('(SP4b: `?bench=medium`, 95 s, plains, mountains and ocean along straight legs at 20, 96 and 384 blocks/s with turns, a hover and a live RD change; SP6a adds the cave scenario, SP7b the reveal leg (LR), SP7c the flood (L15): a closed flooded cave\'s rim broken into the dry cave net below it through the edit path, then 20 s flying a loop facing the rim while the water moves, with scripted clicks).');
     expect(bench).not.toContain('SP7b the flood');
   });
 
@@ -5344,6 +5346,12 @@ describe('master spec amendments (SP7c §16)', () => {
     const worlds = s27.find((l) => l.startsWith('- `worlds`: key `id`, '));
     expect(worlds).toBe('- `worlds`: key `id`, `{id, name, seedText, seed: [lo, hi], profile, params, schemaVersion, paramsHash, generatorVersion, genKey, stateTable: string[], created, backupOf: string | null}` and an optional `fluidSim: 1` (`params` the full document; `fluidSim: 1` marks a world saved from SP7c on: at the open of a record without it, a save from before SP7c, every water entry and saved history value without the finite bit gains it once and the next flush writes the field (SP7c); written at create, rename, Apply, the older-generator open, import, and at an open whose `stateTable` differs from today\'s);');
     expect(spec).toContain('    - **§2.7** also gains the world record\'s optional `fluidSim` (D38).');
+  });
+
+  test('the bench route names the flood leg L15 as built (SP7c spec §16 item 17)', () => {
+    const bench = line('**Bench route `?bench=<preset>`');
+    expect(bench).toContain('SP7b the reveal leg (LR), SP7c the flood (L15): a closed flooded cave\'s rim broken into the dry cave net below it through the edit path, then 20 s flying a loop facing the rim while the water moves, with scripted clicks).');
+    expect(spec).toContain('17. **The bench route** (M:1453): "SP7c the flood (L15)" as built.');
   });
 
   test('F1-F3 parked at \'SP7e\' by the first commit, switched on at \'SP7c\' by S1 and S2 (SP7c spec §15.1, approval III)', () => {

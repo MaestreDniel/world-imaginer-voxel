@@ -1,5 +1,5 @@
 {
-  "sha256": "87524f68bfece9d3c068604237db3937202792aacd30221caa6c6c346db0b113",
+  "sha256": "0adcc8239856e0052e279cfe40cdb2fb0fb5b8b8776d785f41b1c5493bfad2f4",
   "canonical": {
     "startedSps": [
       "SP0",
@@ -844,6 +844,26 @@
         "enterRatio": {
           "activeFrom": "SP5b",
           "max": 1.1
+        },
+        "floodEditVisibleP95": {
+          "activeFrom": "SP7e",
+          "max": 50
+        },
+        "floodMainP95": {
+          "activeFrom": "SP7e",
+          "max": 6
+        },
+        "floodOver33": {
+          "activeFrom": "SP7e",
+          "max": 0
+        },
+        "floodP95": {
+          "activeFrom": "SP7e",
+          "max": 16.7
+        },
+        "floodTickP95": {
+          "activeFrom": "SP7e",
+          "max": 4
         },
         "mediumFill4wMs": {
           "activeFrom": "SP4b",

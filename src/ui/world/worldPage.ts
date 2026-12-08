@@ -226,7 +226,7 @@ import { cryptoSeed } from '../seedBox';
 import { SETTINGS_DEFAULTS, loadSettings, saveSettings, type WorldSettings } from '../settings';
 import { mountSettingsPanel, type SettingsPanel } from '../settingsPanel';
 import {
-  BENCH_DB, BENCH_IDLE_FRAMES, BENCH_REFILL, BENCH_TIME_SPEED, benchInterval, createBenchRecorder, createBenchSimLog, createLiveReveals, jsHeapMB,
+  BENCH_DB, BENCH_IDLE_FRAMES, BENCH_REFILL, BENCH_TIME_SPEED, benchInterval, createBenchRecorder, createBenchSimLog, createLiveReveals, createSimIssueLog, jsHeapMB,
   type BenchCaveHooks, type BenchDriver, type BenchFlush, type BenchGhostBuild, type BenchPasteHooks, type BenchPose, type BenchSimLog, type BenchTimed, type BenchWorld,
   type BenchRevealHooks, type BenchWaterHooks, type BenchXrayHooks, type EnterResult,
 } from './bench';
@@ -4733,6 +4733,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // The bench's sim-client wrapper (SP5c spec §10.4): its D jobs' read-through and its edit path go through it, and from
     // L12 it logs each batch and each diff wait; nothing before.
     const benchLog = opts.bench !== undefined && simClient !== null ? createBenchSimLog(simClient, () => performance.now()) : null;
+    // The bench's log of the sim MESHes issued (SP7c spec §12.3: L15's remeshes per column per second); none elsewhere.
+    const benchSimIssues = opts.bench !== undefined ? createSimIssueLog() : null;
     // The first entry on the streaming coordinator (SP4b spec §3.11, D21): strict, so any error stops the load as in
     // SP4a (D12); every proto kept (D11); the camera held at the centre. The throttle is created here and kept for the
     // streaming frame; nothing feeds it before the reveal, so it stays at its maximum.
@@ -4787,6 +4789,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         latency?.staged(cx, cz, t);
         benchLog?.staged(cx, cz, t);
       },
+      // Each sim MESH issued, on the bench only (SP7c spec §12.3, L15).
+      ...(benchSimIssues === null ? {} : { onSimIssue: (cx: number, cz: number, t: number) => benchSimIssues.push(cx, cz, t) }),
     });
     pushCoordinatorTeardown(teardown, coordinator, simClient, store);
     // The sim disc's holds (SP7c spec §5.1, §5.2, D24): each frame step's `beforeUpdate` gives it the camera column and
@@ -5279,6 +5283,20 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             live: { teleport: benchLiveTeleport, settled: () => reveals.filled },
             simDistance: () => revealSimDistance(bench, settings.simDistance, rd ?? loadRd),
           }),
+          // L15 (SP7c spec §12.3): the teleport and its refill as LR's; each edit a click's through L10's edit path (its
+          // latency the edit path's), its `expect` the voxel's value now; the sim's newest `ticked` figures, the sim
+          // MESHes the coordinator issued and its `simDropped`.
+          flood: {
+            teleport: benchLiveTeleport,
+            settled: () => reveals.filled,
+            edit: (x, y, z, state, fluid) => {
+              benchEdits.post([{ x, y, z, op: 'set', value: ((state << 8) | fluid) >>> 0, expect: voxelValue(store, x, y, z), looseFluid: true }])
+                .catch((e: unknown) => console.error('The bench\'s flood edit failed:', e));
+            },
+            simFigures: () => simFigures.latest,
+            simIssues: () => benchSimIssues!.view(),
+            simDropped: () => counts.simDropped,
+          },
           setTime: (hours) => benchSetTime(frame, benchClock, hours),
           walk: (on) => benchWalk({ fly, walk, world, repeat: NO_REPEAT }, on),
         });
