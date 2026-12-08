@@ -4683,13 +4683,19 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
  * default), resolving false, rejecting or never settling; the disc revealed `settleAfterS` s after the arrival (2 s by
  * default; null: never). The sim posts `ticked` every 0.1 s from the first edit: post n's tick p95 1 + 0.1·(n mod 10)
  * ms and its deferred n mod 4. Each edit is one visible sample in `save`'s count, one dropped sim MESH and three sim
- * MESHes of its column, 0, 100 and 200 ms after it; the teleport logs one issue and one drop before any flood.
+ * MESHes of its column, 0, 100 and 200 ms after it; the teleport logs one issue and one drop before any flood. Each edit
+ * resolves null (accepted) unless `refuse` names it by its index (0 the rim's break, 1-5 the clicks): a `why` string
+ * resolves that refusal, `'reject'` rejects with an error, `'never'` never answers.
  */
-function fakeFlood(at: () => number, save: ReturnType<typeof fakeSave> | null, o: { arrive?: 'ok' | 'false' | 'reject' | 'never'; settleAfterS?: number | null } = {}) {
+function fakeFlood(
+  at: () => number, save: ReturnType<typeof fakeSave> | null,
+  o: { arrive?: 'ok' | 'false' | 'reject' | 'never'; settleAfterS?: number | null; refuse?: Readonly<Record<number, string>> } = {},
+) {
   const events: Array<{ readonly what: string; readonly t: number }> = [];
   let arrivedAt = Number.NaN;
   let firstEdit = Number.NaN;
   let dropped = 0;
+  let edits = 0;
   const issues = createSimIssueLog();
   const hooks: BenchFloodHooks = {
     teleport(x, z) {
@@ -4713,6 +4719,10 @@ function fakeFlood(at: () => number, save: ReturnType<typeof fakeSave> | null, o
       if (save !== null) save.clock.samples++;
       dropped++;
       for (const dt of [0, 100, 200]) issues.push(x >> 4, z >> 4, at() * 1000 + dt);
+      const why = o.refuse?.[edits++];
+      if (why === 'never') return new Promise(() => {});
+      if (why === 'reject') return Promise.reject(new Error('SIM_DIED'));
+      return Promise.resolve(why ?? null);
     },
     simFigures() {
       if (Number.isNaN(firstEdit)) return null;
@@ -4859,7 +4869,33 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     expect([r.floodTickP95, r.deferredMax, r.posts]).toEqual([1.9, 3, 201]);
     expect([r.floodRemeshHzMax, r.simDropped]).toEqual([3, 6]);
     expect([r.timedOut, r.teleportError, r.floodP95, r.floodEditVisibleP95]).toEqual([[], null, null, null]);
+    // Every edit accepted.
+    expect([r.rimRefused, r.clicksRefused]).toEqual([null, 0]);
     expect(r.pose).toEqual(BENCH_FLOOD_POSE);
+  });
+
+  test('L15 keeps its edits\' outcomes: a rim break the edit path refused names its `why` in `rimRefused` (a thrown error as `name: message`, an unanswered one `\'no reply\'`), the leg running on; the clicks it did not accept (refused, failed or unanswered) counted in `clicksRefused`', async () => {
+    const run = async (refuse: Readonly<Record<number, string>>) => {
+      let w: ReturnType<typeof fakeFlood> | null = null;
+      const r = await runL13(fakeCaves(found(20010, 41, 0)).hooks, (at) => fakeXray(at).hooks, {
+        water: (at) => fakeWater(at).hooks, reveal: (at) => fakeReveal(at).hooks, flood: (at, save) => (w = fakeFlood(at, save, { refuse })).hooks,
+      });
+      return { ...r, f: w! };
+    };
+    for (const [refuse, rim, clicks] of [
+      [{ 0: 'changed' }, 'changed', 0],
+      [{ 0: 'unloaded', 2: 'unloaded', 4: 'reject' }, 'unloaded', 2],
+      [{ 0: 'reject', 5: 'never' }, 'Error: SIM_DIED', 1],
+      [{ 0: 'never' }, 'no reply', 0],
+      [{ 1: 'full', 3: 'regenerating' }, null, 2],
+    ] as const) {
+      const r = await run(refuse);
+      const fl = r.result.flood;
+      // The leg runs on regardless: the rim's break and the five clicks posted, the flood's 20 s flown, nothing timed out.
+      expect(r.f.events.filter((e) => e.what.startsWith('edit')).length, JSON.stringify(refuse)).toBe(6);
+      expect(fl.timedOut, JSON.stringify(refuse)).toEqual([]);
+      expect([fl.rimRefused, fl.clicksRefused], JSON.stringify(refuse)).toEqual([rim, clicks]);
+    }
   });
 
   test('L15\'s figures read their own rows (the flood\'s frames, the refill\'s left out) and the edit latency\'s samples from the first click to the flood\'s end', async () => {
@@ -4901,6 +4937,8 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
       expect(r.end - t0).toBeLessThan(BENCH_FLOOD.refillMaxS + 0.1 + 1e-9);
       expect(r.f.events.filter((e) => e.what.startsWith('edit'))).toEqual([]);
       expect([r.result.flood.refillMs, r.result.flood.floodP95, r.result.flood.floodRemeshHzMax, r.result.flood.posts]).toEqual([null, null, null, 0]);
+      // No rim break posted: nothing refused.
+      expect([r.result.flood.rimRefused, r.result.flood.clicksRefused]).toEqual([null, 0]);
     }
     // Arrived but never revealed: held at the flood pose while it waited.
     const held = await run({ settleAfterS: null });
@@ -4939,14 +4977,14 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     const visible = Float64Array.of(500, 12, 18, 31, 44, 25);
     const fixed: BenchFixed = { ...FIXED, edit: { ...FIXED.edit, visible, count: visible.length } };
     const run: BenchFloodRun = {
-      refillMs: 4000, flood: { tS0: 4, tS1: 24 }, tickP95Ms: 2.25, deferredMax: 37, posts: 200, issues, simDropped: 3, samples: { from: 1, to: 6 }, timedOut: [],
-      teleportError: null,
+      refillMs: 4000, flood: { tS0: 4, tS1: 24 }, tickP95Ms: 2.25, deferredMax: 37, posts: 200, issues, simDropped: 3, samples: { from: 1, to: 6 },
+      rimRefused: 'changed', clicksRefused: 1, timedOut: [], teleportError: null,
     };
     const all = summarizeBench(recordOf(frames), fixed, null, undefined, undefined, undefined, undefined, undefined, undefined, undefined, run);
     const r = all.flood;
     expect(Object.keys(r)).toEqual([
       'pose', 'refillMs', 'floodP95', 'floodOver33', 'floodMainP95', 'floodTickP95', 'floodRemeshHzMax', 'simDropped', 'floodEditVisibleP95', 'deferredMax',
-      'posts', 'timedOut', 'teleportError',
+      'posts', 'rimRefused', 'clicksRefused', 'timedOut', 'teleportError',
     ]);
     expect([r.pose, r.refillMs]).toEqual([BENCH_FLOOD_POSE, 4000]);
     // The 20 flood frames (nearest rank: p95 the 19th smallest): one over 33 ms (9 × 4.17 = 37.5), the 20.8 ms frame the
@@ -4957,6 +4995,8 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     expect([r.floodTickP95, r.floodRemeshHzMax, r.simDropped, r.deferredMax, r.posts]).toEqual([2.25, 5, 3, 37, 200]);
     // The clicks' samples 1-5 (the rim's 500 ms left out): 12, 18, 25, 31, 44, p95 44.
     expect(r.floodEditVisibleP95).toBe(44);
+    // The edits' outcomes as the run holds them.
+    expect([r.rimRefused, r.clicksRefused]).toEqual(['changed', 1]);
     expect([r.timedOut, r.teleportError]).toEqual([[], null]);
     expect([all.stream.frames.count, all.legs.LR.frames.count, all.legs.L15.frames.count]).toEqual([5, 5, 24]);
     const json = JSON.stringify(r);
@@ -4965,7 +5005,7 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     // No L15: every figure empty, the pose kept.
     expect(summarizeBench(recordOf([{ leg: 1 }]), FIXED).flood).toEqual({
       pose: BENCH_FLOOD_POSE, refillMs: null, floodP95: null, floodOver33: 0, floodMainP95: null, floodTickP95: null, floodRemeshHzMax: null, simDropped: 0,
-      floodEditVisibleP95: null, deferredMax: 0, posts: 0, timedOut: [], teleportError: null,
+      floodEditVisibleP95: null, deferredMax: 0, posts: 0, rimRefused: null, clicksRefused: 0, timedOut: [], teleportError: null,
     });
   });
 

@@ -5284,15 +5284,15 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             simDistance: () => revealSimDistance(bench, settings.simDistance, rd ?? loadRd),
           }),
           // L15 (SP7c spec §12.3): the teleport and its refill as LR's; each edit a click's through L10's edit path (its
-          // latency the edit path's), its `expect` the voxel's value now; the sim's newest `ticked` figures, the sim
-          // MESHes the coordinator issued and its `simDropped`.
+          // latency the edit path's), its `expect` the voxel's value now, its outcome handed back (null accepted, else the
+          // refusal's `why`: a refused rim break measures no flood); the sim's newest `ticked` figures, the sim MESHes the
+          // coordinator issued and its `simDropped`.
           flood: {
             teleport: benchLiveTeleport,
             settled: () => reveals.filled,
-            edit: (x, y, z, state, fluid) => {
+            edit: (x, y, z, state, fluid) =>
               benchEdits.post([{ x, y, z, op: 'set', value: ((state << 8) | fluid) >>> 0, expect: voxelValue(store, x, y, z), looseFluid: true }])
-                .catch((e: unknown) => console.error('The bench\'s flood edit failed:', e));
-            },
+                .then((o) => (o.ok ? null : o.why)),
             simFigures: () => simFigures.latest,
             simIssues: () => benchSimIssues!.view(),
             simDropped: () => counts.simDropped,

@@ -185,7 +185,7 @@ describe('floodFigures: the flood leg L15\'s block (SP7c spec §12.3)', () => {
   const l15 = (over: Partial<FloodOf> = {}): { flood: FloodOf } => ({
     flood: {
       refillMs: 3800, floodP95: 4.17, floodOver33: 0, floodMainP95: 2.4, floodTickP95: 1.88, floodRemeshHzMax: 10, simDropped: 2, floodEditVisibleP95: 31.5,
-      deferredMax: 812, posts: 199, timedOut: [], teleportError: null, ...over,
+      deferredMax: 812, posts: 199, rimRefused: null, clicksRefused: 0, timedOut: [], teleportError: null, ...over,
     },
   });
 
@@ -193,8 +193,18 @@ describe('floodFigures: the flood leg L15\'s block (SP7c spec §12.3)', () => {
     expect(floodFigures(l15())).toEqual({
       failures: [],
       gate: { floodP95: 4.17, floodOver33: 0, floodMainP95: 2.4, floodTickP95: 1.88, floodEditVisibleP95: 31.5 },
-      recorded: { refillMs: 3800, floodRemeshHzMax: 10, simDropped: 2, deferredMax: 812, posts: 199 },
+      recorded: { refillMs: 3800, floodRemeshHzMax: 10, simDropped: 2, deferredMax: 812, posts: 199, clicksRefused: 0 },
     });
+  });
+
+  test('a rim break the edit path did not accept is a failure (no flood ran, so the parts would gate an undisturbed world), even with every part measured; refused clicks are recorded, not a failure', () => {
+    for (const why of ['changed', 'unloaded', 'Error: SIM_DIED', 'no reply']) {
+      const refused = floodFigures(l15({ rimRefused: why }));
+      expect(refused.failures, why).toEqual([`rimRefused ${why}`]);
+    }
+    const clicks = floodFigures(l15({ clicksRefused: 2 }));
+    expect(clicks.failures).toEqual([]);
+    expect(clicks.recorded!.clicksRefused).toBe(2);
   });
 
   test('a block that cannot be gated: a null `floodTickP95` (no `ticked` post seen) is a failure and gates as NaN; none (a file from before SP7c), a refill at its cap, a failed teleport, the other parts not measured', () => {

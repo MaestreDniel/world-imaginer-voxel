@@ -296,6 +296,8 @@ export interface FloodOf {
   readonly floodEditVisibleP95: number | null;
   readonly deferredMax: number;
   readonly posts: number;
+  readonly rimRefused: string | null;
+  readonly clicksRefused: number;
   readonly timedOut: readonly string[];
   readonly teleportError: string | null;
 }
@@ -312,18 +314,23 @@ export interface FloodGate {
   readonly floodEditVisibleP95: number;
 }
 
-/** L15's recorded figures (SP7c spec §12.3), never gated: the refill, the remesh rate, the drops, the deferred and the posts. */
+/**
+ * L15's recorded figures (SP7c spec §12.3), never gated: the refill, the remesh rate, the drops, the deferred, the posts
+ * and the clicks the edit path did not accept.
+ */
 export interface FloodRecorded {
   readonly refillMs: number | null;
   readonly floodRemeshHzMax: number | null;
   readonly simDropped: number;
   readonly deferredMax: number;
   readonly posts: number;
+  readonly clicksRefused: number;
 }
 
 /**
  * L15's figures from a bench file (SP7c spec §12.3): its `flood` block parsed; `failures` the reasons it cannot be gated
- * (no block, as in a file from before SP7c; a refill at its cap or a teleport that failed; a gated part not measured),
+ * (no block, as in a file from before SP7c; a refill at its cap or a teleport that failed; a rim break the edit path did
+ * not accept, so no flood ran and every part would gate an undisturbed world; a gated part not measured),
  * [] when none; `gate` G1's five parts (NaN where missing, which no gate passes, as `revealFigures`'); `recorded` the
  * recorded figures, null with no block.
  */
@@ -339,6 +346,7 @@ export function floodFigures(bench: { readonly flood?: FloodOf }): { readonly fa
   const failures: string[] = [];
   if (f.timedOut.length > 0) failures.push(`timedOut ${f.timedOut.join(', ')}`);
   if (f.teleportError !== null) failures.push(`teleportError ${f.teleportError}`);
+  if (f.rimRefused !== null) failures.push(`rimRefused ${f.rimRefused}`);
   for (const k of ['floodP95', 'floodMainP95', 'floodTickP95', 'floodEditVisibleP95'] as const) if (f[k] === null) failures.push(`${k} not measured`);
   const num = (v: number | null): number => v ?? Number.NaN;
   return {
@@ -347,6 +355,9 @@ export function floodFigures(bench: { readonly flood?: FloodOf }): { readonly fa
       floodP95: num(f.floodP95), floodOver33: f.floodOver33, floodMainP95: num(f.floodMainP95), floodTickP95: num(f.floodTickP95),
       floodEditVisibleP95: num(f.floodEditVisibleP95),
     },
-    recorded: { refillMs: f.refillMs, floodRemeshHzMax: f.floodRemeshHzMax, simDropped: f.simDropped, deferredMax: f.deferredMax, posts: f.posts },
+    recorded: {
+      refillMs: f.refillMs, floodRemeshHzMax: f.floodRemeshHzMax, simDropped: f.simDropped, deferredMax: f.deferredMax, posts: f.posts,
+      clicksRefused: f.clicksRefused,
+    },
   };
 }

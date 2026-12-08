@@ -1501,7 +1501,11 @@ export interface RevealFigures {
  * recorded from the first click to the flood's end; null with none); recorded: `floodRemeshHzMax` (the most sim MESHes
  * any one column was issued in any 1 s window of the flood; null when no flood ran), `simDropped` (the coordinator's
  * sim MESHes dropped during the flood), `deferredMax` (the largest "+n deferred" of those posts) and `posts` (the posts
- * seen). `timedOut` (`'refill'`) and `teleportError` (as LR's). A figure with no sample is null.
+ * seen). The edits' outcomes: `rimRefused`, why the edit path did not accept the rim's break (its refusal's `why`, a
+ * thrown error as `name: message`, or `'no reply'` when unanswered as the block is written; null when accepted or when
+ * no flood ran: a block with it set measured no flood, and `floodFigures` fails it), and `clicksRefused`, the clicks the
+ * edit path did not accept (refused, failed or unanswered), which `floodEditVisibleP95` therefore lacks. `timedOut`
+ * (`'refill'`) and `teleportError` (as LR's). A figure with no sample is null.
  */
 export interface FloodFigures {
   readonly pose: typeof BENCH_FLOOD_POSE;
@@ -1515,6 +1519,8 @@ export interface FloodFigures {
   readonly floodEditVisibleP95: number | null;
   readonly deferredMax: number;
   readonly posts: number;
+  readonly rimRefused: string | null;
+  readonly clicksRefused: number;
   readonly timedOut: readonly string[];
   readonly teleportError: string | null;
 }
@@ -2026,14 +2032,14 @@ const NO_REVEAL_RUN: BenchRevealRun = { refillMs: null, hover: null, fly: null, 
  * L15's hooks (SP7c spec §12.3): the page's teleport to block column (x, z) (as LR's: true once the camera moved there;
  * rejected with the landing's failure), whether the RD 12 disc around the camera's column was revealed since that
  * teleport, one voxel edit through the page's edit path (`state` and fluid byte `fluid`, its `expect` the voxel's value
- * now, a click's edit), the sim's newest `ticked` figures (`SimFigures`, null before the first post), the sim MESHes
- * the coordinator issued (`onSimIssue`), cumulative, as (cx, cz, ms) triples on the page's clock, and the coordinator's
- * `simDropped` so far.
+ * now, a click's edit; resolves null once accepted, else the refusal's `why`; rejected only with a thrown error), the
+ * sim's newest `ticked` figures (`SimFigures`, null before the first post), the sim MESHes the coordinator issued
+ * (`onSimIssue`), cumulative, as (cx, cz, ms) triples on the page's clock, and the coordinator's `simDropped` so far.
  */
 export interface BenchFloodHooks {
   teleport(x: number, z: number): Promise<boolean>;
   settled(): boolean;
-  edit(x: number, y: number, z: number, state: number, fluid: number): void;
+  edit(x: number, y: number, z: number, state: number, fluid: number): Promise<string | null>;
   simFigures(): { readonly tickP95Ms: number; readonly deferred: number; readonly posts: number } | null;
   simIssues(): Float64Array /* sim MESH issue times per column, cumulative: (cx, cz, ms) triples */;
   simDropped(): number;
@@ -2056,6 +2062,13 @@ export interface BenchFloodRun {
   readonly simDropped: number;
   /** The edit latency's `visible` samples recorded from the first click to the flood's end, [from, to); null without. */
   readonly samples: { readonly from: number; readonly to: number } | null;
+  /**
+   * Why the rim's break was not accepted (the refusal's `why`, a thrown error as `name: message`, `'no reply'` while
+   * unanswered); null once accepted or when the flood never started.
+   */
+  readonly rimRefused: string | null;
+  /** The clicks posted and not accepted (refused, failed, or unanswered when the run is summarised). */
+  readonly clicksRefused: number;
   /** `'refill'` for a refill still pending at its cap. */
   readonly timedOut: readonly string[];
   /** Why the teleport did not arrive (`name: message`, or that it did not move the camera); null otherwise. */
@@ -2064,8 +2077,8 @@ export interface BenchFloodRun {
 
 /** No L15 (a run that ended before it, or a driver bound without the flood hooks). */
 const NO_FLOOD_RUN: BenchFloodRun = {
-  refillMs: null, flood: null, tickP95Ms: null, deferredMax: 0, posts: 0, issues: new Float64Array(0), simDropped: 0, samples: null, timedOut: [],
-  teleportError: null,
+  refillMs: null, flood: null, tickP95Ms: null, deferredMax: 0, posts: 0, issues: new Float64Array(0), simDropped: 0, samples: null, rimRefused: null,
+  clicksRefused: 0, timedOut: [], teleportError: null,
 };
 
 /**
@@ -2713,6 +2726,8 @@ function floodFiguresOf(rec: BenchRecord, idx: readonly number[], fixed: BenchFi
     floodEditVisibleP95: s === null ? null : percentileOrNull(fixed.edit.visible.subarray(s.from, s.to), 95),
     deferredMax: run.deferredMax,
     posts: run.posts,
+    rimRefused: run.rimRefused,
+    clicksRefused: run.clicksRefused,
     timedOut: [...run.timedOut],
     teleportError: run.teleportError,
   };
@@ -3469,7 +3484,8 @@ export function createBenchDriver(o: {
   // teleport arrived and why it did not, its script times (`L15_*`: the start, the flood's, the end; NaN where not
   // reached), the clicks posted, and over the flood: the posts' count at its start and the last seen, the largest tick
   // p95 (NaN before a post) and deferred count, the issue log's length and `simDropped` at its start, the edit latency's
-  // samples at the first click and at the end (NaN before), the issues logged and the drops, and the time-outs.
+  // samples at the first click and at the end (NaN before), the issues logged and the drops, the edits' outcomes (why
+  // the rim's break was not accepted, null once it was or before it was posted; the clicks accepted), and the time-outs.
   let floodHooks: BenchFloodHooks | null = null;
   let floodStarted = false;
   let floodArrived = false;
@@ -3485,6 +3501,8 @@ export function createBenchDriver(o: {
   const floodSamples = Float64Array.of(Number.NaN, Number.NaN);
   let floodIssues: Float64Array = new Float64Array(0);
   let floodDropped = 0;
+  let floodRimRefused: string | null = null;
+  let floodClicksAccepted = 0;
   const floodTimedOut: string[] = [];
   const capped = (rd: number): number => Math.min(rd, rdMax);
 
@@ -4539,7 +4557,12 @@ export function createBenchDriver(o: {
       floodIssues0 = h.simIssues().length;
       floodDropped0 = h.simDropped();
       const [rx, ry, rz] = BENCH_FLOOD_POSE.rim;
-      h.edit(rx, ry, rz, AIR, 0);
+      floodRimRefused = 'no reply';
+      h.edit(rx, ry, rz, AIR, 0).then((why) => {
+        floodRimRefused = why;
+      }, (e: unknown) => {
+        floodRimRefused = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+      });
     }
     const into = tS - floodTimes[L15_FLOOD]!;
     floodSample(h);
@@ -4554,7 +4577,9 @@ export function createBenchDriver(o: {
     while (floodClicks < BENCH_FLOOD.clicks && into >= BENCH_FLOOD.clickFromS + floodClicks * BENCH_FLOOD.clickEveryS - XRAY_EPS_S) {
       if (floodClicks === 0 && save !== null) floodSamples[0] = save.samples();
       const [cx, cy, cz] = BENCH_FLOOD_POSE.click;
-      h.edit(cx, cy, cz, floodClicks % 2 === 0 ? STONE : AIR, 0);
+      h.edit(cx, cy, cz, floodClicks % 2 === 0 ? STONE : AIR, 0).then((why) => {
+        if (why === null) floodClicksAccepted++;
+      }, () => {});
       floodClicks++;
     }
     floodLoop(into, out);
@@ -4822,7 +4847,7 @@ export function createBenchDriver(o: {
             tickP95Ms: Number.isNaN(floodTickMax) ? null : floodTickMax, deferredMax: floodDeferredMax, posts: floodPostsSeen - floodPosts0,
             issues: floodIssues, simDropped: floodDropped,
             samples: Number.isNaN(floodSamples[0]!) || Number.isNaN(floodSamples[1]!) ? null : { from: floodSamples[0]!, to: floodSamples[1]! },
-            timedOut: [...floodTimedOut], teleportError: floodError,
+            rimRefused: floodRimRefused, clicksRefused: floodClicks - floodClicksAccepted, timedOut: [...floodTimedOut], teleportError: floodError,
           },
         );
       } catch (e) {
