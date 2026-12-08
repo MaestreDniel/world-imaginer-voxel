@@ -47,8 +47,11 @@
  *   65,535, the ticks to rest and updates, the run's figures; the lake rim's `drainSeconds` and `drainResidue`.
  * - **The breaches** (`WORST_FLOODS: …`): each flood the tier reads is solid at its breach, beside the body's water and
  *   the net's dry tagged air, before `breach()` (full: every pinned worst flood; quick: its own).
+ * - **`tickP95Ms`** (`.out/F2.tick.json`, every tier, parked at 'SP7e' until S2; Task 39, D30): the worst flood's
+ *   busy-tick p95 read from the committed `sim.tick` record of the reference laptop (`docs/superpowers/specs/assets/
+ *   sp7c/sim-tick.json`, written by `npm run bench:record`), recorded at the shipping cap over at least 1,200 busy ticks.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
@@ -742,3 +745,29 @@ if (currentTier() === 'fast') {
     expect(drain.atRest, 'the lake rim at rest').toBe(true);
   }, 900_000);
 }
+
+/** The committed `sim.tick` record (Task 39; SP7c §12.3, D30), `npm run bench:record`'s. */
+const SIM_TICK_JSON = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7c/sim-tick.json', import.meta.url));
+interface SimTickRecord {
+  readonly date: string;
+  readonly machine: string;
+  readonly node: string;
+  readonly cap: number;
+  readonly busyTicks: number;
+  readonly p50Ms: number;
+  readonly p95Ms: number;
+  readonly p99Ms: number;
+  readonly maxMs: number;
+  readonly atCapShare: number;
+  readonly firstTouchTicks: number;
+}
+
+// F2.tickP95Ms reads the reference laptop's committed bench record (D30), so every tier reads the same file.
+metricTest('F2', ['tickP95Ms'], () => {
+  expect(existsSync(SIM_TICK_JSON), 'assets/sp7c/sim-tick.json is committed (npm run bench:record)').toBe(true);
+  const r = JSON.parse(readFileSync(SIM_TICK_JSON, 'utf8')) as SimTickRecord;
+  expect(r.cap, 'recorded at the shipping cap').toBe(SIM_MAX_UPDATES);
+  expect(r.busyTicks, 'over SIM_TICK_RUN\'s timed busy ticks').toBeGreaterThanOrEqual(1200);
+  expect(r.machine, 'the reference machine named').not.toBe('');
+  return { tickP95Ms: r.p95Ms };
+}, 600_000, { outName: 'F2.tick' });

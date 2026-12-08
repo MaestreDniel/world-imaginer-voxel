@@ -25,7 +25,7 @@ import { createSimRing, SIM_MESH_IN_FLIGHT } from '../../src/engine/simRing';
 import { createGenContext } from '../../src/gen/context';
 import { encodeColumnSections } from '../../src/persist/diffCodec';
 import { createDiffStore, NO_ENTRY, type DiffStore } from '../../src/sim/diffStore';
-import { createDrainMaps } from '../../src/sim/drainMap';
+import { createDrainMaps, type DrainMaps } from '../../src/sim/drainMap';
 import { applyEdits, createEditScratch, entryFor, type Edit, type EditHooks } from '../../src/sim/edits';
 import { createFluidSim, voxelClass, type FluidSim, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler, type Permanence } from '../../src/sim/permanence';
@@ -667,8 +667,12 @@ export interface StoreSimRun {
   readonly sim: FluidSim;
   readonly access: StoreSimAccess;
   readonly perm: Permanence;
+  /** The engine's drain maps (`drainKept` reads what they keep). */
+  readonly drain: DrainMaps;
   /** The region's genKey (seed and params' stage hashes). */
   readonly genKey: Hash64;
+  /** The engine's per-tick update cap (`o.maxUpdates`, default `SIM_MAX_UPDATES`): `runFlood`'s cap and tick limit. */
+  readonly maxUpdates: number;
   /**
    * `applyEdits` over the store and the DiffStore with the handler's hooks: each written voxel invalidated and scheduled
    * with its 6 neighbours at `REVEAL_TICKS_WATER`, each `still` edit invalidated, `permanentSource` the classifier's.
@@ -681,6 +685,45 @@ export interface StoreSimRun {
    * the dirty set).
    */
   tick(): TickReport & { readonly commit: CommitReport };
+}
+
+/** What the drain maps keep across ticks (`drainKept`; rulings R28 m4, R36: the worker's memory). */
+export interface DrainKept {
+  /** Kept grids owning a buffer (one per opening column and layer a search built), and their bytes. */
+  readonly grids: number;
+  readonly gridBytes: number;
+  /** Kept voxel-bit rows (one per column and layer a grid read), and their bytes. */
+  readonly rows: number;
+  readonly rowBytes: number;
+  /** The per-tick grid pool's bytes. */
+  readonly poolBytes: number;
+  /** `gridBytes + rowBytes + poolBytes`. */
+  readonly bytes: number;
+}
+
+/**
+ * What `drain` keeps across ticks now (its grids, its voxel-bit rows and its per-tick pool), read from the maps' own
+ * fields: `DrainMaps` exposes no figure for them (a guarded read; it throws when those fields are not there).
+ */
+export function drainKept(drain: DrainMaps): DrainKept {
+  const m = drain as unknown as {
+    readonly kept?: Map<number, { readonly buf: Int16Array | null }>;
+    readonly rows?: Map<number, { readonly bits: Int8Array }>;
+    readonly pool?: readonly Int16Array[];
+  };
+  if (!(m.kept instanceof Map) || !(m.rows instanceof Map) || !Array.isArray(m.pool)) throw new Error('drainKept: the drain maps keep no kept/rows/pool');
+  let grids = 0;
+  let gridBytes = 0;
+  for (const e of m.kept.values()) {
+    if (e.buf === null) continue;
+    grids++;
+    gridBytes += e.buf.byteLength;
+  }
+  let rowBytes = 0;
+  for (const r of m.rows.values()) rowBytes += r.bits.byteLength;
+  let poolBytes = 0;
+  for (const b of m.pool) poolBytes += b.byteLength;
+  return { grids, gridBytes, rows: m.rows.size, rowBytes, poolBytes, bytes: gridBytes + rowBytes + poolBytes };
 }
 
 /** The seed of F3's regions (§12.1: the caves regions' default group, the coast window). */
@@ -706,8 +749,9 @@ interface StoreSimOptions {
  * The engine over the region of `o` (`o.seed`, `o.profile`) generated up to 'L' through the region cache on 4 threads
  * (`genRegion`, worker bundle `o.workerDir`), with a fresh DiffStore: the permanence classifier over the store's retained
  * protos and generated values with the seed's column sampler, the store-backed world, `createFluidSim` (a permanent
- * derivation, drain maps, the classifier's `classOf`, `tickReady`, `openWater` and `drop`, the DiffStore's `markDirty`,
- * the cap `o.maxUpdates`), the disc `o.disc` at the region's centre column. The edits' hooks are the handler's
+ * derivation, drain maps, the classifier's `classOf`, `tickReady`, `openWater` and `drop`, its `prepare` (inside a read
+ * section of its own) and `ready` for the held tick (§2.3, Task 40a), the DiffStore's `markDirty`, the cap
+ * `o.maxUpdates`), the disc `o.disc` at the region's centre column. The edits' hooks are the handler's
  * (`simHandler.ts`' `editHooks`): each written voxel invalidated and scheduled with its 6 neighbours, its column and
  * the neighbour columns its edge touches marked dirty in the DiffStore. Nothing is scheduled.
  */
@@ -728,10 +772,24 @@ async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   });
   const now = (): number => performance.now();
   const access = createStoreSimAccess(store, diffs, scratch, perm.classOf, now);
+  // The held tick's pre-pass reads the protos outside the evaluation's read section: its own (§2.3, Task 40a), as
+  // `simHandler.ts`' `buildEngine` wires it (rulings R36).
+  const classes = {
+    prepare: (cx: number, cz: number, budget: number): number => {
+      store.enterRead();
+      try {
+        return perm.prepare(cx, cz, budget);
+      } finally {
+        store.exitRead();
+      }
+    },
+    ready: perm.ready,
+  };
+  const maxUpdates = o.maxUpdates ?? SIM_MAX_UPDATES;
+  const drain = createDrainMaps();
   const sim = createFluidSim({
-    world: access, classOf: perm.classOf, flow: createPermanentFlow(), drain: createDrainMaps(), classReady: perm.tickReady,
-    openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys),
-    ...(o.maxUpdates === undefined ? {} : { maxUpdates: o.maxUpdates }),
+    world: access, classOf: perm.classOf, flow: createPermanentFlow(), drain, classReady: perm.tickReady,
+    openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys), classes, maxUpdates,
   });
   if (o.disc !== null) sim.setDisc(o.cx0 + (o.w >> 1), o.cz0 + (o.h >> 1), o.disc);
   const cols = new Set<number>();
@@ -755,7 +813,7 @@ async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
     permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
   };
   return {
-    view, diffs, sim, access, perm, genKey: genKey(seedFromInput(o.seed), stageHashes(params)),
+    view, diffs, sim, access, perm, drain, genKey: genKey(seedFromInput(o.seed), stageHashes(params)), maxUpdates,
     edit(edits) {
       cols.clear();
       const r = applyEdits(store, diffs, scratch, edits, now, hooks);
@@ -1017,7 +1075,7 @@ export interface FloodFigures {
   readonly atRest: boolean;
   /** The ticks run from the breach until nothing was pending, or the limit. */
   readonly ticksToRest: number;
-  /** The run's tick limit (`o.tickLimit`, default `f2TickLimit` of the cap). */
+  /** The run's tick limit (`o.tickLimit`, default `f2TickLimit` of the run's cap). */
   readonly tickLimit: number;
   /** Σ `updates`. */
   readonly updatesTotal: number;
@@ -1045,7 +1103,11 @@ export interface FloodFigures {
   readonly diffBytesPerVoxel: number;
   /** `remeshRing`'s `maxHz`, fed every `SIM_POST_MS` with the commits' dirty columns. */
   readonly remeshHz: number;
-  /** The ticks with at least one update, and their tick times (`tick()`, commit included): p50, p95, max (ms). */
+  /**
+   * The ticks with at least one update or held (§2.3: a held tick spends the classifier's search budget and moves
+   * nothing; timed as busy, as the bench's `sim.tick` does, rulings R36), and their tick times (`tick()`, commit
+   * included): p50, p95, max (ms).
+   */
   readonly busyTicks: number;
   readonly busyP50Ms: number;
   readonly busyP95Ms: number;
@@ -1057,6 +1119,9 @@ export interface FloodFigures {
   readonly touchedOutside: number;
   /** Parked entries at the stop. */
   readonly parkedEnd: number;
+  /** What the drain maps keep (`drainKept`), the most bytes over the trailer samples and at the stop (rulings R28 m4, R36). */
+  readonly drainKeptPeak: DrainKept;
+  readonly drainKeptEnd: DrainKept;
 }
 
 /** The q-quantile (nearest rank) of `xs`, sorted in place; NaN when empty. */
@@ -1124,15 +1189,16 @@ function changedVoxelsIn(run: StoreSimRun, cols: Iterable<number>): number {
 
 /**
  * F2's run (§12.1, Point 3 (a), D35, D39) on `run`, not yet breached: `breach()`, then ticks until nothing is pending,
- * at most `o.tickLimit` (default `f2TickLimit` of the cap, rulings R33), at simulated time tick · 50 ms. Per tick: its
- * time, `updates` against the cap (`o.cap`, default `SIM_MAX_UPDATES`; the engine's own), `deferred`, `storeFullDefers`,
+ * at most `o.tickLimit` (default `f2TickLimit` of the run's cap, rulings R33), at simulated time tick · 50 ms. Per tick:
+ * its time, `updates` against the cap (`run.maxUpdates`, the engine's own; rulings R34 m-8), `deferred`, `storeFullDefers`,
  * `pendingCount()` and the commit's groups; every `SIM_POST_MS` (2 ticks) the commits' dirty columns posted to
- * `remeshRing`, advanced every tick; every `F2_TRAILER_SAMPLE_TICKS` a trailer sample. At the stop: the encoded records
- * of the columns with entries (with their ticks) and the voxels differing from generated over the columns the commits
- * dirtied, `diffBytesPerVoxel` their ratio when at rest (nothing pending, no column holding ticks), else NaN.
+ * `remeshRing`, advanced every tick; every `F2_TRAILER_SAMPLE_TICKS` a trailer sample and the drain maps' kept bytes
+ * (`drainKept`). At the stop: the encoded records of the columns with entries (with their ticks) and the voxels
+ * differing from generated over the columns the commits dirtied, `diffBytesPerVoxel` their ratio when at rest (nothing
+ * pending, no column holding ticks), else NaN.
  */
-export function runFlood(run: FloodRun, o: { readonly tickLimit?: number; readonly cap?: number } = {}): FloodFigures {
-  const cap = o.cap ?? SIM_MAX_UPDATES;
+export function runFlood(run: FloodRun, o: { readonly tickLimit?: number } = {}): FloodFigures {
+  const cap = run.maxUpdates;
   const limit = o.tickLimit ?? f2TickLimit(cap);
   const { view, sim, diffs } = run;
   const msPerTick = 1000 / SIM_TPS;
@@ -1149,6 +1215,7 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number; readon
   let trailerBytesPeak = 0;
   let trailerDropped = 0;
   let groupsPeak = 0;
+  let drainKeptPeak = drainKept(run.drain);
   const t0 = performance.now();
   run.breach();
   let ticks = 0;
@@ -1157,7 +1224,7 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number; readon
     const r = run.tick();
     const ms = performance.now() - a;
     ticks++;
-    if (r.updates > 0) busy.push(ms);
+    if (r.updates > 0 || r.held) busy.push(ms);
     updatesTotal += r.updates;
     updatesOverCap += Math.max(0, r.updates - cap);
     deferredMax = Math.max(deferredMax, r.deferred);
@@ -1177,6 +1244,8 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number; readon
       const s = trailerSample(run);
       trailerBytesPeak = Math.max(trailerBytesPeak, s.bytes);
       trailerDropped = Math.max(trailerDropped, s.dropped);
+      const k = drainKept(run.drain);
+      if (k.bytes > drainKeptPeak.bytes) drainKeptPeak = k;
     }
   }
   const seconds = (performance.now() - t0) / 1000;
@@ -1200,6 +1269,6 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number; readon
     atRest, ticksToRest: ticks, tickLimit: limit, updatesTotal, updatesOverCap, deferredMax, storeFullDefers, pendingTicksPeak, trailerBytesPeak, trailerDropped,
     groupsPeak, diffBytes, changedVoxels, diffEntries: diffs.size, diffBytesPerVoxel: atRest ? diffBytes / changedVoxels : Number.NaN, remeshHz: ring.maxHz,
     busyTicks, busyP50Ms: quantile(busy, 0.5), busyP95Ms: quantile(busy, 0.95), busyMaxMs: quantile(busy, 1), seconds,
-    touchedColumns: touched.size, touchedOutside, parkedEnd: sim.parkedCount(),
+    touchedColumns: touched.size, touchedOutside, parkedEnd: sim.parkedCount(), drainKeptPeak, drainKeptEnd: drainKept(run.drain),
   };
 }

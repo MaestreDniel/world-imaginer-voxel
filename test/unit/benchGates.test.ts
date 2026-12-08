@@ -5,8 +5,8 @@ import {
   absoluteGateFailures, AQUIFER_P50_MAX_MS, AQUIFER_P99_MAX_MS, BENCH_ROWS, benchKernels, CALIBRATION_BESIDE_RUN, CALIBRATION_SPREAD_MAX, calibrationSpread, COLUMN_P50_MAX_MS, COLUMN_P95_MAX_MS,
   D31_LIT_P50_MAX_MS, D31_MAX_P99_MAX_MS, gateFailures, ISLANDS_COLUMNS, ISLANDS_P50_MAX_MS, ISLANDS_P99_MAX_MS, ISLANDS_RUN, KILL_RATIO_MAX,
   LIGHT_P50_MAX_MS, LIGHT_P99_MAX_MS, LIGHT_RUN, MESH_P50_MAX_MS, MESH_P99_MAX_MS, MESH_RUN, measureBracketed, P1_MAX_REGRESSION, parseBenchExempt,
-  PASTE_LIT_P99_MAX_MS, PASTE_LIT_RUN, PASTE_MAX_P99_MAX_MS, PASTE_RUN, PERSIST_FLUSH_P99_MAX_MS, PERSIST_RUN, ratioOf, RELIGHT_P95_MAX_MS, REVEAL_FRAME_P95_MAX_MS, RELIGHT_RUN, ROW_ATTEMPTS_MAX, SESSION_COMMIT_P50_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, SLICE_PART_P50_MAX_MS, SLICE_V128_P50_MAX_MS, TERRAIN_P50_MAX_MS, TERRAIN_P99_MAX_MS,
-  CARVER_PATH_SOURCES, spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL, type Baselines,
+  parseSimBenchEnv, PASTE_LIT_P99_MAX_MS, PASTE_LIT_RUN, PASTE_MAX_P99_MAX_MS, PASTE_RUN, PERSIST_FLUSH_P99_MAX_MS, PERSIST_RUN, ratioOf, RELIGHT_P95_MAX_MS, REVEAL_FRAME_P95_MAX_MS, RELIGHT_RUN, ROW_ATTEMPTS_MAX, SESSION_COMMIT_P50_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, SLICE_PART_P50_MAX_MS, SLICE_V128_P50_MAX_MS, TERRAIN_P50_MAX_MS, TERRAIN_P99_MAX_MS,
+  CARVER_PATH_SOURCES, SIM_CLASSIFY_RUN, SIM_TICK_P95_MAX_MS, SIM_TICK_RUN, spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL, type Baselines,
 } from '../bench/gates';
 
 const base: Baselines = { machine: 'm', node: 'v24', date: '2026-09-27', killRatio: 1.2, kernels: { a: { nsPerEval: 10, ratio: 2 }, b: { nsPerEval: 5, ratio: 1 } } };
@@ -33,6 +33,8 @@ test('constants', () => {
   expect(RELIGHT_P95_MAX_MS).toBe(3);
   // SP7b §13.3: the reveal manager's per-frame step over the synthetic worst case, p95 ≤ 0.25 ms (gated through p99).
   expect(REVEAL_FRAME_P95_MAX_MS).toBe(0.25);
+  // SP7c §12.3 (Point 3 (a), D30): the worst flood's busy-tick p95 ≤ 4 ms (gated through p99), M:2015's "P1 tick p95".
+  expect(SIM_TICK_P95_MAX_MS).toBe(4);
   // SP5b §6.2: one flush's synchronous part, p99 ≤ 2 ms.
   expect(PERSIST_FLUSH_P99_MAX_MS).toBe(2);
   // SP5c §10.3: the maximum paste, solid and relight-heavy, p99 ≤ 800 and 1,600 ms; D31's rule (§10.3, D31): the lit
@@ -44,8 +46,8 @@ test('constants', () => {
 /** Latencies within every absolute gate, at their bounds. */
 const AT_GATES = {
   columnP50: 0.7, columnP95: 1.2, terrainP50: 13, terrainP99: 20, aquiferP50: 1.0, aquiferP99: 2.5, sliceV128P50: 300, slicePartP50: 250, sessionCommitP50: 4, islandsP50: 14.5, islandsP99: 26.5,
-  lightP50: 4, lightP99: 8, lightLavaP50: 4, lightLavaP99: 8, meshP50: 1.0, meshP99: 2.5, revealFrameP95: 0.25, relightP95: 3, persistFlushP99: 2, pasteMaxP99: 800, pasteLitP99: 1600, sliceCaves128P50: 300,
-  sliceBiome3d128P50: 300,
+  lightP50: 4, lightP99: 8, lightLavaP50: 4, lightLavaP99: 8, meshP50: 1.0, meshP99: 2.5, revealFrameP95: 0.25, relightP95: 3, persistFlushP99: 2, pasteMaxP99: 800, pasteLitP99: 1600, simTickP95: 4,
+  persistFlushFloodP99: 2, sliceCaves128P50: 300, sliceBiome3d128P50: 300,
 };
 
 test('absolute gates: column p50 / p95 (P1, SP2a) and the real T column p50 (SP3b §10; 10 ms since SP6a, 13 ms since R14), inclusive', () => {
@@ -206,6 +208,32 @@ test('absolute gates (SP5c §10.3): paste.max p99 ≤ 800 ms, paste.maxLit p99 �
   expect(absoluteGateFailures({ ...AT_GATES, persistFlushP99: 2.1, pasteMaxP99: 900 })).toEqual(['persist.flush p99 2.100 ms > 2 ms', 'paste.max p99 900.000 ms > 800 ms']);
 });
 
+test('absolute gate (SP7c §12.3): sim.tick p99 ≤ 4 ms and persist.flush.flood p99 ≤ 2 ms, inclusive, after paste.maxLit', () => {
+  expect(absoluteGateFailures({ ...AT_GATES, simTickP95: 4, persistFlushFloodP99: 2 })).toEqual([]);
+  expect(absoluteGateFailures({ ...AT_GATES, simTickP95: 5 })).toEqual(['sim.tick p99 5.000 ms > 4 ms']);
+  expect(absoluteGateFailures({ ...AT_GATES, persistFlushFloodP99: 2.1 })).toEqual(['persist.flush.flood p99 2.100 ms > 2 ms']);
+  // Each on its own line, right after paste.maxLit's.
+  expect(absoluteGateFailures({ ...AT_GATES, pasteLitP99: 1700, simTickP95: 5, persistFlushFloodP99: 2.1 })).toEqual([
+    'paste.maxLit p99 1700.000 ms > 1600 ms',
+    'sim.tick p99 5.000 ms > 4 ms',
+    'persist.flush.flood p99 2.100 ms > 2 ms',
+  ]);
+});
+
+test('parseSimBenchEnv (SP7c §12.3, §4.2): SIM_BENCH_ONLY and SIM_MAX_UPDATES_TRY, a power of two in 256 … 8,192, never with BENCH_RECORD', () => {
+  expect(parseSimBenchEnv({})).toEqual({ only: false, cap: null });
+  expect(parseSimBenchEnv({ SIM_BENCH_ONLY: '1', SIM_MAX_UPDATES_TRY: '2048' })).toEqual({ only: true, cap: 2048 });
+  expect(parseSimBenchEnv({ SIM_MAX_UPDATES_TRY: '256' })).toEqual({ only: false, cap: 256 });
+  expect(parseSimBenchEnv({ SIM_BENCH_ONLY: '1' })).toEqual({ only: true, cap: null });
+  expect(parseSimBenchEnv({ BENCH_RECORD: '1' })).toEqual({ only: false, cap: null });
+  expect(() => parseSimBenchEnv({ SIM_MAX_UPDATES_TRY: '3000' })).toThrow(/SIM_MAX_UPDATES_TRY/);
+  expect(() => parseSimBenchEnv({ SIM_MAX_UPDATES_TRY: '128' })).toThrow(/SIM_MAX_UPDATES_TRY/);
+  expect(() => parseSimBenchEnv({ SIM_MAX_UPDATES_TRY: '16384' })).toThrow(/SIM_MAX_UPDATES_TRY/);
+  expect(() => parseSimBenchEnv({ SIM_MAX_UPDATES_TRY: 'x' })).toThrow(/SIM_MAX_UPDATES_TRY/);
+  expect(() => parseSimBenchEnv({ BENCH_RECORD: '1', SIM_BENCH_ONLY: '1' })).toThrow(/BENCH_RECORD/);
+  expect(() => parseSimBenchEnv({ BENCH_RECORD: '1', SIM_MAX_UPDATES_TRY: '2048' })).toThrow(/BENCH_RECORD/);
+});
+
 test('ratioOf (SP5a Task 43b): a row\'s ns per evaluation ÷ the calibration measured beside it, to 3 decimals', () => {
   expect(ratioOf(22.314, 0.636)).toBe(35.085);
   expect(ratioOf(0.636, 0.636)).toBe(1);
@@ -341,7 +369,7 @@ test('parseBenchExempt: a comma-separated list of BENCH_ROWS names, empty when u
   expect(parseBenchExempt([...BENCH_ROWS].reverse().join(','))).toEqual([...BENCH_ROWS].reverse());
 });
 
-test('the bench rows: SP1 to SP2b, the SP3a store row, the SP3b density corner and real T rows, SP3c surface.column, SP3d\'s slice and session rows, SP3e\'s terrain.islands, SP4a\'s light.column and mesh.section, SP5a\'s relight.edit, SP5b\'s persist.flush, SP5c\'s paste.max and paste.maxLit, then SP6a\'s terrain.caves.warm, carver.paths, mesh.xray and slice.caves128, then SP6b\'s slice.biome3d128, cull.walk.rd12 and cull.walk.rd16, with SP6a\'s density.cornerInlined right after density.corner, SP7a\'s aquifer.column right after terrain.real, then SP6b\'s caveBiome.column, and SP7a\'s light.column.lava right after light.column, then decorate.column, then SP7b\'s reveal.table right after decorate.column and reveal.frame right after mesh.section (47 rows)', () => {
+test('the bench rows: SP1 to SP2b, the SP3a store row, the SP3b density corner and real T rows, SP3c surface.column, SP3d\'s slice and session rows, SP3e\'s terrain.islands, SP4a\'s light.column and mesh.section, SP5a\'s relight.edit, SP5b\'s persist.flush, SP5c\'s paste.max and paste.maxLit, then SP6a\'s terrain.caves.warm, carver.paths, mesh.xray and slice.caves128, then SP6b\'s slice.biome3d128, cull.walk.rd12 and cull.walk.rd16, with SP6a\'s density.cornerInlined right after density.corner, SP7a\'s aquifer.column right after terrain.real, then SP6b\'s caveBiome.column, and SP7a\'s light.column.lava right after light.column, then decorate.column, then SP7b\'s reveal.table right after decorate.column and reveal.frame right after mesh.section, then SP7c\'s sim.classify, sim.tick and persist.flush.flood right after paste.maxLit (50 rows)', () => {
   expect(BENCH_ROWS).toEqual([
     'calibration.fmix32', 'lattice3.slice', 'perm512.slice', 'lattice3.random', 'perm512.random', 'normal.z2.climateC',
     'normal.z3.density3d', 'spline.offset', 'spline.mix3', 'detErf', 'stageHashes.genKey', 'column.point', 'column.sample',
@@ -349,26 +377,32 @@ test('the bench rows: SP1 to SP2b, the SP3a store row, the SP3b density corner a
     'store.alloc', 'density.corner', 'density.cornerInlined', 'terrain.real', 'aquifer.column', 'caveBiome.column', 'surface.column',
     'slice.vertical128', 'slice.horizontal128', 'slice.partWorst', 'session.commitMaxTree', 'terrain.islands',
     'light.column', 'light.column.lava', 'decorate.column', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
+    'sim.classify', 'sim.tick', 'persist.flush.flood',
     'terrain.caves.warm', 'carver.paths', 'mesh.xray', 'slice.caves128', 'slice.biome3d128', 'cull.walk.rd12', 'cull.walk.rd16',
   ]);
-  expect(BENCH_ROWS).toHaveLength(47);
+  expect(BENCH_ROWS).toHaveLength(50);
   // SP7a §13.5 (D14, D32): light.column's lava twin on a region holding generated lava (light.column.lava), measured
   // right after light.column; then D with its settle (decorate.column) on light.column's region. SP7b §13.3: the
   // arrival BFS alone (reveal.table) right after decorate.column, the reveal manager's step (reveal.frame) right after
   // mesh.section, where each is measured.
-  expect(BENCH_ROWS.slice(-17, -9)).toEqual([
+  expect(BENCH_ROWS.slice(-20, -12)).toEqual([
     'light.column', 'light.column.lava', 'decorate.column', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush',
   ]);
   expect(BENCH_ROWS.slice(BENCH_ROWS.indexOf('density.corner'), BENCH_ROWS.indexOf('density.corner') + 3)).toEqual(['density.corner', 'density.cornerInlined', 'terrain.real']);
   // SP7a §13.5 (D32): T's aquifer step alone, measured right after terrain.real; then SP6b §12.5's (D25) cave-biome step
   // of T alone (the column pass and the picks at T's tagged voxels).
   expect(BENCH_ROWS.slice(BENCH_ROWS.indexOf('terrain.real'), BENCH_ROWS.indexOf('terrain.real') + 4)).toEqual(['terrain.real', 'aquifer.column', 'caveBiome.column', 'surface.column']);
+  // SP7c §12.3: the sim's first touches, its busy tick and the flush at the flood's peak, right after paste.maxLit.
+  expect(BENCH_ROWS.slice(BENCH_ROWS.indexOf('paste.maxLit'), BENCH_ROWS.indexOf('paste.maxLit') + 5)).toEqual([
+    'paste.maxLit', 'sim.classify', 'sim.tick', 'persist.flush.flood', 'terrain.caves.warm',
+  ]);
   expect(BENCH_ROWS).not.toContain('terrain.provisional');
   expect(new Set(BENCH_ROWS).size).toBe(BENCH_ROWS.length);
 });
 
-test('`BENCH_ROWS` ends `\'relight.edit\', \'persist.flush\', \'paste.max\', \'paste.maxLit\'`, then SP6a §10.5\'s `\'terrain.caves.warm\', \'carver.paths\', \'mesh.xray\', \'slice.caves128\'`, then SP6b §9.2\'s `\'slice.biome3d128\'` and §12.5\'s `\'cull.walk.rd12\', \'cull.walk.rd16\'` (SP5b §6.2 appends one flush\'s synchronous part, SP5c §10.3 the two maximum pastes, SP6a §10.5 the streaming T, the carver paths, the X-ray pass and the caves slice, SP6b the cave-biome slice right after the caves slice, where it is measured, and D25 one full cave-culling walk at RD 12 and RD 16, measured last)', () => {
-  expect(BENCH_ROWS.slice(-11, -7)).toEqual(['relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit']);
+test('`BENCH_ROWS` ends `\'relight.edit\', \'persist.flush\', \'paste.max\', \'paste.maxLit\'`, then SP7c §12.3\'s `\'sim.classify\', \'sim.tick\', \'persist.flush.flood\'`, then SP6a §10.5\'s `\'terrain.caves.warm\', \'carver.paths\', \'mesh.xray\', \'slice.caves128\'`, then SP6b §9.2\'s `\'slice.biome3d128\'` and §12.5\'s `\'cull.walk.rd12\', \'cull.walk.rd16\'` (SP5b §6.2 appends one flush\'s synchronous part, SP5c §10.3 the two maximum pastes, SP6a §10.5 the streaming T, the carver paths, the X-ray pass and the caves slice, SP6b the cave-biome slice right after the caves slice, where it is measured, and D25 one full cave-culling walk at RD 12 and RD 16, measured last; SP7c inserts its three rows right after the pastes)', () => {
+  expect(BENCH_ROWS.slice(-14, -10)).toEqual(['relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit']);
+  expect(BENCH_ROWS.slice(-10, -7)).toEqual(['sim.classify', 'sim.tick', 'persist.flush.flood']);
   expect(BENCH_ROWS.slice(-7, -3)).toEqual(['terrain.caves.warm', 'carver.paths', 'mesh.xray', 'slice.caves128']);
   // SP6b §9.2 (D10): the biome3d slice of slice.caves128's plane, right after it.
   expect(BENCH_ROWS.slice(-4, -2)).toEqual(['slice.caves128', 'slice.biome3d128']);
@@ -425,6 +459,14 @@ test('light.column and mesh.section run options (SP4a §9.3): one probe, one war
 test('persist.flush run options (SP5b §6.2): one probe, one warm-up and 256 timed calls', async () => {
   expect(PERSIST_RUN).toEqual({ iterations: 256, time: 0, warmupIterations: 1, warmupTime: 0 });
   expect(await benchCalls(PERSIST_RUN)).toBe(1 + 1 + 256);
+}, 30_000);
+
+test('sim.tick and sim.classify run options (SP7c §12.3): one probe, one warm-up and 1,200 timed busy ticks; sim.classify one timed call per classified column', async () => {
+  expect(SIM_TICK_RUN).toEqual({ iterations: 1200, time: 0, warmupIterations: 1, warmupTime: 0 });
+  expect(await benchCalls(SIM_TICK_RUN)).toBe(1 + 1 + 1200);
+  // sim.classify's iterations are set at the call to the classified columns' count (each timed once, cyclic).
+  expect(SIM_CLASSIFY_RUN).toEqual({ time: 0, warmupIterations: 1, warmupTime: 0 });
+  expect(await benchCalls({ ...SIM_CLASSIFY_RUN, iterations: 64 })).toBe(1 + 1 + 64);
 }, 30_000);
 
 test('paste.max and paste.maxLit run options (SP5c §10.3): one probe, one warm-up and 16 or 8 timed calls', async () => {

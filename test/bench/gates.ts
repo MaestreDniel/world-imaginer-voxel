@@ -63,8 +63,18 @@ export const RELIGHT_P95_MAX_MS = 3;
  */
 export const REVEAL_FRAME_P95_MAX_MS = 0.25;
 /**
+ * SP7c §12.3 (Point 3 (a), D30; a new gate approved with the spec, M:2015's "P1 tick p95 ≤ 4 ms"): the sim's busy tick
+ * on the worst flood (`sim.tick`: one `tick` of the store-backed engine, its commit and relight included, on F2's worst
+ * flood from its breach, over ticks that ran at least one update or were held (§2.3), first touches included), p95 in
+ * ms, gated through p99 (the upper bound of p95, as `reveal.frame`). `SIM_MAX_UPDATES` is set by it (§4.2), never this
+ * bound.
+ */
+export const SIM_TICK_P95_MAX_MS = 4;
+/**
  * SP5b §6.2: one flush's synchronous part (`persist.flush`: the sim's `flushSyncPart`, the dirty walk, the encode of
- * each column and the batch, for 64 dirty columns), p99 in ms.
+ * each column and the batch, for 64 dirty columns), p99 in ms. SP7c §5.5, §12.3 gate `persist.flush.flood` at the same
+ * bound: the same part with the worst flood's state at its peak of pending ticks (every column holding entries or ticks
+ * marked dirty, the trailers included).
  */
 export const PERSIST_FLUSH_P99_MAX_MS = 2;
 /**
@@ -111,6 +121,41 @@ export const RELIGHT_RUN = Object.freeze({ iterations: 256, time: 0, warmupItera
  * columns dirty again (untimed: the take clears them) and flushing them.
  */
 export const PERSIST_RUN = Object.freeze({ iterations: 256, time: 0, warmupIterations: 1, warmupTime: 0 });
+/**
+ * `sim.tick`'s run (SP7c §12.3), on the same pattern: one probe, one warm-up, then 1,200 timed calls, each advancing the
+ * flood to its next tick with at least one update or held (§2.3's held tick, rulings R36; the idle ticks between
+ * untimed) and timing that tick, so the 1,202 calls are the flood's first 1,202 busy ticks from its breach.
+ */
+export const SIM_TICK_RUN = Object.freeze({ iterations: 1200, time: 0, warmupIterations: 1, warmupTime: 0 });
+/**
+ * `sim.classify`'s run (SP7c §12.3, §2.3), on the same pattern: one probe and one warm-up; its iterations are set at the
+ * call to the classified columns' count (every interior column of the flood's region holding water), cyclic, so each
+ * column is timed once (each call on a fresh classifier, so the repeated first two are as cold as the rest).
+ */
+export const SIM_CLASSIFY_RUN = Object.freeze({ time: 0, warmupIterations: 1, warmupTime: 0 });
+/** `SIM_MAX_UPDATES_TRY`'s bounds (SP7c §4.2): the caps Task 39 halves through, 8,192 down to 256. */
+const SIM_TRY_MIN = 256;
+const SIM_TRY_MAX = 8192;
+
+/**
+ * The sim rows' environment (SP7c §12.3, §4.2): `SIM_BENCH_ONLY=1` measures `sim.classify`, `sim.tick` and
+ * `persist.flush.flood` alone (every other row skipped, no gate, no record); `SIM_MAX_UPDATES_TRY` the engine's cap for
+ * the run (a power of two in 256 … 8,192; unset: `SIM_MAX_UPDATES`). Both are trials: `BENCH_RECORD=1` with either
+ * throws, so a record always measures every row at the shipping cap; a bad try throws.
+ */
+export function parseSimBenchEnv(env: Readonly<Record<string, string | undefined>>): { readonly only: boolean; readonly cap: number | null } {
+  const only = env.SIM_BENCH_ONLY === '1';
+  const tryRaw = env.SIM_MAX_UPDATES_TRY;
+  if (env.BENCH_RECORD === '1' && (only || tryRaw !== undefined)) {
+    throw new Error('BENCH_RECORD=1 records every row at SIM_MAX_UPDATES: not with SIM_BENCH_ONLY or SIM_MAX_UPDATES_TRY');
+  }
+  if (tryRaw === undefined) return { only, cap: null };
+  const cap = Number(tryRaw);
+  if (!Number.isInteger(cap) || cap < SIM_TRY_MIN || cap > SIM_TRY_MAX || (cap & (cap - 1)) !== 0) {
+    throw new Error(`SIM_MAX_UPDATES_TRY '${tryRaw}': a power of two in ${SIM_TRY_MIN} … ${SIM_TRY_MAX}`);
+  }
+  return { only, cap };
+}
 /**
  * `paste.max`'s and `paste.maxLit`'s runs (SP5c §10.3), on the same pattern: one probe, one warm-up, then 16 (solid) or
  * 8 (lit, about 25 s) timed calls, each a maximum paste and its untimed undo, so the region ends as it began.
@@ -180,7 +225,11 @@ export function spiralCells(n: number): Array<readonly [number, number]> {
  * LIGHT_P99_MAX_MS) right after `light.column`, before `decorate.column`, where it is measured. SP7b §13.3 inserts
  * `reveal.table` (D's step 2b alone: `arrivalTable` on the first settle window's spring column, recorded) right after
  * `decorate.column` and `reveal.frame` (the reveal manager's per-frame step over a synthetic worst case, gated at
- * REVEAL_FRAME_P95_MAX_MS) right after `mesh.section`, where each is measured.
+ * REVEAL_FRAME_P95_MAX_MS) right after `mesh.section`, where each is measured. SP7c §12.3 inserts, right after `paste.maxLit`,
+ * where they are measured: `sim.classify` (one column's first touch: a fresh permanence classifier and the first
+ * `classOf` of a water voxel there, its connection search, its neighbours' and its derivation; recorded), `sim.tick`
+ * (the worst flood's busy tick, gated at SIM_TICK_P95_MAX_MS) and `persist.flush.flood` (`persist.flush`'s part at the
+ * flood's peak of pending ticks, trailers included, gated at PERSIST_FLUSH_P99_MAX_MS).
  */
 export const BENCH_ROWS = [
   'calibration.fmix32', 'lattice3.slice', 'perm512.slice', 'lattice3.random', 'perm512.random', 'normal.z2.climateC',
@@ -189,6 +238,7 @@ export const BENCH_ROWS = [
   'store.alloc', 'density.corner', 'density.cornerInlined', 'terrain.real', 'aquifer.column', 'caveBiome.column', 'surface.column',
   'slice.vertical128', 'slice.horizontal128', 'slice.partWorst', 'session.commitMaxTree', 'terrain.islands',
   'light.column', 'light.column.lava', 'decorate.column', 'reveal.table', 'mesh.section', 'reveal.frame', 'relight.edit', 'persist.flush', 'paste.max', 'paste.maxLit',
+  'sim.classify', 'sim.tick', 'persist.flush.flood',
   'terrain.caves.warm', 'carver.paths', 'mesh.xray', 'slice.caves128', 'slice.biome3d128', 'cull.walk.rd12', 'cull.walk.rd16',
 ] as const;
 
@@ -239,16 +289,17 @@ export interface BracketedRun<R> {
 /**
  * SP5a Task 43b (review I2): a row between a calibration immediately before it and one immediately after it, so its
  * divisor (their mean) shares the row's clock even when the CPU leaves its turbo window during the row. When the two
- * differ by more than `CALIBRATION_SPREAD_MAX` the clock moved under the row: `rerun` resets the row's state and the
- * row runs again between two fresh calibrations, up to `ROW_ATTEMPTS_MAX` runs; the first run whose calibrations agree
- * is kept, else the run with the smallest spread.
+ * differ by more than `CALIBRATION_SPREAD_MAX` the clock moved under the row: `rerun` resets the row's state (awaited,
+ * before the fresh calibrations: SP7c's `sim.tick` rebuilds its flood) and the row runs again between two fresh
+ * calibrations, up to `ROW_ATTEMPTS_MAX` runs; the first run whose calibrations agree is kept, else the run with the
+ * smallest spread.
  */
 export async function measureBracketed<R>(
-  calibrate: () => Promise<number>, row: () => Promise<R>, rerun: () => void = () => {},
+  calibrate: () => Promise<number>, row: () => Promise<R>, rerun: () => void | Promise<void> = () => {},
 ): Promise<BracketedRun<R>> {
   let kept: BracketedRun<R> | null = null;
   for (let runs = 1; runs <= ROW_ATTEMPTS_MAX; runs++) {
-    if (runs > 1) rerun();
+    if (runs > 1) await rerun();
     const before = await calibrate();
     const result = await row();
     const after = await calibrate();
@@ -366,6 +417,10 @@ export interface AbsoluteLatencies {
   /** SP5c §10.3: `paste.max` and `paste.maxLit` p99, gated at PASTE_MAX_P99_MAX_MS and PASTE_LIT_P99_MAX_MS. */
   readonly pasteMaxP99: number;
   readonly pasteLitP99: number;
+  /** SP7c §12.3: `sim.tick` p99 (the upper bound of p95), gated at SIM_TICK_P95_MAX_MS. */
+  readonly simTickP95: number;
+  /** SP7c §5.5, §12.3: `persist.flush.flood` p99, gated at PERSIST_FLUSH_P99_MAX_MS. */
+  readonly persistFlushFloodP99: number;
   /** SP6a §7.4, §10.5: `slice.caves128` p50, gated at SLICE_CAVES_P50_MAX_MS (ruling P51). */
   readonly sliceCaves128P50: number;
   /** SP6b §9.2: `slice.biome3d128` p50, gated at SLICE_BIOME3D_P50_MAX_MS. */
@@ -376,7 +431,8 @@ export interface AbsoluteLatencies {
  * The absolute gates (P1 column budget, SP2a; the real T budget, SP3b, its p50 and p99 with caves, SP6a; the slice and
  * session commit budgets, SP3d; the light and mesh budgets, SP4a; the relight budget, SP5a; the flush's synchronous part,
  * SP5b; the maximum pastes, SP5c; the caves slice, SP6a; the cave-biome slice, SP6b; T's aquifer step and the light job
- * on generated lava, SP7a; the reveal manager's per-frame step, SP7b): checked by `npm run bench` and before `npm run bench:record` writes, so a record refuses to
+ * on generated lava, SP7a; the reveal manager's per-frame step, SP7b; the sim's busy tick and the flush at a flood's peak,
+ * SP7c): checked by `npm run bench` and before `npm run bench:record` writes, so a record refuses to
  * write when one fails.
  */
 export function absoluteGateFailures(l: AbsoluteLatencies): string[] {
@@ -403,6 +459,8 @@ export function absoluteGateFailures(l: AbsoluteLatencies): string[] {
   if (l.persistFlushP99 > PERSIST_FLUSH_P99_MAX_MS) out.push(`persist.flush p99 ${l.persistFlushP99.toFixed(3)} ms > ${PERSIST_FLUSH_P99_MAX_MS} ms`);
   if (l.pasteMaxP99 > PASTE_MAX_P99_MAX_MS) out.push(`paste.max p99 ${l.pasteMaxP99.toFixed(3)} ms > ${PASTE_MAX_P99_MAX_MS} ms`);
   if (l.pasteLitP99 > PASTE_LIT_P99_MAX_MS) out.push(`paste.maxLit p99 ${l.pasteLitP99.toFixed(3)} ms > ${PASTE_LIT_P99_MAX_MS} ms`);
+  if (l.simTickP95 > SIM_TICK_P95_MAX_MS) out.push(`sim.tick p99 ${l.simTickP95.toFixed(3)} ms > ${SIM_TICK_P95_MAX_MS} ms`);
+  if (l.persistFlushFloodP99 > PERSIST_FLUSH_P99_MAX_MS) out.push(`persist.flush.flood p99 ${l.persistFlushFloodP99.toFixed(3)} ms > ${PERSIST_FLUSH_P99_MAX_MS} ms`);
   if (l.sliceCaves128P50 > SLICE_CAVES_P50_MAX_MS) out.push(`slice.caves128 p50 ${l.sliceCaves128P50.toFixed(3)} ms > ${SLICE_CAVES_P50_MAX_MS} ms`);
   if (l.sliceBiome3d128P50 > SLICE_BIOME3D_P50_MAX_MS) out.push(`slice.biome3d128 p50 ${l.sliceBiome3d128P50.toFixed(3)} ms > ${SLICE_BIOME3D_P50_MAX_MS} ms`);
   return out;
