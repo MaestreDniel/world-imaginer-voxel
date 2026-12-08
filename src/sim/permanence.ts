@@ -45,6 +45,20 @@
  *   the class; `known`, classified), and the column's sample, built by `inp.sample` once per column life and kept until
  *   `drop`/`dropAll` (a column freed, a terrain Apply). `CLASS_MISSING` (missing data, as above, or a null sample) is
  *   never cached: the caller parks and asks again. Nothing is saved; a reload re-derives the same classes (D17).
+ * - **Resumable work** (§2.3's first lever, the held tick; Task 40a): `prepare(cx, cz, budget)` advances a column's
+ *   work, its search (a scan first decides whether it holds tagged water: none, nothing to search), then its rule 2
+ *   (the flows scan and the fast path, the seed scan, the derivation in steps (`PermanentFlow.begin`/`run`), the
+ *   marking), each neighbour search a tagged seed needs run in turn, spending visits until the budget ends, and keeps
+ *   where it stopped: one search (its column, the BFS queue and visited bitset, the seed scan's index, the open
+ *   component) and one rule 2 (its column, phase, the seed scan's position, the seeds, the derivation's worklist) in
+ *   progress at a time; starting another column's drops it (it restarts when asked again, the engine's pre-pass asking
+ *   in a fixed order so it does not). Each unit is charged its visits (a pop or a scanned (x, z) 1, a sample's build,
+ *   a section scanned voxel by voxel, a seed tested, a derivation's pop: the module's constants), at most the call's
+ *   whole budget and once per position, so a call's first unit always runs and every call makes progress. `classOf`
+ *   runs the same steps with no budget (finishing one in progress), so its classes and the prepared ones are the same.
+ *   `ready` reads whether a column's search and rule 2 ended (or its last `prepare` met missing data).
+ * - **Sections** (Task 40a): the window's fluid and cave reads, and rule 2's scans, go through the views' sections
+ *   (`sectionFluid`/`sectionCave`, a uniform section skipped whole), not the per-voxel chain.
  * - **Presence and the held views** (rulings R12, R15): `inp.hasProto` (the store's table lookup and alive bit, a
  *   required input, so no caller can leave it out) tests a proto's presence without building a view, and each
  *   column's proto view is held once fetched, so a window's nine views, `tickReady`'s 49 tests and `openWater`'s read
@@ -52,24 +66,28 @@
  *   passes; `drop` releases the column's view, and with it every window holding the column, `dropAll` every view.
  */
 import { HEIGHT, MIN_Y, REVEAL_HEADER_WORDS } from '../core/constants';
-import { colKey, colKeyCx, colKeyCz, colKeyInto } from '../core/coords';
+import { colKey, colKeyCx, colKeyCz, colKeyInto, SECTION_VOXELS, SECTIONS } from '../core/coords';
 import { revealEntryIndex } from '../core/revealEntry';
 import { buildColumnSample, nearestCornerIndex, newColumnSample, type ColumnSample } from '../gen/column/columnStage';
 import type { GenContext } from '../gen/context';
 import { springOutlet } from '../gen/fluids/reveal';
 import type { SettleSource } from '../gen/fluids/settle';
-import { FLUID_LAVA, FLUID_WATER, fluidType, hasFluid } from '../world/blocks/fluid';
-import { capOf } from '../world/blocks/fluidRules';
+import { FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, NO_FLUID } from '../world/blocks/fluid';
+import { capOf, isPassable } from '../world/blocks/fluidRules';
+import { FLUID_MODE } from '../world/blocks/index';
 import type { ColumnView } from '../world/store/api';
 import { NO_ENTRY } from './diffStore';
-import { createPermanentFlow, feedsOut, type PermanentWorld } from './permanentFlow';
+import { createPermanentFlow, type PermanentWorld } from './permanentFlow';
 import { createSimReader, type SimAccess } from './simReader';
 
 /** `classOf`'s answers: finite, permanent, and not classifiable now (never cached). */
 export const CLASS_FINITE = 0, CLASS_PERMANENT = 1, CLASS_MISSING = -1;
 
-/** The proto view's reads the classifier uses (`revealTable` for rule 2's fast path, Task 12). */
-export type ProtoColumn = Pick<ColumnView, 'block' | 'fluid' | 'cave' | 'revealTable'>;
+/**
+ * The proto view's reads the classifier uses (`revealTable` for rule 2's fast path, Task 12; the section reads for the
+ * scans and the search, Task 40a).
+ */
+export type ProtoColumn = Pick<ColumnView, 'block' | 'fluid' | 'cave' | 'revealTable' | 'sectionBlocks' | 'sectionFluid' | 'sectionCave'>;
 
 /** The generated data the classifier reads, each null while the column's data is missing. */
 export interface PermanenceInputs {
@@ -146,6 +164,19 @@ export interface Permanence {
    * building no view; no sample, no entry).
    */
   tickReady(cx: number, cz: number): boolean;
+  /**
+   * The held tick's resumable work (§2.3's first lever, Task 40a): advances column (cx, cz)'s connection search and
+   * rule-2 derivation, the neighbours' searches that derivation reads included, spending at most `budget` visits
+   * (`SIM_SEARCH_VISITS` per tick in the engine), and returns the visits spent. The work stops where the budget ends
+   * and resumes there at the next call (the module comment, "Resumable work"); its classes are the instant ones.
+   */
+  prepare(cx: number, cz: number, budget: number): number;
+  /**
+   * Whether column (cx, cz)'s work is complete: its search and its derivation ended (so every class of its voxels is
+   * read from the cache or rule 1, with no search or derivation), or its last `prepare` ended on missing data (nothing
+   * marked; `classOf` answers `CLASS_MISSING` there as before, so a tick is never held for data that is not there).
+   */
+  ready(cx: number, cz: number): boolean;
   /** Forgets column (cx, cz)'s cache entry, its sample included; nothing when it holds none. */
   drop(cx: number, cz: number): void;
   /** Forgets every column's entry (a terrain Apply). */
@@ -163,9 +194,15 @@ const SPRING_OUTLET = springOutlet;
 const CORNER = nearestCornerIndex;
 const KEY = colKey;
 const KEY_INTO = colKeyInto;
+const PASSABLE = isPassable;
+const MODES = FLUID_MODE;
+const DRY = NO_FLUID;
 /** A column's voxels, and its bitsets' bytes (12,288). */
 const COLUMN_VOXELS = HEIGHT * 256;
 const BITSET_BYTES = COLUMN_VOXELS >> 3;
+/** A column's sections, and a section's voxels (index ly·256 + lz·16 + lx: a column index's low 12 bits). */
+const SECTION_COUNT = SECTIONS;
+const SECTION = SECTION_VOXELS;
 /** The window's side in blocks (a column's 3 × 3), its layer and its voxels (884,736). */
 const WIN = 48;
 const WIN_LAYER = WIN * WIN;
@@ -181,6 +218,42 @@ const TABLE_COUNT = 0xFFFF;
 const TABLE_TRUNCATED = 1 << 16;
 /** Water's cap (12): the derivation skips seeds farther than it from the box (Manhattan). */
 const CAP = capOf(FLUID_WATER);
+/** A work step's outcomes (the module comment, "Resumable work"): done; data missing (nothing marked); out of budget. */
+const DONE = 0;
+const MISSING = 1;
+const OUT = 2;
+/** `protoClass`'s answer when the budget ended first (its column's search resumable). */
+const OUT_CLASS = -2;
+/** Rule 2's phases: C's flows and the fast path; the seed scan; the derivation; the marking. */
+const R_SCAN = 0;
+const R_SEEDS = 1;
+const R_DERIVE = 2;
+const R_MARK = 3;
+/**
+ * The visits each unit of work is charged (the module comment, "Resumable work"; calibrated so a visit costs about
+ * what a search's pop does, Task 40a): a pop of the search or a scanned (x, z) of the seed scan 1; a column sample's
+ * build; a section scanned voxel by voxel (one holding no water at a glance: 1); a whole-column scan at a glance; a
+ * proto water voxel the seed scan tests (`feedsOut`, then its class); a derivation's pop.
+ */
+const SAMPLE_VISITS = 8192;
+const SECTION_VISITS = 256;
+const COLUMN_SCAN_VISITS = 512;
+const SEED_VISITS = 4;
+const DERIVE_VISITS = 4;
+
+/** Shared read-only sections holding one byte everywhere, by byte (a uniform section's reads); built at first use. */
+const UNIFORM: Array<Uint8Array | null> = new Array<Uint8Array | null>(256).fill(null);
+
+/** A section read's answer (`sectionFluid`/`sectionCave`: the slot, or the uniform byte) as an array. */
+function sectionArray(a: Uint8Array | number): Uint8Array {
+  if (typeof a !== 'number') return a;
+  return UNIFORM[a] ?? (UNIFORM[a] = new Uint8Array(SECTION).fill(a));
+}
+
+/** Whether a section's fluid answer may hold water: a slot, or a uniform water byte. */
+function mayHoldWater(a: Uint8Array | number): boolean {
+  return typeof a !== 'number' || (HAS_FLUID(a) && TYPE_OF(a) === WATER);
+}
 
 /**
  * A column's cache entry: the classes (`perm`), which voxels hold one (`known`), the column's sample, and whether its
@@ -190,7 +263,10 @@ interface ColumnEntry {
   readonly perm: Uint8Array;
   readonly known: Uint8Array;
   readonly sample: ColumnSample;
+  /** Every tagged voxel of the column is classified (its search ran, or it holds no tagged water: `prepare`'s scan). */
   searched: boolean;
+  /** `prepare`'s scan found tagged water in the column (its search is then due). */
+  tagged: boolean;
   /** Rule 2 has classified every non-proto water voxel of the column. */
   derived: boolean;
   /** `openWater`'s kept answers (null until the first is kept): the answer, and answered. */
@@ -200,7 +276,9 @@ interface ColumnEntry {
 
 /**
  * The proto views of a column's 3 × 3 as a `SettleSource` at world voxels (`springOutlet` reads nothing outside the
- * window); `views` in row order (z outer, x inner), loaded for one classification and released after it.
+ * window); `views` in row order (z outer, x inner), loaded for one call and released after it. `fluid` and `cave` read
+ * through the views' sections, fetched at their first read after a load (`clearSections` at each load and release: a
+ * section is read only while its column is held), so the search's per-voxel reads are array reads (Task 40a).
  */
 class WindowSource implements SettleSource {
   x0 = 0;
@@ -208,22 +286,45 @@ class WindowSource implements SettleSource {
   x1 = 0;
   z1 = 0;
   readonly views: Array<ProtoColumn | null> = [null, null, null, null, null, null, null, null, null];
+  /** Window column k's fluid and cave sections, section sy at k · 24 + sy. */
+  readonly fsec: Array<Uint8Array | null> = new Array<Uint8Array | null>(9 * SECTION_COUNT).fill(null);
+  readonly csec: Array<Uint8Array | null> = new Array<Uint8Array | null>(9 * SECTION_COUNT).fill(null);
   view(x: number, z: number): ProtoColumn { return this.views[((z - this.z0) >> 4) * 3 + ((x - this.x0) >> 4)]!; }
   block(x: number, y: number, z: number): number { return this.view(x, z).block(x & 15, y, z & 15); }
-  fluid(x: number, y: number, z: number): number { return this.view(x, z).fluid(x & 15, y, z & 15); }
-  cave(x: number, y: number, z: number): number { return this.view(x, z).cave(x & 15, y, z & 15); }
+  fluid(x: number, y: number, z: number): number {
+    const yy = y - Y_MIN;
+    const i = (((z - this.z0) >> 4) * 3 + ((x - this.x0) >> 4)) * SECTION_COUNT + (yy >> 4);
+    const s = this.fsec[i] ?? (this.fsec[i] = sectionArray(this.views[(i / SECTION_COUNT) | 0]!.sectionFluid(yy >> 4)));
+    return s[((yy & 15) << 8) | ((z & 15) << 4) | (x & 15)]!;
+  }
+  cave(x: number, y: number, z: number): number {
+    const yy = y - Y_MIN;
+    const i = (((z - this.z0) >> 4) * 3 + ((x - this.x0) >> 4)) * SECTION_COUNT + (yy >> 4);
+    const s = this.csec[i] ?? (this.csec[i] = sectionArray(this.views[(i / SECTION_COUNT) | 0]!.sectionCave(yy >> 4)));
+    return s[((yy & 15) << 8) | ((z & 15) << 4) | (x & 15)]!;
+  }
+  clearSections(): void {
+    this.fsec.fill(null);
+    this.csec.fill(null);
+  }
 }
 
 /**
  * The generated world of a column's 3 × 3 as `SimAccess` (rule 2's derivation): the value is the generated one
  * (`state << 8 | fluid`), the proto fluid the proto's, no DiffStore entry; −1 outside the window. `gen` and `proto` in
- * row order (z outer, x inner), loaded for one derivation and released after it.
+ * row order (z outer, x inner), loaded for one call and released after it, with their fluid sections as read (the
+ * scans', fetched at their first read after a load).
  */
 class GeneratedWindow implements SimAccess {
   x0 = 0;
   z0 = 0;
   readonly gen: Array<ProtoColumn | null> = [null, null, null, null, null, null, null, null, null];
   readonly proto: Array<ProtoColumn | null> = [null, null, null, null, null, null, null, null, null];
+  /** Window column k's generated and proto fluid sections as read (a slot or a uniform byte), section sy at k · 24 + sy. */
+  readonly gsec: Array<Uint8Array | number | null> = new Array<Uint8Array | number | null>(9 * SECTION_COUNT).fill(null);
+  readonly psec: Array<Uint8Array | number | null> = new Array<Uint8Array | number | null>(9 * SECTION_COUNT).fill(null);
+  /** Window column k's block sections as read (the proto's blocks), section sy at k · 24 + sy. */
+  readonly bsec: Array<Uint16Array | number | null> = new Array<Uint16Array | number | null>(9 * SECTION_COUNT).fill(null);
   /** The window's column index of world voxel (x, y, z), −1 outside the window or the world's height. */
   slot(x: number, y: number, z: number): number {
     const dx = x - this.x0;
@@ -248,9 +349,48 @@ class GeneratedWindow implements SimAccess {
   }
   generated(x: number, y: number, z: number): number { return this.value(x, y, z); }
   entry(): number { return NO_ENTRY; }
+  /** Window column k's generated fluid section sy as read. */
+  genSection(k: number, sy: number): Uint8Array | number {
+    const i = k * SECTION_COUNT + sy;
+    const s = this.gsec[i];
+    return s !== null ? s! : (this.gsec[i] = this.gen[k]!.sectionFluid(sy));
+  }
+  /** Window column k's proto fluid section sy as read. */
+  protoSection(k: number, sy: number): Uint8Array | number {
+    const i = k * SECTION_COUNT + sy;
+    const s = this.psec[i];
+    return s !== null ? s! : (this.psec[i] = this.proto[k]!.sectionFluid(sy));
+  }
+  /** Window column k's block section sy as read. */
+  blockSection(k: number, sy: number): Uint16Array | number {
+    const i = k * SECTION_COUNT + sy;
+    const s = this.bsec[i];
+    return s !== null ? s! : (this.bsec[i] = this.gen[k]!.sectionBlocks(sy));
+  }
+  /**
+   * `feedsOut` over this window's generated world (`createSimReader(this)`'s answers: a side or the voxel below inside
+   * the window, passable and with no proto fluid), read through the sections; the seed scan's filter (Task 40a).
+   */
+  feedsOut(x: number, y: number, z: number): boolean {
+    return this.target(x, y - 1, z) || this.target(x - 1, y, z) || this.target(x + 1, y, z) || this.target(x, y, z - 1) || this.target(x, y, z + 1);
+  }
+  /** `permanentFlow.ts`' `target` over `createSimReader(this)`: inside the window, passable, no proto fluid. */
+  target(x: number, y: number, z: number): boolean {
+    const k = this.slot(x, y, z);
+    if (k < 0) return false;
+    const yy = y - Y_MIN;
+    const j = ((yy & 15) << 8) | ((z & 15) << 4) | (x & 15);
+    const bs = this.blockSection(k, yy >> 4);
+    if (!PASSABLE(typeof bs === 'number' ? bs : bs[j]!, MODES)) return false;
+    const ps = this.protoSection(k, yy >> 4);
+    return (typeof ps === 'number' ? ps : ps[j]!) === DRY;
+  }
   release(): void {
     this.gen.fill(null);
     this.proto.fill(null);
+    this.gsec.fill(null);
+    this.psec.fill(null);
+    this.bsec.fill(null);
   }
 }
 
@@ -308,6 +448,23 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   let visited: Uint32Array | null = null;
   let queue: Int32Array | null = null;
 
+  // The budget of the current call (the module comment, "Resumable work"): `prepare`'s, none for `classOf`.
+  let limit = Infinity;
+  let spent = 0;
+  /**
+   * Charges `cost` visits, at most the call's whole budget, so a call's first unit always runs and every call makes
+   * progress; false (nothing charged) when the rest of the budget cannot cover it.
+   */
+  const charge = (cost: number): boolean => {
+    if (limit <= 0) return false;
+    const c = cost < limit ? cost : limit;
+    if (spent + c > limit) return false;
+    spent += c;
+    return true;
+  };
+  /** The columns whose last `prepare` ended on missing data (`ready`; forgotten at their next `prepare` and at a drop). */
+  const stuck = new Set<number>();
+
   /** Column (cx, cz)'s cache entry, created with its sample when it has none; null when the sample is missing. */
   const entryOf = (cx: number, cz: number): ColumnEntry | null => {
     const key = KEY(cx, cz);
@@ -317,12 +474,19 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     if (s === null) return null;
     stats.samplesBuilt++;
     e = {
-      perm: new Uint8Array(BITSET_BYTES), known: new Uint8Array(BITSET_BYTES), sample: s, searched: false, derived: false, open: null,
-      openKnown: null,
+      perm: new Uint8Array(BITSET_BYTES), known: new Uint8Array(BITSET_BYTES), sample: s, searched: false, tagged: false, derived: false,
+      open: null, openKnown: null,
     };
     cache.set(key, e);
     stats.columns++;
     return e;
+  };
+
+  /** `entryOf` with a new entry's sample charged (`SAMPLE_VISITS`): the entry, null (missing) or undefined (out of budget). */
+  const entryCharged = (cx: number, cz: number): ColumnEntry | null | undefined => {
+    const e = cache.get(KEY(cx, cz));
+    if (e !== undefined) return e;
+    return charge(SAMPLE_VISITS) ? entryOf(cx, cz) : undefined;
   };
 
   /**
@@ -343,101 +507,186 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     return HAS_FLUID(f) && TYPE_OF(f) === WATER && win.cave(x, y, z) !== 0;
   };
 
-  /**
-   * Column C = (cx, cz)'s connection search over the loaded window (its entry `e`); false (nothing marked, no search
-   * counted) when a sample of the 3 × 3 is missing.
-   */
-  const search = (cx: number, cz: number, e: ColumnEntry): boolean => {
-    let k = 0;
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const n = dx === 0 && dz === 0 ? e : entryOf(cx + dx, cz + dz);
-        if (n === null) {
-          winSamples.fill(null);
-          return false;
-        }
-        winSamples[k++] = n.sample;
+  /** Whether column C, the loaded window's centre, holds tagged proto water (its sections at a glance, then voxel by voxel). */
+  const holdsTagged = (): boolean => {
+    const v = win.views[4]!;
+    for (let sy = 0; sy < SECTION_COUNT; sy++) {
+      const f = v.sectionFluid(sy);
+      if (!mayHoldWater(f)) continue;
+      const c = v.sectionCave(sy);
+      if (c === 0) continue;
+      if (typeof f === 'number' && typeof c === 'number') return true;
+      const fa = sectionArray(f);
+      const ca = sectionArray(c);
+      for (let j = 0; j < SECTION; j++) {
+        const b = fa[j]!;
+        if (ca[j] !== 0 && HAS_FLUID(b) && TYPE_OF(b) === WATER) return true;
       }
     }
-    const fresh = visited === null;
-    visited ??= new Uint32Array(WIN_VOXELS >> 5);
-    queue ??= new Int32Array(WIN_VOXELS);
-    onSearch?.('start', 0);
-    if (!fresh) visited.fill(0);
-    const seen = visited;
-    const q = queue;
+    return false;
+  };
+
+  // The connection search in progress (one at a time, in the scratch above): its column and entry; the next column
+  // index the seed scan reads; the queue's tail; the open component's first slot, next pop, join and bound flags.
+  let sKey = NaN;
+  let sEntry: ColumnEntry | null = null;
+  let sNext = 0;
+  let sTail = 0;
+  let sStart = 0;
+  let sHead = 0;
+  let sOpen = false;
+  let sJoined = false;
+  let sAtBound = false;
+  const dropSearch = (): void => {
+    sKey = NaN;
+    sEntry = null;
+    sOpen = false;
+  };
+
+  /**
+   * Column C = (cx, cz)'s connection search (its entry `e`, its window loaded in `win`): resumed where it stopped when
+   * it is the one in progress, else started (dropping any other in progress, which restarts when asked again). With
+   * `tagged` false a scan decides first whether C holds tagged water (none: searched, nothing to search, no search
+   * counted). `DONE`, `MISSING` (a sample of the 3 × 3 missing: nothing marked, no search counted) or `OUT`.
+   */
+  const searchWork = (cx: number, cz: number, e: ColumnEntry, tagged: boolean): number => {
+    const key = KEY(cx, cz);
+    if (sKey !== key || sEntry !== e) {
+      if (!tagged && !e.tagged) {
+        if (!charge(COLUMN_SCAN_VISITS)) return OUT;
+        if (!holdsTagged()) {
+          e.searched = true;
+          return DONE;
+        }
+        e.tagged = true;
+      }
+      // The 3 × 3's samples (`openWater` reads them), before the search starts.
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const n = dx === 0 && dz === 0 ? e : entryCharged(cx + dx, cz + dz);
+          if (n === undefined) return OUT;
+          if (n === null) return MISSING;
+        }
+      }
+      const fresh = visited === null;
+      visited ??= new Uint32Array(WIN_VOXELS >> 5);
+      queue ??= new Int32Array(WIN_VOXELS);
+      if (!fresh) visited.fill(0);
+      sKey = key;
+      sEntry = e;
+      sNext = 0;
+      sTail = 0;
+      sOpen = false;
+      onSearch?.('start', 0);
+    }
+    let k = 0;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) winSamples[k++] = cache.get(KEY(cx + dx, cz + dz))!.sample;
+    try {
+      return searchRun(e);
+    } finally {
+      winSamples.fill(null);
+    }
+  };
+
+  /** The search in progress over the loaded window, run until it ends (`DONE`) or the budget does (`OUT`). */
+  const searchRun = (e: ColumnEntry): number => {
+    const seen = visited!;
+    const q = queue!;
     const x0 = win.x0;
     const z0 = win.z0;
-    let tail = 0;
-    // Seeds: C's tagged voxels in index order; C's columns are window columns 16 … 31.
-    for (let i = 0; i < COLUMN_VOXELS; i++) {
-      const lx = i & 15;
-      const lz = (i >> 4) & 15;
-      const y = (i >> 8) + Y_MIN;
-      const sw = (i >> 8) * WIN_LAYER + (lz + 16) * WIN + lx + 16;
-      if ((seen[sw >> 5]! & (1 << (sw & 31))) !== 0) continue;
-      if (!taggedAt(x0 + 16 + lx, y, z0 + 16 + lz)) continue;
-      seen[sw >> 5]! |= 1 << (sw & 31);
-      const start = tail;
-      q[tail++] = sw;
-      let joined = false;
-      let atBound = false;
-      for (let head = start; head < tail; head++) {
-        const w = q[head]!;
-        const ly = (w / WIN_LAYER) | 0;
-        const r = w - ly * WIN_LAYER;
-        const wz = (r / WIN) | 0;
-        const wx = r - wz * WIN;
-        const x = x0 + wx;
-        const z = z0 + wz;
-        const py = ly + Y_MIN;
-        if (wx === 0 || wx === WIN - 1 || wz === 0 || wz === WIN - 1) atBound = true;
-        for (let d = 0; d < 6; d++) {
-          let nx = x, ny = py, nz = z, nw = w;
-          if (d === 0) { if (wx === WIN - 1) continue; nx++; nw++; }
-          else if (d === 1) { if (wx === 0) continue; nx--; nw--; }
-          else if (d === 2) { if (wz === WIN - 1) continue; nz++; nw += WIN; }
-          else if (d === 3) { if (wz === 0) continue; nz--; nw -= WIN; }
-          else if (d === 4) { if (ly === HEIGHT - 1) continue; ny++; nw += WIN_LAYER; }
-          else { if (ly === 0) continue; ny--; nw -= WIN_LAYER; }
-          if ((seen[nw >> 5]! & (1 << (nw & 31))) !== 0) continue;
-          if (taggedAt(nx, ny, nz)) {
-            seen[nw >> 5]! |= 1 << (nw & 31);
-            q[tail++] = nw;
-          } else if (!joined && openWater(nx, ny, nz)) {
-            joined = true;
+    const centre = win.views[4]!;
+    for (;;) {
+      if (sOpen) {
+        // The open component's BFS, from its next pop.
+        while (sHead < sTail) {
+          if (!charge(1)) return OUT;
+          const w = q[sHead++]!;
+          const ly = (w / WIN_LAYER) | 0;
+          const r = w - ly * WIN_LAYER;
+          const wz = (r / WIN) | 0;
+          const wx = r - wz * WIN;
+          const x = x0 + wx;
+          const z = z0 + wz;
+          const py = ly + Y_MIN;
+          if (wx === 0 || wx === WIN - 1 || wz === 0 || wz === WIN - 1) sAtBound = true;
+          for (let d = 0; d < 6; d++) {
+            let nx = x, ny = py, nz = z, nw = w;
+            if (d === 0) { if (wx === WIN - 1) continue; nx++; nw++; }
+            else if (d === 1) { if (wx === 0) continue; nx--; nw--; }
+            else if (d === 2) { if (wz === WIN - 1) continue; nz++; nw += WIN; }
+            else if (d === 3) { if (wz === 0) continue; nz--; nw -= WIN; }
+            else if (d === 4) { if (ly === HEIGHT - 1) continue; ny++; nw += WIN_LAYER; }
+            else { if (ly === 0) continue; ny--; nw -= WIN_LAYER; }
+            if ((seen[nw >> 5]! & (1 << (nw & 31))) !== 0) continue;
+            if (taggedAt(nx, ny, nz)) {
+              seen[nw >> 5]! |= 1 << (nw & 31);
+              q[sTail++] = nw;
+            } else if (!sJoined && openWater(nx, ny, nz)) {
+              sJoined = true;
+            }
           }
         }
+        // C's voxels of the component take its class.
+        for (let h = sStart; h < sTail; h++) {
+          const w = q[h]!;
+          const ly = (w / WIN_LAYER) | 0;
+          const r = w - ly * WIN_LAYER;
+          const wz = ((r / WIN) | 0) - 16;
+          const wx = r - (wz + 16) * WIN - 16;
+          if (wx < 0 || wx > 15 || wz < 0 || wz > 15) continue;
+          const ci = (ly << 8) | (wz << 4) | wx;
+          e.known[ci >> 3]! |= 1 << (ci & 7);
+          if (sJoined) e.perm[ci >> 3]! |= 1 << (ci & 7);
+          stats.classified++;
+        }
+        stats.components++;
+        if (!sJoined && sAtBound) stats.componentsAtBound++;
+        sOpen = false;
       }
-      // C's voxels of the component take its class.
-      for (let head = start; head < tail; head++) {
-        const w = q[head]!;
-        const ly = (w / WIN_LAYER) | 0;
-        const r = w - ly * WIN_LAYER;
-        const wz = ((r / WIN) | 0) - 16;
-        const wx = r - (wz + 16) * WIN - 16;
-        if (wx < 0 || wx > 15 || wz < 0 || wz > 15) continue;
-        const ci = (ly << 8) | (wz << 4) | wx;
-        e.known[ci >> 3]! |= 1 << (ci & 7);
-        if (joined) e.perm[ci >> 3]! |= 1 << (ci & 7);
-        stats.classified++;
+      // The next seed: C's tagged voxels in index order (C's columns are window columns 16 … 31), a section holding no
+      // tagged water at a glance skipped whole.
+      while (sNext < COLUMN_VOXELS) {
+        const i = sNext;
+        if ((i & (SECTION - 1)) === 0) {
+          const sy = i >> 12;
+          const skip = !mayHoldWater(centre.sectionFluid(sy)) || centre.sectionCave(sy) === 0;
+          if (!charge(skip ? 1 : SECTION_VISITS)) return OUT;
+          if (skip) {
+            sNext = i + SECTION;
+            continue;
+          }
+        }
+        sNext = i + 1;
+        const lx = i & 15;
+        const lz = (i >> 4) & 15;
+        const sw = (i >> 8) * WIN_LAYER + (lz + 16) * WIN + lx + 16;
+        if ((seen[sw >> 5]! & (1 << (sw & 31))) !== 0) continue;
+        if (!taggedAt(x0 + 16 + lx, (i >> 8) + Y_MIN, z0 + 16 + lz)) continue;
+        seen[sw >> 5]! |= 1 << (sw & 31);
+        sStart = sTail;
+        q[sTail++] = sw;
+        sHead = sStart;
+        sOpen = true;
+        sJoined = false;
+        sAtBound = false;
+        break;
       }
-      stats.components++;
-      if (!joined && atBound) stats.componentsAtBound++;
+      if (!sOpen) break;
     }
-    winSamples.fill(null);
     e.searched = true;
     stats.searches++;
-    stats.searchVisits += tail;
-    if (tail > stats.searchVisitsMax) stats.searchVisitsMax = tail;
-    onSearch?.('end', tail);
-    return true;
+    stats.searchVisits += sTail;
+    if (sTail > stats.searchVisitsMax) stats.searchVisitsMax = sTail;
+    onSearch?.('end', sTail);
+    dropSearch();
+    return DONE;
   };
 
   /** Loads column (cx, cz)'s 3 × 3 proto views into `win` (kept when it holds them); false (and nothing kept) when one is missing. */
   const loadWindow = (cx: number, cz: number): boolean => {
     const key = KEY(cx, cz);
     if (key === winKey) return true;
+    win.clearSections();
     let k = 0;
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
@@ -459,13 +708,15 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
 
   const releaseWindow = (): void => {
     win.views.fill(null);
+    win.clearSections();
     winKey = NaN;
   };
 
   /**
    * The rule 1 class of proto fluid voxel (x, y, z) by its own column N's window, sample and search (cached in N's
-   * entry); loads N's window into `win`. `CLASS_MISSING` when N's 3 × 3 proto or a needed sample is missing; throws
-   * for a voxel without proto fluid (a caller's error: rule 2 classifies it).
+   * entry); loads N's window into `win`. `CLASS_MISSING` when N's 3 × 3 proto or a needed sample is missing,
+   * `OUT_CLASS` when the budget ends first (N's search resumable); throws for a voxel without proto fluid (a caller's
+   * error: rule 2 classifies it).
    */
   const protoClass = (x: number, y: number, z: number): number => {
     const nx = x >> 4;
@@ -476,11 +727,16 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     const cached = cache.get(KEY(nx, nz));
     if (cached !== undefined && (cached.known[byte]! & bit) !== 0) return (cached.perm[byte]! & bit) !== 0 ? CLASS_PERMANENT : CLASS_FINITE;
     if (!loadWindow(nx, nz)) return CLASS_MISSING;
-    const n = cached ?? entryOf(nx, nz);
+    const n = cached ?? entryCharged(nx, nz);
+    if (n === undefined) return OUT_CLASS;
     if (n === null) return CLASS_MISSING;
     const c = ruleOne(win, n.sample, x, y, z);
     if (c === TAGGED) {
-      if (!n.searched && !search(nx, nz, n)) return CLASS_MISSING;
+      if (!n.searched) {
+        const r = searchWork(nx, nz, n, true);
+        if (r === OUT) return OUT_CLASS;
+        if (r === MISSING) return CLASS_MISSING;
+      }
       return (n.perm[byte]! & bit) !== 0 ? CLASS_PERMANENT : CLASS_FINITE;
     }
     if (c === NOT_PROTO) throw new Error(`permanence: (${x}, ${y}, ${z}) holds no proto fluid (rule 1 asked)`);
@@ -490,12 +746,42 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     return c;
   };
 
+  // Rule 2 in progress (one at a time, in `gwin`, `listed`, `seeds` and `flow`): its column and entry, its phase, the
+  // seed scan's position (window column, lz, lx, y), the seeds found, whether the reveal table listed C's flows, the
+  // derivation's pops and the marking's next section.
+  let rKey = NaN;
+  let rEntry: ColumnEntry | null = null;
+  let rPhase = R_SCAN;
+  let rCol = 0;
+  let rLz = 0;
+  let rLx = 0;
+  let rY = Y_MIN;
+  let rSeeds = 0;
+  /** The seed scan's charges paid at its position: the (x, z) it reached, the voxel it reached. */
+  let rColPaid = false;
+  let rVoxPaid = false;
+  let rListed = false;
+  let rPops = 0;
+  let rSy = 0;
+  const dropRuleTwo = (): void => {
+    rKey = NaN;
+    rEntry = null;
+  };
+
   /**
    * Rule 2 for column C = (cx, cz) (its entry `e`): classifies every non-proto water voxel of C, by the fast path or one
-   * derivation; false (nothing of C marked) when data it needs is missing.
+   * derivation, resumed where it stopped when C's is the one in progress, else started (dropping any other, which
+   * restarts when asked again). `DONE`; `MISSING` when data it needs is missing (nothing of C marked); `OUT`.
    */
-  const ruleTwo = (cx: number, cz: number, e: ColumnEntry): boolean => {
-    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (!hasProto(cx + dx, cz + dz)) return false;
+  const ruleTwoWork = (cx: number, cz: number, e: ColumnEntry): number => {
+    const key = KEY(cx, cz);
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        if (hasProto(cx + dx, cz + dz)) continue;
+        if (rKey === key) dropRuleTwo();
+        return MISSING;
+      }
+    }
     gwin ??= new GeneratedWindow();
     const g = gwin;
     let k = 0;
@@ -505,7 +791,8 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
         const pv = protoOf(cx + dx, cz + dz);
         if (gv === null || pv === null) {
           g.release();
-          return false;
+          if (rKey === key) dropRuleTwo();
+          return MISSING;
         }
         g.gen[k] = gv;
         g.proto[k++] = pv;
@@ -514,111 +801,246 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     g.x0 = 16 * (cx - 1);
     g.z0 = 16 * (cz - 1);
     try {
-      const gC = g.gen[4]!;
-      const pC = g.proto[4]!;
-      /** Whether column voxel i of C holds water in the generated value and no proto fluid. */
-      const flowAt = (i: number): boolean => {
-        const lx = i & 15;
-        const lz = (i >> 4) & 15;
-        const y = (i >> 8) + Y_MIN;
-        const f = gC.fluid(lx, y, lz);
-        return HAS_FLUID(f) && TYPE_OF(f) === WATER && !HAS_FLUID(pC.fluid(lx, y, lz));
-      };
-      // The fast path: a table listing every non-proto water voxel of C.
-      const t = fastPath ? gC.revealTable() : null;
-      let haveListed = false;
-      if (t !== null && (t[0]! & TABLE_TRUNCATED) === 0) {
-        listed ??= new Uint8Array(BITSET_BYTES);
-        listed.fill(0);
-        const n = t[0]! & TABLE_COUNT;
-        for (let j = 0; j < n; j++) {
-          const i = ENTRY_INDEX(t[TABLE_HEADER + j]!);
-          listed[i >> 3]! |= 1 << (i & 7);
-        }
-        haveListed = true;
-        let all = true;
-        for (let i = 0; i < COLUMN_VOXELS && all; i++) if ((listed[i >> 3]! & (1 << (i & 7))) === 0 && flowAt(i)) all = false;
-        if (all) {
-          for (let i = 0; i < COLUMN_VOXELS; i++) {
-            if ((listed[i >> 3]! & (1 << (i & 7))) === 0 || !flowAt(i)) continue;
-            e.known[i >> 3]! |= 1 << (i & 7);
-            e.perm[i >> 3]! |= 1 << (i & 7);
-            stats.classified++;
-          }
-          e.derived = true;
-          stats.fastPathColumns++;
-          return true;
-        }
+      if (rKey !== key || rEntry !== e) {
+        rKey = key;
+        rEntry = e;
+        rPhase = R_SCAN;
       }
-      // The seeds: the window's proto water sources within the cap of C that feed out and classify permanent, each
-      // column's in turn (its window loaded once).
-      flow ??= createPermanentFlow();
-      genWorld ??= {
-        reader: createSimReader(g),
-        passes: (x, y, z) => { const v = g.value(x, y, z); return v >= 0 && TYPE_OF(v & 0xFF) === WATER; },
-        permanent: () => false,
-        lava: (x, y, z) => { const v = g.value(x, y, z); return v >= 0 && TYPE_OF(v & 0xFF) === LAVA; },
-      };
-      const reader = genWorld.reader;
+      if (rPhase === R_SCAN && !ruleTwoScan(e)) return OUT;
+      if (rKey !== key) return DONE; // the scan classified C (no flow, or the fast path)
+      if (rPhase === R_SEEDS) {
+        const r = ruleTwoSeeds(cx, cz);
+        if (r !== DONE) return r;
+      }
+      if (rPhase === R_DERIVE) {
+        const f = flow!;
+        while (f.pending > 0) {
+          const left = limit - spent;
+          let room = left === Infinity ? Infinity : Math.floor(left / DERIVE_VISITS);
+          if (room < 1) {
+            if (spent > 0 || limit <= 0) return OUT;
+            room = 1; // a call's first unit runs (charged the whole budget)
+          }
+          const pops = f.run(genWorld!, room);
+          rPops += pops;
+          spent += pops * DERIVE_VISITS < left ? pops * DERIVE_VISITS : left;
+        }
+        stats.derivations++;
+        if (rPops > stats.derivationVisitsMax) stats.derivationVisitsMax = rPops;
+        rPhase = R_MARK;
+        rSy = 0;
+      }
+      // The marking: a non-proto water voxel of C is permanent when its derived byte is its generated byte (or the table
+      // lists it), section by section.
+      const f = flow!;
       const bx0 = 16 * cx;
       const bz0 = 16 * cz;
-      let nSeeds = 0;
-      for (let col = 0; col < 9; col++) {
-        const pv = g.proto[col]!;
-        const nx0 = g.x0 + 16 * (col % 3);
-        const nz0 = g.z0 + 16 * ((col / 3) | 0);
-        for (let lz = 0; lz < 16; lz++) {
-          const z = nz0 + lz;
-          const gz = z < bz0 ? bz0 - z : z > bz0 + 15 ? z - bz0 - 15 : 0;
-          if (gz > CAP) continue;
-          for (let lx = 0; lx < 16; lx++) {
-            const x = nx0 + lx;
-            const gx = x < bx0 ? bx0 - x : x > bx0 + 15 ? x - bx0 - 15 : 0;
-            if (gx + gz > CAP) continue;
-            for (let y = Y_MIN; y < Y_END; y++) {
-              const f = pv.fluid(lx, y, lz);
-              if (!HAS_FLUID(f) || TYPE_OF(f) !== WATER || !feedsOut(reader, x, y, z)) continue;
-              const c = protoClass(x, y, z);
-              if (c === CLASS_MISSING) return false;
-              if (c !== CLASS_PERMANENT) continue;
-              if (3 * nSeeds + 3 > seeds.length) { const s2 = new Int32Array(seeds.length * 2); s2.set(seeds); seeds = s2; }
-              seeds[3 * nSeeds] = x;
-              seeds[3 * nSeeds + 1] = y;
-              seeds[3 * nSeeds + 2] = z;
-              nSeeds++;
-            }
+      for (; rSy < SECTION_COUNT; rSy++) {
+        const gs = g.genSection(4, rSy);
+        if (!mayHoldWater(gs)) {
+          if (!charge(1)) return OUT;
+          continue;
+        }
+        if (!charge(SECTION_VISITS)) return OUT;
+        const ga = sectionArray(gs);
+        const pa = sectionArray(g.protoSection(4, rSy));
+        for (let j = 0; j < SECTION; j++) {
+          const b = ga[j]!;
+          if (!HAS_FLUID(b) || TYPE_OF(b) !== WATER || HAS_FLUID(pa[j]!)) continue;
+          const i = (rSy << 12) | j;
+          const bit = 1 << (i & 7);
+          if ((e.known[i >> 3]! & bit) !== 0) continue; // marked by an earlier, dropped run of the same derivation
+          e.known[i >> 3]! |= bit;
+          if (f.derivedByte(bx0 + (j & 15), (i >> 8) + Y_MIN, bz0 + ((j >> 4) & 15)) === b || (rListed && (listed![i >> 3]! & bit) !== 0)) {
+            e.perm[i >> 3]! |= bit;
           }
+          stats.classified++;
         }
-      }
-      releaseWindow();
-      winBox[0] = g.x0;
-      winBox[1] = g.z0;
-      winBox[2] = g.x0 + WIN;
-      winBox[3] = g.z0 + WIN;
-      box[0] = bx0;
-      box[1] = bz0;
-      box[2] = bx0 + 16;
-      box[3] = bz0 + 16;
-      const pops = flow.derive(genWorld, winBox, box, seeds, nSeeds);
-      stats.derivations++;
-      if (pops > stats.derivationVisitsMax) stats.derivationVisitsMax = pops;
-      for (let i = 0; i < COLUMN_VOXELS; i++) {
-        if (!flowAt(i)) continue;
-        const lx = i & 15;
-        const lz = (i >> 4) & 15;
-        const y = (i >> 8) + Y_MIN;
-        const bit = 1 << (i & 7);
-        e.known[i >> 3]! |= bit;
-        if (flow.derivedByte(bx0 + lx, y, bz0 + lz) === gC.fluid(lx, y, lz) || (haveListed && (listed![i >> 3]! & bit) !== 0)) {
-          e.perm[i >> 3]! |= bit;
-        }
-        stats.classified++;
       }
       e.derived = true;
-      return true;
+      dropRuleTwo();
+      return DONE;
     } finally {
       g.release();
     }
+  };
+
+  /**
+   * Rule 2's first phase over the loaded generated window: C's flows (water in the generated value, no proto fluid) and,
+   * with the fast path, the reveal table's listed voxels. No flow: C derived (nothing to classify). A table listing every
+   * flow: the fast path, C derived. Else the seed scan is next. False when the budget ends first.
+   */
+  const ruleTwoScan = (e: ColumnEntry): boolean => {
+    if (!charge(COLUMN_SCAN_VISITS)) return false;
+    const g = gwin!;
+    const t = fastPath ? g.gen[4]!.revealTable() : null;
+    rListed = false;
+    if (t !== null && (t[0]! & TABLE_TRUNCATED) === 0) {
+      listed ??= new Uint8Array(BITSET_BYTES);
+      listed.fill(0);
+      const n = t[0]! & TABLE_COUNT;
+      for (let j = 0; j < n; j++) {
+        const i = ENTRY_INDEX(t[TABLE_HEADER + j]!);
+        listed[i >> 3]! |= 1 << (i & 7);
+      }
+      rListed = true;
+    }
+    let flows = 0;
+    let unlisted = 0;
+    for (let sy = 0; sy < SECTION_COUNT; sy++) {
+      const gs = g.genSection(4, sy);
+      if (!mayHoldWater(gs)) continue;
+      const ga = sectionArray(gs);
+      const pa = sectionArray(g.protoSection(4, sy));
+      for (let j = 0; j < SECTION; j++) {
+        const b = ga[j]!;
+        if (!HAS_FLUID(b) || TYPE_OF(b) !== WATER || HAS_FLUID(pa[j]!)) continue;
+        flows++;
+        const i = (sy << 12) | j;
+        if (!rListed || (listed![i >> 3]! & (1 << (i & 7))) === 0) unlisted++;
+      }
+    }
+    if (flows === 0) {
+      e.derived = true;
+      dropRuleTwo();
+      return true;
+    }
+    if (rListed && unlisted === 0) {
+      // The fast path: every flow listed, so permanent.
+      for (let sy = 0; sy < SECTION_COUNT; sy++) {
+        const gs = g.genSection(4, sy);
+        if (!mayHoldWater(gs)) continue;
+        const ga = sectionArray(gs);
+        const pa = sectionArray(g.protoSection(4, sy));
+        for (let j = 0; j < SECTION; j++) {
+          const b = ga[j]!;
+          if (!HAS_FLUID(b) || TYPE_OF(b) !== WATER || HAS_FLUID(pa[j]!)) continue;
+          const i = (sy << 12) | j;
+          const bit = 1 << (i & 7);
+          if ((e.known[i >> 3]! & bit) !== 0) continue;
+          e.known[i >> 3]! |= bit;
+          e.perm[i >> 3]! |= bit;
+          stats.classified++;
+        }
+      }
+      e.derived = true;
+      stats.fastPathColumns++;
+      dropRuleTwo();
+      return true;
+    }
+    rPhase = R_SEEDS;
+    rCol = 0;
+    rLz = 0;
+    rLx = 0;
+    rY = Y_MIN;
+    rSeeds = 0;
+    rColPaid = false;
+    rVoxPaid = false;
+    rPops = 0;
+    return true;
+  };
+
+  /**
+   * Rule 2's seed scan of column C = (cx, cz), from its position: the window's proto water sources within the cap of C
+   * that feed out and classify permanent, each column's in turn, in (window column, lz, lx, y) order; a tagged source
+   * of a column not yet searched waits for that column's search (resumable). Then the derivation begins. `DONE`,
+   * `MISSING` (a source's class missing: rule 2 dropped) or `OUT` (the position kept at the voxel or column it reached).
+   */
+  const ruleTwoSeeds = (cx: number, cz: number): number => {
+    const g = gwin!;
+    flow ??= createPermanentFlow();
+    genWorld ??= {
+      reader: createSimReader(g),
+      passes: (x, y, z) => { const v = g.value(x, y, z); return v >= 0 && TYPE_OF(v & 0xFF) === WATER; },
+      permanent: () => false,
+      lava: (x, y, z) => { const v = g.value(x, y, z); return v >= 0 && TYPE_OF(v & 0xFF) === LAVA; },
+    };
+    const bx0 = 16 * cx;
+    const bz0 = 16 * cz;
+    for (; rCol < 9; rCol++, rLz = 0) {
+      const nx0 = g.x0 + 16 * (rCol % 3);
+      const nz0 = g.z0 + 16 * ((rCol / 3) | 0);
+      for (; rLz < 16; rLz++, rLx = 0) {
+        const z = nz0 + rLz;
+        const gz = z < bz0 ? bz0 - z : z > bz0 + 15 ? z - bz0 - 15 : 0;
+        if (gz > CAP) continue;
+        for (; rLx < 16; rLx++, rY = Y_MIN, rColPaid = false) {
+          const x = nx0 + rLx;
+          const gx = x < bx0 ? bx0 - x : x > bx0 + 15 ? x - bx0 - 15 : 0;
+          if (gx + gz > CAP) continue;
+          if (!rColPaid) {
+            if (!charge(1)) return OUT;
+            rColPaid = true;
+          }
+          while (rY < Y_END) {
+            const yy = rY - Y_MIN;
+            const ps = g.protoSection(rCol, yy >> 4);
+            if (!mayHoldWater(ps)) {
+              rY = Y_MIN + (((yy >> 4) + 1) << 4);
+              continue;
+            }
+            const f = typeof ps === 'number' ? ps : ps[((yy & 15) << 8) | (rLz << 4) | rLx]!;
+            if (!HAS_FLUID(f) || TYPE_OF(f) !== WATER) {
+              rY++;
+              continue;
+            }
+            // Each charge is paid once per position, so a unit larger than the rest of a call's budget is the next call's
+            // first and runs.
+            if (!rVoxPaid) {
+              if (!charge(SEED_VISITS)) return OUT;
+              rVoxPaid = true;
+            }
+            if (g.feedsOut(x, rY, z)) {
+              const c = protoClass(x, rY, z);
+              if (c === OUT_CLASS) return OUT;
+              if (c === CLASS_MISSING) {
+                dropRuleTwo();
+                return MISSING;
+              }
+              if (c === CLASS_PERMANENT) {
+                if (3 * rSeeds + 3 > seeds.length) { const s2 = new Int32Array(seeds.length * 2); s2.set(seeds); seeds = s2; }
+                seeds[3 * rSeeds] = x;
+                seeds[3 * rSeeds + 1] = rY;
+                seeds[3 * rSeeds + 2] = z;
+                rSeeds++;
+              }
+            }
+            rY++;
+            rVoxPaid = false;
+          }
+        }
+      }
+    }
+    releaseWindow();
+    winBox[0] = g.x0;
+    winBox[1] = g.z0;
+    winBox[2] = g.x0 + WIN;
+    winBox[3] = g.z0 + WIN;
+    box[0] = bx0;
+    box[1] = bz0;
+    box[2] = bx0 + 16;
+    box[3] = bz0 + 16;
+    flow.begin(genWorld, winBox, box, seeds, rSeeds);
+    rPhase = R_DERIVE;
+    return DONE;
+  };
+
+  /**
+   * Column (cx, cz)'s work within the call's budget (`prepare`): its entry, its search, its rule 2, each resumed where it
+   * stopped. `DONE`, `MISSING` or `OUT`.
+   */
+  const work = (cx: number, cz: number): number => {
+    const e0 = cache.get(KEY(cx, cz));
+    if (e0 !== undefined && e0.searched && e0.derived) return DONE;
+    if (!loadWindow(cx, cz)) return MISSING;
+    const e = e0 ?? entryCharged(cx, cz);
+    if (e === undefined) return OUT;
+    if (e === null) return MISSING;
+    if (!e.searched) {
+      const r = searchWork(cx, cz, e, false);
+      if (r !== DONE) return r;
+    }
+    return e.derived ? DONE : ruleTwoWork(cx, cz, e);
   };
 
   return {
@@ -632,6 +1054,8 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       const key = KEY(cx, cz);
       let e = cache.get(key);
       if (e !== undefined && (e.known[byte]! & bit) !== 0) return (e.perm[byte]! & bit) !== 0 ? CLASS_PERMANENT : CLASS_FINITE;
+      // Unbounded: every step runs to its end (a resumable one in progress is finished).
+      limit = Infinity;
       try {
         if (!loadWindow(cx, cz)) return CLASS_MISSING;
         if (e === undefined) {
@@ -646,7 +1070,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
         if (g === null) return CLASS_MISSING;
         const f = g.fluid(x & 15, y, z & 15);
         if (HAS_FLUID(f) && TYPE_OF(f) === WATER) {
-          if (!e.derived && !ruleTwo(cx, cz, e)) return CLASS_MISSING;
+          if (!e.derived && ruleTwoWork(cx, cz, e) !== DONE) return CLASS_MISSING;
           return (e.perm[byte]! & bit) !== 0 ? CLASS_PERMANENT : CLASS_FINITE;
         }
         e.known[byte]! |= bit;
@@ -655,6 +1079,24 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       } finally {
         releaseWindow();
       }
+    },
+    prepare(cx, cz, budget) {
+      const key = KEY(cx, cz);
+      stuck.delete(key);
+      limit = budget;
+      spent = 0;
+      try {
+        if (work(cx, cz) === MISSING) stuck.add(key);
+        return spent;
+      } finally {
+        limit = Infinity;
+        releaseWindow();
+      }
+    },
+    ready(cx, cz) {
+      const key = KEY(cx, cz);
+      const e = cache.get(key);
+      return (e !== undefined && e.searched && e.derived) || stuck.has(key);
     },
     openWater(x, y, z) {
       if (y < Y_MIN || y >= Y_END) return false;
@@ -698,15 +1140,22 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     drop(cx, cz) {
       const key = KEY(cx, cz);
       if (cache.delete(key)) stats.columns--;
-      // The column's held view, and with it every window holding the column (`win` is one at most).
+      // The column's held view, and with it every window holding the column (`win` is one at most), and the work in
+      // progress (it restarts when asked again).
       held.delete(key);
       if (winKey === winKey && Math.abs(colKeyCx(winKey) - cx) <= 1 && Math.abs(colKeyCz(winKey) - cz) <= 1) releaseWindow();
+      dropSearch();
+      dropRuleTwo();
+      stuck.delete(key);
     },
     dropAll() {
       cache.clear();
       stats.columns = 0;
       held.clear();
       releaseWindow();
+      dropSearch();
+      dropRuleTwo();
+      stuck.clear();
     },
     stats,
   };

@@ -1,17 +1,17 @@
 import { describe, expect, test } from 'vitest';
-import { HEIGHT, MIN_Y, SIM_CATCHUP_TICKS } from '../../src/core/constants';
+import { CAVE_KIND, HEIGHT, MIN_Y, SIM_CATCHUP_TICKS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { springOutlet } from '../../src/gen/fluids/reveal';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
 import { createFluidSim, createSimLoop, SlotTable, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
-import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
+import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { FLUID_FINITE, FLUID_WATER, fluidType, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createFakeClock } from '../harness/fakeClock';
 import { staircaseWorld, type ProtoWorld } from '../harness/protoWorld';
-import { createSimWorld, lakeRimWorld, type SimWorld, type SimWorldBox } from '../harness/simWorld';
+import { createSimWorld, lakeRimWorld, uniformSample, type SimWorld, type SimWorldBox } from '../harness/simWorld';
 
 const water = (level: number): number => packFluid(FLUID_WATER, level, false, false);
 /** A finite 1/8 voxel marked falling: on rock its step writes it once, landed, and moves nothing (SP7c §3.4 step 4). */
@@ -1297,6 +1297,124 @@ describe('the stepper\'s counters through the engine: absorbed and missing (SP7c
     expect(sim.tick().changed).toBe(0);
     expect([sim.absorbed, sim.missing]).toEqual([0, 1]);
     expect([sim.absorbed, sim.missing], 'the stepper\'s counters').toEqual([stepperOf(sim).absorbed, stepperOf(sim).missing]);
+  });
+});
+
+describe('the held tick: a resumable search counted per tick (SP7c §2.3, Task 40a)', () => {
+  /**
+   * A closed flooded cave of tagged water (x −6 … 5, z −2 … 1, y 4 … 7: four columns, no open water anywhere, so its
+   * columns' searches classify it finite) and a dry cave east of it (x 7 … 30, z −2 … 1, y 1 … 6), the stone wall
+   * between them at x 6, in rock over a 7 × 7-column box (so every column a tick reads has its window inside), classified
+   * by a fresh classifier over the box's views.
+   */
+  const floodedCave = (): { w: SimWorld; p: Permanence } => {
+    const w = createSimWorld({ x0: -48, y0: 0, z0: -48, w: 112, h: 16, d: 112 }, () => STONE);
+    for (let y = 4; y <= 7; y++) for (let z = -2; z <= 1; z++) for (let x = -6; x <= 5; x++) w.setFluid(x, y, z, WATER_SOURCE).setCave(x, y, z, CAVE_KIND.cheese);
+    for (let y = 1; y <= 6; y++) for (let z = -2; z <= 1; z++) for (let x = 7; x <= 30; x++) w.setBlock(x, y, z, AIR);
+    const p = createPermanence({ ...w.columnViews(), sample: uniformSample({ lakeMask: 0, surfaceWaterLevel: 63 }) });
+    w.classOf = (x, y, z) => p.classOf(x, y, z);
+    return { w, p };
+  };
+  /** FNV-1a over the box's band: every voxel's value and DiffStore entry (the entry rule modulo bit 7). */
+  const worldHash = (w: SimWorld): number => {
+    let h = 0x811c9dc5;
+    const b = w.box;
+    for (let y = b.y0; y < b.y0 + b.h; y++) for (let z = b.z0; z < b.z0 + b.d; z++) for (let x = b.x0; x < b.x0 + b.w; x++) {
+      for (const v of [w.value(x, y, z), w.entry(x, y, z)]) h = Math.imul(h ^ (v & 0xFFFF), 0x01000193) >>> 0;
+    }
+    return h;
+  };
+  /** The engine over `c` at `budget` (its classifier's `prepare` and `ready`), its writes into `log`. */
+  const engineOf = (c: { w: SimWorld; p: Permanence }, budget: number, log?: Logged[]): FluidSim =>
+    simOf(c.w, { classes: c.p, searchBudget: budget, openWater: (x, y, z) => c.p.openWater(x, y, z), ...(log === undefined ? {} : { log }) });
+  /** Ticks `sim` until `simTick` reaches `until`; returns the simTick of each held tick, checking it did not advance. */
+  const runTo = (sim: FluidSim, until: number): number[] => {
+    const held: number[] = [];
+    for (let wall = 0; sim.simTick < until; wall++) {
+      const at = sim.simTick;
+      const r = sim.tick();
+      if (r.held) {
+        held.push(at);
+        expect(sim.simTick, 'a held tick does not advance simTick').toBe(at);
+        expect([r.updates, r.changed, r.deferred, r.parked]).toEqual([0, 0, 0, 0]);
+      }
+      if (wall > 10 * until) throw new Error('the engine stays held');
+    }
+    return held;
+  };
+
+  test('a held tick: the flooded-cave breach run at searchBudget 1,000 and at Infinity ends with the same DiffStore hash and the same tick log keyed by simTick; the 1,000 run reports held on the ticks it waited and simTick does not advance on them', () => {
+    const a = floodedCave();
+    const logA: Logged[] = [];
+    const simA = engineOf(a, Infinity, logA);
+    edit(a.w, simA, 6, 5, 0, AIR << 8);
+    expect(runTo(simA, 160), 'an unbounded budget never holds').toEqual([]);
+    const b = floodedCave();
+    const logB: Logged[] = [];
+    const simB = engineOf(b, 1000, logB);
+    edit(b.w, simB, 6, 5, 0, AIR << 8);
+    const held = runTo(simB, 160);
+    // The breach's first pop (tick 5) waits for its columns' searches, each spread over many wall ticks.
+    expect(held.length, 'held ticks').toBeGreaterThan(10);
+    expect(held[0], 'the first held tick is the breach\'s first pop').toBe(4);
+    expect(logA.length, 'the cave drains').toBeGreaterThan(100);
+    expect(logB).toEqual(logA);
+    expect(worldHash(b.w)).toBe(worldHash(a.w));
+    expect(simB.pendingCount()).toBe(simA.pendingCount());
+    expect(b.w.finiteEighths()).toBe(a.w.finiteEighths());
+  });
+
+  test('a reload during a held tick (ticksOf, a fresh engine with loadTicks, the search restarted) gives the same DiffStore hash at the same simTick', () => {
+    const a = floodedCave();
+    const simA = engineOf(a, 1000);
+    edit(a.w, simA, 6, 5, 0, AIR << 8);
+    runTo(simA, 160);
+    // B is held at simTick 4 (its search part done), then saved and reloaded into a fresh engine and classifier.
+    const b = floodedCave();
+    const simB = engineOf(b, 1000);
+    edit(b.w, simB, 6, 5, 0, AIR << 8);
+    let r = simB.tick();
+    for (let i = 0; !r.held; i++) {
+      expect(i, 'a held tick comes at the breach\'s first pop').toBeLessThan(10);
+      r = simB.tick();
+    }
+    for (let i = 0; i < 3; i++) expect(simB.tick().held, 'still held').toBe(true);
+    expect(b.p.stats.samplesBuilt, 'the search is under way').toBeGreaterThan(0);
+    const stop = simB.simTick;
+    expect(stop).toBe(4);
+    const saved = Array.from(simB.columnsWithTicks(), (key) => [key, simB.ticksOf(colKeyCx(key), colKeyCz(key))] as const);
+    const p2 = createPermanence({ ...b.w.columnViews(), sample: uniformSample({ lakeMask: 0, surfaceWaterLevel: 63 }) });
+    b.w.classOf = (x, y, z) => p2.classOf(x, y, z);
+    const reloaded = engineOf({ w: b.w, p: p2 }, 1000);
+    for (const [key, ticks] of saved) reloaded.loadTicks(colKeyCx(key), colKeyCz(key), ticks);
+    const held = runTo(reloaded, 160 - stop);
+    expect(held.length, 'the restarted search holds again').toBeGreaterThan(10);
+    expect(worldHash(b.w)).toBe(worldHash(a.w));
+    expect(reloaded.pendingCount()).toBe(simA.pendingCount());
+  });
+
+  test('SimLoop.effectiveTps falls below 20 while held', () => {
+    /** The loop over the breached cave at `budget` for 2,000 ms of the fake clock: its effective TPS and held ticks. */
+    const loopRun = (budget: number): { tps: number; held: number; ran: number } => {
+      const c = floodedCave();
+      const sim = engineOf(c, budget);
+      edit(c.w, sim, 6, 5, 0, AIR << 8);
+      const clock = createFakeClock();
+      let held = 0;
+      let ran = 0;
+      const loop = createSimLoop({ sim, clock, onTick: (r) => { if (r.held) held++; else ran++; }, reserve: () => true });
+      loop.wake();
+      clock.advance(2000);
+      expect(sim.pendingCount(), 'still draining').toBeGreaterThan(0);
+      loop.stop();
+      return { tps: loop.effectiveTps, held, ran };
+    };
+    expect(loopRun(Infinity)).toEqual({ tps: 20, held: 0, ran: 40 });
+    const r = loopRun(1000);
+    expect(r.held).toBeGreaterThan(10);
+    expect(r.held + r.ran, 'one tick per 50 ms, held or not').toBe(40);
+    expect(r.tps).toBe(r.ran / 2);
+    expect(r.tps).toBeLessThan(20);
   });
 });
 

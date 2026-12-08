@@ -62,15 +62,38 @@ function fakeWorld() {
   const calls = { proto: 0, generated: 0, sample: 0 };
   /** `hasProto`'s calls (a presence test building no view). */
   const presence = { calls: 0 };
-  const column = (cx: number, cz: number, generated: boolean): ProtoColumn => ({
-    block: (lx, y, lz) => blocks.get(key(16 * cx + lx, y, 16 * cz + lz)) ?? STONE,
-    fluid: (lx, y, lz) => {
+  /** The sections (`cx,cz,sy`) holding a set block, fluid or flow, and a set cave byte: every other section reads uniform. */
+  const fluidSections = new Set<string>();
+  const caveSections = new Set<string>();
+  const sectionOf = (x: number, y: number, z: number): string => `${x >> 4},${z >> 4},${(y + 64) >> 4}`;
+  const column = (cx: number, cz: number, generated: boolean): ProtoColumn => {
+    const fluid = (lx: number, y: number, lz: number): number => {
       const k = key(16 * cx + lx, y, 16 * cz + lz);
       return (generated ? flows.get(k) : undefined) ?? fluids.get(k) ?? NO_FLUID;
-    },
-    cave: (lx, y, lz) => caves.get(key(16 * cx + lx, y, 16 * cz + lz)) ?? 0,
-    revealTable: () => null,
-  });
+    };
+    const cave = (lx: number, y: number, lz: number): number => caves.get(key(16 * cx + lx, y, 16 * cz + lz)) ?? 0;
+    /** Section `sy` of `read` (voxel index ly·256 + lz·16 + lx), or `uniform` when `sections` does not name it. */
+    const section = (sy: number, sections: Set<string>, uniform: number, read: (lx: number, y: number, lz: number) => number): Uint8Array | number => {
+      if (!sections.has(`${cx},${cz},${sy}`)) return uniform;
+      const out = new Uint8Array(4096);
+      for (let i = 0; i < 4096; i++) out[i] = read(i & 15, 16 * sy - 64 + (i >> 8), (i >> 4) & 15);
+      return out;
+    };
+    return {
+      block: (lx, y, lz) => blocks.get(key(16 * cx + lx, y, 16 * cz + lz)) ?? STONE,
+      fluid,
+      cave,
+      sectionBlocks: (sy) => {
+        if (!fluidSections.has(`${cx},${cz},${sy}`)) return STONE;
+        const out = new Uint16Array(4096);
+        for (let i = 0; i < 4096; i++) out[i] = blocks.get(key(16 * cx + (i & 15), 16 * sy - 64 + (i >> 8), 16 * cz + ((i >> 4) & 15))) ?? STONE;
+        return out;
+      },
+      sectionFluid: (sy) => section(sy, fluidSections, NO_FLUID, fluid),
+      sectionCave: (sy) => section(sy, caveSections, 0, cave),
+      revealTable: () => null,
+    };
+  };
   const inputs: PermanenceInputs = {
     proto: (cx, cz) => { calls.proto++; return hasProto(cx, cz) ? column(cx, cz, false) : null; },
     hasProto: (cx, cz) => { presence.calls++; return hasProto(cx, cz); },
@@ -88,6 +111,8 @@ function fakeWorld() {
       blocks.set(key(x, y, z), block);
       fluids.set(key(x, y, z), fluid);
       caves.set(key(x, y, z), cave);
+      fluidSections.add(sectionOf(x, y, z));
+      caveSections.add(sectionOf(x, y, z));
       return w;
     },
     /** Water at (x, y, z) open to the air above (no spring: its top is passable). */
@@ -98,7 +123,7 @@ function fakeWorld() {
       return w;
     },
     /** An AIR voxel dry in the proto and holding flowing `fluid` in the generated value (a settled flow). */
-    flow(x: number, y: number, z: number, fluid: number) { w.set(x, y, z, AIR); flows.set(key(x, y, z), fluid); return w; },
+    flow(x: number, y: number, z: number, fluid: number) { w.set(x, y, z, AIR); flows.set(key(x, y, z), fluid); fluidSections.add(sectionOf(x, y, z)); return w; },
     sample(cx: number, cz: number, s: ColumnSample | null) { samples.set(`${cx},${cz}`, s); return w; },
     dropProto(cx: number, cz: number) { noProto.add(`${cx},${cz}`); return w; },
     restoreProto(cx: number, cz: number) { noProto.delete(`${cx},${cz}`); return w; },
@@ -481,6 +506,37 @@ describe('per-column windows and the data reach (SP7c spec §2.3)', () => {
     expect(p.tickReady(4, 0)).toBe(false);
   });
 
+  test('a resumable search at budget 1,000 gives the classes of an instant search on the four-column cave in every one of its 24 touch orders (Task 40a)', () => {
+    const w = fourColumnCave();
+    const instant = createPermanence(w.inputs);
+    const want = touch(instant, [0, 1, 2, 3]);
+    expect(want, 'the instant classes').toEqual(Array.from({ length: 64 }, (_, x) => x < 16 ? CLASS_PERMANENT : CLASS_FINITE));
+    /** Prepares the columns in `order` at `budget` until each is ready; returns the calls. */
+    const prepareAll = (p: ReturnType<typeof createPermanence>, order: number[], budget: number): number => {
+      let calls = 0;
+      for (const c of order) {
+        while (!p.ready(c, 0)) {
+          expect(p.prepare(c, 0, budget)).toBeLessThanOrEqual(budget);
+          if (++calls > 2000) throw new Error('prepare makes no progress');
+        }
+      }
+      return calls;
+    };
+    for (const order of orders([0, 1, 2, 3])) {
+      const p = createPermanence(w.inputs);
+      expect(prepareAll(p, order, 1000), `order ${order.join('')}: resumed across calls`).toBeGreaterThan(8);
+      // The same searches as the instant classifier's, each voxel visited once.
+      expect(p.stats, `order ${order.join('')}`).toMatchObject({ searches: 4, components: 4, componentsAtBound: 3, searchVisits: instant.stats.searchVisits });
+      expect(touch(p, order), `order ${order.join('')}`).toEqual(want);
+      expect(p.stats.searches, 'every class read from the cache').toBe(4);
+    }
+    // Interrupted inside a component's BFS (budget 7, below a component's pops): the same classes.
+    const q = createPermanence(w.inputs);
+    prepareAll(q, [2, 0, 3, 1], 7);
+    expect(q.stats).toMatchObject({ searches: 4, searchVisits: instant.stats.searchVisits });
+    expect(touch(q, [0, 1, 2, 3])).toEqual(want);
+  });
+
   test('classifyNeeds names the 5 × 5', () => {
     const p = createPermanence(fakeWorld().inputs);
     const out = new Float64Array(32).fill(-1);
@@ -689,6 +745,40 @@ describe('rule 2: permanence of flows by derivation (SP7c spec §2.3)', () => {
     const q = classify(tube(false), SEA);
     for (let x = 13; x <= 15; x++) expect(q.classOf(x, 50, 8), `unjoined, x ${x}`).toBe(CLASS_FINITE);
     expect(q.classOf(16, 50, 8)).toBe(CLASS_FINITE);
+  });
+
+  test('`prepare` spends at most its budget per call and `ready` turns true exactly when the search and the derivation end (Task 40a)', () => {
+    // The derivation: the straight fall's column C, no tagged water (its search is a scan), its flows derived.
+    const w = straightFall();
+    w.generate();
+    const p = classify(w, LAKE);
+    let calls = 0;
+    while (!p.ready(0, 0)) {
+      expect(p.prepare(0, 0, 64), `call ${calls}`).toBeLessThanOrEqual(64);
+      calls++;
+      if (p.stats.derivations === 0) expect(p.ready(0, 0), 'not ready before the derivation ends').toBe(false);
+      if (calls > 5000) throw new Error('prepare makes no progress');
+    }
+    expect(calls, 'resumed across calls').toBeGreaterThan(10);
+    expect(p.stats).toMatchObject({ derivations: 1, searches: 0 });
+    expect(p.prepare(0, 0, 64), 'ready: nothing left to spend').toBe(0);
+    const instant = classify(w, LAKE);
+    for (const [x, y, z] of waterOfC(w)) expect(p.classOf(x, y, z), `${x},${y},${z}`).toBe(instant.classOf(x, y, z));
+    expect(p.stats.derivations, 'every class read from the cache').toBe(1);
+    // The search: column 1 of a flooded tube (no flows), ready only once its search has ended.
+    const cave = fakeWorld().protosIn(-3, 6, -3, 3).row(0, 63, 55, 8, true);
+    const q = createPermanence(cave.inputs);
+    calls = 0;
+    while (!q.ready(1, 0)) {
+      expect(q.prepare(1, 0, 5), `call ${calls}`).toBeLessThanOrEqual(5);
+      calls++;
+      if (q.stats.searches === 0) expect(q.ready(1, 0), 'not ready before the search ends').toBe(false);
+      if (calls > 5000) throw new Error('prepare makes no progress');
+    }
+    expect(calls).toBeGreaterThan(10);
+    expect(q.stats).toMatchObject({ searches: 1, components: 1, componentsAtBound: 1 });
+    for (let x = 16; x < 32; x++) expect(q.classOf(x, 55, 8)).toBe(CLASS_FINITE);
+    expect(q.stats.searches).toBe(1);
   });
 
   test('rule 2 runs once per column', () => {

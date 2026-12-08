@@ -62,7 +62,8 @@
  *   exists from here on: the permanence classifier over the store's retained protos (`hasProto` the store's presence
  *   test) and generated values, whose column sample answers null until a generator context exists; the store-backed
  *   world (`createStoreSimAccess`) over the session's DiffStore and the edit scratch; the engine (`createFluidSim`) with
- *   the classifier's `classOf`, `tickReady`, `openWater` and `drop`; and its loop (`createSimLoop`) on the handler's clock
+ *   the classifier's `classOf`, `tickReady`, `openWater` and `drop`, and its `prepare` (inside a read section of its own)
+ *   and `ready` for the held tick (§2.3, Task 40a); and its loop (`createSimLoop`) on the handler's clock
  *   (`clock`, default the real timers), each tick taking the store's headroom (`reserve`).
  * - **`simResume {seedText, params}`** (no reply): the params checked as a pool's `configure` (`checkParams` over the
  *   schema, then the trees); refused, a BAD_PARAMS `error` (`jobId` null), which latches. Else the generator context is
@@ -193,6 +194,12 @@ export interface SimHandlerOptions {
   openKV(db: string): Promise<KV>;
   /** The tick loop's clock (SP7c §4.4); default the real timers. Tests pass a fake clock (`test/harness/fakeClock.ts`). */
   clock?: SimClock;
+  /**
+   * The held tick's classifier visits per tick (SP7c §2.3, Task 40a; `FluidSimOptions.searchBudget`); default
+   * `SIM_SEARCH_VISITS`. The plumbing's tests that count ticks on a fake clock pass `Infinity`, so a first touch never
+   * holds there (its results are the same either way).
+   */
+  searchBudget?: number;
 }
 
 /** The tick engine the handler builds at `attach` (SP7c §4.4). */
@@ -547,9 +554,22 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       sample: (cx, cz) => (sampler === null ? null : sampler(cx, cz)),
     });
     const access = createStoreSimAccess(s, diffs, scratch ??= createEditScratch(), perm.classOf, now);
+    // The held tick's pre-pass reads the protos outside the evaluation's read section: its own (§2.3, Task 40a).
+    const classes = {
+      prepare: (cx: number, cz: number, budget: number): number => {
+        s.enterRead();
+        try {
+          return perm.prepare(cx, cz, budget);
+        } finally {
+          s.exitRead();
+        }
+      },
+      ready: perm.ready,
+    };
     const sim = createFluidSim({
       world: access, classOf: perm.classOf, flow: createPermanentFlow(), drain: createDrainMaps(), classReady: perm.tickReady,
-      openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys),
+      openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys), classes,
+      ...(o.searchBudget === undefined ? {} : { searchBudget: o.searchBudget }),
     });
     const loop = createSimLoop({ sim, clock, reserve: () => access.reserve(), onTick, onError });
     const currentClass = (x: number, y: number, z: number): number => {

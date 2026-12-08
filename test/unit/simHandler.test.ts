@@ -15,7 +15,7 @@
  * `simPause`, then a `simResume`) runs as handler cases on the fake clock too, over a MemoryKV.
  */
 import { beforeAll, describe, expect, test, vi } from 'vitest';
-import { REVEAL_TICKS_WATER, SIM_POST_MS } from '../../src/core/constants';
+import { REVEAL_TICKS_WATER, SIM_POST_MS, SIM_SEARCH_VISITS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
 import { createFnv64, hex64, type Hash64 } from '../../src/core/hash';
 import { resolveProfile } from '../../src/core/params/profiles';
@@ -1074,9 +1074,10 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
   const set = (x: number, y: number, z: number, value: number, expectV: number) => ({ x, y, z, op: 'set', value, expect: expectV });
   const edits = (...es: unknown[]) => ({ type: 'edits', id: ++id, edits: es });
   /** A handler on a fake clock over `kv`, attached as thread 15; what it posted, in order, with the clock's time of each post. */
-  const fresh = (kv: MemoryKV = createMemoryKV()) => {
+  const fresh = (kv: MemoryKV = createMemoryKV(), searchBudget = Infinity) => {
     const clock = createFakeClock();
-    const handler = createSimHandler({ openKV: async () => kv, clock });
+    // The tick counts below assume classes ready at a first touch: no held tick (Task 40a) unless a case asks for one.
+    const handler = createSimHandler({ openKV: async () => kv, clock, searchBudget });
     const got: FromSim[] = [];
     const at: number[] = [];
     const send = (m: unknown): void => handler.handle(m, (r) => {
@@ -1167,6 +1168,25 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     t.send(resume);
     t.clock.advance(250);
     expect(valueAt(store, ...p)).toBe(val(AIR));
+    t.handler.stop();
+  });
+
+  test('the held tick is wired (SP7c §2.3, Task 40a): at the default budget the first touch holds, simTick waits, and the source recedes at simTick 5 as with no limit', () => {
+    const t = fresh(createMemoryKV(), SIM_SEARCH_VISITS);
+    const p = spot(8, 8);
+    t.send(resume);
+    place(t, p);
+    // Five wall ticks: the source's tick (due at simTick 5) waits for its columns' classes, each tick spending its budget.
+    t.clock.advance(250);
+    expect(valueAt(store, ...p), 'still water').toBe(SOURCE);
+    expect(t.sim.simTick, 'held ticks do not advance simTick').toBeLessThan(5);
+    expect(t.perm.stats.samplesBuilt, 'the classes under way').toBeGreaterThan(0);
+    let wall = 5;
+    while (valueAt(store, ...p) !== val(AIR)) {
+      expect(++wall, 'the hold ends').toBeLessThan(100);
+      t.clock.advance(50);
+    }
+    expect(t.sim.simTick, 'it receded at its own tick').toBe(5);
     t.handler.stop();
   });
 
@@ -1434,7 +1454,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     // The real handler and client in process (`inProcessSimWorker`, messages delivered on the next macrotask), the
     // ticks on the fake clock: §12.5 adds no live-worker sim test to `check`.
     const clock = createFakeClock();
-    const handler = createSimHandler({ openKV: async () => createMemoryKV(), clock });
+    const handler = createSimHandler({ openKV: async () => createMemoryKV(), clock, searchBudget: Infinity });
     const order: string[] = [];
     const failures: Error[] = [];
     const keys = (a: Float64Array): string => [...a].map((k) => (k === colKey(...C) ? 'C' : k === colKey(...D) ? 'D' : String(k))).sort().join(',');
@@ -1619,7 +1639,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     /** The in-process sim (the real client over the real handler on a fake clock) and what it posted unasked. */
     const inProcess = (onTicked: (m: TickedMsg) => void = () => {}) => {
       const clock = createFakeClock();
-      const handler = createSimHandler({ openKV: async () => createMemoryKV(), clock });
+      const handler = createSimHandler({ openKV: async () => createMemoryKV(), clock, searchBudget: Infinity });
       const failures: Error[] = [];
       const client = createSimClient(() => inProcessSimWorker(handler, () => 0), { onFailure: (e) => { failures.push(e); }, onTicked });
       return { clock, client, failures };

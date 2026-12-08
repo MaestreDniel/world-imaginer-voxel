@@ -106,6 +106,14 @@
  *   tick counts only); then every due entry left is **deferred**, popped and re-pushed at `simTick` + 1 in key order,
  *   so a save and reload keeps the order (§4.2, D27). The stepper schedules at `REVEAL_TICKS_WATER`, the next water
  *   step.
+ * - **The held tick** (§2.3's first lever; Task 40a): with `classes` (the classifier's `prepare` and `ready`), each tick
+ *   first finds the columns whose classes its evaluations read (each evaluated voxel's column's 3 × 3: the due entries
+ *   in key order, those whose column may tick, up to the cap; a glance at every due column first) and `prepare`s those
+ *   not ready, ascending by colKey, with `searchBudget` visits (`SIM_SEARCH_VISITS`), stopping at the first still not
+ *   ready. Then the tick is **held**: decided before any pop, so nothing is popped, written or rolled back, `simTick`
+ *   stays and `TickReport.held` is true. Results depend on simTicks only, so a held run's tick log keyed by simTick is
+ *   the unbounded one's; a reload restarts the classifier's work and holds again (§2.3). The loop's `effectiveTps`
+ *   does not count held ticks, so the HUD's TPS shows the hold.
  * - **Start-of-tick reads** (§4.3): the stepper writes through a wrapper that records a voxel's value before its first
  *   write in the tick, then writes and logs; the tick's `StartView` (the derivation's and the drain map's) answers that
  *   before-value, else the current value (the before-values looked up only where a section holds one, `SectionMarks`,
@@ -167,14 +175,14 @@
  *   backlog (sim time slows, no burst); `effectiveTps` the ticks of the last 2,000 ms ÷ 2. A throw out of a tick stops it
  *   and goes to `onError` (§4.5: the handler latches).
  */
-import { HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_CATCHUP_TICKS, SIM_MAX_UPDATES, SIM_TPS } from '../core/constants';
+import { HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_CATCHUP_TICKS, SIM_MAX_UPDATES, SIM_SEARCH_VISITS, SIM_TPS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../core/coords';
 import type { FluidTick } from '../persist/diffCodec';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, packFluid, volumeOf } from '../world/blocks/fluid';
 import { capOf, FLUID_VALUE_DRY, isPassable, nearestRoomDirs, shareEighths, type RoomReader } from '../world/blocks/fluidRules';
 import { FLUID_MODE } from '../world/blocks/index';
 import { drainCell, drainView, type DrainMaps, type DrainView } from './drainMap';
-import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from './permanence';
+import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, type Permanence } from './permanence';
 import { feedsOut, type PermanentFlow, type PermanentWorld } from './permanentFlow';
 import { createSimReader, standingProto, type SimAccess, type SimReader, type StartView } from './simReader';
 
@@ -207,6 +215,9 @@ const C_MISSING = CLASS_MISSING;
 const CAP = capOf(FLUID_WATER);
 const WATER_TICKS = REVEAL_TICKS_WATER;
 const MAX_UPDATES = SIM_MAX_UPDATES;
+const SEARCH_VISITS = SIM_SEARCH_VISITS;
+/** 2^32: a pre-pass group key is (tick − dueTick) · 2^32 + the column's (cz, cx) key (below 2^32). */
+const GROUP_SPAN = 4294967296;
 /** The loop's period (§4.4: 20 TPS, 50 ms) and its catch-up (at most 2 ticks per wake). */
 const PERIOD_MS = 1000 / SIM_TPS;
 const CATCHUP = SIM_CATCHUP_TICKS;
@@ -1181,6 +1192,11 @@ export interface TickReport {
   readonly storeFullDefers: number;
   /** Voxels the tick wrote (0 when its commit was refused). */
   readonly changed: number;
+  /**
+   * The tick was held (§2.3's first lever, Task 40a): a class its evaluations need was still being searched or derived
+   * when the tick's budget (`searchBudget`) ended, so nothing was popped or written and `simTick` did not advance.
+   */
+  readonly held: boolean;
 }
 
 /** The tick engine (§4.1-§4.3, §7). */
@@ -1277,6 +1293,19 @@ class Engine implements FluidSim {
   readonly cacheOn: boolean;
   /** `o.openWater` (null without), the drain view's: `write` compares a write's `drainCell` bits with it. */
   readonly openWater: ((x: number, y: number, z: number) => boolean) | null;
+  /** `o.classes` (null without: never held) and the held tick's budget. */
+  readonly classes: Pick<Permanence, 'prepare' | 'ready'> | null;
+  readonly searchBudget: number;
+  /**
+   * The pre-pass's scratch (`prepareClasses`): the due entries' groups (key → index), each group's key and count, the
+   * needed columns, the heap walk's stack.
+   */
+  readonly groupOf = new SlotTable();
+  groupKey = new Float64Array(64);
+  groupCount = new Int32Array(64);
+  groupOrder = new Float64Array(64);
+  neededCols = new Float64Array(64);
+  walk = new Int32Array(64);
   tickN = 0;
   /** The heap, slot by slot: dueTick, cz, cx, index and the dedup key, ordered by (dueTick, cz, cx, index). */
   due = new Float64Array(1024);
@@ -1343,6 +1372,8 @@ class Engine implements FluidSim {
     this.onColumnGone = o.onColumnGone ?? null;
     this.cacheOn = o.deriveCache !== false;
     this.openWater = o.openWater ?? null;
+    this.classes = o.classes ?? null;
+    this.searchBudget = o.searchBudget ?? SEARCH_VISITS;
     this.markDirty = o.markDirty ?? null;
     this.start = {
       valueAt: (x, y, z) => {
@@ -1854,6 +1885,11 @@ class Engine implements FluidSim {
     this.checked.clear();
     this.checkedVer++;
     this.resumeInside();
+    // The held tick (§2.3): decided before anything is popped or written, so nothing is rolled back.
+    if (reserved && this.classes !== null && this.prepareClasses(this.tickN + 1)) {
+      this.flushMarked();
+      return { updates: 0, deferred: 0, parked: 0, storeFullDefers: 0, changed: 0, held: true };
+    }
     const t = ++this.tickN;
     this.before.clear();
     this.beforeTable.clear();
@@ -1906,7 +1942,125 @@ class Engine implements FluidSim {
       changed = 0;
     }
     this.flushMarked();
-    return { updates, deferred, parked, storeFullDefers: storeFull, changed };
+    return { updates, deferred, parked, storeFullDefers: storeFull, changed, held: false };
+  }
+
+  /**
+   * The held tick's pre-pass (§2.3's first lever, Task 40a) for tick `t`, before anything is popped: the columns whose
+   * classes the tick's evaluations read (each evaluated voxel's column's 3 × 3) that are not ready are `prepare`d with
+   * the tick's budget, ascending by colKey, each with what the earlier ones left; true (the tick is held) when one is
+   * still not ready. The due entries are walked in the heap (a slot due later has no due child) and grouped by
+   * (dueTick, column); every due column that may tick having its 3 × 3 ready (the common case) settles it at once. Else
+   * the evaluated entries are found exactly: the groups in key order (dueTick, cz, cx), those whose column may tick
+   * (`check`, the pops' own memo: the others park unevaluated) counted up to the cap.
+   */
+  prepareClasses(t: number): boolean {
+    if (this.size === 0 || this.due[0]! > t) return false;
+    const cls = this.classes!;
+    const groupOf = this.groupOf;
+    groupOf.clear();
+    let groups = 0;
+    // The due part of the heap, by a walk from the root.
+    let sp = 0;
+    this.walk[sp++] = 0;
+    while (sp > 0) {
+      const i = this.walk[--sp]!;
+      const back = t - this.due[i]!;
+      // Due entries are due at t or t − 1 (requeued at the old simTick); a farther one would not fit the key: all due columns.
+      if (back >= 1048576) return this.prepareColumns(t);
+      const gk = back * GROUP_SPAN + (this.hcz[i]! + 32768) * 65536 + (this.hcx[i]! + 32768);
+      let g = groupOf.get(gk);
+      if (g < 0) {
+        g = groups++;
+        if (g === this.groupKey.length) {
+          const k2 = new Float64Array(2 * g); k2.set(this.groupKey); this.groupKey = k2;
+          const c2 = new Int32Array(2 * g); c2.set(this.groupCount); this.groupCount = c2;
+        }
+        groupOf.set(gk, g);
+        this.groupKey[g] = gk;
+        this.groupCount[g] = 0;
+      }
+      this.groupCount[g]!++;
+      if (sp + 2 > this.walk.length) { const w2 = new Int32Array(2 * this.walk.length); w2.set(this.walk); this.walk = w2; }
+      const l = 2 * i + 1;
+      if (l < this.size && this.due[l]! <= t) this.walk[sp++] = l;
+      if (l + 1 < this.size && this.due[l + 1]! <= t) this.walk[sp++] = l + 1;
+    }
+    // The groups in key order: dueTick ascending (the offset back from t descending), then (cz, cx).
+    if (this.groupOrder.length < groups) this.groupOrder = new Float64Array(this.groupKey.length);
+    const order = this.groupOrder.subarray(0, groups);
+    for (let g = 0; g < groups; g++) {
+      const gk = this.groupKey[g]!;
+      const back = Math.floor(gk / GROUP_SPAN);
+      order[g] = (1048575 - back) * GROUP_SPAN + (gk - back * GROUP_SPAN);
+    }
+    order.sort();
+    // At a glance: every due column that may tick has its 3 × 3 ready.
+    let all = true;
+    for (let g = 0; g < groups && all; g++) {
+      const cz = Math.floor((order[g]! % GROUP_SPAN) / 65536) - 32768;
+      const cx = (order[g]! % 65536) - 32768;
+      if (this.check(cx, cz) !== OK) continue;
+      for (let dz = -1; dz <= 1 && all; dz++) for (let dx = -1; dx <= 1; dx++) if (!cls.ready(cx + dx, cz + dz)) { all = false; break; }
+    }
+    if (all) return false;
+    // Exactly: the evaluated entries' columns, up to the cap.
+    let n = 0;
+    let evaluated = 0;
+    for (let g = 0; g < groups && evaluated < this.cap; g++) {
+      const rest = order[g]! % GROUP_SPAN;
+      const cz = Math.floor(rest / 65536) - 32768;
+      const cx = (rest % 65536) - 32768;
+      if (this.check(cx, cz) !== OK) continue;
+      const back = 1048575 - Math.floor(order[g]! / GROUP_SPAN);
+      evaluated += this.groupCount[groupOf.get(back * GROUP_SPAN + rest)]!;
+      n = this.need3x3(n, cx, cz);
+    }
+    return this.prepareNeeded(n);
+  }
+
+  /** Adds column (cx, cz)'s 3 × 3 to the needed columns' first `n`; returns the new count. */
+  need3x3(n: number, cx: number, cz: number): number {
+    if (n + 9 > this.neededCols.length) { const c2 = new Float64Array(2 * (n + 9)); c2.set(this.neededCols); this.neededCols = c2; }
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.neededCols[n++] = KEY(cx + dx, cz + dz);
+    return n;
+  }
+
+  /** The pre-pass's fallback: every due column that may tick, its 3 × 3 prepared (a due entry the group key cannot hold). */
+  prepareColumns(t: number): boolean {
+    let n = 0;
+    let last = Number.NaN;
+    for (let i = 0; i < this.size; i++) {
+      if (this.due[i]! > t) continue;
+      const key = KEY(this.hcx[i]!, this.hcz[i]!);
+      if (key === last) continue;
+      last = key;
+      if (this.check(this.hcx[i]!, this.hcz[i]!) === OK) n = this.need3x3(n, this.hcx[i]!, this.hcz[i]!);
+    }
+    return this.prepareNeeded(n);
+  }
+
+  /**
+   * Prepares the needed columns' first `n` (colKeys, duplicates allowed) not ready, ascending, each with the budget the
+   * earlier ones left, up to the first still not ready (the tick is then held: true). It stops there, so the work in
+   * progress is always the first incomplete column's and resumes at the next tick (the classifier keeps one search and
+   * one derivation in progress: starting a later column's would drop it).
+   */
+  prepareNeeded(n: number): boolean {
+    const cls = this.classes!;
+    const keys = this.neededCols.subarray(0, n).sort();
+    let left = this.searchBudget;
+    for (let i = 0; i < n; i++) {
+      const key = keys[i]!;
+      if (i > 0 && key === keys[i - 1]) continue;
+      const cx = KEY_CX(key);
+      const cz = KEY_CZ(key);
+      if (cls.ready(cx, cz)) continue;
+      if (left <= 0) return true;
+      left -= cls.prepare(cx, cz, left);
+      if (!cls.ready(cx, cz)) return true;
+    }
+    return false;
   }
 
   /** Schedules every voxel this tick wrote and its 6 neighbours at `simTick` + 1, ascending; returns how many. */
@@ -1964,6 +2118,13 @@ export interface FluidSimOptions {
   openWater?: (x: number, y: number, z: number) => boolean;
   /** The per-tick update cap; default `SIM_MAX_UPDATES`. */
   maxUpdates?: number;
+  /**
+   * The classifier whose resumable work the held tick's pre-pass spends (§2.3, Task 40a: `Permanence.prepare` and
+   * `ready`, the caller wrapping `prepare` in a read section of the store); none: no pre-pass, never held.
+   */
+  classes?: Pick<Permanence, 'prepare' | 'ready'>;
+  /** The held tick's visits per tick (`prepare`'s budget, spread over the columns in colKey order); default `SIM_SEARCH_VISITS`. */
+  searchBudget?: number;
   /** Called after every tick write. */
   log?: TickLog;
   /** Whether the classifier's data for a tick of column (cx, cz) is present (`Permanence.tickReady`); default always. */
@@ -2002,7 +2163,7 @@ export interface SimLoop {
   wake(): void;
   /** Disarms the timer; `wake` arms it again. */
   stop(): void;
-  /** The ticks run in the last 2,000 ms, ÷ 2. */
+  /** The ticks run in the last 2,000 ms, ÷ 2 (a held tick not counted: the HUD's TPS shows the hold, §2.3). */
   readonly effectiveTps: number;
 }
 
@@ -2079,7 +2240,8 @@ class Loop implements SimLoop {
           return;
         }
         const t1 = clock.now();
-        this.stamps[this.ran++ % TPS_RING] = t1;
+        // A held tick moved nothing (§2.3): `effectiveTps` counts the ticks that ran.
+        if (!r.held) this.stamps[this.ran++ % TPS_RING] = t1;
         o.onTick(r, t1 - t0);
         if (this.stops !== stops) return;
       }
