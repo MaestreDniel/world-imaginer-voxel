@@ -4117,7 +4117,8 @@ describe('master spec amendments (SP7a §16)', () => {
     // F1 gains `volumeDrift`, `returnMismatch` and `restTicks` (the SP7c spec's approval I; its own describe's pin).
     const f1 = max('F1');
     expect({ convergeTicks: f1.convergeTicks, tickLogDiffs: f1.tickLogDiffs }).toEqual({ convergeTicks: 40, tickLogDiffs: 0 });
-    expect(max('F2')).toEqual({ updatesOverCap: 0, diffBytesPerVoxel: 5, remeshHz: 10, tickP95Ms: 4 });
+    // F2's `diffBytesPerVoxel` 5.25: the user's LOOSEN of 2026-12-08 (the SP7c spec's rulings R32, D35).
+    expect(max('F2')).toEqual({ updatesOverCap: 0, diffBytesPerVoxel: 5.25, remeshHz: 10, tickP95Ms: 4 });
     expect(max('F3')).toEqual({ idleTicks: 0, idleDiffEntries: 0, idleUnsettledChanged: 0, ticksOutsideFront: 0 });
   });
 

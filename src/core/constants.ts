@@ -300,10 +300,11 @@ export const REVEAL_TICKS_WATER = 5;
 export const REVEAL_TICKS_LAVA = 30;
 /**
  * The sim's per-tick update cap (SP7c spec §4.2, D21): a count of popped evaluations, never a time, the rest deferred to
- * the next tick, so the result depends on tick counts only. 8,192 to start (M:1231); lowered by measurement, SP7c §4.2,
- * each change a Threshold-log line.
+ * the next tick, so the result depends on tick counts only. 8,192 to start (M:1231); set by measurement, SP7c §4.2, each
+ * change a Threshold-log line: 256 since 2026-12-08 (SP7c Task 39), the largest power of two whose `sim.tick` p99 on the
+ * worst flood is ≤ 4 ms (cap 256: 3.147 ms; 512: 4.132 and 4.082 ms; the bench, the EC not capped).
  */
-export const SIM_MAX_UPDATES = 8192;
+export const SIM_MAX_UPDATES = 256;
 /** The least interval between two unsolicited `ticked` posts of the sim, in ms (SP7c spec §5.1, D23: at most 10 Hz). */
 export const SIM_POST_MS = 100;
 /** The least interval between two sim remeshes of one column, in ms (SP7c spec §5.3, D25: at most 10 Hz per column). */

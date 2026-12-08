@@ -57,9 +57,12 @@ test('CARVER_CACHE_PATHS is 1024: the carver path cache\'s capacity per worker (
 });
 
 test('the sim\'s constants (SP7c §4.2, §4.4, §5.1, §5.3)', () => {
-  // The update cap's start value (M:1231), lowered only by measurement (§4.2); posts and remeshes at most 10 Hz (§5.1,
-  // §5.3); at most two catch-up ticks per wake (§4.4); a tick every 50 ms at 20 TPS.
-  expect(SIM_MAX_UPDATES).toBe(8192);
+  // The update cap (M:1231's 8,192 to start), set by measurement (§4.2, Point 3 (a); Task 39's sim.tick): a power of two in
+  // 256 … 8,192; posts and remeshes at most 10 Hz (§5.1, §5.3); at most two catch-up ticks per wake (§4.4); a tick every
+  // 50 ms at 20 TPS.
+  expect(Number.isInteger(Math.log2(SIM_MAX_UPDATES)) && SIM_MAX_UPDATES >= 256 && SIM_MAX_UPDATES <= 8192, 'a power of two in 256 … 8,192').toBe(true);
+  // Task 39 (2026-12-08): 256, the largest power of two whose bench sim.tick p99 is ≤ 4 ms (512 read 4.132 and 4.082 ms).
+  expect(SIM_MAX_UPDATES).toBe(256);
   expect(SIM_POST_MS).toBe(100);
   expect(SIM_REMESH_MS).toBe(100);
   expect(SIM_CATCHUP_TICKS).toBe(2);

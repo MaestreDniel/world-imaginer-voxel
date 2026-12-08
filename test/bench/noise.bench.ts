@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Bench } from 'tinybench';
 import { expect, test } from 'vitest';
@@ -8,10 +9,11 @@ import { fmix32, type Hash64 } from '../../src/core/hash';
 import { lattice3 } from '../../src/core/noise/lattice3';
 import { NormalNoise } from '../../src/core/noise/normal';
 import { DEFAULTS } from '../../src/core/params/defaults';
-import { resolveProfile } from '../../src/core/params/profiles';
+import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
 import { Xoshiro128 } from '../../src/core/rng';
 import { compileSpline, evalSpline } from '../../src/core/spline/hermite';
 import { genKey, stageHashes } from '../../src/core/stage/hash';
+import { colKeyCx, colKeyCz } from '../../src/core/coords';
 import { canonicalJSON } from '../../src/core/params/canonical';
 import { DENSITY3D_DEF, JAG, OFFSET, SIGMA } from '../../src/metrics/sp1Fixtures';
 import { seedFromInput } from '../../src/core/seed';
@@ -37,7 +39,8 @@ import { createDiffStore, type DiffStore } from '../../src/sim/diffStore';
 import type { StateRecord } from '../../src/persist/saves';
 import { flushSyncPart } from '../../src/workers/simHandler';
 import { applyEdits, createEditScratch, type Edit, type EditResult } from '../../src/sim/edits';
-import { FLUID_LAVA, fluidType, hasFluid, NO_FLUID } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, NO_FLUID } from '../../src/world/blocks/fluid';
+import { CLASS_MISSING, createPermanence, createSimSampler, type PermanenceInputs } from '../../src/sim/permanence';
 import { isPassable } from '../../src/world/blocks/fluidRules';
 import { AIR, FLUID_MODE, OPACITY, STONE, TORCH } from '../../src/world/blocks/index';
 import { createTaskHandler } from '../../src/workers/taskHandler';
@@ -50,7 +53,7 @@ import { createRevealQuadList, fluidDepths, meshFluid, type RevealSection } from
 import { DEFAULT_MESH_TABLES, meshSolid, type MeshOptions } from '../../src/mesh/greedy';
 import type { NeighborhoodReader } from '../../src/world/store/api';
 import { copyLightRegion, copyPaddedSection, PAD_VOXELS, padIndex } from '../../src/world/store/padded';
-import { CAVE_KIND, caveKindOf, MIN_Y, PART_BUDGET, REQUEST_BUDGET, REVEAL_ALWAYS, REVEAL_HEADER_WORDS, REVEAL_NEVER } from '../../src/core/constants';
+import { CAVE_KIND, caveKindOf, MIN_Y, PART_BUDGET, REQUEST_BUDGET, REVEAL_ALWAYS, REVEAL_HEADER_WORDS, REVEAL_NEVER, SIM_MAX_UPDATES } from '../../src/core/constants';
 import { revealEntryHop, revealEntryIndex, revealEntryOffset } from '../../src/core/revealEntry';
 import { caveReadersOf, nearestCave, tagColumn } from '../../src/gen/caves/tags';
 import { carverParamsOf, carverPath, type CarverKind } from '../../src/gen/caves/carvers';
@@ -68,6 +71,7 @@ import { DEFAULT_MAP_STATE, openMapSession, type MapState } from '../../src/ui/m
 import { pasteLitBlock, pasteMaxBlock, type PasteBlock } from '../../src/ui/world/pasteBlocks';
 import { capDensityTree, capSurfaceRules } from '../harness/capTrees';
 import { persistFlushFixture } from '../harness/persistFixture';
+import { drainKept, worstFlood, type FloodRun } from '../harness/simScenarios';
 import { genRegion } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
 import { settleWindowAt } from '../harness/windowScans';
@@ -75,8 +79,8 @@ import { PART_WORST_LEAVES, partWorstParams } from '../harness/sliceTrees';
 import { fakePayload } from '../unit/fixtures/payloads';
 import {
   absoluteGateFailures, BENCH_ROWS, benchKernels, CALIBRATION_BESIDE_RUN, CARVER_PATH_SOURCES, D31_LIT_P50_MAX_MS, D31_MAX_P99_MAX_MS, gateFailures,
-  ISLANDS_COLUMNS, ISLANDS_RUN, LIGHT_RUN, MESH_RUN, measureBracketed, parseBenchExempt, PASTE_LIT_RUN, PASTE_RUN, PERSIST_RUN, RELIGHT_RUN,
-  spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL, type Baselines,
+  ISLANDS_COLUMNS, ISLANDS_RUN, LIGHT_RUN, MESH_RUN, measureBracketed, parseBenchExempt, parseSimBenchEnv, PASTE_LIT_RUN, PASTE_RUN, PERSIST_RUN,
+  RELIGHT_RUN, SIM_CLASSIFY_RUN, SIM_TICK_P95_MAX_MS, SIM_TICK_RUN, spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL, type Baselines,
 } from './gates';
 import { buildPerm, perm3 } from './perm512';
 import { INLINED_SLOTS, inlinedColumn, inlinedCorner, inlinedLeavesOf, inlinedNoisesOf, inlinedVoxel } from './inlined';
@@ -97,6 +101,9 @@ const ARRIVAL = arrivalTable;
 const START_WALK = startWalk;
 const STEP_WALK = stepWalk;
 const BASELINE_PATH = fileURLToPath(new URL('../baselines.json', import.meta.url));
+/** SP7c §12.3 (D30): the committed `sim.tick` record F2.tickP95Ms reads, and the sim rows' recorded figures (git-ignored). */
+const SIM_TICK_PATH = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7c/sim-tick.json', import.meta.url));
+const SIM_BENCH_OUT = fileURLToPath(new URL('../metrics/.out/', import.meta.url));
 const N = 4096;
 let sink = 0;
 
@@ -134,7 +141,7 @@ const setEdit = (x: number, y: number, z: number, value: number, expectV: number
 /** Opaque (opacity 15) and dry. */
 const solidAt = (s: VoxelStore, x: number, y: number, z: number): boolean => OPACITY[s.blockAt(x, y, z)]! === 15 && s.fluidAt(x, y, z) === NO_FLUID;
 
-test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and SP6a kernels', async ({ bench }) => {
+test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6a and SP7c kernels', async ({ bench }) => {
   // SP3c §7: BENCH_EXEMPT names rows whose ratio gate is skipped (an unknown name fails here, before measuring);
   // bench:record never reads it.
   const exempt = process.env.BENCH_RECORD === '1' ? [] : parseBenchExempt(process.env.BENCH_EXEMPT);
@@ -162,7 +169,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and 
    */
   const measure = async (
     name: string, evals: number, fn: () => unknown, run?: number | Readonly<{ iterations: number; time: number; warmupIterations: number; warmupTime: number }>,
-    rerun?: () => void,
+    rerun?: () => void | Promise<void>,
   ) => {
     const options = run === undefined ? undefined : typeof run === 'number' ? { iterations: run, time: 0, warmupIterations: 1 } : { ...run };
     const m = await measureBracketed(() => calibrateBeside(name), () => bench(name, fn).run(options), rerun);
@@ -170,6 +177,272 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and 
     beside[name] = m.divisor;
     bracket[name] = m;
     return m.result;
+  };
+  // SP7c §12.3, §4.2: the sim rows' mode and cap (`SIM_BENCH_ONLY`, `SIM_MAX_UPDATES_TRY`; a bad pair throws here).
+  const simEnv = parseSimBenchEnv(process.env);
+  const simCap = simEnv.cap ?? SIM_MAX_UPDATES;
+  /**
+   * SP7c §12.3 (Point 3 (a), §2.3, §4.2, §5.5): the sim's rows on F2's worst flood (`worstFlood('heavier')`: `F2_FLOOD`'s
+   * region generated to 'L' through the region cache, the store-backed engine wired as the sim worker wires it, no
+   * disc, its cap `simCap`), built once untimed; measured right after paste.maxLit, or alone under `SIM_BENCH_ONLY`.
+   * - `sim.classify` (recorded): one column's first touch, on the flood's store before the breach (its generated
+   *   world). The columns: every interior column of the region (less its outer 2 rings, so a column's 5 × 5 is inside)
+   *   holding water; each call builds a fresh classifier (`createPermanence` over the store's protos and generated values,
+   *   one generator context's sampler shared, as the worker's) and times it with the first `classOf` of the column's
+   *   first water voxel in index order: rule 1, its connection search and its neighbours', or rule 2's derivation.
+   *   Recorded beside: each search's time (between `onSearch`'s calls) and visits, the derivation's most pops, the class
+   *   cache's bytes (24,576 per column entry), and the context's build time and heap delta.
+   * - `sim.tick` (gated at SIM_TICK_P95_MAX_MS through p99): from the breach, each call advances the flood to its next
+   *   busy tick (at least one update, or held: §2.3's held tick spends the classifier's search budget and moves nothing,
+   *   rulings R36; the idle ticks between untimed) and times that tick as the sim loop does (`sim.tick(access.reserve())`:
+   *   its pre-pass, evaluations, commit and relights), its commit report taken untimed; SIM_TICK_RUN's 1,202 calls are
+   *   the flood's first busy ticks, first touches included (`firstTouchTicks`: the timed ticks during which the
+   *   classifier's searches moved; `heldShare`: the timed ticks held). A re-run (its calibrations disagreed) rebuilds
+   *   the flood.
+   * - `persist.flush.flood` (gated at PERSIST_FLUSH_P99_MAX_MS): a second flood replayed untimed to the tick of the
+   *   first run's largest `pendingCount()` among the timed ticks; each call marks every column holding entries or ticks
+   *   dirty (untimed), then times `flushSyncPart` with the engine as the trailers' source (PERSIST_RUN's calls).
+   * The process's memory (the sim worker's stand-in) is read before the flood, after its build, after each row, with
+   * what the drain maps keep (`drainKept`: kept grids and voxel-bit rows; rulings R28 m4, R36) after `sim.tick` and at
+   * the replay's peak.
+   */
+  const simRows = async () => {
+    const mib = (n: number): number => Math.round((n / 1048576) * 10) / 10;
+    const memNow = () => { const m = process.memoryUsage(); return { rss: mib(m.rss), heapUsed: mib(m.heapUsed), external: mib(m.external), arrayBuffers: mib(m.arrayBuffers) }; };
+    const memory: Record<string, ReturnType<typeof memNow>> = { before: memNow() };
+    const freshFlood = (): Promise<FloodRun> => worstFlood('heavier', { maxUpdates: simCap });
+    let flood = await freshFlood();
+    memory.built = memNow();
+    const fw = flood.flood;
+    const fstore = flood.view.store;
+
+    // sim.classify: the columns and their first water voxel (index order), read in one read section.
+    const RING = 2;
+    const clsVoxels: Array<readonly [number, number, number]> = [];
+    fstore.enterRead();
+    try {
+      for (let cz = fw.region.cz0 + RING; cz < fw.region.cz0 + fw.region.h - RING; cz++) {
+        for (let cx = fw.region.cx0 + RING; cx < fw.region.cx0 + fw.region.w - RING; cx++) {
+          const v = fstore.final(cx, cz);
+          if (v === null) throw new Error(`sim.classify: column (${cx}, ${cz}) has no final set`);
+          let found = false;
+          for (let i = 0; i < 98304 && !found; i++) {
+            const lx = i & 15, lz = (i >> 4) & 15, y = (i >> 8) + MIN_Y;
+            const f = v.fluid(lx, y, lz);
+            if (hasFluid(f) && fluidType(f) === FLUID_WATER) {
+              clsVoxels.push([16 * cx + lx, y, 16 * cz + lz]);
+              found = true;
+            }
+          }
+        }
+      }
+    } finally {
+      fstore.exitRead();
+    }
+    const ctxHeap0 = process.memoryUsage().heapUsed;
+    const ctxT0 = performance.now();
+    const clsSampler = createSimSampler(createGenContext(seedFromInput(fw.seed), resolveProfile(fw.profile as ProfileId)));
+    const ctxMs = performance.now() - ctxT0;
+    const ctxHeapMiB = mib(process.memoryUsage().heapUsed - ctxHeap0);
+    const clsInputs: PermanenceInputs = {
+      proto: (cx, cz) => fstore.proto(cx, cz), hasProto: (cx, cz) => fstore.hasProto(cx, cz), generated: (cx, cz) => fstore.generated(cx, cz),
+      sample: (cx, cz) => clsSampler(cx, cz),
+    };
+    /** Per call (probe and warm-up included, dropped below): its searches' ms and visits, the derivation's pops, the cache's bytes. */
+    const cls = { ms: [] as number[], searchMs: [] as number[][], searchVisits: [] as number[][], derivationPops: [] as number[], cacheBytes: [] as number[], classes: [] as number[] };
+    let searchT0 = 0;
+    let callSearchMs: number[] = [];
+    let callSearchVisits: number[] = [];
+    const onSearch = (phase: 'start' | 'end', visits: number): void => {
+      if (phase === 'start') { searchT0 = performance.now(); return; }
+      callSearchMs.push(performance.now() - searchT0);
+      callSearchVisits.push(visits);
+    };
+    let kc = 0;
+    const classifyRun = await measure('sim.classify', 1, () => {
+      const [x, y, z] = clsVoxels[kc++ % clsVoxels.length]!;
+      callSearchMs = [];
+      callSearchVisits = [];
+      const t0 = performance.now();
+      const perm = createPermanence(clsInputs, { onSearch });
+      const c = perm.classOf(x, y, z);
+      const ms = performance.now() - t0;
+      if (c === CLASS_MISSING) throw new Error(`sim.classify: (${x}, ${y}, ${z}) reads CLASS_MISSING`);
+      cls.ms.push(ms);
+      cls.searchMs.push(callSearchMs);
+      cls.searchVisits.push(callSearchVisits);
+      cls.derivationPops.push(perm.stats.derivationVisitsMax);
+      cls.cacheBytes.push(perm.stats.columns * 24_576);
+      cls.classes.push(c);
+      sink += c;
+      return { overriddenDuration: ms };
+    }, { ...SIM_CLASSIFY_RUN, iterations: clsVoxels.length }, () => {
+      kc = 0;
+      for (const a of Object.values(cls)) a.length = 0;
+    });
+    expect(kc, 'sim.classify: one probe, one warm-up and one timed call per column').toBe(2 + clsVoxels.length);
+    memory.classified = memNow();
+
+    // sim.tick: the flood's first busy ticks from its breach.
+    flood.breach();
+    /** Per busy tick (calls in order, probe and warm-up first): ms, updates, deferred, pending after, simTick, searches moved, held, groups. */
+    const tk = {
+      ms: [] as number[], updates: [] as number[], deferred: [] as number[], pending: [] as number[], at: [] as number[], firstTouch: [] as boolean[],
+      held: [] as boolean[], groups: [] as number[], relightMs: [] as number[],
+    };
+    const busyTick = (): number => {
+      const { sim, access, perm } = flood;
+      for (;;) {
+        if (sim.nextDue() < 0) throw new Error(`sim.tick: the flood rests after ${tk.ms.length} busy ticks`);
+        const searches = perm.stats.searches;
+        const t0 = performance.now();
+        const r = sim.tick(access.reserve());
+        const ms = performance.now() - t0;
+        const commit = access.takeCommitted();
+        if (r.updates === 0 && !r.held) continue;
+        tk.ms.push(ms);
+        tk.updates.push(r.updates);
+        tk.deferred.push(r.deferred);
+        tk.pending.push(sim.pendingCount());
+        tk.at.push(sim.simTick);
+        tk.firstTouch.push(perm.stats.searches !== searches);
+        tk.held.push(r.held);
+        tk.groups.push(commit.groups);
+        tk.relightMs.push(commit.relightMs);
+        return ms;
+      }
+    };
+    const tickRun = await measure('sim.tick', 1, () => ({ overriddenDuration: busyTick() }), SIM_TICK_RUN, async () => {
+      flood = await freshFlood();
+      flood.breach();
+      for (const a of Object.values(tk)) a.length = 0;
+    });
+    expect(tk.ms.length, 'sim.tick: one probe, one warm-up and 1,200 timed busy ticks').toBe(2 + SIM_TICK_RUN.iterations);
+    memory.ticked = memNow();
+    const drainTicked = drainKept(flood.drain);
+    const timed = (a: readonly number[]): number[] => a.slice(2);
+    const tms = timed(tk.ms);
+    const touched = tk.firstTouch.slice(2);
+    const steady = tms.filter((_, i) => !touched[i]);
+    const heldTicks = tk.held.slice(2).filter(Boolean).length;
+    const atCap = timed(tk.updates).filter((u) => u >= simCap).length;
+    let peak = 2;
+    for (let i = 3; i < tk.pending.length; i++) if (tk.pending[i]! > tk.pending[peak]!) peak = i;
+    const peakTick = tk.at[peak]!;
+    const peakPending = tk.pending[peak]!;
+    const lastTick = tk.at[tk.at.length - 1]!;
+
+    // persist.flush.flood: a second flood replayed to the peak's tick, untimed.
+    flood = await freshFlood();
+    flood.breach();
+    while (flood.sim.simTick < peakTick) {
+      flood.sim.tick(flood.access.reserve());
+      flood.access.takeCommitted();
+    }
+    expect(flood.sim.pendingCount(), 'persist.flush.flood: the replay reaches the same peak').toBe(peakPending);
+    const drainPeak = drainKept(flood.drain);
+    const flushKeys = new Set<number>(flood.diffs.columns());
+    for (const key of flood.sim.columnsWithTicks()) flushKeys.add(key);
+    let entryCols = 0;
+    for (const _ of flood.diffs.columns()) entryCols++;
+    let trailerTicks = 0;
+    for (const key of flushKeys) trailerTicks += flood.sim.ticksOf(colKeyCx(key), colKeyCz(key)).length;
+    const flushState: StateRecord = {
+      worldId: 'bench', flushSeq: 1, updated: 1, player: null, time: { t: 0.25, speedIndex: 0 }, hotbar: { v: 1, active: 0, slots: [] }, places: [],
+    };
+    let fc = 0;
+    let flushOpsN = 0;
+    let flushBytes = 0;
+    const flushRun = await measure('persist.flush.flood', 1, () => {
+      flood.diffs.markDirty(flushKeys);
+      const t0 = performance.now();
+      const r = flushSyncPart(flood.diffs, 'bench', flood.genKey, flushState, null, null, flood.sim);
+      const ms = performance.now() - t0;
+      fc++;
+      flushOpsN = r.ops.length;
+      flushBytes = r.bytes;
+      sink += r.taken.length;
+      return { overriddenDuration: ms };
+    }, PERSIST_RUN, () => { fc = 0; });
+    expect(fc, 'persist.flush.flood: one probe, one warm-up and 256 timed calls').toBe(1 + PERSIST_RUN.warmupIterations + PERSIST_RUN.iterations);
+    expect(flushOpsN, 'persist.flush.flood: one put per column holding entries or ticks, and the state').toBe(flushKeys.size + 1);
+    memory.flushed = memNow();
+
+    // The recorded figures.
+    const lin = (a: readonly number[], p: number): number => {
+      if (a.length === 0) return Number.NaN;
+      const s = Float64Array.from(a).sort();
+      const n = (s.length - 1) * p, r = Math.floor(n);
+      return r === n ? s[r]! : s[r]! + (s[r + 1]! - s[r]!) * (n - r);
+    };
+    const r3 = (v: number): number => Math.round(v * 1000) / 1000;
+    const searchesFlat = cls.searchMs.slice(2).flat();
+    const visitsFlat = cls.searchVisits.slice(2).flat();
+    const record = {
+      date: new Date().toISOString().slice(0, 10), machine: cpus()[0]?.model ?? 'unknown', node: process.version, cap: simCap,
+      busyTicks: tms.length, p50Ms: r3(tickRun.latency.p50), p95Ms: r3(lin(tms, 0.95)), p99Ms: r3(tickRun.latency.p99), maxMs: r3(tickRun.latency.max),
+      atCapShare: r3(atCap / tms.length), firstTouchTicks: touched.filter(Boolean).length,
+    };
+    const figures = {
+      flood: { kind: fw.kind, profile: fw.profile, region: fw.region, breach: fw.breach },
+      tick: {
+        ...record, p99Linear: r3(lin(tms, 0.99)), steadyTicks: steady.length, steadyP50Ms: r3(lin(steady, 0.5)), steadyP95Ms: r3(lin(steady, 0.95)),
+        steadyP99Ms: r3(lin(steady, 0.99)), steadyMaxMs: r3(lin(steady, 1)), firstTouchMs: tms.filter((_, i) => touched[i]).map(r3),
+        updatesP50: lin(timed(tk.updates), 0.5), updatesMax: lin(timed(tk.updates), 1), deferredMax: lin(timed(tk.deferred), 1),
+        groupsPeak: lin(timed(tk.groups), 1), groupsP95: lin(timed(tk.groups), 0.95), relightMsP95: r3(lin(timed(tk.relightMs), 0.95)),
+        usPerUpdate: r3((tms.reduce((a, b) => a + b, 0) * 1000) / timed(tk.updates).reduce((a, b) => a + b, 0)),
+        heldTicks, heldShare: r3(heldTicks / tms.length), lastTick, runs: bracket['sim.tick']!.runs,
+        calibrations: [r3(bracket['sim.tick']!.before), r3(bracket['sim.tick']!.after)],
+      },
+      classify: {
+        columns: clsVoxels.length, p50Ms: r3(classifyRun.latency.p50), p95Ms: r3(lin(cls.ms.slice(2), 0.95)), p99Ms: r3(classifyRun.latency.p99),
+        maxMs: r3(classifyRun.latency.max), searches: searchesFlat.length, searchP95Ms: r3(lin(searchesFlat, 0.95)), searchMaxMs: r3(lin(searchesFlat, 1)),
+        visitsP95: lin(visitsFlat, 0.95), visitsMax: lin(visitsFlat, 1), derivationPopsMax: lin(cls.derivationPops.slice(2), 1),
+        cacheBytesP95: lin(cls.cacheBytes.slice(2), 0.95), cacheBytesMax: lin(cls.cacheBytes.slice(2), 1), contextMs: r3(ctxMs), contextHeapMiB: ctxHeapMiB,
+        runs: bracket['sim.classify']!.runs, calibrations: [r3(bracket['sim.classify']!.before), r3(bracket['sim.classify']!.after)],
+      },
+      flush: {
+        peakTick, peakPending, columns: flushKeys.size, entryColumns: entryCols, trailerTicks, bytes: flushBytes, p50Ms: r3(flushRun.latency.p50),
+        p99Ms: r3(flushRun.latency.p99), maxMs: r3(flushRun.latency.max), runs: bracket['persist.flush.flood']!.runs,
+        calibrations: [r3(bracket['persist.flush.flood']!.before), r3(bracket['persist.flush.flood']!.after)],
+      },
+      memory,
+      drainKept: { ticked: drainTicked, peak: drainPeak },
+    };
+    return { classifyRun, tickRun, flushRun, record, figures };
+  };
+  /**
+   * The sim rows' lines, their figures in `test/metrics/.out/sim.bench-<cap>.json` (recorded, git-ignored), and the
+   * committed record `assets/sp7c/sim-tick.json` under `SIM_TICK_OUT=1` (`bench:record` writes it after the gates).
+   */
+  const reportSim = (r: Awaited<ReturnType<typeof simRows>>): void => {
+    const { tick, classify, flush, memory, drainKept: dk } = r.figures;
+    console.log(
+      `sim.classify p50 ${classify.p50Ms} ms, p95 ${classify.p95Ms} ms, p99 ${classify.p99Ms} ms, max ${classify.maxMs} ms (${classify.columns} interior columns holding water, `
+      + `a fresh classifier each; ${classify.searches} searches: p95 ${classify.searchP95Ms} ms, max ${classify.searchMaxMs} ms, visits p95 ${classify.visitsP95}, max ${classify.visitsMax}; `
+      + `derivation pops max ${classify.derivationPopsMax}; class cache p95 ${classify.cacheBytesP95} B, max ${classify.cacheBytesMax} B; context ${classify.contextMs} ms, `
+      + `heap +${classify.contextHeapMiB} MiB; ${classify.runs} run(s))`,
+    );
+    console.log(
+      `sim.tick cap ${tick.cap}: p50 ${tick.p50Ms} ms, p95 ${tick.p95Ms} ms, p99 ${tick.p99Ms} ms, max ${tick.maxMs} ms over ${tick.busyTicks} busy ticks (to tick ${tick.lastTick}; `
+      + `p99 ${tick.p99Ms <= SIM_TICK_P95_MAX_MS ? '≤' : '>'} ${SIM_TICK_P95_MAX_MS} ms); first touches ${tick.firstTouchTicks} ticks (${tick.firstTouchMs.join(', ')} ms); `
+      + `steady ${tick.steadyTicks}: p50 ${tick.steadyP50Ms}, p95 ${tick.steadyP95Ms}, p99 ${tick.steadyP99Ms}, max ${tick.steadyMaxMs} ms; at the cap ${tick.atCapShare}; `
+      + `updates p50 ${tick.updatesP50}, max ${tick.updatesMax}, deferred max ${tick.deferredMax}; ${tick.usPerUpdate} µs per update; groups per commit p95 ${tick.groupsP95}, `
+      + `peak ${tick.groupsPeak}; relight p95 ${tick.relightMsP95} ms; held ${tick.heldTicks} (${tick.heldShare}); ${tick.runs} run(s)`,
+    );
+    console.log(
+      `persist.flush.flood p50 ${flush.p50Ms} ms, p99 ${flush.p99Ms} ms, max ${flush.maxMs} ms (at tick ${flush.peakTick}, ${flush.peakPending} pending: ${flush.columns} columns, `
+      + `${flush.entryColumns} with entries, ${flush.trailerTicks} trailer ticks, ${flush.bytes} bytes encoded; ${flush.runs} run(s))`,
+    );
+    console.log(`sim memory (MiB, rss / heap / external / arrayBuffers): ${Object.entries(memory).map(([k, m]) => `${k} ${m.rss} / ${m.heapUsed} / ${m.external} / ${m.arrayBuffers}`).join('; ')}`);
+    console.log(`sim drain maps kept (grids / grid B, rows / row B, pool B): ${Object.entries(dk).map(([k, d]) => `${k} ${d.grids} / ${d.gridBytes}, ${d.rows} / ${d.rowBytes}, ${d.poolBytes}`).join('; ')}`);
+    mkdirSync(SIM_BENCH_OUT, { recursive: true });
+    writeFileSync(`${SIM_BENCH_OUT}sim.bench-${simCap}.json`, `${JSON.stringify(r.figures, null, 2)}\n`);
+    if (process.env.SIM_TICK_OUT === '1') writeSimTick(r.record);
+  };
+  const writeSimTick = (record: Awaited<ReturnType<typeof simRows>>['record']): void => {
+    mkdirSync(dirname(SIM_TICK_PATH), { recursive: true });
+    writeFileSync(SIM_TICK_PATH, `${JSON.stringify(record, null, 2)}\n`);
   };
   const rng = new Xoshiro128(7);
   const ints = Uint32Array.from({ length: N }, () => rng.nextU32());
@@ -196,6 +469,11 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and 
   ns['calibration.fmix32'] = (calibRun.latency.p50 * 1e6) / N;
   beside['calibration.fmix32'] = ns['calibration.fmix32'];
   bracket['calibration.fmix32'] = { before: ns['calibration.fmix32'], after: ns['calibration.fmix32'], runs: 1 };
+  if (simEnv.only) {
+    // SP7c §4.2 (Task 39's cap trials, `SIM_BENCH_ONLY=1`): the sim rows alone at `simCap`, no other row, no gate, no record.
+    reportSim(await simRows());
+    return;
+  }
   await measure('lattice3.slice', N, () => { let s = 0; for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) s += LAT(12345, 1000.3 + i / 64, 1234.37, 777.1 + j / 64); sink += s; });
   await measure('perm512.slice', N, () => { let s = 0; for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) s += PERM(P, 1000.3 + i / 64, 1234.37, 777.1 + j / 64); sink += s; });
   await measure('lattice3.random', N, () => { let s = 0; for (let i = 0; i < N; i++) s += LAT(12345, rx[i]!, ry[i]!, rz[i]!); sink += s; });
@@ -1131,6 +1409,10 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and 
   expect(pasteLit.stats.calls, 'paste.maxLit: one probe, one warm-up and 8 timed calls').toBe(1 + PASTE_LIT_RUN.warmupIterations + PASTE_LIT_RUN.iterations);
   expect(worldStore.limboCount(worldStore.thread), 'the paste rows leave the limbo empty').toBe(0);
 
+  // SP7c §12.3: sim.classify, sim.tick and persist.flush.flood on the worst flood (`simRows`, above), right after the pastes.
+  const sim = await simRows();
+  reportSim(sim);
+
   // SP6a §10.5: terrain.caves.warm — the streaming case. fillColumnT (as terrain.real runs it) on a GenContext and a store
   // of their own over the WARM_SPIRAL × WARM_SPIRAL square spiral of neighbours (`spiralCells`) from terrain.real's first
   // candidate, so the context's carver path cache (`carverCacheOf`, an LRU of CARVER_CACHE_PATHS) warms as a streamed
@@ -1663,13 +1945,16 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c and 
     lightP50: lightRun.latency.p50, lightP99: lightRun.latency.p99, lightLavaP50: lightLavaRun.latency.p50, lightLavaP99: lightLavaRun.latency.p99,
     meshP50: meshRun.latency.p50, meshP99: meshRun.latency.p99, revealFrameP95: revealFrameRun.latency.p99,
     relightP95: relightRun.latency.p99, persistFlushP99: persistRun.latency.p99,
-    pasteMaxP99: pasteMax.run.latency.p99, pasteLitP99: pasteLit.run.latency.p99, sliceCaves128P50: cRun.latency.p50,
+    pasteMaxP99: pasteMax.run.latency.p99, pasteLitP99: pasteLit.run.latency.p99, simTickP95: sim.tickRun.latency.p99,
+    persistFlushFloodP99: sim.flushRun.latency.p99, sliceCaves128P50: cRun.latency.p50,
     sliceBiome3d128P50: bRun.latency.p50,
   }), 'absolute gates').toEqual([]);
   expect(Number.isFinite(sink)).toBe(true);
   if (process.env.BENCH_RECORD === '1') {
     const next: Baselines = { machine: cpus()[0]?.model ?? 'unknown', node: process.version, date: new Date().toISOString().slice(0, 10), kernels, killRatio };
     writeFileSync(BASELINE_PATH, `${JSON.stringify(next, null, 2)}\n`);
+    // SP7c §12.3 (D30): the committed sim.tick record F2.tickP95Ms reads, written with the baselines.
+    writeSimTick(sim.record);
     return;
   }
   const baseline = existsSync(BASELINE_PATH) ? (JSON.parse(readFileSync(BASELINE_PATH, 'utf8')) as Baselines) : null;

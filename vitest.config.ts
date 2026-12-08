@@ -28,7 +28,10 @@ export default defineConfig({
       metrics('fast'),
       metrics('quick'),
       metrics('full'),
-      { test: { name: 'bench', include: [], benchmark: { include: ['test/bench/**/*.bench.ts'] } } },
+      // SP7c rulings R35 (2), the user's choice of 2026-12-08: vitest's bench-mode export-getter tracker is off. It wraps
+      // every module export getter in a counter (about 2× sim.tick's per-update cost), a harness cost the tests and the
+      // shipped bundle never pay: a measurement correction, no threshold changed (the SP7c spec's Threshold log).
+      { test: { name: 'bench', include: [], benchmark: { include: ['test/bench/**/*.bench.ts'], suppressExportGetterWarnings: true } } },
     ],
   },
 });

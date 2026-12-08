@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-08",
+  "machine": "12th Gen Intel(R) Core(TM) i7-12700H",
+  "node": "v24.21.0",
+  "cap": 256,
+  "busyTicks": 1200,
+  "p50Ms": 1.386,
+  "p95Ms": 1.879,
+  "p99Ms": 2.806,
+  "maxMs": 23.505,
+  "atCapShare": 0.911,
+  "firstTouchTicks": 26
+}

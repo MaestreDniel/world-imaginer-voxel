@@ -268,13 +268,15 @@ export const THRESHOLDS: ThresholdTable = {
   // ticks and no edits, its ticks run, DiffStore entries and unsettled voxels changed, and the ticks an edit beside an
   // unsettled front schedules outside that front's connected fluid. SP7c's first commit parks the ten parts at 'SP7e' (the
   // SP7c spec's approval III, "Sí, apruébalas las cuatro") and each returns to 'SP7c' with its metric; F1 gains
-  // `volumeDrift`, `returnMismatch` and `restTicks` (approval I), added parked.
+  // `volumeDrift`, `returnMismatch` and `restTicks` (approval I), added parked. F2's `diffBytesPerVoxel` 5 → 5.25 (the
+  // user's LOOSEN of 2026-12-08, the SP7c spec's rulings R32, D35): the whole column records, a sparse entry being exactly
+  // 5 B, so headers and sections may add at most 5 % (both F2 floods read 5.045).
   F1: {
     convergeTicks: { max: 40, activeFrom: 'SP7e' }, tickLogDiffs: { max: 0, activeFrom: 'SP7e' },
     volumeDrift: { max: 0, activeFrom: 'SP7e' }, returnMismatch: { max: 0, activeFrom: 'SP7e' }, restTicks: { max: 20000, activeFrom: 'SP7e' },
   },
   F2: {
-    updatesOverCap: { max: 0, activeFrom: 'SP7e' }, diffBytesPerVoxel: { max: 5, activeFrom: 'SP7e' }, remeshHz: { max: 10, activeFrom: 'SP7e' },
+    updatesOverCap: { max: 0, activeFrom: 'SP7e' }, diffBytesPerVoxel: { max: 5.25, activeFrom: 'SP7e' }, remeshHz: { max: 10, activeFrom: 'SP7e' },
     tickP95Ms: { max: 4, activeFrom: 'SP7e' },
   },
   F3: {

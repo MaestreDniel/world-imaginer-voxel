@@ -1,5 +1,5 @@
 {
-  "sha256": "074b6fc3da90259b9e746c3a7dda711866f231bcd07559e5bbe2ee0b725a7df5",
+  "sha256": "8b47b463cf98b044ed094eb5e9360a258efb2ddb07be9c3ea91fc9c9c2c38807",
   "canonical": {
     "startedSps": [
       "SP0",
@@ -733,7 +733,7 @@
       "F2": {
         "diffBytesPerVoxel": {
           "activeFrom": "SP7e",
-          "max": 5
+          "max": 5.25
         },
         "remeshHz": {
           "activeFrom": "SP7e",

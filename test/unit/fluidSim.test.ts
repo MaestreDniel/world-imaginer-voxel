@@ -322,7 +322,9 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
       const w = createSimWorld(box, (y) => (y <= 0 ? STONE : AIR)).setFluid(sx, 1, 0, WATER_SOURCE);
       w.generate();
       w.clearFlows();
-      const sim = simOf(w);
+      // The whole layer (225 voxels) and the front's neighbours pop at each water step, in one tick: the cap of M:1231's
+      // start, 8,192, not the shipping `SIM_MAX_UPDATES` (256 since Task 39), whose deferral would split the step.
+      const sim = simOf(w, { maxUpdates: 8192 });
       const scheduleLayer = (): void => {
         for (let z = box.z0; z < box.z0 + box.d; z++) for (let x = box.x0; x < box.x0 + box.w; x++) sim.schedule(x, 1, z, 5);
       };
