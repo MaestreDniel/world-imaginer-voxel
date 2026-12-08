@@ -2,7 +2,7 @@
  * F1, the runtime sim's convergence, tick logs, volume and return (SP7c spec §12.1, §3.8, approval I, D34; O14, O29,
  * O49), over the scenario fixtures of `test/harness/simScenarios.ts`, each run on the tick engine (`createFluidSim`)
  * to rest. The same fixtures on every tier (array worlds, no region), so fast and quick read the same values.
- * - **Gated** (`.out/F1.json`; the five parts parked at 'SP7e' until S1 switches them on, approval III):
+ * - **Gated** (`.out/F1.json`; the five parts parked at 'SP7e' until S1 switched them on, approval III):
  *   `convergeTicks` the larger of the lone source's and the spring's last write's tick, each ending as generated with
  *   exactly its 113 and 49 voxels (else 1,001); `tickLogDiffs` the differing entries of two runs each of the lone
  *   source, the spring, the lake rim and the bucket; `volumeDrift` Σ |before + edits − after − absorbed| over the lake
@@ -17,15 +17,15 @@
  *   spring's proto loaded into a plain store's region view, so F1's reference is SP7b's replay, not a copy of it.
  *
  * F3, an idle world and woken fronts (SP7c spec §12.1, approval II, D36; Task 37):
- * - **Gated** (`.out/F3.json`; the four parts parked at 'SP7e' until S1, approval III): on `idleStoreWorld` (the tier's
- *   caves region on the store-backed engine, nothing pending at load) 2,000 ticks with no edit: `idleTicks` the updates
- *   summed, `idleDiffEntries` the DiffStore's entries after, `idleUnsettledChanged` the interior's voxels (the region
- *   less its outer 2 rings of columns) whose fluid byte had bit 6 before and whose value differs after;
- *   `ticksOutsideFront` the distinct voxels pending after some tick outside the allowed set, summed over two woken
- *   fronts, each run from its edit until nothing is pending: the capped spring front (`SPRING_FRONT_EDIT`; allowed: the
- *   front's water at the edit, the edited voxel's 6 neighbours and the 6 neighbours of each voxel the run changes) and
- *   the capped lake spill (`LAKE_SPILL_EDIT`, the corridor's wall beside the front broken, so the spill runs on and
- *   draws the lake down; allowed: the one-voxel shell of the water connected to the front as the run ends, the
+ * - **Gated** (`.out/F3.json`; the four parts parked at 'SP7e' until S1 switched them on, approval III): on
+ *   `idleStoreWorld` (the tier's caves region on the store-backed engine, nothing pending at load) 2,000 ticks with no
+ *   edit: `idleTicks` the updates summed, `idleDiffEntries` the DiffStore's entries after, `idleUnsettledChanged` the
+ *   interior's voxels (the region less its outer 2 rings of columns) whose fluid byte had bit 6 before and whose value
+ *   differs after; `ticksOutsideFront` the distinct voxels pending after some tick outside the allowed set, summed over
+ *   two woken fronts, each run from its edit until nothing is pending: the capped spring front (`SPRING_FRONT_EDIT`;
+ *   allowed: the front's water at the edit, the edited voxel's 6 neighbours and the 6 neighbours of each voxel the run
+ *   changes) and the capped lake spill (`LAKE_SPILL_EDIT`, the corridor's wall beside the front broken, so the spill runs
+ *   on and draws the lake down; allowed: the one-voxel shell of the water connected to the front as the run ends, the
  *   edited voxel's 6 neighbours and the 6 neighbours of each voxel the run changes). The added voxels are the ones the
  *   engine's scheduling rules name (§3.3 rule 4, §6.1), as rulings R22-R23 and the user's choices of 2026-12-07 widen
  *   approval II; every other scheduled tick counts, dry or not.
@@ -40,16 +40,18 @@
  *   280,961-voxel net); on quick `F2_QUICK_FLOOD`, the heaviest scanned flood whose run to rest fits a metrics-quick job
  *   (the user's choice of 2026-12-08). Each is run from its breach until nothing is pending (`runFlood`, at most
  *   `f2TickLimit(cap)` ticks, rulings R33), the remesh throttle in Node fed with the commits' dirty columns (`remeshRing`).
- * - **Gated** (`.out/F2.json`; the three parts parked at 'SP7e' until S2, approval III): `updatesOverCap` Σ updates
- *   above the cap; `diffBytesPerVoxel` the encoded column records, whole, per voxel differing from generated, at rest
- *   (NaN when not, D35); `remeshHz` the most sim MESH issues of one column in a 1 s window.
+ * - **Gated** (`.out/F2.json`, on quick and full; the three parts parked at 'SP7e' until S2 switched them on, approval
+ *   III): `updatesOverCap` Σ updates above the cap; `diffBytesPerVoxel` the encoded column records, whole, per voxel
+ *   differing from generated, at rest (NaN when not, D35); `remeshHz` the most sim MESH issues of one column in a 1 s
+ *   window.
  * - **Recorded** (`.out/F2.recorded.json`): the trailer, pending, deferred and store-full peaks, the ticks dropped past
  *   65,535, the ticks to rest and updates, the run's figures; the lake rim's `drainSeconds` and `drainResidue`.
  * - **The breaches** (`WORST_FLOODS: …`): each flood the tier reads is solid at its breach, beside the body's water and
  *   the net's dry tagged air, before `breach()` (full: every pinned worst flood; quick: its own).
- * - **`tickP95Ms`** (`.out/F2.tick.json`, every tier, parked at 'SP7e' until S2; Task 39, D30): the worst flood's
- *   busy-tick p95 read from the committed `sim.tick` record of the reference laptop (`docs/superpowers/specs/assets/
- *   sp7c/sim-tick.json`, written by `npm run bench:record`), recorded at the shipping cap over at least 1,200 busy ticks.
+ * - **`tickP95Ms`** (`.out/F2.tick.json`, every tier, parked at 'SP7e' until S2 switched it on; Task 39, D30): the
+ *   worst flood's busy-tick p95 read from the committed `sim.tick` record of the reference laptop
+ *   (`docs/superpowers/specs/assets/sp7c/sim-tick.json`, written by `npm run bench:record`), recorded at the shipping
+ *   cap over at least 1,200 busy ticks.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -270,18 +270,21 @@ export const THRESHOLDS: ThresholdTable = {
   // SP7c spec's approval III, "Sí, apruébalas las cuatro") and each returns to 'SP7c' with its metric; F1 gains
   // `volumeDrift`, `returnMismatch` and `restTicks` (approval I), added parked. F2's `diffBytesPerVoxel` 5 → 5.25 (the
   // user's LOOSEN of 2026-12-08, the SP7c spec's rulings R32, D35): the whole column records, a sparse entry being exactly
-  // 5 B, so headers and sections may add at most 5 % (both F2 floods read 5.045).
+  // 5 B, so headers and sections may add at most 5 % (both F2 floods read 5.045). Back at 'SP7c' with their metrics
+  // (approval III): F1's five and F3's four at switch-on S1, F2's four at S2 (`fluidSim.metric.ts`); F2's
+  // `updatesOverCap`, `diffBytesPerVoxel` and `remeshHz` on quick and full only (the spec §12.1's tier cell "quick": the
+  // caves regions' flood; fast registers a skipped test), `tickP95Ms` on every tier (the committed `sim.tick` record).
   F1: {
-    convergeTicks: { max: 40, activeFrom: 'SP7e' }, tickLogDiffs: { max: 0, activeFrom: 'SP7e' },
-    volumeDrift: { max: 0, activeFrom: 'SP7e' }, returnMismatch: { max: 0, activeFrom: 'SP7e' }, restTicks: { max: 20000, activeFrom: 'SP7e' },
+    convergeTicks: { max: 40, activeFrom: 'SP7c' }, tickLogDiffs: { max: 0, activeFrom: 'SP7c' },
+    volumeDrift: { max: 0, activeFrom: 'SP7c' }, returnMismatch: { max: 0, activeFrom: 'SP7c' }, restTicks: { max: 20000, activeFrom: 'SP7c' },
   },
   F2: {
-    updatesOverCap: { max: 0, activeFrom: 'SP7e' }, diffBytesPerVoxel: { max: 5.25, activeFrom: 'SP7e' }, remeshHz: { max: 10, activeFrom: 'SP7e' },
-    tickP95Ms: { max: 4, activeFrom: 'SP7e' },
+    updatesOverCap: { max: 0, activeFrom: 'SP7c', tiers: ['quick', 'full'] }, diffBytesPerVoxel: { max: 5.25, activeFrom: 'SP7c', tiers: ['quick', 'full'] },
+    remeshHz: { max: 10, activeFrom: 'SP7c', tiers: ['quick', 'full'] }, tickP95Ms: { max: 4, activeFrom: 'SP7c' },
   },
   F3: {
-    idleTicks: { max: 0, activeFrom: 'SP7e' }, idleDiffEntries: { max: 0, activeFrom: 'SP7e' }, idleUnsettledChanged: { max: 0, activeFrom: 'SP7e' },
-    ticksOutsideFront: { max: 0, activeFrom: 'SP7e' },
+    idleTicks: { max: 0, activeFrom: 'SP7c' }, idleDiffEntries: { max: 0, activeFrom: 'SP7c' }, idleUnsettledChanged: { max: 0, activeFrom: 'SP7c' },
+    ticksOutsideFront: { max: 0, activeFrom: 'SP7c' },
   },
   // SP7b spec §13.1 (D23; Task 13): F4, the natural reveal, its caves parts (`caves.metric.ts`, `.out/F4.caves.json`) over
   // the caves regions' interiors, D's reveal tables against the replay reference (`refs.ts`' `referenceReveal`): the

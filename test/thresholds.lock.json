@@ -1,5 +1,5 @@
 {
-  "sha256": "8b47b463cf98b044ed094eb5e9360a258efb2ddb07be9c3ea91fc9c9c2c38807",
+  "sha256": "147f3ff13a9808fb457021ae31591ed3da71b34203114be78dacfa8944be0d4b",
   "canonical": {
     "startedSps": [
       "SP0",
@@ -710,59 +710,71 @@
       },
       "F1": {
         "convergeTicks": {
-          "activeFrom": "SP7e",
+          "activeFrom": "SP7c",
           "max": 40
         },
         "restTicks": {
-          "activeFrom": "SP7e",
+          "activeFrom": "SP7c",
           "max": 20000
         },
         "returnMismatch": {
-          "activeFrom": "SP7e",
+          "activeFrom": "SP7c",
           "max": 0
         },
         "tickLogDiffs": {
-          "activeFrom": "SP7e",
+          "activeFrom": "SP7c",
           "max": 0
         },
         "volumeDrift": {
-          "activeFrom": "SP7e",
+          "activeFrom": "SP7c",
           "max": 0
         }
       },
       "F2": {
         "diffBytesPerVoxel": {
-          "activeFrom": "SP7e",
-          "max": 5.25
+          "activeFrom": "SP7c",
+          "max": 5.25,
+          "tiers": [
+            "quick",
+            "full"
+          ]
         },
         "remeshHz": {
-          "activeFrom": "SP7e",
-          "max": 10
+          "activeFrom": "SP7c",
+          "max": 10,
+          "tiers": [
+            "quick",
+            "full"
+          ]
         },
         "tickP95Ms": {
-          "activeFrom": "SP7e",
+          "activeFrom": "SP7c",
           "max": 4
         },
         "updatesOverCap": {
-          "activeFrom": "SP7e",
-          "max": 0
+          "activeFrom": "SP7c",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
         }
       },
       "F3": {
         "idleDiffEntries": {
-          "activeFrom": "SP7e",
+          "activeFrom": "SP7c",
           "max": 0
         },
         "idleTicks": {
-          "activeFrom": "SP7e",
+          "activeFrom": "SP7c",
           "max": 0
         },
         "idleUnsettledChanged": {
-          "activeFrom": "SP7e",
+          "activeFrom": "SP7c",
           "max": 0
         },
         "ticksOutsideFront": {
-          "activeFrom": "SP7e",
+          "activeFrom": "SP7c",
           "max": 0
         }
       },

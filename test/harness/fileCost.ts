@@ -28,9 +28,10 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // quick `rest`'s longest file, re-read from the same runs (117.8 and 139.5 s), was 177.3; still `rest`'s longest.
     // SP7c spec §14 (Task 38; rulings R29): `fluidSim` (F1-F3, quick `rest`) measured in a cold local run of quick `rest`
     // (its region cache removed, as CI's `rest` saves none; pinned to 4 CPUs, 3 workers): 127.3 s with F2's quick flood
-    // to rest, beside noise 158.4 s (was 20, estimated at Task 36); `rest`'s two longest files start together.
+    // to rest, beside noise 158.4 s (was 20, estimated at Task 36); `rest`'s two longest files start together. Re-read at
+    // MP3 from CI cold run 48106467555 (rulings R34 m-2, R38): 142.7 s with F2's quick flood at cap 256 (quick `rest` 2:51).
     caves: 243.1, edit: 230.1, persist: 229.8, terrain: 229.7, clipboard: 212.3, region: 201.8, apply: 199.4,
-    waterfalls: 187.5, surface: 181.4, params: 172.2, light: 164, render: 161.7, noise: 128.7, fluidSim: 127.3,
+    waterfalls: 187.5, surface: 181.4, params: 172.2, light: 164, render: 161.7, fluidSim: 142.7, noise: 128.7,
     stream: 89.6, biomes: 55.2, presets: 49.5, water: 26.9, relief: 20.5, g1: 0.2, blocks: 0,
   }),
   ...costs('metrics-fast', 'test/metrics', '.metric.ts', {

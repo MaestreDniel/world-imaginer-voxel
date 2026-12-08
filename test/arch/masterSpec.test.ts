@@ -349,7 +349,9 @@
  * (`M2013_CLAUSES`, `M2014_CLAUSES`, transcribed at f0806aa2). Every `spEntry('SP7d', 'SP8a')` became
  * `spEntry('SP7d', 'SP7e')` or `spEntry('SP7e', 'SP8a')`; the SP7a describe's received-lines union reads four entries;
  * F1-F3's ten parts are parked at 'SP7e' (approval III) and F1's three new parts added parked, so the pins that read
- * their `activeFrom` accept 'SP7c' or 'SP7e'. `SP7C_MODULES` arrives with the first SP7c module (Task 7).
+ * their `activeFrom` accept 'SP7c' or 'SP7e'. `SP7C_MODULES` arrives with the first SP7c module (Task 7). The switch-ons
+ * (Task 41's Step 0: S1, F1's and F3's parts; S2, F2's, on quick and full but `tickP95Ms`) return every F1-F3 part to
+ * 'SP7c' and land item 9's F1, F2, F3 and P1 rows (the rows' parenthesis gaining "SP7c"), so those pins read 'SP7c'.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -376,7 +378,8 @@ import { PACK_LAYOUT } from '../../src/mesh/packing';
 import { RULE_KINDS } from '../../src/gen/surface/rules';
 import {
   AQUIFER_P50_MAX_MS, AQUIFER_P99_MAX_MS, BENCH_ROWS, ISLANDS_P50_MAX_MS, ISLANDS_P99_MAX_MS, LIGHT_P50_MAX_MS, LIGHT_P99_MAX_MS, MESH_P50_MAX_MS, MESH_P99_MAX_MS,
-  REVEAL_FRAME_P95_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, TERRAIN_P50_MAX_MS, TERRAIN_P99_MAX_MS,
+  PERSIST_FLUSH_P99_MAX_MS, REVEAL_FRAME_P95_MAX_MS, SIM_TICK_P95_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, TERRAIN_P50_MAX_MS,
+  TERRAIN_P99_MAX_MS,
 } from '../bench/gates';
 import { revealFigures, type RevealOf } from '../harness/benchFiles';
 import { THRESHOLDS } from '../thresholds';
@@ -4104,14 +4107,17 @@ describe('master spec amendments (SP7a §16)', () => {
       borderRatio: { min: 0.8, max: 1.25, activeFrom: 'SP7a', tiers: ['full'] },
     });
     // F1-F3: SP7b's, their rows recorded as inactive in SP7a with the master's bounds; SP7c's since the SP7b split (the
-    // SP7b spec §15.1, §16 item 6).
-    const SP7C = ' (SP7c: `THRESHOLDS` rows from SP7a, inactive until SP7c starts; amended by SP7a, SP7b) | ';
-    expect(row('F1')).toBe(`| F1 | fluid rules: 1 source converges to a radius-7 diamond / tick log over 2 runs${SP7C}≤ 40 ticks / identical |`);
-    expect(row('F2')).toBe(`| F2 | worst-case flood (ocean wall into a 100k-voxel cave net)${SP7C}updates ≤ cap per tick; diff ≤ 5 B per changed voxel; remesh ≤ 10 Hz per section; tick p95 ≤ 4 ms |`);
-    expect(row('F3')).toBe(`| F3 | D18: region loaded with the sim running 2000 ticks and no edits → ticks executed / DiffStore entries / unsettled voxels changed; one edit adjacent to an unsettled front → ticks scheduled only within that front\'s connected fluid${SP7C}0 / 0 / 0; exact |`);
-    // Parked at 'SP7e' by SP7c's first commit (the SP7c spec §15.1, approval III), each back to 'SP7c' with its metric.
+    // SP7b spec §15.1, §16 item 6). Their text as SP7c amends it (the SP7c spec §16 item 9, switch-ons S1 and S2) is
+    // pinned in the SP7c describe; here, each row's parenthesis and first words.
+    const SP7C = ' (SP7c: `THRESHOLDS` rows from SP7a, inactive until SP7c starts; amended by SP7a, SP7b, SP7c) | ';
+    expect(row('F1').startsWith('| F1 | fluid rules: a lone permanent source converges to a radius-7 diamond')).toBe(true);
+    expect(row('F2').startsWith('| F2 | worst-case flood (the heavier of a finite lake or flooded cave and an ocean wall')).toBe(true);
+    expect(row('F3').startsWith('| F3 | D18: a region with no pending ticks loaded with the sim running 2000 ticks and no edits')).toBe(true);
+    for (const id of ['F1', 'F2', 'F3']) expect(row(id), `${id}'s parenthesis`).toContain(SP7C);
+    // Parked at 'SP7e' by SP7c's first commit (the SP7c spec §15.1, approval III), each back to 'SP7c' with its metric
+    // (switch-ons S1 and S2).
     const max = (id: 'F1' | 'F2' | 'F3'): Record<string, number | undefined> => Object.fromEntries(Object.entries(THRESHOLDS[id] ?? {}).map(([k, t]) => {
-      expect(['SP7c', 'SP7e'], `${id}.${k}`).toContain(t.activeFrom);
+      expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
       return [k, t.max];
     }));
     // F1 gains `volumeDrift`, `returnMismatch` and `restTicks` (the SP7c spec's approval I; its own describe's pin).
@@ -4576,19 +4582,19 @@ describe('master spec amendments (SP7b §16)', () => {
   });
 
   test('§6.4\'s F1-F3, C7 and A2 rows (SP7b spec §16 item 6)', () => {
-    const SP7C = ' (SP7c: `THRESHOLDS` rows from SP7a, inactive until SP7c starts; amended by SP7a, SP7b) | ';
+    // The parenthesis gained "SP7c" with SP7c's switch-ons (the SP7c spec §16 item 9).
+    const SP7C = ' (SP7c: `THRESHOLDS` rows from SP7a, inactive until SP7c starts; amended by SP7a, SP7b, SP7c) | ';
     for (const id of ['F1', 'F2', 'F3']) expect(line(`| ${id} |`), `${id}'s row`).toContain(SP7C);
     expect(text, 'no F row reads SP7b').not.toContain('inactive until SP7b starts');
     expect(line('| C7 |')).toContain('recorded, not gated, in SP7a, SP7d owning its final definition and bound, the SP7a spec\'s rulings R24, the user\'s);');
     expect(line('| A2 |')).toContain('(`A2.contacts`, SP7e\'s reactions)');
     expect(THRESHOLDS.C7?.waterWall?.activeFrom).toBe('SP7d');
-    // SP7c's first commit parks the F1-F3 parts at 'SP7e' (the SP7c spec §15.1, approval III); each returns to 'SP7c' with
-    // its metric.
+    // SP7c's first commit parked the F1-F3 parts at 'SP7e' (the SP7c spec §15.1, approval III); each returned to 'SP7c'
+    // with its metric (switch-ons S1 and S2).
     for (const id of ['F1', 'F2', 'F3'] as const) {
-      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) expect(['SP7c', 'SP7e'], `${id}.${k}`).toContain(t.activeFrom);
+      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
     }
-    // SP7c has started; SP7d and SP7e have not, so `evaluate` skips the parked parts and `coverageErrors` asks nothing of
-    // them.
+    // SP7c has started; SP7d and SP7e have not.
     expect(STARTED_SPS).toContain('SP7c');
     expect(STARTED_SPS).not.toContain('SP7d');
     expect(STARTED_SPS).not.toContain('SP7e');
@@ -5338,13 +5344,59 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(spec).toContain('    - **§2.7** also gains the world record\'s optional `fluidSim` (D38).');
   });
 
-  test('F1-F3 parked at \'SP7e\' (SP7c spec §15.1, approval III)', () => {
+  test('F1-F3 parked at \'SP7e\' by the first commit, switched on at \'SP7c\' by S1 and S2 (SP7c spec §15.1, approval III)', () => {
     expect(STARTED_SPS).toContain('SP7c');
     for (const id of ['F1', 'F2', 'F3'] as const) {
-      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) expect(t.activeFrom, `${id}.${k}`).toBe('SP7e');
+      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
     }
-    // F1 gains approval I's stricter checks, parked until F1's metric lands (S1 and S2 rewrite this test).
+    // F1 gained approval I's stricter checks, parked until F1's metric landed (S1 switched them on with F3's).
     expect(Object.keys(THRESHOLDS.F1 ?? {})).toEqual(['convergeTicks', 'tickLogDiffs', 'volumeDrift', 'returnMismatch', 'restTicks']);
     expect(Object.values(THRESHOLDS.F1 ?? {}).map((t) => t.max)).toEqual([40, 0, 0, 0, 20000]);
+    // S2: F2's flood parts on quick and full (the spec §12.1's tier cell "quick"), its tick p95 on every tier.
+    expect(THRESHOLDS.F2).toEqual({
+      updatesOverCap: { max: 0, activeFrom: 'SP7c', tiers: ['quick', 'full'] },
+      diffBytesPerVoxel: { max: 5.25, activeFrom: 'SP7c', tiers: ['quick', 'full'] },
+      remeshHz: { max: 10, activeFrom: 'SP7c', tiers: ['quick', 'full'] },
+      tickP95Ms: { max: 4, activeFrom: 'SP7c' },
+    });
+  });
+
+  test('§6.4\'s F1 and F3 rows as switched on (SP7c spec §16 item 9; switch-on S1)', () => {
+    const PAREN = ' (SP7c: `THRESHOLDS` rows from SP7a, inactive until SP7c starts; amended by SP7a, SP7b, SP7c) | ';
+    expect(line('| F1 |')).toBe(`| F1 | fluid rules: a lone permanent source converges to a radius-7 diamond, and a spring to its half diamond / tick log over 2 runs / finite volume / a cut and uncut spring fall / every scenario comes to rest${PAREN}≤ 40 ticks / identical / 0 drift / 0 mismatches / finite |`);
+    expect(line('| F3 |')).toBe(`| F3 | D18: a region with no pending ticks loaded with the sim running 2000 ticks and no edits → ticks executed / DiffStore entries / unsettled voxels changed; one edit adjacent to an unsettled front → ticks scheduled only for a spring\'s front, within its connected fluid, the edited voxel\'s neighbours and the neighbours of each voxel its run changes; for a lake spill\'s front, within the fluid connected to it as it ends, a one-voxel shell, the edited voxel\'s neighbours and the neighbours of each voxel its run changes${PAREN}0 / 0 / 0; exact |`);
+    // Item 9's words (the spec's F1 and F3 clauses).
+    expect(spec).toContain('- **F1** (M:1591): "a lone permanent source converges to a radius-7 diamond, and a spring to its half diamond / tick log over 2 runs / finite volume / a cut and uncut spring fall / every scenario comes to rest" with bounds "≤ 40 ticks / identical / 0 drift / 0 mismatches / finite" (approval I);');
+    expect(spec).toContain('- **F3** (M:1593): "a region with no pending ticks";');
+    // Cross-checked against THRESHOLDS: the bounds in the row's order, gated from SP7c.
+    expect(THRESHOLDS.F1).toEqual({
+      convergeTicks: { max: 40, activeFrom: 'SP7c' }, tickLogDiffs: { max: 0, activeFrom: 'SP7c' }, volumeDrift: { max: 0, activeFrom: 'SP7c' },
+      returnMismatch: { max: 0, activeFrom: 'SP7c' }, restTicks: { max: 20000, activeFrom: 'SP7c' },
+    });
+    expect(THRESHOLDS.F3).toEqual({
+      idleTicks: { max: 0, activeFrom: 'SP7c' }, idleDiffEntries: { max: 0, activeFrom: 'SP7c' }, idleUnsettledChanged: { max: 0, activeFrom: 'SP7c' },
+      ticksOutsideFront: { max: 0, activeFrom: 'SP7c' },
+    });
+  });
+
+  test('§6.4\'s F2 row as switched on (SP7c spec §16 item 9; switch-on S2)', () => {
+    const PAREN = ' (SP7c: `THRESHOLDS` rows from SP7a, inactive until SP7c starts; amended by SP7a, SP7b, SP7c) | ';
+    expect(line('| F2 |')).toBe(`| F2 | worst-case flood (the heavier of a finite lake or flooded cave and an ocean wall, each into a 100k-voxel cave net)${PAREN}updates ≤ cap per tick; diff ≤ 5.25 B per changed voxel (the whole encoded records, read once settled); remesh ≤ 10 Hz per section; tick p95 ≤ 4 ms over busy ticks, on the reference machine\'s bench row |`);
+    // Item 9's words (the spec's F2 clause).
+    expect(spec).toContain('- **F2** (M:1592): "worst-case flood (the heavier of a finite lake or flooded cave and an ocean wall, each into a 100k-voxel cave net)" (Point 3 (a)); "diff ≤ 5.25 B per changed voxel (the whole encoded records, read once settled)" (D35, rulings R32); "tick p95 ≤ 4 ms over busy ticks, on the reference machine\'s bench row" (D30);');
+    // Cross-checked against THRESHOLDS (the row's four bounds) and the bench's gate.
+    expect(Object.fromEntries(Object.entries(THRESHOLDS.F2 ?? {}).map(([k, t]) => [k, t.max]))).toEqual({ updatesOverCap: 0, diffBytesPerVoxel: 5.25, remeshHz: 10, tickP95Ms: 4 });
+    expect(THRESHOLDS.F2?.tickP95Ms?.max).toBe(SIM_TICK_P95_MAX_MS);
+  });
+
+  test('§6.4\'s P1 row names sim.tick and persist.flush.flood (SP7c spec §16 item 9)', () => {
+    const p1 = line('| P1 |');
+    expect(p1).toBe('| P1 | stage bench vs baselines. SP7c: the `sim.tick` row (the worst flood\'s busy ticks at the shipping cap, gated ≤ 4 ms through its p99) and the `persist.flush.flood` row (`persist.flush` at the flood\'s peak of pending ticks, gated ≤ 2 ms p99) (amended by SP7c) | ≤ +30% regression; targets per section 7 |');
+    expect(spec).toContain('- **P1** (M:1605): the `sim.tick` and `persist.flush.flood` rows;');
+    // Cross-checked against the bench: both rows exist, after `paste.maxLit`, and the row's bounds are the gates'.
+    for (const row of ['sim.tick', 'persist.flush.flood'] as const) expect(BENCH_ROWS, row).toContain(row);
+    expect(BENCH_ROWS.indexOf('sim.tick')).toBeGreaterThan(BENCH_ROWS.indexOf('paste.maxLit'));
+    expect(p1).toContain(`gated ≤ ${SIM_TICK_P95_MAX_MS} ms through its p99`);
+    expect(p1).toContain(`gated ≤ ${PERSIST_FLUSH_P99_MAX_MS} ms p99`);
   });
 });
