@@ -1190,6 +1190,36 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     t.handler.stop();
   });
 
+  test('a held tick is a busy tick in ticked\'s tick p95 (SP7c §2.3: the search\'s time counts; Task 42), its 0 updates not shown', () => {
+    const t = fresh(createMemoryKV(), SIM_SEARCH_VISITS);
+    // Each held tick takes 3 ms of the fake clock (a stall inside the tick); a tick that runs takes none.
+    const tick = t.sim.tick.bind(t.sim);
+    let heldTicks = 0;
+    vi.spyOn(t.sim, 'tick').mockImplementation((ok) => {
+      const r = tick(ok);
+      if (r.held) {
+        heldTicks++;
+        t.clock.advance(3);
+      }
+      return r;
+    });
+    const p = spot(8, 8);
+    t.send(resume);
+    place(t, p);
+    t.got.length = 0;
+    let wall = 0;
+    while (valueAt(store, ...p) !== val(AIR)) {
+      expect(++wall, 'the hold ends').toBeLessThan(100);
+      t.clock.advance(50);
+    }
+    expect(heldTicks, 'the first touch held').toBeGreaterThan(0);
+    const m = t.ticked().at(-1)!;
+    // The busy ticks of the last 2 s: the held ones (3 ms each) and the recede (0 ms, 7 updates), so the p95 is 3 ms.
+    expect(m.tickP95Ms).toBe(3);
+    expect(m.updates, 'the last tick that ran, not a held tick\'s 0').toBe(7);
+    t.handler.stop();
+  });
+
   test('after simResume, a placed water source recedes at its tick and ticked carries it', () => {
     const t = fresh();
     const p = spot(8, 8);

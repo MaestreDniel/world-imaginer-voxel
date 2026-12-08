@@ -962,8 +962,8 @@ export interface ViewedMsg { readonly type: 'viewed'; readonly seq: number }
  * The ticks' changes (SP7c spec §5.1, D23): unsolicited, no id, posted at most every `SIM_POST_MS` when something
  * changed and before any reply. `dirty` the colKeys to remesh; `entryAdded`/`entryRemoved` the colKeys whose entries
  * appeared or went since the last post, as `edited` carries them; `ticks` the ticks run since the last post, `tickP95Ms`
- * the busy ticks' p95 over the last 2 s, `updates` the last busy tick's, `deferred` the last tick's, `parked` the parked
- * entries now and `tps` the effective ticks per second.
+ * the busy ticks' p95 over the last 2 s (held ticks included, §2.3), `updates` the last tick with updates', `deferred`
+ * the last tick's, `parked` the parked entries now and `tps` the effective ticks per second.
  */
 export interface TickedMsg {
   readonly type: 'ticked'; readonly dirty: Float64Array; readonly entryAdded: Float64Array; readonly entryRemoved: Float64Array;

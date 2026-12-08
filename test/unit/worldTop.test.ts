@@ -38,6 +38,7 @@ const DATA: HudData = {
   renderer: null,
   edit: null,
   xray: { band: XRAY_ALL, mode: 1 },
+  sim: null,
 };
 
 const SRC = (): string => readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');

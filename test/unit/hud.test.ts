@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { OPENING_T } from '../../src/daynight/dayNight';
-import { formatClock, mountWorldHud, timeSpeedLabel, type HudData } from '../../src/ui/hud';
+import { formatClock, mountWorldHud, SIM_HUD_FIGURES, simLine, timeSpeedLabel, type HudData, type SimHudFigures } from '../../src/ui/hud';
 import { bandSet, XRAY_ALL } from '../../src/ui/world/xrayStrip';
 import { installDom } from './fixtures/domShim';
 
@@ -36,6 +36,7 @@ const DATA: HudData = {
   renderer: 'ANGLE (Intel, Mesa Intel(R) Xe Graphics (TGL GT2), OpenGL 4.6)',
   edit: null,
   xray: null,
+  sim: null,
 };
 
 describe('formatClock and timeSpeedLabel (SP4a spec §6.5, §6.9)', () => {
@@ -230,5 +231,61 @@ describe('mountWorldHud (SP4a spec §6.9, D30)', () => {
     expect(dom.body.children).toEqual([]);
     vi.advanceTimersByTime(1000);
     expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the sim line (SP7c spec §12.4, D13)', () => {
+  const S: SimHudFigures = { tps: 20, tickP95Ms: 1.2, updates: 340, deferred: 0 };
+
+  test('the figures: `sim 20.0 TPS · tick p95 1.2 ms · 340 upd`, then ` · +57 deferred` when the cap holds work back', () => {
+    expect(simLine(S, true)).toBe('sim 20.0 TPS · tick p95 1.2 ms · 340 upd');
+    expect(simLine({ ...S, deferred: 57 }, true)).toBe('sim 20.0 TPS · tick p95 1.2 ms · 340 upd · +57 deferred');
+    expect(simLine({ tps: 12.5, tickP95Ms: 3.04, updates: 256, deferred: 2711 }, true)).toBe('sim 12.5 TPS · tick p95 3.0 ms · 256 upd · +2711 deferred');
+  });
+
+  test('cut-line item 1 taken (figures false): only `sim · +57 deferred`, and no line with nothing deferred (3a)', () => {
+    expect(simLine({ ...S, deferred: 57 }, false)).toBe('sim · +57 deferred');
+    expect(simLine(S, false)).toBeNull();
+  });
+
+  describe('mounted', () => {
+    let dom: ReturnType<typeof installDom>;
+    beforeEach(() => {
+      dom = installDom();
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+    const rows = (): string[] => dom.body.children[0]!.children.map((r) => r.textContent);
+    // Deferred work, so the line shows whichever way `SIM_HUD_FIGURES` is set.
+    const SET: SimHudFigures = { ...S, deferred: 57 };
+    const LINE = simLine(SET, SIM_HUD_FIGURES)!;
+
+    test('sim null: no line; set: right after `edit p95 …`; back to null: gone', () => {
+      let sim: HudData['sim'] = null;
+      mountWorldHud(dom.body as unknown as HTMLElement, () => ({ ...DATA, edit: { p95: 31.4, count: 12 }, sim }));
+      expect(rows().some((r) => r.startsWith('sim'))).toBe(false);
+      const before = rows().length;
+      sim = SET;
+      vi.advanceTimersByTime(250);
+      expect(rows()).toHaveLength(before + 1);
+      expect(rows()[rows().indexOf(LINE) - 1]).toBe('edit p95 31 ms (12)');
+      sim = null;
+      vi.advanceTimersByTime(250);
+      expect(rows().some((r) => r.startsWith('sim'))).toBe(false);
+      expect(rows()).toHaveLength(before);
+    });
+
+    test('without an edit, right after the speed line', () => {
+      mountWorldHud(dom.body as unknown as HTMLElement, () => ({ ...DATA, sim: SET }));
+      expect(rows()[rows().indexOf(LINE) - 1]).toMatch(/^speed /);
+    });
+
+    test('figures on (SP7c §18: cut-line item 1 not taken): the full line', () => {
+      expect(SIM_HUD_FIGURES).toBe(true);
+      expect(LINE).toBe('sim 20.0 TPS · tick p95 1.2 ms · 340 upd · +57 deferred');
+    });
   });
 });

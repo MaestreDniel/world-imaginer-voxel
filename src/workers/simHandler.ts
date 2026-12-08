@@ -98,8 +98,9 @@
  *   colKeys, and each touched column's `diffs.has` as it was before its first change since the last post, from which
  *   the entry changes are read at post time (a column whose entries came and went in between is in neither set). The
  *   post goes at once when at least `SIM_POST_MS` passed since the last one, else one timer posts it when they have.
- *   Its figures: the ticks run since the last post, the busy ticks' (`updates` > 0) p95 over the last 2,000 ms of the
- *   clock, the last busy tick's updates, the last tick's deferrals, the parked entries now and the loop's effective TPS.
+ *   Its figures: the ticks run since the last post, the busy ticks' p95 over the last 2,000 ms of the clock (a busy
+ *   tick: `updates` > 0, or held, whose search's time counts in the p95, §2.3; Task 42), the last tick with updates'
+ *   updates (a held tick's 0 not shown), the last tick's deferrals, the parked entries now and the loop's effective TPS.
  * - **Order** (D23): every message first posts any pending `ticked`, then runs, and every reply is preceded by one too,
  *   so the page applies entry changes in the order the sim made them. A `ticked` goes out on the latest message's
  *   `post` (the worker's port, in the in-process sim its one `post`).
@@ -444,10 +445,10 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   let lastPostAt = Number.NEGATIVE_INFINITY;
   let postTimer: unknown = null;
   let postArmed = false;
-  /** The last busy tick's updates and the last tick's deferrals. */
+  /** The last tick with updates' updates and the last tick's deferrals. */
   let lastUpdates = 0;
   let lastDeferred = 0;
-  /** The busy ticks' clock times and durations, a ring of `BUSY_RING` (`busyN` written so far). */
+  /** The busy ticks' (updates > 0, or held) clock times and durations, a ring of `BUSY_RING` (`busyN` written so far). */
   const busyAt = new Float64Array(BUSY_RING);
   const busyMs = new Float64Array(BUSY_RING);
   let busyN = 0;
@@ -515,8 +516,9 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   const onTick = (r: TickReport, ms: number): void => {
     postTicks++;
     lastDeferred = r.deferred;
-    if (r.updates > 0) {
-      lastUpdates = r.updates;
+    if (r.updates > 0) lastUpdates = r.updates;
+    // A held tick popped nothing, but its search's time counts in the tick p95 (§2.3).
+    if (r.updates > 0 || r.held) {
       const k = busyN++ % BUSY_RING;
       busyAt[k] = clock.now();
       busyMs[k] = ms;

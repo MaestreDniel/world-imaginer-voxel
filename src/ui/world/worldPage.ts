@@ -5794,6 +5794,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           edit: editLatency.count > 0 ? { p95: editLatency.visibleP95(), count: editLatency.count } : null,
           // The X-ray's line while it is on (SP6a spec §7.2).
           xray: pageXray.hud(),
+          // The sim line once the sim has ticked (SP7c spec §12.4, D13): the holder `ticked` writes in place.
+          sim: simFigures.latest,
         };
       })
       : null;

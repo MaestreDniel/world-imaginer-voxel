@@ -23,6 +23,33 @@ export function mountHud(host: HTMLElement, stats: FrameStats): () => void {
   return () => clearInterval(id);
 }
 
+/**
+ * The sim line's figures, `ticked`'s newest (SP7c spec §5.1, §12.4; D13): the effective TPS, the busy ticks' p95 over
+ * the last 2 s, the last tick with updates' updates and the last tick's deferrals (the per-tick cap's overflow, D39).
+ */
+export interface SimHudFigures {
+  readonly tps: number;
+  readonly tickP95Ms: number;
+  readonly updates: number;
+  readonly deferred: number;
+}
+
+/**
+ * Whether the sim line shows its figures (TPS, tick p95, updates): SP7c's cut-line item 1 not taken (§18). Cut, the
+ * line shows only "+n deferred", which the user's 3a keeps.
+ */
+export const SIM_HUD_FIGURES: boolean = true;
+
+/**
+ * The sim line (SP7c spec §12.4, D13): "sim 20.0 TPS · tick p95 1.2 ms · 340 upd", then " · +n deferred" when the cap
+ * held n updates back; without the figures "sim · +n deferred", and null (no line) with nothing deferred.
+ */
+export function simLine(s: SimHudFigures, figures: boolean): string | null {
+  const deferred = s.deferred > 0 ? ` · +${s.deferred} deferred` : '';
+  if (figures) return `sim ${s.tps.toFixed(1)} TPS · tick p95 ${s.tickP95Ms.toFixed(1)} ms · ${s.updates} upd${deferred}`;
+  return deferred === '' ? null : `sim${deferred}`;
+}
+
 /** One stage's columns in the current sets (the coordinator's `StageCounts`, SP4b spec §7.3). */
 export interface HudStage {
   readonly done: number;
@@ -92,6 +119,11 @@ export interface HudData {
    * regenerates.
    */
   readonly xray: { readonly band: XrayBand; readonly mode: 0 | 1 } | null;
+  /**
+   * The sim's newest `ticked` figures (SP7c spec §12.4, D13), the page's holder written in place by `onTicked`; null
+   * before the first `ticked`, and no line.
+   */
+  readonly sim: SimHudFigures | null;
 }
 
 /** The clock as HH:MM from t (t 0 is 06:00, the opening t is 08:00). */
@@ -142,6 +174,9 @@ function hudLines(d: HudData, hints: string): string[] {
   );
   // Once there is an edit (SP5a spec §4.6): G2's live reading.
   if (d.edit !== null) lines.push(`edit p95 ${d.edit.p95.toFixed(0)} ms (${d.edit.count})`);
+  // Once the sim has ticked (SP7c spec §12.4, D13): beside the edit line.
+  const sim = d.sim === null ? null : simLine(d.sim, SIM_HUD_FIGURES);
+  if (sim !== null) lines.push(sim);
   lines.push(
     `RD ${d.rdTarget} (fog ${d.rdFog.toFixed(1)}) · workers ${d.liveWorkers}/${d.workers} · ${d.sectionRenderer}`,
     `regions ${d.regions} · GPU ${d.gpuMB.toFixed(1)} MB`,
@@ -156,9 +191,11 @@ function hudLines(d: HudData, hints: string): string[] {
  * line each, refreshed every 250 ms from `read`; SP4c adds "stale n / needed" while the world regenerates (§4.5); SP5a
  * starts the position line with the mode and adds "edit p95 n ms (k)" once there is an edit (SP5a spec §4.6); SP6a
  * adds the X-ray's line "X-ray · y a … b · by cave type" after it while the X-ray is on (SP6a spec §7.2), "· by cave
- * biome" in SP6b's biome mode (SP6b spec §7.3). It mounts as the first item of the world's top container (SP6b spec
- * §9.5, D8), before the X-ray's strip, which the page makes first (its X-ray feeds the HUD's line). The page
- * toggles it on F3 (`toggle`); while hidden it does not read. SP10 grows F3 into the full overlay.
+ * biome" in SP6b's biome mode (SP6b spec §7.3); SP7c adds the sim line "sim 20.0 TPS · tick p95 1.2 ms · 340 upd",
+ * with " · +n deferred" while the per-tick cap holds work back, right after the edit line once the sim has ticked
+ * (SP7c spec §12.4, D13). It mounts as the first item of the world's top container (SP6b spec §9.5, D8), before the
+ * X-ray's strip, which the page makes first (its X-ray feeds the HUD's line). The page toggles it on F3 (`toggle`);
+ * while hidden it does not read. SP10 grows F3 into the full overlay.
  */
 export function mountWorldHud(container: HTMLElement, read: () => HudData): { toggle(): void; dispose(): void } {
   const box = document.createElement('div');
