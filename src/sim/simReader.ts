@@ -38,10 +38,25 @@ export interface SimAccess {
   generated(x: number, y: number, z: number): number;
   /** The voxel's DiffStore entry, `NO_ENTRY` (`sim/diffStore.ts`) when none. */
   entry(x: number, y: number, z: number): number;
+  /**
+   * Optional (rulings R35: the drain map's grids read a column's layer at once): column (cx, cz)'s 256 voxels at layer
+   * y, `generated`'s answers, into `out[at + lz·16 + lx]`.
+   */
+  generatedLayer?(cx: number, cz: number, y: number, out: Int32Array, at: number): void;
+  /** Optional (rulings R35): whether column (cx, cz) holds its proto, as `protoFluid(16cx, −64, 16cz) ≥ 0` answers. */
+  hasProto?(cx: number, cz: number): boolean;
+  /** Optional (rulings R35): column (cx, cz)'s 256 voxels at layer y, `protoFluid`'s answers, into `out[at + lz·16 + lx]`. */
+  protoFluidLayer?(cx: number, cz: number, y: number, out: Int32Array, at: number): void;
 }
 
-/** The world's values at the tick's start (§4.3); −1 as `SimAccess.value`. */
-export interface StartView { valueAt(x: number, y: number, z: number): number }
+/**
+ * The world's values at the tick's start (§4.3); −1 as `SimAccess.value`. `layerAt`, when given, reads column (cx,
+ * cz)'s 256 voxels at layer y at once, `valueAt`'s answers, into `out[at + lz·16 + lx]`.
+ */
+export interface StartView {
+  valueAt(x: number, y: number, z: number): number;
+  layerAt?(cx: number, cz: number, y: number, out: Int32Array, at: number): void;
+}
 
 /** The runtime reader: a `FluidRuleReader` over `SimAccess`, bound per tick to the start view or to the current world. */
 export interface SimReader extends FluidRuleReader {

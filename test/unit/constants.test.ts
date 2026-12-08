@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   CARVER_CACHE_PATHS, CARVER_WINDOW_R, CAVE_BIOME, CAVE_BIOME_COLORS, CAVE_BIOME_NAMES, CAVE_FILM_KIND, CAVE_KIND, caveBiomeOf, caveKindOf,
-  GENERATOR_VERSION, SIM_CATCHUP_TICKS, SIM_MAX_UPDATES, SIM_POST_MS, SIM_REMESH_MS, SIM_TPS,
+  GENERATOR_VERSION, SIM_CATCHUP_TICKS, SIM_MAX_UPDATES, SIM_POST_MS, SIM_REMESH_MS, SIM_SEARCH_VISITS, SIM_TPS,
 } from '../../src/core/constants';
 import { CARVER_MAXIMA, carverReachOf, carverWindowROf } from '../harness/carverParams';
 
@@ -64,4 +64,10 @@ test('the sim\'s constants (SP7c §4.2, §4.4, §5.1, §5.3)', () => {
   expect(SIM_REMESH_MS).toBe(100);
   expect(SIM_CATCHUP_TICKS).toBe(2);
   expect(1000 / SIM_TPS).toBe(50);
+});
+
+test('SIM_SEARCH_VISITS is 50,000: the held tick\'s classifier visits per tick (SP7c §2.3, Task 40a)', () => {
+  // The resumable search's and derivation's budget per tick, a count (so determinism holds): about 1-2.5 ms at §2.3's
+  // 20-50 ns a visit (plan).
+  expect(SIM_SEARCH_VISITS).toBe(50_000);
 });

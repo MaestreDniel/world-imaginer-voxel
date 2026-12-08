@@ -32,7 +32,7 @@ import { ctxFor } from '../harness/gen';
 import {
   ISLAND_PIN, ISLAND_DRAW, CAVE_PINS, CAVERNS_VIA, U2_LEAVES, BIOME_LEAVES, FLOOR_LEAVES, CARVER_LEAVES, SCALE_LEAVES,
   BAND_LEAVES, ONE_STEP, CARVER_PINS, RAVINE_VIA, CAP_TOP, WATER_DEPTH, LAKE_ROOF_PIN, leaf, CTX, moved, CLASSES, SP3B_COLUMNS,
-  SURFACE_PINS, SURFACE_LEAVES, RULE4_NOISES, columns, surfaceShows,
+  SURFACE_PINS, SURFACE_LEAVES, RULE4_NOISES, columns, pinnedCaves, surfaceShows,
 } from './fixtures/liveness';
 
 describe('perturbations', () => {
@@ -524,6 +524,8 @@ describe('the cave class columns (SP6a spec §4)', () => {
       const s = buildColumnSample(CTX, c.cx, c.cz, newColumnSample());
       expect(Array.from(s.f.surfaceWaterLevel).every((w) => w === -Infinity)).toBe(true);
     }
+    // The other liveness files read these pins (`pinnedCaves()`) instead of searching again (SP7c Task 35e, rulings R30).
+    expect(pinnedCaves()).toEqual(caves());
     // No draw up to the tunnels' column holds the tunnels' families and accepts every leaf of both slots (none of the
     // first 4096 draws holds every family and accepts every leaf, a 7 s scan left out here), hence the two slots.
     expect(caveColumn(CTX, 'tunnels', [...caveSlotLeaves('caverns'), ...caveSlotLeaves('tunnels')], CAVE_PINS.tunnels[1] + 1)).toBeNull();

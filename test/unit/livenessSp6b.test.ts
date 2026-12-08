@@ -7,14 +7,14 @@ import { DEFAULTS } from '../../src/core/params/defaults';
 import { getPath } from '../../src/core/params/kit';
 import { SCHEMA } from '../../src/core/params/schema';
 import {
-  CAVE_SLOTS, caveColumn, caveRuleWitness, caveSlotLeaves, intendedClass, leafLiveness, perturbations, SURFACE_CLASSES, surfaceSlotLeaves, u2Leaves,
+  caveRuleWitness, caveSlotLeaves, intendedClass, leafLiveness, perturbations, SURFACE_CLASSES, surfaceSlotLeaves, u2Leaves,
 } from '../../src/metrics/liveness';
 import { fillColumnT } from '../../src/metrics/region';
 import { createStore } from '../../src/world/store/store';
 import { checkRegistry, prefixCovers, STAGES } from '../../src/core/stage/registry';
 import type { GenContext } from '../../src/gen/context';
 import {
-  CAVERNS_VIA, U2_LEAVES, BIOME_LEAVES, FLOOR_LEAVES, FLOOR_VIA, leaf, CTX, moved, RULE4_NOISES, columns,
+  CAVERNS_VIA, U2_LEAVES, BIOME_LEAVES, FLOOR_LEAVES, FLOOR_VIA, leaf, CTX, moved, RULE4_NOISES, columns, pinnedCaves,
 } from './fixtures/liveness';
 
 describe('the rock floor\'s leaves (SP6b Task 19; spec §5.2, §12.7, Spec correction 5)', () => {
@@ -34,7 +34,7 @@ describe('the rock floor\'s leaves (SP6b Task 19; spec §5.2, §12.7, Spec corre
    * rules' runs and the water above it).
    */
   test('each is live on the tunnels\' cave column, where a step changes its T column from the bottom, within the floor\'s reach', () => {
-    const all = [...columns(), ...CAVE_SLOTS.map((slot) => caveColumn(CTX, slot)!)];
+    const all = [...columns(), ...pinnedCaves()];
     const blocksOf = (ctx: GenContext, cx: number, cz: number): Uint16Array => {
       const store = createStore({ shared: false, maxBlockBytes: 1 << 20, maxByteBytes: 1 << 20 });
       expect(fillColumnT(store, ctx, cx, cz, () => false)).toBe(true);
@@ -92,7 +92,7 @@ describe('rule 4\'s noises (SP6b Task 22; spec §3.4, §12.7, Spec correction 5)
   });
 
   test('each is live on the caverns\' cave column; its bounded biome witness finds a column holding a biome it is read in', () => {
-    const all = [...columns(), ...CAVE_SLOTS.map((slot) => caveColumn(CTX, slot)!)];
+    const all = [...columns(), ...pinnedCaves()];
     for (const p of RULE4_NOISES) {
       expect(leafLiveness(CTX, p, all)).toEqual({ path: p, live: true, via: CAVERNS_VIA, cls: 'cave' });
       const w = caveRuleWitness(CTX, p, all);

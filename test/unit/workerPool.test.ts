@@ -11,7 +11,7 @@ import { CROSS_SECTION_POINTS, crossSectionInto, crossSectionLength } from '../.
 import { SPLINE_STATS_POINTS, splineStatPoints, splineStatsInto, splineStatsLength, splineStatsNode } from '../../src/metrics/splineStats';
 import type { KnotPath } from '../../src/core/spline/types';
 import { cellOf, SLICE_SAMPLES, type ToWorker } from '../../src/workers/protocol';
-import { createSliceJob } from '../../src/workers/sliceJob';
+import { createSliceJob, type SliceData } from '../../src/workers/sliceJob';
 import { createTaskHandler } from '../../src/workers/taskHandler';
 import { fillColumnD, fillColumnT } from '../../src/metrics/region';
 import { createEpochCells } from '../../src/world/store/epochs';
@@ -820,7 +820,14 @@ describe('worker pool: slice jobs (SP3a spec §5.1, split across workers: SP3b s
   const slicesOf = (log: readonly ToWorker[]) => log.flatMap((m) => (m.type === 'slice' ? [[m.jobId, m.epoch, m.ax, m.az, m.bx, m.bz, m.from, m.to]] : []));
   const rangesOf = (log: readonly ToWorker[]) => log.flatMap((m) => (m.type === 'slice' ? [[m.from, m.to]] : []));
   const same = (a: ArrayBufferView, b: ArrayBufferView) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength));
-  const single = (s: typeof COAST) => createSliceJob().run(ctxFor('42'), 0, s, () => false)!;
+  const singles = new Map<string, SliceData>();
+  /** The single-worker slice of a line, computed once per file: every pool size compares against the same bytes. */
+  const single = (s: typeof COAST): SliceData => {
+    const key = JSON.stringify(s);
+    let r = singles.get(key);
+    if (r === undefined) { r = createSliceJob().run(ctxFor('42'), 0, s, () => false)!; singles.set(key, r); }
+    return r;
+  };
 
   test('a slice is split into pool.size contiguous ranges of the 512 samples, as stats splits, at the stats priority (500: after preview tiles, before fine tiles)', async () => {
     const log: ToWorker[] = [];

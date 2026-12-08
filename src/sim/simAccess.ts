@@ -12,6 +12,10 @@
  *   and is never committed) takes a read section of its own, so no section stays open past a tick. Outside y −64 … 319
  *   `value`, `protoFluid` and `generated` read −1 and `entry` `NO_ENTRY` (no voxel lies there; the stepper's fall reads
  *   y − 1 and y − 2 without a band check, rulings R16).
+ * - **Layer reads** (rulings R35): `startLayer`, `generatedLayer` and `protoFluidLayer` read a column's 256 voxels at a
+ *   layer at once, through the same held sections (`protoFluidLayer` outside an evaluation as `protoFluid`); `startLayer`
+ *   reads the final sets without the staged writes, which no other reader writes in a tick, so it answers the tick's
+ *   start (§4.3). `hasProto` finds the proto as `protoFluid` does (`protoFluid(16cx, −64, 16cz) ≥ 0`).
  * - **Held sections** (SP7c §4.3; rulings R26, the held section views of R15): inside the evaluation's read section a
  *   column's final view (once `publishedAt` holds), proto view and generated view (once `hasProto` holds) are taken at
  *   its first such read, and each of their sections at its first read (`sectionBlocks`/`sectionFluid`: the slot or the
@@ -20,8 +24,9 @@
  *   section, which the commit and `beginTick` leave), so the held sections are the store's current values: one tick's
  *   evaluation reads one world. A column found not Published, or without its proto, is held as nothing and asked
  *   again at its next read.
- * - **`write`** stages the value in a `Map` keyed `colKey · 98,304 + index` (the engine's dedup key, §4.1), read only
- *   by `get`: the store is not written before the commit.
+ * - **`write`** stages the value (rulings R35) in its (column, section)'s array of the section's voxels (−1 none), which
+ *   `value` reads through the held column, and its key `colKey · 98,304 + index` (the engine's dedup key, §4.1) at its
+ *   first write: the store is not written before the commit, which sorts the keys and empties the arrays for reuse.
  * - **`reserve`** (§4.2 "Store limits"): both pools' headroom (`headroom`) reaches `applyEdits`' batch headroom,
  *   `HEADROOM_BLOCK_SLOTS` and `HEADROOM_BYTE_SLOTS`; the loop calls it before each tick (`tick(reserve())`).
  * - **`commit`** (§4.2 step 4, §5.6, D22): the evaluation's read section left, so the writer runs at read depth 0, as
@@ -51,7 +56,7 @@ import type { ColumnView } from '../world/store/api';
 import { StoreFull, type VoxelStore } from '../world/store/store';
 import { NO_ENTRY, type DiffStore } from './diffStore';
 import { createSectionWriter, entryFor, generatedAt, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, type EditScratch } from './edits';
-import { SectionMarks, SlotTable, type ClassOf, type StepWorld } from './fluidSim';
+import type { ClassOf, StepWorld } from './fluidSim';
 import { CLASS_FINITE } from './permanence';
 
 /** The column-local voxel indices, 384 · 256: a staged key is `colKey · INDEX_SPAN + index` (§4.1). */
@@ -86,6 +91,8 @@ class HeldColumn {
   readonly pf: Array<Uint8Array | number | undefined> = new Array<Uint8Array | number | undefined>(SECTIONS);
   readonly gb: Array<Uint16Array | number | undefined> = new Array<Uint16Array | number | undefined>(SECTIONS);
   readonly gf: Array<Uint8Array | number | undefined> = new Array<Uint8Array | number | undefined>(SECTIONS);
+  /** The tick's staged writes per section (`stagedSecs`' array, null none yet), looked up at the section's first read. */
+  readonly st: Array<Int32Array | null | undefined> = new Array<Int32Array | null | undefined>(SECTIONS);
 }
 
 /** The store-backed `StepWorld` (the module comment). */
@@ -103,6 +110,21 @@ export interface StoreSimAccess extends StepWorld {
 /** The key of world voxel (x, y, z): `colKey · 98,304 + (y + 64) · 256 + lz · 16 + lx`. */
 const keyOf = (x: number, y: number, z: number): number => colKey(x >> 4, z >> 4) * INDEX_SPAN + (((y + 64) << 8) | ((z & 15) << 4) | (x & 15));
 
+/**
+ * A section's 256 values (`block << 8 | fluid`) of the layer starting at section index `base`, from its blocks `b` and
+ * fluid `f` (each a slot or a uniform value), into `out[at …]`.
+ */
+function layerOf(b: Uint16Array | number, f: Uint8Array | number, base: number, out: Int32Array, at: number): void {
+  if (typeof b === 'number') {
+    if (typeof f === 'number') out.fill((b << 8) | f, at, at + 256);
+    else for (let i = 0; i < 256; i++) out[at + i] = (b << 8) | f[base + i]!;
+  } else if (typeof f === 'number') {
+    for (let i = 0; i < 256; i++) out[at + i] = (b[base + i]! << 8) | f;
+  } else {
+    for (let i = 0; i < 256; i++) out[at + i] = (b[base + i]! << 8) | f[base + i]!;
+  }
+}
+
 /** `set`'s members, ascending, in a fresh array. */
 const sorted = (set: Set<number>): Float64Array => Float64Array.from(set).sort();
 
@@ -113,17 +135,20 @@ const sorted = (set: Set<number>): Float64Array => Float64Array.from(set).sort()
  */
 export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: EditScratch, classOf: ClassOf, now: () => number): StoreSimAccess {
   /**
-   * The tick's writes: key → value, read only through `get` (the commit walks its sorted keys); a table of them for
-   * `value`'s reads, and the sections holding one (a filter in front of it).
+   * The tick's writes (rulings R35): per (column, section), keyed `colKey · 24 + sy` and read only by key, an array of
+   * the section's 4,096 voxels holding each staged value (−1 none), which a held column's `st` points to; the voxels'
+   * keys in first-write order (`stagedN` of them; the commit sorts them); the arrays freed by the commit, for reuse.
    */
-  const staged = new Map<number, number>();
-  const stagedTable = new SlotTable();
-  const stagedMarks = new SectionMarks();
+  const stagedSecs = new Map<number, Int32Array>();
+  let stagedKeys = new Float64Array(256);
+  let stagedN = 0;
+  const secPool: Int32Array[] = [];
   /** Inside the evaluation's read section. */
   let reading = false;
-  /** The columns held inside the evaluation's read section (colKey), and the last one read. */
+  /** The columns held inside the evaluation's read section (colKey), and the last one read (its column, null none). */
   const held = new Map<number, HeldColumn>();
-  let lastKey = Number.NaN;
+  let lastCx = 0;
+  let lastCz = 0;
   let last: HeldColumn | null = null;
   /** The folded reports since the last `takeCommitted`. */
   const foldDirty = new Set<number>();
@@ -144,22 +169,28 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
     if (!reading) return;
     reading = false;
     held.clear();
-    lastKey = Number.NaN;
     last = null;
     store.exitRead();
   };
   /** Column (cx, cz)'s held entry inside the read section (created empty at its first read). */
   const heldOf = (cx: number, cz: number): HeldColumn => {
+    if (last !== null && cx === lastCx && cz === lastCz) return last;
     const key = colKey(cx, cz);
-    if (key === lastKey) return last!;
     let h = held.get(key);
     if (h === undefined) {
       h = new HeldColumn();
       held.set(key, h);
     }
-    lastKey = key;
+    lastCx = cx;
+    lastCz = cz;
     last = h;
     return h;
+  };
+  /** Held column h = (cx, cz)'s staged writes in section sy (its `st`, looked up at its first read); null none. */
+  const stagedIn = (h: HeldColumn, cx: number, cz: number, sy: number): Int32Array | null => {
+    let st = h.st[sy];
+    if (st === undefined) st = h.st[sy] = stagedSecs.get(colKey(cx, cz) * SECTIONS + sy) ?? null;
+    return st;
   };
   /** Column (cx, cz)'s proto view held inside the read section (`hasProto` first); null without a proto. */
   const protoOf = (h: HeldColumn, cx: number, cz: number): ColumnView | null => {
@@ -171,19 +202,19 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
     published: (cx, cz) => store.publishedAt(cx << 4, cz << 4),
     value(x, y, z) {
       if (!yInWorld(y)) return -1;
-      if (staged.size > 0 && stagedMarks.may(x, y, z)) {
-        const v = stagedTable.get(keyOf(x, y, z));
-        if (v >= 0) return v;
-      }
       enter();
       const h = heldOf(x >> 4, z >> 4);
+      const sy = (y + 64) >> 4;
+      const i = (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15);
+      if (stagedN > 0) {
+        const st = stagedIn(h, x >> 4, z >> 4, sy);
+        if (st !== null && st[i]! >= 0) return st[i]!;
+      }
       if (h.final === null) {
         if (!store.publishedAt(x, z)) return -1;
         h.final = store.final(x >> 4, z >> 4);
         if (h.final === null) return -1;
       }
-      const sy = (y + 64) >> 4;
-      const i = (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15);
       let b = h.fb[sy];
       let f = h.ff[sy];
       if (b === undefined || f === undefined) {
@@ -212,6 +243,40 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
         store.exitRead();
       }
     },
+    hasProto(cx, cz) {
+      // As `protoFluid` finds the proto: the held view inside the evaluation's read section, else the store's table.
+      return reading ? protoOf(heldOf(cx, cz), cx, cz) !== null : store.hasProto(cx, cz);
+    },
+    protoFluidLayer(cx, cz, y, out, at) {
+      if (!yInWorld(y)) {
+        out.fill(-1, at, at + 256);
+        return;
+      }
+      const base = ((y + 64) & 15) << 8;
+      if (reading) {
+        const h = heldOf(cx, cz);
+        const p = protoOf(h, cx, cz);
+        if (p === null) {
+          out.fill(-1, at, at + 256);
+          return;
+        }
+        const sy = (y + 64) >> 4;
+        let f = h.pf[sy];
+        if (f === undefined) f = h.pf[sy] = p.sectionFluid(sy);
+        if (typeof f === 'number') out.fill(f, at, at + 256);
+        else for (let i = 0; i < 256; i++) out[at + i] = f[base + i]!;
+        return;
+      }
+      // Outside an evaluation: a read section of its own, as `protoFluid`.
+      store.enterRead();
+      try {
+        const p = store.proto(cx, cz);
+        if (p === null) out.fill(-1, at, at + 256);
+        else for (let i = 0; i < 256; i++) out[at + i] = p.fluid(i & 15, y, i >> 4);
+      } finally {
+        store.exitRead();
+      }
+    },
     generated(x, y, z) {
       if (!yInWorld(y)) return -1;
       enter();
@@ -231,26 +296,94 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
       }
       return ((typeof b === 'number' ? b : b[i]!) << 8) | (typeof f === 'number' ? f : f[i]!);
     },
+    startLayer(cx, cz, y, out, at) {
+      if (!yInWorld(y)) {
+        out.fill(-1, at, at + 256);
+        return;
+      }
+      enter();
+      const h = heldOf(cx, cz);
+      const sy = (y + 64) >> 4;
+      const base = ((y + 64) & 15) << 8;
+      if (h.final === null && (!store.publishedAt(cx << 4, cz << 4) || (h.final = store.final(cx, cz)) === null)) out.fill(-1, at, at + 256);
+      else {
+        let b = h.fb[sy];
+        let f = h.ff[sy];
+        if (b === undefined || f === undefined) {
+          b = h.fb[sy] = h.final.sectionBlocks(sy);
+          f = h.ff[sy] = h.final.sectionFluid(sy);
+        }
+        layerOf(b, f, base, out, at);
+      }
+    },
+    generatedLayer(cx, cz, y, out, at) {
+      if (!yInWorld(y)) {
+        out.fill(-1, at, at + 256);
+        return;
+      }
+      enter();
+      const h = heldOf(cx, cz);
+      if (h.generated === null) {
+        if (!store.hasProto(cx, cz) || (h.generated = store.generated(cx, cz)) === null) {
+          out.fill(-1, at, at + 256);
+          return;
+        }
+      }
+      const sy = (y + 64) >> 4;
+      let b = h.gb[sy];
+      let f = h.gf[sy];
+      if (b === undefined || f === undefined) {
+        b = h.gb[sy] = h.generated.sectionBlocks(sy);
+        f = h.gf[sy] = h.generated.sectionFluid(sy);
+      }
+      layerOf(b, f, ((y + 64) & 15) << 8, out, at);
+    },
     beginTick: leave,
     entry: (x, y, z) => (yInWorld(y) ? diffs.get(x >> 4, z >> 4, (y + 64) >> 4, (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)) : NO_ENTRY),
     write(x, y, z, value) {
       if (!yInWorld(y)) throw new RangeError(`simAccess: write at (${x}, ${y}, ${z}) outside the world`);
       if (value < 0) throw new RangeError(`simAccess: write of ${value} at (${x}, ${y}, ${z})`);
-      const key = keyOf(x, y, z);
-      staged.set(key, value);
-      stagedTable.set(key, value);
-      stagedMarks.mark(x, y, z);
+      // Inside the read section, so the held columns' `st` pointers are forgotten with them by the commit's `leave`.
+      enter();
+      const h = heldOf(x >> 4, z >> 4);
+      const sy = (y + 64) >> 4;
+      let st = stagedIn(h, x >> 4, z >> 4, sy);
+      if (st === null) {
+        st = secPool.pop() ?? new Int32Array(SECTION_VOXELS).fill(-1);
+        stagedSecs.set(colKey(x >> 4, z >> 4) * SECTIONS + sy, st);
+        h.st[sy] = st;
+      }
+      const i = (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15);
+      if (st[i]! < 0) {
+        if (stagedN === stagedKeys.length) { const k2 = new Float64Array(2 * stagedN); k2.set(stagedKeys); stagedKeys = k2; }
+        stagedKeys[stagedN++] = keyOf(x, y, z);
+      }
+      st[i] = value;
     },
     reserve: () => headroom(store.blockPool) >= HEADROOM_BLOCK_SLOTS && headroom(store.bytePool) >= HEADROOM_BYTE_SLOTS,
     commit() {
       leave();
-      const n = staged.size;
-      const keys = Float64Array.from(staged.keys()).sort();
+      const n = stagedN;
+      const keys = stagedKeys.slice(0, n).sort();
       const values = new Uint32Array(n);
-      for (let i = 0; i < n; i++) values[i] = staged.get(keys[i]!)!;
-      staged.clear();
-      stagedTable.clear();
-      stagedMarks.clear();
+      // Each key's staged value, its section's array emptied as it is read (keys of one section are adjacent), then
+      // every array freed for reuse.
+      let secKey = -1;
+      let st: Int32Array | undefined;
+      for (let i = 0; i < n; i++) {
+        const col = Math.floor(keys[i]! / INDEX_SPAN);
+        const index = keys[i]! - col * INDEX_SPAN;
+        const sk = col * SECTIONS + (index >> 12);
+        if (sk !== secKey) {
+          secKey = sk;
+          st = stagedSecs.get(sk)!;
+        }
+        values[i] = st![index & 4095]!;
+        st![index & 4095] = -1;
+      }
+      for (const a of stagedSecs.values()) secPool.push(a);
+      stagedSecs.clear();
+      stagedN = 0;
       const writer = createSectionWriter(store, s, now);
       /** Each written column's `diffs.has` before the commit (D20's entry changes), in ascending colKey. */
       const had = new Map<number, boolean>();

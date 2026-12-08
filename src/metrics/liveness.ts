@@ -1382,7 +1382,29 @@ function taggedDiffers(step: CavePickerInputs, pass: CaveColumnPass, t: TaggedCo
 /** The figures of a cave-biome leaf's witness search: the deciding column, the draws taken, the columns examined and hashed. */
 export interface BiomeWitnessScan { readonly via: string | null; readonly draws: number; readonly examined: number; readonly checks: number }
 
+/**
+ * The witness scans already run, per base, per skip list (by identity) and per leaf (SP7c Task 35e, rulings R30). A
+ * search is a function of the three alone (its steps are the leaf's perturbations of the base), so a leaf's verdict
+ * (`leafLiveness`, which searches for a leaf dead on the class columns) and its own witness search over the same columns
+ * run it once: the biome, springs, island springs and lava springs witnesses, which the liveness tests ask both of.
+ */
+const SCAN_MEMO = new WeakMap<GenContext, WeakMap<readonly LivenessColumn[], Map<string, unknown>>>();
+
+/** `search()`'s result for (base, skip, path), run on the first call only. */
+function scanOnce<T>(base: GenContext, skip: readonly LivenessColumn[], path: string, search: () => T): T {
+  let bySkip = SCAN_MEMO.get(base);
+  if (bySkip === undefined) { bySkip = new WeakMap(); SCAN_MEMO.set(base, bySkip); }
+  let byPath = bySkip.get(skip);
+  if (byPath === undefined) { byPath = new Map(); bySkip.set(skip, byPath); }
+  if (!byPath.has(path)) byPath.set(path, search());
+  return byPath.get(path) as T;
+}
+
 function biomeWitnessOf(base: GenContext, info: LeafInfo, variants: readonly GenContext[], skip: readonly LivenessColumn[], baseHash: BaseHash): BiomeWitnessScan {
+  return scanOnce(base, skip, info.path, () => biomeWitnessSearch(base, info, variants, skip, baseHash));
+}
+
+function biomeWitnessSearch(base: GenContext, info: LeafInfo, variants: readonly GenContext[], skip: readonly LivenessColumn[], baseHash: BaseHash): BiomeWitnessScan {
   const stage = stageOf(info);
   const want = biomesOf(info.path).reduce((m, b) => m | (1 << b), 0);
   const inp = PICKER_OF(base);
@@ -1631,6 +1653,10 @@ function baseSprings(base: GenContext, cx: number, cz: number, kind: number): nu
 export interface SpringWitnessScan { readonly via: string | null; readonly draws: number; readonly examined: number; readonly checks: number }
 
 function springWitnessOf(base: GenContext, info: LeafInfo, variants: readonly GenContext[], skip: readonly LivenessColumn[], baseHash: BaseHash): SpringWitnessScan {
+  return scanOnce(base, skip, info.path, () => springWitnessSearch(base, info, variants, skip, baseHash));
+}
+
+function springWitnessSearch(base: GenContext, info: LeafInfo, variants: readonly GenContext[], skip: readonly LivenessColumn[], baseHash: BaseHash): SpringWitnessScan {
   const stage = stageOf(info);
   const pts = POINTS(SPRING_STREAM, SPRING_DRAWS);
   const seen = new Set<number>(skip.map((c) => (c.cx + 32768) * 65536 + (c.cz + 32768)));
@@ -1667,6 +1693,10 @@ export function springWitness(base: GenContext, path: string, skip: readonly Liv
 }
 
 function islandSpringWitnessOf(fb: GenContext, info: LeafInfo, variants: readonly GenContext[], skip: readonly LivenessColumn[], baseHash: BaseHash): SpringWitnessScan {
+  return scanOnce(fb, skip, info.path, () => islandSpringWitnessSearch(fb, info, variants, skip, baseHash));
+}
+
+function islandSpringWitnessSearch(fb: GenContext, info: LeafInfo, variants: readonly GenContext[], skip: readonly LivenessColumn[], baseHash: BaseHash): SpringWitnessScan {
   const stage = stageOf(info);
   const pts = POINTS(ISLAND_SPRING_STREAM, ISLAND_SPRING_DRAWS);
   const seen = new Set<number>(skip.map((c) => (c.cx + 32768) * 65536 + (c.cz + 32768)));
@@ -1704,6 +1734,10 @@ export function islandSpringWitness(base: GenContext, path: string, skip: readon
 }
 
 function lavaSpringWitnessOf(base: GenContext, info: LeafInfo, variants: readonly GenContext[], skip: readonly LivenessColumn[], baseHash: BaseHash): SpringWitnessScan {
+  return scanOnce(base, skip, info.path, () => lavaSpringWitnessSearch(base, info, variants, skip, baseHash));
+}
+
+function lavaSpringWitnessSearch(base: GenContext, info: LeafInfo, variants: readonly GenContext[], skip: readonly LivenessColumn[], baseHash: BaseHash): SpringWitnessScan {
   const stage = stageOf(info);
   const inp = PICKER_OF(base);
   const pts = POINTS(LAVA_SPRING_STREAM, LAVA_SPRING_DRAWS);
@@ -2076,15 +2110,23 @@ function someSpiralCell(max: number, visit: (i: number, j: number) => boolean): 
 
 type BaseHash = (stage: OutputStage, cx: number, cz: number) => string;
 
-/** Memoised stage output hashes of the base context (shared by every leaf of one U2 run). */
+/** Each base context's hasher (SP7c Task 35e, rulings R30: one per base, so the searches and verdicts of later calls read it too). */
+const HASHER_MEMO = new WeakMap<GenContext, BaseHash>();
+
+/** Memoised stage output hashes of the base context (shared by every leaf of one U2 run and every call on that base). */
 function baseHasher(base: GenContext): BaseHash {
-  const memo = new Map<string, string>();
-  return (stage, cx, cz) => {
-    const key = `${stage}|${cx}|${cz}`;
-    let h = memo.get(key);
-    if (h === undefined) { h = stageOutputHash(base, stage, cx, cz); memo.set(key, h); }
-    return h;
-  };
+  let hasher = HASHER_MEMO.get(base);
+  if (hasher === undefined) {
+    const memo = new Map<string, string>();
+    hasher = (stage, cx, cz) => {
+      const key = `${stage}|${cx}|${cz}`;
+      let h = memo.get(key);
+      if (h === undefined) { h = stageOutputHash(base, stage, cx, cz); memo.set(key, h); }
+      return h;
+    };
+    HASHER_MEMO.set(base, hasher);
+  }
+  return hasher;
 }
 
 function witnessOf(base: GenContext, info: LeafInfo, variants: readonly GenContext[], skip: readonly LivenessColumn[], baseHash: BaseHash): string | null {

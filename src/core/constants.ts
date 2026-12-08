@@ -311,6 +311,12 @@ export const SIM_REMESH_MS = 100;
 /** The most ticks the sim's loop runs per wake once it fell behind; the backlog past them is dropped (SP7c spec §4.4). */
 export const SIM_CATCHUP_TICKS = 2;
 /**
+ * The held tick's budget (SP7c spec §2.3, the first lever; Task 40a): the classifier visits a tick may spend on the
+ * resumable connection searches and rule-2 derivations its evaluations need, a count (so determinism holds), about
+ * 1-2.5 ms at §2.3's 20-50 ns a visit (plan). While one is incomplete the tick is held: nothing moves, `simTick` stays.
+ */
+export const SIM_SEARCH_VISITS = 50_000;
+/**
  * The reveal table's entry and slot (SP7b spec §3.5, D19; `core/revealEntry.ts` packs and reads it): a u32 per
  * spring-flow voxel, bits 0-16 the column voxel index (y + 64)·256 + z·16 + x, bits 17-26 the arrival hop, bits 27-30
  * the spring column's 3 × 3 offset (dx + 1) + 3·(dz + 1), bit 31 left 0 (D31's spill mark). One byte-pool slot

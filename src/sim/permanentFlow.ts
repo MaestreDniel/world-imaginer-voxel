@@ -79,6 +79,16 @@ export interface PermanentFlow {
    * empty or its keys would not fit an Int32. (`win`, not `window`: the identifier is banned in a pure layer.)
    */
   derive(w: PermanentWorld, win: Int32Array, box: Int32Array, seeds: Int32Array, nSeeds: number): number;
+  /**
+   * `derive` in steps (the classifier's resumable rule 2, SP7c §2.3's held tick): `begin` clears the last result and
+   * queues the seeds as `derive` does; each `run` then pops at most `maxPops` of the queued work and returns the pops
+   * made; the derivation is complete when `pending` reads 0. The worklist keeps its order across the calls, so the
+   * pairs are `derive`'s, whatever the steps (no other `begin` or `derive` on the instance in between).
+   */
+  begin(w: PermanentWorld, win: Int32Array, box: Int32Array, seeds: Int32Array, nSeeds: number): void;
+  run(w: PermanentWorld, maxPops: number): number;
+  /** The voxels queued and not yet popped (0 once a derivation is complete). */
+  readonly pending: number;
   /** The lowest pair's byte, bit 6 as the settle sets it; −1 without a pair (or outside the box). */
   derivedByte(x: number, y: number, z: number): number;
   /** The pull's byte, bits 6 and 7 clear; −1 without a pull (or outside the box). */
@@ -274,6 +284,15 @@ class Flow implements PermanentFlow {
   }
 
   derive(w: PermanentWorld, win: Int32Array, box: Int32Array, seeds: Int32Array, nSeeds: number): number {
+    this.begin(w, win, box, seeds, nSeeds);
+    return this.fixedPoint(w, Infinity);
+  }
+
+  get pending(): number { return this.qLen; }
+
+  run(w: PermanentWorld, maxPops: number): number { return this.fixedPoint(w, maxPops); }
+
+  begin(w: PermanentWorld, win: Int32Array, box: Int32Array, seeds: Int32Array, nSeeds: number): void {
     const wx = win[2]! - win[0]!;
     const wz = win[3]! - win[1]!;
     if (wx <= 0 || wz <= 0 || HEIGHT * wx * wz > MAX_KEYS) throw new Error(`PermanentFlow.derive: bad window ${wx} × ${wz}`);
@@ -303,17 +322,19 @@ class Flow implements PermanentFlow {
       const e = this.entry(this.keyOf(x, y, z), x, y, z);
       if ((this.flags[e]! & FLAG_QUEUED) === 0) this.push(e);
     }
-    return this.fixedPoint(w);
   }
 
-  /** Water's least fixed point from the queued seeds (`settle.ts`' Pareto loop and acceptance); returns the pops. */
-  fixedPoint(w: PermanentWorld): number {
+  /**
+   * Water's least fixed point from the queued seeds (`settle.ts`' Pareto loop and acceptance), at most `maxPops` pops of
+   * it; returns the pops.
+   */
+  fixedPoint(w: PermanentWorld, maxPops: number): number {
     const r = this.reader;
     const out = this.offers;
     const wx = this.wx;
     const wz = this.wz;
     let pops = 0;
-    while (this.qLen > 0) {
+    while (this.qLen > 0 && pops < maxPops) {
       pops++;
       const qMask = this.queue.length - 1;
       const e = this.queue[this.qHead]!;
