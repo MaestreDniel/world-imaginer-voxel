@@ -2,14 +2,15 @@
  * The pins and helpers U2's liveness tests share (`liveness.test.ts`, `livenessBands.test.ts`, `livenessSp6b.test.ts`,
  * `livenessCaveBiomes.test.ts`, `livenessSp7a.test.ts`; split by leaf group in SP6b Task 58, ruling U14, so CI's unit shards run them in
  * parallel; `livenessSp7a`'s springs groups split from it in SP7b Task 8, with their own `fixtures/livenessSp7a.ts`). Each test file
- * imports its own copy: the class-column scan (`columns()`) runs once per file.
+ * imports its own copy: the class-column scan (`columns()`) runs once per file; the cave class columns' scan runs in
+ * `liveness.test.ts` only, which pins them (`pinnedCaves()`).
  */
 import { DEFAULTS } from '../../../src/core/params/defaults';
 import { patchAt } from '../../../src/core/params/kit';
 import { SCHEMA, type ParamsPatch } from '../../../src/core/params/schema';
 import { latticeIndex, type ColumnSample } from '../../../src/gen/column/columnStage';
 import { biomeName } from '../../../src/gen/biomes/registry';
-import { livenessColumns, type CaveSlot, type LivenessClass, type LivenessColumn, type SurfaceClass } from '../../../src/metrics/liveness';
+import { CAVE_SLOTS, livenessColumns, type CaveSlot, type LivenessClass, type LivenessColumn, type SurfaceClass } from '../../../src/metrics/liveness';
 import { ctxFor } from '../../harness/gen';
 
 /** SP3e's island class column at seed 42 (spec §5.6) and its index among the U2.islands draws. */
@@ -28,6 +29,12 @@ export const CAVE_PINS: Readonly<Record<CaveSlot, readonly [LivenessColumn, numb
   caverns: [{ cx: 18487, cz: -15384, cls: 'cave' }, 1765],
   tunnels: [{ cx: -1986, cz: -30779, cls: 'cave' }, 896],
 };
+/**
+ * The cave class columns in `CAVE_SLOTS`' order, as `CAVE_PINS` holds them. `liveness.test.ts`' "each slot's column"
+ * searches them (`caveColumn`, about 15 s locally) and pins them equal to these, so the other liveness files read the
+ * pins instead of repeating the search (SP7c Task 35e, rulings R30).
+ */
+export const pinnedCaves = (): LivenessColumn[] => CAVE_SLOTS.map((slot) => ({ ...CAVE_PINS[slot][0] }));
 /** The two cave class columns' verdict strings. */
 export const CAVERNS_VIA = 'cave column (18487, -15384)';
 export const TUNNELS_VIA = 'cave column (-1986, -30779)';

@@ -13,11 +13,11 @@ import { DEFAULTS } from '../../src/core/params/defaults';
 import { getPath } from '../../src/core/params/kit';
 import { SCHEMA } from '../../src/core/params/schema';
 import { checkRegistry, prefixCovers, STAGES } from '../../src/core/stage/registry';
-import { aquiferWitness, CAVE_SLOTS, caveColumn, caveSlotLeaves, intendedClass, leafLiveness, perturbations, u2Leaves } from '../../src/metrics/liveness';
+import { aquiferWitness, CAVE_SLOTS, caveSlotLeaves, intendedClass, leafLiveness, perturbations, u2Leaves } from '../../src/metrics/liveness';
 import { resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { createGenContext } from '../../src/gen/context';
-import { AQUIFER_LEAVES, CTX, ISLAND_SPRING_LEAVES, LAVA_SPRING_LEAVES, SPRING_LEAVES, U2_LEAVES, columns, leaf } from './fixtures/liveness';
+import { AQUIFER_LEAVES, CTX, ISLAND_SPRING_LEAVES, LAVA_SPRING_LEAVES, SPRING_LEAVES, U2_LEAVES, columns, leaf, pinnedCaves } from './fixtures/liveness';
 import { caveAirFacts, ISLAND_SPRING_VERDICT, LAVA_SPRING_VERDICT, SPRING_VERDICT, springsAccepted, VERDICT } from './fixtures/livenessSp7a';
 
 /** Each leaf's own witness, searched past the class columns (`aquiferWitness(CTX, path, all)`). */
@@ -55,7 +55,7 @@ describe('the aquifer\'s leaves in U2 (SP7a spec §1.9, §13.7; Task 13, Spec co
   });
 
   test('each of the 15 is decided: live on its pinned column, and its bounded aquifer witness finds a column whose tagged air holds what it acts on', () => {
-    const all = [...columns(), ...CAVE_SLOTS.map((slot) => caveColumn(CTX, slot)!)];
+    const all = [...columns(), ...pinnedCaves()];
     const lines: string[] = [];
     for (const p of AQUIFER_LEAVES) {
       const r = leafLiveness(CTX, p, all);

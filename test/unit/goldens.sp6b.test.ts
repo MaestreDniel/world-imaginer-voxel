@@ -133,9 +133,8 @@ describe('sp6b.caveBiome.points (§14.3, Task 17)', () => {
 });
 
 describe('sp6b.region.T.biomes (§14.3, Task 31)', () => {
-  /** The stored cave-biome nibbles (ids 0-15) the 8 × 8 window at chunk (cx0, cz0) holds, as bits. */
-  const biomeMask = (cx0: number, cz0: number): number => {
-    const store = biomesWindowStore(cx0, cz0);
+  /** The stored cave-biome nibbles (ids 0-15) the 8 × 8 window at chunk (cx0, cz0) of `store` holds, as bits. */
+  const biomeMask = (cx0: number, cz0: number, store = biomesWindowStore(cx0, cz0)): number => {
     let mask = 0;
     for (let cz = cz0; cz < cz0 + 8; cz++) {
       for (let cx = cx0; cx < cx0 + 8; cx++) {
@@ -170,10 +169,12 @@ describe('sp6b.region.T.biomes (§14.3, Task 31)', () => {
       expect((biomeMask(cx0, cz0) & ALL) === ALL, `candidate (${cx0}, ${cz0}) holds the three biomes`).toBe(false);
     }
     const [cx0, cz0] = BIOMES_WINDOW;
-    expect(biomeMask(cx0, cz0) & ALL).toBe(ALL);
+    // The window is generated once for its mask and its hash, and each golden computed once (SP7c Task 35e, rulings R30).
     const store = biomesWindowStore();
-    expect(computeSp6bGolden('sp6b.region.T.biomes')).toBe(hex64(regionHash(store, cx0, cz0, 8, 8)));
-    expect(computeAnyGolden('sp6b.region.T.biomes')).toBe(computeSp6bGolden('sp6b.region.T.biomes'));
+    expect(biomeMask(cx0, cz0, store) & ALL).toBe(ALL);
+    const golden = computeSp6bGolden('sp6b.region.T.biomes');
+    expect(golden).toBe(hex64(regionHash(store, cx0, cz0, 8, 8)));
+    expect(computeAnyGolden('sp6b.region.T.biomes')).toBe(golden);
   }, 600_000); // 12 windows of 8 × 8 chunks up to T in process
 });
 

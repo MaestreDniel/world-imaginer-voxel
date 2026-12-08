@@ -7,7 +7,7 @@ import { DEFAULTS } from '../../src/core/params/defaults';
 import { applyPatch, getPath } from '../../src/core/params/kit';
 import { SCHEMA } from '../../src/core/params/schema';
 import {
-  amplifiedBandWitness, bandWindow, bandWitness, capTopWitness, CAVE_SLOTS, caveColumn, intendedClass, leafLiveness, perturbations, stageOutputHash,
+  amplifiedBandWitness, bandWindow, bandWitness, capTopWitness, intendedClass, leafLiveness, perturbations, stageOutputHash,
   type LivenessColumn,
 } from '../../src/metrics/liveness';
 import { resolveProfile } from '../../src/core/params/profiles';
@@ -15,13 +15,13 @@ import { seedFromInput } from '../../src/core/seed';
 import { createGenContext, type GenContext } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import {
-  ISLAND_PIN, BAND_LEAVES, BAND_PINS, CAP_TOP, CAP_TOP_PIN, leaf, CTX, moved, columns,
+  ISLAND_PIN, BAND_LEAVES, BAND_PINS, CAP_TOP, CAP_TOP_PIN, leaf, CTX, moved, columns, pinnedCaves,
 } from './fixtures/liveness';
 
 describe('the depth-band leaves (SP6a Task 8; rulings P3, P4, R5)', () => {
   let found: LivenessColumn[] | null = null;
-  /** The class columns with the two cave columns (searched once per describe). */
-  const all = (): LivenessColumn[] => (found ??= [...columns(), ...CAVE_SLOTS.map((s) => caveColumn(CTX, s)!)]);
+  /** The class columns with the two cave columns (`pinnedCaves()`), built once per describe. */
+  const all = (): LivenessColumn[] => (found ??= [...columns(), ...pinnedCaves()]);
   /** The family's air above y `above` on (cx, cz) of `ctx`: voxels the pre-cave density holds solid where its tap is ≤ 0. */
   const airAbove = (ctx: GenContext, tap: string, cx: number, cz: number, above: number): number => {
     const dc = createDensityContext(ctx);
@@ -130,7 +130,7 @@ describe('the island cap\'s capTop (SP6a Task 9; spec §1.4, §4)', () => {
     expect(intendedClass(CAP_TOP)).toBe('cave');
     // Its default 344 lies above the world: U2's one step (292) changes no class column of the default base.
     expect(perturbations(leaf(CAP_TOP), 344)).toEqual([292]);
-    const all = [...columns(), ...CAVE_SLOTS.map((slot) => caveColumn(CTX, slot)!)];
+    const all = [...columns(), ...pinnedCaves()];
     const r = leafLiveness(CTX, CAP_TOP, all);
     expect(r).toEqual({ path: CAP_TOP, live: true, via: CAP_TOP_PIN.via, cls: null });
     expect(capTopWitness(CTX)).toEqual(CAP_TOP_PIN);

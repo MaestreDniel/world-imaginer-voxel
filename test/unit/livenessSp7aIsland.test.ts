@@ -7,11 +7,11 @@
 import { describe, expect, test } from 'vitest';
 import { SCHEMA } from '../../src/core/params/schema';
 import { checkRegistry, prefixCovers, STAGES } from '../../src/core/stage/registry';
-import { CAVE_SLOTS, caveColumn, caveSlotLeaves, islandSpringWitness, leafLiveness, u2Leaves } from '../../src/metrics/liveness';
+import { CAVE_SLOTS, caveSlotLeaves, islandSpringWitness, leafLiveness, u2Leaves } from '../../src/metrics/liveness';
 import { resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { createGenContext } from '../../src/gen/context';
-import { CTX, ISLAND_SPRING_LEAVES, columns, leaf } from './fixtures/liveness';
+import { CTX, ISLAND_SPRING_LEAVES, columns, leaf, pinnedCaves } from './fixtures/liveness';
 import { ISLAND_SPRING_VERDICT, springsAccepted } from './fixtures/livenessSp7a';
 
 describe('the island springs\' leaves in U2 (SP7a spec §3.3, §3.5, §13.7; Task 20, Spec correction 5)', () => {
@@ -27,7 +27,7 @@ describe('the island springs\' leaves in U2 (SP7a spec §3.3, §3.5, §13.7; Tas
   });
 
   test('springs.island.tries is decided on the island witness: a floating_islands column whose springs step accepts an island spring at the defaults, where a step changes the T column', () => {
-    const all = [...columns(), ...CAVE_SLOTS.map((slot) => caveColumn(CTX, slot)!)];
+    const all = [...columns(), ...pinnedCaves()];
     const fi = createGenContext(seedFromInput('42'), resolveProfile('floating_islands'));
     const lines: string[] = [];
     for (const p of ISLAND_SPRING_LEAVES) {
