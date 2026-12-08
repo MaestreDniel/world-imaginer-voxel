@@ -800,6 +800,22 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     }
   });
 
+  // Rulings R28's guard (task-38a-report §1): in an intact sea no proto source feeds out, so a scooped voxel's sides are
+  // the only seeds. Skipping "interior" proto sources (all 5 `feedsOut` neighbours generated as water) leaves it dry.
+  test('a scooped sea hole refills', () => {
+    for (const deriveCache of [true, false]) {
+      const w = plane();
+      for (let z = -16; z < 16; z++) for (let x = -16; x < 16; x++) for (let y = 1; y <= 2; y++) w.setFluid(x, y, z, WATER_SOURCE);
+      w.generate();
+      const log: Logged[] = [];
+      const sim = simOf(w, { log, deriveCache });
+      edit(w, sim, 0, 2, 0, AIR << 8);
+      expect(runToRest(sim, 200), `cache ${deriveCache}: at rest within 200 ticks`).toBeLessThan(200);
+      expect(log.length, `cache ${deriveCache}: the refill is written`).toBeGreaterThan(0);
+      expect(fluidAt(w, 0, 2, 0), `cache ${deriveCache}: the hole holds water again`).toBe(WATER_SOURCE);
+    }
+  });
+
   test('an unchanged column is not re-derived', () => {
     const run = (deriveCache: boolean): number => {
       const w = widePlane().setFluid(0, 1, 0, WATER_SOURCE);
