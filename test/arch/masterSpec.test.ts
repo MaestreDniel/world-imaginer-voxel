@@ -321,7 +321,7 @@
  * `gen/fluids/` line gains `reveal.ts (SP7b)`, its first row, and the SP7a describe's pin of that line is rewritten in
  * place). Task 31 adds the test entry's `SP7B_MODULES` rows and §1's `sim/fluidSim.ts (SP7c)` (item 17); the
  * coastFancy wording as SP7b measured it, in §10 and as a dated note under the SP7a spec's §17 (item 18; item 2's
- * assertion rewritten in place, rulings P50); §7's "Measured in SP7b" line, cross-checked against `test/baselines.json`,
+ * assertion rewritten in place, rulings P50); §7's "Measured in SP7b" line, cross-checked against SP7b Task 27's recorded baselines (64cffe0d),
  * the committed bench files and the gate constants (item 19); the pre-exit form of items 11, 15 and 21 (rulings P55;
  * Task 39 Step 0 re-pins items 2, 7, 11, 15 and 21 on the exit wording); and the completeness test over §16's 21
  * items, the describe's last. The exit (Task 39 Step 0, its own commit before Task 38's measured CI runs): SP7b's entry
@@ -4871,14 +4871,16 @@ describe('master spec amendments (SP7b §16)', () => {
     const measured = line('- **Measured in SP7b** (amended by SP7b): ');
     // After SP7a's line, before the kill criterion.
     expect(text).toContain(`${line('- **Measured in SP7a** (amended by SP7a): ')}\n${measured}\n- **Kill criterion:** `);
-    // Each Node row is a bench row; its p50 is the recorded baseline's (nsPerEval, to 3 decimals in ms).
-    const baselines = JSON.parse(readFileSync(`${ROOT_DIR}test/baselines.json`, 'utf8')) as { kernels: Record<string, { nsPerEval: number }> };
+    // Each Node row is a bench row; its p50 is the baseline as recorded at the SP7b spec's Task 27 (commit 64cffe0d's
+    // test/baselines.json, nsPerEval to 3 decimals in ms). Pinned as literals: every later bench:record rewrites the live
+    // file (SP7c Task 39 did), while §7's SP7b line keeps SP7b's figures (SP7c rulings R37).
+    const sp7bRecord: Readonly<Record<string, string>> = { 'decorate.column': '1.221', 'reveal.table': '0.071', 'mesh.section': '0.333', 'reveal.frame': '0.017' };
     const rows: readonly string[] = BENCH_ROWS;
     for (const row of ['decorate.column', 'reveal.table', 'mesh.section', 'reveal.frame']) {
       expect(rows, `${row} is a bench row`).toContain(row);
       const p50 = new RegExp(`\`${row.replace('.', '\\.')}\`[^;]*? p50 ([0-9.]+) ms`).exec(measured)?.[1];
       expect(p50, `§7 states ${row}'s p50`).toBeDefined();
-      expect(p50, `${row}'s p50 is the baseline's`).toBe((baselines.kernels[row]!.nsPerEval / 1e6).toFixed(3));
+      expect(p50, `${row}'s p50 is SP7b's recorded baseline`).toBe(sp7bRecord[row]);
     }
     // The gates it names are the bench's.
     expect(measured).toContain(`gated at p50 ≤ ${MESH_P50_MAX_MS.toFixed(1)} ms, p99 ≤ ${MESH_P99_MAX_MS} ms by \`MESH_P50_MAX_MS\` and \`MESH_P99_MAX_MS\``);
