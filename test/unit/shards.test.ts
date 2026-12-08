@@ -14,7 +14,8 @@
  * and folds `edit-clipboard` into the preset caves group and `persist` into the biomes group. The metrics-fast table (SP4b spec §9's lever, taken after SP4c's
  * merge run) is `terrain`, `caves-clipboard` and `surface`, plus `rest` (SP7b spec §2 item 2, D26: Task 58's
  * `terrain-caves` split in two, `surface` and `persist` folded into `surface-persist`; SP7b Task 38's lever, rulings R42:
- * `surface` alone, `persist` into `rest` and `clipboard` beside `caves`). With `check`, 20 parallel test jobs (SP6b spec
+ * `surface` alone, `persist` into `rest` and `clipboard` beside `caves`; SP7c Task 41b, rulings R40: `region` and
+ * `dt1Sim` beside them, `caves-clipboard-dt1`, and `edit` beside `terrain`, `terrain-edit`). With `check`, 20 parallel test jobs (SP6b spec
  * §13; SP7c Task 35d's fifth unit shard `heavy-c`, 21 jobs, rulings R27, is folded back by Task 35e, rulings R30). SP7a Task 55's
  * lever (0) (spec §14; rulings R27 item 2) moves `waterfalls.metric.ts` off `render`: its sample in two halves riding the
  * large profile's terrain slices (`terrain-large-waterfalls-slice-k`), summed by the merge. Lever (5) (rulings R28) moves
@@ -199,15 +200,16 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(r.stdout).toMatch(/^merge: test\/metrics\/terrain\.metric\.ts test\/metrics\/surface\.metric\.ts test\/metrics\/waterfalls\.metric\.ts \(METRICS_PROFILES=large_biomes METRICS_SLICE=merge\/2\), its slices sound$/m);
   }, 120_000);
 
-  test('the metrics-fast table (SP7b spec §2 item 2, D26; Task 38\'s lever, rulings R42): terrain, caves-clipboard (caves, clipboard), surface alone, rest excludes the four and runs persist', () => {
+  test('the metrics-fast table (SP7b spec §2 item 2, D26; Task 38\'s lever, rulings R42; SP7c Task 41b, rulings R40): terrain-edit (terrain, edit), caves-clipboard-dt1 (caves, clipboard, region, dt1Sim), surface alone, rest excludes the seven and runs persist', () => {
     expect(FAST_SHARDS).toEqual({
-      terrain: ['test/metrics/terrain.metric.ts'],
-      'caves-clipboard': ['test/metrics/caves.metric.ts', 'test/metrics/clipboard.metric.ts'],
+      'terrain-edit': ['test/metrics/terrain.metric.ts', 'test/metrics/edit.metric.ts'],
+      'caves-clipboard-dt1': ['test/metrics/caves.metric.ts', 'test/metrics/clipboard.metric.ts', 'test/metrics/region.metric.ts', 'test/metrics/dt1Sim.metric.ts'],
       surface: ['test/metrics/surface.metric.ts'],
       rest: null,
     });
     expect(shardArgs(FAST_SHARDS, 'rest')).toEqual([
-      '--exclude', 'test/metrics/terrain.metric.ts', '--exclude', 'test/metrics/caves.metric.ts', '--exclude', 'test/metrics/clipboard.metric.ts',
+      '--exclude', 'test/metrics/terrain.metric.ts', '--exclude', 'test/metrics/edit.metric.ts', '--exclude', 'test/metrics/caves.metric.ts',
+      '--exclude', 'test/metrics/clipboard.metric.ts', '--exclude', 'test/metrics/region.metric.ts', '--exclude', 'test/metrics/dt1Sim.metric.ts',
       '--exclude', 'test/metrics/surface.metric.ts',
     ]);
     // persist.metric.ts (one region thread) runs in `rest`, first by its cost, beside rest's single-threaded files.
@@ -223,7 +225,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     const listed = Object.fromEntries(Object.entries(FAST_SHARDS).map(([name, files]) =>
       [name, files ?? onDisk.filter((f) => !named.includes(f))]));
     expect(coverageProblems({ project: 'metrics-fast', shards: FAST_SHARDS, all: onDisk, onDisk, listed })).toEqual([]);
-    expect(listed.rest!.length).toBe(onDisk.length - 4);
+    expect(listed.rest!.length).toBe(onDisk.length - 7);
     expect(listed.rest).toContain('test/metrics/persist.metric.ts');
   });
 });

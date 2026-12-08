@@ -250,7 +250,7 @@ src/player/interaction.ts                 bucket semantics (§6.4)
 src/ui/hud.ts                             the sim line (§12.4)
 src/ui/world/bench.ts                     leg L15 (§12.3)
 test/metrics/fluidSim.metric.ts           F1, F2, F3 (§12.1)
-test/metrics/region.metric.ts             DT1.simDiffs (§12.1)
+test/metrics/dt1Sim.metric.ts             DT1.simDiffs (§12.1; split off region.metric.ts by Task 41b)
 test/harness/simScenarios.ts              the fixtures: lone source and spring planes, lake rim, bucket, lake and ocean wall into a cave net (§12.1)
 test/bench/gates.ts                       BENCH_ROWS sim.tick, sim.classify (§12.3)
 src/metrics/liveness.ts test/metrics/params.metric.ts .github/scripts/*   U2 by leaf range (§1)
@@ -626,7 +626,7 @@ A save from before SP7c has empty trailers and no bit 7, and its world record la
 | F3.idleTicks, idleDiffEntries, idleUnsettledChanged | a caves region loaded with no pending ticks, 2,000 ticks, no edits | 0 / 0 / 0 | fast, quick | gated |
 | F3.ticksOutsideFront | one edit beside an unsettled front (approval II, widened by rulings R22-R23, the user's choices of 2026-12-07; D36): for a capped spring front, ticks scheduled outside the front's connected fluid, the edited voxel's 6 neighbours and the 6 neighbours of each voxel the run changes; for a capped lake spill woken so it runs on, ticks outside the fluid connected to the front as it ends, a one-voxel shell around it, the edited voxel's 6 neighbours and the 6 neighbours of each voxel the run changes; any other scheduled tick counts, dry or not | 0 (exact) | fast, quick | gated |
 | F3.restChanges (new) | one edit inside a resting lake, away from its rim and spills: voxels changed beyond the edit | — | fast, quick | recorded (gated later only by amendment) |
-| DT1.simDiffs (new) | a scripted edit list plus 400 ticks on regions generated spiral vs shuffled, 1 vs 4 threads, cold vs warm, and across a save and reload at tick 200 (deferred and tick-only columns included): hashes of the DiffStore and the pending ticks that differ | 0 | quick: `region.metric.ts` | gated from its commit, a TIGHTEN |
+| DT1.simDiffs (new) | a scripted edit list plus 400 ticks on regions generated spiral vs shuffled, 1 vs 4 threads, cold vs warm, and across a save and reload at tick 200 (deferred and tick-only columns included): hashes of the DiffStore and the pending ticks that differ | 0 | quick: `region.metric.ts` (`dt1Sim.metric.ts` since Task 41b) | gated from its commit, a TIGHTEN |
 | permanenceMismatch (new, under A2): four parts, `permanenceSpring`, `permanenceSea`, `permanenceRiver`, `permanenceTagged` (a part has one bound per class) | runtime classes vs the harness reference, per class (§2.3): springs whose runtime class is not permanent; untagged non-spring proto water at sea or lake corners (lake corners counted under `permanenceSea`: the sea/lake boundary, §10), at river corners; tagged (cave) proto water; each whose runtime class differs | 0 each; the flow classes recorded | quick: caves | gated / recorded, a TIGHTEN |
 | connectSearchAtBound (new, under A2) | the share of the connection searches' components that reach their window's edge unjoined, classified finite (Point 2 (b): how often a search hits its bound) | — | quick: caves | recorded |
 | farSeaCaveShare (new, under A2) | the share of tagged water classified finite that a global flood joins to open water: the caves 2b lets drain | — | quick: caves | recorded |
@@ -713,7 +713,7 @@ At the end, in Firefox:
 |---|---|---|
 | the reduction (§1) | `region-params` and one more existing quick shard (U2's two parts, no job added); possibly the terrain-large-waterfalls slices or a re-placement among the unit shards | the long poles under about 5:20 (quick) and 5:38 (others); measured locally first, then two cold runs |
 | `fluidSim.metric.ts` (F1-F3) | fast `rest` and quick `rest` catch-alls (`fastShards.mjs:45`, `metricShards.mjs:100`), with a `FILE_COST` entry from its first commit so it is not started last (`fileCost.ts:1-6`) | F1 and F3 fixtures a few seconds; F2's flood on cached caves regions +20-60 s on quick `rest` (3:13-4:04 at the exit), placed by measured cost. Measured (Task 38, rulings R29): the quick tier's flood with its region generated cold, `fluidSim.metric.ts` 127.3 s beside noise's 158.4 s in a cold local `rest`, projected 4:53 |
-| DT1.simDiffs | quick `region-params`, `region.metric.ts` | +10-30 s on a job the reduction just shortened; measured with it |
+| DT1.simDiffs | quick `region-params`, `region.metric.ts`; since Task 41b `dt1Sim.metric.ts` in quick `rest` and fast `caves-clipboard-dt1` | +10-30 s on a job the reduction just shortened; measured with it (Task 41b: 44.1 s on quick, 63.0 s on fast, in CI run 48134738565) |
 | permanence parts (with the reference's window searches and global flood, Point 2 (b)) | the caves shards' region workers | +10-30 s |
 | unit tests (§12.5) | the unit shard with the most room, not assumed `heavy-a` | +15-40 s |
 | arch pins, invariance pins | `check` | a few seconds |

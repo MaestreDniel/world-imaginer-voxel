@@ -15,7 +15,8 @@
  * on) and `REST_LAKE_EDIT` (stone inside a resting lake).
  *
  * DT1's `simDiffs` (Task 41; spec §12.1, §10): `runDt1Sim`, `DT1_SIM_EDITS` and 400 ticks on `DT1_SIM_REGION` over a
- * region order, its threads, its warmth and a save and reload at tick 200, hashed by `simStateHash`.
+ * region order, its threads, its warmth and a save and reload at tick 200 (`runDt1SimReloaded`, which shares the reloaded
+ * run's generation and ticks before the reload with the run it reloads; Task 41b), hashed by `simStateHash`.
  */
 import { performance } from 'node:perf_hooks';
 import { CAVE_KIND, HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_MAX_UPDATES, SIM_POST_MS, SIM_REMESH_MS, SIM_TPS } from '../../src/core/constants';
@@ -44,7 +45,7 @@ import type { ColumnDiff } from '../../src/world/store/api';
 import { flushSyncPart } from '../../src/workers/simHandler';
 import { caveSites } from './caveSites';
 import { staircaseWorld, type ProtoWorld } from './protoWorld';
-import { dt1WorkerDir, genRegion, type RegionOrder, type RegionView } from './region';
+import { dt1SimWorkerDir, genRegion, type RegionOrder, type RegionView } from './region';
 import { SETTLE_WINDOWS } from './settleWindows';
 import { createSimWorld, lakeRimWorld, uniformSample, type SimWorld, type TickLogEntry } from './simWorld';
 import { settleWindowAt } from './windowScans';
@@ -1378,11 +1379,14 @@ export interface Dt1SimRun {
 /** The world id DT1's reload flushes under. */
 const DT1_WORLD = 'dt1';
 
-/** DT1's engine over `DT1_SIM_REGION` (`storeSimRunOf`), at `DT1_SIM_MAX_UPDATES`, the disc of simulation distance 4. */
+/**
+ * DT1's engine over `DT1_SIM_REGION` (`storeSimRunOf`, worker bundle `dt1SimWorkerDir`), at `DT1_SIM_MAX_UPDATES`, the
+ * disc of simulation distance 4.
+ */
 function dt1Engine(o: { order: RegionOrder; threads: 1 | 4; cache: boolean; diff?: ReadonlyMap<number, ColumnDiff> }): Promise<StoreSimRun> {
   const tier = (process.env.METRICS_TIER ?? 'fast') as 'fast' | 'quick' | 'full';
   return storeSimRunOf({
-    ...DT1_SIM_REGION, workerDir: dt1WorkerDir(tier), disc: 4, maxUpdates: DT1_SIM_MAX_UPDATES, order: o.order, threads: o.threads, cache: o.cache,
+    ...DT1_SIM_REGION, workerDir: dt1SimWorkerDir(tier), disc: 4, maxUpdates: DT1_SIM_MAX_UPDATES, order: o.order, threads: o.threads, cache: o.cache,
     ...(o.diff === undefined ? {} : { diff: o.diff }),
   });
 }
@@ -1421,66 +1425,108 @@ async function dt1SaveAndRead(run: StoreSimRun): Promise<Array<{ key: number; de
   return keys.map((k, i) => ({ key: k[1], decoded: decodeColumnDiff(values[i] as Uint8Array, states) }));
 }
 
+/** DT1's engine state between two stretches of ticks: the engine, the next edit and the offset of its `simTick`. */
+interface Dt1Leg {
+  readonly run: StoreSimRun;
+  next: number;
+  readonly offset: number;
+}
+
+/**
+ * Ticks `leg` until `offset + simTick` reads `stop` (a held tick, §2.3, does not advance it), applying `DT1_SIM_EDITS`
+ * at their ticks before the tick that reaches them and those due at `stop` too; `before(t)` runs before each tick.
+ */
+function dt1Advance(leg: Dt1Leg, stop: number, before: (t: number) => void = () => {}): void {
+  for (;;) {
+    const t = leg.offset + leg.run.sim.simTick;
+    while (leg.next < DT1_SIM_EDITS.length && DT1_SIM_EDITS[leg.next]!.atTick === t) {
+      const { atTick, edit } = DT1_SIM_EDITS[leg.next++]!;
+      dt1Apply(leg.run, atTick, edit);
+    }
+    if (leg.next < DT1_SIM_EDITS.length && DT1_SIM_EDITS[leg.next]!.atTick < t) throw new Error('runDt1Sim: DT1_SIM_EDITS out of order');
+    if (t >= stop) return;
+    before(t);
+    leg.run.tick();
+  }
+}
+
+/** `leg` at `DT1_SIM_TICKS`: every edit applied, and its state's `simStateHash`. */
+function dt1Hash(leg: Dt1Leg): string {
+  if (leg.next < DT1_SIM_EDITS.length) throw new Error(`runDt1Sim: ${DT1_SIM_EDITS.length - leg.next} edits not applied by tick ${DT1_SIM_TICKS}`);
+  return simStateHash(leg.run.diffs, leg.run.sim, leg.run.genKey);
+}
+
 /**
  * One DT1 sim run (§12.1, §10; the SP7c plan's Task 41): `DT1_SIM_REGION` generated up to 'L' in `o.order` on
  * `o.threads` threads, through the region cache when `o.cache`; the engine as the sim worker wires it (`storeSimRunOf`)
  * at `DT1_SIM_MAX_UPDATES`, the disc over the region; `DT1_SIM_EDITS` at their ticks; ticks until `simTick` reads
- * `DT1_SIM_TICKS` (a held tick, §2.3, does not advance it); `simStateHash`. With `o.reloadAt`, once `simTick` reads it:
- * the flush and the load through bytes (`dt1SaveAndRead`), the region regenerated spiral on 1 thread with the decoded
- * entries overlaid (`genRegion`'s `diff`), a fresh engine and DiffStore loading them and every column's decoded ticks
- * (`loadTicks`), the same disc, then the remaining ticks. Every edit must fall at or before `o.reloadAt`.
+ * `DT1_SIM_TICKS` (a held tick, §2.3, does not advance it); `simStateHash`. With `o.reloadAt`, `runDt1SimReloaded`'s
+ * reloaded run.
  */
 export async function runDt1Sim(o: Dt1SimOptions): Promise<Dt1SimRun> {
+  if (o.reloadAt !== null) return (await runDt1SimReloaded({ ...o, reloadAt: o.reloadAt })).reloaded;
   const t0 = performance.now();
-  if (o.reloadAt !== null && DT1_SIM_EDITS.some((e) => e.atTick > o.reloadAt!)) throw new Error('runDt1Sim: an edit after the reload');
-  let run = await dt1Engine(o);
-  const cacheHit = run.cacheHit;
-  let next = 0;
-  let offset = 0;
-  let classifyParked = 0;
-  let deferredAtReload = 0;
-  let tickOnlyAtReload = 0;
+  const leg: Dt1Leg = { run: await dt1Engine(o), next: 0, offset: 0 };
+  dt1Advance(leg, DT1_SIM_TICKS);
+  return {
+    hash: dt1Hash(leg), classifyParked: leg.run.sim.classifyParked, deferredAtReload: 0, tickOnlyAtReload: 0, cacheHit: leg.run.cacheHit,
+    seconds: (performance.now() - t0) / 1000,
+  };
+}
+
+/**
+ * Two DT1 sim runs from one generation (SP7c Task 41b, rulings R40): `o` without a reload (`base`), and `o` saved and
+ * reloaded once `simTick` reads `o.reloadAt` (`reloaded`). Both run the same region generated the same way (`o.order`,
+ * `o.threads`, `o.cache`), the same edits and the same ticks up to `o.reloadAt`, so they share that stretch: one engine
+ * runs it, then the flush and the load through bytes (`dt1SaveAndRead`: it takes the DiffStore's dirty set, which no
+ * tick and no hash reads, and reads the engine's ticks), the region regenerated spiral on 1 thread with the decoded
+ * entries overlaid (`genRegion`'s `diff`), a fresh engine and DiffStore loading them and every column's decoded ticks
+ * (`loadTicks`), the same disc, and the remaining ticks on it; the first engine runs its remaining ticks too. Every
+ * edit must fall at or before `o.reloadAt`. `base.seconds` is the generation and the first engine's ticks;
+ * `reloaded.seconds` the flush, the regeneration and the second engine's ticks.
+ */
+export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: number }): Promise<{ readonly base: Dt1SimRun; readonly reloaded: Dt1SimRun }> {
+  const t0 = performance.now();
+  if (DT1_SIM_EDITS.some((e) => e.atTick > o.reloadAt)) throw new Error('runDt1Sim: an edit after the reload');
+  const first: Dt1Leg = { run: await dt1Engine(o), next: 0, offset: 0 };
   /** The voxels (`voxelKey`) pending and due by the reload's tick, read just before the tick that reaches it. */
   let dueAtReload = new Set<number>();
-  for (;;) {
-    const t = offset + run.sim.simTick;
-    while (next < DT1_SIM_EDITS.length && DT1_SIM_EDITS[next]!.atTick === t) {
-      const { atTick, edit } = DT1_SIM_EDITS[next++]!;
-      dt1Apply(run, atTick, edit);
+  dt1Advance(first, o.reloadAt, (t) => {
+    if (t !== o.reloadAt - 1) return;
+    dueAtReload = new Set();
+    for (const key of first.run.sim.pendingColumns()) {
+      const cx = colKeyCx(key);
+      const cz = colKeyCz(key);
+      for (const tk of first.run.sim.ticksOf(cx, cz)) if (tk.dueOffset <= 1) dueAtReload.add(key * 98_304 + tk.packedPos);
     }
-    if (next < DT1_SIM_EDITS.length && DT1_SIM_EDITS[next]!.atTick < t) throw new Error('runDt1Sim: DT1_SIM_EDITS out of order');
-    if (o.reloadAt !== null && t === o.reloadAt && offset === 0) {
-      const saved = await dt1SaveAndRead(run);
-      classifyParked += run.sim.classifyParked;
-      const diff = new Map<number, ColumnDiff>();
-      for (const { key, decoded } of saved) {
-        if (decoded.diff.sy.length > 0) diff.set(key, decoded.diff);
-        else if (decoded.ticks.length > 0) tickOnlyAtReload++;
-        const cx = colKeyCx(key);
-        const cz = colKeyCz(key);
-        for (const tk of decoded.ticks) {
-          if (tk.dueOffset === 1 && dueAtReload.has(colKey(cx, cz) * 98_304 + tk.packedPos)) deferredAtReload++;
-        }
-      }
-      run = await dt1Engine({ order: 'spiral', threads: 1, cache: false, diff });
-      for (const { key, decoded } of saved) run.sim.loadTicks(colKeyCx(key), colKeyCz(key), decoded.ticks);
-      offset = o.reloadAt;
-      continue;
+  });
+  const t1 = performance.now();
+  const saved = await dt1SaveAndRead(first.run);
+  const parkedAtReload = first.run.sim.classifyParked;
+  let deferredAtReload = 0;
+  let tickOnlyAtReload = 0;
+  const diff = new Map<number, ColumnDiff>();
+  for (const { key, decoded } of saved) {
+    if (decoded.diff.sy.length > 0) diff.set(key, decoded.diff);
+    else if (decoded.ticks.length > 0) tickOnlyAtReload++;
+    const cx = colKeyCx(key);
+    const cz = colKeyCz(key);
+    for (const tk of decoded.ticks) {
+      if (tk.dueOffset === 1 && dueAtReload.has(colKey(cx, cz) * 98_304 + tk.packedPos)) deferredAtReload++;
     }
-    if (t >= DT1_SIM_TICKS) break;
-    if (o.reloadAt !== null && offset === 0 && t === o.reloadAt - 1) {
-      dueAtReload = new Set();
-      for (const key of run.sim.pendingColumns()) {
-        const cx = colKeyCx(key);
-        const cz = colKeyCz(key);
-        for (const tk of run.sim.ticksOf(cx, cz)) if (tk.dueOffset <= 1) dueAtReload.add(key * 98_304 + tk.packedPos);
-      }
-    }
-    run.tick();
   }
-  if (next < DT1_SIM_EDITS.length) throw new Error(`runDt1Sim: ${DT1_SIM_EDITS.length - next} edits not applied by tick ${DT1_SIM_TICKS}`);
-  return {
-    hash: simStateHash(run.diffs, run.sim, run.genKey), classifyParked: classifyParked + run.sim.classifyParked, deferredAtReload, tickOnlyAtReload,
-    cacheHit, seconds: (performance.now() - t0) / 1000,
+  const second: Dt1Leg = { run: await dt1Engine({ order: 'spiral', threads: 1, cache: false, diff }), next: first.next, offset: o.reloadAt };
+  for (const { key, decoded } of saved) second.run.sim.loadTicks(colKeyCx(key), colKeyCz(key), decoded.ticks);
+  dt1Advance(second, DT1_SIM_TICKS);
+  const reloaded: Dt1SimRun = {
+    hash: dt1Hash(second), classifyParked: parkedAtReload + second.run.sim.classifyParked, deferredAtReload, tickOnlyAtReload,
+    cacheHit: first.run.cacheHit, seconds: (performance.now() - t1) / 1000,
   };
+  const t2 = performance.now();
+  dt1Advance(first, DT1_SIM_TICKS);
+  const base: Dt1SimRun = {
+    hash: dt1Hash(first), classifyParked: first.run.sim.classifyParked, deferredAtReload: 0, tickOnlyAtReload: 0, cacheHit: first.run.cacheHit,
+    seconds: (t1 - t0 + performance.now() - t2) / 1000,
+  };
+  return { base, reloaded };
 }

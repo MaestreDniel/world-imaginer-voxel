@@ -76,7 +76,7 @@ export const THRESHOLDS: ThresholdTable = {
   // a column decorated alone against the window (`region.metric.ts`, `.out/DT1.settle.json`).
   // SP7c spec §12.1, §10 (Task 41): `simDiffs`, the sim's DiffStore and pending ticks after a scripted edit list and 400
   // ticks, over orders, threads, warmth and a save and reload at tick 200, runs whose hash differs from the first's
-  // (`region.metric.ts`, `.out/DT1.sim.json`).
+  // (`dt1Sim.metric.ts`, out of `region.metric.ts` since Task 41b; `.out/DT1.sim.json`).
   DT1: {
     mismatches: { max: 0, activeFrom: 'SP3a' }, lightMismatches: { max: 0, activeFrom: 'SP4a' },
     carverCache: { max: 0, activeFrom: 'SP6a' }, isolated: { max: 0, activeFrom: 'SP6a' },

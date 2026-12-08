@@ -107,7 +107,9 @@ export const SHARDS = {
   // workers: estimate vitest 226-295 s, job 4:10-5:20, measured by SP7b Task 7. No env; quick stays at 11 jobs. SP7c
   // spec §1 (lever 1): SP7b's exit read this job at 5:32 cold (params 288 s beside region 250 s), the wall's pole, so U2
   // runs here as its leaf range 0/2 (`METRICS_U2_PART=0/2`, 104 leaves, and U4) and its range 1/2 in `render` (above);
-  // SP7c Task 2's cold local simulation: region alone 137.1 s, with part 0 150.1 s, projected job 4:39.
+  // SP7c Task 2's cold local simulation: region alone 137.1 s, with part 0 150.1 s, projected job 4:39. SP7c Task 41b
+  // (rulings R40): DT1's sim part (Task 41) ran here inside `region.metric.ts` (region 293.6 s, its sim test 44.1 s,
+  // beside params 177.8 s: the job 5:20 in run 48134738565), so it moved to `dt1Sim.metric.ts`, which runs in `rest`.
   'region-params': { files: [`${DIR}/region.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_U2_PART: '0/2' } },
   rest: null,
 };
