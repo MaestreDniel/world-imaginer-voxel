@@ -1533,6 +1533,14 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
   let tiledO: SettleOrigins | null = null;
 
   beforeAll(async () => {
+    // The 1-worker and 4-worker runs start first and run beside the in-process side (SP7c Task 35e, rulings R30): their
+    // threads measure while this one does, each run with its own workers and stores. The region cache is written
+    // atomically (`writeRegionDump`), so a run that asks for a region before the loop below has stored it generates it
+    // too, to the same bytes.
+    const workerRuns = Promise.all([
+      measureCaveRegions(SITES, { ...OPTS, workers: 1 }), measureCaveRegions(SITES, { ...OPTS, workers: 4 }),
+    ]);
+    workerRuns.catch(() => undefined); // awaited below; this keeps an early failure from being an unhandled rejection meanwhile
     for (const [k, s] of SITES.entries()) {
       const params = resolveProfile(s.profile);
       const { view } = await genRegion({
@@ -1549,8 +1557,7 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
         tiled = settleRegion(view, 8, tiledO);
       }
     }
-    one = await measureCaveRegions(SITES, { ...OPTS, workers: 1 });
-    four = await measureCaveRegions(SITES, { ...OPTS, workers: 4 });
+    [one, four] = await workerRuns;
   }, 900_000);
 
   test('per-region counts in a worker equal the in-process ones: CaveRegionCounts, CaveC7C9Counts, B3\'s border and abyss-rock counts, the poses and referenceCarve\'s counts', () => {

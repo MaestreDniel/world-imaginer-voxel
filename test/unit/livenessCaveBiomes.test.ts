@@ -4,11 +4,11 @@
  */
 import { describe, expect, test } from 'vitest';
 import { SCHEMA } from '../../src/core/params/schema';
-import { biomeWitness, CAVE_SLOTS, caveColumn, intendedClass, leafLiveness, u2Leaves } from '../../src/metrics/liveness';
+import { biomeWitness, intendedClass, leafLiveness, u2Leaves } from '../../src/metrics/liveness';
 import { fillColumnT } from '../../src/metrics/region';
 import { createStore } from '../../src/world/store/store';
 import {
-  CAVERNS_VIA, TUNNELS_VIA, BIOME_LEAVES, leaf, CTX, columns,
+  CAVERNS_VIA, TUNNELS_VIA, BIOME_LEAVES, leaf, CTX, columns, pinnedCaves,
 } from './fixtures/liveness';
 
 describe('the cave-biome leaves (SP6b Task 17; spec §12.7, Spec correction 5)', () => {
@@ -74,7 +74,7 @@ describe('the cave-biome leaves (SP6b Task 17; spec §12.7, Spec correction 5)',
   });
 
   test('each is decided: live on a class column (the cave columns first) or on its bounded biome witness, whose T column holds a biome it reads; its own witness search finds a column too', () => {
-    const all = [...columns(), ...CAVE_SLOTS.map((slot) => caveColumn(CTX, slot)!)];
+    const all = [...columns(), ...pinnedCaves()];
     for (const p of BIOME_LEAVES) {
       const r = leafLiveness(CTX, p, all);
       expect([p, r.live, r.via]).toEqual([p, true, BIOME_PINS[p]]);

@@ -7,8 +7,8 @@
 import { describe, expect, test } from 'vitest';
 import { SCHEMA } from '../../src/core/params/schema';
 import { checkRegistry, prefixCovers, STAGES } from '../../src/core/stage/registry';
-import { CAVE_SLOTS, caveColumn, caveSlotLeaves, leafLiveness, springWitness, u2Leaves } from '../../src/metrics/liveness';
-import { CTX, SPRING_LEAVES, columns, leaf } from './fixtures/liveness';
+import { CAVE_SLOTS, caveSlotLeaves, leafLiveness, springWitness, u2Leaves } from '../../src/metrics/liveness';
+import { CTX, SPRING_LEAVES, columns, leaf, pinnedCaves } from './fixtures/liveness';
 import { SPRING_VERDICT, springsAccepted } from './fixtures/livenessSp7a';
 
 describe('the water springs\' leaves in U2 (SP7a spec §3.5, §13.7; Task 19, Spec correction 5)', () => {
@@ -24,7 +24,7 @@ describe('the water springs\' leaves in U2 (SP7a spec §3.5, §13.7; Task 19, Sp
   });
 
   test('each of the 2 is decided on the mountain witness: a column whose springs step accepts a water spring at the defaults, where a step changes the T column', () => {
-    const all = [...columns(), ...CAVE_SLOTS.map((slot) => caveColumn(CTX, slot)!)];
+    const all = [...columns(), ...pinnedCaves()];
     const lines: string[] = [];
     for (const p of SPRING_LEAVES) {
       const r = leafLiveness(CTX, p, all);

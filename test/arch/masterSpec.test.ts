@@ -3150,9 +3150,11 @@ describe('master spec amendments (SP6b §15)', () => {
     expect(def).not.toContain('recorded until D25');
   });
 
-  test('§1\'s ci.yml line names the four unit shards and the 20 parallel test jobs, as the shard tables hold them (SP6b spec §15 item 6, Task 58)', () => {
+  test('§1\'s ci.yml line names the four unit shards and the 20 parallel test jobs, as the shard tables hold them (SP6b spec §15 item 6, Task 58; SP7c Task 35e, rulings R30)', () => {
     const entry = layoutEntry(/^\s+\.github\/workflows\/ci\.yml /);
-    // Moved from the SP4b and SP4c describes, which pinned "the two unit shards".
+    // Moved from the SP4b and SP4c describes, which pinned "the two unit shards"; SP6b's four. SP7c Task 35d's fifth
+    // (`heavy-c`, 21 jobs) is folded back by Task 35e: GitHub's Free plan runs 20 jobs at once (the user's choice of
+    // 2026-12-08, rulings R30).
     expect(entry).toContain('the four unit shards (`.github/scripts/unitShards.mjs`), the metrics-fast shards (`.github/scripts/fastShards.mjs`) and the metrics-quick shards (cached)');
     expect(entry).toContain('(amended 2026-10-20: parallel CI jobs; SP4b: the unit shards; SP4c: the metrics-fast shards; SP6b: four unit shards, 20 parallel test jobs)');
     expect(Object.keys(UNIT_SHARDS)).toHaveLength(4);
