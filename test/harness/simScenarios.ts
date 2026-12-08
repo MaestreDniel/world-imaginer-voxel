@@ -27,7 +27,7 @@ import { encodeColumnSections } from '../../src/persist/diffCodec';
 import { createDiffStore, NO_ENTRY, type DiffStore } from '../../src/sim/diffStore';
 import { createDrainMaps, type DrainMaps } from '../../src/sim/drainMap';
 import { applyEdits, createEditScratch, entryFor, type Edit, type EditHooks } from '../../src/sim/edits';
-import { createFluidSim, voxelClass, type FluidSim, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
+import { createFluidSim, voxelClass, type FluidSim, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler, type Permanence } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../../src/sim/simAccess';
@@ -396,16 +396,6 @@ function engineWorld(w: SimWorld): StepWorld {
 }
 
 /**
- * The engine's stepper (`createFluidSim`'s `stepper` field), whose `absorbed` (net, §3.5) and `missing` `FluidSim` does
- * not expose.
- */
-function stepperOf(sim: FluidSim): Stepper {
-  const stepper = (sim as unknown as { readonly stepper?: Stepper }).stepper;
-  if (stepper === undefined || typeof stepper.absorbed !== 'number') throw new Error('stepperOf: the engine has no stepper');
-  return stepper;
-}
-
-/**
  * The tick engine over `s.world` (`runScenario`'s; nothing scheduled): `createFluidSim` over its engine world, its class
  * function, a permanent derivation, drain maps and `openWater`, the derivation cache on, every write handed to `log`.
  */
@@ -470,8 +460,7 @@ export function runScenario(s: SimScenario, maxTicks: number): ScenarioRun {
     }
     if (sim.pendingCount() > 0 || step + 1 >= s.edits.length) break;
   }
-  const stepper = stepperOf(sim);
-  return { ticks, atRest: sim.pendingCount() === 0 && sim.parkedCount() === 0, log, absorbed: stepper.absorbed, editEighths, firstArrival, missing: stepper.missing };
+  return { ticks, atRest: sim.pendingCount() === 0 && sim.parkedCount() === 0, log, absorbed: sim.absorbed, editEighths, firstArrival, missing: sim.missing };
 }
 
 /** Σ `volumeOf` over the water of `box` whose class (`voxelClass` by `world.classOf`) is finite: its finite eighths. */
