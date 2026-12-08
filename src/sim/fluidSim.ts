@@ -155,7 +155,11 @@
  *   `setDisc` parks every heap entry outside the new disc with max(0, due − simTick) (filtered and re-heaped). Each
  *   tick's start (before simTick advances), `setDisc` and `resume(cx, cz)` re-queue every parked column inside the disc
  *   that may tick, ascending, its entries in index order at simTick + remaining, keeping the earlier dueTick of a
- *   pending voxel. A parked remaining delay does not run down: parked ticks cost nothing. `nextDue()` is the heap top,
+ *   pending voxel; `setDisc` then re-queues, of every parked column inside the disc that may not tick, the entries with
+ *   a remaining delay (`runDownInside`; §7, a column entering the disc), which run down in the heap and park at their
+ *   pop with 0. So a parked entry inside the disc holds 0, and a pending one, between ticks, ≥ 1 unless re-queued
+ *   since the last tick (the trailer's reload rests on it, below). A parked remaining delay does not run down: parked
+ *   ticks cost nothing. `nextDue()` is the heap top,
  *   else simTick + 1 while a parked column lies inside the disc (§4.4: re-checked each tick, as the sim worker sees no
  *   Publish), else −1.
  * - **Store limits** (§4.2): `tick(false)` takes the due entries as a tick does, up to the cap, parking as above, and
@@ -169,9 +173,14 @@
  *   sorted by the column-local index, the first 65,535 (`trailerOver` counts the rest); the heap's per-column index is
  *   rebuilt by one walk when the heap changed. The `markDirty` option receives, once per tick and once per `setDisc`,
  *   the columns whose tick set changed (ascending), so the handler's flush re-encodes them; `pendingColumns` names the
- *   columns whose pending offsets fall with each tick. `loadTicks(cx, cz, ticks)` (a load, §8.1) parks a saved column's
- *   ticks with their `dueOffset`, so they re-enter the heap at `simTick` + `dueOffset` once the column may tick, in
- *   index order (a deferred tick, offset 1, before the rest), marking nothing: the loaded set is the saved one.
+ *   columns whose pending offsets fall with each tick. `loadTicks(cx, cz, ticks)` (a load, §8.1) restores a saved
+ *   column's ticks as they were: inside a disc set already, an offset ≥ 1 pending at `simTick` + `dueOffset` (it was
+ *   pending, so it runs down as it would have, whether or not the column may tick), an offset 0 parked (it was parked,
+ *   or re-queued since the last tick, which the next tick's start does again under the same key); outside the disc,
+ *   and before the first `setDisc` (a load precedes the first `view`), parked with its `dueOffset`, which that
+ *   `setDisc` sorts as above. Re-queued entries enter in index order (a deferred tick, offset 1, before the rest). It
+ *   marks nothing: the loaded set is the saved one. So a reload whose first `setDisc` comes before its first tick runs
+ *   on as the uninterrupted engine (§10; DT1's reload leg, `fluidSim.test.ts`' reload cases).
  * - **A terrain Apply** (§8.3, D27, D40): `dropAllTicks()` empties the heap, its dedup map, every parked list and the
  *   derivation cache (the stepper's `dropAll`: the kept derivations and the proto-source lists, read from protos the
  *   Apply regenerates), and returns the colKeys that held ticks, so the handler's next flush rewrites them without.
@@ -1291,7 +1300,8 @@ export interface FluidSim {
   nextDue(): number;
   /**
    * Sets the simulation disc (§7): column (cx, cz), radius `simDistance` (`inSimDisc`). Every pending entry outside it
-   * parks with its remaining delay, then every parked column inside it that may tick resumes.
+   * parks with its remaining delay, then every parked column inside it that may tick resumes, and every other parked
+   * column inside it re-queues its entries with a remaining delay (they run down and park at their pop with 0).
    */
   setDisc(cx: number, cz: number, simDistance: number): void;
   /** Re-checks parked column (cx, cz) at once, resuming its entries when it may tick (the handler's, on a Publish). */
@@ -1329,10 +1339,12 @@ export interface FluidSim {
   /** The colKeys of the columns holding pending entries (the heap's; parked ones not counted), ascending. */
   pendingColumns(): Float64Array;
   /**
-   * A saved column's ticks at load (§8.1, D27): each parked with its `dueOffset` as its remaining delay, so it re-enters
-   * the heap at `simTick` + `dueOffset` once column (cx, cz) may tick (in the disc, with its data); a voxel parked
-   * already keeps the least delay, a pending one the earlier dueTick. A `packedPos` naming no voxel of the column (≥
-   * 98,304) is ignored. The loaded set is the saved one, so no column is marked for `markDirty`.
+   * A saved column's ticks at load (§8.1, D27), as they were at the save: inside a disc set already, a `dueOffset` ≥ 1
+   * pending at `simTick` + `dueOffset` (it runs down whether or not column (cx, cz) may tick, parking at its pop if it
+   * may not) and an offset 0 parked; outside the disc, or before the first `setDisc`, parked with its `dueOffset`, so
+   * that `setDisc` parks, re-queues or runs it down as it does any parked entry. A voxel parked already keeps the least
+   * delay, a pending one the earlier dueTick. A `packedPos` naming no voxel of the column (≥ 98,304) is ignored. The
+   * loaded set is the saved one, so no column is marked for `markDirty`.
    */
   loadTicks(cx: number, cz: number, ticks: readonly FluidTick[]): void;
   /**
@@ -1789,6 +1801,37 @@ class Engine implements FluidSim {
     for (const key of keys) if (this.check(KEY_CX(key), KEY_CZ(key)) === OK) this.requeue(key);
   }
 
+  /**
+   * Re-queues, of every parked column inside the disc that may not tick (`resumeInside` ran), the entries with a
+   * remaining delay, ascending, in index order (§7: a column entering the disc): they run down in the heap and park at
+   * their pop with 0, so a parked entry inside the disc holds 0, as the trailer's reload assumes (§8.1, `loadTicks`).
+   */
+  runDownInside(): void {
+    if (this.inside.size === 0) return;
+    const keys = Array.from(this.inside).sort((a, b) => a - b);
+    for (const key of keys) {
+      const m = this.parked.get(key)!;
+      const cx = KEY_CX(key);
+      const cz = KEY_CZ(key);
+      const kbase = key * INDEX_SPAN;
+      const idxs = Array.from(m.keys()).sort((a, b) => a - b);
+      let moved = false;
+      for (const idx of idxs) {
+        const left = m.get(idx)!;
+        if (left === 0) continue;
+        m.delete(idx);
+        this.enqueue(this.tickN + left, cz, cx, idx, kbase + idx);
+        moved = true;
+      }
+      if (!moved) continue;
+      if (m.size === 0) {
+        this.parked.delete(key);
+        this.inside.delete(key);
+      }
+      if (this.markDirty !== null) this.mark(key);
+    }
+  }
+
   setDisc(cx: number, cz: number, simDistance: number): void {
     this.discSet = true;
     this.discCx = cx;
@@ -1817,6 +1860,7 @@ class Engine implements FluidSim {
     this.inside.clear();
     for (const key of this.parked.keys()) if (this.inDisc(KEY_CX(key), KEY_CZ(key))) this.inside.add(key);
     this.resumeInside();
+    this.runDownInside();
     this.flushMarked();
   }
 
@@ -1905,23 +1949,38 @@ class Engine implements FluidSim {
     if (ticks.length === 0) return;
     const key = KEY(cx, cz);
     const kbase = key * INDEX_SPAN;
+    const inside = this.inDisc(cx, cz);
+    const runsDown = this.discSet && inside;
+    // The loaded set is the saved one: the pushes below leave unmarked a column that was not marked already.
+    const wasMarked = this.marked.has(key);
+    let m = this.parked.get(key);
     for (const t of ticks) {
       const idx = t.packedPos;
       if (!(idx >= 0 && idx < INDEX_SPAN)) continue;
-      // A voxel is never pending and parked at once: one pending already (scheduled before the load) keeps the earlier.
-      if (this.pos.get(kbase + idx) >= 0) {
+      // A voxel is never pending and parked at once: one parked already keeps the least delay, one pending already
+      // (scheduled before the load) the earlier dueTick.
+      const had = m === undefined ? undefined : m.get(idx);
+      if (had !== undefined) {
+        if (t.dueOffset < had) m!.set(idx, t.dueOffset);
+        continue;
+      }
+      // Inside a disc set already, an offset ≥ 1 was pending at the save (an entry parked inside the disc holds 0,
+      // `runDownInside`): pending again, it runs down as it would have (§8.1, §10). An offset 0 parks: an entry parked at
+      // its pop, or one re-queued since the last tick, which the next tick's start re-queues at the same dueTick when its
+      // column may tick. Before the first `setDisc` (a load precedes the first `view`) every tick parks, and that
+      // `setDisc` sorts them: parked outside it, re-queued or running down inside it.
+      if (this.pos.get(kbase + idx) >= 0 || (runsDown && t.dueOffset > 0)) {
         this.enqueue(this.tickN + t.dueOffset, cz, cx, idx, kbase + idx);
         continue;
       }
-      let m = this.parked.get(key);
       if (m === undefined) {
         m = new Map();
         this.parked.set(key, m);
-        if (this.inDisc(cx, cz)) this.inside.add(key);
+        if (inside) this.inside.add(key);
       }
-      const had = m.get(idx);
-      if (had === undefined || t.dueOffset < had) m.set(idx, t.dueOffset);
+      m.set(idx, t.dueOffset);
     }
+    if (!wasMarked && this.marked.delete(key)) this.lastMarked = Number.NaN;
   }
 
   dropAllTicks(): Float64Array {

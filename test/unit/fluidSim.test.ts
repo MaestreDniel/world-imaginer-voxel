@@ -1372,6 +1372,87 @@ describe('saved ticks at load: loadTicks (SP7c §8.1, D27)', () => {
     expect(b.finiteEighths()).toBe(a.finiteEighths());
     expect(values(b)).toEqual(values(a));
   });
+
+  /** The ticks at which `log`'s pops wrote, offset by `from` (a reloaded engine's simTick restarts at 0). */
+  const writeTicks = (log: readonly Logged[], from: number): number[] => log.map((e) => e.tick + from);
+  type Saved = ReturnType<FluidSim['ticksOf']>;
+
+  test('a disc column that cannot tick at the save: its loaded ticks run down in the heap as the uninterrupted run\'s do, and resume at the same tick', () => {
+    // A cell of (0, 0), whose 3 × 3 holds the unpublished (−1, −1): its tick, due at tick 5, runs down in the heap and
+    // parks at its pop (remaining 0) until (−1, −1) is Published before tick 8, which runs it. Run B saves at tick 2
+    // (offset 3) and a fresh engine gets the same disc, then loads it (DT1's order): inside the disc, so it runs down
+    // from 3 as A's does.
+    const cell = CELLS.find(([x, , z]) => x >> 4 === 0 && z >> 4 === 0)!;
+    const run = (reloadAt: number | null): { writes: number[]; ticks: Saved[] } => {
+      const w = cellsWorld([cell]);
+      w.unpublish(-1, -1);
+      const logA: Logged[] = [];
+      const logB: Logged[] = [];
+      let sim = simOf(w, { log: logA });
+      sim.setDisc(0, 0, 2);
+      sim.schedule(cell[0], cell[1], cell[2], 5);
+      const ticks: Saved[] = [];
+      for (let t = 0; t < 12; t++) {
+        if (t === reloadAt) {
+          const saved = sim.ticksOf(0, 0);
+          sim = simOf(w, { log: logB });
+          sim.setDisc(0, 0, 2);
+          sim.loadTicks(0, 0, saved);
+          expect([sim.pendingCount(), sim.parkedCount()], 'pending, as it was at the save').toEqual([1, 0]);
+        }
+        if (t === 7) w.publish(-1, -1);
+        ticks.push(sim.ticksOf(0, 0));
+        sim.tick();
+      }
+      return { writes: [...writeTicks(logA, 0), ...writeTicks(logB, reloadAt ?? 0)], ticks };
+    };
+    const a = run(null);
+    expect(a.writes).toEqual([8]);
+    expect(a.ticks.slice(2, 6).map((ts) => ts.map((t) => t.dueOffset))).toEqual([[3], [2], [1], [0]]);
+    const b = run(2);
+    expect(b.writes).toEqual(a.writes);
+    expect(b.ticks).toEqual(a.ticks);
+  });
+
+  test('a parked column entering the disc where it cannot tick: its ticks run down in the heap and park at their pop, so a reload there resumes them at the same tick', () => {
+    // The cell's tick, due 5 ahead, parks with 5 outside the disc (frozen over 2 ticks); the disc comes back at tick 2
+    // with (−1, −1) unpublished: the tick enters the heap at 2 + 5 (§7: a column entering the disc), runs down, parks at
+    // its pop at tick 7 with 0 and runs at tick 10, (−1, −1) Published before it. Run B saves at tick 4 (offset 3) and a
+    // fresh engine loads it, then gets the same disc (a load, then `view`).
+    const cell = CELLS.find(([x, , z]) => x >> 4 === 0 && z >> 4 === 0)!;
+    const run = (reloadAt: number | null): { writes: number[]; ticks: Saved[] } => {
+      const w = cellsWorld([cell]);
+      w.unpublish(-1, -1);
+      const logA: Logged[] = [];
+      const logB: Logged[] = [];
+      let sim = simOf(w, { log: logA });
+      sim.schedule(cell[0], cell[1], cell[2], 5);
+      sim.setDisc(40, 0, 2);
+      const ticks: Saved[] = [];
+      for (let t = 0; t < 14; t++) {
+        if (t === 2) {
+          sim.setDisc(0, 0, 2);
+          expect([sim.pendingCount(), sim.parkedCount()], 'in the heap, running down').toEqual([1, 0]);
+        }
+        if (t === reloadAt) {
+          const saved = sim.ticksOf(0, 0);
+          sim = simOf(w, { log: logB });
+          sim.loadTicks(0, 0, saved);
+          sim.setDisc(0, 0, 2);
+        }
+        if (t === 9) w.publish(-1, -1);
+        ticks.push(sim.ticksOf(0, 0));
+        sim.tick();
+      }
+      return { writes: [...writeTicks(logA, 0), ...writeTicks(logB, reloadAt ?? 0)], ticks };
+    };
+    const a = run(null);
+    expect(a.writes).toEqual([10]);
+    expect(a.ticks.slice(0, 8).map((ts) => ts.map((t) => t.dueOffset))).toEqual([[5], [5], [5], [4], [3], [2], [1], [0]]);
+    const b = run(4);
+    expect(b.writes).toEqual(a.writes);
+    expect(b.ticks).toEqual(a.ticks);
+  });
 });
 
 describe('the stepper\'s counters through the engine: absorbed and missing (SP7c §2.2, §3.5; rulings R22)', () => {

@@ -1566,30 +1566,32 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       // E, in C's 3 × 3, stops being Published (the store's view-free test, as the engine reads it).
       const publishedAt = s.publishedAt.bind(s);
       const spy = vi.spyOn(s, 'publishedAt').mockImplementation((bx, bz) => (bx >> 4 === E[0] && bz >> 4 === E[1] ? false : publishedAt(bx, bz)));
-      // A view away parks the entries with their remaining 3 ticks; the view back brings C inside, where it may not tick.
+      // A view away parks the entries with their remaining 3 ticks; the view back brings C inside, where it may not tick:
+      // they re-enter the heap at simTick + 3 (§7: a column entering the disc), run down and park at their pop at tick 5
+      // with 0 (so a save and reload there resume them at the same tick, §8.1, §10).
       t.send({ type: 'view', seq: 1, cx: C[0] + 40, cz: C[1], simDistance: 2 });
       t.send({ type: 'view', seq: 2, cx: C[0], cz: C[1], simDistance: 2 });
       expect(t.got).toEqual([{ type: 'viewed', seq: 1 }, { type: 'viewed', seq: 2 }]);
-      expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([0, 7]);
+      expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([7, 0]);
+      expect(t.sim.ticksOf(...C).map((k) => k.dueOffset)).toEqual(new Array(7).fill(3));
+      t.clock.advance(150);
+      expect([t.sim.simTick, t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([5, 0, 7]);
+      expect(t.sim.ticksOf(...C).map((k) => k.dueOffset)).toEqual(new Array(7).fill(0));
       expect(t.sim.nextDue(), 'a parked column inside the disc keeps the loop awake').toBe(t.sim.simTick + 1);
       // The heap empty, the loop keeps waking, one tick per 50 ms, while C waits for E.
       for (let i = 0; i < 10; i++) {
         t.clock.advance(50);
         expect(t.clock.pending, 'the loop\'s timer re-armed').toBe(1);
       }
-      expect(t.sim.simTick).toBe(12);
+      expect(t.sim.simTick).toBe(15);
       expect(valueAt(store, ...p)).toBe(SOURCE);
       expect(t.sim.parkedCount()).toBe(7);
       expect(t.ticked()).toEqual([]);
       // E Published again: the next tick's start (§4.4: within one tick) re-queues C's entries at simTick + their
-      // remaining 3, so the source recedes at tick 15.
+      // remaining 0, so the source recedes in that tick, 16.
       spy.mockRestore();
       t.clock.advance(50);
-      expect([t.sim.simTick, t.sim.parkedCount(), t.sim.pendingCount()]).toEqual([13, 0, 7]);
-      t.clock.advance(50);
-      expect(valueAt(store, ...p)).toBe(SOURCE);
-      t.clock.advance(50);
-      expect(t.sim.simTick).toBe(15);
+      expect([t.sim.simTick, t.sim.parkedCount()]).toEqual([16, 0]);
       expect(valueAt(store, ...p)).toBe(val(AIR));
       t.handler.stop();
     });

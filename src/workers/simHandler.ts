@@ -26,10 +26,11 @@
  * `rewrite`, writes in one transaction `worlds` and, for such a table, every column re-encoded under today's ids (each
  * keeping its header genKey and its kept ticks), the history (a whole write), and the deletes of the skipped records
  * (still under the old table's ids); only then does it fill the DiffStore (`setColumn`, nothing dirty; a tick-only
- * column adds no entry) and the engine (`loadTicks`, each column's kept ticks parked until it may tick, SP7c §7), and
- * post `loaded`. A KV open or read failure, or a rewrite write that does not complete (ruling P3), is an INTERNAL `error`,
- * with nothing in the DiffStore. From a `load`'s arrival until it settles every later message waits, in arrival order;
- * a second `load` is BAD_MESSAGE. The load's `flushSeq`, genKey (a `Hash64`) and `updated` are kept for the flush.
+ * column adds no entry) and the engine (`loadTicks`, each column's kept ticks parked until the first `view`'s disc
+ * sorts them, SP7c §7, §8.1), and post `loaded`. A KV open or read failure, or a rewrite write that does not complete
+ * (ruling P3), is an INTERNAL `error`, with nothing in the DiffStore. From a `load`'s arrival until it settles every
+ * later message waits, in arrival order; a second `load` is BAD_MESSAGE. The load's `flushSeq`, genKey (a `Hash64`)
+ * and `updated` are kept for the flush.
  *
  * `flush` (spec §3.2, D18): with none in flight its synchronous part (`flushSyncPart`) runs at once: the dirty-column
  * set is taken, each column encoded under the header genKey with its ticks when it holds entries or ticks (SP7c §5.5,
@@ -112,8 +113,9 @@
  *   so a flush after ticks ran also re-encodes every column holding pending ticks (`pendingColumns`), changed or not
  *   (Task 27's review: two flushes a few ticks apart would else leave offsets high); parked ticks keep theirs.
  * - **At load** (§8.1, D27): each column's ticks kept under the world's genKey go to the engine's `loadTicks`, parked
- *   with their offsets until the column may tick (in the disc, its data Published), then the loop is woken; a load
- *   before the attach (no engine yet) hands them to the engine the attach builds.
+ *   with their offsets until the first `view`'s disc sorts them (outside it they stay parked; inside it they resume
+ *   when the column may tick, else their offsets run down in the heap as before the save), then the loop is woken; a
+ *   load before the attach (no engine yet) hands them to the engine the attach builds.
  * - **Old saves** (§8.2, D38): a `load` with `fluidSim` false (a world record without it, saved before SP7c) gives
  *   every decoded water entry without bit 7 bit 7 (lava untouched) before the rewrite and `setColumn`, and marks
  *   those columns dirty, so the next flush writes them with the page's `record` carrying `fluidSim: 1`; with `fluidSim`
