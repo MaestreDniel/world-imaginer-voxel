@@ -336,3 +336,105 @@ describe('the drain map\'s grids kept across ticks (rulings R26)', () => {
     expect(kept, 'the kept grids built fewer').toBeLessThan(built);
   });
 });
+
+describe('the drain map\'s layer reads and kept voxel bits (rulings R35)', () => {
+  /** The lake with an opening in each of its six columns, as above. */
+  const sixOpenings = (): SimWorld => {
+    const w = lakeWorld();
+    for (const [x, z] of [[8, 8], [24, 8], [36, 8], [8, 18], [24, 18], [36, 18]] as const) w.setBlock(x, 9, z, AIR);
+    return w;
+  };
+  const points: Array<[number, number, number]> = [];
+  for (let y = 9; y <= 11; y++) for (let z = -1; z <= 22; z++) for (let x = -1; x <= 42; x++) points.push([x, y, z]);
+  /**
+   * `viewOf` reading layers: the snapshot's start values and `w`'s generated values a layer at a time (`readLayer`,
+   * `cellOf`), each call counted in `calls.layers`; and `cell` counted in `calls.cells`.
+   */
+  const layerViewOf = (w: SimWorld, open: (x: number, y: number, z: number) => boolean, calls: { layers: number; cells: number }): DrainView => {
+    const start = w.snapshot();
+    const world = {
+      published: (cx: number, cz: number) => w.published(cx, cz),
+      generated: (x: number, y: number, z: number) => w.generated(x, y, z),
+      generatedLayer: (cx: number, cz: number, y: number, out: Int32Array, at: number) => {
+        for (let i = 0; i < 256; i++) out[at + i] = w.generated(16 * cx + (i & 15), y, 16 * cz + (i >> 4));
+      },
+    };
+    const v = drainView(world, (x, y, z) => start.valueAt(x, y, z), open, (cx, cz, y, out, at) => {
+      calls.layers++;
+      for (let i = 0; i < 256; i++) out[at + i] = start.valueAt(16 * cx + (i & 15), y, 16 * cz + (i >> 4));
+    });
+    const cell = v.cell;
+    v.cell = (x, y, z) => { calls.cells++; return cell(x, y, z); };
+    return v;
+  };
+
+  test('grids read through layers answer as voxel-by-voxel fresh builds through 300 random writes, kept across ticks', () => {
+    const w = sixOpenings();
+    const p = permanenceOf(w, 1);
+    const open = (x: number, y: number, z: number): boolean => p.openWater(x, y, z);
+    const calls = { layers: 0, cells: 0 };
+    const m = createDrainMaps();
+    m.beginTick(layerViewOf(w, open, calls), true);
+    const values = [AIR << 8, STONE << 8, (AIR << 8) | finite(8), (AIR << 8) | finite(3), (AIR << 8) | finite(1), (AIR << 8) | water(2), (AIR << 8) | WATER_SOURCE];
+    let s = 23;
+    const rnd = (): number => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 2 ** 32; };
+    for (let round = 0; round < 30; round++) {
+      for (let k = 0; k < 10; k++) {
+        const x = Math.floor(rnd() * 44) - 1;
+        const y = 9 + Math.floor(rnd() * 3);
+        const z = Math.floor(rnd() * 24) - 1;
+        const before = w.value(x, y, z);
+        const after = values[Math.floor(rnd() * values.length)]!;
+        if (before < 0) continue;
+        w.write(x, y, z, after);
+        const g = w.generated(x, y, z);
+        const bits = drainCell(after, g, open, x, y, z);
+        // Unknown changes (−1, an edit's) on every third write.
+        if (k % 3 === 0) m.invalidate(x, y, z);
+        else m.invalidate(x, y, z, drainCell(before, g, open, x, y, z) ^ bits, bits);
+      }
+      m.beginTick(layerViewOf(w, open, calls), true);
+      const fresh = mapsOf(viewOf(w, open));
+      const order = round % 2 === 0 ? points : [...points].reverse();
+      expect(order.map(([x, y, z]) => m.distance(x, y, z)), `round ${round}`).toEqual(order.map(([x, y, z]) => fresh.distance(x, y, z)));
+    }
+    expect(calls.cells, 'every voxel read through a layer').toBe(0);
+    expect(calls.layers).toBeGreaterThan(0);
+  });
+
+  test('a grid built again reads again only the voxels a write named; a tick with none reads nothing', () => {
+    const w = sixOpenings();
+    const p = permanenceOf(w, 1);
+    const open = (x: number, y: number, z: number): boolean => p.openWater(x, y, z);
+    const calls = { layers: 0, cells: 0 };
+    const m = createDrainMaps();
+    const tick = (): number[] => {
+      const v = viewOf(w, open);
+      const cell = v.cell;
+      v.cell = (x, y, z) => { calls.cells++; return cell(x, y, z); };
+      m.beginTick(v, true);
+      return points.map(([x, y, z]) => m.distance(x, y, z));
+    };
+    tick();
+    expect(calls.cells).toBeGreaterThan(points.length / 3);
+    calls.cells = 0;
+    tick();
+    expect(calls.cells, 'nothing written: every grid kept').toBe(0);
+    // A lake voxel the west opening's search reaches turns to stone: its grids are built again over kept bits.
+    w.write(5, 10, 10, STONE << 8);
+    const g = w.generated(5, 10, 10);
+    m.invalidate(5, 10, 10, drainCell(w.generated(5, 10, 10), g, open, 5, 10, 10) ^ drainCell(STONE << 8, g, open, 5, 10, 10), 0);
+    const after = tick();
+    expect(m.layersBuilt).toBeGreaterThan(0);
+    expect(calls.cells, 'only the written voxel read again').toBe(1);
+    expect(after).toEqual(points.map(([x, y, z]) => mapsOf(viewOf(w, open)).distance(x, y, z)));
+    // Within one tick a write changes nothing the tick reads: a voxel's bits are read again only from the next tick on.
+    calls.cells = 0;
+    const v = viewOf(w, open);
+    m.beginTick(v, true);
+    w.write(6, 10, 10, STONE << 8);
+    m.invalidate(6, 10, 10);
+    expect(points.map(([x, y, z]) => m.distance(x, y, z)), 'this tick reads its start').toEqual(after);
+    expect(calls.cells).toBe(0);
+  });
+});

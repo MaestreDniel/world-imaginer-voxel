@@ -59,6 +59,34 @@ function engineWorld(w: SimWorld): EngineWorld {
 }
 
 /**
+ * `engineWorld(w)` staging each tick's writes until `endTick` (as the store-backed world does, `simAccess.ts`), with
+ * the layer reads that world offers (rulings R35): `startLayer` (the values before the tick's writes), `generatedLayer`
+ * and `protoFluidLayer`, each call counted in `calls`.
+ */
+function stagedWorld(w: SimWorld, calls: { start: number; generated: number; proto: number }): EngineWorld {
+  const base = engineWorld(w);
+  const staged = new Map<string, readonly [number, number, number, number]>();
+  const layer = (read: (x: number, y: number, z: number) => number) => (cx: number, cz: number, y: number, out: Int32Array, at: number): void => {
+    for (let i = 0; i < 256; i++) out[at + i] = read(16 * cx + (i & 15), y, 16 * cz + (i >> 4));
+  };
+  const start = layer(base.value);
+  const generated = layer(base.generated);
+  const proto = layer(base.protoFluid);
+  return {
+    ...base,
+    value: (x, y, z) => staged.get(`${x},${y},${z}`)?.[3] ?? base.value(x, y, z),
+    write: (x, y, z, value) => { staged.set(`${x},${y},${z}`, [x, y, z, value]); },
+    endTick: () => {
+      for (const [x, y, z, value] of staged.values()) base.write(x, y, z, value);
+      staged.clear();
+    },
+    startLayer: (cx, cz, y, out, at) => { calls.start++; start(cx, cz, y, out, at); },
+    generatedLayer: (cx, cz, y, out, at) => { calls.generated++; generated(cx, cz, y, out, at); },
+    protoFluidLayer: (cx, cz, y, out, at) => { calls.proto++; proto(cx, cz, y, out, at); },
+  };
+}
+
+/**
  * The engine over `engineWorld(w)` (or `o.world`; `w`'s class function as it is now, a drain map, `w.openWater`), its
  * writes into `log`, with `o`'s other options.
  */
@@ -215,6 +243,67 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
     const order = log.map((e) => fullKey(5, e.x, e.y, e.z));
     expect([...order].sort(compareKeys)).toEqual(order);
     expect(new Set(log.map((e) => `${e.x},${e.y},${e.z}`)).size).toBe(10);
+  });
+
+  test('the deferral re-keyed in place pops the sequence of a sorted reference, with its counts and marks, over 3,000 random schedules at a low cap (rulings R35)', () => {
+    // A world whose every value reads −1 (each pop's step reads its own voxel once and stops) over Published columns
+    // with protos, so `value`'s calls are the pop sequence. The reference: per tick, the due entries sorted by the full
+    // key, the first `cap` popped, the rest due at the next tick; scheduling keeps the earlier dueTick.
+    const pops: number[][] = [];
+    const world: StepWorld = {
+      published: () => true,
+      value: (x, y, z) => { pops.push([x, y, z]); return -1; },
+      protoFluid: (_x, y) => (y >= MIN_Y && y < MIN_Y + HEIGHT ? 0 : -1),
+      generated: () => -1,
+      entry: () => NO_ENTRY,
+      write: () => { throw new Error('no write expected'); },
+    };
+    const cap = 37;
+    const calls: number[][] = [];
+    const sim = createFluidSim({
+      world, classOf: () => CLASS_MISSING, flow: createPermanentFlow(), drain: createDrainMaps(), maxUpdates: cap,
+      markDirty: (keys) => { calls.push([...keys]); },
+    });
+    const ref = new Map<string, { due: number; key: [number, number, number, number]; xyz: number[] }>();
+    const rnd = lcg(35);
+    let marks = new Set<number>();
+    let deferredSeen = 0;
+    for (let t = 1; t <= 60; t++) {
+      // Between ticks: 50 schedules over 9 columns around the origin, delays 1 … 6, some voxels again.
+      for (let i = 0; i < 50; i++) {
+        const x = Math.floor(rnd() * 48) - 24;
+        const z = Math.floor(rnd() * 48) - 24;
+        const y = Math.floor(rnd() * 4);
+        const delay = 1 + Math.floor(rnd() * 6);
+        sim.schedule(x, y, z, delay);
+        const id = `${x},${y},${z}`;
+        const had = ref.get(id);
+        const due = t - 1 + delay;
+        if (had === undefined || due < had.due) {
+          ref.set(id, { due, key: fullKey(due, x, y, z), xyz: [x, y, z] });
+          marks.add(colKey(x >> 4, z >> 4));
+        }
+      }
+      const dueNow = [...ref.values()].filter((e) => e.due <= t).sort((a, b) => compareKeys(a.key, b.key));
+      for (const e of dueNow) marks.add(colKey(e.xyz[0]! >> 4, e.xyz[2]! >> 4));
+      const popped = dueNow.slice(0, cap);
+      const rest = dueNow.slice(cap);
+      for (const e of popped) ref.delete(`${e.xyz[0]},${e.xyz[1]},${e.xyz[2]}`);
+      for (const e of rest) {
+        e.due = t + 1;
+        e.key = fullKey(t + 1, e.xyz[0]!, e.xyz[1]!, e.xyz[2]!);
+      }
+      pops.length = 0;
+      const n = calls.length;
+      const r = sim.tick();
+      expect(pops, `tick ${t}: the pop sequence`).toEqual(popped.map((e) => e.xyz));
+      expect([r.updates, r.deferred], `tick ${t}`).toEqual([popped.length, rest.length]);
+      expect(sim.pendingCount(), `tick ${t}: pending`).toBe(ref.size);
+      expect(calls.slice(n), `tick ${t}: the marked columns`).toEqual(marks.size === 0 ? [] : [[...marks].sort((a, b) => a - b)]);
+      marks = new Set();
+      deferredSeen += rest.length;
+    }
+    expect(deferredSeen, 'the cap deferred entries on many ticks').toBeGreaterThan(1000);
   });
 
   test('start-of-tick reads: a front advances one block per water step whatever the pop order', () => {
@@ -1378,6 +1467,28 @@ describe('the held tick: a resumable search counted per tick (SP7c §2.3, Task 4
     expect(worldHash(b.w)).toBe(worldHash(a.w));
     expect(simB.pendingCount()).toBe(simA.pendingCount());
     expect(b.w.finiteEighths()).toBe(a.w.finiteEighths());
+  });
+
+  test('the layer reads change nothing: the flooded-cave breach over a world staging its writes and reading layers logs the same writes and ends in the same world as voxel by voxel (rulings R35)', () => {
+    const a = floodedCave();
+    const logA: Logged[] = [];
+    const simA = engineOf(a, Infinity, logA);
+    edit(a.w, simA, 6, 5, 0, AIR << 8);
+    runTo(simA, 160);
+    const b = floodedCave();
+    const logB: Logged[] = [];
+    const calls = { start: 0, generated: 0, proto: 0 };
+    const simB = simOf(b.w, { classes: b.p, searchBudget: Infinity, openWater: (x, y, z) => b.p.openWater(x, y, z), log: logB, world: stagedWorld(b.w, calls) });
+    edit(b.w, simB, 6, 5, 0, AIR << 8);
+    runTo(simB, 160);
+    expect(logA.length, 'the cave drains').toBeGreaterThan(100);
+    expect(logB).toEqual(logA);
+    expect(worldHash(b.w)).toBe(worldHash(a.w));
+    expect(simB.pendingCount()).toBe(simA.pendingCount());
+    expect(b.w.finiteEighths()).toBe(a.w.finiteEighths());
+    expect(calls.start, 'the drain map read start layers').toBeGreaterThan(0);
+    expect(calls.generated, 'and generated layers').toBeGreaterThan(0);
+    expect(calls.proto, 'the sources read proto layers').toBeGreaterThan(0);
   });
 
   test('a reload during a held tick (ticksOf, a fresh engine with loadTicks, the search restarted) gives the same DiffStore hash at the same simTick', () => {

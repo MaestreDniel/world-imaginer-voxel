@@ -38,6 +38,13 @@
  *   Published, and an opening column not Published, are kept for their tick only (publication changes with no write).
  *   `drop` forgets the grids whose window holds a column gone, `dropAll` every grid (a terrain Apply). The answers are
  *   the ones a fresh build would give.
+ * - **The voxels' bits** (rulings R35): a build reads each voxel's `drainCell` bits once and keeps them per (column,
+ *   layer) across ticks, with `keep` (one tick without), until a write `invalidate` names changes them: they are read
+ *   again from the next tick on (a tick reads its start, which the write leaves), so a grid built again reads only
+ *   the voxels written since. A voxel of a column not Published (−1) is never kept; `drop` forgets a column gone's
+ *   bits, `dropAll` every voxel's. A view that reads layers (`readLayer`, the stepper's over a world staging its
+ *   writes) gives a layer's start and generated values at once, each voxel's bits then `cellOf`'s; else `cell`'s. The
+ *   kept grids' lookups go through a small direct-mapped cache, emptied whenever a grid leaves them.
  */
 import { HEIGHT, MIN_Y } from '../core/constants';
 import { colKey, colKeyInto } from '../core/coords';
@@ -65,20 +72,31 @@ export interface DrainView {
    * Published, or a test world's block). The grids read a voxel through these alone.
    */
   cell(x: number, y: number, z: number): number;
+  /**
+   * Optional layer reads (rulings R35; `drainView`'s with a `startLayer`): column (cx, cz)'s 256 start values at layer
+   * y (`startValue`'s answers) into `values[at + lz·16 + lx]` and their generated values (the world's `generated`) into
+   * `generated` at the same index. `cellOf` turns one voxel's pair into `cell`'s answer, so the grids read a layer at
+   * once and each voxel's bits as `cell` gives them.
+   */
+  readLayer?(cx: number, cz: number, y: number, values: Int32Array, generated: Int32Array, at: number): void;
+  /** `cell`'s answer at (x, y, z) from its start value `sv` and generated value `g` (`readLayer`'s). */
+  cellOf?(sv: number, g: number, x: number, y: number, z: number): number;
 }
 
 /**
  * The `DrainView` of a world whose start values `startValue` reads (§3.4 "Classes on the map"): `published` and the
  * generated values from `w`; water **permanent at a glance** when its start fluid byte has bit 7 clear and differs from
  * the generated one (sim-written permanent water), or equals it where `openWater` holds (untouched sea or river water;
- * none: nowhere). All other water is finite at a glance.
+ * none: nowhere). All other water is finite at a glance. With `startLayer` (a column layer's start values at once) and
+ * `w.generatedLayer`, it also reads layers (`readLayer`, `cellOf`).
  */
 export function drainView(
-  w: Pick<SimAccess, 'published' | 'generated'>,
+  w: Pick<SimAccess, 'published' | 'generated' | 'generatedLayer'>,
   startValue: (x: number, y: number, z: number) => number,
   openWater: ((x: number, y: number, z: number) => boolean) | null = null,
+  startLayer: ((cx: number, cz: number, y: number, out: Int32Array, at: number) => void) | null = null,
 ): DrainView {
-  return {
+  const v: DrainView = {
     published: (cx, cz) => w.published(cx, cz),
     startValue,
     permanentAtAGlance: (x, y, z) => {
@@ -95,6 +113,17 @@ export function drainView(
       return drainCell(sv, g, openWater, x, y, z);
     },
   };
+  // The layer reads (`startLayer` the start values' and the world's `generatedLayer`): `drainCell` reads the generated
+  // value only for water with bit 7 clear, as `cell` passes it, so `cellOf` answers as `cell` does.
+  const gl = w.generatedLayer;
+  if (startLayer !== null && gl !== undefined) {
+    v.readLayer = (cx, cz, y, values, generated, at) => {
+      startLayer(cx, cz, y, values, at);
+      gl.call(w, cx, cz, y, generated, at);
+    };
+    v.cellOf = (sv, g, x, y, z) => (sv < 0 ? -1 : drainCell(sv, g, openWater, x, y, z));
+  }
+  return v;
 }
 
 /**
@@ -188,6 +217,23 @@ interface KeptGrid {
   once: boolean;
 }
 
+/**
+ * A column's layer as the grids read it (rulings R35): each voxel's `drainCell` bits (`ROW_UNREAD` not read yet; −1,
+ * a voxel not Published, is never kept), and the tick whose start values its raw slot holds (`readLayer`'s, read for
+ * the voxels not read yet).
+ */
+interface CellRow {
+  readonly bits: Int8Array;
+  rawTick: number;
+  raw: number;
+}
+/** A `CellRow` voxel not read yet. */
+const ROW_UNREAD = -2;
+/** The writes named between two ticks' starts past which every kept row is forgotten instead (an edit batch's). */
+const RESETS_MAX = 1 << 16;
+/** The kept-grid lookup's cache size (a power of two): `grid`'s key → its kept grid, direct-mapped. */
+const GRID_CACHE = 1024;
+
 /** The view before the first `beginTick`: nothing Published. */
 const NO_VIEW: DrainView = { published: () => false, startValue: () => -1, permanentAtAGlance: () => false, cell: () => -1 };
 
@@ -211,6 +257,34 @@ class Maps implements DrainMaps {
   target: KeptGrid | null = null;
   /** The tick of the last `invalidate`: a grid first kept later in that tick is stale from the next tick on. */
   invalTick = -1;
+  /**
+   * The voxels' `drainCell` bits the grids read (rulings R35), by (column, layer), `grids`' key: each voxel's read at
+   * its first look and kept, with `keep`, until a write changes them (`invalidate` names the voxel; the bits are read
+   * again from the next tick on: `resetRows` at `beginTick`), so a grid built again reads only the voxels written since.
+   * Without `keep` they serve one tick. A voxel's bits read from its start value as `cell` reads them: through
+   * `view.readLayer` (its layer's raw values, read once per tick into a raw slot, `rawUsed` of them this tick) and
+   * `cellOf`, else `cell`.
+   */
+  readonly rows = new Map<number, CellRow>();
+  /** The voxels written since the last tick's start, (row key, voxel), `resets` of them; past `RESETS_MAX`, every row. */
+  resetKeys = new Float64Array(64);
+  resetCells = new Int32Array(64);
+  resets = 0;
+  resetAll = false;
+  rawValues = new Int32Array(16 * 256);
+  rawGenerated = new Int32Array(16 * 256);
+  rawUsed = 0;
+  /** A build's window rows (column k = (dz + 1)·3 + dx + 1; 9 the layer below its opening column), valid while stamped. */
+  buildNo = 0;
+  readonly winRows: Array<CellRow | null> = [null, null, null, null, null, null, null, null, null, null];
+  readonly winStamp = new Int32Array(10);
+  /** The build's opening column and layer. */
+  bcx = 0;
+  bcz = 0;
+  by = 0;
+  /** `kept`'s lookups, direct-mapped by key (`GRID_CACHE` slots; −1 empty): emptied whenever an entry leaves `kept`. */
+  readonly gridKeys = new Float64Array(GRID_CACHE).fill(-1);
+  readonly gridVals: Array<KeptGrid | null> = new Array<KeptGrid | null>(GRID_CACHE).fill(null);
 
   beginTick(v: DrainView, keep = false): void {
     this.view = v;
@@ -219,16 +293,49 @@ class Maps implements DrainMaps {
     this.layersBuilt = 0;
     this.missing = 0;
     this.tick++;
-    if (!keep) this.kept.clear();
+    this.resetRows();
+    this.rawUsed = 0;
+    if (!keep) {
+      this.kept.clear();
+      this.gridKeys.fill(-1);
+      this.rows.clear();
+    }
     this.keep = keep;
+  }
+
+  /** The kept voxel bits the writes named since the last tick's start are read again (`rows`). */
+  resetRows(): void {
+    if (this.resetAll) this.rows.clear();
+    else {
+      for (let i = 0; i < this.resets; i++) {
+        const r = this.rows.get(this.resetKeys[i]!);
+        if (r !== undefined) r.bits[this.resetCells[i]!] = ROW_UNREAD;
+      }
+    }
+    this.resets = 0;
+    this.resetAll = false;
   }
 
   invalidate(x: number, y: number, z: number, changed = -1, after = 0): void {
     this.invalTick = this.tick;
-    if (this.kept.size === 0 || y < Y_MIN || y >= Y_END || changed === 0) return;
+    if (y < Y_MIN || y >= Y_END || changed === 0) return;
     const cx = x >> 4;
     const cz = z >> 4;
     const base = KEY(cx, cz) * HEIGHT + (y - Y_MIN);
+    // The voxel's kept bits are read again from the next tick on (this tick reads its start, which the write kept), a
+    // row made later in this tick included.
+    if (!this.resetAll) {
+      if (this.resets === RESETS_MAX) this.resetAll = true;
+      else {
+        if (this.resets === this.resetKeys.length) {
+          const k2 = new Float64Array(2 * this.resets); k2.set(this.resetKeys); this.resetKeys = k2;
+          const c2 = new Int32Array(2 * this.resets); c2.set(this.resetCells); this.resetCells = c2;
+        }
+        this.resetKeys[this.resets] = base;
+        this.resetCells[this.resets++] = ((z & 15) << 4) | (x & 15);
+      }
+    }
+    if (this.kept.size === 0) return;
     // The voxel's own column W: the room below the opening above it (W's grid at y + 1), its own opening test (at y).
     if ((changed & CELL_ROOM) !== 0 && y + 1 < Y_END) this.mark(this.kept.get(base + 1));
     if ((changed & CELL_OPEN) !== 0) this.mark(this.kept.get(base));
@@ -268,7 +375,12 @@ class Maps implements DrainMaps {
   }
 
   drop(cx: number, cz: number): void {
+    if (this.rows.size > 0) {
+      const base = KEY(cx, cz) * HEIGHT;
+      for (let i = 0; i < HEIGHT; i++) this.rows.delete(base + i);
+    }
     if (this.kept.size === 0) return;
+    this.gridKeys.fill(-1);
     for (let ocz = cz - 1; ocz <= cz + 1; ocz++) {
       for (let ocx = cx - 1; ocx <= cx + 1; ocx++) {
         const base = KEY(ocx, ocz) * HEIGHT;
@@ -279,6 +391,10 @@ class Maps implements DrainMaps {
 
   dropAll(): void {
     this.kept.clear();
+    this.gridKeys.fill(-1);
+    this.rows.clear();
+    this.resets = 0;
+    this.resetAll = false;
   }
 
   needs(cx: number, cz: number, out: Float64Array): number {
@@ -300,12 +416,18 @@ class Maps implements DrainMaps {
 
   /** `grid` in keep mode: the kept grid when no write reached it since its tick, else built again into its buffer. */
   keptGrid(ocx: number, ocz: number, y: number, key: number): Int16Array {
-    let e = this.kept.get(key);
-    if (e !== undefined && (e.built === this.tick || (!e.once && e.built > e.dirty))) return e.data;
-    if (e === undefined) {
+    const h = (ocx & 15) | ((ocz & 15) << 4) | ((y & 3) << 8);
+    let e: KeptGrid | null | undefined = this.gridKeys[h] === key ? this.gridVals[h] : this.kept.get(key);
+    if (e !== undefined && e !== null) {
+      this.gridKeys[h] = key;
+      this.gridVals[h] = e;
+      if (e.built === this.tick || (!e.once && e.built > e.dirty)) return e.data;
+    } else {
       // A write earlier in this tick could not name it: it reads this tick's start, stale from the next tick on.
       e = { data: EMPTY, buf: null, built: -1, dirty: this.invalTick === this.tick ? this.tick : -1, once: false };
       this.kept.set(key, e);
+      this.gridKeys[h] = key;
+      this.gridVals[h] = e;
     }
     this.target = e;
     const g = this.build(ocx, ocz, y);
@@ -327,14 +449,15 @@ class Maps implements DrainMaps {
     const z0 = 16 * (ocz - 1);
     const q = this.queue;
     let tail = 0;
+    const v = this.view;
+    this.beginBuild(ocx, ocz, y);
     // The openings of the column, the window's cells 16 … 31 in x and z, in index order, by the cells' `drainCell`
     // bits: an opening's own test at y and room at a glance below it.
-    const v = this.view;
     for (let lz = 0; lz < 16; lz++) {
       for (let lx = 0; lx < 16; lx++) {
-        const c = v.cell(x0 + 16 + lx, y, z0 + 16 + lz);
+        const c = this.cellAt((lz + 16) * WIN + lx + 16);
         if (c < 0 || (c & CELL_OPEN) === 0 || y - 1 < Y_MIN) continue;
-        const below = v.cell(x0 + 16 + lx, y - 1, z0 + 16 + lz);
+        const below = this.cellBelow(lx, lz);
         if (below >= 0 && (below & CELL_ROOM) !== 0) q[tail++] = (lz + 16) * WIN + lx + 16;
       }
     }
@@ -360,12 +483,11 @@ class Maps implements DrainMaps {
         else if (s === 2) { if (wz === 0) continue; n = c - WIN; }
         else { if (wz === WIN - 1) continue; n = c + WIN; }
         if (g[n] !== -1) continue;
-        const nz = (n / WIN) | 0;
-        const nx = x0 + n - nz * WIN;
-        const nc = v.cell(nx, y, z0 + nz);
+        const nc = this.cellAt(n);
         if (nc < 0) {
           // A voxel of a column not Published could have been a path: the grid is not built (met).
-          if (!v.published(nx >> 4, (z0 + nz) >> 4)) return MISSING;
+          const nz = (n / WIN) | 0;
+          if (!v.published((x0 + n - nz * WIN) >> 4, (z0 + nz) >> 4)) return MISSING;
           continue;
         }
         // A path: water finite at a glance.
@@ -377,6 +499,81 @@ class Maps implements DrainMaps {
     if (t === null) this.used++;
     this.layersBuilt++;
     return g;
+  }
+
+  /** Starts a build of opening column (ocx, ocz)'s grid at layer y: no window row looked up yet. */
+  beginBuild(ocx: number, ocz: number, y: number): void {
+    if (++this.buildNo === 0x40000000) {
+      this.winStamp.fill(0);
+      this.buildNo = 1;
+    }
+    this.bcx = ocx;
+    this.bcz = ocz;
+    this.by = y;
+  }
+
+  /** Column (cx, cz)'s row at layer y (`rows`), created unread. */
+  rowFor(cx: number, cz: number, y: number): CellRow {
+    const key = KEY(cx, cz) * HEIGHT + (y - Y_MIN);
+    let r = this.rows.get(key);
+    if (r === undefined) {
+      r = { bits: new Int8Array(256).fill(ROW_UNREAD), rawTick: -1, raw: 0 };
+      this.rows.set(key, r);
+    }
+    return r;
+  }
+
+  /** `cell`'s answer at window cell c = wz · 48 + wx of the build's layer (`rows`). */
+  cellAt(c: number): number {
+    const wz = (c / WIN) | 0;
+    const wx = c - wz * WIN;
+    const k = (wz >> 4) * 3 + (wx >> 4);
+    const cx = this.bcx - 1 + (wx >> 4);
+    const cz = this.bcz - 1 + (wz >> 4);
+    let r = this.winRows[k]!;
+    if (this.winStamp[k] !== this.buildNo) {
+      r = this.winRows[k] = this.rowFor(cx, cz, this.by);
+      this.winStamp[k] = this.buildNo;
+    }
+    const i = ((wz & 15) << 4) | (wx & 15);
+    const b = r.bits[i]!;
+    return b !== ROW_UNREAD ? b : this.readCell(r, cx, cz, this.by, i);
+  }
+
+  /** `cell`'s answer at (lx, lz) of the opening column's layer below the build's (`rows`). */
+  cellBelow(lx: number, lz: number): number {
+    let r = this.winRows[9]!;
+    if (this.winStamp[9] !== this.buildNo) {
+      r = this.winRows[9] = this.rowFor(this.bcx, this.bcz, this.by - 1);
+      this.winStamp[9] = this.buildNo;
+    }
+    const i = (lz << 4) | lx;
+    const b = r.bits[i]!;
+    return b !== ROW_UNREAD ? b : this.readCell(r, this.bcx, this.bcz, this.by - 1, i);
+  }
+
+  /** Reads voxel i = lz · 16 + lx of row `r` (column (cx, cz), layer y) as `cell` does, and keeps it unless −1. */
+  readCell(r: CellRow, cx: number, cz: number, y: number, i: number): number {
+    const v = this.view;
+    const x = 16 * cx + (i & 15);
+    const z = 16 * cz + (i >> 4);
+    let b: number;
+    if (v.readLayer !== undefined) {
+      if (r.rawTick !== this.tick) {
+        if (256 * (this.rawUsed + 1) > this.rawValues.length) {
+          const n = 2 * this.rawValues.length;
+          const rv = new Int32Array(n); rv.set(this.rawValues); this.rawValues = rv;
+          const rg = new Int32Array(n); rg.set(this.rawGenerated); this.rawGenerated = rg;
+        }
+        r.raw = this.rawUsed++;
+        r.rawTick = this.tick;
+        v.readLayer(cx, cz, y, this.rawValues, this.rawGenerated, 256 * r.raw);
+      }
+      const j = 256 * r.raw + i;
+      b = v.cellOf!(this.rawValues[j]!, this.rawGenerated[j]!, x, y, z);
+    } else b = v.cell(x, y, z);
+    if (b >= 0) r.bits[i] = b;
+    return b;
   }
 
   distance(x: number, y: number, z: number, cx: number = x >> 4, cz: number = z >> 4): number {

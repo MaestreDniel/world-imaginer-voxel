@@ -370,6 +370,43 @@ describe('the tick commit (SP7c §2.2, §4.2, §5.6; D16, D22)', () => {
     expect(diffs.size).toBe(0);
   });
 
+  test('layer reads answer as the voxel reads; startLayer reads the values before the tick\'s staged writes (rulings R35)', () => {
+    const { cx, cz } = WATER_REGION;
+    const a = accessOf(always(CLASS_PERMANENT));
+    const out = new Int32Array(256 + 7);
+    const layerOf = (read: (x: number, y: number, z: number) => number, lcx: number, lcz: number, y: number): number[] =>
+      Array.from({ length: 256 }, (_, i) => read(16 * lcx + (i & 15), y, 16 * lcz + (i >> 4)));
+    const check = (lcx: number, lcz: number, y: number, label: string): void => {
+      a.startLayer!(lcx, lcz, y, out, 7);
+      expect([...out.subarray(7)], `${label}: startLayer`).toEqual(layerOf((x, yy, z) => a.value(x, yy, z), lcx, lcz, y));
+      a.generatedLayer!(lcx, lcz, y, out, 7);
+      expect([...out.subarray(7)], `${label}: generatedLayer`).toEqual(layerOf((x, yy, z) => a.generated(x, yy, z), lcx, lcz, y));
+      a.protoFluidLayer!(lcx, lcz, y, out, 7);
+      expect([...out.subarray(7)], `${label}: protoFluidLayer`).toEqual(layerOf((x, yy, z) => a.protoFluid(x, yy, z), lcx, lcz, y));
+    };
+    // Outside any read section (protoFluidLayer's own), then inside the evaluation's (the reads below enter it).
+    a.protoFluidLayer!(cx, cz, 62, out, 7);
+    expect([...out.subarray(7)], 'protoFluidLayer outside a read section').toEqual(layerOf((x, y, z) => store.proto(x >> 4, z >> 4)!.fluid(x & 15, y, z & 15), cx, cz, 62));
+    for (const y of [-64, 0, 47, 48, 62, 63, 200, 319, -65, 320]) for (const [dx, dz] of [[0, 0], [1, -1], [-1, 1]] as const) check(cx + dx, cz + dz, y, `(${dx}, ${dz}) y ${y}`);
+    // A column outside the region: −1 throughout.
+    check(cx + 40, cz, 62, 'no column');
+    a.startLayer!(cx + 40, cz, 62, out, 7);
+    expect(out.subarray(7).every((v) => v === -1)).toBe(true);
+    // A staged write reads back through value, not through startLayer, until the commit.
+    const [x, y, z] = [16 * cx + 3, 200, 16 * cz + 5];
+    a.write(x, y, z, val(STONE));
+    expect(a.value(x, y, z)).toBe(val(STONE));
+    a.startLayer!(cx, cz, y, out, 0);
+    expect(out[(5 << 4) | 3], 'the start value').toBe(val(AIR));
+    a.commit();
+    a.startLayer!(cx, cz, y, out, 0);
+    expect(out[(5 << 4) | 3], 'committed').toBe(val(STONE));
+    a.write(x, y, z, val(AIR));
+    a.commit();
+    a.beginTick!();
+    expect(valueAt(store, x, y, z)).toBe(val(AIR));
+  });
+
   test('reads outside y −64 … 319: value, protoFluid and generated −1, entry NO_ENTRY; a write throws (rulings R16)', () => {
     const a = accessOf(always(CLASS_PERMANENT));
     const [x, z] = [16 * WATER_REGION.cx + 1, 16 * WATER_REGION.cz + 1];

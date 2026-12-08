@@ -406,6 +406,14 @@ function ruleOne(win: WindowSource, s: ColumnSample, x: number, y: number, z: nu
 
 export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {}): Permanence {
   const cache = new Map<number, ColumnEntry>();
+  /**
+   * `openWater`'s last column and its entry (undefined: none), valid while `openMemo` holds: every change of `cache`
+   * clears it (rulings R35: the drain map's grids ask it voxel by voxel, mostly within one column).
+   */
+  let openMemo = false;
+  let openCx = 0;
+  let openCz = 0;
+  let openEntry: ColumnEntry | undefined;
   const stats: PermanenceStats = {
     columns: 0, samplesBuilt: 0, classified: 0, searches: 0, searchVisits: 0, searchVisitsMax: 0, components: 0,
     componentsAtBound: 0, derivations: 0, derivationVisitsMax: 0, fastPathColumns: 0,
@@ -478,6 +486,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       open: null, openKnown: null,
     };
     cache.set(key, e);
+    openMemo = false;
     stats.columns++;
     return e;
   };
@@ -1107,7 +1116,15 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       const i = ((y - Y_MIN) << 8) | (lz << 4) | lx;
       const byte = i >> 3;
       const bit = 1 << (i & 7);
-      const had = cache.get(KEY(cx, cz));
+      let had: ColumnEntry | undefined;
+      if (openMemo && cx === openCx && cz === openCz) had = openEntry;
+      else {
+        had = cache.get(KEY(cx, cz));
+        openMemo = true;
+        openCx = cx;
+        openCz = cz;
+        openEntry = had;
+      }
       if (had !== undefined && had.openKnown !== null && (had.openKnown[byte]! & bit) !== 0) return (had.open![byte]! & bit) !== 0;
       const v = protoOf(cx, cz);
       if (v === null) return false;
@@ -1140,6 +1157,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     drop(cx, cz) {
       const key = KEY(cx, cz);
       if (cache.delete(key)) stats.columns--;
+      openMemo = false;
       // The column's held view, and with it every window holding the column (`win` is one at most), and the work in
       // progress (it restarts when asked again).
       held.delete(key);
@@ -1150,6 +1168,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     },
     dropAll() {
       cache.clear();
+      openMemo = false;
       stats.columns = 0;
       held.clear();
       releaseWindow();
