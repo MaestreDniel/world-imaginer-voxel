@@ -15,20 +15,22 @@
  * on) and `REST_LAKE_EDIT` (stone inside a resting lake).
  */
 import { performance } from 'node:perf_hooks';
-import { CAVE_KIND, HEIGHT, MIN_Y, REVEAL_TICKS_WATER } from '../../src/core/constants';
+import { CAVE_KIND, HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_MAX_UPDATES, SIM_POST_MS, SIM_REMESH_MS, SIM_TPS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
 import type { Hash64 } from '../../src/core/hash';
-import { resolveProfile } from '../../src/core/params/profiles';
+import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { genKey, stageHashes } from '../../src/core/stage/hash';
+import { createSimRing, SIM_MESH_IN_FLIGHT } from '../../src/engine/simRing';
 import { createGenContext } from '../../src/gen/context';
-import { createDiffStore, type DiffStore } from '../../src/sim/diffStore';
+import { encodeColumnSections } from '../../src/persist/diffCodec';
+import { createDiffStore, NO_ENTRY, type DiffStore } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
-import { applyEdits, createEditScratch, type Edit, type EditHooks } from '../../src/sim/edits';
+import { applyEdits, createEditScratch, entryFor, type Edit, type EditHooks } from '../../src/sim/edits';
 import { createFluidSim, voxelClass, type FluidSim, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler, type Permanence } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
-import { createStoreSimAccess, type StoreSimAccess } from '../../src/sim/simAccess';
+import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../../src/sim/simAccess';
 import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, isPassable, ruleOffers, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
 import { AIR, STONE } from '../../src/world/blocks/index';
@@ -673,30 +675,51 @@ export interface StoreSimRun {
    * A refused batch throws.
    */
   edit(edits: readonly Edit[]): void;
-  /** One tick (`sim.tick(access.reserve())`), its commit's report taken (`takeCommitted`). */
-  tick(): TickReport;
+  /**
+   * One tick (`sim.tick(access.reserve())`) with its commit's report taken (`takeCommitted`) as `commit`: the tick's
+   * dirty columns, entry sets, relight time and (column, section) groups (Task 37's hand-off: F2's `remeshRing` reads
+   * the dirty set).
+   */
+  tick(): TickReport & { readonly commit: CommitReport };
 }
 
-/** The seed and profile of F3's regions (§12.1: the caves regions' default group, the coast window). */
+/** The seed of F3's regions (§12.1: the caves regions' default group, the coast window). */
 const F3_SEED = '42';
 
+/** What `storeSimRunOf` builds over. */
+interface StoreSimOptions {
+  readonly seed: string;
+  readonly profile: ProfileId;
+  readonly cx0: number;
+  readonly cz0: number;
+  readonly w: number;
+  readonly h: number;
+  /** `genRegion`'s 4-thread worker bundle directory (under test/.cache/). */
+  readonly workerDir: string;
+  /** The simulation distance of the disc set at the region's centre column; null: no `setDisc` (every column inside). */
+  readonly disc: number | null;
+  /** The engine's per-tick update cap (`FluidSimOptions.maxUpdates`); default `SIM_MAX_UPDATES`. */
+  readonly maxUpdates?: number;
+}
+
 /**
- * The engine over the region of `cx0, cz0, w × h` (seed '42', default profile) generated up to 'L' through the region
- * cache on 4 threads (`genRegion`, worker bundle `fluidSimRegionWorker-<tier>`), with a fresh DiffStore: the
- * permanence classifier over the store's retained protos and generated values with the seed's column sampler, the
- * store-backed world, `createFluidSim` (a permanent derivation, drain maps, the classifier's `classOf`, `tickReady`,
- * `openWater` and `drop`, the DiffStore's `markDirty`), the disc at the region's centre column at simulation distance 4.
- * Nothing is scheduled.
+ * The engine over the region of `o` (`o.seed`, `o.profile`) generated up to 'L' through the region cache on 4 threads
+ * (`genRegion`, worker bundle `o.workerDir`), with a fresh DiffStore: the permanence classifier over the store's retained
+ * protos and generated values with the seed's column sampler, the store-backed world, `createFluidSim` (a permanent
+ * derivation, drain maps, the classifier's `classOf`, `tickReady`, `openWater` and `drop`, the DiffStore's `markDirty`,
+ * the cap `o.maxUpdates`), the disc `o.disc` at the region's centre column. The edits' hooks are the handler's
+ * (`simHandler.ts`' `editHooks`): each written voxel invalidated and scheduled with its 6 neighbours, its column and
+ * the neighbour columns its edge touches marked dirty in the DiffStore. Nothing is scheduled.
  */
-async function storeSimRun(tier: 'fast' | 'quick' | 'full', cx0: number, cz0: number, w: number, h: number): Promise<StoreSimRun> {
-  const params = resolveProfile('default');
+async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
+  const params = resolveProfile(o.profile);
   const { view } = await genRegion({
-    seed: F3_SEED, params, cx0, cz0, w, h, upTo: 'L', order: 'spiral', threads: 4, cache: true, workerDir: `fluidSimRegionWorker-${tier}`,
+    seed: o.seed, params, cx0: o.cx0, cz0: o.cz0, w: o.w, h: o.h, upTo: 'L', order: 'spiral', threads: 4, cache: true, workerDir: o.workerDir,
   });
   const store = view.store;
   const diffs = createDiffStore();
   const scratch = createEditScratch();
-  const sampler = createSimSampler(createGenContext(seedFromInput(F3_SEED), params));
+  const sampler = createSimSampler(createGenContext(seedFromInput(o.seed), params));
   const perm = createPermanence({
     proto: (cx, cz) => store.proto(cx, cz),
     hasProto: (cx, cz) => store.hasProto(cx, cz),
@@ -708,8 +731,10 @@ async function storeSimRun(tier: 'fast' | 'quick' | 'full', cx0: number, cz0: nu
   const sim = createFluidSim({
     world: access, classOf: perm.classOf, flow: createPermanentFlow(), drain: createDrainMaps(), classReady: perm.tickReady,
     openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys),
+    ...(o.maxUpdates === undefined ? {} : { maxUpdates: o.maxUpdates }),
   });
-  sim.setDisc(cx0 + (w >> 1), cz0 + (h >> 1), 4);
+  if (o.disc !== null) sim.setDisc(o.cx0 + (o.w >> 1), o.cz0 + (o.h >> 1), o.disc);
+  const cols = new Set<number>();
   const hooks: EditHooks = {
     written(x, y, z) {
       const t = REVEAL_TICKS_WATER;
@@ -721,22 +746,36 @@ async function storeSimRun(tier: 'fast' | 'quick' | 'full', cx0: number, cz0: nu
       sim.schedule(x, y + 1, z, t);
       sim.schedule(x, y, z - 1, t);
       sim.schedule(x, y, z + 1, t);
+      cols.add(colKey(x >> 4, z >> 4));
+      if ((x & 15) === 0) cols.add(colKey((x - 1) >> 4, z >> 4));
+      if ((x & 15) === 15) cols.add(colKey((x + 1) >> 4, z >> 4));
+      if ((z & 15) === 0) cols.add(colKey(x >> 4, (z - 1) >> 4));
+      if ((z & 15) === 15) cols.add(colKey(x >> 4, (z + 1) >> 4));
     },
     permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
   };
   return {
-    view, diffs, sim, access, perm, genKey: genKey(seedFromInput(F3_SEED), stageHashes(params)),
+    view, diffs, sim, access, perm, genKey: genKey(seedFromInput(o.seed), stageHashes(params)),
     edit(edits) {
+      cols.clear();
       const r = applyEdits(store, diffs, scratch, edits, now, hooks);
       if (r.refused !== null) throw new Error(`StoreSimRun.edit: the batch was refused (${JSON.stringify(r.refused)})`);
       for (const e of edits) if (e.still === true) sim.invalidate(e.x, e.y, e.z);
+      if (cols.size > 0) diffs.markDirty(cols);
     },
     tick() {
       const r = sim.tick(access.reserve());
-      access.takeCommitted();
-      return r;
+      return { ...r, commit: access.takeCommitted() };
     },
   };
+}
+
+/**
+ * F3's engine over the region of `cx0, cz0, w × h` (seed '42', default profile; `storeSimRunOf`, worker bundle
+ * `fluidSimRegionWorker-<tier>`), the disc at the region's centre column at simulation distance 4.
+ */
+function storeSimRun(tier: 'fast' | 'quick' | 'full', cx0: number, cz0: number, w: number, h: number): Promise<StoreSimRun> {
+  return storeSimRunOf({ seed: F3_SEED, profile: 'default', cx0, cz0, w, h, workerDir: `fluidSimRegionWorker-${tier}`, disc: 4 });
 }
 
 /**
@@ -759,4 +798,400 @@ export async function idleCoastWorld(tier: 'fast' | 'quick' | 'full'): Promise<S
   if (win.feature !== 'coast') throw new Error(`idleCoastWorld: SETTLE_WINDOWS[0] is ${win.feature}`);
   const r = settleWindowAt(win.a, win.b);
   return storeSimRun(tier, r.cx0, r.cz0, r.size, r.size);
+}
+
+// ---------------------------------------------------------------- F2 (Task 38; §12.1, Point 3 (a), D35, D39)
+
+/** A worst flood's kind (§12.1, Point 3 (a)): a finite lake or closed flooded cave breached into a cave net, or the ocean wall. */
+export type WorstFloodKind = 'lake' | 'floodedCave' | 'oceanWall';
+
+/**
+ * A pinned worst flood (Task 38's scan, Step 0): its kind; the caves group, profile and seed of the region it was found
+ * in; the region it runs on (the body's and the net's bounding columns plus 4 rings, or as its pin says, so every column
+ * the flood touches has its classifier's 7 × 7 inside and nothing parks at an edge); the breach voxel (a lake or flooded cave: the rim voxel between the body and the
+ * net nearest the body's centre; the ocean wall: the solid voxel between the sea and the net); the body's and the net's
+ * voxels as the scan counted them; and its busy-tick p95 at cap 8,192 run to rest (recorded, machine-dependent).
+ */
+export interface WorstFlood {
+  readonly kind: WorstFloodKind;
+  readonly group: 'default' | 'presets' | 'biomes';
+  readonly profile: string;
+  readonly seed: string;
+  readonly region: { readonly cx0: number; readonly cz0: number; readonly w: number; readonly h: number };
+  readonly breach: readonly [number, number, number];
+  readonly bodyVoxels: number;
+  readonly netVoxels: number;
+  readonly busyP95Ms: number /* the scan's, recorded */;
+}
+
+/**
+ * The pinned worst floods (Task 38's scan; the SP7c spec's Exit evidence, Measurements, F2): the largest of each kind
+ * found over the quick tier's seed '42' caves regions, no lake bordering a ≥ 100k net in any group. `busyP95Ms` is each
+ * one's run to rest at cap 8,192 on 098c5e9 (Task 38a's engine): the flooded cave's here (33,946 ticks, 38.9 M updates,
+ * 2026-12-08), the ocean wall's Task 38a's (75 ticks, 90 updates over 15 busy ticks, so its p95 is its one first-touch
+ * tick, the classifier's searches, §2.3). The flooded cave's region is its bounding columns plus 4 rings, widened to
+ * cx 25 … 54, cz 1 … 22 (Task 38a's run parked 24 entries at (43, 17) and (49, 9), whose 7 × 7 left cx 51, cz 19):
+ * at rest, nothing parked and no touched column's 7 × 7 outside it.
+ */
+export const WORST_FLOODS: readonly WorstFlood[] = [
+  {
+    kind: 'floodedCave', group: 'biomes', profile: 'cave_heavy', seed: '42', region: { cx0: 25, cz0: 1, w: 30, h: 22 },
+    breach: [688, -31, 176], bodyVoxels: 236_871, netVoxels: 280_961, busyP95Ms: 60.4,
+  },
+  {
+    kind: 'oceanWall', group: 'biomes', profile: 'cave_heavy', seed: '42', region: { cx0: 16, cz0: -19, w: 24, h: 25 },
+    breach: [429, 57, -80], bodyVoxels: 0, netVoxels: 209_243, busyP95Ms: 352,
+  },
+];
+
+/**
+ * F2's flood on the full tier (§12.1, Point 3 (a)): the heavier of `WORST_FLOODS`, the flooded cave, as rulings R29 names
+ * it (the user's choice of 2026-12-08). The plan's rule, the larger `busyP95Ms`, would pick the ocean wall: its p95
+ * over 15 busy ticks is its one first-touch tick, while the flooded cave runs 38.9 M updates to rest against its 90.
+ */
+export const F2_FLOOD: WorstFlood = WORST_FLOODS.find((f) => f.kind === 'floodedCave')!;
+
+/**
+ * F2's flood on the quick tier (rulings R29, the user's choice of 2026-12-08): the worst flood's run to rest fits no CI
+ * job, so CI reads the heaviest scanned flood (by updates to rest) whose run to rest, its region's generation included,
+ * projects ≤ 5:20 in a metrics-quick job: a default-profile flooded cave of the default group's (16, −16) region broken
+ * into a 262,632-voxel net, its region the body's bounding columns plus 6 rings (the net spans the caves region; at
+ * rest nothing parked and no touched column's 7 × 7 left it). `busyP95Ms` its run to rest alone at cap 8,192 (22,230
+ * ticks, 7.5 M updates, 48.6 s, 2026-12-08). The full tier reads `F2_FLOOD`; the same bounds gate both.
+ */
+export const F2_QUICK_FLOOD: WorstFlood = {
+  kind: 'floodedCave', group: 'default', profile: 'default', seed: '42', region: { cx0: 10, cz0: 0, w: 17, h: 17 },
+  breach: [302, 14, 153], bodyVoxels: 22_351, netVoxels: 262_632, busyP95Ms: 20.4,
+};
+
+/** The flood F2 reads on `tier`: `F2_FLOOD` on full, `F2_QUICK_FLOOD` on quick (fast reads no F2). */
+export function f2FloodOf(tier: 'fast' | 'quick' | 'full'): WorstFlood {
+  return tier === 'full' ? F2_FLOOD : F2_QUICK_FLOOD;
+}
+
+/** F2's tick limit (plan): 60,000 ticks, 50 minutes simulated; a flood not at rest by then reads not at rest. */
+export const F2_TICK_LIMIT = 60_000;
+/** The ticks between two trailer samples (the autosave's 2 s at 20 TPS, §5.5). */
+export const F2_TRAILER_SAMPLE_TICKS = 40;
+
+/** A worst flood's engine (`StoreSimRun` over its region) and its breach. */
+export interface FloodRun extends StoreSimRun {
+  readonly flood: WorstFlood;
+  breach(): void /* the breach voxel broken through applyEdits, its 7 voxels scheduled */;
+}
+
+/** World voxel (x, y, z)'s final value (`block << 8 | fluid`) in `store`, read in a read section of its own. */
+function storeValue(store: RegionView['store'], x: number, y: number, z: number): number {
+  store.enterRead();
+  try {
+    const v = store.final(x >> 4, z >> 4);
+    if (v === null) throw new Error(`storeValue: column (${x >> 4}, ${z >> 4}) has no final set`);
+    return (v.block(x & 15, y, z & 15) << 8) | v.fluid(x & 15, y, z & 15);
+  } finally {
+    store.exitRead();
+  }
+}
+
+/**
+ * `flood`'s engine (`storeSimRunOf` over `flood.region`, seed and profile, worker bundle `fluidSimFloodWorker-<tier>`,
+ * no disc: every column inside it; the cap `o.maxUpdates`); `breach()` breaks the breach voxel with a click (air
+ * where the player saw its value, `looseFluid`) through `edit`, whose hooks schedule its 7 voxels. The scan (Step 0)
+ * runs its candidates through it.
+ */
+export async function floodRunOf(flood: WorstFlood, o: { readonly maxUpdates?: number } = {}): Promise<FloodRun> {
+  const tier = process.env.METRICS_TIER ?? 'bench';
+  const run = await storeSimRunOf({
+    seed: flood.seed, profile: flood.profile as ProfileId, ...flood.region, workerDir: `fluidSimFloodWorker-${tier}`, disc: null,
+    ...(o.maxUpdates === undefined ? {} : { maxUpdates: o.maxUpdates }),
+  });
+  return {
+    ...run, flood,
+    breach() {
+      const [x, y, z] = flood.breach;
+      run.edit([{ x, y, z, op: 'set', value: AIR << 8, expect: storeValue(run.view.store, x, y, z), looseFluid: true }]);
+    },
+  };
+}
+
+/**
+ * The worst flood of `kind` (`WORST_FLOODS`' entry; 'heavier': `F2_FLOOD`) on its engine (`floodRunOf`), not yet
+ * breached. Throws when no flood of `kind` is pinned.
+ */
+export async function worstFlood(kind: WorstFloodKind | 'heavier', o: { maxUpdates?: number } = {}): Promise<FloodRun> {
+  const flood = kind === 'heavier' ? F2_FLOOD : WORST_FLOODS.find((f) => f.kind === kind);
+  if (flood === undefined) throw new Error(`worstFlood: no '${kind}' flood is pinned`);
+  return floodRunOf(flood, o);
+}
+
+/** A simulated sim MESH's duration (plan): 30 ms from its issue to its settle. */
+export const REMESH_MESH_MS = 30;
+
+/** `remeshRing`'s throttle over the run's posts. */
+export interface RemeshRing {
+  /** A `ticked` post at `nowMs` (the ring advanced to it first): every column of `dirty` (colKeys) marked. */
+  post(dirty: Float64Array, nowMs: number): void;
+  /** Runs the simulated MESH jobs up to `nowMs`: each settle and each slot falling due issues what the ring gives. */
+  advance(nowMs: number): void;
+  /** The most sim MESH issues of one column inside any 1 s window (t − 1,000, t]: F2's `remeshHz`. */
+  readonly maxHz: number;
+  /** The most sim MESH jobs in flight at once. */
+  readonly inFlightMax: number;
+}
+
+/**
+ * The sim's remesh throttle in Node (§5.3, D25; F2's `remeshHz`): a `createSimRing` (`SIM_REMESH_MS`,
+ * `SIM_MESH_IN_FLIGHT`) over at most `o.slots` columns (each colKey given a slot at its first post), fed by the run's
+ * posts, each issued MESH settling `REMESH_MESH_MS` later (plan). Between posts it runs as an event loop: at each settle
+ * and at each time a queued slot falls due it takes every slot the ring gives (as the coordinator's pump does, at least
+ * as often), so the issues it counts per column, in sliding 1 s windows, bound the coordinator's.
+ */
+export function remeshRing(o: { slots: number }): RemeshRing {
+  const ring = createSimRing({ slots: o.slots, intervalMs: SIM_REMESH_MS, inFlightCap: SIM_MESH_IN_FLIGHT });
+  const slotOf = new Map<number, number>();
+  /** Each slot's last issue (ms), as the ring keeps it, and its issues inside the last second, oldest first. */
+  const lastIssue = new Float64Array(o.slots).fill(-Infinity);
+  const windows: number[][] = [];
+  const queued = new Set<number>();
+  /** The jobs in flight, by settle time (every job lasts `REMESH_MESH_MS`, so issue order is settle order). */
+  const flying: Array<{ readonly slot: number; readonly doneAt: number }> = [];
+  let cur = -Infinity;
+  let maxHz = 0;
+  let inFlightMax = 0;
+  /** Settles every job due by `t`, then issues every slot the ring gives at `t`. */
+  const step = (t: number): void => {
+    while (flying.length > 0 && flying[0]!.doneAt <= t) ring.done(flying.shift()!.slot);
+    for (let s = ring.next(t); s >= 0; s = ring.next(t)) {
+      ring.issued(s, t);
+      queued.delete(s);
+      lastIssue[s] = t;
+      flying.push({ slot: s, doneAt: t + REMESH_MESH_MS });
+      inFlightMax = Math.max(inFlightMax, ring.inFlight);
+      const win = windows[s]!;
+      win.push(t);
+      while (win[0]! <= t - 1000) win.shift();
+      maxHz = Math.max(maxHz, win.length);
+    }
+  };
+  const advance = (nowMs: number): void => {
+    for (;;) {
+      let t = flying.length > 0 ? flying[0]!.doneAt : Infinity;
+      if (ring.inFlight < SIM_MESH_IN_FLIGHT) for (const s of queued) t = Math.min(t, Math.max(cur, lastIssue[s]! + SIM_REMESH_MS));
+      if (t > nowMs) break;
+      cur = Math.max(cur, t);
+      step(cur);
+    }
+    cur = Math.max(cur, nowMs);
+    step(cur);
+  };
+  return {
+    post(dirty, nowMs) {
+      advance(nowMs);
+      for (const key of dirty) {
+        let s = slotOf.get(key);
+        if (s === undefined) {
+          s = slotOf.size;
+          if (s >= o.slots) throw new RangeError(`remeshRing: more than ${o.slots} columns posted`);
+          slotOf.set(key, s);
+          windows.push([]);
+        }
+        ring.mark(s, nowMs);
+        queued.add(s);
+      }
+      step(cur);
+    },
+    advance,
+    get maxHz() { return maxHz; },
+    get inFlightMax() { return inFlightMax; },
+  };
+}
+
+/** `runFlood`'s figures (§12.1's F2 rows, Point 3 (a), D35, D39). */
+export interface FloodFigures {
+  /** Nothing pending and no column holding ticks (every trailer empty) when the run stopped. */
+  readonly atRest: boolean;
+  /** The ticks run from the breach until nothing was pending, or the limit. */
+  readonly ticksToRest: number;
+  /** Σ `updates`. */
+  readonly updatesTotal: number;
+  /** Σ max(0, `updates` − the cap) (0 by construction). */
+  readonly updatesOverCap: number;
+  /** The most updates deferred in one tick. */
+  readonly deferredMax: number;
+  /** Σ `storeFullDefers`. */
+  readonly storeFullDefers: number;
+  /** The most pending entries after a tick. */
+  readonly pendingTicksPeak: number;
+  /** The most trailer bytes over the samples (every `F2_TRAILER_SAMPLE_TICKS`): Σ over columns of the record with ticks minus without. */
+  readonly trailerBytesPeak: number;
+  /** The most ticks past a column's 65,535 over the samples (Σ `trailerOver`). */
+  readonly trailerDropped: number;
+  /** The most (column, section) groups one commit wrote (rulings R17: against the writer's headroom). */
+  readonly groupsPeak: number;
+  /** At the stop, Σ over columns with entries of the encoded record (`encodeColumnSections` with its ticks), in bytes. */
+  readonly diffBytes: number;
+  /** At the stop, the voxels whose value differs from the generated one (`entryFor`'s rule, modulo bit 7 on generated-finite water). */
+  readonly changedVoxels: number;
+  /** At the stop, the DiffStore's entries (`size`): `changedVoxels`' check. */
+  readonly diffEntries: number;
+  /** `diffBytes` ÷ `changedVoxels` at rest (D35); NaN when not at rest. */
+  readonly diffBytesPerVoxel: number;
+  /** `remeshRing`'s `maxHz`, fed every `SIM_POST_MS` with the commits' dirty columns. */
+  readonly remeshHz: number;
+  /** The ticks with at least one update, and their tick times (`tick()`, commit included): p50, p95, max (ms). */
+  readonly busyTicks: number;
+  readonly busyP50Ms: number;
+  readonly busyP95Ms: number;
+  readonly busyMaxMs: number;
+  /** The run's wall time from the breach (s). */
+  readonly seconds: number;
+  /** The columns the commits marked dirty (written, padded by a ring), and those whose 7 × 7 leaves the region. */
+  readonly touchedColumns: number;
+  readonly touchedOutside: number;
+  /** Parked entries at the stop. */
+  readonly parkedEnd: number;
+}
+
+/** The q-quantile (nearest rank) of `xs`, sorted in place; NaN when empty. */
+function quantile(xs: number[], q: number): number {
+  if (xs.length === 0) return Number.NaN;
+  xs.sort((a, b) => a - b);
+  return xs[Math.min(xs.length - 1, Math.ceil(q * xs.length) - 1)]!;
+}
+
+/**
+ * The trailer bytes and dropped ticks of `run` now: Σ over the columns holding ticks of the encoded record with its
+ * ticks minus the same record without, and Σ `trailerOver`.
+ */
+function trailerSample(run: StoreSimRun): { bytes: number; dropped: number } {
+  let bytes = 0;
+  let dropped = 0;
+  for (const key of run.sim.columnsWithTicks()) {
+    const cx = colKeyCx(key);
+    const cz = colKeyCz(key);
+    const secs = run.diffs.columnSections(cx, cz);
+    bytes += encodeColumnSections(secs, run.genKey, run.sim.ticksOf(cx, cz)).byteLength - encodeColumnSections(secs, run.genKey).byteLength;
+    dropped += run.sim.trailerOver(cx, cz);
+  }
+  return { bytes, dropped };
+}
+
+/**
+ * The voxels of the columns `cols` (colKeys) whose final value differs from the generated one by `entryFor`'s rule
+ * (the generated byte's class finite, `perm.classOf`, decides a difference by bit 7 alone).
+ */
+function changedVoxelsIn(run: StoreSimRun, cols: Iterable<number>): number {
+  const store = run.view.store;
+  let n = 0;
+  store.enterRead();
+  try {
+    for (const key of cols) {
+      const cx = colKeyCx(key);
+      const cz = colKeyCz(key);
+      const f = store.final(cx, cz);
+      const g = store.generated(cx, cz);
+      if (f === null || g === null) continue;
+      for (let sy = 0; sy < 24; sy++) {
+        const fb = f.sectionBlocks(sy);
+        const ff = f.sectionFluid(sy);
+        const gb = g.sectionBlocks(sy);
+        const gf = g.sectionFluid(sy);
+        if (typeof fb === 'number' && typeof ff === 'number' && fb === gb && ff === gf) continue;
+        for (let i = 0; i < 4096; i++) {
+          const v = ((typeof fb === 'number' ? fb : fb[i]!) << 8) | (typeof ff === 'number' ? ff : ff[i]!);
+          const gv = ((typeof gb === 'number' ? gb : gb[i]!) << 8) | (typeof gf === 'number' ? gf : gf[i]!);
+          if (v === gv) continue;
+          const x = 16 * cx + (i & 15);
+          const y = MIN_Y + 16 * sy + (i >> 8);
+          const z = 16 * cz + ((i >> 4) & 15);
+          const finite = (v ^ FLUID_FINITE) === gv && fluidType(gv & 0xFF) === FLUID_WATER && run.perm.classOf(x, y, z) === CLASS_FINITE;
+          if (entryFor(v, gv, finite) !== NO_ENTRY) n++;
+        }
+      }
+    }
+  } finally {
+    store.exitRead();
+  }
+  return n;
+}
+
+/**
+ * F2's run (§12.1, Point 3 (a), D35, D39) on `run`, not yet breached: `breach()`, then ticks until nothing is pending,
+ * at most `o.tickLimit` (default `F2_TICK_LIMIT`), at simulated time tick · 50 ms. Per tick: its time, `updates` against
+ * the cap (`o.cap`, default `SIM_MAX_UPDATES`; the engine's own), `deferred`, `storeFullDefers`, `pendingCount()` and the
+ * commit's groups; every `SIM_POST_MS` (2 ticks) the commits' dirty columns posted to `remeshRing`, advanced every tick;
+ * every `F2_TRAILER_SAMPLE_TICKS` a trailer sample. At the stop: the encoded records of the columns with entries (with
+ * their ticks) and the voxels differing from generated over the columns the commits dirtied, `diffBytesPerVoxel` their
+ * ratio when at rest (nothing pending, no column holding ticks), else NaN.
+ */
+export function runFlood(run: FloodRun, o: { readonly tickLimit?: number; readonly cap?: number } = {}): FloodFigures {
+  const limit = o.tickLimit ?? F2_TICK_LIMIT;
+  const cap = o.cap ?? SIM_MAX_UPDATES;
+  const { view, sim, diffs } = run;
+  const msPerTick = 1000 / SIM_TPS;
+  const postEvery = SIM_POST_MS / msPerTick;
+  const ring = remeshRing({ slots: (view.w + 2) * (view.h + 2) });
+  const touched = new Set<number>();
+  let postDirty = new Set<number>();
+  const busy: number[] = [];
+  let updatesTotal = 0;
+  let updatesOverCap = 0;
+  let deferredMax = 0;
+  let storeFullDefers = 0;
+  let pendingTicksPeak = 0;
+  let trailerBytesPeak = 0;
+  let trailerDropped = 0;
+  let groupsPeak = 0;
+  const t0 = performance.now();
+  run.breach();
+  let ticks = 0;
+  while (sim.pendingCount() > 0 && ticks < limit) {
+    const a = performance.now();
+    const r = run.tick();
+    const ms = performance.now() - a;
+    ticks++;
+    if (r.updates > 0) busy.push(ms);
+    updatesTotal += r.updates;
+    updatesOverCap += Math.max(0, r.updates - cap);
+    deferredMax = Math.max(deferredMax, r.deferred);
+    storeFullDefers += r.storeFullDefers;
+    pendingTicksPeak = Math.max(pendingTicksPeak, sim.pendingCount());
+    groupsPeak = Math.max(groupsPeak, r.commit.groups);
+    for (const key of r.commit.dirty) {
+      touched.add(key);
+      postDirty.add(key);
+    }
+    const now = ticks * msPerTick;
+    if (ticks % postEvery === 0 && postDirty.size > 0) {
+      ring.post(Float64Array.from(postDirty), now);
+      postDirty = new Set();
+    } else ring.advance(now);
+    if (ticks % F2_TRAILER_SAMPLE_TICKS === 0) {
+      const s = trailerSample(run);
+      trailerBytesPeak = Math.max(trailerBytesPeak, s.bytes);
+      trailerDropped = Math.max(trailerDropped, s.dropped);
+    }
+  }
+  const seconds = (performance.now() - t0) / 1000;
+  if (postDirty.size > 0) ring.post(Float64Array.from(postDirty), (ticks + 1) * msPerTick);
+  const atRest = sim.pendingCount() === 0 && sim.columnsWithTicks().length === 0;
+  let diffBytes = 0;
+  for (const key of diffs.columns()) {
+    const cx = colKeyCx(key);
+    const cz = colKeyCz(key);
+    diffBytes += encodeColumnSections(diffs.columnSections(cx, cz), run.genKey, sim.ticksOf(cx, cz)).byteLength;
+  }
+  const changedVoxels = changedVoxelsIn(run, touched);
+  let touchedOutside = 0;
+  for (const key of touched) {
+    const cx = colKeyCx(key);
+    const cz = colKeyCz(key);
+    if (cx - 3 < view.cx0 || cx + 3 >= view.cx0 + view.w || cz - 3 < view.cz0 || cz + 3 >= view.cz0 + view.h) touchedOutside++;
+  }
+  const busyTicks = busy.length;
+  return {
+    atRest, ticksToRest: ticks, updatesTotal, updatesOverCap, deferredMax, storeFullDefers, pendingTicksPeak, trailerBytesPeak, trailerDropped,
+    groupsPeak, diffBytes, changedVoxels, diffEntries: diffs.size, diffBytesPerVoxel: atRest ? diffBytes / changedVoxels : Number.NaN, remeshHz: ring.maxHz,
+    busyTicks, busyP50Ms: quantile(busy, 0.5), busyP95Ms: quantile(busy, 0.95), busyMaxMs: quantile(busy, 1), seconds,
+    touchedColumns: touched.size, touchedOutside, parkedEnd: sim.parkedCount(),
+  };
 }

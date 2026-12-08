@@ -33,25 +33,43 @@
  *   changes in the unbroken lake rim run to rest; `pendingAtLoad`; the idle run's `idleChangedAll` (every interior voxel
  *   changed) with its population (unsettled and water voxels); the coast window's idle run (`idleCoastWorld`); each
  *   front's run length, allowed set and outside voxels; the spill's cascade (voxels changed, corridor wetted, lake drawn).
+ *
+ * F2, the worst flood (SP7c spec §12.1, Point 3 (a), D35, D39; Task 38; rulings R29), on quick and full only (fast
+ * registers a skipped test, as `params.metric.ts` does for U2):
+ * - **The flood:** on full `F2_FLOOD`, the worst flood (Task 38's scan: a 236,871-voxel flooded cave broken into a
+ *   280,961-voxel net); on quick `F2_QUICK_FLOOD`, the heaviest scanned flood whose run to rest fits a metrics-quick job
+ *   (the user's choice of 2026-12-08). Each is run from its breach until nothing is pending (`runFlood`, at most
+ *   `F2_TICK_LIMIT` ticks), the remesh throttle in Node fed with the commits' dirty columns (`remeshRing`).
+ * - **Gated** (`.out/F2.json`; the three parts parked at 'SP7e' until S2, approval III): `updatesOverCap` Σ updates
+ *   above the cap; `diffBytesPerVoxel` the encoded column records, whole, per voxel differing from generated, at rest
+ *   (NaN when not, D35); `remeshHz` the most sim MESH issues of one column in a 1 s window.
+ * - **Recorded** (`.out/F2.recorded.json`): the trailer, pending, deferred and store-full peaks, the ticks dropped past
+ *   65,535, the ticks to rest and updates, the run's figures; the lake rim's `drainSeconds` and `drainResidue`.
+ * - **The breaches** (`WORST_FLOODS: …`): each flood the tier reads is solid at its breach, beside the body's water and
+ *   the net's dry tagged air, before `breach()` (full: every pinned worst flood; quick: its own).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { MIN_Y } from '../../src/core/constants';
+import { MIN_Y, SIM_TPS } from '../../src/core/constants';
+import { colKey } from '../../src/core/coords';
 import type { SpringList } from '../../src/gen/fluids/springs';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import type { FluidSim } from '../../src/sim/fluidSim';
-import { FLUID_WATER, fluidType, fluidUnsettled } from '../../src/world/blocks/fluid';
+import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
+import { FLUID_WATER, fluidType, fluidUnsettled, hasFluid, volumeOf } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
 import { currentTier, metricTest } from '../harness/metric';
 import { referenceReveal, referenceSettle, referenceSettleKey } from '../harness/refs';
 import { regionView } from '../harness/region';
 import {
-  applyScenarioEdit, CAPPED_FRONT, cappedLakeSpill, cappedSpringFront, cappedVoxelDrained, createScenarioSim, finiteEighths, fluidComponent,
-  idleCoastWorld, idleStoreWorld, LAKE_SPILL_EDIT, lakeRim, loneSourcePlane, pendingVoxels, REST_FIXTURES, REST_LAKE_EDIT, roundsReplay,
-  runScenario, scenarioHash, shellOf, SPRING_FRONT_EDIT, springPlane, voxelKey, voxelOfKey, type ScenarioRun, type SimScenario, type StoreSimRun,
+  applyScenarioEdit, CAPPED_FRONT, cappedLakeSpill, cappedSpringFront, cappedVoxelDrained, createScenarioSim, F2_FLOOD, F2_QUICK_FLOOD,
+  F2_TICK_LIMIT, f2FloodOf, finiteEighths, floodRunOf, fluidComponent, idleCoastWorld, idleStoreWorld, LAKE_SPILL_EDIT, lakeRim,
+  loneSourcePlane, pendingVoxels, remeshRing, REST_FIXTURES, REST_LAKE_EDIT, roundsReplay, runFlood, runScenario, scenarioHash, shellOf,
+  SPRING_FRONT_EDIT, springPlane, voxelKey, voxelOfKey, WORST_FLOODS, type FloodFigures, type FloodRun, type ScenarioRun, type SimScenario,
+  type StoreSimRun, type WorstFlood,
 } from '../harness/simScenarios';
 
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
@@ -373,7 +391,7 @@ interface FrontRun {
 }
 
 /** Runs `sim` until nothing is pending, at most `REST_MAX` ticks, handing `seen` the pending voxels after every tick. */
-function runFront(sim: ReturnType<typeof createScenarioSim>, seen: (pending: Set<number>) => void): { ticks: number; atRest: boolean } {
+function runFront(sim: FluidSim, seen: (pending: Set<number>) => void): { ticks: number; atRest: boolean } {
   let ticks = 0;
   while (sim.pendingCount() > 0 && ticks < REST_MAX) {
     sim.tick();
@@ -575,3 +593,143 @@ metricTest('F3', ['idleTicks', 'idleDiffEntries', 'idleUnsettledChanged', 'ticks
     ticksOutsideFront: spring.outside.length + lakeSpill.outside.length,
   };
 }, 600_000, { outName: 'F3' });
+
+// ---------------------------------------------------------------- F2 (Task 38; §12.1, Point 3 (a), D35, D39)
+
+test('remeshRing issues a column marked every 100 ms at most 10 times in 1 s, and at most 2 in flight', () => {
+  // One column marked every 100 ms for 5 s, then every 50 ms (twice the throttle's rate) for 5 s more: `SIM_REMESH_MS`
+  // lets it be issued at most every 100 ms, so 10 issues in a 1 s window and never 11.
+  const ring = remeshRing({ slots: 8 });
+  const one = Float64Array.of(colKey(0, 0));
+  for (let t = 0; t < 5_000; t += 100) ring.post(one, t);
+  expect(ring.maxHz, 'marked every 100 ms').toBe(10);
+  for (let t = 5_000; t <= 10_000; t += 50) ring.post(one, t);
+  expect(ring.maxHz, 'marked every 50 ms').toBe(10);
+  // Five columns marked at once: at most `SIM_MESH_IN_FLIGHT` (2) MESH jobs run at a time.
+  ring.post(Float64Array.from([1, 2, 3, 4, 5], (i) => colKey(i, 0)), 20_000);
+  ring.advance(21_000);
+  expect(ring.inFlightMax).toBe(2);
+});
+
+/** A worst flood's breach as `WORST_FLOODS`' test reads it at HEAD, before `breach()`. */
+interface BreachCheck {
+  readonly kind: WorstFlood['kind'];
+  /** The breach voxel's block is not air and it holds no fluid. */
+  readonly solid: boolean;
+  /** A 6-neighbour holds the body's water: finite water (a lake, a flooded cave), permanent water (the ocean wall). */
+  readonly besideWater: boolean;
+  /** A 6-neighbour is the net's air: a dry air voxel with a cave tag. */
+  readonly besideNet: boolean;
+}
+
+/** `run`'s breach (§12.1): its block, and its 6 neighbours' water (of the flood's class) and dry tagged air, read in the store. */
+function breachCheck(run: FloodRun): BreachCheck {
+  const { flood, view, perm } = run;
+  const store = view.store;
+  const [bx, by, bz] = flood.breach;
+  const at = (x: number, y: number, z: number): { block: number; fluid: number; cave: number } => {
+    const v = store.final(x >> 4, z >> 4);
+    if (v === null) throw new Error(`breachCheck: column (${x >> 4}, ${z >> 4}) has no final set`);
+    return { block: v.block(x & 15, y, z & 15), fluid: v.fluid(x & 15, y, z & 15), cave: v.cave(x & 15, y, z & 15) };
+  };
+  const want = flood.kind === 'oceanWall' ? CLASS_PERMANENT : CLASS_FINITE;
+  store.enterRead();
+  try {
+    const b = at(bx, by, bz);
+    let besideWater = false;
+    let besideNet = false;
+    for (const [x, y, z] of [[bx - 1, by, bz], [bx + 1, by, bz], [bx, by - 1, bz], [bx, by + 1, bz], [bx, by, bz - 1], [bx, by, bz + 1]] as const) {
+      const n = at(x, y, z);
+      if (fluidType(n.fluid) === FLUID_WATER && perm.classOf(x, y, z) === want) besideWater = true;
+      if (n.block === AIR && !hasFluid(n.fluid) && (n.cave & 15) !== 0) besideNet = true;
+    }
+    return { kind: flood.kind, solid: b.block !== AIR && !hasFluid(b.fluid), besideWater, besideNet };
+  } finally {
+    store.exitRead();
+  }
+}
+
+/** The lake rim's drain (§12.1 recorded, Point 1 (a), §3.8): `lakeRim` run from its break to rest. */
+function lakeRimDrain(): { drainSeconds: number; drainResidue: number; ticks: number; atRest: boolean } {
+  const s = lakeRim();
+  const r = runScenario(s, REST_MAX);
+  const gapY = s.meta.gapY!;
+  // The gap column (1, 1)'s 3 × 3: x, z 0 … 47 (the box). The layer's voxels: the lake's on the gap's layer as generated.
+  let eighths = 0;
+  let voxelsOfLayer = 0;
+  for (let z = 0; z < 48; z++) {
+    for (let x = 0; x < 48; x++) {
+      const v = s.world.value(x, gapY, z);
+      if (wet(v)) eighths += volumeOf(v & 0xFF);
+      if (wet(s.world.generated(x, gapY, z))) voxelsOfLayer++;
+    }
+  }
+  return { drainSeconds: r.atRest ? r.ticks / SIM_TPS : Number.NaN, drainResidue: eighths / voxelsOfLayer, ticks: r.ticks, atRest: r.atRest };
+}
+
+interface F2 {
+  readonly breaches: readonly BreachCheck[];
+  readonly flood: FloodFigures;
+  readonly drain: ReturnType<typeof lakeRimDrain>;
+}
+
+/**
+ * The floods whose breaches this tier reads (rulings R29): on full every pinned worst flood (`WORST_FLOODS`, `F2_FLOOD`
+ * among them); on quick the quick tier's flood alone (`F2_QUICK_FLOOD`), so CI generates one region.
+ */
+const breachFloods = (): readonly WorstFlood[] => (currentTier() === 'full' ? WORST_FLOODS : [F2_QUICK_FLOOD]);
+
+/**
+ * F2's figures, computed once per file: each flood of `breachFloods()` built in turn on its engine (`floodRunOf`, one
+ * region's store alive at a time) and its breach read; the tier's flood (`f2FloodOf`: `F2_FLOOD` on full, the heavier;
+ * `F2_QUICK_FLOOD` on quick) then breached and run (`runFlood`); then the lake rim's drain.
+ */
+let f2Memo: Promise<F2> | null = null;
+function f2(): Promise<F2> {
+  f2Memo ??= (async (): Promise<F2> => {
+    const own = f2FloodOf(currentTier());
+    const breaches: BreachCheck[] = [];
+    let flood: FloodFigures | null = null;
+    for (const w of breachFloods()) {
+      const run = await floodRunOf(w);
+      breaches.push(breachCheck(run));
+      if (w === own) flood = runFlood(run);
+    }
+    if (flood === null) throw new Error('F2: the tier\'s flood is not among the floods its breaches read');
+    return { breaches, flood, drain: lakeRimDrain() };
+  })();
+  return f2Memo;
+}
+
+// F2 runs on quick and full only (§12.1's tier cell "quick": cached caves regions), as `params.metric.ts` does for U2:
+// fast registers a skipped test and pays nothing for the flood.
+if (currentTier() === 'fast') {
+  test.skip('F2: read on quick and full only (the worst flood on the caves regions; SP7c spec §12.1)', () => {});
+} else {
+  test('WORST_FLOODS: each breach is solid at HEAD, beside the body\'s water and the net\'s air', async () => {
+    expect(WORST_FLOODS.length, 'a flood pinned').toBeGreaterThan(0);
+    expect(new Set(WORST_FLOODS.map((w) => w.kind)).size, 'one flood per kind').toBe(WORST_FLOODS.length);
+    for (const w of [...WORST_FLOODS, F2_QUICK_FLOOD]) expect(w.netVoxels, `${w.kind}: the net's voxels`).toBeGreaterThanOrEqual(100_000);
+    expect(WORST_FLOODS, 'F2_FLOOD pinned').toContain(F2_FLOOD);
+    const { breaches } = await f2();
+    expect(breaches).toEqual(breachFloods().map((w) => ({ kind: w.kind, solid: true, besideWater: true, besideNet: true })));
+  }, 900_000);
+
+  metricTest('F2', ['updatesOverCap', 'diffBytesPerVoxel', 'remeshHz'], async () => {
+    const { flood } = await f2();
+    expect.soft(flood.atRest, `the flood at rest within ${F2_TICK_LIMIT} ticks`).toBe(true);
+    return { updatesOverCap: flood.updatesOverCap, diffBytesPerVoxel: flood.diffBytesPerVoxel, remeshHz: flood.remeshHz };
+  }, 900_000, { outName: 'F2' });
+
+  test('F2 recorded: the trailer, pending, deferred and store-full peaks, the run, and the lake rim\'s drain', async () => {
+    const { flood, drain } = await f2();
+    mkdirSync(OUT_DIR, { recursive: true });
+    writeFileSync(join(OUT_DIR, 'F2.recorded.json'), `${JSON.stringify({
+      id: 'F2', tier: process.env.METRICS_TIER ?? null, flood: f2FloodOf(currentTier()),
+      trailerBytesPeak: flood.trailerBytesPeak, pendingTicksPeak: flood.pendingTicksPeak, deferredMax: flood.deferredMax,
+      storeFullDefers: flood.storeFullDefers, trailerDropped: flood.trailerDropped, ticksToRest: flood.ticksToRest, updatesTotal: flood.updatesTotal,
+      drainSeconds: drain.drainSeconds, drainResidue: drain.drainResidue, run: flood, lakeRim: drain,
+    }, null, 2)}\n`);
+    expect(drain.atRest, 'the lake rim at rest').toBe(true);
+  }, 900_000);
+}
