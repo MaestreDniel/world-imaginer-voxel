@@ -217,7 +217,8 @@
  * `sp7cShotQuery`, the cave links with night vision): once the stream settled and the reveals ended, the link's action
  * replayed through the hook (`SP7C_ACTIONS`, each edit at its `afterS`) and a shot at each second of its sequence after
  * the first edit (`SP7C_SEQUENCES`: `lakeRim` 0, 15, 60 and 180 s; `springFall` 5, 25 and 45 s; …), `lakeBySea`'s one
- * shot; all are committed, in `assets/sp7c/`.
+ * shot, every time simulated (the sim's ticks at 20 per second, `simSecondsAt`, not the wall clock); all are committed,
+ * in `assets/sp7c/`.
  * Every command to a page is bounded (`guardedCdp`, SP6a ruling R16): a page-side wait by its own time plus a minute,
  * any other command by 5 minutes, and every command in flight fails at once when the page's renderer crashes
  * (`Inspector.targetCrashed`), so a dead renderer fails its step with a message instead of hanging the smoke.
@@ -1833,7 +1834,7 @@ export const SP7B_SHOTS: readonly Sp7bShot[] = SP7B_POSE_IDS.flatMap((pose): Sp7
  * SP7c's review poses at seed '42' (spec §13.1, D14), in §13.1's order, each on its own profile, committed as
  * `docs/superpowers/specs/assets/sp7c/water.examples.json` (each pose with its tier, head and action; a unit test keeps
  * every pose and action equal to it). Each came from a scratch scan at Task 45's head over the caves metric's quick
- * regions of seed '42' and six more 32 × 32 regions (the generator's water classified by `createPermanence`), the eye a
+ * regions of seed '42' and eight more 32 × 32 regions (the generator's water classified by `createPermanence`), the eye a
  * dry voxel whose 3 × 3 × 3 is dry, seeing the action's voxel (and a second target where named) on a clear line,
  * facing them:
  * - `lakeRim`: the only lake rim found that drains its lake into open air with the whole lake inside the rim column's
@@ -1853,16 +1854,20 @@ export const SP7B_SHOTS: readonly Sp7bShot[] = SP7B_POSE_IDS.flatMap((pose): Sp7
  * - `farSeaCave`: a rim between a finite flooded body (11,698 voxels) whose tagged water the global flood joins to the
  *   sea (its component of 37,740 reaching the sea through other columns' windows) and a dry net;
  * - `lakeBySea`: a lake 15.3 blocks from the sea, seen from above with the sea.
- * A link opens at `sp7cPose`.
+ * The four cave links' yaws are turned off the scan's facing (`floodedCave` −15°, `seaIntoCave` −15°, `seaCave` −30°,
+ * `farSeaCave` −15°; the action's voxel still in view): their eyes sit on voxel corners (`SP7C_AT`), so an axis-aligned
+ * yaw lays the voxel face planes through or beside the eye along the view, and the frame split at its centre line
+ * (Task 45's review I-3: rock faces in the eye's plane drawn edge-on, or a rock wall beside a water body seen
+ * through to the open sea; not a renderer fault).
  */
 export const SP7C_POSES = {
   lakeRim: { x: -312.5, y: 144.5, z: -25.5, yaw: 352.9, pitch: -68, profile: 'default' },
   springFall: { x: -632, y: 99.5, z: -100, yaw: 301.4, pitch: -9.5, profile: 'amplified' },
-  floodedCave: { x: 180.5, y: -4.5, z: -0.5, yaw: 90, pitch: -8.1, profile: 'default' },
-  seaIntoCave: { x: -22.5, y: 55.5, z: -493.5, yaw: 71.6, pitch: 0, profile: 'archipelago' },
+  floodedCave: { x: 180.5, y: -4.5, z: -0.5, yaw: 75, pitch: -8.1, profile: 'default' },
+  seaIntoCave: { x: -22.5, y: 55.5, z: -493.5, yaw: 56.6, pitch: 0, profile: 'archipelago' },
   bucketPlain: { x: -245.5, y: 126.5, z: 33.5, yaw: 151.4, pitch: -41.3, profile: 'floating_islands' },
-  seaCave: { x: 101.5, y: 61.5, z: 427.5, yaw: 270, pitch: -8.1, profile: 'default' },
-  farSeaCave: { x: -80.5, y: -39.5, z: 578.5, yaw: 0, pitch: 15.9, profile: 'default' },
+  seaCave: { x: 101.5, y: 61.5, z: 427.5, yaw: 240, pitch: -8.1, profile: 'default' },
+  farSeaCave: { x: -80.5, y: -39.5, z: 578.5, yaw: 345, pitch: 15.9, profile: 'default' },
   lakeBySea: { x: -644.5, y: 99.5, z: -104.5, yaw: 5.2, pitch: -77.5, profile: 'amplified' },
 } as const satisfies Record<string, CaveExamplePose & { readonly profile: Sp7aProfile }>;
 export type Sp7cPoseId = keyof typeof SP7C_POSES;
@@ -1963,6 +1968,55 @@ export const SIM_HUD_RE = /^sim(?!$)( \d+\.\d TPS · tick p95 \d+\.\d ms · \d+ 
 /** How long the `sim` step waits for a `ticked` post with changes after the rim breaks, and then for the HUD's sim line (ms). */
 export const SIM_TICKED_MS = 15_000;
 export const SIM_HUD_MS = 5_000;
+/**
+ * The review sequences' clock (spec §13.1): the sim's ticks per second (`SIM_TPS`; a unit test keeps them equal), so a
+ * shot named t s shows `SHOT_TPS`·t ticks after its link's first edit at whatever pace the sim runs (SwiftShader starves
+ * the sim worker: about 2.5 TPS in Task 45's first run, so wall-clock shots showed about an eighth of their names).
+ */
+export const SHOT_TPS = 20;
+/** No new tick for this long (ms) means the water is at rest: the clock jumps to the time waited for. */
+export const SHOT_QUIET_MS = 20_000;
+/** The slowest pace a sequence waits for (ticks per second): a wait owing n ticks gives up after `SHOT_QUIET_MS` + n s. */
+export const SHOT_MIN_TPS = 1;
+/** How often the clock reads the ticks (ms). */
+export const SHOT_POLL_MS = 250;
+
+/** A link's simulated clock (`simSecondsAt`): the tick count at its first edit, and the seconds skipped at rest. */
+export interface SimClockState { readonly base: number; skipped: number }
+
+/**
+ * Waits until a link's simulated clock reads `s` seconds after its first edit (spec §13.1): the ticks the sim's posts
+ * carried since `state.base` (`read`: `__wiTest.simTicks()`) at `SHOT_TPS`, plus the seconds skipped at rest. When no
+ * new tick comes for `SHOT_QUIET_MS` the water is at rest (a sim at rest ticks no more, and ticks that change nothing
+ * reach the count with the next change), so the clock jumps to `s` (`state.skipped` grows: at rest, time passes with no
+ * tick) and the frame shows what that time shows. Returns the ticks since the base and whether it ended at rest, or
+ * null once the wait passes `SHOT_QUIET_MS` plus the ticks it owed at `SHOT_MIN_TPS`.
+ */
+export async function simSecondsAt(
+  read: () => Promise<number>, state: SimClockState, s: number,
+  clock: { now(): number; sleep(ms: number): Promise<void> } = { now: Date.now, sleep },
+): Promise<{ readonly ticks: number; readonly rest: boolean } | null> {
+  const t0 = clock.now();
+  let ticks = await read();
+  const seconds = (): number => (ticks - state.base) / SHOT_TPS + state.skipped;
+  const bound = SHOT_QUIET_MS + (1000 * Math.max(0, s - seconds()) * SHOT_TPS) / SHOT_MIN_TPS;
+  let last = ticks;
+  let lastAt = t0;
+  for (;;) {
+    if (seconds() >= s) return { ticks: ticks - state.base, rest: false };
+    const now = clock.now();
+    if (ticks !== last) {
+      last = ticks;
+      lastAt = now;
+    } else if (now - lastAt >= SHOT_QUIET_MS) {
+      state.skipped += s - seconds();
+      return { ticks: ticks - state.base, rest: true };
+    }
+    if (now - t0 > bound) return null;
+    await clock.sleep(SHOT_POLL_MS);
+    ticks = await read();
+  }
+}
 
 // ---------------------------------------------------------------- the reveal step (SP7b spec §8, §13.6, §19)
 
@@ -7420,12 +7474,18 @@ export function simHudLine(hud: string): string | null {
   return hud.split('\n').find((l) => SIM_HUD_RE.test(l)) ?? null;
 }
 
-/** Link `id`'s action replayed through the hook (`SP7C_ACTIONS`), each edit at its `afterS` after `t0` (the wall clock): the replies. */
-async function sp7cActions(p: Page, id: Sp7cPoseId, t0: number, from: number, to: number): Promise<string[]> {
+/** The page's sim tick count (`__wiTest.simTicks()`), the review sequences' clock. */
+const simTicksOf = (p: Page) => (): Promise<number> => p.eval<number>('__wiTest.simTicks()');
+
+/**
+ * Link `id`'s edits with `afterS` in [from, to) replayed through the hook (`SP7C_ACTIONS`), each once the link's
+ * simulated clock reads its `afterS` (`simSecondsAt`): the replies ('the sim too slow' for one whose wait gave up).
+ */
+async function sp7cActions(p: Page, id: Sp7cPoseId, sim: SimClockState, from: number, to: number): Promise<string[]> {
   const out: string[] = [];
   for (const a of SP7C_ACTIONS[id].filter((x) => x.afterS >= from && x.afterS < to)) {
-    await sleep(Math.max(0, t0 + 1000 * a.afterS - Date.now()));
-    out.push(await p.eval<string>(`__wiTest.edit(${a.at.join(', ')}, ${a.state}, ${a.fluid})`));
+    if ((await simSecondsAt(simTicksOf(p), sim, a.afterS)) === null) out.push('the sim too slow');
+    else out.push(await p.eval<string>(`__wiTest.edit(${a.at.join(', ')}, ${a.state}, ${a.fluid})`));
   }
   return out;
 }
@@ -7441,7 +7501,7 @@ async function simChecks(t: Smoke): Promise<void> {
   if (!(await openCavePage(t, simStepQuery(), 'sim: the lakeRim pose'))) return;
   if (!(await holds(t, REVEALS_IDLE, 'sim: the reveals idle at lakeRim', REVEALS_IDLE_MS, () => p.eval('__wiTest.revealActive()')))) return;
   const before = await p.eval<number>('__wiTest.simTicked()');
-  const replies = await sp7cActions(p, 'lakeRim', Date.now(), 0, Infinity);
+  const replies = await sp7cActions(p, 'lakeRim', { base: await simTicksOf(p)(), skipped: 0 }, 0, Infinity);
   t.check(replies.length === 1 && replies[0] === 'ok', `sim: lakeRim's rim ${SP7C_ACTIONS.lakeRim[0]!.at.join(', ')} broken through the edit path (reply ${replies.join(', ')})`, replies);
   if (replies[0] !== 'ok') return;
   await holds(t, `__wiTest.simTicked() > ${before}`, `sim: a ticked post with changes after the rim broke (simTicked() above ${before})`, SIM_TICKED_MS, () => p.eval('__wiTest.simTicked()'));
@@ -7455,9 +7515,10 @@ async function simChecks(t: Smoke): Promise<void> {
  * SP7c's review shots (`SP7C_SHOTS`, spec §13.1), with --shots only, each link on a page of its own at its place
  * (`sp7cShotQuery`: RD 12, the capture mode), night vision stored for `SP7C_NIGHT_VISION` (Fancy stored for every
  * link), the stream settled at RD 12 and the reveals ended (`REVEALS_IDLE`); then its action replayed (each edit at its
- * `afterS` after the first, reply 'ok') and a shot at each second of its sequence after the first edit (`SP7C_SEQUENCES`,
- * each frame requested at most `SHOT_LATE_MAX_S` after its time), else one 2 s after its action (or at once, with
- * none). The stored settings are put back as read (an absent tier deleted).
+ * `afterS` after the first, reply 'ok') and a shot at each second of its sequence after the first edit (`SP7C_SEQUENCES`),
+ * else one 2 s after its action (or at once, with none), every time on the link's simulated clock (`simSecondsAt`: the
+ * sim's ticks at `SHOT_TPS`, so a name states the simulated time at any TPS; each frame at most `SHOT_LATE_MAX_S` of
+ * ticks late, or the water at rest). The stored settings are put back as read (an absent tier deleted).
  */
 async function simShots(t: Smoke): Promise<void> {
   const p = t.page;
@@ -7474,25 +7535,29 @@ async function simShots(t: Smoke): Promise<void> {
       await dismissSlow(p);
       const actions = SP7C_ACTIONS[id];
       const times = SP7C_SEQUENCES[id] ?? [actions.length === 0 ? 0 : (actions.at(-1)!.afterS + 2)];
+      // The link's simulated clock (§13.1): its first edit at tick `base`, each time below in simulated seconds.
+      const sim: SimClockState = { base: await simTicksOf(p)(), skipped: 0 };
       const t0 = Date.now();
       const replies: string[] = [];
       const taken: string[] = [];
       let from = 0;
       for (const s of times) {
-        replies.push(...await sp7cActions(p, id, t0, from, s + 1e-9));
+        replies.push(...await sp7cActions(p, id, sim, from, s + 1e-9));
         from = s + 1e-9;
-        await sleep(Math.max(0, t0 + 1000 * s - Date.now()));
+        const at = await simSecondsAt(simTicksOf(p), sim, s);
         await dismissSlow(p);
-        const late = (Date.now() - t0) / 1000 - s;
         const r = await p.cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+        const after = (await simTicksOf(p)()) - sim.base;
         const file = sp7cShotFile(id, SP7C_SEQUENCES[id] === undefined ? null : s);
-        taken.push(`${s} s at ${((Date.now() - t0) / 1000).toFixed(2)} s`);
+        const how = at === null ? 'the sim too slow' : at.rest ? `at rest after ${at.ticks} ticks` : `${at.ticks} ticks`;
+        taken.push(`${s} s: ${how} (${after} after the frame), ${((Date.now() - t0) / 1000).toFixed(0)} s of wall clock`);
         t.save(file, Buffer.from(String(r['data']), 'base64'));
-        t.check(late <= SHOT_LATE_MAX_S, `sim shots: ${file} requested ${late.toFixed(2)} s after its time (≤ ${SHOT_LATE_MAX_S} s)`, late);
+        // A frame shows its simulated time: reached by ticks, at most SHOT_LATE_MAX_S of ticks late, or the water at rest.
+        t.check(at !== null && (at.rest || after - SHOT_TPS * s <= SHOT_TPS * SHOT_LATE_MAX_S), `sim shots: ${file} at ${s} s simulated: ${how}, ${after} ticks after the frame (≤ ${SHOT_TPS * (s + SHOT_LATE_MAX_S)} unless at rest)`, { at, after });
       }
-      replies.push(...await sp7cActions(p, id, t0, from, Infinity));
+      replies.push(...await sp7cActions(p, id, sim, from, Infinity));
       t.check(replies.length === actions.length && replies.every((r) => r === 'ok'), `sim shots: ${id}'s action through the edit path (${replies.join(', ') || 'none'})`, replies);
-      console.log(`  ${id}'s shots after its first edit: ${taken.join(', ')}`);
+      console.log(`  ${id}'s shots after its first edit: ${taken.join('; ')}`);
     }
   } finally {
     await p.eval(`(() => { const k = ${JSON.stringify(SETTINGS_KEY)}; let s = {}; try { s = JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { s = {}; } s.nightVision = ${stored.nightVision}; ${stored.water === null ? 'delete s.water;' : `s.water = ${JSON.stringify(stored.water)};`} localStorage.setItem(k, JSON.stringify(s)); return true; })()`).catch(() => undefined);

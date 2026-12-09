@@ -25,12 +25,12 @@
  *   for a Published, unmeshed column of the MESH set whose 3 × 3 are Published; never busy or failed.
  * - **Caps** (§3.8, D29): N = `jobs.liveWorkers()`; T + D + L in flight ≤ `throttle.cap()`; T ≤ max(1, N − 1);
  *   MESH ≤ N; at most N in total, so the pool's queue never holds more than N world jobs. While `regenerating` (SP6a,
- *   Task 48e lever b: from an `apply` until a counts pass finds no stale MESH-set column, or no T, D, L or MESH job and
- *   no free left) and while no MESH job waits in its heap, T, D and L may take the idle MESH slot: T + D + L ≤
- *   min(N, `throttle.cap()` + 1) and T ≤ N. The bound: the pump that follows a settle sees a waiting MESH and drops
- *   back to the caps above, so a MESH that waits finds at most the one boosted job running and takes the slot the next
- *   settle frees (after every settle with a MESH waiting, T + D + L ≤ `throttle.cap()`). Outside a regeneration the
- *   caps are unchanged.
+ *   Task 48e lever b: from an `apply` until a counts pass finds no stale MESH-set column, or no T, D, L or MESH job, no
+ *   free and no stale column the sim disc holds left) and while no MESH job waits in its heap, T, D and L may take the
+ *   idle MESH slot: T + D + L ≤ min(N, `throttle.cap()` + 1) and T ≤ N. The bound: the pump that follows a settle sees
+ *   a waiting MESH and drops back to the caps above, so a MESH that waits finds at most the one boosted job running
+ *   and takes the slot the next settle frees (after every settle with a MESH waiting, T + D + L ≤ `throttle.cap()`).
+ *   Outside a regeneration the caps are unchanged.
  * - **Pins** (§3.5, D3): at issue a D job adds 1 to `protoReaders` of its nine columns, an L or MESH job to
  *   `finalReaders`; every settle (a reply, a rejection, a failure) subtracts them. They are main-thread counters, not
  *   locks (master §4.1). A column is freed, or its proto dropped, only at zero pins and when it is not busy.
@@ -123,7 +123,9 @@
  * - **The sim's holds** (SP7c spec §5.2, D24): `simHold(cx, cz)` adds 1 to `simHolds` of that one column (the page
  *   holds the 3 × 3 of every column in the sim disc, a set it dilates itself), `simUnhold` subtracts 1 (a column
  *   reaching 0 whose slot tracks it queues its unloads again, as `simUnpin`; 0 stays 0). `freeable` also needs the
- *   tracked column's count 0, but unlike a pin a hold never makes a MESH an edit drop, so the disc keeps meshing. Holds
+ *   tracked column's count 0, but unlike a pin a hold never makes a MESH an edit drop, so the disc keeps meshing. A held
+ *   stale column keeps `regenerating` set: over a terrain Apply the page lifts its holds once the paused sim answered a
+ *   `view` (`SimDisc.suspend`), so the refill frees and regenerates it, and holds the disc again before the resume. Holds
  *   are counted per column (a colKey map), not per slot: the page takes a jump's new holds before `view`, while a slot
  *   may still track an old column of the same slot (64 away), and that column must still be freed for the held one to
  *   load.
@@ -389,8 +391,9 @@ export interface Coordinator {
   counts(out: CoordinatorCounts): CoordinatorCounts;
   /**
    * Whether the world regenerates inside RD (SP6a, Task 48e lever b): set by `apply`; cleared by the first `counts`
-   * pass that finds no stale MESH-set column, or one with no T, D, L or MESH job in flight or queued and no free queued
-   * (a skipped column's neighbours, which nothing regenerates under this draft). The page reads the counts every frame,
+   * pass that finds no stale MESH-set column, or one with no T, D, L or MESH job in flight or queued, no free queued
+   * and no stale column the sim disc holds (a skipped column's neighbours, which nothing regenerates under this draft;
+   * a held stale column waits for the page's lift, SP7c spec §5.2, §8.3). The page reads the counts every frame,
    * and this latch after them for its aux policy (`updateAuxPolicy`, SP6a Task 52). While it holds and no MESH job
    * waits, T, D and L may take the idle MESH slot (the caps above).
    */
@@ -563,6 +566,8 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
   let appliedGeneration = o.generation;
   /** From an `apply` until the counts find the refill done (SP6a, Task 48e lever b; `Coordinator.regenerating`). */
   let regenerating = false;
+  /** The stale columns the sim disc holds, at the last counts pass (SP7c spec §5.2, §8.3: they keep `regenerating`). */
+  let staleHeld = 0;
 
   // The slot table (spec §3.1).
   const tcx = new Int32Array(SLOTS).fill(NO_COLUMN);
@@ -1606,8 +1611,10 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     let m = 0;
     let f = 0;
     let stale = 0;
+    let held = 0;
     for (let s = 0; s < SLOTS; s++) {
       if (failed[s] !== 0) f++;
+      if (simHolds.size !== 0 && tcx[s] !== NO_COLUMN && isStale(s) && simHolds.has(colKey(tcx[s]!, tcz[s]!))) held++;
       const fl = flagsOf(s);
       if (fl === 0) continue;
       const st = stage[s]!;
@@ -1628,6 +1635,7 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     out.MESH.done = m;
     out.failed = f;
     out.stale = stale;
+    staleHeld = held;
   }
 
   return {
@@ -1853,9 +1861,10 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
       out.D.queued = heapLen[1]!;
       out.L.queued = heapLen[2]!;
       out.MESH.queued = heapLen[3]!;
-      // The regeneration ends with its last stale column, or when nothing is left to regenerate it (Task 48e).
-      if (regenerating && (out.stale === 0 || inFlight[0]! + inFlight[1]! + inFlight[2]! + inFlight[3]! + heapLen[0]! + heapLen[1]!
-        + heapLen[2]! + heapLen[3]! + heapLen[H_FREE]! === 0)) regenerating = false;
+      // The regeneration ends with its last stale column, or when nothing is left to regenerate it (Task 48e); a stale
+      // column the sim disc holds is left to regenerate once the page lifts its holds (SP7c spec §5.2, §8.3).
+      if (regenerating && (out.stale === 0 || (staleHeld === 0 && inFlight[0]! + inFlight[1]! + inFlight[2]! + inFlight[3]!
+        + heapLen[0]! + heapLen[1]! + heapLen[2]! + heapLen[3]! + heapLen[H_FREE]! === 0))) regenerating = false;
       out.dropped = dropped;
       out.editDropped = editDropped;
       out.simDropped = simDropped;

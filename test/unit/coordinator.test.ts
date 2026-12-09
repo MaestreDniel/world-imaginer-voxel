@@ -26,7 +26,7 @@ import { SECTIONS } from '../../src/world/store/columnTable';
 import { lightIndex } from '../../src/world/store/padded';
 import { StoreCorrupt } from '../../src/world/store/pool';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
-import { createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
+import { createSimApplyGate, createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
 
 const RANK: Record<Stage, number> = { T: 1, D: 2, L: 3, MESH: 4 };
 const FLAG: Record<Stage, number> = { T: M_T, D: M_D, L: M_L, MESH: M_MESH };
@@ -3716,6 +3716,71 @@ describe('createCoordinator: the simulation distance\'s holds at the RD ring (SP
     expect(frees.map(([x, z]) => colKey(x, z)).sort((a, b) => a - b)).toEqual([...left].sort((a, b) => a - b));
     for (const k of s1) expect(recordOf(w, colKeyCx(k), colKeyCz(k))?.status, `(${colKeyCx(k)}, ${colKeyCz(k)}) kept`).toBe(3);
     expect(w.fake.violations).toEqual([]);
+  });
+
+  test('an Apply under the disc\'s holds (SP7c spec §5.2, §8.3): a held stale column is never freed and keeps `regenerating` set, so the sim\'s gate cannot resume before the page lifts the holds; lifted, every stale column is freed and refilled and `regenerating` clears', async () => {
+    const { w, c } = make({ rd: 4 });
+    await fill(w, c, cam(0, 0));
+    const set = [...simHoldSet(0, 0, 2)];
+    for (const k of set) c.simHold(colKeyCx(k), colKeyCz(k));
+    const f0 = w.fake.frees.length;
+    applyTo(w, c, 2);
+    await settleDown(w, c, cam(0, 0), () => 0);
+    // Nothing is left to run, yet the refill is not done: the held columns wait for the page's lift.
+    for (const k of set) expect(has(w.fake.frees.slice(f0), colKeyCx(k), colKeyCz(k)), `(${colKeyCx(k)}, ${colKeyCz(k)}) kept while held`).toBe(false);
+    expect(read(c).stale).toBeGreaterThan(0);
+    expect(c.regenerating).toBe(true);
+    for (const k of set) c.simUnhold(colKeyCx(k), colKeyCz(k));
+    await settleDown(w, c, cam(0, 0), () => 0);
+    for (const k of set) expect(has(w.fake.frees.slice(f0), colKeyCx(k), colKeyCz(k)), `(${colKeyCx(k)}, ${colKeyCz(k)}) freed once lifted`).toBe(true);
+    expect([read(c).stale, c.regenerating]).toEqual([0, false]);
+    expect(w.fake.violations).toEqual([]);
+    expect(w.fake.events).toEqual([]);
+  });
+
+  test('the page\'s Apply over the fake pool (`createSimDisc` + `createSimApplyGate`, SP7c spec §5.2, §8.3): `simPause`, then the lift\'s `view`; the holds go only at its `viewed` (three frames late here), the refill completes, then the disc is held again and viewed before `simResume`', async () => {
+    const { w, c } = make({ rd: 4 });
+    await fill(w, c, cam(0, 0));
+    const posts: string[] = [];
+    const viewed: Array<() => void> = [];
+    const sim = {
+      view: (cx: number, cz: number, d: number) => {
+        posts.push(`view ${cx},${cz},${d}`);
+        return new Promise<void>((resolve) => { viewed.push(resolve); });
+      },
+      simPause: () => { posts.push('simPause'); },
+      simResume: (seedText: string) => { posts.push(`simResume ${seedText}`); },
+    };
+    const disc = createSimDisc({ sim, coordinator: c });
+    disc.update(0, 0, 2);
+    viewed[0]!();
+    await flush();
+    expect(disc.held).toBe(45);
+    const gate = createSimApplyGate({ sim, disc, params: () => ({ seedText: 'applied', params: {} }) });
+    gate.applying();
+    applyTo(w, c, 2);
+    expect(posts).toEqual(['view 0,0,2', 'simPause', 'view 0,0,2']);
+    let frames = 0;
+    for (; frames < 400 && !posts.includes('simResume applied'); frames++) {
+      // The sim's answer to the lift's view comes three frames late: the gate must not resume meanwhile.
+      if (frames === 3) {
+        expect([disc.held, c.regenerating, posts.length]).toEqual([45, true, 3]);
+        viewed[1]!();
+        await flush();
+        expect(disc.held).toBe(0);
+      }
+      c.update(cam(0, 0));
+      await flush();
+      while (w.fake.pending.length > 0) { w.settle(0); await flush(); }
+      read(c);
+      disc.update(0, 0, 2);
+      gate.frame(c.regenerating);
+    }
+    expect(posts).toEqual(['view 0,0,2', 'simPause', 'view 0,0,2', 'view 0,0,2', 'simResume applied']);
+    expect([read(c).stale, c.regenerating, disc.held]).toEqual([0, false, 45]);
+    expect(frames).toBeGreaterThan(4);
+    expect(w.fake.violations).toEqual([]);
+    expect(w.fake.events).toEqual([]);
   });
 
   test('a hold never makes a MESH an edit drop', async () => {

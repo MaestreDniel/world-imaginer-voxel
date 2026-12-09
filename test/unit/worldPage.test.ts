@@ -1262,9 +1262,11 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
       placeGhost: vi.fn(),
       confirmPaste: vi.fn(async () => 'ok'),
       simTicked: () => 5,
+      simTicks: () => 120,
     };
     expect(() => hook.selection()).toThrow(/not attached/);
     expect(() => hook.simTicked()).toThrow(/not attached/);
+    expect(() => hook.simTicks()).toThrow(/not attached/);
     install.attach(page);
     expect([hook.listenerCount(), hook.owner(), hook.stale()]).toEqual([2, 'map', 17]);
     // The review shots' stream wait (SP6a, Task 48e): the live RD and the revealed radius around the camera.
@@ -1308,6 +1310,8 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     expect(await hook.confirmPaste()).toBe('ok');
     // The smoke's sim step (SP7c spec §13.1): the sim's `ticked` posts with changes, passed through.
     expect(hook.simTicked()).toBe(5);
+    // The review shots' clock (SP7c spec §13.1): the ticks the sim's posts carried, passed through.
+    expect(hook.simTicks()).toBe(120);
     hook.closeOverlay();
     hook.disposeTool();
     hook.forceFatal();
@@ -7755,6 +7759,67 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(r.since()).toEqual([`hold x${grown}`, 'view 3,-4,3']);
   });
 
+  test('`suspend()` (a terrain Apply, SP7c spec §5.2, §8.3) posts a view of the current disc and releases every hold only at its `viewed`; updates meanwhile hold and post nothing; `restore()` holds the newest camera\'s set and posts its view', async () => {
+    const r = discRig();
+    r.disc.update(0, 0, 2);
+    await r.resolve(0);
+    r.disc.update(1, 0, 2);
+    r.since();
+    expect(r.disc.held).toBe(52);
+    r.disc.suspend();
+    // The lift's view (after the gate's `simPause`): until it resolves the sim may still be in a tick, so the holds stay.
+    expect(r.since()).toEqual(['view 1,0,2']);
+    expect(r.disc.held).toBe(52);
+    // The older move's view resolving now releases nothing: the lift releases all at its own.
+    await r.resolve(1);
+    expect(r.since()).toEqual([]);
+    r.disc.update(2, 0, 2);
+    expect(r.since()).toEqual([]);
+    await r.resolve(2);
+    expect(r.since()).toEqual(['unhold x52']);
+    expect([r.holds.size, r.disc.held]).toEqual([0, 0]);
+    // A second suspend while suspended posts nothing; updates still hold nothing.
+    r.disc.suspend();
+    r.disc.update(3, 0, 2);
+    expect(r.since()).toEqual([]);
+    r.disc.restore();
+    expect(r.since()).toEqual(['hold x45', 'view 3,0,2']);
+    expect(r.held()).toEqual([...simHoldSet(3, 0, 2)]);
+    await r.resolve(3);
+    expect(r.since()).toEqual([]);
+    // Restored: updates hold and view again.
+    r.disc.update(4, 0, 2);
+    expect(r.since()).toEqual(['hold x7', 'view 4,0,2']);
+  });
+
+  test('a `restore()` before the lift\'s `viewed` cancels the lift: its resolution releases nothing, and the restore\'s view releases down to the newest set', async () => {
+    const r = discRig();
+    r.disc.update(0, 0, 2);
+    await r.resolve(0);
+    r.since();
+    r.disc.suspend();
+    r.disc.update(1, 0, 2);
+    r.disc.restore();
+    expect(r.since()).toEqual(['view 0,0,2', 'hold x7', 'view 1,0,2']);
+    await r.resolve(1);
+    expect(r.since()).toEqual([]);
+    expect(r.disc.held).toBe(52);
+    await r.resolve(2);
+    expect(r.since()).toEqual([`unhold x${minus(simHoldSet(0, 0, 2), simHoldSet(1, 0, 2))}`]);
+    expect(r.held()).toEqual([...simHoldSet(1, 0, 2)]);
+    // Before any `update`: nothing held, nothing posted either way.
+    const fresh = discRig();
+    fresh.disc.suspend();
+    fresh.disc.restore();
+    expect([fresh.since(), fresh.disc.held]).toEqual([[], 0]);
+    // After `release()`: neither posts.
+    r.disc.release();
+    r.since();
+    r.disc.suspend();
+    r.disc.restore();
+    expect(r.since()).toEqual([]);
+  });
+
   test('`release()` unholds every held column, and a later `viewed` changes nothing', async () => {
     const r = discRig();
     r.disc.update(0, 0, 2);
@@ -7847,6 +7912,20 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect([f.changed, f.latest?.posts]).toEqual([2, 4]);
     // The page's hook reads this count (the page's own `simChanges` stays the autosave's).
     expect(SRC()).toContain('      simTicked: () => simFigures.changed,\n');
+  });
+
+  test('`createSimFigures().ticks` (the hook\'s `simTicks`, the review shots\' clock, SP7c spec §13.1) sums the `ticks` of every `ticked`, with changes or not', () => {
+    const f = createSimFigures();
+    expect(f.ticks).toBe(0);
+    const msg = (ticks: number, dirty: number[]): TickedMsg => ({
+      type: 'ticked', dirty: new Float64Array(dirty), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
+      ticks, tickP95Ms: 0.5, updates: 3, deferred: 0, parked: 0, tps: 20,
+    });
+    f.set(msg(4, [colKey(2, -3)]));
+    f.set(msg(7, []));
+    f.set(msg(1, [colKey(3, -3)]));
+    expect([f.ticks, f.changed, f.latest?.posts]).toEqual([12, 2, 3]);
+    expect(SRC()).toContain('      simTicks: () => simFigures.ticks,\n');
   });
 
   test('`startSim` attaches, then posts `simResume` once with the session\'s `seedText` and `params`, before any `load`', async () => {
@@ -7957,6 +8036,22 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(r.posts()).toEqual(['simResume lake-rim']);
   });
 
+  test('`createSimApplyGate` with the disc (SP7c spec §5.2, §8.3): `applying()` suspends the disc right after `simPause`, once per pause; the resume restores it right before `simResume`', () => {
+    const log: string[] = [];
+    const sim = { simPause: () => { log.push('simPause'); }, simResume: (seedText: string) => { log.push(`simResume ${seedText}`); } };
+    const disc = { suspend: () => { log.push('suspend'); }, restore: () => { log.push('restore'); } };
+    const gate = createSimApplyGate({ sim, disc, params: () => ({ seedText: 'lake-rim', params: {} }) });
+    gate.applying();
+    gate.frame(true);
+    gate.applying();
+    gate.frame(true);
+    expect(log).toEqual(['simPause', 'suspend']);
+    gate.frame(false);
+    expect(log).toEqual(['simPause', 'suspend', 'restore', 'simResume lake-rim']);
+    for (const regenerating of [false, true, false]) gate.frame(regenerating);
+    expect(log).toHaveLength(4);
+  });
+
   test('`createSimApplyGate`: no apply: frames post nothing', () => {
     const r = gateRig();
     for (const regenerating of [false, true, true, false, false]) r.gate.frame(regenerating);
@@ -7966,7 +8061,7 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
   test('both routes gate the sim on their apply control: the apply hook pauses before `coordinator.apply`, each frame step\'s counts resume (SP7c spec §8.3, D40)', () => {
     const src = SRC();
     // One gate, over the sim client, resuming with the draft the last Apply applied.
-    expect(src).toContain('const simGate = simClient === null ? null : createSimApplyGate({ sim: simClient, params: () => simApplied });');
+    expect(src).toContain('const simGate = simClient === null ? null : createSimApplyGate({ sim: simClient, disc: simDisc, params: () => simApplied });');
     const applying = src.slice(src.indexOf('const simApplying = (): void => {'), src.indexOf('};', src.indexOf('const simApplying = (): void => {')));
     expect(applying).toContain('simApplied = session.state;');
     expect(applying.indexOf('simApplied = session.state;')).toBeLessThan(applying.indexOf('simGate?.applying();'));

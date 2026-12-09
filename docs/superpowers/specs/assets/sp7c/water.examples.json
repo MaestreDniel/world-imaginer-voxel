@@ -77,7 +77,7 @@
       "x": 180.5,
       "y": -4.5,
       "z": -0.5,
-      "yaw": 90,
+      "yaw": 75,
       "pitch": -8.1,
       "voxel": [
         187,
@@ -101,13 +101,13 @@
           "afterS": 0
         }
       ],
-      "note": "L15's flood (rulings R42; bench.ts BENCH_FLOOD_POSE's rim): the closed flooded cave def110k, 110,540 finite voxels in this region (225,846 in L15's), all cave-tagged and joined to no open water, larger than floodedUnderSea's (SP7a: 1,021; at this head its tagged component is 69 voxels, sea-joined) and than floodedCeiling's (11,350 finite voxels at this head); the rim (187, -6, -1) between the body (above it) and the dry net of 481,822 voxels; the eye 7.1 blocks west of it in that net, facing it"
+      "note": "L15's flood (rulings R42; bench.ts BENCH_FLOOD_POSE's rim): the closed flooded cave def110k, 110,540 finite voxels in this region (225,846 in L15's), all cave-tagged and joined to no open water, larger than floodedUnderSea's (SP7a: 1,021; at this head its tagged component is 69 voxels, sea-joined) and than floodedCeiling's (11,350 finite voxels at this head); the rim (187, -6, -1) between the body (above it) and the dry net of 481,822 voxels; the eye 7.1 blocks west of it in that net, facing it; the yaw turned -15° off the scan's facing (Task 45's review I-3: an axis-aligned yaw from an eye on a voxel corner split the frame at its centre line), the action's voxel still in view"
     },
     "seaIntoCave": {
       "x": -22.5,
       "y": 55.5,
       "z": -493.5,
-      "yaw": 71.6,
+      "yaw": 56.6,
       "pitch": 0,
       "voxel": [
         -17,
@@ -131,7 +131,7 @@
           "afterS": 0
         }
       ],
-      "note": "a sea wall 8 below the sea's level: (-17, 55, -496) solid, the sea (untagged permanent water at or below y 63) on its +x side and above it, a dry cave of 2,553 voxels on its -x side; the eye 6.3 blocks away inside that cave, facing it"
+      "note": "a sea wall 8 below the sea's level: (-17, 55, -496) solid, the sea (untagged permanent water at or below y 63) on its +x side and above it, a dry cave of 2,553 voxels on its -x side; the eye 6.3 blocks away inside that cave, facing it; the yaw turned -15° off the scan's facing (Task 45's review I-3: an axis-aligned yaw from an eye on a voxel corner split the frame at its centre line), the action's voxel still in view"
     },
     "bucketPlain": {
       "x": -245.5,
@@ -177,7 +177,7 @@
       "x": 101.5,
       "y": 61.5,
       "z": 427.5,
-      "yaw": 270,
+      "yaw": 240,
       "pitch": -8.1,
       "voxel": [
         94,
@@ -201,13 +201,13 @@
           "afterS": 0
         }
       ],
-      "note": "a flooded cave joined to the sea inside its window (Point 2 (b)): the rim (94, 60, 427) between its cave water (a tagged component of 3,251 voxels, every one classified permanent, touching the sea) on its +z side and a dry net of 25,264 voxels on its +x side and below; opened, it stays full; the eye 7.1 blocks east of it in the net, facing it"
+      "note": "a flooded cave joined to the sea inside its window (Point 2 (b)): the rim (94, 60, 427) between its cave water (a tagged component of 3,251 voxels, every one classified permanent, touching the sea) on its +z side and a dry net of 25,264 voxels on its +x side and below; opened, it stays full; the eye 7.1 blocks east of it in the net, facing it; the yaw turned -30° off the scan's facing (Task 45's review I-3: an axis-aligned yaw from an eye on a voxel corner split the frame at its centre line), the action's voxel still in view"
     },
     "farSeaCave": {
       "x": -80.5,
       "y": -39.5,
       "z": 578.5,
-      "yaw": 0,
+      "yaw": 345,
       "pitch": 15.9,
       "voxel": [
         -81,
@@ -231,7 +231,7 @@
           "afterS": 0
         }
       ],
-      "note": "a flooded cave joined to the sea only beyond its window (Point 2 (b)): the rim (-81, -38, 571) between a finite body of 11,698 cave-tagged voxels on its -z side and a dry net of 6,394 voxels on its +z side; the body's tagged water belongs to a component of 37,740 voxels that touches the sea (21,663 of them permanent, in other columns whose windows join it), so the body's own columns' searches end at their bound unjoined; opened, it drains; the eye 7.3 blocks south of it in the net, facing it"
+      "note": "a flooded cave joined to the sea only beyond its window (Point 2 (b)): the rim (-81, -38, 571) between a finite body of 11,698 cave-tagged voxels on its -z side and a dry net of 6,394 voxels on its +z side; the body's tagged water belongs to a component of 37,740 voxels that touches the sea (21,663 of them permanent, in other columns whose windows join it), so the body's own columns' searches end at their bound unjoined; opened, it drains; the eye 7.3 blocks south of it in the net, facing it; the yaw turned -15° off the scan's facing (Task 45's review I-3: an axis-aligned yaw from an eye on a voxel corner split the frame at its centre line), the action's voxel still in view"
     },
     "lakeBySea": {
       "x": -644.5,

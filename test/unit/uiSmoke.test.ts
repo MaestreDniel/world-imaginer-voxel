@@ -129,7 +129,9 @@ import {
 import {
   SIM_HUD_MS, SIM_HUD_RE, SIM_TICKED_MS, simHudLine, simStepQuery, SMOKE_FULL_BUCKET, SP7C_ACTIONS, SP7C_AT, SP7C_NIGHT_VISION, SP7C_POSE_IDS, SP7C_POSES,
   SP7C_SEQUENCES, SP7C_SHOTS, sp7cLink, sp7cPose, sp7cShotFile, sp7cShotQuery, type Sp7cAction,
+  SHOT_MIN_TPS, SHOT_POLL_MS, SHOT_QUIET_MS, SHOT_TPS, simSecondsAt, type SimClockState,
 } from '../tools/uiSmoke';
+import { SIM_TPS } from '../../src/core/constants';
 import { SIM_HUD_FIGURES, simLine } from '../../src/ui/hud';
 import { FLUID_FINITE } from '../../src/world/blocks/fluid';
 import { BENCH_FLOOD_POSE } from '../../src/ui/world/bench';
@@ -3136,7 +3138,7 @@ describe('UI smoke test: SP7c\'s review links, shot sequences and the sim step (
     expect(checks).toContain('openCavePage(t, simStepQuery(), ');
     const idle = checks.indexOf('holds(t, REVEALS_IDLE, ');
     const before = checks.indexOf("const before = await p.eval<number>('__wiTest.simTicked()');");
-    const edit = checks.indexOf("sp7cActions(p, 'lakeRim', ");
+    const edit = checks.indexOf("sp7cActions(p, 'lakeRim', { base: await simTicksOf(p)(), skipped: 0 }, 0, Infinity)");
     const ticked = checks.indexOf('`__wiTest.simTicked() > ${before}`');
     const hud = checks.indexOf("await hudOn(t, 'sim');");
     expect([idle, before, edit, ticked, hud].every((i) => i > 0)).toBe(true);
@@ -3172,12 +3174,49 @@ describe('UI smoke test: SP7c\'s review links, shot sequences and the sim step (
     expect(shots).toContain('openCavePage(t, sp7cShotQuery(id), ');
     expect(shots).toContain("storeShotSettings(p, night, 'fancy')");
     expect(shots.indexOf('holds(t, STREAM_SETTLED, ')).toBeLessThan(shots.indexOf('holds(t, REVEALS_IDLE, '));
-    expect(shots.indexOf('holds(t, REVEALS_IDLE, ')).toBeLessThan(shots.indexOf('const t0 = Date.now();'));
-    // Each action replayed at its afterS after the first, each frame requested at most SHOT_LATE_MAX_S after its time.
-    expect(shots).toContain('sp7cActions(p, id, t0, ');
-    expect(shots).toContain('late <= SHOT_LATE_MAX_S');
+    expect(shots.indexOf('holds(t, REVEALS_IDLE, ')).toBeLessThan(shots.indexOf('const sim: SimClockState = { base: await simTicksOf(p)(), skipped: 0 };'));
+    // Each action replayed at its afterS after the first and each frame taken on the link's simulated clock (the sim's
+    // ticks, not the wall clock: rulings of Task 45's review I-2), at most SHOT_LATE_MAX_S of ticks late or at rest.
+    expect(shots).toContain('sp7cActions(p, id, sim, ');
+    expect(shots).toContain('const at = await simSecondsAt(simTicksOf(p), sim, s);');
+    expect(shots.indexOf('const at = await simSecondsAt(')).toBeLessThan(shots.indexOf("p.cdp.send('Page.captureScreenshot'"));
+    expect(shots).toContain('at !== null && (at.rest || after - SHOT_TPS * s <= SHOT_TPS * SHOT_LATE_MAX_S)');
+    expect(shots).not.toContain('Date.now() - t0) / 1000 - s');
+    expect(body('sp7cActions')).toContain('simSecondsAt(simTicksOf(p), sim, a.afterS)');
     expect(shots).toContain("replies.every((r) => r === 'ok')");
     expect(shots).toContain("stored.water === null ? 'delete s.water;'");
+  });
+
+  test('`simSecondsAt` (the review sequences\' clock, spec §13.1): simulated seconds from the sim\'s ticks at SIM_TPS; at rest (no tick for SHOT_QUIET_MS) it jumps to the time waited for and later times count from there; below SHOT_MIN_TPS it gives up (null)', async () => {
+    expect([SHOT_TPS, SHOT_QUIET_MS, SHOT_MIN_TPS, SHOT_POLL_MS]).toEqual([SIM_TPS, 20_000, 1, 250]);
+    /** A fake page: `ticksAt(ms)` the tick count after ms of the fake wall clock, which only `sleep` advances. */
+    const rig = (ticksAt: (ms: number) => number) => {
+      let now = 0;
+      return { read: async () => ticksAt(now), clock: { now: () => now, sleep: async (ms: number) => { now += ms; } }, at: () => now };
+    };
+    // 2.5 TPS from tick 1,000 (the first edit): 15 s simulated (300 ticks) take 120 s of wall clock.
+    const slow = rig((ms) => 1000 + Math.floor(ms / 400));
+    const state: SimClockState = { base: 1000, skipped: 0 };
+    expect(await simSecondsAt(slow.read, state, 0, slow.clock)).toEqual({ ticks: 0, rest: false });
+    expect(await simSecondsAt(slow.read, state, 15, slow.clock)).toEqual({ ticks: 300, rest: false });
+    expect(slow.at()).toBe(120_000);
+    // The water comes to rest at tick 60 (3 s): the wait for 10 s ends SHOT_QUIET_MS after the last tick, the clock
+    // jumps to 10 s, and 12 s then needs 40 more ticks once the water moves again (an edit at 10 s).
+    let moving = false;
+    const rest = rig((ms) => (moving ? 60 + Math.floor((ms - 100_000) / 50) : Math.min(60, Math.floor(ms / 50))));
+    const r: SimClockState = { base: 0, skipped: 0 };
+    expect(await simSecondsAt(rest.read, r, 10, rest.clock)).toEqual({ ticks: 60, rest: true });
+    expect(rest.at()).toBe(3000 + SHOT_QUIET_MS);
+    expect(r.skipped).toBe(7);
+    moving = true;
+    rest.clock.sleep(100_000 - rest.at());
+    expect(await simSecondsAt(rest.read, r, 12, rest.clock)).toEqual({ ticks: 100, rest: false });
+    // Ticks crawling below SHOT_MIN_TPS (one every 2.5 s, never quiet for 20 s): 1 s owed (20 ticks, 50 s at this pace)
+    // gives up after SHOT_QUIET_MS + 20 s.
+    const crawl = rig((ms) => Math.floor(ms / 2500));
+    expect(await simSecondsAt(crawl.read, { base: 0, skipped: 0 }, 1, crawl.clock)).toBeNull();
+    expect(crawl.at()).toBeGreaterThan(SHOT_QUIET_MS + 20_000);
+    expect(crawl.at()).toBeLessThanOrEqual(SHOT_QUIET_MS + 20_000 + SHOT_POLL_MS);
   });
 
   test('the SP7c spec\'s Measurements list every review link, one `/?at=x,z&y=…&yaw=…&pitch=…&rd=12#<hash>` per pose with its action, how lakeRim was chosen and cut-line item 2\'s outcome', () => {

@@ -1393,13 +1393,19 @@ export interface WiTest {
    * §5.1): the smoke's `sim` step waits for it to rise after an edit that sets water moving.
    */
   simTicked(): number;
+  /**
+   * The ticks the sim's `ticked` posts carried since it attached (`createSimFigures().ticks`, SP7c spec §5.1): the
+   * review shots' clock (§13.1), so a shot named t s shows 20·t ticks after its link's first edit at any TPS. Ticks
+   * that changed nothing reach it with the next post that did.
+   */
+  simTicks(): number;
 }
 
 /** The parts of the hook the world page supplies once its streaming route runs. */
 export type WiTestPage = Pick<WiTest,
   'listenerCount' | 'closeOverlay' | 'disposeTool' | 'forceFatal' | 'owner' | 'stale' | 'rd' | 'filled' | 'revealActive' | 'edit' | 'blockAt' | 'mode' | 'aim' | 'hotbar' | 'blockHistory'
   | 'lightAt' | 'feet' | 'heightAt' | 'worldId' | 'flushNow' | 'places' | 'modify' | 'worldHash' | 'pose' | 'clock' | 'fov' | 'markOlderGenerator'
-  | 'simTicked' | SelectionHook>;
+  | 'simTicked' | 'simTicks' | SelectionHook>;
 
 /** The selection tool's parts of the hook (SP5c spec §10.8). */
 type SelectionHook = 'selection' | 'clipboard' | 'ghost' | 'select' | 'placeGhost' | 'confirmPaste';
@@ -1602,6 +1608,7 @@ export function installWiTest(win: TimerHost & { __wiTest?: WiTest }): WiTestIns
     placeGhost: (x, y, z) => attached().placeGhost(x, y, z),
     confirmPaste: () => attached().confirmPaste(),
     simTicked: () => attached().simTicked(),
+    simTicks: () => attached().simTicks(),
   };
   win.__wiTest = hook;
   return {
@@ -1667,6 +1674,18 @@ export interface SimDisc {
    * outside the newest set is released. Unchanged: nothing (no allocation).
    */
   update(cx: number, cz: number, simDistance: number): void;
+  /**
+   * A terrain Apply's lift (SP7c spec §5.2, §8.3), called right after the gate's `simPause`: a `view` of the current
+   * disc is posted, and at its `viewed` (the worker answers in order, so the sim has stopped ticking and no commit is in
+   * flight) every hold is released, so the refill can free and regenerate the stale columns (a held stale column keeps
+   * `regenerating` set). Until `restore`, `update` only records the camera. Nothing is posted before any `update`.
+   */
+  suspend(): void;
+  /**
+   * The Apply's refill done, right before the gate's `simResume`: the newest camera's set held again and its `view`
+   * posted, as a first `update`; a lift whose `viewed` is still out then releases nothing.
+   */
+  restore(): void;
   /** Releases every hold (the sim's failure); later `viewed`s and `update`s change nothing. */
   release(): void;
   /** The columns held now: the newest set, with the older ones until the newest view resolves. */
@@ -1676,7 +1695,8 @@ export interface SimDisc {
 /**
  * The page's sim disc (SP7c spec §5.1, §5.2, D24) over the sim client's `view` and the coordinator's holds, one hold per
  * column (`simHoldSet`): new holds are taken before the `view` that needs them, and old ones released only once the sim
- * re-parked by the newest disc, so a newer `update` before `viewed` keeps the union until its own view resolves.
+ * re-parked by the newest disc, so a newer `update` before `viewed` keeps the union until its own view resolves. Over
+ * a terrain Apply, `suspend` lifts every hold once the paused sim answered a `view`, and `restore` takes them again.
  */
 export function createSimDisc(o: { sim: Pick<SimClient, 'view'>; coordinator: Pick<Coordinator, 'simHold' | 'simUnhold'> }): SimDisc {
   /** The held colKeys (each held once). */
@@ -1687,29 +1707,57 @@ export function createSimDisc(o: { sim: Pick<SimClient, 'view'>; coordinator: Pi
   /** The number of views posted: a view's resolution releases only when it is still the newest. */
   let views = 0;
   let released = false;
-  return {
-    update(cx, cz, simDistance) {
-      if (released || (cx === atCx && cz === atCz && simDistance === atDistance)) return;
-      atCx = cx;
-      atCz = cz;
-      atDistance = simDistance;
-      const set = simHoldSet(cx, cz, simDistance);
-      for (let i = 0; i < set.length; i++) {
-        const k = set[i]!;
-        if (held.has(k)) continue;
-        held.add(k);
-        o.coordinator.simHold(colKeyCx(k), colKeyCz(k));
+  /** Between `suspend` and `restore` (a terrain Apply): no holds are taken. */
+  let suspended = false;
+  /** The number of lifts and restores: a lift's `viewed` releases only when no `restore` came after it. */
+  let lifts = 0;
+  const update = (cx: number, cz: number, simDistance: number): void => {
+    if (released || (cx === atCx && cz === atCz && simDistance === atDistance)) return;
+    atCx = cx;
+    atCz = cz;
+    atDistance = simDistance;
+    if (suspended) return;
+    const set = simHoldSet(cx, cz, simDistance);
+    for (let i = 0; i < set.length; i++) {
+      const k = set[i]!;
+      if (held.has(k)) continue;
+      held.add(k);
+      o.coordinator.simHold(colKeyCx(k), colKeyCz(k));
+    }
+    const seq = ++views;
+    void o.sim.view(cx, cz, simDistance).then(() => {
+      if (released || seq !== views) return;
+      const keep = new Set<number>(set);
+      for (const k of held) {
+        if (keep.has(k)) continue;
+        held.delete(k);
+        o.coordinator.simUnhold(colKeyCx(k), colKeyCz(k));
       }
-      const seq = ++views;
-      void o.sim.view(cx, cz, simDistance).then(() => {
-        if (released || seq !== views) return;
-        const keep = new Set<number>(set);
-        for (const k of held) {
-          if (keep.has(k)) continue;
-          held.delete(k);
-          o.coordinator.simUnhold(colKeyCx(k), colKeyCz(k));
-        }
+    });
+  };
+  return {
+    update,
+    suspend() {
+      if (released || suspended) return;
+      suspended = true;
+      if (Number.isNaN(atCx)) return;
+      const lift = ++lifts;
+      // An older view's resolution releases nothing now: the lift releases every hold at its own.
+      views++;
+      void o.sim.view(atCx, atCz, atDistance).then(() => {
+        if (released || !suspended || lift !== lifts) return;
+        for (const k of held) o.coordinator.simUnhold(colKeyCx(k), colKeyCz(k));
+        held.clear();
       });
+    },
+    restore() {
+      if (released || !suspended) return;
+      suspended = false;
+      lifts++;
+      if (Number.isNaN(atCx)) return;
+      const [cx, cz, simDistance] = [atCx, atCz, atDistance];
+      atCx = Number.NaN;
+      update(cx, cz, simDistance);
     },
     release() {
       if (released) return;
@@ -1735,11 +1783,13 @@ export interface SimFigures {
 
 /**
  * The page's copy of the newest `ticked` figures (SP7c spec §5.1): null before the first; written in place after it.
- * `changed` counts the posts with dirty columns (the test hook's `simTicked`).
+ * `changed` counts the posts with dirty columns (the test hook's `simTicked`), `ticks` sums every post's `ticks` (the
+ * hook's `simTicks`).
  */
-export function createSimFigures(): { readonly latest: SimFigures | null; readonly changed: number; set(m: TickedMsg): void } {
+export function createSimFigures(): { readonly latest: SimFigures | null; readonly changed: number; readonly ticks: number; set(m: TickedMsg): void } {
   let latest: { tps: number; tickP95Ms: number; updates: number; deferred: number; posts: number } | null = null;
   let changed = 0;
+  let ticks = 0;
   return {
     get latest() {
       return latest;
@@ -1747,8 +1797,12 @@ export function createSimFigures(): { readonly latest: SimFigures | null; readon
     get changed() {
       return changed;
     },
+    get ticks() {
+      return ticks;
+    },
     set(m) {
       if (m.dirty.length > 0) changed++;
+      ticks += m.ticks;
       latest ??= { tps: 0, tickP95Ms: 0, updates: 0, deferred: 0, posts: 0 };
       latest.tps = m.tps;
       latest.tickP95Ms = m.tickP95Ms;
@@ -1781,9 +1835,14 @@ export function startSim(
  * (`regenerating` false) after a frame of the refill or after the apply's own frame, so the sim rebuilds its generator
  * context only once every column of the new world is filled (its classifier reads a 5 × 5, and edits are refused
  * `regenerating` until then). A second `applying()` before the resume keeps the one pause and waits for its own refill.
+ * With the page's disc, `applying()` suspends it right after the `simPause` (its holds lifted once the sim answered,
+ * so the refill can free the held stale columns, which keep `regenerating` set until then) and the resume restores it
+ * right before the `simResume` (SP7c spec §5.2).
  */
 export function createSimApplyGate(o: {
   sim: Pick<SimClient, 'simPause' | 'simResume'>;
+  /** The page's sim disc: suspended right after the `simPause`, restored right before the `simResume`. */
+  disc?: Pick<SimDisc, 'suspend' | 'restore'> | null;
   params(): { readonly seedText: string; readonly params: unknown };
 }): { applying(): void; frame(regenerating: boolean): void } {
   /** A `simPause` was posted and its `simResume` not yet. */
@@ -1792,7 +1851,10 @@ export function createSimApplyGate(o: {
   let framed = false;
   return {
     applying() {
-      if (!paused) o.sim.simPause();
+      if (!paused) {
+        o.sim.simPause();
+        o.disc?.suspend();
+      }
       paused = true;
       framed = false;
     },
@@ -1803,6 +1865,7 @@ export function createSimApplyGate(o: {
         return;
       }
       paused = false;
+      o.disc?.restore();
       const p = o.params();
       o.sim.simResume(p.seedText, p.params);
     },
@@ -4808,13 +4871,13 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     });
     pushCoordinatorTeardown(teardown, coordinator, simClient, store);
     // The sim disc's holds (SP7c spec §5.1, §5.2, D24): each frame step's `beforeUpdate` gives it the camera column and
-    // the sim distance in effect; released at the sim's failure.
+    // the sim distance in effect; released at the sim's failure, lifted over a terrain Apply by the gate below.
     const simDisc = simClient === null ? null : createSimDisc({ sim: simClient, coordinator });
     // A terrain Apply stops the moving water (SP7c spec §8.3, D40): each route's apply hook pauses the sim before the
     // coordinator's `apply`, and its frame step's counts resume it once the refill is done, with the draft that Apply
     // applied (the session's state at the hook: the apply control applies only the session's current draft).
     let simApplied: { readonly seedText: string; readonly params: unknown } = session.state;
-    const simGate = simClient === null ? null : createSimApplyGate({ sim: simClient, params: () => simApplied });
+    const simGate = simClient === null ? null : createSimApplyGate({ sim: simClient, disc: simDisc, params: () => simApplied });
     const simApplying = (): void => {
       simApplied = session.state;
       simGate?.applying();
@@ -6287,6 +6350,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       ...selectionHooks({ tool, actions: selectActions, clipboard: clipboardStore }),
       // The sim's `ticked` posts with changes since it attached (SP7c spec §13.1: the smoke's `sim` step).
       simTicked: () => simFigures.changed,
+      // The ticks the sim's posts carried (SP7c spec §13.1: the review shots' clock).
+      simTicks: () => simFigures.ticks,
     });
     // Disposed before the input, the driver and the page's subscribe: a gesture still open ends through the tool.
     teardown.push(() => mapOverlay.dispose());
