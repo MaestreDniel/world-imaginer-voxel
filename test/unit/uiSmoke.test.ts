@@ -44,7 +44,7 @@ import {
   WALK_HOLD_MS, WALK_MIN_MOVE, WALK_PATH_BLOCKS, WALK_QUERY, walkCorridor, walkSnapOk,
   createdWorldId, PAGEHIDE_RELOAD_MS, POSE_TOL, poseWithin, rowTitleOk, SAVE_EDITS, SAVE_SPEED_INDEX, saveColumns, savedWorldQuery, SMOKE_KEYS,
   cellsHash, SELECT_HOUSE, SELECT_STATE, SELECT_TURNED, selectHouse, selectSites, turnHouse,
-  SHOT_GLASS, SHOT_RANGE, shotHouse, shotPitch, shotSites, SMOKE_ENTER_NAME, SMOKE_MODE_OFF_TIP, SMOKE_MODIFY_ON_NOTICE, SP5C_SHOTS,
+  SHOT_GLASS, SHOT_RANGE, shotHouse, shotPitch, shotSites, standingHash, SMOKE_ENTER_NAME, SMOKE_MODE_OFF_TIP, SMOKE_MODIFY_ON_NOTICE, SP5C_SHOTS,
   SMOKE_LOCKED_NOTICE, SMOKE_WORLD, START_BUTTONS,
   COPY_BADGE, exportedFile, FIRST_PLACE_DOT, importedNotice, MODIFY_EDIT, OLDER_BADGE, OLDER_WORLD, PAUSED_SPEED_INDEX, SETTINGS_FOV, SMOKE_BACKUP_NOTICE, SMOKE_BACKUP_NOTICE_MS, SMOKE_COPY,
   SMOKE_PLACE, SMOKE_PLACE_SAVED, SP5B_SHOTS, ADDED_PLACE_DOT, lookDiffers, PLACES_SHOT_DOTS, PLACES_SHOT_SOUTH_PX, worldsMenuFallback,
@@ -1670,6 +1670,18 @@ describe('UI smoke test: SP5c\'s `menus` and `modify` notes and its review scree
     for (const s of [SELECT_STATE.logX, SELECT_STATE.ladderSouth, SELECT_STATE.torchEast, SHOT_GLASS]) expect(states.has(s), String(s)).toBe(true);
     const t = turnClipboard({ w, h, d, values: Uint32Array.from(house) }, 1);
     expect(turnHouse(house)).toEqual([...t.values]);
+  });
+
+  test('`select shots`: Ctrl+C is compared with the house as it stands once the hook\'s ladder water has receded (`standingHash`; SP7c §2.2, §3.3, Task 45b)', () => {
+    // The hook writes the ladder's water as given (no bit 7): permanent water no source derives (SP7c §2.2), so it
+    // recedes at its first water step (§3.3). The house as built and as it stands after that step, every cell dry.
+    const house = shotHouse();
+    const states = house.map((v) => v >>> 8);
+    expect(standingHash(states)).toBe(cellsHash(states.map((s) => (s << 8) >>> 0)));
+    expect(standingHash(states)).not.toBe(cellsHash(house));
+    // The two hashes the page gave (task-45b-report.md §6): built (the old want) and one water step later (its got).
+    expect(cellsHash(house)).toBe('c1d412f16fbc7e2c');
+    expect(standingHash(states)).toBe('a0cdf62d9ce4fedc');
   });
 
   test('the shots\' three sites stand side by side in front of the camera at any yaw, apart from each other and from the `select` step\'s', () => {

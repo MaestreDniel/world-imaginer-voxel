@@ -1055,6 +1055,16 @@ export function cellsHash(values: ArrayLike<number>): string {
   return h.toString(16).padStart(16, '0');
 }
 
+/**
+ * The clipboard hash of cells holding `states` and no fluid: a box as `cellsNow` reads it once the water the hook
+ * placed has receded. The hook writes a value as given, without bit 7, so the shots' house's ladder water is permanent
+ * water no source derives (SP7c spec §2.2) and recedes at its first water step (§3.3): `select shots` compares Ctrl+C
+ * with this (Task 45b), not with the house as built.
+ */
+export function standingHash(states: readonly number[]): string {
+  return cellsHash(states.map((s) => (s << 8) >>> 0));
+}
+
 /** A block footprint: its min corner (x, z) and its sides along x and z. */
 export interface Footprint { readonly x: number; readonly z: number; readonly w: number; readonly d: number }
 
@@ -6011,8 +6021,9 @@ async function lookTo(p: Page, yaw: number, pitch: number): Promise<boolean> {
  * SP5c's three `select` review screenshots (spec §10.10), with --shots only, in front of the camera (`shotSites`): the
  * camera raised (flying, Space held) and turned along the axis with the clearest sight of them and at them when headless
  * Chrome grants the pointer lock, the counts (F3) hidden: the shots' house (`shotHouse`: logs,
- * ladders, a wall torch and a glass pane) built on the ground through the hook, Q and its corners: the box with its
- * label (`review-selection.png`); Ctrl+C, Ctrl+V and the ghost pinned 2 east, 1 down and 1 south of the house, over
+ * ladders, a wall torch and a glass pane) built on the ground through the hook and its ladder water receded (a sim
+ * tick with changes; `standingHash`), Q and its corners: the box with its label (`review-selection.png`); Ctrl+C (the
+ * house as it stands), Ctrl+V and the ghost pinned 2 east, 1 down and 1 south of the house, over
  * part of it and of the ground, once its counts are read: its replaced cells and counts (`review-ghost.png`); the house
  * pasted turned once, then Ctrl+V again, turned once and pinned beside it: the turned ghost beside the pasted result
  * (`review-rotated-paste.png`); Q cancels it.
@@ -6100,6 +6111,7 @@ async function selectScene(t: Smoke, sites: ReturnType<typeof shotSites>, g: { r
   const house = shotHouse();
   const at: Voxel = { x: sites.house.x, y: gh, z: sites.house.z };
   const cells = boxCells(at, size, house);
+  const ticked0 = await p.eval<number>('__wiTest.simTicked()');
   const built = await p.eval<string[]>(`(async () => {
     const out = [];
     for (const [x, y, z, v] of ${JSON.stringify(house.map((v, i) => [...cells[i]!.slice(0, 3), v]))}) {
@@ -6111,6 +6123,11 @@ async function selectScene(t: Smoke, sites: ReturnType<typeof shotSites>, g: { r
   })()`);
   t.check(built.length === 0 && await p.eval<boolean>(cellsHold(cells)), `select shots: the shots' house (a glass pane added) through the hook at (${xyz(at)})`,
     built.length > 0 ? built : await cellsOff(p, cells));
+  // The ladder's water, set through the hook without bit 7, is permanent water no source derives (SP7c spec §2.2): it
+  // recedes at its first water step (§3.3), a tick with changes. Its post is awaited before the shots, so they and
+  // Ctrl+C see the house as it stands (Task 45b).
+  if (!(await holds(t, `__wiTest.simTicked() > ${ticked0}`, `select shots: the sim ticked the house's ladder water (simTicked() above ${ticked0})`, SIM_TICKED_MS,
+    () => p.eval('__wiTest.simTicked()')))) return;
   if (!(await toolTo(t, 'select shots: the selection', 'select'))) return;
   const hi: Voxel = { x: at.x + size.w - 1, y: at.y + size.h - 1, z: at.z + size.d - 1 };
   await p.eval(`(__wiTest.select(${xyz(at)}, ${xyz(hi)}), true)`);
@@ -6121,7 +6138,8 @@ async function selectScene(t: Smoke, sites: ReturnType<typeof shotSites>, g: { r
   // 2. Ctrl+C; Ctrl+V and the ghost over part of the house and the ground: its replaced cells and counts.
   await p.blur();
   await p.key('c', SMOKE_KEYS.copy, 67, 2);
-  if (!(await clipboardHolds(t, 'select shots: Ctrl+C stores the shots\' house', { ...size, hash: cellsHash(house) }, 10_000))) return;
+  const standing = standingHash((await cellsNow(p, at, size)).map((c) => c[3]));
+  if (!(await clipboardHolds(t, `select shots: Ctrl+C stores the shots' house as it stands, its ladder water receded (hash ${standing})`, { ...size, hash: standing }, 10_000))) return;
   const over: Voxel = { x: at.x + 2, y: at.y - 1, z: at.z + 1 };
   if (!(await showGhost(t, 'select shots: the ghost', 'paste', over, 0))) return;
   if (!(await holds(t, COUNTED, 'select shots: the ghost\'s counts read, some cells replaced', 10_000, () => p.eval(SELECT_LABEL_TEXT)))) return;
