@@ -663,6 +663,35 @@ export function sectionRendererContract(kind: SectionRendererKind): void {
       r.dispose();
     });
 
+    test('uploading (SP7c Task 45b): true from a stage until the pump that shows it, a first reveal and a swap alike; false once shown, after an unstage or a remove, and for a column never staged', () => {
+      const r = make();
+      expect(r.uploading(2, 2)).toBe(false);
+      // A first reveal: uploading until its last row is uploaded.
+      r.stage(fakePayload(2, 2, rowsOf(6, 2)), 1);
+      expect(r.uploading(2, 2)).toBe(true);
+      r.pump(fakeGate(5), 2, 2, 0);
+      expect([r.isRevealed(2, 2), r.uploading(2, 2)]).toEqual([false, true]);
+      pumpAll(r, 2, 2);
+      expect([r.isRevealed(2, 2), r.uploading(2, 2)]).toEqual([true, false]);
+      // A swap: the old payload shown while the replacement uploads, false from the pump that swaps it in.
+      r.stage(fakePayload(2, 2, rowsOf(8, 0)), 2);
+      expect([r.isRevealed(2, 2), r.uploading(2, 2)]).toEqual([true, true]);
+      r.pump(fakeGate(5), 2, 2, 0);
+      expect(r.uploading(2, 2)).toBe(true);
+      r.pump(fakeGate(5), 2, 2, 0);
+      expect(r.uploading(2, 2)).toBe(false);
+      // A replacement dropped by `unstage`: the old one is the column's record again.
+      r.stage(fakePayload(2, 2, rowsOf(3, 1)), 3);
+      expect(r.uploading(2, 2)).toBe(true);
+      expect(r.unstage(2, 2)).toBe(true);
+      expect(r.uploading(2, 2)).toBe(false);
+      // A remove during an upload.
+      r.stage(fakePayload(2, 2, rowsOf(3, 1)), 4);
+      r.remove(2, 2);
+      expect([r.isRevealed(2, 2), r.uploading(2, 2)]).toEqual([false, false]);
+      r.dispose();
+    });
+
     test('a second stage during a swap replaces the pending payload and keeps the old shown', () => {
       const old = fakePayload(2, 2, rowsOf(5, 1));
       const r = showing(old);

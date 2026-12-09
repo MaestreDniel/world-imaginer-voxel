@@ -678,6 +678,11 @@ export function createStreamingRenderer<R>(
         made.length = 0;
       };
     },
+    uploading(cx, cz) {
+      // The live record is the pending one until its pump reveals or swaps it in (then `revealed`).
+      const c = live.get(columnKey(cx, cz));
+      return c !== undefined && !c.revealed;
+    },
     isRevealed(cx, cz) {
       const c = live.get(columnKey(cx, cz));
       return root.visible && c !== undefined && (c.revealed || c.prev !== null);

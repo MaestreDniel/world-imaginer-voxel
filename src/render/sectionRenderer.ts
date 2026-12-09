@@ -157,6 +157,13 @@ export interface SectionRenderer {
    */
   isRevealed(cx: number, cz: number): boolean;
   /**
+   * Whether column (cx, cz) holds a staged payload not yet shown, its rows still uploading: from its `stage` until the
+   * pump that reveals or swaps it in; false once shown, after `unstage` or `remove`, and for a column never staged. The
+   * coordinator's sim remesh waits on it (SP7c spec §5.3, Task 45b): a payload staged again while it uploads restarts
+   * its upload, so a column restaged faster than the nearest-first pump reaches it would never show.
+   */
+  uploading(cx: number, cz: number): boolean;
+  /**
    * Adds to `root` a hidden stand-in for each pass no region object draws yet: one triangle over the pass's material, on
    * this renderer's own object kind (a `BatchedMesh` or a region mesh), so the load's compile links every pass's program
    * even when the spawn has no geometry of that pass (`compileScene`, rulings R11; a program first linked mid-flight

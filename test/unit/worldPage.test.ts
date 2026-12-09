@@ -8074,6 +8074,12 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(src).not.toContain('afterCounts: (c) => updateAuxPolicy(');
   });
 
+  test('the coordinator\'s sink answers `uploading` from the section renderer, so a sim MESH waits for its column\'s last payload to show (SP7c spec §5.3, Task 45b)', () => {
+    const src = SRC();
+    expect(src).toContain('        remove: (cx, cz) => sections.remove(cx, cz),\n        uploading: (cx, cz) => sections.uploading(cx, cz),\n      },');
+    expect(src.match(/createCoordinator\(\{/g)).toHaveLength(1);
+  });
+
   test('each frame step updates the disc at the camera column and the sim distance in effect, then ticks the apply control; the sim\'s failure releases the disc after `simUnpinAll`', () => {
     const src = SRC();
     expect(src).toContain('beforeUpdate: () => {\n            simDisc!.update(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, revealSimDistance(bench, settings.simDistance, rd ?? loadRd));\n            applyControl.tick();\n          },');

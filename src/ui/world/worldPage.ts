@@ -4846,6 +4846,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         // The coordinator's Apply drops a pending payload of another epoch here (SP4c spec §4.4, §5.1).
         unstage: (cx, cz) => sections.unstage(cx, cz),
         remove: (cx, cz) => sections.remove(cx, cz),
+        uploading: (cx, cz) => sections.uploading(cx, cz),
       },
       throttle,
       rd: loadRd,

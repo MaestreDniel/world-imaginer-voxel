@@ -17,6 +17,9 @@ import { JobCancelled, StoreCorruptError, StoreFullError, WorkerFailed, type Col
 import { writeFinalHeightmaps } from '../../src/gen/pipeline/finalHeightmaps';
 import { centreSection, createLightScratch, DEFAULT_LIGHT_TABLES, lightRegion } from '../../src/light/initial';
 import { createMeshScratch, meshColumnPayload, type ColumnMeshPayload } from '../../src/mesh/column';
+import { createMaterialSystem } from '../../src/render/materials/index';
+import { createSectionRenderer } from '../../src/render/sectionRenderer';
+import { createFlatColorArray } from '../../src/render/textureArray';
 import { createDiffStore } from '../../src/sim/diffStore';
 import { applyEdits, createEditScratch } from '../../src/sim/edits';
 import { WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -27,6 +30,8 @@ import { lightIndex } from '../../src/world/store/padded';
 import { StoreCorrupt } from '../../src/world/store/pool';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { createSimApplyGate, createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
+import { fakePayload } from './fixtures/payloads';
+import { fakeGate, pumpAll, rowsOf } from './sectionRendererContract';
 
 const RANK: Record<Stage, number> = { T: 1, D: 2, L: 3, MESH: 4 };
 const FLAG: Record<Stage, number> = { T: M_T, D: M_D, L: M_L, MESH: M_MESH };
@@ -60,6 +65,8 @@ interface FakeOptions {
   readonly claims?: boolean;
   /** A MESH's payload, read when it is issued (as a worker reads the store when the job runs); null: the fake's own. */
   readonly payloadOf?: (cx: number, cz: number) => ColumnMeshPayload | null;
+  /** The sink's `uploading` (a staged payload not yet shown, SP7c Task 45b); absent: the sink has none. */
+  readonly uploading?: (cx: number, cz: number) => boolean;
 }
 
 /**
@@ -344,6 +351,7 @@ function fakeWorld(fo: FakeOptions = {}) {
       fake.removes.push([cx, cz]);
       fake.sinkOps.push(-(colKey(cx, cz) + 1));
     },
+    ...(fo.uploading === undefined ? {} : { uploading: fo.uploading }),
   };
   /** Settles the pending job at index i (FIFO by default). */
   const settle = (i = 0): void => {
@@ -370,12 +378,14 @@ interface MakeOptions extends FakeOptions {
   readonly now?: () => number;
   /** Each sim MESH issued (SP7c spec §12.3, L15's remesh rate). */
   readonly onSimIssue?: (cx: number, cz: number, nowMs: number) => void;
+  /** The coordinator's sink over the fake world's (an adapter, or a real section renderer's); the fake's own by default. */
+  readonly sinkOf?: (inner: StreamSink) => StreamSink;
 }
 
 function make(mo: MakeOptions = {}): { w: World; c: Coordinator } {
   const w = fakeWorld(mo);
   const inner = createCoordinator({
-    jobs: mo.jobsOf?.(w.jobs) ?? w.jobs, store: w.store, sink: w.sink, throttle: w.throttle, rd: mo.rd ?? 4, rdMax: mo.rdMax ?? 16,
+    jobs: mo.jobsOf?.(w.jobs) ?? w.jobs, store: w.store, sink: mo.sinkOf?.(w.sink) ?? w.sink, throttle: w.throttle, rd: mo.rd ?? 4, rdMax: mo.rdMax ?? 16,
     retainAllProtos: mo.retainAllProtos ?? true, strict: mo.strict ?? false,
     generation: w.fake.generation, epoch: mo.epoch ?? 1,
     onEvent: (e) => { w.fake.events.push(e); w.fake.eventIssued.push(w.fake.issued.length); },
@@ -3092,6 +3102,90 @@ describe('createCoordinator: the sim\'s holds and the throttled sim remesh (SP7c
     expect(meshIssues(w, 2, 0, i0).map((i) => w.fake.issuedSim[i])).toEqual([true, true]);
     expect(w.fake.violations).toEqual([]);
     expect(w.fake.events).toEqual([]);
+  });
+
+  test('a sim MESH waits while its column\'s last payload is still uploading (`sink.uploading`, Task 45b): the slot stays on the ring past 100 ms, other columns are served, and the first pump after the payload is shown issues it once', async () => {
+    let t = 0;
+    const uploading = new Set<number>();
+    const { w, c } = make({ rd: 4, now: () => t, uploading: (cx, cz) => uploading.has(colKey(cx, cz)) });
+    await fill(w, c, cam(0, 0));
+    const i0 = w.fake.issued.length;
+    c.markSimEdited([colKey(2, 0)]);
+    await settleAll(w);
+    expect(meshIssues(w, 2, 0, i0)).toHaveLength(1);
+    // Its payload is staged and its rows upload; 200 ms later the sim changes it again, and another column too.
+    uploading.add(colKey(2, 0));
+    t = 200;
+    c.markSimEdited([colKey(2, 0), colKey(-1, 2)]);
+    expect(meshIssues(w, 2, 0, i0)).toHaveLength(1);
+    expect(meshIssues(w, -1, 2, i0)).toHaveLength(1);
+    await settleAll(w);
+    // Still uploading over three more frames, each due by the ring's clock: not issued.
+    for (let f = 0; f < 3; f++) {
+      t += 100;
+      c.update(cam(0, 0));
+      await settleAll(w);
+    }
+    expect(meshIssues(w, 2, 0, i0)).toHaveLength(1);
+    // Shown: the next frame's pump issues it, once, as a sim MESH.
+    uploading.delete(colKey(2, 0));
+    c.update(cam(0, 0));
+    const issues = meshIssues(w, 2, 0, i0);
+    expect(issues).toHaveLength(2);
+    expect(w.fake.issuedSim[issues[1]!]).toBe(true);
+    await settleAll(w);
+    c.update(cam(0, 0));
+    expect(meshIssues(w, 2, 0, i0)).toHaveLength(2);
+    expect(stagesOf(w, 2, 0)).toHaveLength(3);
+    expect(read(c)).toMatchObject({ dropped: 0, editDropped: 0, simDropped: 0 });
+    expect(w.fake.violations).toEqual([]);
+    expect(w.fake.events).toEqual([]);
+  });
+
+  test('Task 45b (O49: the fall cut by a block never came back in view): over the real section renderer at a row budget a frame, a far column the sim changes every frame, whose rows take longer to upload than its next sim MESH takes to come, is still shown, since its payload is not staged again while it uploads', async () => {
+    let t = 0;
+    const near = colKey(0, 0);
+    const far = colKey(2, 2);
+    // The camera's column 4 rows, the far one 12, every other column 1: a frame's 6 rows upload the near column and
+    // part of the far one, so the far one needs at least three frames, while the ring's 100 ms are two (frames of 50 ms).
+    const rowsAt = (cx: number, cz: number): number => (colKey(cx, cz) === near ? 4 : colKey(cx, cz) === far ? 12 : 1);
+    const r = createSectionRenderer('batch', createMaterialSystem({ variant: 'batch', ao: true, smoothLight: true }, createFlatColorArray()));
+    const shown = new Map<number, number>();
+    const staged = new Map<number, number>();
+    r.onColumnRevealed = (cx, cz) => { shown.set(colKey(cx, cz), (shown.get(colKey(cx, cz)) ?? 0) + 1); };
+    const { w, c } = make({
+      rd: 4, now: () => t,
+      payloadOf: (cx, cz) => fakePayload(cx, cz, rowsOf(rowsAt(cx, cz), 0)),
+      sinkOf: () => ({
+        stage: (p, seq) => { staged.set(colKey(p.cx, p.cz), (staged.get(colKey(p.cx, p.cz)) ?? 0) + 1); r.stage(p, seq); },
+        unstage: (cx, cz) => r.unstage(cx, cz),
+        remove: (cx, cz) => r.remove(cx, cz),
+        uploading: (cx, cz) => r.uploading(cx, cz),
+      }),
+    });
+    await fill(w, c, cam(0, 0));
+    pumpAll(r, 0, 0, 0);
+    expect([shown.get(near), shown.get(far)]).toEqual([1, 1]);
+    // The flood: both columns change at every frame's ticks; each frame meshes what the ring gives, then uploads 6 rows.
+    for (let f = 0; f < 40; f++) {
+      t += 50;
+      c.markSimEdited([near, far]);
+      c.update(cam(0, 0));
+      await settleAll(w);
+      r.pump(fakeGate(6), 0, 0, 0);
+    }
+    // The far column's sim payloads are shown (5 in the 40 frames; staged again at every due frame, it showed none),
+    // each staged one shown before the next is staged (at most the last still uploading). The pump's releases of the
+    // replaced rows and its one structural operation a frame share the 6 rows, so both columns run below the ring's pace.
+    const farShown = shown.get(far)! - 1;
+    const farStaged = staged.get(far)! - 1;
+    expect(farShown).toBeGreaterThanOrEqual(4);
+    expect(farStaged - farShown).toBeLessThanOrEqual(1);
+    // The near column keeps its own pace (16 shown), each of its payloads shown too.
+    expect(shown.get(near)! - 1).toBeGreaterThanOrEqual(12);
+    expect(staged.get(near)! - shown.get(near)!).toBeLessThanOrEqual(1);
+    expect(read(c)).toMatchObject({ dropped: 0, simDropped: 0 });
+    r.dispose();
   });
 
   test('staging a sim MESH at the same epoch does not throw \'staged over a pending payload\'', async () => {

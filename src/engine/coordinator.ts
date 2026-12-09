@@ -133,9 +133,12 @@
  *   tracked slot's `simWanted` (no `editSeq` bump: a sim change is not an edit in flight) and marks it on the sim ring
  *   (`simRing.ts`: a FIFO, a slot at most once, issued again only `SIM_REMESH_MS` after its last sim MESH, at most
  *   `SIM_MESH_IN_FLIGHT` in flight), then pumps. `pump` drains the sim ring after the edit ring, past the generation gate
- *   and the caps, counted in `inFlight[3]` and `total`: a busy slot is marked again (issued after its settle), an
- *   `editReady` one with `simWanted` gets its MESH (`sim` true: the pool's aux lane at `SIM_MESH_PRIORITY`), any other
- *   leaves the ring; only this drain issues sim MESHes, so the world heap never meshes a staged slot over its payload.
+ *   and the caps, counted in `inFlight[3]` and `total`: a busy slot is marked again (issued after its settle), and so is
+ *   one whose column's last payload the sink still uploads (`StreamSink.uploading`; issued at a pump after it is shown,
+ *   Task 45b: staged again while it uploads, its upload would restart, and a column the sim changes faster than the
+ *   renderer's nearest-first pump reaches it would never show again), an `editReady` one with `simWanted` gets its MESH
+ *   (`sim` true: the pool's aux lane at `SIM_MESH_PRIORITY`), any other leaves the ring; only this drain issues sim
+ *   MESHes, so the world heap never meshes a staged slot over its payload.
  *   The sim MESH bumps `meshSeq` at issue (not at each `ticked`, so one in flight past 100 ms is not superseded by the
  *   next post) and its payload is staged again at the same epoch. Every settle of a sim MESH frees its place on the
  *   ring; a versions drop counts in `simDropped` (and `dropped`) and wants the slot again, as a failure or a
@@ -224,6 +227,11 @@ export interface StreamSink {
   unstage(cx: number, cz: number): boolean;
   /** Hides a meshed column and releases its rows (the mesh unload, spec §3.5). */
   remove(cx: number, cz: number): void;
+  /**
+   * Whether the column holds a staged payload not yet shown (its rows still uploading; the section renderer's
+   * `uploading`): a sim MESH for it waits until it is shown (SP7c spec §5.3, Task 45b). Absent: never.
+   */
+  uploading?(cx: number, cz: number): boolean;
 }
 
 /** What the coordinator reports to the page (spec §3.6, §7.4). */
@@ -1242,7 +1250,9 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
   /**
    * Drains the sim ring once round (SP7c spec §5.3, D25), past the caps and the generation gate, after the edit ring: each
    * due slot the ring gives (while fewer than `SIM_MESH_IN_FLIGHT` are in flight) is marked again when busy (to the back,
-   * issued after its settle), gets its sim MESH when wanted and `editReady`, and otherwise leaves the ring.
+   * issued after its settle) or while the sink still uploads its column's last payload (issued at a pump after it is
+   * shown: the page's frame step pumps every frame), gets its sim MESH when wanted and `editReady`, and otherwise leaves
+   * the ring.
    */
   function drainSim(): void {
     const t = now();
@@ -1250,7 +1260,7 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
       const s = simRing.next(t);
       if (s < 0) return;
       if (simWanted[s] === 0) continue;
-      if (busy[s] !== 0) simRing.mark(s, t);
+      if (busy[s] !== 0 || (sink.uploading !== undefined && sink.uploading(tcx[s]!, tcz[s]!))) simRing.mark(s, t);
       else if (editReady(s)) issue(3, s, false, true);
     }
   }
