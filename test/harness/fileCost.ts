@@ -30,16 +30,21 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // (its region cache removed, as CI's `rest` saves none; pinned to 4 CPUs, 3 workers): 127.3 s with F2's quick flood
     // to rest, beside noise 158.4 s (was 20, estimated at Task 36); `rest`'s two longest files start together. Re-read at
     // MP3 from CI cold run 48106467555 (rulings R34 m-2, R38): 142.7 s with F2's quick flood at cap 256 (quick `rest` 2:51).
-    caves: 243.1, edit: 230.1, persist: 229.8, terrain: 229.7, clipboard: 212.3, region: 201.8, apply: 199.4,
+    // SP7c Task 41b (rulings R40): DT1's sim part moved from `region` into `dt1Sim` (quick `rest`); both read from CI run
+    // 48134738565 (Task 41's push): `region` 293.6 s less its sim test's 44.1 s (was 201.8), `dt1Sim` that test's 44.1 s.
+    caves: 243.1, edit: 230.1, persist: 229.8, terrain: 229.7, clipboard: 212.3, region: 249.5, apply: 199.4,
     waterfalls: 187.5, surface: 181.4, params: 172.2, light: 164, render: 161.7, fluidSim: 142.7, noise: 128.7,
-    stream: 89.6, biomes: 55.2, presets: 49.5, water: 26.9, relief: 20.5, g1: 0.2, blocks: 0,
+    stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, g1: 0.2, blocks: 0,
   }),
   ...costs('metrics-fast', 'test/metrics', '.metric.ts', {
     // `params`: U4 alone since SP7b Task 8 (U2 skipped on fast, rulings R15; 0.3 s locally), was 187.1 with U2.
     // SP7c spec §14 (Task 38): `fluidSim` (F1, F3; F2 skipped on fast) re-read locally, 8.5 s (was 15, estimated at Task 36).
-    caves: 273.1, terrain: 268.7, surface: 150, persist: 136.1, edit: 94.4, clipboard: 92.3,
-    region: 56.8, render: 49.1, apply: 47.8, light: 38.2, stream: 37, presets: 23.7, noise: 17.9, biomes: 15,
-    water: 8.9, fluidSim: 8.5, relief: 6.4, params: 0.3, g1: 0.2, blocks: 0,
+    // SP7c Task 41b (rulings R40): from CI run 48134738565 (Task 41's push; fast `rest` 5:53): `persist` 264.7 s (was
+    // 136.1), `fluidSim` 65.8 (F1 at cap 256 since Task 39; was 8.5), `region` 129.3 s less its sim test's 63.0 s, 66.3
+    // (was 56.8), and `dt1Sim` (DT1's sim part, split off `region`) that test's 63.0 s.
+    caves: 273.1, terrain: 268.7, persist: 264.7, surface: 150, edit: 94.4, clipboard: 92.3,
+    region: 66.3, fluidSim: 65.8, dt1Sim: 63, render: 49.1, apply: 47.8, light: 38.2, stream: 37, presets: 23.7, noise: 17.9, biomes: 15,
+    water: 8.9, relief: 6.4, params: 0.3, g1: 0.2, blocks: 0,
   }),
   ...costs('unit', 'test/unit', '.test.ts', {
     // livenessSp7a (303 s) split by leaf group in SP7b Task 8's lever 8c (spec §2, rulings P4): each part's median over

@@ -24,11 +24,17 @@ export const SHARDS = {
   // `caves`'). SP7b spec §2 item 2 (D26): `terrain-caves` (4:01-5:53 on SP7a's last cold runs, with B5's lake windows
   // since SP7a Task 55b) split back in two, `terrain` and `caves`, with `surface` and `persist` folded below, so fast
   // stays at 4 jobs and the total at 20. `caves` keeps its region cache for the caves' dumps; `terrain`'s T4 regions run
-  // with `cache: false`.
-  terrain: [`${DIR}/terrain.metric.ts`],
+  // with `cache: false`. SP7c Task 41b (rulings R40): `edit.metric.ts` (L3 and E5's session, one thread; 79.9 and 112.0 s
+  // in `rest`, CI runs 48106467555 and 48134738565) joins it out of `rest` (see `caves-clipboard-dt1`). On 4 local CPUs
+  // (taskset, 3 vitest workers, cold): terrain alone 142.0 s, with edit 159.8 s (edit 98.9 s).
+  'terrain-edit': [`${DIR}/terrain.metric.ts`, `${DIR}/edit.metric.ts`],
   // SP7b Task 38's lever (rulings R42): `clipboard.metric.ts` (one region thread, 181-255 s) beside the caves' four
-  // region workers, out of `surface-persist` below.
-  'caves-clipboard': [`${DIR}/caves.metric.ts`, `${DIR}/clipboard.metric.ts`],
+  // region workers, out of `surface-persist` below. SP7c Task 41b (rulings R40): DT1 (`region.metric.ts`) and its sim
+  // part (`dt1Sim.metric.ts`, split off `region.metric.ts`) join them out of `rest`, which ran 5:53 in CI run 48134738565
+  // (vitest 334.6 s: persist 264.7, region 129.3 with its sim test 63.0, edit 112.0; this job 2:06 there, 3:30 in run
+  // 48106467555). On 4 local CPUs (taskset, 3 vitest workers, cold): this shard 119.4 s alone and 151.6 s with the two;
+  // `rest` 188.2 s before, 149.6 s without region, dt1Sim and edit (persist 159.9 → 147.3 s, its pole).
+  'caves-clipboard-dt1': [`${DIR}/caves.metric.ts`, `${DIR}/clipboard.metric.ts`, `${DIR}/region.metric.ts`, `${DIR}/dt1Sim.metric.ts`],
   // SP6b Task 58 (ruling U14; spec §13 Stage 2 item 3): E1-E7 and E5's flush part (`persist.metric.ts`) in a shard of
   // its own, out of `rest`, which ran 5:04-6:15 at the exit (vitest 350 s: persist 235 s, clipboard 144 s, params 124 s).
   // SP7a §14 lever (5) (the user's rulings R28): `clipboard.metric.ts` joined it, out of `rest`, the long pole of 7 of

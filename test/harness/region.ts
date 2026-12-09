@@ -241,6 +241,14 @@ export function b5WorkerDir(tier: 'fast' | 'quick' | 'full'): string {
   return `${dt1WorkerDir(tier)}-b5`;
 }
 
+/**
+ * DT1's sim part's worker directory for a metrics tier (`dt1Sim.metric.ts`; SP7c Task 41b, rulings R40): not DT1's, as
+ * `b5WorkerDir`, because `dt1Sim.metric.ts` and `region.metric.ts` run in two vitest workers at once.
+ */
+export function dt1SimWorkerDir(tier: 'fast' | 'quick' | 'full'): string {
+  return `${dt1WorkerDir(tier)}-sim`;
+}
+
 let spawned = 0;
 
 /** Region worker threads this module has spawned so far (a test seam: a cache hit spawns none). */
