@@ -1859,12 +1859,15 @@ export const SP7B_SHOTS: readonly Sp7bShot[] = SP7B_POSE_IDS.flatMap((pose): Sp7
  * - `seaIntoCave`: a sea wall 8 below the sea's level, one voxel between the sea and a dry cave of 2,553 voxels;
  * - `bucketPlain`: a flat 5 × 5 at a lake's level, 3 blocks from it: a full bucket (8/8 finite, 144) placed on the
  *   plain and the lake's voxel beside it taken (written as air, no fluid: the hook posts no `bucket: 'take'`);
- * - `seaCave`: a rim between a flooded cave joined to the sea inside its window (all 3,251 of its voxels permanent)
- *   and a dry net of 25,264 voxels;
+ * - `seaCave` (re-scanned by Task 45c, rulings R46: the first rim stood beside falling water, which does not spread
+ *   sideways, so its break moved nothing): a stone rim beside a resting source of a flooded cave joined to the sea
+ *   inside its window (its tagged body of 5,674 voxels all permanent) and dry dark cave air: opened, the water runs out
+ *   and falls 5 blocks into the cave (34 voxels newly wet, at rest 98 ticks after the break) while the body stays
+ *   full, every change inside the rim column's 3 × 3;
  * - `farSeaCave`: a rim between a finite flooded body (11,698 voxels) whose tagged water the global flood joins to the
  *   sea (its component of 37,740 reaching the sea through other columns' windows) and a dry net;
  * - `lakeBySea`: a lake 15.3 blocks from the sea, seen from above with the sea.
- * The four cave links' yaws are turned off the scan's facing (`floodedCave` −15°, `seaIntoCave` −15°, `seaCave` −30°,
+ * The four cave links' yaws are turned off the scan's facing (`floodedCave` −15°, `seaIntoCave` −15°, `seaCave` −15°,
  * `farSeaCave` −15°; the action's voxel still in view): their eyes sit on voxel corners (`SP7C_AT`), so an axis-aligned
  * yaw lays the voxel face planes through or beside the eye along the view, and the frame split at its centre line
  * (Task 45's review I-3: rock faces in the eye's plane drawn edge-on, or a rock wall beside a water body seen
@@ -1876,7 +1879,7 @@ export const SP7C_POSES = {
   floodedCave: { x: 180.5, y: -4.5, z: -0.5, yaw: 75, pitch: -8.1, profile: 'default' },
   seaIntoCave: { x: -22.5, y: 55.5, z: -493.5, yaw: 56.6, pitch: 0, profile: 'archipelago' },
   bucketPlain: { x: -245.5, y: 126.5, z: 33.5, yaw: 151.4, pitch: -41.3, profile: 'floating_islands' },
-  seaCave: { x: 101.5, y: 61.5, z: 427.5, yaw: 240, pitch: -8.1, profile: 'default' },
+  seaCave: { x: -129.5, y: 42.5, z: 494.5, yaw: 151.6, pitch: -28, profile: 'default' },
   farSeaCave: { x: -80.5, y: -39.5, z: 578.5, yaw: 345, pitch: 15.9, profile: 'default' },
   lakeBySea: { x: -644.5, y: 99.5, z: -104.5, yaw: 5.2, pitch: -77.5, profile: 'amplified' },
 } as const satisfies Record<string, CaveExamplePose & { readonly profile: Sp7aProfile }>;
@@ -1899,7 +1902,7 @@ export const SP7C_ACTIONS: Readonly<Record<Sp7cPoseId, readonly Sp7cAction[]>> =
   floodedCave: [{ at: [187, -6, -1], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
   seaIntoCave: [{ at: [-17, 55, -496], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
   bucketPlain: [{ at: [-243, 121, 40], state: SMOKE_STATE.air, fluid: SMOKE_FULL_BUCKET, afterS: 0 }, { at: [-243, 120, 37], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
-  seaCave: [{ at: [94, 60, 427], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
+  seaCave: [{ at: [-130, 42, 504], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
   farSeaCave: [{ at: [-81, -38, 571], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
   lakeBySea: [],
 };
@@ -1914,7 +1917,7 @@ export const SP7C_AT = {
   floodedCave: [180, -1],
   seaIntoCave: [-23, -494],
   bucketPlain: [-246, 33],
-  seaCave: [101, 427],
+  seaCave: [-130, 494],
   farSeaCave: [-81, 578],
   lakeBySea: [-645, -105],
 } as const satisfies Record<Sp7cPoseId, readonly [number, number]>;

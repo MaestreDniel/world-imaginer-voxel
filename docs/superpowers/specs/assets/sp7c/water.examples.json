@@ -1,7 +1,7 @@
 {
   "id": "sp7c.water.examples",
   "seed": "42",
-  "source": "SP7c Task 45 (spec §13.1, D14): a scratch scan at Task 45's head (975000139c), never committed: the caves metric's quick regions of seed '42' (caveSites('quick', 'default') and caveSites('quick', 'presets'): default (-16, -16) and (16, -16), large_biomes (-16, -16), archipelago R(1, -2), amplified R(-5, -1), floating_islands R(-2, -1)), each generated to L through the harness (genRegion) and its water classified by createPermanence (finite, permanent sea at or below y 63 untagged, other permanent water), then, for lakes, seaCave and farSeaCave, eight more 32 × 32 regions of seed '42' (default (-16, 16), (16, 16), (-48, -16), (48, -16); floating_islands (0, -24), (-32, 8); amplified (-56, 8), (-24, -24)), and per link its candidates: lakeRim a solid voxel with a lake voxel on one horizontal side and dry air over dry air on another, the lake inside the voxel's column's 3 × 3, ranked by the lake voxels at or above it (a dry neighbour of any lake voxel's solid neighbour listed for every lake of 40 … 20,000 voxels: only two ponds feeding spills have one); seaIntoCave, seaCave, farSeaCave and floodedCave a solid voxel between, respectively, the sea, permanent cave water (its tagged component ≥ 300 permanent voxels), finite cave water whose tagged component touches open water, or a finite cave body larger than 1,021 voxels, and dry cave air of a net ≥ 2,000 voxels; bucketPlain a 5 × 5 of flat ground at a lake's surface level, the lake 3 … 7 blocks away; lakeBySea a lake's surface column within 16 blocks of a sea surface column. Each eye is a dry voxel with its 3 × 3 × 3 dry, seeing the targets on clear lines, nearest the preferred distance, facing them. floodedCave takes L15's rim (rulings R42); springFall is SP7b's waterfall1 (its eye), its fall re-read at this head. Each pose carries its own provenance (tier, head) and its action (the edits the review replays, afterS seconds after the first).",
+  "source": "SP7c Task 45 (spec §13.1, D14): a scratch scan at Task 45's head (975000139c), never committed: the caves metric's quick regions of seed '42' (caveSites('quick', 'default') and caveSites('quick', 'presets'): default (-16, -16) and (16, -16), large_biomes (-16, -16), archipelago R(1, -2), amplified R(-5, -1), floating_islands R(-2, -1)), each generated to L through the harness (genRegion) and its water classified by createPermanence (finite, permanent sea at or below y 63 untagged, other permanent water), then, for lakes, seaCave and farSeaCave, eight more 32 × 32 regions of seed '42' (default (-16, 16), (16, 16), (-48, -16), (48, -16); floating_islands (0, -24), (-32, 8); amplified (-56, 8), (-24, -24)), and per link its candidates: lakeRim a solid voxel with a lake voxel on one horizontal side and dry air over dry air on another, the lake inside the voxel's column's 3 × 3, ranked by the lake voxels at or above it (a dry neighbour of any lake voxel's solid neighbour listed for every lake of 40 … 20,000 voxels: only two ponds feeding spills have one); seaIntoCave, seaCave, farSeaCave and floodedCave a solid voxel between, respectively, the sea, permanent cave water (its tagged component ≥ 300 permanent voxels), finite cave water whose tagged component touches open water, or a finite cave body larger than 1,021 voxels, and dry cave air of a net ≥ 2,000 voxels; bucketPlain a 5 × 5 of flat ground at a lake's surface level, the lake 3 … 7 blocks away; lakeBySea a lake's surface column within 16 blocks of a sea surface column. Each eye is a dry voxel with its 3 × 3 × 3 dry, seeing the targets on clear lines, nearest the preferred distance, facing them. floodedCave takes L15's rim (rulings R42); springFall is SP7b's waterfall1 (its eye), its fall re-read at this head. Each pose carries its own provenance (tier, head) and its action (the edits the review replays, afterS seconds after the first). seaCave was re-scanned by Task 45c (rulings R46, the user's 'Buscar otra', at c883a1ed) in the default (-16, -16), (16, -16), (-16, 16), (16, 16), (-48, -16) and (48, -16) 32 × 32 regions: a solid voxel with a resting cave water source (fluid byte 16: level 0, not falling) on one horizontal side, cave-tagged and classified permanent by createPermanence, and dry dark air on another side or below, each candidate broken (a click, looseFluid) on a fresh store-backed engine (floodRunOf) and run until nothing was pending, ranked by the voxels the water newly fills with the body unchanged and every change inside the rim column's 3 × 3, then the eye chosen to frame the rim, the source beside it and the new water.",
   "poses": {
     "lakeRim": {
       "x": -312.5,
@@ -174,34 +174,34 @@
       "note": "flat ground beside a lake: the ground's top at y 120 over the 5 × 5 around (-243, 40), the lake's surface (a finite lake of 121,334 voxels) at y 120, 3 blocks away at (-243, 120, 37); a full bucket (144: WATER_SOURCE with FLUID_FINITE) placed in the air on the plain, and the lake's voxel taken (written as air with no fluid: the hook posts no bucket 'take'); the eye 8.3 blocks away, above, seeing both"
     },
     "seaCave": {
-      "x": 101.5,
-      "y": 61.5,
-      "z": 427.5,
-      "yaw": 240,
-      "pitch": -8.1,
+      "x": -129.5,
+      "y": 42.5,
+      "z": 494.5,
+      "yaw": 151.6,
+      "pitch": -28,
       "voxel": [
-        94,
-        60,
-        427
+        -130,
+        42,
+        504
       ],
       "profile": "default",
       "region": "seed '42' default (-16, 16) 32 × 32",
-      "distance": 437.82016856239045,
+      "distance": 520.8555461929919,
       "tier": "tool",
-      "head": "975000139c033d4d8d3c46190c013c546b17bc4d",
+      "head": "c883a1ed639c70e8cafd72318dc962f8a984d71f",
       "action": [
         {
           "at": [
-            94,
-            60,
-            427
+            -130,
+            42,
+            504
           ],
           "state": 0,
           "fluid": 0,
           "afterS": 0
         }
       ],
-      "note": "a flooded cave joined to the sea inside its window (Point 2 (b)): the rim (94, 60, 427) between its cave water (a tagged component of 3,251 voxels, every one classified permanent, touching the sea) on its +z side and a dry net of 25,264 voxels on its +x side and below; opened, it stays full; the eye 7.1 blocks east of it in the net, facing it; the yaw turned -30° off the scan's facing (Task 45's review I-3: an axis-aligned yaw from an eye on a voxel corner split the frame at its centre line), the action's voxel still in view"
+      "note": "a flooded cave joined to the sea inside its window (Point 2 (b)), re-scanned by Task 45c (rulings R46): the rim (-130, 42, 504), stone, between a resting source of the cave's water on its +z side ((-130, 42, 505), fluid 16, cave-tagged, permanent; its tagged body of 5,674 voxels from y 32 to 63, every one permanent, 5,661 inside the rim column's 3 × 3, touching the sea's untagged water there) and dry dark cave air on its -z side; opened, the source's water runs out through the gap and falls 5 blocks into the dry cave (34 voxels newly wet, 226 eighths, from x -130 … -127, y 37 … 42, z 495 … 504) and is at rest 98 ticks after the break (store-backed engine, 188 updates), while the body stays full (no water voxel of it lost) and nothing changes outside the rim column's 3 × 3; the eye 10 blocks north of it in the dry cave, facing it; the yaw turned -15° off the scan's facing (Task 45's review I-3), the rim, the source and 31 of the 33 new water voxels seen from the eye in view"
     },
     "farSeaCave": {
       "x": -80.5,
