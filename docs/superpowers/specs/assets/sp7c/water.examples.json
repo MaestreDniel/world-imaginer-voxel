@@ -1,0 +1,256 @@
+{
+  "id": "sp7c.water.examples",
+  "seed": "42",
+  "source": "SP7c Task 45 (spec §13.1, D14): a scratch scan at Task 45's head (975000139c), never committed: the caves metric's quick regions of seed '42' (caveSites('quick', 'default') and caveSites('quick', 'presets'): default (-16, -16) and (16, -16), large_biomes (-16, -16), archipelago R(1, -2), amplified R(-5, -1), floating_islands R(-2, -1)), each generated to L through the harness (genRegion) and its water classified by createPermanence (finite, permanent sea at or below y 63 untagged, other permanent water), then, for lakes, seaCave and farSeaCave, eight more 32 × 32 regions of seed '42' (default (-16, 16), (16, 16), (-48, -16), (48, -16); floating_islands (0, -24), (-32, 8); amplified (-56, 8), (-24, -24)), and per link its candidates: lakeRim a solid voxel with a lake voxel on one horizontal side and dry air over dry air on another, the lake inside the voxel's column's 3 × 3, ranked by the lake voxels at or above it (a dry neighbour of any lake voxel's solid neighbour listed for every lake of 40 … 20,000 voxels: only two ponds feeding spills have one); seaIntoCave, seaCave, farSeaCave and floodedCave a solid voxel between, respectively, the sea, permanent cave water (its tagged component ≥ 300 permanent voxels), finite cave water whose tagged component touches open water, or a finite cave body larger than 1,021 voxels, and dry cave air of a net ≥ 2,000 voxels; bucketPlain a 5 × 5 of flat ground at a lake's surface level, the lake 3 … 7 blocks away; lakeBySea a lake's surface column within 16 blocks of a sea surface column. Each eye is a dry voxel with its 3 × 3 × 3 dry, seeing the targets on clear lines, nearest the preferred distance, facing them. floodedCave takes L15's rim (rulings R42); springFall is SP7b's waterfall1 (its eye), its fall re-read at this head. Each pose carries its own provenance (tier, head) and its action (the edits the review replays, afterS seconds after the first).",
+  "poses": {
+    "lakeRim": {
+      "x": -312.5,
+      "y": 144.5,
+      "z": -25.5,
+      "yaw": 352.9,
+      "pitch": -68,
+      "voxel": [
+        -313,
+        131,
+        -27
+      ],
+      "profile": "default",
+      "region": "seed '42' default (-48, -16) 32 × 32",
+      "distance": 313.62158726720327,
+      "tier": "tool",
+      "head": "975000139c033d4d8d3c46190c013c546b17bc4d",
+      "action": [
+        {
+          "at": [
+            -313,
+            131,
+            -27
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "note": "the only lake rim found that drains its lake to open air with the whole lake inside the rim column's 3 × 3 (Point 1 (a)): a finite lake of 89 voxels (35 of them cave-tagged; x -318 … -311, z -43 … -25, inside column (-20, -2)'s 3 × 3), a pond of 38 voxels at y 137 in a pocket of a cliff and its spill stepping down the cliff face; the rim (-313, 131, -27) holds the spill's falling water on its -x side and dry air over a drop on its +z side, 6 below the pond, so 75 of the lake's voxels lie at or above the gap; the eye 10.8 blocks away above the cliff, seeing the rim and the pond's voxel (-314, 137, -33) on clear lines. Every other lake of the scanned regions (7,633 down to 66 voxels) has no rim voxel with dry air beside it, and the other pond with one (464 voxels, a spill too) opens only into a cave pocket of 167 voxels. L15's pose is a flooded cave, not a lake rim (rulings R42)"
+    },
+    "springFall": {
+      "x": -632,
+      "y": 99.5,
+      "z": -100,
+      "yaw": 301.4,
+      "pitch": -9.5,
+      "voxel": [
+        -653,
+        105,
+        -113
+      ],
+      "profile": "amplified",
+      "region": "seed '42' amplified R(-5, -1)",
+      "distance": 662.1272536302972,
+      "tier": "tool",
+      "head": "975000139c033d4d8d3c46190c013c546b17bc4d",
+      "action": [
+        {
+          "at": [
+            -653,
+            105,
+            -113
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -653,
+            105,
+            -113
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 20
+        }
+      ],
+      "note": "SP7b's waterfall1 at its eye (SP7b's water.examples.json, head 0f297d1): the spring (-653, 105, -114) in the rock face, its outlet (-653, 105, -113) (flowing, fluid 17, permanent) and the fall under it (y 85 … 104, falling, permanent), re-read at this head; the stone goes into the outlet, so the whole fall pulls back, and is broken 20 s later, so it falls again"
+    },
+    "floodedCave": {
+      "x": 180.5,
+      "y": -4.5,
+      "z": -0.5,
+      "yaw": 90,
+      "pitch": -8.1,
+      "voxel": [
+        187,
+        -6,
+        -1
+      ],
+      "profile": "default",
+      "region": "seed '42' default (-16, -16)",
+      "distance": 187.50066666548148,
+      "tier": "tool",
+      "head": "975000139c033d4d8d3c46190c013c546b17bc4d",
+      "action": [
+        {
+          "at": [
+            187,
+            -6,
+            -1
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "note": "L15's flood (rulings R42; bench.ts BENCH_FLOOD_POSE's rim): the closed flooded cave def110k, 110,540 finite voxels in this region (225,846 in L15's), all cave-tagged and joined to no open water, larger than floodedUnderSea's (SP7a: 1,021; at this head its tagged component is 69 voxels, sea-joined) and than floodedCeiling's (11,350 finite voxels at this head); the rim (187, -6, -1) between the body (above it) and the dry net of 481,822 voxels; the eye 7.1 blocks west of it in that net, facing it"
+    },
+    "seaIntoCave": {
+      "x": -22.5,
+      "y": 55.5,
+      "z": -493.5,
+      "yaw": 71.6,
+      "pitch": 0,
+      "voxel": [
+        -17,
+        55,
+        -496
+      ],
+      "profile": "archipelago",
+      "region": "seed '42' archipelago R(1, -2)",
+      "distance": 495.7746463868438,
+      "tier": "tool",
+      "head": "975000139c033d4d8d3c46190c013c546b17bc4d",
+      "action": [
+        {
+          "at": [
+            -17,
+            55,
+            -496
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "note": "a sea wall 8 below the sea's level: (-17, 55, -496) solid, the sea (untagged permanent water at or below y 63) on its +x side and above it, a dry cave of 2,553 voxels on its -x side; the eye 6.3 blocks away inside that cave, facing it"
+    },
+    "bucketPlain": {
+      "x": -245.5,
+      "y": 126.5,
+      "z": 33.5,
+      "yaw": 151.4,
+      "pitch": -41.3,
+      "voxel": [
+        -243,
+        121,
+        40
+      ],
+      "profile": "floating_islands",
+      "region": "seed '42' floating_islands R(-2, -1)",
+      "distance": 245.85869925630047,
+      "tier": "tool",
+      "head": "975000139c033d4d8d3c46190c013c546b17bc4d",
+      "action": [
+        {
+          "at": [
+            -243,
+            121,
+            40
+          ],
+          "state": 0,
+          "fluid": 144,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -243,
+            120,
+            37
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "note": "flat ground beside a lake: the ground's top at y 120 over the 5 × 5 around (-243, 40), the lake's surface (a finite lake of 121,334 voxels) at y 120, 3 blocks away at (-243, 120, 37); a full bucket (144: WATER_SOURCE with FLUID_FINITE) placed in the air on the plain, and the lake's voxel taken (written as air with no fluid: the hook posts no bucket 'take'); the eye 8.3 blocks away, above, seeing both"
+    },
+    "seaCave": {
+      "x": 101.5,
+      "y": 61.5,
+      "z": 427.5,
+      "yaw": 270,
+      "pitch": -8.1,
+      "voxel": [
+        94,
+        60,
+        427
+      ],
+      "profile": "default",
+      "region": "seed '42' default (-16, 16) 32 × 32",
+      "distance": 437.82016856239045,
+      "tier": "tool",
+      "head": "975000139c033d4d8d3c46190c013c546b17bc4d",
+      "action": [
+        {
+          "at": [
+            94,
+            60,
+            427
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "note": "a flooded cave joined to the sea inside its window (Point 2 (b)): the rim (94, 60, 427) between its cave water (a tagged component of 3,251 voxels, every one classified permanent, touching the sea) on its +z side and a dry net of 25,264 voxels on its +x side and below; opened, it stays full; the eye 7.1 blocks east of it in the net, facing it"
+    },
+    "farSeaCave": {
+      "x": -80.5,
+      "y": -39.5,
+      "z": 578.5,
+      "yaw": 0,
+      "pitch": 15.9,
+      "voxel": [
+        -81,
+        -38,
+        571
+      ],
+      "profile": "default",
+      "region": "seed '42' default (-16, 16) 32 × 32",
+      "distance": 577.1416637187095,
+      "tier": "tool",
+      "head": "975000139c033d4d8d3c46190c013c546b17bc4d",
+      "action": [
+        {
+          "at": [
+            -81,
+            -38,
+            571
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "note": "a flooded cave joined to the sea only beyond its window (Point 2 (b)): the rim (-81, -38, 571) between a finite body of 11,698 cave-tagged voxels on its -z side and a dry net of 6,394 voxels on its +z side; the body's tagged water belongs to a component of 37,740 voxels that touches the sea (21,663 of them permanent, in other columns whose windows join it), so the body's own columns' searches end at their bound unjoined; opened, it drains; the eye 7.3 blocks south of it in the net, facing it"
+    },
+    "lakeBySea": {
+      "x": -644.5,
+      "y": 99.5,
+      "z": -104.5,
+      "yaw": 5.2,
+      "pitch": -77.5,
+      "voxel": [
+        -637,
+        87,
+        -112
+      ],
+      "profile": "amplified",
+      "region": "seed '42' amplified R(-5, -1)",
+      "distance": 646.1923088369282,
+      "tier": "tool",
+      "head": "975000139c033d4d8d3c46190c013c546b17bc4d",
+      "action": [],
+      "note": "a lake within 16 blocks of the sea, for the classification: the lake's surface voxel (-637, 87, -112) (a finite lake of 195,014 voxels, its top y 87) 15.3 blocks from the sea's surface at (-652, 61, -109); the eye above, seeing both, facing their midpoint"
+    }
+  }
+}

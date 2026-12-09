@@ -1388,13 +1388,18 @@ export interface WiTest {
   placeGhost(x: number, y: number, z: number): void;
   /** RMB while placing through the page's own path (`SelectActions.confirm`): 'ok', a refusal's text, or '' (nothing). */
   confirmPaste(): Promise<string>;
+  /**
+   * The sim's `ticked` posts with changes (dirty columns) since the sim attached (`createSimFigures().changed`, SP7c spec
+   * §5.1): the smoke's `sim` step waits for it to rise after an edit that sets water moving.
+   */
+  simTicked(): number;
 }
 
 /** The parts of the hook the world page supplies once its streaming route runs. */
 export type WiTestPage = Pick<WiTest,
   'listenerCount' | 'closeOverlay' | 'disposeTool' | 'forceFatal' | 'owner' | 'stale' | 'rd' | 'filled' | 'revealActive' | 'edit' | 'blockAt' | 'mode' | 'aim' | 'hotbar' | 'blockHistory'
   | 'lightAt' | 'feet' | 'heightAt' | 'worldId' | 'flushNow' | 'places' | 'modify' | 'worldHash' | 'pose' | 'clock' | 'fov' | 'markOlderGenerator'
-  | SelectionHook>;
+  | 'simTicked' | SelectionHook>;
 
 /** The selection tool's parts of the hook (SP5c spec §10.8). */
 type SelectionHook = 'selection' | 'clipboard' | 'ghost' | 'select' | 'placeGhost' | 'confirmPaste';
@@ -1596,6 +1601,7 @@ export function installWiTest(win: TimerHost & { __wiTest?: WiTest }): WiTestIns
     select: (x0, y0, z0, x1, y1, z1) => attached().select(x0, y0, z0, x1, y1, z1),
     placeGhost: (x, y, z) => attached().placeGhost(x, y, z),
     confirmPaste: () => attached().confirmPaste(),
+    simTicked: () => attached().simTicked(),
   };
   win.__wiTest = hook;
   return {
@@ -1727,14 +1733,22 @@ export interface SimFigures {
   readonly posts: number;
 }
 
-/** The page's copy of the newest `ticked` figures (SP7c spec §5.1): null before the first; written in place after it. */
-export function createSimFigures(): { readonly latest: SimFigures | null; set(m: TickedMsg): void } {
+/**
+ * The page's copy of the newest `ticked` figures (SP7c spec §5.1): null before the first; written in place after it.
+ * `changed` counts the posts with dirty columns (the test hook's `simTicked`).
+ */
+export function createSimFigures(): { readonly latest: SimFigures | null; readonly changed: number; set(m: TickedMsg): void } {
   let latest: { tps: number; tickP95Ms: number; updates: number; deferred: number; posts: number } | null = null;
+  let changed = 0;
   return {
     get latest() {
       return latest;
     },
+    get changed() {
+      return changed;
+    },
     set(m) {
+      if (m.dirty.length > 0) changed++;
       latest ??= { tps: 0, tickP95Ms: 0, updates: 0, deferred: 0, posts: 0 };
       latest.tps = m.tps;
       latest.tickP95Ms = m.tickP95Ms;
@@ -6271,6 +6285,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       },
       // The selection tool's parts (SP5c spec §10.8): the smoke's `select` step reads and drives the page's own tool.
       ...selectionHooks({ tool, actions: selectActions, clipboard: clipboardStore }),
+      // The sim's `ticked` posts with changes since it attached (SP7c spec §13.1: the smoke's `sim` step).
+      simTicked: () => simFigures.changed,
     });
     // Disposed before the input, the driver and the page's subscribe: a gesture still open ends through the tool.
     teardown.push(() => mapOverlay.dispose());

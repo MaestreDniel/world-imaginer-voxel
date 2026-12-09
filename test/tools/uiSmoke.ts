@@ -171,6 +171,10 @@
  *   reveals ended, SwiftShader's tolerance (`revealFallChecks`); a world created in the menu (seed 42, amplified),
  *   teleported to `waterfall1`'s eye and reloaded opens at its saved pose with `revealActive()` 0 once the loading
  *   screen's fade ends and on every frame for `SIM_IDLE_MS` after: no fall partial (rulings R22, `revealOpenedChecks`);
+ * - sim (SP7c spec §12.4, §13.1): at SP7c's `lakeRim` link at RD 4 (`simStepQuery`), once the reveals are idle, the
+ *   rim broken through the hook's edit (`SP7C_ACTIONS`, reply 'ok'): a `ticked` post with changes follows within
+ *   `SIM_TICKED_MS` (`__wiTest.simTicked()` rises), then the HUD's sim line matching `SIM_HUD_RE` within `SIM_HUD_MS`
+ *   (`simChecks`);
  * - console: no exception, console error or failed load, except the known favicon.ico 404 and Chrome's notice that it
  *   blocked a world page's `beforeunload` prompt when a step left it (`leaveGuardLog`); every step ran.
  * With --shots DIR it then writes the spec §12 screenshots into DIR, at seed 42 from a newly loaded page (the
@@ -208,7 +212,12 @@
  * sequence at 0, 2, 5 and 12 s after the loading screen lifts (`lavaFall` at 0, 15, 40 and 70 s), `springNotch` at 0
  * and 2 s, then once the reveals ended Fast and Fancy at the coast links, the flooded cave's two poses and
  * `springNotch`, and one shot at each other link; all are committed, in `assets/sp7b/` (the step's two frames of
- * `waterfall1`'s fall, `reveal-fall-dry.png` and `reveal-fall-water.png`, are not).
+ * `waterfall1`'s fall, `reveal-fall-dry.png` and `reveal-fall-water.png`, are not). SP7c's (`SP7C_SHOTS`, SP7c spec
+ * §13.1, 1400 × 900) close the `sim` step (`simShots`, each page at its link's place at RD 12 in the capture mode,
+ * `sp7cShotQuery`, the cave links with night vision): once the stream settled and the reveals ended, the link's action
+ * replayed through the hook (`SP7C_ACTIONS`, each edit at its `afterS`) and a shot at each second of its sequence after
+ * the first edit (`SP7C_SEQUENCES`: `lakeRim` 0, 15, 60 and 180 s; `springFall` 5, 25 and 45 s; …), `lakeBySea`'s one
+ * shot; all are committed, in `assets/sp7c/`.
  * Every command to a page is bounded (`guardedCdp`, SP6a ruling R16): a page-side wait by its own time plus a minute,
  * any other command by 5 minutes, and every command in flight fails at once when the page's renderer crashes
  * (`Inspector.targetCrashed`), so a dead renderer fails its step with a message instead of hanging the smoke.
@@ -601,14 +610,14 @@ export function presetProblems(text: string, expected: { readonly name: string; 
  * `two tabs`, `export/import`, `places`, `modify` and `settings-world` (SP5b spec §6.5, on the saved world `menus`
  * creates and, from `export/import` on, its import), then SP5c's `select` (SP5c spec §10.8, on that import), then
  * SP6a's `caves` (SP6a spec §10.9, on unsaved pages of its own), then SP7a's `water` (SP7a spec §13.9, on unsaved pages
- * of its own), then SP7b's `reveal` (SP7b spec §13.6, §19); `console` stays last, the closing step main() runs after
- * `runSmoke` (ruling P52).
+ * of its own), then SP7b's `reveal` (SP7b spec §13.6, §19), then SP7c's `sim` (SP7c spec §12.4, §13.1, on an unsaved
+ * page of its own); `console` stays last, the closing step main() runs after `runSmoke` (ruling P52).
  */
 export const SMOKE_STEPS = [
   'selftest', 'load', 'number', 'knot', 'slider', 'box', 'profile', 'presets', 'undo/redo', 'reload', 'cut line', 'voxels', 'tabs', 'rule',
   'density tab', 'density node', 'density mute', 'density json', 'density narrow', 'density horizontal', 'density drag', 'density times',
   'preset profiles', 'start', 'world', 'world-mesh', 'stream', 'overlay', 'overlay-mesh', 'build', 'walk', 'menus', 'save', 'crash', 'two tabs',
-  'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'console',
+  'export/import', 'places', 'modify', 'settings-world', 'select', 'caves', 'water', 'reveal', 'sim', 'console',
 ] as const;
 export type SmokeStep = (typeof SMOKE_STEPS)[number];
 
@@ -838,6 +847,8 @@ export const WALK_QUERY = `?rd=${WORLD_RD}&renderer=batch&wiTest=1&yaw=0`;
 export const SMOKE_STATE = { air: 0, stone: 1, torch: 32 } as const;
 /** A still water source's fluid byte (`WATER_SOURCE` in `src/world/blocks/fluid.ts`; a unit test keeps them equal). */
 export const SMOKE_WATER_SOURCE = 16;
+/** A full bucket's fluid byte (SP7c spec §6.4, D6): `WATER_SOURCE | FLUID_FINITE` (a unit test keeps them equal). */
+export const SMOKE_FULL_BUCKET = 144;
 /** The hit faces (`FACE_*` in `src/world/blocks/kinds.ts`; a unit test keeps them equal). */
 export const SMOKE_FACE = { north: 0, east: 1, south: 2, west: 3, up: 4, down: 5 } as const;
 /** The palette's swatches: every `PLACEABLE` type (55 with SP6b's 7) and the 3 buckets (a unit test counts them). */
@@ -1815,6 +1826,143 @@ export const SP7B_SHOTS: readonly Sp7bShot[] = SP7B_POSE_IDS.flatMap((pose): Sp7
     : seq.length > 0 ? [] : [{ pose, t: null, tier: null, file: sp7bShotFile(pose, null, null) }];
   return [...seq, ...tiers];
 });
+
+// ---------------------------------------------------------------- SP7c's review links and shot sequences (SP7c spec §13.1, D14)
+
+/**
+ * SP7c's review poses at seed '42' (spec §13.1, D14), in §13.1's order, each on its own profile, committed as
+ * `docs/superpowers/specs/assets/sp7c/water.examples.json` (each pose with its tier, head and action; a unit test keeps
+ * every pose and action equal to it). Each came from a scratch scan at Task 45's head over the caves metric's quick
+ * regions of seed '42' and six more 32 × 32 regions (the generator's water classified by `createPermanence`), the eye a
+ * dry voxel whose 3 × 3 × 3 is dry, seeing the action's voxel (and a second target where named) on a clear line,
+ * facing them:
+ * - `lakeRim`: the only lake rim found that drains its lake into open air with the whole lake inside the rim column's
+ *   3 × 3 (Point 1 (a)'s bound): an 89-voxel lake, a pond in a cliff's pocket and its spill stepping down the face, the
+ *   rim beside the spill 6 below the pond (75 lake voxels above the gap); every other lake of those regions is sealed
+ *   by ground at least 2 thick. L15's pose is a flooded cave, not a lake rim (rulings R42), so this link is its own;
+ * - `springFall`: SP7b's `waterfall1` (its eye, `SP7B_EYES`'), stone placed into the spring's outlet, the voxel the
+ *   whole fall hangs from, and broken 20 s later;
+ * - `floodedCave`: L15's flood (rulings R42: the closed flooded cave def110k, 110,540 finite voxels in its region,
+ *   larger than `floodedUnderSea`'s and `floodedCeiling`'s), its rim (187, −6, −1) opened from 7 blocks away in the
+ *   dry net;
+ * - `seaIntoCave`: a sea wall 8 below the sea's level, one voxel between the sea and a dry cave of 2,553 voxels;
+ * - `bucketPlain`: a flat 5 × 5 at a lake's level, 3 blocks from it: a full bucket (8/8 finite, 144) placed on the
+ *   plain and the lake's voxel beside it taken (written as air, no fluid: the hook posts no `bucket: 'take'`);
+ * - `seaCave`: a rim between a flooded cave joined to the sea inside its window (all 3,251 of its voxels permanent)
+ *   and a dry net of 25,264 voxels;
+ * - `farSeaCave`: a rim between a finite flooded body (11,698 voxels) whose tagged water the global flood joins to the
+ *   sea (its component of 37,740 reaching the sea through other columns' windows) and a dry net;
+ * - `lakeBySea`: a lake 15.3 blocks from the sea, seen from above with the sea.
+ * A link opens at `sp7cPose`.
+ */
+export const SP7C_POSES = {
+  lakeRim: { x: -312.5, y: 144.5, z: -25.5, yaw: 352.9, pitch: -68, profile: 'default' },
+  springFall: { x: -632, y: 99.5, z: -100, yaw: 301.4, pitch: -9.5, profile: 'amplified' },
+  floodedCave: { x: 180.5, y: -4.5, z: -0.5, yaw: 90, pitch: -8.1, profile: 'default' },
+  seaIntoCave: { x: -22.5, y: 55.5, z: -493.5, yaw: 71.6, pitch: 0, profile: 'archipelago' },
+  bucketPlain: { x: -245.5, y: 126.5, z: 33.5, yaw: 151.4, pitch: -41.3, profile: 'floating_islands' },
+  seaCave: { x: 101.5, y: 61.5, z: 427.5, yaw: 270, pitch: -8.1, profile: 'default' },
+  farSeaCave: { x: -80.5, y: -39.5, z: 578.5, yaw: 0, pitch: 15.9, profile: 'default' },
+  lakeBySea: { x: -644.5, y: 99.5, z: -104.5, yaw: 5.2, pitch: -77.5, profile: 'amplified' },
+} as const satisfies Record<string, CaveExamplePose & { readonly profile: Sp7aProfile }>;
+export type Sp7cPoseId = keyof typeof SP7C_POSES;
+/** The SP7c poses in the file's order. */
+export const SP7C_POSE_IDS = Object.keys(SP7C_POSES) as readonly Sp7cPoseId[];
+
+/** One edit of a link's action: voxel `at` set to `state` with fluid byte `fluid`, `afterS` seconds after the first. */
+export interface Sp7cAction { readonly at: readonly [number, number, number]; readonly state: number; readonly fluid: number; readonly afterS: number }
+
+/**
+ * Each link's action (spec §13.1), through the page's edit path (`__wiTest.edit`), in order: `lakeRim` the rim voxel to
+ * air; `springFall` stone into the fall's outlet at 0 s, air at 20 s; `floodedCave`, `seaCave` and `farSeaCave` the rim
+ * into the dry space to air; `seaIntoCave` the sea wall's voxel to air; `bucketPlain` 144 (a full bucket: `WATER_SOURCE`
+ * with `FLUID_FINITE`) on the plain and the lake's voxel beside it to air; `lakeBySea` none.
+ */
+export const SP7C_ACTIONS: Readonly<Record<Sp7cPoseId, readonly Sp7cAction[]>> = {
+  lakeRim: [{ at: [-313, 131, -27], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
+  springFall: [{ at: [-653, 105, -113], state: SMOKE_STATE.stone, fluid: 0, afterS: 0 }, { at: [-653, 105, -113], state: SMOKE_STATE.air, fluid: 0, afterS: 20 }],
+  floodedCave: [{ at: [187, -6, -1], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
+  seaIntoCave: [{ at: [-17, 55, -496], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
+  bucketPlain: [{ at: [-243, 121, 40], state: SMOKE_STATE.air, fluid: SMOKE_FULL_BUCKET, afterS: 0 }, { at: [-243, 120, 37], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
+  seaCave: [{ at: [94, 60, 427], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
+  farSeaCave: [{ at: [-81, -38, 571], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
+  lakeBySea: [],
+};
+
+/**
+ * Where an SP7c link puts its eye: `SP7A_AT`'s rule on the eye's voxel, on the pose's own profile (`uiSmoke.test.ts`
+ * computes each with `terrainSolidAt`).
+ */
+export const SP7C_AT = {
+  lakeRim: [-313, -26],
+  springFall: [-632, -100],
+  floodedCave: [180, -1],
+  seaIntoCave: [-23, -494],
+  bucketPlain: [-246, 33],
+  seaCave: [101, 427],
+  farSeaCave: [-81, 578],
+  lakeBySea: [-645, -105],
+} as const satisfies Record<Sp7cPoseId, readonly [number, number]>;
+
+/** An SP7c review pose as its link opens it: its eye at its corner (`SP7C_AT`), its profile. */
+export function sp7cPose(id: Sp7cPoseId): CaveExamplePose & { readonly profile: Sp7aProfile } {
+  return { ...SP7C_POSES[id], at: SP7C_AT[id] };
+}
+
+/** An SP7c review link as the Exit evidence writes it: its pose on its profile's world, in flight at `SHOT_RD`. */
+export function sp7cLink(id: Sp7cPoseId): string {
+  const pose = sp7cPose(id);
+  return `/${caveQuery(pose, `&rd=${SHOT_RD}`, profileHash(pose.profile))}`;
+}
+
+/** The query of an SP7c shot's page: the link's place at SHOT_RD on batch with the hook, in the capture mode (`shot=1`). */
+export function sp7cShotQuery(id: Sp7cPoseId): string {
+  const pose = sp7cPose(id);
+  return caveQuery(pose, `&rd=${SHOT_RD}&renderer=batch&wiTest=1&shot=1`, profileHash(pose.profile));
+}
+
+/** The query of the `sim` step's page: `lakeRim`'s place at `WORLD_RD` on batch with the hook (the HUD shown). */
+export function simStepQuery(): string {
+  const pose = sp7cPose('lakeRim');
+  return caveQuery(pose, `&rd=${WORLD_RD}&renderer=batch&wiTest=1`, profileHash(pose.profile));
+}
+
+/**
+ * The seconds after a link's first action at which its shots are taken (spec §13.1; the plan's): `lakeRim` 0, 15, 60
+ * and 180 (the ripple spreading back from the gap, the lake ending at it); `seaCave` and `farSeaCave` 0 and 60 (full,
+ * draining); `springFall` 5, 25 and 45 (pulled back, returning, returned); `seaIntoCave` 0 and 10; `floodedCave` 0 and
+ * 60; `bucketPlain` 0 and 10. A link with none has one shot 2 s after its action, or once its stream settled with none.
+ */
+export const SP7C_SEQUENCES: Readonly<Partial<Record<Sp7cPoseId, readonly number[]>>> = {
+  lakeRim: [0, 15, 60, 180],
+  seaCave: [0, 60],
+  farSeaCave: [0, 60],
+  springFall: [5, 25, 45],
+  seaIntoCave: [0, 10],
+  floodedCave: [0, 60],
+  bucketPlain: [0, 10],
+};
+
+/** The links in a cave, shot with night vision (their sky light is 0). */
+export const SP7C_NIGHT_VISION: readonly Sp7cPoseId[] = ['floodedCave', 'seaIntoCave', 'seaCave', 'farSeaCave'];
+
+/** A shot's file: `review-<link in kebab case>[-<t>s].png` (spec §13.1; `review-lake-rim-15s.png`). */
+export function sp7cShotFile(pose: Sp7cPoseId, t: number | null): string {
+  return `review-${pose.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}${t === null ? '' : `-${t}s`}.png`;
+}
+
+/** SP7c's review shots (spec §13.1, 1400 × 900, committed in `assets/sp7c/`), per link in order: its sequence, else one. */
+export const SP7C_SHOTS: readonly string[] = SP7C_POSE_IDS.flatMap((id) => (SP7C_SEQUENCES[id] ?? [null]).map((t) => sp7cShotFile(id, t)));
+
+/**
+ * The HUD's sim line (SP7c spec §12.4, D13; `simLine` in `src/ui/hud.ts`): "sim 20.0 TPS · tick p95 1.2 ms · 340 upd"
+ * with " · +n deferred" while the cap holds work back, or, the figures cut, "sim · +n deferred"; never a bare "sim"
+ * (`(?!$)`: a line of neither form).
+ */
+export const SIM_HUD_RE = /^sim(?!$)( \d+\.\d TPS · tick p95 \d+\.\d ms · \d+ upd)?( · \+\d+ deferred)?$/;
+/** How long the `sim` step waits for a `ticked` post with changes after the rim breaks, and then for the HUD's sim line (ms). */
+export const SIM_TICKED_MS = 15_000;
+export const SIM_HUD_MS = 5_000;
 
 // ---------------------------------------------------------------- the reveal step (SP7b spec §8, §13.6, §19)
 
@@ -3205,6 +3353,7 @@ async function runSmoke(t: Smoke): Promise<void> {
   await runCaves(t);
   await runWater(t);
   await runReveal(t);
+  await runSim(t);
 }
 
 const statsOf = (s: SliceRead): SliceStatsText | null => parseSliceStats(s.stats);
@@ -7262,6 +7411,112 @@ async function runReveal(t: Smoke): Promise<void> {
     t.check(false, `reveal: the shots stopped: ${e instanceof Error ? e.message : String(e)}`);
   }
   t.check(t.errors.length === errors0, 'reveal: no page error during the shots', t.errors.slice(errors0));
+}
+
+// ---------------------------------------------------------------- the sim step (SP7c spec §12.4, §13.1)
+
+/** The HUD line matching `SIM_HUD_RE`, or null (the HUD's lines as `HUD_TEXT` joins them). */
+export function simHudLine(hud: string): string | null {
+  return hud.split('\n').find((l) => SIM_HUD_RE.test(l)) ?? null;
+}
+
+/** Link `id`'s action replayed through the hook (`SP7C_ACTIONS`), each edit at its `afterS` after `t0` (the wall clock): the replies. */
+async function sp7cActions(p: Page, id: Sp7cPoseId, t0: number, from: number, to: number): Promise<string[]> {
+  const out: string[] = [];
+  for (const a of SP7C_ACTIONS[id].filter((x) => x.afterS >= from && x.afterS < to)) {
+    await sleep(Math.max(0, t0 + 1000 * a.afterS - Date.now()));
+    out.push(await p.eval<string>(`__wiTest.edit(${a.at.join(', ')}, ${a.state}, ${a.fluid})`));
+  }
+  return out;
+}
+
+/**
+ * The `sim` step's checks (SP7c spec §12.4, §13.1): `lakeRim`'s place at RD 4 (`simStepQuery`), the reveals idle
+ * (`REVEALS_IDLE`), then the rim broken through the hook (`SP7C_ACTIONS.lakeRim`, reply 'ok'): the sim posts a `ticked`
+ * with changes (`__wiTest.simTicked()` above its value before the edit) within `SIM_TICKED_MS`, and the HUD (F3 if
+ * hidden) shows a sim line matching `SIM_HUD_RE` within `SIM_HUD_MS`.
+ */
+async function simChecks(t: Smoke): Promise<void> {
+  const p = t.page;
+  if (!(await openCavePage(t, simStepQuery(), 'sim: the lakeRim pose'))) return;
+  if (!(await holds(t, REVEALS_IDLE, 'sim: the reveals idle at lakeRim', REVEALS_IDLE_MS, () => p.eval('__wiTest.revealActive()')))) return;
+  const before = await p.eval<number>('__wiTest.simTicked()');
+  const replies = await sp7cActions(p, 'lakeRim', Date.now(), 0, Infinity);
+  t.check(replies.length === 1 && replies[0] === 'ok', `sim: lakeRim's rim ${SP7C_ACTIONS.lakeRim[0]!.at.join(', ')} broken through the edit path (reply ${replies.join(', ')})`, replies);
+  if (replies[0] !== 'ok') return;
+  await holds(t, `__wiTest.simTicked() > ${before}`, `sim: a ticked post with changes after the rim broke (simTicked() above ${before})`, SIM_TICKED_MS, () => p.eval('__wiTest.simTicked()'));
+  await hudOn(t, 'sim');
+  let line: string | null = null;
+  for (const t0 = Date.now(); line === null && Date.now() - t0 <= SIM_HUD_MS; await sleep(HUD_POLL_MS)) line = simHudLine(await p.eval<string>(HUD_TEXT));
+  t.check(line !== null, `sim: the HUD's sim line (${line ?? 'none'}) matches ${SIM_HUD_RE.source}`, await p.eval<string>(HUD_TEXT));
+}
+
+/**
+ * SP7c's review shots (`SP7C_SHOTS`, spec §13.1), with --shots only, each link on a page of its own at its place
+ * (`sp7cShotQuery`: RD 12, the capture mode), night vision stored for `SP7C_NIGHT_VISION` (Fancy stored for every
+ * link), the stream settled at RD 12 and the reveals ended (`REVEALS_IDLE`); then its action replayed (each edit at its
+ * `afterS` after the first, reply 'ok') and a shot at each second of its sequence after the first edit (`SP7C_SEQUENCES`,
+ * each frame requested at most `SHOT_LATE_MAX_S` after its time), else one 2 s after its action (or at once, with
+ * none). The stored settings are put back as read (an absent tier deleted).
+ */
+async function simShots(t: Smoke): Promise<void> {
+  const p = t.page;
+  const stored = await p.eval<{ nightVision: boolean; water: 'fast' | 'fancy' | null }>(`(() => { let s = {}; try { s = JSON.parse(localStorage.getItem(${JSON.stringify(SETTINGS_KEY)}) ?? '{}'); } catch { s = {}; } return { nightVision: s.nightVision === true, water: s.water ?? null }; })()`);
+  try {
+    for (const id of SP7C_POSE_IDS) {
+      const night = SP7C_NIGHT_VISION.includes(id);
+      await storeShotSettings(p, night, 'fancy');
+      if (!(await openCavePage(t, sp7cShotQuery(id), `sim shots: ${id}`))) continue;
+      await holds(t, STREAM_SETTLED, `sim shots: the stream settled at RD ${SHOT_RD} at ${id}`, STREAM_SETTLED_MS, () => p.eval('[__wiTest.rd(), __wiTest.filled()]'));
+      await p.until('__wiTest.revealActive() > 0', `sim shots: a reveal starts at ${id}`, REVEAL_START_MS).catch(() => 0);
+      await holds(t, REVEALS_IDLE, `sim shots: the reveals ended at ${id}`, REVEALS_IDLE_MS, () => p.eval('__wiTest.revealActive()'));
+      await sleep(night ? 1600 : 500);
+      await dismissSlow(p);
+      const actions = SP7C_ACTIONS[id];
+      const times = SP7C_SEQUENCES[id] ?? [actions.length === 0 ? 0 : (actions.at(-1)!.afterS + 2)];
+      const t0 = Date.now();
+      const replies: string[] = [];
+      const taken: string[] = [];
+      let from = 0;
+      for (const s of times) {
+        replies.push(...await sp7cActions(p, id, t0, from, s + 1e-9));
+        from = s + 1e-9;
+        await sleep(Math.max(0, t0 + 1000 * s - Date.now()));
+        await dismissSlow(p);
+        const late = (Date.now() - t0) / 1000 - s;
+        const r = await p.cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+        const file = sp7cShotFile(id, SP7C_SEQUENCES[id] === undefined ? null : s);
+        taken.push(`${s} s at ${((Date.now() - t0) / 1000).toFixed(2)} s`);
+        t.save(file, Buffer.from(String(r['data']), 'base64'));
+        t.check(late <= SHOT_LATE_MAX_S, `sim shots: ${file} requested ${late.toFixed(2)} s after its time (≤ ${SHOT_LATE_MAX_S} s)`, late);
+      }
+      replies.push(...await sp7cActions(p, id, t0, from, Infinity));
+      t.check(replies.length === actions.length && replies.every((r) => r === 'ok'), `sim shots: ${id}'s action through the edit path (${replies.join(', ') || 'none'})`, replies);
+      console.log(`  ${id}'s shots after its first edit: ${taken.join(', ')}`);
+    }
+  } finally {
+    await p.eval(`(() => { const k = ${JSON.stringify(SETTINGS_KEY)}; let s = {}; try { s = JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { s = {}; } s.nightVision = ${stored.nightVision}; ${stored.water === null ? 'delete s.water;' : `s.water = ${JSON.stringify(stored.water)};`} localStorage.setItem(k, JSON.stringify(s)); return true; })()`).catch(() => undefined);
+  }
+}
+
+async function runSim(t: Smoke): Promise<void> {
+  const p = t.page;
+  t.step(`sim: ${simStepQuery()} (lakeRim broken, a ticked post, the HUD's sim line)`);
+  const errors0 = t.errors.length;
+  await setViewport(p, VIEWPORT.width, VIEWPORT.height);
+  try {
+    await simChecks(t);
+  } catch (e) {
+    t.check(false, `sim: the checks stopped: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  t.check(t.errors.length === errors0, 'sim: no page error', t.errors.slice(errors0));
+  if (t.shots === null) return;
+  try {
+    await simShots(t);
+  } catch (e) {
+    t.check(false, `sim: the shots stopped: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  t.check(t.errors.length === errors0, 'sim: no page error during the shots', t.errors.slice(errors0));
 }
 
 // ---------------------------------------------------------------- screenshots (spec §12)

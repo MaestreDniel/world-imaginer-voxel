@@ -1261,8 +1261,10 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
       select: vi.fn(),
       placeGhost: vi.fn(),
       confirmPaste: vi.fn(async () => 'ok'),
+      simTicked: () => 5,
     };
     expect(() => hook.selection()).toThrow(/not attached/);
+    expect(() => hook.simTicked()).toThrow(/not attached/);
     install.attach(page);
     expect([hook.listenerCount(), hook.owner(), hook.stale()]).toEqual([2, 'map', 17]);
     // The review shots' stream wait (SP6a, Task 48e): the live RD and the revealed radius around the camera.
@@ -1304,6 +1306,8 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     hook.placeGhost(7, 8, 9);
     expect((page.placeGhost as ReturnType<typeof vi.fn>).mock.calls).toEqual([[7, 8, 9]]);
     expect(await hook.confirmPaste()).toBe('ok');
+    // The smoke's sim step (SP7c spec §13.1): the sim's `ticked` posts with changes, passed through.
+    expect(hook.simTicked()).toBe(5);
     hook.closeOverlay();
     hook.disposeTool();
     hook.forceFatal();
@@ -7825,6 +7829,24 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(f.latest).toEqual({ tps: 17.5, tickP95Ms: 3.75, updates: 8192, deferred: 1200, posts: 2 });
     // In place: the same object, no allocation after the first.
     expect(f.latest).toBe(first);
+  });
+
+  test('`createSimFigures().changed` (the hook\'s `simTicked`, SP7c spec §13.1) counts a `ticked` with changes (dirty columns), not one without', () => {
+    const f = createSimFigures();
+    expect(f.changed).toBe(0);
+    const msg = (dirty: number[]): TickedMsg => ({
+      type: 'ticked', dirty: new Float64Array(dirty), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
+      ticks: 1, tickP95Ms: 0.5, updates: 3, deferred: 0, parked: 0, tps: 20,
+    });
+    f.set(msg([]));
+    expect([f.changed, f.latest?.posts]).toEqual([0, 1]);
+    f.set(msg([colKey(2, -3)]));
+    expect([f.changed, f.latest?.posts]).toEqual([1, 2]);
+    f.set(msg([colKey(2, -3), colKey(3, -3)]));
+    f.set(msg([]));
+    expect([f.changed, f.latest?.posts]).toEqual([2, 4]);
+    // The page's hook reads this count (the page's own `simChanges` stays the autosave's).
+    expect(SRC()).toContain('      simTicked: () => simFigures.changed,\n');
   });
 
   test('`startSim` attaches, then posts `simResume` once with the session\'s `seedText` and `params`, before any `load`', async () => {
