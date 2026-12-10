@@ -119,15 +119,16 @@ test('DT1_SIM_EDITS: each edit is accepted on the generated region at its tick',
   // hooks and throws when the batch is refused or writes nothing; every run of the measurement completed.
   const m = await simMeasurement();
   expect(m.runs.map((r) => r.label)).toEqual(SIM_RUNS.map((r) => r.label));
-  // The list as the plan scripts it: six clicks at ticks 0 … 198; the tick-120 break undoes the tick-20 stone; the last
-  // at lx 15, before the reload's tick 200.
-  expect(DT1_SIM_EDITS.map((e) => e.atTick)).toEqual([0, 20, 40, 60, 120, 198]);
+  // The list as the plan scripts it: six clicks at ticks 0 … 200; the tick-120 break undoes the tick-20 stone; the last
+  // at lx 15, at the reload's tick 200 (rulings R59: an edit schedules at the next water step on the 5-tick grid, so the
+  // plan's tick 198 would be due at 200 and run before the save).
+  expect(DT1_SIM_EDITS.map((e) => e.atTick)).toEqual([0, 20, 40, 60, 120, 200]);
   for (const { edit } of DT1_SIM_EDITS) expect(edit.looseFluid, `(${edit.x}, ${edit.y}, ${edit.z})`).toBe(true);
   const [, cut, , , uncut, last] = DT1_SIM_EDITS.map((e) => e.edit);
   expect([uncut!.x, uncut!.y, uncut!.z, uncut!.expect]).toEqual([cut!.x, cut!.y, cut!.z, cut!.value]);
   expect(last!.x & 15).toBe(15);
   // Every edit's column lies in the engine's disc (simulation distance 4 at the region's centre column), and so do the
-  // tick-198 column's east neighbour and every column's classifier window (the region's 3 rings around the disc).
+  // tick-200 column's east neighbour and every column's classifier window (the region's 3 rings around the disc).
   const { cx0, cz0, w, h } = DT1_SIM_REGION;
   const cx = cx0 + (w >> 1);
   const cz = cz0 + (h >> 1);

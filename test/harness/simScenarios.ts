@@ -685,9 +685,10 @@ export interface StoreSimRun {
   /** `genRegion` read the region from its dump (`RegionResult.cacheHit`). */
   readonly cacheHit: boolean;
   /**
-   * `applyEdits` over the store and the DiffStore with the handler's hooks: each written voxel invalidated and scheduled
-   * with its 6 neighbours at `REVEAL_TICKS_WATER`, each `still` edit invalidated, `permanentSource` the classifier's.
-   * A refused batch throws.
+   * `applyEdits` over the store and the DiffStore with the handler's hooks, an open step closed first as the handler
+   * does (`closeStep`, rulings R59; its commit's report taken with the next tick's): each written voxel invalidated and
+   * scheduled with its 6 neighbours at the next water step (the engine's default delay, `waterStepDelay`), each `still`
+   * edit invalidated, `permanentSource` the classifier's. A refused batch throws.
    */
   edit(edits: readonly Edit[]): void;
   /**
@@ -784,15 +785,15 @@ async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   const cols = new Set<number>();
   const hooks: EditHooks = {
     written(x, y, z) {
-      const t = REVEAL_TICKS_WATER;
+      // The next water step on the grid (`waterStepDelay`, §3.4 step 5): the default delay.
       sim.invalidate(x, y, z);
-      sim.schedule(x, y, z, t);
-      sim.schedule(x - 1, y, z, t);
-      sim.schedule(x + 1, y, z, t);
-      sim.schedule(x, y - 1, z, t);
-      sim.schedule(x, y + 1, z, t);
-      sim.schedule(x, y, z - 1, t);
-      sim.schedule(x, y, z + 1, t);
+      sim.schedule(x, y, z);
+      sim.schedule(x - 1, y, z);
+      sim.schedule(x + 1, y, z);
+      sim.schedule(x, y - 1, z);
+      sim.schedule(x, y + 1, z);
+      sim.schedule(x, y, z - 1);
+      sim.schedule(x, y, z + 1);
       cols.add(colKey(x >> 4, z >> 4));
       if ((x & 15) === 0) cols.add(colKey((x - 1) >> 4, z >> 4));
       if ((x & 15) === 15) cols.add(colKey((x + 1) >> 4, z >> 4));
@@ -805,6 +806,7 @@ async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
     view, diffs, sim, access, perm, drain, genKey: genKey(seedFromInput(o.seed), stageHashes(params)), maxUpdates, cacheHit,
     edit(edits) {
       cols.clear();
+      sim.closeStep();
       const r = applyEdits(store, diffs, scratch, edits, now, hooks);
       if (r.refused !== null) throw new Error(`StoreSimRun.edit: the batch was refused (${JSON.stringify(r.refused)})`);
       for (const e of edits) if (e.still === true) sim.invalidate(e.x, e.y, e.z);
@@ -1296,8 +1298,9 @@ const dt1Click = (x: number, y: number, z: number, value: number, seen: number):
  * - tick 40: a bucket's 8/8 (`WATER_SOURCE | FLUID_FINITE`) placed in the air on land (snow below, no water within 4);
  * - tick 60: a sand block broken beside the sea (sea level, the sea at x − 1), so the sea flows into it;
  * - tick 120: the tick-20 stone broken, so the fall returns;
- * - tick 198: stone placed in a dry voxel at lx 15 of column (117, −179), whose east neighbour (118, −179) holds no
- *   entry, so at tick 200 that neighbour holds the edit's ticks (due at 203) and no entries: a tick-only column.
+ * - tick 200: stone placed in a dry voxel at lx 15 of column (117, −179), whose east neighbour (118, −179) holds no
+ *   entry, so at the save that neighbour holds the edit's ticks (due at the next water step, 205) and no entries: a
+ *   tick-only column (an edit at 198 would be due at the grid tick 200 and run before the save, rulings R59).
  * Every edit's column lies inside the disc.
  */
 export const DT1_SIM_EDITS: readonly { readonly atTick: number; readonly edit: Edit }[] = [
@@ -1306,7 +1309,7 @@ export const DT1_SIM_EDITS: readonly { readonly atTick: number; readonly edit: E
   { atTick: 40, edit: dt1Click(1864, 92, -2824, (AIR << 8) | WATER_SOURCE | FLUID_FINITE, AIR << 8) },
   { atTick: 60, edit: dt1Click(1843, 63, -2860, AIR << 8, SAND << 8) },
   { atTick: 120, edit: dt1Click(1896, 97, -2815, AIR << 8, STONE << 8) },
-  { atTick: 198, edit: dt1Click(1887, 68, -2856, STONE << 8, AIR << 8) },
+  { atTick: 200, edit: dt1Click(1887, 68, -2856, STONE << 8, AIR << 8) },
 ];
 
 /**
@@ -1388,6 +1391,8 @@ function dt1Apply(run: StoreSimRun, atTick: number, e: Edit): void {
  * into a `MemoryKV`, then the world's records read back and decoded (`decodeColumnDiff` against today's state table).
  */
 async function dt1SaveAndRead(run: StoreSimRun): Promise<Array<{ key: number; decoded: DecodedColumn }>> {
+  // The flush closes an open step first (`runFlush`, rulings R59): the save lies between whole steps.
+  run.sim.closeStep();
   run.diffs.markDirty(run.sim.pendingColumns());
   const state: StateRecord = {
     worldId: DT1_WORLD, flushSeq: 1, updated: 1, player: null, time: { t: 0.25, speedIndex: 0 }, hotbar: { v: 1, active: 0, slots: [] }, places: [],
@@ -1466,6 +1471,8 @@ export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: 
   const t0 = performance.now();
   if (DT1_SIM_EDITS.some((e) => e.atTick > o.reloadAt)) throw new Error('runDt1Sim: an edit after the reload');
   const first: Dt1Leg = { run: await dt1Engine(o), next: 0, offset: 0 };
+  /** The last grid tick at simTick `t` (rulings R56's R-b: a pending tick's `dueOffset` counts from it). */
+  const gridOf = (t: number): number => t - (t % REVEAL_TICKS_WATER);
   /** The voxels (`voxelKey`) pending and due by the reload's tick, read just before the tick that reaches it. */
   let dueAtReload = new Set<number>();
   dt1Advance(first, o.reloadAt, (t) => {
@@ -1474,7 +1481,7 @@ export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: 
     for (const key of first.run.sim.pendingColumns()) {
       const cx = colKeyCx(key);
       const cz = colKeyCz(key);
-      for (const tk of first.run.sim.ticksOf(cx, cz)) if (tk.dueOffset <= 1) dueAtReload.add(key * VOXEL_SPAN + tk.packedPos);
+      for (const tk of first.run.sim.ticksOf(cx, cz)) if (tk.dueOffset <= o.reloadAt - gridOf(t)) dueAtReload.add(key * VOXEL_SPAN + tk.packedPos);
     }
   });
   const t1 = performance.now();
@@ -1489,10 +1496,12 @@ export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: 
     const cx = colKeyCx(key);
     const cz = colKeyCz(key);
     for (const tk of decoded.ticks) {
-      if (tk.dueOffset === 1 && dueAtReload.has(colKey(cx, cz) * VOXEL_SPAN + tk.packedPos)) deferredAtReload++;
+      if (tk.dueOffset === o.reloadAt + 1 - gridOf(o.reloadAt) && dueAtReload.has(colKey(cx, cz) * VOXEL_SPAN + tk.packedPos)) deferredAtReload++;
     }
   }
-  const second: Dt1Leg = { run: await dt1Engine({ order: 'spiral', threads: 1, cache: false, diff }), next: first.next, offset: o.reloadAt };
+  // R-b: the reloaded engine's simTick 0 stands for the save's last grid tick, so it first replays the save's ticks
+  // since then (nothing is due in them) and then runs on as the first engine.
+  const second: Dt1Leg = { run: await dt1Engine({ order: 'spiral', threads: 1, cache: false, diff }), next: first.next, offset: gridOf(o.reloadAt) };
   for (const { key, decoded } of saved) second.run.sim.loadTicks(colKeyCx(key), colKeyCz(key), decoded.ticks);
   dt1Advance(second, DT1_SIM_TICKS);
   const reloaded: Dt1SimRun = {

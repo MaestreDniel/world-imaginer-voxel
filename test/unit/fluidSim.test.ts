@@ -4,7 +4,7 @@ import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { springOutlet } from '../../src/gen/fluids/reveal';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
-import { createFluidSim, createSimLoop, SlotTable, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
+import { createFluidSim, createSimLoop, SlotTable, waterStepDelay, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { FLUID_FINITE, FLUID_WATER, fluidType, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -36,11 +36,12 @@ interface EngineWorld extends StepWorld {
 }
 
 /**
- * `engineWorld(w)` staging each tick's writes until `endTick` (as the store-backed world does, `simAccess.ts`), with
- * the layer reads that world offers (rulings R35): `startLayer` (the values before the tick's writes), `generatedLayer`
- * and `protoFluidLayer`, each call counted in `calls`.
+ * `engineWorld(w)` staging each step's writes until `endTick` (as the store-backed world does, `simAccess.ts`), with
+ * the layer reads that world offers (rulings R35): `startLayer` (the values before the step's writes), `generatedLayer`
+ * and `protoFluidLayer`, each call counted in `calls`. `o.refuse`, asked at each `endTick`, refuses the commit when
+ * true (a store-full refusal: nothing written, the staging dropped, `false`).
  */
-function stagedWorld(w: SimWorld, calls: { start: number; generated: number; proto: number }): EngineWorld {
+function stagedWorld(w: SimWorld, calls: { start: number; generated: number; proto: number }, o: { refuse?: () => boolean } = {}): EngineWorld {
   const base = engineWorld(w);
   const staged = new Map<string, readonly [number, number, number, number]>();
   const layer = (read: (x: number, y: number, z: number) => number) => (cx: number, cz: number, y: number, out: Int32Array, at: number): void => {
@@ -54,8 +55,13 @@ function stagedWorld(w: SimWorld, calls: { start: number; generated: number; pro
     value: (x, y, z) => staged.get(`${x},${y},${z}`)?.[3] ?? base.value(x, y, z),
     write: (x, y, z, value) => { staged.set(`${x},${y},${z}`, [x, y, z, value]); },
     endTick: () => {
+      if (o.refuse?.() === true) {
+        staged.clear();
+        return false;
+      }
       for (const [x, y, z, value] of staged.values()) base.write(x, y, z, value);
       staged.clear();
+      return true;
     },
     startLayer: (cx, cz, y, out, at) => { calls.start++; start(cx, cz, y, out, at); },
     generatedLayer: (cx, cz, y, out, at) => { calls.generated++; generated(cx, cz, y, out, at); },
@@ -208,13 +214,15 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
     for (const [x, y, z] of shuffled(cells, 7)) sim.schedule(x, y, z, 5);
     for (let t = 1; t <= 4; t++) expect(sim.tick().updates).toBe(0);
     const r5 = sim.tick();
-    expect([r5.updates, r5.deferred, r5.changed, r5.parked, r5.storeFullDefers]).toEqual([4, 6, 4, 0, 0]);
+    // The step opened at tick 5 stays open while the cap defers its entries (rulings R59): its 4 writes staged.
+    expect([r5.updates, r5.deferred, r5.changed, r5.staged, r5.parked, r5.storeFullDefers]).toEqual([4, 6, 0, 4, 0, 0]);
     // The six deferred are due at tick 6, before anything their pops scheduled (tick 10).
     expect(sim.nextDue()).toBe(6);
     const r6 = sim.tick();
-    expect([r6.updates, r6.deferred, r6.changed]).toEqual([4, 2, 4]);
+    expect([r6.updates, r6.deferred, r6.changed, r6.staged]).toEqual([4, 2, 0, 8]);
+    // The step's last due entries run at tick 7, which commits the step's 10 writes at once.
     const r7 = sim.tick();
-    expect([r7.updates, r7.deferred, r7.changed]).toEqual([2, 0, 2]);
+    expect([r7.updates, r7.deferred, r7.changed, r7.staged]).toEqual([2, 0, 10, 0]);
     expect(log.map((e) => e.tick)).toEqual([5, 5, 5, 5, 6, 6, 6, 6, 7, 7]);
     // Popped across the three ticks in the key order of tick 5's due entries (a deferral keeps their order).
     const order = log.map((e) => fullKey(5, e.x, e.y, e.z));
@@ -438,8 +446,12 @@ function fromProto(p: ProtoWorld, fill: (y: number) => number): SimWorld {
   return w;
 }
 
-/** An edit's write between ticks (§6.1): the value, the derivation cache's invalidation, the voxel and its 6 neighbours scheduled. */
+/**
+ * An edit's write between ticks (§6.1): an open step closed first, as the handler does (rulings R59), then the value, the
+ * derivation cache's invalidation, the voxel and its 6 neighbours scheduled.
+ */
 function edit(w: SimWorld, sim: FluidSim, x: number, y: number, z: number, value: number): void {
+  sim.closeStep();
   w.write(x, y, z, value);
   sim.invalidate(x, y, z);
   scheduleAround(sim, x, y, z);
@@ -596,7 +608,8 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     expect(sim.nextDue(), 'inside again, still unpublished').toBe(3);
     w.publish(-1, -1);
     sim.tick();
-    expect(sim.nextDue(), 'resumed and run').toBe(8);
+    // Its write at tick 3 schedules it at the next water step on the 5-tick grid, tick 5 (rulings R59).
+    expect(sim.nextDue(), 'resumed and run').toBe(5);
     expect(Array.from(sim.parkedColumns())).toEqual([]);
   });
 
@@ -1162,7 +1175,7 @@ describe('the trailer\'s ticks: ticksOf, trailerOver, columnsWithTicks, markDirt
   const idxOf = (x: number, y: number, z: number): number => ((y - MIN_Y) << 8) | ((z & 15) << 4) | (x & 15);
   const ascending = (...keys: number[]): number[] => [...keys].sort((a, b) => a - b);
 
-  test('ticksOf sorts by packedPos with remaining delays', () => {
+  test('ticksOf sorts by packedPos with offsets from the last grid tick (R-b)', () => {
     // Dry voxels over the plane: their pops change nothing and schedule nothing. The cap 1 defers one of two due at once.
     const sim = simOf(plane(), { maxUpdates: 1 });
     const D1: [number, number, number] = [3, 2, 0];
@@ -1178,23 +1191,29 @@ describe('the trailer\'s ticks: ticksOf, trailerOver, columnsWithTicks, markDirt
     sim.schedule(...D1, 1);
     sim.schedule(...W, 3);
     const r = sim.tick();
-    // D1 popped (the lower index), D2 deferred to the next tick: its offset is 1, as X's.
+    // D1 popped (the lower index), D2 deferred to the next tick (2), as X is due. R-b (rulings R56): a pending offset is
+    // its dueTick less the last grid tick (0 here), so a reload resumes on the same 5-tick phase.
     expect([r.updates, r.deferred]).toEqual([1, 1]);
-    const want = ([[X, 1], [Y, 3], [Z, 5], [D2, 1]] as const).map(([p, o]) => ({ packedPos: idxOf(...p), dueOffset: o })).sort((a, b) => a.packedPos - b.packedPos);
+    const want = ([[X, 2], [Y, 4], [Z, 6], [D2, 2]] as const).map(([p, o]) => ({ packedPos: idxOf(...p), dueOffset: o })).sort((a, b) => a.packedPos - b.packedPos);
     expect(want.map((t) => t.packedPos), 'not the scheduling order').not.toEqual([Z, Y, X, D2].map((p) => idxOf(...p)));
     expect(sim.ticksOf(0, 0)).toEqual(want);
-    expect(sim.ticksOf(-1, -1)).toEqual([{ packedPos: idxOf(...W), dueOffset: 2 }]);
+    expect(sim.ticksOf(-1, -1)).toEqual([{ packedPos: idxOf(...W), dueOffset: 3 }]);
     expect(sim.ticksOf(-1, 0)).toEqual([]);
     expect([sim.trailerOver(0, 0), sim.trailerOver(-1, 0)]).toEqual([0, 0]);
     expect(Array.from(sim.columnsWithTicks())).toEqual(ascending(colKey(0, 0), colKey(-1, -1)));
-    // One tick on, a remaining delay is one less; D2 and X, both due, are one popped and one deferred again (offset 1).
+    // One tick on, the last grid tick is still 0, so the offsets stand; D2 and X, both due, are one popped and one
+    // deferred again (due at 3).
     sim.tick();
-    expect(sim.ticksOf(-1, -1)).toEqual([{ packedPos: idxOf(...W), dueOffset: 1 }]);
-    expect(sim.ticksOf(0, 0)).toEqual([...want.filter((t) => t.dueOffset > 1).map((t) => ({ ...t, dueOffset: t.dueOffset - 1 })), { packedPos: idxOf(...X), dueOffset: 1 }].sort((a, b) => a.packedPos - b.packedPos));
+    expect(sim.ticksOf(-1, -1)).toEqual([{ packedPos: idxOf(...W), dueOffset: 3 }]);
+    expect(sim.ticksOf(0, 0)).toEqual([...want.filter((t) => t.dueOffset > 2), { packedPos: idxOf(...X), dueOffset: 3 }].sort((a, b) => a.packedPos - b.packedPos));
+    // At the grid tick 5 they count from 5: Z, due at 6, reads 1.
+    for (let t = 3; t <= 5; t++) sim.tick();
+    expect(sim.ticksOf(0, 0)).toEqual([{ packedPos: idxOf(...Z), dueOffset: 1 }]);
   });
 
   test('a parked tick keeps its frozen delay', () => {
     const sim = simOf(plane());
+    // Due at the next water step, 5 (the default delay at tick 0).
     sim.schedule(5, 1, 5);
     sim.tick();
     // 4 remaining when the disc leaves column (0, 0): parked, it keeps them however many ticks run.
@@ -1203,16 +1222,17 @@ describe('the trailer\'s ticks: ticksOf, trailerOver, columnsWithTicks, markDirt
     for (let t = 0; t < 10; t++) sim.tick();
     expect(sim.ticksOf(0, 0)).toEqual([{ packedPos: idxOf(5, 1, 5), dueOffset: 4 }]);
     expect(Array.from(sim.columnsWithTicks())).toEqual([colKey(0, 0)]);
-    // Back inside the disc it is pending at simTick + 4: still 4.
+    // Back inside the disc at simTick 11 it is pending at simTick + 4, 15: 5 from the last grid tick, 10 (R-b).
     sim.setDisc(0, 0, 2);
     expect([sim.pendingCount(), sim.parkedCount()]).toEqual([1, 0]);
-    expect(sim.ticksOf(0, 0)).toEqual([{ packedPos: idxOf(5, 1, 5), dueOffset: 4 }]);
+    expect(sim.ticksOf(0, 0)).toEqual([{ packedPos: idxOf(5, 1, 5), dueOffset: 5 }]);
     // An entry parked at its pop (its 3 × 3 not Published) reads 0, beside a pending one of the same column.
     const w = plane();
     const s2 = simOf(w);
     w.unpublish(-1, 0);
     s2.schedule(9, 1, 9, 1);
     expect(s2.tick().parked).toBe(1);
+    // At simTick 1 the default delay is 4, to the grid tick 5: offset 5 from the last grid tick, 0.
     s2.schedule(2, 1, 2);
     expect([s2.pendingCount(), s2.parkedCount()]).toEqual([1, 1]);
     expect(s2.ticksOf(0, 0)).toEqual([{ packedPos: idxOf(2, 1, 2), dueOffset: 5 }, { packedPos: idxOf(9, 1, 9), dueOffset: 0 }]);
@@ -1289,9 +1309,10 @@ describe('saved ticks at load: loadTicks (SP7c §8.1, D27)', () => {
     sim.loadTicks(0, 0, [...saved, { packedPos: HEIGHT * 256, dueOffset: 2 }]);
     expect(sim.ticksOf(0, 0)).toEqual(saved);
     expect([sim.pendingCount(), sim.parkedCount(), Array.from(sim.parkedColumns())]).toEqual([0, 3, [colKey(0, 0)]]);
-    // Parked until the column may tick: outside the disc they keep their offsets however many ticks run.
+    // Parked until the column may tick: outside the disc they keep their offsets however many ticks run (here up to the
+    // grid tick 5, so the resumed offsets, counted from it, read as saved).
     sim.setDisc(40, 0, 2);
-    for (let t = 0; t < 3; t++) expect(sim.tick().updates).toBe(0);
+    for (let t = 0; t < 5; t++) expect(sim.tick().updates).toBe(0);
     expect(sim.ticksOf(0, 0)).toEqual(saved);
     // In the disc they re-enter the heap at simTick + their offset: Q and R due at the next tick, P four ticks later.
     sim.setDisc(0, 0, 2);
@@ -1300,20 +1321,25 @@ describe('saved ticks at load: loadTicks (SP7c §8.1, D27)', () => {
     const t0 = sim.simTick;
     const r1 = sim.tick();
     expect([r1.updates, r1.deferred]).toEqual([1, 1]);
-    // R, deferred, reads 1 again, so a second save and reload would keep its place before P (Q's write scheduled
-    // itself, 5, and its rock neighbours, whose pops write nothing).
+    // R, deferred to tick 7, reads 2 from the grid tick 5, below P's 5, so a second save and reload would keep its place
+    // before P (Q's write at tick 6 scheduled itself at the next water step, 10, and its rock neighbours, whose pops write
+    // nothing).
     const mine = new Set(saved.map((t) => t.packedPos));
     expect(sim.ticksOf(0, 0).filter((t) => mine.has(t.packedPos))).toEqual([
-      { packedPos: idxOf(...P!), dueOffset: 4 }, { packedPos: idxOf(...Q!), dueOffset: 5 }, { packedPos: idxOf(...R!), dueOffset: 1 },
+      { packedPos: idxOf(...P!), dueOffset: 5 }, { packedPos: idxOf(...Q!), dueOffset: 5 }, { packedPos: idxOf(...R!), dueOffset: 2 },
     ]);
     runToRest(sim, 20);
-    expect(log.map((e) => [e.tick - t0, idxOf(e.x, e.y, e.z)])).toEqual([[1, idxOf(...Q!)], [2, idxOf(...R!)], [5, idxOf(...P!)]]);
+    // P, due at the grid tick 10 with Q's re-pop and its rock neighbours, runs at 11: at the cap 1 the neighbour below Q
+    // (a lower index) takes tick 10 (rulings R59: Q's write schedules on the grid, where P is due too).
+    expect(log.map((e) => [e.tick - t0, idxOf(e.x, e.y, e.z)])).toEqual([[1, idxOf(...Q!)], [2, idxOf(...R!)], [6, idxOf(...P!)]]);
   });
 
   test('an engine reloaded from its ticks mid-drain runs on as the uninterrupted one, its deferred ticks in their order (the cap 16)', () => {
     // The disc-edge case's lake (1,408 finite eighths in rock over a dry cavern, joined by a hole broken at (40, 9, 4))
     // with the cap 16, so a drain defers ticks every tick. Run B stops at tick 200; a new engine over the same world
-    // loads every column's `ticksOf` (as a save and reload would) and runs 200 more.
+    // loads every column's `ticksOf` (as a save and reload would) and runs 200 more. A save closes an open step first
+    // (the flush's `closeStep`, rulings R59), and so does run A at tick 200, saving without a reload; tick 200 is a grid
+    // tick, so the reloaded engine's simTick 0 stands for it (R-b).
     const make = (): SimWorld => {
       const w = createSimWorld({ x0: 0, y0: 0, z0: -16, w: 48, h: 16, d: 48 }, () => STONE);
       for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.setBlock(x, y, z, AIR);
@@ -1331,13 +1357,17 @@ describe('saved ticks at load: loadTicks (SP7c §8.1, D27)', () => {
     const a = make();
     const simA = simOf(a, { maxUpdates: 16 });
     edit(a, simA, 40, 9, 4, AIR << 8);
-    for (let t = 0; t < 400; t++) simA.tick();
+    for (let t = 0; t < 200; t++) simA.tick();
+    simA.closeStep();
+    for (let t = 0; t < 200; t++) simA.tick();
     const b = make();
     const simB = simOf(b, { maxUpdates: 16 });
     edit(b, simB, 40, 9, 4, AIR << 8);
     let deferred = 0;
     for (let t = 0; t < 200; t++) deferred = simB.tick().deferred;
     expect(deferred, 'the cap deferred ticks at the stop').toBeGreaterThan(0);
+    expect(simB.stepOpen, 'the save meets an open step').toBe(true);
+    simB.closeStep();
     const saved = ticksOfAll(simB);
     const reloaded = simOf(b, { maxUpdates: 16 });
     for (const [key, ticks] of saved) reloaded.loadTicks(colKeyCx(key), colKeyCz(key), ticks);
@@ -1353,39 +1383,66 @@ describe('saved ticks at load: loadTicks (SP7c §8.1, D27)', () => {
   /** The ticks at which `log`'s pops wrote, offset by `from` (a reloaded engine's simTick restarts at 0). */
   const writeTicks = (log: readonly Logged[], from: number): number[] => log.map((e) => e.tick + from);
   type Saved = ReturnType<FluidSim['ticksOf']>;
+  /**
+   * Runs `first` (the engine) to simulated tick `end`, with `at(s, sim)` before the tick that reaches s + 1 and the
+   * column (0, 0)'s ticks recorded there; at `reloadAt` (null: none) the ticks are saved and `reload(saved)` gives a fresh
+   * engine. R-b (rulings R56): that engine's simTick 0 stands for the save's last grid tick, so it first replays the ticks
+   * since then (nothing is due in them: no event, no record), then runs on, every event and record at its simulated
+   * tick. Returns the ticks the pops wrote at (simulated) and the records by simulated tick.
+   */
+  const phased = (
+    first: FluidSim, logs: readonly [Logged[], Logged[]], end: number, reloadAt: number | null,
+    at: (s: number, sim: FluidSim) => void, reload: (saved: Saved) => FluidSim,
+  ): { writes: number[]; ticks: Saved[] } => {
+    let sim = first;
+    let base = 0;
+    let reloaded = false;
+    const ticks: Saved[] = [];
+    for (;;) {
+      const s = base + sim.simTick;
+      if (s >= end) break;
+      if (s === ticks.length) {
+        if (s === reloadAt && !reloaded) {
+          const saved = sim.ticksOf(0, 0);
+          sim = reload(saved);
+          base = s - (s % 5);
+          reloaded = true;
+          continue;
+        }
+        at(s, sim);
+        ticks.push(sim.ticksOf(0, 0));
+      }
+      sim.tick();
+    }
+    return { writes: [...writeTicks(logs[0], 0), ...writeTicks(logs[1], reloadAt === null ? 0 : reloadAt - (reloadAt % 5))], ticks };
+  };
 
   test('a disc column that cannot tick at the save: its loaded ticks run down in the heap as the uninterrupted run\'s do, and resume at the same tick', () => {
     // A cell of (0, 0), whose 3 × 3 holds the unpublished (−1, −1): its tick, due at tick 5, runs down in the heap and
     // parks at its pop (remaining 0) until (−1, −1) is Published before tick 8, which runs it. Run B saves at tick 2
-    // (offset 3) and a fresh engine gets the same disc, then loads it (DT1's order): inside the disc, so it runs down
-    // from 3 as A's does.
+    // (offset 5 from the grid tick 0, R-b) and a fresh engine gets the same disc, then loads it (DT1's order): inside the
+    // disc, so it runs down from the grid tick as A's does, after the 2 ticks it replays.
     const cell = CELLS.find(([x, , z]) => x >> 4 === 0 && z >> 4 === 0)!;
     const run = (reloadAt: number | null): { writes: number[]; ticks: Saved[] } => {
       const w = cellsWorld([cell]);
       w.unpublish(-1, -1);
       const logA: Logged[] = [];
       const logB: Logged[] = [];
-      let sim = simOf(w, { log: logA });
+      const sim = simOf(w, { log: logA });
       sim.setDisc(0, 0, 2);
       sim.schedule(cell[0], cell[1], cell[2], 5);
-      const ticks: Saved[] = [];
-      for (let t = 0; t < 12; t++) {
-        if (t === reloadAt) {
-          const saved = sim.ticksOf(0, 0);
-          sim = simOf(w, { log: logB });
-          sim.setDisc(0, 0, 2);
-          sim.loadTicks(0, 0, saved);
-          expect([sim.pendingCount(), sim.parkedCount()], 'pending, as it was at the save').toEqual([1, 0]);
-        }
-        if (t === 7) w.publish(-1, -1);
-        ticks.push(sim.ticksOf(0, 0));
-        sim.tick();
-      }
-      return { writes: [...writeTicks(logA, 0), ...writeTicks(logB, reloadAt ?? 0)], ticks };
+      return phased(sim, [logA, logB], 12, reloadAt, (s) => { if (s === 7) w.publish(-1, -1); }, (saved) => {
+        const r = simOf(w, { log: logB });
+        r.setDisc(0, 0, 2);
+        r.loadTicks(0, 0, saved);
+        expect([r.pendingCount(), r.parkedCount()], 'pending, as it was at the save').toEqual([1, 0]);
+        return r;
+      });
     };
     const a = run(null);
     expect(a.writes).toEqual([8]);
-    expect(a.ticks.slice(2, 6).map((ts) => ts.map((t) => t.dueOffset))).toEqual([[3], [2], [1], [0]]);
+    // Offsets count from the last grid tick: 5 until the pop parks it at tick 5 (0).
+    expect(a.ticks.slice(2, 6).map((ts) => ts.map((t) => t.dueOffset))).toEqual([[5], [5], [5], [0]]);
     const b = run(2);
     expect(b.writes).toEqual(a.writes);
     expect(b.ticks).toEqual(a.ticks);
@@ -1394,41 +1451,83 @@ describe('saved ticks at load: loadTicks (SP7c §8.1, D27)', () => {
   test('a parked column entering the disc where it cannot tick: its ticks run down in the heap and park at their pop, so a reload there resumes them at the same tick', () => {
     // The cell's tick, due 5 ahead, parks with 5 outside the disc (frozen over 2 ticks); the disc comes back at tick 2
     // with (−1, −1) unpublished: the tick enters the heap at 2 + 5 (§7: a column entering the disc), runs down, parks at
-    // its pop at tick 7 with 0 and runs at tick 10, (−1, −1) Published before it. Run B saves at tick 4 (offset 3) and a
-    // fresh engine loads it, then gets the same disc (a load, then `view`).
+    // its pop at tick 7 with 0 and runs at tick 10, (−1, −1) Published before it. Run B saves at tick 4 (offset 7 from
+    // the grid tick 0, R-b) and a fresh engine loads it, then gets the same disc (a load, then `view`), replaying 4 ticks.
     const cell = CELLS.find(([x, , z]) => x >> 4 === 0 && z >> 4 === 0)!;
     const run = (reloadAt: number | null): { writes: number[]; ticks: Saved[] } => {
       const w = cellsWorld([cell]);
       w.unpublish(-1, -1);
       const logA: Logged[] = [];
       const logB: Logged[] = [];
-      let sim = simOf(w, { log: logA });
+      const sim = simOf(w, { log: logA });
       sim.schedule(cell[0], cell[1], cell[2], 5);
       sim.setDisc(40, 0, 2);
-      const ticks: Saved[] = [];
-      for (let t = 0; t < 14; t++) {
-        if (t === 2) {
-          sim.setDisc(0, 0, 2);
-          expect([sim.pendingCount(), sim.parkedCount()], 'in the heap, running down').toEqual([1, 0]);
+      return phased(sim, [logA, logB], 14, reloadAt, (s, e) => {
+        if (s === 2) {
+          e.setDisc(0, 0, 2);
+          expect([e.pendingCount(), e.parkedCount()], 'in the heap, running down').toEqual([1, 0]);
         }
-        if (t === reloadAt) {
-          const saved = sim.ticksOf(0, 0);
-          sim = simOf(w, { log: logB });
-          sim.loadTicks(0, 0, saved);
-          sim.setDisc(0, 0, 2);
-        }
-        if (t === 9) w.publish(-1, -1);
-        ticks.push(sim.ticksOf(0, 0));
-        sim.tick();
-      }
-      return { writes: [...writeTicks(logA, 0), ...writeTicks(logB, reloadAt ?? 0)], ticks };
+        if (s === 9) w.publish(-1, -1);
+      }, (saved) => {
+        const r = simOf(w, { log: logB });
+        r.loadTicks(0, 0, saved);
+        r.setDisc(0, 0, 2);
+        return r;
+      });
     };
     const a = run(null);
     expect(a.writes).toEqual([10]);
-    expect(a.ticks.slice(0, 8).map((ts) => ts.map((t) => t.dueOffset))).toEqual([[5], [5], [5], [4], [3], [2], [1], [0]]);
+    // Parked, 5 (frozen); pending from tick 2 at 7, read from the grid tick 0 then 5; parked at its pop at 7 (0).
+    expect(a.ticks.slice(0, 8).map((ts) => ts.map((t) => t.dueOffset))).toEqual([[5], [5], [7], [7], [7], [2], [2], [0]]);
     const b = run(4);
     expect(b.writes).toEqual(a.writes);
     expect(b.ticks).toEqual(a.ticks);
+  });
+
+  test('R-b: a save at every phase of the grid reloads on the same phase, and the reloaded run equals the uninterrupted one (the cap 16 mid-drain)', () => {
+    // The disc-edge lake drained through its hole at the cap 16, so every step spills over; saved at ticks 100 … 104
+    // (each phase of the grid, a step open at the save closed first as the flush does), reloaded into a fresh engine
+    // whose simTick 0 stands for the save's last grid tick (100): after its replay it equals the uninterrupted run, which
+    // saved at the same tick, through tick 140.
+    const make = (): SimWorld => {
+      const w = createSimWorld({ x0: 0, y0: 0, z0: -16, w: 48, h: 16, d: 48 }, () => STONE);
+      for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.setBlock(x, y, z, AIR);
+      for (let x = 34; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 1; y <= 8; y++) w.setBlock(x, y, z, AIR);
+      for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.write(x, y, z, (AIR << 8) | (WATER_SOURCE | FLUID_FINITE));
+      return w;
+    };
+    const values = (w: SimWorld): number[] => {
+      const out: number[] = [];
+      for (let y = 0; y < 16; y++) for (let z = -16; z < 32; z++) for (let x = 0; x < 48; x++) out.push(w.value(x, y, z));
+      return out;
+    };
+    const ticksOfAll = (sim: FluidSim): Array<[number, ReturnType<FluidSim['ticksOf']>]> =>
+      Array.from(sim.columnsWithTicks(), (key) => [key, sim.ticksOf(colKeyCx(key), colKeyCz(key))]);
+    let openAtSave = 0;
+    for (let save = 100; save < 105; save++) {
+      const a = make();
+      const simA = simOf(a, { maxUpdates: 16 });
+      edit(a, simA, 40, 9, 4, AIR << 8);
+      while (simA.simTick < save) simA.tick();
+      simA.closeStep();
+      while (simA.simTick < 140) simA.tick();
+      const b = make();
+      const simB = simOf(b, { maxUpdates: 16 });
+      edit(b, simB, 40, 9, 4, AIR << 8);
+      while (simB.simTick < save) simB.tick();
+      if (simB.stepOpen) openAtSave++;
+      simB.closeStep();
+      const saved = ticksOfAll(simB);
+      const reloaded = simOf(b, { maxUpdates: 16 });
+      for (const [key, ticks] of saved) reloaded.loadTicks(colKeyCx(key), colKeyCz(key), ticks);
+      // The replay of the save's phase: nothing is due before it ends.
+      for (let t = 0; t < save % 5; t++) expect(reloaded.tick().updates, `save ${save}: replay`).toBe(0);
+      while (100 + reloaded.simTick < 140) reloaded.tick();
+      expect(simA.pendingCount(), `save ${save}: still draining`).toBeGreaterThan(0);
+      expect(ticksOfAll(reloaded), `save ${save}`).toEqual(ticksOfAll(simA));
+      expect(values(b), `save ${save}`).toEqual(values(a));
+    }
+    expect(openAtSave, 'saves that met an open step').toBeGreaterThan(0);
   });
 });
 
@@ -1574,7 +1673,8 @@ describe('the held tick: a resumable search counted per tick (SP7c §2.3, Task 4
     b.w.classOf = (x, y, z) => p2.classOf(x, y, z);
     const reloaded = engineOf({ w: b.w, p: p2 }, 1000);
     for (const [key, ticks] of saved) reloaded.loadTicks(colKeyCx(key), colKeyCz(key), ticks);
-    const held = runTo(reloaded, 160 - stop);
+    // R-b: the reloaded engine's simTick 0 stands for the save's last grid tick (0), so it runs to 160 as A did.
+    const held = runTo(reloaded, 160 - (stop - (stop % 5)));
     expect(held.length, 'the restarted search holds again').toBeGreaterThan(10);
     expect(worldHash(b.w)).toBe(worldHash(a.w));
     expect(reloaded.pendingCount()).toBe(simA.pendingCount());
@@ -1602,6 +1702,177 @@ describe('the held tick: a resumable search counted per tick (SP7c §2.3, Task 4
     expect(r.held + r.ran, 'one tick per 50 ms, held or not').toBe(40);
     expect(r.tps).toBe(r.ran / 2);
     expect(r.tps).toBeLessThan(20);
+  });
+});
+
+describe('the 5-tick grid and the step-staged commit (SP7c §3.4 step 5, §4.2, §4.3; rulings R55, R56, R59: the user\'s O2)', () => {
+  /**
+   * The disc-edge case's lake (1,408 finite eighths in rock over a dry cavern, 2 layers of x 2 … 45, z 4 … 5) joined to
+   * the cavern by a hole broken at (40, 9, 4) at tick 0: its drain is a few hundred updates per step.
+   */
+  const lakeHole = (): SimWorld => {
+    const w = createSimWorld({ x0: 0, y0: 0, z0: -16, w: 48, h: 16, d: 48 }, () => STONE);
+    for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.setBlock(x, y, z, AIR);
+    for (let x = 34; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 1; y <= 8; y++) w.setBlock(x, y, z, AIR);
+    for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.write(x, y, z, (AIR << 8) | (WATER_SOURCE | FLUID_FINITE));
+    return w;
+  };
+  /** FNV-1a over `w`'s committed values (the store's, as the page sees them: a staged world writes `w` at its commits). */
+  const hashOf = (w: SimWorld): number => {
+    let h = 0x811c9dc5;
+    for (let y = 0; y < 16; y++) for (let z = -16; z < 32; z++) for (let x = 0; x < 48; x++) h = Math.imul(h ^ (w.value(x, y, z) & 0xFFFF), 0x01000193) >>> 0;
+    return h;
+  };
+  const calls = (): { start: number; generated: number; proto: number } => ({ start: 0, generated: 0, proto: 0 });
+
+  test('waterStepDelay: the next tick on the 5-tick grid; an edit\'s first evaluation and every evaluation\'s next, the spillover\'s included, land on it', () => {
+    expect([0, 1, 2, 3, 4, 5, 9, 10, 11].map(waterStepDelay)).toEqual([5, 4, 3, 2, 1, 5, 1, 5, 4]);
+    // An edit at tick 7 (between ticks) schedules its voxel and neighbours at the grid tick 10; the cap 4 spills the
+    // step over ticks 10 … 11, and every write's next evaluation lands at 15 whichever tick ran it.
+    const w = lakeHole();
+    const log: Logged[] = [];
+    const sim = simOf(w, { maxUpdates: 4, log });
+    for (let t = 0; t < 7; t++) sim.tick();
+    edit(w, sim, 40, 9, 4, AIR << 8);
+    expect(sim.nextDue()).toBe(10);
+    const ran: number[] = [];
+    while (sim.simTick < 14) {
+      const r = sim.tick();
+      if (r.updates > 0) ran.push(sim.simTick);
+    }
+    expect(ran[0], 'the edit\'s first evaluation at the grid tick').toBe(10);
+    expect(ran.at(-1), 'spilled over the cap').toBeGreaterThan(10);
+    expect(sim.nextDue(), 'every next evaluation on the grid').toBe(15);
+    expect(log.length).toBeGreaterThan(0);
+  });
+
+  test('capped ≡ uncapped, step for step, while every step fits in its ticks: the committed world changes only at a step\'s commit, once per step, and equals the uncapped run\'s at every step\'s end', () => {
+    const run = (cap: number): { ends: number[]; perStep: number[]; commits: number[]; changes: number[]; spilled: number } => {
+      const w = lakeHole();
+      const sim = simOf(w, { maxUpdates: cap, world: stagedWorld(w, calls()) });
+      edit(w, sim, 40, 9, 4, AIR << 8);
+      const ends: number[] = [];
+      const perStep: number[] = [];
+      const commits: number[] = [];
+      const changes: number[] = [];
+      let spilled = 0;
+      let prev = hashOf(w);
+      for (let t = 1; t <= 300; t++) {
+        const r = sim.tick();
+        if (t % 5 === 0) perStep.push(0);
+        perStep[perStep.length - 1]! += r.updates;
+        if (r.deferred > 0) spilled++;
+        if (r.changed > 0) commits.push(t);
+        const h = hashOf(w);
+        if (h !== prev) changes.push(t);
+        prev = h;
+        if (t % 5 === 4) ends.push(h);
+      }
+      return { ends, perStep, commits, changes, spilled };
+    };
+    const free = run(1_000_000);
+    const most = Math.max(...free.perStep);
+    expect(most, 'a step of the uncapped run').toBeGreaterThan(8);
+    expect(free.spilled).toBe(0);
+    // The cap at which the busiest step takes 4 of its 5 ticks: every step fits, and the busy ones spill over.
+    const cap = Math.ceil(most / 4);
+    const capped = run(cap);
+    expect(capped.spilled, 'steps spilled over').toBeGreaterThan(0);
+    expect(capped.ends).toEqual(free.ends);
+    // The page's view: the store changes only at a commit tick (`changed` > 0), and at most once per step.
+    expect(capped.changes.every((t) => capped.commits.includes(t))).toBe(true);
+    const steps = capped.commits.map((t) => Math.floor(t / 5));
+    expect(new Set(steps).size, 'one commit per step').toBe(steps.length);
+    expect(capped.commits.some((t) => t % 5 !== 0), 'a commit at a spillover tick').toBe(true);
+  });
+
+  test('an over-full step commits at its last tick and its rest joins the next step: the committed volume (with `absorbed`) is conserved at every tick', () => {
+    const w = lakeHole();
+    const volume = w.finiteEighths();
+    const sim = simOf(w, { maxUpdates: 8, world: stagedWorld(w, calls()) });
+    edit(w, sim, 40, 9, 4, AIR << 8);
+    let fallbacks = 0;
+    for (let t = 0; t < 400; t++) {
+      const r = sim.tick();
+      // A commit at a step's last tick with entries still deferred: the step held more than its 5 ticks could take.
+      if (r.changed > 0 && sim.simTick % 5 === 4 && r.deferred > 0) fallbacks++;
+      expect(w.finiteEighths() + sim.absorbed, `tick ${sim.simTick}`).toBe(volume);
+    }
+    expect(fallbacks, 'over-full steps').toBeGreaterThan(0);
+    expect(sim.pendingCount(), 'still draining').toBeGreaterThan(0);
+  });
+
+  test('(d) a refused commit re-schedules every voxel the whole step wrote, over its ticks, and its 6 neighbours; nothing of the step is written', () => {
+    const w = lakeHole();
+    const volume = w.finiteEighths();
+    let refuseNext = false;
+    let refused = 0;
+    const log: Logged[] = [];
+    const sim = simOf(w, { maxUpdates: 16, log, world: stagedWorld(w, calls(), { refuse: () => { if (!refuseNext) return false; refuseNext = false; refused++; return true; } }) });
+    edit(w, sim, 40, 9, 4, AIR << 8);
+    // To a step that spills over: refuse its commit.
+    let r: TickReport = sim.tick();
+    while (!(r.deferred > 0 && r.updates > 0 && sim.stepOpen)) r = sim.tick();
+    const opened = sim.simTick;
+    const before = hashOf(w);
+    refuseNext = true;
+    while (refused === 0) r = sim.tick();
+    expect(sim.simTick, 'the step spanned ticks').toBeGreaterThan(opened);
+    // Every voxel the step wrote (from the tick it opened at to its commit) and its 6 neighbours inside the height.
+    const around = (from: number): Set<string> => {
+      const keys = new Set<string>();
+      for (const e of log) {
+        if (e.tick < from || e.tick > sim.simTick) continue;
+        for (const [dx, dy, dz] of [[0, 0, 0], [-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]] as const) keys.add(`${e.x + dx},${e.y + dy},${e.z + dz}`);
+      }
+      return keys;
+    };
+    expect(r.storeFullDefers).toBe(around(opened).size);
+    expect(around(opened).size, 'more than the commit tick\'s own writes and neighbours').toBeGreaterThan(around(sim.simTick).size);
+    expect([r.changed, r.staged, sim.stepOpen]).toEqual([0, 0, false]);
+    expect(hashOf(w), 'nothing of the step written').toBe(before);
+    // Retried, the drain runs on to rest with its volume.
+    let n = 0;
+    while ((sim.pendingCount() > 0 || sim.stepOpen) && n++ < 20_000) sim.tick();
+    expect(sim.pendingCount()).toBe(0);
+    expect(w.finiteEighths() + sim.absorbed).toBe(volume);
+  });
+
+  test('(c) setDisc and (e) dropAllTicks close an open step first: its writes reach the world before the disc moves or the ticks go', () => {
+    for (const close of ['setDisc', 'dropAllTicks'] as const) {
+      const w = lakeHole();
+      const sw = stagedWorld(w, calls());
+      const sim = simOf(w, { maxUpdates: 16, world: sw });
+      edit(w, sim, 40, 9, 4, AIR << 8);
+      let r: TickReport = sim.tick();
+      while (!(r.staged > 0 && sim.stepOpen)) r = sim.tick();
+      // The staged values differ from the world's (the page's view) until the commit.
+      const differ = (): number => {
+        let n = 0;
+        for (let y = 0; y < 16; y++) for (let z = 0; z < 8; z++) for (let x = 0; x < 48; x++) if (sw.value(x, y, z) !== w.value(x, y, z)) n++;
+        return n;
+      };
+      expect(differ(), close).toBeGreaterThan(0);
+      if (close === 'setDisc') sim.setDisc(40, 0, 2);
+      else sim.dropAllTicks();
+      expect([differ(), sim.stepOpen], close).toEqual([0, false]);
+    }
+  });
+
+  test('(e) closeStep commits an open step at once and ends it: the next tick opens a new step at its own start', () => {
+    const w = lakeHole();
+    const log: Logged[] = [];
+    const sim = simOf(w, { maxUpdates: 16, log, world: stagedWorld(w, calls()) });
+    edit(w, sim, 40, 9, 4, AIR << 8);
+    expect(sim.closeStep(), 'no step open').toBe(0);
+    let r: TickReport = sim.tick();
+    while (!(r.staged > 0 && sim.stepOpen)) r = sim.tick();
+    expect(sim.closeStep()).toBe(r.staged);
+    expect(sim.stepOpen).toBe(false);
+    // The rest of its due entries run at the next tick, a step of their own, which commits when they are done.
+    const next = sim.tick();
+    expect(next.updates).toBeGreaterThan(0);
+    expect(next.changed + next.staged).toBeGreaterThan(0);
   });
 });
 

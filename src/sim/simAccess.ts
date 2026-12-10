@@ -7,15 +7,16 @@
  *   column freed meanwhile reads −1 from the block read last); `protoFluid` the retained proto's fluid byte
  *   (`store.proto`, −1 without); `generated` the generated value (`generatedAt` over `store.generated`, −1 without);
  *   `entry` the DiffStore's. `value` and `generated` read inside the evaluation's read section, entered at the tick's
- *   first such read and left by the commit or the next tick's start (`beginTick`). A protoFluid read outside an
+ *   first such read and left by the commit, the end of a tick that leaves its step open or the next tick's start
+ *   (`beginTick`). A protoFluid read outside an
  *   evaluation (the engine's parking check before a tick's first step, or a store-full tick, which evaluates nothing
  *   and is never committed) takes a read section of its own, so no section stays open past a tick. Outside y −64 … 319
  *   `value`, `protoFluid` and `generated` read −1 and `entry` `NO_ENTRY` (no voxel lies there; the stepper's fall reads
  *   y − 1 and y − 2 without a band check, rulings R16).
  * - **Layer reads** (rulings R35): `startLayer`, `generatedLayer` and `protoFluidLayer` read a column's 256 voxels at a
  *   layer at once, through the same held sections (`protoFluidLayer` outside an evaluation as `protoFluid`); `startLayer`
- *   reads the final sets without the staged writes, which no other reader writes in a tick, so it answers the tick's
- *   start (§4.3). `hasProto` finds the proto as `protoFluid` does (`protoFluid(16cx, −64, 16cz) ≥ 0`).
+ *   reads the final sets without the staged writes, which no other reader writes in a step (an edit batch closes an
+ *   open step first, rulings R59), so it answers the step's start (§4.3). `hasProto` finds the proto as `protoFluid` does (`protoFluid(16cx, −64, 16cz) ≥ 0`).
  * - **Held sections** (SP7c §4.3; rulings R26, the held section views of R15): inside the evaluation's read section a
  *   column's final view (once `publishedAt` holds), proto view and generated view (once `hasProto` holds) are taken at
  *   its first such read, and each of their sections at its first read (`sectionBlocks`/`sectionFluid`: the slot or the
@@ -26,7 +27,9 @@
  *   again at its next read.
  * - **`write`** stages the value (rulings R35) in its (column, section)'s array of the section's voxels (−1 none), which
  *   `value` reads through the held column, and its key `colKey · 98,304 + index` (the engine's dedup key, §4.1) at its
- *   first write: the store is not written before the commit, which sorts the keys and empties the arrays for reuse.
+ *   first write: the store is not written before the commit, which sorts the keys and empties the arrays for reuse. The
+ *   staging spans a step's ticks (§4.2; rulings R59: the engine commits once per step), so between two ticks of an open
+ *   step the store and the DiffStore hold the step's start and `value` the staged writes.
  * - **`reserve`** (§4.2 "Store limits"): both pools' headroom (`headroom`) reaches `applyEdits`' batch headroom,
  *   `HEADROOM_BLOCK_SLOTS` and `HEADROOM_BYTE_SLOTS`; the loop calls it before each tick (`tick(reserve())`).
  * - **`commit`** (§4.2 step 4, §5.6, D22): the evaluation's read section left, so the writer runs at read depth 0, as
@@ -45,7 +48,10 @@
  *   sim's failure, §4.5).
  * - **`endTick`** (the engine's commit hook): `commit`, its report folded into an accumulator; false on a `StoreFull`,
  *   whose rolled-back columns still join the folded dirty set (a MESH that read the replaced slots is dropped by the
- *   bumped versions and must run again, as `applyEdits`' `'full'` result reports them). `takeCommitted` hands over the
+ *   bumped versions and must run again, as `applyEdits`' `'full'` result reports them). False too, writing nothing and
+ *   clearing the staging, when a column holding a staged write is no longer Published (rulings R59 (c): a step's writes
+ *   wait for its commit, and the page's holds keep its columns, §5.2, so this is a guard, not a path): the engine then
+ *   re-schedules the step's writes, which park while their column may not tick. `takeCommitted` hands over the
  *   reports folded since its last call, then clears them: dirty, entryAdded and entryRemoved as sorted unions (a column
  *   in both entry sets, which gained and lost its entries between two takes, is kept only in the one `diffs.has` now
  *   matches), relightMs and groups summed.
@@ -101,7 +107,10 @@ export interface StoreSimAccess extends StepWorld {
   reserve(): boolean;
   /** Writes the staged values (the module comment); a `StoreFull` rolls it back whole and is rethrown. */
   commit(): CommitReport;
-  /** `commit`, folded into an accumulator; false on a `StoreFull` (the commit rolled back, the staging cleared). */
+  /**
+   * `commit`, folded into an accumulator; false on a `StoreFull` (the commit rolled back, the staging cleared), or when a
+   * column holding a staged write is no longer Published (nothing written, the staging cleared).
+   */
   endTick(): boolean;
   /** The reports folded since the last call (sorted unions, the times and groups summed), then cleared. */
   takeCommitted(): CommitReport;
@@ -466,6 +475,22 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
       };
     },
     endTick() {
+      // A staged write's column no longer Published: nothing written, the staging dropped (the engine retries).
+      for (const key of stagedSecs.keys()) {
+        const col = Math.floor(key / SECTIONS);
+        if (store.publishedAt(colKeyCx(col) << 4, colKeyCz(col) << 4)) continue;
+        leave();
+        for (let i = 0; i < stagedN; i++) {
+          const k = stagedKeys[i]!;
+          const c = Math.floor(k / INDEX_SPAN);
+          const index = k - c * INDEX_SPAN;
+          stagedSecs.get(c * SECTIONS + (index >> 12))![index & 4095] = -1;
+        }
+        for (const a of stagedSecs.values()) secPool.push(a);
+        stagedSecs.clear();
+        stagedN = 0;
+        return false;
+      }
       let r: CommitReport;
       try {
         r = access.commit();

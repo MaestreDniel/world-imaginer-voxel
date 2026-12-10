@@ -288,6 +288,36 @@ describe('the tick commit (SP7c §2.2, §4.2, §5.6; D16, D22)', () => {
     expect(diffs.size).toBe(0);
   });
 
+  test('a staged write whose column is no longer Published: endTick refuses, writes nothing and drops the staging (rulings R59 (c))', () => {
+    // A step's writes wait for its commit across ticks; the page's holds keep their columns Published (§5.2), so this
+    // is a guard: a commit into a column freed meanwhile would throw. Two sky voxels of two columns, the second freed.
+    const { cx, cz } = WATER_REGION;
+    const P: [number, number, number] = [16 * cx + 3, 200, 16 * cz + 3];
+    const Q: [number, number, number] = [16 * (cx + 1) + 5, 200, 16 * cz + 5];
+    expect([valueAt(store, ...P), valueAt(store, ...Q)]).toEqual([val(AIR), val(AIR)]);
+    let freed = true;
+    const gone: VoxelStore = { ...store, publishedAt: (x, z) => (freed && x >> 4 === cx + 1 && z >> 4 === cz ? false : store.publishedAt(x, z)) };
+    const a = createStoreSimAccess(gone, diffs, scratch, always(CLASS_PERMANENT), now);
+    a.write(...P, val(STONE));
+    a.write(...Q, val(STONE));
+    expect(a.endTick()).toBe(false);
+    expect([valueAt(store, ...P), valueAt(store, ...Q), diffs.size]).toEqual([val(AIR), val(AIR), 0]);
+    const folded = a.takeCommitted();
+    expect([folded.dirty.length, folded.groups]).toEqual([0, 0]);
+    // The staging dropped: reads answer the store again, and a later commit writes only its own.
+    expect(a.value(...P)).toBe(val(AIR));
+    freed = false;
+    a.beginTick!();
+    expect(a.endTick()).toBe(true);
+    expect([valueAt(store, ...P), diffs.size]).toEqual([val(AIR), 0]);
+    a.write(...P, val(STONE));
+    expect(a.endTick()).toBe(true);
+    expect(valueAt(store, ...P)).toBe(val(STONE));
+    a.write(...P, val(AIR));
+    expect(a.endTick()).toBe(true);
+    expect([valueAt(store, ...P), diffs.size]).toEqual([val(AIR), 0]);
+  });
+
   test('entryAdded/entryRemoved as applyEdits reports them', () => {
     // Two columns without entries and a third already holding one (so its `has` never flips).
     const P: [number, number, number] = [16 * WATER_REGION.cx + 2, 190, 16 * WATER_REGION.cz + 2];

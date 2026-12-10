@@ -1078,10 +1078,10 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
   const set = (x: number, y: number, z: number, value: number, expectV: number) => ({ x, y, z, op: 'set', value, expect: expectV });
   const edits = (...es: unknown[]) => ({ type: 'edits', id: ++id, edits: es });
   /** A handler on a fake clock over `kv`, attached as thread 15; what it posted, in order, with the clock's time of each post. */
-  const fresh = (kv: MemoryKV = createMemoryKV(), searchBudget = Infinity) => {
+  const fresh = (kv: MemoryKV = createMemoryKV(), searchBudget = Infinity, maxUpdates?: number) => {
     const clock = createFakeClock();
     // The tick counts below assume classes ready at a first touch: no held tick (Task 40a) unless a case asks for one.
-    const handler = createSimHandler({ openKV: async () => kv, clock, searchBudget });
+    const handler = createSimHandler({ openKV: async () => kv, clock, searchBudget, ...(maxUpdates === undefined ? {} : { maxUpdates }) });
     const got: FromSim[] = [];
     const at: number[] = [];
     const send = (m: unknown): void => handler.handle(m, (r) => {
@@ -1114,6 +1114,15 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect((t.got[n] as EditedMsg).refused, JSON.stringify(t.got[n])).toBeNull();
     expect(valueAt(store, ...p)).toBe(SOURCE);
   };
+  /**
+   * Re-schedules p one tick on in `t`'s engine (an explicit delay, `FluidSim.schedule`; a pending voxel keeps the earlier
+   * dueTick). Rulings R59: an edit's first evaluation waits for the next grid tick, so two edits a tick apart act on the
+   * same tick; the cases that need two recedes on consecutive ticks (two commits closer than `SIM_POST_MS`) place the
+   * second one after the first's grid tick and bring it to the next tick this way.
+   */
+  const soon = (t: ReturnType<typeof fresh>, p: [number, number, number]): void => {
+    t.sim.schedule(...p, 1);
+  };
   /** Puts p back to dry air through a handler that never resumes (no tick), so each case leaves the store as it found it. */
   const restore = (...ps: Array<[number, number, number]>): void => {
     const h = createMemorySimHandler();
@@ -1131,7 +1140,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(store.shared).toBe(true);
   }, 180_000);
 
-  test('the flush writes the engine\'s ticks: a flush before the tick lands encodes C\'s 7 ticks at dueOffset 5 − ticks run (SP7c §5.5, §8.1)', async () => {
+  test('the flush writes the engine\'s ticks: a flush before the tick lands encodes C\'s 7 ticks at dueOffset 5, from the last grid tick (SP7c §5.5, §8.1; R-b)', async () => {
     const kv = createMemoryKV();
     const t = fresh(kv);
     t.send(loadMsg(1, 'wt1', { flushSeq: 0 }));
@@ -1153,7 +1162,8 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     const [x, y, z] = p;
     const packed = (px: number, py: number, pz: number): number => ((py + 64) << 8) | ((pz & 15) << 4) | (px & 15);
     const want = [[x, y, z], [x - 1, y, z], [x + 1, y, z], [x, y - 1, z], [x, y + 1, z], [x, y, z - 1], [x, y, z + 1]].map(([a, b, c]) => packed(a!, b!, c!)).sort((u, v) => u - v);
-    expect(d.ticks).toEqual(want.map((packedPos) => ({ packedPos, dueOffset: 5 - 2 })));
+    // Due at the grid tick 5, saved at simTick 2: R-b counts the offset from the last grid tick, 0 (rulings R56).
+    expect(d.ticks).toEqual(want.map((packedPos) => ({ packedPos, dueOffset: 5 })));
     // The tick lands: the source recedes, leaving the store as it found it.
     t.clock.advance(1000);
     expect(valueAt(store, ...p)).toBe(val(AIR));
@@ -1224,31 +1234,36 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     t.handler.stop();
   });
 
-  test('a held tick keeps the last deferral in ticked\'s "+n deferred" (SP7c §12.4; Task 42\'s review m1, rulings R41)', () => {
-    const t = fresh();
-    const p = spot(8, 8);
-    const q = spot(4, 12);
-    const tick = t.sim.tick.bind(t.sim);
-    // p's recede (simTick 5) stalls 60 ms, so its post lands between two ticks and q's recede (6) arms the post's timer
-    // for 100 ms on; q's tick reports 9 deferred, and the ticks after it report held (nothing is due until simTick 10).
-    vi.spyOn(t.sim, 'tick').mockImplementation((ok) => {
+  test('a post shows its step\'s peak "+n deferred" and updates, not the commit tick\'s 0, and a held tick lowers neither (SP7c §12.4; rulings R41, R59 (f)); the store changes only at the step\'s commit', () => {
+    // The cap 2: the source and its 6 neighbours, due at the grid tick 5, take ticks 5 … 8 (2, 2, 2, 1 updates; 5, 3,
+    // 1, 0 deferred), one step committed at 8. Tick 7 reports held (the mock), as a held tick does: no updates, nothing
+    // deferred.
+    const clock = createFakeClock();
+    const handler = createSimHandler({ openKV: async () => createMemoryKV(), clock, searchBudget: Infinity, maxUpdates: 2 });
+    const got: FromSim[] = [];
+    handler.handle({ type: 'attach', handles: store.handles(), thread: 15 }, (r) => got.push(r.msg));
+    const sim = vi.mocked(createFluidSim).mock.results.at(-1)!.value as FluidSim;
+    const tick = sim.tick.bind(sim);
+    vi.spyOn(sim, 'tick').mockImplementation((ok) => {
       const r = tick(ok);
-      const n = t.sim.simTick;
-      if (n === 5) t.clock.advance(60);
-      if (n === 6) return { ...r, deferred: 9 };
-      if (n > 6) return { ...r, held: true, updates: 0, deferred: 0 };
-      return r;
+      return sim.simTick === 7 ? { ...r, held: true, updates: 0, deferred: 0 } : r;
     });
-    t.send(resume);
-    place(t, p);
-    t.clock.advance(50);
-    place(t, q);
-    t.got.length = 0;
-    t.clock.advance(400);
-    expect([valueAt(store, ...p), valueAt(store, ...q)], 'both receded').toEqual([val(AIR), val(AIR)]);
-    // The second post fires after two held ticks: it still shows q's tick's 9.
-    expect(t.ticked().map((m) => m.deferred)).toEqual([0, 9]);
-    t.handler.stop();
+    const p = spot(8, 8);
+    handler.handle(resume, (r) => got.push(r.msg));
+    handler.handle(edits(set(...p, SOURCE, val(AIR))), (r) => got.push(r.msg));
+    got.length = 0;
+    // Ticks 5 … 7 evaluate the source (it recedes) and stage its write: the store still holds it, and nothing is posted.
+    clock.advance(350);
+    expect(sim.simTick).toBe(7);
+    expect(sim.stepOpen).toBe(true);
+    expect(valueAt(store, ...p), 'staged, not committed').toBe(SOURCE);
+    expect(got).toEqual([]);
+    clock.advance(50);
+    expect(valueAt(store, ...p), 'committed at tick 8').toBe(val(AIR));
+    const posts = got.filter((m): m is TickedMsg => m.type === 'ticked');
+    expect(posts.map((m) => [m.updates, m.deferred])).toEqual([[2, 5]]);
+    clock.advance(1000);
+    handler.stop();
   });
 
   test('after simResume, a placed water source recedes at its tick and ticked carries it', () => {
@@ -1282,14 +1297,15 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
 
   test('ticked is posted at most every SIM_POST_MS', () => {
     const t = fresh();
-    // Four sources at C's mid-edges, placed 50 ms apart, each dirtying C and the column beside its edge: they recede
-    // at ticks 5 … 8, 250 … 400 ms.
+    // Four sources at C's mid-edges, each dirtying C and the column beside its edge, placed before any tick and brought
+    // from their grid tick 5 to ticks 1 … 4 (explicit delays; rulings R59 puts an edit's first evaluation on the grid):
+    // they recede at 50 … 200 ms, one commit a tick.
     const sides: Array<[lx: number, lz: number, dcx: number, dcz: number]> = [[0, 8, -1, 0], [8, 0, 0, -1], [15, 8, 1, 0], [8, 15, 0, 1]];
     const ps = sides.map(([lx, lz]) => spot(lx, lz));
     t.send(resume);
     for (let i = 0; i < 4; i++) {
-      if (i > 0) t.clock.advance(50);
       place(t, ps[i]!);
+      t.sim.schedule(...ps[i]!, 1 + i);
     }
     t.got.length = 0;
     t.at.length = 0;
@@ -1304,7 +1320,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect(t.ticked().filter((m) => m.dirty.includes(key)), `column (${dcx}, ${dcz})`).toHaveLength(1);
     }
     expect(t.ticked().filter((m) => m.entryRemoved.includes(colKey(...C)))).toHaveLength(1);
-    expect(t.ticked().reduce((n, m) => n + m.ticks, 0), 'every tick counted once').toBeGreaterThanOrEqual(8);
+    expect(t.ticked().reduce((n, m) => n + m.ticks, 0), 'every tick counted once').toBeGreaterThanOrEqual(4);
   });
 
   test('a pending ticked is posted before the reply to the next message', () => {
@@ -1314,20 +1330,24 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     const stone = spot(8, 8);
     t.send(resume);
     place(t, a);
-    t.clock.advance(50);
-    place(t, b);
     t.got.length = 0;
-    // a recedes at 250 ms and is posted at once; b recedes at 300 ms, within SIM_POST_MS of that post, so it waits.
+    // a recedes at 250 ms (its grid tick 5) and is posted at once; b, placed then and brought to tick 6 (`soon`),
+    // recedes at 300 ms, within SIM_POST_MS of that post, so it waits.
     t.clock.advance(250);
     expect(t.ticked()).toHaveLength(1);
+    place(t, b);
+    soon(t, b);
+    t.got.length = 0;
+    t.clock.advance(50);
+    expect(t.ticked()).toHaveLength(0);
     expect(valueAt(store, ...b)).toBe(val(AIR));
     t.clock.advance(10);
     t.send(edits(set(...stone, val(STONE), val(AIR))));
-    expect(t.got.map((m) => m.type)).toEqual(['ticked', 'ticked', 'edited']);
-    expect([...t.ticked()[1]!.dirty]).toContain(colKey(C[0] + 1, C[1]));
+    expect(t.got.map((m) => m.type)).toEqual(['ticked', 'edited']);
+    expect([...t.ticked()[0]!.dirty]).toContain(colKey(C[0] + 1, C[1]));
     // The post went out with the reply: its timer is gone, and nothing more changes.
     t.clock.advance(1000);
-    expect(t.got).toHaveLength(3);
+    expect(t.got).toHaveLength(2);
     t.handler.stop();
     restore(stone);
   });
@@ -1423,17 +1443,20 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     const b = spot(15, 8);
     t.send(resume);
     place(t, a);
-    t.clock.advance(50);
-    place(t, b);
     t.got.length = 0;
-    // At 300 ms b's recede waits for its post (a's went at 250): the loop's timer and the post's are armed.
+    // At 300 ms b's recede (placed after a's at 250, brought to tick 6 by `soon`) waits for its post: the loop's timer
+    // and the post's are armed.
     t.clock.advance(250);
-    expect(t.ticked()).toHaveLength(1);
+    place(t, b);
+    soon(t, b);
+    t.got.length = 0;
+    t.clock.advance(50);
+    expect(t.ticked()).toHaveLength(0);
     expect(t.clock.pending).toBe(2);
     t.handler.stop();
     expect(t.clock.pending).toBe(0);
     t.clock.advance(1000);
-    expect(t.got).toHaveLength(1);
+    expect(t.got).toHaveLength(0);
   });
 
   test('an accepted batch invalidates the derivations it reaches: a pasted block next to a kept derivation re-derives on the next tick (rulings R16)', () => {
@@ -1556,14 +1579,17 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect(r.refused).toBeNull();
       order.push(`edited +[${keys(r.entryAdded)}] -[${keys(r.entryRemoved)}]`);
     };
+    const sim = vi.mocked(createFluidSim).mock.results.at(-1)!.value as FluidSim;
     await placed(w1);
-    clock.advance(50);
-    await placed(w2);
-    // w1 recedes at 250 ms and its ticked is posted at once; w2's recede (300 ms) lands within SIM_POST_MS of that
-    // post, so its ticked waits: the client still holds C.
-    clock.advance(200);
+    // w1 recedes at 250 ms (its grid tick 5) and its ticked is posted at once; w2, placed then and brought to tick 6
+    // (an explicit delay: rulings R59 puts an edit's first evaluation on the next grid tick), recedes at 300 ms, within
+    // SIM_POST_MS of that post, so its ticked waits: the client still holds C.
+    clock.advance(250);
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(valueAt(store, ...w1)).toBe(val(AIR));
     expect(order.at(-1)).toBe('ticked +[] -[D]');
+    await placed(w2);
+    sim.schedule(...w2, 1);
     clock.advance(60);
     expect(valueAt(store, ...w2)).toBe(val(AIR));
     expect(order).toHaveLength(3);
@@ -1571,7 +1597,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     // A stone edit in C arrives before the window ends: the sim posts the pending ticked first, then the reply.
     const r = await client.edits([set(...stone, val(STONE), val(AIR)) as Edit]);
     order.push(`edited +[${keys(r.entryAdded)}] -[${keys(r.entryRemoved)}]`);
-    expect(order).toEqual(['edited +[D] -[]', 'edited +[C] -[]', 'ticked +[] -[D]', 'ticked +[] -[C]', 'edited +[C] -[]']);
+    expect(order).toEqual(['edited +[D] -[]', 'ticked +[] -[D]', 'edited +[C] -[]', 'ticked +[] -[C]', 'edited +[C] -[]']);
     expect(client.hasEntries(...C)).toBe(true);
     expect(client.hasEntries(...D)).toBe(false);
     // And it stays so once everything queued has run and the stone's own ticks are done (nothing removes C later).
@@ -1583,6 +1609,144 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     client.dispose();
     expect(clock.pending, 'the handler stopped with the client').toBe(0);
     restore(stone);
+  });
+
+  describe('the step-staged commit at the handler (SP7c §4.2, §5.5; rulings R59, the cases of task 45h)', () => {
+    /**
+     * An 8/8 finite voxel placed at p on C's floor (spot (8, 8)), under the cap 2: it and its 6 neighbours are due at the
+     * grid tick 5 and pop in key order (below, −z, −x, p, +x, +z, above) over ticks 5 … 8, one step; p's own pop (tick 6)
+     * shares eighths to its sides (toward the nearest room below, `nearestRoomDirs`), staged until the step's commit at
+     * tick 8. Each case stops at 300 ms, after tick 6, the step open.
+     */
+    const FULL = val(AIR, WATER_SOURCE | FLUID_FINITE);
+    /** The values of the 9 × 9 × 9 box around p, and their return through a handler that never resumes (differing ones). */
+    const boxAround = (p: readonly [number, number, number]): Array<readonly [number, number, number, number]> => {
+      const out: Array<readonly [number, number, number, number]> = [];
+      for (let y = p[1] - 4; y <= p[1] + 4; y++) for (let z = p[2] - 4; z <= p[2] + 4; z++) for (let x = p[0] - 4; x <= p[0] + 4; x++) out.push([x, y, z, valueAt(store, x, y, z)]);
+      return out;
+    };
+    const putBack = (box: ReadonlyArray<readonly [number, number, number, number]>): void => {
+      const changed = box.filter(([x, y, z, v]) => valueAt(store, x, y, z) !== v);
+      if (changed.length === 0) return;
+      const h = createMemorySimHandler();
+      expect(call(h, { type: 'attach', handles: store.handles(), thread: 15 }).msg).toEqual({ type: 'attached' });
+      expect((call(h, edits(...changed.map(([x, y, z, v]) => set(x, y, z, v, valueAt(store, x, y, z))))).msg as EditedMsg).refused).toBeNull();
+      for (const [x, y, z, v] of box) expect(valueAt(store, x, y, z)).toBe(v);
+      h.drain();
+    };
+    /** p and its 4 sides on C's floor (spot (8, 8)), each side dry. */
+    const cellsAt = (): Array<[number, number, number]> => {
+      const p = spot(8, 8);
+      const cells: Array<[number, number, number]> = [p, [p[0] - 1, p[1], p[2]], [p[0] + 1, p[1], p[2]], [p[0], p[1], p[2] - 1], [p[0], p[1], p[2] + 1]];
+      for (const c of cells.slice(1)) expect(valueAt(store, ...c), 'a dry side').toBe(val(AIR));
+      return cells;
+    };
+    const opened = () => {
+      const t = fresh(createMemoryKV(), Infinity, 2);
+      const cells = cellsAt();
+      const p = cells[0]!;
+      const box = boxAround(p);
+      t.send(resume);
+      t.send(edits(set(...p, FULL, val(AIR))));
+      expect((t.got[0] as EditedMsg).refused).toBeNull();
+      t.got.length = 0;
+      t.clock.advance(300);
+      expect([t.sim.simTick, t.sim.stepOpen], 'the step open after tick 6').toEqual([6, true]);
+      expect(cells.map((c) => valueAt(store, ...c)), 'staged: the store holds the step\'s start').toEqual([FULL, val(AIR), val(AIR), val(AIR), val(AIR)]);
+      expect(t.got, 'nothing posted while the step is open').toEqual([]);
+      return { t, p, cells, box };
+    };
+    /** The finite eighths the store holds at `cells`. */
+    const eighths = (cells: ReadonlyArray<readonly [number, number, number]>): number => cells.reduce((n, c) => n + volumeOf(store.fluidAt(...c)), 0);
+
+    test('(a) an edit batch while a step is open commits the step first: the step\'s commit is posted before `edited`, and no later commit overwrites the edit', () => {
+      const { t, p, cells, box } = opened();
+      // A click at p as the page saw it (8/8): `looseFluid`, so the voxel's fluid having moved since is accepted (D8).
+      t.send(edits({ ...set(...p, val(STONE), FULL), looseFluid: true }));
+      expect(t.got.map((m) => m.type)).toEqual(['ticked', 'edited']);
+      expect((t.got[1] as EditedMsg).refused).toBeNull();
+      expect(t.sim.stepOpen).toBe(false);
+      // The step's shares reached the store before the stone (p's own eighths went with the click); the stone stays
+      // past tick 8, where the open step would have committed its staged value at p over it, and on.
+      expect(eighths(cells.slice(1)), 'the step\'s shares committed').toBeGreaterThan(0);
+      t.clock.advance(1000);
+      expect(valueAt(store, ...p), 'not overwritten by a later commit').toBe(val(STONE));
+      t.handler.stop();
+      putBack(box);
+    });
+
+    test('(b) a flush while a step is open commits the step first: the saved records hold its writes, their eighths the placed 8, and they match the store', async () => {
+      const cells = cellsAt();
+      const box = boxAround(cells[0]!);
+      const kv = createMemoryKV();
+      // A loaded world (the flush needs one), then the steps of `opened`.
+      const u = fresh(kv, Infinity, 2);
+      u.send(loadMsg(++id, 'ws1', { flushSeq: 0 }));
+      await vi.waitFor(() => expect(u.got.map((m) => m.type)).toEqual(['loaded']), { timeout: 2000 });
+      u.got.length = 0;
+      u.send(resume);
+      u.send(edits(set(...cells[0]!, FULL, val(AIR))));
+      u.got.length = 0;
+      u.clock.advance(300);
+      expect([u.sim.simTick, u.sim.stepOpen]).toEqual([6, true]);
+      const fid = ++id;
+      u.send({ type: 'flush', id: fid, state: { ...stateOf('ws1'), flushSeq: 0 }, history: null });
+      expect(u.sim.stepOpen, 'closed by the flush').toBe(false);
+      await vi.waitFor(() => expect(u.got.some((m) => m.type === 'flushed')).toBe(true), { timeout: 2000 });
+      expect(u.got.map((m) => m.type)).toEqual(['ticked', 'flushed']);
+      const b = (kv.dump('diffs') as Array<[readonly [string, number], Uint8Array]>).find(([k]) => k[0] === 'ws1' && k[1] === colKey(...C));
+      const d = decodeColumnDiff(b![1], todayStateTable().length);
+      const saved = entriesOf(d.diff);
+      expect(saved.length, 'p and the sides its pop shared into').toBeGreaterThanOrEqual(2);
+      let sum = 0;
+      for (const [sy, idx, value] of saved) {
+        const x = 16 * C[0] + (idx! & 15);
+        const y = 16 * sy! - 64 + (idx! >> 8);
+        const z = 16 * C[1] + ((idx! >> 4) & 15);
+        expect(value, `(${x}, ${y}, ${z})`).toBe(valueAt(store, x, y, z));
+        sum += volumeOf(value! & 0xFF);
+      }
+      expect(sum, 'the eighths conserved across the save').toBe(8);
+      expect(eighths(cells)).toBe(8);
+      // The ticks saved with them: the step's rest, due at the next tick, and the shares' next evaluations on the grid.
+      expect(d.ticks.length).toBeGreaterThan(0);
+      u.handler.stop();
+      putBack(box);
+    });
+
+    test('(c) a `view` while a step is open commits it before `viewed`, while the old disc\'s holds keep its columns', () => {
+      const { t, cells, box } = opened();
+      t.send({ type: 'view', seq: 9, cx: C[0] + 40, cz: C[1], simDistance: 2 });
+      expect(t.got.map((m) => m.type)).toEqual(['ticked', 'viewed']);
+      expect(eighths(cells.slice(1)), 'the shares in the store when `viewed` goes').toBeGreaterThan(0);
+      expect(eighths(cells)).toBe(8);
+      expect(t.sim.stepOpen).toBe(false);
+      // Every entry parked outside the new disc: nothing more is written.
+      t.clock.advance(1000);
+      expect(eighths(cells)).toBe(8);
+      expect(t.sim.pendingCount()).toBe(0);
+      t.handler.stop();
+      putBack(box);
+    });
+
+    test('(e) a `simPause` while a step is open commits it, then nothing ticks; `stop()` while one is open writes nothing more (the staged writes go with the engine)', () => {
+      const a = opened();
+      a.t.send({ type: 'simPause' });
+      expect(a.t.sim.stepOpen).toBe(false);
+      expect(eighths(a.cells.slice(1)), 'committed at the pause').toBeGreaterThan(0);
+      expect(eighths(a.cells)).toBe(8);
+      const at = a.t.sim.simTick;
+      a.t.clock.advance(1000);
+      expect(a.t.sim.simTick, 'paused').toBe(at);
+      a.t.handler.stop();
+      putBack(a.box);
+      const b = opened();
+      b.t.handler.stop();
+      b.t.clock.advance(1000);
+      expect(b.cells.map((c) => valueAt(store, ...c)), 'the store as at the step\'s start').toEqual([FULL, val(AIR), val(AIR), val(AIR), val(AIR)]);
+      expect(b.t.got).toEqual([]);
+      putBack(b.box);
+    });
   });
 
   describe('the simulation distance (SP7c §5.1, §5.2, §7, D9; Spec corrections 4, 11)', () => {
@@ -1619,20 +1783,23 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       const b = spot(15, 8);
       t.send(resume);
       place(t, a);
-      t.clock.advance(50);
-      place(t, b);
       t.got.length = 0;
-      // a recedes at 250 ms and is posted at once; b recedes at 300 ms, within SIM_POST_MS of that post, so it waits.
+      // a recedes at 250 ms and is posted at once; b (placed then, brought to tick 6 by `soon`) recedes at 300 ms,
+      // within SIM_POST_MS of that post, so it waits.
       t.clock.advance(250);
       expect(t.ticked()).toHaveLength(1);
+      place(t, b);
+      soon(t, b);
+      t.got.length = 0;
+      t.clock.advance(50);
       expect(valueAt(store, ...b)).toBe(val(AIR));
       t.clock.advance(10);
       t.send({ type: 'view', seq: 4, cx: C[0], cz: C[1], simDistance: 2 });
-      expect(t.got.map((m) => m.type)).toEqual(['ticked', 'ticked', 'viewed']);
-      expect([...t.ticked()[1]!.dirty]).toContain(colKey(C[0] + 1, C[1]));
-      expect(t.got[2]).toEqual({ type: 'viewed', seq: 4 });
+      expect(t.got.map((m) => m.type)).toEqual(['ticked', 'viewed']);
+      expect([...t.ticked()[0]!.dirty]).toContain(colKey(C[0] + 1, C[1]));
+      expect(t.got[1]).toEqual({ type: 'viewed', seq: 4 });
       t.clock.advance(1000);
-      expect(t.got).toHaveLength(3);
+      expect(t.got).toHaveLength(2);
       t.handler.stop();
     });
 
@@ -1644,19 +1811,20 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       t.send(resume);
       place(t, p);
       t.got.length = 0;
-      // Two ticks run: the 7 entries are due 3 ticks on.
+      // Two ticks run: the 7 entries are due 3 ticks on, at the grid tick 5.
       t.clock.advance(100);
       // E, in C's 3 × 3, stops being Published (the store's view-free test, as the engine reads it).
       const publishedAt = s.publishedAt.bind(s);
       const spy = vi.spyOn(s, 'publishedAt').mockImplementation((bx, bz) => (bx >> 4 === E[0] && bz >> 4 === E[1] ? false : publishedAt(bx, bz)));
       // A view away parks the entries with their remaining 3 ticks; the view back brings C inside, where it may not tick:
       // they re-enter the heap at simTick + 3 (§7: a column entering the disc), run down and park at their pop at tick 5
-      // with 0 (so a save and reload there resume them at the same tick, §8.1, §10).
+      // with 0 (so a save and reload there resume them at the same tick, §8.1, §10). Their trailer offset counts from the
+      // last grid tick, 0 (R-b): 5.
       t.send({ type: 'view', seq: 1, cx: C[0] + 40, cz: C[1], simDistance: 2 });
       t.send({ type: 'view', seq: 2, cx: C[0], cz: C[1], simDistance: 2 });
       expect(t.got).toEqual([{ type: 'viewed', seq: 1 }, { type: 'viewed', seq: 2 }]);
       expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([7, 0]);
-      expect(t.sim.ticksOf(...C).map((k) => k.dueOffset)).toEqual(new Array(7).fill(3));
+      expect(t.sim.ticksOf(...C).map((k) => k.dueOffset)).toEqual(new Array(7).fill(5));
       t.clock.advance(150);
       expect([t.sim.simTick, t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([5, 0, 7]);
       expect(t.sim.ticksOf(...C).map((k) => k.dueOffset)).toEqual(new Array(7).fill(0));
@@ -1892,11 +2060,12 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect([l.entries, [...l.entryCols]]).toEqual([1, [colKey(...C)]]);
       expect([t.sim.pendingCount(), t.sim.parkedCount(), [...t.sim.parkedColumns()]]).toEqual([0, 12, [colKey(...C)]]);
       expect(t.sim.ticksOf(...C)).toEqual(ticks);
-      // The view: C may tick, so its parked ticks enter the heap at simTick (0) + their offsets.
+      // The view: C may tick, so its parked ticks enter the heap at simTick (0) + their offsets; an offset 0, re-queued
+      // since the last tick, runs at the next tick, which its trailer offset now reads (1, R-b).
       t.send(view(1));
       expect(t.got.map((m) => m.type)).toEqual(['viewed']);
       expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([12, 0]);
-      expect(t.sim.ticksOf(...C)).toEqual(ticks);
+      expect(t.sim.ticksOf(...C)).toEqual(ticks.map((k) => ({ ...k, dueOffset: Math.max(k.dueOffset, 1) })));
       // Each runs at its offset (an offset 0 at the first tick): dry voxels, whose pops change and schedule nothing.
       for (let k = 1; k <= 12; k++) {
         t.clock.advance(50);
@@ -1959,21 +2128,23 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       restore(p);
     });
 
-    test('a second flush a few ticks after the first rewrites a column whose pending ticks did not change, its offsets lower by the ticks run (Task 27 review)', async () => {
+    test('a second flush a few ticks after the first rewrites a column whose pending ticks did not change, its offsets counted from the last grid tick (Task 27 review; R-b)', async () => {
       const kv = createMemoryKV();
       const t = fresh(kv);
       await load(t, 'wk5', { flushSeq: 0 });
       t.send(resume);
       const p = spot(8, 8);
       place(t, p);
-      // Tick 1, a flush: C's 7 ticks at 4. Ticks 2 and 3 pop and push nothing in C, then a second flush: still C, at 2.
+      // Tick 1, a flush: C's 7 ticks, due at the grid tick 5, at 5 from the last grid tick (R-b). Ticks 2 and 3 pop and
+      // push nothing in C, then a second flush: still C, still at 5 (an offset counts from the last grid tick, 0, so it
+      // moves at the next one; a deferred tick's moves with each tick, so every pending column is encoded again).
       t.clock.advance(50);
       expect((await flush(t, 'wk5')).columns).toBe(1);
-      expect(storedCol(kv, 'wk5', ...C).ticks.map((k) => k.dueOffset)).toEqual(new Array(7).fill(4));
+      expect(storedCol(kv, 'wk5', ...C).ticks.map((k) => k.dueOffset)).toEqual(new Array(7).fill(5));
       t.clock.advance(100);
       expect(t.sim.simTick).toBe(3);
       expect((await flush(t, 'wk5')).columns).toBe(1);
-      expect(storedCol(kv, 'wk5', ...C).ticks.map((k) => k.dueOffset)).toEqual(new Array(7).fill(2));
+      expect(storedCol(kv, 'wk5', ...C).ticks.map((k) => k.dueOffset)).toEqual(new Array(7).fill(5));
       // With no tick run since, a flush rewrites nothing.
       expect((await flush(t, 'wk5')).columns).toBe(0);
       t.clock.advance(1000);

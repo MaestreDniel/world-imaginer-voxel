@@ -86,7 +86,8 @@
  *   work it sleeps. NOT_ATTACHED before the attach.
  * - **Scheduling** (§6.1, D12; `applyEdits`' hooks): an accepted batch's `written(x, y, z)`, once per edit whose value
  *   changed and never for a `still` one (paste, cut, move), invalidates the engine's kept derivations the voxel reaches
- *   (`invalidate`) and schedules the voxel and its 6 neighbours `REVEAL_TICKS_WATER` ticks on, straight into the engine
+ *   (`invalidate`) and schedules the voxel and its 6 neighbours at the next water step on the 5-tick grid (the engine's
+ *   default delay, `waterStepDelay`; rulings R55, R59), straight into the engine
  *   (it exists from `attach`, so an edit before the first `simResume` waits there for it), marking their columns dirty
  *   at once (the engine's `markDirty` reports with its next tick, which may not come before a flush); every `still`
  *   edit of the batch is invalidated too, though it schedules nothing (rulings R16: a write no invalidation reaches
@@ -94,25 +95,37 @@
  *   answers by the classifier, `classOf` permanent: false before the first `simResume` (`CLASS_MISSING`).
  *   `currentClass(x, y, z)` (§6.4, D6: the empty bucket's take) is `voxelClass` over the store's value and generated
  *   value with the classifier's `classOf`, absent before the first `simResume` (a take then removes, as before SP7c).
+ * - **Steps** (§4.2; rulings R59, the user's O2): the engine commits a step's writes once, when the step closes, so the
+ *   store and the page see whole steps only. A message that must not meet a step's staged writes closes an open step
+ *   first (`closeStep`), its commit folded into the pending post at once (so the reply that follows posts it first,
+ *   D23): an edit batch (an edit is never overwritten by a later commit), a flush or backup (every save lies between
+ *   whole steps: conservation, and the reload's exact phase, R-b), a `view` (the step's writes land while the old
+ *   disc's holds keep their columns, §5.2) and a `simPause` (an Apply's refill never meets staged writes, §8.3). A
+ *   throw out of that commit latches as a tick's does. `stop()` commits nothing: no store write after it (the page
+ *   flushes before it leaves, which closed the step).
  * - **`ticked`** (unsolicited): each tick's commit (`takeCommitted`) is folded into the pending post: `dirty` a set of
  *   colKeys, and each touched column's `diffs.has` as it was before its first change since the last post, from which
  *   the entry changes are read at post time (a column whose entries came and went in between is in neither set). The
  *   post goes at once when at least `SIM_POST_MS` passed since the last one, else one timer posts it when they have.
  *   Its figures: the ticks run since the last post, the busy ticks' p95 over the last 2,000 ms of the clock (a busy
- *   tick: `updates` > 0, or held, whose search's time counts in the p95, §2.3; Task 42), the last tick with updates'
- *   updates (a held tick's 0 not shown), the last tick's deferrals, the parked entries now and the loop's effective TPS.
+ *   tick: `updates` > 0, or held, whose search's time counts in the p95, §2.3; Task 42), the most updates of a tick
+ *   since the last post (a held tick's 0 not shown) and the most deferrals of a run tick since then (rulings R59 (f): a
+ *   post follows a step's commit, so it shows the step's peak, not its last tick's 0), each the last post's when no
+ *   such tick ran since, the parked entries now and the loop's effective TPS.
  * - **Order** (D23): every message first posts any pending `ticked`, then runs, and every reply is preceded by one too,
  *   so the page applies entry changes in the order the sim made them. A `ticked` goes out on the latest message's
  *   `post` (the worker's port, in the in-process sim its one `post`).
  * - **Failure** (§4.5): a throw out of a tick is an `error` reply on that channel (STORE_CORRUPT for `StoreCorrupt`,
  *   else INTERNAL, `jobId` null), which latches the handler as any `error` does; a latch stops the loop for good.
- * - **`stop()`** ends the loop's timer and the post's, for good (the in-process sim's `terminate`).
+ * - **`stop()`** ends the loop's timer and the post's, for good (the in-process sim's `terminate`); an open step's
+ *   staged writes are dropped with the engine (the store and the DiffStore both hold the last commit, so they agree).
  * - **The trailer** (§5.5, §8.1; D26, D27): the engine marks the columns whose tick set changed dirty in the DiffStore
  *   (its `markDirty`), and the flush and the backup's copy encode each column's pending and parked ticks with it
  *   (`TickSource`, the engine), a column holding ticks only included; the ticks past a column's 65,535 are dropped
- *   from its trailer and counted (`trailerDropped`). A pending tick's `dueOffset` is its remaining delay at encoding,
- *   so a flush after ticks ran also re-encodes every column holding pending ticks (`pendingColumns`), changed or not
- *   (Task 27's review: two flushes a few ticks apart would else leave offsets high); parked ticks keep theirs.
+ *   from its trailer and counted (`trailerDropped`). A pending tick's `dueOffset` counts from the last grid tick at
+ *   encoding (rulings R56's R-b), so a flush after ticks ran also re-encodes every column holding pending ticks
+ *   (`pendingColumns`), changed or not (Task 27's review: two flushes a few ticks apart would else leave offsets
+ *   stale); parked ticks keep theirs.
  * - **At load** (§8.1, D27): each column's ticks kept under the world's genKey go to the engine's `loadTicks`, parked
  *   with their offsets until the first `view`'s disc sorts them (outside it they stay parked; inside it they resume
  *   when the column may tick, else their offsets run down in the heap as before the save), then the loop is woken; a
@@ -122,7 +135,7 @@
  *   those columns dirty, so the next flush writes them with the page's `record` carrying `fluidSim: 1`; with `fluidSim`
  *   true the entries load as they are, so a permanent entry the sim wrote stays permanent across reloads.
  */
-import { REVEAL_TICKS_WATER, SIM_POST_MS } from '../core/constants';
+import { SIM_POST_MS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../core/coords';
 import { parseHex64, type Hash64 } from '../core/hash';
 import { checkParams } from '../core/params/kit';
@@ -203,6 +216,11 @@ export interface SimHandlerOptions {
    * holds there (its results are the same either way).
    */
   searchBudget?: number;
+  /**
+   * The engine's per-tick update cap (`FluidSimOptions.maxUpdates`; default `SIM_MAX_UPDATES`): a test hook, as
+   * `searchBudget`, so the step cases (rulings R59) spill a small flood over a step's ticks.
+   */
+  maxUpdates?: number;
 }
 
 /** The tick engine the handler builds at `attach` (SP7c §4.4). */
@@ -446,11 +464,15 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   let postTimer: unknown = null;
   let postArmed = false;
   /**
-   * The last tick with updates' updates, and the last run tick's deferrals (a held tick, which defers nothing, keeps
-   * them).
+   * The most updates of a tick, and the most deferrals of a run tick, since the last post (rulings R59 (f): a post
+   * follows a step's commit, whose own tick may defer nothing while the step's first deferred most, so the post shows
+   * the step's peak, never a 0 that reads as rest); with no such tick since the last post they keep the last post's (a
+   * held tick, which defers nothing, keeps them).
    */
   let lastUpdates = 0;
   let lastDeferred = 0;
+  let updatesSincePost = false;
+  let ranSincePost = false;
   /** The busy ticks' (updates > 0, or held) clock times and durations, a ring of `BUSY_RING` (`busyN` written so far). */
   const busyAt = new Float64Array(BUSY_RING);
   const busyMs = new Float64Array(BUSY_RING);
@@ -496,6 +518,8 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     postDirty.clear();
     hadEntries.clear();
     postTicks = 0;
+    updatesSincePost = false;
+    ranSincePost = false;
     lastPostAt = clock.now();
     post({ msg, transfer: [dirty.buffer, entryAdded.buffer, entryRemoved.buffer] });
   };
@@ -519,8 +543,14 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   const onTick = (r: TickReport, ms: number): void => {
     postTicks++;
     // A held tick pops nothing (`deferred` 0) while every due entry still waits: "+n deferred" keeps the last run's.
-    if (!r.held) lastDeferred = r.deferred;
-    if (r.updates > 0) lastUpdates = r.updates;
+    if (!r.held) {
+      lastDeferred = ranSincePost && lastDeferred > r.deferred ? lastDeferred : r.deferred;
+      ranSincePost = true;
+    }
+    if (r.updates > 0) {
+      lastUpdates = updatesSincePost && lastUpdates > r.updates ? lastUpdates : r.updates;
+      updatesSincePost = true;
+    }
     // A held tick popped nothing, but its search's time counts in the tick p95 (§2.3).
     if (r.updates > 0 || r.held) {
       const k = busyN++ % BUSY_RING;
@@ -528,6 +558,10 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       busyMs[k] = ms;
     }
     fold(engine!.access.takeCommitted());
+    pendPost();
+  };
+  /** Posts the pending `ticked` when `SIM_POST_MS` passed since the last post, else arms the post's timer. */
+  const pendPost = (): void => {
     if (hadEntries.size === 0 || channel === null) return;
     const since = clock.now() - lastPostAt;
     if (since >= SIM_POST_MS) postTicked(channel);
@@ -535,6 +569,17 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       postArmed = true;
       postTimer = clock.set(firePost, SIM_POST_MS - since);
     }
+  };
+  /**
+   * Closes the engine's open step (the module comment's "Steps"): its commit folded into the pending post, which goes
+   * with the next reply or by the post's rule. Nothing without an engine or an open step; a throw out of the commit is
+   * the caller's (it latches).
+   */
+  const closeOpenStep = (): void => {
+    if (engine === null || !engine.sim.stepOpen) return;
+    engine.sim.closeStep();
+    fold(engine.access.takeCommitted());
+    pendPost();
   };
   /** Arms the loop's timer when it may run (resumed, not latched, not stopped) and the engine has work. */
   const wake = (): void => {
@@ -589,6 +634,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       world: access, classOf: perm.classOf, flow: createPermanentFlow(), drain: createDrainMaps(), classReady: perm.tickReady,
       openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys), classes,
       ...(o.searchBudget === undefined ? {} : { searchBudget: o.searchBudget }),
+      ...(o.maxUpdates === undefined ? {} : { maxUpdates: o.maxUpdates }),
     });
     const loop = createSimLoop({ sim, clock, reserve: () => access.reserve(), onTick: onTickOrError, onError });
     const currentClass = (x: number, y: number, z: number): number => {
@@ -610,15 +656,15 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   const editHooks = (e: SimEngine, cols: Set<number>): EditHooks => ({
     written(x, y, z) {
       const sim = e.sim;
-      const t = REVEAL_TICKS_WATER;
+      // The next water step on the grid (`waterStepDelay`, §3.4 step 5): the default delay.
       sim.invalidate(x, y, z);
-      sim.schedule(x, y, z, t);
-      sim.schedule(x - 1, y, z, t);
-      sim.schedule(x + 1, y, z, t);
-      sim.schedule(x, y - 1, z, t);
-      sim.schedule(x, y + 1, z, t);
-      sim.schedule(x, y, z - 1, t);
-      sim.schedule(x, y, z + 1, t);
+      sim.schedule(x, y, z);
+      sim.schedule(x - 1, y, z);
+      sim.schedule(x + 1, y, z);
+      sim.schedule(x, y - 1, z);
+      sim.schedule(x, y + 1, z);
+      sim.schedule(x, y, z - 1);
+      sim.schedule(x, y, z + 1);
       cols.add(colKey(x >> 4, z >> 4));
       if ((x & 15) === 0) cols.add(colKey((x - 1) >> 4, z >> 4));
       if ((x & 15) === 15) cols.add(colKey((x + 1) >> 4, z >> 4));
@@ -656,6 +702,13 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   /** A `view` arriving: the engine's disc set (the re-park), the loop woken, answered `viewed` after any pending `ticked`. */
   const onView = (m: ViewMsg, post: (r: SimReply) => void): void => {
     if (engine === null) return send(err(null, 'NOT_ATTACHED', 'no attach yet'), post);
+    if (failed === null) {
+      try {
+        closeOpenStep();
+      } catch (e) {
+        return onError(e);
+      }
+    }
     engine.sim.setDisc(m.cx, m.cz, m.simDistance);
     wake();
     send({ msg: { type: 'viewed', seq: m.seq }, transfer: [] }, post);
@@ -686,6 +739,8 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     try {
       hist = history ?? pendingHistory;
       record = pendingRecord;
+      // Every save lies between whole steps (rulings R59): an open step's writes reach the store and the DiffStore first.
+      closeOpenStep();
       const ticks = engine === null ? null : engine.sim;
       // A pending tick's `dueOffset` is its remaining delay at encoding, which falls each tick: a column whose pending
       // ticks are unchanged since the last flush is encoded again when ticks ran since (Task 27's review), so a reload
@@ -797,6 +852,14 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     if (m !== null && m.type === 'simPause') {
       resumed = false;
       engine?.loop.stop();
+      // The Apply's refill never meets staged writes (§8.3): an open step is committed now.
+      if (failed === null) {
+        try {
+          closeOpenStep();
+        } catch (e) {
+          onError(e);
+        }
+      }
       return;
     }
     if (m === null || m.type !== 'load') {
@@ -851,6 +914,8 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
           if (failed !== null) return err(m.id, 'INTERNAL', `the sim failed earlier (${failed}): nothing written`);
           if (store === null) return err(m.id, 'NOT_ATTACHED', 'no attach yet');
           const batch = 'packed' in m ? unpackEdits(m.packed) : m.edits;
+          // No later commit overwrites an edit (rulings R59): an open step's writes reach the store first.
+          closeOpenStep();
           const cols = new Set<number>();
           const r = applyEdits(store, diffs, scratch ??= createEditScratch(), batch, now, engine === null ? undefined : editHooks(engine, cols));
           if (r.refused === null && engine !== null) {

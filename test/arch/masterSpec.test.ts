@@ -5247,7 +5247,7 @@ describe('master spec amendments (SP7c §16)', () => {
     const m = /^- \*\*Limits:\*\* "at most 8k updates per tick \(about 4 ms\)" → "(.+?)"; (.+)\.$/.exec(item7);
     expect(m, 'item 7\'s Limits text').not.toBeNull();
     const [cap, ...rest] = [m![1]!, ...m![2]!.split('; ')];
-    expect(rest).toEqual(['parking and resuming by the disc', '`ticked` at ≤ 10 Hz', 'whole-column sim remeshes ≤ 10 Hz per column (hence per section)', 'the trailer\'s `dueOffset` as remaining ticks', 'ticks dropped under another genKey and after an Apply']);
+    expect(rest).toEqual(['parking and resuming by the disc', '`ticked` at ≤ 10 Hz', 'whole-column sim remeshes ≤ 10 Hz per column (hence per section)', 'the trailer\'s `dueOffset` counted from the last grid tick (water\'s 5-tick phase kept across a reload, rulings R59)', 'ticks dropped under another genKey and after an Apply']);
     expect(bullets.slice(1)).toEqual([
       `- ${cap};`, `- ${rest[0]};`, '- changes coalesce per tick into dirty sections plus relight;', ...rest.slice(1, -1).map((c) => `- ${c};`), `- ${rest.at(-1)}.`,
     ]);
@@ -5331,9 +5331,9 @@ describe('master spec amendments (SP7c §16)', () => {
   test('§2.7\'s trailer ticks are written from SP7c (SP7c spec §16 item 12)', () => {
     const at = text.indexOf('### 2.7 Edits, saves, export, presets, session');
     const s27 = text.slice(at, text.indexOf('## 3. Generation', at)).split('\n');
-    expect(s27).toContain('- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`; the ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey and after a terrain Apply).');
+    expect(s27).toContain('- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`; the ticks are written from SP7c (`dueOffset`: a pending tick\'s due tick counted from the last grid tick at encoding, a parked tick\'s frozen delay; dropped under another genKey and after a terrain Apply).');
     // The item's words, the Apply's drop included (D27, §8.3), as the master's line (rulings R24 (e)).
-    expect(spec).toContain('12. **§2.7** (M:506-513): "the trailer\'s ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey and after a terrain Apply)".');
+    expect(spec).toContain('12. **§2.7** (M:506-513): "the trailer\'s ticks are written from SP7c (`dueOffset`: a pending tick\'s due tick counted from the last grid tick at encoding, a parked tick\'s frozen delay; dropped under another genKey and after a terrain Apply)".');
   });
 
   test('D18 gains the sim\'s diffs and ticks (SP7c spec §16 item 15)', () => {
