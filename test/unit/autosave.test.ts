@@ -65,6 +65,8 @@ interface Post {
   readonly at: number;
   readonly state: StateRecord;
   readonly history: HistoryWrite | null;
+  /** The post may wait for an open water step's commit (the timer's, SP7c §5.5); absent on the others. */
+  readonly atStepEnd: boolean | undefined;
   resolve(r: FlushedMsg): void;
   reject(e: Error): void;
 }
@@ -119,8 +121,8 @@ function rig(o: { historyOwed?: boolean } = {}) {
       },
       hidden: () => page.hidden,
     },
-    flush: (state, h) => new Promise<FlushedMsg>((resolve, reject) => {
-      posts.push({ at: clock.now(), state, history: h, resolve, reject });
+    flush: (state, h, atStepEnd) => new Promise<FlushedMsg>((resolve, reject) => {
+      posts.push({ at: clock.now(), state, history: h, atStepEnd, resolve, reject });
     }),
     state: {
       version: () => parts.version(),
@@ -228,6 +230,35 @@ describe('autosave (SP5b spec §3.2)', () => {
     await r.clock.runTo(5000);
     expect(r.posts.map((p) => p.at)).toEqual([2300, 5000]);
     expect(r.posts[1]!.state.player?.x).toBe(11.5);
+    r.autosave.dispose();
+  });
+
+  test('the timer\'s post may wait for an open water step\'s commit (`atStepEnd`); the hide, close, leave and `flushNow` posts never do (SP7c §4.2, §5.5; Task 45h\'s review I1)', async () => {
+    const r = rig();
+    r.page.edits = 1;
+    await r.clock.runTo(2000);
+    expect(r.posts.map((p) => [p.at, p.atStepEnd])).toEqual([[2000, true]]);
+    r.ok(0);
+    const urgent = (n: number): void => {
+      expect(r.posts).toHaveLength(n + 1);
+      expect(r.posts[n]!.atStepEnd, `post ${n}`).toBeUndefined();
+      r.ok(n);
+    };
+    r.page.edits = 2;
+    r.page.hidden = true;
+    r.fire('visibilitychange');
+    urgent(1);
+    r.page.edits = 3;
+    r.fire('pagehide');
+    urgent(2);
+    r.page.edits = 4;
+    r.fire('beforeunload');
+    urgent(3);
+    const leave = r.autosave.beforeLeave();
+    urgent(4);
+    await leave;
+    void r.autosave.flushNow();
+    urgent(5);
     r.autosave.dispose();
   });
 

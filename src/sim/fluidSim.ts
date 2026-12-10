@@ -120,9 +120,11 @@
  *   equals the uncapped one step for step while every step fits in its ticks. A tick not reserved (`tick(false)`) leaves
  *   an open step open (nothing evaluated, nothing committed); a reserved tick finding a step still open after a grid tick
  *   passed commits it before the new step opens. `closeStep()` commits an open step at once and ends it (the handler's
- *   before an edit batch, a flush or backup, a `view`, a `simPause`; `setDisc` and `dropAllTicks` call it too), so no
- *   edit is overwritten by a commit, every save lies between whole steps, and no staged write outlives the holds of the
- *   columns it lands in; the rest of its due entries open the next step at the next tick. `TickReport.changed` counts a
+ *   before an edit batch, a hide, close or leave flush or a `simPause`, and a step its waiting messages
+ *   kept open a step's ticks; the autosave's flush, a backup and a `view` wait for the step's commit instead, Task 45h's
+ *   review I1; `setDisc` and `dropAllTicks` call it too), so no edit is overwritten by a commit, every save lies between
+ *   whole steps, and no staged write outlives the holds of the columns it lands in; the rest of its due entries open the
+ *   next step at the next tick. `TickReport.changed` counts a
  *   step's voxels at its commit, and `staged` those an open step wrote so far.
  * - **The held tick** (§2.3's first lever; Task 40a): with `classes` (the classifier's `prepare` and `ready`), each tick
  *   first finds the columns whose classes its evaluations read (each evaluated voxel's column's 3 × 3: the due entries
@@ -1345,8 +1347,8 @@ export interface FluidSim {
   /** A step is open: its writes are staged, not yet committed (§4.2; rulings R59). */
   readonly stepOpen: boolean;
   /**
-   * Ends the open step at once (§4.2; rulings R59, the cases of an edit batch, a flush or backup, a `view` and a
-   * `simPause` while a step is open): its writes committed through the world's `endTick` (refused: every voxel the step
+   * Ends the open step at once (§4.2; rulings R59: the handler's, before an edit batch, a flush that cannot wait or a
+   * `simPause` while a step is open, and at the bound of a wait for it): its writes committed through the world's `endTick` (refused: every voxel the step
    * wrote and its 6 neighbours re-scheduled at simTick + 1, store-full deferrals), so the next tick opens a new step,
    * and the columns whose tick set changed handed to `markDirty`. Returns the voxels committed (0 with no step open, or
    * refused). The rest of the step's due entries stay due and run in the next step.

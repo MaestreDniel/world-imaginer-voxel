@@ -1714,17 +1714,160 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       putBack(box);
     });
 
-    test('(c) a `view` while a step is open commits it before `viewed`, while the old disc\'s holds keep its columns', () => {
+    test('(c) a `view` while a step is open waits for the step\'s commit (Task 45h\'s review I1): `viewed` follows it at tick 8, the disc set then, while the old disc\'s holds keep its columns', () => {
       const { t, cells, box } = opened();
+      const setDisc = vi.spyOn(t.sim, 'setDisc');
       t.send({ type: 'view', seq: 9, cx: C[0] + 40, cz: C[1], simDistance: 2 });
-      expect(t.got.map((m) => m.type)).toEqual(['ticked', 'viewed']);
+      expect(t.got, 'not answered while the step is open').toEqual([]);
+      expect([t.sim.stepOpen, setDisc.mock.calls.length]).toEqual([true, 0]);
+      expect(cells.map((c) => valueAt(store, ...c)), 'nothing committed by the view').toEqual([FULL, val(AIR), val(AIR), val(AIR), val(AIR)]);
+      t.clock.advance(50);
+      expect([t.sim.simTick, t.got.length], 'tick 7: the step still open').toEqual([7, 0]);
+      t.clock.advance(50);
+      expect(t.sim.simTick).toBe(8);
+      expect(t.got.map((m) => m.type), 'the step\'s commit posted, then `viewed`').toEqual(['ticked', 'viewed']);
+      expect(t.at.slice(-2)).toEqual([400, 400]);
+      expect(t.got[1]).toEqual({ type: 'viewed', seq: 9 });
+      expect(setDisc.mock.calls, 'the disc set after the commit').toEqual([[C[0] + 40, C[1], 2]]);
       expect(eighths(cells.slice(1)), 'the shares in the store when `viewed` goes').toBeGreaterThan(0);
       expect(eighths(cells)).toBe(8);
-      expect(t.sim.stepOpen).toBe(false);
       // Every entry parked outside the new disc: nothing more is written.
       t.clock.advance(1000);
       expect(eighths(cells)).toBe(8);
       expect(t.sim.pendingCount()).toBe(0);
+      setDisc.mockRestore();
+      t.handler.stop();
+      putBack(box);
+    });
+
+    test('(b) an autosave flush (`atStepEnd`) and a backup while a step is open wait for its commit (Task 45h\'s review I1): the saves hold whole steps, `flushed` and `backedUp` follow the commit', async () => {
+      const cells = cellsAt();
+      const box = boxAround(cells[0]!);
+      const kv = createMemoryKV();
+      const u = fresh(kv, Infinity, 2);
+      u.send(loadMsg(++id, 'ws2', { flushSeq: 0 }));
+      await vi.waitFor(() => expect(u.got.map((m) => m.type)).toEqual(['loaded']), { timeout: 2000 });
+      u.got.length = 0;
+      u.send(resume);
+      u.send(edits(set(...cells[0]!, FULL, val(AIR))));
+      u.got.length = 0;
+      u.clock.advance(300);
+      expect([u.sim.simTick, u.sim.stepOpen]).toEqual([6, true]);
+      const fid = ++id;
+      const bid = ++id;
+      u.send({ type: 'flush', id: fid, state: { ...stateOf('ws2'), flushSeq: 0 }, history: null, atStepEnd: true });
+      u.send({
+        type: 'backup', id: bid, newWorld: { ...recordOf('ws2'), id: 'ws2c', name: 'copy', backupOf: 'ws2' }, newId: 'ws2c',
+        state: { ...stateOf('ws2'), flushSeq: 0 }, history: historyOf('ws2'),
+      });
+      expect([u.sim.stepOpen, u.got.length, kv.dump('diffs').length], 'both wait: nothing committed, nothing written').toEqual([true, 0, 0]);
+      expect(cells.map((c) => valueAt(store, ...c))).toEqual([FULL, val(AIR), val(AIR), val(AIR), val(AIR)]);
+      u.clock.advance(100);
+      expect([u.sim.simTick, u.sim.stepOpen], 'the step committed at tick 8').toEqual([8, false]);
+      await vi.waitFor(() => expect(u.got.map((m) => m.type)).toEqual(['ticked', 'flushed', 'backedUp']), { timeout: 2000 });
+      expect([(u.got[1] as FlushedMsg).ok, (u.got[2] as BackedUpMsg).ok]).toEqual([true, true]);
+      for (const w of ['ws2', 'ws2c']) {
+        const b = (kv.dump('diffs') as Array<[readonly [string, number], Uint8Array]>).find(([k]) => k[0] === w && k[1] === colKey(...C));
+        const d = decodeColumnDiff(b![1], todayStateTable().length);
+        let sum = 0;
+        for (const [sy, idx, value] of entriesOf(d.diff)) {
+          const x = 16 * C[0] + (idx! & 15);
+          const y = 16 * sy! - 64 + (idx! >> 8);
+          const z = 16 * C[1] + ((idx! >> 4) & 15);
+          expect(value, `${w} (${x}, ${y}, ${z}) as the store holds it`).toBe(valueAt(store, x, y, z));
+          sum += volumeOf(value! & 0xFF);
+        }
+        expect(sum, `${w}: the whole step's eighths`).toBe(8);
+      }
+      u.handler.stop();
+      putBack(box);
+    });
+
+    test('flushes (`atStepEnd`) and `view`s at every tick leave the run as without them (Task 45h\'s review I1): the box equal tick by tick, so the store changes only at the step\'s commit', async () => {
+      const cells = cellsAt();
+      const box = boxAround(cells[0]!);
+      /** The box's values after each tick from 300 ms to 1,500 ms, with or without the messages after each. */
+      const trace = async (messages: boolean): Promise<number[][]> => {
+        const u = fresh(createMemoryKV(), Infinity, 2);
+        u.send(loadMsg(++id, 'ws3', { flushSeq: 0 }));
+        await vi.waitFor(() => expect(u.got.map((m) => m.type)).toEqual(['loaded']), { timeout: 2000 });
+        u.send(resume);
+        u.send({ type: 'view', seq: 0, cx: C[0], cz: C[1], simDistance: 2 });
+        u.send(edits(set(...cells[0]!, FULL, val(AIR))));
+        u.clock.advance(250);
+        const out: number[][] = [];
+        let seq = 0;
+        for (let k = 0; k < 25; k++) {
+          u.clock.advance(50);
+          out.push(box.map(([x, y, z]) => valueAt(store, x, y, z)));
+          if (messages) {
+            u.send({ type: 'flush', id: ++id, state: { ...stateOf('ws3'), flushSeq: 0 }, history: null, atStepEnd: true });
+            u.send({ type: 'view', seq: ++seq, cx: C[0], cz: C[1], simDistance: 2 });
+          }
+        }
+        // The last messages wait for the step open after the last tick (at most a step's ticks).
+        u.clock.advance(50 * REVEAL_TICKS_WATER);
+        if (messages) {
+          await vi.waitFor(() => expect(u.got.filter((m) => m.type === 'flushed')).toHaveLength(25), { timeout: 2000 });
+          expect(u.got.filter((m) => m.type === 'viewed'), 'every view answered').toHaveLength(26);
+          expect(u.got.filter((m) => m.type === 'error')).toEqual([]);
+        }
+        u.handler.stop();
+        putBack(box);
+        return out;
+      };
+      const plain = await trace(false);
+      const messaged = await trace(true);
+      const pAt = box.findIndex(([x, y, z]) => x === cells[0]![0] && y === cells[0]![1] && z === cells[0]![2]);
+      expect([plain[0]![pAt], plain[1]], 'ticks 6 and 7: the step open, the store as the edit left it').toEqual([FULL, plain[0]]);
+      expect(plain[2], 'tick 8: the step committed').not.toEqual(plain[1]);
+      for (let k = 0; k < plain.length; k++) expect(messaged[k], `after tick ${6 + k}`).toEqual(plain[k]);
+    });
+
+    test('an edit batch behind a waiting `view` commits the step first, then runs the `view`, then itself: `ticked`, `viewed`, `edited` in that order', () => {
+      const { t, p, box } = opened();
+      t.send({ type: 'view', seq: 3, cx: C[0], cz: C[1], simDistance: 2 });
+      expect(t.got).toEqual([]);
+      t.send(edits({ ...set(...p, val(STONE), FULL), looseFluid: true }));
+      expect(t.got.map((m) => m.type)).toEqual(['ticked', 'viewed', 'edited']);
+      expect((t.got[2] as EditedMsg).refused).toBeNull();
+      expect(t.sim.stepOpen).toBe(false);
+      t.handler.stop();
+      putBack(box);
+    });
+
+    test('a step kept open past REVEAL_TICKS_WATER loop ticks (held ticks) is committed then, and the waiting `view` answered: no wait is longer', () => {
+      const { t, cells, box } = opened();
+      t.send({ type: 'view', seq: 5, cx: C[0], cz: C[1], simDistance: 2 });
+      const held = vi.spyOn(t.sim, 'tick').mockImplementation(() => ({ updates: 0, deferred: 0, parked: 0, storeFullDefers: 0, changed: 0, staged: 4, held: true }));
+      t.clock.advance(50 * (REVEAL_TICKS_WATER - 1));
+      expect([held.mock.calls.length, t.got.length, t.sim.stepOpen]).toEqual([REVEAL_TICKS_WATER - 1, 0, true]);
+      t.clock.advance(50);
+      expect(held.mock.calls.length).toBe(REVEAL_TICKS_WATER);
+      expect(t.got.map((m) => m.type), 'committed at the bound, then `viewed`').toEqual(['ticked', 'viewed']);
+      expect(t.sim.stepOpen).toBe(false);
+      expect(eighths(cells)).toBe(8);
+      held.mockRestore();
+      t.handler.stop();
+      putBack(box);
+    });
+
+    test('a latch while messages wait answers them at once, and commits nothing: `viewed` with the disc unchanged, the store as at the step\'s start (Task 45h\'s review m1)', () => {
+      const { t, cells, box } = opened();
+      const setDisc = vi.spyOn(t.sim, 'setDisc');
+      t.send({ type: 'view', seq: 6, cx: C[0] + 40, cz: C[1], simDistance: 2 });
+      const tick = vi.spyOn(t.sim, 'tick').mockImplementation(() => { throw new Error('boom'); });
+      t.clock.advance(50);
+      expect(t.got.map((m) => m.type)).toEqual(['error', 'viewed']);
+      expect(t.got[1]).toEqual({ type: 'viewed', seq: 6 });
+      expect(setDisc).not.toHaveBeenCalled();
+      // A later view after the latch: answered, no disc change (`setDisc` would commit the half-evaluated step).
+      t.send({ type: 'view', seq: 7, cx: C[0] + 40, cz: C[1], simDistance: 2 });
+      expect(t.got.at(-1)).toEqual({ type: 'viewed', seq: 7 });
+      expect(setDisc).not.toHaveBeenCalled();
+      expect(cells.map((c) => valueAt(store, ...c))).toEqual([FULL, val(AIR), val(AIR), val(AIR), val(AIR)]);
+      tick.mockRestore();
+      setDisc.mockRestore();
       t.handler.stop();
       putBack(box);
     });

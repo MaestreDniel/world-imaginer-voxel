@@ -848,10 +848,14 @@ export interface LoadMsg {
  * A save of the open world (SP5b spec §3.2, D18): the sim writes its dirty columns, `state` (its `flushSeq` the sim's:
  * the last committed + 1), the history when given and a pending `record`, in one transaction, and answers `flushed`. The
  * history is a `HistoryWrite` (SP5c spec §5, D28's lever 3): its index and only the steps whose records the page does
- * not know to be stored, so a flush after a large step or after the open carries no step already saved.
+ * not know to be stored, so a flush after a large step or after the open carries no step already saved. `atStepEnd`
+ * (SP7c §4.2, §5.5; Task 45h's review I1): the autosave timer's flush may wait for the open water step's commit (at most
+ * a step's ticks), so it never splits a step; without it (the hide, close and leave flushes, `flushNow`) the sim commits
+ * an open step at once and writes.
  */
 export interface FlushMsg {
   readonly type: 'flush'; readonly id: number; readonly state: StateRecord; readonly history: HistoryWrite | null;
+  readonly atStepEnd?: boolean;
 }
 /**
  * The open world's changed record (SP5b spec §3.1, §3.6): after an Apply or the older-generator open. No reply: the next
@@ -1049,12 +1053,15 @@ const loadOk = (m: Record<string, unknown>): boolean => {
     && (rw === null || (isObj(rw) && isObj(rw['world']) && typeof rw['world']['id'] === 'string' && (rw['history'] === null || historyWriteOk(rw['history'], true))));
 };
 
-/** A `flush`'s id, its state an object with a string `worldId` and a finite `updated`, and its history null or a `HistoryWrite`. */
+/**
+ * A `flush`'s id, its state an object with a string `worldId` and a finite `updated`, its history null or a
+ * `HistoryWrite`, and `atStepEnd` absent or a boolean.
+ */
 const flushOk = (m: Record<string, unknown>): boolean => {
   const st = m['state'];
   const h = m['history'];
   return isInt(m['id']) && isObj(st) && typeof st['worldId'] === 'string' && isFiniteNum(st['updated'])
-    && (h === null || historyWriteOk(h, false));
+    && (h === null || historyWriteOk(h, false)) && (m['atStepEnd'] === undefined || typeof m['atStepEnd'] === 'boolean');
 };
 
 /**

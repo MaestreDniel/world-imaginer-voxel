@@ -1391,7 +1391,8 @@ function dt1Apply(run: StoreSimRun, atTick: number, e: Edit): void {
  * into a `MemoryKV`, then the world's records read back and decoded (`decodeColumnDiff` against today's state table).
  */
 async function dt1SaveAndRead(run: StoreSimRun): Promise<Array<{ key: number; decoded: DecodedColumn }>> {
-  // The flush closes an open step first (`runFlush`, rulings R59): the save lies between whole steps.
+  // A flush that cannot wait (hide, close, leave) closes an open step first (`runFlush`, rulings R59): the save lies
+  // between whole steps.
   run.sim.closeStep();
   run.diffs.markDirty(run.sim.pendingColumns());
   const state: StateRecord = {

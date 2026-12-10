@@ -157,8 +157,11 @@ export interface AutosaveDeps {
   };
   /** The page's events; `on` returns the unsubscribe. */
   events: { on(type: 'visibilitychange' | 'pagehide' | 'beforeunload', f: () => void): () => void; hidden(): boolean };
-  /** The sim client's `flush`: resolves with `flushed`, ok or not; rejects `SimFailed` when the sim is gone. */
-  flush(state: StateRecord, history: HistoryWrite | null): Promise<FlushedMsg>;
+  /**
+   * The sim client's `flush`: resolves with `flushed`, ok or not; rejects `SimFailed` when the sim is gone. `atStepEnd`
+   * true on the timer's posts only: the sim may let it wait for an open water step's commit (SP7c §5.5).
+   */
+  flush(state: StateRecord, history: HistoryWrite | null, atStepEnd?: boolean): Promise<FlushedMsg>;
   /** The state's parts (`createStateParts`): read at every check, the record built only for a post. */
   readonly state: StateParts;
   /** The block history's version (moved by every recorded step, undo, redo). */
@@ -261,14 +264,17 @@ export function createAutosave(o: AutosaveDeps): Autosave {
     failedSeq > committed.seq || o.editsSince() !== committed.edits || o.simChanged() !== committed.sims || marks !== committed.marks
     || o.historyVersion() !== committed.historyVersion || o.state.version() !== committed.stateVersion;
 
-  /** Builds the state, and the history when its version moved since the last committed flush, and posts them. */
-  const post = (): Promise<FlushedMsg | null> => {
+  /**
+   * Builds the state, and the history when its version moved since the last committed flush, and posts them; `atStepEnd`
+   * (the timer's post) lets the sim wait for an open water step's commit, the hide, close and leave posts never wait.
+   */
+  const post = (atStepEnd = false): Promise<FlushedMsg | null> => {
     const cap: Capture = {
       seq: ++seq, edits: o.editsSince(), sims: o.simChanged(), marks, historyVersion: o.historyVersion(), stateVersion: o.state.version(),
     };
     const state = o.state.record();
     const history = cap.historyVersion !== committed.historyVersion ? o.history() : null;
-    return o.flush(state, history).then((r) => {
+    return (atStepEnd ? o.flush(state, history, true) : o.flush(state, history)).then((r) => {
       if (r.ok) {
         if (cap.seq > committed.seq) committed = cap;
       } else {
@@ -311,7 +317,7 @@ export function createAutosave(o: AutosaveDeps): Autosave {
       ticking = null;
       if (paused || gone || stopped) return;
       o.onBuild?.();
-      if (changed()) void post();
+      if (changed()) void post(true);
     });
     return ticking;
   };

@@ -4121,7 +4121,7 @@ export function createPageAutosave(o: {
   const autosave = createAutosave({
     clock: o.clock,
     events: o.events,
-    flush: (st, h) => o.sim.flush(st, h).then((r) => {
+    flush: (st, h, atStepEnd) => (atStepEnd === true ? o.sim.flush(st, h, true) : o.sim.flush(st, h)).then((r) => {
       if (r.ok && h !== null) ids.committed(h);
       return r;
     }),
@@ -4246,8 +4246,8 @@ export function createBenchSave(o: {
     hotbar: () => hotbar,
     blockHistory,
     sim: {
-      flush(state, history) {
-        const p = o.sim.flush(state, history);
+      flush(state, history, atStepEnd) {
+        const p = atStepEnd === true ? o.sim.flush(state, history, true) : o.sim.flush(state, history);
         const tPost = o.now();
         const mainMs = tPost - buildStart[0]!;
         o.flushPosted();

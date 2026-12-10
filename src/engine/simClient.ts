@@ -83,9 +83,10 @@ export interface SimClient {
   copy(box: { x0: number; y0: number; z0: number; w: number; h: number; d: number }, gen: boolean): Promise<CopiedMsg>;
   /**
    * Saves the open world (SP5b spec §3.2): resolves with `flushed`, ok or not; rejects `SimFailed` on the sim's failure
-   * or the client's dispose, and at once on a closed client.
+   * or the client's dispose, and at once on a closed client. `atStepEnd` (the autosave timer's) lets the sim wait for an
+   * open water step's commit (`FlushMsg.atStepEnd`, SP7c §4.2, §5.5).
    */
-  flush(state: StateRecord, history: HistoryWrite | null): Promise<FlushedMsg>;
+  flush(state: StateRecord, history: HistoryWrite | null, atStepEnd?: boolean): Promise<FlushedMsg>;
   /** Sends the world's changed record for the next flush (no reply); nothing on a closed client. */
   record(world: WorldRecord): void;
   /**
@@ -303,11 +304,11 @@ export function createSimClient(spawn: () => SimWorkerLike, o: { onFailure(e: Er
         pending.set(id, { kind: 'diff', cx, cz, resolve });
       });
     },
-    flush(state, history) {
+    flush(state, history, atStepEnd) {
       if (closed) return Promise.reject(new SimFailed('the sim failed or was disposed'));
       const id = nextId++;
       return new Promise<FlushedMsg>((resolve, reject) => {
-        post({ type: 'flush', id, state, history });
+        post(atStepEnd === true ? { type: 'flush', id, state, history, atStepEnd } : { type: 'flush', id, state, history });
         pending.set(id, { kind: 'flush', resolve, reject });
       });
     },

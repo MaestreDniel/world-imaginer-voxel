@@ -206,6 +206,14 @@ describe('the sim client (SP5a spec §2.1, §2.5)', () => {
     expect(w.posted.at(-1)).toEqual({ type: 'flush', id: lastId(w), state, history: null });
     w.reply(flushedReply(lastId(w), false));
     expect(await q).toEqual(flushedReply(lastId(w), false));
+    // The autosave timer's flush may wait for an open water step's commit (SP7c §5.5): `atStepEnd` posted only when true.
+    const a = sim.flush(state, null, true);
+    expect(w.posted.at(-1)).toEqual({ type: 'flush', id: lastId(w), state, history: null, atStepEnd: true });
+    w.reply(flushedReply(lastId(w), true));
+    await a;
+    void sim.flush(state, null, false);
+    expect(w.posted.at(-1)).toEqual({ type: 'flush', id: lastId(w), state, history: null });
+    w.reply(flushedReply(lastId(w), true));
     sim.record(world);
     expect(w.posted.at(-1)).toEqual({ type: 'record', world });
     expect([sim.failed, failures]).toEqual([false, 0]);

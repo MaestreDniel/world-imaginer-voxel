@@ -885,6 +885,9 @@ describe('the sim worker\'s messages (SP5a spec §2.1)', () => {
     expect(parseToSim(flushMsg({ history: { worldId: 'w1', done: [], undone: [], steps: [] } }))).not.toBeNull();
     expect(parseToSim(flushMsg({ history: write }))).not.toBeNull();
     expect(parseToSim(flushMsg({ history: { ...write, done: [4, 2 ** 32 - 1] } }))).not.toBeNull();
+    // The autosave timer's (SP7c §5.5): it may wait for an open water step's commit.
+    expect(parseToSim(flushMsg({ atStepEnd: true }))).not.toBeNull();
+    expect(parseToSim(flushMsg({ atStepEnd: false }))).not.toBeNull();
     expect(parseToSim(record())).not.toBeNull();
     expect(parseFromSim(flushedOk())).not.toBeNull();
     expect(parseFromSim(flushedOk({ columns: 0, bytes: 0, syncMs: 0, commitMs: 0 }))).not.toBeNull();
@@ -898,6 +901,7 @@ describe('the sim worker\'s messages (SP5a spec §2.1)', () => {
     ['a flush whose state has no string worldId', flushMsg({ state: { ...state, worldId: 1 } })],
     ['a flush whose state has a NaN updated', flushMsg({ state: { ...state, updated: Number.NaN } })],
     ['a flush whose history is neither null nor an object', flushMsg({ history: 'none' })],
+    ['a flush whose atStepEnd is not a boolean', flushMsg({ atStepEnd: 1 })],
     ['a flush without a history', flushMsg({ history: undefined })],
     ['a flush whose history is a v1 record (its steps inline)', flushMsg({ history: { worldId: 'w1', done: [{ edits: [] }], undone: [] } })],
     ['a flush whose history has no steps array', flushMsg({ history: { worldId: 'w1', done: [0], undone: [] } })],

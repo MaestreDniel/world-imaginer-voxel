@@ -96,13 +96,24 @@
  *   `currentClass(x, y, z)` (§6.4, D6: the empty bucket's take) is `voxelClass` over the store's value and generated
  *   value with the classifier's `classOf`, absent before the first `simResume` (a take then removes, as before SP7c).
  * - **Steps** (§4.2; rulings R59, the user's O2): the engine commits a step's writes once, when the step closes, so the
- *   store and the page see whole steps only. A message that must not meet a step's staged writes closes an open step
- *   first (`closeStep`), its commit folded into the pending post at once (so the reply that follows posts it first,
- *   D23): an edit batch (an edit is never overwritten by a later commit), a flush or backup (every save lies between
- *   whole steps: conservation, and the reload's exact phase, R-b), a `view` (the step's writes land while the old
- *   disc's holds keep their columns, §5.2) and a `simPause` (an Apply's refill never meets staged writes, §8.3). A
- *   throw out of that commit latches as a tick's does. `stop()` commits nothing: no store write after it (the page
- *   flushes before it leaves, which closed the step).
+ *   store and the page see whole steps. No save and no disc change may meet a step's staged writes, so a message that
+ *   would is settled against an open step one of two ways (Task 45h's review I1):
+ *   - **It waits for the step's commit** (at most the step's ticks, ≤ 200 ms): the autosave timer's flush
+ *     (`atStepEnd`), a backup, a `view` and a `record` arriving behind one of them wait in arrival order and run when
+ *     the step closes, right after its commit is folded into the pending post (so `viewed` and `flushed` follow it,
+ *     D23). So a draining flood's periodic saves and the camera's column crossings never split a step: the run does not
+ *     depend on when they arrive. A step still open after `REVEAL_TICKS_WATER` loop ticks since the first waiter (held
+ *     ticks, or a full store's ticks, keep it open) is committed then, so no wait is longer.
+ *   - **It commits the step first** (`closeStep`), its commit folded into the pending post at once (so the reply that
+ *     follows posts it first, D23), then runs the waiting messages, then itself: an edit batch (an edit is never
+ *     overwritten by a later commit, and its reply is not delayed), a flush without `atStepEnd` (hide, close, leave:
+ *     the page may not wait) and a `simPause` (an Apply's refill never meets staged writes, §8.3).
+ *   So every save lies between whole steps (conservation, and the reload's exact phase, R-b), and a step's writes land
+ *   while the old disc's holds keep their columns (§5.2). `attach`, `diff`, `copy` and `simResume` neither wait nor
+ *   commit. A throw
+ *   out of a commit latches as a tick's does, and a latch runs the waiting messages at once (each answered as after a
+ *   latch: a flush or backup INTERNAL, a `view` `viewed` with no disc change). `stop()` commits nothing and drops the
+ *   waiting messages: no store write after it (the page flushes before it leaves, which closed the step).
  * - **`ticked`** (unsolicited): each tick's commit (`takeCommitted`) is folded into the pending post: `dirty` a set of
  *   colKeys, and each touched column's `diffs.has` as it was before its first change since the last post, from which
  *   the entry changes are read at post time (a column whose entries came and went in between is in neither set). The
@@ -135,7 +146,7 @@
  *   those columns dirty, so the next flush writes them with the page's `record` carrying `fluidSim: 1`; with `fluidSim`
  *   true the entries load as they are, so a permanent entry the sim wrote stays permanent across reloads.
  */
-import { SIM_POST_MS } from '../core/constants';
+import { REVEAL_TICKS_WATER, SIM_POST_MS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../core/coords';
 import { parseHex64, type Hash64 } from '../core/hash';
 import { checkParams } from '../core/params/kit';
@@ -162,6 +173,9 @@ import {
   parseToSim, unpackEdits, type BackedUpMsg, type BackupMsg, type ErrorCode, type FlushedMsg, type FlushMsg, type FromSim, type LoadMsg, type RecordMsg,
   type SimResumeMsg, type TickedMsg, type ToSim, type ViewMsg,
 } from './protocol';
+
+/** The messages that wait for an open step's commit (the module comment's "Steps"), and where their replies go. */
+type StepWaiter = { readonly m: FlushMsg | BackupMsg | ViewMsg | RecordMsg; readonly post: (r: SimReply) => void };
 
 /** The sim's limbo retry interval while entries are left (§2.1: it has no reply loop like the pool's). */
 export const SIM_DRAIN_MS = 100;
@@ -483,6 +497,10 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   const unloaded: Array<{ readonly cx: number; readonly cz: number; readonly ticks: readonly FluidTick[] }> = [];
   /** The engine's `simTick` at the last flush's encoding (§8.1: a pending tick's `dueOffset` falls each tick). */
   let flushedAtTick = 0;
+  /** The messages waiting for the open step's commit, in arrival order (the module comment's "Steps"). */
+  const stepWaiting: StepWaiter[] = [];
+  /** The loop ticks run since the first of them arrived (at `REVEAL_TICKS_WATER` the step is committed). */
+  let stepWaitTicks = 0;
 
   /** The busy ticks' p95 over the last `TICK_P95_WINDOW_MS` (nearest rank), 0 with none. */
   const tickP95 = (): number => {
@@ -559,6 +577,11 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     }
     fold(engine!.access.takeCommitted());
     pendPost();
+    // The step closed (or has kept its waiters a step's ticks): the messages waiting for it run now.
+    if (stepWaiting.length > 0) {
+      if (!engine!.sim.stepOpen) runWaiting();
+      else if (++stepWaitTicks >= REVEAL_TICKS_WATER) settleStep();
+    }
   };
   /** Posts the pending `ticked` when `SIM_POST_MS` passed since the last post, else arms the post's timer. */
   const pendPost = (): void => {
@@ -581,6 +604,43 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     fold(engine.access.takeCommitted());
     pendPost();
   };
+  /**
+   * Runs the messages waiting for the step's commit, in arrival order (the step closed, or the handler latched: each
+   * then answers as after a latch). One at a time off the queue, so a throw out of one leaves the rest for the latch's
+   * own run.
+   */
+  const runWaiting = (): void => {
+    stepWaitTicks = 0;
+    while (stepWaiting.length > 0) {
+      const w = stepWaiting.shift()!;
+      const m = w.m;
+      if (m.type === 'flush') onFlush(m, w.post);
+      else if (m.type === 'backup') onBackup(m, w.post);
+      else if (m.type === 'view') onView(m, w.post);
+      else onRecord(m, w.post);
+    }
+  };
+  /** Commits an open step now (a throw latches), then runs the messages waiting for it. */
+  const settleStep = (): void => {
+    if (failed === null) {
+      try {
+        closeOpenStep();
+      } catch (e) {
+        onError(e);
+      }
+    }
+    runWaiting();
+  };
+  /**
+   * `m` waits for the open step's commit (the module comment's "Steps"): an autosave flush (`atStepEnd`), a backup or a
+   * `view` while a step is open and the loop runs, or any of them, or a `record`, behind a message already waiting.
+   */
+  const waitsForStep = (m: ToSim): boolean => {
+    const kind = m.type === 'view' || m.type === 'backup' || (m.type === 'flush' && m.atStepEnd === true) ? 1 : m.type === 'record' ? 2 : 0;
+    if (kind === 0) return false;
+    if (stepWaiting.length > 0) return true;
+    return kind === 1 && engine !== null && engine.sim.stepOpen && resumed && failed === null && !stopped;
+  };
   /** Arms the loop's timer when it may run (resumed, not latched, not stopped) and the engine has work. */
   const wake = (): void => {
     if (engine !== null && resumed && failed === null && !stopped) engine.loop.wake();
@@ -588,11 +648,15 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   /** Posts `r`, after any pending `ticked` (D23), latching the handler (and stopping the loop) on its first `error` reply. */
   const send = (r: SimReply, post: (r: SimReply) => void): void => {
     if (hadEntries.size > 0 && !stopped) postTicked(post);
+    let latch = false;
     if (r.msg.type === 'error' && failed === null) {
       failed = `${r.msg.code}: ${r.msg.message}`;
       engine?.loop.stop();
+      latch = true;
     }
     post(r);
+    // No tick closes the step after a latch: the messages waiting for it are answered now.
+    if (latch && stepWaiting.length > 0) runWaiting();
   };
   /** A throw out of a tick (§4.5): an `error` reply on the channel, which latches. */
   const onError = (e: unknown): void => {
@@ -699,18 +763,22 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     resumed = true;
     wake();
   };
-  /** A `view` arriving: the engine's disc set (the re-park), the loop woken, answered `viewed` after any pending `ticked`. */
+  /**
+   * A `view` arriving (or run when the step it waited for closed): the engine's disc set (the re-park), the loop woken,
+   * answered `viewed` after any pending `ticked`. After a latch the disc stays (`setDisc` would commit a step a throw
+   * left half evaluated): `viewed` only.
+   */
   const onView = (m: ViewMsg, post: (r: SimReply) => void): void => {
     if (engine === null) return send(err(null, 'NOT_ATTACHED', 'no attach yet'), post);
     if (failed === null) {
       try {
         closeOpenStep();
+        engine.sim.setDisc(m.cx, m.cz, m.simDistance);
       } catch (e) {
         return onError(e);
       }
+      wake();
     }
-    engine.sim.setDisc(m.cx, m.cz, m.simDistance);
-    wake();
     send({ msg: { type: 'viewed', seq: m.seq }, transfer: [] }, post);
   };
 
@@ -844,6 +912,13 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
 
   const run = (raw: unknown, post: (r: SimReply) => void): void => {
     const m = parseToSim(raw);
+    if (m !== null && waitsForStep(m)) {
+      stepWaiting.push({ m: m as StepWaiter['m'], post });
+      return;
+    }
+    // A message that cannot wait commits the open step first and runs the messages waiting for it (the module
+    // comment's "Steps"), so they keep their order with it; it then closes no step of its own.
+    if (m !== null && stepWaiting.length > 0 && (m.type === 'edits' || m.type === 'flush' || m.type === 'simPause' || m.type === 'load')) settleStep();
     if (m !== null && m.type === 'flush') return onFlush(m, post);
     if (m !== null && m.type === 'record') return onRecord(m, post);
     if (m !== null && m.type === 'backup') return onBackup(m, post);
@@ -978,6 +1053,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     stop() {
       stopped = true;
       engine?.loop.stop();
+      stepWaiting.length = 0;
       if (postArmed) {
         clock.clear(postTimer);
         postArmed = false;
