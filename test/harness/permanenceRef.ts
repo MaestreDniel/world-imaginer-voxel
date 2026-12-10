@@ -8,8 +8,9 @@
  *   finite; else river wet → a river, permanent; else the sea, permanent. The rivers' and the sea's water, springs
  *   excepted, is **open water**.
  * - **Springs**: T's springs of the region (`springsOfRegion`) holding water, permanent; those with another spring
- *   among their 6 neighbours (two-faced, `A5.adjacentSprings`' rule, which fail SP7b's predicate by design, as F4
- *   leaves them out) are left out of every part. Springs are not open water.
+ *   among their 6 neighbours (two-faced, `A5.adjacentSprings`' rule) fail SP7b's predicate by design, so the runtime's
+ *   rule 1 classes them as untagged water, and so does the reference: by their corner, under the sea, river or lake
+ *   parts (Task 48 Step 0, rulings R20 m3; before it they were left out of every part). Springs are not open water.
  * - **Tagged proto water** (cave byte ≠ 0), Point 2 (b): per column C, a breadth-first search over 6-neighbours from
  *   each tagged water voxel of C, through tagged proto water inside C's 3 × 3 (full height; clipped to the region for
  *   the region's outer ring, whose classes reach no interior voxel); a component joins when one of its voxels is a
@@ -38,7 +39,7 @@ import type { WaterBox } from './water';
 export interface PermanenceRegionCounts {
   /** T's water springs (adjacent ones left out): runtime not permanent. */
   spring: [n: number, mismatch: number];
-  /** Untagged non-spring proto water at sea or lake corners (the sea/lake boundary, §10). */
+  /** Untagged non-spring proto water at sea or lake corners (the sea/lake boundary, §10), two-faced springs included. */
   sea: [number, number];
   /** Untagged non-spring proto water at river corners. */
   river: [number, number];
@@ -125,7 +126,7 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
   const taggedPerm = new Uint8Array(bytes);
   const joined = new Uint8Array(bytes);
 
-  // The springs: T's water springs, two-faced ones apart.
+  // The springs: T's water springs, two-faced ones apart (classed below as untagged water by their corner).
   const all = new Set<number>();
   for (let i = 0; i < springs.n; i++) all.add(springs.pos[i]!);
   const springAt = new Map<number, number>();
@@ -194,8 +195,8 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
             hasTagged[(cz - view.cz0) * view.w + (cx - view.cx0)] = 1;
             continue;
           }
-          if (springAt.has(k)) {
-            if (springAt.get(k) === GROUP_SPRING) nearSource(cx, cz);
+          if (springAt.get(k) === GROUP_SPRING) {
+            nearSource(cx, cz);
             continue;
           }
           const g = cornerGroup(sampleOf(cx, cz), cornerOf(lx, lz));
@@ -325,7 +326,7 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
     protoPermanent: (k) => {
       if (bitAt(tagged, k)) return bitAt(taggedPerm, k);
       if (bitAt(open, k)) return true;
-      return springAt.has(k);
+      return springAt.get(k) === GROUP_SPRING;
     },
     withheld: (k) => (bitAt(tagged, k) ? !bitAt(taggedPerm, k) : bitAt(lake, k)),
     joinedGlobally: (k) => bitAt(joined, k),
@@ -345,7 +346,7 @@ const EXAMPLES_PER_CLASS = 20;
  * `PermanenceRegionCounts` over every interior voxel whose settled byte (`fl`, `settledBytes`' array) holds water: the
  * reference's class (`ref`; for non-proto water, permanent when `permanentOnly`, the permanent-only settle's entries,
  * holds exactly its settled byte) against `runtime(x, y, z)` (1 permanent, 0 finite, anything else missing: a
- * mismatch). Adjacent springs are left out. `stats` are the runtime classifier's (`Permanence.stats`).
+ * mismatch). Adjacent springs count as untagged water by their corner. `stats` are the runtime classifier's (`Permanence.stats`).
  */
 export function permanenceRegionCounts(
   view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'>, interior: WaterBox, ref: PermanenceReference, fl: Uint8Array,
@@ -369,7 +370,6 @@ export function permanenceRegionCounts(
         const b = fl[k]!;
         if (!hasFluid(b) || fluidType(b) !== WATER) continue;
         const g = ref.group(k);
-        if (g === GROUP_ADJACENT_SPRING) continue;
         let cls: keyof typeof counts;
         let permanent: boolean;
         if (g === GROUP_NONE) {

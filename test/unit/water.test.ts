@@ -30,6 +30,7 @@ import { AIR, STONE } from '../../src/world/blocks/index';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { spreadSides } from '../harness/caveMetrics';
 import { meshFaceCounts, referenceSettle, referenceSettleKey, referenceSettleOrigins } from '../harness/refs';
+import { GROUP_LAKE, GROUP_RIVER, GROUP_SEA, permanenceReference } from '../harness/permanenceRef';
 import { genRegion, regionView, type RegionView } from '../harness/region';
 import {
   a2Parts, a2RegionCounts, a5Examples, a5Parts, a5RegionCounts, lakeAirAdjacentCount, lakeSpillCount, loadWaterRegion, ORIGIN_AQUIFER, ORIGIN_SKY_OPEN,
@@ -688,6 +689,25 @@ describe('A5: the springs and their falls (SP7a §13.1)', () => {
     expect(r.counts.springs).toBe(2);
     expect(r.counts.adjacentSprings).toBe(2);
     expect(a5Parts([r.counts]).adjacentSprings).toBe(2);
+  });
+
+  test('SP7c\'s permanence reference reads Task 23\'s two side-by-side springs as untagged water by their corner (two-faced, they fail `springOutlet`, so the runtime\'s rule 1 does): sea or river permanent, a lake finite and withheld (Task 48 Step 0; rulings R20 m3)', () => {
+    const { params, seed, a, b, build } = sideBySide();
+    const view = viewOf(build());
+    const list = regionSpringList(view, params);
+    springsOfRegion(view, seed, params, list);
+    expect(list.n).toBe(2);
+    // The runtime's side over the caves regions is A2's permanence parts (these springs sit on the view's edge column,
+    // whose 3 × 3 the runtime cannot read here).
+    const ref = permanenceReference(view, { x0: X0, z0: X0, x1: X1, z1: X1 }, list, createGenContext(seed, params));
+    for (const s of [a, b]) {
+      const at = `${s[0]},80,${s[1]}`;
+      const k = referenceSettleKey(view, s[0]!, 80, s[1]!);
+      const g = ref.group(k);
+      expect([GROUP_SEA, GROUP_RIVER, GROUP_LAKE], at).toContain(g);
+      expect(ref.protoPermanent(k), at).toBe(g !== GROUP_LAKE);
+      expect(ref.withheld(k), at).toBe(g === GROUP_LAKE);
+    }
   });
 
   test('borderRatio: a spring at each of a chunk\'s 256 positions, 60 of them on its border, reads 1', () => {
