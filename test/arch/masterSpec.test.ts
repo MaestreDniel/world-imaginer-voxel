@@ -359,7 +359,7 @@ import { describe, expect, test } from 'vitest';
 import { SUB_PROJECTS, type SubProjectId } from '../../src/core/ids';
 import {
   CARVER_CACHE_PATHS, CARVER_WINDOW_R, FLUID_CAP_LAVA, FLUID_CAP_WATER, FLUID_SEARCH_LAVA, FLUID_SEARCH_WATER, GENERATOR_VERSION,
-  ISLAND_RUN_MIN_BOTTOM,
+  ISLAND_RUN_MIN_BOTTOM, SIM_MAX_UPDATES,
 } from '../../src/core/constants';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { DEFAULT_SURFACE_RULES } from '../../src/core/params/defaultTrees';
@@ -381,7 +381,7 @@ import {
   PERSIST_FLUSH_P99_MAX_MS, REVEAL_FRAME_P95_MAX_MS, SIM_TICK_P95_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, TERRAIN_P50_MAX_MS,
   TERRAIN_P99_MAX_MS,
 } from '../bench/gates';
-import { revealFigures, type RevealOf } from '../harness/benchFiles';
+import { floodFigures, revealFigures, type FloodOf, type RevealOf } from '../harness/benchFiles';
 import { THRESHOLDS } from '../thresholds';
 import { SP_DEPS, STARTED_SPS } from '../harness/sp';
 import { DET_FILES } from './rules/banned';
@@ -4660,11 +4660,13 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(r10).not.toContain('which also owns');
     expect(line('15. **Scope creep.**')).toContain('After SP7e the app is a complete explorer and editor with water.');
     expect(line('16. **Reveal cost while flying (SP7b).**')).toBe('16. **Reveal cost while flying (SP7b).** Index writes and caps on the main thread and the iGPU; `reveal.frame`, the LR leg and every G1 cell (the Iris Xe; `docs/backlog.md:42`).');
-    // The risks after it renumbered, in order (u16 block states, audio autoplay).
+    // The risks after it renumbered, in order (u16 block states, audio autoplay), then SP7c's risk 19 (the SP7c spec §16
+    // item 14; rewritten in place by SP7c's Task 47).
     const s8 = text.slice(text.indexOf('## 8. Risks'), text.indexOf('## 9. '));
-    expect([...s8.matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]))).toEqual(Array.from({ length: 18 }, (_, i) => i + 1));
+    expect([...s8.matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]))).toEqual(Array.from({ length: 19 }, (_, i) => i + 1));
     expect(s8).toContain('\n17. **u16 block states.**');
     expect(s8).toContain('\n18. **Audio autoplay and CPU.**');
+    expect(s8).toContain('\n19. **The drain\'s pace and look (SP7c).**');
   });
 
   test('the Default receivers and SP12\'s lines, §18\'s four SP7b items delivered (SP7b spec §16 item 15; the exit wording)', () => {
@@ -4882,8 +4884,8 @@ describe('master spec amendments (SP7b §16)', () => {
 
   test('§7 as measured in SP7b: reveal.frame, decorate.column, mesh.section and the LR leg, each against the baselines, the bench files and its gate (SP7b spec §16 item 19)', () => {
     const measured = line('- **Measured in SP7b** (amended by SP7b): ');
-    // After SP7a's line, before the kill criterion.
-    expect(text).toContain(`${line('- **Measured in SP7a** (amended by SP7a): ')}\n${measured}\n- **Kill criterion:** `);
+    // After SP7a's line, before SP7c's (the SP7c spec §16 item 18; rewritten in place by SP7c's Task 47) and the kill criterion.
+    expect(text).toContain(`${line('- **Measured in SP7a** (amended by SP7a): ')}\n${measured}\n${line('- **Measured in SP7c** (amended by SP7c): ')}\n- **Kill criterion:** `);
     // Each Node row is a bench row; its p50 is the baseline as recorded at the SP7b spec's Task 27 (commit 64cffe0d's
     // test/baselines.json, nsPerEval to 3 decimals in ms). Pinned as literals: every later bench:record rewrites the live
     // file (SP7c Task 39 did), while §7's SP7b line keeps SP7b's figures (SP7c rulings R37).
@@ -5119,8 +5121,8 @@ describe('master spec amendments (SP7c §16)', () => {
     `${rows.filter(([, w]) => w !== skip).map(([t]) => t).join('; ')}.`;
 
   /**
-   * §1's entries naming SP7c's modules (item 16): the entry's head, the token it must hold, and the file that must exist.
-   * Tasks 10, 11, 16 and 22 append theirs; Task 47 the rest of item 16.
+   * §1's entries naming SP7c's modules (item 16): the entry's head, the token its head line must hold, and the file that
+   * must exist. Tasks 10, 11, 16 and 22 appended theirs; Task 47 the rest of item 16 (the engine's and the test entry's).
    */
   const SP7C_MODULES: Array<[head: RegExp, token: string, file: string]> = [
     [/^\s+sim\//, 'permanence.ts', 'src/sim/permanence.ts'],
@@ -5129,6 +5131,9 @@ describe('master spec amendments (SP7c §16)', () => {
     [/^\s+sim\//, 'fluidSim.ts', 'src/sim/fluidSim.ts'],
     [/^\s+sim\//, 'drainMap.ts', 'src/sim/drainMap.ts'],
     [/^\s+sim\//, 'simAccess.ts', 'src/sim/simAccess.ts'],
+    [/^\s+coordinator\.ts /, 'simRing.ts (SP7c)', 'src/engine/simRing.ts'],
+    [/^\s+\(SP7c: the permanence reference/, 'harness/permanenceRef.ts', 'test/harness/permanenceRef.ts'],
+    [/^\s+\(SP7c: the permanence reference/, 'metrics/fluidSim.metric.ts', 'test/metrics/fluidSim.metric.ts'],
   ];
 
   test('§10\'s SP7c split paragraph (SP7c spec §16 item 1)', () => {
@@ -5260,10 +5265,14 @@ describe('master spec amendments (SP7c §16)', () => {
 
   test('§2.2\'s bit 7 is the finite flag (SP7c spec §16 item 8)', () => {
     const lines = text.split('\n');
-    expect(lines).toContain('| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; ignored by every reader but the sim |');
+    // The user kept B1 (SP7c rulings R59): the mesher reads the bit for finite water's flat tops (the SP7c spec D15, §2.2).
+    const row = '| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; read by the sim, and by the mesher for finite water\'s flat tops (the SP7c spec D15, §2.2); ignored by every other reader |';
+    expect(lines).toContain(row);
     expect(lines, 'the master still reads bit 7 reserved').not.toContain('| 7 | reserved |');
-    // The row follows bit 6's in the fluid byte's table.
-    expect(lines[lines.indexOf('| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; ignored by every reader but the sim |') - 1]).toMatch(/^\| 6 \| `unsettled` /);
+    expect(text, 'the pre-B1 wording').not.toContain('ignored by every reader but the sim');
+    // The row follows bit 6's in the fluid byte's table, and item 8 quotes it.
+    expect(lines[lines.indexOf(row) - 1]).toMatch(/^\| 6 \| `unsettled` /);
+    expect(spec).toContain(`bit 7 "reserved" → "${row.slice('| 7 | '.length, -' |'.length)}"`);
     expect(FLUID_FINITE).toBe(128);
   });
 
@@ -5284,11 +5293,18 @@ describe('master spec amendments (SP7c §16)', () => {
   test('§1 names each SP7c module in its entry, which exists (SP7c spec §16 item 16)', () => {
     expect(SP7C_MODULES.length, 'SP7C_MODULES has no rows').toBeGreaterThan(0);
     for (const [head, token, file] of SP7C_MODULES) {
-      const entry = layoutEntry(head);
-      expect(entry, `§1 has no entry matching ${head}`).not.toBe('');
-      expect(entry, `§1's ${head} entry does not name ${token}`).toContain(token);
+      expect(layoutEntry(head), `§1 has no entry matching ${head}`).not.toBe('');
+      const headLine = text.split('\n').find((l) => head.test(l))!;
+      expect(headLine, `§1's ${head} line does not name ${token}`).toContain(token);
       expect(existsSync(`${ROOT_DIR}${file}`), `${file} does not exist`).toBe(true);
     }
+    // The six sim modules, the engine's ring and the test entry's reference and F file (Task 47).
+    expect(SP7C_MODULES.map(([, , file]) => file).sort()).toEqual([
+      'src/engine/simRing.ts', 'src/sim/drainMap.ts', 'src/sim/fluidSim.ts', 'src/sim/permanence.ts', 'src/sim/permanentFlow.ts', 'src/sim/simAccess.ts',
+      'src/sim/simReader.ts', 'test/harness/permanenceRef.ts', 'test/metrics/fluidSim.metric.ts',
+    ]);
+    // SP7c's test line follows SP7b's.
+    expect(text).toContain('        (SP7b: the replay reference in harness/refs.ts; F4 in metrics/caves.metric.ts and render.metric.ts)\n        (SP7c: the permanence reference in harness/permanenceRef.ts; F1-F3 in metrics/fluidSim.metric.ts, on harness/simWorld.ts and harness/simScenarios.ts; DT1.simDiffs in metrics/dt1Sim.metric.ts)\n');
     // The sim's modules stand before "(SP7c)", fluidSim.ts first; SP5a's edits.ts and diffStore.ts after it.
     expect(layoutEntry(/^\s+sim\//).trim()).toMatch(/^sim\/fluidSim\.ts( \w+\.ts)* \(SP7c\) edits\.ts diffStore\.ts \(SP5a\)/);
   });
@@ -5438,5 +5454,160 @@ describe('master spec amendments (SP7c §16)', () => {
     // The bounds cell: `floodEditVisibleP95` ≤ 50 ms among them (item 9), after SP7b's LR clause, before High.
     expect(cells[2]).toContain('the SP7b spec §13.4); the flood leg L15: frame p95 ≤ 16.7 ms, no frame > 33 ms, main thread p95 ≤ 6 ms, the sim\'s busy-tick p95 over the whole flood ≤ 4 ms, edit → visible p95 ≤ 50 ms during the flood (SP7c, LR\'s, P1\'s and G2\'s bounds, the SP7c spec §12.3). High:');
     expect(spec).toContain('- **G1** (M:1606): L15\'s flood parts, `floodEditVisibleP95` ≤ 50 ms among them;');
+  });
+
+  test('§1\'s sim entry lists every module in src/sim/: SP7c\'s six and SP5a\'s two (SP7c spec §16 item 16)', () => {
+    const entry = layoutEntry(/^\s+sim\/fluidSim\.ts /).trim();
+    expect(entry).toBe('sim/fluidSim.ts permanence.ts simReader.ts permanentFlow.ts drainMap.ts simAccess.ts (SP7c) edits.ts diffStore.ts (SP5a)   L2');
+    const listed = entry.split(/\s+/).filter((t) => t.endsWith('.ts')).map((t) => t.replace(/^sim\//, '')).sort();
+    const files = readdirSync(`${ROOT_DIR}src/sim`).filter((f) => f.endsWith('.ts')).sort();
+    expect(files).toEqual(['diffStore.ts', 'drainMap.ts', 'edits.ts', 'fluidSim.ts', 'permanence.ts', 'permanentFlow.ts', 'simAccess.ts', 'simReader.ts']);
+    expect(listed).toEqual(files);
+  });
+
+  /**
+   * §7's "Measured in SP7c" figures as recorded, literals (rulings R37: every `bench:record` rewrites the live files):
+   * the p50s of `test/baselines.json` and the p99s of its run at Task 39's record (3da05923), `sim.classify`'s p95 over
+   * that record and its passes, and `assets/sp7c/sim-tick.json` as committed at Task 45h (e92cb061: the 5-tick grid and
+   * the step's single commit). Task 49 rewrites them if the exit re-records.
+   */
+  const SP7C_RECORD = {
+    simTick: { p50: '1.386', p99: '2.806' }, grid: { p50: '1.080', p95: '1.897', p99: '3.130' }, classify: { p50: '3.968', p95: '9.9-10.6' },
+    flushFlood: { p50: '0.273', p99: '0.497' }, cap: 256,
+  } as const;
+
+  test('§7\'s "Measured in SP7c" line: sim.tick, sim.classify, persist.flush.flood and L15, each against its record, the bench file and its gate (SP7c spec §16 item 18)', () => {
+    const measured = line('- **Measured in SP7c** (amended by SP7c): ');
+    // After SP7b's line, before the kill criterion.
+    expect(text).toContain(`${line('- **Measured in SP7b** (amended by SP7b): ')}\n${measured}\n- **Kill criterion:** `);
+    // Each Node row is a bench row; its p50 is Task 39's recorded baseline.
+    const rows: readonly string[] = BENCH_ROWS;
+    const p50s: Readonly<Record<string, string>> = { 'sim.tick': SP7C_RECORD.simTick.p50, 'sim.classify': SP7C_RECORD.classify.p50, 'persist.flush.flood': SP7C_RECORD.flushFlood.p50 };
+    for (const row of ['sim.tick', 'sim.classify', 'persist.flush.flood']) {
+      expect(rows, `${row} is a bench row`).toContain(row);
+      const p50 = new RegExp(`\`${row.replace(/\./g, '\\.')}\`[^;]*? p50 ([0-9.]+) ms`).exec(measured)?.[1];
+      expect(p50, `${row}'s p50 is Task 39's recorded baseline`).toBe(p50s[row]);
+    }
+    // sim.tick at the shipping cap, Task 39's record and the grid's (`sim-tick.json` as committed at e92cb061).
+    expect(SIM_MAX_UPDATES).toBe(SP7C_RECORD.cap);
+    const simTick = JSON.parse(readFileSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7c/sim-tick.json`, 'utf8')) as { cap: number; p95Ms: number };
+    expect(simTick.cap, 'sim-tick.json was recorded at the shipping cap').toBe(SIM_MAX_UPDATES);
+    const { simTick: t, grid: g } = SP7C_RECORD;
+    expect(measured).toContain(`\`sim.tick\` (the F2 worst flood's busy ticks at \`SIM_MAX_UPDATES\` ${SIM_MAX_UPDATES}) p50 ${t.p50} ms, p99 ${t.p99} ms, and on the 5-tick grid with the step's single commit (the SP7c spec's Task 45h) p50 ${g.p50} ms, p95 ${g.p95} ms, p99 ${g.p99} ms (\`assets/sp7c/sim-tick.json\`), gated at p95 ≤ ${SIM_TICK_P95_MAX_MS} ms (read through p99) by \`SIM_TICK_P95_MAX_MS\`;`);
+    expect(Number(g.p99), 'the gate holds through p99').toBeLessThanOrEqual(SIM_TICK_P95_MAX_MS);
+    expect(measured).toContain(`p50 ${SP7C_RECORD.classify.p50} ms, p95 ${SP7C_RECORD.classify.p95} ms, recorded;`);
+    expect(measured).toContain(`p50 ${SP7C_RECORD.flushFlood.p50} ms, p99 ${SP7C_RECORD.flushFlood.p99} ms, gated at p99 ≤ ${PERSIST_FLUSH_P99_MAX_MS} ms by \`PERSIST_FLUSH_P99_MAX_MS\`;`);
+    // L15: the committed Chrome file's G1.flood parts, and G1's bounds.
+    const bench = JSON.parse(readFileSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7c/bench-iris-chrome.json`, 'utf8')) as { flood?: FloodOf };
+    const l15 = floodFigures(bench);
+    expect(l15.failures).toEqual([]);
+    const stated = /\(`assets\/sp7c\/bench-iris-chrome\.json`\): `floodP95` ([0-9.]+) ms, `floodOver33` (\d+), `floodMainP95` ([0-9.]+) ms, `floodTickP95` ([0-9.]+) ms \([^)]*\), `floodEditVisibleP95` ([0-9.]+) ms, gated at ≤ ([0-9.]+) ms, (\d+), ≤ ([0-9.]+) ms, ≤ ([0-9.]+) ms and ≤ ([0-9.]+) ms \(G1's bounds\); `floodRemeshHzMax` (\d+) Hz and `simDropped` (\d+), recorded;/.exec(measured);
+    expect(stated, '§7 states L15\'s five parts, their bounds and the recorded figures').not.toBeNull();
+    const n = stated!.slice(1).map(Number);
+    const parts = ['floodP95', 'floodOver33', 'floodMainP95', 'floodTickP95', 'floodEditVisibleP95'] as const;
+    parts.forEach((k, i) => {
+      expect(Math.abs(n[i]! - l15.gate[k]), `L15's ${k} as measured`).toBeLessThan(0.006);
+      expect(n[5 + i], `L15's ${k} bound is G1's`).toBe(THRESHOLDS.G1?.[k]?.max);
+    });
+    expect([n[10], n[11]], 'floodRemeshHzMax and simDropped as recorded').toEqual([l15.recorded!.floodRemeshHzMax, l15.recorded!.simDropped]);
+    expect(measured).toContain(`the largest 2 s window's p95 ${l15.recorded!.floodTickWindowP95Max!.toFixed(3)} ms, recorded`);
+    expect(measured.endsWith('Firefox\'s four frame figures are recorded by the user at the exit (`assets/sp7c/bench-iris-firefox.json`, the SP7c spec\'s Task 50).')).toBe(true);
+  });
+
+  test('§8\'s risks 9, 10 and 19 (SP7c spec §16 item 14)', () => {
+    expect(line('9. **Fluid runaway**').endsWith(`. Caps, sim distance, remesh throttle, dense diff format, F2. SP7c (amended by SP7c): finite volume, permanent flows capped at 12, the measured update cap (\`SIM_MAX_UPDATES\` ${SIM_MAX_UPDATES}, overflow deferred), the remesh throttle, F2 and L15.`)).toBe(true);
+    const r10 = line('10. **Truncated settle fronts that look like walls.**');
+    // SP7b's clause stays (MST's SP7b pin); SP7c's sentence is appended.
+    expect(r10).toContain('policy B needs SP7c (the sim\'s ticks)');
+    expect(r10.endsWith(' SP7c (amended by SP7c): policy B not needed (A2 met).')).toBe(true);
+    expect(line('19. **')).toBe('19. **The drain\'s pace and look (SP7c).** Local rules drain a lake as a ripple from the hole; the pace is judged by the user before tuning (the SP7c spec §13.2), and the drain map\'s bound stays the opening column\'s 3 × 3 (the user\'s 1a).');
+    const s8 = text.slice(text.indexOf('## 8. Risks'), text.indexOf('## 9. '));
+    expect([...s8.matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]))).toEqual(Array.from({ length: 19 }, (_, i) => i + 1));
+  });
+
+  test('§4.16 unchanged by SP7c (SP7c spec §16 item 19)', () => {
+    const at416 = text.indexOf('### 4.16 Graphics presets');
+    const s416 = text.slice(at416, text.indexOf('### 4.17 ', at416));
+    expect(s416.split('\n')).toContain('| sim distance | 4 | 6 | 8 | 8 |');
+    expect(s416).toContain('- The sim distance row holds the presets\' defaults, each clamped to RD, the user\'s setting overriding (SP7b: Settings › Graphics\' "Simulation distance", 2 … RD, default Medium\'s 6); only Medium exists until SP11, which adds Low 4, High 8 and Ultra 8.');
+    expect(s416, 'the sim distance\'s presets are SP11\'s').not.toContain('SP7c');
+  });
+
+  test('SP7c\'s Exit line before the exit (SP7c spec §16 item 21)', () => {
+    // Pre-exit: Task 49 Step 0 rewrites it to "- **Exit:** as the SP7c spec §19 (…".
+    const exit = spEntry('SP7c', 'SP7d').split('\n').find((l) => l.startsWith('- **Exit:** '));
+    expect(exit, 'SP7c\'s entry has an Exit line').toBeDefined();
+    expect(exit!.startsWith('- **Exit:** F1, F2, F3; DT1 with the sim\'s diffs; P1 tick p95 ≤ 4 ms')).toBe(true);
+  });
+
+  test('no "Received from SP7c" line before the exit (SP7c spec §16 item 20)', () => {
+    // Pre-exit: Task 49 Step 0 writes SP7d's, SP7e's, SP11's and SP12's from the SP7c spec §17.
+    for (const [id, next] of [['SP7d', 'SP7e'], ['SP7e', 'SP8a'], ['SP11', 'SP12']] as const) expect(spEntry(id, next), id).not.toContain('Received from SP7c');
+    const sp12 = text.slice(text.indexOf('**SP12 — '));
+    expect(sp12.slice(0, sp12.indexOf('\n\n')), 'SP12').not.toContain('Received from SP7c');
+  });
+
+  /** §20's rows handed to SP7e, each by a key phrase SP7e's entry holds (19 at f0806aa2). */
+  const SP7E_PHRASES: Readonly<Record<string, string>> = {
+    O1: 'The lava sim at about 1/6', O2: 'obsidian', O3: 'caps 12 / 14 at runtime', O6: 'paste', O7: 'ghost', O9: 'current\'s push',
+    O15: 'lava springs and abyss falls permanent', O16: 'the bucket, paste, cut and move ticks', O18: 'pasted generated waterfall',
+    O21: 'lava on the same model, slower', O24: 'lagos como Minecraft', O25: 'Minecraft\'s speeds', O27: 'the bucket, paste, cut and move ticks',
+    O32: 'reactions', O35: 'caps 12 / 14 at runtime', O42: 'contacts at depth', O44: 'unit tests for drains and reactions', O50: 'MVP line',
+    O51: 'beyond obsidian and cobblestone',
+  };
+  /** The SP7c spec's §20 table: id, obligation, where it lands. */
+  const s20 = spec.slice(spec.indexOf('\n## 20. Where every obligation lands\n'), spec.indexOf('\n## 21. '));
+  const s20Rows = [...s20.matchAll(/^\| (O\d+) \| (.*) \| ([^|]*) \|$/gm)].map((m) => ({ id: m[1]!, lands: m[3]! }));
+
+  test('§20 places every obligation (SP7c spec §16 item 22; §20)', () => {
+    expect(s20Rows.map((r) => r.id), 'O1 … O52 in order').toEqual(Array.from({ length: 52 }, (_, i) => `O${i + 1}`));
+    for (const { id, lands } of s20Rows) {
+      expect(lands, `${id} lands somewhere`).toMatch(/SP7c §\d+(\.\d+)?|→ SP7e|→ SP11|§16 items? \d+|Non-goals/);
+      // Each section it names is one of this spec's headings.
+      for (const m of lands.matchAll(/SP7c §(\d+(?:\.\d+)?)/g)) {
+        const heading = m[1]!.includes('.') ? `\n### ${m[1]} ` : `\n## ${m[1]}. `;
+        expect(spec, `${id}: SP7c §${m[1]} is a heading`).toContain(heading);
+      }
+      if (/Non-goals/.test(lands)) expect(spec).toContain('\n## Non-goals\n');
+    }
+    // The rows handed to SP7e, each in SP7e's entry by its key phrase.
+    const sp7e = spEntry('SP7e', 'SP8a');
+    expect(Object.keys(SP7E_PHRASES), 'the rows holding "→ SP7e"').toEqual(s20Rows.filter((r) => r.lands.includes('→ SP7e')).map((r) => r.id));
+    for (const [id, phrase] of Object.entries(SP7E_PHRASES)) expect(sp7e, `${id} in SP7e's entry`).toContain(phrase);
+    // O48 → SP11: SP11's entry at the exit (Task 49 Step 0); before it, the SP7c spec's §17 hands SP11 the D31 note.
+    expect(s20Rows.find((r) => r.id === 'O48')!.lands).toContain('→ SP11');
+    const sp11 = spEntry('SP11', 'SP12');
+    if (sp11.includes('Received from SP7c')) expect(sp11).toContain('D31');
+    else {
+      const s17 = spec.slice(spec.indexOf('\n## 17. Notes handed to later SPs\n'), spec.indexOf('\n## 18. '));
+      expect(s17.slice(s17.indexOf('\n- **SP11:**'), s17.indexOf('\n- **SP12:**')), 'the SP7c spec §17 hands SP11 the D31 note').toContain('D31');
+    }
+  });
+
+  test('§20 maps every SP7b row handed to SP7c (SP7c spec §20)', () => {
+    const sp7bSpec = readFileSync(`${ROOT_DIR}docs/superpowers/specs/2026-11-28-sp7b-water-reveal-design.md`, 'utf8');
+    const b20 = sp7bSpec.slice(sp7bSpec.indexOf('\n## 20. Where every obligation lands\n'), sp7bSpec.indexOf('\n## Exit evidence\n'));
+    const handed = [...b20.matchAll(/^\| ([A-Z]\d+\+?) \| (.*) \| ([^|]*) \|$/gm)].filter((m) => /→ SP7c|→ 'SP7c'|→ after SP7c/.test(m[3]!)).map((m) => m[1]!);
+    expect(handed.length, 'the SP7b rows handed to SP7c (41 at f0806aa2)').toBe(41);
+    const para = s20.slice(s20.indexOf('**SP7b\'s §20 rows handed to SP7c**')).split('\n')[0]!;
+    expect(para, 'no mapping paragraph').toMatch(/^\*\*SP7b's §20 rows handed to SP7c\*\*/);
+    // Each as `SP7b-<id>`, or as `-<id>` in a list after one ("SP7b-O28, -O33, -O34").
+    const mapped = new Set<string>();
+    for (const m of para.matchAll(/SP7b-([A-Z]\d+\+?)((?:, -[A-Z]\d+\+?)*)/g)) {
+      mapped.add(m[1]!);
+      for (const k of m[2]!.matchAll(/-([A-Z]\d+\+?)/g)) mapped.add(k[1]!);
+    }
+    expect(handed.filter((id) => !mapped.has(id)), 'SP7b rows handed to SP7c and not mapped').toEqual([]);
+    // Every target (`→ O<n>`, `O<n>-O<m>`) is a row of the table.
+    const ids = new Set(s20Rows.map((r) => r.id));
+    for (const m of para.matchAll(/→ ([^;(]*)/g)) {
+      for (const o of m[1]!.matchAll(/O(\d+)(?:-O(\d+))?/g)) {
+        for (let i = Number(o[1]); i <= Number(o[2] ?? o[1]); i++) expect(ids.has(`O${i}`), `→ O${i} is a row`).toBe(true);
+      }
+    }
+  });
+
+  test('every SP7c §16 item is pinned in this describe (SP7c spec §16; SP6a\'s P52 helper)', ({ task }) => {
+    expectSectionItemsPinned(task, 'SP7c', '2026-12-04-sp7c-water-sim-design.md', '## 16. Master-spec amendments made with this spec', '## 17. Notes handed to later SPs', 'SP7c spec §16', 22);
   });
 });
