@@ -1404,6 +1404,23 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
   }
 
   /**
+   * `sceneFluid` plus the 3 × 3 flooded with sources from y 48 to `top` (section 7 uniform in every column), its top
+   * layer at y `top` in the centre column's x, z 2 … 13 of levels 0 … 7, some unsettled.
+   */
+  function floodedFluid(top: number): Map<string, number> {
+    const at = sceneFluid();
+    for (let z = -16; z < 32; z++) {
+      for (let x = -16; x < 32; x++) {
+        for (let y = 48; y <= top; y++) {
+          const inner = y === top && x >= 2 && x < 14 && z >= 2 && z < 14;
+          at.set(`${x},${y},${z}`, inner ? packFluid(FLUID_WATER, (x + z) & 7, false, (x & 3) === 0) : WATER_SOURCE);
+        }
+      }
+    }
+    return at;
+  }
+
+  /**
    * A hand-built 3 × 3 of Published columns around (0, 0), light 0xF0: stone at y ≤ 3 and at the voxels `stone` holds
    * (`x,y,z` keys), the fluid from `at` (`x,y,z` → byte), air elsewhere.
    */
@@ -1468,15 +1485,7 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
     // every column, each voxel with water above) under a top layer at y 64 of levels 0 … 7 in the centre column, some
     // unsettled. Finite water drawn full (falling, or with water above) keeps today's mesh; a finite surface voxel draws
     // a flat top (the describe "finite water draws flat tops").
-    const at = sceneFluid();
-    for (let z = -16; z < 32; z++) {
-      for (let x = -16; x < 32; x++) {
-        for (let y = 48; y <= 64; y++) {
-          const inner = y === 64 && x >= 2 && x < 14 && z >= 2 && z < 14;
-          at.set(`${x},${y},${z}`, inner ? packFluid(FLUID_WATER, (x + z) & 7, false, (x & 3) === 0) : WATER_SOURCE);
-        }
-      }
-    }
+    const at = floodedFluid(64);
     const full = (k: string, b: number): boolean => {
       const [x, y, z] = k.split(',').map(Number) as [number, number, number];
       return fluidFalling(b) || fluidType(at.get(`${x},${y + 1},${z}`) ?? NO_FLUID) === FLUID_WATER;
@@ -1505,16 +1514,7 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
       }
       return h.digest('hex').slice(0, 16);
     };
-    const flooded = sceneFluid();
-    for (let z = -16; z < 32; z++) {
-      for (let x = -16; x < 32; x++) {
-        for (let y = 48; y < 64; y++) {
-          const inner = y === 63 && x >= 2 && x < 14 && z >= 2 && z < 14;
-          flooded.set(`${x},${y},${z}`, inner ? packFluid(FLUID_WATER, (x + z) & 7, false, (x & 3) === 0) : WATER_SOURCE);
-        }
-      }
-    }
-    const got = [scene(), storeFrom(flooded)].flatMap((s) => [{ ao: true, smoothLight: true }, { ao: false, smoothLight: false }]
+    const got = [scene(), storeFrom(floodedFluid(63))].flatMap((s) => [{ ao: true, smoothLight: true }, { ao: false, smoothLight: false }]
       .map((o) => hashOf(meshColumnPayload(s.neighborhood(0, 0), createMeshScratch(), o))));
     expect(got).toEqual(GENERATED_HASHES);
   });

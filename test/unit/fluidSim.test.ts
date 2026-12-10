@@ -1717,6 +1717,15 @@ describe('the 5-tick grid and the step-staged commit (SP7c §3.4 step 5, §4.2, 
     for (let x = 2; x <= 45; x++) for (let z = 4; z <= 5; z++) for (let y = 10; y <= 11; y++) w.write(x, y, z, (AIR << 8) | (WATER_SOURCE | FLUID_FINITE));
     return w;
   };
+  /**
+   * `lakeHole` with permanent water on the cavern's floor (untouched sources at y 1, the default class): the lake's
+   * water falling through the hole lands on it and is absorbed (§3.5), so `absorbed` moves (Task 45h's review m3, m4).
+   */
+  const lakeHoleSea = (): SimWorld => {
+    const w = lakeHole();
+    for (let x = 34; x <= 45; x++) for (let z = 4; z <= 5; z++) w.setFluid(x, 1, z, WATER_SOURCE);
+    return w;
+  };
   /** FNV-1a over `w`'s committed values (the store's, as the page sees them: a staged world writes `w` at its commits). */
   const hashOf = (w: SimWorld): number => {
     let h = 0x811c9dc5;
@@ -1746,13 +1755,15 @@ describe('the 5-tick grid and the step-staged commit (SP7c §3.4 step 5, §4.2, 
     expect(log.length).toBeGreaterThan(0);
   });
 
-  test('capped ≡ uncapped, step for step, while every step fits in its ticks: the committed world changes only at a step\'s commit, once per step, and equals the uncapped run\'s at every step\'s end', () => {
-    const run = (cap: number): { ends: number[]; perStep: number[]; commits: number[]; changes: number[]; spilled: number } => {
-      const w = lakeHole();
+  test('capped ≡ uncapped, step for step, while every step fits in its ticks, finite water alone and with permanent water below (Task 45h\'s review m4): the committed world changes only at a step\'s commit, once per step, and equals the uncapped run\'s at every step\'s end', () => {
+    const run = (make: () => SimWorld, cap: number): { ends: Array<[number, number]>; perStep: number[]; commits: number[]; changes: number[]; spilled: number } => {
+      const w = make();
       const sim = simOf(w, { maxUpdates: cap, world: stagedWorld(w, calls()) });
       edit(w, sim, 40, 9, 4, AIR << 8);
-      const ends: number[] = [];
-      const perStep: number[] = [];
+      // At each step's end: the committed world's hash and `absorbed`.
+      const ends: Array<[number, number]> = [];
+      // Ticks 1 … 4 lie in the grid's first step (tick 0's), every later grid tick opens the next (Task 45h's review m5).
+      const perStep: number[] = [0];
       const commits: number[] = [];
       const changes: number[] = [];
       let spilled = 0;
@@ -1766,40 +1777,65 @@ describe('the 5-tick grid and the step-staged commit (SP7c §3.4 step 5, §4.2, 
         const h = hashOf(w);
         if (h !== prev) changes.push(t);
         prev = h;
-        if (t % 5 === 4) ends.push(h);
+        if (t % 5 === 4) ends.push([h, sim.absorbed]);
       }
       return { ends, perStep, commits, changes, spilled };
     };
-    const free = run(1_000_000);
-    const most = Math.max(...free.perStep);
-    expect(most, 'a step of the uncapped run').toBeGreaterThan(8);
-    expect(free.spilled).toBe(0);
-    // The cap at which the busiest step takes 4 of its 5 ticks: every step fits, and the busy ones spill over.
-    const cap = Math.ceil(most / 4);
-    const capped = run(cap);
-    expect(capped.spilled, 'steps spilled over').toBeGreaterThan(0);
-    expect(capped.ends).toEqual(free.ends);
-    // The page's view: the store changes only at a commit tick (`changed` > 0), and at most once per step.
-    expect(capped.changes.every((t) => capped.commits.includes(t))).toBe(true);
-    const steps = capped.commits.map((t) => Math.floor(t / 5));
-    expect(new Set(steps).size, 'one commit per step').toBe(steps.length);
-    expect(capped.commits.some((t) => t % 5 !== 0), 'a commit at a spillover tick').toBe(true);
+    for (const [name, make] of [['lakeHole', lakeHole], ['lakeHoleSea', lakeHoleSea]] as const) {
+      const free = run(make, 1_000_000);
+      const most = Math.max(...free.perStep);
+      expect(most, `${name}: a step of the uncapped run`).toBeGreaterThan(8);
+      expect(free.spilled).toBe(0);
+      // The cap at which the busiest step takes 4 of its 5 ticks: every step fits, and the busy ones spill over.
+      const cap = Math.ceil(most / 4);
+      const capped = run(make, cap);
+      expect(capped.spilled, `${name}: steps spilled over`).toBeGreaterThan(0);
+      expect(capped.ends, name).toEqual(free.ends);
+      if (name === 'lakeHoleSea') expect(free.ends.at(-1)![1], 'the permanent water absorbed some of the lake').toBeGreaterThan(0);
+      // The page's view: the store changes only at a commit tick (`changed` > 0), and at most once per step.
+      expect(capped.changes.every((t) => capped.commits.includes(t)), name).toBe(true);
+      const steps = capped.commits.map((t) => Math.floor(t / 5));
+      expect(new Set(steps).size, `${name}: one commit per step`).toBe(steps.length);
+      expect(capped.commits.some((t) => t % 5 !== 0), `${name}: a commit at a spillover tick`).toBe(true);
+    }
   });
 
-  test('an over-full step commits at its last tick and its rest joins the next step: the committed volume (with `absorbed`) is conserved at every tick', () => {
-    const w = lakeHole();
+  test('an over-full step commits at its last tick and its rest joins the next step: the committed volume with `absorbed` (permanent water below, Task 45h\'s review m3) is conserved at every step\'s commit', () => {
+    const w = lakeHoleSea();
     const volume = w.finiteEighths();
     const sim = simOf(w, { maxUpdates: 8, world: stagedWorld(w, calls()) });
     edit(w, sim, 40, 9, 4, AIR << 8);
     let fallbacks = 0;
+    let between = 0;
     for (let t = 0; t < 400; t++) {
       const r = sim.tick();
       // A commit at a step's last tick with entries still deferred: the step held more than its 5 ticks could take.
       if (r.changed > 0 && sim.simTick % 5 === 4 && r.deferred > 0) fallbacks++;
+      // Between whole steps (inside one `absorbed` already counts its staged absorptions, which the world shows at the commit).
+      if (sim.stepOpen) continue;
+      between++;
       expect(w.finiteEighths() + sim.absorbed, `tick ${sim.simTick}`).toBe(volume);
     }
     expect(fallbacks, 'over-full steps').toBeGreaterThan(0);
+    expect(between, 'ticks between steps').toBeGreaterThan(0);
+    expect(sim.absorbed, 'absorbed by the permanent water').toBeGreaterThan(0);
     expect(sim.pendingCount(), 'still draining').toBeGreaterThan(0);
+  });
+
+  test('a refused commit takes its step\'s absorptions back (Task 45h\'s review m3): with permanent water below and every third commit refused, the committed volume with `absorbed` is conserved between steps', () => {
+    const w = lakeHoleSea();
+    const volume = w.finiteEighths();
+    let commits = 0;
+    let refused = 0;
+    const sim = simOf(w, { maxUpdates: 16, world: stagedWorld(w, calls(), { refuse: () => { if (++commits % 3 !== 0) return false; refused++; return true; } }) });
+    edit(w, sim, 40, 9, 4, AIR << 8);
+    for (let t = 0; t < 600; t++) {
+      sim.tick();
+      if (sim.stepOpen) continue;
+      expect(w.finiteEighths() + sim.absorbed, `tick ${sim.simTick}`).toBe(volume);
+    }
+    expect(refused, 'commits refused').toBeGreaterThan(10);
+    expect(sim.absorbed, 'absorbed by the permanent water').toBeGreaterThan(0);
   });
 
   test('(d) a refused commit re-schedules every voxel the whole step wrote, over its ticks, and its 6 neighbours; nothing of the step is written', () => {
@@ -1873,6 +1909,65 @@ describe('the 5-tick grid and the step-staged commit (SP7c §3.4 step 5, §4.2, 
     const next = sim.tick();
     expect(next.updates).toBeGreaterThan(0);
     expect(next.changed + next.staged).toBeGreaterThan(0);
+  });
+
+  test('after a tick threw (`failed`), setDisc, dropAllTicks and closeStep end the open step without committing it: nothing of the half-evaluated step reaches the world (Task 45h\'s review m1)', () => {
+    for (const close of ['setDisc', 'dropAllTicks', 'closeStep'] as const) {
+      const w = lakeHole();
+      const sw = stagedWorld(w, calls());
+      // The world's writes throw once `throwIn` runs down to 0: a throw in the middle of a tick's evaluations.
+      let throwIn = -1;
+      const thrower: EngineWorld = { ...sw, write: (x, y, z, v) => { if (throwIn === 0) throw new Error('boom'); if (throwIn > 0) throwIn--; sw.write(x, y, z, v); } };
+      const sim = simOf(w, { maxUpdates: 16, world: thrower });
+      edit(w, sim, 40, 9, 4, AIR << 8);
+      let r: TickReport = sim.tick();
+      while (!(r.staged > 0 && sim.stepOpen)) r = sim.tick();
+      const before = hashOf(w);
+      throwIn = 1;
+      expect(() => sim.tick(), close).toThrow('boom');
+      expect(sim.stepOpen, close).toBe(true);
+      if (close === 'setDisc') sim.setDisc(40, 0, 2);
+      else if (close === 'dropAllTicks') sim.dropAllTicks();
+      else expect(sim.closeStep(), 'nothing committed').toBe(0);
+      expect(hashOf(w), `${close}: the world as at the step's start`).toBe(before);
+      expect([sim.stepOpen, sim.failed], close).toEqual([false, true]);
+    }
+  });
+
+  test('(c) a parked entry resumed while a step is open joins it (Task 45h\'s review m4): evaluated in the step\'s spillover tick, its writes staged and committed with the step\'s', () => {
+    const w = lakeHole();
+    // A finite 8/8 voxel over a carved drop in column (0, −1), whose classes are not ready until `ready`: it parks.
+    w.setBlock(5, 3, -10, AIR).setBlock(5, 2, -10, AIR);
+    w.write(5, 3, -10, (AIR << 8) | (WATER_SOURCE | FLUID_FINITE));
+    let ready = false;
+    const log: Logged[] = [];
+    const sim = simOf(w, { maxUpdates: 16, log, world: stagedWorld(w, calls()), classReady: (cx, cz) => ready || cx !== 0 || cz !== -1 });
+    edit(w, sim, 40, 9, 4, AIR << 8);
+    scheduleAround(sim, 5, 3, -10);
+    let r: TickReport = sim.tick();
+    while (!(r.deferred > 0 && sim.stepOpen && sim.simTick % 5 !== 4)) r = sim.tick();
+    expect(sim.classifyParked, 'parked at its pop').toBeGreaterThan(0);
+    expect(Array.from(sim.parkedColumns())).toContain(colKey(0, -1));
+    const opened = sim.simTick - (sim.simTick % 5);
+    ready = true;
+    const cell = (): number[] => log.filter((e) => e.x === 5 && e.z === -10).map((e) => e.tick);
+    expect(cell()).toEqual([]);
+    // Resumed at the next tick's start (re-queued at the old simTick, delay 0): run in the open step's spillover tick.
+    sim.tick();
+    expect(cell().length, 'the fall written').toBeGreaterThan(0);
+    expect(cell().every((t) => t === sim.simTick)).toBe(true);
+    expect(sim.simTick - (sim.simTick % 5), 'inside the step opened at the grid tick').toBe(opened);
+    expect(sim.simTick % 5, 'a spillover tick').not.toBe(0);
+    // Staged until the step's commit, which carries it with the lake's writes.
+    let commit = sim.stepOpen ? 0 : sim.simTick;
+    if (commit === 0) expect(w.value(5, 3, -10) & 0xFF, 'staged while the step is open').toBe(WATER_SOURCE | FLUID_FINITE);
+    while (commit === 0) {
+      r = sim.tick();
+      if (!sim.stepOpen) commit = sim.simTick;
+    }
+    expect(commit - (commit % 5), 'committed by the same step').toBe(opened);
+    expect(w.value(5, 3, -10) & 0xFF, 'fallen at the commit').toBe(0);
+    expect(volumeOf(w.value(5, 2, -10) & 0xFF)).toBe(8);
   });
 });
 
