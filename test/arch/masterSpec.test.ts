@@ -4082,7 +4082,8 @@ describe('master spec amendments (SP7a §16)', () => {
   test('§6.4\'s A2 row after the settle reference, at its bounds (SP7a spec §16 item 16)', () => {
     const a2 = text.split('\n').find((l) => l.startsWith('| A2 |'));
     expect(a2, 'no A2 row in §6.4').toBeDefined();
-    expect(a2).toBe('| A2 | fluid voxels unsupported below or sideways after settle, **counting unsettled** / unsettled share. SP7a: over the caves regions\' interiors after the global settle reference, per group: `unsupported`, the fluid voxels the settle\'s rules (`fluidRules.ts`\' `ruleOffers`) would change in one application (a level a feeder would lower, a missing fall, a spread into a passable voxel), counting unsettled ones, over all fluid voxels / `unsettled`, the unsettled share (bit 6 outside the water/lava contacts); recorded by origin (sky-open, aquifer, spring: `harness/refs.ts`\' `referenceSettleOrigins`) and per km², the contacts apart (`A2.contacts`, SP7e\'s reactions); SP7c: `permanenceMismatch`, the runtime water classes against a harness reference per class, gated 0 for spring, sea, river and tagged (cave) water with the flow classes recorded; `connectSearchAtBound` and `farSeaCaveShare` recorded over the caves regions; `classifyParked` recorded in DT1\'s run; both gated from SP7a\'s tuning on every tier (amended by SP7a) | ≤ 0.1% / ≤ 0.1% of fluid voxels |');
+    // Rewritten in place by SP7c (Task 47m, rulings R20): "both gated" names its two SP7a parts, the parenthesis SP7c.
+    expect(a2).toBe('| A2 | fluid voxels unsupported below or sideways after settle, **counting unsettled** / unsettled share. SP7a: over the caves regions\' interiors after the global settle reference, per group: `unsupported`, the fluid voxels the settle\'s rules (`fluidRules.ts`\' `ruleOffers`) would change in one application (a level a feeder would lower, a missing fall, a spread into a passable voxel), counting unsettled ones, over all fluid voxels / `unsettled`, the unsettled share (bit 6 outside the water/lava contacts); recorded by origin (sky-open, aquifer, spring: `harness/refs.ts`\' `referenceSettleOrigins`) and per km², the contacts apart (`A2.contacts`, SP7e\'s reactions); SP7c: `permanenceMismatch`, the runtime water classes against a harness reference per class, gated 0 for spring, sea, river and tagged (cave) water with the flow classes recorded; `connectSearchAtBound` and `farSeaCaveShare` recorded over the caves regions; `classifyParked` recorded in DT1\'s run; `unsupported` and `unsettled` gated from SP7a\'s tuning on every tier (amended by SP7a, SP7c) | ≤ 0.1% / ≤ 0.1% of fluid voxels; the four permanence parts 0 |');
     // Cross-checked against THRESHOLDS: gated from the tuning (Task 31) on every tier (SP7c's permanence parts beside
     // them, pinned in the SP7c describe).
     expect(THRESHOLDS.A2).toMatchObject({ unsupported: { max: 0.001, activeFrom: 'SP7a' }, unsettled: { max: 0.001, activeFrom: 'SP7a' } });
@@ -5331,8 +5332,8 @@ describe('master spec amendments (SP7c §16)', () => {
     const at = text.indexOf('### 2.7 Edits, saves, export, presets, session');
     const s27 = text.slice(at, text.indexOf('## 3. Generation', at)).split('\n');
     expect(s27).toContain('- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`; the ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey and after a terrain Apply).');
-    // The item's words; the master adds the Apply's drop (D27, §8.3), as the plan's Task 33 words the line.
-    expect(spec).toContain('12. **§2.7** (M:506-513): "the trailer\'s ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey)".');
+    // The item's words, the Apply's drop included (D27, §8.3), as the master's line (rulings R24 (e)).
+    expect(spec).toContain('12. **§2.7** (M:506-513): "the trailer\'s ticks are written from SP7c (`dueOffset`: ticks remaining at encoding; dropped under another genKey and after a terrain Apply)".');
   });
 
   test('D18 gains the sim\'s diffs and ticks (SP7c spec §16 item 15)', () => {
