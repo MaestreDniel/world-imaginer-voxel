@@ -29,7 +29,7 @@ import {
   type BenchPasteHooks, type BenchPasteRun, type BenchPose, type BenchRecord, type BenchResult, type BenchSaveRun, type BenchSources, type BenchWorld,
   type BenchXrayHooks, type BenchXrayRun, type BenchWaterHooks, type BenchWaterRun, type ReviewShot, type SceneVoxel,
   benchSimRd, type BenchRevealHooks, type BenchRevealRun,
-  ALL_LEGS, BENCH_FLOOD, BENCH_FLOOD_LEG, BENCH_FLOOD_POSE, REVEAL_LEG, createSimIssueLog, type BenchFloodHooks, type BenchFloodRun,
+  ALL_LEGS, BENCH_FLOOD, BENCH_FLOOD_LEG, BENCH_FLOOD_POSE, REVEAL_LEG, createSimBusyLog, createSimIssueLog, type BenchFloodHooks, type BenchFloodRun,
 } from '../../src/ui/world/bench';
 import { turnClipboard, turnedCell } from '../../src/ui/world/clipboard';
 import { createEditLatency } from '../../src/ui/world/editLatency';
@@ -4682,7 +4682,8 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
  * L15's hooks on a fake page, each call logged with the script time (`at`): the teleport arriving at once (`'ok'`, the
  * default), resolving false, rejecting or never settling; the disc revealed `settleAfterS` s after the arrival (2 s by
  * default; null: never). The sim posts `ticked` every 0.1 s from the first edit: post n's tick p95 1 + 0.1·(n mod 10)
- * ms and its deferred n mod 4. Each edit is one visible sample in `save`'s count, one dropped sim MESH and three sim
+ * ms and its deferred n mod 4; its busy ticks, one every 0.05 s from the first edit, tick k lasting (k mod 20) + 1 ms,
+ * held when k mod 20 is 19. Each edit is one visible sample in `save`'s count, one dropped sim MESH and three sim
  * MESHes of its column, 0, 100 and 200 ms after it; the teleport logs one issue and one drop before any flood. Each edit
  * resolves null (accepted) unless `refuse` names it by its index (0 the rim's break, 1-5 the clicks): a `why` string
  * resolves that refusal, `'reject'` rejects with an error, `'never'` never answers.
@@ -4697,6 +4698,7 @@ function fakeFlood(
   let dropped = 0;
   let edits = 0;
   const issues = createSimIssueLog();
+  const busy = createSimBusyLog();
   const hooks: BenchFloodHooks = {
     teleport(x, z) {
       events.push({ what: `teleport ${x} ${z}`, t: at() });
@@ -4728,6 +4730,11 @@ function fakeFlood(
       if (Number.isNaN(firstEdit)) return null;
       const n = Math.floor((at() - firstEdit) / 0.1 + 1e-9) + 1;
       return { tickP95Ms: 1 + 0.1 * (n % 10), deferred: n % 4, posts: n };
+    },
+    simBusy() {
+      const n = Number.isNaN(firstEdit) ? 0 : Math.floor((at() - firstEdit) / 0.05 + 1e-9) + 1;
+      for (let k = busy.view().length / 2; k < n; k++) busy.push(Float64Array.of((k % 20) + 1), Uint8Array.of(k % 20 === 19 ? 1 : 0));
+      return busy.view();
     },
     simIssues: () => issues.view(),
     simDropped: () => dropped,
@@ -4861,12 +4868,13 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     expect(Math.abs(loop[0]!.pitch - BENCH_FLOOD_POSE.pitch)).toBeLessThan(0.05);
     expect(run.end).toBeCloseTo(tFlood + BENCH_FLOOD.floodS, 6);
     // What the driver hands `summarizeBench` (no rows kept, so the frame figures are empty): the posts seen over the
-    // flood (one a frame from the rim's break, posts 1 … 201, the end's frame included: tick p95 at most 1.9 ms,
-    // deferred at most 3); every sim MESH issued during the flood (the teleport's before it left out): three per edit
+    // flood (one a frame from the rim's break, posts 1 … 201, the end's frame included: their largest 2 s-window tick
+    // p95 1.9 ms, deferred at most 3); the flood's busy ticks (0 … 400, the end's frame included: 1 ms 21 times, 2 … 20 ms
+    // 20 times each, so the nearest-rank p95, the 381st, is 19 ms; the 20 ms ticks held); every sim MESH issued during the flood (the teleport's before it left out): three per edit
     // within 200 ms, so 3 a second at most; the drops during the flood (the teleport's left out): one per edit.
     const r = run.result.flood;
     expect(r.refillMs).toBeCloseTo((tFlood - t0) * 1000, 6);
-    expect([r.floodTickP95, r.deferredMax, r.posts]).toEqual([1.9, 3, 201]);
+    expect([r.floodTickP95, r.floodTickWindowP95Max, r.floodBusyTicks, r.floodHeldTicks, r.deferredMax, r.posts]).toEqual([19, 1.9, 401, 20, 3, 201]);
     expect([r.floodRemeshHzMax, r.simDropped]).toEqual([3, 6]);
     expect([r.timedOut, r.teleportError, r.floodP95, r.floodEditVisibleP95]).toEqual([[], null, null, null]);
     // Every edit accepted.
@@ -4976,14 +4984,18 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     const issues = Float64Array.of(11, -1, 0, 11, -1, 100, 9, 0, 0, 11, -1, 900, 9, 0, 100, 9, 0, 200, 11, -1, 1050, 9, 0, 300, 9, 0, 400, 11, -1, 1990);
     const visible = Float64Array.of(500, 12, 18, 31, 44, 25);
     const fixed: BenchFixed = { ...FIXED, edit: { ...FIXED.edit, visible, count: visible.length } };
+    // The flood's busy ticks as (ms, held) pairs: 20 of them, 0.5 … 10 ms by 0.5, the 3.5 and 9.5 ms ones held (nearest
+    // rank: the p95 the 19th smallest, 9.5).
+    const busy = Float64Array.from({ length: 40 }, (_, k) => (k % 2 === 0 ? 0.5 * (k / 2 + 1) : k === 13 || k === 37 ? 1 : 0));
     const run: BenchFloodRun = {
-      refillMs: 4000, flood: { tS0: 4, tS1: 24 }, tickP95Ms: 2.25, deferredMax: 37, posts: 200, issues, simDropped: 3, samples: { from: 1, to: 6 },
+      refillMs: 4000, flood: { tS0: 4, tS1: 24 }, tickWindowP95Max: 12.25, busy, deferredMax: 37, posts: 200, issues, simDropped: 3, samples: { from: 1, to: 6 },
       rimRefused: 'changed', clicksRefused: 1, timedOut: [], teleportError: null,
     };
     const all = summarizeBench(recordOf(frames), fixed, null, undefined, undefined, undefined, undefined, undefined, undefined, undefined, run);
     const r = all.flood;
     expect(Object.keys(r)).toEqual([
-      'pose', 'refillMs', 'floodP95', 'floodOver33', 'floodMainP95', 'floodTickP95', 'floodRemeshHzMax', 'simDropped', 'floodEditVisibleP95', 'deferredMax',
+      'pose', 'refillMs', 'floodP95', 'floodOver33', 'floodMainP95', 'floodTickP95', 'floodTickWindowP95Max', 'floodBusyTicks', 'floodHeldTicks', 'floodRemeshHzMax',
+      'simDropped', 'floodEditVisibleP95', 'deferredMax',
       'posts', 'rimRefused', 'clicksRefused', 'timedOut', 'teleportError',
     ]);
     expect([r.pose, r.refillMs]).toEqual([BENCH_FLOOD_POSE, 4000]);
@@ -4992,7 +5004,10 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     expect([r.floodP95, r.floodOver33]).toEqual([5 * HZ240, 1]);
     // The frame's main-thread time: 18 × 2, 5.5 and 7 (the refill's 40 ms left out).
     expect(r.floodMainP95).toBe(5.5);
-    expect([r.floodTickP95, r.floodRemeshHzMax, r.simDropped, r.deferredMax, r.posts]).toEqual([2.25, 5, 3, 37, 200]);
+    // The tick p95 over the flood's busy ticks, held ones counted (the user's reading (c), 2026-12-10), the largest 2 s
+    // window's beside it as the run holds it.
+    expect([r.floodTickP95, r.floodTickWindowP95Max, r.floodBusyTicks, r.floodHeldTicks]).toEqual([9.5, 12.25, 20, 2]);
+    expect([r.floodRemeshHzMax, r.simDropped, r.deferredMax, r.posts]).toEqual([5, 3, 37, 200]);
     // The clicks' samples 1-5 (the rim's 500 ms left out): 12, 18, 25, 31, 44, p95 44.
     expect(r.floodEditVisibleP95).toBe(44);
     // The edits' outcomes as the run holds them.
@@ -5004,9 +5019,24 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     expect(JSON.parse(json)).toEqual(r);
     // No L15: every figure empty, the pose kept.
     expect(summarizeBench(recordOf([{ leg: 1 }]), FIXED).flood).toEqual({
-      pose: BENCH_FLOOD_POSE, refillMs: null, floodP95: null, floodOver33: 0, floodMainP95: null, floodTickP95: null, floodRemeshHzMax: null, simDropped: 0,
+      pose: BENCH_FLOOD_POSE, refillMs: null, floodP95: null, floodOver33: 0, floodMainP95: null, floodTickP95: null, floodTickWindowP95Max: null,
+      floodBusyTicks: 0, floodHeldTicks: 0, floodRemeshHzMax: null, simDropped: 0,
       floodEditVisibleP95: null, deferredMax: 0, posts: 0, rimRefused: null, clicksRefused: 0, timedOut: [], teleportError: null,
     });
+  });
+
+  test('the page\'s busy-tick log (`createSimBusyLog`, Task 44c): each `ticked`\'s busy ticks appended as (ms, held) pairs in order, kept as it grows past its first buffer', () => {
+    const log = createSimBusyLog();
+    expect(log.view()).toEqual(new Float64Array(0));
+    log.push(Float64Array.of(1.5, 7.25), Uint8Array.of(0, 1));
+    log.push(new Float64Array(0), new Uint8Array(0));
+    log.push(Float64Array.of(2), Uint8Array.of(0));
+    expect(Array.from(log.view())).toEqual([1.5, 0, 7.25, 1, 2, 0]);
+    for (let k = 0; k < 3000; k++) log.push(Float64Array.of(k, k + 0.5), Uint8Array.of(k % 2, 1));
+    const v = log.view();
+    expect(v.length).toBe(6 + 4 * 3000);
+    expect(Array.from(v.subarray(0, 10))).toEqual([1.5, 0, 7.25, 1, 2, 0, 0, 0, 0.5, 1]);
+    expect(Array.from(v.subarray(v.length - 4))).toEqual([2999, 1, 2999.5, 1]);
   });
 
   test('the page\'s sim MESH log (`createSimIssueLog`): (cx, cz, ms) triples in order, kept as it grows past its first buffer', () => {

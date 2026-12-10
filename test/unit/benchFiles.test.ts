@@ -184,16 +184,20 @@ describe('floodFigures: the flood leg L15\'s block (SP7c spec §12.3)', () => {
   /** A fixture bench's `flood` block, as `bench.ts`' summarizeBench writes it after a whole L15. */
   const l15 = (over: Partial<FloodOf> = {}): { flood: FloodOf } => ({
     flood: {
-      refillMs: 3800, floodP95: 4.17, floodOver33: 0, floodMainP95: 2.4, floodTickP95: 1.88, floodRemeshHzMax: 10, simDropped: 2, floodEditVisibleP95: 31.5,
-      deferredMax: 812, posts: 199, rimRefused: null, clicksRefused: 0, timedOut: [], teleportError: null, ...over,
+      refillMs: 3800, floodP95: 4.17, floodOver33: 0, floodMainP95: 2.4, floodTickP95: 1.88, floodTickWindowP95Max: 7.5, floodBusyTicks: 262, floodHeldTicks: 41,
+      floodRemeshHzMax: 10, simDropped: 2, floodEditVisibleP95: 31.5, deferredMax: 812, posts: 199, rimRefused: null, clicksRefused: 0, timedOut: [], teleportError: null,
+      ...over,
     },
   });
 
-  test('a whole L15, every part measured: no failure; G1\'s five parts and the recorded figures as the block holds them', () => {
+  test('a whole L15, every part measured: no failure; G1\'s five parts and the recorded figures as the block holds them (the tick part the whole flood\'s busy-tick p95, the largest 2 s-window p95 recorded beside it: the user\'s reading (c), 2026-12-10)', () => {
     expect(floodFigures(l15())).toEqual({
       failures: [],
       gate: { floodP95: 4.17, floodOver33: 0, floodMainP95: 2.4, floodTickP95: 1.88, floodEditVisibleP95: 31.5 },
-      recorded: { refillMs: 3800, floodRemeshHzMax: 10, simDropped: 2, deferredMax: 812, posts: 199, clicksRefused: 0 },
+      recorded: {
+        refillMs: 3800, floodTickWindowP95Max: 7.5, floodBusyTicks: 262, floodHeldTicks: 41, floodRemeshHzMax: 10, simDropped: 2, deferredMax: 812, posts: 199,
+        clicksRefused: 0,
+      },
     });
   });
 
@@ -207,7 +211,7 @@ describe('floodFigures: the flood leg L15\'s block (SP7c spec §12.3)', () => {
     expect(clicks.recorded!.clicksRefused).toBe(2);
   });
 
-  test('a block that cannot be gated: a null `floodTickP95` (no `ticked` post seen) is a failure and gates as NaN; none (a file from before SP7c), a refill at its cap, a failed teleport, the other parts not measured', () => {
+  test('a block that cannot be gated: a null `floodTickP95` (no busy tick carried by a `ticked` post) is a failure and gates as NaN; none (a file from before SP7c), a refill at its cap, a failed teleport, the other parts not measured', () => {
     const noTick = floodFigures(l15({ floodTickP95: null }));
     expect(noTick.failures).toEqual(['floodTickP95 not measured']);
     expect(Number.isNaN(noTick.gate.floodTickP95)).toBe(true);

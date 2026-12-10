@@ -1234,6 +1234,75 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     t.handler.stop();
   });
 
+  test('ticked carries every busy tick since the last post, oldest first: its duration and whether it was held, each in one post, a quiet tick in none (SP7c §12.3: the page\'s whole-flood tick p95, Task 44c)', () => {
+    const t = fresh(createMemoryKV(), SIM_SEARCH_VISITS);
+    // A held tick takes 3 ms of the fake clock, a tick with updates 1 ms, a quiet tick none; each busy one logged.
+    const tick = t.sim.tick.bind(t.sim);
+    const busy: Array<[ms: number, held: number]> = [];
+    vi.spyOn(t.sim, 'tick').mockImplementation((ok) => {
+      const r = tick(ok);
+      if (r.held) {
+        t.clock.advance(3);
+        busy.push([3, 1]);
+      } else if (r.updates > 0) {
+        t.clock.advance(1);
+        busy.push([1, 0]);
+      }
+      return r;
+    });
+    const p = spot(8, 8);
+    t.send(resume);
+    place(t, p);
+    t.got.length = 0;
+    let wall = 0;
+    while (valueAt(store, ...p) !== val(AIR)) {
+      expect(++wall, 'the hold ends').toBeLessThan(100);
+      t.clock.advance(50);
+    }
+    const posts = t.ticked();
+    expect(posts.length, 'the recede was posted').toBeGreaterThan(0);
+    const posted = posts.flatMap((m) => {
+      expect(m.busyMs.length, 'one held flag per duration').toBe(m.busyHeld.length);
+      return [...m.busyMs].map((ms, k): [number, number] => [ms, m.busyHeld[k]!]);
+    });
+    // Every busy tick up to the last post, in order: the held ones first, then the recede's.
+    expect(busy.filter(([, h]) => h === 1).length, 'the first touch held').toBeGreaterThan(0);
+    expect(posted).toEqual(busy.slice(0, posted.length));
+    expect(posted.at(-1), 'the recede, the last post\'s last').toEqual([1, 0]);
+    expect(posted.filter(([, h]) => h === 1)).toEqual(busy.filter(([, h]) => h === 1));
+    t.handler.stop();
+  });
+
+  test('more busy ticks than the ring holds without a post: the next post carries the newest 128, oldest first (SP7c §12.3, Task 44c)', () => {
+    // A small search budget: the first touch holds for more than 128 ticks, none of them posted (nothing changes).
+    const t = fresh(createMemoryKV(), Math.ceil(SIM_SEARCH_VISITS / 100));
+    const tick = t.sim.tick.bind(t.sim);
+    const busy: Array<[ms: number, held: number]> = [];
+    vi.spyOn(t.sim, 'tick').mockImplementation((ok) => {
+      const r = tick(ok);
+      if (r.held || r.updates > 0) {
+        // Each busy tick a distinct duration, so the posted ones name themselves.
+        const ms = 0.25 * (busy.length + 1);
+        t.clock.advance(ms);
+        busy.push([ms, r.held ? 1 : 0]);
+      }
+      return r;
+    });
+    const p = spot(8, 8);
+    t.send(resume);
+    place(t, p);
+    t.got.length = 0;
+    let wall = 0;
+    while (t.ticked().length === 0) {
+      expect(++wall, 'the hold ends').toBeLessThan(2000);
+      t.clock.advance(50);
+    }
+    const m = t.ticked()[0]!;
+    expect(busy.filter(([, h]) => h === 1).length, 'more held ticks than the ring').toBeGreaterThan(128);
+    expect([...m.busyMs].map((ms, k) => [ms, m.busyHeld[k]!])).toEqual(busy.slice(-128));
+    t.handler.stop();
+  });
+
   test('a post shows its step\'s peak "+n deferred" and updates, not the commit tick\'s 0, and a held tick lowers neither (SP7c §12.4; rulings R41, R59 (f)); the store changes only at the step\'s commit', () => {
     // The cap 2: the source and its 6 neighbours, due at the grid tick 5, take ticks 5 … 8 (2, 2, 2, 1 updates; 5, 3,
     // 1, 0 deferred), one step committed at 8. Tick 7 reports held (the mock), as a held tick does: no updates, nothing

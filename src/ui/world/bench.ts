@@ -57,9 +57,9 @@
  *    `BENCH_FLOOD_POSE`'s column, the pose held there until the disc is revealed (frames not counted), then the rim
  *    between a closed flooded cave and the dry cave net the eye floats in broken through the page's edit path, and 20 s
  *    flying a loop facing the rim while the water moves, with five scripted clicks from 8 s; the `flood` block holds
- *    G1's `floodP95`, `floodOver33`, `floodMainP95`, `floodTickP95` (the sim's own, from `ticked`) and
- *    `floodEditVisibleP95` and, recorded, the sim's remeshes per column per second, its dropped MESHes, its deferred
- *    updates and its posts;
+ *    G1's `floodP95`, `floodOver33`, `floodMainP95`, `floodTickP95` (the sim's own: the p95 of its busy ticks over
+ *    the flood, from `ticked`) and `floodEditVisibleP95` and, recorded, the largest 2 s-window tick p95, the busy and
+ *    held ticks, the sim's remeshes per column per second, its dropped MESHes, its deferred updates and its posts;
  * 3. hands the driver the run's fixed figures (`done`); the driver publishes `summarizeBench`'s JSON as
  *    `window.__wiBench.result` (read by `measureChrome.ts --route bench`) and a "Download JSON" button (the Firefox
  *    cells, by hand).
@@ -1496,10 +1496,13 @@ export interface RevealFigures {
  * L15's block (SP7c spec §12.3): the flood pose; `refillMs`, from L15's start (the teleport's post) to the frame that
  * found the disc revealed (null when it never did). Over the flood's 20 s (the refill's frames not counted): G1's parts
  * `floodP95` (the snapped frame p95), `floodOver33` (the frames over 33 ms), `floodMainP95` (the p95 of the frame's
- * main-thread time, as LR's `revealMainP95`), `floodTickP95` (the sim's own figure: the largest `tickP95Ms` of the
- * `ticked` posts the page saw during the flood, plan: an upper bound, the stricter reading; null with none) and
- * `floodEditVisibleP95` (the scripted clicks' edit → visible latency, `editLatency.ts`' rule: the `visible` samples
- * recorded from the first click to the flood's end; null with none); recorded: `floodRemeshHzMax` (the most sim MESHes
+ * main-thread time, as LR's `revealMainP95`), `floodTickP95` (the sim's own figure: the nearest-rank p95 of the busy
+ * ticks' durations, held ticks counted, that `ticked` carried during the flood, the user's reading (c) of 2026-12-10;
+ * null with none) and `floodEditVisibleP95` (the scripted clicks' edit → visible latency, `editLatency.ts`' rule: the
+ * `visible` samples recorded from the first click to the flood's end; null with none); recorded:
+ * `floodTickWindowP95Max` (the largest `tickP95Ms`, the sim's busy-tick p95 over its last 2 s, of the `ticked` posts
+ * the page saw during the flood; the plan's first, stricter reading; null with none), `floodBusyTicks` and
+ * `floodHeldTicks` (the busy ticks `floodTickP95` reads, and the held ones among them), `floodRemeshHzMax` (the most sim MESHes
  * any one column was issued in any 1 s window of the flood; null when no flood ran), `simDropped` (the coordinator's
  * sim MESHes dropped during the flood), `deferredMax` (the largest "+n deferred" of those posts) and `posts` (the posts
  * seen). The edits' outcomes: `rimRefused`, why the edit path did not accept the rim's break (its refusal's `why`, a
@@ -1515,6 +1518,9 @@ export interface FloodFigures {
   readonly floodOver33: number;
   readonly floodMainP95: number | null;
   readonly floodTickP95: number | null;
+  readonly floodTickWindowP95Max: number | null;
+  readonly floodBusyTicks: number;
+  readonly floodHeldTicks: number;
   readonly floodRemeshHzMax: number | null;
   readonly simDropped: number;
   readonly floodEditVisibleP95: number | null;
@@ -2034,14 +2040,16 @@ const NO_REVEAL_RUN: BenchRevealRun = { refillMs: null, hover: null, fly: null, 
  * rejected with the landing's failure), whether the RD 12 disc around the camera's column was revealed since that
  * teleport, one voxel edit through the page's edit path (`state` and fluid byte `fluid`, its `expect` the voxel's value
  * now, a click's edit; resolves null once accepted, else the refusal's `why`; rejected only with a thrown error), the
- * sim's newest `ticked` figures (`SimFigures`, null before the first post), the sim MESHes the coordinator issued
- * (`onSimIssue`), cumulative, as (cx, cz, ms) triples on the page's clock, and the coordinator's `simDropped` so far.
+ * sim's newest `ticked` figures (`SimFigures`, null before the first post), the busy ticks every `ticked` carried
+ * (`SimBusyLog`), cumulative, as (ms, held) pairs, the sim MESHes the coordinator issued (`onSimIssue`), cumulative, as
+ * (cx, cz, ms) triples on the page's clock, and the coordinator's `simDropped` so far.
  */
 export interface BenchFloodHooks {
   teleport(x: number, z: number): Promise<boolean>;
   settled(): boolean;
   edit(x: number, y: number, z: number, state: number, fluid: number): Promise<string | null>;
   simFigures(): { readonly tickP95Ms: number; readonly deferred: number; readonly posts: number } | null;
+  simBusy(): Float64Array /* the sim's busy ticks, cumulative: (ms, held) pairs */;
   simIssues(): Float64Array /* sim MESH issue times per column, cumulative: (cx, cz, ms) triples */;
   simDropped(): number;
 }
@@ -2053,7 +2061,9 @@ export interface BenchFloodRun {
   /** The flood's script window [tS0, tS1), s; null when it never started. */
   readonly flood: { readonly tS0: number; readonly tS1: number } | null;
   /** The largest `tickP95Ms` of the `ticked` posts seen during the flood; null with none. */
-  readonly tickP95Ms: number | null;
+  readonly tickWindowP95Max: number | null;
+  /** The busy ticks the `ticked` posts carried during the flood, (ms, held) pairs. */
+  readonly busy: Float64Array;
   /** The largest `deferred` of those posts (0 with none), and how many were seen. */
   readonly deferredMax: number;
   readonly posts: number;
@@ -2078,8 +2088,8 @@ export interface BenchFloodRun {
 
 /** No L15 (a run that ended before it, or a driver bound without the flood hooks). */
 const NO_FLOOD_RUN: BenchFloodRun = {
-  refillMs: null, flood: null, tickP95Ms: null, deferredMax: 0, posts: 0, issues: new Float64Array(0), simDropped: 0, samples: null, rimRefused: null,
-  clicksRefused: 0, timedOut: [], teleportError: null,
+  refillMs: null, flood: null, tickWindowP95Max: null, busy: new Float64Array(0), deferredMax: 0, posts: 0, issues: new Float64Array(0), simDropped: 0,
+  samples: null, rimRefused: null, clicksRefused: 0, timedOut: [], teleportError: null,
 };
 
 /**
@@ -2106,6 +2116,35 @@ export function createSimIssueLog(): SimIssueLog {
       buf[n + 1] = cz;
       buf[n + 2] = tMs;
       n += 3;
+    },
+    view: () => buf.subarray(0, n),
+  };
+}
+
+/**
+ * The page's log of the sim's busy ticks (SP7c spec §12.3, Task 44c; `TickedMsg.busyMs`, `busyHeld`): each `ticked`'s
+ * appended as (ms, held) pairs in a growable `Float64Array` (doubled when full), read by L15 through `view` (the pairs
+ * so far; a later push may move them, so a reader keeps indices, not the array), as `SimIssueLog`.
+ */
+export interface SimBusyLog {
+  push(ms: Float64Array, held: Uint8Array): void;
+  view(): Float64Array;
+}
+
+export function createSimBusyLog(): SimBusyLog {
+  let buf = new Float64Array(2 * 1024);
+  let n = 0;
+  return {
+    push(ms, held) {
+      while (n + 2 * ms.length > buf.length) {
+        const grown = new Float64Array(2 * buf.length);
+        grown.set(buf);
+        buf = grown;
+      }
+      for (let k = 0; k < ms.length; k++) {
+        buf[n++] = ms[k]!;
+        buf[n++] = held[k]!;
+      }
     },
     view: () => buf.subarray(0, n),
   };
@@ -2709,6 +2748,10 @@ function remeshHzMax(issues: Float64Array): number {
   return most;
 }
 
+/** The durations, and the held flags, of a busy-tick log's (ms, held) pairs. */
+const busyMsOf = (busy: Float64Array): Float64Array => busy.filter((_, k) => k % 2 === 0);
+const heldOf = (busy: Float64Array): Float64Array => busy.filter((_, k) => k % 2 === 1);
+
 /** L15's block (SP7c spec §12.3) over its rows `idx`: G1's frame parts over the flood's frames, the refill's left out. */
 function floodFiguresOf(rec: BenchRecord, idx: readonly number[], fixed: BenchFixed, run: BenchFloodRun): FloodFigures {
   const w = run.flood;
@@ -2721,7 +2764,10 @@ function floodFiguresOf(rec: BenchRecord, idx: readonly number[], fixed: BenchFi
     floodP95: percentileOrNull(snapped, 95),
     floodOver33: countIf(snapped, (v) => v > LONG_FRAME_MS),
     floodMainP95: percentileOrNull(pick(rec.mainMs, rows), 95),
-    floodTickP95: run.tickP95Ms,
+    floodTickP95: percentileOrNull(busyMsOf(run.busy), 95),
+    floodTickWindowP95Max: run.tickWindowP95Max,
+    floodBusyTicks: run.busy.length / 2,
+    floodHeldTicks: countIf(heldOf(run.busy), (v) => v === 1),
     floodRemeshHzMax: w === null ? null : remeshHzMax(run.issues),
     simDropped: run.simDropped,
     floodEditVisibleP95: s === null ? null : percentileOrNull(fixed.edit.visible.subarray(s.from, s.to), 95),
@@ -3484,7 +3530,8 @@ export function createBenchDriver(o: {
   // L15 (SP7c spec §12.3): its hooks (null until `bind`, and without them no L15), whether it started, whether its
   // teleport arrived and why it did not, its script times (`L15_*`: the start, the flood's, the end; NaN where not
   // reached), the clicks posted, and over the flood: the posts' count at its start and the last seen, the largest tick
-  // p95 (NaN before a post) and deferred count, the issue log's length and `simDropped` at its start, the edit latency's
+  // p95 (NaN before a post) and deferred count, the busy-tick log's length at its start and the busy ticks logged, the
+  // issue log's length and `simDropped` at its start, the edit latency's
   // samples at the first click and at the end (NaN before), the issues logged and the drops, the edits' outcomes (why
   // the rim's break was not accepted, null once it was or before it was posted; the clicks accepted), and the time-outs.
   let floodHooks: BenchFloodHooks | null = null;
@@ -3497,6 +3544,8 @@ export function createBenchDriver(o: {
   let floodPostsSeen = 0;
   let floodTickMax = Number.NaN;
   let floodDeferredMax = 0;
+  let floodBusy0 = 0;
+  let floodBusy: Float64Array = new Float64Array(0);
   let floodIssues0 = 0;
   let floodDropped0 = 0;
   const floodSamples = Float64Array.of(Number.NaN, Number.NaN);
@@ -4555,6 +4604,7 @@ export function createBenchDriver(o: {
       // The measured start: the figures' starts read, then the rim broken.
       floodTimes[L15_FLOOD] = tS;
       floodPosts0 = floodPostsSeen = h.simFigures()?.posts ?? 0;
+      floodBusy0 = h.simBusy().length;
       floodIssues0 = h.simIssues().length;
       floodDropped0 = h.simDropped();
       const [rx, ry, rz] = BENCH_FLOOD_POSE.rim;
@@ -4569,6 +4619,7 @@ export function createBenchDriver(o: {
     floodSample(h);
     if (into >= BENCH_FLOOD.floodS - XRAY_EPS_S) {
       floodTimes[L15_END] = tS;
+      floodBusy = h.simBusy().slice(floodBusy0);
       floodIssues = h.simIssues().slice(floodIssues0);
       floodDropped = h.simDropped() - floodDropped0;
       if (save !== null && floodClicks > 0) floodSamples[1] = save.samples();
@@ -4845,7 +4896,8 @@ export function createBenchDriver(o: {
             flood: Number.isNaN(floodTimes[L15_FLOOD]!) ? null : {
               tS0: floodTimes[L15_FLOOD]!, tS1: Number.isNaN(floodTimes[L15_END]!) ? Number.POSITIVE_INFINITY : floodTimes[L15_END]!,
             },
-            tickP95Ms: Number.isNaN(floodTickMax) ? null : floodTickMax, deferredMax: floodDeferredMax, posts: floodPostsSeen - floodPosts0,
+            tickWindowP95Max: Number.isNaN(floodTickMax) ? null : floodTickMax, busy: floodBusy, deferredMax: floodDeferredMax,
+            posts: floodPostsSeen - floodPosts0,
             issues: floodIssues, simDropped: floodDropped,
             samples: Number.isNaN(floodSamples[0]!) || Number.isNaN(floodSamples[1]!) ? null : { from: floodSamples[0]!, to: floodSamples[1]! },
             rimRefused: floodRimRefused, clicksRefused: floodClicks - floodClicksAccepted, timedOut: [...floodTimedOut], teleportError: floodError,

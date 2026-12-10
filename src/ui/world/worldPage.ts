@@ -226,7 +226,7 @@ import { cryptoSeed } from '../seedBox';
 import { SETTINGS_DEFAULTS, loadSettings, saveSettings, type WorldSettings } from '../settings';
 import { mountSettingsPanel, type SettingsPanel } from '../settingsPanel';
 import {
-  BENCH_DB, BENCH_IDLE_FRAMES, BENCH_REFILL, BENCH_TIME_SPEED, benchInterval, createBenchRecorder, createBenchSimLog, createLiveReveals, createSimIssueLog, jsHeapMB,
+  BENCH_DB, BENCH_IDLE_FRAMES, BENCH_REFILL, BENCH_TIME_SPEED, benchInterval, createBenchRecorder, createBenchSimLog, createLiveReveals, createSimBusyLog, createSimIssueLog, jsHeapMB,
   type BenchCaveHooks, type BenchDriver, type BenchFlush, type BenchGhostBuild, type BenchPasteHooks, type BenchPose, type BenchSimLog, type BenchTimed, type BenchWorld,
   type BenchRevealHooks, type BenchWaterHooks, type BenchXrayHooks, type EnterResult,
 } from './bench';
@@ -4812,6 +4812,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     const benchLog = opts.bench !== undefined && simClient !== null ? createBenchSimLog(simClient, () => performance.now()) : null;
     // The bench's log of the sim MESHes issued (SP7c spec §12.3: L15's remeshes per column per second); none elsewhere.
     const benchSimIssues = opts.bench !== undefined ? createSimIssueLog() : null;
+    // L15's whole-flood tick p95 (SP7c spec §12.3, Task 44c): every `ticked`'s busy ticks, on a bench route only.
+    const benchSimBusy = opts.bench !== undefined ? createSimBusyLog() : null;
     // The first entry on the streaming coordinator (SP4b spec §3.11, D21): strict, so any error stops the load as in
     // SP4a (D12); every proto kept (D11); the camera held at the centre. The throttle is created here and kept for the
     // streaming frame; nothing feeds it before the reveal, so it stays at its maximum.
@@ -4892,6 +4894,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     simTicked = (m) => {
       routeSimDirty({ reveal, coordinator }, m.dirty);
       simFigures.set(m);
+      benchSimBusy?.push(m.busyMs, m.busyHeld);
     };
     const counts = createCoordinatorCounts();
     const loadCamera = { x: at.x, z: at.z, yawDeg: 0 };
@@ -5362,8 +5365,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           }),
           // L15 (SP7c spec §12.3): the teleport and its refill as LR's; each edit a click's through L10's edit path (its
           // latency the edit path's), its `expect` the voxel's value now, its outcome handed back (null accepted, else the
-          // refusal's `why`: a refused rim break measures no flood); the sim's newest `ticked` figures, the sim MESHes the
-          // coordinator issued and its `simDropped`.
+          // refusal's `why`: a refused rim break measures no flood); the sim's newest `ticked` figures, the busy ticks every
+          // `ticked` carried, the sim MESHes the coordinator issued and its `simDropped`.
           flood: {
             teleport: benchLiveTeleport,
             settled: () => reveals.filled,
@@ -5371,6 +5374,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
               benchEdits.post([{ x, y, z, op: 'set', value: ((state << 8) | fluid) >>> 0, expect: voxelValue(store, x, y, z), looseFluid: true }])
                 .then((o) => (o.ok ? null : o.why)),
             simFigures: () => simFigures.latest,
+            simBusy: () => benchSimBusy!.view(),
             simIssues: () => benchSimIssues!.view(),
             simDropped: () => counts.simDropped,
           },

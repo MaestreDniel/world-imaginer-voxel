@@ -291,6 +291,9 @@ export interface FloodOf {
   readonly floodOver33: number;
   readonly floodMainP95: number | null;
   readonly floodTickP95: number | null;
+  readonly floodTickWindowP95Max: number | null;
+  readonly floodBusyTicks: number;
+  readonly floodHeldTicks: number;
   readonly floodRemeshHzMax: number | null;
   readonly simDropped: number;
   readonly floodEditVisibleP95: number | null;
@@ -304,7 +307,8 @@ export interface FloodOf {
 
 /**
  * G1's five L15 parts (SP7c spec §12.3; added parked at 'SP7e' by Task 43, gated from Task 44 at 16.7, 0, 6, 4 and 50):
- * LR's frame bounds, the sim's tick p95 bound and G2's edit → visible bound held during a flood.
+ * LR's frame bounds, the sim's tick p95 bound (over the whole flood's busy ticks, held ones counted: the user's reading
+ * (c) of 2026-12-10) and G2's edit → visible bound held during a flood.
  */
 export interface FloodGate {
   readonly floodP95: number;
@@ -315,11 +319,15 @@ export interface FloodGate {
 }
 
 /**
- * L15's recorded figures (SP7c spec §12.3), never gated: the refill, the remesh rate, the drops, the deferred, the posts
- * and the clicks the edit path did not accept.
+ * L15's recorded figures (SP7c spec §12.3), never gated: the refill, the largest 2 s-window tick p95 (the plan's first
+ * reading), the busy and held ticks the tick part read, the remesh rate, the drops, the deferred, the posts and the
+ * clicks the edit path did not accept.
  */
 export interface FloodRecorded {
   readonly refillMs: number | null;
+  readonly floodTickWindowP95Max: number | null;
+  readonly floodBusyTicks: number;
+  readonly floodHeldTicks: number;
   readonly floodRemeshHzMax: number | null;
   readonly simDropped: number;
   readonly deferredMax: number;
@@ -356,8 +364,8 @@ export function floodFigures(bench: { readonly flood?: FloodOf }): { readonly fa
       floodEditVisibleP95: num(f.floodEditVisibleP95),
     },
     recorded: {
-      refillMs: f.refillMs, floodRemeshHzMax: f.floodRemeshHzMax, simDropped: f.simDropped, deferredMax: f.deferredMax, posts: f.posts,
-      clicksRefused: f.clicksRefused,
+      refillMs: f.refillMs, floodTickWindowP95Max: f.floodTickWindowP95Max, floodBusyTicks: f.floodBusyTicks, floodHeldTicks: f.floodHeldTicks,
+      floodRemeshHzMax: f.floodRemeshHzMax, simDropped: f.simDropped, deferredMax: f.deferredMax, posts: f.posts, clicksRefused: f.clicksRefused,
     },
   };
 }

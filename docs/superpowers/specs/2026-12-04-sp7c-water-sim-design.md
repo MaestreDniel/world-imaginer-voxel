@@ -652,7 +652,7 @@ Each new part is added with `npm run test:accept-thresholds` and a Threshold-log
   - `test/baselines.json` gains the three rows (§15.2).
 - **L15** (M:1453; `src/ui/world/bench.ts:143`, after LR): a fixed pose at a lake or closed flooded cave whose rim borders a cave net, on the bench seed (on seed '42' no lake borders a dry cave net in the scanned regions, so the pose is the flooded cave def110k, rulings R42). The leg breaks the rim (and, second, a lake or flooded cave into a cave net if the first is not the heavier, Point 3 (a)) through the edit path and flies a short loop for 20 s while the water moves. It records:
   - `floodP95`, `floodOver33`, `floodMainP95`: frame times;
-  - `floodTickP95`: the sim's own figure, from `ticked`;
+  - `floodTickP95`: the sim's own figure, from `ticked`: the nearest-rank p95 of the flood's busy ticks (updates > 0, or held: the search's time counts, §2.3), each one's duration carried by `ticked` (`busyMs`, `busyHeld`). This is the user's reading (c) of 2026-12-10 ("Tick: c", rulings R52-R55). The plan's first reading, the largest p95 of any post's last 2 s, reads one tick: a 2 s window early in a flood holds 12-25 busy ticks, so its p95 is its longest, the flood's first-touch derivation tick (Task 44b: 8.6-9.6 ms against 2.95 ms over the whole flood). It is recorded beside the gated figure as `floodTickWindowP95Max`, with the busy and held ticks counted (`floodBusyTicks`, `floodHeldTicks`), not gated;
   - `floodRemeshHzMax`, `simDropped`;
   - `floodEditVisibleP95`: a scripted click during the flood.
 

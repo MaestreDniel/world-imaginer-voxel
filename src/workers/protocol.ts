@@ -968,11 +968,15 @@ export interface ViewedMsg { readonly type: 'viewed'; readonly seq: number }
  * appeared or went since the last post, as `edited` carries them; `ticks` the ticks run since the last post, `tickP95Ms`
  * the busy ticks' p95 over the last 2 s (held ticks included, §2.3), `updates` and `deferred` the most of a tick since
  * the last post (rulings R59: a post follows a step's commit, so they show the step's peak; the last post's with no
- * such tick since), `parked` the parked entries now and `tps` the effective ticks per second.
+ * such tick since), `parked` the parked entries now and `tps` the effective ticks per second. `busyMs` and `busyHeld`
+ * the busy ticks (updates > 0, or held) run since the last post, oldest first: each one's duration, ms, and 1 when it
+ * was held, else 0 (at most the newest 128 when more ran; SP7c spec §12.3: the page's whole-flood tick p95, the user's
+ * reading (c) of 2026-12-10).
  */
 export interface TickedMsg {
   readonly type: 'ticked'; readonly dirty: Float64Array; readonly entryAdded: Float64Array; readonly entryRemoved: Float64Array;
   readonly ticks: number; readonly tickP95Ms: number; readonly updates: number; readonly deferred: number; readonly parked: number; readonly tps: number;
+  readonly busyMs: Float64Array; readonly busyHeld: Uint8Array;
 }
 /**
  * What the sim answers; an `error`'s `jobId` is the id of the message it answers (null when unreadable or unsolicited),
@@ -1210,8 +1214,12 @@ export function parseFromSim(m: unknown): FromSim | null {
     case 'ticked': {
       const count = (v: unknown): boolean => isInt(v) && v >= 0;
       const amount = (v: unknown): boolean => isFiniteNum(v) && v >= 0;
+      // The busy ticks: a duration ≥ 0 and a held flag 0 or 1 each, the two arrays of one length.
+      const busyOk = (ms: unknown, held: unknown): boolean =>
+        ms instanceof Float64Array && held instanceof Uint8Array && ms.length === held.length && ms.every((v) => amount(v)) && held.every((v) => v <= 1);
       return m['dirty'] instanceof Float64Array && m['entryAdded'] instanceof Float64Array && m['entryRemoved'] instanceof Float64Array
         && count(m['ticks']) && amount(m['tickP95Ms']) && count(m['updates']) && count(m['deferred']) && count(m['parked']) && amount(m['tps'])
+        && busyOk(m['busyMs'], m['busyHeld'])
         ? (m as unknown as TickedMsg) : null;
     }
     default:

@@ -215,7 +215,8 @@ const REAL_CLOCK: SimClock = {
 const TICK_P95_WINDOW_MS = 2000;
 /**
  * The busy ticks' ring: more than 2 s can hold (at most `SIM_CATCHUP_TICKS` = 2 ticks per 50 ms wake, so 80), so the
- * window is always whole.
+ * window is always whole. A post carries the busy ticks since the last one from it (`busyMs`, `busyHeld`), the newest
+ * 128 when more ran without a post (a post goes only with changes).
  */
 const BUSY_RING = 128;
 
@@ -487,10 +488,15 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   let lastDeferred = 0;
   let updatesSincePost = false;
   let ranSincePost = false;
-  /** The busy ticks' (updates > 0, or held) clock times and durations, a ring of `BUSY_RING` (`busyN` written so far). */
+  /**
+   * The busy ticks' (updates > 0, or held) clock times, durations and held flags, a ring of `BUSY_RING` (`busyN` written
+   * so far, `busyPosted` of them when the last post went).
+   */
   const busyAt = new Float64Array(BUSY_RING);
   const busyMs = new Float64Array(BUSY_RING);
+  const busyHeld = new Uint8Array(BUSY_RING);
   let busyN = 0;
+  let busyPosted = 0;
   /** The ticks the flushes dropped past a column's 65,535 (§8.1), cumulative. */
   let trailerDropped = 0;
   /** A load's kept ticks with no engine yet (a load before the attach), handed to the engine the attach builds. */
@@ -529,9 +535,18 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     const dirty = Float64Array.from(postDirty).sort();
     const entryAdded = Float64Array.from(added).sort();
     const entryRemoved = Float64Array.from(removed).sort();
+    // The busy ticks since the last post, oldest first (the newest `BUSY_RING` when more ran).
+    const from = Math.max(busyPosted, busyN - BUSY_RING);
+    const sinceMs = new Float64Array(busyN - from);
+    const sinceHeld = new Uint8Array(busyN - from);
+    for (let i = from; i < busyN; i++) {
+      sinceMs[i - from] = busyMs[i % BUSY_RING]!;
+      sinceHeld[i - from] = busyHeld[i % BUSY_RING]!;
+    }
+    busyPosted = busyN;
     const msg: TickedMsg = {
       type: 'ticked', dirty, entryAdded, entryRemoved, ticks: postTicks, tickP95Ms: tickP95(), updates: lastUpdates, deferred: lastDeferred,
-      parked: engine!.sim.parkedCount(), tps: engine!.loop.effectiveTps,
+      parked: engine!.sim.parkedCount(), tps: engine!.loop.effectiveTps, busyMs: sinceMs, busyHeld: sinceHeld,
     };
     postDirty.clear();
     hadEntries.clear();
@@ -539,7 +554,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     updatesSincePost = false;
     ranSincePost = false;
     lastPostAt = clock.now();
-    post({ msg, transfer: [dirty.buffer, entryAdded.buffer, entryRemoved.buffer] });
+    post({ msg, transfer: [dirty.buffer, entryAdded.buffer, entryRemoved.buffer, sinceMs.buffer, sinceHeld.buffer] });
   };
   /** The post's timer. */
   const firePost = (): void => {
@@ -574,6 +589,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       const k = busyN++ % BUSY_RING;
       busyAt[k] = clock.now();
       busyMs[k] = ms;
+      busyHeld[k] = r.held ? 1 : 0;
     }
     fold(engine!.access.takeCommitted());
     pendPost();

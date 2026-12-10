@@ -1265,7 +1265,8 @@ describe('the sim\'s tick-loop messages (SP7c spec §5.1, D23)', () => {
   const view = (o: Record<string, unknown> = {}) => ({ type: 'view', seq: 3, cx: 0, cz: -2, simDistance: 6, ...o });
   const ticked = (o: Record<string, unknown> = {}) => ({
     type: 'ticked', dirty: new Float64Array([colKey(0, -2), colKey(1, -2)]), entryAdded: new Float64Array([colKey(1, -2)]),
-    entryRemoved: new Float64Array([colKey(0, -2)]), ticks: 2, tickP95Ms: 0.8, updates: 14, deferred: 0, parked: 3, tps: 19.5, ...o,
+    entryRemoved: new Float64Array([colKey(0, -2)]), ticks: 2, tickP95Ms: 0.8, updates: 14, deferred: 0, parked: 3, tps: 19.5,
+    busyMs: Float64Array.of(0.8, 2.25), busyHeld: Uint8Array.of(0, 1), ...o,
   });
 
   test('`view` is accepted with a sequence number, a column in the window and a simulation distance 2 … 16', () => {
@@ -1304,6 +1305,9 @@ describe('the sim\'s tick-loop messages (SP7c spec §5.1, D23)', () => {
   test('`ticked` is accepted with its three Float64Arrays and its figures; `viewed` with its seq', () => {
     expect(parseFromSim(ticked())).toEqual(ticked());
     expect(parseFromSim(ticked({ dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), tickP95Ms: 0, tps: 0 }))).not.toBeNull();
+    // The busy ticks since the last post (SP7c spec §12.3, Task 44c): none, or each one's duration and held flag.
+    expect(parseFromSim(ticked({ busyMs: new Float64Array(0), busyHeld: new Uint8Array(0) }))).not.toBeNull();
+    expect(parseFromSim(ticked({ busyMs: Float64Array.of(0, 7.5, 1.25), busyHeld: Uint8Array.of(1, 0, 1) }))).not.toBeNull();
     expect(parseFromSim({ type: 'viewed', seq: 0 })).toEqual({ type: 'viewed', seq: 0 });
     expect(parseFromSim({ type: 'viewed', seq: -1 })).toBeNull();
     expect(parseFromSim({ type: 'viewed', seq: 1.5 })).toBeNull();
@@ -1319,6 +1323,13 @@ describe('the sim\'s tick-loop messages (SP7c spec §5.1, D23)', () => {
     ['a non-integer deferred', ticked({ deferred: 0.5 })],
     ['no parked', ticked({ parked: undefined })],
     ['an infinite tps', ticked({ tps: Number.POSITIVE_INFINITY })],
+    ['no busyMs', ticked({ busyMs: undefined })],
+    ['a plain-array busyMs', ticked({ busyMs: [0.8, 2.25] })],
+    ['a busyHeld that is not a Uint8Array', ticked({ busyHeld: Uint16Array.of(0, 1) })],
+    ['a busyHeld of another length', ticked({ busyHeld: Uint8Array.of(0) })],
+    ['a NaN busy duration', ticked({ busyMs: Float64Array.of(0.8, Number.NaN) })],
+    ['a negative busy duration', ticked({ busyMs: Float64Array.of(-0.1, 2.25) })],
+    ['a busyHeld flag of 2', ticked({ busyHeld: Uint8Array.of(0, 2) })],
   ])('a ticked is refused: %s', (_n, m) => {
     expect(parseFromSim(m)).toBeNull();
   });
