@@ -127,8 +127,8 @@
  *   next step at the next tick. `TickReport.changed` counts a
  *   step's voxels at its commit, and `staged` those an open step wrote so far. A tick that threw (`failed`, §4.5) may
  *   leave its step half evaluated (a giver lowered, its receiver not yet raised): from then on `setDisc`,
- *   `dropAllTicks` and `closeStep` end the step without committing it, so nothing of it reaches the store (rulings R61
- *   m1; the handler latches and writes nothing more).
+ *   `dropAllTicks` and `closeStep` end the step without committing it and every later `tick` throws without running, so
+ *   nothing of it reaches the store (rulings R61 m1, Task 48; the handler latches and writes nothing more).
  * - **The held tick** (§2.3's first lever; Task 40a): with `classes` (the classifier's `prepare` and `ready`), each tick
  *   first finds the columns whose classes its evaluations read (each evaluated voxel's column's 3 × 3: the due entries
  *   in key order, those whose column may tick, up to the cap; a glance at every due column first) and `prepare`s those
@@ -1345,7 +1345,7 @@ export interface FluidSim {
   /**
    * Runs one tick (§4.2): it opens a step or continues the open one, and commits the step when it closes (the module
    * comment); `reserved` false (default true) is the store-full deferral: nothing evaluated or written, an open step
-   * left open.
+   * left open. After a tick threw (`failed`) every later one throws without running (§4.5).
    */
   tick(reserved?: boolean): TickReport;
   /** The ticks run so far. */
@@ -1354,7 +1354,7 @@ export interface FluidSim {
   readonly stepOpen: boolean;
   /**
    * A tick threw (§4.5): its open step may be half evaluated, so `setDisc`, `dropAllTicks` and `closeStep` then end it
-   * without committing it (rulings R61 m1). Never cleared.
+   * without committing it (rulings R61 m1), and every later `tick` throws without running. Never cleared.
    */
   readonly failed: boolean;
   /**
@@ -2172,7 +2172,9 @@ class Engine implements FluidSim {
   }
 
   tick(reserved = true): TickReport {
-    // Cleared at the tick's return: still set after it, the tick threw (`failed`).
+    // Cleared at the tick's return: still set after it, the tick threw (`failed`), and the engine never ticks again (a
+    // tick would evaluate on, and commit, the half-evaluated step).
+    if (this.inTickN) throw new Error('FluidSim.tick: a tick threw before (failed, §4.5)');
     this.inTickN = true;
     // Each tick's start: the parked columns inside the disc that may tick now resume (§7), at the old simTick + their
     // remaining delay (as a `setDisc` or `resume` between the ticks would), so an entry parked at its pop runs now.

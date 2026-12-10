@@ -1934,6 +1934,26 @@ describe('the 5-tick grid and the step-staged commit (SP7c §3.4 step 5, §4.2, 
     }
   });
 
+  test('after a tick threw (`failed`), a later tick throws without running: `failed` stays set and the half-evaluated step never reaches the world (Task 48 Step 0; Task 47\'s review minor 1)', () => {
+    const w = lakeHole();
+    const sw = stagedWorld(w, calls());
+    let throwIn = -1;
+    const thrower: EngineWorld = { ...sw, write: (x, y, z, v) => { if (throwIn === 0) throw new Error('boom'); if (throwIn > 0) throwIn--; sw.write(x, y, z, v); } };
+    const sim = simOf(w, { maxUpdates: 16, world: thrower });
+    edit(w, sim, 40, 9, 4, AIR << 8);
+    let r: TickReport = sim.tick();
+    while (!(r.staged > 0 && sim.stepOpen)) r = sim.tick();
+    const before = hashOf(w);
+    throwIn = 1;
+    expect(() => sim.tick()).toThrow('boom');
+    throwIn = -1;
+    const simTick = sim.simTick;
+    for (let i = 0; i < 10; i++) expect(() => sim.tick(), `tick ${i} after the throw`).toThrow(/failed/);
+    expect(sim.failed).toBe(true);
+    expect(sim.simTick, 'no tick ran after the throw').toBe(simTick);
+    expect(hashOf(w), 'the world as at the step\'s start').toBe(before);
+  });
+
   test('(c) a parked entry resumed while a step is open joins it (Task 45h\'s review m4): evaluated in the step\'s spillover tick, its writes staged and committed with the step\'s', () => {
     const w = lakeHole();
     // A finite 8/8 voxel over a carved drop in column (0, −1), whose classes are not ready until `ready`: it parks.
