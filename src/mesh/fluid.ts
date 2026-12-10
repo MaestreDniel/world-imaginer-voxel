@@ -16,11 +16,20 @@
  *   may differ on a shared corner; two voxels of one fluid share theirs (below), so a same-fluid strip only rises where
  *   a voxel is drawn full (the same fluid above, falling, or a source under an occluder) beside one that is not, and
  *   only beside a falling one in fact: a corner beside a voxel with the same fluid above or ceiling-full is full on
- *   both sides (SP7b rulings P21);
+ *   both sides (SP7b rulings P21), or beside a finite flat top (below);
+ * - **finite tops** (SP7c spec D15, §2.1; rulings R55, the user's B1 trial): a finite water voxel (bit 7) not drawn
+ *   full (not falling, no water above, not ceiling-full) draws a flat top at its own `surfaceHeight`, n eighths at n/9
+ *   (drop 9 − n on all four corners), whatever its neighbours hold; its neighbours still count it in their corners as
+ *   today, so generated water draws today's corners. Where a flat top and a water neighbour's top differ on their shared
+ *   edge, the higher one's side toward the lower is a strip down to the lower's top there (a neighbour's drop on that
+ *   edge is its flat drop if it is a flat top, else the shared corner's), so a draining body draws stepped layers with
+ *   no slopes and no cracks; finite water drawn full meshes as today. The mesher reads bit 7 for this only; its keys,
+ *   light and faces otherwise ignore it as before;
  * - **height** (SP7a spec §6.1): positions stay at the voxel's full height, `8·(ly + 1)` at the top (positions are
  *   whole 1/8 units); the water shader lowers each corner by its `cornerDrop` ninths. A surface voxel (no water above,
- *   not falling) takes on each top corner, of its top face and of its side faces, `cornerDrop(cornerHeight(…))` of the
- *   4 voxels around that corner at its y, always read in one world order (−x−z, +x−z, +x+z, −x+z around the corner),
+ *   not falling; a finite one draws its flat top, above) takes on each top corner, of its top face and of its side
+ *   faces, `cornerDrop(cornerHeight(…))` of the 4 voxels around that corner at its y, always read in one world order
+ *   (−x−z, +x−z, +x+z, −x+z around the corner),
  *   so neighbouring voxels, and the sections either side of a border through their pads, compute the same double and
  *   share every corner exactly: a water voxel with water above, or a source under an occluder (ceiling-full), is
  *   `CORNER_FULL`, any other water voxel its `surfaceHeight`, a passable fluid-free voxel `CORNER_DRY` and anything else
@@ -68,7 +77,7 @@
  * (`emitCap`), never through the merge masks, so their keys need no room in key C.
  */
 import { CORNER_DRY, CORNER_FULL, CORNER_SOLID, REVEAL_ALWAYS, REVEAL_NEVER } from '../core/constants';
-import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid } from '../world/blocks/fluid';
+import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidFinite, fluidLevel, fluidType, hasFluid } from '../world/blocks/fluid';
 import { cornerDrop, cornerHeight, isPassable, splitV0V2, surfaceHeight } from '../world/blocks/fluidRules';
 import { ALL_FACES, PASS_OPAQUE } from '../world/blocks/kinds';
 import type { NeighborhoodReader } from '../world/store/api';
@@ -86,6 +95,7 @@ const NONE = FLUID_NONE;
 const typeOf = fluidType;
 const isFluid = hasFluid;
 const isFalling = fluidFalling;
+const finiteBit = fluidFinite;
 const levelOf = fluidLevel;
 const C_DRY = CORNER_DRY;
 const C_FULL = CORNER_FULL;
@@ -283,6 +293,13 @@ function drawnFull(blocks: Uint16Array, fluid: Uint8Array, q: number, ft: number
 }
 
 /**
+ * The drop of a finite flat top (SP7c spec D15; rulings R55): its own `surfaceHeight` n/9 as a corner drop, 9 − n.
+ */
+function flatDrop(b: number): number {
+  return CORNER_DROP(SURFACE_HEIGHT(b, false));
+}
+
+/**
  * A voxel's value in `cornerHeight` for fluid type `ft` (SP7a spec §6.1): `CORNER_FULL` for that fluid with the same
  * fluid above or ceiling-full (a falling voxel is not: its height 1 is averaged), the `surfaceHeight` of any other voxel
  * of that fluid, `CORNER_DRY` for a passable voxel without fluid, else `CORNER_SOLID` (the other fluid included).
@@ -310,19 +327,20 @@ function cornerDropAt(blocks: Uint16Array, fluid: Uint8Array, q: number, ft: num
  * toward padded `q`, which holds fluid type `nt` (SP7a spec §6.2): top vertices at `v`'s corner drops, bottom vertices
  * at `nt`'s corner drops on the shared edge where they are lower, else at `v`'s. Returns whether any bottom vertex lies
  * below its top one (a strip to draw). A neighbour drawn full (the same fluid above, falling, or ceiling-full) is never
- * lower.
+ * lower; a finite flat top's drops on the edge are its flat drop (SP7c spec D15; rulings R55).
  */
 function stripOf(
   blocks: Uint16Array, fluid: Uint8Array, f: number, v: number, q: number, nt: number, drops: number, pass: Uint8Array, full: Uint8Array,
 ): boolean {
   if (drawnFull(blocks, fluid, q, nt, pass, full)) return false;
+  const flat = nt === WATER && finiteBit(fluid[q]!) ? flatDrop(fluid[q]!) : -1;
   let lower = false;
   for (let k = 0; k < 4; k++) {
     const c = CORNER_OF[f * 4 + k]!;
     const own = drops >>> (4 * c) & 15;
     STRIP[k] = own;
     if (DROP_SHIFT_OF[f * 4 + k] !== 16) continue;
-    const nb = cornerDropAt(blocks, fluid, v + CORNER_AT[c]!, nt, pass, full);
+    const nb = flat >= 0 ? flat : cornerDropAt(blocks, fluid, v + CORNER_AT[c]!, nt, pass, full);
     if (nb > own) {
       STRIP[k] = nb;
       lower = true;
@@ -333,10 +351,12 @@ function stripOf(
 
 /**
  * The four top-corner drops of padded voxel `q`, which holds fluid type `ft`, packed as a `DROPS` entry (SP7a spec
- * §6.1); 0 when it is drawn full (falling, the same fluid above, or ceiling-full: SP7b spec §9.2).
+ * §6.1); 0 when it is drawn full (falling, the same fluid above, or ceiling-full: SP7b spec §9.2); a finite water
+ * voxel's flat drop on all four (SP7c spec D15; rulings R55).
  */
 function topDrops(blocks: Uint16Array, fluid: Uint8Array, q: number, ft: number, pass: Uint8Array, full: Uint8Array): number {
   if (drawnFull(blocks, fluid, q, ft, pass, full)) return 0;
+  if (ft === WATER && finiteBit(fluid[q]!)) return flatDrop(fluid[q]!) * 0x1111;
   return cornerDropAt(blocks, fluid, q, ft, pass, full) | cornerDropAt(blocks, fluid, q + 1, ft, pass, full) << 4
     | cornerDropAt(blocks, fluid, q + 1 + SIDE, ft, pass, full) << 8 | cornerDropAt(blocks, fluid, q + SIDE, ft, pass, full) << 12;
 }
@@ -434,11 +454,13 @@ export function meshFluid(
           if (occluded && (f !== FACE_UP || DROPS[li] === 0)) continue;
           const nt = typeOf(fluid[q]!);
           // Toward the same fluid only a strip (one drawn full beside one that is not: falling, the same fluid above or
-          // ceiling-full; two voxels of one fluid share their corners) or a front cap (t listed, header) can show.
+          // ceiling-full; two voxels of one fluid share their corners) or a front cap (t listed, header) can show; and
+          // a strip where a finite flat top meets water, either side, its edge's drops differing (SP7c D15; rulings R55).
           const same = nt === ft;
           const rt = same && keys !== null ? keys[q]! : ALWAYS;
           const ownFull = same && f < FACE_UP && drawnFull(blocks, fluid, v, ft, pass, full);
-          if (same && !ownFull && rt === ALWAYS) continue;
+          const flatSide = same && f < FACE_UP && ft === WATER && !ownFull && (finiteBit(fluid[v]!) || finiteBit(fluid[q]!));
+          if (same && !ownFull && !flatSide && rt === ALWAYS) continue;
           // Water's surface under lava sits below lava's bottom face, on no shared plane, and stays; its down face over
           // lava stays unless that lava is drawn full, its top on the shared plane (SP7a spec §6.1: lava with water above
           // sits at its corners). Its top face is drawn only when no water is above (the skip above).
@@ -455,7 +477,7 @@ export function meshFluid(
           const kcStatic = lava ? 0 : s | tint[s]! << 10;
           const kc = rk === ALWAYS ? kcStatic : lava ? rk + 1 : kcStatic | (rk + 1) << 13;
           if (same) {
-            const strip = ownFull && stripOf(blocks, fluid, f, v, q, nt, drops, pass, full);
+            const strip = (ownFull || flatSide) && stripOf(blocks, fluid, f, v, q, nt, drops, pass, full);
             // A front cap (header; SP7b spec §4.2): the keys differ, and u is static, earlier on the same offset, or on
             // another offset.
             const cap = rt !== ALWAYS && rt !== rk && (rk === ALWAYS || rk >>> 12 !== rt >>> 12 || (rk & 0xFFF) < (rt & 0xFFF));

@@ -7,6 +7,7 @@
  * with its drops in the solid word's `flags`; a source under an occluder drawn full (ceiling-full, SP7b spec §9.2,
  * D11); R1's brute force in lockstep on a hand-built view; and `fluidDepths` on a hand-built store.
  */
+import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { CORNER_DRY, CORNER_FULL, CORNER_SOLID } from '../../src/core/constants';
 import { createMeshBuilder, type MeshBuilder } from '../../src/mesh/builder';
@@ -15,7 +16,7 @@ import { FLUID_KEY_DEPTH, FLUID_KEY_DROP, FLUID_KEY_LIGHT, fluidDepths, meshFlui
 import { LAVA_LAYER, type MeshOptions, type MeshTables } from '../../src/mesh/greedy';
 import { packFluid as packFluidWord, packSolid, unpackFluid, unpackSolid, type FluidFields } from '../../src/mesh/packing';
 import { AIR, GLASS, ICE, LADDER, REGISTRY, STONE, TORCH } from '../../src/world/blocks/index';
-import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, WATER_SOURCE, fluidType, packFluid } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, WATER_SOURCE, fluidFalling, fluidType, packFluid } from '../../src/world/blocks/fluid';
 import { cornerDrop, cornerHeight, isPassable, surfaceHeight } from '../../src/world/blocks/fluidRules';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST, PASS_NONE, PASS_OPAQUE } from '../../src/world/blocks/kinds';
 import { SECTIONS } from '../../src/world/store/columnTable';
@@ -30,6 +31,13 @@ import { paddedFrom, quadsOf, type ReadQuad, type VoxelFn } from './fixtures/pad
 const AXIS = [2, 0, 2, 0, 1, 1] as const;
 const SIGN = [-1, 1, 1, -1, 1, -1] as const;
 const NORMAL: ReadonlyArray<readonly [number, number, number]> = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
+
+/**
+ * R1's scene and the flooded section of "bit 7 on water drawn full" without bit 7, meshed at d8f45c1 under
+ * `{ ao: true, smoothLight: true }` then `{ ao: false, smoothLight: false }`: the first 16 hex digits of the SHA-256 of
+ * each payload's arrays (SP7c rulings R55: generated water draws as before finite water's flat tops).
+ */
+const GENERATED_HASHES = ['da5ea130d55d8490', 'da5ea130d55d8490', '1b4056b722d0818c', '1b4056b722d0818c'];
 
 /** Section-local voxel index `y·256 + z·16 + x` (the `depth` array's order). */
 const local = (x: number, y: number, z: number): number => (y << 8) | (z << 4) | x;
@@ -1173,6 +1181,182 @@ describe('coplanar sloped tops merge (L1, SP7b spec §9.3, D12; rulings P38)', (
   });
 });
 
+describe('finite water draws flat tops, one step per level (SP7c spec D15, §2.1; rulings R55)', () => {
+  /** Finite water holding `n` eighths (level 8 − n, bit 7), standing or falling. */
+  const finite = (n: number, falling = false): number => packFluid(FLUID_WATER, 8 - n, falling, false, true);
+  const FALLING = packFluid(FLUID_WATER, 0, true);
+  const water = (level: number): number => packFluid(FLUID_WATER, level);
+  /** A padded section on a stone floor (y ≤ 3) plus the voxels `stone` holds (`x,y,z`), the fluid from `at`, air elsewhere. */
+  const sectionOf = (at: ReadonlyMap<string, number>, stone: ReadonlySet<string> = new Set()): PaddedSection => paddedFrom(
+    (x, y, z) => (y <= 3 || stone.has(`${x},${y},${z}`) ? STONE : AIR), () => 0xF0, (x, y, z) => at.get(`${x},${y},${z}`) ?? NO_FLUID,
+  );
+  /** Whether `at` holds water at (x, y, z). */
+  const wet = (at: ReadonlyMap<string, number>, x: number, y: number, z: number): boolean => fluidType(at.get(`${x},${y},${z}`) ?? NO_FLUID) === FLUID_WATER;
+  /** `at`'s depth per section voxel: the length of its vertical run of water. */
+  const depthOf = (at: ReadonlyMap<string, number>): Uint8Array => depthFrom((x, y, z) => {
+    if (!wet(at, x, y, z)) return 0;
+    let a = y;
+    while (wet(at, x, a - 1, z)) a--;
+    let e = y + 1;
+    while (wet(at, x, e, z)) e++;
+    return Math.min(e - a, 15);
+  });
+  /** The water quads of `at` meshed on its section. */
+  const waterOf = (at: ReadonlyMap<string, number>, stone?: ReadonlySet<string>): ReadQuad[] => mesh(sectionOf(at, stone), depthOf(at)).passes[2];
+  /** `at` with bit 7 cleared: what the mesher drew at d8f45c1, which ignored the bit. */
+  const plain = (at: ReadonlyMap<string, number>): Map<string, number> => new Map([...at].map(([k, b]) => [k, b & ~FLUID_FINITE]));
+  /** The water quads owning the unit face `key` (`x,y,z,face`). */
+  const owning = (quads: readonly ReadQuad[], key: string): ReadQuad[] => quads.filter((q) => unitFaces(q).includes(key));
+  const dropsOf = (q: ReadQuad): number[] => q.words.map((w) => fieldsOf(w).cornerDrop);
+  /** The up face over voxel (x, y, z). */
+  function topOf(quads: readonly ReadQuad[], x: number, y: number, z: number): ReadQuad {
+    const tops = owning(quads, `${x},${y},${z},${FACE_UP}`);
+    expect(tops, `one top over (${x}, ${y}, ${z})`).toHaveLength(1);
+    return tops[0]!;
+  }
+  /**
+   * Voxel (x, y, z)'s drawn top drops at its corners (x, z), (x + 1, z), (x + 1, z + 1), (x, z + 1), read off the up
+   * face over it, merged or not (bilinear over the quad's corners: exact on its plane).
+   */
+  function topCorners(quads: readonly ReadQuad[], x: number, y: number, z: number): number[] {
+    const q = topOf(quads, x, y, z);
+    const px = q.corners.map((c) => c[0] / 8);
+    const pz = q.corners.map((c) => c[2] / 8);
+    const [x0, x1, z0, z1] = [Math.min(...px), Math.max(...px), Math.min(...pz), Math.max(...pz)];
+    const at = (X: number, Z: number): number => dropsOf(q)[q.corners.findIndex((c) => c[0] / 8 === X && c[2] / 8 === Z)]!;
+    const field = (X: number, Z: number): number => {
+      const u = (X - x0) / (x1 - x0);
+      const v = (Z - z0) / (z1 - z0);
+      return (1 - u) * (1 - v) * at(x0, z0) + u * (1 - v) * at(x1, z0) + u * v * at(x1, z1) + (1 - u) * v * at(x0, z1);
+    };
+    return [field(x, z), field(x + 1, z), field(x + 1, z + 1), field(x, z + 1)];
+  }
+  /** A strip's (all four positions at the owner's top, y 40 here) drops by position `x,z`, sorted. */
+  function stripDrops(q: ReadQuad): Map<string, number[]> {
+    expect(ys(q), 'every strip position at the voxel\'s top').toEqual([40, 40, 40, 40]);
+    const out = new Map<string, number[]>();
+    q.corners.forEach((c, k) => {
+      const key = `${c[0]! / 8},${c[2]! / 8}`;
+      out.set(key, [...(out.get(key) ?? []), fieldsOf(q.words[k]!).cornerDrop].sort((a, b) => a - b));
+    });
+    return out;
+  }
+  /** Vertex k of `q` where it is drawn, in 1/72 block (positions are in eighths, drops in ninths): (x, y, z). */
+  const drawnAt = (q: ReadQuad, k: number): [number, number, number] =>
+    [q.corners[k]![0]! * 9, q.corners[k]![1]! * 9 - 8 * fieldsOf(q.words[k]!).cornerDrop, q.corners[k]![2]! * 9];
+  /** Whether the segment c-d (not a point) contains the points a and b. */
+  function covers(c: readonly number[], d: readonly number[], a: readonly number[], b: readonly number[]): boolean {
+    const e = [d[0]! - c[0]!, d[1]! - c[1]!, d[2]! - c[2]!];
+    const ee = e[0]! * e[0]! + e[1]! * e[1]! + e[2]! * e[2]!;
+    if (ee === 0) return false;
+    return [a, b].every((p) => {
+      const w = [p[0]! - c[0]!, p[1]! - c[1]!, p[2]! - c[2]!];
+      const cross = [e[1]! * w[2]! - e[2]! * w[1]!, e[2]! * w[0]! - e[0]! * w[2]!, e[0]! * w[1]! - e[1]! * w[0]!];
+      const dot = e[0]! * w[0]! + e[1]! * w[1]! + e[2]! * w[2]!;
+      return cross.every((k) => k === 0) && dot >= 0 && dot <= ee;
+    });
+  }
+  /** Per side face (north, east, south, west): its top edge's two corners (dx, dz) and the neighbour across it. */
+  const EDGES = [
+    [FACE_NORTH, [0, 0], [1, 0], [0, -1]], [FACE_EAST, [1, 0], [1, 1], [1, 0]],
+    [FACE_SOUTH, [0, 1], [1, 1], [0, 1]], [FACE_WEST, [0, 0], [0, 1], [-1, 0]],
+  ] as const;
+  /**
+   * The sides of voxel (x, y, z)'s flat top whose edge no other water face meets: a crack. An edge is met by an edge of
+   * another quad covering it (a side's or a strip's top or bottom, a neighbour's top), or lies inside the voxel's own
+   * merged top; `walls` lists the sides toward an occluder, whose own face meets the edge.
+   */
+  function unmetEdges(quads: readonly ReadQuad[], x: number, y: number, z: number, walls: readonly number[] = []): number[] {
+    const top = topOf(quads, x, y, z);
+    const drop = topCorners(quads, x, y, z)[0]!;
+    const Y = 72 * (y + 1) - 8 * drop;
+    const unmet: number[] = [];
+    for (const [f, [ax, az], [bx, bz], [nx, nz]] of EDGES) {
+      if (walls.includes(f) || unitFaces(top).includes(`${x + nx},${y},${z + nz},${FACE_UP}`)) continue;
+      const a = [72 * (x + ax), Y, 72 * (z + az)];
+      const b = [72 * (x + bx), Y, 72 * (z + bz)];
+      if (!quads.some((q) => q !== top && [0, 1, 2, 3].some((k) => covers(drawnAt(q, k), drawnAt(q, (k + 1) & 3), a, b)))) unmet.push(f);
+    }
+    return unmet;
+  }
+
+  test('a finite 3/8 beside a finite 7/8: both tops flat (drops 6 and 2 at all four corners), one strip on the 7/8\'s side from 3/9 up to 7/9, nothing on the 3/8\'s, no sloped top, every top edge met', () => {
+    const at = new Map([['8,4,8', finite(3)], ['9,4,8', finite(7)]]);
+    const quads = waterOf(at);
+    expect(topCorners(quads, 8, 4, 8)).toEqual([6, 6, 6, 6]);
+    expect(topCorners(quads, 9, 4, 8)).toEqual([2, 2, 2, 2]);
+    const strip = owning(quads, `9,4,8,${FACE_WEST}`);
+    expect(strip).toHaveLength(1);
+    expect(stripDrops(strip[0]!)).toEqual(new Map([['9,8', [2, 6]], ['9,9', [2, 6]]]));
+    expect(owning(quads, `8,4,8,${FACE_EAST}`)).toHaveLength(0);
+    for (const q of quads.filter((q) => faceOf(q) === FACE_UP)) expect(new Set(dropsOf(q)).size, 'a flat top').toBe(1);
+    expect(unmetEdges(quads, 8, 4, 8)).toEqual([]);
+    expect(unmetEdges(quads, 9, 4, 8)).toEqual([]);
+  });
+
+  test('a finite 3/8 beside a full-height fall (finite or generated, two high): a flat top and one strip on the fall\'s side from 3/9 up to the block\'s top; nothing on the 3/8\'s; every top edge met', () => {
+    for (const fall of [finite(2, true), FALLING]) {
+      const at = new Map([['8,4,8', finite(3)], ['9,4,8', fall], ['9,5,8', fall]]);
+      const quads = waterOf(at);
+      expect(topCorners(quads, 8, 4, 8)).toEqual([6, 6, 6, 6]);
+      const strip = owning(quads, `9,4,8,${FACE_WEST}`);
+      expect(strip).toHaveLength(1);
+      expect(stripDrops(strip[0]!)).toEqual(new Map([['9,8', [0, 6]], ['9,9', [0, 6]]]));
+      expect(owning(quads, `8,4,8,${FACE_EAST}`)).toHaveLength(0);
+      expect(unmetEdges(quads, 8, 4, 8)).toEqual([]);
+    }
+  });
+
+  test('finite tops beside generated sloped water: flat, every top edge met (no crack), and the generated tops\' corners as at d8f45c1', () => {
+    // A generated spill along z 8 (a source at x 4, levels 1 … 3 at x 5 … 7) ending in a finite 5/8 at x 8, a finite
+    // 1/8 north of it beside generated level 4 at (7, 4, 7), and generated level 2 east of the 5/8.
+    const at = new Map([
+      ['4,4,8', WATER_SOURCE], ['5,4,8', water(1)], ['6,4,8', water(2)], ['7,4,8', water(3)], ['8,4,8', finite(5)],
+      ['8,4,7', finite(1)], ['7,4,7', water(4)], ['9,4,8', water(2)],
+    ]);
+    const quads = waterOf(at);
+    const before = waterOf(plain(at));
+    expect(topCorners(quads, 8, 4, 8)).toEqual([4, 4, 4, 4]);
+    expect(topCorners(quads, 8, 4, 7)).toEqual([8, 8, 8, 8]);
+    // At d8f45c1 the same voxels shared sloped corners with their neighbours.
+    expect(new Set(topCorners(before, 8, 4, 8)).size).toBeGreaterThan(1);
+    expect(unmetEdges(quads, 8, 4, 8)).toEqual([]);
+    expect(unmetEdges(quads, 8, 4, 7)).toEqual([]);
+    for (const k of ['4,4,8', '5,4,8', '6,4,8', '7,4,8', '7,4,7', '9,4,8']) {
+      const [x, y, z] = k.split(',').map(Number) as [number, number, number];
+      expect(topCorners(quads, x, y, z), `the generated top at ${k}`).toEqual(topCorners(before, x, y, z));
+    }
+  });
+
+  test('a lone finite 1/8 or 8/8 on stone: a flat slab (drops 8 or 1 at all four corners) with four sides from its bottom to its top; beside a stone wall, no face toward the wall; every top edge met', () => {
+    for (const [n, d] of [[1, 8], [8, 1]] as const) {
+      const at = new Map([['8,4,8', finite(n)]]);
+      const quads = waterOf(at);
+      expect(topCorners(quads, 8, 4, 8)).toEqual([d, d, d, d]);
+      expect(quads, 'a top and four sides').toHaveLength(5);
+      for (const f of [FACE_NORTH, FACE_EAST, FACE_SOUTH, FACE_WEST]) {
+        const side = owning(quads, `8,4,8,${f}`);
+        expect(side).toHaveLength(1);
+        side[0]!.corners.forEach((c, k) => expect(fieldsOf(side[0]!.words[k]!).cornerDrop).toBe(c[1] === 40 ? d : 0));
+      }
+      expect(unmetEdges(quads, 8, 4, 8)).toEqual([]);
+      const walled = waterOf(at, new Set(['7,4,8']));
+      expect(owning(walled, `8,4,8,${FACE_WEST}`)).toHaveLength(0);
+      expect(topCorners(walled, 8, 4, 8)).toEqual([d, d, d, d]);
+      expect(unmetEdges(walled, 8, 4, 8, [FACE_WEST])).toEqual([]);
+    }
+  });
+
+  test('finite water drawn full meshes as today: a finite fall onto a finite 8/8 pool voxel with finite water above it, and a finite 8/8 under stone (ceiling-full): quads equal to the same bytes without bit 7', () => {
+    const at = new Map([
+      ['5,4,5', finite(8)], ['5,5,5', finite(3, true)], ['5,6,5', finite(3, true)],
+      ['10,4,10', finite(8)], ['10,5,10', finite(8)],
+    ]);
+    const stone = new Set(['10,6,10']);
+    expect(waterOf(at, stone)).toEqual(waterOf(plain(at), stone));
+  });
+});
+
 describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3; ruling P11)", () => {
   /** A face key as `bruteFaces` builds it: ((y + 64)·256 + lz·16 + lx)·6 + face. */
   const key = (lx: number, y: number, lz: number, f: number): number => ((y + 64) * 256 + lz * 16 + lx) * 6 + f;
@@ -1279,20 +1463,27 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
     }
   });
 
-  test('bit 7 changes nothing (SP7c spec §2.2): the scene plus a flooded section (uniform water) meshed twice, the second with every water byte | 128: payloads byte-identical', () => {
-    // The scene's spill, falls and lava steps, and section 7 (y 48 … 63) of the 3 × 3 flooded with sources (uniform in
-    // every column) under a top layer at y 63 of levels 0 … 7 in the centre column, some unsettled.
+  test('bit 7 on water drawn full changes nothing (SP7c spec §2.2, D15; rulings R55): the scene plus a flooded section (uniform water) meshed twice, the second with bit 7 on every falling water byte and every one with water above: payloads byte-identical', () => {
+    // The scene's spill, falls and lava steps, and y 48 … 64 of the 3 × 3 flooded with sources (section 7 uniform in
+    // every column, each voxel with water above) under a top layer at y 64 of levels 0 … 7 in the centre column, some
+    // unsettled. Finite water drawn full (falling, or with water above) keeps today's mesh; a finite surface voxel draws
+    // a flat top (the describe "finite water draws flat tops").
     const at = sceneFluid();
     for (let z = -16; z < 32; z++) {
       for (let x = -16; x < 32; x++) {
-        for (let y = 48; y < 64; y++) {
-          const inner = y === 63 && x >= 2 && x < 14 && z >= 2 && z < 14;
+        for (let y = 48; y <= 64; y++) {
+          const inner = y === 64 && x >= 2 && x < 14 && z >= 2 && z < 14;
           at.set(`${x},${y},${z}`, inner ? packFluid(FLUID_WATER, (x + z) & 7, false, (x & 3) === 0) : WATER_SOURCE);
         }
       }
     }
-    const finite = new Map([...at].map(([k, b]) => [k, fluidType(b) === FLUID_WATER ? b | FLUID_FINITE : b]));
-    expect(finite.get('1,4,2')).toBe(WATER_SOURCE | FLUID_FINITE);
+    const full = (k: string, b: number): boolean => {
+      const [x, y, z] = k.split(',').map(Number) as [number, number, number];
+      return fluidFalling(b) || fluidType(at.get(`${x},${y + 1},${z}`) ?? NO_FLUID) === FLUID_WATER;
+    };
+    const finite = new Map([...at].map(([k, b]) => [k, fluidType(b) === FLUID_WATER && full(k, b) ? b | FLUID_FINITE : b]));
+    expect(finite.get('12,4,12')).toBe(packFluid(FLUID_WATER, 0, true, false, true));
+    expect(finite.get('1,4,2')).toBe(WATER_SOURCE);
     expect(finite.get('3,4,10')).toBe(LAVA_SOURCE);
     const plain = storeFrom(at);
     const flagged = storeFrom(finite);
@@ -1301,6 +1492,57 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
       const want = meshColumnPayload(plain.neighborhood(0, 0), createMeshScratch(), o);
       expect(want.data.length, 'the scene meshes').toBeGreaterThan(0);
       expect(meshColumnPayload(flagged.neighborhood(0, 0), createMeshScratch(), o)).toEqual(want);
+    }
+  });
+
+  test('generated water (no bit 7) meshes byte-identically to d8f45c1 (SP7c rulings R55): the scene and the flooded section\'s payloads hash as pinned there', () => {
+    // The payloads' arrays, hashed in field order under both light options; the hashes were read at d8f45c1, before
+    // finite water drew flat tops, so a change to generated water's mesh fails here.
+    const hashOf = (p: ColumnMeshPayload): string => {
+      const h = createHash('sha256');
+      for (const a of [p.versions, p.connectivity, p.position, p.data, p.index, p.rows, p.spheres, p.reveal, p.revealOrder, p.revealVoxels]) {
+        h.update(new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
+      }
+      return h.digest('hex').slice(0, 16);
+    };
+    const flooded = sceneFluid();
+    for (let z = -16; z < 32; z++) {
+      for (let x = -16; x < 32; x++) {
+        for (let y = 48; y < 64; y++) {
+          const inner = y === 63 && x >= 2 && x < 14 && z >= 2 && z < 14;
+          flooded.set(`${x},${y},${z}`, inner ? packFluid(FLUID_WATER, (x + z) & 7, false, (x & 3) === 0) : WATER_SOURCE);
+        }
+      }
+    }
+    const got = [scene(), storeFrom(flooded)].flatMap((s) => [{ ao: true, smoothLight: true }, { ao: false, smoothLight: false }]
+      .map((o) => hashOf(meshColumnPayload(s.neighborhood(0, 0), createMeshScratch(), o))));
+    expect(got).toEqual(GENERATED_HASHES);
+  });
+
+  test('finite flat tops (SP7c spec D15; rulings R55) at the column\'s edges beside generated water, beside a finite fall, below a spill and alone: bruteFaces and meshFaceCounts agree (0 / 0)', () => {
+    const finite = (n: number, falling = false): number => packFluid(FLUID_WATER, 8 - n, falling, false, true);
+    const at = new Map<string, number>([
+      // The east seam: 6/8 and 3/8 at x 14, 15 beside generated level 2 at x 16 (the east column).
+      ['14,4,6', finite(6)], ['15,4,6', finite(3)], ['16,4,6', water(2)],
+      // The west seam: 7/8 at x 0 beside generated level 1 at x −1 (the west column), 2/8 at x 1.
+      ['0,4,9', finite(7)], ['-1,4,9', water(1)], ['1,4,9', finite(2)],
+      // A 4/8 beside a finite fall two high.
+      ['5,4,5', finite(4)], ['6,4,5', finite(2, true)], ['6,5,5', finite(2, true)],
+      // A generated spill ending in 5/8 and 2/8.
+      ['3,4,13', WATER_SOURCE], ['4,4,13', water(1)], ['5,4,13', water(2)], ['6,4,13', finite(5)], ['6,4,14', finite(2)],
+      // A lone 1/8.
+      ['10,4,10', finite(1)],
+    ]);
+    const s = storeFrom(at);
+    const brute = bruteFaces(regionView(s, -1, -1, 3, 3), 0, 0);
+    // The strips the flat tops need are visible faces of the brute force: 6/8 toward 3/8, the fall toward 4/8, 7/8
+    // toward 2/8; 3/8 shows nothing toward 6/8.
+    for (const k of [key(14, 4, 6, FACE_EAST), key(6, 4, 5, FACE_WEST), key(0, 4, 9, FACE_EAST)]) expect(brute.water).toContain(k);
+    expect(brute.water).not.toContain(key(15, 4, 6, FACE_WEST));
+    for (const o of [{ ao: true, smoothLight: true }, { ao: false, smoothLight: false }]) {
+      const m = meshFaceCounts(meshColumnPayload(s.neighborhood(0, 0), createMeshScratch(), o));
+      expect(diff(m.water, brute.water), 'water').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
+      expect(diff(m.opaque, brute.opaque), 'opaque').toEqual({ hiddenEmitted: 0, visibleMissing: 0 });
     }
   });
 

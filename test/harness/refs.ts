@@ -36,7 +36,7 @@ import type { SpringList } from '../../src/gen/fluids/springs';
 import { DEFAULT_MESH_TABLES, type MeshTables } from '../../src/mesh/greedy';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
 import { MESH_PASS_TRANSLUCENT, MESH_PASS_XRAY, type ColumnMeshPayload } from '../../src/mesh/column';
-import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, NO_FLUID, fluidFalling, fluidLevel, fluidType, hasFluid, packFluid } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, NO_FLUID, fluidFalling, fluidFinite, fluidLevel, fluidType, hasFluid, packFluid } from '../../src/world/blocks/fluid';
 import {
   FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, cornerDrop, cornerHeight, isPassable, ruleOffers, surfaceHeight,
   type FluidRuleReader,
@@ -158,7 +158,8 @@ const faceKey = (lx: number, y: number, lz: number, face: number): number => ((y
  * with its down face full above it); else `cornerDrop(cornerHeight(…))` of the 4 voxels around the corner at the
  * voxel's y, in the spec's world order (−x−z, +x−z, +x+z, −x+z), each `CORNER_FULL` when it holds that fluid with the
  * same fluid above or is such a source, its `surfaceHeight` when it holds that fluid, `CORNER_DRY` when passable
- * without fluid, else `CORNER_SOLID` (the other fluid included). A ceiling-full source's top is thus never below its
+ * without fluid, else `CORNER_SOLID` (the other fluid included); finite water (bit 7) not drawn full has a flat top,
+ * `cornerDrop(surfaceHeight(…))` on every corner (SP7c spec D15; rulings R55). A ceiling-full source's top is thus never below its
  * voxel's top, and an occluder hides it as a falling top's. Below y −64 is bedrock (opaque) and above y 319 air without fluid, as in
  * the padded view (§5.1). PASS translucent states are not counted (SP4a's world has none; SP8a meshes them). The
  * column's four side neighbours must be in the view (RangeError otherwise), and with them, the view being a
@@ -184,9 +185,13 @@ export function bruteFaces(view: RegionView, cx: number, cz: number, t: MeshTabl
     if (own === t) return typeAt(x, y + 1, z) === t || ceilingFull(x, y, z) ? CORNER_FULL : surfaceHeight(view.fluid(x, y, z), false);
     return own === FLUID_NONE && isPassable(blockAt(x, y, z)) ? CORNER_DRY : CORNER_SOLID;
   };
-  /** The drawn top of voxel (x, y, z), holding fluid type `t`, at the corner point (X, Z), as a drop in ninths. */
+  /**
+   * The drawn top of voxel (x, y, z), holding fluid type `t`, at the corner point (X, Z), as a drop in ninths: finite
+   * water's flat top at its own height on every corner (SP7c spec D15; rulings R55).
+   */
   const topDrop = (x: number, y: number, z: number, t: number, X: number, Z: number): number => {
     if (fluidFalling(view.fluid(x, y, z)) || typeAt(x, y + 1, z) === t || ceilingFull(x, y, z)) return 0;
+    if (t === FLUID_WATER && fluidFinite(view.fluid(x, y, z))) return cornerDrop(surfaceHeight(view.fluid(x, y, z), false));
     return cornerDrop(cornerHeight(code(X - 1, y, Z - 1, t), code(X, y, Z - 1, t), code(X, y, Z, t), code(X - 1, y, Z, t)));
   };
   /**
