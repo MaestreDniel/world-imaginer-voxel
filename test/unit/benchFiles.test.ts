@@ -7,14 +7,16 @@ import {
 
 /** The RTX cells measured in SP6a (SP6b and SP7a measure no RTX cell, SP6b spec §12.6, SP7a spec §13.6). */
 const ASSETS_SP6A = new URL('../../docs/superpowers/specs/assets/sp6a/', import.meta.url);
-/**
- * The gated Iris Xe Chrome cells, re-measured on SP7b's code into `assets/sp7b/` (SP7b spec §1.3, §13.4), and SP7b's RTX
- * bench cell (recorded); older copies in `assets/sp7a/` and `assets/sp6b/` are not read.
- */
+/** SP7b's cells (SP7b spec §1.3, §13.4): the sim = RD run and SP7b's RTX bench cell (both recorded). */
 const ASSETS_SP7B = new URL('../../docs/superpowers/specs/assets/sp7b/', import.meta.url);
-const read = <T>(file: string, dir: URL = ASSETS_SP7B): T => JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as T;
-/** The RTX bench file: SP7b's when it was measured (SP7b spec §13.4, recorded), else SP6a's. */
-const RTX_BENCH_DIR = existsSync(new URL('bench-rtx-chrome.json', ASSETS_SP7B)) ? ASSETS_SP7B : ASSETS_SP6A;
+/**
+ * The gated Iris Xe Chrome cells, re-measured on SP7c's code into `assets/sp7c/` (SP7c spec §12.3); older copies in
+ * `assets/sp7b/`, `assets/sp7a/` and `assets/sp6b/` are not read.
+ */
+const ASSETS_SP7C = new URL('../../docs/superpowers/specs/assets/sp7c/', import.meta.url);
+const read = <T>(file: string, dir: URL = ASSETS_SP7C): T => JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as T;
+/** The RTX bench file: the newest measured, SP7c's, else SP7b's (SP7b spec §13.4, recorded), else SP6a's. */
+const RTX_BENCH_DIR = [ASSETS_SP7C, ASSETS_SP7B].find((d) => existsSync(new URL('bench-rtx-chrome.json', d))) ?? ASSETS_SP6A;
 
 const FULL = { window: { width: 1920, height: 1080, windowState: 'fullscreen' }, viewport: { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1 } };
 
@@ -66,7 +68,7 @@ describe('the committed browser files\' derived figures (SP5b spec §6.2; final 
   });
 
   test('persistFailures: the committed bench files\' added parts are their parts\' differences', () => {
-    for (const [file, dir] of [['bench-iris-chrome.json', ASSETS_SP7B], ['bench-iris-chrome-w4.json', ASSETS_SP7B], ['bench-rtx-chrome.json', RTX_BENCH_DIR]] as const) {
+    for (const [file, dir] of [['bench-iris-chrome.json', ASSETS_SP7C], ['bench-iris-chrome-w4.json', ASSETS_SP7C], ['bench-rtx-chrome.json', RTX_BENCH_DIR]] as const) {
       expect(persistFailures(read<{ persist: PersistOf }>(file, dir).persist), file).toEqual([]);
     }
   });
@@ -174,7 +176,7 @@ describe('revealFigures: the reveal leg LR\'s block (SP7b spec §13.4, D24)', ()
     const gated = read<{ reveal?: RevealOf }>('bench-iris-chrome.json');
     expect(revealFigures(gated).failures).toEqual([]);
     expect(gated.reveal!.simDistance).toBe(6);
-    const simRd = read<{ rd: number; reveal?: RevealOf }>('bench-iris-chrome-sim-rd.json');
+    const simRd = read<{ rd: number; reveal?: RevealOf }>('bench-iris-chrome-sim-rd.json', ASSETS_SP7B);
     expect(revealFigures(simRd).failures).toEqual([]);
     expect(simRd.reveal!.simDistance).toBe(simRd.rd);
   });

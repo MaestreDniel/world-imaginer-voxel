@@ -351,9 +351,10 @@ export const THRESHOLDS: ThresholdTable = {
   // of a tier toggle and the frame p95 under water. SP7b spec §13.4 (D24): every cell re-read from `assets/sp7b/` (SP7b's
   // code on Ubuntu 26.04.1 under native Wayland), and the reveal leg LR (`G1.reveal`) at G1's bounds: its frame p95, its
   // frames over 33 ms, its frame main-thread p95 and its GPU memory peak. SP7c spec §12.3: the flood leg L15 at LR's
-  // bounds (its frame p95, its frames over 33 ms, its frame main-thread p95), the sim's own tick p95 at P1's 4 ms and the
-  // scripted clicks' edit → visible p95 at G2's 50 ms (M:1259), held during the flood; added parked at 'SP7e' by Task 43
-  // (a plan device: no committed file holds L15 until Task 44's Chrome cells in `assets/sp7c/`, which switch them on).
+  // bounds (its frame p95, its frames over 33 ms, its frame main-thread p95), the sim's own tick p95 at P1's 4 ms (over
+  // the whole flood's busy ticks, held ones counted: the user's reading (c) of 2026-12-10, Task 44c) and the
+  // scripted clicks' edit → visible p95 at G2's 50 ms (M:1259), held during the flood (`G1.flood`); added parked at 'SP7e'
+  // by Task 43 (a plan device), switched on at 'SP7c' by Task 44 with every cell re-read from `assets/sp7c/` (SP7c's code).
   G1: {
     mediumStaticP95: { max: 16.7, activeFrom: 'SP4a' }, mediumStaticDrawCalls: { max: 100, activeFrom: 'SP4a' }, mediumStaticMainP95: { max: 6, activeFrom: 'SP4a' },
     mediumStreamP95: { max: 16.7, activeFrom: 'SP4b' },
@@ -388,11 +389,11 @@ export const THRESHOLDS: ThresholdTable = {
     revealOver33: { max: 0, activeFrom: 'SP7b' },
     revealMainP95: { max: 6, activeFrom: 'SP7b' },
     revealGpuMB: { max: 150, activeFrom: 'SP7b' },
-    floodP95: { max: 16.7, activeFrom: 'SP7e' },
-    floodOver33: { max: 0, activeFrom: 'SP7e' },
-    floodMainP95: { max: 6, activeFrom: 'SP7e' },
-    floodTickP95: { max: 4, activeFrom: 'SP7e' },
-    floodEditVisibleP95: { max: 50, activeFrom: 'SP7e' },
+    floodP95: { max: 16.7, activeFrom: 'SP7c' },
+    floodOver33: { max: 0, activeFrom: 'SP7c' },
+    floodMainP95: { max: 6, activeFrom: 'SP7c' },
+    floodTickP95: { max: 4, activeFrom: 'SP7c' },
+    floodEditVisibleP95: { max: 50, activeFrom: 'SP7c' },
   },
   // SP5a spec §6.2 (D26): G2's edit part, the post → the frame the edited column's new mesh is shown, over the bench's
   // edit leg L10, from `assets/sp6b/bench-iris-chrome.json`'s `edit` block (`g1.metric.ts`, `G2.edit`). SP5b spec §6.2

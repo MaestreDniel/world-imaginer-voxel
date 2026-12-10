@@ -4765,7 +4765,8 @@ describe('master spec amendments (SP7b §16)', () => {
     }
     expect(Object.keys(THRESHOLDS.G1 ?? {}).filter((p) => THRESHOLDS.G1?.[p]?.activeFrom === 'SP7b')).toEqual(parts.map(([p]) => p));
     expect(cells[1]).toContain('; SP7b re-measures every Chrome cell on its code into `assets/sp7b/` and gates the bench\'s reveal leg LR (`revealP95`, `revealOver33`, `revealMainP95`, `revealGpuMB`, `G1.reveal`; the run with the simulation distance at the RD recorded) (the SP7b spec §13.4, D24; amended by SP7b)');
-    expect(cells[2]).toContain('; the reveal leg LR: frame p95 ≤ 16.7 ms, no frame > 33 ms, main thread p95 ≤ 6 ms, GPU ≤ 150 MB (SP7b, G1\'s bounds; its write, upload, remesh and memory figures recorded, the SP7b spec §13.4). High:');
+    // SP7c's L15 clause follows (the SP7c spec §16 item 9, pinned in the SP7c describe), so the pin ends at SP7b's own words.
+    expect(cells[2]).toContain('; the reveal leg LR: frame p95 ≤ 16.7 ms, no frame > 33 ms, main thread p95 ≤ 6 ms, GPU ≤ 150 MB (SP7b, G1\'s bounds; its write, upload, remesh and memory figures recorded, the SP7b spec §13.4)');
   });
 
   test('§6.4\'s R5 row gated from SP7b on quick and full at the checkpoint\'s bound, which THRESHOLDS holds (SP7b spec §16 item 11)', () => {
@@ -5417,5 +5418,25 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(BENCH_ROWS.indexOf('sim.tick')).toBeGreaterThan(BENCH_ROWS.indexOf('paste.maxLit'));
     expect(p1).toContain(`gated ≤ ${SIM_TICK_P95_MAX_MS} ms through its p99`);
     expect(p1).toContain(`gated ≤ ${PERSIST_FLUSH_P99_MAX_MS} ms p99`);
+  });
+
+  test('§6.4\'s G1 row names L15\'s flood parts and their bounds, which THRESHOLDS holds activeFrom SP7c (SP7c spec §16 item 9)', () => {
+    const cells = line('| G1 |').split(' | ');
+    expect(cells.length, 'G1\'s row has three cells').toBe(3);
+    // L15's five parts, in the definition cell after SP7b's sentence, each at its bound in THRESHOLDS (SP7c spec §12.3).
+    const parts: Array<[part: string, max: number]> = [['floodP95', 16.7], ['floodOver33', 0], ['floodMainP95', 6], ['floodTickP95', 4], ['floodEditVisibleP95', 50]];
+    let from = cells[1]!.indexOf('(the SP7b spec §13.4, D24; amended by SP7b)');
+    expect(from, 'SP7b\'s G1 sentence first').toBeGreaterThan(-1);
+    for (const [part, max] of parts) {
+      const i = cells[1]!.indexOf(`\`${part}\``, from);
+      expect(i, `§6.4's G1 row does not name \`${part}\` after the previous part`).toBeGreaterThan(-1);
+      from = i;
+      expect(THRESHOLDS.G1?.[part], `THRESHOLDS.G1.${part}`).toEqual({ max, activeFrom: 'SP7c' });
+    }
+    expect(Object.keys(THRESHOLDS.G1 ?? {}).filter((p) => THRESHOLDS.G1?.[p]?.activeFrom === 'SP7c')).toEqual(parts.map(([p]) => p));
+    expect(cells[1]!.endsWith('; SP7c re-measures every Chrome cell on its code into `assets/sp7c/` and gates the bench\'s flood leg L15 (`floodP95`, `floodOver33`, `floodMainP95`, `floodTickP95`, `floodEditVisibleP95`, `G1.flood`; `floodTickP95` the sim\'s busy-tick p95 over the whole flood, held ticks counted, the user\'s reading of 2026-12-10; its largest 2 s-window tick p95, remesh rate, drops, deferred updates and posts recorded) (the SP7c spec §12.3; amended by SP7c)')).toBe(true);
+    // The bounds cell: `floodEditVisibleP95` ≤ 50 ms among them (item 9), after SP7b's LR clause, before High.
+    expect(cells[2]).toContain('the SP7b spec §13.4); the flood leg L15: frame p95 ≤ 16.7 ms, no frame > 33 ms, main thread p95 ≤ 6 ms, the sim\'s busy-tick p95 over the whole flood ≤ 4 ms, edit → visible p95 ≤ 50 ms during the flood (SP7c, LR\'s, P1\'s and G2\'s bounds, the SP7c spec §12.3). High:');
+    expect(spec).toContain('- **G1** (M:1606): L15\'s flood parts, `floodEditVisibleP95` ≤ 50 ms among them;');
   });
 });
