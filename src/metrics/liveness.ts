@@ -1390,7 +1390,10 @@ export interface BiomeWitnessScan { readonly via: string | null; readonly draws:
  */
 const SCAN_MEMO = new WeakMap<GenContext, WeakMap<readonly LivenessColumn[], Map<string, unknown>>>();
 
-/** `search()`'s result for (base, skip, path), run on the first call only. */
+/**
+ * `search()`'s result for (base, skip, path), run on the first call only. `skip` is keyed by identity, so callers must
+ * not mutate a skip list after passing it (a changed list would answer with the old list's verdict).
+ */
 function scanOnce<T>(base: GenContext, skip: readonly LivenessColumn[], path: string, search: () => T): T {
   let bySkip = SCAN_MEMO.get(base);
   if (bySkip === undefined) { bySkip = new WeakMap(); SCAN_MEMO.set(base, bySkip); }

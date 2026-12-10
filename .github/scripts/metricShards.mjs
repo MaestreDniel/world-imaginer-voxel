@@ -23,7 +23,8 @@ const DIR = 'test/metrics';
  * water, so params and noise run in different jobs. SP7c spec §1 (D31, lever 1): U2 by balanced leaf range
  * (`METRICS_U2_PART=k/n`, `parseU2Part` and `u2PartLeaves` in src/metrics/liveness.ts), its two parts in two existing
  * shards whose envs partition `params.metric.ts` (0/2 in `region-params`, 1/2 in `render`; not `METRICS_SLICE`, so no
- * merge), so the job count stays 20.
+ * merge), so the job count stays 20. SP7c's metric files run in `rest`: `fluidSim.metric.ts` (F1-F3, Task 36) and
+ * `dt1Sim.metric.ts` (DT1's sim part, out of `region.metric.ts` since Task 41b).
  */
 export const SHARDS = {
   // SP6b spec §13 L1, L2: T1-T5 by profile (`METRICS_PROFILES`; terrain.metric.ts draws every profile's columns and

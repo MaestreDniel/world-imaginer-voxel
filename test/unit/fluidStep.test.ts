@@ -955,7 +955,8 @@ describe('the stepper: finite water follows the drain map and comes to rest (SP7
     expect(fluidAt(w, 1, 12, 0), 'the exit').toBe(water(1));
     for (let z = -2; z <= 2; z++) for (let x = -3; x <= 0; x++) expect(eighthsAt(w, x, 12, z)).toBe(8);
     const total = w.finiteEighths();
-    // The voxel past the front broken (an edit writing air there), which schedules the front.
+    // (13, 6, 0), past the front, is already the corridor's air (the write changes nothing): the front is touched by
+    // seeding that dry neighbour, as an edit there would schedule it (Task 17's review m1).
     w.write(13, 6, 0, AIR << 8);
     const s = drainStepperOf(w);
     const r = runRounds(w, s, [[13, 6, 0]], 4000);
@@ -1043,6 +1044,7 @@ describe('the stepper: finite water follows the drain map and comes to rest (SP7
     // Over a whole drain (the capped spill's): every 1-eighth increase beside a 1-eighth decrease on its layer in the
     // same round, with no decrease above it (not a fall), leaves its receiver at ≤ 7.
     const w = lakeStaircase();
+    // Already air (a no-op write): the seed beside the front touches it, as above.
     w.write(13, 6, 0, AIR << 8);
     const r = runRounds(w, drainStepperOf(w), [[13, 6, 0]], 4000);
     expect(r.atRest).toBe(true);

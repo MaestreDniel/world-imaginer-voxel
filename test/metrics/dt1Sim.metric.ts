@@ -70,6 +70,8 @@ async function measureSim(): Promise<SimMeasurement> {
       simDiffs++;
       problems.push(`${o.label} was not a cache hit`);
     }
+    // A fixture validity check, not a mismatch: a reload carrying no deferred tick or no tick-only column fails the
+    // test through `problems` (the soft expect), not through `simDiffs`.
     if (o.reloadAt !== null && (r.deferredAtReload === 0 || r.tickOnlyAtReload === 0)) {
       problems.push(`${o.label}: the reload carried ${r.deferredAtReload} deferred ticks and ${r.tickOnlyAtReload} tick-only columns (each must be > 0)`);
     }
@@ -104,7 +106,12 @@ test('DT1.sim recorded: classifyParked and the runs', async () => {
   };
   writeFileSync(join(outDir, 'DT1.sim.recorded.json'), `${JSON.stringify(record, null, 2)}\n`);
   expect(m.runs).toHaveLength(SIM_RUNS.length);
-  expect(m.runs[0]!.classifyParked).toBeGreaterThanOrEqual(0);
+  // The record's shape (Task 41's review m-2): each run's hash 16 hex digits, its seconds finite, its count whole.
+  for (const r of m.runs) {
+    expect(r.hash, r.label).toMatch(/^[0-9a-f]{16}$/);
+    expect(Number.isFinite(r.seconds), r.label).toBe(true);
+    expect(Number.isInteger(r.classifyParked), r.label).toBe(true);
+  }
 }, 600_000);
 
 test('DT1_SIM_EDITS: each edit is accepted on the generated region at its tick', async () => {

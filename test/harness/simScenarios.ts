@@ -32,7 +32,7 @@ import { worldRange } from '../../src/persist/kv';
 import { createMemoryKV } from '../../src/persist/memory';
 import { todayStateTable, type StateRecord } from '../../src/persist/saves';
 import { createDiffStore, NO_ENTRY, type DiffStore } from '../../src/sim/diffStore';
-import { createDrainMaps, type DrainMaps } from '../../src/sim/drainMap';
+import { createDrainMaps, type DrainKept, type DrainMaps } from '../../src/sim/drainMap';
 import { applyEdits, createEditScratch, entryFor, type Edit, type EditHooks } from '../../src/sim/edits';
 import { createFluidSim, voxelClass, type FluidSim, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler, type Permanence } from '../../src/sim/permanence';
@@ -49,6 +49,8 @@ import { dt1SimWorkerDir, genRegion, type RegionOrder, type RegionView } from '.
 import { SETTLE_WINDOWS } from './settleWindows';
 import { createSimWorld, lakeRimWorld, uniformSample, type SimWorld, type TickLogEntry } from './simWorld';
 import { settleWindowAt } from './windowScans';
+
+export type { DrainKept } from '../../src/sim/drainMap';
 
 /** A box of voxels x0 ≤ x < x1, y0 ≤ y < y1, z0 ≤ z < z1. */
 export type ScenarioBox = readonly [x0: number, y0: number, z0: number, x1: number, y1: number, z1: number];
@@ -343,14 +345,17 @@ export const LAKE_SPILL_EDIT: Edit = breakAt(12, 6, -1);
  */
 export const REST_LAKE_EDIT: Edit = placeStone(23, 32, 23, (AIR << 8) | WATER_SOURCE);
 
+/** A column's voxels, `HEIGHT · 256`: the span of the column-local index in a key `colKey · span + index`. */
+const VOXEL_SPAN = HEIGHT * 256;
+
 /** A voxel's key, the engine's dedup form (§4.1): `colKey(cx, cz)` · 98,304 + the column-local index. */
 export const voxelKey = (x: number, y: number, z: number): number =>
-  colKey(x >> 4, z >> 4) * 98_304 + (((y - MIN_Y) << 8) | ((z & 15) << 4) | (x & 15));
+  colKey(x >> 4, z >> 4) * VOXEL_SPAN + (((y - MIN_Y) << 8) | ((z & 15) << 4) | (x & 15));
 
 /** World voxel (x, y, z) of `voxelKey` k. */
 export function voxelOfKey(k: number): [number, number, number] {
-  const ck = Math.floor(k / 98_304);
-  const idx = k - ck * 98_304;
+  const ck = Math.floor(k / VOXEL_SPAN);
+  const idx = k - ck * VOXEL_SPAN;
   return [16 * colKeyCx(ck) + (idx & 15), (idx >> 8) + MIN_Y, 16 * colKeyCz(ck) + ((idx >> 4) & 15)];
 }
 
@@ -383,19 +388,25 @@ export function applyScenarioEdit(world: SimWorld, sim: FluidSim, e: Edit): void
 /**
  * The engine's world over `w`: the box's columns as `w` has them, and every column outside the box Published with a
  * proto and reading as block (value −1, no proto fluid; so does a box column's part outside the box), so the engine's
- * Published and data parking (§4.2, §7) never meet the box's edge (`fluidSim.test.ts`' `engineWorld`). Writes go to `w`.
+ * Published and data parking (§4.2, §7) never meet the box's edge; a column in `noProto` (empty to start; a test adds
+ * to it) reads its proto as missing (`protoFluid` −1), Published or not. Writes go to `w`. `fluidSim.test.ts` and the
+ * scenarios share it.
  */
-function engineWorld(w: SimWorld): StepWorld {
+export function engineWorld(w: SimWorld): StepWorld & { readonly noProto: Set<number> } {
   const b = w.box;
   const inBox = (cx: number, cz: number): boolean => cx >= b.x0 >> 4 && cx <= (b.x0 + b.w - 1) >> 4 && cz >= b.z0 >> 4 && cz <= (b.z0 + b.d - 1) >> 4;
+  const noProto = new Set<number>();
   return {
+    noProto,
     published: (cx, cz) => (inBox(cx, cz) ? w.published(cx, cz) : true),
     value: (x, y, z) => w.value(x, y, z),
     protoFluid: (x, y, z) => {
-      const p = w.protoFluid(x, y, z);
-      if (p >= 0) return p;
       const cx = x >> 4;
       const cz = z >> 4;
+      if (noProto.has(colKey(cx, cz))) return -1;
+      const p = w.protoFluid(x, y, z);
+      if (p >= 0) return p;
+      // Outside the box (a box column's part included), a Published column's proto holds no fluid.
       return y >= MIN_Y && y < MIN_Y + HEIGHT && (!inBox(cx, cz) || w.published(cx, cz)) ? 0 : -1;
     },
     generated: (x, y, z) => w.generated(x, y, z),
@@ -612,7 +623,7 @@ export function scenarioHash(s: SimScenario): number {
 export function pendingVoxels(sim: FluidSim): Set<number> {
   const out = new Set<number>();
   for (const key of sim.columnsWithTicks()) {
-    for (const t of sim.ticksOf(colKeyCx(key), colKeyCz(key))) out.add(key * 98_304 + t.packedPos);
+    for (const t of sim.ticksOf(colKeyCx(key), colKeyCz(key))) out.add(key * VOXEL_SPAN + t.packedPos);
   }
   return out;
 }
@@ -687,43 +698,9 @@ export interface StoreSimRun {
   tick(): TickReport & { readonly commit: CommitReport };
 }
 
-/** What the drain maps keep across ticks (`drainKept`; rulings R28 m4, R36: the worker's memory). */
-export interface DrainKept {
-  /** Kept grids owning a buffer (one per opening column and layer a search built), and their bytes. */
-  readonly grids: number;
-  readonly gridBytes: number;
-  /** Kept voxel-bit rows (one per column and layer a grid read), and their bytes. */
-  readonly rows: number;
-  readonly rowBytes: number;
-  /** The per-tick grid pool's bytes. */
-  readonly poolBytes: number;
-  /** `gridBytes + rowBytes + poolBytes`. */
-  readonly bytes: number;
-}
-
-/**
- * What `drain` keeps across ticks now (its grids, its voxel-bit rows and its per-tick pool), read from the maps' own
- * fields: `DrainMaps` exposes no figure for them (a guarded read; it throws when those fields are not there).
- */
+/** What `drain` keeps across ticks now (its grids, its voxel-bit rows and its per-tick pool; `DrainMaps.keptStats`). */
 export function drainKept(drain: DrainMaps): DrainKept {
-  const m = drain as unknown as {
-    readonly kept?: Map<number, { readonly buf: Int16Array | null }>;
-    readonly rows?: Map<number, { readonly bits: Int8Array }>;
-    readonly pool?: readonly Int16Array[];
-  };
-  if (!(m.kept instanceof Map) || !(m.rows instanceof Map) || !Array.isArray(m.pool)) throw new Error('drainKept: the drain maps keep no kept/rows/pool');
-  let grids = 0;
-  let gridBytes = 0;
-  for (const e of m.kept.values()) {
-    if (e.buf === null) continue;
-    grids++;
-    gridBytes += e.buf.byteLength;
-  }
-  let rowBytes = 0;
-  for (const r of m.rows.values()) rowBytes += r.bits.byteLength;
-  let poolBytes = 0;
-  for (const b of m.pool) poolBytes += b.byteLength;
-  return { grids, gridBytes, rows: m.rows.size, rowBytes, poolBytes, bytes: gridBytes + rowBytes + poolBytes };
+  return drain.keptStats();
 }
 
 /** The seed of F3's regions (§12.1: the caves regions' default group, the coast window). */
@@ -1497,7 +1474,7 @@ export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: 
     for (const key of first.run.sim.pendingColumns()) {
       const cx = colKeyCx(key);
       const cz = colKeyCz(key);
-      for (const tk of first.run.sim.ticksOf(cx, cz)) if (tk.dueOffset <= 1) dueAtReload.add(key * 98_304 + tk.packedPos);
+      for (const tk of first.run.sim.ticksOf(cx, cz)) if (tk.dueOffset <= 1) dueAtReload.add(key * VOXEL_SPAN + tk.packedPos);
     }
   });
   const t1 = performance.now();
@@ -1512,7 +1489,7 @@ export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: 
     const cx = colKeyCx(key);
     const cz = colKeyCz(key);
     for (const tk of decoded.ticks) {
-      if (tk.dueOffset === 1 && dueAtReload.has(colKey(cx, cz) * 98_304 + tk.packedPos)) deferredAtReload++;
+      if (tk.dueOffset === 1 && dueAtReload.has(colKey(cx, cz) * VOXEL_SPAN + tk.packedPos)) deferredAtReload++;
     }
   }
   const second: Dt1Leg = { run: await dt1Engine({ order: 'spiral', threads: 1, cache: false, diff }), next: first.next, offset: o.reloadAt };

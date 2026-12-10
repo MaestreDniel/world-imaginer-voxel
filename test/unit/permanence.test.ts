@@ -170,7 +170,8 @@ describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
   });
 
   test('untagged water at a river corner is permanent', () => {
-    // riverWet (flags bit 0): the sea's level, a lake mask below 1.
+    // A river corner as the generator writes it (riverWet, flags bit 0; the sea's level, a lake mask below 1). Rule 1
+    // reads only the lake mask (`≠ 1`, §2.3), never `flags`: the case is "lakeMask 0.4 is not a lake".
     const w = fakeWorld().sample(0, 0, handSample(0, 0, 0.4, 63, 1)).pool(8, 63, 8);
     expect(createPermanence(w.inputs).classOf(8, 63, 8)).toBe(CLASS_PERMANENT);
   });
@@ -497,7 +498,7 @@ describe('per-column windows and the data reach (SP7c spec §2.3)', () => {
       expect(p.stats, `order ${order.join('')}`).toMatchObject({ searches: 4, components: 4, componentsAtBound: 3 });
       p.dropAll();
       expect(touch(p, [...order].reverse()), `order ${order.join('')}, reversed after dropAll`).toEqual(want);
-      expect(p.stats).toMatchObject({ searches: 8, components: 8, componentsAtBound: 6 });
+      expect(p.stats, `order ${order.join('')}, reversed`).toMatchObject({ searches: 8, components: 8, componentsAtBound: 6 });
     }
     // The protos given are exactly the union of the four columns' 7 × 7s.
     const p = createPermanence(w.inputs);
@@ -754,7 +755,11 @@ describe('rule 2: permanence of flows by derivation (SP7c spec §2.3)', () => {
     const p = classify(w, LAKE);
     let calls = 0;
     while (!p.ready(0, 0)) {
-      expect(p.prepare(0, 0, 64), `call ${calls}`).toBeLessThanOrEqual(64);
+      const spent = p.prepare(0, 0, 64);
+      expect(spent, `call ${calls}`).toBeLessThanOrEqual(64);
+      // `ready` flips on the call that ends the work: a call left short of ready made progress (a finished work not
+      // flipped would spend 0 at the next call; Task 40a's review m9).
+      if (!p.ready(0, 0)) expect(spent, `call ${calls} short of ready`).toBeGreaterThan(0);
       calls++;
       if (p.stats.derivations === 0) expect(p.ready(0, 0), 'not ready before the derivation ends').toBe(false);
       if (calls > 5000) throw new Error('prepare makes no progress');
@@ -770,7 +775,9 @@ describe('rule 2: permanence of flows by derivation (SP7c spec §2.3)', () => {
     const q = createPermanence(cave.inputs);
     calls = 0;
     while (!q.ready(1, 0)) {
-      expect(q.prepare(1, 0, 5), `call ${calls}`).toBeLessThanOrEqual(5);
+      const spent = q.prepare(1, 0, 5);
+      expect(spent, `call ${calls}`).toBeLessThanOrEqual(5);
+      if (!q.ready(1, 0)) expect(spent, `call ${calls} short of ready`).toBeGreaterThan(0);
       calls++;
       if (q.stats.searches === 0) expect(q.ready(1, 0), 'not ready before the search ends').toBe(false);
       if (calls > 5000) throw new Error('prepare makes no progress');

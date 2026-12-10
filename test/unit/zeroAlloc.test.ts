@@ -94,7 +94,7 @@ import { createModifyMode, createModifySwitch } from '../../src/ui/world/modifyM
 import { createPlaces, PLACE_COLOURS } from '../../src/ui/world/places';
 import { AUTOSAVE_MS } from '../../src/ui/world/autosave';
 import {
-  aimReach, applyWaterSetting, createAim, createClickQueue, createPageAutosave, createPageXray, createSelectActions, newWorldRecord, pageKeyName,
+  aimReach, applyWaterSetting, createAim, createClickQueue, createPageAutosave, createPageXray, createSelectActions, createSimDisc, newWorldRecord, pageKeyName,
   revealSimDistance, toolClicks, type Aim, type GhostHost, type PageXray, type SelectActions,
 } from '../../src/ui/world/worldPage';
 import { SETTINGS_DEFAULTS, type WorldSettings } from '../../src/ui/settings';
@@ -538,7 +538,14 @@ async function buildAtRest(): Promise<AtRest> {
   // SP4c's per-tick hooks, as the page's: the owner check (§2.3), the apply control before the update (§4.3), the aux
   // policy from the counts (§6.2), and on rendered frames the overlay's tick, which moves the arrow while shown (§1.5).
   const paused = (): boolean => overlay.owner === 'map';
-  const beforeUpdate = (): void => applyControl.tick();
+  // The page's `beforeUpdate` (SP7c spec §5.2; Task 28's review m1): the sim disc at the camera column and the sim
+  // distance in effect (the default 6 at RD 12), its views never answered, then the apply control. At rest the camera
+  // column and the distance do not change, so `update` returns at once.
+  const simDisc = createSimDisc({ sim: { view: () => new Promise<void>(() => {}) }, coordinator });
+  const beforeUpdate = (): void => {
+    simDisc.update(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, revealSimDistance(undefined, 6, 12));
+    applyControl.tick();
+  };
   const afterCounts = (c: CoordinatorCounts): void => updateAuxPolicy(pool, applyControl.generation, coversWorld(overlay), c, coordinator.regenerating);
   let owned = 0;
 

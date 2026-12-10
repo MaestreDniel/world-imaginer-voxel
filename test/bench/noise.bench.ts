@@ -378,6 +378,8 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     const r3 = (v: number): number => Math.round(v * 1000) / 1000;
     const searchesFlat = cls.searchMs.slice(2).flat();
     const visitsFlat = cls.searchVisits.slice(2).flat();
+    // Two quantile methods (rulings R37): `p95Ms` is the linear-interpolated p95 (`lin`) over the timed busy ticks, the
+    // figure F2.tickP95Ms reads; `p50Ms`, `p99Ms` and `maxMs` are tinybench's latencies over the same calls.
     const record = {
       date: new Date().toISOString().slice(0, 10), machine: cpus()[0]?.model ?? 'unknown', node: process.version, cap: simCap,
       busyTicks: tms.length, p50Ms: r3(tickRun.latency.p50), p95Ms: r3(lin(tms, 0.95)), p99Ms: r3(tickRun.latency.p99), maxMs: r3(tickRun.latency.max),
@@ -412,8 +414,10 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     return { classifyRun, tickRun, flushRun, record, figures };
   };
   /**
-   * The sim rows' lines, their figures in `test/metrics/.out/sim.bench-<cap>.json` (recorded, git-ignored), and the
-   * committed record `assets/sp7c/sim-tick.json` under `SIM_TICK_OUT=1` (`bench:record` writes it after the gates).
+   * The sim rows' lines and their figures in `test/metrics/.out/sim.bench-<cap>.json` (recorded, git-ignored). The
+   * committed record `assets/sp7c/sim-tick.json` is written apart (`writeSimTick`): by `bench:record` and, under
+   * `SIM_TICK_OUT=1`, by a full run, each only after the gates pass, or by a `SIM_BENCH_ONLY` run, which has none
+   * (rulings R37: a run that later fails a gate never overwrites it).
    */
   const reportSim = (r: Awaited<ReturnType<typeof simRows>>): void => {
     const { tick, classify, flush, memory, drainKept: dk } = r.figures;
@@ -438,7 +442,6 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     console.log(`sim drain maps kept (grids / grid B, rows / row B, pool B): ${Object.entries(dk).map(([k, d]) => `${k} ${d.grids} / ${d.gridBytes}, ${d.rows} / ${d.rowBytes}, ${d.poolBytes}`).join('; ')}`);
     mkdirSync(SIM_BENCH_OUT, { recursive: true });
     writeFileSync(`${SIM_BENCH_OUT}sim.bench-${simCap}.json`, `${JSON.stringify(r.figures, null, 2)}\n`);
-    if (process.env.SIM_TICK_OUT === '1') writeSimTick(r.record);
   };
   const writeSimTick = (record: Awaited<ReturnType<typeof simRows>>['record']): void => {
     mkdirSync(dirname(SIM_TICK_PATH), { recursive: true });
@@ -470,8 +473,11 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   beside['calibration.fmix32'] = ns['calibration.fmix32'];
   bracket['calibration.fmix32'] = { before: ns['calibration.fmix32'], after: ns['calibration.fmix32'], runs: 1 };
   if (simEnv.only) {
-    // SP7c §4.2 (Task 39's cap trials, `SIM_BENCH_ONLY=1`): the sim rows alone at `simCap`, no other row, no gate, no record.
-    reportSim(await simRows());
+    // SP7c §4.2 (Task 39's cap trials, `SIM_BENCH_ONLY=1`): the sim rows alone at `simCap`, no other row, no gate, and
+    // no record unless `SIM_TICK_OUT=1` asks for it.
+    const only = await simRows();
+    reportSim(only);
+    if (process.env.SIM_TICK_OUT === '1') writeSimTick(only.record);
     return;
   }
   await measure('lattice3.slice', N, () => { let s = 0; for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) s += LAT(12345, 1000.3 + i / 64, 1234.37, 777.1 + j / 64); sink += s; });
@@ -1960,4 +1966,6 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const baseline = existsSync(BASELINE_PATH) ? (JSON.parse(readFileSync(BASELINE_PATH, 'utf8')) as Baselines) : null;
   if (baseline === null) console.log('no test/baselines.json yet: P1 not gated (run npm run bench:record on the reference machine)');
   expect(gateFailures(baseline, kernels, killRatio, exempt)).toEqual([]);
+  // SP7c §12.3: the sim.tick record under `SIM_TICK_OUT=1`, once every gate passed (rulings R37).
+  if (process.env.SIM_TICK_OUT === '1') writeSimTick(sim.record);
 }, 600_000);

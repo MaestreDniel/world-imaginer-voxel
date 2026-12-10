@@ -11,6 +11,7 @@ import { FLUID_FINITE, FLUID_WATER, fluidType, packFluid, volumeOf, WATER_SOURCE
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createFakeClock } from '../harness/fakeClock';
 import { staircaseWorld, type ProtoWorld } from '../harness/protoWorld';
+import { engineWorld } from '../harness/simScenarios';
 import { createSimWorld, lakeRimWorld, uniformSample, type SimWorld, type SimWorldBox } from '../harness/simWorld';
 
 const water = (level: number): number => packFluid(FLUID_WATER, level, false, false);
@@ -22,40 +23,16 @@ const isWater = (byte: number): boolean => fluidType(byte) === FLUID_WATER;
 /** One write of the engine's tick log. */
 interface Logged { readonly tick: number; readonly x: number; readonly y: number; readonly z: number; readonly before: number; readonly after: number }
 
-/** `engineWorld`'s answer: the engine's `StepWorld` over a `SimWorld`, its commit and its columns without a proto settable. */
+/**
+ * `engineWorld`'s answer (`test/harness/simScenarios.ts`, the scenarios' too): the engine's `StepWorld` over a
+ * `SimWorld`, every column outside the box Published with a proto reading as block, so the engine's Published and data
+ * parking (SP7c §4.2, §7) meet only the columns a test unpublishes (or strips of their proto, `noProto`), never the
+ * box's edge; a staged world's commit (`endTick`).
+ */
 interface EngineWorld extends StepWorld {
   endTick?: () => boolean | void;
   /** Columns (colKey) whose proto reads as missing (`protoFluid` −1), Published or not. */
   readonly noProto: Set<number>;
-}
-
-/**
- * The engine's world over `w`: the box's columns as `w` has them, and every column outside the box Published with a
- * proto and reading as block (value −1, no proto fluid; so does a box column's part outside the box), so the engine's
- * Published and data parking (SP7c §4.2, §7) meet only the columns a test unpublishes (or strips of their proto,
- * `noProto`), never the box's edge. Writes go to `w`.
- */
-function engineWorld(w: SimWorld): EngineWorld {
-  const b = w.box;
-  const inBox = (cx: number, cz: number): boolean => cx >= b.x0 >> 4 && cx <= (b.x0 + b.w - 1) >> 4 && cz >= b.z0 >> 4 && cz <= (b.z0 + b.d - 1) >> 4;
-  const noProto = new Set<number>();
-  return {
-    noProto,
-    published: (cx, cz) => (inBox(cx, cz) ? w.published(cx, cz) : true),
-    value: (x, y, z) => w.value(x, y, z),
-    protoFluid: (x, y, z) => {
-      const cx = x >> 4;
-      const cz = z >> 4;
-      if (noProto.has(colKey(cx, cz))) return -1;
-      const p = w.protoFluid(x, y, z);
-      if (p >= 0) return p;
-      // Outside the box (a box column's part included), a Published column's proto holds no fluid.
-      return y >= MIN_Y && y < MIN_Y + HEIGHT && (!inBox(cx, cz) || w.published(cx, cz)) ? 0 : -1;
-    },
-    generated: (x, y, z) => w.generated(x, y, z),
-    entry: (x, y, z) => w.entry(x, y, z),
-    write: (x, y, z, value) => w.write(x, y, z, value),
-  };
 }
 
 /**

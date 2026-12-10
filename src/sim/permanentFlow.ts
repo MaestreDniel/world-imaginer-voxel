@@ -3,7 +3,7 @@
  * spec §4.1-§4.2; the Pareto loop and the acceptance of `gen/fluids/settle.ts`, mirrored here, never imported, so the
  * settle stays untouched) over the world as it was at the tick's start, read through §3.1's runtime reader (the caller
  * binds it), with `ruleOffers` (`world/blocks/fluidRules.ts`) as its rules, never a copy. Water only (§3.7).
- * - **Reads.** Through a wrapper over the caller's reader that answers `block` outside `window` (x0 ≤ x < x1,
+ * - **Reads.** Through a wrapper over the caller's reader that answers `block` outside the window `win` (x0 ≤ x < x1,
  *   z0 ≤ z < z1, y −64 … 319; a column's 3 × 3), proto fluid `NO_FLUID` there, as the settle's window reader does.
  * - **State.** Per voxel the settle's pairs: one least horizontal distance per value code (`FLUID_VALUE_SOURCE` 0,
  *   falling 1, flowing level k as 1 + k), only ever lowered, plus the cap flag (bit 6) from the voxel's last pop. A

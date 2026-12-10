@@ -719,7 +719,7 @@ function f2(): Promise<F2> {
 if (currentTier() === 'fast') {
   test.skip('F2: read on quick and full only (the worst flood on the caves regions; SP7c spec §12.1)', () => {});
 } else {
-  test('WORST_FLOODS: each breach is solid at HEAD, beside the body\'s water and the net\'s air', async () => {
+  test('the tier\'s floods (WORST_FLOODS on full, F2_QUICK_FLOOD on quick): each breach is solid at HEAD, beside the body\'s water and the net\'s air', async () => {
     expect(WORST_FLOODS.length, 'a flood pinned').toBeGreaterThan(0);
     expect(new Set(WORST_FLOODS.map((w) => w.kind)).size, 'one flood per kind').toBe(WORST_FLOODS.length);
     for (const w of [...WORST_FLOODS, F2_QUICK_FLOOD]) expect(w.netVoxels, `${w.kind}: the net's voxels`).toBeGreaterThanOrEqual(100_000);

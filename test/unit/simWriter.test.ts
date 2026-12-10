@@ -85,13 +85,27 @@ describe('the tick commit (SP7c §2.2, §4.2, §5.6; D16, D22)', () => {
     // Sections 14 and 15 (y 160 … 191) of the centre column: open sky.
     const at = (k: number): [number, number, number] => [16 * cx + (k & 15), 160 + (k >> 8), 16 * cz + ((k >> 4) & 15)];
     for (let k = 0; k < 8192; k++) expect(valueAt(store, ...at(k))).toBe(val(AIR));
-    const a = accessOf(always(CLASS_PERMANENT));
+    // The writer's own `replaceBlocks` calls, counted through the store (one per group), beside the commit's `groups`.
+    let replaces = 0;
+    const counting: VoxelStore = {
+      ...store,
+      reopenPublished: (wcx, wcz) => new Proxy(store.reopenPublished(wcx, wcz), {
+        get: (t, k) => (k === 'replaceBlocks'
+          ? (sy: number, b: Uint16Array, f: Uint8Array) => {
+              replaces++;
+              t.replaceBlocks(sy, b, f);
+            }
+          : Reflect.get(t, k)),
+      }),
+    };
+    const a = accessOf(always(CLASS_PERMANENT), counting);
     const full = val(AIR, WATER_SOURCE | FLUID_FINITE);
     expect(full & 0xFF).toBe(0x90);
     for (let k = 0; k < 5000; k++) a.write(...at(k), full);
     const r = a.commit();
     // 4,096 voxels of section 14 and 904 of section 15: one `write` (one relight) each.
     expect(r.groups).toBe(2);
+    expect(replaces, 'one section write per group').toBe(2);
     let wrong = 0;
     for (let k = 0; k < 8192; k++) if (valueAt(store, ...at(k)) !== (k < 5000 ? full : val(AIR))) wrong++;
     expect(wrong).toBe(0);
@@ -102,6 +116,7 @@ describe('the tick commit (SP7c §2.2, §4.2, §5.6; D16, D22)', () => {
     for (let k = 0; k < 5000; k++) a.write(...at(k), val(AIR));
     const back = a.commit();
     expect(back.groups).toBe(2);
+    expect(replaces).toBe(4);
     for (let k = 0; k < 8192; k++) if (valueAt(store, ...at(k)) !== val(AIR)) wrong++;
     expect(wrong).toBe(0);
     expect(diffs.size).toBe(0);
@@ -384,12 +399,20 @@ describe('the tick commit (SP7c §2.2, §4.2, §5.6; D16, D22)', () => {
       a.protoFluidLayer!(lcx, lcz, y, out, 7);
       expect([...out.subarray(7)], `${label}: protoFluidLayer`).toEqual(layerOf((x, yy, z) => a.protoFluid(x, yy, z), lcx, lcz, y));
     };
+    // `hasProto` finds the proto as `protoFluid(16cx, −64, 16cz) ≥ 0` does, outside a read section (rulings R36, 40c
+    // m2).
+    expect([a.hasProto!(cx, cz), a.hasProto!(cx + 40, cz)], 'hasProto outside a read section').toEqual([true, false]);
     // Outside any read section (protoFluidLayer's own), then inside the evaluation's (the reads below enter it).
     a.protoFluidLayer!(cx, cz, 62, out, 7);
     expect([...out.subarray(7)], 'protoFluidLayer outside a read section').toEqual(layerOf((x, y, z) => store.proto(x >> 4, z >> 4)!.fluid(x & 15, y, z & 15), cx, cz, 62));
     for (const y of [-64, 0, 47, 48, 62, 63, 200, 319, -65, 320]) for (const [dx, dz] of [[0, 0], [1, -1], [-1, 1]] as const) check(cx + dx, cz + dz, y, `(${dx}, ${dz}) y ${y}`);
     // A column outside the region: −1 throughout.
     check(cx + 40, cz, 62, 'no column');
+    // And inside the evaluation's read section, which the reads above entered.
+    for (const [hx, hz] of [[cx, cz], [cx + 1, cz - 1], [cx + 40, cz]] as const) {
+      expect(a.hasProto!(hx, hz), `hasProto (${hx}, ${hz}) in a read section`).toBe(a.protoFluid(16 * hx, -64, 16 * hz) >= 0);
+    }
+    expect(a.hasProto!(cx + 40, cz)).toBe(false);
     a.startLayer!(cx + 40, cz, 62, out, 7);
     expect(out.subarray(7).every((v) => v === -1)).toBe(true);
     // A staged write reads back through value, not through startLayer, until the commit.

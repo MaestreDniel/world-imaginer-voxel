@@ -7865,19 +7865,19 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     // The entry set is the client's own (Task 25): no page code.
     expect(client.hasEntries(2, -3)).toBe(true);
     client.dispose();
-    // The page's `simTicked`, reassigned once the reveal and the coordinator exist, routes, counts the figures and
-    // counts a post with dirty columns as the autosave's change.
+    // The page's `simTicked`, reassigned once the reveal and the coordinator exist, routes and counts the figures,
+    // whose count of posts with dirty columns is the autosave's change (Task 45's review m-1: one count, not two).
     const src = SRC();
     expect(src).toContain('createBrowserSim({ onFailure: () => simFailure(), onTicked: (m) => simTicked(m) })');
     expect(src).toContain([
       '    simTicked = (m) => {',
       '      routeSimDirty({ reveal, coordinator }, m.dirty);',
       '      simFigures.set(m);',
-      '      if (m.dirty.length > 0) simChanges++;',
       '    };',
     ].join('\n'));
     // Both routes' autosaves read the count.
-    expect(src.match(/simChanged: \(\) => simChanges,/g)).toHaveLength(2);
+    expect(src.match(/simChanged: \(\) => simFigures\.changed,/g)).toHaveLength(2);
+    expect(src).not.toContain('simChanges');
   });
 
   test('`createSimFigures().set` keeps the newest figures and counts posts, `latest` null before the first', () => {
@@ -7910,7 +7910,7 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     f.set(msg([colKey(2, -3), colKey(3, -3)]));
     f.set(msg([]));
     expect([f.changed, f.latest?.posts]).toEqual([2, 4]);
-    // The page's hook reads this count (the page's own `simChanges` stays the autosave's).
+    // The page's hook reads this count, as both routes' autosaves do.
     expect(SRC()).toContain('      simTicked: () => simFigures.changed,\n');
   });
 

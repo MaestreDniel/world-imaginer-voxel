@@ -276,6 +276,24 @@ describe('the drain map\'s grids kept across ticks (rulings R26)', () => {
     expect(drainCell((AIR << 8) | water(2), g, none, 0, 0, 0), 'permanent at a glance (another byte, bit 7 clear)').toBe(4);
   });
 
+  test('keptStats counts what the maps keep: the grids with their buffers, the voxel-bit rows and the pool (rulings R37)', () => {
+    const w = sixOpenings();
+    const p = permanenceOf(w, 1);
+    const open = (x: number, y: number, z: number): boolean => p.openWater(x, y, z);
+    const m = createDrainMaps();
+    expect(m.keptStats()).toEqual({ grids: 0, gridBytes: 0, rows: 0, rowBytes: 0, poolBytes: 0, bytes: 0 });
+    m.beginTick(viewOf(w, open), true);
+    for (const [x, y, z] of points) m.distance(x, y, z);
+    const k = m.keptStats();
+    expect(k.grids, 'one kept grid per opening column and layer built').toBe(m.layersBuilt);
+    expect(k.gridBytes, 'a 48 × 48 Int16Array each').toBe(k.grids * 48 * 48 * 2);
+    expect(k.rows).toBeGreaterThan(0);
+    expect(k.rowBytes, '256 voxels each').toBe(k.rows * 256);
+    expect(k.bytes).toBe(k.gridBytes + k.rowBytes + k.poolBytes);
+    m.dropAll();
+    expect([m.keptStats().grids, m.keptStats().rows], 'a terrain Apply forgets them').toEqual([0, 0]);
+  });
+
   test('a tick with no write builds no grid and answers as before; a write\'s grids are built again', () => {
     const w = sixOpenings();
     const p = permanenceOf(w, 1);

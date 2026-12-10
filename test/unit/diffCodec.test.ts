@@ -468,7 +468,7 @@ describe('ColumnDiffV1 rejects (SP5b spec §2.2), each a DiffDecodeError naming 
     rejects(dense(), 'state 1 ≥ 1', 1);
   });
 
-  test('a fluid byte with its reserved bit 7 set (255 among them), sparse and dense', () => {
+  test('a fluid byte with bit 7 set on no water (255 and 128 among them), sparse and dense (SP7c D37: bit 7 is water\'s only)', () => {
     rejects(sparse(2, [[1, 3, 255]]), 'fluid 255 has bit 7 set');
     rejects(sparse(2, [[1, 3, 128]]), 'fluid 128 has bit 7 set');
     const b = dense();

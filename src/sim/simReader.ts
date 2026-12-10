@@ -36,7 +36,11 @@ export interface SimAccess {
   protoFluid(x: number, y: number, z: number): number;
   /** The value as generated, `state << 8 | fluid`; −1 without a proto. */
   generated(x: number, y: number, z: number): number;
-  /** The voxel's DiffStore entry, `NO_ENTRY` (`sim/diffStore.ts`) when none. */
+  /**
+   * The voxel's DiffStore entry, `NO_ENTRY` (`sim/diffStore.ts`) when none. The store-backed access answers the
+   * committed DiffStore, as at the tick's start (a tick's entries are recorded at its commit); the harness's `SimWorld`
+   * applies §2.2's rule to the current value, in-tick writes included. No sim code reads it inside a tick.
+   */
   entry(x: number, y: number, z: number): number;
   /**
    * Optional (rulings R35: the drain map's grids read a column's layer at once): column (cx, cz)'s 256 voxels at layer

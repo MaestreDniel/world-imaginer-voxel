@@ -3192,7 +3192,9 @@ describe('UI smoke test: SP7c\'s review links, shot sequences and the sim step (
     expect(shots).toContain('sp7cActions(p, id, sim, ');
     expect(shots).toContain('const at = await simSecondsAt(simTicksOf(p), sim, s);');
     expect(shots.indexOf('const at = await simSecondsAt(')).toBeLessThan(shots.indexOf("p.cdp.send('Page.captureScreenshot'"));
-    expect(shots).toContain('at !== null && (at.rest || after - SHOT_TPS * s <= SHOT_TPS * SHOT_LATE_MAX_S)');
+    // Late on the link's clock, the seconds skipped at rest included (Task 45's review nit: a frame after a rest skip).
+    expect(shots).toContain('const lateS = after / SHOT_TPS + sim.skipped - s;');
+    expect(shots).toContain('at !== null && (at.rest || lateS <= SHOT_LATE_MAX_S)');
     expect(shots).not.toContain('Date.now() - t0) / 1000 - s');
     expect(body('sp7cActions')).toContain('simSecondsAt(simTicksOf(p), sim, a.afterS)');
     expect(shots).toContain("replies.every((r) => r === 'ok')");

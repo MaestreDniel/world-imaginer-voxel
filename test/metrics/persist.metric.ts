@@ -1008,8 +1008,8 @@ async function measureE4(): Promise<{ values: Record<string, number>; problems: 
     return n;
   };
 
-  // All 64 columns edited again (the dense ones in their dense section), a record and a history: then an abort at every op.
-  // Each edit off its column's edge, so its neighbours' ticks (SP7c §5.5) dirty no other column.
+  // All 64 columns edited again (the dense ones in their dense section), a record and a history: then an abort at
+  // every op. Each edit off its column's edge, so its neighbours' ticks (SP7c §5.5) dirty no other column.
   for (let i = 0; i < 64; i++) {
     const [cx, cz] = cols[i]!;
     await edits([DENSE.has(i) ? at(16 * cx + 1, 288, 16 * cz + 1, val(STONE)) : at(16 * cx + 2, 301, 16 * cz + 9, val(GLASS))], `column ${i} again`);

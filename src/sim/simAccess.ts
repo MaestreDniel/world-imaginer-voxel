@@ -470,7 +470,10 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
       try {
         r = access.commit();
       } catch (err) {
-        if (!(err instanceof StoreFull)) throw err;
+        if (!(err instanceof StoreFull)) {
+          rolledBack = null;
+          throw err;
+        }
         for (const col of rolledBack!) foldDirty.add(col);
         rolledBack = null;
         return false;

@@ -265,7 +265,7 @@ describe('the sim line (SP7c spec §12.4, D13)', () => {
 
     test('sim null: no line; set: right after `edit p95 …`; back to null: gone', () => {
       let sim: HudData['sim'] = null;
-      mountWorldHud(dom.body as unknown as HTMLElement, () => ({ ...DATA, edit: { p95: 31.4, count: 12 }, sim }));
+      const hud = mountWorldHud(dom.body as unknown as HTMLElement, () => ({ ...DATA, edit: { p95: 31.4, count: 12 }, sim }));
       expect(rows().some((r) => r.startsWith('sim'))).toBe(false);
       const before = rows().length;
       sim = SET;
@@ -276,11 +276,13 @@ describe('the sim line (SP7c spec §12.4, D13)', () => {
       vi.advanceTimersByTime(250);
       expect(rows().some((r) => r.startsWith('sim'))).toBe(false);
       expect(rows()).toHaveLength(before);
+      hud.dispose();
     });
 
     test('without an edit, right after the speed line', () => {
-      mountWorldHud(dom.body as unknown as HTMLElement, () => ({ ...DATA, sim: SET }));
+      const hud = mountWorldHud(dom.body as unknown as HTMLElement, () => ({ ...DATA, sim: SET }));
       expect(rows()[rows().indexOf(LINE) - 1]).toMatch(/^speed /);
+      hud.dispose();
     });
 
     test('figures on (SP7c §18: cut-line item 1 not taken): the full line', () => {

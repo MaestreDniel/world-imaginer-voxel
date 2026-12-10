@@ -5885,6 +5885,9 @@ async function selectChecks(t: Smoke, id: string): Promise<void> {
     built.length > 0 ? built : await cellsOff(p, srcCells));
 
   // 2. Q, the corners through the hook, Ctrl+C by CDP: the stored clipboard is the house (its waterlogged ladder included).
+  // A latent race (Task 45b's review): the ladder's water, set through the hook without bit 7, recedes at its first
+  // water step (SP7c §2.2, §3.3), about 5 ticks after the build; the copy runs before it, as in every run so far.
+  // Waiting for it (as `select shots` does) would rebase the hashes below, so it stays a watch item.
   await p.blur();
   await p.key('q', SMOKE_KEYS.selectTool, 81, 0, 'q');
   if (!(await holds(t, modeIs('select'), 'select: Q turns the tool on', 5000, () => p.eval('__wiTest.selection()')))) return;
@@ -6128,7 +6131,9 @@ async function selectScene(t: Smoke, sites: ReturnType<typeof shotSites>, g: { r
     built.length > 0 ? built : await cellsOff(p, cells));
   // The ladder's water, set through the hook without bit 7, is permanent water no source derives (SP7c spec §2.2): it
   // recedes at its first water step (§3.3), a tick with changes. Its post is awaited before the shots, so they and
-  // Ctrl+C see the house as it stands (Task 45b).
+  // Ctrl+C see the house as it stands (Task 45b). A watch item: the wait ends at any post with changes, not the
+  // ladder's own; were other water to move first, the copy could still hold the ladder's water (a false FAIL, never a
+  // false pass), but a shot of about 1 s runs between the wait and Ctrl+C while the recede needs about 5 ticks.
   if (!(await holds(t, `__wiTest.simTicked() > ${ticked0}`, `select shots: the sim ticked the house's ladder water (simTicked() above ${ticked0})`, SIM_TICKED_MS,
     () => p.eval('__wiTest.simTicked()')))) return;
   if (!(await toolTo(t, 'select shots: the selection', 'select'))) return;
@@ -7573,8 +7578,11 @@ async function simShots(t: Smoke): Promise<void> {
         const how = at === null ? 'the sim too slow' : at.rest ? `at rest after ${at.ticks} ticks` : `${at.ticks} ticks`;
         taken.push(`${s} s: ${how} (${after} after the frame), ${((Date.now() - t0) / 1000).toFixed(0)} s of wall clock`);
         t.save(file, Buffer.from(String(r['data']), 'base64'));
-        // A frame shows its simulated time: reached by ticks, at most SHOT_LATE_MAX_S of ticks late, or the water at rest.
-        t.check(at !== null && (at.rest || after - SHOT_TPS * s <= SHOT_TPS * SHOT_LATE_MAX_S), `sim shots: ${file} at ${s} s simulated: ${how}, ${after} ticks after the frame (≤ ${SHOT_TPS * (s + SHOT_LATE_MAX_S)} unless at rest)`, { at, after });
+        // A frame shows its simulated time: reached by ticks, at most SHOT_LATE_MAX_S late on the link's clock (its
+        // ticks since the base plus the seconds skipped at rest before it, so a frame after a rest skip is judged too),
+        // or the water at rest.
+        const lateS = after / SHOT_TPS + sim.skipped - s;
+        t.check(at !== null && (at.rest || lateS <= SHOT_LATE_MAX_S), `sim shots: ${file} at ${s} s simulated: ${how}, ${after} ticks after the frame, ${lateS.toFixed(2)} s late (≤ ${SHOT_LATE_MAX_S} s unless at rest)`, { at, after, lateS });
       }
       replies.push(...await sp7cActions(p, id, sim, from, Infinity));
       t.check(replies.length === actions.length && replies.every((r) => r === 'ok'), `sim shots: ${id}'s action through the edit path (${replies.join(', ') || 'none'})`, replies);

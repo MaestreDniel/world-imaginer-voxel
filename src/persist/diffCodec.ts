@@ -7,8 +7,9 @@
  * The encoding is canonical: one column has exactly one byte string, whatever its input order (the flush writes the same
  * bytes straight from the DiffStore's maps, `encodeColumnSections`). The header's genKey is the world's when the column
  * was written and is informative (D8: entries apply under any generator). The trailer is written with the engine's
- * pending ticks from SP7c (its spec §8.1); before, with count 0; any count decodes, and SP5b's callers drop the decoded
- * ticks (D21).
+ * pending ticks from SP7c (its spec §8.1); before, with count 0; any count decodes. SP5b's callers dropped the decoded
+ * ticks (D21); from SP7c the sim's load keeps them under the world's current genKey and drops them under another
+ * (its spec §8.1, D27).
  */
 import type { Hash64 } from '../core/hash';
 import { fluidFlagOk } from '../world/blocks/fluid';

@@ -6,7 +6,8 @@
  * is a seed-42 region generated to 'L' by the region harness on a shared store (5 × 5 columns at the spawn, 1 thread,
  * every proto kept, as `retainAllProtos`); the handler attaches to its handles as the page's sim does.
  * SP7c (§4.4, §5.1, D23): the tick loop's cases run handlers on a fake clock over a seed-42 7 × 7 region at the spawn,
- * whose centre column C is the one column whose classifier data (the protos of its 7 × 7) the region holds whole.
+ * centred on column C; the region harness keeps protos two rings past it (T on R + 2), so they cover C ± 5 and every
+ * column within 2 of C has its 7 × 7 whole and ticks (D, the column west of C, among them).
  * The entry-set order case (§5.1), the RD ring's handler case at RD 4 (§5.2, Spec correction 4) and Review Focus 5's
  * teleport (§7, with the page's `createSimDisc`) run the real client over the real handler in process
  * (`inProcessSimWorker`, Spec correction 11: no live-worker sim test in `check`). §8.2's settled-world reload and
@@ -1065,7 +1066,10 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
   let store: VoxelStore;
   /** The centre column of the 7 × 7: its 7 × 7 holds every proto the classifier reads (`tickReady`), so it ticks. */
   let C: [number, number] = [0, 0];
-  /** The column west of C; its ticks run too (the order case's w1 recedes there), the region's protos reaching past its 7 × 7. */
+  /**
+   * The column west of C; its ticks run too (the order case's w1 recedes there): the protos cover C ± 5, so D's 7 × 7
+   * is whole.
+   */
   let D: [number, number] = [0, 0];
   const params = resolveProfile('default');
   const resume = { type: 'simResume', seedText: '42', params } as const;
@@ -1220,6 +1224,33 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     t.handler.stop();
   });
 
+  test('a held tick keeps the last deferral in ticked\'s "+n deferred" (SP7c §12.4; Task 42\'s review m1, rulings R41)', () => {
+    const t = fresh();
+    const p = spot(8, 8);
+    const q = spot(4, 12);
+    const tick = t.sim.tick.bind(t.sim);
+    // p's recede (simTick 5) stalls 60 ms, so its post lands between two ticks and q's recede (6) arms the post's timer
+    // for 100 ms on; q's tick reports 9 deferred, and the ticks after it report held (nothing is due until simTick 10).
+    vi.spyOn(t.sim, 'tick').mockImplementation((ok) => {
+      const r = tick(ok);
+      const n = t.sim.simTick;
+      if (n === 5) t.clock.advance(60);
+      if (n === 6) return { ...r, deferred: 9 };
+      if (n > 6) return { ...r, held: true, updates: 0, deferred: 0 };
+      return r;
+    });
+    t.send(resume);
+    place(t, p);
+    t.clock.advance(50);
+    place(t, q);
+    t.got.length = 0;
+    t.clock.advance(400);
+    expect([valueAt(store, ...p), valueAt(store, ...q)], 'both receded').toEqual([val(AIR), val(AIR)]);
+    // The second post fires after two held ticks: it still shows q's tick's 9.
+    expect(t.ticked().map((m) => m.deferred)).toEqual([0, 9]);
+    t.handler.stop();
+  });
+
   test('after simResume, a placed water source recedes at its tick and ticked carries it', () => {
     const t = fresh();
     const p = spot(8, 8);
@@ -1240,7 +1271,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect([...m.entryAdded]).toEqual([]);
     expect([...m.entryRemoved]).toEqual([colKey(...C)]);
     expect(m.ticks).toBeGreaterThanOrEqual(1);
-    // The figures: 5 ticks since the start, the last busy one's 7 updates (the source and its 6 neighbours), nothing
+    // The figures: 5 ticks since the start, the last tick with updates' 7 (the source and its 6 neighbours), nothing
     // deferred or parked, 5 ticks in the last 2 s (2.5 TPS); the fake clock does not move inside a tick.
     expect([m.ticks, m.updates, m.deferred, m.parked, m.tps, m.tickP95Ms]).toEqual([5, 7, 0, 0, 2.5, 0]);
     // The recede's neighbours tick once more and change nothing: no post, and the loop sleeps.
@@ -1350,6 +1381,28 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect([(t.got[1] as ErrorMsg).code, (t.got[1] as ErrorMsg).message]).toEqual(['INTERNAL', 'the sim failed earlier (INTERNAL: injected writer bug): nothing written']);
     spy.mockRestore();
     restore(p);
+  });
+
+  test('a throw out of onTick (the post) is an INTERNAL error reply and latches, as a throw in a tick (SP7c §4.5; Task 24\'s review m1)', () => {
+    const t = fresh();
+    const p = spot(8, 8);
+    t.send(resume);
+    place(t, p);
+    t.got.length = 0;
+    // The recede's tick posts its `ticked` at once (`onTick`); building it reads `parkedCount`, which throws once.
+    const spy = vi.spyOn(t.sim, 'parkedCount').mockImplementationOnce(() => {
+      throw new TypeError('injected post bug');
+    });
+    t.clock.advance(250);
+    expect(spy).toHaveBeenCalled();
+    expect(valueAt(store, ...p), 'the tick ran').toBe(val(AIR));
+    // The error reply posts the pending `ticked` first (D23), then latches: the loop stopped.
+    expect(t.got.map((m) => m.type)).toEqual(['ticked', 'error']);
+    expect(t.got[1]).toEqual({ type: 'error', jobId: null, epoch: null, code: 'INTERNAL', message: 'injected post bug' });
+    expect(t.clock.pending).toBe(0);
+    t.send(edits(set(...p, SOURCE, val(AIR))));
+    expect([(t.got[2] as ErrorMsg).code, (t.got[2] as ErrorMsg).message]).toEqual(['INTERNAL', 'the sim failed earlier (INTERNAL: injected post bug): nothing written']);
+    spy.mockRestore();
   });
 
   test('simResume with params the schema refuses is BAD_PARAMS', () => {

@@ -1252,7 +1252,10 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
    * due slot the ring gives (while fewer than `SIM_MESH_IN_FLIGHT` are in flight) is marked again when busy (to the back,
    * issued after its settle) or while the sink still uploads its column's last payload (issued at a pump after it is
    * shown: the page's frame step pumps every frame), gets its sim MESH when wanted and `editReady`, and otherwise leaves
-   * the ring.
+   * the ring. A walk is bounded by the snapshot `queued`, but `next` scans the ring's not-yet-due prefix from its head
+   * at each call, so it is O(queued²) when many queued slots are not due and a due one is busy (Task 26's review m1):
+   * at F2's sizes (34-57 columns at a flood's peak, Task 39) a few thousand steps a pump; ending the walk once a
+   * re-marked slot comes round again is the lever if `floodMainP95` shows it.
    */
   function drainSim(): void {
     const t = now();

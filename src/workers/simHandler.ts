@@ -55,8 +55,8 @@
  * (a flush arriving after it updates only the flush part's); its `flushSeq` is the last committed + 1 when it runs. On
  * `complete` the flush part commits as a flush's, and the absorbed flushes are answered with its outcome (ruling P4);
  * on `abort` or `closed` the flush part is merged back as an aborted flush's, the copy is not written, and `backedUp`
- * names the KV's error (`'closed'` for a closed connection). The backup's history is a whole write (every step's record), stored under the world's id and
- * under `newId`.
+ * names the KV's error (`'closed'` for a closed connection). The backup's history is a whole write (every step's
+ * record), stored under the world's id and under `newId`.
  *
  * SP7c (spec §4.4, §4.5, §5.1; D21, D23, D29, Spec correction 3): the water's tick engine and its loop.
  * - **At `attach`** the handler builds the engine, since edits apply and schedule before the first `simResume`, so it
@@ -445,7 +445,10 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   let lastPostAt = Number.NEGATIVE_INFINITY;
   let postTimer: unknown = null;
   let postArmed = false;
-  /** The last tick with updates' updates and the last tick's deferrals. */
+  /**
+   * The last tick with updates' updates, and the last run tick's deferrals (a held tick, which defers nothing, keeps
+   * them).
+   */
   let lastUpdates = 0;
   let lastDeferred = 0;
   /** The busy ticks' (updates > 0, or held) clock times and durations, a ring of `BUSY_RING` (`busyN` written so far). */
@@ -515,7 +518,8 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   /** The loop's `onTick`: the tick's figures and commit into the pending post, posted at once or by the post's timer. */
   const onTick = (r: TickReport, ms: number): void => {
     postTicks++;
-    lastDeferred = r.deferred;
+    // A held tick pops nothing (`deferred` 0) while every due entry still waits: "+n deferred" keeps the last run's.
+    if (!r.held) lastDeferred = r.deferred;
     if (r.updates > 0) lastUpdates = r.updates;
     // A held tick popped nothing, but its search's time counts in the tick p95 (§2.3).
     if (r.updates > 0 || r.held) {
@@ -549,6 +553,17 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   const onError = (e: unknown): void => {
     send(err(null, e instanceof StoreCorrupt ? 'STORE_CORRUPT' : 'INTERNAL', e instanceof Error ? e.message : String(e)), channel ?? (() => {}));
   };
+  /**
+   * The loop's `onTick`: a throw out of it (the commit's take, the post) goes to `onError` and latches, as a tick's
+   * does (§4.5).
+   */
+  const onTickOrError = (r: TickReport, ms: number): void => {
+    try {
+      onTick(r, ms);
+    } catch (e) {
+      onError(e);
+    }
+  };
   /** The tick engine over the attached store `s` (the module comment's "At `attach`"). */
   const buildEngine = (s: VoxelStore): SimEngine => {
     const perm = createPermanence({
@@ -575,7 +590,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys), classes,
       ...(o.searchBudget === undefined ? {} : { searchBudget: o.searchBudget }),
     });
-    const loop = createSimLoop({ sim, clock, reserve: () => access.reserve(), onTick, onError });
+    const loop = createSimLoop({ sim, clock, reserve: () => access.reserve(), onTick: onTickOrError, onError });
     const currentClass = (x: number, y: number, z: number): number => {
       const g = s.generated(x >> 4, z >> 4);
       return voxelClass((s.blockAt(x, y, z) << 8) | s.fluidAt(x, y, z), g === null ? -1 : generatedAt(g, x, y, z), perm.classOf, x, y, z);

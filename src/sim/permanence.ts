@@ -111,7 +111,11 @@ export interface PermanenceStats {
   samplesBuilt: number;
   /** Voxels classified and cached. */
   classified: number;
-  /** Connection searches run (totals over the instance's life, as the fields below). */
+  /**
+   * Connection searches run (totals over the instance's life, as the fields below). In prepare mode a search re-run
+   * after a drop or a restart counts its searches, components and classified voxels again, so the recorded figures can
+   * read high there; the classes do not change.
+   */
   searches: number;
   /** Voxels the searches visited (popped), all searches together. */
   searchVisits: number;
@@ -155,7 +159,8 @@ export interface Permanence {
   openWater(x: number, y: number, z: number): boolean;
   /**
    * The colKeys of the 5 × 5 centred on column (cx, cz), whose protos classifying the column reads (rule 2 reads its
-   * neighbours' searches, §2.3), into `out[0 … 24]`, dz outer, dx inner; returns 25.
+   * neighbours' searches, §2.3), into `out[0 … 24]`, dz outer, dx inner; returns 25. The plan's interface: the engine
+   * reads `tickReady` (the 7 × 7) instead, so only its unit test calls it.
    */
   classifyNeeds(cx: number, cz: number, out: Float64Array): number;
   /**
@@ -470,7 +475,11 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     spent += c;
     return true;
   };
-  /** The columns whose last `prepare` ended on missing data (`ready`; forgotten at their next `prepare` and at a drop). */
+  /**
+   * The columns whose last `prepare` ended on missing data. `ready` answers true for them, so the engine does not call
+   * `prepare` on them again: they stay ready (later `classOf` calls run unbounded, `CLASS_MISSING` while the data still
+   * lacks) until a drop forgets them, or a `prepare` called directly.
+   */
   const stuck = new Set<number>();
 
   /** Column (cx, cz)'s cache entry, created with its sample when it has none; null when the sample is missing. */
@@ -1159,7 +1168,8 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       if (cache.delete(key)) stats.columns--;
       openMemo = false;
       // The column's held view, and with it every window holding the column (`win` is one at most), and the work in
-      // progress (it restarts when asked again).
+      // progress whatever column it serves (it restarts from scratch when asked again). Rare: once per gone column;
+      // dropping only work whose window reaches the column is the lever if a hold grows long.
       held.delete(key);
       if (winKey === winKey && Math.abs(colKeyCx(winKey) - cx) <= 1 && Math.abs(colKeyCz(winKey) - cz) <= 1) releaseWindow();
       dropSearch();

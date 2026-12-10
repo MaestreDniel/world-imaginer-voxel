@@ -480,9 +480,9 @@ export const BENCH_REVEAL_LEG: BenchLeg = {
  * circle of `loopRadius` blocks at `loopSpeed` blocks/s at the pose's y, the eye facing the rim's centre (yaw and pitch)
  * at every point (plan: the circle passes through the pose, its centre `loopRadius` farther from the rim's column along
  * the horizontal line from the rim through the pose, so the pose is the loop's nearest point to the rim and the loop
- * starts tangent to that line); from `clickFromS` s after the measured start, `clicks` edits every `clickEveryS` s
- * through the same path, a stone placed at `click`, then broken, alternately (STONE, AIR, STONE, AIR, STONE), away from
- * the water, each an edit-latency sample (`floodEditVisibleP95`).
+ * starts perpendicular to that line, which is its radius there); from `clickFromS` s after the measured start, `clicks`
+ * edits every `clickEveryS` s through the same path, a stone placed at `click`, then broken, alternately (STONE, AIR,
+ * STONE, AIR, STONE), away from the water, each an edit-latency sample (`floodEditVisibleP95`).
  */
 export const BENCH_FLOOD = { refillMaxS: 20, floodS: 20, loopRadius: 12, loopSpeed: 6, clickFromS: 8, clicks: 5, clickEveryS: 2 } as const;
 
@@ -495,7 +495,8 @@ export const BENCH_FLOOD = { refillMaxS: 20, floodS: 20, loopRadius: 12, loopSpe
  * eye floats in the dry net under the body: `rim`, (187, −6, −1), is a solid voxel with the body's finite water above it
  * and the net's air to its west and below it, 30 blocks east of the eye and 20 above it, at the view's centre (yaw 90,
  * pitch atan(20 / 30) = 33.7°); the eye in open air in a chamber of the net (563,685 voxels inside the scan's 26 × 26
- * columns), every point of the loop (centre (145.5, −0.5)) in open air with the rim in sight; `click`, (159, −34, 1), a
+ * columns), every point of the loop (centre (145.5, −0.5)) in open air with the rim in sight by the scratch scan (the
+ * pin checks the sight line from the pose only); `click`, (159, −34, 1), a
  * dry solid voxel under air on the chamber's floor 8.0 blocks from the eye, outside the rim column's 3 × 3 (the drain
  * map's bound: column (9, 0) against (11, −1)). Its RD 12 disc meshes 2.78 M triangles (the stream legs' up to 3.0 M,
  * LR's rule), and no reveal table lies within 9 columns of the pose's column (9, −1), so no spring column of its disc

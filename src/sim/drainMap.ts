@@ -175,6 +175,11 @@ export interface DrainMaps {
    * until every one is Published.
    */
   needs(cx: number, cz: number, out: Float64Array): number;
+  /**
+   * What the maps keep across ticks now (rulings R28 m4, R37: the sim worker's memory): the kept grids owning a buffer,
+   * the voxel-bit rows and the per-tick grid pool, with their bytes. A read, for metrics; it allocates its result.
+   */
+  keptStats(): DrainKept;
   /** The grids built since `beginTick` (one per layer and opening column holding an opening at that layer). */
   readonly layersBuilt: number;
   /**
@@ -236,6 +241,20 @@ const GRID_CACHE = 1024;
 
 /** The view before the first `beginTick`: nothing Published. */
 const NO_VIEW: DrainView = { published: () => false, startValue: () => -1, permanentAtAGlance: () => false, cell: () => -1 };
+
+/** What the drain maps keep across ticks (`DrainMaps.keptStats`). */
+export interface DrainKept {
+  /** Kept grids owning a buffer (one per opening column and layer a search built), and their bytes. */
+  readonly grids: number;
+  readonly gridBytes: number;
+  /** Kept voxel-bit rows (one per column and layer a grid read), and their bytes. */
+  readonly rows: number;
+  readonly rowBytes: number;
+  /** The per-tick grid pool's bytes. */
+  readonly poolBytes: number;
+  /** `gridBytes + rowBytes + poolBytes`. */
+  readonly bytes: number;
+}
 
 /** The maps behind `DrainMaps`. */
 class Maps implements DrainMaps {
@@ -397,6 +416,21 @@ class Maps implements DrainMaps {
     this.resetAll = false;
   }
 
+  keptStats(): DrainKept {
+    let grids = 0;
+    let gridBytes = 0;
+    for (const e of this.kept.values()) {
+      if (e.buf === null) continue;
+      grids++;
+      gridBytes += e.buf.byteLength;
+    }
+    let rowBytes = 0;
+    for (const r of this.rows.values()) rowBytes += r.bits.byteLength;
+    let poolBytes = 0;
+    for (const b of this.pool) poolBytes += b.byteLength;
+    return { grids, gridBytes, rows: this.rows.size, rowBytes, poolBytes, bytes: gridBytes + rowBytes + poolBytes };
+  }
+
   needs(cx: number, cz: number, out: Float64Array): number {
     let k = 0;
     for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) KEY_INTO(out, k++, cx + dx, cz + dz);
@@ -523,7 +557,13 @@ class Maps implements DrainMaps {
     return r;
   }
 
-  /** `cell`'s answer at window cell c = wz · 48 + wx of the build's layer (`rows`). */
+  /**
+   * `cell`'s answer at window cell c = wz · 48 + wx of the build's layer (`rows`). A kept bit answers with no
+   * publication check: a window column that stopped being Published after its row was read would be served from its
+   * bits, where a fresh build would read −1 and return `MISSING`. The engine never builds over one (it parks a column
+   * until its `needs` are Published, and a column gone has its rows dropped, `drop`); a caller without that rule must
+   * `drop` a column that leaves publication.
+   */
   cellAt(c: number): number {
     const wz = (c / WIN) | 0;
     const wx = c - wz * WIN;

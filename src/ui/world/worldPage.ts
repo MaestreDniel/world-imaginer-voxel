@@ -4714,11 +4714,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // edit path exist, thread 15 is marked dead (and, once the coordinator exists, every sim pin released). A sim that
     // fails while attaching leaves editing off and the load going on (the world keeps streaming, §2.1).
     let simFailure = (): void => store.markDead(SIM_THREAD);
-    // The sim's `ticked` posts (SP7c spec §5.1, §5.5, §9): their figures, and the posts with dirty columns counted for
-    // the autosave's "changed" (D26), as `countAccepted` counts edit replies. Until the reveal and the coordinator exist
-    // there is nothing to route them to (no column is staged yet); `simTicked` is reassigned below once they do. The
-    // entry set needs no page code: the client updates it (§5.4).
-    let simChanges = 0;
+    // The sim's `ticked` posts (SP7c spec §5.1, §5.5, §9): their figures, and the posts with dirty columns counted
+    // (`simFigures.changed`) for the autosave's "changed" (D26), as `countAccepted` counts edit replies, and for the
+    // test hook's `simTicked`, one count for both. Until the reveal and the coordinator exist there is nothing to route
+    // them to (no column is staged yet); `simTicked` is reassigned below once they do. The entry set needs no page
+    // code: the client updates it (§5.4).
     const simFigures = createSimFigures();
     let simTicked: (m: TickedMsg) => void = () => {};
     const simClient = opts.flight === undefined ? createBrowserSim({ onFailure: () => simFailure(), onTicked: (m) => simTicked(m) }) : null;
@@ -4892,7 +4892,6 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     simTicked = (m) => {
       routeSimDirty({ reveal, coordinator }, m.dirty);
       simFigures.set(m);
-      if (m.dirty.length > 0) simChanges++;
     };
     const counts = createCoordinatorCounts();
     const loadCamera = { x: at.x, z: at.z, yawDeg: 0 };
@@ -5201,7 +5200,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           flushPosted: () => bench.flushPosted(),
           ticked: () => bench.autosaveTicked(),
           // The sim's `ticked` posts with changes (SP7c spec §5.5, D26).
-          simChanged: () => simChanges,
+          simChanged: () => simFigures.changed,
         });
         benchAutosave = benchSaving.autosave;
         teardown.push(() => benchSaving.autosave.dispose());
@@ -6386,7 +6385,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         pending: editPath.pending,
         editsSince: accepted.count,
         // The sim's `ticked` posts with changes (SP7c spec §5.5, D26).
-        simChanged: () => simChanges,
+        simChanged: () => simFigures.changed,
         now: () => Date.now(),
         clock: {
           now: () => performance.now(),
