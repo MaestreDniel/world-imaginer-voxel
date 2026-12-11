@@ -4686,11 +4686,14 @@ describe('createBenchDriver: the reveal leg LR (SP7b spec §13.4, D24, Spec corr
  * held when k mod 20 is 19. Each edit is one visible sample in `save`'s count, one dropped sim MESH and three sim
  * MESHes of its column, 0, 100 and 200 ms after it; the teleport logs one issue and one drop before any flood. Each edit
  * resolves null (accepted) unless `refuse` names it by its index (0 the rim's break, 1-5 the clicks): a `why` string
- * resolves that refusal, `'reject'` rejects with an error, `'never'` never answers.
+ * resolves that refusal, `'reject'` rejects with an error, `'never'` never answers. The page's clock (`now`) is the
+ * script's, in ms; each busy tick carries its age at its post, the post 0.05 s after it. With `stale` n (rulings R62:
+ * L12's backlog), a post before the teleport shows "+83995 deferred", and n busy ticks of 0.5 ms, 225 s before the first
+ * edit, come with the flood's first post (the ring's oldest, carried because no post went since).
  */
 function fakeFlood(
   at: () => number, save: ReturnType<typeof fakeSave> | null,
-  o: { arrive?: 'ok' | 'false' | 'reject' | 'never'; settleAfterS?: number | null; refuse?: Readonly<Record<number, string>> } = {},
+  o: { arrive?: 'ok' | 'false' | 'reject' | 'never'; settleAfterS?: number | null; refuse?: Readonly<Record<number, string>>; stale?: number } = {},
 ) {
   const events: Array<{ readonly what: string; readonly t: number }> = [];
   let arrivedAt = Number.NaN;
@@ -4699,6 +4702,8 @@ function fakeFlood(
   let edits = 0;
   const issues = createSimIssueLog();
   const busy = createSimBusyLog();
+  const stale = o.stale ?? 0;
+  let busyN = 0;
   const hooks: BenchFloodHooks = {
     teleport(x, z) {
       events.push({ what: `teleport ${x} ${z}`, t: at() });
@@ -4727,15 +4732,24 @@ function fakeFlood(
       return Promise.resolve(why ?? null);
     },
     simFigures() {
-      if (Number.isNaN(firstEdit)) return null;
+      const before = stale > 0 ? 1 : 0;
+      if (Number.isNaN(firstEdit)) return before === 0 ? null : { tickP95Ms: 0.9, deferred: 83_995, posts: 1 };
       const n = Math.floor((at() - firstEdit) / 0.1 + 1e-9) + 1;
-      return { tickP95Ms: 1 + 0.1 * (n % 10), deferred: n % 4, posts: n };
+      return { tickP95Ms: 1 + 0.1 * (n % 10), deferred: n % 4, posts: n + before };
     },
     simBusy() {
       const n = Number.isNaN(firstEdit) ? 0 : Math.floor((at() - firstEdit) / 0.05 + 1e-9) + 1;
-      for (let k = busy.view().length / 2; k < n; k++) busy.push(Float64Array.of((k % 20) + 1), Uint8Array.of(k % 20 === 19 ? 1 : 0));
+      const now = at() * 1000;
+      if (busyN === 0 && n > 0 && stale > 0) {
+        busy.push(new Float64Array(stale).fill(0.5), new Uint8Array(stale), new Float64Array(stale).fill(now - (firstEdit - 225) * 1000), now);
+      }
+      for (; busyN < n; busyN++) {
+        const k = busyN;
+        busy.push(Float64Array.of((k % 20) + 1), Uint8Array.of(k % 20 === 19 ? 1 : 0), Float64Array.of(now - (firstEdit + 0.05 * k) * 1000), now);
+      }
       return busy.view();
     },
+    now: () => at() * 1000,
     simIssues: () => issues.view(),
     simDropped: () => dropped,
   };
@@ -4926,6 +4940,22 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     expect(run.result.legs.L15.frames.count).toBe(run.l15.length);
   });
 
+  test('L15\'s tick figures are the flood\'s own (rulings R62): busy ticks from long before it, carried by its first post, are left out by their time, and a post before it shows no "+n deferred"', async () => {
+    // L12's backlog as the page saw it: a post before the teleport showing 83,995 deferred, and 106 busy ticks of 0.5 ms
+    // from 225 s before the rim's break carried by the flood's first post (no post went since, so they are the ring's
+    // oldest).
+    let w: ReturnType<typeof fakeFlood> | null = null;
+    const run = await runL13(fakeCaves(found(20010, 41, 0)).hooks, (at) => fakeXray(at).hooks, {
+      water: (at) => fakeWater(at).hooks, reveal: (at) => fakeReveal(at).hooks, flood: (at, save) => (w = fakeFlood(at, save, { stale: 106 })).hooks,
+    });
+    const busy = w!.hooks.simBusy();
+    expect(busy.length / 3, 'the log holds the stale ticks too').toBe(106 + 401);
+    // The same figures as with no stale ticks: 401 busy ticks, 20 held, p95 19 ms; the posts the flood's 201; deferred
+    // at most 3.
+    const r = run.result.flood;
+    expect([r.floodTickP95, r.floodTickWindowP95Max, r.floodBusyTicks, r.floodHeldTicks, r.deferredMax, r.posts]).toEqual([19, 1.9, 401, 20, 3, 201]);
+  });
+
   test('L15 ends at its refill\'s cap, `timedOut` [\'refill\'], with no flood and no edit: a teleport that never settles, one that resolves false or fails (its cause kept), a disc never revealed', async () => {
     const run = async (o: Parameters<typeof fakeFlood>[2]) => {
       let w: ReturnType<typeof fakeFlood> | null = null;
@@ -5025,18 +5055,18 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     });
   });
 
-  test('the page\'s busy-tick log (`createSimBusyLog`, Task 44c): each `ticked`\'s busy ticks appended as (ms, held) pairs in order, kept as it grows past its first buffer', () => {
+  test('the page\'s busy-tick log (`createSimBusyLog`, Task 44c; rulings R62): each `ticked`\'s busy ticks appended as (ms, held, t) triples in order, t the page\'s clock at the post less the tick\'s age, kept as it grows past its first buffer', () => {
     const log = createSimBusyLog();
     expect(log.view()).toEqual(new Float64Array(0));
-    log.push(Float64Array.of(1.5, 7.25), Uint8Array.of(0, 1));
-    log.push(new Float64Array(0), new Uint8Array(0));
-    log.push(Float64Array.of(2), Uint8Array.of(0));
-    expect(Array.from(log.view())).toEqual([1.5, 0, 7.25, 1, 2, 0]);
-    for (let k = 0; k < 3000; k++) log.push(Float64Array.of(k, k + 0.5), Uint8Array.of(k % 2, 1));
+    log.push(Float64Array.of(1.5, 7.25), Uint8Array.of(0, 1), Float64Array.of(225_000, 50), 230_000);
+    log.push(new Float64Array(0), new Uint8Array(0), new Float64Array(0), 230_100);
+    log.push(Float64Array.of(2), Uint8Array.of(0), Float64Array.of(0), 230_200);
+    expect(Array.from(log.view())).toEqual([1.5, 0, 5000, 7.25, 1, 229_950, 2, 0, 230_200]);
+    for (let k = 0; k < 3000; k++) log.push(Float64Array.of(k, k + 0.5), Uint8Array.of(k % 2, 1), Float64Array.of(10, 0), 300_000 + k);
     const v = log.view();
-    expect(v.length).toBe(6 + 4 * 3000);
-    expect(Array.from(v.subarray(0, 10))).toEqual([1.5, 0, 7.25, 1, 2, 0, 0, 0, 0.5, 1]);
-    expect(Array.from(v.subarray(v.length - 4))).toEqual([2999, 1, 2999.5, 1]);
+    expect(v.length).toBe(9 + 6 * 3000);
+    expect(Array.from(v.subarray(0, 15))).toEqual([1.5, 0, 5000, 7.25, 1, 229_950, 2, 0, 230_200, 0, 0, 299_990, 0.5, 1, 300_000]);
+    expect(Array.from(v.subarray(v.length - 6))).toEqual([2999, 1, 302_989, 2999.5, 1, 302_999]);
   });
 
   test('the page\'s sim MESH log (`createSimIssueLog`): (cx, cz, ms) triples in order, kept as it grows past its first buffer', () => {

@@ -4914,7 +4914,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     simTicked = (m) => {
       routeSimDirty({ reveal, coordinator }, m.dirty);
       simFigures.set(m);
-      benchSimBusy?.push(m.busyMs, m.busyHeld);
+      benchSimBusy?.push(m.busyMs, m.busyHeld, m.busyAgoMs, performance.now());
     };
     const counts = createCoordinatorCounts();
     const loadCamera = { x: at.x, z: at.z, yawDeg: 0 };
@@ -5387,7 +5387,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           // L15 (SP7c spec §12.3): the teleport and its refill as LR's; each edit a click's through L10's edit path (its
           // latency the edit path's), its `expect` the voxel's value now, its outcome handed back (null accepted, else the
           // refusal's `why`: a refused rim break measures no flood); the sim's newest `ticked` figures, the busy ticks every
-          // `ticked` carried, the sim MESHes the coordinator issued and its `simDropped`.
+          // `ticked` carried (each stamped on the page's clock by its age at the post), the sim MESHes the coordinator
+          // issued, its `simDropped`, and the page's clock.
           flood: {
             teleport: benchLiveTeleport,
             settled: () => reveals.filled,
@@ -5398,6 +5399,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             simBusy: () => benchSimBusy!.view(),
             simIssues: () => benchSimIssues!.view(),
             simDropped: () => counts.simDropped,
+            now: () => performance.now(),
           },
           setTime: (hours) => benchSetTime(frame, benchClock, hours),
           walk: (on) => benchWalk({ fly, walk, world, repeat: NO_REPEAT }, on),

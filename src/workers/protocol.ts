@@ -39,9 +39,10 @@
  * stops when its epoch cell moves). Only the shape is checked here; the ranges are the handler's BAD_ARGS
  * (`findCaveProblem`).
  * SP7c (spec §5.1, D23; Spec correction 3): the sim's tick loop adds `view` (the camera column and the simulation distance,
- * answered `viewed` with its sequence number), `simPause` and `simResume` (the generator's seed text and params, posted
- * right after `attach` and after each Apply; no reply), and the unsolicited `ticked` (no id: the columns and entry changes
- * the ticks made and the sim's figures), posted at most every `SIM_POST_MS` and before any reply.
+ * answered `viewed` with its sequence number), `simPause` and `simResume` (the generator's seed text and params, the
+ * first at the first entry's reveal (rulings R63), then after each Apply; no reply), and the unsolicited `ticked` (no
+ * id: the columns and entry changes the ticks made and the sim's figures), posted at most every `SIM_POST_MS` and before
+ * any reply.
  */
 import { MAP_LEVELS, MAP_TILE_PX, PART_BUDGET, SLICE_NS, type MapLevel } from '../core/constants';
 import type { StageId } from '../core/ids';
@@ -893,9 +894,9 @@ export interface ViewMsg { readonly type: 'view'; readonly seq: number; readonly
 export interface SimPauseMsg { readonly type: 'simPause' }
 /**
  * The generator's seed text and params (SP7c spec §5.1, §8.3; D23, D29, Spec correction 3), guarded as `configure`'s
- * (a non-blank `seedText`, `params` present; the schema's check is the sim's, `BAD_PARAMS`): posted once right after
- * `attach` on every route with a sim, and after each Apply. The sim builds its generator context from them and ticks from
- * the first; edits before it still apply and schedule. No reply.
+ * (a non-blank `seedText`, `params` present; the schema's check is the sim's, `BAD_PARAMS`): on every route with a sim,
+ * the first at the first entry's reveal (rulings R63), then after each Apply. The sim builds its generator context from
+ * them and ticks from the first; a `load` and edits before it still apply and schedule. No reply.
  */
 export interface SimResumeMsg { readonly type: 'simResume'; readonly seedText: string; readonly params: unknown }
 /**
@@ -969,15 +970,16 @@ export interface ViewedMsg { readonly type: 'viewed'; readonly seq: number }
  * appeared or went since the last post, as `edited` carries them; `ticks` the ticks run since the last post, `tickP95Ms`
  * the busy ticks' p95 over the last 2 s (held ticks included, §2.3), `updates` and `deferred` the most of a tick since
  * the last post (rulings R59: a post follows a step's commit, so they show the step's peak; the last post's with no
- * such tick since), `parked` the parked entries now and `tps` the effective ticks per second. `busyMs` and `busyHeld`
- * the busy ticks (updates > 0, or held) run since the last post, oldest first: each one's duration, ms, and 1 when it
- * was held, else 0 (at most the newest 128 when more ran; SP7c spec §12.3: the page's whole-flood tick p95, the user's
- * reading (c) of 2026-12-10).
+ * such tick since), `parked` the parked entries now and `tps` the effective ticks per second. `busyMs`, `busyHeld` and
+ * `busyAgoMs` the busy ticks (updates > 0, or held) run since the last post, oldest first: each one's duration, ms, 1
+ * when it was held, else 0, and its age at the post, ms (at most the newest 128 when more ran; SP7c spec §12.3: the
+ * page's whole-flood tick p95, the user's reading (c) of 2026-12-10; the first post can carry busy ticks from long
+ * before it, so a reader keeps its window's by their age, rulings R62).
  */
 export interface TickedMsg {
   readonly type: 'ticked'; readonly dirty: Float64Array; readonly entryAdded: Float64Array; readonly entryRemoved: Float64Array;
   readonly ticks: number; readonly tickP95Ms: number; readonly updates: number; readonly deferred: number; readonly parked: number; readonly tps: number;
-  readonly busyMs: Float64Array; readonly busyHeld: Uint8Array;
+  readonly busyMs: Float64Array; readonly busyHeld: Uint8Array; readonly busyAgoMs: Float64Array;
 }
 /**
  * What the sim answers; an `error`'s `jobId` is the id of the message it answers (null when unreadable or unsolicited),
@@ -1215,12 +1217,13 @@ export function parseFromSim(m: unknown): FromSim | null {
     case 'ticked': {
       const count = (v: unknown): boolean => isInt(v) && v >= 0;
       const amount = (v: unknown): boolean => isFiniteNum(v) && v >= 0;
-      // The busy ticks: a duration ≥ 0 and a held flag 0 or 1 each, the two arrays of one length.
-      const busyOk = (ms: unknown, held: unknown): boolean =>
-        ms instanceof Float64Array && held instanceof Uint8Array && ms.length === held.length && ms.every((v) => amount(v)) && held.every((v) => v <= 1);
+      // The busy ticks: a duration ≥ 0, a held flag 0 or 1 and an age ≥ 0 each, the three arrays of one length.
+      const busyOk = (ms: unknown, held: unknown, ago: unknown): boolean =>
+        ms instanceof Float64Array && held instanceof Uint8Array && ago instanceof Float64Array && ms.length === held.length && ago.length === ms.length
+        && ms.every((v) => amount(v)) && held.every((v) => v <= 1) && ago.every((v) => amount(v));
       return m['dirty'] instanceof Float64Array && m['entryAdded'] instanceof Float64Array && m['entryRemoved'] instanceof Float64Array
         && count(m['ticks']) && amount(m['tickP95Ms']) && count(m['updates']) && count(m['deferred']) && count(m['parked']) && amount(m['tps'])
-        && busyOk(m['busyMs'], m['busyHeld'])
+        && busyOk(m['busyMs'], m['busyHeld'], m['busyAgoMs'])
         ? (m as unknown as TickedMsg) : null;
     }
     default:

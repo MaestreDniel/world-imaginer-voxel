@@ -536,7 +536,7 @@ describe('the sim client\'s `copy` (SP5c spec §3.3, D22)', () => {
 describe('the sim client\'s tick-loop paths (SP7c spec §5.1, §5.4, D23)', () => {
   const tickedReply = (added: Array<[number, number]>, removed: Array<[number, number]> = []) => ({
     type: 'ticked', dirty: keysOf([...added, ...removed]), entryAdded: keysOf(added), entryRemoved: keysOf(removed),
-    ticks: 5, tickP95Ms: 0.5, updates: 7, deferred: 0, parked: 0, tps: 20, busyMs: Float64Array.of(0.5), busyHeld: Uint8Array.of(0),
+    ticks: 5, tickP95Ms: 0.5, updates: 7, deferred: 0, parked: 0, tps: 20, busyMs: Float64Array.of(0.5), busyHeld: Uint8Array.of(0), busyAgoMs: Float64Array.of(0),
   });
   const noFailure = { onFailure: () => { throw new Error('no failure expected'); } };
 

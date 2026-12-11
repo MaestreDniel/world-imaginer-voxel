@@ -2041,17 +2041,19 @@ const NO_REVEAL_RUN: BenchRevealRun = { refillMs: null, hover: null, fly: null, 
  * teleport, one voxel edit through the page's edit path (`state` and fluid byte `fluid`, its `expect` the voxel's value
  * now, a click's edit; resolves null once accepted, else the refusal's `why`; rejected only with a thrown error), the
  * sim's newest `ticked` figures (`SimFigures`, null before the first post), the busy ticks every `ticked` carried
- * (`SimBusyLog`), cumulative, as (ms, held) pairs, the sim MESHes the coordinator issued (`onSimIssue`), cumulative, as
- * (cx, cz, ms) triples on the page's clock, and the coordinator's `simDropped` so far.
+ * (`SimBusyLog`), cumulative, as (ms, held, t) triples on the page's clock, the sim MESHes the coordinator issued
+ * (`onSimIssue`), cumulative, as (cx, cz, ms) triples on the page's clock, the coordinator's `simDropped` so far, and
+ * the page's clock (ms, `performance.now()`).
  */
 export interface BenchFloodHooks {
   teleport(x: number, z: number): Promise<boolean>;
   settled(): boolean;
   edit(x: number, y: number, z: number, state: number, fluid: number): Promise<string | null>;
   simFigures(): { readonly tickP95Ms: number; readonly deferred: number; readonly posts: number } | null;
-  simBusy(): Float64Array /* the sim's busy ticks, cumulative: (ms, held) pairs */;
+  simBusy(): Float64Array /* the sim's busy ticks, cumulative: (ms, held, t) triples */;
   simIssues(): Float64Array /* sim MESH issue times per column, cumulative: (cx, cz, ms) triples */;
   simDropped(): number;
+  now(): number;
 }
 
 /** What the driver knows of L15 (SP7c spec §12.3) and hands `summarizeBench`. */
@@ -2062,9 +2064,12 @@ export interface BenchFloodRun {
   readonly flood: { readonly tS0: number; readonly tS1: number } | null;
   /** The largest `tickP95Ms` of the `ticked` posts seen during the flood; null with none. */
   readonly tickWindowP95Max: number | null;
-  /** The busy ticks the `ticked` posts carried during the flood, (ms, held) pairs. */
+  /**
+   * The busy ticks the `ticked` posts carried during the flood that ran at or after its start, (ms, held) pairs (rulings
+   * R62: its first post also carries busy ticks from long before it, left out by their time).
+   */
   readonly busy: Float64Array;
-  /** The largest `deferred` of those posts (0 with none), and how many were seen. */
+  /** The largest `deferred` of the posts seen during the flood (0 with none), and how many were seen. */
   readonly deferredMax: number;
   readonly posts: number;
   /** The sim MESHes issued during the flood, (cx, cz, ms) triples. */
@@ -2122,21 +2127,23 @@ export function createSimIssueLog(): SimIssueLog {
 }
 
 /**
- * The page's log of the sim's busy ticks (SP7c spec §12.3, Task 44c; `TickedMsg.busyMs`, `busyHeld`): each `ticked`'s
- * appended as (ms, held) pairs in a growable `Float64Array` (doubled when full), read by L15 through `view` (the pairs
- * so far; a later push may move them, so a reader keeps indices, not the array), as `SimIssueLog`.
+ * The page's log of the sim's busy ticks (SP7c spec §12.3, Task 44c; `TickedMsg.busyMs`, `busyHeld`, `busyAgoMs`): each
+ * `ticked`'s appended as (ms, held, t) triples, t the tick's time on the page's clock (`now`, the page's clock at the
+ * post, less the tick's age then; rulings R62: a post can carry busy ticks from long before it), in a growable
+ * `Float64Array` (doubled when full), read by L15 through `view` (the triples so far; a later push may move them, so a
+ * reader keeps indices, not the array), as `SimIssueLog`.
  */
 export interface SimBusyLog {
-  push(ms: Float64Array, held: Uint8Array): void;
+  push(ms: Float64Array, held: Uint8Array, agoMs: Float64Array, now: number): void;
   view(): Float64Array;
 }
 
 export function createSimBusyLog(): SimBusyLog {
-  let buf = new Float64Array(2 * 1024);
+  let buf = new Float64Array(3 * 1024);
   let n = 0;
   return {
-    push(ms, held) {
-      while (n + 2 * ms.length > buf.length) {
+    push(ms, held, agoMs, now) {
+      while (n + 3 * ms.length > buf.length) {
         const grown = new Float64Array(2 * buf.length);
         grown.set(buf);
         buf = grown;
@@ -2144,6 +2151,7 @@ export function createSimBusyLog(): SimBusyLog {
       for (let k = 0; k < ms.length; k++) {
         buf[n++] = ms[k]!;
         buf[n++] = held[k]!;
+        buf[n++] = now - agoMs[k]!;
       }
     },
     view: () => buf.subarray(0, n),
@@ -2747,6 +2755,16 @@ function remeshHzMax(issues: Float64Array): number {
   }
   return most;
 }
+
+/**
+ * The (ms, held) pairs of a busy-tick log's (ms, held, t) triples that ran at or after `fromMs` on the page's clock
+ * (rulings R62: a `ticked` can carry busy ticks from long before the flood).
+ */
+const busySince = (log: Float64Array, fromMs: number): Float64Array => {
+  const out: number[] = [];
+  for (let k = 0; k + 2 < log.length; k += 3) if (log[k + 2]! >= fromMs) out.push(log[k]!, log[k + 1]!);
+  return Float64Array.from(out);
+};
 
 /** The durations, and the held flags, of a busy-tick log's (ms, held) pairs. */
 const busyMsOf = (busy: Float64Array): Float64Array => busy.filter((_, k) => k % 2 === 0);
@@ -3530,8 +3548,8 @@ export function createBenchDriver(o: {
   // L15 (SP7c spec §12.3): its hooks (null until `bind`, and without them no L15), whether it started, whether its
   // teleport arrived and why it did not, its script times (`L15_*`: the start, the flood's, the end; NaN where not
   // reached), the clicks posted, and over the flood: the posts' count at its start and the last seen, the largest tick
-  // p95 (NaN before a post) and deferred count, the busy-tick log's length at its start and the busy ticks logged, the
-  // issue log's length and `simDropped` at its start, the edit latency's
+  // p95 (NaN before a post) and deferred count, the busy-tick log's length and the page's clock at its start and the
+  // busy ticks logged that ran from then on, the issue log's length and `simDropped` at its start, the edit latency's
   // samples at the first click and at the end (NaN before), the issues logged and the drops, the edits' outcomes (why
   // the rim's break was not accepted, null once it was or before it was posted; the clicks accepted), and the time-outs.
   let floodHooks: BenchFloodHooks | null = null;
@@ -3545,6 +3563,7 @@ export function createBenchDriver(o: {
   let floodTickMax = Number.NaN;
   let floodDeferredMax = 0;
   let floodBusy0 = 0;
+  let floodBusyFromMs = Number.NaN;
   let floodBusy: Float64Array = new Float64Array(0);
   let floodIssues0 = 0;
   let floodDropped0 = 0;
@@ -4605,6 +4624,7 @@ export function createBenchDriver(o: {
       floodTimes[L15_FLOOD] = tS;
       floodPosts0 = floodPostsSeen = h.simFigures()?.posts ?? 0;
       floodBusy0 = h.simBusy().length;
+      floodBusyFromMs = h.now();
       floodIssues0 = h.simIssues().length;
       floodDropped0 = h.simDropped();
       const [rx, ry, rz] = BENCH_FLOOD_POSE.rim;
@@ -4619,7 +4639,7 @@ export function createBenchDriver(o: {
     floodSample(h);
     if (into >= BENCH_FLOOD.floodS - XRAY_EPS_S) {
       floodTimes[L15_END] = tS;
-      floodBusy = h.simBusy().slice(floodBusy0);
+      floodBusy = busySince(h.simBusy().subarray(floodBusy0), floodBusyFromMs);
       floodIssues = h.simIssues().slice(floodIssues0);
       floodDropped = h.simDropped() - floodDropped0;
       if (save !== null && floodClicks > 0) floodSamples[1] = save.samples();

@@ -1335,6 +1335,43 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     handler.stop();
   });
 
+  test.each([36, 37, 38, 39, 40])('a quiet spell ends the since-post window: a no-op backlog of %i a minute before a placed source leaves nothing in its first post, whose older busy ticks carry their age (SP7c §12.3; rulings R62)', (n) => {
+    // The cap 2: n dry air voxels high above p, evaluated 2 a tick, change nothing (as L12's undo/redo neighbours), so
+    // nothing is posted and the "+n deferred" of their first tick is the largest of the bench; n from 36 to 40 ends the
+    // backlog at each phase of the 5-tick grid. A minute later the source and its 6 neighbours take one step of 4 ticks
+    // (2, 2, 2, 1 updates; 5, 3, 1, 0 deferred).
+    const clock = createFakeClock();
+    const handler = createSimHandler({ openKV: async () => createMemoryKV(), clock, searchBudget: Infinity, maxUpdates: 2 });
+    const got: FromSim[] = [];
+    handler.handle({ type: 'attach', handles: store.handles(), thread: 15 }, (r) => got.push(r.msg));
+    const sim = vi.mocked(createFluidSim).mock.results.at(-1)!.value as FluidSim;
+    const p = spot(8, 8);
+    handler.handle(resume, (r) => got.push(r.msg));
+    for (let k = 0; k < n; k++) sim.schedule(p[0], p[1] + 20 + k, p[2], 1);
+    // A `view` wakes the loop (scheduling straight into the engine does not).
+    handler.handle({ type: 'view', seq: 1, cx: C[0], cz: C[1], simDistance: 6 }, (r) => got.push(r.msg));
+    clock.advance(5000);
+    expect([sim.pendingCount(), got.filter((m) => m.type === 'ticked').length], 'the backlog ran out, posting nothing').toEqual([0, 0]);
+    got.length = 0;
+    clock.advance(60_000);
+    handler.handle(edits(set(...p, SOURCE, val(AIR))), (r) => got.push(r.msg));
+    clock.advance(1000);
+    expect(valueAt(store, ...p), 'the source receded').toBe(val(AIR));
+    const posts = got.filter((m): m is TickedMsg => m.type === 'ticked');
+    expect(posts.length).toBeGreaterThan(0);
+    const m = posts[0]!;
+    // The step's own peak, not the backlog's.
+    expect([m.updates, m.deferred]).toEqual([2, 5]);
+    // Every busy tick carried has its age at the post: the step's 4 within the last second, the backlog's ⌈n / 2⌉ (the
+    // newest 128 of a post's first window) older than the quiet minute.
+    expect(m.busyAgoMs.length, 'one age per busy tick').toBe(m.busyMs.length);
+    const ages = [...m.busyAgoMs];
+    expect(ages.filter((a) => a < 1000).length, 'the step\'s own busy ticks').toBe(4);
+    expect(ages.filter((a) => a >= 60_000).length, 'the backlog\'s').toBe(Math.ceil(n / 2));
+    expect(ages.every((a, k) => k === 0 || a <= ages[k - 1]!), 'oldest first').toBe(true);
+    handler.stop();
+  });
+
   test('after simResume, a placed water source recedes at its tick and ticked carries it', () => {
     const t = fresh();
     const p = spot(8, 8);

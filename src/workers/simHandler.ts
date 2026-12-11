@@ -215,8 +215,8 @@ const REAL_CLOCK: SimClock = {
 const TICK_P95_WINDOW_MS = 2000;
 /**
  * The busy ticks' ring: more than 2 s can hold (at most `SIM_CATCHUP_TICKS` = 2 ticks per 50 ms wake, so 80), so the
- * window is always whole. A post carries the busy ticks since the last one from it (`busyMs`, `busyHeld`), the newest
- * 128 when more ran without a post (a post goes only with changes).
+ * window is always whole. A post carries the busy ticks since the last one from it (`busyMs`, `busyHeld`, and each
+ * one's age at the post, `busyAgoMs`), the newest 128 when more ran without a post (a post goes only with changes).
  */
 const BUSY_RING = 128;
 
@@ -482,7 +482,9 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
    * The most updates of a tick, and the most deferrals of a run tick, since the last post (rulings R59 (f): a post
    * follows a step's commit, whose own tick may defer nothing while the step's first deferred most, so the post shows
    * the step's peak, never a 0 that reads as rest); with no such tick since the last post they keep the last post's (a
-   * held tick, which defers nothing, keeps them).
+   * held tick, which defers nothing, keeps them). A quiet tick (nothing evaluated or deferred, no step open) or a tick
+   * that leaves nothing due also ends the window, the values kept (rulings R62): the next run tick replaces them, so a
+   * post never shows a peak from before a quiet spell (L12's no-op backlog in L15's first post).
    */
   let lastUpdates = 0;
   let lastDeferred = 0;
@@ -490,7 +492,8 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   let ranSincePost = false;
   /**
    * The busy ticks' (updates > 0, or held) clock times, durations and held flags, a ring of `BUSY_RING` (`busyN` written
-   * so far, `busyPosted` of them when the last post went).
+   * so far, `busyPosted` of them when the last post went). A post carries each one's age then (`busyAgoMs`), so a
+   * reader keeps the ticks of its own window by time (rulings R62: the first post carries busy ticks from before it).
    */
   const busyAt = new Float64Array(BUSY_RING);
   const busyMs = new Float64Array(BUSY_RING);
@@ -539,14 +542,17 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     const from = Math.max(busyPosted, busyN - BUSY_RING);
     const sinceMs = new Float64Array(busyN - from);
     const sinceHeld = new Uint8Array(busyN - from);
+    const sinceAgo = new Float64Array(busyN - from);
+    const t = clock.now();
     for (let i = from; i < busyN; i++) {
       sinceMs[i - from] = busyMs[i % BUSY_RING]!;
       sinceHeld[i - from] = busyHeld[i % BUSY_RING]!;
+      sinceAgo[i - from] = t - busyAt[i % BUSY_RING]!;
     }
     busyPosted = busyN;
     const msg: TickedMsg = {
       type: 'ticked', dirty, entryAdded, entryRemoved, ticks: postTicks, tickP95Ms: tickP95(), updates: lastUpdates, deferred: lastDeferred,
-      parked: engine!.sim.parkedCount(), tps: engine!.loop.effectiveTps, busyMs: sinceMs, busyHeld: sinceHeld,
+      parked: engine!.sim.parkedCount(), tps: engine!.loop.effectiveTps, busyMs: sinceMs, busyHeld: sinceHeld, busyAgoMs: sinceAgo,
     };
     postDirty.clear();
     hadEntries.clear();
@@ -554,7 +560,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     updatesSincePost = false;
     ranSincePost = false;
     lastPostAt = clock.now();
-    post({ msg, transfer: [dirty.buffer, entryAdded.buffer, entryRemoved.buffer, sinceMs.buffer, sinceHeld.buffer] });
+    post({ msg, transfer: [dirty.buffer, entryAdded.buffer, entryRemoved.buffer, sinceMs.buffer, sinceHeld.buffer, sinceAgo.buffer] });
   };
   /** The post's timer. */
   const firePost = (): void => {
@@ -576,13 +582,24 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   const onTick = (r: TickReport, ms: number): void => {
     postTicks++;
     // A held tick pops nothing (`deferred` 0) while every due entry still waits: "+n deferred" keeps the last run's.
-    if (!r.held) {
+    if (!r.held && r.updates === 0 && r.deferred === 0 && !engine!.sim.stepOpen) {
+      // A quiet tick (nothing evaluated or deferred, no step open) ends the window (rulings R62): the next run tick
+      // replaces the values shown, so a post never shows a peak from before a quiet spell.
+      ranSincePost = false;
+      updatesSincePost = false;
+    } else if (!r.held) {
       lastDeferred = ranSincePost && lastDeferred > r.deferred ? lastDeferred : r.deferred;
       ranSincePost = true;
     }
     if (r.updates > 0) {
       lastUpdates = updatesSincePost && lastUpdates > r.updates ? lastUpdates : r.updates;
       updatesSincePost = true;
+    }
+    // The loop sleeps after a tick that leaves nothing due, until an edit wakes it: that tick ends the window too (its
+    // values kept for the post), so a quiet spell ends it whichever tick of the 5-tick grid the next work is due at.
+    if (engine!.sim.nextDue() === -1) {
+      ranSincePost = false;
+      updatesSincePost = false;
     }
     // A held tick popped nothing, but its search's time counts in the tick p95 (§2.3).
     if (r.updates > 0 || r.held) {

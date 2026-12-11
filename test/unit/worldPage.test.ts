@@ -7858,7 +7858,7 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     const k2 = colKey(4, 9);
     const m: TickedMsg = {
       type: 'ticked', dirty: new Float64Array([k1, k2]), entryAdded: new Float64Array([k1]), entryRemoved: new Float64Array(0),
-      ticks: 2, tickP95Ms: 0.5, updates: 40, deferred: 0, parked: 0, tps: 20, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0),
+      ticks: 2, tickP95Ms: 0.5, updates: 40, deferred: 0, parked: 0, tps: 20, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
     };
     onmessage!({ data: m });
     expect(log).toEqual(['reveal', 'coordinator']);
@@ -7880,17 +7880,18 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(src).not.toContain('simChanges');
   });
 
-  test('a bench route logs every `ticked`\'s busy ticks (`createSimBusyLog`), which L15\'s `simBusy` reads; other routes keep no log (SP7c spec §12.3, Task 44c)', () => {
+  test('a bench route logs every `ticked`\'s busy ticks (`createSimBusyLog`), each stamped on the page\'s clock by its age at the post, which L15\'s `simBusy` reads beside the page\'s clock; other routes keep no log (SP7c spec §12.3, Task 44c; rulings R62)', () => {
     const src = SRC();
     expect(src).toContain('    const benchSimBusy = opts.bench !== undefined ? createSimBusyLog() : null;\n');
     expect(src).toContain([
       '    simTicked = (m) => {',
       '      routeSimDirty({ reveal, coordinator }, m.dirty);',
       '      simFigures.set(m);',
-      '      benchSimBusy?.push(m.busyMs, m.busyHeld);',
+      '      benchSimBusy?.push(m.busyMs, m.busyHeld, m.busyAgoMs, performance.now());',
       '    };',
     ].join('\n'));
     expect(src).toContain('            simBusy: () => benchSimBusy!.view(),\n');
+    expect(src).toContain('            now: () => performance.now(),\n          },\n');
   });
 
   test('`createSimFigures().set` keeps the newest figures and counts posts, `latest` null before the first', () => {
@@ -7898,7 +7899,7 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(f.latest).toBeNull();
     const msg = (tps: number, p95: number, updates: number, deferred: number): TickedMsg => ({
       type: 'ticked', dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
-      ticks: 2, tickP95Ms: p95, updates, deferred, parked: 0, tps, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0),
+      ticks: 2, tickP95Ms: p95, updates, deferred, parked: 0, tps, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
     });
     f.set(msg(20, 1.25, 300, 0));
     const first = f.latest;
@@ -7914,7 +7915,7 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(f.changed).toBe(0);
     const msg = (dirty: number[]): TickedMsg => ({
       type: 'ticked', dirty: new Float64Array(dirty), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
-      ticks: 1, tickP95Ms: 0.5, updates: 3, deferred: 0, parked: 0, tps: 20, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0),
+      ticks: 1, tickP95Ms: 0.5, updates: 3, deferred: 0, parked: 0, tps: 20, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
     });
     f.set(msg([]));
     expect([f.changed, f.latest?.posts]).toEqual([0, 1]);
@@ -7932,7 +7933,7 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(f.ticks).toBe(0);
     const msg = (ticks: number, dirty: number[]): TickedMsg => ({
       type: 'ticked', dirty: new Float64Array(dirty), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
-      ticks, tickP95Ms: 0.5, updates: 3, deferred: 0, parked: 0, tps: 20, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0),
+      ticks, tickP95Ms: 0.5, updates: 3, deferred: 0, parked: 0, tps: 20, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
     });
     f.set(msg(4, [colKey(2, -3)]));
     f.set(msg(7, []));
@@ -7985,7 +7986,19 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(start).toBeLessThan(src.indexOf('    const savedLoad = simClient === null ? null'));
     expect(src).toContain('    coordinator.setStrict(false);\n    simStart?.revealed();\n');
     expect(src.split('simStart?.revealed()').length).toBe(2);
-    expect(src.split('.simResume(').length - 1).toBe(2);
+    // Every `simResume` the page posts is one of these two (rulings R64: the call sites by what posts them, not a raw
+    // count): `startSim`'s `revealed()` (the first, once; above) and the Apply gate's resume (its own cases below). Cut
+    // out those two functions, the page's source posts none.
+    const body = (head: string): string => {
+      const at = src.indexOf(head);
+      expect(at, head).toBeGreaterThan(0);
+      return src.slice(at, src.indexOf('\n}\n', at) + 3);
+    };
+    const starter = body('export function startSim(');
+    const gate = body('export function createSimApplyGate(');
+    expect(starter).toContain('sim.simResume(state.seedText, state.params);');
+    expect(gate).toContain('o.sim.simResume(p.seedText, p.params);');
+    expect(src.replace(starter, '').replace(gate, '')).not.toMatch(/\.simResume\s*\(/);
     expect(src).not.toContain('simClient?.attach(');
   });
 
