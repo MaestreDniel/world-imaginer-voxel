@@ -2290,7 +2290,8 @@ export function parseU2Part(raw: string | undefined): U2Part | null {
  * `u2Leaves()`' paths in `n` parts balanced by `cost` (seconds per leaf; SP7c spec §1, lever 1), each part in
  * `u2Leaves()` order. Greedy longest-first: the island leaves are one unit (their summed cost; the islands base is built
  * only in the part holding them), every other leaf its own; a leaf missing from `cost` costs the table's median. Units
- * go by cost descending (ties by first path ascending), each to the least-loaded part (ties to the lower k).
+ * go by cost descending (ties by first path ascending), each to the least-loaded part (ties to the lower k). More
+ * parts than units throws.
  */
 export function u2PartLeaves(n: number, cost: Readonly<Record<string, number>> = U2_COST): readonly (readonly string[])[] {
   if (!(n >= 1) || n !== (n | 0)) throw new Error(`u2PartLeaves: ${n} parts`);
@@ -2302,6 +2303,8 @@ export function u2PartLeaves(n: number, cost: Readonly<Record<string, number>> =
   const islands = paths.filter(isIslandLeaf);
   const units: Array<{ readonly paths: readonly string[]; readonly cost: number }> = paths.filter((p) => !isIslandLeaf(p)).map((p) => ({ paths: [p], cost: costOf(p) }));
   if (islands.length > 0) units.push({ paths: islands, cost: islands.reduce((s, p) => s + costOf(p), 0) });
+  // More parts than units would leave a part empty, whose U2 reads 0 (SP7c Task 2's review, minor 4).
+  if (n > units.length) throw new Error(`u2PartLeaves: ${n} parts for ${units.length} units`);
   units.sort((a, b) => (b.cost - a.cost) || (a.paths[0]! < b.paths[0]! ? -1 : a.paths[0]! > b.paths[0]! ? 1 : 0));
   const load = new Array<number>(n).fill(0);
   const partOf = new Map<string, number>();

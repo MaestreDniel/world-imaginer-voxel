@@ -63,9 +63,10 @@ export const SHARDS = {
   // sample (`waterfalls.metric.ts`, quick and full only, about 3.6 CPU-min read in 4 worker threads) joined this shard,
   // then the one with the most slack (2:04 in run 45144707470); SP7a Task 55's lever (0) moved it to the terrain slices
   // (above). SP7c spec §1 (lever 1): U2's leaf range 1/2 (`params.metric.ts` with `METRICS_U2_PART=1/2`, the island
-  // leaves among its 109; U4 runs in part 0), the quick shard with the most projected room (SP7c Task 2's cold local
-  // simulation: render alone 123.3 s, with part 1 166.8 s locally, projected job 5:07). The four renderer files do not
-  // read the variable.
+  // leaves among its 109; U4 runs in part 0), the quick shard Task 2 projected with room (SP7c Task 2's cold local
+  // simulation: render alone 123.3 s, with part 1 166.8 s locally, projected job 5:07; among the other quick shards,
+  // SP7b's 8a simulated U2 whole in render +27 %, caves +41 %, caves-biomes-persist +36 %, and the slice and full
+  // three-file shards cannot take it). The four renderer files do not read the variable.
   render: {
     files: [`${DIR}/render.metric.ts`, `${DIR}/light.metric.ts`, `${DIR}/g1.metric.ts`, `${DIR}/stream.metric.ts`, `${DIR}/params.metric.ts`],
     env: { METRICS_U2_PART: '1/2' },

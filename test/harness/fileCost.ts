@@ -19,6 +19,9 @@ const costs = (project: string, dir: string, suffix: string, seconds: Record<str
  * waterfalls by slice, caves by group) counts its longest there; `metrics-merge`, which generates nothing, is left out.
  * The times are contended ones (3 vitest workers on a 4-CPU runner), so they order files and do not add up to a job.
  * Re-measured from the job logs when the shards move a long file; a new file runs after the known ones until then.
+ * The entries re-read since are named in the comments above them, each with its own runs (SP7c Task 3's review,
+ * minor 1): SP7b's fast `params` and unit livenessSp7a parts; SP7c's quick `params`, `noise`, `fluidSim`, `region` and
+ * `dt1Sim`, and fast `persist`, `fluidSim`, `region` and `dt1Sim`.
  */
 export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
   ...costs('metrics-quick', 'test/metrics', '.metric.ts', {

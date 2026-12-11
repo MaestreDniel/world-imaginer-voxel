@@ -5,6 +5,8 @@
  * (`taskset -c 0-3`, as SP7b's 8a) under `systemd-run --scope -p MemoryMax=6G`: setup (the base, the class and cave
  * class columns) 17.9 s, the 213 leaves 126.4 s (the four `tries`/`cMin` witness searches 97.4 s of it), the
  * islands base 0.06 s; 144.3 s in all. `u2PartLeaves` balances U2's parts by it; a leaf missing here costs the median.
+ * The 0.1 s floor (134 leaves took under 0.05 s) makes the table sum to 138.7 s against the 126.4 s measured, so each
+ * part's sum reads about 6 s high (69.4 and 69.3 s); spread evenly, it keeps the balance (SP7c Task 2's review, minor 3).
  */
 export const U2_LEAF_COST: Readonly<Record<string, number>> = {
   'climate.scaleMul': 0.1,

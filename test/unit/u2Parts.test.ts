@@ -9,12 +9,13 @@ import { isIslandLeaf, parseU2Part, u2Leaves, u2PartLeaves } from '../../src/met
 import { U2_LEAF_COST } from '../../src/metrics/u2Costs';
 
 const PATHS = u2Leaves().map((l) => l.path);
-const MEDIAN = ((): number => {
-  const v = Object.values(U2_LEAF_COST).sort((a, b) => a - b);
-  const m = v.length >> 1;
-  return v.length % 2 === 1 ? v[m]! : (v[m - 1]! + v[m]!) / 2;
-})();
-const costOf = (p: string): number => U2_LEAF_COST[p] ?? MEDIAN;
+// The table holds every leaf (pinned below), so the sums read it directly and do not repeat `u2PartLeaves`' median
+// rule for a missing key (SP7c Task 2's review, minor 2; rulings R14).
+const costOf = (p: string): number => {
+  const c = U2_LEAF_COST[p];
+  if (c === undefined) throw new Error(`U2_LEAF_COST has no ${p}`);
+  return c;
+};
 const sum = (paths: readonly string[]): number => paths.reduce((s, p) => s + costOf(p), 0);
 
 describe('u2PartLeaves (SP7c spec §1, lever 1)', () => {
@@ -51,7 +52,7 @@ describe('u2PartLeaves (SP7c spec §1, lever 1)', () => {
 
   test('every U2_LEAF_COST key is a leaf path, every value a finite positive number', () => {
     const leaves = new Set(PATHS);
-    expect(Object.keys(U2_LEAF_COST).length).toBeGreaterThan(0);
+    expect(Object.keys(U2_LEAF_COST).sort()).toEqual([...PATHS].sort());
     for (const [k, v] of Object.entries(U2_LEAF_COST)) {
       expect(leaves.has(k), `${k} is not a leaf of u2Leaves()`).toBe(true);
       expect(Number.isFinite(v) && v > 0, `${k}: ${v}`).toBe(true);
@@ -77,6 +78,13 @@ describe('u2PartLeaves (SP7c spec §1, lever 1)', () => {
     const tie = u2PartLeaves(2, { ...ones, [early]: PATHS.length * 10, [late]: PATHS.length * 10 });
     expect(tie[0]).toContain(late);
     expect(tie[1]).toContain(early);
+  });
+  test('u2PartLeaves refuses more parts than units, so no part comes back empty (Task 2\'s review, minor 4; rulings R14)', () => {
+    const units = PATHS.filter((p) => !isIslandLeaf(p)).length + (PATHS.some(isIslandLeaf) ? 1 : 0);
+    const most = u2PartLeaves(units);
+    expect(most).toHaveLength(units);
+    for (const part of most) expect(part.length).toBeGreaterThan(0);
+    expect(() => u2PartLeaves(units + 1)).toThrow(`u2PartLeaves: ${units + 1} parts for ${units} units`);
   });
 });
 
