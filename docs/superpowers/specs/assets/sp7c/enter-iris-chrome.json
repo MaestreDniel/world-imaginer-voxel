@@ -3,105 +3,105 @@
   "pairs": [
     {
       "unsaved": {
-        "revealMs": 4092.5250000003725,
+        "revealMs": 4037.510000000242,
         "idbOpenMs": null,
         "loadMs": null,
         "decodeMs": null
       },
       "saved": {
-        "revealMs": 3863.3800000008196,
-        "idbOpenMs": 6.474999999627471,
-        "loadMs": 73.07499999925494,
-        "decodeMs": 9.609999999403954
+        "revealMs": 3926.935000000056,
+        "idbOpenMs": 5.199999999720603,
+        "loadMs": 66.64000000013039,
+        "decodeMs": 9.579999999608845
       }
     },
     {
       "unsaved": {
-        "revealMs": 3808.765000000596,
+        "revealMs": 3895.1800000001676,
         "idbOpenMs": null,
         "loadMs": null,
         "decodeMs": null
       },
       "saved": {
-        "revealMs": 4103.065000001341,
-        "idbOpenMs": 0.4900000002235174,
-        "loadMs": 70.78500000014901,
-        "decodeMs": 9.019999999552965
+        "revealMs": 3974.7400000002235,
+        "idbOpenMs": 0.7850000001490116,
+        "loadMs": 61.09500000020489,
+        "decodeMs": 9.930000000167638
       }
     },
     {
       "unsaved": {
-        "revealMs": 3862.6699999999255,
+        "revealMs": 3910.9799999999814,
         "idbOpenMs": null,
         "loadMs": null,
         "decodeMs": null
       },
       "saved": {
-        "revealMs": 4449.855000000447,
-        "idbOpenMs": 0.6400000005960464,
-        "loadMs": 72.83999999985099,
-        "decodeMs": 9.010000001639128
+        "revealMs": 4243.290000000037,
+        "idbOpenMs": 0.7050000000745058,
+        "loadMs": 59.56999999983236,
+        "decodeMs": 9.290000000037253
       }
     },
     {
       "unsaved": {
-        "revealMs": 4882.5649999994785,
+        "revealMs": 4799.055000000168,
         "idbOpenMs": null,
         "loadMs": null,
         "decodeMs": null
       },
       "saved": {
-        "revealMs": 4952.5,
-        "idbOpenMs": 0.46000000089406967,
-        "loadMs": 70.56000000052154,
-        "decodeMs": 9.179999999701977
+        "revealMs": 4936.870000000112,
+        "idbOpenMs": 0.44499999983236194,
+        "loadMs": 65.74000000022352,
+        "decodeMs": 9.945000000298023
       }
     },
     {
       "unsaved": {
-        "revealMs": 4872.230000000447,
+        "revealMs": 4822.959999999963,
         "idbOpenMs": null,
         "loadMs": null,
         "decodeMs": null
       },
       "saved": {
-        "revealMs": 5036.815000001341,
-        "idbOpenMs": 0.3899999987334013,
-        "loadMs": 79.18000000156462,
-        "decodeMs": 11.31000000052154
+        "revealMs": 4883.095000000205,
+        "idbOpenMs": 0.4199999999254942,
+        "loadMs": 60.22499999962747,
+        "decodeMs": 9.635000000242144
       }
     },
     {
       "unsaved": {
-        "revealMs": 4998.9350000005215,
+        "revealMs": 4907.625,
         "idbOpenMs": null,
         "loadMs": null,
         "decodeMs": null
       },
       "saved": {
-        "revealMs": 4874.0099999997765,
-        "idbOpenMs": 0.6549999993294477,
-        "loadMs": 73.93500000052154,
-        "decodeMs": 10.370000001043081
+        "revealMs": 4944.2400000002235,
+        "idbOpenMs": 0.3349999999627471,
+        "loadMs": 62.56500000040978,
+        "decodeMs": 10.290000000037253
       }
     }
   ],
   "kept": 5,
   "pairRatios": [
-    0.9440088942646576,
-    1.077269141047216,
-    1.1520153158308974,
-    1.0143234140253186,
-    1.0337802197352914,
-    0.9750096770610676
+    0.9726130709273341,
+    1.0204252435060903,
+    1.0849684733749745,
+    1.0287171120147487,
+    1.012468484084513,
+    1.0074608390005804
   ],
-  "enterRatio": 1.0337802197352914,
-  "medianUnsavedMs": 4872.230000000447,
-  "medianSavedMs": 4874.0099999997765,
-  "idbOpenMs": 0.4900000002235174,
-  "loadMs": 72.83999999985099,
-  "decodeMs": 9.179999999701977,
-  "newWorldRevealMs": 4957.3149999994785,
+  "enterRatio": 1.0204252435060903,
+  "medianUnsavedMs": 4799.055000000168,
+  "medianSavedMs": 4883.095000000205,
+  "idbOpenMs": 0.44499999983236194,
+  "loadMs": 61.09500000020489,
+  "decodeMs": 9.930000000167638,
+  "newWorldRevealMs": 4685.69000000041,
   "shaderCache": "cold",
   "gpu": "iris",
   "renderer": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL ES 3.2)",
@@ -109,91 +109,91 @@
     {
       "pair": 0,
       "leg": "unsaved",
-      "at": 1796934110838,
-      "cpuMHz": 1877.6953999999998,
-      "pkgTempC": 45
+      "at": 1797002252752,
+      "cpuMHz": 2100.98495,
+      "pkgTempC": 48
     },
     {
       "pair": 0,
       "leg": "saved",
-      "at": 1796934114859,
-      "cpuMHz": 1703.1135,
+      "at": 1797002256782,
+      "cpuMHz": 2340.09675,
       "pkgTempC": 52
     },
     {
       "pair": 1,
       "leg": "saved",
-      "at": 1796934119877,
-      "cpuMHz": 1906.15055,
-      "pkgTempC": 52
-    },
-    {
-      "pair": 1,
-      "leg": "unsaved",
-      "at": 1796934123896,
-      "cpuMHz": 1522.42545,
-      "pkgTempC": 51
-    },
-    {
-      "pair": 2,
-      "leg": "unsaved",
-      "at": 1796934127911,
-      "cpuMHz": 1874.3673000000001,
-      "pkgTempC": 55
-    },
-    {
-      "pair": 2,
-      "leg": "saved",
-      "at": 1796934132935,
-      "cpuMHz": 1657.22045,
-      "pkgTempC": 51
-    },
-    {
-      "pair": 3,
-      "leg": "saved",
-      "at": 1796934137961,
-      "cpuMHz": 1982.6293500000002,
-      "pkgTempC": 51
-    },
-    {
-      "pair": 3,
-      "leg": "unsaved",
-      "at": 1796934142988,
-      "cpuMHz": 1998.9945500000001,
-      "pkgTempC": 52
-    },
-    {
-      "pair": 4,
-      "leg": "unsaved",
-      "at": 1796934148009,
-      "cpuMHz": 1849.9919,
-      "pkgTempC": 52
-    },
-    {
-      "pair": 4,
-      "leg": "saved",
-      "at": 1796934154031,
-      "cpuMHz": 1842.6853500000002,
+      "at": 1797002261966,
+      "cpuMHz": 1839.3008,
       "pkgTempC": 50
     },
     {
-      "pair": 5,
+      "pair": 1,
+      "leg": "unsaved",
+      "at": 1797002265986,
+      "cpuMHz": 2218.9909,
+      "pkgTempC": 59
+    },
+    {
+      "pair": 2,
+      "leg": "unsaved",
+      "at": 1797002270003,
+      "cpuMHz": 2788.8375,
+      "pkgTempC": 63
+    },
+    {
+      "pair": 2,
       "leg": "saved",
-      "at": 1796934159049,
-      "cpuMHz": 2114.8426,
+      "at": 1797002275027,
+      "cpuMHz": 2011.1234,
+      "pkgTempC": 52
+    },
+    {
+      "pair": 3,
+      "leg": "saved",
+      "at": 1797002280173,
+      "cpuMHz": 2109.83225,
+      "pkgTempC": 47
+    },
+    {
+      "pair": 3,
+      "leg": "unsaved",
+      "at": 1797002285199,
+      "cpuMHz": 1746.5538000000001,
+      "pkgTempC": 51
+    },
+    {
+      "pair": 4,
+      "leg": "unsaved",
+      "at": 1797002290372,
+      "cpuMHz": 2451.0522,
+      "pkgTempC": 50
+    },
+    {
+      "pair": 4,
+      "leg": "saved",
+      "at": 1797002295545,
+      "cpuMHz": 2260.6891,
       "pkgTempC": 51
     },
     {
       "pair": 5,
+      "leg": "saved",
+      "at": 1797002300724,
+      "cpuMHz": 2336.4467,
+      "pkgTempC": 56
+    },
+    {
+      "pair": 5,
       "leg": "unsaved",
-      "at": 1796934165093,
-      "cpuMHz": 1870.2699,
-      "pkgTempC": 52
+      "at": 1797002305897,
+      "cpuMHz": 2215.4673,
+      "pkgTempC": 53
     }
   ],
   "measuredBy": "measureChrome",
-  "loadAvg1Before": 0.73,
-  "loadAvg1After": 4.67,
+  "loadAvg1Before": 0.82,
+  "loadAvg1After": 4.47,
   "chromeVersion": "Chrome/158.0.8127.107",
   "ozonePlatform": "wayland",
   "paceProbeMs": 4.199999999999932,
@@ -210,18 +210,18 @@
     "devicePixelRatio": 1
   },
   "consoleErrors": [
-    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:40727/?at=0,0&y=120&yaw=45&pitch=-20&rd=12&enterBench=1)",
-    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:40727/?world=5893a4d0-1caf-4d5a-b35f-cb6d37e66110&rd=12&enterBench=1&db=wi10-bench)",
-    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:40727/?world=5893a4d0-1caf-4d5a-b35f-cb6d37e66110&rd=12&enterBench=1&db=wi10-bench)",
-    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:40727/?at=0,0&y=120&yaw=45&pitch=-20&rd=12&enterBench=1)",
-    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:40727/?at=0,0&y=120&yaw=45&pitch=-20&rd=12&enterBench=1)",
-    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:40727/?world=5893a4d0-1caf-4d5a-b35f-cb6d37e66110&rd=12&enterBench=1&db=wi10-bench)",
-    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:40727/?world=5893a4d0-1caf-4d5a-b35f-cb6d37e66110&rd=12&enterBench=1&db=wi10-bench)",
-    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:40727/?at=0,0&y=120&yaw=45&pitch=-20&rd=12&enterBench=1)",
-    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:40727/?at=0,0&y=120&yaw=45&pitch=-20&rd=12&enterBench=1)",
-    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:40727/?world=5893a4d0-1caf-4d5a-b35f-cb6d37e66110&rd=12&enterBench=1&db=wi10-bench)",
-    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:40727/?world=5893a4d0-1caf-4d5a-b35f-cb6d37e66110&rd=12&enterBench=1&db=wi10-bench)",
-    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:40727/?at=0,0&y=120&yaw=45&pitch=-20&rd=12&enterBench=1)",
-    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:40727/?world=8432f518-6824-4715-9515-88fea44ad061&enterBench=1&db=wi10-bench)"
+    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:43337/?at=0,0&y=120&yaw=45&pitch=-20&rd=12&enterBench=1)",
+    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:43337/?world=ba255956-d44d-4ece-98aa-389abc263595&rd=12&enterBench=1&db=wi10-bench)",
+    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:43337/?world=ba255956-d44d-4ece-98aa-389abc263595&rd=12&enterBench=1&db=wi10-bench)",
+    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:43337/?at=0,0&y=120&yaw=45&pitch=-20&rd=12&enterBench=1)",
+    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:43337/?at=0,0&y=120&yaw=45&pitch=-20&rd=12&enterBench=1)",
+    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:43337/?world=ba255956-d44d-4ece-98aa-389abc263595&rd=12&enterBench=1&db=wi10-bench)",
+    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:43337/?world=ba255956-d44d-4ece-98aa-389abc263595&rd=12&enterBench=1&db=wi10-bench)",
+    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:43337/?at=0,0&y=120&yaw=45&pitch=-20&rd=12&enterBench=1)",
+    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:43337/?at=0,0&y=120&yaw=45&pitch=-20&rd=12&enterBench=1)",
+    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:43337/?world=ba255956-d44d-4ece-98aa-389abc263595&rd=12&enterBench=1&db=wi10-bench)",
+    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:43337/?world=ba255956-d44d-4ece-98aa-389abc263595&rd=12&enterBench=1&db=wi10-bench)",
+    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:43337/?at=0,0&y=120&yaw=45&pitch=-20&rd=12&enterBench=1)",
+    "log: Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808 (http://127.0.0.1:43337/?world=597d34f6-6e97-453d-a59b-6c43c986bb39&enterBench=1&db=wi10-bench)"
   ]
 }
