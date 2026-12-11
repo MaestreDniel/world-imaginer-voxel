@@ -2761,9 +2761,16 @@ function remeshHzMax(issues: Float64Array): number {
  * (rulings R62: a `ticked` can carry busy ticks from long before the flood).
  */
 const busySince = (log: Float64Array, fromMs: number): Float64Array => {
-  const out: number[] = [];
-  for (let k = 0; k + 2 < log.length; k += 3) if (log[k + 2]! >= fromMs) out.push(log[k]!, log[k + 1]!);
-  return Float64Array.from(out);
+  let n = 0;
+  for (let k = 0; k + 2 < log.length; k += 3) if (log[k + 2]! >= fromMs) n++;
+  const out = new Float64Array(2 * n);
+  for (let k = 0, o = 0; k + 2 < log.length; k += 3) {
+    if (log[k + 2]! >= fromMs) {
+      out[o++] = log[k]!;
+      out[o++] = log[k + 1]!;
+    }
+  }
+  return out;
 };
 
 /** The durations, and the held flags, of a busy-tick log's (ms, held) pairs. */

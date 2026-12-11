@@ -970,11 +970,12 @@ export interface ViewedMsg { readonly type: 'viewed'; readonly seq: number }
  * appeared or went since the last post, as `edited` carries them; `ticks` the ticks run since the last post, `tickP95Ms`
  * the busy ticks' p95 over the last 2 s (held ticks included, §2.3), `updates` and `deferred` the most of a tick since
  * the last post (rulings R59: a post follows a step's commit, so they show the step's peak; the last post's with no
- * such tick since), `parked` the parked entries now and `tps` the effective ticks per second. `busyMs`, `busyHeld` and
- * `busyAgoMs` the busy ticks (updates > 0, or held) run since the last post, oldest first: each one's duration, ms, 1
- * when it was held, else 0, and its age at the post, ms (at most the newest 128 when more ran; SP7c spec §12.3: the
- * page's whole-flood tick p95, the user's reading (c) of 2026-12-10; the first post can carry busy ticks from long
- * before it, so a reader keeps its window's by their age, rulings R62).
+ * such tick since; a quiet or nothing-due tick ends the window, its values kept, rulings R62, R65), `parked` the
+ * parked entries now and `tps` the effective ticks per second. `busyMs`, `busyHeld` and `busyAgoMs` the busy ticks
+ * (updates > 0, or held) run since the last post, oldest first: each one's duration, ms, 1 when it was held, else 0,
+ * and its age at the post, ms (at most the newest 128 when more ran; SP7c spec §12.3: the page's whole-flood tick
+ * p95, the user's reading (c) of 2026-12-10; the first post can carry busy ticks from long before it, so a reader
+ * keeps its window's by their age, rulings R62).
  */
 export interface TickedMsg {
   readonly type: 'ticked'; readonly dirty: Float64Array; readonly entryAdded: Float64Array; readonly entryRemoved: Float64Array;

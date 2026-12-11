@@ -122,7 +122,8 @@
  *   tick: `updates` > 0, or held, whose search's time counts in the p95, §2.3; Task 42), the most updates of a tick
  *   since the last post (a held tick's 0 not shown) and the most deferrals of a run tick since then (rulings R59 (f): a
  *   post follows a step's commit, so it shows the step's peak, not its last tick's 0), each the last post's when no
- *   such tick ran since, the parked entries now and the loop's effective TPS.
+ *   such tick ran since (a quiet or nothing-due tick ends the window, its values kept; rulings R62, R65), the parked
+ *   entries now and the loop's effective TPS.
  * - **Order** (D23): every message first posts any pending `ticked`, then runs, and every reply is preceded by one too,
  *   so the page applies entry changes in the order the sim made them. A `ticked` goes out on the latest message's
  *   `post` (the worker's port, in the in-process sim its one `post`).
