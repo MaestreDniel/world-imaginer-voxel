@@ -1420,6 +1420,80 @@ Each §20 row and each SP7b row handed to SP7c, with the commits that placed it 
 
 **SP7b's rows** (§20's paragraph; MST "§20 maps every SP7b row handed to SP7c"): each is placed as the rows it maps to above. SP7b-O2 → O1-O9; -O3 → O10; -O4 → O6; -O5 → O1; -O6 → O12, O33; -O7 → O2; -O8 → O3, O35; -O9 → O4; -O10 → O5, O36; -O11 → O13; -O12 → O6; -O13 → O7; -O14 → O8, O14; -O15 → O15; -O16 → O9; -O17 → O16; -O18 → O17; -O19 → O18; -O23 → O19; -O26 → O51 and §16 item 13 (904cebdd, the renames); -O27 → O50; -O28, -O33, -O34 → O28, O52; -O30 → §16 item 7 (d6fdec9f the heap key, 0d982351 the rules, 707faa82 the limits); -O31 → §16 item 10 (e0c36089); -O32 → §16 item 9 (31bcac78, the F rows switched on); -O43 → O44; -O44 → O45; -O46 → O1, O3-O6, O8, O11-O19, O21-O27, O44, O17, O50; -O47 item 3 → O19; -B1 → O31-O34; -B2 → O35; -B4 → O36; -B5 → O37; -B6 → O38; -B7 → O39; -B9 → O40; -B10 → O41, O42; -B14 → O16; -Q2+ → O48. All 41 are placed or received.
 
+### The whole-branch review (Task 48)
+
+Step 0 over `git diff 393fbdd...2261c566` (106 commits) against this spec, the plan and Review Focus 1-5, on 2026-12-10. The implementer ran it itself (the dispatch forbids subagents) and resolved its own cannot-verify items at HEAD.
+
+- **The generated world.** `git diff --exit-code 393fbdd -- test/goldens.json` is empty; `GENERATOR_VERSION` is 10. `src/gen/fluids/reveal.ts` and `src/core/stage/registry.ts` are unchanged; `src/gen/fluids/settle.ts` differs by one comment word ("SP7e's reactions", rulings R54). `grep -rn FLUID_FINITE src/gen` is empty (Task 40b never ran).
+- **R5 (§12.2).** `src/render/materials/glsl/` is unchanged. `src/mesh/fluid.ts` changed only in Task 45f (B1, rulings R57, R59), with R5 re-read there and a hash pin of the generated meshes. `fluidRules.ts` adds `RoomReader`, `nearestRoomDirs` and `shareEighths`; `dropDirs` gained its reach and drop-test arguments, and its two old callers pass `searchOf(type)` and `false`, as before. No rule constant changed. `surfaceHeight` and `ruleOffers` were already there.
+- **Determinism.** `grep` finds no `Date.now`, `performance.now`, `Math.random` or `setTimeout` in `src/sim/*.ts`. The Map and Set iterations in `fluidSim.ts`, `simAccess.ts` and `drainMap.ts` were read by hand. Each one sorts before it writes (`requeue`, `resumeInside`, `runDownInside`, the trailer's `packed.sort()`, `columnsWithTicks`), only collects, or only sums (`drainMap`'s memory figures, `endTick`'s all-or-nothing staging check). `permanence.ts` and `permanentFlow.ts` do not iterate a Map or Set. DT1's `simDiffs` and F1's `tickLogDiffs` read 0 on full (below).
+- **Layers and formats.** The arch rule gives `engine` `sim` as type-only (`test/arch/rules/imports.ts:28`); `src/engine/` imports nothing from `sim/`. `sim/` value-imports exactly Task 7's gen files. `git diff 393fbdd -- test/stateIds.lock.json test/schema-shape.lock.json` is empty. `wi10`, `ColumnDiffV1`, the history and the clipboard keep their versions. `zeroAlloc.test.ts` is green in H.
+- **The five Review Focus pins** exist under their header names: Focus 1 in `fluidStep.test.ts:170` and `simEdits.test.ts:1680`; Focus 2 in `fluidStep.test.ts:1175` (R21 (b)'s 2/8); Focus 3 in `fluidStep.test.ts:1267`; Focus 4 in `fluidStep.test.ts:1445`; Focus 5 in `simHandler.test.ts:2170` and `fluidSim.test.ts:716`.
+- **The late changes.** B1's flat finite tops (45f), the 5-tick grid with the step-staged commit and `FlushMsg.atStepEnd` (45h, rulings R61), and reading (c) of `floodTickP95` (44c) were re-read across their seams:
+  - A waiting autosave flush, backup or `view` cannot hang. `nextDue()` returns `tickN + 1` while a step is open, so the loop keeps ticking. The wait is bounded to `REVEAL_TICKS_WATER` loop ticks, and a latch runs the waiters at once.
+  - `simPause`, an edit batch and an urgent flush close the step first.
+  - The busy-tick arrays are allocated only on a post with changes, never at rest.
+- **Fixed** (test-first, one commit each; no generated output, user decision or gate changed):
+  - 73f58614 `fix(sp7c): a failed engine never ticks again`. The `failed` flag was documented "Never cleared", but the next `tick()` cleared it, and that tick would evaluate on, then commit, a half-evaluated step (Task 47's review, minor 1). `tick()` now throws at once after a throw. Test: `fluidSim.test.ts` "after a tick threw (`failed`), a later tick throws without running".
+  - 72c13582 `fix(sp7c): the permanence reference classes two-faced springs by their corner` (rulings R20 m3, R54). T's springs with another spring beside them fail `springOutlet` by design, so the runtime classes them by their quart corner. The reference now does the same: they count under `permanenceSea` or `permanenceRiver`, act as search targets, and are withheld under a lake. Before, they were left out of every part, so no part guarded them. The gates are unchanged, and the four parts read 0 on quick (G) and full. Test: `water.test.ts` "SP7c's permanence reference reads Task 23's two side-by-side springs as untagged water by their corner".
+- **Accepted as recorded, not changed:**
+  - **R20 m2** (no lake population of its own under `permanenceSea`): recorded only (rulings R54).
+  - **Task 44c's review, minor 1 and its cannot-verify.** L15's flood window is cut at post boundaries. A post carries at most its newest 128 busy ticks. `deferredMax` 83,995 and 370 busy ticks are unexplained against the Node replay's 1,166 and 264. Nothing here is gated. The concern goes to Task 50's production cells or to SP7e.
+  - **Task 47's review, minors 2-3** (the audit's shortened subjects; §16 item 18's list): Task 49 Step 0's wording.
+- **Found in Step 3, not fixed: a design decision for the user.** The `--shots` smoke on 72c13582 read 831/832. Its one FAIL was `select: the reload: … Streaming stopped: dropped result: MESH at (8, -1)`, and the column's block version moved during the MESH's flight (3 → 4). The diagnosis below is high-confidence, not proven:
+  - After the reload, only the sim writes that column during the first entry: it holds the pasted house's ladder water. The coordinator is still strict there (SP4a D12), and in strict mode any dropped result is fatal. The sim's own remeshes are excused (`simDropped`), but a stream MESH is not.
+  - So a world reopened while its water moves can stop at "Streaming stopped" before its reveal. This is timing-dependent: Tasks 45c and 45h read 872/872.
+  - Options: (a) the page posts the first `simResume` after the first entry's reveal, not right after `attach` (Spec correction 3, D23, §5.1 reworded; water starts moving a few seconds later at an open); (b) in strict mode the coordinator requeues a versions drop instead of failing while a sim is attached (D12 narrowed); (c) leave it, recorded.
+
+### The full-tier run (Task 48)
+
+§19's rows on every tier, on 72c13582 (Step 0's fixes), 2026-12-10 22:44 to 2026-12-11 01:04 (CET). Every heavy command ran as `flock .superpowers/sdd/heavy.lock systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=512M …`, one at a time. Each started with `free -m` ≥ 6,000 MB available (11,978-12,497 MB). The scope's memory peak was sampled every 5 s; a run shorter than that reads 0. `git diff --exit-code 393fbdd -- test/goldens.json` is empty and `GENERATOR_VERSION` is 10.
+
+- **`npm run build && npm test`** (4 workers), on the tree that became 72c13582 (both fixes, nothing changed after): the build exited 0. `npm test` exited 0 in 796 s: 404 files passed and 3 skipped; 8,337 tests passed, 1 expected fail and 19 skipped. The scope's peak was 5.81 GB.
+- **G** (rulings R8): the observation pass took 947 s. `caves.metric.ts` was SIGKILLed at the cap, re-run alone at 2 workers into the same directory (R31; 226 s, 45 passed, 2 skipped), and merged: 68 observations, `goldens.json` unchanged.
+- **`METRICS_TIMEOUT_SCALE=3 npx vitest run --project metrics-full <file>`, one file at a time.** 4 workers; `caves.metric.ts` ran once per group at 2 workers. All 24 runs exited 0, 182 tests passed and 13 skipped, 3,929 s in all (65.5 minutes).
+  - Times in seconds, with the peak in MB: `fluidSim` 280 (1,763); `apply` 51; `biomes` 75; `blocks` 5; `clipboard` 70; `dt1Sim` 20; `edit` 85; `g1` 5; `light` 120; `noise` 226; `params` 140; `persist` 105; `presets` 316 (2,169); `region` 511 (2,032); `relief` 25; `render` 91; `stream` 30; `surface` 356; `terrain` 451 (2,137); `water` 20; `waterfalls` 85.
+  - `caves`: default 276 s (5,824 MB), presets 346 s and biomes 240 s, both at the 6 GiB cap itself. Nothing was killed, as SP7b's full presets run.
+
+| §19 row (full unless named) | reading | bound |
+|---|---|---|
+| F1 `convergeTicks`, `tickLogDiffs`, `volumeDrift`, `returnMismatch`, `restTicks` | 35, 0, 0, 0, 8,235 (`lakeRimWide`) | ≤ 40, 0, 0, 0, ≤ 20,000 |
+| F1 recorded `revealArrivalMismatch` | 0 | recorded |
+| F2 on the worst flood (biomes `cave_heavy`, seed '42', breach (688, −31, 176), body 236,871, net 280,961; region 30 × 22 chunks at (25, 1)): `updatesOverCap`, `diffBytesPerVoxel`, `remeshHz` | 0; 5.0432 (119,100 B over 23,616 changed voxels, each its entry); 5 | 0; ≤ 5.25 (R32); ≤ 10 |
+| F2 `tickP95Ms` (the committed `sim-tick.json`, e92cb06) | 1.897 | ≤ 4 |
+| F2's run (recorded) | at rest after 172,852 ticks (limit 1,920,000), 44,069,545 updates, 235 s; busy p50 / p95 / max 1.347 / 1.793 / 24.04 ms over 172,383 busy ticks; 54 columns touched, none outside the region, nothing parked at the end | — |
+| F2 recorded `trailerBytesPeak`, `pendingTicksPeak`, `deferredMax`, `storeFullDefers`, `trailerDropped`, `drainSeconds`, `drainResidue` | 30,960; 5,226; 4,917; 0; 0; 144 s; 1 | recorded |
+| F3 `idleTicks`, `idleDiffEntries`, `idleUnsettledChanged`, `ticksOutsideFront` (32 × 32 caves region, 334,084 water voxels; the spring front, the woken lake spill) | 0, 0, 0, 0 | 0 |
+| F3 recorded `restChanges` | 0 | recorded |
+| DT1 `simDiffs` (5 runs: spiral / shuffled, 1 / 4 threads, cold / cached, a reload at tick 200); recorded `classifyParked` | 0; 0 | 0 |
+| DT1 `mismatches` (40 regions), `carverCache` (24 runs), `isolated` (128 columns), `settleReference`, `settleIsolated`, `lightMismatches` (48 runs); DT2 every part | 0 each | 0 |
+| A2 `permanenceSpring`, `permanenceSea`, `permanenceRiver`, `permanenceTagged` (default / presets / biomes; populations spring 0 / 47 / 5, sea 44,171,726 / 38,572,793 / 25,764,122, river 51,802 / 10,683 / 46,547, tagged 6,040,944 / 5,891,426 / 5,624,186; two-faced springs counted by their corner since 72c13582) | 0 each in every group | 0 |
+| A2 recorded `connectSearchAtBound`; `farSeaCaveShare`; the flow classes (permanent n / mismatch; finite) | 0.1399 / 0.1373 / 0.1674; 0.1976 / 0.3204 / 0.2346; 16,753 / 17, 108,043 / 0 (default), 20,230 / 4, 132,452 / 0 (presets), 24,013 / 7, 110,020 / 0 (biomes) | recorded |
+| A2 `unsupported` = `unsettled` (default / presets / biomes); F4 recorded (`tableBytesMax`, `tableColumnsShare`, `crossColumnMeets`, `lavaRevealMaxS`) | 0.0000335 / 0.0000508 / 0.0000593; 0 / 3,000 / 464 B, 0 / 0.0165 / 0.0018, 0 / 47 / 0, 0 / 133.5 / 99 s: exactly SP7b's full-tier readings | ≤ 0.001; recorded |
+| R5 `waterQuadsPerFace` | 0.2880 (18,216 / 63,259), as at Task 45f | ≤ 0.30 |
+| R1 `hiddenEmitted`, `visibleMissing`, `xray`, `xrayFluid`; R2 `quadsPerFaceAo`, `quadsPerFaceNoAo` | 0, 0, 0, 0; 0.822, 0.519 | 0; ≤ 0.85, ≤ 0.55 |
+| L1 `mismatches` (69,206,016 voxels); L3 `mismatches`, `referenceMismatches` (500 edits); E1 round trips (10,000 columns); U2 `value`; M1 | 0; 0, 0; 0; 1; 65 states, 0, 0 | 0; 0; 0; ≥ 1; ≤ 4,096, 0, 0 |
+| G1.flood (the committed cells, `assets/sp7c/`): `floodP95`, `floodOver33`, `floodMainP95`, `floodTickP95`, `floodEditVisibleP95`; every other G1, G1.enter, G2 cell | 4.165, 0, 1.985, 2.655, 8.79; within its gate (14 tests pass) | 16.7, 0, 6, 4, 50 |
+
+Every other active part on full is within its bound: the 24 runs exit 0, and a gated part out of bounds fails its test.
+
+**The EC check** (rulings R6), right before the bench, at 00:24:38. AC online read 1; the load was 1.55. With six own busy threads, the top 6 cores ran at 4.10 GHz at 5, 10 and 14 s (P mean 3.79 GHz), with the package at 85-89 °C. With twenty own threads, P-cores (cpu0-11) ran at 2.49 / 2.48 / 2.48 GHz and E-cores (cpu12-19) at 2.20 / 2.19 / 2.20 GHz, at 56-58 °C. The threads were stopped by their PIDs. This is healthy, at PL1 (the reference is P 2.3-2.4 / E 2.1-2.2 GHz), with no sign of a cap.
+
+**The bench** (`npm run bench`, 00:25:33-00:27:58, 143.6 s inside vitest): every gate passed, exit 0, kill ratio 0.886. Against the record of 2026-12-08, the 50 rows moved between −21.0 % (`sim.tick`) and +9.5 % (`slice.partWorst`), all inside +30 %. `test/baselines.json` is unchanged.
+- `sim.tick` at cap 256: p50 1.097, p95 1.973, p99 2.692, max 22.595 ms over 1,200 busy ticks (25 first touches), within the gate of ≤ 4 ms. The steady ticks read p99 2.337 ms.
+- `persist.flush.flood`: p50 0.269, p99 0.461 ms (≤ 2).
+- `sim.classify` (recorded): p50 3.883, p95 10.216, p99 17.32 ms.
+
+**The browsers' goldens.** `npx --yes bun@1 test/tools/goldensJsc.ts`: 68/68 on Bun 1.4.5 (JavaScriptCore).
+
+**The smoke** (`node test/tools/uiSmoke.ts --skip-build --shots <tmp> --profile-dir <tmp>`, headless, its own port and profile; 1,674 s): 831/832.
+- `sim` was green. `?selftest=1` read "all 68 goldens match" and "IndexedDB contract: 10/10 passed".
+- Every sim shot passed its lateness check, which closes R54's cannot-verify.
+- The one FAIL is the `select` reload above (Step 0, "Found in Step 3").
+- A second run without `--shots` (361 s) read 640/640. Its `select` reload revealed after 3.2 s, and `sim` and the selftest (68/68, 10/10) were green. So the FAIL is timing-dependent; it is recorded, not waived.
+
+The re-taken frames are committed in c142fa15 (fourteen changed; four are byte-identical).
+
 ## Threshold log
 
 Added by the first commit (§15.1), in SP7a's format: one line per change, naming TIGHTEN or LOOSEN and its approval.
