@@ -128,8 +128,9 @@
  * `sections.onColumnRevealed`); on the sim's failure the streaming route runs `onSimFailure` (thread 15 dead, editing
  * off, every sim pin released, the notice) and the bench releases the same and ends its script with the error. The
  * teardown and the failure releases dispose the sim. The sim's ticks (SP7c spec §5, D23-D28): the sim starts with
- * `startSim` (the attach, then `simResume` with the session's seed text and params, before any `load`); each frame
- * step's `beforeUpdate` gives the sim disc (`createSimDisc`) the camera column and the sim distance in effect, so the
+ * `startSim` (the attach, before any `load`; the first `simResume`, with the session's seed text and params, at the
+ * first entry's reveal, right after the coordinator leaves strict mode, so no tick runs before the world is shown);
+ * each frame step's `beforeUpdate` gives the sim disc (`createSimDisc`) the camera column and the sim distance in effect, so the
  * page holds the disc's 3 × 3 (`simHoldSet`) before each `view` and releases what it no longer needs after `viewed`;
  * each `ticked` post goes to the reveal and the coordinator (`routeSimDirty`), its figures to `createSimFigures`, and a
  * post with dirty columns counts as the autosave's change; the sim's failure releases the disc. A terrain Apply stops
@@ -1813,19 +1814,37 @@ export function createSimFigures(): { readonly latest: SimFigures | null; readon
   };
 }
 
+/** The sim started by `startSim`: the attach's promise, and the first entry's reveal that lets it tick. */
+export interface SimStart {
+  /** The attach's promise. */
+  readonly attaching: Promise<void>;
+  /** The first entry's reveal: posts the first `simResume` with the session's seed text and params, once (later calls post nothing). */
+  revealed(): void;
+}
+
 /**
- * Starts the sim on a route with one (SP7c spec §5.1, D23, D29; Spec correction 3): attaches the store, then posts
- * `simResume` with the session's seed text and params (the pair the pool's `configure` takes), so the sim builds its
- * generator context before any `load` and no tick runs without it. Returns the attach's promise.
+ * Starts the sim on a route with one (SP7c spec §5.1, D23, D29; Spec correction 3; rulings R63): attaches the store at
+ * once, so the sim's engine exists before any `load` and a load's ticks and any edit apply and schedule from then on,
+ * and posts the first `simResume` with the session's seed text and params (the pair the pool's `configure` takes) only
+ * at the first entry's reveal (`revealed()`, right after the coordinator leaves strict mode), so the sim builds its
+ * generator context then and no tick runs before the world is shown: while strict, any dropped result is fatal (SP4b
+ * D12), and a tick writing a column whose stream MESH is in flight would drop it.
  */
 export function startSim(
   sim: Pick<SimClient, 'attach' | 'simResume'>,
   handles: StoreHandles,
   state: { readonly seedText: string; readonly params: unknown },
-): Promise<void> {
+): SimStart {
   const attaching = sim.attach(handles);
-  sim.simResume(state.seedText, state.params);
-  return attaching;
+  let resumed = false;
+  return {
+    attaching,
+    revealed() {
+      if (resumed) return;
+      resumed = true;
+      sim.simResume(state.seedText, state.params);
+    },
+  };
 }
 
 /**
@@ -4734,9 +4753,10 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       teardown.push(() => kv.close());
       if (state !== 'loading') return;
     }
-    // The attach, then `simResume` with the session's seed text and params (SP7c spec §5.1, Spec correction 3), before
-    // `savedLoad` posts `load`, so the sim's engine and generator context exist first.
-    const attaching = simClient === null ? undefined : startSim(simClient, store.handles(), session.state);
+    // The attach, before `savedLoad` posts `load`, so the sim's engine exists first; its first `simResume` waits for the
+    // first entry's reveal (SP7c spec §5.1, Spec correction 3; rulings R63: no tick before the world is shown).
+    const simStart = simClient === null ? null : startSim(simClient, store.handles(), session.state);
+    const attaching = simStart?.attaching;
     // A saved world's `load` round trip and the sim's decode in it, for the enter bench (SP5b spec §6.2).
     const timedLoad = (client: SimClient, m: SavedLoad): Promise<LoadedMsg> => {
       const posted = performance.now();
@@ -4970,8 +4990,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     sections.pump(budget, counts.cx, counts.cz, counts.yawDeg);
     sections.revealAll();
     sections.holdReveals(false);
-    // From here errors degrade instead of stopping the world (D12).
+    // From here errors degrade instead of stopping the world (D12), and the sim may tick (SP7c spec §5.1, rulings R63).
     coordinator.setStrict(false);
+    simStart?.revealed();
     placeCamera();
     world.frame(frameState());
     state = 'revealed';

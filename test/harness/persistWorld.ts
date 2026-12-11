@@ -7,9 +7,9 @@
  * - **The open** (§3.4 steps 1-6): `openSavedWorld` (a lock manager that always grants, the KV as the page's connection,
  *   `STATE_BOUNDS`), then the store and the pool (`createWorkerPool(2, inProcessWorker)`), the sim through
  *   `inProcessSimWorker(createSimHandler({ openKV: async () => kv }), delayMs)` attached as thread 15 with the open's
- *   `load` posted right after the attach and awaited with it before the first update (with `simResume: true`, the
- *   page's `startSim`: the attach, then `simResume` with the session's seed text and params, before the `load`; by
- *   default none is posted, so no tick runs: the metrics comparing exact entries keep their sims unticked, SP7c),
+ *   `load` posted right after the attach (the page's `startSim`) and awaited with it before the first update (with
+ *   `simResume: true`, the page's first `simResume`, with the session's seed text and params, at the reveal, rulings
+ *   R63; by default none is posted, so no tick runs: the metrics comparing exact entries keep their sims unticked, SP7c),
  *   `openOlderGenerator` against the
  *   first configure's genKey, and `restoredStart` (the saved x, z the centre, else the pool's spawn). The real
  *   coordinator, `retainAllProtos`, strict until the first fill and `setStrict(false)` after it, as the page; the sink
@@ -170,8 +170,16 @@ export interface PersistWorld {
   readonly centre: { readonly cx: number; readonly cz: number };
   readonly store: VoxelStore;
   readonly history: BlockHistory;
-  /** The open's older-generator flag (D8), its `loaded` reply and the D14 notices it read. */
-  readonly opened: { readonly older: boolean; readonly loaded: LoadedMsg; readonly notices: readonly string[]; readonly fillFrames: number };
+  /**
+   * The open's older-generator flag (D8), its `loaded` reply and the D14 notices it read; `tickedAtReveal` the sim's
+   * `ticked` posts and `simIssuedAtReveal` the coordinator's sim MESHes issued before the reveal (`setStrict(false)`).
+   */
+  readonly opened: {
+    readonly older: boolean; readonly loaded: LoadedMsg; readonly notices: readonly string[]; readonly fillFrames: number;
+    readonly tickedAtReveal: number; readonly simIssuedAtReveal: number;
+  };
+  /** The sim's `ticked` posts so far. */
+  ticked(): number;
   /** The record the page keeps (§3.6). */
   kept(): WorldRecord;
   /** Every notice shown, in order. */
@@ -225,7 +233,7 @@ export async function openPersistWorld(o: {
   /** The clipboard's KV (SP5c): passed again to each reopen and to another world, so the clipboard outlives `dispose`. */
   clipKv?: MemoryKV;
   /**
-   * Starts the sim as the page does (`startSim`: `simResume` right after the attach, SP7c spec §5.1), so it ticks; default
+   * Lets the sim tick as the page does (`startSim`'s first `simResume` at the reveal, SP7c spec §5.1); default
    * false: no `simResume`, no tick (the users comparing exact entries: `caveSavedWorld.test.ts`, `clipboard.metric.ts`,
    * `persist.metric.ts`).
    */
@@ -268,12 +276,21 @@ export async function openPersistWorld(o: {
       return w;
     };
     // The sim's `ticked` posts (SP7c spec §5.5, §9): routed once the coordinator exists, as the page's `simTicked`.
+    // Every post counted (`ticked()`), those before the reveal too.
     let simChanges = 0;
+    let tickedPosts = 0;
     let simTicked: (m: TickedMsg) => void = () => {};
-    const sim = createSimClient(spawnSim, { onFailure(e) { simFailure = e; }, onTicked: (m) => simTicked(m) });
+    const sim = createSimClient(spawnSim, {
+      onFailure(e) { simFailure = e; },
+      onTicked: (m) => {
+        tickedPosts++;
+        simTicked(m);
+      },
+    });
     teardown.push(() => sim.dispose());
     await pool.attachStore(store.handles());
-    const attaching = o.simResume === true ? startSim(sim, store.handles(), session.state) : sim.attach(store.handles());
+    const simStart = startSim(sim, store.handles(), session.state);
+    const attaching = simStart.attaching;
     const loading = sim.load(opened.load);
     const firstReady = await pool.configure(session.state.seedText, session.state.params);
     if (firstReady.type !== 'ready') throw new Error(`openPersistWorld: the first configure answered ${firstReady.type}`);
@@ -289,6 +306,7 @@ export async function openPersistWorld(o: {
     const centre = { cx: Math.floor(at.x / 16), cz: Math.floor(at.z / 16) };
     let cam: StreamCamera = { x: at.x, z: at.z, yawDeg: 0 };
     const events: StreamEvent[] = [];
+    let simIssued = 0;
     const epochs = createEpochs();
     const coordinator = createCoordinator({
       jobs: worldJobsOf(pool, sim),
@@ -303,6 +321,7 @@ export async function openPersistWorld(o: {
       generation: pool.epoch,
       epoch: epochs.of(firstReady.genKey),
       onEvent: (e) => { events.push(e); },
+      onSimIssue: () => { simIssued++; },
     });
     teardown.push(() => coordinator.dispose());
     simTicked = (m) => {
@@ -344,7 +363,11 @@ export async function openPersistWorld(o: {
 
     await until(() => coordinator.firstFill(), 'the first fill');
     const fillFrames = frames;
+    const tickedAtReveal = tickedPosts;
+    const simIssuedAtReveal = simIssued;
     coordinator.setStrict(false);
+    // The first `simResume` at the reveal, as the page (rulings R63), when the sim ticks at all.
+    if (o.simResume === true) simStart.revealed();
 
     // After the reveal (`run()`'s order): notices, the edit path, the block history, the hotbar and the places.
     const notices: string[] = [...opened.notices];
@@ -637,7 +660,8 @@ export async function openPersistWorld(o: {
       centre,
       store,
       history,
-      opened: { older: generator.older, loaded, notices: opened.notices, fillFrames },
+      opened: { older: generator.older, loaded, notices: opened.notices, fillFrames, tickedAtReveal, simIssuedAtReveal },
+      ticked: () => tickedPosts,
       kept: () => kept,
       notices,
       backups,

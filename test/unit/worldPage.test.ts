@@ -40,7 +40,7 @@ import { URL_HASH_MAX, URL_OVERSIZE_NOTICE, createUrlWriter, oversizeNotice } fr
 import { DEFAULT_MAP_STATE, decodeMapState, openMapSession, type MapView } from '../../src/ui/map/mapState';
 import { ownerOf, WORLD_MAP_BPP, worldMapView } from '../../src/ui/world/mapOverlay';
 import { AIR, DIRT, GLASS, LADDER, REGISTRY, STONE } from '../../src/world/blocks/index';
-import { FLUID_FINITE, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { createHotbar } from '../../src/player/hotbar';
 import { SPEED_DEFAULT, type FlyState } from '../../src/player/fly';
 import { attachInput } from '../../src/player/input';
@@ -75,7 +75,7 @@ import { BACKUP_NOTICE_MS, backupFailureReason, createModifyMode, createModifySw
 import { TELEPORT_FAILED_MS, TELEPORT_FAILED_NOTICE } from '../../src/ui/world/teleport';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import type { CopiedMsg, Edit, EditedMsg, FlushedMsg, TickedMsg } from '../../src/workers/protocol';
-import { hex64 } from '../../src/core/hash';
+import { hex64, parseHex64 } from '../../src/core/hash';
 import type { JsonObject } from '../../src/core/params/migrate';
 import { genKey, paramsHash, stageHashes } from '../../src/core/stage/hash';
 import { GENERATOR_VERSION } from '../../src/core/constants';
@@ -102,6 +102,7 @@ import { createGenContext } from '../../src/gen/context';
 import { createSimHandler } from '../../src/workers/simHandler';
 import type { VoxelStore } from '../../src/world/store/store';
 import { inProcessSimWorker } from '../harness/inProcessSim';
+import { openPersistWorld } from '../harness/persistWorld';
 import { genRegion } from '../harness/region';
 import { parseWorldQuery } from '../../src/ui/world/query';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
@@ -7940,7 +7941,7 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(SRC()).toContain('      simTicks: () => simFigures.ticks,\n');
   });
 
-  test('`startSim` attaches, then posts `simResume` once with the session\'s `seedText` and `params`, before any `load`', async () => {
+  test('`startSim` attaches at once and posts the first `simResume`, with the session\'s `seedText` and `params`, only at `revealed()`, once; the page reveals right after `setStrict(false)` (rulings R63)', async () => {
     const log: string[] = [];
     const resumes: Array<[string, unknown]> = [];
     let attached!: () => void;
@@ -7957,26 +7958,74 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     };
     const params = { terrain: { amplitude: 3 } };
     const handles = {} as Parameters<typeof startSim>[1];
-    const p = startSim(sim, handles, { seedText: 'lake-rim', params });
+    const s = startSim(sim, handles, { seedText: 'lake-rim', params });
     sim.load();
-    expect(log).toEqual(['attach', 'simResume', 'load']);
+    // No `simResume` before the reveal: the sim runs no tick (its loop arms no timer before the first).
+    expect(log).toEqual(['attach', 'load']);
     expect(sim.attach.mock.calls).toEqual([[handles]]);
-    expect(resumes).toEqual([['lake-rim', params]]);
-    // It returns the attach's promise.
+    // `attaching` is the attach's promise.
     let done = false;
-    void p.then(() => { done = true; });
+    void s.attaching.then(() => { done = true; });
     await Promise.resolve();
     expect(done).toBe(false);
     attached();
-    await p;
+    await s.attaching;
     expect(done).toBe(true);
-    expect(sim.simResume).toHaveBeenCalledTimes(1);
-    // The page starts the sim this way on both routes with a sim, before `savedLoad` posts `load` (Spec correction 3).
+    expect(log).toEqual(['attach', 'load']);
+    s.revealed();
+    s.revealed();
+    expect(log).toEqual(['attach', 'load', 'simResume']);
+    expect(resumes).toEqual([['lake-rim', params]]);
+    // The page starts the sim this way on both routes with a sim, before `savedLoad` posts `load`, and lets it tick at
+    // the first entry's reveal, right after the coordinator leaves strict mode (Spec correction 3; SP4b D12); the only
+    // other `simResume` is the Apply gate's.
     const src = SRC();
-    const start = src.indexOf('const attaching = simClient === null ? undefined : startSim(simClient, store.handles(), session.state);');
+    const start = src.indexOf('const simStart = simClient === null ? null : startSim(simClient, store.handles(), session.state);');
     expect(start).toBeGreaterThan(0);
     expect(start).toBeLessThan(src.indexOf('    const savedLoad = simClient === null ? null'));
+    expect(src).toContain('    coordinator.setStrict(false);\n    simStart?.revealed();\n');
+    expect(src.split('simStart?.revealed()').length).toBe(2);
+    expect(src.split('.simResume(').length - 1).toBe(2);
     expect(src).not.toContain('simClient?.attach(');
+  });
+
+  test('a reopened world whose saved water has pending ticks: no `ticked` and no sim MESH before the reveal, which comes with no dropped result; the water moves after it (rulings R63; SP4b D12)', async () => {
+    const kv = createMemoryKV();
+    const id = 'r63';
+    const session = openMapSession({ ...DEFAULT_MAP_STATE, seed: '42', profile: 'default' }, () => [1, 2]);
+    const world = newWorldRecord(id, 'R63', session.state, 1_700_000_000_000);
+    const state = { ...newState(id, STATE_BOUNDS), player: { x: 8.5, y: 120.25, z: 7.5, yaw: 0, pitch: -12.5, mode: 'fly' as const, speed: 12 } };
+    expect((await createSaves(kv).create(world, state)).status).toBe('complete');
+    // Saved mid-fall, as a bucket's water left there and flushed: column (0, 0) holds finite water at (8, 300, 7), high
+    // above any ground, with its pending tick (the save's own genKey, so the load keeps it, §8.1).
+    const y = 300;
+    const idx = ((y + 64) << 8) | (7 << 4) | 8;
+    expect((await kv.write([{
+      op: 'put', store: 'diffs', key: [id, colKey(0, 0)], value: encodeColumnDiff({
+        sy: Uint8Array.of(idx >> 12), idx: Uint16Array.of(idx & 0xFFF), value: Uint32Array.of((AIR << 8) | WATER_SOURCE | FLUID_FINITE),
+      }, parseHex64(world.genKey), [{ packedPos: idx, dueOffset: 1 }]),
+    }])).status).toBe('complete');
+    // The open: strict until its first fill (any dropped result there is fatal and throws), and the sim may tick only
+    // from the reveal, so nothing ticks and no sim MESH is issued before it.
+    const q = await openPersistWorld({ kv, worldId: id, rd: 4, simResume: true });
+    try {
+      expect([q.centre.cx, q.centre.cz, q.opened.loaded.entries, q.opened.loaded.skippedColumns]).toEqual([0, 0, 1, 0]);
+      expect([q.opened.tickedAtReveal, q.opened.simIssuedAtReveal]).toEqual([0, 0]);
+      // After it the saved tick runs: the water leaves its voxel, falling.
+      const fluidAt = (yy: number): number => {
+        q.store.enterRead();
+        try {
+          return q.store.fluidAt(8, yy, 7);
+        } finally {
+          q.store.exitRead();
+        }
+      };
+      expect(fluidAt(y)).toBe(WATER_SOURCE | FLUID_FINITE);
+      await q.until(() => fluidAt(y) === NO_FLUID, 'the water falling after the reveal');
+      expect(q.ticked()).toBeGreaterThan(0);
+    } finally {
+      q.dispose();
+    }
   });
 
   /** A gate over a sim logging its posts, and the session's state the test changes; `posts()` the log since the last call. */

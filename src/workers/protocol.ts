@@ -901,7 +901,8 @@ export interface SimResumeMsg { readonly type: 'simResume'; readonly seedText: s
 /**
  * What the main thread sends the sim: its store once, as thread 15 (an `AttachMsg` with `thread` 15 only), a saved
  * world's `load` (SP5b), then edits, diff requests and volume reads (`copy`, SP5c), and in a saved world `flush`,
- * `record` and `backup`; from SP7c `simResume` right after the attach and the tick loop's `view` and `simPause`.
+ * `record` and `backup`; from SP7c `simResume` (the first at the first entry's reveal) and the tick loop's `view` and
+ * `simPause`.
  */
 export type ToSim = AttachMsg | LoadMsg | EditsMsg | PackedEditsMsg | DiffRequestMsg | CopyMsg | FlushMsg | RecordMsg | BackupMsg | ViewMsg | SimPauseMsg | SimResumeMsg;
 /**

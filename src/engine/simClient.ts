@@ -15,8 +15,8 @@
  * answer a pending `copy` by id, with `values` of the box's w · h · d cells (`generated` too when asked, null when not),
  * every value a registry state with bit 7 only on water (`parseFromSim`, SP7c D37), else it is the sim's failure.
  *
- * **The tick loop** (SP7c spec §5.1, §5.4, D23): `simResume` (the seed text and params, posted right after the attach
- * and after an Apply) and `simPause` post with no reply. The sim's unsolicited `ticked` (no id) is handled before any
+ * **The tick loop** (SP7c spec §5.1, §5.4, D23): `simResume` (the seed text and params, posted at the first entry's
+ * reveal and after an Apply) and `simPause` post with no reply. The sim's unsolicited `ticked` (no id) is handled before any
  * reply is matched to a request: its `entryAdded`/`entryRemoved` update the entry set in message order with the
  * replies' changes (the sim posts a pending `ticked` before any reply, so a tick that emptied a column and the edit
  * that refilled it arrive in that order and the column stays in the set), then `onTicked` gets the message. `view`
