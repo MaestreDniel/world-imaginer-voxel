@@ -337,8 +337,12 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
   };
 }
 
-/** The class names of `PermanenceRegionCounts`' examples, by reference group and flow class. */
-const CLASS_OF_GROUP = ['flow', 'tagged', 'sea', 'river', 'sea', 'spring', 'adjacentSpring'] as const;
+/**
+ * The class names of `PermanenceRegionCounts`' examples, by reference group and flow class. A two-faced spring holding
+ * water takes its corner's group (its tagged, lake or open bit, Task 48 Step 0), so `group` never answers
+ * `GROUP_ADJACENT_SPRING` for a counted voxel, and that group has no class here: `permanenceRegionCounts` throws on it.
+ */
+const CLASS_OF_GROUP = ['flow', 'tagged', 'sea', 'river', 'sea', 'spring'] as const;
 /** The most examples kept per class. */
 const EXAMPLES_PER_CLASS = 20;
 
@@ -377,7 +381,9 @@ export function permanenceRegionCounts(
           cls = permanent ? 'flowPermanent' : 'flowFinite';
         } else {
           permanent = ref.protoPermanent(k);
-          cls = CLASS_OF_GROUP[g] as keyof typeof counts;
+          const named = CLASS_OF_GROUP[g];
+          if (named === undefined) throw new Error(`permanenceRegionCounts: group ${g} has no class, at (${x}, ${y}, ${z})`);
+          cls = named as keyof typeof counts;
           if (g === GROUP_TAGGED && !permanent) {
             taggedFinite++;
             if (ref.joinedGlobally(k)) taggedFiniteJoinedGlobally++;
