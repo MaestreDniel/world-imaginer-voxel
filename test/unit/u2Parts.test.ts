@@ -50,13 +50,22 @@ describe('u2PartLeaves (SP7c spec §1, lever 1)', () => {
     expect(Math.abs(a - b)).toBeLessThanOrEqual(largest);
   });
 
-  test('every U2_LEAF_COST key is a leaf path, every value a finite positive number', () => {
-    const leaves = new Set(PATHS);
+  test('U2_LEAF_COST holds exactly the leaf paths of u2Leaves(), every value a finite positive number', () => {
     expect(Object.keys(U2_LEAF_COST).sort()).toEqual([...PATHS].sort());
-    for (const [k, v] of Object.entries(U2_LEAF_COST)) {
-      expect(leaves.has(k), `${k} is not a leaf of u2Leaves()`).toBe(true);
-      expect(Number.isFinite(v) && v > 0, `${k}: ${v}`).toBe(true);
-    }
+    for (const [k, v] of Object.entries(U2_LEAF_COST)) expect(Number.isFinite(v) && v > 0, `${k}: ${v}`).toBe(true);
+  });
+
+  test('a leaf missing from a partial table costs the table\'s median', () => {
+    // The shipped table holds every leaf (above); the fallback serves a partial table. The heavy leaf is left out and
+    // the median made heavy by keys no leaf has, so the heavy leaf alone fills part 0 only if it costs the median.
+    const nonIsland = PATHS.filter((p) => !isIslandLeaf(p));
+    const heavy = nonIsland.at(-1)!;
+    const big = PATHS.length * 10;
+    const partial: Record<string, number> = Object.fromEntries(PATHS.filter((p) => p !== heavy).map((p) => [p, 1]));
+    for (let i = 0; i < PATHS.length; i++) partial[`not-a-leaf-${i}`] = big;
+    const split = u2PartLeaves(2, partial);
+    expect(split[0]).toEqual([heavy]);
+    expect(split[1]).toEqual(PATHS.filter((p) => p !== heavy));
   });
 
   test('u2PartLeaves(1) is one part with every leaf; the split is deterministic and longest-first', () => {

@@ -2289,9 +2289,9 @@ export function parseU2Part(raw: string | undefined): U2Part | null {
 /**
  * `u2Leaves()`' paths in `n` parts balanced by `cost` (seconds per leaf; SP7c spec §1, lever 1), each part in
  * `u2Leaves()` order. Greedy longest-first: the island leaves are one unit (their summed cost; the islands base is built
- * only in the part holding them), every other leaf its own; a leaf missing from `cost` costs the table's median. Units
- * go by cost descending (ties by first path ascending), each to the least-loaded part (ties to the lower k). More
- * parts than units throws.
+ * only in the part holding them), every other leaf its own; a leaf missing from `cost` costs the table's median (a
+ * partial table's fallback: `U2_COST` holds every leaf, pinned by `u2Parts.test.ts`). Units go by cost descending
+ * (ties by first path ascending), each to the least-loaded part (ties to the lower k). More parts than units throws.
  */
 export function u2PartLeaves(n: number, cost: Readonly<Record<string, number>> = U2_COST): readonly (readonly string[])[] {
   if (!(n >= 1) || n !== (n | 0)) throw new Error(`u2PartLeaves: ${n} parts`);
