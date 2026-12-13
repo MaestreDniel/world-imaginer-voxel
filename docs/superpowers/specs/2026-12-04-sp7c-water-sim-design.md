@@ -1,7 +1,7 @@
 # SP7c — The water moves when you touch it (Design)
 
 Date: 2026-12-04
-Status: **Implemented, awaiting CI, the production check and the user's check (2026-12-11; Exit evidence).** Approved by the user on 2026-12-05 ("Aprobado, escribe el plan con los carriles"), after four spec reviews (builder, obligations, technical, user fidelity), revised 2026-12-05; the three questions answered by the user on 2026-12-05 ("1a, 2b, 3a") and applied; approvals I-IV given on 2026-12-05 ("Sí, apruébalas las cuatro") (below, "Points the user decided"). Size: **L+** (about 50 plan tasks, realistic ceiling 57; §18). Branch `sp7c/water-sim`, from `main` 393fbdd ("docs: SP7b complete").
+Status: **Implemented and merged to `main` (5c7547c, 2026-12-11); CI and the production check done (2026-12-13; Exit evidence, "The production check (Task 50)"); awaiting the user's check.** Approved by the user on 2026-12-05 ("Aprobado, escribe el plan con los carriles"), after four spec reviews (builder, obligations, technical, user fidelity), revised 2026-12-05; the three questions answered by the user on 2026-12-05 ("1a, 2b, 3a") and applied; approvals I-IV given on 2026-12-05 ("Sí, apruébalas las cuatro") (below, "Points the user decided"). Size: **L+** (about 50 plan tasks, realistic ceiling 57; §18). Branch `sp7c/water-sim`, from `main` 393fbdd ("docs: SP7b complete").
 
 This spec turns the user's SP7c decisions (`.superpowers/sp7c/decisions.md`, 2026-12-04, binding) and the decisions SP7b recorded for SP7c (the SP7b spec's "What was agreed" item 7, S7b:205; the brief, `.superpowers/sp7b/design-brief.md:43-55`) into rules, values and tests. Items quoted as the user's words or choices are agreed. Every other decision is marked **controller's call** with its reason, or was put to the user in "Points the user decided" (the three questions answered and the four approvals given, 2026-12-05). The user's decisions in force here:
 - **The split** ("La A, en dos partes", 2026-12-04): SP7c is the water core. A new **SP7e** takes lava and its reactions, the selection tool's fluid ticks, the ghost drawing fluids, a pasted generated waterfall flowing, the current's push and the "lagos como Minecraft" option (to the backlog if SP7e grows). SP7d keeps its name.
@@ -847,6 +847,7 @@ Each item lands with the commit that makes it true. The first commit lands items
   - **The D31 note** (D32): animating falls spilled by lakes and flooded caves at their reveal. It needs D-time arrival tables for phase-1 spills and chained reveal slots, since one column's spills overflow the 1,021-entry slot (`F4.truncatedColumns`; S7b:1612-1642). SP7c's classification is a runtime, first-touch classification in the sim worker and gives neither, so the note passes on with SP7b's levers and its uncommitted patch. After SP7c a touched spill is live water anyway.
   - The section-granular sim remesh lever, if L15 did not need it (§5.3).
   - The presets' simulation distance (S7b §17).
+  - **Firefox's sim cost** (the production check, Task 50 Step 3): in the user's Firefox 161 on the Iris Xe, L15's busy-tick p95 reads 7.02 ms (the largest 2 s window 12.82 ms), about 2.2× Chrome's 3.14 ms on the same machine (2.2-2.6× across Task 44e's four Chrome runs, 2.68-3.14 ms), with the same busy and held tick counts. Firefox cells are recorded, not gated (§12.3), so SP7c leaves it as it is; SP11's presets and per-browser budgets may read it (Exit evidence, "The production check (Task 50)").
 - **SP12:** extra lava reactions (via SP7e).
 
 ## 18. Size and cut line
@@ -1568,7 +1569,7 @@ Timestamps (UTC): #1 16:36:05-16:42:00, #2 16:44:54-16:50:55, #3 16:52:37-16:58:
   - fast `persist`: 212.2 / 131.4 s (264.7).
 
   The table orders the files and stays on the safe side, so it was not re-pinned.
-- **After the measured runs.** One small commit, d6cada27 (below, "The exit (Task 49)"), takes rulings R14's routed minors: three comments, one guard and one test. Its runtime change is `u2PartLeaves` refusing more parts than units, which U2's two parts never reach. So it changes no job's work, and the exit commit after it is docs-only. Their push's CI run is recorded at Task 50 Step 1.
+- **After the measured runs.** One small commit, d6cada27 (below, "Exit checks (Task 49)"), takes rulings R14's routed minors: three comments, one guard and one test. Its runtime change is `u2PartLeaves` refusing more parts than units, which U2's two parts never reach. So it changes no job's work, and the exit commit after it is docs-only. Their push's CI run is recorded at Task 50 Step 1.
 
 ### The cut line as taken
 
@@ -1578,7 +1579,7 @@ Timestamps (UTC): #1 16:36:05-16:42:00, #2 16:44:54-16:50:55, #3 16:52:37-16:58:
 
 Nothing else was cut. Item 1's "+n deferred" is the user's 3a and was never on the line.
 
-### The exit (Task 49)
+### Exit checks (Task 49)
 
 Checked on 2026-12-11. The code commit below is the only change since 62caba31, the tree of the exit's CI runs, that is not docs. It changes no measured figure: it touches `src/metrics/` and `test/harness/fileCost.ts` and no file the sim, the bench, the browsers or the goldens read. The exit commit (`docs(sp7c): exit evidence and docs`) is docs-only: this spec, the plan's notes, `CLAUDE.md` and `README.md`. Commands ran as `flock .superpowers/sdd/heavy.lock systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=512M …`, one at a time, each started with `free -m` ≥ 6,000 MB available.
 
@@ -1597,7 +1598,7 @@ Checked on 2026-12-11. The code commit below is the only change since 62caba31, 
 - G (rulings R8) on the R14 commit's tree. The observation pass took 941 s: 375 of 376 files passed, and `caves.metric.ts` was SIGKILLed at the cap. That file was re-run alone at 2 workers into the same directory (R31; 226 s, 45 passed, 2 skipped) and then merged: 68 observations, and `git diff --exit-code HEAD -- test/goldens.json` is empty.
 - Bun read 68/68 and `?selftest=1` in Chrome read 68/68 with IndexedDB 10/10 (Task 48; Task 48b's two `--shots` smokes). Firefox's `?selftest=1` is pending: the user runs it at the production check (Task 50).
 
-**The full run** (the final tree: the R14 commit and this commit's docs) was `npm run typecheck && npm test -- --maxWorkers=4` (18:46-19:00), exit 0. The typecheck was clean. 404 files passed and 3 were skipped; 8,352 tests passed, 1 was an expected fail and 19 were skipped, in 798 s. Task 34's old-save cases and Task 48b's reopen case are among them, and the arch project, the master pins included, passed.
+**The full run** (the final tree: the R14 commit and this commit's docs) was `npm run typecheck && npm test -- --maxWorkers=4` (18:46-19:00 local, 17:46-18:00Z), exit 0. The typecheck was clean. 404 files passed and 3 were skipped; 8,352 tests passed, 1 was an expected fail and 19 were skipped, in 798 s. Task 34's old-save cases and Task 48b's reopen case are among them, and the arch project, the master pins included, passed.
 
 | §19 row | at the exit | where |
 |---|---|---|
@@ -1639,6 +1640,46 @@ Checked on 2026-12-11. The code commit below is the only change since 62caba31, 
   - L12's undo/redo no-op scheduling lever (rulings R62).
 - **Cut-line item 2** was not taken ("The cut line as taken").
 - **Firefox:** Task 44's Step 3 (L15 in Firefox) was skipped and goes to Task 50 Step 3, the user's, with Firefox's `?selftest=1`.
+
+### The production check (Task 50)
+
+On production (https://world-imaginer-voxel.vercel.app/), §19 and §21.2 items 6-7; recorded in `assets/sp7c/production-check.json` (task, date, url, gitHead, merge, the bundle compare, ci, ecChecks, conditions, step0, chrome, firefox, script, in SP7b's form), with one or two shots per link and check in `assets/sp7c/production/`. The user's go-ahead for the merge and the GPU conditions came on 2026-12-11 at 21:00: "Fusiona, voy a dejar el portátil ya con las condiciones" (rulings R71). Each run verified them read-only before its EC check and again before Chrome: PRIME on-demand, AC online, eDP-1 the only monitor at 1920 × 1080 @ 240.001 Hz and primary, the session unlocked. Times are local (UTC+1) unless marked Z.
+
+- **Step 0, before the merge** (2026-12-11 21:13; production still served 393fbdd's `index-qNEpFsnx.js`, SP7b's production build by its sha256).
+  - The EC check was healthy: 6 threads at 4.10 GHz at every sample; 20 threads at 3.78 GHz, then 2.89 GHz at PL1; 60-79 °C. Before Chrome the load read 0.81 and the hottest zone 41 °C.
+  - The agent's headful Chrome 158.0.8127.107 ran on a fresh `mktemp -d` profile, with `MESA_SHADER_CACHE_DISABLE=true` in its env only; its rAF pacing read 4.165 ms (eDP-1's 240 Hz).
+  - It made "SP7c step 0 world" (default, seed '42', id `4442ab62-b2e5-4bfa-9110-71f4c4094a0c`) at `lakeRim`'s pose and read the rim's 3 × 3 × 3: the rim block is gravel, and five cells hold water (24, 24, 17, 24, 17), all with bit 7 clear.
+  - It placed one water bucket at (−320, 126, −24), 7 columns from the rim's column: value 16, bit 7 clear. It went through the page's edit path (`__wiTest.edit`, the edit SP7b's water bucket makes into air; one history step), not a pointer-locked click.
+  - The saved world record holds 1 entry and no `fluidSim`: an SP7b-era save.
+- **Step 1: the merge** (the controller). `main` fast-forwarded 393fbdd → 5c7547c and was pushed (2026-12-11 20:16Z), with no merge commit.
+  - Main's run 48867130507 was green with 20 test jobs (23 with `changes`, `metrics-merge` and `ci-ok`) in **5:38**, under §14's 6 min 0 s. Its longest test job was `metrics-quick (render)`, 5:06.
+  - The exit commit's push run on `sp7c/water-sim`, 48842602922, read 5:53 green. It was cold, because d6cada27 moved the region-cache key (rulings R70).
+  - Vercel's production deployment 8482115935 succeeded. Production served `index-anHXbHVz.js`, and all 51 files were byte-identical to a local `vite build` of `main` (`sameBuild` true).
+- **Step 2, Chrome by the agent** (2026-12-11 21:51-22:07, RegionBatch, Step 0's profile, removed after the run).
+  - The EC check was healthy again: 6 threads at 4.10 GHz; 20 threads at 3.77 GHz, then 2.90 GHz. Before Chrome the load read 0.99 and the hottest zone 43 °C. The pacing read 4.165 ms at the start and the end.
+  - Every criterion of the step was met:
+    - **Step 0's world** opened on SP7c with no tick and no voxel changed for 10 s. The check read the rim's states, light and fluid bytes, the stored diffs and heightAt over 25 × 25. D38's migration then wrote `fluidSim: 1` and bit 7 on the entry (16 → 144). With the rim broken, the first ticked post with changes came 158 ms later and the water moved within 10 s.
+    - **`lakeRim`**: the pond drained toward the gap (shots at 0, 30 and 120 s) and came to rest at about 55.5 s of ticks (the smoke's 1,126 ticks). "+n deferred" read up to +613. The HUD's first sim line read "sim 2.5 TPS · tick p95 11.2 ms · 7 upd", because the HUD's window spans the idle time before the first tick, as in the smoke at Task 45; it reached 20 TPS within about 4 s.
+    - **`springFall`** pulled back at 5 s, ran again at 25 s and stood whole from its outlet to its pool at 45 s.
+      - The agent also checked heightAt over the outlet's 25 × 25 against its values before the stone, beyond the brief. It did not return within 225 s: 66-68 columns stayed raised while the sim ran at its cap (+4,515 deferred), because the cut fall was still draining its lake at the cap.
+      - This is D39's price, which the user was told at Task 46 ("The drain-pace review (Task 46)"). It is recorded as informational (rulings R73).
+    - **`floodedCave`** and **`farSeaCave`** drained, busy at the cap for 60 s. **`seaCave`** stayed full; it was at rest after 98 ticks.
+    - **`seaIntoCave`**: with the wall broken, a small flow ran (12 updates a tick at 10 s). Its frames show the opening, not the cave's floor, so the tick figures carry "it does not fill".
+    - **`bucketPlain`**: the full bucket was placed and the lake's voxel taken through the hook, as in the smoke. Ctrl+Z beside the moved water showed "Can't undo there: the water has moved" and dropped the step.
+    - **The buckets through the page's real click path:** a water bucket placed on dry ground and taken back, and the empty bucket refused on the open sea (no history step, no notice). These ran on archipelago's sea above `seaIntoCave`'s cave, because no certain sea lies near `bucketPlain` or `lakeBySea`. As the control, the same click took `lakeBySea`'s lake, which is finite.
+    - **`lakeBySea`** was looked at.
+    - **The simulation distance:** after a teleport 40 columns away, the drain paused from about 3 s after landing (no tick for 15 s). It resumed 2 ms after the return.
+    - **`?selftest=1`** read 68/68 and "IndexedDB contract: 10/10 passed". There were 0 page errors and 0 console errors.
+  - The committed shots are 18 PNGs (3.5 MB), one or two per link and check plus Step 0's view, saved as 256-colour palettes at full resolution. The other frames and the originals stay in the agent-run evidence.
+- **Step 3, Firefox by the user** (2026-12-12, Firefox 161.0 on the Iris Xe, RegionMesh).
+  - `?selftest=1` read 68/68 with "IndexedDB contract: 10/10 passed" (the user's pasted copy).
+  - One `?bench=medium` run is saved as `assets/sp7c/bench-iris-firefox.json`, byte-identical (`cmp`) to the user's download. Every G1 check passes: partial and mixed column frames, failed, `storeFull` and timeouts read 0 or none in every block and leg.
+  - Recorded, not gated (§12.3): the stream's p95 8 ms, frames over 33 ms 0, main p95 1.76 ms. The whole run has five frames over 33 ms: L0's 74, 56 and 120 ms and L14's 166 and 54 ms.
+  - L15 in Firefox: `floodP95` 8 ms, `floodOver33` 0, `floodMainP95` 1.5 ms and `floodEditVisibleP95` 22.86 ms (master §7's "Measured in SP7c" line). `floodTickP95` read 7.02 ms (the largest 2 s window 12.82 ms), with 264 busy and 41 held ticks and `deferredMax` 1,172, as in Chrome, so rulings R62's correction holds in Firefox too.
+  - Firefox's sim tick reads 2.2× the committed Chrome cell's 3.14 ms (2.2-2.6× across Task 44e's four Chrome runs). It is recorded for SP11 (§17), with no gate.
+  - The review links go with the user's check (Task 51).
+
+With it, the §19 rows left pending at the exit are met: Firefox's `?selftest=1` (68/68), Firefox recorded by the user (L15's figures among them), and the production check, headful (Chrome by the agent, Firefox by the user). The user's check (Task 51) remains.
 
 ## Threshold log
 

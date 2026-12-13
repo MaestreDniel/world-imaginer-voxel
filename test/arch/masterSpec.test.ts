@@ -5537,8 +5537,14 @@ describe('master spec amendments (SP7c §16)', () => {
     simTick: { p50: '1.386', p99: '2.806' }, grid: { p50: '1.080', p95: '1.897', p99: '3.130' }, classify: { p50: '3.968', p95: '9.9-10.6' },
     flushFlood: { p50: '0.273', p99: '0.497' }, cap: 256,
   } as const;
+  /**
+   * L15 in Firefox as recorded, literals (rulings R37): the user's `?bench=medium` run on production at the SP7c spec's
+   * Task 50 Step 3 (rulings R74), committed as `assets/sp7c/bench-iris-firefox.json`; its four frame figures and the
+   * sim's busy-tick p95, against Chrome's 3.140 ms (`assets/sp7c/bench-iris-chrome.json`).
+   */
+  const SP7C_FIREFOX = { floodP95: '8', floodOver33: '0', floodMainP95: '1.5', floodEditVisibleP95: '22.86', floodTickP95: '7.02', overChrome: '2.2' } as const;
 
-  test('§7\'s "Measured in SP7c" line: sim.tick, sim.classify, persist.flush.flood and L15, each against its record, the bench file and its gate (SP7c spec §16 item 18)', () => {
+  test('§7\'s "Measured in SP7c" line: sim.tick, sim.classify, persist.flush.flood and L15, each against its record, the bench file and its gate, and L15 in Firefox as recorded (SP7c spec §16 item 18)', () => {
     const measured = line('- **Measured in SP7c** (amended by SP7c): ');
     // After SP7b's line, before the kill criterion.
     expect(text).toContain(`${line('- **Measured in SP7b** (amended by SP7b): ')}\n${measured}\n- **Kill criterion:** `);
@@ -5573,7 +5579,15 @@ describe('master spec amendments (SP7c §16)', () => {
     });
     expect([n[10], n[11]], 'floodRemeshHzMax and simDropped as recorded').toEqual([l15.recorded!.floodRemeshHzMax, l15.recorded!.simDropped]);
     expect(measured).toContain(`the largest 2 s window's p95 ${l15.recorded!.floodTickWindowP95Max!.toFixed(3)} ms, recorded`);
-    expect(measured.endsWith('Firefox\'s four frame figures are recorded by the user at the exit (`assets/sp7c/bench-iris-firefox.json`, the SP7c spec\'s Task 50).')).toBe(true);
+    // Firefox: the user's run on production (Task 50), recorded, not gated: the committed file's figures as stated.
+    const ff = SP7C_FIREFOX;
+    expect(measured.endsWith(`; in Firefox (\`assets/sp7c/bench-iris-firefox.json\`, the user's run on production at the SP7c spec's Task 50, recorded, not gated) \`floodP95\` ${ff.floodP95} ms, \`floodOver33\` ${ff.floodOver33}, \`floodMainP95\` ${ff.floodMainP95} ms and \`floodEditVisibleP95\` ${ff.floodEditVisibleP95} ms, with \`floodTickP95\` ${ff.floodTickP95} ms (about ${ff.overChrome}× Chrome's), recorded.`)).toBe(true);
+    const firefox = JSON.parse(readFileSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7c/bench-iris-firefox.json`, 'utf8')) as { userAgent: string; flood: Readonly<Record<string, number>> };
+    expect(firefox.userAgent, 'the Firefox file is Firefox\'s').toContain('Firefox/');
+    for (const k of ['floodP95', 'floodOver33', 'floodMainP95', 'floodEditVisibleP95', 'floodTickP95'] as const) {
+      expect(Math.abs(firefox.flood[k]! - Number(ff[k])), `Firefox's ${k} as recorded`).toBeLessThan(0.006);
+    }
+    expect((Number(ff.floodTickP95) / l15.gate.floodTickP95).toFixed(1), 'Firefox\'s sim tick against Chrome\'s').toBe(ff.overChrome);
   });
 
   test('§8\'s risks 9, 10 and 19 (SP7c spec §16 item 14)', () => {
