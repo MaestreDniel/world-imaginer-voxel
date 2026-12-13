@@ -5115,10 +5115,14 @@ describe('master spec amendments (SP7c §16)', () => {
   /** The later SPs' "Received from SP7c" lines (item 20), from the SP7c spec §17 as the code stands. */
   const FROM_SP7C = '- Received from SP7c (its spec §17; amended by SP7c): ';
   const REMARK = '"Si la física del agua se vuelve demasiado compleja, estoy dispuesto a simplificar un poco, no persigo el máximo realismo"';
+  /** The user's words at SP7c's check on production (Task 51, rulings R77), verbatim, routed to SP7d. */
+  const SIMPLIFY = '"Mi propuesta es simplificar estas físicas y desde ahí avanzar con el SP"';
+  const SEA_CAVE_WISH = '"Este es el jsuto comportamiento que me gustaría cuando el volumen de agua que se movería es grande"';
+  const BUCKET_RESIDUE = '"queda el agua extraña al poner y quitar el cubo"';
   const RECEIVED_FROM_SP7C: Readonly<Record<'SP7d' | 'SP7e' | 'SP11' | 'SP12', string>> = {
-    SP7d: `${FROM_SP7C}SP7c's woken spring fronts keep the settle's reach: cap 12 with the horizontal distance accumulating across falls (the SP7c spec §3.3), so the cap-12 staircase cut ("Las cascadas a veces se cortan abruptamente") stays until SP7d's reset after a fall, which changes \`fluidRules.ts\` for the settle and SP7c's permanent flows together; finite spills have no cap at runtime, so a touched lake or cave spill already runs down a staircase until its volume is spent; SP7d's \`GENERATOR_VERSION\` bump drops saved ticks by genKey (the SP7c spec §8.1) while the entries stay; the user's remark at SP7c's drain-pace review, ${REMARK}, holds for SP7d's water design.`,
+    SP7d: `${FROM_SP7C}SP7c's woken spring fronts keep the settle's reach: cap 12 with the horizontal distance accumulating across falls (the SP7c spec §3.3), so the cap-12 staircase cut ("Las cascadas a veces se cortan abruptamente") stays until SP7d's reset after a fall, which changes \`fluidRules.ts\` for the settle and SP7c's permanent flows together; finite spills have no cap at runtime, so a touched lake or cave spill already runs down a staircase until its volume is spent; SP7d's \`GENERATOR_VERSION\` bump drops saved ticks by genKey (the SP7c spec §8.1) while the entries stay; the user's remark at SP7c's drain-pace review, ${REMARK}, holds for SP7d's water design. At SP7c's check on production (the SP7c spec's Exit evidence, "The user's check (Task 51)"), the user's observations, rated important ("Este problema sí me parece importante"), are SP7d's first design point: at \`springFall\` more blocks near a cut fall can "break" the stream, water the user moved that reaches the large lake beside it makes the lake itself fall, and the drain runs at the update cap with about +4,000-5,000 deferred; \`floodedCave\` shows the same when the volume to drain is large; the user's proposal, ${SIMPLIFY}, with large volumes behaving as \`seaCave\` does, staying full (${SEA_CAVE_WISH}); in the same work block, the strange thin water placing and taking the bucket leaves at \`bucketPlain\` (${BUCKET_RESIDUE}).`,
     SP7e: `${FROM_SP7C}lava on SP7c's model at 30 ticks a step: its springs and abyss falls permanent and its pools finite, through the same classifier, whose connection search reads water only (SP7e states whether a lava pool's class follows the same search), cap 14 at runtime, derived as water's 12 is (the SP7c spec §2.3, §3.3); the reactions with \`obsidian\` appended (\`test/stateIds.lock.json\`), the generated contacts at depth resolved under SP7c's update cap with deferral and scoped by F3's connected-front rule, \`A2.contacts\` and the reaction unit tests; the selection tool's ticks: paste, cut and move schedule ticks, the maximum paste of 32,768 under SP7c's update cap, deferred, pasted water already finite (whether a pasted spring stays a spring is SP7e's question; the recommendation passed on: finite); the ghost drawing fluids; a pasted generated waterfall flowing; the current's push (a flow vector from neighbour levels for permanent flows, from the share direction for finite water); "lagos como Minecraft" (one switch with SP7c's classifier, lake → permanent; set at world creation, off by default; the backlog if SP7e grows); the MVP line; the lava bucket's ticks; evaporation of resting thin water (the user's "Evaporación en SP7e" at the drain-pace review: finite water resting at 1/8-2/8 evaporates, each eighth counted as evaporated so the volume's conservation stays exact; SP7c keeps D2's thin layers); finite water's look (the user kept B1's flat tops, "aunque no descarto seguir iterando en un futuro"); a scheduling lever: in the bench's paste leg (L12) the undo and redo keep the sim at its update cap for about 90 s scheduling neighbours that hold no fluid (skip scheduling where no fluid is near); the user's remark at the drain-pace review, ${REMARK}, for its water design.`,
-    SP11: `${FROM_SP7C}the D31 note (the SP7c spec D32): the falls spilled by lakes and flooded caves animated at their reveal, which needs D-time arrival tables for phase-1 spills and chained reveal slots (one column's spills overflow the 1,021-entry slot, \`F4.truncatedColumns\`); SP7c's classification is a runtime, first-touch one in the sim worker and gives neither, so the note passes on with SP7b's levers, and after SP7c a touched spill is live water anyway; the section-granular sim remesh lever (the SP7c spec §5.3: L15 did not need it, its flood parts within G1's bounds with whole-column sim remeshes); the presets' simulation distance (Low 4, High 8, Ultra 8, clamped to RD).`,
+    SP11: `${FROM_SP7C}the D31 note (the SP7c spec D32): the falls spilled by lakes and flooded caves animated at their reveal, which needs D-time arrival tables for phase-1 spills and chained reveal slots (one column's spills overflow the 1,021-entry slot, \`F4.truncatedColumns\`); SP7c's classification is a runtime, first-touch one in the sim worker and gives neither, so the note passes on with SP7b's levers, and after SP7c a touched spill is live water anyway; the section-granular sim remesh lever (the SP7c spec §5.3: L15 did not need it, its flood parts within G1's bounds with whole-column sim remeshes); the presets' simulation distance (Low 4, High 8, Ultra 8, clamped to RD). Firefox's sim cost (the SP7c spec's Exit evidence, "The production check (Task 50)"): in the user's Firefox 161 on the Iris Xe, L15's busy-tick p95 reads 7.02 ms (the largest 2 s window 12.82 ms), about 2.2× Chrome's 3.14 ms on the same machine, recorded, not gated, for the presets and per-browser budgets.`,
     SP12: `${FROM_SP7C}extra lava reactions (via SP7e).`,
   };
 
@@ -5622,9 +5626,9 @@ describe('master spec amendments (SP7c §16)', () => {
     // At the exit (Task 49 Step 0), from the SP7c spec §17: one line each in SP7d, SP7e, SP11 and SP12, right after the
     // entry's last other "Received from" line.
     const entries: Array<[id: 'SP7d' | 'SP7e' | 'SP11' | 'SP12', entry: string, phrases: readonly string[]]> = [
-      ['SP7d', spEntry('SP7d', 'SP7e'), ['reset after a fall', 'drops saved ticks by genKey']],
+      ['SP7d', spEntry('SP7d', 'SP7e'), ['reset after a fall', 'drops saved ticks by genKey', 'first design point', SIMPLIFY, SEA_CAVE_WISH, BUCKET_RESIDUE]],
       ['SP7e', spEntry('SP7e', 'SP8a'), ['30 ticks a step', '`obsidian`', 'lagos como Minecraft', 'MVP line']],
-      ['SP11', spEntry('SP11', 'SP12'), ['D31', 'section-granular']],
+      ['SP11', spEntry('SP11', 'SP12'), ['D31', 'section-granular', 'Firefox\'s sim cost']],
       ['SP12', sp12Entry(), ['(via SP7e)']],
     ];
     for (const [id, entry, phrases] of entries) {
@@ -5643,11 +5647,78 @@ describe('master spec amendments (SP7c §16)', () => {
     for (const c of CUT_ITEMS) expect(RECEIVED_FROM_SP7C.SP7e.includes(c.name), c.name).toBe(c.taken);
     // Each is §17's: the spec's §17 names each SP and the hand-offs the lines carry.
     const s17 = spec.slice(spec.indexOf('\n## 17. Notes handed to later SPs\n'), spec.indexOf('\n## 18. '));
-    for (const p of ['30 ticks a step', '`obsidian`', 'Lagos como Minecraft', 'MVP line', 'Evaporation of resting thin water', 'seguir iterando', 'undo and redo', 'reset after a fall', 'drops saved ticks by genKey', 'D31', 'section-granular', 'extra lava reactions (via SP7e)']) {
+    for (const p of ['30 ticks a step', '`obsidian`', 'Lagos como Minecraft', 'MVP line', 'Evaporation of resting thin water', 'seguir iterando', 'undo and redo', 'reset after a fall', 'drops saved ticks by genKey', 'D31', 'section-granular', 'extra lava reactions (via SP7e)', '**first design point**', SIMPLIFY, SEA_CAVE_WISH, BUCKET_RESIDUE, '**Firefox\'s sim cost**']) {
       expect(s17, `the SP7c spec §17 names ${p}`).toContain(p);
     }
     // No other SP gains one.
     expect(text.split('\n').filter((l) => l.startsWith(FROM_SP7C)), 'four "Received from SP7c" lines in the master').toHaveLength(4);
+  });
+
+  test('SP7c complete: the Status, the user\'s check with its words verbatim and each observation routed (SP7c spec §16 item 20; Task 51, rulings R77)', () => {
+    const sub = (heading: string): string => {
+      const at = spec.indexOf(`\n### ${heading}\n`);
+      expect(at, `the SP7c spec's Exit evidence has "${heading}"`).toBeGreaterThan(-1);
+      const next = spec.indexOf('\n### ', at + 1);
+      return spec.slice(at, next === -1 ? spec.indexOf('\n## Threshold log\n') : next);
+    };
+    // The Status: complete after the user's check, the implementation and the merge kept beside it (SP7b's form).
+    const status = spec.split('\n').find((l) => l.startsWith('Status: ')) ?? '';
+    expect(status.startsWith('Status: **Complete (2026-12-13)**, after CI, the production check in Chrome and Firefox and the user\'s check, which passed with observations and nothing fixed in SP7c (the user\'s choice)'), 'the SP7c spec\'s Status').toBe(true);
+    expect(status).toContain('**Implemented and merged to `main` (5c7547c, 2026-12-11); CI and the production check done (2026-12-13; Exit evidence, "The production check (Task 50)").**');
+    expect(status).not.toMatch(/awaiting/i);
+    // The production check records a904210's push run beside the exit push run (rulings R76 (c)).
+    const production = sub('The production check (Task 50)');
+    expect(production).toContain('48842602922, read 5:53 green');
+    expect(production).toContain('push run 49115561049: green in **6:14** wall, its longest job `check` at 5:55');
+    expect(production).toContain('The user\'s check (Task 51) follows.');
+    // The user's check (Task 51): the user's words verbatim, as production-check.json holds them, and the shots.
+    const user = sub('The user\'s check (Task 51)');
+    const check = JSON.parse(readFileSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7c/production-check.json`, 'utf8')) as {
+      firefox: { status: string; links: { result: string; userWords: string[]; shots: Array<{ file: string; image: string }> } };
+    };
+    const words = check.firefox.links.userWords;
+    expect(words, 'the user\'s nine paragraphs').toHaveLength(9);
+    for (const w of words) expect(user, `the spec quotes "${w.slice(0, 40)}…" verbatim`).toContain(`\n> ${w}\n`);
+    expect(words.join(' '), 'the words as written, the typo kept').toContain('Este es el jsuto comportamiento');
+    for (const quote of [SIMPLIFY, SEA_CAVE_WISH, BUCKET_RESIDUE]) expect(words.join(' ')).toContain(quote.slice(1, -1));
+    expect(check.firefox.links.shots.map((x) => x.image), 'one committed shot per [Image #n]').toEqual(['[Image #5]', '[Image #6]', '[Image #7]', '[Image #8]', '[Image #9]']);
+    for (const { file, image } of check.firefox.links.shots) {
+      expect(words.join(' '), `${image} is the user's`).toContain(image);
+      expect(existsSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7c/${file}`), file).toBe(true);
+      expect(user, `the spec names ${file}`).toContain(`${image} \`${file.slice('production/'.length)}\``);
+    }
+    // The checks of §13.3, the verdict and the four observations with their receivers.
+    expect([...user.matchAll(/^(\d)\. \*\*/gm)].map((m) => Number(m[1])), 'the nine checks').toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(user).toContain('**The verdict:** the check passed with observations, and nothing is fixed in SP7c. The user chose "Cerrar SP7c; arranca SP7d"');
+    const rows = user.split('\n').filter((l) => /^\| [1-4] \| /.test(l)).map((l) => l.split(' | ')[2]);
+    expect(rows, 'the observations\' receivers').toEqual(['the backlog', 'SP7d, its first design point', 'SP7d, the same work block as 2', 'SP11']);
+    expect(user).toContain('With this check, SP7c is complete ("docs: SP7c complete").');
+    // production-check.json's Firefox part is complete, with the verdict; no `file` names an uncommitted frame unmarked (R76 (a)).
+    expect(check.firefox.status, 'production-check.json\'s Firefox part is complete').not.toMatch(/pending/);
+    expect(check.firefox.links.result).toContain('"Cerrar SP7c; arranca SP7d"');
+    const files: Array<{ file: string; evidenceOnly?: string }> = [];
+    JSON.parse(readFileSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7c/production-check.json`, 'utf8'), (_k, v: unknown) => {
+      if (v !== null && typeof v === 'object' && typeof (v as { file?: unknown }).file === 'string') files.push(v as { file: string; evidenceOnly?: string });
+      return v;
+    });
+    const named = files.filter((f) => f.file.startsWith('production/'));
+    expect(named.length, 'the frames production-check.json names').toBeGreaterThan(0);
+    for (const f of named) {
+      const committed = existsSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7c/${f.file}`);
+      expect(committed || f.evidenceOnly !== undefined, `${f.file} is committed or marked evidence-only`).toBe(true);
+    }
+    // Routing: (1) the backlog, (2)-(3) SP7d (its line pinned by item 20's test), (4) SP11; §17 carries each.
+    const s17 = spec.slice(spec.indexOf('\n## 17. Notes handed to later SPs\n'), spec.indexOf('\n## 18. '));
+    expect(s17).toContain('- **The backlog** (`docs/backlog.md`, "Water"; the user\'s word, "Queda anotado en el backlog")');
+    const backlog = readFileSync(`${ROOT_DIR}docs/backlog.md`, 'utf8');
+    const water = backlog.slice(backlog.indexOf('\n## Water\n'));
+    expect(water.startsWith('\n## Water\n'), 'the backlog has a Water section').toBe(true);
+    expect(water).toContain('**Resting water is not quite level after a drain (the user, SP7c\'s check, 2026-12-13).**');
+    expect(water).toContain(words[0]!.slice(words[0]!.indexOf('El agua que se queda estancada')));
+    expect(RECEIVED_FROM_SP7C.SP7d).toContain('"Este problema sí me parece importante"');
+    expect(RECEIVED_FROM_SP7C.SP11).toContain('Firefox\'s sim cost');
+    for (const id of ['SP7e', 'SP12'] as const) expect(RECEIVED_FROM_SP7C[id], `${id} receives none of the check's observations`).not.toMatch(/Task 51|jsuto|Firefox's sim cost/);
+    expect(spec.split('\n').find((l) => l.startsWith('20. **The later SPs\' "Received from SP7c" lines**')), 'the SP7c spec §16 item 20').toContain('SP11\'s line gains Firefox\'s sim cost and SP7d\'s line the user\'s observations at the check');
   });
 
   /** §20's rows handed to SP7e, each by a key phrase SP7e's entry holds (19 at f0806aa2). */

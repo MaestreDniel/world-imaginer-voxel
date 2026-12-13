@@ -1,5 +1,5 @@
 {
-  "task": "SP7c Task 50: the production check on main 5c7547c (Step 0's SP7b-era world saved at lakeRim before the merge, Step 1's fast-forward merge, main CI and the bundle compare, Step 2 in Chrome by the agent); Firefox by the user, by hand: selftest and bench 2026-12-12 (Step 3); the links' verdict at the user's check (Task 51)",
+  "task": "SP7c Task 50: the production check on main 5c7547c (Step 0's SP7b-era world saved at lakeRim before the merge, Step 1's fast-forward merge, main CI and the bundle compare, Step 2 in Chrome by the agent); Firefox by the user, by hand: selftest and bench 2026-12-12 (Step 3); the links' verdict at the user's check (Task 51, 2026-12-13)",
   "date": "2026-12-11T20:51:11.762Z; Step 0 2026-12-11T20:13:36.024Z; Firefox selftest and bench 2026-12-12 (local; the download saved 00:27)",
   "url": "https://world-imaginer-voxel.vercel.app/",
   "gitHead": "5c7547cc296f6532258c1c629fefaf30066e1619",
@@ -3680,6 +3680,7 @@
               {
                 "t": 30,
                 "file": "production/lake-rim-30s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 30.23,
                 "lateS": 0.23,
                 "simTicksSinceEdit": 600,
@@ -3800,6 +3801,7 @@
               {
                 "t": 30,
                 "file": "production/lake-rim-30s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 30.23,
                 "lateS": 0.23,
                 "simTicksSinceEdit": 600,
@@ -4551,6 +4553,7 @@
             {
               "t": 30,
               "file": "production/lake-rim-30s.png",
+              "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
               "wallS": 30.23,
               "lateS": 0.23,
               "simTicksSinceEdit": 600,
@@ -5583,6 +5586,7 @@
               {
                 "t": 25,
                 "file": "production/spring-fall-25s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 25.21,
                 "lateS": 0.21,
                 "simTicksSinceEdit": 500,
@@ -5650,6 +5654,7 @@
                 {
                   "t": 25,
                   "file": "production/spring-fall-25s.png",
+                  "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                   "wallS": 25.21,
                   "lateS": 0.21,
                   "simTicksSinceEdit": 500,
@@ -6789,6 +6794,7 @@
             {
               "t": 25,
               "file": "production/spring-fall-25s.png",
+              "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
               "wallS": 25.21,
               "lateS": 0.21,
               "simTicksSinceEdit": 500,
@@ -7310,6 +7316,7 @@
               {
                 "t": 0,
                 "file": "production/flooded-cave-0s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 0.23,
                 "lateS": 0.23,
                 "simTicksSinceEdit": 0,
@@ -7356,6 +7363,7 @@
               {
                 "t": 0,
                 "file": "production/flooded-cave-0s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 0.23,
                 "lateS": 0.23,
                 "simTicksSinceEdit": 0,
@@ -8086,6 +8094,7 @@
             {
               "t": 0,
               "file": "production/flooded-cave-0s.png",
+              "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
               "wallS": 0.23,
               "lateS": 0.23,
               "simTicksSinceEdit": 0,
@@ -8231,6 +8240,7 @@
               {
                 "t": 0,
                 "file": "production/sea-into-cave-0s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 0.18,
                 "lateS": 0.18,
                 "simTicksSinceEdit": 0,
@@ -8277,6 +8287,7 @@
               {
                 "t": 0,
                 "file": "production/sea-into-cave-0s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 0.18,
                 "lateS": 0.18,
                 "simTicksSinceEdit": 0,
@@ -9007,6 +9018,7 @@
             {
               "t": 0,
               "file": "production/sea-into-cave-0s.png",
+              "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
               "wallS": 0.18,
               "lateS": 0.18,
               "simTicksSinceEdit": 0,
@@ -9165,6 +9177,7 @@
               {
                 "t": 0,
                 "file": "production/bucket-plain-0s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 0.28,
                 "lateS": 0.28,
                 "simTicksSinceEdit": 0,
@@ -9185,6 +9198,7 @@
               {
                 "t": 10,
                 "file": "production/bucket-plain-10s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 10.27,
                 "lateS": 0.27,
                 "simTicksSinceEdit": 63,
@@ -9211,6 +9225,7 @@
               {
                 "t": 0,
                 "file": "production/bucket-plain-0s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 0.28,
                 "lateS": 0.28,
                 "simTicksSinceEdit": 0,
@@ -9231,6 +9246,7 @@
               {
                 "t": 10,
                 "file": "production/bucket-plain-10s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 10.27,
                 "lateS": 0.27,
                 "simTicksSinceEdit": 63,
@@ -9984,6 +10000,7 @@
             {
               "t": 0,
               "file": "production/bucket-plain-0s.png",
+              "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
               "wallS": 0.28,
               "lateS": 0.28,
               "simTicksSinceEdit": 0,
@@ -10004,6 +10021,7 @@
             {
               "t": 10,
               "file": "production/bucket-plain-10s.png",
+              "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
               "wallS": 10.27,
               "lateS": 0.27,
               "simTicksSinceEdit": 63,
@@ -10153,6 +10171,7 @@
               {
                 "t": 0,
                 "file": "production/sea-cave-0s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 0.16,
                 "lateS": 0.16,
                 "simTicksSinceEdit": 0,
@@ -10199,6 +10218,7 @@
               {
                 "t": 0,
                 "file": "production/sea-cave-0s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 0.16,
                 "lateS": 0.16,
                 "simTicksSinceEdit": 0,
@@ -10929,6 +10949,7 @@
             {
               "t": 0,
               "file": "production/sea-cave-0s.png",
+              "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
               "wallS": 0.16,
               "lateS": 0.16,
               "simTicksSinceEdit": 0,
@@ -11074,6 +11095,7 @@
               {
                 "t": 0,
                 "file": "production/far-sea-cave-0s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 0.16,
                 "lateS": 0.16,
                 "simTicksSinceEdit": 0,
@@ -11120,6 +11142,7 @@
               {
                 "t": 0,
                 "file": "production/far-sea-cave-0s.png",
+                "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
                 "wallS": 0.16,
                 "lateS": 0.16,
                 "simTicksSinceEdit": 0,
@@ -11850,6 +11873,7 @@
             {
               "t": 0,
               "file": "production/far-sea-cave-0s.png",
+              "evidenceOnly": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
               "wallS": 0.16,
               "lateS": 0.16,
               "simTicksSinceEdit": 0,
@@ -14514,7 +14538,7 @@
     "debugRuns": "debug1-4: script-debugging runs before the official one (no EC check; Step 0's world never opened in them; shots in the scratchpad), recorded only in the agent-run evidence"
   },
   "firefox": {
-    "status": "done by the user 2026-12-12 (Firefox 161.0 on the Iris Xe, RegionMesh, eDP-1): selftest and bench (Task 50 Step 3, rulings R74; the user: \"Simplemente guarda estos resultados, en otro momento te aviso para cerrar del todo SP7c\"); the links at the user's check (Task 51)",
+    "status": "done by the user: selftest and bench 2026-12-12 (Firefox 161.0 on the Iris Xe, RegionMesh, eDP-1; Task 50 Step 3, rulings R74; the user: \"Simplemente guarda estos resultados, en otro momento te aviso para cerrar del todo SP7c\"); then the links at the user's check 2026-12-13 (Task 51, rulings R77): passed with observations, nothing fixed in SP7c, SP7c closed (\"Cerrar SP7c; arranca SP7d\")",
     "links": {
       "urls": [
         "https://world-imaginer-voxel.vercel.app/?at=-313,-26&y=144.5&yaw=352.9&pitch=-68.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
@@ -14527,7 +14551,46 @@
         "https://world-imaginer-voxel.vercel.app/?at=-645,-105&y=99.5&yaw=5.2&pitch=-77.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
         "https://world-imaginer-voxel.vercel.app/?selftest=1"
       ],
-      "result": "pending: the user's verdict on the links is recorded here at Task 51"
+      "result": "the user's verdict 2026-12-13 (Task 51, rulings R77): passed with observations; nothing fixed in SP7c (the user's choice, \"Cerrar SP7c; arranca SP7d\"). As specified or OK: lakeRim (drained down to the gap), springFall's cut and return, floodedCave, seaCave (stays full), farSeaCave, seaIntoCave (\"todo perfecto\"), lakeBySea, undo with its notice, the simulation distance, the F3 HUD and the old saved world. The observations, each routed: (1) lakeRim's resting water not fully level -> the backlog (the user's word, \"Queda anotado en el backlog\"; docs/backlog.md, Water); (2) springFall: more blocks near the cut fall can \"break\" the stream, water the user moved that reaches the large lake beside it makes the lake itself fall, the drain at the update cap with about +4,000-5,000 deferred (HUD: 256 updates a tick, tick p95 up to 24.7 ms, edit p95 120 ms), and floodedCave the same when the volume to drain is large -> SP7d, its first design point, rated important by the user (\"Mi propuesta es simplificar estas físicas y desde ahí avanzar con el SP\"; large volumes to behave as seaCave does: \"Este es el jsuto comportamiento que me gustaría cuando el volumen de agua que se movería es grande\"); (3) bucketPlain: placing and taking the bucket leaves strange thin water -> SP7d, the same work block as (2) (the user's choice, \"Junto a la simplificación\"); (4) Firefox's sim cost (floodTickP95 7.02 ms, about 2.2x Chrome's 3.14 ms; rulings R74) -> SP11. Recorded in the SP7c spec's Exit evidence, \"The user's check (Task 51)\", §17, master §10's SP7d and SP11 \"Received from SP7c\" lines and docs/backlog.md.",
+      "userWords": [
+        "[Image #5] La prueba en el lakeRim: confirmo que el comportamiento es como describes. El agua que se queda estancada no queda completamente nivelada, que no es lo que normalmente esperaríamos, pero es un problema de importancia menor ahora mismo. Queda anotado en el backlog.",
+        "[Image #6] En la prueba de springFall: puedo cortar la cascada colocando la piedra en el lugar indicado y luego al quitarla vuelve. Si sigo experimentando y poniendo más bloques cerca, puedo \"romper\" la corriente [Image #7]. Hay efectos secundarios en el agua del lago colindante, parece que se \"cae\" el mismo lago si el agua que he movido yo entra en contacto, y el lago es demasiado grande, por lo que puede ser un problema, así que tendremos que poner algunos límites más estrictos o simplificarlo. Este problema sí me parece importante. La inundación es tan grande que ronda los +4000 deferred [Image #8]. Mi propuesta es simplificar estas físicas y desde ahí avanzar con el SP.",
+        "floodedCave: parece que todo va según lo previsto, aunque veo el mismo problema cuando el volumen de agua a vaciar es demasiado grande",
+        "seaCave: según lo previsto. Este es el jsuto comportamiento que me gustaría cuando el volumen de agua que se movería es grande",
+        "farSeaCave: según lo previsto. También es una cueva lo bastante grande como para que el agua no se vacíe",
+        "seaIntoCave: todo perfecto.",
+        "bucketPlain: [Image #9] queda el agua extraña al poner y quitar el cubo",
+        "lakeBySea: está OK",
+        "Los puntos de deshacer, alejarme, F3, y mundo guardado antiguo están OK"
+      ],
+      "shots": [
+        {
+          "file": "production/user-check-lake-rim.png",
+          "image": "[Image #5]",
+          "link": "lakeRim"
+        },
+        {
+          "file": "production/user-check-spring-fall-1.png",
+          "image": "[Image #6]",
+          "link": "springFall"
+        },
+        {
+          "file": "production/user-check-spring-fall-2.png",
+          "image": "[Image #7]",
+          "link": "springFall"
+        },
+        {
+          "file": "production/user-check-spring-fall-3.png",
+          "image": "[Image #8]",
+          "link": "springFall"
+        },
+        {
+          "file": "production/user-check-bucket-plain.png",
+          "image": "[Image #9]",
+          "link": "bucketPlain"
+        }
+      ],
+      "hud": "as the user's shots read: springFall sim 20.0-20.5 TPS, tick p95 24.7 / 5.7 / 2.8 ms, 256 upd, +4697 / +5007 / +4584 deferred, edit p95 120 ms (89-98 edits), 95-109 fps; lakeRim sim 20.5 TPS, tick p95 1.1 ms, 30 upd; bucketPlain sim 5.0 TPS, tick p95 14.4 ms, 26 upd"
     },
     "bench": {
       "url": "https://world-imaginer-voxel.vercel.app/?bench=medium",

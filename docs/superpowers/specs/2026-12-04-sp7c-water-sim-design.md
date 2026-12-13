@@ -1,7 +1,7 @@
 # SP7c — The water moves when you touch it (Design)
 
 Date: 2026-12-04
-Status: **Implemented and merged to `main` (5c7547c, 2026-12-11); CI and the production check done (2026-12-13; Exit evidence, "The production check (Task 50)"); awaiting the user's check.** Approved by the user on 2026-12-05 ("Aprobado, escribe el plan con los carriles"), after four spec reviews (builder, obligations, technical, user fidelity), revised 2026-12-05; the three questions answered by the user on 2026-12-05 ("1a, 2b, 3a") and applied; approvals I-IV given on 2026-12-05 ("Sí, apruébalas las cuatro") (below, "Points the user decided"). Size: **L+** (about 50 plan tasks, realistic ceiling 57; §18). Branch `sp7c/water-sim`, from `main` 393fbdd ("docs: SP7b complete").
+Status: **Complete (2026-12-13)**, after CI, the production check in Chrome and Firefox and the user's check, which passed with observations and nothing fixed in SP7c (the user's choice): the lake that falls when moved water reaches it and the large drains, with the bucket's leftover water, go to SP7d as its first design point, and the resting water that is not quite level goes to the backlog (`GENERATOR_VERSION` 10, 68 goldens unchanged; Exit evidence, "The user's check (Task 51)"). **Implemented and merged to `main` (5c7547c, 2026-12-11); CI and the production check done (2026-12-13; Exit evidence, "The production check (Task 50)").** Approved by the user on 2026-12-05 ("Aprobado, escribe el plan con los carriles"), after four spec reviews (builder, obligations, technical, user fidelity), revised 2026-12-05; the three questions answered by the user on 2026-12-05 ("1a, 2b, 3a") and applied; approvals I-IV given on 2026-12-05 ("Sí, apruébalas las cuatro") (below, "Points the user decided"). Size: **L+** (about 50 plan tasks, realistic ceiling 57; §18). Branch `sp7c/water-sim`, from `main` 393fbdd ("docs: SP7b complete").
 
 This spec turns the user's SP7c decisions (`.superpowers/sp7c/decisions.md`, 2026-12-04, binding) and the decisions SP7b recorded for SP7c (the SP7b spec's "What was agreed" item 7, S7b:205; the brief, `.superpowers/sp7b/design-brief.md:43-55`) into rules, values and tests. Items quoted as the user's words or choices are agreed. Every other decision is marked **controller's call** with its reason, or was put to the user in "Points the user decided" (the three questions answered and the four approvals given, 2026-12-05). The user's decisions in force here:
 - **The split** ("La A, en dos partes", 2026-12-04): SP7c is the water core. A new **SP7e** takes lava and its reactions, the selection tool's fluid ticks, the ghost drawing fluids, a pasted generated waterfall flowing, the current's push and the "lagos como Minecraft" option (to the backlog if SP7e grows). SP7d keeps its name.
@@ -823,7 +823,7 @@ Each item lands with the commit that makes it true. The first commit lands items
 17. **The bench route** (M:1453): "SP7c the flood (L15)" as built.
 18. **§7:** a "Measured in SP7c" line, as built: `sim.tick` (Task 39's record and the 5-tick grid's, `assets/sp7c/sim-tick.json`), `sim.classify`, `persist.flush.flood` and L15 (`assets/sp7c/bench-iris-chrome.json`), each with its gate or "recorded", and Firefox's figures recorded by the user at the exit (Task 50).
 19. **§4.16:** no change (the sim distance's presets are SP11's).
-20. **The later SPs' "Received from SP7c" lines** (at the exit): SP7d, SP7e, SP11 and SP12, from §17.
+20. **The later SPs' "Received from SP7c" lines** (at the exit): SP7d, SP7e, SP11 and SP12, from §17. After the production check (Task 50c, rulings R76) and the user's check (Task 51, rulings R77), SP11's line gains Firefox's sim cost and SP7d's line the user's observations at the check (the lake that falls when moved water reaches it and the large drains, to be simplified as SP7d's first design point, with the bucket's leftover water in the same work block).
 21. **The exit's wording:** §10 SP7c's Exit "as the SP7c spec §19", worded as built.
 22. **SP5c's obligation moved** (approval IV): M:2012's "Received from SP5c" line moves from SP7c's entry to SP7e's, verbatim, with "(moved from SP7c by the SP7c split)". Every item of M:2012-2014 is placed by §20, either in SP7c's rewritten lines or in SP7e's new lines; none is dropped, and the completeness test reads §20.
 
@@ -843,12 +843,14 @@ Each item lands with the commit that makes it true. The first commit lands items
   - **The user's remark for the design** (the drain-pace review, 2026-12-09): "Si la física del agua se vuelve demasiado compleja, estoy dispuesto a simplificar un poco, no persigo el máximo realismo." Recorded for SP7e's and SP7d's water design: the user accepts simplifying the water physics if it grows too complex.
   - **The rest:** the MVP line; the lava bucket's ticks; SP7c's cut-line items if taken (§18).
 - **SP7d:** SP7c's woken spring fronts keep the settle's reach: cap 12 with distance accumulating across falls (§3.3), so the cap-12 staircase ("Las cascadas a veces se cortan abruptamente") stays until SP7d's reset after a fall. That reset changes `fluidRules.ts`, and with it the settle and SP7c's permanent flows together. Finite spills have no cap at runtime, so a touched lake or cave spill already runs down a staircase until its volume is spent. SP7d's `GENERATOR_VERSION` bump drops saved ticks by genKey (§8.1); the entries stay. The user's remark at the drain-pace review ("no persigo el máximo realismo", SP7e's entry above) holds for SP7d's design too.
+  - **The user's observations at SP7c's check on production** (Task 51, rulings R77; Exit evidence, "The user's check (Task 51)"), which the user rates important ("Este problema sí me parece importante"): SP7d's **first design point**, beside the change-based measurement the user set for SP7d's design on 2026-12-11. At `springFall`, more blocks placed near the cut fall can "break" the stream, and water the user moved that reaches the large lake beside it makes the lake itself fall. The drain then runs at the update cap with about +4,000-5,000 deferred (the HUD: 256 updates a tick, tick p95 up to 24.7 ms, edit p95 120 ms). `floodedCave` shows the same when the volume to drain is large. The user's proposal: "Mi propuesta es simplificar estas físicas y desde ahí avanzar con el SP" (simplify this physics and go on from there), with stricter limits or a simpler model ("tendremos que poner algunos límites más estrictos o simplificarlo"). The behaviour the user wants for large volumes is `seaCave`'s, which stays full: "Este es el jsuto comportamiento que me gustaría cuando el volumen de agua que se movería es grande". In the same work block (the user's choice): at `bucketPlain`, placing and taking the bucket leaves strange thin water ("queda el agua extraña al poner y quitar el cubo"). Production keeps SP7c's behaviour until SP7d.
 - **SP11:**
   - **The D31 note** (D32): animating falls spilled by lakes and flooded caves at their reveal. It needs D-time arrival tables for phase-1 spills and chained reveal slots, since one column's spills overflow the 1,021-entry slot (`F4.truncatedColumns`; S7b:1612-1642). SP7c's classification is a runtime, first-touch classification in the sim worker and gives neither, so the note passes on with SP7b's levers and its uncommitted patch. After SP7c a touched spill is live water anyway.
   - The section-granular sim remesh lever, if L15 did not need it (§5.3).
   - The presets' simulation distance (S7b §17).
   - **Firefox's sim cost** (the production check, Task 50 Step 3): in the user's Firefox 161 on the Iris Xe, L15's busy-tick p95 reads 7.02 ms (the largest 2 s window 12.82 ms), about 2.2× Chrome's 3.14 ms on the same machine (2.2-2.6× across Task 44e's four Chrome runs, 2.68-3.14 ms), with the same busy and held tick counts. Firefox cells are recorded, not gated (§12.3), so SP7c leaves it as it is; SP11's presets and per-browser budgets may read it (Exit evidence, "The production check (Task 50)").
 - **SP12:** extra lava reactions (via SP7e).
+- **The backlog** (`docs/backlog.md`, "Water"; the user's word, "Queda anotado en el backlog"): at `lakeRim`, the water left resting after the drain is not quite level ("El agua que se queda estancada no queda completamente nivelada"), a minor issue for now (Task 51, rulings R77).
 
 ## 18. Size and cut line
 
@@ -1654,6 +1656,7 @@ On production (https://world-imaginer-voxel.vercel.app/), §19 and §21.2 items 
 - **Step 1: the merge** (the controller). `main` fast-forwarded 393fbdd → 5c7547c and was pushed (2026-12-11 20:16Z), with no merge commit.
   - Main's run 48867130507 was green with 20 test jobs (23 with `changes`, `metrics-merge` and `ci-ok`) in **5:38**, under §14's 6 min 0 s. Its longest test job was `metrics-quick (render)`, 5:06.
   - The exit commit's push run on `sp7c/water-sim`, 48842602922, read 5:53 green. It was cold, because d6cada27 moved the region-cache key (rulings R70).
+  - The production check's own commit, a904210 (Task 50c, on `main`), has push run 49115561049: green in **6:14** wall, its longest job `check` at 5:55. It is a docs-only push read on a slow runner, not one of §19's measured pairs, so the exit pair stays 5:58 / 5:43 and main's merge run 5:38. The reading is rulings R68's and R70's: the runner's speed by time of day, not the code (rulings R76).
   - Vercel's production deployment 8482115935 succeeded. Production served `index-anHXbHVz.js`, and all 51 files were byte-identical to a local `vite build` of `main` (`sameBuild` true).
 - **Step 2, Chrome by the agent** (2026-12-11 21:51-22:07, RegionBatch, Step 0's profile, removed after the run).
   - The EC check was healthy again: 6 threads at 4.10 GHz; 20 threads at 3.77 GHz, then 2.90 GHz. Before Chrome the load read 0.99 and the hottest zone 43 °C. The pacing read 4.165 ms at the start and the end.
@@ -1679,7 +1682,56 @@ On production (https://world-imaginer-voxel.vercel.app/), §19 and §21.2 items 
   - Firefox's sim tick reads 2.2× the committed Chrome cell's 3.14 ms (2.2-2.6× across Task 44e's four Chrome runs). It is recorded for SP11 (§17), with no gate.
   - The review links go with the user's check (Task 51).
 
-With it, the §19 rows left pending at the exit are met: Firefox's `?selftest=1` (68/68), Firefox recorded by the user (L15's figures among them), and the production check, headful (Chrome by the agent, Firefox by the user). The user's check (Task 51) remains.
+With it, the §19 rows left pending at the exit are met: Firefox's `?selftest=1` (68/68), Firefox recorded by the user (L15's figures among them), and the production check, headful (Chrome by the agent, Firefox by the user). The user's check (Task 51) follows.
+
+### The user's check (Task 51)
+
+From the review links, in the user's own Firefox on production (§13.3), 2026-12-13. Production served `index-anHXbHVz.js`, the build of 5c7547c (a904210 changed only docs and a test). The links are the production check's (`assets/sp7c/production-check.json`, `firefox.links`). The user's words, verbatim; "[Image #n]" names the user's screenshots, committed as below:
+
+> [Image #5] La prueba en el lakeRim: confirmo que el comportamiento es como describes. El agua que se queda estancada no queda completamente nivelada, que no es lo que normalmente esperaríamos, pero es un problema de importancia menor ahora mismo. Queda anotado en el backlog.
+>
+> [Image #6] En la prueba de springFall: puedo cortar la cascada colocando la piedra en el lugar indicado y luego al quitarla vuelve. Si sigo experimentando y poniendo más bloques cerca, puedo "romper" la corriente [Image #7]. Hay efectos secundarios en el agua del lago colindante, parece que se "cae" el mismo lago si el agua que he movido yo entra en contacto, y el lago es demasiado grande, por lo que puede ser un problema, así que tendremos que poner algunos límites más estrictos o simplificarlo. Este problema sí me parece importante. La inundación es tan grande que ronda los +4000 deferred [Image #8]. Mi propuesta es simplificar estas físicas y desde ahí avanzar con el SP.
+>
+> floodedCave: parece que todo va según lo previsto, aunque veo el mismo problema cuando el volumen de agua a vaciar es demasiado grande
+>
+> seaCave: según lo previsto. Este es el jsuto comportamiento que me gustaría cuando el volumen de agua que se movería es grande
+>
+> farSeaCave: según lo previsto. También es una cueva lo bastante grande como para que el agua no se vacíe
+>
+> seaIntoCave: todo perfecto.
+>
+> bucketPlain: [Image #9] queda el agua extraña al poner y quitar el cubo
+>
+> lakeBySea: está OK
+>
+> Los puntos de deshacer, alejarme, F3, y mundo guardado antiguo están OK
+
+The screenshots (in `assets/sp7c/production/`, saved as 256-colour palettes at full resolution):
+- [Image #5] `user-check-lake-rim.png`: `lakeRim` at rest after the drain (sim 20.5 TPS, tick p95 1.1 ms, 30 updates);
+- [Image #6] `user-check-spring-fall-1.png`, [Image #7] `user-check-spring-fall-2.png` and [Image #8] `user-check-spring-fall-3.png`: `springFall` after the user's extra blocks, the stream "broken" and the lake beside it falling (sim 20.0-20.5 TPS, 256 updates a tick, tick p95 24.7 / 5.7 / 2.8 ms, +4,697 / +5,007 / +4,584 deferred, edit p95 120 ms over 89-98 edits, 95-109 fps);
+- [Image #9] `user-check-bucket-plain.png`: `bucketPlain` after the bucket was placed and taken, thin water left in the grass (sim 5.0 TPS, tick p95 14.4 ms, 26 updates).
+
+In English, check by check (§13.3):
+1. **`lakeRim`**, a lake drained through a broken rim down to the gap (Point 1 (a)): as specified. The water left resting is not quite level, which is not what one would expect; a minor issue for now, noted in the backlog (the user's word).
+2. **`springFall`**, a waterfall blocked and unblocked: the stone placed where the link says cuts the fall, and taking it away brings the fall back. Placing more blocks nearby can "break" the stream. Water the user moved that reaches the large lake beside it makes the lake itself fall, and the flood reads about +4,000 deferred. The user rates this important and proposes simplifying the physics, then going on from there.
+3. **`floodedCave`**, a closed flooded cave drained: as expected, with the same problem when the volume to drain is too large.
+4. **`seaCave`**, a sea-connected cave that stays full: as expected, and the user's wanted behaviour whenever the volume of water that would move is large.
+5. **`farSeaCave`**, a cave joined to the sea only farther away (Point 2 (b)): as expected. The user also read it as a cave large enough that its water does not empty.
+6. **`seaIntoCave`**, the sea broken into a dry cave: all fine.
+7. **`bucketPlain`**, a bucket placed and taken: placing and taking the bucket leaves strange thin water.
+8. **`lakeBySea`**: OK.
+9. **Undo** near moved water with its notice, **the simulation distance** (flying away), **the HUD** (F3, its sim line and "+n deferred") and **the old saved world**: OK.
+
+**The verdict:** the check passed with observations, and nothing is fixed in SP7c. The user chose "Cerrar SP7c; arranca SP7d": SP7c closes now, and simplifying the water physics is SP7d's first design point (rulings R77). Nothing is retuned: `GENERATOR_VERSION` stays 10, with the 68 goldens unchanged. Production keeps SP7c's behaviour until SP7d. Each observation is routed below. Each hand-off is in §17 and in master §10's receiving line, pinned in 'master spec amendments (SP7c §16)'; the backlog's in `docs/backlog.md`.
+
+| # | observation | receiver | why there |
+|---|---|---|---|
+| 1 | `lakeRim`: the water left resting after the drain is not quite level. | the backlog | The user's word: "Queda anotado en el backlog", a minor issue for now. |
+| 2 | `springFall`: more blocks near the cut fall can "break" the stream; water the user moved that reaches the large lake beside it makes the lake itself fall, and the drain runs at the update cap with about +4,000-5,000 deferred. `floodedCave` shows the same when the volume to drain is large. | SP7d, its first design point | The user rates it important and proposes simplifying the physics ("Mi propuesta es simplificar estas físicas y desde ahí avanzar con el SP"), with large volumes behaving as `seaCave` does (staying full). The deferred updates are D39's price at the update cap (`SIM_MAX_UPDATES` 256), shown to the user at the drain-pace review (Task 46) and seen at the production check; the user now asks to bound the volume that moves. SP7d already owns `fluidRules.ts`'s reset after a fall (§17), and the user's remark at the drain-pace review ("no persigo el máximo realismo") holds for it. |
+| 3 | `bucketPlain`: placing and taking the bucket leaves strange thin water. | SP7d, the same work block as 2 | The user's choice ("Junto a la simplificación"): it is finite water's behaviour after an edit, the rules the simplification revisits. Its cause is not diagnosed in SP7c. |
+| 4 | Firefox's sim cost (the production check, Task 50 Step 3: `floodTickP95` 7.02 ms, about 2.2× Chrome's 3.14 ms). | SP11 | Recorded, not gated (§12.3); SP11's presets and per-browser budgets may read it (rulings R74, R76). |
+
+With this check, SP7c is complete ("docs: SP7c complete").
 
 ## Threshold log
 
