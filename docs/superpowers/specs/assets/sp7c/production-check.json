@@ -13258,6 +13258,10 @@
           }
         ],
         "pass": true,
+        "shotsEvidenceOnly": {
+          "shotLake": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
+          "shotTaken": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)"
+        },
         "hotbar": {
           "active": 0,
           "slots": [
@@ -13981,6 +13985,10 @@
           }
         ],
         "pass": true,
+        "shotsEvidenceOnly": {
+          "shotBefore": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)",
+          "shotBack": "evidence only: this frame is not committed (the committed subset is chrome.shotsCommitted); it stays in the agent-run evidence (rulings R76)"
+        },
         "open": {
           "link": "https://world-imaginer-voxel.vercel.app/?at=-313,-26&y=144.5&yaw=352.9&pitch=-68.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
           "profile": "default",

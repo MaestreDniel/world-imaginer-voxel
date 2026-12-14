@@ -5693,20 +5693,39 @@ describe('master spec amendments (SP7c §16)', () => {
     const rows = user.split('\n').filter((l) => /^\| [1-4] \| /.test(l)).map((l) => l.split(' | ')[2]);
     expect(rows, 'the observations\' receivers').toEqual(['the backlog', 'SP7d, its first design point', 'SP7d, the same work block as 2', 'SP11']);
     expect(user).toContain('With this check, SP7c is complete ("docs: SP7c complete").');
-    // production-check.json's Firefox part is complete, with the verdict; no `file` names an uncommitted frame unmarked (R76 (a)).
+    // production-check.json's Firefox part is complete, with the verdict; no value anywhere names an uncommitted frame unmarked
+    // (R76 (a)): a `file` by its object's `evidenceOnly`, any other key (`shotLake`, `shotBack`, …) by its object's `shotsEvidenceOnly`;
+    // an array's element (`chrome.shots`) has no marker, so it must be committed.
     expect(check.firefox.status, 'production-check.json\'s Firefox part is complete').not.toMatch(/pending/);
     expect(check.firefox.links.result).toContain('"Cerrar SP7c; arranca SP7d"');
-    const files: Array<{ file: string; evidenceOnly?: string }> = [];
-    JSON.parse(readFileSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7c/production-check.json`, 'utf8'), (_k, v: unknown) => {
-      if (v !== null && typeof v === 'object' && typeof (v as { file?: unknown }).file === 'string') files.push(v as { file: string; evidenceOnly?: string });
-      return v;
-    });
-    const named = files.filter((f) => f.file.startsWith('production/'));
-    expect(named.length, 'the frames production-check.json names').toBeGreaterThan(0);
-    for (const f of named) {
-      const committed = existsSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7c/${f.file}`);
-      expect(committed || f.evidenceOnly !== undefined, `${f.file} is committed or marked evidence-only`).toBe(true);
+    const frames: Array<{ key: string; path: string; marked: boolean }> = [];
+    const walk = (v: unknown): void => {
+      if (Array.isArray(v)) {
+        v.forEach((x, i) => {
+          if (typeof x === 'string' && /^production\/[\w-]+\.png$/.test(x)) frames.push({ key: `[${i}]`, path: x, marked: false });
+          else walk(x);
+        });
+        return;
+      }
+      if (v === null || typeof v !== 'object') return;
+      const o = v as Record<string, unknown>;
+      const shotsMarked = (o.shotsEvidenceOnly ?? {}) as Record<string, unknown>;
+      for (const [key, x] of Object.entries(o)) {
+        if (typeof x === 'string' && /^production\/[\w-]+\.png$/.test(x)) {
+          frames.push({ key, path: x, marked: key === 'file' ? typeof o.evidenceOnly === 'string' : typeof shotsMarked[key] === 'string' });
+        } else walk(x);
+      }
+      for (const key of Object.keys(shotsMarked)) expect(typeof o[key] === 'string' && /^production\//.test(o[key] as string), `shotsEvidenceOnly names ${key}, a frame beside it`).toBe(true);
+    };
+    walk(check);
+    expect(frames.length, 'the frames production-check.json names').toBeGreaterThan(0);
+    const dangling = new Set<string>();
+    for (const f of frames) {
+      if (existsSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7c/${f.path}`)) continue;
+      dangling.add(f.path);
+      expect(f.marked, `${f.path} (${f.key}) is committed or marked evidence-only`).toBe(true);
     }
+    expect(dangling.size, 'the 12 distinct uncommitted frames the 50c review counted (rulings R76 (a))').toBe(12);
     // Routing: (1) the backlog, (2)-(3) SP7d (its line pinned by item 20's test), (4) SP11; §17 carries each.
     const s17 = spec.slice(spec.indexOf('\n## 17. Notes handed to later SPs\n'), spec.indexOf('\n## 18. '));
     expect(s17).toContain('- **The backlog** (`docs/backlog.md`, "Water"; the user\'s word, "Queda anotado en el backlog")');
