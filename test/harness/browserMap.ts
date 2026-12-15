@@ -5,6 +5,11 @@
  * the rows it reaches; the arch test (`browserProblems`) keeps every file the bundle reaches named by a row or by
  * `NO_BROWSER_ROW`, so a new file has to be placed.
  *
+ * A row's files are derived from its declared areas, not only the areas themselves (Task 5 review fix; spec §8, "the
+ * map is derived, not written"): a row holds its areas' value closure, and the spine holds what the spine's areas and
+ * the bench driver reach outside every other row's areas, so the modules a leg runs through (the generator's core,
+ * the store, the day cycle, the player) select it. See `rowFiles`.
+ *
  * Dependency-free (Node built-ins, `test/arch/scan.ts` and `impactMap.ts`, relative imports with `.ts`), as
  * `impactMap.ts` (spec §4.1, "Dependency-free"; the arch test pins it).
  */
@@ -34,11 +39,17 @@ const row = (id: BrowserRowId, areas: readonly string[], o: { spine?: boolean; g
   id, areas, spine: o.spine ?? false, goldens: o.goldens ?? false, union: o.union ?? false,
 });
 
-/** Spec §4.3's table resolved to exact paths (the spine adds `index.html` and `public/`; plan: `flight` and `enter`). */
+/**
+ * Spec §4.3's table resolved to exact paths (the spine adds `index.html` and `public/`; plan: `flight` and `enter`).
+ * Task 5 review fix: the spine adds `src/player/`, L7-L14 the edit history, paste blocks and edit latency, selftest its
+ * golden job; `rowFiles` derives the rest of each row from these areas.
+ */
 export const BROWSER_ROWS: readonly BrowserRow[] = [
   row('spine', [
     'index.html', 'public/', 'src/main.ts', 'src/ui/world/worldPage.ts', 'src/ui/world/frameStep.ts', 'src/engine/', 'src/render/', 'src/mesh/',
     'src/workers/task.worker.ts', 'src/workers/taskHandler.ts', 'src/workers/worldJobs.ts', 'src/workers/protocol.ts',
+    // Review fix: the player runs in every frame (`frameStep`'s fly and walk; its input, keymap and ray cast from the page).
+    'src/player/',
   ]),
   row('L0-L6', ['src/gen/', 'src/light/', BENCH_DRIVER], { spine: true }),
   row('L7-L14', [
@@ -46,6 +57,8 @@ export const BROWSER_ROWS: readonly BrowserRow[] = [
     'src/workers/simHandler.ts', 'src/ui/world/editPath.ts', 'src/light/relight.ts', 'src/persist/', 'src/sim/diffStore.ts',
     'src/ui/world/autosave.ts', 'src/ui/world/clipboard.ts', 'src/ui/world/clipboardStore.ts', 'src/ui/world/pasteBatch.ts',
     'src/gen/caves/tags.ts', 'src/render/culling/', 'src/mesh/connectivity.ts', 'src/mesh/xray.ts', 'src/render/xrayPalette.ts', BENCH_DRIVER,
+    // Review fix: undo's history, L12's paste blocks and the edit latency the edit legs sample.
+    'src/ui/world/blockHistory.ts', 'src/ui/world/pasteBlocks.ts', 'src/ui/world/editLatency.ts',
   ], { spine: true }),
   // The whole script's first LW frame undoes L14's state, so LW also holds `applyControl` and the X-ray palette (§6.2).
   row('LW', [
@@ -56,7 +69,9 @@ export const BROWSER_ROWS: readonly BrowserRow[] = [
     'src/sim/', 'src/workers/simHandler.ts', 'src/workers/sim.worker.ts', 'src/engine/simClient.ts', 'src/engine/simRing.ts', 'src/mesh/fluid.ts',
     'src/world/blocks/fluidRules.ts', BENCH_DRIVER,
   ], { spine: true }),
-  row('selftest', ['src/ui/selftest/', 'src/engine/workerPool.ts', 'src/persist/idb.ts'], { goldens: true }),
+  // `sp2aGoldens` (in the goldens' closure) is the task worker's golden job, which only the selftest page asks for: as an
+  // area it keeps the golden modules out of the derived spine.
+  row('selftest', ['src/ui/selftest/', 'src/engine/workerPool.ts', 'src/persist/idb.ts', 'src/metrics/sp2aGoldens.ts'], { goldens: true }),
   row('smoke', [], { union: true }),
   row('mapLatency', ['src/ui/map/', 'src/gen/map/', 'src/workers/task.worker.ts', 'src/workers/taskHandler.ts', 'src/engine/workerPool.ts']),
   row('flight', ['src/ui/world/flight.ts'], { spine: true }),
@@ -64,11 +79,11 @@ export const BROWSER_ROWS: readonly BrowserRow[] = [
 ];
 
 /**
- * Bundle files no row names, by group (the smoke drives every one; `browserProblems` keeps the list complete): the
- * map tool's panels, beyond the `ui/map/**` and map-tile workers spec §4.3's `mapLatency` row names; the pages no check
- * but the smoke opens; and modules the world page loads that spec §4.3's table does not name (its spine is the world
- * page, the frame step, the engine, render, mesh and the task worker), so a change to one selects no bench unit and
- * the milestone's whole script covers it.
+ * Bundle files no row names, by group (the smoke drives every one; `browserProblems` keeps the list complete, and
+ * fails on an entry a Chrome leg or cell holds): the map tool's panels, beyond the `ui/map/**` and map-tile workers
+ * spec §4.3's `mapLatency` row names; the pages no check but the smoke opens; and the world page's own UI, which only
+ * `worldPage.ts` (a page hub the derived spine does not follow) mounts. A change to one selects no bench unit; the
+ * milestone's whole script covers it.
  */
 export const NO_BROWSER_ROW: readonly string[] = [
   // The map tool's inspector, cross-section view and the slice jobs and slice data behind them (`mapTool.ts` mounts
@@ -95,21 +110,15 @@ export const NO_BROWSER_ROW: readonly string[] = [
   // The worlds menu, the seed box, the panorama route (`?pano=`) and the loading screen: around a world, outside a leg's frames.
   'src/ui/worldsMenu.ts', 'src/ui/seedBox.ts', 'src/ui/world/panoramaRoute.ts', 'src/ui/loading/loadingScreen.ts', 'src/ui/loading/panoramas.ts',
   'src/ui/loading/tips.ts',
-  // World-page UI spec §4.3's table does not name: the HUD, menus, dialogs, tools, the capability probe and the shared
-  // DOM helpers around the measured frame.
+  // The world page's own UI, which only `worldPage.ts` mounts: the HUD, menus, dialogs, tools, the capability probe and
+  // the DOM helpers around the measured frame (no leg's or cell's code path reaches them; the arch test checks it).
   'src/ui/hud.ts', 'src/ui/help.ts', 'src/ui/frameStats.ts', 'src/ui/capabilityReport.ts', 'src/ui/palette.ts', 'src/ui/settings.ts',
-  'src/ui/settingsPanel.ts', 'src/ui/styles.css', 'src/ui/common/base64url.ts', 'src/ui/common/disposers.ts', 'src/ui/common/dom.ts',
-  'src/ui/common/files.ts', 'src/ui/common/keys.ts', 'src/ui/common/modeTip.ts', 'src/ui/common/notice.css', 'src/ui/common/notice.ts',
-  'src/ui/common/urlWriter.ts', 'src/ui/world/buildHud.ts', 'src/ui/world/firstView.ts', 'src/ui/world/fogEase.ts',
-  'src/ui/world/frameNotice.ts', 'src/ui/world/holdRepeat.ts', 'src/ui/world/mapOverlay.ts', 'src/ui/world/modifyMode.ts',
-  'src/ui/world/placeDialog.ts', 'src/ui/world/places.ts', 'src/ui/world/reload.ts', 'src/ui/world/selectTool.ts', 'src/ui/world/worldLock.ts',
-  'src/ui/world/xrayStrip.ts', 'src/workers/probe.worker.ts',
-  // Modules the legs run through that spec §4.3's table does not name: the player, the URL and state bounds, the edit
-  // history and latency, the paste blocks, block tags, day and night, the stream score, the params migration.
-  'src/player/fly.ts', 'src/player/hotbar.ts', 'src/player/input.ts', 'src/player/interaction.ts', 'src/player/keymap.ts',
-  'src/player/physics.ts', 'src/player/raycast.ts', 'src/player/sprintTap.ts', 'src/player/walk.ts', 'src/ui/world/query.ts',
-  'src/ui/world/stateBounds.ts', 'src/ui/world/blockHistory.ts', 'src/ui/world/editLatency.ts', 'src/ui/world/pasteBlocks.ts',
-  'src/world/blocks/tags.ts', 'src/daynight/dayNight.ts', 'src/core/streamScore.ts', 'src/core/params/migrate.ts',
+  'src/ui/settingsPanel.ts', 'src/ui/styles.css', 'src/ui/common/disposers.ts', 'src/ui/common/files.ts', 'src/ui/common/keys.ts',
+  'src/ui/common/modeTip.ts', 'src/ui/common/notice.css', 'src/ui/common/notice.ts', 'src/ui/common/urlWriter.ts',
+  'src/ui/world/buildHud.ts', 'src/ui/world/firstView.ts', 'src/ui/world/fogEase.ts', 'src/ui/world/frameNotice.ts',
+  'src/ui/world/holdRepeat.ts', 'src/ui/world/mapOverlay.ts', 'src/ui/world/placeDialog.ts', 'src/ui/world/places.ts',
+  'src/ui/world/reload.ts', 'src/ui/world/selectTool.ts', 'src/ui/world/worldLock.ts', 'src/ui/world/xrayStrip.ts',
+  'src/workers/probe.worker.ts',
 ];
 
 export type BenchUnit = 'L0-L6' | 'L7-L14' | 'LW' | 'LR' | 'L15';
@@ -132,6 +141,13 @@ export interface StaleCell {
 
 /** The page's entry document: its `'html'` edge reaches `src/main.ts`. */
 const ENTRY = 'index.html';
+/**
+ * The page's hubs: a row's closure never follows them (from `main.ts` or `worldPage.ts` the closure is the whole
+ * bundle, spec §4.3). The spine's derivation starts at `frameStep` and the bench driver, so only these two stop it.
+ */
+const PAGE_HUBS: readonly string[] = ['src/main.ts', 'src/ui/world/worldPage.ts'];
+/** A non-spine row's closure also stops at the frame step and the bench driver (both under every leg). */
+const ROW_HUBS: readonly string[] = [...PAGE_HUBS, 'src/ui/world/frameStep.ts', BENCH_DRIVER];
 /** `new URL('<dir>/', import.meta.url)` names a directory, not a module (as the map's closures). */
 const namesDirectory = (spec: string): boolean => spec.endsWith('/') || /(^|\/)\.\.?$/.test(spec);
 const isFile = (root: string, path: string): boolean => {
@@ -139,7 +155,33 @@ const isFile = (root: string, path: string): boolean => {
   return existsSync(abs) && statSync(abs).isFile();
 };
 
+/**
+ * Process-lifetime caches, keyed by root, never invalidated: the CLI and the tests read one tree per process, and a
+ * caller that changes the tree between calls needs a fresh process.
+ */
+const edgeMemo = new Map<string, readonly string[]>();
 const bundleMemo = new Map<string, readonly string[]>();
+const spineMemo = new Map<string, ReadonlySet<string>>();
+const rowMemo = new Map<string, readonly string[]>();
+
+/**
+ * `p`'s one-hop code targets under `src/` on disk: every edge kind but `'type'` and `'type-import-expr'` (a
+ * `'dynamic-nonliteral'` edge names no file).
+ */
+function srcTargets(root: string, p: string): readonly string[] {
+  const key = `${root}\0${p}`;
+  const known = edgeMemo.get(key);
+  if (known !== undefined) return known;
+  const out: string[] = [];
+  for (const e of extractEdges(p, readFileSync(join(root, p), 'utf8'))) {
+    if (e.kind === 'type' || e.kind === 'type-import-expr' || e.kind === 'dynamic-nonliteral') continue;
+    if (e.kind === 'url' && namesDirectory(e.spec)) continue;
+    const t = resolveTarget(p, e.spec, e.kind, root);
+    if (t.kind === 'repo' && t.path.startsWith('src/') && isFile(root, t.path)) out.push(t.path);
+  }
+  edgeMemo.set(key, out);
+  return out;
+}
 
 /**
  * The page bundle's files, sorted: `index.html` and the closure of its `'html'` edge to `src/main.ts` by every edge
@@ -154,13 +196,10 @@ export function bundleFiles(root: string): readonly string[] {
   const queue = isFile(root, ENTRY) ? [ENTRY] : [];
   for (const f of queue) seen.add(f);
   for (let p = queue.shift(); p !== undefined; p = queue.shift()) {
-    for (const e of extractEdges(p, readFileSync(join(root, p), 'utf8'))) {
-      if (e.kind === 'type' || e.kind === 'type-import-expr' || e.kind === 'dynamic-nonliteral') continue;
-      if (e.kind === 'url' && namesDirectory(e.spec)) continue;
-      const t = resolveTarget(p, e.spec, e.kind, root);
-      if (t.kind !== 'repo' || !t.path.startsWith('src/') || seen.has(t.path) || !isFile(root, t.path)) continue;
-      seen.add(t.path);
-      queue.push(t.path);
+    for (const t of srcTargets(root, p)) {
+      if (seen.has(t)) continue;
+      seen.add(t);
+      queue.push(t);
     }
   }
   const out = [...seen].sort();
@@ -199,16 +238,73 @@ function expand(root: string, areas: readonly string[], into: Set<string>): void
   }
 }
 
+/**
+ * Adds to `into` what `starts` reach by value edges under `src/`: a file in `stop` is never followed, and it is added
+ * only when `keepStops`.
+ */
+function walk(root: string, starts: Iterable<string>, stop: ReadonlySet<string>, keepStops: boolean, into: Set<string>): void {
+  const queue: string[] = [];
+  for (const f of starts) {
+    if (!f.startsWith('src/')) continue;
+    into.add(f);
+    if (!stop.has(f)) queue.push(f);
+  }
+  for (let p = queue.shift(); p !== undefined; p = queue.shift()) {
+    for (const t of srcTargets(root, p)) {
+      if (into.has(t)) continue;
+      if (stop.has(t)) { if (keepStops) into.add(t); continue; }
+      into.add(t);
+      queue.push(t);
+    }
+  }
+}
+
 const rowById = (id: BrowserRowId): BrowserRow => {
   const r = BROWSER_ROWS.find((x) => x.id === id);
   if (r === undefined) throw new Error(`no browser row ${id}`);
   return r;
 };
 
-/** A row's own files: its areas, the spine's when `spine`, the golden rows' `src/` closures when `goldens`. */
+/**
+ * The spine's files (Task 5 review fix): its areas, plus what they and the bench driver (which runs in every leg)
+ * reach without passing the page (`PAGE_HUBS`), another row's declared area (the row owns it: the generator stays
+ * L0-L6's, the sim L15's, spec §4.3) or a `NO_BROWSER_ROW` entry (no leg runs it). The driver itself stays in the
+ * bench units' areas only.
+ */
+function spineFiles(root: string): ReadonlySet<string> {
+  const known = spineMemo.get(root);
+  if (known !== undefined) return known;
+  const declared = new Set<string>();
+  expand(root, rowById('spine').areas, declared);
+  const owned = new Set<string>();
+  for (const r of BROWSER_ROWS) if (r.id !== 'spine' && !r.union) expand(root, r.areas.filter((a) => a !== BENCH_DRIVER), owned);
+  for (const f of declared) owned.delete(f);
+  const noRow = new Set<string>();
+  expand(root, NO_BROWSER_ROW, noRow);
+  const reached = new Set<string>();
+  walk(root, [...declared, BENCH_DRIVER], new Set([...PAGE_HUBS, ...owned, ...noRow]), false, reached);
+  reached.delete(BENCH_DRIVER);
+  const out = new Set([...declared, ...reached]);
+  spineMemo.set(root, out);
+  return out;
+}
+
+/**
+ * A row's own files: its areas and their value closure (Task 5 review fix), cut at the page's hubs and, for a spine
+ * row, at the spine's files, which it holds whole; plus the golden rows' `src/` closures when `goldens`.
+ */
 function ownFiles(root: string, map: ImpactMap, r: BrowserRow, into: Set<string>): void {
-  expand(root, r.areas, into);
-  if (r.spine) expand(root, rowById('spine').areas, into);
+  if (r.id === 'spine') {
+    for (const f of spineFiles(root)) into.add(f);
+    expand(root, r.areas.filter((a) => !a.startsWith('src/')), into);
+    return;
+  }
+  const areas = new Set<string>();
+  expand(root, r.areas, areas);
+  const spine = r.spine ? spineFiles(root) : new Set<string>();
+  walk(root, areas, new Set([...ROW_HUBS, ...spine]), true, into);
+  for (const f of areas) into.add(f);
+  if (r.spine) ownFiles(root, map, rowById('spine'), into);
   if (r.goldens) {
     const inBundle = new Set(bundleFiles(root));
     for (const g of map.rows) {
@@ -218,15 +314,23 @@ function ownFiles(root: string, map: ImpactMap, r: BrowserRow, into: Set<string>
   }
 }
 
-/** The files a browser row exercises, sorted (the smoke: every other row's files and `NO_BROWSER_ROW`'s). */
+/**
+ * The files a browser row exercises, sorted (the smoke: every other row's files and `NO_BROWSER_ROW`'s). Memoized by
+ * root and row, as `bundleFiles`.
+ */
 export function rowFiles(root: string, map: ImpactMap, id: BrowserRowId): readonly string[] {
+  const key = `${root}\0${id}`;
+  const known = rowMemo.get(key);
+  if (known !== undefined) return known;
   const r = rowById(id);
   const out = new Set<string>();
   if (r.union) {
     for (const other of BROWSER_ROWS) if (!other.union) ownFiles(root, map, other, out);
     expand(root, NO_BROWSER_ROW, out);
   } else ownFiles(root, map, r, out);
-  return [...out].sort();
+  const sorted = [...out].sort();
+  rowMemo.set(key, sorted);
+  return sorted;
 }
 
 /** The rows, in `BROWSER_ROWS` order, whose files hold a changed path. */
@@ -250,15 +354,20 @@ export function placedByBrowser(root: string, map: ImpactMap): (path: string) =>
 
 /**
  * What the browser map cannot place, one message per problem: `unnamed bundle file: <path>` (a bundle file no row but
- * the smoke names, and `NO_BROWSER_ROW` lacks) and `missing area: <path>` (an area or a `NO_BROWSER_ROW` entry the
- * root lacks; a prefix as a directory). Empty on a complete map.
+ * the smoke names, and `NO_BROWSER_ROW` lacks), `leg-run NO_BROWSER_ROW entry: <path>` (an entry a spine row, so a
+ * Chrome leg or cell, holds: its "no leg runs it" is false) and `missing area: <path>` (an area or a `NO_BROWSER_ROW`
+ * entry the root lacks; a prefix as a directory). Empty on a complete map.
  */
 export function browserProblems(root: string, map: ImpactMap): string[] {
   const problems: string[] = [];
   const named = new Set<string>();
   for (const r of BROWSER_ROWS) if (!r.union) for (const f of rowFiles(root, map, r.id)) named.add(f);
-  expand(root, NO_BROWSER_ROW, named);
-  for (const f of bundleFiles(root)) if (!named.has(f)) problems.push(`unnamed bundle file: ${f}`);
+  const noRow = new Set<string>();
+  expand(root, NO_BROWSER_ROW, noRow);
+  for (const f of bundleFiles(root)) if (!named.has(f) && !noRow.has(f)) problems.push(`unnamed bundle file: ${f}`);
+  const legRun = new Set<string>();
+  for (const r of BROWSER_ROWS) if (r.id === 'spine' || r.spine) for (const f of rowFiles(root, map, r.id)) legRun.add(f);
+  for (const f of [...noRow].sort()) if (legRun.has(f)) problems.push(`leg-run NO_BROWSER_ROW entry: ${f}`);
   for (const a of new Set([...BROWSER_ROWS.flatMap((r) => r.areas), ...NO_BROWSER_ROW])) {
     const abs = join(root, a);
     const ok = existsSync(abs) && (a.endsWith('/') ? statSync(abs).isDirectory() : statSync(abs).isFile());

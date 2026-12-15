@@ -115,6 +115,10 @@ test('every file the page bundle reaches is named by a browser row or NO_BROWSER
   expect(BROWSER_PROBLEMS.filter((p) => p.startsWith('unnamed bundle file: '))).toEqual([]);
 });
 
+test('no Chrome leg or cell runs a NO_BROWSER_ROW entry (SP7d D19)', () => {
+  expect(BROWSER_PROBLEMS.filter((p) => p.startsWith('leg-run NO_BROWSER_ROW entry: '))).toEqual([]);
+});
+
 test('every browser area exists (SP7d D19)', () => {
   expect(BROWSER_PROBLEMS.filter((p) => p.startsWith('missing area: '))).toEqual([]);
 });

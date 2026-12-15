@@ -265,6 +265,24 @@ describe('the browser map (SP7d D19)', () => {
     for (const u of BENCH_UNITS) expect(hit, u).toContain(u);
   });
 
+  // Review fix (Task 5): a row's files are its areas' value closure, so the modules a leg runs through select it.
+  test('a generator-core change hits L0-L6 through the closure of gen and light', () => {
+    expect(browserRowsHit(ROOT, map, ['src/core/noise/normal.ts'])).toContain('L0-L6');
+  });
+
+  test('modules the spine runs hit every bench unit and the flight and enter cells', () => {
+    for (const p of ['src/daynight/dayNight.ts', 'src/player/fly.ts', 'src/world/store/store.ts', 'src/core/hash.ts']) {
+      const hit = browserRowsHit(ROOT, map, [p]);
+      for (const u of [...BENCH_UNITS, 'flight', 'enter'] as const) expect(hit, `${p} → ${u}`).toContain(u);
+    }
+  });
+
+  test('the edit history, the paste blocks and the edit latency hit L7-L14', () => {
+    for (const p of ['src/ui/world/blockHistory.ts', 'src/ui/world/pasteBlocks.ts', 'src/ui/world/editLatency.ts']) {
+      expect(browserRowsHit(ROOT, map, [p]), p).toContain('L7-L14');
+    }
+  });
+
   test('placedByBrowser places src/main.ts and src/ui/styles.css', () => {
     const placed = placedByBrowser(ROOT, map);
     expect(placed('src/main.ts')).toBe(true);
