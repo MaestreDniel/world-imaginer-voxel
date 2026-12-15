@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { ROOT } from '../arch/scan';
+import { BENCH_UNITS, browserRowsHit, bundleFiles, placedByBrowser, rowFiles } from '../harness/browserMap';
 import {
   buildImpactMap, changedNewLines, DATA_EDGES, isDocPath, mapProblems, scanBundleEntries, scanDataReads, selectRows,
   thresholdIdRanges, thresholdIdsOfLines, type ChangedFile,
@@ -240,6 +241,41 @@ describe('data and bundle edges (SP7d D18)', () => {
       'undeclared data read: test/unit/r.test.ts → test/goldens.json',
       ...declared.map((p) => `declared path missing: ${reader} → ${p}`),
     ].sort());
+  });
+});
+
+describe('the browser map (SP7d D19)', () => {
+  const map = buildImpactMap(ROOT);
+
+  test('bundleFiles starts at index.html', () => {
+    const files = bundleFiles(ROOT);
+    for (const f of ['index.html', 'src/main.ts', 'src/ui/world/worldPage.ts', 'src/workers/sim.worker.ts']) expect(files, f).toContain(f);
+    expect(files.filter((f) => f.startsWith('test/'))).toEqual([]);
+  });
+
+  test('a sim change hits L15 and the smoke, not L0-L6', () => {
+    const hit = browserRowsHit(ROOT, map, ['src/sim/fluidSim.ts']);
+    expect(hit).toContain('L15');
+    expect(hit).toContain('smoke');
+    expect(hit).not.toContain('L0-L6');
+  });
+
+  test('a spine change hits every bench unit', () => {
+    const hit = browserRowsHit(ROOT, map, ['src/ui/world/worldPage.ts']);
+    for (const u of BENCH_UNITS) expect(hit, u).toContain(u);
+  });
+
+  test('placedByBrowser places src/main.ts and src/ui/styles.css', () => {
+    const placed = placedByBrowser(ROOT, map);
+    expect(placed('src/main.ts')).toBe(true);
+    expect(placed('src/ui/styles.css')).toBe(true);
+  });
+
+  test('rowFiles is sorted and holds the spine for a spine row', () => {
+    const files = rowFiles(ROOT, map, 'L15');
+    expect(files).toContain('src/ui/world/worldPage.ts');
+    expect(files).toContain('src/sim/permanence.ts');
+    expect(files).toEqual([...files].sort());
   });
 });
 

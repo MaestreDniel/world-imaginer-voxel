@@ -3,11 +3,14 @@
  * `persist`, `ui/world` and the PNG harness stop reaching the sim, the task handler and the cross-section UI through
  * a constant or a palette; a leaf imports nothing but other leaves and the prefixes `LEAVES` allows it. The map's own
  * modules stay loadable by plain Node (spec §4.1, "Dependency-free"). The map is complete (D16, D18): every check has
- * a row, every data read under `test/**` and every bundled entry is declared, every declared path exists.
+ * a row, every data read under `test/**` and every bundled entry is declared, every declared path exists. The browser
+ * map is complete (D19): every file the page bundle reaches is named, every area exists, the bench units cover the legs.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
+import { ALL_LEGS } from '../../src/ui/world/bench';
+import { BENCH_UNIT_LEGS, BENCH_UNITS, browserProblems } from '../harness/browserMap';
 import { BUNDLE_EDGES, buildImpactMap, DATA_EDGES, mapProblems, scanDataReads } from '../harness/impactMap';
 import { blankJs, extractEdges, listFiles, resolveTarget, ROOT } from './scan';
 
@@ -24,12 +27,13 @@ const LEAVES: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * The modules plain Node loads before `npm ci` (spec §4.1, "Dependency-free"): they import only Node built-ins and each
- * other, with `.ts` on every relative specifier (Tasks 5-7 append `browserMap.ts`, `sentinels.ts`, `test/tools/select.ts`).
+ * other, with `.ts` on every relative specifier (Tasks 6-7 append `sentinels.ts`, `test/tools/select.ts`).
  */
-const PLAIN_NODE = ['test/harness/impactMap.ts', 'test/harness/metricCalls.ts', 'test/arch/scan.ts'];
+const PLAIN_NODE = ['test/harness/impactMap.ts', 'test/harness/metricCalls.ts', 'test/harness/browserMap.ts', 'test/arch/scan.ts'];
 
 const MAP = buildImpactMap(ROOT);
 const PROBLEMS = mapProblems(ROOT);
+const BROWSER_PROBLEMS = browserProblems(ROOT, MAP);
 
 /** The resolved repo targets of `from`'s non-type edges, one hop. */
 function valueTargets(from: string): string[] {
@@ -105,4 +109,16 @@ test('a directory-read reader declares every `.json` literal it opens (SP7d D18)
     }
   }
   expect(problems).toEqual([]);
+});
+
+test('every file the page bundle reaches is named by a browser row or NO_BROWSER_ROW (SP7d D19)', () => {
+  expect(BROWSER_PROBLEMS.filter((p) => p.startsWith('unnamed bundle file: '))).toEqual([]);
+});
+
+test('every browser area exists (SP7d D19)', () => {
+  expect(BROWSER_PROBLEMS.filter((p) => p.startsWith('missing area: '))).toEqual([]);
+});
+
+test('the bench units cover ALL_LEGS once each, in script order (SP7d D19)', () => {
+  expect(BENCH_UNITS.flatMap((u) => BENCH_UNIT_LEGS[u])).toEqual(ALL_LEGS.map((l) => l.name));
 });
