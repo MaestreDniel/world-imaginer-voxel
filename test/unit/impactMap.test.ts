@@ -1,7 +1,8 @@
 /**
- * The derived impact map (SP7d spec §4.1, D16-D17): one row per unit file, integration file, metric id, golden file
- * and the Node bench; closures over non-type imports (worker edges included); global triggers; `test/thresholds.ts`
- * edits scoped per metric id by their hunks. Fixture repos are temporary trees; the rest reads the repo itself.
+ * The derived impact map (SP7d spec §4.1-§4.2, D16-D18): one row per unit file, integration file, metric id, golden
+ * file and the Node bench; closures over non-type imports (worker edges included) plus the declared data and bundle
+ * edges; global triggers; `test/thresholds.ts` edits scoped per metric id by their hunks; the scans the completeness
+ * check reads. Fixture repos are temporary trees; the rest reads the repo itself.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,8 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { ROOT } from '../arch/scan';
 import {
-  buildImpactMap, changedNewLines, isDocPath, selectRows, thresholdIdRanges, thresholdIdsOfLines, type ChangedFile,
+  buildImpactMap, changedNewLines, DATA_EDGES, isDocPath, mapProblems, scanBundleEntries, scanDataReads, selectRows,
+  thresholdIdRanges, thresholdIdsOfLines, type ChangedFile,
 } from '../harness/impactMap';
 import { findMetricCalls as viaMetric } from '../harness/metric';
 import { findMetricCalls } from '../harness/metricCalls';
@@ -90,6 +92,8 @@ describe('the map on the repo', () => {
     expect(scoped.rows.some((r) => r.row.key === 'unit:test/unit/biomeTableModel.test.ts')).toBe(true);
     const unscoped = selectRows(map, [M('test/thresholds.ts')], { thresholdsText: THRESHOLDS_TEXT, thresholdLines: [1] });
     expect(unscoped.full).toBe('unscoped test/thresholds.ts line 1');
+    const noLines = selectRows(map, [M('test/thresholds.ts')], { thresholdsText: THRESHOLDS_TEXT, thresholdLines: [] });
+    expect(noLines.full).toBe('unscoped test/thresholds.ts (no hunk lines)');
   });
 
   test('a generator change selects the goldens', () => {
@@ -147,6 +151,95 @@ describe('threshold scopes', () => {
 
   test('changedNewLines', () => {
     expect(changedNewLines('@@ -3,0 +4,2 @@\n+a\n+b\n@@ -10,1 +11,0 @@\n-c')).toEqual([4, 5, 11, 12]);
+  });
+});
+
+describe('data and bundle edges (SP7d D18)', () => {
+  const map = buildImpactMap(ROOT);
+  const keysOf = (s: ReturnType<typeof selectRows>) => new Set(s.rows.map((r) => r.row.key));
+
+  test('scanDataReads resolves relative, root and prefix reads and skips comments', () => {
+    const root = fixture({
+      'test/unit/r.test.ts': [
+        "const ROOT_DIR = '/';",
+        "const name = 'a.json';",
+        "readFileSync(new URL('../goldens.json', import.meta.url));",
+        'readFileSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7c/sim-tick.json`);',
+        'existsSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp6b/${name}`);',
+        "readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url));",
+        "// readFileSync('test/baselines.json')",
+        "readFileSync('test/fixtures/missing.json');",
+      ].join('\n'),
+      'test/goldens.json': '{}',
+      'test/baselines.json': '{}',
+      'docs/superpowers/specs/assets/sp7c/sim-tick.json': '{}',
+      'docs/superpowers/specs/assets/sp6b/a.json': '{}',
+      'src/ui/world/worldPage.ts': 'export {};',
+    });
+    expect(scanDataReads(root, 'test/unit/r.test.ts')).toEqual([
+      'docs/superpowers/specs/assets/sp6b/', 'docs/superpowers/specs/assets/sp7c/sim-tick.json', 'src/ui/world/worldPage.ts',
+      'test/goldens.json',
+    ]);
+  });
+
+  test('scanBundleEntries reads entry literals and the default entry\'s call sites, not comments', () => {
+    const root = fixture({
+      'test/harness/a.ts': "export const p = buildNodeTaskWorker(dir, { entry: 'test/harness/regionWorker.ts' });\n",
+      'test/harness/b.ts': "export const p = buildNodeTaskWorker('x');\n",
+      'test/harness/c.ts': "/**\n * {entry: 'test/harness/fuzzWorker.ts'}\n */\nexport {};\n",
+    });
+    expect(scanBundleEntries(root, 'test/harness/a.ts')).toEqual(['test/harness/regionWorker.ts']);
+    expect(scanBundleEntries(root, 'test/harness/b.ts')).toEqual(['src/workers/taskHandler.ts']);
+    expect(scanBundleEntries(root, 'test/harness/c.ts')).toEqual([]);
+  });
+
+  test('a data edge selects its readers; a deleted asset selects them too', () => {
+    const asset = 'docs/superpowers/specs/assets/sp7c/sim-tick.json';
+    const fluidSim = map.rows.filter((r) => r.key.startsWith('metric:test/metrics/fluidSim.metric.ts#')).map((r) => r.key);
+    expect(fluidSim.length).toBeGreaterThan(0);
+    for (const status of ['M', 'D'] as const) {
+      const s = selectRows(map, [{ path: asset, status, oldPath: null }]);
+      expect(s.full, status).toBeNull();
+      const keys = keysOf(s);
+      for (const key of [...fluidSim, 'bench:test/bench/noise.bench.ts']) expect(keys.has(key), `${status} ${key}`).toBe(true);
+      expect([...keys].filter((k) => k.startsWith('metric:test/metrics/g1.metric.ts#')), status).toEqual([]);
+    }
+    const goldens = selectRows(map, [M('test/goldens.json')]);
+    const goldenRows = map.rows.filter((r) => r.kind === 'golden');
+    expect(goldenRows.length).toBeGreaterThan(0);
+    for (const r of goldenRows) expect(keysOf(goldens).has(r.key), r.key).toBe(true);
+    expect(goldens.goldens).toBe(true);
+    expect(selectRows(map, [M('test/thresholds.lock.json')]).full).toBeNull();
+  });
+
+  test('a bundle edge reaches the bundled entry\'s closure', () => {
+    expect(map.closureOf('test/harness/region.ts').has('test/harness/regionWorker.ts')).toBe(true);
+    expect(map.closureOf('test/integration/streaming.test.ts').has('src/workers/taskHandler.ts')).toBe(true);
+    // Its only path to the task handler is the default entry of its `buildNodeTaskWorker('taskHandler')` call.
+    expect(map.closureOf('test/integration/twoWorkers.test.ts').has('src/workers/taskHandler.ts')).toBe(true);
+    expect(map.closureOf('test/harness/nodeWorker.ts').has('src/workers/taskHandler.ts')).toBe(false);
+    expect(map.closureOf('test/harness/caveSites.ts').has('src/workers/taskHandler.ts'))
+      .toBe(map.closureOf('test/harness/caveRegionWorker.ts').has('src/workers/taskHandler.ts'));
+  });
+
+  test('mapProblems names each kind', () => {
+    const reader = 'test/metrics/fluidSim.metric.ts';
+    const declared = DATA_EDGES[reader] ?? [];
+    expect(declared.length).toBeGreaterThan(0);
+    const root = fixture({
+      'test/unit/r.test.ts': "export const t = readFileSync(new URL('../goldens.json', import.meta.url));\n",
+      'test/goldens.json': '{}',
+      'test/unit/w.test.ts': "export const p = buildNodeTaskWorker('w', { entry: 'test/harness/w.ts' });\n",
+      'test/harness/w.ts': 'export {};',
+      [reader]: "metricTest('F1', ['a'], () => {});\n",
+      'test/bench/other.bench.ts': 'export {};',
+    });
+    expect(mapProblems(root).sort()).toEqual([
+      'no row: test/bench/other.bench.ts',
+      'undeclared bundle entry: test/unit/w.test.ts → test/harness/w.ts',
+      'undeclared data read: test/unit/r.test.ts → test/goldens.json',
+      ...declared.map((p) => `declared path missing: ${reader} → ${p}`),
+    ].sort());
   });
 });
 

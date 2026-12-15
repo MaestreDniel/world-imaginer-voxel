@@ -2,13 +2,14 @@
  * The impact map's import rules (SP7d spec §4.2, D18). Three hub edges are cut into leaf modules, so `protocol`,
  * `persist`, `ui/world` and the PNG harness stop reaching the sim, the task handler and the cross-section UI through
  * a constant or a palette; a leaf imports nothing but other leaves and the prefixes `LEAVES` allows it. The map's own
- * modules stay loadable by plain Node (spec §4.1, "Dependency-free").
+ * modules stay loadable by plain Node (spec §4.1, "Dependency-free"). The map is complete (D16, D18): every check has
+ * a row, every data read under `test/**` and every bundled entry is declared, every declared path exists.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { buildImpactMap } from '../harness/impactMap';
-import { extractEdges, resolveTarget, ROOT } from './scan';
+import { BUNDLE_EDGES, buildImpactMap, DATA_EDGES, mapProblems, scanDataReads } from '../harness/impactMap';
+import { blankJs, extractEdges, listFiles, resolveTarget, ROOT } from './scan';
 
 /**
  * Each leaf → the path prefixes its value closure may reach besides itself and other leaves. `voxelPalette.ts` may also
@@ -28,6 +29,7 @@ const LEAVES: Readonly<Record<string, readonly string[]>> = {
 const PLAIN_NODE = ['test/harness/impactMap.ts', 'test/harness/metricCalls.ts', 'test/arch/scan.ts'];
 
 const MAP = buildImpactMap(ROOT);
+const PROBLEMS = mapProblems(ROOT);
 
 /** The resolved repo targets of `from`'s non-type edges, one hop. */
 function valueTargets(from: string): string[] {
@@ -61,11 +63,45 @@ test('the map modules import only Node built-ins and each other (SP7d §4.1)', (
   const problems: string[] = [];
   for (const file of PLAIN_NODE) {
     for (const e of extractEdges(file, readFileSync(join(ROOT, file), 'utf8'))) {
-      // A `new URL(…, import.meta.url)` names data or a directory, not a module.
-      if (e.kind === 'url') continue;
+      // A `new URL('<dir>/', import.meta.url)` names a directory (the root), not a module.
+      if (e.kind === 'url' && (e.spec.endsWith('/') || /(^|\/)\.\.?$/.test(e.spec))) continue;
       const t = resolveTarget(file, e.spec, e.kind, ROOT);
       if (t.kind !== 'builtin' && !(t.kind === 'repo' && PLAIN_NODE.includes(t.path))) problems.push(`${file}:${e.line} ${e.kind} '${e.spec}'`);
       if (e.spec.startsWith('.') && !e.spec.endsWith('.ts')) problems.push(`${file}:${e.line} '${e.spec}' has no .ts extension`);
+    }
+  }
+  expect(problems).toEqual([]);
+});
+
+test('every check that imports code has a row (SP7d D16)', () => {
+  expect(PROBLEMS.filter((p) => p.startsWith('no row: '))).toEqual([]);
+});
+
+test('every data read under test/** is declared (SP7d D18)', () => {
+  expect(PROBLEMS.filter((p) => p.startsWith('undeclared data read: ') || p.startsWith('declared path missing: '))).toEqual([]);
+  // A declared reader is a file of the repo (a stale key would declare nothing).
+  expect([...Object.keys(DATA_EDGES), ...Object.keys(BUNDLE_EDGES)].filter((f) => !existsSync(join(ROOT, f)))).toEqual([]);
+});
+
+test('every bundled entry is declared (SP7d D18)', () => {
+  expect(PROBLEMS.filter((p) => p.startsWith('undeclared bundle entry: '))).toEqual([]);
+});
+
+test('a directory-read reader declares every `.json` literal it opens (SP7d D18)', () => {
+  // Plan: a directory read is declared by its prefix or by exact files under it, so each `'<name>.json'` the reader
+  // names is declared under every scanned directory that holds it (names held by none, as records it writes, are not
+  // opened there).
+  const covered = (reader: string, path: string) => (DATA_EDGES[reader] ?? []).some((d) => d === path || (d.endsWith('/') && path.startsWith(d)));
+  const problems: string[] = [];
+  for (const file of listFiles(ROOT, 'test', ['.ts', '.mts', '.mjs'], ['test/.cache', 'test/metrics/.out', 'test/arch/fixtures'])) {
+    const dirs = scanDataReads(ROOT, file).filter((p) => p.endsWith('/'));
+    if (dirs.length === 0) continue;
+    const code = blankJs(readFileSync(join(ROOT, file), 'utf8'), { strings: false });
+    const names = new Set([...code.matchAll(/(['"`])([\w.-]+\.json)\1/g)].map((m) => m[2]!));
+    for (const name of names) {
+      for (const dir of dirs) {
+        if (existsSync(join(ROOT, dir, name)) && !covered(file, `${dir}${name}`)) problems.push(`${file} → ${dir}${name}`);
+      }
     }
   }
   expect(problems).toEqual([]);
