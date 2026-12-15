@@ -1,7 +1,7 @@
 # SP7d — Simpler water, lighter measurement (Design)
 
 Date: 2026-12-15
-Status: **draft, awaiting the user's approval of the whole spec** (builder check and fact check done 2026-12-15; the saves point and approvals I-II answered by the user 2026-12-15). Size: **M+, about 28 plan tasks, realistic ceiling 31** (§15). Branch `sp7d/water-simple-measure`, from `main` 37508096 ("docs: mark SP7c's last four uncommitted frames evidence-only").
+Status: **APPROVED 2026-12-15** (the user: "Apruebo el diseño, pasa al plan de tareas"; builder check and fact check done; the saves point and approvals I-II answered by the user the same day). Size: **M+, about 28 plan tasks, realistic ceiling 31** (§15). Branch `sp7d/water-simple-measure`, from `main` 37508096 ("docs: mark SP7c's last four uncommitted frames evidence-only").
 
 This spec turns the user's SP7d decisions (`.superpowers/sp7d/decisions.md`, 2026-12-11 to 2026-12-15, binding) into rules, values and tests. Items quoted as the user's words or choices are agreed. Every other decision is marked **controller's call** with its reason, or is put to the user below. SP7d has two parts, in this order: (1) change-based measurement, with an impact map derived automatically from the code's imports and CI headroom; (2) the water simplification ("big water is endless; small water and your water move"). **No generator change:** `GENERATOR_VERSION` stays 10 and the 68 goldens are unchanged. The generated water fronts move to a new later SP, **SP7f** (controller's name).
 
