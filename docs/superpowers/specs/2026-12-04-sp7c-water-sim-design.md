@@ -1722,16 +1722,55 @@ In English, check by check (§13.3):
 8. **`lakeBySea`**: OK.
 9. **Undo** near moved water with its notice, **the simulation distance** (flying away), **the HUD** (F3, its sim line and "+n deferred") and **the old saved world**: OK.
 
-**The verdict:** the check passed with observations, and nothing is fixed in SP7c. The user chose "Cerrar SP7c; arranca SP7d": SP7c closes now, and simplifying the water physics is SP7d's first design point (rulings R77). Nothing is retuned: `GENERATOR_VERSION` stays 10, with the 68 goldens unchanged. Production keeps SP7c's behaviour until SP7d. Each observation is routed below. Each hand-off is in §17 and in master §10's receiving line, pinned in 'master spec amendments (SP7c §16)'; the backlog's in `docs/backlog.md`.
+**The verdict:** the check passed with observations, and nothing is fixed in SP7c. The user chose the option "Cerrar SP7c; arranca SP7d (Recomendado)": SP7c closes now, and simplifying the water physics is SP7d's first design point (rulings R77). Nothing is retuned: `GENERATOR_VERSION` stays 10, with the 68 goldens unchanged. Production keeps SP7c's behaviour until SP7d. Each observation is routed below. Each hand-off is in §17 and in master §10's receiving line, pinned in 'master spec amendments (SP7c §16)'; the backlog's in `docs/backlog.md`.
 
 | # | observation | receiver | why there |
 |---|---|---|---|
 | 1 | `lakeRim`: the water left resting after the drain is not quite level. | the backlog | The user's word: "Queda anotado en el backlog", a minor issue for now. |
 | 2 | `springFall`: more blocks near the cut fall can "break" the stream; water the user moved that reaches the large lake beside it makes the lake itself fall, and the drain runs at the update cap with about +4,000-5,000 deferred. `floodedCave` shows the same when the volume to drain is large. | SP7d, its first design point | The user rates it important and proposes simplifying the physics ("Mi propuesta es simplificar estas físicas y desde ahí avanzar con el SP"), with large volumes behaving as `seaCave` does (staying full). The deferred updates are D39's price at the update cap (`SIM_MAX_UPDATES` 256), shown to the user at the drain-pace review (Task 46) and seen at the production check; the user now asks to bound the volume that moves. SP7d already owns `fluidRules.ts`'s reset after a fall (§17), and the user's remark at the drain-pace review ("no persigo el máximo realismo") holds for it. |
-| 3 | `bucketPlain`: placing and taking the bucket leaves strange thin water. | SP7d, the same work block as 2 | The user's choice ("Junto a la simplificación"): it is finite water's behaviour after an edit, the rules the simplification revisits. Its cause is not diagnosed in SP7c. |
+| 3 | `bucketPlain`: placing and taking the bucket leaves strange thin water. | SP7d, the same work block as 2 | The user's option choice ("Junto a la simplificación (Recomendado)"): it is finite water's behaviour after an edit, the rules the simplification revisits. Its cause is not diagnosed in SP7c. |
 | 4 | Firefox's sim cost (the production check, Task 50 Step 3: `floodTickP95` 7.02 ms, about 2.2× Chrome's 3.14 ms). | SP11 | Recorded, not gated (§12.3); SP11's presets and per-browser budgets may read it (rulings R74, R76). |
 
 With this check, SP7c is complete ("docs: SP7c complete").
+
+### Minors closed by SP7d's first commit (rulings R78)
+
+Rulings R78 deferred three minors to SP7d's first docs touch (the SP7d spec §13). SP7d's Task 1 closes them here.
+
+1. **§13.3 check 7's two bucket items.** §13.3's bucket line ("a bucket placed and taken, a block taken from a lake, and the empty bucket on the sea", the user's check 7) holds two items that the user's check (Task 51) did not address: a block taken from a lake, and the empty bucket on the sea. The user answered only `bucketPlain`'s bucket placed and taken. Both were covered by the agent's Chrome Step 2 in the production check (above, "The production check (Task 50)", "The buckets through the page's real click path"). The empty bucket was refused on the open sea, with no history step and no notice. As the control, the same click took `lakeBySea`'s lake, which is finite: a block taken from a lake.
+2. **The job tables of push runs 49115561049 and 49132163089.** Both are docs pushes to `main` on a slow afternoon runner, not §19's measured cold pairs (rulings R68, R70, R76, R78). They were read with `gh run view <id> --json jobs`. Each job's start and end are given from the first job's start (`changes`), then its duration; the wall runs from `changes`' start to `ci-ok`'s end. Each run had 23 jobs: 20 test jobs plus `changes`, `metrics-merge` and `ci-ok`. Every job was green and none queued (every test job started at 0:10-0:12 on 49115561049 and 0:17-0:19 on 49132163089).
+
+| job | 49115561049 (a904210, `docs(sp7c): the production check`) | 49132163089 (fa8f0ef, `docs: SP7c complete`) |
+|---|---|---|
+| **wall** | **6:11** | **6:02** |
+| changes | 0:00 → 0:09, 0:09 | 0:00 → 0:16, 0:16 |
+| check | 0:11 → 6:06, **5:55** | 0:18 → 5:25, 5:07 |
+| unit (heavy-a) | 0:11 → 4:50, 4:39 | 0:18 → 5:56, **5:38** |
+| unit (heavy-b) | 0:11 → 5:17, 5:06 | 0:18 → 5:23, 5:05 |
+| unit (liveness) | 0:11 → 2:51, 2:40 | 0:18 → 3:14, 2:56 |
+| unit (rest) | 0:11 → 3:42, 3:31 | 0:17 → 3:20, 3:03 |
+| metrics-fast (caves-clipboard-dt1) | 0:10 → 3:44, 3:34 | 0:18 → 3:56, 3:38 |
+| metrics-fast (rest) | 0:11 → 3:39, 3:28 | 0:18 → 3:33, 3:15 |
+| metrics-fast (surface) | 0:11 → 4:19, 4:08 | 0:18 → 3:21, 3:03 |
+| metrics-fast (terrain-edit) | 0:11 → 3:43, 3:32 | 0:17 → 4:54, 4:37 |
+| metrics-quick (caves) | 0:11 → 3:52, 3:41 | 0:17 → 2:47, 2:30 |
+| metrics-quick (caves-biomes-persist) | 0:11 → 5:10, 4:59 | 0:18 → 3:30, 3:12 |
+| metrics-quick (caves-presets-edit-clipboard) | 0:11 → 3:34, 3:23 | 0:18 → 4:40, 4:22 |
+| metrics-quick (region-params) | 0:11 → 3:50, 3:39 | 0:18 → 2:41, 2:23 |
+| metrics-quick (render) | 0:11 → 5:19, 5:08 | 0:19 → 3:40, 3:21 |
+| metrics-quick (rest) | 0:11 → 4:15, 4:04 | 0:18 → 4:10, 3:52 |
+| metrics-quick (surface-large-slice-0) | 0:11 → 3:29, 3:18 | 0:18 → 2:52, 2:34 |
+| metrics-quick (surface-large-slice-1) | 0:11 → 2:45, 2:34 | 0:18 → 3:41, 3:23 |
+| metrics-quick (terrain-large-waterfalls-slice-0) | 0:11 → 3:16, 3:05 | 0:18 → 4:50, 4:32 |
+| metrics-quick (terrain-large-waterfalls-slice-1) | 0:11 → 4:03, 3:52 | 0:18 → 5:33, 5:15 |
+| metrics-quick (terrain-surface-default) | 0:12 → 4:38, 4:26 | 0:18 → 2:43, 2:25 |
+| metrics-merge (after metrics-quick) | 5:21 → 5:35, 0:14 | 5:35 → 5:54, 0:19 |
+| `ci-ok` | 6:08 → 6:11, 0:03 | 5:59 → 6:02, 0:03 |
+
+Timestamps (UTC), 2026-12-13: 49115561049 13:29:20-13:35:31, 49132163089 16:08:59-16:15:01.
+
+The wall is set by `check` on 49115561049: it ended at 6:06 and `ci-ok` at 6:11. On 49132163089 it is set by `unit (heavy-a)`: it ended at 5:56 and `ci-ok` at 6:02. Read from the run's creation to its last update, the walls are 6:14 (13:29:18-13:35:32), the figure "The production check (Task 50)" quotes for 49115561049, and 6:06 (16:08:56-16:15:02).
+3. **The "(Recomendado)" suffix.** The two routing choices in "The user's check (Task 51)" were options the user picked from the AskUserQuestion choices, each offered with its "(Recomendado)" suffix, as `.superpowers/sp7c/decisions.md` records them (the 2026-12-13 routing entry): "Cerrar SP7c; arranca SP7d (Recomendado)" and "Junto a la simplificación (Recomendado)". Both are now quoted whole and named as option choices. "Queda anotado en el backlog" is the user's own words and stays as it is.
 
 ## Threshold log
 

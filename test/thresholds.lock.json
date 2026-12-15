@@ -1,5 +1,5 @@
 {
-  "sha256": "42543fac173eb4e6c907e87dfa64a4941942de9dc1128034d05fa3f9f0fa9cb1",
+  "sha256": "0d1b16565106641dbea2ecd2fb3776b6d1d432d3962d00f5c160152878c4010d",
   "canonical": {
     "startedSps": [
       "SP0",
@@ -21,7 +21,8 @@
       "SP6b",
       "SP7a",
       "SP7b",
-      "SP7c"
+      "SP7c",
+      "SP7d"
     ],
     "thresholds": {
       "A1": {
@@ -450,7 +451,7 @@
           "max": 8.1
         },
         "waterWall": {
-          "activeFrom": "SP7d",
+          "activeFrom": "SP7f",
           "max": 3.3
         }
       },

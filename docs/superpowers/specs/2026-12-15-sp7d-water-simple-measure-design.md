@@ -521,6 +521,16 @@ A scratch scan, as SP7c's Task 45, re-reads the poses (the choice of scenes is a
 
 (Filled during and at the exit: the map's selection on SP7d's own commits; the CI cold pairs at MP1 and at the exit with their job tables; the leg calibration; F1-F3, A2, DT1, P1 and L15 readings; the review links' shots; the user's saves decision; the user's check.)
 
+### Measurement (Tasks 2-12)
+
+### Water (Tasks 13-24)
+
+### Laptop session (Task 26)
+
+### Milestone and exit (Tasks 27-28)
+
 ## Threshold log
 
 Added by the first commit, in SP7c's format: one line per change, naming TIGHTEN or LOOSEN and its approval.
+
+- 2026-12-15 — SP7d Task 1: startedSps gains 'SP7d' (TIGHTEN, spec §13); C7.waterWall activeFrom 'SP7d' → 'SP7f' (LOOSEN of when, approval I: "Sí, a SP7f (Recomendado)").
