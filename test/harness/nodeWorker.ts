@@ -27,7 +27,7 @@ import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Worker } from 'node:worker_threads';
 import { build } from 'vite';
-import { LIMBO_RETRY_MS } from '../../src/workers/taskHandler';
+import { LIMBO_RETRY_MS } from '../../src/workers/workerLimits';
 
 /**
  * Posts one message to `w` and waits for its single reply (the one shared helper of every worker-thread test, SP3b

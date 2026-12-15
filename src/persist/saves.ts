@@ -24,7 +24,7 @@ import { isProfileId, isProfileReady, resolveProfile, type ProfileId } from '../
 import { SCHEMA, type Params } from '../core/params/schema';
 import { genKey, stageHashes } from '../core/stage/hash';
 import { NO_ENTRY } from '../sim/diffStore';
-import { MAX_STEP_EDITS } from '../sim/edits';
+import { MAX_STEP_EDITS } from '../sim/editLimits';
 import { REGISTRY } from '../world/blocks';
 import { FLUID_FINITE, FLUID_WATER, fluidFlagOk, fluidType } from '../world/blocks/fluid';
 import type { ColumnDiff } from '../world/store/api';

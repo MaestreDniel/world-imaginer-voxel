@@ -24,7 +24,8 @@
 import { MAX_Y, WINDOW_HALF } from '../../core/coords';
 import { MIN_Y } from '../../core/constants';
 import { cellIntersects, type BodyBox } from '../../player/interaction';
-import { MAX_STEP_EDITS, type Edit } from '../../sim/edits';
+import { MAX_STEP_EDITS } from '../../sim/editLimits';
+import type { Edit } from '../../sim/edits';
 import { COLLIDE } from '../../world/blocks/index';
 import { COLLIDE_NONE } from '../../world/blocks/kinds';
 import { turnedCell, turnedSize, type Clipboard } from './clipboard';

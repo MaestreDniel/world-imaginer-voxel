@@ -1,13 +1,13 @@
 /**
  * PNG slices of a generated region (SP3a spec §6.1): a small PNG encoder over `node:zlib` (8-bit RGBA, one IDAT,
  * filter 0 on every row) and vertical (an x or a z plane) and horizontal (a y plane) slices drawn with the Voxels
- * palette of the cut line (§5.2, `src/ui/crossSection/voxels.ts`): air in a sky colour, stone grey, bedrock near
- * black, water blue darkening with depth below the water surface, and the sea-level line at y 63 on the air of
+ * palette of the cut line (§5.2, `src/ui/crossSection/voxelPalette.ts`): air in a sky colour, stone grey, bedrock
+ * near black, water blue darkening with depth below the water surface, and the sea-level line at y 63 on the air of
  * vertical slices.
  */
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import { SEA_LEVEL_Y, VOXEL_COLORS, voxelRgb, type Rgb } from '../../src/ui/crossSection/voxels';
+import { SEA_LEVEL_Y, VOXEL_COLORS, voxelRgb, type Rgb } from '../../src/ui/crossSection/voxelPalette';
 import { fluidType } from '../../src/world/blocks/fluid';
 import { AIR } from '../../src/world/blocks/index';
 import type { RegionView } from './region';
@@ -19,7 +19,10 @@ export interface RgbaImage {
   readonly rgba: Uint8Array;
 }
 
-/** The Voxels palette lives with the cut line's Voxels mode (§5.2), so the PNGs and the page draw the same colours. */
+/**
+ * The Voxels palette lives in the cut line's leaf `voxelPalette.ts` (§5.2; SP7d spec §4.2, D18), so the PNGs and the
+ * page draw the same colours.
+ */
 export { SEA_LEVEL_Y, VOXEL_COLORS, voxelRgb };
 const MIN_Y = -64;
 const MAX_Y = 319;

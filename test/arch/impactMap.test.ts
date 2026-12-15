@@ -1,0 +1,62 @@
+/**
+ * The impact map's import rules (SP7d spec §4.2, D18). Three hub edges are cut into leaf modules, so `protocol`,
+ * `persist`, `ui/world` and the PNG harness stop reaching the sim, the task handler and the cross-section UI through
+ * a constant or a palette; a leaf imports nothing but other leaves and the prefixes `LEAVES` allows it.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import { extractEdges, resolveTarget, ROOT } from './scan';
+
+/**
+ * Each leaf → the path prefixes its value closure may reach besides itself and other leaves. `voxelPalette.ts` may also
+ * reach the block registry and the flat-colour table (plan: spec §4.2's rule names only `core/` constants; `voxelRgb`
+ * needs `REGISTRY` and the flat colours, which import nothing of the sim, UI or workers).
+ */
+const LEAVES: Readonly<Record<string, readonly string[]>> = {
+  'src/sim/editLimits.ts': [],
+  'src/workers/workerLimits.ts': [],
+  'src/ui/crossSection/voxelPalette.ts': ['src/core/', 'src/textures/flatColors.ts', 'src/world/blocks/'],
+};
+
+/** The resolved repo targets of `from`'s non-type edges, one hop. */
+function valueTargets(from: string): string[] {
+  const out: string[] = [];
+  for (const e of extractEdges(from, readFileSync(join(ROOT, from), 'utf8'))) {
+    if (e.kind === 'type' || e.kind === 'type-import-expr') continue;
+    const t = resolveTarget(from, e.spec, e.kind, ROOT);
+    if (t.kind === 'repo') out.push(t.path);
+  }
+  return out;
+}
+
+/** Every repo file `path` reaches by non-type imports, `path` included (a local helper until Task 3's map). */
+function valueClosure(path: string): Set<string> {
+  const seen = new Set<string>([path]);
+  const queue = [path];
+  for (let p = queue.shift(); p !== undefined; p = queue.shift()) {
+    for (const t of valueTargets(p)) {
+      if (seen.has(t)) continue;
+      seen.add(t);
+      queue.push(t);
+    }
+  }
+  return seen;
+}
+
+test('leaves stay leaves (SP7d D18)', () => {
+  for (const [leaf, prefixes] of Object.entries(LEAVES)) {
+    expect(existsSync(join(ROOT, leaf)), `${leaf} exists`).toBe(true);
+    const outside = [...valueClosure(leaf)].filter((f) => f !== leaf && !(f in LEAVES) && !prefixes.some((p) => f.startsWith(p)));
+    expect(outside, leaf).toEqual([]);
+  }
+});
+
+test('the three hub edges stay cut (SP7d D18)', () => {
+  const cut: ReadonlyArray<readonly [string, string]> = [
+    ['src/workers/protocol.ts', 'src/sim/edits.ts'], ['src/persist/saves.ts', 'src/sim/edits.ts'],
+    ['src/ui/world/blockHistory.ts', 'src/sim/edits.ts'], ['src/ui/world/pasteBatch.ts', 'src/sim/edits.ts'],
+    ['test/harness/nodeWorker.ts', 'src/workers/taskHandler.ts'], ['test/harness/png.ts', 'src/ui/crossSection/voxels.ts'],
+  ];
+  for (const [from, to] of cut) expect(valueTargets(from), `${from} → ${to}`).not.toContain(to);
+});

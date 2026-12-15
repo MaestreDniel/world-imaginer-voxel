@@ -68,7 +68,7 @@
  *
  * SP5c (spec §3.3, D22): `readVolume` reads a box of at most `MAX_COPY_SIDE` a side for the `copy` message, in one read
  * section, a box outside the world answered `'outside'` with nothing read; `MAX_STEP_EDITS` is the one declaration of
- * the batch's length cap.
+ * the batch's length cap (both caps declared in the leaf `editLimits.ts`, SP7d D18, and re-exported here).
  */
 import { colKey, colKeyCx, colKeyCz, WINDOW_HALF, yInWorld } from '../core/coords';
 import { patchHeightmaps } from '../gen/pipeline/finalHeightmaps';
@@ -83,6 +83,7 @@ import type { ColumnDiff, ColumnView, EditWriter } from '../world/store/api';
 import type { SlabPool } from '../world/store/pool';
 import { StoreFull, type VoxelStore } from '../world/store/store';
 import { NO_ENTRY, type DiffStore } from './diffStore';
+import { MAX_COPY_SIDE } from './editLimits';
 import { CLASS_FINITE } from './permanence';
 
 /**
@@ -112,16 +113,8 @@ export interface Edit {
  */
 export const SUB_BATCH = 512;
 
-/**
- * The most edits one batch may hold (SP5c spec §3.3, §5; D31 kept it at 32,768): a cut, paste or move changes at most
- * this many voxels, and `parseToSim`'s `edits` guard refuses a longer batch. Declared once here, in the sim layer that
- * `workers/`, `persist/` and `ui/` may all value-import (`workers/` cannot import `ui/`), and imported by
- * `protocol.ts`, `blockHistory.ts` and `saves.ts`.
- */
-export const MAX_STEP_EDITS = 32_768;
-
-/** The longest side of a box the sim reads for a `copy` (SP5c spec §3.3, D22): a clipboard is at most 64 a side. */
-export const MAX_COPY_SIDE = 64;
+/** The batch's size caps live in a leaf (SP7d spec §4.2, D18), re-exported here for the sim's other users. */
+export { MAX_STEP_EDITS, MAX_COPY_SIDE } from './editLimits';
 
 /**
  * Why a batch was refused (§2.1): nothing of it was written. `'permanent'` (SP7c spec §6.4, D6): the empty bucket aimed

@@ -70,6 +70,7 @@ import { attachStore, StoreCorrupt, StoreFull, type VoxelStore } from '../world/
 import { runFieldProbe, runFieldSlice, sliceJobColumns, type FieldJobReply } from './fieldSliceJob';
 import { cellOf, findCaveProblem, landingProblem, parseToWorker, sliceRangeProblem, surfaceProbeProblem, type ErrorCode, type FromWorker, type PointCaveBiome, type ScopedJobType, type StatsMsg } from './protocol';
 import { createSliceJob, type SliceJob } from './sliceJob';
+import { LIMBO_RETRY_MS } from './workerLimits';
 import { decorateReply, lightReply, meshColumnReply, terrainReply, type WorldJobReply } from './worldJobs';
 
 const HEX = hex64;
@@ -147,8 +148,8 @@ export interface TaskHandler {
   drain(): number;
 }
 
-/** A worker whose limbo is not empty after a drain retries every this many ms (SP4b spec §2.5). */
-export const LIMBO_RETRY_MS = 16;
+/** The limbo retry interval lives in a leaf (SP7d spec §4.2, D18); re-exported for the handler's users. */
+export { LIMBO_RETRY_MS };
 /** The handlers with a retry timer pending, so a reply during the retries starts no second chain. */
 const retrying = new WeakSet<object>();
 

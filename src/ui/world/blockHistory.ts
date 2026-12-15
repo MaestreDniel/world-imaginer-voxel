@@ -29,16 +29,17 @@
  * - **Kept across reloads** (SP5b spec §3.4 step 6, D6): `snapshot` gives both sides for the autosave's `history`
  *   record, `restore` puts a saved world's back at the open (each side its newest `BLOCK_HISTORY_STEPS`), and
  *   `version` moves with every change of either side, so the autosave posts the history only when it changed.
- * - **The caps** (SP5c spec §5, D14): a cut, paste or move is one step of at most `MAX_STEP_EDITS` (32,768, declared
- *   in `sim/edits.ts` for the sim's guard), and both sides together hold at most `MAX_HISTORY_EDITS` (65,536) edits,
- *   mirrored in `saves.ts` (pinned equal in `stateBounds.test.ts`), so two maximum operations fill it. `record` drops
- *   the oldest undo steps until the total fits, keeping the new step whole (recording clears the redo side, so only
- *   undo steps are dropped). `restore`, like the normaliser, drops a step over `MAX_STEP_EDITS`, then, while the total
- *   is over the cap, the oldest undo step, then the redo step furthest from the present (`undone[0]`). The total bounds
- *   the `history` record the sim rewrites whole on every history-changing flush (about 2.9 MB at the cap).
+ * - **The caps** (SP5c spec §5, D14): a cut, paste or move is one step of at most `MAX_STEP_EDITS` (32,768, declared in
+ *   the leaf `sim/editLimits.ts` for the sim's guard), and both sides together hold at most `MAX_HISTORY_EDITS`
+ *   (65,536) edits, mirrored in `saves.ts` (pinned equal in `stateBounds.test.ts`), so two maximum operations fill it.
+ *   `record` drops the oldest undo steps until the total fits, keeping the new step whole (recording clears the redo
+ *   side, so only undo steps are dropped). `restore`, like the normaliser, drops a step over `MAX_STEP_EDITS`, then,
+ *   while the total is over the cap, the oldest undo step, then the redo step furthest from the present (`undone[0]`).
+ *   The total bounds the `history` record the sim rewrites whole on every history-changing flush (about 2.9 MB at the
+ *   cap).
  */
 import { NO_ENTRY } from '../../sim/diffStore';
-import { MAX_STEP_EDITS } from '../../sim/edits';
+import { MAX_STEP_EDITS } from '../../sim/editLimits';
 import type { Edit } from '../../workers/protocol';
 import { FLUID_WATER, fluidType } from '../../world/blocks/fluid';
 import type { EditOutcome } from './editPath';
