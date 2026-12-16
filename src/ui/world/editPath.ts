@@ -25,10 +25,11 @@
  *   reveal manager first (`markEdited`, so a reveal the sim reaches is finished) and then the coordinator's
  *   `markSimEdited` (the throttled sim remesh, not an edit's), in the reply's order.
  *
- * An accepted batch resolves `{ ok: true, prev, next }`: each edit's DiffStore entry before and after it (`NO_ENTRY`
- * for none), which the block history records (§4.5). An empty batch resolves `{ ok: true }` with empty `prev` and
- * `next` and posts nothing. `settled` lets the block history hold a Ctrl+Z or Ctrl+Y until every pending reply has
- * been recorded (§4.5).
+ * An accepted batch resolves `{ ok: true, prev, next, gathered, gatheredPrev, gatheredNext }`: each edit's DiffStore
+ * entry before and after it (`NO_ENTRY` for none), and the voxels a one-edit take gathered (SP7d spec §9.3, D23: x, y, z
+ * each, in take order, with their entries before and after; empty otherwise), the reply's own arrays, which the block
+ * history records in one step (§4.5). An empty batch resolves `{ ok: true }` with all five arrays empty and posts
+ * nothing. `settled` lets the block history hold a Ctrl+Z or Ctrl+Y until every pending reply has been recorded (§4.5).
  */
 import { colKey, colKeyCx, colKeyCz } from '../../core/coords';
 import type { Coordinator } from '../../engine/coordinator';
@@ -38,7 +39,10 @@ import { PACKED_MIN_EDITS, type Edit } from '../../workers/protocol';
 import type { EditLatency } from './editLatency';
 
 export type EditOutcome =
-  | { readonly ok: true; readonly prev: Uint32Array; readonly next: Uint32Array }
+  | {
+    readonly ok: true; readonly prev: Uint32Array; readonly next: Uint32Array;
+    readonly gathered: Int32Array; readonly gatheredPrev: Uint32Array; readonly gatheredNext: Uint32Array;
+  }
   | { readonly ok: false; readonly why: 'unloaded' | 'regenerating' | 'changed' | 'noProto' | 'full' | 'permanent' | 'failed' };
 
 export interface EditPath {
@@ -135,7 +139,12 @@ export function createEditPath(o: {
   return {
     post(edits, tClick) {
       if (closed()) return Promise.resolve(FAILED);
-      if (edits.length === 0) return Promise.resolve({ ok: true, prev: new Uint32Array(0), next: new Uint32Array(0) });
+      if (edits.length === 0) {
+        return Promise.resolve({
+          ok: true, prev: new Uint32Array(0), next: new Uint32Array(0),
+          gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+        });
+      }
       // The distinct edited columns, the first edit's first; any closed 3 × 3 refuses the batch.
       const cols: number[] = [];
       let regenerating = false;
@@ -180,7 +189,10 @@ export function createEditPath(o: {
         o.coordinator.markEdited(reply.dirty);
         if (reply.refused === null) {
           if (!bulk) o.latency.posted(tPost, o.now(), cols[0]!, reply.dirty, reply.relightMs, reply.editMs, tClick ?? tPost);
-          return { ok: true, prev: reply.prev, next: reply.next };
+          return {
+            ok: true, prev: reply.prev, next: reply.next,
+            gathered: reply.gathered, gatheredPrev: reply.gatheredPrev, gatheredNext: reply.gatheredNext,
+          };
         }
         if (reply.refused === 'full') o.notices.show(EDIT_FULL_NOTICE, EDIT_FULL_MS);
         return { ok: false, why: reply.refused };

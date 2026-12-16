@@ -3,7 +3,8 @@
  * redo side that a new step clears. The page records a step after each accepted action post (`createActionPost`: a
  * click, a bucket, a hold-repeat, the smoke's hook), with each voxel's DiffStore entry before and after it from the
  * reply's `prev` and `next` (`NO_ENTRY` for none; rulings R27: the entry after, not the posted value, since a set equal
- * to the generated value leaves none).
+ * to the generated value leaves none), and after them each voxel the bucket's take gathered, from the reply's
+ * `gatheredPrev` and `gatheredNext` (SP7d spec §9.3, D23), so its undo restores every voxel exactly.
  *
  * - **Undo** posts the step's before-entries (`set` with the value, `revert` for `NO_ENTRY`), redo its after-entries,
  *   through the edit path's gate (§2.1); each `expect` is the other side's entry, or, when that side has no entry, the
@@ -250,8 +251,10 @@ export function createBlockHistory(o: {
 
 /**
  * The page's post for an action (a click, a bucket, a hold-repeat, the smoke's hook; spec §4.5): `post`, and on an
- * accepted non-empty batch one step recorded, per edit k `before` = the reply's `prev[k]` and `after` its `next[k]`, in
- * the reply's own continuation (so the edit path's `settled` waits for it). A refused batch records nothing.
+ * accepted non-empty batch one step recorded, per edit k `before` = the reply's `prev[k]` and `after` its `next[k]`,
+ * then per voxel i a take gathered (SP7d spec §9.3, D23) `{ x, y, z }` from `gathered[3i …]`, `before` =
+ * `gatheredPrev[i]` and `after` `gatheredNext[i]`, in take order, in the reply's own continuation (so the edit path's
+ * `settled` waits for it). A refused batch records nothing.
  */
 export function createActionPost(o: {
   post(edits: readonly Edit[], tClick?: number): Promise<EditOutcome>;
@@ -259,7 +262,12 @@ export function createActionPost(o: {
 }): (edits: readonly Edit[], tClick?: number) => Promise<EditOutcome> {
   return (edits, tClick) => o.post(edits, tClick).then((out) => {
     if (out.ok && edits.length > 0) {
-      o.record({ edits: edits.map((e, k) => ({ x: e.x, y: e.y, z: e.z, before: out.prev[k]!, after: out.next[k]! })) });
+      const step = edits.map((e, k) => ({ x: e.x, y: e.y, z: e.z, before: out.prev[k]!, after: out.next[k]! }));
+      const g = out.gathered;
+      for (let i = 0; i < out.gatheredPrev.length; i++) {
+        step.push({ x: g[3 * i]!, y: g[3 * i + 1]!, z: g[3 * i + 2]!, before: out.gatheredPrev[i]!, after: out.gatheredNext[i]! });
+      }
+      o.record({ edits: step });
     }
     return out;
   });

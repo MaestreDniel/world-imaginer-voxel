@@ -92,10 +92,35 @@ describe('createEditPath (SP5a spec §2.1, §2.6, §2.7)', () => {
     setTimeout(() => { macrotask = [...f.log]; }, 0);
     const out = await p;
     expect(macrotask).toBeNull();
-    expect(out).toEqual({ ok: true, prev: r.prev, next: r.next });
+    expect(out).toEqual({ ok: true, prev: r.prev, next: r.next, gathered: r.gathered, gatheredPrev: r.gatheredPrev, gatheredNext: r.gatheredNext });
     expect(f.log).toEqual(['pin 0,0', 'pin 1,0', 'edits 3', 'unpin 0,0', 'unpin 1,0', 'markEdited 2']);
     expect(f.coordinator.markEdited).toHaveBeenCalledWith(r.dirty);
     expect(f.path.pending()).toBe(false);
+  });
+
+  test('an accepted reply\'s gathered arrays reach the outcome; an empty batch resolves with zero-length ones (SP7d §9.3)', async () => {
+    const f = fakes();
+    const p = f.path.post([at(3, 4)]);
+    const gathered = Int32Array.from([2, 70, 4, 4, 70, 4]);
+    const gatheredPrev = Uint32Array.from([0xFFFFFFFF, 7]);
+    const gatheredNext = Uint32Array.from([9, 0xFFFFFFFF]);
+    const r = reply(1, { gathered, gatheredPrev, gatheredNext });
+    f.answers[0]!.resolve(r);
+    const out = await p;
+    expect(out).toEqual({ ok: true, prev: r.prev, next: r.next, gathered, gatheredPrev, gatheredNext });
+    if (!out.ok) throw new Error('refused');
+    // The reply's own arrays, not copies.
+    expect(out.gathered).toBe(gathered);
+    expect(out.gatheredPrev).toBe(gatheredPrev);
+    expect(out.gatheredNext).toBe(gatheredNext);
+    const empty = await f.path.post([]);
+    expect(empty).toEqual({
+      ok: true, prev: new Uint32Array(0), next: new Uint32Array(0),
+      gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+    });
+    if (!empty.ok) throw new Error('refused');
+    expect([empty.gathered.length, empty.gatheredPrev.length, empty.gatheredNext.length]).toEqual([0, 0, 0]);
+    expect(f.sim.edits).toHaveBeenCalledTimes(1);
   });
 
   test('an edit tells the reveal manager (SP7b spec §5.5, D7; rulings P36): its `markEdited` gets the reply\'s `dirty`, the same keys as the coordinator\'s `markEdited`, before that call requests the edit\'s remesh', async () => {

@@ -8,7 +8,8 @@
  * makes it the stepper's `StepWorld`: the class function `classOf`, the entry rule modulo bit 7, `classify`,
  * `finiteEighths`, and the round driver `runRounds` with its tick log; Task 17 adds `openWater` from `classify`'s
  * permanence (the stepper's `openWater` option); Task 22b the lake-rim fixture `lakeRimWorld` the stepper's and the
- * engine's tests share; Task 29 `edit`, an edit by the sim's rules (`editedValue`).
+ * engine's tests share; Task 29 `edit`, an edit by the sim's rules (`editedValue`). SP7d (spec §9.3, D23): `edit`'s
+ * empty-bucket take gathers by `gatherPlan` over `gatherReadOf`, as the sim's `applyEdits` does.
  */
 import { HEIGHT, MIN_Y, REVEAL_HEADER_WORDS } from '../../src/core/constants';
 import { colKey, SECTION_VOXELS, sectionBaseY } from '../../src/core/coords';
@@ -16,7 +17,7 @@ import { newColumnSample, type ColumnSample } from '../../src/gen/column/columnS
 import { arrivalTable, createRevealOut, createRevealScratch, findSprings, packRevealWords } from '../../src/gen/fluids/reveal';
 import { createSettleScratch, settleWindow } from '../../src/gen/fluids/settle';
 import { NO_ENTRY } from '../../src/sim/diffStore';
-import { editedValue, type Edit } from '../../src/sim/edits';
+import { editedValue, gatherPlan, type Edit, type GatherRead } from '../../src/sim/edits';
 import { voxelClass, type ClassOf, type Stepper, type StepWorld } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import type { StartView } from '../../src/sim/simReader';
@@ -56,9 +57,12 @@ export interface SimWorld extends StepWorld {
    * and written by the loose rule, a `still` set's water finite, a `revert` the generated value, a broken block in a
    * source `o.permanentSource` answers true for reverted to it) and answers whether it was accepted: false for an
    * unreadable voxel or a refusal (`'changed'`). An accepted edit whose value is the voxel's writes nothing. It
-   * schedules nothing: the caller seeds `runRounds` with the voxel (§6.1). Task 36 reuses it.
+   * schedules nothing: the caller seeds `runRounds` with the voxel (§6.1). Task 36 reuses it. SP7d (spec §9.3, D23): an
+   * empty bucket's take (`bucket: 'take'`) with `o.currentClass` given also takes from the connected finite water around
+   * it, `gatherPlan` over `gatherReadOf(this, o.currentClass)` read before the edit, each planned voxel written after it
+   * in take order.
    */
-  edit(e: Edit, o?: { permanentSource?(x: number, y: number, z: number): boolean }): boolean;
+  edit(e: Edit, o?: { permanentSource?(x: number, y: number, z: number): boolean; currentClass?(x: number, y: number, z: number): number }): boolean;
   /**
    * The voxel's DiffStore entry by §2.2's rule: `NO_ENTRY` when the current value equals the generated one, or when it
    * does with bit 7 ignored (`(current & ~FLUID_FINITE) === generated`) and `classOf` is finite there; else the current
@@ -185,12 +189,16 @@ class ArrayWorld implements SimWorld {
     if (this.writeHook !== null && before !== value) this.writeHook(x, y, z, before, value);
   }
 
-  edit(e: Edit, o: { permanentSource?(x: number, y: number, z: number): boolean } = {}): boolean {
+  edit(e: Edit, o: { permanentSource?(x: number, y: number, z: number): boolean; currentClass?(x: number, y: number, z: number): number } = {}): boolean {
     const current = this.value(e.x, e.y, e.z);
     if (current < 0) return false;
     const v = editedValue(e, current, this.generated(e.x, e.y, e.z), o.permanentSource === undefined ? undefined : (x, y, z) => o.permanentSource!(x, y, z));
     if (v < 0) return false;
+    // The gather-take (SP7d spec §9.3), planned over the values before the edit.
+    const plan = e.bucket === 'take' && o.currentClass !== undefined
+      ? gatherPlan(gatherReadOf(this, (x, y, z) => o.currentClass!(x, y, z)), e.x, e.y, e.z) : null;
     if (v !== current) this.write(e.x, e.y, e.z, v);
+    if (plan !== null) for (let i = 0; i < plan.written.length; i++) this.write(plan.pos[3 * i]!, plan.pos[3 * i + 1]!, plan.pos[3 * i + 2]!, plan.written[i]!);
     return true;
   }
 
@@ -341,6 +349,25 @@ class ArrayWorld implements SimWorld {
     packRevealWords(out, words);
     return words;
   }
+}
+
+/**
+ * The gather-take's read over `w` (SP7d spec §9.3; `SimWorld.edit`'s, and `applyScenarioEdit`'s for the voxels it
+ * schedules): `w.value`, `currentClass`, and a column's 3 × 3 Published when each of its columns inside the box is
+ * (`w.published`). A column outside the box counts as Published, as the scenarios' engine world (`engineWorld`) reads
+ * it, so the box's edge is not a hole in the 3 × 3; its voxels read −1, which the walk never takes.
+ */
+export function gatherReadOf(w: SimWorld, currentClass: (x: number, y: number, z: number) => number): GatherRead {
+  const b = w.box;
+  const inBox = (cx: number, cz: number): boolean => cx >= b.x0 >> 4 && cx <= (b.x0 + b.w - 1) >> 4 && cz >= b.z0 >> 4 && cz <= (b.z0 + b.d - 1) >> 4;
+  return {
+    value: (x, y, z) => w.value(x, y, z),
+    currentClass,
+    published3x3: (cx, cz) => {
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (inBox(cx + dx, cz + dz) && !w.published(cx + dx, cz + dz)) return false;
+      return true;
+    },
+  };
 }
 
 /** A `SimWorld` over `box`, its proto block per layer `fill(y)` (default AIR), no fluid, generated = current = proto. */

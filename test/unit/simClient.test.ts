@@ -340,6 +340,29 @@ describe('the sim client (SP5a spec §2.1, §2.5)', () => {
     expect([sim2.failed, failures]).toEqual([true, 2]);
   });
 
+  test('an `edited` reply gathering voxels for a batch of two fails the client (SimFailed), as any reply that cannot answer its batch', async () => {
+    const gathering = (id: number, n: number) => ({
+      ...editedReply(id, [], [], n),
+      gathered: Int32Array.from([4, 70, -20]), gatheredPrev: Uint32Array.from([0xFFFFFFFF]), gatheredNext: Uint32Array.from([0xFFFFFFFF]),
+    });
+    // A batch of one take may gather (SP7d spec §9.3, D23).
+    const w1 = fakeSim();
+    const sim1 = createSimClient(() => w1, { onFailure: () => undefined });
+    const one = sim1.edits([STONE_AT]);
+    w1.reply(gathering(lastId(w1), 1));
+    expect((await one).gatheredPrev.length).toBe(1);
+    expect(sim1.failed).toBe(false);
+    // A batch of two never gathers: such a reply is the sim's failure.
+    const w = fakeSim();
+    const errors: SimFailed[] = [];
+    const sim = createSimClient(() => w, { onFailure: (e) => { errors.push(e); } });
+    const two = sim.edits([STONE_AT, { ...STONE_AT, x: 5 }]);
+    w.reply(gathering(lastId(w), 2));
+    await expect(two).rejects.toBeInstanceOf(SimFailed);
+    expect([sim.failed, errors.length, w.terminated]).toEqual([true, 1, true]);
+    expect(errors[0]!.message).toBe('the sim failed: an `edited` reply gathering 1 voxels for a batch of 2');
+  });
+
   const triggers: Array<[string, (w: FakeSim) => void]> = [
     ['an `error` event', (w) => w.onerror!(new Error('the worker threw'))],
     ['an `error` reply', (w) => w.reply({ type: 'error', jobId: null, epoch: null, code: 'STORE_CORRUPT', message: 'pool lock held by failed thread 2' })],

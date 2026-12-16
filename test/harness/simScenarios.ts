@@ -33,7 +33,7 @@ import { createMemoryKV } from '../../src/persist/memory';
 import { todayStateTable, type StateRecord } from '../../src/persist/saves';
 import { createDiffStore, NO_ENTRY, type DiffStore } from '../../src/sim/diffStore';
 import { createDrainMaps, type DrainKept, type DrainMaps } from '../../src/sim/drainMap';
-import { applyEdits, createEditScratch, entryFor, type Edit, type EditHooks } from '../../src/sim/edits';
+import { applyEdits, createEditScratch, entryFor, gatherPlan, type Edit, type EditHooks } from '../../src/sim/edits';
 import { createFluidSim, voxelClass, type FluidSim, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler, type Permanence } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
@@ -47,7 +47,7 @@ import { caveSites } from './caveSites';
 import { staircaseWorld, type ProtoWorld } from './protoWorld';
 import { dt1SimWorkerDir, genRegion, type RegionOrder, type RegionView } from './region';
 import { SETTLE_WINDOWS } from './settleWindows';
-import { createSimWorld, lakeRimWorld, uniformSample, type SimWorld, type TickLogEntry } from './simWorld';
+import { createSimWorld, gatherReadOf, lakeRimWorld, uniformSample, type SimWorld, type TickLogEntry } from './simWorld';
 import { settleWindowAt } from './windowScans';
 
 export type { DrainKept } from '../../src/sim/drainMap';
@@ -232,10 +232,31 @@ export function bigLakeRim(): SimScenario {
   return { name: 'bigLakeRim', world: w, edits: [[breakAt(32, 32, 24)], [placeStone(32, 32, 24, AIR << 8)]], seeds: [], meta: { gapY: 32, box: bandOf(w) } };
 }
 
-/** A bucket on flat ground (§3.8, D6): 8/8 finite (144) placed at (0, 1, 0) on the plane. */
-export function bucketPlain(): SimScenario {
+/**
+ * A full bucket placed at (x, 1, z) on the plane, left to rest, then taken back with the empty bucket at the same voxel
+ * (SP7d §9.3, D5): the take gathers the rest's centre and films, so nothing is left.
+ */
+function placeRestTake(name: string, x: number, z: number): SimScenario {
   const w = plane();
-  return { name: 'bucketPlain', world: w, edits: [[click(0, 1, 0, (AIR << 8) | WATER_SOURCE | FLUID_FINITE, AIR << 8)]], seeds: [], meta: { box: bandOf(w) } };
+  const place = click(x, 1, z, (AIR << 8) | WATER_SOURCE | FLUID_FINITE, AIR << 8);
+  const take: Edit = { ...click(x, 1, z, AIR << 8, AIR << 8), bucket: 'take' };
+  return { name, world: w, edits: [[place], [take]], seeds: [], meta: { box: bandOf(w) } };
+}
+
+/**
+ * A bucket on flat ground (§3.8, D6): 8/8 finite (144) placed at (0, 1, 0) on the plane, where four columns meet; at
+ * rest (SP7c: a centre of 2/8 and six 1/8 films), taken back at (0, 1, 0) (SP7d §10.2): nothing is left.
+ */
+export function bucketPlain(): SimScenario {
+  return placeRestTake('bucketPlain', 0, 0);
+}
+
+/**
+ * `bucketPlain`'s place, rest and take at (5, 1, 5), inside column (0, 0) (SP7d §10.2's gather fixtures, plan): its rest
+ * lies in one column where `bucketPlain`'s lies across four; nothing is left.
+ */
+export function gatherPlane(): SimScenario {
+  return placeRestTake('gatherPlane', 5, 5);
 }
 
 /** A full lake, its centre voxel taken (§3.8): a 9 × 9 × 2 finite lake in a stone ring on the plane, (0, 2, 0) taken. */
@@ -369,10 +390,11 @@ export function shoreSpread(): SimScenario {
   return { name: 'shoreSpread', world: w, edits: [[pasteSet(0, 1, 0, (AIR << 8) | WATER_SOURCE, STONE << 8)]], seeds: [], meta: { box: bandOf(w) } };
 }
 
-/** Every §3.8 fixture and SP7d's `bigLakeRim` and `shoreSpread` (SP7d §10.2), F1's `restTicks` (§12.1). */
+/** Every §3.8 fixture and SP7d's `bigLakeRim`, `shoreSpread` and `gatherPlane` (SP7d §10.2), F1's `restTicks` (§12.1). */
 export const REST_FIXTURES: readonly (() => SimScenario)[] = [
   loneSourcePlane, springPlane, springFallCut, cappedSpringFront, cappedLakeSpill, feedingFlows, lakeRim, lakeRimWide,
   bucketPlain, lakeDent, floodedCave, fourColumnCave, lakeBySea, seaWallCave, springIntoDrainedLake, bigLakeRim, shoreSpread,
+  gatherPlane,
 ];
 
 /** The capped front of `cappedSpringFront` and `cappedLakeSpill` (bit 6 as generated, the corridor open past it). */
@@ -420,17 +442,29 @@ function scheduleAround(sim: FluidSim, x: number, y: number, z: number): void {
 
 /**
  * Applies edit `e` between ticks (§6.1): `world.edit(e)` by the sim's rules (Task 29; a broken block in a source the
- * class function calls permanent reverts to it, §3.2), then, when it wrote, the derivation cache's invalidation (rulings
- * R16) and the voxel and its 6 neighbours scheduled at +5. A refused edit throws: a fixture's edits are all accepted.
+ * class function calls permanent reverts to it, §3.2; SP7d §9.3: an empty bucket's take gathers, by the exact class
+ * `currentClass` reads, `voxelClass` over the world's `classOf`), then, when it wrote, the derivation cache's invalidation
+ * (rulings R16) and the voxel and its 6 neighbours scheduled at +5, and so each voxel the take gathered (`gatherPlan`
+ * over the same read, before the edit). A refused edit throws: a fixture's edits are all accepted.
  */
 export function applyScenarioEdit(world: SimWorld, sim: FluidSim, e: Edit): void {
   const before = world.value(e.x, e.y, e.z);
-  if (!world.edit(e, { permanentSource: (x, y, z) => world.classOf(x, y, z) === CLASS_PERMANENT })) {
+  const currentClass = (x: number, y: number, z: number): number => voxelClass(world.value(x, y, z), world.generated(x, y, z), world.classOf, x, y, z);
+  const plan = e.bucket === 'take' ? gatherPlan(gatherReadOf(world, currentClass), e.x, e.y, e.z) : null;
+  if (!world.edit(e, { permanentSource: (x, y, z) => world.classOf(x, y, z) === CLASS_PERMANENT, currentClass })) {
     throw new Error(`applyScenarioEdit: the edit at ${e.x},${e.y},${e.z} was refused`);
   }
   if (world.value(e.x, e.y, e.z) === before) return;
   sim.invalidate(e.x, e.y, e.z);
   scheduleAround(sim, e.x, e.y, e.z);
+  if (plan === null) return;
+  for (let i = 0; i < plan.written.length; i++) {
+    const x = plan.pos[3 * i]!;
+    const y = plan.pos[3 * i + 1]!;
+    const z = plan.pos[3 * i + 2]!;
+    sim.invalidate(x, y, z);
+    scheduleAround(sim, x, y, z);
+  }
 }
 
 /**

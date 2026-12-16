@@ -1276,7 +1276,8 @@ export function installWorldLock(
  * committed save's hash, switches the modification mode, and reads the pose, the clock and the field of view, which the
  * HUD (one decimal, no yaw) and a saved world's fixed address cannot show (SP5b spec §6.5); it reads the selection tool,
  * the stored clipboard and the ghost, sets the corners (headless Chrome may refuse the pointer lock), pins the ghost and
- * confirms a paste or a move through the page's own path (SP5c spec §10.8).
+ * confirms a paste or a move through the page's own path (SP5c spec §10.8); it takes water with the empty bucket through
+ * the page's edit path (SP7d spec §9.3).
  */
 export interface WiTest {
   /** The session's listeners (`WorldSession.listenerCount`). */
@@ -1317,6 +1318,12 @@ export interface WiTest {
    * the voxel's value now: 'ok', or the refusal (`EditOutcome`'s `why`); an accepted edit is a block-history step.
    */
   edit(x: number, y: number, z: number, state: number, fluid: number): Promise<string>;
+  /**
+   * The empty bucket at block (x, y, z) through the page's edit path (SP7d spec §9.3), `emptyBucketAt`'s edit with its
+   * `expect` the voxel's value now: 'ok', or the refusal (`EditOutcome`'s `why`); an accepted take is a block-history
+   * step holding the voxels it gathered.
+   */
+  take(x: number, y: number, z: number): Promise<string>;
   /** The state at block (x, y, z), read inside a read section (`VoxelStore.blockAt`: −1 when its column is not Published). */
   blockAt(x: number, y: number, z: number): number;
   /** Flying or walking (`FlyState.mode`, SP5a spec §3.1). */
@@ -1404,7 +1411,7 @@ export interface WiTest {
 
 /** The parts of the hook the world page supplies once its streaming route runs. */
 export type WiTestPage = Pick<WiTest,
-  'listenerCount' | 'closeOverlay' | 'disposeTool' | 'forceFatal' | 'owner' | 'stale' | 'rd' | 'filled' | 'revealActive' | 'edit' | 'blockAt' | 'mode' | 'aim' | 'hotbar' | 'blockHistory'
+  'listenerCount' | 'closeOverlay' | 'disposeTool' | 'forceFatal' | 'owner' | 'stale' | 'rd' | 'filled' | 'revealActive' | 'edit' | 'take' | 'blockAt' | 'mode' | 'aim' | 'hotbar' | 'blockHistory'
   | 'lightAt' | 'feet' | 'heightAt' | 'worldId' | 'flushNow' | 'places' | 'modify' | 'worldHash' | 'pose' | 'clock' | 'fov' | 'markOlderGenerator'
   | 'simTicked' | 'simTicks' | SelectionHook>;
 
@@ -1488,6 +1495,23 @@ export function createHookEdit(
 ): WiTest['edit'] {
   return async (x, y, z, state, fluid) => {
     const r = await post([{ x, y, z, op: 'set', value: ((state << 8) | fluid) >>> 0, expect: read(x, y, z) }]);
+    return r.ok ? 'ok' : r.why;
+  };
+}
+
+/**
+ * The hook's `take` (SP7d spec §9.3): the empty bucket's edit at (x, y, z) in `emptyBucketAt`'s shape, `{ x, y, z, op:
+ * 'set', value: (v >>> 8) << 8, expect: v, looseFluid: true, bucket: 'take' }` with v the voxel's value now (`read`),
+ * through the page's action post, so the take and the voxels it gathers are one block-history step; 'ok', or the
+ * refusal's `why`.
+ */
+export function createHookTake(
+  post: (edits: readonly Edit[]) => Promise<EditOutcome>,
+  read: (x: number, y: number, z: number) => number,
+): WiTest['take'] {
+  return async (x, y, z) => {
+    const v = read(x, y, z);
+    const r = await post([{ x, y, z, op: 'set', value: (v >>> 8) << 8, expect: v, looseFluid: true, bucket: 'take' }]);
     return r.ok ? 'ok' : r.why;
   };
 }
@@ -1585,6 +1609,7 @@ export function installWiTest(win: TimerHost & { __wiTest?: WiTest }): WiTestIns
     revealActive: () => attached().revealActive(),
     lastLanding: () => landing,
     edit: (x, y, z, state, fluid) => attached().edit(x, y, z, state, fluid),
+    take: (x, y, z) => attached().take(x, y, z),
     blockAt: (x, y, z) => attached().blockAt(x, y, z),
     mode: () => attached().mode(),
     aim: () => attached().aim(),
@@ -6354,6 +6379,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       filled: () => filledRadius(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, liveRd, isRevealed),
       revealActive: () => reveal.active,
       edit: createHookEdit(actionPost, (x, y, z) => voxelValue(store, x, y, z)),
+      take: createHookTake(actionPost, (x, y, z) => voxelValue(store, x, y, z)),
       blockAt: (x, y, z) => blockRead(store, x, y, z),
       // The build and walk steps' reads (SP5a spec §6.4); the aim is created below, before the first frame.
       mode: () => fly.mode,

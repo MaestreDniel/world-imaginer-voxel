@@ -1113,7 +1113,10 @@ function fakeEdit(o: {
   const edit: BenchWorld['edit'] = {
     post: (edits) => {
       posts.push({ edits });
-      return Promise.resolve(o.outcome?.() ?? { ok: true, prev: new Uint32Array(edits.length), next: new Uint32Array(edits.length) });
+      return Promise.resolve(o.outcome?.() ?? {
+        ok: true, prev: new Uint32Array(edits.length), next: new Uint32Array(edits.length),
+        gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      });
     },
     editState: (cx, cz) => {
       const s = o.state?.(cx, cz) ?? 0;
@@ -1421,7 +1424,10 @@ function fakeSave(o: { filled?: () => boolean } = {}) {
   const save: NonNullable<BenchWorld['save']> = {
     post: (edits) => {
       posts.push({ t: clock.t, edits });
-      return Promise.resolve({ ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: Uint32Array.from(edits, (e) => e.value) });
+      return Promise.resolve({
+        ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: Uint32Array.from(edits, (e) => e.value),
+        gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      });
     },
     pause: (on) => { pauses.push(on); },
     flushNow: () => {
@@ -1565,7 +1571,10 @@ describe('createBenchDriver: the save leg L11 (SP5b spec §6.2, D28; plan)', () 
       edits: {
         post: (edits) => {
           posted.push(...edits);
-          return Promise.resolve({ ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: Uint32Array.from(edits, (e) => e.value) });
+          return Promise.resolve({
+            ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: Uint32Array.from(edits, (e) => e.value),
+            gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+          });
         },
         pending: () => false,
         settled: () => Promise.resolve(),
@@ -1652,7 +1661,10 @@ describe('createBenchDriver: the save leg L11 (SP5b spec §6.2, D28; plan)', () 
       edits: {
         post: (edits) => {
           for (const edit of edits) posted.push({ t, edit });
-          return Promise.resolve({ ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: Uint32Array.from(edits, (e) => e.value) });
+          return Promise.resolve({
+            ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: Uint32Array.from(edits, (e) => e.value),
+            gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+          });
         },
         pending: () => false,
         settled: () => Promise.resolve(),

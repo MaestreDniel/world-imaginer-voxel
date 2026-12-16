@@ -5,11 +5,13 @@
  * (spec §3.4 step 6, D6, D32): `snapshot` and `restore` (each side the newest 100), `version`, and a step refused as
  * `'changed'` dropped. SP5c (spec §5, D14): at most 65,536 edits over both sides, the oldest undo steps dropped by
  * `record`; `restore` drops a step over `MAX_STEP_EDITS`, then the oldest undo steps, then `undone[0]`. SP7c (spec §6.5,
- * D7): a `'changed'` refusal where the water moved says so ("Can't undo there: the water has moved").
+ * D7): a `'changed'` refusal where the water moved says so ("Can't undo there: the water has moved"). SP7d (spec §9.3,
+ * D23): a gather-take's voxels are recorded in the take's step, and its undo is exact, across columns and a reload.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { colKey } from '../../src/core/coords';
 import { NO_ENTRY } from '../../src/sim/diffStore';
+import { normalizeHistory } from '../../src/persist/saves';
 import { MAX_STEP_EDITS } from '../../src/sim/edits';
 import type { Edit, EditedMsg } from '../../src/workers/protocol';
 import { AIR, DIRT, STONE } from '../../src/world/blocks/index';
@@ -31,9 +33,11 @@ const set = (x: number, value: number, expectV: number, z = 0): Edit => ({ x, y:
  * each edit's `expect` as the sim does (§2.1: an earlier edit of the voxel in the batch, else the voxel's value),
  * answers `delayMs` after the post, and keeps entries as §2.4 (a revert, or a set equal to the generated value,
  * removes the entry). In front of it, the real edit path (its gate reads `states`, 0 unless set) and the history,
- * whose `read` is the voxel's value now; the page's action post records each accepted action.
+ * whose `read` is the voxel's value now; the page's action post records each accepted action. With `gatherOf`, a batch
+ * of one take (`bucket: 'take'`) also writes the voxels it names (x, y, z and the value after), after the edit and in
+ * that order, and answers their entries before and after in `gathered`/`gatheredPrev`/`gatheredNext` (SP7d §9.3, D23).
  */
-function rig(delayMs = 0) {
+function rig(delayMs = 0, gatherOf?: (e: Edit) => Array<[number, number, number, number]>) {
   const gen = new Map<string, number>();
   const entries = new Map<string, number>();
   const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
@@ -48,10 +52,9 @@ function rig(delayMs = 0) {
     const n = edits.length;
     const prev = new Uint32Array(n);
     const next = new Uint32Array(n);
-    const reply = (refused: EditedMsg['refused']): EditedMsg => ({
+    const reply = (refused: EditedMsg['refused'], gathered = new Int32Array(0), gatheredPrev = new Uint32Array(0), gatheredNext = new Uint32Array(0)): EditedMsg => ({
       type: 'edited', id: 1, prev, next, dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused, relightMs: 0, editMs: 0,
-      limboMax: 0, subBatchMaxMs: 0,
-      gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      limboMax: 0, subBatchMaxMs: 0, gathered, gatheredPrev, gatheredNext,
     });
     const batch = new Map<string, number>();
     for (const e of edits) {
@@ -70,7 +73,18 @@ function rig(delayMs = 0) {
       else entries.set(k, v);
       next[i] = entries.get(k) ?? NO_ENTRY;
     });
-    return reply(null);
+    if (gatherOf === undefined || n !== 1 || edits[0]!.bucket !== 'take') return reply(null);
+    const g = gatherOf(edits[0]!);
+    const gPrev = new Uint32Array(g.length);
+    const gNext = new Uint32Array(g.length);
+    g.forEach(([x, y, z, after], i) => {
+      const k = key(x, y, z);
+      gPrev[i] = entries.get(k) ?? NO_ENTRY;
+      if (after === generated(x, y, z)) entries.delete(k);
+      else entries.set(k, after);
+      gNext[i] = entries.get(k) ?? NO_ENTRY;
+    });
+    return reply(null, Int32Array.from(g.flatMap(([x, y, z]) => [x, y, z])), gPrev, gNext);
   };
   const sim = {
     failed: false,
@@ -614,7 +628,10 @@ describe('createActionPost (the page\'s recording post, SP5a spec §4.5; rulings
   test('an accepted action records one step of the reply\'s entries before (`prev`) and after (`next`); a refused one records nothing', async () => {
     const steps: unknown[] = [];
     const replies = [
-      { ok: true as const, prev: new Uint32Array([NO_ENTRY, STONE_V]), next: new Uint32Array([STONE_V, NO_ENTRY]) },
+      {
+        ok: true as const, prev: new Uint32Array([NO_ENTRY, STONE_V]), next: new Uint32Array([STONE_V, NO_ENTRY]),
+        gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      },
       { ok: false as const, why: 'changed' as const },
     ];
     const post = createActionPost({ post: () => Promise.resolve(replies.shift()!), record: (s) => { steps.push(s); } });
@@ -634,5 +651,122 @@ describe('createActionPost (the page\'s recording post, SP5a spec §4.5; rulings
     await post([set(1, STONE_V, AIR_V)], 42.5);
     await post([set(1, STONE_V, AIR_V)]);
     expect(starts).toEqual([42.5, undefined]);
+  });
+});
+
+describe('the gather-take in the history (SP7d spec §9.3, D5, D23)', () => {
+  /** Air holding a user's finite water: 1/8, 2/8, 3/8, 5/8 (level 8 − n, bit 7 on). */
+  const F1 = AIR_V | 0x97;
+  const F2 = AIR_V | 0x96;
+  const F3 = AIR_V | 0x95;
+  const F5 = AIR_V | 0x93;
+  /** The empty bucket's edit at (x, Y, z) holding `v` (`emptyBucketAt`'s shape). */
+  const take = (x: number, z: number, v: number): Edit => ({ x, y: Y, z, op: 'set', value: (v >>> 8) << 8, expect: v, looseFluid: true, bucket: 'take' });
+  /** Water a player left at rest: each voxel an entry over generated air. */
+  const pour = (r: ReturnType<typeof rig>, water: Array<[number, number, number]>): void => {
+    for (const [x, z, v] of water) r.entries.set(r.key(x, Y, z), v);
+  };
+  /** A take at (0, Y, 0) holding 2/8 gathers (−1, Y, 0)'s 3/8 whole, then 3 of (1, Y, 0)'s 5/8, leaving it 2/8: 8 eighths in all. */
+  const POOL: Array<[number, number, number]> = [[0, 0, F2], [-1, 0, F3], [1, 0, F5]];
+  const poolGather = (e: Edit): Array<[number, number, number, number]> =>
+    e.x === 0 && e.z === 0 ? [[-1, Y, 0, AIR_V], [1, Y, 0, F2]] : [];
+
+  test('an accepted take with gathered voxels records one step: the aimed edit, then each gathered voxel with its entries before and after, in take order (SP7d D23)', async () => {
+    const steps: BlockStep[] = [];
+    const post = createActionPost({
+      post: () => Promise.resolve({
+        ok: true as const, prev: Uint32Array.of(F2), next: Uint32Array.of(NO_ENTRY),
+        gathered: Int32Array.of(-1, Y, 0, 1, Y, 0), gatheredPrev: Uint32Array.of(F1, F1), gatheredNext: Uint32Array.of(NO_ENTRY, NO_ENTRY),
+      }),
+      record: (st) => { steps.push(st); },
+    });
+    expect(await post([take(0, 0, F2)])).toMatchObject({ ok: true });
+    expect(steps).toEqual([{
+      edits: [
+        { x: 0, y: Y, z: 0, before: F2, after: NO_ENTRY },
+        { x: -1, y: Y, z: 0, before: F1, after: NO_ENTRY },
+        { x: 1, y: Y, z: 0, before: F1, after: NO_ENTRY },
+      ],
+    }]);
+  });
+
+  test('undo of a gather-take restores every voxel exactly', async () => {
+    const r = rig(0, poolGather);
+    pour(r, POOL);
+    expect(await r.action([take(0, 0, F2)])).toMatchObject({ ok: true });
+    // The take left only (1, Y, 0)'s 2/8.
+    expect([r.value(0, Y, 0), r.value(-1, Y, 0), r.value(1, Y, 0)]).toEqual([AIR_V, AIR_V, F2]);
+    expect(r.history.snapshot().done).toEqual([{
+      edits: [
+        { x: 0, y: Y, z: 0, before: F2, after: NO_ENTRY },
+        { x: -1, y: Y, z: 0, before: F3, after: NO_ENTRY },
+        { x: 1, y: Y, z: 0, before: F5, after: F2 },
+      ],
+    }]);
+    await r.press('undo');
+    expect(r.shown).toEqual([['Undo · blocks', 1500]]);
+    for (const [x, z, v] of POOL) expect(r.value(x, Y, z), `${x},${z}`).toBe(v);
+    expect([r.history.size, r.history.redoSize]).toEqual([0, 1]);
+  });
+
+  test('undo of a gather-take after a gathered voxel\'s water moved refuses with WATER_MOVED_UNDO and drops the step', async () => {
+    const r = rig(0, poolGather);
+    pour(r, POOL);
+    await r.action([take(0, 0, F2)]);
+    // The sim moved 1/8 out of (1, Y, 0) meanwhile: its entry differs in its fluid byte only (1/8 instead of 2/8).
+    r.entries.set(r.key(1, Y, 0), F1);
+    await r.press('undo');
+    expect(r.shown).toEqual([[WATER_MOVED_UNDO, 4000]]);
+    expect(r.history.size).toBe(0);
+    expect(r.history.redoSize).toBe(0);
+    // Nothing was written: the take's result stands.
+    expect([r.value(0, Y, 0), r.value(-1, Y, 0), r.value(1, Y, 0)]).toEqual([AIR_V, AIR_V, F1]);
+  });
+
+  test('Review Focus 1 (the page): undo of a gather-take whose gathered voxels lie in the neighbouring column posts both columns\' voxels in reverse order and restores them exactly', async () => {
+    // (15, Y, 3) in column (0, 0) holds 2/8; (16, Y, 3) in column (1, 0) 3/8, taken whole; (17, Y, 3) 5/8, 3 taken.
+    const water: Array<[number, number, number]> = [[15, 3, F2], [16, 3, F3], [17, 3, F5]];
+    const r = rig(0, (e) => (e.x === 15 && e.z === 3 ? [[16, Y, 3, AIR_V], [17, Y, 3, F2]] : []));
+    pour(r, water);
+    expect(await r.action([take(15, 3, F2)])).toMatchObject({ ok: true });
+    expect([r.value(15, Y, 3), r.value(16, Y, 3), r.value(17, Y, 3)]).toEqual([AIR_V, AIR_V, F2]);
+    const n = r.posts.length;
+    await r.press('undo');
+    expect(r.posts.slice(n).map((b) => b.map((e) => e.x))).toEqual([[17, 16, 15]]);
+    expect(r.posts[n]).toEqual([
+      { x: 17, y: Y, z: 3, op: 'set', value: F5, expect: F2 },
+      { x: 16, y: Y, z: 3, op: 'set', value: F3, expect: AIR_V },
+      { x: 15, y: Y, z: 3, op: 'set', value: F2, expect: AIR_V },
+    ]);
+    for (const [x, z, v] of water) expect(r.value(x, Y, z), `${x},${z}`).toBe(v);
+    expect(r.shown).toEqual([['Undo · blocks', 1500]]);
+  });
+
+  test('Review Focus 2: a gather-take\'s step survives save and reopen (normalizeHistory): undo after reload restores each voxel exactly, or refuses with WATER_MOVED_UNDO when one moved', async () => {
+    for (const moved of [false, true]) {
+      const r = rig(0, poolGather);
+      pour(r, POOL);
+      await r.action([set(5, STONE_V, AIR_V)]);
+      await r.action([take(0, 0, F2)]);
+      // Saved (the autosave's `history` record, as JSON), then read back at the open.
+      const read = normalizeHistory(JSON.parse(JSON.stringify({ worldId: 'w', ...r.history.snapshot() })), 'w', null);
+      expect([read.reset, read.dropped]).toEqual([false, 0]);
+      const h = r.fresh();
+      h.restore(read.history.done, read.history.undone);
+      expect(h.snapshot()).toEqual(r.history.snapshot());
+      expect(h.snapshot().done.at(-1)!.edits).toHaveLength(1 + 2);
+      if (moved) r.entries.set(r.key(1, Y, 0), F1);
+      h.undo();
+      await vi.advanceTimersByTimeAsync(0);
+      if (!moved) {
+        for (const [x, z, v] of POOL) expect(r.value(x, Y, z), `${x},${z}`).toBe(v);
+        expect(r.shown).toEqual([['Undo · blocks', 1500]]);
+        expect([h.size, h.redoSize]).toEqual([1, 1]);
+      } else {
+        expect(r.shown).toEqual([[WATER_MOVED_UNDO, 4000]]);
+        expect([h.size, h.redoSize]).toEqual([1, 0]);
+        expect(r.value(1, Y, 0)).toBe(F1);
+      }
+    }
   });
 });

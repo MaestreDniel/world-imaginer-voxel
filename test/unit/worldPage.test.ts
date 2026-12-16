@@ -49,7 +49,7 @@ import { EYE, createWalkState } from '../../src/player/walk';
 import { NEAR_FLY, NEAR_WALK } from '../../src/render/renderer';
 import { createReloader, createWorldUrl, savedWorldUrl, worldHash, type HereState } from '../../src/ui/world/reload';
 import {
-  closeOverlays, countPendingTimers, countTileCalls, createAim, createClickQueue, createHookEdit, createRdControl, createUndoNotice, createWorldNotices, everyFrameUntil, failBeforeReveal, flushOnPageHide, handleContextLoss,
+  closeOverlays, countPendingTimers, countTileCalls, createAim, createClickQueue, createHookEdit, createHookTake, createRdControl, createUndoNotice, createWorldNotices, everyFrameUntil, failBeforeReveal, flushOnPageHide, handleContextLoss,
   benchSetTime, benchWalk, handleStreamEvent, settingsChange, installRepeatStop, installUndoKeys, installWiTest, mapKey, offerLowerRd, paletteFirst, onDriverStatus, onSimFailure, pushCoordinatorTeardown, rdShownOnLoad, releaseOnFailure, reloadRd, runTeardown, speedKey, stopAfterFailure, switchMode,
   UNDO_NOTICE_MS, editPathNotices, hookFlushed, markOlderGenerator, type WiTest, type WiTestPage, clipboardHash, selectionHooks,
   CLIPBOARD_FAILED_MS, NO_GHOST, SELECTION_TOO_LARGE, SELECTION_UNLOADED, TOOL_DONE_MS, TOOL_NOTICE_MS, aimReach, createClipboardKv, createSelectActions,
@@ -61,7 +61,7 @@ import { SELECT_REACH, createSelectTool, type Corner } from '../../src/ui/world/
 import { GHOST_CYAN, REFUSED_RED, SELECTION_YELLOW } from '../../src/render/selection';
 import { turnClipboard, type Clipboard } from '../../src/ui/world/clipboard';
 import { FACE_UP } from '../../src/world/blocks/kinds';
-import { bodyOf, type BodyBox } from '../../src/player/interaction';
+import { bodyOf, emptyBucketAt, type BodyBox } from '../../src/player/interaction';
 import { createRayHit } from '../../src/player/raycast';
 import type { Action } from '../../src/player/keymap';
 import { createEditLatency } from '../../src/ui/world/editLatency';
@@ -701,7 +701,10 @@ describe('createRdControl (SP4b spec §5, D18; Review Focus 5)', () => {
       rdMax: 10,
       heightAt: () => null,
       live: { set() {}, undo() {}, teleport: () => Promise.resolve(true), settled: () => true },
-      edit: { post: () => Promise.resolve({ ok: true, prev: new Uint32Array(0), next: new Uint32Array(0) }), editState: () => 0, read: () => 0 },
+      edit: {
+        post: () => Promise.resolve({ ok: true, prev: new Uint32Array(0), next: new Uint32Array(0), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) }),
+        editState: () => 0, read: () => 0,
+      },
       setTime() {},
       walk() {},
     });
@@ -1216,7 +1219,7 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     expect(src).toContain('          frame.stepS = renderedAt === renderedAt ? Math.min((now - renderedAt) / 1000, MAX_STEP_S) : 0;\n          renderedAt = now;\n          world.frame(frameState());\n');
   });
 
-  test('installWiTest puts the hook on the window: timers at once; the page\'s parts after attach (throwing before, edit and blockAt included, and the build and walk steps\' reads); lastLanding with null water for −∞', async () => {
+  test('installWiTest puts the hook on the window: timers at once; the page\'s parts after attach (throwing before, edit, take and blockAt included, and the build and walk steps\' reads); lastLanding with null water for −∞', async () => {
     const win: ReturnType<typeof timerWindow> & { __wiTest?: WiTest } = timerWindow();
     const install = installWiTest(win);
     const hook = install.hook;
@@ -1225,6 +1228,7 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     expect(hook.timers()).toBe(1);
     expect(() => hook.owner()).toThrow(/not attached/);
     expect(() => hook.blockAt(0, 0, 0)).toThrow(/not attached/);
+    expect(() => hook.take(0, 0, 0)).toThrow(/not attached/);
     expect(() => hook.feet()).toThrow(/not attached/);
     expect(hook.tileRequests()).toBe(0);
     expect(hook.lastLanding()).toBeNull();
@@ -1239,6 +1243,7 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
       filled: () => 11,
       revealActive: () => 3,
       edit: vi.fn(async (x: number, y: number, z: number, state: number, fluid: number) => `${x} ${y} ${z} ${state} ${fluid}`),
+      take: vi.fn(async (x: number, y: number, z: number) => `take ${x} ${y} ${z}`),
       blockAt: (x, y, z) => x + y + z,
       mode: () => 'walk',
       aim: () => ({ hit: true, x: 4, y: 69, z: -2, face: 4, outline: false }),
@@ -1279,6 +1284,9 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     expect(src).toContain('      revealActive: () => reveal.active,\n');
     // The SP5a parts (spec §6.4): the edit and the read-back pass through to the page.
     expect(await hook.edit(1, 70, -3, 25, 0)).toBe('1 70 -3 25 0');
+    // The empty bucket's take (SP7d §9.3) passes through to the page too.
+    expect(await hook.take(2, 71, -4)).toBe('take 2 71 -4');
+    expect((page.take as ReturnType<typeof vi.fn>).mock.calls).toEqual([[2, 71, -4]]);
     expect(hook.blockAt(1, 2, 3)).toBe(6);
     // The build and walk steps' reads (spec §6.4) pass through to the page too.
     expect(hook.mode()).toBe('walk');
@@ -2488,7 +2496,7 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     const post = (edits: readonly Edit[]): Promise<EditOutcome> => {
       posted.push([...edits]);
       const next = Uint32Array.from(edits, (e) => (e.op === 'revert' ? NO_ENTRY : e.value));
-      return Promise.resolve({ ok: true, prev: new Uint32Array(edits.length).fill(NO_ENTRY), next });
+      return Promise.resolve({ ok: true, prev: new Uint32Array(edits.length).fill(NO_ENTRY), next, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) });
     };
     const history = createBlockHistory({
       post, read: () => AIR << 8, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} },
@@ -2572,6 +2580,31 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     expect(src()).toMatch(/edit: createHookEdit\(actionPost, \(x, y, z\) => voxelValue\(store, x, y, z\)\),/);
     expect(src()).toMatch(/read: \(x, y, z\) => voxelValue\(store, x, y, z\),/);
   });
+
+  test('createHookTake posts the empty bucket\'s edit, its expect the voxel\'s value now: \'ok\' or the refusal', async () => {
+    const posted: Edit[][] = [];
+    const replies: EditOutcome[] = [
+      {
+        ok: true, prev: Uint32Array.of(NO_ENTRY), next: Uint32Array.of(NO_ENTRY),
+        gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      },
+      { ok: false, why: 'permanent' },
+    ];
+    const reads: Array<[number, number, number]> = [];
+    const take = createHookTake(
+      (edits) => { posted.push([...edits]); return Promise.resolve(replies.shift()!); },
+      (x, y, z) => { reads.push([x, y, z]); return (AIR << 8) | 0x93; },
+    );
+    expect(await take(1, 70, 2)).toBe('ok');
+    expect(await take(1, 70, 2)).toBe('permanent');
+    expect(reads).toEqual([[1, 70, 2], [1, 70, 2]]);
+    const edit = { x: 1, y: 70, z: 2, op: 'set', value: AIR << 8, expect: (AIR << 8) | 0x93, looseFluid: true, bucket: 'take' };
+    expect(posted).toEqual([[edit], [edit]]);
+    // `emptyBucketAt`'s shape (the sim gathers for exactly this one-edit batch, SP7d §9.3).
+    expect(posted[0]).toEqual([emptyBucketAt({ ...createRayHit(), hit: true, x: 1, y: 70, z: 2 }, { blockAt: () => AIR, fluidAt: () => 0x93 })]);
+    // The page's hook takes through the recording post, so the take and its gathered voxels are one history step.
+    expect(src()).toMatch(/take: createHookTake\(actionPost, \(x, y, z\) => voxelValue\(store, x, y, z\)\),/);
+  });
 });
 
 describe('hold to repeat in the page (SP5a spec §4.1, D6; Review Focus 1, rulings R18)', () => {
@@ -2611,7 +2644,7 @@ describe('hold to repeat in the page (SP5a spec §4.1, D6; Review Focus 1, rulin
         }
         const prev = Uint32Array.from(r.edits, () => NO_ENTRY);
         for (const e of r.edits) set.set(key(e.x, e.y, e.z), e.value);
-        r.resolve({ ok: true, prev, next: Uint32Array.from(r.edits, (e) => e.value) });
+        r.resolve({ ok: true, prev, next: Uint32Array.from(r.edits, (e) => e.value), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) });
       }
     };
     const record = vi.fn<(step: BlockStep) => void>();
@@ -3289,7 +3322,9 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     const post = (edits: readonly Edit[]): Promise<EditOutcome> => {
       posted.push([...edits]);
       const ok = edits.every((e) => world.get(`${e.x},${e.y},${e.z}`) === e.expect);
-      return Promise.resolve(ok ? { ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY) } : { ok: false, why: 'changed' });
+      return Promise.resolve(ok
+        ? { ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) }
+        : { ok: false, why: 'changed' });
     };
     const history = createBlockHistory({ post, read: () => AIR << 8, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} } });
     history.restore(o.history.done, o.history.undone);
@@ -3567,7 +3602,7 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
       posted.push([...edits]);
       if (!edits.every((e) => held.get(`${e.x},${e.y},${e.z}`) === e.expect)) return Promise.resolve({ ok: false, why: 'changed' });
       for (const e of edits) held.set(`${e.x},${e.y},${e.z}`, e.op === 'revert' ? AIR << 8 : e.value);
-      return Promise.resolve({ ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY) });
+      return Promise.resolve({ ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) });
     };
     const history = createBlockHistory({ post, read: () => AIR << 8, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} } });
     history.restore(o.history.done, o.history.undone);
@@ -4199,7 +4234,11 @@ describe('autosave in the saved world: Reloads reopen /?world, navigations and f
     expect(shot.flushes[0]!.state.time).toEqual({ t: 0.1, speedIndex: 1 });
     // The edit path's post, counted: an accepted non-empty batch counts one; a refusal and an empty batch none; the
     // promise returned is the path's own.
-    const replies: EditOutcome[] = [{ ok: true, prev: Uint32Array.of(0), next: Uint32Array.of(256) }, { ok: false, why: 'changed' }, { ok: true, prev: new Uint32Array(0), next: new Uint32Array(0) }];
+    const replies: EditOutcome[] = [
+      { ok: true, prev: Uint32Array.of(0), next: Uint32Array.of(256), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) },
+      { ok: false, why: 'changed' },
+      { ok: true, prev: new Uint32Array(0), next: new Uint32Array(0), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) },
+    ];
     const results = replies.map((r) => Promise.resolve(r));
     let k = 0;
     const counted = countAccepted(() => results[k++]!);

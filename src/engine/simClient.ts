@@ -72,7 +72,11 @@ export interface SimClient {
    * `entryCols`, rejects `SimFailed` on the sim's failure (a KV failure included).
    */
   load(m: Omit<LoadMsg, 'type' | 'id'>): Promise<LoadedMsg>;
-  /** Posts a batch; resolves with the sim's `edited` reply (a refusal included), rejects `SimFailed` on the sim's failure. */
+  /**
+   * Posts a batch; resolves with the sim's `edited` reply (a refusal included), rejects `SimFailed` on the sim's failure.
+   * The reply's `gathered`, `gatheredPrev` and `gatheredNext` hold the voxels a one-edit take gathered (SP7d spec §9.3,
+   * D23), empty otherwise; a reply that gathers voxels for a longer batch fails the client.
+   */
   edits(e: readonly Edit[]): Promise<EditedMsg>;
   /** Column (cx, cz)'s entries, or null when it holds none or the sim failed (§2.5). */
   diff(cx: number, cz: number): Promise<ColumnDiff | null>;
@@ -238,6 +242,10 @@ export function createSimClient(spawn: () => SimWorkerLike, o: { onFailure(e: Er
     if (p.kind === 'edits') {
       const r = m as EditedMsg;
       if (r.prev.length !== p.n) return fail(`an \`edited\` reply of ${r.prev.length} edits to a batch of ${p.n}`);
+      // Only a batch of one take gathers (SP7d spec §9.3, D23).
+      if (r.gatheredPrev.length > 0 && p.n !== 1) {
+        return fail(`an \`edited\` reply gathering ${r.gatheredPrev.length} voxels for a batch of ${p.n}`);
+      }
       pending.delete(m.id);
       for (const k of r.entryAdded) entries.add(k);
       for (const k of r.entryRemoved) entries.delete(k);

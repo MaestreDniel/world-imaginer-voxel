@@ -11,7 +11,7 @@ import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOU
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_HOLD } from '../../src/world/blocks/kinds';
 import { staircaseWorld, type ProtoWorld } from '../harness/protoWorld';
-import { bigLakeRim, fourColumnCave, lakeRimWide, runScenario, shoreSpread } from '../harness/simScenarios';
+import { bigLakeRim, bucketPlain, fourColumnCave, gatherPlane, lakeRimWide, runScenario, shoreSpread } from '../harness/simScenarios';
 import { createSimWorld, lakeRimWorld, runRounds, uniformSample, type SimWorld, type TickLogEntry } from '../harness/simWorld';
 
 const water = (level: number, falling = false, unsettled = false): number => packFluid(FLUID_WATER, level, falling, unsettled);
@@ -616,6 +616,16 @@ describe('the stepper: finite water falls first, then shares in eighths (SP7c §
       if (fluidFinite(v & 0xFF)) expect(volumeOf(v & 0xFF), `${x},${y},${z}`).toBeLessThan(8);
     }
   });
+  for (const make of [bucketPlain, gatherPlane]) {
+    test(`${make.name}: place a full bucket, let it spread, take it back: nothing is left (SP7d D5)`, () => {
+      const s = make();
+      const r = runScenario(s, 20_000);
+      expect(r.atRest).toBe(true);
+      expect(r.editEighths, 'placed +8, taken −8').toBe(0);
+      expect(s.world.finiteEighths()).toBe(0);
+      for (const [x, y, z] of band(s.world)) expect(fluidAt(s.world, x, y, z), `${x},${y},${z}`).toBe(NO_FLUID);
+    });
+  }
 });
 
 /**
