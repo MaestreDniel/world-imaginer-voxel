@@ -931,6 +931,122 @@ export async function idleCoastWorld(tier: 'fast' | 'quick' | 'full'): Promise<S
   return storeSimRun(tier, r.cx0, r.cz0, r.size, r.size);
 }
 
+// ---------------------------------------------------------------- F3 spillRederive (SP7d Task 20; SP7d spec §10.1, §11, D12)
+
+/**
+ * F3's `spillRederive` region (SP7d spec §10.1): a real region holding a big lake and its spills, found by a scratch
+ * scan at HEAD 54e00c0 (SP7d Task 20 Step 1). It lies outside the quick tier's seed '42' caves regions because no lake
+ * there fits (every group): each body of more than 1,000 voxels spans 7 columns or more on one axis, or is part of a
+ * lake that does (151,027 to 194,279 voxels measured whole). So the scan read 15 regions of 48 × 48 columns of seed
+ * '42', default profile, around them (SP7d rulings R27): a lake's body is the generated proto water under a lake corner
+ * (`lakeMask` 1, cave byte 0, not a spring), 6-connected; its spills the generated water outside the body 6-adjacent to
+ * it or to another spill; a candidate holds more than 1,000 voxels and a spill, and its body's and spills' bounding
+ * columns plus 3 rings fit 12 × 12. The one with the most spills: a 1,908-voxel lake (top layer y 62, columns x −118 …
+ * −114, z 33 … 36) with 169 spill voxels, permanent by size (`createPermanence`'s class of `lake`). `lake` is a voxel
+ * of its top layer; `edit` a top-layer voxel at least 4 blocks from its rim and every spill (`REST_LAKE_EDIT`'s rule).
+ */
+export const SPILL_REDERIVE_REGION: {
+  readonly seed: string;
+  readonly profile: string;
+  readonly cx0: number;
+  readonly cz0: number;
+  readonly w: number;
+  readonly h: number;
+  readonly lake: readonly [number, number, number];
+  readonly edit: readonly [number, number, number];
+} = { seed: '42', profile: 'default', cx0: -121, cz0: 30, w: 11, h: 10, lake: [-1873, 62, 571], edit: [-1847, 62, 563] };
+
+/** `spillRederive`'s tick limit: SP7d spec §10.1's F1 rest bound. */
+const SPILL_TICK_LIMIT = 20_000;
+
+/** One run of `spillRederive` (SP7d spec §10.1, recorded). */
+export interface SpillRederive {
+  /** The interior's voxels differing from generated at the end by `entryFor`'s rule (`'oneEdit'`: the edited voxel left out). */
+  readonly voxelsChanged: number;
+  /** The voxels scheduled to start the run (`'oneEdit'`: the edit's 7). */
+  readonly scheduled: number;
+  /** The ticks run until nothing was pending (at most `SPILL_TICK_LIMIT`). */
+  readonly ticks: number;
+  /** The water voxels 6-connected to `lake` inside the interior at the end. */
+  readonly lakeVoxels: number;
+  /** The first 16 changed voxels in ascending `voxelKey`, each `[x, y, z, generated, current]`. */
+  readonly examples: readonly (readonly [number, number, number, number, number])[];
+}
+
+/**
+ * F3's `spillRederive` (SP7d spec §10.1, §11, D12): do a big lake's permanent sources re-derive its generated spills
+ * exactly? The engine over `SPILL_REDERIVE_REGION` (`storeSimRunOf`, worker bundle `fluidSimSpillWorker-<tier>`, no
+ * disc); its **interior** the columns whose 7 × 7 lies inside the region (their classes read no missing proto).
+ * `'scheduleAll'` schedules every interior voxel whose final value holds water once (the default delay); `'oneEdit'`
+ * places stone at `edit` with a click through `edit`, whose hooks schedule its 7 voxels. Then ticks until nothing is
+ * pending, at most `SPILL_TICK_LIMIT`; the interior's voxels changed (`changedVoxelsIn`), the lake's water voxels left
+ * and the first changed voxels.
+ */
+export async function spillRederive(mode: 'scheduleAll' | 'oneEdit'): Promise<SpillRederive> {
+  const r = SPILL_REDERIVE_REGION;
+  const tier = process.env.METRICS_TIER ?? 'bench';
+  const run = await storeSimRunOf({
+    seed: r.seed, profile: r.profile as ProfileId, cx0: r.cx0, cz0: r.cz0, w: r.w, h: r.h, workerDir: `fluidSimSpillWorker-${tier}`, disc: null,
+  });
+  const store = run.view.store;
+  const interior: number[] = [];
+  for (let cz = r.cz0 + 3; cz <= r.cz0 + r.h - 4; cz++) for (let cx = r.cx0 + 3; cx <= r.cx0 + r.w - 4; cx++) interior.push(colKey(cx, cz));
+  const inInterior = (x: number, z: number): boolean =>
+    (x >> 4) >= r.cx0 + 3 && (x >> 4) <= r.cx0 + r.w - 4 && (z >> 4) >= r.cz0 + 3 && (z >> 4) <= r.cz0 + r.h - 4;
+  const water = (v: number): boolean => hasFluid(v & 0xFF) && fluidType(v & 0xFF) === FLUID_WATER;
+  let scheduled = 0;
+  if (mode === 'scheduleAll') {
+    const wet: number[] = [];
+    store.enterRead();
+    try {
+      for (const key of interior) {
+        const cx = colKeyCx(key);
+        const cz = colKeyCz(key);
+        const f = store.final(cx, cz);
+        if (f === null) throw new Error(`spillRederive: column (${cx}, ${cz}) has no final set`);
+        for (let sy = 0; sy < 24; sy++) {
+          const ff = f.sectionFluid(sy);
+          if (typeof ff === 'number' && !water(ff)) continue;
+          for (let i = 0; i < 4096; i++) {
+            if (water(typeof ff === 'number' ? ff : ff[i]!)) wet.push(16 * cx + (i & 15), MIN_Y + 16 * sy + (i >> 8), 16 * cz + ((i >> 4) & 15));
+          }
+        }
+      }
+    } finally {
+      store.exitRead();
+    }
+    for (let i = 0; i < wet.length; i += 3) run.sim.schedule(wet[i]!, wet[i + 1]!, wet[i + 2]!);
+    scheduled = wet.length / 3;
+  } else {
+    const [x, y, z] = r.edit;
+    run.edit([{ x, y, z, op: 'set', value: STONE << 8, expect: storeValue(store, x, y, z), looseFluid: true }]);
+    scheduled = 7;
+  }
+  let ticks = 0;
+  while (run.sim.pendingCount() > 0 && ticks < SPILL_TICK_LIMIT) {
+    run.tick();
+    ticks++;
+  }
+  const edited = mode === 'oneEdit' ? voxelKey(r.edit[0], r.edit[1], r.edit[2]) : -1;
+  const changed: Array<[number, number, number, number, number, number]> = [];
+  changedVoxelsIn(run, interior, (x, y, z, generated, current) => {
+    const k = voxelKey(x, y, z);
+    if (k !== edited) changed.push([k, x, y, z, generated, current]);
+  });
+  changed.sort((a, b) => a[0] - b[0]);
+  const lake = fluidComponent({
+    value: (x, y, z) => {
+      if (!inInterior(x, z)) return -1;
+      const v = storeValue(store, x, y, z);
+      return water(v) ? v : -1;
+    },
+  }, r.lake[0], r.lake[1], r.lake[2]);
+  return {
+    voxelsChanged: changed.length, scheduled, ticks, lakeVoxels: lake.size,
+    examples: changed.slice(0, 16).map(([, x, y, z, generated, current]) => [x, y, z, generated, current] as const),
+  };
+}
+
 // ---------------------------------------------------------------- F2 (Task 38; §12.1, Point 3 (a), D35, D39)
 
 /** A worst flood's kind (§12.1, Point 3 (a)): a finite lake or closed flooded cave breached into a cave net, or the ocean wall. */
@@ -1223,9 +1339,12 @@ function trailerSample(run: StoreSimRun): { bytes: number; dropped: number } {
 
 /**
  * The voxels of the columns `cols` (colKeys) whose final value differs from the generated one by `entryFor`'s rule
- * (the generated byte's class finite, `perm.classOf`, decides a difference by bit 7 alone).
+ * (the generated byte's class finite, `perm.classOf`, decides a difference by bit 7 alone); `each`, when given, receives
+ * each of them with its generated and final values (F3's `spillRederive` lists its examples).
  */
-function changedVoxelsIn(run: StoreSimRun, cols: Iterable<number>): number {
+function changedVoxelsIn(
+  run: StoreSimRun, cols: Iterable<number>, each?: (x: number, y: number, z: number, generated: number, current: number) => void,
+): number {
   const store = run.view.store;
   let n = 0;
   store.enterRead();
@@ -1250,7 +1369,9 @@ function changedVoxelsIn(run: StoreSimRun, cols: Iterable<number>): number {
           const y = MIN_Y + 16 * sy + (i >> 8);
           const z = 16 * cz + ((i >> 4) & 15);
           const finite = (v ^ FLUID_FINITE) === gv && fluidType(gv & 0xFF) === FLUID_WATER && run.perm.classOf(x, y, z) === CLASS_FINITE;
-          if (entryFor(v, gv, finite) !== NO_ENTRY) n++;
+          if (entryFor(v, gv, finite) === NO_ENTRY) continue;
+          n++;
+          each?.(x, y, z, gv, v);
         }
       }
     }

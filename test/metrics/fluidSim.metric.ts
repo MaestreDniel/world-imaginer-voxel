@@ -33,6 +33,11 @@
  *   changes in the unbroken lake rim run to rest; `pendingAtLoad`; the idle run's `idleChangedAll` (every interior voxel
  *   changed) with its population (unsettled and water voxels); the coast window's idle run (`idleCoastWorld`); each
  *   front's run length, allowed set and outside voxels; the spill's cascade (voxels changed, corridor wetted, lake drawn).
+ * - **`spillRederive`** (SP7d spec §10.1, Task 20; recorded, `.out/F3.spillRederive.json`, on quick only: fast and full
+ *   register a skipped test): on `SPILL_REDERIVE_REGION`, a big permanent lake and its spills, the interior's voxels
+ *   differing from generated after every water voxel of the interior is scheduled once (`scheduleAll`) and after stone
+ *   placed inside the lake (`oneEdit`), each run to rest (`spillRederive`): do the lake's permanent sources re-derive its
+ *   generated spills exactly?
  *
  * F2, the worst flood (SP7c spec §12.1, Point 3 (a), D35, D39; Task 38; rulings R29), on quick and full only (fast
  * registers a skipped test, as `params.metric.ts` does for U2):
@@ -63,6 +68,7 @@ import type { SpringList } from '../../src/gen/fluids/springs';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import type { FluidSim } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
+import { PERMANENT_BODY_VOXELS } from '../../src/sim/simLimits';
 import { FLUID_WATER, fluidType, fluidUnsettled, hasFluid, volumeOf } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
@@ -73,8 +79,8 @@ import {
   applyScenarioEdit, CAPPED_FRONT, cappedLakeSpill, cappedSpringFront, cappedVoxelDrained, createScenarioSim, F2_FLOOD, F2_QUICK_FLOOD,
   f2FloodOf, f2TickLimit, finiteEighths, floodRunOf, fluidComponent, idleCoastWorld, idleStoreWorld, LAKE_SPILL_EDIT, lakeRim,
   loneSourcePlane, pendingVoxels, remeshRing, REST_FIXTURES, REST_LAKE_EDIT, roundsReplay, runFlood, runScenario, scenarioHash, shellOf,
-  SPRING_FRONT_EDIT, springPlane, voxelKey, voxelOfKey, WORST_FLOODS, type FloodFigures, type FloodRun, type ScenarioRun, type SimScenario,
-  type StoreSimRun, type WorstFlood,
+  spillRederive, SPRING_FRONT_EDIT, springPlane, voxelKey, voxelOfKey, WORST_FLOODS, type FloodFigures, type FloodRun, type ScenarioRun,
+  type SimScenario, type StoreSimRun, type WorstFlood,
 } from '../harness/simScenarios';
 
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
@@ -588,6 +594,23 @@ test('F3 recorded: restChanges, the coast run and the idle run', async () => {
     },
   }, null, 2)}\n`);
 }, 600_000);
+
+// spillRederive runs on quick only (SP7d spec §10.1's tier cell): fast and full register a skipped test and pay nothing for it.
+if (currentTier() !== 'quick') test.skip('F3 recorded: spillRederive, on quick only (SP7d spec §10.1)', () => {});
+else {
+  test('F3 recorded: spillRederive, a big lake\'s spills re-derived when touched (SP7d spec §10.1)', async () => {
+    const scheduleAll = await spillRederive('scheduleAll');
+    const oneEdit = await spillRederive('oneEdit');
+    for (const [mode, r] of [['scheduleAll', scheduleAll], ['oneEdit', oneEdit]] as const) {
+      expect(r.lakeVoxels, `${mode}: a big lake`).toBeGreaterThan(PERMANENT_BODY_VOXELS);
+      expect(r.ticks, `${mode}: at rest within 20,000 ticks`).toBeLessThan(20_000);
+      expect(r.examples.length, `${mode}: examples`).toBe(Math.min(16, r.voxelsChanged));
+    }
+    expect(oneEdit.scheduled).toBe(7);
+    mkdirSync(OUT_DIR, { recursive: true });
+    writeFileSync(join(OUT_DIR, 'F3.spillRederive.json'), `${JSON.stringify({ id: 'F3', tier: 'quick', values: { scheduleAll, oneEdit } }, null, 2)}\n`);
+  }, 900_000);
+}
 
 metricTest('F3', ['idleTicks', 'idleDiffEntries', 'idleUnsettledChanged', 'ticksOutsideFront'], async () => {
   const { idle, spring, lakeSpill } = await f3();

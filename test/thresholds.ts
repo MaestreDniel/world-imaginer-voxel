@@ -290,6 +290,7 @@ export const THRESHOLDS: ThresholdTable = {
     updatesOverCap: { max: 0, activeFrom: 'SP7c', tiers: ['quick', 'full'] }, diffBytesPerVoxel: { max: 5.25, activeFrom: 'SP7c', tiers: ['quick', 'full'] },
     remeshHz: { max: 10, activeFrom: 'SP7c', tiers: ['quick', 'full'] }, tickP95Ms: { max: 4, activeFrom: 'SP7c' },
   },
+  // SP7d spec §10.1 (Task 20): F3 gains `spillRederive`, recorded on quick (`.out/F3.spillRederive.json`), not gated: a big lake's spills run to rest after every water voxel is scheduled, and after one edit inside the lake.
   F3: {
     idleTicks: { max: 0, activeFrom: 'SP7c' }, idleDiffEntries: { max: 0, activeFrom: 'SP7c' }, idleUnsettledChanged: { max: 0, activeFrom: 'SP7c' },
     ticksOutsideFront: { max: 0, activeFrom: 'SP7c' },

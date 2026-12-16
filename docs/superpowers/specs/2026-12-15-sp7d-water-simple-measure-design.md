@@ -637,6 +637,12 @@ A scratch scan, as SP7c's Task 45, re-reads the poses (the choice of scenes is a
 | bigLakeRim | 160 | 0 → 0 | 0 | 0 |
 | cappedVoxelDrained (`volumeDrift` only) | 15 | 2 → 2 | −2 | −2 |
 
+**Task 20: F3 `spillRederive`, recorded (§10.1, §11, D12).**
+
+- **The scan** (scratch, at 54e00c0). In the quick tier's seed '42' caves regions, group by group (default, presets, biomes), no lake fits. The lake bodies over 1,000 voxels there hold 3,169 to 193,768 voxels inside the 32 × 32 regions. Each one spans 7 or more columns on one axis, or is part of a lake that does: the biome region's two edge bodies are one 194,279-voxel lake, and the default regions' lake holds 151,027 voxels when measured whole. The scan then read seed '42', default profile, over 15 regions of 48 × 48 columns around those regions (the inner 3 × 3 at chunk origins −72, −24 and 24, and 6 of the next ring). A lake's body is the generated proto water under a lake corner (`lakeMask` 1, cave byte 0, not a spring), 6-connected. Its spills are the generated water outside the body that touches it or another spill. Four lakes fit 12 × 12 with 3 rings, and three of them have an edit voxel. The one with the most spills is pinned (`SPILL_REDERIVE_REGION`), so the pinned lake lies outside the caves regions, which hold no fitting lake (rulings R27): region (−121, 30), 11 × 10; body 1,908 voxels, top layer y 62, columns x −118 … −114, z 33 … 36; 169 spill voxels; `lake` (−1873, 62, 571) is permanent by size; `edit` (−1847, 62, 563).
+- **The readings** (`.out/F3.spillRederive.json`). `scheduleAll`: 4,572 voxels scheduled, at rest in 32 ticks, **0** voxels changed, `lakeVoxels` 2,077. `oneEdit`: 7 scheduled, at rest in 9 ticks, **0** changed (the edited voxel left out), `lakeVoxels` 2,076. The lake's permanent sources re-derive its generated spills exactly, so no example is listed. The other two fitting lakes read 0 in both modes as well: 3,136 voxels with 46 spills at region (−75, 1), 9 × 10; 2,008 voxels with 82 spills at region (−81, −20), 9 × 8.
+- **Cost.** The test (one 11 × 10 region generated cold, both modes) took 3.0 s locally, about 5 s on CI at ×1.69, in quick's `rest` job.
+
 ### Laptop session (Task 26)
 
 ### Milestone and exit (Tasks 27-28)
@@ -647,3 +653,4 @@ Added by the first commit, in SP7c's format: one line per change, naming TIGHTEN
 
 - 2026-12-15 — SP7d Task 1: startedSps gains 'SP7d' (TIGHTEN, spec §13); C7.waterWall activeFrom 'SP7d' → 'SP7f' (LOOSEN of when, approval I: "Sí, a SP7f (Recomendado)").
 - 2026-12-16 — SP7d Task 15: A2 farSeaCaveShare max 0 added at 'SP7d', quick and full (TIGHTEN, spec §9.2: 0 by construction under R-A′).
+- 2026-12-16 — SP7d Task 20: F3 spillRederive recorded on quick; no THRESHOLDS row, no lock change (spec §13; not a gate).
