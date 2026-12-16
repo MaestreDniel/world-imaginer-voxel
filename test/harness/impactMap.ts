@@ -9,7 +9,7 @@
  * Node and CI's `changes` job load it before `npm ci` (spec §4.1, "Dependency-free"; the arch test pins it).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { extname, join, posix } from 'node:path';
+import { extname, join, posix, sep } from 'node:path';
 import { blankJs, extractEdges, listFiles, resolveTarget } from '../arch/scan.ts';
 import { findMetricCalls } from './metricCalls.ts';
 
@@ -306,6 +306,48 @@ export function buildImpactMap(root: string): ImpactMap {
   if (existsSync(join(root, BENCH_PATH))) add('bench', BENCH_PATH);
 
   return { root, rows, closureOf };
+}
+
+/**
+ * A committed cell's source fingerprint (SP7d D21, §6.3): FNV-1a 64 in 16 lowercase hex digits over `files` under
+ * `root` in `srcKeyOf`'s layout (`test/harness/cache.ts`): the files sorted by their '/'-separated repo path (a prefix
+ * ending `/` expanded to the files under it, a missing entry skipped), per file its path (UTF-8), a 0 byte, its length
+ * (u32 LE) and its bytes. Equal to `hex64(srcKeyOf(root, files))` (`test/unit/impactMap.test.ts`); computed here, by
+ * `fnv1a64`'s 32-bit limbs (`src/core/hash.ts`), since this module imports no `src/` or harness code.
+ */
+export function srcFingerprint(root: string, files: readonly string[]): string {
+  const paths = new Set<string>();
+  for (const entry of files) {
+    const abs = join(root, entry);
+    if (!existsSync(abs)) continue;
+    if (!entry.endsWith('/')) {
+      paths.add(entry);
+      continue;
+    }
+    for (const rel of readdirSync(abs, { recursive: true, encoding: 'utf8' })) {
+      if (statSync(join(abs, rel)).isFile()) paths.add(entry + rel.split(sep).join('/'));
+    }
+  }
+  let lo = 0x84222325;
+  let hi = 0xcbf29ce4;
+  const update = (bytes: Uint8Array): void => {
+    for (let i = 0; i < bytes.length; i++) {
+      lo = (lo ^ bytes[i]!) >>> 0;
+      const p = lo * 0x1b3;
+      const nlo = p >>> 0;
+      hi = (Math.imul(hi, 0x1b3) + (p - nlo) / 4294967296 + (lo << 8)) >>> 0;
+      lo = nlo;
+    }
+  };
+  const head = new Uint8Array(5);
+  for (const path of [...paths].sort()) {
+    const bytes = readFileSync(join(root, path));
+    update(Buffer.from(path, 'utf8'));
+    new DataView(head.buffer).setUint32(1, bytes.length, true);
+    update(head);
+    update(bytes);
+  }
+  return hi.toString(16).padStart(8, '0') + lo.toString(16).padStart(8, '0');
 }
 
 /** A string or template literal of comment-blanked code: its static parts around its `${…}` expressions. */

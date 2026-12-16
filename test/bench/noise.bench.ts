@@ -69,9 +69,12 @@ import { runFieldSlice } from '../../src/workers/fieldSliceJob';
 import { planFieldSlice, type FieldSliceMsg, type FieldSliceSpec } from '../../src/workers/protocol';
 import { DEFAULT_MAP_STATE, openMapSession, type MapState } from '../../src/ui/map/mapState';
 import { pasteLitBlock, pasteMaxBlock, type PasteBlock } from '../../src/ui/world/pasteBlocks';
+import { ROOT } from '../arch/scan';
+import { cellProvenance, type CellProvenance } from '../harness/browserMap';
 import { capDensityTree, capSurfaceRules } from '../harness/capTrees';
 import { persistFlushFixture } from '../harness/persistFixture';
 import { drainKept, worstFlood, type FloodRun } from '../harness/simScenarios';
+import { buildImpactMap } from '../harness/impactMap';
 import { genRegion } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
 import { settleWindowAt } from '../harness/windowScans';
@@ -79,8 +82,9 @@ import { PART_WORST_LEAVES, partWorstParams } from '../harness/sliceTrees';
 import { fakePayload } from '../unit/fixtures/payloads';
 import {
   absoluteGateFailures, BENCH_ROWS, benchKernels, CALIBRATION_BESIDE_RUN, CARVER_PATH_SOURCES, D31_LIT_P50_MAX_MS, D31_MAX_P99_MAX_MS, gateFailures,
-  ISLANDS_COLUMNS, ISLANDS_RUN, LIGHT_RUN, MESH_RUN, measureBracketed, parseBenchExempt, parseSimBenchEnv, PASTE_LIT_RUN, PASTE_RUN, PERSIST_RUN,
-  RELIGHT_RUN, SIM_CLASSIFY_RUN, SIM_TICK_P95_MAX_MS, SIM_TICK_RUN, spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL, type Baselines,
+  ISLANDS_COLUMNS, ISLANDS_RUN, LIGHT_RUN, MESH_RUN, measureBracketed, parseBenchExempt, parseBenchOnly, parseSimBenchEnv, PASTE_LIT_RUN, PASTE_RUN,
+  PERSIST_RUN, RELIGHT_RUN, sentinelLine, SIM_CLASSIFY_RUN, SIM_TICK_P95_MAX_MS, SIM_TICK_RUN, spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL,
+  type Baselines, type BenchRow,
 } from './gates';
 import { buildPerm, perm3 } from './perm512';
 import { INLINED_SLOTS, inlinedColumn, inlinedCorner, inlinedLeavesOf, inlinedNoisesOf, inlinedVoxel } from './inlined';
@@ -101,11 +105,17 @@ const ARRIVAL = arrivalTable;
 const START_WALK = startWalk;
 const STEP_WALK = stepWalk;
 const BASELINE_PATH = fileURLToPath(new URL('../baselines.json', import.meta.url));
-/** SP7c §12.3 (D30): the committed `sim.tick` record F2.tickP95Ms reads, and the sim rows' recorded figures (git-ignored). */
+/**
+ * SP7c §12.3 (D30): the committed `sim.tick` record F2.tickP95Ms reads, and the sim rows' recorded figures (git-ignored).
+ * SP7d D21: the record and `test/baselines.json` carry the bench's provenance (`benchProvenance`).
+ */
 const SIM_TICK_PATH = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7c/sim-tick.json', import.meta.url));
 const SIM_BENCH_OUT = fileURLToPath(new URL('../metrics/.out/', import.meta.url));
 const N = 4096;
 let sink = 0;
+
+/** SP7d D21 (§6.3): a Node bench record's provenance, its `'bench'` key the bench row's closure; nothing measured (plan). */
+const benchProvenance = (): CellProvenance => cellProvenance(ROOT, buildImpactMap(ROOT), ['bench'], { renderer: null, panelHz: null });
 
 /**
  * SP3d §9: the slice rows' evaluation as one worker of the pool would run it — each part [from, to) of `spec` through
@@ -142,6 +152,16 @@ const setEdit = (x: number, y: number, z: number, value: number, expectV: number
 const solidAt = (s: VoxelStore, x: number, y: number, z: number): boolean => OPACITY[s.blockAt(x, y, z)]! === 15 && s.fluidAt(x, y, z) === NO_FLUID;
 
 test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6a and SP7c kernels', async ({ bench }) => {
+  // SP7d §6.1: `BENCH_ONLY=<row>,…` or `SIM_BENCH_ONLY=1` (`parseBenchOnly`; a bad set throws here, before measuring)
+  // measures its rows, the calibration and the sentinel row, then prints their ratios and the sentinel's band: a
+  // development filter, no figure, no gate, no record. Null: every row.
+  const only = parseBenchOnly(process.env);
+  /**
+   * Whether any of `rows` is measured (every row without a filter). A set-up only skipped rows use is skipped with them
+   * where it generates terrain, a region or a flood, or scans for its sample; what only allocates or builds one column
+   * or a context (milliseconds) runs regardless.
+   */
+  const runs = (...rows: readonly BenchRow[]): boolean => only === null || rows.some((r) => only.has(r));
   // SP3c §7: BENCH_EXEMPT names rows whose ratio gate is skipped (an unknown name fails here, before measuring);
   // bench:record never reads it.
   const exempt = process.env.BENCH_RECORD === '1' ? [] : parseBenchExempt(process.env.BENCH_EXEMPT);
@@ -165,12 +185,14 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   };
   /**
    * A row's p50 per evaluation, between its calibrations before and after it; `run`: a fixed iteration count (`time: 0`,
-   * one warm-up iteration) or explicit options; `rerun`: resets the row's state before it runs again.
+   * one warm-up iteration) or explicit options; `rerun`: resets the row's state before it runs again. A row a filter
+   * skips (SP7d §6.1) is not run and has no result: only a full run reads the results, after the rows.
    */
   const measure = async (
-    name: string, evals: number, fn: () => unknown, run?: number | Readonly<{ iterations: number; time: number; warmupIterations: number; warmupTime: number }>,
+    name: BenchRow, evals: number, fn: () => unknown, run?: number | Readonly<{ iterations: number; time: number; warmupIterations: number; warmupTime: number }>,
     rerun?: () => void | Promise<void>,
   ) => {
+    if (!runs(name)) return undefined as never;
     const options = run === undefined ? undefined : typeof run === 'number' ? { iterations: run, time: 0, warmupIterations: 1 } : { ...run };
     const m = await measureBracketed(() => calibrateBeside(name), () => bench(name, fn).run(options), rerun);
     ns[name] = (m.result.latency.p50 * 1e6) / evals;
@@ -178,13 +200,16 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     bracket[name] = m;
     return m.result;
   };
-  // SP7c §12.3, §4.2: the sim rows' mode and cap (`SIM_BENCH_ONLY`, `SIM_MAX_UPDATES_TRY`; a bad pair throws here).
+  // SP7c §12.3, §4.2: the sim rows' cap (`SIM_MAX_UPDATES_TRY`; a bad try, or one with BENCH_RECORD, throws here).
   const simEnv = parseSimBenchEnv(process.env);
   const simCap = simEnv.cap ?? SIM_MAX_UPDATES;
   /**
    * SP7c §12.3 (Point 3 (a), §2.3, §4.2, §5.5): the sim's rows on F2's worst flood (`worstFlood('heavier')`: `F2_FLOOD`'s
    * region generated to 'L' through the region cache, the store-backed engine wired as the sim worker wires it, no
-   * disc, its cap `simCap`), built once untimed; measured right after paste.maxLit, or alone under `SIM_BENCH_ONLY`.
+   * disc, its cap `simCap`), built once untimed when a sim row runs; measured right after paste.maxLit. A filter
+   * (`BENCH_ONLY`, SP7d §6.1) skips a row's own set-up with it; persist.flush.flood's replay needs sim.tick's busy ticks,
+   * which run untimed without sim.tick. The figures and the record come from the three rows together (a full run or
+   * `SIM_BENCH_ONLY`); a partial set gives null.
    * - `sim.classify` (recorded): one column's first touch, on the flood's store before the breach (its generated
    *   world). The columns: every interior column of the region (less its outer 2 rings, so a column's 5 × 5 is inside)
    *   holding water; each call builds a fresh classifier (`createPermanence` over the store's protos and generated values,
@@ -219,25 +244,27 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     // sim.classify: the columns and their first water voxel (index order), read in one read section.
     const RING = 2;
     const clsVoxels: Array<readonly [number, number, number]> = [];
-    fstore.enterRead();
-    try {
-      for (let cz = fw.region.cz0 + RING; cz < fw.region.cz0 + fw.region.h - RING; cz++) {
-        for (let cx = fw.region.cx0 + RING; cx < fw.region.cx0 + fw.region.w - RING; cx++) {
-          const v = fstore.final(cx, cz);
-          if (v === null) throw new Error(`sim.classify: column (${cx}, ${cz}) has no final set`);
-          let found = false;
-          for (let i = 0; i < 98304 && !found; i++) {
-            const lx = i & 15, lz = (i >> 4) & 15, y = (i >> 8) + MIN_Y;
-            const f = v.fluid(lx, y, lz);
-            if (hasFluid(f) && fluidType(f) === FLUID_WATER) {
-              clsVoxels.push([16 * cx + lx, y, 16 * cz + lz]);
-              found = true;
+    if (runs('sim.classify')) {
+      fstore.enterRead();
+      try {
+        for (let cz = fw.region.cz0 + RING; cz < fw.region.cz0 + fw.region.h - RING; cz++) {
+          for (let cx = fw.region.cx0 + RING; cx < fw.region.cx0 + fw.region.w - RING; cx++) {
+            const v = fstore.final(cx, cz);
+            if (v === null) throw new Error(`sim.classify: column (${cx}, ${cz}) has no final set`);
+            let found = false;
+            for (let i = 0; i < 98304 && !found; i++) {
+              const lx = i & 15, lz = (i >> 4) & 15, y = (i >> 8) + MIN_Y;
+              const f = v.fluid(lx, y, lz);
+              if (hasFluid(f) && fluidType(f) === FLUID_WATER) {
+                clsVoxels.push([16 * cx + lx, y, 16 * cz + lz]);
+                found = true;
+              }
             }
           }
         }
+      } finally {
+        fstore.exitRead();
       }
-    } finally {
-      fstore.exitRead();
     }
     const ctxHeap0 = process.memoryUsage().heapUsed;
     const ctxT0 = performance.now();
@@ -280,11 +307,12 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
       kc = 0;
       for (const a of Object.values(cls)) a.length = 0;
     });
-    expect(kc, 'sim.classify: one probe, one warm-up and one timed call per column').toBe(2 + clsVoxels.length);
+    if (runs('sim.classify')) expect(kc, 'sim.classify: one probe, one warm-up and one timed call per column').toBe(2 + clsVoxels.length);
     memory.classified = memNow();
 
     // sim.tick: the flood's first busy ticks from its breach.
-    flood.breach();
+    const ticks = runs('sim.tick', 'persist.flush.flood');
+    if (ticks) flood.breach();
     /** Per busy tick (calls in order, probe and warm-up first): ms, updates, deferred, pending after, simTick, searches moved, held, groups. */
     const tk = {
       ms: [] as number[], updates: [] as number[], deferred: [] as number[], pending: [] as number[], at: [] as number[], firstTouch: [] as boolean[],
@@ -317,7 +345,10 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
       flood.breach();
       for (const a of Object.values(tk)) a.length = 0;
     });
-    expect(tk.ms.length, 'sim.tick: one probe, one warm-up and 1,200 timed busy ticks').toBe(2 + SIM_TICK_RUN.iterations);
+    // persist.flush.flood's replay reads the peak among sim.tick's busy ticks: without sim.tick (SP7d §6.1) the same probe,
+    // warm-up and timed busy ticks run untimed.
+    if (!runs('sim.tick') && ticks) for (let i = 0; i < 2 + SIM_TICK_RUN.iterations; i++) busyTick();
+    if (ticks) expect(tk.ms.length, 'sim.tick: one probe, one warm-up and 1,200 timed busy ticks').toBe(2 + SIM_TICK_RUN.iterations);
     memory.ticked = memNow();
     const drainTicked = drainKept(flood.drain);
     const timed = (a: readonly number[]): number[] => a.slice(2);
@@ -333,13 +364,15 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     const lastTick = tk.at[tk.at.length - 1]!;
 
     // persist.flush.flood: a second flood replayed to the peak's tick, untimed.
-    flood = await freshFlood();
-    flood.breach();
-    while (flood.sim.simTick < peakTick) {
-      flood.sim.tick(flood.access.reserve());
-      flood.access.takeCommitted();
+    if (runs('persist.flush.flood')) {
+      flood = await freshFlood();
+      flood.breach();
+      while (flood.sim.simTick < peakTick) {
+        flood.sim.tick(flood.access.reserve());
+        flood.access.takeCommitted();
+      }
+      expect(flood.sim.pendingCount(), 'persist.flush.flood: the replay reaches the same peak').toBe(peakPending);
     }
-    expect(flood.sim.pendingCount(), 'persist.flush.flood: the replay reaches the same peak').toBe(peakPending);
     const drainPeak = drainKept(flood.drain);
     const flushKeys = new Set<number>(flood.diffs.columns());
     for (const key of flood.sim.columnsWithTicks()) flushKeys.add(key);
@@ -364,9 +397,12 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
       sink += r.taken.length;
       return { overriddenDuration: ms };
     }, PERSIST_RUN, () => { fc = 0; });
-    expect(fc, 'persist.flush.flood: one probe, one warm-up and 256 timed calls').toBe(1 + PERSIST_RUN.warmupIterations + PERSIST_RUN.iterations);
-    expect(flushOpsN, 'persist.flush.flood: one put per column holding entries or ticks, and the state').toBe(flushKeys.size + 1);
+    if (runs('persist.flush.flood')) {
+      expect(fc, 'persist.flush.flood: one probe, one warm-up and 256 timed calls').toBe(1 + PERSIST_RUN.warmupIterations + PERSIST_RUN.iterations);
+      expect(flushOpsN, 'persist.flush.flood: one put per column holding entries or ticks, and the state').toBe(flushKeys.size + 1);
+    }
     memory.flushed = memNow();
+    if (!runs('sim.classify') || !runs('sim.tick') || !runs('persist.flush.flood')) return null;
 
     // The recorded figures.
     const lin = (a: readonly number[], p: number): number => {
@@ -413,13 +449,15 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     };
     return { classifyRun, tickRun, flushRun, record, figures };
   };
+  /** The three sim rows' results and figures (`simRows` on a full run or `SIM_BENCH_ONLY`). */
+  type SimRows = NonNullable<Awaited<ReturnType<typeof simRows>>>;
   /**
    * The sim rows' lines and their figures in `test/metrics/.out/sim.bench-<cap>.json` (recorded, git-ignored). The
    * committed record `assets/sp7c/sim-tick.json` is written apart (`writeSimTick`): by `bench:record` and, under
-   * `SIM_TICK_OUT=1`, by a full run, each only after the gates pass, or by a `SIM_BENCH_ONLY` run, which has none
-   * (rulings R37: a run that later fails a gate never overwrites it).
+   * `SIM_TICK_OUT=1`, by a full run, each only after the gates pass (rulings R37: a run that later fails a gate never
+   * overwrites it; SP7d §6.1: a filtered run never writes it).
    */
-  const reportSim = (r: Awaited<ReturnType<typeof simRows>>): void => {
+  const reportSim = (r: SimRows): void => {
     const { tick, classify, flush, memory, drainKept: dk } = r.figures;
     console.log(
       `sim.classify p50 ${classify.p50Ms} ms, p95 ${classify.p95Ms} ms, p99 ${classify.p99Ms} ms, max ${classify.maxMs} ms (${classify.columns} interior columns holding water, `
@@ -443,9 +481,9 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     mkdirSync(SIM_BENCH_OUT, { recursive: true });
     writeFileSync(`${SIM_BENCH_OUT}sim.bench-${simCap}.json`, `${JSON.stringify(r.figures, null, 2)}\n`);
   };
-  const writeSimTick = (record: Awaited<ReturnType<typeof simRows>>['record']): void => {
+  const writeSimTick = (record: SimRows['record'], provenance: CellProvenance): void => {
     mkdirSync(dirname(SIM_TICK_PATH), { recursive: true });
-    writeFileSync(SIM_TICK_PATH, `${JSON.stringify(record, null, 2)}\n`);
+    writeFileSync(SIM_TICK_PATH, `${JSON.stringify({ ...record, provenance }, null, 2)}\n`);
   };
   const rng = new Xoshiro128(7);
   const ints = Uint32Array.from({ length: N }, () => rng.nextU32());
@@ -472,14 +510,6 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   ns['calibration.fmix32'] = (calibRun.latency.p50 * 1e6) / N;
   beside['calibration.fmix32'] = ns['calibration.fmix32'];
   bracket['calibration.fmix32'] = { before: ns['calibration.fmix32'], after: ns['calibration.fmix32'], runs: 1 };
-  if (simEnv.only) {
-    // SP7c §4.2 (Task 39's cap trials, `SIM_BENCH_ONLY=1`): the sim rows alone at `simCap`, no other row, no gate, and
-    // no record unless `SIM_TICK_OUT=1` asks for it.
-    const only = await simRows();
-    reportSim(only);
-    if (process.env.SIM_TICK_OUT === '1') writeSimTick(only.record);
-    return;
-  }
   await measure('lattice3.slice', N, () => { let s = 0; for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) s += LAT(12345, 1000.3 + i / 64, 1234.37, 777.1 + j / 64); sink += s; });
   await measure('perm512.slice', N, () => { let s = 0; for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) s += PERM(P, 1000.3 + i / 64, 1234.37, 777.1 + j / 64); sink += s; });
   await measure('lattice3.random', N, () => { let s = 0; for (let i = 0; i < N; i++) s += LAT(12345, rx[i]!, ry[i]!, rz[i]!); sink += s; });
@@ -504,8 +534,6 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const sample = newColumnSample();
   let cs = 0;
   const columnRun = await measure('column.sample', 1, () => { cs++; buildColumnSample(gen, (cs * 7919) % 60000 - 30000, (cs * 104729) % 60000 - 30000, sample); sink += sample.f.offset[24]!; });
-  // tinybench keeps no samples by default; p99 bounds p95 from above, so gating p99 is the stricter check.
-  const columnP95 = columnRun.latency.p99;
   const tile = new Uint8ClampedArray(262144);
   let tt = 0;
   await measure('map.tile.b64.biome', 1, () => { paintTile(gen, 'biome', 64, tt++ % 7, 3, tile); sink += tile[0]!; }, 8);
@@ -569,14 +597,16 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const aqGen = createGenContext(seedFromInput('42'), DEFAULTS);
   const aqInputs = aquiferOf(aqGen);
   const aqCols: { readonly cx: number; readonly cz: number; readonly step: AquiferStepInputs; readonly pick: CavePickerInputs; readonly tagged: number }[] = [];
-  for (let t = 1; t <= AQUIFER_COLUMNS; t++) {
-    const acx = (t * 7919) % 60000 - 30000;
-    const acz = (t * 104729) % 60000 - 30000;
-    const step = newAquiferStepInputs();
-    const pick = terrainAquiferDebug(aqGen, acx, acz, step);
-    let tagged = 0;
-    for (let i = 0; i < 98304; i++) if ((step.tags[i]! & 15) !== 0) tagged++;
-    aqCols.push({ cx: acx, cz: acz, step, pick, tagged });
+  if (runs('aquifer.column')) {
+    for (let t = 1; t <= AQUIFER_COLUMNS; t++) {
+      const acx = (t * 7919) % 60000 - 30000;
+      const acz = (t * 104729) % 60000 - 30000;
+      const step = newAquiferStepInputs();
+      const pick = terrainAquiferDebug(aqGen, acx, acz, step);
+      let tagged = 0;
+      for (let i = 0; i < 98304; i++) if ((step.tags[i]! & 15) !== 0) tagged++;
+      aqCols.push({ cx: acx, cz: acz, step, pick, tagged });
+    }
   }
   const aqSolid = new Uint8Array(98304);
   const aqTags = new Uint8Array(98304);
@@ -584,7 +614,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const aqFluid = new Uint8Array(98304);
   const aqTopFluid = new Int32Array(256);
   const aqScratch = createAquiferScratch();
-  {
+  if (runs('aquifer.column')) {
     // The hook hands T's own inputs: the step on the first column's gives T's proto fluid at every voxel the step leaves
     // non-solid (a spring, placed later, only turns a solid voxel into a source).
     const c = aqCols[0]!;
@@ -612,7 +642,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     sink += aqFluid[98303]! + aqTopFluid[255]!;
     return { overriddenDuration: ms };
   }, { ...LIGHT_RUN, iterations: AQUIFER_COLUMNS }, () => { ac = 0; });
-  expect(ac, 'aquifer.column: one probe, one warm-up and one timed call per column').toBe(1 + LIGHT_RUN.warmupIterations + AQUIFER_COLUMNS);
+  if (runs('aquifer.column')) expect(ac, 'aquifer.column: one probe, one warm-up and one timed call per column').toBe(1 + LIGHT_RUN.warmupIterations + AQUIFER_COLUMNS);
   // SP6b §12.5 (D25): caveBiome.column — T's cave-biome step alone (`columnCaveBiomes`, the function the T stage calls:
   // `fillCaveColumnPass` over the column's (16 + 2J)² positions, then `caveBiomeOfPass` at every tagged voxel), per
   // column. On terrain.real's first CAVE_BIOME_COLUMNS candidate columns, each generated beforehand by fillColumnT on a
@@ -626,22 +656,24 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const cbPass = newCaveColumnPass();
   const cbTags = new Uint8Array(98304);
   const cbCols: { readonly sample: ColumnSample; readonly kinds: Uint8Array; readonly tagged: number; readonly dense: number }[] = [];
-  for (let t = 1; t <= CAVE_BIOME_COLUMNS; t++) {
-    const ccx = (t * 7919) % 60000 - 30000;
-    const ccz = (t * 104729) % 60000 - 30000;
-    if (!fillColumnT(cbStore, cbGen, ccx, ccz, never)) throw new Error('caveBiome.column: a column stopped');
-    const view = cbStore.proto(ccx, ccz)!;
-    const kinds = new Uint8Array(98304);
-    let dense = 0;
-    for (let ssy = 0; ssy < 24; ssy++) {
-      const sec = view.sectionCave(ssy);
-      if (typeof sec === 'number') kinds.fill(sec & 15, ssy * 4096, ssy * 4096 + 4096);
-      else { dense++; for (let i = 0; i < 4096; i++) kinds[ssy * 4096 + i] = sec[i]! & 15; }
+  if (runs('caveBiome.column')) {
+    for (let t = 1; t <= CAVE_BIOME_COLUMNS; t++) {
+      const ccx = (t * 7919) % 60000 - 30000;
+      const ccz = (t * 104729) % 60000 - 30000;
+      if (!fillColumnT(cbStore, cbGen, ccx, ccz, never)) throw new Error('caveBiome.column: a column stopped');
+      const view = cbStore.proto(ccx, ccz)!;
+      const kinds = new Uint8Array(98304);
+      let dense = 0;
+      for (let ssy = 0; ssy < 24; ssy++) {
+        const sec = view.sectionCave(ssy);
+        if (typeof sec === 'number') kinds.fill(sec & 15, ssy * 4096, ssy * 4096 + 4096);
+        else { dense++; for (let i = 0; i < 4096; i++) kinds[ssy * 4096 + i] = sec[i]! & 15; }
+      }
+      cbStore.freeColumn(ccx, ccz);
+      let tagged = 0;
+      for (let i = 0; i < 98304; i++) if (kinds[i] !== 0) tagged++;
+      cbCols.push({ sample: buildColumnSample(cbGen, ccx, ccz, newColumnSample()), kinds, tagged, dense });
     }
-    cbStore.freeColumn(ccx, ccz);
-    let tagged = 0;
-    for (let i = 0; i < 98304; i++) if (kinds[i] !== 0) tagged++;
-    cbCols.push({ sample: buildColumnSample(cbGen, ccx, ccz, newColumnSample()), kinds, tagged, dense });
   }
   expect(cbStore.blockPool.slotCount() - cbStore.blockPool.freeCount(), 'caveBiome.column: its store leaks no slot').toBe(0);
   let cbc = 0;
@@ -724,11 +756,13 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const islandsStore = createStore({ shared: true, maxBlockBytes: 32 << 20, maxByteBytes: 16 << 20 });
   const islandCols: (readonly [number, number])[] = [];
   let islandTried = 0;
-  for (let t = 1; islandCols.length < ISLANDS_COLUMNS; t++) {
-    islandTried++;
-    const icx = (t * 7919) % 60000 - 30000;
-    const icz = (t * 104729) % 60000 - 30000;
-    if (columnPoint(islandsProbe, 16 * icx + 8, 16 * icz + 8).islandMask >= 0.5) islandCols.push([icx, icz]);
+  if (runs('terrain.islands')) {
+    for (let t = 1; islandCols.length < ISLANDS_COLUMNS; t++) {
+      islandTried++;
+      const icx = (t * 7919) % 60000 - 30000;
+      const icz = (t * 104729) % 60000 - 30000;
+      if (columnPoint(islandsProbe, 16 * icx + 8, 16 * icz + 8).islandMask >= 0.5) islandCols.push([icx, icz]);
+    }
   }
   let ic = 0;
   const islandsRun = await measure('terrain.islands', 1, () => {
@@ -738,7 +772,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   }, ISLANDS_RUN, () => { islandsGen = createGenContext(seedFromInput('42'), islandsParams); ic = 0; });
   // tinybench calls the function once when it is added (to see whether it returns a promise), then the one warm-up
   // call and the 256 timed ones: 258 of the 512 columns.
-  expect(ic, 'terrain.islands: one probe, one warm-up and 256 timed calls, each on its own precomputed column').toBe(1 + ISLANDS_RUN.warmupIterations + ISLANDS_RUN.iterations);
+  if (runs('terrain.islands')) expect(ic, 'terrain.islands: one probe, one warm-up and 256 timed calls, each on its own precomputed column').toBe(1 + ISLANDS_RUN.warmupIterations + ISLANDS_RUN.iterations);
 
   // SP4a §9.3: the region R of the light and mesh rows, 18 × 18 columns with its corner at terrain.real's first
   // candidate (tc = 1), generated outside the timing on one shared store: T on R grown by one ring, D on R. Its 16 × 16
@@ -747,9 +781,13 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const worldStore = createStore({ shared: true });
   const rx0 = 7919 % 60000 - 30000;
   const rz0 = 104729 % 60000 - 30000;
-  for (let z = rz0 - 1; z < rz0 + 19; z++) for (let x = rx0 - 1; x < rx0 + 19; x++) fillColumnT(worldStore, worldGen, x, z, never);
-  for (let z = rz0; z < rz0 + 18; z++) {
-    for (let x = rx0; x < rx0 + 18; x++) if (!fillColumnD(worldStore, worldGen, x, z, never)) throw new Error(`D of (${x}, ${z}) stopped`);
+  /** The rows on the region R (the paste and relight rows on its lit columns, mesh.section and mesh.xray on its sections). */
+  const litRows: readonly BenchRow[] = ['mesh.section', 'mesh.xray', 'relight.edit', 'paste.max', 'paste.maxLit'];
+  if (runs('light.column', ...litRows)) {
+    for (let z = rz0 - 1; z < rz0 + 19; z++) for (let x = rx0 - 1; x < rx0 + 19; x++) fillColumnT(worldStore, worldGen, x, z, never);
+    for (let z = rz0; z < rz0 + 18; z++) {
+      for (let x = rx0; x < rx0 + 18; x++) if (!fillColumnD(worldStore, worldGen, x, z, never)) throw new Error(`D of (${x}, ${z}) stopped`);
+    }
   }
   const litCols: (readonly [number, number])[] = [];
   for (let z = rz0 + 1; z < rz0 + 17; z++) for (let x = rx0 + 1; x < rx0 + 17; x++) litCols.push([x, z]);
@@ -769,7 +807,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     for (let sy = 0; sy < 24; sy++) lightOut.set(centreSection(lightScratch, sy), sy * 4096);
     sink += lightOut[24 * 4096 - 1]!;
   }, LIGHT_RUN, () => { lc = 0; });
-  expect(lc, 'light.column: one probe, one warm-up and 256 timed calls, each column timed once').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
+  if (runs('light.column')) expect(lc, 'light.column: one probe, one warm-up and 256 timed calls, each column timed once').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
   // SP7a §13.5 (D14, D32; rulings P43): light.column.lava — light.column's job and protocol (LIGHT_RUN, `mayEmit` false,
   // cyclic, each column timed once) on 256 columns whose light region holds generated lava, so `lightRegion` runs the
   // block-light BFS from the lava (`anyLava` opens it, spec §9.1) after the sky's. The columns are found by a scan and
@@ -785,9 +823,11 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const lavaGen = createGenContext(seedFromInput('42'), DEFAULTS);
   const lavaStore = createStore({ shared: true });
   const { cx0: lx0, cz0: lz0, size: lSize } = LAVA_AREA;
-  for (let z = lz0 - 2; z < lz0 + lSize + 2; z++) for (let x = lx0 - 2; x < lx0 + lSize + 2; x++) fillColumnT(lavaStore, lavaGen, x, z, never);
-  for (let z = lz0 - 1; z < lz0 + lSize + 1; z++) {
-    for (let x = lx0 - 1; x < lx0 + lSize + 1; x++) if (!fillColumnD(lavaStore, lavaGen, x, z, never)) throw new Error(`light.column.lava: D of (${x}, ${z}) stopped`);
+  if (runs('light.column.lava')) {
+    for (let z = lz0 - 2; z < lz0 + lSize + 2; z++) for (let x = lx0 - 2; x < lx0 + lSize + 2; x++) fillColumnT(lavaStore, lavaGen, x, z, never);
+    for (let z = lz0 - 1; z < lz0 + lSize + 1; z++) {
+      for (let x = lx0 - 1; x < lx0 + lSize + 1; x++) if (!fillColumnD(lavaStore, lavaGen, x, z, never)) throw new Error(`light.column.lava: D of (${x}, ${z}) stopped`);
+    }
   }
   /** The lava voxels of a light region copy's fluid (`anyLava`'s test, counted). */
   const lavaVoxels = (fluid: Uint8Array): number => {
@@ -798,18 +838,20 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const lavaCols: (readonly [number, number])[] = [];
   const lavaCounts: number[] = [];
   let lavaHeld = 0;
-  for (let z = lz0; z < lz0 + lSize; z++) {
-    for (let x = lx0; x < lx0 + lSize; x++) {
-      copyLightRegion(lavaStore.neighborhood(x, z), lightScratch.region);
-      const n = lavaVoxels(lightScratch.region.fluid);
-      if (n === 0) continue;
-      lavaHeld++;
-      if (lavaCols.length === LIGHT_RUN.iterations) continue;
-      lavaCols.push([x, z]);
-      lavaCounts.push(n);
+  if (runs('light.column.lava')) {
+    for (let z = lz0; z < lz0 + lSize; z++) {
+      for (let x = lx0; x < lx0 + lSize; x++) {
+        copyLightRegion(lavaStore.neighborhood(x, z), lightScratch.region);
+        const n = lavaVoxels(lightScratch.region.fluid);
+        if (n === 0) continue;
+        lavaHeld++;
+        if (lavaCols.length === LIGHT_RUN.iterations) continue;
+        lavaCols.push([x, z]);
+        lavaCounts.push(n);
+      }
     }
+    expect(lavaCols.length, 'light.column.lava: 256 columns of LAVA_AREA whose light region holds generated lava').toBe(LIGHT_RUN.iterations);
   }
-  expect(lavaCols.length, 'light.column.lava: 256 columns of LAVA_AREA whose light region holds generated lava').toBe(LIGHT_RUN.iterations);
   let llc = 0;
   const lightLavaRun = await measure('light.column.lava', 1, () => {
     const [lx, lz] = lavaCols[llc++ % lavaCols.length]!;
@@ -818,7 +860,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     for (let sy = 0; sy < 24; sy++) lightOut.set(centreSection(lightScratch, sy), sy * 4096);
     sink += lightOut[24 * 4096 - 1]!;
   }, LIGHT_RUN, () => { llc = 0; });
-  expect(llc, 'light.column.lava: one probe, one warm-up and 256 timed calls, each column timed once').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
+  if (runs('light.column.lava')) expect(llc, 'light.column.lava: one probe, one warm-up and 256 timed calls, each column timed once').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
   // SP7a §13.5 (D32): decorate.column — D with its settle, as `fillColumnD` runs it (`reopenColumn` at Proto, then
   // `decorateStage` over the 3 × 3's proto views) but never committed, so a column can be decorated again: D's
   // `clearGeneratedFluid` releases the layer a run left and its shares replace the final entries. On the 256 interior
@@ -838,7 +880,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     for (let x = settleRegion.cx0 + 2; x < settleRegion.cx0 + settleRegion.size - 2; x++) decCols.push([x, z]);
   }
   const decT = new Set<string>();
-  for (const [x, z] of decCols) {
+  for (const [x, z] of runs('decorate.column', 'reveal.table') ? decCols : []) {
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
         const key = `${x + dx},${z + dz}`;
@@ -854,7 +896,8 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const decSprings = new Int32Array(decCols.length);
   const decEntries = new Int32Array(decCols.length);
   let dc2 = 0;
-  const decorateRun = await measure('decorate.column', 1, () => {
+  /** One call: the next column's D, timed alone; its stats kept (reveal.table's set-up reads them). */
+  const decorateCall = () => {
     const k = dc2++ % decCols.length;
     const [x, z] = decCols[k]!;
     const t0 = performance.now();
@@ -869,8 +912,11 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     decStore.drain();
     sink += decStats[0]!;
     return { overriddenDuration: ms };
-  }, { ...LIGHT_RUN, iterations: decCols.length }, () => { dc2 = 0; });
-  expect(dc2, 'decorate.column: one probe, one warm-up and one timed call per column').toBe(1 + LIGHT_RUN.warmupIterations + decCols.length);
+  };
+  const decorateRun = await measure('decorate.column', 1, decorateCall, { ...LIGHT_RUN, iterations: decCols.length }, () => { dc2 = 0; });
+  if (runs('decorate.column')) expect(dc2, 'decorate.column: one probe, one warm-up and one timed call per column').toBe(1 + LIGHT_RUN.warmupIterations + decCols.length);
+  // SP7d §6.1: reveal.table without decorate.column (a filter) still reads each column's stats: one untimed call each.
+  else if (runs('reveal.table')) for (let k = 0; k < decCols.length; k++) decorateCall();
   // SP7b §13.3: reveal.table — D's step 2b alone, `arrivalTable` (the arrival BFS per spring column, spec §3.2) on the
   // first settle window's spring column K: the first of the window's 36 interior columns, in (cz, cx) order, whose D
   // above found spring flow (reveal entries) and whose own column holds a spring. Untimed, on decorate.column's store
@@ -927,58 +973,69 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     }
     return Int32Array.from(out);
   };
-  let revealK = -1;
-  let revealSrc: SettleSource | null = null;
-  let revealSeeds: Int32Array = new Int32Array(0);
+  // Read after the rows (a full run); set when reveal.table runs (SP7d §6.1).
+  let rkx = 0;
+  let rkz = 0;
   let revealSprings: Int32Array = new Int32Array(0);
-  for (let k = litCols.length; k < decCols.length && revealK < 0; k++) {
-    if (decEntries[k] === 0) continue;
-    const [x, z] = decCols[k]!;
-    const src = protoWindowOf(decStore.neighborhood(x, z));
-    const seeds = windowSeedsOf(src);
-    const found = new Int32Array(seeds.length);
-    const springs = found.slice(0, findSprings(src, seeds, seeds.length, found));
-    // A spring of K: its packed key's x and z inside the window's middle column.
-    if (!Array.from(springs).some((key) => (key % 48) >> 4 === 1 && ((key / 48 | 0) % 48) >> 4 === 1)) continue;
-    revealK = k;
-    revealSrc = src;
-    revealSeeds = seeds;
-    revealSprings = springs;
-  }
-  expect(revealK, 'reveal.table: an interior column of settle window 0 holds a spring and spring flow').toBeGreaterThanOrEqual(0);
-  const [rkx, rkz] = decCols[revealK]!;
-  const revealBox = Int32Array.of(16 * rkx, 16 * rkz, 16 * rkx + 16, 16 * rkz + 16);
-  const flowKeyList: number[] = [];
-  const flowTypeList: number[] = [];
-  const settleVisits = settleWindow(revealSrc!, revealSeeds, revealSeeds.length, revealBox, { set: () => {} }, createSettleScratch(), never, FLUID_MODE,
-    revealSprings, revealSprings.length, { flow: (x, y, z, type) => { flowKeyList.push(((y - MIN_Y) * 48 + (z - revealSrc!.z0)) * 48 + (x - revealSrc!.x0)); flowTypeList.push(type); } });
-  expect(settleVisits, 'reveal.table: the two-phase settle converges').toBeGreaterThan(0);
-  const revealFlowKeys = Int32Array.from(flowKeyList);
-  const revealFlowTypes = Uint8Array.from(flowTypeList);
+  let revealFlowKeys: Int32Array = new Int32Array(0);
   const revealOut = createRevealOut();
-  const revealScratch = createRevealScratch();
   let revealStates = 0;
   let rtc = 0;
-  const revealTableRun = await measure('reveal.table', 1, () => {
-    revealStates = ARRIVAL(revealSrc!, revealSprings, revealSprings.length, revealBox, revealFlowKeys, revealFlowTypes, revealFlowKeys.length, revealOut, revealScratch);
-    sink += revealOut.count;
-    rtc++;
-  }, LIGHT_RUN, () => { rtc = 0; });
-  expect(rtc, 'reveal.table: one probe, one warm-up and 256 timed calls').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
-  expect(revealOut.truncated, 'reveal.table: K\'s table is not truncated').toBe(false);
-  expect([revealSprings.length, revealOut.count], 'reveal.table: the springs and K\'s entries are D\'s').toEqual([decSprings[revealK], decEntries[revealK]]);
+  let revealTableRun!: Awaited<ReturnType<typeof measure>>;
+  if (runs('reveal.table')) {
+    let revealK = -1;
+    let revealSrc: SettleSource | null = null;
+    let revealSeeds: Int32Array = new Int32Array(0);
+    for (let k = litCols.length; k < decCols.length && revealK < 0; k++) {
+      if (decEntries[k] === 0) continue;
+      const [x, z] = decCols[k]!;
+      const src = protoWindowOf(decStore.neighborhood(x, z));
+      const seeds = windowSeedsOf(src);
+      const found = new Int32Array(seeds.length);
+      const springs = found.slice(0, findSprings(src, seeds, seeds.length, found));
+      // A spring of K: its packed key's x and z inside the window's middle column.
+      if (!Array.from(springs).some((key) => (key % 48) >> 4 === 1 && ((key / 48 | 0) % 48) >> 4 === 1)) continue;
+      revealK = k;
+      revealSrc = src;
+      revealSeeds = seeds;
+      revealSprings = springs;
+    }
+    expect(revealK, 'reveal.table: an interior column of settle window 0 holds a spring and spring flow').toBeGreaterThanOrEqual(0);
+    [rkx, rkz] = decCols[revealK]!;
+    const revealBox = Int32Array.of(16 * rkx, 16 * rkz, 16 * rkx + 16, 16 * rkz + 16);
+    const flowKeyList: number[] = [];
+    const flowTypeList: number[] = [];
+    const settleVisits = settleWindow(revealSrc!, revealSeeds, revealSeeds.length, revealBox, { set: () => {} }, createSettleScratch(), never, FLUID_MODE,
+      revealSprings, revealSprings.length, { flow: (x, y, z, type) => { flowKeyList.push(((y - MIN_Y) * 48 + (z - revealSrc!.z0)) * 48 + (x - revealSrc!.x0)); flowTypeList.push(type); } });
+    expect(settleVisits, 'reveal.table: the two-phase settle converges').toBeGreaterThan(0);
+    revealFlowKeys = Int32Array.from(flowKeyList);
+    const revealFlowTypes = Uint8Array.from(flowTypeList);
+    const revealScratch = createRevealScratch();
+    revealTableRun = await measure('reveal.table', 1, () => {
+      revealStates = ARRIVAL(revealSrc!, revealSprings, revealSprings.length, revealBox, revealFlowKeys, revealFlowTypes, revealFlowKeys.length, revealOut, revealScratch);
+      sink += revealOut.count;
+      rtc++;
+    }, LIGHT_RUN, () => { rtc = 0; });
+    expect(rtc, 'reveal.table: one probe, one warm-up and 256 timed calls').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
+    expect(revealOut.truncated, 'reveal.table: K\'s table is not truncated').toBe(false);
+    expect([revealSprings.length, revealOut.count], 'reveal.table: the springs and K\'s entries are D\'s').toEqual([decSprings[revealK], decEntries[revealK]]);
+  }
   // The 256 columns lit to L for real (fillColumnL commits them Published), then the non-trivial sections (`isTrivial`)
   // of the 14 × 14 columns whose 3 × 3 is Published, in (cz, cx, sy) order; 1024 of them evenly spread over the list.
-  for (const [x, z] of litCols) if (fillColumnL(worldStore, x, z, lightScratch, never) === null) throw new Error(`L of (${x}, ${z}) stopped`);
+  if (runs(...litRows)) for (const [x, z] of litCols) if (fillColumnL(worldStore, x, z, lightScratch, never) === null) throw new Error(`L of (${x}, ${z}) stopped`);
+  /** The rows on mesh.section's sample. */
+  const meshRows = runs('mesh.section', 'mesh.xray');
   const nonTrivial: { readonly nb: NeighborhoodReader; readonly sy: number }[] = [];
-  for (let z = rz0 + 2; z < rz0 + 16; z++) {
-    for (let x = rx0 + 2; x < rx0 + 16; x++) {
-      const nb = worldStore.neighborhood(x, z);
-      for (let sy = 0; sy < 24; sy++) if (isTrivial(nb, sy) === 0) nonTrivial.push({ nb, sy });
+  if (meshRows) {
+    for (let z = rz0 + 2; z < rz0 + 16; z++) {
+      for (let x = rx0 + 2; x < rx0 + 16; x++) {
+        const nb = worldStore.neighborhood(x, z);
+        for (let sy = 0; sy < 24; sy++) if (isTrivial(nb, sy) === 0) nonTrivial.push({ nb, sy });
+      }
     }
+    expect(nonTrivial.length, 'mesh.section: the region has at least 1024 non-trivial sections').toBeGreaterThanOrEqual(MESH_RUN.iterations);
   }
-  expect(nonTrivial.length, 'mesh.section: the region has at least 1024 non-trivial sections').toBeGreaterThanOrEqual(MESH_RUN.iterations);
-  const regionSections = Array.from({ length: MESH_RUN.iterations }, (_, i) => nonTrivial[Math.floor((i * nonTrivial.length) / MESH_RUN.iterations)]!);
+  const regionSections = meshRows ? Array.from({ length: MESH_RUN.iterations }, (_, i) => nonTrivial[Math.floor((i * nonTrivial.length) / MESH_RUN.iterations)]!) : [];
   // SP7a §13.5 (D32; rulings P42): the sample gains flowing water and lava, the non-trivial sections of the 6 × 6
   // interiors of the first two settle windows (`SETTLE_WINDOWS[0]`, the coast with its spills, a spring's falls and a
   // flooded cave's border, and `SETTLE_WINDOWS[1]`, the water/lava contact with its flowing lava), each window's 10 × 10
@@ -990,7 +1047,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const winSections: { readonly nb: NeighborhoodReader; readonly sy: number }[] = [];
   let winFlowing = 0;
   let winLava = 0;
-  for (const w of SETTLE_WINDOWS.slice(0, 2)) {
+  for (const w of meshRows ? SETTLE_WINDOWS.slice(0, 2) : []) {
     const r = settleWindowAt(w.a, w.b);
     for (let z = r.cz0 - 1; z < r.cz0 + r.size + 1; z++) for (let x = r.cx0 - 1; x < r.cx0 + r.size + 1; x++) fillColumnT(winStore, winGen, x, z, never);
     for (let z = r.cz0; z < r.cz0 + r.size; z++) {
@@ -1046,8 +1103,10 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     sink += connectivity15(meshScratch.padded);
     for (let pass = 0 as 0 | 1 | 2 | 3; pass <= 3; pass++) quads += meshScratch.builder.view(pass).indices / 6;
   }, meshSampleRun, () => { mc = 0; quads = 0; });
-  expect(mc, 'mesh.section: one probe, one warm-up and one timed call per section of the sample').toBe(1 + MESH_RUN.warmupIterations + meshSections.length);
-  expect(quads, 'mesh.section meshes quads').toBeGreaterThan(0);
+  if (runs('mesh.section')) {
+    expect(mc, 'mesh.section: one probe, one warm-up and one timed call per section of the sample').toBe(1 + MESH_RUN.warmupIterations + meshSections.length);
+    expect(quads, 'mesh.section meshes quads').toBeGreaterThan(0);
+  }
   // SP7b §13.3 (plan: a log line, not a row): mesh.section.reveal, the same work on the same sample along the revealing
   // path, `revealDone` 0 (nothing done): per section the reveal keys of the 3 × 3's tables over the padded box, as
   // `meshColumnPayload`'s `fillRevealKeys` writes them (`revealKeysOf` below mirrors that private function of
@@ -1121,14 +1180,17 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
       revealListedQuads += revealSection.list.n;
     }
   };
-  for (const { nb, sy } of meshSections) meshRevealSection(nb, sy);
-  keyedSections = 0;
-  revealListedQuads = 0;
   const meshRevealMs: number[] = [];
-  for (const { nb, sy } of meshSections) {
-    const t0 = performance.now();
-    meshRevealSection(nb, sy);
-    meshRevealMs.push(performance.now() - t0);
+  // Its log line is a full run's figure (SP7d §6.1: a filtered run prints its rows' ratios only).
+  if (only === null) {
+    for (const { nb, sy } of meshSections) meshRevealSection(nb, sy);
+    keyedSections = 0;
+    revealListedQuads = 0;
+    for (const { nb, sy } of meshSections) {
+      const t0 = performance.now();
+      meshRevealSection(nb, sy);
+      meshRevealMs.push(performance.now() - t0);
+    }
   }
 
   // SP7b §13.3: reveal.frame — the reveal manager's per-frame `step` (spec §4.5) over a synthetic worst case: 32
@@ -1210,8 +1272,10 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     rfc++;
     return { overriddenDuration: ms };
   }, LIGHT_RUN, () => { rfc = 0; });
-  expect(rfc, 'reveal.frame: one probe, one warm-up and 256 timed calls').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
-  expect(revealActive, 'reveal.frame: the 32 sets reveal, their hop-0 writes done').toBe(32);
+  if (runs('reveal.frame')) {
+    expect(rfc, 'reveal.frame: one probe, one warm-up and 256 timed calls').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
+    expect(revealActive, 'reveal.frame: the 32 sets reveal, their hop-0 writes done').toBe(32);
+  }
 
   // SP5a §6.2: relight.edit — one edit's relight on the lit region, each call a one-edit `applyEdits` (the sim's own
   // pipeline, on a DiffStore of its own) on the next of a 6-edit cycle: a torch placed on the surface and broken, a
@@ -1243,62 +1307,68 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     }
     throw new Error('relight.edit: no dry ground in the inner columns');
   };
-  const [tx, ty, tz, ti] = groundFrom(0);
-  const [sx, sy, sz] = groundFrom(ti + 1);
-  /** The shaft: the cap at the surface, the room's top 12 below it, the room grown by one, the shaft and its sides opaque and dry. */
-  let shaftAt: readonly [number, number, number, number] | null = null;
-  for (let i = 0; i < innerCols.length && shaftAt === null; i++) {
-    for (let oz = 2; oz < 14 && shaftAt === null; oz++) {
-      for (let ox = 2; ox < 14 && shaftAt === null; ox++) {
-        const x = 16 * innerCols[i]![0] + ox;
-        const z = 16 * innerCols[i]![1] + oz;
-        const cap = surfaceY(x, z) - 1;
-        const roomTop = cap - 12;
-        if (roomTop - 4 < -63) continue;
-        let ok = solidAt(worldStore, x, cap, z);
-        // The shaft and its four side neighbours opaque (SP6a Task 34): since the carvers (Task 27) a worm can pass beside
-        // the shaft and light it from the side, so the closed room would not be dark.
-        for (let y = roomTop + 1; ok && y < cap; y++) {
-          ok = solidAt(worldStore, x, y, z) && solidAt(worldStore, x - 1, y, z) && solidAt(worldStore, x + 1, y, z)
-            && solidAt(worldStore, x, y, z - 1) && solidAt(worldStore, x, y, z + 1);
+  // Read after the rows (a full run); set when relight.edit runs (SP7d §6.1).
+  let tx = 0, ty = 0, tz = 0, sx = 0, sy = 0, sz = 0, hx = 0, hy = 0, hz = 0, roomTop = 0;
+  let rc = 0;
+  let relightRun!: Awaited<ReturnType<typeof measure>>;
+  if (runs('relight.edit')) {
+    const torchAt = groundFrom(0);
+    [tx, ty, tz] = torchAt;
+    [sx, sy, sz] = groundFrom(torchAt[3] + 1);
+    /** The shaft: the cap at the surface, the room's top 12 below it, the room grown by one, the shaft and its sides opaque and dry. */
+    let shaftAt: readonly [number, number, number, number] | null = null;
+    for (let i = 0; i < innerCols.length && shaftAt === null; i++) {
+      for (let oz = 2; oz < 14 && shaftAt === null; oz++) {
+        for (let ox = 2; ox < 14 && shaftAt === null; ox++) {
+          const x = 16 * innerCols[i]![0] + ox;
+          const z = 16 * innerCols[i]![1] + oz;
+          const cap = surfaceY(x, z) - 1;
+          const roomTop = cap - 12;
+          if (roomTop - 4 < -63) continue;
+          let ok = solidAt(worldStore, x, cap, z);
+          // The shaft and its four side neighbours opaque (SP6a Task 34): since the carvers (Task 27) a worm can pass beside
+          // the shaft and light it from the side, so the closed room would not be dark.
+          for (let y = roomTop + 1; ok && y < cap; y++) {
+            ok = solidAt(worldStore, x, y, z) && solidAt(worldStore, x - 1, y, z) && solidAt(worldStore, x + 1, y, z)
+              && solidAt(worldStore, x, y, z - 1) && solidAt(worldStore, x, y, z + 1);
+          }
+          for (let dz = -3; ok && dz <= 3; dz++) for (let dx = -3; ok && dx <= 3; dx++) for (let y = roomTop - 4; ok && y <= roomTop + 1; y++) ok = solidAt(worldStore, x + dx, y, z + dz);
+          if (ok) shaftAt = [x, cap, z, roomTop];
         }
-        for (let dz = -3; ok && dz <= 3; dz++) for (let dx = -3; ok && dx <= 3; dx++) for (let y = roomTop - 4; ok && y <= roomTop + 1; y++) ok = solidAt(worldStore, x + dx, y, z + dz);
-        if (ok) shaftAt = [x, cap, z, roomTop];
       }
     }
+    if (shaftAt === null) throw new Error('relight.edit: no enclosed place for the shaft in the inner columns');
+    [hx, hy, hz, roomTop] = shaftAt;
+    const carve: Edit[] = [];
+    for (let y = roomTop - 3; y <= roomTop; y++) {
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) carve.push(setEdit(hx + dx, y, hz + dz, val(AIR), valueAt(worldStore, hx + dx, y, hz + dz)));
+    }
+    for (let y = roomTop + 1; y < hy; y++) carve.push(setEdit(hx, y, hz, val(AIR), valueAt(worldStore, hx, y, hz)));
+    const edit = (edits: readonly Edit[]): number => {
+      const r = applyEdits(worldStore, relightDiffs, editScratch, edits, perfNow);
+      if (r.refused !== null) throw new Error(`relight.edit: an edit at (${edits[0]!.x}, ${edits[0]!.y}, ${edits[0]!.z}) was refused '${r.refused}'`);
+      return r.relightMs;
+    };
+    edit(carve);
+    const tv = valueAt(worldStore, tx, ty, tz);
+    const sv = valueAt(worldStore, sx, sy, sz);
+    const hv = valueAt(worldStore, hx, hy, hz);
+    const cycle: readonly (readonly Edit[])[] = [
+      [setEdit(tx, ty, tz, val(TORCH), tv)], [setEdit(tx, ty, tz, tv, val(TORCH))],
+      [setEdit(sx, sy, sz, val(STONE), sv)], [setEdit(sx, sy, sz, sv, val(STONE))],
+      [setEdit(hx, hy, hz, val(AIR), hv)], [setEdit(hx, hy, hz, hv, val(AIR))],
+    ];
+    // The one known case: the closed room is dark, the open shaft lights its floor at sky 15 (an untimed check, undone).
+    const floorSky = (): number => worldStore.lightAt(hx, roomTop - 3, hz) >> 4;
+    expect(floorSky(), 'relight.edit: the closed room is dark').toBe(0);
+    edit(cycle[4]!);
+    expect(floorSky(), 'relight.edit: the open shaft lights the room\'s floor').toBe(15);
+    edit(cycle[5]!);
+    expect(floorSky(), 'relight.edit: closed again').toBe(0);
+    relightRun = await measure('relight.edit', 1, () => ({ overriddenDuration: edit(cycle[rc++ % cycle.length]!) }), RELIGHT_RUN, () => { rc = 0; });
+    expect(rc, 'relight.edit: one probe, one warm-up and 256 timed calls, 43 turns of the cycle').toBe(1 + RELIGHT_RUN.warmupIterations + RELIGHT_RUN.iterations);
+    expect([valueAt(worldStore, tx, ty, tz), valueAt(worldStore, sx, sy, sz), valueAt(worldStore, hx, hy, hz), floorSky()], 'relight.edit: the cycle ends as it began').toEqual([tv, sv, hv, 0]);
   }
-  if (shaftAt === null) throw new Error('relight.edit: no enclosed place for the shaft in the inner columns');
-  const [hx, hy, hz, roomTop] = shaftAt;
-  const carve: Edit[] = [];
-  for (let y = roomTop - 3; y <= roomTop; y++) {
-    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) carve.push(setEdit(hx + dx, y, hz + dz, val(AIR), valueAt(worldStore, hx + dx, y, hz + dz)));
-  }
-  for (let y = roomTop + 1; y < hy; y++) carve.push(setEdit(hx, y, hz, val(AIR), valueAt(worldStore, hx, y, hz)));
-  const edit = (edits: readonly Edit[]): number => {
-    const r = applyEdits(worldStore, relightDiffs, editScratch, edits, perfNow);
-    if (r.refused !== null) throw new Error(`relight.edit: an edit at (${edits[0]!.x}, ${edits[0]!.y}, ${edits[0]!.z}) was refused '${r.refused}'`);
-    return r.relightMs;
-  };
-  edit(carve);
-  const tv = valueAt(worldStore, tx, ty, tz);
-  const sv = valueAt(worldStore, sx, sy, sz);
-  const hv = valueAt(worldStore, hx, hy, hz);
-  const cycle: readonly (readonly Edit[])[] = [
-    [setEdit(tx, ty, tz, val(TORCH), tv)], [setEdit(tx, ty, tz, tv, val(TORCH))],
-    [setEdit(sx, sy, sz, val(STONE), sv)], [setEdit(sx, sy, sz, sv, val(STONE))],
-    [setEdit(hx, hy, hz, val(AIR), hv)], [setEdit(hx, hy, hz, hv, val(AIR))],
-  ];
-  // The one known case: the closed room is dark, the open shaft lights its floor at sky 15 (an untimed check, undone).
-  const floorSky = (): number => worldStore.lightAt(hx, roomTop - 3, hz) >> 4;
-  expect(floorSky(), 'relight.edit: the closed room is dark').toBe(0);
-  edit(cycle[4]!);
-  expect(floorSky(), 'relight.edit: the open shaft lights the room\'s floor').toBe(15);
-  edit(cycle[5]!);
-  expect(floorSky(), 'relight.edit: closed again').toBe(0);
-  let rc = 0;
-  const relightRun = await measure('relight.edit', 1, () => ({ overriddenDuration: edit(cycle[rc++ % cycle.length]!) }), RELIGHT_RUN, () => { rc = 0; });
-  expect(rc, 'relight.edit: one probe, one warm-up and 256 timed calls, 43 turns of the cycle').toBe(1 + RELIGHT_RUN.warmupIterations + RELIGHT_RUN.iterations);
-  expect([valueAt(worldStore, tx, ty, tz), valueAt(worldStore, sx, sy, sz), valueAt(worldStore, hx, hy, hz), floorSky()], 'relight.edit: the cycle ends as it began').toEqual([tv, sv, hv, 0]);
 
   // SP5b §6.2: persist.flush — one flush's synchronous part, the sim's own `flushSyncPart` (the dirty walk, each column
   // encoded under the world's genKey, the batch), on a DiffStore of 64 dirty columns (8 × 8, `persistFlushFixture`): 4
@@ -1325,9 +1395,11 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     sink += r.taken.length;
     return { overriddenDuration: ms };
   }, PERSIST_RUN, () => { pc = 0; });
-  expect(pc, 'persist.flush: one probe, one warm-up and 256 timed calls').toBe(1 + PERSIST_RUN.warmupIterations + PERSIST_RUN.iterations);
-  expect(persistOps, 'persist.flush: 64 column puts and the state').toBe(65);
-  expect(persistDiffs.takeDirty().length, 'persist.flush: the dirty set taken').toBe(0);
+  if (runs('persist.flush')) {
+    expect(pc, 'persist.flush: one probe, one warm-up and 256 timed calls').toBe(1 + PERSIST_RUN.warmupIterations + PERSIST_RUN.iterations);
+    expect(persistOps, 'persist.flush: 64 column puts and the state').toBe(65);
+    expect(persistDiffs.takeDirty().length, 'persist.flush: the dirty set taken').toBe(0);
+  }
 
   // SP5c §10.3 (D31's prototype): paste.max and paste.maxLit — one maximum paste (32,768 changes) through the sim's own
   // `applyEdits` on relight.edit's region (`worldStore`, shared), each row on a DiffStore of its own, at read depth 0
@@ -1343,7 +1415,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const pasteX0 = 16 * (rx0 + 7);
   const pasteZ0 = 16 * (rz0 + 7);
   interface PasteRow {
-    readonly name: string;
+    readonly name: BenchRow;
     readonly y0: number;
     readonly diffs: DiffStore;
     /** §2.3's order (y ascending) and the y-descending one, each with its undo. */
@@ -1353,7 +1425,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     readonly descUndo: readonly Edit[];
   }
   const undoOf = (edits: readonly Edit[]): Edit[] => edits.map((e): Edit => ({ x: e.x, y: e.y, z: e.z, op: 'revert', value: 0, expect: e.value })).reverse();
-  const pasteRow = (name: string, b: PasteBlock): PasteRow => {
+  const pasteRow = (name: BenchRow, b: PasteBlock): PasteRow => {
     let top = -64;
     for (let z = pasteZ0; z < pasteZ0 + b.d; z++) for (let x = pasteX0; x < pasteX0 + b.w; x++) top = Math.max(top, surfaceY(x, z));
     const y0 = top + 1;
@@ -1407,17 +1479,27 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     stats.pools.push(poolMiB());
     return { run: result, stats };
   };
-  const maxRow = pasteRow('paste.max', pasteMaxBlock(PASTE_CHANGES));
-  const pasteMax = await pasteRun(maxRow, PASTE_RUN);
-  expect(pasteMax.stats.calls, 'paste.max: one probe, one warm-up and 16 timed calls').toBe(1 + PASTE_RUN.warmupIterations + PASTE_RUN.iterations);
-  const litRow = pasteRow('paste.maxLit', pasteLitBlock(PASTE_CHANGES));
-  const pasteLit = await pasteRun(litRow, PASTE_LIT_RUN);
-  expect(pasteLit.stats.calls, 'paste.maxLit: one probe, one warm-up and 8 timed calls').toBe(1 + PASTE_LIT_RUN.warmupIterations + PASTE_LIT_RUN.iterations);
+  // Read after the rows (a full run); each set when its row runs (SP7d §6.1).
+  let maxRow!: PasteRow;
+  let pasteMax!: Awaited<ReturnType<typeof pasteRun>>;
+  if (runs('paste.max')) {
+    maxRow = pasteRow('paste.max', pasteMaxBlock(PASTE_CHANGES));
+    pasteMax = await pasteRun(maxRow, PASTE_RUN);
+    expect(pasteMax.stats.calls, 'paste.max: one probe, one warm-up and 16 timed calls').toBe(1 + PASTE_RUN.warmupIterations + PASTE_RUN.iterations);
+  }
+  let litRow!: PasteRow;
+  let pasteLit!: Awaited<ReturnType<typeof pasteRun>>;
+  if (runs('paste.maxLit')) {
+    litRow = pasteRow('paste.maxLit', pasteLitBlock(PASTE_CHANGES));
+    pasteLit = await pasteRun(litRow, PASTE_LIT_RUN);
+    expect(pasteLit.stats.calls, 'paste.maxLit: one probe, one warm-up and 8 timed calls').toBe(1 + PASTE_LIT_RUN.warmupIterations + PASTE_LIT_RUN.iterations);
+  }
   expect(worldStore.limboCount(worldStore.thread), 'the paste rows leave the limbo empty').toBe(0);
 
-  // SP7c §12.3: sim.classify, sim.tick and persist.flush.flood on the worst flood (`simRows`, above), right after the pastes.
-  const sim = await simRows();
-  reportSim(sim);
+  // SP7c §12.3: sim.classify, sim.tick and persist.flush.flood on the worst flood (`simRows`, above), right after the pastes;
+  // their figures when the three ran (null under a partial filter, SP7d §6.1).
+  const sim = runs('sim.classify', 'sim.tick', 'persist.flush.flood') ? await simRows() : null;
+  if (sim !== null) reportSim(sim);
 
   // SP6a §10.5: terrain.caves.warm — the streaming case. fillColumnT (as terrain.real runs it) on a GenContext and a store
   // of their own over the WARM_SPIRAL × WARM_SPIRAL square spiral of neighbours (`spiralCells`) from terrain.real's first
@@ -1434,7 +1516,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     sink += fillColumnT(warmStore, warmGen, x, z, never) ? 1 : 0;
     warmStore.freeColumn(x, z);
   }, TERRAIN_WARM_RUN, () => { warmGen = createGenContext(seedFromInput('42'), DEFAULTS); wc = 0; });
-  expect(wc, 'terrain.caves.warm: one probe, one warm-up and 254 timed calls, each spiral column filled once').toBe(WARM_SPIRAL * WARM_SPIRAL);
+  if (runs('terrain.caves.warm')) expect(wc, 'terrain.caves.warm: one probe, one warm-up and 254 timed calls, each spiral column filled once').toBe(WARM_SPIRAL * WARM_SPIRAL);
   expect(warmStore.blockPool.slotCount() - warmStore.blockPool.freeCount(), 'terrain.caves.warm leaks no slot').toBe(0);
   const warmCache = carverCacheOf(warmGen);
 
@@ -1443,7 +1525,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   // candidate sequence (as chunk coordinates) whose roll succeeds for the kind; each call takes the next of each kind.
   const carverP = carverParamsOf(DEFAULTS);
   const kinds: readonly CarverKind[] = ['worm', 'ravine', 'undergroundWorm'];
-  const pathSources = kinds.map((kind) => {
+  const pathSources = (runs('carver.paths') ? kinds : []).map((kind) => {
     const out: (readonly [number, number])[] = [];
     let tried = 0;
     for (let t = 1; out.length < CARVER_PATH_SOURCES; t++) {
@@ -1462,8 +1544,9 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
       sink += CARVER_PATH(gen.seed, kinds[k]!, sx, sz, carverP)!.count;
     }
   });
-  // Each kind's own cost, outside the row's timing: every source of the kind 8 times over, its mean per path.
-  const perKind = pathSources.map(({ kind, out, tried }) => {
+  // Each kind's own cost, outside the row's timing: every source of the kind 8 times over, its mean per path (a full
+  // run's figure, SP7d §6.1).
+  const perKind = (only === null ? pathSources : []).map(({ kind, out, tried }) => {
     let ells = 0;
     const t0 = performance.now();
     for (let r = 0; r < 8; r++) for (const [sx, sz] of out) ells += CARVER_PATH(gen.seed, kind, sx, sz, carverP)!.count;
@@ -1487,8 +1570,10 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     xrayQuads += meshScratch.builder.view(3).indices / 6;
     return { overriddenDuration: ms };
   }, meshSampleRun, () => { xc = 0; xrayQuads = 0; });
-  expect(xc, 'mesh.xray: one probe, one warm-up and one timed call per section of mesh.section\'s sample').toBe(1 + MESH_RUN.warmupIterations + meshSections.length);
-  expect(xrayQuads, 'mesh.xray meshes quads').toBeGreaterThan(0);
+  if (runs('mesh.xray')) {
+    expect(xc, 'mesh.xray: one probe, one warm-up and one timed call per section of mesh.section\'s sample').toBe(1 + MESH_RUN.warmupIterations + meshSections.length);
+    expect(xrayQuads, 'mesh.xray meshes quads').toBeGreaterThan(0);
+  }
 
   // SP6a §7.4, §10.5 (D13): slice.caves128 — the horizontal 128² `caves` slice, 256 blocks across (a step of 2 blocks:
   // 8 rows share each chunk row's columns), at y 30 centred on (0, 0), measured last as the slice rows are (9 timed runs
@@ -1503,6 +1588,25 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const bSpec: FieldSliceSpec = { ...cSpec, field: 'biome3d' };
   const bRanges = poolOfOne(DEFAULTS, bSpec);
   const bRun = await measure('slice.biome3d128', 1, () => { sink += slice(DEFAULTS, bSpec, bRanges); }, 9);
+
+  /**
+   * SP7d §6.1: a filtered run's end, right after its last row: each measured row's ratio, then the sentinel's band
+   * (`sentinelLine`, P1's own rule); no figure, no gate, no record.
+   */
+  const finishFiltered = (): void => {
+    expect(Object.keys(ns), 'a filtered run measures its rows').toEqual(BENCH_ROWS.filter((r) => only?.has(r)));
+    const kernels = benchKernels(ns, beside);
+    for (const [name, k] of Object.entries(kernels)) {
+      console.log(`${name} ratio ${k.ratio.toFixed(3)} (${k.nsPerEval} ns per evaluation; ${bracket[name]!.runs} run(s))`);
+    }
+    const baseline = existsSync(BASELINE_PATH) ? (JSON.parse(readFileSync(BASELINE_PATH, 'utf8')) as Baselines) : null;
+    console.log(sentinelLine(baseline, kernels));
+    expect(Number.isFinite(sink)).toBe(true);
+  };
+  if (!runs('cull.walk.rd12', 'cull.walk.rd16')) {
+    finishFiltered();
+    return;
+  }
 
   // SP6b §12.5 (D25's culling checkpoint): cull.walk.rd12 and cull.walk.rd16 — one full walk of cave culling (§8.2:
   // `startWalk`, then `stepWalk` with no pop budget until the queue empties) from a cave pose, over the discs'
@@ -1539,7 +1643,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   }
   if (cullPose === null) throw new Error('cull.walk: no cave pose near the biome region\'s centre');
   const s0x = Math.floor(cullPose[0] / 16), s0y = Math.floor((cullPose[1] + 64) / 16), s0z = Math.floor(cullPose[2] / 16);
-  const cullRow = async (name: string, rd: number, cx0: number, cz0: number, size: number) => {
+  const cullRow = async (name: BenchRow, rd: number, cx0: number, cz0: number, size: number) => {
     const walk = newCaveWalk();
     for (let k = 0; k < size; k++) {
       for (let i = 0; i < size; i++) {
@@ -1570,6 +1674,11 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   };
   const cull12 = await cullRow('cull.walk.rd12', 12, brx, brz, 32);
   const cull16 = await cullRow('cull.walk.rd16', 16, cv.cx0, cv.cz0, CULL_WINDOW);
+  if (only !== null) {
+    finishFiltered();
+    return;
+  }
+  if (sim === null) throw new Error('a full run measures the sim rows');
 
   // SP6a D25's prototype (Task 14; spec §1.6, §1.4, §3.3): figures printed beside the rows, measured after every row and
   // outside their timing. On terrain.real's first D25_COLUMNS candidate columns, each on a GenContext and a store of
@@ -1762,6 +1871,8 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   expect(Object.keys(ns), 'the measured rows are BENCH_ROWS').toEqual([...BENCH_ROWS]);
   // Each row's ratio against the calibrations beside it (SP5a Task 43b); the table also prints them and the row's runs.
   const kernels = benchKernels(ns, beside);
+  // tinybench keeps no samples by default; p99 bounds p95 from above, so gating p99 is the stricter check.
+  const columnP95 = columnRun.latency.p99;
   const killRatio = Math.round(Math.max(ns['lattice3.slice']! / ns['perm512.slice']!, ns['lattice3.random']! / ns['perm512.random']!) * 1000) / 1000;
   const r3 = (v: number): number => Math.round(v * 1000) / 1000;
   console.table(Object.fromEntries(Object.entries(kernels).map(([name, k]) => {
@@ -1957,15 +2068,19 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   }), 'absolute gates').toEqual([]);
   expect(Number.isFinite(sink)).toBe(true);
   if (process.env.BENCH_RECORD === '1') {
-    const next: Baselines = { machine: cpus()[0]?.model ?? 'unknown', node: process.version, date: new Date().toISOString().slice(0, 10), kernels, killRatio };
+    // SP7d D21: both records carry the bench's provenance, taken once before either is written.
+    const provenance = benchProvenance();
+    const next: Baselines & { readonly provenance: CellProvenance } = {
+      machine: cpus()[0]?.model ?? 'unknown', node: process.version, date: new Date().toISOString().slice(0, 10), kernels, killRatio, provenance,
+    };
     writeFileSync(BASELINE_PATH, `${JSON.stringify(next, null, 2)}\n`);
     // SP7c §12.3 (D30): the committed sim.tick record F2.tickP95Ms reads, written with the baselines.
-    writeSimTick(sim.record);
+    writeSimTick(sim.record, provenance);
     return;
   }
   const baseline = existsSync(BASELINE_PATH) ? (JSON.parse(readFileSync(BASELINE_PATH, 'utf8')) as Baselines) : null;
   if (baseline === null) console.log('no test/baselines.json yet: P1 not gated (run npm run bench:record on the reference machine)');
   expect(gateFailures(baseline, kernels, killRatio, exempt)).toEqual([]);
   // SP7c §12.3: the sim.tick record under `SIM_TICK_OUT=1`, once every gate passed (rulings R37).
-  if (process.env.SIM_TICK_OUT === '1') writeSimTick(sim.record);
+  if (process.env.SIM_TICK_OUT === '1') writeSimTick(sim.record, benchProvenance());
 }, 600_000);

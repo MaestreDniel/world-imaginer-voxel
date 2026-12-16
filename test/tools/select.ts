@@ -3,8 +3,8 @@
  * against `<sha>` (the working tree, untracked files included) must run: the selected rows with the changed path that
  * reached each, the H commands (typecheck, arch, one shared vitest run over the selected unit, integration and
  * whole-file fast metric files plus the canaries, the caves files alone at 2 workers, id-scoped metric files by `-t`),
- * G when a golden row is selected, the quick files, the Node bench, the Chrome units and the stale cells (D21; empty
- * until Task 7). `--full` prints the milestone pass (§5.1). Output lines:
+ * G when a golden row is selected, the quick files, the Node bench, the Chrome units and the stale committed cells
+ * (D21, `staleCells`). `--full` prints the milestone pass (§5.1). Output lines:
  *
  *   SELECT base=<sha> changed=<n> full=<reason|no>
  *   ROW <key> <- <reason>
@@ -27,7 +27,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { listFiles, ROOT } from '../arch/scan.ts';
-import { BENCH_UNITS, browserRowsHit, placedByBrowser, type BenchUnit, type StaleCell } from '../harness/browserMap.ts';
+import { BENCH_UNITS, browserRowsHit, placedByBrowser, staleCells, type BenchUnit, type StaleCell } from '../harness/browserMap.ts';
 import { buildImpactMap, changedNewLines, selectRows, type ChangedFile, type Selection } from '../harness/impactMap.ts';
 import { CAVES_FILES, SENTINEL_BENCH_UNIT, SENTINEL_UNIT_FILES } from '../harness/sentinels.ts';
 
@@ -190,7 +190,8 @@ function chromeUnitsOf(hit: readonly string[]): readonly BenchUnit[] {
 
 /**
  * The report of `root`'s working tree against `args.base` (a bad base throws): `selectRows` with `test/thresholds.ts`
- * read from the working tree, its `git diff -U0` hunks' new lines, and the browser map's placement.
+ * read from the working tree, its `git diff -U0` hunks' new lines, and the browser map's placement; the stale cells
+ * whatever the diff.
  */
 export function selectReport(root: string, args: SelectArgs): SelectReport {
   if (!isCommit(root, args.base)) throw new Error(`bad base ${args.base}`);
@@ -212,7 +213,8 @@ export function selectReport(root: string, args: SelectArgs): SelectReport {
     bench: sel.bench,
     // A full selection (a global trigger, an unplaceable file) selects every Chrome unit too (spec D17).
     chromeUnits: sel.full !== null ? [...BENCH_UNITS] : chromeUnitsOf(browserRowsHit(root, map, changed.map((c) => c.path))),
-    staleCells: [],
+    // D21: the committed cells whose fingerprint or environment moved (or, without provenance, whose files changed).
+    staleCells: staleCells(root, map),
   };
 }
 

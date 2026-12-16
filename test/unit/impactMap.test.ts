@@ -4,14 +4,17 @@
  * edges; global triggers; `test/thresholds.ts` edits scoped per metric id by their hunks; the scans the completeness
  * check reads. Fixture repos are temporary trees; the rest reads the repo itself.
  */
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
+import { hex64 } from '../../src/core/hash';
 import { ROOT } from '../arch/scan';
-import { BENCH_UNITS, browserRowsHit, bundleFiles, placedByBrowser, rowFiles } from '../harness/browserMap';
+import { BENCH_UNITS, browserRowsHit, bundleFiles, cellProvenance, placedByBrowser, rowFiles, staleCells, type CellProvenance } from '../harness/browserMap';
+import { srcKeyOf } from '../harness/cache';
 import {
-  buildImpactMap, changedNewLines, DATA_EDGES, isDocPath, mapProblems, scanBundleEntries, scanDataReads, selectRows,
+  buildImpactMap, changedNewLines, DATA_EDGES, isDocPath, mapProblems, scanBundleEntries, scanDataReads, selectRows, srcFingerprint,
   thresholdIdRanges, thresholdIdsOfLines, type ChangedFile,
 } from '../harness/impactMap';
 import { findMetricCalls as viaMetric } from '../harness/metric';
@@ -308,4 +311,96 @@ test('isDocPath keeps changes.mjs\'s rule', () => {
 
 test('findMetricCalls moved unchanged', () => {
   expect(viaMetric).toBe(findMetricCalls);
+});
+
+describe('fingerprints on committed cells (SP7d D21, §6.3)', () => {
+  test('srcFingerprint is srcKeyOf\'s FNV-1a 64 in hex', () => {
+    const files = ['src/sim/edits.ts', 'src/core/hash.ts'];
+    const fp = srcFingerprint(ROOT, files);
+    expect(fp).toBe(hex64(srcKeyOf(ROOT, files)));
+    expect(fp).toBe(srcFingerprint(ROOT, [...files].reverse()));
+    expect(fp).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  test('cellProvenance keys every unit', () => {
+    const p = cellProvenance(ROOT, buildImpactMap(ROOT), BENCH_UNITS, { renderer: null, panelHz: null });
+    expect(Object.keys(p.srcFingerprint)).toEqual([...BENCH_UNITS]);
+    expect(p.env.node).toBe(process.version);
+    expect(p.gitSha).toMatch(/^[0-9a-f]{40}$/);
+    expect([p.env.renderer, p.env.panelHz]).toEqual([null, null]);
+  });
+
+  describe('staleCells on a temporary git repo', () => {
+    const git = (dir: string, ...args: string[]): string => {
+      const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+      return r.stdout.trim();
+    };
+    const write = (dir: string, path: string, text: string) => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    };
+    const CELL = 'cells/bench.json';
+    const cells = [{ file: CELL, keys: ['L15'] }] as const;
+    /** A page whose bundle reaches a sim file (L15's area) and a gen file (L0-L6's), committed. */
+    function repo(): string {
+      const dir = fixture({
+        'index.html': '<script type="module" src="/src/main.ts"></script>\n',
+        'src/main.ts': "import { a } from './sim/a';\nimport { g } from './gen/g';\nexport const m = a + g;\n",
+        'src/sim/a.ts': 'export const a = 1;\n',
+        'src/gen/g.ts': 'export const g = 2;\n',
+      });
+      git(dir, 'init', '-q');
+      git(dir, 'add', '.');
+      git(dir, 'commit', '-q', '-m', 'base');
+      return dir;
+    }
+    /** Writes the cell (with `provenance` when given) and commits it. */
+    function commitCell(dir: string, provenance: CellProvenance | null): void {
+      write(dir, CELL, `${JSON.stringify(provenance === null ? { p50: 1 } : { p50: 1, provenance }, null, 2)}\n`);
+      git(dir, 'add', CELL);
+      git(dir, 'commit', '-q', '-m', 'cell');
+    }
+    const edit = (dir: string, path: string, text: string) => {
+      write(dir, path, text);
+      git(dir, 'commit', '-q', '-am', `edit ${path}`);
+    };
+
+    test('a provenance whose L15 fingerprint differs from HEAD\'s is stale by fingerprint', () => {
+      const dir = repo();
+      const map = buildImpactMap(dir);
+      commitCell(dir, cellProvenance(dir, map, ['L15'], { renderer: 'r', panelHz: 240 }));
+      expect(staleCells(dir, map, cells)).toEqual([]);
+      edit(dir, 'src/sim/a.ts', 'export const a = 3;\n');
+      expect(staleCells(dir, map, cells)).toEqual([{ file: CELL, key: 'L15', reason: 'fingerprint' }]);
+    });
+
+    test('an environment change makes every key stale; the measured fields are not compared', () => {
+      const dir = repo();
+      const map = buildImpactMap(dir);
+      const p = cellProvenance(dir, map, ['L15', 'L0-L6'], { renderer: 'r', panelHz: 240 });
+      commitCell(dir, { ...p, env: { ...p.env, renderer: 'another', panelHz: 60 } });
+      const both = [{ file: CELL, keys: ['L15', 'L0-L6'] }];
+      expect(staleCells(dir, map, both)).toEqual([]);
+      commitCell(dir, { ...p, env: { ...p.env, kernel: 'other' } });
+      expect(staleCells(dir, map, both)).toEqual([
+        { file: CELL, key: 'L15', reason: 'environment' }, { file: CELL, key: 'L0-L6', reason: 'environment' },
+      ]);
+    });
+
+    test('a cell without provenance is stale (legacy) once a later commit touches its key\'s files', () => {
+      const dir = repo();
+      const map = buildImpactMap(dir);
+      commitCell(dir, null);
+      edit(dir, 'src/gen/g.ts', 'export const g = 4;\n');
+      expect(staleCells(dir, map, cells)).toEqual([]);
+      edit(dir, 'src/sim/a.ts', 'export const a = 5;\n');
+      expect(staleCells(dir, map, cells)).toEqual([{ file: CELL, key: 'L15', reason: 'legacy' }]);
+    });
+
+    test('a missing cell is not stale', () => {
+      const dir = repo();
+      expect(staleCells(dir, buildImpactMap(dir), cells)).toEqual([]);
+    });
+  });
 });

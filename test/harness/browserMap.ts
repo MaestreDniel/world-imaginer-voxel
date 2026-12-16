@@ -10,13 +10,18 @@
  * the bench driver reach outside every other row's areas, so the modules a leg runs through (the generator's core,
  * the store, the day cycle, the player) select it. See `rowFiles`.
  *
+ * It also holds the provenance of the committed cells (D21, §6.3): what a run writes into its cell (`cellProvenance`:
+ * the commit, each key's source fingerprint, the environment) and which cells no longer stand (`staleCells`).
+ *
  * Dependency-free (Node built-ins, `test/arch/scan.ts` and `impactMap.ts`, relative imports with `.ts`), as
  * `impactMap.ts` (spec §4.1, "Dependency-free"; the arch test pins it).
  */
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { release } from 'node:os';
 import { join, posix } from 'node:path';
 import { extractEdges, resolveTarget } from '../arch/scan.ts';
-import type { ImpactMap } from './impactMap.ts';
+import { srcFingerprint, type ImpactMap } from './impactMap.ts';
 
 export type BrowserRowId = 'spine' | 'L0-L6' | 'L7-L14' | 'LW' | 'LR' | 'L15' | 'selftest' | 'smoke' | 'mapLatency' | 'flight' | 'enter';
 
@@ -132,7 +137,7 @@ export const BENCH_UNIT_LEGS: Readonly<Record<BenchUnit, readonly string[]>> = {
   L15: ['L15'],
 };
 
-/** A committed cell's key whose measurement no longer stands (declared here for Task 6's `SelectReport`; Task 7 computes it). */
+/** A committed cell's key whose measurement no longer stands (`staleCells`; `test/tools/select.ts` prints them). */
 export interface StaleCell {
   readonly file: string;
   readonly key: string;
@@ -173,6 +178,8 @@ function srcTargets(root: string, p: string): readonly string[] {
   const known = edgeMemo.get(key);
   if (known !== undefined) return known;
   const out: string[] = [];
+  // A start the root lacks (the bench driver of a fixture tree) reaches nothing.
+  if (!isFile(root, p)) return out;
   for (const e of extractEdges(p, readFileSync(join(root, p), 'utf8'))) {
     if (e.kind === 'type' || e.kind === 'type-import-expr' || e.kind === 'dynamic-nonliteral') continue;
     if (e.kind === 'url' && namesDirectory(e.spec)) continue;
@@ -374,4 +381,170 @@ export function browserProblems(root: string, map: ImpactMap): string[] {
     if (!ok) problems.push(`missing area: ${a}`);
   }
   return problems;
+}
+
+// ---------------------------------------------------------------- provenance on committed cells (SP7d D21, §6.3)
+
+/** The machine's environment a cell depends on that the cell's run does not measure (D21); null when its command fails. */
+export interface StaticEnv {
+  readonly kernel: string;
+  readonly node: string;
+  readonly chrome: string | null;
+  readonly mesa: string | null;
+  readonly prime: string | null;
+}
+
+/** A command's trimmed output; null when it fails, times out or prints nothing. */
+function commandOutput(cmd: string, args: readonly string[]): string | null {
+  const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 10_000 });
+  if (r.status !== 0 || typeof r.stdout !== 'string') return null;
+  const out = r.stdout.trim();
+  return out === '' ? null : out;
+}
+
+let staticEnv: StaticEnv | null = null;
+
+/**
+ * The static environment (D21), read once per process: `os.release()`, `process.version`, `/usr/bin/google-chrome
+ * --version` (the tools' Chrome, `test/tools/cdp.ts`), `dpkg-query -W -f='${Version}' libgl1-mesa-dri` and
+ * `prime-select query` (read only, never with an argument).
+ */
+export function readStaticEnv(): StaticEnv {
+  staticEnv ??= {
+    kernel: release(),
+    node: process.version,
+    chrome: commandOutput('/usr/bin/google-chrome', ['--version']),
+    mesa: commandOutput('dpkg-query', ['-W', '-f=${Version}', 'libgl1-mesa-dri']),
+    prime: commandOutput('prime-select', ['query']),
+  };
+  return staticEnv;
+}
+
+/**
+ * A committed cell's provenance (D21): the commit and whether the tree was dirty (`git status --porcelain` beyond the
+ * untracked `.superpowers/`), each key's `srcFingerprint` (a bench unit, `'flight'` or `'enter'`: its row's files; `'bench'`:
+ * the Node bench row's closure), and the environment: the static part and what the run measured (the WebGL renderer
+ * and the panel's Hz from the pace probe; null for the Node bench).
+ */
+export interface CellProvenance {
+  readonly gitSha: string;
+  readonly dirty: boolean;
+  readonly srcFingerprint: Readonly<Record<string, string>>;
+  readonly env: StaticEnv & { readonly renderer: string | null; readonly panelHz: number | null };
+}
+
+/** A committed cell (a repo path) and the keys its provenance fingerprints. */
+export interface CellRef {
+  readonly file: string;
+  readonly keys: readonly string[];
+}
+
+/** The Node bench's row (`impactMap.ts`' `BENCH_PATH`), whose closure the `'bench'` key fingerprints. */
+const NODE_BENCH = 'test/bench/noise.bench.ts';
+const SP7C_ASSETS = 'docs/superpowers/specs/assets/sp7c/';
+
+/**
+ * The cells G1 and P1 gate (plan: Task 26 moves the asset paths to `assets/sp7d/`): the Iris Chrome bench cell and its
+ * `-w4` cell (the five units), the flight and enter cells, the Node bench's `sim-tick.json` and `test/baselines.json`.
+ */
+export const COMMITTED_CELLS: readonly CellRef[] = [
+  { file: `${SP7C_ASSETS}bench-iris-chrome.json`, keys: BENCH_UNITS },
+  { file: `${SP7C_ASSETS}bench-iris-chrome-w4.json`, keys: BENCH_UNITS },
+  { file: `${SP7C_ASSETS}flight-iris-chrome.json`, keys: ['flight'] },
+  { file: `${SP7C_ASSETS}enter-iris-chrome.json`, keys: ['enter'] },
+  { file: `${SP7C_ASSETS}sim-tick.json`, keys: ['bench'] },
+  { file: 'test/baselines.json', keys: ['bench'] },
+];
+
+const CELL_KEYS: readonly string[] = [...BENCH_UNITS, 'flight', 'enter'];
+
+/**
+ * A key's files (D21): a bench unit's, the flight's or the enter cell's row files (`rowFiles`), or the Node bench row's
+ * closure (`'bench'`); never a committed cell, which a run writes (a record is a measurement, not a source). An unknown
+ * key throws.
+ */
+function keyFiles(root: string, map: ImpactMap, key: string): readonly string[] {
+  let files: Iterable<string>;
+  if (key === 'bench') files = map.closureOf(NODE_BENCH);
+  else if (CELL_KEYS.includes(key)) files = rowFiles(root, map, key as BrowserRowId);
+  else throw new Error(`no provenance key ${key}`);
+  const cells = new Set(COMMITTED_CELLS.map((c) => c.file));
+  return [...files].filter((f) => !cells.has(f)).sort();
+}
+
+function gitOut(root: string, args: readonly string[]): string {
+  const r = spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`git ${args.slice(0, 3).join(' ')}: ${(r.stderr ?? '').trim() || `exit ${r.status}`}`);
+  return r.stdout;
+}
+
+/** The SDD directory is untracked, not ignored: never makes the tree dirty (as `select.ts` drops it from a diff). */
+const UNTRACKED_SDD = '?? .superpowers/';
+
+/** The provenance a run writes into its cell (D21): HEAD, the tree's state, each key's fingerprint, the environment. */
+export function cellProvenance(
+  root: string, map: ImpactMap, keys: readonly string[], measured: { readonly renderer: string | null; readonly panelHz: number | null },
+): CellProvenance {
+  const srcFingerprintOf: Record<string, string> = {};
+  for (const key of keys) srcFingerprintOf[key] = srcFingerprint(root, keyFiles(root, map, key));
+  return {
+    gitSha: gitOut(root, ['rev-parse', 'HEAD']).trim(),
+    dirty: gitOut(root, ['status', '--porcelain']).split('\n').some((l) => l !== '' && !l.startsWith(UNTRACKED_SDD)),
+    srcFingerprint: srcFingerprintOf,
+    env: { ...readStaticEnv(), renderer: measured.renderer, panelHz: measured.panelHz },
+  };
+}
+
+/** The environment fields compared for staleness: the static ones (`renderer` and `panelHz` are measured, D21). */
+const STATIC_FIELDS: readonly (keyof StaticEnv)[] = ['kernel', 'node', 'chrome', 'mesa', 'prime'];
+
+/** A cell's `provenance`, when it has one with a fingerprint table and an environment. */
+function provenanceOf(cell: unknown): CellProvenance | null {
+  if (typeof cell !== 'object' || cell === null) return null;
+  const p = (cell as { provenance?: unknown }).provenance;
+  if (typeof p !== 'object' || p === null) return null;
+  const { srcFingerprint: fp, env } = p as Partial<CellProvenance>;
+  return typeof fp === 'object' && fp !== null && typeof env === 'object' && env !== null ? p as CellProvenance : null;
+}
+
+/**
+ * The committed cells' keys whose measurement no longer stands (D21; the selector prints them for the next attended
+ * session, never a CI failure). A cell the root lacks is skipped. With provenance: every key `'environment'` when a
+ * static field differs from `readStaticEnv()`, else each key whose fingerprint differs at the working tree
+ * `'fingerprint'`. Without (plan): each key whose files changed between the commit that last changed the cell file and
+ * HEAD (`git diff --name-only`) `'legacy'`; every key when no commit holds the file.
+ */
+export function staleCells(root: string, map: ImpactMap, cells: readonly CellRef[] = COMMITTED_CELLS): readonly StaleCell[] {
+  const out: StaleCell[] = [];
+  for (const cell of cells) {
+    const abs = join(root, cell.file);
+    if (!existsSync(abs)) continue;
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(readFileSync(abs, 'utf8'));
+    } catch {
+      parsed = null;
+    }
+    const p = provenanceOf(parsed);
+    if (p !== null) {
+      const env = readStaticEnv();
+      if (STATIC_FIELDS.some((f) => p.env[f] !== env[f])) {
+        for (const key of cell.keys) out.push({ file: cell.file, key, reason: 'environment' });
+        continue;
+      }
+      for (const key of cell.keys) {
+        if (p.srcFingerprint[key] !== srcFingerprint(root, keyFiles(root, map, key))) out.push({ file: cell.file, key, reason: 'fingerprint' });
+      }
+      continue;
+    }
+    const since = gitOut(root, ['log', '-1', '--format=%H', '--', cell.file]).trim();
+    for (const key of cell.keys) {
+      const files = keyFiles(root, map, key);
+      if (files.length === 0) continue;
+      if (since === '' || gitOut(root, ['diff', '--name-only', since, 'HEAD', '--', ...files]).trim() !== '') {
+        out.push({ file: cell.file, key, reason: 'legacy' });
+      }
+    }
+  }
+  return out;
 }

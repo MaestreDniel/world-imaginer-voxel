@@ -100,6 +100,14 @@ test('reportLines', () => {
   expect(none.some((l) => l.startsWith('G '))).toBe(false);
 });
 
+test('reportLines prints STALE lines', () => {
+  const report: SelectReport = {
+    base: 'abc', full: null, changed: [], rows: [], commands: [], goldens: null, quick: [], bench: false, chromeUnits: [],
+    staleCells: [{ file: 'docs/superpowers/specs/assets/sp7c/bench-iris-chrome.json', key: 'L15', reason: 'fingerprint' }],
+  };
+  expect(reportLines(report).at(-1)).toBe('STALE docs/superpowers/specs/assets/sp7c/bench-iris-chrome.json L15 fingerprint');
+});
+
 test('MILESTONE_COMMANDS: full H, G, every metric file on full (caves per group at 2), the smoke, the bench, the Chrome cell', () => {
   expect(MILESTONE_COMMANDS.slice(0, 2)).toEqual(['npm run typecheck && npm test', G_COMMAND]);
   expect(MILESTONE_COMMANDS).toContain('METRICS_TIMEOUT_SCALE=3 npx vitest run --project metrics-full test/metrics/fluidSim.metric.ts --maxWorkers=4');
@@ -177,6 +185,19 @@ describe('the diff on temporary git repos (Review Focus 4)', () => {
     expect(r.full).toBe('global trigger vite.config.ts');
     expect(r.chromeUnits).toEqual(BENCH_UNITS);
     expect(reportLines(r)).toContain(`CHROME ${BENCH_UNITS.join(',')}`);
+  });
+
+  test('selectReport lists the committed cells whose measurement no longer stands (D21)', () => {
+    const { dir } = repo();
+    write(dir, 'test/bench/noise.bench.ts', 'export const b = 1;\n');
+    write(dir, 'test/baselines.json', '{}\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'the bench and its record, no provenance');
+    write(dir, 'test/bench/noise.bench.ts', 'export const b = 2;\n');
+    git(dir, 'commit', '-q', '-am', 'a later bench change');
+    const r = selectReport(dir, { base: git(dir, 'rev-parse', 'HEAD'), json: false, full: false });
+    expect(r.staleCells).toEqual([{ file: 'test/baselines.json', key: 'bench', reason: 'legacy' }]);
+    expect(reportLines(r).at(-1)).toBe('STALE test/baselines.json bench legacy');
   });
 
   test('none silently selects nothing', () => {

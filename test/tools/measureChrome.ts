@@ -35,7 +35,8 @@
  *    own result, recording each pair load's machine telemetry
  *    (`machineTelemetry`; `runEnter`), and summarises them (`enterSummary`);
  * 7. it adds who measured, the load averages, the Chrome version, the window (warning when it left eDP-1), the viewport,
- *    the probe's display interval and the console errors, writes the JSON pretty-printed and prints its path and summary
+ *    the probe's display interval, the console errors and the cell's provenance (`provenanceOf`, SP7d D21: the commit,
+ *    the route's source fingerprints and the environment), writes the JSON pretty-printed and prints its path and summary
  *    (ruling P9); for a shot it polls `__wiBench.shotReady` instead, refuses unless the canvas's `data-renderer` is the
  *    `--renderer`, and writes `Page.captureScreenshot`'s PNG; both then warn on the same end-of-run checks
  *    (`endOfRunWarnings`: the load after, the window, the viewport, the run's own `displayIntervalMs`, the console;
@@ -49,6 +50,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { loadavg, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { BENCH_UNITS, cellProvenance, type CellProvenance } from '../harness/browserMap.ts';
+import { buildImpactMap } from '../harness/impactMap.ts';
 import { connect, freePort, ignoredLog, npmBuild, ROOT, running, sleep, startChrome, startPreview, stopStarted, type Cdp, type ChromeHandle } from './cdp.ts';
 
 /** The tool refuses to start above this 1-minute load average (SP4a spec §9.5: a quiet machine). */
@@ -200,6 +203,23 @@ export function outputName(a: MeasureArgs): string {
   if (a.shot !== null) return `review-${a.shot}-${a.renderer ?? 'auto'}.png`;
   const base = a.route === 'spike' ? `spike-chrome-${a.gpu}` : `${a.route}-${a.gpu}-chrome`;
   return `${base}${a.workers === null ? '' : `-w${a.workers}`}${a.renderer === null ? '' : `-${a.renderer}`}${a.simRd ? '-sim-rd' : ''}.json`;
+}
+
+/**
+ * The keys a cell's provenance fingerprints (SP7d D21, §6.3; plan): the bench's five units (`BENCH_UNITS`), the
+ * flight's and the enter cell's rows, none for the spike (no gated cell).
+ */
+export function provenanceKeys(a: MeasureArgs): readonly string[] {
+  return a.route === 'bench' ? BENCH_UNITS : a.route === 'flight' ? ['flight'] : a.route === 'enter' ? ['enter'] : [];
+}
+
+/**
+ * The provenance every JSON cell carries (D21): HEAD, the tree's state, the route's fingerprints and the environment,
+ * with the probe's renderer and the panel's Hz from the pace probe (`round(1000 / paceProbeMs, 1)`).
+ */
+function provenanceOf(a: MeasureArgs, renderer: string, paceProbeMs: number | null): CellProvenance {
+  const panelHz = paceProbeMs === null || paceProbeMs <= 0 ? null : Math.round(10_000 / paceProbeMs) / 10;
+  return cellProvenance(ROOT, buildImpactMap(ROOT), provenanceKeys(a), { renderer, panelHz });
 }
 
 const ROUTE_QUERY: Readonly<Record<MeasureArgs['route'], string>> = { spike: 'spike=batch', flight: 'flight=sp4a', bench: 'bench=medium', enter: 'bench=enter' };
@@ -1043,7 +1063,7 @@ async function main(argv: readonly string[]): Promise<number> {
         ...enterSummary(run.pairs, { gpu: a.gpu, renderer, shaderCache, newWorldRevealMs: run.newWorldRevealMs }),
         loads: run.loads,
         measuredBy: 'measureChrome', loadAvg1Before, loadAvg1After, chromeVersion, ozonePlatform, paceProbeMs, window: windowBounds, viewport,
-        consoleErrors: [...consoleErrors],
+        consoleErrors: [...consoleErrors], provenance: provenanceOf(a, renderer, paceProbeMs),
       };
       const file = join(ROOT, ASSETS, outputName(a));
       mkdirSync(join(ROOT, ASSETS), { recursive: true });
@@ -1101,7 +1121,7 @@ async function main(argv: readonly string[]): Promise<number> {
     const result: Record<string, unknown> = {
       ...(JSON.parse(text) as Record<string, unknown>),
       measuredBy: 'measureChrome', loadAvg1Before, loadAvg1After, chromeVersion, shaderCache, ozonePlatform, paceProbeMs, window: windowBounds,
-      viewport, consoleErrors: [...consoleErrors],
+      viewport, consoleErrors: [...consoleErrors], provenance: provenanceOf(a, renderer, paceProbeMs),
     };
     mkdirSync(join(ROOT, ASSETS), { recursive: true });
     writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);

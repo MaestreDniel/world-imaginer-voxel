@@ -7,7 +7,9 @@ import {
   LIGHT_P50_MAX_MS, LIGHT_P99_MAX_MS, LIGHT_RUN, MESH_P50_MAX_MS, MESH_P99_MAX_MS, MESH_RUN, measureBracketed, P1_MAX_REGRESSION, parseBenchExempt,
   parseSimBenchEnv, PASTE_LIT_P99_MAX_MS, PASTE_LIT_RUN, PASTE_MAX_P99_MAX_MS, PASTE_RUN, PERSIST_FLUSH_P99_MAX_MS, PERSIST_RUN, ratioOf, RELIGHT_P95_MAX_MS, REVEAL_FRAME_P95_MAX_MS, RELIGHT_RUN, ROW_ATTEMPTS_MAX, SESSION_COMMIT_P50_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, SLICE_PART_P50_MAX_MS, SLICE_V128_P50_MAX_MS, TERRAIN_P50_MAX_MS, TERRAIN_P99_MAX_MS,
   CARVER_PATH_SOURCES, SIM_CLASSIFY_RUN, SIM_TICK_P95_MAX_MS, SIM_TICK_RUN, spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL, type Baselines,
+  parseBenchOnly, sentinelLine,
 } from '../bench/gates';
+import { SENTINEL_BENCH_ROW } from '../harness/sentinels';
 
 const base: Baselines = { machine: 'm', node: 'v24', date: '2026-09-27', killRatio: 1.2, kernels: { a: { nsPerEval: 10, ratio: 2 }, b: { nsPerEval: 5, ratio: 1 } } };
 
@@ -218,6 +220,27 @@ test('absolute gate (SP7c §12.3): sim.tick p99 ≤ 4 ms and persist.flush.flood
     'sim.tick p99 5.000 ms > 4 ms',
     'persist.flush.flood p99 2.100 ms > 2 ms',
   ]);
+});
+
+test('parseBenchOnly (SP7d §6.1)', () => {
+  expect(parseBenchOnly({})).toBeNull();
+  expect([...parseBenchOnly({ BENCH_ONLY: 'sim.tick' })!].sort()).toEqual(['calibration.fmix32', 'column.point', 'sim.tick']);
+  expect([...parseBenchOnly({ SIM_BENCH_ONLY: '1' })!].sort()).toEqual(['calibration.fmix32', 'column.point', 'persist.flush.flood', 'sim.classify', 'sim.tick']);
+  expect(() => parseBenchOnly({ BENCH_ONLY: 'nope' })).toThrow("BENCH_ONLY: unknown row 'nope'");
+  expect(() => parseBenchOnly({ BENCH_ONLY: 'sim.tick', SIM_BENCH_ONLY: '1' })).toThrow();
+  expect(() => parseBenchOnly({ BENCH_ONLY: 'sim.tick', BENCH_RECORD: '1' })).toThrow();
+  expect(() => parseBenchOnly({ BENCH_ONLY: 'sim.tick', SIM_TICK_OUT: '1' })).toThrow();
+  expect(SENTINEL_BENCH_ROW).toBe('column.point');
+});
+
+test('sentinelLine (SP7d §6.1): the sentinel row within P1_MAX_REGRESSION × its baseline ratio, P1\'s own rule', () => {
+  const at = (ratio: number) => ({ 'column.point': { nsPerEval: 1, ratio } });
+  const b: Baselines = { ...base, kernels: { 'column.point': { nsPerEval: 1, ratio: 2 } } };
+  expect(sentinelLine(b, at(2 * P1_MAX_REGRESSION))).toBe(`SENTINEL in band (column.point ratio 2.600 ≤ ${P1_MAX_REGRESSION} × baseline 2.000)`);
+  expect(sentinelLine(b, at(2.7))).toBe(`SENTINEL out of band (column.point ratio 2.700 > ${P1_MAX_REGRESSION} × baseline 2.000)`);
+  expect(sentinelLine(null, at(2))).toBe('SENTINEL no baseline (column.point ratio 2.000; test/baselines.json lacks the row)');
+  expect(sentinelLine(base, at(2))).toBe('SENTINEL no baseline (column.point ratio 2.000; test/baselines.json lacks the row)');
+  expect(() => sentinelLine(b, {})).toThrow(/column.point/);
 });
 
 test('parseSimBenchEnv (SP7c §12.3, §4.2): SIM_BENCH_ONLY and SIM_MAX_UPDATES_TRY, a power of two in 256 … 8,192, never with BENCH_RECORD', () => {

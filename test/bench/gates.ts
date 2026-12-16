@@ -138,10 +138,10 @@ const SIM_TRY_MIN = 256;
 const SIM_TRY_MAX = 8192;
 
 /**
- * The sim rows' environment (SP7c §12.3, §4.2): `SIM_BENCH_ONLY=1` measures `sim.classify`, `sim.tick` and
- * `persist.flush.flood` alone (every other row skipped, no gate, no record); `SIM_MAX_UPDATES_TRY` the engine's cap for
- * the run (a power of two in 256 … 8,192; unset: `SIM_MAX_UPDATES`). Both are trials: `BENCH_RECORD=1` with either
- * throws, so a record always measures every row at the shipping cap; a bad try throws.
+ * The sim rows' environment (SP7c §12.3, §4.2): `SIM_MAX_UPDATES_TRY` the engine's cap for the run (a power of two in
+ * 256 … 8,192; unset: `SIM_MAX_UPDATES`); `only`, whether `SIM_BENCH_ONLY=1` is set (since SP7d the row filter itself is
+ * `parseBenchOnly`'s). Both are trials: `BENCH_RECORD=1` with either throws, so a record always measures every row at
+ * the shipping cap; a bad try throws.
  */
 export function parseSimBenchEnv(env: Readonly<Record<string, string | undefined>>): { readonly only: boolean; readonly cap: number | null } {
   const only = env.SIM_BENCH_ONLY === '1';
@@ -241,6 +241,55 @@ export const BENCH_ROWS = [
   'sim.classify', 'sim.tick', 'persist.flush.flood',
   'terrain.caves.warm', 'carver.paths', 'mesh.xray', 'slice.caves128', 'slice.biome3d128', 'cull.walk.rd12', 'cull.walk.rd16',
 ] as const;
+
+export type BenchRow = (typeof BENCH_ROWS)[number];
+
+/** SP7d §6.1: the rows `SIM_BENCH_ONLY=1` stands for. */
+const SIM_ROWS: readonly BenchRow[] = ['sim.classify', 'sim.tick', 'persist.flush.flood'];
+/**
+ * The rows every filtered run measures: the calibration (each ratio's divisor) and the Node sentinel, `column.point`
+ * (`SENTINEL_BENCH_ROW`, `test/harness/sentinels.ts`; a literal here, since gates.ts imports no harness, pinned equal by
+ * `test/unit/benchGates.test.ts`).
+ */
+const ALWAYS_ROWS: readonly BenchRow[] = ['calibration.fmix32', 'column.point'];
+
+/**
+ * The bench's row filter (SP7d §6.1, generalising SP7c's `SIM_BENCH_ONLY`): `BENCH_ONLY=<row>,<row>` (a comma list of
+ * `BENCH_ROWS` names, no spaces) or `SIM_BENCH_ONLY=1` (`sim.classify`, `sim.tick` and `persist.flush.flood`), the set
+ * always holding `ALWAYS_ROWS`; null when neither is set (every row). A filtered run is a development filter: it gates
+ * nothing and records nothing (records stay full-only), so an unknown row, both variables, `BENCH_RECORD=1` and
+ * `SIM_TICK_OUT=1` throw.
+ */
+export function parseBenchOnly(env: Readonly<Record<string, string | undefined>>): ReadonlySet<BenchRow> | null {
+  const list = env.BENCH_ONLY;
+  const sim = env.SIM_BENCH_ONLY === '1';
+  if (list === undefined && !sim) return null;
+  if (list !== undefined && sim) throw new Error('BENCH_ONLY and SIM_BENCH_ONLY=1: set one');
+  if (env.BENCH_RECORD === '1') throw new Error('BENCH_RECORD=1 records every row: not with BENCH_ONLY or SIM_BENCH_ONLY');
+  if (env.SIM_TICK_OUT === '1') throw new Error('SIM_TICK_OUT=1 writes the record from a full run only');
+  const rows: readonly string[] = BENCH_ROWS;
+  const out = new Set<BenchRow>(ALWAYS_ROWS);
+  for (const name of list === undefined ? SIM_ROWS : list.split(',')) {
+    if (!rows.includes(name)) throw new Error(`BENCH_ONLY: unknown row '${name}'`);
+    out.add(name as BenchRow);
+  }
+  return out;
+}
+
+/**
+ * A filtered run's sentinel verdict (SP7d §6.1; plan: the Node sentinel's band is P1's own rule): `column.point`'s
+ * ratio within `P1_MAX_REGRESSION` × its baseline ratio, as `SENTINEL in band (…)` or `SENTINEL out of band (…)`;
+ * `SENTINEL no baseline (…)` when the baselines lack the row. The run measured the row (`ALWAYS_ROWS`), else this throws.
+ */
+export function sentinelLine(baseline: Baselines | null, kernels: Readonly<Record<string, BenchKernel>>): string {
+  const name = ALWAYS_ROWS[1]!;
+  const k = kernels[name];
+  if (k === undefined) throw new Error(`sentinelLine: the run did not measure ${name}`);
+  const b = baseline?.kernels[name];
+  if (b === undefined) return `SENTINEL no baseline (${name} ratio ${k.ratio.toFixed(3)}; test/baselines.json lacks the row)`;
+  const out = k.ratio > b.ratio * P1_MAX_REGRESSION;
+  return `SENTINEL ${out ? 'out of band' : 'in band'} (${name} ratio ${k.ratio.toFixed(3)} ${out ? '>' : '≤'} ${P1_MAX_REGRESSION} × baseline ${b.ratio.toFixed(3)})`;
+}
 
 export interface BenchKernel {
   readonly nsPerEval: number;

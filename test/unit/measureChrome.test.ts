@@ -4,9 +4,10 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
 import { BENCH_FRAME_CAPACITY, BENCH_SHOTS } from '../../src/ui/world/bench';
 import { parseWorldQuery } from '../../src/ui/world/query';
+import { BENCH_UNITS } from '../harness/browserMap';
 import {
   ASSETS, benchLine, chromeArgs, drawnByProblem, endOfRunWarnings, ENTER_END_PATH, ENTER_NEW_WORLD_PATH, enterLine, enterOrder, enterPaths, enterSummary, flightLine, gpuMatches, launchEnv, machineTelemetry, MEASURE_LOAD_MAX, outputName,
-  nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, RESULT_TIMEOUT_MS, routePath, shaderCacheOf, SHOTS, viewportProblem,
+  nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, provenanceKeys, RESULT_TIMEOUT_MS, routePath, shaderCacheOf, SHOTS, viewportProblem,
   watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
 } from '../tools/measureChrome';
 
@@ -286,6 +287,13 @@ describe('measureChrome: file names and routes', () => {
     expect(routePath(args({ route: 'flight' }))).toBe('/?flight=sp4a');
     expect(routePath(args({ route: 'flight', workers: 4, renderer: 'mesh' }))).toBe('/?flight=sp4a&workers=4&renderer=mesh');
     expect(routePath(args({ route: 'spike', renderer: 'batch' }))).toBe('/?spike=batch&renderer=batch');
+  });
+
+  test('provenanceKeys (SP7d D21): the bench\'s units, the flight and enter cells, nothing for the spike', () => {
+    expect(provenanceKeys(args({ route: 'bench' }))).toEqual(BENCH_UNITS);
+    expect(provenanceKeys(args({ route: 'flight' }))).toEqual(['flight']);
+    expect(provenanceKeys(args({ route: 'enter' }))).toEqual(['enter']);
+    expect(provenanceKeys(args({ route: 'spike' }))).toEqual([]);
   });
 });
 
