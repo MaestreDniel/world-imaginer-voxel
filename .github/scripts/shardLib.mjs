@@ -12,8 +12,12 @@
 //   node .github/scripts/<table>.mjs check             fails unless the shards list the project's files once each
 //   node .github/scripts/<table>.mjs run NAME REPORT   runs shard NAME, writing a vitest JSON report to REPORT
 //   node .github/scripts/<table>.mjs merge REPORT      runs the table's merge (a table with column slices)
+//
+// The selection (SP7d spec §7.1, D22): `SELECTED_FILES` (unset or `all`, else a JSON array of repo paths, from
+// `changes.mjs`) filters `matrix` to the shards holding a selected file and `run` and `merge` to the selected files;
+// `check` still runs on the unfiltered table, so every file keeps exactly one shard.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -34,6 +38,45 @@ export function shardArgs(shards, name) {
   known(shards, name);
   const files = filesOf(shards[name]);
   return files === null ? named(shards).flatMap((f) => ['--exclude', f]) : files;
+}
+
+/**
+ * `SELECTED_FILES` (SP7d D22): unset, empty or `all` → `'all'` (every file; any doubt `changes.mjs` has runs all), else a
+ * JSON array of repo paths (`[]`: nothing selected). Anything else throws.
+ */
+export function parseSelected(raw) {
+  if (raw === undefined || raw === '' || raw === 'all') return 'all';
+  const v = JSON.parse(raw);
+  if (!Array.isArray(v) || v.some((f) => typeof f !== 'string')) throw new Error(`SELECTED_FILES is neither all nor a JSON array of paths: ${raw}`);
+  return v;
+}
+
+/**
+ * The shards a selection runs, in table order: every shard for `'all'`; else each named shard holding a selected file
+ * (a file several env shards partition selects each of them) and the catch-all when a selected file is on disk
+ * (`onDisk`, the project's files) and named by no shard.
+ */
+export function selectedShards(shards, selected, onDisk) {
+  if (selected === 'all') return Object.keys(shards);
+  const names = new Set(named(shards));
+  const rest = selected.some((f) => onDisk.includes(f) && !names.has(f));
+  return Object.keys(shards).filter((name) => {
+    const files = filesOf(shards[name]);
+    return files === null ? rest : files.some((f) => selected.includes(f));
+  });
+}
+
+/**
+ * The vitest arguments of shard `name` under a selection: `shardArgs` for `'all'`; a named shard's selected files (table
+ * order); the catch-all's selected on-disk files no shard names.
+ */
+export function selectedArgs(shards, name, selected) {
+  if (selected === 'all') return shardArgs(shards, name);
+  known(shards, name);
+  const files = filesOf(shards[name]);
+  if (files !== null) return files.filter((f) => selected.includes(f));
+  const names = new Set(named(shards));
+  return selected.filter((f) => !names.has(f) && existsSync(f));
 }
 
 /** The env a shard's run sets (none for a plain shard or the catch-all). */
@@ -142,6 +185,18 @@ export function sliceProblems(shards, merge) {
 
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 
+/** The project's files on disk: `dir`'s files ending `suffix`, at any depth (as the vitest projects' `**` includes). */
+function onDiskFiles(dir, suffix) {
+  return readdirSync(dir, { recursive: true }).map((f) => `${dir}/${f.split('\\').join('/')}`).filter((f) => f.endsWith(suffix)).sort();
+}
+
+/** `SELECTED_FILES`, logged when it filters. */
+function selectedFromEnv() {
+  const selected = parseSelected(process.env.SELECTED_FILES);
+  if (selected !== 'all') console.error(`SELECTED_FILES: ${selected.length} file(s)`);
+  return selected;
+}
+
 /** Runs vitest on `files` of `project` with `env` set, writing a JSON report to `report`; exits with its status. */
 function runVitest(project, files, env, report) {
   const args = ['vitest', 'run', '--project', project, ...files, '--reporter=default', '--reporter=json', `--outputFile.json=${report}`];
@@ -169,7 +224,7 @@ export function shardTool({ project, dir, suffix, shards, merge }) {
   }
 
   return {
-    matrix: () => Object.keys(shards),
+    matrix: () => selectedShards(shards, parseSelected(process.env.SELECTED_FILES), onDiskFiles(dir, suffix)),
     check() {
       const all = list([]);
       const onDisk = readdirSync(dir).filter((f) => f.endsWith(suffix)).map((f) => `${dir}/${f}`).sort();
@@ -189,11 +244,25 @@ export function shardTool({ project, dir, suffix, shards, merge }) {
       }
     },
     run(name, report) {
-      runVitest(project, shardArgs(shards, name), shardEnv(shards, name), report);
+      const selected = selectedFromEnv();
+      const args = selectedArgs(shards, name, selected);
+      // `matrix` lists only shards holding a selected file: none here means the two disagree (never all files instead).
+      if (args.length === 0) {
+        console.error(`::error::${project} shard ${name}: no selected file (SELECTED_FILES)`);
+        process.exit(1);
+      }
+      runVitest(project, args, shardEnv(shards, name), report);
     },
     merge(report) {
       if (merge === undefined) throw new Error(`${project} has no merge`);
-      runVitest(project, merge.files, merge.env, report);
+      // Only the selected sliced files ran their slices, so only they have records to merge.
+      const selected = selectedFromEnv();
+      const files = selected === 'all' ? merge.files : merge.files.filter((f) => selected.includes(f));
+      if (files.length === 0) {
+        console.error(`::error::${project} merge: no selected sliced file (SELECTED_FILES)`);
+        process.exit(1);
+      }
+      runVitest(project, files, merge.env, report);
     },
   };
 }

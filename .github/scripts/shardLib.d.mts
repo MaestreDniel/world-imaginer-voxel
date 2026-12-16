@@ -19,6 +19,12 @@ export function shardArgs(shards: Shards, name: string): string[];
 
 export function shardEnv(shards: Shards, name: string): Record<string, string>;
 
+export function parseSelected(raw: string | undefined): 'all' | readonly string[];
+
+export function selectedShards(shards: Shards, selected: 'all' | readonly string[], onDisk: readonly string[]): string[];
+
+export function selectedArgs(shards: Shards, name: string, selected: 'all' | readonly string[]): string[];
+
 export function coverageProblems(o: {
   project: string;
   shards: Shards;

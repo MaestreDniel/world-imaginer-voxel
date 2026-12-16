@@ -3,6 +3,11 @@ name: CI
 on:
   push:
   pull_request:
+  # The full pass by hand (SP7d spec §7.1, D22): every file whatever the diff, as a `milestone/*` tag or a non-docs push
+  # to `main` runs it.
+  workflow_dispatch:
+    inputs:
+      full: { type: boolean, default: true }
 
 permissions:
   contents: read
@@ -11,10 +16,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Jobs: `changes` decides the docs-only fast path, the unit shards and the metrics-fast and metrics-quick shards;
-# `check` (build, arch, integration), the `unit` shards, the `metrics-fast` shards and the `metrics-quick` shards run in
-# parallel after it; `metrics-merge` sums metrics-quick's column slices after it; `ci-ok` is the one status to require.
-# Every vitest job writes a JSON report and lists its slowest files in the job summary.
+# Jobs: `changes` decides the docs-only fast path, the selection (SP7d spec §7.1, D22: the unit, metrics-fast and
+# metrics-quick files the diff reaches by the impact map, or all of them on the full pass or any doubt), and the unit,
+# metrics-fast and metrics-quick shards holding a selected file; `check` (build, arch, integration), the `unit` shards,
+# the `metrics-fast` shards and the `metrics-quick` shards run in parallel after it, each shard only its selected files
+# (`SELECTED_FILES`), a job with an empty matrix skipped; `metrics-merge` sums metrics-quick's column slices after it;
+# `ci-ok` is the one status to require. Every vitest job writes a JSON report and lists its slowest files in the job
+# summary.
 jobs:
   changes:
     runs-on: ubuntu-latest
@@ -23,25 +31,45 @@ jobs:
       shards: ${{ steps.shards.outputs.shards }}
       fast_shards: ${{ steps.fast_shards.outputs.fast_shards }}
       unit_shards: ${{ steps.unit_shards.outputs.unit_shards }}
+      full: ${{ steps.changes.outputs.full }}
+      selected_unit: ${{ steps.changes.outputs.selected_unit }}
+      selected_fast: ${{ steps.changes.outputs.selected_fast }}
+      selected_quick: ${{ steps.changes.outputs.selected_quick }}
+      quick_merge: ${{ steps.changes.outputs.quick_merge }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # Node 24 from .nvmrc, for the type stripping that loads test/harness/impactMap.ts before any `npm ci` (SP7d spec
+      # §4.1); no cache, nothing installed here.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
       - run: node .github/scripts/changes.mjs --self-test
-      # Docs only (docs/**, *.md at any depth, nothing else) against the PR base or the push's `before`; a new
-      # branch, a force push or any doubt runs the full path.
+      # Docs only (docs/**, *.md at any depth, nothing else) against the PR base or the push's `before`, and the
+      # selection; a new branch, a force push or any doubt runs the full path and selects every file, as the full pass
+      # does (a `workflow_dispatch` with `full`, a `milestone/*` tag, a non-docs push to `main`).
       - id: changes
         run: node .github/scripts/changes.mjs
         env:
           BEFORE: ${{ github.event.before }}
           FORCED: ${{ github.event.forced }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          REF: ${{ github.ref }}
+          FULL_INPUT: ${{ inputs.full }}
+      # Each matrix: the table's shards holding a selected file (every shard for `all`), `[]` when none.
       - id: shards
         run: echo "shards=$(node .github/scripts/metricShards.mjs matrix)" >> "$GITHUB_OUTPUT"
+        env:
+          SELECTED_FILES: ${{ steps.changes.outputs.selected_quick }}
       - id: fast_shards
         run: echo "fast_shards=$(node .github/scripts/fastShards.mjs matrix)" >> "$GITHUB_OUTPUT"
+        env:
+          SELECTED_FILES: ${{ steps.changes.outputs.selected_fast }}
       - id: unit_shards
         run: echo "unit_shards=$(node .github/scripts/unitShards.mjs matrix)" >> "$GITHUB_OUTPUT"
+        env:
+          SELECTED_FILES: ${{ steps.changes.outputs.selected_unit }}
 
   check:
     needs: changes
@@ -73,10 +101,11 @@ jobs:
   # The unit project split by .github/scripts/unitShards.mjs (SP4b spec §1.2) into four shards: named heavy files in
   # `heavy-a`, `heavy-b` and `liveness` (SP6b Task 58; SP7c Task 35d's fifth, `heavy-c`, folded back by Task 35e, rulings
   # R30) plus the catch-all `rest`, so a new unit file always runs; its `check` fails the job unless the shards cover the
-  # project's files exactly once. On both paths; no build (vitest transpiles; the typecheck stays in `check`) and no cache
-  # (only the metrics jobs cache).
+  # project's files exactly once. On both paths, each shard running its selected files (skipped when none is selected,
+  # SP7d D22); no build (vitest transpiles; the typecheck stays in `check`) and no cache (only the metrics jobs cache).
   unit:
     needs: changes
+    if: needs.changes.outputs.unit_shards != '[]'
     name: unit (${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
@@ -94,6 +123,7 @@ jobs:
       - run: node .github/scripts/unitShards.mjs run "$SHARD" "$RUNNER_TEMP/vitest.json"
         env:
           SHARD: ${{ matrix.shard }}
+          SELECTED_FILES: ${{ needs.changes.outputs.selected_unit }}
       - if: ${{ !cancelled() }}
         run: node .github/scripts/slowest.mjs --title "Slowest test files (unit $SHARD)" "$RUNNER_TEMP/vitest.json"
         env:
@@ -105,7 +135,7 @@ jobs:
   # shards cover the project's files exactly once.
   metrics-fast:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.fast_shards != '[]'
     name: metrics-fast (${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
@@ -134,6 +164,7 @@ jobs:
       - run: node .github/scripts/fastShards.mjs run "$SHARD" "$RUNNER_TEMP/vitest.json"
         env:
           SHARD: ${{ matrix.shard }}
+          SELECTED_FILES: ${{ needs.changes.outputs.selected_fast }}
       - if: ${{ !cancelled() }}
         run: node .github/scripts/slowest.mjs --tests --title "Slowest test files (metrics-fast $SHARD)" "$RUNNER_TEMP/vitest.json"
         env:
@@ -146,7 +177,7 @@ jobs:
   # their envs partition it) and the slices are sound.
   metrics-quick:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shards != '[]'
     name: metrics-quick (${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
@@ -172,6 +203,7 @@ jobs:
       - run: node .github/scripts/metricShards.mjs run "$SHARD" "$RUNNER_TEMP/vitest.json"
         env:
           SHARD: ${{ matrix.shard }}
+          SELECTED_FILES: ${{ needs.changes.outputs.selected_quick }}
       # A column slice (a shard named `…-slice-k`, which `check` holds to `METRICS_SLICE=k/n`; SP6b spec §13 Stage 2
       # item 1, the user's ruling U15) hands its record (test/harness/columnSlices.ts) to `metrics-merge`; `overwrite`
       # replaces an earlier attempt's on a re-run.
@@ -192,10 +224,11 @@ jobs:
   # The column slices' merge (SP6b spec §13 Stage 2 item 1; the user's ruling U15): every slice's record from the
   # metrics-quick shards, summed by the sliced metric files (`metricShards.mjs merge`, METRICS_SLICE=merge/n), which run
   # every test and gate of the whole run on the sums and generate nothing. After metrics-quick, so not counted among the
-  # parallel test jobs; no region cache.
+  # parallel test jobs; no region cache. Only when a selected file rides a slice (`quick_merge`), and only the selected
+  # sliced files (SP7d D22).
   metrics-merge:
     needs: [changes, metrics-quick]
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.quick_merge == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -210,27 +243,46 @@ jobs:
           path: test/.cache/slices/
           merge-multiple: true
       - run: node .github/scripts/metricShards.mjs merge "$RUNNER_TEMP/vitest.json"
+        env:
+          SELECTED_FILES: ${{ needs.changes.outputs.selected_quick }}
       - if: ${{ !cancelled() }}
         run: node .github/scripts/slowest.mjs --tests --title "Slowest test files (metrics-merge)" "$RUNNER_TEMP/vitest.json"
 
-  # The status to require: every job green, except that the docs-only path skips the metrics jobs. A matrix job's result
-  # is its shards' aggregate: success only when every shard succeeded.
+  # The status to require: every job green, except that the docs-only path skips the metrics jobs and a job whose
+  # selection is empty is skipped by its `if:` guard (SP7d D22), read alike. A matrix job's result is its shards'
+  # aggregate: success only when every shard succeeded.
   ci-ok:
     needs: [changes, check, unit, metrics-fast, metrics-quick, metrics-merge]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - run: |
-          echo "docs_only=$DOCS_ONLY changes=$CHANGES check=$CHECK unit=$UNIT metrics-fast=$FAST metrics-quick=$QUICK metrics-merge=$MERGE"
+          echo "docs_only=$DOCS_ONLY full=$FULL changes=$CHANGES check=$CHECK unit=$UNIT metrics-fast=$FAST metrics-quick=$QUICK metrics-merge=$MERGE"
+          echo "matrices: unit=$UNIT_SHARDS metrics-fast=$FAST_SHARDS metrics-quick=$QUICK_SHARDS quick_merge=$QUICK_MERGE"
           [ "$CHANGES" = success ] || { echo "::error::changes: $CHANGES"; exit 1; }
           [ "$CHECK" = success ] || { echo "::error::check: $CHECK"; exit 1; }
-          [ "$UNIT" = success ] || { echo "::error::unit: $UNIT"; exit 1; }
-          if [ "$DOCS_ONLY" = true ]; then want=skipped; else want=success; fi
+          want=success
+          [ "$UNIT_SHARDS" = '[]' ] && want=skipped
+          [ "$UNIT" = "$want" ] || { echo "::error::unit: $UNIT (want $want)"; exit 1; }
+          want=success
+          [ "$DOCS_ONLY" = true ] && want=skipped
+          [ "$FAST_SHARDS" = '[]' ] && want=skipped
           [ "$FAST" = "$want" ] || { echo "::error::metrics-fast: $FAST (want $want)"; exit 1; }
+          want=success
+          [ "$DOCS_ONLY" = true ] && want=skipped
+          [ "$QUICK_SHARDS" = '[]' ] && want=skipped
           [ "$QUICK" = "$want" ] || { echo "::error::metrics-quick: $QUICK (want $want)"; exit 1; }
+          want=success
+          [ "$DOCS_ONLY" = true ] && want=skipped
+          [ "$QUICK_MERGE" != true ] && want=skipped
           [ "$MERGE" = "$want" ] || { echo "::error::metrics-merge: $MERGE (want $want)"; exit 1; }
         env:
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          FULL: ${{ needs.changes.outputs.full }}
+          UNIT_SHARDS: ${{ needs.changes.outputs.unit_shards }}
+          FAST_SHARDS: ${{ needs.changes.outputs.fast_shards }}
+          QUICK_SHARDS: ${{ needs.changes.outputs.shards }}
+          QUICK_MERGE: ${{ needs.changes.outputs.quick_merge }}
           CHANGES: ${{ needs.changes.result }}
           CHECK: ${{ needs.check.result }}
           UNIT: ${{ needs.unit.result }}

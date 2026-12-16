@@ -150,7 +150,7 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/unit/reviewSlices.test.ts': ['docs/superpowers/specs/assets/sp3c/', 'docs/superpowers/specs/assets/sp3e/'],
   'test/unit/sab.test.ts': ['test/unit/fixtures/sabWorker.mjs'],
   'test/unit/saves.test.ts': ['test/fixtures/sp5bWorldParams.json'],
-  'test/unit/shards.test.ts': ['test/metrics/'],
+  'test/unit/shards.test.ts': ['.github/workflows/ci.yml', 'test/metrics/'],
   'test/unit/sp5cTrees.test.ts': ['test/fixtures/sp5c-density-trees.json'],
   'test/unit/sp6aTrees.test.ts': ['test/fixtures/sp6a-density-trees.json'],
   'test/unit/store.test.ts': ['src/world/store/store.ts'],

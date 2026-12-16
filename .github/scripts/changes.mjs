@@ -1,23 +1,31 @@
 #!/usr/bin/env node
 // CI's first job: decides whether this push or pull request changes documentation only (the docs-only fast path:
-// typecheck/build, unit and arch; no integration, no metrics). Dependency-free, so it runs before `npm ci`.
+// typecheck/build, unit and arch; no integration, no metrics), and which unit and metric files it must run (the
+// selector, SP7d spec §7.1, D22: the impact map of `test/harness/impactMap.ts` over the diff, as the local
+// `test/tools/select.ts` reads it). Loads the map modules by Node 24's type stripping, so it runs before `npm ci` (spec
+// §4.1; the `changes` job sets up Node from `.nvmrc`).
 //
-//   node .github/scripts/changes.mjs              writes docs_only=true|false to $GITHUB_OUTPUT (stdout without it)
+//   node .github/scripts/changes.mjs              writes docs_only, full, selected_unit, selected_fast, selected_quick
+//                                                 and quick_merge to $GITHUB_OUTPUT (stdout without it)
 //   node .github/scripts/changes.mjs --self-test  checks the decision rules on sample inputs
 //
 // Docs are `docs/**` and `*.md` at any depth, nothing else, except the JSON under `docs/superpowers/specs/assets/`:
 // a committed measurement can be a gated input (SP4a's g1.metric.ts reads the Chrome flight JSON), so a change to one
-// runs the metrics. Any doubt runs the full path: an unknown event, a new
-// branch (all-zero `before`), a force push, a `before` that is not in the clone or not an ancestor of HEAD, an empty
-// diff, or a git error.
+// runs the metrics (`isDocPath`, now `impactMap.ts`'). Any doubt runs the full path and selects every file: an unknown
+// event, a new branch (all-zero `before`), a force push, a `before` that is not in the clone or not an ancestor of HEAD,
+// an empty diff, or a git error. The full pass (every file whatever the diff, spec §7.1) also runs for a
+// `workflow_dispatch` with its input `full`, a `milestone/*` tag, or a push to `main` that is not docs-only
+// (`fullPassReason`). Each selected list is `all` or a JSON array of repo paths; `quick_merge` is whether a selected
+// metrics-quick file rides a column slice, so `metrics-merge` has slices to sum.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { appendFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { placedByBrowser } from '../../test/harness/browserMap.ts';
+import { buildImpactMap, changedNewLines, isDocPath, selectRows } from '../../test/harness/impactMap.ts';
+import { SHARDS as METRIC_SHARDS } from './metricShards.mjs';
+import { selectedShards } from './shardLib.mjs';
 
-/** A spec asset JSON: a committed measurement that a metric may read (g1.metric.ts), never docs-only. */
-const isSpecAssetJson = (path) => path.startsWith('docs/superpowers/specs/assets/') && path.endsWith('.json');
-
-export const isDocPath = (path) => (path.startsWith('docs/') && !isSpecAssetJson(path)) || path.endsWith('.md');
+export { isDocPath };
 
 /** @returns {{ docsOnly: boolean, reason: string }} */
 export function decide({ files }) {
@@ -53,19 +61,90 @@ export function resolveBase({ event, before, forced, prBase }, git) {
   return { base: before, range: `${before}..HEAD`, reason: `push from ${before}` };
 }
 
-export function run(env, git) {
+/**
+ * Why every file runs whatever the diff (the full pass, spec §7.1), or null: a `workflow_dispatch` with its input `full`
+ * true, a `milestone/*` tag, or a push to `main` that is not docs-only.
+ * @returns {string | null}
+ */
+export function fullPassReason({ event, ref, fullInput, docsOnly }) {
+  if (event === 'workflow_dispatch' && fullInput === 'true') return 'workflow_dispatch with full';
+  if (typeof ref === 'string' && ref.startsWith('refs/tags/milestone/')) return `milestone tag ${ref.slice('refs/tags/'.length)}`;
+  if (ref === 'refs/heads/main' && !docsOnly) return 'non-docs push to main';
+  return null;
+}
+
+const mapMemo = new Map();
+
+/**
+ * The files CI runs for a diff (`files`, `ChangedFile[]`), by the impact map of `root` (`selectRows`, with the browser
+ * map's placement as `select.ts` has it): `full` the reason every row is selected, then `'all'` for each list; else
+ * `unit` the selected unit rows' files and `fast` = `quick` the selected metric and golden rows' files under
+ * `test/metrics/`, each sorted. The `check` job's integration and arch runs do not filter.
+ * @returns {{ full: string | null, unit: string[] | 'all', fast: string[] | 'all', quick: string[] | 'all' }}
+ */
+export function selectForCi({ files, root, thresholdsText, thresholdLines }) {
+  let map = mapMemo.get(root);
+  if (map === undefined) mapMemo.set(root, map = buildImpactMap(root));
+  const sel = selectRows(map, files, { thresholdsText, thresholdLines, placedByBrowser: placedByBrowser(root, map) });
+  if (sel.full !== null) return { full: sel.full, unit: 'all', fast: 'all', quick: 'all' };
+  const filesOf = (kinds) => [...new Set(sel.rows.filter((r) => kinds.includes(r.row.kind)).map((r) => r.row.file))].sort();
+  const metrics = filesOf(['metric', 'golden']).filter((f) => f.startsWith('test/metrics/'));
+  return { full: null, unit: filesOf(['unit']), fast: metrics, quick: [...metrics] };
+}
+
+/** Whether a metrics-quick selection runs a column slice (a shard named `-slice-`), so `metrics-merge` must run. */
+export function quickMerge(quick, root) {
+  const onDisk = readdirSync(`${root}/test/metrics`).filter((f) => f.endsWith('.metric.ts')).map((f) => `test/metrics/${f}`);
+  return selectedShards(METRIC_SHARDS, quick, onDisk).some((name) => name.includes('-slice-'));
+}
+
+/** `git diff --name-status -M` lines as `ChangedFile`s: a rename by its new path with its old one; a copy as added. */
+export function parseNameStatus(text) {
+  const out = [];
+  for (const line of text.split('\n')) {
+    if (line.length === 0) continue;
+    const [code, a, b] = line.split('\t');
+    if (code[0] === 'R') out.push({ path: b, status: 'R', oldPath: a });
+    else if (code[0] === 'C') out.push({ path: b, status: 'A', oldPath: null });
+    else out.push({ path: a, status: code === 'A' || code === 'D' ? code : 'M', oldPath: null });
+  }
+  return out;
+}
+
+const THRESHOLDS = 'test/thresholds.ts';
+
+/**
+ * The decision for `env` (GitHub's event, refs and the full input), `git` running in `root`: the docs path, the full
+ * pass and the selection.
+ */
+export function run(env, git, root = process.cwd()) {
   const r = resolveBase({
     event: env.GITHUB_EVENT_NAME, before: env.BEFORE, forced: env.FORCED, prBase: env.PR_BASE,
   }, git);
-  if (r.base === null) return { docsOnly: false, reason: r.reason, files: [] };
-  let files;
+  const all = (docsOnly, reason, files, full) => ({ docsOnly, reason, files, full, unit: 'all', fast: 'all', quick: 'all', quickMerge: true });
+  const ctx = { event: env.GITHUB_EVENT_NAME, ref: env.REF, fullInput: env.FULL_INPUT };
+  if (r.base === null) return all(false, r.reason, [], fullPassReason({ ...ctx, docsOnly: false }) ?? r.reason);
+  let changed;
+  let thresholdLines;
+  let thresholdsText;
   try {
-    files = git(['diff', '--name-only', r.range]).split('\n').filter((f) => f.length > 0);
+    changed = parseNameStatus(git(['diff', '--name-status', '-M', r.range]));
+    if (changed.some((c) => c.path === THRESHOLDS)) {
+      thresholdLines = changedNewLines(git(['diff', '-U0', r.range, '--', THRESHOLDS]));
+      thresholdsText = git(['show', `HEAD:${THRESHOLDS}`]);
+    }
   } catch {
-    return { docsOnly: false, reason: `git diff ${r.range} failed: full path`, files: [] };
+    return all(false, `git diff ${r.range} failed: full path`, [], `git diff ${r.range} failed`);
   }
+  const files = changed.map((c) => c.path);
+  if (files.length === 0) return all(false, `${r.reason}; empty diff: full path`, files, 'empty diff');
   const d = decide({ files });
-  return { docsOnly: d.docsOnly, reason: `${r.reason}; ${d.reason}`, files };
+  const reason = `${r.reason}; ${d.reason}`;
+  const pass = fullPassReason({ ...ctx, docsOnly: d.docsOnly });
+  if (pass !== null) return all(d.docsOnly, reason, files, pass);
+  const s = selectForCi({ files: changed, root, thresholdsText, thresholdLines });
+  if (s.full !== null) return all(d.docsOnly, reason, files, s.full);
+  return { docsOnly: d.docsOnly, reason, files, full: null, unit: s.unit, fast: s.fast, quick: s.quick, quickMerge: quickMerge(s.quick, root) };
 }
 
 function selfTest() {
@@ -94,7 +173,7 @@ function selfTest() {
   const repo = (commits, ancestors) => (args) => {
     if (args[0] === 'cat-file') { if (!commits.includes(args[2].replace('^{commit}', ''))) throw new Error('missing'); return ''; }
     if (args[0] === 'merge-base') { if (!ancestors.includes(args[2])) throw new Error('not ancestor'); return ''; }
-    if (args[0] === 'diff') return 'docs/a.md\nREADME.md\n';
+    if (args[0] === 'diff') return 'M\tdocs/a.md\nM\tREADME.md\n';
     throw new Error(`unexpected git ${args.join(' ')}`);
   };
   const g = repo(['aaa', 'bbb'], ['aaa']);
@@ -114,21 +193,72 @@ function selfTest() {
     if (a[0] === 'diff') throw new Error('boom');
     return g(a);
   }).docsOnly, false);
+
+  // The selection (SP7d §7.1, D22), on the real repo's impact map through a fixture git.
+  const root = fileURLToPath(new URL('../../', import.meta.url)).replace(/\/$/, '');
+  const diff = (text) => (a) => (a[0] === 'diff' && a[1] === '--name-status' ? text : g(a));
+  const pushed = (text, extra = {}) => run({ GITHUB_EVENT_NAME: 'push', BEFORE: 'aaa', FORCED: 'false', ...extra }, diff(text), root);
+  const lists = (r) => [r.unit, r.fast, r.quick];
+  const onDisk = readdirSync(`${root}/test/metrics`).filter((f) => f.endsWith('.metric.ts')).map((f) => `test/metrics/${f}`);
+  check('name-status: a rename by its new path', parseNameStatus('R087\tsrc/a.ts\tsrc/b.ts\nD\tsrc/c.ts\nT\tsrc/d.ts\n'), [
+    { path: 'src/b.ts', status: 'R', oldPath: 'src/a.ts' }, { path: 'src/c.ts', status: 'D', oldPath: null },
+    { path: 'src/d.ts', status: 'M', oldPath: null },
+  ]);
+  const sim = pushed('M\tsrc/sim/permanence.ts\n');
+  check('sim-only: selected, not full', [sim.docsOnly, sim.full], [false, null]);
+  check('sim-only: its unit list holds permanence.test.ts', Array.isArray(sim.unit) && sim.unit.includes('test/unit/permanence.test.ts'), true);
+  check('sim-only: no terrain.metric.ts in quick', Array.isArray(sim.quick) && !sim.quick.includes('test/metrics/terrain.metric.ts'), true);
+  check('sim-only: fast = quick', sim.fast, sim.quick);
+  check('sim-only: no quick slice shard', selectedShards(METRIC_SHARDS, sim.quick, onDisk).filter((n) => n.includes('-slice-')), []);
+  check('sim-only: no merge', sim.quickMerge, false);
+  const terrain = pushed('M\tsrc/gen/column/shape.ts\n');
+  check('terrain: the merge runs', [terrain.full, terrain.quickMerge], [null, true]);
+  const docsOnly = pushed('M\tREADME.md\nM\tdocs/superpowers/plans/2026-12-15-sp7d-water-simple-measure.md\n');
+  check('docs-only: docs path, nothing selected', [docsOnly.docsOnly, docsOnly.full, ...lists(docsOnly), docsOnly.quickMerge], [true, null, [], [], [], false]);
+  // A doc a unit file reads (uiSmoke.test.ts reads the SP7c spec, a declared data edge) selects that file only.
+  const docsEdge = pushed('M\tdocs/superpowers/specs/2026-12-04-sp7c-water-sim-design.md\n');
+  check('docs-only with a data edge: the reader only', [docsEdge.docsOnly, ...lists(docsEdge)], [true, ['test/unit/uiSmoke.test.ts'], [], []]);
+  const global = pushed('M\tsrc/sim/permanence.ts\nM\tpackage.json\n');
+  check('global trigger', [global.full, ...lists(global), global.quickMerge], ['global trigger package.json', 'all', 'all', 'all', true]);
+  const unplaceable = pushed('A\tscripts/x.sh\n');
+  check('unplaceable file', [unplaceable.full, ...lists(unplaceable)], ['unplaceable scripts/x.sh', 'all', 'all', 'all']);
+  const empty = pushed('M\tvercel.json\n');
+  check('empty selection', [empty.docsOnly, empty.full, ...lists(empty), empty.quickMerge], [false, null, [], [], [], false]);
+  check('doubt: new branch selects all', lists(run({ GITHUB_EVENT_NAME: 'push', BEFORE: '0'.repeat(40), FORCED: 'false' }, g, root)), ['all', 'all', 'all']);
+  check('doubt: empty diff selects all', [pushed('').full, ...lists(pushed(''))], ['empty diff', 'all', 'all', 'all']);
+  check('run: a non-docs push to main is the full pass', [pushed('M\tsrc/sim/permanence.ts\n', { REF: 'refs/heads/main' }).full], ['non-docs push to main']);
+  check('run: a docs-only push to main keeps the docs path', lists(pushed('M\tREADME.md\n', { REF: 'refs/heads/main' })), [[], [], []]);
+  check('fullPassReason: workflow_dispatch full', fullPassReason({ event: 'workflow_dispatch', fullInput: 'true' }) !== null, true);
+  check('fullPassReason: milestone tag', fullPassReason({ ref: 'refs/tags/milestone/sp7d-exit' }) !== null, true);
+  check('fullPassReason: non-docs push to main', fullPassReason({ ref: 'refs/heads/main', docsOnly: false }) !== null, true);
+  check('fullPassReason: docs-only push to main', fullPassReason({ ref: 'refs/heads/main', docsOnly: true }), null);
+  check('fullPassReason: a branch push', fullPassReason({ ref: 'refs/heads/sp7d/water-simple-measure' }), null);
   if (failures > 0) { console.error(`${failures} self-test failure(s)`); process.exit(1); }
   console.log('self-test passed');
 }
+
+/** A selected list as an output value: `all` or a JSON array. */
+const listValue = (list) => (list === 'all' ? 'all' : JSON.stringify(list));
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv.includes('--self-test')) selfTest();
   else {
     const git = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     const r = run(process.env, git);
-    const line = `docs_only=${r.docsOnly}`;
-    console.log(`${line} (${r.reason})`);
+    const outputs = [
+      `docs_only=${r.docsOnly}`, `full=${r.full !== null}`, `selected_unit=${listValue(r.unit)}`, `selected_fast=${listValue(r.fast)}`,
+      `selected_quick=${listValue(r.quick)}`, `quick_merge=${r.quickMerge}`,
+    ];
+    console.log(`docs_only=${r.docsOnly} (${r.reason})`);
     for (const f of r.files.slice(0, 50)) console.log(`  ${f}`);
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
+    const selection = r.full !== null
+      ? `full pass (${r.full})`
+      : `${r.unit.length} unit, ${r.fast.length} metrics-fast, ${r.quick.length} metrics-quick file(s); metrics-merge ${r.quickMerge ? 'yes' : 'no'}`;
+    console.log(`selection: ${selection}`);
+    for (const line of outputs.slice(1)) console.log(line);
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${outputs.join('\n')}\n`);
     if (process.env.GITHUB_STEP_SUMMARY) {
-      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `**Docs-only fast path:** ${r.docsOnly ? 'yes' : 'no'} (${r.reason})\n`);
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `**Docs-only fast path:** ${r.docsOnly ? 'yes' : 'no'} (${r.reason})\n\n**Selection:** ${selection}\n`);
     }
   }
 }

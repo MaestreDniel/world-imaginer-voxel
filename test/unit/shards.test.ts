@@ -28,7 +28,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { SHARDS as FAST_SHARDS } from '../../.github/scripts/fastShards.mjs';
 import { MERGE as METRIC_MERGE, SHARDS as METRIC_SHARDS } from '../../.github/scripts/metricShards.mjs';
-import { coverageProblems, shardArgs, shardEnv, sliceProblems } from '../../.github/scripts/shardLib.mjs';
+import {
+  coverageProblems, parseSelected, selectedArgs, selectedShards, shardArgs, shardEnv, sliceProblems,
+} from '../../.github/scripts/shardLib.mjs';
 import { SHARDS } from '../../.github/scripts/unitShards.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -368,5 +370,85 @@ describe('sliceProblems (SP6b spec §13 Stage 2 item 1; ruling U15: every rule o
     expect(sliceProblems({ ...shards, 'odd-slice-0': ['d/a.test.ts'] }, merge)).toEqual(['shard odd-slice-0 is named as a slice but sets no METRICS_SLICE']);
     expect(sliceProblems(shards, undefined))
       .toEqual(['slice shards terrain-large-slice-0, terrain-large-slice-1, surface-large-slice-0, surface-large-slice-1 but no merge']);
+  });
+});
+
+describe('the selection (SP7d §7.1, D22)', () => {
+  const onDiskOf = (dir: string, suffix: string): string[] =>
+    readdirSync(`${ROOT}${dir}`).filter((f) => f.endsWith(suffix)).map((f) => `${dir}/${f}`).sort();
+  const onDisk = onDiskOf('test/unit', '.test.ts');
+  const onDiskMetrics = onDiskOf('test/metrics', '.metric.ts');
+
+  test('parseSelected', () => {
+    expect(parseSelected(undefined)).toBe('all');
+    expect(parseSelected('all')).toBe('all');
+    expect(parseSelected('["test/unit/store.test.ts"]')).toEqual(['test/unit/store.test.ts']);
+    expect(parseSelected('[]')).toEqual([]);
+  });
+
+  test('selectedShards keeps table order; the catch-all takes the on-disk files no shard names', () => {
+    expect(selectedShards(SHARDS, 'all', onDisk)).toEqual(['heavy-a', 'heavy-b', 'liveness', 'rest']);
+    expect(selectedShards(SHARDS, ['test/unit/permanence.test.ts'], onDisk)).toEqual(['heavy-b']);
+    expect(selectedShards(SHARDS, ['test/unit/store.test.ts'], onDisk)).toEqual(['rest']);
+    expect(selectedShards(SHARDS, ['test/unit/permanence.test.ts', 'test/unit/store.test.ts'], onDisk)).toEqual(['heavy-b', 'rest']);
+    expect(selectedShards(SHARDS, [], onDisk)).toEqual([]);
+  });
+
+  test('a sim-only quick selection runs no terrain slice and no merge', () => {
+    const sim = selectedShards(METRIC_SHARDS, ['test/metrics/caves.metric.ts', 'test/metrics/fluidSim.metric.ts'], onDiskMetrics);
+    expect(sim).toEqual(['caves', 'caves-presets-edit-clipboard', 'caves-biomes-persist', 'rest']);
+    for (const name of sim) expect(name.startsWith('terrain-'), name).toBe(false);
+    expect(selectedShards(METRIC_SHARDS, ['test/metrics/params.metric.ts'], onDiskMetrics)).toEqual(['render', 'region-params']);
+    const terrain = selectedShards(METRIC_SHARDS, ['test/metrics/terrain.metric.ts'], onDiskMetrics);
+    expect(terrain).toContain('terrain-large-waterfalls-slice-0');
+    expect(terrain).toContain('terrain-large-waterfalls-slice-1');
+  });
+
+  test('selectedArgs runs only the selected files', () => {
+    expect(selectedArgs(SHARDS, 'heavy-b', ['test/unit/permanence.test.ts'])).toEqual(['test/unit/permanence.test.ts']);
+    expect(selectedArgs(SHARDS, 'rest', ['test/unit/store.test.ts', 'test/unit/permanence.test.ts'])).toEqual(['test/unit/store.test.ts']);
+    expect(selectedArgs(SHARDS, 'heavy-a', 'all')).toEqual(shardArgs(SHARDS, 'heavy-a'));
+    expect(selectedArgs(FAST_SHARDS, 'rest', 'all')).toEqual(shardArgs(FAST_SHARDS, 'rest'));
+  });
+
+  test('matrix reads SELECTED_FILES', () => {
+    const { SELECTED_FILES: _unset, ...env } = process.env;
+    void _unset;
+    const matrix = (extra: Record<string, string>): string =>
+      spawnSync('node', ['.github/scripts/unitShards.mjs', 'matrix'], { cwd: ROOT, env: { ...env, ...extra }, encoding: 'utf8' }).stdout.trim();
+    expect(matrix({ SELECTED_FILES: '["test/unit/permanence.test.ts"]' })).toBe('["heavy-b"]');
+    expect(matrix({})).toBe('["heavy-a","heavy-b","liveness","rest"]');
+  });
+
+  test('ci.yml runs the selection (SP7d D22)', () => {
+    const ci = readFileSync(`${ROOT}.github/workflows/ci.yml`, 'utf8');
+    const lines = ci.split('\n');
+    // on: workflow_dispatch with the input `full`, a boolean defaulting to true.
+    const on = ci.slice(ci.indexOf('\non:\n'), ci.indexOf('\npermissions:'));
+    expect(on).toMatch(/^ {2}workflow_dispatch:$/m);
+    expect(on).toMatch(/^ {6}full: \{ type: boolean, default: true \}$/m);
+    // The changes job sets up Node (24, for the type stripping that loads impactMap.ts) before running changes.mjs.
+    const changes = ci.slice(ci.indexOf('\n  changes:\n'), ci.indexOf('\n  check:\n'));
+    const setupNode = changes.indexOf('actions/setup-node@');
+    expect(setupNode).toBeGreaterThan(0);
+    expect(setupNode).toBeLessThan(changes.indexOf('node .github/scripts/changes.mjs'));
+    // The empty-matrix guards, verbatim.
+    for (const guard of [
+      "if: needs.changes.outputs.unit_shards != '[]'",
+      "if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.fast_shards != '[]'",
+      "if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shards != '[]'",
+      "if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.quick_merge == 'true'",
+    ]) expect(lines.map((l) => l.trim()), guard).toContain(guard);
+    // Every shard run step passes its selection.
+    const runs = lines.flatMap((l, i) => (/node \.github\/scripts\/\w+\.mjs (run|merge) /.test(l) ? [i] : []));
+    expect(runs.length).toBeGreaterThanOrEqual(3);
+    for (const i of runs) {
+      const step: string[] = [];
+      for (let j = i + 1; j < lines.length && !/^\s*- /.test(lines[j]!) && !/^ {2}\S/.test(lines[j]!); j++) step.push(lines[j]!);
+      expect(step.join('\n'), lines[i]).toMatch(/^\s+SELECTED_FILES: \$\{\{ needs\.changes\.outputs\.selected_(unit|fast|quick) \}\}$/m);
+    }
+    // ci-ok reads a job skipped for an empty matrix as the docs path's skipped metrics jobs.
+    const ciOk = ci.slice(ci.indexOf('\n  ci-ok:\n'));
+    expect(ciOk).toMatch(/\[ "\$\w+" = '\[\]' \] && want=skipped/);
   });
 });
