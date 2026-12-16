@@ -37,6 +37,8 @@ export const SLICE_VAR: 'METRICS_SLICE';
 
 export function sliceProblems(shards: Shards, merge: Merge | undefined): string[];
 
+export function vitestArgs(project: string, files: string[], report: string): string[];
+
 export function shardTool(o: { project: string; dir: string; suffix: string; shards: Shards; merge?: Merge }): ShardTool;
 
 export function cli(url: string, tool: ShardTool, script: string): void;

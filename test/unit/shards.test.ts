@@ -29,7 +29,7 @@ import { describe, expect, test } from 'vitest';
 import { SHARDS as FAST_SHARDS } from '../../.github/scripts/fastShards.mjs';
 import { MERGE as METRIC_MERGE, SHARDS as METRIC_SHARDS } from '../../.github/scripts/metricShards.mjs';
 import {
-  coverageProblems, parseSelected, selectedArgs, selectedShards, shardArgs, shardEnv, sliceProblems,
+  coverageProblems, parseSelected, selectedArgs, selectedShards, shardArgs, shardEnv, sliceProblems, vitestArgs,
 } from '../../.github/scripts/shardLib.mjs';
 import { SHARDS } from '../../.github/scripts/unitShards.mjs';
 import { FILE_COST } from '../harness/fileCost';
@@ -480,6 +480,13 @@ describe('SP7d\'s levers (its spec §7.1)', () => {
     const unknown = onDisk.filter((f) => FILE_COST[`unit:${f}`] === undefined && !PLACED_BEFORE_SP7D.includes(f));
     expect(unknown).toEqual(expect.arrayContaining(unitFiles('impactMap', 'select')));
     for (const f of unknown) expect(names.find((n) => filesOf(n).includes(f)), f).toBe(least);
+  });
+
+  test('trial D (SP7d §7.1): the unit shards run vitest with --maxWorkers=4; the metrics shards keep vitest\'s default', () => {
+    expect(vitestArgs('unit', ['test/unit/a.test.ts'], '/tmp/r.json')).toEqual([
+      'vitest', 'run', '--project', 'unit', 'test/unit/a.test.ts', '--maxWorkers=4', '--reporter=default', '--reporter=json', '--outputFile.json=/tmp/r.json',
+    ]);
+    expect(vitestArgs('metrics-quick', ['test/metrics/m.metric.ts'], '/tmp/r.json')).not.toContain('--maxWorkers=4');
   });
 
   test('every ci.yml job prints nproc and lscpu\'s model in its first run step (SP7d §7.1 lever J)', () => {
