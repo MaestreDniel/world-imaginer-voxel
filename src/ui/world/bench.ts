@@ -72,9 +72,10 @@
  * fix the clock (and walk) and hold the scene's pose; a scene the edit path refuses publishes `{ route, error }`.
  *
  * `&legs=<unit>` (SP7d spec §6.2, D10; `BENCH_UNIT_LEGS`, taken by `measureChrome.ts --legs`, one fresh page per unit):
- * the page waits for a quiet sim (`simQuiet` on its last `ticked`, at most `BENCH_QUIET.maxS`), then runs that unit's
- * legs alone and publishes the same JSON with `unit` set (the legs it did not run hold no frame). A leg run is for
- * development, diagnosis and the sentinels: no gated cell is ever read from it (G1 refuses it).
+ * the page waits for a quiet sim (`simQuiet` on its last `ticked`, none once no post came for `BENCH_QUIET_SPAN_MS`;
+ * at most `BENCH_QUIET.maxS`), then runs that unit's legs alone and publishes the same JSON with `unit` set (the legs it
+ * did not run hold no frame). A leg run is for development, diagnosis and the sentinels: no gated cell is ever read
+ * from it (G1 refuses it).
  *
  * The enter bench `?bench=enter` (SP5b spec §6.2, D28; `mountEnterBench`) measures entering a saved world against the
  * same world opened unsaved at the same pose. Its setup page deletes `BENCH_DB`, writes a world (seed 42, the default
@@ -583,8 +584,18 @@ export function parseBenchLegs(raw: string | null): BenchUnit | null | { readonl
 export const BENCH_QUIET = { maxS: 30 } as const;
 
 /**
+ * The quiet span of the barrier's hook (SP7d spec §6.2; Task 8's review I-1), in ms: the sim posts a `ticked` only
+ * after a tick committed changes (never a closing quiet one), so the page's hook reads null (quiet) once no post came
+ * for this long. A working sim commits a water step every `REVEAL_TICKS_WATER` ticks (250 ms) and posts within
+ * `SIM_POST_MS` of it; 2,000 ms also covers about two full-window searches of held ticks (48 × 48 × 384 voxels at
+ * `SIM_SEARCH_VISITS` a tick), which commit nothing.
+ */
+export const BENCH_QUIET_SPAN_MS = 2000;
+
+/**
  * The quiet-sim barrier's test (SP7d spec §6.2: nothing due in the sim and the since-post window closed), on the page's
- * last `ticked`: true when none arrived, or when it carried no updates, no deferrals and no busy tick.
+ * last `ticked`: true when none arrived (the page's hook also reads none once no post came for `BENCH_QUIET_SPAN_MS`),
+ * or when it carried no updates, no deferrals and no busy tick.
  */
 export function simQuiet(last: Pick<TickedMsg, 'updates' | 'deferred' | 'busyMs'> | null): boolean {
   return last === null || (last.updates === 0 && last.deferred === 0 && last.busyMs.length === 0);
@@ -3244,8 +3255,9 @@ export interface BenchWorld {
   /** L15's hooks (SP7c spec §12.3): the teleport, its disc, the edit, the sim's figures. Absent, the script ends after LR. */
   readonly flood?: BenchFloodHooks;
   /**
-   * The page's last `ticked` (SP7d spec §6.2), null before the first: a unit page's quiet-sim barrier reads it
-   * (`simQuiet`). Absent, no `ticked` ever arrives (the barrier passes at once).
+   * The page's last `ticked` (SP7d spec §6.2), null before the first and once none came for `BENCH_QUIET_SPAN_MS` (the
+   * sim posts only with changes): a unit page's quiet-sim barrier reads it (`simQuiet`). Absent, no `ticked` ever
+   * arrives (the barrier passes at once).
    */
   lastTicked?(): Pick<TickedMsg, 'updates' | 'deferred' | 'busyMs'> | null;
   /** The review scenes' clock (SP5a spec §6.5): fixed at `hours` (0 … 24) and paused. */

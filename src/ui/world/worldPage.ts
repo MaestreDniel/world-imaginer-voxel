@@ -227,7 +227,7 @@ import { cryptoSeed } from '../seedBox';
 import { SETTINGS_DEFAULTS, loadSettings, saveSettings, type WorldSettings } from '../settings';
 import { mountSettingsPanel, type SettingsPanel } from '../settingsPanel';
 import {
-  BENCH_DB, BENCH_IDLE_FRAMES, BENCH_REFILL, BENCH_TIME_SPEED, benchInterval, createBenchRecorder, createBenchSimLog, createLiveReveals, createSimBusyLog, createSimIssueLog, jsHeapMB,
+  BENCH_DB, BENCH_IDLE_FRAMES, BENCH_QUIET_SPAN_MS, BENCH_REFILL, BENCH_TIME_SPEED, benchInterval, createBenchRecorder, createBenchSimLog, createLiveReveals, createSimBusyLog, createSimIssueLog, jsHeapMB,
   type BenchCaveHooks, type BenchDriver, type BenchFlush, type BenchGhostBuild, type BenchPasteHooks, type BenchPose, type BenchSimLog, type BenchTimed, type BenchWorld,
   type BenchRevealHooks, type BenchWaterHooks, type BenchXrayHooks, type EnterResult,
 } from './bench';
@@ -1785,13 +1785,17 @@ export interface SimFigures {
 /**
  * The page's copy of the newest `ticked` figures (SP7c spec §5.1): null before the first; written in place after it.
  * `changed` counts the posts with dirty columns (the test hook's `simTicked`), `ticks` sums every post's `ticks` (the
- * hook's `simTicks`); `last` is the newest `ticked` itself (a bench unit page's quiet-sim barrier, SP7d spec §6.2).
+ * hook's `simTicks`); `last` is the newest `ticked` itself, and `recent(spanMs)` the same while it arrived (`now`) less
+ * than `spanMs` ago, else null: the sim posts only with changes, so a bench unit page's quiet-sim barrier reads quiet
+ * once none came for `BENCH_QUIET_SPAN_MS` (SP7d spec §6.2).
  */
-export function createSimFigures(): {
+export function createSimFigures(now: () => number = () => performance.now()): {
   readonly latest: SimFigures | null; readonly last: TickedMsg | null; readonly changed: number; readonly ticks: number; set(m: TickedMsg): void;
+  recent(spanMs: number): TickedMsg | null;
 } {
   let latest: { tps: number; tickP95Ms: number; updates: number; deferred: number; posts: number } | null = null;
   let last: TickedMsg | null = null;
+  let lastAt = 0;
   let changed = 0;
   let ticks = 0;
   return {
@@ -1807,8 +1811,12 @@ export function createSimFigures(): {
     get ticks() {
       return ticks;
     },
+    recent(spanMs) {
+      return last !== null && now() - lastAt < spanMs ? last : null;
+    },
     set(m) {
       last = m;
+      lastAt = now();
       if (m.dirty.length > 0) changed++;
       ticks += m.ticks;
       latest ??= { tps: 0, tickP95Ms: 0, updates: 0, deferred: 0, posts: 0 };
@@ -5408,8 +5416,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             simDropped: () => counts.simDropped,
             now: () => performance.now(),
           },
-          // A unit page's quiet-sim barrier (SP7d spec §6.2): the newest `ticked`.
-          lastTicked: () => simFigures.last,
+          // A unit page's quiet-sim barrier (SP7d spec §6.2): the newest `ticked`, none once no post came for the span.
+          lastTicked: () => simFigures.recent(BENCH_QUIET_SPAN_MS),
           setTime: (hours) => benchSetTime(frame, benchClock, hours),
           walk: (on) => benchWalk({ fly, walk, world, repeat: NO_REPEAT }, on),
         });

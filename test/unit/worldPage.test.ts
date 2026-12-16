@@ -33,7 +33,7 @@ import { mountSettingsPanel } from '../../src/ui/settingsPanel';
 import { StoreCorrupt } from '../../src/world/store/pool';
 import { JobCancelled, WorkerFailed } from '../../src/engine/workerPool';
 import { SIM_THREAD } from '../../src/world/store/reclaim';
-import { createBenchDriver } from '../../src/ui/world/bench';
+import { createBenchDriver, simQuiet } from '../../src/ui/world/bench';
 import { createFogEase } from '../../src/ui/world/fogEase';
 import { createNotices } from '../../src/ui/common/notice';
 import { URL_HASH_MAX, URL_OVERSIZE_NOTICE, createUrlWriter, oversizeNotice } from '../../src/ui/common/urlWriter';
@@ -7924,8 +7924,36 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     f.set(b);
     expect(f.last).toBe(b);
     const src = SRC();
-    expect(src).toContain('          lastTicked: () => simFigures.last,\n');
     expect(src).toContain('            const tS = timing[T_SCRIPT]! - bench.timedFromS;\n');
+  });
+
+  test('`createSimFigures().recent(span)` is the newest `ticked` while it is younger than `span` ms, else null: the sim posts only with changes, so a bench unit page\'s quiet-sim barrier reads quiet once no post came for `BENCH_QUIET_SPAN_MS` (SP7d spec §6.2, review I-1)', () => {
+    let t = 1000;
+    const f = createSimFigures(() => t);
+    expect(f.recent(2000)).toBeNull();
+    const msg = (updates: number): TickedMsg => ({
+      type: 'ticked', dirty: Float64Array.of(1), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
+      ticks: 5, tickP95Ms: 0.5, updates, deferred: 0, parked: 0, tps: 20, busyMs: Float64Array.of(0.4), busyHeld: new Uint8Array(1), busyAgoMs: Float64Array.of(10),
+    });
+    const a = msg(4);
+    f.set(a);
+    t = 2999;
+    expect(f.recent(2000)).toBe(a);
+    // A busy post never reads quiet, so without the span the barrier could not pass after any post.
+    expect(simQuiet(f.recent(2000))).toBe(false);
+    t = 3000;
+    expect(f.recent(2000)).toBeNull();
+    expect(simQuiet(f.recent(2000))).toBe(true);
+    // `last` keeps the post itself.
+    expect(f.last).toBe(a);
+    // A new post restarts the span.
+    const b = msg(7);
+    f.set(b);
+    t = 4999;
+    expect(f.recent(2000)).toBe(b);
+    t = 5000;
+    expect(f.recent(2000)).toBeNull();
+    expect(SRC()).toContain('          lastTicked: () => simFigures.recent(BENCH_QUIET_SPAN_MS),\n');
   });
 
   test('`createSimFigures().changed` (the hook\'s `simTicked`, SP7c spec §13.1) counts a `ticked` with changes (dirty columns), not one without', () => {

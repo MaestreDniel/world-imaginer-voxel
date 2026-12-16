@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { CAVE_KIND, GENERATOR_VERSION, MIN_Y } from '../../src/core/constants';
+import { CAVE_KIND, GENERATOR_VERSION, MIN_Y, REVEAL_TICKS_WATER, SIM_POST_MS, SIM_TPS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
 import { hex64, parseHex64 } from '../../src/core/hash';
 import { DEFAULTS } from '../../src/core/params/defaults';
@@ -30,7 +30,7 @@ import {
   type BenchXrayHooks, type BenchXrayRun, type BenchWaterHooks, type BenchWaterRun, type ReviewShot, type SceneVoxel,
   benchSimRd, type BenchRevealHooks, type BenchRevealRun,
   ALL_LEGS, BENCH_FLOOD, BENCH_FLOOD_LEG, BENCH_FLOOD_POSE, REVEAL_LEG, createSimBusyLog, createSimIssueLog, type BenchFloodHooks, type BenchFloodRun,
-  BENCH_QUIET, BENCH_UNIT_LEGS, parseBenchLegs, simQuiet, type BenchUnit,
+  BENCH_QUIET, BENCH_QUIET_SPAN_MS, BENCH_UNIT_LEGS, parseBenchLegs, simQuiet, type BenchUnit,
 } from '../../src/ui/world/bench';
 import { turnClipboard, turnedCell } from '../../src/ui/world/clipboard';
 import { createEditLatency } from '../../src/ui/world/editLatency';
@@ -5152,6 +5152,10 @@ describe('the bench units (SP7d §6.2, D10)', () => {
     expect(parseBenchLegs('L15,LW')).toHaveProperty('error');
     expect(parseBenchLegs('L9')).toHaveProperty('error');
     expect(BENCH_QUIET.maxS).toBe(30);
+    // The page's hook reads quiet once no `ticked` came for this span (review I-1): longer than a busy sim's gap
+    // between posts (a water step's commit every `REVEAL_TICKS_WATER` ticks, its post within `SIM_POST_MS`).
+    expect(BENCH_QUIET_SPAN_MS).toBe(2000);
+    expect(BENCH_QUIET_SPAN_MS).toBeGreaterThan((REVEAL_TICKS_WATER * 1000) / SIM_TPS + SIM_POST_MS);
     expect(simQuiet(null)).toBe(true);
     expect(simQuiet({ updates: 0, deferred: 0, busyMs: new Float64Array(0) })).toBe(true);
     expect(simQuiet({ updates: 3, deferred: 0, busyMs: new Float64Array(0) })).toBe(false);
