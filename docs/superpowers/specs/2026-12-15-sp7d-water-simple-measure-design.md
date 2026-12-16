@@ -577,6 +577,19 @@ A scratch scan, as SP7c's Task 45, re-reads the poses (the choice of scenes is a
 
 ### Water (Tasks 13-24)
 
+**Task 15: A2 re-read under R-A′ and the shared path; `farSeaCaveShare` gated 0 (§9.2, §10.1, D15).**
+
+- **The reference** (`test/harness/permanenceRef.ts`): its global flood walks tagged and lake water alike (the window searches' path, D12), and its window search counts each unjoined permanent component under its first reason (bound, size, footprint), as the runtime's stats do. `permanenceParts` reads `farSeaCaveShare` 0 when no tagged water is finite (an empty population joins nothing).
+- **Quick** (12 regions, `.out/A2.permanence.json`, `.out/A2.farSeaCave.json`, `.out/A2.permanence.recorded.<group>.json`): `permanenceSpring`, `permanenceSea`, `permanenceRiver` and `permanenceTagged` read **0** (26 springs, 2,199,353 sea and lake-corner voxels, 75,183 river, 5,101,176 tagged); `farSeaCaveShare` **0** over 335,011 finite tagged voxels (gated). Per group:
+
+| group | regions | flowPermanent | flowFinite | components | connectSearchAtBound | componentsBySize | componentsByFootprint | finite tagged | searches | visitsMax |
+|---|---|---|---|---|---|---|---|---|---|---|
+| default | 6 | [76,133, 243] | [24,444, 0] | 16,273 | 0.174 | 195 | 169 | 184,922 | 2,850 | 80,519 |
+| biomes | 3 | [44,898, 115] | [14,278, 0] | 6,402 | 0.184 | 100 | 73 | 87,457 | 1,226 | 92,945 |
+| presets | 3 | [37,908, 173] | [13,427, 0] | 5,705 | 0.191 | 104 | 75 | 62,632 | 1,166 | 73,418 |
+
+- **Fast** (3 regions): the four parts 0; `farSeaCaveShare` 0 over 29,786 finite tagged voxels (recorded, not gated on fast); `componentsBySize` / `componentsByFootprint` 14 / 6 (default), 33 / 21 (biomes). The `flowPermanent` mismatches (recorded, not gated) are unchanged from Tasks 13-14.
+
 ### Laptop session (Task 26)
 
 ### Milestone and exit (Tasks 27-28)
@@ -586,3 +599,4 @@ A scratch scan, as SP7c's Task 45, re-reads the poses (the choice of scenes is a
 Added by the first commit, in SP7c's format: one line per change, naming TIGHTEN or LOOSEN and its approval.
 
 - 2026-12-15 — SP7d Task 1: startedSps gains 'SP7d' (TIGHTEN, spec §13); C7.waterWall activeFrom 'SP7d' → 'SP7f' (LOOSEN of when, approval I: "Sí, a SP7f (Recomendado)").
+- 2026-12-16 — SP7d Task 15: A2 farSeaCaveShare max 0 added at 'SP7d', quick and full (TIGHTEN, spec §9.2: 0 by construction under R-A′).

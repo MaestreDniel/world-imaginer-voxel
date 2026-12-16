@@ -180,10 +180,13 @@ export const THRESHOLDS: ThresholdTable = {
   // caves regions' interior water against the harness reference (`harness/permanenceRef.ts`), one per class: springs,
   // untagged water at sea or lake corners, at river corners, and tagged (cave) water, each max 0 (`.out/A2.permanence.json`);
   // the flow classes, `connectSearchAtBound` and `farSeaCaveShare` recorded (`.out/A2.permanence.recorded.<group>.json`).
+  // SP7d spec §9.2 (Task 15): `farSeaCaveShare` gated 0 on quick and full (0 by construction under R-A′; an empty
+  // population reads 0); `connectSearchAtBound` reads the components made permanent by the bound.
   A2: {
     unsupported: { max: 0.001, activeFrom: 'SP7a' }, unsettled: { max: 0.001, activeFrom: 'SP7a' },
     permanenceSpring: { max: 0, activeFrom: 'SP7c' }, permanenceSea: { max: 0, activeFrom: 'SP7c' },
     permanenceRiver: { max: 0, activeFrom: 'SP7c' }, permanenceTagged: { max: 0, activeFrom: 'SP7c' },
+    farSeaCaveShare: { max: 0, activeFrom: 'SP7d', tiers: ['quick', 'full'] },
   },
   // A3: the tagged proto lava above y −10 (`.out/A3.json`), 0 by construction (springs are untagged; rulings P19), gated
   // from Task 22; the other three from the tuning (`.out/A3.tuning.json`; `lavaBelow54` at y < `aquifer.lavaLevel`,

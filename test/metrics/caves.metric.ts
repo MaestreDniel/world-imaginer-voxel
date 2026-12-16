@@ -92,7 +92,8 @@ import { THRESHOLDS } from '../thresholds';
  * - every group (SP7c spec §2.3, §12.1; Task 23): A2's permanence parts, the sim's classes of each region's interior
  *   water against the harness reference (`caveRegionWorker.ts`' `measurePermanence`, after F4), gated max 0 from that
  *   commit (`.out/A2.permanence.json`, the sums over the run's regions), and the flow classes, `connectSearchAtBound`
- *   and `farSeaCaveShare` recorded per job in `.out/A2.permanence.recorded.<group>.json`.
+ *   and `farSeaCaveShare` recorded per job in `.out/A2.permanence.recorded.<group>.json`; `farSeaCaveShare` gated 0 on
+ *   quick and full from SP7d (spec §9.2; `.out/A2.farSeaCave.json`).
  *
  * C7's construction parts (D26: hold by construction, gated from this commit, max 0):
  * - `carverReference`: over every region of the run's groups (the preset regions included), the voxels of the region
@@ -1047,12 +1048,24 @@ metricTest('A2', ['permanenceSpring', 'permanenceSea', 'permanenceRiver', 'perma
   };
 }, 900_000, { outName: 'A2.permanence' });
 
+test('A2: permanenceParts reads farSeaCaveShare 0 with no finite tagged water (SP7d plan: an empty population joins nothing)', () => {
+  expect(permanenceParts([]).farSeaCaveShare).toBe(0);
+});
+// A2's farSeaCaveShare (SP7d spec §9.2, D15): tagged water the reference classes finite whose body the global flood joins
+// to open water, over that water; 0 by construction under R-A′, gated 0 on quick and full.
+metricTest('A2', ['farSeaCaveShare'], async () => {
+  const p = permanenceParts((await measuredRegions()).filter((m) => m.permanence !== null).map((m) => m.permanence!));
+  return { farSeaCaveShare: p.farSeaCaveShare, taggedFinite: p.taggedFinite };
+}, 900_000, { outName: 'A2.farSeaCave' });
+
 /**
  * A2's recorded permanence figures (SP7c spec §12.1; Task 23), per job over its regions' interiors, in
  * `.out/A2.permanence.recorded.<group>.json`: the flow classes (rule 2's, `[n, mismatch]` against the permanent-only
- * settle), `connectSearchAtBound` (the interior columns' search components reaching their window's edge unjoined, over
- * the components), `farSeaCaveShare` (the interior's tagged water the reference classifies finite whose body the global
- * flood joins to open water, over that water), the runtime's searches and its largest, and the slowest region's
+ * settle), `connectSearchAtBound` (the interior columns' search components made permanent by the bound: reaching their
+ * window's edge unjoined, over the components; SP7d spec §9.1), `componentsBySize` and `componentsByFootprint` (those
+ * made permanent, unjoined and inside the ring, by R-A′'s size, then by its footprint), `farSeaCaveShare` (the
+ * interior's tagged water the reference classifies finite whose body the global flood joins to open water, over that
+ * water; gated above), the runtime's searches and its largest, and the slowest region's
  * permanence pass in ms; with each region's counts and the cost of its passes.
  */
 test('A2 permanence recorded per job: the flow classes, connectSearchAtBound, farSeaCaveShare', async () => {
@@ -1066,6 +1079,7 @@ test('A2 permanence recorded per job: the flow classes, connectSearchAtBound, fa
       id: 'A2', tier: process.env.METRICS_TIER ?? null, group: job,
       values: {
         flowClasses: { permanent: p.flowPermanent, finite: p.flowFinite }, connectSearchAtBound: p.connectSearchAtBound,
+        componentsBySize: p.componentsBySize, componentsByFootprint: p.componentsByFootprint,
         farSeaCaveShare: p.farSeaCaveShare, searches: p.searches, visitsMax: p.visitsMax,
         permanenceMsMax: Math.max(0, ...rs.map((m) => m.ms.permanence)),
       },

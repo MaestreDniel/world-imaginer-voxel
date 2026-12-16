@@ -1,5 +1,5 @@
 {
-  "sha256": "0d1b16565106641dbea2ecd2fb3776b6d1d432d3962d00f5c160152878c4010d",
+  "sha256": "debab15f41d6eb6a409494926c27c5f5b38ceb0edd753a6ef709f53ace0f57ef",
   "canonical": {
     "startedSps": [
       "SP0",
@@ -32,6 +32,14 @@
         }
       },
       "A2": {
+        "farSeaCaveShare": {
+          "activeFrom": "SP7d",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
         "permanenceRiver": {
           "activeFrom": "SP7c",
           "max": 0

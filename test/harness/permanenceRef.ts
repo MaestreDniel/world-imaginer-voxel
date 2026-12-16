@@ -20,14 +20,16 @@
  *   not fit R-A′'s footprint on x or z (with a = ⌊min/16⌋ over its extent on the axis: min and max in column a, or max
  *   in column a + 1 with min ≥ 16a + 1 and max ≤ 16a + 30; region-local blocks, which keep ⌊min/16⌋'s columns); the
  *   rest of C's tagged and lake water is finite. Plain bitsets over the region and a window-local visited array, no
- *   cache. The interior columns' components, and those reaching the window's outer ring unjoined (bound hits), are
- *   counted.
+ *   cache. The interior columns' components are counted, and each permanent one unjoined under its first reason of
+ *   R-A′ (in the order joined, bound, size, footprint, as the runtime's stats count them): bound hits, size, footprint.
  * - **Non-proto water** (a settled flow, a fall): permanent when the permanent-only settle (`settleRegion` with every
  *   reference-finite proto source withheld: tagged or lake water whose body the window search classed finite, as SP7b's
  *   phase 1 withholds the springs; the region worker runs it with `withheld`) gives its settled byte exactly; else
  *   finite (recorded, not gated: rule 2's flow classes).
- * - **The global flood** (`farSeaCaveShare`): one breadth-first search per tagged body over the whole region, joined
- *   when a voxel of it is a 6-neighbour of open water anywhere in the region.
+ * - **The global flood** (`farSeaCaveShare`): one breadth-first search per body over the whole region, through tagged
+ *   and lake water alike (the window searches' path, SP7d spec D12), joined when a voxel of it is a 6-neighbour of open
+ *   water anywhere in the region. Under R-A′ a finite body lies inside every window it occupies with its 6-neighbours,
+ *   so the flood joins none (SP7d spec §9.2).
  * `permanenceRegionCounts` compares the runtime's classes against it over every interior voxel holding settled water.
  */
 import { buildColumnSample, latticeIndex, newColumnSample, riverWetAt, type ColumnSample } from '../../src/gen/column/columnStage';
@@ -55,9 +57,14 @@ export interface PermanenceRegionCounts {
   /** Non-proto water the permanent-only settle reproduces (reference permanent), and the rest (reference finite). */
   flowPermanent: [number, number];
   flowFinite: [number, number];
-  /** The interior columns' search components, and those reaching their window's outer ring unjoined. */
+  /**
+   * The interior columns' search components, and the unjoined permanent ones under their first reason of R-A′ (SP7d
+   * spec §9.1): reaching their window's outer ring, over `PERMANENT_BODY_VOXELS`, outside the footprint.
+   */
   components: number;
   componentsAtBound: number;
+  componentsBySize: number;
+  componentsByFootprint: number;
   /** Interior tagged water the reference classifies finite, and of it the water whose global body joins open water. */
   taggedFinite: number;
   taggedFiniteJoinedGlobally: number;
@@ -82,11 +89,16 @@ export interface PermanenceReference {
    * classifies finite.
    */
   withheld(key: number): boolean;
-  /** Whether the tagged water at `key` lies in a body that the global flood joins to open water. */
+  /** Whether the tagged or lake water at `key` lies in a body that the global flood joins to open water. */
   joinedGlobally(key: number): boolean;
-  /** The interior columns' search components, and the bound hits among them. */
+  /**
+   * The interior columns' search components, and the unjoined permanent ones under their first reason of R-A′: the
+   * bound hits, then by size, then by footprint.
+   */
   readonly components: number;
   readonly componentsAtBound: number;
+  readonly componentsBySize: number;
+  readonly componentsByFootprint: number;
   /**
    * The proto water the reference classifies permanent (open water, springs, permanent tagged and lake water) in the
    * columns within one chunk of the interior: with none, no water the permanent-only settle derives reaches the
@@ -179,7 +191,8 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
   };
   /** Per column (view order), whether it holds tagged or lake water (its window search runs). */
   const hasTagged = new Uint8Array(view.w * view.h);
-  let taggedCount = 0;
+  /** The tagged and lake water voxels: the global flood's largest body. */
+  let pathCount = 0;
   let permanentSourcesNear = 0;
   const icx0 = interior.x0 >> 4, icx1 = interior.x1 >> 4, icz0 = interior.z0 >> 4, icz1 = interior.z1 >> 4;
   /** Whether column (cx, cz) lies within one chunk of the interior. */
@@ -212,7 +225,7 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
           const k = ((16 * sy + (i >> 8)) * D + bz + lz) * W + bx + lx;
           if ((typeof sc === 'number' ? sc : sc[i]!) !== 0) {
             setBit(tagged, k);
-            taggedCount++;
+            pathCount++;
             hasTagged[(cz - view.cz0) * view.w + (cx - view.cx0)] = 1;
             continue;
           }
@@ -224,6 +237,7 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
           if (g === GROUP_LAKE) {
             // Lake water: a path of its column's window search, classed with its body there (SP7d D12).
             setBit(lake, k);
+            pathCount++;
             hasTagged[(cz - view.cz0) * view.w + (cx - view.cx0)] = 1;
           } else {
             setBit(open, k);
@@ -234,13 +248,16 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
     }
   }
 
-  // The global flood: each tagged body over the whole region, joined when it touches open water. It runs before the
-  // window searches and marks the voxels it has seen in `taggedPerm`, cleared after it (the searches fill it), so it
-  // needs no bitset of its own.
+  /** Whether region key `k` is a path of the searches: tagged proto water or lake water (SP7d D12). */
+  const pathAt = (k: number): boolean => bitAt(tagged, k) || bitAt(lake, k);
+
+  // The global flood: each body of tagged and lake water over the whole region, joined when it touches open water. It
+  // runs before the window searches and marks the voxels it has seen in `taggedPerm`, cleared after it (the searches
+  // fill it), so it needs no bitset of its own.
   const seen = taggedPerm;
-  const body = new Int32Array(Math.max(1, taggedCount));
+  const body = new Int32Array(Math.max(1, pathCount));
   for (let k0 = 0; k0 < n; k0++) {
-    if (!bitAt(tagged, k0) || bitAt(seen, k0)) continue;
+    if (!pathAt(k0) || bitAt(seen, k0)) continue;
     setBit(seen, k0);
     let tail = 0;
     body[tail++] = k0;
@@ -254,7 +271,7 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
         const nx = x + STEP_X[d]!, ny = y + STEP_Y[d]!, nz = z + STEP_Z[d]!;
         if (nx < 0 || nx >= W || nz < 0 || nz >= D || ny < 0 || ny >= HEIGHT) continue;
         const nk = (ny * D + nz) * W + nx;
-        if (bitAt(tagged, nk)) {
+        if (pathAt(nk)) {
           if (!bitAt(seen, nk)) {
             setBit(seen, nk);
             body[tail++] = nk;
@@ -270,12 +287,12 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
 
   // The window search of every column holding tagged or lake water (counted on the interior's columns): seeds and
   // path tagged ∪ lake, target open water.
-  /** Whether region key `k` is a path of the window search: tagged proto water or lake water. */
-  const pathAt = (k: number): boolean => bitAt(tagged, k) || bitAt(lake, k);
   const visited = new Uint8Array(48 * 48 * HEIGHT);
   const queue = new Int32Array(48 * 48 * HEIGHT);
   let components = 0;
   let componentsAtBound = 0;
+  let componentsBySize = 0;
+  let componentsByFootprint = 0;
   for (let cz = view.cz0; cz < view.cz0 + view.h; cz++) {
     for (let cx = view.cx0; cx < view.cx0 + view.w; cx++) {
       if (hasTagged[(cz - view.cz0) * view.w + (cx - view.cx0)] === 0) continue;
@@ -326,8 +343,9 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
               }
             }
             // R-A′: joined, at the ring, over the size or outside the footprint (the component's `tail` voxels).
-            const permanent = isJoined || atBound || tail > PERMANENT_BODY_VOXELS
-              || !fitsFootprint(minX, maxX) || !fitsFootprint(minZ, maxZ);
+            const bySize = tail > PERMANENT_BODY_VOXELS;
+            const byFootprint = !fitsFootprint(minX, maxX) || !fitsFootprint(minZ, maxZ);
+            const permanent = isJoined || atBound || bySize || byFootprint;
             if (permanent) {
               for (let h = 0; h < tail; h++) {
                 const k = queue[h]!;
@@ -340,8 +358,13 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
               }
             }
             if (counted) {
+              // Each component under its first reason (joined, bound, size, footprint), as the runtime's stats count.
               components++;
-              if (!isJoined && atBound) componentsAtBound++;
+              if (!isJoined) {
+                if (atBound) componentsAtBound++;
+                else if (bySize) componentsBySize++;
+                else if (byFootprint) componentsByFootprint++;
+              }
             }
           }
         }
@@ -371,6 +394,8 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
     joinedGlobally: (k) => bitAt(joined, k),
     components,
     componentsAtBound,
+    componentsBySize,
+    componentsByFootprint,
     permanentSourcesNear,
     nearBox: permanentSourcesNear === 0 ? null : box,
   };
@@ -442,17 +467,23 @@ export function permanenceRegionCounts(
     }
   }
   return {
-    ...counts, components: ref.components, componentsAtBound: ref.componentsAtBound, taggedFinite, taggedFiniteJoinedGlobally,
+    ...counts, components: ref.components, componentsAtBound: ref.componentsAtBound, componentsBySize: ref.componentsBySize,
+    componentsByFootprint: ref.componentsByFootprint, taggedFinite, taggedFiniteJoinedGlobally,
     searches: stats.searches, searchVisitsMax: stats.searchVisitsMax, examples,
   };
 }
 
-/** The permanence parts pooled over regions (sums; the shares over the pooled counts, NaN with an empty population). */
+/**
+ * The permanence parts pooled over regions (sums; the shares over the pooled counts). `connectSearchAtBound` reads NaN
+ * with no component; `farSeaCaveShare` reads 0 with no finite tagged water (SP7d plan: an empty population joins
+ * nothing, so its gate cannot fail on it spuriously).
+ */
 export function permanenceParts(rs: readonly PermanenceRegionCounts[]): {
   permanenceSpring: number; permanenceSea: number; permanenceRiver: number; permanenceTagged: number;
   spring: [number, number]; sea: [number, number]; river: [number, number]; tagged: [number, number];
   flowPermanent: [number, number]; flowFinite: [number, number];
-  connectSearchAtBound: number; farSeaCaveShare: number; components: number; taggedFinite: number; searches: number; visitsMax: number;
+  connectSearchAtBound: number; farSeaCaveShare: number; components: number; componentsBySize: number; componentsByFootprint: number;
+  taggedFinite: number; searches: number; visitsMax: number;
 } {
   const pair = (f: (r: PermanenceRegionCounts) => [number, number]): [number, number] => [
     rs.reduce((a, r) => a + f(r)[0], 0), rs.reduce((a, r) => a + f(r)[1], 0),
@@ -465,7 +496,8 @@ export function permanenceParts(rs: readonly PermanenceRegionCounts[]): {
     permanenceSpring: spring[1], permanenceSea: sea[1], permanenceRiver: river[1], permanenceTagged: tagged[1],
     spring, sea, river, tagged, flowPermanent: pair((r) => r.flowPermanent), flowFinite: pair((r) => r.flowFinite),
     connectSearchAtBound: components === 0 ? Number.NaN : sum((r) => r.componentsAtBound) / components,
-    farSeaCaveShare: taggedFinite === 0 ? Number.NaN : sum((r) => r.taggedFiniteJoinedGlobally) / taggedFinite,
-    components, taggedFinite, searches: sum((r) => r.searches), visitsMax: Math.max(0, ...rs.map((r) => r.searchVisitsMax)),
+    farSeaCaveShare: taggedFinite === 0 ? 0 : sum((r) => r.taggedFiniteJoinedGlobally) / taggedFinite,
+    components, componentsBySize: sum((r) => r.componentsBySize), componentsByFootprint: sum((r) => r.componentsByFootprint),
+    taggedFinite, searches: sum((r) => r.searches), visitsMax: Math.max(0, ...rs.map((r) => r.searchVisitsMax)),
   };
 }
