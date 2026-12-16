@@ -15,7 +15,7 @@ import { FILE_COST } from '../harness/fileCost';
 import { buildImpactMap, selectRows, type ImpactRow, type Selection } from '../harness/impactMap';
 import { CAVES_FILES, SENTINEL_BENCH_ROW, SENTINEL_BENCH_UNIT, SENTINEL_UNIT_FILES } from '../harness/sentinels';
 import {
-  changedFiles, commandsFor, G_CLEAN, G_COMMAND, MILESTONE_COMMANDS, parseSelectArgs, reportLines, type SelectReport,
+  changedFiles, commandsFor, G_CLEAN, G_COMMAND, MILESTONE_COMMANDS, parseSelectArgs, reportLines, selectReport, type SelectReport,
 } from '../tools/select';
 
 const row = (key: string): ImpactRow => {
@@ -168,6 +168,15 @@ describe('the diff on temporary git repos (Review Focus 4)', () => {
     const changed = changedFiles(dir, base);
     expect(changed).toEqual([{ path: 'src/x.ts', status: 'A', oldPath: null }]);
     expect(selectRows(buildImpactMap(dir), changed).full).toBe('unplaceable src/x.ts');
+  });
+
+  test('a full selection from a global trigger outside the bundle selects every Chrome unit (D17)', () => {
+    const { dir, base } = repo();
+    write(dir, 'vite.config.ts', 'export default {};\n');
+    const r = selectReport(dir, { base, json: false, full: false });
+    expect(r.full).toBe('global trigger vite.config.ts');
+    expect(r.chromeUnits).toEqual(BENCH_UNITS);
+    expect(reportLines(r)).toContain(`CHROME ${BENCH_UNITS.join(',')}`);
   });
 
   test('none silently selects nothing', () => {

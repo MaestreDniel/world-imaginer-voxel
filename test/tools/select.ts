@@ -178,7 +178,10 @@ export function commandsFor(sel: Selection): readonly string[] {
   return out;
 }
 
-/** The selected bench units: `browserRowsHit` ∩ `BENCH_UNITS`, the sentinel unit first when any is hit, the rest in order. */
+/**
+ * The selected bench units of a partial selection: `browserRowsHit` ∩ `BENCH_UNITS`, the sentinel unit first when any is
+ * hit, the rest in order (a full selection takes every unit, `selectReport`).
+ */
 function chromeUnitsOf(hit: readonly string[]): readonly BenchUnit[] {
   const units = BENCH_UNITS.filter((u) => hit.includes(u));
   if (units.length === 0) return [];
@@ -207,7 +210,8 @@ export function selectReport(root: string, args: SelectArgs): SelectReport {
     goldens: sel.goldens ? G_COMMAND : null,
     quick,
     bench: sel.bench,
-    chromeUnits: chromeUnitsOf(browserRowsHit(root, map, changed.map((c) => c.path))),
+    // A full selection (a global trigger, an unplaceable file) selects every Chrome unit too (spec D17).
+    chromeUnits: sel.full !== null ? [...BENCH_UNITS] : chromeUnitsOf(browserRowsHit(root, map, changed.map((c) => c.path))),
     staleCells: [],
   };
 }
