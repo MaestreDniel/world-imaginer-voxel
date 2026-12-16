@@ -68,6 +68,14 @@ function cliffSpring(o: { block?: boolean } = {}): SimWorld {
   return w;
 }
 
+/**
+ * Asserts that the flow stays within 12 blocks (water's cap, `CAP`, `permanence.ts`): every band voxel whose value
+ * differs from its generated value lies within horizontal Manhattan distance 12 of the broken voxel (x0, z0) (SP7d D1).
+ */
+const within12 = (w: SimWorld, x0: number, z0: number): void => {
+  for (const [x, y, z] of band(w)) if (w.value(x, y, z) !== w.generated(x, y, z)) expect(Math.abs(x - x0) + Math.abs(z - z0), `${x},${y},${z}`).toBeLessThanOrEqual(12);
+};
+
 /** Asserts that every band voxel of `w` holds the value `ref` generated there (the settle's fixed point for `ref`). */
 function expectSettled(w: SimWorld, ref: SimWorld): void {
   for (const [x, y, z] of band(w)) expect(w.value(x, y, z), `${x},${y},${z}`).toBe(ref.generated(x, y, z));
@@ -1292,89 +1300,47 @@ describe('the drain map\'s reach: lakes drain down to the gap (SP7c §3.4, §3.8
     expect(cave + films, 'the eighths in the cave plus the films equal the lake\'s volume').toBe(total);
   });
 
-  // The four-column cave (§3.8; Point 2 (b)): Task 9's cave in a `simWorld` (x, z −32 … 79: the tube's columns 0 … 3
-  // hold their windows' protos), solid stone (y 44 … 64): the sea (untagged proto sources, x −16 … −1, y 50 … 62,
-  // z 0 … 15) and a tagged tube of proto sources at y 55, z 8, x 0 … 63; a dry chamber (y 46 … 53, z 2 … 14, x within
-  // 5 of `at`) under the tube at x `at`. With `open`, the reference: the tube's finite part (x ≥ 16) dry and its floor
-  // broken at `at`.
-  const fourColumnCave = (o: { at: number; open: boolean }): SimWorld => {
+  // The four-column cave (§3.8; Point 2 (b); SP7d D11): Task 9's cave in a `simWorld` (x, z −32 … 79: the tube's
+  // columns 0 … 3 hold their windows' protos), solid stone (y 44 … 64): the sea (untagged proto sources, x −16 … −1,
+  // y 50 … 62, z 0 … 15) and a tagged tube of proto sources at y 55, z 8, x 0 … 63; a dry chamber (y 46 … 53, z 2 … 14,
+  // x within 5 of `at`) under the tube at x `at`. Under rule R-A′ the tube is permanent end to end: column 0's search
+  // joins the sea, columns 1-3's reach their windows' rings (and the 64-block tube fits no footprint).
+  const fourColumnCaveWorld = (at: number): SimWorld => {
     const w = createSimWorld({ x0: -32, y0: 44, z0: -32, w: 112, h: 21, d: 112 }, () => STONE);
     for (let y = 50; y <= 62; y++) for (let z = 0; z <= 15; z++) for (let x = -16; x <= -1; x++) w.setFluid(x, y, z, WATER_SOURCE);
-    for (let x = 0; x <= 63; x++) {
-      if (o.open && x >= 16) w.setBlock(x, 55, 8, AIR);
-      else w.setFluid(x, 55, 8, WATER_SOURCE).setCave(x, 55, 8, CAVE_KIND.cheese);
-    }
-    for (let y = 46; y <= 53; y++) for (let z = 2; z <= 14; z++) for (let x = o.at - 5; x <= o.at + 5; x++) w.setBlock(x, y, z, AIR);
-    if (o.open) w.setBlock(o.at, 54, 8, AIR);
+    for (let x = 0; x <= 63; x++) w.setFluid(x, 55, 8, WATER_SOURCE).setCave(x, 55, 8, CAVE_KIND.cheese);
+    for (let y = 46; y <= 53; y++) for (let z = 2; z <= 14; z++) for (let x = at - 5; x <= at + 5; x++) w.setBlock(x, y, z, AIR);
     w.generate();
     return w;
   };
   /**
-   * The four-column cave's floor broken at x `at` (an edit), run to rest: the tube drains to films inside the opening
-   * column's 3 × 3, the near part and the sea stay, and each voxel of permanent water entered holds the settle's byte
-   * within the cap 12. Returns the world, the reference (the far part open) and how many permanent voxels entered.
+   * The four-column cave classified over the sea's sample, its floor broken at x `at` (an edit) and run to rest with
+   * the drain map: the world, the stepper, the run, the tube's classes before the break and the finite eighths then.
    */
   const openFourColumnCaveAt = (at: number) => {
-    const w = fourColumnCave({ at, open: false });
+    const w = fourColumnCaveWorld(at);
     w.classOf = w.classify(uniformSample({ lakeMask: 0, surfaceWaterLevel: 62 }));
-    for (let x = 0; x <= 63; x++) expect(w.classOf(x, 55, 8), `the tube at x ${x}`).toBe(x < 16 ? CLASS_PERMANENT : CLASS_FINITE);
-    expect(w.openWater(-1, 55, 8), 'the sea').toBe(true);
+    const classes = Array.from({ length: 64 }, (_, x) => w.classOf(x, 55, 8));
     const total = w.finiteEighths();
-    expect(total).toBe(48 * 8);
     w.write(at, 54, 8, AIR << 8);
     const s = drainStepperOf(w);
     const r = runRounds(w, s, [[at, 54, 8]], 4000);
-    expect(r.atRest, `opened at x ${at}: at rest within 4,000 rounds (${r.rounds})`).toBe(true);
-    expect(w.finiteEighths() + s.absorbed, `opened at x ${at}: volume plus absorbed is conserved`).toBe(total);
-    expect(s.missing).toBe(0);
-    expectNoBit6(r.log);
-    // Inside the opening column's 3 × 3, the tube (the opening's layer; nothing lies above it) drained down to the
-    // films step 4 leaves off the map, at most 1/8 per voxel.
-    const cx = at >> 4;
-    for (let x = Math.max(16, 16 * (cx - 1)); x <= Math.min(63, 16 * (cx + 2) - 1); x++) {
-      const v = w.value(x, 55, 8);
-      if ((v & FLUID_FINITE) !== 0) expect(volumeOf(v & 0xFF), `opened at x ${at}: a film at most at x ${x}`).toBeLessThanOrEqual(1);
-      else expect(v === w.generated(x, 55, 8), `opened at x ${at}: no untouched tube water left at x ${x}`).toBe(false);
-    }
-    // The near part, x 0 … 15, and the sea unchanged.
-    for (let x = -16; x <= 15; x++) for (let y = 50; y <= 62; y++) for (let z = 0; z <= 15; z++) {
-      expect(w.value(x, y, z), `opened at x ${at}: ${x},${y},${z}`).toBe(w.generated(x, y, z));
-    }
-    // Each voxel of permanent water entered (bit 7 clear, not its generated byte) holds the settle's byte for the
-    // proto with the far end open, a flow of level ≤ 7 on the tube's floor, within the cap 12 of the permanent part.
-    const ref = fourColumnCave({ at, open: true });
-    let entered = 0;
-    for (let x = 16; x <= 63; x++) {
-      const v = w.value(x, 55, 8);
-      if (!isWater(v & 0xFF) || (v & FLUID_FINITE) !== 0 || v === w.generated(x, 55, 8)) continue;
-      entered++;
-      expect(v, `opened at x ${at}: permanent water entered at x ${x}`).toBe(ref.generated(x, 55, 8));
-      expect((v & 8) === 0 && (v & 7) <= 7, `opened at x ${at}: a flow on the floor at x ${x}`).toBe(true);
-      expect(x - 15, `opened at x ${at}: within the cap 12 at x ${x}`).toBeLessThanOrEqual(12);
-    }
-    return { w, ref, entered };
+    return { w, s, r, classes, total };
   };
 
-  test('the four-column cave opened at its far end: the far part inside the opening column\'s 3 × 3 drains; beyond it the finite part keeps the share\'s tilt, full beside the permanent part, so the sea\'s flow does not enter', () => {
-    // The far end, x 63 (column 3; its 3 × 3 is x 32 … 79): the far part drains to films. Column 1 (x 16 … 31) lies
-    // beyond that 3 × 3 and keeps the share's tilt, full next to the permanent part, so no permanent water enters
-    // (§3.8, §10; a permanent flow replaces finite water only when at least as full, §3.5).
-    const far = openFourColumnCaveAt(63);
-    expect(far.entered, 'no permanent water entered').toBe(0);
-    expect(eighthsAt(far.w, 16, 55, 8), 'full beside the permanent part').toBe(8);
-    for (let x = 16; x <= 31; x++) {
-      expect(eighthsAt(far.w, x, 55, 8) - eighthsAt(far.w, x + 1, 55, 8), `the tilt at x ${x}`).toBeLessThanOrEqual(1);
-    }
-  });
-
-  test('the four-column cave opened where the drained part reaches the permanent part: the sea\'s flow follows it in with its reach', () => {
-    // Opened at x 31 (column 1, its 3 × 3 x 0 … 47, reaching the permanent part's edge at x 15): the finite part drains
-    // and the sea's flow follows it in, exactly the settle's flow from the permanent part (levels 1 … 7, x 16 … 22).
-    const near = openFourColumnCaveAt(31);
-    expect(near.entered).toBe(7);
-    for (let x = 16; x <= 63; x++) {
-      const g = near.ref.generated(x, 55, 8);
-      if (isWater(g & 0xFF)) expect(near.w.value(x, 55, 8), `the settle's flow at x ${x} entered`).toBe(g);
+  test('the four-column cave is permanent end to end; opened at x 31 or x 63 the tube stays full and the flow stays within 12 blocks (SP7d D11)', () => {
+    for (const at of [31, 63]) {
+      const { w, s, r, classes, total } = openFourColumnCaveAt(at);
+      expect(classes, `opened at x ${at}: every tube voxel permanent`).toEqual(new Array<number>(64).fill(CLASS_PERMANENT));
+      expect(r.atRest, `opened at x ${at}: at rest within 4,000 rounds (${r.rounds})`).toBe(true);
+      // The tube and the sea hold their generated values: nothing drains them.
+      for (let x = 0; x <= 63; x++) expect(w.value(x, 55, 8), `opened at x ${at}: the tube at x ${x}`).toBe(w.generated(x, 55, 8));
+      for (let x = -16; x <= -1; x++) for (let y = 50; y <= 62; y++) for (let z = 0; z <= 15; z++) {
+        expect(w.value(x, y, z), `opened at x ${at}: the sea at ${x},${y},${z}`).toBe(w.generated(x, y, z));
+      }
+      within12(w, at, 8);
+      expect(s.missing).toBe(0);
+      expect(w.finiteEighths() + s.absorbed, `opened at x ${at}: volume plus absorbed is conserved`).toBe(total);
     }
   });
 });

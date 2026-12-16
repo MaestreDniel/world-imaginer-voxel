@@ -142,6 +142,8 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/unit/mapTool.test.ts': ['src/ui/map/mapPage.ts', 'src/ui/map/mapTool.ts'],
   'test/unit/pageScroll.test.ts': [STYLES],
   'test/unit/palette.test.ts': [STYLES],
+  // SP7d D13: `simLimits.ts` imports nothing (it also imports it).
+  'test/unit/permanence.test.ts': ['src/sim/simLimits.ts'],
   'test/unit/presetFile.test.ts': ['test/fixtures/expected-v1.json', 'test/fixtures/preset-v1.json', 'test/fixtures/preset-v4.json', 'test/fixtures/preset-v5.json'],
   'test/unit/regionCache.test.ts': ['.github/workflows/ci.yml'],
   'test/unit/regionGrid.test.ts': ['test/fixtures/sp6a-region-use.json', 'test/metrics/apply.metric.ts'],

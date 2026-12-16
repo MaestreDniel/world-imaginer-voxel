@@ -5565,12 +5565,12 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(spec).toContain('- **G1** (M:1606): L15\'s flood parts, `floodEditVisibleP95` ≤ 50 ms among them;');
   });
 
-  test('§1\'s sim entry lists every module in src/sim/: SP7c\'s six and SP5a\'s two (SP7c spec §16 item 16); SP7d\'s leaf (SP7d D18)', () => {
+  test('§1\'s sim entry lists every module in src/sim/: SP7c\'s six and SP5a\'s two (SP7c spec §16 item 16); SP7d\'s leaves (SP7d D13, D18)', () => {
     const entry = layoutEntry(/^\s+sim\/fluidSim\.ts /).trim();
-    expect(entry).toBe('sim/fluidSim.ts permanence.ts simReader.ts permanentFlow.ts drainMap.ts simAccess.ts (SP7c) edits.ts diffStore.ts (SP5a) editLimits.ts (SP7d)   L2');
+    expect(entry).toBe('sim/fluidSim.ts permanence.ts simReader.ts permanentFlow.ts drainMap.ts simAccess.ts (SP7c) edits.ts diffStore.ts (SP5a) simLimits.ts editLimits.ts (SP7d)   L2');
     const listed = entry.split(/\s+/).filter((t) => t.endsWith('.ts')).map((t) => t.replace(/^sim\//, '')).sort();
     const files = readdirSync(`${ROOT_DIR}src/sim`).filter((f) => f.endsWith('.ts')).sort();
-    expect(files).toEqual(['diffStore.ts', 'drainMap.ts', 'editLimits.ts', 'edits.ts', 'fluidSim.ts', 'permanence.ts', 'permanentFlow.ts', 'simAccess.ts', 'simReader.ts']);
+    expect(files).toEqual(['diffStore.ts', 'drainMap.ts', 'editLimits.ts', 'edits.ts', 'fluidSim.ts', 'permanence.ts', 'permanentFlow.ts', 'simAccess.ts', 'simLimits.ts', 'simReader.ts']);
     expect(listed).toEqual(files);
   });
 

@@ -13,10 +13,14 @@
  *   tagged voxel of C, over C's window W (C's 3 × 3, 48 × 48 blocks, y −64 … 319; never read outside it): a BFS over
  *   6-neighbours from each tagged proto water voxel of C, through tagged proto water inside W. A component **joins**
  *   when one of its voxels is a 6-neighbour, inside W, of open water (springs are not targets); open water is a target,
- *   never a path, and lakes, flowing (non-proto) water and lava are neither. C's voxels of a joined component are
- *   permanent, the rest of C's tagged water finite; a component reaching W's outer ring unjoined is a **bound hit**
- *   (finite, counted). Only C's voxels take C's result: a neighbour's voxels take their own column's search, so a class
- *   never depends on the touch order. A missing proto or sample of the 3 × 3 gives `CLASS_MISSING`, nothing marked.
+ *   never a path, and lakes, flowing (non-proto) water and lava are neither. By rule R-A′ (SP7d spec §9.1, D11;
+ *   `bodyPermanent`) C's voxels of a component are permanent when it joins, reaches W's outer ring (a **bound hit**: a
+ *   share made permanent by the bound, counted), holds more than `PERMANENT_BODY_VOXELS` voxels, or does not fit R-A′'s
+ *   footprint (`footprintFitsAxis`, its x/z bounding box tracked from the popped voxels while it has not reached the
+ *   ring); the rest of C's tagged water is finite. So a finite body holds at most 1,000 voxels and lies strictly inside
+ *   the window of every column it occupies, each of whose searches sees it whole and gives it the same class. Only C's
+ *   voxels take C's result: a neighbour's voxels take their own column's search, so a class never depends on the touch
+ *   order. A missing proto or sample of the 3 × 3 gives `CLASS_MISSING`, nothing marked.
  * - **Rule 2** (a voxel that is not proto fluid; D17, §2.3 rule 2): dry and lava voxels are `CLASS_FINITE` (the sim
  *   never asks). A water voxel of C is classified with every other non-proto water voxel of C at the first one asked,
  *   once per column per cache life:
@@ -79,6 +83,7 @@ import type { ColumnView } from '../world/store/api';
 import { NO_ENTRY } from './diffStore';
 import { createPermanentFlow, type PermanentWorld } from './permanentFlow';
 import { createSimReader, type SimAccess } from './simReader';
+import { PERMANENT_BODY_VOXELS } from './simLimits';
 
 /** `classOf`'s answers: finite, permanent, and not classifiable now (never cached). */
 export const CLASS_FINITE = 0, CLASS_PERMANENT = 1, CLASS_MISSING = -1;
@@ -123,8 +128,15 @@ export interface PermanenceStats {
   searchVisitsMax: number;
   /** The searches' components (one per BFS started from a voxel of the searched column). */
   components: number;
-  /** Components that reached their window's outer ring unjoined (bound hits, classified finite). */
+  /**
+   * Components that reached their window's outer ring unjoined (bound hits: a share made permanent by the bound, SP7d
+   * spec §9.1). Each component is counted under its first reason of R-A′, in the order joined, bound, size, footprint.
+   */
   componentsAtBound: number;
+  /** Components neither joined nor at the bound made permanent by their size (more than `PERMANENT_BODY_VOXELS` voxels). */
+  componentsBySize: number;
+  /** Components neither joined, at the bound nor over the size made permanent by R-A′'s footprint. */
+  componentsByFootprint: number;
   /** Rule 2's derivations run (at most one per column per cache life; none where the fast path served). */
   derivations: number;
   /** The most pops one derivation made. */
@@ -189,6 +201,39 @@ export interface Permanence {
   readonly stats: PermanenceStats;
 }
 
+/**
+ * What rule R-A′ reads of one search component (SP7d spec §9.1, D11): its join and bound flags, its voxel count and its
+ * x/z bounding box in world blocks.
+ */
+export interface BodyFacts {
+  readonly joined: boolean;
+  readonly atBound: boolean;
+  readonly voxels: number;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+}
+
+/**
+ * Rule R-A′'s footprint on one axis (SP7d spec §9.1, D11): with a = ⌊min/16⌋, a body spanning min … max fits when both
+ * lie in column a, or max lies in column a + 1 with min ≥ 16a + 1 and max ≤ 16a + 30, so it lies strictly inside the
+ * 3 × 3 window of every column it occupies.
+ */
+export function footprintFitsAxis(min: number, max: number): boolean {
+  const lo = 16 * Math.floor(min / 16);
+  return max <= lo + 15 || (min >= lo + 1 && max <= lo + 30);
+}
+
+/**
+ * Rule R-A′ (SP7d spec §9.1, D11): a component is permanent when it is joined to open water, reaches its window's outer
+ * ring, holds more than `PERMANENT_BODY_VOXELS` voxels, or does not fit the footprint on x or z.
+ */
+export function bodyPermanent(b: BodyFacts): boolean {
+  return b.joined || b.atBound || b.voxels > BODY_VOXELS
+    || !footprintFitsAxis(b.minX, b.maxX) || !footprintFitsAxis(b.minZ, b.maxZ);
+}
+
 // Imported values are read through top-level aliases (hot modules: vitest turns an import binding into a getter).
 const Y_MIN = MIN_Y;
 const Y_END = MIN_Y + HEIGHT;
@@ -202,6 +247,7 @@ const KEY_INTO = colKeyInto;
 const PASSABLE = isPassable;
 const MODES = FLUID_MODE;
 const DRY = NO_FLUID;
+const BODY_VOXELS = PERMANENT_BODY_VOXELS;
 /** A column's voxels, and its bitsets' bytes (12,288). */
 const COLUMN_VOXELS = HEIGHT * 256;
 const BITSET_BYTES = COLUMN_VOXELS >> 3;
@@ -421,7 +467,8 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   let openEntry: ColumnEntry | undefined;
   const stats: PermanenceStats = {
     columns: 0, samplesBuilt: 0, classified: 0, searches: 0, searchVisits: 0, searchVisitsMax: 0, components: 0,
-    componentsAtBound: 0, derivations: 0, derivationVisitsMax: 0, fastPathColumns: 0,
+    componentsAtBound: 0, componentsBySize: 0, componentsByFootprint: 0, derivations: 0, derivationVisitsMax: 0,
+    fastPathColumns: 0,
   };
   const win = new WindowSource();
   /** The column whose 3 × 3 `win` holds (`colKey`), NaN when released. */
@@ -545,7 +592,8 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   };
 
   // The connection search in progress (one at a time, in the scratch above): its column and entry; the next column
-  // index the seed scan reads; the queue's tail; the open component's first slot, next pop, join and bound flags.
+  // index the seed scan reads; the queue's tail; the open component's first slot, next pop, join and bound flags, and
+  // its x/z bounding box in world blocks (R-A′'s footprint, tracked while it has not reached the ring).
   let sKey = NaN;
   let sEntry: ColumnEntry | null = null;
   let sNext = 0;
@@ -555,6 +603,10 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   let sOpen = false;
   let sJoined = false;
   let sAtBound = false;
+  let sMinX = 0;
+  let sMaxX = 0;
+  let sMinZ = 0;
+  let sMaxZ = 0;
   const dropSearch = (): void => {
     sKey = NaN;
     sEntry = null;
@@ -627,6 +679,12 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
           const z = z0 + wz;
           const py = ly + Y_MIN;
           if (wx === 0 || wx === WIN - 1 || wz === 0 || wz === WIN - 1) sAtBound = true;
+          else if (!sAtBound) {
+            if (x < sMinX) sMinX = x;
+            else if (x > sMaxX) sMaxX = x;
+            if (z < sMinZ) sMinZ = z;
+            else if (z > sMaxZ) sMaxZ = z;
+          }
           for (let d = 0; d < 6; d++) {
             let nx = x, ny = py, nz = z, nw = w;
             if (d === 0) { if (wx === WIN - 1) continue; nx++; nw++; }
@@ -644,7 +702,11 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
             }
           }
         }
-        // C's voxels of the component take its class.
+        // C's voxels of the component take its class (R-A′), counted under its first reason.
+        const voxels = sTail - sStart;
+        const permanent = bodyPermanent({
+          joined: sJoined, atBound: sAtBound, voxels, minX: sMinX, maxX: sMaxX, minZ: sMinZ, maxZ: sMaxZ,
+        });
         for (let h = sStart; h < sTail; h++) {
           const w = q[h]!;
           const ly = (w / WIN_LAYER) | 0;
@@ -654,11 +716,15 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
           if (wx < 0 || wx > 15 || wz < 0 || wz > 15) continue;
           const ci = (ly << 8) | (wz << 4) | wx;
           e.known[ci >> 3]! |= 1 << (ci & 7);
-          if (sJoined) e.perm[ci >> 3]! |= 1 << (ci & 7);
+          if (permanent) e.perm[ci >> 3]! |= 1 << (ci & 7);
           stats.classified++;
         }
         stats.components++;
-        if (!sJoined && sAtBound) stats.componentsAtBound++;
+        if (!sJoined) {
+          if (sAtBound) stats.componentsAtBound++;
+          else if (voxels > BODY_VOXELS) stats.componentsBySize++;
+          else if (permanent) stats.componentsByFootprint++;
+        }
         sOpen = false;
       }
       // The next seed: C's tagged voxels in index order (C's columns are window columns 16 … 31), a section holding no
@@ -687,6 +753,8 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
         sOpen = true;
         sJoined = false;
         sAtBound = false;
+        sMinX = sMaxX = x0 + 16 + lx;
+        sMinZ = sMaxZ = z0 + 16 + lz;
         break;
       }
       if (!sOpen) break;

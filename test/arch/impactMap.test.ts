@@ -21,6 +21,7 @@ import { blankJs, extractEdges, listFiles, resolveTarget, ROOT } from './scan';
  */
 const LEAVES: Readonly<Record<string, readonly string[]>> = {
   'src/sim/editLimits.ts': [],
+  'src/sim/simLimits.ts': [],
   'src/workers/workerLimits.ts': [],
   'src/ui/crossSection/voxelPalette.ts': ['src/core/', 'src/textures/flatColors.ts', 'src/world/blocks/'],
 };

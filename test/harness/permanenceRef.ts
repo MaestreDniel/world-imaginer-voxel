@@ -14,9 +14,12 @@
  * - **Tagged proto water** (cave byte ≠ 0), Point 2 (b): per column C, a breadth-first search over 6-neighbours from
  *   each tagged water voxel of C, through tagged proto water inside C's 3 × 3 (full height; clipped to the region for
  *   the region's outer ring, whose classes reach no interior voxel); a component joins when one of its voxels is a
- *   6-neighbour, inside that window, of open water. C's voxels of a joined component are permanent, the rest of C's
- *   tagged water finite. Plain bitsets over the region and a window-local visited array, no cache. The interior
- *   columns' components, and those reaching the window's outer ring unjoined (bound hits), are counted.
+ *   6-neighbour, inside that window, of open water. Rule R-A′ (SP7d spec D11, D15): C's voxels of a component are
+ *   permanent when it joins, reaches the window's outer ring, holds more than `PERMANENT_BODY_VOXELS` voxels, or does
+ *   not fit R-A′'s footprint on x or z (with a = ⌊min/16⌋ over its extent on the axis: min and max in column a, or max
+ *   in column a + 1 with min ≥ 16a + 1 and max ≤ 16a + 30; region-local blocks, which keep ⌊min/16⌋'s columns); the
+ *   rest of C's tagged water is finite. Plain bitsets over the region and a window-local visited array, no cache. The
+ *   interior columns' components, and those reaching the window's outer ring unjoined (bound hits), are counted.
  * - **Non-proto water** (a settled flow, a fall): permanent when the permanent-only settle (`settleRegion` with every
  *   reference-finite proto source withheld, as SP7b's phase 1 withholds the springs; the region worker runs it with
  *   `withheld`) gives its settled byte exactly; else finite (recorded, not gated: rule 2's flow classes).
@@ -27,6 +30,7 @@
 import { buildColumnSample, latticeIndex, newColumnSample, riverWetAt, type ColumnSample } from '../../src/gen/column/columnStage';
 import type { GenContext } from '../../src/gen/context';
 import type { SpringList } from '../../src/gen/fluids/springs';
+import { PERMANENT_BODY_VOXELS } from '../../src/sim/simLimits';
 import { FLUID_WATER, fluidType, hasFluid } from '../../src/world/blocks/fluid';
 import type { RegionView } from './regionView';
 import type { WaterBox } from './water';
@@ -104,6 +108,16 @@ const STEP_Z = [0, 0, 1, -1, 0, 0] as const;
 
 /** The corner (lattice index) the aquifer filled column voxel (lx, lz) from: the nearest quart corner, ties low. */
 const cornerOf = (lx: number, lz: number): number => latticeIndex((lx + 1) >> 2, (lz + 1) >> 2);
+
+/**
+ * Whether an extent lo … hi on one axis fits rule R-A′'s footprint (SP7d spec D11): within the 16-block column holding
+ * lo, or reaching into the next column while starting at least 1 past the first's start and ending at most 30 past it.
+ */
+const fitsFootprint = (lo: number, hi: number): boolean => {
+  const a = Math.floor(lo / 16);
+  if (hi < 16 * (a + 1)) return true;
+  return lo >= 16 * a + 1 && hi <= 16 * a + 30;
+};
 
 /** The reference's group of untagged non-spring water at corner `k` of sample `s`, by `waterLevel`'s classes. */
 const cornerGroup = (s: ColumnSample, k: number): number => (s.f.lakeMask[k] === 1 ? GROUP_LAKE : riverWetAt(s, k) ? GROUP_RIVER : GROUP_SEA);
@@ -269,12 +283,17 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
             queue[tail++] = k0;
             let isJoined = false;
             let atBound = false;
+            let minX = x0, maxX = x0, minZ = z0, maxZ = z0;
             for (let head = 0; head < tail; head++) {
               const k = queue[head]!;
               const x = k % W;
               const z = Math.floor(k / W) % D;
               const y = Math.floor(k / layer);
               if (x === bx - 16 || x === bx + 31 || z === bz - 16 || z === bz + 31) atBound = true;
+              minX = Math.min(minX, x);
+              maxX = Math.max(maxX, x);
+              minZ = Math.min(minZ, z);
+              maxZ = Math.max(maxZ, z);
               for (let d = 0; d < 6; d++) {
                 const nx = x + STEP_X[d]!, ny = y + STEP_Y[d]!, nz = z + STEP_Z[d]!;
                 if (nx < wx0 || nx >= wx1 || nz < wz0 || nz >= wz1 || ny < 0 || ny >= HEIGHT) continue;
@@ -290,7 +309,10 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
                 }
               }
             }
-            if (isJoined) {
+            // R-A′: joined, at the ring, over the size or outside the footprint (the component's `tail` voxels).
+            const permanent = isJoined || atBound || tail > PERMANENT_BODY_VOXELS
+              || !fitsFootprint(minX, maxX) || !fitsFootprint(minZ, maxZ);
+            if (permanent) {
               for (let h = 0; h < tail; h++) {
                 const k = queue[h]!;
                 const x = k % W;
