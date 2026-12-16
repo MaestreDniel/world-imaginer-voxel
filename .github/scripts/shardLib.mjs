@@ -197,9 +197,18 @@ function selectedFromEnv() {
   return selected;
 }
 
+/**
+ * The vitest arguments of a shard's run: `files` of `project`, a JSON report to `report`. The unit shards run at
+ * `--maxWorkers=4` (SP7d spec §7.1, trial D: one worker per runner CPU); the metrics shards keep vitest's default.
+ */
+export function vitestArgs(project, files, report) {
+  const workers = project === 'unit' ? ['--maxWorkers=4'] : [];
+  return ['vitest', 'run', '--project', project, ...files, ...workers, '--reporter=default', '--reporter=json', `--outputFile.json=${report}`];
+}
+
 /** Runs vitest on `files` of `project` with `env` set, writing a JSON report to `report`; exits with its status. */
 function runVitest(project, files, env, report) {
-  const args = ['vitest', 'run', '--project', project, ...files, '--reporter=default', '--reporter=json', `--outputFile.json=${report}`];
+  const args = vitestArgs(project, files, report);
   console.log(`${Object.entries(env).map(([k, v]) => `${k}=${v} `).join('')}npx ${args.join(' ')}`);
   const r = spawnSync(npx, args, { stdio: 'inherit', env: { ...process.env, ...env } });
   process.exit(r.status ?? 1);

@@ -29,7 +29,7 @@ import { describe, expect, test } from 'vitest';
 import { SHARDS as FAST_SHARDS } from '../../.github/scripts/fastShards.mjs';
 import { MERGE as METRIC_MERGE, SHARDS as METRIC_SHARDS } from '../../.github/scripts/metricShards.mjs';
 import {
-  coverageProblems, parseSelected, selectedArgs, selectedShards, shardArgs, shardEnv, sliceProblems,
+  coverageProblems, parseSelected, selectedArgs, selectedShards, shardArgs, shardEnv, sliceProblems, vitestArgs,
 } from '../../.github/scripts/shardLib.mjs';
 import { SHARDS } from '../../.github/scripts/unitShards.mjs';
 import { FILE_COST } from '../harness/fileCost';
@@ -43,10 +43,11 @@ const unitFiles = (...names: string[]): string[] => names.map((n) => `test/unit/
 // SP7c Task 35c's second round: floatingRules leaves for liveness, densityFast joins from rest. Task 35e (spec §1;
 // rulings R30, back to four shards): surfaceFuzz leaves for heavy-b; the new surfaceFuzzCaves (Task 35d) and cavesBiomes
 // join, by the slowest CI readings scaled by Task 35e's local cuts. SP7d (its spec §7.1, lever C): terrainScatter and
-// riverMouth leave for liveness; SP7d's new impactMap and select join, the shard with the least summed FILE_COST.
+// riverMouth leave for liveness; SP7d's new impactMap and select joined it, the shard with the least summed FILE_COST,
+// and leave for liveness by Task 11's re-read of FILE_COST (the least summed over the other files there).
 const HEAVY_A = unitFiles('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity', 'caveTags', 'splineFixtures',
   'meshXray', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival', 'revealTable',
-  'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes', 'impactMap', 'select');
+  'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes');
 // SP7c (its spec §12.5; the plan's shard rule): its new unit files joined heavy-b, Task 2's u2Parts first (the CI lane),
 // then Task 5's fluidFinite, Task 7's permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep,
 // Task 16's drainMap, Task 19's fluidSim, Task 22's simWriter, Task 26's simRing (from Task 35c new files join heavy-a).
@@ -62,10 +63,11 @@ const HEAVY_B = unitFiles('cavesMetric', 'surfaceFuzz', 'workerPool', 'treeMutat
 // moves livenessSp7aWater to heavy-b and floatingRules here. Task 35e (back to four shards; Task 35d's heavy-c and its
 // moves folded back): cavesBiomes leaves for heavy-a and livenessBands for rest (its cave columns now pinned), sliceJob
 // and terrainHeap join from heavy-b, simHandler from rest. SP7d (its spec §7.1, lever C): terrainScatter and riverMouth
-// join from heavy-a, about 100 s.
+// join from heavy-a, about 100 s; SP7d Task 11 (rulings R14): impactMap and select join from heavy-a, the least summed
+// FILE_COST over the other files once trial D's cold runs re-read its unit entries.
 const LIVENESS = unitFiles('liveness', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aIsland',
   'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight', 'fluidSim', 'floatingRules', 'sliceJob',
-  'terrainHeap', 'simHandler', 'terrainScatter', 'riverMouth');
+  'terrainHeap', 'simHandler', 'terrainScatter', 'riverMouth', 'impactMap', 'select');
 
 describe('shardArgs (SP4b spec §1.1)', () => {
   test('the unit table (SP6b Task 58, ruling U14; SP7c Task 35e): heavy-a, heavy-b and liveness are their files, rest excludes each of them', () => {
@@ -83,9 +85,10 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // four shards, places Task 35d's new surfaceFuzzCaves and cavesBiomes in heavy-a, sliceJob, terrainHeap and
     // simHandler (from rest) in liveness, and livenessBands in rest: 43 heavy files, 14 liveness files). SP7d's lever C
     // (its spec §7.1) moves terrainScatter and riverMouth from heavy-a to liveness (41 heavy files, 16 liveness files),
-    // and its new impactMap and select join heavy-a, the shard with the least summed FILE_COST: 43 heavy files.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(43);
-    expect(LIVENESS).toHaveLength(16);
+    // and its new impactMap and select joined heavy-a, the shard with the least summed FILE_COST (43 heavy files); Task
+    // 11's re-read of FILE_COST moves both to liveness: 41 heavy files, 18 liveness files.
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(41);
+    expect(LIVENESS).toHaveLength(18);
     const named = [...HEAVY_A, ...HEAVY_B, ...LIVENESS];
     expect(new Set(named).size).toBe(59);
     for (const f of unitFiles('carve', 'livenessBands')) expect(named).not.toContain(f);
@@ -459,27 +462,37 @@ describe('the selection (SP7d §7.1, D22)', () => {
 });
 
 describe('SP7d\'s levers (its spec §7.1)', () => {
-  // The 20 unit files placed before SP7d that FILE_COST does not know, which SP7b's and SP7c's rules put in three
-  // different shards (the plan's Task 10): frozen, so the least-loaded rule binds every unknown file after them.
-  const PLACED_BEFORE_SP7D = unitFiles('cavesBiomes', 'drainMap', 'fileCost', 'fluidFinite', 'fluidSim', 'fluidStep',
-    'meshReveal', 'permanence', 'permanentFlow', 'refsReveal', 'revealArrival', 'revealManager', 'revealSprings',
-    'revealTable', 'riverMouth', 'simReader', 'simRing', 'simWriter', 'surfaceFuzzCaves', 'u2Parts');
+  // SP7d's new unit files, placed by Task 11 once trial D's cold runs re-read FILE_COST's unit entries (rulings R14):
+  // in the shard with the least summed FILE_COST over the other files, both at once as unknown files are placed.
+  const PLACED_BY_SP7D = unitFiles('impactMap', 'select');
 
-  test('every unit file FILE_COST does not know sits in the shard with the least summed FILE_COST (SP7d §7.1 lever C)', () => {
-    expect(PLACED_BEFORE_SP7D).toHaveLength(20);
+  test('every unit file FILE_COST does not know sits in the shard with the least summed FILE_COST; SP7d\'s impactMap and select in the least over the other files (SP7d §7.1 lever C; Task 11\'s re-read)', () => {
     const onDisk = readdirSync(`${ROOT}test/unit`).filter((f) => f.endsWith('.test.ts')).map((f) => `test/unit/${f}`);
-    for (const f of PLACED_BEFORE_SP7D) expect(onDisk, f).toContain(f);
+    for (const f of PLACED_BY_SP7D) expect(onDisk, f).toContain(f);
     const names = Object.keys(SHARDS);
     const shards = SHARDS as Readonly<Record<string, readonly string[] | null>>;
     const named = new Set(names.flatMap((n) => shards[n] ?? []));
     // A shard's files: its list, or for the catch-all the on-disk unit files no named shard lists.
     const filesOf = (n: string): readonly string[] => shards[n] ?? onDisk.filter((f) => !named.has(f));
-    // A shard's sum: Σ FILE_COST over the files it knows; ties go to the first shard in table order.
-    const sums = names.map((n) => filesOf(n).reduce((t, f) => t + (FILE_COST[`unit:${f}`] ?? 0), 0));
-    const least = names[sums.indexOf(Math.min(...sums))];
-    const unknown = onDisk.filter((f) => FILE_COST[`unit:${f}`] === undefined && !PLACED_BEFORE_SP7D.includes(f));
-    expect(unknown).toEqual(expect.arrayContaining(unitFiles('impactMap', 'select')));
-    for (const f of unknown) expect(names.find((n) => filesOf(n).includes(f)), f).toBe(least);
+    const shardOf = (f: string): string | undefined => names.find((n) => filesOf(n).includes(f));
+    // The shard with the least Σ FILE_COST over the files it knows, `skip` left out; ties go to the first in table order.
+    const least = (skip: readonly string[]): string => {
+      const sums = names.map((n) => filesOf(n).filter((f) => !skip.includes(f)).reduce((t, f) => t + (FILE_COST[`unit:${f}`] ?? 0), 0));
+      return names[sums.indexOf(Math.min(...sums))]!;
+    };
+    for (const f of PLACED_BY_SP7D) {
+      expect(FILE_COST[`unit:${f}`], f).toBeGreaterThan(0);
+      expect(shardOf(f), f).toBe(least(PLACED_BY_SP7D));
+    }
+    const unknown = onDisk.filter((f) => FILE_COST[`unit:${f}`] === undefined);
+    for (const f of unknown) expect(shardOf(f), f).toBe(least([]));
+  });
+
+  test('trial D (SP7d §7.1): the unit shards run vitest with --maxWorkers=4; the metrics shards keep vitest\'s default', () => {
+    expect(vitestArgs('unit', ['test/unit/a.test.ts'], '/tmp/r.json')).toEqual([
+      'vitest', 'run', '--project', 'unit', 'test/unit/a.test.ts', '--maxWorkers=4', '--reporter=default', '--reporter=json', '--outputFile.json=/tmp/r.json',
+    ]);
+    expect(vitestArgs('metrics-quick', ['test/metrics/m.metric.ts'], '/tmp/r.json')).not.toContain('--maxWorkers=4');
   });
 
   test('every ci.yml job prints nproc and lscpu\'s model in its first run step (SP7d §7.1 lever J)', () => {

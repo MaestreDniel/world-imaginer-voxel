@@ -122,18 +122,21 @@ const DIR = 'test/unit';
  * move from `heavy-a` to `liveness`, about 100 s; every new unit file joins the shard with the least summed FILE_COST,
  * ties to the first in table order (a test in `test/unit/shards.test.ts`). SP7d Task 10 places SP7d's `impactMap` and
  * `select` so: `heavy-a` (285 s summed over the files FILE_COST knows, against heavy-b 805 s, liveness 920 s, rest 550 s).
+ * SP7d Task 11 (trial D adopted; rulings R14): FILE_COST's unit entries re-read from trial D's cold runs (49728188735,
+ * 49729177830), every file known; over the other files the shards sum heavy-a 842 s, heavy-b 813 s, liveness 809 s and
+ * rest 829 s, so `impactMap` and `select` move to `liveness`, the least.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
   'heavy-a': named('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity', 'caveTags', 'splineFixtures',
     'meshXray', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival', 'revealTable',
-    'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes', 'impactMap', 'select'),
+    'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes'),
   'heavy-b': named('cavesMetric', 'surfaceFuzz', 'workerPool', 'treeMutator', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'permanentFlow',
     'fluidStep', 'drainMap', 'simWriter', 'simRing', 'livenessSp7aWater'),
   liveness: named('liveness', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aIsland',
     'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight', 'fluidSim', 'floatingRules', 'sliceJob',
-    'terrainHeap', 'simHandler', 'terrainScatter', 'riverMouth'),
+    'terrainHeap', 'simHandler', 'terrainScatter', 'riverMouth', 'impactMap', 'select'),
   rest: null,
 };
 
