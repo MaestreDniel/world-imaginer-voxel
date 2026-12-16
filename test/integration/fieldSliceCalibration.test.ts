@@ -21,7 +21,7 @@ import { noiseSumTree, PART_WORST_LEAVES, partWorstParams } from '../harness/sli
  * `noise detail` leaves at 16 octaves, double — passes tier 2, and 330 is the largest leaf count whose 32-sample vertical
  * column fits PART_BUDGET under the corner memo's bound (SP6a §7.4; 253 before it).
  *
- * Run on demand on a quiet machine (`SLICE_CALIBRATION=1 npx vitest run --project integration
+ * Run on demand on a quiet machine (`SLICE_CALIBRATION=1 npx vitest run --project integration-serial
  * test/integration/fieldSliceCalibration.test.ts`): one thread, in-process, p50 of 9 runs, each on a fresh GenContext
  * (cold caches: the case right after an edit). It measures the unit (ns per work unit of reference evaluation, the
  * ColumnSamples already cached) on the default tree and on partWorst's tree, the time of a part at PART_BUDGET (the

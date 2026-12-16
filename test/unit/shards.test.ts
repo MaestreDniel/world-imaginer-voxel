@@ -23,7 +23,9 @@
  * (`params.metric.ts`) out of the metrics-quick `rest` into `region-params`, beside `region.metric.ts`.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { SHARDS as FAST_SHARDS } from '../../.github/scripts/fastShards.mjs';
@@ -493,6 +495,37 @@ describe('SP7d\'s levers (its spec §7.1)', () => {
       'vitest', 'run', '--project', 'unit', 'test/unit/a.test.ts', '--maxWorkers=4', '--reporter=default', '--reporter=json', '--outputFile.json=/tmp/r.json',
     ]);
     expect(vitestArgs('metrics-quick', ['test/metrics/m.metric.ts'], '/tmp/r.json')).not.toContain('--maxWorkers=4');
+  });
+
+  /** `vitest list`'s files of `project`, sorted and repo-relative (as `shardLib.mjs`' `list` reads them). */
+  const vitestList = (project: string): string[] => {
+    const tmp = mkdtempSync(join(tmpdir(), `${project}-list-`));
+    const out = join(tmp, 'list.json');
+    try {
+      const r = spawnSync('npx', ['vitest', 'list', '--project', project, '--filesOnly', `--json=${out}`], { cwd: ROOT, encoding: 'utf8' });
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+      return (JSON.parse(readFileSync(out, 'utf8')) as { file: string }[]).map((e) => relative(ROOT, e.file)).sort();
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  };
+  /** The `*.test.ts` files of `dir`, sorted and repo-relative. */
+  const onDiskTests = (dir: string): string[] =>
+    readdirSync(`${ROOT}${dir}`).filter((f) => f.endsWith('.test.ts')).map((f) => `${dir}/${f}`).sort();
+
+  // Trial B′ (SP7d Task 11b; controller's rulings R18): Task 11's trial B with every integration file that has its own
+  // wall-clock bound under 1 s serial: abort.test.ts (a stop < 50 ms), fieldSlice.test.ts (a stop < 50 ms) and
+  // fieldSliceCalibration.test.ts (a part's p50 ≤ 250 ms, trial B's flake in run 49725103842).
+  const SERIAL = ['test/integration/abort.test.ts', 'test/integration/fieldSlice.test.ts', 'test/integration/fieldSliceCalibration.test.ts'];
+
+  test('trial B′ (SP7d §7.1): integration runs its files in parallel; the files with their own wall-clock bounds run one at a time in integration-serial after it', () => {
+    const serial = vitestList('integration-serial');
+    const parallel = vitestList('integration');
+    expect(serial).toEqual(SERIAL);
+    for (const f of SERIAL) expect(parallel).not.toContain(f);
+    expect([...parallel, ...serial].sort()).toEqual(onDiskTests('test/integration'));
+    expect(readFileSync(`${ROOT}vitest.config.ts`, 'utf8').match(/fileParallelism: false/g)).toHaveLength(1);
+    expect(JSON.parse(readFileSync(`${ROOT}package.json`, 'utf8')).scripts.test).toContain('--project integration --project integration-serial');
   });
 
   test('every ci.yml job prints nproc and lscpu\'s model in its first run step (SP7d §7.1 lever J)', () => {

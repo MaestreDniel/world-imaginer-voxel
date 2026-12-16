@@ -95,7 +95,7 @@ jobs:
       - name: vitest arch and integration
         run: |
           projects="--project arch"
-          if [ "$DOCS_ONLY" != true ]; then projects="$projects --project integration"; fi
+          if [ "$DOCS_ONLY" != true ]; then projects="$projects --project integration --project integration-serial"; fi
           npx vitest run $projects --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest.json"
         env:
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}

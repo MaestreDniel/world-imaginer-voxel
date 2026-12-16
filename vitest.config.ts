@@ -3,6 +3,11 @@ import { CostSequencer } from './test/harness/fileCost.ts';
 
 type Tier = 'fast' | 'quick' | 'full';
 
+/** The integration files with their own wall-clock bounds under 1 s (SP7d Task 11b, trial B′): `integration-serial`. */
+const INTEGRATION_SERIAL = [
+  'test/integration/abort.test.ts', 'test/integration/fieldSlice.test.ts', 'test/integration/fieldSliceCalibration.test.ts',
+];
+
 const metrics = (tier: Tier) => ({
   test: { name: `metrics-${tier}`, include: ['test/metrics/**/*.metric.ts'], env: { METRICS_TIER: tier } },
 });
@@ -16,12 +21,20 @@ export default defineConfig({
     projects: [
       // Several unit tests make ~1M evaluations (spline test 6, q15): ~2.5 s locally, ~6 s on a CI runner.
       { test: { name: 'unit', include: ['test/unit/**/*.test.ts'], testTimeout: 30_000 } },
-      // Real worker threads with wall-clock bounds (abort.test.ts: 50 ms). They run after the other projects, one file
-      // at a time, so the parallel forks of the suite do not take the CPUs their threads need.
+      // Real worker threads, after the other projects. Their time checks are 2-30 s deadlines, so the files run in
+      // parallel (SP7d spec §7.1, trial B′, Task 11b); the files with their own wall-clock bounds under 1 s
+      // (abort.test.ts and fieldSlice.test.ts: a stop within 50 ms; fieldSliceCalibration.test.ts: a part's p50
+      // ≤ 250 ms) run one at a time after them in `integration-serial`, so no other file's threads take the CPUs theirs need.
       {
         test: {
-          name: 'integration', include: ['test/integration/**/*.test.ts'], testTimeout: 120_000,
-          fileParallelism: false, sequence: { groupOrder: 1 },
+          name: 'integration', include: ['test/integration/**/*.test.ts'], exclude: INTEGRATION_SERIAL,
+          testTimeout: 120_000, sequence: { groupOrder: 1 },
+        },
+      },
+      {
+        test: {
+          name: 'integration-serial', include: INTEGRATION_SERIAL, testTimeout: 120_000,
+          fileParallelism: false, sequence: { groupOrder: 2 },
         },
       },
       { test: { name: 'arch', include: ['test/arch/**/*.test.ts'] } },
