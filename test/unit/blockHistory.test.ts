@@ -14,7 +14,8 @@ import { NO_ENTRY } from '../../src/sim/diffStore';
 import { normalizeHistory } from '../../src/persist/saves';
 import { MAX_STEP_EDITS } from '../../src/sim/edits';
 import type { Edit, EditedMsg } from '../../src/workers/protocol';
-import { AIR, DIRT, STONE } from '../../src/world/blocks/index';
+import { WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, DIRT, LADDER, STONE } from '../../src/world/blocks/index';
 import {
   BLOCK_HISTORY_STEPS, createActionPost, createBlockHistory, MAX_HISTORY_EDITS, WATER_MOVED_REDO, WATER_MOVED_UNDO, type BlockStep,
 } from '../../src/ui/world/blockHistory';
@@ -755,6 +756,34 @@ describe('the gather-take in the history (SP7d spec §9.3, D5, D23)', () => {
         expect(r.value(5, Y, 0), label).toBe(AIR_V);
         expect([h.size, h.redoSize], label).toEqual([0, 1]);
       }
+    }
+  });
+
+  test('a ladder broken in generated water (its break writes the generated water back, so `after` is NO_ENTRY) undoes exactly: the water there now is not water that moved in (SP7d D5; review N-1)', async () => {
+    for (const reload of [false, true]) {
+      const label = `reload ${reload}`;
+      const r = rig();
+      // Generated sea water (a still source) at (3, Y, 0); a ladder placed into it keeps its byte (an entry).
+      const SEA_V = AIR_V | WATER_SOURCE;
+      const LADDER_V = val(LADDER) | WATER_SOURCE;
+      r.gen.set(r.key(3, Y, 0), SEA_V);
+      await r.action([set(3, LADDER_V, SEA_V)]);
+      // The break keeps a hold block's fluid byte: it writes exactly the generated value, so the entry goes.
+      await r.action([set(3, SEA_V, LADDER_V)]);
+      let h = r.history;
+      expect(h.snapshot().done.at(-1), label).toEqual({ edits: [{ x: 3, y: Y, z: 0, before: LADDER_V, after: NO_ENTRY }] });
+      if (reload) {
+        const read = normalizeHistory(JSON.parse(JSON.stringify({ worldId: 'w', ...r.history.snapshot() })), 'w', null);
+        h = r.fresh();
+        h.restore(read.history.done, read.history.undone);
+      }
+      const n = r.posts.length;
+      h.undo();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(r.shown, label).toEqual([['Undo · blocks', 1500]]);
+      expect(r.posts.length, `${label}: posted`).toBe(n + 1);
+      expect(r.value(3, Y, 0), label).toBe(LADDER_V);
+      expect([h.size, h.redoSize], label).toEqual([1, 1]);
     }
   });
 

@@ -24,7 +24,7 @@
  *   notice shows when some voxel differs and either every differing voxel differs in its fluid byte only or some
  *   differing voxel holds water now where its `expect` held none; otherwise (no voxel differing on the re-read
  *   included) the blocks' text. An undo whose step left a voxel dry that holds water now (a take, aimed or gathered
- *   whole, or a cut, took the voxel's water entry to `NO_ENTRY`; SP7d spec §9.3, D5) is refused the same way before
+ *   whole, or a cut, took the voxel's pure-water entry to `NO_ENTRY`; SP7d spec §9.3, D5) is refused the same way before
  *   anything is posted: that voxel's `expect` would be its value read now, which the sim would accept, losing the water
  *   that came in. **Otherwise refused:** the step stays;
  *   `unloaded` and `regenerating` show "Can't undo there: not loaded" / "… regenerating" ("Can't redo there: …") for
@@ -46,6 +46,7 @@ import { NO_ENTRY } from '../../sim/diffStore';
 import { MAX_STEP_EDITS } from '../../sim/editLimits';
 import type { Edit } from '../../workers/protocol';
 import { FLUID_WATER, fluidType } from '../../world/blocks/fluid';
+import { AIR } from '../../world/blocks/index';
 import type { EditOutcome } from './editPath';
 
 /** The steps the history keeps (spec §4.5). */
@@ -167,9 +168,10 @@ export function createBlockHistory(o: {
 
   /**
    * Whether water came into a voxel `step` left dry (SP7d spec §9.3, D5): the voxel's last edit in the step took an entry
-   * holding water to `NO_ENTRY` (a take, aimed or gathered whole, or a cut, left it its generated value, dry), and the
-   * voxel holds water now. Its undo's `expect` would be that value read now, so the sim would accept the undo and the
-   * water that came in would be lost without a notice.
+   * of pure water (air holding water) to `NO_ENTRY` (a take, aimed or gathered whole, or a cut, left it its generated
+   * value, dry), and the voxel holds water now. Its undo's `expect` would be that value read now, so the sim would accept
+   * the undo and the water that came in would be lost without a notice. A block's entry is excluded: a hold block
+   * (a ladder) broken in generated water keeps its fluid byte, so its `NO_ENTRY` side is that water, not a dry voxel.
    */
   const filledSince = (step: BlockStep): boolean => {
     const seen = new Set<string>();
@@ -178,7 +180,8 @@ export function createBlockHistory(o: {
       const k = `${e.x},${e.y},${e.z}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      if (e.after !== NO_ENTRY || e.before === NO_ENTRY || fluidType(e.before & 0xff) !== FLUID_WATER) continue;
+      if (e.after !== NO_ENTRY || e.before === NO_ENTRY) continue;
+      if (e.before >>> 8 !== AIR || fluidType(e.before & 0xff) !== FLUID_WATER) continue;
       if (fluidType(o.read(e.x, e.y, e.z) & 0xff) === FLUID_WATER) return true;
     }
     return false;
