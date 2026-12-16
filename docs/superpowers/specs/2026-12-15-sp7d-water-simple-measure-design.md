@@ -590,6 +590,31 @@ A scratch scan, as SP7c's Task 45, re-reads the poses (the choice of scenes is a
 
 - **Fast** (3 regions): the four parts 0; `farSeaCaveShare` 0 over 29,786 finite tagged voxels (recorded, not gated on fast); `componentsBySize` / `componentsByFootprint` 14 / 6 (default), 33 / 21 (biomes). The `flowPermanent` mismatches (recorded, not gated) are unchanged from Tasks 13-14.
 
+**Task 16: the fixtures under R-A′ (§10.2, D1, D2, D11); F1 re-read (§10.1).**
+
+- **The fixtures.** `lakeRimWide` is player water: its world is generated with the pit dry and the lake written as finite sources (bit 7). `bigLakeRim` is new: a 15 × 15 × 5 lake (1,125 voxels in column (1, 1)) that the classifier makes permanent by size. With its rim broken at (32, 32, 24), the flow changes 71 voxels, all within 8 blocks of the break, and the lake stays full. Re-plugged, every voxel returns to its generated value. `fourColumnCave` is permanent end to end, and its break at (63, 54, 8) lets out a flow of at most 12 blocks. `lakeBySea` keeps its explicit classes as finite (player) water on permanent water.
+- **F1** (fast and quick read the same): `convergeTicks` 35, `tickLogDiffs` 0, `volumeDrift` 0, `returnMismatch` 0, `restTicks` **8,235**, `revealArrivalMismatch` 0, `missing` `{}`. The max is still `lakeRimWide`, now as player water. It reads the same 8,235 ticks and the same 17,280 eighths as SP7c's uncapped run (S7c:1338; 8,178 was the cap-256 run, S7c:1277). `bigLakeRim` comes to rest in 160 ticks (`.out/F1.recorded.json`, `perFixture`):
+
+| fixture | restTicks | finite eighths before → after | absorbed | edits |
+|---|---|---|---|---|
+| loneSourcePlane | 40 | 0 → 0 | 0 | 0 |
+| springPlane | 40 | 0 → 0 | 0 | 0 |
+| springFallCut | 175 | 0 → 0 | 0 | 0 |
+| cappedSpringFront | 20 | 0 → 0 | 0 | 0 |
+| cappedLakeSpill | 655 | 446 → 446 | 0 | 0 |
+| feedingFlows | 15 | 0 → 0 | 0 | 0 |
+| lakeRim | 2,880 | 3,456 → 3,456 | 0 | 0 |
+| lakeRimWide | 8,235 | 17,280 → 17,280 | 0 | 0 |
+| bucketPlain | 15 | 0 → 8 | 0 | 8 |
+| lakeDent | 15 | 1,296 → 1,288 | 0 | −8 |
+| floodedCave | 1,580 | 2,048 → 2,048 | 0 | 0 |
+| fourColumnCave | 85 | 0 → 0 | 0 | 0 |
+| lakeBySea | 55 | 1,024 → 0 | 1,024 | 0 |
+| seaWallCave | 90 | 0 → 0 | 0 | 0 |
+| springIntoDrainedLake | 50 | 3,808 → 1,904 | 0 | −1,904 |
+| bigLakeRim | 160 | 0 → 0 | 0 | 0 |
+| cappedVoxelDrained (`volumeDrift` only) | 15 | 2 → 2 | −2 | −2 |
+
 ### Laptop session (Task 26)
 
 ### Milestone and exit (Tasks 27-28)

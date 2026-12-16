@@ -186,10 +186,12 @@ export function lakeRim(): SimScenario {
 /**
  * The wider lake (§3.8's second lake rim): a 96 × 96 box (x, z 0 … 95: column 4's classifier window, the lake's
  * last, lies inside it), y 24 … 34, stone up to y 25; east of the rim (x ≥ 17) stone up to y 32 holding a 60 × 12 × 3
- * lake of proto sources (x 18 … 77, z 18 … 29, y 30 … 32; 17,280 eighths), its west rim at x 17; west of it a valley
- * (x 5 … 16, z 18 … 29, floor y 25), walled up to y 34 everywhere else. Classified over a lake sample at level 32. The
- * rim broken at (17, 32, 24), in the gap column (1, 1), whose 3 × 3 (x 0 … 47) the lake crosses: beyond x 47 the
- * share's tilt stays.
+ * lake (x 18 … 77, z 18 … 29, y 30 … 32; 17,280 eighths), its west rim at x 17; west of it a valley (x 5 … 16,
+ * z 18 … 29, floor y 25), walled up to y 34 everywhere else. The world is generated without the lake (its pit dry);
+ * the lake is written as player water (bit 7, `FLUID_FINITE`), so it is finite whatever `classOf` says: generated, a
+ * body this size is permanent (SP7d D1, D11), and as player water the tilt beyond the gap column's 3 × 3 is still
+ * tested (SP7d §10.2). The rim broken at (17, 32, 24), in the gap column (1, 1), whose 3 × 3 (x 0 … 47) the lake
+ * crosses: beyond x 47 the share's tilt stays.
  */
 export function lakeRimWide(): SimScenario {
   const w = createSimWorld({ x0: 0, y0: 24, z0: 0, w: 96, h: 11, d: 96 }, (y) => (y <= 25 ? STONE : AIR));
@@ -199,10 +201,33 @@ export function lakeRimWide(): SimScenario {
       for (let y = 26; y <= top; y++) w.setBlock(x, y, z, STONE);
     }
   }
-  for (let y = 30; y <= 32; y++) for (let z = 18; z <= 29; z++) for (let x = 18; x <= 77; x++) w.setFluid(x, y, z, WATER_SOURCE);
+  for (let y = 30; y <= 32; y++) for (let z = 18; z <= 29; z++) for (let x = 18; x <= 77; x++) w.setBlock(x, y, z, AIR);
+  w.generate();
+  for (let y = 30; y <= 32; y++) for (let z = 18; z <= 29; z++) for (let x = 18; x <= 77; x++) w.write(x, y, z, (AIR << 8) | WATER_SOURCE | FLUID_FINITE);
+  return { name: 'lakeRimWide', world: w, edits: [[breakAt(17, 32, 24)]], seeds: [], meta: { gapY: 32, box: bandOf(w) } };
+}
+
+/**
+ * A big lake's rim (SP7d §10.2, D1, D11), built as `lakeRimWorld`: a 64 × 64 box (x, z 0 … 63; `createSimWorld`'s box
+ * is square in plan), y 22 … 34, stone up to y 25; for x ≤ 32 stone up to y 32, holding a 15 × 15 × 5 lake of proto
+ * sources (x, z 17 … 31, y 28 … 32; 1,125 voxels, all in column (1, 1)), its east rim at x 32; the valley floor at
+ * y 25 for x 33 … 44, z 17 … 31, walled up to y 34 everywhere else. Every column the lake, the rim and the valley
+ * touch has its 3 × 3 inside the box. Classified over a lake sample at level 32: the lake is permanent by size alone
+ * (over 1,000 voxels). The rim broken at (32, 32, 24) lets out a flow of at most 12 blocks and the lake stays full;
+ * re-plugged, the flow pulls back.
+ */
+export function bigLakeRim(): SimScenario {
+  const w = createSimWorld({ x0: 0, y0: 22, z0: 0, w: 64, h: 13, d: 64 }, (y) => (y <= 25 ? STONE : AIR));
+  for (let z = 0; z < 64; z++) {
+    for (let x = 0; x < 64; x++) {
+      const top = x <= 32 ? 32 : x <= 44 && z >= 17 && z <= 31 ? 25 : 34;
+      for (let y = 26; y <= top; y++) w.setBlock(x, y, z, STONE);
+    }
+  }
+  for (let y = 28; y <= 32; y++) for (let z = 17; z <= 31; z++) for (let x = 17; x <= 31; x++) w.setFluid(x, y, z, WATER_SOURCE);
   w.generate();
   w.classOf = w.classify(uniformSample({ lakeMask: 1, surfaceWaterLevel: 32 }));
-  return { name: 'lakeRimWide', world: w, edits: [[breakAt(17, 32, 24)]], seeds: [], meta: { gapY: 32, box: bandOf(w) } };
+  return { name: 'bigLakeRim', world: w, edits: [[breakAt(32, 32, 24)], [placeStone(32, 32, 24, AIR << 8)]], seeds: [], meta: { gapY: 32, box: bandOf(w) } };
 }
 
 /** A bucket on flat ground (§3.8, D6): 8/8 finite (144) placed at (0, 1, 0) on the plane. */
@@ -240,8 +265,9 @@ export function floodedCave(): SimScenario {
  * The four-column cave (§3.8, Point 2 (b); Task 9's, `fluidStep.test.ts`' `fourColumnCave`): solid stone (x, z
  * −32 … 79, y 44 … 64), the sea (untagged proto sources, x −16 … −1, y 50 … 62, z 0 … 15) and a tagged tube of proto
  * sources at y 55, z 8, x 0 … 63, joined to the sea inside column 0's window only; a dry chamber (x 58 … 68, y 46 … 53,
- * z 2 … 14) under the tube's far end. Classified over a sea sample at level 62 (the tube permanent at x < 16, finite
- * beyond); the tube's floor broken at its far end, (63, 54, 8).
+ * z 2 … 14) under the tube's far end. Classified over a sea sample at level 62: the tube permanent end to end (joined at
+ * column 0; 64 blocks long, past R-A′'s footprint; SP7d D11); the tube's floor broken at its far end, (63, 54, 8), lets
+ * out a flow of at most 12 blocks.
  */
 export function fourColumnCave(): SimScenario {
   const w = createSimWorld({ x0: -32, y0: 44, z0: -32, w: 112, h: 21, d: 112 }, () => STONE);
@@ -254,9 +280,10 @@ export function fourColumnCave(): SimScenario {
 }
 
 /**
- * A lake whose floor touches sea-connected cave water (§10, "a lake resting on permanent water"): in rock, permanent
- * cave water (proto sources x, z −8 … 7, y 1 … 3) and right on it a finite lake (x, z −4 … 3, y 4 … 5); the lake's
- * floor voxel (0, 4, 0) touched (a seed). Touched, it falls into the cave water and drains (absorbed).
+ * Finite (player) water on permanent water (§10, "a lake resting on permanent water"; generated water can no longer
+ * produce it: one body, SP7d D12): in rock, permanent cave water (proto sources x, z −8 … 7, y 1 … 3) and right on it
+ * finite water by explicit classes (x, z −4 … 3, y 4 … 5); its floor voxel (0, 4, 0) touched (a seed). Touched, it
+ * falls into the cave water and drains (absorbed).
  */
 export function lakeBySea(): SimScenario {
   const w = rock();
@@ -321,10 +348,10 @@ export function cappedVoxelDrained(): SimScenario {
   return { name: 'cappedVoxelDrained', world: w, edits: [[click(5, 1, -3, AIR << 8, w.value(5, 1, -3))]], seeds: [], meta: { box: bandOf(w) } };
 }
 
-/** Every §3.8 fixture, F1's `restTicks` (§12.1). */
+/** Every §3.8 fixture and SP7d's `bigLakeRim` (SP7d §10.2), F1's `restTicks` (§12.1). */
 export const REST_FIXTURES: readonly (() => SimScenario)[] = [
   loneSourcePlane, springPlane, springFallCut, cappedSpringFront, cappedLakeSpill, feedingFlows, lakeRim, lakeRimWide,
-  bucketPlain, lakeDent, floodedCave, fourColumnCave, lakeBySea, seaWallCave, springIntoDrainedLake,
+  bucketPlain, lakeDent, floodedCave, fourColumnCave, lakeBySea, seaWallCave, springIntoDrainedLake, bigLakeRim,
 ];
 
 /** The capped front of `cappedSpringFront` and `cappedLakeSpill` (bit 6 as generated, the corridor open past it). */

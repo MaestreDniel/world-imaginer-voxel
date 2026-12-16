@@ -10,6 +10,7 @@ import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOU
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_HOLD } from '../../src/world/blocks/kinds';
 import { staircaseWorld, type ProtoWorld } from '../harness/protoWorld';
+import { bigLakeRim, fourColumnCave, lakeRimWide, runScenario } from '../harness/simScenarios';
 import { createSimWorld, lakeRimWorld, runRounds, uniformSample, type SimWorld, type TickLogEntry } from '../harness/simWorld';
 
 const water = (level: number, falling = false, unsettled = false): number => packFluid(FLUID_WATER, level, falling, unsettled);
@@ -1443,5 +1444,44 @@ describe('the bucket: a take leaves a dent, a poured block a film or nothing (SP
     expect(sea.value(0, 2, 0), 'air after one water step').toBe(AIR << 8);
     expect(one.log.filter((e) => e.y === 1), 'the sea unchanged').toEqual([]);
     expect(t.absorbed).toBe(8);
+  });
+});
+
+/**
+ * SP7d's fixtures (spec §10.2, D1, D2, D11), run on the tick engine (`runScenario`): `bigLakeRim`, a lake over 1,000
+ * voxels the classifier makes permanent, its rim broken and re-plugged; `fourColumnCave`, the tube permanent end to
+ * end; `lakeRimWide` as player water (bit 7), so the tilt beyond the gap column's 3 × 3 is still tested.
+ */
+describe('SP7d fixtures (spec §10.2)', () => {
+  test('bigLakeRim: a lake over 1,000 voxels is permanent; its rim broken lets out a flow of at most 12 blocks and the lake stays full', () => {
+    const s = bigLakeRim();
+    expect(s.world.classOf(24, 30, 24)).toBe(CLASS_PERMANENT);
+    const r = runScenario({ ...s, edits: [s.edits[0]!] }, 20_000);
+    expect(r.atRest).toBe(true);
+    expect(r.missing).toBe(0);
+    within12(s.world, 32, 24);
+    for (let y = 28; y <= 32; y++) for (let z = 17; z <= 31; z++) for (let x = 17; x <= 31; x++) expect(s.world.value(x, y, z), `${x},${y},${z}`).toBe(s.world.generated(x, y, z));
+  });
+  test('bigLakeRim: re-plugged, the flow pulls back: every voxel equals its generated value with no entry', () => {
+    const s = bigLakeRim();
+    expect(runScenario(s, 20_000).atRest).toBe(true);
+    expectGenerated(s.world);
+  });
+  test('fourColumnCave: permanent end to end; the break at (63, 54, 8) lets out a flow of at most 12 blocks and the tube stays full', () => {
+    const s = fourColumnCave();
+    for (let x = 0; x <= 63; x++) expect(s.world.classOf(x, 55, 8), `x ${x}`).toBe(CLASS_PERMANENT);
+    expect(runScenario(s, 20_000).atRest).toBe(true);
+    within12(s.world, 63, 8);
+    for (let x = 0; x <= 63; x++) expect(s.world.value(x, 55, 8), `x ${x}`).toBe(s.world.generated(x, 55, 8));
+  });
+  test('lakeRimWide (player water): the lake drains inside the gap column\'s 3 × 3 and keeps the 1/8-per-block tilt beyond it', () => {
+    const s = lakeRimWide();
+    expect(fluidFinite(s.world.value(24, 32, 24) & 0xFF)).toBe(true);
+    expect(runScenario(s, 20_000).atRest).toBe(true);
+    for (let z = 18; z <= 29; z++) {
+      for (let x = 18; x <= 47; x++) expect(eighthsAt(s.world, x, 32, z), `inside at ${x},${z}`).toBeLessThanOrEqual(1);
+      for (let x = 48; x <= 77; x++) expect(eighthsAt(s.world, x, 32, z) - eighthsAt(s.world, x - 1, 32, z), `the tilt at ${x},${z}`).toBeLessThanOrEqual(1);
+    }
+    expect(eighthsAt(s.world, 77, 32, 24), 'the far end still full').toBe(8);
   });
 });

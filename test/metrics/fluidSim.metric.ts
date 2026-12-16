@@ -250,6 +250,7 @@ test('F1 recorded', () => {
   expect(REST_FIXTURES.map((m) => m.name)).toEqual([
     'loneSourcePlane', 'springPlane', 'springFallCut', 'cappedSpringFront', 'cappedLakeSpill', 'feedingFlows', 'lakeRim',
     'lakeRimWide', 'bucketPlain', 'lakeDent', 'floodedCave', 'fourColumnCave', 'lakeBySea', 'seaWallCave', 'springIntoDrainedLake',
+    'bigLakeRim',
   ]);
   // The capped fronts (§3.8, approval II): each spill stopped at the cap 12, its front (12, 6, 0) capped (bit 6) with
   // the corridor open past it, (13, 6, 0) air, as `fluidStep.test.ts`' `lakeStaircase` and the spring's staircase.
