@@ -51,6 +51,7 @@ function rig(delayMs = 0) {
     const reply = (refused: EditedMsg['refused']): EditedMsg => ({
       type: 'edited', id: 1, prev, next, dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused, relightMs: 0, editMs: 0,
       limboMax: 0, subBatchMaxMs: 0,
+      gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
     });
     const batch = new Map<string, number>();
     for (const e of edits) {

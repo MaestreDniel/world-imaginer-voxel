@@ -66,6 +66,14 @@
  * or false over the batch, so the main thread keeps its entry set without the whole set on every reply. The
  * DiffStore's own dirty-column set (SP5b §3.2) is marked by its `set` and `remove`, the restores included.
  *
+ * **The gather-take** (SP7d spec §9.3, D5, D23): a batch of exactly one edit that is an empty bucket's take, accepted
+ * by validation with the `currentClass` hook given, also takes from the connected finite water around the aimed voxel
+ * (`gatherPlan`, read inside the read section): up to a full block in all, from at most `GATHER_MAX_VOXELS` voxels. The
+ * gathered voxels are written after the edit through the same section writer and sub-batch, their entries by the
+ * per-edit rule (`entryFor`), their columns in `dirty`, `entryAdded` and `entryRemoved`, and `hooks.written` called for
+ * each after the edit's own call, in take order; the result returns them with their entries before and after
+ * (`gathered`, `gatheredPrev`, `gatheredNext`), which the page records in the same history step, so undo is exact.
+ *
  * SP5c (spec §3.3, D22): `readVolume` reads a box of at most `MAX_COPY_SIDE` a side for the `copy` message, in one read
  * section, a box outside the world answered `'outside'` with nothing read; `MAX_STEP_EDITS` is the one declaration of
  * the batch's length cap (both caps declared in the leaf `editLimits.ts`, SP7d D18, and re-exported here).
@@ -76,7 +84,7 @@ import {
   createRelightScratch, createRelightSeeds, EDGE_E, EDGE_N, EDGE_NE, EDGE_NW, EDGE_S, EDGE_SE, EDGE_SW, EDGE_W, relight, relightMany,
   type RelightAccess, type RelightReport, type RelightScratch, type RelightSeeds,
 } from '../light/relight';
-import { FLUID_FINITE, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, NO_FLUID } from '../world/blocks/fluid';
+import { FLUID_FINITE, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, NO_FLUID, packFluid, volumeOf } from '../world/blocks/fluid';
 import { AIR, FLUID_MODE } from '../world/blocks/index';
 import { FLUID_MODE_BLOCK, FLUID_MODE_HOLD } from '../world/blocks/kinds';
 import type { ColumnDiff, ColumnView, EditWriter } from '../world/store/api';
@@ -85,6 +93,7 @@ import { StoreFull, type VoxelStore } from '../world/store/store';
 import { NO_ENTRY, type DiffStore } from './diffStore';
 import { MAX_COPY_SIDE } from './editLimits';
 import { CLASS_FINITE } from './permanence';
+import { GATHER_MAX_VOXELS, GATHER_RADIUS } from './simLimits';
 
 /**
  * One voxel edit (§2.1): world block coordinates (y −64 … 319), `value` the voxel's new `state << 8 | fluid` (ignored
@@ -130,6 +139,10 @@ export type EditRefusal = 'unloaded' | 'changed' | 'noProto' | 'full' | 'permane
  * SP5b D20). `limboMax` is the most entries in the calling thread's limbo at the end of any sub-batch, before its
  * `exitRead` (0 for a refusal before any write; on a late `'full'`, the rolled-back sub-batch and the compensating
  * pass's count too), and `subBatchMaxMs` the longest sub-batch on `now` (SP5c spec §3.2).
+ * SP7d (spec §9.3, D23): `gathered` holds x, y, z of each voxel a take gathered (`gatherPlan`), in take order, and
+ * `gatheredPrev[i]` and `gatheredNext[i]` voxel i's DiffStore entries before and after, as `prev` and `next`; all three
+ * have length 0 on every batch that gathers nothing (a refused one included), with `gathered.length` 3 ×
+ * `gatheredPrev.length` and at most `GATHER_MAX_VOXELS − 1` voxels.
  * Every array is fresh (transferable).
  */
 export interface EditResult {
@@ -143,6 +156,9 @@ export interface EditResult {
   readonly editMs: number;
   readonly limboMax: number;
   readonly subBatchMaxMs: number;
+  readonly gathered: Int32Array;
+  readonly gatheredPrev: Uint32Array;
+  readonly gatheredNext: Uint32Array;
 }
 
 /** The 3 × 3's sections: 9 columns (index dz·3 + dx) of 24 sections. */
@@ -445,6 +461,83 @@ function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Ar
   return null;
 }
 
+/**
+ * What the gather-take reads (SP7d spec §9.3): a voxel's value (`state << 8 | fluid`), the class of the water it holds
+ * now (`CLASS_FINITE`, `CLASS_PERMANENT` or `CLASS_MISSING`), and whether every column of (cx, cz)'s 3 × 3 is Published
+ * (in `applyEdits`, also (cx, cz)'s generated view retained, so its entry can be computed).
+ */
+export interface GatherRead {
+  value(x: number, y: number, z: number): number;
+  currentClass(x: number, y: number, z: number): number;
+  published3x3(cx: number, cz: number): boolean;
+}
+
+/**
+ * A take's gather (SP7d spec §9.3): `pos` holds x, y, z per gathered voxel in take order, `written` each one's value
+ * after the take, `eighths` the eighths taken in all, the aimed voxel's included (0 when nothing is gathered).
+ */
+export interface GatherPlan {
+  readonly pos: Int32Array;
+  readonly written: Uint32Array;
+  readonly eighths: number;
+}
+
+/** The walk's steps in take order among one voxel's neighbours (§9.3): +y, −x, +x, −z, +z, −y (x, y, z each). */
+const GATHER_STEPS = [0, 1, 0, -1, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 1, 0, -1, 0] as const;
+/** The side of the cube around the aimed voxel that holds the walk's radius-`GATHER_RADIUS` diamond. */
+const GATHER_SIDE = 2 * GATHER_RADIUS + 1;
+
+/**
+ * The empty bucket's gather-take at (x, y, z) (SP7d spec §9.3, D5, D23): empty (`eighths` 0) unless the aimed voxel
+ * holds water of class `CLASS_FINITE` below 8/8 (n0 eighths). Otherwise a FIFO BFS from the aimed voxel, each voxel's
+ * neighbours in the order +y, −x, +x, −z, +z, −y (so the take order is by BFS distance, then that order), steps only
+ * into voxels within Manhattan distance `GATHER_RADIUS` of the aimed one whose column's 3 × 3 is Published and that
+ * hold water of class `CLASS_FINITE` (never through permanent water, lava, a missing class or a column skipped as not
+ * Published). It takes whole volumes in take order until 8 − n0 more eighths are taken, from at most
+ * `GATHER_MAX_VOXELS − 1` voxels: a whole one is written `state << 8` (its block state kept, no fluid); the last may
+ * be partial, m held and k taken, written finite with m − k eighths, not falling, bit 6 clear (the sim fixes its
+ * falling bit). The aimed voxel itself is the edit's (`editedValue`), not listed.
+ */
+export function gatherPlan(read: GatherRead, x: number, y: number, z: number): GatherPlan {
+  const f0 = read.value(x, y, z) & 0xFF;
+  const n0 = volumeOf(f0);
+  if (fluidType(f0) !== FLUID_WATER || n0 >= 8 || read.currentClass(x, y, z) !== CLASS_FINITE) {
+    return { pos: new Int32Array(0), written: new Uint32Array(0), eighths: 0 };
+  }
+  const most = GATHER_MAX_VOXELS - 1;
+  const pos: number[] = [];
+  const written: number[] = [];
+  /** The cube's cells already met, `((dx + R) · S + dy + R) · S + dz + R`. */
+  const seen = new Uint8Array(GATHER_SIDE ** 3);
+  seen[((GATHER_RADIUS * GATHER_SIDE + GATHER_RADIUS) * GATHER_SIDE) + GATHER_RADIUS] = 1;
+  /** The FIFO queue, x, y, z per voxel: the aimed one, then each gathered one as it is taken. */
+  const queue: number[] = [x, y, z];
+  let need = 8 - n0;
+  for (let q = 0; q < queue.length && need > 0 && written.length < most; q += 3) {
+    for (let d = 0; d < GATHER_STEPS.length && need > 0 && written.length < most; d += 3) {
+      const nx = queue[q]! + GATHER_STEPS[d]!;
+      const ny = queue[q + 1]! + GATHER_STEPS[d + 1]!;
+      const nz = queue[q + 2]! + GATHER_STEPS[d + 2]!;
+      if (Math.abs(nx - x) + Math.abs(ny - y) + Math.abs(nz - z) > GATHER_RADIUS || !yInWorld(ny)) continue;
+      const cell = ((nx - x + GATHER_RADIUS) * GATHER_SIDE + ny - y + GATHER_RADIUS) * GATHER_SIDE + nz - z + GATHER_RADIUS;
+      if (seen[cell] !== 0) continue;
+      seen[cell] = 1;
+      if (!read.published3x3(nx >> 4, nz >> 4)) continue;
+      const v = read.value(nx, ny, nz);
+      const f = v & 0xFF;
+      if (fluidType(f) !== FLUID_WATER || read.currentClass(nx, ny, nz) !== CLASS_FINITE) continue;
+      const m = volumeOf(f);
+      const k = Math.min(m, need);
+      need -= k;
+      const state = v >>> 8;
+      pos.push(nx, ny, nz);
+      written.push(k === m ? state << 8 : ((state << 8) | packFluid(FLUID_WATER, 8 - (m - k), false, false, true)) >>> 0);
+      queue.push(nx, ny, nz);
+    }
+  }
+  return { pos: Int32Array.from(pos), written: Uint32Array.from(written), eighths: 8 - need };
+}
+
 /** Adds column (cx, cz) to `set` and the neighbours that `edges` (`EDGE_*` bits) face. */
 function addWithEdges(set: Set<number>, cx: number, cz: number, edges: number): void {
   set.add(colKey(cx, cz));
@@ -712,6 +805,8 @@ export interface EditHooks {
  * needs depth 0). `now` is the clock behind `relightMs` (the relights' sum), `subBatchMaxMs` (the longest sub-batch)
  * and `editMs` (the whole call); `hooks` as `EditHooks` says. Each edit writes `editedValue`'s value (SP7c §6.2, §6.3);
  * a `looseFluid` edit whose value is the one it replaces (a bucket poured into water) writes nothing, its entry kept.
+ * A batch of exactly one take (`bucket: 'take'`) with the `currentClass` hook gathers (`gatherPlan`, SP7d spec §9.3):
+ * see the module comment; a longer batch, or no `currentClass` hook, gathers nothing.
  */
 export function applyEdits(
   store: VoxelStore, diffs: DiffStore, s: EditScratch, edits: readonly Edit[], now: () => number, hooks?: EditHooks,
@@ -780,6 +875,14 @@ export function applyEdits(
     }
   };
 
+  /** The gather-take's plan (SP7d spec §9.3, D23): empty unless the batch is one take that gathers. */
+  let plan: GatherPlan = { pos: new Int32Array(0), written: new Uint32Array(0), eighths: 0 };
+  /** Each gathered voxel's DiffStore entry before and after it, as `prev` and `next`. */
+  let gatheredPrev = new Uint32Array(0);
+  let gatheredNext = new Uint32Array(0);
+  /** Per gathered voxel: 1 once its entry was recorded (a rollback restores it from `gatheredPrev`). */
+  let gRecorded = new Uint8Array(0);
+
   store.enterRead();
   reading = true;
   try {
@@ -788,10 +891,34 @@ export function applyEdits(
     // either pool could not hold one more sub-batch's worst case.
     if (refused === null && n > SUB_BATCH
       && (headroom(store.blockPool) < HEADROOM_BLOCK_SLOTS || headroom(store.bytePool) < HEADROOM_BYTE_SLOTS)) refused = 'full';
+    const currentClass = hooks?.currentClass?.bind(hooks);
+    if (refused === null && n === 1 && edits[0]!.bucket === 'take' && currentClass !== undefined) {
+      // The gather-take (SP7d spec §9.3, D23), read inside the read section before any write. A voxel whose entry
+      // cannot be computed (its column's generated view gone) is skipped like a non-Published one.
+      const e = edits[0]!;
+      plan = gatherPlan({
+        value: (x, y, z) => (store.blockAt(x, y, z) << 8) | store.fluidAt(x, y, z),
+        currentClass,
+        published3x3: (cx, cz) => {
+          for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (!published(store, cx + dx, cz + dz)) return false;
+          return store.generated(cx, cz) !== null;
+        },
+      }, e.x, e.y, e.z);
+      gatheredPrev = new Uint32Array(plan.written.length);
+      gatheredNext = new Uint32Array(plan.written.length);
+      gRecorded = new Uint8Array(plan.written.length);
+    }
+    const gn = plan.written.length;
     if (refused === null) {
       for (const e of edits) {
         const key = colKey(e.x >> 4, e.z >> 4);
         if (!had.has(key)) had.set(key, diffs.has(e.x >> 4, e.z >> 4));
+      }
+      for (let i = 0; i < gn; i++) {
+        const gcx = plan.pos[3 * i]! >> 4;
+        const gcz = plan.pos[3 * i + 2]! >> 4;
+        const key = colKey(gcx, gcz);
+        if (!had.has(key)) had.set(key, diffs.has(gcx, gcz));
       }
       /** The sub-batch's edits by section (D28's lever 4). */
       const groupOf = new Map<number, number>();
@@ -869,11 +996,58 @@ export function applyEdits(
               order[recorded++] = k;
             }
           }
+          // The gathered voxels (SP7d spec §9.3, D23; only a one-edit batch gathers, so this is its one sub-batch):
+          // after the edit, through the same writer, a section at a time in the order of each section's first voxel
+          // (within one, take order), each section's entries by the per-edit rule after its write.
+          if (gn > 0) {
+            const gDone = new Uint8Array(gn);
+            const gIdx = new Int32Array(gn);
+            const gValues = new Uint32Array(gn);
+            const gOf = new Int32Array(gn);
+            for (let i = 0; i < gn; i++) {
+              if (gDone[i] !== 0) continue;
+              const cx = plan.pos[3 * i]! >> 4;
+              const cz = plan.pos[3 * i + 2]! >> 4;
+              const sy = (plan.pos[3 * i + 1]! + 64) >> 4;
+              let nw = 0;
+              for (let j = i; j < gn; j++) {
+                const gx = plan.pos[3 * j]!;
+                const gy = plan.pos[3 * j + 1]!;
+                const gz = plan.pos[3 * j + 2]!;
+                if (gDone[j] !== 0 || gx >> 4 !== cx || gz >> 4 !== cz || (gy + 64) >> 4 !== sy) continue;
+                gDone[j] = 1;
+                gIdx[nw] = (((gy + 64) & 15) << 8) | ((gz & 15) << 4) | (gx & 15);
+                gValues[nw] = plan.written[j]!;
+                gOf[nw++] = j;
+              }
+              writer.write(cx, cz, sy, gIdx, gValues, nw);
+              const p = store.generated(cx, cz)!;
+              for (let t = 0; t < nw; t++) {
+                const j = gOf[t]!;
+                const idx = gIdx[t]!;
+                gatheredPrev[j] = diffs.get(cx, cz, sy, idx);
+                gRecorded[j] = 1;
+                const entry = entryFor(gValues[t]!, generatedAt(p, plan.pos[3 * j]!, plan.pos[3 * j + 1]!, plan.pos[3 * j + 2]!), false);
+                if (entry === NO_ENTRY) diffs.remove(cx, cz, sy, idx);
+                else diffs.set(cx, cz, sy, idx, entry);
+                gatheredNext[j] = diffs.get(cx, cz, sy, idx);
+              }
+            }
+          }
           writer.publishAll();
         } catch (err) {
           // Any throw after validation runs the same recovery over its own sub-batch (SIM-2): its writers, heightmaps
           // and entries (in reverse, from `prev`), loops limited to this sub-batch, so the published ones stay intact.
           writer.rollback();
+          for (let j = gn - 1; j >= 0; j--) {
+            if (gRecorded[j] === 0) continue;
+            const gx = plan.pos[3 * j]!;
+            const gy = plan.pos[3 * j + 1]!;
+            const gz = plan.pos[3 * j + 2]!;
+            const idx = (((gy + 64) & 15) << 8) | ((gz & 15) << 4) | (gx & 15);
+            if (gatheredPrev[j] === NO_ENTRY) diffs.remove(gx >> 4, gz >> 4, (gy + 64) >> 4, idx);
+            else diffs.set(gx >> 4, gz >> 4, (gy + 64) >> 4, idx, gatheredPrev[j]!);
+          }
           for (let j = recorded - 1; j >= 0; j--) restoreEntry(order[j]!);
           if (!(err instanceof StoreFull)) throw err;
           // A StoreFull (another thread took the headroom after the check) refuses the batch: the rolled-back slots
@@ -906,6 +1080,8 @@ export function applyEdits(
       const e = edits[k]!;
       if (e.still !== true && written[k] !== prevValue[k]) hooks.written(e.x, e.y, e.z);
     }
+    // The gathered voxels (SP7d spec §9.3), each changed, after the edit's own call, in take order.
+    for (let i = 0; i < plan.written.length; i++) hooks.written(plan.pos[3 * i]!, plan.pos[3 * i + 1]!, plan.pos[3 * i + 2]!);
   }
   // A refused batch left the DiffStore as it found it: no change to report.
   const added: number[] = [];
@@ -928,6 +1104,10 @@ export function applyEdits(
     editMs: now() - t0,
     limboMax,
     subBatchMaxMs,
+    // A refused batch gathers nothing.
+    gathered: refused === null ? plan.pos : new Int32Array(0),
+    gatheredPrev: refused === null ? gatheredPrev : new Uint32Array(0),
+    gatheredNext: refused === null ? gatheredNext : new Uint32Array(0),
   };
 }
 

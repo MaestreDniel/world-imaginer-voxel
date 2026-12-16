@@ -21,10 +21,11 @@ import { createDiffStore, NO_ENTRY, type DiffStore } from '../../src/sim/diffSto
 import { voxelClass, type ClassOf } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import {
-  applyEdits, createEditScratch, createSectionWriter, generatedAt, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, MAX_COPY_SIDE, MAX_STEP_EDITS, readDiff, readVolume, SUB_BATCH,
-  validateStats, type Edit, type EditHooks, type EditRefusal, type EditResult,
+  applyEdits, createEditScratch, createSectionWriter, gatherPlan, generatedAt, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, MAX_COPY_SIDE, MAX_STEP_EDITS, readDiff, readVolume, SUB_BATCH,
+  validateStats, type Edit, type EditHooks, type EditRefusal, type EditResult, type GatherRead,
 } from '../../src/sim/edits';
-import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { GATHER_MAX_VOXELS } from '../../src/sim/simLimits';
+import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, FLUID_MODE, GLASS, ICE, LADDER, OAK_PLANKS, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import type { ColumnDiff } from '../../src/world/store/api';
@@ -1777,5 +1778,199 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     expect(calls).toEqual([[W.x, W.y, W.z], [W.x, W.y, W.z]]);
     regen(W);
     expect(at(W)).toBe(SOURCE);
+  });
+});
+
+describe('the gather-take (SP7d spec §9.3, D5, D23)', () => {
+  /** Finite water holding n eighths, not falling (bit 7, bit 6 clear): what a partial take leaves. */
+  const F = (n: number): number => val(AIR, packFluid(FLUID_WATER, 8 - n, false, false, true));
+  /** Marks for the fake: voxels ('x,y,z') holding permanent water, lava or water of a missing class; columns ('cx,cz') whose 3 × 3 is not Published. */
+  interface Marks { readonly permanent?: readonly string[]; readonly lava?: readonly string[]; readonly missing?: readonly string[]; readonly unpublished?: readonly string[] }
+  /** A fake `GatherRead`: `cells` maps 'x,y,z' to eighths of finite water, every other voxel dry air, `marks` as `Marks`. */
+  const films = (cells: Readonly<Record<string, number>>, marks: Marks = {}): GatherRead => ({
+    value(x, y, z) {
+      const k = `${x},${y},${z}`;
+      if (marks.lava?.includes(k) === true) return val(AIR, LAVA_SOURCE);
+      if (marks.permanent?.includes(k) === true || marks.missing?.includes(k) === true) return val(AIR, WATER_SOURCE);
+      const n = cells[k];
+      return n === undefined ? val(AIR) : F(n);
+    },
+    currentClass(x, y, z) {
+      const k = `${x},${y},${z}`;
+      return marks.permanent?.includes(k) === true ? CLASS_PERMANENT : marks.missing?.includes(k) === true ? CLASS_MISSING : CLASS_FINITE;
+    },
+    published3x3: (cx, cz) => marks.unpublished?.includes(`${cx},${cz}`) !== true,
+  });
+  const pos = (...ps: ReadonlyArray<readonly [number, number, number]>): number[] => ps.flat();
+
+  test('n0 = 8: nothing gathered', () => {
+    const p = gatherPlan(films({ '0,70,0': 8, '1,70,0': 1 }), 0, 70, 0);
+    expect([...p.pos]).toEqual([]);
+    expect([...p.written]).toEqual([]);
+    expect(p.eighths).toBe(0);
+  });
+
+  test('n0 < 8 on a plane: SP7c\'s `bucketPlain` residue taken whole; `written` six `AIR << 8`', () => {
+    const p = gatherPlan(films({ '0,70,0': 2, '-1,70,0': 1, '1,70,0': 1, '0,70,-1': 1, '0,70,1': 1, '-2,70,0': 1, '2,70,0': 1 }), 0, 70, 0);
+    expect([...p.pos]).toEqual(pos([-1, 70, 0], [1, 70, 0], [0, 70, -1], [0, 70, 1], [-2, 70, 0], [2, 70, 0]));
+    expect([...p.written]).toEqual(Array(6).fill(AIR << 8));
+    expect(p.eighths).toBe(8);
+  });
+
+  test('the order: BFS distance, then +y, −x, +x, −z, +z, −y', () => {
+    const p = gatherPlan(films({ '0,70,0': 1, '0,71,0': 1, '-1,70,0': 1, '1,70,0': 1, '0,70,-1': 1, '0,70,1': 1, '0,69,0': 1 }), 0, 70, 0);
+    expect([...p.pos]).toEqual(pos([0, 71, 0], [-1, 70, 0], [1, 70, 0], [0, 70, -1], [0, 70, 1], [0, 69, 0]));
+    expect(p.eighths).toBe(7);
+  });
+
+  test('the last voxel partial, finite m − k, not falling: `written` `[AIR << 8, F(3)]`', () => {
+    const p = gatherPlan(films({ '0,70,0': 3, '-1,70,0': 4, '1,70,0': 4 }), 0, 70, 0);
+    expect([...p.pos]).toEqual(pos([-1, 70, 0], [1, 70, 0]));
+    expect([...p.written]).toEqual([AIR << 8, F(3)]);
+    expect(p.eighths).toBe(8);
+  });
+
+  test.each<[string, Marks]>([
+    ['permanent water', { permanent: ['1,70,0'] }],
+    ['lava', { lava: ['1,70,0'] }],
+    ['`CLASS_MISSING`', { missing: ['1,70,0'] }],
+  ])('stopped by %s', (_n, marks) => {
+    const p = gatherPlan(films({ '0,70,0': 2, '-1,70,0': 1, '2,70,0': 6 }, marks), 0, 70, 0);
+    expect([...p.pos]).toEqual(pos([-1, 70, 0]));
+    expect(p.eighths).toBe(3);
+  });
+
+  test('radius 2', () => {
+    const cells: Record<string, number> = {};
+    for (let x = 0; x <= 5; x++) cells[`${x},70,0`] = 1;
+    const p = gatherPlan(films(cells), 0, 70, 0);
+    expect([...p.pos]).toEqual(pos([1, 70, 0], [2, 70, 0]));
+    expect(p.eighths).toBe(3);
+  });
+
+  test('at most 8 voxels changed: the aimed one and `GATHER_MAX_VOXELS − 1` gathered', () => {
+    const cells: Record<string, number> = {};
+    for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) cells[`${x},70,${z}`] = 1;
+    const p = gatherPlan(films(cells), 0, 70, 0);
+    expect([...p.pos]).toEqual(pos([-1, 70, 0], [1, 70, 0], [0, 70, -1], [0, 70, 1], [-2, 70, 0], [-1, 70, -1], [-1, 70, 1]));
+    expect(p.pos.length / 3).toBe(GATHER_MAX_VOXELS - 1);
+    expect(p.eighths).toBe(8);
+  });
+
+  test('a voxel whose column\'s 3 × 3 is not Published is skipped, not walked through', () => {
+    const p = gatherPlan(films({ '15,70,3': 2, '14,70,3': 1, '16,70,3': 1, '17,70,3': 1 }, { unpublished: ['1,0'] }), 15, 70, 3);
+    expect([...p.pos]).toEqual(pos([14, 70, 3]));
+    expect(p.eighths).toBe(3);
+  });
+
+  describe('in `applyEdits` on the canned store', () => {
+    const scratch = createEditScratch();
+    /** Lays each cell's eighths of finite water by an exact `set` of `F(n)` (an entry each). */
+    const lay = (s: VoxelStore, d: DiffStore, cells: Readonly<Record<string, number>>): void => {
+      for (const [k, n] of Object.entries(cells)) {
+        const [x, y, z] = k.split(',').map(Number) as [number, number, number];
+        expect(applyEdits(s, d, scratch, [set(x, y, z, F(n), valueAt(s, x, y, z))], now).refused).toBeNull();
+      }
+    };
+    /** The `written` calls and the hooks: `currentClass` finite for bit-7 water, permanent for other water. */
+    const hooked = (s: VoxelStore) => {
+      const calls: Array<[number, number, number]> = [];
+      const hooks: EditHooks = {
+        written: (x, y, z) => { calls.push([x, y, z]); },
+        currentClass: (x, y, z) => {
+          const f = s.fluidAt(x, y, z);
+          return fluidType(f) === FLUID_WATER && (f & FLUID_FINITE) === 0 ? CLASS_PERMANENT : CLASS_FINITE;
+        },
+      };
+      return { calls, hooks };
+    };
+    /** The empty bucket's edit at (x, y, z), which saw `v` there. */
+    const take = (x: number, y: number, z: number, v: number): Edit => ({ x, y, z, op: 'set', value: val(v >>> 8), expect: v, looseFluid: true, bucket: 'take' });
+    const lengths = (r: EditResult): number[] => [r.gathered.length, r.gatheredPrev.length, r.gatheredNext.length];
+    const PLANE = { '0,70,0': 2, '-1,70,0': 1, '1,70,0': 1, '0,70,-1': 1, '0,70,1': 1, '-2,70,0': 1, '2,70,0': 1 };
+
+    test('a take of 2/8 among six 1/8 films: every voxel dry; gathered in take order with entries before and after; written for the aimed voxel, then each gathered one', () => {
+      const s = cannedStore();
+      const d = createDiffStore();
+      lay(s, d, PLANE);
+      const { calls, hooks } = hooked(s);
+      const r = applyEdits(s, d, scratch, [take(0, 70, 0, F(2))], now, hooks);
+      expect(r.refused).toBeNull();
+      for (const k of Object.keys(PLANE)) {
+        const [x, y, z] = k.split(',').map(Number) as [number, number, number];
+        expect(valueAt(s, x, y, z), k).toBe(val(AIR));
+        expect(entry(d, x, y, z), k).toBe(NO_ENTRY);
+      }
+      expect([...r.prev, ...r.next]).toEqual([F(2), NO_ENTRY]);
+      expect([...r.gathered]).toEqual(pos([-1, 70, 0], [1, 70, 0], [0, 70, -1], [0, 70, 1], [-2, 70, 0], [2, 70, 0]));
+      expect([...r.gatheredPrev]).toEqual(Array(6).fill(F(1)));
+      expect([...r.gatheredNext]).toEqual(Array(6).fill(NO_ENTRY));
+      expect(calls).toEqual([[0, 70, 0], [-1, 70, 0], [1, 70, 0], [0, 70, -1], [0, 70, 1], [-2, 70, 0], [2, 70, 0]]);
+    });
+
+    test('Review Focus 1: a take at lx 15 gathering from the neighbouring column: its entries, entryRemoved, dirty; the step\'s inverse restores both columns exactly', () => {
+      const s = cannedStore();
+      const d = createDiffStore();
+      const cells = { '15,70,3': 2, '14,70,3': 1, '16,70,3': 1, '17,70,3': 1, '16,70,4': 1 };
+      lay(s, d, cells);
+      const { hooks } = hooked(s);
+      const r = applyEdits(s, d, scratch, [take(15, 70, 3, F(2))], now, hooks);
+      expect(r.refused).toBeNull();
+      expect([...r.gathered]).toEqual(pos([14, 70, 3], [16, 70, 3], [17, 70, 3], [16, 70, 4]));
+      expect([...r.gatheredPrev]).toEqual(Array(4).fill(F(1)));
+      expect([...r.gatheredNext]).toEqual(Array(4).fill(NO_ENTRY));
+      expect(cols(r.entryRemoved)).toEqual(names([0, 0], [1, 0]));
+      expect(cols(r.entryAdded)).toEqual([]);
+      expect(cols(r.dirty)).toEqual(names([0, 0], [1, 0]));
+      expect(d.has(1, 0)).toBe(false);
+      // The step's inverse as the history's undo posts it: the edit and the gathered voxels in reverse order, each a
+      // `set` to its entry before (`revert` for `NO_ENTRY`), `expect` its value now.
+      const step: Array<[number, number, number, number]> = [[15, 70, 3, r.prev[0]!]];
+      for (let i = 0; i < r.gatheredPrev.length; i++) step.push([r.gathered[3 * i]!, r.gathered[3 * i + 1]!, r.gathered[3 * i + 2]!, r.gatheredPrev[i]!]);
+      const inverse: Edit[] = step.reverse().map(([x, y, z, before]) => (before === NO_ENTRY
+        ? { x, y, z, op: 'revert', value: 0, expect: valueAt(s, x, y, z) }
+        : set(x, y, z, before, valueAt(s, x, y, z))));
+      const u = applyEdits(s, d, scratch, inverse, now);
+      expect(u.refused).toBeNull();
+      for (const [k, n] of Object.entries(cells)) {
+        const [x, y, z] = k.split(',').map(Number) as [number, number, number];
+        expect(valueAt(s, x, y, z), k).toBe(F(n));
+        expect(entry(d, x, y, z), k).toBe(F(n));
+      }
+      expect(cols(u.entryAdded)).toEqual(names([0, 0], [1, 0]));
+      expect(lengths(u)).toEqual([0, 0, 0]);
+    });
+
+    test('a take on 8/8 finite gathers nothing; a take on permanent water is refused `permanent` with nothing gathered; a set batch and a take without `currentClass` gather nothing', () => {
+      const full = cannedStore();
+      const dFull = createDiffStore();
+      lay(full, dFull, { '0,70,0': 8, '1,70,0': 1 });
+      const r8 = applyEdits(full, dFull, scratch, [take(0, 70, 0, F(8))], now, hooked(full).hooks);
+      expect(r8.refused).toBeNull();
+      expect(lengths(r8)).toEqual([0, 0, 0]);
+      expect([valueAt(full, 0, 70, 0), valueAt(full, 1, 70, 0)]).toEqual([val(AIR), F(1)]);
+
+      const sea = cannedStore();
+      const dSea = createDiffStore();
+      lay(sea, dSea, { '1,70,0': 1 });
+      expect(applyEdits(sea, dSea, scratch, [set(0, 70, 0, val(AIR, WATER_SOURCE), val(AIR))], now).refused).toBeNull();
+      const rp = applyEdits(sea, dSea, scratch, [take(0, 70, 0, val(AIR, WATER_SOURCE))], now, hooked(sea).hooks);
+      expect(rp.refused).toBe('permanent');
+      expect(lengths(rp)).toEqual([0, 0, 0]);
+      expect([valueAt(sea, 0, 70, 0), valueAt(sea, 1, 70, 0)]).toEqual([val(AIR, WATER_SOURCE), F(1)]);
+
+      const plain = cannedStore();
+      const dPlain = createDiffStore();
+      lay(plain, dPlain, { '0,70,0': 2, '1,70,0': 1 });
+      const rs = applyEdits(plain, dPlain, scratch, [set(0, 70, 0, val(AIR), F(2))], now, hooked(plain).hooks);
+      expect(rs.refused).toBeNull();
+      expect(lengths(rs)).toEqual([0, 0, 0]);
+      expect(valueAt(plain, 1, 70, 0)).toBe(F(1));
+      lay(plain, dPlain, { '0,70,0': 2 });
+      const rt = applyEdits(plain, dPlain, scratch, [take(0, 70, 0, F(2))], now, { written: () => {} });
+      expect(rt.refused).toBeNull();
+      expect(lengths(rt)).toEqual([0, 0, 0]);
+      expect([valueAt(plain, 0, 70, 0), valueAt(plain, 1, 70, 0)]).toEqual([val(AIR), F(1)]);
+    });
   });
 });

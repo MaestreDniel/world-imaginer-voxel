@@ -197,9 +197,12 @@ describe('the sim handler on a shared seed-42 region (SP5a spec §2.1)', () => {
     // Written through the sim's own attachment: the main thread reads the voxel and the bumped version.
     expect(valueAt(store, x, y, z)).toBe(val(STONE));
     expect(blockVersion(store, C[0], C[1])).toBe(bv + 1);
-    // Every array of the result is transferred whole.
-    expect(r.transfer).toEqual([m.prev.buffer, m.next.buffer, m.dirty.buffer, m.entryAdded.buffer, m.entryRemoved.buffer]);
-    for (const a of [m.prev, m.next, m.dirty, m.entryAdded, m.entryRemoved]) expect(a.byteLength).toBe(a.buffer.byteLength);
+    // Every array of the result is transferred whole (SP7d §9.3: the gathered voxels' three too, empty for a set).
+    expect(r.transfer).toEqual([
+      m.prev.buffer, m.next.buffer, m.dirty.buffer, m.entryAdded.buffer, m.entryRemoved.buffer, m.gathered.buffer, m.gatheredPrev.buffer, m.gatheredNext.buffer,
+    ]);
+    expect([m.gathered.length, m.gatheredPrev.length, m.gatheredNext.length]).toEqual([0, 0, 0]);
+    for (const a of [m.prev, m.next, m.dirty, m.entryAdded, m.entryRemoved, m.gathered, m.gatheredPrev, m.gatheredNext]) expect(a.byteLength).toBe(a.buffer.byteLength);
     // A refusal comes back as a result too: the same voxel, expected at its old value, is `changed`.
     const refused = edited(post([set(x, y, z, val(DIRT), before)]));
     expect(refused.refused).toBe('changed');

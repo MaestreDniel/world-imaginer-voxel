@@ -2241,6 +2241,7 @@ describe('editPathNotices: the streaming route\'s edit path notices (SP5c spec �
     answer!({
       type: 'edited', id: 1, prev: new Uint32Array(32768), next: new Uint32Array(32768), dirty: new Float64Array(0),
       entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0,
+      gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
     });
     expect(await p).toMatchObject({ ok: true });
     expect(text()).not.toContain('Working on');
@@ -3891,6 +3892,7 @@ describe('autosave in the saved world: Reloads reopen /?world, navigations and f
         setTimeout(() => resolve({
           type: 'edited', id: 1, prev: new Uint32Array(edits.length), next: Uint32Array.from(edits, (e) => e.value), dirty: new Float64Array(0),
           entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0,
+          gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
         }), replyMs);
       }),
     };
@@ -5313,6 +5315,7 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
     const reply = (refused: EditedMsg['refused'], prev: Uint32Array, next: Uint32Array): EditedMsg => ({
       type: 'edited', id: posted.length, prev, next, dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
       refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0,
+      gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
     });
     const sim = {
       failed: false,
@@ -5635,6 +5638,7 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
     const reply = (refused: EditedMsg['refused'], prev: Uint32Array, next: Uint32Array): EditedMsg => ({
       type: 'edited', id: posted.length, prev, next, dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
       refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0,
+      gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
     });
     const sim = {
       failed: false,
