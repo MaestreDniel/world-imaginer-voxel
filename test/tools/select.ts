@@ -169,7 +169,7 @@ export function commandsFor(sel: Selection): readonly string[] {
   const out = [
     'npm run typecheck',
     'npx vitest run --project arch --maxWorkers=4',
-    `npx vitest run --project unit --project integration --project metrics-fast ${[...shared].sort().join(' ')} --maxWorkers=4`,
+    `npx vitest run --project unit --project integration --project integration-serial --project metrics-fast ${[...shared].sort().join(' ')} --maxWorkers=4`,
   ];
   for (const f of CAVES_FILES) if (cavesWhole.has(f)) out.push(`npx vitest run --project ${projectOf(f)} ${f} --maxWorkers=2`);
   for (const f of [...scoped.keys()].sort()) {
