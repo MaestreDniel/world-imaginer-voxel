@@ -16,19 +16,12 @@ export default defineConfig({
     projects: [
       // Several unit tests make ~1M evaluations (spline test 6, q15): ~2.5 s locally, ~6 s on a CI runner.
       { test: { name: 'unit', include: ['test/unit/**/*.test.ts'], testTimeout: 30_000 } },
-      // Real worker threads, after the other projects. Their time checks are 2-30 s deadlines, so the files run in
-      // parallel (SP7d spec §7.1, trial B); the wall-clock file (abort.test.ts: 50 ms) runs alone after them in
-      // `integration-serial`, so no other file's threads take the CPUs it needs.
+      // Real worker threads with wall-clock bounds (abort.test.ts: 50 ms). They run after the other projects, one file
+      // at a time, so the parallel forks of the suite do not take the CPUs their threads need.
       {
         test: {
-          name: 'integration', include: ['test/integration/**/*.test.ts'], exclude: ['test/integration/abort.test.ts'],
-          testTimeout: 120_000, sequence: { groupOrder: 1 },
-        },
-      },
-      {
-        test: {
-          name: 'integration-serial', include: ['test/integration/abort.test.ts'], testTimeout: 120_000,
-          fileParallelism: false, sequence: { groupOrder: 2 },
+          name: 'integration', include: ['test/integration/**/*.test.ts'], testTimeout: 120_000,
+          fileParallelism: false, sequence: { groupOrder: 1 },
         },
       },
       { test: { name: 'arch', include: ['test/arch/**/*.test.ts'] } },

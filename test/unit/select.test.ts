@@ -53,7 +53,7 @@ test('commandsFor: typecheck, arch, one shared run with the sentinels, caves alo
   );
   expect(commandsFor(sel)).toEqual([
     'npm run typecheck', 'npx vitest run --project arch --maxWorkers=4',
-    'npx vitest run --project unit --project integration --project integration-serial --project metrics-fast test/metrics/fluidSim.metric.ts test/unit/columnStage.test.ts test/unit/meshFluid.test.ts test/unit/permanence.test.ts test/unit/simHandler.test.ts test/unit/store.test.ts --maxWorkers=4',
+    'npx vitest run --project unit --project integration --project metrics-fast test/metrics/fluidSim.metric.ts test/unit/columnStage.test.ts test/unit/meshFluid.test.ts test/unit/permanence.test.ts test/unit/simHandler.test.ts test/unit/store.test.ts --maxWorkers=4',
     'npx vitest run --project unit test/unit/cavesMetric.test.ts --maxWorkers=2',
     "npx vitest run --project metrics-fast test/metrics/caves.metric.ts -t '^(?:A2)\\b' --maxWorkers=2",
   ]);
