@@ -3,6 +3,7 @@ import { CAVE_KIND } from '../../src/core/constants';
 import { springOutlet } from '../../src/gen/fluids/reveal';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
+import type { Edit } from '../../src/sim/edits';
 import { createStepper, finiteCode, voxelClass, type ClassOf, type Stepper } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
@@ -10,7 +11,7 @@ import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOU
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_HOLD } from '../../src/world/blocks/kinds';
 import { staircaseWorld, type ProtoWorld } from '../harness/protoWorld';
-import { bigLakeRim, fourColumnCave, lakeRimWide, runScenario } from '../harness/simScenarios';
+import { bigLakeRim, fourColumnCave, lakeRimWide, runScenario, shoreSpread } from '../harness/simScenarios';
 import { createSimWorld, lakeRimWorld, runRounds, uniformSample, type SimWorld, type TickLogEntry } from '../harness/simWorld';
 
 const water = (level: number, falling = false, unsettled = false): number => packFluid(FLUID_WATER, level, falling, unsettled);
@@ -518,7 +519,7 @@ describe('the stepper: finite water falls first, then shares in eighths (SP7c §
     for (const [x, y, z] of band(w)) expect(fluidAt(w, x, y, z) & 64, `${x},${y},${z}`).toBe(0);
   });
 
-  test('a share goes only toward the nearest room below; with no candidate side toward it, nothing is shared', () => {
+  test('a share goes only toward the nearest room below when a side toward it is a candidate; with none, every candidate side shares (SP7d D24)', () => {
     // A hole in the plane 2 east of p: p shares east alone.
     const w = plane();
     w.write(3, 0, 0, AIR << 8);
@@ -529,7 +530,8 @@ describe('the stepper: finite water falls first, then shares in eighths (SP7c §
     expect(fluidAt(w, 2, 1, 0)).toBe(finite(3));
     for (const [x, z] of [[0, 0], [1, -1], [1, 1]]) expect(fluidAt(w, x!, 1, z!), `${x},${z}`).toBe(NO_FLUID);
     expect(fluidAt(w, 1, 1, 0)).toBe(finite(3));
-    // The hole reached only through permanent water (no candidate): the intersection is empty, nothing is shared.
+    // The hole reached only through permanent water (no candidate toward it): every candidate side shares.
+    // `shareEighths(6, …)` over west, north and south at 0 each (ties W, E, N, S): W 2, N 1, S 1, 2 kept.
     const v = plane();
     v.write(3, 0, 0, AIR << 8);
     v.write(2, 1, 0, (AIR << 8) | water(1));
@@ -538,9 +540,81 @@ describe('the stepper: finite water falls first, then shares in eighths (SP7c §
     const t = stepperOf(v);
     t.beginTick(v.snapshot());
     t.step(1, 1, 0, () => {});
-    expect(fluidAt(v, 1, 1, 0)).toBe(finite(6));
-    for (const [x, z] of [[0, 0], [1, -1], [1, 1]]) expect(fluidAt(v, x!, 1, z!), `${x},${z}`).toBe(NO_FLUID);
+    expect(fluidAt(v, 1, 1, 0)).toBe(finite(2));
+    expect([fluidAt(v, 0, 1, 0), fluidAt(v, 1, 1, -1), fluidAt(v, 1, 1, 1)]).toEqual([finite(2), finite(1), finite(1)]);
+    expect(fluidAt(v, 2, 1, 0), 'the permanent water untouched').toBe(water(1));
     expect(v.finiteEighths()).toBe(before);
+  });
+  test('a full chain led into permanent water: the share masks by the room search never through permanent water, so the chain spreads beside it (SP7d D6, D24)', () => {
+    // The hole at (3, 0, 0) reached east through (1, 1, 0), finite 8/8, and (2, 1, 0), permanent: p = (0, 1, 0), 8/8,
+    // waits behind its full side under the SP7c mask. Never through the permanent voxel, no room is in reach (around it
+    // the hole lies at distance 5), so every candidate shares: `shareEighths(8, …)` over W, N, S at 0 and E at 8
+    // (ties W, E, N, S) gives W 2, N 2, S 2 and keeps 2; the full side and the permanent water are untouched.
+    const v = plane();
+    v.write(3, 0, 0, AIR << 8);
+    v.write(2, 1, 0, (AIR << 8) | water(1));
+    v.write(1, 1, 0, (AIR << 8) | finite(8));
+    v.write(0, 1, 0, (AIR << 8) | finite(8));
+    const before = v.finiteEighths();
+    const t = stepperOf(v);
+    t.beginTick(v.snapshot());
+    expect(t.step(0, 1, 0, () => {})).toBe(true);
+    expect(fluidAt(v, 0, 1, 0)).toBe(finite(2));
+    expect([fluidAt(v, -1, 1, 0), fluidAt(v, 0, 1, -1), fluidAt(v, 0, 1, 1)]).toEqual([finite(2), finite(2), finite(2)]);
+    expect(fluidAt(v, 1, 1, 0), 'the full side untouched').toBe(finite(8));
+    expect(fluidAt(v, 2, 1, 0), 'the permanent water untouched').toBe(water(1));
+    expect(v.finiteEighths()).toBe(before);
+    // With no permanent water on the way ((2, 1, 0) finite 7/8, the hole still at (3, 0, 0)), the SP7c wait holds: the
+    // side toward the room holds 8, n − 1 or more, so p waits and shares nothing.
+    const u = plane();
+    u.write(3, 0, 0, AIR << 8);
+    u.write(2, 1, 0, (AIR << 8) | finite(7));
+    u.write(1, 1, 0, (AIR << 8) | finite(8));
+    u.write(0, 1, 0, (AIR << 8) | finite(8));
+    const s = stepperOf(u);
+    s.beginTick(u.snapshot());
+    expect(s.step(0, 1, 0, () => {})).toBe(false);
+    for (const [x, z] of [[-1, 0], [0, -1], [0, 1]]) expect(fluidAt(u, x!, 1, z!), `${x},${z}`).toBe(NO_FLUID);
+  });
+  test('shoreSpread: finite water beside a permanent lake, its only room through the lake, spreads and comes to rest within 20,000 ticks; volume conserved but for absorbed (SP7d D6)', () => {
+    const s = shoreSpread();
+    const r = runScenario(s, 20_000);
+    expect(r.atRest).toBe(true);
+    expect(r.ticks).toBeLessThanOrEqual(20_000);
+    expect(r.missing).toBe(0);
+    expect(r.editEighths).toBe(8);
+    expect(s.world.finiteEighths() + r.absorbed, 'volume conserved but for absorbed').toBe(8);
+    for (const [x, y, z] of band(s.world)) {
+      const v = s.world.value(x, y, z);
+      if (fluidFinite(v & 0xFF)) expect(volumeOf(v & 0xFF), `no still 8/8 cube at ${x},${y},${z}`).toBeLessThan(8);
+    }
+    for (let y = 0; y <= 1; y++) for (let z = -4; z <= 4; z++) for (let x = 1; x <= 8; x++) expect(s.world.value(x, y, z), `the lake at ${x},${y},${z}`).toBe(s.world.generated(x, y, z));
+  });
+  test('Review Focus 3: water pasted over and beside a big permanent lake: the lake stays full, nothing drains it, and the pasted water comes to rest', () => {
+    // shoreSpread's world, one paste (still sets of WATER_SOURCE) over x −1 … 2, z −1 … 1, y 1 … 2: over the lake's own
+    // voxels (x 1 … 2, y 1) it keeps the lake's byte; elsewhere it writes finite 8/8.
+    const s = shoreSpread();
+    // A paste box (x0, y0, z0, w wide in x, d deep in z, h high): still sets of WATER_SOURCE, each expecting the voxel's
+    // value now, in the paste's y-ascending order.
+    const pasteBox = (x0: number, y0: number, z0: number, w: number, d: number, h: number): Edit[] => {
+      const edits: Edit[] = [];
+      for (let y = y0; y < y0 + h; y++) for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) {
+        edits.push({ x, y, z, op: 'set', value: (AIR << 8) | WATER_SOURCE, expect: s.world.value(x, y, z), still: true });
+      }
+      return edits;
+    };
+    const r = runScenario({ ...s, name: 'shorePaste', edits: [pasteBox(-1, 1, -1, 4, 3, 2)] }, 20_000);
+    expect(r.atRest).toBe(true);
+    expect(r.missing).toBe(0);
+    for (let y = 0; y <= 1; y++) for (let z = -4; z <= 4; z++) for (let x = 1; x <= 8; x++) {
+      expect(s.world.value(x, y, z), `${x},${y},${z}`).toBe(s.world.generated(x, y, z));
+      expect(s.world.entry(x, y, z)).toBe(NO_ENTRY);
+    }
+    expect(s.world.finiteEighths() + r.absorbed, 'what was pasted is on the shore or absorbed').toBe(r.editEighths);
+    for (const [x, y, z] of band(s.world)) {
+      const v = s.world.value(x, y, z);
+      if (fluidFinite(v & 0xFF)) expect(volumeOf(v & 0xFF), `${x},${y},${z}`).toBeLessThan(8);
+    }
   });
 });
 

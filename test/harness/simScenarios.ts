@@ -99,6 +99,8 @@ const click = (x: number, y: number, z: number, value: number, expectV: number):
 const breakAt = (x: number, y: number, z: number, state = STONE): Edit => click(x, y, z, AIR << 8, state << 8);
 /** Stone placed at (x, y, z) where the player saw `seen` (air with its fluid). */
 const placeStone = (x: number, y: number, z: number, seen: number): Edit => click(x, y, z, STONE << 8, seen);
+/** A paste's `still` set (§6.3) at (x, y, z) writing `value` where the store holds `expect` (water written finite). */
+const pasteSet = (x: number, y: number, z: number, value: number, expectV: number): Edit => ({ x, y, z, op: 'set', value, expect: expectV, still: true });
 
 /**
  * A lone permanent source on a 32 × 32 stone plane (§3.8; approval I): generated the source (0, 1, 0) and its radius-7
@@ -348,10 +350,29 @@ export function cappedVoxelDrained(): SimScenario {
   return { name: 'cappedVoxelDrained', world: w, edits: [[click(5, 1, -3, AIR << 8, w.value(5, 1, -3))]], seeds: [], meta: { box: bandOf(w) } };
 }
 
-/** Every §3.8 fixture and SP7d's `bigLakeRim` (SP7d §10.2), F1's `restTicks` (§12.1). */
+/**
+ * The shore (SP7d §9.4, §10.2, D6, D24): finite water beside permanent water at the same level, its only room through
+ * the permanent water. On the plane a two-layer lake of proto sources (x 1 … 8, z −4 … 4, y 0 … 1) dug into it, stone
+ * at y 1 on its rim (x 0 and x 9 for z −4 … 4, z ±5 for x 0 … 9), so the generated lake has no spill; every voxel
+ * permanent (`classOf`'s default). The rim voxel (0, 1, 0) pasted over with water (a `still` set: finite 8/8). It stands
+ * with the lake east of it (no candidate), the room through the lake at distance 1, dry shore west of it and stone
+ * north and south: under the fix b1 it spreads west and comes to rest.
+ */
+export function shoreSpread(): SimScenario {
+  const w = plane();
+  for (let z = -4; z <= 4; z++) {
+    w.setBlock(0, 1, z, STONE).setBlock(9, 1, z, STONE);
+    for (let x = 1; x <= 8; x++) w.setBlock(x, 0, z, AIR).setFluid(x, 0, z, WATER_SOURCE).setFluid(x, 1, z, WATER_SOURCE);
+  }
+  for (let x = 0; x <= 9; x++) w.setBlock(x, 1, -5, STONE).setBlock(x, 1, 5, STONE);
+  w.generate();
+  return { name: 'shoreSpread', world: w, edits: [[pasteSet(0, 1, 0, (AIR << 8) | WATER_SOURCE, STONE << 8)]], seeds: [], meta: { box: bandOf(w) } };
+}
+
+/** Every §3.8 fixture and SP7d's `bigLakeRim` and `shoreSpread` (SP7d §10.2), F1's `restTicks` (§12.1). */
 export const REST_FIXTURES: readonly (() => SimScenario)[] = [
   loneSourcePlane, springPlane, springFallCut, cappedSpringFront, cappedLakeSpill, feedingFlows, lakeRim, lakeRimWide,
-  bucketPlain, lakeDent, floodedCave, fourColumnCave, lakeBySea, seaWallCave, springIntoDrainedLake, bigLakeRim,
+  bucketPlain, lakeDent, floodedCave, fourColumnCave, lakeBySea, seaWallCave, springIntoDrainedLake, bigLakeRim, shoreSpread,
 ];
 
 /** The capped front of `cappedSpringFront` and `cappedLakeSpill` (bit 6 as generated, the corridor open past it). */

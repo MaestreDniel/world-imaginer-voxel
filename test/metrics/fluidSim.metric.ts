@@ -83,7 +83,7 @@ const REST_MAX = 20_000;
 /** The convergence fixtures' tick limit (approval I's bound is 40). */
 const CONVERGE_MAX = 1_000;
 /** The fixtures `volumeDrift` sums (§12.1), and the drained capped voxel rulings R16 adds. */
-const VOLUME_FIXTURES: readonly string[] = ['lakeRim', 'bucketPlain', 'lakeDent', 'floodedCave', 'cappedVoxelDrained'];
+const VOLUME_FIXTURES: readonly string[] = ['lakeRim', 'bucketPlain', 'lakeDent', 'floodedCave', 'cappedVoxelDrained', 'shoreSpread'];
 /** The fixtures `tickLogDiffs` runs twice (§12.1). */
 const LOG_FIXTURES: readonly string[] = ['loneSourcePlane', 'springPlane', 'lakeRim', 'bucketPlain'];
 
@@ -250,7 +250,7 @@ test('F1 recorded', () => {
   expect(REST_FIXTURES.map((m) => m.name)).toEqual([
     'loneSourcePlane', 'springPlane', 'springFallCut', 'cappedSpringFront', 'cappedLakeSpill', 'feedingFlows', 'lakeRim',
     'lakeRimWide', 'bucketPlain', 'lakeDent', 'floodedCave', 'fourColumnCave', 'lakeBySea', 'seaWallCave', 'springIntoDrainedLake',
-    'bigLakeRim',
+    'bigLakeRim', 'shoreSpread',
   ]);
   // The capped fronts (§3.8, approval II): each spill stopped at the cap 12, its front (12, 6, 0) capped (bit 6) with
   // the corridor open past it, (13, 6, 0) air, as `fluidStep.test.ts`' `lakeStaircase` and the spring's staircase.
