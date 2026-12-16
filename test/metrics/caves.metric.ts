@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test as vitestTest } from 'vitest';
 import { CARVER_WINDOW_R, CAVE_BIOME_NAMES } from '../../src/core/constants';
 import { fnv1a32 } from '../../src/core/hash';
 import { resolveProfile } from '../../src/core/params/profiles';
@@ -19,10 +19,13 @@ import {
 } from '../harness/caveMetrics';
 import { f4Parts, type CaveRegionResult } from '../harness/caveRegionWorker';
 import { CARVER_DEFAULTS, CARVER_MAXIMA } from '../harness/carverParams';
-import { BIOME_REGION, biomeTiles, caveGroupOf, caveSites, firstBiomeTile, measureCaveRegions, type CaveGroup, type Site } from '../harness/caveSites';
+import {
+  BIOME_REGION, biomeTiles, caveGroupOf, cavePartOf, cavePartSites, caveSites, firstBiomeTile, measureCaveRegions, readCaveParts, writeCavePart,
+  type CaveGroup, type Site,
+} from '../harness/caveSites';
 import { caveZoneGrid, caveZoneParts, ZONE_CELLS, ZONE_DEPTHS, ZONE_LAGS, ZONE_ORIGIN, ZONE_STEP, type ZoneParts } from '../harness/caveZones';
 import { r3PathCounts, r3Paths, r3PoseCounts, r3Poses, r3Region, R3_POSE_COUNTS, type CaveRegion, type R3PathCounts, type R3PoseCounts } from '../harness/cull';
-import { metricTest } from '../harness/metric';
+import { metricTest as registerMetric, type MetricEnv } from '../harness/metric';
 import { permanenceParts } from '../harness/permanenceRef';
 import { b5WorkerDir, genRegion } from '../harness/region';
 import { referenceSettle } from '../harness/refs';
@@ -131,6 +134,15 @@ import { THRESHOLDS } from '../thresholds';
  * counts included (`measureRegions`: one grid, one set of components; SP6b spec §13 L6: per region in 4 worker threads,
  * `test/harness/caveRegionWorker.ts`, with `regionCounts` against `referenceCarve` there, ruling P6), and this thread
  * pools each group of parts once (`carvers`, `c1c6`, `c7c9`: the first test to ask takes it).
+ *
+ * The default group in parts (SP7d Task 11c, rulings R20; its spec §7.1, lever C; `METRICS_CAVE_PART`, read once, with
+ * `METRICS_CAVE_GROUPS=default` only, `test/harness/caveSites.ts`' `cavePartOf`): CI's metrics-quick measures the six
+ * default regions in two existing jobs, part 0/2 in `caves` and part 1/2 beside `surface-large-slice-1`
+ * (`.github/scripts/metricShards.mjs`). A part run measures its part's regions (`cavePartSites`), writes their results
+ * for the merge run (`writeCavePart`) and registers every other test skipped, so nothing is gated on a part; the merge
+ * run (`merge/2`, the `metrics-merge` job) reads both parts' results (`readCaveParts`) in place of measuring and runs
+ * every test of the whole run on them, so its gates and records are the whole run's (timings aside). Without the
+ * variable (local runs, `npm test`, G) the file measures every region and gates as before.
  */
 type Tier = 'fast' | 'quick' | 'full';
 const TIER = (process.env.METRICS_TIER ?? 'fast') as Tier;
@@ -146,6 +158,19 @@ const PRESETS_GROUP = GROUP === null || GROUP === 'presets';
 const C1_C9_GROUPS = GROUP !== 'biomes';
 /** Whether the run measures the biomes group (`C1.caveHeavy`, C2 and C9 on `cave_heavy`, the biome region). */
 const BIOMES_GROUP = GROUP === null || GROUP === 'biomes';
+
+/** The run's part of the default group (`METRICS_CAVE_PART`; header): null, the whole run. */
+const PART = cavePartOf(process.env.METRICS_CAVE_PART);
+if (PART !== null && GROUP !== 'default') throw new Error(`METRICS_CAVE_PART '${process.env.METRICS_CAVE_PART}' needs METRICS_CAVE_GROUPS=default`);
+/** The whole run's tests (and the merge run's): skipped in a part run, which gates and records nothing of its own. */
+const test = PART?.kind === 'part' ? vitestTest.skip : vitestTest;
+/** `metric.ts`' `metricTest`, registered through `test` (skipped in a part run). */
+function metricTest(
+  id: Parameters<typeof registerMetric>[0], parts: readonly string[], run: () => Record<string, number> | Promise<Record<string, number>>,
+  timeoutMs?: number, env: MetricEnv = {},
+): void {
+  registerMetric(id, parts, run, timeoutMs, { ...env, register: test });
+}
 
 let sitesMemo: Site[] | null = null;
 /** Every region of the run's groups: the default regions, then the preset regions, then the biomes group's. */
@@ -398,10 +423,26 @@ const groupOf = (s: Site): string => (s.profile === 'default' || s.profile === '
  */
 async function measureRegions(): Promise<Measured[]> {
   const all = sites();
-  const results = await measureCaveRegions(all, {
-    stride: SWITCH_STRIDE, regionWorkerDir: `cavesRegionWorker-${TIER}`, workerDir: `cavesMeasureWorker-${TIER}`,
-  });
+  const results = PART?.kind === 'merge' ? readCaveParts(PART_NAME, PART.n, partMeta(PART.n), all) : await measureCaveRegions(all, MEASURE);
   return all.map((site, k) => ({ site, ...results[k]! }));
+}
+
+/** `measureCaveRegions`' options (C7.switchWall's stride, the tier's worker bundles). */
+const MEASURE = { stride: SWITCH_STRIDE, regionWorkerDir: `cavesRegionWorker-${TIER}`, workerDir: `cavesMeasureWorker-${TIER}` };
+/** The part records' name, and the run's constants the merge run checks each record against (the regions and the split). */
+const PART_NAME = `caves-${TIER}-default`;
+const partMeta = (n: number): unknown => ({
+  tier: TIER, group: GROUP, stride: SWITCH_STRIDE, labels: sites().map((s) => s.label), parts: cavePartSites(sites(), n).map((p) => p.map((s) => s.label)),
+});
+
+// A part run (header): its part's regions measured, recorded for the merge run.
+if (PART?.kind === 'part') {
+  const part = PART;
+  vitestTest(`the default group's part ${part.k}/${part.n}: its regions measured, recorded for the merge run`, async () => {
+    const mine = cavePartSites(sites(), part.n)[part.k]!;
+    const results = await measureCaveRegions(mine, MEASURE);
+    writeCavePart(PART_NAME, part, partMeta(part.n), mine.map((s) => s.label), results);
+  }, 900_000 * Number(process.env.METRICS_TIMEOUT_SCALE ?? '1'));
 }
 
 let measuredRun: Promise<Measured[]> | null = null;

@@ -2,4 +2,4 @@
 import type { Merge, Shards } from './shardLib.mjs';
 
 export const SHARDS: Shards;
-export const MERGE: Merge;
+export const MERGES: readonly Merge[];

@@ -20,7 +20,9 @@
  * lever (0) (spec §14; rulings R27 item 2) moves `waterfalls.metric.ts` off `render`: its sample in two halves riding the
  * large profile's terrain slices (`terrain-large-waterfalls-slice-k`), summed by the merge. Lever (5) (rulings R28) moves
  * `clipboard.metric.ts` from the metrics-fast `rest` into `persist`. SP7b spec §2 item 1 (D26) moves U2
- * (`params.metric.ts`) out of the metrics-quick `rest` into `region-params`, beside `region.metric.ts`.
+ * (`params.metric.ts`) out of the metrics-quick `rest` into `region-params`, beside `region.metric.ts`. SP7d Task 11c
+ * (rulings R20) splits the caves' default group by region (`METRICS_CAVE_PART`): part 0/2 in `caves`, part 1/2 riding
+ * `surface-large-slice-1`, merged by `MERGES`' second merge in the same `metrics-merge` run.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -29,9 +31,9 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { SHARDS as FAST_SHARDS } from '../../.github/scripts/fastShards.mjs';
-import { MERGE as METRIC_MERGE, SHARDS as METRIC_SHARDS } from '../../.github/scripts/metricShards.mjs';
+import { MERGES as METRIC_MERGES, SHARDS as METRIC_SHARDS } from '../../.github/scripts/metricShards.mjs';
 import {
-  coverageProblems, parseSelected, selectedArgs, selectedShards, shardArgs, shardEnv, sliceProblems, vitestArgs,
+  coverageProblems, mergeRun, parseSelected, selectedArgs, selectedShards, shardArgs, shardEnv, sliceProblems, splitVarsOf, vitestArgs,
 } from '../../.github/scripts/shardLib.mjs';
 import { SHARDS } from '../../.github/scripts/unitShards.mjs';
 import { FILE_COST } from '../harness/fileCost';
@@ -122,7 +124,8 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       'terrain-large-waterfalls-slice-0': { files: [T, W], env: large('0/2') },
       'terrain-large-waterfalls-slice-1': { files: [T, W], env: large('1/2') },
       'surface-large-slice-0': { files: [S], env: large('0/2') },
-      'surface-large-slice-1': { files: [S], env: large('1/2') },
+      // SP7d Task 11c (rulings R20): the caves' default group's part 1/2 rides the second surface slice.
+      'surface-large-slice-1': { files: [S, C], env: { ...large('1/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '1/2' } },
       // SP7c spec §1 (lever 1): U2's leaf range 1/2 (`METRICS_U2_PART`) beside the renderer's files.
       render: {
         files: [
@@ -131,7 +134,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
         ],
         env: { METRICS_U2_PART: '1/2' },
       },
-      caves: { files: [C], env: { METRICS_CAVE_GROUPS: 'default' } },
+      caves: { files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' } },
       'caves-presets-edit-clipboard': {
         files: [C, 'test/metrics/edit.metric.ts', 'test/metrics/clipboard.metric.ts'], env: { METRICS_CAVE_GROUPS: 'presets' },
       },
@@ -141,14 +144,26 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       'region-params': { files: ['test/metrics/region.metric.ts', 'test/metrics/params.metric.ts'], env: { METRICS_U2_PART: '0/2' } },
       rest: null,
     });
-    // The merge (the `metrics-merge` job): the three sliced files with the slices' profile, reading the two slices.
-    expect(METRIC_MERGE).toEqual({ files: [T, S, W], env: large('merge/2') });
-    expect(sliceProblems(METRIC_SHARDS, METRIC_MERGE)).toEqual([]);
+    // The merges (the `metrics-merge` job): the three sliced files with the slices' profile, reading the two slices; the
+    // caves' default group reading its two parts (SP7d Task 11c).
+    expect(METRIC_MERGES).toEqual([
+      { files: [T, S, W], env: large('merge/2') },
+      { files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: 'merge/2' } },
+    ]);
+    expect(sliceProblems(METRIC_SHARDS, METRIC_MERGES)).toEqual([]);
+    // One vitest run: every merge's files, their envs together; a selection runs only its merges' files and envs.
+    expect(mergeRun(METRIC_MERGES, 'all')).toEqual({
+      files: [T, S, W, C], env: { ...large('merge/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: 'merge/2' },
+    });
+    expect(mergeRun(METRIC_MERGES, [C, 'test/metrics/fluidSim.metric.ts'])).toEqual({ files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: 'merge/2' } });
+    expect(mergeRun(METRIC_MERGES, [W])).toEqual({ files: [W], env: large('merge/2') });
+    expect(mergeRun(METRIC_MERGES, ['test/metrics/fluidSim.metric.ts'])).toEqual({ files: [], env: {} });
     // An env shard selects its files and sets its env; a plain shard sets none.
     expect(shardArgs(METRIC_SHARDS, 'terrain-surface-default')).toEqual([T, 'test/metrics/apply.metric.ts', S]);
     expect(shardEnv(METRIC_SHARDS, 'terrain-surface-default')).toEqual({ METRICS_PROFILES: 'default' });
-    expect(shardArgs(METRIC_SHARDS, 'surface-large-slice-1')).toEqual([S]);
-    expect(shardEnv(METRIC_SHARDS, 'surface-large-slice-1')).toEqual(large('1/2'));
+    expect(shardArgs(METRIC_SHARDS, 'surface-large-slice-1')).toEqual([S, C]);
+    expect(shardEnv(METRIC_SHARDS, 'surface-large-slice-1')).toEqual({ ...large('1/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '1/2' });
+    expect(shardEnv(METRIC_SHARDS, 'caves')).toEqual({ METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' });
     expect(shardArgs(METRIC_SHARDS, 'caves-presets-edit-clipboard')).toEqual([C, 'test/metrics/edit.metric.ts', 'test/metrics/clipboard.metric.ts']);
     expect(shardEnv(METRIC_SHARDS, 'caves-biomes-persist')).toEqual({ METRICS_CAVE_GROUPS: 'biomes' });
     expect(shardEnv(METRIC_SHARDS, 'render')).toEqual({ METRICS_U2_PART: '1/2' });
@@ -161,7 +176,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(shardsOf(T)).toEqual(['terrain-surface-default', 'terrain-large-waterfalls-slice-0', 'terrain-large-waterfalls-slice-1']);
     expect(shardsOf(W)).toEqual(['terrain-large-waterfalls-slice-0', 'terrain-large-waterfalls-slice-1']);
     expect(shardsOf(S)).toEqual(['terrain-surface-default', 'surface-large-slice-0', 'surface-large-slice-1']);
-    expect(shardsOf(C)).toEqual(['caves', 'caves-presets-edit-clipboard', 'caves-biomes-persist']);
+    expect(shardsOf(C)).toEqual(['surface-large-slice-1', 'caves', 'caves-presets-edit-clipboard', 'caves-biomes-persist']);
     for (const f of ['edit', 'clipboard', 'persist']) expect(shardsOf(`test/metrics/${f}.metric.ts`)).toHaveLength(1);
     expect(shardsOf('test/metrics/params.metric.ts')).toEqual(['render', 'region-params']);
     expect(shardsOf('test/metrics/region.metric.ts')).toEqual(['region-params']);
@@ -203,6 +218,9 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // SP7c spec §1: `render` runs U2's leaf range 1/2 (`params.metric.ts`) beside its four files.
     expect(r.stdout).toMatch(/^render: test\/metrics\/g1\.metric\.ts test\/metrics\/light\.metric\.ts test\/metrics\/params\.metric\.ts test\/metrics\/render\.metric\.ts test\/metrics\/stream\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^surface-large-slice-0: test\/metrics\/surface\.metric\.ts$/m);
+    // SP7d Task 11c: the caves' default group's part 1/2 beside the second surface slice, part 0/2 in `caves`.
+    expect(r.stdout).toMatch(/^surface-large-slice-1: test\/metrics\/caves\.metric\.ts test\/metrics\/surface\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^caves: test\/metrics\/caves\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^region-params: test\/metrics\/params\.metric\.ts test\/metrics\/region\.metric\.ts$/m);
     expect(r.stdout).not.toMatch(/^region:/m);
     expect(r.stdout).not.toMatch(/^rest: .*params\.metric\.ts/m);
@@ -210,6 +228,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(r.stdout).toMatch(/^caves-biomes-persist: test\/metrics\/caves\.metric\.ts test\/metrics\/persist\.metric\.ts$/m);
     expect(r.stdout).toMatch(/shards cover the \d+ metrics-quick files exactly once/);
     expect(r.stdout).toMatch(/^merge: test\/metrics\/terrain\.metric\.ts test\/metrics\/surface\.metric\.ts test\/metrics\/waterfalls\.metric\.ts \(METRICS_PROFILES=large_biomes METRICS_SLICE=merge\/2\), its slices sound$/m);
+    expect(r.stdout).toMatch(/^merge: test\/metrics\/caves\.metric\.ts \(METRICS_CAVE_GROUPS=default METRICS_CAVE_PART=merge\/2\), its parts sound$/m);
   }, 120_000);
 
   test('the metrics-fast table (SP7b spec §2 item 2, D26; Task 38\'s lever, rulings R42; SP7c Task 41b, rulings R40): terrain-edit (terrain, edit), caves-clipboard-dt1 (caves, clipboard, region, dt1Sim), surface alone, rest excludes the seven and runs persist', () => {
@@ -350,36 +369,92 @@ describe('sliceProblems (SP6b spec §13 Stage 2 item 1; ruling U15: every rule o
   const merge = { files: [t, u], env: env('merge/2') };
 
   test('a sound table: slices 0 and 1 of each merged file, the merge\'s env the slices\' with merge/2; no slices and no merge', () => {
-    expect(sliceProblems(shards, merge)).toEqual([]);
-    expect(sliceProblems({ one: ['d/a.test.ts'], rest: null }, undefined)).toEqual([]);
+    expect(sliceProblems(shards, [merge])).toEqual([]);
+    expect(sliceProblems({ one: ['d/a.test.ts'], rest: null }, [])).toEqual([]);
   });
 
   test('a missing or doubled slice, a slice the merge does not read, a slice of another count', () => {
     const { 'surface-large-slice-1': _gone, ...missing } = shards;
     void _gone;
-    expect(sliceProblems(missing, merge)).toEqual([`the merge's ${u} has slices [0], not 0 … 1`]);
-    expect(sliceProblems({ ...shards, 'surface-large-slice-1': { files: [u], env: env('0/2') } }, merge))
+    expect(sliceProblems(missing, [merge])).toEqual([`the merge's ${u} has slices [0], not 0 … 1`]);
+    expect(sliceProblems({ ...shards, 'surface-large-slice-1': { files: [u], env: env('0/2') } }, [merge]))
       .toEqual([`the merge's ${u} has slices [0, 0], not 0 … 1`]);
-    expect(sliceProblems(shards, { ...merge, files: [t] }))
+    expect(sliceProblems(shards, [{ ...merge, files: [t] }]))
       .toEqual([`slice shard surface-large-slice-0's ${u} is not the merge's`, `slice shard surface-large-slice-1's ${u} is not the merge's`]);
-    expect(sliceProblems({ ...shards, 'terrain-large-slice-1': { files: [t], env: env('1/3') } }, merge))
+    expect(sliceProblems({ ...shards, 'terrain-large-slice-1': { files: [t], env: env('1/3') } }, [merge]))
       .toEqual(['slice shard terrain-large-slice-1 is one of 3, the merge reads 2']);
   });
 
   test('envs: a slice\'s other variables are the merge\'s; the merge sets merge/n; a slice sets k/n', () => {
-    expect(sliceProblems({ ...shards, 'terrain-large-slice-1': { files: [t], env: { METRICS_PROFILES: 'default', METRICS_SLICE: '1/2' } } }, merge))
+    expect(sliceProblems({ ...shards, 'terrain-large-slice-1': { files: [t], env: { METRICS_PROFILES: 'default', METRICS_SLICE: '1/2' } } }, [merge]))
       .toEqual(['slice shard terrain-large-slice-1\'s env differs from the merge\'s beyond METRICS_SLICE']);
-    expect(sliceProblems(shards, { ...merge, env: env('2') })).toEqual(['the merge\'s METRICS_SLICE \'2\' is not merge/n']);
-    expect(sliceProblems({ ...shards, 'terrain-large-slice-1': { files: [t], env: env('2/2') } }, merge))
+    expect(sliceProblems(shards, [{ ...merge, env: env('2') }])).toEqual(['the merge\'s METRICS_SLICE \'2\' is not merge/n']);
+    expect(sliceProblems({ ...shards, 'terrain-large-slice-1': { files: [t], env: env('2/2') } }, [merge]))
       .toEqual(['shard terrain-large-slice-1: METRICS_SLICE \'2/2\' is not a slice k/n', `the merge's ${t} has slices [0], not 0 … 1`]);
   });
 
   test('names: a slice shard holds -slice- (ci.yml hands its record to the merge job), no other shard does; slices need a merge', () => {
     const { 'terrain-large-slice-0': s0, ...others } = shards;
-    expect(sliceProblems({ ...others, 'terrain-large-0': s0 }, merge)).toEqual(['slice shard terrain-large-0: its name must hold \'-slice-\'']);
-    expect(sliceProblems({ ...shards, 'odd-slice-0': ['d/a.test.ts'] }, merge)).toEqual(['shard odd-slice-0 is named as a slice but sets no METRICS_SLICE']);
-    expect(sliceProblems(shards, undefined))
+    expect(sliceProblems({ ...others, 'terrain-large-0': s0 }, [merge])).toEqual(['slice shard terrain-large-0: its name must hold \'-slice-\'']);
+    expect(sliceProblems({ ...shards, 'odd-slice-0': ['d/a.test.ts'] }, [merge])).toEqual(['shard odd-slice-0 is named as a slice but sets no METRICS_SLICE']);
+    expect(sliceProblems(shards, []))
       .toEqual(['slice shards terrain-large-slice-0, terrain-large-slice-1, surface-large-slice-0, surface-large-slice-1 but no merge']);
+  });
+});
+
+describe('sliceProblems with region parts (SP7d Task 11c, rulings R20: the caves\' default group, `METRICS_CAVE_PART`)', () => {
+  const u = 'test/metrics/surface.metric.ts';
+  const c = 'test/metrics/caves.metric.ts';
+  const large = (slice: string): Record<string, string> => ({ METRICS_PROFILES: 'large_biomes', METRICS_SLICE: slice });
+  const def = (part: string): Record<string, string> => ({ METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: part });
+  const shards = {
+    'surface-large-slice-0': { files: [u], env: large('0/2') },
+    'surface-large-slice-1': { files: [u, c], env: { ...large('1/2'), ...def('1/2') } },
+    caves: { files: [c], env: def('0/2') },
+    'caves-presets': { files: [c], env: { METRICS_CAVE_GROUPS: 'presets' } },
+    rest: null,
+  };
+  const slices = { files: [u], env: large('merge/2') };
+  const parts = { files: [c], env: def('merge/2') };
+
+  test('a sound table: a part beside a slice in one shard, each merged by its own merge; a part shard needs no -slice- name', () => {
+    expect(sliceProblems(shards, [slices, parts])).toEqual([]);
+    expect(splitVarsOf(shards['surface-large-slice-1'])).toEqual(['METRICS_SLICE', 'METRICS_CAVE_PART']);
+    expect(splitVarsOf(shards.caves)).toEqual(['METRICS_CAVE_PART']);
+    expect(splitVarsOf(shards['caves-presets'])).toEqual([]);
+    expect(splitVarsOf(null)).toEqual([]);
+  });
+
+  test('parts need their merge; each merged file has parts 0 … n − 1; a part shard sets k/n and agrees with its merge', () => {
+    expect(sliceProblems(shards, [slices])).toEqual(['part shards surface-large-slice-1, caves but no merge']);
+    const { caves: _gone, ...missing } = shards;
+    void _gone;
+    expect(sliceProblems(missing, [slices, parts])).toEqual([`the merge's ${c} has parts [1], not 0 … 1`]);
+    expect(sliceProblems({ ...shards, caves: { files: [c], env: def('2/2') } }, [slices, parts]))
+      .toEqual(['shard caves: METRICS_CAVE_PART \'2/2\' is not a part k/n', `the merge's ${c} has parts [1], not 0 … 1`]);
+    expect(sliceProblems({ ...shards, caves: { files: [c], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_CAVE_PART: '0/2' } } }, [slices, parts]))
+      .toEqual(['part shard caves\'s env differs from the merge\'s beyond METRICS_CAVE_PART']);
+    expect(sliceProblems({ ...shards, caves: { files: [c], env: def('0/3') } }, [slices, parts]))
+      .toEqual(['part shard caves is one of 3, the merge reads 2']);
+  });
+
+  test('a merge sets exactly one split variable; no file in two merges; no variable set to two values', () => {
+    expect(sliceProblems(shards, [slices, { files: [c], env: { ...def('merge/2'), METRICS_SLICE: 'merge/2' } }]))
+      .toEqual([`the merge of ${c} sets METRICS_SLICE and METRICS_CAVE_PART of METRICS_SLICE, METRICS_CAVE_PART, not one`]);
+    expect(sliceProblems(shards, [slices, { files: [c], env: { METRICS_CAVE_GROUPS: 'default' } }]))
+      .toEqual([`the merge of ${c} sets none of METRICS_SLICE, METRICS_CAVE_PART, not one`]);
+    expect(sliceProblems(shards, [slices, { ...parts, env: def('2') }])).toEqual(['the merge\'s METRICS_CAVE_PART \'2\' is not merge/n']);
+    expect(sliceProblems(shards, [{ ...slices, files: [u, c] }, parts])).toEqual([
+      `the merge's ${c} has slices [1], not 0 … 1`, `${c} is in two merges`,
+    ]);
+    expect(sliceProblems(
+      { ...shards, 'surface-large-slice-1': { files: [u, c], env: { ...large('1/2'), ...def('1/2'), METRICS_PROFILES: 'default' } } },
+      [slices, { ...parts, env: { ...def('merge/2'), METRICS_PROFILES: 'default' } }],
+    )).toEqual([
+      'slice shard surface-large-slice-1\'s env differs from the merge\'s beyond METRICS_SLICE',
+      'part shard caves\'s env differs from the merge\'s beyond METRICS_CAVE_PART',
+      'the merges set METRICS_PROFILES to \'large_biomes\' and \'default\'',
+    ]);
   });
 });
 
@@ -404,10 +479,12 @@ describe('the selection (SP7d §7.1, D22)', () => {
     expect(selectedShards(SHARDS, [], onDisk)).toEqual([]);
   });
 
-  test('a sim-only quick selection runs no terrain slice and no merge', () => {
-    const sim = selectedShards(METRIC_SHARDS, ['test/metrics/caves.metric.ts', 'test/metrics/fluidSim.metric.ts'], onDiskMetrics);
-    expect(sim).toEqual(['caves', 'caves-presets-edit-clipboard', 'caves-biomes-persist', 'rest']);
+  test('a sim-only quick selection runs no terrain slice; its caves part 1/2 rides surface-large-slice-1 alone (SP7d Task 11c)', () => {
+    const quick = ['test/metrics/caves.metric.ts', 'test/metrics/fluidSim.metric.ts'];
+    const sim = selectedShards(METRIC_SHARDS, quick, onDiskMetrics);
+    expect(sim).toEqual(['surface-large-slice-1', 'caves', 'caves-presets-edit-clipboard', 'caves-biomes-persist', 'rest']);
     for (const name of sim) expect(name.startsWith('terrain-'), name).toBe(false);
+    expect(selectedArgs(METRIC_SHARDS, 'surface-large-slice-1', quick)).toEqual(['test/metrics/caves.metric.ts']);
     expect(selectedShards(METRIC_SHARDS, ['test/metrics/params.metric.ts'], onDiskMetrics)).toEqual(['render', 'region-params']);
     const terrain = selectedShards(METRIC_SHARDS, ['test/metrics/terrain.metric.ts'], onDiskMetrics);
     expect(terrain).toContain('terrain-large-waterfalls-slice-0');
@@ -460,6 +537,24 @@ describe('the selection (SP7d §7.1, D22)', () => {
     // ci-ok reads a job skipped for an empty matrix as the docs path's skipped metrics jobs.
     const ciOk = ci.slice(ci.indexOf('\n  ci-ok:\n'));
     expect(ciOk).toMatch(/\[ "\$\w+" = '\[\]' \] && want=skipped/);
+  });
+
+  test('ci.yml hands the record of every shard that sets a split variable to metrics-merge, and caches the regions of every shard running caves.metric.ts (SP7d Task 11c)', () => {
+    const lines = readFileSync(`${ROOT}.github/workflows/ci.yml`, 'utf8').split('\n').map((l) => l.trim());
+    const quick = lines.slice(lines.indexOf('metrics-quick:'), lines.indexOf('metrics-merge:'));
+    // The two `if:` lines, verbatim, and what they read for each shard name.
+    expect(quick).toContain("- if: ${{ contains(matrix.shard, '-slice-') || matrix.shard == 'caves' }}");
+    const uploads = (name: string): boolean => name.includes('-slice-') || name === 'caves';
+    expect(quick).toContain(
+      "if: ${{ (!startsWith(matrix.shard, 'terrain') && !startsWith(matrix.shard, 'surface') && matrix.shard != 'rest') || matrix.shard == 'surface-large-slice-1' }}",
+    );
+    const caches = (name: string): boolean => (!name.startsWith('terrain') && !name.startsWith('surface') && name !== 'rest') || name === 'surface-large-slice-1';
+    for (const name of Object.keys(METRIC_SHARDS)) {
+      expect(uploads(name), `${name} uploads its record`).toBe(splitVarsOf(METRIC_SHARDS[name]!).length > 0);
+      const shard = METRIC_SHARDS[name]!;
+      const files = shard === null ? [] : Array.isArray(shard) ? shard : shard.files;
+      if (files.includes('test/metrics/caves.metric.ts')) expect(caches(name), `${name} caches its regions`).toBe(true);
+    }
   });
 });
 

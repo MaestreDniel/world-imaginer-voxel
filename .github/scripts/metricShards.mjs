@@ -3,12 +3,13 @@
 // §13), and the catch-all shard `rest`, which excludes every named file, so a metric file added later runs in `rest`
 // without touching this script. The shard names are CI's matrix (`matrix`), so a shard added here always runs.
 // Rebalance by the job summaries' durations. The commands live in `shardLib.mjs`, which the unit table
-// (`unitShards.mjs`) shares. The column slices' merge (`MERGE`) runs in the `metrics-merge` job, after this matrix.
+// (`unitShards.mjs`) shares. The merges (`MERGES`: the column slices', the caves' default group's parts') run in the
+// `metrics-merge` job, after this matrix.
 //
 //   node .github/scripts/metricShards.mjs matrix            the shard names as a JSON array
 //   node .github/scripts/metricShards.mjs check             fails unless the shards list the project's files once each
 //   node .github/scripts/metricShards.mjs run NAME REPORT   runs shard NAME, writing a vitest JSON report to REPORT
-//   node .github/scripts/metricShards.mjs merge REPORT      runs the column slices' merge (`metrics-merge`)
+//   node .github/scripts/metricShards.mjs merge REPORT      runs the merges (`metrics-merge`)
 import { cli, shardTool } from './shardLib.mjs';
 
 const DIR = 'test/metrics';
@@ -55,7 +56,14 @@ export const SHARDS = {
     files: [`${DIR}/terrain.metric.ts`, `${DIR}/waterfalls.metric.ts`], env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '1/2' },
   },
   'surface-large-slice-0': { files: [`${DIR}/surface.metric.ts`], env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2' } },
-  'surface-large-slice-1': { files: [`${DIR}/surface.metric.ts`], env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '1/2' } },
+  // SP7d Task 11c (its spec §7.1, lever C; rulings R20): the caves' default group's part 1/2 (`caves.metric.ts` with
+  // `METRICS_CAVE_PART=1/2`, three of its six regions; part 0/2 in `caves` below) rides this slice, the metrics-quick job
+  // with the most slack (2:12 and 3:01 in Task 11b's cold pair 49871094188, 49872560744, its file 108-160 s), so the
+  // job count stays 20. surface.metric.ts reads neither cave variable, caves.metric.ts neither the profile nor the slice.
+  'surface-large-slice-1': {
+    files: [`${DIR}/surface.metric.ts`, `${DIR}/caves.metric.ts`],
+    env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '1/2', METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '1/2' },
+  },
   // SP4a spec §10 (D28): the renderer's and the light's metric files (R1, R2, R4, R5; L1, L2, DT1.light, S1.light),
   // with their cold region caches, and G1's static cells (a JSON read; ruling P53). SP4b spec §8.1, §9: R7's streaming
   // flight (`stream.metric.ts`: planned 20-30 s; measured 38 s in CI's first sharded run, run 40077412950, and about
@@ -73,8 +81,13 @@ export const SHARDS = {
   },
   // SP6a spec §10.1, §11 (D26): the caves' metrics (`caves.metric.ts`), in shards of their own (SP6a Task 30: 106 s
   // alone, cold region cache, before C1-C9). SP6b spec §13 L4: by group (`METRICS_CAVE_GROUPS`): the six default-group
-  // regions (C1-C6, the default group's C7-C9 and their `carverReference`). 171 s.
-  caves: { files: [`${DIR}/caves.metric.ts`], env: { METRICS_CAVE_GROUPS: 'default' } },
+  // regions (C1-C6, the default group's C7-C9 and their `carverReference`). 171 s. SP7d Task 11c (its spec §7.1, lever
+  // C; rulings R20): the default group's regions in two parts (`METRICS_CAVE_PART`, `cavePartSites` in
+  // test/harness/caveSites.ts, balanced by the regions' measured cost): part 0/2 here, part 1/2 beside
+  // `surface-large-slice-1` (above); each part gates nothing, `MERGES` below reads both and gates. The job read
+  // 5:27-5:32 on every EPYC 7763/9V74 draw since SP7d's water Tasks 13-15 (the file 304-309 s), the full pass's
+  // critical path (Task 11b's report).
+  caves: { files: [`${DIR}/caves.metric.ts`], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' } },
   // SP5a spec §6.1, §7: L3 and E5's session part (`edit.metric.ts`), planned for `render`; its prototype measured 53 s
   // on quick (59 s before E5 dropped to RD 4 there) against the plan's 50 s, so it runs in a shard of its own (the
   // spec's named lever). SP5c spec §10.1, §11 (D27): L3, E3 and E5's paste parts (`clipboard.metric.ts`, planned 30-55 s
@@ -117,15 +130,21 @@ export const SHARDS = {
 };
 
 /**
- * The column slices' merge (SP6b spec §13 Stage 2 item 1; the user's ruling U15), run by the `metrics-merge` job after
- * metrics-quick: the sliced files with the slices' profile and `METRICS_SLICE=merge/2`, which read the slices' records
- * (CI's artifacts), sum them and run every T1-T5, B3 and S1-S3, B4, B2 test of the whole large_biomes run, and
- * `A5.waterfalls` on its whole sample (SP7a Task 55's lever (0)), on the sums, generating nothing (`check` holds it to the
- * slices, `sliceProblems`).
+ * The merges, run together by the `metrics-merge` job after metrics-quick (one vitest run, their envs together; `check`
+ * holds each to its shards, `sliceProblems`):
+ * - the column slices' (SP6b spec §13 Stage 2 item 1; the user's ruling U15): the sliced files with the slices' profile
+ *   and `METRICS_SLICE=merge/2`, which read the slices' records (CI's artifacts), sum them and run every T1-T5, B3 and
+ *   S1-S3, B4, B2 test of the whole large_biomes run, and `A5.waterfalls` on its whole sample (SP7a Task 55's lever
+ *   (0)), on the sums, generating nothing;
+ * - the caves' default group's (SP7d Task 11c; rulings R20): `caves.metric.ts` with `METRICS_CAVE_PART=merge/2`, which
+ *   reads the two parts' region results and runs every test of the default group's whole run on them, measuring nothing.
  */
-export const MERGE = {
-  files: [`${DIR}/terrain.metric.ts`, `${DIR}/surface.metric.ts`, `${DIR}/waterfalls.metric.ts`],
-  env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: 'merge/2' },
-};
+export const MERGES = [
+  {
+    files: [`${DIR}/terrain.metric.ts`, `${DIR}/surface.metric.ts`, `${DIR}/waterfalls.metric.ts`],
+    env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: 'merge/2' },
+  },
+  { files: [`${DIR}/caves.metric.ts`], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: 'merge/2' } },
+];
 
-cli(import.meta.url, shardTool({ project: 'metrics-quick', dir: DIR, suffix: '.metric.ts', shards: SHARDS, merge: MERGE }), 'metricShards.mjs');
+cli(import.meta.url, shardTool({ project: 'metrics-quick', dir: DIR, suffix: '.metric.ts', shards: SHARDS, merges: MERGES }), 'metricShards.mjs');
