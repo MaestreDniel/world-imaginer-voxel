@@ -27,9 +27,12 @@ const LEAVES: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * The modules plain Node loads before `npm ci` (spec §4.1, "Dependency-free"): they import only Node built-ins and each
- * other, with `.ts` on every relative specifier (Tasks 6-7 append `sentinels.ts`, `test/tools/select.ts`).
+ * other, with `.ts` on every relative specifier (Task 6 appends `sentinels.ts` and the selector, `test/tools/select.ts`).
  */
-const PLAIN_NODE = ['test/harness/impactMap.ts', 'test/harness/metricCalls.ts', 'test/harness/browserMap.ts', 'test/arch/scan.ts'];
+const PLAIN_NODE = [
+  'test/harness/impactMap.ts', 'test/harness/metricCalls.ts', 'test/harness/browserMap.ts', 'test/arch/scan.ts', 'test/harness/sentinels.ts',
+  'test/tools/select.ts',
+];
 
 const MAP = buildImpactMap(ROOT);
 const PROBLEMS = mapProblems(ROOT);
