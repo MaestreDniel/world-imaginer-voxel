@@ -5,13 +5,14 @@
 // the env its run sets (SP6b spec §13: a shard is named by (file, env)); a file may sit in several shards whose envs
 // partition it (a variable both set, with distinct values), each run reading its part of the file from its env. A
 // table may slice files by column (SP6b spec §13 Stage 2 item 1; the user's ruling U15): slice shards set
-// `METRICS_SLICE=k/n` and its merge, run by its own job after the table's, sets `merge/n` (`sliceProblems`). Each table
-// is a CLI:
+// `METRICS_SLICE=k/n` and its merge, run by its own job after the table's, sets `merge/n` (`sliceProblems`); and split
+// a file's regions into parts the same way (SP7d Task 11c: `METRICS_CAVE_PART`, the caves' default group), each split
+// variable with its own merge, the merges run together in that job. Each table is a CLI:
 //
 //   node .github/scripts/<table>.mjs matrix            the shard names as a JSON array
 //   node .github/scripts/<table>.mjs check             fails unless the shards list the project's files once each
 //   node .github/scripts/<table>.mjs run NAME REPORT   runs shard NAME, writing a vitest JSON report to REPORT
-//   node .github/scripts/<table>.mjs merge REPORT      runs the table's merge (a table with column slices)
+//   node .github/scripts/<table>.mjs merge REPORT      runs the table's merges (a table with slices or parts)
 //
 // The selection (SP7d spec §7.1, D22): `SELECTED_FILES` (unset or `all`, else a JSON array of repo paths, from
 // `changes.mjs`) filters `matrix` to the shards holding a selected file and `run` and `merge` to the selected files;
@@ -135,49 +136,96 @@ export function coverageProblems({ project, shards, all, onDisk, listed }) {
 export const SLICE_VAR = 'METRICS_SLICE';
 
 /**
- * Every rule of `check` on a table's column slices and its merge (SP6b spec §13 Stage 2 item 1; the user's ruling U15),
- * as messages (none when sound): a slice shard sets `METRICS_SLICE=k/n` (0 ≤ k < n, n ≥ 2) and its name holds `-slice-`
- * (ci.yml hands those shards' records to the merge job), no other shard's name does; slices need a merge; the merge
- * (`{ files, env }`) sets `merge/n` with the slices' n, its env otherwise equals each slice's, each slice's files are
- * the merge's, and each merge file has slices 0 … n − 1 once each.
+ * A region part's variable (SP7d Task 11c, rulings R20; `test/harness/caveSites.ts`' `cavePartOf`): the caves' default
+ * group, `k/n` on a part shard, `merge/n` on its merge.
  */
-export function sliceProblems(shards, merge) {
+export const PART_VAR = 'METRICS_CAVE_PART';
+
+/** The split variables, each read by one merge: a shard that sets one hands its record to the merge job. */
+export const SPLIT_VARS = [SLICE_VAR, PART_VAR];
+
+/** What a shard that sets each split variable is called in `check`'s messages. */
+const NOUN = { [SLICE_VAR]: 'slice', [PART_VAR]: 'part' };
+
+/** The split variables a shard's env sets. */
+export const splitVarsOf = (shard) => SPLIT_VARS.filter((v) => Object.hasOwn(envOf(shard) ?? {}, v));
+
+/**
+ * Every rule of `check` on a table's split files and their merges (SP6b spec §13 Stage 2 item 1, the user's ruling U15:
+ * the column slices; SP7d Task 11c: the caves' region parts), as messages (none when sound): a shard that sets a split
+ * variable sets it to `k/n` (0 ≤ k < n, n ≥ 2); a shard sets `METRICS_SLICE` exactly when its name holds `-slice-`; a
+ * split variable some shard sets needs a merge; each merge (`{ files, env }`) sets exactly one split variable, to
+ * `merge/n`, with its shards' n, and its env's other variables as each of those shards does (a shard may set more, for
+ * the other files it holds); each file of a shard that sets a split variable is merged by a merge of one of the
+ * variables it sets; each merge file has parts 0 … n − 1 once each; no file is in two merges, and no two merges set one
+ * variable to two values (the merge job runs them in one vitest run, on their envs together).
+ */
+export function sliceProblems(shards, merges = []) {
   const errors = [];
-  const slices = [];
+  const split = Object.fromEntries(SPLIT_VARS.map((v) => [v, []]));
   for (const [name, shard] of Object.entries(shards)) {
-    const raw = envOf(shard)?.[SLICE_VAR];
-    if (raw === undefined) {
-      if (name.includes('-slice-')) errors.push(`shard ${name} is named as a slice but sets no ${SLICE_VAR}`);
+    if (name.includes('-slice-') && !splitVarsOf(shard).includes(SLICE_VAR)) errors.push(`shard ${name} is named as a slice but sets no ${SLICE_VAR}`);
+    for (const v of splitVarsOf(shard)) {
+      const raw = envOf(shard)[v];
+      const m = /^(\d+)\/(\d+)$/.exec(raw);
+      if (m === null || Number(m[2]) < 2 || Number(m[1]) >= Number(m[2])) {
+        errors.push(`shard ${name}: ${v} '${raw}' is not a ${NOUN[v]} k/n`);
+        continue;
+      }
+      if (v === SLICE_VAR && !name.includes('-slice-')) errors.push(`slice shard ${name}: its name must hold '-slice-'`);
+      split[v].push({ name, k: Number(m[1]), n: Number(m[2]), files: filesOf(shard), env: envOf(shard) });
+    }
+  }
+  const merged = [];
+  for (const merge of merges) {
+    const vars = SPLIT_VARS.filter((v) => Object.hasOwn(merge.env, v));
+    if (vars.length !== 1) {
+      errors.push(`the merge of ${merge.files.join(', ')} sets ${vars.length === 0 ? 'none' : vars.join(' and ')} of ${SPLIT_VARS.join(', ')}, not one`);
       continue;
     }
-    const m = /^(\d+)\/(\d+)$/.exec(raw);
-    if (m === null || Number(m[2]) < 2 || Number(m[1]) >= Number(m[2])) {
-      errors.push(`shard ${name}: ${SLICE_VAR} '${raw}' is not a slice k/n`);
+    const v = vars[0];
+    const mm = /^merge\/(\d+)$/.exec(merge.env[v]);
+    if (mm === null || Number(mm[1]) < 2) {
+      errors.push(`the merge's ${v} '${merge.env[v]}' is not merge/n`);
       continue;
     }
-    if (!name.includes('-slice-')) errors.push(`slice shard ${name}: its name must hold '-slice-'`);
-    slices.push({ name, k: Number(m[1]), n: Number(m[2]), files: filesOf(shard), env: envOf(shard) });
+    merged.push({ v, n: Number(mm[1]), merge });
   }
-  if (merge === undefined) {
-    if (slices.length > 0) errors.push(`slice shards ${slices.map((s) => s.name).join(', ')} but no merge`);
-    return errors;
+  if (merged.length !== merges.length) return errors;
+  for (const v of SPLIT_VARS) {
+    if (split[v].length > 0 && !merged.some((m) => m.v === v)) errors.push(`${NOUN[v]} shards ${split[v].map((s) => s.name).join(', ')} but no merge`);
   }
-  const mm = /^merge\/(\d+)$/.exec(merge.env[SLICE_VAR] ?? '');
-  if (mm === null || Number(mm[1]) < 2) {
-    errors.push(`the merge's ${SLICE_VAR} '${merge.env[SLICE_VAR]}' is not merge/n`);
-    return errors;
+  for (const { v, n, merge } of merged) {
+    const agrees = (env) => Object.entries(merge.env).every(([k, x]) => k === v || env[k] === x);
+    for (const s of split[v]) {
+      if (s.n !== n) errors.push(`${NOUN[v]} shard ${s.name} is one of ${s.n}, the merge reads ${n}`);
+      if (!agrees(s.env)) errors.push(`${NOUN[v]} shard ${s.name}'s env differs from the merge's beyond ${v}`);
+    }
+    for (const f of merge.files) {
+      const ks = split[v].filter((s) => s.files.includes(f)).map((s) => s.k).sort((a, b) => a - b);
+      if (JSON.stringify(ks) !== JSON.stringify(Array.from({ length: n }, (_, k) => k))) {
+        errors.push(`the merge's ${f} has ${NOUN[v]}s [${ks.join(', ')}], not 0 … ${n - 1}`);
+      }
+    }
   }
-  const n = Number(mm[1]);
-  const others = (env) => JSON.stringify(Object.entries(env).filter(([k]) => k !== SLICE_VAR).sort());
-  for (const s of slices) {
-    if (s.n !== n) errors.push(`slice shard ${s.name} is one of ${s.n}, the merge reads ${n}`);
-    if (others(s.env) !== others(merge.env)) errors.push(`slice shard ${s.name}'s env differs from the merge's beyond ${SLICE_VAR}`);
-    for (const f of s.files) if (!merge.files.includes(f)) errors.push(`slice shard ${s.name}'s ${f} is not the merge's`);
+  for (const [name, shard] of Object.entries(shards)) {
+    const vars = splitVarsOf(shard);
+    // A variable with no merge is reported above, once.
+    if (vars.length === 0 || vars.some((v) => !merged.some((m) => m.v === v))) continue;
+    for (const f of filesOf(shard)) {
+      if (!merged.some((m) => vars.includes(m.v) && m.merge.files.includes(f))) errors.push(`${NOUN[vars[0]]} shard ${name}'s ${f} is not the merge's`);
+    }
   }
-  for (const f of merge.files) {
-    const ks = slices.filter((s) => s.files.includes(f)).map((s) => s.k).sort((a, b) => a - b);
-    if (JSON.stringify(ks) !== JSON.stringify(Array.from({ length: n }, (_, k) => k))) {
-      errors.push(`the merge's ${f} has slices [${ks.join(', ')}], not 0 … ${n - 1}`);
+  const owner = new Map();
+  const values = new Map();
+  for (const { merge } of merged) {
+    for (const f of merge.files) {
+      if (owner.has(f)) errors.push(`${f} is in two merges`);
+      owner.set(f, merge);
+    }
+    for (const [k, x] of Object.entries(merge.env)) {
+      if (values.has(k) && values.get(k) !== x) errors.push(`the merges set ${k} to '${values.get(k)}' and '${x}'`);
+      values.set(k, x);
     }
   }
   return errors;
@@ -215,10 +263,27 @@ function runVitest(project, files, env, report) {
 }
 
 /**
- * A shard table's commands: `project` is the vitest project, `dir` its files' directory, `suffix` their suffix; `merge`
- * (optional) the merge of the table's column slices (`{ files, env }`, `sliceProblems`).
+ * The files and env of the merge job's one vitest run (SP7d Task 11c): the selected files of every merge, in the merges'
+ * order, and the envs of the merges holding one, together (`sliceProblems` keeps them from clashing).
  */
-export function shardTool({ project, dir, suffix, shards, merge }) {
+export function mergeRun(merges, selected) {
+  const files = [];
+  const env = {};
+  for (const m of merges) {
+    const mine = selected === 'all' ? m.files : m.files.filter((f) => selected.includes(f));
+    if (mine.length === 0) continue;
+    files.push(...mine);
+    Object.assign(env, m.env);
+  }
+  return { files, env };
+}
+
+/**
+ * A shard table's commands: `project` is the vitest project, `dir` its files' directory, `suffix` their suffix; `merges`
+ * (optional) the merges of the table's split files (`{ files, env }` each: the column slices', the caves' parts';
+ * `sliceProblems`).
+ */
+export function shardTool({ project, dir, suffix, shards, merges = [] }) {
   function list(args) {
     // `--json=<file>`: a piped stdout can come back empty when vitest exits before it drains.
     const tmp = mkdtempSync(join(tmpdir(), `${project}-shards-`));
@@ -242,14 +307,15 @@ export function shardTool({ project, dir, suffix, shards, merge }) {
         listed[name] = list(shardArgs(shards, name));
         console.log(`${name}: ${listed[name].join(' ')}`);
       }
-      const errors = [...coverageProblems({ project, shards, all, onDisk, listed }), ...sliceProblems(shards, merge)];
+      const errors = [...coverageProblems({ project, shards, all, onDisk, listed }), ...sliceProblems(shards, merges)];
       if (errors.length > 0) {
         for (const e of errors) console.error(`::error::${project} shards: ${e}`);
         process.exit(1);
       }
       console.log(`shards cover the ${all.length} ${project} files exactly once`);
-      if (merge !== undefined) {
-        console.log(`merge: ${merge.files.join(' ')} (${Object.entries(merge.env).map(([k, v]) => `${k}=${v}`).join(' ')}), its slices sound`);
+      for (const merge of merges) {
+        const noun = Object.hasOwn(merge.env, PART_VAR) ? 'parts' : 'slices';
+        console.log(`merge: ${merge.files.join(' ')} (${Object.entries(merge.env).map(([k, v]) => `${k}=${v}`).join(' ')}), its ${noun} sound`);
       }
     },
     run(name, report) {
@@ -263,15 +329,14 @@ export function shardTool({ project, dir, suffix, shards, merge }) {
       runVitest(project, args, shardEnv(shards, name), report);
     },
     merge(report) {
-      if (merge === undefined) throw new Error(`${project} has no merge`);
-      // Only the selected sliced files ran their slices, so only they have records to merge.
-      const selected = selectedFromEnv();
-      const files = selected === 'all' ? merge.files : merge.files.filter((f) => selected.includes(f));
+      if (merges.length === 0) throw new Error(`${project} has no merge`);
+      // Only the selected split files ran their slices or parts, so only they have records to merge.
+      const { files, env } = mergeRun(merges, selectedFromEnv());
       if (files.length === 0) {
         console.error(`::error::${project} merge: no selected sliced file (SELECTED_FILES)`);
         process.exit(1);
       }
-      runVitest(project, files, merge.env, report);
+      runVitest(project, files, env, report);
     },
   };
 }

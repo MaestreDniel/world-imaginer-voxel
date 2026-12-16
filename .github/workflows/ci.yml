@@ -207,9 +207,10 @@ jobs:
       - run: node .github/scripts/metricShards.mjs check
       # The region cache: see metrics-fast (dumps only, no restore-keys, a key per job; none for the terrain and
       # surface shards and, since SP7b Task 8, `rest` (noise, biomes, blocks, presets, relief, water; its cold runs
-      # logged "no cache is being saved"), which never save a dump).
+      # logged "no cache is being saved"), which never save a dump; but `surface-large-slice-1`, whose caves part dumps
+      # its regions, SP7d Task 11c).
       - uses: actions/cache@v6
-        if: ${{ !startsWith(matrix.shard, 'terrain') && !startsWith(matrix.shard, 'surface') && matrix.shard != 'rest' }}
+        if: ${{ (!startsWith(matrix.shard, 'terrain') && !startsWith(matrix.shard, 'surface') && matrix.shard != 'rest') || matrix.shard == 'surface-large-slice-1' }}
         with:
           path: test/.cache/regions
           key: regions-${{ runner.os }}-metrics-quick-${{ matrix.shard }}-${{ hashFiles('src/core/**', 'src/world/**', 'src/gen/**', 'src/light/**', 'src/mesh/**', 'src/metrics/region.ts', 'src/workers/worldJobs.ts', 'test/harness/**', 'package-lock.json') }}
@@ -218,9 +219,10 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SELECTED_FILES: ${{ needs.changes.outputs.selected_quick }}
       # A column slice (a shard named `…-slice-k`, which `check` holds to `METRICS_SLICE=k/n`; SP6b spec §13 Stage 2
-      # item 1, the user's ruling U15) hands its record (test/harness/columnSlices.ts) to `metrics-merge`; `overwrite`
+      # item 1, the user's ruling U15) and the caves' part 0/2 (`caves`, `METRICS_CAVE_PART=0/2`; part 1/2 rides a slice;
+      # SP7d Task 11c) hand their records (test/harness/columnSlices.ts, caveSites.ts) to `metrics-merge`; `overwrite`
       # replaces an earlier attempt's on a re-run.
-      - if: ${{ contains(matrix.shard, '-slice-') }}
+      - if: ${{ contains(matrix.shard, '-slice-') || matrix.shard == 'caves' }}
         uses: actions/upload-artifact@v7
         with:
           name: slice-${{ matrix.shard }}
@@ -234,11 +236,12 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
 
-  # The column slices' merge (SP6b spec §13 Stage 2 item 1; the user's ruling U15): every slice's record from the
-  # metrics-quick shards, summed by the sliced metric files (`metricShards.mjs merge`, METRICS_SLICE=merge/n), which run
-  # every test and gate of the whole run on the sums and generate nothing. After metrics-quick, so not counted among the
-  # parallel test jobs; no region cache. Only when a selected file rides a slice (`quick_merge`), and only the selected
-  # sliced files (SP7d D22).
+  # The merges (SP6b spec §13 Stage 2 item 1; the user's ruling U15): every slice's record from the metrics-quick
+  # shards, summed by the sliced metric files (`metricShards.mjs merge`, METRICS_SLICE=merge/n), which run every test and
+  # gate of the whole run on the sums and generate nothing; and the caves' default group's two parts (SP7d Task 11c,
+  # METRICS_CAVE_PART=merge/n), whose tests run on both parts' region results, measuring nothing. After metrics-quick,
+  # so not counted among the parallel test jobs; no region cache. Only when a selected file rides a slice or a part
+  # (`quick_merge`), and only the selected split files (SP7d D22).
   metrics-merge:
     needs: [changes, metrics-quick]
     if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.quick_merge == 'true'
