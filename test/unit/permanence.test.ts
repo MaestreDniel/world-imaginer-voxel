@@ -30,7 +30,7 @@ import { createStore } from '../../src/world/store/store';
 import { referenceSettleKey } from '../harness/refs';
 import { regionView } from '../harness/regionView';
 import { settledView } from '../harness/settledView';
-import { createSimWorld, uniformSample, type SimWorld } from '../harness/simWorld';
+import { createSimWorld, lakeRimWorld, uniformSample, type SimWorld } from '../harness/simWorld';
 import { settledBytes } from '../harness/water';
 
 /** A hand-built column sample: every lattice point holds the same lake mask, surface water level and flags. */
@@ -179,16 +179,16 @@ describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
     expect(createPermanence(w.inputs).classOf(8, 63, 8)).toBe(CLASS_PERMANENT);
   });
 
-  test('the nearest quart corner decides', () => {
-    // Corner (0, 0) under a lake, corner (1, 0) under the sea; lz 0 reads row 0.
+  test('the nearest quart corner decides open water; lake water beside it is one body with it (SP7d D12)', () => {
+    // Corner (0, 0) under a lake, corner (1, 0) under the sea; lz 0 reads row 0. lx 1 → corner 0, lx 3 → corner 1, lx 2
+    // ties to the lower corner. The lake water at x 1 … 2 is a path to the open water at x 3: joined, permanent.
     const s = handSample(0, 0, 0, 63);
     s.f.lakeMask[latticeIndex(0, 0)] = 1;
     s.f.surfaceWaterLevel[latticeIndex(0, 0)] = 70;
     const w = fakeWorld().sample(0, 0, s).pool(1, 66, 0).pool(3, 66, 0).pool(2, 66, 0);
     const p = createPermanence(w.inputs);
-    expect(p.classOf(1, 66, 0), 'lx 1 → corner 0').toBe(CLASS_FINITE);
-    expect(p.classOf(3, 66, 0), 'lx 3 → corner 1').toBe(CLASS_PERMANENT);
-    expect(p.classOf(2, 66, 0), 'lx 2 ties to the lower corner').toBe(CLASS_FINITE);
+    expect([p.openWater(1, 66, 0), p.openWater(3, 66, 0), p.openWater(2, 66, 0)]).toEqual([false, true, false]);
+    expect([p.classOf(1, 66, 0), p.classOf(2, 66, 0), p.classOf(3, 66, 0)]).toEqual([CLASS_PERMANENT, CLASS_PERMANENT, CLASS_PERMANENT]);
   });
 
   test('tagged water is classified by the connection search, not its corner', () => {
@@ -235,12 +235,12 @@ describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
     expect(p.classOf(6, 60, 5)).toBe(CLASS_PERMANENT);
     expect(w.calls.sample).toBe(1);
     expect(p.stats).toEqual({ ...NO_SEARCH, columns: 1, samplesBuilt: 1, classified: 2 });
-    // A finite class is cached as well.
+    // A finite class is cached as well (a one-voxel lake: the search read the 3 × 3's samples, SP7d D12).
     const lake = fakeWorld().sample(0, 0, handSample(0, 0, 1, 70)).pool(5, 60, 5);
     const q = createPermanence(lake.inputs);
     expect(q.classOf(5, 60, 5)).toBe(CLASS_FINITE);
     expect(q.classOf(5, 60, 5)).toBe(CLASS_FINITE);
-    expect(lake.calls).toEqual({ proto: 9, generated: 0, sample: 1 });
+    expect(lake.calls).toEqual({ proto: 9, generated: 0, sample: 9 });
     // drop forgets the column; dropAll forgets every column.
     p.drop(0, 0);
     expect(p.stats.columns).toBe(0);
@@ -361,9 +361,9 @@ describe('the connection search (SP7c spec §2.3, Point 2 (b))', () => {
     expect(p.stats.classified).toBe(9);
   });
 
-  test('a lake is neither path nor target', () => {
+  test('a lake is a path, never a target (SP7d D12): a cave joined to the sea through a lake is permanent', () => {
     // Column (1, 0)'s corners at i = 0 (x 16 … 18) are a lake's, the rest the sea's. At y 40, z 8: A tagged x 12 … 15
-    // (in C), the lake x 16 … 17, B tagged x 18 … 19, the sea x 20 … 22. A touches only the lake: finite.
+    // (in C), the lake x 16 … 17, B tagged x 18 … 19, the sea x 20 … 22. A reaches the sea through the lake and B.
     const s = handSample(1, 0, 0, 63);
     for (let j = 0; j <= 4; j++) {
       s.f.lakeMask[latticeIndex(0, j)] = 1;
@@ -373,9 +373,9 @@ describe('the connection search (SP7c spec §2.3, Point 2 (b))', () => {
     const w = fakeWorld().sample(1, 0, s).row(12, 15, 40, 8, true).row(16, 17, 40, 8, false).row(18, 19, 40, 8, true)
       .row(20, 22, 40, 8, false);
     const p = createPermanence(w.inputs);
-    expect(p.classOf(16, 40, 8), 'the lake').toBe(CLASS_FINITE);
-    expect(p.classOf(12, 40, 8), 'A, joined to the sea only through the lake').toBe(CLASS_FINITE);
-    expect(p.classOf(18, 40, 8), 'B, by column (1, 0)\'s own search').toBe(CLASS_PERMANENT);
+    expect(p.classOf(12, 40, 8), 'A, joined through the lake').toBe(CLASS_PERMANENT);
+    expect(p.classOf(16, 40, 8), 'the lake').toBe(CLASS_PERMANENT);
+    expect(p.classOf(18, 40, 8), 'B').toBe(CLASS_PERMANENT);
     expect(p.stats).toMatchObject({ searches: 2, components: 2, componentsAtBound: 0 });
   });
 
@@ -526,6 +526,56 @@ describe('rule R-A′ (SP7d spec §9.1, D11)', () => {
   test('a thin tube longer than 30 blocks is permanent wherever it is touched', () => {
     const p = createPermanence(fakeWorld().row(1, 40, 40, 8, true).inputs);
     for (const x of [1, 20, 40]) expect(p.classOf(x, 40, 8), `x ${x}`).toBe(CLASS_PERMANENT);
+  });
+});
+
+/**
+ * The shared path (SP7d spec §9.2, D12): untagged proto water under a lake's corner (lake water) is a path of the
+ * connection search beside tagged water, never a target; its class is its body's by rule R-A′. So a lake on a flooded
+ * cave is one body, and a lake of more than 1,000 voxels is permanent. Column C = (0, 0); its window x, z ∈ [−16, 32).
+ */
+describe('the shared path: lake water (SP7d spec §9.2, D12)', () => {
+  /** 11 × 11 × 9 = 1,089 untagged sources, x, z 2 … 12, y 40 … 48, under column (0, 0)'s lake corners. */
+  const bigLake = () => {
+    const w = fakeWorld().sample(0, 0, handSample(0, 0, 1, 70));
+    for (let y = 40; y <= 48; y++) for (let z = 2; z <= 12; z++) w.row(2, 12, y, z, false);
+    return w;
+  };
+  /** A tagged 10 × 10 × 10 cave (x, z 3 … 12, y 30 … 39) under column (0, 0)'s lake corners. */
+  const caveCube = () => {
+    const w = fakeWorld().sample(0, 0, handSample(0, 0, 1, 70));
+    for (let y = 30; y <= 39; y++) for (let z = 3; z <= 12; z++) w.row(3, 12, y, z, true);
+    return w;
+  };
+
+  test('a lake of at most 1,000 voxels that fits its footprint is finite (lakeRimWorld: 432 voxels, one column)', () => {
+    expect(lakeRimWorld().classOf(24, 32, 24)).toBe(CLASS_FINITE);
+  });
+
+  test('a lake over 1,000 voxels is permanent', () => {
+    // 11 × 11 × 9 = 1,089 untagged sources, x, z 2 … 12, y 40 … 48, under column (0, 0)'s lake corners
+    const p = createPermanence(bigLake().inputs);
+    expect(p.classOf(2, 40, 2)).toBe(CLASS_PERMANENT);
+    expect(p.stats).toMatchObject({ searches: 1, components: 1, componentsBySize: 1 });
+  });
+
+  test('a lake on a flooded cave is one body with one class', () => {
+    // a tagged 10 × 10 × 10 cave (x, z 3 … 12, y 30 … 39) under lake corners: alone, 1,000 voxels, finite
+    expect(createPermanence(caveCube().inputs).classOf(3, 30, 3)).toBe(CLASS_FINITE);
+    // with one untagged lake voxel on top at (3, 40, 3): 1,001 voxels, both permanent
+    const q = createPermanence(caveCube().row(3, 3, 40, 3, false).inputs);
+    expect([q.classOf(3, 40, 3), q.classOf(3, 30, 3)]).toEqual([CLASS_PERMANENT, CLASS_PERMANENT]);
+  });
+
+  test('Review Focus 5: a big lake\'s first touch with a window column missing gives CLASS_MISSING and marks nothing; once the column arrives the lake is permanent', () => {
+    const w = bigLake();
+    const p = createPermanence(w.inputs);
+    w.dropProto(1, 1);
+    expect(p.classOf(2, 40, 2)).toBe(CLASS_MISSING);
+    expect(p.stats).toMatchObject({ searches: 0, classified: 0 });
+    w.restoreProto(1, 1);
+    expect(p.classOf(2, 40, 2)).toBe(CLASS_PERMANENT);
+    expect(p.classOf(12, 48, 12), 'the lake stays permanent').toBe(CLASS_PERMANENT);
   });
 });
 
@@ -761,6 +811,25 @@ describe('rule 2: permanence of flows by derivation (SP7c spec §2.3)', () => {
     expect(p.classOf(6, 90, 8), 'equal from the spring alone').toBe(CLASS_PERMANENT);
     expect(p.classOf(8, 90, 8), 'fuller from the lake\'s spill').toBe(CLASS_FINITE);
     expect(p.classOf(12, 90, 8), 'the lake (rule 1)').toBe(CLASS_FINITE);
+  });
+
+  test('rule 2\'s seeds from a big lake: its spill is permanent where the derived byte equals the generated byte (SP7d D12)', () => {
+    /** A pit of untagged sources dug into the plane at y 89, x, z 2 … 13, layers y0 … 90; it spills onto the plane at y 90. */
+    const pit = (y0: number): SimWorld => {
+      const w = fiveByFive(80, 15, STONE_BELOW(89));
+      for (let y = y0; y <= 90; y++) for (let z = 2; z <= 13; z++) for (let x = 2; x <= 13; x++) w.setFluid(x, y, z, WATER_SOURCE);
+      w.generate();
+      return w;
+    };
+    // One classifier per world (a fresh one per voxel would re-run the search and the derivation for each).
+    const big = pit(84);   // 1,008 sources
+    const p = classify(big, LAKE);
+    expect(flowsOfC(big).length, 'the spill in C').toBeGreaterThan(0);
+    for (const [x, y, z] of flowsOfC(big)) expect(p.classOf(x, y, z), `${x},${y},${z}`).toBe(CLASS_PERMANENT);
+    const small = pit(85); // y 85 … 90: 864 sources
+    const q = classify(small, LAKE);
+    expect(flowsOfC(small).length, 'the spill in C').toBeGreaterThan(0);
+    for (const [x, y, z] of flowsOfC(small)) expect(q.classOf(x, y, z), `${x},${y},${z}`).toBe(CLASS_FINITE);
   });
 
   test('the fast path and the derivation agree on the spring fixtures', () => {

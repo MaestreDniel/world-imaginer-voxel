@@ -5,24 +5,27 @@
  * - **Untagged proto water** (cave byte 0) takes its class from the quart corner nearest the voxel in its own column's
  *   sample (`buildColumnSample`; the corner the aquifer filled it from, `aquifer.ts`: lattice (⌊(lx + 1)/4⌋,
  *   ⌊(lz + 1)/4⌋), ties to the lower corner), by `waterLevel`'s classes (`columnPoint.ts`): `lakeMask` 1 → a lake,
- *   finite; else river wet → a river, permanent; else the sea, permanent. The rivers' and the sea's water, springs
- *   excepted, is **open water**.
+ *   classed with its body by the window search below (SP7d spec D12: a lake is a path); else river wet → a river,
+ *   permanent; else the sea, permanent. The rivers' and the sea's water, springs excepted, is **open water**.
  * - **Springs**: T's springs of the region (`springsOfRegion`) holding water, permanent; those with another spring
  *   among their 6 neighbours (two-faced, `A5.adjacentSprings`' rule) fail SP7b's predicate by design, so the runtime's
  *   rule 1 classes them as untagged water, and so does the reference: by their corner, under the sea, river or lake
  *   parts (Task 48 Step 0, rulings R20 m3; before it they were left out of every part). Springs are not open water.
- * - **Tagged proto water** (cave byte ≠ 0), Point 2 (b): per column C, a breadth-first search over 6-neighbours from
- *   each tagged water voxel of C, through tagged proto water inside C's 3 × 3 (full height; clipped to the region for
- *   the region's outer ring, whose classes reach no interior voxel); a component joins when one of its voxels is a
- *   6-neighbour, inside that window, of open water. Rule R-A′ (SP7d spec D11, D15): C's voxels of a component are
+ * - **Tagged proto water** (cave byte ≠ 0) **and lake water**, Point 2 (b) and SP7d spec D12: per column C holding
+ *   either, a breadth-first search over 6-neighbours from each tagged or lake water voxel of C, through tagged and lake
+ *   proto water alike inside C's 3 × 3 (full height; clipped to the region for the region's outer ring, whose classes
+ *   reach no interior voxel); a component joins when one of its voxels is a 6-neighbour, inside that window, of open
+ *   water (a lake is a path, never a target). Rule R-A′ (SP7d spec D11, D15): C's voxels of a component are
  *   permanent when it joins, reaches the window's outer ring, holds more than `PERMANENT_BODY_VOXELS` voxels, or does
  *   not fit R-A′'s footprint on x or z (with a = ⌊min/16⌋ over its extent on the axis: min and max in column a, or max
  *   in column a + 1 with min ≥ 16a + 1 and max ≤ 16a + 30; region-local blocks, which keep ⌊min/16⌋'s columns); the
- *   rest of C's tagged water is finite. Plain bitsets over the region and a window-local visited array, no cache. The
- *   interior columns' components, and those reaching the window's outer ring unjoined (bound hits), are counted.
+ *   rest of C's tagged and lake water is finite. Plain bitsets over the region and a window-local visited array, no
+ *   cache. The interior columns' components, and those reaching the window's outer ring unjoined (bound hits), are
+ *   counted.
  * - **Non-proto water** (a settled flow, a fall): permanent when the permanent-only settle (`settleRegion` with every
- *   reference-finite proto source withheld, as SP7b's phase 1 withholds the springs; the region worker runs it with
- *   `withheld`) gives its settled byte exactly; else finite (recorded, not gated: rule 2's flow classes).
+ *   reference-finite proto source withheld: tagged or lake water whose body the window search classed finite, as SP7b's
+ *   phase 1 withholds the springs; the region worker runs it with `withheld`) gives its settled byte exactly; else
+ *   finite (recorded, not gated: rule 2's flow classes).
  * - **The global flood** (`farSeaCaveShare`): one breadth-first search per tagged body over the whole region, joined
  *   when a voxel of it is a 6-neighbour of open water anywhere in the region.
  * `permanenceRegionCounts` compares the runtime's classes against it over every interior voxel holding settled water.
@@ -74,7 +77,10 @@ export interface PermanenceReference {
   group(key: number): number;
   /** Whether the reference classifies the proto water at `key` permanent (false without proto water). */
   protoPermanent(key: number): boolean;
-  /** Whether the permanent-only settle withholds the proto source at `key`: proto water the reference classifies finite. */
+  /**
+   * Whether the permanent-only settle withholds the proto source at `key`: tagged or lake water whose body the reference
+   * classifies finite.
+   */
   withheld(key: number): boolean;
   /** Whether the tagged water at `key` lies in a body that the global flood joins to open water. */
   joinedGlobally(key: number): boolean;
@@ -82,9 +88,9 @@ export interface PermanenceReference {
   readonly components: number;
   readonly componentsAtBound: number;
   /**
-   * The proto water the reference classifies permanent (open water, springs, permanent tagged water) in the columns
-   * within one chunk of the interior: with none, no water the permanent-only settle derives reaches the interior (a
-   * voxel's settled byte reads the proto within 16 blocks, the settle's radius, `settleRegion`'s doc).
+   * The proto water the reference classifies permanent (open water, springs, permanent tagged and lake water) in the
+   * columns within one chunk of the interior: with none, no water the permanent-only settle derives reaches the
+   * interior (a voxel's settled byte reads the proto within 16 blocks, the settle's radius, `settleRegion`'s doc).
    */
   readonly permanentSourcesNear: number;
   /**
@@ -137,6 +143,7 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
   const tagged = new Uint8Array(bytes);
   const open = new Uint8Array(bytes);
   const lake = new Uint8Array(bytes);
+  /** The window searches' permanent voxels: tagged and lake water alike (SP7d D12), each by its own column's search. */
   const taggedPerm = new Uint8Array(bytes);
   const joined = new Uint8Array(bytes);
 
@@ -170,7 +177,7 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
     }
     return s;
   };
-  /** Per column (view order), whether it holds tagged water. */
+  /** Per column (view order), whether it holds tagged or lake water (its window search runs). */
   const hasTagged = new Uint8Array(view.w * view.h);
   let taggedCount = 0;
   let permanentSourcesNear = 0;
@@ -214,8 +221,14 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
             continue;
           }
           const g = cornerGroup(sampleOf(cx, cz), cornerOf(lx, lz));
-          setBit(g === GROUP_LAKE ? lake : open, k);
-          if (g !== GROUP_LAKE) nearSource(cx, cz);
+          if (g === GROUP_LAKE) {
+            // Lake water: a path of its column's window search, classed with its body there (SP7d D12).
+            setBit(lake, k);
+            hasTagged[(cz - view.cz0) * view.w + (cx - view.cx0)] = 1;
+          } else {
+            setBit(open, k);
+            nearSource(cx, cz);
+          }
         }
       }
     }
@@ -255,7 +268,10 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
   }
   seen.fill(0);
 
-  // The window search of every column holding tagged water (counted on the interior's columns).
+  // The window search of every column holding tagged or lake water (counted on the interior's columns): seeds and
+  // path tagged ∪ lake, target open water.
+  /** Whether region key `k` is a path of the window search: tagged proto water or lake water. */
+  const pathAt = (k: number): boolean => bitAt(tagged, k) || bitAt(lake, k);
   const visited = new Uint8Array(48 * 48 * HEIGHT);
   const queue = new Int32Array(48 * 48 * HEIGHT);
   let components = 0;
@@ -277,7 +293,7 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
           for (let lx = 0; lx < 16; lx++) {
             const x0 = bx + lx, z0 = bz + lz;
             const k0 = (l * D + z0) * W + x0;
-            if (!bitAt(tagged, k0) || visited[vi(x0, l, z0)] === 1) continue;
+            if (!pathAt(k0) || visited[vi(x0, l, z0)] === 1) continue;
             visited[vi(x0, l, z0)] = 1;
             let tail = 0;
             queue[tail++] = k0;
@@ -298,7 +314,7 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
                 const nx = x + STEP_X[d]!, ny = y + STEP_Y[d]!, nz = z + STEP_Z[d]!;
                 if (nx < wx0 || nx >= wx1 || nz < wz0 || nz >= wz1 || ny < 0 || ny >= HEIGHT) continue;
                 const nk = (ny * D + nz) * W + nx;
-                if (bitAt(tagged, nk)) {
+                if (pathAt(nk)) {
                   const v = vi(nx, ny, nz);
                   if (visited[v] === 0) {
                     visited[v] = 1;
@@ -346,11 +362,12 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
   return {
     group,
     protoPermanent: (k) => {
-      if (bitAt(tagged, k)) return bitAt(taggedPerm, k);
+      // Tagged and lake water by their body's class (the window search's `taggedPerm`).
+      if (bitAt(tagged, k) || bitAt(lake, k)) return bitAt(taggedPerm, k);
       if (bitAt(open, k)) return true;
       return springAt.get(k) === GROUP_SPRING;
     },
-    withheld: (k) => (bitAt(tagged, k) ? !bitAt(taggedPerm, k) : bitAt(lake, k)),
+    withheld: (k) => (bitAt(tagged, k) || bitAt(lake, k)) && !bitAt(taggedPerm, k),
     joinedGlobally: (k) => bitAt(joined, k),
     components,
     componentsAtBound,
