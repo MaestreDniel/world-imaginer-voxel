@@ -33,11 +33,13 @@
  *    the enter route instead loads its setup page, six (a)/(b) pairs (their legs in `enterOrder`'s alternating order),
  *    a new world created from the start screen (`newWorldLeg`) and its end page, each a fresh page load polled for its
  *    own result, recording each pair load's machine telemetry
- *    (`machineTelemetry`; `runEnter`), and summarises them (`enterSummary`);
+ *    (`machineTelemetry`; `runEnter`), and summarises them (`enterSummary`); a bench leg run (`--legs`, SP7d spec §6.2)
+ *    loads one fresh page per unit (`unitRoutePath`) in the same tab, each polled for its own result;
  * 7. it adds who measured, the load averages, the Chrome version, the window (warning when it left eDP-1), the viewport,
  *    the probe's display interval, the console errors and the cell's provenance (`provenanceOf`, SP7d D21: the commit,
  *    the route's source fingerprints and the environment), writes the JSON pretty-printed and prints its path and summary
- *    (ruling P9); for a shot it polls `__wiBench.shotReady` instead, refuses unless the canvas's `data-renderer` is the
+ *    (ruling P9); a leg run writes one JSON of those fields, `selectedLegs` and each unit's page JSON under `units`
+ *    (`bench-<gpu>-chrome-legs-<units>.json`, never a gated cell); for a shot it polls `__wiBench.shotReady` instead, refuses unless the canvas's `data-renderer` is the
  *    `--renderer`, and writes `Page.captureScreenshot`'s PNG; both then warn on the same end-of-run checks
  *    (`endOfRunWarnings`: the load after, the window, the viewport, the run's own `displayIntervalMs`, the console;
  *    final review GOV-8);
@@ -50,8 +52,9 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { loadavg, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BENCH_UNITS, cellProvenance, type CellProvenance } from '../harness/browserMap.ts';
+import { BENCH_UNITS, cellProvenance, type BenchUnit, type CellProvenance } from '../harness/browserMap.ts';
 import { buildImpactMap } from '../harness/impactMap.ts';
+import { SENTINEL_BENCH_UNIT } from '../harness/sentinels.ts';
 import { connect, freePort, ignoredLog, npmBuild, ROOT, running, sleep, startChrome, startPreview, stopStarted, type Cdp, type ChromeHandle } from './cdp.ts';
 
 /** The tool refuses to start above this 1-minute load average (SP4a spec §9.5: a quiet machine). */
@@ -123,6 +126,11 @@ export interface MeasureArgs {
   readonly ozoneX11: boolean;
   /** `--sim rd` (SP7b spec §13.4): the bench's reveal manager at the RD (`&sim=rd`), the worst case, recorded once. */
   readonly simRd: boolean;
+  /**
+   * `--legs <unit>,<unit>` (SP7d spec §6.2, D10): the bench units run alone, one fresh page each, in `BENCH_UNITS` order
+   * with the sentinel unit L0-L6 first; null for the whole script.
+   */
+  readonly legs: readonly BenchUnit[] | null;
 }
 
 /**
@@ -131,7 +139,9 @@ export interface MeasureArgs {
  * `--shot` belongs to the bench and needs `--renderer`, whose name the shot's file carries. The enter route measures
  * the probe's renderer, as `G1.enter` reads it, so it takes no `--renderer`. `--ozone-platform` takes only x11 (native
  * Wayland is Chrome's own choice under the Wayland session). `--sim` takes only rd and only on the bench route (SP7b spec
- * §13.4), whose file name then carries `-sim-rd`.
+ * §13.4), whose file name then carries `-sim-rd`. `--legs` (SP7d spec §6.2) takes bench units, comma-separated, each
+ * once, on the bench route only and without `--shot`, `--sim` or `--workers`; they are kept in `BENCH_UNITS` order with
+ * the sentinel unit (`SENTINEL_BENCH_UNIT`, L0-L6) added when absent.
  */
 export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
   let route: MeasureArgs['route'] | null = null;
@@ -143,6 +153,7 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
   let shot: MeasureArgs['shot'] = null;
   let ozoneX11 = false;
   let simRd = false;
+  let legs: BenchUnit[] | null = null;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const value = (): string => {
@@ -179,6 +190,15 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
       const v = value();
       if (v !== 'rd') throw new Error(`--sim takes only rd (the simulation distance at the RD), not ${v}`);
       simRd = true;
+    } else if (a === '--legs') {
+      const given: BenchUnit[] = [];
+      for (const u of value().split(',')) {
+        const known = BENCH_UNITS.find((b) => b === u);
+        if (known === undefined || given.includes(known)) throw new Error(`--legs takes units ${BENCH_UNITS.join(', ')}, not ${u}`);
+        given.push(known);
+      }
+      if (!given.includes(SENTINEL_BENCH_UNIT)) given.push(SENTINEL_BENCH_UNIT);
+      legs = BENCH_UNITS.filter((b) => given.includes(b));
     } else if (a === '--skip-build') skipBuild = true;
     else if (a === '--probe-only') probeOnly = true;
     else throw new Error(`unknown argument ${a}`);
@@ -189,7 +209,9 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
   if (shot !== null && renderer === null) throw new Error('--shot needs --renderer batch|mesh (the shot\'s file names the renderer)');
   if (renderer !== null && route === 'enter') throw new Error('--renderer does not apply to --route enter (the cell is the probe\'s renderer)');
   if (simRd && route !== 'bench') throw new Error('--sim rd applies to --route bench only');
-  return { route, gpu, workers, skipBuild, renderer, probeOnly, shot, ozoneX11, simRd };
+  if (legs !== null && route !== 'bench') throw new Error('--legs applies to --route bench only');
+  if (legs !== null && (shot !== null || simRd || workers !== null)) throw new Error('--legs is not taken with --shot, --sim or --workers');
+  return { route, gpu, workers, skipBuild, renderer, probeOnly, shot, ozoneX11, simRd, legs };
 }
 
 /**
@@ -197,10 +219,12 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
  * `flight-<gpu>-chrome.json`, `bench-<gpu>-chrome.json`, `enter-<gpu>-chrome.json`, `-w4` for a 4-worker run. A forced
  * `--renderer` adds `-<renderer>`, so it never overwrites the cell the probe's renderer selected (G1 reads
  * `flight-iris-chrome.json` and `bench-iris-chrome.json`). `--sim rd` adds `-sim-rd` last, so the worst-case run never
- * overwrites the gated bench cell (SP7b spec §13.4). A shot is `review-<shot>-<renderer>.png`.
+ * overwrites the gated bench cell (SP7b spec §13.4). A shot is `review-<shot>-<renderer>.png`. A leg run (SP7d spec
+ * §6.2) is `bench-<gpu>-chrome-legs-<units joined by +>.json`, never a gated name.
  */
 export function outputName(a: MeasureArgs): string {
   if (a.shot !== null) return `review-${a.shot}-${a.renderer ?? 'auto'}.png`;
+  if (a.legs !== null) return `bench-${a.gpu}-chrome-legs-${a.legs.join('+')}.json`;
   const base = a.route === 'spike' ? `spike-chrome-${a.gpu}` : `${a.route}-${a.gpu}-chrome`;
   return `${base}${a.workers === null ? '' : `-w${a.workers}`}${a.renderer === null ? '' : `-${a.renderer}`}${a.simRd ? '-sim-rd' : ''}.json`;
 }
@@ -235,6 +259,11 @@ export function routePath(a: MeasureArgs): string {
   if (a.shot !== null) q.push(`shot=${a.shot}`);
   if (a.simRd) q.push('sim=rd');
   return `/?${q.join('&')}`;
+}
+
+/** A leg run's page for `unit` (SP7d spec §6.2): `routePath(a)` and `&legs=<unit>`, e.g. `/?bench=medium&legs=L15`. */
+export function unitRoutePath(a: MeasureArgs, unit: BenchUnit): string {
+  return `${routePath(a)}&legs=${unit}`;
 }
 
 /** Does the WebGL renderer string name the expected GPU (Iris, or an NVIDIA RTX)? A software renderer never does. */
@@ -1074,6 +1103,43 @@ async function main(argv: readonly string[]): Promise<number> {
       return 0;
     }
     const route = a.route;
+    if (a.legs !== null) {
+      // A leg run (SP7d spec §6.2): one fresh page load per unit in the same tab, each polled for its own JSON (the
+      // previous document's never answers), stored under `units`; never a gated cell.
+      const units: Partial<Record<BenchUnit, unknown>> = {};
+      for (const unit of a.legs) {
+        await evaluate(cdp, 'delete window.__wiBench; true');
+        const unitUrl = new URL(unitRoutePath(a, unit), server.url).href;
+        console.log(`navigating to ${unitUrl}`);
+        await call(cdp, 'Page.navigate', { url: unitUrl });
+        const page = cdp;
+        const unitText = await pollResult({
+          read: () => Promise.race([evaluate<string | null>(page, readResult({ ...a, route: 'bench' })), watch.lost]),
+          dead: watch.dead,
+          pollMs: POLL_MS,
+          callTimeoutMs: CDP_CALL_TIMEOUT_MS,
+          timeoutMs: RESULT_TIMEOUT_MS,
+        }).catch((e: unknown) => {
+          throw new Error(`${unit}: ${e instanceof Error ? e.message : String(e)}${consoleErrors.length === 0 ? '' : `; console errors:\n${consoleErrors.join('\n')}`}`);
+        });
+        const unitResult = JSON.parse(unitText) as Record<string, unknown>;
+        units[unit] = unitResult;
+        console.log(`${unit}: ${'error' in unitResult ? `error: ${String(unitResult['error'])}` : benchLine(unitResult)}`);
+      }
+      const loadAvg1After = loadavg()[0]!;
+      const viewport = await evaluate<Viewport>(cdp, READ_VIEWPORT);
+      const windowBounds = await win.read();
+      const result = {
+        measuredBy: 'measureChrome', loadAvg1Before, loadAvg1After, chromeVersion, shaderCache, ozonePlatform, paceProbeMs, window: windowBounds,
+        viewport, consoleErrors: [...consoleErrors], provenance: provenanceOf(a, renderer, paceProbeMs), selectedLegs: [...a.legs], units,
+      };
+      const file = join(ROOT, ASSETS, outputName(a));
+      mkdirSync(join(ROOT, ASSETS), { recursive: true });
+      writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
+      console.log(`wrote ${file}`);
+      for (const w of endOfRunWarnings({ loadAvg1After, window: windowBounds, viewport, consoleErrors, displayIntervalMs: null, nativeWayland: wayland }, 'cell')) console.warn(`WARNING: ${w}`);
+      return 0;
+    }
     const url = new URL(routePath(a), server.url).href;
     console.log(`navigating to ${url}`);
     await call(cdp, 'Page.navigate', { url });

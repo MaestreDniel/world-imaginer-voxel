@@ -8,7 +8,7 @@ import { BENCH_UNITS } from '../harness/browserMap';
 import {
   ASSETS, benchLine, chromeArgs, drawnByProblem, endOfRunWarnings, ENTER_END_PATH, ENTER_NEW_WORLD_PATH, enterLine, enterOrder, enterPaths, enterSummary, flightLine, gpuMatches, launchEnv, machineTelemetry, MEASURE_LOAD_MAX, outputName,
   nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, provenanceKeys, RESULT_TIMEOUT_MS, routePath, shaderCacheOf, SHOTS, viewportProblem,
-  watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
+  unitRoutePath, watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
 } from '../tools/measureChrome';
 
 const IRIS = 'ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)';
@@ -16,16 +16,16 @@ const RTX = 'ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/
 const SWIFTSHADER = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device …))';
 
 const args = (o: Partial<MeasureArgs>): MeasureArgs => ({
-  route: 'spike', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, ...o,
+  route: 'spike', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null, ...o,
 });
 
 describe('measureChrome: arguments (SP4a spec §9.5)', () => {
   test('the route, the GPU and 4 workers; --probe-only sets probeOnly', () => {
     expect(parseMeasureArgs(['--route', 'flight', '--gpu', 'rtx', '--workers', '4']))
-      .toEqual({ route: 'flight', gpu: 'rtx', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false });
+      .toEqual({ route: 'flight', gpu: 'rtx', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null });
     expect(parseMeasureArgs(['--route', 'spike', '--gpu', 'iris', '--probe-only']).probeOnly).toBe(true);
     expect(parseMeasureArgs(['--route', 'spike', '--gpu', 'iris', '--skip-build', '--renderer', 'mesh']))
-      .toEqual({ route: 'spike', gpu: 'iris', workers: null, skipBuild: true, renderer: 'mesh', probeOnly: false, shot: null, ozoneX11: false, simRd: false });
+      .toEqual({ route: 'spike', gpu: 'iris', workers: null, skipBuild: true, renderer: 'mesh', probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null });
   });
 
   test('--gpu defaults to the gate machine, the Iris Xe', () => {
@@ -54,10 +54,10 @@ describe('measureChrome: arguments (SP4a spec §9.5)', () => {
 describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
   test('parseMeasureArgs([\'--route\', \'bench\', \'--workers\', \'4\'])', () => {
     expect(parseMeasureArgs(['--route', 'bench', '--workers', '4']))
-      .toEqual({ route: 'bench', gpu: 'iris', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false });
+      .toEqual({ route: 'bench', gpu: 'iris', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null });
     expect(parseMeasureArgs(['--route', 'bench', '--gpu', 'iris', '--probe-only']).probeOnly).toBe(true);
     expect(parseMeasureArgs(['--route', 'bench', '--shot', 'fly96', '--renderer', 'mesh']))
-      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: 'mesh', probeOnly: false, shot: 'fly96', ozoneX11: false, simRd: false });
+      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: 'mesh', probeOnly: false, shot: 'fly96', ozoneX11: false, simRd: false, legs: null });
   });
 
   test('--shot fly96 is refused without --route bench and without --renderer; an unknown shot is refused', () => {
@@ -97,7 +97,7 @@ describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
 
   test('--sim rd (SP7b spec §13.4): the bench route only; it appends &sim=rd to the path and -sim-rd to the file name, so the gated cell is never overwritten', () => {
     expect(parseMeasureArgs(['--route', 'bench', '--sim', 'rd']))
-      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: true });
+      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: true, legs: null });
     expect(parseMeasureArgs(['--route', 'bench']).simRd).toBe(false);
     for (const route of ['flight', 'enter', 'spike']) {
       expect(() => parseMeasureArgs(['--route', route, '--sim', 'rd'])).toThrow(/--sim rd applies to --route bench only/);
@@ -135,7 +135,7 @@ const loadOf = (revealMs: number, saved: boolean) => ({
 describe('measureChrome: the enter route (SP5b spec §6.2)', () => {
   test('`--route enter` parses; `--workers` and `--shot` refuse it', () => {
     expect(parseMeasureArgs(['--route', 'enter', '--gpu', 'rtx']))
-      .toEqual({ route: 'enter', gpu: 'rtx', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false });
+      .toEqual({ route: 'enter', gpu: 'rtx', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null });
     expect(parseMeasureArgs(['--route', 'enter']).gpu).toBe('iris');
     expect(() => parseMeasureArgs(['--route', 'enter', '--workers', '4'])).toThrow(/--workers 4 applies to --route flight or bench only/);
     expect(() => parseMeasureArgs(['--route', 'enter', '--shot', 'fly96', '--renderer', 'batch'])).toThrow(/--shot applies to --route bench only/);
@@ -294,6 +294,29 @@ describe('measureChrome: file names and routes', () => {
     expect(provenanceKeys(args({ route: 'flight' }))).toEqual(['flight']);
     expect(provenanceKeys(args({ route: 'enter' }))).toEqual(['enter']);
     expect(provenanceKeys(args({ route: 'spike' }))).toEqual([]);
+  });
+});
+
+describe('measureChrome: --legs (SP7d §6.2)', () => {
+  test('the units in `BENCH_UNITS` order, the sentinel L0-L6 first; refused when unknown, repeated, off the bench or beside --shot, --sim or --workers', () => {
+    expect(parseMeasureArgs(['--route', 'bench', '--legs', 'L15']).legs).toEqual(['L0-L6', 'L15']);
+    expect(parseMeasureArgs(['--route', 'bench', '--legs', 'L0-L6']).legs).toEqual(['L0-L6']);
+    expect(parseMeasureArgs(['--route', 'bench', '--legs', 'L15,LW']).legs).toEqual(['L0-L6', 'LW', 'L15']);
+    expect(() => parseMeasureArgs(['--route', 'bench', '--legs', 'L9'])).toThrow('--legs takes units L0-L6, L7-L14, LW, LR, L15, not L9');
+    expect(() => parseMeasureArgs(['--route', 'bench', '--legs', 'L15,L15'])).toThrow('--legs takes units L0-L6, L7-L14, LW, LR, L15, not L15');
+    expect(() => parseMeasureArgs(['--route', 'flight', '--legs', 'L15'])).toThrow('--legs applies to --route bench only');
+    expect(() => parseMeasureArgs(['--route', 'bench', '--legs', 'L15', '--workers', '4'])).toThrow('--legs is not taken with --shot, --sim or --workers');
+    expect(() => parseMeasureArgs(['--route', 'bench', '--legs', 'L15', '--sim', 'rd'])).toThrow('--legs is not taken with --shot, --sim or --workers');
+    expect(() => parseMeasureArgs(['--route', 'bench', '--legs', 'L15', '--shot', 'fly96', '--renderer', 'batch'])).toThrow('--legs is not taken with --shot, --sim or --workers');
+    expect(parseMeasureArgs(['--route', 'bench']).legs).toBeNull();
+  });
+
+  test('the leg run\'s file is never a gated name; each unit\'s page is the route\'s with &legs=<unit>', () => {
+    expect(outputName(parseMeasureArgs(['--route', 'bench', '--legs', 'L15']))).toBe('bench-iris-chrome-legs-L0-L6+L15.json');
+    expect(unitRoutePath(parseMeasureArgs(['--route', 'bench', '--legs', 'L15']), 'L15')).toBe('/?bench=medium&legs=L15');
+    expect(unitRoutePath(parseMeasureArgs(['--route', 'bench', '--legs', 'LW', '--renderer', 'mesh']), 'LW')).toBe('/?bench=medium&renderer=mesh&legs=LW');
+    // The page reads the same parameter (`&legs=`), one unit per page load.
+    expect(new URLSearchParams('?bench=medium&legs=L15').get('legs')).toBe('L15');
   });
 });
 

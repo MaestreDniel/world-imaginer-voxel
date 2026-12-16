@@ -35,6 +35,14 @@ export function screenFailures(f: ScreenOf): string[] {
   return out;
 }
 
+/**
+ * A leg run is never a gated cell (SP7d spec §6.2): measureChrome's `--legs` file (`selectedLegs`) or a unit page's JSON
+ * (a non-null `unit`) is refused; null for the whole script's.
+ */
+export function legRunProblem(b: { readonly selectedLegs?: unknown; readonly unit?: unknown }): string | null {
+  return b.selectedLegs !== undefined || (b.unit !== undefined && b.unit !== null) ? 'a leg run is never a gated cell, SP7d §6.2' : null;
+}
+
 const close = (a: number, b: number): boolean => Math.abs(a - b) <= EPS * Math.max(1, Math.abs(a), Math.abs(b));
 const sameOrNull = (stored: number | null, recomputed: number | null): boolean =>
   stored === null || recomputed === null ? stored === recomputed : close(stored, recomputed);

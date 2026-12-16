@@ -1785,15 +1785,21 @@ export interface SimFigures {
 /**
  * The page's copy of the newest `ticked` figures (SP7c spec §5.1): null before the first; written in place after it.
  * `changed` counts the posts with dirty columns (the test hook's `simTicked`), `ticks` sums every post's `ticks` (the
- * hook's `simTicks`).
+ * hook's `simTicks`); `last` is the newest `ticked` itself (a bench unit page's quiet-sim barrier, SP7d spec §6.2).
  */
-export function createSimFigures(): { readonly latest: SimFigures | null; readonly changed: number; readonly ticks: number; set(m: TickedMsg): void } {
+export function createSimFigures(): {
+  readonly latest: SimFigures | null; readonly last: TickedMsg | null; readonly changed: number; readonly ticks: number; set(m: TickedMsg): void;
+} {
   let latest: { tps: number; tickP95Ms: number; updates: number; deferred: number; posts: number } | null = null;
+  let last: TickedMsg | null = null;
   let changed = 0;
   let ticks = 0;
   return {
     get latest() {
       return latest;
+    },
+    get last() {
+      return last;
     },
     get changed() {
       return changed;
@@ -1802,6 +1808,7 @@ export function createSimFigures(): { readonly latest: SimFigures | null; readon
       return ticks;
     },
     set(m) {
+      last = m;
       if (m.dirty.length > 0) changed++;
       ticks += m.ticks;
       latest ??= { tps: 0, tickP95Ms: 0, updates: 0, deferred: 0, posts: 0 };
@@ -5401,6 +5408,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             simDropped: () => counts.simDropped,
             now: () => performance.now(),
           },
+          // A unit page's quiet-sim barrier (SP7d spec §6.2): the newest `ticked`.
+          lastTicked: () => simFigures.last,
           setTime: (hours) => benchSetTime(frame, benchClock, hours),
           walk: (on) => benchWalk({ fly, walk, world, repeat: NO_REPEAT }, on),
         });
@@ -5536,8 +5545,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
             timing[T_COORD] = 0;
             timing[T_UPLOAD] = 0;
             timing[T_ROWS] = 0;
-            // L5's refill (spec §8.3): the first frame whose RD 12 disc around the camera's column is revealed.
-            const tS = timing[T_SCRIPT]!;
+            // L5's refill (spec §8.3): the first frame whose RD 12 disc around the camera's column is revealed, on the
+            // timed script's clock (an L0-L6 unit page's starts at its quiet frame, SP7d spec §6.2).
+            const tS = timing[T_SCRIPT]! - bench.timedFromS;
             if (refillMs === null && tS >= BENCH_REFILL.fromS && tS < BENCH_REFILL.toS
               && filledRadius(Math.floor(fly.x) >> 4, Math.floor(fly.z) >> 4, refillRd, isRevealed) === refillRd) {
               refillMs = (tS - BENCH_REFILL.fromS) * 1000;

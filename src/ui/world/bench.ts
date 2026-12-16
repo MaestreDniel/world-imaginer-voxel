@@ -71,6 +71,11 @@
  * build a fixed scene at its hover point through the page's edit path (`REVIEW_SITE`, `REVIEW_POOL`, `REVIEW_HOUSE`),
  * fix the clock (and walk) and hold the scene's pose; a scene the edit path refuses publishes `{ route, error }`.
  *
+ * `&legs=<unit>` (SP7d spec §6.2, D10; `BENCH_UNIT_LEGS`, taken by `measureChrome.ts --legs`, one fresh page per unit):
+ * the page waits for a quiet sim (`simQuiet` on its last `ticked`, at most `BENCH_QUIET.maxS`), then runs that unit's
+ * legs alone and publishes the same JSON with `unit` set (the legs it did not run hold no frame). A leg run is for
+ * development, diagnosis and the sentinels: no gated cell is ever read from it (G1 refuses it).
+ *
  * The enter bench `?bench=enter` (SP5b spec §6.2, D28; `mountEnterBench`) measures entering a saved world against the
  * same world opened unsaved at the same pose. Its setup page deletes `BENCH_DB`, writes a world (seed 42, the default
  * profile) with a heavy save (`enterSaveDump`) and its state at a fixed pose beside the spawn, and publishes
@@ -102,7 +107,7 @@ import { createSaves, DEFAULT_SPEED, newState, type WorldDump, type WorldRecord 
 import { lookVector } from '../../player/fly';
 import { EYE } from '../../player/walk';
 import type { ColumnDiff } from '../../world/store/api';
-import type { Edit, EditedMsg } from '../../workers/protocol';
+import type { Edit, EditedMsg, TickedMsg } from '../../workers/protocol';
 import {
   AIR, BRICKS, COBBLESTONE, GLASS, ICE, OAK_PLANKS, REGISTRY, RED_WOOL, STONE, TORCH, WHITE_WOOL,
 } from '../../world/blocks';
@@ -547,6 +552,43 @@ export const BENCH_SECONDS = LEG_STARTS[LEG_STARTS.length - 1]! + BENCH_LEGS[BEN
 
 /** L5's window, where the page measures the refill (spec §8.3: until `filledRadius` at RD 12 is 12). */
 export const BENCH_REFILL = { leg: 5, fromS: LEG_STARTS[5]!, toS: LEG_STARTS[5]! + BENCH_LEGS[5]!.seconds, rd: BENCH_RD } as const;
+
+/**
+ * The bench's units of selection (SP7d spec §6.2, D10): what `&legs=` runs alone on a page load of its own (and
+ * measureChrome's `--legs` selects, one fresh page per unit). L0-L6 is the timed script, L7-L14 one chained group, LW,
+ * LR and L15 a leg each. Each unit's legs in script order (`ALL_LEGS`); `test/harness/browserMap.ts` keeps the same
+ * table (`bench.test.ts` pins them equal).
+ */
+export type BenchUnit = 'L0-L6' | 'L7-L14' | 'LW' | 'LR' | 'L15';
+export const BENCH_UNIT_LEGS: Readonly<Record<BenchUnit, readonly BenchLeg['name'][]>> = {
+  'L0-L6': ['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6'],
+  'L7-L14': ['L7', 'L8', 'L9', 'L10', 'L11', 'L12', 'L13', 'L14'],
+  LW: ['LW'],
+  LR: ['LR'],
+  L15: ['L15'],
+};
+const BENCH_UNIT_NAMES = Object.keys(BENCH_UNIT_LEGS) as BenchUnit[];
+
+/**
+ * `&legs=` (SP7d spec §6.2; plan): null without it, else exactly one unit name per page load; anything else (a list,
+ * an unknown name) is an `{ error }` the route publishes as the result's `error`.
+ */
+export function parseBenchLegs(raw: string | null): BenchUnit | null | { readonly error: string } {
+  if (raw === null) return null;
+  const unit = BENCH_UNIT_NAMES.find((u) => u === raw);
+  return unit ?? { error: `&legs= takes one unit per page load, one of ${BENCH_UNIT_NAMES.join(', ')}, not ${raw}` };
+}
+
+/** The quiet-sim barrier's cap (SP7d spec §6.2; plan): a unit page whose sim is not quiet within `maxS` s errors. */
+export const BENCH_QUIET = { maxS: 30 } as const;
+
+/**
+ * The quiet-sim barrier's test (SP7d spec §6.2: nothing due in the sim and the since-post window closed), on the page's
+ * last `ticked`: true when none arrived, or when it carried no updates, no deferrals and no busy tick.
+ */
+export function simQuiet(last: Pick<TickedMsg, 'updates' | 'deferred' | 'busyMs'> | null): boolean {
+  return last === null || (last.updates === 0 && last.deferred === 0 && last.busyMs.length === 0);
+}
 
 /** The camera's pose: blocks, and degrees (ruling P42). */
 export interface BenchPose {
@@ -2161,6 +2203,8 @@ export function createSimBusyLog(): SimBusyLog {
 /** The bench's JSON (spec §8.3; SP4c spec §8.4's `live`; SP5a spec §6.2's `edit`). */
 export interface BenchResult {
   readonly route: 'bench=medium';
+  /** The unit a `&legs=` page ran alone (SP7d spec §6.2), null for the whole script. */
+  readonly unit: BenchUnit | null;
   readonly seed: string;
   readonly profile: string;
   readonly rd: number;
@@ -2284,7 +2328,12 @@ function figuresOf(rec: BenchRecord, idx: readonly number[]): FrameFigures {
   };
 }
 
-const legName = (i: number): string => ALL_LEGS[i]?.name ?? `L${i}`;
+/** L7-L14's way to its start on a unit page (SP7d spec §6.2): the teleport's arrival and refill cap, s (as LR's and L15's). */
+const UNIT_START_MAX_S = 20;
+/** A unit page's rows outside its legs (SP7d spec §6.2): the quiet-sim barrier, L7-L14's way to its start; no leg's. */
+const UNIT_WAIT = -1;
+
+const legName = (i: number): string => (i === UNIT_WAIT ? 'wait' : ALL_LEGS[i]?.name ?? `L${i}`);
 
 /** SP4b's stream figures over the rows `idx`: the frame figures, the GPU ms, the GPU estimate's peak, the memory. */
 function streamFiguresOf(rec: BenchRecord, idx: readonly number[], fixed: BenchFixed): StreamFigures {
@@ -2887,6 +2936,8 @@ export function summarizeBench(
   }
   return {
     route: 'bench=medium',
+    // The whole script's; a unit page's driver sets its unit (SP7d spec §6.2).
+    unit: null,
     seed: fixed.seed,
     profile: fixed.profile,
     rd: fixed.rd,
@@ -3192,6 +3243,11 @@ export interface BenchWorld {
   readonly reveal?: BenchRevealHooks;
   /** L15's hooks (SP7c spec §12.3): the teleport, its disc, the edit, the sim's figures. Absent, the script ends after LR. */
   readonly flood?: BenchFloodHooks;
+  /**
+   * The page's last `ticked` (SP7d spec §6.2), null before the first: a unit page's quiet-sim barrier reads it
+   * (`simQuiet`). Absent, no `ticked` ever arrives (the barrier passes at once).
+   */
+  lastTicked?(): Pick<TickedMsg, 'updates' | 'deferred' | 'busyMs'> | null;
   /** The review scenes' clock (SP5a spec §6.5): fixed at `hours` (0 … 24) and paused. */
   setTime(hours: number): void;
   /** The review scenes' mode (SP5a spec §6.5): F's path (`toggleMode`, the near plane) when the mode differs. */
@@ -3226,7 +3282,11 @@ export interface BenchWorld {
  * pose's column, the refill, then the rim broken and the clicks through `flood.edit` while the camera loops. `simRd`
  * (`&sim=rd`, bench only) tells the page to run its reveal manager at the RD. The page writes each
  * rendered frame into
- * `record` (`createBenchRecorder`). `fail` ends the script with an error (a failure after the reveal), once.
+ * `record` (`createBenchRecorder`). `fail` ends the script with an error (a failure after the reveal), once. A unit page
+ * (`legs`, SP7d spec §6.2) first waits for `simQuiet(lastTicked())` (rows of no leg; past `BENCH_QUIET.maxS` it
+ * publishes the error and ends), then runs its unit's legs alone: L0-L6 the timed script from the camera's place; L7-L14
+ * the teleport to the timed script's end pose and its disc's reveal (rows of no leg), then L7 on as after L6, ending
+ * after L14; LW, LR and L15 each its own leg from its own start (LW with nothing of L14's to undo), ending after it.
  */
 export interface BenchDriver {
   readonly record: BenchRecord;
@@ -3234,6 +3294,11 @@ export interface BenchDriver {
   readonly simRd: boolean;
   /** The RD the script's steps were clamped to (the reservation's cap below 12), or null. */
   readonly rdClampedTo: number | null;
+  /**
+   * The page's script time at which the timed script (L0-L6) starts, s, which L5's refill window counts from: 0 for the
+   * whole script, an L0-L6 unit page's quiet frame (SP7d spec §6.2), +∞ before it and on the other units' pages.
+   */
+  readonly timedFromS: number;
   bind(world: BenchWorld): void;
   pose(tS: number, out: BenchPose, fogRd: number): number | null;
   done(fixed: BenchFixed): void;
@@ -3396,11 +3461,25 @@ const sweepOffset = (k: number): number => {
 
 export function createBenchDriver(o: {
   readonly shot: BenchShot | null; readonly capacity?: number; readonly publish: BenchPublish; readonly simRd?: boolean;
+  readonly legs?: BenchUnit | null;
 }): BenchDriver {
   const record = createBenchRecord(o.capacity ?? BENCH_FRAME_CAPACITY);
   const start = { x: 0, z: 0 };
   let started = false;
   let ended = false;
+  // A unit page (`&legs=`, SP7d spec §6.2): its unit (null: the whole script) and the index of its last leg; the
+  // barrier's first frame (s, NaN before) and the page's last `ticked` (null until `bind`); the unit's start (s, +∞
+  // until the sim is quiet; 0 for the whole script); L7-L14's way to the timed script's end pose (whether it is on it,
+  // whether its teleport arrived, the pose); whether the page's error was published (`done` then publishes nothing).
+  const unit = o.legs ?? null;
+  const unitLast = unit === null ? -1 : ALL_LEGS.findIndex((l) => l.name === BENCH_UNIT_LEGS[unit][BENCH_UNIT_LEGS[unit].length - 1]);
+  let quietFromS = Number.NaN;
+  let lastTicked: NonNullable<BenchWorld['lastTicked']> | null = null;
+  let unitFromS = unit === null ? 0 : Number.POSITIVE_INFINITY;
+  let unitToStart = false;
+  let unitArrived = false;
+  const unitStart: BenchPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
+  let errorPublished = false;
   // A timed shot's frozen script time (−1: none); a live shot frozen at the current place (SP4c spec §8.7).
   let frozenAt = -1;
   let frozenLive = false;
@@ -4470,11 +4549,14 @@ export function createBenchDriver(o: {
       waterStarted = true;
       waterTimes[LWT_START] = tS;
       scriptRd = BENCH_RD;
-      if (xrayOn) {
-        xray!.toggle();
-        xrayOn = false;
+      // Run alone (SP7d spec §6.2) LW skips L14's undo: nothing of it to undo on a fresh page.
+      if (unit === null) {
+        if (xrayOn) {
+          xray!.toggle();
+          xrayOn = false;
+        }
+        if (!Number.isNaN(xrayTimes[1]!)) xray!.set(BENCH_XRAY_SCRIPT.edit.path, BENCH_XRAY_SCRIPT.edit.from);
       }
-      if (!Number.isNaN(xrayTimes[1]!)) xray!.set(BENCH_XRAY_SCRIPT.edit.path, BENCH_XRAY_SCRIPT.edit.from);
       h.teleport(BENCH_WATER_POSE.x, BENCH_WATER_POSE.z).then((ok) => {
         if (ok) waterArrived = true;
         else waterError = 'the teleport did not move the camera';
@@ -4769,8 +4851,8 @@ export function createBenchDriver(o: {
       legStartS = tS;
     }
     if (liveLeg === XRAY_LEG && !xrayStep(tS, out)) {
-      // L14 ended: LW follows when its hooks are bound (SP7a spec §13.6).
-      if (water === null) {
+      // L14 ended: LW follows when its hooks are bound (SP7a spec §13.6), never on an L7-L14 unit page.
+      if (water === null || unitLast === XRAY_LEG) {
         liveLeg = DONE_LEG;
         return false;
       }
@@ -4778,8 +4860,8 @@ export function createBenchDriver(o: {
       legStartS = tS;
     }
     if (liveLeg === WATER_LEG && !waterStep(tS, out)) {
-      // LW ended: LR follows when its hooks are bound (SP7b spec §13.4; never after LW's time-out).
-      if (revealHooks === null || waterTimedOut.length > 0) {
+      // LW ended: LR follows when its hooks are bound (SP7b spec §13.4; never after LW's time-out or on LW's unit page).
+      if (revealHooks === null || waterTimedOut.length > 0 || unitLast === WATER_LEG) {
         liveLeg = DONE_LEG;
         return false;
       }
@@ -4787,8 +4869,8 @@ export function createBenchDriver(o: {
       legStartS = tS;
     }
     if (liveLeg === REVEAL_LEG && !revealStep(tS, out)) {
-      // LR ended: L15 follows when its hooks are bound (SP7c spec §12.3; never after LR's time-out).
-      if (floodHooks === null || revealTimedOut.length > 0) {
+      // LR ended: L15 follows when its hooks are bound (SP7c spec §12.3; never after LR's time-out or on LR's unit page).
+      if (floodHooks === null || revealTimedOut.length > 0 || unitLast === REVEAL_LEG) {
         liveLeg = DONE_LEG;
         return false;
       }
@@ -4804,13 +4886,90 @@ export function createBenchDriver(o: {
     return true;
   };
 
+  /** A unit page's error (SP7d spec §6.2): published once, the script ended. */
+  const unitFail = (error: string): null => {
+    ended = true;
+    errorPublished = true;
+    o.publish.result({ route: 'bench=medium', error });
+    return null;
+  };
+  /**
+   * One frame of a unit page at `tS` (SP7d spec §6.2): the quiet-sim barrier (the camera left where it is), then the
+   * unit from that frame (`unitFromS`): L0-L6 the timed script from the camera's place on its own clock; L7-L14 the
+   * teleport to the timed script's end pose, held there once arrived until its disc is revealed (at most
+   * `UNIT_START_MAX_S`), then the live legs from L7 as after L6; LW, LR and L15 their own legs from their first frame.
+   * The RD wanted, or null once the unit ended or failed.
+   */
+  const unitPose = (tS: number, out: BenchPose): number | null => {
+    const u = unit!;
+    if (unitFromS === Number.POSITIVE_INFINITY) {
+      if (Number.isNaN(quietFromS)) quietFromS = tS;
+      if (!simQuiet(lastTicked?.() ?? null)) {
+        if (tS - quietFromS >= BENCH_QUIET.maxS) return unitFail(`the sim was not quiet within ${BENCH_QUIET.maxS} s`);
+        writeRow(UNIT_WAIT, tS);
+        return capped(BENCH_RD);
+      }
+      // The sim is quiet: the unit starts at this frame, from the camera's place.
+      const hooked = u === 'L0-L6' || (u === 'L7-L14' ? live !== null : (u === 'LW' ? water : u === 'LR' ? revealHooks : floodHooks) !== null);
+      if (!hooked) return unitFail(`the ${u} unit's hooks are not bound`);
+      unitFromS = tS;
+      start.x = out.x;
+      start.z = out.z;
+      if (u === 'L7-L14') {
+        unitToStart = true;
+        benchPose(BENCH_SECONDS, start, unitStart);
+        live!.teleport(unitStart.x, unitStart.z).then((ok) => {
+          if (ok) unitArrived = true;
+          else teleportError = 'the teleport to the timed script\'s end pose did not move the camera';
+        }, (e: unknown) => {
+          teleportError = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+        });
+        writeRow(UNIT_WAIT, tS);
+        return capped(BENCH_RD);
+      }
+      if (u !== 'L0-L6') {
+        liveLeg = unitLast;
+        legStartS = tS;
+      }
+    }
+    if (u === 'L0-L6') {
+      const uS = tS - unitFromS;
+      if (uS >= BENCH_SECONDS) {
+        ended = true;
+        return null;
+      }
+      const r = benchPose(uS, start, out);
+      writeRow(r.leg, tS);
+      return capped(r.rd);
+    }
+    if (unitToStart) {
+      if (unitArrived) Object.assign(out, unitStart);
+      if (!unitArrived || !live!.settled(9)) {
+        if (teleportError !== null) return unitFail(`the L7-L14 unit's start: ${teleportError}`);
+        if (tS - unitFromS >= UNIT_START_MAX_S) return unitFail(`the L7-L14 unit's start (the timed script's end pose) was not revealed within ${UNIT_START_MAX_S} s`);
+        writeRow(UNIT_WAIT, tS);
+        return capped(BENCH_RD);
+      }
+      // On the end pose with its disc revealed: L7 starts at this frame, as after L6.
+      unitToStart = false;
+      teleportError = null;
+    }
+    if (liveStep(tS, out)) return capped(scriptRd);
+    ended = true;
+    return null;
+  };
+
   return {
     record,
     simRd: o.simRd === true,
     get rdClampedTo() {
       return rdMax < BENCH_RD ? rdMax : null;
     },
+    get timedFromS() {
+      return unit === null || unit === 'L0-L6' ? unitFromS : Number.POSITIVE_INFINITY;
+    },
     bind(world) {
+      lastTicked = world.lastTicked === undefined ? null : () => world.lastTicked!();
       rdMax = world.rdMax;
       heightAt = (x, z) => world.heightAt(x, z);
       live = world.live;
@@ -4831,6 +4990,7 @@ export function createBenchDriver(o: {
         start.x = out.x;
         start.z = out.z;
       }
+      if (unit !== null) return unitPose(tS, out);
       if (o.shot !== null && frozenAt < 0 && !frozenLive) frozenAt = freezeTime(o.shot, tS, fogRd, capped(BENCH_RD)) ?? -1;
       if (frozenAt < 0 && !frozenLive) {
         if (tS < BENCH_SECONDS) {
@@ -4883,8 +5043,9 @@ export function createBenchDriver(o: {
     },
     done(fixed) {
       ended = true;
-      // A shot publishes no JSON: its script stopped early, and nothing may be drawn over the world.
-      if (o.shot !== null) return;
+      // A shot publishes no JSON: its script stopped early, and nothing may be drawn over the world. A unit page's
+      // error was published already.
+      if (o.shot !== null || errorPublished) return;
       let result: BenchResult | BenchError;
       try {
         const edits = Array.from({ length: saveAccepted }, (_, k) => ({ tPost: saveTimes[2 * k]!, tReply: saveTimes[2 * k + 1]! }));
@@ -4930,6 +5091,8 @@ export function createBenchDriver(o: {
             rimRefused: floodRimRefused, clicksRefused: floodClicks - floodClicksAccepted, timedOut: [...floodTimedOut], teleportError: floodError,
           },
         );
+        // A unit page's JSON names its unit (SP7d spec §6.2); the whole script's keeps `unit: null`.
+        if (unit !== null) result = { ...result, unit };
       } catch (e) {
         result = { route: 'bench=medium', error: e instanceof Error ? e.stack ?? e.message : String(e) };
       }
@@ -5020,8 +5183,9 @@ function benchPanel(): { say(s: string): void; done(result: BenchResult | BenchE
 }
 
 /**
- * Mounts `?bench=medium` in `app`: the world page with the driver as its bench hook. A load that fails, or an unknown
- * `&shot=`, publishes `{ route, error }`, so measureChrome stops at once instead of polling for 15 minutes.
+ * Mounts `?bench=medium` in `app`: the world page with the driver as its bench hook, running one unit alone with
+ * `&legs=` (SP7d spec §6.2). A load that fails, an unknown `&shot=`, a `&legs=` that is not one unit, or `&legs=` with a
+ * shot publishes `{ route, error }`, so measureChrome stops at once instead of polling for 15 minutes.
  */
 export async function mountBenchRoute(app: HTMLElement, query: URLSearchParams): Promise<void> {
   const shotText = query.get('shot');
@@ -5042,14 +5206,25 @@ export async function mountBenchRoute(app: HTMLElement, query: URLSearchParams):
     publish.result({ route: 'bench=medium', error: `unknown shot ${shotText}; one of ${BENCH_SHOTS.join(', ')}` });
     return;
   }
-  const driver = createBenchDriver({ shot, publish, simRd: benchSimRd(query) });
+  const legs = parseBenchLegs(query.get('legs'));
+  if (legs !== null && typeof legs === 'object') {
+    publish.result({ route: 'bench=medium', error: legs.error });
+    return;
+  }
+  if (legs !== null && shot !== null) {
+    publish.result({ route: 'bench=medium', error: '&legs= is not taken with &shot=' });
+    return;
+  }
+  const driver = createBenchDriver({ shot, publish, simRd: benchSimRd(query), legs });
   const { mountWorldPage } = await import('./worldPage');
   // The legs after the timed script at their caps: the live legs, L10, L11 (its hover included), L12 (its fill included),
   // L13, L14, LW, LR and L15.
   const liveS = BENCH_LIVE_LEGS.reduce((t, l) => t + l.seconds, 0) + BENCH_EDIT_LEG.seconds + BENCH_SAVE_LEG.seconds
     + BENCH_PASTE.fillMaxS + BENCH_PASTE_LEG.seconds + BENCH_CAVES_LEG.seconds + BENCH_XRAY_LEG.seconds + BENCH_WATER_LEG.seconds
     + BENCH_REVEAL_LEG.seconds + BENCH_FLOOD_LEG.seconds;
-  panel?.say(`running the ${BENCH_SECONDS} s script, then the live, edit, save, paste, cave, X-ray, water, reveal and flood legs (up to ${liveS} s more) after the reveal (keep this tab in front)…`);
+  panel?.say(legs !== null
+    ? `waiting for a quiet sim, then running the ${legs} unit alone (${BENCH_UNIT_LEGS[legs].join(', ')}) after the reveal (keep this tab in front)…`
+    : `running the ${BENCH_SECONDS} s script, then the live, edit, save, paste, cave, X-ray, water, reveal and flood legs (up to ${liveS} s more) after the reveal (keep this tab in front)…`);
   const page = await mountWorldPage(app, benchQuery(query), benchHash(), { hud: false, overlay: false, bench: driver });
   if (page.state !== 'revealed' && !published) publish.result({ route: 'bench=medium', error: `the world did not load (page ${page.state})` });
 }

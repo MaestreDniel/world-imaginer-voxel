@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import {
-  enterFileFailures, floodFigures, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type FloodOf, type PasteOf, type RevealOf, type ScreenOf,
+  enterFileFailures, floodFigures, legRunProblem, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type FloodOf, type PasteOf, type RevealOf,
+  type ScreenOf,
 } from '../harness/benchFiles';
 import { metricTest } from '../harness/metric';
 
@@ -498,6 +499,9 @@ interface Water {
 /** The parts of a bench JSON G1 reads (`src/ui/world/bench.ts`' BenchResult, plus measureChrome's additions). */
 interface Bench extends ScreenOf {
   readonly route: string;
+  /** A unit page's unit (SP7d spec §6.2); a leg run's file has `selectedLegs` instead. Either is never gated. */
+  readonly unit?: string | null;
+  readonly selectedLegs?: readonly string[];
   readonly profile: string;
   readonly rd: number;
   readonly workers: number;
@@ -563,6 +567,7 @@ function checkReveal(file: string, b: Bench): void {
 function checkBench(file: string, workers: number | null): Bench {
   expect(existsSync(join(ASSETS_SP7C, file)), `${file} missing: run npm run measure:chrome -- --route bench --gpu iris${workers === 4 ? ' --workers 4' : ''}`).toBe(true);
   const b = read<Bench>(ASSETS_SP7C, file);
+  expect(legRunProblem(b), file).toBeNull();
   expect(b.route, `${file}: the ?bench=medium JSON`).toBe('bench=medium');
   expect(b.renderer ?? '', `${file}: the renderer names the Iris Xe`).toMatch(/Iris/i);
   expect(b.sectionRenderer, `${file}: measured on RegionBatch`).toBe('batch');

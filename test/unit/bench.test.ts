@@ -30,6 +30,7 @@ import {
   type BenchXrayHooks, type BenchXrayRun, type BenchWaterHooks, type BenchWaterRun, type ReviewShot, type SceneVoxel,
   benchSimRd, type BenchRevealHooks, type BenchRevealRun,
   ALL_LEGS, BENCH_FLOOD, BENCH_FLOOD_LEG, BENCH_FLOOD_POSE, REVEAL_LEG, createSimBusyLog, createSimIssueLog, type BenchFloodHooks, type BenchFloodRun,
+  BENCH_QUIET, BENCH_UNIT_LEGS, parseBenchLegs, simQuiet, type BenchUnit,
 } from '../../src/ui/world/bench';
 import { turnClipboard, turnedCell } from '../../src/ui/world/clipboard';
 import { createEditLatency } from '../../src/ui/world/editLatency';
@@ -44,6 +45,7 @@ import {
   timedRevealStep, type GhostHost,
 } from '../../src/ui/world/worldPage';
 import { ENTER_PAIRS as TOOL_ENTER_PAIRS, enterOrder as toolEnterOrder, enterPaths as toolEnterPaths, enterSummary, type EnterPair } from '../tools/measureChrome';
+import { BENCH_UNIT_LEGS as BROWSER_BENCH_UNIT_LEGS } from '../harness/browserMap';
 import { genRegion } from '../harness/region';
 import { seedFromInput } from '../../src/core/seed';
 import { revealEntryHop, revealEntryIndex, revealEntryOffset, revealPairBit } from '../../src/core/revealEntry';
@@ -313,11 +315,13 @@ describe('summarizeBench (SP4b spec §8.3)', () => {
   test('every key of spec §8.3 is present', () => {
     const r = summarizeBench(recordOf([{ leg: 0 }, { leg: 1 }, { leg: 5 }, { leg: 6 }]), FIXED);
     expect(Object.keys(r)).toEqual([
-      'route', 'seed', 'profile', 'rd', 'rdClampedTo', 'workers', 'sectionRenderer', 'userAgent', 'renderer', 'vendor', 'multiDraw', 'timerQuery', 'screen', 'dpr',
-      'pixelRatio', 'displayIntervalMs', 'load', 'stream', 'legs', 'L5', 'L6', 'live', 'edit', 'persist', 'paste', 'caves', 'xray', 'water',
+      'route', 'unit', 'seed', 'profile', 'rd', 'rdClampedTo', 'workers', 'sectionRenderer', 'userAgent', 'renderer', 'vendor', 'multiDraw', 'timerQuery', 'screen',
+      'dpr', 'pixelRatio', 'displayIntervalMs', 'load', 'stream', 'legs', 'L5', 'L6', 'live', 'edit', 'persist', 'paste', 'caves', 'xray', 'water',
       'reveal', 'flood', 'longFrames', 'structuralFrames',
     ]);
     expect(r.route).toBe('bench=medium');
+    // The whole script's (SP7d spec §6.2: a unit page's names its unit).
+    expect(r.unit).toBeNull();
     expect(r.rdClampedTo).toBeNull();
     expect(summarizeBench(recordOf([{ leg: 1 }]), { ...FIXED, rd: 10, rdClampedTo: 10 })).toMatchObject({ rd: 10, rdClampedTo: 10 });
     expect(Object.keys(r.load)).toEqual(['revealMs', 'stageMs', 'longTasks', 'first120RenderedMaxMs']);
@@ -5096,5 +5100,152 @@ describe('benchInterval (the idle frames\' display interval, rulings R5 (a); rev
     expect(benchInterval(Float64Array.of(4.1, 4.2, 4.3, 4.2, 4.2))).toBeCloseTo(4.2, 9);
     expect(benchInterval(new Float64Array(BENCH_IDLE_FRAMES).fill(Number.NaN))).toBe(1000 / 60);
     expect(benchInterval(new Float64Array(0))).toBe(1000 / 60);
+  });
+});
+
+// ---------------------------------------------------------------- the bench units (SP7d)
+
+/** The page's last `ticked` as the barrier reads it: `updates` updates, nothing deferred, no busy tick. */
+const ticked = (updates: number): { updates: number; deferred: number; busyMs: Float64Array } => ({ updates, deferred: 0, busyMs: new Float64Array(0) });
+
+/**
+ * A unit page's driver (`legs`), bound with the live and edit fakes, `lastTicked` and the given hooks; `run` poses it at
+ * `stepS` from script time 0, keeping every row (the record advanced per frame), awaiting the hooks' promises, until
+ * the script ends or `maxS`, then calls `done`.
+ */
+function unitDriver(legs: BenchUnit, lastTicked: (frame: number) => ReturnType<typeof ticked>, hooks: (at: () => number) => Partial<BenchWorld> = () => ({})) {
+  const published: Array<BenchResult | BenchError> = [];
+  const driver = createBenchDriver({ shot: null, capacity: 8192, publish: { result: (r) => published.push(r), shotReady() {} }, legs });
+  const live = fakeLive();
+  let t = 0;
+  let frame = 0;
+  driver.bind({
+    rdMax: 16, heightAt: () => 70, live: live.live, edit: fakeEdit().edit, lastTicked: () => lastTicked(frame), ...NO_SCENE, ...hooks(() => t),
+  });
+  const p: BenchPose = { x: 0.5, y: 80, z: 0.5, yaw: 33, pitch: 0 };
+  const frames: Array<{ readonly t: number; readonly leg: number; readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly pitch: number }> = [];
+  const run = async (o: { stepS?: number; maxS?: number; each?: (t: number) => void } = {}): Promise<number> => {
+    const stepS = o.stepS ?? 0.1;
+    for (; frame * stepS <= (o.maxS ?? 400); frame++) {
+      t = frame * stepS;
+      o.each?.(t);
+      const rd = driver.pose(t, p, 12);
+      if (rd === null) {
+        driver.done(FIXED);
+        return t;
+      }
+      frames.push({ t, leg: driver.record.leg[driver.record.n]!, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch });
+      driver.record.n++;
+      await microtasks();
+    }
+    return Number.NaN;
+  };
+  return { driver, published, live, frames, run };
+}
+
+describe('the bench units (SP7d §6.2, D10)', () => {
+  test('the units, `&legs=`, the barrier\'s cap and `simQuiet`', () => {
+    expect(BENCH_UNIT_LEGS).toEqual(BROWSER_BENCH_UNIT_LEGS); // from test/harness/browserMap.ts
+    expect(parseBenchLegs(null)).toBeNull();
+    expect(parseBenchLegs('L15')).toBe('L15');
+    expect(parseBenchLegs('L0-L6')).toBe('L0-L6');
+    expect(parseBenchLegs('L15,LW')).toHaveProperty('error');
+    expect(parseBenchLegs('L9')).toHaveProperty('error');
+    expect(BENCH_QUIET.maxS).toBe(30);
+    expect(simQuiet(null)).toBe(true);
+    expect(simQuiet({ updates: 0, deferred: 0, busyMs: new Float64Array(0) })).toBe(true);
+    expect(simQuiet({ updates: 3, deferred: 0, busyMs: new Float64Array(0) })).toBe(false);
+    expect(simQuiet({ updates: 0, deferred: 1, busyMs: new Float64Array(0) })).toBe(false);
+    expect(simQuiet({ updates: 0, deferred: 0, busyMs: Float64Array.of(1.2) })).toBe(false);
+  });
+
+  test('a unit page waits for a quiet sim, then runs its unit alone', async () => {
+    let flood: ReturnType<typeof fakeFlood> | null = null;
+    const u = unitDriver('L15', (frame) => ticked(frame < 10 ? 5 : 0), (at) => ({ flood: (flood = fakeFlood(at, null)).hooks }));
+    const end = await u.run();
+    expect(Number.isNaN(end)).toBe(false);
+    // The first 10 frames wait (rows of no leg); L15's first frame is the quiet one, its teleport posted there.
+    expect(u.frames.slice(0, 10).every((f) => f.leg !== ALL_LEGS.indexOf(BENCH_FLOOD_LEG))).toBe(true);
+    expect(u.frames.slice(0, 10).every((f) => f.leg === -1)).toBe(true);
+    expect(u.frames[10]!.leg).toBe(ALL_LEGS.indexOf(BENCH_FLOOD_LEG));
+    expect(flood!.events[0]).toEqual({ what: `teleport ${BENCH_FLOOD_POSE.x} ${BENCH_FLOOD_POSE.z}`, t: u.frames[10]!.t });
+    expect(u.published).toHaveLength(1);
+    const r = u.published[0] as BenchResult;
+    expect(r.unit).toBe('L15');
+    expect(r.legs.L0.frames.count).toBe(0);
+    expect(r.legs.L7.frames.count).toBe(0);
+    expect(r.legs.L15.frames.count).toBe(u.frames.length - 10);
+    // The flood ran: its rim broken at the measured start, every click posted.
+    expect([r.flood.timedOut, r.flood.rimRefused]).toEqual([[], null]);
+    expect(r.flood.refillMs).toBeCloseTo(2000, 6);
+    // L5's refill window never counts on an L15 page; the whole script's counts from 0.
+    expect(u.driver.timedFromS).toBe(Number.POSITIVE_INFINITY);
+    expect(driverOf(null).driver.timedFromS).toBe(0);
+  });
+
+  test('LW alone skips L14\'s undo', async () => {
+    let xray: ReturnType<typeof fakeXray> | null = null;
+    let water: ReturnType<typeof fakeWater> | null = null;
+    const u = unitDriver('LW', () => ticked(0), (at) => ({ xray: (xray = fakeXray(at)).hooks, water: (water = fakeWater(at)).hooks }));
+    await u.run();
+    // The X-ray hook's toggle and set are never called; the teleport is LW's first act, at its first frame.
+    expect(xray!.events).toEqual([]);
+    expect(water!.events[0]).toEqual({ what: `teleport ${BENCH_WATER_POSE.x} ${BENCH_WATER_POSE.z}`, t: 0 });
+    const r = u.published[0] as BenchResult;
+    expect(r.unit).toBe('LW');
+    expect(r.water.timedOut).toEqual([]);
+    expect([r.legs.L14.frames.count, r.legs.LR.frames.count, r.legs.LW.frames.count]).toEqual([0, 0, u.frames.length]);
+  });
+
+  test('a page that never quiets errors after 30 s', async () => {
+    const u = unitDriver('L15', () => ({ updates: 0, deferred: 2, busyMs: Float64Array.of(3) }), (at) => ({ flood: fakeFlood(at, null).hooks }));
+    const end = await u.run({ stepS: 0.5 });
+    expect(end).toBe(BENCH_QUIET.maxS);
+    expect(u.published).toEqual([{ route: 'bench=medium', error: 'the sim was not quiet within 30 s' }]);
+    expect(u.frames.every((f) => f.leg === -1)).toBe(true);
+  });
+
+  test('L0-L6 alone is the timed script on its own clock from the quiet frame, L5\'s refill window with it', async () => {
+    const u = unitDriver('L0-L6', (frame) => ticked(frame < 20 ? 1 : 0));
+    const end = await u.run();
+    const from = u.frames[20]!.t;
+    expect(u.driver.timedFromS).toBeCloseTo(from, 9);
+    expect(end).toBeCloseTo(from + BENCH_SECONDS, 6);
+    const want = pose();
+    for (const f of u.frames.slice(20)) {
+      const r = benchPose(f.t - from, { x: 0.5, z: 0.5 }, want);
+      expect([f.leg, f.x, f.z, f.yaw], `${f.t}`).toEqual([r.leg, want.x, want.z, want.yaw]);
+    }
+    const r = u.published[0] as BenchResult;
+    expect(r.unit).toBe('L0-L6');
+    expect(r.legs.L7.frames.count).toBe(0);
+    expect(r.legs.L0.frames.count).toBeGreaterThan(0);
+  });
+
+  test('L7-L14 alone teleports to the timed script\'s end pose and waits for its disc, then runs L7 on as after L6; nothing after L14', async () => {
+    const u = unitDriver('L7-L14', () => ticked(0));
+    const endPose = pose();
+    benchPose(BENCH_SECONDS, { x: 0.5, z: 0.5 }, endPose);
+    u.live.settle[7] = true;
+    u.live.settle[8] = true;
+    const end = await u.run({
+      each: (t) => {
+        // The teleport arrives at 1 s, the disc is revealed at 2 s.
+        if (t === 1) u.live.arrive();
+        if (t >= 2) u.live.settle[9] = true;
+      },
+    });
+    expect(Number.isNaN(end)).toBe(false);
+    expect(u.live.calls[0]).toBe(`teleport ${endPose.x} ${endPose.z}`);
+    const l7 = u.frames.findIndex((f) => f.leg === BENCH_LEGS.length);
+    expect(u.frames.slice(0, l7).every((f) => f.leg === -1)).toBe(true);
+    expect(u.frames[l7]!.t).toBeCloseTo(2, 9);
+    expect([u.frames[l7]!.x, u.frames[l7]!.y, u.frames[l7]!.z, u.frames[l7]!.yaw, u.frames[l7]!.pitch]).toEqual([endPose.x, BENCH_Y, endPose.z, endPose.yaw, BENCH_PITCH]);
+    expect(u.live.calls[1]).toBe(`set ${BENCH_LIVE.edit.path} ${BENCH_LIVE.edit.to}`);
+    const r = u.published[0] as BenchResult;
+    expect(r.unit).toBe('L7-L14');
+    expect([r.legs.L6.frames.count, r.legs.LW.frames.count]).toEqual([0, 0]);
+    expect(r.legs.L7.frames.count).toBeGreaterThan(0);
+    expect(r.legs.L10.frames.count).toBeGreaterThan(0);
   });
 });

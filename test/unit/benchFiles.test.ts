@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
-  enterFileFailures, floodFigures, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type EnterFileOf, type FloodOf, type PasteOf, type PersistOf,
+  enterFileFailures, floodFigures, legRunProblem, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type EnterFileOf, type FloodOf, type PasteOf, type PersistOf,
   type RevealOf,
 } from '../harness/benchFiles';
 
@@ -224,5 +224,14 @@ describe('floodFigures: the flood leg L15\'s block (SP7c spec §12.3)', () => {
     expect(floodFigures(l15({ teleportError: 'Error: NO_LANDING' })).failures).toEqual(['teleportError Error: NO_LANDING']);
     const unmeasured = floodFigures(l15({ floodP95: null, floodMainP95: null, floodEditVisibleP95: null }));
     expect(unmeasured.failures).toEqual(['floodP95 not measured', 'floodMainP95 not measured', 'floodEditVisibleP95 not measured']);
+  });
+});
+
+describe('a leg run is never a gated cell (SP7d §6.2)', () => {
+  test('a file with `selectedLegs` or a non-null `unit` is refused; the whole script\'s (`unit: null`, or a file from before SP7d) is not', () => {
+    expect(legRunProblem({})).toBeNull();
+    expect(legRunProblem({ unit: null })).toBeNull();
+    expect(legRunProblem({ unit: 'L15' })).toBe('a leg run is never a gated cell, SP7d §6.2');
+    expect(legRunProblem({ selectedLegs: ['L0-L6', 'L15'] })).toBe('a leg run is never a gated cell, SP7d §6.2');
   });
 });

@@ -7910,6 +7910,24 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(f.latest).toBe(first);
   });
 
+  test('`createSimFigures().last` is the newest `ticked` itself, null before the first, which a bench unit page\'s quiet-sim barrier reads; an L0-L6 unit page\'s L5 refill counts on the timed script\'s clock (SP7d spec §6.2)', () => {
+    const f = createSimFigures();
+    expect(f.last).toBeNull();
+    const msg = (updates: number): TickedMsg => ({
+      type: 'ticked', dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
+      ticks: 1, tickP95Ms: 0.5, updates, deferred: 0, parked: 0, tps: 20, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
+    });
+    const a = msg(4);
+    f.set(a);
+    expect(f.last).toBe(a);
+    const b = msg(0);
+    f.set(b);
+    expect(f.last).toBe(b);
+    const src = SRC();
+    expect(src).toContain('          lastTicked: () => simFigures.last,\n');
+    expect(src).toContain('            const tS = timing[T_SCRIPT]! - bench.timedFromS;\n');
+  });
+
   test('`createSimFigures().changed` (the hook\'s `simTicked`, SP7c spec §13.1) counts a `ticked` with changes (dirty columns), not one without', () => {
     const f = createSimFigures();
     expect(f.changed).toBe(0);
