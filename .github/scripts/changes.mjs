@@ -9,14 +9,15 @@
 //                                                 and quick_merge to $GITHUB_OUTPUT (stdout without it)
 //   node .github/scripts/changes.mjs --self-test  checks the decision rules on sample inputs
 //
-// Docs are `docs/**` and `*.md` at any depth, nothing else, except the JSON under `docs/superpowers/specs/assets/`:
-// a committed measurement can be a gated input (SP4a's g1.metric.ts reads the Chrome flight JSON), so a change to one
-// runs the metrics (`isDocPath`, now `impactMap.ts`'). Any doubt runs the full path and selects every file: an unknown
-// event, a new branch (all-zero `before`), a force push, a `before` that is not in the clone or not an ancestor of HEAD,
-// an empty diff, or a git error. The full pass (every file whatever the diff, spec §7.1) also runs for a
-// `workflow_dispatch` with its input `full`, a `milestone/*` tag, or a push to `main` that is not docs-only
-// (`fullPassReason`). Each selected list is `all` or a JSON array of repo paths; `quick_merge` is whether a selected
-// metrics-quick file rides a column slice, so `metrics-merge` has slices to sum.
+// Docs are `docs/**` and `*.md` at any depth, except a JSON under `docs/superpowers/specs/assets/` that a metric reads
+// (a committed measurement can be a gated input: SP4a's g1.metric.ts reads the Chrome flight JSON; the metrics'
+// declared data edges say which), so a change to one runs the metrics; and `test/arch/**` but `test/arch/scan.ts` and
+// `test/arch/impactMap.test.ts` (SP7d spec §7.1, lever E; `isDocPath`, now `impactMap.ts`'). Any doubt runs the full
+// path and selects every file: an unknown event, a new branch (all-zero `before`), a force push, a `before` that is not
+// in the clone or not an ancestor of HEAD, an empty diff, or a git error. The full pass (every file whatever the diff,
+// spec §7.1) also runs for a `workflow_dispatch` with its input `full`, a `milestone/*` tag, or a push to `main` that
+// is not docs-only (`fullPassReason`). Each selected list is `all` or a JSON array of repo paths; `quick_merge` is
+// whether a selected metrics-quick file rides a column slice, so `metrics-merge` has slices to sum.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -157,10 +158,16 @@ function selfTest() {
   const docs = (files) => decide({ files }).docsOnly;
   check('docs/ only', docs(['docs/superpowers/specs/x-design.md', 'docs/superpowers/specs/assets/sp3e/a.png']), true);
   check('root and nested .md', docs(['README.md', 'CLAUDE.md', 'test/metrics/README.md']), true);
-  // A spec asset JSON can be a gated input (SP4a's g1.metric.ts reads the committed flight JSON): full path.
+  // A spec asset JSON a metric reads is a gated input (SP4a's g1.metric.ts reads the committed flight JSON): code path.
   check('docs spec asset json', docs(['docs/superpowers/specs/assets/sp4a/flight-iris-chrome.json']), false);
-  check('docs spec asset json, nested', docs(['docs/superpowers/specs/assets/sp3e/selftest-firefox.json']), false);
-  check('docs spec asset json with a doc', docs(['docs/a.md', 'docs/superpowers/specs/assets/sp4a/spike-chrome-rtx.json']), false);
+  check('docs spec asset json with a doc', docs(['docs/a.md', 'docs/superpowers/specs/assets/sp7c/bench-iris-chrome.json']), false);
+  // Lever E (SP7d spec §7.1): one no metric reads is docs; so is `test/arch/**`, but scan.ts and the maps' arch test.
+  check('lever E: production-check.json alone', docs(['docs/superpowers/specs/assets/sp7c/production-check.json']), true);
+  check('lever E: an asset json no metric reads, nested', docs(['docs/superpowers/specs/assets/sp3e/selftest-firefox.json']), true);
+  check('lever E: sim-tick.json (F1 reads it)', docs(['docs/superpowers/specs/assets/sp7c/sim-tick.json']), false);
+  check('lever E: test/arch/masterSpec.test.ts alone', docs(['test/arch/masterSpec.test.ts']), true);
+  check('lever E: test/arch/scan.ts', docs(['test/arch/scan.ts']), false);
+  check('lever E: test/arch/impactMap.test.ts', docs(['test/arch/impactMap.test.ts']), false);
   check('docs spec asset image', docs(['docs/superpowers/specs/assets/sp4a/review-ocean.png']), true);
   check('docs json outside the spec assets', docs(['docs/notes/data.json']), true);
   check('md plus source', docs(['README.md', 'src/gen/terrain.ts']), false);
@@ -217,7 +224,10 @@ function selfTest() {
   check('docs-only: docs path, nothing selected', [docsOnly.docsOnly, docsOnly.full, ...lists(docsOnly), docsOnly.quickMerge], [true, null, [], [], [], false]);
   // A doc a unit file reads (uiSmoke.test.ts reads the SP7c spec, a declared data edge) selects that file only.
   const docsEdge = pushed('M\tdocs/superpowers/specs/2026-12-04-sp7c-water-sim-design.md\n');
-  check('docs-only with a data edge: the reader only', [docsEdge.docsOnly, ...lists(docsEdge)], [true, ['test/unit/uiSmoke.test.ts'], [], []]);
+  // `includes`, not equality: a later data edge to that spec must not break every CI run here (SP7d Task 9's review).
+  check('docs-only with a data edge: its reader, no metric', [
+    docsEdge.docsOnly, Array.isArray(docsEdge.unit) && docsEdge.unit.includes('test/unit/uiSmoke.test.ts'), docsEdge.fast, docsEdge.quick,
+  ], [true, true, [], []]);
   const global = pushed('M\tsrc/sim/permanence.ts\nM\tpackage.json\n');
   check('global trigger', [global.full, ...lists(global), global.quickMerge], ['global trigger package.json', 'all', 'all', 'all', true]);
   const unplaceable = pushed('A\tscripts/x.sh\n');

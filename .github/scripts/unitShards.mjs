@@ -39,10 +39,6 @@ const DIR = 'test/unit';
  * (livenessSp7a 232 s, cavesMetric 211 s, surfaceFuzz 153 s) or its sum over about 2.6. Those five join `heavy-a`
  * (579 s); densityFast (36 s) and carve (22 s) leave `liveness` (610 s) for `rest` (605 s); `heavy-b` stays (571 s).
  *
- * SP7b (its spec §14): every new unit test file joins `heavy-a` (the most room, vitest 217-269 s), never `rest` or
- * `liveness`: Task 7's `fileCost` first, Task 9's `revealSprings`, Task 11's `revealArrival`, Task 12's `revealTable`,
- * Task 13's `refsReveal`, Task 14's `meshReveal`, Task 16's `revealManager`, Task 26's `riverMouth`.
- *
  * SP7b Task 8's lever 8c (its spec §2; rulings P4: placed by measured time, not by §14's rule for new files): in Task
  * 8's runs 46267218662 #1-#3 `unit (liveness)` ran 5:41, 5:45 and 4:32, bound by `livenessSp7a` alone (323, 329 and
  * 256 s; the shards summed heavy-a 453-858 s, heavy-b 525-855, liveness 641-852, rest 592-782). It is split by leaf
@@ -52,12 +48,6 @@ const DIR = 'test/unit';
  * Measured on 64f4b5c (run 46274204183 #1-#3): `heavy-a` bound both cold walls (5:37 and 5:34, vitest 324 and 319 s;
  * livenessSp7aLava 68-98 s there beside surfaceFuzz's 181-280 s, summed 604-957 s) while `liveness` ran 3:52-4:29
  * (vitest 217-257 s), so livenessSp7aLava moves to `liveness` too: all four files there.
- *
- * SP7c (its spec §12.5; the plan's shard rule): every new unit test file joined `heavy-b`, never `heavy-a`, `rest` or
- * `liveness`: Task 2's `u2Parts` first (the CI lane), then Task 5's `fluidFinite`, Task 7's `permanence`, Task 10's
- * `simReader`, Task 11's `permanentFlow`, Task 13's `fluidStep`, Task 16's `drainMap`, Task 19's `fluidSim`, Task 22's
- * `simWriter`, Task 26's `simRing`. From Task 35c (below) every new unit test file joins `heavy-a`, the shard with the
- * most projected room, never `heavy-b`, `rest` or `liveness`.
  *
  * SP7c Task 4c (its spec §1; rulings R14, R18): placed by the mean per-file times of four runs (47483001286 #1-#2,
  * 47487553128, 47642488990). Each job is about its longest file or its sum over about 2.6-2.8 (rest 774 s / 298 s;
@@ -89,7 +79,7 @@ const DIR = 'test/unit';
  * mean and the slower of those two runs per file (each job simulated as above, the setup re-read from them: heavy-a
  * 28-35 s, heavy-b 20-25, liveness 20-24, rest 53-65): `livenessSp7aWater` (116 s mean) moves to `heavy-b`,
  * `floatingRules` (60 s) to `liveness` and `densityFast` (37 s) from `rest` to `heavy-a`. Projected heavy-a 4:27,
- * heavy-b 4:27, liveness 4:24, rest 4:32 (on the slower run 5:17, 5:34, 5:09, 5:28); new unit files still join `heavy-a`.
+ * heavy-b 4:27, liveness 4:24, rest 4:32 (on the slower run 5:17, 5:34, 5:09, 5:28).
  * Its cold runs (47890072359 #1, #2, 21e7a25) read walls 5:46 and 6:54: every attempt of both rounds had one unit job
  * on a runner 1.6-1.8× slower than the others' (rest 6:19, heavy-b 5:31, liveness 6:26), about 1,000 s summed there.
  *
@@ -106,9 +96,9 @@ const DIR = 'test/unit';
  * `heavy-a` and `goldens.sp7a` (rest) joins `liveness`. Projected on the slowest readings heavy-a 5:07 (summed 778 s),
  * heavy-b 5:07 (792 s; cavesMetric's 260 s its floor, 5:00 alone), heavy-c 5:08 (695 s), liveness 5:06 (786 s) and
  * rest 5:02 (708 s); on the median readings 3:48, 4:33, 3:52, 3:40 and 3:58. The slowest readings sum to 3,759 s, so no
- * placement projects under about 4:56 on them. New unit files still join `heavy-a`. Its cold runs (47910475216 #1, #2)
- * kept every unit job at or under 5:02, but GitHub's Free plan runs 20 jobs at once: the 21st waited about 2:40 for a
- * slot, and the walls read 7:30 and 6:35.
+ * placement projects under about 4:56 on them. Its cold runs (47910475216 #1, #2) kept every unit job at or under
+ * 5:02, but GitHub's Free plan runs 20 jobs at once: the 21st waited about 2:40 for a slot, and the walls read 7:30 and
+ * 6:35.
  *
  * SP7c Task 35e (its spec §1; rulings R30, the user's choice of 2026-12-08): back to four shards (20 jobs), surfaceFuzz's
  * split kept, and the heaviest unit files made cheaper with every case and assertion kept: the liveness files other
@@ -126,19 +116,24 @@ const DIR = 'test/unit';
  * `liveness`, `livenessBands` (now 15 s locally) to `rest`; the new `surfaceFuzzCaves` is `heavy-a`'s. Projected on the
  * slowest readings heavy-a 5:29 (summed 797 s), heavy-b 5:27 (849 s), liveness 5:32 (841 s) and rest 5:37 (813 s); on
  * the median readings 4:11, 4:28, 4:24 and 4:22. No four-shard placement projects under about 5:21 on the slowest
- * readings (3,301 s over twelve workers). New unit files still join `heavy-a` (the most room on the medians).
+ * readings (3,301 s over twelve workers).
+ *
+ * SP7d (its spec §7.1, lever C): `terrainScatter` (49.2 s by FILE_COST; 56.5 s in the CI recon) and `riverMouth` (40.5 s)
+ * move from `heavy-a` to `liveness`, about 100 s; every new unit file joins the shard with the least summed FILE_COST,
+ * ties to the first in table order (a test in `test/unit/shards.test.ts`). SP7d Task 10 places SP7d's `impactMap` and
+ * `select` so: `heavy-a` (285 s summed over the files FILE_COST knows, against heavy-b 805 s, liveness 920 s, rest 550 s).
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
   'heavy-a': named('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity', 'caveTags', 'splineFixtures',
-    'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival',
-    'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes'),
+    'meshXray', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival', 'revealTable',
+    'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes', 'impactMap', 'select'),
   'heavy-b': named('cavesMetric', 'surfaceFuzz', 'workerPool', 'treeMutator', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'permanentFlow',
     'fluidStep', 'drainMap', 'simWriter', 'simRing', 'livenessSp7aWater'),
   liveness: named('liveness', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aIsland',
     'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight', 'fluidSim', 'floatingRules', 'sliceJob',
-    'terrainHeap', 'simHandler'),
+    'terrainHeap', 'simHandler', 'terrainScatter', 'riverMouth'),
   rest: null,
 };
 

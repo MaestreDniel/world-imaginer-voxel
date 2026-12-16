@@ -309,6 +309,16 @@ test('isDocPath keeps changes.mjs\'s rule', () => {
   }
 });
 
+test('lever E: asset JSON no metric reads, and arch pins, are docs (SP7d §7.1)', () => {
+  expect(isDocPath('docs/superpowers/specs/assets/sp7c/production-check.json')).toBe(true);
+  expect(isDocPath('docs/superpowers/specs/assets/sp7c/sim-tick.json')).toBe(false);
+  expect(isDocPath('docs/superpowers/specs/assets/sp7c/bench-iris-chrome.json')).toBe(false);
+  expect(isDocPath('test/arch/masterSpec.test.ts')).toBe(true);
+  expect(isDocPath('test/arch/rules/imports.ts')).toBe(true);
+  expect(isDocPath('test/arch/scan.ts')).toBe(false);
+  expect(isDocPath('test/arch/impactMap.test.ts')).toBe(false);
+});
+
 test('findMetricCalls moved unchanged', () => {
   expect(viaMetric).toBe(findMetricCalls);
 });

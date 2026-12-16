@@ -150,7 +150,8 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/unit/reviewSlices.test.ts': ['docs/superpowers/specs/assets/sp3c/', 'docs/superpowers/specs/assets/sp3e/'],
   'test/unit/sab.test.ts': ['test/unit/fixtures/sabWorker.mjs'],
   'test/unit/saves.test.ts': ['test/fixtures/sp5bWorldParams.json'],
-  'test/unit/shards.test.ts': ['.github/workflows/ci.yml', 'test/metrics/'],
+  // Lever C's placement test lists the unit files on disk (SP7d Task 10).
+  'test/unit/shards.test.ts': ['.github/workflows/ci.yml', 'test/metrics/', 'test/unit/'],
   'test/unit/sp5cTrees.test.ts': ['test/fixtures/sp5c-density-trees.json'],
   'test/unit/sp6aTrees.test.ts': ['test/fixtures/sp6a-density-trees.json'],
   'test/unit/store.test.ts': ['src/world/store/store.ts'],
@@ -204,9 +205,21 @@ const GOLDEN_CALL = /(?<!function\s)\bexpectGolden\(/;
 /** A spec asset JSON: a committed measurement that a metric may read (`.github/scripts/changes.mjs`). */
 const isSpecAssetJson = (path: string): boolean => path.startsWith('docs/superpowers/specs/assets/') && path.endsWith('.json');
 
-/** Docs: `docs/**` and `*.md` at any depth, except the JSON under the spec assets (`changes.mjs`' rule, :17-20). */
+/** A metric file's declared data covers the path (the entry itself or a declared prefix above it). */
+const metricReads = (path: string): boolean => Object.entries(DATA_EDGES)
+  .some(([reader, paths]) => reader.startsWith('test/metrics/') && paths.some((d) => d === path || (d.endsWith('/') && path.startsWith(d))));
+
+/** The arch files that stay on the code path: `scan.ts` (a global trigger, imported by the map) and the maps' arch test. */
+const ARCH_CODE_PATHS: readonly string[] = ['test/arch/scan.ts', 'test/arch/impactMap.test.ts'];
+
+/**
+ * Docs: `docs/**` and `*.md` at any depth (`changes.mjs`' rule), except a spec asset JSON a metric reads (a gated input:
+ * g1 reads the committed Chrome cells, F1 `sim-tick.json`); and `test/arch/**` but `ARCH_CODE_PATHS` (no `test/**` file
+ * imports them; the arch tests run on every path). SP7d spec §7.1, lever E.
+ */
 export function isDocPath(path: string): boolean {
-  return (path.startsWith('docs/') && !isSpecAssetJson(path)) || path.endsWith('.md');
+  if (path.startsWith('test/arch/')) return !ARCH_CODE_PATHS.includes(path);
+  return (path.startsWith('docs/') && !(isSpecAssetJson(path) && metricReads(path))) || path.endsWith('.md');
 }
 
 const isNoRowPath = (path: string): boolean => NO_ROW_PATHS.some((p) => (p.endsWith('/') ? path.startsWith(p) : path === p));

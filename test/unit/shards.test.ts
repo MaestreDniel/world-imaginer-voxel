@@ -32,6 +32,7 @@ import {
   coverageProblems, parseSelected, selectedArgs, selectedShards, shardArgs, shardEnv, sliceProblems,
 } from '../../.github/scripts/shardLib.mjs';
 import { SHARDS } from '../../.github/scripts/unitShards.mjs';
+import { FILE_COST } from '../harness/fileCost';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -41,10 +42,11 @@ const unitFiles = (...names: string[]): string[] => names.map((n) => `test/unit/
 // revealTable, Task 13's refsReveal, Task 14's meshReveal, Task 16's revealManager, Task 26's riverMouth.
 // SP7c Task 35c's second round: floatingRules leaves for liveness, densityFast joins from rest. Task 35e (spec §1;
 // rulings R30, back to four shards): surfaceFuzz leaves for heavy-b; the new surfaceFuzzCaves (Task 35d) and cavesBiomes
-// join, by the slowest CI readings scaled by Task 35e's local cuts.
+// join, by the slowest CI readings scaled by Task 35e's local cuts. SP7d (its spec §7.1, lever C): terrainScatter and
+// riverMouth leave for liveness; SP7d's new impactMap and select join, the shard with the least summed FILE_COST.
 const HEAVY_A = unitFiles('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity', 'caveTags', 'splineFixtures',
-  'meshXray', 'terrainScatter', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival',
-  'revealTable', 'refsReveal', 'meshReveal', 'revealManager', 'riverMouth', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes');
+  'meshXray', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival', 'revealTable',
+  'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes', 'impactMap', 'select');
 // SP7c (its spec §12.5; the plan's shard rule): its new unit files joined heavy-b, Task 2's u2Parts first (the CI lane),
 // then Task 5's fluidFinite, Task 7's permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep,
 // Task 16's drainMap, Task 19's fluidSim, Task 22's simWriter, Task 26's simRing (from Task 35c new files join heavy-a).
@@ -59,10 +61,11 @@ const HEAVY_B = unitFiles('cavesMetric', 'surfaceFuzz', 'workerPool', 'treeMutat
 // and cavesBiomes join liveness, by the measured per-file means; its second round (by the first round's two cold runs)
 // moves livenessSp7aWater to heavy-b and floatingRules here. Task 35e (back to four shards; Task 35d's heavy-c and its
 // moves folded back): cavesBiomes leaves for heavy-a and livenessBands for rest (its cave columns now pinned), sliceJob
-// and terrainHeap join from heavy-b, simHandler from rest.
+// and terrainHeap join from heavy-b, simHandler from rest. SP7d (its spec §7.1, lever C): terrainScatter and riverMouth
+// join from heavy-a, about 100 s.
 const LIVENESS = unitFiles('liveness', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aIsland',
   'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight', 'fluidSim', 'floatingRules', 'sliceJob',
-  'terrainHeap', 'simHandler');
+  'terrainHeap', 'simHandler', 'terrainScatter', 'riverMouth');
 
 describe('shardArgs (SP4b spec §1.1)', () => {
   test('the unit table (SP6b Task 58, ruling U14; SP7c Task 35e): heavy-a, heavy-b and liveness are their files, rest excludes each of them', () => {
@@ -78,14 +81,16 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // heavy-a to heavy-b; Task 35c moved relight and fluidSim on to liveness, beside the new cavesBiomes, then
     // livenessSp7aWater to heavy-b, floatingRules to liveness and densityFast from rest to heavy-a; Task 35e, back to
     // four shards, places Task 35d's new surfaceFuzzCaves and cavesBiomes in heavy-a, sliceJob, terrainHeap and
-    // simHandler (from rest) in liveness, and livenessBands in rest: 43 heavy files, 14 liveness files).
+    // simHandler (from rest) in liveness, and livenessBands in rest: 43 heavy files, 14 liveness files). SP7d's lever C
+    // (its spec §7.1) moves terrainScatter and riverMouth from heavy-a to liveness (41 heavy files, 16 liveness files),
+    // and its new impactMap and select join heavy-a, the shard with the least summed FILE_COST: 43 heavy files.
     expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(43);
-    expect(LIVENESS).toHaveLength(14);
+    expect(LIVENESS).toHaveLength(16);
     const named = [...HEAVY_A, ...HEAVY_B, ...LIVENESS];
-    expect(new Set(named).size).toBe(57);
+    expect(new Set(named).size).toBe(59);
     for (const f of unitFiles('carve', 'livenessBands')) expect(named).not.toContain(f);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 57);
+    expect(rest).toHaveLength(2 * 59);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });
@@ -450,5 +455,48 @@ describe('the selection (SP7d §7.1, D22)', () => {
     // ci-ok reads a job skipped for an empty matrix as the docs path's skipped metrics jobs.
     const ciOk = ci.slice(ci.indexOf('\n  ci-ok:\n'));
     expect(ciOk).toMatch(/\[ "\$\w+" = '\[\]' \] && want=skipped/);
+  });
+});
+
+describe('SP7d\'s levers (its spec §7.1)', () => {
+  // The 20 unit files placed before SP7d that FILE_COST does not know, which SP7b's and SP7c's rules put in three
+  // different shards (the plan's Task 10): frozen, so the least-loaded rule binds every unknown file after them.
+  const PLACED_BEFORE_SP7D = unitFiles('cavesBiomes', 'drainMap', 'fileCost', 'fluidFinite', 'fluidSim', 'fluidStep',
+    'meshReveal', 'permanence', 'permanentFlow', 'refsReveal', 'revealArrival', 'revealManager', 'revealSprings',
+    'revealTable', 'riverMouth', 'simReader', 'simRing', 'simWriter', 'surfaceFuzzCaves', 'u2Parts');
+
+  test('every unit file FILE_COST does not know sits in the shard with the least summed FILE_COST (SP7d §7.1 lever C)', () => {
+    expect(PLACED_BEFORE_SP7D).toHaveLength(20);
+    const onDisk = readdirSync(`${ROOT}test/unit`).filter((f) => f.endsWith('.test.ts')).map((f) => `test/unit/${f}`);
+    for (const f of PLACED_BEFORE_SP7D) expect(onDisk, f).toContain(f);
+    const names = Object.keys(SHARDS);
+    const shards = SHARDS as Readonly<Record<string, readonly string[] | null>>;
+    const named = new Set(names.flatMap((n) => shards[n] ?? []));
+    // A shard's files: its list, or for the catch-all the on-disk unit files no named shard lists.
+    const filesOf = (n: string): readonly string[] => shards[n] ?? onDisk.filter((f) => !named.has(f));
+    // A shard's sum: Σ FILE_COST over the files it knows; ties go to the first shard in table order.
+    const sums = names.map((n) => filesOf(n).reduce((t, f) => t + (FILE_COST[`unit:${f}`] ?? 0), 0));
+    const least = names[sums.indexOf(Math.min(...sums))];
+    const unknown = onDisk.filter((f) => FILE_COST[`unit:${f}`] === undefined && !PLACED_BEFORE_SP7D.includes(f));
+    expect(unknown).toEqual(expect.arrayContaining(unitFiles('impactMap', 'select')));
+    for (const f of unknown) expect(names.find((n) => filesOf(n).includes(f)), f).toBe(least);
+  });
+
+  test('every ci.yml job prints nproc and lscpu\'s model in its first run step (SP7d §7.1 lever J)', () => {
+    const NPROC = `echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"`;
+    const ci = readFileSync(`${ROOT}.github/workflows/ci.yml`, 'utf8');
+    const jobs = ci.slice(ci.indexOf('\njobs:\n')).split(/\n {2}(?=[a-z][\w-]*:\n)/).slice(1);
+    const nameOf = (job: string): string => job.slice(0, job.indexOf(':'));
+    expect(jobs.map(nameOf)).toEqual(['changes', 'check', 'unit', 'metrics-fast', 'metrics-quick', 'metrics-merge', 'ci-ok']);
+    for (const job of jobs) {
+      const lines = job.split('\n');
+      const i = lines.findIndex((l) => /^\s*(- )?run:/.test(l));
+      expect(i, nameOf(job)).toBeGreaterThan(0);
+      // The step's run block: its `run:` line and the lines indented deeper than its key.
+      const key = lines[i]!.indexOf('run:');
+      const block = [lines[i]!];
+      for (let j = i + 1; j < lines.length && (lines[j]!.trim() === '' || lines[j]!.search(/\S/) > key); j++) block.push(lines[j]!);
+      expect(block.map((l) => l.trim()), nameOf(job)).toContain(NPROC);
+    }
   });
 });
