@@ -723,6 +723,41 @@ describe('the gather-take in the history (SP7d spec §9.3, D5, D23)', () => {
     expect([r.value(0, Y, 0), r.value(-1, Y, 0), r.value(1, Y, 0)]).toEqual([AIR_V, AIR_V, F1]);
   });
 
+  test('water that came into a voxel the take left dry (gathered whole, or the aimed one) refuses the undo with WATER_MOVED_UNDO before anything is posted, live and after a reload (SP7d D5)', async () => {
+    for (const reload of [false, true]) {
+      for (const into of [-1, 0]) {
+        const label = `reload ${reload}, into ${into}`;
+        // POOL, and (−2, Y, 0)'s 2/8 beyond the take's 8 eighths, left untouched.
+        const r = rig(0, poolGather);
+        pour(r, [...POOL, [-2, 0, F2]]);
+        await r.action([set(5, STONE_V, AIR_V)]);
+        await r.action([take(0, 0, F2)]);
+        let h = r.history;
+        if (reload) {
+          const read = normalizeHistory(JSON.parse(JSON.stringify({ worldId: 'w', ...r.history.snapshot() })), 'w', null);
+          h = r.fresh();
+          h.restore(read.history.done, read.history.undone);
+        }
+        // The sim shared 1/8 of (−2, Y, 0)'s 2/8 into the dry voxel beside it (lead 2): (−1), or (0) through (−1).
+        r.entries.set(r.key(-2, Y, 0), F1);
+        r.entries.set(r.key(into, Y, 0), F1);
+        const before = [-2, -1, 0, 1].map((x) => r.value(x, Y, 0));
+        const n = r.posts.length;
+        h.undo();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(r.shown, label).toEqual([[WATER_MOVED_UNDO, 4000]]);
+        expect(r.posts.length, `${label}: nothing posted`).toBe(n);
+        expect([-2, -1, 0, 1].map((x) => r.value(x, Y, 0)), `${label}: the water that came in stays`).toEqual(before);
+        expect([h.size, h.redoSize], label).toEqual([1, 0]);
+        // Dropped: the next press reaches the older step.
+        h.undo();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(r.value(5, Y, 0), label).toBe(AIR_V);
+        expect([h.size, h.redoSize], label).toEqual([0, 1]);
+      }
+    }
+  });
+
   test('Review Focus 1 (the page): undo of a gather-take whose gathered voxels lie in the neighbouring column posts both columns\' voxels in reverse order and restores them exactly', async () => {
     // (15, Y, 3) in column (0, 0) holds 2/8; (16, Y, 3) in column (1, 0) 3/8, taken whole; (17, Y, 3) 5/8, 3 taken.
     const water: Array<[number, number, number]> = [[15, 3, F2], [16, 3, F3], [17, 3, F5]];
