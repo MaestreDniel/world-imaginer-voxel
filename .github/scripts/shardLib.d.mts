@@ -5,10 +5,7 @@
  */
 export type Shard = string[] | { files: string[]; env: Record<string, string> } | null;
 export type Shards = Record<string, Shard>;
-/**
- * A merge of a table's split files (SP6b spec §13 Stage 2 item 1: the column slices; SP7d Task 11c: the caves' parts):
- * its files and the env its run sets.
- */
+/** The merge of a table's column slices (SP6b spec §13 Stage 2 item 1): its files and the env its run sets. */
 export type Merge = { files: string[]; env: Record<string, string> };
 
 export interface ShardTool {
@@ -38,18 +35,10 @@ export function coverageProblems(o: {
 
 export const SLICE_VAR: 'METRICS_SLICE';
 
-export const PART_VAR: 'METRICS_CAVE_PART';
-
-export const SPLIT_VARS: readonly string[];
-
-export function splitVarsOf(shard: Shard): string[];
-
-export function sliceProblems(shards: Shards, merges?: readonly Merge[]): string[];
-
-export function mergeRun(merges: readonly Merge[], selected: 'all' | readonly string[]): { files: string[]; env: Record<string, string> };
+export function sliceProblems(shards: Shards, merge: Merge | undefined): string[];
 
 export function vitestArgs(project: string, files: string[], report: string): string[];
 
-export function shardTool(o: { project: string; dir: string; suffix: string; shards: Shards; merges?: readonly Merge[] }): ShardTool;
+export function shardTool(o: { project: string; dir: string; suffix: string; shards: Shards; merge?: Merge }): ShardTool;
 
 export function cli(url: string, tool: ShardTool, script: string): void;

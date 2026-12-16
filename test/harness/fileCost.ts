@@ -35,11 +35,7 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // MP3 from CI cold run 48106467555 (rulings R34 m-2, R38): 142.7 s with F2's quick flood at cap 256 (quick `rest` 2:51).
     // SP7c Task 41b (rulings R40): DT1's sim part moved from `region` into `dt1Sim` (quick `rest`); both read from CI run
     // 48134738565 (Task 41's push): `region` 293.6 s less its sim test's 44.1 s (was 201.8), `dt1Sim` that test's 44.1 s.
-    // SP7d Task 11c (rulings R20): `caves` measures its default group in two parts (`METRICS_CAVE_PART`, in `caves` and
-    // beside `surface-large-slice-1`), so its longest run is a whole group's: the biomes group in `caves-biomes-persist`,
-    // 194.2 s, the median of Task 11b's cold pair 49871094188 and 49872560744 (194.9 and 193.5 s; the presets group
-    // 208.7 and 153.4 s, median 181.1); was 243.1, the default group whole (304-309 s on EPYC 7763/9V74 draws since then).
-    caves: 194.2, edit: 230.1, persist: 229.8, terrain: 229.7, clipboard: 212.3, region: 249.5, apply: 199.4,
+    caves: 243.1, edit: 230.1, persist: 229.8, terrain: 229.7, clipboard: 212.3, region: 249.5, apply: 199.4,
     waterfalls: 187.5, surface: 181.4, params: 172.2, light: 164, render: 161.7, fluidSim: 142.7, noise: 128.7,
     stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, g1: 0.2, blocks: 0,
   }),

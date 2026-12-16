@@ -17,15 +17,14 @@
 // in the clone or not an ancestor of HEAD, an empty diff, or a git error. The full pass (every file whatever the diff,
 // spec §7.1) also runs for a `workflow_dispatch` with its input `full`, a `milestone/*` tag, or a push to `main` that
 // is not docs-only (`fullPassReason`). Each selected list is `all` or a JSON array of repo paths; `quick_merge` is
-// whether a selected metrics-quick file runs in a column slice or a region part (a shard setting a split variable,
-// `shardLib.mjs`' `SPLIT_VARS`), so `metrics-merge` has slices or parts to merge.
+// whether a selected metrics-quick file rides a column slice, so `metrics-merge` has slices to sum.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { placedByBrowser } from '../../test/harness/browserMap.ts';
 import { buildImpactMap, changedNewLines, isDocPath, selectRows } from '../../test/harness/impactMap.ts';
 import { SHARDS as METRIC_SHARDS } from './metricShards.mjs';
-import { selectedArgs, selectedShards, splitVarsOf } from './shardLib.mjs';
+import { selectedShards } from './shardLib.mjs';
 
 export { isDocPath };
 
@@ -94,13 +93,10 @@ export function selectForCi({ files, root, thresholdsText, thresholdLines }) {
   return { full: null, unit: filesOf(['unit']), fast: metrics, quick: [...metrics] };
 }
 
-/**
- * Whether a metrics-quick selection runs a column slice or a region part (a shard setting a split variable: `-slice-`
- * shards, and the caves' parts since SP7d Task 11c), so `metrics-merge` must run.
- */
+/** Whether a metrics-quick selection runs a column slice (a shard named `-slice-`), so `metrics-merge` must run. */
 export function quickMerge(quick, root) {
   const onDisk = readdirSync(`${root}/test/metrics`).filter((f) => f.endsWith('.metric.ts')).map((f) => `test/metrics/${f}`);
-  return selectedShards(METRIC_SHARDS, quick, onDisk).some((name) => splitVarsOf(METRIC_SHARDS[name]).length > 0);
+  return selectedShards(METRIC_SHARDS, quick, onDisk).some((name) => name.includes('-slice-'));
 }
 
 /** `git diff --name-status -M` lines as `ChangedFile`s: a rename by its new path with its old one; a copy as added. */
@@ -220,15 +216,8 @@ function selfTest() {
   check('sim-only: its unit list holds permanence.test.ts', Array.isArray(sim.unit) && sim.unit.includes('test/unit/permanence.test.ts'), true);
   check('sim-only: no terrain.metric.ts in quick', Array.isArray(sim.quick) && !sim.quick.includes('test/metrics/terrain.metric.ts'), true);
   check('sim-only: fast = quick', sim.fast, sim.quick);
-  // Its caves.metric.ts runs the default group in two parts (SP7d Task 11c): part 1/2 rides `surface-large-slice-1`,
-  // which runs that file alone here, and the merge decides the group's gates; no terrain slice runs.
-  check('sim-only: caves.metric.ts selected', Array.isArray(sim.quick) && sim.quick.includes('test/metrics/caves.metric.ts'), true);
-  check('sim-only: the one quick slice shard runs caves.metric.ts alone',
-    selectedShards(METRIC_SHARDS, sim.quick, onDisk).filter((n) => n.includes('-slice-')).map((n) => [n, selectedArgs(METRIC_SHARDS, n, sim.quick)]),
-    [['surface-large-slice-1', ['test/metrics/caves.metric.ts']]]);
-  check('sim-only: the merge runs (the caves\' parts)', sim.quickMerge, true);
-  const fluid = pushed('M\ttest/metrics/fluidSim.metric.ts\n');
-  check('a metric file in no split shard: no merge', [fluid.full, fluid.quick, fluid.quickMerge], [null, ['test/metrics/fluidSim.metric.ts'], false]);
+  check('sim-only: no quick slice shard', selectedShards(METRIC_SHARDS, sim.quick, onDisk).filter((n) => n.includes('-slice-')), []);
+  check('sim-only: no merge', sim.quickMerge, false);
   const terrain = pushed('M\tsrc/gen/column/shape.ts\n');
   check('terrain: the merge runs', [terrain.full, terrain.quickMerge], [null, true]);
   const docsOnly = pushed('M\tREADME.md\nM\tdocs/superpowers/plans/2026-12-15-sp7d-water-simple-measure.md\n');

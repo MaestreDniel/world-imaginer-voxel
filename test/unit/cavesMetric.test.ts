@@ -1,9 +1,5 @@
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { serialize } from 'node:v8';
-import { afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { CAVE_BIOME, CAVE_KIND } from '../../src/core/constants';
 import { deriveSeed, fnv1a32 } from '../../src/core/hash';
 import { resolveProfile } from '../../src/core/params/profiles';
@@ -33,8 +29,7 @@ import {
 import { NIBBLE_REGION, nibbleRegion } from '../harness/caveNibbles';
 import { interiorOf, measureCaveRegion, settleRegion, type CaveRegionResult, type SettleOrigins } from '../harness/caveRegionWorker';
 import {
-  BIOME_REGION, biomeTiles, CAVE_REGION_COST, caveGroupOf, cavePartOf, cavePartSites, caveSites, measureCaveRegions, readCaveParts, writeCavePart,
-  type Site,
+  BIOME_REGION, biomeTiles, caveGroupOf, caveSites, measureCaveRegions, type Site,
 } from '../harness/caveSites';
 import {
   caveZoneGrid, caveZoneParts, clarkEvans, zoneAperiodicity, ZONE_CELLS, ZONE_DEPTHS, ZONE_LAGS, ZONE_ORIGIN, ZONE_STEP, zoneLagRatios,
@@ -1508,101 +1503,6 @@ describe('the caves metric by group (SP6b spec §13 L4: `METRICS_CAVE_GROUPS`)',
     expect(calls.filter((c) => c.file === 'test/metrics/waterfalls.metric.ts').map((c) => `${c.id}:${c.parts.join('|')}:${c.outName}`))
       .toEqual(['A5:waterfalls:A5.waterfalls']);
     expect(coverageErrors(calls)).toEqual([]);
-  });
-});
-
-describe('the default group in parts (SP7d Task 11c, rulings R20: `METRICS_CAVE_PART`)', () => {
-  const site = (label: string): Site => ({ label, group: 'default', seed: '42', profile: 'default', cx0: 0, cz0: 0, size: 32 });
-  const labelsOf = (parts: Site[][]): string[][] => parts.map((p) => p.map((s) => s.label));
-
-  test('cavePartOf: absent is the whole run; k/n a part; merge/n the merge run; anything else throws', () => {
-    expect(cavePartOf(undefined)).toBeNull();
-    expect(cavePartOf('0/2')).toEqual({ kind: 'part', k: 0, n: 2 });
-    expect(cavePartOf('1/2')).toEqual({ kind: 'part', k: 1, n: 2 });
-    expect(cavePartOf('2/3')).toEqual({ kind: 'part', k: 2, n: 3 });
-    expect(cavePartOf('merge/2')).toEqual({ kind: 'merge', n: 2 });
-    for (const raw of ['', '2/2', '0/1', 'merge/1', 'merge', '1', 'a/2', '-1/2', '0/2 ', '0.5/2']) {
-      expect(() => cavePartOf(raw), raw).toThrow(`METRICS_CAVE_PART '${raw}' (k/n with 0 ≤ k < n and n ≥ 2, or merge/n)`);
-    }
-  });
-
-  test('cavePartSites: longest first into the least-loaded part, each part in the regions\' order; every region once', () => {
-    const sites = ['a', 'b', 'c', 'd', 'e', 'f'].map(site);
-    const cost = { a: 10, b: 50, c: 30, d: 20, e: 40, f: 15 };
-    // b 50 → 0; e 40 → 1; c 30 → 1 (40 < 50); d 20 → 0 (50 < 70); f 15 → 0 (70 = 70, the lower part); a 10 → 1 (85 > 70).
-    expect(labelsOf(cavePartSites(sites, 2, cost))).toEqual([['b', 'd', 'f'], ['a', 'c', 'e']]);
-    expect(labelsOf(cavePartSites(sites, 1, cost))).toEqual([['a', 'b', 'c', 'd', 'e', 'f']]);
-    expect(labelsOf(cavePartSites(sites, 6, cost))).toEqual([['b'], ['e'], ['c'], ['d'], ['f'], ['a']]);
-    for (const n of [2, 3, 4]) {
-      const parts = cavePartSites(sites, n, cost);
-      expect(parts.flat().map((s) => s.label).sort(), `n = ${n}`).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
-      expect(cavePartSites(sites, n, cost), `n = ${n}: deterministic`).toEqual(parts);
-    }
-    // Equal costs (an empty table: every region costs 1): ties in the regions' order, alternating.
-    expect(labelsOf(cavePartSites(sites, 2, {}))).toEqual([['a', 'c', 'e'], ['b', 'd', 'f']]);
-    // A region the table does not know costs the mean of those it knows: here 20, between c 30 and d 20.
-    expect(labelsOf(cavePartSites(sites.slice(0, 4), 2, { a: 10, b: 50, c: 0 }))).toEqual([['b'], ['a', 'c', 'd']]);
-    expect(() => cavePartSites(sites, 7, cost)).toThrow('cavePartSites: 7 parts for 6 regions');
-    expect(() => cavePartSites(sites, 0, cost)).toThrow('cavePartSites: 0 parts');
-  });
-
-  test('CAVE_REGION_COST knows every quick default region and nothing else; its two parts hold three regions each, within 15 % of each other', () => {
-    const def = caveSites('quick', 'default');
-    expect(Object.keys(CAVE_REGION_COST).sort()).toEqual(def.map((s) => s.label).sort());
-    const parts = cavePartSites(def, 2);
-    expect(labelsOf(parts)).toEqual([
-      ["seed '42' default (16, -16)", "seed '1' default (16, -16)", "seed '1' large_biomes (-16, -16)"],
-      ["seed '42' default (-16, -16)", "seed '42' large_biomes (-16, -16)", "seed '1' default (-16, -16)"],
-    ]);
-    expect(parts.map((p) => p.length)).toEqual([3, 3]);
-    const sums = parts.map((p) => p.reduce((a, s) => a + CAVE_REGION_COST[s.label]!, 0));
-    expect(Math.max(...sums) / Math.min(...sums)).toBeLessThan(1.15);
-  });
-
-  describe('writeCavePart and readCaveParts: the records a part run writes and the merge run reads', () => {
-    let dir = '';
-    afterEach(() => {
-      if (dir !== '') rmSync(dir, { recursive: true, force: true });
-      dir = '';
-    });
-    const sites = ['a', 'b', 'c'].map(site);
-    const meta = { tier: 'quick', group: 'default', labels: ['a', 'b', 'c'], parts: [['a', 'c'], ['b']] };
-    /** What a worker posts and JSON would not carry: typed arrays, Maps, Sets, NaN, ±Infinity, −0, null. */
-    const result = (k: number): CaveRegionResult => ({
-      c16: null, rssPeakMB: 1000 + k, ms: { settle: k },
-      tops: new Int16Array([k, -1, 32767]), faces: Float64Array.from([0.5, NaN, Infinity, -Infinity, -0]),
-      origins: new Map([[k, 2], [7, 3]]), contacts: new Set([k, 9]), nested: [{ u: new Uint32Array([2 ** 32 - 1, k]) }],
-    }) as unknown as CaveRegionResult;
-
-    test('the merge reads the parts\' results in the regions\' order, exactly as posted', () => {
-      dir = mkdtempSync(join(tmpdir(), 'caveParts-'));
-      writeCavePart('caves-quick-default', { k: 0, n: 2 }, meta, ['a', 'c'], [result(0), result(2)], dir);
-      writeCavePart('caves-quick-default', { k: 1, n: 2 }, meta, ['b'], [result(1)], dir);
-      const read = readCaveParts('caves-quick-default', 2, meta, sites, dir);
-      expect(read).toEqual([result(0), result(1), result(2)]);
-      expect(Object.is((read[0] as unknown as { faces: Float64Array }).faces[4], -0)).toBe(true);
-    });
-
-    test('a missing part, a part named otherwise, another run\'s part, a region twice, missing or outside the run throw', () => {
-      dir = mkdtempSync(join(tmpdir(), 'caveParts-'));
-      const name = 'caves-quick-default';
-      const p0 = writeCavePart(name, { k: 0, n: 2 }, meta, ['a', 'c'], [result(0), result(2)], dir);
-      expect(() => readCaveParts(name, 2, meta, sites, dir)).toThrow(`readCaveParts ${name}: no record of part 1/2`);
-      const p1 = writeCavePart(name, { k: 1, n: 2 }, meta, ['b'], [result(1)], dir);
-      expect(() => readCaveParts(name, 2, { ...meta, tier: 'full' }, sites, dir)).toThrow(`readCaveParts ${name}: part 0/2 was written by another run`);
-      renameSync(p0, p1);
-      expect(() => readCaveParts(name, 2, meta, sites, dir)).toThrow(`readCaveParts ${name}: no record of part 0/2`);
-      writeCavePart(name, { k: 0, n: 2 }, meta, ['a', 'b'], [result(0), result(1)], dir);
-      writeCavePart(name, { k: 1, n: 2 }, meta, ['b'], [result(1)], dir);
-      expect(() => readCaveParts(name, 2, meta, sites, dir)).toThrow(`readCaveParts ${name}: b in two parts`);
-      writeCavePart(name, { k: 1, n: 2 }, meta, ['d'], [result(1)], dir);
-      expect(() => readCaveParts(name, 2, meta, sites, dir)).toThrow(`readCaveParts ${name}: regions outside the run: d`);
-      writeCavePart(name, { k: 1, n: 2 }, meta, [], [], dir);
-      expect(() => readCaveParts(name, 2, meta, sites, dir)).toThrow(`readCaveParts ${name}: no part measured c`);
-      expect(() => writeCavePart(name, { k: 1, n: 2 }, meta, ['b'], [], dir)).toThrow(`writeCavePart ${name}: 1 labels, 0 results`);
-      writeFileSync(p1.replace('.1of2.', '.0of2.'), serialize({ k: 1, n: 2, meta: JSON.stringify(meta), labels: [], results: [] }));
-      expect(() => readCaveParts(name, 2, meta, sites, dir)).toThrow(`readCaveParts ${name}: the record of part 0/2 says it is part 1/2`);
-    });
   });
 });
 
