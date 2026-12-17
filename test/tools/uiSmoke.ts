@@ -221,8 +221,8 @@
  * in `assets/sp7c/`. SP7d's (`SP7D_SHOTS`, SP7d spec §12.1, 1400 × 900) follow them in the `sim` step (`sp7dShots`,
  * `simShots`' form at `sp7dShotQuery`, the caves with night vision): each link's action replayed through the hook
  * (`SP7D_ACTIONS`: an edit through `__wiTest.edit`, a take through `__wiTest.take`, each reply checked, `bucketPlain`'s
- * take on the lake refused `'permanent'`) and a shot at each second of its sequence (`SP7D_SEQUENCES`: `smallCave` 0
- * and 60 s; `bucketPlain` 0, 10 and 20 s; …), `lakeBySea`'s one shot; all are committed, in `assets/sp7d/`.
+ * take on the lake refused `'permanent'`) and a shot at each second of its sequence (`SP7D_SEQUENCES`: `smallCave` 0,
+ * 60 and 120 s; `bucketPlain` 0, 10 and 20 s; …), `lakeBySea`'s one shot; all are committed, in `assets/sp7d/`.
  * Every command to a page is bounded (`guardedCdp`, SP6a ruling R16): a page-side wait by its own time plus a minute,
  * any other command by 5 minutes, and every command in flight fails at once when the page's renderer crashes
  * (`Inspector.targetCrashed`), so a dead renderer fails its step with a message instead of hanging the smoke.
@@ -1984,11 +1984,12 @@ export const SP7C_SHOTS: readonly string[] = SP7C_POSE_IDS.flatMap((id) => (SP7C
  * unit test keeps every pose and action equal to it). Task 24's scratch scans re-read SP7c Task 45's fourteen regions of
  * seed '42' (its `water.examples.json` `source`), each generated to L through the harness (`genRegion`) and its water
  * classified by `createPermanence` under rule R-A′ (D11) and the shared path (D12):
- * - `smallCave` (new, proposal 2: the small water that still drains, in `floodedCave`'s place): a closed cave body of
- *   714 voxels in floating_islands R(−2, −1), all classed finite, fitting R-A′'s footprint on both axes; its rim
- *   (−263, −10, −226) between the body and a drop into a dry net; opened, it drains (175 voxels lowered by 60 s, at rest
- *   at 155 s). The eye 7.7 blocks away on the dry side, above, sees the rim and 15 voxels that drain. SP7c's candidate
- *   (the 464-voxel pond) reads finite but its body does not fit the footprint, so it is not taken;
+ * - `smallCave` (new, proposal 2: the small water that still drains, in `floodedCave`'s place; re-posed by Task 24b,
+ *   rulings R34, so its level visibly drops): a closed cave body of 632 voxels in default (16, 16), all classed
+ *   finite, fitting R-A′'s footprint on both axes, its surface (100 voxels at y 26 and below) open to the cave's air;
+ *   its rim (670, 20, 445), a voxel of the body's floor with dry air under it in a net past 30,000 voxels; opened, it
+ *   drains (465 voxels lowered by 60 s, at rest at 122 s with 570 lowered). The eye 8.4 blocks above the surface, in
+ *   the cave's air, sees 49 of its voxels, which drop 6.4 blocks on average by 60 s; no lava in view;
  * - `floodedCave`: SP7c's link (def110k's rim (187, −6, −1)), its body now permanent (larger than 1,000 voxels and
  *   wider than R-A′'s footprint): the rim opens into a flow of at most 12 blocks and the cave stays full;
  * - `springFall`: SP7c's link (SP7b's `waterfall1`), its fall and lake (`lakeBySea`'s) permanent: stone into the outlet
@@ -2003,7 +2004,7 @@ export const SP7C_SHOTS: readonly string[] = SP7C_POSE_IDS.flatMap((id) => (SP7C
  * SP7c's four cave links' yaws (Task 45's review I-3) are kept for the links SP7d re-uses.
  */
 export const SP7D_POSES = {
-  smallCave: { x: -259.5, y: -2.5, z: -226.5, yaw: 218.1, pitch: -56.7, profile: 'floating_islands' },
+  smallCave: { x: 682.5, y: 31.5, z: 442.5, yaw: 276.8, pitch: -68.4, profile: 'default' },
   floodedCave: { x: 180.5, y: -4.5, z: -0.5, yaw: 75, pitch: -8.1, profile: 'default' },
   springFall: { x: -632, y: 99.5, z: -100, yaw: 301.4, pitch: -9.5, profile: 'amplified' },
   farSeaCave: { x: -80.5, y: -39.5, z: 578.5, yaw: 345, pitch: 15.9, profile: 'default' },
@@ -2029,7 +2030,7 @@ export interface Sp7dAction extends Sp7cAction { readonly take?: true }
  * surface voxel at 16 s (refused `'permanent'`); `lakeBySea` none.
  */
 export const SP7D_ACTIONS: Readonly<Record<Sp7dPoseId, readonly Sp7dAction[]>> = {
-  smallCave: [{ at: [-263, -10, -226], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
+  smallCave: [{ at: [670, 20, 445], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
   floodedCave: [{ at: [187, -6, -1], state: SMOKE_STATE.air, fluid: 0, afterS: 0 }],
   springFall: [
     { at: [-653, 105, -113], state: SMOKE_STATE.stone, fluid: 0, afterS: 0 }, { at: [-653, 100, -113], state: SMOKE_STATE.stone, fluid: 0, afterS: 2 },
@@ -2050,7 +2051,7 @@ export const SP7D_ACTIONS: Readonly<Record<Sp7dPoseId, readonly Sp7dAction[]>> =
  * computes each with `terrainSolidAt`; the links SP7d re-uses keep `SP7C_AT`'s).
  */
 export const SP7D_AT = {
-  smallCave: [-260, -227],
+  smallCave: [682, 442],
   floodedCave: [180, -1],
   springFall: [-632, -100],
   farSeaCave: [-81, 578],
@@ -2077,13 +2078,14 @@ export function sp7dShotQuery(id: Sp7dPoseId): string {
 }
 
 /**
- * The seconds after a link's first action at which its shots are taken (spec §12.1; the plan's): `smallCave` 0 and 60
- * (draining); `floodedCave` 0 and 30 (a flow of at most 12 blocks, the cave full); `springFall` 5, 25 and 45 (cut,
- * restored, the lake full); `farSeaCave` 0 and 60 (full); `bucketPlain` 0, 10 and 20 (placed, spread, taken); `lakeRim`
- * 0 and 60 (still drains). `lakeBySea` has none: one shot once its stream settled.
+ * The seconds after a link's first action at which its shots are taken (spec §12.1; the plan's, but `smallCave`'s,
+ * rulings R34): `smallCave` 0, 60 and 120 (full, lower, near rest); `floodedCave` 0 and 30 (a flow of at most 12
+ * blocks, the cave full); `springFall` 5, 25 and 45 (cut, restored, the lake full); `farSeaCave` 0 and 60 (full);
+ * `bucketPlain` 0, 10 and 20 (placed, spread, taken); `lakeRim` 0 and 60 (still drains). `lakeBySea` has none: one shot
+ * once its stream settled.
  */
 export const SP7D_SEQUENCES: Readonly<Partial<Record<Sp7dPoseId, readonly number[]>>> = {
-  smallCave: [0, 60],
+  smallCave: [0, 60, 120],
   floodedCave: [0, 30],
   springFall: [5, 25, 45],
   farSeaCave: [0, 60],

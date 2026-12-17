@@ -1,30 +1,30 @@
 {
   "id": "sp7d.water.examples",
   "seed": "42",
-  "source": "SP7d Task 24 (spec §12.1, D8): a scratch scan at 87fa1401, never committed, over SP7c Task 45's fourteen 32 × 32 regions of seed '42' (its water.examples.json source: default (-16, -16), (16, -16), (-16, 16), (16, 16), (-48, -16), (48, -16); large_biomes (-16, -16); archipelago R(1, -2); amplified R(-5, -1), (-56, 8), (-24, -24); floating_islands R(-2, -1), (0, -24), (-32, 8)), each generated to L through the harness (genRegion) and its water classified by createPermanence under rule R-A′ (D11) and the shared path (D12). smallCave: every 6-connected generated water body of 200 … 1,000 voxels inside its region whose voxels all read CLASS_FINITE and whose bounding box fits R-A′'s footprint (footprintFitsAxis on x and z; 467 such bodies counted per region), its rims (a solid voxel beside the body with dry air, not above it, over a drop or in a dry net of 50 voxels or more), an eye per rim (a dry voxel 6 … 12 blocks away with its 3 × 3 × 3 dry, clear lines to the rim and to a body voxel); the 14 largest bodies with an eye, two rims each, were opened on a store-backed engine (the handler's hooks, looseFluid) and ticked to rest or 300 s, the eyes of the draining ones re-scored by the body voxels they see that drained by 60 s; SP7c's candidate read first. floodedCave, springFall, farSeaCave, bucketPlain, lakeRim, lakeBySea: SP7c's poses re-read (each pose's voxels' class by classOf, its body the 6-connected generated water from its water voxel inside the region); bucketPlain's actions and springFall's extra stone run on the store-backed engine. Each pose carries its provenance (tier, head), its action (the edits and takes the review replays, afterS seconds after the first), its body's class, size and fit, and a note.",
+  "source": "SP7d Task 24 (spec §12.1, D8): a scratch scan at 87fa1401, never committed, over SP7c Task 45's fourteen 32 × 32 regions of seed '42' (its water.examples.json source: default (-16, -16), (16, -16), (-16, 16), (16, 16), (-48, -16), (48, -16); large_biomes (-16, -16); archipelago R(1, -2); amplified R(-5, -1), (-56, 8), (-24, -24); floating_islands R(-2, -1), (0, -24), (-32, 8)), each generated to L through the harness (genRegion) and its water classified by createPermanence under rule R-A′ (D11) and the shared path (D12). smallCave: re-posed by Task 24b (rulings R34) from a second scratch scan at 6224b0cd, never committed, over the same regions and the same bodies (every 6-connected generated water body of 200 … 1,000 voxels inside its region whose voxels all read CLASS_FINITE and whose bounding box fits R-A′'s footprint, footprintFitsAxis on x and z; 467 counted per region): each body's surface (its voxels with dry air above), the dry air above it, eyes in that air (a dry voxel 2 or more above the surface, 4 … 16 blocks from its centroid, its 3 × 3 × 3 dry, seeing surface voxels on clear lines, facing their centroid, lava in view counted), rims (a solid voxel beside or under the body with dry air on another face, not its top, below the surface, whose dry net at or below that air holds 600 voxels or more); 17 bodies with a surface and a rim were opened on a store-backed engine (the handler's hooks, looseFluid) at their lowest rims and the water tops of the columns their eyes see read at 30, 60 and 120 s; the four whose seen columns fell most were shot in headless Chrome at 0, 30, 60 and 120 s and the clearest drop kept. Task 24's smallCave (714 voxels, floating_islands R(-2, -1)) came from the first scan, whose eyes stood by the rim and saw the body only near the gap. floodedCave, springFall, farSeaCave, bucketPlain, lakeRim, lakeBySea: SP7c's poses re-read (each pose's voxels' class by classOf, its body the 6-connected generated water from its water voxel inside the region); bucketPlain's actions and springFall's extra stone run on the store-backed engine. Each pose carries its provenance (tier, head), its action (the edits and takes the review replays, afterS seconds after the first), its body's class, size and fit, and a note.",
   "poses": {
     "smallCave": {
-      "x": -259.5,
-      "y": -2.5,
-      "z": -226.5,
-      "yaw": 218.1,
-      "pitch": -56.7,
+      "x": 682.5,
+      "y": 31.5,
+      "z": 442.5,
+      "yaw": 276.8,
+      "pitch": -68.4,
       "voxel": [
-        -263,
-        -10,
-        -226
+        670,
+        20,
+        445
       ],
-      "profile": "floating_islands",
-      "region": "seed '42' floating_islands R(-2, -1)",
-      "distance": 346.0585210625509,
+      "profile": "default",
+      "region": "seed '42' default (16, 16)",
+      "distance": 805.0096272716246,
       "tier": "tool",
-      "head": "87fa1401828783bd3ff75e9037ca9bbedb9688f3",
+      "head": "6224b0cd7d9bbe67aa9641bf8cd6005ce1beb8f9",
       "action": [
         {
           "at": [
-            -263,
-            -10,
-            -226
+            670,
+            20,
+            445
           ],
           "state": 0,
           "fluid": 0,
@@ -32,9 +32,9 @@
         }
       ],
       "class": "finite",
-      "voxels": 714,
+      "voxels": 632,
       "fits": true,
-      "note": "the small water that still drains (proposal 2, replacing floodedCave): a closed cave body of 714 generated water voxels, all cave-tagged, x -280 … -261, y -10 … 9, z -226 … -215 (it fits R-A′'s footprint on both axes: columns -18 … -17 and -15 … -14), every voxel classed finite by createPermanence; the rim (-263, -10, -226), solid, holds the body's water on its +x side and dry air over a drop on its -z side, the drop into a dry net past 20,000 voxels, and all 714 voxels lie at or above it. Opened on a store-backed engine (the handler's hooks, looseFluid), it drains: 56 voxels lowered at 10 s, 175 at 60 s, at rest after 3,107 ticks (155 s) with 176 voxels lowered (1,290 eighths gone through the gap, the water reaching 22 blocks from the rim), the rest of the body below the gap left standing. The eye 7.7 blocks away, above on the dry side, its 3 × 3 × 3 dry before and after 60 s, seeing the rim and 15 of the body's voxels on clear lines, all 15 lowered by 60 s, facing the rim and their centroid. SP7c's candidate (the other pond, 464 voxels, default (-48, -16), its note at sp7c/water.examples.json:34) was read first: all 464 voxels classed finite (its proto lake, 193 voxels, x -658 … -642, fits), but its generated body spans x -658 … -640, past column -42's footprint (max -640 > -642), so it does not fit and is not taken"
+      "note": "the small water that still drains (proposal 2, replacing floodedCave; re-posed by Task 24b, rulings R34, so the shots show its level drop): a closed cave body of 632 generated water voxels, all cave-tagged, x 668 … 683, y 9 … 26, z 436 … 448 (it fits R-A′'s footprint on both axes: columns 41 … 42 and 27 … 28), every voxel classed finite by createPermanence (its proto water, 427 voxels, fits too); 501 of its voxels fill a basin at y 21 … 26 whose surface (100 voxels) lies open to the cave's air, the other 131 a narrower part below it. The rim (670, 20, 445), solid, is the floor under the body's voxel (670, 21, 445), with dry air under it at (670, 19, 445) in a dry net past 30,000 voxels. Opened on a store-backed engine (the handler's hooks, looseFluid), it drains: 116 voxels lowered at 10 s, 321 at 30 s, 465 at 60 s (367 of them emptied), at rest after 2,445 ticks (122 s) with 570 lowered and 485 emptied, a pool left in the deepest part; the water top over the body's columns falls 4.0 blocks on average by 60 s and 5.2 at rest. The eye, in the cave's air 8.4 blocks from the surface's centroid, its 3 × 3 × 3 dry before and after, sees 49 surface voxels on clear lines; the water tops of their columns fall 4.0 blocks on average by 30 s, 6.4 by 60 s and 7.3 at rest; no lava in view. Task 24's body (714 voxels, floating_islands R(-2, -1), rim (-263, -10, -226)) drained mostly behind rock from its eye, so it was replaced (rulings R34). SP7c's candidate (the other pond, 464 voxels, default (-48, -16), its note at sp7c/water.examples.json:34) was read first by Task 24: all 464 voxels classed finite (its proto lake, 193 voxels, x -658 … -642, fits), but its generated body spans x -658 … -640, past column -42's footprint (max -640 > -642), so it does not fit and is not taken"
     },
     "floodedCave": {
       "x": 180.5,

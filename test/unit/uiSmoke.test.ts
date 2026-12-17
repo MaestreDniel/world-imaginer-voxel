@@ -3371,14 +3371,14 @@ describe('SP7d\'s review links (SP7d spec §12.1)', () => {
     for (const id of ['floodedCave', 'springFall', 'farSeaCave', 'bucketPlain', 'lakeRim', 'lakeBySea'] as const) expect(sp7dLink(id), id).toBe(sp7cLink(id));
   });
 
-  test('--shots writes SP7d\'s sequences (spec §12.1): smallCave 0, 60 s; floodedCave 0, 30; springFall 5, 25, 45; farSeaCave 0, 60; bucketPlain 0, 10, 20; lakeRim 0, 60; lakeBySea one; each PNG committed in assets/sp7d at 1400 × 900', () => {
+  test('--shots writes SP7d\'s sequences (spec §12.1; smallCave\'s per rulings R34): smallCave 0, 60, 120 s; floodedCave 0, 30; springFall 5, 25, 45; farSeaCave 0, 60; bucketPlain 0, 10, 20; lakeRim 0, 60; lakeBySea one; each PNG committed in assets/sp7d at 1400 × 900', () => {
     expect(SP7D_SEQUENCES).toEqual({
-      smallCave: [0, 60], floodedCave: [0, 30], springFall: [5, 25, 45], farSeaCave: [0, 60], bucketPlain: [0, 10, 20], lakeRim: [0, 60],
+      smallCave: [0, 60, 120], floodedCave: [0, 30], springFall: [5, 25, 45], farSeaCave: [0, 60], bucketPlain: [0, 10, 20], lakeRim: [0, 60],
     });
     expect(SP7D_NIGHT_VISION).toEqual(['smallCave', 'floodedCave', 'farSeaCave']);
     expect([sp7dShotFile('smallCave', 60), sp7dShotFile('lakeBySea', null)]).toEqual(['review-small-cave-60s.png', 'review-lake-by-sea.png']);
     expect(SP7D_SHOTS).toEqual([
-      ...[0, 60].map((t) => `review-small-cave-${t}s.png`), ...[0, 30].map((t) => `review-flooded-cave-${t}s.png`),
+      ...[0, 60, 120].map((t) => `review-small-cave-${t}s.png`), ...[0, 30].map((t) => `review-flooded-cave-${t}s.png`),
       ...[5, 25, 45].map((t) => `review-spring-fall-${t}s.png`), ...[0, 60].map((t) => `review-far-sea-cave-${t}s.png`),
       ...[0, 10, 20].map((t) => `review-bucket-plain-${t}s.png`), ...[0, 60].map((t) => `review-lake-rim-${t}s.png`), 'review-lake-by-sea.png',
     ]);
