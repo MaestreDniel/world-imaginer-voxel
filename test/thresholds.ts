@@ -286,6 +286,7 @@ export const THRESHOLDS: ThresholdTable = {
     convergeTicks: { max: 40, activeFrom: 'SP7c' }, tickLogDiffs: { max: 0, activeFrom: 'SP7c' },
     volumeDrift: { max: 0, activeFrom: 'SP7c' }, returnMismatch: { max: 0, activeFrom: 'SP7c' }, restTicks: { max: 20000, activeFrom: 'SP7c' },
   },
+  // SP7d approval II ("Sí, la más pesada (Recomendado)"; Task 21): F2 re-posed on SP7d's worst flood, the heavier by updates to rest of a 32,768-voxel water paste released into a ≥ 100k-voxel dry cave net and a big permanent body breached into one (quick: the heaviest fitting a quick job); bounds unchanged.
   F2: {
     updatesOverCap: { max: 0, activeFrom: 'SP7c', tiers: ['quick', 'full'] }, diffBytesPerVoxel: { max: 5.25, activeFrom: 'SP7c', tiers: ['quick', 'full'] },
     remeshHz: { max: 10, activeFrom: 'SP7c', tiers: ['quick', 'full'] }, tickP95Ms: { max: 4, activeFrom: 'SP7c' },

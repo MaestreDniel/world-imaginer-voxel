@@ -134,7 +134,6 @@ import {
 import { SIM_TPS } from '../../src/core/constants';
 import { SIM_HUD_FIGURES, simLine } from '../../src/ui/hud';
 import { FLUID_FINITE } from '../../src/world/blocks/fluid';
-import { BENCH_FLOOD_POSE } from '../../src/ui/world/bench';
 import { RD_MAX, RD_MIN, SIM_MIN } from '../../src/engine/renderDistance';
 
 const EDITED: MapState = {
@@ -3047,8 +3046,9 @@ describe('UI smoke test: SP7c\'s review links, shot sequences and the sim step (
     // springFall opens at SP7b's waterfall1 eye (its fall re-read at Task 45's head).
     const fall = file.poses.springFall!;
     expect([fall.x, fall.y, fall.z, fall.yaw, fall.pitch]).toEqual([SP7B_EYES.waterfall1.x, SP7B_EYES.waterfall1.y, SP7B_EYES.waterfall1.z, SP7B_EYES.waterfall1.yaw, SP7B_EYES.waterfall1.pitch]);
-    // floodedCave opens L15's rim (rulings R42).
-    expect(file.poses.floodedCave!.voxel).toEqual([...BENCH_FLOOD_POSE.rim]);
+    // floodedCave opens SP7c's L15 rim (rulings R42), (187, −6, −1); SP7d approval II re-posed L15 (Task 21), not this
+    // committed SP7c link.
+    expect(file.poses.floodedCave!.voxel).toEqual([187, -6, -1]);
   });
 
   test('SP7C_POSES and SP7C_ACTIONS mirror the committed poses and actions; the actions\' states and fluids are the registry\'s (air, stone, a full bucket)', () => {

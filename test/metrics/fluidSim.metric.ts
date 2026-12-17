@@ -41,18 +41,22 @@
  *
  * F2, the worst flood (SP7c spec §12.1, Point 3 (a), D35, D39; Task 38; rulings R29), on quick and full only (fast
  * registers a skipped test, as `params.metric.ts` does for U2):
- * - **The flood:** on full `F2_FLOOD`, the worst flood (Task 38's scan: a 236,871-voxel flooded cave broken into a
- *   280,961-voxel net); on quick `F2_QUICK_FLOOD`, the heaviest scanned flood whose run to rest fits a metrics-quick job
- *   (the user's choice of 2026-12-08). Each is run from its breach until nothing is pending (`runFlood`, at most
- *   `f2TickLimit(cap)` ticks, rulings R33), the remesh throttle in Node fed with the commits' dirty columns (`remeshRing`).
+ * - **The flood** (re-posed by SP7d approval II, its spec §10.1; Task 21's scan): on full `F2_FLOOD`, the worst flood
+ *   SP7d allows, the heavier by updates to rest of a 32,768-voxel paste of finite water released into a ≥ 100k-voxel dry
+ *   cave net and a big permanent body breached into one (`WORST_FLOODS`: the paste); on quick `F2_QUICK_FLOOD`, the
+ *   heaviest scanned flood of either kind whose run to rest fits a metrics-quick job (rulings R29's rule, the user's
+ *   choice of 2026-12-08). A paste is written by `floodRunOf` before the release, untimed. Each is run from its breach
+ *   until nothing is pending (`runFlood`, at most `f2TickLimit(cap)` ticks, rulings R33), the remesh throttle in Node
+ *   fed with the commits' dirty columns (`remeshRing`).
  * - **Gated** (`.out/F2.json`, on quick and full; the three parts parked at 'SP7e' until S2 switched them on, approval
  *   III): `updatesOverCap` Σ updates above the cap; `diffBytesPerVoxel` the encoded column records, whole, per voxel
  *   differing from generated, at rest (NaN when not, D35); `remeshHz` the most sim MESH issues of one column in a 1 s
  *   window.
  * - **Recorded** (`.out/F2.recorded.json`): the trailer, pending, deferred and store-full peaks, the ticks dropped past
  *   65,535, the ticks to rest and updates, the run's figures; the lake rim's `drainSeconds` and `drainResidue`.
- * - **The breaches** (`WORST_FLOODS: …`): each flood the tier reads is solid at its breach, beside the body's water and
- *   the net's dry tagged air, before `breach()` (full: every pinned worst flood; quick: its own).
+ * - **The breaches** (`WORST_FLOODS: …`): each flood the tier reads is solid at its breach, beside the body's water (of
+ *   its class: permanent for a permanent body, finite for a paste) and the net's dry tagged air, before `breach()` (full:
+ *   every pinned worst flood; quick: its own); a paste holds `MAX_STEP_EDITS` voxels, each side at most `MAX_COPY_SIDE`.
  * - **`tickP95Ms`** (`.out/F2.tick.json`, every tier, parked at 'SP7e' until S2 switched it on; Task 39, D30): the
  *   worst flood's busy-tick p95 read from the committed `sim.tick` record of the reference laptop
  *   (`docs/superpowers/specs/assets/sp7c/sim-tick.json`, written by `npm run bench:record`), recorded at the shipping
@@ -66,6 +70,7 @@ import { MIN_Y, SIM_MAX_UPDATES, SIM_TPS } from '../../src/core/constants';
 import { colKey } from '../../src/core/coords';
 import type { SpringList } from '../../src/gen/fluids/springs';
 import { NO_ENTRY } from '../../src/sim/diffStore';
+import { MAX_COPY_SIDE, MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import type { FluidSim } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { PERMANENT_BODY_VOXELS } from '../../src/sim/simLimits';
@@ -653,13 +658,20 @@ interface BreachCheck {
   readonly kind: WorstFlood['kind'];
   /** The breach voxel's block is not air and it holds no fluid. */
   readonly solid: boolean;
-  /** A 6-neighbour holds the body's water: finite water (a lake, a flooded cave), permanent water (the ocean wall). */
+  /**
+   * A 6-neighbour holds the body's water: permanent water (the ocean wall, a permanent body), finite water (a lake, a
+   * flooded cave, the paste: bit 7).
+   */
   readonly besideWater: boolean;
   /** A 6-neighbour is the net's air: a dry air voxel with a cave tag. */
   readonly besideNet: boolean;
 }
 
-/** `run`'s breach (§12.1): its block, and its 6 neighbours' water (of the flood's class) and dry tagged air, read in the store. */
+/**
+ * `run`'s breach (§12.1): its block, and its 6 neighbours' water (of the flood's class: `CLASS_PERMANENT` for the ocean
+ * wall and a permanent body, SP7d approval II; `CLASS_FINITE` for the others, the paste's water by its bit 7) and dry
+ * tagged air, read in the store (a paste already written, `floodRunOf`).
+ */
 function breachCheck(run: FloodRun): BreachCheck {
   const { flood, view, perm } = run;
   const store = view.store;
@@ -669,7 +681,7 @@ function breachCheck(run: FloodRun): BreachCheck {
     if (v === null) throw new Error(`breachCheck: column (${x >> 4}, ${z >> 4}) has no final set`);
     return { block: v.block(x & 15, y, z & 15), fluid: v.fluid(x & 15, y, z & 15), cave: v.cave(x & 15, y, z & 15) };
   };
-  const want = flood.kind === 'oceanWall' ? CLASS_PERMANENT : CLASS_FINITE;
+  const want = flood.kind === 'oceanWall' || flood.kind === 'permanentBreach' ? CLASS_PERMANENT : CLASS_FINITE;
   store.enterRead();
   try {
     const b = at(bx, by, bz);
@@ -743,11 +755,19 @@ function f2(): Promise<F2> {
 if (currentTier() === 'fast') {
   test.skip('F2: read on quick and full only (the worst flood on the caves regions; SP7c spec §12.1)', () => {});
 } else {
-  test('the tier\'s floods (WORST_FLOODS on full, F2_QUICK_FLOOD on quick): each breach is solid at HEAD, beside the body\'s water and the net\'s air', async () => {
-    expect(WORST_FLOODS.length, 'a flood pinned').toBeGreaterThan(0);
-    expect(new Set(WORST_FLOODS.map((w) => w.kind)).size, 'one flood per kind').toBe(WORST_FLOODS.length);
-    for (const w of [...WORST_FLOODS, F2_QUICK_FLOOD]) expect(w.netVoxels, `${w.kind}: the net's voxels`).toBeGreaterThanOrEqual(100_000);
-    expect(WORST_FLOODS, 'F2_FLOOD pinned').toContain(F2_FLOOD);
+  test('the tier\'s floods (WORST_FLOODS on full, F2_QUICK_FLOOD on quick): each breach is solid at HEAD, beside the body\'s water and the net\'s air; the paste is 32,768 voxels (SP7d approval II)', async () => {
+    expect(WORST_FLOODS.map((w) => w.kind)).toEqual(['pastedWater', 'permanentBreach']);
+    expect(WORST_FLOODS).toContain(F2_FLOOD);
+    for (const w of [...WORST_FLOODS, F2_QUICK_FLOOD]) {
+      expect(w.netVoxels, `${w.kind}: the net's voxels`).toBeGreaterThanOrEqual(100_000);
+      expect(w.paste === null, `${w.kind}: a paste only on pastedWater`).toBe(w.kind !== 'pastedWater');
+      if (w.paste !== null) {
+        const [x0, y0, z0, x1, y1, z1] = w.paste.box;
+        expect((x1 - x0) * (y1 - y0) * (z1 - z0)).toBe(MAX_STEP_EDITS);
+        expect(Math.max(x1 - x0, y1 - y0, z1 - z0)).toBeLessThanOrEqual(MAX_COPY_SIDE);
+        expect(w.bodyVoxels).toBe(MAX_STEP_EDITS);
+      } else expect(w.bodyVoxels).toBeGreaterThan(PERMANENT_BODY_VOXELS);
+    }
     const { breaches } = await f2();
     expect(breaches).toEqual(breachFloods().map((w) => ({ kind: w.kind, solid: true, besideWater: true, besideNet: true })));
   }, 900_000);

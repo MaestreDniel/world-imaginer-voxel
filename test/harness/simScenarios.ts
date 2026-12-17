@@ -1049,15 +1049,21 @@ export async function spillRederive(mode: 'scheduleAll' | 'oneEdit'): Promise<Sp
 
 // ---------------------------------------------------------------- F2 (Task 38; §12.1, Point 3 (a), D35, D39)
 
-/** A worst flood's kind (§12.1, Point 3 (a)): a finite lake or closed flooded cave breached into a cave net, or the ocean wall. */
-export type WorstFloodKind = 'lake' | 'floodedCave' | 'oceanWall';
+/**
+ * A worst flood's kind (§12.1, Point 3 (a)): a finite lake or closed flooded cave breached into a cave net, or the ocean
+ * wall (SP7c's); SP7d's (approval II, SP7d spec §10.1): `'pastedWater'`, a maximal paste of finite water sealed in rock
+ * and released into a cave net, and `'permanentBreach'`, a generated body the classifier makes permanent breached into one.
+ */
+export type WorstFloodKind = 'lake' | 'floodedCave' | 'oceanWall' | 'pastedWater' | 'permanentBreach';
 
 /**
- * A pinned worst flood (Task 38's scan, Step 0): its kind; the caves group, profile and seed of the region it was found
- * in; the region it runs on (the body's and the net's bounding columns plus 4 rings, or as its pin says, so every column
- * the flood touches has its classifier's 7 × 7 inside and nothing parks at an edge); the breach voxel (a lake or flooded cave: the rim voxel between the body and the
- * net nearest the body's centre; the ocean wall: the solid voxel between the sea and the net); the body's and the net's
- * voxels as the scan counted them; and its busy-tick p95 at cap 8,192 run to rest (recorded, machine-dependent).
+ * A pinned worst flood (Task 38's scan, Step 0; SP7d Task 21's): its kind; the caves group, profile and seed of the
+ * region it was found in; the region it runs on (the body's or box's and the net's bounding columns plus 4 rings, or as
+ * its pin says, so every column the flood touches has its classifier's 7 × 7 inside and nothing parks at an edge); the
+ * breach voxel (a lake, flooded cave or permanent body: the rim voxel between the body and the net nearest the body's
+ * centre; the ocean wall: the solid voxel between the sea and the net; a paste: a shell voxel of its box with the net's
+ * air on its outer side); the body's (a paste's: `MAX_STEP_EDITS`) and the net's voxels as the scan counted them; its
+ * busy-tick p95 run to rest at the cap its pin names (recorded, machine-dependent); and a paste's box.
  */
 export interface WorstFlood {
   readonly kind: WorstFloodKind;
@@ -1069,46 +1075,66 @@ export interface WorstFlood {
   readonly bodyVoxels: number;
   readonly netVoxels: number;
   readonly busyP95Ms: number /* the scan's, recorded */;
+  /**
+   * A `'pastedWater'` flood's paste (SP7d approval II): `box` (exclusive ends) written whole with finite water
+   * (`WATER_SOURCE | FLUID_FINITE`, `MAX_STEP_EDITS` voxels) by `floodRunOf` before it returns, then released by the
+   * edit at `breach`; null for every other kind.
+   */
+  readonly paste: { readonly box: ScenarioBox } | null;
 }
 
 /**
- * The pinned worst floods (Task 38's scan; the SP7c spec's Exit evidence, Measurements, F2): the largest of each kind
- * found over the quick tier's seed '42' caves regions, no lake bordering a ≥ 100k net in any group. `busyP95Ms` is each
- * one's run to rest at cap 8,192 on 098c5e9 (Task 38a's engine): the flooded cave's here (33,946 ticks, 38.9 M updates,
- * 2026-12-08), the ocean wall's Task 38a's (75 ticks, 90 updates over 15 busy ticks, so its p95 is its one first-touch
- * tick, the classifier's searches, §2.3). The flooded cave's region is its bounding columns plus 4 rings, widened to
- * cx 25 … 54, cz 1 … 22 (Task 38a's run parked 24 entries at (43, 17) and (49, 9), whose 7 × 7 left cx 51, cz 19):
- * at rest, nothing parked and no touched column's 7 × 7 outside it.
+ * The pinned worst floods (SP7d approval II, spec §10.1; SP7d Task 21's scan at 61d15a5, 2026-12-16/17): the largest of
+ * each of SP7d's kinds by updates to rest, found over the quick tier's seed '42' caves regions (every group), each run
+ * as F2 runs it (`floodRunOf` + `runFlood`, cap `SIM_MAX_UPDATES` 256), in that order:
+ * - `'pastedWater'`: of 18 boxes (per region, the bottom breach with the longest fall into a ≥ 100k net and the side
+ *   breach at the box's lowest layer with the longest reach into one; each box the first valid of the ten
+ *   `MAX_STEP_EDITS` shapes, no fluid inside, its one-voxel shell solid and dry), the heaviest: the biome region's (the
+ *   default profile at chunk (−112, 80)) 64 × 32 × 16 box at (−1756, 81, 1570) over the 239,800-voxel net, breached at
+ *   its floor's (−1740, 80, 1582) with 108 blocks of the net's air under it, at rest after 857,834 ticks and 219.3 M
+ *   updates (805 s locally; the next, floating_islands' side breach, 211.8 M). Its region is the box's and the net's
+ *   bounding columns plus 8 rings (4 rings left 3 touched columns' 7 × 7 outside it): at rest nothing parked and no
+ *   touched column's 7 × 7 outside it. `busyP95Ms` that run's.
+ * - `'permanentBreach'`: of 27 permanent bodies (per region the three largest with a rim voxel bordering a ≥ 100k net),
+ *   the heaviest: cave_heavy's 236,820-voxel cave water at (16, −16) (SP7c's `F2_FLOOD` body, permanent by size under
+ *   R-A′), breached at (688, −31, 176) into the 280,961-voxel net: its flow (at most 12 blocks) at rest after 187 ticks
+ *   and 671 updates, the first touch's searches its p95. Every permanent breach reads 7 to 671 updates.
+ * SP7c's two floods (a flooded cave, the ocean wall) are permanent under R-A′ and read almost nothing (approval II).
  */
 export const WORST_FLOODS: readonly WorstFlood[] = [
   {
-    kind: 'floodedCave', group: 'biomes', profile: 'cave_heavy', seed: '42', region: { cx0: 25, cz0: 1, w: 30, h: 22 },
-    breach: [688, -31, 176], bodyVoxels: 236_871, netVoxels: 280_961, busyP95Ms: 60.4,
+    kind: 'pastedWater', group: 'biomes', profile: 'default', seed: '42', region: { cx0: -120, cz0: 82, w: 25, h: 32 },
+    breach: [-1740, 80, 1582], bodyVoxels: 32_768, netVoxels: 239_800, busyP95Ms: 1.31, paste: { box: [-1756, 81, 1570, -1692, 113, 1586] },
   },
   {
-    kind: 'oceanWall', group: 'biomes', profile: 'cave_heavy', seed: '42', region: { cx0: 16, cz0: -19, w: 24, h: 25 },
-    breach: [429, 57, -80], bodyVoxels: 0, netVoxels: 209_243, busyP95Ms: 352,
+    kind: 'permanentBreach', group: 'biomes', profile: 'cave_heavy', seed: '42', region: { cx0: 25, cz0: 1, w: 27, h: 19 },
+    breach: [688, -31, 176], bodyVoxels: 236_820, netVoxels: 280_961, busyP95Ms: 4.1, paste: null,
   },
 ];
 
 /**
- * F2's flood on the full tier (§12.1, Point 3 (a)): the heavier of `WORST_FLOODS`, the flooded cave, as rulings R29 names
- * it (the user's choice of 2026-12-08). The plan's rule, the larger `busyP95Ms`, would pick the ocean wall: its p95
- * over 15 busy ticks is its one first-touch tick, while the flooded cave runs 38.9 M updates to rest against its 90.
+ * F2's flood on the full tier (SP7d approval II; rulings R29's rule kept): the heavier of `WORST_FLOODS` by updates to
+ * rest, the paste (219.3 M updates against the permanent breach's 671).
  */
-export const F2_FLOOD: WorstFlood = WORST_FLOODS.find((f) => f.kind === 'floodedCave')!;
+export const F2_FLOOD: WorstFlood = WORST_FLOODS.find((f) => f.kind === 'pastedWater')!;
 
 /**
- * F2's flood on the quick tier (rulings R29, the user's choice of 2026-12-08): the worst flood's run to rest fits no CI
- * job, so CI reads the heaviest scanned flood (by updates to rest) whose run to rest, its region's generation included,
- * projects ≤ 5:20 in a metrics-quick job: a default-profile flooded cave of the default group's (16, −16) region broken
- * into a 262,632-voxel net, its region the body's bounding columns plus 6 rings (the net spans the caves region; at
- * rest nothing parked and no touched column's 7 × 7 left it). `busyP95Ms` its run to rest alone at cap 8,192 (22,230
- * ticks, 7.5 M updates, 48.6 s, 2026-12-08). The full tier reads `F2_FLOOD`; the same bounds gate both.
+ * F2's flood on the quick tier (rulings R29's rule kept; SP7d approval II): no full-drain paste fits a quick job (the
+ * 18 scanned rest after 50.2 M to 219.3 M updates, 249 to 930 s locally), so CI reads the heaviest scanned flood of
+ * either kind (by updates to rest) whose run to rest, its region's generation included, projects ≤ 5:20 in a
+ * metrics-quick job (the file's cold local time × 1.69 + 25 s, SP7c Task 38's method): a paste breached on a side face
+ * above its floor, so the water at and above the breach's layer drains. Task 21's quick family (Step 1): the scan's
+ * top side breaches per region, each box placed with its layer h (2, 4, …) at the breach's height. The pin: the default
+ * region (−16, −16)'s 64 × 32 × 16 box at (−212, −54, −93), breached on its north face at (−180, −32, −94), layer 22
+ * (its top 10 layers, 10,240 voxels, drain into the 467,199-voxel net): at rest after 214,359 ticks and 37.6 M updates,
+ * 129.6 s locally (2026-12-17). The same breach at layer 20 (45.9 M, 148.9 s) and the default region (16, −16)'s at
+ * layer 20 (36.3 M, 160.5 s) project past 5:20; every lighter fitting run read 0.2 M to 28.4 M. Its region the box's and
+ * the net's bounding columns plus 4 rings: at rest nothing parked and no touched column's 7 × 7 outside it. The full
+ * tier reads `F2_FLOOD`; the same bounds gate both.
  */
 export const F2_QUICK_FLOOD: WorstFlood = {
-  kind: 'floodedCave', group: 'default', profile: 'default', seed: '42', region: { cx0: 10, cz0: 0, w: 17, h: 17 },
-  breach: [302, 14, 153], bodyVoxels: 22_351, netVoxels: 262_632, busyP95Ms: 20.4,
+  kind: 'pastedWater', group: 'default', profile: 'default', seed: '42', region: { cx0: -20, cz0: -20, w: 25, h: 22 },
+  breach: [-180, -32, -94], bodyVoxels: 32_768, netVoxels: 467_199, busyP95Ms: 1.27, paste: { box: [-212, -54, -93, -148, -22, -77] },
 };
 
 /** The flood F2 reads on `tier`: `F2_FLOOD` on full, `F2_QUICK_FLOOD` on quick (fast reads no F2). */
@@ -1149,7 +1175,12 @@ function storeValue(store: RegionView['store'], x: number, y: number, z: number)
  * `flood`'s engine (`storeSimRunOf` over `flood.region`, seed and profile, worker bundle `fluidSimFloodWorker-<tier>`,
  * no disc: every column inside it; the cap `o.maxUpdates`); `breach()` breaks the breach voxel with a click (air
  * where the player saw its value, `looseFluid`) through `edit`, whose hooks schedule its 7 voxels. The scan (Step 0)
- * runs its candidates through it.
+ * runs its candidates through it. A `'pastedWater'` flood's paste (SP7d approval II) is written before it returns, all
+ * untimed: one `edit` batch of the box's `MAX_STEP_EDITS` voxels, each an exact `set` to finite water (`(AIR << 8) |
+ * WATER_SOURCE | FLUID_FINITE`, `expect` its value now, `still` as the page's paste writes it: `pasteBatch.ts`; a
+ * `looseFluid` set would break the box's rock instead, the loose rule's break), then ticks until nothing is pending
+ * (the box's 8/8 water sealed in rock has no room, so nothing is written), so F2, `sim.tick` and `persist.flush.flood`
+ * all count from the release.
  */
 export async function floodRunOf(flood: WorstFlood, o: { readonly maxUpdates?: number } = {}): Promise<FloodRun> {
   const tier = process.env.METRICS_TIER ?? 'bench';
@@ -1157,6 +1188,19 @@ export async function floodRunOf(flood: WorstFlood, o: { readonly maxUpdates?: n
     seed: flood.seed, profile: flood.profile as ProfileId, ...flood.region, workerDir: `fluidSimFloodWorker-${tier}`, disc: null,
     ...(o.maxUpdates === undefined ? {} : { maxUpdates: o.maxUpdates }),
   });
+  if (flood.paste !== null) {
+    const [x0, y0, z0, x1, y1, z1] = flood.paste.box;
+    const edits: Edit[] = [];
+    for (let y = y0; y < y1; y++) {
+      for (let z = z0; z < z1; z++) {
+        for (let x = x0; x < x1; x++) {
+          edits.push({ x, y, z, op: 'set', value: (AIR << 8) | WATER_SOURCE | FLUID_FINITE, expect: storeValue(run.view.store, x, y, z), still: true });
+        }
+      }
+    }
+    run.edit(edits);
+    while (run.sim.pendingCount() > 0) run.tick();
+  }
   return {
     ...run, flood,
     breach() {

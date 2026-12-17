@@ -12,14 +12,14 @@ import { decodeColumnDiff } from '../../src/persist/diffCodec';
 import { loadParams, normalizeState, olderGenerator, parseWorldRecord, todayStateTable, type HistoryWrite } from '../../src/persist/saves';
 import { discOffsets } from '../../src/engine/rings';
 import { AIR, GLASS, ICE, REGISTRY, STONE, TORCH } from '../../src/world/blocks';
-import { FLUID_WATER, fluidType, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import type { CopiedMsg, Edit, EditedMsg, FlushedMsg } from '../../src/workers/protocol';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { CLIPBOARD_KEY, decodeClipboard, encodeClipboard } from '../../src/persist/clipboard';
 import type { RayHit } from '../../src/player/raycast';
 import { EYE } from '../../src/player/walk';
-import { MAX_STEP_EDITS } from '../../src/sim/edits';
-import { CLASS_FINITE, createPermanence, createSimSampler } from '../../src/sim/permanence';
+import { MAX_COPY_SIDE, MAX_STEP_EDITS } from '../../src/sim/edits';
+import { CLASS_PERMANENT, createPermanence, createSimSampler } from '../../src/sim/permanence';
 import {
   BENCH_CAVE_ROUTE, BENCH_CAVES, BENCH_CAVES_LEG, BENCH_REVEAL, BENCH_REVEAL_LEG, BENCH_REVEAL_POSE, BENCH_WATER, BENCH_WATER_LEG, BENCH_WATER_POSE, BENCH_SECONDS, BENCH_MAP_OPEN_FRAMES, BENCH_TOGGLE_FRAMES, BENCH_XRAY, BENCH_XRAY_LEG, BENCH_XRAY_SCRIPT, BENCH_EDIT, BENCH_FIELDS, BENCH_FRAME_CAPACITY, BENCH_IDLE_FRAMES, BENCH_LEGS, BENCH_LIVE, BENCH_LIVE_LEGS, BENCH_PITCH, BENCH_RD, BENCH_REFILL,
   BENCH_PASTE, BENCH_PASTE_LEG, BENCH_PASTE_PARTS, BENCH_PASTE_SCRIPT, BENCH_PROFILE, BENCH_SAVE, BENCH_SAVE_LEG, BENCH_SAVE_PARTS, BENCH_SEED, BENCH_SHOT_ABOVE, BENCH_SHOT_PITCH, BENCH_SHOTS, BENCH_TIME_SPEED, BENCH_Y, benchInterval, benchPose, createBenchDriver,
@@ -81,8 +81,8 @@ describe('the bench script (SP4b spec §8.3, D22)', () => {
     expect(BENCH_FRAME_CAPACITY).toBeGreaterThan(95 * 240);
   });
 
-  test('`BENCH_FRAME_CAPACITY` is 204,768 (SP7c spec §12.3: SP7b\'s 195,168, SP7a\'s 185,568, SP6b\'s 173,568 and LW\'s 50 s at its caps, then LR\'s 40 s at its caps, its refill\'s 20 s, its hover\'s 10 s and its flight\'s 10 s, then L15\'s 40 s at its caps, its refill\'s 20 s and its flood\'s 20 s, at 240 Hz)', () => {
-    expect(BENCH_FRAME_CAPACITY).toBe(204_768);
+  test('`BENCH_FRAME_CAPACITY` is 211,968 (SP7d approval II: SP7b\'s 195,168, SP7a\'s 185,568, SP6b\'s 173,568 and LW\'s 50 s at its caps, then LR\'s 40 s at its caps, its refill\'s 20 s, its hover\'s 10 s and its flight\'s 10 s, then L15\'s 70 s at its caps, its refill\'s 20 s, its paste\'s quiet-sim barrier\'s 30 s and its flood\'s 20 s, at 240 Hz)', () => {
+    expect(BENCH_FRAME_CAPACITY).toBe(211_968);
     expect(87_168 + 150 * 240).toBe(123_168);
     expect(123_168 + 90 * 240).toBe(144_768);
     expect(144_768 + 82 * 240).toBe(164_448);
@@ -92,12 +92,13 @@ describe('the bench script (SP4b spec §8.3, D22)', () => {
     expect(BENCH_REVEAL_LEG.seconds).toBe(BENCH_REVEAL.refillMaxS + BENCH_REVEAL.hoverS + BENCH_REVEAL.flyS);
     expect((20 + 10 + 10) * 240).toBe(9_600);
     expect(185_568 + BENCH_REVEAL_LEG.seconds * 240).toBe(195_168);
-    expect(BENCH_FLOOD_LEG.seconds).toBe(BENCH_FLOOD.refillMaxS + BENCH_FLOOD.floodS);
-    expect((20 + 20) * 240).toBe(9_600);
-    expect(195_168 + BENCH_FLOOD_LEG.seconds * 240).toBe(204_768);
+    expect(BENCH_FLOOD_LEG.seconds).toBe(BENCH_FLOOD.refillMaxS + BENCH_QUIET.maxS + BENCH_FLOOD.floodS);
+    expect(BENCH_QUIET.maxS * 240).toBe(7_200);
+    expect((20 + 30 + 20) * 240).toBe(16_800);
+    expect(195_168 + BENCH_FLOOD_LEG.seconds * 240).toBe(211_968);
   });
 
-  test('the capacity holds the script\'s 851 s at 240 Hz (SP4c\'s 150 s, L10\'s 91 s at its caps, L11\'s four 30 s parts, L12\'s 150 s, L13\'s 110 s, L14\'s 100 s, LW\'s 50 s, LR\'s 40 s, L15\'s 40 s): 853 s', () => {
+  test('the capacity holds the script\'s 881 s at 240 Hz (SP4c\'s 150 s, L10\'s 91 s at its caps, L11\'s four 30 s parts, L12\'s 150 s, L13\'s 110 s, L14\'s 100 s, LW\'s 50 s, LR\'s 40 s, L15\'s 70 s): 883 s', () => {
     expect(BENCH_EDIT).toEqual({ count: 100, everyMs: 250, radius: 8, hoverMaxS: 60, streamingCount: 20, streamingFlightS: 6, streamingSpeed: 20 });
     const liveS = BENCH_LIVE_LEGS.reduce((s, l) => s + l.seconds, 0);
     const l10S = BENCH_EDIT.hoverMaxS + (BENCH_EDIT.count * BENCH_EDIT.everyMs) / 1000 + BENCH_EDIT.streamingFlightS;
@@ -123,14 +124,15 @@ describe('the bench script (SP4b spec §8.3, D22)', () => {
     // LR's caps (SP7b spec §13.4): the refill's 20 s (the teleport and the disc's), the hover's 10 s, the flight's 10 s.
     const lrS = BENCH_REVEAL.refillMaxS + BENCH_REVEAL.hoverS + BENCH_REVEAL.flyS;
     expect(BENCH_REVEAL_LEG).toEqual({ name: 'LR', seconds: lrS, speed: 0, headings: [], rdSteps: [] });
-    // L15's caps (SP7c spec §12.3): the refill's 20 s (the teleport and the disc's), the flood's 20 s.
-    const l15S = BENCH_FLOOD.refillMaxS + BENCH_FLOOD.floodS;
+    // L15's caps (SP7c spec §12.3; SP7d approval II): the refill's 20 s (the teleport and the disc's), the paste's
+    // quiet-sim barrier's 30 s (`BENCH_QUIET.maxS`), the flood's 20 s.
+    const l15S = BENCH_FLOOD.refillMaxS + BENCH_QUIET.maxS + BENCH_FLOOD.floodS;
     expect(BENCH_FLOOD_LEG).toEqual({ name: 'L15', seconds: l15S, speed: 0, headings: [], rdSteps: [] });
-    expect([95 + liveS, l10S, l11S, l12S, l13S, l14S, lwS, lrS, l15S]).toEqual([150, 91, 120, 150, 110, 100, 50, 40, 40]);
-    expect(95 + liveS + l10S + l11S + l12S + l13S + l14S + lwS + lrS + l15S).toBe(851);
-    expect(BENCH_FRAME_CAPACITY).toBeGreaterThanOrEqual(851 * 240);
-    // 853 s at 240 Hz.
-    expect(Math.floor(BENCH_FRAME_CAPACITY / 240)).toBe(853);
+    expect([95 + liveS, l10S, l11S, l12S, l13S, l14S, lwS, lrS, l15S]).toEqual([150, 91, 120, 150, 110, 100, 50, 40, 70]);
+    expect(95 + liveS + l10S + l11S + l12S + l13S + l14S + lwS + lrS + l15S).toBe(881);
+    expect(BENCH_FRAME_CAPACITY).toBeGreaterThanOrEqual(881 * 240);
+    // 883 s at 240 Hz.
+    expect(Math.floor(BENCH_FRAME_CAPACITY / 240)).toBe(883);
   });
 
   test('the capacity holds 150 s at 240 Hz (36,000 frames): the 95 s script and the live legs at their caps (SP4c spec §8.4)', () => {
@@ -1447,14 +1449,14 @@ function fakeSave(o: { filled?: () => boolean } = {}) {
  */
 async function toL11(
   save: NonNullable<BenchWorld['save']>, paste?: BenchPasteHooks, caves?: BenchCaveHooks, xray?: BenchXrayHooks, capacity?: number, water?: BenchWaterHooks,
-  reveal?: BenchRevealHooks, flood?: BenchFloodHooks,
+  reveal?: BenchRevealHooks, flood?: BenchFloodHooks, world: Partial<Pick<BenchWorld, 'edit' | 'lastTicked'>> = {},
 ) {
   const run = driverOf(null, capacity);
   const f = fakeLive();
   f.settle[7] = true;
   f.settle[8] = true;
   f.settle[9] = true;
-  run.driver.bind({ rdMax: 16, heightAt: () => 70, live: f.live, edit: fakeEdit().edit, save, paste, caves, xray, water, reveal, flood, ...NO_SCENE });
+  run.driver.bind({ rdMax: 16, heightAt: () => 70, live: f.live, edit: fakeEdit().edit, save, paste, caves, xray, water, reveal, flood, ...NO_SCENE, ...world });
   const p: BenchPose = { x: 0.5, y: 80, z: 0.5, yaw: 0, pitch: 0 };
   run.driver.pose(0, p, 12);
   run.driver.pose(95, p, 12);
@@ -3185,6 +3187,8 @@ async function runL13(
     lrRow?: (rec: BenchRecord, i: number, t: number) => void;
     flood?: (at: () => number, save: ReturnType<typeof fakeSave>) => BenchFloodHooks; l15Row?: (rec: BenchRecord, i: number, t: number) => void;
     fixed?: BenchFixed;
+    /** The page's edit hooks (L10's and L15's paste) and its last `ticked` (the quiet-sim barrier), each seeing the script time. */
+    edit?: BenchWorld['edit']; lastTicked?: (at: () => number) => NonNullable<BenchWorld['lastTicked']>;
   } = {},
 ) {
   const stepS = o.stepS ?? 0.1;
@@ -3193,8 +3197,11 @@ async function runL13(
   const stub = stubPaste({ at: () => t });
   // Room for every L14 row `o.l14Row` keeps (82 s at the smallest step).
   const keep = o.l14Row !== undefined || o.lwRow !== undefined || o.lrRow !== undefined || o.l15Row !== undefined;
+  const world: Partial<Pick<BenchWorld, 'edit' | 'lastTicked'>> = {
+    ...(o.edit === undefined ? {} : { edit: o.edit }), ...(o.lastTicked === undefined ? {} : { lastTicked: o.lastTicked(() => t) }),
+  };
   const { driver, p, published } = await toL11(
-    s.save, stub.hooks, caves, xray?.(() => t), keep ? 4096 : undefined, o.water?.(() => t), o.reveal?.(() => t), o.flood?.(() => t, s),
+    s.save, stub.hooks, caves, xray?.(() => t), keep ? 4096 : undefined, o.water?.(() => t), o.reveal?.(() => t), o.flood?.(() => t, s), world,
   );
   driver.pose(129.05, p, 12);
   await flush();
@@ -4777,15 +4784,28 @@ function fakeFlood(
 
 /** The flood pose as an array: x, y, z, yaw, pitch. */
 const l15Pose = (): number[] => [BENCH_FLOOD_POSE.x, BENCH_FLOOD_POSE.y, BENCH_FLOOD_POSE.z, BENCH_FLOOD_POSE.yaw, BENCH_FLOOD_POSE.pitch];
-/** The rim's centre and the loop's centre (12 blocks west of the pose: the rim lies due east of it). */
+/** The rim's centre and the loop's centre (12 blocks farther from the rim than the pose, along the rim → pose line). */
 const RIM_C = [BENCH_FLOOD_POSE.rim[0] + 0.5, BENCH_FLOOD_POSE.rim[1] + 0.5, BENCH_FLOOD_POSE.rim[2] + 0.5] as const;
-const LOOP_C = [145.5, -0.5] as const;
+const LOOP_C = [695.0679114184729, -133.69114797750976] as const;
+/** The loop's angle at the pose (x = centre + 12·sin, z = centre + 12·cos). */
+const LOOP_A0 = Math.atan2(BENCH_FLOOD_POSE.x - LOOP_C[0], BENCH_FLOOD_POSE.z - LOOP_C[1]);
+/** The paste's edits (SP7d approval II): every box voxel, y, then z, then x, to finite water, `expect` the page's read. */
+const pasteEditsOf = (box: readonly number[], read: (x: number, y: number, z: number) => number): Edit[] => {
+  const [x0, y0, z0, x1, y1, z1] = box as [number, number, number, number, number, number];
+  const edits: Edit[] = [];
+  for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
+    edits.push({ x, y, z, op: 'set', value: (AIR << 8) | WATER_SOURCE | FLUID_FINITE, expect: read(x, y, z), still: true });
+  }
+  return edits;
+};
 
 describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); plan)', () => {
-  test('L15\'s constants: the refill\'s 20 s cap, a 20 s flood flying a loop of radius 12 at 6 blocks/s, five clicks every 2 s from 8 s; the flood pose, its rim and its click as literals; L15 is `ALL_LEGS`\' last, at `REVEAL_LEG + 1` (leg 17); L0-L6\'s starts, the timed script\'s 95 s and L5\'s refill window unchanged', () => {
+  test('L15\'s constants: the refill\'s 20 s cap, the paste\'s quiet-sim barrier\'s 30 s cap, a 20 s flood flying a loop of radius 12 at 6 blocks/s, five clicks every 2 s from 8 s; the flood pose, its rim, its click and its paste as literals (SP7d approval II); L15 is `ALL_LEGS`\' last, at `REVEAL_LEG + 1` (leg 17); L0-L6\'s starts, the timed script\'s 95 s and L5\'s refill window unchanged', () => {
     expect(BENCH_FLOOD).toEqual({ refillMaxS: 20, floodS: 20, loopRadius: 12, loopSpeed: 6, clickFromS: 8, clicks: 5, clickEveryS: 2 });
-    expect(BENCH_FLOOD_POSE).toEqual({ x: 157.5, y: -25.5, z: -0.5, yaw: 90, pitch: 33.7, rim: [187, -6, -1], click: [159, -34, 1] });
-    expect(BENCH_FLOOD_LEG).toEqual({ name: 'L15', seconds: 40, speed: 0, headings: [], rdSteps: [] });
+    expect(BENCH_FLOOD_POSE).toEqual({
+      x: 683.5, y: -17.5, z: -130.5, yaw: 254.6, pitch: 14.9, rim: [654, -10, -123], click: [680, -17, -140], paste: [590, -10, -125, 654, 54, -117],
+    });
+    expect(BENCH_FLOOD_LEG).toEqual({ name: 'L15', seconds: 70, speed: 0, headings: [], rdSteps: [] });
     expect(ALL_LEGS[ALL_LEGS.length - 1]).toBe(BENCH_FLOOD_LEG);
     expect(ALL_LEGS.indexOf(BENCH_FLOOD_LEG)).toBe(REVEAL_LEG + 1);
     expect([REVEAL_LEG, ALL_LEGS[REVEAL_LEG]]).toEqual([16, BENCH_REVEAL_LEG]);
@@ -4794,44 +4814,74 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     expect(BENCH_LEGS.map((_, i) => BENCH_LEGS.slice(0, i).reduce((t, l) => t + l.seconds, 0))).toEqual([0, 5, 25, 35, 65, 70, 80]);
     expect(BENCH_SECONDS).toBe(95);
     expect(BENCH_REFILL).toEqual({ leg: 5, fromS: 70, toS: 80, rd: 12 });
-    // The pose faces the rim's centre: due east, 30 blocks away and 20 up.
-    expect(BENCH_FLOOD_POSE.yaw).toBe(90);
-    expect(RIM_C[2]).toBe(BENCH_FLOOD_POSE.z);
-    expect(BENCH_FLOOD_POSE.pitch).toBeCloseTo((Math.atan2(RIM_C[1] - BENCH_FLOOD_POSE.y, RIM_C[0] - BENCH_FLOOD_POSE.x) * 180) / Math.PI, 1);
+    // The pose faces the rim's centre (yaw and pitch to 0.1°), and the loop's centre lies 12 blocks farther from the
+    // rim along the horizontal line from the rim through the pose.
+    const [dx, dy, dz] = [RIM_C[0] - BENCH_FLOOD_POSE.x, RIM_C[1] - BENCH_FLOOD_POSE.y, RIM_C[2] - BENCH_FLOOD_POSE.z];
+    const h = Math.hypot(dx, dz);
+    expect(BENCH_FLOOD_POSE.yaw).toBeCloseTo((((Math.atan2(dx, -dz) * 180) / Math.PI) + 360) % 360, 1);
+    expect(BENCH_FLOOD_POSE.pitch).toBeCloseTo((Math.atan2(dy, h) * 180) / Math.PI, 1);
+    expect(LOOP_C[0]).toBeCloseTo(BENCH_FLOOD_POSE.x - (12 * dx) / h, 9);
+    expect(LOOP_C[1]).toBeCloseTo(BENCH_FLOOD_POSE.z - (12 * dz) / h, 9);
     // The click: 6-10 blocks from the eye (its top face's centre), its column outside the rim column's 3 × 3.
     const [kx, ky, kz] = BENCH_FLOOD_POSE.click;
     const d = Math.hypot(kx + 0.5 - BENCH_FLOOD_POSE.x, ky + 1 - BENCH_FLOOD_POSE.y, kz + 0.5 - BENCH_FLOOD_POSE.z);
     expect(d >= 6 && d <= 10, `${d}`).toBe(true);
     const [rcx, rcz] = [BENCH_FLOOD_POSE.rim[0] >> 4, BENCH_FLOOD_POSE.rim[2] >> 4];
     expect(Math.max(Math.abs((kx >> 4) - rcx), Math.abs((kz >> 4) - rcz))).toBeGreaterThanOrEqual(2);
+    // The paste (SP7d approval II): `MAX_STEP_EDITS` voxels, each side at most `MAX_COPY_SIDE`; the rim on its shell
+    // (outside the box, a face neighbour of one of its voxels).
+    const [x0, y0, z0, x1, y1, z1] = BENCH_FLOOD_POSE.paste!;
+    expect((x1 - x0) * (y1 - y0) * (z1 - z0)).toBe(MAX_STEP_EDITS);
+    expect(Math.max(x1 - x0, y1 - y0, z1 - z0)).toBeLessThanOrEqual(MAX_COPY_SIDE);
+    const [rx, ry, rz] = BENCH_FLOOD_POSE.rim;
+    const inBox = (x: number, y: number, z: number): boolean => x >= x0 && x < x1 && y >= y0 && y < y1 && z >= z0 && z < z1;
+    expect(inBox(rx, ry, rz)).toBe(false);
+    expect([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].filter(([a, b, c]) => inBox(rx + a!, ry + b!, rz + c!))).toHaveLength(1);
     // The record's leg index: LR 16, L15 17.
     const r = summarizeBench(recordOf([{ leg: 16 }, { leg: 17 }, { leg: 17 }]), FIXED);
     expect(Object.keys(r.legs).slice(-3)).toEqual(['LW', 'LR', 'L15']);
     expect([r.legs.LR.frames.count, r.legs.L15.frames.count]).toEqual([1, 2]);
   });
 
-  test('the flood pose at seed \'42\' (the default profile, after D): the rim solid, finite water of the flooded cave above it and the dry cave net\'s air beside it; the click solid and dry under air; the eye in open air, every point of the loop in open air, the rim in the eye\'s sight', async () => {
-    // The rim's column (11, −1) and its 7 × 7 (the classifier's data reach), which holds the eye's, the loop's and the
-    // click's columns.
+  test('the flood pose at seed \'42\' (the default profile; SP7d approval II): the rim solid and dry, beside the body\'s water (permanent water, or with a paste a voxel of its box) and the dry cave net\'s air; the paste\'s box holding no fluid, its shell solid and dry; the click solid and dry under air; the eye in open air, every point of the loop in open air, the rim in the eye\'s sight', async () => {
+    // The columns of the rim, the paste's box, the eye, the loop and the click.
+    const paste = BENCH_FLOOD_POSE.paste;
+    const xs = [BENCH_FLOOD_POSE.rim[0], LOOP_C[0] - 13, LOOP_C[0] + 13, BENCH_FLOOD_POSE.click[0], ...(paste === null ? [] : [paste[0] - 1, paste[3]])];
+    const zs = [BENCH_FLOOD_POSE.rim[2], LOOP_C[1] - 13, LOOP_C[1] + 13, BENCH_FLOOD_POSE.click[2], ...(paste === null ? [] : [paste[2] - 1, paste[5]])];
+    const [cx0, cx1, cz0, cz1] = [Math.floor(Math.min(...xs) / 16), Math.floor(Math.max(...xs) / 16), Math.floor(Math.min(...zs) / 16), Math.floor(Math.max(...zs) / 16)];
     const params = resolveProfile(BENCH_PROFILE);
-    const { view } = await genRegion({ seed: BENCH_SEED, params, cx0: 8, cz0: -4, w: 7, h: 7, upTo: 'D', order: 'spiral', threads: 1 });
-    const store = view.store;
-    const sampler = createSimSampler(createGenContext(seedFromInput(BENCH_SEED), params));
-    const perm = createPermanence({
-      proto: (cx, cz) => store.proto(cx, cz), hasProto: (cx, cz) => store.hasProto(cx, cz),
-      generated: (cx, cz) => store.generated(cx, cz), sample: (cx, cz) => sampler(cx, cz),
-    });
+    const { view } = await genRegion({ seed: BENCH_SEED, params, cx0, cz0, w: cx1 - cx0 + 1, h: cz1 - cz0 + 1, upTo: 'D', order: 'spiral', threads: 1 });
     const [rx, ry, rz] = BENCH_FLOOD_POSE.rim;
-    const water = (x: number, y: number, z: number): boolean => fluidType(view.fluid(x, y, z)) === FLUID_WATER;
     const caveAir = (x: number, y: number, z: number): boolean => view.block(x, y, z) === AIR && view.fluid(x, y, z) === 0 && view.tag(x, y, z) !== 0;
-    expect(REGISTRY.OPACITY[view.block(rx, ry, rz)], 'the rim is a solid block').toBe(15);
-    expect(view.fluid(rx, ry, rz)).toBe(0);
+    const solidDry = (x: number, y: number, z: number): boolean => REGISTRY.OPACITY[view.block(x, y, z)] === 15 && view.fluid(x, y, z) === 0;
+    expect(solidDry(rx, ry, rz), 'the rim is a solid block, dry').toBe(true);
     const sides = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
-    const lake = sides.filter(([a, b, c]) => water(rx + a, ry + b, rz + c) && perm.classOf(rx + a, ry + b, rz + c) === CLASS_FINITE);
+    if (paste === null) {
+      // A permanent body (the region's classifier, its 7 × 7 inside the region).
+      const store = view.store;
+      const sampler = createSimSampler(createGenContext(seedFromInput(BENCH_SEED), params));
+      const perm = createPermanence({
+        proto: (cx, cz) => store.proto(cx, cz), hasProto: (cx, cz) => store.hasProto(cx, cz),
+        generated: (cx, cz) => store.generated(cx, cz), sample: (cx, cz) => sampler(cx, cz),
+      });
+      const body = sides.filter(([a, b, c]) => fluidType(view.fluid(rx + a, ry + b, rz + c)) === FLUID_WATER && perm.classOf(rx + a, ry + b, rz + c) === CLASS_PERMANENT);
+      expect(body.length, 'permanent water on one side').toBeGreaterThan(0);
+    } else {
+      const [x0, y0, z0, x1, y1, z1] = paste;
+      const inBox = (x: number, y: number, z: number): boolean => x >= x0 && x < x1 && y >= y0 && y < y1 && z >= z0 && z < z1;
+      expect(sides.filter(([a, b, c]) => inBox(rx + a, ry + b, rz + c)).length, 'a voxel of the paste on one side').toBe(1);
+      // The box holds no fluid (no generated water); its shell (the box's face neighbours outside it) is solid and dry.
+      let wet = 0;
+      let shellBad = 0;
+      for (let y = y0 - 1; y <= y1; y++) for (let z = z0 - 1; z <= z1; z++) for (let x = x0 - 1; x <= x1; x++) {
+        const out = (x < x0 || x >= x1 ? 1 : 0) + (y < y0 || y >= y1 ? 1 : 0) + (z < z0 || z >= z1 ? 1 : 0);
+        if (out === 0 && view.fluid(x, y, z) !== 0) wet++;
+        if (out === 1 && !solidDry(x, y, z)) shellBad++;
+      }
+      expect([wet, shellBad], 'the box\'s wet voxels, its shell\'s voxels not solid and dry').toEqual([0, 0]);
+    }
     const net = sides.filter(([a, b, c]) => caveAir(rx + a, ry + b, rz + c));
-    expect(lake.length, 'finite water on one side').toBeGreaterThan(0);
-    expect(perm.classOf(rx, ry + 1, rz), 'the water above the rim is finite').toBe(CLASS_FINITE);
-    expect(net.length, 'cave air on the other').toBeGreaterThan(0);
+    expect(net.length, 'cave air on another').toBeGreaterThan(0);
     // The click: solid, no fluid, air above it.
     const [kx, ky, kz] = BENCH_FLOOD_POSE.click;
     expect([REGISTRY.OPACITY[view.block(kx, ky, kz)], view.fluid(kx, ky, kz), view.block(kx, ky + 1, kz), view.fluid(kx, ky + 1, kz)]).toEqual([15, 0, AIR, 0]);
@@ -4855,10 +4905,12 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     }
   }, 120_000);
 
-  test('L15 follows LR at RD 12: the teleport to the flood pose\'s column at the frame LR ends at, the camera left there until it arrives, then the flood pose until the disc is revealed; at the measured start the rim broken (AIR, no fluid); the loop for 20 s at 6 blocks/s around (145.5, −0.5) at the pose\'s y, facing the rim\'s centre; the clicks at 8, 10, 12, 14 and 16 s, a stone at the click, then air, alternately; its frames are L15\'s', async () => {
+  test('L15 follows LR at RD 12: the teleport to the flood pose\'s column at the frame LR ends at, the camera left there until it arrives, then the flood pose until the disc is revealed; then the paste posted through the edit path (SP7d approval II: its box\'s 32,768 voxels to finite water, `expect` the page\'s read, `still`) and, once accepted and the sim quiet, the measured start: the rim broken (AIR, no fluid); the loop for 20 s at 6 blocks/s around (695.07, −133.69) at the pose\'s y, facing the rim\'s centre; the clicks at 8, 10, 12, 14 and 16 s, a stone at the click, then air, alternately; its frames are L15\'s', async () => {
     let w: ReturnType<typeof fakeFlood> | null = null;
+    const read = (x: number, y: number, z: number): number => (STONE << 8) | ((x + y + z) & 1);
+    const fe = fakeEdit({ read });
     const run = await runL13(fakeCaves(found(20010, 41, 0)).hooks, (at) => fakeXray(at).hooks, {
-      water: (at) => fakeWater(at).hooks, reveal: (at) => fakeReveal(at).hooks, flood: (at, save) => (w = fakeFlood(at, save)).hooks,
+      water: (at) => fakeWater(at).hooks, reveal: (at) => fakeReveal(at).hooks, flood: (at, save) => (w = fakeFlood(at, save)).hooks, edit: fe.edit,
     });
     const f = w!;
     expect(run.result.reveal.timedOut).toEqual([]);
@@ -4870,9 +4922,16 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     expect([run.l15[0]!.x, run.l15[0]!.y, run.l15[0]!.z]).toEqual([lastLr.x, lastLr.y, lastLr.z]);
     expect(f.events[0]).toEqual({ what: `teleport ${BENCH_FLOOD_POSE.x} ${BENCH_FLOOD_POSE.z}`, t: t0 });
     expect(run.l15.every((q) => q.rd === 12)).toBe(true);
-    // Arrived: the flood pose from the next frame until the disc is revealed 2 s after the arrival, the measured start.
-    const tFlood = firstAt(run.l15, t0 + 2).t;
+    // Arrived: the flood pose from the next frame until the disc is revealed 2 s after the arrival, where the paste is
+    // posted (one batch, L15's only post); its reply comes before the next frame, the sim is quiet (no `ticked`), so
+    // that frame is the measured start.
+    const tPaste = firstAt(run.l15, t0 + 2).t;
+    const tFlood = firstAt(run.l15, tPaste + 0.05).t;
+    expect(tFlood).toBeCloseTo(tPaste + 0.1, 6);
     for (const q of run.l15.filter((q) => q.t > t0 && q.t < tFlood)) expect([q.x, q.y, q.z, q.yaw, q.pitch], `${q.t}`).toEqual(l15Pose());
+    const pastes = fe.posts.filter((p) => p.edits.length === MAX_STEP_EDITS);
+    expect(pastes).toHaveLength(1);
+    expect(pastes[0]!.edits).toEqual(pasteEditsOf(BENCH_FLOOD_POSE.paste!, read));
     // The edits: the rim's break at the measured start, then the five clicks.
     const [rx, ry, rz] = BENCH_FLOOD_POSE.rim;
     const [kx, ky, kz] = BENCH_FLOOD_POSE.click;
@@ -4882,12 +4941,12 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     ]);
     expect(f.events[1]!.t).toBe(tFlood);
     f.events.slice(2).forEach((e, k) => expect(e.t - tFlood, `click ${k}`).toBeCloseTo(8 + 2 * k, 6));
-    // The loop: on the circle of radius 12 around (145.5, −0.5) at the pose's y, 6 blocks a second from the pose (its
+    // The loop: on the circle of radius 12 around `LOOP_C` at the pose's y, 6 blocks a second from the pose (its
     // point nearest the rim), facing the rim's centre (yaw and pitch).
     const loop = run.l15.filter((q) => q.t >= tFlood);
     expect(loop.length).toBe(200);
     for (const q of loop) {
-      const a = Math.PI / 2 + 0.5 * (q.t - tFlood);
+      const a = LOOP_A0 + 0.5 * (q.t - tFlood);
       expect(q.x, `${q.t}`).toBeCloseTo(LOOP_C[0] + 12 * Math.sin(a), 6);
       expect(q.z, `${q.t}`).toBeCloseTo(LOOP_C[1] + 12 * Math.cos(a), 6);
       expect(q.y).toBe(BENCH_FLOOD_POSE.y);
@@ -4899,6 +4958,7 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     // The loop starts at the pose (to the pose's literal yaw and pitch, to 0.1°).
     expect([loop[0]!.x, loop[0]!.z]).toEqual([expect.closeTo(BENCH_FLOOD_POSE.x, 9), expect.closeTo(BENCH_FLOOD_POSE.z, 9)]);
     expect(Math.abs(loop[0]!.pitch - BENCH_FLOOD_POSE.pitch)).toBeLessThan(0.05);
+    expect(Math.abs(loop[0]!.yaw - BENCH_FLOOD_POSE.yaw)).toBeLessThan(0.05);
     expect(run.end).toBeCloseTo(tFlood + BENCH_FLOOD.floodS, 6);
     // What the driver hands `summarizeBench` (no rows kept, so the frame figures are empty): the posts seen over the
     // flood (one a frame from the rim's break, posts 1 … 201, the end's frame included: their largest 2 s-window tick
@@ -4906,7 +4966,7 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     // 20 times each, so the nearest-rank p95, the 381st, is 19 ms; the 20 ms ticks held); every sim MESH issued during the flood (the teleport's before it left out): three per edit
     // within 200 ms, so 3 a second at most; the drops during the flood (the teleport's left out): one per edit.
     const r = run.result.flood;
-    expect(r.refillMs).toBeCloseTo((tFlood - t0) * 1000, 6);
+    expect(r.refillMs).toBeCloseTo((tPaste - t0) * 1000, 6);
     expect([r.floodTickP95, r.floodTickWindowP95Max, r.floodBusyTicks, r.floodHeldTicks, r.deferredMax, r.posts]).toEqual([19, 1.9, 401, 20, 3, 201]);
     expect([r.floodRemeshHzMax, r.simDropped]).toEqual([3, 6]);
     expect([r.timedOut, r.teleportError, r.floodP95, r.floodEditVisibleP95]).toEqual([[], null, null, null]);
@@ -5000,6 +5060,52 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     // Arrived but never revealed: held at the flood pose while it waited.
     const held = await run({ settleAfterS: null });
     for (const q of held.l15.slice(1)) expect([q.x, q.y, q.z, q.yaw, q.pitch]).toEqual(l15Pose());
+  });
+
+  test('L15\'s paste phase (SP7d approval II): a paste refused or failed, or not accepted and the sim quiet within `BENCH_QUIET.maxS` of its post, ends the leg with `timedOut` [\'paste\'], no rim broken and no flood; a sim quiet later starts the flood at its first quiet frame', async () => {
+    const run = async (post: 'full' | 'reject' | 'ok', busyUntil: number) => {
+      let w: ReturnType<typeof fakeFlood> | null = null;
+      const base = fakeEdit().edit;
+      const edit: BenchWorld['edit'] = {
+        ...base,
+        post: (edits) => {
+          if (edits.length !== MAX_STEP_EDITS || post === 'ok') return base.post(edits);
+          return post === 'full' ? Promise.resolve({ ok: false, why: 'full' }) : Promise.reject(new Error('SIM_DIED'));
+        },
+      };
+      let tBusy = Number.NaN;
+      const r = await runL13(fakeCaves(found(20010, 41, 0)).hooks, (at) => fakeXray(at).hooks, {
+        water: (at) => fakeWater(at).hooks, reveal: (at) => fakeReveal(at).hooks, flood: (at, save) => (w = fakeFlood(at, save)).hooks, edit,
+        // Busy until `busyUntil` s after the paste's post (the frame the disc was found revealed, 2 s after the arrival).
+        lastTicked: (at) => () => {
+          if (Number.isNaN(tBusy) && w !== null && w.events.length > 0) tBusy = w.events[0]!.t + 2 + busyUntil;
+          return at() < tBusy - 1e-9 ? { updates: 3, deferred: 0, busyMs: Float64Array.of(1) } : null;
+        },
+      });
+      // The paste's post: the frame the disc was found revealed, 2 s after the arrival (the teleport's frame).
+      return { ...r, f: w!, tPost: firstAt(r.l15, r.l15[0]!.t + 2).t };
+    };
+    for (const [post, busyUntil] of [['full', 0], ['reject', 0], ['ok', 1e9]] as const) {
+      const r = await run(post, busyUntil);
+      const why = `${post} ${busyUntil}`;
+      expect(r.result.flood.timedOut, why).toEqual(['paste']);
+      expect(r.f.events.filter((e) => e.what.startsWith('edit')), why).toEqual([]);
+      expect([r.result.flood.floodP95, r.result.flood.floodRemeshHzMax, r.result.flood.posts, r.result.flood.rimRefused], why).toEqual([null, null, 0, null]);
+      expect(r.result.flood.refillMs, why).toBeCloseTo((r.tPost - r.l15[0]!.t) * 1000, 6);
+      // Refused or failed: the next frame; never quiet: the cap.
+      if (post === 'ok') {
+        expect(r.end - r.tPost, why).toBeGreaterThanOrEqual(BENCH_QUIET.maxS - 1e-9);
+        expect(r.end - r.tPost, why).toBeLessThan(BENCH_QUIET.maxS + 0.1 + 1e-9);
+      } else expect(r.end, why).toBeCloseTo(r.tPost + 0.1, 6);
+      // The camera held at the flood pose from the arrival.
+      for (const q of r.l15.slice(1)) expect([q.x, q.y, q.z, q.yaw, q.pitch], why).toEqual(l15Pose());
+    }
+    // Quiet 5 s after the post: the flood starts at that frame and runs its 20 s.
+    const late = await run('ok', 5);
+    expect(late.result.flood.timedOut).toEqual([]);
+    const rim = late.f.events.find((e) => e.what.startsWith('edit'))!;
+    expect(rim.t).toBeCloseTo(late.tPost + 5, 6);
+    expect(late.end).toBeCloseTo(rim.t + BENCH_FLOOD.floodS, 6);
   });
 
   test('L15 runs only after LR: without the flood hooks the script ends after LR; after LR\'s time-out it does not run', async () => {

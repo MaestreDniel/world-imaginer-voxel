@@ -53,9 +53,11 @@
  *    other main parts) and `revealGpuMB` and, recorded, the manager's step with the frame's input and aim, its writes
  *    per frame, its upload bytes, its static remeshes and its peak store. `&sim=rd` (bench only) sets the manager's
  *    simulation distance to the RD for the whole run (§13.4's worst case, recorded once);
- * 2j. then the flood leg L15 (SP7c spec §12.3; `BENCH_FLOOD`), a leg of its own after LR, at RD 12: the teleport to
- *    `BENCH_FLOOD_POSE`'s column, the pose held there until the disc is revealed (frames not counted), then the rim
- *    between a closed flooded cave and the dry cave net the eye floats in broken through the page's edit path, and 20 s
+ * 2j. then the flood leg L15 (SP7c spec §12.3, re-posed by SP7d approval II; `BENCH_FLOOD`), a leg of its own after
+ *    LR, at RD 12: the teleport to `BENCH_FLOOD_POSE`'s column, the pose held there until the disc is revealed (frames
+ *    not counted); with a paste (`BENCH_FLOOD_POSE.paste`), its box written with finite water through the page's edit
+ *    path and a quiet sim awaited (frames not counted); then the rim between the body's water and the dry cave net the
+ *    eye floats in broken through the page's edit path, and 20 s
  *    flying a loop facing the rim while the water moves, with five scripted clicks from 8 s; the `flood` block holds
  *    G1's `floodP95`, `floodOver33`, `floodMainP95`, `floodTickP95` (the sim's own: the p95 of its busy ticks over
  *    the flood, from `ticked`) and `floodEditVisibleP95` and, recorded, the largest 2 s-window tick p95, the busy and
@@ -112,7 +114,7 @@ import type { Edit, EditedMsg, TickedMsg } from '../../workers/protocol';
 import {
   AIR, BRICKS, COBBLESTONE, GLASS, ICE, OAK_PLANKS, REGISTRY, RED_WOOL, STONE, TORCH, WHITE_WOOL,
 } from '../../world/blocks';
-import { LAVA_SOURCE, WATER_SOURCE } from '../../world/blocks/fluid';
+import { FLUID_FINITE, LAVA_SOURCE, WATER_SOURCE } from '../../world/blocks/fluid';
 import { DEFAULT_MAP_STATE, encodeMapState, openMapSession } from '../map/mapState';
 import { cryptoSeed } from '../seedBox';
 import type { EditLatencySamples } from './editLatency';
@@ -149,9 +151,10 @@ export const BENCH_IDLE_FRAMES = 120;
  * 10 s parts; ruling P46), 12,000 frames: 185,568 holds 773 s, the script's 771. SP7b spec §13.4 adds LR's 40 s at its
  * caps (`BENCH_REVEAL_LEG`: the refill's 20 s, the hover's 10 s and the flight's 10 s; Spec correction 2), 9,600 frames:
  * 195,168 holds 813 s, the script's 811. SP7c spec §12.3 adds L15's 40 s at its caps (`BENCH_FLOOD_LEG`: the refill's
- * 20 s and the flood's 20 s), 9,600 frames: 204,768 holds 853 s, the script's 851.
+ * 20 s and the flood's 20 s), 9,600 frames: 204,768 holds 853 s, the script's 851. SP7d approval II adds L15's paste
+ * and its quiet-sim barrier, at most `BENCH_QUIET.maxS` (30 s), 7,200 frames: 211,968 holds 883 s, the script's 881.
  */
-export const BENCH_FRAME_CAPACITY = 204_768;
+export const BENCH_FRAME_CAPACITY = 211_968;
 
 export interface BenchLeg {
   readonly name: 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5' | 'L6' | 'L7' | 'L8' | 'L9' | 'L10' | 'L11' | 'L12' | 'L13' | 'L14' | 'LW' | 'LR' | 'L15';
@@ -476,12 +479,24 @@ export const BENCH_REVEAL_LEG: BenchLeg = {
 };
 
 /**
+ * The quiet-sim barrier's cap (SP7d spec §6.2; plan): a unit page whose sim is not quiet within `maxS` s errors; L15's
+ * paste phase (SP7d approval II) ends at it too.
+ */
+export const BENCH_QUIET = { maxS: 30 } as const;
+
+/**
  * The flood leg L15 (SP7c spec §12.3; M:1453), after LR, a leg of its own as LR is: `LEG_STARTS`, `BENCH_SECONDS`,
  * `BENCH_REFILL` and G1's stream cells stay as they were. At RD 12, at its first frame the teleport (the page's, as LR's)
  * to `BENCH_FLOOD_POSE`'s column; the camera left where it is until the teleport arrives, then posed at the flood pose
  * until the RD 12 disc around it is revealed since the teleport (`BenchFloodHooks.settled`), at most `refillMaxS` s from
  * L15's start (frames not counted; a teleport that never arrives or a disc never revealed is named in the `flood`
- * block's `timedOut` as `'refill'` and ends the script, as LR's refill does). At the measured start (the flood's first
+ * block's `timedOut` as `'refill'` and ends the script, as LR's refill does). With a paste (`BENCH_FLOOD_POSE.paste`, SP7d
+ * approval II), at the frame the disc is found revealed its box is written through the page's edit path (the L10 hooks'
+ * `post`: one batch of `MAX_STEP_EDITS` exact `set`s to finite water, `(AIR << 8) | WATER_SOURCE | FLUID_FINITE`,
+ * `expect` the voxel's value now (`read`), `still` as the page's paste writes them, `pasteBatch.ts`), the camera at the
+ * pose; once the batch is accepted the quiet-sim barrier (`simQuiet` on the page's last `ticked`) is awaited, both
+ * within `BENCH_QUIET.maxS` s of the post (frames not counted; a paste refused, or not accepted and quiet by then, is
+ * named in `timedOut` as `'paste'` and ends the script). At the measured start (the flood's first
  * frame) the rim voxel is broken through the page's edit path (AIR, no fluid, a click's edit); then `floodS` s flying a
  * circle of `loopRadius` blocks at `loopSpeed` blocks/s at the pose's y, the eye facing the rim's centre (yaw and pitch)
  * at every point (plan: the circle passes through the pose, its centre `loopRadius` farther from the rim's column along
@@ -493,27 +508,40 @@ export const BENCH_REVEAL_LEG: BenchLeg = {
 export const BENCH_FLOOD = { refillMaxS: 20, floodS: 20, loopRadius: 12, loopSpeed: 6, clickFromS: 8, clicks: 5, clickEveryS: 2 } as const;
 
 /**
- * L15's pose (plan; SP7c spec §12.3, Point 3 (a)), at seed '42' in the default profile, by a scratch scan (Task 43
- * Step 0): no lake of the default caves regions' ((−16, −16) and (16, −16), 32 × 32 columns each) borders a dry cave
- * net (a lake's rim voxel with cave air on its other side), and Task 38's timed runs name the heavier flood on the bench
- * world a closed flooded cave breached into a cave net, its `def110k` (the body around (212, 15, 24) into the 481,822-voxel
- * net; busy p95 67.3 ms at cap 8,192, not at rest after 200 s), so the pose is that flood's (one pose, the heavier). The
- * eye floats in the dry net under the body: `rim`, (187, −6, −1), is a solid voxel with the body's finite water above it
- * and the net's air to its west and below it, 30 blocks east of the eye and 20 above it, at the view's centre (yaw 90,
- * pitch atan(20 / 30) = 33.7°); the eye in open air in a chamber of the net (563,685 voxels inside the scan's 26 × 26
- * columns), every point of the loop (centre (145.5, −0.5)) in open air with the rim in sight by the scratch scan (the
- * pin checks the sight line from the pose only); `click`, (159, −34, 1), a
- * dry solid voxel under air on the chamber's floor 8.0 blocks from the eye, outside the rim column's 3 × 3 (the drain
- * map's bound: column (9, 0) against (11, −1)). Its RD 12 disc meshes 2.78 M triangles (the stream legs' up to 3.0 M,
- * LR's rule), and no reveal table lies within 9 columns of the pose's column (9, −1), so no spring column of its disc
- * reveals during the leg. `bench.test.ts` pins the rim, the click and the eye on the generated world.
+ * L15's pose (SP7d approval II, its spec §10.1; SP7c spec §12.3's rules), at seed '42' in the default profile, by Task
+ * 21's scratch scan (2026-12-17) over the bench world's caves regions ((−16, −16) and (16, −16), 32 × 32 columns each):
+ * SP7c's `def110k` is permanent under R-A′ (a breach lets out at most 12 blocks), so the leg re-poses on the heaviest
+ * flood the bench world offers under F2's two kinds whose pose holds Task 43's rules. Every permanent body bordering a
+ * ≥ 100k net there rests within 616 updates; the scanned pastes (32,768 voxels of finite water, `MAX_STEP_EDITS`) rest
+ * after 56.4 M to 182.0 M updates, and those with a pose (the eye in open air with the rim in sight, every point of the
+ * loop in open air, a click) after 70.9 M to 133.2 M. The heaviest of them: `paste`, a 64 × 64 × 8 box at (590, −10,
+ * −125) in rock, its one-voxel shell solid and dry, released by `rim`, (654, −10, −123), the shell voxel at its east
+ * face's lowest layer with the 379,017-voxel net's dry air east of it (at rest after 524,398 ticks and 133.2 M updates,
+ * F2's run, cap 256). The eye floats in the net 29 blocks east and 8 blocks north of the rim and 8 below it, facing the
+ * rim's centre (yaw 254.6, pitch 14.9: atan(8 / 30.08)); every point of the loop (centre (695.07, −133.69)) in open air
+ * with the rim in sight; `click`, (680, −17, −140), a dry solid voxel under air 9.6 blocks from the eye, outside the rim
+ * column's 3 × 3 (column (42, −9) against (40, −8)). Its RD 12 disc meshes 2.58 M triangles (the stream legs' up to
+ * 3.0 M, LR's rule), and no reveal table lies within 12 columns of the eye's column (42, −9), so no spring column of its
+ * disc reveals during the leg. `bench.test.ts` pins the rim, the paste, the click and the eye on the generated world.
  */
-export const BENCH_FLOOD_POSE = { x: 157.5, y: -25.5, z: -0.5, yaw: 90, pitch: 33.7, rim: [187, -6, -1], click: [159, -34, 1] } as const;
+export const BENCH_FLOOD_POSE: {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly rim: readonly [number, number, number];
+  readonly click: readonly [number, number, number];
+  readonly paste: readonly [x0: number, y0: number, z0: number, x1: number, y1: number, z1: number] | null;
+} = { x: 683.5, y: -17.5, z: -130.5, yaw: 254.6, pitch: 14.9, rim: [654, -10, -123], click: [680, -17, -140], paste: [590, -10, -125, 654, 54, -117] };
 
-/** L15 as a leg (`seconds` its caps: the refill's and the flood's); it ends on its own, not on a timeline. */
+/**
+ * L15 as a leg (`seconds` its caps: the refill's, the paste's quiet-sim barrier's, SP7d approval II, and the flood's);
+ * it ends on its own, not on a timeline.
+ */
 export const BENCH_FLOOD_LEG: BenchLeg = {
   name: 'L15',
-  seconds: BENCH_FLOOD.refillMaxS + BENCH_FLOOD.floodS,
+  seconds: BENCH_FLOOD.refillMaxS + BENCH_QUIET.maxS + BENCH_FLOOD.floodS,
   speed: 0,
   headings: [],
   rdSteps: [],
@@ -579,9 +607,6 @@ export function parseBenchLegs(raw: string | null): BenchUnit | null | { readonl
   const unit = BENCH_UNIT_NAMES.find((u) => u === raw);
   return unit ?? { error: `&legs= takes one unit per page load, one of ${BENCH_UNIT_NAMES.join(', ')}, not ${raw}` };
 }
-
-/** The quiet-sim barrier's cap (SP7d spec §6.2; plan): a unit page whose sim is not quiet within `maxS` s errors. */
-export const BENCH_QUIET = { maxS: 30 } as const;
 
 /**
  * The quiet span of the barrier's hook (SP7d spec §6.2; Task 8's review I-1), in ms: the sim posts a `ticked` only
@@ -1562,7 +1587,8 @@ export interface RevealFigures {
  * thrown error as `name: message`, or `'no reply'` when unanswered as the block is written; null when accepted or when
  * no flood ran: a block with it set measured no flood, and `floodFigures` fails it), and `clicksRefused`, the clicks the
  * edit path did not accept (refused, failed or unanswered), which `floodEditVisibleP95` therefore lacks. `timedOut`
- * (`'refill'`) and `teleportError` (as LR's). A figure with no sample is null.
+ * (`'refill'`; `'paste'`, SP7d approval II: the paste refused, or not accepted and the sim quiet within
+ * `BENCH_QUIET.maxS`) and `teleportError` (as LR's). A figure with no sample is null.
  */
 export interface FloodFigures {
   readonly pose: typeof BENCH_FLOOD_POSE;
@@ -3423,10 +3449,14 @@ const LR_FLY = 2;
 /** LR's script times in the driver's `revealTimes`: its start, the hover's start, the flight's start, its end. */
 const LRT_START = 0;
 const LRT_END = 3;
-/** L15's script times in the driver's `floodTimes`: its start, the flood's start (the measured start), its end. */
+/**
+ * L15's script times in the driver's `floodTimes`: its start, the flood's start (the measured start), its end, and the
+ * frame the disc was found revealed (the refill's end, where a paste is posted; SP7d approval II).
+ */
 const L15_START = 0;
 const L15_FLOOD = 1;
 const L15_END = 2;
+const L15_PASTE = 3;
 /** One L14 segment's slots in the driver's `xraySeg` (`SEGMENTS` segments): see `BenchXraySegment`. */
 const SEG_RD = 0;
 const SEG_ON0 = 1;
@@ -3654,7 +3684,7 @@ export function createBenchDriver(o: {
   let floodStarted = false;
   let floodArrived = false;
   let floodError: string | null = null;
-  const floodTimes = new Float64Array(3).fill(Number.NaN);
+  const floodTimes = new Float64Array(4).fill(Number.NaN);
   let floodClicks = 0;
   let floodPosts0 = 0;
   let floodPostsSeen = 0;
@@ -3669,6 +3699,8 @@ export function createBenchDriver(o: {
   let floodIssues: Float64Array = new Float64Array(0);
   let floodDropped = 0;
   let floodRimRefused: string | null = null;
+  // The paste's outcome (SP7d approval II): null until it replied, then whether the edit path accepted it.
+  let floodPasteAccepted: boolean | null = null;
   let floodClicksAccepted = 0;
   const floodTimedOut: string[] = [];
   const capped = (rd: number): number => Math.min(rd, rdMax);
@@ -4715,9 +4747,38 @@ export function createBenchDriver(o: {
     }
     if (Number.isNaN(floodTimes[L15_FLOOD]!)) {
       if (floodArrived) floodPose(out);
-      if (!floodArrived || !h.settled()) {
-        if (tS - floodTimes[L15_START]! < BENCH_FLOOD.refillMaxS - XRAY_EPS_S) return true;
-        floodTimedOut.push('refill');
+      const paste = BENCH_FLOOD_POSE.paste;
+      if (Number.isNaN(floodTimes[L15_PASTE]!)) {
+        if (!floodArrived || !h.settled()) {
+          if (tS - floodTimes[L15_START]! < BENCH_FLOOD.refillMaxS - XRAY_EPS_S) return true;
+          floodTimedOut.push('refill');
+          floodTimes[L15_END] = tS;
+          return false;
+        }
+        floodTimes[L15_PASTE] = tS;
+        // SP7d approval II: the paste's box written with finite water through the page's edit path, as the page's
+        // paste writes it (exact `still` sets, `pasteBatch.ts`), each `expect` the voxel's value now.
+        if (paste !== null) {
+          const [x0, y0, z0, x1, y1, z1] = paste;
+          const edits: Edit[] = [];
+          for (let y = y0; y < y1; y++) {
+            for (let z = z0; z < z1; z++) {
+              for (let x = x0; x < x1; x++) {
+                edits.push({ x, y, z, op: 'set', value: (AIR << 8) | WATER_SOURCE | FLUID_FINITE, expect: edit!.read(x, y, z), still: true });
+              }
+            }
+          }
+          edit!.post(edits).then((r) => {
+            floodPasteAccepted = r.ok;
+          }, () => {
+            floodPasteAccepted = false;
+          });
+        }
+      }
+      // The paste phase: its reply, then the quiet-sim barrier, both within `BENCH_QUIET.maxS` of the post.
+      if (paste !== null && (floodPasteAccepted !== true || !simQuiet(lastTicked?.() ?? null))) {
+        if (floodPasteAccepted !== false && tS - floodTimes[L15_PASTE]! < BENCH_QUIET.maxS - XRAY_EPS_S) return true;
+        floodTimedOut.push('paste');
         floodTimes[L15_END] = tS;
         return false;
       }
@@ -5092,7 +5153,7 @@ export function createBenchDriver(o: {
             timedOut: [...revealTimedOut], teleportError: revealError,
           },
           {
-            refillMs: Number.isNaN(floodTimes[L15_FLOOD]!) ? null : (floodTimes[L15_FLOOD]! - floodTimes[L15_START]!) * 1000,
+            refillMs: Number.isNaN(floodTimes[L15_PASTE]!) ? null : (floodTimes[L15_PASTE]! - floodTimes[L15_START]!) * 1000,
             flood: Number.isNaN(floodTimes[L15_FLOOD]!) ? null : {
               tS0: floodTimes[L15_FLOOD]!, tS1: Number.isNaN(floodTimes[L15_END]!) ? Number.POSITIVE_INFINITY : floodTimes[L15_END]!,
             },
