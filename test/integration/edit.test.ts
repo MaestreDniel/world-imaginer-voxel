@@ -55,7 +55,7 @@ import { createThrottle } from '../../src/engine/throttle';
 import { createWorkerPool, type WorkerLike, type WorkerPool } from '../../src/engine/workerPool';
 import { payloadProblem } from '../../src/mesh/column';
 import { createStepIds, todayStateTable, type StateRecord } from '../../src/persist/saves';
-import { MAX_STEP_EDITS } from '../../src/sim/edits';
+import { MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import { DEFAULT_MAP_STATE, openMapSession } from '../../src/ui/map/mapState';
 import { createPreviewDriver, createReplayingCanvas, draftOf, type DriverClock, type PreviewDriver } from '../../src/ui/map/previewDriver';
 import { createApplyControl, createEpochs, updateAuxPolicy, type ApplyControl } from '../../src/ui/world/applyControl';

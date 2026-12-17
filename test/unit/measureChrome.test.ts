@@ -111,7 +111,7 @@ describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
     expect(outputName(args({ route: 'bench', gpu: 'iris' }))).toBe('bench-iris-chrome.json');
   });
 
-  test('the result poll\'s timeout covers the whole bench script at its caps (853 s at 240 Hz, SP7c\'s L15 included) with 10 minutes to spare for the load (SP7b rulings R33 (6))', () => {
+  test('the result poll\'s timeout covers the whole bench script at its caps (883 s at 240 Hz, SP7d\'s re-posed L15 included) with 10 minutes to spare for the load (SP7b rulings R33 (6))', () => {
     expect(RESULT_TIMEOUT_MS).toBeGreaterThanOrEqual((Math.floor(BENCH_FRAME_CAPACITY / 240) + 600) * 1000);
   });
 

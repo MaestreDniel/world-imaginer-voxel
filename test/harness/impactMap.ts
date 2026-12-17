@@ -154,7 +154,7 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/unit/reviewSlices.test.ts': ['docs/superpowers/specs/assets/sp3c/', 'docs/superpowers/specs/assets/sp3e/'],
   'test/unit/sab.test.ts': ['test/unit/fixtures/sabWorker.mjs'],
   'test/unit/saves.test.ts': ['test/fixtures/sp5bWorldParams.json'],
-  // Lever C's placement test lists the unit files on disk (SP7d Task 10).
+  // Lever C's placement test lists the unit files on disk (SP7d Task 10), so any change under test/unit/ selects it.
   'test/unit/shards.test.ts': ['.github/workflows/ci.yml', 'test/metrics/', 'test/unit/'],
   'test/unit/sp5cTrees.test.ts': ['test/fixtures/sp5c-density-trees.json'],
   'test/unit/sp6aTrees.test.ts': ['test/fixtures/sp6a-density-trees.json'],
@@ -200,7 +200,8 @@ export const BUNDLE_EDGES: Readonly<Record<string, readonly string[]>> = {
 
 const THRESHOLDS_PATH = 'test/thresholds.ts';
 const BENCH_PATH = 'test/bench/noise.bench.ts';
-const JS_EXTS = ['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs'];
+/** The code files the map scans (as `test/arch/scan.ts`' `JS_EXTS`). */
+export const JS_EXTS: readonly string[] = ['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs'];
 /** Never scanned for golden rows, data reads or bundle entries: caches, metric records and the arch rules' fixture trees. */
 const UNSCANNED = ['test/.cache', 'test/metrics/.out', 'test/arch/fixtures'];
 /** A call of `expectGolden(`, not its definition (`test/harness/goldens.ts`). */
@@ -255,8 +256,8 @@ class Closure extends Set<string> {
 /** A closure holds the path by its entries or prefixes, not only by being wide. */
 const holds = (closure: ReadonlySet<string>, path: string): boolean => (closure instanceof Closure ? closure.holds(path) : closure.has(path));
 
-/** A `new URL('<dir>/', import.meta.url)` names a directory (the root, an output folder), not a file. */
-const namesDirectory = (spec: string): boolean => spec.endsWith('/') || /(^|\/)\.\.?$/.test(spec);
+/** `new URL('<dir>/', import.meta.url)` names a directory (the root, an output folder), not a file (and in browserMap.ts). */
+export const namesDirectory = (spec: string): boolean => spec.endsWith('/') || /(^|\/)\.\.?$/.test(spec);
 
 export function buildImpactMap(root: string): ImpactMap {
   const edgeMemo = new Map<string, { readonly targets: readonly string[]; readonly wide: boolean }>();
@@ -329,8 +330,10 @@ export function buildImpactMap(root: string): ImpactMap {
  * A committed cell's source fingerprint (SP7d D21, §6.3): FNV-1a 64 in 16 lowercase hex digits over `files` under
  * `root` in `srcKeyOf`'s layout (`test/harness/cache.ts`): the files sorted by their '/'-separated repo path (a prefix
  * ending `/` expanded to the files under it, a missing entry skipped), per file its path (UTF-8), a 0 byte, its length
- * (u32 LE) and its bytes. Equal to `hex64(srcKeyOf(root, files))` (`test/unit/impactMap.test.ts`); computed here, by
- * `fnv1a64`'s 32-bit limbs (`src/core/hash.ts`), since this module imports no `src/` or harness code.
+ * (u32 LE) and its bytes, each path once (a repeated entry or an entry a prefix also covers counts once). Equal to
+ * `hex64(srcKeyOf(root, files))` for distinct files (`test/unit/impactMap.test.ts`; `srcKeyOf` hashes a repeated one
+ * again); computed here, by `fnv1a64`'s 32-bit limbs (`src/core/hash.ts`), since this module imports no `src/` or
+ * harness code.
  */
 export function srcFingerprint(root: string, files: readonly string[]): string {
   const paths = new Set<string>();
@@ -502,7 +505,9 @@ const BARE_READ_BEFORE = [
  * or starts with a top-level directory; an interpolation after the static prefix cuts it at its last `/` (a directory
  * prefix). A bare root-relative literal reads only where `BARE_READ_BEFORE` places it (plan: a path literal elsewhere,
  * a shard table's file, a map input, a cache scope, names a file without reading it). null: not a read's path
- * (whitespace, another start, an escape, the root itself).
+ * (whitespace, another start, an escape, the root itself). A blind spot (none in the tree when SP7d's Task 4 checked
+ * every bare literal): a root-relative path held in a constant and read later through the constant is not seen; such a
+ * reader declares its read in `DATA_EDGES` by hand.
  */
 function literalPath(root: string, file: string, lit: Literal, before: string): string | null {
   if (lit.parts.some((p) => /\s/.test(p))) return null;
@@ -556,7 +561,9 @@ const BUILD_CALL = /(?<!function\s+)\bbuildNodeTaskWorker\s*\(/g;
 /**
  * The code entries `file` bundles by a path string (SP7d D18): its `entry: '<path>.ts'` and `ENTRY = '<path>.ts'`
  * literals (repo-relative), and `DEFAULT_ENTRY` for each `buildNodeTaskWorker(` call with no `entry:` (plan: keyed by
- * call site); comment-blanked, sorted, unique.
+ * call site); comment-blanked, sorted, unique. A blind spot (none in the tree when SP7d's Task 4 checked): an entry given
+ * by shorthand (`{ entry }`) or by a variable (`entry: VAR`) reads as no entry, so the call counts `DEFAULT_ENTRY`
+ * instead of its real entry; such a call site declares its entry in `BUNDLE_EDGES` by hand.
  */
 export function scanBundleEntries(root: string, file: string): readonly string[] {
   const raw = readFileSync(join(root, file), 'utf8');

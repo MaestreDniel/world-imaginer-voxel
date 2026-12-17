@@ -143,10 +143,10 @@ export const THRESHOLDS: ThresholdTable = {
     borderPlaneRatio: { min: 0.9, max: 1.1, activeFrom: 'SP6a' }, verticalStep: { max: 8.1, activeFrom: 'SP6a' },
     flatWallShare: { max: 0.037, activeFrom: 'SP6a' }, switchWall: { max: 2, activeFrom: 'SP6a' },
     // SP7a spec §13.2 (the user, rulings R24 item 1; a LOOSEN): `waterWall` (after settle, over truncated fronts with a
-    // dry target) recorded, not gated, in SP7a (`.out/C7.tuning.json`, `C7.waterWallAny` beside it): SP7d owns its final
-    // definition and bound (the SP7b spec §15.1, the user's LOOSEN with option C); the user reviews the fronts in-world
-    // (SP7a's Task 47, from §13.9's `wallFrontN` links). SP7d spec approval I ("Sí, a SP7f (Recomendado)"; a LOOSEN of
-    // when): `waterWall` follows the generated fronts to SP7f, which owns its final definition and bound.
+    // dry target) recorded, not gated, in SP7a (`.out/C7.tuning.json`, `C7.waterWallAny` beside it): SP7f owns its final
+    // definition and bound (moved from SP7d by the SP7d split; SP7d's since the SP7b spec §15.1, the user's LOOSEN with
+    // option C); the user reviews the fronts in-world (SP7a's Task 47, from §13.9's `wallFrontN` links). SP7d spec
+    // approval I ("Sí, a SP7f (Recomendado)"; a LOOSEN of when): the row's `activeFrom` 'SP7d' → 'SP7f'.
     waterWall: { max: 3.3, activeFrom: 'SP7f' },
     // SP6b spec §12.3 (D6, D26; Task 20): the flat floor faces on the bedrock plane (y −63) over all flat faces, per group
     // and the worst group's (`.out/C7.bottomPlane.json`); 15.7-34.5 % before the rock floor, which holds it by construction.
@@ -279,14 +279,15 @@ export const THRESHOLDS: ThresholdTable = {
   // `volumeDrift`, `returnMismatch` and `restTicks` (approval I), added parked. F2's `diffBytesPerVoxel` 5 → 5.25 (the
   // user's LOOSEN of 2026-12-08, the SP7c spec's rulings R32, D35): the whole column records, a sparse entry being exactly
   // 5 B, so headers and sections may add at most 5 % (both F2 floods read 5.045). Back at 'SP7c' with their metrics
-  // (approval III): F1's five and F3's four at switch-on S1, F2's four at S2 (`fluidSim.metric.ts`); F2's
-  // `updatesOverCap`, `diffBytesPerVoxel` and `remeshHz` on quick and full only (the spec §12.1's tier cell "quick": the
-  // caves regions' flood; fast registers a skipped test), `tickP95Ms` on every tier (the committed `sim.tick` record).
+  // (approval III): F1's five and F3's four at switch-on S1, F2's four at S2 (`fluidSim.metric.ts`; F2's tests in
+  // `fluidSimF2.metric.ts` since SP7d's Task 21c); F2's `updatesOverCap`, `diffBytesPerVoxel` and `remeshHz` on quick and
+  // full only (the spec §12.1's tier cell "quick": the caves regions' flood; fast registers a skipped test), `tickP95Ms`
+  // on every tier (the committed `sim.tick` record).
   F1: {
     convergeTicks: { max: 40, activeFrom: 'SP7c' }, tickLogDiffs: { max: 0, activeFrom: 'SP7c' },
     volumeDrift: { max: 0, activeFrom: 'SP7c' }, returnMismatch: { max: 0, activeFrom: 'SP7c' }, restTicks: { max: 20000, activeFrom: 'SP7c' },
   },
-  // SP7d approval II ("Sí, la más pesada (Recomendado)"; Task 21): F2 re-posed on SP7d's worst flood, the heavier by updates to rest of a 32,768-voxel water paste released into a ≥ 100k-voxel dry cave net and a big permanent body breached into one (quick: the heaviest fitting a quick job); quick: the heaviest whose quick `rest` job fits 5:20 on an EPYC 7763 draw (the user's choice 2026-12-17, 'Más ligera solo en CI'); bounds unchanged.
+  // SP7d approval II ("Sí, la más pesada (Recomendado)"; Task 21): F2 re-posed on SP7d's worst flood, the heavier by updates to rest of a 32,768-voxel water paste released into a ≥ 100k-voxel dry cave net and a big permanent body breached into one; quick: the heaviest whose quick `rest` job fits 5:20 on an EPYC 7763 draw (the user's choice 2026-12-17, 'Más ligera solo en CI'; Task 21b); F2's tests in `fluidSimF2.metric.ts` (Task 21c); bounds unchanged.
   F2: {
     updatesOverCap: { max: 0, activeFrom: 'SP7c', tiers: ['quick', 'full'] }, diffBytesPerVoxel: { max: 5.25, activeFrom: 'SP7c', tiers: ['quick', 'full'] },
     remeshHz: { max: 10, activeFrom: 'SP7c', tiers: ['quick', 'full'] }, tickP95Ms: { max: 4, activeFrom: 'SP7c' },

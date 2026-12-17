@@ -531,6 +531,12 @@ export interface ScenarioRun {
   readonly missing: number;
 }
 
+/** The SP7c spec §12.1's rest bound (F1's `restTicks`; F2's lake-rim drain reads the same): ticks to rest at most. */
+export const SCENARIO_REST_MAX = 20_000;
+
+/** Whether value `v` (`block << 8 | fluid`, −1 for none) holds water. */
+export const isWater = (v: number): boolean => v >= 0 && fluidType(v & 0xFF) === FLUID_WATER;
+
 /**
  * Runs `s` on the tick engine (`createFluidSim` over `s.world`: its class function, a permanent derivation, drain maps
  * and `openWater`; the derivation cache on): the seeds and their 6 neighbours at tick 0 (delay 5), then each edit step
@@ -1020,7 +1026,8 @@ export async function spillRederive(mode: 'scheduleAll' | 'oneEdit'): Promise<Sp
   } else {
     const [x, y, z] = r.edit;
     run.edit([{ x, y, z, op: 'set', value: STONE << 8, expect: storeValue(store, x, y, z), looseFluid: true }]);
-    scheduled = 7;
+    // What the edit's hooks scheduled (its voxel and 6 neighbours), read, not assumed.
+    scheduled = run.sim.pendingCount();
   }
   let ticks = 0;
   while (run.sim.pendingCount() > 0 && ticks < SPILL_TICK_LIMIT) {
@@ -1184,9 +1191,9 @@ function storeValue(store: RegionView['store'], x: number, y: number, z: number)
  * runs its candidates through it. A `'pastedWater'` flood's paste (SP7d approval II) is written before it returns, all
  * untimed: one `edit` batch of the box's `MAX_STEP_EDITS` voxels, each an exact `set` to finite water (`(AIR << 8) |
  * WATER_SOURCE | FLUID_FINITE`, `expect` its value now, `still` as the page's paste writes it: `pasteBatch.ts`; a
- * `looseFluid` set would break the box's rock instead, the loose rule's break), then ticks until nothing is pending
- * (the box's 8/8 water sealed in rock has no room, so nothing is written), so F2, `sim.tick` and `persist.flush.flood`
- * all count from the release.
+ * `looseFluid` set would break the box's rock instead, the loose rule's break), then ticks until nothing is pending,
+ * at most `f2TickLimit` ticks (the box's 8/8 water sealed in rock has no room, so nothing is written), so F2,
+ * `sim.tick` and `persist.flush.flood` all count from the release.
  */
 export async function floodRunOf(flood: WorstFlood, o: { readonly maxUpdates?: number } = {}): Promise<FloodRun> {
   const tier = process.env.METRICS_TIER ?? 'bench';
@@ -1205,7 +1212,12 @@ export async function floodRunOf(flood: WorstFlood, o: { readonly maxUpdates?: n
       }
     }
     run.edit(edits);
-    while (run.sim.pendingCount() > 0) run.tick();
+    // Bounded by F2's tick limit at the run's cap: a paste still pending past it is a broken fixture, not a slow one.
+    const limit = f2TickLimit(run.maxUpdates);
+    for (let t = 0; run.sim.pendingCount() > 0; t++) {
+      if (t >= limit) throw new Error(`floodRunOf: the paste still pending after ${limit} ticks`);
+      run.tick();
+    }
   }
   return {
     ...run, flood,

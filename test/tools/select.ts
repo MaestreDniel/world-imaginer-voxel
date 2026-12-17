@@ -249,9 +249,12 @@ export function reportLines(r: SelectReport): readonly string[] {
   ];
 }
 
+/** H runs one executable: a command led by an env assignment prints as `H env VAR=1 …` (the Global Constraints). */
+const hLine = (c: string): string => `H ${/^[A-Z_][A-Z0-9_]*=/.test(c) ? `env ${c}` : c}`;
+
 /** The milestone pass's lines (`--full`): G's with its removal and check, every other command as `H`. */
 export function milestoneLines(): readonly string[] {
-  return MILESTONE_COMMANDS.flatMap((c) => (c === G_COMMAND ? gLines() : [`H ${c}`]));
+  return MILESTONE_COMMANDS.flatMap((c) => (c === G_COMMAND ? gLines() : [hLine(c)]));
 }
 
 function main(argv: readonly string[]): number {

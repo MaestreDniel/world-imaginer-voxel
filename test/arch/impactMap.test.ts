@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { ALL_LEGS } from '../../src/ui/world/bench';
 import { BENCH_UNIT_LEGS, BENCH_UNITS, browserProblems } from '../harness/browserMap';
-import { BUNDLE_EDGES, buildImpactMap, DATA_EDGES, mapProblems, scanDataReads } from '../harness/impactMap';
+import { BUNDLE_EDGES, buildImpactMap, DATA_EDGES, JS_EXTS, mapProblems, scanDataReads } from '../harness/impactMap';
 import { blankJs, extractEdges, listFiles, resolveTarget, ROOT } from './scan';
 
 /**
@@ -101,7 +101,7 @@ test('a directory-read reader declares every `.json` literal it opens (SP7d D18)
   // opened there).
   const covered = (reader: string, path: string) => (DATA_EDGES[reader] ?? []).some((d) => d === path || (d.endsWith('/') && path.startsWith(d)));
   const problems: string[] = [];
-  for (const file of listFiles(ROOT, 'test', ['.ts', '.mts', '.mjs'], ['test/.cache', 'test/metrics/.out', 'test/arch/fixtures'])) {
+  for (const file of listFiles(ROOT, 'test', JS_EXTS, ['test/.cache', 'test/metrics/.out', 'test/arch/fixtures'])) {
     const dirs = scanDataReads(ROOT, file).filter((p) => p.endsWith('/'));
     if (dirs.length === 0) continue;
     const code = blankJs(readFileSync(join(ROOT, file), 'utf8'), { strings: false });

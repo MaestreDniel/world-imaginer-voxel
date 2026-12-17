@@ -77,7 +77,7 @@ test('reportLines', () => {
     rows: [{ key: 'unit:test/unit/permanence.test.ts', reason: 'src/sim/permanence.ts' }],
     commands: ['npm run typecheck', 'npx vitest run --project arch --maxWorkers=4'],
     goldens: G_COMMAND,
-    quick: ['test/metrics/fluidSim.metric.ts'],
+    quick: ['test/metrics/fluidSim.metric.ts', 'test/metrics/caves.metric.ts'],
     bench: true,
     chromeUnits: ['L0-L6', 'L15'],
     staleCells: [],
@@ -93,6 +93,8 @@ test('reportLines', () => {
     ...G_STEPS.map((c) => `G ${c}`),
     'then git diff --exit-code HEAD -- test/goldens.json',
     'QUICK npx vitest run --project metrics-quick test/metrics/fluidSim.metric.ts --maxWorkers=4',
+    // The caves files at 2 workers (spec D20).
+    'QUICK npx vitest run --project metrics-quick test/metrics/caves.metric.ts --maxWorkers=2',
     'BENCH all',
     'CHROME L0-L6,L15',
   ]);
@@ -155,6 +157,11 @@ test('MILESTONE_COMMANDS: full H, G, every metric file on full (caves per group 
   }
   expect(MILESTONE_COMMANDS.filter((c) => c.includes('metrics-full test/metrics/caves.metric.ts') && !c.includes('METRICS_CAVE_GROUPS='))).toEqual([]);
   expect(MILESTONE_COMMANDS.slice(-3)).toEqual(['node test/tools/uiSmoke.ts', 'npm run bench', 'npm run measure:chrome -- --route bench --gpu iris']);
+  // Printed, a command led by an env variable runs as `H env VAR=1 …`, never `H VAR=1 …` (the Global Constraints).
+  const lines = milestoneLines();
+  expect(lines).toContain('H env METRICS_TIMEOUT_SCALE=3 npx vitest run --project metrics-full test/metrics/fluidSim.metric.ts --maxWorkers=4');
+  expect(lines.filter((l) => /^H [A-Z_][A-Z0-9_]*=/.test(l))).toEqual([]);
+  expect(lines).toContain('H npm run bench');
 });
 
 describe('the diff on temporary git repos (Review Focus 4)', () => {

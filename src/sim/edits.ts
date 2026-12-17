@@ -75,8 +75,8 @@
  * (`gathered`, `gatheredPrev`, `gatheredNext`), which the page records in the same history step, so undo is exact.
  *
  * SP5c (spec §3.3, D22): `readVolume` reads a box of at most `MAX_COPY_SIDE` a side for the `copy` message, in one read
- * section, a box outside the world answered `'outside'` with nothing read; `MAX_STEP_EDITS` is the one declaration of
- * the batch's length cap (both caps declared in the leaf `editLimits.ts`, SP7d D18, and re-exported here).
+ * section, a box outside the world answered `'outside'` with nothing read; `MAX_STEP_EDITS` is the batch's length cap
+ * (both caps declared in the leaf `editLimits.ts`, SP7d D18, and re-exported here).
  */
 import { colKey, colKeyCx, colKeyCz, WINDOW_HALF, yInWorld } from '../core/coords';
 import { patchHeightmaps } from '../gen/pipeline/finalHeightmaps';

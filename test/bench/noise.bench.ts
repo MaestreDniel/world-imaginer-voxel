@@ -159,7 +159,9 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   /**
    * Whether any of `rows` is measured (every row without a filter). A set-up only skipped rows use is skipped with them
    * where it generates terrain, a region or a flood, or scans for its sample; what only allocates or builds one column
-   * or a context (milliseconds) runs regardless.
+   * or a context (milliseconds) runs regardless. A row run without the rows before it may read their state as never
+   * changed: without `relight.edit`, the paste rows run on its region with the room and shaft not carved, so a filtered
+   * `paste.maxLit` ratio can differ slightly from a full run's.
    */
   const runs = (...rows: readonly BenchRow[]): boolean => only === null || rows.some((r) => only.has(r));
   // SP3c §7: BENCH_EXEMPT names rows whose ratio gate is skipped (an unknown name fails here, before measuring);
@@ -210,13 +212,14 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
    * (`BENCH_ONLY`, SP7d §6.1) skips a row's own set-up with it; persist.flush.flood's replay needs sim.tick's busy ticks,
    * which run untimed without sim.tick. The figures and the record come from the three rows together (a full run or
    * `SIM_BENCH_ONLY`); a partial set gives null.
-   * - `sim.classify` (recorded): one column's first touch, on the flood's store before the breach (its generated
-   *   world). The columns: every interior column of the region (less its outer 2 rings, so a column's 5 × 5 is inside)
-   *   holding water; each call builds a fresh classifier (`createPermanence` over the store's protos and generated values,
-   *   one generator context's sampler shared, as the worker's) and times it with the first `classOf` of the column's
-   *   first water voxel in index order: rule 1, its connection search and its neighbours', or rule 2's derivation.
-   *   Recorded beside: each search's time (between `onSearch`'s calls) and visits, the derivation's most pops, the class
-   *   cache's bytes (24,576 per column entry), and the context's build time and heap delta.
+   * - `sim.classify` (recorded): one column's first touch, on the flood's store before the breach (its generated world
+   *   with `F2_FLOOD`'s paste already written, so in the paste's columns the first water voxel may be pasted water,
+   *   trivially finite). The columns: every interior column of the region (less its outer 2 rings, so a column's 5 × 5
+   *   is inside) holding water; each call builds a fresh classifier (`createPermanence` over the store's protos and
+   *   generated values, one generator context's sampler shared, as the worker's) and times it with the first `classOf`
+   *   of the column's first water voxel in index order: rule 1, its connection search and its neighbours', or rule 2's
+   *   derivation. Recorded beside: each search's time (between `onSearch`'s calls) and visits, the derivation's most
+   *   pops, the class cache's bytes (24,576 per column entry), and the context's build time and heap delta.
    * - `sim.tick` (gated at SIM_TICK_P95_MAX_MS through p99): from the breach, each call advances the flood to its next
    *   busy tick (at least one update, or held: §2.3's held tick spends the classifier's search budget and moves nothing,
    *   rulings R36; the idle ticks between untimed) and times that tick as the sim loop does (`sim.tick(access.reserve())`:
@@ -1603,6 +1606,8 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     console.log(sentinelLine(baseline, kernels));
     expect(Number.isFinite(sink)).toBe(true);
   };
+  // A filtered run ends here or below: a skipped row's result is `undefined as never` (`measure`), so no row result may
+  // be read above these two returns, only after them (a full run).
   if (!runs('cull.walk.rd12', 'cull.walk.rd16')) {
     finishFiltered();
     return;
@@ -1674,6 +1679,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   };
   const cull12 = await cullRow('cull.walk.rd12', 12, brx, brz, 32);
   const cull16 = await cullRow('cull.walk.rd16', 16, cv.cx0, cv.cz0, CULL_WINDOW);
+  // The filtered run's last return (see the one above): row results are read only after it.
   if (only !== null) {
     finishFiltered();
     return;

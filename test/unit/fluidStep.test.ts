@@ -576,6 +576,27 @@ describe('the stepper: finite water falls first, then shares in eighths (SP7c §
     expect(s.step(0, 1, 0, () => {})).toBe(false);
     for (const [x, z] of [[-1, 0], [0, -1], [0, 1]]) expect(fluidAt(u, x!, 1, z!), `${x},${z}`).toBe(NO_FLUID);
   });
+  test('a full chain led into permanent water, a room in reach around it: the re-search heads for that room (SP7d D24; SP7d Task 25, rulings R22)', () => {
+    // As the test above, with a second hole at (2, 0, 2): the room at (2, 1, 2) lies at distance 4 never through the
+    // permanent voxel (E then S, or S then E), so the re-search names E and S. E holds 8 and S 0: `shareEighths(8, …)`
+    // over E and S alone gives S 4 and keeps 4; W and N, masked out, stay dry; the full side and the permanent water
+    // are untouched.
+    const v = plane();
+    v.write(3, 0, 0, AIR << 8);
+    v.write(2, 0, 2, AIR << 8);
+    v.write(2, 1, 0, (AIR << 8) | water(1));
+    v.write(1, 1, 0, (AIR << 8) | finite(8));
+    v.write(0, 1, 0, (AIR << 8) | finite(8));
+    const before = v.finiteEighths();
+    const t = stepperOf(v);
+    t.beginTick(v.snapshot());
+    expect(t.step(0, 1, 0, () => {})).toBe(true);
+    expect([fluidAt(v, 0, 1, 0), fluidAt(v, 0, 1, 1)], 'p and S').toEqual([finite(4), finite(4)]);
+    expect([fluidAt(v, -1, 1, 0), fluidAt(v, 0, 1, -1)], 'W and N masked out').toEqual([NO_FLUID, NO_FLUID]);
+    expect(fluidAt(v, 1, 1, 0), 'the full side untouched').toBe(finite(8));
+    expect(fluidAt(v, 2, 1, 0), 'the permanent water untouched').toBe(water(1));
+    expect(v.finiteEighths()).toBe(before);
+  });
   test('shoreSpread: finite water beside a permanent lake, its only room through the lake, spreads and comes to rest within 20,000 ticks; volume conserved but for absorbed (SP7d D6)', () => {
     const s = shoreSpread();
     const r = runScenario(s, 20_000);

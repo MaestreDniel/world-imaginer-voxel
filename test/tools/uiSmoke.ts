@@ -1988,8 +1988,9 @@ export const SP7C_SHOTS: readonly string[] = SP7C_POSE_IDS.flatMap((id) => (SP7C
  *   rulings R34, so its level visibly drops): a closed cave body of 632 voxels in default (16, 16), all classed
  *   finite, fitting R-A′'s footprint on both axes, its surface (100 voxels at y 26 and below) open to the cave's air;
  *   its rim (670, 20, 445), a voxel of the body's floor with dry air under it in a net past 30,000 voxels; opened, it
- *   drains (465 voxels lowered by 60 s, at rest at 122 s with 570 lowered). The eye 8.4 blocks above the surface, in
- *   the cave's air, sees 49 of its voxels, which drop 6.4 blocks on average by 60 s; no lava in view;
+ *   drains (465 voxels lowered by 60 s, at rest at 122 s with 570 lowered). The eye, 8.4 blocks from the surface's
+ *   centroid (about 4.5 above the water top) in the cave's air, sees 49 of its voxels, which drop 6.4 blocks on average
+ *   by 60 s; no lava in view;
  * - `floodedCave`: SP7c's link (def110k's rim (187, −6, −1)), its body now permanent (larger than 1,000 voxels and
  *   wider than R-A′'s footprint): the rim opens into a flow of at most 12 blocks and the cave stays full;
  * - `springFall`: SP7c's link (SP7b's `waterfall1`), its fall and lake (`lakeBySea`'s) permanent: stone into the outlet

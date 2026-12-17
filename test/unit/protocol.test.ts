@@ -17,7 +17,7 @@ import { SPLINE_STATS_POINTS, splineStatPoints, splineStatsInto, splineStatsLeng
 import { paintTile, paintTileAbortable } from '../../src/gen/map/tile';
 import { createSurfaceContext } from '../../src/gen/surface/context';
 import { surfaceProbe } from '../../src/gen/surface/probe';
-import { MAX_STEP_EDITS } from '../../src/sim/edits';
+import { MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import { AIR, BEDROCK, DEEPSLATE, REGISTRY, SNOW_BLOCK } from '../../src/world/blocks/index';
 import { leafOpts } from '../../src/ui/splineEditor/model';
 import { cellOf, FIND_BIOME_RADIUS, FIND_RADIUS, findCaveProblem, packEdits, PACKED_STILL, parseFromSim, parseFromWorker, parseSpikeStoreFromWorker, parseSpikeStoreToWorker, parseToSim, parseToWorker, pointInWindow, SLICE_ROWS, SLICE_SAMPLES, sliceIndex, slicePartIndex, tileInWindow, unpackEdits, type Edit, type FromWorker, type ScopedJobType } from '../../src/workers/protocol';

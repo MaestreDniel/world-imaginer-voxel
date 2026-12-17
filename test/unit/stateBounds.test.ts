@@ -9,7 +9,7 @@ import { OPENING_T, TIME_SPEEDS } from '../../src/daynight/dayNight';
 import { DEFAULT_SPEED, DEFAULT_T, HISTORY_STEPS, MAX_HISTORY_EDITS as SAVES_MAX_HISTORY_EDITS } from '../../src/persist/saves';
 import { SPEED_DEFAULT, SPEED_MAX, SPEED_MIN } from '../../src/player/fly';
 import { normalizeHotbar } from '../../src/player/hotbar';
-import { MAX_STEP_EDITS } from '../../src/sim/edits';
+import { MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import { BLOCK_HISTORY_STEPS, MAX_HISTORY_EDITS } from '../../src/ui/world/blockHistory';
 import { Y_MAX, Y_MIN } from '../../src/ui/world/query';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';

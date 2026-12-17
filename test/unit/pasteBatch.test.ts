@@ -7,7 +7,7 @@
 import { describe, expect, test } from 'vitest';
 import type { BodyBox } from '../../src/player/interaction';
 import type { Edit } from '../../src/sim/edits';
-import { MAX_STEP_EDITS } from '../../src/sim/edits';
+import { MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import { turnClipboard, turnedCell, turnedSize, type Clipboard } from '../../src/ui/world/clipboard';
 import {
   bodyHits, boxChecks, cutBatch, moveBatch, pasteBatch, refusalText, type Box, type Refusal,

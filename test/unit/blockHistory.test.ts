@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { colKey } from '../../src/core/coords';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { normalizeHistory } from '../../src/persist/saves';
-import { MAX_STEP_EDITS } from '../../src/sim/edits';
+import { MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import type { Edit, EditedMsg } from '../../src/workers/protocol';
 import { WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, LADDER, STONE } from '../../src/world/blocks/index';

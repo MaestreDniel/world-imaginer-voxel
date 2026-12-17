@@ -9,7 +9,7 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
 import { SimFailed } from '../../src/engine/simClient';
 import { bindingLabel, DEFAULT_KEYMAP, type Action } from '../../src/player/keymap';
-import { MAX_COPY_SIDE } from '../../src/sim/edits';
+import { MAX_COPY_SIDE } from '../../src/sim/editLimits';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../src/world/blocks/kinds';
 import type { CopiedMsg } from '../../src/workers/protocol';
 import { turnedSize } from '../../src/ui/world/clipboard';

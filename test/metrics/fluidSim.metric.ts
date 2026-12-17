@@ -59,14 +59,15 @@ import { referenceReveal, referenceSettle, referenceSettleKey } from '../harness
 import { regionView } from '../harness/region';
 import {
   applyScenarioEdit, CAPPED_FRONT, cappedLakeSpill, cappedSpringFront, cappedVoxelDrained, createScenarioSim, finiteEighths,
-  fluidComponent, idleCoastWorld, idleStoreWorld, LAKE_SPILL_EDIT, lakeRim, loneSourcePlane, pendingVoxels, REST_FIXTURES,
-  REST_LAKE_EDIT, roundsReplay, runScenario, scenarioHash, shellOf, spillRederive, SPRING_FRONT_EDIT, springPlane, voxelKey, voxelOfKey,
+  fluidComponent, idleCoastWorld, idleStoreWorld, isWater, LAKE_SPILL_EDIT, lakeRim, loneSourcePlane, pendingVoxels,
+  REST_FIXTURES, REST_LAKE_EDIT, roundsReplay, runScenario, SCENARIO_REST_MAX, scenarioHash, shellOf, spillRederive,
+  SPRING_FRONT_EDIT, springPlane, voxelKey, voxelOfKey,
   type ScenarioRun, type SimScenario, type StoreSimRun,
 } from '../harness/simScenarios';
 
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
-/** §12.1's rest bound: a fixture not at rest within it reads `REST_MAX` + 1. */
-const REST_MAX = 20_000;
+/** §12.1's rest bound (`SCENARIO_REST_MAX`, shared with `fluidSimF2.metric.ts`): not at rest within it reads it + 1. */
+const REST_MAX = SCENARIO_REST_MAX;
 /** The convergence fixtures' tick limit (approval I's bound is 40). */
 const CONVERGE_MAX = 1_000;
 /** The fixtures `volumeDrift` sums (§12.1), and the drained capped voxel rulings R16 adds. */
@@ -75,7 +76,7 @@ const VOLUME_FIXTURES: readonly string[] = ['lakeRim', 'bucketPlain', 'lakeDent'
 const LOG_FIXTURES: readonly string[] = ['loneSourcePlane', 'springPlane', 'lakeRim', 'bucketPlain'];
 
 /** Whether value `v` holds water. */
-const wet = (v: number): boolean => v >= 0 && fluidType(v & 0xFF) === FLUID_WATER;
+const wet = isWater;
 
 /** One fixture's run to rest with its finite eighths before (over its `meta.box`). */
 interface FixtureRun { readonly s: SimScenario; readonly before: number; readonly r: ScenarioRun }

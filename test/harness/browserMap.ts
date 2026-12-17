@@ -21,7 +21,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { release } from 'node:os';
 import { join, posix } from 'node:path';
 import { extractEdges, resolveTarget } from '../arch/scan.ts';
-import { srcFingerprint, type ImpactMap } from './impactMap.ts';
+import { namesDirectory, srcFingerprint, type ImpactMap } from './impactMap.ts';
 
 export type BrowserRowId = 'spine' | 'L0-L6' | 'L7-L14' | 'LW' | 'LR' | 'L15' | 'selftest' | 'smoke' | 'mapLatency' | 'flight' | 'enter';
 
@@ -153,8 +153,6 @@ const ENTRY = 'index.html';
 const PAGE_HUBS: readonly string[] = ['src/main.ts', 'src/ui/world/worldPage.ts'];
 /** A non-spine row's closure also stops at the frame step and the bench driver (both under every leg). */
 const ROW_HUBS: readonly string[] = [...PAGE_HUBS, 'src/ui/world/frameStep.ts', BENCH_DRIVER];
-/** `new URL('<dir>/', import.meta.url)` names a directory, not a module (as the map's closures). */
-const namesDirectory = (spec: string): boolean => spec.endsWith('/') || /(^|\/)\.\.?$/.test(spec);
 const isFile = (root: string, path: string): boolean => {
   const abs = join(root, path);
   return existsSync(abs) && statSync(abs).isFile();

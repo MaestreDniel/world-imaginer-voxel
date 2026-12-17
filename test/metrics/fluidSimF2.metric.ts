@@ -4,10 +4,11 @@
  * - **The flood** (re-posed by SP7d approval II, its spec §10.1; Task 21's scan): on full `F2_FLOOD`, the worst flood
  *   SP7d allows, the heavier by updates to rest of a 32,768-voxel paste of finite water released into a ≥ 100k-voxel dry
  *   cave net and a big permanent body breached into one (`WORST_FLOODS`: the paste); on quick `F2_QUICK_FLOOD`, the
- *   heaviest scanned flood of either kind whose run to rest fits a metrics-quick job (rulings R29's rule, the user's
- *   choice of 2026-12-08). A paste is written by `floodRunOf` before the release, untimed. Each is run from its breach
- *   until nothing is pending (`runFlood`, at most `f2TickLimit(cap)` ticks, rulings R33), the remesh throttle in Node
- *   fed with the commits' dirty columns (`remeshRing`).
+ *   heaviest candidate by updates to rest whose quick job projects ≤ 5:20 on an EPYC 7763 draw (SP7d Task 21b's 7763
+ *   rule, in `F2_QUICK_FLOOD`'s doc; the user's choice of 2026-12-17, "Más ligera solo en CI (Recomendado)"). A paste
+ *   is written by `floodRunOf` before the release, untimed. Each is run from its breach until nothing is pending
+ *   (`runFlood`, at most `f2TickLimit(cap)` ticks, rulings R33), the remesh throttle in Node fed with the commits' dirty
+ *   columns (`remeshRing`).
  * - **Gated** (`.out/F2.json`, on quick and full; the three parts parked at 'SP7e' until S2 switched them on, approval
  *   III): `updatesOverCap` Σ updates above the cap; `diffBytesPerVoxel` the encoded column records, whole, per voxel
  *   differing from generated, at rest (NaN when not, D35); `remeshHz` the most sim MESH issues of one column in a 1 s
@@ -42,16 +43,16 @@ import { FLUID_WATER, fluidType, hasFluid, volumeOf } from '../../src/world/bloc
 import { AIR } from '../../src/world/blocks/index';
 import { currentTier, metricTest } from '../harness/metric';
 import {
-  F2_FLOOD, F2_QUICK_FLOOD, f2FloodOf, f2TickLimit, floodRunOf, lakeRim, remeshRing, runFlood, runScenario, WORST_FLOODS,
-  type FloodFigures, type FloodRun, type WorstFlood,
+  F2_FLOOD, F2_QUICK_FLOOD, f2FloodOf, f2TickLimit, floodRunOf, isWater, lakeRim, remeshRing, runFlood, runScenario,
+  SCENARIO_REST_MAX, WORST_FLOODS, type FloodFigures, type FloodRun, type WorstFlood,
 } from '../harness/simScenarios';
 
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
-/** §12.1's rest bound (`fluidSim.metric.ts`' F1): the lake rim's drain runs to rest within it. */
-const REST_MAX = 20_000;
+/** §12.1's rest bound, F1's (`SCENARIO_REST_MAX`, shared with `fluidSim.metric.ts`): the lake rim rests within it. */
+const REST_MAX = SCENARIO_REST_MAX;
 
 /** Whether value `v` holds water. */
-const wet = (v: number): boolean => v >= 0 && fluidType(v & 0xFF) === FLUID_WATER;
+const wet = isWater;
 
 // ---------------------------------------------------------------- F2 (Task 38; §12.1, Point 3 (a), D35, D39)
 

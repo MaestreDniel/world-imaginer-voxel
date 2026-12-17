@@ -18,7 +18,7 @@ import type { ColumnDiff } from '../../src/world/store/api';
 import { CLIPBOARD_KEY, decodeClipboard, encodeClipboard } from '../../src/persist/clipboard';
 import type { RayHit } from '../../src/player/raycast';
 import { EYE } from '../../src/player/walk';
-import { MAX_COPY_SIDE, MAX_STEP_EDITS } from '../../src/sim/edits';
+import { MAX_COPY_SIDE, MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import { CLASS_PERMANENT, createPermanence, createSimSampler } from '../../src/sim/permanence';
 import {
   BENCH_CAVE_ROUTE, BENCH_CAVES, BENCH_CAVES_LEG, BENCH_REVEAL, BENCH_REVEAL_LEG, BENCH_REVEAL_POSE, BENCH_WATER, BENCH_WATER_LEG, BENCH_WATER_POSE, BENCH_SECONDS, BENCH_MAP_OPEN_FRAMES, BENCH_TOGGLE_FRAMES, BENCH_XRAY, BENCH_XRAY_LEG, BENCH_XRAY_SCRIPT, BENCH_EDIT, BENCH_FIELDS, BENCH_FRAME_CAPACITY, BENCH_IDLE_FRAMES, BENCH_LEGS, BENCH_LIVE, BENCH_LIVE_LEGS, BENCH_PITCH, BENCH_RD, BENCH_REFILL,

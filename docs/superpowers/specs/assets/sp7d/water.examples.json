@@ -1,7 +1,7 @@
 {
   "id": "sp7d.water.examples",
   "seed": "42",
-  "source": "SP7d Task 24 (spec §12.1, D8): a scratch scan at 87fa1401, never committed, over SP7c Task 45's fourteen 32 × 32 regions of seed '42' (its water.examples.json source: default (-16, -16), (16, -16), (-16, 16), (16, 16), (-48, -16), (48, -16); large_biomes (-16, -16); archipelago R(1, -2); amplified R(-5, -1), (-56, 8), (-24, -24); floating_islands R(-2, -1), (0, -24), (-32, 8)), each generated to L through the harness (genRegion) and its water classified by createPermanence under rule R-A′ (D11) and the shared path (D12). smallCave: re-posed by Task 24b (rulings R34) from a second scratch scan at 6224b0cd, never committed, over the same regions and the same bodies (every 6-connected generated water body of 200 … 1,000 voxels inside its region whose voxels all read CLASS_FINITE and whose bounding box fits R-A′'s footprint, footprintFitsAxis on x and z; 467 counted per region): each body's surface (its voxels with dry air above), the dry air above it, eyes in that air (a dry voxel 2 or more above the surface, 4 … 16 blocks from its centroid, its 3 × 3 × 3 dry, seeing surface voxels on clear lines, facing their centroid, lava in view counted), rims (a solid voxel beside or under the body with dry air on another face, not its top, below the surface, whose dry net at or below that air holds 600 voxels or more); 17 bodies with a surface and a rim were opened on a store-backed engine (the handler's hooks, looseFluid) at their lowest rims and the water tops of the columns their eyes see read at 30, 60 and 120 s; the four whose seen columns fell most were shot in headless Chrome at 0, 30, 60 and 120 s and the clearest drop kept. Task 24's smallCave (714 voxels, floating_islands R(-2, -1)) came from the first scan, whose eyes stood by the rim and saw the body only near the gap. floodedCave, springFall, farSeaCave, bucketPlain, lakeRim, lakeBySea: SP7c's poses re-read (each pose's voxels' class by classOf, its body the 6-connected generated water from its water voxel inside the region); bucketPlain's actions and springFall's extra stone run on the store-backed engine. Each pose carries its provenance (tier, head), its action (the edits and takes the review replays, afterS seconds after the first), its body's class, size and fit, and a note.",
+  "source": "SP7d Task 24 (spec §12.1, D8): a scratch scan at 87fa1401, never committed, over SP7c Task 45's fourteen 32 × 32 regions of seed '42' (its water.examples.json source: default (-16, -16), (16, -16), (-16, 16), (16, 16), (-48, -16), (48, -16); large_biomes (-16, -16); archipelago R(1, -2); amplified R(-5, -1), (-56, 8), (-24, -24); floating_islands R(-2, -1), (0, -24), (-32, 8)), each generated to L through the harness (genRegion) and its water classified by createPermanence under rule R-A′ (D11) and the shared path (D12). smallCave: re-posed by Task 24b (rulings R34) from a second scratch scan at 6224b0cd, never committed, over the same regions and the same bodies (every 6-connected generated water body of 200 … 1,000 voxels inside its region whose voxels all read CLASS_FINITE and whose bounding box fits R-A′'s footprint, footprintFitsAxis on x and z; 467 counted per region): each body's surface (its voxels with dry air above), the dry air above it, eyes in that air (a dry voxel 2 or more above the surface, 4 … 16 blocks from its centroid, its 3 × 3 × 3 dry, seeing surface voxels on clear lines, facing their centroid, lava in view counted), rims (a solid voxel beside or under the body with dry air on another face, not its top, below the surface, whose dry net at or below that air holds 600 voxels or more); 17 bodies with a surface and a rim were opened on a store-backed engine (the handler's hooks, looseFluid) at their lowest rim and at their best rim with a drop (the kept rim is the latter) and the water tops of the columns their eyes see read at 30, 60 and 120 s; the four whose seen columns fell most were shot in headless Chrome at 0, 30, 60 and 120 s and the clearest drop kept. Task 24's smallCave (714 voxels, floating_islands R(-2, -1)) came from the first scan, whose eyes stood by the rim and saw the body only near the gap. floodedCave, springFall, farSeaCave, bucketPlain, lakeRim, lakeBySea: SP7c's poses re-read (each pose's voxels' class by classOf, its body the 6-connected generated water from its water voxel inside the region); bucketPlain's actions and springFall's extra stone run on the store-backed engine. Each pose carries its provenance (tier, head), its action (the edits and takes the review replays, afterS seconds after the first), its body's class, size and fit, and a note.",
   "poses": {
     "smallCave": {
       "x": 682.5,
@@ -134,7 +134,7 @@
         571
       ],
       "profile": "default",
-      "region": "seed '42' default (-16, 16) 32 × 32",
+      "region": "seed '42' default (-16, 16)",
       "distance": 577.1416637187094,
       "tier": "tool",
       "head": "87fa1401828783bd3ff75e9037ca9bbedb9688f3",
@@ -222,7 +222,7 @@
         -27
       ],
       "profile": "default",
-      "region": "seed '42' default (-48, -16) 32 × 32",
+      "region": "seed '42' default (-48, -16)",
       "distance": 313.62158726720327,
       "tier": "tool",
       "head": "87fa1401828783bd3ff75e9037ca9bbedb9688f3",

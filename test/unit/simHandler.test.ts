@@ -90,6 +90,8 @@ const call = (h: SimHandler, m: unknown): SimReply => {
 const GEN: Hash64 = [0x01234567, 0x89abcdef];
 const GEN_OLD: Hash64 = [0x0badf00d, 0x00c0ffee];
 const UPDATED = 1_700_000_000_000;
+/** One water step on the fake clock: `REVEAL_TICKS_WATER` ticks. */
+const STEP_MS = REVEAL_TICKS_WATER * 50;
 /** A column's entries in canonical order (by `sy`, then `idx`). */
 const diffOf = (entries: ReadonlyArray<readonly [sy: number, idx: number, value: number]>): ColumnDiff => {
   const e = [...entries].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -2655,8 +2657,6 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
 
   describe('old saves and settled worlds reloaded (SP7c §8.2, D10, D38; Spec correction 11)', () => {
     const view = (seq: number) => ({ type: 'view', seq, cx: C[0], cz: C[1], simDistance: 2 });
-    /** One water step on the fake clock: `REVEAL_TICKS_WATER` ticks. */
-    const STEP_MS = REVEAL_TICKS_WATER * 50;
     /** Posts `load` to `t` and waits for its `loaded`, which it returns (removed from `t.got`). */
     const load = async (t: ReturnType<typeof fresh>, worldId: string, o: Record<string, unknown>): Promise<LoadedMsg> => {
       const n = t.got.length;
@@ -3127,8 +3127,6 @@ describe('S1: an SP7c save with a big lake partly drained (SP7d §9.5)', () => {
   /** The patch, the lake's top layer inside the column: x X0 … X0 + 15, z Z0 … Z0 + 15 at y `top`. */
   const X0 = 16 * CX;
   const Z0 = 16 * CZ;
-  /** One water step on the fake clock: `REVEAL_TICKS_WATER` ticks. */
-  const STEP_MS = REVEAL_TICKS_WATER * 50;
   /** The residue the drain left: 2/8 finite (level 6, bit 7), on the patch's west edge. */
   const RESIDUE = val(AIR, packFluid(FLUID_WATER, 6) | FLUID_FINITE);
   let store: VoxelStore;
@@ -3191,7 +3189,7 @@ describe('S1: an SP7c save with a big lake partly drained (SP7d §9.5)', () => {
     expect((await click(val(STONE), val(AIR))).refused).toBeNull();
     expect((await click(val(AIR), val(STONE))).refused).toBeNull();
     for (let steps = 0; steps < 400 && sim.pendingCount() > 0; steps++) clock.advance(STEP_MS);
-    const pending = sim.pendingCount();
+    expect(sim.pendingCount(), 'at rest within 400 water steps').toBe(0);
     expect(failures, 'no latch').toEqual([]);
     // Bounded: every voxel changed since the load lies within 12 of the patch (farther out, the store at the load held
     // the generated values: the save's entries are the patch's), over the whole region at full height.
@@ -3204,7 +3202,6 @@ describe('S1: an SP7c save with a big lake partly drained (SP7d §9.5)', () => {
       }
     }
     expect(far, 'changed voxels farther than 12 from the patch').toEqual([]);
-    expect(pending, 'at rest within 400 water steps').toBe(0);
     // Refilled (SP7d §9.5, R31): the touch restores the generated source it broke, and a dry voxel between two standing
     // sources becomes a source again (the new-source rule over permanent lake water), so the drained patch and its
     // residue come back to their generated water.

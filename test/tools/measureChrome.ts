@@ -36,11 +36,12 @@
  *    (`machineTelemetry`; `runEnter`), and summarises them (`enterSummary`); a bench leg run (`--legs`, SP7d spec §6.2)
  *    loads one fresh page per unit (`unitRoutePath`) in the same tab, each polled for its own result;
  * 7. it adds who measured, the load averages, the Chrome version, the window (warning when it left eDP-1), the viewport,
- *    the probe's display interval, the console errors and the cell's provenance (`provenanceOf`, SP7d D21: the commit,
- *    the route's source fingerprints and the environment), writes the JSON pretty-printed and prints its path and summary
- *    (ruling P9); a leg run writes one JSON of those fields, `selectedLegs` and each unit's page JSON under `units`
- *    (`bench-<gpu>-chrome-legs-<units>.json`, never a gated cell); for a shot it polls `__wiBench.shotReady` instead, refuses unless the canvas's `data-renderer` is the
- *    `--renderer`, and writes `Page.captureScreenshot`'s PNG; both then warn on the same end-of-run checks
+ *    the probe's display interval, the console errors and the cell's provenance (`cellProvenanceFor`, SP7d D21: the
+ *    commit, the route's source fingerprints and the environment), writes the JSON pretty-printed and prints its path and
+ *    summary (ruling P9); a leg run writes one JSON of those fields, `selectedLegs` and each unit's page JSON under
+ *    `units` (`bench-<gpu>-chrome-legs-<units>.json`, never a gated cell); for a shot it polls `__wiBench.shotReady`
+ *    instead, refuses unless the canvas's `data-renderer` is the `--renderer`, and writes `Page.captureScreenshot`'s PNG;
+ *    both then warn on the same end-of-run checks
  *    (`endOfRunWarnings`: the load after, the window, the viewport, the run's own `displayIntervalMs`, the console;
  *    final review GOV-8);
  * 8. it stops only its own Chrome and preview, then removes the profile.
@@ -64,9 +65,9 @@ export const MEASURE_LOAD_MAX = 2;
 const SCREEN = { width: 1920, height: 1080, dpr: 1 } as const;
 const POLL_MS = 1000;
 /**
- * How long the result poll waits for the page's JSON: the bench script at every cap is 851 s (853 s of frame capacity at
- * 240 Hz, SP7b's LR and SP7c's L15 included) plus the page's load, so 25 min leaves about 10 min to spare (a tool timeout,
- * not a gate; SP7b rulings R33 (6)).
+ * How long the result poll waits for the page's JSON: the bench script at every cap is 881 s (883 s of frame capacity at
+ * 240 Hz, SP7b's LR and SP7d's re-posed L15 with its paste and quiet barrier included) plus the page's load, so 25 min
+ * leaves about 10 min to spare (a tool timeout, not a gate; SP7b rulings R33 (6)).
  */
 export const RESULT_TIMEOUT_MS = 25 * 60 * 1000;
 /**
@@ -241,7 +242,7 @@ export function provenanceKeys(a: MeasureArgs): readonly string[] {
  * The provenance every JSON cell carries (D21): HEAD, the tree's state, the route's fingerprints and the environment,
  * with the probe's renderer and the panel's Hz from the pace probe (`round(1000 / paceProbeMs, 1)`).
  */
-function provenanceOf(a: MeasureArgs, renderer: string, paceProbeMs: number | null): CellProvenance {
+function cellProvenanceFor(a: MeasureArgs, renderer: string, paceProbeMs: number | null): CellProvenance {
   const panelHz = paceProbeMs === null || paceProbeMs <= 0 ? null : Math.round(10_000 / paceProbeMs) / 10;
   return cellProvenance(ROOT, buildImpactMap(ROOT), provenanceKeys(a), { renderer, panelHz });
 }
@@ -1092,7 +1093,7 @@ async function main(argv: readonly string[]): Promise<number> {
         ...enterSummary(run.pairs, { gpu: a.gpu, renderer, shaderCache, newWorldRevealMs: run.newWorldRevealMs }),
         loads: run.loads,
         measuredBy: 'measureChrome', loadAvg1Before, loadAvg1After, chromeVersion, ozonePlatform, paceProbeMs, window: windowBounds, viewport,
-        consoleErrors: [...consoleErrors], provenance: provenanceOf(a, renderer, paceProbeMs),
+        consoleErrors: [...consoleErrors], provenance: cellProvenanceFor(a, renderer, paceProbeMs),
       };
       const file = join(ROOT, ASSETS, outputName(a));
       mkdirSync(join(ROOT, ASSETS), { recursive: true });
@@ -1131,7 +1132,7 @@ async function main(argv: readonly string[]): Promise<number> {
       const windowBounds = await win.read();
       const result = {
         measuredBy: 'measureChrome', loadAvg1Before, loadAvg1After, chromeVersion, shaderCache, ozonePlatform, paceProbeMs, window: windowBounds,
-        viewport, consoleErrors: [...consoleErrors], provenance: provenanceOf(a, renderer, paceProbeMs), selectedLegs: [...a.legs], units,
+        viewport, consoleErrors: [...consoleErrors], provenance: cellProvenanceFor(a, renderer, paceProbeMs), selectedLegs: [...a.legs], units,
       };
       const file = join(ROOT, ASSETS, outputName(a));
       mkdirSync(join(ROOT, ASSETS), { recursive: true });
@@ -1187,7 +1188,7 @@ async function main(argv: readonly string[]): Promise<number> {
     const result: Record<string, unknown> = {
       ...(JSON.parse(text) as Record<string, unknown>),
       measuredBy: 'measureChrome', loadAvg1Before, loadAvg1After, chromeVersion, shaderCache, ozonePlatform, paceProbeMs, window: windowBounds,
-      viewport, consoleErrors: [...consoleErrors], provenance: provenanceOf(a, renderer, paceProbeMs),
+      viewport, consoleErrors: [...consoleErrors], provenance: cellProvenanceFor(a, renderer, paceProbeMs),
     };
     mkdirSync(join(ROOT, ASSETS), { recursive: true });
     writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
