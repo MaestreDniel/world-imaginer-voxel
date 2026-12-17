@@ -1,3 +1,6 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { deserialize, serialize } from 'node:v8';
 import { Worker } from 'node:worker_threads';
 import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
@@ -6,6 +9,7 @@ import { createGenContext } from '../../src/gen/context';
 import { ringCandidates } from '../../src/metrics/sp3eGoldens';
 import { biomeTileMasks, caveGridOf } from './caveMetrics';
 import type { CaveRegionMsg, CaveRegionReply, CaveRegionResult } from './caveRegionWorker';
+import { SLICES_DIR } from './columnSlices';
 import { ask, buildNodeTaskWorker } from './nodeWorker';
 import { genRegion } from './region';
 
@@ -307,6 +311,144 @@ export function caveGroupOf(raw: string | undefined): CaveGroup | null {
   if (raw === undefined) return null;
   if (raw === 'default' || raw === 'presets' || raw === 'biomes') return raw;
   throw new Error(`METRICS_CAVE_GROUPS '${raw}' (default, presets or biomes)`);
+}
+
+/**
+ * The default group's regions in parts (SP7d Task 11c, rulings R20; its spec §7.1, lever C): CI measures the default
+ * group's six quick regions in two existing metrics-quick jobs and decides its gates in `metrics-merge`, as the column
+ * slices do (`columnSlices.ts`). `METRICS_CAVE_PART`, read once with `METRICS_CAVE_GROUPS=default`:
+ * - absent: the whole run (every region, every gate), as before;
+ * - `k/n` (0 ≤ k < n, n ≥ 2): a part run. It measures only part k of `cavePartSites(sites)` (n = the number of
+ *   `CAVE_PART_SHARES`; SP7d Task 11d, rulings R24: uneven, 4 / 2 on quick), writes their results
+ *   (`writeCavePart`) and gates nothing: its tests are skipped;
+ * - `merge/n`: the merge run. It reads the n parts' results (`readCaveParts`) in the regions' order and runs every test of
+ *   the whole run on them; it generates and measures nothing.
+ * A part's record is the `CaveRegionResult` list the worker threads posted, written with `node:v8`'s serializer, the
+ * structured clone `postMessage` uses, so the merge run reads exactly what the whole run's thread received.
+ */
+export type CavePart = { readonly kind: 'part'; readonly k: number; readonly n: number } | { readonly kind: 'merge'; readonly n: number };
+
+/** `METRICS_CAVE_PART` read: absent, the whole run (null); `k/n` a part; `merge/n` the merge run; anything else throws. */
+export function cavePartOf(raw: string | undefined): CavePart | null {
+  if (raw === undefined) return null;
+  const m = /^(\d+|merge)\/(\d+)$/.exec(raw);
+  const n = m === null ? NaN : Number(m[2]);
+  if (m !== null && Number.isSafeInteger(n) && n >= 2) {
+    if (m[1] === 'merge') return { kind: 'merge', n };
+    const k = Number(m[1]);
+    if (k < n) return { kind: 'part', k, n };
+  }
+  throw new Error(`METRICS_CAVE_PART '${raw}' (k/n with 0 ≤ k < n and n ≥ 2, or merge/n)`);
+}
+
+/**
+ * The quick default regions' measured cost in seconds, by label: each region's pass in its worker (`CaveRegionResult`'s
+ * `ms` summed: the settle, the grid's counts and poses, the A counts, F4 and the permanence pass), the mean of two local
+ * quick runs of the default group at 640a2ae's code (SP7d Task 11c: the whole group, 4 worker threads, and the two parts
+ * of an even split, 3 each; cached regions, `--maxWorkers=2`). `cavePartSites` orders the regions by it: with
+ * `CAVE_PART_SHARES` part 0 holds the four costliest (209.9 s), part 1 the two cheapest (95.9 s).
+ */
+export const CAVE_REGION_COST: Readonly<Record<string, number>> = Object.freeze({
+  "seed '42' default (-16, -16)": 50.7,
+  "seed '42' default (16, -16)": 55.4,
+  "seed '42' large_biomes (-16, -16)": 50.5,
+  "seed '1' default (-16, -16)": 53.2,
+  "seed '1' default (16, -16)": 50.6,
+  "seed '1' large_biomes (-16, -16)": 45.4,
+});
+
+/**
+ * The parts' shares of the default group's regions (SP7d Task 11d, rulings R24): two parts, part 0 twice part 1's
+ * regions, so the quick tier's six regions go 4 / 2. Part 0 runs alone in the `caves` job (three regions read 1:50-2:26
+ * there in Task 11c's cold runs: room), part 1 rides `surface-large-slice-1`, where three regions beside the surface
+ * slice read 5:47 on an EPYC 7763 (the two files share the runner's 4 CPUs), so it takes the two cheapest.
+ */
+export const CAVE_PART_SHARES: readonly number[] = Object.freeze([2, 1]);
+
+/**
+ * `sites` in `shares.length` parts by `shares` and `cost` (seconds by label; a region the table does not know costs the
+ * mean of those it does, 1 when it knows none). Part p holds ⌊L·shares[p] / Σshares⌋ of the L regions, the regions left
+ * over one each to the parts with the largest remainders (ties to the lower part); the regions go costliest first (ties
+ * in `sites`' order), part 0 taking the first of them, part 1 the next, and so on; each part keeps `sites`' order.
+ * Deterministic; the parts cover every region exactly once. Throws for no parts, a share that is not a positive number,
+ * more parts than regions, or a part left with no region.
+ */
+export function cavePartSites(
+  sites: readonly Site[], shares: readonly number[] = CAVE_PART_SHARES, cost: Readonly<Record<string, number>> = CAVE_REGION_COST,
+): Site[][] {
+  const n = shares.length;
+  if (n === 0) throw new RangeError('cavePartSites: no parts');
+  if (!shares.every((w) => Number.isFinite(w) && w > 0)) throw new RangeError(`cavePartSites: shares ${shares.join(', ')} (positive numbers)`);
+  if (n > sites.length) throw new RangeError(`cavePartSites: ${n} parts for ${sites.length} regions`);
+  const total = shares.reduce((a, b) => a + b, 0);
+  const exact = shares.map((w) => (sites.length * w) / total);
+  const counts = exact.map(Math.floor);
+  const byRemainder = exact.map((_, p) => p).sort((a, b) => exact[b]! - counts[b]! - (exact[a]! - counts[a]!) || a - b);
+  for (let left = sites.length - counts.reduce((a, b) => a + b, 0), i = 0; left > 0; left--, i++) counts[byRemainder[i]!]! += 1;
+  const empty = counts.indexOf(0);
+  if (empty >= 0) throw new RangeError(`cavePartSites: part ${empty} of ${n} gets no region (shares ${shares.join(', ')} over ${sites.length} regions)`);
+  const known = sites.filter((s) => Object.hasOwn(cost, s.label)).map((s) => cost[s.label]!);
+  const fallback = known.length === 0 ? 1 : known.reduce((a, b) => a + b, 0) / known.length;
+  const costOf = (s: Site): number => (Object.hasOwn(cost, s.label) ? cost[s.label]! : fallback);
+  const order = sites.map((_, i) => i).sort((a, b) => costOf(sites[b]!) - costOf(sites[a]!) || a - b);
+  const partOf = new Array<number>(sites.length);
+  let p = 0;
+  let taken = 0;
+  for (const i of order) {
+    if (taken === counts[p]) {
+      p++;
+      taken = 0;
+    }
+    partOf[i] = p;
+    taken++;
+  }
+  return Array.from({ length: n }, (_, q) => sites.filter((_, i) => partOf[i] === q));
+}
+
+const partFile = (dir: string, name: string, k: number, n: number): string => join(dir, `${name}.${k}of${n}.v8`);
+
+/**
+ * Writes part `part`'s record of `name` (the file and its run, e.g. `caves-quick-default`): `meta` the run's constants
+ * (the tier, the group, every region's label and the parts' labels), which the merge run checks, and each measured
+ * region's label with its result. Returns the file written.
+ */
+export function writeCavePart(
+  name: string, part: { readonly k: number; readonly n: number }, meta: unknown, labels: readonly string[], results: readonly CaveRegionResult[],
+  dir = SLICES_DIR,
+): string {
+  if (labels.length !== results.length) throw new Error(`writeCavePart ${name}: ${labels.length} labels, ${results.length} results`);
+  mkdirSync(dir, { recursive: true });
+  const file = partFile(dir, name, part.k, part.n);
+  writeFileSync(file, serialize({ k: part.k, n: part.n, meta: JSON.stringify(meta), labels, results }));
+  return file;
+}
+
+/**
+ * The n parts' records of `name`, as the results of `sites` in their order. Throws when a part's record is missing,
+ * names another part, was written by a run with other constants than `meta`, or when the parts do not hold each of
+ * `sites` exactly once.
+ */
+export function readCaveParts(name: string, n: number, meta: unknown, sites: readonly Site[], dir = SLICES_DIR): CaveRegionResult[] {
+  const want = JSON.stringify(meta);
+  const byLabel = new Map<string, CaveRegionResult>();
+  for (let k = 0; k < n; k++) {
+    const file = partFile(dir, name, k, n);
+    if (!existsSync(file)) throw new Error(`readCaveParts ${name}: no record of part ${k}/${n} (${file})`);
+    const r = deserialize(readFileSync(file)) as { k: number; n: number; meta: string; labels: string[]; results: CaveRegionResult[] };
+    if (r.k !== k || r.n !== n) throw new Error(`readCaveParts ${name}: the record of part ${k}/${n} says it is part ${r.k}/${r.n}`);
+    if (r.meta !== want) throw new Error(`readCaveParts ${name}: part ${k}/${n} was written by another run`);
+    r.labels.forEach((label, i) => {
+      if (byLabel.has(label)) throw new Error(`readCaveParts ${name}: ${label} in two parts`);
+      byLabel.set(label, r.results[i]!);
+    });
+  }
+  const extra = [...byLabel.keys()].filter((l) => !sites.some((s) => s.label === l));
+  if (extra.length > 0) throw new Error(`readCaveParts ${name}: regions outside the run: ${extra.join(', ')}`);
+  return sites.map((s) => {
+    const r = byLabel.get(s.label);
+    if (r === undefined) throw new Error(`readCaveParts ${name}: no part measured ${s.label}`);
+    return r;
+  });
 }
 
 /** What `measureCaveRegions` needs beside the regions. */

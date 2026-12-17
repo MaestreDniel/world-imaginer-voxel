@@ -15,7 +15,8 @@ import { FILE_COST } from '../harness/fileCost';
 import { buildImpactMap, selectRows, type ImpactRow, type Selection } from '../harness/impactMap';
 import { CAVES_FILES, SENTINEL_BENCH_ROW, SENTINEL_BENCH_UNIT, SENTINEL_UNIT_FILES } from '../harness/sentinels';
 import {
-  changedFiles, commandsFor, G_CLEAN, G_COMMAND, MILESTONE_COMMANDS, parseSelectArgs, reportLines, selectReport, type SelectReport,
+  changedFiles, commandsFor, G_CLEAN, G_COMMAND, G_STEPS, MILESTONE_COMMANDS, milestoneLines, parseSelectArgs, reportLines, selectReport,
+  type SelectReport,
 } from '../tools/select';
 
 const row = (key: string): ImpactRow => {
@@ -53,7 +54,7 @@ test('commandsFor: typecheck, arch, one shared run with the sentinels, caves alo
   );
   expect(commandsFor(sel)).toEqual([
     'npm run typecheck', 'npx vitest run --project arch --maxWorkers=4',
-    'npx vitest run --project unit --project integration --project metrics-fast test/metrics/fluidSim.metric.ts test/unit/columnStage.test.ts test/unit/meshFluid.test.ts test/unit/permanence.test.ts test/unit/simHandler.test.ts test/unit/store.test.ts --maxWorkers=4',
+    'npx vitest run --project unit --project integration --project integration-serial --project metrics-fast test/metrics/fluidSim.metric.ts test/unit/columnStage.test.ts test/unit/meshFluid.test.ts test/unit/permanence.test.ts test/unit/simHandler.test.ts test/unit/store.test.ts --maxWorkers=4',
     'npx vitest run --project unit test/unit/cavesMetric.test.ts --maxWorkers=2',
     "npx vitest run --project metrics-fast test/metrics/caves.metric.ts -t '^(?:A2)\\b' --maxWorkers=2",
   ]);
@@ -86,9 +87,10 @@ test('reportLines', () => {
     'ROW unit:test/unit/permanence.test.ts <- src/sim/permanence.ts',
     'H npm run typecheck',
     'H npx vitest run --project arch --maxWorkers=4',
-    // Rulings R11: the obs cache is removed by its own line (an absolute path) before G.
+    // Rulings R11: the obs cache is removed by its own line (an absolute path) before G; rulings R18: G's steps follow,
+    // one line each.
     `G ${G_CLEAN}`,
-    `G ${G_COMMAND}`,
+    ...G_STEPS.map((c) => `G ${c}`),
     'then git diff --exit-code HEAD -- test/goldens.json',
     'QUICK npx vitest run --project metrics-quick test/metrics/fluidSim.metric.ts --maxWorkers=4',
     'BENCH all',
@@ -98,6 +100,43 @@ test('reportLines', () => {
   const none = reportLines({ ...report, goldens: null, quick: [], bench: false, chromeUnits: [] });
   expect(none.slice(-2)).toEqual(['BENCH none', 'CHROME none']);
   expect(none.some((l) => l.startsWith('G '))).toBe(false);
+});
+
+test('G: one line per step, the cache removal first and the goldens check last; G_COMMAND chains the same steps (SDD rulings R18; Task 11b Step 4 (a))', () => {
+  expect(G_STEPS).toEqual([
+    'UPDATE_GOLDENS=1 npx vitest run --project unit --project metrics-quick --maxWorkers=4 --exclude "**/caves.metric.ts" --exclude "**/cavesMetric.test.ts"',
+    'UPDATE_GOLDENS=1 npx vitest run --project metrics-quick test/metrics/caves.metric.ts --maxWorkers=2',
+    'UPDATE_GOLDENS=1 npx vitest run --project unit test/unit/cavesMetric.test.ts --maxWorkers=2',
+    'MERGE_GOLDENS=1 npx vitest run --project arch test/arch/goldensMerge.test.ts',
+  ]);
+  expect(G_COMMAND).toBe(`sh -c '${G_STEPS.join(' && ')}'`);
+  const report: SelectReport = {
+    base: 'abc', full: null, changed: [], rows: [], commands: [], goldens: G_COMMAND, quick: [], bench: false, chromeUnits: [], staleCells: [],
+  };
+  const g = [`G ${G_CLEAN}`, ...G_STEPS.map((c) => `G ${c}`), 'then git diff --exit-code HEAD -- test/goldens.json'];
+  const lines = reportLines(report);
+  expect(lines.slice(lines.indexOf(g[0]!), lines.indexOf(g[0]!) + g.length)).toEqual(g);
+  expect(lines.filter((l) => l.startsWith('G '))).toHaveLength(1 + G_STEPS.length);
+  // The milestone pass prints G the same way, never as the one chained command.
+  const milestone = milestoneLines();
+  expect(milestone.slice(milestone.indexOf(g[0]!), milestone.indexOf(g[0]!) + g.length)).toEqual(g);
+  expect(milestone).not.toContain(`G ${G_COMMAND}`);
+});
+
+test('a changed test/arch file no row holds runs the arch project and the always-run sentinels, not a full pass; scan.ts and impactMap.test.ts still select everything (SDD rulings R18; Task 11b Step 4 (b))', () => {
+  const map = buildImpactMap(ROOT);
+  const M = (path: string) => [{ path, status: 'M' as const, oldPath: null }];
+  for (const path of ['test/arch/masterSpec.test.ts', 'test/arch/imports.test.ts', 'test/arch/rules/imports.ts', 'test/arch/aNewRule.test.ts']) {
+    const sel = selectRows(map, M(path));
+    expect(sel.full, path).toBeNull();
+    expect(sel.rows, path).toEqual([]);
+    expect(commandsFor(sel), path).toEqual([
+      'npm run typecheck', 'npx vitest run --project arch --maxWorkers=4',
+      `npx vitest run --project unit --project integration --project integration-serial --project metrics-fast ${[...SENTINEL_UNIT_FILES].sort().join(' ')} --maxWorkers=4`,
+    ]);
+  }
+  expect(selectRows(map, M('test/arch/scan.ts')).full).toBe('global trigger test/arch/scan.ts');
+  expect(selectRows(map, M('test/arch/impactMap.test.ts')).full).not.toBeNull();
 });
 
 test('reportLines prints STALE lines', () => {

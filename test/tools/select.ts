@@ -9,7 +9,8 @@
  *   SELECT base=<sha> changed=<n> full=<reason|no>
  *   ROW <key> <- <reason>
  *   H <command>                                        (each under H, one at a time)
- *   G <command>                                        (only when a golden row is selected: the cache removal, then G)
+ *   G <command>                                        (only when a golden row is selected: the cache removal, then
+ *                                                       each of G's steps on its own line, one at a time)
  *   then git diff --exit-code HEAD -- test/goldens.json
  *   QUICK <command>                                    (per selected metric file; run when the task changes a metric)
  *   BENCH all|none
@@ -17,7 +18,10 @@
  *   STALE <file> <key> <reason>
  *
  * G's obs cache is removed by its own line, by absolute path, outside H (SDD rulings R11: a removal inside `sh -c` is
- * refused by the agents' harness). Exit 0; a bad base or argument exits 2.
+ * refused by the agents' harness), and G's steps follow one `G` line each (SDD rulings R18, Task 11b), so a known red in
+ * one step does not hide the others' results. A changed `test/arch/**` file no row holds (but `test/arch/scan.ts` and
+ * `test/arch/impactMap.test.ts`, which select everything) selects nothing beyond the always-run lines, whose arch run
+ * holds it (lever E, `isDocPath` in `impactMap.ts`). Exit 0; a bad base or argument exits 2.
  *
  * Plain Node (Node built-ins and the map modules, relative imports with `.ts`), as `impactMap.ts` (spec §4.1; the
  * arch test pins it).
@@ -117,11 +121,21 @@ export interface SelectReport {
 const FULL_H = 'npm run typecheck && npm test';
 
 /**
- * G (the plan's Global Constraints; SDD rulings R8, R11): the unit and metrics-quick projects without the caves files
- * at 4 workers, then each caves file alone at 2, into one obs directory, then the merge. The `--exclude` form was
- * confirmed by Task 6 (`npx vitest list … --exclude` lists neither caves file). The cache removal is `G_CLEAN`.
+ * G's steps (the plan's Global Constraints; SDD rulings R8, R11): the unit and metrics-quick projects without the caves
+ * files at 4 workers, then each caves file alone at 2, into one obs directory, then the merge. The `--exclude` form was
+ * confirmed by Task 6 (`npx vitest list … --exclude` lists neither caves file). The cache removal is `G_CLEAN`. Printed
+ * one `G` line each (SDD rulings R18, Task 11b): each runs under H whatever the one before it read, into the same obs
+ * directory, so a known red in one step does not hide the others.
  */
-export const G_COMMAND: string = `sh -c 'UPDATE_GOLDENS=1 npx vitest run --project unit --project metrics-quick --maxWorkers=4 --exclude "**/caves.metric.ts" --exclude "**/cavesMetric.test.ts" && UPDATE_GOLDENS=1 npx vitest run --project metrics-quick test/metrics/caves.metric.ts --maxWorkers=2 && UPDATE_GOLDENS=1 npx vitest run --project unit test/unit/cavesMetric.test.ts --maxWorkers=2 && MERGE_GOLDENS=1 npx vitest run --project arch test/arch/goldensMerge.test.ts'`;
+export const G_STEPS: readonly string[] = [
+  'UPDATE_GOLDENS=1 npx vitest run --project unit --project metrics-quick --maxWorkers=4 --exclude "**/caves.metric.ts" --exclude "**/cavesMetric.test.ts"',
+  'UPDATE_GOLDENS=1 npx vitest run --project metrics-quick test/metrics/caves.metric.ts --maxWorkers=2',
+  'UPDATE_GOLDENS=1 npx vitest run --project unit test/unit/cavesMetric.test.ts --maxWorkers=2',
+  'MERGE_GOLDENS=1 npx vitest run --project arch test/arch/goldensMerge.test.ts',
+];
+
+/** G (the Global Constraints' one command): its steps chained. */
+export const G_COMMAND: string = `sh -c '${G_STEPS.join(' && ')}'`;
 
 /** G's obs cache removal, its own line before G by absolute path (SDD rulings R11). */
 export const G_CLEAN: string = `rm -rf ${ROOT}/test/.cache/goldens-obs`;
@@ -169,7 +183,7 @@ export function commandsFor(sel: Selection): readonly string[] {
   const out = [
     'npm run typecheck',
     'npx vitest run --project arch --maxWorkers=4',
-    `npx vitest run --project unit --project integration --project metrics-fast ${[...shared].sort().join(' ')} --maxWorkers=4`,
+    `npx vitest run --project unit --project integration --project integration-serial --project metrics-fast ${[...shared].sort().join(' ')} --maxWorkers=4`,
   ];
   for (const f of CAVES_FILES) if (cavesWhole.has(f)) out.push(`npx vitest run --project ${projectOf(f)} ${f} --maxWorkers=2`);
   for (const f of [...scoped.keys()].sort()) {
@@ -218,8 +232,8 @@ export function selectReport(root: string, args: SelectArgs): SelectReport {
   };
 }
 
-/** G's lines: the cache removal, G, then the goldens check. */
-const gLines = (command: string): string[] => [`G ${G_CLEAN}`, `G ${command}`, G_THEN];
+/** G's lines: the cache removal, each of G's steps, then the goldens check. */
+const gLines = (): string[] => [`G ${G_CLEAN}`, ...G_STEPS.map((c) => `G ${c}`), G_THEN];
 
 /** The report's text output, one string per line (the module comment's format). */
 export function reportLines(r: SelectReport): readonly string[] {
@@ -227,7 +241,7 @@ export function reportLines(r: SelectReport): readonly string[] {
     `SELECT base=${r.base} changed=${r.changed.length} full=${r.full ?? 'no'}`,
     ...r.rows.map((x) => `ROW ${x.key} <- ${x.reason}`),
     ...r.commands.map((c) => `H ${c}`),
-    ...(r.goldens === null ? [] : gLines(r.goldens)),
+    ...(r.goldens === null ? [] : gLines()),
     ...r.quick.map((f) => `QUICK npx vitest run --project metrics-quick ${f} --maxWorkers=${isCaves(f) ? 2 : 4}`),
     `BENCH ${r.bench ? 'all' : 'none'}`,
     `CHROME ${r.chromeUnits.length === 0 ? 'none' : r.chromeUnits.join(',')}`,
@@ -237,7 +251,7 @@ export function reportLines(r: SelectReport): readonly string[] {
 
 /** The milestone pass's lines (`--full`): G's with its removal and check, every other command as `H`. */
 export function milestoneLines(): readonly string[] {
-  return MILESTONE_COMMANDS.flatMap((c) => (c === G_COMMAND ? gLines(c) : [`H ${c}`]));
+  return MILESTONE_COMMANDS.flatMap((c) => (c === G_COMMAND ? gLines() : [`H ${c}`]));
 }
 
 function main(argv: readonly string[]): number {
