@@ -750,6 +750,16 @@ function f2(): Promise<F2> {
   return f2Memo;
 }
 
+/**
+ * F2's timeout: whichever F2 test runs first pays `f2()`'s whole flood (the breaches test in file order; a `-t` filter
+ * can hand it to another), 795 s on full on a healthy machine (SP7d Task 21, `F2_FLOOD`'s paste), so each gets about
+ * twice that. Plain tests take `METRICS_TIMEOUT_SCALE` (SP6b spec §12.9) here as `metricTest` does inside, so the
+ * milestone's full pass (scale 3) covers the throttled machine (Task 21 review, Important 1).
+ */
+const F2_TIMEOUT_MS = 1_800_000;
+/** The scale of `metricTest`'s timeouts (`METRICS_TIMEOUT_SCALE`, SP6b spec §12.9), for F2's plain tests below. */
+const TIMEOUT_SCALE = Number(process.env.METRICS_TIMEOUT_SCALE ?? '1');
+
 // F2 runs on quick and full only (§12.1's tier cell "quick": cached caves regions), as `params.metric.ts` does for U2:
 // fast registers a skipped test and pays nothing for the flood.
 if (currentTier() === 'fast') {
@@ -770,14 +780,14 @@ if (currentTier() === 'fast') {
     }
     const { breaches } = await f2();
     expect(breaches).toEqual(breachFloods().map((w) => ({ kind: w.kind, solid: true, besideWater: true, besideNet: true })));
-  }, 900_000);
+  }, F2_TIMEOUT_MS * TIMEOUT_SCALE);
 
   metricTest('F2', ['updatesOverCap', 'diffBytesPerVoxel', 'remeshHz'], async () => {
     const { flood } = await f2();
     expect.soft(flood.atRest, `the flood at rest within ${flood.tickLimit} ticks (f2TickLimit at the cap)`).toBe(true);
     expect.soft(flood.changedVoxels, 'the voxels differing from generated equal the DiffStore\'s entries').toBe(flood.diffEntries);
     return { updatesOverCap: flood.updatesOverCap, diffBytesPerVoxel: flood.diffBytesPerVoxel, remeshHz: flood.remeshHz };
-  }, 900_000, { outName: 'F2' });
+  }, F2_TIMEOUT_MS, { outName: 'F2' });
 
   test('F2 recorded: the trailer, pending, deferred and store-full peaks, the run, and the lake rim\'s drain', async () => {
     const { flood, drain } = await f2();
@@ -789,7 +799,7 @@ if (currentTier() === 'fast') {
       drainSeconds: drain.drainSeconds, drainResidue: drain.drainResidue, run: flood, lakeRim: drain,
     }, null, 2)}\n`);
     expect(drain.atRest, 'the lake rim at rest').toBe(true);
-  }, 900_000);
+  }, F2_TIMEOUT_MS * TIMEOUT_SCALE);
 }
 
 /** The committed `sim.tick` record (Task 39; SP7c §12.3, D30), `npm run bench:record`'s. */
