@@ -14,6 +14,10 @@
  * "dry until touched" run as handler cases on the fake clock (Spec correction 11): the store holds what the read-through
  * D would build from the loaded entries, written through a handler that never resumes. §8.3's terrain Apply (a
  * `simPause`, then a `simResume`) runs as handler cases on the fake clock too, over a MemoryKV.
+ * SP7d S1 (§9.5): an SP7c save with a big lake partly drained opens unchanged (classes stay unsaved, the format is
+ * SP7c's) and runs the real client over the real handler in process on a 7 × 7 region around the lake's column: the
+ * untouched lake reads permanent, the residue finite, and once touched the drained patch refills to its generated water,
+ * nothing farther than 12 blocks from it changing (§9.5 as built, rulings R31).
  */
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { REVEAL_TICKS_WATER, SIM_POST_MS, SIM_SEARCH_VISITS } from '../../src/core/constants';
@@ -29,9 +33,9 @@ import type { KV, WriteOp } from '../../src/persist/kv';
 import { createMemoryKV, type MemoryKV } from '../../src/persist/memory';
 import { assembleHistory, createStepIds, flushOps, todayStateTable, wholeWrite, writeRecord, type HistoryRecord, type HistoryWrite, type StateRecord, type WorldRecord } from '../../src/persist/saves';
 import { createDiffStore, NO_ENTRY } from '../../src/sim/diffStore';
-import { applyEdits, MAX_STEP_EDITS, readVolume } from '../../src/sim/edits';
-import { createFluidSim, type FluidSim } from '../../src/sim/fluidSim';
-import { CLASS_FINITE, createPermanence, type Permanence } from '../../src/sim/permanence';
+import { applyEdits, generatedAt, MAX_STEP_EDITS, readVolume } from '../../src/sim/edits';
+import { createFluidSim, voxelClass, type FluidSim } from '../../src/sim/fluidSim';
+import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import { createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
 import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, FLUID_MODE, GLASS, STONE } from '../../src/world/blocks/index';
@@ -3108,6 +3112,106 @@ describe('old saves at `load` (SP7c §8.2, D38)', () => {
     expect(entriesAt(o.handler, 0, 0)).toEqual([[4, 10, val(AIR, 0x90)], [4, 11, val(STONE)]]);
     expect(entriesOf(decodeColumnDiff(stored(kv, 'wo4').get(colKey(0, 0))!, todayStateTable().length).diff)).toEqual([[4, 10, val(AIR, 0x90)], [4, 11, val(STONE)]]);
     expect(kv.dump('worlds').find(([k]) => k === 'wo4')?.[1]).toEqual(world);
+  });
+});
+
+describe('S1: an SP7c save with a big lake partly drained (SP7d §9.5)', () => {
+  /**
+   * The lake's column: seed '42', default profile, the nearest column to the spawn's (0, 0) whose lake's top layer covers
+   * it whole (Task 23's scan, 58 × 58 columns around the spawn): the 126,633-voxel lake at y 102 … 120 (its top layer at
+   * y 120), more than `PERMANENT_BODY_VOXELS` and past every window's footprint.
+   */
+  const S1_LAKE_COLUMN = [-14, 4] as const;
+  const [CX, CZ] = S1_LAKE_COLUMN;
+  const params = resolveProfile('default');
+  /** The patch, the lake's top layer inside the column: x X0 … X0 + 15, z Z0 … Z0 + 15 at y `top`. */
+  const X0 = 16 * CX;
+  const Z0 = 16 * CZ;
+  /** One water step on the fake clock: `REVEAL_TICKS_WATER` ticks. */
+  const STEP_MS = REVEAL_TICKS_WATER * 50;
+  /** The residue the drain left: 2/8 finite (level 6, bit 7), on the patch's west edge. */
+  const RESIDUE = val(AIR, packFluid(FLUID_WATER, 6) | FLUID_FINITE);
+  let store: VoxelStore;
+  let top = 0;
+  const genAt = (x: number, y: number, z: number): number => generatedAt(store.generated(x >> 4, z >> 4)!, x, y, z);
+  const inPatch = (x: number, z: number): boolean => x >= X0 && x < X0 + 16 && z >= Z0 && z < Z0 + 16;
+  /** The horizontal Manhattan distance from (x, z) to the patch. */
+  const toPatch = (x: number, z: number): number => Math.max(X0 - x, 0, x - X0 - 15) + Math.max(Z0 - z, 0, z - Z0 - 15);
+  /** A generated top-layer source outside the patch (the save left it undrained). */
+  const undrainedSource = (x: number, z: number): boolean => !inPatch(x, z) && genAt(x, top, z) === val(AIR, WATER_SOURCE);
+
+  beforeAll(async () => {
+    store = (await genRegion({ seed: '42', params, cx0: CX - 3, cz0: CZ - 3, w: 7, h: 7, upTo: 'L', order: 'spiral', threads: 1, shared: true })).view.store;
+    expect(store.shared).toBe(true);
+    // The top layer: the highest generated water over the column's middle, lake water (sources) at every (lx, lz).
+    top = 319;
+    while (top > -64 && fluidType(genAt(X0 + 8, top, Z0 + 8) & 0xFF) !== FLUID_WATER) top--;
+    for (let z = Z0; z < Z0 + 16; z++) for (let x = X0; x < X0 + 16; x++) expect(genAt(x, top, z), `(${x}, ${top}, ${z})`).toBe(val(AIR, WATER_SOURCE));
+  }, 180_000);
+
+  test('an SP7c save with a big lake partly drained opens under SP7d: untouched voxels read permanent; the residue is finite; once touched, the drained patch refills to its generated water at rest and nothing farther than 12 blocks changes (S1)', async () => {
+    expect(top, 'the scan\'s top layer').toBe(120);
+    // The save: the patch drained (air entries), its residue at (0, 8) and the touched voxel at (15, 8), each with an
+    // undrained source beside it outside the patch; an SP7c save (its record's `fluidSim: 1`, `load`'s `fluidSim` true).
+    const residue: [number, number, number] = [X0, top, Z0 + 8];
+    const touched: [number, number, number] = [X0 + 15, top, Z0 + 8];
+    expect([undrainedSource(X0 - 1, Z0 + 8), undrainedSource(X0 + 16, Z0 + 8)], 'lake water beside both').toEqual([true, true]);
+    const saved: Array<[number, number, number, number]> = [];
+    for (let z = Z0; z < Z0 + 16; z++) for (let x = X0; x < X0 + 16; x++) saved.push([x, top, z, x === residue[0] && z === residue[2] ? RESIDUE : val(AIR)]);
+    const kv = createMemoryKV();
+    await seed(kv, 's1', [[CX, CZ, diffOf(saved.map(([x, y, z, v]) => [sectionOf(y), idxOf(x, y, z), v]))]]);
+    // The store as D builds it from those entries, written through a handler that never resumes (no tick).
+    const h = createMemorySimHandler();
+    expect(call(h, { type: 'attach', handles: store.handles(), thread: 15 }).msg).toEqual({ type: 'attached' });
+    const r = call(h, { type: 'edits', id: 1, edits: saved.map(([x, y, z, v]) => ({ x, y, z, op: 'set', value: v, expect: valueAt(store, x, y, z) })) }).msg as EditedMsg;
+    expect(r.refused).toBeNull();
+    h.drain();
+    // The real client over the real handler in process, on the fake clock.
+    const clock = createFakeClock();
+    const handler = createSimHandler({ openKV: async () => kv, clock, searchBudget: Infinity });
+    const failures: Error[] = [];
+    const client = createSimClient(() => inProcessSimWorker(handler, () => 0), { onFailure: (e) => { failures.push(e); } });
+    await client.attach(store.handles());
+    const sim = vi.mocked(createFluidSim).mock.results.at(-1)!.value as FluidSim;
+    const perm = vi.mocked(createPermanence).mock.results.at(-1)!.value as Permanence;
+    const { type: _type, id: _id, ...load } = loadMsg(0, 's1', { fluidSim: true });
+    expect((await client.load(load)).entries).toBe(256);
+    client.simResume('42', params);
+    await client.view(CX, CZ, 4);
+    expect([sim.pendingCount(), sim.parkedCount()], 'nothing scheduled by the load').toEqual([0, 0]);
+    /** The class the engine reads at (x, y, z) now (`voxelClass` over the store's value and the generated one). */
+    const classOf = (x: number, y: number, z: number): number => voxelClass(valueAt(store, x, y, z), genAt(x, y, z), perm.classOf, x, y, z);
+    // Untouched voxels read permanent: the lake's second layer under the patch, and the top layer beside it.
+    for (let z = Z0; z < Z0 + 16; z++) for (let x = X0; x < X0 + 16; x++) expect(classOf(x, top - 1, z), `(${x}, ${top - 1}, ${z})`).toBe(CLASS_PERMANENT);
+    expect(classOf(X0 - 1, top, Z0 + 8)).toBe(CLASS_PERMANENT);
+    // The residue is finite (bit 7).
+    expect(classOf(...residue)).toBe(CLASS_FINITE);
+    // Touched: a stone placed and broken on the dry voxel, as clicks (`looseFluid`); then one water step at a time.
+    const click = (value: number, expectV: number) => client.edits([{ x: touched[0], y: touched[1], z: touched[2], op: 'set', value, expect: expectV, looseFluid: true } as Edit]);
+    expect((await click(val(STONE), val(AIR))).refused).toBeNull();
+    expect((await click(val(AIR), val(STONE))).refused).toBeNull();
+    for (let steps = 0; steps < 400 && sim.pendingCount() > 0; steps++) clock.advance(STEP_MS);
+    const pending = sim.pendingCount();
+    expect(failures, 'no latch').toEqual([]);
+    // Bounded: every voxel changed since the load lies within 12 of the patch (farther out, the store at the load held
+    // the generated values: the save's entries are the patch's), over the whole region at full height.
+    const far: string[] = [];
+    for (let z = 16 * (CZ - 3); z < 16 * (CZ + 4); z++) {
+      for (let x = 16 * (CX - 3); x < 16 * (CX + 4); x++) {
+        if (toPatch(x, z) <= 12) continue;
+        const g = store.generated(x >> 4, z >> 4)!;
+        for (let y = -64; y < 320; y++) if (valueAt(store, x, y, z) !== generatedAt(g, x, y, z)) far.push(`(${x}, ${y}, ${z})`);
+      }
+    }
+    expect(far, 'changed voxels farther than 12 from the patch').toEqual([]);
+    expect(pending, 'at rest within 400 water steps').toBe(0);
+    // Refilled (SP7d §9.5, R31): the touch restores the generated source it broke, and a dry voxel between two standing
+    // sources becomes a source again (the new-source rule over permanent lake water), so the drained patch and its
+    // residue come back to their generated water.
+    const unhealed: string[] = [];
+    for (const [x, y, z] of saved) if (valueAt(store, x, y, z) !== genAt(x, y, z)) unhealed.push(`(${x}, ${y}, ${z})`);
+    expect(unhealed, 'patch voxels not back at their generated value at rest').toEqual([]);
+    client.dispose();
   });
 });
 
