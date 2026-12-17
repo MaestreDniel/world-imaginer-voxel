@@ -10,7 +10,10 @@ import {
 
 /*
  * DT1's sim part (SP7c spec §12.1, §10; Task 41), moved out of `region.metric.ts` by SP7c Task 41b (rulings R40) so that
- * it runs beside the region hashes in a vitest worker of its own; its three tests unchanged.
+ * it runs beside the region hashes in a vitest worker of its own; its three tests unchanged. SP7d Task 22 re-scanned
+ * the tick-0 edit's cave under R-A′ (SP7d spec §10.1, D14): SP7c's cave is now permanent, so `DT1_SIM_EDITS[0]` breaks
+ * the rim of a finite 931-voxel cave instead, whose drain still leaves deferred ticks at the reload; the tests and
+ * `DT1_SIM_MAX_UPDATES` unchanged.
  */
 const TIER = currentTier();
 

@@ -40,7 +40,7 @@ import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../../src/sim/simAccess';
 import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, isPassable, ruleOffers, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
-import { AIR, SAND, STONE } from '../../src/world/blocks/index';
+import { AIR, GRAVEL, SAND, STONE } from '../../src/world/blocks/index';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { flushSyncPart } from '../../src/workers/simHandler';
 import { caveSites } from './caveSites';
@@ -1538,9 +1538,14 @@ const dt1Click = (x: number, y: number, z: number, value: number, seen: number):
  * DT1's scripted edit list (§12.1; Task 41's scratch scan of `DT1_SIM_REGION` at HEAD), each a click applied once the
  * engine's `simTick` reads `atTick` (before the next tick), with the sim handler's hooks; `expect` is the voxel's value
  * then (`runDt1Sim` checks it):
- * - tick 0: a stone rim block broken between a closed flooded cave (finite, tag 1, at x + 1 and z − 1) and a dry drop
- *   (x − 1, dry below it), so the cave drains through it: of the scan's rims, one whose drain keeps more than the cap
- *   due (327 updates deferred at tick 200, 31,892 over ticks 150-250), so the reload carries deferred ticks;
+ * - tick 0: a gravel rim block broken between a closed flooded cave (its water at x + 1 and above) and a dry drop
+ *   (below, dry below it), so the cave drains through it. SP7d Task 22 re-scanned the rims (SP7d spec §10.1,
+ *   `### Water`): SP7c's rim (1854, 29, −2838) now borders permanent water (its cave's water connects to 136,985 water
+ *   voxels inside the region, up to y 63), so its break lets out a flow of at most 12 blocks. This cave is finite under
+ *   R-A′: 931 tagged voxels, x 1891 … 1914, y 56 … 66, z −2769 … −2755 (it fits the footprint on both axes). Of the
+ *   scan's 41 rims of finite caves of at most 1,000 voxels inside the disc, it is the one whose drain keeps the most
+ *   due past the cap (570 updates deferred at tick 200, 43,184 over ticks 150-250), so the reload carries deferred
+ *   ticks;
  * - tick 20: stone placed across the spring's fall, in its outlet (level-1 water), so the fall pulls back;
  * - tick 40: a bucket's 8/8 (`WATER_SOURCE | FLUID_FINITE`) placed in the air on land (snow below, no water within 4);
  * - tick 60: a sand block broken beside the sea (sea level, the sea at x − 1), so the sea flows into it;
@@ -1551,7 +1556,7 @@ const dt1Click = (x: number, y: number, z: number, value: number, seen: number):
  * Every edit's column lies inside the disc.
  */
 export const DT1_SIM_EDITS: readonly { readonly atTick: number; readonly edit: Edit }[] = [
-  { atTick: 0, edit: dt1Click(1854, 29, -2838, AIR << 8, STONE << 8) },
+  { atTick: 0, edit: dt1Click(1900, 58, -2757, AIR << 8, GRAVEL << 8) },
   { atTick: 20, edit: dt1Click(1896, 97, -2815, STONE << 8, (AIR << 8) | 17) },
   { atTick: 40, edit: dt1Click(1864, 92, -2824, (AIR << 8) | WATER_SOURCE | FLUID_FINITE, AIR << 8) },
   { atTick: 60, edit: dt1Click(1843, 63, -2860, AIR << 8, SAND << 8) },
