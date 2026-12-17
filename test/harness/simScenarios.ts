@@ -1119,22 +1119,28 @@ export const WORST_FLOODS: readonly WorstFlood[] = [
 export const F2_FLOOD: WorstFlood = WORST_FLOODS.find((f) => f.kind === 'pastedWater')!;
 
 /**
- * F2's flood on the quick tier (rulings R29's rule kept; SP7d approval II): no full-drain paste fits a quick job (the
- * 18 scanned rest after 50.2 M to 219.3 M updates, 249 to 930 s locally), so CI reads the heaviest scanned flood of
- * either kind (by updates to rest) whose run to rest, its region's generation included, projects ≤ 5:20 in a
- * metrics-quick job (the file's cold local time × 1.69 + 25 s, SP7c Task 38's method): a paste breached on a side face
- * above its floor, so the water at and above the breach's layer drains. Task 21's quick family (Step 1): the scan's
- * top side breaches per region, each box placed with its layer h (2, 4, …) at the breach's height. The pin: the default
- * region (−16, −16)'s 64 × 32 × 16 box at (−212, −54, −93), breached on its north face at (−180, −32, −94), layer 22
- * (its top 10 layers, 10,240 voxels, drain into the 467,199-voxel net): at rest after 214,359 ticks and 37.6 M updates,
- * 129.6 s locally (2026-12-17). The same breach at layer 20 (45.9 M, 148.9 s) and the default region (16, −16)'s at
- * layer 20 (36.3 M, 160.5 s) project past 5:20; every lighter fitting run read 0.2 M to 28.4 M. Its region the box's and
- * the net's bounding columns plus 4 rings: at rest nothing parked and no touched column's 7 × 7 outside it. The full
- * tier reads `F2_FLOOD`; the same bounds gate both.
+ * F2's flood on the quick tier (SP7d approval II; re-pinned lighter by Task 21b, the user's choice 2026-12-17, "Más
+ * ligera solo en CI (Recomendado)", rulings R30): no full-drain paste fits a quick job (the 18 scanned rest after
+ * 50.2 M to 219.3 M updates, 249 to 930 s locally), so CI reads a paste breached on a side face above its floor (the
+ * water at and above the breach's layer drains): the heaviest candidate (by updates to rest) whose quick `rest` job
+ * projects ≤ 5:20 on an EPYC 7763 draw. The 7763 rule (Task 21b, from CI run 49969495360's quick `rest`, 7:34: the
+ * file's first F2 test 302.4 s against 137.1 s locally, ×2.21; noise 289 s; the file's other tests 126 s; overhead
+ * 23 s): max(289 s, 126 s + 2.21 × the flood test's cold local seconds) + 23 s ≤ 320 s, so the flood test ≤ about 77 s
+ * locally, cold (its region cache moved away, `--maxWorkers=3`). Task 21's quick family (Step 1: the scan's top side
+ * breaches per region, each box placed with its layer h at the breach's height) and more layers of its default box,
+ * re-verified at HEAD (no fluid inside, the shell solid and dry, the breach on it beside the net's air) and timed cold
+ * one at a time (Task 21b, 2026-12-17): the default region (−16, −16)'s 64 × 32 × 16 box breached at (−180, −32, −94)
+ * at layer 22 (Task 21's pin: 37.6 M, 137.1 s, 7:32), 24 (28.4 M, 103.1 s, 6:17), 25 (24.6 M, 89.9 s, 5:48) and 26
+ * (20.4 M, 75.2 s, 5:15); archipelago's at layer 21 (19.5 M, 68.6 s, 5:12). The pin, the heaviest that fits:
+ * archipelago (−8, −32)'s 32³ box at (90, 27, −291), breached on its west face at (89, 47, −275), layer 20 (its top 12
+ * layers, 12,288 voxels, drain into the 355,150-voxel net): at rest after 245,137 ticks and 21.5 M updates, the flood
+ * test 74.4 s locally cold (5:13 on the rule). Its region the box's and the net's bounding columns plus 4 rings: at
+ * rest nothing parked and no touched column's 7 × 7 outside it. The full tier reads `F2_FLOOD`; the same bounds gate
+ * both.
  */
 export const F2_QUICK_FLOOD: WorstFlood = {
-  kind: 'pastedWater', group: 'default', profile: 'default', seed: '42', region: { cx0: -20, cz0: -20, w: 25, h: 22 },
-  breach: [-180, -32, -94], bodyVoxels: 32_768, netVoxels: 467_199, busyP95Ms: 1.27, paste: { box: [-212, -54, -93, -148, -22, -77] },
+  kind: 'pastedWater', group: 'presets', profile: 'archipelago', seed: '42', region: { cx0: -11, cz0: -26, w: 23, h: 22 },
+  breach: [89, 47, -275], bodyVoxels: 32_768, netVoxels: 355_150, busyP95Ms: 1.11, paste: { box: [90, 27, -291, 122, 59, -259] },
 };
 
 /** The flood F2 reads on `tier`: `F2_FLOOD` on full, `F2_QUICK_FLOOD` on quick (fast reads no F2). */
