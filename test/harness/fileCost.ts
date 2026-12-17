@@ -33,6 +33,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // (its region cache removed, as CI's `rest` saves none; pinned to 4 CPUs, 3 workers): 127.3 s with F2's quick flood
     // to rest, beside noise 158.4 s (was 20, estimated at Task 36); `rest`'s two longest files start together. Re-read at
     // MP3 from CI cold run 48106467555 (rulings R34 m-2, R38): 142.7 s with F2's quick flood at cap 256 (quick `rest` 2:51).
+    // SP7d Task 21 (2026-12-17): fluidSim re-read cold locally (region cache moved away, --maxWorkers=3) after F2's re-pose:
+    // 173.0 s (F2's quick flood 137.1 s of it); × 1.69 + 25 s = 5:17.
     // SP7c Task 41b (rulings R40): DT1's sim part moved from `region` into `dt1Sim` (quick `rest`); both read from CI run
     // 48134738565 (Task 41's push): `region` 293.6 s less its sim test's 44.1 s (was 201.8), `dt1Sim` that test's 44.1 s.
     // SP7d Task 11c (rulings R20): `caves` measures its default group in two parts (`METRICS_CAVE_PART`, in `caves` and
@@ -43,7 +45,7 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // `CAVE_REGION_COST`); its file estimated 125-165 s from Task 11c's three-region part (90.5-119.1 s × 209.9 / 151.4),
     // still below the biomes group's, so the entry stays.
     caves: 194.2, edit: 230.1, persist: 229.8, terrain: 229.7, clipboard: 212.3, region: 249.5, apply: 199.4,
-    waterfalls: 187.5, surface: 181.4, params: 172.2, light: 164, render: 161.7, fluidSim: 142.7, noise: 128.7,
+    waterfalls: 187.5, surface: 181.4, params: 172.2, light: 164, render: 161.7, fluidSim: 173.0, noise: 128.7,
     stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, g1: 0.2, blocks: 0,
   }),
   ...costs('metrics-fast', 'test/metrics', '.metric.ts', {
