@@ -1,0 +1,269 @@
+{
+  "id": "sp7d.water.examples",
+  "seed": "42",
+  "source": "SP7d Task 24 (spec §12.1, D8): a scratch scan at 87fa1401, never committed, over SP7c Task 45's fourteen 32 × 32 regions of seed '42' (its water.examples.json source: default (-16, -16), (16, -16), (-16, 16), (16, 16), (-48, -16), (48, -16); large_biomes (-16, -16); archipelago R(1, -2); amplified R(-5, -1), (-56, 8), (-24, -24); floating_islands R(-2, -1), (0, -24), (-32, 8)), each generated to L through the harness (genRegion) and its water classified by createPermanence under rule R-A′ (D11) and the shared path (D12). smallCave: every 6-connected generated water body of 200 … 1,000 voxels inside its region whose voxels all read CLASS_FINITE and whose bounding box fits R-A′'s footprint (footprintFitsAxis on x and z; 467 such bodies counted per region), its rims (a solid voxel beside the body with dry air, not above it, over a drop or in a dry net of 50 voxels or more), an eye per rim (a dry voxel 6 … 12 blocks away with its 3 × 3 × 3 dry, clear lines to the rim and to a body voxel); the 14 largest bodies with an eye, two rims each, were opened on a store-backed engine (the handler's hooks, looseFluid) and ticked to rest or 300 s, the eyes of the draining ones re-scored by the body voxels they see that drained by 60 s; SP7c's candidate read first. floodedCave, springFall, farSeaCave, bucketPlain, lakeRim, lakeBySea: SP7c's poses re-read (each pose's voxels' class by classOf, its body the 6-connected generated water from its water voxel inside the region); bucketPlain's actions and springFall's extra stone run on the store-backed engine. Each pose carries its provenance (tier, head), its action (the edits and takes the review replays, afterS seconds after the first), its body's class, size and fit, and a note.",
+  "poses": {
+    "smallCave": {
+      "x": -259.5,
+      "y": -2.5,
+      "z": -226.5,
+      "yaw": 218.1,
+      "pitch": -56.7,
+      "voxel": [
+        -263,
+        -10,
+        -226
+      ],
+      "profile": "floating_islands",
+      "region": "seed '42' floating_islands R(-2, -1)",
+      "distance": 346.0585210625509,
+      "tier": "tool",
+      "head": "87fa1401828783bd3ff75e9037ca9bbedb9688f3",
+      "action": [
+        {
+          "at": [
+            -263,
+            -10,
+            -226
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "class": "finite",
+      "voxels": 714,
+      "fits": true,
+      "note": "the small water that still drains (proposal 2, replacing floodedCave): a closed cave body of 714 generated water voxels, all cave-tagged, x -280 … -261, y -10 … 9, z -226 … -215 (it fits R-A′'s footprint on both axes: columns -18 … -17 and -15 … -14), every voxel classed finite by createPermanence; the rim (-263, -10, -226), solid, holds the body's water on its +x side and dry air over a drop on its -z side, the drop into a dry net past 20,000 voxels, and all 714 voxels lie at or above it. Opened on a store-backed engine (the handler's hooks, looseFluid), it drains: 56 voxels lowered at 10 s, 175 at 60 s, at rest after 3,107 ticks (155 s) with 176 voxels lowered (1,290 eighths gone through the gap, the water reaching 22 blocks from the rim), the rest of the body below the gap left standing. The eye 7.7 blocks away, above on the dry side, its 3 × 3 × 3 dry before and after 60 s, seeing the rim and 15 of the body's voxels on clear lines, all 15 lowered by 60 s, facing the rim and their centroid. SP7c's candidate (the other pond, 464 voxels, default (-48, -16), its note at sp7c/water.examples.json:34) was read first: all 464 voxels classed finite (its proto lake, 193 voxels, x -658 … -642, fits), but its generated body spans x -658 … -640, past column -42's footprint (max -640 > -642), so it does not fit and is not taken"
+    },
+    "floodedCave": {
+      "x": 180.5,
+      "y": -4.5,
+      "z": -0.5,
+      "yaw": 75,
+      "pitch": -8.1,
+      "voxel": [
+        187,
+        -6,
+        -1
+      ],
+      "profile": "default",
+      "region": "seed '42' default (-16, -16)",
+      "distance": 187.50066666548148,
+      "tier": "tool",
+      "head": "87fa1401828783bd3ff75e9037ca9bbedb9688f3",
+      "action": [
+        {
+          "at": [
+            187,
+            -6,
+            -1
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "class": "permanent",
+      "voxels": 157007,
+      "fits": false,
+      "note": "SP7c's link (L15's former rim, def110k): the water above the rim (187, -6, -1) now reads permanent (its body, 6-connected generated water from (187, -5, -1), holds 157,007 cave-tagged voxels in this region, x 153 … 255, z -46 … 137, and runs past the region's edge, so it is larger than 1,000 voxels and does not fit R-A′'s footprint); the rim broken lets out a flow of at most 12 blocks into the dry net and the cave stays full. SP7c's pose and its yaw (Task 45's review I-3) kept"
+    },
+    "springFall": {
+      "x": -632,
+      "y": 99.5,
+      "z": -100,
+      "yaw": 301.4,
+      "pitch": -9.5,
+      "voxel": [
+        -653,
+        105,
+        -113
+      ],
+      "profile": "amplified",
+      "region": "seed '42' amplified R(-5, -1)",
+      "distance": 662.1272536302973,
+      "tier": "tool",
+      "head": "87fa1401828783bd3ff75e9037ca9bbedb9688f3",
+      "action": [
+        {
+          "at": [
+            -653,
+            105,
+            -113
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -653,
+            100,
+            -113
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 2
+        },
+        {
+          "at": [
+            -653,
+            105,
+            -113
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 20
+        }
+      ],
+      "class": "permanent",
+      "voxels": 195893,
+      "fits": false,
+      "note": "SP7c's link (SP7b's waterfall1): the outlet (-653, 105, -113) (fluid 17), the spring beside it and the fall under it (y 85 … 104) read permanent, joined to the lake (lakeBySea's: 195,893 generated water voxels with its fall and spills, x -685 … -482, z -232 … -12; SP7c counted 195,014 in the lake). Stone into the outlet at 0 s (the fall pulls back), a stone into the cut fall's column at (-653, 100, -113) at 2 s (§12.1: extra blocks only divert a stream of at most 12 blocks), the outlet broken at 20 s: the fall comes back down onto the stone and falls on beside it, one block over; at 45 s every changed voxel lies within 1 block (horizontally) of the fall's column and the lake's surface voxel holds its generated water (on a store-backed engine)"
+    },
+    "farSeaCave": {
+      "x": -80.5,
+      "y": -39.5,
+      "z": 578.5,
+      "yaw": 345,
+      "pitch": 15.9,
+      "voxel": [
+        -81,
+        -38,
+        571
+      ],
+      "profile": "default",
+      "region": "seed '42' default (-16, 16) 32 × 32",
+      "distance": 577.1416637187094,
+      "tier": "tool",
+      "head": "87fa1401828783bd3ff75e9037ca9bbedb9688f3",
+      "action": [
+        {
+          "at": [
+            -81,
+            -38,
+            571
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "class": "permanent",
+      "voxels": 47715,
+      "fits": false,
+      "note": "SP7c's link: the body behind the rim (-81, -38, 571) (SP7c: a finite body of 11,698 voxels that drained) now reads permanent: its generated water, 6-connected from (-81, -38, 570), holds 47,715 voxels in this region (43,414 cave-tagged; x -210 … -31, z 450 … 588), far past 1,000 voxels and R-A′'s footprint; the rim broken lets out a flow of at most 12 blocks and the cave stays full. SP7c's pose and its yaw kept"
+    },
+    "bucketPlain": {
+      "x": -245.5,
+      "y": 126.5,
+      "z": 33.5,
+      "yaw": 151.4,
+      "pitch": -41.3,
+      "voxel": [
+        -243,
+        121,
+        40
+      ],
+      "profile": "floating_islands",
+      "region": "seed '42' floating_islands R(-2, -1)",
+      "distance": 245.85869925630044,
+      "tier": "tool",
+      "head": "87fa1401828783bd3ff75e9037ca9bbedb9688f3",
+      "action": [
+        {
+          "at": [
+            -243,
+            121,
+            40
+          ],
+          "state": 0,
+          "fluid": 144,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -243,
+            121,
+            40
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 15,
+          "take": true
+        },
+        {
+          "at": [
+            -243,
+            120,
+            37
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 16,
+          "take": true
+        }
+      ],
+      "class": "permanent",
+      "voxels": 121536,
+      "fits": false,
+      "note": "SP7c's place: the flat 5 × 5 at the lake's level, the plain voxel (-243, 121, 40) dry air over the ground; the lake's surface voxel (-243, 120, 37), 3 blocks away, reads permanent (its body 121,536 generated water voxels, x -491 … -186, z 6 … 127, past the region's edge; SP7c counted 121,334). A full bucket (144) on the plain at 0 s spreads into 5 voxels along z 38 … 42 and rests within 19 ticks; the empty bucket's take at the same voxel at 15 s (the gather-take, §9.3) gathers the 4 others and leaves nothing; a take on the lake's voxel at 16 s is refused 'permanent' (D4: no dent). Read on a store-backed engine; the page replays it through __wiTest.take. SP7c's link posted a plain set, not a take, so its action is rewritten"
+    },
+    "lakeRim": {
+      "x": -312.5,
+      "y": 144.5,
+      "z": -25.5,
+      "yaw": 352.9,
+      "pitch": -68,
+      "voxel": [
+        -313,
+        131,
+        -27
+      ],
+      "profile": "default",
+      "region": "seed '42' default (-48, -16) 32 × 32",
+      "distance": 313.62158726720327,
+      "tier": "tool",
+      "head": "87fa1401828783bd3ff75e9037ca9bbedb9688f3",
+      "action": [
+        {
+          "at": [
+            -313,
+            131,
+            -27
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "class": "finite",
+      "voxels": 89,
+      "fits": true,
+      "note": "SP7c's link, re-read under the shared path (D12): the 89-voxel pond and spill (35 cave-tagged, x -318 … -311, z -43 … -25; its proto lake 23 voxels) are all classed finite and fit R-A′'s footprint, so it is kept as SP7c's: opened at the rim (-313, 131, -27), it still drains"
+    },
+    "lakeBySea": {
+      "x": -644.5,
+      "y": 99.5,
+      "z": -104.5,
+      "yaw": 5.2,
+      "pitch": -77.5,
+      "voxel": [
+        -637,
+        87,
+        -112
+      ],
+      "profile": "amplified",
+      "region": "seed '42' amplified R(-5, -1)",
+      "distance": 646.1923088369283,
+      "tier": "tool",
+      "head": "87fa1401828783bd3ff75e9037ca9bbedb9688f3",
+      "action": [],
+      "class": "permanent",
+      "voxels": 195893,
+      "fits": false,
+      "note": "SP7c's link: the lake's surface voxel (-637, 87, -112) now reads permanent (springFall's lake, 195,893 generated water voxels with its fall and spills; SP7c: finite, 195,014 in the lake), 15.3 blocks from the sea's surface at (-652, 61, -109), which reads permanent too; no action, one shot"
+    }
+  }
+}

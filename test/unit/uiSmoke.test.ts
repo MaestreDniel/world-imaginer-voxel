@@ -129,6 +129,8 @@ import {
 import {
   SIM_HUD_MS, SIM_HUD_RE, SIM_TICKED_MS, simHudLine, simStepQuery, SMOKE_FULL_BUCKET, SP7C_ACTIONS, SP7C_AT, SP7C_NIGHT_VISION, SP7C_POSE_IDS, SP7C_POSES,
   SP7C_SEQUENCES, SP7C_SHOTS, sp7cLink, sp7cPose, sp7cShotFile, sp7cShotQuery, type Sp7cAction,
+  SP7D_ACTIONS, SP7D_AT, SP7D_NIGHT_VISION, SP7D_POSE_IDS, SP7D_POSES, SP7D_SEQUENCES, SP7D_SHOTS, sp7dLink, sp7dPose, sp7dShotFile, sp7dShotQuery,
+  type Sp7dAction, type Sp7dPoseId,
   SHOT_MIN_TPS, SHOT_POLL_MS, SHOT_QUIET_MS, SHOT_TPS, simSecondsAt, type SimClockState,
 } from '../tools/uiSmoke';
 import { SIM_TPS } from '../../src/core/constants';
@@ -3247,5 +3249,165 @@ describe('UI smoke test: SP7c\'s review links, shot sequences and the sim step (
     }
     expect(section).toContain('**Cut-line item 2:');
     expect(section).toContain('`lakeRim`');
+  });
+});
+
+describe('SP7d\'s review links (SP7d spec §12.1)', () => {
+  type Sp7dFilePose = {
+    x: number; y: number; z: number; yaw: number; pitch: number; voxel: [number, number, number]; profile: Sp7aProfile; region: string; distance: number;
+    tier: string; head: string; action: Array<{ at: [number, number, number]; state: number; fluid: number; afterS: number; take?: true }>;
+    class: 'finite' | 'permanent'; voxels: number; fits: boolean; note: string;
+  };
+  /** The committed SP7d review poses (Task 24's scratch scans; each with its tier, head, action and body). */
+  const readSp7d = () => JSON.parse(readFileSync(new URL('../../docs/superpowers/specs/assets/sp7d/water.examples.json', import.meta.url), 'utf8')) as {
+    id: string; seed: string; source: string; poses: Record<string, Sp7dFilePose>;
+  };
+  const src = readFileSync(new URL('../tools/uiSmoke.ts', import.meta.url), 'utf8');
+  /** The body of the tool's function `name` (to its closing brace at the line start). */
+  const body = (name: string): string => {
+    const start = src.indexOf(`async function ${name}(`);
+    expect(start, name).toBeGreaterThan(-1);
+    return src.slice(start, src.indexOf('\n}\n', start));
+  };
+  /** The plan's links in order. */
+  const LINKS: readonly Sp7dPoseId[] = ['smallCave', 'floodedCave', 'springFall', 'farSeaCave', 'bucketPlain', 'lakeRim', 'lakeBySea'];
+
+  test('SP7D_POSES and SP7D_ACTIONS mirror the committed poses and actions', () => {
+    const file = readSp7d();
+    expect([file.id, file.seed]).toEqual(['sp7d.water.examples', '42']);
+    expect(SP7D_POSE_IDS).toEqual(LINKS);
+    expect(Object.keys(file.poses)).toEqual(LINKS);
+    expect(Object.keys(SP7D_ACTIONS)).toEqual(LINKS);
+    for (const id of SP7D_POSE_IDS) {
+      const e = file.poses[id]!;
+      expect(Object.keys(e), id).toEqual(['x', 'y', 'z', 'yaw', 'pitch', 'voxel', 'profile', 'region', 'distance', 'tier', 'head', 'action', 'class', 'voxels', 'fits', 'note']);
+      expect(['tool', 'quick', 'full'], id).toContain(e.tier);
+      expect(e.head, id).toMatch(/^[0-9a-f]{40}$/);
+      expect(e.distance, id).toBeCloseTo(Math.hypot(e.voxel[0] + 0.5, e.voxel[2] + 0.5), 9);
+      expect(SP7D_POSES[id], id).toEqual({ x: e.x, y: e.y, z: e.z, yaw: e.yaw, pitch: e.pitch, profile: e.profile });
+      expect(SP7D_ACTIONS[id], id).toEqual(e.action);
+      const { at: _at, ...opened } = sp7dPose(id);
+      expect(opened, id).toEqual(SP7D_POSES[id]);
+      // The action's first edit is at the pose's voxel (none for lakeBySea), at 0 s.
+      if (e.action.length > 0) expect([e.action[0]!.at, e.action[0]!.afterS], id).toEqual([e.voxel, 0]);
+    }
+    // Every link SP7d re-uses opens SP7c's pose; every body but smallCave's and lakeRim's pond reads permanent now.
+    for (const id of ['floodedCave', 'springFall', 'farSeaCave', 'bucketPlain', 'lakeRim', 'lakeBySea'] as const) expect(SP7D_POSES[id], id).toEqual(SP7C_POSES[id]);
+    expect(LINKS.map((id) => file.poses[id]!.class)).toEqual(['finite', 'permanent', 'permanent', 'permanent', 'permanent', 'finite', 'permanent']);
+    const states = SP7D_POSE_IDS.flatMap((id) => SP7D_ACTIONS[id].map((a) => `${a.state}/${a.fluid}`));
+    expect(new Set(states)).toEqual(new Set([`${AIR}/0`, `${STONE}/0`, `${AIR}/${SMOKE_FULL_BUCKET}`]));
+    // springFall: SP7c's two edits, plus a stone into the cut fall's column at 2 s.
+    expect(SP7D_ACTIONS.springFall.map((a) => [a.state, a.afterS])).toEqual([[STONE, 0], [STONE, 2], [AIR, 20]]);
+    expect([SP7D_ACTIONS.springFall[0]!.at, SP7D_ACTIONS.springFall[2]!.at]).toEqual([SP7C_ACTIONS.springFall[0]!.at, SP7C_ACTIONS.springFall[1]!.at]);
+    expect([SP7D_ACTIONS.springFall[1]!.at[0], SP7D_ACTIONS.springFall[1]!.at[2]]).toEqual([SP7C_ACTIONS.springFall[0]!.at[0], SP7C_ACTIONS.springFall[0]!.at[2]]);
+  });
+
+  test('smallCave is a closed finite body of 200-1,000 voxels that fits R-A′ (the scan\'s record)', () => {
+    const e = readSp7d().poses.smallCave!;
+    expect(e.voxels).toBeGreaterThanOrEqual(200);
+    expect(e.voxels).toBeLessThanOrEqual(1000);
+    expect([e.fits, e.class]).toEqual([true, 'finite']);
+    expect(SP7D_ACTIONS.smallCave).toEqual([{ at: e.voxel, state: AIR, fluid: 0, afterS: 0 }]);
+  });
+
+  test('bucketPlain places, takes, and takes on the big lake', () => {
+    expect(SP7D_ACTIONS.bucketPlain.map((a) => [a.afterS, a.take === true])).toEqual([[0, false], [15, true], [16, true]]);
+    const [place, take, lake] = SP7D_ACTIONS.bucketPlain as readonly [Sp7dAction, Sp7dAction, Sp7dAction];
+    expect(place.fluid).toBe(SMOKE_FULL_BUCKET);
+    // The take at the voxel the bucket was poured into; the lake's take at SP7c's lake voxel, its body permanent.
+    expect(take.at).toEqual(place.at);
+    expect([take.state, take.fluid, lake.state, lake.fluid]).toEqual([AIR, 0, AIR, 0]);
+    expect(lake.at).toEqual(SP7C_ACTIONS.bucketPlain[1]!.at);
+    expect(readSp7d().poses.bucketPlain!.voxels).toBeGreaterThan(1000);
+    expect(SP7D_POSE_IDS.filter((id) => SP7D_ACTIONS[id].some((a) => a.take === true))).toEqual(['bucketPlain']);
+  });
+
+  test('each SP7d link\'s `at` is SP7A_AT\'s corner of its eye\'s voxel on its own profile\'s generator (terrainSolidAt)', () => {
+    expect(Object.keys(SP7D_AT)).toEqual([...SP7D_POSE_IDS]);
+    const dcs = new Map<Sp7aProfile, ReturnType<typeof createDensityContext>>();
+    const densityOf = (profile: Sp7aProfile) => {
+      let dc = dcs.get(profile);
+      if (dc === undefined) dcs.set(profile, dc = createDensityContext(createGenContext(seedFromInput('42'), resolveProfile(profile))));
+      return dc;
+    };
+    for (const id of SP7D_POSE_IDS) {
+      const pose = sp7dPose(id);
+      const dc = densityOf(pose.profile);
+      const solid = (x: number, y: number, z: number): boolean => terrainSolidAt(aquiferOf(dc.ctx), dc, x, y, z);
+      const [vx, vy, vz] = [Math.floor(pose.x), Math.floor(pose.y), Math.floor(pose.z)];
+      expect(solid(vx, vy, vz), `${id}: its eye's voxel is open`).toBe(false);
+      const [fx, , fz] = lookVector(pose.yaw, 0);
+      const corners: Array<[number, number]> = [[vx, vz], [vx + 1, vz], [vx, vz + 1], [vx + 1, vz + 1]];
+      const solids = corners.map(([ax, az]) => ([[-1, -1], [0, -1], [-1, 0], [0, 0]] as const)
+        .filter(([dx, dz]) => solid(ax + dx, vy, az + dz))
+        .map(([dx, dz]) => [dx + 0.5, dz + 0.5] as const));
+      const clear = solids.findIndex((s) => s.length === 0);
+      const k = clear >= 0 ? clear : solids.findIndex((s) => s.every(([ox, oz]) => ox * fx + oz * fz < -1e-9));
+      expect(k, `${id}: a corner of its eye's voxel`).toBeGreaterThanOrEqual(0);
+      expect(SP7D_AT[id], id).toEqual(corners[k]);
+      expect(pose.at, id).toEqual(SP7D_AT[id]);
+    }
+  });
+
+  test('an SP7d link opens seed 42 on the pose\'s profile in flight at RD 12 (`/?at=x,z&y=…&yaw=…&pitch=…&rd=12#<hash>`); its shot\'s page the same place on batch with the hook, in the capture mode', () => {
+    for (const id of SP7D_POSE_IDS) {
+      const pose = sp7dPose(id);
+      const link = sp7dLink(id);
+      expect(link, id).toMatch(/^\/\?at=-?\d+,-?\d+&y=-?[\d.]+&yaw=[\d.]+&pitch=-?[\d.]+&rd=12#/);
+      const url = new URL(link, 'http://127.0.0.1');
+      expect(url.hash, id).toBe(profileHash(pose.profile));
+      expect(decodeMapState(url.hash.slice(1)).state, id).toEqual({ ...DEFAULT_MAP_STATE, profile: pose.profile });
+      const q = parseWorldQuery(url.searchParams);
+      expect(q.at, id).toEqual({ x: SP7D_AT[id][0], z: SP7D_AT[id][1] });
+      expect([q.y, q.yaw, q.pitch, q.rd, q.renderer, q.world, q.shot], id).toEqual([pose.y, pose.yaw, pose.pitch, SHOT_RD, null, null, false]);
+      const here = new URL(hereUrl(pose, null, profileHash(pose.profile)), 'http://127.0.0.1').searchParams;
+      expect([url.searchParams.get('yaw'), url.searchParams.get('pitch')], id).toEqual([here.get('yaw'), here.get('pitch')]);
+      const shot = new URL(`/${sp7dShotQuery(id)}`, 'http://127.0.0.1');
+      const sq = parseWorldQuery(shot.searchParams);
+      expect([sq.at, sq.y, sq.yaw, sq.pitch, sq.rd, sq.renderer, sq.shot, shot.searchParams.get('wiTest'), shot.hash], id)
+        .toEqual([q.at, q.y, q.yaw, q.pitch, SHOT_RD, 'batch', true, '1', url.hash]);
+    }
+    // The links SP7d re-uses open where SP7c's do.
+    for (const id of ['floodedCave', 'springFall', 'farSeaCave', 'bucketPlain', 'lakeRim', 'lakeBySea'] as const) expect(sp7dLink(id), id).toBe(sp7cLink(id));
+  });
+
+  test('--shots writes SP7d\'s sequences (spec §12.1): smallCave 0, 60 s; floodedCave 0, 30; springFall 5, 25, 45; farSeaCave 0, 60; bucketPlain 0, 10, 20; lakeRim 0, 60; lakeBySea one; each PNG committed in assets/sp7d at 1400 × 900', () => {
+    expect(SP7D_SEQUENCES).toEqual({
+      smallCave: [0, 60], floodedCave: [0, 30], springFall: [5, 25, 45], farSeaCave: [0, 60], bucketPlain: [0, 10, 20], lakeRim: [0, 60],
+    });
+    expect(SP7D_NIGHT_VISION).toEqual(['smallCave', 'floodedCave', 'farSeaCave']);
+    expect([sp7dShotFile('smallCave', 60), sp7dShotFile('lakeBySea', null)]).toEqual(['review-small-cave-60s.png', 'review-lake-by-sea.png']);
+    expect(SP7D_SHOTS).toEqual([
+      ...[0, 60].map((t) => `review-small-cave-${t}s.png`), ...[0, 30].map((t) => `review-flooded-cave-${t}s.png`),
+      ...[5, 25, 45].map((t) => `review-spring-fall-${t}s.png`), ...[0, 60].map((t) => `review-far-sea-cave-${t}s.png`),
+      ...[0, 10, 20].map((t) => `review-bucket-plain-${t}s.png`), ...[0, 60].map((t) => `review-lake-rim-${t}s.png`), 'review-lake-by-sea.png',
+    ]);
+    for (const file of SP7D_SHOTS) {
+      const png = readFileSync(new URL(`../../docs/superpowers/specs/assets/sp7d/${file}`, import.meta.url));
+      expect(png.subarray(1, 4).toString('latin1'), file).toBe('PNG');
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], file).toEqual([VIEWPORT.width, VIEWPORT.height]);
+    }
+    const shots = body('sp7dShots');
+    expect(shots).toContain('for (const id of SP7D_POSE_IDS) {');
+    expect(shots).toContain('openCavePage(t, sp7dShotQuery(id), ');
+    expect(shots).toContain("storeShotSettings(p, night, 'fancy')");
+    expect(shots.indexOf('holds(t, STREAM_SETTLED, ')).toBeLessThan(shots.indexOf('holds(t, REVEALS_IDLE, '));
+    expect(shots.indexOf('holds(t, REVEALS_IDLE, ')).toBeLessThan(shots.indexOf('const sim: SimClockState = { base: await simTicksOf(p)(), skipped: 0 };'));
+    expect(shots).toContain('sp7dActions(p, id, sim, ');
+    expect(shots).toContain('const at = await simSecondsAt(simTicksOf(p), sim, s);');
+    expect(shots).toContain('const lateS = after / SHOT_TPS + sim.skipped - s;');
+    expect(shots).toContain('at !== null && (at.rest || lateS <= SHOT_LATE_MAX_S)');
+    // The replies checked against 'ok', the lake's take against 'permanent' (sp7dReplies).
+    expect(shots).toContain('const expected = sp7dReplies(actions);');
+    expect(src).toContain("return poured.has(key) ? 'ok' : 'permanent';");
+    // A take replayed through the hook's take, any other edit through its edit.
+    const actions = body('sp7dActions');
+    expect(actions).toContain('simSecondsAt(simTicksOf(p), sim, a.afterS)');
+    expect(actions).toContain('else if (a.take === true) out.push(await p.eval<string>(`__wiTest.take(${a.at.join(\', \')})`));');
+    expect(actions).toContain('__wiTest.edit(${a.at.join(\', \')}, ${a.state}, ${a.fluid})');
+    // The shots run right after SP7c's, under --shots only.
+    const run = body('runSim');
+    expect(run.indexOf('await sp7dShots(t);')).toBeGreaterThan(run.indexOf('await simShots(t);'));
+    expect(run.indexOf('await simShots(t);')).toBeGreaterThan(run.indexOf('if (t.shots === null) return;'));
   });
 });
