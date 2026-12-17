@@ -25,7 +25,8 @@ const DIR = 'test/metrics';
  * (`METRICS_U2_PART=k/n`, `parseU2Part` and `u2PartLeaves` in src/metrics/liveness.ts), its two parts in two existing
  * shards whose envs partition `params.metric.ts` (0/2 in `region-params`, 1/2 in `render`; not `METRICS_SLICE`, so no
  * merge), so the job count stays 20. SP7c's metric files run in `rest`: `fluidSim.metric.ts` (F1-F3, Task 36) and
- * `dt1Sim.metric.ts` (DT1's sim part, out of `region.metric.ts` since Task 41b).
+ * `dt1Sim.metric.ts` (DT1's sim part, out of `region.metric.ts` since Task 41b). SP7d Task 21c (rulings R33): F2 left
+ * `fluidSim.metric.ts` for `fluidSimF2.metric.ts`, which rides `surface-large-slice-0` whole (below).
  */
 export const SHARDS = {
   // SP6b spec §13 L1, L2: T1-T5 by profile (`METRICS_PROFILES`; terrain.metric.ts draws every profile's columns and
@@ -55,7 +56,15 @@ export const SHARDS = {
   'terrain-large-waterfalls-slice-1': {
     files: [`${DIR}/terrain.metric.ts`, `${DIR}/waterfalls.metric.ts`], env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '1/2' },
   },
-  'surface-large-slice-0': { files: [`${DIR}/surface.metric.ts`], env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2' } },
+  // SP7d Task 21c (rulings R33): F2's quick flood (`fluidSimF2.metric.ts`, split off `fluidSim.metric.ts`; one serial
+  // run to rest, 201 s of `rest`'s 310 s vitest on an EPYC 7763 in run 50002926509, beside noise.metric.ts's 289 s: the
+  // job 5:34) rides this slice whole (`whole`: it reads neither the profile nor the slice, and no merge reads it), the
+  // metrics-quick job with the most slack (3:19 on a 7763 in runs 49728188735 and 49852904840, its file 175-176 s).
+  'surface-large-slice-0': {
+    files: [`${DIR}/surface.metric.ts`, `${DIR}/fluidSimF2.metric.ts`],
+    env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2' },
+    whole: [`${DIR}/fluidSimF2.metric.ts`],
+  },
   // SP7d Task 11c (its spec §7.1, lever C; rulings R20): the caves' default group's part 1/2 (`caves.metric.ts` with
   // `METRICS_CAVE_PART=1/2`; part 0/2 in `caves` below) rides this slice, the metrics-quick job with the most slack (2:12
   // and 3:01 in Task 11b's cold pair 49871094188, 49872560744, its file 108-160 s), so the job count stays 20.

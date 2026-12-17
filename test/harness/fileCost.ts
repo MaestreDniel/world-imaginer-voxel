@@ -38,6 +38,9 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // SP7d Task 21b (2026-12-17; rulings R30): re-read the same way after F2's quick flood was re-pinned lighter (CI run
     // 49969495360 read quick `rest` 7:34 on an EPYC 7763, the flood's test 302.4 s): 109.5 s (the flood's test 74.2 s of
     // it); on a 7763, max(noise 289 s, 126 s + 2.21 × 74.2 s) + 23 s = 5:13.
+    // SP7d Task 21c (rulings R33): F2's tests left `fluidSim` for `fluidSimF2` (it rides `surface-large-slice-0` whole),
+    // both read from CI run 50002926509's quick `rest` log (an EPYC 7763; the file 307.8 s): `fluidSimF2` F2's tests,
+    // 201.1 s (the breaches test pays the flood), `fluidSim` the rest, 106.7 s (was 109.5, the whole file read locally).
     // SP7c Task 41b (rulings R40): DT1's sim part moved from `region` into `dt1Sim` (quick `rest`); both read from CI run
     // 48134738565 (Task 41's push): `region` 293.6 s less its sim test's 44.1 s (was 201.8), `dt1Sim` that test's 44.1 s.
     // SP7d Task 11c (rulings R20): `caves` measures its default group in two parts (`METRICS_CAVE_PART`, in `caves` and
@@ -48,8 +51,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // `CAVE_REGION_COST`); its file estimated 125-165 s from Task 11c's three-region part (90.5-119.1 s × 209.9 / 151.4),
     // still below the biomes group's, so the entry stays.
     caves: 194.2, edit: 230.1, persist: 229.8, terrain: 229.7, clipboard: 212.3, region: 249.5, apply: 199.4,
-    waterfalls: 187.5, surface: 181.4, params: 172.2, light: 164, render: 161.7, fluidSim: 109.5, noise: 128.7,
-    stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, g1: 0.2, blocks: 0,
+    waterfalls: 187.5, surface: 181.4, params: 172.2, light: 164, render: 161.7, fluidSimF2: 201.1, fluidSim: 106.7,
+    noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, g1: 0.2, blocks: 0,
   }),
   ...costs('metrics-fast', 'test/metrics', '.metric.ts', {
     // `params`: U4 alone since SP7b Task 8 (U2 skipped on fast, rulings R15; 0.3 s locally), was 187.1 with U2.
@@ -57,9 +60,11 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // SP7c Task 41b (rulings R40): from CI run 48134738565 (Task 41's push; fast `rest` 5:53): `persist` 264.7 s (was
     // 136.1), `fluidSim` 65.8 (F1 at cap 256 since Task 39; was 8.5), `region` 129.3 s less its sim test's 63.0 s, 66.3
     // (was 56.8), and `dt1Sim` (DT1's sim part, split off `region`) that test's 63.0 s.
+    // SP7d Task 21c (rulings R33): `fluidSimF2`, F2's tests split off `fluidSim`, on fast F2's flood skipped (its tests
+    // there read F2.tickP95Ms' JSON and the two harness units, under 0.1 s); `fluidSim` keeps F1 and F3.
     caves: 273.1, terrain: 268.7, persist: 264.7, surface: 150, edit: 94.4, clipboard: 92.3,
     region: 66.3, fluidSim: 65.8, dt1Sim: 63, render: 49.1, apply: 47.8, light: 38.2, stream: 37, presets: 23.7, noise: 17.9, biomes: 15,
-    water: 8.9, relief: 6.4, params: 0.3, g1: 0.2, blocks: 0,
+    water: 8.9, relief: 6.4, params: 0.3, g1: 0.2, fluidSimF2: 0, blocks: 0,
   }),
   ...costs('unit', 'test/unit', '.test.ts', {
     // SP7d Task 11 (its spec §7.1, trial D adopted; controller's rulings R14): every unit entry re-read as the mean of

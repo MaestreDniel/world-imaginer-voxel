@@ -199,13 +199,15 @@ describe('data and bundle edges (SP7d D18)', () => {
 
   test('a data edge selects its readers; a deleted asset selects them too', () => {
     const asset = 'docs/superpowers/specs/assets/sp7c/sim-tick.json';
-    const fluidSim = map.rows.filter((r) => r.key.startsWith('metric:test/metrics/fluidSim.metric.ts#')).map((r) => r.key);
+    // F2.tickP95Ms reads it (SP7d Task 21c: F2's tests in fluidSimF2.metric.ts); F1 and F3 do not.
+    const fluidSim = map.rows.filter((r) => r.key.startsWith('metric:test/metrics/fluidSimF2.metric.ts#')).map((r) => r.key);
     expect(fluidSim.length).toBeGreaterThan(0);
     for (const status of ['M', 'D'] as const) {
       const s = selectRows(map, [{ path: asset, status, oldPath: null }]);
       expect(s.full, status).toBeNull();
       const keys = keysOf(s);
       for (const key of [...fluidSim, 'bench:test/bench/noise.bench.ts']) expect(keys.has(key), `${status} ${key}`).toBe(true);
+      expect(keys.has('metric:test/metrics/fluidSim.metric.ts#F1'), status).toBe(false);
       expect([...keys].filter((k) => k.startsWith('metric:test/metrics/g1.metric.ts#')), status).toEqual([]);
     }
     const goldens = selectRows(map, [M('test/goldens.json')]);
@@ -227,7 +229,7 @@ describe('data and bundle edges (SP7d D18)', () => {
   });
 
   test('mapProblems names each kind', () => {
-    const reader = 'test/metrics/fluidSim.metric.ts';
+    const reader = 'test/metrics/fluidSimF2.metric.ts';
     const declared = DATA_EDGES[reader] ?? [];
     expect(declared.length).toBeGreaterThan(0);
     const root = fixture({

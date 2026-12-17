@@ -7,7 +7,9 @@
 // table may slice files by column (SP6b spec §13 Stage 2 item 1; the user's ruling U15): slice shards set
 // `METRICS_SLICE=k/n` and its merge, run by its own job after the table's, sets `merge/n` (`sliceProblems`); and split
 // a file's regions into parts the same way (SP7d Task 11c: `METRICS_CAVE_PART`, the caves' default group), each split
-// variable with its own merge, the merges run together in that job. Each table is a CLI:
+// variable with its own merge, the merges run together in that job. A split shard may also run a file whole (`whole`,
+// SP7d Task 21c: a file that reads none of its split variables, beside the sliced one, merged by no merge). Each table
+// is a CLI:
 //
 //   node .github/scripts/<table>.mjs matrix            the shard names as a JSON array
 //   node .github/scripts/<table>.mjs check             fails unless the shards list the project's files once each
@@ -18,7 +20,7 @@
 // `changes.mjs`) filters `matrix` to the shards holding a selected file and `run` and `merge` to the selected files;
 // `check` still runs on the unfiltered table, so every file keeps exactly one shard.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -27,6 +29,8 @@ import { pathToFileURL } from 'node:url';
 const filesOf = (shard) => (shard === null || Array.isArray(shard) ? shard : shard.files);
 /** A shard's env: an env shard's `env`, else null. */
 const envOf = (shard) => (shard === null || Array.isArray(shard) ? null : shard.env);
+/** A shard's whole files (SP7d Task 21c): an env shard's `whole`, else none. */
+const wholeOf = (shard) => (shard === null || Array.isArray(shard) ? [] : shard.whole ?? []);
 /** Every named file once, in table order. */
 const named = (shards) => [...new Set(Object.values(shards).map(filesOf).filter((f) => f !== null).flat())];
 
@@ -151,20 +155,44 @@ const NOUN = { [SLICE_VAR]: 'slice', [PART_VAR]: 'part' };
 export const splitVarsOf = (shard) => SPLIT_VARS.filter((v) => Object.hasOwn(envOf(shard) ?? {}, v));
 
 /**
+ * The files a shard's split variables split: every file of a shard that sets one but its whole files (`whole`, SP7d Task
+ * 21c: a file that reads none of them, run whole beside the split ones); none for a shard that sets none.
+ */
+export const splitFilesOf = (shard) => (splitVarsOf(shard).length === 0 ? [] : filesOf(shard).filter((f) => !wholeOf(shard).includes(f)));
+
+/**
+ * Whether shard `name`'s run under `selected` runs one of its split files, so it hands a record to the merge job
+ * (ci.yml's upload step reads it from `run`'s `split` output; `changes.mjs`' `quick_merge`). A split shard whose
+ * selected files are all whole writes no record (SP7d Task 21c).
+ */
+export function runsSplit(shards, name, selected) {
+  const args = selectedArgs(shards, name, selected);
+  const split = splitFilesOf(shards[name]);
+  return args.some((f) => split.includes(f));
+}
+
+/**
  * Every rule of `check` on a table's split files and their merges (SP6b spec §13 Stage 2 item 1, the user's ruling U15:
  * the column slices; SP7d Task 11c: the caves' region parts), as messages (none when sound): a shard that sets a split
  * variable sets it to `k/n` (0 ≤ k < n, n ≥ 2); a shard sets `METRICS_SLICE` exactly when its name holds `-slice-`; a
  * split variable some shard sets needs a merge; each merge (`{ files, env }`) sets exactly one split variable, to
  * `merge/n`, with its shards' n, and its env's other variables as each of those shards does (a shard may set more, for
  * the other files it holds); each file of a shard that sets a split variable is merged by a merge of one of the
- * variables it sets; each merge file has parts 0 … n − 1 once each; no file is in two merges, and no two merges set one
- * variable to two values (the merge job runs them in one vitest run, on their envs together).
+ * variables it sets, but its whole files (SP7d Task 21c), each one of the shard's files and no merge's, on a shard that
+ * sets a split variable; each merge file has parts 0 … n − 1 once each; no file is in two merges, and no two merges set
+ * one variable to two values (the merge job runs them in one vitest run, on their envs together).
  */
 export function sliceProblems(shards, merges = []) {
   const errors = [];
   const split = Object.fromEntries(SPLIT_VARS.map((v) => [v, []]));
   for (const [name, shard] of Object.entries(shards)) {
     if (name.includes('-slice-') && !splitVarsOf(shard).includes(SLICE_VAR)) errors.push(`shard ${name} is named as a slice but sets no ${SLICE_VAR}`);
+    const whole = wholeOf(shard);
+    if (whole.length > 0 && splitVarsOf(shard).length === 0) errors.push(`shard ${name} marks whole files but sets no split variable`);
+    for (const f of whole) {
+      if (!filesOf(shard).includes(f)) errors.push(`shard ${name}'s whole file ${f} is not one of its files`);
+      if (merges.some((m) => m.files.includes(f))) errors.push(`shard ${name}'s whole file ${f} is a merge's`);
+    }
     for (const v of splitVarsOf(shard)) {
       const raw = envOf(shard)[v];
       const m = /^(\d+)\/(\d+)$/.exec(raw);
@@ -173,7 +201,7 @@ export function sliceProblems(shards, merges = []) {
         continue;
       }
       if (v === SLICE_VAR && !name.includes('-slice-')) errors.push(`slice shard ${name}: its name must hold '-slice-'`);
-      split[v].push({ name, k: Number(m[1]), n: Number(m[2]), files: filesOf(shard), env: envOf(shard) });
+      split[v].push({ name, k: Number(m[1]), n: Number(m[2]), files: splitFilesOf(shard), env: envOf(shard) });
     }
   }
   const merged = [];
@@ -212,7 +240,7 @@ export function sliceProblems(shards, merges = []) {
     const vars = splitVarsOf(shard);
     // A variable with no merge is reported above, once.
     if (vars.length === 0 || vars.some((v) => !merged.some((m) => m.v === v))) continue;
-    for (const f of filesOf(shard)) {
+    for (const f of splitFilesOf(shard)) {
       if (!merged.some((m) => vars.includes(m.v) && m.merge.files.includes(f))) errors.push(`${NOUN[vars[0]]} shard ${name}'s ${f} is not the merge's`);
     }
   }
@@ -326,6 +354,9 @@ export function shardTool({ project, dir, suffix, shards, merges = [] }) {
         console.error(`::error::${project} shard ${name}: no selected file (SELECTED_FILES)`);
         process.exit(1);
       }
+      // ci.yml uploads a shard's record for the merge job only when this run reads a split file (SP7d Task 21c: a whole
+      // file run alone writes none).
+      if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `split=${runsSplit(shards, name, selected)}\n`);
       runVitest(project, args, shardEnv(shards, name), report);
     },
     merge(report) {

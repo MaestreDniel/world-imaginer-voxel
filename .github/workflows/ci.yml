@@ -215,14 +215,17 @@ jobs:
           path: test/.cache/regions
           key: regions-${{ runner.os }}-metrics-quick-${{ matrix.shard }}-${{ hashFiles('src/core/**', 'src/world/**', 'src/gen/**', 'src/light/**', 'src/mesh/**', 'src/metrics/region.ts', 'src/workers/worldJobs.ts', 'test/harness/**', 'package-lock.json') }}
       - run: node .github/scripts/metricShards.mjs run "$SHARD" "$RUNNER_TEMP/vitest.json"
+        id: shard
         env:
           SHARD: ${{ matrix.shard }}
           SELECTED_FILES: ${{ needs.changes.outputs.selected_quick }}
       # A column slice (a shard named `…-slice-k`, which `check` holds to `METRICS_SLICE=k/n`; SP6b spec §13 Stage 2
       # item 1, the user's ruling U15) and the caves' part 0/2 (`caves`, `METRICS_CAVE_PART=0/2`; part 1/2 rides a slice;
       # SP7d Task 11c) hand their records (test/harness/columnSlices.ts, caveSites.ts) to `metrics-merge`; `overwrite`
-      # replaces an earlier attempt's on a re-run.
-      - if: ${{ contains(matrix.shard, '-slice-') || matrix.shard == 'caves' }}
+      # replaces an earlier attempt's on a re-run. The run step's `split` output says whether its run read a split file
+      # (`runsSplit`, shardLib.mjs): a file a slice shard runs whole (SP7d Task 21c: F2's file in `surface-large-slice-0`)
+      # writes no record, so a run of it alone uploads nothing.
+      - if: ${{ steps.shard.outputs.split == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: slice-${{ matrix.shard }}

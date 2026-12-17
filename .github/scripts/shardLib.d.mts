@@ -1,9 +1,9 @@
 // Types for shardLib.mjs (the test tsconfig has no allowJs; SP4b spec §1.1).
 /**
  * A shard: its files; its files with the env its run sets (SP6b spec §13: a file in several shards whose envs
- * partition it); or the catch-all (null).
+ * partition it), and those of them a split shard runs whole (`whole`, SP7d Task 21c); or the catch-all (null).
  */
-export type Shard = string[] | { files: string[]; env: Record<string, string> } | null;
+export type Shard = string[] | { files: string[]; env: Record<string, string>; whole?: string[] } | null;
 export type Shards = Record<string, Shard>;
 /**
  * A merge of a table's split files (SP6b spec §13 Stage 2 item 1: the column slices; SP7d Task 11c: the caves' parts):
@@ -43,6 +43,10 @@ export const PART_VAR: 'METRICS_CAVE_PART';
 export const SPLIT_VARS: readonly string[];
 
 export function splitVarsOf(shard: Shard): string[];
+
+export function splitFilesOf(shard: Shard): string[];
+
+export function runsSplit(shards: Shards, name: string, selected: 'all' | readonly string[]): boolean;
 
 export function sliceProblems(shards: Shards, merges?: readonly Merge[]): string[];
 

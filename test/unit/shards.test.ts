@@ -34,7 +34,8 @@ import { describe, expect, test } from 'vitest';
 import { SHARDS as FAST_SHARDS } from '../../.github/scripts/fastShards.mjs';
 import { MERGES as METRIC_MERGES, SHARDS as METRIC_SHARDS } from '../../.github/scripts/metricShards.mjs';
 import {
-  coverageProblems, mergeRun, parseSelected, selectedArgs, selectedShards, shardArgs, shardEnv, sliceProblems, splitVarsOf, vitestArgs,
+  coverageProblems, mergeRun, parseSelected, runsSplit, selectedArgs, selectedShards, shardArgs, shardEnv, sliceProblems, splitFilesOf,
+  splitVarsOf, vitestArgs,
 } from '../../.github/scripts/shardLib.mjs';
 import { SHARDS } from '../../.github/scripts/unitShards.mjs';
 import { cavePartSites, caveSites } from '../harness/caveSites';
@@ -112,6 +113,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     const T = 'test/metrics/terrain.metric.ts';
     const S = 'test/metrics/surface.metric.ts';
     const C = 'test/metrics/caves.metric.ts';
+    const F2 = 'test/metrics/fluidSimF2.metric.ts';
     expect(Object.keys(METRIC_SHARDS)).toEqual([
       'terrain-surface-default', 'terrain-large-waterfalls-slice-0', 'terrain-large-waterfalls-slice-1', 'surface-large-slice-0',
       'surface-large-slice-1', 'render',
@@ -125,7 +127,9 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       // profile's terrain slices, off `render`.
       'terrain-large-waterfalls-slice-0': { files: [T, W], env: large('0/2') },
       'terrain-large-waterfalls-slice-1': { files: [T, W], env: large('1/2') },
-      'surface-large-slice-0': { files: [S], env: large('0/2') },
+      // SP7d Task 21c (rulings R33): F2's file rides the first surface slice whole (it reads no split variable), off
+      // quick `rest`, where it ran beside noise.metric.ts.
+      'surface-large-slice-0': { files: [S, F2], env: large('0/2'), whole: [F2] },
       // SP7d Task 11c (rulings R20): the caves' default group's part 1/2 rides the second surface slice.
       'surface-large-slice-1': { files: [S, C], env: { ...large('1/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '1/2' } },
       // SP7c spec §1 (lever 1): U2's leaf range 1/2 (`METRICS_U2_PART`) beside the renderer's files.
@@ -160,6 +164,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(mergeRun(METRIC_MERGES, [C, 'test/metrics/fluidSim.metric.ts'])).toEqual({ files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: 'merge/2' } });
     expect(mergeRun(METRIC_MERGES, [W])).toEqual({ files: [W], env: large('merge/2') });
     expect(mergeRun(METRIC_MERGES, ['test/metrics/fluidSim.metric.ts'])).toEqual({ files: [], env: {} });
+    expect(mergeRun(METRIC_MERGES, [F2])).toEqual({ files: [], env: {} });
     // An env shard selects its files and sets its env; a plain shard sets none.
     expect(shardArgs(METRIC_SHARDS, 'terrain-surface-default')).toEqual([T, 'test/metrics/apply.metric.ts', S]);
     expect(shardEnv(METRIC_SHARDS, 'terrain-surface-default')).toEqual({ METRICS_PROFILES: 'default' });
@@ -182,6 +187,10 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     for (const f of ['edit', 'clipboard', 'persist']) expect(shardsOf(`test/metrics/${f}.metric.ts`)).toHaveLength(1);
     expect(shardsOf('test/metrics/params.metric.ts')).toEqual(['render', 'region-params']);
     expect(shardsOf('test/metrics/region.metric.ts')).toEqual(['region-params']);
+    expect(shardsOf(F2)).toEqual(['surface-large-slice-0']);
+    expect(shardsOf('test/metrics/fluidSim.metric.ts')).toEqual([]);
+    // The slice shard's split files are its sliced file alone; F2's file runs whole there.
+    expect(splitFilesOf(METRIC_SHARDS['surface-large-slice-0']!)).toEqual([S]);
     // 11 shards: with the unit table's 4, metrics-fast's 4 and `check`, the 20 parallel test jobs (SP6b spec §13; the
     // Free plan's 20 concurrent jobs: SP7c Task 35d's 21st job waited for a slot, so Task 35e folds its fifth unit shard
     // back, the user's choice of 2026-12-08, rulings R30); `metrics-merge` runs after metrics-quick and is not counted.
@@ -195,7 +204,9 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(rest.filter((a) => a === C)).toHaveLength(1);
     expect(rest.filter((a) => a === 'test/metrics/params.metric.ts')).toHaveLength(1);
     expect(rest).not.toContain('test/metrics/noise.metric.ts');
-    expect(rest).toHaveLength(2 * 14);
+    expect(rest.filter((a) => a === F2)).toHaveLength(1);
+    expect(rest).not.toContain('test/metrics/fluidSim.metric.ts');
+    expect(rest).toHaveLength(2 * 15);
   });
 
   test('the caves\' default-group part beside another file is the split\'s smallest (SP7d Task 11d, rulings R24): `caves` alone holds the four costliest regions, the rider the two cheapest', () => {
@@ -237,7 +248,8 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(r.stdout).toMatch(/^terrain-large-waterfalls-slice-1: test\/metrics\/terrain\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
     // SP7c spec §1: `render` runs U2's leaf range 1/2 (`params.metric.ts`) beside its four files.
     expect(r.stdout).toMatch(/^render: test\/metrics\/g1\.metric\.ts test\/metrics\/light\.metric\.ts test\/metrics\/params\.metric\.ts test\/metrics\/render\.metric\.ts test\/metrics\/stream\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^surface-large-slice-0: test\/metrics\/surface\.metric\.ts$/m);
+    // SP7d Task 21c: F2's file beside the first surface slice, whole.
+    expect(r.stdout).toMatch(/^surface-large-slice-0: test\/metrics\/fluidSimF2\.metric\.ts test\/metrics\/surface\.metric\.ts$/m);
     // SP7d Task 11c: the caves' default group's part 1/2 beside the second surface slice, part 0/2 in `caves`.
     expect(r.stdout).toMatch(/^surface-large-slice-1: test\/metrics\/caves\.metric\.ts test\/metrics\/surface\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves: test\/metrics\/caves\.metric\.ts$/m);
@@ -478,6 +490,48 @@ describe('sliceProblems with region parts (SP7d Task 11c, rulings R20: the caves
   });
 });
 
+describe('whole files in a split shard (SP7d Task 21c, rulings R33: F2\'s file rides surface-large-slice-0)', () => {
+  const u = 'test/metrics/surface.metric.ts';
+  const f = 'test/metrics/fluidSimF2.metric.ts';
+  const large = (slice: string): Record<string, string> => ({ METRICS_PROFILES: 'large_biomes', METRICS_SLICE: slice });
+  const shards = {
+    'surface-large-slice-0': { files: [u, f], env: large('0/2'), whole: [f] },
+    'surface-large-slice-1': { files: [u], env: large('1/2') },
+    rest: null,
+  };
+  const merge = { files: [u], env: large('merge/2') };
+
+  test('a sound table: the whole file runs beside the slice and no merge reads it; the split files are the sliced ones', () => {
+    expect(sliceProblems(shards, [merge])).toEqual([]);
+    expect(splitFilesOf(shards['surface-large-slice-0'])).toEqual([u]);
+    expect(splitFilesOf(shards['surface-large-slice-1'])).toEqual([u]);
+    expect(splitFilesOf({ files: [u], env: { METRICS_PROFILES: 'default' } })).toEqual([]);
+    expect(splitFilesOf(['d/a.test.ts'])).toEqual([]);
+    expect(splitFilesOf(null)).toEqual([]);
+    // Without `whole`, the file beside the slice is a slice the merge does not read.
+    expect(sliceProblems({ ...shards, 'surface-large-slice-0': { files: [u, f], env: large('0/2') } }, [merge]))
+      .toEqual([`slice shard surface-large-slice-0's ${f} is not the merge's`]);
+  });
+
+  test('a whole file is one of its shard\'s files and no merge\'s, on a shard that sets a split variable', () => {
+    expect(sliceProblems({ ...shards, 'surface-large-slice-0': { files: [u], env: large('0/2'), whole: [f] } }, [merge]))
+      .toEqual([`shard surface-large-slice-0's whole file ${f} is not one of its files`]);
+    expect(sliceProblems(shards, [{ ...merge, files: [u, f] }]))
+      .toEqual([`shard surface-large-slice-0's whole file ${f} is a merge's`, `the merge's ${f} has slices [], not 0 … 1`]);
+    expect(sliceProblems({ ...shards, plain: { files: ['d/a.ts'], env: { METRICS_PROFILES: 'default' }, whole: ['d/a.ts'] } }, [merge]))
+      .toEqual(['shard plain marks whole files but sets no split variable']);
+  });
+
+  test('runsSplit: a shard\'s run hands a record to metrics-merge only when it runs a split file', () => {
+    expect(runsSplit(shards, 'surface-large-slice-0', 'all')).toBe(true);
+    expect(runsSplit(shards, 'surface-large-slice-0', [f])).toBe(false);
+    expect(runsSplit(shards, 'surface-large-slice-0', [u, f])).toBe(true);
+    expect(runsSplit(shards, 'surface-large-slice-1', [u])).toBe(true);
+    expect(runsSplit(shards, 'rest', 'all')).toBe(false);
+    expect(runsSplit(shards, 'rest', ['test/metrics/noise.metric.ts'])).toBe(false);
+  });
+});
+
 describe('the selection (SP7d §7.1, D22)', () => {
   const onDiskOf = (dir: string, suffix: string): string[] =>
     readdirSync(`${ROOT}${dir}`).filter((f) => f.endsWith(suffix)).map((f) => `${dir}/${f}`).sort();
@@ -506,6 +560,12 @@ describe('the selection (SP7d §7.1, D22)', () => {
     for (const name of sim) expect(name.startsWith('terrain-'), name).toBe(false);
     expect(selectedArgs(METRIC_SHARDS, 'surface-large-slice-1', quick)).toEqual(['test/metrics/caves.metric.ts']);
     expect(selectedShards(METRIC_SHARDS, ['test/metrics/params.metric.ts'], onDiskMetrics)).toEqual(['render', 'region-params']);
+    // SP7d Task 21c: F2's file alone runs in the first surface slice, whole, so that run hands no record to the merge.
+    const f2 = ['test/metrics/fluidSimF2.metric.ts'];
+    expect(selectedShards(METRIC_SHARDS, f2, onDiskMetrics)).toEqual(['surface-large-slice-0']);
+    expect(selectedArgs(METRIC_SHARDS, 'surface-large-slice-0', f2)).toEqual(f2);
+    expect(runsSplit(METRIC_SHARDS, 'surface-large-slice-0', f2)).toBe(false);
+    expect(runsSplit(METRIC_SHARDS, 'surface-large-slice-1', quick)).toBe(true);
     const terrain = selectedShards(METRIC_SHARDS, ['test/metrics/terrain.metric.ts'], onDiskMetrics);
     expect(terrain).toContain('terrain-large-waterfalls-slice-0');
     expect(terrain).toContain('terrain-large-waterfalls-slice-1');
@@ -562,9 +622,15 @@ describe('the selection (SP7d §7.1, D22)', () => {
   test('ci.yml hands the record of every shard that sets a split variable to metrics-merge, and caches the regions of every shard running caves.metric.ts (SP7d Task 11c)', () => {
     const lines = readFileSync(`${ROOT}.github/workflows/ci.yml`, 'utf8').split('\n').map((l) => l.trim());
     const quick = lines.slice(lines.indexOf('metrics-quick:'), lines.indexOf('metrics-merge:'));
-    // The two `if:` lines, verbatim, and what they read for each shard name.
-    expect(quick).toContain("- if: ${{ contains(matrix.shard, '-slice-') || matrix.shard == 'caves' }}");
-    const uploads = (name: string): boolean => name.includes('-slice-') || name === 'caves';
+    // The two `if:` lines, verbatim, and what they read for each shard name. SP7d Task 21c: the upload reads the run
+    // step's `split` output (`runsSplit`: the run ran a split file), so a whole file run alone in a slice shard uploads
+    // nothing (it writes no record), whatever the shard's name.
+    const run = quick.indexOf('- run: node .github/scripts/metricShards.mjs run "$SHARD" "$RUNNER_TEMP/vitest.json"');
+    expect(run).toBeGreaterThan(0);
+    expect(quick[run + 1]).toBe('id: shard');
+    expect(quick).toContain("- if: ${{ steps.shard.outputs.split == 'true' }}");
+    const uploads = (name: string): boolean => runsSplit(METRIC_SHARDS, name, 'all');
+    expect(runsSplit(METRIC_SHARDS, 'surface-large-slice-0', ['test/metrics/fluidSimF2.metric.ts'])).toBe(false);
     expect(quick).toContain(
       "if: ${{ (!startsWith(matrix.shard, 'terrain') && !startsWith(matrix.shard, 'surface') && matrix.shard != 'rest') || matrix.shard == 'surface-large-slice-1' }}",
     );

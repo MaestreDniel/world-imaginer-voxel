@@ -88,7 +88,8 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/harness/sp5cTrees.ts': ['test/fixtures/sp5c-density-trees.json'],
   'test/harness/sp6aTrees.ts': ['test/fixtures/sp6a-density-trees.json'],
   'test/harness/stateLock.ts': ['test/stateIds.lock.json'],
-  'test/metrics/fluidSim.metric.ts': [SIM_TICK],
+  // F2.tickP95Ms' committed record (SP7d Task 21c: F2's tests left fluidSim.metric.ts for this file).
+  'test/metrics/fluidSimF2.metric.ts': [SIM_TICK],
   // The exact files g1 opens under each directory it reads (plan: an asset JSON no metric reads stays docs, lever E).
   'test/metrics/g1.metric.ts': [
     ...under(SP4A, ['flight-iris-chrome', 'flight-iris-chrome-w4', 'flight-rtx-chrome', 'flight-iris-firefox', 'flight-rtx-firefox']),
