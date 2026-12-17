@@ -17,6 +17,7 @@ import { THRESHOLDS } from '../thresholds';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const PARAMS = 'test/metrics/params.metric.ts';
+const FLUID_SIM = 'test/metrics/fluidSim.metric.ts';
 const metricFiles = readdirSync(join(ROOT, 'test/metrics')).filter((f) => f.endsWith('.metric.ts')).map((f) => `test/metrics/${f}`).sort();
 
 /** The catch-all's files: those on disk that no named shard lists. */
@@ -62,12 +63,15 @@ describe('FILE_COST (CI runs 46070335203 #1-#3 and 46082054948, each file\'s med
     expect(FILE_COST[`metrics-quick:${PARAMS}`]).toBeGreaterThan(100);
   });
 
-  test('U2 on quick (in region-params since Task 6) exceeds every file of metrics-quick\'s rest', () => {
+  test('U2 on quick (in region-params since Task 6) exceeds every file of metrics-quick\'s rest but SP7d\'s re-posed F2 file', () => {
     const rest = restOf(METRIC_SHARDS);
     expect(rest).not.toContain(PARAMS);
     expect(rest).toContain('test/metrics/noise.metric.ts');
     const params = FILE_COST[`metrics-quick:${PARAMS}`]!;
-    for (const f of rest) expect(FILE_COST[`metrics-quick:${f}`] ?? 0, f).toBeLessThan(params);
+    // SP7d Task 21 re-posed F2 on the heaviest flood: quick `fluidSim` (173.0 s) now outlasts U2 (172.2 s); both start first in their own shards.
+    expect(rest).toContain(FLUID_SIM);
+    expect(FILE_COST[`metrics-quick:${FLUID_SIM}`]!).toBeGreaterThan(params);
+    for (const f of rest.filter((f) => f !== FLUID_SIM)) expect(FILE_COST[`metrics-quick:${f}`] ?? 0, f).toBeLessThan(params);
   });
 });
 
@@ -86,7 +90,8 @@ describe('CostSequencer', () => {
   const names = (specs: TestSpecification[]): string[] => specs.map((s) => `${s.project.name}:${s.moduleId.slice(ROOT.length)}`);
 
   test('metrics-quick rest\'s files with U2 (its shard before Task 6): vitest alone starts U2 late; the sequencer starts it first, the unknown file last', async () => {
-    const files = [...[...restOf(METRIC_SHARDS), PARAMS].map((f) => spec('metrics-quick', f)), spec('metrics-full', 'test/metrics/noise.metric.ts')];
+    // `fluidSim` (SP7d's F2, 173.0 s, longer than U2) left out: the case is SP7b's shard, before F2 existed.
+    const files = [...[...restOf(METRIC_SHARDS).filter((f) => f !== FLUID_SIM), PARAMS].map((f) => spec('metrics-quick', f)), spec('metrics-full', 'test/metrics/noise.metric.ts')];
     const sorted = await new CostSequencer(ctx).sort(files);
     expect(names(sorted)[0]).toBe(`metrics-quick:${PARAMS}`);
     expect(names(sorted).at(-1)).toBe('metrics-full:test/metrics/noise.metric.ts');
