@@ -246,6 +246,35 @@ describe('the diff on temporary git repos (Review Focus 4)', () => {
     expect(reportLines(r).at(-1)).toBe('STALE test/baselines.json bench legacy');
   });
 
+  /** `test/thresholds.ts` with two ids (A1 on lines 3-5, B2 on line 6) under a header comment, and a metric file per id. */
+  const thresholdsText = (a1Max: number, header: string): string =>
+    [`// ${header}`, 'export const THRESHOLDS = {', '  A1: {', `    x: { max: ${a1Max}, activeFrom: 'SP1' },`, '  },',
+      "  B2: { y: { max: 2, activeFrom: 'SP1' } },", '};', ''].join('\n');
+
+  // SP7d Task 27a (whole-branch review selector-ci-8): the threshold plumbing (`git diff -U0`'s new lines and the
+  // working tree's text) end to end, not only `selectRows`' scoping (impactMap.test.ts).
+  test('a test/thresholds.ts edit inside one id selects that id\'s metric row, -t scoped; a line outside every id selects everything', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wi10-select-'));
+    dirs.push(dir);
+    write(dir, 'test/thresholds.ts', thresholdsText(1, 'the table'));
+    write(dir, 'test/metrics/a.metric.ts', "metricTest('A1', ['x'], () => 0);\n");
+    write(dir, 'test/metrics/b.metric.ts', "metricTest('B2', ['y'], () => 0);\n");
+    git(dir, 'init', '-q');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'base');
+    const base = git(dir, 'rev-parse', 'HEAD');
+
+    write(dir, 'test/thresholds.ts', thresholdsText(1.5, 'the table'));
+    const scoped = selectReport(dir, { base, json: false, full: false });
+    expect(scoped.full).toBeNull();
+    expect(scoped.rows).toEqual([{ key: 'metric:test/metrics/a.metric.ts#A1', reason: 'test/thresholds.ts A1' }]);
+    expect(scoped.commands.some((c) => c.includes('test/metrics/a.metric.ts') && c.includes('-t'))).toBe(true);
+    expect(scoped.commands.some((c) => c.includes('test/metrics/b.metric.ts'))).toBe(false);
+
+    write(dir, 'test/thresholds.ts', thresholdsText(1, 'the table, reworded'));
+    expect(selectReport(dir, { base, json: false, full: false }).full).toBe('unscoped test/thresholds.ts line 1');
+  });
+
   test('none silently selects nothing', () => {
     const cases: Array<(dir: string) => void> = [
       (dir) => rmSync(join(dir, 'test/fixtures/columnDiffV1.json')),
