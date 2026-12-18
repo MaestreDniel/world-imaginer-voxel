@@ -4,17 +4,17 @@
   "node": "v24.21.0",
   "cap": 256,
   "busyTicks": 1200,
-  "p50Ms": 0.575,
-  "p95Ms": 1.176,
-  "p99Ms": 1.684,
-  "maxMs": 8.065,
+  "p50Ms": 0.573,
+  "p95Ms": 1.188,
+  "p99Ms": 1.863,
+  "maxMs": 6.47,
   "atCapShare": 0.927,
   "firstTouchTicks": 7,
   "provenance": {
-    "gitSha": "cd0ebd0f922e24f41050ec2941c8087618b94c02",
-    "dirty": true,
+    "gitSha": "59cc5817e0cb5155ad991d8c3f69e2b832241e9c",
+    "dirty": false,
     "srcFingerprint": {
-      "bench": "958dd16286c9f33a"
+      "bench": "39cbe7590880095a"
     },
     "env": {
       "kernel": "7.0.0-48-generic",
