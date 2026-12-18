@@ -4,25 +4,31 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { resolveProfile } from '../../src/core/params/profiles';
 import type { Params } from '../../src/core/params/schema';
+import { REGISTRY } from '../../src/world/blocks/index';
 import { columnSlice, readSlices, sliceOf, writeSlice } from '../harness/columnSlices';
 import { metricTest, type MetricEnv } from '../harness/metric';
 import { genRegion } from '../harness/region';
+import { columnPassThreaded, MIN_SURFACE_POPULATION, s1Values, s2Values, s3Values, surfaceCommonValues } from '../harness/surfaceAnalysis';
+import { mergeSurfaceAcc, newSurfaceAcc, SURFACE_STATES, type SurfaceAcc } from '../harness/surfaceScatter';
 import {
-  b3Values, mergeScattered, metricsProfiles, newGrid, newScattered, preCaveFloors, putColumn, scatterColumns, scatterColumnsThreaded, sumScattered,
-  t1Values, t2Values, t3Values, t4Sites, t5Values, waterWalls, type B3Values, type Scattered, type ScatterProfile, type T4Site,
+  b3Values, mergeScattered, metricsProfiles, newGrid, newScattered, preCaveFloors, putColumn, scatterColumns, sumScattered,
+  t1Values, t2Values, t3Values, t4Sites, t5Values, waterWalls, type B3Values, type PopulationMode, type Scattered, type ScatterProfile, type T4Site,
 } from '../harness/terrainScatter';
 
 /**
  * T1-T5 on voxels (SP3b spec §8.1, §8.2): the real T stage's land heights (T1), overhangs (T2), lowland border steps
- * (T3), ocean floors (T4) and the 3D surface estimate (T5).
+ * (T3), ocean floors (T4) and the 3D surface estimate (T5). B3's shares and, since SP7d Task 27d (rulings R47), S1-S3,
+ * B4's voxel parts and B2's river check are read on the same scattered columns (below, and the header of S1-S3).
  *
  * Sampling (§8.1), per profile (default, large_biomes) and tier seed ('42'; full '42', '1', '2', '3'):
  * - Scattered columns (T1, T2, T3, T5): `COLUMNS` per (profile, seed), drawn by one `Xoshiro128(fnv1a32('T1-T5'))`
  *   (`scatterColumns`) uniformly over ±1024 chunks (default) or ±4096 (large_biomes), i.e. ±16384 / ±65536 blocks,
- *   generated and analysed on 4 region workers (`regionWorker.ts`; SP6b spec §13 L5): each worker analyses its share
- *   in place and this thread sums the workers' accumulators (every one is order-independent; the T5 list is sorted),
- *   through `test/harness/terrainScatter.ts` (`scatterColumnsThreaded`, `analyseColumn` and the part bodies in
- *   `'enforce'` mode, SP3e spec §5.1). The four metrics read the same columns (one pass, memoised).
+ *   generated and analysed on 4 scatter workers (`surfaceScatterWorker.ts`; SP6b spec §13 L5): each worker analyses its
+ *   columns in place, for this file's scattered metrics and for S1-S3, B4 and B2 (SP7d Task 27d: one generation for
+ *   both analyses, `columnPassThreaded` of `test/harness/surfaceAnalysis.ts`), and this thread sums the workers'
+ *   accumulators (every one is order-independent; the T5 list is sorted). `analyseColumn` and the part bodies, in
+ *   `'enforce'` mode, are `test/harness/terrainScatter.ts`' (SP3e spec §5.1). Every scattered metric reads that one pass
+ *   (memoised), so its `seconds` are the same in all of them.
  * - T4 regions through the harness (`genRegion`, 4 threads, `cache: false`: each region is generated once per run):
  *   16 × 16 columns at sites whose 2D `offset` at the region's centre is < 40 (fast 4, quick 4, full 16 per
  *   (profile, seed); `Xoshiro128(fnv1a32('T4'))`, rejection-drawn over the same squares, `t4Sites`).
@@ -34,11 +40,11 @@ import {
  * - In column slices (SP6b spec §13 Stage 2 item 1, the user's ruling U15; `METRICS_SLICE`, read once,
  *   `test/harness/columnSlices.ts`): CI runs the large_biomes profile as two slice runs and one merge run. Slice k of n
  *   draws every column and T4 site as above, keeps draws k, k + n, … of each (profile, seed) column list and of each
- *   profile's T4 sites, scatters its columns and generates its regions as above, writes each seed's `Scattered` and each
- *   region's counts (`T4Region`) to its record, and gates nothing (every test below is skipped there). The merge run
- *   generates nothing: it reads the n records, sums each seed's parts (`sumScattered`: integer counts, the T5 list
- *   sorted) and folds the regions in site order, so every test below reads what the whole run reads (its `seconds`
- *   keys are the slices' summed times).
+ *   profile's T4 sites, scatters its columns and generates its regions as above, writes each seed's `Scattered`, each
+ *   profile's `SurfaceAcc` and each region's counts (`T4Region`) to its record, and gates nothing (every test below is
+ *   skipped there). The merge run generates nothing: it reads the n records, sums each seed's parts (`sumScattered`:
+ *   integer counts, the T5 list sorted) and each profile's (`mergeSurfaceAcc`) and folds the regions in site order, so
+ *   every test below reads what the whole run reads (its `seconds` keys are the slices' summed times).
  *
  * Definitions (§8.2): solid = any block but air (stone; bedrock at y −64); a position is land when no water voxel lies
  * above its highest stone (`WORLD_SURFACE_WG === OCEAN_FLOOR_WG`), and its true top is `WORLD_SURFACE_WG − 1`; under
@@ -132,9 +138,10 @@ const SLICE_META = { tier: TIER, profiles: PROFILES, seeds: SEEDS, columns: COLU
  */
 interface T4Region { sd: number; wet: number; bedrock: number; deep: number; minFloor: number; walls: number; water: number }
 
-/** A slice run's record (header): per profile, its `Scattered` per seed and its T4 regions by site index; timings. */
+/** A slice run's record (header): per profile, its `Scattered` per seed, its `SurfaceAcc` and its T4 regions by site index; timings. */
 interface TerrainSlice {
   scattered: Record<Profile, Scattered[]>;
+  surface: Record<Profile, SurfaceAcc>;
   t4: Record<Profile, Array<{ site: number; region: T4Region }>>;
   seconds: Record<Profile, number>;
   t4Seconds: number;
@@ -152,34 +159,51 @@ function slices(): TerrainSlice[] {
 /** Seconds summed over the slices, rounded as a run's own (a timing key). */
 const slicesSeconds = (f: (s: TerrainSlice) => number): number => Math.round(slices().reduce((a, s) => a + f(s), 0) * 1000) / 1000;
 
-let scatteredMemo: Promise<Record<Profile, Scattered>> | null = null;
-
-/** The one pass over the scattered columns (T1, T2, T3, T5), memoised. */
-function scattered(): Promise<Record<Profile, Scattered>> {
-  scatteredMemo ??= scatter();
-  return scatteredMemo;
+/** The scattered columns' counts per profile: T1-T5's and B3's, and S1-S3's, B4's and B2's. */
+interface ColumnCounts {
+  scattered: Record<Profile, Scattered>;
+  surface: Record<Profile, SurfaceAcc>;
 }
 
-async function scatter(): Promise<Record<Profile, Scattered>> {
+let countsMemo: Promise<ColumnCounts> | null = null;
+
+/** The one pass over the scattered columns (T1, T2, T3, T5, B3; S1, S2, S3, B4, B2), memoised. */
+function columnCounts(): Promise<ColumnCounts> {
+  countsMemo ??= scatter();
+  return countsMemo;
+}
+
+const scattered = async (): Promise<Record<Profile, Scattered>> => (await columnCounts()).scattered;
+const surfaced = async (): Promise<Record<Profile, SurfaceAcc>> => (await columnCounts()).surface;
+
+async function scatter(): Promise<ColumnCounts> {
   if (SLICE?.kind === 'merge') return mergedScatter();
   const columns = scatterColumns(PROFILES, SEEDS, COLUMNS, RANGE);
-  const out = {} as Record<Profile, Scattered>;
+  const out = { scattered: {}, surface: {} } as ColumnCounts;
   for (const profile of PROFILES) {
     const t0 = performance.now();
     const s = newScattered();
+    const a = newSurfaceAcc();
     const params = resolveProfile(profile);
     for (const [k, seed] of SEEDS.entries()) {
-      mergeScattered(s, await scatterColumnsThreaded(SCATTER_WORKER_DIR, seed, params, columns[profile]![k]!));
+      const part = await columnPassThreaded(SCATTER_WORKER_DIR, seed, params, columns[profile]![k]!);
+      mergeScattered(s, part.scattered);
+      mergeSurfaceAcc(a, part.surface);
     }
     s.seconds = Math.round(performance.now() - t0) / 1000;
-    out[profile] = s;
+    a.seconds = s.seconds;
+    out.scattered[profile] = s;
+    out.surface[profile] = a;
   }
   return out;
 }
 
-/** The merge run's pass: per profile, each seed's slice parts summed (`sumScattered`), then the seeds in order. */
-function mergedScatter(): Record<Profile, Scattered> {
-  const out = {} as Record<Profile, Scattered>;
+/**
+ * The merge run's pass: per profile, each seed's slice parts summed (`sumScattered`), then the seeds in order; and the
+ * slices' surface accumulators added up.
+ */
+function mergedScatter(): ColumnCounts {
+  const out = { scattered: {}, surface: {} } as ColumnCounts;
   for (const profile of PROFILES) {
     const s = newScattered();
     for (const [k, seed] of SEEDS.entries()) {
@@ -188,16 +212,21 @@ function mergedScatter(): Record<Profile, Scattered> {
       mergeScattered(s, part);
     }
     s.seconds = slicesSeconds((r) => r.seconds[profile]);
-    out[profile] = s;
+    out.scattered[profile] = s;
+    const a = slices().reduce((acc, r) => mergeSurfaceAcc(acc, r.surface[profile]), newSurfaceAcc());
+    const want = SEEDS.length * COLUMNS[profile];
+    if (a.columns !== want) throw new Error(`terrain slices: ${profile}: ${a.columns} surface columns, not ${want}`);
+    a.seconds = s.seconds;
+    out.surface[profile] = a;
   }
   return out;
 }
 
-/** Writes `<key>.<profile>` for every profile and returns the worst (max or min) under `key`. */
-function perProfile(rec: Record<string, number>, key: string, values: Record<Profile, number>, worst: 'max' | 'min'): void {
+/** Writes `<key>.<profile>` for every profile and returns the worst (max or min) or the sum under `key`. */
+function perProfile(rec: Record<string, number>, key: string, values: Record<Profile, number>, worst: 'max' | 'min' | 'sum'): void {
   for (const p of PROFILES) rec[`${key}.${p}`] = values[p];
   const v = PROFILES.map((p) => values[p]);
-  rec[key] = worst === 'max' ? Math.max(...v) : Math.min(...v);
+  rec[key] = worst === 'max' ? Math.max(...v) : worst === 'min' ? Math.min(...v) : v.reduce((s, x) => s + x, 0);
 }
 
 const byProfile = (f: (p: Profile) => number): Record<Profile, number> =>
@@ -393,23 +422,196 @@ metricTest('T4', ['floorSd', 'exposedBedrock', 'deepFloor'], async () => {
   return rec;
 }, 600_000, GATED);
 
-// A slice run (header): its share of T1-T5's and B3's columns and of T4's regions, recorded for the merge run.
+/**
+ * S1, S2, S3, the B4 voxel parts and the B2 river check on the surfaced voxels (SP3c spec §5.1, §5.2), with the
+ * ungated diagnostics of §5.2; moved here from surface.metric.ts (SP7d Task 27d, rulings R47), which generated these
+ * columns a second time.
+ *
+ * Sampling (§5.1): the scattered columns of T1-T5 (the header above), by profile and in column slices as they are, each
+ * generated once and analysed for both by the scatter workers (`test/harness/surfaceScatterWorker.ts`, the analysis in
+ * `test/harness/surfaceScatter.ts`); this thread only merges the workers' count records (`mergeSurfaceAcc`, an exact sum:
+ * every accumulator is order-independent; `ymod16`'s position choice depends only on the seed and (cx, cz)). S1-S3's
+ * values per profile are the part bodies of `surfaceAnalysis.ts` (`s1Values` …, `'enforce'` mode); B4 and B2 stay here.
+ *
+ * Readouts (§5.2): each column's ColumnSample is rebuilt in the worker (`buildColumnSample`, as the stage builds it)
+ * and its voxels re-scanned with the stage's SurfaceContext settings (`scanColumn` over the stored solidity, the stored
+ * water and aux A's `surfaceBiome`), so T, steep, T_eff, the cliff predicate (`steepHolds` ∧ `yAboveHolds{runTop}` at
+ * the top), the biome, `lake` and the nearest quart corner are the rules' own; C, offset0 and offset are bilinear
+ * `readField` readouts. A land top is the top of a position with no water above it (`WORLD_SURFACE_WG ==
+ * OCEAN_FLOOR_WG`), y = `OCEAN_FLOOR_WG − 1`; a position is wet otherwise. A voxel is in the sky-open run when it lies
+ * at or above the bottom of its position's first (topmost) run.
+ *
+ * Parts (worst of the two profiles; counts are summed; every per-profile value and population is recorded beside it
+ * as `<part>.<profile>` and `<part>.n.<profile>`; a population below 1,000 fails "insufficient sample", §5.1):
+ * - S1 `buried` grass_block, snow_block or red_sand voxels with a solid voxel directly above (y 319 has air above);
+ *   `grassNoSky` grass_block voxels below the sky-open run; `ymod16` the χ² independence p-value of the land top's
+ *   y mod 16 against its soil depth class over one position per column (§5.2, pooled per profile, the smaller p);
+ * - S2 `deepslateBelow0` deepslate / (stone + deepslate) voxels at y < 0; `deepslateAbove8` the same at y > 8;
+ *   `bedrockFloor` the share of positions with bedrock at y −64;
+ * - S3 `snowAboveLine` the share of land tops with T_eff(y_top) < snowline that are not cliffs whose top is snow_block;
+ *   `snowNoSky` snow_block voxels below the sky-open run;
+ * - B4 (`B4.voxel.json`) `snowInDesert` desert land tops that are snow_block; `coastBandBeachVoxel` the share of
+ *   coast-band land tops (C ∈ [−0.22, −0.04], offset0 ≥ 63) whose top is sand, red_sand, gravel or stone, or snow_block
+ *   at a snowy_beach position; `landTopsBelowSea` the share of land-family positions (lowland, highland, coast; not at
+ *   a corner with a finite lakeLevel, lakeMask > 0 or river-wet) whose floor is below 63 with water above;
+ * - B2 (`B2.voxel.json`) `riverChannelWater` the share of positions whose nearest corner is river-wet and whose
+ *   bilinear offset < 63 that have water above their top (with the same share over offset < 62 and < 61, and the dry
+ *   positions' tops, as diagnostics).
+ * Diagnostics (ungated): `landTopYmod16` (raw and against the neighbour-average expectation, with its χ²; SP3c :357,
+ * re-measured with SP6a's caves and recorded, SP6a spec §10.4: it stays SP12's),
+ * `dryPitsBelowSea` (the share of `landTopsBelowSea`'s population whose floor lies below 63 with no water above, read
+ * on T: the pre-settle reading, as today, SP7a spec §13.2; the caves metric's water parts record a pits count
+ * after settle over every low position of their regions, `test/harness/water.ts`, not compared with this one),
+ * `lakeRimIslets` (land tops with an ocean-family biome at a corner with 0 < lakeMask < 1, as a
+ * share of all positions), `oceanBiomeLandTops` (every land top with an ocean-family biome, as a share of all positions:
+ * mostly sea-class density islands, the rim islets are a small part of it), `shorelineFringe` (near-shore positions, Chebyshev distance ≤ 2 inside the column from a
+ * position of the other wet/dry state, without the islets: the share with an ocean-family biome on a land top or a
+ * land-family biome under water; `shorelineFringeSea` the same without lake, lakeMask and river-wet corners; the top
+ * blocks of the islets and of both fringe kinds, to judge how they look), the
+ * surfaceDepth histogram, `patchCoverage` per (biome, patch block), and per-block voxel and top shares.
+ */
+const STATES = SURFACE_STATES;
+const NAMES: readonly string[] = Array.from({ length: STATES }, (_, s) => REGISTRY.stateKey(s));
+
+/** Fails the running metric test (soft) when a population is below its minimum. */
+function requireSample(what: string, n: number, min = MIN_SURFACE_POPULATION): void {
+  expect.soft(n, `${what}: insufficient sample (${n} < ${min})`).toBeGreaterThanOrEqual(min);
+}
+
+type Acc = SurfaceAcc;
+
+const share = (n: number, d: number): number => (d === 0 ? NaN : n / d);
+
+/** Records a population beside its part and requires the minimum. */
+function population(rec: Record<string, number>, part: string, n: Record<Profile, number>): void {
+  for (const p of PROFILES) {
+    rec[`${part}.n.${p}`] = n[p];
+    requireSample(`${part} (${p})`, n[p]);
+  }
+}
+
+function common(rec: Record<string, number>, sc: Record<Profile, Acc>): void {
+  for (const p of PROFILES) for (const [k, v] of Object.entries(surfaceCommonValues(sc[p]))) rec[`${k}.${p}`] = v;
+}
+
+type Body = (a: Acc, mode: PopulationMode, label: string) => Record<string, number>;
+type Step = readonly [kind: 'part', key: string, worst: 'max' | 'min' | 'sum'] | readonly [kind: 'n', key: string];
+
+/**
+ * One S metric in today's .out layout from its per-profile bodies (`surfaceAnalysis.ts`, enforce mode, each profile's
+ * population checked in turn): the `steps` in order (a part as `<part>.<profile>` and its worst-of `<part>`; a
+ * population as `<part>.n.<profile>`), then every other key of the bodies as `<key>.<profile>` profile by profile,
+ * then the common keys.
+ */
+async function sMetric(body: Body, steps: readonly Step[]): Promise<Record<string, number>> {
+  const sc = await surfaced();
+  const v = Object.fromEntries(PROFILES.map((p) => [p, body(sc[p], 'enforce', p)])) as Record<Profile, Record<string, number>>;
+  const rec: Record<string, number> = {};
+  const placed = new Set(Object.keys(surfaceCommonValues(sc[PROFILES[0]!])));
+  for (const s of steps) {
+    if (s[0] === 'part') perProfile(rec, s[1], byProfile((p) => v[p][s[1]]!), s[2]);
+    else for (const p of PROFILES) rec[`${s[1]}.n.${p}`] = v[p][`${s[1]}.n`]!;
+    placed.add(s[0] === 'part' ? s[1] : `${s[1]}.n`);
+  }
+  for (const p of PROFILES) for (const [k, x] of Object.entries(v[p])) if (!placed.has(k)) rec[`${k}.${p}`] = x;
+  common(rec, sc);
+  return rec;
+}
+
+metricTest('S1', ['buried', 'grassNoSky', 'ymod16'], () => sMetric(s1Values, [
+  ['part', 'buried', 'sum'], ['part', 'grassNoSky', 'sum'], ['n', 'buried'], ['n', 'grassNoSky'], ['part', 'ymod16', 'min'], ['n', 'ymod16'],
+]), 600_000, GATED);
+
+metricTest('S2', ['deepslateBelow0', 'deepslateAbove8', 'bedrockFloor'], () => sMetric(s2Values, [
+  ['part', 'deepslateBelow0', 'min'], ['part', 'deepslateAbove8', 'max'], ['part', 'bedrockFloor', 'min'], ['n', 'deepslateBelow0'], ['n', 'deepslateAbove8'],
+]), 600_000, GATED);
+
+metricTest('S3', ['snowAboveLine', 'snowNoSky'], () => sMetric(s3Values, [
+  ['part', 'snowAboveLine', 'min'], ['part', 'snowNoSky', 'sum'], ['n', 'snowAboveLine'], ['n', 'snowNoSky'],
+]), 600_000, GATED);
+
+metricTest('B4', ['snowInDesert', 'coastBandBeachVoxel', 'landTopsBelowSea'], async () => {
+  const sc = await surfaced();
+  const rec: Record<string, number> = {};
+  perProfile(rec, 'snowInDesert', byProfile((p) => sc[p].desertSnow), 'sum');
+  perProfile(rec, 'coastBandBeachVoxel', byProfile((p) => share(sc[p].coastOk, sc[p].coastTops)), 'min');
+  perProfile(rec, 'landTopsBelowSea', byProfile((p) => share(sc[p].landBiomeWetBelow, sc[p].landBiome)), 'max');
+  population(rec, 'snowInDesert', byProfile((p) => sc[p].desertTops));
+  population(rec, 'coastBandBeachVoxel', byProfile((p) => sc[p].coastTops));
+  population(rec, 'landTopsBelowSea', byProfile((p) => sc[p].landBiome));
+  for (const p of PROFILES) {
+    const a = sc[p];
+    // On T, before settle (SP7a §13.2; header).
+    rec[`dryPitsBelowSea.${p}`] = share(a.landBiomeDryBelow, a.landBiome);
+    rec[`landTopsBelowSeaCount.${p}`] = a.landBiomeWetBelow;
+    rec[`lakeRimIslets.${p}`] = share(a.islets, a.positions);
+    rec[`lakeRimIsletCount.${p}`] = a.islets;
+    rec[`oceanBiomeLandTops.${p}`] = share(a.oceanOnLand, a.positions);
+    rec[`oceanBiomeLandTopCount.${p}`] = a.oceanOnLand;
+    rec[`shorelineFringe.${p}`] = share(a.fringeOceanOnLand + a.fringeLandUnderWater, a.fringe);
+    rec[`shorelineFringe.n.${p}`] = a.fringe;
+    rec[`shorelineFringe.oceanOnLand.${p}`] = share(a.fringeOceanOnLand, a.fringe);
+    rec[`shorelineFringe.landUnderWater.${p}`] = share(a.fringeLandUnderWater, a.fringe);
+    rec[`shorelineFringeSea.${p}`] = share(a.fringeSeaBad, a.fringeSea);
+    rec[`shorelineFringeSea.n.${p}`] = a.fringeSea;
+    rec[`coastBand.coastBiomeShare.${p}`] = share(a.coastBeachBiome, a.coastTops);
+    for (let s = 1; s < STATES; s++) if (a.coastTopStates[s]! > 0) rec[`coastBand.top.${NAMES[s]}.${p}`] = share(a.coastTopStates[s]!, a.coastTops);
+    rec[`desertTops.${p}`] = a.desertTops;
+    for (let s = 1; s < STATES; s++) {
+      if (a.isletTopStates[s]! > 0) rec[`lakeRimIslets.top.${NAMES[s]}.${p}`] = share(a.isletTopStates[s]!, a.islets);
+      if (a.fringeOceanOnLandTop[s]! > 0) rec[`shorelineFringe.oceanOnLandTop.${NAMES[s]}.${p}`] = share(a.fringeOceanOnLandTop[s]!, a.fringeOceanOnLand);
+      if (a.fringeLandUnderWaterTop[s]! > 0) rec[`shorelineFringe.landUnderWaterTop.${NAMES[s]}.${p}`] = share(a.fringeLandUnderWaterTop[s]!, a.fringeLandUnderWater);
+    }
+  }
+  common(rec, sc);
+  return rec;
+}, 600_000, { ...GATED, outName: 'B4.voxel' });
+
+metricTest('B2', ['riverChannelWater'], async () => {
+  const sc = await surfaced();
+  const rec: Record<string, number> = {};
+  perProfile(rec, 'riverChannelWater', byProfile((p) => share(sc[p].riverWet, sc[p].river)), 'min');
+  population(rec, 'riverChannelWater', byProfile((p) => sc[p].river));
+  for (const p of PROFILES) {
+    const a = sc[p];
+    const dry = a.river - a.riverWet;
+    rec[`riverDry.${p}`] = dry;
+    rec[`riverDry.topBelow63.${p}`] = a.riverDry[0]!;
+    rec[`riverDry.top63to64.${p}`] = a.riverDry[1]!;
+    rec[`riverDry.top65to67.${p}`] = a.riverDry[2]!;
+    rec[`riverDry.top68up.${p}`] = a.riverDry[3]!;
+    rec[`riverChannel.riverBiomeShare.${p}`] = share(a.riverRiverBiome, a.river);
+    rec[`riverDry.riverBiome.${p}`] = a.riverDryRiverBiome;
+    rec[`riverChannelWater.offsetBelow62.${p}`] = share(a.riverWet62, a.river62);
+    rec[`riverChannelWater.offsetBelow62.n.${p}`] = a.river62;
+    rec[`riverChannelWater.offsetBelow61.${p}`] = share(a.riverWet61, a.river61);
+    rec[`riverChannelWater.offsetBelow61.n.${p}`] = a.river61;
+  }
+  common(rec, sc);
+  return rec;
+}, 600_000, { ...GATED, outName: 'B2.voxel' });
+
+// A slice run (header): its share of the scattered columns and of T4's regions, recorded for the merge run.
 if (SLICE?.kind === 'slice') {
   const slice = SLICE;
-  test(`column slice ${slice.k}/${slice.n}: T1-T5's and B3's columns and T4's regions, draws ${slice.k}, ${slice.k} + ${slice.n}, …, recorded for the merge run`, async () => {
+  test(`column slice ${slice.k}/${slice.n}: T1-T5's, B3's, S1-S3's, B4's and B2's columns and T4's regions, draws ${slice.k}, ${slice.k} + ${slice.n}, …, recorded for the merge run`, async () => {
     const columns = scatterColumns(PROFILES, SEEDS, COLUMNS, RANGE);
     const drawn = t4Sites(PROFILES, SEEDS, T4_REGIONS, RANGE);
-    const rec = { scattered: {}, t4: {}, seconds: {}, t4Seconds: 0 } as TerrainSlice;
+    const rec = { scattered: {}, surface: {}, t4: {}, seconds: {}, t4Seconds: 0 } as TerrainSlice;
     for (const profile of PROFILES) {
       const t0 = performance.now();
       const params = resolveProfile(profile);
       rec.scattered[profile] = [];
+      const surface = newSurfaceAcc();
       for (const [k, seed] of SEEDS.entries()) {
         const cols = sliceOf(columns[profile]![k]!, slice);
-        const part = await scatterColumnsThreaded(SCATTER_WORKER_DIR, seed, params, cols);
-        expect(part.columns, `${profile}, seed ${seed}`).toBe(cols.length);
-        rec.scattered[profile].push(part);
+        const part = await columnPassThreaded(SCATTER_WORKER_DIR, seed, params, cols);
+        expect(part.scattered.columns, `${profile}, seed ${seed}`).toBe(cols.length);
+        rec.scattered[profile].push(part.scattered);
+        mergeSurfaceAcc(surface, part.surface);
       }
+      expect(surface.columns, `${profile}, surface`).toBe(rec.scattered[profile].reduce((a, p) => a + p.columns, 0));
+      rec.surface[profile] = surface;
       rec.seconds[profile] = Math.round(performance.now() - t0) / 1000;
     }
     const t1 = performance.now();

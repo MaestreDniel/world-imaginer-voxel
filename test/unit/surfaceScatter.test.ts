@@ -3,7 +3,9 @@
  * accumulates a `SurfaceAcc` of plain counts and the main thread only merges them. The merge must be an exact sum of
  * every field (so the threaded pass equals one pass over every column in any order), the record must survive
  * `postMessage`'s structured clone, and the worker's handler must give the analyser's own record. Two column slices'
- * passes, each through its record, merge to the whole pass (SP6b spec §13 Stage 2 item 1; the user's ruling U15).
+ * passes, each through its record, merge to the whole pass (SP6b spec §13 Stage 2 item 1; the user's ruling U15). The
+ * shared pass (`columnPassThreaded`, SP7d Task 27d, rulings R47), which generates each column once for the terrain and the
+ * surface analyses, gives what their own passes give.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,13 +16,14 @@ import { seedFromInput } from '../../src/core/seed';
 import { AIR, DEEPSLATE, SAND, STONE } from '../../src/world/blocks/index';
 import type { ColumnView } from '../../src/world/store/api';
 import { createStore } from '../../src/world/store/store';
+import { resolveProfile } from '../../src/core/params/profiles';
 import { paramsWith } from '../harness/gen';
 import { createGenContext } from '../../src/gen/context';
 import { readSlices, sliceOf, writeSlice } from '../harness/columnSlices';
-import { analyseColumnsThreaded } from '../harness/surfaceAnalysis';
+import { analyseColumnsThreaded, columnPassThreaded, type ColumnPass } from '../harness/surfaceAnalysis';
 import { createSurfaceColumnAnalyser, mergeSurfaceAcc, newSurfaceAcc, type SurfaceAcc } from '../harness/surfaceScatter';
 import { createTaskHandler, type SurfaceScatterReply } from '../harness/surfaceScatterWorker';
-import { scatterColumns } from '../harness/terrainScatter';
+import { newScattered, scatterColumns, scatterColumnsThreaded, SCATTER_PROFILES, sumScattered } from '../harness/terrainScatter';
 
 type Field = number | Float64Array;
 const fields = (a: SurfaceAcc): Record<string, Field> => a as unknown as Record<string, Field>;
@@ -211,6 +214,7 @@ describe('the analyser and the worker handler on real columns', () => {
     const r = send({ type: 'take' });
     if (r.type !== 'acc') throw new Error(`expected an acc reply, got ${r.type}`);
     expect(r.acc).toEqual(perColumn().reduce((acc, p) => mergeSurfaceAcc(acc, p), newSurfaceAcc()));
+    expect(r, 'attached without terrain').not.toHaveProperty('scattered');
     const again = send({ type: 'take' });
     expect(again.type === 'acc' ? again.acc : null).toEqual(newSurfaceAcc());
     expect(send({ type: 'nope' })).toMatchObject({ type: 'error', message: expect.stringMatching(/unknown message 'nope'/) });
@@ -234,6 +238,52 @@ describe('the analyser and the worker handler on real columns', () => {
       const merged = (readSlices('surfaceScatterTest', 2, meta, dir) as SurfaceAcc[]).reduce((acc, p) => mergeSurfaceAcc(acc, p), newSurfaceAcc());
       expect(merged.ymod).toBeInstanceOf(Float64Array);
       expect(merged).toEqual(whole);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe('the shared column pass (columnPassThreaded, SP7d Task 27d)', () => {
+  const SEED = '42';
+
+  test("the worker handler attached with 'terrain' answers both records and starts new ones", () => {
+    const h = createTaskHandler();
+    const send = (m: unknown): SurfaceScatterReply => h.handle(m).msg;
+    expect(send({ type: 'attach', seedText: SEED, params: paramsWith(), terrain: true })).toEqual({ type: 'ready' });
+    for (const [cx, cz] of [[0, 0], [-124, 7]]) expect(send({ type: 'column', cx, cz })).toMatchObject({ type: 'done', cx, cz });
+    const r = send({ type: 'take' });
+    expect(r.type === 'acc' ? [r.acc.columns, r.scattered?.columns] : r).toEqual([2, 2]);
+    expect(send({ type: 'take' })).toEqual({ type: 'acc', acc: newSurfaceAcc(), scattered: newScattered() });
+  }, 30_000);
+
+  test.each(SCATTER_PROFILES)('%s: equal to scatterColumnsThreaded and analyseColumnsThreaded, whole and as two slices through their records', async (profile) => {
+    const params = resolveProfile(profile);
+    // 32 columns of seed '42' per profile, drawn as the metric draws them (`scatterColumns`).
+    const cols = scatterColumns([profile], [SEED], { default: 32, large_biomes: 32 }, { default: 1024, large_biomes: 4096 })[profile]![0]!;
+    const pass = (c: typeof cols): Promise<ColumnPass> => columnPassThreaded('columnPassTest', SEED, params, c);
+    const whole = await pass(cols);
+    const scattered = await scatterColumnsThreaded('columnPassTerrainTest', SEED, params, cols);
+    const surface = newSurfaceAcc();
+    await analyseColumnsThreaded('columnPassTest', SEED, params, cols, surface);
+    // Both analyses counted the columns: cave air under its depth band, T5's list, land tops.
+    expect([scattered.columns, surface.columns]).toEqual([32, 32]);
+    expect(scattered.caveDepthBands.some((n) => n > 0)).toBe(true);
+    expect(scattered.t5.length).toBeGreaterThan(0);
+    expect(surface.landTops).toBeGreaterThan(0);
+    expect(whole.scattered).toEqual(scattered);
+    expect(whole.surface).toEqual(surface);
+    const dir = mkdtempSync(join(tmpdir(), 'columnPassSlices-'));
+    try {
+      const meta = { tier: 'test', profile, columns: cols.length };
+      for (const k of [0, 1]) {
+        const part = await pass(sliceOf(cols, { k, n: 2 }));
+        expect([part.scattered.columns, part.surface.columns]).toEqual([16, 16]);
+        writeSlice('columnPassTest', { k, n: 2 }, meta, part, dir);
+      }
+      const parts = readSlices('columnPassTest', 2, meta, dir) as ColumnPass[];
+      expect(sumScattered(parts.map((p) => p.scattered))).toEqual(scattered);
+      expect(parts.reduce((acc, p) => mergeSurfaceAcc(acc, p.surface), newSurfaceAcc())).toEqual(surface);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -1,5 +1,5 @@
 /**
- * The per-column analysis of `test/metrics/surface.metric.ts` (SP3c spec §5.1-§5.2), run inside its region worker
+ * The per-column analysis of S1-S3, B4 and B2 (`test/metrics/terrain.metric.ts`; SP3c spec §5.1-§5.2), run in its worker
  * (`surfaceScatterWorker.ts`): every count the metric reports is accumulated per worker in a `SurfaceAcc` of plain
  * numbers and Float64Arrays, and the main thread only merges the workers' records (`mergeSurfaceAcc`, an exact sum:
  * every field is an integer count far below 2^53, so the merged record does not depend on the order of the columns

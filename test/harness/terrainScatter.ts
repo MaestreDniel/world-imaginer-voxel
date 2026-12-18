@@ -42,7 +42,7 @@ export const MIN_T3_PAIRS = 2000;
 
 const T3_FAMILY: BiomeFamily = 'lowland';
 
-/** T1-T5's profiles in their draw order (terrain.metric.ts' header; surface.metric.ts draws the same columns). */
+/** T1-T5's profiles in their draw order (terrain.metric.ts' header; S1-S3 read the same columns). */
 export const SCATTER_PROFILES = ['default', 'large_biomes'] as const;
 export type ScatterProfile = (typeof SCATTER_PROFILES)[number];
 

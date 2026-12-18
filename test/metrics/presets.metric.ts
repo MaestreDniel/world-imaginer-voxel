@@ -37,7 +37,7 @@ import {
 /**
  * The draft presets' metrics (SP3e spec §5), on every tier, over archipelago, amplified and floating_islands resolved
  * with `resolveProfile`, in `PROFILE_IDS` order. Its own streams, so no existing stream draws differently; nothing here
- * enters `terrain.metric.ts`' or `surface.metric.ts`' per-profile worst-of.
+ * enters `terrain.metric.ts`' per-profile worst-of.
  * - `DT2.presets` (§5.2, gated, max 0): per preset, seed '42', `Xoshiro128(fnv1a32('DT2.presets.<preset>'))`, chunk
  *   columns uniform in ±1024 chunks (fast 8, quick 32, full 128 per preset): the first half drawn as DT2 draws its
  *   columns, the second half feature columns from the same stream, kept when `columnPoint` at the centre block

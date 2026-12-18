@@ -4,17 +4,18 @@ import type { Params } from '../../src/core/params/schema';
 import { REGISTRY } from '../../src/world/blocks/index';
 import { ask, buildNodeTaskWorker } from './nodeWorker';
 import { YMOD16_CLASSES, ymod16Test } from './stats';
-import { mergeSurfaceAcc, SURFACE_STATES, surfaceBiomeId, TOP_PATCHES, type SurfaceAcc } from './surfaceScatter';
+import { mergeSurfaceAcc, newSurfaceAcc, SURFACE_STATES, surfaceBiomeId, TOP_PATCHES, type SurfaceAcc } from './surfaceScatter';
 import type { SurfaceScatterMsg, SurfaceScatterReply } from './surfaceScatterWorker';
-import { requireSample, type PopulationMode } from './terrainScatter';
+import { requireSample, sumScattered, type PopulationMode, type Scattered } from './terrainScatter';
 
 /**
  * S1-S3's threaded analysis and part bodies (SP3e spec §5.1 "Extractions", D18), moved out of
  * `test/metrics/surface.metric.ts` and parameterised: the worker dir, seed, params and columns are arguments of
  * `analyseColumnsThreaded`, and the part bodies take one population's `SurfaceAcc` and a population `mode`
- * (`PopulationMode` of `terrainScatter.ts`). surface.metric.ts calls them in `'enforce'` mode with its own constants
- * (its outputs are unchanged, spec §5.7); the presets' full-tier records call them in `'record'` mode (§5.5).
- * Definitions: surface.metric.ts' header (SP3c spec §5.1-§5.2); the per-column analysis is `surfaceScatter.ts`'.
+ * (`PopulationMode` of `terrainScatter.ts`). terrain.metric.ts, where S1-S3, B4 and B2 live since SP7d Task 27d, calls
+ * them in `'enforce'` mode with its own constants, on the columns `columnPassThreaded` generates once for them and for
+ * T1-T5 and B3; the presets' full-tier records call them in `'record'` mode (§5.5), on `analyseColumnsThreaded`.
+ * Definitions: terrain.metric.ts' header of S1-S3 (SP3c spec §5.1-§5.2); the per-column analysis is `surfaceScatter.ts`'.
  */
 
 /** SP3c spec §5.1: every population-dependent part needs 1,000 per population (enforce mode). */
@@ -34,15 +35,15 @@ const fail = (what: string, r: SurfaceScatterReply): Error => new Error(`${what}
  * Generates and analyses scattered (possibly repeated) columns on 4 surface scatter workers
  * (`surfaceScatterWorker.ts`, bundled once per `workerDir` under test/.cache/: the dir must be unique per metric file
  * and tier), each with its own small store (one column at a time: claimed, analysed, freed), handing out the next
- * column to whichever worker is free, and adds the workers' counts into `acc` (`mergeSurfaceAcc`, an exact sum: the
- * result does not depend on the order).
+ * column to whichever worker is free, and calls `take` with each worker's counts; `terrain` as the attach message's.
  */
-export async function analyseColumnsThreaded(
+async function runScatterWorkers(
   workerDir: string,
   seed: string,
   params: Params,
   cols: ReadonlyArray<readonly [number, number]>,
-  acc: SurfaceAcc,
+  terrain: boolean,
+  take: (r: Extract<SurfaceScatterReply, { type: 'acc' }>) => void,
 ): Promise<void> {
   let built = scatterScripts.get(workerDir);
   if (built === undefined) {
@@ -52,7 +53,7 @@ export async function analyseColumnsThreaded(
   const script = await built;
   const workers = Array.from({ length: 4 }, () => new Worker(script));
   try {
-    const ready = await Promise.all(workers.map((w) => askWorker(w, { type: 'attach', seedText: seed, params })));
+    const ready = await Promise.all(workers.map((w) => askWorker(w, { type: 'attach', seedText: seed, params, terrain })));
     for (const r of ready) if (r.type !== 'ready') throw fail('surface scatter worker', r);
     let next = 0;
     const drain = async (t: number): Promise<void> => {
@@ -63,12 +64,54 @@ export async function analyseColumnsThreaded(
       }
       const r = await askWorker(workers[t]!, { type: 'take' });
       if (r.type !== 'acc') throw fail(`surface scatter worker ${t}`, r);
-      mergeSurfaceAcc(acc, r.acc);
+      take(r);
     };
     await Promise.all(workers.map((_, t) => drain(t)));
   } finally {
     await Promise.all(workers.map((w) => w.terminate()));
   }
+}
+
+/**
+ * The surface analysis of `cols` on 4 workers (`runScatterWorkers`), the workers' counts added into `acc`
+ * (`mergeSurfaceAcc`, an exact sum: the result does not depend on the order).
+ */
+export async function analyseColumnsThreaded(
+  workerDir: string,
+  seed: string,
+  params: Params,
+  cols: ReadonlyArray<readonly [number, number]>,
+  acc: SurfaceAcc,
+): Promise<void> {
+  await runScatterWorkers(workerDir, seed, params, cols, false, (r) => { mergeSurfaceAcc(acc, r.acc); });
+}
+
+/** One pass over scattered columns, read by both analyses: T1-T5's and B3's counts, and S1-S3's, B4's and B2's. */
+export interface ColumnPass {
+  readonly scattered: Scattered;
+  readonly surface: SurfaceAcc;
+}
+
+/**
+ * The terrain and the surface analysis of `cols`, each column generated once (SP7d Task 27d, rulings R47): 4 workers
+ * (`runScatterWorkers`) attached with `terrain`, their parts summed (`sumScattered`, `mergeSurfaceAcc`). Equal to
+ * `scatterColumnsThreaded` (`terrainScatter.ts`) and `analyseColumnsThreaded` over the same columns
+ * (`test/unit/surfaceScatter.test.ts`); both `seconds` are 0, the caller's to set.
+ */
+export async function columnPassThreaded(
+  workerDir: string,
+  seed: string,
+  params: Params,
+  cols: ReadonlyArray<readonly [number, number]>,
+): Promise<ColumnPass> {
+  const parts: Scattered[] = [];
+  const surface = newSurfaceAcc();
+  await runScatterWorkers(workerDir, seed, params, cols, true, (r) => {
+    if (r.scattered === undefined) throw new Error("surface scatter worker: no terrain counts from a worker attached with 'terrain'");
+    parts.push(r.scattered);
+    mergeSurfaceAcc(surface, r.acc);
+  });
+  return { scattered: sumScattered(parts), surface };
 }
 
 /**
