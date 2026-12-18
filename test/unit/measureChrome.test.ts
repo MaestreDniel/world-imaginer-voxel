@@ -4,11 +4,11 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
 import { BENCH_FRAME_CAPACITY, BENCH_SHOTS } from '../../src/ui/world/bench';
 import { parseWorldQuery } from '../../src/ui/world/query';
-import { BENCH_UNITS } from '../harness/browserMap';
+import { BENCH_UNIT_BANDS, BENCH_UNITS, type BenchUnit } from '../harness/browserMap';
 import {
-  ASSETS, benchLine, chromeArgs, drawnByProblem, endOfRunWarnings, ENTER_END_PATH, ENTER_NEW_WORLD_PATH, enterLine, enterOrder, enterPaths, enterSummary, flightLine, gpuMatches, launchEnv, machineTelemetry, MEASURE_LOAD_MAX, outputName,
+  ASSETS, BENCH_PART_PATHS, benchLine, chromeArgs, drawnByProblem, endOfRunWarnings, ENTER_END_PATH, ENTER_NEW_WORLD_PATH, enterLine, enterOrder, enterPaths, enterSummary, flightLine, gpuMatches, launchEnv, machineTelemetry, MEASURE_LOAD_MAX, outputName,
   nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, provenanceKeys, RESULT_TIMEOUT_MS, routePath, shaderCacheOf, SHOTS, viewportProblem,
-  unitRoutePath, watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
+  unitBandVerdict, unitRoutePath, watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
 } from '../tools/measureChrome';
 
 const IRIS = 'ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)';
@@ -115,9 +115,9 @@ describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
     expect(RESULT_TIMEOUT_MS).toBeGreaterThanOrEqual((Math.floor(BENCH_FRAME_CAPACITY / 240) + 600) * 1000);
   });
 
-  test('every route writes to assets/sp7c since SP7c (SP7c spec §12.3); SP4a\'s-SP7b\'s files stay where they are', () => {
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7c');
-    expect(ASSETS.endsWith('assets/sp7c')).toBe(true);
+  test('every route writes to assets/sp7d since SP7d (SP7d spec §6.3); SP4a\'s-SP7c\'s files stay where they are', () => {
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7d');
+    expect(ASSETS.endsWith('assets/sp7d')).toBe(true);
   });
 
   test('the bench summary line, read defensively', () => {
@@ -167,10 +167,10 @@ describe('measureChrome: the enter route (SP5b spec §6.2)', () => {
     expect(enterSummary([], { gpu: 'iris', renderer: IRIS, shaderCache: 'cold', newWorldRevealMs: ms }).newWorldRevealMs).toBe(2345.5);
   });
 
-  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp7c/`', () => {
+  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp7d/`', () => {
     expect(outputName(args({ route: 'enter', gpu: 'iris' }))).toBe('enter-iris-chrome.json');
     expect(outputName(args({ route: 'enter', gpu: 'rtx' }))).toBe('enter-rtx-chrome.json');
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7c');
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7d');
   });
 
   test('`enterRatio` of pairs whose first is 10× slower is the median of the five kept pairs\' ratios (the first discarded)', () => {
@@ -317,6 +317,48 @@ describe('measureChrome: --legs (SP7d §6.2)', () => {
     expect(unitRoutePath(parseMeasureArgs(['--route', 'bench', '--legs', 'LW', '--renderer', 'mesh']), 'LW')).toBe('/?bench=medium&renderer=mesh&legs=LW');
     // The page reads the same parameter (`&legs=`), one unit per page load.
     expect(new URLSearchParams('?bench=medium&legs=L15').get('legs')).toBe('L15');
+  });
+});
+
+describe('the sentinel bands (SP7d §5.2)', () => {
+  /** A unit's page JSON holding `values` (part → number) at each part's path (`BENCH_PART_PATHS`). */
+  const pageOf = (values: Readonly<Record<string, number>>): Record<string, unknown> => {
+    const page: Record<string, unknown> = {};
+    for (const [part, v] of Object.entries(values)) {
+      const path = BENCH_PART_PATHS[part]!;
+      let o = page;
+      for (const k of path.slice(0, -1)) o = (o[k] ??= {}) as Record<string, unknown>;
+      o[path.at(-1)!] = v;
+    }
+    return page;
+  };
+  const inside = (unit: BenchUnit): Record<string, number> =>
+    Object.fromEntries(Object.entries(BENCH_UNIT_BANDS[unit]).map(([part, [lo, hi]]) => [part, (lo + hi) / 2]));
+
+  test('a band per unit of `BENCH_UNITS`, each part with a path in the page JSON and lo ≤ hi', () => {
+    expect(Object.keys(BENCH_UNIT_BANDS)).toEqual([...BENCH_UNITS]);
+    for (const unit of BENCH_UNITS) {
+      const parts = Object.entries(BENCH_UNIT_BANDS[unit]);
+      expect(parts.length, unit).toBeGreaterThan(0);
+      for (const [part, [lo, hi]] of parts) {
+        expect(BENCH_PART_PATHS[part], `${unit} ${part}`).toBeDefined();
+        expect(lo, `${unit} ${part}`).toBeLessThanOrEqual(hi);
+      }
+    }
+  });
+
+  test('unitBandVerdict: a unit JSON inside every band is in band; a part past its band, or missing, is named', () => {
+    for (const unit of BENCH_UNITS) {
+      expect(unitBandVerdict(unit, pageOf(inside(unit)))).toEqual({ unit, inBand: true, outside: [] });
+      const [part, [, hi]] = Object.entries(BENCH_UNIT_BANDS[unit])[0]!;
+      expect(unitBandVerdict(unit, pageOf({ ...inside(unit), [part]: hi + 1 }))).toEqual({ unit, inBand: false, outside: [part] });
+      const { [part]: _gone, ...rest } = inside(unit);
+      expect(unitBandVerdict(unit, pageOf(rest)).outside, `${unit}: ${part} missing`).toEqual([part]);
+    }
+    // The bands are a parameter: a page in band for a wider band is out for a narrower one.
+    const narrow = { ...BENCH_UNIT_BANDS, L15: { floodTickP95: [0, 1] as const } };
+    expect(unitBandVerdict('L15', pageOf({ floodTickP95: 2 }), narrow)).toEqual({ unit: 'L15', inBand: false, outside: ['floodTickP95'] });
+    expect(unitBandVerdict('L15', pageOf({ floodTickP95: 0.5 }), narrow)).toEqual({ unit: 'L15', inBand: true, outside: [] });
   });
 });
 

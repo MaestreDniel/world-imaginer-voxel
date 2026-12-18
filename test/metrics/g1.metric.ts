@@ -205,9 +205,10 @@ import { metricTest } from '../harness/metric';
  * `floodHeldTicks`; `floodRemeshHzMax`, `simDropped`, `deferredMax`, `posts`, `refillMs`, the refused clicks) and, when
  * present, the w4 and Firefox bench files' `flood` blocks.
  *
- * Since SP7c (spec §12.3) every gated Iris Xe Chrome read (the flight, the bench, the w4 bench and the enter file) is
- * from `assets/sp7c/`, the cells re-measured on SP7c's code; SP7b's run with the simulation distance at the RD
- * (`BENCH_SIM_RD`, recorded, SP7b's worst case) stays in `assets/sp7b/`.
+ * Since SP7d (spec §6.3, Task 26) every gated Iris Xe Chrome read (the flight, the bench, the w4 bench and the enter
+ * file) takes `assets/sp7d/<file>` when that file is committed there, the cell re-measured on SP7d's code, else
+ * `assets/sp7c/<file>` (SP7c spec §12.3: a cell that is not stale stays where it was measured; `gatedDir`); SP7b's run
+ * with the simulation distance at the RD (`BENCH_SIM_RD`, recorded, SP7b's worst case) stays in `assets/sp7b/`.
  */
 const ASSETS = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp4a/', import.meta.url));
 const ASSETS_SP6A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp6a/', import.meta.url));
@@ -215,8 +216,17 @@ const ASSETS_SP6B = fileURLToPath(new URL('../../docs/superpowers/specs/assets/s
 const ASSETS_SP7A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7a/', import.meta.url));
 /** SP7b's cells (SP7b spec §1.3, §13.4): the sim = RD run (recorded), and `othersDir`'s second choice. */
 const ASSETS_SP7B = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7b/', import.meta.url));
-/** SP7c's cells (SP7c spec §12.3): every gated Iris Xe read, and `othersDir`'s first choice. */
+/** SP7c's cells (SP7c spec §12.3): a gated Iris Xe read not re-measured since SP7c, and `othersDir`'s second choice. */
 const ASSETS_SP7C = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7c/', import.meta.url));
+/** SP7d's cells (SP7d spec §6.3, Task 26): every gated Iris Xe read re-measured on SP7d's code, and `othersDir`'s first choice. */
+const ASSETS_SP7D = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7d/', import.meta.url));
+/**
+ * Where a gated Iris Xe Chrome `file` is read (SP7d spec §6.3; the plan's reads): `assets/sp7d/` when the file is
+ * committed there, else `assets/sp7c/` (a cell that is not stale stays where it was measured).
+ */
+function gatedDir(file: string): string {
+  return existsSync(join(ASSETS_SP7D, file)) ? ASSETS_SP7D : ASSETS_SP7C;
+}
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
 const GATED = 'flight-iris-chrome.json';
 const OTHERS = ['flight-iris-chrome-w4.json', 'flight-rtx-chrome.json', 'flight-iris-firefox.json', 'flight-rtx-firefox.json'] as const;
@@ -242,8 +252,8 @@ interface Flight extends ScreenOf {
 const read = <T = Flight>(dir: string, file: string): T => JSON.parse(readFileSync(join(dir, file), 'utf8')) as T;
 
 metricTest('G1', ['mediumStaticP95', 'mediumStaticDrawCalls', 'mediumStaticMainP95'], () => {
-  expect(existsSync(join(ASSETS_SP7C, GATED)), `${GATED} missing: run npm run measure:chrome -- --route flight --gpu iris`).toBe(true);
-  const f = read(ASSETS_SP7C, GATED);
+  expect(existsSync(join(gatedDir(GATED), GATED)), `${GATED} missing: run npm run measure:chrome -- --route flight --gpu iris`).toBe(true);
+  const f = read(gatedDir(GATED), GATED);
   expect(f.route, 'the ?flight=sp4a JSON').toBe('flight=sp4a');
   expect(f.renderer ?? '', 'the renderer names the Iris Xe').toMatch(/Iris/i);
   expect(f.sectionRenderer, 'measured on RegionBatch').toBe('batch');
@@ -281,14 +291,15 @@ const BENCH_W4 = 'bench-iris-chrome-w4.json';
 const BENCH_OTHERS = ['bench-rtx-chrome.json', 'bench-iris-firefox.json', 'bench-rtx-firefox.json'] as const;
 
 /**
- * Where a recorded file beside the gated ones is read: `assets/sp7c/` when it was measured there (SP7c spec §12.3), else
- * `assets/sp7b/` (SP7b spec §1.3: SP7b's RTX bench and Firefox files), else
+ * Where a recorded file beside the gated ones is read: `assets/sp7d/` when it was measured there (SP7d spec §6.3), else
+ * `assets/sp7c/` (SP7c spec §12.3), else `assets/sp7b/` (SP7b spec §1.3: SP7b's RTX bench and Firefox files), else
  * `assets/sp7a/` (the w4 file, SP7a's Firefox bench, SP7a Task 47), else `assets/sp6b/` (SP6b's Firefox bench, Task
  * 52's), else `assets/sp6a/` (the RTX Chrome files and SP6a's Firefox bench, not re-measured since SP6a, so their records
  * stay in `.out/*.others.json`); null when none holds it. The newest directory wins, so an older copy never shadows a
- * file re-measured later. The w4 file never falls back past sp7c: it is gated from there (SP7c spec §12.3).
+ * file re-measured later. The w4 file never falls back past sp7c: it is gated from sp7d or sp7c (`gatedDir`).
  */
 function othersDir(file: string): string | null {
+  if (existsSync(join(ASSETS_SP7D, file))) return ASSETS_SP7D;
   if (existsSync(join(ASSETS_SP7C, file))) return ASSETS_SP7C;
   if (file === BENCH_W4) return null;
   if (existsSync(join(ASSETS_SP7B, file))) return ASSETS_SP7B;
@@ -298,8 +309,8 @@ function othersDir(file: string): string | null {
   return null;
 }
 /** The `dir` field of an others record: which assets directory `othersDir` read it from. */
-function dirLabel(dir: string): 'assets/sp7c' | 'assets/sp7b' | 'assets/sp7a' | 'assets/sp6b' | 'assets/sp6a' {
-  return dir === ASSETS_SP7C ? 'assets/sp7c' : dir === ASSETS_SP7B ? 'assets/sp7b' : dir === ASSETS_SP7A ? 'assets/sp7a' : dir === ASSETS_SP6B ? 'assets/sp6b' : 'assets/sp6a';
+function dirLabel(dir: string): 'assets/sp7d' | 'assets/sp7c' | 'assets/sp7b' | 'assets/sp7a' | 'assets/sp6b' | 'assets/sp6a' {
+  return dir === ASSETS_SP7D ? 'assets/sp7d' : dir === ASSETS_SP7C ? 'assets/sp7c' : dir === ASSETS_SP7B ? 'assets/sp7b' : dir === ASSETS_SP7A ? 'assets/sp7a' : dir === ASSETS_SP6B ? 'assets/sp6b' : 'assets/sp6a';
 }
 /** SP4a's rule (spec §8.4): a snapped frame time above 33 ms counts; here, a structural frame's `stutterMs`. */
 const OVER_MS = 33;
@@ -565,8 +576,8 @@ function checkReveal(file: string, b: Bench): void {
 
 /** The shape of a gated Iris Xe Chrome bench file (spec §8.4). */
 function checkBench(file: string, workers: number | null): Bench {
-  expect(existsSync(join(ASSETS_SP7C, file)), `${file} missing: run npm run measure:chrome -- --route bench --gpu iris${workers === 4 ? ' --workers 4' : ''}`).toBe(true);
-  const b = read<Bench>(ASSETS_SP7C, file);
+  expect(existsSync(join(gatedDir(file), file)), `${file} missing: run npm run measure:chrome -- --route bench --gpu iris${workers === 4 ? ' --workers 4' : ''}`).toBe(true);
+  const b = read<Bench>(gatedDir(file), file);
   expect(legRunProblem(b), file).toBeNull();
   expect(b.route, `${file}: the ?bench=medium JSON`).toBe('bench=medium');
   expect(b.renderer ?? '', `${file}: the renderer names the Iris Xe`).toMatch(/Iris/i);
@@ -834,8 +845,8 @@ interface Enter extends ScreenOf {
 }
 
 metricTest('G1', ['enterRatio'], () => {
-  expect(existsSync(join(ASSETS_SP7C, ENTER)), `${ENTER} missing: run npm run measure:chrome -- --route enter --gpu iris`).toBe(true);
-  const e = read<Enter>(ASSETS_SP7C, ENTER);
+  expect(existsSync(join(gatedDir(ENTER), ENTER)), `${ENTER} missing: run npm run measure:chrome -- --route enter --gpu iris`).toBe(true);
+  const e = read<Enter>(gatedDir(ENTER), ENTER);
   expect(e.route, `${ENTER}: the ?bench=enter JSON`).toBe('bench=enter');
   expect(e.renderer ?? '', `${ENTER}: the renderer names the Iris Xe (rulings P42)`).toMatch(/Iris/i);
   expect(e.shaderCache, `${ENTER}: measured on a cold driver shader cache (rulings R11)`).toBe('cold');
@@ -1172,7 +1183,7 @@ metricTest('G1', ['revealP95', 'revealOver33', 'revealMainP95', 'revealGpuMB'], 
 
 /** LR's recorded figures (SP7b spec §13.4): the gated file's, the sim = RD run's and the other bench files', never gated. */
 test('G1.reveal recorded: LR\'s recorded figures, the sim = RD run and the other bench files', () => {
-  const b = read<Bench>(ASSETS_SP7C, BENCH);
+  const b = read<Bench>(gatedDir(BENCH), BENCH);
   const recorded = revealFigures(b).recorded;
   expect(recorded, `${BENCH}: LR's recorded figures`).not.toBeNull();
   expect(existsSync(join(ASSETS_SP7B, BENCH_SIM_RD)), `${BENCH_SIM_RD} missing: run npm run measure:chrome -- --route bench --gpu iris --sim rd`).toBe(true);
@@ -1220,7 +1231,7 @@ metricTest('G1', ['floodP95', 'floodOver33', 'floodMainP95', 'floodTickP95', 'fl
 
 /** L15's recorded figures (SP7c spec §12.3): the gated file's and, when present, the w4 and Firefox files', never gated. */
 test('G1.flood recorded: L15\'s remesh rate, drops, deferred, posts and refill, and the w4 and Firefox files\' flood blocks', () => {
-  const b = read<Bench>(ASSETS_SP7C, BENCH);
+  const b = read<Bench>(gatedDir(BENCH), BENCH);
   const recorded = floodFigures(b).recorded;
   expect(recorded, `${BENCH}: L15's recorded figures`).not.toBeNull();
   const others: Record<string, unknown> = {};

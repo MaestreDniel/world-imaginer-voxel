@@ -107,9 +107,10 @@ const STEP_WALK = stepWalk;
 const BASELINE_PATH = fileURLToPath(new URL('../baselines.json', import.meta.url));
 /**
  * SP7c §12.3 (D30): the committed `sim.tick` record F2.tickP95Ms reads, and the sim rows' recorded figures (git-ignored).
- * SP7d D21: the record and `test/baselines.json` carry the bench's provenance (`benchProvenance`).
+ * SP7d D21: the record and `test/baselines.json` carry the bench's provenance (`benchProvenance`). SP7d §6.3 (Task 26):
+ * the record is written into `assets/sp7d/`, re-measured on SP7d's code; SP7c's stays in `assets/sp7c/`.
  */
-const SIM_TICK_PATH = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7c/sim-tick.json', import.meta.url));
+const SIM_TICK_PATH = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7d/sim-tick.json', import.meta.url));
 const SIM_BENCH_OUT = fileURLToPath(new URL('../metrics/.out/', import.meta.url));
 const N = 4096;
 let sink = 0;
@@ -212,10 +213,11 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
    * (`BENCH_ONLY`, SP7d §6.1) skips a row's own set-up with it; persist.flush.flood's replay needs sim.tick's busy ticks,
    * which run untimed without sim.tick. The figures and the record come from the three rows together (a full run or
    * `SIM_BENCH_ONLY`); a partial set gives null.
-   * - `sim.classify` (recorded): one column's first touch, on the flood's store before the breach (its generated world
-   *   with `F2_FLOOD`'s paste already written, so in the paste's columns the first water voxel may be pasted water,
-   *   trivially finite). The columns: every interior column of the region (less its outer 2 rings, so a column's 5 × 5
-   *   is inside) holding water; each call builds a fresh classifier (`createPermanence` over the store's protos and
+   * - `sim.classify` (recorded): one column's first touch, on the flood's store before the breach: the generated world's
+   *   classification (SP7d Task 26: the columns `F2_FLOOD`'s paste box reaches are skipped, since the store already
+   *   holds the paste and a pasted column's first water voxel would be the player's finite water, trivially classed).
+   *   The columns: every interior column of the region (less its outer 2 rings, so a column's 5 × 5 is inside, and less
+   *   the paste's columns) holding water; each call builds a fresh classifier (`createPermanence` over the store's protos and
    *   generated values, one generator context's sampler shared, as the worker's) and times it with the first `classOf`
    *   of the column's first water voxel in index order: rule 1, its connection search and its neighbours', or rule 2's
    *   derivation. Recorded beside: each search's time (between `onSearch`'s calls) and visits, the derivation's most
@@ -247,11 +249,15 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     // sim.classify: the columns and their first water voxel (index order), read in one read section.
     const RING = 2;
     const clsVoxels: Array<readonly [number, number, number]> = [];
+    // The paste's columns (exclusive box ends), skipped: the generated world's classification only (SP7d Task 26).
+    const pasteCols = fw.paste === null ? null : { cx0: fw.paste.box[0] >> 4, cx1: (fw.paste.box[3] - 1) >> 4, cz0: fw.paste.box[2] >> 4, cz1: (fw.paste.box[5] - 1) >> 4 };
+    const pasted = (cx: number, cz: number): boolean => pasteCols !== null && cx >= pasteCols.cx0 && cx <= pasteCols.cx1 && cz >= pasteCols.cz0 && cz <= pasteCols.cz1;
     if (runs('sim.classify')) {
       fstore.enterRead();
       try {
         for (let cz = fw.region.cz0 + RING; cz < fw.region.cz0 + fw.region.h - RING; cz++) {
           for (let cx = fw.region.cx0 + RING; cx < fw.region.cx0 + fw.region.w - RING; cx++) {
+            if (pasted(cx, cz)) continue;
             const v = fstore.final(cx, cz);
             if (v === null) throw new Error(`sim.classify: column (${cx}, ${cz}) has no final set`);
             let found = false;
@@ -456,7 +462,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   type SimRows = NonNullable<Awaited<ReturnType<typeof simRows>>>;
   /**
    * The sim rows' lines and their figures in `test/metrics/.out/sim.bench-<cap>.json` (recorded, git-ignored). The
-   * committed record `assets/sp7c/sim-tick.json` is written apart (`writeSimTick`): by `bench:record` and, under
+   * committed record `assets/sp7d/sim-tick.json` (SP7d §6.3, Task 26; SP7c's stays in `assets/sp7c/`) is written apart (`writeSimTick`): by `bench:record` and, under
    * `SIM_TICK_OUT=1`, by a full run, each only after the gates pass (rulings R37: a run that later fails a gate never
    * overwrites it; SP7d §6.1: a filtered run never writes it).
    */

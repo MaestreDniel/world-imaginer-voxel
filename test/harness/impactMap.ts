@@ -53,7 +53,8 @@ const SP7B = 'docs/superpowers/specs/assets/sp7b/';
 const SP7C = 'docs/superpowers/specs/assets/sp7c/';
 const SP7D = 'docs/superpowers/specs/assets/sp7d/';
 const GOLDENS = 'test/goldens.json';
-const SIM_TICK = `${SP7C}sim-tick.json`;
+/** `sim-tick.json`, re-recorded on SP7d's code (SP7d §6.3, Task 26): noise.bench.ts writes it, F2.tickP95Ms reads it. */
+const SIM_TICK = `${SP7D}sim-tick.json`;
 const STYLES = 'src/ui/styles.css';
 const WORLD_PAGE = 'src/ui/world/worldPage.ts';
 /** The preset migration fixtures, v1 … `SCHEMA_VERSION` − 1 (`src/core/params/migrate.ts`, 6). */
@@ -104,6 +105,8 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
       'bench-iris-chrome-sim-rd',
     ]),
     ...under(SP7C, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'bench-iris-firefox', 'enter-iris-chrome']),
+    // The gated cells re-measured on SP7d's code (SP7d §6.3, Task 26; `gatedDir`, sp7d first).
+    ...under(SP7D, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
   ],
   'test/metrics/params.metric.ts': PRESET_FIXTURES,
   'test/metrics/persist.metric.ts': ['test/fixtures/columnDiffV1.json'],
@@ -111,7 +114,7 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/tools/mapLatency.ts': ['docs/superpowers/specs/assets/sp2b/'],
   'test/tools/uiSmoke.ts': [GOLDENS, 'test/stateIds.lock.json'],
   'test/unit/bench.test.ts': ['src/main.ts', WORLD_PAGE],
-  'test/unit/benchFiles.test.ts': [SP6A, SP7B, SP7C],
+  'test/unit/benchFiles.test.ts': [SP6A, SP7B, SP7C, SP7D],
   'test/unit/benchGates.test.ts': ['test/baselines.json'],
   'test/unit/buildHud.test.ts': [STYLES],
   'test/unit/carverPaths.test.ts': ['src/gen/caves/carvers.ts'],
