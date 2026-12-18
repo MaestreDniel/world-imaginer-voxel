@@ -3589,8 +3589,9 @@ describe('master spec amendments (SP7a §16)', () => {
     // The Exit as built and SP7e's "Received from SP7c" line at SP7c's exit (the SP7c spec §16 items 20-21; rewritten in
     // place by SP7c's Task 49).
     expect(sp7c[5]!.startsWith('- **Exit:** as the SP7c spec §19 ('), 'the SP7c Exit').toBe(true);
-    expect(sp7e[8]).toBe('- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).');
-    expect(sp7e[9]).toBe('- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.');
+    // One line down since SP7e's "Received from SP7d" line (the SP7d spec §14 item 10; rewritten in place by SP7d).
+    expect(sp7e[9]).toBe('- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).');
+    expect(sp7e[10]).toBe('- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.');
   });
 
   // The exit (Task 56 Step 0, before Task 54's CI runs, rulings P49): none of §18's four items was cut, so item 1's
@@ -4585,9 +4586,10 @@ describe('master spec amendments (SP7b §16)', () => {
     // The Exit as built and SP7e's "Received from SP7c" line at SP7c's exit (the SP7c spec §16 items 20-21; rewritten in
     // place by SP7c's Task 49).
     expect(lines[5]!.startsWith('- **Exit:** as the SP7c spec §19 ('), 'the SP7c Exit').toBe(true);
-    expect(eLines[8]).toBe('- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).');
-    expect(eLines[9]).toBe('- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.');
-    expect(eLines.slice(10).join('\n').trim(), 'nothing after the MVP line').toBe('');
+    // One line down since SP7e's "Received from SP7d" line (the SP7d spec §14 item 10; rewritten in place by SP7d).
+    expect(eLines[9]).toBe('- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).');
+    expect(eLines[10]).toBe('- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.');
+    expect(eLines.slice(11).join('\n').trim(), 'nothing after the MVP line').toBe('');
   });
 
   test('§10\'s SP7d entry (SP7b spec §16 item 4)', () => {
@@ -5279,7 +5281,7 @@ describe('master spec amendments (SP7c §16)', () => {
 
   test('§10\'s SP7e entry (SP7c spec §16 item 3)', () => {
     const lines = spEntry('SP7e', 'SP7f').split('\n');
-    expect(lines.slice(0, 10)).toEqual([
+    expect(lines.slice(0, 11)).toEqual([
       // The header's deps and the contents' last sentence since the SP7d split (the SP7d spec §14 item 4).
       '**SP7e — Lava and the tools meet the water** (size set by the SP7e spec; SP7d, SP5c)',
       `- The lava sim at about 1/6 of water's speed on SP7c's model (lava springs and abyss falls permanent, lava pools finite); the reactions obsidian, cobblestone and stone, with \`obsidian\` appended as a state and generated contacts at depth resolved; the selection tool's fluid ticks with the maximum paste under the 8k cap; the ghost drawing fluids; a pasted generated waterfall flowing; the current's push; the "lagos como Minecraft" option (to the backlog if SP7e grows, the user's fallback).${SP7D_LAVA_CLASS}`,
@@ -5289,11 +5291,13 @@ describe('master spec amendments (SP7c §16)', () => {
       `- Received from SP7b (via the SP7c split): ${joined(M2014_CLAUSES, 'c')}`,
       // SP7c's own hand-offs at the exit (item 20, Task 49 Step 0; rewritten in place here).
       RECEIVED_FROM_SP7C.SP7e,
+      // SP7d's hand-off at its exit (the SP7d spec §14 item 10; its own test pins the text).
+      expect.stringMatching(/^- Received from SP7d \(its spec §18; amended by SP7d\): /),
       '- **Exit:** F1-F3 with lava\'s cases added (no part moves); `A2.contacts` resolved; as the SP7e spec.',
       '- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).',
       '- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.',
     ]);
-    expect(lines.slice(10).join('\n').trim(), 'nothing after the MVP line').toBe('');
+    expect(lines.slice(11).join('\n').trim(), 'nothing after the MVP line').toBe('');
     // Item 3's Contents, verbatim with a capital first letter (before the SP7d spec §14 item 4's sentence).
     const item3 = spec.split('\n').find((l) => l.trimStart().startsWith('- **Contents:** the lava sim at about 1/6 '))?.trim() ?? '';
     expect(`- ${item3.slice('- **Contents:** '.length, '- **Contents:** '.length + 1).toUpperCase()}${item3.slice('- **Contents:** '.length + 1)}${SP7D_LAVA_CLASS}`).toBe(lines[1]);
@@ -5713,7 +5717,9 @@ describe('master spec amendments (SP7c §16)', () => {
       } else {
         expect(lines[at - 1]!.startsWith('- Received from '), `${id}'s line follows its other "Received from" lines`).toBe(true);
       }
-      expect(lines.slice(at + 1).some((l) => l.startsWith('- Received from ')), `${id}'s line is its last "Received from" line`).toBe(false);
+      // Only SP7d's own line, at its exit (the SP7d spec §14 item 10), may follow it.
+      const later = lines.slice(at + 1).filter((l) => l.startsWith('- Received from ') && !l.startsWith('- Received from SP7d '));
+      expect(later, `${id}'s line is its last "Received from" line before SP7d's`).toEqual([]);
     }
     // SP7e's line carries the hand-offs the SP7c spec §17 adds after the plan (rulings R47, R59, R62), and none of SP7c's
     // cut-line items unless one was taken (CUT_TAKEN).
@@ -5926,6 +5932,8 @@ describe('master spec amendments (SP7d §14)', () => {
       `- Received from SP7a (via the SP7b split) (moved from SP7d by the SP7d split): ${M2030_BODY}`,
       `- Received from SP7b (its spec §17; amended by SP7b) (moved from SP7d by the SP7d split): ${M2031_BODY}`,
       `- Received from SP7c (its spec §17; amended by SP7c) (moved from SP7d by the SP7d split): ${M2032_FRONTS}`,
+      // SP7d's hand-off at its exit (item 10; its own test pins the phrases).
+      expect.stringMatching(/^- Received from SP7d \(its spec §18; amended by SP7d\): /),
       '- **Exit:** as the SP7f spec.',
     ]);
     expect(headers().find((h) => h.id === 'SP7f')?.paren).toBe('size set by the SP7f spec; SP7d');
@@ -6028,6 +6036,26 @@ describe('master spec amendments (SP7d §14)', () => {
     expect(cells[1]!.endsWith(ITEM12_G1)).toBe(true);
     // The bounds cell unchanged: approval II re-poses the scenario only.
     expect(cells[2]).toContain('the flood leg L15: frame p95 ≤ 16.7 ms, no frame > 33 ms, main thread p95 ≤ 6 ms, the sim\'s busy-tick p95 over the whole flood ≤ 4 ms, edit → visible p95 ≤ 50 ms during the flood (SP7c, LR\'s, P1\'s and G2\'s bounds, the SP7c spec §12.3).');
+  });
+
+  test('the later SPs\' "Received from SP7d" lines (SP7d spec §14 item 10)', () => {
+    const RECEIVED = '- Received from SP7d (its spec §18; amended by SP7d): ';
+    const cases: ReadonlyArray<readonly [string, string, readonly string[]]> = [
+      ['SP7e', spEntry('SP7e', 'SP7f'), ['R-A′', 'L12\'s backlog', 'measurement tiers']],
+      ['SP7f', spEntry('SP7f', 'SP8a'), ['reset after a fall', 'drops saved ticks by genKey', 'milestone pass at its start']],
+      ['SP11', spEntry('SP11', 'SP12'), ['`&legs=`', 're-posed L15']],
+    ];
+    for (const [id, entry, phrases] of cases) {
+      const lines = entry.split('\n').filter((l) => l.startsWith(RECEIVED));
+      expect(lines, `${id}'s entry: one "Received from SP7d" line`).toHaveLength(1);
+      for (const phrase of phrases) expect(lines[0], `${id}: ${phrase}`).toContain(phrase);
+    }
+  });
+
+  test('every SP7d §14 item is pinned in this describe (SP7d spec §14; SP6a\'s P52 helper)', ({ task }) => {
+    expectSectionItemsPinned(task, 'SP7d', '2026-12-15-sp7d-water-simple-measure-design.md',
+      '## 14. Master §10 amendments (made by the tasks §15 names: items 1-5 and 8 with the plan\'s first commit (Task 1), items 6, 7 and 9 in Task 25, item 10 at the exit, items 11 and 12 added by the whole-branch review (Task 27a, SDD rulings R41); pinned in \'master spec amendments (SP7d §14)\' in `test/arch/masterSpec.test.ts`, with a completeness test reading this section)',
+      '## 15. Estimated task outline (measurement first)', 'SP7d spec §14', 12);
   });
 
   test('SP7d started; `C7.waterWall` waits for SP7f (SP7d spec §13, approval I)', () => {
