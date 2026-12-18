@@ -628,8 +628,11 @@ describe('the CI region cache steps (SP3b spec §7; one per metrics job since th
   const metricJobs = jobs.filter((j) => j.steps.some(runsMetrics));
 
   test('every metrics tier runs in a job (every metrics-fast shard, every metrics-quick shard) and only those jobs cache', () => {
-    expect(metricJobs.map((j) => j.name).sort()).toEqual(['metrics-fast', 'metrics-quick']);
-    expect(metricJobs.find((j) => j.name === 'metrics-quick')!.steps.some((s) => /metricShards\.mjs run "\$SHARD"/.test(s))).toBe(true);
+    expect(metricJobs.map((j) => j.name).sort()).toEqual(['metrics-fast', 'metrics-quick', 'metrics-quick-whole']);
+    // The quick shards run under two job keys (SP7d Task 27e, rulings R47): the ones feeding metrics-merge and the others.
+    for (const name of ['metrics-quick', 'metrics-quick-whole']) {
+      expect(metricJobs.find((j) => j.name === name)!.steps.some((s) => /metricShards\.mjs run "\$SHARD"/.test(s)), name).toBe(true);
+    }
     expect(metricJobs.find((j) => j.name === 'metrics-fast')!.steps.some((s) => /fastShards\.mjs run "\$SHARD"/.test(s))).toBe(true);
     for (const j of jobs) if (!metricJobs.includes(j)) expect(j.steps.filter(isCache), j.name).toEqual([]);
   });
@@ -649,7 +652,7 @@ describe('the CI region cache steps (SP3b spec §7; one per metrics job since th
     expect(fileURLToPath(new URL('../.cache/regions/', import.meta.url))).toBe(REGION_CACHE_DIR);
     // Each job (and each shard of the matrix) restores and saves its own dumps.
     expect(keys.find((k) => k.includes('-metrics-fast-${{ matrix.shard }}-'))).toBeDefined();
-    expect(keys.find((k) => k.includes('-metrics-quick-${{ matrix.shard }}-'))).toBeDefined();
+    expect(keys.filter((k) => k.includes('-metrics-quick-${{ matrix.shard }}-'))).toHaveLength(2);
   });
 
   test('each key hashes every file a dump\'s srcKey reads (a srcKey change is always a new key) and the lock file', () => {

@@ -23,7 +23,11 @@
  * (`params.metric.ts`) out of the metrics-quick `rest` into `region-params`, beside `region.metric.ts`. SP7d Task 11c
  * (rulings R20) splits the caves' default group by region (`METRICS_CAVE_PART`): part 0/2 in `caves`, part 1/2 riding
  * `surface-large-slice-1`, merged by `MERGES`' second merge in the same `metrics-merge` run; SP7d Task 11d (rulings
- * R24) makes the split uneven, the rider's part the two cheapest regions of six (`CAVE_PART_SHARES`).
+ * R24) makes the split uneven, the rider's part the two cheapest regions of six (`CAVE_PART_SHARES`). SP7d Task 27e
+ * (rulings R45, R47) re-places both metric tables once Task 27d generates each scattered column once, folds metrics-fast
+ * into three shards and gives the freed job to a fifth unit shard, `heavy-c` (still 20 jobs); the quick shards run under
+ * two job keys, the ones that feed `metrics-merge` apart (`matrix split`, `matrix whole`), and the table checks run once,
+ * in `check`.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -34,8 +38,8 @@ import { describe, expect, test } from 'vitest';
 import { SHARDS as FAST_SHARDS } from '../../.github/scripts/fastShards.mjs';
 import { MERGES as METRIC_MERGES, SHARDS as METRIC_SHARDS } from '../../.github/scripts/metricShards.mjs';
 import {
-  coverageProblems, mergeRun, parseSelected, runsSplit, selectedArgs, selectedShards, shardArgs, shardEnv, sliceProblems, splitFilesOf,
-  splitVarsOf, vitestArgs,
+  coverageProblems, matrixOf, mergeRun, parseSelected, runsSplit, selectedArgs, selectedShards, shardArgs, shardEnv, sliceProblems,
+  splitFilesOf, splitVarsOf, vitestArgs, type Merge, type Shards,
 } from '../../.github/scripts/shardLib.mjs';
 import { SHARDS } from '../../.github/scripts/unitShards.mjs';
 import { cavePartSites, caveSites } from '../harness/caveSites';
@@ -58,10 +62,11 @@ const HEAVY_A = unitFiles('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'ca
 // SP7c (its spec §12.5; the plan's shard rule): its new unit files joined heavy-b, Task 2's u2Parts first (the CI lane),
 // then Task 5's fluidFinite, Task 7's permanence, Task 10's simReader, Task 11's permanentFlow, Task 13's fluidStep,
 // Task 16's drainMap, Task 19's fluidSim, Task 22's simWriter, Task 26's simRing (from Task 35c new files join heavy-a).
-// Task 35e: surfaceFuzz joins from heavy-a; sliceJob and terrainHeap leave for liveness.
-const HEAVY_B = unitFiles('cavesMetric', 'surfaceFuzz', 'workerPool', 'treeMutator', 'terrainStage', 'carverPaths',
+// Task 35e: surfaceFuzz joins from heavy-a; sliceJob and terrainHeap leave for liveness. SP7d Task 27e: workerPool and
+// livenessSp7aWater leave for heavy-c.
+const HEAVY_B = unitFiles('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
   'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'permanentFlow',
-  'fluidStep', 'drainMap', 'simWriter', 'simRing', 'livenessSp7aWater');
+  'fluidStep', 'drainMap', 'simWriter', 'simRing');
 // SP7c Task 4c (spec §1): relight leaves heavy-a for heavy-b by the measured cold runs (liveness had no room).
 // SP7a Task 13: livenessSp7a (the aquifer leaves) joins the liveness files; Task 55a moves densityFast and carve to rest.
 // SP7b Task 8's lever 8c (spec §2, rulings P4): livenessSp7a split by leaf group, all four files here by the measured times.
@@ -71,16 +76,23 @@ const HEAVY_B = unitFiles('cavesMetric', 'surfaceFuzz', 'workerPool', 'treeMutat
 // moves folded back): cavesBiomes leaves for heavy-a and livenessBands for rest (its cave columns now pinned), sliceJob
 // and terrainHeap join from heavy-b, simHandler from rest. SP7d (its spec §7.1, lever C): terrainScatter and riverMouth
 // join from heavy-a, about 100 s; SP7d Task 11 (rulings R14): impactMap and select join from heavy-a, the least summed
-// FILE_COST over the other files once trial D's cold runs re-read its unit entries.
-const LIVENESS = unitFiles('liveness', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aIsland',
-  'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight', 'fluidSim', 'floatingRules', 'sliceJob',
-  'terrainHeap', 'simHandler', 'terrainScatter', 'riverMouth', 'impactMap', 'select');
+// FILE_COST over the other files once trial D's cold runs re-read its unit entries. SP7d Task 27e: livenessCaveBiomes,
+// relight, riverMouth, impactMap and select leave for heavy-c.
+const LIVENESS = unitFiles('liveness', 'livenessSp6b', 'livenessSp7a', 'livenessSp7aIsland',
+  'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'fluidSim', 'floatingRules', 'sliceJob',
+  'terrainHeap', 'simHandler', 'terrainScatter');
+// SP7d Task 27e (rulings R47): the fifth unit shard, in the job metrics-fast frees: two files of heavy-b, five of
+// liveness (impactMap and select again in the shard with the least summed FILE_COST over the other files) and seven of
+// rest.
+const HEAVY_C = unitFiles('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth', 'impactMap',
+  'select', 'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle');
 
 describe('shardArgs (SP4b spec §1.1)', () => {
-  test('the unit table (SP6b Task 58, ruling U14; SP7c Task 35e): heavy-a, heavy-b and liveness are their files, rest excludes each of them', () => {
-    expect(Object.keys(SHARDS)).toEqual(['heavy-a', 'heavy-b', 'liveness', 'rest']);
+  test('the unit table (SP6b Task 58, ruling U14; SP7d Task 27e, rulings R47): heavy-a, heavy-b, heavy-c and liveness are their files, rest excludes each of them', () => {
+    expect(Object.keys(SHARDS)).toEqual(['heavy-a', 'heavy-b', 'heavy-c', 'liveness', 'rest']);
     expect(shardArgs(SHARDS, 'heavy-a')).toEqual(HEAVY_A);
     expect(shardArgs(SHARDS, 'heavy-b')).toEqual(HEAVY_B);
+    expect(shardArgs(SHARDS, 'heavy-c')).toEqual(HEAVY_C);
     expect(shardArgs(SHARDS, 'liveness')).toEqual(LIVENESS);
     // The 21 heavy files of SP6b Task 31, SP7a Task 55a's five and SP7b's new files (Task 7's fileCost, Task 9's
     // revealSprings, Task 11's revealArrival, Task 12's revealTable, Task 13's refsReveal, Task 14's meshReveal, Task
@@ -93,118 +105,88 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // simHandler (from rest) in liveness, and livenessBands in rest: 43 heavy files, 14 liveness files). SP7d's lever C
     // (its spec §7.1) moves terrainScatter and riverMouth from heavy-a to liveness (41 heavy files, 16 liveness files),
     // and its new impactMap and select joined heavy-a, the shard with the least summed FILE_COST (43 heavy files); Task
-    // 11's re-read of FILE_COST moves both to liveness: 41 heavy files, 18 liveness files.
-    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(41);
-    expect(LIVENESS).toHaveLength(18);
-    const named = [...HEAVY_A, ...HEAVY_B, ...LIVENESS];
-    expect(new Set(named).size).toBe(59);
-    for (const f of unitFiles('carve', 'livenessBands')) expect(named).not.toContain(f);
+    // 11's re-read of FILE_COST moves both to liveness: 41 heavy files, 18 liveness files. SP7d Task 27e's heavy-c takes
+    // two files of heavy-b, five of liveness and seven of rest: 39 files in heavy-a and heavy-b, 14 in heavy-c, 13 in
+    // liveness.
+    expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(39);
+    expect(HEAVY_C).toHaveLength(14);
+    expect(LIVENESS).toHaveLength(13);
+    const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
+    expect(new Set(named).size).toBe(66);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 59);
+    expect(rest).toHaveLength(2 * 66);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });
 
   test('an unknown shard names the table\'s shards', () => {
-    expect(() => shardArgs(SHARDS, 'nope')).toThrow('unknown shard nope; shards: heavy-a, heavy-b, liveness, rest');
+    expect(() => shardArgs(SHARDS, 'nope')).toThrow('unknown shard nope; shards: heavy-a, heavy-b, heavy-c, liveness, rest');
   });
 
-  test('the metrics-quick table by (file, env) (SP6b spec §13 L1-L4): T1-T5 and S1-S3 by profile, the caves by group (caves-biomes after caves-presets, Task 27), apply with the default profile; Task 58\'s folds, the large profile\'s column slices (ruling U15) and region-params (SP7b spec §2 item 1); U2 by leaf range in region-params and render (SP7c spec §1)', () => {
-    const T = 'test/metrics/terrain.metric.ts';
-    const S = 'test/metrics/surface.metric.ts';
-    const C = 'test/metrics/caves.metric.ts';
-    const F2 = 'test/metrics/fluidSimF2.metric.ts';
+  test('the metrics-quick table by (file, env) (SP6b spec §13 L1-L4; SP7d Task 27e, rulings R47): terrain (T1-T5, S1-S3) by profile and column slice, waterfalls by slice, the caves by group and part, U2 by leaf range; the other files whole, in the shards with room', () => {
+    const m = (n: string): string => `test/metrics/${n}.metric.ts`;
+    const [T, S, C, W, F2] = [m('terrain'), m('surface'), m('caves'), m('waterfalls'), m('fluidSimF2')];
+    const [APPLY, STREAM, LIGHT, PARAMS] = [m('apply'), m('stream'), m('light'), m('params')];
     expect(Object.keys(METRIC_SHARDS)).toEqual([
-      'terrain-surface-default', 'terrain-large-waterfalls-slice-0', 'terrain-large-waterfalls-slice-1', 'surface-large-slice-0',
-      'surface-large-slice-1', 'render',
-      'caves', 'caves-presets-edit-clipboard', 'caves-biomes-persist', 'region-params', 'rest',
+      'terrain-surface-default', 'terrain-surface-large-slice-0', 'terrain-surface-large-slice-1', 'waterfalls-light-slice-0',
+      'waterfalls-caves-slice-1', 'caves', 'caves-presets-params', 'caves-biomes-edit', 'persist-render', 'region-params', 'rest',
     ]);
-    const W = 'test/metrics/waterfalls.metric.ts';
     const large = (slice: string): Record<string, string> => ({ METRICS_PROFILES: 'large_biomes', METRICS_SLICE: slice });
     expect(METRIC_SHARDS).toEqual({
-      'terrain-surface-default': { files: [T, 'test/metrics/apply.metric.ts', S], env: { METRICS_PROFILES: 'default' } },
-      // SP7a Task 55's lever (0) (spec §14; rulings R27 item 2): A5.waterfalls' sample in two halves riding the large
-      // profile's terrain slices, off `render`.
-      'terrain-large-waterfalls-slice-0': { files: [T, W], env: large('0/2') },
-      'terrain-large-waterfalls-slice-1': { files: [T, W], env: large('1/2') },
-      // SP7d Task 21c (rulings R33): F2's file rides the first surface slice whole (it reads no split variable), off
-      // quick `rest`, where it ran beside noise.metric.ts.
-      'surface-large-slice-0': { files: [S, F2], env: large('0/2'), whole: [F2] },
-      // SP7d Task 11c (rulings R20): the caves' default group's part 1/2 rides the second surface slice.
-      'surface-large-slice-1': { files: [S, C], env: { ...large('1/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '1/2' } },
-      // SP7c spec §1 (lever 1): U2's leaf range 1/2 (`METRICS_U2_PART`) beside the renderer's files.
-      render: {
-        files: [
-          'test/metrics/render.metric.ts', 'test/metrics/light.metric.ts', 'test/metrics/g1.metric.ts', 'test/metrics/stream.metric.ts',
-          'test/metrics/params.metric.ts',
-        ],
-        env: { METRICS_U2_PART: '1/2' },
-      },
+      'terrain-surface-default': { files: [T, S, m('clipboard'), F2], env: { METRICS_PROFILES: 'default' } },
+      // SP7d Task 27d: terrain.metric.ts reads S1-S3, B4 and B2 on T1-T5's columns, so a large slice is one file; R7's
+      // two files ride the two slices whole (they read no split variable).
+      'terrain-surface-large-slice-0': { files: [T, STREAM], env: large('0/2'), whole: [STREAM] },
+      'terrain-surface-large-slice-1': { files: [T, APPLY], env: large('1/2'), whole: [APPLY] },
+      // SP7a Task 55's lever (0): A5.waterfalls' sample in two halves, summed by the merge.
+      'waterfalls-light-slice-0': { files: [W, LIGHT], env: large('0/2'), whole: [LIGHT] },
+      // SP7d Task 11c (rulings R20): the caves' default group's part 1/2 rides a slice.
+      'waterfalls-caves-slice-1': { files: [W, C], env: { ...large('1/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '1/2' } },
       caves: { files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' } },
-      'caves-presets-edit-clipboard': {
-        files: [C, 'test/metrics/edit.metric.ts', 'test/metrics/clipboard.metric.ts'], env: { METRICS_CAVE_GROUPS: 'presets' },
-      },
-      'caves-biomes-persist': { files: [C, 'test/metrics/persist.metric.ts'], env: { METRICS_CAVE_GROUPS: 'biomes' } },
-      // SP7b spec §2 item 1 (D26): U2 (`params.metric.ts`) out of `rest`, beside region; SP7c spec §1: its leaf range 0/2
-      // (U4 with it), the two env shards partitioning the file.
-      'region-params': { files: ['test/metrics/region.metric.ts', 'test/metrics/params.metric.ts'], env: { METRICS_U2_PART: '0/2' } },
+      // SP7c spec §1 (lever 1): U2's leaf range 1/2 (`METRICS_U2_PART`); 0/2, with U4, in `region-params`.
+      'caves-presets-params': { files: [C, PARAMS], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/2' } },
+      'caves-biomes-edit': { files: [C, m('edit')], env: { METRICS_CAVE_GROUPS: 'biomes' } },
+      'persist-render': [m('persist'), m('render'), m('g1')],
+      'region-params': { files: [m('region'), PARAMS], env: { METRICS_U2_PART: '0/2' } },
       rest: null,
     });
-    // The merges (the `metrics-merge` job): the three sliced files with the slices' profile, reading the two slices; the
+    // The merges (the `metrics-merge` job): the two sliced files with the slices' profile, reading the two slices; the
     // caves' default group reading its two parts (SP7d Task 11c).
     expect(METRIC_MERGES).toEqual([
-      { files: [T, S, W], env: large('merge/2') },
+      { files: [T, W], env: large('merge/2') },
       { files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: 'merge/2' } },
     ]);
     expect(sliceProblems(METRIC_SHARDS, METRIC_MERGES)).toEqual([]);
     // One vitest run: every merge's files, their envs together; a selection runs only its merges' files and envs.
     expect(mergeRun(METRIC_MERGES, 'all')).toEqual({
-      files: [T, S, W, C], env: { ...large('merge/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: 'merge/2' },
+      files: [T, W, C], env: { ...large('merge/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: 'merge/2' },
     });
     expect(mergeRun(METRIC_MERGES, [C, 'test/metrics/fluidSim.metric.ts'])).toEqual({ files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: 'merge/2' } });
     expect(mergeRun(METRIC_MERGES, [W])).toEqual({ files: [W], env: large('merge/2') });
     expect(mergeRun(METRIC_MERGES, ['test/metrics/fluidSim.metric.ts'])).toEqual({ files: [], env: {} });
-    expect(mergeRun(METRIC_MERGES, [F2])).toEqual({ files: [], env: {} });
+    for (const f of [S, F2, APPLY, STREAM, LIGHT]) expect(mergeRun(METRIC_MERGES, [f]), f).toEqual({ files: [], env: {} });
     // An env shard selects its files and sets its env; a plain shard sets none.
-    expect(shardArgs(METRIC_SHARDS, 'terrain-surface-default')).toEqual([T, 'test/metrics/apply.metric.ts', S]);
+    expect(shardArgs(METRIC_SHARDS, 'terrain-surface-default')).toEqual([T, S, m('clipboard'), F2]);
     expect(shardEnv(METRIC_SHARDS, 'terrain-surface-default')).toEqual({ METRICS_PROFILES: 'default' });
-    expect(shardArgs(METRIC_SHARDS, 'surface-large-slice-1')).toEqual([S, C]);
-    expect(shardEnv(METRIC_SHARDS, 'surface-large-slice-1')).toEqual({ ...large('1/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '1/2' });
-    expect(shardEnv(METRIC_SHARDS, 'caves')).toEqual({ METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' });
-    expect(shardArgs(METRIC_SHARDS, 'caves-presets-edit-clipboard')).toEqual([C, 'test/metrics/edit.metric.ts', 'test/metrics/clipboard.metric.ts']);
-    expect(shardEnv(METRIC_SHARDS, 'caves-biomes-persist')).toEqual({ METRICS_CAVE_GROUPS: 'biomes' });
-    expect(shardEnv(METRIC_SHARDS, 'render')).toEqual({ METRICS_U2_PART: '1/2' });
-    expect(shardEnv(METRIC_SHARDS, 'region-params')).toEqual({ METRICS_U2_PART: '0/2' });
+    expect(shardArgs(METRIC_SHARDS, 'waterfalls-caves-slice-1')).toEqual([W, C]);
+    expect(shardEnv(METRIC_SHARDS, 'persist-render')).toEqual({});
     expect(shardEnv(METRIC_SHARDS, 'rest')).toEqual({});
-    // apply.metric.ts runs once, with the default profile (L1); edit, clipboard and persist once each.
-    const shardsOf = (f: string): string[] => Object.entries(METRIC_SHARDS)
-      .filter(([, s]) => s !== null && (Array.isArray(s) ? s : s.files).includes(f)).map(([n]) => n);
-    expect(shardsOf('test/metrics/apply.metric.ts')).toEqual(['terrain-surface-default']);
-    expect(shardsOf(T)).toEqual(['terrain-surface-default', 'terrain-large-waterfalls-slice-0', 'terrain-large-waterfalls-slice-1']);
-    expect(shardsOf(W)).toEqual(['terrain-large-waterfalls-slice-0', 'terrain-large-waterfalls-slice-1']);
-    expect(shardsOf(S)).toEqual(['terrain-surface-default', 'surface-large-slice-0', 'surface-large-slice-1']);
-    expect(shardsOf(C)).toEqual(['surface-large-slice-1', 'caves', 'caves-presets-edit-clipboard', 'caves-biomes-persist']);
-    for (const f of ['edit', 'clipboard', 'persist']) expect(shardsOf(`test/metrics/${f}.metric.ts`)).toHaveLength(1);
-    expect(shardsOf('test/metrics/params.metric.ts')).toEqual(['render', 'region-params']);
-    expect(shardsOf('test/metrics/region.metric.ts')).toEqual(['region-params']);
-    expect(shardsOf(F2)).toEqual(['surface-large-slice-0']);
-    expect(shardsOf('test/metrics/fluidSim.metric.ts')).toEqual([]);
-    // The slice shard's split files are its sliced file alone; F2's file runs whole there.
-    expect(splitFilesOf(METRIC_SHARDS['surface-large-slice-0']!)).toEqual([S]);
-    // 11 shards: with the unit table's 4, metrics-fast's 4 and `check`, the 20 parallel test jobs (SP6b spec §13; the
-    // Free plan's 20 concurrent jobs: SP7c Task 35d's 21st job waited for a slot, so Task 35e folds its fifth unit shard
-    // back, the user's choice of 2026-12-08, rulings R30); `metrics-merge` runs after metrics-quick and is not counted.
+    // A slice shard's split files are its sliced file alone; a whole file writes no record.
+    expect(splitFilesOf(METRIC_SHARDS['terrain-surface-large-slice-0']!)).toEqual([T]);
+    expect(splitFilesOf(METRIC_SHARDS['terrain-surface-large-slice-1']!)).toEqual([T]);
+    expect(splitFilesOf(METRIC_SHARDS['waterfalls-light-slice-0']!)).toEqual([W]);
+    expect(splitFilesOf(METRIC_SHARDS['waterfalls-caves-slice-1']!)).toEqual([W, C]);
+    // 11 shards: with the unit table's 5, metrics-fast's 3 and `check`, the 20 parallel test jobs (SP6b spec §13; the
+    // Free plan's 20 concurrent jobs: SP7c Task 35d's 21st job waited for a slot, rulings R30; SP7d rulings R47 moves one
+    // of the 20 from metrics-fast to the unit project); `metrics-merge` runs after the shards it reads and is not counted.
     expect(Object.keys(METRIC_SHARDS)).toHaveLength(11);
-    expect(Object.keys(FAST_SHARDS)).toHaveLength(4);
-    expect(Object.keys(SHARDS)).toHaveLength(4);
+    expect(Object.keys(FAST_SHARDS)).toHaveLength(3);
+    expect(Object.keys(SHARDS)).toHaveLength(5);
     expect(Object.keys(METRIC_SHARDS).length + Object.keys(SHARDS).length + Object.keys(FAST_SHARDS).length + 1).toBe(20);
     // The catch-all excludes each named file once, params.metric.ts among them (noise.metric.ts stays in `rest`).
     const rest = shardArgs(METRIC_SHARDS, 'rest');
-    expect(rest.filter((a) => a === T)).toHaveLength(1);
-    expect(rest.filter((a) => a === C)).toHaveLength(1);
-    expect(rest.filter((a) => a === 'test/metrics/params.metric.ts')).toHaveLength(1);
+    for (const f of [T, C, W, PARAMS, F2]) expect(rest.filter((a) => a === f), f).toHaveLength(1);
     expect(rest).not.toContain('test/metrics/noise.metric.ts');
-    expect(rest.filter((a) => a === F2)).toHaveLength(1);
     expect(rest).not.toContain('test/metrics/fluidSim.metric.ts');
     expect(rest).toHaveLength(2 * 15);
   });
@@ -218,7 +200,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       return m === null ? [] : [{ name, k: Number(m[1]), n: Number(m[2]), files: shardArgs(METRIC_SHARDS, name) }];
     });
     expect(holders.map((h) => [h.name, h.k, h.n, h.files])).toEqual([
-      ['surface-large-slice-1', 1, 2, ['test/metrics/surface.metric.ts', C]], ['caves', 0, 2, [C]],
+      ['waterfalls-caves-slice-1', 1, 2, ['test/metrics/waterfalls.metric.ts', C]], ['caves', 0, 2, [C]],
     ]);
     expect(parts.map((p) => p.length)).toEqual([4, 2]);
     for (const h of holders) {
@@ -227,7 +209,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     }
   });
 
-  test('B5\'s lake windows ride caves-biomes-persist (SP7a Task 55b, spec §14\'s lever (2); rulings P53): their test sits in caves.metric.ts\'s biomes-group block, not in region.metric.ts', () => {
+  test('B5\'s lake windows ride caves-biomes-edit (SP7a Task 55b, spec §14\'s lever (2); rulings P53): their test sits in caves.metric.ts\'s biomes-group block, not in region.metric.ts', () => {
     const title = 'B5 lakeAirAdjacent on T and B5.lakeSpill after settle over the lake windows';
     const region = readFileSync(`${ROOT}test/metrics/region.metric.ts`, 'utf8');
     const caves = readFileSync(`${ROOT}test/metrics/caves.metric.ts`, 'utf8');
@@ -237,43 +219,39 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(block, 'the B5 test inside an if (BIOMES_GROUP) block').toBeGreaterThan(0);
     expect(caves.slice(block, caves.indexOf(title)).match(/^}/m), 'no top-level block closes between').toBeNull();
     // The biomes group's job runs caves.metric.ts with METRICS_CAVE_GROUPS=biomes, and region.metric.ts runs in region-params.
-    expect(shardEnv(METRIC_SHARDS, 'caves-biomes-persist')).toEqual({ METRICS_CAVE_GROUPS: 'biomes' });
-    expect(shardArgs(METRIC_SHARDS, 'caves-biomes-persist')).toContain('test/metrics/caves.metric.ts');
+    expect(shardEnv(METRIC_SHARDS, 'caves-biomes-edit')).toEqual({ METRICS_CAVE_GROUPS: 'biomes' });
+    expect(shardArgs(METRIC_SHARDS, 'caves-biomes-edit')).toContain('test/metrics/caves.metric.ts');
   });
 
   test('node .github/scripts/metricShards.mjs check passes (vitest list: every metrics-quick file in its shards exactly as the table says)', () => {
     const r = spawnSync(process.execPath, ['.github/scripts/metricShards.mjs', 'check'], { cwd: ROOT, encoding: 'utf8' });
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
-    expect(r.stdout).toMatch(/^terrain-surface-default: test\/metrics\/apply\.metric\.ts test\/metrics\/surface\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^terrain-large-waterfalls-slice-1: test\/metrics\/terrain\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
-    // SP7c spec §1: `render` runs U2's leaf range 1/2 (`params.metric.ts`) beside its four files.
-    expect(r.stdout).toMatch(/^render: test\/metrics\/g1\.metric\.ts test\/metrics\/light\.metric\.ts test\/metrics\/params\.metric\.ts test\/metrics\/render\.metric\.ts test\/metrics\/stream\.metric\.ts$/m);
-    // SP7d Task 21c: F2's file beside the first surface slice, whole.
-    expect(r.stdout).toMatch(/^surface-large-slice-0: test\/metrics\/fluidSimF2\.metric\.ts test\/metrics\/surface\.metric\.ts$/m);
-    // SP7d Task 11c: the caves' default group's part 1/2 beside the second surface slice, part 0/2 in `caves`.
-    expect(r.stdout).toMatch(/^surface-large-slice-1: test\/metrics\/caves\.metric\.ts test\/metrics\/surface\.metric\.ts$/m);
+    // SP7d Task 27e's table.
+    expect(r.stdout).toMatch(/^terrain-surface-default: test\/metrics\/clipboard\.metric\.ts test\/metrics\/fluidSimF2\.metric\.ts test\/metrics\/surface\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^terrain-surface-large-slice-0: test\/metrics\/stream\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^terrain-surface-large-slice-1: test\/metrics\/apply\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^waterfalls-light-slice-0: test\/metrics\/light\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^waterfalls-caves-slice-1: test\/metrics\/caves\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves: test\/metrics\/caves\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^caves-presets-params: test\/metrics\/caves\.metric\.ts test\/metrics\/params\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^caves-biomes-edit: test\/metrics\/caves\.metric\.ts test\/metrics\/edit\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^persist-render: test\/metrics\/g1\.metric\.ts test\/metrics\/persist\.metric\.ts test\/metrics\/render\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^region-params: test\/metrics\/params\.metric\.ts test\/metrics\/region\.metric\.ts$/m);
-    expect(r.stdout).not.toMatch(/^region:/m);
     expect(r.stdout).not.toMatch(/^rest: .*params\.metric\.ts/m);
-    expect(r.stdout).toMatch(/^caves-presets-edit-clipboard: test\/metrics\/caves\.metric\.ts test\/metrics\/clipboard\.metric\.ts test\/metrics\/edit\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^caves-biomes-persist: test\/metrics\/caves\.metric\.ts test\/metrics\/persist\.metric\.ts$/m);
     expect(r.stdout).toMatch(/shards cover the \d+ metrics-quick files exactly once/);
-    expect(r.stdout).toMatch(/^merge: test\/metrics\/terrain\.metric\.ts test\/metrics\/surface\.metric\.ts test\/metrics\/waterfalls\.metric\.ts \(METRICS_PROFILES=large_biomes METRICS_SLICE=merge\/2\), its slices sound$/m);
+    expect(r.stdout).toMatch(/^merge: test\/metrics\/terrain\.metric\.ts test\/metrics\/waterfalls\.metric\.ts \(METRICS_PROFILES=large_biomes METRICS_SLICE=merge\/2\), its slices sound$/m);
     expect(r.stdout).toMatch(/^merge: test\/metrics\/caves\.metric\.ts \(METRICS_CAVE_GROUPS=default METRICS_CAVE_PART=merge\/2\), its parts sound$/m);
   }, 120_000);
 
-  test('the metrics-fast table (SP7b spec §2 item 2, D26; Task 38\'s lever, rulings R42; SP7c Task 41b, rulings R40): terrain-edit (terrain, edit), caves-clipboard-dt1 (caves, clipboard, region, dt1Sim), surface alone, rest excludes the seven and runs persist', () => {
+  test('the metrics-fast table (SP7d Task 27e, rulings R47; SP7c Task 41b, rulings R40): terrain-surface (terrain, surface), caves-clipboard-dt1 (caves, clipboard, region, dt1Sim), rest excludes the six and runs persist and edit', () => {
     expect(FAST_SHARDS).toEqual({
-      'terrain-edit': ['test/metrics/terrain.metric.ts', 'test/metrics/edit.metric.ts'],
+      'terrain-surface': ['test/metrics/terrain.metric.ts', 'test/metrics/surface.metric.ts'],
       'caves-clipboard-dt1': ['test/metrics/caves.metric.ts', 'test/metrics/clipboard.metric.ts', 'test/metrics/region.metric.ts', 'test/metrics/dt1Sim.metric.ts'],
-      surface: ['test/metrics/surface.metric.ts'],
       rest: null,
     });
     expect(shardArgs(FAST_SHARDS, 'rest')).toEqual([
-      '--exclude', 'test/metrics/terrain.metric.ts', '--exclude', 'test/metrics/edit.metric.ts', '--exclude', 'test/metrics/caves.metric.ts',
+      '--exclude', 'test/metrics/terrain.metric.ts', '--exclude', 'test/metrics/surface.metric.ts', '--exclude', 'test/metrics/caves.metric.ts',
       '--exclude', 'test/metrics/clipboard.metric.ts', '--exclude', 'test/metrics/region.metric.ts', '--exclude', 'test/metrics/dt1Sim.metric.ts',
-      '--exclude', 'test/metrics/surface.metric.ts',
     ]);
     // persist.metric.ts (one region thread) runs in `rest`, first by its cost, beside rest's single-threaded files.
     expect(shardArgs(FAST_SHARDS, 'rest')).not.toContain('test/metrics/persist.metric.ts');
@@ -288,10 +266,96 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     const listed = Object.fromEntries(Object.entries(FAST_SHARDS).map(([name, files]) =>
       [name, files ?? onDisk.filter((f) => !named.includes(f))]));
     expect(coverageProblems({ project: 'metrics-fast', shards: FAST_SHARDS, all: onDisk, onDisk, listed })).toEqual([]);
-    expect(listed.rest!.length).toBe(onDisk.length - 7);
+    expect(listed.rest!.length).toBe(onDisk.length - 6);
     expect(listed.rest).toContain('test/metrics/persist.metric.ts');
+    expect(listed.rest).toContain('test/metrics/edit.metric.ts');
   });
 });
+
+describe('SP7d Task 27e (rulings R47): every (file, part) that ran before still runs exactly once per tier', () => {
+  const m = (n: string): string => `test/metrics/${n}.metric.ts`;
+  const large = (slice: string): Record<string, string> => ({ METRICS_PROFILES: 'large_biomes', METRICS_SLICE: slice });
+  const def = (part: string): Record<string, string> => ({ METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: part });
+  /** The metrics-quick table and merges before Task 27e, verbatim (e9e2ba9f). */
+  const BEFORE: Shards = {
+    'terrain-surface-default': { files: [m('terrain'), m('apply'), m('surface')], env: { METRICS_PROFILES: 'default' } },
+    'terrain-large-waterfalls-slice-0': { files: [m('terrain'), m('waterfalls')], env: large('0/2') },
+    'terrain-large-waterfalls-slice-1': { files: [m('terrain'), m('waterfalls')], env: large('1/2') },
+    'surface-large-slice-0': { files: [m('surface'), m('fluidSimF2')], env: large('0/2'), whole: [m('fluidSimF2')] },
+    'surface-large-slice-1': { files: [m('surface'), m('caves')], env: { ...large('1/2'), ...def('1/2') } },
+    render: { files: [m('render'), m('light'), m('g1'), m('stream'), m('params')], env: { METRICS_U2_PART: '1/2' } },
+    caves: { files: [m('caves')], env: def('0/2') },
+    'caves-presets-edit-clipboard': { files: [m('caves'), m('edit'), m('clipboard')], env: { METRICS_CAVE_GROUPS: 'presets' } },
+    'caves-biomes-persist': { files: [m('caves'), m('persist')], env: { METRICS_CAVE_GROUPS: 'biomes' } },
+    'region-params': { files: [m('region'), m('params')], env: { METRICS_U2_PART: '0/2' } },
+    rest: null,
+  };
+  const BEFORE_MERGES: readonly Merge[] = [
+    { files: [m('terrain'), m('surface'), m('waterfalls')], env: large('merge/2') }, { files: [m('caves')], env: def('merge/2') },
+  ];
+  /** The shards' variables each metric file reads; a file not named reads none, so any shard runs it whole. */
+  const READS: Readonly<Record<string, readonly string[]>> = {
+    [m('terrain')]: ['METRICS_PROFILES', 'METRICS_SLICE'],
+    [m('surface')]: ['METRICS_PROFILES'],
+    [m('waterfalls')]: ['METRICS_SLICE'],
+    [m('caves')]: ['METRICS_CAVE_GROUPS', 'METRICS_CAVE_PART'],
+    [m('params')]: ['METRICS_U2_PART'],
+  };
+  const onDisk = readdirSync(`${ROOT}test/metrics`).filter((f) => f.endsWith('.metric.ts')).map((f) => `test/metrics/${f}`).sort();
+
+  /** What one run of `file` under `env` reads, as `file|VAR=value…` over the variables it reads; null when it runs no test. */
+  const partOf = (file: string, env: Readonly<Record<string, string>>): string | null => {
+    // surface.metric.ts holds the default profile's islandBranchOnGround alone (Task 27d): skipped in another profile's run.
+    if (file === m('surface') && env.METRICS_PROFILES !== 'default') return null;
+    return [file, ...(READS[file] ?? []).filter((v) => env[v] !== undefined).map((v) => `${v}=${env[v]}`)].join('|');
+  };
+  const partsOf = (shards: Shards, merges: readonly Merge[]): string[] => {
+    const filesOf = (name: string): string[] => {
+      const args = shardArgs(shards, name);
+      return args[0] === '--exclude' ? onDisk.filter((f) => !args.includes(f)) : args;
+    };
+    const runs = [...Object.keys(shards).map((n) => ({ files: filesOf(n), env: shardEnv(shards, n) })), ...merges];
+    return runs.flatMap((r) => r.files.map((f) => partOf(f, r.env))).filter((p) => p !== null).sort();
+  };
+
+  test('the variables each metric file reads are the ones the parts are counted by: a whole rider ignores its shard\'s profile, slice, group and part', () => {
+    const vars = [...new Set([...Object.keys(METRIC_SHARDS).flatMap((n) => Object.keys(shardEnv(METRIC_SHARDS, n))), ...METRIC_MERGES.flatMap((g) => Object.keys(g.env))])].sort();
+    expect(vars).toEqual(['METRICS_CAVE_GROUPS', 'METRICS_CAVE_PART', 'METRICS_PROFILES', 'METRICS_SLICE', 'METRICS_U2_PART']);
+    for (const f of onDisk) {
+      const text = readFileSync(`${ROOT}${f}`, 'utf8');
+      expect(vars.filter((v) => text.includes(`process.env.${v}`)), f).toEqual([...(READS[f] ?? [])].sort());
+    }
+  });
+
+  test('metrics-quick: the same parts as before, each once, the merges\' among them', () => {
+    const after = partsOf(METRIC_SHARDS, METRIC_MERGES);
+    expect(new Set(after).size, 'a part runs twice').toBe(after.length);
+    expect(after).toEqual(partsOf(BEFORE, BEFORE_MERGES));
+    for (const part of [
+      `${m('terrain')}|METRICS_PROFILES=default`, `${m('terrain')}|METRICS_PROFILES=large_biomes|METRICS_SLICE=0/2`,
+      `${m('terrain')}|METRICS_PROFILES=large_biomes|METRICS_SLICE=1/2`, `${m('surface')}|METRICS_PROFILES=default`,
+      `${m('waterfalls')}|METRICS_SLICE=0/2`, `${m('waterfalls')}|METRICS_SLICE=1/2`, `${m('params')}|METRICS_U2_PART=0/2`,
+      `${m('params')}|METRICS_U2_PART=1/2`, `${m('caves')}|METRICS_CAVE_GROUPS=presets`, `${m('caves')}|METRICS_CAVE_GROUPS=biomes`,
+      `${m('caves')}|METRICS_CAVE_GROUPS=default|METRICS_CAVE_PART=0/2`, `${m('caves')}|METRICS_CAVE_GROUPS=default|METRICS_CAVE_PART=1/2`,
+    ]) expect(after, part).toContain(part);
+    // Every metric file runs; one that reads no shard variable, once.
+    for (const f of onDisk.filter((x) => READS[x] === undefined)) expect(after.filter((p) => p.split('|')[0] === f), f).toEqual([f]);
+    expect(new Set(after.map((p) => p.split('|')[0]))).toEqual(new Set(onDisk));
+  });
+
+  test('metrics-fast and unit: every file on disk in exactly one shard, with no env', () => {
+    const unit = readdirSync(`${ROOT}test/unit`).filter((f) => f.endsWith('.test.ts')).map((f) => `test/unit/${f}`).sort();
+    for (const [shards, files] of [[FAST_SHARDS, onDisk], [SHARDS, unit]] as const) {
+      const run = Object.keys(shards).flatMap((n) => {
+        expect(shardEnv(shards, n), n).toEqual({});
+        const args = shardArgs(shards, n);
+        return args[0] === '--exclude' ? files.filter((f) => !args.includes(f)) : args;
+      });
+      expect(run.sort()).toEqual(files);
+    }
+  });
+});
+
 
 describe('coverageProblems (SP4b spec §1.1: every rule of check)', () => {
   const a = 'd/a.test.ts';
@@ -546,29 +610,64 @@ describe('the selection (SP7d §7.1, D22)', () => {
   });
 
   test('selectedShards keeps table order; the catch-all takes the on-disk files no shard names', () => {
-    expect(selectedShards(SHARDS, 'all', onDisk)).toEqual(['heavy-a', 'heavy-b', 'liveness', 'rest']);
+    expect(selectedShards(SHARDS, 'all', onDisk)).toEqual(['heavy-a', 'heavy-b', 'heavy-c', 'liveness', 'rest']);
     expect(selectedShards(SHARDS, ['test/unit/permanence.test.ts'], onDisk)).toEqual(['heavy-b']);
     expect(selectedShards(SHARDS, ['test/unit/store.test.ts'], onDisk)).toEqual(['rest']);
     expect(selectedShards(SHARDS, ['test/unit/permanence.test.ts', 'test/unit/store.test.ts'], onDisk)).toEqual(['heavy-b', 'rest']);
     expect(selectedShards(SHARDS, [], onDisk)).toEqual([]);
   });
 
-  test('a sim-only quick selection runs no terrain slice; its caves part 1/2 rides surface-large-slice-1 alone (SP7d Task 11c)', () => {
+  test('a sim-only quick selection runs no terrain slice; its caves part 1/2 rides waterfalls-caves-slice-1 alone (SP7d Tasks 11c, 27e)', () => {
     const quick = ['test/metrics/caves.metric.ts', 'test/metrics/fluidSim.metric.ts'];
     const sim = selectedShards(METRIC_SHARDS, quick, onDiskMetrics);
-    expect(sim).toEqual(['surface-large-slice-1', 'caves', 'caves-presets-edit-clipboard', 'caves-biomes-persist', 'rest']);
+    expect(sim).toEqual(['waterfalls-caves-slice-1', 'caves', 'caves-presets-params', 'caves-biomes-edit', 'rest']);
     for (const name of sim) expect(name.startsWith('terrain-'), name).toBe(false);
-    expect(selectedArgs(METRIC_SHARDS, 'surface-large-slice-1', quick)).toEqual(['test/metrics/caves.metric.ts']);
-    expect(selectedShards(METRIC_SHARDS, ['test/metrics/params.metric.ts'], onDiskMetrics)).toEqual(['render', 'region-params']);
-    // SP7d Task 21c: F2's file alone runs in the first surface slice, whole, so that run hands no record to the merge.
+    expect(selectedArgs(METRIC_SHARDS, 'waterfalls-caves-slice-1', quick)).toEqual(['test/metrics/caves.metric.ts']);
+    expect(selectedShards(METRIC_SHARDS, ['test/metrics/params.metric.ts'], onDiskMetrics)).toEqual(['caves-presets-params', 'region-params']);
+    // SP7d Task 27e: F2's file runs in the default profile's shard, which sets no split variable.
     const f2 = ['test/metrics/fluidSimF2.metric.ts'];
-    expect(selectedShards(METRIC_SHARDS, f2, onDiskMetrics)).toEqual(['surface-large-slice-0']);
-    expect(selectedArgs(METRIC_SHARDS, 'surface-large-slice-0', f2)).toEqual(f2);
-    expect(runsSplit(METRIC_SHARDS, 'surface-large-slice-0', f2)).toBe(false);
-    expect(runsSplit(METRIC_SHARDS, 'surface-large-slice-1', quick)).toBe(true);
+    expect(selectedShards(METRIC_SHARDS, f2, onDiskMetrics)).toEqual(['terrain-surface-default']);
+    expect(runsSplit(METRIC_SHARDS, 'terrain-surface-default', f2)).toBe(false);
+    // A whole file alone in a slice shard (SP7d Task 21c) hands no record to the merge.
+    const apply = ['test/metrics/apply.metric.ts'];
+    expect(selectedShards(METRIC_SHARDS, apply, onDiskMetrics)).toEqual(['terrain-surface-large-slice-1']);
+    expect(selectedArgs(METRIC_SHARDS, 'terrain-surface-large-slice-1', apply)).toEqual(apply);
+    expect(runsSplit(METRIC_SHARDS, 'terrain-surface-large-slice-1', apply)).toBe(false);
+    expect(runsSplit(METRIC_SHARDS, 'waterfalls-caves-slice-1', quick)).toBe(true);
     const terrain = selectedShards(METRIC_SHARDS, ['test/metrics/terrain.metric.ts'], onDiskMetrics);
-    expect(terrain).toContain('terrain-large-waterfalls-slice-0');
-    expect(terrain).toContain('terrain-large-waterfalls-slice-1');
+    expect(terrain).toEqual(['terrain-surface-default', 'terrain-surface-large-slice-0', 'terrain-surface-large-slice-1']);
+  });
+
+  test('matrixOf (SP7d Task 27e, rulings R47): `split` the shards that set a split variable, which metrics-merge waits for, `whole` the others; disjoint, together the selection\'s shards, and no whole-list shard hands over a record', () => {
+    expect(matrixOf(METRIC_SHARDS, 'all', onDiskMetrics, 'split')).toEqual([
+      'terrain-surface-large-slice-0', 'terrain-surface-large-slice-1', 'waterfalls-light-slice-0', 'waterfalls-caves-slice-1', 'caves',
+    ]);
+    expect(matrixOf(METRIC_SHARDS, 'all', onDiskMetrics, 'whole')).toEqual([
+      'terrain-surface-default', 'caves-presets-params', 'caves-biomes-edit', 'persist-render', 'region-params', 'rest',
+    ]);
+    const selections: Array<'all' | string[]> = ['all', [], onDiskMetrics, ['test/metrics/caves.metric.ts', 'test/metrics/fluidSim.metric.ts'],
+      ...onDiskMetrics.map((f) => [f])];
+    for (const sel of selections) {
+      const what = JSON.stringify(sel);
+      const every = selectedShards(METRIC_SHARDS, sel, onDiskMetrics);
+      const split = matrixOf(METRIC_SHARDS, sel, onDiskMetrics, 'split');
+      const whole = matrixOf(METRIC_SHARDS, sel, onDiskMetrics, 'whole');
+      expect(matrixOf(METRIC_SHARDS, sel, onDiskMetrics), what).toEqual(every);
+      expect(split.filter((n) => whole.includes(n)), what).toEqual([]);
+      expect([...split, ...whole].sort(), what).toEqual([...every].sort());
+      for (const n of whole) expect(runsSplit(METRIC_SHARDS, n, sel), `${n}: ${what}`).toBe(false);
+    }
+    // The CLI, as ci.yml's `changes` job calls it.
+    const { SELECTED_FILES: _unset, ...env } = process.env;
+    void _unset;
+    const cli = (args: string[], extra: Record<string, string> = {}): ReturnType<typeof spawnSync> =>
+      spawnSync('node', ['.github/scripts/metricShards.mjs', 'matrix', ...args], { cwd: ROOT, env: { ...env, ...extra }, encoding: 'utf8' });
+    const selected = { SELECTED_FILES: '["test/metrics/caves.metric.ts"]' };
+    expect(cli(['split'], selected).stdout).toBe('["waterfalls-caves-slice-1","caves"]\n');
+    expect(cli(['whole'], selected).stdout).toBe('["caves-presets-params","caves-biomes-edit"]\n');
+    expect(cli(['whole'], { SELECTED_FILES: '["test/metrics/waterfalls.metric.ts"]' }).stdout).toBe('[]\n');
+    expect(JSON.parse(String(cli([]).stdout))).toEqual(Object.keys(METRIC_SHARDS));
+    expect(cli(['half']).status).toBe(2);
   });
 
   test('selectedArgs runs only the selected files', () => {
@@ -584,7 +683,7 @@ describe('the selection (SP7d §7.1, D22)', () => {
     const matrix = (extra: Record<string, string>): string =>
       spawnSync('node', ['.github/scripts/unitShards.mjs', 'matrix'], { cwd: ROOT, env: { ...env, ...extra }, encoding: 'utf8' }).stdout.trim();
     expect(matrix({ SELECTED_FILES: '["test/unit/permanence.test.ts"]' })).toBe('["heavy-b"]');
-    expect(matrix({})).toBe('["heavy-a","heavy-b","liveness","rest"]');
+    expect(matrix({})).toBe('["heavy-a","heavy-b","heavy-c","liveness","rest"]');
   });
 
   // SP7d Task 27a (whole-branch review selector-ci-2): CI's `changes` job runs this self-test on the live repo's map, so
@@ -612,12 +711,13 @@ describe('the selection (SP7d §7.1, D22)', () => {
     for (const guard of [
       "if: needs.changes.outputs.unit_shards != '[]'",
       "if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.fast_shards != '[]'",
-      "if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shards != '[]'",
+      "if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.split_shards != '[]'",
+      "if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.whole_shards != '[]'",
       "if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.quick_merge == 'true'",
     ]) expect(lines.map((l) => l.trim()), guard).toContain(guard);
     // Every shard run step passes its selection.
     const runs = lines.flatMap((l, i) => (/node \.github\/scripts\/\w+\.mjs (run|merge) /.test(l) ? [i] : []));
-    expect(runs.length).toBeGreaterThanOrEqual(3);
+    expect(runs).toHaveLength(5);
     for (const i of runs) {
       const step: string[] = [];
       for (let j = i + 1; j < lines.length && !/^\s*- /.test(lines[j]!) && !/^ {2}\S/.test(lines[j]!); j++) step.push(lines[j]!);
@@ -628,34 +728,124 @@ describe('the selection (SP7d §7.1, D22)', () => {
     expect(ciOk).toMatch(/\[ "\$\w+" = '\[\]' \] && want=skipped/);
   });
 
-  test('ci.yml hands the record of every shard that sets a split variable to metrics-merge, and caches the regions of every shard running caves.metric.ts (SP7d Task 11c)', () => {
-    const lines = readFileSync(`${ROOT}.github/workflows/ci.yml`, 'utf8').split('\n').map((l) => l.trim());
-    const quick = lines.slice(lines.indexOf('metrics-quick:'), lines.indexOf('metrics-merge:'));
-    // The two `if:` lines, verbatim, and what they read for each shard name. SP7d Task 21c: the upload reads the run
-    // step's `split` output (`runsSplit`: the run ran a split file), so a whole file run alone in a slice shard uploads
-    // nothing (it writes no record), whatever the shard's name.
+  /** ci.yml's text and the text of one of its jobs. */
+  const CI = readFileSync(`${ROOT}.github/workflows/ci.yml`, 'utf8');
+  const jobOf = (name: string): string => {
+    const at = CI.indexOf(`\n  ${name}:\n`);
+    expect(at, name).toBeGreaterThan(0);
+    const next = CI.slice(at + 1).search(/\n(?: {2}#| {2}[a-z][\w-]*:\n)/);
+    return next < 0 ? CI.slice(at + 1) : CI.slice(at + 1, at + 1 + next);
+  };
+  const linesOf = (job: string): string[] => job.split('\n').map((l) => l.trim());
+
+  test('ci.yml hands the record of every shard that sets a split variable to metrics-merge, which waits for those shards alone (SP7d Tasks 11c, 21c, 27e)', () => {
+    // SP7d Task 21c: the upload reads the run step's `split` output (`runsSplit`: the run ran a split file), so a whole
+    // file run alone in a slice shard uploads nothing (it writes no record), whatever the shard's name.
+    const quick = linesOf(jobOf('metrics-quick'));
     const run = quick.indexOf('- run: node .github/scripts/metricShards.mjs run "$SHARD" "$RUNNER_TEMP/vitest.json"');
     expect(run).toBeGreaterThan(0);
     expect(quick[run + 1]).toBe('id: shard');
     expect(quick).toContain("- if: ${{ steps.shard.outputs.split == 'true' }}");
-    const uploads = (name: string): boolean => runsSplit(METRIC_SHARDS, name, 'all');
-    expect(runsSplit(METRIC_SHARDS, 'surface-large-slice-0', ['test/metrics/fluidSimF2.metric.ts'])).toBe(false);
-    expect(quick).toContain(
-      "if: ${{ (!startsWith(matrix.shard, 'terrain') && !startsWith(matrix.shard, 'surface') && matrix.shard != 'rest') || matrix.shard == 'surface-large-slice-1' }}",
-    );
-    const caches = (name: string): boolean => (!name.startsWith('terrain') && !name.startsWith('surface') && name !== 'rest') || name === 'surface-large-slice-1';
     for (const name of Object.keys(METRIC_SHARDS)) {
-      expect(uploads(name), `${name} uploads its record`).toBe(splitVarsOf(METRIC_SHARDS[name]!).length > 0);
-      const shard = METRIC_SHARDS[name]!;
-      const files = shard === null ? [] : Array.isArray(shard) ? shard : shard.files;
-      if (files.includes('test/metrics/caves.metric.ts')) expect(caches(name), `${name} caches its regions`).toBe(true);
+      expect(runsSplit(METRIC_SHARDS, name, 'all'), `${name} uploads its record`).toBe(splitVarsOf(METRIC_SHARDS[name]!).length > 0);
     }
+    // Task 27e: the two quick jobs run the two lists under one check name, and the merge needs the split list's job only.
+    const changes = jobOf('changes');
+    for (const [key, list] of [['metrics-quick', 'split'], ['metrics-quick-whole', 'whole']] as const) {
+      const job = linesOf(jobOf(key));
+      expect(job, key).toContain('name: metrics-quick (${{ matrix.shard }})');
+      expect(job, key).toContain(`shard: \${{ fromJSON(needs.changes.outputs.${list}_shards) }}`);
+      expect(changes).toContain(`${list}_shards: \${{ steps.${list}_shards.outputs.${list}_shards }}`);
+      expect(changes).toContain(`echo "${list}_shards=$(node .github/scripts/metricShards.mjs matrix ${list})" >> "$GITHUB_OUTPUT"`);
+    }
+    expect(linesOf(jobOf('metrics-merge'))).toContain('needs: [changes, metrics-quick]');
+    // The whole list's job has the split list's steps, less the record upload and the id it reads.
+    const steps = (key: string): string[] => {
+      const job = jobOf(key);
+      return job.slice(job.indexOf('    steps:\n')).split(/\n(?= {6}- )/).slice(1)
+        .map((s) => s.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n').trimEnd());
+    };
+    const upload = steps('metrics-quick').filter((s) => s.includes('actions/upload-artifact@'));
+    expect(upload).toHaveLength(1);
+    expect(steps('metrics-quick-whole')).toEqual(steps('metrics-quick').filter((s) => !upload.includes(s)).map((s) => s.replace('\n        id: shard', '')));
+  });
+
+  test('ci.yml caches the regions of exactly the shards whose files dump them (SP7d Task 27e)', () => {
+    // The metric files that dump regions, each with the call that does it: `genRegion` with `cache: true`, or through a
+    // harness that caches (caveSites.ts' measured regions; simScenarios.ts' store runs, cached by default). The others
+    // generate without the region cache (terrain's T4 and light's regions with `cache: false`, edit's, clipboard's and
+    // persist's with none) or in an in-process pool (apply, stream).
+    const DUMPS = ['caves', 'region', 'render', 'dt1Sim', 'fluidSim', 'fluidSimF2'].map((n) => `test/metrics/${n}.metric.ts`);
+    for (const f of onDiskMetrics) {
+      const text = readFileSync(`${ROOT}${f}`, 'utf8').replace(/^\s*(\*|\/\/).*$/gm, '');
+      expect(/cache: true\b/.test(text) || text.includes("from '../harness/simScenarios'"), f).toBe(DUMPS.includes(f));
+    }
+    const condition = (key: string): string => /uses: actions\/cache@v\d+\n\s+if: (.+)\n/.exec(jobOf(key))![1]!;
+    const dumping = (shards: Shards): string[] => Object.keys(shards).filter((n) => {
+      const args = shardArgs(shards, n);
+      return DUMPS.some((f) => (args[0] === '--exclude' ? !args.includes(f) : args.includes(f)));
+    });
+    for (const key of ['metrics-quick', 'metrics-quick-whole']) {
+      expect(condition(key)).toBe("${{ !startsWith(matrix.shard, 'terrain-surface-large') && matrix.shard != 'waterfalls-light-slice-0' }}");
+    }
+    expect(dumping(METRIC_SHARDS)).toEqual(Object.keys(METRIC_SHARDS)
+      .filter((n) => !n.startsWith('terrain-surface-large') && n !== 'waterfalls-light-slice-0'));
+    expect(condition('metrics-fast')).toBe("${{ matrix.shard != 'terrain-surface' }}");
+    expect(dumping(FAST_SHARDS)).toEqual(Object.keys(FAST_SHARDS).filter((n) => n !== 'terrain-surface'));
+  });
+
+  test('the three table checks run once, in `check` after npm ci, on the docs-only and the full path; changes.mjs --self-test stays in `changes`; no setup-node caches npm (SP7d Task 27e, rulings R47)', () => {
+    const check = linesOf(jobOf('check'));
+    const install = check.indexOf('npm ci');
+    expect(install).toBeGreaterThan(0);
+    for (const table of ['unitShards', 'fastShards', 'metricShards']) {
+      const line = `- run: node .github/scripts/${table}.mjs check`;
+      const at = check.indexOf(line);
+      expect(at, table).toBeGreaterThan(install);
+      // A step of its own with no `if:`: both paths run it.
+      expect(check[at + 1], table).toMatch(/^(- |#)/);
+      expect(CI.split(line), `${table}: once in ci.yml`).toHaveLength(2);
+    }
+    expect(linesOf(jobOf('changes'))).toContain('node .github/scripts/changes.mjs --self-test');
+    expect(CI).not.toMatch(/^\s*cache: npm$/m);
+    const setups = CI.split(/uses: actions\/setup-node@v\d+\n/).slice(1);
+    expect(setups.length).toBeGreaterThanOrEqual(7);
+    for (const s of setups) expect(s).toMatch(/^ {8}with:\n {10}node-version-file: \.nvmrc\n {10}package-manager-cache: false\n/);
+  });
+
+  test('ci-ok names both quick jobs\' results and lists, and its script fails on each job failed, cancelled or wrongly skipped (SP7d Task 27e, rulings R47)', () => {
+    const job = jobOf('ci-ok');
+    expect(linesOf(job)).toContain('needs: [changes, check, unit, metrics-fast, metrics-quick, metrics-quick-whole, metrics-merge]');
+    for (const line of [
+      'QUICK: ${{ needs.metrics-quick.result }}', 'QUICK_WHOLE: ${{ needs.metrics-quick-whole.result }}',
+      'SPLIT_SHARDS: ${{ needs.changes.outputs.split_shards }}', 'WHOLE_SHARDS: ${{ needs.changes.outputs.whole_shards }}',
+    ]) expect(linesOf(job)).toContain(line);
+    const script = /\n {6}- run: \|\n((?: {10}.*\n)+)/.exec(job)![1]!.replace(/^ {10}/gm, '');
+    const ok = {
+      DOCS_ONLY: 'false', FULL: 'true', UNIT_SHARDS: '["rest"]', FAST_SHARDS: '["rest"]', SPLIT_SHARDS: '["caves"]', WHOLE_SHARDS: '["rest"]',
+      QUICK_MERGE: 'true', CHANGES: 'success', CHECK: 'success', UNIT: 'success', FAST: 'success', QUICK: 'success', QUICK_WHOLE: 'success', MERGE: 'success',
+    };
+    const status = (over: Partial<typeof ok>): number | null =>
+      spawnSync('bash', ['-e', '-c', script], { env: { PATH: process.env.PATH ?? '', ...ok, ...over }, encoding: 'utf8' }).status;
+    expect(status({})).toBe(0);
+    for (const name of ['CHANGES', 'CHECK', 'UNIT', 'FAST', 'QUICK', 'QUICK_WHOLE', 'MERGE'] as const) {
+      for (const result of ['failure', 'cancelled', 'skipped']) expect(status({ [name]: result }), `${name} ${result}`).toBe(1);
+    }
+    // Each quick job may be skipped by its own empty list or the docs-only path, and by nothing else.
+    expect(status({ SPLIT_SHARDS: '[]', QUICK: 'skipped', QUICK_MERGE: 'false', MERGE: 'skipped' })).toBe(0);
+    expect(status({ WHOLE_SHARDS: '[]', QUICK_WHOLE: 'skipped' })).toBe(0);
+    expect(status({ SPLIT_SHARDS: '[]', QUICK_WHOLE: 'skipped', QUICK: 'skipped', QUICK_MERGE: 'false', MERGE: 'skipped' })).toBe(1);
+    expect(status({ WHOLE_SHARDS: '[]', QUICK_WHOLE: 'skipped', QUICK: 'skipped' })).toBe(1);
+    const docs = { DOCS_ONLY: 'true', FAST: 'skipped', QUICK: 'skipped', QUICK_WHOLE: 'skipped', MERGE: 'skipped' };
+    expect(status(docs)).toBe(0);
+    for (const name of ['FAST', 'QUICK', 'QUICK_WHOLE', 'MERGE'] as const) expect(status({ ...docs, [name]: 'failure' }), `docs-only, ${name} failure`).toBe(1);
   });
 });
 
 describe('SP7d\'s levers (its spec §7.1)', () => {
   // SP7d's new unit files, placed by Task 11 once trial D's cold runs re-read FILE_COST's unit entries (rulings R14):
-  // in the shard with the least summed FILE_COST over the other files, both at once as unknown files are placed.
+  // in the shard with the least summed FILE_COST over the other files, both at once as unknown files are placed; with
+  // Task 27e's fifth shard, that is heavy-c.
   const PLACED_BY_SP7D = unitFiles('impactMap', 'select');
 
   test('every unit file FILE_COST does not know sits in the shard with the least summed FILE_COST; SP7d\'s impactMap and select in the least over the other files (SP7d §7.1 lever C; Task 11\'s re-read)', () => {
@@ -723,7 +913,7 @@ describe('SP7d\'s levers (its spec §7.1)', () => {
     const ci = readFileSync(`${ROOT}.github/workflows/ci.yml`, 'utf8');
     const jobs = ci.slice(ci.indexOf('\njobs:\n')).split(/\n {2}(?=[a-z][\w-]*:\n)/).slice(1);
     const nameOf = (job: string): string => job.slice(0, job.indexOf(':'));
-    expect(jobs.map(nameOf)).toEqual(['changes', 'check', 'unit', 'metrics-fast', 'metrics-quick', 'metrics-merge', 'ci-ok']);
+    expect(jobs.map(nameOf)).toEqual(['changes', 'check', 'unit', 'metrics-fast', 'metrics-quick', 'metrics-quick-whole', 'metrics-merge', 'ci-ok']);
     for (const job of jobs) {
       const lines = job.split('\n');
       const i = lines.findIndex((l) => /^\s*(- )?run:/.test(l));

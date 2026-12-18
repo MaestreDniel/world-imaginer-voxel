@@ -26,9 +26,9 @@
  * SP7d Task 21c (rulings R33): F2's tests moved here from `fluidSim.metric.ts`, unchanged (the same harness calls, tests,
  * `.out` records, thresholds and tiers), so CI can run them apart from F1 and F3. Quick `rest` ran F2's quick flood (one
  * serial run to rest: 201 s on an EPYC 7763 in run 50002926509) beside `noise.metric.ts` (289 s) on the runner's 4
- * CPUs, the job 5:34; this file rides `surface-large-slice-0` whole (`.github/scripts/metricShards.mjs`), as
- * `dt1Sim.metric.ts` left `region.metric.ts` (SP7c Task 41b). It reads none of that shard's variables (`METRICS_PROFILES`,
- * `METRICS_SLICE`).
+ * CPUs, the job 5:34; this file runs in `terrain-surface-default` (`.github/scripts/metricShards.mjs`; SP7d Task 27e,
+ * beside a large slice before), as `dt1Sim.metric.ts` left `region.metric.ts` (SP7c Task 41b). It reads none of that
+ * shard's variables (`METRICS_PROFILES`).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

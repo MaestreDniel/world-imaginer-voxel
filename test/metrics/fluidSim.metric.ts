@@ -40,7 +40,7 @@
  *   generated spills exactly?
  *
  * F2, the worst flood, runs in `fluidSimF2.metric.ts` (SP7d Task 21c, rulings R33): a file of its own, so CI runs its
- * quick flood beside a column slice of `surface.metric.ts` instead of beside `noise.metric.ts` in quick `rest`.
+ * quick flood in another shard (`terrain-surface-default`) than `noise.metric.ts`' quick `rest`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

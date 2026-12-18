@@ -20,15 +20,17 @@ concurrency:
 # metrics-quick files the diff reaches by the impact map, or all of them on the full pass or any doubt), and the unit,
 # metrics-fast and metrics-quick shards holding a selected file; `check` (build, arch, integration), the `unit` shards,
 # the `metrics-fast` shards and the `metrics-quick` shards run in parallel after it, each shard only its selected files
-# (`SELECTED_FILES`), a job with an empty matrix skipped; `metrics-merge` sums metrics-quick's column slices after it;
-# `ci-ok` is the one status to require. Every vitest job writes a JSON report and lists its slowest files in the job
-# summary.
+# (`SELECTED_FILES`), a job with an empty matrix skipped; the metrics-quick shards run under two job keys, the ones
+# `metrics-merge` reads and the others, so the merge, which sums the column slices and the caves' parts, waits only for
+# its feeders (SP7d Task 27e); `check` also checks the three shard tables; `ci-ok` is the one status to require. Every
+# vitest job writes a JSON report and lists its slowest files in the job summary.
 jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
-      shards: ${{ steps.shards.outputs.shards }}
+      split_shards: ${{ steps.split_shards.outputs.split_shards }}
+      whole_shards: ${{ steps.whole_shards.outputs.whole_shards }}
       fast_shards: ${{ steps.fast_shards.outputs.fast_shards }}
       unit_shards: ${{ steps.unit_shards.outputs.unit_shards }}
       full: ${{ steps.changes.outputs.full }}
@@ -41,10 +43,12 @@ jobs:
         with:
           fetch-depth: 0
       # Node 24 from .nvmrc, for the type stripping that loads test/harness/impactMap.ts before any `npm ci` (SP7d spec
-      # §4.1); no cache, nothing installed here.
+      # §4.1); nothing installed here. No job caches npm (SP7d Task 27e, rulings R47): the cache service's lookup stalled a
+      # job 140 s (ETIMEDOUT, run 50254312730), and `npm ci` downloads its 47 packages in 1-3 s.
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
       # Lever J (SP7d spec §7.1): every job's first run step prints the runner's CPU count and model.
       - run: |
           echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
@@ -60,9 +64,14 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           REF: ${{ github.ref }}
           FULL_INPUT: ${{ inputs.full }}
-      # Each matrix: the table's shards holding a selected file (every shard for `all`), `[]` when none.
-      - id: shards
-        run: echo "shards=$(node .github/scripts/metricShards.mjs matrix)" >> "$GITHUB_OUTPUT"
+      # Each matrix: the table's shards holding a selected file (every shard for `all`), `[]` when none. metrics-quick's in
+      # two lists: the shards that set a split variable, whose records metrics-merge reads, and the others.
+      - id: split_shards
+        run: echo "split_shards=$(node .github/scripts/metricShards.mjs matrix split)" >> "$GITHUB_OUTPUT"
+        env:
+          SELECTED_FILES: ${{ steps.changes.outputs.selected_quick }}
+      - id: whole_shards
+        run: echo "whole_shards=$(node .github/scripts/metricShards.mjs matrix whole)" >> "$GITHUB_OUTPUT"
         env:
           SELECTED_FILES: ${{ steps.changes.outputs.selected_quick }}
       - id: fast_shards
@@ -84,10 +93,15 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: npm
+          package-manager-cache: false
       - run: |
           echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
           npm ci
+      # Each shard table lists its project's files exactly once (a file in several shards only when their envs partition
+      # it) and its slices and parts are sound: once here for every shard job, on both paths (SP7d Task 27e).
+      - run: node .github/scripts/unitShards.mjs check
+      - run: node .github/scripts/fastShards.mjs check
+      - run: node .github/scripts/metricShards.mjs check
       - run: npm run build
       # The docs-only path runs arch (its master spec, governance and threshold-log tests read the docs) and skips
       # integration; the unit shards run on both paths, each only its selected files (a docs change selects the unit
@@ -103,11 +117,12 @@ jobs:
       - if: ${{ !cancelled() }}
         run: node .github/scripts/slowest.mjs --title "Slowest test files (check)" "$RUNNER_TEMP/vitest.json"
 
-  # The unit project split by .github/scripts/unitShards.mjs (SP4b spec §1.2) into four shards: named heavy files in
-  # `heavy-a`, `heavy-b` and `liveness` (SP6b Task 58; SP7c Task 35d's fifth, `heavy-c`, folded back by Task 35e, rulings
-  # R30) plus the catch-all `rest`, so a new unit file always runs; its `check` fails the job unless the shards cover the
-  # project's files exactly once. On both paths, each shard running its selected files (skipped when none is selected,
-  # SP7d D22); no build (vitest transpiles; the typecheck stays in `check`) and no cache (only the metrics jobs cache).
+  # The unit project split by .github/scripts/unitShards.mjs (SP4b spec §1.2) into five shards: named heavy files in
+  # `heavy-a`, `heavy-b`, `heavy-c` and `liveness` (SP6b Task 58; SP7c Task 35d's fifth folded back by Task 35e, rulings
+  # R30; a fifth again since SP7d Task 27e, in the job metrics-fast frees) plus the catch-all `rest`, so a new unit file
+  # always runs; its `check` (the `check` job) fails unless the shards cover the project's files exactly once. On both
+  # paths, each shard running its selected files (skipped when none is selected, SP7d D22); no build (vitest transpiles;
+  # the typecheck stays in `check`) and no cache (only the metrics jobs cache).
   unit:
     needs: changes
     if: needs.changes.outputs.unit_shards != '[]'
@@ -122,11 +137,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: npm
+          package-manager-cache: false
       - run: |
           echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
           npm ci
-      - run: node .github/scripts/unitShards.mjs check
       - run: node .github/scripts/unitShards.mjs run "$SHARD" "$RUNNER_TEMP/vitest.json"
         env:
           SHARD: ${{ matrix.shard }}
@@ -137,9 +151,9 @@ jobs:
           SHARD: ${{ matrix.shard }}
 
   # metrics-fast split by .github/scripts/fastShards.mjs (SP4b spec §9's lever, taken after SP4c's merge run): the
-  # slowest files in shards of their own (`terrain-edit`, `caves-clipboard-dt1`, `surface` since SP7b Task 38's lever and
-  # SP7c Task 41b's) plus the catch-all `rest`, so a new metric file always runs; its `check` fails the job unless the
-  # shards cover the project's files exactly once.
+  # slowest files in shards of their own (`terrain-surface`, `caves-clipboard-dt1`; three shards since SP7d Task 27e) plus
+  # the catch-all `rest`, so a new metric file always runs; its `check` (the `check` job) fails unless the shards cover
+  # the project's files exactly once.
   metrics-fast:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.fast_shards != '[]'
@@ -154,21 +168,19 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: npm
+          package-manager-cache: false
       - run: |
           echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
           npm ci
-      - run: node .github/scripts/fastShards.mjs check
       # The region cache (SP3b spec §7): dumps only, never the bundled workers (test/.cache/taskHandler* etc.). The key
       # covers everything a dump's srcKey hashes (`SRC_KEY_SCOPE`, test/harness/cache.ts; SP7d Task 10 narrowed it from
       # all of `src/**` to that scope, so a change outside it, a sim change say, keeps the dumps); no restore-keys, so a
       # change inside it starts cold instead of restoring dumps that can never hit. Each metrics job (every metrics-fast
       # shard, every metrics-quick shard) has its own key suffix, so each restores and saves only the dumps of its own
-      # tier and files. None for `terrain-edit` (`terrain` until SP7c Task 41b, SP7b rulings R14; `edit.metric.ts`
-      # generates with no cache either) and `surface` (SP7b Task 8's `surface-persist`, whose cold runs logged "no cache
-      # is being saved"), which never save a dump.
+      # tier and files. None for `terrain-surface` (T4's regions run with `cache: false`, the scattered columns are no
+      # regions), which never saves a dump.
       - uses: actions/cache@v6
-        if: ${{ matrix.shard != 'terrain-edit' && matrix.shard != 'surface' }}
+        if: ${{ matrix.shard != 'terrain-surface' }}
         with:
           path: test/.cache/regions
           key: regions-${{ runner.os }}-metrics-fast-${{ matrix.shard }}-${{ hashFiles('src/core/**', 'src/world/**', 'src/gen/**', 'src/light/**', 'src/mesh/**', 'src/metrics/region.ts', 'src/workers/worldJobs.ts', 'test/harness/**', 'package-lock.json') }}
@@ -182,35 +194,35 @@ jobs:
           SHARD: ${{ matrix.shard }}
 
   # metrics-quick split by .github/scripts/metricShards.mjs: named heavy files in their own shards (a shard is named by
-  # (file, env): T1-T5 and S1-S3 by profile, the caves by group, SP6b spec §13; the large profile's terrain and surface
-  # in column slices, SP6b Task 58) plus a catch-all shard that excludes them, so a new metric file always runs; its
-  # `check` fails the job unless the shards cover the project's files exactly once (a file in several shards only when
-  # their envs partition it) and the slices are sound.
+  # (file, env): T1-T5 and S1-S3 by profile, the caves by group, SP6b spec §13; the large profile's columns in slices,
+  # SP6b Task 58) plus a catch-all shard that excludes them, so a new metric file always runs; its `check` (the `check`
+  # job) fails unless the shards cover the project's files exactly once (a file in several shards only when their envs
+  # partition it) and the slices are sound. Two job keys run the one table (SP7d Task 27e, rulings R47): this one the
+  # shards that set a split variable (`matrix split`: the column slices and the caves' part 0/2), which `metrics-merge`
+  # waits for, and `metrics-quick-whole` the others (`matrix whole`), with the same steps but the record upload.
   metrics-quick:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shards != '[]'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.split_shards != '[]'
     name: metrics-quick (${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.changes.outputs.shards) }}
+        shard: ${{ fromJSON(needs.changes.outputs.split_shards) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: npm
+          package-manager-cache: false
       - run: |
           echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
           npm ci
-      - run: node .github/scripts/metricShards.mjs check
-      # The region cache: see metrics-fast (dumps only, no restore-keys, a key per job; none for the terrain and
-      # surface shards and, since SP7b Task 8, `rest` (noise, biomes, blocks, presets, relief, water; its cold runs
-      # logged "no cache is being saved"), which never save a dump; but `surface-large-slice-1`, whose caves part dumps
-      # its regions, SP7d Task 11c).
+      # The region cache: see metrics-fast (dumps only, no restore-keys, a key per job), for every shard whose files dump
+      # regions (`cache: true` in caves, region, render, dt1Sim, or through simScenarios.ts' store runs in fluidSim and
+      # fluidSimF2); none for the terrain slices and `waterfalls-light-slice-0`, which never save a dump (SP7d Task 27e).
       - uses: actions/cache@v6
-        if: ${{ (!startsWith(matrix.shard, 'terrain') && !startsWith(matrix.shard, 'surface') && matrix.shard != 'rest') || matrix.shard == 'surface-large-slice-1' }}
+        if: ${{ !startsWith(matrix.shard, 'terrain-surface-large') && matrix.shard != 'waterfalls-light-slice-0' }}
         with:
           path: test/.cache/regions
           key: regions-${{ runner.os }}-metrics-quick-${{ matrix.shard }}-${{ hashFiles('src/core/**', 'src/world/**', 'src/gen/**', 'src/light/**', 'src/mesh/**', 'src/metrics/region.ts', 'src/workers/worldJobs.ts', 'test/harness/**', 'package-lock.json') }}
@@ -220,11 +232,11 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SELECTED_FILES: ${{ needs.changes.outputs.selected_quick }}
       # Only when the run step's `split` output says its run read a split file (`runsSplit`, shardLib.mjs): a file a
-      # slice shard runs whole (SP7d Task 21c: F2's file in `surface-large-slice-0`) writes no record, so a run of it
-      # alone uploads nothing. A column slice (a shard named `…-slice-k`, which `check` holds to `METRICS_SLICE=k/n`;
-      # SP6b spec §13 Stage 2 item 1, the user's ruling U15) and the caves' part 0/2 (`caves`, `METRICS_CAVE_PART=0/2`;
-      # part 1/2 rides a slice; SP7d Task 11c) hand their records (test/harness/columnSlices.ts, caveSites.ts) to
-      # `metrics-merge`; `overwrite` replaces an earlier attempt's on a re-run.
+      # slice shard runs whole (SP7d Task 21c: `apply.metric.ts` in `terrain-surface-large-slice-1`, say) writes no
+      # record, so a run of it alone uploads nothing. A column slice (a shard named `…-slice-k`, which `check` holds to
+      # `METRICS_SLICE=k/n`; SP6b spec §13 Stage 2 item 1, the user's ruling U15) and the caves' part 0/2 (`caves`,
+      # `METRICS_CAVE_PART=0/2`; part 1/2 rides a slice; SP7d Task 11c) hand their records (test/harness/columnSlices.ts,
+      # caveSites.ts) to `metrics-merge`; `overwrite` replaces an earlier attempt's on a re-run.
       - if: ${{ steps.shard.outputs.split == 'true' }}
         uses: actions/upload-artifact@v7
         with:
@@ -239,12 +251,47 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
 
+  # The metrics-quick shards no merge reads (`matrix whole`; SP7d Task 27e, rulings R47): `metrics-quick`'s steps but the
+  # record upload, under the same check names, so `metrics-merge` does not wait for them.
+  metrics-quick-whole:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.whole_shards != '[]'
+    name: metrics-quick (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.changes.outputs.whole_shards) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: |
+          echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
+          npm ci
+      # The region cache: see metrics-quick (the same condition and key: every shard here dumps regions).
+      - uses: actions/cache@v6
+        if: ${{ !startsWith(matrix.shard, 'terrain-surface-large') && matrix.shard != 'waterfalls-light-slice-0' }}
+        with:
+          path: test/.cache/regions
+          key: regions-${{ runner.os }}-metrics-quick-${{ matrix.shard }}-${{ hashFiles('src/core/**', 'src/world/**', 'src/gen/**', 'src/light/**', 'src/mesh/**', 'src/metrics/region.ts', 'src/workers/worldJobs.ts', 'test/harness/**', 'package-lock.json') }}
+      - run: node .github/scripts/metricShards.mjs run "$SHARD" "$RUNNER_TEMP/vitest.json"
+        env:
+          SHARD: ${{ matrix.shard }}
+          SELECTED_FILES: ${{ needs.changes.outputs.selected_quick }}
+      - if: ${{ !cancelled() }}
+        run: node .github/scripts/slowest.mjs --tests --title "Slowest test files (metrics-quick $SHARD)" "$RUNNER_TEMP/vitest.json"
+        env:
+          SHARD: ${{ matrix.shard }}
+
   # The merges (SP6b spec §13 Stage 2 item 1; the user's ruling U15): every slice's record from the metrics-quick
   # shards, summed by the sliced metric files (`metricShards.mjs merge`, METRICS_SLICE=merge/n), which run every test and
   # gate of the whole run on the sums and generate nothing; and the caves' default group's two parts (SP7d Task 11c,
-  # METRICS_CAVE_PART=merge/n), whose tests run on both parts' region results, measuring nothing. After metrics-quick,
-  # so not counted among the parallel test jobs; no region cache. Only when a selected file rides a slice or a part
-  # (`quick_merge`), and only the selected split files (SP7d D22).
+  # METRICS_CAVE_PART=merge/n), whose tests run on both parts' region results, measuring nothing. After metrics-quick
+  # (the shards it reads, not `metrics-quick-whole`), so not counted among the parallel test jobs; no region cache. Only
+  # when a selected file rides a slice or a part (`quick_merge`), and only the selected split files (SP7d D22).
   metrics-merge:
     needs: [changes, metrics-quick]
     if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.quick_merge == 'true'
@@ -254,7 +301,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: npm
+          package-manager-cache: false
       - run: |
           echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
           npm ci
@@ -273,14 +320,14 @@ jobs:
   # selection is empty is skipped by its `if:` guard (SP7d D22), read alike. A matrix job's result is its shards'
   # aggregate: success only when every shard succeeded.
   ci-ok:
-    needs: [changes, check, unit, metrics-fast, metrics-quick, metrics-merge]
+    needs: [changes, check, unit, metrics-fast, metrics-quick, metrics-quick-whole, metrics-merge]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - run: |
           echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
-          echo "docs_only=$DOCS_ONLY full=$FULL changes=$CHANGES check=$CHECK unit=$UNIT metrics-fast=$FAST metrics-quick=$QUICK metrics-merge=$MERGE"
-          echo "matrices: unit=$UNIT_SHARDS metrics-fast=$FAST_SHARDS metrics-quick=$QUICK_SHARDS quick_merge=$QUICK_MERGE"
+          echo "docs_only=$DOCS_ONLY full=$FULL changes=$CHANGES check=$CHECK unit=$UNIT metrics-fast=$FAST metrics-quick=$QUICK metrics-quick-whole=$QUICK_WHOLE metrics-merge=$MERGE"
+          echo "matrices: unit=$UNIT_SHARDS metrics-fast=$FAST_SHARDS metrics-quick=$SPLIT_SHARDS metrics-quick-whole=$WHOLE_SHARDS quick_merge=$QUICK_MERGE"
           [ "$CHANGES" = success ] || { echo "::error::changes: $CHANGES"; exit 1; }
           [ "$CHECK" = success ] || { echo "::error::check: $CHECK"; exit 1; }
           want=success
@@ -292,8 +339,12 @@ jobs:
           [ "$FAST" = "$want" ] || { echo "::error::metrics-fast: $FAST (want $want)"; exit 1; }
           want=success
           [ "$DOCS_ONLY" = true ] && want=skipped
-          [ "$QUICK_SHARDS" = '[]' ] && want=skipped
+          [ "$SPLIT_SHARDS" = '[]' ] && want=skipped
           [ "$QUICK" = "$want" ] || { echo "::error::metrics-quick: $QUICK (want $want)"; exit 1; }
+          want=success
+          [ "$DOCS_ONLY" = true ] && want=skipped
+          [ "$WHOLE_SHARDS" = '[]' ] && want=skipped
+          [ "$QUICK_WHOLE" = "$want" ] || { echo "::error::metrics-quick-whole: $QUICK_WHOLE (want $want)"; exit 1; }
           want=success
           [ "$DOCS_ONLY" = true ] && want=skipped
           [ "$QUICK_MERGE" != true ] && want=skipped
@@ -303,11 +354,13 @@ jobs:
           FULL: ${{ needs.changes.outputs.full }}
           UNIT_SHARDS: ${{ needs.changes.outputs.unit_shards }}
           FAST_SHARDS: ${{ needs.changes.outputs.fast_shards }}
-          QUICK_SHARDS: ${{ needs.changes.outputs.shards }}
+          SPLIT_SHARDS: ${{ needs.changes.outputs.split_shards }}
+          WHOLE_SHARDS: ${{ needs.changes.outputs.whole_shards }}
           QUICK_MERGE: ${{ needs.changes.outputs.quick_merge }}
           CHANGES: ${{ needs.changes.result }}
           CHECK: ${{ needs.check.result }}
           UNIT: ${{ needs.unit.result }}
           FAST: ${{ needs.metrics-fast.result }}
           QUICK: ${{ needs.metrics-quick.result }}
+          QUICK_WHOLE: ${{ needs.metrics-quick-whole.result }}
           MERGE: ${{ needs.metrics-merge.result }}

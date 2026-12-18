@@ -12,7 +12,7 @@ export type Shards = Record<string, Shard>;
 export type Merge = { files: string[]; env: Record<string, string> };
 
 export interface ShardTool {
-  matrix(): string[];
+  matrix(part?: 'split' | 'whole'): string[];
   check(): void;
   run(name: string, report: string): never;
   merge(report: string): never;
@@ -47,6 +47,8 @@ export function splitVarsOf(shard: Shard): string[];
 export function splitFilesOf(shard: Shard): string[];
 
 export function runsSplit(shards: Shards, name: string, selected: 'all' | readonly string[]): boolean;
+
+export function matrixOf(shards: Shards, selected: 'all' | readonly string[], onDisk: readonly string[], part?: 'split' | 'whole'): string[];
 
 export function sliceProblems(shards: Shards, merges?: readonly Merge[]): string[];
 

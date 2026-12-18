@@ -1,17 +1,19 @@
 // The shard tool CI's shard tables share (SP4b spec §1.1): a table names heavy files in their own shards and one
 // catch-all shard (`null`), which excludes every named file, so a file added later runs in the catch-all without
-// touching the table. The shard names are CI's matrix (`matrix`), so a shard added to a table always runs; `check`
-// fails the job unless the shards list the project's files exactly once each. A shard is its files, or its files with
-// the env its run sets (SP6b spec §13: a shard is named by (file, env)); a file may sit in several shards whose envs
-// partition it (a variable both set, with distinct values), each run reading its part of the file from its env. A
-// table may slice files by column (SP6b spec §13 Stage 2 item 1; the user's ruling U15): slice shards set
-// `METRICS_SLICE=k/n` and its merge, run by its own job after the table's, sets `merge/n` (`sliceProblems`); and split
-// a file's regions into parts the same way (SP7d Task 11c: `METRICS_CAVE_PART`, the caves' default group), each split
-// variable with its own merge, the merges run together in that job. A split shard may also run a file whole (`whole`,
-// SP7d Task 21c: a file that reads none of its split variables, beside the sliced one, merged by no merge). Each table
-// is a CLI:
+// touching the table. The shard names are CI's matrix (`matrix`), so a shard added to a table always runs; `check`,
+// which CI's `check` job runs once for each table (SP7d Task 27e), fails unless the shards list the project's files
+// exactly once each. A shard is its files, or its files with the env its run sets (SP6b spec §13: a shard is named by
+// (file, env)); a file may sit in several shards whose envs partition it (a variable both set, with distinct values),
+// each run reading its part of the file from its env. A table may slice files by column (SP6b spec §13 Stage 2 item
+// 1; the user's ruling U15): slice shards set `METRICS_SLICE=k/n` and its merge, run by its own job after the
+// table's, sets `merge/n` (`sliceProblems`); and split a file's regions into parts the same way (SP7d Task 11c:
+// `METRICS_CAVE_PART`, the caves' default group), each split variable with its own merge, the merges run together in
+// that job. A split shard may also run a file whole (`whole`, SP7d Task 21c: a file that reads none of its split
+// variables, beside the sliced one, merged by no merge). Each table is a CLI:
 //
 //   node .github/scripts/<table>.mjs matrix            the shard names as a JSON array
+//   node .github/scripts/<table>.mjs matrix split      those whose env sets a split variable, whose records the merge reads
+//   node .github/scripts/<table>.mjs matrix whole      the others (SP7d Task 27e: the merge does not wait for them)
 //   node .github/scripts/<table>.mjs check             fails unless the shards list the project's files once each
 //   node .github/scripts/<table>.mjs run NAME REPORT   runs shard NAME, writing a vitest JSON report to REPORT
 //   node .github/scripts/<table>.mjs merge REPORT      runs the table's merges (a table with slices or parts)
@@ -172,6 +174,16 @@ export function runsSplit(shards, name, selected) {
 }
 
 /**
+ * `matrix`'s shards under a selection (`selectedShards`): all of them, or with `part` the ones whose env sets a split
+ * variable (`'split'`) or the others (`'whole'`). CI runs the two lists under two job keys, so `metrics-merge` waits only
+ * for the shards that can hand it a record (SP7d Task 27e, rulings R47).
+ */
+export function matrixOf(shards, selected, onDisk, part) {
+  const names = selectedShards(shards, selected, onDisk);
+  return part === undefined ? names : names.filter((name) => (splitVarsOf(shards[name]).length > 0) === (part === 'split'));
+}
+
+/**
  * Every rule of `check` on a table's split files and their merges (SP6b spec §13 Stage 2 item 1, the user's ruling U15:
  * the column slices; SP7d Task 11c: the caves' region parts), as messages (none when sound): a shard that sets a split
  * variable sets it to `k/n` (0 ≤ k < n, n ≥ 2); a shard sets `METRICS_SLICE` exactly when its name holds `-slice-`; a
@@ -326,7 +338,7 @@ export function shardTool({ project, dir, suffix, shards, merges = [] }) {
   }
 
   return {
-    matrix: () => selectedShards(shards, parseSelected(process.env.SELECTED_FILES), onDiskFiles(dir, suffix)),
+    matrix: (part) => matrixOf(shards, parseSelected(process.env.SELECTED_FILES), onDiskFiles(dir, suffix), part),
     check() {
       const all = list([]);
       const onDisk = readdirSync(dir).filter((f) => f.endsWith(suffix)).map((f) => `${dir}/${f}`).sort();
@@ -373,18 +385,18 @@ export function shardTool({ project, dir, suffix, shards, merges = [] }) {
 }
 
 /**
- * Runs a table's CLI (`matrix | check | run NAME REPORT | merge REPORT`) when `url`, the table's `import.meta.url`, is
- * the script.
+ * Runs a table's CLI (`matrix [split | whole] | check | run NAME REPORT | merge REPORT`) when `url`, the table's
+ * `import.meta.url`, is the script.
  */
 export function cli(url, tool, script) {
   if (!process.argv[1] || url !== pathToFileURL(process.argv[1]).href) return;
   const [cmd, name, report] = process.argv.slice(2);
-  if (cmd === 'matrix') console.log(JSON.stringify(tool.matrix()));
+  if (cmd === 'matrix' && (name === undefined || name === 'split' || name === 'whole')) console.log(JSON.stringify(tool.matrix(name)));
   else if (cmd === 'check') tool.check();
   else if (cmd === 'run' && name && report) tool.run(name, report);
   else if (cmd === 'merge' && name && !report) tool.merge(name);
   else {
-    console.error(`usage: ${script} matrix | check | run NAME REPORT | merge REPORT`);
+    console.error(`usage: ${script} matrix [split | whole] | check | run NAME REPORT | merge REPORT`);
     process.exit(2);
   }
 }

@@ -19,8 +19,8 @@ import type { SampleRowsMsg, SampleRowsReply } from '../harness/waterfallSampleW
  *   runs in `SAMPLE_WORKERS` worker threads (`waterfallSampleWorker.ts`), each idle worker taking the next slice of
  *   `SLICE_ROWS` lattice rows; the slices' counts are summed (`mergeSampleAccs`, equal to the whole scan's whatever the
  *   slicing).
- * - **In CI** (spec §14; SP7a Task 55's lever (0), rulings R27 item 2): the sample is read in two halves riding the
- *   large profile's terrain slices (`.github/scripts/metricShards.mjs`), so the job count stays 20. `METRICS_SLICE`
+ * - **In CI** (spec §14; SP7a Task 55's lever (0), rulings R27 item 2): the sample is read in two halves, in the two
+ *   `waterfalls-…-slice-k` shards (`.github/scripts/metricShards.mjs`; SP7d Task 27e). `METRICS_SLICE`
  *   (read once, `test/harness/columnSlices.ts`) as T1-T5's: absent, the whole sample; `k/n`, the slices of rows k,
  *   k + n, … (`sliceOf` over the slices' starts), their raw counts recorded for the merge run (`writeSlice`) and nothing
  *   gated; `merge/n`, the n records' counts summed and gated on the whole sample, nothing read. Every count is a sum over

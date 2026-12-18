@@ -3168,14 +3168,16 @@ describe('master spec amendments (SP6b §15)', () => {
     expect(def).not.toContain('recorded until D25');
   });
 
-  test('§1\'s ci.yml line names the four unit shards and the 20 parallel test jobs, as the shard tables hold them (SP6b spec §15 item 6, Task 58; SP7c Task 35e, rulings R30)', () => {
+  test('§1\'s ci.yml line names the five unit shards and the 20 parallel test jobs, as the shard tables hold them (SP6b spec §15 item 6, Task 58; SP7d Task 27e, SP7d rulings R47)', () => {
     const entry = layoutEntry(/^\s+\.github\/workflows\/ci\.yml /);
     // Moved from the SP4b and SP4c describes, which pinned "the two unit shards"; SP6b's four. SP7c Task 35d's fifth
     // (`heavy-c`, 21 jobs) is folded back by Task 35e: GitHub's Free plan runs 20 jobs at once (the user's choice of
-    // 2026-12-08, rulings R30).
-    expect(entry).toContain('the four unit shards (`.github/scripts/unitShards.mjs`), the metrics-fast shards (`.github/scripts/fastShards.mjs`) and the metrics-quick shards (cached)');
-    expect(entry).toContain('(amended 2026-10-20: parallel CI jobs; SP4b: the unit shards; SP4c: the metrics-fast shards; SP6b: four unit shards, 20 parallel test jobs)');
-    expect(Object.keys(UNIT_SHARDS)).toHaveLength(4);
+    // 2026-12-08, rulings R30). SP7d Task 27e (SP7d rulings R47): metrics-fast gives one of its four jobs to the unit
+    // project, so a fifth unit shard within the same 20 jobs.
+    expect(entry).toContain('the five unit shards (`.github/scripts/unitShards.mjs`), the metrics-fast shards (`.github/scripts/fastShards.mjs`) and the metrics-quick shards (cached)');
+    expect(entry).toContain('(amended 2026-10-20: parallel CI jobs; SP4b: the unit shards; SP4c: the metrics-fast shards; SP6b: four unit shards, 20 parallel test jobs; SP7d: five unit shards, three metrics-fast shards, still 20)');
+    expect(Object.keys(UNIT_SHARDS)).toHaveLength(5);
+    expect(Object.keys(FAST_SHARDS)).toHaveLength(3);
     // `check`, the unit shards, the metrics-fast shards and the metrics-quick shards (`changes` runs before, `ci-ok` after).
     expect(1 + Object.keys(UNIT_SHARDS).length + Object.keys(FAST_SHARDS).length + Object.keys(METRIC_SHARDS).length).toBe(20);
   });
@@ -6038,6 +6040,13 @@ describe('master spec amendments (SP7d §14)', () => {
     expect(cells[2]).toContain('the flood leg L15: frame p95 ≤ 16.7 ms, no frame > 33 ms, main thread p95 ≤ 6 ms, the sim\'s busy-tick p95 over the whole flood ≤ 4 ms, edit → visible p95 ≤ 50 ms during the flood (SP7c, LR\'s, P1\'s and G2\'s bounds, the SP7c spec §12.3).');
   });
 
+  test('§1\'s ci.yml line: five unit shards and three metrics-fast shards within the 20 jobs (SP7d spec §14 item 13; Task 27e, SDD rulings R47)', () => {
+    const entry = layoutEntry(/^\s+\.github\/workflows\/ci\.yml /);
+    expect(entry).toContain('the five unit shards (`.github/scripts/unitShards.mjs`)');
+    expect(entry).not.toContain('the four unit shards');
+    expect(entry).toContain('; SP7d: five unit shards, three metrics-fast shards, still 20)');
+  });
+
   test('the later SPs\' "Received from SP7d" lines (SP7d spec §14 item 10)', () => {
     const RECEIVED = '- Received from SP7d (its spec §18; amended by SP7d): ';
     const cases: ReadonlyArray<readonly [string, string, readonly string[]]> = [
@@ -6054,8 +6063,8 @@ describe('master spec amendments (SP7d §14)', () => {
 
   test('every SP7d §14 item is pinned in this describe (SP7d spec §14; SP6a\'s P52 helper)', ({ task }) => {
     expectSectionItemsPinned(task, 'SP7d', '2026-12-15-sp7d-water-simple-measure-design.md',
-      '## 14. Master §10 amendments (made by the tasks §15 names: items 1-5 and 8 with the plan\'s first commit (Task 1), items 6, 7 and 9 in Task 25, item 10 at the exit, items 11 and 12 added by the whole-branch review (Task 27a, SDD rulings R41); pinned in \'master spec amendments (SP7d §14)\' in `test/arch/masterSpec.test.ts`, with a completeness test reading this section)',
-      '## 15. Estimated task outline (measurement first)', 'SP7d spec §14', 12);
+      '## 14. Master §10 amendments (made by the tasks §15 names: items 1-5 and 8 with the plan\'s first commit (Task 1), items 6, 7 and 9 in Task 25, item 10 at the exit, items 11 and 12 added by the whole-branch review (Task 27a, SDD rulings R41), item 13 by the CI rebalance (Task 27e, SDD rulings R47); pinned in \'master spec amendments (SP7d §14)\' in `test/arch/masterSpec.test.ts`, with a completeness test reading this section)',
+      '## 15. Estimated task outline (measurement first)', 'SP7d spec §14', 13);
   });
 
   test('SP7d started; `C7.waterWall` waits for SP7f (SP7d spec §13, approval I)', () => {

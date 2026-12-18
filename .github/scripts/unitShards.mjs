@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The unit shards of CI (SP4b spec §1.1, D1): the heavy files in named shards (`heavy-a`, `heavy-b` and `liveness`
-// since SP6b Task 58; SP7c Task 35d's `heavy-c` folded back by Task 35e), and the catch-all shard `rest`, which excludes
-// them, so a unit file added later runs in `rest` without touching this script. The shard names are CI's matrix (`matrix`), so a shard added here always runs. The
-// commands live in `shardLib.mjs`.
+// since SP6b Task 58; SP7c Task 35d's `heavy-c` folded back by Task 35e; a new `heavy-c` since SP7d Task 27e), and the
+// catch-all shard `rest`, which excludes them, so a unit file added later runs in `rest` without touching this script.
+// The shard names are CI's matrix (`matrix`), so a shard added here always runs. The commands live in `shardLib.mjs`.
 //
 //   node .github/scripts/unitShards.mjs matrix            the shard names as a JSON array
 //   node .github/scripts/unitShards.mjs check             fails unless the shards list the project's files once each
@@ -125,18 +125,30 @@ const DIR = 'test/unit';
  * SP7d Task 11 (trial D adopted; rulings R14): FILE_COST's unit entries re-read from trial D's cold runs (49728188735,
  * 49729177830), every file known; over the other files the shards sum heavy-a 842 s, heavy-b 813 s, liveness 809 s and
  * rest 829 s, so `impactMap` and `select` move to `liveness`, the least.
+ *
+ * SP7d Task 27e (rulings R45, R47): a fifth shard again, `heavy-c`, in the job metrics-fast gives up (three fast shards),
+ * so the total stays 20. Over six full passes (50002926509 to 50254312730) the four shards read, on an EPYC 7763, heavy-b
+ * 4:56-5:10, liveness 5:02-5:07 and rest 5:16, against the 5:00 a job outside `metrics-merge`'s path may take on that
+ * runner (heavy-a drew none, about 4:20 projected). `heavy-c` takes `livenessSp7aWater` and `workerPool` from `heavy-b`,
+ * `livenessCaveBiomes`, `relight` and `riverMouth` from `liveness`, and `goldens.sp7a`, `goldens.sp6b`, `goldens.sp3e`,
+ * `livenessBands`, `carve`, `caveTerms` and `refsSettle` from `rest`; over the files but `impactMap` and `select`
+ * FILE_COST then sums heavy-a 842 s, heavy-b 620 s, heavy-c 592 s, liveness 620 s and rest 620 s, so those two go to
+ * `heavy-c`, the least. Projected on a 7763: heavy-b at most 4:40 (cavesMetric alone, 262-273 s there), heavy-a about
+ * 4:18 and the other three 3:41-3:57.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
   'heavy-a': named('fieldSlice', 'zeroAlloc', 'reviewSlices', 'tile', 'caveContinuity', 'caveTags', 'splineFixtures',
     'meshXray', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival', 'revealTable',
     'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes'),
-  'heavy-b': named('cavesMetric', 'surfaceFuzz', 'workerPool', 'treeMutator', 'terrainStage', 'carverPaths',
+  'heavy-b': named('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'permanentFlow',
-    'fluidStep', 'drainMap', 'simWriter', 'simRing', 'livenessSp7aWater'),
-  liveness: named('liveness', 'livenessSp6b', 'livenessCaveBiomes', 'livenessSp7a', 'livenessSp7aIsland',
-    'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'relight', 'fluidSim', 'floatingRules', 'sliceJob',
-    'terrainHeap', 'simHandler', 'terrainScatter', 'riverMouth', 'impactMap', 'select'),
+    'fluidStep', 'drainMap', 'simWriter', 'simRing'),
+  'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth', 'impactMap',
+    'select', 'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle'),
+  liveness: named('liveness', 'livenessSp6b', 'livenessSp7a', 'livenessSp7aIsland', 'livenessSp7aLava',
+    'densityDefaults', 'floatingIslands', 'fluidSim', 'floatingRules', 'sliceJob', 'terrainHeap', 'simHandler',
+    'terrainScatter'),
   rest: null,
 };
 

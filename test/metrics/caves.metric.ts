@@ -138,7 +138,7 @@ import { THRESHOLDS } from '../thresholds';
  *
  * The default group in parts (SP7d Task 11c, rulings R20; its spec §7.1, lever C; `METRICS_CAVE_PART`, read once, with
  * `METRICS_CAVE_GROUPS=default` only, `test/harness/caveSites.ts`' `cavePartOf`): CI's metrics-quick measures the six
- * default regions in two existing jobs, part 0/2 in `caves` and part 1/2 beside `surface-large-slice-1`
+ * default regions in two existing jobs, part 0/2 in `caves` and part 1/2 in `waterfalls-caves-slice-1`
  * (`.github/scripts/metricShards.mjs`); SP7d Task 11d (rulings R24): unevenly, by `CAVE_PART_SHARES`, part 0 the
  * four costliest regions and part 1 (the rider) the two cheapest. A part run measures its part's regions
  * (`cavePartSites`), writes their results for the merge run (`writeCavePart`) and registers every other test skipped, so
@@ -1647,7 +1647,7 @@ if (BIOMES_GROUP) {
 }
 
 // B5's lake windows (SP7a spec §13.2, §14's lever (2), Task 55b; rulings P53): moved here from `region.metric.ts`, so
-// metrics-quick reads them in the biomes group's job (`caves-biomes-persist`) instead of `region`, and the fast tier
+// metrics-quick reads them in the biomes group's job (`caves-biomes-edit`) instead of `region`, and the fast tier
 // in `caves` (every group in one process) instead of metrics-fast `rest`. Their record and reading are
 // unchanged: they read none of the group's regions.
 if (BIOMES_GROUP) {

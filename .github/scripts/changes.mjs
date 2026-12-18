@@ -224,20 +224,23 @@ function selfTest() {
   check('sim-only: its unit list holds permanence.test.ts', Array.isArray(sim.unit) && sim.unit.includes('test/unit/permanence.test.ts'), true);
   check('sim-only: no terrain.metric.ts in quick', Array.isArray(sim.quick) && !sim.quick.includes('test/metrics/terrain.metric.ts'), true);
   check('sim-only: fast = quick', sim.fast, sim.quick);
-  // Its caves.metric.ts runs the default group in two parts (SP7d Task 11c): part 1/2 rides `surface-large-slice-1`,
-  // which runs that file alone here, and the merge decides the group's gates; F2's file rides `surface-large-slice-0`
-  // whole (SP7d Task 21c), which runs that file alone here; no terrain slice runs.
+  // Its caves.metric.ts runs the default group in two parts (SP7d Task 11c): part 1/2 rides `waterfalls-caves-slice-1`
+  // (Task 27e), which runs that file alone here, and the merge decides the group's gates; no other slice shard runs.
   check('sim-only: caves.metric.ts selected', Array.isArray(sim.quick) && sim.quick.includes('test/metrics/caves.metric.ts'), true);
-  check('sim-only: the quick slice shards run caves.metric.ts and F2\'s file alone',
+  check('sim-only: the quick slice shards run caves.metric.ts alone',
     selectedShards(METRIC_SHARDS, sim.quick, onDisk).filter((n) => n.includes('-slice-')).map((n) => [n, selectedArgs(METRIC_SHARDS, n, sim.quick)]),
-    [['surface-large-slice-0', ['test/metrics/fluidSimF2.metric.ts']], ['surface-large-slice-1', ['test/metrics/caves.metric.ts']]]);
+    [['waterfalls-caves-slice-1', ['test/metrics/caves.metric.ts']]]);
   check('sim-only: the merge runs (the caves\' parts)', sim.quickMerge, true);
   const fluid = pushed('M\ttest/metrics/fluidSim.metric.ts\n');
   check('a metric file in no split shard: no merge', [fluid.full, fluid.quick, fluid.quickMerge], [null, ['test/metrics/fluidSim.metric.ts'], false]);
   const f2 = pushed('M\ttest/metrics/fluidSimF2.metric.ts\n');
-  check('a whole file in a slice shard alone: that shard, no merge (SP7d Task 21c)', [
+  check('F2\'s file alone: the default profile\'s shard, no merge (SP7d Task 27e)', [
     f2.full, f2.quick, selectedShards(METRIC_SHARDS, f2.quick, onDisk), f2.quickMerge,
-  ], [null, ['test/metrics/fluidSimF2.metric.ts'], ['surface-large-slice-0'], false]);
+  ], [null, ['test/metrics/fluidSimF2.metric.ts'], ['terrain-surface-default'], false]);
+  const apply = pushed('M\ttest/metrics/apply.metric.ts\n');
+  check('a whole file in a slice shard alone: that shard, no merge (SP7d Task 21c)', [
+    apply.full, apply.quick, selectedShards(METRIC_SHARDS, apply.quick, onDisk), apply.quickMerge,
+  ], [null, ['test/metrics/apply.metric.ts'], ['terrain-surface-large-slice-1'], false]);
   const terrain = pushed('M\tsrc/gen/column/shape.ts\n');
   check('terrain: the merge runs', [terrain.full, terrain.quickMerge], [null, true]);
   const docsOnly = pushed('M\tREADME.md\nM\tdocs/superpowers/plans/2026-12-15-sp7d-water-simple-measure.md\n');
