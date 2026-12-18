@@ -94,6 +94,8 @@ describe('the map on the repo', () => {
     expect(metricRows.length).toBeGreaterThan(0);
     for (const r of metricRows) expect(r.row.id, r.row.key).toBe('C7');
     expect(scoped.rows.some((r) => r.row.key === 'unit:test/unit/biomeTableModel.test.ts')).toBe(true);
+    // shards.test.ts runs CI's self-test, whose thresholds case reads the live test/thresholds.ts (SP7d Task 27a review I-1).
+    expect(scoped.rows.some((r) => r.row.key === 'unit:test/unit/shards.test.ts')).toBe(true);
     const unscoped = selectRows(map, [M('test/thresholds.ts')], { thresholdsText: THRESHOLDS_TEXT, thresholdLines: [1] });
     expect(unscoped.full).toBe('unscoped test/thresholds.ts line 1');
     const noLines = selectRows(map, [M('test/thresholds.ts')], { thresholdsText: THRESHOLDS_TEXT, thresholdLines: [] });

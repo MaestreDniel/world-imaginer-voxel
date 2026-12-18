@@ -161,8 +161,9 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/unit/sab.test.ts': ['test/unit/fixtures/sabWorker.mjs'],
   'test/unit/saves.test.ts': ['test/fixtures/sp5bWorldParams.json'],
   // Lever C's placement test lists the unit files on disk (SP7d Task 10), so any change under test/unit/ selects it;
-  // trial B′'s partition test lists test/integration/ (SP7d Task 27a, review selector-ci-5).
-  'test/unit/shards.test.ts': ['.github/workflows/ci.yml', 'test/integration/', 'test/metrics/', 'test/unit/'],
+  // trial B′'s partition test lists test/integration/ (SP7d Task 27a, review selector-ci-5); its spawn of CI's self-test
+  // reads test/thresholds.ts (the C7 case; Task 27a review I-1).
+  'test/unit/shards.test.ts': ['.github/workflows/ci.yml', 'test/integration/', 'test/metrics/', 'test/thresholds.ts', 'test/unit/'],
   'test/unit/sp5cTrees.test.ts': ['test/fixtures/sp5c-density-trees.json'],
   'test/unit/sp6aTrees.test.ts': ['test/fixtures/sp6a-density-trees.json'],
   'test/unit/store.test.ts': ['src/world/store/store.ts'],
