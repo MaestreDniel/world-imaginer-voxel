@@ -5,9 +5,10 @@ import type { NoiseDef } from '../../src/core/noise/types';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { noiseInstances } from '../../src/core/params/noises';
 import { SCHEMA } from '../../src/core/params/schema';
-import { lastOctaveWavelength, meanAbsPairDiff, meanAbsShiftDiff, Moments, pearson, Rose, samplePoints, ksUniform, zeroRate, type Field } from '../../src/metrics/noiseStats';
+import { lastOctaveWavelength, meanAbsPairDiff, meanAbsShiftDiff, Moments, Rose, samplePoints, ksUniform, zeroRate, type Field } from '../../src/metrics/noiseStats';
 import { ADVERSARIAL_DEFS, DENSITY3D_DEF } from '../../src/metrics/sp1Fixtures';
 import { metricTest } from '../harness/metric';
+import { centre, pearsonBatch } from '../harness/pearsonBatch';
 
 const Normal = NormalNoise;
 const U = toUniform;
@@ -113,19 +114,26 @@ metricTest('N2', ['value'], () => {
   const K = pick(8, 64, 64);
   const bases = pick([1000], [1000], [1000, 5000]);
   const pts = samplePoints('N2', n);
-  const valuesAt = (lo: number) => set.map((nz) => {
+  // Each vector centred once (SP7d Task 27d): `pearsonBatch` gives `pearson`'s r of every pair, to the bit.
+  const centredAt = (lo: number) => set.map((nz) => {
     const nn = new Normal([lo, 0], nz.name, nz.def);
     const v = new Float64Array(n);
     for (let i = 0; i < n; i++) v[i] = nn.z2(pts.x[i]!, pts.z[i]!);
-    return v;
+    return centre(v);
   });
   const worst = aggregate(Math.max, 0);
   for (const b of bases) {
-    const base = valuesAt(b);
-    for (let i = 0; i < set.length; i++) for (let j = i + 1; j < set.length; j++) fold(worst, Math.abs(pearson(base[i]!, base[j]!)), set[i]!, set[j]!);
+    const base = centredAt(b);
+    for (let i = 0; i < set.length; i++) {
+      const r = pearsonBatch(base[i]!, base.slice(i + 1));
+      for (let j = i + 1; j < set.length; j++) fold(worst, Math.abs(r[j - i - 1]!), set[i]!, set[j]!);
+    }
     for (let k = 1; k <= K; k++) {
-      const other = valuesAt(b + k);
-      for (let i = 0; i < set.length; i++) for (let j = 0; j < set.length; j++) fold(worst, Math.abs(pearson(base[i]!, other[j]!)), set[i]!, set[j]!);
+      const other = centredAt(b + k);
+      for (let i = 0; i < set.length; i++) {
+        const r = pearsonBatch(base[i]!, other);
+        for (let j = 0; j < set.length; j++) fold(worst, Math.abs(r[j]!), set[i]!, set[j]!);
+      }
     }
   }
   return values([['value', worst]]);

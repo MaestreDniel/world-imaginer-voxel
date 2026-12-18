@@ -3,6 +3,7 @@ import { completeNoiseDef } from '../../src/core/noise/types';
 import {
   histogram, ksUniform, lastOctaveWavelength, meanAbsPairDiff, meanAbsShiftDiff, Moments, pearson, Rose, roseBin, samplePoints, zeroRate,
 } from '../../src/metrics/noiseStats';
+import { centre, pearsonBatch } from '../harness/pearsonBatch';
 
 test('samplePoints: deterministic, x and z in the colKey window, y in the world height', () => {
   const a = samplePoints('N1', 1000);
@@ -50,6 +51,43 @@ test('rose bins are centred on axes and diagonals', () => {
 test('pearson', () => {
   expect(pearson([1, 2, 3], [2, 4, 6])).toBeCloseTo(1, 12);
   expect(pearson([1, 2, 3], [3, 2, 1])).toBeCloseTo(-1, 12);
+});
+
+describe('pearsonBatch (N2, SP7d Task 27d): each vector centred once, the pairs pearson\'s own bits', () => {
+  /** Vectors of `n` values each: noise-like ones at several scales and offsets, a constant one (r is NaN). */
+  const vectors = (n: number): Float64Array[] => {
+    const pts = samplePoints('test.pearsonBatch', n);
+    const v = (f: (i: number) => number): Float64Array => Float64Array.from({ length: n }, (_, i) => f(i));
+    return [
+      v((i) => pts.x[i]!), v((i) => pts.z[i]! / 3e5), v((i) => 1e-7 * pts.y[i]!), v((i) => Math.sin(pts.x[i]!)), v((i) => Math.cos(pts.z[i]!) + 1e6),
+      v((i) => pts.x[i]! + 0.1 * pts.z[i]!), v((i) => -pts.x[i]!), v(() => 0.1), v((i) => Math.sin(pts.y[i]! / 7) ** 3),
+    ];
+  };
+
+  test.each([1, 2, 3, 4, 5, 7, 1001, 1022, 4096])('equal to pearson (Object.is) over all pairs, vectors of %i values', (n) => {
+    const raw = vectors(n);
+    const c = raw.map(centre);
+    for (let i = 0; i < raw.length; i++) {
+      // 9, 8, … 1, 0 others: every remainder of the groups of four.
+      for (let from = 0; from <= raw.length; from++) {
+        const r = pearsonBatch(c[i]!, c.slice(from));
+        expect(r).toHaveLength(raw.length - from);
+        for (let j = from; j < raw.length; j++) {
+          const want = pearson(raw[i]!, raw[j]!);
+          expect(Object.is(r[j - from], want), `n ${n}, pair (${i}, ${j}), others from ${from}: ${r[j - from]} against ${want}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  test('centre leaves its vector alone; vectors of two lengths are refused', () => {
+    const v = Float64Array.of(1, 2, 6);
+    const c = centre(v);
+    expect(Array.from(v)).toEqual([1, 2, 6]);
+    expect(Array.from(c.centred)).toEqual([-2, -1, 3]);
+    expect(c.squares).toBe(14);
+    expect(() => pearsonBatch(c, [c, centre([1, 2])])).toThrow(/2 values, not 3/);
+  });
 });
 
 test('lastOctaveWavelength divides by the lacunarity per octave', () => {
