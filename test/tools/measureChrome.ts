@@ -536,16 +536,24 @@ export interface UnitBandVerdict {
 }
 
 /**
+ * A hair of slack on each band edge, far below its 0.001 rounding step (Task 26 review I-1): the same reading carries
+ * binary rounding either way (0.55 ms is 0.5500000007 in one cell and 0.5499999998 in another), and a band's edge can be
+ * a reading itself (its same-code floor).
+ */
+const BAND_SLACK = 1e-6;
+
+/**
  * Whether a leg run's page JSON for `unit` holds every part of the unit's sentinel band inside it (SP7d spec §5.2): each
- * part of `bands[unit]` read at `BENCH_PART_PATHS`, outside when it is missing, not finite or past `[lo, hi]`. Data for
- * leg runs only, never a gate (§6.2): the verdict is printed and stored, and `legRunProblem` still refuses the file.
+ * part of `bands[unit]` read at `BENCH_PART_PATHS`, outside when it is missing, not finite or past `[lo, hi]` by more than
+ * `BAND_SLACK`. Data for leg runs only, never a gate (§6.2): the verdict is printed and stored, and `legRunProblem` still
+ * refuses the file.
  */
 export function unitBandVerdict(unit: BenchUnit, page: unknown, bands = BENCH_UNIT_BANDS): UnitBandVerdict {
   const outside: string[] = [];
   for (const [part, [lo, hi]] of Object.entries(bands[unit])) {
     const path = BENCH_PART_PATHS[part];
     const v = path === undefined ? undefined : numberAt(page, path);
-    if (v === undefined || v < lo || v > hi) outside.push(part);
+    if (v === undefined || v < lo - BAND_SLACK || v > hi + BAND_SLACK) outside.push(part);
   }
   return { unit, inBand: outside.length === 0, outside };
 }

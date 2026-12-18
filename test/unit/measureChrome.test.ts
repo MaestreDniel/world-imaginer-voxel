@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
 import { BENCH_FRAME_CAPACITY, BENCH_SHOTS } from '../../src/ui/world/bench';
@@ -10,6 +11,11 @@ import {
   nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, provenanceKeys, RESULT_TIMEOUT_MS, routePath, shaderCacheOf, SHOTS, viewportProblem,
   unitBandVerdict, unitRoutePath, watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
 } from '../tools/measureChrome';
+
+/** The leg calibration (SP7d Task 26 Step 9: each unit alone on a fresh page), the sentinel bands' source. */
+const CALIBRATION = '../../docs/superpowers/specs/assets/sp7d/bench-iris-chrome-legs-L0-L6+L7-L14+LW+LR+L15.json';
+/** The gated whole-script cell measured on the same tree (bench2, SP7d Task 26 Step 8). */
+const WHOLE_CELL = '../../docs/superpowers/specs/assets/sp7d/bench-iris-chrome.json';
 
 const IRIS = 'ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)';
 const RTX = 'ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/SSE2, OpenGL 4.5)';
@@ -332,6 +338,14 @@ describe('the sentinel bands (SP7d §5.2)', () => {
     }
     return page;
   };
+  /** A deep copy of `page` with `v` at `path`. */
+  const setAt = (page: unknown, path: readonly string[], v: number): unknown => {
+    const copy = structuredClone(page) as Record<string, unknown>;
+    let o = copy;
+    for (const k of path.slice(0, -1)) o = o[k] as Record<string, unknown>;
+    o[path.at(-1)!] = v;
+    return copy;
+  };
   const inside = (unit: BenchUnit): Record<string, number> =>
     Object.fromEntries(Object.entries(BENCH_UNIT_BANDS[unit]).map(([part, [lo, hi]]) => [part, (lo + hi) / 2]));
 
@@ -359,6 +373,29 @@ describe('the sentinel bands (SP7d §5.2)', () => {
     const narrow = { ...BENCH_UNIT_BANDS, L15: { floodTickP95: [0, 1] as const } };
     expect(unitBandVerdict('L15', pageOf({ floodTickP95: 2 }), narrow)).toEqual({ unit: 'L15', inBand: false, outside: ['floodTickP95'] });
     expect(unitBandVerdict('L15', pageOf({ floodTickP95: 0.5 }), narrow)).toEqual({ unit: 'L15', inBand: true, outside: [] });
+  });
+
+  test('the same code reads in band: the calibration\'s units, the committed whole-script cell and bench1 (Task 26 review I-1)', () => {
+    const legs = JSON.parse(readFileSync(new URL(CALIBRATION, import.meta.url), 'utf8')) as { units: Record<BenchUnit, unknown> };
+    const whole: unknown = JSON.parse(readFileSync(new URL(WHOLE_CELL, import.meta.url), 'utf8'));
+    for (const unit of BENCH_UNITS) {
+      expect(unitBandVerdict(unit, legs.units[unit]), `${unit} alone (the calibration)`).toEqual({ unit, inBand: true, outside: [] });
+      expect(unitBandVerdict(unit, whole), `${unit} in the whole script (bench2)`).toEqual({ unit, inBand: true, outside: [] });
+    }
+    // bench1 (the same tree, 13 min before bench2; its file is git-ignored): the parts where it read furthest from the
+    // other two, with bench2's figures for the rest of the unit.
+    expect(unitBandVerdict('L7-L14', setAt(whole, BENCH_PART_PATHS.xrayMainP95!, 1.86)).outside).toEqual([]);
+    expect(unitBandVerdict('L7-L14', setAt(whole, BENCH_PART_PATHS.caveMainP95!, 1.57)).outside).toEqual([]);
+    expect(unitBandVerdict('L15', setAt(whole, BENCH_PART_PATHS.floodMainP95!, 1.885)).outside).toEqual([]);
+    expect(unitBandVerdict('L15', setAt(whole, BENCH_PART_PATHS.floodTickP95!, 1.285)).outside).toEqual([]);
+    expect(unitBandVerdict('L0-L6', setAt(whole, BENCH_PART_PATHS.mediumStreamOver33!, 1)).outside).toEqual([]);
+    // A reading on a band's edge but for binary rounding is in band: the same 0.55 ms reads 0.5500000007 in bench2 and
+    // 0.5499999998 in SP7c's w4 cell (`cullMainMaxMs`, band [0.55, 0.6]); a reading a rounding step (0.001) past is not.
+    const [lo, hi] = BENCH_UNIT_BANDS['L7-L14'].cullMainMaxMs!;
+    expect(unitBandVerdict('L7-L14', setAt(whole, BENCH_PART_PATHS.cullMainMaxMs!, 0.5499999998137355)).outside).toEqual([]);
+    expect(unitBandVerdict('L7-L14', setAt(whole, BENCH_PART_PATHS.cullMainMaxMs!, hi + 1e-9)).outside).toEqual([]);
+    expect(unitBandVerdict('L7-L14', setAt(whole, BENCH_PART_PATHS.cullMainMaxMs!, lo - 0.001)).outside).toEqual(['cullMainMaxMs']);
+    expect(unitBandVerdict('L7-L14', setAt(whole, BENCH_PART_PATHS.cullMainMaxMs!, hi + 0.001)).outside).toEqual(['cullMainMaxMs']);
   });
 });
 

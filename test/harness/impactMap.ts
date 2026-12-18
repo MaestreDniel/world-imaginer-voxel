@@ -145,6 +145,8 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/unit/mapOverlay.test.ts': [WORLD_PAGE],
   'test/unit/mapState.test.ts': ['src/ui/map/mapTool.ts'],
   'test/unit/mapTool.test.ts': ['src/ui/map/mapPage.ts', 'src/ui/map/mapTool.ts'],
+  // The sentinel bands' pin (SP7d Task 26 review I-1): the leg calibration and the whole-script cell read in band.
+  'test/unit/measureChrome.test.ts': under(SP7D, ['bench-iris-chrome-legs-L0-L6+L7-L14+LW+LR+L15', 'bench-iris-chrome']),
   'test/unit/pageScroll.test.ts': [STYLES],
   'test/unit/palette.test.ts': [STYLES],
   // SP7d D13: `simLimits.ts` imports nothing (it also imports it).
