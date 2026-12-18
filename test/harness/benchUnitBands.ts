@@ -27,7 +27,9 @@ import type { BenchUnit } from './browserMap.ts';
  * rounding step wide at most (`[4.164, 4.165]`, since the reading is 4.16499…): any change there is the frame-rate drop
  * or long frame the sentinel exists to catch. Data for leg runs, never a gate (§5.2, §6.2): `unitBandVerdict` reads
  * them (each edge with a 1e-6 slack for binary rounding), and a unit out of band is re-run once, then escalated to the
- * whole script.
+ * whole script. A band may reach past the part's G1 bound: LW's `waterFancyGpuMs` [0.156, 1.347] passes G1's 1.2,
+ * because LW alone reads 0.751 against the whole script's 0.239 (alone ÷ whole 3.14), so an in-band leg reading says
+ * nothing about the gate, which only the whole script's cell decides.
  */
 export const BENCH_UNIT_BANDS: Readonly<Record<BenchUnit, Readonly<Record<string, readonly [lo: number, hi: number]>>>> = {
   'L0-L6': {

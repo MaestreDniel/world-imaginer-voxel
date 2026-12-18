@@ -223,20 +223,22 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
  * `--renderer` adds `-<renderer>`, so it never overwrites the cell the probe's renderer selected (G1 reads
  * `flight-iris-chrome.json` and `bench-iris-chrome.json`). `--sim rd` adds `-sim-rd` last, so the worst-case run never
  * overwrites the gated bench cell (SP7b spec §13.4). A shot is `review-<shot>-<renderer>.png`. A leg run (SP7d spec
- * §6.2) is `bench-<gpu>-chrome-legs-<units joined by +>.json`, never a gated name.
+ * §6.2) is `bench-<gpu>-chrome-legs-<units joined by +>.json`, never a gated name, with `-<renderer>` when forced (as
+ * above: never the probe's renderer's file, the committed leg calibration among them).
  */
 export function outputName(a: MeasureArgs): string {
   if (a.shot !== null) return `review-${a.shot}-${a.renderer ?? 'auto'}.png`;
-  if (a.legs !== null) return `bench-${a.gpu}-chrome-legs-${a.legs.join('+')}.json`;
+  if (a.legs !== null) return `bench-${a.gpu}-chrome-legs-${a.legs.join('+')}${a.renderer === null ? '' : `-${a.renderer}`}.json`;
   const base = a.route === 'spike' ? `spike-chrome-${a.gpu}` : `${a.route}-${a.gpu}-chrome`;
   return `${base}${a.workers === null ? '' : `-w${a.workers}`}${a.renderer === null ? '' : `-${a.renderer}`}${a.simRd ? '-sim-rd' : ''}.json`;
 }
 
 /**
- * The keys a cell's provenance fingerprints (SP7d D21, §6.3; plan): the bench's five units (`BENCH_UNITS`), the
- * flight's and the enter cell's rows, none for the spike (no gated cell).
+ * The keys a cell's provenance fingerprints (SP7d D21, §6.3; plan): the bench's five units (`BENCH_UNITS`), a leg run's
+ * own units (`legs`), the flight's and the enter cell's rows, none for the spike (no gated cell).
  */
 export function provenanceKeys(a: MeasureArgs): readonly string[] {
+  if (a.legs !== null) return a.legs;
   return a.route === 'bench' ? BENCH_UNITS : a.route === 'flight' ? ['flight'] : a.route === 'enter' ? ['enter'] : [];
 }
 

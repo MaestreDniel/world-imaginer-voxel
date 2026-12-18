@@ -301,6 +301,9 @@ describe('measureChrome: file names and routes', () => {
     expect(provenanceKeys(args({ route: 'flight' }))).toEqual(['flight']);
     expect(provenanceKeys(args({ route: 'enter' }))).toEqual(['enter']);
     expect(provenanceKeys(args({ route: 'spike' }))).toEqual([]);
+    // A leg run fingerprints only the units it ran (plan Task 7; SP7d Task 27a, whole-branch review bench-chrome-3).
+    expect(provenanceKeys(parseMeasureArgs(['--route', 'bench', '--legs', 'L15']))).toEqual(['L0-L6', 'L15']);
+    expect(provenanceKeys(parseMeasureArgs(['--route', 'bench', '--legs', 'L0-L6,L7-L14,LW,LR,L15']))).toEqual(BENCH_UNITS);
   });
 });
 
@@ -320,6 +323,13 @@ describe('measureChrome: --legs (SP7d §6.2)', () => {
 
   test('the leg run\'s file is never a gated name; each unit\'s page is the route\'s with &legs=<unit>', () => {
     expect(outputName(parseMeasureArgs(['--route', 'bench', '--legs', 'L15']))).toBe('bench-iris-chrome-legs-L0-L6+L15.json');
+    // A forced --renderer adds -<renderer>, as on the other routes, so it never overwrites the probe's renderer's file
+    // (the committed calibration among them; SP7d Task 27a, whole-branch review bench-chrome-2).
+    expect(outputName(parseMeasureArgs(['--route', 'bench', '--legs', 'L15', '--renderer', 'mesh']))).toBe('bench-iris-chrome-legs-L0-L6+L15-mesh.json');
+    expect(outputName(parseMeasureArgs(['--route', 'bench', '--legs', 'L0-L6,L7-L14,LW,LR,L15'])))
+      .toBe('bench-iris-chrome-legs-L0-L6+L7-L14+LW+LR+L15.json');
+    expect(outputName(parseMeasureArgs(['--route', 'bench', '--legs', 'L0-L6,L7-L14,LW,LR,L15', '--renderer', 'batch'])))
+      .toBe('bench-iris-chrome-legs-L0-L6+L7-L14+LW+LR+L15-batch.json');
     expect(unitRoutePath(parseMeasureArgs(['--route', 'bench', '--legs', 'L15']), 'L15')).toBe('/?bench=medium&legs=L15');
     expect(unitRoutePath(parseMeasureArgs(['--route', 'bench', '--legs', 'LW', '--renderer', 'mesh']), 'LW')).toBe('/?bench=medium&renderer=mesh&legs=LW');
     // The page reads the same parameter (`&legs=`), one unit per page load.
