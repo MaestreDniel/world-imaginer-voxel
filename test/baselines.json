@@ -4,212 +4,212 @@
   "date": "2026-12-18",
   "kernels": {
     "calibration.fmix32": {
-      "nsPerEval": 0.635,
+      "nsPerEval": 0.636,
       "ratio": 1
     },
     "lattice3.slice": {
-      "nsPerEval": 22.123,
-      "ratio": 34.751
+      "nsPerEval": 22.358,
+      "ratio": 35.074
     },
     "perm512.slice": {
-      "nsPerEval": 27.483,
-      "ratio": 43.197
+      "nsPerEval": 27.07,
+      "ratio": 42.473
     },
     "lattice3.random": {
-      "nsPerEval": 22.653,
-      "ratio": 35.598
+      "nsPerEval": 22.628,
+      "ratio": 35.518
     },
     "perm512.random": {
-      "nsPerEval": 27.752,
-      "ratio": 43.611
+      "nsPerEval": 26.718,
+      "ratio": 41.93
     },
     "normal.z2.climateC": {
-      "nsPerEval": 314.772,
-      "ratio": 494.651
+      "nsPerEval": 315.788,
+      "ratio": 495.771
     },
     "normal.z3.density3d": {
-      "nsPerEval": 217.117,
-      "ratio": 341.125
+      "nsPerEval": 217.424,
+      "ratio": 341.41
     },
     "spline.offset": {
-      "nsPerEval": 44.804,
-      "ratio": 70.394
+      "nsPerEval": 44.663,
+      "ratio": 70.079
     },
     "spline.mix3": {
-      "nsPerEval": 86.869,
-      "ratio": 136.51
+      "nsPerEval": 86.792,
+      "ratio": 136.311
     },
     "detErf": {
-      "nsPerEval": 3.123,
-      "ratio": 4.907
+      "nsPerEval": 3.121,
+      "ratio": 4.897
     },
     "stageHashes.genKey": {
-      "nsPerEval": 526314.313,
-      "ratio": 826604.074
+      "nsPerEval": 527885.313,
+      "ratio": 828436.107
     },
     "column.point": {
-      "nsPerEval": 15566.258,
-      "ratio": 24461.689
+      "nsPerEval": 15320.125,
+      "ratio": 24047.224
     },
     "column.sample": {
-      "nsPerEval": 337043.5,
-      "ratio": 529547.44
+      "nsPerEval": 336594.5,
+      "ratio": 528234.127
     },
     "map.tile.b64.biome": {
-      "nsPerEval": 314223432.5,
-      "ratio": 493598918.566
+      "nsPerEval": 314357096,
+      "ratio": 493335887.141
     },
     "map.tile.b16.relief": {
-      "nsPerEval": 304692426,
-      "ratio": 478718901.364
+      "nsPerEval": 303331358,
+      "ratio": 475941483.433
     },
     "worker.configure": {
-      "nsPerEval": 3600165,
-      "ratio": 5656415.745
+      "nsPerEval": 3626115,
+      "ratio": 5689548.761
     },
     "map.tile.b256.biome": {
-      "nsPerEval": 49859650.5,
-      "ratio": 78367278.705
+      "nsPerEval": 49021519,
+      "ratio": 76931855.118
     },
     "map.tile.b256.relief": {
-      "nsPerEval": 51187932,
-      "ratio": 80439581.606
+      "nsPerEval": 50994249.5,
+      "ratio": 80043090.958
     },
     "store.alloc": {
-      "nsPerEval": 158.084,
-      "ratio": 248.422
+      "nsPerEval": 157.093,
+      "ratio": 246.58
     },
     "density.corner": {
-      "nsPerEval": 2232.245,
-      "ratio": 3507.202
+      "nsPerEval": 2421.232,
+      "ratio": 3801.942
     },
     "density.cornerInlined": {
-      "nsPerEval": 791.749,
-      "ratio": 1243.961
+      "nsPerEval": 784.009,
+      "ratio": 1230.619
     },
     "terrain.real": {
-      "nsPerEval": 9975844,
-      "ratio": 15673593.015
+      "nsPerEval": 9992511,
+      "ratio": 15678730.173
     },
     "aquifer.column": {
-      "nsPerEval": 298282.5,
-      "ratio": 467661.289
+      "nsPerEval": 298591,
+      "ratio": 468772.992
     },
     "caveBiome.column": {
-      "nsPerEval": 279920,
-      "ratio": 437364.99
+      "nsPerEval": 257262,
+      "ratio": 403965.939
     },
     "surface.column": {
-      "nsPerEval": 1427635,
-      "ratio": 2236600.863
+      "nsPerEval": 1405830,
+      "ratio": 2207929.329
     },
     "slice.vertical128": {
-      "nsPerEval": 115367663,
-      "ratio": 180705907.237
+      "nsPerEval": 115916205,
+      "ratio": 182087354.139
     },
     "slice.horizontal128": {
-      "nsPerEval": 958954254,
-      "ratio": 1500908149.394
+      "nsPerEval": 960391735,
+      "ratio": 1508634532.321
     },
     "slice.partWorst": {
-      "nsPerEval": 63918941,
-      "ratio": 100061907.815
+      "nsPerEval": 62786254,
+      "ratio": 98533523.673
     },
     "session.commitMaxTree": {
-      "nsPerEval": 3290864,
-      "ratio": 5150698.874
+      "nsPerEval": 3306829,
+      "ratio": 5192551.877
     },
     "terrain.islands": {
-      "nsPerEval": 11219120.5,
-      "ratio": 17566329.359
+      "nsPerEval": 11107627,
+      "ratio": 17448452.599
     },
     "light.column": {
-      "nsPerEval": 3061604,
-      "ratio": 4785472.226
+      "nsPerEval": 3066531.5,
+      "ratio": 4816147.627
     },
     "light.column.lava": {
-      "nsPerEval": 3494320,
-      "ratio": 5468093.489
+      "nsPerEval": 3477485,
+      "ratio": 5461571.513
     },
     "decorate.column": {
-      "nsPerEval": 1124423,
-      "ratio": 1757541.157
+      "nsPerEval": 1097906.5,
+      "ratio": 1723988.888
     },
     "reveal.table": {
-      "nsPerEval": 42110,
-      "ratio": 65908.506
+      "nsPerEval": 41850,
+      "ratio": 65702.415
     },
     "mesh.section": {
-      "nsPerEval": 322776,
-      "ratio": 504903.76
+      "nsPerEval": 319785,
+      "ratio": 502046.517
     },
     "reveal.frame": {
-      "nsPerEval": 7734,
-      "ratio": 12033.605
+      "nsPerEval": 7712.5,
+      "ratio": 12115.206
     },
     "relight.edit": {
-      "nsPerEval": 21825,
-      "ratio": 34172.477
+      "nsPerEval": 21543.5,
+      "ratio": 33848.169
     },
     "persist.flush": {
-      "nsPerEval": 745102.5,
-      "ratio": 1166643.671
+      "nsPerEval": 737817.5,
+      "ratio": 1158780.858
     },
     "paste.max": {
-      "nsPerEval": 74341437.5,
-      "ratio": 116333343.938
+      "nsPerEval": 72765972,
+      "ratio": 114217061.27
     },
     "paste.maxLit": {
-      "nsPerEval": 171100871.5,
-      "ratio": 267747534.309
+      "nsPerEval": 168633439,
+      "ratio": 264746096.355
     },
     "sim.classify": {
-      "nsPerEval": 3907281,
-      "ratio": 6136588.559
+      "nsPerEval": 3902257,
+      "ratio": 6132225.067
     },
     "sim.tick": {
-      "nsPerEval": 572938,
-      "ratio": 900174.164
+      "nsPerEval": 567593,
+      "ratio": 891605.342
     },
     "persist.flush.flood": {
-      "nsPerEval": 431287.5,
-      "ratio": 677359.509
+      "nsPerEval": 438632.5,
+      "ratio": 688895.214
     },
     "terrain.caves.warm": {
-      "nsPerEval": 9262677.5,
-      "ratio": 14553098.2
+      "nsPerEval": 9169379,
+      "ratio": 14406511.835
     },
     "carver.paths": {
-      "nsPerEval": 25094,
-      "ratio": 39426.553
+      "nsPerEval": 24900,
+      "ratio": 39091.759
     },
     "mesh.xray": {
-      "nsPerEval": 75286,
-      "ratio": 118263.262
+      "nsPerEval": 75551,
+      "ratio": 118656.785
     },
     "slice.caves128": {
-      "nsPerEval": 244355444,
-      "ratio": 383772967.965
+      "nsPerEval": 243125783,
+      "ratio": 381988188.085
     },
     "slice.biome3d128": {
-      "nsPerEval": 230437724,
-      "ratio": 361983861.16
+      "nsPerEval": 235985628,
+      "ratio": 370841024.437
     },
     "cull.walk.rd12": {
-      "nsPerEval": 347134.5,
-      "ratio": 545088.331
+      "nsPerEval": 347326.5,
+      "ratio": 545389.82
     },
     "cull.walk.rd16": {
-      "nsPerEval": 639504.5,
-      "ratio": 1004760.429
+      "nsPerEval": 640547.5,
+      "ratio": 1006592.194
     }
   },
-  "killRatio": 0.816,
+  "killRatio": 0.847,
   "provenance": {
-    "gitSha": "59cc5817e0cb5155ad991d8c3f69e2b832241e9c",
+    "gitSha": "1c7a18a69d57bf595e3a80592f6db28de47bd7fb",
     "dirty": false,
     "srcFingerprint": {
-      "bench": "39cbe7590880095a"
+      "bench": "85a190a3301c85ac"
     },
     "env": {
       "kernel": "7.0.0-48-generic",
