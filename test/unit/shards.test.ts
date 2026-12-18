@@ -587,6 +587,15 @@ describe('the selection (SP7d §7.1, D22)', () => {
     expect(matrix({})).toBe('["heavy-a","heavy-b","liveness","rest"]');
   });
 
+  // SP7d Task 27a (whole-branch review selector-ci-2): CI's `changes` job runs this self-test on the live repo's map, so
+  // it runs here too, and a change to the shard tables, `.github/scripts/` or the map (a global trigger) selects it
+  // locally. `changes.mjs` itself stays unplaceable (no row holds it: a change to it selects everything).
+  test('node .github/scripts/changes.mjs --self-test passes (CI\'s first job)', () => {
+    const r = spawnSync(process.execPath, ['.github/scripts/changes.mjs', '--self-test'], { cwd: ROOT, encoding: 'utf8' });
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+    expect(r.stdout).not.toMatch(/^FAIL/m);
+  });
+
   test('ci.yml runs the selection (SP7d D22)', () => {
     const ci = readFileSync(`${ROOT}.github/workflows/ci.yml`, 'utf8');
     const lines = ci.split('\n');

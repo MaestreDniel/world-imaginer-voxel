@@ -170,7 +170,9 @@ function selfTest() {
   // Lever E (SP7d spec §7.1): one no metric reads is docs; so is `test/arch/**`, but scan.ts and the maps' arch test.
   check('lever E: production-check.json alone', docs(['docs/superpowers/specs/assets/sp7c/production-check.json']), true);
   check('lever E: an asset json no metric reads, nested', docs(['docs/superpowers/specs/assets/sp3e/selftest-firefox.json']), true);
-  check('lever E: sim-tick.json (F2\'s file reads it)', docs(['docs/superpowers/specs/assets/sp7c/sim-tick.json']), false);
+  // SP7d Task 26 moved the record to assets/sp7d/ (F2's file reads it there); SP7c's copy no metric reads is docs.
+  check('lever E: sim-tick.json (F2\'s file reads it)', docs(['docs/superpowers/specs/assets/sp7d/sim-tick.json']), false);
+  check('lever E: SP7c\'s sim-tick.json (no longer read)', docs(['docs/superpowers/specs/assets/sp7c/sim-tick.json']), true);
   check('lever E: test/arch/masterSpec.test.ts alone', docs(['test/arch/masterSpec.test.ts']), true);
   check('lever E: test/arch/scan.ts', docs(['test/arch/scan.ts']), false);
   check('lever E: test/arch/impactMap.test.ts', docs(['test/arch/impactMap.test.ts']), false);
