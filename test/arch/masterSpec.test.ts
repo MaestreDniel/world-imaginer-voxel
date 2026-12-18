@@ -4157,7 +4157,8 @@ describe('master spec amendments (SP7a §16)', () => {
     const c7 = text.split('\n').find((l) => l.startsWith('| C7 |'));
     expect(c7, 'no C7 row in §6.4').toBeDefined();
     expect(c7).toContain('/ `waterWall`, water voxels horizontally adjacent to tagged air, per km² (default and archipelago), read after settle, over truncated fronts with a dry target (no abyss stop, the SP7a spec\'s rulings R23) (SP7a: the settle reference\'s fluid on the caves regions\' interiors, falls and spill rims excluded; SP6a\'s count recorded as `waterWallAny`; recorded, not gated, in SP7a, SP7f owning its final definition and bound (→ SP7f), the SP7a spec\'s rulings R24, the user\'s);');
-    // SP7f's owner since the SP7d split, rewritten in place by SP7d (Task 25; the SP7d spec §14 item 7). The bound stays 3.3; the row is SP7b's (Task 31c: the user's LOOSEN, rulings R24 item 1), so SP7a records it; SP7d's
+    // SP7f's owner since the SP7d split, rewritten in place by SP7d (Task 25; the SP7d spec §14 item 7). The bound
+    // stays 3.3; the row is SP7b's (Task 31c: the user's LOOSEN, rulings R24 item 1), so SP7a records it; SP7d's
     // since the SP7b split (the user's LOOSEN with option C, the SP7b spec §15.1); SP7f's since the SP7d split (the SP7d
     // spec's approval I, a LOOSEN of when).
     expect(THRESHOLDS.C7?.waterWall).toEqual({ max: 3.3, activeFrom: 'SP7f' });
@@ -4687,7 +4688,8 @@ describe('master spec amendments (SP7b §16)', () => {
 
   test('§8\'s risks 10, 15 and 16 (SP7b spec §16 item 14)', () => {
     const r10 = line('10. **Truncated settle fronts that look like walls.**');
-    expect(r10).toContain('policy B needs SP7c (the sim\'s ticks); `C7.waterWall`\'s final definition and bound are SP7d\'s, with the user\'s verdict on the fronts SP7a recorded ("quedan aceptables, anotamos para SP7b").');
+    // The owner is SP7f's since the SP7d split, rewritten in place by SP7d (Task 27a; the SP7d spec §14 item 11).
+    expect(r10).toContain('policy B needs SP7c (the sim\'s ticks); `C7.waterWall`\'s final definition and bound are SP7f\'s (moved from SP7d by the SP7d split, approval I; amended by SP7d), with the user\'s verdict on the fronts SP7a recorded ("quedan aceptables, anotamos para SP7b").');
     expect(r10).not.toContain('which also owns');
     expect(line('15. **Scope creep.**')).toContain('After SP7e the app is a complete explorer and editor with water.');
     expect(line('16. **Reveal cost while flying (SP7b).**')).toBe('16. **Reveal cost while flying (SP7b).** Index writes and caps on the main thread and the iGPU; `reveal.frame`, the LR leg and every G1 cell (the Iris Xe; `docs/backlog.md:42`).');
@@ -5577,7 +5579,8 @@ describe('master spec amendments (SP7c §16)', () => {
       expect(THRESHOLDS.G1?.[part], `THRESHOLDS.G1.${part}`).toEqual({ max, activeFrom: 'SP7c' });
     }
     expect(Object.keys(THRESHOLDS.G1 ?? {}).filter((p) => THRESHOLDS.G1?.[p]?.activeFrom === 'SP7c')).toEqual(parts.map(([p]) => p));
-    expect(cells[1]!.endsWith('; SP7c re-measures every Chrome cell on its code into `assets/sp7c/` and gates the bench\'s flood leg L15 (`floodP95`, `floodOver33`, `floodMainP95`, `floodTickP95`, `floodEditVisibleP95`, `G1.flood`; `floodTickP95` the sim\'s busy-tick p95 over the whole flood, held ticks counted, the user\'s reading of 2026-12-10; its largest 2 s-window tick p95, remesh rate, drops, deferred updates and posts recorded) (the SP7c spec §12.3; amended by SP7c)')).toBe(true);
+    // SP7c's sentence, now followed by SP7d's (Task 27a; the SP7d spec §14 item 12).
+    expect(cells[1]!).toContain('; SP7c re-measures every Chrome cell on its code into `assets/sp7c/` and gates the bench\'s flood leg L15 (`floodP95`, `floodOver33`, `floodMainP95`, `floodTickP95`, `floodEditVisibleP95`, `G1.flood`; `floodTickP95` the sim\'s busy-tick p95 over the whole flood, held ticks counted, the user\'s reading of 2026-12-10; its largest 2 s-window tick p95, remesh rate, drops, deferred updates and posts recorded) (the SP7c spec §12.3; amended by SP7c); SP7d re-measures');
     // The bounds cell: `floodEditVisibleP95` ≤ 50 ms among them (item 9), after SP7b's LR clause, before High.
     expect(cells[2]).toContain('the SP7b spec §13.4); the flood leg L15: frame p95 ≤ 16.7 ms, no frame > 33 ms, main thread p95 ≤ 6 ms, the sim\'s busy-tick p95 over the whole flood ≤ 4 ms, edit → visible p95 ≤ 50 ms during the flood (SP7c, LR\'s, P1\'s and G2\'s bounds, the SP7c spec §12.3). High:');
     expect(spec).toContain('- **G1** (M:1606): L15\'s flood parts, `floodEditVisibleP95` ≤ 50 ms among them;');
@@ -6004,6 +6007,27 @@ describe('master spec amendments (SP7d §14)', () => {
     for (const f of ['harness/impactMap.ts', 'harness/browserMap.ts', 'harness/sentinels.ts', 'tools/select.ts']) {
       expect(existsSync(`${ROOT_DIR}test/${f}`), `test/${f}`).toBe(true);
     }
+  });
+
+  /** Item 12's texts (the whole-branch review's docs-asbuilt-3, Task 27a): L15 re-posed and the cells in `assets/sp7d/`. */
+  const ITEM12_BENCH = ' SP7d re-poses L15 (its approval II, the SP7d spec §10.1): a 64 × 64 × 8 box of finite water (32,768 voxels) pasted into rock through the edit path, the sim left to go quiet, then a voxel of its shell broken into a dry cave net of 379,017 voxels, with the same loop and clicks (amended by SP7d).';
+  const ITEM12_G1 = '; SP7d re-measures every Chrome cell on its code into `assets/sp7d/` (a gated read takes `assets/sp7d/` when the file is there, else `assets/sp7c/`), with L15 re-posed on the paste flood, its parts and bounds unchanged (the SP7d spec §6.3, §10.1, approval II; amended by SP7d)';
+
+  test('§8\'s risk 10 gives `C7.waterWall`\'s final definition and bound to SP7f (SP7d spec §14 item 11)', () => {
+    const r10 = line('10. **Truncated settle fronts that look like walls.**');
+    expect(r10).toContain('policy B needs SP7c (the sim\'s ticks); `C7.waterWall`\'s final definition and bound are SP7f\'s (moved from SP7d by the SP7d split, approval I; amended by SP7d), with the user\'s verdict on the fronts SP7a recorded ("quedan aceptables, anotamos para SP7b").');
+    expect(r10).not.toContain('bound are SP7d\'s');
+    expect(THRESHOLDS.C7?.waterWall?.activeFrom).toBe('SP7f');
+  });
+
+  test('the bench route\'s L15 and §6.4\'s G1 row as SP7d re-posed and re-measured them (SP7d spec §14 item 12)', () => {
+    const bench = line('**Bench route `?bench=<preset>`');
+    expect(bench).toContain(`with scripted clicks).${ITEM12_BENCH} It downloads JSON`);
+    const cells = line('| G1 |').split(' | ');
+    expect(cells.length, 'G1\'s row has three cells').toBe(3);
+    expect(cells[1]!.endsWith(ITEM12_G1)).toBe(true);
+    // The bounds cell unchanged: approval II re-poses the scenario only.
+    expect(cells[2]).toContain('the flood leg L15: frame p95 ≤ 16.7 ms, no frame > 33 ms, main thread p95 ≤ 6 ms, the sim\'s busy-tick p95 over the whole flood ≤ 4 ms, edit → visible p95 ≤ 50 ms during the flood (SP7c, LR\'s, P1\'s and G2\'s bounds, the SP7c spec §12.3).');
   });
 
   test('SP7d started; `C7.waterWall` waits for SP7f (SP7d spec §13, approval I)', () => {
