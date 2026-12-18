@@ -5,7 +5,8 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
 import { BENCH_FRAME_CAPACITY, BENCH_SHOTS } from '../../src/ui/world/bench';
 import { parseWorldQuery } from '../../src/ui/world/query';
-import { BENCH_UNIT_BANDS, BENCH_UNITS, type BenchUnit } from '../harness/browserMap';
+import { BENCH_UNIT_BANDS } from '../harness/benchUnitBands';
+import { BENCH_UNITS, type BenchUnit } from '../harness/browserMap';
 import {
   ASSETS, BENCH_PART_PATHS, benchLine, chromeArgs, drawnByProblem, endOfRunWarnings, ENTER_END_PATH, ENTER_NEW_WORLD_PATH, enterLine, enterOrder, enterPaths, enterSummary, flightLine, gpuMatches, launchEnv, machineTelemetry, MEASURE_LOAD_MAX, outputName,
   nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, provenanceKeys, RESULT_TIMEOUT_MS, routePath, shaderCacheOf, SHOTS, viewportProblem,

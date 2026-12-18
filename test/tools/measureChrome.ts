@@ -54,7 +54,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { loadavg, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BENCH_UNIT_BANDS, BENCH_UNITS, cellProvenance, type BenchUnit, type CellProvenance } from '../harness/browserMap.ts';
+import { BENCH_UNIT_BANDS } from '../harness/benchUnitBands.ts';
+import { BENCH_UNITS, cellProvenance, type BenchUnit, type CellProvenance } from '../harness/browserMap.ts';
 import { buildImpactMap } from '../harness/impactMap.ts';
 import { SENTINEL_BENCH_UNIT } from '../harness/sentinels.ts';
 import { connect, freePort, ignoredLog, npmBuild, ROOT, running, sleep, startChrome, startPreview, stopStarted, type Cdp, type ChromeHandle } from './cdp.ts';
@@ -488,7 +489,7 @@ export function flightLine(r: unknown): string {
 /**
  * Where each G1 part a bench unit's legs feed is read in a page's JSON (SP7d spec §5.2, Task 26): the paths
  * `test/metrics/g1.metric.ts` reads each gated part from (L0-L6's streaming legs, L7-L14's live, cave and X-ray legs,
- * LW's water, LR's reveal and L15's flood parts). `BENCH_UNIT_BANDS` (`browserMap.ts`) holds each unit's band per part.
+ * LW's water, LR's reveal and L15's flood parts). `BENCH_UNIT_BANDS` (`benchUnitBands.ts`) holds each unit's band per part.
  */
 export const BENCH_PART_PATHS: Readonly<Record<string, readonly string[]>> = {
   mediumStreamP95: ['stream', 'frames', 'p95'],

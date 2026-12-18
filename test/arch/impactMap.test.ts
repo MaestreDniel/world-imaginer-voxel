@@ -67,6 +67,20 @@ test('the three hub edges stay cut (SP7d D18)', () => {
   for (const [from, to] of cut) expect(valueTargets(from), `${from} → ${to}`).not.toContain(to);
 });
 
+test('the sentinel bands stay outside the Node bench\'s closure (SP7d rulings R39)', () => {
+  // The `bench` key fingerprints noise.bench.ts' closure (`browserMap.ts`' `keyFiles`), so a band edit there would
+  // re-stale P1's cells (`sim-tick.json`, `test/baselines.json`); the bands live in their own data module, which only
+  // `measureChrome.ts` and the tests import.
+  const BANDS = 'test/harness/benchUnitBands.ts';
+  expect(existsSync(join(ROOT, BANDS)), `${BANDS} exists`).toBe(true);
+  expect(MAP.closureOf('test/tools/measureChrome.ts').has(BANDS)).toBe(true);
+  const bench = MAP.closureOf('test/bench/noise.bench.ts');
+  expect(bench.has(BANDS)).toBe(false);
+  const definers = [...bench].filter((f) => f.endsWith('.ts') && existsSync(join(ROOT, f)))
+    .filter((f) => /\bexport const BENCH_UNIT_BANDS\b/.test(readFileSync(join(ROOT, f), 'utf8')));
+  expect(definers).toEqual([]);
+});
+
 test('the map modules import only Node built-ins and each other (SP7d §4.1)', () => {
   const problems: string[] = [];
   for (const file of PLAIN_NODE) {
