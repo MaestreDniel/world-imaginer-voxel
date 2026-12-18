@@ -126,7 +126,8 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/unit/detMath.test.ts': ['src/core/detMath.ts'],
   'test/unit/detmathOracle.test.ts': ['test/fixtures/detmath-oracle.json'],
   'test/unit/diffCodec.test.ts': ['test/fixtures/columnDiffV1.json'],
-  'test/unit/fileCost.test.ts': ['test/metrics/'],
+  // Every FILE_COST key names a file on disk, the metric and the unit files (SP7d Task 27a, review selector-ci-3).
+  'test/unit/fileCost.test.ts': ['test/metrics/', 'test/unit/'],
   'test/unit/goldens.sp1.test.ts': [GOLDENS],
   'test/unit/goldens.sp2a.test.ts': [GOLDENS],
   'test/unit/goldens.sp3a.test.ts': [GOLDENS],
@@ -159,8 +160,9 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/unit/reviewSlices.test.ts': ['docs/superpowers/specs/assets/sp3c/', 'docs/superpowers/specs/assets/sp3e/'],
   'test/unit/sab.test.ts': ['test/unit/fixtures/sabWorker.mjs'],
   'test/unit/saves.test.ts': ['test/fixtures/sp5bWorldParams.json'],
-  // Lever C's placement test lists the unit files on disk (SP7d Task 10), so any change under test/unit/ selects it.
-  'test/unit/shards.test.ts': ['.github/workflows/ci.yml', 'test/metrics/', 'test/unit/'],
+  // Lever C's placement test lists the unit files on disk (SP7d Task 10), so any change under test/unit/ selects it;
+  // trial B′'s partition test lists test/integration/ (SP7d Task 27a, review selector-ci-5).
+  'test/unit/shards.test.ts': ['.github/workflows/ci.yml', 'test/integration/', 'test/metrics/', 'test/unit/'],
   'test/unit/sp5cTrees.test.ts': ['test/fixtures/sp5c-density-trees.json'],
   'test/unit/sp6aTrees.test.ts': ['test/fixtures/sp6a-density-trees.json'],
   'test/unit/store.test.ts': ['src/world/store/store.ts'],
@@ -224,8 +226,9 @@ const ARCH_CODE_PATHS: readonly string[] = ['test/arch/scan.ts', 'test/arch/impa
 
 /**
  * Docs: `docs/**` and `*.md` at any depth (`changes.mjs`' rule), except a spec asset JSON a metric reads (a gated input:
- * g1 reads the committed Chrome cells, F1 `sim-tick.json`); and `test/arch/**` but `ARCH_CODE_PATHS` (no `test/**` file
- * imports them; the arch tests run on every path). SP7d spec §7.1, lever E.
+ * g1 reads the committed Chrome cells, F2's `tickP95Ms` (`fluidSimF2.metric.ts`) `assets/sp7d/sim-tick.json`); and
+ * `test/arch/**` but `ARCH_CODE_PATHS` (no `test/**` file imports them; the arch tests run on every path). SP7d spec
+ * §7.1, lever E.
  */
 export function isDocPath(path: string): boolean {
   if (path.startsWith('test/arch/')) return !ARCH_CODE_PATHS.includes(path);

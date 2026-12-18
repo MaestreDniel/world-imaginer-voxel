@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { ALL_LEGS } from '../../src/ui/world/bench';
 import { BENCH_UNIT_LEGS, BENCH_UNITS, browserProblems } from '../harness/browserMap';
-import { BUNDLE_EDGES, buildImpactMap, DATA_EDGES, JS_EXTS, mapProblems, scanDataReads } from '../harness/impactMap';
+import { BUNDLE_EDGES, buildImpactMap, DATA_EDGES, JS_EXTS, mapProblems, namesDirectory, scanDataReads } from '../harness/impactMap';
 import { blankJs, extractEdges, listFiles, resolveTarget, ROOT } from './scan';
 
 /**
@@ -85,8 +85,8 @@ test('the map modules import only Node built-ins and each other (SP7d §4.1)', (
   const problems: string[] = [];
   for (const file of PLAIN_NODE) {
     for (const e of extractEdges(file, readFileSync(join(ROOT, file), 'utf8'))) {
-      // A `new URL('<dir>/', import.meta.url)` names a directory (the root), not a module.
-      if (e.kind === 'url' && (e.spec.endsWith('/') || /(^|\/)\.\.?$/.test(e.spec))) continue;
+      // A `new URL('<dir>/', import.meta.url)` names a directory (the root), not a module (the map's own rule).
+      if (e.kind === 'url' && namesDirectory(e.spec)) continue;
       const t = resolveTarget(file, e.spec, e.kind, ROOT);
       if (t.kind !== 'builtin' && !(t.kind === 'repo' && PLAIN_NODE.includes(t.path))) problems.push(`${file}:${e.line} ${e.kind} '${e.spec}'`);
       if (e.spec.startsWith('.') && !e.spec.endsWith('.ts')) problems.push(`${file}:${e.line} '${e.spec}' has no .ts extension`);

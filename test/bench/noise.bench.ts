@@ -249,7 +249,9 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     // sim.classify: the columns and their first water voxel (index order), read in one read section.
     const RING = 2;
     const clsVoxels: Array<readonly [number, number, number]> = [];
-    // The paste's columns (exclusive box ends), skipped: the generated world's classification only (SP7d Task 26).
+    // The paste's columns (exclusive box ends), skipped as sample columns (SP7d Task 26): a neighbour's 5 × 5 or its
+    // connection search may still reach pasted water, so the row is the generated world's classification mostly, not
+    // only (a recorded row, never gated).
     const pasteCols = fw.paste === null ? null : { cx0: fw.paste.box[0] >> 4, cx1: (fw.paste.box[3] - 1) >> 4, cz0: fw.paste.box[2] >> 4, cz1: (fw.paste.box[5] - 1) >> 4 };
     const pasted = (cx: number, cz: number): boolean => pasteCols !== null && cx >= pasteCols.cx0 && cx <= pasteCols.cx1 && cz >= pasteCols.cz0 && cz <= pasteCols.cz1;
     if (runs('sim.classify')) {

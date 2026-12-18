@@ -100,6 +100,20 @@ describe('the map on the repo', () => {
     expect(noLines.full).toBe('unscoped test/thresholds.ts (no hunk lines)');
   });
 
+  // SP7d Task 27a (whole-branch review selector-ci-3, -5): fileCost.test.ts checks that every FILE_COST key, the unit
+  // files' included, names a file on disk; shards.test.ts lists test/integration/ for trial B′'s partition. Both reads
+  // are dynamic, so their data edges are declared.
+  test('a deleted or renamed unit file selects fileCost.test.ts; an integration file selects shards.test.ts', () => {
+    const del = selectRows(map, [{ path: 'test/unit/hash.test.ts', status: 'D', oldPath: null }]);
+    expect(del.full).toBeNull();
+    expect(del.rows.map((r) => r.row.key)).toContain('unit:test/unit/fileCost.test.ts');
+    const renamed = selectRows(map, [{ path: 'test/unit/hash2.test.ts', status: 'R', oldPath: 'test/unit/hash.test.ts' }]);
+    expect(renamed.rows.map((r) => r.row.key)).toContain('unit:test/unit/fileCost.test.ts');
+    const integration = selectRows(map, [M('test/integration/edit.test.ts')]);
+    expect(integration.full).toBeNull();
+    expect(integration.rows.map((r) => r.row.key)).toContain('unit:test/unit/shards.test.ts');
+  });
+
   test('a generator change selects the goldens', () => {
     expect(selectRows(map, [M('src/gen/column/columnStage.ts')]).goldens).toBe(true);
   });

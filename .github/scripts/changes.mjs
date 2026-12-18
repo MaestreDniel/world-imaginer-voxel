@@ -21,7 +21,7 @@
 // `shardLib.mjs`' `SPLIT_VARS`; a file such a shard runs whole is neither, `runsSplit`), so `metrics-merge` has slices or
 // parts to merge.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readdirSync } from 'node:fs';
+import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { placedByBrowser } from '../../test/harness/browserMap.ts';
 import { buildImpactMap, changedNewLines, isDocPath, selectRows } from '../../test/harness/impactMap.ts';
@@ -248,6 +248,21 @@ function selfTest() {
   check('docs-only with a data edge: its reader, no metric', [
     docsEdge.docsOnly, Array.isArray(docsEdge.unit) && docsEdge.unit.includes('test/unit/uiSmoke.test.ts'), docsEdge.fast, docsEdge.quick,
   ], [true, true, [], []]);
+  // `test/thresholds.ts` scoped by its `git diff -U0` hunks against HEAD's text (SP7d Task 27a, review selector-ci-8): a
+  // line inside C7 runs C7's files, a line outside every id runs everything.
+  const thresholdsText = readFileSync(`${root}/test/thresholds.ts`, 'utf8');
+  const wallLine = thresholdsText.split('\n').findIndex((l) => l.includes('waterWall: { max: 3.3')) + 1;
+  const thresholdsPush = (line) => run({ GITHUB_EVENT_NAME: 'push', BEFORE: 'aaa', FORCED: 'false' }, (a) => {
+    if (a[0] === 'diff' && a[1] === '--name-status') return 'M\ttest/thresholds.ts\n';
+    if (a[0] === 'diff' && a[1] === '-U0') return `diff --git a/test/thresholds.ts b/test/thresholds.ts\n@@ -${line} +${line} @@\n`;
+    if (a[0] === 'show' && a[1] === 'HEAD:test/thresholds.ts') return thresholdsText;
+    return g(a);
+  }, root);
+  const scoped = thresholdsPush(wallLine);
+  check('thresholds: a line inside C7 is scoped', [wallLine > 0, scoped.full, Array.isArray(scoped.quick) && scoped.quick.includes('test/metrics/caves.metric.ts'),
+    Array.isArray(scoped.quick) && !scoped.quick.includes('test/metrics/terrain.metric.ts')], [true, null, true, true]);
+  check('thresholds: a line outside every id selects everything', [thresholdsPush(1).full, ...lists(thresholdsPush(1))],
+    ['unscoped test/thresholds.ts line 1', 'all', 'all', 'all']);
   const global = pushed('M\tsrc/sim/permanence.ts\nM\tpackage.json\n');
   check('global trigger', [global.full, ...lists(global), global.quickMerge], ['global trigger package.json', 'all', 'all', 'all', true]);
   const unplaceable = pushed('A\tscripts/x.sh\n');
