@@ -223,8 +223,9 @@ metricTest('DT1', ['mismatches', 'carverCache', 'isolated'], async () => {
  *   it), its `finalFluidHash` against the same column's in the window: 0 or 1.
  * Recorded per window (`.<i>`): the reference's changed voxels, its seconds, the window's features (`settleFeatures`)
  * and, SP7f, `windowed`: the interior voxels where `windowedReference` (the same slow rules over each column's own
- * window) differs from the whole window's reference, with its seconds over the three windows. The plain test "each SETTLE_WINDOWS entry still holds its feature" shares the measurement: a
- * window that lost its feature is re-scanned (`scanSettleWindow`) and its literal updated (Tasks 19-21, 27-28, 31, 32).
+ * window) differs from the whole window's reference, with its seconds over the three windows. The plain test
+ * "each SETTLE_WINDOWS entry still holds its feature" shares the measurement: a window that lost its feature
+ * is re-scanned (`scanSettleWindow`) and its literal updated (Tasks 19-21, 27-28, 31, 32).
  * Written to `.out/DT1.settle.json`.
  */
 interface SettleMeasurement {

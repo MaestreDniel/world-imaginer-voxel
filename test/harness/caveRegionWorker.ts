@@ -208,15 +208,16 @@ export interface SettleReveal {
  * (the settle's radius in columns, SP7f) on every side inside the region, its entries on the tile kept. A voxel's
  * settled byte reads the proto within the settle's radius only (cap + search = 16 blocks, §4.1, the margin D's 3 × 3
  * holds and `DT1.settleReference` checks), so each tile's entries equal the whole region's while each tile's reference
- * needs about (tile + 2·radius)² / (w·h) of the whole one's memory (the unit test compares the two). With `withOrigins` (Task 23), each tile also runs `referenceSettleOrigins` on
- * its grown view right after its `referenceSettle` (so over the same fixed points), with the springs inside that view
- * (a spring's front reaches at most the cap, 14 blocks, from its spring, so a spring feeding the tile lies within the
- * grown view), its labels and contacts on the tile kept. With `withReveal` (SP7b, Task 13; rulings P11), each tile's
- * `referenceSettle` runs in two phases with the replay's springs inside its grown view (the same bytes), and
- * `referenceReveal` reads that tile's fixed points right after it, before `referenceSettleOrigins` takes them, its
- * hops, columns and reach on the tile kept (a spring column reaching the tile lies within the cap of it, so inside the
- * grown view): one global settle per tile. With `withheld` (SP7c, Task 23: the permanence reference's permanent-only
- * settle), each tile's `referenceSettle` withholds the proto sources it names, keyed `referenceSettleKey(view, …)`.
+ * needs about (tile + 2·radius)² / (w·h) of the whole one's memory (the unit test compares the two).
+ * With `withOrigins` (Task 23), each tile also runs `referenceSettleOrigins` on its grown view right after its
+ * `referenceSettle` (so over the same fixed points), with the springs inside that view (a spring's front reaches at
+ * most the cap, 14 blocks, from its spring, so a spring feeding the tile lies within the grown view), its labels and
+ * contacts on the tile kept. With `withReveal` (SP7b, Task 13; rulings P11), each tile's `referenceSettle` runs in two
+ * phases with the replay's springs inside its grown view (the same bytes), and `referenceReveal` reads that tile's
+ * fixed points right after it, before `referenceSettleOrigins` takes them, its hops, columns and reach on the tile
+ * kept (a spring column reaching the tile lies within the cap of it, so inside the grown view): one global settle per
+ * tile. With `withheld` (SP7c, Task 23: the permanence reference's permanent-only settle), each tile's
+ * `referenceSettle` withholds the proto sources it names, keyed `referenceSettleKey(view, …)`.
  */
 export function settleRegion(
   view: RegionView, tile = SETTLE_TILE_CHUNKS, withOrigins: SettleOrigins | null = null, withReveal: SettleReveal | null = null,
@@ -557,8 +558,8 @@ const fillSection = <T extends Uint16Array | Uint8Array>(dst: T, src: T | number
 
 /**
  * The reveal table D writes for (cx, cz) from its own window alone (F4's `isolated`, `DT1.settleIsolated`'s pattern;
- * rulings P10): the (2·`radius` + 1)² columns' proto sets (sections, aux A, aux B) copied into a fresh plain store at Proto, D on the
- * column there; a copy of its slot's words, or null with no slot.
+ * rulings P10): the (2·`radius` + 1)² columns' proto sets (sections, aux A, aux B) copied into a fresh plain store at
+ * Proto, D on the column there; a copy of its slot's words, or null with no slot.
  */
 export function isolatedRevealTable(view: RegionView, ctx: GenContext, cx: number, cz: number, radius = HARNESS_SETTLE_RADIUS): Uint32Array | null {
   const store = createStore({ shared: false, maxBlockBytes: 64 << 20, maxByteBytes: 64 << 20 });
@@ -639,10 +640,10 @@ function measureF4(
  * `referenceSettleKey(view, …)`, exact on the interior's water entries (the water's fixed point is its own; lava, settled
  * apart, may differ, and no class reads it): run over the sub-view of the region covering
  * `ref.nearBox` grown by the settle's radius R (`HARNESS_SETTLE_RADIUS`) and one chunk, clipped to the interior grown by
- * R. Permanent water lies within one chunk of
- * the box (12 blocks, the cap), and its settled byte reads the proto within 16 blocks (`settleRegion`'s argument for its
- * tiles), so the sub-view holds every interior voxel it can reach and all that voxel reads; an interior voxel outside the
- * sub-view gets no entry, as no permanent derivation reaches it. Empty (no settle) when the box is null.
+ * R. Permanent water lies within one chunk of the box (12 blocks, the cap), and its settled byte reads the proto within
+ * 16 blocks (`settleRegion`'s argument for its tiles), so the sub-view holds every interior voxel it can
+ * reach and all that voxel reads; an interior voxel outside the sub-view gets no entry, as no permanent derivation
+ * reaches it. Empty (no settle) when the box is null.
  */
 export function permanentOnlySettle(view: RegionView, interior: WaterBox, ref: PermanenceReference): Map<number, number> {
   const out = new Map<number, number>();

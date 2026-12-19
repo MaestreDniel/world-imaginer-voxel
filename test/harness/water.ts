@@ -376,10 +376,10 @@ export function springsOfRegion(view: RegionView, seed: Seed64, params: Params, 
 /**
  * Spring i's own front (SP7a spec §4.1, §13.1): `settleWindow` (Task 3's kernel, D's and the reference's rules) seeded
  * from that spring's voxel alone, over a `SettleSource` on the view's proto (a window of 2·`reach` + 1 blocks around the
- * spring, by default the settle's radius of 16 and a block; voxels outside the region read as stone), its box the whole window:
- * `out` receives every voxel the front gives a byte other than its proto's (the spring's own voxel, a proto source,
- * keeps its byte), so the front is those voxels and the spring. Every other proto fluid voxel the front meets is a
- * source of its own and spreads nothing here. Returns the settle's pops; `s` is a settle scratch
+ * spring, by default the settle's radius of 16 and a block; voxels outside the region read as stone), its box the whole
+ * window: `out` receives every voxel the front gives a byte other than its proto's (the spring's own voxel, a proto
+ * source, keeps its byte), so the front is those voxels and the spring. Every other proto fluid voxel the front meets
+ * is a source of its own and spreads nothing here. Returns the settle's pops; `s` is a settle scratch
  * (`createSettleScratch`), reused between calls.
  */
 export function springFront(view: RegionView, springs: SpringList, i: number, s: SettleScratch, out: SettleSink, reach = SPRING_FRONT_R): number {
