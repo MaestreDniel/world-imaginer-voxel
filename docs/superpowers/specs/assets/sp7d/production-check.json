@@ -1,6 +1,6 @@
 {
- "task": "SP7d Task 28: the production check on main 229c8eb (Step 2's SP7c save made on production before the merge, the fast-forward merge, main's CI, the bundle compare and Step 4 in Chrome by the agent)",
- "date": "2026-12-19T05:11:54.917Z; step 0 2026-12-19T04:18:15.879Z; the click run 2026-12-19T05:39:19.824Z",
+ "task": "SP7d Task 28: the production check on main 229c8eb (Step 2's SP7c save made on production before the merge, the fast-forward merge, main's CI, the bundle compare and Step 4 in Chrome by the agent); Firefox by the user, by hand (the user's check, 2026-12-19)",
+ "date": "2026-12-19T05:11:54.917Z; step 0 2026-12-19T04:18:15.879Z; the click run 2026-12-19T05:39:19.824Z; Firefox 2026-12-19",
  "url": "https://world-imaginer-voxel.vercel.app/",
  "gitHead": "229c8eb865782bfa97cb903a0eaba9e177a0434a",
  "merge": {
@@ -2121,7 +2121,90 @@
   "browserClose": "exited after Browser.close (code 0, signal null)"
  },
  "firefox": {
-  "status": "pending: the user's check, by hand"
+  "status": "done by the user, by hand, 2026-12-19, Firefox 161.0 on production (the build of 229c8eb): passed with one finding, nothing fixed in SP7d; the finding goes to SP7e",
+  "userWords": [
+   "Pruebas en Firefox:",
+   "1, 2 y 3: Todo según lo que explicas",
+   "4: Queda una fina capa junto al lago en algunos casos como en la captura 1 [Image #1]. En las capturas 2 y 3 pongo y quito en el mismo bloque. [Image #4] [Image #3]. El cubo vacío no deja hueco y el agua vertida en la orilla se extiende (a veces) cayendo al lago (siempre), y dejando la capa fina (siempre). El comportamiento del agua que se extiende parece consistente según el bloque de orilla elegido.",
+   "Autotest: [the JSON the page shows, pasted; its counts are in `selftest`]",
+   "En conclusión: el comportamiento del agua ha mejorado, y los fallos que quedan ya no me molestan tanto y los podemos ir arreglando sobre la marcha."
+  ],
+  "wordsNote": "verbatim, but for the pasted selftest JSON, replaced by the text in square brackets; the same message opened with the user's answer on the production shots' commit, left out here",
+  "links": [
+   {
+    "n": 1,
+    "link": "floodedCave",
+    "url": "https://world-imaginer-voxel.vercel.app/?at=180,-1&y=-4.5&yaw=75.0&pitch=-8.1&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+    "result": "as explained to the user"
+   },
+   {
+    "n": 2,
+    "link": "springFall",
+    "url": "https://world-imaginer-voxel.vercel.app/?at=-632,-100&y=99.5&yaw=301.4&pitch=-9.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+    "result": "as explained to the user"
+   },
+   {
+    "n": 3,
+    "link": "smallCave",
+    "url": "https://world-imaginer-voxel.vercel.app/?at=682,442&y=31.5&yaw=276.8&pitch=-68.4&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+    "result": "as explained to the user"
+   },
+   {
+    "n": 4,
+    "link": "bucketPlain",
+    "url": "https://world-imaginer-voxel.vercel.app/?at=-246,33&y=126.5&yaw=151.4&pitch=-41.3&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJmbG9hdGluZ19pc2xhbmRzIiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+    "result": "the empty bucket leaves no dent in the lake; water poured at the shore falls into it, sometimes spreading, and leaves a thin film; after a take a thin film sometimes stays by the lake: the finding"
+   },
+   {
+    "n": 5,
+    "link": "selftest",
+    "url": "https://world-imaginer-voxel.vercel.app/?selftest=1",
+    "result": "68/68 and IndexedDB 10/10"
+   }
+  ],
+  "selftest": {
+   "userAgent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0",
+   "goldens": "68/68",
+   "goldensEqual": 68,
+   "goldensTotal": 68,
+   "indexedDb": "10/10 passed",
+   "source": "counted from the JSON the user pasted"
+  },
+  "finding": {
+   "what": "a thin film can stay at a big lake's shore after a take, and always stays after a pour with no take",
+   "cause": "the code follows the spec's §9.3: the take starts at the first cell holding water on the ray, tested at full block height though a 1/8 film is drawn 1/9 high; the gather reaches 2 blocks from that cell; a 1/8 film does not move",
+   "measured": "in Node, in process on the real sim over the link's region, 75 bank blocks: 3 s after the pour, a take that hits the poured voxel leaves a film on 4 of 75 blocks; a take that hits another wet voxel of the puddle leaves water in 51 of 122 cases; a pour with no take, once at rest, leaves water on all 75",
+   "inferred": "which voxel the user's looks hit (cameras fitted to the captures); for the first capture also where the bucket was poured",
+   "routedTo": "SP7e, with the bucket on a slope (chrome.rehearsals.bucketOnASlope); three candidate fixes, none chosen (the spec's §18)",
+   "where": "the spec's Exit evidence, \"The user's check (Task 28)\""
+  },
+  "shots": [
+   {
+    "file": "production/firefox-shore-one-film-left.png",
+    "image": "[Image #1]",
+    "link": "bucketPlain",
+    "shows": "one thin film left on the bank by the lake"
+   },
+   {
+    "file": "production/firefox-shore-bucket-poured.png",
+    "image": "[Image #4]",
+    "link": "bucketPlain",
+    "shows": "before the take: the poured bucket at rest, 7 wet voxels"
+   },
+   {
+    "file": "production/firefox-shore-bucket-taken-two-films.png",
+    "image": "[Image #3]",
+    "link": "bucketPlain",
+    "shows": "after the take, from the same place with the same block outlined: two films left"
+   }
+  ],
+  "shotsNote": "256-colour palettes at full resolution, no dither",
+  "hud": "as the captures read: [Image #1] sim 7.5 TPS, tick p95 1.2 ms, 20 upd, 141 fps; [Image #4] sim 5.0 TPS, tick p95 1.8 ms, 22 upd, 144 fps; [Image #3] the same sim line, 140 fps. The low TPS is expected: the ticks run in the last 2 s, halved, frozen at the last change. Firefox's tick rate in long flows was not measured",
+  "notReported": [
+   "an SP7c save of the user's own (optional): the user did not mention it",
+   "the undo of a take: the user's words do not mention it"
+  ],
+  "bench": "no recording asked for: no cell was stale (select.ts --base 9ac02eb --json: staleCells [])"
  },
- "script": "test/metrics/.out/task28c/assemble.py for this file, from the runs' records; the runs by test/metrics/.out/task28/prodcheck.mjs (step 0), prodcheck28b.mjs (step 4) and prodcheck28bfix.mjs (the click run), with run28.sh, run28b.sh and run28bfix.sh for the conditions, the EC checks and the waits (all git-ignored)"
+ "script": "test/metrics/.out/task28c/assemble.py for this file, from the runs' records; the runs by test/metrics/.out/task28/prodcheck.mjs (step 0), prodcheck28b.mjs (step 4) and prodcheck28bfix.mjs (the click run), with run28.sh, run28b.sh and run28bfix.sh for the conditions, the EC checks and the waits (all git-ignored); the `firefox` record by test/metrics/.out/task28d/edit.py, from the user's message, the pasted selftest JSON and the film's diagnosis (git-ignored)"
 }

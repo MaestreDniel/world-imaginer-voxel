@@ -1,7 +1,7 @@
 # SP7d — Simpler water, lighter measurement (Design)
 
 Date: 2026-12-15
-Status: **On production and checked there in Chrome (Task 28), awaiting the user's check in Firefox (2026-12-19; Exit evidence).** Approved 2026-12-15 (the user: "Apruebo el diseño, pasa al plan de tareas"; builder check and fact check done; the saves point and approvals I-II answered by the user the same day). Size: **M+, about 28 plan tasks, realistic ceiling 31** (§15). Branch `sp7d/water-simple-measure`, from `main` 37508096 ("docs: mark SP7c's last four uncommitted frames evidence-only").
+Status: **Complete (2026-12-19)**, after CI, the production check in Chrome and the user's check in Firefox, which passed with one finding and nothing fixed in SP7d: the thin film a bucket can leave at a big lake's shore goes to SP7e (`GENERATOR_VERSION` 10, 68 goldens unchanged; Exit evidence, "The user's check (Task 28)"). Approved 2026-12-15 (the user: "Apruebo el diseño, pasa al plan de tareas"; builder check and fact check done; the saves point and approvals I-II answered by the user the same day). Size: **M+, about 28 plan tasks, realistic ceiling 31** (§15). Branch `sp7d/water-simple-measure`, from `main` 37508096 ("docs: mark SP7c's last four uncommitted frames evidence-only").
 
 This spec turns the user's SP7d decisions (`.superpowers/sp7d/decisions.md`, 2026-12-11 to 2026-12-15, binding) into rules, values and tests. Items quoted as the user's words or choices are agreed. Every other decision is marked **controller's call** with its reason, or is put to the user below. SP7d has two parts, in this order: (1) change-based measurement, with an impact map derived automatically from the code's imports and CI headroom; (2) the water simplification ("big water is endless; small water and your water move"). **No generator change:** `GENERATOR_VERSION` stays 10 and the 68 goldens are unchanged. The generated water fronts move to a new later SP, **SP7f** (controller's name).
 
@@ -22,7 +22,7 @@ Inputs (`.superpowers/sp7d/`): `decisions.md` ("the decisions"); `t51-investigat
 
 ### Answered by the user (2026-12-15, after the builder check)
 
-- **The saves (§9.5): S1**, the user's choice "Dejarlos así (Recomendado)". S1: SP7c saves open unchanged (no code, no format change); the user chose it on "a big lake partly drained in an SP7c save does not heal; once touched, it grows flowing rims within 12 blocks". As observed on production (Task 28, rulings R55) such a lake comes back in part: a dry or low voxel becomes lake again only where it has lake on at least two sides, so a gap inside the lake closes, a dead-end arm stays a shallow flow, and nothing of the lake farther than 12 blocks from the drained part changes. Asked again with that result, the user kept S1 (2026-12-19, rulings R56): "Dejamos los lagos así y corrige la documentación". S2, not taken: a one-time heal at load, about +2 tasks, with a record marker.
+- **The saves (§9.5): S1**, the user's choice "Dejarlos así (Recomendado)". S1: SP7c saves open unchanged (no code, no format change); the user chose it on "a big lake partly drained in an SP7c save does not heal; once touched, it grows flowing rims within 12 blocks". As observed on production (Task 28, rulings R55) such a lake comes back in part: a dry or low voxel becomes lake again only where it has lake on at least two sides, so a gap inside the lake closes, a dead-end arm stays a shallow flow with a dry end, and nothing of the lake farther than 12 blocks from the drained part changes. Asked again with that result, the user kept S1 (2026-12-19, rulings R56): "Dejamos los lagos así y corrige la documentación". S2, not taken: a one-time heal at load, about +2 tasks, with a record marker.
 
 ### Approvals given (2026-12-15)
 
@@ -37,7 +37,7 @@ Inputs (`.superpowers/sp7d/`): `decisions.md` ("the decisions"); `t51-investigat
 
 Part 1: each task runs only the checks its change can reach, plus a fixed set of sentinels. The full pass runs at the SP's exit (before the merge to `main`) and after an environment change. CI uses the same selector, gets headroom under its 6:00 wall, and the Chrome bench runs per leg. The batteries that run on their own shrink first (the user's priority 1), then the attended steps (priority 2).
 
-Part 2: generated lake or cave water that is joined to open water, holds more than 1,000 voxels, or does not fit a small footprint behaves like the sea: a broken rim lets out a spring-like flow of at most 12 blocks that pulls back when plugged; the bucket fills without lowering it; moved or poured water falling into it joins it and is gone. Smaller generated bodies and all player water move as in SP7c. The bucket's take gathers up to a full block of connected small water, so place-then-take leaves nothing behind. Water poured on a big lake's shore spreads instead of standing still.
+Part 2: generated lake or cave water that is joined to open water, holds more than 1,000 voxels, or does not fit a small footprint behaves like the sea: a broken rim lets out a spring-like flow of at most 12 blocks that pulls back when plugged; the bucket fills without lowering it; moved or poured water falling into it joins it and is gone. Smaller generated bodies and all player water move as in SP7c. The bucket's take gathers up to a full block of connected small water, so place-then-take leaves nothing behind on flat ground, away from a lake's edge and slopes (§9.3, "As observed"). Water poured on a big lake's shore spreads instead of standing still.
 
 ## Non-goals
 
@@ -90,7 +90,7 @@ Each names its source: "the user's" with the item above, or **controller's call*
 - **D2 Small water and your water move as in SP7c** (the user's, items 5, 6). A generated body of at most 1,000 voxels that fits a 30 × 30 footprint (D11) drains down to the gap (SP7c's 1a). Water you place, paste or move is finite whatever its size. The in-world 89-voxel `lakeRim` pond still drains.
 - **D3 The fronts go to SP7f; SP7f after SP7d** (§14; controller's call on the name and order, from the user's split, item 4). Production keeps SP7c's fronts until SP7f. *Order:* SP7e and SP7f both follow SP7d, in either order. *Reason:* SP7e's lava pools take SP7d's classes, and SP7f's reset after a fall changes `fluidRules.ts` for the settle and for the runtime permanent flows that SP7d widens. *Alternative:* SP7f before SP7e, fixed; not needed, they touch different code.
 - **D4 The bucket on a big body fills without lowering it** (the user's, item 6). The take is refused as `'permanent'`, so it gives a bucket and changes nothing (`src/sim/edits.ts:446-447`; the page handles the result as today). *You notice:* SP7c's "dent" (D6 there) now shows only on small bodies.
-- **D5 The bucket's take gathers up to a full block** (§9.3; the user's, items 5, 6; the mechanism is a controller's call, D23). Taking from finite water holding less than 8/8 also takes from connected finite water within 2 blocks, up to 8 eighths in all, from at most 8 voxels. *You notice:* place a bucket on flat ground, let it spread, take it back: nothing is left (SP7c left a centre of 2/8 and six 1/8 films). Undo of that take puts every voxel back exactly; if the water moved meanwhile, undo refuses with "Can't undo there: the water has moved" (`src/ui/world/blockHistory.ts:55`).
+- **D5 The bucket's take gathers up to a full block** (§9.3; the user's, items 5, 6; the mechanism is a controller's call, D23). Taking from finite water holding less than 8/8 also takes from connected finite water within 2 blocks, up to 8 eighths in all, from at most 8 voxels. *You notice:* place a bucket on flat ground, away from a lake's edge and slopes, let it spread, take it back at the block you poured it on: nothing is left (SP7c left a centre of 2/8 and six 1/8 films). At a lake's shore or on a slope a thin film can stay (as observed, §9.3; → SP7e, §18). Undo of that take puts every voxel back exactly; if the water moved meanwhile, undo refuses with "Can't undo there: the water has moved" (`src/ui/world/blockHistory.ts:55`).
 - **D6 Water poured at a big lake's shore spreads** (§9.4; the user's, item 6; the fix b1 with the shore re-search is a controller's call, rulings R21). Finite water beside permanent water no longer stands as a still 8/8 cube when its only room runs through the permanent water: it spreads over the dry or finite cells beside it. It still never flows sideways into permanent water; water that falls into it is absorbed (SP7c §3.5). *Alternative not taken (b2):* absorb it sideways into the lake. It breaks SP7c's "finite water never moves into permanent water".
 - **D7 Saves** (§9.5; S1, the user's choice "Dejarlos así (Recomendado)").
 - **D8 Review links** (§12; the user's proposal 2): `floodedCave` (def110k) now shows a big flooded cave staying full; a new small closed cave (≤ 1,000 voxels) shows small water still draining; `springFall` shows the lake staying full while its fall is cut and restored; `bucketPlain` re-checked (take after spread; a refusal on the big lake).
@@ -325,7 +325,8 @@ A body that never reaches the ring has been visited whole, so `sTail − sStart`
 - **When it gathers:** the aimed voxel holds finite water of n0 < 8 eighths. At n0 = 8 nothing changes (SP7c's `lakeDent` stays as it is).
 - **The walk:** a BFS from the aimed voxel over 6-neighbours holding finite water by exact class (`currentClass`), never through permanent water, lava or a missing class; order by BFS distance, then +y, −x, +x, −z, +z, −y (up first, then the share's W, E, N, S ties). It takes whole volumes until 8 eighths are taken; the last voxel is partial, written finite with m − k eighths (the sim fixes its falling bit). Bounds: Manhattan radius ≤ `GATHER_RADIUS` (2), at most `GATHER_MAX_VOXELS` (8) voxels changed. Voxels whose 3 × 3 is not Published are skipped (deterministic).
 - **The reply:** `EditResult` gains the gathered positions with their `prev` and `next`; the page appends them to the same `BlockStep`. The saved history keeps its per-voxel `{x, y, z, before, after}` format. Undo is exact through the existing path; if any voxel moved meanwhile, the existing `WATER_MOVED_UNDO` notice shows. `MAX_STEP_EDITS` (32,768, `src/sim/edits.ts:121`) is not affected (8 extra at most; as built at most 7, D23).
-- **Enough for SP7c's residue:** bucketPlain's rest state, a centre of 2/8 and six 1/8 films within distance 2 (the synthesis, Finding 3), is taken whole: 8 eighths.
+- **Enough for SP7c's residue:** bucketPlain's rest state, a centre of 2/8 and six 1/8 films within distance 2 (the synthesis, Finding 3), is taken whole when the take hits the centre: 8 eighths.
+- **As observed (Task 28, the user's check; rulings R59):** the code does what this section says, and a take can still leave a thin film. The "aimed voxel" is the first cell on the ray that holds water, tested at full block height (`castRayFrom`, `src/player/raycast.ts`; the SP5a spec §3.5, §4.2), while a 1/8 film is drawn 1/9 high: a look across a puddle can stop at a film in front of the outlined block. The gather reaches 2 blocks from that voxel, and a 1/8 film does not move, so films farther off stay. Hence D5's "nothing is left" holds on flat ground, away from a lake's edge and slopes, with the take at the poured voxel. At a big lake's shore the water runs up to 3 blocks from the poured voxel, and on a slope farther. The rule is not changed here; the figures are in Exit evidence, "The user's check (Task 28)", and the candidate fixes in §18 (→ SP7e).
 - **As built: known limits** (Tasks 18-19, rulings R25; to the backlog, §18): an undo can be refused falsely, rarely, when a paste wrote exactly the generated finite water over another pure-water entry; SP7c's mirrored redo hole stays as it was; the harness's `SimWorld.edit` does not refuse a take on permanent water (the sim's `applyEdits` does); no test drives a gathering take through the real sim handler (the page's path is tested on fakes, the sim's in `simEdits.test.ts`).
 
 ### 9.4 The stall fix b1 and the shore re-search (D6, D24)
@@ -348,7 +349,7 @@ The share rule is unchanged, so each share still lowers Σn² without raising th
 
 Classes are not saved (SP7c D17); they are re-derived at load, so no format change is needed. In an SP7c save with a big lake partly drained: its untouched voxels read permanent; its drained voxels hold air entries or bit-7 residue, which is finite. Where the water runs again, residue below 8/8 next to the lake is replaced by permanent pulls and absorbed (`pulled`, `src/sim/fluidSim.ts:1110-1112`), and the lake comes back in part:
 
-- **Where.** A dry or low voxel becomes lake again only where it has lake (standing sources) on at least two of its four sides, with ground or a source under it (the new-source rule, `ruleOffers`, `src/world/blocks/fluidRules.ts`). Each voxel that comes back then counts for its neighbours. So a drained part with lake on its sides closes (Task 23's case), and a dead-end arm, where a straight front gives each of its voxels only one lake side, does not: it rests as a shallow permanent flow from the lake.
+- **Where.** A dry or low voxel becomes lake again only where it has lake (standing sources) on at least two of its four sides, with ground or a source under it (the new-source rule, `ruleOffers`, `src/world/blocks/fluidRules.ts`). Each voxel that comes back then counts for its neighbours. So a drained part with lake on its sides closes (Task 23's case), and a dead-end arm, where a straight front gives each of its voxels only one lake side, does not: it rests as a shallow permanent flow from the lake that thins out and ends dry (on production 96 of the 266 voxels that did not come back by themselves were dry).
 - **When.** A lake saved while its water was still moving starts to come back by itself when the world opens, because its saved ticks run (seen on production, Task 28). One saved at rest has nothing scheduled and waits for a touch; this half was observed only in Task 23's test.
 - **A touch.** A block placed and broken in the drained part restores the generated source of that voxel (`editedValue`, `src/sim/edits.ts`), and the rule then brings back the voxels that have lake on two sides.
 - **The bound.** Nothing of the lake farther than 12 blocks from the drained part changed: 0 of the 112,669 such voxels read on production, and none in Task 23's region.
@@ -429,7 +430,7 @@ A scratch scan, as SP7c's Task 45, re-reads the poses (the choice of scenes is a
 - **`floodedCave`** (def110k, :104): now stays full; the rim breaks into a ≤ 12-block flow.
 - **`springFall`** (:74) with its lake (195,014 voxels, SP7c's count of the lake, :253; 195,893 generated water voxels with its fall and spills in Task 24's region): the fall cut and restored, the lake staying full, extra blocks only diverting a ≤ 12-block stream.
 - **`farSeaCave`** (:234): stays full (was: drains). SP7c's 11,698-voxel body is, under the shared path, one body with 47,715 generated water voxels in the region (Task 24).
-- **`bucketPlain`** (:174): flat ground (place, spread, take: nothing left) and the big lake beside it (121,334 voxels in SP7c's count, 121,536 generated water voxels in Task 24's region: the take refused, no dent). SP7c's link posts a plain set, not a take, so it is rewritten.
+- **`bucketPlain`** (:174): flat ground (place, spread, take at the poured voxel: nothing left; a take that hits another voxel there can leave a film, §9.3) and the big lake beside it (121,334 voxels in SP7c's count, 121,536 generated water voxels in Task 24's region: the take refused, no dent). SP7c's link posts a plain set, not a take, so it is rewritten.
 - **`lakeRim`** (:34, the 89-voxel pond): still drains (settled by Task 24's scan: the pond and its spill read finite under the shared path and fit the footprint; `### Water`, Task 24).
 - `seaCave` (:204), `seaIntoCave` (:134): unchanged.
 - `lakeBySea` (:253): its lake (195,014 voxels in SP7c's count, `springFall`'s lake) now reads permanent (was finite; the water recon §2).
@@ -439,9 +440,9 @@ A scratch scan, as SP7c's Task 45, re-reads the poses (the choice of scenes is a
 - a big lake's rim broken (`springFall`'s lake or `floodedCave`): a short flow, plugged and pulled back, the lake full; the HUD shows no large "+n deferred";
 - `springFall`'s fall cut and restored, with more blocks placed nearby;
 - the small closed cave draining;
-- the bucket: place, spread, take with nothing left; undo of the take; the bucket on a big lake (no dent);
+- the bucket: place, spread, take with nothing left (on flat ground; at a lake's shore or on a slope a thin film can stay, §9.3); undo of the take; the bucket on a big lake (no dent);
 - water poured at a big lake's shore spreading;
-- an SP7c save with a drained lake, opened (S1, the user's choice, §9.5): the lake comes back only where the missing water has lake on at least two sides, a dead-end arm stays a shallow flow, a block placed and broken there brings back its voxel and the ones that then have lake on two sides, and nothing of the lake farther than 12 blocks from the drained part changes;
+- an SP7c save with a drained lake, opened (S1, the user's choice, §9.5): the lake comes back only where the missing water has lake on at least two sides, a dead-end arm stays a shallow flow with a dry end, a block placed and broken there brings back its voxel and the ones that then have lake on two sides, and nothing of the lake farther than 12 blocks from the drained part changes;
 - per priority 2, the user's Firefox bench recording only of the legs the stale-cell list names (`&legs=`).
 
 ## 13. Governance, locks and the first commit
@@ -467,7 +468,7 @@ A scratch scan, as SP7c's Task 45, re-reads the poses (the choice of scenes is a
 7. **§6.4 rows:** F2's scenario (approval II); A2 gains `farSeaCaveShare` gated 0; F3 gains `spillRederive` (recorded); C7 `waterWall` "(→ SP7f)".
 8. **Critical path, parallelism, visible value** (M:2129-2135): parallelism "then SP7d and SP7e after SP7c in either order" → "then SP7d after SP7c, then SP7e and SP7f after SP7d in either order"; "SP7d and SP8b both bump `GENERATOR_VERSION`" → "SP7f and SP8b"; in the parallelism line (M:2133), SP8a's "(alongside SP4b-SP7e)" → "SP4b-SP7f"; SP8a's header (M:2045) "can run in parallel with SP5a-SP7d" → "SP5a-SP7f"; visible value "… the water fronts in SP7d, …" → "… big lakes that stay full and a bucket that leaves nothing behind in SP7d, … the water fronts in SP7f".
 9. **§1's module layout:** `sim/simLimits.ts`, `sim/editLimits.ts`; the test entry gains `harness/impactMap.ts`, `harness/browserMap.ts`, `harness/sentinels.ts`, `tools/select.ts`.
-10. **The later SPs' "Received from SP7d" lines** (at the exit): SP7e, SP7f, SP11, from §18.
+10. **The later SPs' "Received from SP7d" lines** (at the exit): SP7e, SP7f, SP11, from §18; SP7e's gains the bucket's leftover water at the user's check (Task 28).
 11. **§8's risk 10** (added by the whole-branch review, Task 27a): "`C7.waterWall`'s final definition and bound are SP7d's" → "… are SP7f's (moved from SP7d by the SP7d split, approval I; amended by SP7d)", as item 3 and approval I give it.
 12. **The bench route's L15 and §6.4's G1 row** (added by the whole-branch review, Task 27a): after SP7c's L15 clause, "SP7d re-poses L15 (its approval II, the SP7d spec §10.1): a 64 × 64 × 8 box of finite water (32,768 voxels) pasted into rock through the edit path, the sim left to go quiet, then a voxel of its shell broken into a dry cave net of 379,017 voxels, with the same loop and clicks (amended by SP7d)."; G1's definition gains "SP7d re-measures every Chrome cell on its code into `assets/sp7d/` (a gated read takes `assets/sp7d/` when the file is there, else `assets/sp7c/`), with L15 re-posed on the paste flood, its parts and bounds unchanged (the SP7d spec §6.3, §10.1, approval II; amended by SP7d)"; its bounds cell unchanged.
 13. **§1's `ci.yml` line** (added by the CI rebalance, Task 27e, SDD rulings R47): "the four unit shards" → "the five unit shards", and the parenthesis' end gains "; SP7d: five unit shards, three metrics-fast shards, still 20" (one of the 20 jobs moves from metrics-fast to the unit project).
@@ -551,7 +552,10 @@ A scratch scan, as SP7c's Task 45, re-reads the poses (the choice of scenes is a
 - **SP11:** per-leg Firefox recordings for per-browser budgets; Firefox's sim cost re-read on the re-posed L15.
 - **SP7f, also:** option C of the stall fix (rulings R21): route finite water around permanent water, the room search never walking through it; not taken in SP7d because it changes routing for all finite water within 4 blocks of permanent water, a visible change outside D6.
 - **The backlog:** the lakeRim resting tilt (S7c §17); heap fairness kept in reserve; the tick p95 at `springFall` (the synthesis §4), which persists: 24.9 ms on production in the first seconds after the edits (Task 28; SP7c 24.7), with `seaIntoCave` higher at 63.7 ms, the cause not measured; smoke step selection (Non-goals); the early-stop search lever if `sim.classify` needs it; the permanent breaches' first-touch busy p95 in Node, 2.5-13.9 ms (Task 21's scan; ungated: F2 takes the paste by the heavier-by-updates rule, SP7c rulings R29's precedent; for the user with approval II's figures, rulings R28).
-- **A bucket on a slope** (Task 28; not routed, it waits for the user's word): a water bucket poured on a slope and taken back after 6 s left 7 wet voxels, most of them far down the hill, because the take reaches 2 blocks (§9.3). Within the spec.
+- **SP7e, the bucket's leftover water** (Task 28; Exit evidence, "The user's check (Task 28)"; the user: "los podemos ir arreglando sobre la marcha"). Two cases, both within §9.3's rule: a take can leave a thin film at a big lake's shore (the user's finding; a pour with no take always leaves one there), and a bucket poured on a slope and taken back after 6 s left 7 wet voxels, most of them far down the hill (the agent's run). Three candidate fixes, none built and none chosen: that is SP7e's design, with the user. The figures come from the one bank measured, 3 s after the pour, with B and A tried as mocks; C was not run, and none was tried on a slope.
+  - **B, the smallest: `GATHER_RADIUS` 3 or 4** (2 today). Of the takes that hit the poured voxel, 4 of 75 leave a film today, 0 with 3 or 4; of those that hit another wet voxel, 51 of 122 today, 12 with 3, 0 with 4. A take could then draw from a neighbouring puddle up to 3 or 4 blocks away, still 8 eighths at most.
+  - **A, aim at the drawn water:** the empty bucket's ray hits a cell only where it meets the water's drawn surface. It mends the aim itself, but the 4 of 75 still leave a film. It changes the empty bucket's aim on all water and lava.
+  - **C, a 1/8 film beside permanent water falls in.** The only one that also removes the film after a pour with no take, and by far the largest: a change to the sim's rules (SP7c's D2, the rest argument, `volumeDrift`, the water fixtures).
 - **The backlog, the gather-take's known limits** (§9.3, rulings R25): the rare false undo refusal after a paste of exactly the generated finite water over another pure-water entry; SP7c's mirrored redo hole; `SimWorld.edit` not refusing a take on permanent water; a gathering take through the real sim handler (coverage).
 - **The backlog, the SP7d deferred minors not fixed by Task 25's sweep** (each with its reason; the rest were fixed in the sweep, `### Water`, Task 25):
   - *The map (`test/harness/impactMap.ts`, `browserMap.ts`).* `literalsOf` repeats `blankJs`' regex-context and template tokenizer from `test/arch/scan.ts` (Task 4): unifying them edits `scan.ts`, a global trigger every arch rule reads, a refactor with no behaviour change, for a task that owns `scan.ts`. Text reads through `new URL('<rel>.ts', import.meta.url)` are followed as imports, so readers of `worldPage.ts` or `main.ts` select those files' closures (Task 4): narrowing it changes what the map selects, for the map's next task with a selection replay. `mapLatency.ts`' output directory reads as a data edge (Task 4): harmless over-selection of one tool test. `store.test.ts` stays the one wide row (Tasks 3-4, rulings R12): its worker's `await import(storeUrl)` names its real target only at run time. `bundleFiles` skips a `dynamic-nonliteral` edge silently where `impactMap.ts` makes the row wide (Task 5): none exists in `src/`; a throw would break the arch test and CI's first step the day one appears, so it waits for a decision with that case. The spine-only `NO_BROWSER_ROW` entries are not pinned as an allow-list (Task 5): a design change to the browser map's check. The `enter` row holds no `gen/` file (Task 5): spec §4.3's table; Task 26's calibration decides. A `test/goldens.json` change does not hit the selftest browser row (Task 5, rulings R12): G covers it Node-side; Task 26 notes it.
@@ -927,7 +931,7 @@ An aborted first `bench:record` (00:35, stopped by its own PIDs within a minute,
 
 ### Milestone and exit (Tasks 27-28)
 
-**Where the exit stands (2026-12-19, at 229c8eb, merged to `main` and on production).** Every criterion of §16 that does not need the user's Firefox is met, and the production check is done in Chrome (Task 28, below). Two things are pending, both the user's, by hand: the goldens in Firefox (`?selftest=1`) and the user's check (§12.2).
+**Where the exit stands (2026-12-19, at 229c8eb, merged to `main` and on production).** Every criterion of §16 is met. The production check is done in Chrome (Task 28, below), and the goldens in Firefox (`?selftest=1`) and the user's check (§12.2) were done by the user, by hand ("The user's check (Task 28)", below).
 
 | criterion (§16) | reading | state |
 |---|---|---|
@@ -937,9 +941,9 @@ An aborted first `bench:record` (00:35, stopped by its own PIDs within a minute,
 | A2, F1, F2, F3, DT1; `spillRederive` recorded | all 0 or within their bounds; `spillRederive` 0 and 0 (below) | met |
 | P1 `sim.tick` ≤ 4 ms on the re-posed flood; `sim.classify` recorded | p99 1.653 ms recorded, 1.78 / 1.67 / 1.66 ms in three gated passes; `sim.classify` p95 14.61 ms | met |
 | L15's G1 parts on the Iris Xe in Chrome; the leg calibration logged | `floodP95` 4.165 and every part within its bound; the calibration is in the Threshold log | met |
-| `GENERATOR_VERSION` 10, 68 goldens unchanged | Bun 68/68, Chrome 68/68 (the smoke, and production in Task 28); `git diff --exit-code 37508096 -- test/goldens.json` empty | met but for Firefox, pending (Task 28) |
+| `GENERATOR_VERSION` 10, 68 goldens unchanged | Bun 68/68, Chrome 68/68 (the smoke, and production in Task 28), Firefox 68/68 (the user, on production); `git diff --exit-code 37508096 -- test/goldens.json` empty | met |
 | saves: S1's case | green (Task 23, `simHandler.test.ts`) | met |
-| the smoke green; the user's check | 640/640; the check | the smoke met, the check pending (Task 28) |
+| the smoke green; the user's check | 640/640; passed with one finding, routed to SP7e | met |
 
 **The full pass (Task 27a, 2026-12-18).** Full H, G, the metric files on the full tier, the smoke and the Bun check ran on the laptop at 75228c99, and full H and G again at 1c7a18a6. No `src/` file has changed since 75228c99.
 
@@ -1014,7 +1018,7 @@ Every job of the five runs (m:ss; the CPU in brackets):
 | ffbc4d01 | 30 | 2.7 | 28.0 | 14.7 | no | no | none |
 | e9e2ba9f | 9 | 0.4 | 1.1 | 4.1 | no | no | none |
 
-**Task 28: the merge and the production check (2026-12-19).** The record is `docs/superpowers/specs/assets/sp7d/production-check.json`, its 40 shots in `assets/sp7d/production/`. The user's check in Firefox is pending.
+**Task 28: the merge and the production check (2026-12-19).** The record is `docs/superpowers/specs/assets/sp7d/production-check.json`, its 40 shots in `assets/sp7d/production/`. The user's check in Firefox follows in its own section.
 
 - **The merge.** The user's go-ahead: "Visto bueno para fusionar, el portátil está listo" (rulings R52). `main` went from 37508096 to 229c8eb by fast-forward.
 - **`main`'s CI:** run 50443084946, a full pass by the push rule, 23 jobs green, **5:21** created → updated. Its longest jobs: `caves-biomes-edit` 4:44, fast `rest` 4:26, unit `heavy-b` 4:21 and `terrain-surface-default` 4:19, all on a 7763.
@@ -1033,10 +1037,59 @@ Every job of the five runs (m:ss; the CPU in brackets):
 | `?selftest=1` | 68/68; "IndexedDB contract: 10/10 passed" |
 
 - **The SP7c save** (§9.5). Made on production before the merge: `floodedCave`'s rim broken and the world saved while its lake was draining (1,131 entries, 2,304 stored ticks, 474 drained voxels). Two rehearsals opened copies of it on SP7d before the official run opened the save itself. It opened with no error and no notice, and its stored record was unchanged until then.
-- **The finding: the lake refills in part.** With no touch, 2 of the 474 drained voxels were back at 1 s, 15 at 10 s, 208 at 30 s and at 60 s, the same in both rehearsals at 30 and 60 s. The rest is a dead-end arm of the lake. On a fresh copy of the save, left 60 s, a stone was placed and broken by real clicks at three places in turn: 223, 224 and 263 back, the same at 5 s and at 40 s. 211 were still not back, 36 of them dry, with the sim at rest. None of the 112,669 lake voxels farther than 12 blocks from the drained part changed at any read. The official run's own two touches went through the test hook's exact edit, which is not a player's click, so they are not counted. The save's spilled water in the cave below was not judged.
+- **The finding: the lake refills in part.** With no touch, 2 of the 474 drained voxels were back at 1 s, 15 at 10 s, 208 at 30 s and at 60 s, the same in both rehearsals at 30 and 60 s. The rest is a dead-end arm of the lake: of its 266 voxels 96 were dry. The drained part gained water overall (1,912 eighths missing in the save, 1,346 at rest), but 105 of the 474 voxels held less than in the save. On a fresh copy of the save, left 60 s, a stone was placed and broken by real clicks at three places in turn: 223, 224 and 263 back, the same at 5 s and at 40 s. 211 were still not back, 36 of them dry, with the sim at rest. None of the 112,669 lake voxels farther than 12 blocks from the drained part changed at any read. The official run's own two touches went through the test hook's exact edit, which is not a player's click, so they are not counted. The save's spilled water in the cave below was not judged.
 - **The decision.** The documents had said that such a lake refills to its generated water (rulings R31). The user was told the result, and chose on 2026-12-19 to keep S1: "Dejamos los lagos así y corrige la documentación" (rulings R56). No code, test or save format changed; README and §9.5 say what was observed.
 - **The HUD's tick p95** peaks in the first seconds after the edits: 24.9 ms at `springFall` (SP7c 24.7), 63.7 at `seaIntoCave`, 26.8 at `farSeaCave`, 22.5 at `seaCave`, 21.7 at `floodedCave`. The cause was not measured (§18).
 - **The shots** show less than the counts. `step0-world-*s` show the rim's fall and the spill at its foot, not the drained arm; `step0-world-arm-*` show the arm from inside. A full cave, a refusal and the floor under `seaIntoCave` are not visible in their shots; the voxel reads and the history show them. There is no frame of the standing cube at the shore. Each shot's caption is in the record.
+
+### The user's check (Task 28)
+
+From the review links, in the user's own Firefox (161.0) on production, 2026-12-19, by hand (§12.2). Production served the build of 229c8eb. The user's words, verbatim; "[Image #n]" names the user's captures, committed as below:
+
+> Pruebas en Firefox:
+>
+> 1, 2 y 3: Todo según lo que explicas
+>
+> 4: Queda una fina capa junto al lago en algunos casos como en la captura 1 [Image #1]. En las capturas 2 y 3 pongo y quito en el mismo bloque. [Image #4] [Image #3]. El cubo vacío no deja hueco y el agua vertida en la orilla se extiende (a veces) cayendo al lago (siempre), y dejando la capa fina (siempre). El comportamiento del agua que se extiende parece consistente según el bloque de orilla elegido.
+>
+> Autotest: [the JSON the page shows, pasted]
+>
+> En conclusión: el comportamiento del agua ha mejorado, y los fallos que quedan ya no me molestan tanto y los podemos ir arreglando sobre la marcha.
+
+The links were, in order, `floodedCave`, `springFall`, `smallCave`, `bucketPlain` and `?selftest=1` (the production check's, `assets/sp7d/production-check.json`, `firefox.links`).
+
+The captures (in `assets/sp7d/production/`, saved as 256-colour palettes at full resolution), all three on the grass beside `bucketPlain`'s big lake:
+- [Image #1] `firefox-shore-one-film-left.png`: one thin film left on the bank;
+- [Image #4] `firefox-shore-bucket-poured.png`: before the take, a bucket poured and at rest, 7 wet voxels;
+- [Image #3] `firefox-shore-bucket-taken-two-films.png`: after the take, from the same place with the same block outlined, two films left.
+
+In English, link by link:
+1. **`floodedCave`**, **`springFall`** and **`smallCave`** (1, 2 and 3): all as explained to the user.
+2. **`bucketPlain`** (4): the empty bucket leaves no dent in the lake. Water poured at the shore sometimes spreads, always falls into the lake and always leaves a thin film; how it spreads looks consistent for each shore block. After a take a thin film sometimes stays by the lake: the finding, below.
+3. **`?selftest=1`:** 68/68 goldens equal, "IndexedDB contract: 10/10 passed". With this the 68 goldens are read in Bun, Chrome and Firefox (§16).
+4. **Not reported:** an SP7c save of the user's own (an optional item), and the undo of a take, which the user's words do not mention. The agent's Chrome check covers both on production (Task 28, above).
+5. **No bench recording was asked for:** no cell was stale (`staleCells` empty).
+
+**The finding: the film at the shore** (diagnosed in Node on the same code, nothing fixed; rulings R59). Pours and takes were run in process on the real sim over the link's generated region, on the 75 bank blocks around the captures. The figures are from this one bank.
+
+- **The code does what §9.3 says.** The gap is in what D5 promised ("nothing is left").
+- **Why a take leaves a film** (measured):
+  - The take starts at the first cell holding water that the look meets, and that cell counts at its full block height, though a 1/8 film is drawn 1/9 high. So a look across a puddle can stop at a film in front of the outlined block.
+  - The gather reaches 2 blocks from that cell, and water drawn to the lake runs up to 3 blocks from where it was poured.
+  - A 1/8 film does not move, so a film left farther off stays.
+- **How often** (measured, the same at 3 s and at 10 s after the pour). A take that hits the poured voxel leaves nothing on 71 of the 75 blocks and one 1/8 film, 3 blocks away, on the other 4. A take that hits another wet voxel of the puddle leaves water in 51 of 122 cases, 1 to 3 voxels of 1/8 or 2/8; most of it lies farther than 2 blocks from the voxel hit, the rest nearer but joined to it only by a way round outside those 2 blocks.
+- **A pour with no take** leaves water on all 75 blocks: 1/8 on the poured block right at the shore, more and wider farther in. That is SP7c's D2 (thin layers stay), not the gather. With a drop within 4 blocks the water goes only toward the nearest one, so each block gives the same shape every time, as the user saw.
+- **The captures.** The 7 wet voxels of [Image #4] are the run's for a pour at (−245, 121, 40). Of the voxels a take could hit there, only (−245, 121, 39), the one in front of the outlined block, leaves [Image #3]'s two films. *Inferred:* that the user's look hit it (a camera fitted to the capture gives that voxel, close to its edge). [Image #1]'s film is the one a pour at (−243, 121, 40) and a take hitting (−243, 121, 39) leaves; *inferred:* that this is what the user did, since the capture's own fitted look would hit another voxel.
+- **The HUD's "sim 5.0 TPS" and "7.5 TPS" in the captures are expected:** the figure is the ticks run in the last 2 s, halved, and it freezes at the last change. Firefox's tick rate in long flows was not measured.
+
+**The verdict:** the check passed with one finding, and nothing is fixed in SP7d: the user finds the water improved and leaves what remains for later ("los podemos ir arreglando sobre la marcha"). `GENERATOR_VERSION` stays 10, with the 68 goldens unchanged. On an SP7c save's drained lake the user had already decided the same day to keep S1 (rulings R56, above): "Dejamos los lagos así y corrige la documentación".
+
+| observation | receiver | why there |
+|---|---|---|
+| A take can leave a thin film at a big lake's shore, and a pour there always leaves one. | SP7e | It owns the tools that meet the water, the bucket among them, and the evaporation of resting thin water. Three candidate fixes go with it, none chosen (§18). |
+| A bucket poured on a slope and taken back after 6 s left 7 wet voxels (the agent's run, Task 28). | SP7e, with the film | The same reach of 2 blocks. |
+
+The hand-off is in §18 and in master §10's SP7e line, pinned in 'master spec amendments (SP7d §14)'. With this check, SP7d is complete ("docs: SP7d complete").
 
 ## Threshold log
 

@@ -6050,7 +6050,11 @@ describe('master spec amendments (SP7d §14)', () => {
   test('the later SPs\' "Received from SP7d" lines (SP7d spec §14 item 10)', () => {
     const RECEIVED = '- Received from SP7d (its spec §18; amended by SP7d): ';
     const cases: ReadonlyArray<readonly [string, string, readonly string[]]> = [
-      ['SP7e', spEntry('SP7e', 'SP7f'), ['R-A′', 'L12\'s backlog', 'measurement tiers']],
+      // The bucket's leftover water joins SP7e's line at the user's check (the SP7d spec §18, Task 28).
+      ['SP7e', spEntry('SP7e', 'SP7f'), [
+        'R-A′', 'L12\'s backlog', 'measurement tiers', 'a thin film at a big lake\'s shore', 'water on a slope',
+        '`GATHER_RADIUS` 3 or 4', '"los podemos ir arreglando sobre la marcha"',
+      ]],
       ['SP7f', spEntry('SP7f', 'SP8a'), ['reset after a fall', 'drops saved ticks by genKey', 'milestone pass at its start']],
       ['SP11', spEntry('SP11', 'SP12'), ['`&legs=`', 're-posed L15']],
     ];
