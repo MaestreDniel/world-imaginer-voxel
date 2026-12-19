@@ -1643,6 +1643,8 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
    */
   let whole = new Map<number, number>();
   let tiled = new Map<number, number>();
+  /** SP7f: the same tiles, each grown by 2 chunks. */
+  let tiledWide = new Map<number, number>();
   let wholeO: SettleOrigins | null = null;
   let tiledO: SettleOrigins | null = null;
 
@@ -1669,6 +1671,7 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
         tiledO = { springs, origins: new Map(), contacts: new Set() };
         whole = settleRegion(view, s.size, wholeO);
         tiled = settleRegion(view, 8, tiledO);
+        tiledWide = settleRegion(view, 8, null, null, null, 2);
       }
     }
     [one, four] = await workerRuns;
@@ -1761,6 +1764,7 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
     // The settle changes the region (aquifer borders, spills), so the comparison is not vacuous.
     expect(whole.size).toBeGreaterThan(0);
     expect(tiled).toEqual(whole);
+    expect(tiledWide).toEqual(whole);
     // Task 23: A2's origins and contacts by tiles equal the whole region's; every settled voxel the proto held dry has an
     // origin, and the region's sources are sky-open water and aquifer cells.
     expect(tiledO!.origins).toEqual(wholeO!.origins);

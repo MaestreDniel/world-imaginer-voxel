@@ -16,6 +16,13 @@ import type { AuxView, ColumnView, VoxelStore } from '../../src/world/store/stor
 import type { RegionUpTo } from './cache';
 
 /**
+ * The settle's radius in columns as the harness takes it by default (SP7f): D of a column reads the T of the columns up
+ * to this far from it, so `genRegion`, the isolated helpers, the settle's tiles and `windowedReference` all load that
+ * many rings. Here and not in `region.ts`, whose `node:` imports the region worker cannot bundle.
+ */
+export const HARNESS_SETTLE_RADIUS = 1;
+
+/**
  * A generated region, read through the store: the final set of a column at Decorated or above (D shares the proto into
  * it), else its proto set. x, z are world block coordinates inside the region.
  */

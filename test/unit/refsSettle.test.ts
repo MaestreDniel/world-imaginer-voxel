@@ -4,7 +4,9 @@
  * - it reproduces Task 3's converged shapes (`settle.test.ts`: F1's diamond, the fall, the 2-source infinite source,
  *   the cap and the water/lava contact) and equals `settleWindow` over the whole view on each;
  * - on a random view whose fronts cross the column borders, `settleWindow` run per interior column over that column's
- *   3 × 3 (the windowed kernel D runs, §4.2) equals the reference over the view on the column, at every voxel.
+ *   3 × 3 (the windowed kernel D runs, §4.2) equals the reference over the view on the column, at every voxel;
+ * - on the same views, `windowedReference` (SP7f) over a column's 3 × 3 equals it too, and over the column alone does
+ *   not; a call leaves `referenceSettle`'s fixed points for `referenceReveal` and `referenceSettleOrigins`.
  */
 import { describe, expect, test } from 'vitest';
 import { CAVE_BIOME, FLUID_CAP_LAVA, FLUID_CAP_WATER, MIN_Y } from '../../src/core/constants';
@@ -13,7 +15,8 @@ import { createSettleScratch, settleWindow, type SettleSource } from '../../src/
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, fluidType, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
-import { referenceSettle, referenceSettleKey } from '../harness/refs';
+import type { SpringList } from '../../src/gen/fluids/springs';
+import { referenceReveal, referenceSettle, referenceSettleKey, referenceSettleOrigins, windowedReference } from '../harness/refs';
 import { regionView, type RegionView } from '../harness/region';
 
 const MiB = 1 << 20;
@@ -257,5 +260,67 @@ describe('referenceSettle: the windowed kernel per column (SP7a spec §4.1\'s ra
     expect(compared).toBeGreaterThan(2000);
     expect(crossings).toBeGreaterThan(100);
     expect(contacts).toBeGreaterThan(0);
+  });
+});
+
+describe('windowedReference: one column settled from its own window (SP7f)', () => {
+  const ALL = { x0: X0, z0: X0, x1: X1, z1: X1 };
+
+  test("on random 4 × 4 views, a radius of 1 gives the whole view's bytes on every interior column; a radius of 0 does not", () => {
+    let compared = 0;
+    let differ = 0;
+    let differAlone = 0;
+    for (let seed = 1; seed <= 3; seed++) {
+      const view = viewOf(randomHand(seed));
+      const whole = referenceSettle(view, ALL);
+      for (let cz = CX0 + 1; cz < CX0 + SIDE - 1; cz++) {
+        for (let cx = CX0 + 1; cx < CX0 + SIDE - 1; cx++) {
+          const at = windowedReference(view, cx, cz, 1);
+          const alone = windowedReference(view, cx, cz, 0);
+          for (let y = -64; y < 320; y++) {
+            for (let z = 16 * cz; z < 16 * cz + 16; z++) {
+              for (let x = 16 * cx; x < 16 * cx + 16; x++) {
+                const want = whole.get(referenceSettleKey(view, x, y, z)) ?? view.fluid(x, y, z);
+                compared++;
+                if (at(x, y, z) !== want) differ++;
+                if (alone(x, y, z) !== want) differAlone++;
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(compared).toBe(3 * 4 * 16 * 384 * 16);
+    expect(differ).toBe(0);
+    expect(differAlone).toBeGreaterThan(0);
+  });
+
+  test("a call between referenceSettle and its readers changes nothing they give: A2's origins and contacts, the replay", () => {
+    const h = randomHand(1);
+    const view = viewOf(h);
+    const originsOf = (springs: SpringList): { origins: Map<number, number>; contacts: Set<number> } => {
+      const origins = new Map<number, number>();
+      const contacts = new Set<number>();
+      referenceSettleOrigins(view, ALL, springs, origins, contacts);
+      return { origins, contacts };
+    };
+    const none: SpringList = { n: 0, pos: new Int32Array(0), kind: new Uint8Array(0), dir: new Uint8Array(0) };
+    referenceSettle(view, ALL);
+    const want = originsOf(none);
+    expect(want.origins.size).toBeGreaterThan(0);
+    referenceSettle(view, ALL);
+    windowedReference(view, -1, -1);
+    expect(originsOf(none)).toEqual(want);
+
+    // With a spring (two phases) the replay reads the slot alone: it throws when the call between took it.
+    const [x, y, z] = [...h.fluid].find(([, byte]) => byte === WATER_SOURCE)![0].split(',').map(Number) as [number, number, number];
+    const one: SpringList = { n: 1, pos: Int32Array.of(referenceSettleKey(view, x, y, z)), kind: new Uint8Array(1), dir: new Uint8Array(1) };
+    referenceSettle(view, ALL, one);
+    const replay = referenceReveal(view, ALL, one);
+    const wantOne = originsOf(one);
+    referenceSettle(view, ALL, one);
+    windowedReference(view, -1, -1);
+    expect(referenceReveal(view, ALL, one)).toEqual(replay);
+    expect(originsOf(one)).toEqual(wantOne);
   });
 });

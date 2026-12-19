@@ -20,7 +20,8 @@
  * replays phase 2 by synchronous rounds per spring column from the standing world between them, over the same fixed
  * points (no second global settle); the replay shares no code with `gen/fluids/reveal.ts` (D's arrival BFS). SP7b (spec
  * §13.1, Task 15): `revealFinalFaces`, a reveal mesh's faces in its final state (every listed show quad on, every front
- * cap off), `F4.endFaces`' side against `bruteFaces`.
+ * cap off), `F4.endFaces`' side against `bruteFaces`. SP7f: `windowedReference`, `referenceSettle` of one column over
+ * the columns within the settle's radius of it.
  */
 import {
   CARVER_WINDOW_R, CAVE_FILM_KIND, CAVE_KIND, CORNER_DRY, CORNER_FULL, CORNER_SOLID, REVEAL_NEVER, caveBiomeOf, caveKindOf,
@@ -45,6 +46,7 @@ import { AIR, BEDROCK } from '../../src/world/blocks/index';
 import { ALL_FACES, FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST, PASS_CUTOUT, PASS_OPAQUE } from '../../src/world/blocks/kinds';
 import { DEFAULT_LIGHT_TABLES, effEmit, effOpacity, fallBlocked, type LightTables } from '../../src/world/blocks/light';
 import type { RegionView } from './region';
+import { HARNESS_SETTLE_RADIUS } from './regionView';
 import { ORIGIN_AQUIFER, ORIGIN_SKY_OPEN, ORIGIN_SPRING, springFront } from './water';
 
 /** The six faces as [face, dx, dy, dz, the opposite face]. */
@@ -1011,6 +1013,30 @@ export function referenceSettle(
     }
   }
   return result;
+}
+
+/**
+ * The settled byte of each voxel of column (cx, cz) (world x, y, z) by the slow reference over the window D settles it
+ * from (SP7f): `referenceSettle` over the (2·`radius` + 1)² columns round it, each with its proto set in the view's
+ * store, outside which everything reads as `block`; a voxel the settle leaves holds its proto byte (the proto set's,
+ * since the view reads a decorated column's final one). The reader throws outside the column. The last
+ * `referenceSettle`'s fixed points stay in their slot, so a call may come between it and `referenceReveal` or
+ * `referenceSettleOrigins`.
+ */
+export function windowedReference(view: RegionView, cx: number, cz: number, radius = HARNESS_SETTLE_RADIUS): (x: number, y: number, z: number) => number {
+  const cut: RegionView = { ...view, cx0: cx - radius, cz0: cz - radius, w: 2 * radius + 1, h: 2 * radius + 1 };
+  const kept = lastFixedPoints;
+  let settled: Map<number, number>;
+  try {
+    settled = referenceSettle(cut, { x0: 16 * cx, z0: 16 * cz, x1: 16 * cx + 16, z1: 16 * cz + 16 });
+  } finally {
+    lastFixedPoints = kept;
+  }
+  const proto = view.store.proto(cx, cz)!;
+  return (x, y, z) => {
+    if (x >> 4 !== cx || z >> 4 !== cz) throw new RangeError(`windowedReference: (${x}, ${y}, ${z}) outside column (${cx}, ${cz})`);
+    return settled.get(referenceSettleKey(cut, x, y, z)) ?? proto.fluid(x & 15, y, z & 15);
+  };
 }
 
 /**

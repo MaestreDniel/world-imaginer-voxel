@@ -26,7 +26,7 @@ import { expectGolden } from '../harness/goldens';
 import { metricTest } from '../harness/metric';
 import { integerEnv } from '../harness/env';
 import { DT2_VOXELS_PER_COLUMN, dt2Column, dt2Setup, newDt2Acc } from '../harness/dt2';
-import { referenceSettle, referenceSettleKey } from '../harness/refs';
+import { referenceSettle, referenceSettleKey, windowedReference } from '../harness/refs';
 import { dt1WorkerDir, finalFluidHash, genRegion, isolatedColumn, type GenRegionOptions, type RegionResult } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
 import { settleBoxOf, settleFeatures, settleWindowAt, settleWindowHolds, type SettleFeatures } from '../harness/windowScans';
@@ -221,8 +221,9 @@ metricTest('DT1', ['mismatches', 'carverCache', 'isolated'], async () => {
  * - `settleIsolated`: the interior column of the first window whose reference changes the most voxels (the first in
  *   row-major order on a tie), decorated alone (`isolatedColumn` with `upTo: 'D'`: its 3 × 3 to T on a fresh store, D on
  *   it), its `finalFluidHash` against the same column's in the window: 0 or 1.
- * Recorded per window (`.<i>`): the reference's changed voxels, its seconds and the window's features
- * (`settleFeatures`). The plain test "each SETTLE_WINDOWS entry still holds its feature" shares the measurement: a
+ * Recorded per window (`.<i>`): the reference's changed voxels, its seconds, the window's features (`settleFeatures`)
+ * and, SP7f, `windowed`: the interior voxels where `windowedReference` (the same slow rules over each column's own
+ * window) differs from the whole window's reference, with its seconds over the three windows. The plain test "each SETTLE_WINDOWS entry still holds its feature" shares the measurement: a
  * window that lost its feature is re-scanned (`scanSettleWindow`) and its literal updated (Tasks 19-21, 27-28, 31, 32).
  * Written to `.out/DT1.settle.json`.
  */
@@ -242,6 +243,7 @@ async function measureSettle(): Promise<SettleMeasurement> {
   let settleIsolated = 0;
   let genMs = 0;
   let referenceMs = 0;
+  let windowedMs = 0;
   let voxels = 0;
   for (const [i, w] of SETTLE_WINDOWS.entries()) {
     const r = settleWindowAt(w.a, w.b);
@@ -283,8 +285,26 @@ async function measureSettle(): Promise<SettleMeasurement> {
       const c = `${x >> 4},${z >> 4}`;
       perColumn.set(c, (perColumn.get(c) ?? 0) + 1);
     }
+    // Each interior column settled by the same reference over its own window, against the whole window's.
+    const w0 = performance.now();
+    let windowed = 0;
+    for (let cz = z0 >> 4; cz < (z0 + side) >> 4; cz++) {
+      for (let cx = x0 >> 4; cx < (x0 + side) >> 4; cx++) {
+        const at = windowedReference(view, cx, cz);
+        for (let y = -64; y < 320; y++) {
+          for (let z = 16 * cz; z < 16 * cz + 16; z++) {
+            for (let x = 16 * cx; x < 16 * cx + 16; x++) {
+              const k = ((y + 64) * S + (z - 16 * r.cz0)) * S + (x - 16 * r.cx0);
+              if (at(x, y, z) !== (ref.get(referenceSettleKey(view, x, y, z)) ?? box.proto[k]!)) windowed++;
+            }
+          }
+        }
+      }
+    }
+    windowedMs += performance.now() - w0;
     settleReference += mismatches;
     values[`settleReference.${i}`] = mismatches;
+    values[`windowed.${i}`] = windowed;
     values[`referenceChanged.${i}`] = ref.size;
     values[`referenceSeconds.${i}`] = Math.round(ms) / 1000;
     for (const [name, v] of Object.entries(f)) values[`${name}.${i}`] = v;
@@ -313,7 +333,8 @@ async function measureSettle(): Promise<SettleMeasurement> {
   return {
     values: {
       settleReference, settleIsolated, windows: SETTLE_WINDOWS.length, interiorVoxels: voxels, ...values,
-      genSeconds: Math.round(genMs) / 1000, referenceSeconds: Math.round(referenceMs) / 1000, seconds: Math.round(performance.now() - t0) / 1000,
+      genSeconds: Math.round(genMs) / 1000, referenceSeconds: Math.round(referenceMs) / 1000,
+      windowedSeconds: Math.round(windowedMs) / 1000, seconds: Math.round(performance.now() - t0) / 1000,
     },
     problems,
     features,

@@ -37,7 +37,7 @@ import { fillColumnL, meshColumnJob } from '../../src/workers/worldJobs';
 import { readRegionDump, regionCachePath, srcKey, writeRegionDump, type RegionCacheHeader, type RegionUpTo } from './cache';
 import { ask, buildNodeTaskWorker } from './nodeWorker';
 import { genContextWith, type RegionAttachMsg, type RegionColumnMsg, type RegionMeshMsg, type RegionWorkerReply } from './regionWorker';
-import { checkSize, regionView, type RegionView } from './regionView';
+import { checkSize, HARNESS_SETTLE_RADIUS, regionView, type RegionView } from './regionView';
 
 export {
   caveDebugColumn, litRegionHash, regionView, type CaveDebugColumn, type RegionView, type RegionViewExtra,
@@ -53,7 +53,8 @@ export interface GenRegionOptions {
   readonly cz0: number;
   /**
    * 1 … 64 columns per side (a larger region would collide on the 64 × 64 torus), and the outermost set at most 64
-   * per side: w + 2 for 'D', w + 4 for 'L', w + 6 for 'MESH' (ruling P31).
+   * per side: w + 2 for 'D', w + 4 for 'L', w + 6 for 'MESH' (ruling P31), at the default `settleRadius`; each ring
+   * more of it adds 2.
    */
   readonly w: number;
   readonly h: number;
@@ -61,9 +62,14 @@ export interface GenRegionOptions {
    * The last stage (SP4a spec §9.2, ruling P31). For 'T', 'D' and 'L' that stage covers R and each earlier stage one
    * more ring than the stage after it ('L': L on R, D on R + 1, T on R + 2). 'MESH' takes the 'L' region grown by one
    * ring, (cx0 − 1, cz0 − 1, w + 2, h + 2) (from the cache, or generated and dumped), and meshes R's columns, which are
-   * never dumped: T on R + 3, D on R + 2, L on R + 1, MESH on R.
+   * never dumped: T on R + 3, D on R + 2, L on R + 1, MESH on R. T's rings beyond D's are `settleRadius`.
    */
   readonly upTo: RegionUpTo;
+  /**
+   * The rings T covers beyond D's set (SP7f; default `HARNESS_SETTLE_RADIUS`): the columns D's settle reads round its
+   * own. Another value needs no `cache`: the dump's header does not hold it.
+   */
+  readonly settleRadius?: number;
   readonly order: RegionOrder;
   readonly threads: 1 | 4;
   /**
@@ -132,10 +138,12 @@ interface Rect {
 
 const grow = (r: Rect, ring: number): Rect => ({ cx0: r.cx0 - ring, cz0: r.cz0 - ring, w: r.w + 2 * ring, h: r.h + 2 * ring });
 
-/** The column stages a dump can hold, in order; stage i of an upTo at index k covers R grown by k − i (ruling P31). */
+/** The column stages a dump can hold, in order; stage i of an upTo at index k covers R grown by `stageRing` (ruling P31). */
 type Stage = 'T' | 'D' | 'L';
 const STAGES: readonly Stage[] = ['T', 'D', 'L'];
 const UP_TO: readonly RegionUpTo[] = ['T', 'D', 'L', 'MESH'];
+/** The rings stage i covers beyond the last stage's set, k its index: k − i, but T `settleRadius` beyond D's (SP7f). */
+const stageRing = (i: number, k: number, settleRadius: number): number => (i === 0 && k > 0 ? k - 1 + settleRadius : k - i);
 
 /** The mesher's options of the page's jobs (`taskHandler.ts`): the Medium preset's. */
 const MEDIUM_MESH: MeshOptions = Object.freeze({ ao: MEDIUM.ao, smoothLight: MEDIUM.smoothLight });
@@ -333,15 +341,17 @@ export async function genRegion(o: GenRegionOptions): Promise<RegionResult> {
   if (o.threads !== 1 && o.threads !== 4) throw new Error(`genRegion: threads ${String(o.threads)} (1 or 4)`);
   if (o.diff !== undefined && (o.threads !== 1 || o.cache === true)) throw new Error('genRegion: diff needs threads 1 and no cache');
   if (o.carverCacheCapacity !== undefined && o.cache === true) throw new Error('genRegion: carverCacheCapacity needs no cache');
+  const settleRadius = o.settleRadius ?? HARNESS_SETTLE_RADIUS;
+  if (settleRadius !== HARNESS_SETTLE_RADIUS && o.cache === true) throw new Error(`genRegion: settleRadius ${settleRadius} needs no cache`);
   if (!UP_TO.includes(o.upTo)) throw new Error(`genRegion: upTo '${String(o.upTo)}' (T, D, L or MESH)`);
   checkSize('genRegion', o.w, o.h);
   const region: Rect = { cx0: o.cx0, cz0: o.cz0, w: o.w, h: o.h };
   const isMesh = o.upTo === 'MESH';
   const top: Stage = isMesh ? 'L' : (o.upTo as Stage);
   const k = STAGES.indexOf(top);
-  // The generated region: R, or for 'MESH' the 'L' region grown by one ring. Its stage i covers it grown by k − i.
+  // The generated region: R, or for 'MESH' the 'L' region grown by one ring. Its stage i covers it grown by `stageRing`.
   const gen = isMesh ? grow(region, 1) : region;
-  const outer = grow(gen, k);
+  const outer = grow(gen, stageRing(0, k, settleRadius));
   for (const [name, v] of [['w', outer.w], ['h', outer.h]] as const) {
     if (v > 64) throw new RangeError(`genRegion: upTo '${o.upTo}' runs T over ${v} columns of ${name} (R plus ${(v - (name === 'w' ? o.w : o.h)) / 2} rings), more than 64`);
   }
@@ -375,7 +385,7 @@ export async function genRegion(o: GenRegionOptions): Promise<RegionResult> {
       const light = (): LightScratch => (lightScratch ??= createLightScratch());
       for (let i = 0; i <= k; i++) {
         const stage = STAGES[i]!;
-        const r = grow(gen, k - i);
+        const r = grow(gen, stageRing(i, k, settleRadius));
         const cols = regionColumns(o.order, r.cx0, r.cz0, r.w, r.h, shuffleSeed);
         const stageMs = new Float64Array(r.w * r.h);
         if (workers !== null) {
@@ -443,17 +453,19 @@ export function finalFluidHash(store: VoxelStore, cx: number, cz: number): Hash6
  * Column (cx, cz) generated alone (SP6a spec §10.3, `DT1.isolated`): T on a fresh plain store with a fresh GenContext
  * (its carver path cache empty, at `carverCacheCapacity`, default `CARVER_CACHE_PATHS`), nothing else generated; its
  * `regionHash` (the 1 × 1 window). Equal to the column's window of any region that holds it. SP7a (spec §13.4,
- * `DT1.settleIsolated`): `upTo` 'D' fills the column's 3 × 3 to T on that store (row by row), then D on the column
- * alone, and returns `finalFluidHash` of the column, equal to its final fluid in any region that decorated it.
+ * `DT1.settleIsolated`): `upTo` 'D' fills the (2·`settleRadius` + 1)² columns round it to T on that store (row by row;
+ * default `HARNESS_SETTLE_RADIUS`, its 3 × 3), then D on the column alone, and returns `finalFluidHash` of the column,
+ * equal to its final fluid in any region that decorated it.
  */
 export async function isolatedColumn(o: {
-  seed: string; params: Params; cx: number; cz: number; carverCacheCapacity?: number; upTo?: 'T' | 'D';
+  seed: string; params: Params; cx: number; cz: number; carverCacheCapacity?: number; upTo?: 'T' | 'D'; settleRadius?: number;
 }): Promise<Hash64> {
   const ctx = genContextWith(o.seed, o.params, o.carverCacheCapacity);
   const store = createStore({ shared: false });
   if ((o.upTo ?? 'T') === 'D') {
-    for (let cz = o.cz - 1; cz <= o.cz + 1; cz++) {
-      for (let cx = o.cx - 1; cx <= o.cx + 1; cx++) {
+    const R = o.settleRadius ?? HARNESS_SETTLE_RADIUS;
+    for (let cz = o.cz - R; cz <= o.cz + R; cz++) {
+      for (let cx = o.cx - R; cx <= o.cx + R; cx++) {
         if (!fillColumnT(store, ctx, cx, cz, NEVER)) throw new Error(`isolatedColumn: T of (${cx}, ${cz}) stopped`);
       }
     }

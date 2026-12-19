@@ -258,7 +258,7 @@ export function protoRuleReader(view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'
 const DIR_DX = [0, 1, 0, -1] as const;
 const DIR_DZ = [-1, 0, 1, 0] as const;
 /** A spring's front reads within cap + search = 16 blocks of the spring (§4.1's radius), plus the unsettled test's block. */
-const SPRING_FRONT_R = 17;
+export const SPRING_FRONT_R = 17;
 
 /** The key of world voxel (x, y, z) of the view's region: `refs.ts`' `referenceSettleKey`, the `CaveGrid` index. */
 const keyAt = (view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'>, x: number, y: number, z: number): number =>
@@ -375,18 +375,18 @@ export function springsOfRegion(view: RegionView, seed: Seed64, params: Params, 
 
 /**
  * Spring i's own front (SP7a spec §4.1, §13.1): `settleWindow` (Task 3's kernel, D's and the reference's rules) seeded
- * from that spring's voxel alone, over a `SettleSource` on the view's proto (a window of 2·17 + 1 blocks around the
- * spring, the settle's radius of 16 and a block; voxels outside the region read as stone), its box the whole window:
+ * from that spring's voxel alone, over a `SettleSource` on the view's proto (a window of 2·`reach` + 1 blocks around the
+ * spring, by default the settle's radius of 16 and a block; voxels outside the region read as stone), its box the whole window:
  * `out` receives every voxel the front gives a byte other than its proto's (the spring's own voxel, a proto source,
  * keeps its byte), so the front is those voxels and the spring. Every other proto fluid voxel the front meets is a
  * source of its own and spreads nothing here. Returns the settle's pops; `s` is a settle scratch
  * (`createSettleScratch`), reused between calls.
  */
-export function springFront(view: RegionView, springs: SpringList, i: number, s: SettleScratch, out: SettleSink): number {
+export function springFront(view: RegionView, springs: SpringList, i: number, s: SettleScratch, out: SettleSink, reach = SPRING_FRONT_R): number {
   if (i < 0 || i >= springs.n) throw new RangeError(`springFront: spring ${i} of ${springs.n}`);
   const [x, y, z] = regionVoxelOf(view, springs.pos[i]!);
   const column = protoColumns(view, 'springFront');
-  const R = SPRING_FRONT_R;
+  const R = reach;
   const W = 2 * R + 1;
   const src: SettleSource = {
     x0: x - R, z0: z - R, x1: x + R + 1, z1: z + R + 1,

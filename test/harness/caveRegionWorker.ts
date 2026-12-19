@@ -63,7 +63,7 @@ import {
   type ReferenceReveal,
 } from './refs';
 import { permanenceReference, permanenceRegionCounts, type PermanenceReference, type PermanenceRegionCounts } from './permanenceRef';
-import { regionView, type RegionView } from './regionView';
+import { HARNESS_SETTLE_RADIUS, regionView, type RegionView } from './regionView';
 import { settledView } from './settledView';
 import { genContextWith } from './regionWorker';
 import {
@@ -204,11 +204,11 @@ export interface SettleReveal {
 
 /**
  * The global settle reference over the view's region (SP7a spec §13.4, D30), keyed `referenceSettleKey(view, …)`:
- * `referenceSettle` over each tile of at most `tile` × `tile` chunks (from the region's corner) grown by one chunk on
- * every side inside the region, its entries on the tile kept. A voxel's settled byte reads the proto within the settle's
- * radius only (cap + search = 16 blocks, §4.1, the margin D's 3 × 3 holds and `DT1.settleReference` checks), so each
- * tile's entries equal the whole region's while each tile's reference needs about (tile + 2)² / (w·h) of the whole one's
- * memory (the unit test compares the two). With `withOrigins` (Task 23), each tile also runs `referenceSettleOrigins` on
+ * `referenceSettle` over each tile of at most `tile` × `tile` chunks (from the region's corner) grown by `radius` chunks
+ * (the settle's radius in columns, SP7f) on every side inside the region, its entries on the tile kept. A voxel's
+ * settled byte reads the proto within the settle's radius only (cap + search = 16 blocks, §4.1, the margin D's 3 × 3
+ * holds and `DT1.settleReference` checks), so each tile's entries equal the whole region's while each tile's reference
+ * needs about (tile + 2·radius)² / (w·h) of the whole one's memory (the unit test compares the two). With `withOrigins` (Task 23), each tile also runs `referenceSettleOrigins` on
  * its grown view right after its `referenceSettle` (so over the same fixed points), with the springs inside that view
  * (a spring's front reaches at most the cap, 14 blocks, from its spring, so a spring feeding the tile lies within the
  * grown view), its labels and contacts on the tile kept. With `withReveal` (SP7b, Task 13; rulings P11), each tile's
@@ -220,7 +220,7 @@ export interface SettleReveal {
  */
 export function settleRegion(
   view: RegionView, tile = SETTLE_TILE_CHUNKS, withOrigins: SettleOrigins | null = null, withReveal: SettleReveal | null = null,
-  withheld: ((key: number) => boolean) | null = null,
+  withheld: ((key: number) => boolean) | null = null, radius = HARNESS_SETTLE_RADIUS,
 ): Map<number, number> {
   const out = new Map<number, number>();
   const rss = (): void => {
@@ -228,10 +228,10 @@ export function settleRegion(
   };
   for (let tz = 0; tz < view.h; tz += tile) {
     for (let tx = 0; tx < view.w; tx += tile) {
-      const ax0 = Math.max(0, tx - 1);
-      const az0 = Math.max(0, tz - 1);
+      const ax0 = Math.max(0, tx - radius);
+      const az0 = Math.max(0, tz - radius);
       const sub: RegionView = {
-        ...view, cx0: view.cx0 + ax0, cz0: view.cz0 + az0, w: Math.min(view.w, tx + tile + 1) - ax0, h: Math.min(view.h, tz + tile + 1) - az0,
+        ...view, cx0: view.cx0 + ax0, cz0: view.cz0 + az0, w: Math.min(view.w, tx + tile + radius) - ax0, h: Math.min(view.h, tz + tile + radius) - az0,
       };
       const W = 16 * sub.w;
       const D = 16 * sub.h;
@@ -556,17 +556,17 @@ const fillSection = <T extends Uint16Array | Uint8Array>(dst: T, src: T | number
 };
 
 /**
- * The reveal table D writes for (cx, cz) from its own 3 × 3 alone (F4's `isolated`, `DT1.settleIsolated`'s pattern;
- * rulings P10): the nine columns' proto sets (sections, aux A, aux B) copied into a fresh plain store at Proto, D on the
+ * The reveal table D writes for (cx, cz) from its own window alone (F4's `isolated`, `DT1.settleIsolated`'s pattern;
+ * rulings P10): the (2·`radius` + 1)² columns' proto sets (sections, aux A, aux B) copied into a fresh plain store at Proto, D on the
  * column there; a copy of its slot's words, or null with no slot.
  */
-export function isolatedRevealTable(view: RegionView, ctx: GenContext, cx: number, cz: number): Uint32Array | null {
+export function isolatedRevealTable(view: RegionView, ctx: GenContext, cx: number, cz: number, radius = HARNESS_SETTLE_RADIUS): Uint32Array | null {
   const store = createStore({ shared: false, maxBlockBytes: 64 << 20, maxByteBytes: 64 << 20 });
   const blocks = new Uint16Array(4096);
   const fluid = new Uint8Array(4096);
   const cave = new Uint8Array(4096);
-  for (let z = cz - 1; z <= cz + 1; z++) {
-    for (let x = cx - 1; x <= cx + 1; x++) {
+  for (let z = cz - radius; z <= cz + radius; z++) {
+    for (let x = cx - radius; x <= cx + radius; x++) {
       const v = view.store.proto(x, z);
       if (v === null) throw new Error(`isolatedRevealTable: column (${x}, ${z}) has no proto set`);
       const w = store.claimColumn(x, z, 0);
@@ -638,7 +638,8 @@ function measureF4(
  * The permanent-only settle's entries (`settleRegion` with the reference-finite proto sources `withheld`), keyed
  * `referenceSettleKey(view, …)`, exact on the interior's water entries (the water's fixed point is its own; lava, settled
  * apart, may differ, and no class reads it): run over the sub-view of the region covering
- * `ref.nearBox` grown by 2 chunks, clipped to the interior grown by one chunk. Permanent water lies within one chunk of
+ * `ref.nearBox` grown by the settle's radius R (`HARNESS_SETTLE_RADIUS`) and one chunk, clipped to the interior grown by
+ * R. Permanent water lies within one chunk of
  * the box (12 blocks, the cap), and its settled byte reads the proto within 16 blocks (`settleRegion`'s argument for its
  * tiles), so the sub-view holds every interior voxel it can reach and all that voxel reads; an interior voxel outside the
  * sub-view gets no entry, as no permanent derivation reaches it. Empty (no settle) when the box is null.
@@ -647,10 +648,11 @@ export function permanentOnlySettle(view: RegionView, interior: WaterBox, ref: P
   const out = new Map<number, number>();
   const b = ref.nearBox;
   if (b === null) return out;
-  const cx0 = Math.max(b.cx0 - 2, (interior.x0 >> 4) - 1, view.cx0);
-  const cz0 = Math.max(b.cz0 - 2, (interior.z0 >> 4) - 1, view.cz0);
-  const cx1 = Math.min(b.cx1 + 2, (interior.x1 >> 4) + 1, view.cx0 + view.w);
-  const cz1 = Math.min(b.cz1 + 2, (interior.z1 >> 4) + 1, view.cz0 + view.h);
+  const R = HARNESS_SETTLE_RADIUS;
+  const cx0 = Math.max(b.cx0 - R - 1, (interior.x0 >> 4) - R, view.cx0);
+  const cz0 = Math.max(b.cz0 - R - 1, (interior.z0 >> 4) - R, view.cz0);
+  const cx1 = Math.min(b.cx1 + R + 1, (interior.x1 >> 4) + R, view.cx0 + view.w);
+  const cz1 = Math.min(b.cz1 + R + 1, (interior.z1 >> 4) + R, view.cz0 + view.h);
   if (cx1 <= cx0 || cz1 <= cz0) return out;
   const sub: RegionView = { ...view, cx0, cz0, w: cx1 - cx0, h: cz1 - cz0 };
   const W = 16 * sub.w;

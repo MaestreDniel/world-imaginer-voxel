@@ -34,7 +34,7 @@ import { GROUP_LAKE, GROUP_RIVER, GROUP_SEA, permanenceReference } from '../harn
 import { genRegion, regionView, type RegionView } from '../harness/region';
 import {
   a2Parts, a2RegionCounts, a5Examples, a5Parts, a5RegionCounts, lakeAirAdjacentCount, lakeSpillCount, loadWaterRegion, ORIGIN_AQUIFER, ORIGIN_SKY_OPEN,
-  ORIGIN_SPRING, pooledClarkEvans, protoRuleReader, regionSpringList, regionVoxelOf, SPILL_SLOPE_MIN, springFacts, springFront, springsOfRegion,
+  ORIGIN_SPRING, pooledClarkEvans, protoRuleReader, regionSpringList, regionVoxelOf, SPILL_SLOPE_MIN, SPRING_FRONT_R, springFacts, springFront, springsOfRegion,
   surfaceTopSplit, surfaceTopWaterCounts, waterExamples, waterParts, waterRegionCounts,
   type A2RegionCounts, type A5RegionOptions, type WaterBox, type WaterRegionCounts,
 } from '../harness/water';
@@ -457,6 +457,11 @@ describe('A2: the fluid voxels one application of §4.1\'s rules would change, t
     const front: string[] = [];
     springFront(view, springs, 0, createSettleScratch(), { set: (x, y, z) => { front.push(key(x, y, z)); } });
     expect(front.length).toBe(fed);
+    // SP7f: a window reaching 33 blocks gives the front of the default one, SPRING_FRONT_R.
+    expect(SPRING_FRONT_R).toBe(17);
+    const far: string[] = [];
+    springFront(view, springs, 0, createSettleScratch(), { set: (x, y, z) => { far.push(key(x, y, z)); } }, 33);
+    expect(far.sort()).toEqual([...front].sort());
   });
 });
 

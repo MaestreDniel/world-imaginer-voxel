@@ -473,6 +473,13 @@ describe('genRegion up to D, L and MESH (SP4a spec §9.2, ruling P31)', () => {
     expect(l.timings.perColumnMs.length).toBe(1);
   });
 
+  test('settleRadius 2 (SP7f): T covers two rings more than D, the other stages as before; the 64-column check counts its ring; no cache', async () => {
+    expect(rings((await genRegion({ ...base, upTo: 'D', settleRadius: 2 })).view.store)).toEqual([2, 1, 1, -1]);
+    expect(rings((await genRegion({ ...base, upTo: 'L', settleRadius: 2 })).view.store)).toEqual([3, 2, 1, 1]);
+    await expect(genRegion({ ...base, upTo: 'D', w: 61, settleRadius: 2 })).rejects.toThrow(RangeError);
+    await expect(genRegion({ ...base, upTo: 'D', settleRadius: 2, cache: true })).rejects.toThrow(/settleRadius/);
+  });
+
   test("upTo 'T' with w 64 still generates 64 × h columns", async () => {
     const r = await genRegion({ ...base, cx0: -32, w: 64, h: 1 });
     expect(r.columnsPerThread).toEqual([64]);
