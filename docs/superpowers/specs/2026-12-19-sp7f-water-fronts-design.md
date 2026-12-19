@@ -1,7 +1,7 @@
 # SP7f — The generated water fronts (Design)
 
 Date: 2026-12-19
-Status: **Draft for the user's approval.** Builder check and fact check done 2026-12-19, their corrections in.
+Status: **Approved 2026-12-19** (the user: "Apruebo el diseño"), with approvals II and III, the lake rims and the lagoons' size (§11). Builder check and fact check done the same day.
 Size: **M+, about 27 plan tasks, realistic ceiling 33** (§14). Branch `sp7f/water-fronts`, from `main` 9461e03b ("docs: SP7d complete").
 
 Parent: master spec `2026-09-26-architecture-design.md` ("M"), §10's SP7f entry. Previous SP: `2026-12-15-sp7d-water-simple-measure-design.md` ("S7d"). Also cited: `2026-11-17-sp7a-water-design.md` ("S7a"), `2026-11-28-sp7b-water-reveal-design.md` ("S7b"), `2026-12-04-sp7c-water-sim-design.md` ("S7c").
@@ -258,17 +258,15 @@ Not read on the prototype: the full tier of the caves gates, and A2's permanence
 ## 11. Approvals
 
 - **I. `R5.waterQuadsPerFace` 0.30 → 0.35.** Given 2026-12-19: "Vale, seguimos con B y 0,35". **Held in reserve, not applied:** everything together reads 0.295.
-- **II. `B4.landTopsBelowSea` stops counting the hollows this SP fills.** Mentioned with the coast's options, not yet approved on its own. Without it the gate fails (0.021) because of water the user asked for.
-- **III. The two exact gates compare against the same 5 × 5 window**, and the cuts that remain get their own gate. Without it B cannot pass (`F4.finalBytes` 15), since a few borders differ from a whole-region settle by design.
+- **II. `B4.landTopsBelowSea` stops counting the hollows this SP fills.** Given 2026-12-19 with the design. Without it the gate fails (0.021) because of water the user asked for.
+- **III. The two exact gates compare against the same 5 × 5 window**, and the cuts that remain get their own gate. Without it B cannot pass (`F4.finalBytes` 15), since a few borders differ from a whole-region settle by design. Given 2026-12-19 with the design.
 
-**Also for the user to confirm or know, because it differs from what they were told** (D5):
+**Told to the user because it differs from what they had been told** (D5); the first two confirmed with the design:
 - hollows on the rim of lakes stay as they are today;
 - inland ponds can be far larger than 780 blocks (2,337 seen), with no limit;
 - 93-97 % of dry positions filled held on chosen coasts; over whole regions it is 0-70 %;
 - the map paints the new water as land;
 - saved water that was still moving goes on moving when an older world opens (§9).
-
-Approvals II and III and the first two points are needed before §14's block 2 starts.
 
 ## 12. Review links and the user's check
 
