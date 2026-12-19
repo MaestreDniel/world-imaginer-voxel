@@ -796,7 +796,7 @@ export function drainKept(drain: DrainMaps): DrainKept {
 const F3_SEED = '42';
 
 /** What `storeSimRunOf` builds over. */
-interface StoreSimOptions {
+export interface StoreSimOptions {
   readonly seed: string;
   readonly profile: ProfileId;
   readonly cx0: number;
@@ -831,7 +831,7 @@ interface StoreSimOptions {
  * (`simHandler.ts`' `editHooks`): each written voxel invalidated and scheduled with its 6 neighbours, its column and
  * the neighbour columns its edge touches marked dirty in the DiffStore. Nothing is scheduled.
  */
-async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
+export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   const params = resolveProfile(o.profile);
   const { view, cacheHit } = await genRegion({
     seed: o.seed, params, cx0: o.cx0, cz0: o.cz0, w: o.w, h: o.h, upTo: 'L', order: o.order ?? 'spiral', threads: o.threads ?? 4,

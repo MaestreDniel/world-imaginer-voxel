@@ -38,7 +38,7 @@ function fixture(files: Readonly<Record<string, string>>): string {
 
 const M = (path: string): ChangedFile => ({ path, status: 'M', oldPath: null });
 const THRESHOLDS_TEXT = readFileSync(join(ROOT, 'test/thresholds.ts'), 'utf8');
-const WATER_WALL_LINE = THRESHOLDS_TEXT.split('\n').findIndex((l) => l.includes("waterWall: { max: 3.3, activeFrom: 'SP7f' },")) + 1;
+const C7_LINE = THRESHOLDS_TEXT.split('\n').findIndex((l) => l.startsWith('  C7: {')) + 1;
 
 describe('the map on the repo', () => {
   const map = buildImpactMap(ROOT);
@@ -87,7 +87,7 @@ describe('the map on the repo', () => {
   });
 
   test('a scoped threshold edit selects its id and the rows that read THRESHOLDS; an unscoped one everything', () => {
-    const scoped = selectRows(map, [M('test/thresholds.ts')], { thresholdsText: THRESHOLDS_TEXT, thresholdLines: [WATER_WALL_LINE] });
+    const scoped = selectRows(map, [M('test/thresholds.ts')], { thresholdsText: THRESHOLDS_TEXT, thresholdLines: [C7_LINE] });
     expect(scoped.full).toBeNull();
     expect(scoped.metricIds.get('test/metrics/caves.metric.ts')).toEqual(['C7']);
     const metricRows = scoped.rows.filter((r) => r.row.kind === 'metric');
@@ -166,7 +166,7 @@ describe('threshold scopes', () => {
     expect(thresholdIdsOfLines(T, [7])).toEqual(['A2']);
     expect(thresholdIdsOfLines(T, [3, 7])).toEqual(['A1', 'A2']);
     expect(thresholdIdsOfLines(T, [1])).toBeNull();
-    expect(thresholdIdsOfLines(THRESHOLDS_TEXT, [WATER_WALL_LINE])).toEqual(['C7']);
+    expect(thresholdIdsOfLines(THRESHOLDS_TEXT, [C7_LINE])).toEqual(['C7']);
   });
 
   test('changedNewLines', () => {

@@ -24,9 +24,14 @@
  * settled byte where the generated-fluid layer holds the section); the stone keeps its state and its column's cave byte;
  * a `revert` of a dug voxel writes the generated value (`store.generated`), removes its entry, and reads the same after a
  * reload; and `meshFluid` draws the water's faces toward the pocket.
+ *
+ * SP7f's old world (Task 1; its spec §9, D7): a version 10 world (`test/fixtures/world-v10.json`, `test/harness/v10World.ts`)
+ * saved beside cut water fronts: a stone where the lengthened stream will run, a dam with its water still receding (so
+ * the save holds ticks) and a finite residue. It opens with its blocks, the receded water gone and the residue kept.
+ * `WRITE_V10_WORLD=1` (a one-off, run at `GENERATOR_VERSION` 10) writes the fixture from the code.
  */
 import { expect, test } from 'vitest';
-import { CAVE_KIND, caveKindOf } from '../../src/core/constants';
+import { CAVE_KIND, caveKindOf, GENERATOR_VERSION } from '../../src/core/constants';
 import { colKey } from '../../src/core/coords';
 import { parseHex64 } from '../../src/core/hash';
 import { canonicalJSON } from '../../src/core/params/canonical';
@@ -45,13 +50,13 @@ import { fluidDepths, meshFluid } from '../../src/mesh/fluid';
 import { unpackFluid } from '../../src/mesh/packing';
 import { unpackXray } from '../../src/mesh/packing';
 import { meshXray } from '../../src/mesh/xray';
-import { encodeColumnDiff } from '../../src/persist/diffCodec';
+import { decodeColumnDiff, encodeColumnDiff } from '../../src/persist/diffCodec';
 import { createMemoryKV } from '../../src/persist/memory';
 import { createSaves, loadParams, newState } from '../../src/persist/saves';
 import { DEFAULT_MAP_STATE, openMapSession } from '../../src/ui/map/mapState';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import { newWorldRecord, OLDER_GENERATOR_NOTICE } from '../../src/ui/world/worldPage';
-import { FLUID_WATER, fluidType, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_WATER, fluidType, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, FULL_FACES, PASS, REGISTRY, STONE } from '../../src/world/blocks/index';
 import { ALL_FACES, PASS_OPAQUE } from '../../src/world/blocks/kinds';
 import type { NeighborhoodReader } from '../../src/world/store/api';
@@ -64,6 +69,7 @@ import { gv9SurfaceTrees } from '../harness/gv9Trees';
 import { openPersistWorld } from '../harness/persistWorld';
 import { genRegion } from '../harness/region';
 import { sp5cTrees } from '../harness/sp5cTrees';
+import { makeV10World, readV10World, V10, writeV10World } from '../harness/v10World';
 import { quadsOf } from '../unit/fixtures/padded';
 
 const MiB = 1 << 20;
@@ -543,4 +549,39 @@ test('a GV9 world with edits in a cave that now floods opens with the water: tod
   } finally {
     q.dispose();
   }
+});
+
+test('a version 10 world at a lengthened front (SP7f spec §9): stone, dam, finite residue, ticks', async () => {
+  const v = readV10World();
+  expect(v.dump.world.generatorVersion).toBe(10);
+  const cols = v.dump.cols.map((c) => decodeColumnDiff(c.bytes, v.dump.world.stateTable.length));
+  expect(cols.reduce((n, c) => n + c.ticks.length, 0)).toBeGreaterThan(0);
+  expect(v.receded.length).toBeGreaterThanOrEqual(3);
+  const kv = createMemoryKV();
+  const id = v.dump.world.id;
+  const [cx, cz] = V10.centre;
+  const state = { ...v.dump.state, player: { x: 16 * cx + 8.5, y: 140.25, z: 16 * cz + 7.5, yaw: 0, pitch: -10, mode: 'fly' as const, speed: 12 } };
+  expect((await createSaves(kv).create(v.dump.world, state)).status).toBe('complete');
+  expect((await kv.write(v.dump.cols.map((c) => ({ op: 'put' as const, store: 'diffs' as const, key: [id, c.key], value: c.bytes })))).status).toBe('complete');
+
+  const w = await openPersistWorld({ kv, worldId: id, rd: 4 });
+  try {
+    expect([w.centre.cx, w.centre.cz]).toEqual([cx, cz]);
+    expect(w.opened.older).toBe(GENERATOR_VERSION !== 10);
+    w.store.enterRead();
+    try {
+      expect(w.store.blockAt(...V10.stone)).toBe(STONE);
+      expect(w.store.blockAt(...v.dam)).toBe(STONE);
+      for (const p of v.receded) expect(w.store.fluidAt(...p)).toBe(NO_FLUID);
+    } finally {
+      w.store.exitRead();
+    }
+    expect(cols.some((c) => c.diff.value.some((x) => fluidType(x & 255) === FLUID_WATER && (x & FLUID_FINITE) !== 0))).toBe(true);
+  } finally {
+    w.dispose();
+  }
+});
+
+test.runIf(process.env['WRITE_V10_WORLD'] === '1')('writes the version 10 fixture', async () => {
+  writeV10World(await makeV10World());
 });
