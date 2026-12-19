@@ -1,0 +1,299 @@
+# SP7f — The generated water fronts (Design)
+
+Date: 2026-12-19
+Status: **Draft, not approved.**
+Size: **M+, about 27 plan tasks, realistic ceiling 33** (§14). Branch `sp7f/water-fronts`, from `main` 9461e03b ("docs: SP7d complete").
+
+Parent: master spec `2026-09-26-architecture-design.md` ("M"), §10's SP7f entry. Previous SP: `2026-12-15-sp7d-water-simple-measure-design.md` ("S7d"). Also cited: `2026-11-17-sp7a-water-design.md` ("S7a"), `2026-11-28-sp7b-water-reveal-design.md` ("S7b"), `2026-12-04-sp7c-water-sim-design.md` ("S7c").
+
+Inputs, untracked, in `.superpowers/sp7f/`: `decisions.md` (the user's words), `recon-*.md` (7 reports), `feas-generator.md` and `feas-runtime.md` (throwaway prototypes and their adversarial checks, `feas-result.json`), `open-generator.md` and `open-runtime.md` (the open points, measured while this was written). Every figure below comes from those files and was measured on prototypes at 9461e03b, unless marked **estimate**. Samples: the 12 quick caves regions (9,408 columns, 2.41 km², seeds 42 and 1, 8 distinct places) and the 33 full ones (25,872 columns, seeds 42, 1, 2 and 3, 19 places); "the sample" is the first. They share places, so rates per km² are indicative. The runtime was only tried on seed 42. Anything not marked as the user's is the **controller's call**.
+
+## 1. Why
+
+The user, on three occasions:
+- "Las cascadas a veces se cortan abruptamente" (SP7b's check, near `floodedCeiling2`).
+- "en el wallFront5 todavía se nota que el agua se corta demasiado pronto cuando esperaría que siguiese fluyendo hacia abajo" (SP7a's check).
+- "solo me falla un poco la parte de coastFancy, donde a menudo el agua no rellena del todo el contorno de la costa" (SP7a's points).
+
+**Cause of the cuts.** The generated water carries a horizontal distance that keeps adding up across falls, and stops spreading at 12 blocks. On flat ground water ends by itself after 7 blocks, so the limit only ever acts after a fall: 913 of 913 cut water fronts in the sample come after one. The limit exists so that a chunk column can work out its water from its 3 × 3 neighbours exactly.
+
+**Cause of the dry coast.** The sea's extent is decided on a 2D lattice every 4 blocks, while the ground is 3D noise, so ground can lie below the sea where the lattice says "land". Those hollows stay dry beside the sea.
+
+## 2. What the user decided
+
+1. **How a flow ends** (2026-12-19): "Que siga cayendo hasta llegar a un lago o suelo llano. Es cierto que Minecraft tiene ese reinicio de la cuenta, y luego se extiende hasta 8 bloques en suelo llano, bajando el grosor del agua progresivamente. Esta fórmula les ha funcionado y me parece la más intuitiva para quien vaya a contemplar cascadas o caídas de agua."
+2. **How far the generator looks**: "Vamos a probar con B como primera opción, luego veremos", and after the prototypes "Vale, seguimos con B y 0,35". B = 5 × 5 columns.
+3. **`R5.waterQuadsPerFace` may go from 0.30 to 0.35** (same message). It turns out not to be needed: with the coast filled it reads 0.295, because flat lagoons merge well. The bound **stays at 0.30** (approval I, §11).
+4. **The coast**: "Me parecen bien las lagunas de interior" = fill every open natural hollow below sea level, inland ponds included; lakes keep their level.
+5. Standing: "Si la física del agua se vuelve demasiado compleja, estoy dispuesto a simplificar un poco, no persigo el máximo realismo"; small water faults can be fixed "sobre la marcha".
+
+Put to the user in the same conversation, with no correction: waterfalls as frequent as today; a cut that remains runs on when touched, and is saved so; a water breach that never comes to rest is fixed here with its own test; lava follows the same rule; older worlds open with the new water and nothing moves until touched; SP7d's option C leaves SP7f.
+
+## 3. Goals, non-goals, what would make this a failure
+
+**Goals**
+- A generated stream or fall runs until a body of water or level ground ends it. `wallFront5` and `floodedCeiling2` complete.
+- The same rule when the player touches the water, so a touched world does not change where it was already right, and the water always comes to rest.
+- No dry hollows beside the sea; `coastFancy1` and `coastFancy2` filled.
+- A check that sees the cuts that remain, in the generator's own output.
+
+**Non-goals**
+- Lava at runtime, reactions, the current's push, the bucket's film (SP7e).
+- SP7d's option C (finite water routed around permanent water): to the backlog. It shares no code with the fronts.
+- More waterfalls than today; new water looks; a mesher change to merge sloped water (SP11's renderer lever keeps it).
+- Going past 5 × 5. Border passes are the known way (§4) and stay on the backlog.
+- Keeping the old generator for old worlds (decided in SP5b).
+
+**It would be a failure if**: an untouched world moves by itself; water flickers or never rests; permanent water drains; a stream runs with no source, or stops with open ground ahead after a touch; the mesher throws; loading becomes clearly slower than the +9-10 % of CPU measured; or an old world loses a player's block.
+
+## 4. Approaches
+
+**The window**
+
+| | today | A, 3 × 3 | **B, 5 × 5 (chosen)** | more passes |
+|---|---|---|---|---|
+| Cut water fronts in the sample | 913 | 129 | **24** | 8-15 wrong columns instead of B's 41 |
+| `floodedCeiling2` (bottom at y −45) | y 13 | y −6 | **y −45**, 445 of its 502 voxels | complete, **estimate** |
+| CPU to load, RD 12 / 16 | — | ≈ 0 | **+10 % / +9 %** | one more terrain ring per pass |
+| Memory, RD 12 / 16 | — | ≈ 0 | **+15 / +18 MB** | more |
+| Work to build | — | the rule | the rule and a terrain ring | also a new scheduler stage |
+
+The user chose B with these figures. A stays the fallback only if the real build breaks a limit the prototype did not.
+
+**Water at runtime**
+1. **Chosen: the local rule** ("ii" in the reports). Each voxel of permanent flow takes the best offer of its neighbours, with no distance and no window. The kind of a generated flow (permanent or finite) comes from walking upstream through the generated water. It came to rest in every test, never read permanent flow as finite (0 of 39,984 voxels; today 103 of 22,801), and costs about today's tick. Its first version stopped some streams short and could leave others without a source; §7.2 and §7.3 carry the corrections.
+2. Rejected: today's per-column derivation widened to 5 × 5. Single ticks of 172-217 ms, 13 × 13 protos, lost wake-ups.
+3. Rejected: today's derivation with only the limit removed. It never rests at a chunk border.
+
+**The coast**
+1. **Chosen by the user: fill every open hollow at or below sea level**, with one exception found later, the rims of low lakes (D5). A rule per point, with no neighbourhood. The user was told that 93-97 % of the dry positions go; that holds on the coasts chosen for that probe. Over whole regions it is 0-70 %, because much of the rest is cave mouths open to the sky, which are not filled.
+2. Not chosen: only what joins the sea within 16 blocks (47-77 % on the same coasts).
+3. Dropped: SP7b's approved rule (18-46 %); it fixes neither place the user reported.
+
+## 5. What you will see
+
+- **D1. Falls and streams run on** until a lake, the sea or level ground, then thin out over up to 7 blocks (§6.1). In the sample the settled water grows by about 30 % with B; the longest natural run is 107 steps.
+- **D2. A few cuts remain**, always at a chunk border and only where a run comes from more than two chunks away: 23 in the sample against 913. They are three to five times as frequent in amplified worlds (47 columns per km², 4-20 elsewhere). Touch the water near one and it runs on to its end; that is saved as any moved water is.
+- **D3. Breaking a big lake's rim** lets out a stream that runs until the terrain stops it, not at most 12 blocks as SP7d had. Among the rims of six regions the largest predicted flow is 1,034 voxels; a bad ordinary case saves 430-980 entries, 1.7 to 2.6 times today's. Plug it and it pulls back. The dearest case found, in floating islands, also drains a finite lake: 550,319 updates and 2,911 entries, and it rests. Today that same break **never rests**: the water flickers for as long as you stay (§7.3).
+- **D4. A cut stream fades step by step** (one level per 0.25 s, as Minecraft) instead of vanishing at once. A wide sheet that fades rains for a moment on the layer below, which can wash away a thin film of small water there (in the test case, 314 eighths against 98 today; nothing is lost from the count). Avoiding it costs about 2.6 times the rule work, so it is accepted.
+- **D5. Lagoons and ponds.** Hollows below sea level fill to y 63, beside the sea and inland, and their floor becomes seabed, mostly sand where there was dirt. This water is permanent.
+  - *Size:* the user was told "about 780 blocks" for the largest pond. A wider scan found 2,337, and nothing limits them (for scale, 48 × 48 is 2,304). Some are 22-30 deep.
+  - *Still dry:* hollows whose air belongs to a cave, and **hollows on the rim of a lake that lies below sea level**. Filling those puts the sea against a lower lake and pours it over the whole shore in a band about 8 blocks wide. Leaving the rim as it is avoids that; some rim hollows stay dry and a few end half filled, with water running inside them.
+  - *The map* paints almost all of this water as land: it draws the 2D level, which does not know these hollows. Arriving by spawn or teleport is always above the water.
+- **D6. Waterfalls are as frequent as today**, 41.7 per km² on steep land. On floating islands 4 falls of the sample's 6 remain (bound: at least 2 per km²; it reads 167).
+- **D7. Older worlds** open with the new terrain water and your blocks in place (§9). Nothing moves until something nearby is touched. Until then a stream may start below an old dam with nothing feeding it (2 of 10 dams tried), or stand inside a closed room built where water now flows (10 of 10 tried). The touch has to reach that water itself: touching the dam is not enough.
+
+## 6. The generator
+
+### 6.1 The rule (both fluids)
+- `ruleOffers` (`src/world/blocks/fluidRules.ts:329`) drops the distance: no cap, no `dist` argument, no "cut" flag. Resetting the distance at a fall and having no cap are the same thing, because the level already restarts at a fall and runs out after 7 blocks (lava 3); the check confirmed the old cap never fires once the distance resets. `FLUID_CAP_WATER` and `FLUID_CAP_LAVA` go, with the comment that derives 16 from them.
+- Bit 6 of a settled byte then means only "water meets lava here". Its readers are listed and re-read in the task that removes the cap.
+- Lava uses the same rule. Leaving it capped gained nothing for water and left 16 lava fronts cut in four regions.
+
+### 6.2 The window
+- One constant, `SETTLE_RADIUS = 2` (columns), used by the decorate window (`src/gen/pipeline/decorateStage.ts`), the terrain ring and the kept disc (`src/engine/rings.ts`), the store's proto reader (`src/world/store/store.ts`) and the seven 3 × 3 loops of `src/engine/coordinator.ts` that wait for or pin protos. Light and mesh keep their 3 × 3.
+- The far-seed skip (`src/gen/fluids/settle.ts` `seedEntry`, its copy in `reveal.ts`) goes: it would drop sources that now reach the column (349 wrong columns instead of 178 at 3 × 3).
+- Each column still reads only terrain, so the result does not depend on the order of generation.
+
+### 6.3 The window's edge: never guess
+Reads outside the window answer "rock" today. Near the edge the 4-block search for the nearest drop is then blind and can send water to the wrong side: 112 voxels of water that should not exist, in 1 of B's 41 wrong columns. The old limit prevented this.
+
+**Rule.** An unknown voxel matters only when it is strictly nearer than the nearest drop found, or no drop was found. The settle:
+1. runs offering only the sides that every possible content of the unknown voxels would give;
+2. runs on with every uncertain offer allowed, and if that cannot change the column, keeps the result of step 1;
+3. otherwise settles again, reading the unknown voxels from T's point functions.
+
+No stream is followed outside the window; only the search reads there. A stop request is honoured in every step.
+
+**Why it is sound.** For one fluid, offers only ever add water, so the result can miss water but never hold more than the whole region would. An independent solver agreed on 4,000 random worlds, with nothing extra. At a lava and water contact a wrong fluid is possible in principle (17 of those 4,000 random worlds) and was never seen in 25,872 real columns; it is gated, not assumed.
+
+| 12 regions | no edge rule | simply offering nothing | **this rule** |
+|---|---|---|---|
+| Wrong columns, of 9,408 | 41 | 48 | **41** |
+| Extra voxels | 112 | 0 | **0** |
+| Missing or weaker voxels | 3,462 | 4,185 | 3,497 |
+
+Step 3 ran in 43 of 25,872 columns, 207 voxel reads in the worst.
+
+### 6.4 Springs
+Without a cap, today's prediction rejects nothing: 203 falls per km² and a mesher error in 16 of 1,800 columns. A spring is placed only when all hold, for water, island and lava springs alike:
+1. its lone run, settled without a cap, stays inside its 3 × 3 columns less one block, so the reveal's format and the mesher keep their 3 × 3;
+2. the column's springs together add at most 700 voxels, so the reveal's slot (1,021 entries) does not overflow. The prototype limited each spring; the design limits the **column**, as two springs can share one;
+3. water springs only: today's prediction, kept as it is with its 12 blocks, now as a density rule. It keeps 41.7 falls per km² (bounds 25-100) and today's positions.
+
+**Guard.** Two neighbouring springs can form a source neither prediction saw. The reveal drops an entry whose spring is outside the 3 × 3 and shows that water complete, and counts it (`F4.droppedEntries`, recorded); the mesher's throw stays as it is, so a real error still shows.
+
+`src/gen/fluids/reveal.ts` gains an explicit 3 × 3 test: today it relies on far springs being past the cap.
+
+### 6.5 Cost
+| Decorate, ms per column | today | B | B with the seed memo |
+|---|---|---|---|
+| all 9,408 columns, mean / p99 | 1.28 / 2.91 | 2.05 / 5.58 | — |
+| amplified, mean / p99 / worst | 1.13 / 4.68 / 6.61 | 1.95 / 9.41 / 12.29 | 1.48 / 5.75 / 7.59 |
+
+The recorded target is 8 ms at p99. The memo keeps each column's seed list per worker, keyed by the column **and its generation**, so a regenerated column never serves old seeds; it must give the same bytes with and without it. It is part of this SP: if a correct memo does not bring amplified under 8 ms at p99, the figure goes to the user before the exit.
+
+### 6.6 The coast's fill
+- In T's aquifer step, an untagged (not cave) open voxel at y ≤ 63 takes a sea source, except in lake columns (`lakeMask` 1), which keep the lake's level. One helper serves both places that state the rule: `aquiferColumn` (`src/gen/fluids/aquifer.ts:605`, :621) and `pointRule` (:715), so DT2 stays 0.
+- `waterLevel` (`src/gen/column/columnPoint.ts:53`) does not change: the spawn, the map and the teleport read it. So **the map does not draw the new lagoons**. They are small, and the map already draws from the 2D level.
+- The surface pass reads the water, so the floor of a filled hollow becomes what the seabed is there.
+
+- **Lakes:** "in a lake" means `lakeMask` > 0 at the nearest lattice corner, so a lake's rim keeps today's rule as the lake does (D5). Lakes below sea level are 8-25 % of lake positions in most profiles.
+
+| Lake positions topped by flowing water | today | every hollow filled | **rim left alone** |
+|---|---|---|---|
+| default-42, lake at 61 | 50 | 1,658 | **50** |
+| default-1 at the origin, lake at 58 | 2,139 | 3,198 | **2,139** |
+
+- On the rim itself some flowing water appears (a lake at 62 goes from 114 to 435 positions over 256 × 256 blocks).
+- River banks join at 63 with no step. Floating islands are out of reach: the fill stops at y 63 and they start at y 181.
+- **Not fixed here:** the sea already stands above some low lakes today, by up to 25 blocks, one of them near the origin of seed '1'. To the backlog.
+- Pictures from above, before and after: `.superpowers/sp7f/gen2/` (`cf2H2-variants.png`, `cf1H2-variants.png`, `pondH2-variants.png`, `lake61-variants.png`).
+
+### 6.7 One push
+All generator bytes land in **one push**, with `GENERATOR_VERSION` 10 → 11, terrain 6 → 7, decorate 2 → 3 and the 68 goldens re-recorded once. CI compares goldens with the push's base, so a later correction of generated bytes needs version 12; that is accepted, and said in the Exit evidence if it happens.
+
+## 7. The runtime
+
+### 7.1 The rule
+- A voxel of permanent flow takes the least offer among its neighbours by `ruleOffers`, over the world as it is now. Feeders are always higher, or on the same layer and fuller, so no loop feeds itself and the result is unique for given sources.
+- `src/sim/permanentFlow.ts`' per-column derivation, its cache and its source lists go.
+- Finite water keeps SP7c's and SP7d's rules unchanged.
+
+### 7.2 The kind of a generated flow
+- Sources keep SP7d's classes (R-A′). A generated flow is permanent when a walk upstream through the generated bytes, each step to a neighbour that offers it its value, reaches a permanent source.
+- The walk parks the voxel when it needs a column that is not loaded. It never guesses. It left its own column by at most 2 columns in every region read; that is a sample, not a proof, so parking is the safety.
+- A flow at a chunk border whose feeder was not generated is permanent.
+- **Where small and permanent water both feed a pool**, the prototype let water held up only by the small pond go on feeding as permanent. Cut the real source and a stream could run with no source at all: 15 voxels in a small fixture, 19 in 10 shafts dug on real terrain; today none. **Requirement:** permanent water stands only while permanent water feeds it. **Proposed rule, not yet tried:** when a permanent voxel is stepped and no permanent voxel feeds it, it becomes finite water of the same amount. The first runtime task proves it on that fixture before the rest is built on it; if it fails, the builder brings the alternative to the controller.
+
+### 7.3 The pump and the stall
+- **The fault today**, found while studying D3: a voxel that small water filled completely is also reached by a permanent stream at its 12th step. The refill writes the generated byte, so the voxel reads as small water again, shares itself out and is refilled 5 ticks later, for ever. About 2,000 voxel writes and 40-100 column redraws per 100 ticks. It reproduces with 4 voxels.
+- Without the limit the pump is gone, but the same voxel then reads as small, does not feed, and the stream **stalls** with dry ground ahead: after five breaks in amplified, 403 voxels dry that should be wet.
+- **Cure:** where permanent water would write exactly the generated byte of a voxel classed finite, it also sets bit 6, which then says "permanent here, though generated as small water". The stall went to 0 in every case. SP7c's `held` rule goes, and with it the edge where such water left no saved entry.
+- Bit 6 cannot clash with "water meets lava here": the mark is only set where the generated byte has it clear. A copied marked voxel pastes as finite water, as all pasted water does.
+
+### 7.4 Waking
+When what (x, y, z) lets through changes, or a standing source there does: besides the voxel and its 6 neighbours as today, take every water voxel without bit 7 within 4 blocks (Manhattan, horizontal) on layers y and y + 1, and schedule its passable sides, leaving out lava and standing sources.
+- This covers everything the rule reads. In 4,000 random worlds 74,497 offers changed, none outside the set; with 3 blocks 1,524 would be missed.
+- It is scheduled where the change is written, in the stepper and in the edit hook, straight into the tick heap. The saved format already holds the heap, so nothing new is saved, and the prototype's 42 ms tick goes (82 probes instead of 2.7 million on the paste flood).
+- Pastes, cuts and moves schedule nothing, as today.
+
+### 7.5 Distances
+Four rings of protos past the simulation distance (three today), already loaded at the default settings. When the simulation distance equals the render distance the outermost columns already park today, for another reason (they are not lit), and the same ones park after: 64 of 225 at distance 8. Nothing to change.
+
+## 8. Checks that change
+
+### 8.1 What the prototype reads, everything together
+| | Bound | Today | SP7f |
+|---|---|---|---|
+| `R5.waterQuadsPerFace`, full / quick | 0.30 | 0.2880 / 0.2643 | **0.2952** / 0.2809 |
+| `B4.landTopsBelowSea`, as defined today | 0.01 | 0.0014 | **0.0210, fails** |
+| the same, without the filled hollows | 0.01 | 0.0014 | 0.0014 |
+| `A5.waterfalls` | 25-100 | 41.7 | 41.7 |
+| `A5.islandFalls` / `lavaFalls`, lowest group | 2 / 0.6 | 250 / 0.647 | 167 / 0.651 |
+| `A1.dryShare`, lowest group | min 0.4 | 0.793 | 0.708 (default, not read today) |
+| `A2.unsupported`, on the generator's own output | 0.001 | 0.00035 | 0.00002 |
+| `F4.truncatedColumns`; fullest slot | 0; 1,021 | 0; 222 | 0; 277 |
+| `F4.finalBytes` against the whole region / against its window | 0 | 0 | **15** / 0 |
+| `DT1.settleReference`, `settleIsolated` | 0 | 0 | 0 |
+| Mesher errors, 1,800 columns | 0 | 0 | 0 |
+| Water that should not exist; wrong fluid | — | 0 | 0 |
+
+The full tier of the caves gates was not run on the prototype.
+
+### 8.2 Gates
+| Gate | Today | In SP7f |
+|---|---|---|
+| `R5.waterQuadsPerFace` | max 0.30 | **unchanged**. It counts drawn rectangles per water face: the completed staircases push it to 0.302, the flat lagoons bring it back to 0.295. If the real build reads over 0.30, approval I is used and said in the Threshold log |
+| `B4.landTopsBelowSea` | max 0.01 | same bound; **positions filled only by §6.6 are not counted** (approval II): the nearest corner's 2D level gives no water, and no water voxel above the floor is cave-tagged. By construction it then says nothing about the fill, so the fill gets its own part |
+| **`B4.filledHollowShare`** (new) | — | the positions left out above: max at the reading × 1.15, so the lagoons cannot grow unnoticed; the largest pond and the dry share left are recorded |
+| `DT1.settleReference`, `F4.finalBytes` | max 0 against a whole-region settle | max 0 against the **same 5 × 5 window** settled by the slow reference code (approval III). They still catch a wrong window (161 voxels) and a forgotten source (284); they can no longer show that the window is big enough, which the seam row does. DT1 gains a window that exercises §6.3, column (−11, −9) of large_biomes '42' |
+| `C7.waterWall` | max 3.3, not active | active on the rule itself (the whole-region reference): **max 0**, a tightening |
+| **`C7.extraVoxels`** (new) | — | on the generator's own output, every profile, open air included, bit 6 aside, against the whole-region settle: water that should not exist, fuller than it should be, or the wrong fluid: **max 0** |
+| **`C7.seamColumns`, `seamVoxels`, `seamFronts`** (new) | — | same comparison: columns that differ, voxels missing or weaker, cut fronts. Whole counts per group and tier, at the reading × 1.15 and at least one above it. Prototype, quick (default / presets / biomes): 14 / 7 / 20 columns, 951 / 447 / 2,099 voxels, 8 / 5 / 10 fronts; full: 19 / 45 / 38, 1,574 / 5,481 / 3,833, 13 / 44 / 21 |
+| `A5.springsTruncated` | max 0, by bit 6 | redefined: springs whose run leaves their 3 × 3, max 0 |
+| `F1.returnMismatch`, `F3.ticksOutsideFront` | one leg each on a capped front | those legs use a long staircase inside the window (must return exactly, bit 6 aside) and a seam (must rest; recorded growth) |
+| **`A2.flowClass`** (new) | — | permanent generated flow read as finite: max 0 |
+| **`F1.restState`** (new) | — | after breaks and 250 random edits on real terrain, at rest, against a windowless settle of the standing permanent sources: streams stopped short 0, permanent water with no permanent source 0. A voxel under a fuller block of small water may be thinner (seen twice); it is not counted. "Comes to rest" alone would pass a stalled stream |
+| `F2`, `P1`, `A1`, `A2`, `A5`, `L`, `R1`, `S1` | | bounds unchanged |
+
+### 8.3 Fixtures and harness
+- The harness windows that assume 16 blocks (`settleRegion`'s tiles, the region's rings, `SPRING_FRONT_R`, the isolated tables) take the new radius from `SETTLE_RADIUS`.
+- The capped fixtures (`cappedSpringFront`, `cappedLakeSpill`, `staircaseWorld`) are re-posed; unit tests that pin 12, 14 and 16 are rewritten to the rule, not deleted.
+- Windows and poses picked by scanning today's water (DT1's, R5's, F2's flood, DT1's rims, L15's pose, the smoke's) are re-checked; one that lost its subject is re-scanned, never for a lighter case.
+- `test/unit/impactMap.test.ts:41` anchors on the `C7: {` line before the bound changes.
+
+### 8.4 Risks and their tests
+- *Water in an untouched world moves*: F3's idle parts, and every generated water voxel woken on one region per group: rests, and only seams change.
+- *A lost wake-up, a stall, a stream with no source*: `F1.restState`, and three small fixtures: the pump, the stall, the mixed pool.
+- *The mesher throws*: meshing every column of amplified and floating_islands' caves regions, revealing.
+- *A save in mid-flow*: save one tick after an edit that changes a drop search, reload, run to rest: the same entries as without the reload.
+- *A low lake's rim*: only 4 of the 33 caves regions hold one, so it gets a test of its own at the lake at 61.
+- *Two seeds are a thin sample*: the seam check runs on three more seeds at the milestone, recorded.
+
+## 9. Saved worlds
+
+- Nothing changes in the format. An old world opens with the new water; saved voxels go on top and win (D7).
+- The specs say a generator change drops the saved ticks. The code keeps them on the first open, because the page passes the stored key (`src/ui/world/worldPage.ts:3695`, `src/workers/simHandler.ts:402`).
+
+**They are kept, on every open.** A tick only asks for a voxel to be looked at again, so an old one cannot write anything wrong; dropping them froze 8 voxels in mid-air and left a 14-voxel orphan stream that keeping them cleared. The key test on ticks goes from `simHandler.ts:402` and from the import (`src/persist/wiworld.ts:134`); the specs' sentences and the unit test that pins the drop (`test/unit/simHandler.test.ts:2340`) change.
+
+- A new case in the saved-world tests opens a version 10 world at a lengthened front with a stone in the new water, a dam with its receded water, a finite residue and saved ticks; checked at the open, after a touch, and at rest.
+
+## 10. CI and measuring
+
+- **Expected wall: at or under 6:00 on two cold runs, with today's 20 jobs.** Today 5:05-5:21. The rule itself is cheap (40-71 ms per region). What can cost is the wider window in the harness: each DT1 and caves region needs one more ring, and the reference settles one window per column. **Estimate:** +10 to +30 s on the caves and region jobs; the tightest is `caves-biomes-edit` (read 4:42-4:44 of 5:00). No sample is reduced, no job is added; if the wall does not hold, the controller stops for the user.
+- The spec records the measured wall at the exit.
+- The version bump makes all 14 committed browser and Node cells stale. One milestone pass at the exit: about 3 h 10 min of machine on record, about 80 min of it with the laptop left alone, then the user's check in Firefox. **No pass at the start**: SP7d's exit pass ran today on the same code.
+- Frame times in a browser, never measured on the prototypes, are read there: RD 12 and 16, at `wallFront5`, a long fall and a lagoon.
+
+## 11. Approvals
+
+- **I. `R5.waterQuadsPerFace` 0.30 → 0.35.** Given 2026-12-19: "Vale, seguimos con B y 0,35". **Held in reserve, not applied:** everything together reads 0.295.
+- **II. `B4.landTopsBelowSea` stops counting the hollows this SP fills.** Mentioned with the coast's options, not yet approved on its own. Without it the gate fails (0.021) because of water the user asked for.
+- **III. The two exact gates compare against the same 5 × 5 window**, and the cuts that remain get their own gate. Without it B cannot pass (`F4.finalBytes` 15), since a few borders differ from a whole-region settle by design.
+
+**Also to confirm, because it differs from what the user was told** (D5): hollows on the rim of lakes below sea level stay as they are, and inland ponds can be far larger than 780 blocks.
+
+## 12. Review links and the user's check
+
+- `wallFront1`-`5` and `floodedCeiling2` keep their poses, before and after. `coastFancy1`, `coastFancy2` and one inland pond. One remaining seam, untouched and touched. One big lake's rim, broken and plugged; the floating-islands break that never rests today, at (−175, 49, −180). The rim of the lake at 61. `springFall` again.
+- **In Firefox, at the end:** the falls at those links; the two coast places; a rim broken and plugged; a stream cut and restored; walking and flying at RD 12 and 16; one of the user's own older worlds.
+
+## 13. Left to the builder
+
+Names and file boundaries of the new helpers; the memo's data structure; how the walk caches its answers; the order of tasks inside each block of §14, except that §7.2's mixed pool comes first in the runtime's; which staircase replaces each capped fixture; the split of the harness work among CI shards.
+
+## 14. Order of work (the plan fixes the tasks)
+
+1. **Ready the ground, no behaviour change, pushed green:** the governance commit, the harness radius as a parameter, the new checks recorded on today's generator (so "before" figures exist), the saved-world case.
+2. **The generator and the runtime, local until complete, one push:** the rule, the window, the edge, springs and reveal, the memo, the coast, the runtime rule, classes, waking, saves, gates, goldens.
+3. **After the push:** links and shots, documents as built, the milestone, the merge with the user's go-ahead, production, the user's check.
+
+'SP7f' joins `STARTED_SPS` in block 2's push, not in the first commit: it activates `C7.waterWall`, which today's water cannot pass. `CURRENT_SP` stays 'SP7d' while SP7e has not started.
+
+| Block | Tasks (**estimate**) |
+|---|---|
+| 1 | 5 |
+| 2 | 15 |
+| 3 | 7 |
+
+## 15. Exit criteria
+
+| Criterion | Checked by |
+|---|---|
+| `wallFront5` and `floodedCeiling2` reach their ends; both coast places filled | scripted readings; the user |
+| Every gate of §8.2 within its bound; `extraVoxels`, `A2.flowClass`, `DT1`, `F4` at 0 | metrics, quick and full (full never run on the prototype) |
+| All permanent water woken: at rest, only seams change; `F1.restState` 0 | metrics |
+| The break that never rests today comes to rest | a fixture; the link of §12 |
+| Decorate p99 under 8 ms in every caves region, or the user's word | the Node bench, extended to the heavy columns |
+| Loading at RD 12 and 16 within +12 % of CPU and +20 MB of today | the load harness |
+| P1 within 4 ms; no single tick above today's worst on F2's two floods | bench |
+| Frames at RD 12 and 16 within G1's bounds | Chrome on the laptop, attended |
+| 68 goldens equal in Node, Bun, Chrome and Firefox | G; `?selftest=1` |
+| CI at or under 6:00 on two cold runs, 20 jobs | GitHub Actions |
+| An older world opens with its blocks | the case of §9; the user |
+
+## 16. Master spec amendments
+
+§10's SP7f entry rewritten as built; §3.9 and §4.11's text on the cap, the window and the coast; §6.4's rows of §8.2; the sentences saying a bump drops saved ticks; SP7e's entry (the runtime rule lava will use; the sim's comments); the backlog gains option C, the border passes and the sea standing above low lakes.
