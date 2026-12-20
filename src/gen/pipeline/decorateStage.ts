@@ -9,7 +9,8 @@
  *   `isInColumnSeed`; every section when a column has no aux B), plus the cross-column seeds of the 40 boundaries between
  *   the window's columns (a fluid voxel beside a seed target across the boundary, `isSeedTarget`), section pairs whose
  *   fluid is uniform on both sides with nothing to tell apart skipped; every seed goes to `settleWindow` over a
- *   `SettleSource` reading the window's proto views' sections (no region copy), with K as the box; `stop()` is polled
+ *   `SettleSource` reading the window's proto views' sections (no region copy), with K as the box. Each column's seeds and
+ *   its two borders' are scanned once per worker and kept (the seed memo, SP7f spec §6.5); `stop()` is polled
  *   inside it once per 1,024 visits. The window's edge is never guessed (SP7f spec §6.3): `settleWindow` gets T's point
  *   functions for the voxels outside (`settleFarOf`) and reads them only where they could change K.
  *   K's changed voxels land in a per-section scratch over the proto fluid. A stop anywhere writes nothing. The springs
@@ -37,11 +38,13 @@
  * - Step 6, the final heightmaps of aux A (`finalHeightmaps.ts`, §3.2), over the final blocks and fluid: the proto's
  *   sections, the settled ones and the overlay's rebuilt ones (`nb.final` is null below Decorated), so WORLD_SURFACE
  *   and MOTION_BLOCKING count the waterfalls. `tintTH` stays 0 (SP8a writes it) and no proto is freed.
+ * `resetSeedMemo` and `seedMemoStatsInto` are the seed memo's test hooks.
  * `decorateStatsInto` is a test and bench hook (the last run's visits, seeds, changed sections, springs, reveal entries,
  * far reads and voxels no entry names). freeze_top_layer (SP8b) is a later step. Never commits: the caller does
  * (`fillColumnD`, `metrics/region.ts`). Follows the gen determinism rules.
  */
 import { MIN_Y, REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS, SETTLE_RADIUS } from '../../core/constants';
+import { colKey } from '../../core/coords';
 import type { ColumnDiff as ColumnDiffT, ColumnView as ColumnViewT, ColumnWriter as ColumnWriterT, NeighborhoodReader as NeighborhoodReaderT } from '../../world/store/api';
 import { NO_FLUID } from '../../world/blocks/fluid';
 import { isPassable } from '../../world/blocks/fluidRules';
@@ -54,6 +57,7 @@ import {
 import { settleFarOf } from '../fluids/springs';
 import { writeFinalHeightmaps } from './finalHeightmaps';
 
+const COL_KEY = colKey;
 const WRITE_HEIGHTMAPS = writeFinalHeightmaps;
 const EMITS = EMIT;
 const Y_MIN = MIN_Y;
@@ -196,30 +200,126 @@ function addSeed(x: number, y: number, z: number): void {
   seeds[nSeeds++] = ((y - Y_MIN) * WIDTH + (z - wz0)) * WIDTH + (x - wx0);
 }
 
-/** The in-column seeds of source column `col` in the sections `mask` names (§1.7). */
-function columnSeeds(col: number, mask: number): void {
-  COLUMN.col = col;
+/**
+ * The seed memo (SP7f spec §6.5), one per worker: what the scans of a source column find, so the 25 windows that hold it
+ * scan it once. A column's own list is good while its proto's stamp is (`protoStamp`), a border's while both columns' are,
+ * so a column freed and made again, or another store's, is scanned anew. Each list keeps its scan's order, so the settle
+ * gets the same seeds in the same order with and without the memo.
+ */
+interface ColumnSeeds {
+  /** The column's stamp: a different one drops the three lists. */
+  readonly stamp: number;
+  own: Int32Array | null;
+  /** The seeds of the border with the +x and with the +z neighbour, and that neighbour's stamp. */
+  east: Int32Array | null;
+  eastStamp: number;
+  south: Int32Array | null;
+  southStamp: number;
+}
+const SEED_MEMO = new Map<number, ColumnSeeds>();
+/** The most columns the memo holds; the one it has held longest goes first. */
+const MEMO_COLUMNS = 1024;
+/** The last run's lists read from the memo, and scanned. */
+let memoHits = 0;
+let memoMisses = 0;
+/** The window's columns' stamps, set once per run. */
+const STAMPS = new Float64Array(SIDE * SIDE);
+
+/** The scans' output: seeds relative to their column, `(y + 64) << 10 | z << 5 | x` with x, z 0 … 16 (grown by doubling). */
+let scanned = new Int32Array(4096);
+let nScanned = 0;
+const NO_SEEDS = new Int32Array(0);
+
+/** Appends the scan's seed at (x, y, z), x and z from the column's corner. */
+function found(x: number, y: number, z: number): void {
+  if (nScanned === scanned.length) {
+    const grown = new Int32Array(scanned.length * 2);
+    grown.set(scanned);
+    scanned = grown;
+  }
+  scanned[nScanned++] = ((y - Y_MIN) << 10) | (z << 5) | x;
+}
+
+/** A copy of what the scan found. */
+const takeScan = (): Int32Array => (nScanned === 0 ? NO_SEEDS : scanned.slice(0, nScanned));
+
+/** The memo's entry of source column `col`, a new one when it has none or another proto's. */
+function seedsOf(col: number): ColumnSeeds {
+  const key = COL_KEY((wx0 >> 4) + (col % SIDE), (wz0 >> 4) + ((col / SIDE) | 0));
+  const stamp = STAMPS[col]!;
+  let m = SEED_MEMO.get(key);
+  if (m === undefined || m.stamp !== stamp) {
+    SEED_MEMO.delete(key);
+    if (SEED_MEMO.size >= MEMO_COLUMNS) SEED_MEMO.delete(SEED_MEMO.keys().next().value!);
+    m = { stamp, own: null, east: null, eastStamp: -1, south: null, southStamp: -1 };
+    SEED_MEMO.set(key, m);
+  }
+  return m;
+}
+
+/** Adds source column `col`'s `list` to the run's seeds. */
+function addSeeds(col: number, list: Int32Array): void {
   const ox = wx0 + 16 * (col % SIDE);
   const oz = wz0 + 16 * ((col / SIDE) | 0);
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i]!;
+    addSeed(ox + (s & 31), Y_MIN + (s >> 10), oz + ((s >> 5) & 31));
+  }
+}
+
+/** The in-column seeds of source column `col`, from the memo or the sections its aux B names (§1.7). */
+function columnSeeds(nb: NeighborhoodReaderT, col: number): void {
+  const m = seedsOf(col);
+  if (m.own === null) {
+    memoMisses++;
+    const b = source(nb, (col % SIDE) - R, ((col / SIDE) | 0) - R).auxB();
+    m.own = scanColumn(col, b === null ? ALL_SECTIONS : b.seedSections[0]!);
+  } else memoHits++;
+  addSeeds(col, m.own);
+}
+
+/** The in-column seeds of source column `col` in the sections `mask` names (§1.7). */
+function scanColumn(col: number, mask: number): Int32Array {
+  COLUMN.col = col;
+  nScanned = 0;
   for (let sy = 0; sy < 24; sy++) {
     if (((mask >>> sy) & 1) === 0 || SRC_FLUID[col * 24 + sy] === DRY) continue;
     for (let i = 0; i < 4096; i++) {
       const lx = i & 15;
       const lz = (i >> 4) & 15;
       const y = Y_MIN + 16 * sy + (i >> 8);
-      if (SEED(COLUMN, lx, y, lz)) addSeed(ox + lx, y, oz + lz);
+      if (SEED(COLUMN, lx, y, lz)) found(lx, y, lz);
     }
   }
+  return takeScan();
+}
+
+/** The cross-column seeds of the boundary between source columns `a` and `b` (`scanBoundary`), from the memo or the scan. */
+function boundarySeeds(a: number, b: number, alongX: boolean): void {
+  const m = seedsOf(a);
+  const stamp = STAMPS[b]!;
+  let list = alongX ? m.east : m.south;
+  if (list === null || (alongX ? m.eastStamp : m.southStamp) !== stamp) {
+    memoMisses++;
+    list = scanBoundary(a, b, alongX);
+    if (alongX) {
+      m.east = list;
+      m.eastStamp = stamp;
+    } else {
+      m.south = list;
+      m.southStamp = stamp;
+    }
+  } else memoHits++;
+  addSeeds(a, list);
 }
 
 /**
  * The cross-column seeds of the boundary between source columns `a` and `b` (`b` the +x neighbour of `a` when `alongX`,
- * else its +z neighbour): a fluid voxel on one side beside a seed target on the other (§4.2). A section pair whose
- * fluid is uniform on both sides, both dry or both fluid, holds no seed and is skipped.
+ * else its +z neighbour), relative to `a`: a fluid voxel on one side beside a seed target on the other (§4.2). A section
+ * pair whose fluid is uniform on both sides, both dry or both fluid, holds no seed and is skipped.
  */
-function boundarySeeds(a: number, b: number, alongX: boolean): void {
-  const ax = wx0 + 16 * (a % SIDE);
-  const az = wz0 + 16 * ((a / SIDE) | 0);
+function scanBoundary(a: number, b: number, alongX: boolean): Int32Array {
+  nScanned = 0;
   for (let sy = 0; sy < 24; sy++) {
     const fa = SRC_FLUID[a * 24 + sy]!;
     const fb = SRC_FLUID[b * 24 + sy]!;
@@ -234,13 +334,12 @@ function boundarySeeds(a: number, b: number, alongX: boolean): void {
         const blz = alongX ? t : 0;
         COLUMN.col = a;
         ACROSS.col = b;
-        if (COLUMN.fluid(alx, y, alz) !== DRY && TARGET(ACROSS, blx, y, blz)) addSeed(ax + alx, y, az + alz);
-        if (ACROSS.fluid(blx, y, blz) !== DRY && TARGET(COLUMN, alx, y, alz)) {
-          addSeed(ax + (alongX ? 16 : t), y, az + (alongX ? t : 16));
-        }
+        if (COLUMN.fluid(alx, y, alz) !== DRY && TARGET(ACROSS, blx, y, blz)) found(alx, y, alz);
+        if (ACROSS.fluid(blx, y, blz) !== DRY && TARGET(COLUMN, alx, y, alz)) found(alongX ? 16 : t, y, alongX ? t : 16);
       }
     }
   }
+  return takeScan();
 }
 
 /** Receives K's settled voxels (after convergence), each into its section's scratch over the proto's fluid. */
@@ -347,11 +446,11 @@ function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): 
       SRC_FLUID[col * 24 + sy] = v.sectionFluid(sy);
       SRC_CAVE[col * 24 + sy] = v.sectionCave(sy);
     }
+    STAMPS[col] = nb.protoStamp((col % SIDE) - R, ((col / SIDE) | 0) - R);
   }
-  for (let col = 0; col < SIDE * SIDE; col++) {
-    const b = source(nb, (col % SIDE) - R, ((col / SIDE) | 0) - R).auxB();
-    columnSeeds(col, b === null ? ALL_SECTIONS : b.seedSections[0]!);
-  }
+  memoHits = 0;
+  memoMisses = 0;
+  for (let col = 0; col < SIDE * SIDE; col++) columnSeeds(nb, col);
   for (let row = 0; row < SIDE; row++) {
     for (let k = 0; k < SIDE - 1; k++) {
       boundarySeeds(row * SIDE + k, row * SIDE + k + 1, true);
@@ -412,6 +511,21 @@ export function decorateStatsInto(out: Int32Array): void {
   out[4] = STATS[4]!;
   out[5] = STATS[5]!;
   out[6] = STATS[6]!;
+}
+
+/** Test hook: empties the seed memo. */
+export function resetSeedMemo(): void {
+  SEED_MEMO.clear();
+}
+
+/**
+ * Test hook: the last run's [hits, misses] of the seed memo (65 lists a run: 25 columns, 40 borders) and the columns it
+ * holds now, into `out[0 … 2]`; a shorter `out` takes its first values.
+ */
+export function seedMemoStatsInto(out: Int32Array): void {
+  out[0] = memoHits;
+  out[1] = memoMisses;
+  out[2] = SEED_MEMO.size;
 }
 
 /**

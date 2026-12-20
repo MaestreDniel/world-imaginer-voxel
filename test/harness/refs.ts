@@ -834,6 +834,7 @@ function referenceFixedPoints(
             const tx = x + out[o]!;
             const ty = y + out[o + 1]!;
             const tz = z + out[o + 2]!;
+            if (far !== null && !inside(tx, ty, tz)) continue;
             if (!inside(tx, ty, tz)) throw new Error(`referenceReveal: an offer outside the region at (${tx}, ${ty}, ${tz})`);
             const t = index(tx, ty, tz);
             const v = out[o + 3]!;

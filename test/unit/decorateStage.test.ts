@@ -12,7 +12,8 @@
  * columns), a run from the window's far side, the shared and replaced entries, the generated-fluid layer, the overlay on
  * settled output, the heightmaps counting a waterfall, the stops, and Review Focus 5's missing source column.
  * SP7f (spec §6.3): the window's edge is never guessed, on generated terrain: a column that water sent the wrong way
- * reached, and the last column the world window lets D run on.
+ * reached, and the last column the world window lets D run on. Its seed memo (§6.5): the same bytes, table and stats with
+ * and without it, over a regenerated neighbour, another store and more columns than it holds.
  * SP7b (spec §3.3, §3.5, D19): D's step 2b, the reveal table of the springs found in the window: the springs and entries
  * `decorateStatsInto` reports on `SETTLE_WINDOWS[0]`'s spring column, and no slot (`REC_REVEAL` −1) for a column with no
  * spring in its window or none of whose voxels a spring's flow enters (rulings P13).
@@ -24,8 +25,8 @@ import { resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { STAGES } from '../../src/core/stage/registry';
 import { hex64, fnv1a64Bytes } from '../../src/core/hash';
-import { decorateStage, decorateStatsInto } from '../../src/gen/pipeline/decorateStage';
-import { createSettleScratch, seedSectionsOf, settleWindow, type SettleSource } from '../../src/gen/fluids/settle';
+import { decorateStage, decorateStatsInto, resetSeedMemo, seedMemoStatsInto } from '../../src/gen/pipeline/decorateStage';
+import { createSettleScratch, seedSectionsOf, settleWindow, type SettleFar, type SettleSource } from '../../src/gen/fluids/settle';
 import { createGenContext, type GenContext } from '../../src/gen/context';
 import { writeFinalHeightmaps } from '../../src/gen/pipeline/finalHeightmaps';
 import { fillColumnD, fillColumnT } from '../../src/metrics/region';
@@ -423,33 +424,38 @@ const X0 = 16 * KX;
 const Z0 = 16 * KZ;
 const water = (level: number, falling = false, unsettled = false): number => packFluid(FLUID_WATER, level, falling, unsettled);
 
+/** A voxel's state << 8 | fluid, by world position. */
+type WorldFn = (x: number, y: number, z: number) => number;
+
 /**
- * A 5 × 5 store around (KX, KZ) built through `setProto`: each voxel `world(x, y, z)` (state << 8 | fluid), cave byte 0;
- * aux B's `seedSections` is `seedSectionsOf` over the column, as T writes it. Columns `skip` names stay unclaimed.
+ * Claims column (cx, cz) of `s` and commits it at Proto through `setProto`: each voxel `world(x, y, z)`, cave byte 0; aux
+ * B's `seedSections` is `seedSectionsOf` over the column, as T writes it.
  */
-function synthetic(world: (x: number, y: number, z: number) => number, skip: (cx: number, cz: number) => boolean = () => false): VoxelStore {
-  const s = createStore({ shared: true, maxBlockBytes: 16 * MiB, maxByteBytes: 16 * MiB });
+function claimProto(s: VoxelStore, world: WorldFn, cx: number, cz: number): void {
   const blocks = new Uint16Array(4096);
   const fluid = new Uint8Array(4096);
   const solid = new Uint8Array(98304);
   const fluids = new Uint8Array(98304);
-  for (let cz = KZ - R; cz <= KZ + R; cz++) {
-    for (let cx = KX - R; cx <= KX + R; cx++) {
-      if (skip(cx, cz)) continue;
-      const w = s.claimColumn(cx, cz, 0);
-      for (let sy = 0; sy < SECTIONS; sy++) {
-        for (let i = 0; i < 4096; i++) {
-          const v = world(16 * cx + (i & 15), 16 * sy + (i >> 8) - 64, 16 * cz + ((i >> 4) & 15));
-          blocks[i] = v >>> 8;
-          fluid[i] = v & 255;
-          solid[4096 * sy + i] = v >>> 8 === AIR ? 0 : 1;
-          fluids[4096 * sy + i] = v & 255;
-        }
-        w.setProto(sy, blocks, fluid);
-      }
-      w.auxB().seedSections[0] = seedSectionsOf(solid, fluids);
-      w.commit(1);
+  const w = s.claimColumn(cx, cz, 0);
+  for (let sy = 0; sy < SECTIONS; sy++) {
+    for (let i = 0; i < 4096; i++) {
+      const v = world(16 * cx + (i & 15), 16 * sy + (i >> 8) - 64, 16 * cz + ((i >> 4) & 15));
+      blocks[i] = v >>> 8;
+      fluid[i] = v & 255;
+      solid[4096 * sy + i] = v >>> 8 === AIR ? 0 : 1;
+      fluids[4096 * sy + i] = v & 255;
     }
+    w.setProto(sy, blocks, fluid);
+  }
+  w.auxB().seedSections[0] = seedSectionsOf(solid, fluids);
+  w.commit(1);
+}
+
+/** A 5 × 5 store around (KX, KZ), `east` more columns to +x, each `claimProto`'s. Columns `skip` names stay unclaimed. */
+function synthetic(world: WorldFn, skip: (cx: number, cz: number) => boolean = () => false, east = 0): VoxelStore {
+  const s = createStore({ shared: true, maxBlockBytes: 16 * MiB, maxByteBytes: 16 * MiB });
+  for (let cz = KZ - R; cz <= KZ + R; cz++) {
+    for (let cx = KX - R; cx <= KX + R + east; cx++) if (!skip(cx, cz)) claimProto(s, world, cx, cz);
   }
   return s;
 }
@@ -683,6 +689,124 @@ describe("D's settle (SP7a spec §4.2, D22, D23)", () => {
   });
 });
 
+describe("D's seed memo (SP7f spec §6.5)", () => {
+  /**
+   * Rock below y 60, air above, with water that seeds inside columns and across their borders: single sources over the
+   * floor, placed by a hash of their position and `salt`, and a spring in a rock pillar of every column.
+   */
+  const watery = (salt: number): WorldFn => (x, y, z) => {
+    if (y < 60) return STONE << 8;
+    const [lx, lz] = [x & 15, z & 15];
+    if (lx >= 10 && lx <= 12 && lz >= 4 && lz <= 6 && y < 72) return lx === 10 && lz === 5 && y === 70 ? (AIR << 8) | WATER_SOURCE : STONE << 8;
+    return y < 64 && (Math.imul(x * 73 + y * 179 + z * 283 + salt, 0x9e3779b1) >>> 24) === 0 ? (AIR << 8) | WATER_SOURCE : AIR << 8;
+  };
+  interface Ran { fluid: string; table: number[] | null; stats: number[] }
+  /** D of (cx, cz) to Decorated: its final fluid's digest, its reveal table and the run's stats. */
+  const ran = (s: VoxelStore, cx: number, cz: number): Ran => {
+    expect(fillColumnD(s, ctx, cx, cz, NEVER)).toBe(true);
+    const stats = new Int32Array(7);
+    decorateStatsInto(stats);
+    const f = s.final(cx, cz)!;
+    const fluid = new Uint8Array(98304);
+    for (let sy = 0; sy < SECTIONS; sy++) {
+      const e = f.sectionFluid(sy);
+      if (typeof e === 'number') fluid.fill(e, 4096 * sy, 4096 * (sy + 1));
+      else fluid.set(e, 4096 * sy);
+    }
+    const table = f.revealTable();
+    return { fluid: hex64(fnv1a64Bytes(fluid)), table: table === null ? null : [...table], stats: [...stats] };
+  };
+  /** `ran` from a cleared memo. */
+  const fresh = (s: VoxelStore, cx: number, cz: number): Ran => {
+    resetSeedMemo();
+    return ran(s, cx, cz);
+  };
+  /** The last run's hits and misses, then the columns the memo holds. */
+  const memo = (): number[] => {
+    const out = new Int32Array(3);
+    seedMemoStatsInto(out);
+    return [...out];
+  };
+
+  test("K then K + 1: the second run reads 51 of its 65 lists from the memo, and both give what a cleared memo gives", () => {
+    const want = synthetic(watery(1), undefined, 1);
+    const wanted = [fresh(want, KX, KZ), fresh(want, KX + 1, KZ)];
+    for (const w of wanted) expect(Math.min(w.stats[1]!, w.stats[2]!, w.stats[3]!, w.stats[4]!), 'seeds, changed sections, springs, entries').toBeGreaterThan(0);
+    const s = synthetic(watery(1), undefined, 1);
+    resetSeedMemo();
+    const first = ran(s, KX, KZ);
+    expect(memo()).toEqual([0, 65, 25]);
+    const second = ran(s, KX + 1, KZ);
+    expect(memo()).toEqual([51, 14, 30]);
+    expect([first, second]).toEqual(wanted);
+  });
+
+  test('a neighbour freed, claimed again and filled with other water: K settles the new water', () => {
+    const swapped = (cx: number, cz: number): boolean => cx === KX + 1 && cz === KZ;
+    const want = synthetic(watery(1), swapped);
+    claimProto(want, watery(2), KX + 1, KZ);
+    const wanted = fresh(want, KX, KZ);
+
+    const s = synthetic(watery(1));
+    resetSeedMemo();
+    // A first run of K, not committed, fills the memo.
+    expect(decorateStage(ctx, s.neighborhood(KX, KZ), s.reopenColumn(KX, KZ, 1), NEVER)).toBe(true);
+    const old = new Int32Array(7);
+    decorateStatsInto(old);
+    s.freeColumn(KX + 1, KZ);
+    claimProto(s, watery(2), KX + 1, KZ);
+    expect(ran(s, KX, KZ)).toEqual(wanted);
+    // Its own list and its four borders.
+    expect(memo()).toEqual([60, 5, 25]);
+    expect([...old], 'the old water gives another run').not.toEqual(wanted.stats);
+  });
+
+  test('two stores with the same coordinates and other water: nothing of the first serves the second', () => {
+    const wanted = fresh(synthetic(watery(2)), KX, KZ);
+    const a = fresh(synthetic(watery(1)), KX, KZ);
+    const b = ran(synthetic(watery(2)), KX, KZ);
+    expect(memo()).toEqual([0, 65, 25]);
+    expect(b).toEqual(wanted);
+    expect(b.fluid).not.toBe(a.fluid);
+  });
+
+  test('a strip of 1,100 columns: the memo holds 1,024, and every run gives what a cleared memo gives', () => {
+    const LENGTH = 1100 / 5;
+    const rock = new Uint16Array(4096).fill(STONE);
+    const air = new Uint16Array(4096).fill(AIR);
+    const dry = new Uint8Array(4096).fill(NO_FLUID);
+    /** Rock to y 63 and, on it, one source a column, its place a hash of the column; without aux B, so every section is scanned. */
+    const claim = (s: VoxelStore, cx: number, cz: number): void => {
+      const w = s.claimColumn(cx, cz, 0);
+      const wet = dry.slice();
+      wet[Math.imul(cx * 73 + cz * 283 + 1, 0x9e3779b1) >>> 24] = WATER_SOURCE;
+      for (let sy = 0; sy < SECTIONS; sy++) w.setProto(sy, sy < 8 ? rock : air, sy === 8 ? wet : dry);
+      w.commit(1);
+    };
+    /** D along the strip's middle row, the columns behind it freed. */
+    const along = (run: (s: VoxelStore, cx: number, cz: number) => Ran, each: (cx: number) => void): Ran[] => {
+      const s = createStore({ shared: false, maxBlockBytes: 16 * MiB, maxByteBytes: 16 * MiB });
+      const out: Ran[] = [];
+      for (let x = 0; x < LENGTH; x++) {
+        for (let z = 0; z < 5; z++) claim(s, x, z);
+        if (x < 4) continue;
+        out.push(run(s, x - R, R));
+        each(x);
+        for (let z = 0; z < 5; z++) s.freeColumn(x - 4, z);
+      }
+      return out;
+    };
+    const wanted = along(fresh, () => {});
+    expect(wanted.every((w) => w.stats[2]! > 0), 'every column changes').toBe(true);
+    resetSeedMemo();
+    const counts: number[][] = [];
+    expect(along(ran, () => { counts.push(memo()); })).toEqual(wanted);
+    expect(counts[0]).toEqual([0, 65, 25]);
+    expect(counts.slice(1).every(([hits, misses]) => hits === 51 && misses === 14)).toBe(true);
+    expect(counts.at(-1)![2]).toBe(1024);
+  });
+});
+
 describe("the settle's window edge on generated terrain (SP7f spec §6.3)", () => {
   /** A store holding T of `c`'s 5 × 5 round (cx, cz). */
   const filled = (c: GenContext, cx: number, cz: number): VoxelStore => {
@@ -740,13 +864,24 @@ describe("the settle's window edge on generated terrain (SP7f spec §6.3)", () =
 
   test("the world's edge (Review Focus 3): the last decorated column at +x equals the windowed reference, with nothing read beyond the limit", () => {
     const cx = WINDOW_HALF / 16 - 1 - R;
-    const cz = 2;
+    // A row where the reference's search meets voxels past the limit.
+    const cz = 47;
     const s = filled(ctx, cx, cz);
-    const far = settleFarOf(ctx);
+    const open = settleFarOf(ctx);
+    let past = 0;
+    const far: SettleFar = {
+      solid(x, y, z) {
+        if (x >= WINDOW_HALF) past++;
+        return open.solid(x, y, z);
+      },
+      fluid: (x, y, z) => open.fluid(x, y, z),
+    };
     // Closed beyond the limit, where a point probe would throw, and at the bedrock row.
     expect([far.solid(WINDOW_HALF, 60, 0), far.fluid(WINDOW_HALF, 60, 0)]).toEqual([true, NO_FLUID]);
     expect(far.solid(WINDOW_HALF - 1, MIN_Y, 0)).toBe(true);
+    past = 0;
     const want = windowedReference(regionView(s, cx - R, cz - R, 2 * R + 1, 2 * R + 1), cx, cz, R, far);
+    expect(past, 'the voxels past the limit the reference asks for').toBeGreaterThan(0);
     expect(fillColumnD(s, ctx, cx, cz, NEVER)).toBe(true);
     const got = s.final(cx, cz)!;
     let differ = 0;

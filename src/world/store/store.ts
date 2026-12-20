@@ -247,6 +247,12 @@ function voxelOf(lx: number, y: number, lz: number): number {
  */
 let nextStoreId = 1;
 
+/**
+ * The next serial of a store object of this thread, the high part of `protoStamp` (SP7f spec §6.5). Not the store id, which
+ * a worker's own store can share with one it attached from another thread.
+ */
+let nextSerial = 1;
+
 export function createStore(opts: StoreOptions): VoxelStore {
   const { shared } = opts;
   const pass = opts.pass ?? DEFAULT_PASS;
@@ -289,6 +295,7 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
   const { retire } = reclaimer;
   const { pass } = h;
   const ints = table.ints;
+  const stampBase = nextSerial++ * 0x100000000;
 
   /**
    * The proto (`final` false) or final view of the record at `base`, holding (cx, cz); a proto view with `generated`
@@ -378,6 +385,12 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
   /** The record base of (cx, cz) when it holds that column at status ≥ `min`, else −1 (`committedIn`). */
   function committed(cx: number, cz: number, min: number): number {
     return committedIn(cx, cz, min, STATUS_PUBLISHED);
+  }
+
+  /** The record base of (cx, cz) when it holds a live proto set (status ≥ Proto and the alive bit), else −1. */
+  function protoBase(cx: number, cz: number): number {
+    const base = committed(cx, cz, STATUS_PROTO);
+    return base < 0 || (Atomics.load(ints, base + REC_PROTO_FLAGS) & PROTO_ALIVE) === 0 ? -1 : base;
   }
 
   /**
@@ -806,13 +819,12 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
     },
 
     proto(cx, cz) {
-      const base = committed(cx, cz, STATUS_PROTO);
-      return base < 0 || (Atomics.load(ints, base + REC_PROTO_FLAGS) & PROTO_ALIVE) === 0 ? null : view(base, cx, cz, false);
+      const base = protoBase(cx, cz);
+      return base < 0 ? null : view(base, cx, cz, false);
     },
 
     hasProto(cx, cz) {
-      const base = committed(cx, cz, STATUS_PROTO);
-      return base >= 0 && (Atomics.load(ints, base + REC_PROTO_FLAGS) & PROTO_ALIVE) !== 0;
+      return protoBase(cx, cz) >= 0;
     },
 
     final(cx, cz) {
@@ -821,8 +833,8 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
     },
 
     generated(cx, cz) {
-      const base = committed(cx, cz, STATUS_PROTO);
-      return base < 0 || (Atomics.load(ints, base + REC_PROTO_FLAGS) & PROTO_ALIVE) === 0 ? null : view(base, cx, cz, false, true);
+      const base = protoBase(cx, cz);
+      return base < 0 ? null : view(base, cx, cz, false, true);
     },
 
     neighborhood(cx, cz) {
@@ -841,6 +853,11 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
         final(dx, dz) {
           check(dx, dz, 1);
           return store.final(cx + dx, cz + dz);
+        },
+        protoStamp(dx, dz) {
+          check(dx, dz, SETTLE_RADIUS);
+          const base = protoBase(cx + dx, cz + dz);
+          return base < 0 ? -1 : stampBase + (foundGen >>> 0);
         },
         versions() {
           const out = new Int32Array(18);

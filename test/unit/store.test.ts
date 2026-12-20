@@ -1121,6 +1121,40 @@ describe.each([true, false])('shared %s', (shared) => {
     expect(() => s.versionsInto(20, -20, new Int32Array(17))).toThrow(RangeError);
   });
 
+  test('protoStamp: −1 without a proto, else a value of the store and the claim: the same until the column is freed, another after', () => {
+    const s = newStore();
+    const n = s.neighborhood(5, 7);
+    expect(n.protoStamp(2, -2)).toBe(-1);
+    const fill = (t: VoxelStore): void => {
+      const w = t.claimColumn(7, 5, 0);
+      w.setProto(0, words(1), bytes(0));
+      if (t === s) expect(n.protoStamp(2, -2), 'claimed, not committed').toBe(-1);
+      w.commit(1);
+    };
+    fill(s);
+    const first = n.protoStamp(2, -2);
+    expect(first).toBeGreaterThan(0);
+    expect(Number.isSafeInteger(first)).toBe(true);
+    expect([n.protoStamp(2, -2), s.neighborhood(6, 5).protoStamp(1, 0)]).toEqual([first, first]);
+    s.reopenColumn(7, 5, 1).commit(2);
+    expect(n.protoStamp(2, -2), 'D keeps the proto').toBe(first);
+    s.freeProto(7, 5);
+    expect(n.protoStamp(2, -2)).toBe(-1);
+    s.freeColumn(7, 5);
+    expect(n.protoStamp(2, -2)).toBe(-1);
+    fill(s);
+    const again = n.protoStamp(2, -2);
+    expect(again).toBeGreaterThan(0);
+    expect(again).not.toBe(first);
+    // Another store in the same state, and one attached to the same buffers, answer otherwise.
+    const t = newStore();
+    fill(t);
+    expect(t.table.generation(t.table.find(7, 5))).toBe(1);
+    expect([first, again]).not.toContain(t.neighborhood(5, 7).protoStamp(2, -2));
+    expect(attachStore(t.handles()).neighborhood(5, 7).protoStamp(2, -2)).not.toBe(t.neighborhood(5, 7).protoStamp(2, -2));
+    expect(() => n.protoStamp(3, 0)).toThrow(RangeError);
+  });
+
   test("lightAt and heightAt read a Published column; −1 and null at status 2 and for an absent column; heightAt('motionBlocking', …) equals final().aux().motionBlocking at the same position", () => {
     const s = newStore();
     const kinds = ['worldSurfaceWG', 'oceanFloorWG', 'worldSurface', 'motionBlocking', 'oceanFloor', 'lightBlocking'] as const;

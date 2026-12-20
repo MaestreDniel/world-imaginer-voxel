@@ -334,7 +334,11 @@ export function shareEighths(n: number, sides: Int32Array, out: Int32Array, lead
 
 /** The ints of one offer in `ruleOffers`' output: dx, dy, dz, value. */
 export const OFFER_STRIDE = 4;
+/** `ruleOffers`' return: the bits of its count, and the bit set when offers depend on voxels the reader does not know. */
+export const OFFERS_COUNT = 15;
+export const OFFERS_UNCERTAIN = 16;
 const STRIDE = OFFER_STRIDE;
+const UNCERTAIN = OFFERS_UNCERTAIN;
 
 /** Writes one offer tuple at tuple index n. */
 function put(out: Int32Array, n: number, dx: number, dy: number, dz: number, value: number): void {
@@ -348,9 +352,9 @@ function put(out: Int32Array, n: number, dx: number, dy: number, dz: number, val
 /**
  * One application of §4.1's rules at a voxel u holding `value` of `type` (SP7a spec §4.1, D22; with no distance limit,
  * SP7f spec §6.1): writes u's offers into `out` as tuples of `OFFER_STRIDE` ints (dx, dy, dz, value), at most 9 (the
- * fall, four spreads, four new sources: 36 ints), and returns their count, plus 16 when what `r` does not know decides
- * some of them (below). Every fluid read is the proto's (`r.protoFluid`); a voxel holding the other type's proto fluid is
- * `block`; abyss air is no exception (rulings R23).
+ * fall, four spreads, four new sources: 36 ints), and returns their count, plus `OFFERS_UNCERTAIN` when what `r` does
+ * not know decides some of them (below). Every fluid read is the proto's (`r.protoFluid`); a voxel holding the other
+ * type's proto fluid is `block`; abyss air is no exception (rulings R23).
  * - **Fall:** the voxel below, when passable and not a proto source of `type`: falling.
  * - **Spread:** when u is a source, or its voxel below is not passable or holds `type` in the proto: level k (0 for a
  *   source or falling u, its level otherwise) spreads `nextLevel(type, k)` to the sides in `nearestDropDirsFor` (its
@@ -387,7 +391,7 @@ export function ruleOffers(type: number, r: FluidRuleReader, x: number, y: numbe
       if (unknownAny !== 0) {
         const sure = dirs & unknownAll;
         const allowed = dirs | unknownAny;
-        if (sure !== allowed) uncertain = 16;
+        if (sure !== allowed) uncertain = UNCERTAIN;
         dirs = r.allow === true ? allowed : sure;
       }
       for (let f = 0; f < 4; f++) if ((dirs & (1 << f)) !== 0) put(out, n++, SIDE_DX[f]!, 0, SIDE_DZ[f]!, 1 + next);
@@ -405,7 +409,7 @@ export function ruleOffers(type: number, r: FluidRuleReader, x: number, y: numbe
         let unknown = 0;
         for (let g = 0; g < 4; g++) if (isUnknown(r, tx + SIDE_DX[g]!, tz + SIDE_DZ[g]!)) unknown++;
         if (sources + unknown >= 2) {
-          uncertain = 16;
+          uncertain = UNCERTAIN;
           if (r.allow === true) sources = 2;
         }
       }

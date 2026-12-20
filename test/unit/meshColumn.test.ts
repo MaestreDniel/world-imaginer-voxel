@@ -192,6 +192,7 @@ function countingFinals(nb: NeighborhoodReader): { nb: NeighborhoodReader; calls
       cx: nb.cx,
       cz: nb.cz,
       proto: (dx, dz) => nb.proto(dx, dz),
+      protoStamp: (dx, dz) => nb.protoStamp(dx, dz),
       final(dx, dz) {
         n++;
         return nb.final(dx, dz);

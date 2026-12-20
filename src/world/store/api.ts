@@ -239,8 +239,9 @@ export interface ProtoWriter {
 }
 
 /**
- * The columns around (cx, cz) (SP3a spec §3.5), integer offsets: `proto` answers for |dx|, |dz| ≤ `SETTLE_RADIUS` (D's
- * settle window, its 5 × 5: SP7f), `final` for the 3 × 3 (light and mesh); beyond, a `RangeError`. Consumed from SP4.
+ * The columns around (cx, cz) (SP3a spec §3.5), integer offsets: `proto` and `protoStamp` answer for |dx|, |dz| ≤
+ * `SETTLE_RADIUS` (D's settle window, its 5 × 5: SP7f), `final` for the 3 × 3 (light and mesh); beyond, a `RangeError`.
+ * Consumed from SP4.
  */
 export interface NeighborhoodReader {
   readonly cx: number;
@@ -248,6 +249,13 @@ export interface NeighborhoodReader {
   /** null for an absent column (not in the store, or not yet at the status the set needs). */
   proto(dx: number, dz: number): ColumnView | null;
   final(dx: number, dz: number): ColumnView | null;
+  /**
+   * Which proto `proto(dx, dz)` reads (SP7f spec §6.5), −1 where it is null: a number that stays the same while the column
+   * keeps its record and changes once it is freed and claimed again, and that no other store opened by this thread gives. It
+   * does not tell the column: a key needs the coordinates too. A proto rewritten by `reopenProto` keeps it (T is pure). Only
+   * this thread's stamps compare.
+   */
+  protoStamp(dx: number, dz: number): number;
   /**
    * A new Int32Array(18): the 3 × 3 in (dz, dx) order from (−1, −1), blockVersion then lightVersion per column,
    * −1 for an absent column (record free, held by another column, or claimed and not yet committed).

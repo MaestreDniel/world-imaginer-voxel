@@ -475,6 +475,7 @@ interface ColumnView { block(lx:number, y:number, lz:number): number; fluid(lx:n
   aux(): AuxView | null; auxB(): AuxBView | null /* null when the column has no such slot; auxB amended by SP3b */;
   revealTable(): Uint32Array|null /* the reveal table's 3 + count words in its slot, null when int 14 is −1 (SP7b) */ }
 interface NeighborhoodReader { proto(dx:number, dz:number): ColumnView | null; final(dx:number, dz:number): ColumnView | null;
+  protoStamp(dx:number, dz:number): number /* which proto that is, -1 without one: the store's serial × 2^32 + the record's generation; D's seed memo keys on it (SP7f) */;
   versions(): Int32Array /* 3x3 in (dz, dx) order, blockVersion then lightVersion, -1 when absent */;
   versionsInto(out: Int32Array): void /* the same 18 values into a caller's array, allocation-free (SP4b) */ }
 interface SectionMesh { secKey:number; pass:0|1|2; quads:number; position:Uint8Array /*Uint8x4*/; data:Uint32Array; index:Uint32Array;

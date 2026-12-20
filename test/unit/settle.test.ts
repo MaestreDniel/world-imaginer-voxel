@@ -559,7 +559,7 @@ describe('settleWindow: the two phases, spring seeds withheld then added (SP7b s
 describe('settleWindow: the window\'s edge, never guessed (SP7f spec §6.3)', () => {
   /** A source 4 blocks from the window's east edge (x 16) on a plane: only the voxels outside say where it goes. */
   const nearEdge = (): World => plane().setFluid(12, 1, 0, WATER_SOURCE);
-  /** A plane (y ≤ 0) outside the window too, with a hole under (17, 1, 0) when `hole`; `reads` counts the voxels asked. */
+  /** A plane (y ≤ 0) outside the window too, with a hole under (16, 1, 0) when `hole`; `reads` counts the voxels asked. */
   const planeFar = (hole: boolean): SettleFar & { reads: number } => ({
     reads: 0,
     solid(x, y, z) { this.reads++; return y <= 0 && !(hole && x === 16 && y === 0 && z === 0); },

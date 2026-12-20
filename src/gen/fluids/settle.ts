@@ -44,7 +44,9 @@
 import { caveBiomeOf, HEIGHT, MIN_Y } from '../../core/constants';
 import { Xoshiro128 } from '../../core/rng';
 import { FLUID_LAVA, FLUID_WATER, NO_FLUID, fluidType, packFluid } from '../../world/blocks/fluid';
-import { FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, OFFER_STRIDE, isPassable, ruleOffers } from '../../world/blocks/fluidRules';
+import {
+  FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, OFFER_STRIDE, OFFERS_COUNT, OFFERS_UNCERTAIN, isPassable, ruleOffers,
+} from '../../world/blocks/fluidRules';
 import type { FluidRuleReader } from '../../world/blocks/fluidRules';
 import { FLUID_MODE } from '../../world/blocks/index';
 
@@ -64,9 +66,8 @@ const VALUE_SOURCE = FLUID_VALUE_SOURCE;
 const PASSABLE = isPassable;
 const OFFERS = ruleOffers;
 const STRIDE = OFFER_STRIDE;
-/** `ruleOffers`' return: the count, and the bit set when some offers depend on voxels the reader does not know. */
-const OFFERS_COUNT = 15;
-const OFFERS_UNCERTAIN = 16;
+const COUNT_BITS = OFFERS_COUNT;
+const UNCERTAIN = OFFERS_UNCERTAIN;
 const MODES = FLUID_MODE;
 
 /**
@@ -495,8 +496,8 @@ function fixedPoint(type: number, s: Scratch, stop: () => boolean, visits: numbe
     const y = Y_MIN + ((key / (w * w)) | 0);
     const ret = OFFERS(type, s.reader, x, y, z, (water ? s.vW : s.vL)[e]!, out);
     const rest = s.flags[e]! & ~(FLAG_QUEUED | unsure);
-    s.flags[e] = (ret & OFFERS_UNCERTAIN) !== 0 ? rest | unsure : rest;
-    const count = ret & OFFERS_COUNT;
+    s.flags[e] = (ret & UNCERTAIN) !== 0 ? rest | unsure : rest;
+    const count = ret & COUNT_BITS;
     for (let o = 0; o < count * STRIDE; o += STRIDE) {
       const tx = x + out[o]!;
       const ty = y + out[o + 1]!;

@@ -405,6 +405,7 @@ function finalsOnce(nb: NeighborhoodReader): NeighborhoodReader {
     cx: nb.cx,
     cz: nb.cz,
     proto: (dx, dz) => nb.proto(dx, dz),
+    protoStamp: (dx, dz) => nb.protoStamp(dx, dz),
     final(dx, dz) {
       if ((dx !== -1 && dx !== 0 && dx !== 1) || (dz !== -1 && dz !== 0 && dz !== 1)) {
         throw new RangeError(`meshColumnPayload: neighbour (${dx}, ${dz}) outside the 3 × 3`);

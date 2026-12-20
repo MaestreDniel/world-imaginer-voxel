@@ -175,8 +175,9 @@ export function springProbesOf(ctx: GenContext): SpringProbes {
 
 /**
  * What lies outside a settle window of `ctx`'s world (SP7f spec §6.3): T's solidity and proto fluid from `springProbesOf`,
- * so blind to springs (one always has rock above it, so it is never the drop under a searched voxel); closed, never
- * probed, at y ≤ −64 and outside the world window.
+ * so blind to springs. One always has rock above it, so it is never the drop under a searched voxel; it could be the
+ * second source that makes a new one, and then the settle misses water, never adds any. Closed, never probed, at y ≤ −64
+ * and outside the world window.
  */
 export function settleFarOf(ctx: GenContext): SettleFar {
   const p = springProbesOf(ctx);

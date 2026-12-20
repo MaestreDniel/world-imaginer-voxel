@@ -32,7 +32,7 @@
 import { HEIGHT, MIN_Y, REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS, REVEAL_HOP_BITS } from '../../core/constants';
 import { packRevealEntry, revealOffsetOf, revealPairBit } from '../../core/revealEntry';
 import { FLUID_LAVA, FLUID_WATER, NO_FLUID, fluidType, packFluid } from '../../world/blocks/fluid';
-import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, OFFER_STRIDE, isPassable, ruleOffers } from '../../world/blocks/fluidRules';
+import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, OFFER_STRIDE, OFFERS_COUNT, isPassable, ruleOffers } from '../../world/blocks/fluidRules';
 import { AIR, FLUID_MODE } from '../../world/blocks/index';
 import { createSettleWindowReader } from './settle';
 import type { SettleOutside, SettleSource, SettleWindowReader } from './settle';
@@ -121,8 +121,7 @@ const PAIR_BIT = revealPairBit;
 const typeOf = fluidType;
 const OFFERS = ruleOffers;
 const STRIDE = OFFER_STRIDE;
-/** The count in `ruleOffers`' return (bit 4: offers that depend on unknown voxels). */
-const OFFERS_COUNT = 15;
+const COUNT_BITS = OFFERS_COUNT;
 const VALUE_SOURCE = FLUID_VALUE_SOURCE;
 const NEW_READER = createSettleWindowReader;
 const VALUE_DRY = FLUID_VALUE_DRY;
@@ -363,7 +362,7 @@ function columnRounds(type: number, offset: number, sc: Scratch, springs: Int32A
       const z = sc.z0 + (((key / w) | 0) % w);
       const y = Y_MIN + ((key / (w * w)) | 0);
       states++;
-      const count = OFFERS(type, r0, x, y, z, sc.snap[i]!, out) & OFFERS_COUNT;
+      const count = OFFERS(type, r0, x, y, z, sc.snap[i]!, out) & COUNT_BITS;
       for (let o = 0; o < count * STRIDE; o += STRIDE) {
         const tx = x + out[o]!;
         const tz = z + out[o + 2]!;
