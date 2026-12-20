@@ -462,6 +462,8 @@ metricTest('T4', ['floorSd', 'exposedBedrock', 'deepFloor'], async () => {
  * `dryPitsBelowSea` (the share of `landTopsBelowSea`'s population whose floor lies below 63 with no water above, read
  * on T: the pre-settle reading, as today, SP7a spec §13.2; the caves metric's water parts record a pits count
  * after settle over every low position of their regions, `test/harness/water.ts`, not compared with this one),
+ * `filledHollowShare` (over the same population, the positions `landTopsBelowSea` counts whose water only SP7f's fill put
+ * there: `surfaceScatter.ts`' `filledHollow`, SP7f spec §8.2),
  * `lakeRimIslets` (land tops with an ocean-family biome at a corner with 0 < lakeMask < 1, as a
  * share of all positions), `oceanBiomeLandTops` (every land top with an ocean-family biome, as a share of all positions:
  * mostly sea-class density islands, the rim islets are a small part of it), `shorelineFringe` (near-shore positions, Chebyshev distance ≤ 2 inside the column from a
@@ -544,6 +546,9 @@ metricTest('B4', ['snowInDesert', 'coastBandBeachVoxel', 'landTopsBelowSea'], as
     // On T, before settle (SP7a §13.2; header).
     rec[`dryPitsBelowSea.${p}`] = share(a.landBiomeDryBelow, a.landBiome);
     rec[`landTopsBelowSeaCount.${p}`] = a.landBiomeWetBelow;
+    // Of those, the hollows SP7f fills (its spec §8.2, approval II; `filledHollow`), over the same population.
+    rec[`filledHollowShare.${p}`] = share(a.landBiomeFilledHollow, a.landBiome);
+    rec[`filledHollowCount.${p}`] = a.landBiomeFilledHollow;
     rec[`lakeRimIslets.${p}`] = share(a.islets, a.positions);
     rec[`lakeRimIsletCount.${p}`] = a.islets;
     rec[`oceanBiomeLandTops.${p}`] = share(a.oceanOnLand, a.positions);

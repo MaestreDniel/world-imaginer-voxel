@@ -21,7 +21,7 @@ import { paramsWith } from '../harness/gen';
 import { createGenContext } from '../../src/gen/context';
 import { readSlices, sliceOf, writeSlice } from '../harness/columnSlices';
 import { analyseColumnsThreaded, columnPassThreaded, type ColumnPass } from '../harness/surfaceAnalysis';
-import { createSurfaceColumnAnalyser, mergeSurfaceAcc, newSurfaceAcc, type SurfaceAcc } from '../harness/surfaceScatter';
+import { createSurfaceColumnAnalyser, filledHollow, mergeSurfaceAcc, newSurfaceAcc, type SurfaceAcc } from '../harness/surfaceScatter';
 import { createTaskHandler, type SurfaceScatterReply } from '../harness/surfaceScatterWorker';
 import { newScattered, scatterColumns, scatterColumnsThreaded, SCATTER_PROFILES, sumScattered } from '../harness/terrainScatter';
 
@@ -97,6 +97,14 @@ describe('SurfaceAcc', () => {
     const kind = newSurfaceAcc();
     fields(kind)['buried'] = new Float64Array(1);
     expect(() => mergeSurfaceAcc(newSurfaceAcc(), kind)).toThrow(/buried/);
+  });
+});
+
+describe('filledHollow (SP7f spec §8.2, approval II)', () => {
+  test('a wet position is a filled hollow when its 2D level gives no water and no cave-tagged water lies over its floor', () => {
+    expect(filledHollow(-Infinity, false)).toBe(true);
+    expect(filledHollow(63, false)).toBe(false);
+    expect(filledHollow(-Infinity, true)).toBe(false);
   });
 });
 

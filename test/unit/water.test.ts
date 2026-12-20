@@ -17,6 +17,7 @@ import type { Seed64 } from '../../src/core/hash';
 import { resolveProfile } from '../../src/core/params/profiles';
 import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
+import { buildColumnSample, newColumnSample, readLevel } from '../../src/gen/column/columnStage';
 import { createGenContext } from '../../src/gen/context';
 import { createSettleScratch } from '../../src/gen/fluids/settle';
 import { newSpringList, springTries, type SpringList } from '../../src/gen/fluids/springs';
@@ -28,13 +29,13 @@ import { FACE_UP } from '../../src/world/blocks/kinds';
 import { SECTIONS } from '../../src/world/store/columnTable';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
-import { spreadSides } from '../harness/caveMetrics';
+import { emptyCaveGrid, spreadSides } from '../harness/caveMetrics';
 import { meshFaceCounts, referenceSettle, referenceSettleKey, referenceSettleOrigins } from '../harness/refs';
 import { GROUP_LAKE, GROUP_RIVER, GROUP_SEA, permanenceReference } from '../harness/permanenceRef';
 import { genRegion, regionView, type RegionView } from '../harness/region';
 import {
-  a2Parts, a2RegionCounts, a5Examples, a5Parts, a5RegionCounts, lakeAirAdjacentCount, lakeSpillCount, loadWaterRegion, ORIGIN_AQUIFER, ORIGIN_SKY_OPEN,
-  ORIGIN_SPRING, pooledClarkEvans, protoRuleReader, regionSpringList, regionVoxelOf, SPILL_SLOPE_MIN, SPRING_FRONT_R, springFacts, springFront, springsOfRegion,
+  a2Parts, a2RegionCounts, a5Examples, a5Parts, a5RegionCounts, lakeAirAdjacentCount, lakeSpillCount, loadWaterRegion, noLevelMaskOf, ORIGIN_AQUIFER, ORIGIN_SKY_OPEN,
+  ORIGIN_SPRING, pondCounts, pooledClarkEvans, protoRuleReader, regionSpringList, regionVoxelOf, SPILL_SLOPE_MIN, SPRING_FRONT_R, springFacts, springFront, springsOfRegion,
   surfaceTopSplit, surfaceTopWaterCounts, waterExamples, waterParts, waterRegionCounts,
   type A2RegionCounts, type A5RegionOptions, type WaterBox, type WaterRegionCounts,
 } from '../harness/water';
@@ -860,6 +861,59 @@ describe('B5: lake water with air horizontally adjacent on T, and its settled sp
     const view = viewOf(lake());
     expect(() => lakeAirAdjacentCount(view, new Uint8Array(16))).toThrow(RangeError);
     expect(() => lakeSpillCount(view, new Map(), new Uint8Array(16))).toThrow(RangeError);
+  });
+});
+
+describe('the filled hollows\' ponds (SP7f spec §5 D5, §6.6)', () => {
+  /** Rock to y 70 with `sheets` of untagged source water at y 63 (x0, x1, z0, z1 inclusive), open to the sky. */
+  function sheets(...boxes: ReadonlyArray<readonly [number, number, number, number]>): Hand {
+    const h: Hand = { block: (x, y) => (y <= 70 ? STONE : AIR), cells: new Map() };
+    for (const [x0, x1, z0, z1] of boxes) {
+      fill(h, 0, WATER_SOURCE, x0, x1, 63, 63, z0, z1);
+      fill(h, 0, NO_FLUID, x0, x1, 64, 70, z0, z1);
+    }
+    return h;
+  }
+  const ponds = (h: Hand, mask = new Uint8Array(64 * 64).fill(1), interior: WaterBox = ALL) => {
+    const view = viewOf(h);
+    return pondCounts(loadWaterRegion(view, referenceSettle(view, ALL), interior), mask);
+  };
+
+  test('a 5 × 4 sheet is one pond of 20; two sheets touching at a corner are two ponds', () => {
+    expect(ponds(sheets([0, 4, 0, 3]))).toEqual({ pondCells: 20, largestPond: 20, clipped: 0, hollows: 20, hollowsDry: 0 });
+    expect(ponds(sheets([0, 4, 0, 3], [5, 7, 4, 5]))).toEqual({ pondCells: 26, largestPond: 20, clipped: 0, hollows: 26, hollowsDry: 0 });
+  });
+
+  test('water that joins a position with a 2D level is no pond; one at the region\'s edge is clipped; the dry hollows of the interior', () => {
+    const at = (x: number, z: number): number => (z - X0) * 64 + (x - X0);
+    const mask = new Uint8Array(64 * 64).fill(1);
+    mask[at(4, 3)] = 0;
+    expect(ponds(sheets([0, 4, 0, 3], [10, 11, 0, 0]), mask)).toEqual({ pondCells: 2, largestPond: 2, clipped: 0, hollows: 21, hollowsDry: 0 });
+    expect(ponds(sheets([X1 - 3, X1 - 1, 0, 0]))).toMatchObject({ pondCells: 3, largestPond: 3, clipped: 1 });
+    const dry = sheets([0, 4, 0, 3]);
+    fill(dry, 0, NO_FLUID, 10, 12, 60, 70, 0, 0);
+    expect(ponds(dry)).toEqual({ pondCells: 20, largestPond: 20, clipped: 0, hollows: 23, hollowsDry: 3 });
+    expect(ponds(dry, undefined, { ...ALL, x1: 11 })).toMatchObject({ pondCells: 20, hollows: 21, hollowsDry: 1 });
+    expect(() => ponds(dry, new Uint8Array(16))).toThrow(RangeError);
+  });
+
+  test('noLevelMaskOf reads the nearest corner\'s 2D level: 1 exactly where it gives no water', () => {
+    // 2 × 2 chunks of seed '42' on a shore, the grid starting off a chunk's corner.
+    const [x0, z0, w, d] = [16 * 2 + 3, 16 * 22 + 5, 24, 20];
+    const params = resolveProfile('default');
+    const mask = noLevelMaskOf(emptyCaveGrid(x0, z0, w, d), '42', params);
+    const ctx = createGenContext(seedFromInput('42'), params);
+    const s = newColumnSample();
+    const want = new Uint8Array(w * d);
+    for (let z = z0; z < z0 + d; z++) {
+      for (let x = x0; x < x0 + w; x++) {
+        buildColumnSample(ctx, x >> 4, z >> 4, s);
+        want[(z - z0) * w + (x - x0)] = readLevel(s, 'surfaceWaterLevel', x, z) === -Infinity ? 1 : 0;
+      }
+    }
+    expect(mask).toEqual(want);
+    const land = want.reduce((n, v) => n + v, 0);
+    expect([land > 0, land < w * d]).toEqual([true, true]);
   });
 });
 

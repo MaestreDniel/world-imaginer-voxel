@@ -29,7 +29,8 @@ import { metricTest as registerMetric, type MetricEnv } from '../harness/metric'
 import { permanenceParts } from '../harness/permanenceRef';
 import { b5WorkerDir, genRegion } from '../harness/region';
 import { referenceSettle } from '../harness/refs';
-import { a2Parts, A5_EXAMPLE_IDS, a5Parts, lakeAirAdjacentCount, lakeSpillCount, WATER_EXAMPLE_IDS, waterParts, type A5Pose } from '../harness/water';
+import { poolSeams } from '../harness/seams';
+import { a2Parts, A5_EXAMPLE_IDS, a5Parts, lakeAirAdjacentCount, lakeSpillCount, WATER_EXAMPLE_IDS, waterParts, type A5Pose, type PondCounts } from '../harness/water';
 import { THRESHOLDS } from '../thresholds';
 
 /**
@@ -98,6 +99,10 @@ import { THRESHOLDS } from '../thresholds';
  *   commit (`.out/A2.permanence.json`, the sums over the run's regions), and the flow classes, `connectSearchAtBound`
  *   and `farSeaCaveShare` recorded per job in `.out/A2.permanence.recorded.<group>.json`; `farSeaCaveShare` gated 0 on
  *   quick and full from SP7d (spec §9.2; `.out/A2.farSeaCave.json`).
+ * - every group (SP7f spec §8.2; Task 3): the seam measure, D's own output against the settle of the whole region with
+ *   the cut fronts it leaves (`caveRegionWorker.ts`' `measureSeams`, last in the region's pass), and the ponds and dry
+ *   hollows below sea level (`water.ts`' `pondCounts`), recorded per job in `.out/C7.seams.<group>.json` and
+ *   `.out/B4.ponds.<group>.json`.
  *
  * C7's construction parts (D26: hold by construction, gated from this commit, max 0):
  * - `carverReference`: over every region of the run's groups (the preset regions included), the voxels of the region
@@ -1000,6 +1005,54 @@ test('F4 recorded per job: tableBytesMax, tableColumnsShare, crossColumnMeets, l
       })),
     }));
     expect(rs.length, `F4: the ${job} job's regions`).toBeGreaterThan(0);
+  }
+}, 900_000 * TIMEOUT_SCALE);
+
+/**
+ * The seam measure (SP7f spec §8.2; Task 3; recorded, its rows join at Task 18), as built in `test/harness/seams.ts`
+ * (`seamCount`): per job over its regions' interiors, D's own output against the settle of the whole region, in
+ * `.out/C7.seams.<group>.json`: the columns that differ, the voxels missing, weaker, extra, stronger or of the wrong
+ * fluid, those that differ in bit 6 alone, and the cut fronts of D's output with their voxels, per fluid; pooled and
+ * per region, with each region's cost.
+ */
+test('C7 seams recorded per job: D\'s output against the whole region\'s settle, the cut fronts', async () => {
+  const measured = await measuredRegions();
+  const jobs = [...new Set(measured.map((m) => jobOf(m.site)))];
+  mkdirSync(OUT_DIR, { recursive: true });
+  for (const job of jobs) {
+    const rs = measured.filter((m) => jobOf(m.site) === job && m.seams !== null);
+    writeFileSync(join(OUT_DIR, `C7.seams.${job}.json`), json({
+      id: 'C7', tier: process.env.METRICS_TIER ?? null, group: job, values: poolSeams(rs.map((m) => m.seams!)),
+      regions: rs.map((m) => ({ label: m.site.label, ms: m.ms.seams, ...m.seams! })),
+    }));
+    expect(rs.length, `C7 seams: the ${job} job's regions`).toBeGreaterThan(0);
+  }
+}, 900_000 * TIMEOUT_SCALE);
+
+/**
+ * The filled hollows (SP7f spec §5 D5, §8.2; Task 3; recorded), as built in `test/harness/water.ts` (`pondCounts`): per
+ * job, the ponds' positions at y 63, the largest (a region's, so `clipped` counts those its edge cuts), and the share of
+ * the interiors' hollows below sea level that stay dry; with each region's, in `.out/B4.ponds.<group>.json`. Read here
+ * and not with B4, whose scattered single columns hold no pond.
+ */
+test('B4 ponds recorded per job: the ponds at y 63 and the dry hollows', async () => {
+  const measured = await measuredRegions();
+  const jobs = [...new Set(measured.map((m) => jobOf(m.site)))];
+  mkdirSync(OUT_DIR, { recursive: true });
+  for (const job of jobs) {
+    const rs = measured.filter((m) => jobOf(m.site) === job && m.ponds !== null);
+    const sum = (k: keyof PondCounts): number => rs.reduce((a, m) => a + m.ponds![k], 0);
+    const hollows = sum('hollows');
+    const hollowsDry = sum('hollowsDry');
+    writeFileSync(join(OUT_DIR, `B4.ponds.${job}.json`), json({
+      id: 'B4', tier: process.env.METRICS_TIER ?? null, group: job,
+      values: {
+        pondCells: sum('pondCells'), largestPond: Math.max(0, ...rs.map((m) => m.ponds!.largestPond)), clipped: sum('clipped'),
+        hollows, hollowsDry, hollowsDryShare: hollows === 0 ? Number.NaN : hollowsDry / hollows,
+      },
+      regions: rs.map((m) => ({ label: m.site.label, ...m.ponds! })),
+    }));
+    expect(rs.length, `B4 ponds: the ${job} job's regions`).toBeGreaterThan(0);
   }
 }, 900_000 * TIMEOUT_SCALE);
 

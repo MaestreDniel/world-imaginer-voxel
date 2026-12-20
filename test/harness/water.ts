@@ -133,7 +133,7 @@ import type { Seed64 } from '../../src/core/hash';
 import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
 import { cavePickerOf, caveBiomeAt, fillCaveColumnPass, newCaveColumnPass, type CaveColumnPass } from '../../src/gen/biomes/cavePicker';
-import { buildColumnSample, newColumnSample, readField } from '../../src/gen/column/columnStage';
+import { buildColumnSample, newColumnSample, readField, readLevel } from '../../src/gen/column/columnStage';
 import { createGenContext } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { aquiferOf, barrierAt, inAbyssMargin } from '../../src/gen/fluids/aquifer';
@@ -1207,6 +1207,93 @@ export function lowMaskOf(g: CaveGrid, seed: string, params: Params): Uint8Array
     }
   }
   return out;
+}
+
+/**
+ * Per position of the grid ((z − z0)·w + (x − x0)), 1 where the column sample of (seed, params) reads no 2D water level
+ * (`readLevel`'s nearest corner, `surfaceWaterLevel` −∞): the land, lake rims included. Open water there is only what
+ * SP7f's fill puts in a hollow (its spec §6.6), or a spring.
+ */
+export function noLevelMaskOf(g: CaveGrid, seed: string, params: Params): Uint8Array {
+  const { x0, z0, w, d } = g;
+  const ctx = createGenContext(seedFromInput(seed), params);
+  const sample = newColumnSample();
+  const out = new Uint8Array(w * d);
+  for (let cz = Math.floor(z0 / 16); 16 * cz < z0 + d; cz++) {
+    for (let cx = Math.floor(x0 / 16); 16 * cx < x0 + w; cx++) {
+      buildColumnSample(ctx, cx, cz, sample);
+      for (let z = Math.max(z0, 16 * cz); z < Math.min(z0 + d, 16 * cz + 16); z++) {
+        for (let x = Math.max(x0, 16 * cx); x < Math.min(x0 + w, 16 * cx + 16); x++) {
+          if (readLevel(sample, 'surfaceWaterLevel', x, z) === -Infinity) out[(z - z0) * w + (x - x0)] = 1;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** One region's filled hollows (`pondCounts`): numbers only. */
+export interface PondCounts {
+  /** The positions of the region's ponds at y 63, and the largest pond's. */
+  readonly pondCells: number;
+  readonly largestPond: number;
+  /** The ponds that reach the region's edge, so are at least as large as read. */
+  readonly clipped: number;
+  /** The interior's positions with no 2D level and a ground top below 63, and those dry above it after settle. */
+  readonly hollows: number;
+  readonly hollowsDry: number;
+}
+
+/**
+ * The region's ponds and dry hollows (SP7f spec §5 D5, §8.2; recorded). A pond is a 4-connected group of sky-open water
+ * (untagged proto water) at y 63 over the whole region, none of it where `noLevel` (`noLevelMaskOf`) is 0: one that joins
+ * the sea, a river or a lake is no pond. Two ponds may touch at a corner.
+ */
+export function pondCounts(region: WaterRegion, noLevel: Uint8Array): PondCounts {
+  const L = region;
+  const { w, d } = L.g;
+  const plane = w * d;
+  if (noLevel.length !== plane) throw new RangeError(`pondCounts: the mask holds ${noLevel.length} positions, the region ${plane}`);
+  const at63 = (SEA_Y - GRID_Y0) * plane;
+  const seen = new Uint8Array(plane);
+  let pondCells = 0;
+  let largestPond = 0;
+  let clipped = 0;
+  for (let p0 = 0; p0 < plane; p0++) {
+    if (seen[p0] === 1 || !skyOpen(L, at63 + p0)) continue;
+    seen[p0] = 1;
+    const cells = [p0];
+    let pond = true;
+    let edge = false;
+    for (let q = 0; q < cells.length; q++) {
+      const p = cells[q]!;
+      const x = p % w;
+      const z = (p - x) / w;
+      if (noLevel[p] === 0) pond = false;
+      if (x === 0 || x === w - 1 || z === 0 || z === d - 1) edge = true;
+      for (const n of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, z > 0 ? p - w : -1, z < d - 1 ? p + w : -1]) {
+        if (n < 0 || seen[n] === 1 || !skyOpen(L, at63 + n)) continue;
+        seen[n] = 1;
+        cells.push(n);
+      }
+    }
+    if (!pond) continue;
+    pondCells += cells.length;
+    largestPond = Math.max(largestPond, cells.length);
+    if (edge) clipped++;
+  }
+  let hollows = 0;
+  let hollowsDry = 0;
+  for (let z = L.lz0; z < L.lz1; z++) {
+    for (let x = L.lx0; x < L.lx1; x++) {
+      const p = z * w + x;
+      const top = L.groundTop[p]!;
+      if (noLevel[p] === 0 || top >= SEA_Y) continue;
+      hollows++;
+      if (!hasFluid(L.fl[(top + 1 - GRID_Y0) * plane + p]!)) hollowsDry++;
+    }
+  }
+  return { pondCells, largestPond, clipped, hollows, hollowsDry };
 }
 
 /** One spring of the interior as A5 reads it (`springFacts`). */

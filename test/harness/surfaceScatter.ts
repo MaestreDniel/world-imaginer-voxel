@@ -83,6 +83,8 @@ export interface SurfaceAcc {
   coastBeachBiome: number;
   landBiome: number;
   landBiomeWetBelow: number;
+  /** Of `landBiomeWetBelow`, the filled hollows (`filledHollow`; SP7f). */
+  landBiomeFilledHollow: number;
   landBiomeDryBelow: number;
   river: number;
   riverWet: number;
@@ -128,7 +130,7 @@ export const newSurfaceAcc = (): SurfaceAcc => ({
   stoneBelow0: 0, deepBelow0: 0, stoneAbove8: 0, deepAbove8: 0, bedrockFloor: 0,
   snowLineTops: 0, snowLineSnow: 0, snowLineCliffs: 0, desertTops: 0, desertSnow: 0,
   coastTops: 0, coastOk: 0, coastTopStates: new Float64Array(STATES), coastBeachBiome: 0,
-  landBiome: 0, landBiomeWetBelow: 0, landBiomeDryBelow: 0,
+  landBiome: 0, landBiomeWetBelow: 0, landBiomeFilledHollow: 0, landBiomeDryBelow: 0,
   river: 0, riverWet: 0, riverDry: new Float64Array(4), riverRiverBiome: 0, riverDryRiverBiome: 0,
   river62: 0, riverWet62: 0, river61: 0, riverWet61: 0,
   ymod: new Float64Array(16 * YMOD16_CLASSES), ymodColumns: 0, topHist: new Float64Array(384),
@@ -162,6 +164,14 @@ export function mergeSurfaceAcc(into: SurfaceAcc, from: SurfaceAcc): SurfaceAcc 
     }
   }
   return into;
+}
+
+/**
+ * Whether a wet position's water is only a hollow SP7f fills (its spec §8.2, approval II): the nearest corner's 2D level
+ * `surfaceLevel` gives no water, and no water voxel above the floor is cave-tagged (`taggedWater`).
+ */
+export function filledHollow(surfaceLevel: number, taggedWater: boolean): boolean {
+  return surfaceLevel === -Infinity && !taggedWater;
 }
 
 /** One column's analysis: adds its counts to `acc`. */
@@ -276,6 +286,14 @@ export function createSurfaceColumnAnalyser(seedText: string, ctx: GenContext): 
     return d;
   };
 
+  /** Whether a water voxel of position p above its floor `top` is cave-tagged. */
+  const taggedWater = (view: ColumnView, p: number, top: number, surface: number): boolean => {
+    for (let y = top + 1; y < surface; y++) {
+      if (WATER[((y + 64) << 8) | p] === 1 && (view.cave(p & 15, y, p >> 4) & 15) !== 0) return true;
+    }
+    return false;
+  };
+
   return (view, cx, cz, a) => {
     const aux: AuxView = view.aux()!;
     decode(view);
@@ -334,7 +352,11 @@ export function createSurfaceColumnAnalyser(seedText: string, ctx: GenContext): 
       }
       if (isLandFamily(biome) && !lake && !(lakeMask > 0) && !riverWet) {
         a.landBiome++;
-        if (top < SEA) { if (wet) a.landBiomeWetBelow++; else a.landBiomeDryBelow++; }
+        if (top < SEA && !wet) a.landBiomeDryBelow++;
+        else if (top < SEA) {
+          a.landBiomeWetBelow++;
+          if (filledHollow(sample.f.surfaceWaterLevel[k]!, taggedWater(view, p, top, aux.worldSurfaceWG[p]!))) a.landBiomeFilledHollow++;
+        }
       }
       const offset = readField(sample, 'offset', x, z);
       if (riverWet && offset < SEA - 1) { a.river62++; if (wet) a.riverWet62++; }

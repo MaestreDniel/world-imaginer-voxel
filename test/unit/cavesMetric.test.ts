@@ -12,8 +12,9 @@ import { seedFromInput } from '../../src/core/seed';
 import { caveBiomeAtPoint, caveJitter, cavePickerOf } from '../../src/gen/biomes/cavePicker';
 import { newPointRecord, samplePoint } from '../../src/gen/column/columnPoint';
 import { createGenContext } from '../../src/gen/context';
-import { FLUID_LAVA, FLUID_WATER, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, BEDROCK, DEEPSLATE, REGISTRY, STONE } from '../../src/world/blocks/index';
+import { createStore } from '../../src/world/store/store';
 import type { CarverPath } from '../../src/gen/caves/carvers';
 import {
   abyssRockCounts, abyssRockStraight, emptyAbyssRockCounts, poolAbyssRockCounts, STRAIGHT_RUN,
@@ -44,8 +45,10 @@ import {
 import { components3d } from '../harness/flood';
 import { coverageErrors, evaluateMetric, findMetricCalls } from '../harness/metric';
 import { genRegion } from '../harness/region';
-import { referenceCarve } from '../harness/refs';
-import { ORIGIN_AQUIFER, regionSpringList, springsOfRegion } from '../harness/water';
+import { referenceCarve, referenceSettle, referenceSettleKey } from '../harness/refs';
+import { regionView, type RegionView } from '../harness/regionView';
+import { poolSeams, seamCount, sparseSettle, wholeSettle, type SeamCounts, type WholeSettle } from '../harness/seams';
+import { ORIGIN_AQUIFER, protoRuleReader, regionSpringList, regionVoxelOf, springsOfRegion, type WaterBox } from '../harness/water';
 import type { ThresholdTable } from '../thresholds';
 
 const K = CAVE_KIND;
@@ -1647,6 +1650,8 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
   let tiledWide = new Map<number, number>();
   let wholeO: SettleOrigins | null = null;
   let tiledO: SettleOrigins | null = null;
+  /** SP7f Task 3: the first region settled whole by `wholeSettle`. */
+  let sparse: WholeSettle | null = null;
 
   beforeAll(async () => {
     // The 1-worker and 4-worker runs start first and run beside the in-process side (SP7c Task 35e, rulings R30): their
@@ -1672,6 +1677,7 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
         whole = settleRegion(view, s.size, wholeO);
         tiled = settleRegion(view, 8, tiledO);
         tiledWide = settleRegion(view, 8, null, null, null, 2);
+        sparse = wholeSettle(view);
       }
     }
     [one, four] = await workerRuns;
@@ -1722,6 +1728,9 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
         // SP7c Task 23: the permanence counts (the runtime classes against the reference).
         expect(got.permanence, `${s.label}, ${n} worker(s)`).toEqual(ref.permanence);
         if (k !== PERMANENCE_SITE) expect(got.permanence, `${s.label}, ${n} worker(s)`).toBeNull();
+        // SP7f Task 3: the seam counts and the ponds.
+        expect(got.seams, `${s.label}, ${n} worker(s)`).toEqual(ref.seams);
+        expect(got.ponds, `${s.label}, ${n} worker(s)`).toEqual(ref.ponds);
         expect(got.rssPeakMB, `${s.label}, ${n} worker(s)`).toBeGreaterThan(0);
         // The timings differ by run; their fields do not.
         expect(Object.keys(got.ms)).toEqual(Object.keys(ref.ms));
@@ -1800,6 +1809,19 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
     }
   });
 
+  test('SP7f: wholeSettle equals the settle reference over the whole region, contacts included; D\'s own output differs from it nowhere', () => {
+    expect(sparse!.bytes).toEqual(whole);
+    expect(sparse!.contacts).toEqual(wholeO!.contacts);
+    for (const [k, s] of SITES.entries()) {
+      const { columns, wrongColumns, missing, weaker, extra, stronger, wrongType, contactBit, examples } = inProcess[k]!.seams!;
+      expect({ columns, wrongColumns, missing, weaker, extra, stronger, wrongType, contactBit, examples }, s.label).toEqual({
+        columns: (s.size - 4) ** 2, wrongColumns: 0, missing: 0, weaker: 0, extra: 0, stronger: 0, wrongType: 0, contactBit: 0, examples: [],
+      });
+      // Today's generator fills no hollow below sea level (Task 11 does); the region's are read (§6.6).
+      expect(inProcess[k]!.ponds, s.label).toMatchObject({ pondCells: 0, largestPond: 0, clipped: 0 });
+    }
+  });
+
   test('measureCaveRegions takes an integer ≥ 1 of workers', async () => {
     await expect(measureCaveRegions(SITES, { ...OPTS, workers: 0 })).rejects.toThrow('measureCaveRegions: workers 0 (an integer ≥ 1)');
     await expect(measureCaveRegions(SITES, { ...OPTS, workers: 1.5 })).rejects.toThrow(RangeError);
@@ -1812,6 +1834,154 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
     expect(countsTransfer({ x: 1, a, nested: { list: [a, b], s: 'x' }, none: null })).toEqual([a.buffer, b.buffer]);
     expect(() => countsTransfer({ v: new Float64Array(8).subarray(2) })).toThrow('countsTransfer: counts.v does not own its whole ArrayBuffer');
     expect(() => countsTransfer([new Int32Array(new SharedArrayBuffer(16))])).toThrow('countsTransfer: counts.0 does not own its whole ArrayBuffer');
+  });
+});
+
+describe('the seam measure on hand-built ledges (SP7f spec §8.2, Task 3)', () => {
+  const SIDE = 3;
+  /** The whole 3 × 3-chunk view, and its middle column's box. */
+  const ALL: WaterBox = { x0: 0, z0: 0, x1: 16 * SIDE, z1: 16 * SIDE };
+  type Cells = ReadonlyMap<number, number>;
+  const at = (x: number, y: number, z: number): number => referenceSettleKey({ cx0: 0, cz0: 0, w: SIDE, h: SIDE }, x, y, z);
+
+  /** Stone everywhere but `cells` (key → proto fluid byte, its block air), as a view over a plain store at Proto. */
+  function ledgeView(cells: Cells): RegionView {
+    const store = createStore({ shared: false, maxBlockBytes: 64 << 20, maxByteBytes: 64 << 20 });
+    const blocks = new Uint16Array(4096);
+    const fluids = new Uint8Array(4096);
+    const caves = new Uint8Array(4096);
+    for (let cz = 0; cz < SIDE; cz++) {
+      for (let cx = 0; cx < SIDE; cx++) {
+        const w = store.claimColumn(cx, cz, 0);
+        for (let sy = 0; sy < 24; sy++) {
+          for (let i = 0; i < 4096; i++) {
+            const c = cells.get(at(16 * cx + (i & 15), 16 * sy - 64 + (i >> 8), 16 * cz + ((i >> 4) & 15)));
+            blocks[i] = c === undefined ? STONE : AIR;
+            fluids[i] = c ?? NO_FLUID;
+          }
+          w.setProto(sy, blocks, fluids, caves);
+        }
+        w.commit(1);
+      }
+    }
+    return regionView(store, 0, 0, SIDE, SIDE);
+  }
+
+  /**
+   * The ledge: a tunnel along x at z 20, y 10 from x 10 to x 13 with `source` at x `from`, its drop at x 14 down to y 5,
+   * the floor's run on to x 18 (water's levels 1 … 4, stopped by the rock), and a sealed pocket of dry air at (30, 5, 20).
+   */
+  function ledge(source = WATER_SOURCE, from = 10): Map<number, number> {
+    const cells = new Map<number, number>();
+    for (let x = 10; x <= 14; x++) cells.set(at(x, 10, 20), NO_FLUID);
+    for (let y = 5; y <= 9; y++) cells.set(at(14, y, 20), NO_FLUID);
+    for (let x = 15; x <= 18; x++) cells.set(at(x, 5, 20), NO_FLUID);
+    cells.set(at(30, 5, 20), NO_FLUID);
+    cells.set(at(from, 10, 20), source);
+    return cells;
+  }
+
+  /** `steps` steps of a staircase along x at z 20 from a source at (2, 40), each 1 block on and 1 down, 2 high. */
+  function staircase(steps: number): Map<number, number> {
+    const cells = new Map<number, number>();
+    for (let s = 0; s <= steps; s++) for (const dy of [0, 1]) cells.set(at(2 + s, 40 - s + dy, 20), NO_FLUID);
+    cells.set(at(2, 40, 20), WATER_SOURCE);
+    return cells;
+  }
+
+  /** The settled world of `whole` over `cells` with `edits` (key → byte) on top, as `seamCount` reads it. */
+  const world = (cells: Cells, whole: WholeSettle, edits: Cells = new Map()) => (x: number, y: number, z: number): number => {
+    const k = at(x, y, z);
+    return edits.get(k) ?? whole.bytes.get(k) ?? cells.get(k) ?? NO_FLUID;
+  };
+  const ZERO: SeamCounts = {
+    columns: 9, wrongColumns: 0, missing: 0, weaker: 0, extra: 0, stronger: 0, wrongType: 0, contactBit: 0,
+    waterFronts: 0, waterFrontVoxels: 0, lavaFronts: 0, lavaFrontVoxels: 0, examples: [],
+  };
+  const water = (level: number, falling = false, unsettled = false): number => packFluid(FLUID_WATER, level, falling, unsettled);
+
+  test('each kind of difference, one voxel at a time: missing, weaker, extra, stronger, the wrong type, bit 6 alone', () => {
+    const cells = ledge();
+    const view = ledgeView(cells);
+    const whole = wholeSettle(view);
+    expect(whole.bytes).toEqual(referenceSettle(view, ALL));
+    expect([...Array(4).keys()].map((i) => whole.bytes.get(at(15 + i, 5, 20)))).toEqual([1, 2, 3, 4].map((l) => water(l)));
+    const count = (edits: Cells = new Map()): SeamCounts => seamCount(view, ALL, world(cells, whole, edits), whole);
+    const one = (x: number, y: number, byte: number): SeamCounts => count(new Map([[at(x, y, 20), byte]]));
+    expect(count()).toEqual(ZERO);
+    // A voxel of the fall taken out: the falling voxel above it is a cut front.
+    expect(one(14, 7, NO_FLUID)).toEqual({
+      ...ZERO, wrongColumns: 1, missing: 1, waterFronts: 1, waterFrontVoxels: 1, examples: [[14, 7, 20, NO_FLUID, water(0, true)]],
+    });
+    expect(one(16, 5, water(3))).toEqual({ ...ZERO, wrongColumns: 1, weaker: 1, examples: [[16, 5, 20, water(3), water(2)]] });
+    expect(one(30, 5, water(1))).toEqual({ ...ZERO, wrongColumns: 1, extra: 1, examples: [[30, 5, 20, water(1), NO_FLUID]] });
+    expect(one(16, 5, water(1))).toEqual({ ...ZERO, wrongColumns: 1, stronger: 1, examples: [[16, 5, 20, water(1), water(2)]] });
+    expect(one(16, 5, packFluid(FLUID_LAVA, 2))).toEqual({
+      ...ZERO, wrongColumns: 1, wrongType: 1, examples: [[16, 5, 20, packFluid(FLUID_LAVA, 2), water(2)]],
+    });
+    expect(one(16, 5, water(2, false, true))).toEqual({ ...ZERO, contactBit: 1 });
+    // A difference beyond the box is not read; a dry neighbour beyond it is the whole settle's, not `got`'s.
+    const box: WaterBox = { x0: 0, z0: 16, x1: 16, z1: 32 };
+    expect(seamCount(view, box, world(cells, whole, new Map([[at(16, 5, 20), NO_FLUID]])), whole)).toEqual({ ...ZERO, columns: 1 });
+  });
+
+  test('cut fronts: dry ground on a spread side, 26-connected groups per fluid; the last level and a contact are none', () => {
+    const cells = ledge();
+    const view = ledgeView(cells);
+    const whole = wholeSettle(view);
+    const count = (edits: Cells): SeamCounts => seamCount(view, ALL, world(cells, whole, edits), whole);
+    const without = (...xy: (readonly [number, number])[]): Map<number, number> => new Map(xy.map(([x, y]) => [at(x, y, 20), NO_FLUID]));
+    /** The floor's run gone past its first block. */
+    const run = [[16, 5], [17, 5], [18, 5]] as const;
+    // The run cut beside its level 1 voxel, and the fall cut higher up: two fronts, 4 blocks apart.
+    const twice = count(without(...run, [14, 8]));
+    expect([twice.missing, twice.waterFronts, twice.waterFrontVoxels]).toEqual([4, 2, 2]);
+    // The falling voxel (14, 6) over a dry one touches the level 1 voxel (15, 5) at an edge: one front of two voxels.
+    const joined = count(without(...run, [14, 5]));
+    expect([joined.missing, joined.waterFronts, joined.waterFrontVoxels]).toEqual([4, 1, 2]);
+    // At the last level nothing is left to spread.
+    const last = count(new Map([...without(...run), [at(15, 5, 20), water(7)]]));
+    expect([last.waterFronts, last.weaker, last.missing]).toEqual([0, 1, 3]);
+    // The same voxel as a contact is no front.
+    const contact = seamCount(view, ALL, world(cells, whole, without(...run)), { bytes: whole.bytes, contacts: new Set([at(15, 5, 20)]) });
+    expect([contact.missing, contact.waterFronts]).toEqual([3, 0]);
+    // Lava, 3 blocks at most on level ground, so from x 12: it falls down the same drop and counts apart.
+    const hot = ledge(LAVA_SOURCE, 12);
+    const hotView = ledgeView(hot);
+    const hotWhole = wholeSettle(hotView);
+    expect(hotWhole.bytes).toEqual(referenceSettle(hotView, ALL));
+    const cut = seamCount(hotView, ALL, world(hot, hotWhole, new Map([[at(14, 7, 20), NO_FLUID]])), hotWhole);
+    expect([cut.waterFronts, cut.lavaFronts, cut.lavaFrontVoxels]).toEqual([0, 1, 1]);
+  });
+
+  test('the cap cuts a staircase, a front with nothing wrong; without it sparseSettle runs to the end; withheld and through', () => {
+    const cells = staircase(20);
+    const view = ledgeView(cells);
+    const whole = wholeSettle(view);
+    expect(whole.bytes).toEqual(referenceSettle(view, ALL));
+    // 12 blocks on at the cap, dry stairs ahead: a cut front of the rule itself, with nothing wrong.
+    expect(seamCount(view, ALL, world(cells, whole), whole)).toEqual({ ...ZERO, waterFronts: 1, waterFrontVoxels: 1 });
+    expect(whole.bytes.has(at(2 + 13, 40 - 13, 20))).toBe(false);
+    const source = at(2, 40, 20);
+    const run = (o?: Parameters<typeof sparseSettle>[5]): Map<number, number> => sparseSettle(
+      FLUID_WATER, protoRuleReader(view), [source], (k) => regionVoxelOf(view, k), at, o);
+    // Value codes: the source 0, every stair's lower voxel a fall (1).
+    expect(run().has(at(2 + 13, 40 - 13, 20))).toBe(false);
+    const open = run({ capped: false });
+    expect(open.get(source)).toBe(0);
+    for (let s = 1; s <= 20; s++) expect(open.get(at(2 + s, 40 - s, 20)), `stair ${s}`).toBe(1);
+    expect(run({ capped: false, through: (k) => k % 48 < 10 }).size).toBeLessThan(open.size);
+    expect([...run({ capped: false, through: (k) => k % 48 < 10 }).keys()].every((k) => k % 48 < 10)).toBe(true);
+    // The withheld source stands and gives nothing, as the reference withholds it.
+    expect(wholeSettle(view, (k) => k === source).bytes.size).toBe(0);
+  });
+
+  test('poolSeams sums the counts and keeps the first 12 examples', () => {
+    const r = (n: number): SeamCounts => ({ ...ZERO, missing: n, waterFronts: 2 * n, examples: Array.from({ length: n }, (_, i) => [n, i, 0, 0, 16] as const) });
+    const p = poolSeams([r(5), r(9)]);
+    expect([p.columns, p.missing, p.waterFronts, p.examples.length]).toEqual([18, 14, 28, 12]);
+    expect(p.examples.slice(0, 5)).toEqual(r(5).examples);
+    expect(poolSeams([])).toEqual({ ...ZERO, columns: 0 });
   });
 });
 

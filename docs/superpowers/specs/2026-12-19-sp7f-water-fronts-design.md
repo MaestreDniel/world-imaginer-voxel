@@ -323,3 +323,25 @@ Pinned in `test/arch/masterSpec.test.ts` with a completeness test reading this l
 ## 17. Exit evidence
 
 Filled as the work lands: before and after readings, the measured CI wall, the Threshold log.
+
+### Before (today's generator, version 10)
+
+**The seams** (Task 3; `.out/C7.seams.<job>.json`): the generator's own output on each caves region's interior against the settle of the whole region. A cut front is a group of touching voxels where water or lava stops with open ground ahead (§8.2). With today's limit the generator is exact, so nothing differs, and every cut front comes from the limit itself, not from the window.
+
+| Tier, job | Columns | Wrong, all kinds | Water fronts (voxels) | Lava fronts (voxels) |
+|---|---|---|---|---|
+| quick, default | 4,704 | 0 | 428 (1,034) | 27 (74) |
+| quick, presets | 2,352 | 0 | 211 (484) | 21 (54) |
+| quick, biomes | 2,352 | 0 | 274 (706) | 30 (68) |
+| full, default | 9,408 | 0 | 533 (1,323) | 53 (140) |
+| full, presets | 9,408 | 0 | 673 (1,716) | 107 (298) |
+| full, biomes | 7,056 | 0 | 562 (1,482) | 61 (152) |
+
+Quick's three jobs together are the 913 water fronts of §4.
+
+**The hollows** (Task 3; `.out/B4.ponds.<job>.json`, `.out/B4.voxel.json`): no pond on any tier (`largestPond` 0), and `filledHollowCount` 0 on both profiles, quick and full. Of the positions with no 2D water level whose ground lies below 63, the share still dry after settle, cave mouths and lake rims included:
+
+| Tier | default | presets | biomes |
+|---|---|---|---|
+| quick | 12,475 of 16,936 (0.737) | 2,457 of 3,608 (0.681) | 4,245 of 5,642 (0.752) |
+| full | 17,407 of 23,179 (0.751) | 13,488 of 17,677 (0.763) | 21,830 of 29,063 (0.751) |

@@ -35,6 +35,9 @@
  * near a spring, their tables against the replay, the isolated tables and the spring predicate (`f4RegionCounts`).
  * SP7c (spec §2.3, §12.1; Task 23): after F4, A2's permanence counts (`measurePermanence`): the sim's classifier over
  * the region's protos and settled bytes against `permanenceRef.ts`' reference, with its permanent-only settle.
+ * SP7f (its spec §8.2; Task 3): last of all the seam measure (`measureSeams`, `seams.ts`): D on every interior column
+ * still without its final set, its fluid against the whole region's settle (`wholeSettle`); the filled hollows
+ * (`water.ts`' `pondCounts`) with the A parts.
  */
 import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
@@ -64,12 +67,13 @@ import {
 } from './refs';
 import { permanenceReference, permanenceRegionCounts, type PermanenceReference, type PermanenceRegionCounts } from './permanenceRef';
 import { HARNESS_SETTLE_RADIUS, regionView, type RegionView } from './regionView';
+import { seamCount, wholeSettle, type SeamCounts } from './seams';
 import { settledView } from './settledView';
 import { genContextWith } from './regionWorker';
 import {
-  a2RegionCounts, a5Examples, a5RegionCounts, loadWaterRegion, lowMaskOf, marginProbes, ORIGIN_SPRING, protoRuleReader, regionSpringList,
-  regionVoxelOf, settledBytes, springFacts, springMatches, springsOfRegion, steepMaskOf, waterExamples, waterRegionCounts, type A2RegionCounts,
-  type A5Examples, type A5RegionCounts, type SpringMatches, type WaterBox, type WaterExampleId, type WaterRegionCounts,
+  a2RegionCounts, a5Examples, a5RegionCounts, loadWaterRegion, lowMaskOf, marginProbes, noLevelMaskOf, ORIGIN_SPRING, pondCounts, protoRuleReader,
+  regionSpringList, regionVoxelOf, settledBytes, springFacts, springMatches, springsOfRegion, steepMaskOf, waterExamples, waterRegionCounts, type A2RegionCounts,
+  type A5Examples, type A5RegionCounts, type PondCounts, type SpringMatches, type WaterBox, type WaterExampleId, type WaterRegionCounts,
 } from './water';
 
 /** One region's measurements (ruling P6): every field structured-cloneable. */
@@ -113,10 +117,11 @@ export interface CaveRegionResult {
    * reference (with the springs and A2's origins, Task 23) and of the A counts with SP7a's poses (A5's, Task 24, included);
    * SP7b (Task 13): of the replay inside the settle (`referenceReplayMs`) and of F4's D runs, isolated runs and counts.
    * SP7c (Task 23): of the permanence counts (the reference, its permanent-only settle and the runtime classes).
+   * SP7f (Task 3): of the seam measure (the whole settle, the D runs left and the comparison).
    */
   readonly ms: {
     shared: number; c16: number; c79: number; bottom: number; borders: number; abyssRock: number; examples: number; settle: number; water: number;
-    replay: number; f4: number; permanence: number;
+    replay: number; f4: number; permanence: number; seams: number;
   };
   /**
    * C7's construction counts: `regionCounts(view, referenceCarve(…), capY, barrierProbe(…))` (SP7a: the aquifer's
@@ -144,6 +149,10 @@ export interface CaveRegionResult {
    * against `permanenceRef.ts`' reference); null as `water`.
    */
   readonly permanence: PermanenceRegionCounts | null;
+  /** The seam measure on the interior (SP7f spec §8.2, `seamCount`: D's output against the whole settle); null as `water`. */
+  readonly seams: SeamCounts | null;
+  /** The filled hollows (SP7f spec §5 D5, `pondCounts`); null as `water`. */
+  readonly ponds: PondCounts | null;
   /** The worker's largest resident set sampled around the settle's tiles, in MB (`SettleReveal`'s; rulings P19). */
   readonly rssPeakMB: number;
 }
@@ -501,8 +510,8 @@ export function f4Parts(rs: readonly F4RegionCounts[]): {
 /** The parts of `measureCaveRegion` that read the grid (its own function, so the grid is released before the carver pass). */
 function measureGrid(
   view: RegionView, site: Site, params: Params, stride: number, water: C7C9Options['water'],
-): Omit<CaveRegionResult, 'carver' | 'water' | 'a2' | 'waterExamples' | 'a5' | 'a5Examples' | 'f4' | 'permanence' | 'rssPeakMB' | 'ms'> & {
-  ms: Omit<CaveRegionResult['ms'], 'settle' | 'water' | 'replay' | 'f4' | 'permanence'>;
+): Omit<CaveRegionResult, 'carver' | 'water' | 'a2' | 'waterExamples' | 'a5' | 'a5Examples' | 'f4' | 'permanence' | 'seams' | 'ponds' | 'rssPeakMB' | 'ms'> & {
+  ms: Omit<CaveRegionResult['ms'], 'settle' | 'water' | 'replay' | 'f4' | 'permanence' | 'seams'>;
 } {
   // The default group (the default and large_biomes profiles; C7-C9's "default" group), `cave_heavy`'s regions (C1, C2
   // and C9 recorded on it, SP6b spec §12.3) and the biome region (the biomes group's default-profile region, §12.2).
@@ -666,7 +675,7 @@ export function permanentOnlySettle(view: RegionView, interior: WaterBox, ref: P
 
 /**
  * The permanence counts on the region's interior (SP7c spec §2.3 "Checked by permanenceMismatch", §12.1; Task 23), run
- * last, after F4 (it reads only the protos, which D leaves in place, and the settled bytes). The reference
+ * after F4 (it reads only the protos, which D leaves in place, and the settled bytes). The reference
  * (`permanenceReference`, over the region's protos, `springs` and the samples of the site's generator context) names the
  * reference-finite proto sources, which the permanent-only settle (`settleRegion` with them `withheld`, over the sub-view
  * `permanentOnlySettle` names) withholds. The
@@ -699,6 +708,32 @@ function measurePermanence(
     sample: createSimSampler(ctx),
   });
   return permanenceRegionCounts(view, interior, ref, bytes, (x, y, z) => perm.classOf(x, y, z), permanentOnly, perm.stats);
+}
+
+/**
+ * The seam measure on the region's interior (SP7f spec §8.2; Task 3), the region's last pass: D on every interior column
+ * `measureF4` left without its final set, then each interior voxel's final fluid byte against the whole region's settle
+ * (`wholeSettle`, over the protos, which D leaves in place). The final bytes are written over the interior of `bytes`
+ * (`settledBytes`' `fl`, which nothing reads after this), not into a second array of the region's size.
+ */
+function measureSeams(view: RegionView, site: Site, params: Params, interior: WaterBox, bytes: Uint8Array): SeamCounts {
+  const whole = wholeSettle(view);
+  const ctx = genContextWith(site.seed, params);
+  for (let cz = interior.z0 >> 4; cz < interior.z1 >> 4; cz++) {
+    for (let cx = interior.x0 >> 4; cx < interior.x1 >> 4; cx++) {
+      if (view.store.final(cx, cz) === null && !fillColumnD(view.store, ctx, cx, cz, NEVER)) throw new Error(`measureSeams: D of (${cx}, ${cz}) stopped`);
+      const col = view.store.final(cx, cz)!;
+      for (let sy = 0; sy < 24; sy++) {
+        const f = col.sectionFluid(sy);
+        for (let row = 0; row < 256; row++) {
+          const at = referenceSettleKey(view, 16 * cx, 16 * sy - 64 + (row >> 4), 16 * cz + (row & 15));
+          if (typeof f === 'number') bytes.fill(f, at, at + 16);
+          else bytes.set(f.subarray(16 * row, 16 * row + 16), at);
+        }
+      }
+    }
+  }
+  return seamCount(view, interior, (x, y, z) => bytes[referenceSettleKey(view, x, y, z)]!, whole);
 }
 
 /** `measureCaveRegion`'s options. */
@@ -742,11 +777,13 @@ export function measureCaveRegion(
   let waterEx: CaveRegionResult['waterExamples'] = null;
   let a5: A5RegionCounts | null = null;
   let a5Ex: A5Examples | null = null;
+  let ponds: PondCounts | null = null;
   if (interior !== null) {
     // The A counts and the poses read one load of the region (its grid, the settled bytes above, A1's labelling).
     const region = loadWaterRegion(view, settled, interior, bytes);
     counts = waterRegionCounts(view, settled, interior, params.aquifer.lavaLevel, marginProbes(site.seed, params), region);
     a2 = a2RegionCounts(view, settled, interior, withOrigins.origins, withOrigins.contacts, region);
+    ponds = pondCounts(region, noLevelMaskOf(region.g, site.seed, params));
     // A5 (Task 24): the falls in the default group's regions, the truncated springs there and in the presets group's
     // amplified region ("the mountain regions", Spec correction 11), the lava falls in the biome region (and any region
     // with enough abyss air), the island falls where the profile has islands.
@@ -766,16 +803,19 @@ export function measureCaveRegion(
   // F4 last (rulings P10): D turns the view's columns to their final sets.
   const f4 = interior === null ? null : measureF4(view, site, params, interior, springs, reveal, withOrigins.origins, bytes.fl);
   const t4 = performance.now();
-  // The permanence counts (SP7c, Task 23), last; skipped when not asked (Task 29b).
+  // The permanence counts (SP7c, Task 23); skipped when not asked (Task 29b).
   const permanence = interior === null || o.permanence === false
     ? null
     : measurePermanence(view, site, params, interior, springs, bytes.fl);
   const t5 = performance.now();
+  // The seam measure (SP7f, Task 3), last: it writes D's output over the settled bytes.
+  const seams = interior === null ? null : measureSeams(view, site, params, interior, bytes.fl);
+  const t6 = performance.now();
   return {
-    ...measured, carver, water: counts, a2, waterExamples: waterEx, a5, a5Examples: a5Ex, f4, permanence, rssPeakMB: reveal.rssPeakMB,
+    ...measured, carver, water: counts, a2, waterExamples: waterEx, a5, a5Examples: a5Ex, f4, permanence, seams, ponds, rssPeakMB: reveal.rssPeakMB,
     ms: {
       ...measured.ms, settle: Math.round(t1 - t0), water: Math.round(t3 - t2), replay: Math.round(reveal.replayMs), f4: Math.round(t4 - t3),
-      permanence: permanence === null ? 0 : Math.round(t5 - t4),
+      permanence: permanence === null ? 0 : Math.round(t5 - t4), seams: Math.round(t6 - t5),
     },
   };
 }
