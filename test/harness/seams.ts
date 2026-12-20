@@ -38,6 +38,8 @@ export interface WholeSettle {
 export interface SparseSettleOptions {
   /** The voxels the fluid may enter, by key (default all); the seeds are not asked. */
   readonly through?: (key: number) => boolean;
+  /** A seed's own value code (default 0, a source). */
+  readonly start?: (key: number) => number;
 }
 
 /** Bit 6 (`fluidUnsettled`). */
@@ -47,9 +49,10 @@ const SIDE_DX = [0, 1, 0, -1] as const;
 const SIDE_DZ = [-1, 0, 1, 0] as const;
 
 /**
- * §4.1's fixed point of `type` over the world `r` reads, from the proto sources `seeds` names: key → value code of every
- * voxel reached, the seeds among them. A proto source of the type that `seeds` leaves out stands and gives nothing (a
- * withheld one, or one with nowhere to flow). `at` and `keyOf` turn a key into its voxel and back.
+ * §4.1's fixed point of `type` over the world `r` reads, from the proto sources `seeds` names: key → value code of
+ * every voxel reached, the seeds among them (at 0, or at `start`'s code unless a better offer reaches them). A proto
+ * source of the type that `seeds` leaves out stands and gives nothing (a withheld one, or one with nowhere to flow).
+ * `at` and `keyOf` turn a key into its voxel and back.
  */
 export function sparseSettle(
   type: number, r: FluidRuleReader, seeds: Iterable<number>, at: (key: number) => readonly [number, number, number],
@@ -57,7 +60,7 @@ export function sparseSettle(
 ): Map<number, number> {
   const through = o.through ?? null;
   const values = new Map<number, number>();
-  for (const k of seeds) values.set(k, FLUID_VALUE_SOURCE);
+  for (const k of seeds) values.set(k, o.start === undefined ? FLUID_VALUE_SOURCE : o.start(k));
   let front: Iterable<number> = [...values.keys()];
   const out = new Int32Array(9 * OFFER_STRIDE);
   for (let more = true; more;) {

@@ -1676,7 +1676,7 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
         tiledO = { springs, origins: new Map(), contacts: new Set() };
         whole = settleRegion(view, s.size, wholeO);
         tiled = settleRegion(view, 8, tiledO);
-        tiledBare = settleRegion(view, 8, null, null, null, 0);
+        tiledBare = settleRegion(view, 8, null, null, 0);
         sparse = wholeSettle(view);
       }
     }
@@ -1820,7 +1820,8 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
         columns: (s.size - 4) ** 2, wrongColumns: 0, missing: 0, weaker: 0, extra: 0, stronger: 0, wrongType: 0, contactBit: 0, examples: [],
       });
     }
-    // The hollows the generator fills (§6.6): the ponds off the sea; every dry one here is a cave mouth (tagged air).
+    // The hollows the generator fills (§6.6): the ponds off the sea; every dry one here is a cave mouth (tagged air; traced at
+    // e735ef01).
     expect(inProcess.map((r) => r!.ponds)).toEqual([
       { pondCells: 0, largestPond: 0, clipped: 0, hollows: 2, hollowsDry: 2 },
       { pondCells: 175, largestPond: 75, clipped: 1, hollows: 226, hollowsDry: 158 },

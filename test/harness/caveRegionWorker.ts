@@ -34,7 +34,7 @@
  * D turns the view's columns to their final sets (rulings P10), F4's caves parts (`measureF4`): D on the interior columns
  * near a spring, their tables against the replay, the isolated tables and the spring predicate (`f4RegionCounts`).
  * SP7c (spec §2.3, §12.1; Task 23): after F4, A2's permanence counts (`measurePermanence`): the sim's classifier over
- * the region's protos and settled bytes against `permanenceRef.ts`' reference, with its permanent-only settle.
+ * the region's protos and settled bytes against `permanenceRef.ts`' reference, which settles the permanent sources alone.
  * SP7f (its spec §8.2; Task 3): last of all the seam measure (`measureSeams`, `seams.ts`): D on every interior column
  * still without its final set, its fluid against the whole region's settle (`wholeSettle`); the filled hollows
  * (`water.ts`' `pondCounts`) with the A parts.
@@ -65,9 +65,9 @@ import {
   referenceCarve, referenceReplayMs, referenceReveal, referenceRevealColumn, referenceSettle, referenceSettleKey, referenceSettleOrigins,
   type ReferenceReveal,
 } from './refs';
-import { permanenceReference, permanenceRegionCounts, type PermanenceReference, type PermanenceRegionCounts } from './permanenceRef';
+import { permanenceReference, permanenceRegionCounts, permanentFlowCodes, type PermanenceRegionCounts } from './permanenceRef';
 import { HARNESS_SETTLE_RADIUS, regionView, type RegionView } from './regionView';
-import { openSources, seamCount, sparseSettle, wholeSettle, type SeamCounts } from './seams';
+import { seamCount, wholeSettle, type SeamCounts } from './seams';
 import { settledView } from './settledView';
 import { genContextWith } from './regionWorker';
 import {
@@ -116,7 +116,7 @@ export interface CaveRegionResult {
    * counts, of the abyss rock's counts, of the poses (every list, and the biome region's tile masks); SP7a: of the settle
    * reference (with the springs and A2's origins, Task 23) and of the A counts with SP7a's poses (A5's, Task 24, included);
    * SP7b (Task 13): of the replay inside the settle (`referenceReplayMs`) and of F4's D runs, isolated runs and counts.
-   * SP7c (Task 23): of the permanence counts (the reference, its permanent-only settle and the runtime classes).
+   * SP7c (Task 23): of the permanence counts (the reference, its settle of the permanent sources and the runtime classes).
    * SP7f (Task 3): of the seam measure (the whole settle, the D runs left and the comparison).
    */
   readonly ms: {
@@ -224,12 +224,11 @@ export interface SettleReveal {
  * tile kept. With `withReveal` (SP7b, Task 13; rulings P11), each tile's `referenceSettle` runs in two
  * phases with the replay's springs inside its grown view (the same bytes), and `referenceReveal` reads that tile's
  * fixed points right after it, before `referenceSettleOrigins` takes them, its hops, columns and reach on the tile
- * kept: one global settle per tile. With `withheld` (SP7c, Task 23: the permanence reference's permanent-only settle),
- * each tile's `referenceSettle` withholds the proto sources it names, keyed `referenceSettleKey(view, …)`.
+ * kept: one global settle per tile.
  */
 export function settleRegion(
   view: RegionView, tile = SETTLE_TILE_CHUNKS, withOrigins: SettleOrigins | null = null, withReveal: SettleReveal | null = null,
-  withheld: ((key: number) => boolean) | null = null, radius = HARNESS_SETTLE_RADIUS,
+  radius = HARNESS_SETTLE_RADIUS,
 ): Map<number, number> {
   const out = new Map<number, number>();
   const rss = (): void => {
@@ -269,8 +268,7 @@ export function settleRegion(
       };
       const revealSprings = withReveal === null ? null : inSub(withReveal.springs);
       rss();
-      const subWithheld = withheld === null ? null : (k: number): boolean => withheld(toView(k));
-      for (const [k, v] of referenceSettle(sub, box, revealSprings, subWithheld)) out.set(toView(k), v);
+      for (const [k, v] of referenceSettle(sub, box, revealSprings)) out.set(toView(k), v);
       if (withReveal !== null) {
         rss();
         const r = referenceReveal(sub, box, revealSprings!);
@@ -656,62 +654,20 @@ function measureF4(
 }
 
 /**
- * The permanent-only settle's entries (`settleRegion` with the reference-finite proto sources `withheld`), keyed
- * `referenceSettleKey(view, …)`, exact on the interior's water entries (the water's fixed point is its own; lava, settled
- * apart, may differ, and no class reads it): run over the sub-view of the region covering
- * `ref.nearBox` grown by the settle's radius R (`HARNESS_SETTLE_RADIUS`) and one chunk, clipped to the interior grown by
- * R. A permanent run that goes on past that gets no entry there (SP7f: a run has no limit; `flowClass` reads
- * `permanentOnlyCodes`, which has no sub-view). Empty (no settle) when the box is null.
- */
-export function permanentOnlySettle(view: RegionView, interior: WaterBox, ref: PermanenceReference): Map<number, number> {
-  const out = new Map<number, number>();
-  const b = ref.nearBox;
-  if (b === null) return out;
-  const R = HARNESS_SETTLE_RADIUS;
-  const cx0 = Math.max(b.cx0 - R - 1, (interior.x0 >> 4) - R, view.cx0);
-  const cz0 = Math.max(b.cz0 - R - 1, (interior.z0 >> 4) - R, view.cz0);
-  const cx1 = Math.min(b.cx1 + R + 1, (interior.x1 >> 4) + R, view.cx0 + view.w);
-  const cz1 = Math.min(b.cz1 + R + 1, (interior.z1 >> 4) + R, view.cz0 + view.h);
-  if (cx1 <= cx0 || cz1 <= cz0) return out;
-  const sub: RegionView = { ...view, cx0, cz0, w: cx1 - cx0, h: cz1 - cz0 };
-  const W = 16 * sub.w;
-  const D = 16 * sub.h;
-  /** A key of `sub` as a key of `view`. */
-  const toView = (k: number): number => referenceSettleKey(view, 16 * cx0 + (k % W), Math.floor(k / (W * D)) - 64, 16 * cz0 + (Math.floor(k / W) % D));
-  for (const [k, v] of settleRegion(sub, SETTLE_TILE_CHUNKS, null, null, (k) => ref.withheld(toView(k)))) out.set(toView(k), v);
-  return out;
-}
-
-/**
- * The value code of every voxel the region's water reaches from the proto sources `ref.withheld`
- * leaves standing, through the voxels that hold settled water (`bytes`) only, by `referenceSettleKey(view, …)` (SP7f
- * spec §8.2; Task 4: `flowClass`). A flow whose own code this is has a permanent source upstream of it.
- */
-function permanentOnlyCodes(view: RegionView, ref: PermanenceReference, bytes: Uint8Array): Map<number, number> {
-  const r = protoRuleReader(view);
-  return sparseSettle(
-    FLUID_WATER, r, openSources(view, r, (k) => ref.withheld(k)).water, (k) => regionVoxelOf(view, k),
-    (x, y, z) => referenceSettleKey(view, x, y, z), { through: (k) => fluidType(bytes[k]!) === FLUID_WATER },
-  );
-}
-
-/**
  * The permanence counts on the region's interior (SP7c spec §2.3 "Checked by permanenceMismatch", §12.1; Task 23), run
  * after F4 (it reads only the protos, which D leaves in place, and the settled bytes). The reference
- * (`permanenceReference`, over the region's protos, `springs` and the samples of the site's generator context) names the
- * reference-finite proto sources, which the permanent-only settle (`settleRegion` with them `withheld`, over the sub-view
- * `permanentOnlySettle` names) withholds. The
- * runtime side is the sim's classifier (`createPermanence`) over the store's protos (`hasProto` the store's presence
- * test, rulings R16), the region's generated values as `settledView` over `bytes` (the global settle reference's,
+ * (`permanenceReference`, over the region's protos, `springs` and the samples of the site's generator context) names
+ * the reference-finite proto sources, and `permanentFlowCodes` the flows the others feed (SP7f spec §7.2). The runtime
+ * side is the sim's classifier (`createPermanence`) over the store's protos (`hasProto` the store's presence test,
+ * rulings R16), the region's generated values as `settledView` over `bytes` (the global settle reference's,
  * `settledBytes`' `fl`; null outside the region) and `createSimSampler` of the same context, asked for every interior
- * voxel holding settled water (`permanenceRegionCounts`); SP7f's `flowClass` reads `permanentOnlyCodes` beside it.
+ * voxel holding settled water (`permanenceRegionCounts`).
  */
 function measurePermanence(
   view: RegionView, site: Site, params: Params, interior: WaterBox, springs: SpringList, bytes: Uint8Array,
 ): PermanenceRegionCounts {
   const ctx = genContextWith(site.seed, params);
   const ref = permanenceReference(view, interior, springs, ctx);
-  const permanentOnly = permanentOnlySettle(view, interior, ref);
   const store = view.store;
   const generated = new Map<number, ColumnView>();
   const perm = createPermanence({
@@ -729,7 +685,7 @@ function measurePermanence(
     },
     sample: createSimSampler(ctx),
   });
-  return permanenceRegionCounts(view, interior, ref, bytes, (x, y, z) => perm.classOf(x, y, z), permanentOnly, permanentOnlyCodes(view, ref, bytes), perm.stats);
+  return permanenceRegionCounts(view, interior, ref, bytes, (x, y, z) => perm.classOf(x, y, z), permanentFlowCodes(view, ref, bytes), perm.stats);
 }
 
 /**

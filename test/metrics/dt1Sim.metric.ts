@@ -131,11 +131,11 @@ test('DT1_SIM_EDITS: each edit is accepted on the generated region at its tick',
   expect([uncut!.x, uncut!.y, uncut!.z, uncut!.expect]).toEqual([cut!.x, cut!.y, cut!.z, cut!.value]);
   expect(last!.x & 15).toBe(15);
   // Every edit's column lies in the engine's disc (simulation distance 4 at the region's centre column), and so do the
-  // tick-200 column's east neighbour and every column's classifier window (the region's 3 rings around the disc).
+  // tick-200 column's east neighbour and every column's classifier window (the region's 4 rings around the disc).
   const { cx0, cz0, w, h } = DT1_SIM_REGION;
   const cx = cx0 + (w >> 1);
   const cz = cz0 + (h >> 1);
   for (const { edit } of DT1_SIM_EDITS) expect(inSimDisc((edit.x >> 4) - cx, (edit.z >> 4) - cz, 4), `(${edit.x}, ${edit.z})`).toBe(true);
   expect(inSimDisc(((last!.x + 1) >> 4) - cx, (last!.z >> 4) - cz, 4)).toBe(true);
-  expect([w, h]).toEqual([2 * (4 + 3) + 1, 2 * (4 + 3) + 1]);
+  expect([w, h]).toEqual([2 * (4 + 4) + 1, 2 * (4 + 4) + 1]);
 }, 600_000);

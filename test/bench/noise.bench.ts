@@ -221,8 +221,8 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
    *   the paste's columns) holding water; each call builds a fresh classifier (`createPermanence` over the store's protos and
    *   generated values, one generator context's sampler shared, as the worker's) and times it with the first `classOf`
    *   of the column's first water voxel in index order: rule 1, its connection search and its neighbours', or rule 2's
-   *   derivation. Recorded beside: each search's time (between `onSearch`'s calls) and visits, the derivation's most
-   *   pops, the class cache's bytes (24,576 per column entry), and the context's build time and heap delta.
+   *   walk. Recorded beside: each search's time (between `onSearch`'s calls) and visits, the walk's most visits, the
+   *   class cache's bytes (24,576 per column entry, the walk's own answers not counted), and the context's build time and heap delta.
    * - `sim.tick` (gated at SIM_TICK_P95_MAX_MS through p99): from the breach, each call advances the flood to its next
    *   busy tick (at least one update, or held: §2.3's held tick spends the classifier's search budget and moves nothing,
    *   rulings R36; the idle ticks between untimed) and times that tick as the sim loop does (`sim.tick(access.reserve())`:
@@ -287,8 +287,8 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
       proto: (cx, cz) => fstore.proto(cx, cz), hasProto: (cx, cz) => fstore.hasProto(cx, cz), generated: (cx, cz) => fstore.generated(cx, cz),
       sample: (cx, cz) => clsSampler(cx, cz),
     };
-    /** Per call (probe and warm-up included, dropped below): its searches' ms and visits, the derivation's pops, the cache's bytes. */
-    const cls = { ms: [] as number[], searchMs: [] as number[][], searchVisits: [] as number[][], derivationPops: [] as number[], cacheBytes: [] as number[], classes: [] as number[] };
+    /** Per call (probe and warm-up included, dropped below): its searches' ms and visits, the walk's visits, the cache's bytes. */
+    const cls = { ms: [] as number[], searchMs: [] as number[][], searchVisits: [] as number[][], walkVisits: [] as number[], cacheBytes: [] as number[], classes: [] as number[] };
     let searchT0 = 0;
     let callSearchMs: number[] = [];
     let callSearchVisits: number[] = [];
@@ -310,7 +310,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
       cls.ms.push(ms);
       cls.searchMs.push(callSearchMs);
       cls.searchVisits.push(callSearchVisits);
-      cls.derivationPops.push(perm.stats.derivationVisitsMax);
+      cls.walkVisits.push(perm.stats.walkVisitsMax);
       cls.cacheBytes.push(perm.stats.columns * 24_576);
       cls.classes.push(c);
       sink += c;
@@ -447,7 +447,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
       classify: {
         columns: clsVoxels.length, p50Ms: r3(classifyRun.latency.p50), p95Ms: r3(lin(cls.ms.slice(2), 0.95)), p99Ms: r3(classifyRun.latency.p99),
         maxMs: r3(classifyRun.latency.max), searches: searchesFlat.length, searchP95Ms: r3(lin(searchesFlat, 0.95)), searchMaxMs: r3(lin(searchesFlat, 1)),
-        visitsP95: lin(visitsFlat, 0.95), visitsMax: lin(visitsFlat, 1), derivationPopsMax: lin(cls.derivationPops.slice(2), 1),
+        visitsP95: lin(visitsFlat, 0.95), visitsMax: lin(visitsFlat, 1), walkVisitsMax: lin(cls.walkVisits.slice(2), 1),
         cacheBytesP95: lin(cls.cacheBytes.slice(2), 0.95), cacheBytesMax: lin(cls.cacheBytes.slice(2), 1), contextMs: r3(ctxMs), contextHeapMiB: ctxHeapMiB,
         runs: bracket['sim.classify']!.runs, calibrations: [r3(bracket['sim.classify']!.before), r3(bracket['sim.classify']!.after)],
       },
@@ -474,7 +474,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     console.log(
       `sim.classify p50 ${classify.p50Ms} ms, p95 ${classify.p95Ms} ms, p99 ${classify.p99Ms} ms, max ${classify.maxMs} ms (${classify.columns} interior columns holding water, `
       + `a fresh classifier each; ${classify.searches} searches: p95 ${classify.searchP95Ms} ms, max ${classify.searchMaxMs} ms, visits p95 ${classify.visitsP95}, max ${classify.visitsMax}; `
-      + `derivation pops max ${classify.derivationPopsMax}; class cache p95 ${classify.cacheBytesP95} B, max ${classify.cacheBytesMax} B; context ${classify.contextMs} ms, `
+      + `walk visits max ${classify.walkVisitsMax}; class cache p95 ${classify.cacheBytesP95} B, max ${classify.cacheBytesMax} B; context ${classify.contextMs} ms, `
       + `heap +${classify.contextHeapMiB} MiB; ${classify.runs} run(s))`,
     );
     console.log(

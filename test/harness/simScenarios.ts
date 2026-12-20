@@ -922,9 +922,10 @@ export async function idleCoastWorld(tier: 'fast' | 'quick' | 'full'): Promise<S
  * '42', default profile, around them (SP7d rulings R27): a lake's body is the generated proto water under a lake corner
  * (`lakeMask` 1, cave byte 0, not a spring), 6-connected; its spills the generated water outside the body 6-adjacent to
  * it or to another spill; a candidate holds more than 1,000 voxels and a spill, and its body's and spills' bounding
- * columns plus 3 rings fit 12 × 12. The one with the most spills: a 1,908-voxel lake (top layer y 62, columns x −118 …
- * −114, z 33 … 36) with 169 spill voxels, permanent by size (`createPermanence`'s class of `lake`). `lake` is a voxel
- * of its top layer; `edit` a top-layer voxel at least 4 blocks from its rim and every spill (`REST_LAKE_EDIT`'s rule).
+ * columns plus 3 rings fit 12 × 12 (the region keeps 4 since SP7f, for the classifier's 9 × 9). The one with the most
+ * spills: a 1,908-voxel lake (top layer y 62, columns x −118 … −114, z 33 … 36) with 169 spill voxels, permanent by
+ * size (`createPermanence`'s class of `lake`). `lake` is a voxel of its top layer; `edit` a top-layer voxel at least 4
+ * blocks from its rim and every spill (`REST_LAKE_EDIT`'s rule).
  */
 export const SPILL_REDERIVE_REGION: {
   readonly seed: string;
@@ -935,7 +936,7 @@ export const SPILL_REDERIVE_REGION: {
   readonly h: number;
   readonly lake: readonly [number, number, number];
   readonly edit: readonly [number, number, number];
-} = { seed: '42', profile: 'default', cx0: -121, cz0: 30, w: 11, h: 10, lake: [-1873, 62, 571], edit: [-1847, 62, 563] };
+} = { seed: '42', profile: 'default', cx0: -122, cz0: 29, w: 13, h: 12, lake: [-1873, 62, 571], edit: [-1847, 62, 563] };
 
 /** `spillRederive`'s tick limit: SP7d spec §10.1's F1 rest bound. */
 const SPILL_TICK_LIMIT = 20_000;
@@ -957,7 +958,7 @@ export interface SpillRederive {
 /**
  * F3's `spillRederive` (SP7d spec §10.1, §11, D12): do a big lake's permanent sources re-derive its generated spills
  * exactly? The engine over `SPILL_REDERIVE_REGION` (`storeSimRunOf`, worker bundle `fluidSimSpillWorker-<tier>`, no
- * disc); its **interior** the columns whose 7 × 7 lies inside the region (their classes read no missing proto).
+ * disc); its **interior** the columns whose 9 × 9 lies inside the region (their classes read no missing proto).
  * `'scheduleAll'` schedules every interior voxel whose final value holds water once (the default delay); `'oneEdit'`
  * places stone at `edit` with a click through `edit`, whose hooks schedule its 7 voxels. Then ticks until nothing is
  * pending, at most `SPILL_TICK_LIMIT`; the interior's voxels changed (`changedVoxelsIn`), the lake's water voxels left
@@ -971,9 +972,9 @@ export async function spillRederive(mode: 'scheduleAll' | 'oneEdit'): Promise<Sp
   });
   const store = run.view.store;
   const interior: number[] = [];
-  for (let cz = r.cz0 + 3; cz <= r.cz0 + r.h - 4; cz++) for (let cx = r.cx0 + 3; cx <= r.cx0 + r.w - 4; cx++) interior.push(colKey(cx, cz));
+  for (let cz = r.cz0 + 4; cz <= r.cz0 + r.h - 5; cz++) for (let cx = r.cx0 + 4; cx <= r.cx0 + r.w - 5; cx++) interior.push(colKey(cx, cz));
   const inInterior = (x: number, z: number): boolean =>
-    (x >> 4) >= r.cx0 + 3 && (x >> 4) <= r.cx0 + r.w - 4 && (z >> 4) >= r.cz0 + 3 && (z >> 4) <= r.cz0 + r.h - 4;
+    (x >> 4) >= r.cx0 + 4 && (x >> 4) <= r.cx0 + r.w - 5 && (z >> 4) >= r.cz0 + 4 && (z >> 4) <= r.cz0 + r.h - 5;
   const water = (v: number): boolean => hasFluid(v & 0xFF) && fluidType(v & 0xFF) === FLUID_WATER;
   let scheduled = 0;
   if (mode === 'scheduleAll') {
@@ -1340,7 +1341,7 @@ export interface FloodFigures {
   readonly busyMaxMs: number;
   /** The run's wall time from the breach (s). */
   readonly seconds: number;
-  /** The columns the commits marked dirty (written, padded by a ring), and those whose 7 × 7 leaves the region. */
+  /** The columns the commits marked dirty (written, padded by a ring), and those whose 9 × 9 leaves the region. */
   readonly touchedColumns: number;
   readonly touchedOutside: number;
   /** Parked entries at the stop. */
@@ -1493,7 +1494,7 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number } = {})
   for (const key of touched) {
     const cx = colKeyCx(key);
     const cz = colKeyCz(key);
-    if (cx - 3 < view.cx0 || cx + 3 >= view.cx0 + view.w || cz - 3 < view.cz0 || cz + 3 >= view.cz0 + view.h) touchedOutside++;
+    if (cx - 4 < view.cx0 || cx + 4 >= view.cx0 + view.w || cz - 4 < view.cz0 || cz + 4 >= view.cz0 + view.h) touchedOutside++;
   }
   const busyTicks = busy.length;
   return {
@@ -1510,13 +1511,13 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number } = {})
  * DT1's sim region (§12.1): the columns centred on the coast window's water spring (`SETTLE_WINDOWS[0]`, S(19, −30): the
  * spring at (1897, 97, −2815), column (118, −176), its outlet west), seed '42', the default profile, generated up to 'L'
  * (T on 2 rings more, D on 1): the engine's disc, simulation distance 4 at the spring's column (its columns within
- * ±4), with the 3 rings around it that its columns' classifier reads (the 7 × 7 data reach, §2.3), 15 × 15. The plan's
+ * ±4), with the 4 rings around it that its columns' classifier reads (the 9 × 9, SP7f spec §7.5), 17 × 17. The plan's
  * 6 × 6 (Task 41's brief) gave no run comparable with a cache hit: a dump holds the region's columns, never the T and D
  * rings a cold run also generates, so on a hit the edge columns' classifier parked (`classifyParked` 35) where the cold
  * run read the rings, and the hashes differed; its tickable 4 × 4 also held no sea. Columns outside the disc park
  * whatever the generation; the region's outer ring is outside it.
  */
-export const DT1_SIM_REGION = { seed: '42', profile: 'default', cx0: 111, cz0: -183, w: 15, h: 15 } as const;
+export const DT1_SIM_REGION = { seed: '42', profile: 'default', cx0: 110, cz0: -184, w: 17, h: 17 } as const;
 
 /** DT1's per-tick update cap (plan): low, so the edits' flows defer updates by tick 200 and the reload carries them. */
 export const DT1_SIM_MAX_UPDATES = 64;

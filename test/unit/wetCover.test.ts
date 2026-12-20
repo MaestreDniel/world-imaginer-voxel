@@ -6,10 +6,10 @@
  * and rivers. Every lake position (its nearest quart corner, `readLevel`, inside the mask) has wet′ = 1 by construction
  * (the readout at a voxel's quart offsets t ∈ {0, ¼, ½, ¾} is exact and the nearest corner's weight is ≥ ¼); every
  * position where untagged air can hold water (`openWaterLevel` ≥ y −64: the sea, rivers and, since SP7f, the land off the
- * lakes, whose hollows hold the sea) whose four readout corners all lie outside a lake mask has wet′ = 0. The test checks both over 100,352 positions of the quick tier's seeds 42 and 1
- * on default and archipelago: in each (seed, profile), the first 98 shore columns (chunk columns whose 25 quart corners
- * hold both a wet and a dry corner) of `samplePoints('sp6a.wetCover', 65536)`, 256 positions each. A miss is a defect,
- * never relaxed.
+ * lakes, whose hollows hold the sea) whose four readout corners all lie outside a lake mask has wet′ = 0. The test
+ * checks both over 100,352 positions of the quick tier's seeds 42 and 1 on default and archipelago: in each (seed,
+ * profile), the first 98 shore columns (chunk columns whose 25 quart corners hold both a wet and a dry corner) of
+ * `samplePoints('sp6a.wetCover', 65536)`, 256 positions each. A miss is a defect, never relaxed.
  */
 import { describe, expect, test } from 'vitest';
 import { DEFAULT_DENSITY_TREE } from '../../src/core/params/defaultTrees';

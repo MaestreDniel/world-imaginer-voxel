@@ -440,8 +440,8 @@ function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): 
   nSeeds = 0;
   CHANGED.fill(0);
   for (let col = 0; col < SIDE * SIDE; col++) {
-    // The stamp first: were the column made again before its sections are read, they would go under a stamp that never
-    // returns, not under the new one.
+    // The stamp before the sections: if the column is made again between the two reads, its new sections are kept under
+    // the old stamp, which no later read matches, and never old sections under the new stamp.
     STAMPS[col] = nb.protoStamp((col % SIDE) - R, ((col / SIDE) | 0) - R);
     const v = source(nb, (col % SIDE) - R, ((col / SIDE) | 0) - R);
     for (let sy = 0; sy < 24; sy++) {

@@ -7,7 +7,7 @@
  * every proto kept, as `retainAllProtos`); the handler attaches to its handles as the page's sim does.
  * SP7c (§4.4, §5.1, D23): the tick loop's cases run handlers on a fake clock over a seed-42 7 × 7 region at the spawn,
  * centred on column C; the region harness keeps protos two rings past it (T on R + 2), so they cover C ± 5 and every
- * column within 2 of C has its 7 × 7 whole and ticks (D, the column west of C, among them).
+ * column within 1 of C has its 9 × 9 whole and ticks (D, the column west of C, among them).
  * The entry-set order case (§5.1), the RD ring's handler case at RD 4 (§5.2, Spec correction 4) and Review Focus 5's
  * teleport (§7, with the page's `createSimDisc`) run the real client over the real handler in process
  * (`inProcessSimWorker`, Spec correction 11: no live-worker sim test in `check`). §8.2's settled-world reload and
@@ -1073,10 +1073,10 @@ describe('the sim handler on a shared seed-42 region (SP5a spec §2.1)', () => {
 
 describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
   let store: VoxelStore;
-  /** The centre column of the 7 × 7: its 7 × 7 holds every proto the classifier reads (`tickReady`), so it ticks. */
+  /** The centre column of the 7 × 7: its 9 × 9 holds every proto the classifier reads (`tickReady`), so it ticks. */
   let C: [number, number] = [0, 0];
   /**
-   * The column west of C; its ticks run too (the order case's w1 recedes there): the protos cover C ± 5, so D's 7 × 7
+   * The column west of C; its ticks run too (the order case's w1 recedes there): the protos cover C ± 5, so D's 9 × 9
    * is whole.
    */
   let D: [number, number] = [0, 0];

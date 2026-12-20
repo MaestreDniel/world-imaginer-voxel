@@ -1164,14 +1164,14 @@ metricTest('A2', ['farSeaCaveShare'], async () => {
 
 /**
  * A2's recorded permanence figures (SP7c spec §12.1; Task 23), per job over its regions' interiors, in
- * `.out/A2.permanence.recorded.<group>.json`: the flow classes (rule 2's, `[n, mismatch]` against the permanent-only
- * settle) with `flowClass` (SP7f spec §8.2, Task 4: the flows permanent with no distance cap, and those the runtime reads
- * finite), `connectSearchAtBound` (the interior columns' search components made permanent by the bound: reaching their
- * window's edge unjoined, over the components; SP7d spec §9.1), `componentsBySize` and `componentsByFootprint` (those
- * made permanent, unjoined and inside the ring, by R-A′'s size, then by its footprint), `farSeaCaveShare` (the
- * interior's tagged water the reference classifies finite whose body the global flood joins to open water, over that
- * water; gated above), the runtime's searches and its largest, and the slowest region's
- * permanence pass in ms; with each region's counts and the cost of its passes.
+ * `.out/A2.permanence.recorded.<group>.json`: the flow classes (rule 2's, `[n, mismatch]` against the settle of the
+ * permanent sources alone, `permanentFlowCodes`; `missing` those of both whose walk needs data past the region),
+ * `connectSearchAtBound` (the interior columns' search components made permanent by the bound: reaching their window's
+ * edge unjoined, over the components; SP7d spec §9.1), `componentsBySize` and `componentsByFootprint` (those made
+ * permanent, unjoined and inside the ring, by R-A′'s size, then by its footprint), `farSeaCaveShare` (the interior's
+ * tagged water the reference classifies finite whose body the global flood joins to open water, over that water; gated
+ * above), the runtime's searches and its largest, and the slowest region's permanence pass in ms; with each region's
+ * counts and the cost of its passes.
  */
 test('A2 permanence recorded per job: the flow classes, connectSearchAtBound, farSeaCaveShare', async () => {
   const measured = await measuredRegions();
@@ -1183,7 +1183,7 @@ test('A2 permanence recorded per job: the flow classes, connectSearchAtBound, fa
     writeFileSync(join(OUT_DIR, `A2.permanence.recorded.${job}.json`), json({
       id: 'A2', tier: process.env.METRICS_TIER ?? null, group: job,
       values: {
-        flowClasses: { permanent: p.flowPermanent, finite: p.flowFinite, flowClass: p.flowClass }, connectSearchAtBound: p.connectSearchAtBound,
+        flowClasses: { permanent: p.flowPermanent, finite: p.flowFinite, missing: p.flowMissing }, connectSearchAtBound: p.connectSearchAtBound,
         componentsBySize: p.componentsBySize, componentsByFootprint: p.componentsByFootprint,
         farSeaCaveShare: p.farSeaCaveShare, searches: p.searches, visitsMax: p.visitsMax,
         permanenceMsMax: Math.max(0, ...rs.map((m) => m.ms.permanence)),

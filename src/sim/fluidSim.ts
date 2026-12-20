@@ -175,11 +175,13 @@
  * - **Parking** (§4.2, §7, D9): parked entries are kept per column (colKey → index → remaining delay), every walk over
  *   sorted keys. Before the first `setDisc` every column is inside the disc. A column **may tick** (`check`, memoised
  *   per tick) when it lies inside the disc (`inSimDisc`), every column of its 3 × 3 holds its proto and is Published,
- *   `classReady` holds (the classifier's 7 × 7 protos, §2.3; false is counted in `classifyParked` at the pop) and every
- *   column of `drain.needs` (its 5 × 5, §3.4) is Published. A column of the 3 × 3 without its proto is **gone**: its
- *   caches drop with it (`onColumnGone`, the stepper's `dropColumn`), once until its proto is seen again. A popped entry
- *   whose column may not tick parks with remaining 0, unevaluated and not counted against the cap. `schedule` into a
- *   parked voxel keeps the least remaining delay, into a column outside the disc parks with its delay, else the heap.
+ *   `classReady` holds (the classifier's 9 × 9 protos, SP7f spec §7.5; false is counted in `classifyParked` at the pop)
+ *   and every column of `drain.needs` (its 5 × 5, §3.4) is Published. A column of the 3 × 3 without its proto is
+ *   **gone**: its caches drop with it (`onColumnGone`, the stepper's `dropColumn`), once until its proto is seen again. A
+ *   popped entry whose column may not tick parks with remaining 0, unevaluated and not counted against the cap. One
+ *   evaluated whose own class was missing (a walk upstream can leave the 9 × 9, `flowWalk.ts`) parks with 0 too, counted
+ *   in `classifyParked`, and is evaluated again at each tick until its data is there. `schedule` into a parked voxel
+ *   keeps the least remaining delay, into a column outside the disc parks with its delay, else the heap.
  *   `setDisc` parks every heap entry outside the new disc with max(0, due − simTick) (filtered and re-heaped). Each
  *   tick's start (before simTick advances), `setDisc` and `resume(cx, cz)` re-queue every parked column inside the disc
  *   that may tick, ascending, its entries in index order at simTick + remaining, keeping the earlier dueTick of a
@@ -1354,7 +1356,7 @@ export interface TickReport {
   readonly updates: number;
   /** Due entries the cap left, re-keyed to the next tick. */
   readonly deferred: number;
-  /** Popped entries parked instead of evaluated (§4.2, §7). */
+  /** Popped entries parked instead of evaluated (§4.2, §7), or evaluated with no class yet (counted in `updates` too). */
   readonly parked: number;
   /**
    * Store-full deferrals (§4.2 "Store limits"): due entries `tick(false)` re-keyed unevaluated, or the voxels re-scheduled
@@ -1430,7 +1432,10 @@ export interface FluidSim {
   parkedColumns(): Float64Array;
   /** The parked entries now, every column's (the handler's `ticked` figure `parked`, §5.1). */
   parkedCount(): number;
-  /** Popped entries parked because a proto the classifier reads was missing (`classReady` false), cumulative. */
+  /**
+   * Popped entries parked because data the classifier reads was missing (`classReady` false, or the voxel's own class
+   * `CLASS_MISSING`), cumulative: one parked again counts again.
+   */
   readonly classifyParked: number;
   /**
    * The derivation cache's invalidation (§3.3, `Stepper.invalidate`): the handler calls it for every voxel an accepted
@@ -1890,8 +1895,8 @@ class Engine implements FluidSim {
   /**
    * `check` unmemoised: inside the disc; every column of the 3 × 3 holding its proto (a column without one is gone:
    * `onColumnGone` and the stepper's `dropColumn`, once until its proto is back) and Published; the classifier's data
-   * (`classReady`: the protos of the 7 × 7, §2.3); every column the drain map reads Published (`drain.needs`, the 5 × 5,
-   * §3.4).
+   * (`classReady`: the protos of the 9 × 9, SP7f spec §7.5); every column the drain map reads Published (`drain.needs`,
+   * the 5 × 5, §3.4).
    */
   checkNow(cx: number, cz: number): number {
     if (!this.inDisc(cx, cz)) return OUTSIDE;
@@ -2276,8 +2281,15 @@ class Engine implements FluidSim {
         storeFull++;
         continue;
       }
-      this.stepper.step(16 * cx + (idx & 15), (idx >> 8) + Y_MIN, 16 * cz + ((idx >> 4) & 15), this.scheduleNext);
+      const missing = this.stepper.missing;
+      const wrote = this.stepper.step(16 * cx + (idx & 15), (idx >> 8) + Y_MIN, 16 * cz + ((idx >> 4) & 15), this.scheduleNext);
       updates++;
+      // Its class needs a column that is not there (a walk upstream left the 9 × 9): its tick waits for it, parked.
+      if (!wrote && this.stepper.missing !== missing) {
+        this.park(cx, cz, idx, 0);
+        parked++;
+        this.classifyParkedN++;
+      }
     }
     // The cap reached: every due entry left goes to the next tick, re-keyed in place (`deferDue`).
     const deferred = this.deferDue(t);

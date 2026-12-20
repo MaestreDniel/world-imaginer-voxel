@@ -24,20 +24,20 @@ import { newSpringList, springTries, type SpringList } from '../../src/gen/fluid
 import { terrainSpringsDebug } from '../../src/gen/pipeline/terrainStage';
 import { LAVA_CHUNKS, WATER_CHUNKS } from '../../src/metrics/sp7aGoldens';
 import { createMeshScratch, meshColumnPayload } from '../../src/mesh/column';
-import { FLUID_WATER, fluidLevel, fluidUnsettled, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, fluidLevel, fluidUnsettled, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FACE_UP } from '../../src/world/blocks/kinds';
 import { SECTIONS } from '../../src/world/store/columnTable';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { emptyCaveGrid, spreadSides } from '../harness/caveMetrics';
 import { meshFaceCounts, referenceSettle, referenceSettleKey, referenceSettleOrigins } from '../harness/refs';
-import { GROUP_LAKE, GROUP_RIVER, GROUP_SEA, permanenceReference } from '../harness/permanenceRef';
+import { GROUP_LAKE, GROUP_RIVER, GROUP_SEA, permanenceReference, permanentFlowCodes, type PermanenceReference } from '../harness/permanenceRef';
 import { genRegion, regionView, type RegionView } from '../harness/region';
 import {
   a2Parts, a2RegionCounts, a5Examples, a5Parts, a5RegionCounts, lakeAirAdjacentCount, lakeSpillCount, loadWaterRegion, noLevelMaskOf, ORIGIN_AQUIFER, ORIGIN_SKY_OPEN,
   ORIGIN_SPRING, pondCounts, pooledClarkEvans, protoRuleReader, regionSpringList, regionVoxelOf, SPILL_SLOPE_MIN, SPRING_FRONT_R, springFacts, springFront, springsOfRegion,
   surfaceTopSplit, surfaceTopWaterCounts, waterExamples, waterParts, waterRegionCounts,
-  type A2RegionCounts, type A5RegionOptions, type WaterBox, type WaterRegionCounts,
+  settledBytes, type A2RegionCounts, type A5RegionOptions, type WaterBox, type WaterRegionCounts,
 } from '../harness/water';
 
 const MiB = 1 << 20;
@@ -721,6 +721,32 @@ describe('A5: the springs and their falls (SP7a §13.1)', () => {
       expect(ref.protoPermanent(k), at).toBe(g !== GROUP_LAKE);
       expect(ref.withheld(k), at).toBe(g === GROUP_LAKE);
     }
+  });
+
+  test('SP7f: permanentFlowCodes holds the standing source\'s run and the orphans at their own code, and no voxel only the withheld source feeds', () => {
+    // A 1-wide ledge at y 41, z 0, x −6 … 6, in stone: a source at each end, the east one withheld. Alone, the west one
+    // reaches x 1 (level 7) and the east one x −1; at x 1 the withheld one's water is fuller (level 5). South of it three
+    // cells of generated water no water feeds: two in a row, the second beside a voxel a contact took.
+    const h: Hand = { block: () => STONE, cells: new Map() };
+    fill(h, CHEESE, NO_FLUID, -6, 6, 41, 41, 0, 0);
+    fill(h, CHEESE, WATER_SOURCE, -6, -6, 41, 41, 0, 0);
+    fill(h, CHEESE, WATER_SOURCE, 6, 6, 41, 41, 0, 0);
+    fill(h, CHEESE, NO_FLUID, -6, -5, 41, 41, 9, 9);
+    fill(h, CHEESE, NO_FLUID, 4, 5, 41, 41, 9, 9);
+    const view = viewOf(h);
+    const at = (x: number, z = 0): number => referenceSettleKey(view, x, 41, z);
+    const { fl } = settledBytes(view, referenceSettle(view, ALL));
+    expect([-5, 0, 1, 5].map((x) => fl[at(x)]), 'the generated levels').toEqual([1, 6, 5, 1].map((l) => packFluid(FLUID_WATER, l)));
+    fl[at(-6, 9)] = packFluid(FLUID_WATER, 3);
+    fl[at(-5, 9)] = packFluid(FLUID_WATER, 4);
+    fl[at(4, 9)] = packFluid(FLUID_WATER, 3);
+    fl[at(5, 9)] = packFluid(FLUID_LAVA, 2, false, true);
+    const ref: Pick<PermanenceReference, 'withheld'> = { withheld: (k) => k === at(6) };
+    const codes = permanentFlowCodes(view, ref as PermanenceReference, fl);
+    // Codes: a source 0, level k as 1 + k. The run x −5 … 1, and the orphan with what it feeds.
+    const want = new Map([[at(-6), 0], [at(-6, 9), 4], [at(-5, 9), 5]]);
+    for (let x = -5; x <= 1; x++) want.set(at(x), x + 7);
+    expect(new Map([...codes].sort((a, b) => a[0] - b[0]))).toEqual(new Map([...want].sort((a, b) => a[0] - b[0])));
   });
 
   test('borderRatio: a spring at each of a chunk\'s 256 positions, 60 of them on its border, reads 1', () => {

@@ -1077,13 +1077,14 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
 });
 
 describe('the simulation distance (SP7c §5.2, §7, D9)', () => {
-  test('at RD 16, sim 16: an outer-ring column whose 7 × 7 lacks one proto parks its ticks, counted in classifyParked, and resumes when the proto returns', () => {
+  test('at RD 16, sim 16: an outer-ring column whose 9 × 9 lacks one proto parks its ticks, counted in classifyParked, and resumes when the proto returns', () => {
     // The disc (0, 0) radius 16 (the sim distance at the render distance, D9). Its outer-ring column (16, 0) needs the
-    // protos of x 13 … 19 (§2.3), past the L set's RD + 1: (19, 0)'s is missing. (12, 0)'s 7 × 7 holds every proto.
+    // protos of x 12 … 20 (SP7f spec §7.5), past the L set's RD + 1: (20, 0)'s is missing. (12, 0)'s 9 × 9 holds every
+    // proto.
     // Both columns lie outside the plane's box (read as block), so a pop changes nothing and `updates` shows each pop.
-    const missing = new Set<number>([colKey(19, 0)]);
+    const missing = new Set<number>([colKey(20, 0)]);
     const classReady = (cx: number, cz: number): boolean => {
-      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (missing.has(colKey(cx + dx, cz + dz))) return false;
+      for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) if (missing.has(colKey(cx + dx, cz + dz))) return false;
       return true;
     };
     const sim = simOf(plane(), { classReady });
@@ -1553,15 +1554,23 @@ describe('the stepper\'s counters through the engine: absorbed and missing (SP7c
     expect([sim.absorbed, sim.missing]).toEqual([5, 0]);
   });
 
-  test('a voxel with no class raises missing, the stepper\'s figure', () => {
+  test('a voxel with no class raises missing, the stepper\'s figure, and parks until it has one', () => {
     const w = plane().setFluid(0, 1, 0, WATER_SOURCE);
     w.generate();
-    w.classOf = () => CLASS_MISSING;
+    let cls: number = CLASS_MISSING;
+    w.classOf = (x) => (x === 1 ? cls : CLASS_PERMANENT);
     const sim = simOf(w);
     sim.schedule(1, 1, 0, 1);
     expect(sim.tick().changed).toBe(0);
     expect([sim.absorbed, sim.missing]).toEqual([0, 1]);
     expect([sim.absorbed, sim.missing], 'the stepper\'s counters').toEqual([stepperOf(sim).absorbed, stepperOf(sim).missing]);
+    // Its tick is kept: parked, counted, and evaluated again at each tick until the class is there.
+    expect([sim.parkedCount(), sim.classifyParked, sim.nextDue()]).toEqual([1, 1, 2]);
+    sim.tick();
+    expect([sim.parkedCount(), sim.missing]).toEqual([1, 2]);
+    cls = CLASS_PERMANENT;
+    sim.tick();
+    expect([sim.parkedCount(), sim.missing, sim.pendingCount()]).toEqual([0, 2, 0]);
   });
 });
 
