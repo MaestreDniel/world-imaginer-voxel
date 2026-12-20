@@ -32,7 +32,7 @@ import { carveTest, densityTopOf, floorYAt, wetAt } from '../../src/gen/caves/ca
 import { carverParamsOf, carverPath, type CarverKind } from '../../src/gen/caves/carvers';
 import { buildColumnSample, newColumnSample } from '../../src/gen/column/columnStage';
 import { createGenContext, noiseFor } from '../../src/gen/context';
-import { createSettleScratch } from '../../src/gen/fluids/settle';
+import { createSettleScratch, type SettleFar } from '../../src/gen/fluids/settle';
 import type { SpringList } from '../../src/gen/fluids/springs';
 import { DEFAULT_MESH_TABLES, type MeshTables } from '../../src/mesh/greedy';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
@@ -671,9 +671,12 @@ export function referenceRevealColumn(view: Pick<RegionView, 'cx0' | 'cz0' | 'w'
 /**
  * `referenceSettle`'s reads and its two fixed points over the view's region (`referenceSettle`'s doc states them); with
  * `springs`, each type in two phases with the replay between them (`referenceReveal`'s doc); with `withheld`, the proto
- * sources it names stand and are never applied (`referenceSettle`'s doc).
+ * sources it names stand and are never applied; with `far`, the voxels outside the region are read from it
+ * (`referenceSettle`'s doc).
  */
-function referenceFixedPoints(view: RegionView, springs: SpringList | null, withheld: ((key: number) => boolean) | null = null): ReferenceFixedPoints {
+function referenceFixedPoints(
+  view: RegionView, springs: SpringList | null, withheld: ((key: number) => boolean) | null = null, far: SettleFar | null = null,
+): ReferenceFixedPoints {
   const W = 16 * view.w;
   const D = 16 * view.h;
   const x0 = 16 * view.cx0;
@@ -705,10 +708,22 @@ function referenceFixedPoints(view: RegionView, springs: SpringList | null, with
   }
   const index = (x: number, y: number, z: number): number => ((y + 64) * D + (z - z0)) * W + (x - x0);
   const inside = (x: number, y: number, z: number): boolean => x >= x0 && x < x0 + W && z >= z0 && z < z0 + D && y >= -64 && y < 320;
+  // The voxels read outside the region, with `far`: the proto fluid byte, −1 rock, each asked once.
+  const beyond = new Map<string, number>();
+  const farAt = (x: number, y: number, z: number): number => {
+    if (far === null || y < -64 || y >= 320) return -1;
+    const k = `${x},${y},${z}`;
+    let v = beyond.get(k);
+    if (v === undefined) {
+      v = far.solid(x, y, z) ? -1 : far.fluid(x, y, z);
+      beyond.set(k, v);
+    }
+    return v;
+  };
   const reader: FluidRuleReader = {
-    passable: (x, y, z) => inside(x, y, z) && isPassable(blocks[index(x, y, z)]!),
-    protoFluid: (x, y, z) => (reader.passable(x, y, z) ? fluid[index(x, y, z)]! : NO_FLUID),
-    nibble: (x, y, z) => (reader.passable(x, y, z) ? caveBiomeOf(cave[index(x, y, z)]!) : 0),
+    passable: (x, y, z) => (inside(x, y, z) ? isPassable(blocks[index(x, y, z)]!) : farAt(x, y, z) >= 0),
+    protoFluid: (x, y, z) => (inside(x, y, z) ? (reader.passable(x, y, z) ? fluid[index(x, y, z)]! : NO_FLUID) : Math.max(NO_FLUID, farAt(x, y, z))),
+    nibble: (x, y, z) => (inside(x, y, z) && reader.passable(x, y, z) ? caveBiomeOf(cave[index(x, y, z)]!) : 0),
   };
   const out = new Int32Array(9 * OFFER_STRIDE);
   /** The voxels to apply the rules at, and how many each layer holds (a layer with none is not swept). */
@@ -747,6 +762,7 @@ function referenceFixedPoints(view: RegionView, springs: SpringList | null, with
             const tx = x + out[o]!;
             const ty = y + out[o + 1]!;
             const tz = z + out[o + 2]!;
+            if (far !== null && !inside(tx, ty, tz)) continue;
             if (!inside(tx, ty, tz)) throw new Error(`referenceSettle: an offer outside the region at (${tx}, ${ty}, ${tz})`);
             const t = index(tx, ty, tz);
             if (out[o + 3]! >= value[t]!) continue;
@@ -936,14 +952,17 @@ let lastFixedPoints: ReferenceFixedPoints | null = null;
  *   reference): each proto fluid voxel whose key (`referenceSettleKey(view, …)`) `withheld` names stands as a
  *   source and is never applied, as phase 1 withholds the springs, with no phase 2 for it; null (the default) withholds
  *   nothing, so every other caller's bytes are unchanged.
+ * - **What lies outside** (SP7f spec §6.3; with `far`): the voxels outside the region are read from it, always (no three
+ *   steps as the settle's: its equality with D is the proof of the first two), and an offer out there is dropped, so no run
+ *   leaves the region; null (the default) reads `block` there.
  * The fixed points are kept for a following `referenceReveal` and `referenceSettleOrigins` on the same view
  * (`lastFixedPoints`); a call with `withheld` leaves the slot as it was (its fixed points are not the settle's).
  */
 export function referenceSettle(
   view: RegionView, box: { x0: number; z0: number; x1: number; z1: number }, springs: SpringList | null = null,
-  withheld: ((key: number) => boolean) | null = null,
+  withheld: ((key: number) => boolean) | null = null, far: SettleFar | null = null,
 ): Map<number, number> {
-  const f = referenceFixedPoints(view, springs, withheld);
+  const f = referenceFixedPoints(view, springs, withheld, far);
   if (withheld === null) lastFixedPoints = f;
   const { W, D, x0, z0, fluid, water, lava } = f;
   const byteOf = (type: number, value: number, contact: boolean): number =>
@@ -969,17 +988,19 @@ export function referenceSettle(
 /**
  * The settled byte of each voxel of column (cx, cz) (world x, y, z) by the slow reference over the window D settles it
  * from (SP7f): `referenceSettle` over the (2·`radius` + 1)² columns round it, each with its proto set in the view's
- * store, outside which everything reads as `block`; a voxel the settle leaves holds its proto byte (the proto set's,
- * since the view reads a decorated column's final one). The reader throws outside the column. The last
- * `referenceSettle`'s fixed points stay in their slot, so a call may come between it and `referenceReveal` or
- * `referenceSettleOrigins`.
+ * store, outside which the voxels are `far`'s (SP7f spec §6.3; D's are `settleFarOf`'s) or, with null, all `block` (the
+ * run without that rule); a voxel the settle leaves holds its proto byte (the proto set's, since the view reads a
+ * decorated column's final one). The reader throws outside the column. The last `referenceSettle`'s fixed points stay in
+ * their slot, so a call may come between it and `referenceReveal` or `referenceSettleOrigins`.
  */
-export function windowedReference(view: RegionView, cx: number, cz: number, radius = HARNESS_SETTLE_RADIUS): (x: number, y: number, z: number) => number {
+export function windowedReference(
+  view: RegionView, cx: number, cz: number, radius = HARNESS_SETTLE_RADIUS, far: SettleFar | null = null,
+): (x: number, y: number, z: number) => number {
   const cut: RegionView = { ...view, cx0: cx - radius, cz0: cz - radius, w: 2 * radius + 1, h: 2 * radius + 1 };
   const kept = lastFixedPoints;
   let settled: Map<number, number>;
   try {
-    settled = referenceSettle(cut, { x0: 16 * cx, z0: 16 * cz, x1: 16 * cx + 16, z1: 16 * cz + 16 });
+    settled = referenceSettle(cut, { x0: 16 * cx, z0: 16 * cz, x1: 16 * cx + 16, z1: 16 * cz + 16 }, null, null, far);
   } finally {
     lastFixedPoints = kept;
   }

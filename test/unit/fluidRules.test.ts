@@ -379,6 +379,56 @@ describe('fluidRules: ruleOffers, one step of §4.1\'s rules (D22)', () => {
   });
 });
 
+describe('fluidRules: voxels the reader does not know (SP7f spec §6.3)', () => {
+  /** A corridor along x (z 0) over stone, unknown from x = `edge` on (read as rock). */
+  class EdgeGrid extends Grid {
+    allow = false;
+    readonly edge: number;
+    constructor(edge: number) {
+      super();
+      this.edge = edge;
+      for (let x = -8; x <= 8; x++) this.setSolid(x, 0, -1).setSolid(x, 0, 1);
+    }
+    known(x: number, _z: number): boolean { return x < this.edge; }
+    override passable(x: number, y: number, z: number): boolean { return this.known(x, z) && super.passable(x, y, z); }
+  }
+  /** The return, and the offers behind it as `offers` lists them. */
+  const ask = (g: EdgeGrid, value: number, allow: boolean): { ret: number; list: string[] } => {
+    g.allow = allow;
+    const out = new Int32Array(9 * OFFER_STRIDE);
+    const ret = ruleOffers(FLUID_WATER, g, 0, 0, 0, value, out);
+    const list: string[] = [];
+    for (let i = 0; i < (ret & 15); i++) list.push(Array.from(out.subarray(i * OFFER_STRIDE, (i + 1) * OFFER_STRIDE)).join(','));
+    return { ret, list: list.sort() };
+  };
+  const EAST = `1,0,0,${flowing(2)}`;
+  const WEST = `-1,0,0,${flowing(2)}`;
+
+  test.each([
+    // [the drop's x, unknown from x, the offers every content gives, those some content gives, whether they differ]
+    { drop: null, edge: 2, sure: [EAST], allowed: [WEST, EAST], bit: 16 },
+    { drop: -3, edge: 2, sure: [], allowed: [WEST, EAST], bit: 16 },
+    { drop: -3, edge: 3, sure: [WEST], allowed: [WEST, EAST], bit: 16 },
+    { drop: -3, edge: 4, sure: [WEST], allowed: [WEST], bit: 0 },
+  ])('the search: drop at $drop, unknown from $edge', ({ drop, edge, sure, allowed, bit }) => {
+    const g = new EdgeGrid(edge);
+    if (drop !== null) g.setOpen(drop, -1, 0);
+    expect(ask(g, flowing(1), false)).toEqual({ ret: sure.length + bit, list: sure });
+    expect(ask(g, flowing(1), true)).toEqual({ ret: allowed.length + bit, list: allowed });
+  });
+
+  test('a new source: an unknown neighbour is no source, and the offer is uncertain where it would make the second', () => {
+    // The drop at distance 1 settles the spread (west), so the bit is the new source's at (1, 0, 0).
+    const g = new EdgeGrid(2).setFluid(0, 0, 0, WATER_SOURCE).setOpen(-1, -1, 0) as EdgeGrid;
+    const west = `-1,0,0,${flowing(1)}`;
+    expect(ask(g, FLUID_VALUE_SOURCE, false)).toEqual({ ret: 17, list: [west] });
+    expect(ask(g, FLUID_VALUE_SOURCE, true)).toEqual({ ret: 18, list: [west, `1,0,0,${FLUID_VALUE_SOURCE}`] });
+    // One block further the neighbour is known and dry: nothing is uncertain.
+    const far = new EdgeGrid(3).setFluid(0, 0, 0, WATER_SOURCE).setOpen(-1, -1, 0) as EdgeGrid;
+    expect(ask(far, FLUID_VALUE_SOURCE, false)).toEqual({ ret: 1, list: [west] });
+  });
+});
+
 describe('fluidRules: the finite share and the room search (SP7c §3.4)', () => {
   /** `shareEighths(n, sides, out, lead)` as [out in FACES order (N, E, S, W), kept], `sides` checked unmodified. */
   const share = (n: number, sides: number[], lead?: number): [number[], number] => {

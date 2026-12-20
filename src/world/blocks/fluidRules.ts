@@ -130,10 +130,22 @@ export interface PassableReader { passable(x: number, y: number, z: number): boo
  * The proto reads every rule decides on, blocks (`passable`) and the proto fluid byte, plus the cave biome nibble (bits
  * 4-7 of the `cave` byte, `caveBiomeOf`) at world voxels, which no rule reads since the abyss stop was withdrawn (rulings
  * R23).
+ *
+ * The edge of what the reader holds (SP7f spec §6.3): `known` tells whether it knows the voxels of column position
+ * (x, z) (absent: all known); one it does not know reads as rock (`passable` false, no proto fluid). `ruleOffers` then
+ * makes the offers that every possible content of the unknown voxels gives, or with `allow` those that some content gives.
  */
 export interface FluidRuleReader extends PassableReader {
   protoFluid(x: number, y: number, z: number): number;
   nibble(x: number, y: number, z: number): number;
+  known?(x: number, z: number): boolean;
+  allow?: boolean;
+}
+
+/** Whether `r` does not know the voxels of column position (x, z). */
+function isUnknown(r: PassableReader, x: number, z: number): boolean {
+  const k = r as FluidRuleReader;
+  return k.known !== undefined && !k.known(x, z);
 }
 
 /**
@@ -158,6 +170,14 @@ const BFS_SIDE = 2 * BFS_R + 1;
 const bfsDist = new Int8Array(BFS_SIDE * BFS_SIDE).fill(-1);
 const bfsMask = new Uint8Array(BFS_SIDE * BFS_SIDE);
 const bfsQueue = new Int32Array(BFS_SIDE * BFS_SIDE);
+/** The unknown cells the search met, marked in `bfsDist` and `bfsMask` as the visited ones but never walked through. */
+const bfsUnknown = new Int32Array(BFS_SIDE * BFS_SIDE);
+/**
+ * What the last search's unknown voxels leave open: the sides that lead to every one of them nearer than the drop found
+ * (to every one when none was found; 15 with none), and the sides that lead to any of them.
+ */
+let unknownAll = 15;
+let unknownAny = 0;
 
 /**
  * Whether the nearest-drop search may enter a voxel (SP7a spec §4.1; rulings R21): open for the type, and (with `other`
@@ -173,7 +193,8 @@ function searchable(r: PassableReader, type: number, other: number, x: number, y
 
 /**
  * `nearestDropDirs` over the voxels `searchable(r, type, other, …)` within `reach`, the drop test below each
- * `openFor(r, other, …)`, or with `room` (SP7c spec §3.4) `RoomReader.room` (`other` NONE then).
+ * `openFor(r, other, …)`, or with `room` (SP7c spec §3.4) `RoomReader.room` (`other` NONE then). Leaves in `unknownAll`
+ * and `unknownAny` the sides of the voxels `r` does not know; one farther than the drop found is never met.
  */
 function dropDirs(type: number, r: PassableReader, other: number, x: number, y: number, z: number, reach: number, room: boolean): number {
   const center = BFS_R * BFS_SIDE + BFS_R;
@@ -181,18 +202,22 @@ function dropDirs(type: number, r: PassableReader, other: number, x: number, y: 
   bfsMask[center] = 0;
   bfsQueue[0] = center;
   let tail = 1;
+  let nUnknown = 0;
   for (let f = 0; f < 4; f++) {
     const dx = SIDE_DX[f]!;
     const dz = SIDE_DZ[f]!;
-    if (!searchable(r, type, other, x + dx, y, z + dz)) continue;
+    const open = searchable(r, type, other, x + dx, y, z + dz);
+    if (!open && !isUnknown(r, x + dx, z + dz)) continue;
     const c = center + dz * BFS_SIDE + dx;
     bfsDist[c] = 1;
     bfsMask[c] = 1 << f;
-    bfsQueue[tail++] = c;
+    if (open) bfsQueue[tail++] = c;
+    else bfsUnknown[nUnknown++] = c;
   }
   let result = 0;
   let head = 1;
-  for (let d = 1; head < tail; d++) {
+  let d = 1;
+  for (; head < tail; d++) {
     const layerEnd = tail;
     // A drop on layer d: a searched voxel whose voxel below is open for the type (the type's own proto fluid there
     // included), or has room (`room`); its mask holds the sides it is reached from at d.
@@ -213,10 +238,12 @@ function dropDirs(type: number, r: PassableReader, other: number, x: number, y: 
         const n = c + dz * BFS_SIDE + dx;
         const nd = bfsDist[n]!;
         if (nd === -1) {
-          if (!searchable(r, type, other, cx + dx, y, cz + dz)) continue;
+          const open = searchable(r, type, other, cx + dx, y, cz + dz);
+          if (!open && !isUnknown(r, cx + dx, cz + dz)) continue;
           bfsDist[n] = d + 1;
           bfsMask[n] = bfsMask[c]!;
-          bfsQueue[tail++] = n;
+          if (open) bfsQueue[tail++] = n;
+          else bfsUnknown[nUnknown++] = n;
         } else if (nd === d + 1) {
           bfsMask[n] = bfsMask[n]! | bfsMask[c]!;
         }
@@ -225,6 +252,14 @@ function dropDirs(type: number, r: PassableReader, other: number, x: number, y: 
     head = layerEnd;
   }
   for (let i = 0; i < tail; i++) bfsDist[bfsQueue[i]!] = -1;
+  unknownAll = 15;
+  unknownAny = 0;
+  for (let i = 0; i < nUnknown; i++) {
+    const c = bfsUnknown[i]!;
+    if (result === 0 || bfsDist[c]! < d) unknownAll &= bfsMask[c]!;
+    unknownAny |= bfsMask[c]!;
+    bfsDist[c] = -1;
+  }
   return result;
 }
 
@@ -313,14 +348,21 @@ function put(out: Int32Array, n: number, dx: number, dy: number, dz: number, val
 /**
  * One application of §4.1's rules at a voxel u holding `value` of `type` (SP7a spec §4.1, D22; with no distance limit,
  * SP7f spec §6.1): writes u's offers into `out` as tuples of `OFFER_STRIDE` ints (dx, dy, dz, value), at most 9 (the
- * fall, four spreads, four new sources: 36 ints), and returns their count. Every fluid read is the proto's
- * (`r.protoFluid`); a voxel holding the other type's proto fluid is `block`; abyss air is no exception (rulings R23).
+ * fall, four spreads, four new sources: 36 ints), and returns their count, plus 16 when what `r` does not know decides
+ * some of them (below). Every fluid read is the proto's (`r.protoFluid`); a voxel holding the other type's proto fluid is
+ * `block`; abyss air is no exception (rulings R23).
  * - **Fall:** the voxel below, when passable and not a proto source of `type`: falling.
  * - **Spread:** when u is a source, or its voxel below is not passable or holds `type` in the proto: level k (0 for a
  *   source or falling u, its level otherwise) spreads `nextLevel(type, k)` to the sides in `nearestDropDirsFor` (its
  *   search skips the type's own proto sources; every open side when 0).
  * - **New sources** (water, when u is a proto water source): each passable proto-dry side with ≥ 2 horizontal proto
  *   water sources beside it (u among them) and a solid voxel or a proto water source below: source.
+ * - **Unknown voxels** (SP7f spec §6.3; `FluidRuleReader.known`). The search notes one it meets and does not walk through
+ *   it: a drop there would be nearer than the one found, as near, or the only one. The spread's sure sides are those found
+ *   that also lead to every unknown voxel nearer than the drop (to every one met when there is none); the allowed ones add
+ *   every side that leads to one. An unknown neighbour is no source, and may be one where it would make the second. The
+ *   offers are the sure ones, or with `allow` the allowed ones (a target may then be unknown), and the return gains 16
+ *   where the two differ. A fall reads its own column only. A reader that knows everything never gets the 16.
  * A lower value offers everything a higher one does, so a fixed point need keep only the least value of a voxel.
  * The settle, its reference and A2 call this, never a copy of the rules; SP7c's sim applies it to a scheduled voxel.
  */
@@ -328,6 +370,7 @@ export function ruleOffers(type: number, r: FluidRuleReader, x: number, y: numbe
   const water = type === WATER;
   const other = water ? LAVA : WATER;
   let n = 0;
+  let uncertain = 0;
   const belowOpen = openFor(r, other, x, y - 1, z);
   const belowProto = r.protoFluid(x, y - 1, z);
   const belowHolds = typeOf(belowProto) === type;
@@ -337,12 +380,17 @@ export function ruleOffers(type: number, r: FluidRuleReader, x: number, y: numbe
   if (value === FLUID_VALUE_SOURCE || !belowOpen || belowHolds) {
     const next = nextLevel(type, value <= FLUID_VALUE_FALLING ? 0 : value - 1);
     if (next >= 0) {
-      const dirs = dropDirs(type, r, other, x, y, z, searchOf(type), false);
-      for (let f = 0; f < 4; f++) {
-        const dx = SIDE_DX[f]!;
-        const dz = SIDE_DZ[f]!;
-        if (dirs === 0 ? openFor(r, other, x + dx, y, z + dz) : (dirs & (1 << f)) !== 0) put(out, n++, dx, 0, dz, 1 + next);
+      let dirs = dropDirs(type, r, other, x, y, z, searchOf(type), false);
+      if (dirs === 0) {
+        for (let f = 0; f < 4; f++) if (openFor(r, other, x + SIDE_DX[f]!, y, z + SIDE_DZ[f]!)) dirs |= 1 << f;
       }
+      if (unknownAny !== 0) {
+        const sure = dirs & unknownAll;
+        const allowed = dirs | unknownAny;
+        if (sure !== allowed) uncertain = 16;
+        dirs = r.allow === true ? allowed : sure;
+      }
+      for (let f = 0; f < 4; f++) if ((dirs & (1 << f)) !== 0) put(out, n++, SIDE_DX[f]!, 0, SIDE_DZ[f]!, 1 + next);
     }
   }
   if (water && isSourceOf(r.protoFluid(x, y, z), WATER)) {
@@ -353,8 +401,16 @@ export function ruleOffers(type: number, r: FluidRuleReader, x: number, y: numbe
       if (openFor(r, other, tx, y - 1, tz) && !isSourceOf(r.protoFluid(tx, y - 1, tz), WATER)) continue;
       let sources = 0;
       for (let g = 0; g < 4; g++) if (isSourceOf(r.protoFluid(tx + SIDE_DX[g]!, y, tz + SIDE_DZ[g]!), WATER)) sources++;
+      if (sources < 2) {
+        let unknown = 0;
+        for (let g = 0; g < 4; g++) if (isUnknown(r, tx + SIDE_DX[g]!, tz + SIDE_DZ[g]!)) unknown++;
+        if (sources + unknown >= 2) {
+          uncertain = 16;
+          if (r.allow === true) sources = 2;
+        }
+      }
       if (sources >= 2) put(out, n++, SIDE_DX[f]!, 0, SIDE_DZ[f]!, FLUID_VALUE_SOURCE);
     }
   }
-  return n;
+  return n + uncertain;
 }

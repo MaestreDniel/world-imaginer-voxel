@@ -39,7 +39,7 @@ import { inWindow } from '../../core/coords';
 import { deriveSeed, hash2, type Seed64 } from '../../core/hash';
 import { Xoshiro128 } from '../../core/rng';
 import { cappedWaterOffers, WATER_DENSITY_DIST } from '../../world/blocks/cappedOffers';
-import { FLUID_WATER, fluidType, WATER_SOURCE } from '../../world/blocks/fluid';
+import { FLUID_WATER, fluidType, NO_FLUID, WATER_SOURCE } from '../../world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE } from '../../world/blocks/fluidRules';
 import { AIR, CARVABLE, DEEPSLATE, FLUID_MODE, GRAVEL, RED_SAND, REGISTRY, SAND, STONE } from '../../world/blocks/index';
 import { caveBiomeAt, type CaveColumnPass } from '../biomes/cavePicker';
@@ -48,7 +48,7 @@ import { readFieldHalo, type ColumnSample } from '../column/columnStage';
 import type { GenContext } from '../context';
 import { createDensityContext } from '../density/context';
 import { aquiferOf, barrierAt, fluidAt } from './aquifer';
-import { createSettleWindowReader, type SettleSource } from './settle';
+import { createSettleWindowReader, type SettleFar, type SettleSource } from './settle';
 import { terrainSolidAt } from './solidAt';
 
 const Y0 = MIN_Y;
@@ -86,6 +86,7 @@ const VALUE_DRY = FLUID_VALUE_DRY;
 const VALUE_SOURCE = FLUID_VALUE_SOURCE;
 const WATER = FLUID_WATER;
 const typeOf = fluidType;
+const DRY = NO_FLUID;
 const MODES = FLUID_MODE;
 const AIR_ = AIR;
 const STONE_ = STONE;
@@ -160,6 +161,19 @@ export function springProbesOf(ctx: GenContext): SpringProbes {
     PROBES.set(ctx, p);
   }
   return p;
+}
+
+/**
+ * What lies outside a settle window of `ctx`'s world (SP7f spec §6.3): T's solidity and proto fluid from `springProbesOf`,
+ * so blind to springs (one always has rock above it, so it is never the drop under a searched voxel); closed, never
+ * probed, at y ≤ −64 and outside the world window.
+ */
+export function settleFarOf(ctx: GenContext): SettleFar {
+  const p = springProbesOf(ctx);
+  return {
+    solid: (x, y, z) => y <= Y0 || !IN_WINDOW(x, z) || p.solid(x, y, z),
+    fluid: (x, y, z) => (y <= Y0 || !IN_WINDOW(x, z) ? DRY : p.fluid(x, y, z)),
+  };
 }
 
 /**

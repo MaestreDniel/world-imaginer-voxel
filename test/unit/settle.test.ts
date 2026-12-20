@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { CAVE_BIOME, MIN_Y } from '../../src/core/constants';
 import { Xoshiro128 } from '../../src/core/rng';
-import { createSettleScratch, seedSectionsOf, settleWindow, type SettleScratch } from '../../src/gen/fluids/settle';
+import { createSettleScratch, seedSectionsOf, settleWindow, type SettleFar, type SettleScratch } from '../../src/gen/fluids/settle';
 import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, FLUID_MODE, SANDSTONE, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_DISPLACE, FLUID_MODE_HOLD } from '../../src/world/blocks/kinds';
@@ -25,7 +25,7 @@ interface Settled {
   at(x: number, y: number, z: number): number;
 }
 
-interface SettleOptions { box?: number[]; s?: SettleScratch; stop?: () => boolean; modes?: ArrayLike<number>; seeds?: Int32Array; springs?: Int32Array }
+interface SettleOptions { box?: number[]; s?: SettleScratch; stop?: () => boolean; modes?: ArrayLike<number>; seeds?: Int32Array; springs?: Int32Array; far?: SettleFar }
 
 /** One settle of `w`; with `springs`, the two-phase settle (SP7b spec §3.3) with a flow sink. */
 function settle(w: World, o: SettleOptions = {}): Settled {
@@ -39,8 +39,8 @@ function settle(w: World, o: SettleOptions = {}): Settled {
   const flowSink = { flow(x: number, y: number, z: number, type: number) { flow.push(`${x},${y},${z}=${type}`); } };
   const stop = o.stop ?? (() => false);
   const visits = o.springs === undefined
-    ? settleWindow(w, seeds, seeds.length, box, sink, s, stop, o.modes ?? FLUID_MODE)
-    : settleWindow(w, seeds, seeds.length, box, sink, s, stop, o.modes ?? FLUID_MODE, o.springs, o.springs.length, flowSink);
+    ? settleWindow(w, seeds, seeds.length, box, sink, s, stop, o.modes ?? FLUID_MODE, null, 0, null, o.far)
+    : settleWindow(w, seeds, seeds.length, box, sink, s, stop, o.modes ?? FLUID_MODE, o.springs, o.springs.length, flowSink, o.far);
   return { visits, set, calls, s, flow, at: (x, y, z) => set.get(`${x},${y},${z}`) ?? w.fluid(x, y, z) };
 }
 
@@ -553,6 +553,61 @@ describe('settleWindow: the two phases, spring seeds withheld then added (SP7b s
       visits.push(v);
     }
     expect(visits).toEqual([2253, 2032, 2306, 1540, 1574, 2225, 1455, 2401]);
+  });
+});
+
+describe('settleWindow: the window\'s edge, never guessed (SP7f spec §6.3)', () => {
+  /** A source 4 blocks from the window's east edge (x 16) on a plane: only the voxels outside say where it goes. */
+  const nearEdge = (): World => plane().setFluid(12, 1, 0, WATER_SOURCE);
+  /** A plane (y ≤ 0) outside the window too, with a hole under (17, 1, 0) when `hole`; `reads` counts the voxels asked. */
+  const planeFar = (hole: boolean): SettleFar & { reads: number } => ({
+    reads: 0,
+    solid(x, y, z) { this.reads++; return y <= 0 && !(hole && x === 16 && y === 0 && z === 0); },
+    fluid: () => NO_FLUID,
+  });
+  /** The box the water of `nearEdge` stays out of, whatever lies outside (7 blocks from x 12), and one it may reach. */
+  const CLEAR = [-16, -16, 5, 16];
+  const REACHED = [5, -16, 16, 16];
+
+  test('a box no uncertain offer reaches: the first run stands and nothing outside is read', () => {
+    const far = planeFar(true);
+    const r = settle(nearEdge(), { box: CLEAR, far });
+    expect([r.set.size, far.reads, r.s.farReads, r.s.endedOn]).toEqual([0, 0, 0, 'unknown']);
+  });
+
+  test('a box one reaches: settled again from what lies outside, each voxel read once', () => {
+    const hole = planeFar(true);
+    const east = settle(nearEdge(), { box: REACHED, far: hole });
+    // The drop 4 east: the source's water goes that way alone.
+    expect([...east.set.keys()]).toEqual(['13,1,0', '14,1,0', '15,1,0']);
+    expect(east.s.farReads).toBeGreaterThan(0);
+    expect(hole.reads).toBe(east.s.farReads);
+    expect(typeof east.s.endedOn).toBe('object');
+
+    // With no hole it spreads as the plane's diamond, and no offer lands outside (its key would be another voxel's).
+    const flat = settle(nearEdge(), { box: REACHED, far: planeFar(false) });
+    const rockOutside = settle(nearEdge(), { box: REACHED });
+    expect(flat.calls).toEqual(rockOutside.calls);
+    expect(flat.at(5, 1, 0)).toBe(water(7));
+    expect([rockOutside.s.farReads, rockOutside.s.endedOn]).toEqual([0, 'rock']);
+  });
+
+  test('stop is polled on one count over the three steps: true at any poll, one in the last step among them, writes nothing', () => {
+    // A sheet of sources high over the plane's west makes each run pass 1,024 visits.
+    const w = nearEdge();
+    for (let x = -16; x < -2; x++) for (let z = -16; z < 0; z++) w.setFluid(x, 18, z, WATER_SOURCE);
+    const s = createSettleScratch();
+    const inStep3: boolean[] = [];
+    const whole = settle(w, { far: planeFar(true), s, stop: () => { inStep3.push(s.farReads > 0); return false; } });
+    expect(inStep3.length).toBe(Math.ceil(whole.visits / 1024));
+    expect(inStep3[0]).toBe(false);
+    expect(inStep3.filter(Boolean).length, 'polls once the last step reads outside').toBeGreaterThan(0);
+    for (let k = 1; k <= inStep3.length; k++) {
+      let n = 0;
+      const r = settle(w, { far: planeFar(true), s, stop: () => ++n === k });
+      expect([k, r.visits, r.calls.length]).toEqual([k, -1, 0]);
+    }
+    expect(settle(w, { far: planeFar(true), s }).calls, 'the scratch serves again after the stops').toEqual(whole.calls);
   });
 });
 

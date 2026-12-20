@@ -6,13 +6,16 @@
  * - a spring's origin label covers its whole run (`referenceSettleOrigins`);
  * - on random views whose fronts cross the column borders, `settleWindow` run per interior column over its 3 × 3 (the
  *   windowed kernel D runs, §4.2) equals `windowedReference` (SP7f) over the same window, at every voxel, and so over
- *   the column alone; a call leaves `referenceSettle`'s fixed points for `referenceReveal` and `referenceSettleOrigins`.
+ *   the column alone; with the voxels outside the window read from the rest of the view (`far`, SP7f spec §6.3) the two
+ *   are equal too, and either fluid alone is never fuller than over the whole view; a call leaves `referenceSettle`'s
+ *   fixed points for `referenceReveal` and `referenceSettleOrigins`.
  */
 import { describe, expect, test } from 'vitest';
 import { CAVE_BIOME, MIN_Y } from '../../src/core/constants';
 import { Xoshiro128 } from '../../src/core/rng';
-import { createSettleScratch, settleWindow, type SettleSource } from '../../src/gen/fluids/settle';
-import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, fluidType, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { createSettleScratch, settleWindow, type SettleFar, type SettleScratch, type SettleSource } from '../../src/gen/fluids/settle';
+import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, fluidFalling, fluidLevel, fluidType, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { isPassable } from '../../src/world/blocks/fluidRules';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
 import type { SpringList } from '../../src/gen/fluids/springs';
@@ -86,9 +89,12 @@ function sourceOf(view: RegionView, x0: number, z0: number, width: number): Sett
 
 /**
  * `settleWindow` over the window (x0, z0, width) of the view, seeded with every proto fluid voxel of the window, on
- * `box`; its sink keyed by `referenceSettleKey`.
+ * `box`, reading `far` outside the window; its sink keyed by `referenceSettleKey`.
  */
-function windowed(view: RegionView, x0: number, z0: number, width: number, box: readonly number[]): Map<number, number> {
+function windowed(
+  view: RegionView, x0: number, z0: number, width: number, box: readonly number[], far: SettleFar | null = null,
+  s: SettleScratch = createSettleScratch(),
+): Map<number, number> {
   const src = sourceOf(view, x0, z0, width);
   const seeds: number[] = [];
   for (let y = -64; y < 320; y++) {
@@ -98,8 +104,8 @@ function windowed(view: RegionView, x0: number, z0: number, width: number, box: 
   }
   const out = new Map<number, number>();
   const sink = { set: (x: number, y: number, z: number, byte: number) => { out.set(referenceSettleKey(view, x, y, z), byte); } };
-  const visits = settleWindow(src, Int32Array.from(seeds), seeds.length, Int32Array.from(box), sink, createSettleScratch(), () => false);
-  expect(visits).toBeGreaterThan(0);
+  const visits = settleWindow(src, Int32Array.from(seeds), seeds.length, Int32Array.from(box), sink, s, () => false, undefined, null, 0, null, far);
+  expect(visits > 0, 'pops, unless the window holds no fluid').toBe(seeds.length > 0);
   return out;
 }
 
@@ -294,6 +300,61 @@ describe('windowedReference: one column settled from its own window (SP7f)', () 
     expect(c.filled).toBeGreaterThan(2000);
     expect(c.crossings).toBeGreaterThan(100);
     expect(c.contacts).toBeGreaterThan(0);
+  });
+
+  /** What lies outside a window of `view`: the rest of the view, closed beyond it. */
+  const restOf = (view: RegionView): SettleFar => {
+    const outside = (x: number, z: number): boolean => x < X0 || x >= X1 || z < X0 || z >= X1;
+    return {
+      solid: (x, y, z) => outside(x, z) || !isPassable(view.store.proto(x >> 4, z >> 4)!.block(x & 15, y, z & 15)),
+      fluid: (x, y, z) => view.store.proto(x >> 4, z >> 4)!.fluid(x & 15, y, z & 15),
+    };
+  };
+  /** The settle's order of a byte: source 0, falling 1, level k 1 + k, dry 9. */
+  const orderOf = (b: number): number => (b === NO_FLUID ? 9 : fluidFalling(b) ? 1 : fluidLevel(b) === 0 ? 0 : 1 + fluidLevel(b));
+
+  test.each([
+    { name: 'water and lava', drop: null },
+    { name: 'water alone', drop: LAVA_SOURCE },
+    { name: 'lava alone', drop: WATER_SOURCE },
+  ])('the edge, $name: the kernel that reads the rest of the view outside its window equals windowedReference; alone, never fuller than the whole view', ({ drop }) => {
+    // Per window radius: over the 3 × 3 no uncertain offer of these views reaches the column, over the column alone many do.
+    const counts = [1, 0].map((radius) => ({ radius, differ: 0, fuller: 0, filled: 0, readOutside: 0 }));
+    for (let seed = 1; seed <= 3; seed++) {
+      const h = randomHand(seed);
+      for (const [k, byte] of h.fluid) if (byte === drop) h.fluid.delete(k);
+      const view = viewOf(h);
+      const far = restOf(view);
+      const whole = drop === null ? null : referenceSettle(view, ALL);
+      const s = createSettleScratch();
+      for (const c of counts) {
+        for (let cz = CX0 + 1; cz < CX0 + SIDE - 1; cz++) {
+          for (let cx = CX0 + 1; cx < CX0 + SIDE - 1; cx++) {
+            const at = windowedReference(view, cx, cz, c.radius, far);
+            const box = [16 * cx, 16 * cz, 16 * cx + 16, 16 * cz + 16];
+            const kernel = windowed(view, 16 * (cx - c.radius), 16 * (cz - c.radius), 16 * (2 * c.radius + 1), box, far, s);
+            if (s.farReads > 0) c.readOutside++;
+            for (let y = -64; y < 320; y++) {
+              for (let z = 16 * cz; z < 16 * cz + 16; z++) {
+                for (let x = 16 * cx; x < 16 * cx + 16; x++) {
+                  const k = referenceSettleKey(view, x, y, z);
+                  const proto = view.fluid(x, y, z);
+                  const got = kernel.get(k) ?? proto;
+                  if (got !== at(x, y, z)) c.differ++;
+                  if (got !== proto) c.filled++;
+                  if (whole !== null && orderOf(got) < orderOf(whole.get(k) ?? proto)) c.fuller++;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    for (const c of counts) {
+      expect([c.radius, c.differ, c.fuller]).toEqual([c.radius, 0, 0]);
+      expect(c.filled).toBeGreaterThan(200);
+    }
+    expect(counts.map((c) => c.readOutside > 0)).toEqual([false, true]);
   });
 
   test('a radius of 0 reads the column alone: equal to the kernel over it, and not what a radius of 1 gives', () => {

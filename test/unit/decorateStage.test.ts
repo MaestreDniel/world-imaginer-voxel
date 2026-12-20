@@ -11,16 +11,22 @@
  * seeds through aux B's `seedSections`, the 40 boundaries' cross-column seeds (SP7f: the window is `SETTLE_RADIUS`
  * columns), a run from the window's far side, the shared and replaced entries, the generated-fluid layer, the overlay on
  * settled output, the heightmaps counting a waterfall, the stops, and Review Focus 5's missing source column.
+ * SP7f (spec §6.3): the window's edge is never guessed, on generated terrain: a column that water sent the wrong way
+ * reached, and the last column the world window lets D run on.
  * SP7b (spec §3.3, §3.5, D19): D's step 2b, the reveal table of the springs found in the window: the springs and entries
  * `decorateStatsInto` reports on `SETTLE_WINDOWS[0]`'s spring column, and no slot (`REC_REVEAL` −1) for a column with no
  * spring in its window or none of whose voxels a spring's flow enters (rulings P13).
  */
 import { beforeAll, describe, expect, test } from 'vitest';
-import { SETTLE_RADIUS } from '../../src/core/constants';
+import { MIN_Y, SETTLE_RADIUS } from '../../src/core/constants';
+import { WINDOW_HALF } from '../../src/core/coords';
+import { resolveProfile } from '../../src/core/params/profiles';
+import { seedFromInput } from '../../src/core/seed';
 import { STAGES } from '../../src/core/stage/registry';
 import { hex64, fnv1a64Bytes } from '../../src/core/hash';
 import { decorateStage, decorateStatsInto } from '../../src/gen/pipeline/decorateStage';
-import { seedSectionsOf } from '../../src/gen/fluids/settle';
+import { createSettleScratch, seedSectionsOf, settleWindow, type SettleSource } from '../../src/gen/fluids/settle';
+import { createGenContext, type GenContext } from '../../src/gen/context';
 import { writeFinalHeightmaps } from '../../src/gen/pipeline/finalHeightmaps';
 import { fillColumnD, fillColumnT } from '../../src/metrics/region';
 import { FLUID_WATER, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -30,8 +36,10 @@ import { finalAt, protoAt, REC_GEN_FLUID, REC_GEN_FLUID_MASK, REC_REVEAL, SECTIO
 import { FINAL_BLOCKS, FINAL_FLUID, PROTO_BLOCKS, PROTO_FLUID } from '../../src/world/store/section';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { ctxFor } from '../harness/gen';
+import { windowedReference } from '../harness/refs';
+import { regionView } from '../harness/regionView';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
-import { newSpringList } from '../../src/gen/fluids/springs';
+import { newSpringList, settleFarOf } from '../../src/gen/fluids/springs';
 import { terrainSpringsDebug } from '../../src/gen/pipeline/terrainStage';
 
 const MiB = 1 << 20;
@@ -675,6 +683,88 @@ describe("D's settle (SP7a spec §4.2, D22, D23)", () => {
   });
 });
 
+describe("the settle's window edge on generated terrain (SP7f spec §6.3)", () => {
+  /** A store holding T of `c`'s 5 × 5 round (cx, cz). */
+  const filled = (c: GenContext, cx: number, cz: number): VoxelStore => {
+    const s = createStore({ shared: true, maxBlockBytes: 32 * MiB, maxByteBytes: 32 * MiB });
+    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) expect(fillColumnT(s, c, cx + dx, cz + dz, NEVER)).toBe(true);
+    return s;
+  };
+  /** D of (cx, cz) alone, into a recording writer: whether it ran through, its polls, its writer's calls. */
+  const dry = (s: VoxelStore, c: GenContext, cx: number, cz: number, stopAt: number): { done: boolean; polls: number; calls: number } => {
+    const r = recordingWriter();
+    let polls = 0;
+    const done = decorateStage(c, s.neighborhood(cx, cz), r.w, () => ++polls === stopAt);
+    return { done, polls, calls: r.calls.length };
+  };
+
+  describe('large_biomes, seed 42, column (−11, −9)', () => {
+    const c = createGenContext(seedFromInput('42'), resolveProfile('large_biomes'));
+    const [cx, cz] = [-11, -9];
+    let s: VoxelStore;
+    beforeAll(() => { s = filled(c, cx, cz); }, 60_000);
+
+    test('read as rock, the edge sends 112 voxels of water into the column; D changes nothing', () => {
+      const W = 16 * (2 * R + 1);
+      const x0 = 16 * (cx - R);
+      const z0 = 16 * (cz - R);
+      const col = (x: number, z: number) => s.proto(x >> 4, z >> 4)!;
+      const src: SettleSource = {
+        x0, z0, x1: x0 + W, z1: z0 + W,
+        block: (x, y, z) => col(x, z).block(x & 15, y, z & 15),
+        fluid: (x, y, z) => col(x, z).fluid(x & 15, y, z & 15),
+        cave: (x, y, z) => col(x, z).cave(x & 15, y, z & 15),
+      };
+      const seeds: number[] = [];
+      for (let k = 0; k < 384 * W * W; k++) {
+        if (src.fluid(x0 + (k % W), MIN_Y + Math.floor(k / (W * W)), z0 + (Math.floor(k / W) % W)) !== NO_FLUID) seeds.push(k);
+      }
+      const changed: number[][] = [];
+      settleWindow(src, Int32Array.from(seeds), seeds.length, Int32Array.of(16 * cx, 16 * cz, 16 * cx + 16, 16 * cz + 16),
+        { set: (x, y, z, byte) => { changed.push([x, y, z, byte]); } }, createSettleScratch(), NEVER);
+      expect(changed.length).toBe(112);
+      expect(changed[0]).toEqual([-176, -38, -139, 17]);
+
+      expect(dry(s, c, cx, cz, 0).done).toBe(true);
+      const out = new Int32Array(6);
+      decorateStatsInto(out);
+      expect(out[2], 'sections D changes').toBe(0);
+    });
+
+    test('stop true at each poll in turn writes nothing', () => {
+      const { polls } = dry(s, c, cx, cz, 0);
+      expect(polls).toBeGreaterThan(9 * 10 + 1);
+      for (let k = 1; k <= polls; k++) expect([k, dry(s, c, cx, cz, k)]).toEqual([k, { done: false, polls: k, calls: 0 }]);
+    });
+  });
+
+  test("the world's edge (Review Focus 3): the last decorated column at +x equals the windowed reference, with nothing read beyond the limit", () => {
+    const cx = WINDOW_HALF / 16 - 1 - R;
+    const cz = 2;
+    const s = filled(ctx, cx, cz);
+    const far = settleFarOf(ctx);
+    // Closed beyond the limit, where a point probe would throw, and at the bedrock row.
+    expect([far.solid(WINDOW_HALF, 60, 0), far.fluid(WINDOW_HALF, 60, 0)]).toEqual([true, NO_FLUID]);
+    expect(far.solid(WINDOW_HALF - 1, MIN_Y, 0)).toBe(true);
+    const want = windowedReference(regionView(s, cx - R, cz - R, 2 * R + 1, 2 * R + 1), cx, cz, R, far);
+    expect(fillColumnD(s, ctx, cx, cz, NEVER)).toBe(true);
+    const got = s.final(cx, cz)!;
+    let differ = 0;
+    let wet = 0;
+    for (let y = -64; y < 320; y++) {
+      for (let z = 16 * cz; z < 16 * cz + 16; z++) {
+        for (let x = 16 * cx; x < 16 * cx + 16; x++) {
+          const b = got.fluid(x & 15, y, z & 15);
+          if (b !== want(x, y, z)) differ++;
+          if (b !== s.proto(cx, cz)!.fluid(x & 15, y, z & 15)) wet++;
+        }
+      }
+    }
+    expect(differ).toBe(0);
+    expect(wet, 'the settle makes water there').toBeGreaterThan(0);
+  }, 60_000);
+});
+
 describe("D's step 2b: the reveal table (SP7b spec §3.3, §3.5, D19)", () => {
   test("decorateStatsInto reports the springs and entries on SETTLE_WINDOWS[0]'s spring column: one spring in its window, the slot's header count of entries", () => {
     // The interior column whose springs step accepts the window's water spring (`terrainSpringsDebug`).
@@ -714,8 +804,8 @@ describe("D's step 2b: the reveal table (SP7b spec §3.3, §3.5, D19)", () => {
     expect(s.final(KX, KZ)!.revealTable()).toBeNull();
   });
 
-  test("a column whose 3 × 3 holds a spring within the cap whose flow never enters the column holds REC_REVEAL −1, no empty slot (rulings P13)", () => {
-    // A rock face in the +x neighbour, its spring 11 blocks from K (within water's cap 12), the outlet west at x = X0 + 25:
+  test("a column whose 3 × 3 holds a spring whose flow never enters the column holds REC_REVEAL −1, no empty slot (rulings P13)", () => {
+    // A rock face in the +x neighbour, its spring 11 blocks from K, the outlet west at x = X0 + 25:
     // the fall lands on the floor at y 60 and spreads 7, to x = X0 + 18 at the nearest, never into K.
     const sx = X0 + 26;
     const s = synthetic((x, y, z) => {

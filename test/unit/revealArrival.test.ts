@@ -616,6 +616,33 @@ describe('arrivalTable: the arrival hop per spring column (SP7b spec §3.2, D16)
     expect(out.entries.length).toBe(REVEAL_ENTRIES_MAX + 1);
   });
 
+  test("outside the window the arrival reads what the settle read (SP7f spec §6.3): rock, unknown, or the voxels' own", () => {
+    // A corridor along x (z 8) in rock, its source 4 blocks from the window's east edge: from there only the voxels
+    // outside say whether the nearest drop is east.
+    const src: SettleSource = {
+      x0: 0, z0: 0, x1: 16, z1: 16,
+      block: (_x, y, z) => (y === 1 && z === 8 ? AIR : STONE),
+      fluid: (x, y, z) => (x === 12 && y === 1 && z === 8 ? WATER_SOURCE : NO_FLUID),
+      cave: () => 0,
+    };
+    const key = (x: number): number => ((1 - MIN_Y) * 16 + 8) * 16 + x;
+    const flow = Int32Array.from(Array.from({ length: 16 }, (_, x) => x).filter((x) => x !== 12), key);
+    /** The x the arrival reaches, with the corridor going on outside, over a hole at x 16 when `hole`. */
+    const reached = (far: 'rock' | 'unknown' | 'hole' | 'flat'): number[] => {
+      const out = createRevealOut();
+      const outside = { solid: (x: number, y: number, z: number) => z !== 8 || !(y === 1 || (far === 'hole' && x === 16 && y === 0)), fluid: () => NO_FLUID };
+      arrivalTable(src, Int32Array.of(key(12)), 1, Int32Array.of(0, 0, 16, 16), flow, new Uint8Array(15).fill(FLUID_WATER), 15, out, createRevealScratch(),
+        FLUID_MODE, far === 'rock' || far === 'unknown' ? far : outside);
+      return Array.from(out.entries.subarray(0, out.count), (e) => revealEntryIndex(e) & 15);
+    };
+    const both = [5, 6, 7, 8, 9, 10, 11, 13, 14, 15];
+    expect(reached('rock')).toEqual(both);
+    expect(reached('unknown')).toEqual([13, 14, 15]);
+    expect(reached('hole')).toEqual([13, 14, 15]);
+    // Offers past the edge are dropped: their keys would be other voxels' of the window.
+    expect(reached('flat')).toEqual(both);
+  });
+
   test('the box must be one column', () => {
     const r = run(straightFall());
     expect(() => arrivalTable(straightFall().src, r.springs, 1, Int32Array.of(0, 0, 32, 16), r.flowKeys, r.flowTypes, r.flowKeys.length, createRevealOut(), createRevealScratch()))

@@ -21,7 +21,8 @@
  *   animated at the lava's arrival, §3.2).
  * - **Reads.** Every read is through `SettleSource` at world voxels inside its window (x0 ≤ x < x1, z0 ≤ z < z1,
  *   y −64 … 319); outside it a voxel is not passable and is never read, as the settle's reader (rulings R7), which
- *   the arrival reads through (`SettleWindowReader`, SP7b rulings P16). Passability is `isPassable` over `modes`
+ *   the arrival reads through (`SettleWindowReader`, SP7b rulings P16); what lies beyond is what the settle took for it
+ *   (`far`, SP7f spec §6.3), so both make the same offers, and one outside the window is dropped. Passability is `isPassable` over `modes`
  *   (`FLUID_MODE`).
  * Follows the gen determinism rules; allocation-free once the scratch has grown.
  */
@@ -31,7 +32,7 @@ import { FLUID_LAVA, FLUID_WATER, NO_FLUID, fluidType, packFluid } from '../../w
 import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, OFFER_STRIDE, isPassable, ruleOffers } from '../../world/blocks/fluidRules';
 import { AIR, FLUID_MODE } from '../../world/blocks/index';
 import { createSettleWindowReader } from './settle';
-import type { SettleSource, SettleWindowReader } from './settle';
+import type { SettleOutside, SettleSource, SettleWindowReader } from './settle';
 
 // Imported values are read through top-level aliases (hot modules: vitest turns an import binding into a getter).
 const Y_MIN = MIN_Y;
@@ -114,6 +115,8 @@ const PAIR_BIT = revealPairBit;
 const typeOf = fluidType;
 const OFFERS = ruleOffers;
 const STRIDE = OFFER_STRIDE;
+/** The count in `ruleOffers`' return (bit 4: offers that depend on unknown voxels). */
+const OFFERS_COUNT = 15;
 const VALUE_SOURCE = FLUID_VALUE_SOURCE;
 const NEW_READER = createSettleWindowReader;
 const VALUE_DRY = FLUID_VALUE_DRY;
@@ -352,9 +355,12 @@ function columnRounds(type: number, offset: number, sc: Scratch, springs: Int32A
       const z = sc.z0 + (((key / w) | 0) % w);
       const y = Y_MIN + ((key / (w * w)) | 0);
       states++;
-      const count = OFFERS(type, r0, x, y, z, sc.snap[i]!, out);
+      const count = OFFERS(type, r0, x, y, z, sc.snap[i]!, out) & OFFERS_COUNT;
       for (let o = 0; o < count * STRIDE; o += STRIDE) {
-        const t = sc.entry(sc.keyOf(x + out[o]!, y + out[o + 1]!, z + out[o + 2]!));
+        const tx = x + out[o]!;
+        const tz = z + out[o + 2]!;
+        if (tx < sc.x0 || tx >= sc.x0 + w || tz < sc.z0 || tz >= sc.z0 + w) continue;
+        const t = sc.entry(sc.keyOf(tx, y + out[o + 1]!, tz));
         const v = out[o + 3]!;
         if (v >= sc.value[t]!) continue;
         sc.value[t] = v;
@@ -381,12 +387,13 @@ function columnRounds(type: number, offset: number, sc: Scratch, springs: Int32A
  * nSprings)` (settle-packed, any order) holding its type, with that column's 3 × 3 offset from K; ties go to the
  * column with the lower world key (cz, then cx). `box` is K, `[16·cx, 16·cz, 16·cx + 16, 16·cz + 16]` (a RangeError
  * otherwise). A flow voxel no spring column of its type reaches gets no entry. More than `REVEAL_ENTRIES_MAX` entries
- * set `truncated` and leave `count` 0; the links are recorded either way. Returns the states processed (`ruleOffers`
+ * set `truncated` and leave `count` 0; the links are recorded either way. `far` is what the settle that gave the flow read
+ * outside the window (`SettleScratch.endedOn`; 'rock' without one). Returns the states processed (`ruleOffers`
  * calls over every spring column and both types).
  */
 export function arrivalTable(
   src: SettleSource, springs: Int32Array, nSprings: number, box: Int32Array, flowKeys: Int32Array, flowTypes: Uint8Array,
-  nFlow: number, out: RevealOut, s: RevealScratch, modes: ArrayLike<number> = MODES,
+  nFlow: number, out: RevealOut, s: RevealScratch, modes: ArrayLike<number> = MODES, far: SettleOutside = 'rock',
 ): number {
   const bx0 = box[0]!;
   const bz0 = box[1]!;
@@ -394,7 +401,7 @@ export function arrivalTable(
     throw new RangeError(`arrivalTable: the box must be one column, got [${box[0]}, ${box[1]}, ${box[2]}, ${box[3]}]`);
   }
   const sc = s as Scratch;
-  sc.reader.bind(src, modes);
+  sc.reader.bind(src, modes, far);
   sc.width = src.x1 - src.x0;
   sc.x0 = src.x0;
   sc.z0 = src.z0;
