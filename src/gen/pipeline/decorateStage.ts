@@ -11,8 +11,8 @@
  *   fluid is uniform on both sides with nothing to tell apart skipped; every seed goes to `settleWindow` over a
  *   `SettleSource` reading the window's proto views' sections (no region copy), with K as the box. Each column's seeds and
  *   its two borders' are scanned once per worker and kept (the seed memo, SP7f spec §6.5); `stop()` is polled
- *   inside it once per 1,024 visits. The window's edge is never guessed (SP7f spec §6.3): `settleWindow` gets T's point
- *   functions for the voxels outside (`settleFarOf`) and reads them only where they could change K.
+ *   inside `settleWindow` once per 1,024 visits. The window's edge is never guessed (SP7f spec §6.3): `settleWindow`
+ *   gets T's point functions for the voxels outside (`settleFarOf`) and reads them only where they could change K.
  *   K's changed voxels land in a per-section scratch over the proto fluid. A stop anywhere writes nothing. The springs
  *   among the seeds (`findSprings`, SP7b spec §3.4) go to the settle as its spring seeds, so it runs in two phases (the
  *   springs withheld, then added; the same bytes, SP7b D17) and reports K's spring flow; a window with no spring runs
@@ -440,13 +440,15 @@ function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): 
   nSeeds = 0;
   CHANGED.fill(0);
   for (let col = 0; col < SIDE * SIDE; col++) {
+    // The stamp first: were the column made again before its sections are read, they would go under a stamp that never
+    // returns, not under the new one.
+    STAMPS[col] = nb.protoStamp((col % SIDE) - R, ((col / SIDE) | 0) - R);
     const v = source(nb, (col % SIDE) - R, ((col / SIDE) | 0) - R);
     for (let sy = 0; sy < 24; sy++) {
       SRC_BLOCKS[col * 24 + sy] = v.sectionBlocks(sy);
       SRC_FLUID[col * 24 + sy] = v.sectionFluid(sy);
       SRC_CAVE[col * 24 + sy] = v.sectionCave(sy);
     }
-    STAMPS[col] = nb.protoStamp((col % SIDE) - R, ((col / SIDE) | 0) - R);
   }
   memoHits = 0;
   memoMisses = 0;
