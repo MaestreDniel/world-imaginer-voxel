@@ -7,7 +7,7 @@ import { WINDOW_HALF } from '../../src/core/coords';
 import { PROFILE_IDS, resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { biomeId } from '../../src/gen/biomes/registry';
-import { buildColumnSample, newColumnSample, readField, readLevel } from '../../src/gen/column/columnStage';
+import { buildColumnSample, nearestCornerIndex, newColumnSample, readField, readLevel } from '../../src/gen/column/columnStage';
 import { createGenContext } from '../../src/gen/context';
 import { sp3eWindow } from '../../src/metrics/sp3eGoldens';
 import { fluidType, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -249,9 +249,12 @@ describe('positions and lines read from the voxels', () => {
     for (let x = x0; x < x0 + n; x++) {
       if (x >> 4 !== cx) buildColumnSample(ctx, (cx = x >> 4), z >> 4, cs);
       const p = positionVoxels(view, x, z);
-      // Wet ⇔ a water voxel at WORLD_SURFACE_WG − 1, and every wet position has a water level (the T's water rule).
+      // Wet ⇔ a water voxel at WORLD_SURFACE_WG − 1, and every wet position has a water level or is a hollow off the
+      // lakes that holds the sea, its surface at 63 (the T's water rule, SP7f spec §6.6).
       expect(p.water !== null, `(${x}, ${z})`).toBe(fluidType(view.fluid(x, view.worldSurfaceWG(x, z) - 1, z)) !== 0);
-      if (p.water !== null) expect(readLevel(cs, 'surfaceWaterLevel', x, z), `(${x}, ${z}) is wet`).not.toBe(-Infinity);
+      if (p.water !== null && readLevel(cs, 'surfaceWaterLevel', x, z) === -Infinity) {
+        expect([cs.f.lakeMask[nearestCornerIndex(cs, x, z)], p.water], `(${x}, ${z}) is wet`).toEqual([0, 63]);
+      }
       expect(p.top).toBe(view.oceanFloorWG(x, z) - 1);
       expect(view.block(x, -64, z)).toBe(BEDROCK);
     }

@@ -4,9 +4,9 @@
  * `col` readout). Since SP7a the roof is the lake roof: `wetMask` is the finite 0/1 `col` field that is 1 inside a lake
  * mask (`lakeMask` 1 with a finite `lakeLevel`) and 0 elsewhere, the sea and rivers included, so caves open under the sea
  * and rivers. Every lake position (its nearest quart corner, `readLevel`, inside the mask) has wet′ = 1 by construction
- * (the readout at a voxel's quart offsets t ∈ {0, ¼, ½, ¾} is exact and the nearest corner's weight is ≥ ¼); every sea
- * or river position (⌊`surfaceWaterLevel`⌋ at its nearest corner ≥ y −64, D19's untagged rule) whose four readout corners
- * all lie outside a lake mask has wet′ = 0. The test checks both over 100,352 positions of the quick tier's seeds 42 and 1
+ * (the readout at a voxel's quart offsets t ∈ {0, ¼, ½, ¾} is exact and the nearest corner's weight is ≥ ¼); every
+ * position where untagged air can hold water (`openWaterLevel` ≥ y −64: the sea, rivers and, since SP7f, the land off the
+ * lakes, whose hollows hold the sea) whose four readout corners all lie outside a lake mask has wet′ = 0. The test checks both over 100,352 positions of the quick tier's seeds 42 and 1
  * on default and archipelago: in each (seed, profile), the first 98 shore columns (chunk columns whose 25 quart corners
  * hold both a wet and a dry corner) of `samplePoints('sp6a.wetCover', 65536)`, 256 positions each. A miss is a defect,
  * never relaxed.
@@ -22,6 +22,7 @@ import { createGenContext } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import type { DensityExpr } from '../../src/gen/density/expr';
 import { resolveDensity, validateDensitySource } from '../../src/gen/density/source';
+import { openWaterLevel } from '../../src/gen/fluids/aquifer';
 import { samplePoints } from '../../src/metrics/noiseStats';
 
 type Rec = Record<string, unknown>;
@@ -61,7 +62,7 @@ describe('wetCover (SP6a spec §1.4; the lake roof, SP7a D24)', () => {
     expect(lake).toBeLessThan(seaOrRiver);
   });
 
-  test('every lake position has wet′ = 1; sea and river positions outside lakes have wet′ = 0 (100,352 positions, seeds 42 and 1, default and archipelago)', () => {
+  test('every lake position has wet′ = 1; sea, river and land positions outside lakes have wet′ = 0 (100,352 positions, seeds 42 and 1, default and archipelago)', () => {
     const wetTree = { root: at(DEFAULT_DENSITY_TREE, WET_PATH), defs: {} };
     expect(validateDensitySource(wetTree)).toEqual([]);
     let positions = 0;
@@ -107,21 +108,21 @@ describe('wetCover (SP6a spec §1.4; the lake roof, SP7a D24)', () => {
               if (!Object.is(v, 1) && misses.length < 32) misses.push(`${seed}/${profile} lake (${x}, ${z}): wet′ ${v}`);
               continue;
             }
-            // D19: untagged air takes water iff y ≤ ⌊surfaceWaterLevel⌋ at the nearest quart corner (−∞ on land).
-            if (!(Math.floor(readLevel(s, 'surfaceWaterLevel', x, z)) >= -64)) continue;
-            // A sea or river position outside lakes: none of the four corners its readout weighs is in a lake mask.
+            // Untagged air takes water iff y ≤ openWaterLevel (−∞ on a lake's dry rim).
+            if (!(openWaterLevel(s, x, z) >= -64)) continue;
+            // A position outside lakes that can hold open water: none of the four corners its readout weighs is in a lake mask.
             const k = latticeIndex(lx >> 2, lz >> 2);
             if (inLake(k) || inLake(k + 1) || inLake(k + 7) || inLake(k + 8)) continue;
             open++;
             openHere++;
-            if (!Object.is(v, 0) && misses.length < 32) misses.push(`${seed}/${profile} sea or river (${x}, ${z}): wet′ ${v}`);
+            if (!Object.is(v, 0) && misses.length < 32) misses.push(`${seed}/${profile} open water (${x}, ${z}): wet′ ${v}`);
           }
         }
         expect([seed, profile, columns]).toEqual([seed, profile, SHORE_COLUMNS]);
-        figures.push(`${seed}/${profile}: ${columns} shore columns in ${draws} draws, ${lakeHere} lake and ${openHere} sea or river positions`);
+        figures.push(`${seed}/${profile}: ${columns} shore columns in ${draws} draws, ${lakeHere} lake and ${openHere} open-water positions`);
       }
     }
-    console.log(`wetCover: ${positions} positions, ${lakes} lake, ${open} sea or river; ${figures.join('; ')}`);
+    console.log(`wetCover: ${positions} positions, ${lakes} lake, ${open} open water; ${figures.join('; ')}`);
     expect(positions).toBe(4 * SHORE_COLUMNS * 256);
     expect(open).toBeGreaterThan(30000);
     expect(lakes).toBeGreaterThan(1000);

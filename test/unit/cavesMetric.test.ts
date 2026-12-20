@@ -1819,9 +1819,12 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
       expect({ columns, wrongColumns, missing, weaker, extra, stronger, wrongType, contactBit, examples }, s.label).toEqual({
         columns: (s.size - 4) ** 2, wrongColumns: 0, missing: 0, weaker: 0, extra: 0, stronger: 0, wrongType: 0, contactBit: 0, examples: [],
       });
-      // Today's generator fills no hollow below sea level (Task 11 does); the region's are read (§6.6).
-      expect(inProcess[k]!.ponds, s.label).toMatchObject({ pondCells: 0, largestPond: 0, clipped: 0 });
     }
+    // The hollows the generator fills (§6.6): the ponds off the sea; every dry one here is a cave mouth (tagged air).
+    expect(inProcess.map((r) => r!.ponds)).toEqual([
+      { pondCells: 0, largestPond: 0, clipped: 0, hollows: 2, hollowsDry: 2 },
+      { pondCells: 175, largestPond: 75, clipped: 1, hollows: 226, hollowsDry: 158 },
+    ]);
   });
 
   test('measureCaveRegions takes an integer ≥ 1 of workers', async () => {

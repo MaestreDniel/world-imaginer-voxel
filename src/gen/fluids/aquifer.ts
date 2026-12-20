@@ -21,8 +21,9 @@
  *   while −2 ≤ p ≤ 2 (**MC (memory)**). Otherwise s1's fluid fills at y ≤ its level (Spec correction 7: a level is the
  *   highest fluid y), water becoming barrier rock in the abyss's margin (`inAbyssMargin`); an empty voxel below
  *   `lavaLevel` is a lava source.
- * - **The column step** (`aquiferColumn`, §1.7-§1.8, D19): untagged air takes water at y ≤ ⌊`surfaceWaterLevel`⌋ at the
- *   nearest quart corner; tagged air the voxel rule, over a per-job status cache of 3 × 35 × 3 cells (Spec correction 14).
+ * - **The column step** (`aquiferColumn`, §1.7-§1.8, D19): untagged air takes water at y ≤ `openWaterLevel`, the 2D level
+ *   at the nearest quart corner, and at least the sea's off every lake and its rim, so open hollows below the sea hold it
+ *   (SP7f spec §6.6); tagged air the voxel rule, over a per-job status cache of 3 × 35 × 3 cells (Spec correction 14).
  *   Its fast path skips a voxel more than 4 blocks above every level of its 12 candidates (beyond the pressure's reach,
  *   so no barrier and no fluid) when none of them is lava and the voxel is not below `lavaLevel`; where its 12 candidates
  *   share one status (all empty and non-lava among them, §1.8's second lever) it reads no distance, since the two
@@ -54,7 +55,7 @@ import {
 } from '../biomes/cavePicker';
 import { caveTagAt } from '../caves/tags';
 import { newPointRecord, samplePoint } from '../column/columnPoint';
-import { readLevel, type ColumnSample } from '../column/columnStage';
+import { nearestCornerIndex, type ColumnSample } from '../column/columnStage';
 import { noiseFor, type GenContext } from '../context';
 import type { DensityContext } from '../density/context';
 import { solidAt } from '../density/probe';
@@ -86,7 +87,7 @@ const ABYSS = BIOME.abyss;
 const Y0 = MIN_Y;
 const WATER_SRC = WATER_SOURCE;
 const LAVA_SRC = LAVA_SOURCE;
-const LEVEL = readLevel;
+const CORNER = nearestCornerIndex;
 const SOLID_AT = solidAt;
 const TAG_AT = caveTagAt;
 const BIOME_AT = caveBiomeAt;
@@ -580,7 +581,18 @@ function nearestTwoOfHood(sc: AquiferScratch, x: number, y: number, z: number, h
 /** Whether the abyss margin can decide at height y: outside the abyss, where s1's water would fill (y ≤ its level). */
 const marginDecides = (y: number, s1: number, abyss: boolean): boolean => !abyss && typeOfStatus(s1) === WATER && y <= levelOfStatus(s1);
 
-/** Each position's ⌊`surfaceWaterLevel`⌋ at its nearest quart corner (−∞ on land), per column index `lz·16 + lx`. */
+/**
+ * The highest y at which an untagged open voxel at world (x, z), inside the sample's column, holds water (SP7a D19; SP7f
+ * spec §6.6): ⌊`surfaceWaterLevel`⌋ at the nearest quart corner (−∞ with no 2D water there), and at least `SEA_LEVEL` where
+ * that corner's `lakeMask` is 0. A lake and its rim keep their own level: the sea against a lower lake would pour over it.
+ */
+export function openWaterLevel(s: ColumnSample, x: number, z: number): number {
+  const k = CORNER(s, x, z);
+  const own = FLOOR(s.f.surfaceWaterLevel[k]!);
+  return s.f.lakeMask[k] === 0 && own < SEA ? SEA : own;
+}
+
+/** Each position's `openWaterLevel`, per column index `lz·16 + lx`. */
 const SKY_LEVEL = new Float64Array(256);
 /** The fast path's neighbourhood entry parts per lx (the i0 part) and per lz (the k0 part) of the column (§1.8). */
 const HOOD_X = new Int32Array(16);
@@ -602,7 +614,7 @@ function columnStep(
   const z0 = 16 * s.cz;
   resetScratch(sc, s.cx, s.cz);
   for (let p = 0; p < 256; p++) {
-    SKY_LEVEL[p] = FLOOR(LEVEL(s, 'surfaceWaterLevel', x0 + (p & 15), z0 + (p >> 4)));
+    SKY_LEVEL[p] = openWaterLevel(s, x0 + (p & 15), z0 + (p >> 4));
     topFluid[p] = Y0 - 1;
   }
   waterV.fill(0, 0, 256);
@@ -666,13 +678,13 @@ function columnStep(
 /**
  * The aquifer step of column (s.cx, s.cz) (§1.7-§1.8, D19, D20) over its voxels (98,304 entries each, index
  * `256·(y + 64) + p`, p = lz·16 + lx; the y −64 entries are bedrock and get no fluid), `pass` the column's cave-biome
- * pass (filled by the cave-biome step): an untagged non-solid voxel takes `WATER_SOURCE` iff y ≤ ⌊`surfaceWaterLevel`⌋
- * at its nearest quart corner (`readLevel`); a tagged one (kind ≠ 0 in `tags`' bits 0-3) `voxelRule` over its two
- * nearest centres, with `abyss` its nibble (bits 4-7) and the margin from `inAbyssMargin`; a barrier sets `solid` to 1
- * and `tags` to 0. Writes `fluid` (the byte, 0 for none), `waterV` (1 at water, the surface pass's scratch) and
- * `topFluid[p]` (the highest fluid y, Y0 − 1 when none). With `enabled` false every tagged voxel is dry. The fast path
- * (§1.8): a tagged voxel more than 4 above its 12 candidates' highest level, with no lava cell among them and not below
- * `lavaLevel`, is air without a distance. `sc` is reset for the column.
+ * pass (filled by the cave-biome step): an untagged non-solid voxel takes `WATER_SOURCE` iff y ≤ `openWaterLevel` at
+ * its position; a tagged one (kind ≠ 0 in `tags`' bits 0-3) `voxelRule` over its two nearest centres, with `abyss`
+ * its nibble (bits 4-7) and the margin from `inAbyssMargin`; a barrier sets `solid` to 1 and `tags` to 0. Writes `fluid`
+ * (the byte, 0 for none), `waterV` (1 at water, the surface pass's scratch) and `topFluid[p]` (the highest fluid y,
+ * Y0 − 1 when none). With `enabled` false every tagged voxel is dry. The fast path (§1.8): a tagged voxel more than 4
+ * above its 12 candidates' highest level, with no lava cell among them and not below `lavaLevel`, is air without a
+ * distance. `sc` is reset for the column.
  */
 export function aquiferColumn(
   inp: AquiferInputs, s: ColumnSample, pick: CavePickerInputs, pass: CaveColumnPass, solid: Uint8Array, tags: Uint8Array,
@@ -698,8 +710,8 @@ let POINT_PICK: CavePickerInputs | null = null;
 
 /**
  * The column step's decision at world voxel (x, y, z): 0 where the density probe's solidity holds (`solidAt`) and at
- * y −64 (T's bedrock); at an untagged voxel (`caveTagAt` 0) `WATER_SOURCE` iff y ≤ ⌊`surfaceWaterLevel`⌋ at its nearest
- * quart corner (the column sample from `dc.columns`); at a tagged one, 0 when the aquifer is off, else `ruleOf` over
+ * y −64 (T's bedrock); at an untagged voxel (`caveTagAt` 0) `WATER_SOURCE` iff y ≤ `openWaterLevel` at its
+ * position (the column sample from `dc.columns`); at a tagged one, 0 when the aquifer is off, else `ruleOf` over
  * its two nearest centres (`nearestTwo` on the point cache), its nibble from `caveBiomeAt`, its margin from the pass of
  * its column (filled only where the margin decides): a fluid byte, 0 or `AQUIFER_BARRIER`. `statusOut`, when given,
  * receives [s1's packed status, s1's kind] where the rule reads its two nearest centres, else [`AQUIFER_EMPTY`, 0].
@@ -712,7 +724,7 @@ function pointRule(inp: AquiferInputs, dc: DensityContext, x: number, y: number,
   if (SOLID_AT(dc, x, y, z) || y === Y0) return 0;
   const cx = x >> 4;
   const cz = z >> 4;
-  if (TAG_AT(dc, x, y, z) === 0) return y <= FLOOR(LEVEL(dc.columns.get(cx, cz), 'surfaceWaterLevel', x, z)) ? WATER_SRC : 0;
+  if (TAG_AT(dc, x, y, z) === 0) return y <= openWaterLevel(dc.columns.get(cx, cz), x, z) ? WATER_SRC : 0;
   const st = inp.settings;
   if (!st.enabled) return 0;
   const sc = POINT_SC;
@@ -743,7 +755,7 @@ function pointRule(inp: AquiferInputs, dc: DensityContext, x: number, y: number,
 /**
  * The proto fluid byte T writes at world voxel (x, y, z) when no spring is there (D19, D20): 0 at a solid voxel (the
  * density probe's, y −64 included) or a barrier; at an untagged non-solid voxel D19's rule, `WATER_SOURCE` iff y ≤
- * ⌊`surfaceWaterLevel`⌋ at its nearest quart corner (no `top` read); at a tagged one `voxelRule`'s byte, with its nibble
+ * `openWaterLevel` at its position (no `top` read); at a tagged one `voxelRule`'s byte, with its nibble
  * from `caveBiomeAt` and its margin from its column's pass. `dc` is a DensityContext of `inp.ctx`. Integers only, y in
  * −64 … 319, (x, z) in the world window (a RangeError otherwise, as `probe`). `statusOut` (2 entries), when given,
  * receives at a tagged non-solid voxel [the packed status of its nearest centre's cell s1, that cell's kind

@@ -5,7 +5,7 @@ import { DEFAULT_DENSITY_TREE } from '../../src/core/params/defaultTrees';
 import type { JsonValue } from '../../src/core/params/json';
 import type { ParamsPatch } from '../../src/core/params/schema';
 import {
-  buildColumnSample, latticeIndex, newColumnSample, readBiome, readField, readLevel, type ColumnSample,
+  buildColumnSample, latticeIndex, nearestCornerIndex, newColumnSample, readBiome, readField, type ColumnSample,
 } from '../../src/gen/column/columnStage';
 import type { GenContext } from '../../src/gen/context';
 import { carveColumn, carvedAt, densityTopColumn } from '../../src/gen/caves/carve';
@@ -51,8 +51,9 @@ const NEVER = () => false;
 /**
  * Columns of world seed '42' (default profile) on the row cz −2000, found by scans: LAND is dry land, SEA open ocean,
  * LAKE inside one lake, RIVER crosses a wet river channel, COAST mixes sea and land (SP3a's fixtures); OVERHANG holds
- * water under stone near the water line and WALL water walls (§4) on the real T. The tests below re-derive what they
- * rely on, so a world change fails loudly here.
+ * water under stone near the water line and HOLLOW ground below the sea where no corner has a water level (SP7f's fill)
+ * on the real T. WALL, beside a lake (level 61) elsewhere, holds water walls (§4) on its rim. The tests below re-derive
+ * what they rely on, so a world change fails loudly here.
  */
 const LAND = [-1963, -2000] as const;
 const SEA = [-2000, -2000] as const;
@@ -60,10 +61,11 @@ const LAKE = [-1001, -2000] as const;
 const RIVER = [-742, -2000] as const;
 const COAST = [-1667, -2000] as const;
 const OVERHANG = [-1238, -2000] as const;
-const WALL = [-1689, -2000] as const;
+const HOLLOW = [-1689, -2000] as const;
+const WALL = [-234, 84] as const;
 /** SP6b's rule 4's states (its spec §3.4), and gravel from SP7a's under-water branches (its spec §5; clay is SP6b's too). */
 const RULE4_STATES: ReadonlySet<number> = new Set(['moss_block', 'clay', 'dripstone_block', 'abyss_ash', 'abyss_stone', 'abyss_shale', 'cracked_abyss_stone', 'abyss_stone_veined', 'gravel'].map((k) => REGISTRY.parseStateKey(k)));
-const FIXTURES = [['land', LAND], ['sea', SEA], ['lake', LAKE], ['river', RIVER], ['coast', COAST], ['overhang', OVERHANG], ['wall', WALL]] as const;
+const FIXTURES = [['land', LAND], ['sea', SEA], ['lake', LAKE], ['river', RIVER], ['coast', COAST], ['overhang', OVERHANG], ['hollow', HOLLOW], ['wall', WALL]] as const;
 
 /** A shape spline that is `y` everywhere. */
 const flat = (y: number) => ({ coord: 'C' as const, points: [{ x: -1, y, d: 0 }, { x: 1, y, d: 0 }] });
@@ -101,16 +103,27 @@ interface Expected {
   readonly s: ColumnSample;
   readonly blocks: Uint16Array;
   readonly fluid: Uint8Array;
-  /** Per position `lz·16 + lx`: the highest stone y (−64 when none), and surfaceWaterLevel (nearest corner). */
+  /** Per position `lz·16 + lx`: the highest stone y (−64 when none), and the open water's level (`openLevel`). */
   readonly top: Int32Array;
-  readonly swl: Float64Array;
+  readonly level: Float64Array;
+}
+
+/**
+ * The highest y at which untagged air holds water at world (x, z), stated apart from the stage (SP7a D19; SP7f spec §6.6):
+ * at the nearest lattice corner (ties to the lower) ⌊surfaceWaterLevel⌋, or the sea's 63 where that is lower and the
+ * corner lies off every lake and its rim (`lakeMask` 0).
+ */
+function openLevel(s: ColumnSample, x: number, z: number): number {
+  const k = nearestCornerIndex(s, x, z);
+  const own = Math.floor(s.f.surfaceWaterLevel[k]!);
+  return s.f.lakeMask[k] === 0 ? Math.max(own, 63) : own;
 }
 
 /**
  * SP3b §4, SP3c §1 and SP7a §1.7 independently of the stage: solidity from the density probe (no early-outs) after the
  * carvers (`solidAt`: density > 0 and not `carvedAt`, SP6a spec §3.4) and the aquifer's barriers (`barrierAt` at a
  * tagged voxel, D20; together `terrainSolidAt`), `top`; the fluid of a non-solid voxel by D19: untagged (`caveTagAt` 0)
- * water iff y ≤ ⌊surfaceWaterLevel⌋ at the nearest corner, tagged the aquifer's point function `fluidAt`; each solid
+ * water iff y ≤ `openLevel` (SP7f's fill included), tagged the aquifer's point function `fluidAt`; each solid
  * voxel's state from `surfaceProbe` on a SurfaceContext built apart (the reference evaluator, never the fast path; it
  * rebuilds the column with its own early-outs, so a solidity disagreement shows as air); the springs
  * T's springs step accepts (SP7a D21) as air plus a source.
@@ -123,19 +136,19 @@ function expectedOf(c: GenContext, cx: number, cz: number): Expected {
   const blocks = new Uint16Array(98304);
   const fluid = new Uint8Array(98304);
   const top = new Int32Array(256).fill(-64);
-  const swl = new Float64Array(256);
+  const levels = new Float64Array(256);
   for (let lz = 0; lz < 16; lz++) {
     for (let lx = 0; lx < 16; lx++) {
       const x = 16 * cx + lx;
       const z = 16 * cz + lz;
-      const level = readLevel(s, 'surfaceWaterLevel', x, z);
-      swl[lz * 16 + lx] = level;
+      const level = openLevel(s, x, z);
+      levels[lz * 16 + lx] = level;
       blocks[vi(lx, -64, lz)] = BEDROCK;
       for (let y = -63; y <= 319; y++) {
         let solid = solidAt(dc, x, y, z);
         if (!solid) {
           if (caveTagAt(dc, x, y, z) === 0) {
-            if (y <= Math.floor(level)) fluid[vi(lx, y, lz)] = WATER_SOURCE;
+            if (y <= level) fluid[vi(lx, y, lz)] = WATER_SOURCE;
           } else if (barrierAt(aq, dc, x, y, z)) {
             solid = true;
           } else {
@@ -156,7 +169,7 @@ function expectedOf(c: GenContext, cx: number, cz: number): Expected {
     blocks[j] = AIR;
     fluid[j] = springs.kind[k] === 2 ? LAVA_SOURCE : WATER_SOURCE;
   }
-  return { s, blocks, fluid, top, swl };
+  return { s, blocks, fluid, top, level: levels };
 }
 
 function generate(c: GenContext, cx: number, cz: number, store: VoxelStore = createStore({ shared: false, maxBlockBytes: 4 * MiB, maxByteBytes: 4 * MiB })): { store: VoxelStore; view: ColumnView } {
@@ -290,7 +303,7 @@ describe('fill and the aquifer step (§4, SP7a §1.7), surface (SP3c §1)', () =
       for (let y = -63; y < e.top[p]!; y++) {
         if (view.block(lx, y, lz) !== AIR || caveKindOf(view.cave(lx, y, lz)) !== 0) continue;
         // Stone above it in its own position; untagged, so its water is the position's level's, whatever the depth.
-        expect(view.fluid(lx, y, lz), `(${lx}, ${y}, ${lz})`).toBe(y <= Math.floor(e.swl[p]!) ? WATER_SOURCE : 0);
+        expect(view.fluid(lx, y, lz), `(${lx}, ${y}, ${lz})`).toBe(y <= e.level[p]! ? WATER_SOURCE : 0);
         if (view.fluid(lx, y, lz) !== 0) under++;
       }
     }
@@ -304,7 +317,7 @@ describe('fill and the aquifer step (§4, SP7a §1.7), surface (SP3c §1)', () =
     for (let p = 0; p < 256; p++) {
       const lx = p & 15, lz = p >> 4;
       for (let y = -63; y <= e.top[p]! - 12; y++) {
-        if (view.block(lx, y, lz) !== AIR || y > e.swl[p]! || caveKindOf(view.cave(lx, y, lz)) !== 0) continue;
+        if (view.block(lx, y, lz) !== AIR || y > e.level[p]! || caveKindOf(view.cave(lx, y, lz)) !== 0) continue;
         pockets++;
         expect(view.fluid(lx, y, lz)).toBe(WATER_SOURCE);
       }
@@ -312,7 +325,7 @@ describe('fill and the aquifer step (§4, SP7a §1.7), surface (SP3c §1)', () =
     expect(pockets).toBeGreaterThan(0);
   });
 
-  test('water walls: water beside a dry position whose own level is −∞ and whose top is below the water', () => {
+  test('water walls, on a lake\'s rim: water beside a dry position whose own level is −∞ and whose top is below the water', () => {
     const e = expectedFor(ctx, WALL);
     const { view } = generate(ctx, ...WALL);
     let walls = 0;
@@ -324,11 +337,75 @@ describe('fill and the aquifer step (§4, SP7a §1.7), surface (SP3c §1)', () =
           const nx = lx + dx, nz = lz + dz;
           if (nx < 0 || nx > 15 || nz < 0 || nz > 15) continue;
           const q = nz * 16 + nx;
-          if (view.block(nx, y, nz) === AIR && view.fluid(nx, y, nz) === 0 && e.swl[q] === -Infinity && e.top[q]! < y) walls++;
+          if (view.block(nx, y, nz) === AIR && view.fluid(nx, y, nz) === 0 && e.level[q] === -Infinity && e.top[q]! < y) walls++;
         }
       }
     }
     expect(walls).toBeGreaterThan(0);
+  });
+
+  /** Untagged open voxels at y −63 … 63 by their nearest corner: off every lake with no water level, on a rim, in a lake. */
+  interface OpenCounts { hollowWet: number; hollowDry: number; rimDry: number; lakeWet: number; lakeDry: number }
+
+  /**
+   * Adds column (cx, cz) to `n` (corners off the lakes with a sea or river level are not counted; a rim's wet voxel would
+   * be a river's) and checks that the point function `fluidAt` equals T's fluid at every open voxel (DT2's rule).
+   */
+  function countOpen(c: GenContext, cx: number, cz: number, n: OpenCounts): void {
+    const { view } = generate(c, cx, cz);
+    const s = buildColumnSample(c, cx, cz, newColumnSample());
+    const aq = aquiferOf(c);
+    const dc = dcOf(c);
+    const springs = newSpringList();
+    terrainSpringsDebug(c, cx, cz, springs);
+    expect(springs.n, 'no spring here: T\'s fluid is the aquifer step\'s').toBe(0);
+    let wrong = 0;
+    for (let y = -63; y <= 319; y++) {
+      for (let p = 0; p < 256; p++) {
+        const lx = p & 15, lz = p >> 4;
+        if (view.block(lx, y, lz) !== AIR) continue;
+        const x = 16 * cx + lx, z = 16 * cz + lz;
+        const f = view.fluid(lx, y, lz);
+        if (fluidAt(aq, dc, x, y, z) !== f) wrong++;
+        if (y > 63 || caveKindOf(view.cave(lx, y, lz)) !== 0) continue;
+        const k = nearestCornerIndex(s, x, z);
+        const mask = s.f.lakeMask[k]!;
+        const wet = f === WATER_SOURCE;
+        if (mask === 1) {
+          expect(wet, `(${x}, ${y}, ${z})`).toBe(y <= s.f.lakeLevel[k]!);
+          if (wet) n.lakeWet++;
+          else n.lakeDry++;
+        } else if (mask > 0) {
+          if (!wet) n.rimDry++;
+        } else if (s.f.surfaceWaterLevel[k] === -Infinity) {
+          if (wet) n.hollowWet++;
+          else n.hollowDry++;
+        }
+      }
+    }
+    expect(wrong).toBe(0);
+  }
+  const noCounts = (): OpenCounts => ({ hollowWet: 0, hollowDry: 0, rimDry: 0, lakeWet: 0, lakeDry: 0 });
+
+  /** The columns by the lake at level 61 (default, seed '42'): a lake's dry voxels are its air at y 62 and 63. */
+  test.each([
+    [-232, 89, { hollowWet: 5, hollowDry: 0, rimDry: 32, lakeWet: 17, lakeDry: 37 }, [-3697, 63, 1424], [-3702, 63, 1427]],
+    [-233, 88, { hollowWet: 2, hollowDry: 0, rimDry: 273, lakeWet: 127, lakeDry: 136 }, [-3713, 63, 1409], [-3725, 62, 1408]],
+    [-232, 88, { hollowWet: 7, hollowDry: 0, rimDry: 7, lakeWet: 0, lakeDry: 0 }, [-3702, 63, 1408], [-3712, 63, 1411]],
+  ] as const)('beside a lake at 61, (%i, %i): the hollows off the lake hold the sea, its rim stays dry, the lake keeps its level (SP7f spec §6.6, D5)', (cx, cz, want, filled, dry) => {
+    const n = noCounts();
+    countOpen(ctx, cx, cz, n);
+    expect(n).toEqual(want);
+    const { view } = generate(ctx, cx, cz);
+    const at = ([x, y, z]: readonly [number, number, number]): readonly number[] => [view.block(x - 16 * cx, y, z - 16 * cz), view.fluid(x - 16 * cx, y, z - 16 * cz)];
+    expect([at(filled), at(dry)]).toEqual([[AIR, WATER_SOURCE], [AIR, 0]]);
+  });
+
+  test('archipelago\'s coast, columns x 12 … 13, z −5 … −3: the 486 open voxels at y ≤ 63 that no water level reached hold the sea', () => {
+    const islands = createGenContext(seedFromInput('42'), resolveProfile('archipelago'));
+    const n = noCounts();
+    for (let cz = -5; cz <= -3; cz++) for (const cx of [12, 13]) countOpen(islands, cx, cz, n);
+    expect(n).toEqual({ ...noCounts(), hollowWet: 486 });
   });
 });
 
@@ -348,12 +425,12 @@ describe('reduction to SP3a (§3.2)', () => {
           const est = readField(s, 'surfaceEst', 16 * cx + lx, 16 * cz + lz);
           if (Math.abs(est - Math.round(est)) < 1e-9) { nearInteger++; continue; }
           const top = Math.floor(est);
-          const swl = readLevel(s, 'surfaceWaterLevel', 16 * cx + lx, 16 * cz + lz);
+          const level = openLevel(s, 16 * cx + lx, 16 * cz + lz);
           for (let y = -64; y <= 319; y++) {
             // Solidity only: the surface pass gives the solid voxels their palette states.
             const b = view.block(lx, y, lz);
             const solid = y === -64 ? b === BEDROCK : (b !== AIR) === (y <= top);
-            const fluid = y !== -64 && y > top && y <= swl ? WATER_SOURCE : 0;
+            const fluid = y !== -64 && y > top && y <= level ? WATER_SOURCE : 0;
             if (!solid || view.fluid(lx, y, lz) !== fluid) bad++;
           }
         }
@@ -1088,7 +1165,7 @@ describe('T\'s aquifer step (SP7a §1.7, D17-D20)', () => {
             continue;
           }
           untagged++;
-          expect(f, `(${lx}, ${y}, ${lz})`).toBe(y <= Math.floor(e.swl[p]!) ? WATER_SOURCE : 0);
+          expect(f, `(${lx}, ${y}, ${lz})`).toBe(y <= e.level[p]! ? WATER_SOURCE : 0);
           if (on.block(lx, y, lz) === AIR && caveKindOf(on.cave(lx, y, lz)) === 0) expect(on.fluid(lx, y, lz)).toBe(f);
         }
       }

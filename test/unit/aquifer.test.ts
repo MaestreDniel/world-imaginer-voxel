@@ -7,13 +7,13 @@ import {
 } from '../../src/gen/biomes/cavePicker';
 import { caveTagAt } from '../../src/gen/caves/tags';
 import { columnPoint, newPointRecord, samplePoint } from '../../src/gen/column/columnPoint';
-import { buildColumnSample, newColumnSample, readLevel, type ColumnSample } from '../../src/gen/column/columnStage';
+import { buildColumnSample, nearestCornerIndex, newColumnSample, readLevel, type ColumnSample } from '../../src/gen/column/columnStage';
 import { createGenContext, type GenContext } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { solidAt } from '../../src/gen/density/probe';
 import {
   aquiferColumn, aquiferColumnSlow, aquiferInputs, cellCandidates, cellCentre, cellKindOf, cellOf, cellStatus, createAquiferScratch,
-  inAbyssMargin, pressure, statusOf, voxelRule, type AquiferInputs, type AquiferSettings,
+  inAbyssMargin, openWaterLevel, pressure, statusOf, voxelRule, type AquiferInputs, type AquiferSettings,
 } from '../../src/gen/fluids/aquifer';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AQUIFER_NOISES, AQUIFER_SETTINGS } from '../harness/aquiferDefaults';
@@ -298,40 +298,85 @@ function synthetic(top: number, tag: number, tagLo: number, tagHi: number): { so
   return { solid, tags };
 }
 
-/** Column (−96, −96) of seed '42' is open sea (surfaceWaterLevel 63 at every corner); (0, 0) is dry land. */
+/**
+ * Column (−96, −96) of seed '42' is open sea (surfaceWaterLevel 63 at every corner); (0, 0) is dry land off every lake
+ * (−∞, `lakeMask` 0); (−237, 82) is dry land on a lake's rim (−∞, `lakeMask` between 0 and 1).
+ */
 const OCEAN: readonly [number, number] = [-96, -96];
 const LAND: readonly [number, number] = [0, 0];
+const RIM: readonly [number, number] = [-237, 82];
 
 describe('the aquifer column step (SP7a spec §1.7-§1.8, D19, D20)', () => {
   const ctx = ctxFor('42');
   const inp = aquiferInputs(ctx, ST, AQUIFER_NOISES);
   const ocean = columnOf(ctx, ...OCEAN);
   const land = columnOf(ctx, ...LAND);
+  const rim = columnOf(ctx, ...RIM);
 
-  test('untagged air fills at y ≤ ⌊surfaceWaterLevel⌋ and stays dry above; dry land holds none; topFluid the highest', () => {
-    for (let p = 0; p < 256; p++) {
-      expect(readLevel(ocean.s, 'surfaceWaterLevel', 16 * OCEAN[0] + (p & 15), 16 * OCEAN[1] + (p >> 4))).toBe(63);
-      expect(readLevel(land.s, 'surfaceWaterLevel', 16 * LAND[0] + (p & 15), 16 * LAND[1] + (p >> 4))).toBe(-Infinity);
-    }
-    const { solid, tags } = synthetic(20, 0, 0, -1);
-    const sea = step(inp, ocean, solid, tags);
-    const dry = step(inp, land, solid, tags);
+  /** The outputs of untagged air over ground at `top` filled to y `level`. */
+  const filled = (top: number, level: number): { fluid: Uint8Array; waterV: Uint8Array; topFluid: Int32Array } => {
     const fluid = new Uint8Array(98304);
     const waterV = new Uint8Array(98304);
     for (let p = 0; p < 256; p++) {
-      for (let y = 21; y <= 63; y++) {
+      for (let y = top + 1; y <= level; y++) {
         fluid[vi(p, y)] = WATER_SOURCE;
         waterV[vi(p, y)] = 1;
       }
     }
-    expect(firstDiff(sea.fluid, fluid)).toBe(-1);
-    expect(firstDiff(sea.waterV, waterV)).toBe(-1);
-    expect(firstDiff(sea.topFluid, new Int32Array(256).fill(63))).toBe(-1);
-    expect(firstDiff(dry.fluid, new Uint8Array(98304))).toBe(-1);
-    expect(firstDiff(dry.waterV, new Uint8Array(98304))).toBe(-1);
-    expect(firstDiff(dry.topFluid, new Int32Array(256).fill(-65))).toBe(-1);
-    expect(firstDiff(sea.solid, solid)).toBe(-1);
-    expect(firstDiff(sea.tags, tags)).toBe(-1);
+    return { fluid, waterV, topFluid: new Int32Array(256).fill(level > top ? level : -65) };
+  };
+  const expectFilled = (o: Stepped, want: ReturnType<typeof filled>): void => {
+    expect(firstDiff(o.fluid, want.fluid)).toBe(-1);
+    expect(firstDiff(o.waterV, want.waterV)).toBe(-1);
+    expect(firstDiff(o.topFluid, want.topFluid)).toBe(-1);
+  };
+
+  test('untagged air fills at y ≤ 63 under the sea and in dry land\'s hollows (SP7f spec §6.6), and stays dry above; topFluid the highest', () => {
+    for (let p = 0; p < 256; p++) {
+      expect(readLevel(ocean.s, 'surfaceWaterLevel', 16 * OCEAN[0] + (p & 15), 16 * OCEAN[1] + (p >> 4))).toBe(63);
+      const k = nearestCornerIndex(land.s, 16 * LAND[0] + (p & 15), 16 * LAND[1] + (p >> 4));
+      expect([land.s.f.surfaceWaterLevel[k], land.s.f.lakeMask[k]]).toEqual([-Infinity, 0]);
+    }
+    const { solid, tags } = synthetic(20, 0, 0, -1);
+    const want = filled(20, 63);
+    for (const col of [ocean, land]) {
+      const o = step(inp, col, solid, tags);
+      expectFilled(o, want);
+      expect(firstDiff(o.solid, solid)).toBe(-1);
+      expect(firstDiff(o.tags, tags)).toBe(-1);
+    }
+  });
+
+  test('dry land stays dry over ground at 64', () => {
+    const { solid, tags } = synthetic(64, 0, 0, -1);
+    expectFilled(step(inp, land, solid, tags), filled(64, 63));
+  });
+
+  test('a lake\'s rim keeps its own level: its hollows stay dry (SP7f D5)', () => {
+    for (let p = 0; p < 256; p++) {
+      const k = nearestCornerIndex(rim.s, 16 * RIM[0] + (p & 15), 16 * RIM[1] + (p >> 4));
+      expect(rim.s.f.surfaceWaterLevel[k]).toBe(-Infinity);
+      expect(rim.s.f.lakeMask[k]).toBeGreaterThan(0);
+      expect(rim.s.f.lakeMask[k]).toBeLessThan(1);
+    }
+    const { solid, tags } = synthetic(20, 0, 0, -1);
+    expectFilled(step(inp, rim, solid, tags), filled(20, 20));
+  });
+
+  test('openWaterLevel: ⌊surfaceWaterLevel⌋ at the nearest corner, and at least 63 where its lakeMask is 0', () => {
+    const s = newColumnSample();
+    s.cx = 0;
+    s.cz = 0;
+    const at = (lakeMask: number, level: number): number => {
+      s.f.lakeMask.fill(1);
+      s.f.surfaceWaterLevel.fill(7);
+      const k = nearestCornerIndex(s, 5, 9);
+      s.f.lakeMask[k] = lakeMask;
+      s.f.surfaceWaterLevel[k] = level;
+      return openWaterLevel(s, 5, 9);
+    };
+    expect([at(0, -Infinity), at(0, 63), at(0, 70.5)]).toEqual([63, 63, 70]);
+    expect([at(0.01, -Infinity), at(0.5, 63), at(1, 61), at(1, 120.9), at(1, -12.5)]).toEqual([-Infinity, 63, 61, 120, -13]);
   });
 
   test('tagged air takes voxelRule over its two nearest centres (a brute force over the 12 candidates); a barrier ends solid with tag 0', () => {
@@ -377,13 +422,13 @@ describe('the aquifer column step (SP7a spec §1.7-§1.8, D19, D20)', () => {
     for (const r of [WATER_SOURCE, BARRIER, LAVA_SOURCE, 0]) expect(seen.get(r) ?? 0).toBeGreaterThan(0);
   });
 
-  test('topFluid counts a tagged water voxel above the solid top (a crack: no sky-open water there)', () => {
+  test('topFluid counts a tagged water voxel above the solid top (a crack on a lake\'s rim: no sky-open water there)', () => {
     // No cell near the surface and every cell fully flooded: every status is water at 63.
     const flooded: AquiferSettings = {
       ...ST, surfaceBand: -1000, thresholds: { fullInland: -2, fullOcean: -2, partialInland: -2, partialOcean: -2 },
     };
     const { solid, tags } = synthetic(50, 1, 51, 55);
-    const out = step(aquiferInputs(ctx, flooded, AQUIFER_NOISES), land, solid, tags);
+    const out = step(aquiferInputs(ctx, flooded, AQUIFER_NOISES), rim, solid, tags);
     for (let p = 0; p < 256; p++) {
       for (let y = 51; y <= 70; y++) expect(out.fluid[vi(p, y)]).toBe(y <= 55 ? WATER_SOURCE : 0);
       expect(out.topFluid[p]).toBe(55);

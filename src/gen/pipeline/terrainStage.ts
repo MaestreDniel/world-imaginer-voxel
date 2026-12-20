@@ -17,12 +17,13 @@
  *   fluid keeps its kind and biome (SP7a O31).
  * - The aquifer step (SP7a spec §1.7, D17-D20; replaces SP3b's water v0): `aquiferColumn` on `aquiferOf(ctx)` over the
  *   carved solidity and the cave bytes: an untagged non-solid voxel (the terrain's own air: the sky, overhangs, the gap
- *   under a floating island) takes a water source iff y ≤ ⌊surfaceWaterLevel⌋ at its nearest quart corner (D19's
- *   sky-open water, whatever lies above it); a tagged one the aquifer's voxel rule (water or lava at or below its
- *   cell's level, air above); a barrier becomes solid with its cave byte cleared (D20). It writes the column-wide fluid
- *   and water scratches and each position's highest fluid voxel. Then `top`, the y of the highest solid voxel per
+ *   under a floating island) takes a water source iff y ≤ `openWaterLevel` (D19's sky-open water, whatever lies above
+ *   it: the 2D level at its nearest quart corner, and at least the sea's off the lakes, SP7f spec §6.6); a tagged one
+ *   the aquifer's voxel rule (water or lava at or below its cell's level, air above); a barrier becomes solid with its
+ *   cave byte cleared (D20). It writes the column-wide fluid and water scratches and each position's highest fluid
+ *   voxel. Then `top`, the y of the highest solid voxel per
  *   position (−64 when there is none above bedrock), from the solidity with its barriers (`columnTops`). A position
- *   whose own level is −∞ stays dry beside a neighbour's water (the "water wall", settled in D, SP7a §4).
+ *   of a lake's rim whose own level is −∞ stays dry beside a neighbour's water (the "water wall", settled in D, SP7a §4).
  * - The biomes and the surface pass see the carved solidity with its barriers and the aquifer's water, so the scan skins
  *   the carved column: a ravine floor open to the sky is the sky run (the biome's top), a cave floor a lower run (stone
  *   or deepslate, never grass), a barrier rock, and rule 4 sees cave water.

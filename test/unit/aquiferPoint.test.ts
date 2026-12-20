@@ -3,7 +3,7 @@
  * `terrainSolidAt` against the column step T runs (`aquiferColumn`), voxel by voxel, on six real columns of seed '42'
  * (dry land, a coast, the open sea, a floating_islands column, SP6b's abyss column with its margin, and a column
  * holding a deep lava cell found by a scan); the same values in any query order (the per-column caches); and D19's
- * sky-open rule, which reads no `top`.
+ * sky-open rule, which reads no `top` (with SP7f's fill: the coast's hollows hold the sea).
  */
 import { describe, expect, test } from 'vitest';
 import { AQUIFER_EMPTY, CAVE_BIOME, MIN_Y } from '../../src/core/constants';
@@ -12,7 +12,7 @@ import { seedFromInput } from '../../src/core/seed';
 import { caveBiomeAt, cavePickerOf, fillCaveColumnPass, newCaveColumnPass, type CaveColumnPass, type CavePickerInputs } from '../../src/gen/biomes/cavePicker';
 import { caveTagAt } from '../../src/gen/caves/tags';
 import { columnPoint } from '../../src/gen/column/columnPoint';
-import { buildColumnSample, newColumnSample, readLevel, type ColumnSample } from '../../src/gen/column/columnStage';
+import { buildColumnSample, nearestCornerIndex, newColumnSample, type ColumnSample } from '../../src/gen/column/columnStage';
 import { createGenContext, type GenContext } from '../../src/gen/context';
 import { createDensityContext, type DensityContext } from '../../src/gen/density/context';
 import { solidAt } from '../../src/gen/density/probe';
@@ -278,10 +278,15 @@ describe('the aquifer point functions (SP7a D19, D20; Spec correction 4)', () =>
     const tops = new Set<number>();
     let checked = 0;
     let wet = 0;
+    let hollow = 0;
     for (let p = 0; p < 256; p++) {
       const x = 16 * cx + (p & 15);
       const z = 16 * cz + (p >> 4);
-      if (Math.floor(readLevel(s, 'surfaceWaterLevel', x, z)) !== 63) continue;
+      const k = nearestCornerIndex(s, x, z);
+      // Off every lake and rim: the sea's level, or none (SP7f's fill).
+      expect(s.f.lakeMask[k]).toBe(0);
+      const level = s.f.surfaceWaterLevel[k]!;
+      expect(level === 63 || level === -Infinity).toBe(true);
       // Downward from the build limit: no voxel below has been asked when the sky's voxels are.
       let top = MIN_Y;
       for (let y = 319; y > MIN_Y; y--) {
@@ -294,13 +299,17 @@ describe('the aquifer point functions (SP7a D19, D20; Spec correction 4)', () =>
         expect(barrierAt(inp, dc, x, y, z)).toBe(false);
         expect(terrainSolidAt(inp, dc, x, y, z)).toBe(false);
         checked++;
-        if (y <= 63) wet++;
+        if (y <= 63) {
+          wet++;
+          if (level === -Infinity) hollow++;
+        }
       }
       tops.add(top);
     }
     expect(checked).toBeGreaterThan(0);
     expect(wet).toBeGreaterThan(0);
-    // The coast's positions at level 63 hold ground at several heights, below and above the sea's surface.
+    expect(hollow).toBeGreaterThan(0);
+    // The coast's positions hold ground at several heights, below and above the sea's surface.
     expect(tops.size).toBeGreaterThan(1);
     expect(Math.min(...tops)).toBeLessThan(63);
   });

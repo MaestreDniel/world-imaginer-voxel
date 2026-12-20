@@ -11,7 +11,7 @@
  * - A voxel's fluid "after settle" is its settled byte (the overlay's, else the proto's); "in T" its proto byte. Cave
  *   voxels are the tagged non-solid ones (a cave kind ≠ 0 and an air block); sky-open water (D19) is untagged proto
  *   water. A position's sky-open level is read from the proto, where D19 put it (an untagged non-solid voxel holds water
- *   iff y ≤ ⌊`surfaceWaterLevel`⌋): it is 63 when its voxel at y 63 holds untagged proto water and its voxel at y 64 does
+ *   iff y ≤ `openWaterLevel`, so a hollow SP7f fills counts): it is 63 when its voxel at y 63 holds untagged proto water and its voxel at y 64 does
  *   not (a lake at Lw ≥ 64 holds water there too); a position whose voxel at 63 is solid is not read, its water reaching
  *   the sea's through its neighbours. (No generator context is needed, so a hand-built view carries its own sea.)
  * - **A1** `dryShare`: the components of the cave voxels and the fluid voxels after settle, all at y ≤ 62 (`components3d`,
