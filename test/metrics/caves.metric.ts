@@ -969,9 +969,9 @@ metricTest('A3', ['aquiferLavaAbove10'], async () => {
  * of each settle tile's two-phase `referenceSettle`), every part max 0 from this commit: `arrivalMismatch`,
  * `standingAnimated`, `finalBytes` (the listed voxels' bytes against `windowedReference`, the slow reference over the
  * column's own 5 × 5; SP7f spec §8.2, approval III: was the region's settle), `isolated` (each table from its column's
- * own 5 × 5 on a fresh store), the spring
- * predicate's `springMisses` and `springFalseHits` against T's springs (adjacent springs excluded, `A5.adjacentSprings`)
- * and `truncatedColumns`; the sums over the regions, so each job gates its own group (max 0 per region).
+ * own 5 × 5 on a fresh store), the spring predicate's `springMisses` and `springFalseHits` against T's springs (adjacent
+ * springs excluded, `A5.adjacentSprings`) and `truncatedColumns`; the sums over the regions, so each job gates its own
+ * group (max 0 per region).
  */
 metricTest('F4', ['arrivalMismatch', 'standingAnimated', 'finalBytes', 'isolated', 'springMisses', 'springFalseHits', 'truncatedColumns'], async () => {
   const rs = (await measuredRegions()).filter((m) => m.f4 !== null).map((m) => m.f4!);
@@ -1018,10 +1018,9 @@ test('F4 recorded per job: tableBytesMax, tableColumnsShare, crossColumnMeets, l
 /**
  * The seam measure (SP7f spec §8.2; Task 3; recorded here, gated by C7's seam parts below), as built in
  * `test/harness/seams.ts` (`seamCount`): per job over its regions' interiors, D's own output against the settle of the
- * whole region, in
- * `.out/C7.seams.<group>.json`: the columns that differ, the voxels missing, weaker, extra, stronger or of the wrong
- * fluid, those that differ in bit 6 alone, and the cut fronts of D's output with their voxels, per fluid; pooled and
- * per region, with each region's cost.
+ * whole region, in `.out/C7.seams.<group>.json`: the columns that differ, the voxels missing, weaker, extra, stronger or
+ * of the wrong fluid, those that differ in bit 6 alone, and the cut fronts of D's output with their voxels, per fluid;
+ * pooled and per region, with each region's cost.
  */
 test('C7 seams recorded per job: D\'s output against the whole region\'s settle, the cut fronts', async () => {
   const measured = await measuredRegions();

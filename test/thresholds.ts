@@ -26,6 +26,8 @@ export type SeamPins = Readonly<Partial<Record<'quick' | 'full', Readonly<Partia
  * of the whole region, the voxels missing or weaker, and the cut fronts, each the final build's reading × 1.15 and at
  * least one above it (`seams.ts`' `seamPinOf`). Read (default, presets, biomes), quick:
  * 14 / 951 / 8, 7 / 447 / 5, 20 / 2,099 / 10; full: 19 / 1,574 / 13, 45 / 5,481 / 44, 38 / 3,833 / 21.
+ * They fix the gated sample and estimate no other seed. Two profiles at one origin can hold the same places, so the
+ * counts are not independent: seed 4's default group reads 31 columns, 20 distinct places (and `extraVoxels` 0).
  * Under the lock as the rows are: raising or removing one is a LOOSEN.
  */
 export const SEAM_PINS: SeamPins = {

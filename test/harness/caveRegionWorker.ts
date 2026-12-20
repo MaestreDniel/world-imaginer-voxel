@@ -640,11 +640,11 @@ export function isolatedRevealTable(view: RegionView, ctx: GenContext, cx: numbe
  * F4's caves parts on the region's interior (SP7b spec §13.1, D23; Task 13; rulings P10): run after every part
  * that reads the view, since the view reads a column's final set once it is Decorated. D (`fillColumnD`, the worker's
  * GenContext of the site's seed and params: the two-phase settle and step 2b) on each interior column whose 3 × 3
- * holds one of T's springs (`springs`; a column without one holds no flow of a spring, since a spring's run stays in its
- * 3 × 3, SP7f spec §6.4) on the region's store; each table holding entries against `isolatedRevealTable`; the predicate against
- * T's springs (`springMatches`); then `f4RegionCounts` against the replay, the listed voxels' bytes against
- * `windowedReference` with D's own reader outside the window (`settleFarOf`; SP7f spec §8.2, approval III). The regions and their caches stay T-deep
- * (D writes only the worker's attached store, after the dump).
+ * holds one of T's springs (`springs`; a column without one holds no flow of a spring, since a spring's run stays in
+ * its 3 × 3, SP7f spec §6.4) on the region's store; each table holding entries against `isolatedRevealTable`; the
+ * predicate against T's springs (`springMatches`); then `f4RegionCounts` against the replay, the listed voxels' bytes
+ * against `windowedReference` with D's own reader outside the window (`settleFarOf`; SP7f spec §8.2, approval III). The
+ * regions and their caches stay T-deep (D writes only the worker's attached store, after the dump).
  */
 function measureF4(
   view: RegionView, site: Site, params: Params, interior: WaterBox, springs: SpringList, replay: ReferenceReveal,

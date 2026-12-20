@@ -67,11 +67,10 @@
  *   6 says (since rulings R23 no abyss stop, water enters abyss air as any other): the neighbour lies on one of the
  *   voxel's spread sides (`spreadSides`: `nearestDropDirsFor` over the proto, every open side when no drop is in reach;
  *   none when the voxel falls instead), so dry air off a voxel's nearest-drop sides makes no wall; nor does a water/lava
- *   contact (§4.1's merge, SP7e's reaction, counted in `A2.contacts`; Task 23). The voxels
- *   counted, each with its dry target sides, are kept as `waterWallFronts` (§13.9's water-wall fronts, the user's in-world
- *   review; rulings R24 item 1). SP6a's count, a fluid voxel of T with a horizontal neighbour that is tagged air
- *   (tagged, neither solid nor fluid), is recorded as `C7.waterWallAny` (`waterWallAnyCount`, over the whole region, per
- *   km² of it).
+ *   contact (§4.1's merge, SP7e's reaction, counted in `A2.contacts`; Task 23). The voxels counted, each with its dry
+ *   target sides, are kept as `waterWallFronts` (§13.9's water-wall fronts, the user's in-world review; rulings R24
+ *   item 1). SP6a's count, a fluid voxel of T with a horizontal neighbour that is tagged air (tagged, neither solid nor
+ *   fluid), is recorded as `C7.waterWallAny` (`waterWallAnyCount`, over the whole region, per km² of it).
  * - C7's bottom parts (SP6b spec §12.3, D6): `bottomPlane` the flat floor faces (C7.flatWallShare's 6 × 6 patches, over
  *   every position) whose cave voxel lies at y −63, on the bedrock, over all flat faces; `bedrockExposed` the cave-air
  *   voxels (tagged, neither solid nor fluid, ruling R16) face-adjacent to a bedrock voxel, read from the grid's block
