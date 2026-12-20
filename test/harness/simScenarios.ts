@@ -428,7 +428,7 @@ export function voxelOfKey(k: number): [number, number, number] {
   return [16 * colKeyCx(ck) + (idx & 15), (idx >> 8) + MIN_Y, 16 * colKeyCz(ck) + ((idx >> 4) & 15)];
 }
 
-/** Schedules (x, y, z) and its 6 neighbours at the default delay (an edit's schedule, §6.1). */
+/** Schedules (x, y, z) and its 6 neighbours at the default delay (a scenario's seeds). */
 function scheduleAround(sim: FluidSim, x: number, y: number, z: number): void {
   sim.schedule(x, y, z);
   sim.schedule(x - 1, y, z);
@@ -442,9 +442,9 @@ function scheduleAround(sim: FluidSim, x: number, y: number, z: number): void {
 /**
  * Applies edit `e` between ticks (§6.1): `world.edit(e)` by the sim's rules (Task 29; a broken block in a source the
  * class function calls permanent reverts to it, §3.2; SP7d §9.3: an empty bucket's take gathers, by the exact class
- * `currentClass` reads, `voxelClass` over the world's `classOf`), then, when it wrote, the drain maps' invalidation
- * (rulings R16) and the voxel and its 6 neighbours scheduled at +5, and so each voxel the take gathered (`gatherPlan`
- * over the same read, before the edit). A refused edit throws: a fixture's edits are all accepted.
+ * `currentClass` reads, `voxelClass` over the world's `classOf`), then, when it wrote, what it wakes (`FluidSim.edited`),
+ * and so for each voxel the take gathered (`gatherPlan` over the same read, before the edit). A refused edit throws: a
+ * fixture's edits are all accepted.
  */
 export function applyScenarioEdit(world: SimWorld, sim: FluidSim, e: Edit): void {
   const before = world.value(e.x, e.y, e.z);
@@ -454,16 +454,9 @@ export function applyScenarioEdit(world: SimWorld, sim: FluidSim, e: Edit): void
     throw new Error(`applyScenarioEdit: the edit at ${e.x},${e.y},${e.z} was refused`);
   }
   if (world.value(e.x, e.y, e.z) === before) return;
-  sim.invalidate(e.x, e.y, e.z);
-  scheduleAround(sim, e.x, e.y, e.z);
+  sim.edited(e.x, e.y, e.z, before);
   if (plan === null) return;
-  for (let i = 0; i < plan.written.length; i++) {
-    const x = plan.pos[3 * i]!;
-    const y = plan.pos[3 * i + 1]!;
-    const z = plan.pos[3 * i + 2]!;
-    sim.invalidate(x, y, z);
-    scheduleAround(sim, x, y, z);
-  }
+  for (let i = 0; i < plan.written.length; i++) sim.edited(plan.pos[3 * i]!, plan.pos[3 * i + 1]!, plan.pos[3 * i + 2]!, plan.before[i]!);
 }
 
 /**
@@ -519,7 +512,7 @@ export interface ScenarioRun {
   readonly atRest: boolean;
   /** Every tick write: its tick, the voxel, its value before and after. */
   readonly log: TickLogEntry[];
-  /** The finite eighths absorbed by permanent water, net (§3.5). */
+  /** The finite eighths absorbed by permanent water (§3.5). */
   readonly absorbed: number;
   /** The finite eighths the edits added (negative: taken), over the scenario's `meta.box`. */
   readonly editEighths: number;
@@ -801,8 +794,8 @@ export interface StoreSimOptions {
  * maps, the classifier's `classOf`, `tickReady`, `openWater` and `drop`, its `prepare` (inside a read
  * section of its own) and `ready` for the held tick (§2.3, Task 40a), the DiffStore's `markDirty`, the cap
  * `o.maxUpdates`), the disc `o.disc` at the region's centre column. The edits' hooks are the handler's
- * (`simHandler.ts`' `editHooks`): each written voxel invalidated and scheduled with its 6 neighbours, its column and
- * the neighbour columns its edge touches marked dirty in the DiffStore. Nothing is scheduled.
+ * (`simHandler.ts`' `editHooks`): `FluidSim.edited` for each written voxel, the columns of what it schedules marked dirty
+ * in the DiffStore. Nothing is scheduled.
  */
 export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   const params = resolveProfile(o.profile);
@@ -845,22 +838,7 @@ export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   if (o.disc !== null) sim.setDisc(o.cx0 + (o.w >> 1), o.cz0 + (o.h >> 1), o.disc);
   const cols = new Set<number>();
   const hooks: EditHooks = {
-    written(x, y, z) {
-      // The next water step on the grid (`waterStepDelay`, §3.4 step 5): the default delay.
-      sim.invalidate(x, y, z);
-      sim.schedule(x, y, z);
-      sim.schedule(x - 1, y, z);
-      sim.schedule(x + 1, y, z);
-      sim.schedule(x, y - 1, z);
-      sim.schedule(x, y + 1, z);
-      sim.schedule(x, y, z - 1);
-      sim.schedule(x, y, z + 1);
-      cols.add(colKey(x >> 4, z >> 4));
-      if ((x & 15) === 0) cols.add(colKey((x - 1) >> 4, z >> 4));
-      if ((x & 15) === 15) cols.add(colKey((x + 1) >> 4, z >> 4));
-      if ((z & 15) === 0) cols.add(colKey(x >> 4, (z - 1) >> 4));
-      if ((z & 15) === 15) cols.add(colKey(x >> 4, (z + 1) >> 4));
-    },
+    written: (x, y, z, before) => sim.edited(x, y, z, before, cols),
     permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
   };
   return {

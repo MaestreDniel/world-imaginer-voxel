@@ -25,8 +25,15 @@
  *   +y, −z, +z) and answers true (§3.3 step 4). Unchanged, p schedules each 6-neighbour whose own step would change it
  *   (`probe`: a dry voxel with a pull, permanent water whose pull differs, finite water its pull replaces), since a
  *   change can move the offers of voxels it did not change: a block across a fall leaves the voxel above it falling but
- *   gives its sides a pull (the Task 13 review's correction to §3.3 step 4). An unchanged flow beside small water does
- *   the same for the flows below it (`joint`), as it may feed them now and not before, or the reverse.
+ *   gives its sides a pull (the Task 13 review's correction to §3.3 step 4). It schedules too one whose next value waits
+ *   for a missing class, which then parks; a p that waits itself leaves those alone, or a whole lake at the edge of what
+ *   is loaded would be woken, and looks at them once its own class is there. An unchanged flow beside small water does
+ *   the same for the flows below it (`joint`), as it may feed them now and not before, or the reverse; where that walk
+ *   meets missing data p waits for it, counted in `missing`.
+ * - **Waking** (SP7f spec §7.4; `localFlow.ts`' `wakeSet`). A drop search reads up to 4 blocks away, so what lets fluid
+ *   through at a voxel, or a source that stands there, decides offers made far from it. Where one of the two changes, the
+ *   write also schedules the sides of the water whose search reads the voxel: `put` when a proto source starts or stops
+ *   standing (the stepper changes no block), `FluidSim.edited` for an edit. Straight into the heap, so a save holds it.
  * - **Recede and return** (§3.3): a block across a fall leaves the voxel under it without a pull, so it recedes, and its
  *   change schedules the next: one block per water step. Broken, the voxel under it takes its pull and the fall advances
  *   one block per step, to the settle's least fixed point for the standing sources (unique whatever the order), so it
@@ -148,8 +155,8 @@
  * - **The kept drain grids** (§3.3 "kept across ticks"; `keepDrain`, on in the engine; rulings R26): the drain maps keep
  *   their grids (`DrainMaps.beginTick(v, true)`) with the voxels' `drainCell` bits they read, each stale once a write
  *   changes a `drainCell` bit it reads (`drainMap.ts`; the bits from the next tick on, rulings R35), so every answer is
- *   the one a fresh read would give. The engine's write wrapper invalidates each tick write; the handler invalidates
- *   every voxel an accepted edit batch writes, `still` edits (paste, cut, move) included though they schedule nothing
+ *   the one a fresh read would give. The engine's write wrapper invalidates each tick write; `edited` and, for the
+ *   `still` edits (paste, cut, move), which schedule nothing, `invalidate` do so for every voxel an edit batch writes
  *   (Tasks 24, 29): a write no invalidation reaches would leave a grid stale, and the result would depend on what was
  *   kept (a reload starts it empty). A column gone (below) drops the grids that read it. The permanent rule keeps
  *   nothing past its step, so nothing of it can be stale.
@@ -160,9 +167,10 @@
  *   and every column of `drain.needs` (its 5 × 5, §3.4) is Published. A column of the 3 × 3 without its proto is
  *   **gone**: its caches drop with it (`onColumnGone`, the stepper's `dropColumn`), once until its proto is seen again. A
  *   popped entry whose column may not tick parks with remaining 0, unevaluated and not counted against the cap. One
- *   evaluated whose own class was missing (a walk upstream can leave the 9 × 9, `flowWalk.ts`) parks with 0 too, counted
- *   in `classifyParked`, and is evaluated again at each tick until its data is there. `schedule` into a parked voxel
- *   keeps the least remaining delay, into a column outside the disc parks with its delay, else the heap.
+ *   evaluated that met missing data (its own class, as a walk upstream can leave the 9 × 9, `flowWalk.ts`; that of water
+ *   that could feed it; or data the joint needs farther down) parks with 0 too, counted in `classifyParked`, and is
+ *   evaluated again at each tick until it is there. `schedule` into a parked voxel keeps the least remaining delay, into
+ *   a column outside the disc parks with its delay, else the heap.
  *   `setDisc` parks every heap entry outside the new disc with max(0, due − simTick) (filtered and re-heaped). Each
  *   tick's start (before simTick advances), `setDisc` and `resume(cx, cz)` re-queue every parked column inside the disc
  *   that may tick, ascending, its entries in index order at simTick + remaining, keeping the earlier dueTick of a
@@ -212,7 +220,7 @@ import { FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, n
 import { FLUID_MODE } from '../world/blocks/index';
 import { drainCell, drainView, type DrainMaps, type DrainView } from './drainMap';
 import { codeOf } from './flowWalk';
-import { createLocalFlow, type LocalFlow } from './localFlow';
+import { createLocalFlow, wakeSet, type LocalFlow } from './localFlow';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, type Permanence } from './permanence';
 import { standingProto, type SimAccess, type StartView } from './simReader';
 
@@ -237,6 +245,7 @@ const VALUE_FALLING = FLUID_VALUE_FALLING;
 const VALUE_SOURCE = FLUID_VALUE_SOURCE;
 const CODE_OF = codeOf;
 const STANDING = standingProto;
+const WAKE_SET = wakeSet;
 const KEY = colKey;
 const KEY_CX = colKeyCx;
 const KEY_CZ = colKeyCz;
@@ -323,9 +332,9 @@ export interface StepWorld extends SimAccess {
    */
   endTick?(): boolean | void;
   /**
-   * Called by the engine at each tick's start, before its first read (`tick(false)` included), and at the end of a tick
-   * that leaves its step open: the store-backed world leaves a read section a read opened, and with it the sections it
-   * held (`simAccess.ts`), so none stays open between ticks; its staged writes stay.
+   * Called by the engine at each tick's start, before its first read (`tick(false)` included), at the end of a tick that
+   * leaves its step open, and before and after `edited`'s reads: the store-backed world leaves a read section a read
+   * opened, and with it the sections it held (`simAccess.ts`), so none stays open between ticks; its staged writes stay.
    */
   beginTick?(): void;
   /**
@@ -486,14 +495,18 @@ export interface Stepper {
   invalidate(x: number, y: number, z: number, changed?: number, after?: number): void;
   /**
    * Finite eighths absorbed by permanent water (§3.5): all of a finite voxel falling into it, and the current volume of
-   * one a pull replaced. It never falls, as no permanent write reads as finite (`marked`). So the harness's `finiteEighths` (`SimWorld`'s, a world quantity) + `absorbed` is
-   * conserved exactly across the stepper's writes as the world holds them: at every step's commit over a world that
-   * stages a step's writes (`createStoreSimAccess`; between commits `absorbed` already counts the staged ones), at every
-   * tick over one that writes at once; an edit or a terrain Apply changes the finite volume and leaves `absorbed` alone.
-   * A refused commit drops writes this count kept: `FluidSim.absorbed` takes them back (rulings R61 m3).
+   * one a pull replaced. It never falls, as no permanent write reads as finite (`marked`). So the harness's
+   * `finiteEighths` (`SimWorld`'s, a world quantity) + `absorbed` is conserved exactly across the stepper's writes as the
+   * world holds them: at every step's commit over a world that stages a step's writes (`createStoreSimAccess`; between
+   * commits `absorbed` already counts the staged ones), at every tick over one that writes at once; an edit or a terrain
+   * Apply changes the finite volume and leaves `absorbed` alone. A refused commit drops writes this count kept:
+   * `FluidSim.absorbed` takes them back (rulings R61 m3).
    */
   readonly absorbed: number;
-  /** Evaluations that met `CLASS_MISSING`: the voxel's own, of water that could feed it, or of the water generated there. */
+  /**
+   * Evaluations that met `CLASS_MISSING`: the voxel's own, of water that could feed it, or of the water generated there;
+   * or whose joint met missing data (`LocalFlow.joint`).
+   */
   readonly missing: number;
 }
 
@@ -687,18 +700,27 @@ class Step implements Stepper {
     return c === C_MISSING ? -1 : c === C_FINITE ? b | MARK : b;
   }
 
-  /** Schedules (x, y, z), a neighbour of a voxel that stayed as it was, when `nextOf` would change it. */
-  probe(x: number, y: number, z: number, schedule: (x: number, y: number, z: number) => void): void {
+  /**
+   * Schedules (x, y, z), a neighbour of a voxel that stayed as it was, when `nextOf` would change it, or, with `unsure`,
+   * when that waits for a missing class.
+   */
+  probe(x: number, y: number, z: number, unsure: boolean, schedule: (x: number, y: number, z: number) => void): void {
     if (y < Y_MIN || y >= Y_END) return;
     const v = this.w.value(x, y, z);
     if (v < 0 || TYPE_OF(v & 0xFF) === LAVA) return;
     const next = this.nextOf(x, y, z, v);
-    if (next >= 0 && next !== v) schedule(x, y, z);
+    if (next < 0 ? unsure : next !== v) schedule(x, y, z);
   }
 
-  /** Writes `value` at (x, y, z) and schedules it and its 6 neighbours. */
+  /**
+   * Writes `value` at (x, y, z) and schedules it and its 6 neighbours; where a proto source stops standing there, or
+   * stands again, the wake set too (the module comment).
+   */
   put(x: number, y: number, z: number, value: number, schedule: (x: number, y: number, z: number) => void): void {
+    const w = this.w;
+    const wakes = w.protoFluid(x, y, z) > 0 && STANDING(w, w.value(x, y, z), x, y, z) !== STANDING(w, value, x, y, z);
     this.writeTo(x, y, z, value);
+    if (wakes) WAKE_SET(w, x, y, z, schedule);
     schedule(x, y, z);
     schedule(x - 1, y, z);
     schedule(x + 1, y, z);
@@ -842,15 +864,16 @@ class Step implements Stepper {
         this.put(x, y, z, next, schedule);
         return true;
       } else if (this.finiteStep(x, y, z, v, schedule)) return true;
-      this.probeAll(x, y, z, schedule);
+      this.probeAll(x, y, z, next === v, schedule);
       return false;
     }
     const next = this.nextOf(x, y, z, v);
     if (next < 0) this.missing++;
     if (next < 0 || next === v) {
-      this.probeAll(x, y, z, schedule);
-      // It may feed now and not before, or the reverse: what it fed farther down is looked at too (SP7f spec §7.2).
-      if (next === v) this.local.joint(x, y, z, (qx, qy, qz) => this.probeAll(qx, qy, qz, schedule));
+      this.probeAll(x, y, z, next === v, schedule);
+      // It may feed now and not before, or the reverse: what it fed farther down is looked at too (SP7f spec §7.2). Data
+      // missing on the way: it waits, as nothing down there will look again by itself.
+      if (next === v && this.local.joint(x, y, z, (qx, qy, qz) => this.probeAll(qx, qy, qz, true, schedule))) this.missing++;
       return false;
     }
     this.put(x, y, z, next, schedule);
@@ -859,15 +882,16 @@ class Step implements Stepper {
 
   /**
    * Unchanged: a neighbour whose own value would change (its pull or recede) is scheduled all the same (§3.3 step 4), so
-   * a change reaches voxels whose offers it moved beyond its own 6 neighbours.
+   * a change reaches voxels whose offers it moved beyond its own 6 neighbours; with `unsure`, one that waits for a
+   * missing class too.
    */
-  probeAll(x: number, y: number, z: number, schedule: (x: number, y: number, z: number) => void): void {
-    this.probe(x - 1, y, z, schedule);
-    this.probe(x + 1, y, z, schedule);
-    this.probe(x, y - 1, z, schedule);
-    this.probe(x, y + 1, z, schedule);
-    this.probe(x, y, z - 1, schedule);
-    this.probe(x, y, z + 1, schedule);
+  probeAll(x: number, y: number, z: number, unsure: boolean, schedule: (x: number, y: number, z: number) => void): void {
+    this.probe(x - 1, y, z, unsure, schedule);
+    this.probe(x + 1, y, z, unsure, schedule);
+    this.probe(x, y - 1, z, unsure, schedule);
+    this.probe(x, y + 1, z, unsure, schedule);
+    this.probe(x, y, z - 1, unsure, schedule);
+    this.probe(x, y, z + 1, unsure, schedule);
   }
 }
 
@@ -885,7 +909,7 @@ export interface TickReport {
   readonly updates: number;
   /** Due entries the cap left, re-keyed to the next tick. */
   readonly deferred: number;
-  /** Popped entries parked instead of evaluated (§4.2, §7), or evaluated with no class yet (counted in `updates` too). */
+  /** Popped entries parked instead of evaluated (§4.2, §7), or evaluated over missing data (counted in `updates` too). */
   readonly parked: number;
   /**
    * Store-full deferrals (§4.2 "Store limits"): due entries `tick(false)` re-keyed unevaluated, or the voxels re-scheduled
@@ -962,15 +986,23 @@ export interface FluidSim {
   /** The parked entries now, every column's (the handler's `ticked` figure `parked`, §5.1). */
   parkedCount(): number;
   /**
-   * Popped entries parked because data the classifier reads was missing (`classReady` false, or the voxel's own class
-   * `CLASS_MISSING`), cumulative: one parked again counts again.
+   * Popped entries parked because data the classifier reads was missing (`classReady` false), or evaluated and parked for
+   * missing data (`Stepper.missing`: the voxel's own class, that of water that could feed it, or what its joint needs
+   * farther down), cumulative: one parked again counts again.
    */
   readonly classifyParked: number;
   /**
    * The drain maps' kept grids that read (x, y, z) are read again (`Stepper.invalidate`): the handler calls it for every
-   * voxel an accepted edit batch writes, `still` edits included (the module comment).
+   * voxel a `still` edit writes, which wakes nothing (the module comment); `edited` does so for the others.
    */
   invalidate(x: number, y: number, z: number): void;
+  /**
+   * An edit between ticks replaced value `before` at (x, y, z), its write done (§6.1; SP7f spec §7.4): `invalidate`
+   * there, then the voxel and its 6 neighbours scheduled at the default delay, and the wake set (`wakeSet`) when what the
+   * voxel lets through changed, or the proto source standing there. The colKey of every voxel scheduled joins `cols`, for
+   * the caller to mark dirty: the engine's own `markDirty` comes with the next tick, and a flush may come first.
+   */
+  edited(x: number, y: number, z: number, before: number, cols?: Set<number>): void;
   /**
    * Finite eighths absorbed by permanent water (§3.5, `Stepper.absorbed`) since the engine was created
    * (`dropAllTicks` keeps it), less a refused commit's (its writes dropped, their absorptions counted again when the
@@ -1200,6 +1232,29 @@ class Engine implements FluidSim {
   }
 
   invalidate(x: number, y: number, z: number): void { this.stepper.invalidate(x, y, z); }
+
+  edited(x: number, y: number, z: number, before: number, cols?: Set<number>): void {
+    const w = this.world;
+    this.stepper.invalidate(x, y, z);
+    const wake = (vx: number, vy: number, vz: number): void => {
+      this.schedule(vx, vy, vz);
+      cols?.add(KEY(vx >> 4, vz >> 4));
+    };
+    wake(x, y, z);
+    wake(x - 1, y, z);
+    wake(x + 1, y, z);
+    wake(x, y - 1, z);
+    wake(x, y + 1, z);
+    wake(x, y, z - 1);
+    wake(x, y, z + 1);
+    // The reads are a section of their own in a store-backed world, left again: the edit wrote outside any.
+    w.beginTick?.();
+    const now = w.value(x, y, z);
+    if (PASSABLE(now >> 8, MODES) !== PASSABLE(before >> 8, MODES) || STANDING(w, now, x, y, z) !== STANDING(w, before, x, y, z)) {
+      WAKE_SET(w, x, y, z, wake);
+    }
+    w.beginTick?.();
+  }
 
   /** Whether slot a orders before slot b by the full key. */
   less(a: number, b: number): boolean {
@@ -1807,7 +1862,8 @@ class Engine implements FluidSim {
       const missing = this.stepper.missing;
       const wrote = this.stepper.step(16 * cx + (idx & 15), (idx >> 8) + Y_MIN, 16 * cz + ((idx >> 4) & 15), this.scheduleNext);
       updates++;
-      // Its class needs a column that is not there (a walk upstream left the 9 × 9): its tick waits for it, parked.
+      // It met missing data (its own class or its feeder's, whose walk upstream left the 9 × 9, or a column the joint
+      // needs): its tick waits for it, parked.
       if (!wrote && this.stepper.missing !== missing) {
         this.park(cx, cz, idx, 0);
         parked++;

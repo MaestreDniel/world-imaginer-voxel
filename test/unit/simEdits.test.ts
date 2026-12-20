@@ -1514,14 +1514,15 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
   const SOURCE = val(AIR, WATER_SOURCE);
   const at = (v: { x: number; y: number; z: number }): number => valueAt(store, v.x, v.y, v.z);
   const entryAt = (v: { x: number; y: number; z: number }): number => entry(diffs, v.x, v.y, v.z);
-  /** The `written` calls and the hooks recording them; `permanentSource` true at `perm`'s voxels. */
+  /** The `written` calls, the values they say were replaced, and the hooks; `permanentSource` true at `perm`'s voxels. */
   const hooked = (perm: ReadonlyArray<{ x: number; y: number; z: number }> = []) => {
     const calls: Array<[number, number, number]> = [];
+    const replaced: number[] = [];
     const hooks: EditHooks = {
-      written: (x, y, z) => { calls.push([x, y, z]); },
+      written: (x, y, z, before) => { calls.push([x, y, z]); replaced.push(before); },
       permanentSource: (x, y, z) => perm.some((p) => p.x === x && p.y === y && p.z === z),
     };
-    return { calls, hooks };
+    return { calls, replaced, hooks };
   };
   const run = (edits: readonly Edit[], hooks?: EditHooks): EditResult => applyEdits(store, diffs, scratch, edits, now, hooks);
   const loose = (v: { x: number; y: number; z: number }, value: number, expectV: number): Edit => ({ ...v, op: 'set', value, expect: expectV, looseFluid: true });
@@ -1571,22 +1572,23 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     // The handler's half (its `written` schedules the voxel and its 6 neighbours at `REVEAL_TICKS_WATER`) is pinned in
     // `simHandler.test.ts` ("after simResume, a break beside water: …").
     const before = at(R);
-    const { calls, hooks } = hooked();
+    const { calls, replaced, hooks } = hooked();
     const r = run([loose(R, val(AIR), before)], hooks);
     expect(r.refused).toBeNull();
     expect(at(R), 'a solid block breaks to dry air').toBe(val(AIR));
-    expect(calls).toEqual([[R.x, R.y, R.z]]);
+    expect([calls, replaced]).toEqual([[[R.x, R.y, R.z]], [before]]);
     regen(R);
     expect(at(R)).toBe(before);
   });
 
   test('an edit whose value equals the current value calls no `written`', () => {
-    const { calls, hooks } = hooked();
+    const { calls, replaced, hooks } = hooked();
     const stone = at(R);
     expect(run([exact(R, stone, stone)], hooks).refused).toBeNull();
     // A batch that sets A and puts it back: one call per edit whose value differs from the one it replaced.
     expect(run([exact(A, val(GLASS), val(AIR)), exact(A, val(GLASS), val(GLASS)), exact(A, val(AIR), val(GLASS))], hooks).refused).toBeNull();
     expect(calls).toEqual([[A.x, A.y, A.z], [A.x, A.y, A.z]]);
+    expect(replaced, 'what each edit replaced, not the batch').toEqual([val(AIR), val(GLASS)]);
     // A refused batch calls nothing.
     calls.length = 0;
     expect(run([exact(A, val(GLASS), val(AIR)), exact(A, val(STONE), val(DIRT))], hooks).refused).toBe('changed');
@@ -1887,17 +1889,18 @@ describe('the gather-take (SP7d spec §9.3, D5, D23)', () => {
         expect(applyEdits(s, d, scratch, [set(x, y, z, F(n), valueAt(s, x, y, z))], now).refused).toBeNull();
       }
     };
-    /** The `written` calls and the hooks: `currentClass` finite for bit-7 water, permanent for other water. */
+    /** As above, with `currentClass` finite for bit-7 water, permanent for other water. */
     const hooked = (s: VoxelStore) => {
       const calls: Array<[number, number, number]> = [];
+      const replaced: number[] = [];
       const hooks: EditHooks = {
-        written: (x, y, z) => { calls.push([x, y, z]); },
+        written: (x, y, z, before) => { calls.push([x, y, z]); replaced.push(before); },
         currentClass: (x, y, z) => {
           const f = s.fluidAt(x, y, z);
           return fluidType(f) === FLUID_WATER && (f & FLUID_FINITE) === 0 ? CLASS_PERMANENT : CLASS_FINITE;
         },
       };
-      return { calls, hooks };
+      return { calls, replaced, hooks };
     };
     /** The empty bucket's edit at (x, y, z), which saw `v` there. */
     const take = (x: number, y: number, z: number, v: number): Edit => ({ x, y, z, op: 'set', value: val(v >>> 8), expect: v, looseFluid: true, bucket: 'take' });
@@ -1908,7 +1911,7 @@ describe('the gather-take (SP7d spec §9.3, D5, D23)', () => {
       const s = cannedStore();
       const d = createDiffStore();
       lay(s, d, PLANE);
-      const { calls, hooks } = hooked(s);
+      const { calls, replaced, hooks } = hooked(s);
       const r = applyEdits(s, d, scratch, [take(0, 70, 0, F(2))], now, hooks);
       expect(r.refused).toBeNull();
       for (const k of Object.keys(PLANE)) {
@@ -1921,6 +1924,7 @@ describe('the gather-take (SP7d spec §9.3, D5, D23)', () => {
       expect([...r.gatheredPrev]).toEqual(Array(6).fill(F(1)));
       expect([...r.gatheredNext]).toEqual(Array(6).fill(NO_ENTRY));
       expect(calls).toEqual([[0, 70, 0], [-1, 70, 0], [1, 70, 0], [0, 70, -1], [0, 70, 1], [-2, 70, 0], [2, 70, 0]]);
+      expect(replaced).toEqual([F(2), ...Array<number>(6).fill(F(1))]);
     });
 
     test('Review Focus 1: a take at lx 15 gathering from the neighbouring column: its entries, entryRemoved, dirty; the step\'s inverse restores both columns exactly', () => {

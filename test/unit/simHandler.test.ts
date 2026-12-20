@@ -1675,6 +1675,63 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     restore(pasted);
   });
 
+  test('an edit wakes what its drop search reaches, across the column\'s border too, and both columns are saved; pasted, the same edit schedules nothing (SP7f spec §7.4)', async () => {
+    // High over C, at y 300: permanent water without bit 7 round lx 12, lz 8, its 113 voxels within 7 blocks, on a stone
+    // floor at y 299, all laid through a handler that never resumes. The edit opens the floor at lx 13, two blocks inside
+    // the border (lx 15).
+    const Y = 300;
+    const at = (lx: number, y: number, lz: number): [number, number, number] => [16 * C[0] + lx, y, 16 * C[1] + lz];
+    const waters: Array<[number, number, number]> = [];
+    const floor: Array<[number, number, number]> = [];
+    const lay: unknown[] = [];
+    for (let lz = 1; lz <= 15; lz++) {
+      for (let lx = 5; lx <= 19; lx++) {
+        const m = Math.abs(lx - 12) + Math.abs(lz - 8);
+        if (m > 7) continue;
+        floor.push(at(lx, Y - 1, lz));
+        waters.push(at(lx, Y, lz));
+        lay.push(set(...at(lx, Y - 1, lz), val(STONE), val(AIR)), set(...at(lx, Y, lz), val(AIR, packFluid(FLUID_WATER, m)), val(AIR)));
+      }
+    }
+    expect(waters).toHaveLength(113);
+    const layer = createMemorySimHandler();
+    expect(call(layer, { type: 'attach', handles: store.handles(), thread: 15 }).msg).toEqual({ type: 'attached' });
+    expect((call(layer, edits(...lay)).msg as EditedMsg).refused).toBeNull();
+    layer.drain();
+    const wet = (): number => waters.filter((p) => fluidType(store.fluidAt(...p)) === FLUID_WATER).length;
+    const hole = at(13, Y - 1, 8);
+
+    const kv = createMemoryKV();
+    const t = fresh(kv);
+    t.send(loadMsg(1, 'ww1', { flushSeq: 0 }));
+    await vi.waitFor(() => expect(t.got.map((m) => m.type)).toEqual(['loaded']), { timeout: 2000 });
+    t.send(resume);
+    // Pasted (`still`): nothing is scheduled, and the water stands.
+    for (const [to, from] of [[AIR, STONE], [STONE, AIR]] as const) {
+      t.send(edits({ ...set(...hole, val(to), val(from)), still: true }));
+      expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
+      expect(t.sim.pendingCount()).toBe(0);
+      t.clock.advance(1000);
+      expect(wet()).toBe(113);
+    }
+    // Clicked: the hole and its 6 neighbours, 7; the 41 voxels of water within 4 blocks of it are all wet, so their sides
+    // are the 61 within 5 blocks, one of them the voxel over the hole. Of those, x ≥ 16 (3 blocks and more east) holds
+    // 5 + 3 + 1 = 9.
+    t.send(edits({ ...set(...hole, val(AIR), val(STONE)), looseFluid: true }));
+    expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
+    const east: [number, number] = [C[0] + 1, C[1]];
+    expect([t.sim.pendingCount(), t.sim.ticksOf(...C).length, t.sim.ticksOf(...east).length]).toEqual([7 + 61 - 1, 58, 9]);
+    // Saved before any tick, both columns go, the eastern one with its ticks alone.
+    t.send({ type: 'flush', id: 2, state: { ...stateOf('ww1'), flushSeq: 0 }, history: null });
+    await vi.waitFor(() => expect(t.got.at(-1)!.type).toBe('flushed'), { timeout: 2000 });
+    const stored = new Map((kv.dump('diffs') as Array<[readonly [string, number], Uint8Array]>).map(([k, b]) => [k[1], decodeColumnDiff(b, todayStateTable().length)]));
+    expect(sortedKeys(stored.keys())).toEqual(sortedKeys([colKey(...C), colKey(...east)]));
+    expect([stored.get(colKey(...C))!.ticks.length, stored.get(colKey(...east))!.ticks.length]).toEqual([58, 9]);
+    expect(stored.get(colKey(...east))!.diff.sy).toHaveLength(0);
+    t.handler.stop();
+    restore(...waters, ...floor);
+  });
+
   test('an edit before the first `simResume` is scheduled at once and runs after it', () => {
     const t = fresh();
     const p = spot(8, 8);

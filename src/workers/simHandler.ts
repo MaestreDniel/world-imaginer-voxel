@@ -84,10 +84,11 @@
  *   own for one: while a parked column lies inside the disc the engine's `nextDue` keeps it ticking, so that column
  *   resumes within one tick of being Published (§4.4); with neither the heap nor a parked column inside the disc holding
  *   work it sleeps. NOT_ATTACHED before the attach.
- * - **Scheduling** (§6.1, D12; `applyEdits`' hooks): an accepted batch's `written(x, y, z)`, once per edit whose value
- *   changed and never for a `still` one (paste, cut, move), invalidates the engine's kept drain grids that read the voxel
- *   (`invalidate`) and schedules the voxel and its 6 neighbours at the next water step on the 5-tick grid (the engine's
- *   default delay, `waterStepDelay`; rulings R55, R59), straight into the engine
+ * - **Scheduling** (§6.1, D12; SP7f spec §7.4; `applyEdits`' hooks): an accepted batch's `written(x, y, z, before)`, once
+ *   per edit whose value changed and never for a `still` one (paste, cut, move), is the engine's `edited`: it invalidates
+ *   the kept drain grids that read the voxel and schedules the voxel, its 6 neighbours and, when the edit opened or
+ *   closed the voxel or moved a source there, the sides of the water whose drop search reads it, at the next water step
+ *   on the 5-tick grid (the engine's default delay, `waterStepDelay`; rulings R55, R59), straight into the engine
  *   (it exists from `attach`, so an edit before the first `simResume` waits there for it), marking their columns dirty
  *   at once (the engine's `markDirty` reports with its next tick, which may not come before a flush); every `still`
  *   edit of the batch is invalidated too, though it schedules nothing (rulings R16: a write no invalidation reaches
@@ -744,30 +745,14 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     };
   };
   /**
-   * The edit batch's hooks (the module comment's "Scheduling"): `written` invalidates and schedules the voxel and its 6
-   * neighbours into the engine, collecting their columns into `cols`, which the caller marks dirty before it wakes the
-   * loop; `permanentSource` the classifier's answer; `currentClass` the engine's once a `simResume` built a generator
-   * context (before it every class would read `CLASS_MISSING`, so it is absent and a take removes, as before SP7c; the
-   * page posts `simResume` before any edit).
+   * The edit batch's hooks (the module comment's "Scheduling"): `written` is the engine's `edited`, the columns of what
+   * it schedules collected into `cols`, which the caller marks dirty before it wakes the loop; `permanentSource` the
+   * classifier's answer; `currentClass` the engine's once a `simResume` built a generator context (before it every class
+   * would read `CLASS_MISSING`, so it is absent and a take removes, as before SP7c; the page posts `simResume` before any
+   * edit).
    */
   const editHooks = (e: SimEngine, cols: Set<number>): EditHooks => ({
-    written(x, y, z) {
-      const sim = e.sim;
-      // The next water step on the grid (`waterStepDelay`, §3.4 step 5): the default delay.
-      sim.invalidate(x, y, z);
-      sim.schedule(x, y, z);
-      sim.schedule(x - 1, y, z);
-      sim.schedule(x + 1, y, z);
-      sim.schedule(x, y - 1, z);
-      sim.schedule(x, y + 1, z);
-      sim.schedule(x, y, z - 1);
-      sim.schedule(x, y, z + 1);
-      cols.add(colKey(x >> 4, z >> 4));
-      if ((x & 15) === 0) cols.add(colKey((x - 1) >> 4, z >> 4));
-      if ((x & 15) === 15) cols.add(colKey((x + 1) >> 4, z >> 4));
-      if ((z & 15) === 0) cols.add(colKey(x >> 4, (z - 1) >> 4));
-      if ((z & 15) === 15) cols.add(colKey(x >> 4, (z + 1) >> 4));
-    },
+    written: (x, y, z, before) => e.sim.edited(x, y, z, before, cols),
     permanentSource: e.permanentSource,
     ...(sampler === null ? {} : { currentClass: e.currentClass }),
   });

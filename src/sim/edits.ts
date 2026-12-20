@@ -473,11 +473,13 @@ export interface GatherRead {
 }
 
 /**
- * A take's gather (SP7d spec §9.3): `pos` holds x, y, z per gathered voxel in take order, `written` each one's value
- * after the take, `eighths` the eighths taken in all, the aimed voxel's included (0 when nothing is gathered).
+ * A take's gather (SP7d spec §9.3): `pos` holds x, y, z per gathered voxel in take order, `before` and `written` each
+ * one's value before and after the take, `eighths` the eighths taken in all, the aimed voxel's included (0 when nothing
+ * is gathered).
  */
 export interface GatherPlan {
   readonly pos: Int32Array;
+  readonly before: Uint32Array;
   readonly written: Uint32Array;
   readonly eighths: number;
 }
@@ -502,10 +504,11 @@ export function gatherPlan(read: GatherRead, x: number, y: number, z: number): G
   const f0 = read.value(x, y, z) & 0xFF;
   const n0 = volumeOf(f0);
   if (fluidType(f0) !== FLUID_WATER || n0 >= 8 || read.currentClass(x, y, z) !== CLASS_FINITE) {
-    return { pos: new Int32Array(0), written: new Uint32Array(0), eighths: 0 };
+    return { pos: new Int32Array(0), before: new Uint32Array(0), written: new Uint32Array(0), eighths: 0 };
   }
   const most = GATHER_MAX_VOXELS - 1;
   const pos: number[] = [];
+  const before: number[] = [];
   const written: number[] = [];
   /** The cube's cells already met, `((dx + R) · S + dy + R) · S + dz + R`. */
   const seen = new Uint8Array(GATHER_SIDE ** 3);
@@ -531,11 +534,12 @@ export function gatherPlan(read: GatherRead, x: number, y: number, z: number): G
       need -= k;
       const state = v >>> 8;
       pos.push(nx, ny, nz);
+      before.push(v);
       written.push(k === m ? state << 8 : ((state << 8) | packFluid(FLUID_WATER, 8 - (m - k), false, false, true)) >>> 0);
       queue.push(nx, ny, nz);
     }
   }
-  return { pos: Int32Array.from(pos), written: Uint32Array.from(written), eighths: 8 - need };
+  return { pos: Int32Array.from(pos), before: Uint32Array.from(before), written: Uint32Array.from(written), eighths: 8 - need };
 }
 
 /** Adds column (cx, cz) to `set` and the neighbours that `edges` (`EDGE_*` bits) face. */
@@ -783,18 +787,18 @@ export function createSectionWriter(store: VoxelStore, s: EditScratch, now: () =
 
 /**
  * `applyEdits`' hooks. `beforeEdit(k)` runs before edit k's write (the test seam of SP5c spec §3.2; production passes
- * none). SP7c (spec §6.1, §3.2; the sim handler's): `written(x, y, z)` is called once the batch is accepted whole,
- * outside the read section, in edit order, once per edit whose written value differs from the one it replaced, never
- * for a `still` edit (paste, cut and move schedule nothing, D12), and never for a refused or rolled-back batch;
- * `permanentSource(x, y, z)`, asked during validation inside the read section, answers whether a `looseFluid` break
- * leaving dry air at (x, y, z) reverts a permanent proto source (`editedValue`; absent, never); `currentClass(x, y, z)`,
- * asked there too, the class of the water voxel (x, y, z) holds now (`CLASS_FINITE`, `CLASS_PERMANENT` or
- * `CLASS_MISSING`; the sim handler's `voxelClass` over the store), which a take reads (`validate`; absent, every take
- * removes).
+ * none). SP7c (spec §6.1, §3.2; the sim handler's): `written(x, y, z, before)` is called once the batch is accepted
+ * whole, outside the read section, in edit order, once per edit whose written value differs from `before`, the one it
+ * replaced (then once per voxel a take gathered), never for a `still` edit (paste, cut and move schedule nothing, D12),
+ * and never for a refused or rolled-back batch; `permanentSource(x, y, z)`, asked during validation inside the read
+ * section, answers whether a `looseFluid` break leaving dry air at (x, y, z) reverts a permanent proto source
+ * (`editedValue`; absent, never); `currentClass(x, y, z)`, asked there too, the class of the water voxel (x, y, z) holds
+ * now (`CLASS_FINITE`, `CLASS_PERMANENT` or `CLASS_MISSING`; the sim handler's `voxelClass` over the store), which a take
+ * reads (`validate`; absent, every take removes).
  */
 export interface EditHooks {
   beforeEdit?(k: number): void;
-  written?(x: number, y: number, z: number): void;
+  written?(x: number, y: number, z: number, before: number): void;
   permanentSource?(x: number, y: number, z: number): boolean;
   currentClass?(x: number, y: number, z: number): number;
 }
@@ -876,7 +880,7 @@ export function applyEdits(
   };
 
   /** The gather-take's plan (SP7d spec §9.3, D23): empty unless the batch is one take that gathers. */
-  let plan: GatherPlan = { pos: new Int32Array(0), written: new Uint32Array(0), eighths: 0 };
+  let plan: GatherPlan = { pos: new Int32Array(0), before: new Uint32Array(0), written: new Uint32Array(0), eighths: 0 };
   /** Each gathered voxel's DiffStore entry before and after it, as `prev` and `next`. */
   let gatheredPrev = new Uint32Array(0);
   let gatheredNext = new Uint32Array(0);
@@ -1078,10 +1082,10 @@ export function applyEdits(
   if (refused === null && hooks?.written !== undefined) {
     for (let k = 0; k < n; k++) {
       const e = edits[k]!;
-      if (e.still !== true && written[k] !== prevValue[k]) hooks.written(e.x, e.y, e.z);
+      if (e.still !== true && written[k] !== prevValue[k]) hooks.written(e.x, e.y, e.z, prevValue[k]!);
     }
     // The gathered voxels (SP7d spec §9.3), each changed, after the edit's own call, in take order.
-    for (let i = 0; i < plan.written.length; i++) hooks.written(plan.pos[3 * i]!, plan.pos[3 * i + 1]!, plan.pos[3 * i + 2]!);
+    for (let i = 0; i < plan.written.length; i++) hooks.written(plan.pos[3 * i]!, plan.pos[3 * i + 1]!, plan.pos[3 * i + 2]!, plan.before[i]!);
   }
   // A refused batch left the DiffStore as it found it: no change to report.
   const added: number[] = [];

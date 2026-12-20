@@ -445,14 +445,14 @@ function fromProto(p: ProtoWorld, fill: (y: number) => number): SimWorld {
 }
 
 /**
- * An edit's write between ticks (§6.1): an open step closed first, as the handler does (rulings R59), then the value, the
- * drain maps' invalidation, the voxel and its 6 neighbours scheduled.
+ * An edit's write between ticks (§6.1): an open step closed first, as the handler does (rulings R59), then the value and
+ * what it wakes (`FluidSim.edited`).
  */
 function edit(w: SimWorld, sim: FluidSim, x: number, y: number, z: number, value: number): void {
   sim.closeStep();
+  const before = w.value(x, y, z);
   w.write(x, y, z, value);
-  sim.invalidate(x, y, z);
-  scheduleAround(sim, x, y, z);
+  sim.edited(x, y, z, before);
 }
 
 describe('the tick engine: parking, the kept drain grids, the store-full deferral and the loop (SP7c §3.3, §4.2, §4.4, §7)', () => {
@@ -1183,6 +1183,81 @@ describe('the trailer\'s ticks: ticksOf, trailerOver, columnsWithTicks, markDirt
     sim.tick();
     expect(calls.slice(n + 2)).toEqual([[A]]);
     expect(sim.pendingCount() + sim.parkedCount()).toBe(0);
+  });
+});
+
+describe('waking at the write (SP7f spec §7.4)', () => {
+  /** The voxels of `w` that are not as generated, `x,y,z` → entry, and how many hold water. */
+  const stateOf = (w: SimWorld): { entries: Map<string, number>; wet: number } => {
+    const b = w.box;
+    const entries = new Map<string, number>();
+    let wet = 0;
+    for (let y = b.y0; y < b.y0 + b.h; y++) {
+      for (let z = b.z0; z < b.z0 + b.d; z++) {
+        for (let x = b.x0; x < b.x0 + b.w; x++) {
+          if (isWater(fluidAt(w, x, y, z))) wet++;
+          if (w.entry(x, y, z) !== NO_ENTRY) entries.set(`${x},${y},${z}`, w.entry(x, y, z));
+        }
+      }
+    }
+    return { entries, wet };
+  };
+
+  test('a save in mid-flow loses no wake-up', () => {
+    // A source on the plane with its 112 flows; the floor dug at (3, 0, 0), so all runs to the hole and 5 voxels stay wet.
+    const make = (): { w: SimWorld; sim: FluidSim } => {
+      const w = plane().setFluid(0, 1, 0, WATER_SOURCE);
+      w.generate();
+      const sim = simOf(w);
+      sim.setDisc(0, 0, 20);
+      edit(w, sim, 3, 0, 0, AIR << 8);
+      // The hole and its 6 neighbours, 7. Within 4 blocks of it 41 voxels of layer 1 are wet (all lie within 7 of the
+      // source): with their sides, the 61 within 5 blocks, less the source itself; the voxel over the hole is in both.
+      expect(sim.pendingCount()).toBe(7 + 60 - 1);
+      return { w, sim };
+    };
+    const whole = make();
+    runToRest(whole.sim, 400);
+    const want = stateOf(whole.w);
+    expect(want.wet, 'the source, its flows to the hole and the fall into it').toBe(5);
+    for (const save of [1, 5, 7, 12]) {
+      const { w, sim } = make();
+      for (let t = 0; t < save; t++) sim.tick();
+      sim.closeStep();
+      const reloaded = simOf(w);
+      for (const key of sim.columnsWithTicks()) reloaded.loadTicks(colKeyCx(key), colKeyCz(key), sim.ticksOf(colKeyCx(key), colKeyCz(key)));
+      reloaded.setDisc(0, 0, 20);
+      runToRest(reloaded, 400);
+      expect([reloaded.pendingCount(), reloaded.parkedCount()], `saved at tick ${save}: at rest`).toEqual([0, 0]);
+      expect(stateOf(w), `saved at tick ${save}`).toEqual(want);
+    }
+  });
+
+  test('a wake-up outside the disc parks and comes back', () => {
+    // The source at (13, 1, 8), 2 blocks from column (1, 0), the hole west of it, (10, 0, 8), in its own column.
+    const make = (): { w: SimWorld; sim: FluidSim } => {
+      const w = widePlane().setFluid(13, 1, 8, WATER_SOURCE);
+      w.generate();
+      return { w, sim: simOf(w) };
+    };
+    const whole = make();
+    edit(whole.w, whole.sim, 10, 0, 8, AIR << 8);
+    runToRest(whole.sim, 400);
+    const parted = make();
+    // The disc at column (−2, 0), radius 2, holds (0, 0) and not (1, 0).
+    expect([inSimDisc(2, 0, 2), inSimDisc(3, 0, 2)]).toEqual([true, false]);
+    parted.sim.setDisc(-2, 0, 2);
+    edit(parted.w, parted.sim, 10, 0, 8, AIR << 8);
+    runToRest(parted.sim, 400);
+    expect(parted.sim.pendingCount()).toBe(0);
+    expect(parted.sim.parkedCount()).toBeGreaterThan(0);
+    expect(Array.from(parted.sim.parkedColumns()), 'the far column\'s wake-ups').toEqual([colKey(1, 0)]);
+    expect(isWater(fluidAt(parted.w, 16, 1, 8)), 'its water stands').toBe(true);
+    parted.sim.setDisc(0, 0, 2);
+    runToRest(parted.sim, 400);
+    expect([parted.sim.pendingCount(), parted.sim.parkedCount()]).toEqual([0, 0]);
+    expect(stateOf(parted.w)).toEqual(stateOf(whole.w));
+    expect(stateOf(whole.w).wet).toBe(5);
   });
 });
 

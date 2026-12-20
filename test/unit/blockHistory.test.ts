@@ -7,6 +7,7 @@
  * `record`; `restore` drops a step over `MAX_STEP_EDITS`, then the oldest undo steps, then `undone[0]`. SP7c (spec §6.5,
  * D7): a `'changed'` refusal where the water moved says so ("Can't undo there: the water has moved"). SP7d (spec §9.3,
  * D23): a gather-take's voxels are recorded in the take's step, and its undo is exact, across columns and a reload.
+ * SP7f (Review Focus 4): undo beside a generated front that the edit let run on, over the tick engine.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { colKey } from '../../src/core/coords';
@@ -21,6 +22,8 @@ import {
 } from '../../src/ui/world/blockHistory';
 import { createEditLatency } from '../../src/ui/world/editLatency';
 import { createEditPath } from '../../src/ui/world/editPath';
+import { createScenarioSim } from '../harness/simScenarios';
+import { createSimWorld } from '../harness/simWorld';
 
 const val = (state: number): number => (state << 8) >>> 0;
 const AIR_V = val(AIR);
@@ -515,6 +518,85 @@ describe('undo\'s water notice (SP7c spec §6.5, D7)', () => {
     expect(posted).toEqual([[{ x: 1, y: Y, z: 0, op: 'revert', value: 0, expect: WATER8_V }]]);
     expect(shown).toEqual([['Can\'t undo there: the blocks changed', 4000]]);
     expect([h.size, h.redoSize]).toEqual([0, 0]);
+  });
+});
+
+/**
+ * The history over the tick engine's water (SP7f, Review Focus 4): a corridor x 0 … 8 at y 1, z 0 in rock with a permanent
+ * source at x 0, its flow generated as far as x 3 only, as at a seam; stone over x 3, with air above it, and at
+ * (3, 1, 1). `sim.edits` is the world's own edit rule and the engine's `edited`.
+ */
+function seamRig() {
+  const w = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 16, d: 32 }, () => STONE);
+  for (let x = 1; x <= 8; x++) w.setBlock(x, 1, 0, AIR);
+  w.setBlock(3, 3, 0, AIR).setFluid(0, 1, 0, WATER_SOURCE);
+  w.generate();
+  for (let x = 4; x <= 7; x++) w.setFluid(x, 1, 0, 0);
+  const engine = createScenarioSim({ name: 'seam', world: w, edits: [], seeds: [], meta: { box: [0, 0, 0, 0, 0, 0] } });
+  const sim = {
+    failed: false,
+    edits: async (edits: readonly Edit[]): Promise<EditedMsg> => {
+      const prev = Uint32Array.from(edits, (e) => w.entry(e.x, e.y, e.z));
+      let refused: EditedMsg['refused'] = null;
+      for (const e of edits) {
+        const before = w.value(e.x, e.y, e.z);
+        if (!w.edit(e, { permanentSource: () => true })) refused = 'changed';
+        else if (w.value(e.x, e.y, e.z) !== before) engine.edited(e.x, e.y, e.z, before);
+      }
+      const none = { gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) };
+      return {
+        type: 'edited', id: 1, prev, next: Uint32Array.from(edits, (e) => w.entry(e.x, e.y, e.z)), dirty: new Float64Array(0), entryAdded: new Float64Array(0),
+        entryRemoved: new Float64Array(0), refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, ...none,
+      };
+    },
+  };
+  const coordinator = { editState: () => 0 as const, simPin() {}, simUnpin() {}, markEdited() {} };
+  const path = createEditPath({ sim, coordinator, latency: createEditLatency(), now: () => 0, notices: { show() {}, hide() {} } });
+  const shown: Array<[string, number]> = [];
+  const history = createBlockHistory({
+    post: path.post, read: w.value.bind(w), pending: path.pending, settled: path.settled, notices: { show: (text, ms) => { shown.push([text, ms]); } },
+  });
+  return {
+    w, shown, history,
+    /** A click breaking the stone at (x, y, z), recorded. */
+    dig: createActionPost({ post: path.post, record: history.record }),
+    rest: (): void => {
+      for (let t = 0; t < 400 && engine.pendingCount() > 0; t++) engine.tick();
+      expect(engine.pendingCount()).toBe(0);
+    },
+    /** The corridor's fluid bytes, x 1 … 8. */
+    corridor: (): number[] => [1, 2, 3, 4, 5, 6, 7, 8].map((x) => w.value(x, 1, 0) & 0xFF),
+  };
+}
+
+describe('undo beside a generated front that ran on (SP7f spec §7.4, Review Focus 4)', () => {
+  const dug = (x: number, y: number, z: number): Edit => ({ x, y, z, op: 'set', value: AIR_V, expect: STONE_V, looseFluid: true });
+
+  test('a block beside a seam is broken and the water runs on to its end; the undo puts the block back and that water stays', async () => {
+    const r = seamRig();
+    expect(r.corridor(), 'the seam').toEqual([17, 18, 19, 0, 0, 0, 0, 0]);
+    expect((await r.dig([dug(3, 2, 0)])).ok).toBe(true);
+    r.rest();
+    expect(r.corridor()).toEqual([17, 18, 19, 20, 21, 22, 23, 0]);
+    expect(r.w.value(3, 2, 0), 'the broken block\'s place is dry').toBe(AIR_V);
+    r.history.undo();
+    await r.history.drained();
+    r.rest();
+    expect([r.w.value(3, 2, 0), r.w.entry(3, 2, 0)], 'the block is back').toEqual([STONE_V, NO_ENTRY]);
+    expect(r.corridor(), 'the water that ran on').toEqual([17, 18, 19, 20, 21, 22, 23, 0]);
+    expect([r.shown, r.history.size, r.history.redoSize]).toEqual([[['Undo · blocks', 1500]], 0, 1]);
+  });
+
+  test('the water has come into the broken block\'s own place: the undo is refused with its notice', async () => {
+    const r = seamRig();
+    expect((await r.dig([dug(3, 1, 1)])).ok).toBe(true);
+    r.rest();
+    expect(r.w.value(3, 1, 1)).toBe((AIR << 8) | 20);
+    expect(r.corridor()).toEqual([17, 18, 19, 20, 21, 22, 23, 0]);
+    r.history.undo();
+    await r.history.drained();
+    expect(r.shown).toEqual([['Can\'t undo there: the water has moved', 4000]]);
+    expect(r.w.value(3, 1, 1), 'nothing written').toBe((AIR << 8) | 20);
   });
 });
 

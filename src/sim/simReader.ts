@@ -13,9 +13,8 @@
  *   exactly as the settle read it, and no water the sim or a user makes is ever a source for the rules; standing proto
  *   lava answers its byte, which water's rules read as `block` (D11).
  * - **`nibble`** is 0: no rule reads it since the abyss stop was withdrawn (rulings R23).
- * - **The tick's start** (§4.3): `bind(start)` makes every read answer the start-of-tick values (`StartView`), so the
- *   permanent rule does not depend on the pop order; `bind(null)` reads the current values again. The
- *   stepper's rule binds nothing: the world it is given answers the start already (`localFlow.ts`).
+ * - **The tick's start** (§4.3): given a `StartView`, every read answers the start-of-tick values. The stepper's rule
+ *   gives none: the world it reads answers the start already (`localFlow.ts`).
  */
 import { FLUID_FINITE, NO_FLUID } from '../world/blocks/fluid';
 import { isPassable, type FluidRuleReader } from '../world/blocks/fluidRules';
@@ -60,12 +59,6 @@ export interface StartView {
   layerAt?(cx: number, cz: number, y: number, out: Int32Array, at: number): void;
 }
 
-/** The runtime reader: a `FluidRuleReader` over `SimAccess`, bound per tick to the start view or to the current world. */
-export interface SimReader extends FluidRuleReader {
-  /** Reads `start` from now on; null reads the current world. */
-  bind(start: StartView | null): void;
-}
-
 /**
  * The proto byte of (x, y, z) when it still stands in value `v` (§3.1, Spec correction 7): the proto fluid byte p when
  * p > 0 and v's fluid byte with bit 7 masked equals the generated fluid byte; else `NO_FLUID` (v −1, no proto, a
@@ -79,19 +72,17 @@ export function standingProto(a: SimAccess, v: number, x: number, y: number, z: 
   return g >= 0 && ((v & 0xFF) & ~FINITE) === (g & 0xFF) ? p : DRY;
 }
 
-/** The reader behind `SimReader`. */
-class Reader implements SimReader {
+/** The runtime reader: a `FluidRuleReader` over `SimAccess`, of the start view or of the current world. */
+class Reader implements FluidRuleReader {
   readonly a: SimAccess;
   readonly modes: ArrayLike<number>;
-  start: StartView | null;
+  readonly start: StartView | null;
 
   constructor(a: SimAccess, start: StartView | null, modes: ArrayLike<number>) {
     this.a = a;
     this.start = start;
     this.modes = modes;
   }
-
-  bind(start: StartView | null): void { this.start = start; }
 
   private valueOf(x: number, y: number, z: number): number {
     return this.start !== null ? this.start.valueAt(x, y, z) : this.a.value(x, y, z);
@@ -112,6 +103,6 @@ class Reader implements SimReader {
 }
 
 /** A runtime reader over `a`, reading `start` (null: the current world) through `modes`. */
-export function createSimReader(a: SimAccess, start: StartView | null = null, modes: ArrayLike<number> = FLUID_MODE): SimReader {
+export function createSimReader(a: SimAccess, start: StartView | null = null, modes: ArrayLike<number> = FLUID_MODE): FluidRuleReader {
   return new Reader(a, start, modes);
 }
