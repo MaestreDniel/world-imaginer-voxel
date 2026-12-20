@@ -36,3 +36,10 @@ export const SETTLE_WINDOWS: readonly SettleWindow[] = [
   { feature: 'contact', a: 1, b: 0 },
   { feature: 'streamOverPool', a: 0, b: 0 },
 ];
+
+/**
+ * DT1's fourth window (SP7f spec §8.2): S(−2, −2) of the large_biomes profile, seed '42', whose interior column (−11, −9)
+ * gets another settle when the voxels outside its 5 × 5 read as rock (§6.3's edge rule). Not one of `SETTLE_WINDOWS`,
+ * whose readers index them and take the default profile.
+ */
+export const EDGE_SETTLE_WINDOW = { profile: 'large_biomes', a: -2, b: -2, column: [-11, -9] } as const;

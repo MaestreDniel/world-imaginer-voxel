@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { canonicalJson, diffGovernance, formatChanges, makeLock, verifyLock, type GovernanceState } from '../harness/lock';
+import { seamPinOf } from '../harness/seams';
 
 const base: GovernanceState = {
   thresholds: { T1: { band: { max: 0.25, activeFrom: 'SP3a' }, span: { min: 60, activeFrom: 'SP3a' } } },
@@ -75,6 +76,19 @@ describe('diffGovernance', () => {
     expect(diffGovernance(base, edit((s) => { s.startedSps = [...s.startedSps, 'SP4a']; }))).toEqual([
       { path: 'startedSps', detail: 'added SP4a', kind: 'TIGHTEN' },
     ]);
+  });
+
+  test('a seam pin raised or removed loosens; lowered or added tightens; the lock records it', () => {
+    const at = (columns: number): GovernanceState => ({ ...base, seamPins: { quick: { default: { columns, voxels: 1093, fronts: 9 } } } });
+    expect(diffGovernance(at(16), at(17))).toEqual([{ path: 'SEAM_PINS.quick.default.columns', detail: '16→17', kind: 'LOOSEN' }]);
+    expect(diffGovernance(at(16), at(15))[0]!.kind).toBe('TIGHTEN');
+    expect(diffGovernance(at(16), base).map((c) => c.kind)).toEqual(['LOOSEN', 'LOOSEN', 'LOOSEN']);
+    expect(diffGovernance(base, at(16)).every((c) => c.kind === 'TIGHTEN')).toBe(true);
+    expect(makeLock(at(16)).sha256).not.toBe(makeLock(at(17)).sha256);
+  });
+
+  test('seamPinOf: reading × 1.15, at least one above', () => {
+    expect([0, 5, 14, 20, 45, 951].map(seamPinOf)).toEqual([1, 6, 16, 23, 51, 1093]);
   });
 
   test('formatChanges prints one tagged line per change', () => {

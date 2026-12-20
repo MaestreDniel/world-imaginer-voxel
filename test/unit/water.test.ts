@@ -591,7 +591,7 @@ function a5Of(h: Hand, springs: ReadonlyArray<readonly number[]> | ((view: Regio
   const contacts = new Set<number>();
   referenceSettleOrigins(view, ALL, list, new Map(), contacts);
   const region = loadWaterRegion(view, settled, ALL);
-  const facts = springFacts(view, region, list, contacts);
+  const facts = springFacts(view, region, list);
   const counts = a5RegionCounts(view, region, list, facts, { steep: null, waterfallRegion: true, truncatedRegion: true, biomeRegion: false, islandRegion: false, ...opts });
   return { view, list, settled, contacts, region, facts, counts };
 }
@@ -637,50 +637,49 @@ describe('A5: the springs and their falls (SP7a §13.1)', () => {
     expect(short.counts.visibleFalls).toBe(0);
   });
 
-  test('a spring whose front is cut at the cap in the region\'s settle is truncated; one whose spill ends on a ledge is not', () => {
-    const cut = a5Of(stairWorld(), STAIR_SPRING);
-    const f = cut.facts[0]!;
-    expect(f.front).not.toBeNull();
-    expect(cut.counts).toMatchObject({ waterSprings: 1, truncated: 1 });
-    // The front is a bit-6 voxel of the spring's lone front, the nearest the outlet (0, 41, 0) of them.
-    const lone = new Map<number, number>();
-    springFront(cut.view, cut.list, 0, createSettleScratch(), { set: (x, y, z, b) => { lone.set(referenceSettleKey(cut.view, x, y, z), b); } });
-    const cuts = [...lone.keys()].filter((k) => fluidUnsettled(cut.region.fl[k]!)).map((k) => regionVoxelOf(cut.view, k));
-    expect(cuts.length).toBeGreaterThan(0);
-    const d2 = (p: readonly number[]): number => p[0]! ** 2 + (p[1]! - 41) ** 2 + p[2]! ** 2;
-    expect(d2(f.front!)).toBe(Math.min(...cuts.map(d2)));
+  test('a spring whose lone run enters a chunk two away is truncated, of any kind; one inside its 3 × 3 is not, with and without bit 6 in the settle (SP7f §8.2)', () => {
+    // The stair starts in chunk −1 and runs on to x 30, in chunk 1.
+    const far = a5Of(stairWorld(), STAIR_SPRING);
+    const f = far.facts[0]!;
+    expect(far.counts).toMatchObject({ springs: 1, waterSprings: 1, truncated: 1 });
+    expect(a5Parts([far.counts]).springsTruncated).toBe(1);
+    // The front is the farthest voxel of the run from the outlet: the stair's foot.
+    expect(f.front).toEqual([30, 31, 0]);
     // Its spill runs down the stair from the outlet (no fall), so it is a spillSlope candidate.
     expect(f.fall).toBe(0);
     expect(f.spill).toBeGreaterThanOrEqual(SPILL_SLOPE_MIN);
-    const ex = a5Examples(cut.region, cut.facts, { x: 0.5, z: 0.5 }, false);
+    const ex = a5Examples(far.region, far.facts, { x: 0.5, z: 0.5 }, false);
     expect(ex.truncated).toHaveLength(1);
     expect(ex.truncated[0]!.front).toEqual(f.front);
     expect(ex.spillSlope?.voxel).toEqual([-1, 41, 0]);
-    // The 12-block fall onto the chamber's floor spreads to level 7 and stops: not truncated.
-    const ledge = a5Of(fallWorld(67, true), [[0, 80, 0, 1]]);
-    expect(ledge.facts[0]!.front).toBeNull();
-    expect([...ledge.settled.values()].some((b) => fluidUnsettled(b))).toBe(false);
+    // The same run from an island spring counts too, over the springs of every kind.
+    const island = a5Of(stairWorld(), [[-1, 41, 0, 1, 1]]);
+    expect(island.counts).toMatchObject({ springs: 1, waterSprings: 0, truncated: 1 });
+    expect(a5Parts([island.counts]).counts).toMatchObject({ truncatedSprings: 1, truncated: 1 });
+    expect(a5Examples(island.region, island.facts, { x: 0.5, z: 0.5 }, false).truncated).toHaveLength(1);
+
+    // The 12-block fall onto the chamber's floor stays in its 3 × 3, whatever bit 6 says in the region's settle.
+    const near = a5Of(fallWorld(67, true), [[0, 80, 0, 1]]);
+    expect(near.facts[0]!.front).toBeNull();
+    expect(near.counts).toMatchObject({ springs: 1, truncated: 0 });
+    for (const k of near.settled.keys()) near.region.fl[k] = near.region.fl[k]! | 64;
+    expect([...near.settled.keys()].every((k) => fluidUnsettled(near.region.fl[k]!))).toBe(true);
+    expect(springFacts(near.view, near.region, near.list)[0]!.front).toBeNull();
   });
 
-  test('a spring whose lone front reaches the cap where a nearer aquifer source also feeds (no bit 6 there in the region\'s settle) is not truncated', () => {
-    const base = a5Of(stairWorld(), STAIR_SPRING);
-    // The spring's cut voxels; beside each (z 1, the same y) an aquifer source in a niche.
-    const cuts = [...base.settled].filter(([, b]) => fluidUnsettled(b)).map(([k]) => regionVoxelOf(base.view, k));
-    expect(cuts.length).toBeGreaterThan(0);
-    const h = stairWorld();
-    for (const [x, y] of cuts) h.cells.set(key(x, y, 1), { cave: CHEESE, fluid: WATER_SOURCE });
-    const fed = a5Of(h, STAIR_SPRING);
-    // The spring's lone front still reaches the cap there (the niches' sources spread nothing in it) …
-    const lone: number[] = [];
-    springFront(fed.view, fed.list, 0, createSettleScratch(), { set: (x, y, z, b) => { if (fluidUnsettled(b)) lone.push(referenceSettleKey(fed.view, x, y, z)); } });
-    expect(lone.length).toBeGreaterThan(0);
-    // … but the region's settle sets no bit 6 on its voxels, which the nearer sources feed.
-    for (const [x, y, z] of cuts) expect(fluidUnsettled(fed.region.fl[referenceSettleKey(fed.view, x, y, z)]!), `${x},${y},${z}`).toBe(false);
-    expect(fed.facts[0]!.front).toBeNull();
-    expect(fed.counts.truncated).toBe(0);
+  test('a run that ends in the last column of its 3 × 3 is not truncated; one block farther it is', () => {
+    const ending = (x1: number): Hand => {
+      const h: Hand = { block: (_x, y) => (y <= 70 ? STONE : AIR), cells: new Map() };
+      // From chunk −1, so its 3 × 3 ends at x 15: a step down every 3 blocks keeps the water running to x1.
+      for (let x = 0; x <= x1; x++) fill(h, CHEESE, NO_FLUID, x, x, 41 - Math.floor(x / 3), 45, 0, 0);
+      h.cells.set(key(-1, 41, 0), { cave: 0, fluid: WATER_SOURCE });
+      return h;
+    };
+    expect(a5Of(ending(15), STAIR_SPRING).facts[0]!.front).toBeNull();
+    expect(a5Of(ending(16), STAIR_SPRING).facts[0]!.front).toEqual([16, 36, 0]);
   });
 
-  test('a spring whose water meets lava (bit 6 on the contacts only) is not truncated', () => {
+  test('a spring whose water meets lava (bit 6 on the contacts) is not truncated', () => {
     // A 1-wide corridor on the floor (z 0, x 0 … 12), the spring at (−1, 41, 0) facing east into it and a lava source at
     // x 6: water spreads to x 0 … 5 (levels 1 … 6), lava to x 3 … 5 and 7 … 9, so x 3 … 5 are contacts (lava, bit 6).
     const h: Hand = { block: (_x, y) => (y <= 70 ? STONE : AIR), cells: new Map() };
@@ -691,8 +690,6 @@ describe('A5: the springs and their falls (SP7a §13.1)', () => {
     expect([...r.contacts].map((k) => regionVoxelOf(r.view, k)).sort((p, q) => p[0] - q[0])).toEqual([[3, 41, 0], [4, 41, 0], [5, 41, 0]]);
     expect(r.facts[0]!.front).toBeNull();
     expect(r.counts.truncated).toBe(0);
-    // Without the contact set the same bit-6 voxels would cut it.
-    expect(springFacts(r.view, r.region, r.list, new Set())[0]!.front).not.toBeNull();
   });
 
   test('adjacentSprings on Task 23\'s two side-by-side springs reads 2', () => {

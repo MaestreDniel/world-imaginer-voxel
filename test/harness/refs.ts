@@ -669,7 +669,34 @@ export function referenceRevealColumn(view: Pick<RegionView, 'cx0' | 'cz0' | 'w'
 }
 
 /**
- * `referenceSettle`'s reads and its two fixed points over the view's region (`referenceSettle`'s doc states them); with
+ * What `far` answers outside a region, each voxel asked once however many regions read it (SP7f): its proto fluid byte, −1
+ * rock. Neighbouring columns' windows share most of the voxels beside them, and each answer is a few noise reads.
+ */
+const FAR_READS = new WeakMap<SettleFar, Map<number, number>>();
+
+/** The layers from y −64 up to the highest one holding proto fluid in a column of the view: fluid never rises. */
+function fluidLayers(view: RegionView): number {
+  let top = 0;
+  for (let cz = view.cz0; cz < view.cz0 + view.h; cz++) {
+    for (let cx = view.cx0; cx < view.cx0 + view.w; cx++) {
+      const v = view.store.proto(cx, cz);
+      if (v === null) throw new Error(`referenceSettle: column (${cx}, ${cz}) has no proto set`);
+      for (let sy = 23; 16 * sy + 16 > top; sy--) {
+        const f = v.sectionFluid(sy);
+        let i = typeof f === 'number' ? (hasFluid(f) ? 4095 : -1) : 4095;
+        if (typeof f !== 'number') while (i >= 0 && !hasFluid(f[i]!)) i--;
+        if (i < 0) continue;
+        top = Math.max(top, 16 * sy + (i >> 8) + 1);
+        break;
+      }
+    }
+  }
+  return top;
+}
+
+/**
+ * `referenceSettle`'s reads and its two fixed points over the view's region (`referenceSettle`'s doc states them), held up
+ * to the highest layer with proto fluid (`fluidLayers`: the rules read no layer above the voxel they apply to); with
  * `springs`, each type in two phases with the replay between them (`referenceReveal`'s doc); with `withheld`, the proto
  * sources it names stand and are never applied; with `far`, the voxels outside the region are read from it
  * (`referenceSettle`'s doc).
@@ -682,20 +709,20 @@ function referenceFixedPoints(
   const x0 = 16 * view.cx0;
   const z0 = 16 * view.cz0;
   const layer = W * D;
-  const n = layer * 384;
+  const layers = fluidLayers(view);
+  const n = layer * layers;
   const blocks = new Uint16Array(n);
   const fluid = new Uint8Array(n);
   const cave = new Uint8Array(n);
   for (let cz = view.cz0; cz < view.cz0 + view.h; cz++) {
     for (let cx = view.cx0; cx < view.cx0 + view.w; cx++) {
-      const v = view.store.proto(cx, cz);
-      if (v === null) throw new Error(`referenceSettle: column (${cx}, ${cz}) has no proto set`);
+      const v = view.store.proto(cx, cz)!;
       const bx = 16 * (cx - view.cx0);
       const bz = 16 * (cz - view.cz0);
-      for (let sy = 0; sy < 24; sy++) {
+      for (let sy = 0; 16 * sy < layers; sy++) {
         const channels = [[v.sectionBlocks(sy), blocks], [v.sectionFluid(sy), fluid], [v.sectionCave(sy), cave]] as const;
         for (const [src, dst] of channels) {
-          for (let ly = 0; ly < 16; ly++) {
+          for (let ly = 0; ly < Math.min(16, layers - 16 * sy); ly++) {
             for (let lz = 0; lz < 16; lz++) {
               const at = ((16 * sy + ly) * D + bz + lz) * W + bx;
               if (typeof src === 'number') dst.fill(src, at, at + 16);
@@ -707,16 +734,16 @@ function referenceFixedPoints(
     }
   }
   const index = (x: number, y: number, z: number): number => ((y + 64) * D + (z - z0)) * W + (x - x0);
-  const inside = (x: number, y: number, z: number): boolean => x >= x0 && x < x0 + W && z >= z0 && z < z0 + D && y >= -64 && y < 320;
-  // The voxels read outside the region, with `far`: the proto fluid byte, −1 rock, each asked once.
-  const beyond = new Map<string, number>();
+  const inside = (x: number, y: number, z: number): boolean => x >= x0 && x < x0 + W && z >= z0 && z < z0 + D && y >= -64 && y < layers - 64;
+  const beyond = far === null ? null : FAR_READS.get(far) ?? new Map<number, number>();
+  if (far !== null) FAR_READS.set(far, beyond!);
   const farAt = (x: number, y: number, z: number): number => {
     if (far === null || y < -64 || y >= 320) return -1;
-    const k = `${x},${y},${z}`;
-    let v = beyond.get(k);
+    const k = ((y + 64) * 2 ** 21 + z + 2 ** 20) * 2 ** 21 + x + 2 ** 20;
+    let v = beyond!.get(k);
     if (v === undefined) {
       v = far.solid(x, y, z) ? -1 : far.fluid(x, y, z);
-      beyond.set(k, v);
+      beyond!.set(k, v);
     }
     return v;
   };
@@ -728,13 +755,15 @@ function referenceFixedPoints(
   const out = new Int32Array(9 * OFFER_STRIDE);
   /** The voxels to apply the rules at, and how many each layer holds (a layer with none is not swept). */
   const changed = new Uint8Array(n);
-  const marked = new Int32Array(384);
+  const marked = new Int32Array(layers);
   // The springs' voxels (two phases): withheld in phase 1, each its spring column's round 0 in the replay.
   const springColumn = new Map<number, number>();
   if (springs !== null) {
     for (let s = 0; s < springs.n; s++) {
       const k = springs.pos[s]!;
-      if (k < 0 || k >= n) throw new RangeError(`referenceSettle: spring ${s}'s key ${k} lies outside the view`);
+      if (k < 0 || k >= layer * 384) throw new RangeError(`referenceSettle: spring ${s}'s key ${k} lies outside the view`);
+      // One above every fluid holds none: it gives nothing.
+      if (k >= n) continue;
       springColumn.set(k, referenceRevealColumn(view, view.cx0 + ((k % W) >> 4), view.cz0 + ((Math.floor(k / W) % D) >> 4)));
     }
   }
@@ -748,7 +777,7 @@ function referenceFixedPoints(
   const sweep = (type: number, value: Uint8Array, mark: number): void => {
     for (let again = true; again;) {
       again = false;
-      for (let l = 383; l >= 0; l--) {
+      for (let l = layers - 1; l >= 0; l--) {
         if (marked[l] === 0) continue;
         for (let i = l * layer; i < (l + 1) * layer; i++) {
           if (changed[i] === 0) continue;
@@ -900,7 +929,7 @@ function referenceFixedPoints(
   };
   const water = settled(FLUID_WATER);
   const lava = settled(FLUID_LAVA);
-  return { view, W, D, x0, z0, fluid, cave, water, lava, springs, standing, replayMs };
+  return { view, W, D, layers, x0, z0, fluid, cave, water, lava, springs, standing, replayMs };
 }
 
 /** A type's replay over the region, keyed `referenceSettleKey` (`referenceReveal`'s fields, before the box and phase 2). */
@@ -930,6 +959,8 @@ interface ReferenceFixedPoints {
   readonly view: RegionView;
   readonly W: number;
   readonly D: number;
+  /** The layers the arrays hold, from y −64 (`fluidLayers`); above them no fluid is. */
+  readonly layers: number;
   readonly x0: number;
   readonly z0: number;
   readonly fluid: Uint8Array;
@@ -986,11 +1017,11 @@ export function referenceSettle(
 ): Map<number, number> {
   const f = referenceFixedPoints(view, springs, withheld, far);
   if (withheld === null) lastFixedPoints = f;
-  const { W, D, x0, z0, fluid, water, lava } = f;
+  const { W, D, layers, x0, z0, fluid, water, lava } = f;
   const byteOf = (type: number, value: number, contact: boolean): number =>
     (value === FLUID_VALUE_FALLING ? packFluid(type, 0, true, contact) : packFluid(type, value === FLUID_VALUE_SOURCE ? 0 : value - 1, false, contact));
   const result = new Map<number, number>();
-  for (let y = -64; y < 320; y++) {
+  for (let y = -64; y < layers - 64; y++) {
     for (let z = Math.max(box.z0, z0); z < Math.min(box.z1, z0 + D); z++) {
       for (let x = Math.max(box.x0, x0); x < Math.min(box.x1, x0 + W); x++) {
         const i = ((y + 64) * D + (z - z0)) * W + (x - x0);
@@ -1055,13 +1086,13 @@ export function referenceReveal(
   view: RegionView, box: { x0: number; z0: number; x1: number; z1: number }, springs: SpringList,
 ): ReferenceReveal {
   const f = twoPhaseFixedPoints(view, springs, 'referenceReveal');
-  const { W, D, x0, z0, water, lava } = f;
+  const { W, D, layers, x0, z0, water, lava } = f;
   const standing = f.standing!;
   const hops = new Map<number, number>();
   const columns = new Map<number, number>();
   const reach = new Map<number, number[]>();
   const dropped = new Set<number>();
-  for (let y = -64; y < 320; y++) {
+  for (let y = -64; y < layers - 64; y++) {
     for (let z = Math.max(box.z0, z0); z < Math.min(box.z1, z0 + D); z++) {
       for (let x = Math.max(box.x0, x0); x < Math.min(box.x1, x0 + W); x++) {
         const i = ((y + 64) * D + (z - z0)) * W + (x - x0);
@@ -1131,9 +1162,9 @@ export function referenceSettleOrigins(
 ): void {
   const f = lastFixedPoints !== null && lastFixedPoints.view === view ? lastFixedPoints : referenceFixedPoints(view, null);
   lastFixedPoints = null;
-  const { W, D, x0, z0, fluid, cave, water, lava } = f;
+  const { W, D, layers, x0, z0, fluid, cave, water, lava } = f;
   const layer = W * D;
-  const n = layer * 384;
+  const n = layer * layers;
   const bx0 = Math.max(box.x0, x0) - x0, bx1 = Math.min(box.x1, x0 + W) - x0;
   const bz0 = Math.max(box.z0, z0) - z0, bz1 = Math.min(box.z1, z0 + D) - z0;
   const inBox = (i: number): boolean => {
@@ -1151,9 +1182,9 @@ export function referenceSettleOrigins(
   };
   for (let s = 0; s < springs.n; s++) {
     const k = springs.pos[s]!;
-    if (k < 0 || k >= n) throw new RangeError(`referenceSettleOrigins: spring ${s}'s key ${k} lies outside the view`);
+    if (k < 0 || k >= layer * 384) throw new RangeError(`referenceSettleOrigins: spring ${s}'s key ${k} lies outside the view`);
     springAt.add(k);
-    springTypes.add(fluidType(fluid[k]!));
+    springTypes.add(fluidType(fluid[k] ?? NO_FLUID));
     springFront(view, springs, s, scratch, sink);
   }
   // Per type, each reached voxel's nearest source label + 1 (0 unreached), by rings of distance; 4 marks a voxel expanded.
@@ -1196,7 +1227,7 @@ export function referenceSettleOrigins(
     }
   };
   const record = (type: number): void => {
-    for (let y = 0; y < 384; y++) {
+    for (let y = 0; y < layers; y++) {
       for (let z = bz0; z < bz1; z++) {
         for (let x = bx0; x < bx1; x++) {
           const i = (y * D + z) * W + x;

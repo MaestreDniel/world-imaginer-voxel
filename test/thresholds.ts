@@ -17,6 +17,10 @@ export interface ThresholdPart {
 /** One entry per metric id; part keys are stable slugs, one per threshold cell of the §6.4 row. */
 export type ThresholdTable = Partial<Record<MetricId, Record<string, ThresholdPart>>>;
 
+/** The seam counts of one caves group on one tier that C7's `seamColumns`, `seamVoxels` and `seamFronts` are read over. */
+export interface SeamPin { readonly columns: number; readonly voxels: number; readonly fronts: number }
+export type SeamPins = Readonly<Partial<Record<'quick' | 'full', Readonly<Partial<Record<'default' | 'presets' | 'biomes', SeamPin>>>>>>;
+
 /** Locked by test/thresholds.lock.json — change only with `npm run test:accept-thresholds` and a spec amendment. */
 export const THRESHOLDS: ThresholdTable = {
   N1: { ksD: { max: 0.015, activeFrom: 'SP1' }, sdErr: { max: 0.02, activeFrom: 'SP1' } },

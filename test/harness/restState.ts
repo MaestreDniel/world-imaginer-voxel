@@ -22,9 +22,7 @@ import { AIR, STONE } from '../../src/world/blocks/index';
 import type { ColumnView } from '../../src/world/store/api';
 import { referenceSettleKey } from './refs';
 import { codeOf, openSources, sparseSettle, wholeSettle, type SourceColumn, type WholeSettle } from './seams';
-import {
-  applyScenarioEdit, createScenarioSim, isWater, storeSimRunOf, type ScenarioBox, type SimScenario, type StoreSimRun,
-} from './simScenarios';
+import { applyScenarioEdit, bandOf, createScenarioSim, isWater, storeSimRunOf, type SimScenario, type StoreSimRun } from './simScenarios';
 import { createSimWorld, type SimWorld } from './simWorld';
 import { regionVoxelOf, type WaterBox } from './water';
 
@@ -142,7 +140,7 @@ function standingSection(proto: ColumnView, generated: ColumnView, final: Column
   return out;
 }
 
-function standingWorld(run: StoreSimRun): StandingWorld {
+function standingWorld(run: Pick<StoreSimRun, 'view' | 'perm'>): StandingWorld {
   const { view, perm } = run;
   const cols = new Map<number, StandingColumn>();
   const column = (cx: number, cz: number): StandingColumn => {
@@ -188,7 +186,7 @@ function standingWorld(run: StoreSimRun): StandingWorld {
 }
 
 /** Runs `f` over the region as it stands, in a read section of its own. */
-function reading<T>(run: StoreSimRun, f: (w: StandingWorld) => T): T {
+function reading<T>(run: Pick<StoreSimRun, 'view' | 'perm'>, f: (w: StandingWorld) => T): T {
   run.view.store.enterRead();
   try {
     return f(standingWorld(run));
@@ -242,7 +240,7 @@ export function wakePermanent(run: StoreSimRun, interior: WaterBox): number {
 }
 
 /** The audit of `interior` against its reference (the module comment; `RestAudit` says what each count holds). */
-export function auditRest(run: StoreSimRun, interior: WaterBox): RestAudit {
+export function auditRest(run: Pick<StoreSimRun, 'view' | 'perm'>, interior: WaterBox): RestAudit {
   const { view } = run;
   const at = (k: number): [number, number, number] => regionVoxelOf(view, k);
   const keyOf = (x: number, y: number, z: number): number => referenceSettleKey(view, x, y, z);
@@ -299,7 +297,7 @@ export function auditRest(run: StoreSimRun, interior: WaterBox): RestAudit {
 }
 
 /** `RestPhase.offSeam`, from the DiffStore's entries: every voxel of the interior whose value is not the generated one. */
-function offSeamOf(run: StoreSimRun, interior: WaterBox, whole: WholeSettle): number {
+export function offSeamOf(run: Pick<StoreSimRun, 'view' | 'diffs' | 'perm'>, interior: WaterBox, whole: WholeSettle): number {
   const { view, diffs, perm } = run;
   return reading(run, (w) => {
     let n = 0;
@@ -411,7 +409,6 @@ export async function restState(site: RestSite, workerDir: string): Promise<Rest
 // ---------------------------------------------------------------- the small fixtures
 
 const SOURCE = (AIR << 8) | WATER_SOURCE;
-const bandOf = ({ box: b }: SimWorld): ScenarioBox => [b.x0, b.y0, b.z0, b.x0 + b.w, b.y0 + b.h, b.z0 + b.d];
 
 /**
  * A staircase down along x (z 0, one block every 2) from a permanent source (0, 12, 0) to a permanent sink (14, 4, 0),

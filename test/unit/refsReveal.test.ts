@@ -10,7 +10,7 @@
  * - one fixed-point computation per tile (P11): `referenceReveal` reads the last two-phase `referenceSettle` of the same
  *   view and springs, and throws otherwise; `settleRegion` by tiles equals the whole region's;
  * - F4's part functions on hand-built mismatches: one hop off, a voxel one side lists, a link, a listed lake voxel, a
- *   settled byte, a truncated header, an isolated table; the pooled parts;
+ *   settled byte (SP7f: by the slow reference over the column's own window), a truncated header, an isolated table; the pooled parts;
  * - SP7f (its spec §6.3, §6.4; Task 9): the voxels no entry may name, dropped alike by D and the replay, and a lake's
  *   uncertain offer at the window's edge where spring water also falls.
  */
@@ -21,7 +21,7 @@ import { packRevealEntry, revealOffsetOf, revealPairBit } from '../../src/core/r
 import { seedFromInput } from '../../src/core/seed';
 import { createGenContext } from '../../src/gen/context';
 import type { SettleFar } from '../../src/gen/fluids/settle';
-import { newSpringList, type SpringList } from '../../src/gen/fluids/springs';
+import { newSpringList, settleFarOf, type SpringList } from '../../src/gen/fluids/springs';
 import { decorateStatsInto } from '../../src/gen/pipeline/decorateStage';
 import { terrainSpringsDebug } from '../../src/gen/pipeline/terrainStage';
 import { fillColumnD, genRegionDInProcess } from '../../src/metrics/region';
@@ -34,7 +34,7 @@ import {
 } from '../harness/caveRegionWorker';
 import { LONG_RUN_FIRST, LONG_RUN_WEST, longRun } from '../harness/longRun';
 import { referenceReveal, referenceRevealColumn, referenceSettle, referenceSettleKey, referenceSettleOrigins, windowedReference, type ReferenceReveal } from '../harness/refs';
-import { regionView, type RegionView } from '../harness/region';
+import { HARNESS_SETTLE_RADIUS, regionView, type RegionView } from '../harness/regionView';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
 import { ORIGIN_SKY_OPEN, ORIGIN_SPRING, regionSpringList, springsOfRegion, type SpringMatches } from '../harness/water';
 
@@ -42,6 +42,8 @@ const MiB = 1 << 20;
 const NEVER = (): boolean => false;
 const PARAMS = resolveProfile('default');
 const ctx = createGenContext(seedFromInput('42'), PARAMS);
+/** What D reads outside a column's window, hand-built worlds too: T's own functions. */
+const FAR = settleFarOf(ctx);
 const NO_MATCHES: SpringMatches = { hits: 0, tSprings: 0, misses: 0, falseHits: 0, adjacent: 0 };
 const at = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
@@ -169,11 +171,12 @@ function byVoxel(view: RegionView, r: ReferenceReveal): { hops: Map<string, numb
 
 /**
  * D on the hand view's inner columns (chunks −1 … 0), and F4's caves parts against the replay: the tables, the isolated
- * tables, the origins and the settled bytes; `dropped` is D's own count of flow voxels left with no entry.
+ * tables, the origins and the bytes of each column's own window by the slow reference (`alter` changes what it answers);
+ * `dropped` is D's own count of flow voxels left with no entry.
  */
-function f4OnHand(h: Hand): { counts: F4RegionCounts; replay: ReferenceReveal; view: RegionView; tables: Map<number, Uint32Array>; dropped: number } {
+function f4OnHand(h: Hand, alter: (x: number, y: number, z: number, byte: number) => number = (_x, _y, _z, byte) => byte): { counts: F4RegionCounts; replay: ReferenceReveal; view: RegionView; tables: Map<number, Uint32Array>; dropped: number } {
   const { view, store, springs } = viewOf(h);
-  const overlay = referenceSettle(view, ALL, springs);
+  referenceSettle(view, ALL, springs);
   const replay = referenceReveal(view, ALL, springs);
   const origins = new Map<number, number>();
   referenceSettleOrigins(view, ALL, springs, origins, new Set());
@@ -192,12 +195,12 @@ function f4OnHand(h: Hand): { counts: F4RegionCounts; replay: ReferenceReveal; v
       isolated.set(referenceRevealColumn(view, cx, cz), isolatedRevealTable(view, ctx, cx, cz));
     }
   }
-  const W = 16 * view.w;
-  const D = 16 * view.h;
   const counts = f4RegionCounts(view, {
     interior: INNER, tables, isolated, replay, origins, matches: NO_MATCHES, decorated: 4,
-    settled: (k) => overlay.get(k) ?? store.proto(view.cx0 + ((k % W) >> 4), view.cz0 + ((Math.floor(k / W) % D) >> 4))!
-      .fluid(k % 16, Math.floor(k / (W * D)) - 64, Math.floor(k / W) % 16),
+    reference: (cx, cz) => {
+      const byte = windowedReference(view, cx, cz, HARNESS_SETTLE_RADIUS, FAR);
+      return (x, y, z) => alter(x, y, z, byte(x, y, z));
+    },
     final: (x, y, z) => store.final(x >> 4, z >> 4)!.fluid(x & 15, y, z & 15),
   });
   return { counts, replay, view, tables, dropped };
@@ -266,6 +269,14 @@ describe('referenceSettle in two phases and referenceReveal on hand-built region
     expect(counts.listed, 'D lists the flow').toBeGreaterThan(0);
     expect(counts.listed).toBe(counts.replayed);
     expect(counts.isolatedColumns).toBe(tables.size);
+  });
+
+  test("finalBytes reads each column's own window: one byte changed there on a listed voxel gives 1, on a voxel not listed 0 (SP7f spec §8.2)", () => {
+    const thinner = packFluid(FLUID_WATER, 5, false, false);
+    const altered = (ax: number, ay: number, az: number): F4RegionCounts =>
+      f4OnHand(straightFall(), (x, y, z, byte) => (x === ax && y === ay && z === az ? thinner : byte)).counts;
+    expect(altered(9, 90, 8)).toMatchObject({ ...ZERO_PARTS, finalBytes: 1 });
+    expect(altered(7, 100, 8), 'the spring itself').toMatchObject(ZERO_PARTS);
   });
 
   test('the corridor: the stream improves the lake\'s rim, which is never listed (standing), and continues to the dry corridor beyond it', () => {
@@ -445,7 +456,7 @@ describe("SETTLE_WINDOWS[0] generated to D: the two phases and the replay agains
 
   test("the replay against D's tables on the 3 × 3: arrivalMismatch, standingAnimated, finalBytes and isolated 0, with entries listed", () => {
     const rs = revealSpringList(view, springs);
-    const overlay = referenceSettle(view, box, rs);
+    referenceSettle(view, box, rs);
     const replay = referenceReveal(view, box, rs);
     const origins = new Map<number, number>();
     referenceSettleOrigins(view, box, springs, origins, new Set());
@@ -459,12 +470,9 @@ describe("SETTLE_WINDOWS[0] generated to D: the two phases and the replay agains
         isolated.set(referenceRevealColumn(view, cx, cz), isolatedRevealTable(view, ctx, cx, cz));
       }
     }
-    const W = 16 * view.w;
-    const D = 16 * view.h;
     const counts = f4RegionCounts(view, {
       interior: box, tables, isolated, replay, origins, matches: NO_MATCHES, decorated: 9,
-      settled: (k) => overlay.get(k) ?? store.proto(view.cx0 + ((k % W) >> 4), view.cz0 + ((Math.floor(k / W) % D) >> 4))!
-        .fluid(k % 16, Math.floor(k / (W * D)) - 64, Math.floor(k / W) % 16),
+      reference: (cx, cz) => windowedReference(view, cx, cz, HARNESS_SETTLE_RADIUS, FAR),
       final: (x, y, z) => store.final(x >> 4, z >> 4)!.fluid(x & 15, y, z & 15),
     });
     expect(counts).toMatchObject(ZERO_PARTS);
@@ -504,7 +512,7 @@ describe("F4's caves parts (f4RegionCounts, f4Parts) on hand-built mismatches", 
         reach: new Map([[key(...A), [K]], [key(...B), [K]]]), dropped: new Set<number>(),
       },
       origins: new Map([[key(...A), ORIGIN_SPRING], [key(...B), ORIGIN_SPRING]]),
-      settled: (): number => WATER,
+      reference: () => (): number => WATER,
       final: (): number => WATER,
       matches: NO_MATCHES,
       decorated: 1,
@@ -542,7 +550,19 @@ describe("F4's caves parts (f4RegionCounts, f4Parts) on hand-built mismatches", 
   test('a listed lake voxel → standingAnimated 1; a settled byte that differs → finalBytes 1', () => {
     expect(counts((o) => { o.origins.set(key(...B), ORIGIN_SKY_OPEN); }).standingAnimated).toBe(1);
     expect(counts((o) => { o.origins.delete(key(...B)); }).standingAnimated).toBe(1);
-    expect(counts((o) => { o.settled = (k) => (k === key(...A) ? packFluid(FLUID_WATER, 2, false, false) : WATER); }).finalBytes).toBe(1);
+    const asked: string[] = [];
+    const other = (o: { reference: F4Inputs['reference'] }): void => {
+      o.reference = (cx, cz) => {
+        asked.push(`${cx},${cz}`);
+        return (x, y, z) => (key(x, y, z) === key(...A) ? packFluid(FLUID_WATER, 2, false, false) : WATER);
+      };
+    };
+    expect(counts(other).finalBytes).toBe(1);
+    expect(asked, 'the reference asked once, for the one column that lists').toEqual(['2,2']);
+    // A table with no entry, or a truncated one, asks for none.
+    counts((o) => { other(o); o.tables.set(K, Uint32Array.of(0, 0, 0)); });
+    counts((o) => { other(o); o.tables.set(K, Uint32Array.of(1 << 16, 0, 0)); });
+    expect(asked).toEqual(['2,2']);
   });
 
   test("a listed voxel the reference holds without the springs → standingAnimated 1 (SP7f); a voxel no entry may name counts in droppedEntries inside the interior alone", () => {

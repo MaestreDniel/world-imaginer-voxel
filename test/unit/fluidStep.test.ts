@@ -1448,8 +1448,9 @@ describe('the drain map\'s reach: lakes drain down to the gap (SP7c §3.4, §3.8
   // The four-column cave (§3.8; Point 2 (b); SP7d D11): Task 9's cave in a `simWorld` (x, z −32 … 79: the tube's
   // columns 0 … 3 hold their windows' protos), solid stone (y 44 … 64): the sea (untagged proto sources, x −16 … −1,
   // y 50 … 62, z 0 … 15) and a tagged tube of proto sources at y 55, z 8, x 0 … 63; a dry chamber (y 46 … 53, z 2 … 14,
-  // x within 5 of `at`) under the tube at x `at`, with `open` its floor there open too. Under rule R-A′ the tube is permanent end to end: column 0's search
-  // joins the sea, columns 1-3's reach their windows' rings (and the 64-block tube fits no footprint).
+  // x within 5 of `at`) under the tube at x `at`, with `open` its floor there open too. Under rule R-A′ the tube is
+  // permanent end to end: column 0's search joins the sea, columns 1-3's reach their windows' rings (and the 64-block
+  // tube fits no footprint).
   const fourColumnCaveWorld = (at: number, open = false): SimWorld => {
     const w = createSimWorld({ x0: -32, y0: 44, z0: -32, w: 112, h: 21, d: 112 }, () => STONE);
     for (let y = 50; y <= 62; y++) for (let z = 0; z <= 15; z++) for (let x = -16; x <= -1; x++) w.setFluid(x, y, z, WATER_SOURCE);

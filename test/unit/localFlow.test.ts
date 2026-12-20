@@ -24,7 +24,7 @@ import { randomProtoWorld, type ProtoWorld } from '../harness/protoWorld';
 import { mixedPoolScenario, pumpScenario, stallScenario } from '../harness/restState';
 import { codeOf, sparseSettle } from '../harness/seams';
 import {
-  applyScenarioEdit, smallVoxelDrained, createScenarioSim, engineWorld, isWater, springFallCut, voxelKey, voxelOfKey, type SimScenario,
+  applyScenarioEdit, createScenarioSim, engineWorld, isWater, smallVoxelDrained, springFallCut, voxelKey, voxelOfKey, type SimScenario,
 } from '../harness/simScenarios';
 import { createSimWorld, uniformSample, type SimWorld } from '../harness/simWorld';
 

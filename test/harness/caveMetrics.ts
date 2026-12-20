@@ -60,15 +60,14 @@
  * - C7.switchWall: T is the `terrain` tap's value at the voxel (`RegionView.terrainT`, recomputed per column, so read on
  *   the columns of every 4th chunk in x and z on quick and full, every 2nd on fast); the shell's share of the walls (a
  *   wall in the shell when its cave voxel is) over its share of the pre-cave rock (solid or tagged voxels, y ≥ −56).
- * - C7.waterWall (SP7a spec §13.2): read after the settle reference (`waterWallCount` over the settled bytes, on the
- *   region's interior, per km² of that interior), the true walls: a settled fluid voxel that is neither falling nor a
- *   spill rim (water level 7, lava level 6: flow, not walls) with a horizontal neighbour that is dry tagged air (tagged,
- *   neither solid nor fluid after settle) into which §4.1's rules would flow but for the cap (the voxel's bit 6, which
- *   SP7f's settle, without a cap, sets on contacts alone, so the count reads 0 on it; since rulings R23 no abyss stop,
- *   water enters abyss air as any other): the neighbour lies on one of the voxel's spread sides (`spreadSides`:
- *   `nearestDropDirsFor` over the proto, every open side when no drop is in reach; none when the voxel falls instead),
- *   so a front cut at the cap whose dry neighbour lies off its nearest-drop sides is not one; a water/lava
- *   contact's bit 6 (§4.1's merge, SP7e's reaction, counted in `A2.contacts`) is not a cut front (Task 23). The voxels
+ * - C7.waterWall (SP7a spec §13.2; SP7f spec §8.2): read on the whole region's settle (`waterWallCount` over
+ *   `wholeSettle`'s bytes, on the region's interior, per km² of that interior), the true walls: a settled fluid voxel that
+ *   is neither falling nor a spill rim (water level 7, lava level 6: flow, not walls) with a horizontal neighbour that is
+ *   dry tagged air (tagged, neither solid nor fluid after settle) which §4.1's rules would enter, whatever the voxel's bit
+ *   6 says (since rulings R23 no abyss stop, water enters abyss air as any other): the neighbour lies on one of the
+ *   voxel's spread sides (`spreadSides`: `nearestDropDirsFor` over the proto, every open side when no drop is in reach;
+ *   none when the voxel falls instead), so dry air off a voxel's nearest-drop sides makes no wall; nor does a water/lava
+ *   contact (§4.1's merge, SP7e's reaction, counted in `A2.contacts`; Task 23). The voxels
  *   counted, each with its dry target sides, are kept as `waterWallFronts` (§13.9's water-wall fronts, the user's in-world
  *   review; rulings R24 item 1). SP6a's count, a fluid voxel of T with a horizontal neighbour that is tagged air
  *   (tagged, neither solid nor fluid), is recorded as `C7.waterWallAny` (`waterWallAnyCount`, over the whole region, per
@@ -145,7 +144,7 @@ import { buildColumnSample, nearestCornerIndex, newColumnSample } from '../../sr
 import { createGenContext, noiseFor } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { aquiferOf, barrierAt } from '../../src/gen/fluids/aquifer';
-import { FLUID_LAVA, FLUID_WATER, fluidFalling, fluidLevel, fluidType, fluidUnsettled, hasFluid, NO_FLUID } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, NO_FLUID } from '../../src/world/blocks/fluid';
 import { lastLevelOf, nearestDropDirsFor, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
 import { AIR, BEDROCK, REGISTRY } from '../../src/world/blocks/index';
 import { components3d, type Components3d } from './flood';
@@ -1606,11 +1605,10 @@ const NO_CONTACTS: ReadonlySet<number> = new Set();
  * C7.waterWall's count after settle (SP7a spec §13.2; see the header): over the voxels of `box` (world x0 ≤ x < x1,
  * z0 ≤ z < z1, every y; default the grid), `settled` reading each voxel's settled fluid byte, the fluid voxels neither
  * falling nor at their type's last level (`lastLevelOf`: the spill rims) with a horizontal neighbour in the grid that is
- * dry tagged air (tagged, not solid, no settled fluid) into which §4.1's rules would flow but for the cap: the neighbour
- * lies on one of the voxel's spread sides (`spreadSides` over `rules`, the proto's reader; default `gridRuleReader`) and
- * the voxel's bit 6 is set (a truncated front with a dry target, as before SP7f). A voxel of `contacts`
- * (the water/lava contacts, `refs.ts`' `referenceSettleOrigins`, keyed by the grid's index, `cellAt`) carries bit 6 as
- * §4.1's merge sets it on a contact, not as a truncated front (SP7a Task 23), so it is no wall. `sink`, when given,
+ * dry tagged air (tagged, not solid, no settled fluid) which §4.1's rules should have entered: the neighbour lies on one
+ * of the voxel's spread sides (`spreadSides` over `rules`, the proto's reader; default `gridRuleReader`). Bit 6 is not
+ * read (SP7f spec §8.2). A voxel of `contacts` (the water/lava contacts, `seams.ts`' `wholeSettle`, keyed by the grid's
+ * index, `cellAt`) is no wall: its byte is lava's where water flows too (SP7a Task 23). `sink`, when given,
  * receives each counted voxel (world x, y, z) with its dry sides that are spread sides (the dry targets, a mask in
  * `fluidRules.ts`' side order; SP7a spec §13.9's water-wall fronts, rulings R24 item 1); the count is the same with or
  * without it.
@@ -1637,7 +1635,7 @@ export function waterWallCount(
         const type = fluidType(b);
         if (fluidLevel(b) === lastLevelOf(type)) continue;
         const i = (y - GRID_Y0) * plane + z * w + x;
-        if (!fluidUnsettled(b) || contacts.has(i)) continue;
+        if (contacts.has(i)) continue;
         // The sides whose neighbour is dry tagged air; then, only for such a voxel, whether one of them is a spread side.
         let dry = 0;
         for (let f = 0; f < 4; f++) {

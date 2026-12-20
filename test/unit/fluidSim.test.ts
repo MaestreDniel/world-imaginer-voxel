@@ -2,15 +2,19 @@ import { describe, expect, test } from 'vitest';
 import { CAVE_KIND, HEIGHT, MIN_Y, SIM_CATCHUP_TICKS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { springOutlet } from '../../src/gen/fluids/reveal';
-import { NO_ENTRY } from '../../src/sim/diffStore';
+import { createDiffStore, NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
 import { createFluidSim, createSimLoop, SlotTable, waterStepDelay, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
-import { FLUID_FINITE, FLUID_WATER, fluidType, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidType, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
+import type { ColumnView } from '../../src/world/store/api';
 import { createFakeClock } from '../harness/fakeClock';
-import { mixedPoolScenario, pumpScenario, restFixture, stallScenario } from '../harness/restState';
-import { engineWorld, pluggedLakeSpill, seamStair } from '../harness/simScenarios';
+import { auditRest, mixedPoolScenario, offSeamOf, pumpScenario, restFixture, stallScenario } from '../harness/restState';
+import { wholeSettle } from '../harness/seams';
+import {
+  bandOf, engineWorld, pluggedLakeSpill, seamStair, standingChanged, voxelOfKey, wokenBy, type StoreSimRun,
+} from '../harness/simScenarios';
 import { createSimWorld, lakeRimWorld, uniformSample, type SimWorld, type SimWorldBox } from '../harness/simWorld';
 
 const water = (level: number): number => packFluid(FLUID_WATER, level, false, false);
@@ -2024,5 +2028,160 @@ describe('the rest state\'s small fixtures (SP7f spec §7.2, §7.3; its plan, Ta
     const steps = restFixture(s, 4_000);
     expect(steps.map((r) => r.atRest)).toEqual([true, true, true]);
     expect(steps[2]!.changedPermanent).toBe(0);
+  });
+});
+
+describe("the rest state's audit, each count above 0 on a small world (SP7f spec §8.2; its plan, Task 18)", () => {
+  type Run = Pick<StoreSimRun, 'view' | 'diffs' | 'perm'>;
+  /** A 1-wide corridor in stone along x 0 … 12 (y 5, z 0), a permanent source at x 0; from x `drop` on it lies 4 lower. */
+  function corridor(drop = 13): SimWorld {
+    const w = createSimWorld({ x0: -16, y0: 0, z0: -16, w: 32, h: 8, d: 32 }, () => STONE);
+    for (let x = 1; x <= 12; x++) for (let y = x < drop ? 5 : 1; y <= 5; y++) w.setBlock(x, y, 0, AIR);
+    return w.setFluid(0, 5, 0, WATER_SOURCE);
+  }
+  /** `w` as the audit reads a run: its columns, its classes, and an entry per voxel of the band that differs from generated. */
+  function runOf(w: SimWorld): Run {
+    const views = w.columnViews();
+    const final = (cx: number, cz: number): ColumnView => {
+      const value = (lx: number, y: number, lz: number): number => w.value(16 * cx + lx, y, 16 * cz + lz);
+      const each = <A extends Uint8Array | Uint16Array>(out: A, sy: number, read: (v: number) => number): A => {
+        for (let i = 0; i < 4096; i++) out[i] = read(value(i & 15, 16 * sy - 64 + (i >> 8), (i >> 4) & 15));
+        return out;
+      };
+      return {
+        ...views.generated(cx, cz)!,
+        block: (lx, y, lz) => value(lx, y, lz) >> 8, fluid: (lx, y, lz) => value(lx, y, lz) & 0xFF,
+        sectionBlocks: (sy) => each(new Uint16Array(4096), sy, (v) => v >> 8), sectionFluid: (sy) => each(new Uint8Array(4096), sy, (v) => v & 0xFF),
+      };
+    };
+    const diffs = createDiffStore();
+    const [x0, y0, z0, x1, y1, z1] = bandOf(w);
+    for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
+      const v = w.value(x, y, z);
+      if (v !== w.generated(x, y, z)) diffs.set(x >> 4, z >> 4, (y + 64) >> 4, (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15), v);
+    }
+    const store = { proto: views.proto, generated: views.generated, final, enterRead: () => {}, exitRead: () => {} };
+    return { view: { store, cx0: -1, cz0: -1, w: 2, h: 2 }, diffs, perm: { classOf: w.classOf } } as unknown as Run;
+  }
+  const ALL = { x0: -16, z0: -16, x1: 16, z1: 16 };
+  const NONE = { stoppedShort: 0, behindSmall: 0, weaker: 0, sourceless: 0, underSmallWater: 0 };
+  const FULL_SMALL = (AIR << 8) | WATER_SOURCE | FLUID_FINITE;
+
+  test('untouched, every count is 0; the stream cut by hand is stopped short, voxel by voxel', () => {
+    const w = corridor();
+    w.generate();
+    expect(auditRest(runOf(w), ALL)).toEqual({ ...NONE, refVoxels: 8 });
+    for (const x of [6, 7]) w.write(x, 5, 0, AIR << 8);
+    expect(auditRest(runOf(w), ALL)).toEqual({ ...NONE, refVoxels: 8, stoppedShort: 2 });
+  });
+
+  test('sourceless: permanent water no source reaches, once changed; not small water, nor a generated byte', () => {
+    const w = corridor();
+    w.generate();
+    w.write(11, 5, 0, (AIR << 8) | water(3));
+    expect(auditRest(runOf(w), ALL)).toEqual({ ...NONE, refVoxels: 8, sourceless: 1 });
+    w.write(11, 5, 0, (AIR << 8) | water(3) | FLUID_FINITE);
+    expect(auditRest(runOf(w), ALL).sourceless).toBe(0);
+    // The source walled: what it left generated is no change of the run's.
+    const walled = corridor();
+    walled.generate();
+    walled.write(0, 5, 0, STONE << 8);
+    expect(auditRest(runOf(walled), ALL)).toEqual({ ...NONE, refVoxels: 0 });
+  });
+
+  test('behindSmall: dry past small water that stands fuller than the stream, not stopped short', () => {
+    const w = corridor();
+    w.generate();
+    w.write(3, 5, 0, FULL_SMALL);
+    for (const x of [4, 5, 6, 7]) w.write(x, 5, 0, AIR << 8);
+    expect(auditRest(runOf(w), ALL)).toEqual({ ...NONE, refVoxels: 8, behindSmall: 4 });
+    // Small water thinner than the stream holds nothing back.
+    w.write(3, 5, 0, (AIR << 8) | water(6) | FLUID_FINITE);
+    expect(auditRest(runOf(w), ALL)).toEqual({ ...NONE, refVoxels: 8, weaker: 1, stoppedShort: 4 });
+  });
+
+  test('underSmallWater: thinner under small water fuller than the stream above it, not weaker', () => {
+    const w = corridor(3);
+    w.generate();
+    const untouched = auditRest(runOf(w), ALL);
+    expect(untouched).toEqual({ ...NONE, refVoxels: untouched.refVoxels });
+    w.write(3, 4, 0, (AIR << 8) | water(5));
+    expect(auditRest(runOf(w), ALL)).toEqual({ ...untouched, weaker: 1 });
+    w.write(3, 5, 0, FULL_SMALL);
+    expect(auditRest(runOf(w), ALL)).toEqual({ ...untouched, underSmallWater: 1 });
+  });
+
+  test("offSeam: a changed permanent voxel whose generated byte was the whole region's; at a seam none", () => {
+    const at = (w: SimWorld): number => {
+      const run = runOf(w);
+      return offSeamOf(run, ALL, wholeSettle(run.view));
+    };
+    const w = corridor();
+    w.generate();
+    expect(at(w)).toBe(0);
+    w.write(5, 5, 0, AIR << 8);
+    expect(at(w)).toBe(1);
+    // Bit 6 alone is the mark, no change of water.
+    w.write(5, 5, 0, (AIR << 8) | water(5) | 64);
+    expect(at(w)).toBe(0);
+    // Generated dry from x 5 on, as past a window: the water that then runs there is the seam's.
+    const seam = corridor();
+    seam.generate();
+    seam.dryGenerated(5);
+    for (const x of [5, 6, 7]) seam.write(x, 5, 0, (AIR << 8) | water(x));
+    expect(at(seam)).toBe(0);
+    seam.write(4, 5, 0, AIR << 8);
+    expect(at(seam)).toBe(1);
+  });
+});
+
+describe('what a change of a standing source wakes, as F3 allows it (SP7f spec §7.4; `standingChanged`, `wokenBy`)', () => {
+  /** A floor of stone (y 0) under air, with a source at (0, 1, 0). */
+  const floor = (): SimWorld => createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 16, d: 32 }, (y) => (y <= 0 ? STONE : AIR)).setFluid(0, 1, 0, WATER_SOURCE);
+
+  test('standingChanged: a proto source walled or given back; not its bit 7, not a flow, not a voxel with no source', () => {
+    const w = floor();
+    w.generate();
+    const change = (x: number, v: number): boolean => {
+      const before = w.value(x, 1, 0);
+      w.write(x, 1, 0, v);
+      return standingChanged(w, x, 1, 0, before);
+    };
+    const source = w.value(0, 1, 0);
+    expect(source).toBe((AIR << 8) | WATER_SOURCE);
+    expect(change(0, source | FLUID_FINITE)).toBe(false);
+    expect(change(0, STONE << 8)).toBe(true);
+    expect(change(0, AIR << 8)).toBe(false);
+    expect(change(0, source)).toBe(true);
+    expect(change(1, STONE << 8), 'a flow of the source').toBe(false);
+    expect(change(12, source), 'water put where none was generated').toBe(false);
+  });
+
+  test('wokenBy: the passable sides of water within 4 blocks on layers y and y + 1, not small water, lava or a standing source', () => {
+    const w = floor();
+    const woken = (x: number, y: number, z: number): string[] => [...wokenBy(w, x, y, z)].map((k) => voxelOfKey(k).join(',')).sort();
+    const put = (x: number, y: number, z: number, fluid: number): void => w.write(x, y, z, (AIR << 8) | fluid);
+    expect(woken(12, 1, 12), 'no water near').toEqual([]);
+    // One water voxel at (6, 1, 0), 4 blocks from (10, 1, 0), 5 from (11, 1, 0) and, round the corner, 5 from (9, 1, 2).
+    put(6, 1, 0, water(3));
+    const sides = ['5,1,0', '6,1,-1', '6,1,1', '7,1,0'];
+    expect(woken(10, 1, 0)).toEqual(sides);
+    expect(woken(8, 1, 2)).toEqual(sides);
+    expect(woken(11, 1, 0)).toEqual([]);
+    expect(woken(9, 1, 2)).toEqual([]);
+    // The layer above a change is read, the one below is not.
+    expect(woken(10, 0, 0)).toEqual(sides);
+    expect(woken(10, 2, 0)).toEqual([]);
+    // A block and lava on two sides, then small water.
+    w.write(5, 1, 0, STONE << 8);
+    put(7, 1, 0, packFluid(FLUID_LAVA, 0));
+    expect(woken(10, 1, 0)).toEqual(['6,1,-1', '6,1,1']);
+    put(6, 1, 0, water(3) | FLUID_FINITE);
+    expect(woken(10, 1, 0)).toEqual([]);
+    // Beside the standing source (0, 1, 0): its side is left out, until it no longer stands.
+    put(1, 1, 0, water(1));
+    expect(woken(4, 1, 1)).toEqual(['1,1,-1', '1,1,1', '2,1,0']);
+    w.write(0, 1, 0, AIR << 8);
+    expect(woken(4, 1, 1)).toEqual(['0,1,0', '1,1,-1', '1,1,1', '2,1,0']);
   });
 });

@@ -966,7 +966,9 @@ metricTest('A3', ['aquiferLavaAbove10'], async () => {
  * `f4RegionCounts`, `f4Parts`): over the interiors of the run's regions, D's reveal tables (D run on the interior
  * columns near a spring, last in each region's pass) against the replay reference (`refs.ts`' `referenceReveal`, phase 2
  * of each settle tile's two-phase `referenceSettle`), every part max 0 from this commit: `arrivalMismatch`,
- * `standingAnimated`, `finalBytes`, `isolated` (each table from its column's own 5 × 5 on a fresh store), the spring
+ * `standingAnimated`, `finalBytes` (the listed voxels' bytes against `windowedReference`, the slow reference over the
+ * column's own 5 × 5; SP7f spec §8.2, approval III: was the region's settle), `isolated` (each table from its column's
+ * own 5 × 5 on a fresh store), the spring
  * predicate's `springMisses` and `springFalseHits` against T's springs (adjacent springs excluded, `A5.adjacentSprings`)
  * and `truncatedColumns`; the sums over the regions, so each job gates its own group (max 0 per region).
  */
@@ -1223,16 +1225,17 @@ metricTest('A4', ['aquiferBodies'], async () => {
   return { aquiferBodies: worstOfGroups('aquiferBodies', gs.map(([g, rs]) => [g, waterParts(rs).aquiferBodies] as const), 'min', rec), ...rec };
 }, 900_000);
 
-// `A5.springsTruncated` (SP7a spec §13.1; the user's addition): the truncated water springs over the water springs of
-// the part's regions, in the groups `SPRINGS_TRUNCATED_GATED` names, the worst; its bound the worst reading over the
-// tiers it gates after Task 28's levers (the user's, rulings R23 item 1); with each gated group's counts.
+// `A5.springsTruncated` (SP7a spec §13.1; the user's addition): the truncated springs, those of the three kinds whose
+// lone run leaves the 3 × 3 round their column (SP7f spec §8.2), over the springs of the part's regions, in the groups
+// `SPRINGS_TRUNCATED_GATED` names, the worst; its bound the worst reading over the tiers it gates after Task 28's levers
+// (the user's, rulings R23 item 1); with each gated group's counts.
 if (RUN_GROUPS.some((g) => SPRINGS_TRUNCATED_GATED[g])) {
   metricTest('A5', ['springsTruncated'], async () => {
     const rec: Record<string, number> = {};
     const gs = (await regionsByGroup((m) => m.a5)).filter(([g]) => SPRINGS_TRUNCATED_GATED[g]).map(([g, rs]) => [g, a5Parts(rs)] as const);
     for (const [g, p] of gs) {
       rec[`truncated.${g}`] = p.counts.truncated;
-      rec[`waterSprings.${g}`] = p.counts.truncatedSprings;
+      rec[`springs.${g}`] = p.counts.truncatedSprings;
     }
     return { springsTruncated: worstOfGroups('springsTruncated', gs.map(([g, p]) => [g, p.springsTruncated] as const), 'max', rec), ...rec };
   }, 900_000, { outName: 'A5.springs' });
@@ -1366,7 +1369,7 @@ function wallFrontsOf(rs: readonly Measured[], spawnOf: (profile: Site['profile'
  * to the earlier region), with its profile, region and distance, in `.out/sp7a.examples.<group>.json` (null where none
  * was found). Task 24 adds A5's poses to the same record (`a5Examples`): the nearest `islandFall`, `lavaFall`, `lavaPool`
  * and `spillSlope` among the job's regions' as above, and `candidates`, every visible fall (`waterfall`, with its
- * height) and every truncated water spring (`truncated`, with its front) of the job's seed '42' regions, nearest its
+ * height) and every truncated spring (`truncated`, with its front) of the job's seed '42' regions, nearest its
  * profile's spawn first (ties in region order). Task 47 adds `wallFronts` (§13.9's water-wall fronts, rulings R24 item 1):
  * `wallFrontsOf` over the voxels C7.waterWall counts in the same regions.
  */

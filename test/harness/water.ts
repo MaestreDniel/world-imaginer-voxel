@@ -85,10 +85,9 @@
  *   (local x or z 0 or 15) over the springs, divided by 60/256; `abyssWater` the aquifer's water voxels of the abyss
  *   nibble (rulings R23: the abyss generates no water, but the settle may carry water into it): the voxels whose proto
  *   byte (T's, `orig` where the settle changed it) holds water, since T writes water at a tagged voxel only from the
- *   aquifer (springs and sky-open water are untagged, nibble 0); `springsTruncated` (Spec corrections 11, 19) the water
- *   springs one of whose voxels carries bit 6 in the region's settle outside the water/lava contacts (a contact is
- *   SP7e's reaction, counted in A2's `contacts`; since SP7f no other voxel carries it, so this reads 0), over the water
- *   springs, over the default group's regions and the presets group's amplified region; each part per
+ *   aquifer (springs and sky-open water are untagged, nibble 0); `springsTruncated` (Spec corrections 11, 19; SP7f spec
+ *   §8.2) the springs of the three kinds whose lone front leaves the 3 × 3 columns round their own (T accepts none, SP7f
+ *   spec §6.4), over the springs, over the default group's regions and the presets group's amplified region; each part per
  *   group over the group's own such regions (a CI job reads only its own). Recorded: `clarkEvans` of the visible
  *   falls' outlets per region over its interior, pooled from the regions' mean nearest-neighbour distances
  *   (`pooledClarkEvans`) over `waterfalls`' regions, with the falls' heights; `waterIntoAbyss` the water the settle brought into
@@ -98,7 +97,7 @@
  *   another spring among their 6 neighbours.
  * - A5's review poses (§13.9; `a5Examples`, the plan's choices): per region, by horizontal distance to the spawn, every
  *   visible fall (`waterfall`: the eye 24 blocks out along the spring's direction at the fall's mid-height, facing it)
- *   and every truncated water spring with its front (`truncated`: the front, the voxel nearest the outlet of those
+ *   and every truncated spring with its front (`truncated`: the front, the farthest voxel from the outlet of those
  *   `springsTruncated` reads, and the eye 16 out along the spring's direction and 4 above it, facing it); and the
  *   nearest `islandFall` (as a waterfall), `lavaFall` (16 out) and `lavaPool` (a settled lava voxel of the abyss nibble,
  *   not falling, over a solid voxel and under dry abyss air; the eye in the air above it, looking along its longest
@@ -1289,9 +1288,8 @@ export interface SpringFact {
   /** Whether no non-air block lies above the outlet up to y 319 (the outlet open to the sky). */
   readonly open: boolean;
   /**
-   * The truncated front: of the spring's voxels (its lone front's and its own) carrying bit 6 in the region's settle
-   * outside the water/lava contacts, the one nearest the outlet (3D; ties to the front's first); null when none, and so
-   * always since SP7f, whose settle sets the bit on contacts alone.
+   * The truncated front (SP7f spec §8.2): of the lone front's voxels outside the 3 × 3 columns round the spring's, the
+   * farthest from the outlet (3D; ties to the front's first); null when none.
    */
   readonly front: readonly [number, number, number] | null;
   /**
@@ -1304,10 +1302,9 @@ export interface SpringFact {
 
 /**
  * The facts A5 reads of each spring whose voxel lies in `L`'s interior (see the header), in the list's order: its lone
- * front (`springFront`) gives its voxels, its fall and its spill; the region's settled bytes (`L.fl`) and the contacts
- * (`referenceSettleOrigins`', keyed `referenceSettleKey`) its truncated front.
+ * front (`springFront`) gives its voxels, its fall, its spill and its truncated front.
  */
-export function springFacts(view: RegionView, L: WaterRegion, springs: SpringList, contacts: ReadonlySet<number>): SpringFact[] {
+export function springFacts(view: RegionView, L: WaterRegion, springs: SpringList): SpringFact[] {
   const { x0, z0, w, d, cells } = L.g;
   const plane = w * d;
   const s = createSettleScratch();
@@ -1337,13 +1334,13 @@ export function springFacts(view: RegionView, L: WaterRegion, springs: SpringLis
     let open = ox >= x0 && ox < x0 + w && oz >= z0 && oz < z0 + d;
     for (let q = y + 1; q < GRID_Y0 + GRID_H && open; q++) open = (cells[(q - GRID_Y0) * plane + (oz - z0) * w + (ox - x0)]! & SOLID_BIT) === 0;
     let front: [number, number, number] | null = null;
-    let best = Infinity;
-    for (const key of [k, ...lone.keys()]) {
-      if (contacts.has(key) || !fluidUnsettled(L.fl[key]!)) continue;
+    let farthest = -1;
+    for (const key of lone.keys()) {
       const v = regionVoxelOf(view, key);
+      if (Math.abs((v[0] >> 4) - (x >> 4)) <= 1 && Math.abs((v[2] >> 4) - (z >> 4)) <= 1) continue;
       const d2 = (v[0] - ox) * (v[0] - ox) + (v[1] - y) * (v[1] - y) + (v[2] - oz) * (v[2] - oz);
-      if (d2 < best) {
-        best = d2;
+      if (d2 > farthest) {
+        farthest = d2;
         front = v;
       }
     }
@@ -1391,10 +1388,11 @@ export interface A5RegionCounts {
   readonly springs: number;
   readonly borderSprings: number;
   readonly adjacentSprings: number;
-  /** The water springs, their visible falls with the falls' heights ([height, count], ascending), the truncated ones. */
+  /** The water springs, their visible falls with the falls' heights ([height, count], ascending). */
   readonly waterSprings: number;
   readonly visibleFalls: number;
   readonly fallHeights: ReadonlyArray<readonly [number, number]>;
+  /** The truncated springs, of every kind. */
   readonly truncated: number;
   /** The visible falls' outlets' Clark-Evans ratio over the interior (`clarkEvans`; NaN below 2 falls). */
   readonly clarkEvans: number;
@@ -1524,9 +1522,9 @@ export function a5RegionCounts(
   const xs: number[] = [];
   const zs: number[] = [];
   for (const f of facts) {
+    if (f.front !== null) truncated++;
     if (f.kind === KIND_WATER) {
       waterSprings++;
-      if (f.front !== null) truncated++;
       if (f.open && f.fall >= A5_WATER_FALL) {
         heights.set(f.fall, (heights.get(f.fall) ?? 0) + 1);
         xs.push(f.voxel[0] + DIR_DX[f.dir]! + 0.5);
@@ -1608,7 +1606,7 @@ export function a5Parts(regions: readonly A5RegionCounts[]): A5Parts {
   const counts = {
     regions: regions.length, springs: sum(regions, (r) => r.springs), borderSprings: sum(regions, (r) => r.borderSprings),
     waterSprings: sum(regions, (r) => r.waterSprings), visibleFalls: sum(falls, (r) => r.visibleFalls), steepKm2: sum(falls, (r) => r.steepKm2),
-    truncatedSprings: sum(trunc, (r) => r.waterSprings), truncated: sum(trunc, (r) => r.truncated),
+    truncatedSprings: sum(trunc, (r) => r.springs), truncated: sum(trunc, (r) => r.truncated),
     lavaFalls: sum(lava, (r) => r.lavaFalls), abyssAir: sum(lava, (r) => r.abyssAir), islandFalls: sum(islands, (r) => r.islandFalls), islandKm2: sum(islands, (r) => r.islandKm2),
   };
   return {
@@ -1632,14 +1630,14 @@ export interface A5Pose extends CavePose {
   readonly distance: number;
 }
 
-/** A truncated water spring's pose, with its truncated front. */
+/** A truncated spring's pose, with its truncated front. */
 export interface A5TruncatedPose extends A5Pose {
   readonly front: readonly [number, number, number];
 }
 
 /** A5's review poses of one region (`a5Examples`; see the header). */
 export interface A5Examples {
-  /** Every visible fall and every truncated water spring, nearest the spawn first. */
+  /** Every visible fall and every truncated spring, nearest the spawn first. */
   readonly waterfall: readonly A5Pose[];
   readonly truncated: readonly A5TruncatedPose[];
   /** The nearest the spawn of each, or null. */
@@ -1680,7 +1678,7 @@ export function a5Examples(L: WaterRegion, facts: readonly SpringFact[], spawn: 
   const byDistance = <T extends A5Pose>(ps: T[]): T[] => ps.map((p, k) => [p, k] as const).sort((a, b) => a[0].distance - b[0].distance || a[1] - b[1]).map(([p]) => p);
   const water = facts.filter((f) => f.kind === KIND_WATER);
   const waterfall = byDistance(water.filter((f) => f.open && f.fall >= A5_WATER_FALL).map((f) => fallPose(f, EYE_FALL)));
-  const truncated = byDistance(water.filter((f) => f.front !== null).map((f): A5TruncatedPose => {
+  const truncated = byDistance(facts.filter((f) => f.front !== null).map((f): A5TruncatedPose => {
     const [fx, fy, fz] = f.front!;
     const tx = fx + 0.5, ty = fy + 0.5, tz = fz + 0.5;
     return { ...out(f, lookAt(tx + EYE_TRUNCATED * DIR_DX[f.dir]!, ty + 4, tz + EYE_TRUNCATED * DIR_DZ[f.dir]!, tx, ty, tz)), front: f.front! };

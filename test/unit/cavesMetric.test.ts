@@ -671,14 +671,15 @@ describe('the caves instruments on fixtures (SP6a §10.1, C7-C9)', () => {
     expect(waterWallAnyCount(g)).toBe(0);
   });
 
-  test('C7.waterWall after settle (SP7a §13.2): a truncated front beside dry tagged air (no abyss stop, rulings R23); falls and spill rims excluded', () => {
+  test('C7.waterWall after settle (SP7a §13.2; SP7f §8.2): a stream beside dry tagged air it should have entered (no abyss stop, rulings R23), bit 6 or not; falls and spill rims excluded', () => {
     // A cave of plain tagged air (x 2 … 13, y 40 … 45, z 2 … 13) on a rock floor and one voxel of abyss air at (11, 40, 12).
     const g = rock(16, 16, 60);
     carve(g, K.cheese, 2, 13, 40, 45, 2, 13);
     setCell(g, 11, 40, 12, K.cheese | (CAVE_BIOME.abyss << 4), false);
     /** A settled reader holding only `fluid` at (x, y, z). */
     const one = (x: number, y: number, z: number, fluid: number) => (qx: number, qy: number, qz: number): number => (qx === x && qy === y && qz === z ? fluid : NO_FLUID);
-    // A truncated front (bit 6, as before SP7f) on the floor beside dry tagged air.
+    // A stream cut on the floor beside dry tagged air, without bit 6 and with it.
+    expect(waterWallCount(g, one(5, 40, 5, packFluid(FLUID_WATER, 4)))).toBe(1);
     expect(waterWallCount(g, one(5, 40, 5, packFluid(FLUID_WATER, 4, false, true)))).toBe(1);
     // …counted only inside the box.
     expect(waterWallCount(g, one(5, 40, 5, packFluid(FLUID_WATER, 4, false, true)), { x0: 6, z0: 0, x1: 16, z1: 16 })).toBe(0);
@@ -686,21 +687,20 @@ describe('the caves instruments on fixtures (SP6a §10.1, C7-C9)', () => {
     expect(waterWallCount(g, one(8, 40, 8, packFluid(FLUID_WATER, 0, true, true)))).toBe(0);
     expect(waterWallCount(g, one(8, 40, 8, packFluid(FLUID_WATER, 7, false, true)))).toBe(0);
     expect(waterWallCount(g, one(8, 40, 8, packFluid(FLUID_LAVA, 6, false, true)))).toBe(0);
+    for (const b of [packFluid(FLUID_WATER, 0, true), packFluid(FLUID_WATER, 7), packFluid(FLUID_LAVA, 6)]) expect(waterWallCount(g, one(8, 40, 8, b))).toBe(0);
     expect(waterWallCount(g, one(8, 40, 8, packFluid(FLUID_LAVA, 4, false, true)))).toBe(1);
     // A flowing voxel over open air does not spread (§4.1: it falls), so its dry sides are no targets, even flagged.
     expect(waterWallCount(g, one(8, 42, 8, packFluid(FLUID_LAVA, 4, false, true)))).toBe(0);
-    // An unflagged water voxel beside dry abyss air is no wall (the settle flows into abyss air as into any, rulings R23),
-    // as beside plain air; flagged there, it is a truncated front like any other.
-    expect(waterWallCount(g, one(10, 40, 12, packFluid(FLUID_WATER, 2)))).toBe(0);
-    expect(waterWallCount(g, one(10, 40, 5, packFluid(FLUID_WATER, 2)))).toBe(0);
-    expect(waterWallCount(g, one(10, 40, 12, packFluid(FLUID_LAVA, 2)))).toBe(0);
+    // Beside dry abyss air it is a wall as beside plain air (the settle flows into abyss air as into any, rulings R23).
+    expect(waterWallCount(g, one(10, 40, 12, packFluid(FLUID_WATER, 2)))).toBe(1);
+    expect(waterWallCount(g, one(10, 40, 5, packFluid(FLUID_WATER, 2)))).toBe(1);
+    expect(waterWallCount(g, one(10, 40, 12, packFluid(FLUID_LAVA, 2)))).toBe(1);
     expect(waterWallCount(g, one(10, 40, 12, packFluid(FLUID_WATER, 2, false, true)))).toBe(1);
-    // waterWallAny keeps SP6a's count: T's fluid bit beside tagged air, whatever the settle says (a fluid voxel that is
-    // not a wall after settle, here an unflagged level-2 voxel in the cave, still counts).
+    // waterWallAny keeps SP6a's count: T's fluid bit beside tagged air, whatever the settle says.
     expect(waterWallAnyCount(g)).toBe(0);
     setCell(g, 10, 40, 5, K.cheese, false, true);
     expect(waterWallAnyCount(g)).toBe(1);
-    expect(waterWallCount(g, one(10, 40, 5, packFluid(FLUID_WATER, 2)))).toBe(0);
+    expect(waterWallCount(g, one(10, 40, 5, packFluid(FLUID_WATER, 2)))).toBe(1);
   });
 
   test('C7.waterWall counts a dry neighbour only on a spread side (§4.1: toward the nearest drop, else every open side)', () => {
@@ -710,11 +710,12 @@ describe('the caves instruments on fixtures (SP6a §10.1, C7-C9)', () => {
     carve(g, K.cheese, 2, 13, 40, 45, 2, 13);
     carve(g, K.cheese, 8, 8, 39, 39, 5, 5);
     expect(spreadSides(gridRuleReader(g), packFluid(FLUID_WATER, 4, false, true), 5, 40, 5)).toBe(0b0010);
-    // The front cut at the cap with its east neighbour wet: its dry neighbours (north, south, west) lie off its nearest-
-    // drop side, so §4.1 would not flow into them and it is not a wall.
-    const front = packFluid(FLUID_WATER, 4, false, true);
+    // The stream with its east neighbour wet (at the last level, no wall of its own): its dry neighbours (north, south,
+    // west) lie off its nearest-drop side, so §4.1 would not flow into them and it is not a wall.
+    const front = packFluid(FLUID_WATER, 4);
+    const rim = packFluid(FLUID_WATER, 7);
     const eastWet = (x: number, y: number, z: number): number =>
-      (y === 40 && z === 5 && x === 5 ? front : y === 40 && z === 5 && x === 6 ? packFluid(FLUID_WATER, 3) : NO_FLUID);
+      (y === 40 && z === 5 && x === 5 ? front : y === 40 && z === 5 && x === 6 ? rim : NO_FLUID);
     expect(waterWallCount(g, eastWet)).toBe(0);
     // Its east neighbour dry: the dry target is a spread side, a wall.
     const alone = (x: number, y: number, z: number): number => (y === 40 && z === 5 && x === 5 ? front : NO_FLUID);
@@ -748,7 +749,8 @@ describe('the caves instruments on fixtures (SP6a §10.1, C7-C9)', () => {
     const g = rock(16, 16, 60);
     carve(g, K.cheese, 2, 13, 40, 45, 2, 13);
     carve(g, K.cheese, 8, 8, 39, 39, 5, 5);
-    const front = packFluid(FLUID_WATER, 4, false, true);
+    const front = packFluid(FLUID_WATER, 4);
+    const rim = packFluid(FLUID_WATER, 7);
     const alone = (x: number, y: number, z: number): number => (y === 40 && z === 5 && x === 5 ? front : NO_FLUID);
     const got: Array<[number, number, number, number]> = [];
     const sink = (x: number, y: number, z: number, dry: number): void => { got.push([x, y, z, dry]); };
@@ -756,7 +758,7 @@ describe('the caves instruments on fixtures (SP6a §10.1, C7-C9)', () => {
     expect(got).toEqual([[5, 40, 5, 0b0010]]);
     // A voxel that is not counted (its east neighbour wet: its dry sides lie off its spread side) is not reported.
     const eastWet = (x: number, y: number, z: number): number =>
-      (y === 40 && z === 5 && x === 5 ? front : y === 40 && z === 5 && x === 6 ? packFluid(FLUID_WATER, 3) : NO_FLUID);
+      (y === 40 && z === 5 && x === 5 ? front : y === 40 && z === 5 && x === 6 ? rim : NO_FLUID);
     got.length = 0;
     expect(waterWallCount(g, eastWet, undefined, undefined, undefined, sink)).toBe(0);
     expect(got).toEqual([]);
@@ -766,7 +768,7 @@ describe('the caves instruments on fixtures (SP6a §10.1, C7-C9)', () => {
     const flat = rock(16, 16, 60, 32, -48);
     carve(flat, K.cheese, 34, 45, 40, 45, -46, -35);
     const pair = (x: number, y: number, z: number): number =>
-      (y !== 40 || z !== -45 ? NO_FLUID : x === 37 ? front : x === 36 ? packFluid(FLUID_WATER, 3) : NO_FLUID);
+      (y !== 40 || z !== -45 ? NO_FLUID : x === 37 ? front : x === 36 ? rim : NO_FLUID);
     got.length = 0;
     expect(waterWallCount(flat, pair, undefined, undefined, undefined, sink)).toBe(waterWallCount(flat, pair));
     expect(got).toEqual([[37, 40, -45, 0b0111]]);

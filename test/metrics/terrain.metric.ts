@@ -453,7 +453,9 @@ metricTest('T4', ['floorSd', 'exposedBedrock', 'deepFloor'], async () => {
  * - B4 (`B4.voxel.json`) `snowInDesert` desert land tops that are snow_block; `coastBandBeachVoxel` the share of
  *   coast-band land tops (C ∈ [−0.22, −0.04], offset0 ≥ 63) whose top is sand, red_sand, gravel or stone, or snow_block
  *   at a snowy_beach position; `landTopsBelowSea` the share of land-family positions (lowland, highland, coast; not at
- *   a corner with a finite lakeLevel, lakeMask > 0 or river-wet) whose floor is below 63 with water above;
+ *   a corner with a finite lakeLevel, lakeMask > 0 or river-wet) whose floor is below 63 with water above that SP7f's
+ *   fill alone did not put there (its spec §8.2, approval II); `filledHollowShare`, over the same population, the
+ *   positions it did (`surfaceScatter.ts`' `filledHollow`);
  * - B2 (`B2.voxel.json`) `riverChannelWater` the share of positions whose nearest corner is river-wet and whose
  *   bilinear offset < 63 that have water above their top (with the same share over offset < 62 and < 61, and the dry
  *   positions' tops, as diagnostics).
@@ -462,8 +464,6 @@ metricTest('T4', ['floorSd', 'exposedBedrock', 'deepFloor'], async () => {
  * `dryPitsBelowSea` (the share of `landTopsBelowSea`'s population whose floor lies below 63 with no water above, read
  * on T: the pre-settle reading, as today, SP7a spec §13.2; the caves metric's water parts record a pits count
  * after settle over every low position of their regions, `test/harness/water.ts`, not compared with this one),
- * `filledHollowShare` (over the same population, the positions `landTopsBelowSea` counts whose water only SP7f's fill put
- * there: `surfaceScatter.ts`' `filledHollow`, SP7f spec §8.2),
  * `lakeRimIslets` (land tops with an ocean-family biome at a corner with 0 < lakeMask < 1, as a
  * share of all positions), `oceanBiomeLandTops` (every land top with an ocean-family biome, as a share of all positions:
  * mostly sea-class density islands, the rim islets are a small part of it), `shorelineFringe` (near-shore positions, Chebyshev distance ≤ 2 inside the column from a
@@ -537,7 +537,7 @@ metricTest('B4', ['snowInDesert', 'coastBandBeachVoxel', 'landTopsBelowSea'], as
   const rec: Record<string, number> = {};
   perProfile(rec, 'snowInDesert', byProfile((p) => sc[p].desertSnow), 'sum');
   perProfile(rec, 'coastBandBeachVoxel', byProfile((p) => share(sc[p].coastOk, sc[p].coastTops)), 'min');
-  perProfile(rec, 'landTopsBelowSea', byProfile((p) => share(sc[p].landBiomeWetBelow, sc[p].landBiome)), 'max');
+  perProfile(rec, 'landTopsBelowSea', byProfile((p) => share(sc[p].landBiomeWetBelow - sc[p].landBiomeFilledHollow, sc[p].landBiome)), 'max');
   population(rec, 'snowInDesert', byProfile((p) => sc[p].desertTops));
   population(rec, 'coastBandBeachVoxel', byProfile((p) => sc[p].coastTops));
   population(rec, 'landTopsBelowSea', byProfile((p) => sc[p].landBiome));
@@ -545,8 +545,8 @@ metricTest('B4', ['snowInDesert', 'coastBandBeachVoxel', 'landTopsBelowSea'], as
     const a = sc[p];
     // On T, before settle (SP7a §13.2; header).
     rec[`dryPitsBelowSea.${p}`] = share(a.landBiomeDryBelow, a.landBiome);
-    rec[`landTopsBelowSeaCount.${p}`] = a.landBiomeWetBelow;
-    // Of those, the hollows SP7f fills (its spec §8.2, approval II; `filledHollow`), over the same population.
+    rec[`landTopsBelowSeaCount.${p}`] = a.landBiomeWetBelow - a.landBiomeFilledHollow;
+    // Beside those, the hollows SP7f fills.
     rec[`filledHollowShare.${p}`] = share(a.landBiomeFilledHollow, a.landBiome);
     rec[`filledHollowCount.${p}`] = a.landBiomeFilledHollow;
     rec[`lakeRimIslets.${p}`] = share(a.islets, a.positions);

@@ -312,3 +312,9 @@ export function poolSeams(rs: readonly SeamCounts[]): SeamCounts {
   }
   return out;
 }
+
+/** The pin of a seam count read at the final build (SP7f spec §8.2): the reading × 1.15, at least one above it. */
+export function seamPinOf(reading: number): number {
+  // In integers: 100 × 1.15 falls just short of 115 in floating point.
+  return Math.max(Math.floor((reading * 115) / 100), reading + 1);
+}

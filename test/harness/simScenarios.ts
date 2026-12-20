@@ -77,7 +77,7 @@ const plane = (): SimWorld => createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, 
 const rock = (): SimWorld => createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, () => STONE);
 
 /** `w`'s whole band as a `ScenarioBox`. */
-function bandOf(w: SimWorld): ScenarioBox {
+export function bandOf(w: SimWorld): ScenarioBox {
   const b = w.box;
   return [b.x0, b.y0, b.z0, b.x0 + b.w, b.y0 + b.h, b.z0 + b.d];
 }
@@ -1097,9 +1097,9 @@ export interface WorstFlood {
  *   touched column's 9 × 9 outside it. `busyP95Ms` that run's.
  * - `'permanentBreach'`: of 27 permanent bodies (per region the three largest with a rim voxel bordering a ≥ 100k net),
  *   the heaviest: cave_heavy's 236,820-voxel cave water at (16, −16) (SP7c's `F2_FLOOD` body, permanent by size under
- *   R-A′), breached at (688, −31, 176) into the 280,961-voxel net: its flow at rest after 187 ticks
- *   and 671 updates (SP7d's, whose water stopped after 12 blocks), the first touch's searches its p95. Every permanent
- *   breach reads 7 to 671 updates.
+ *   R-A′), breached at (688, −31, 176) into the 280,961-voxel net: its flow at rest after 187 ticks and 671 updates
+ *   (SP7d's, whose water stopped after 12 blocks), the first touch's searches its p95. Every permanent breach reads 7
+ *   to 671 updates.
  * SP7c's two floods (a flooded cave, the ocean wall) are permanent under R-A′ and read almost nothing (approval II).
  */
 export const WORST_FLOODS: readonly WorstFlood[] = [
@@ -1553,11 +1553,11 @@ const dt1Click = (x: number, y: number, z: number, value: number, seen: number):
  * - tick 0: a gravel rim block broken between a closed flooded cave (its water at x + 1 and above) and a dry drop
  *   (below, dry below it), so the cave drains through it. SP7d Task 22 re-scanned the rims (SP7d spec §10.1,
  *   `### Water`): SP7c's rim (1854, 29, −2838) now borders permanent water (its cave's water connects to 136,985 water
- *   voxels inside the region, up to y 63), so its break lets out a permanent flow and drains nothing. This cave
- *   is finite under R-A′: 931 tagged voxels, x 1891 … 1914, y 56 … 66, z −2769 … −2755 (it fits the footprint on both axes). Of the
- *   scan's 41 rims of finite caves of at most 1,000 voxels inside the disc, it is the one whose drain keeps the most
- *   due past the cap (570 updates deferred at tick 200, 43,184 over ticks 150-250), so the reload carries deferred
- *   ticks;
+ *   voxels inside the region, up to y 63), so its break lets out a permanent flow and drains nothing. This cave is
+ *   finite under R-A′: 931 tagged voxels, x 1891 … 1914, y 56 … 66, z −2769 … −2755 (it fits the footprint on both
+ *   axes). Of the scan's 41 rims of finite caves of at most 1,000 voxels inside the disc, it is the one whose drain
+ *   keeps the most due past the cap (570 updates deferred at tick 200, 43,184 over ticks 150-250), so the reload
+ *   carries deferred ticks;
  * - tick 20: stone placed across the spring's fall, in its outlet (level-1 water), so the fall pulls back;
  * - tick 40: a bucket's 8/8 (`WATER_SOURCE | FLUID_FINITE`) placed in the air on land (snow below, no water within 4);
  * - tick 60: a sand block broken beside the sea (sea level, the sea at x − 1), so the sea flows into it;

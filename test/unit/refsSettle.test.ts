@@ -357,6 +357,27 @@ describe('windowedReference: one column settled from its own window (SP7f)', () 
     expect(counts.map((c) => c.readOutside > 0)).toEqual([false, true]);
   });
 
+  test('what lies outside is asked once per voxel, however many windows read it', () => {
+    const view = viewOf(randomHand(1));
+    const rest = restOf(view);
+    const asked: string[] = [];
+    const far: SettleFar = { ...rest, solid: (x, y, z) => { asked.push(`${x},${y},${z}`); return rest.solid(x, y, z); } };
+    const columns = [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const;
+    const read = (f: SettleFar): number[] => columns.flatMap(([cx, cz]) => {
+      const at = windowedReference(view, cx, cz, 0, f);
+      return Array.from({ length: 256 * 384 }, (_, i) => at(16 * cx + (i & 15), (i >> 8) - 64, 16 * cz + ((i >> 4) & 15)));
+    });
+    const bytes = read(far);
+    const first = asked.length;
+    expect(first).toBeGreaterThan(100);
+    expect(new Set(asked).size).toBe(first);
+    expect(read(far)).toEqual(bytes);
+    expect(asked.length, 'a second read of the same windows asks nothing').toBe(first);
+    // Another reader is asked again.
+    expect(read({ ...far })).toEqual(bytes);
+    expect(asked.length).toBe(2 * first);
+  });
+
   test('a radius of 0 reads the column alone: equal to the kernel over it, and not what a radius of 1 gives', () => {
     const c = kernelAgainstReference(0);
     expect([c.compared, c.differ]).toEqual([3 * 4 * 16 * 384 * 16, 0]);

@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import type { SubProjectId } from '../../src/core/ids';
-import type { ThresholdPart, ThresholdTable } from '../thresholds';
+import type { SeamPin, SeamPins, ThresholdPart, ThresholdTable } from '../thresholds';
 import { spIndex } from './sp';
 
 export interface GovernanceState {
   thresholds: ThresholdTable;
   startedSps: readonly SubProjectId[];
+  /** The seam counts pinned per tier and group (SP7f spec §8.2), which C7's three seam parts are read over. */
+  seamPins?: SeamPins;
 }
 
 export interface LockFile {
@@ -76,6 +78,33 @@ function partChanges(path: string, prev: ThresholdPart, next: ThresholdPart): Lo
   return out;
 }
 
+/** Each pinned count by its path, `SEAM_PINS.<tier>.<group>.<count>`. */
+function seamPinsByPath(pins: SeamPins | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const [tier, groups] of Object.entries(pins ?? {})) {
+    for (const [group, pin] of Object.entries(groups ?? {}) as [string, SeamPin][]) {
+      for (const [count, v] of Object.entries(pin) as [string, number][]) out.set(`SEAM_PINS.${tier}.${group}.${count}`, v);
+    }
+  }
+  return out;
+}
+
+/** The pins' changes: one raised or removed loosens, one lowered or added tightens. */
+function seamPinChanges(prev: SeamPins | undefined, next: SeamPins | undefined): LockChange[] {
+  const a = seamPinsByPath(prev);
+  const b = seamPinsByPath(next);
+  const out: LockChange[] = [];
+  for (const path of [...new Set([...a.keys(), ...b.keys()])].sort()) {
+    const pa = a.get(path);
+    const pb = b.get(path);
+    if (pa === pb) continue;
+    if (pb === undefined) out.push({ path, detail: 'removed', kind: 'LOOSEN' });
+    else if (pa === undefined) out.push({ path, detail: 'added', kind: 'TIGHTEN' });
+    else out.push({ path, detail: `${pa}→${pb}`, kind: pb > pa ? 'LOOSEN' : 'TIGHTEN' });
+  }
+  return out;
+}
+
 export function diffGovernance(prev: GovernanceState, next: GovernanceState): LockChange[] {
   const out: LockChange[] = [];
   const ids = [...new Set([...Object.keys(prev.thresholds), ...Object.keys(next.thresholds)])].sort();
@@ -96,6 +125,7 @@ export function diffGovernance(prev: GovernanceState, next: GovernanceState): Lo
       }
     }
   }
+  out.push(...seamPinChanges(prev.seamPins, next.seamPins));
   for (const sp of prev.startedSps) if (!next.startedSps.includes(sp)) out.push({ path: 'startedSps', detail: `removed ${sp}`, kind: 'LOOSEN' });
   for (const sp of next.startedSps) if (!prev.startedSps.includes(sp)) out.push({ path: 'startedSps', detail: `added ${sp}`, kind: 'TIGHTEN' });
   return out;
