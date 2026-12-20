@@ -27,8 +27,8 @@ import { genRegion, type RegionView } from './region';
  *   ≥ 64 deep grass positions under islands (`grassUnderIslands`) is the window.
  * - DT1's settle windows (`region.metric.ts`, `light.metric.ts`; the literals in `settleWindows.ts`, rulings P18,
  *   P28): candidate S(a, b) is the 10 × 10 region at chunk origin (6a − 2, 6b − 2), whose interior is the 6 × 6 chunks
- *   at (6a, 6b) (the region minus two rings, so each interior column's 3 × 3 and its 16-block reach lie in the
- *   region), in the same rings, seed '42', profile default, generated up to 'D' (D on the region, T one ring more). A
+ *   at (6a, 6b) (the region minus two rings, so each interior column's 5 × 5 and its 16-block reach lie in the
+ *   region), in the same rings, seed '42', profile default, generated up to 'D' (D on the region, T two rings more). A
  *   feature (`SETTLE_FEATURES`) is read over the interior by `settleFeatures`; the scan for a feature takes the first
  *   candidate that holds it (`settleWindowHolds`) and is not already another feature's window. The coast's scan
  *   skips a candidate whose 12 × 12 lattice over the interior (block (96a + 8i + 4, 96b + 8j + 4)) holds fewer than 16

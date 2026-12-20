@@ -238,7 +238,10 @@ export interface ProtoWriter {
   commitProto(): void;
 }
 
-/** The 3 × 3 columns around (cx, cz) (SP3a spec §3.5); `dx`, `dz` ∈ {−1, 0, 1}. Consumed from SP4. */
+/**
+ * The columns around (cx, cz) (SP3a spec §3.5), integer offsets: `proto` answers for |dx|, |dz| ≤ `SETTLE_RADIUS` (D's
+ * settle window, its 5 × 5: SP7f), `final` for the 3 × 3 (light and mesh); beyond, a `RangeError`. Consumed from SP4.
+ */
 export interface NeighborhoodReader {
   readonly cx: number;
   readonly cz: number;

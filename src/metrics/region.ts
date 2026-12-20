@@ -7,6 +7,7 @@
  * import both), so `genRegionDInProcess` decorates a window's interior in process as the workers do, and
  * `finalFluidHash` digests the settled fluid (`sp7a.region.D.water`).
  */
+import { SETTLE_RADIUS } from '../core/constants';
 import { createFnv64, type Fnv64 as Fnv64T, type Hash64 } from '../core/hash';
 import type { GenContext } from '../gen/context';
 import { decorateStage } from '../gen/pipeline/decorateStage';
@@ -17,6 +18,7 @@ import type { VoxelStore } from '../world/store/store';
 const CREATE_FNV = createFnv64;
 const DECORATE = decorateStage;
 const TERRAIN = terrainStage;
+const R = SETTLE_RADIUS;
 
 const NEVER = (): boolean => false;
 /** Dense block sections are hashed through a byte view of their slot when the platform is little-endian. */
@@ -60,7 +62,7 @@ export function genRegionInProcess(store: VoxelStore, ctx: GenContext, cx0: numb
  * The D job of (cx, cz) (SP4a spec §2.3): `reopenColumn(cx, cz, 1)`, the D skeleton over `store.neighborhood(cx, cz)`
  * (§3), then `commit(2)`. True when the column was committed at Decorated. A stop (false) or a throw leaves the
  * column at Proto with its versions unchanged: the skeleton writes nothing before its shares, and nothing is committed.
- * Throws when the column is not at Proto (`reopenColumn`) or a source column of its 3 × 3 is missing.
+ * Throws when the column is not at Proto (`reopenColumn`) or a source column of its 5 × 5 is missing.
  * SP5a (spec §2.5, D21): `diff`, the column's edit entries from the sim, is overlaid by `decorateStage` (null: none).
  */
 export function fillColumnD(store: VoxelStore, ctx: GenContext, cx: number, cz: number, stop: () => boolean, diff: ColumnDiff | null = null): boolean {
@@ -72,15 +74,16 @@ export function fillColumnD(store: VoxelStore, ctx: GenContext, cx: number, cz: 
 
 /**
  * `genRegionInProcess` over the w × h window at (cx0, cz0), then `fillColumnD` (never stopped, no diff) for every column
- * of its interior, the window without its outer ring ((w − 2) × (h − 2) at (cx0 + 1, cz0 + 1), cz outer, cx inner), each
- * from its own 3 × 3 at Proto (SP7a spec §13.4). Throws when the window has no interior (w or h below 3).
+ * of its interior, the window without its `SETTLE_RADIUS` outer rings ((w − 4) × (h − 4) at (cx0 + 2, cz0 + 2), cz outer,
+ * cx inner), each from its own 5 × 5 at Proto (SP7a spec §13.4; SP7f). Throws when the window has no interior (w or h
+ * below 5).
  */
 export function genRegionDInProcess(store: VoxelStore, ctx: GenContext, cx0: number, cz0: number, w: number, h: number): void {
   checkRegion('genRegionDInProcess', w, h);
-  if (w < 3 || h < 3) throw new RangeError(`genRegionDInProcess: a ${w} × ${h} window has no interior`);
+  if (w <= 2 * R || h <= 2 * R) throw new RangeError(`genRegionDInProcess: a ${w} × ${h} window has no interior`);
   genRegionInProcess(store, ctx, cx0, cz0, w, h);
-  for (let cz = cz0 + 1; cz < cz0 + h - 1; cz++) {
-    for (let cx = cx0 + 1; cx < cx0 + w - 1; cx++) fillColumnD(store, ctx, cx, cz, NEVER);
+  for (let cz = cz0 + R; cz < cz0 + h - R; cz++) {
+    for (let cx = cx0 + R; cx < cx0 + w - R; cx++) fillColumnD(store, ctx, cx, cz, NEVER);
   }
 }
 

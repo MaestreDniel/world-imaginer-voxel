@@ -29,7 +29,7 @@
  * a thread marked dead (`markDead`) throws `StoreCorrupt` (SP4b spec §2.6).
  * `gen` imports only the types of `api.ts`, never this file.
  */
-import { REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS } from '../../core/constants';
+import { REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS, SETTLE_RADIUS } from '../../core/constants';
 import { AIR, BEDROCK, PASS } from '../blocks/index';
 import type {
   AuxBView, AuxView, ColumnView, ColumnWriter, CommitStatus, EditWriter, HeightmapKind, NeighborhoodReader, ProtoWriter,
@@ -826,20 +826,20 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
     },
 
     neighborhood(cx, cz) {
-      const check = (dx: number, dz: number): void => {
-        if ((dx !== -1 && dx !== 0 && dx !== 1) || (dz !== -1 && dz !== 0 && dz !== 1)) {
-          throw new RangeError(`store: neighbour (${dx}, ${dz}) outside the 3 × 3`);
+      const check = (dx: number, dz: number, r: number): void => {
+        if ((dx | 0) !== dx || (dz | 0) !== dz || dx < -r || dx > r || dz < -r || dz > r) {
+          throw new RangeError(`store: neighbour (${dx}, ${dz}) outside the ${2 * r + 1} × ${2 * r + 1}`);
         }
       };
       return {
         cx,
         cz,
         proto(dx, dz) {
-          check(dx, dz);
+          check(dx, dz, SETTLE_RADIUS);
           return store.proto(cx + dx, cz + dz);
         },
         final(dx, dz) {
-          check(dx, dz);
+          check(dx, dz, 1);
           return store.final(cx + dx, cz + dz);
         },
         versions() {

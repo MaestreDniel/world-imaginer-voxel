@@ -6,6 +6,7 @@ import { seedFromInput } from '../../src/core/seed';
 import {
   createCoordinator, createCoordinatorCounts, worldJobsOf, type StreamCamera, type StreamEvent,
 } from '../../src/engine/coordinator';
+import { KEEP_VOXELS_EXTRA } from '../../src/engine/rings';
 import { createSimClient } from '../../src/engine/simClient';
 import { createThrottle } from '../../src/engine/throttle';
 import { createWorkerPool } from '../../src/engine/workerPool';
@@ -54,7 +55,7 @@ import { testRng } from '../harness/stats';
  *   640 columns east (a multiple of the torus: every new T waits on an old column's record) until the edited columns'
  *   3 × 3s are freed and the disc is filled; back until filled; **the race:** an edit posted with a 20 ms reply, then
  *   the teleport in the same frame, the same way out and back; **the neighbour:** a torch on the east border of the
- *   spawn's column, then the camera rd + 5 columns west, so that the column across that border (with its two diagonal
+ *   spawn's column, then the camera rd + 6 columns west, so that the column across that border (with its two diagonal
  *   neighbours, the disc's edge being straight there) leaves keepVoxels and is freed while the torch's column stays,
  *   then back until filled, so the neighbour is regenerated beside the torch. After each return every edited voxel is
  *   read against its latest accepted value (`sessionStale` counts those that differ) and every column of each edited
@@ -480,7 +481,7 @@ async function measureE5(): Promise<E5Result> {
       const placedTorch = post(x, y, z, val(TORCH), 'the neighbour\'s torch');
       await until(() => !path.pending(), 'the neighbour\'s torch');
       await placedTorch;
-      moveTo(C0[0] - (E5_RD + 5), C0[1]);
+      moveTo(C0[0] - (E5_RD + KEEP_VOXELS_EXTRA), C0[1]);
       await until(() => store.holder(C0[0] + 1, C0[1]) !== 'self', 'the neighbour freed');
       expect(store.holder(C0[0], C0[1]), 'the torch\'s column stays').toBe('self');
       for (const [dx, dz] of [[-1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]] as const) {

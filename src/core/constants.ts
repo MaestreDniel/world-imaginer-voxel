@@ -237,8 +237,8 @@ export const CAVE_SLICE_SOLID = 16;
 
 /**
  * The fluid rules' numbers (SP7a spec §4.1, D22; `world/blocks/fluidRules.ts`): each front's horizontal distance cap
- * (water 12, lava 14), the nearest-drop search reach (water 4, lava 2; cap + search = 16, the 3 × 3's margin around K),
- * the level step per block sideways (water 1, lava 2) and the last level reached (water 7; lava 6, so lava's levels are
+ * (water 12, lava 14), the nearest-drop search reach (water 4, lava 2; cap + search = 16, half the settle window's margin
+ * around K, `SETTLE_RADIUS`), the level step per block sideways (water 1, lava 2) and the last level reached (water 7; lava 6, so lava's levels are
  * 0, 2, 4, 6 and it reaches 3 blocks, Minecraft's overworld lava, **MC (memory)**). Here rather than in `gen/fluids/`,
  * which exports functions and types only (gen exports no numeric data): gen, the harness and SP7c's sim read them.
  */
@@ -250,6 +250,12 @@ export const FLUID_STEP_WATER = 1;
 export const FLUID_STEP_LAVA = 2;
 export const FLUID_LAST_LEVEL_WATER = 7;
 export const FLUID_LAST_LEVEL_LAVA = 6;
+/**
+ * The settle's radius, columns (SP7f spec §6.2, decision 2): D of a column reads the protos of its 5 × 5, and the terrain
+ * ring, the kept disc, the store's proto reader and the coordinator's waits and pins of protos follow it. Light and mesh
+ * keep their 3 × 3.
+ */
+export const SETTLE_RADIUS = 2;
 /**
  * The walk's wade depth, blocks (SP7a spec §9.2, D15; Spec correction 15; `player/walk.ts`): a voxel's fluid counts for
  * the body only when its surface (y + `surfaceHeight`) is more than this above the feet, so a body on the ground (feet

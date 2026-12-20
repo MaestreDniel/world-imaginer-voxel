@@ -135,7 +135,7 @@ describe('sp7a.region.D.water (§13.4, §15.3, Task 32)', () => {
     expect([r.cx0 + 2, r.cz0 + 2, r.size - 4]).toEqual([6 * SETTLE_WINDOW_GOLDEN.a, 6 * SETTLE_WINDOW_GOLDEN.b, 6]);
   });
 
-  test('is the FNV-1a 64 of the interior\'s final fluid (cz outer, cx inner; per column its 24 sections\' 4096 fluid bytes, uniform sections expanded), each column decorated from its own 3 × 3 (the region harness\'s D, spiral order)', async () => {
+  test('is the FNV-1a 64 of the interior\'s final fluid (cz outer, cx inner; per column its 24 sections\' 4096 fluid bytes, uniform sections expanded), each column decorated from its own 5 × 5 (the region harness\'s D, spiral order)', async () => {
     const [cx0, cz0] = [6 * SETTLE_WINDOW_GOLDEN.a, 6 * SETTLE_WINDOW_GOLDEN.b];
     const { view } = await genRegion({ seed: '42', params: resolveProfile('default'), cx0, cz0, w: 6, h: 6, upTo: 'D', order: 'spiral', threads: 1 });
     const parts: Uint8Array[] = [];
@@ -155,20 +155,21 @@ describe('sp7a.region.D.water (§13.4, §15.3, Task 32)', () => {
     }
     const all = new Uint8Array(parts.length * 4096);
     parts.forEach((p, i) => all.set(p, 4096 * i));
-    expect(settleWindowWaterDigest()).toBe(hex64(fnv1a64Bytes(all)));
-    expect(computeSp7aGolden('sp7a.region.D.water')).toBe(settleWindowWaterDigest());
-    expect(computeAnyGolden('sp7a.region.D.water')).toBe(settleWindowWaterDigest());
+    const digest = settleWindowWaterDigest();
+    expect(digest).toBe(hex64(fnv1a64Bytes(all)));
+    expect(computeSp7aGolden('sp7a.region.D.water')).toBe(digest);
+    expect(computeAnyGolden('sp7a.region.D.water')).toBe(digest);
     // The hash covers the settle: the interior's final fluid differs from its proto (measured at Task 32: 650 voxels).
     expect(settled).toBeGreaterThan(0);
   }, 120_000);
 
-  test('genRegionDInProcess needs an interior (w and h at least 3); finalFluidHash throws on a column below Decorated', () => {
+  test('genRegionDInProcess needs an interior (w and h at least 5); finalFluidHash throws on a column below Decorated', () => {
     const ctx = createGenContext(seedFromInput('42'), resolveProfile('default'));
-    expect(() => genRegionDInProcess(createStore({ shared: false }), ctx, 0, 0, 2, 6)).toThrow(/has no interior/);
-    expect(() => genRegionDInProcess(createStore({ shared: false }), ctx, 0, 0, 6, 2)).toThrow(/has no interior/);
+    expect(() => genRegionDInProcess(createStore({ shared: false }), ctx, 0, 0, 4, 6)).toThrow(/has no interior/);
+    expect(() => genRegionDInProcess(createStore({ shared: false }), ctx, 0, 0, 6, 4)).toThrow(/has no interior/);
     const store = createStore({ shared: false });
-    genRegionDInProcess(store, ctx, 0, 0, 3, 3);
-    expect(finalFluidHash(store, 1, 1, 1, 1)).toEqual(finalFluidHash(store, 1, 1, 1, 1));
+    genRegionDInProcess(store, ctx, 0, 0, 5, 5);
+    expect(finalFluidHash(store, 2, 2, 1, 1)).toEqual(finalFluidHash(store, 2, 2, 1, 1));
     expect(() => finalFluidHash(store, 0, 0, 2, 2)).toThrow(/column \(0, 0\) has no final set/);
   }, 60_000);
 });

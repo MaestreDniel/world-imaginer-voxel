@@ -355,7 +355,7 @@ describe('the dump of D and L regions (SP4a spec §9.2, format 3; ruling P31)', 
   });
 
   /**
-   * A 3 × 3 around (0, 0) built through setProto: stone below y 60, air above, a water source at (8, 75, 8) of the
+   * A 5 × 5 around (0, 0) built through setProto: stone below y 60, air above, a water source at (8, 75, 8) of the
    * centre in a stone face (lx ≥ 8, y 60 … 79) that falls west into the open (a spring by its shape, SP7b spec §3.4);
    * D settles the centre, and its step 2b gives it a reveal slot (SP7b D19).
    */
@@ -363,8 +363,8 @@ describe('the dump of D and L regions (SP4a spec §9.2, format 3; ruling P31)', 
     const src = createStore({ shared: false, maxBlockBytes: 16 * MiB, maxByteBytes: 16 * MiB });
     const blocks = new Uint16Array(4096);
     const fluid = new Uint8Array(4096);
-    for (let cz = -1; cz <= 1; cz++) {
-      for (let cx = -1; cx <= 1; cx++) {
+    for (let cz = -2; cz <= 2; cz++) {
+      for (let cx = -2; cx <= 2; cx++) {
         const w = src.claimColumn(cx, cz, 0);
         for (let sy = 0; sy < 24; sy++) {
           for (let i = 0; i < 4096; i++) {

@@ -23,7 +23,7 @@
  * same genKey, then the reply delivered: the column is Decorated, no D is issued for it again, and its L runs and
  * succeeds); Review Focus 2's aquifer half (SP7a): an aquifer Apply (`aquifer.barrierBand`, the default + 5) issued after
  * 5 D jobs of the fill a terrain Apply starts, compared on the final params, with every D of the applied generation
- * reading nine protos committed under it (the jobs' wrapper records each T's generation and each D's 3 × 3 at its
+ * reading the 5 × 5 protos committed under it (the jobs' wrapper records each T's generation and each D's 5 × 5 at its
  * issue); Review Focus 2's spring half (SP7a, Task 19): the params reset to the profile's and the camera teleported to
  * the 7 × 7 window centred on `SPRING_AT` (the spawn's window holds no water spring at any `tries`), where the spring
  * Apply (`springs.water.tries`, the default + 2) adds a spring, asserted on `genRegion`; the Apply undone after
@@ -32,6 +32,7 @@
  */
 import { Worker } from 'node:worker_threads';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { SETTLE_RADIUS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
 import type { Params } from '../../src/core/params/schema';
 import {
@@ -197,7 +198,7 @@ interface World {
 let world: World | null = null;
 /** Per column (colKey), the generation of its last T that settled 'ok' (its proto's epoch in the store). */
 const tGeneration = new Map<number, number>();
-/** Each D at its issue: its column, the pool's generation and the generations of its 3 × 3's protos, (dz, dx) order. */
+/** Each D at its issue: its column, the pool's generation and the generations of its 5 × 5's protos, (dz, dx) order. */
 const dReads: Array<{ readonly cx: number; readonly cz: number; readonly generation: number; readonly sources: number[] }> = [];
 const events: StreamEvent[] = [];
 const problems: string[] = [];
@@ -322,7 +323,9 @@ beforeAll(async () => {
       inFlight++;
       if (stage === 'D') {
         const sources: number[] = [];
-        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) sources.push(tGeneration.get(colKey(cx + dx, cz + dz)) ?? -1);
+        for (let dz = -SETTLE_RADIUS; dz <= SETTLE_RADIUS; dz++) {
+          for (let dx = -SETTLE_RADIUS; dx <= SETTLE_RADIUS; dx++) sources.push(tGeneration.get(colKey(cx + dx, cz + dz)) ?? -1);
+        }
         dReads.push({ cx, cz, generation: inner.generation(), sources });
       }
       const job = inner.run(stage, cx, cz, protoOnly, edit);
@@ -581,7 +584,7 @@ describe('Apply v1 on the real store (SP4c spec §8.5)', () => {
     expect([epoch, applied.from]).toEqual([applied.epoch, 'T']);
     expect(w.session.state.params.aquifer.barrierBand).toBe(BARRIER_APPLIED);
     expect(windowHash()).toBe(await expected(w.session.state.params));
-    // The epoch check: every D issued under the aquifer Apply's generation read nine protos committed under it.
+    // The epoch check: every D issued under the aquifer Apply's generation read 5 × 5 protos committed under it.
     const stale = dReads.filter((d) => d.generation >= applied.generation && d.sources.some((g) => g < applied.generation));
     expect(stale.map((d) => `D (${d.cx}, ${d.cz}) at ${d.generation}: ${d.sources.join(' ')}`)).toEqual([]);
     expect(dReads.filter((d) => d.generation >= applied.generation).length).toBeGreaterThan(0);
@@ -628,7 +631,7 @@ describe('Apply v1 on the real store (SP4c spec §8.5)', () => {
     expect([epoch, undone.from]).toEqual([undone.epoch, 'T']);
     expect(JSON.stringify(w.session.state.params)).toBe(before);
     expect(windowHash()).toBe(beforeHash);
-    // The epoch check: every D issued under the undo's generation read nine protos committed under it.
+    // The epoch check: every D issued under the undo's generation read 5 × 5 protos committed under it.
     const stale = dReads.filter((d) => d.generation >= undone.generation && d.sources.some((g) => g < undone.generation));
     expect(stale.map((d) => `D (${d.cx}, ${d.cz}) at ${d.generation}: ${d.sources.join(' ')}`)).toEqual([]);
     expect(dReads.filter((d) => d.generation >= undone.generation).length).toBeGreaterThan(0);

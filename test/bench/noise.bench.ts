@@ -53,7 +53,7 @@ import { createRevealQuadList, fluidDepths, meshFluid, type RevealSection } from
 import { DEFAULT_MESH_TABLES, meshSolid, type MeshOptions } from '../../src/mesh/greedy';
 import type { NeighborhoodReader } from '../../src/world/store/api';
 import { copyLightRegion, copyPaddedSection, PAD_VOXELS, padIndex } from '../../src/world/store/padded';
-import { CAVE_KIND, caveKindOf, MIN_Y, PART_BUDGET, REQUEST_BUDGET, REVEAL_ALWAYS, REVEAL_HEADER_WORDS, REVEAL_NEVER, SIM_MAX_UPDATES } from '../../src/core/constants';
+import { CAVE_KIND, caveKindOf, MIN_Y, PART_BUDGET, REQUEST_BUDGET, REVEAL_ALWAYS, REVEAL_HEADER_WORDS, REVEAL_NEVER, SETTLE_RADIUS, SIM_MAX_UPDATES } from '../../src/core/constants';
 import { revealEntryHop, revealEntryIndex, revealEntryOffset } from '../../src/core/revealEntry';
 import { caveReadersOf, nearestCave, tagColumn } from '../../src/gen/caves/tags';
 import { carverParamsOf, carverPath, type CarverKind } from '../../src/gen/caves/carvers';
@@ -787,7 +787,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   if (runs('terrain.islands')) expect(ic, 'terrain.islands: one probe, one warm-up and 256 timed calls, each on its own precomputed column').toBe(1 + ISLANDS_RUN.warmupIterations + ISLANDS_RUN.iterations);
 
   // SP4a §9.3: the region R of the light and mesh rows, 18 × 18 columns with its corner at terrain.real's first
-  // candidate (tc = 1), generated outside the timing on one shared store: T on R grown by one ring, D on R. Its 16 × 16
+  // candidate (tc = 1), generated outside the timing on one shared store: T on R grown by two rings, D on R. Its 16 × 16
   // interior has its 3 × 3 at Decorated, so each of those 256 columns can run the light job.
   const worldGen = createGenContext(seedFromInput('42'), DEFAULTS);
   const worldStore = createStore({ shared: true });
@@ -796,7 +796,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   /** The rows on the region R (the paste and relight rows on its lit columns, mesh.section and mesh.xray on its sections). */
   const litRows: readonly BenchRow[] = ['mesh.section', 'mesh.xray', 'relight.edit', 'paste.max', 'paste.maxLit'];
   if (runs('light.column', ...litRows)) {
-    for (let z = rz0 - 1; z < rz0 + 19; z++) for (let x = rx0 - 1; x < rx0 + 19; x++) fillColumnT(worldStore, worldGen, x, z, never);
+    for (let z = rz0 - 2; z < rz0 + 20; z++) for (let x = rx0 - 2; x < rx0 + 20; x++) fillColumnT(worldStore, worldGen, x, z, never);
     for (let z = rz0; z < rz0 + 18; z++) {
       for (let x = rx0; x < rx0 + 18; x++) if (!fillColumnD(worldStore, worldGen, x, z, never)) throw new Error(`D of (${x}, ${z}) stopped`);
     }
@@ -823,9 +823,9 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   // SP7a §13.5 (D14, D32; rulings P43): light.column.lava — light.column's job and protocol (LIGHT_RUN, `mayEmit` false,
   // cyclic, each column timed once) on 256 columns whose light region holds generated lava, so `lightRegion` runs the
   // block-light BFS from the lava (`anyLava` opens it, spec §9.1) after the sky's. The columns are found by a scan and
-  // their area pinned (`LAVA_AREA`), generated outside the timing on a store of their own: T on the area grown by two
-  // rings, D on it grown by one, so each column of the area has its 3 × 3 at Decorated. The scan (Task 42, seed '42',
-  // profile default, T on every column of the 128 × 128 chunks x, z in −64 … 63): no 18 × 18 region's 256 interior
+  // their area pinned (`LAVA_AREA`), generated outside the timing on a store of their own: T on the area grown by
+  // three rings, D on it grown by one, so each column of the area has its 3 × 3 at Decorated. The scan (Task 42, seed
+  // '42', profile default, T on every column of the 128 × 128 chunks x, z in −64 … 63): no 18 × 18 region's 256 interior
   // columns all hold lava in their 3 × 3 (the most, 240, by the columns' proto lava, which bounds the light region's
   // from above but for D's flowing lava; 20 % of the columns hold lava, 63 % of the 3 × 3s), so rulings P43's fallback
   // applies: the smallest square holding 256 such columns is 17 × 17, the first of them (the most such columns, then
@@ -836,7 +836,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   const lavaStore = createStore({ shared: true });
   const { cx0: lx0, cz0: lz0, size: lSize } = LAVA_AREA;
   if (runs('light.column.lava')) {
-    for (let z = lz0 - 2; z < lz0 + lSize + 2; z++) for (let x = lx0 - 2; x < lx0 + lSize + 2; x++) fillColumnT(lavaStore, lavaGen, x, z, never);
+    for (let z = lz0 - 3; z < lz0 + lSize + 3; z++) for (let x = lx0 - 3; x < lx0 + lSize + 3; x++) fillColumnT(lavaStore, lavaGen, x, z, never);
     for (let z = lz0 - 1; z < lz0 + lSize + 1; z++) {
       for (let x = lx0 - 1; x < lx0 + lSize + 1; x++) if (!fillColumnD(lavaStore, lavaGen, x, z, never)) throw new Error(`light.column.lava: D of (${x}, ${z}) stopped`);
     }
@@ -874,10 +874,10 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   }, LIGHT_RUN, () => { llc = 0; });
   if (runs('light.column.lava')) expect(llc, 'light.column.lava: one probe, one warm-up and 256 timed calls, each column timed once').toBe(1 + LIGHT_RUN.warmupIterations + LIGHT_RUN.iterations);
   // SP7a §13.5 (D32): decorate.column — D with its settle, as `fillColumnD` runs it (`reopenColumn` at Proto, then
-  // `decorateStage` over the 3 × 3's proto views) but never committed, so a column can be decorated again: D's
+  // `decorateStage` over the 5 × 5's proto views) but never committed, so a column can be decorated again: D's
   // `clearGeneratedFluid` releases the layer a run left and its shares replace the final entries. On the 256 interior
   // columns of light.column's region and the 36 interior columns of the first settle window (`SETTLE_WINDOWS[0]`,
-  // `settleWindowAt`), their 3 × 3s generated to T on a store of their own. Each call times the reopen and the stage;
+  // `settleWindowAt`), their 5 × 5s generated to T on a store of their own. Each call times the reopen and the stage;
   // the store's limbo is drained untimed after it. Each column's visits (`decorateStatsInto`: the settle's pops, the same
   // on every run of it) are logged at p50 / p99 against master's 20k; one probe, one warm-up and one timed call per
   // column, cyclic. Recorded against master's D ≤ 3 / 8 ms (gated in SP8b), only the ratio gated. SP7b §13.3: re-measured
@@ -893,8 +893,8 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   }
   const decT = new Set<string>();
   for (const [x, z] of runs('decorate.column', 'reveal.table') ? decCols : []) {
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -SETTLE_RADIUS; dz <= SETTLE_RADIUS; dz++) {
+      for (let dx = -SETTLE_RADIUS; dx <= SETTLE_RADIUS; dx++) {
         const key = `${x + dx},${z + dz}`;
         if (decT.has(key)) continue;
         decT.add(key);
@@ -962,22 +962,27 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   // SP7b §13.3: reveal.table — D's step 2b alone, `arrivalTable` (the arrival BFS per spring column, spec §3.2) on the
   // first settle window's spring column K: the first of the window's 36 interior columns, in (cz, cx) order, whose D
   // above found spring flow (reveal entries) and whose own column holds a spring. Untimed, on decorate.column's store
-  // (each interior column's 3 × 3 at Proto): the 48 × 48 proto window around K over the nine views' sections, as D's
+  // (each interior column's 5 × 5 at Proto): the 80 × 80 proto window around K over its views' sections, as D's
   // settle reads it; its seeds, every fluid voxel of the window beside a seed target below or across a face inside the
   // window (§1.7's test over the whole window: D's in-column and cross-column seeds together), ascending; the springs
   // among them (`findSprings`); and K's spring flow from the two-phase settle (`settleWindow` with the springs and a flow
   // sink). Each call times `arrivalTable` alone into an output and scratch reused across calls, as a worker's D reuses
   // them; its entry count and springs are checked against D's own for K (`decorateStatsInto` above).
-  /** The proto window of the 3 × 3 around `nb`'s column (x, z from 16·(c − 1), 48 wide), as D's settle reads it. */
+  /** The settle window's side in columns and width in voxels. */
+  const side = 2 * SETTLE_RADIUS + 1;
+  const width = 16 * side;
+  /** The proto window around `nb`'s column (x, z from 16·(c − SETTLE_RADIUS), `width` wide), as D's settle reads it. */
   const protoWindowOf = (nb: NeighborhoodReader): SettleSource => {
-    const x0 = 16 * (nb.cx - 1);
-    const z0 = 16 * (nb.cz - 1);
+    const x0 = 16 * (nb.cx - SETTLE_RADIUS);
+    const z0 = 16 * (nb.cz - SETTLE_RADIUS);
     const blocks: Array<Uint16Array | number> = [];
     const fluid: Array<Uint8Array | number> = [];
     const cave: Array<Uint8Array | number> = [];
-    for (let col = 0; col < 9; col++) {
-      const v = nb.proto((col % 3) - 1, ((col / 3) | 0) - 1);
-      if (v === null) throw new Error(`reveal.table: column (${nb.cx + (col % 3) - 1}, ${nb.cz + ((col / 3) | 0) - 1}) is not at Proto`);
+    for (let col = 0; col < side * side; col++) {
+      const dx = (col % side) - SETTLE_RADIUS;
+      const dz = ((col / side) | 0) - SETTLE_RADIUS;
+      const v = nb.proto(dx, dz);
+      if (v === null) throw new Error(`reveal.table: column (${nb.cx + dx}, ${nb.cz + dz}) is not at Proto`);
       for (let sy = 0; sy < 24; sy++) {
         blocks.push(v.sectionBlocks(sy));
         fluid.push(v.sectionFluid(sy));
@@ -988,17 +993,17 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
       const u = x - x0;
       const w = z - z0;
       const yy = y - MIN_Y;
-      const e = a[((w >> 4) * 3 + (u >> 4)) * 24 + (yy >> 4)]!;
+      const e = a[((w >> 4) * side + (u >> 4)) * 24 + (yy >> 4)]!;
       return typeof e === 'number' ? e : e[((yy & 15) << 8) | ((w & 15) << 4) | (u & 15)]!;
     };
     return {
-      x0, z0, x1: x0 + 48, z1: z0 + 48,
+      x0, z0, x1: x0 + width, z1: z0 + width,
       block: (x, y, z) => read(blocks, x, y, z),
       fluid: (x, y, z) => read(fluid, x, y, z),
       cave: (x, y, z) => read(cave, x, y, z),
     };
   };
-  /** The window's seeds, packed as `settleWindow` reads them (W = 48), ascending. */
+  /** The window's seeds, packed as `settleWindow` reads them (W = `width`), ascending. */
   const windowSeedsOf = (src: SettleSource): Int32Array => {
     const target = (x: number, y: number, z: number): boolean =>
       x >= src.x0 && x < src.x1 && z >= src.z0 && z < src.z1 && y >= MIN_Y && isPassable(src.block(x, y, z)) && src.fluid(x, y, z) === NO_FLUID;
@@ -1008,7 +1013,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
         for (let x = src.x0; x < src.x1; x++) {
           if (src.fluid(x, y, z) === NO_FLUID) continue;
           if (target(x, y - 1, z) || target(x - 1, y, z) || target(x + 1, y, z) || target(x, y, z - 1) || target(x, y, z + 1)) {
-            out.push(((y - MIN_Y) * 48 + (z - src.z0)) * 48 + (x - src.x0));
+            out.push(((y - MIN_Y) * width + (z - src.z0)) * width + (x - src.x0));
           }
         }
       }
@@ -1036,7 +1041,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
       const found = new Int32Array(seeds.length);
       const springs = found.slice(0, findSprings(src, seeds, seeds.length, found));
       // A spring of K: its packed key's x and z inside the window's middle column.
-      if (!Array.from(springs).some((key) => (key % 48) >> 4 === 1 && ((key / 48 | 0) % 48) >> 4 === 1)) continue;
+      if (!Array.from(springs).some((key) => (key % width) >> 4 === SETTLE_RADIUS && ((key / width | 0) % width) >> 4 === SETTLE_RADIUS)) continue;
       revealK = k;
       revealSrc = src;
       revealSeeds = seeds;
@@ -1048,7 +1053,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     const flowKeyList: number[] = [];
     const flowTypeList: number[] = [];
     const settleVisits = settleWindow(revealSrc!, revealSeeds, revealSeeds.length, revealBox, { set: () => {} }, createSettleScratch(), never, FLUID_MODE,
-      revealSprings, revealSprings.length, { flow: (x, y, z, type) => { flowKeyList.push(((y - MIN_Y) * 48 + (z - revealSrc!.z0)) * 48 + (x - revealSrc!.x0)); flowTypeList.push(type); } });
+      revealSprings, revealSprings.length, { flow: (x, y, z, type) => { flowKeyList.push(((y - MIN_Y) * width + (z - revealSrc!.z0)) * width + (x - revealSrc!.x0)); flowTypeList.push(type); } });
     expect(settleVisits, 'reveal.table: the two-phase settle converges').toBeGreaterThan(0);
     revealFlowKeys = Int32Array.from(flowKeyList);
     const revealFlowTypes = Uint8Array.from(flowTypeList);
@@ -1081,7 +1086,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   // SP7a §13.5 (D32; rulings P42): the sample gains flowing water and lava, the non-trivial sections of the 6 × 6
   // interiors of the first two settle windows (`SETTLE_WINDOWS[0]`, the coast with its spills, a spring's falls and a
   // flooded cave's border, and `SETTLE_WINDOWS[1]`, the water/lava contact with its flowing lava), each window's 10 × 10
-  // (`settleWindowAt`) generated outside the timing on a store of their own: T on it grown by one ring, D on it, L on
+  // (`settleWindowAt`) generated outside the timing on a store of their own: T on it grown by two rings, D on it, L on
   // its 8 × 8 inner columns, so each interior column's 3 × 3 is Published. Each window's sections in (cz, cx, sy) order
   // after the region's; their sections holding flowing fluid (a level above 0 or falling) are counted for the log.
   const winGen = createGenContext(seedFromInput('42'), DEFAULTS);
@@ -1091,7 +1096,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   let winLava = 0;
   for (const w of meshRows ? SETTLE_WINDOWS.slice(0, 2) : []) {
     const r = settleWindowAt(w.a, w.b);
-    for (let z = r.cz0 - 1; z < r.cz0 + r.size + 1; z++) for (let x = r.cx0 - 1; x < r.cx0 + r.size + 1; x++) fillColumnT(winStore, winGen, x, z, never);
+    for (let z = r.cz0 - 2; z < r.cz0 + r.size + 2; z++) for (let x = r.cx0 - 2; x < r.cx0 + r.size + 2; x++) fillColumnT(winStore, winGen, x, z, never);
     for (let z = r.cz0; z < r.cz0 + r.size; z++) {
       for (let x = r.cx0; x < r.cx0 + r.size; x++) if (!fillColumnD(winStore, winGen, x, z, never)) throw new Error(`mesh.section: D of (${x}, ${z}) stopped`);
     }

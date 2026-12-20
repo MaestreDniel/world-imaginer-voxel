@@ -116,8 +116,8 @@ describe('genRegion up to L and MESH on 4 threads (SP4a spec §9.2, rulings P31,
       expect(r.view.store.shared, what).toBe(what.endsWith('/4'));
       expect(regionDiff(r.view, ref.view), what).toBeNull();
       expect(r.view.litHash(), what).toBe(ref.view.litHash());
-      // T on 8 × 8, D on 6 × 6, L on 4 × 4: 116 jobs, spread over the four threads.
-      expect(r.columnsPerThread.reduce((s, n) => s + n, 0), what).toBe(116);
+      // T on 10 × 10, D on 6 × 6, L on 4 × 4: 152 jobs, spread over the four threads.
+      expect(r.columnsPerThread.reduce((s, n) => s + n, 0), what).toBe(152);
       if (what.endsWith('/4')) for (const n of r.columnsPerThread) expect(n, what).toBeGreaterThan(0);
       for (let cz = 1; cz < 5; cz++) {
         for (let cx = -2; cx < 2; cx++) {

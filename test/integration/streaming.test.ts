@@ -8,9 +8,9 @@
  *
  * - After the first fill, the 7 × 7 window centred on the spawn column (inside the RD 4 MESH disc) has the
  *   `litRegionHash` of `genRegion` at upTo 'L' over the same window.
- * - The camera flies 24 columns east (the start unloads: 24 > RD + 5.5) and back, one column at a time, each step held
+ * - The camera flies 24 columns east (the start unloads: 24 > RD + 6.5) and back, one column at a time, each step held
  *   until the coordinator's fill around it (so the D set moves under freed protos and `T(protoOnly)` runs); the
- *   window's hash is equal again. A wrapper around the jobs checks, at each D's issue, that its nine columns have live
+ *   window's hash is equal again. A wrapper around the jobs checks, at each D's issue, that its 5 × 5 columns have live
  *   protos, and, at each `T(protoOnly)`'s result, that the regenerated proto's blocks and fluid equal its final set's
  *   section by section (the final set still shares the original proto's slots, D11, so this compares with the original).
  * - After `dispose()` and every job settled, every thread's limbo drains to 0 (bounded, 5 s) and every pool slot is
@@ -18,10 +18,11 @@
  * - SP7a: the `T(protoOnly)` check skips the fluid of the sections D's settle changed (their final fluid is the settled
  *   one); Review Focus 5's flight (shuffled steps, a teleport, RD 4 → 6 → 4) over DT1's first settle window (settled
  *   sections and a water spring, Task 19) equals `genRegion` on its inner 6 × 6, with no D issued while a column of its
- *   3 × 3 was below Proto.
+ *   5 × 5 was below Proto.
  */
 import { Worker } from 'node:worker_threads';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { SETTLE_RADIUS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { createCoordinator, worldJobsOf, type CoordinatorJobs, type StreamCamera, type StreamEvent } from '../../src/engine/coordinator';
@@ -41,7 +42,7 @@ const MiB = 1 << 20;
 const RD = 4;
 /** The 7 × 7 window centred on the spawn column (0, 0): its corners (±3, ±3) lie inside the RD 4 MESH disc (18 ≤ 20.25). */
 const WIN = { cx0: -3, cz0: -3, w: 7, h: 7 } as const;
-/** Columns flown east and back: the start's columns then lie beyond keepVoxels (RD + 5.5). */
+/** Columns flown east and back: the start's columns then lie beyond keepVoxels (RD + 6.5). */
 const FLIGHT = 24;
 /** One frame's turn of the event loop, in ms. */
 const FRAME_MS = 2;
@@ -76,7 +77,7 @@ function spawnNode(): WorkerLike {
 
 /** What the jobs wrapper saw. */
 interface Probe {
-  /** D jobs issued, and the D jobs issued with a column of their 3 × 3 without a live proto. */
+  /** D jobs issued, and the D jobs issued with a column of their 5 × 5 without a live proto. */
   d: number;
   deadProtos: string[];
   /** `T(protoOnly)` results, and the regenerated columns whose proto differs from their final set. */
@@ -120,7 +121,7 @@ function protoVersusFinal(store: VoxelStore, cx: number, cz: number): string | n
 }
 
 /**
- * The coordinator's jobs, watched: at each D's issue the nine protos it reads are checked live (spec §3.7), and at each
+ * The coordinator's jobs, watched: at each D's issue the 5 × 5 protos it reads are checked live (spec §3.7), and at each
  * `T(protoOnly)`'s result the regenerated proto is compared with its final set (before the coordinator's settle sees
  * it, so nothing has freed it yet).
  */
@@ -129,8 +130,8 @@ function watched(inner: CoordinatorJobs, store: VoxelStore, probe: Probe): Coord
     run(stage, cx, cz, protoOnly, edit) {
       if (stage === 'D') {
         probe.d++;
-        for (let dz = -1; dz <= 1; dz++) {
-          for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -SETTLE_RADIUS; dz <= SETTLE_RADIUS; dz++) {
+          for (let dx = -SETTLE_RADIUS; dx <= SETTLE_RADIUS; dx++) {
             if (store.proto(cx + dx, cz + dz) === null) probe.deadProtos.push(`D (${cx}, ${cz}): (${cx + dx}, ${cz + dz})`);
           }
         }
@@ -297,7 +298,7 @@ const FLIGHT_STEPS: ReadonlyArray<readonly [number, number]> = [[7, 7], [1, 1], 
 /** The window's centre column, where the camera ends. */
 const SETTLE_HOME = [SETTLE_WIN.cx0 + 4, SETTLE_WIN.cz0 + 4] as const;
 
-test('Review Focus 5 (SP7a): a flight in shuffled order with a teleport and RD 4 → 6 → 4 over SETTLE_WINDOWS[0] (settled spills and a water spring) equals genRegion on its inner 6 × 6, and no D was issued while a column of its 3 × 3 was below Proto', async () => {
+test('Review Focus 5 (SP7a): a flight in shuffled order with a teleport and RD 4 → 6 → 4 over SETTLE_WINDOWS[0] (settled spills and a water spring) equals genRegion on its inner 6 × 6, and no D was issued while a column of its 5 × 5 was below Proto', async () => {
   const ref = await genRegion({ seed: '42', params: DEFAULTS, ...SETTLE_INNER, upTo: 'L', order: 'spiral', threads: 1 });
   const expected = ref.view.litHash();
   // The inner window holds settled sections (the test is not vacuous).

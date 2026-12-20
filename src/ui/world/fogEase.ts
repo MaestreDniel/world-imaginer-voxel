@@ -9,6 +9,7 @@
  * The scan lives here, not in render or engine: `ui` may read both the rings (`discOffsets`) and the section
  * renderer's reveal query (`isRevealed`).
  */
+import { SETTLE_RADIUS } from '../../core/constants';
 import { discOffsets } from '../../engine/rings';
 
 /** The fastest the fog's end moves outward, in blocks per second (spec §5): 2 RD per second. */
@@ -83,11 +84,12 @@ export interface FogColumns {
 }
 
 /**
- * How far a skipped column keeps others unrevealed (Chebyshev distance, rulings R16): each stage needs its 3 × 3 at the
- * stage before (spec §3.3), so a column skipped at T stops D in its 3 × 3, L in its 5 × 5 and MESH in its 7 × 7; one
- * skipped at D reaches 2, at L 1, at MESH 0. The fog cannot tell the stage, so it takes the widest.
+ * How far a skipped column keeps others unrevealed (Chebyshev distance, rulings R16): each stage needs the columns it
+ * reads at the stage before (spec §3.3), D its 5 × 5 (`SETTLE_RADIUS`, SP7f), L and MESH their 3 × 3, so a column skipped
+ * at T stops D in its 5 × 5, L in its 7 × 7 and MESH in its 9 × 9; one skipped at D reaches 2, at L 1, at MESH 0. The fog
+ * cannot tell the stage, so it takes the widest.
  */
-export const SKIP_REACH = 3;
+export const SKIP_REACH = 2 + SETTLE_RADIUS;
 
 /** Whether a column within `SKIP_REACH` of (cx, cz), itself included, is skipped. */
 function nearSkipped(columns: FogColumns, cx: number, cz: number): boolean {
@@ -102,7 +104,7 @@ function nearSkipped(columns: FogColumns, cx: number, cz: number): boolean {
  * filled radius around the eye's column, scanned every `FILL_SCAN_FRAMES` rendered frames while the fog is below its
  * target and never once it has arrived; `rescan` asks for a scan on the next frame (a raise). The filled radius starts
  * at the load RD, whose disc the reveal filled. A column counts as filled when it is revealed or lies within
- * `SKIP_REACH` of a skipped column: a skipped column is never revealed until its voxels unload (beyond RD + 5), nor
+ * `SKIP_REACH` of a skipped column: a skipped column is never revealed until its voxels unload (beyond RD + 6), nor
  * are the columns it stops short of MESH, and they are not marked skipped themselves, so they would hold the fog after
  * a raise while the camera stays near them, although `camera.far` and streaming have moved; D12 accepts the small hole
  * they leave (final review UI-4, rulings R16). A loading column that close to a skipped one counts as filled too.

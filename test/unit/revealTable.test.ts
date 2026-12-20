@@ -55,7 +55,7 @@ const tableOf = (cx: number, cz: number): number[] | null => {
 
 beforeAll(() => {
   store = createStore({ shared: false, maxBlockBytes: 32 * MiB, maxByteBytes: 16 * MiB });
-  genRegionDInProcess(store, ctx, CX0 - 1, CZ0 - 1, 8, 8);
+  genRegionDInProcess(store, ctx, CX0 - 2, CZ0 - 2, 10, 10);
   const w = SETTLE_WINDOWS[0]!;
   const list = newSpringList();
   const found: Array<[number, number]> = [];
@@ -84,8 +84,8 @@ describe('the reveal table hashed by no golden, GENERATOR_VERSION unchanged (SP7
   test("sp7a.region.D.water's digest, recomputed with every REC_REVEAL of the region set to −1, is the committed value", () => {
     const ints = store.table.ints;
     const held: Array<[number, number]> = [];
-    for (let cz = CZ0 - 1; cz < CZ0 + 7; cz++) {
-      for (let cx = CX0 - 1; cx < CX0 + 7; cx++) {
+    for (let cz = CZ0 - 2; cz < CZ0 + 8; cz++) {
+      for (let cx = CX0 - 2; cx < CX0 + 8; cx++) {
         const base = store.table.find(cx, cz);
         if (ints[base + REC_REVEAL]! >= 0) held.push([base, ints[base + REC_REVEAL]!]);
         ints[base + REC_REVEAL] = -1;

@@ -5,7 +5,7 @@
  * store; each worker runs `regionWorker.ts`, and the main thread hands the next column of a stage's list to whichever
  * worker is idle, so every column of a stage is run by exactly one thread), optionally through the region cache
  * (`cache.ts`). The stages run one after the other, each over its own set, which honours the coordinator's
- * prerequisite rules (D needs its 3 × 3 at Proto, L its 3 × 3 at Decorated, MESH its 3 × 3 Published). The result is
+ * prerequisite rules (D needs its 5 × 5 at Proto, L its 3 × 3 at Decorated, MESH its 3 × 3 Published). The result is
  * read through a `RegionView`, which reads the store per column and never stitches the region into one array.
  * SP5a (spec §6.3): `diff` hands each column's edit entries to its D (`fillColumnD`'s overlay, spec §2.5), on 1 thread
  * and without the cache only.
@@ -53,16 +53,16 @@ export interface GenRegionOptions {
   readonly cz0: number;
   /**
    * 1 … 64 columns per side (a larger region would collide on the 64 × 64 torus), and the outermost set at most 64
-   * per side: w + 2 for 'D', w + 4 for 'L', w + 6 for 'MESH' (ruling P31), at the default `settleRadius`; each ring
+   * per side: w + 4 for 'D', w + 6 for 'L', w + 8 for 'MESH' (ruling P31), at the default `settleRadius` (2); each ring
    * more of it adds 2.
    */
   readonly w: number;
   readonly h: number;
   /**
-   * The last stage (SP4a spec §9.2, ruling P31). For 'T', 'D' and 'L' that stage covers R and each earlier stage one
-   * more ring than the stage after it ('L': L on R, D on R + 1, T on R + 2). 'MESH' takes the 'L' region grown by one
+   * The last stage (SP4a spec §9.2, ruling P31). For 'T', 'D' and 'L' that stage covers R, D one more ring than L, and
+   * T `settleRadius` more than D ('L': L on R, D on R + 1, T on R + 3). 'MESH' takes the 'L' region grown by one
    * ring, (cx0 − 1, cz0 − 1, w + 2, h + 2) (from the cache, or generated and dumped), and meshes R's columns, which are
-   * never dumped: T on R + 3, D on R + 2, L on R + 1, MESH on R. T's rings beyond D's are `settleRadius`.
+   * never dumped: T on R + 4, D on R + 2, L on R + 1, MESH on R.
    */
   readonly upTo: RegionUpTo;
   /**
@@ -454,7 +454,7 @@ export function finalFluidHash(store: VoxelStore, cx: number, cz: number): Hash6
  * (its carver path cache empty, at `carverCacheCapacity`, default `CARVER_CACHE_PATHS`), nothing else generated; its
  * `regionHash` (the 1 × 1 window). Equal to the column's window of any region that holds it. SP7a (spec §13.4,
  * `DT1.settleIsolated`): `upTo` 'D' fills the (2·`settleRadius` + 1)² columns round it to T on that store (row by row;
- * default `HARNESS_SETTLE_RADIUS`, its 3 × 3), then D on the column alone, and returns `finalFluidHash` of the column,
+ * default `HARNESS_SETTLE_RADIUS`, its 5 × 5), then D on the column alone, and returns `finalFluidHash` of the column,
  * equal to its final fluid in any region that decorated it.
  */
 export async function isolatedColumn(o: {

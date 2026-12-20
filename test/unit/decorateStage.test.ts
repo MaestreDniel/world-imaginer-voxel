@@ -1,5 +1,5 @@
 /**
- * D (SP4a spec §3.1, §2.3, §2.5): `decorateStage` over a 3 × 3 shared store filled to T by `fillColumnT`, through
+ * D (SP4a spec §3.1, §2.3, §2.5): `decorateStage` over a 5 × 5 shared store filled to T by `fillColumnT`, through
  * `fillColumnD` on the centre. With zero features the final set shares the proto's blocks slots and, outside the
  * sections SP7a's settle changes, its fluid slots; the final heightmaps are the final's; a stop leaves the column as T
  * committed it.
@@ -7,8 +7,8 @@
  * the entries, the proto keeps its slots and values and the heightmaps are the final's. `REC_DIFF_FLAG` is set only by
  * an overlay that writes a state emitting light (SP5a D23; SP5b lever 18f): generated terrain holds no emitter, so an
  * overlay of anything else gives L's block-light scan nothing to find.
- * SP7a (spec §4.2, D22, D23): D's settle at step 2 on synthetic 3 × 3 stores built through `setProto`: the in-column
- * seeds through aux B's `seedSections`, the 12 boundaries' cross-column seeds, the cap, the shared and replaced
+ * SP7a (spec §4.2, D22, D23): D's settle at step 2 on synthetic 5 × 5 stores built through `setProto`: the in-column
+ * seeds through aux B's `seedSections`, the 40 boundaries' cross-column seeds (SP7f: the window is `SETTLE_RADIUS` columns), the cap, the shared and replaced
  * entries, the generated-fluid layer, the overlay on settled output, the heightmaps counting a waterfall, the stops, and
  * Review Focus 5's missing source column.
  * SP7b (spec §3.3, §3.5, D19): D's step 2b, the reveal table of the springs found in the window: the springs and entries
@@ -16,6 +16,7 @@
  * spring in its window or none of whose voxels a spring's flow enters (rulings P13).
  */
 import { beforeAll, describe, expect, test } from 'vitest';
+import { SETTLE_RADIUS } from '../../src/core/constants';
 import { STAGES } from '../../src/core/stage/registry';
 import { hex64, fnv1a64Bytes } from '../../src/core/hash';
 import { decorateStage, decorateStatsInto } from '../../src/gen/pipeline/decorateStage';
@@ -35,16 +36,18 @@ import { terrainSpringsDebug } from '../../src/gen/pipeline/terrainStage';
 
 const MiB = 1 << 20;
 const NEVER = () => false;
-/** Seed '42', the COAST column of terrainStage.test.ts (sea and land mixed) and its eight neighbours. */
+/** Seed '42', the COAST column of terrainStage.test.ts (sea and land mixed) and its neighbours. */
 const ctx = ctxFor('42');
 const CX = -1667;
 const CZ = -2000;
 
-/** A shared store with the 3 × 3 around (CX, CZ) committed at Proto. */
+const R = SETTLE_RADIUS;
+
+/** A shared store with the settle window around (CX, CZ), its 5 × 5, committed at Proto. */
 function filledT(): VoxelStore {
   const s = createStore({ shared: true, maxBlockBytes: 16 * MiB, maxByteBytes: 16 * MiB });
-  for (let dz = -1; dz <= 1; dz++) {
-    for (let dx = -1; dx <= 1; dx++) expect(fillColumnT(s, ctx, CX + dx, CZ + dz, NEVER)).toBe(true);
+  for (let dz = -R; dz <= R; dz++) {
+    for (let dx = -R; dx <= R; dx++) expect(fillColumnT(s, ctx, CX + dx, CZ + dz, NEVER)).toBe(true);
   }
   return s;
 }
@@ -202,8 +205,8 @@ describe('decorateStage and fillColumnD (SP4a spec §3.1)', () => {
     const settled = new Set<number>();
     for (let sy = 0; sy < SECTIONS; sy++) if (((mask >>> sy) & 1) !== 0) settled.add(s.table.ints[protoAt(base, sy) + PROTO_FLUID]!);
     for (const slot of slots) expect(refcount(s, slot)).toBe(slot[0] === 'bytes' && settled.has(slot[1]) ? 1 : 2);
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -R; dz <= R; dz++) {
+      for (let dx = -R; dx <= R; dx++) {
         if (dx === 0 && dz === 0) continue;
         for (const slot of denseProtoSlots(s, CX + dx, CZ + dz)) expect(refcount(s, slot)).toBe(1);
       }
@@ -405,7 +408,7 @@ describe("D's diff overlay (SP5a spec §2.5, D21)", () => {
   });
 });
 
-/** K of the synthetic 3 × 3 stores, and its world origin. */
+/** K of the synthetic 5 × 5 stores, and its world origin. */
 const KX = 2;
 const KZ = 3;
 const X0 = 16 * KX;
@@ -413,7 +416,7 @@ const Z0 = 16 * KZ;
 const water = (level: number, falling = false, unsettled = false): number => packFluid(FLUID_WATER, level, falling, unsettled);
 
 /**
- * A 3 × 3 store around (KX, KZ) built through `setProto`: each voxel `world(x, y, z)` (state << 8 | fluid), cave byte 0;
+ * A 5 × 5 store around (KX, KZ) built through `setProto`: each voxel `world(x, y, z)` (state << 8 | fluid), cave byte 0;
  * aux B's `seedSections` is `seedSectionsOf` over the column, as T writes it. Columns `skip` names stay unclaimed.
  */
 function synthetic(world: (x: number, y: number, z: number) => number, skip: (cx: number, cz: number) => boolean = () => false): VoxelStore {
@@ -422,8 +425,8 @@ function synthetic(world: (x: number, y: number, z: number) => number, skip: (cx
   const fluid = new Uint8Array(4096);
   const solid = new Uint8Array(98304);
   const fluids = new Uint8Array(98304);
-  for (let cz = KZ - 1; cz <= KZ + 1; cz++) {
-    for (let cx = KX - 1; cx <= KX + 1; cx++) {
+  for (let cz = KZ - R; cz <= KZ + R; cz++) {
+    for (let cx = KX - R; cx <= KX + R; cx++) {
       if (skip(cx, cz)) continue;
       const w = s.claimColumn(cx, cz, 0);
       for (let sy = 0; sy < SECTIONS; sy++) {
@@ -490,7 +493,7 @@ describe("D's settle (SP7a spec §4.2, D22, D23)", () => {
     expect(f.fluid(7, 59, 8)).toBe(NO_FLUID);
   });
 
-  test('seeds across each of the 12 boundaries are found: one seed per boundary, each spilling across it', () => {
+  test('seeds across each of the 12 boundaries of K\'s 3 × 3 are found: one seed per boundary, each spilling across it', () => {
     // [the source A at the boundary, its neighbour B across it]; every other side of A is stone, the floor y < 60.
     const cases: Array<[readonly [number, number], readonly [number, number]]> = [
       [[X0 - 1, Z0 - 1], [X0, Z0 - 1]], [[X0 + 16, Z0 - 1], [X0 + 15, Z0 - 1]], [[X0 - 1, Z0 + 2], [X0, Z0 + 2]],
@@ -518,6 +521,33 @@ describe("D's settle (SP7a spec §4.2, D22, D23)", () => {
       expect([what, s.final(KX, KZ)!.fluid(tx - X0, 60, tz - Z0)]).toEqual([what, water(inK(bx, bz) ? 1 : 2)]);
     }
     expect(boundaries.size).toBe(12);
+  });
+
+  test('seeds across each of the 40 boundaries of the 5 × 5 are found: one source per boundary, each at its own height', () => {
+    // Rock, with a two-voxel notch across each boundary: the source on its low side, air on its high side.
+    const notch = new Map<string, number>();
+    const spills: Array<readonly [number, number, number]> = [];
+    let n = 0;
+    const add = (ax: number, az: number, bx: number, bz: number): void => {
+      const y = -50 + 6 * n++;
+      notch.set(`${ax},${y},${az}`, (AIR << 8) | WATER_SOURCE);
+      notch.set(`${bx},${y},${bz}`, AIR << 8);
+      if (bx >> 4 === KX && bz >> 4 === KZ) spills.push([bx - X0, y, bz - Z0]);
+    };
+    for (let c = -R; c <= R; c++) {
+      for (let k = -R; k < R; k++) {
+        const edge = 16 * k + 16;
+        add(X0 + edge - 1, Z0 + 16 * c + 5, X0 + edge, Z0 + 16 * c + 5);
+        add(X0 + 16 * c + 5, Z0 + edge - 1, X0 + 16 * c + 5, Z0 + edge);
+      }
+    }
+    expect(n).toBe(40);
+    const s = synthetic((x, y, z) => notch.get(`${x},${y},${z}`) ?? STONE << 8);
+    const r = runD(s);
+    expect(r.seeds).toBe(40);
+    // K's own low sides: the two notches whose air lies in K fill with level 1.
+    expect(spills).toHaveLength(2);
+    for (const [lx, y, lz] of spills) expect(s.final(KX, KZ)!.fluid(lx, y, lz)).toBe(water(1));
   });
 
   test('the cap: a front from a source at x = −12 relative to K down a staircase reaches K\'s x = 0 voxel at the cap (bit 6), and from x = −13 does not (rulings P16)', () => {
@@ -635,6 +665,14 @@ describe("D's settle (SP7a spec §4.2, D22, D23)", () => {
     expect(finalState(s)).toEqual(before);
     expect(statusOf(s, KX, KZ)).toBe(STATUS_PROTO);
   });
+
+  test('the same two columns out: with the column at (2, 0) of K\'s 5 × 5 below Proto, decorateStage throws \'is not at Proto\' before any write', () => {
+    const s = synthetic(rockFace, (cx, cz) => cx === KX + 2 && cz === KZ);
+    const before = finalState(s);
+    expect(() => fillColumnD(s, ctx, KX, KZ, NEVER)).toThrow(`source column (${KX + 2}, ${KZ}) is not at Proto`);
+    expect(finalState(s)).toEqual(before);
+    expect(statusOf(s, KX, KZ)).toBe(STATUS_PROTO);
+  });
 });
 
 describe("D's step 2b: the reveal table (SP7b spec §3.3, §3.5, D19)", () => {
@@ -652,7 +690,7 @@ describe("D's step 2b: the reveal table (SP7b spec §3.3, §3.5, D19)", () => {
     expect(found).toHaveLength(1);
     const [sx, sz] = found[0]!;
     const s = createStore({ shared: true, maxBlockBytes: 32 * MiB, maxByteBytes: 32 * MiB });
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) expect(fillColumnT(s, ctx, sx + dx, sz + dz, NEVER)).toBe(true);
+    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) expect(fillColumnT(s, ctx, sx + dx, sz + dz, NEVER)).toBe(true);
     expect(fillColumnD(s, ctx, sx, sz, NEVER)).toBe(true);
     const out = new Int32Array(5);
     decorateStatsInto(out);

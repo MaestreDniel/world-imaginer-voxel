@@ -42,11 +42,11 @@ const at = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
 // --- Hand-built regions ------------------------------------------------------------------------------------------
 
-/** The hand-built views' chunks: −2 … 1 on each axis, so x and z run −32 … 31. */
-const CX0 = -2;
-const SIDE = 4;
+/** The hand-built views' chunks: −3 … 2 on each axis, so x and z run −48 … 47. */
+const CX0 = -3;
+const SIDE = 6;
 const ALL = { x0: 16 * CX0, z0: 16 * CX0, x1: 16 * (CX0 + SIDE), z1: 16 * (CX0 + SIDE) };
-/** The interior F4 compares on a hand-built view: chunks −1 … 0, whose 3 × 3s lie inside it. */
+/** The interior F4 compares on a hand-built view: chunks −1 … 0, whose 5 × 5s lie inside it. */
 const INNER = { x0: -16, z0: -16, x1: 16, z1: 16 };
 
 /** A hand-built proto: `base(x, y, z)` everywhere with no fluid, then the set cells (Task 11's fixtures, `revealArrival.test.ts`). */
@@ -71,7 +71,7 @@ class Hand {
 /** Stone at y ≤ `top`, air above. */
 const plane = (top: number) => (_x: number, y: number): number => (y <= top ? STONE : AIR);
 
-/** The hand-built proto as a 4 × 4 view over a plain store (each column committed at Proto), with its springs. */
+/** The hand-built proto as a 6 × 6 view over a plain store (each column committed at Proto), with its springs. */
 function viewOf(h: Hand): { view: RegionView; store: VoxelStore; springs: SpringList } {
   const s = createStore({ shared: false, maxBlockBytes: 64 * MiB, maxByteBytes: 64 * MiB });
   const blocks = new Uint16Array(4096);
@@ -183,7 +183,7 @@ describe('referenceSettle in two phases and referenceReveal on hand-built region
     const r = byVoxel(view, referenceReveal(view, ALL, springs));
     expect(Object.fromEntries([...r.hops].sort())).toEqual(Object.fromEntries([...straightFallHops(7)].sort()));
     const k = referenceRevealColumn(view, 0, 0);
-    expect(k).toBe(10);
+    expect(k).toBe(21);
     expect(new Set(r.columns.values())).toEqual(new Set([k]));
     for (const v of r.reach.values()) expect(v).toEqual([k]);
   });
@@ -297,8 +297,8 @@ describe("SETTLE_WINDOWS[0] generated to D: the two phases and the replay agains
   let box = { x0: 0, z0: 0, x1: 0, z1: 0 };
 
   beforeAll(() => {
-    // The window's spring column (its springs step accepts the coast window's water spring), then the 5 × 5 around
-    // it to T and its 3 × 3 to D (each from its own 3 × 3).
+    // The window's spring column (its springs step accepts the coast window's water spring), then the 7 × 7 around
+    // it to T and its 3 × 3 to D (each from its own 5 × 5).
     const w = SETTLE_WINDOWS[0]!;
     const list = newSpringList();
     const found: Array<[number, number]> = [];
@@ -311,8 +311,8 @@ describe("SETTLE_WINDOWS[0] generated to D: the two phases and the replay agains
     expect(found, 'the coast window holds one spring column').toHaveLength(1);
     const [sx, sz] = found[0]!;
     store = createStore({ shared: false, maxBlockBytes: 64 * MiB, maxByteBytes: 32 * MiB });
-    genRegionDInProcess(store, ctx, sx - 2, sz - 2, 5, 5);
-    view = regionView(store, sx - 2, sz - 2, 5, 5);
+    genRegionDInProcess(store, ctx, sx - 3, sz - 3, 7, 7);
+    view = regionView(store, sx - 3, sz - 3, 7, 7);
     springs = regionSpringList(view, PARAMS);
     springsOfRegion(view, seedFromInput('42'), PARAMS, springs);
     box = { x0: 16 * (sx - 1), z0: 16 * (sz - 1), x1: 16 * (sx + 2), z1: 16 * (sz + 2) };

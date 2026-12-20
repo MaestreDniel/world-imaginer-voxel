@@ -1,7 +1,7 @@
 /**
  * The four world jobs through real worker threads (SP4a spec §2.3, §9.7 "Integration"): the task handler bundled by
  * `buildNodeTaskWorker`, two workers behind `createWorkerPool`, on one shared store created here. Attach, configure
- * seed '42', then T on the 7 × 7 around (0, 0), D on the 5 × 5, L on the 3 × 3 and MESH_COLUMN on (0, 0). The payload is
+ * seed '42', then T on the 9 × 9 around (0, 0), D on the 5 × 5, L on the 3 × 3 and MESH_COLUMN on (0, 0). The payload is
  * valid and equals the in-process mesh of the same store, its versions are the store's, and the light of (0, 0) equals
  * `fillColumnL` run in process on a copy of the world (a second store filled to Decorated in this thread).
  * SP4b (spec §2.5, §2.8, §3.7): a second attach of the same store succeeds; `T(protoOnly)` through a worker restores
@@ -89,10 +89,10 @@ test('attach, configure, then T, D, L and MESH_COLUMN through two workers on the
   try {
     await pool.attachStore(store.handles());
     expect((await pool.configure('42', DEFAULTS)).type).toBe('ready');
-    const t = await stage(3, (cx, cz) => pool.terrain(cx, cz));
+    const t = await stage(4, (cx, cz) => pool.terrain(cx, cz));
     const d = await stage(2, (cx, cz) => pool.decorate(cx, cz));
     const l = await stage(1, (cx, cz) => pool.light(cx, cz));
-    expect([t.length, d.length, l.length]).toEqual([49, 25, 9]);
+    expect([t.length, d.length, l.length]).toEqual([81, 25, 9]);
     expect([...t, ...d].every((x) => x.versions === null && x.ms >= 0)).toBe(true);
     expect(l.every((x) => x.versions !== null && x.versions.length === 18)).toBe(true);
     for (const [cx, cz] of square(1)) expect(store.table.status(store.table.find(cx, cz))).toBe(STATUS_PUBLISHED);
@@ -112,7 +112,7 @@ test('attach, configure, then T, D, L and MESH_COLUMN through two workers on the
     // The light of (0, 0) equals fillColumnL run in this thread on a copy of the world filled to Decorated.
     const copy = createStore({ shared: false, maxBlockBytes: 64 * MiB, maxByteBytes: 64 * MiB });
     const ctx = ctxFor('42');
-    for (const [cx, cz] of square(2)) expect(fillColumnT(copy, ctx, cx, cz, NEVER)).toBe(true);
+    for (const [cx, cz] of square(3)) expect(fillColumnT(copy, ctx, cx, cz, NEVER)).toBe(true);
     for (const [cx, cz] of square(1)) expect(fillColumnD(copy, ctx, cx, cz, NEVER)).toBe(true);
     expect(fillColumnL(copy, 0, 0, createLightScratch(), NEVER)).not.toBeNull();
     for (let sy = 0; sy < 24; sy++) expect(Buffer.from(lightOf(store, sy)).equals(Buffer.from(lightOf(copy, sy))), `sy ${sy}`).toBe(true);
@@ -145,7 +145,7 @@ test('attach, configure, then T, D, L and MESH_COLUMN through two workers on the
     for (const t of [1, 2]) expect(store.limboCount(t), `thread ${t}`).toBe(0);
 
     // SP4b: (2, 0) at Decorated with its 3 × 3 decorated, then a partial L in this thread (12 setLight, then a throw).
-    for (let cz = -2; cz <= 2; cz++) expect(fillColumnT(store, ctx, 4, cz, NEVER)).toBe(true);
+    for (let cz = -3; cz <= 3; cz++) expect(fillColumnT(store, ctx, 5, cz, NEVER)).toBe(true);
     for (let cz = -1; cz <= 1; cz++) expect(fillColumnD(store, ctx, 3, cz, NEVER)).toBe(true);
     let calls = 0;
     const partial: VoxelStore = {
@@ -172,7 +172,7 @@ test('attach, configure, then T, D, L and MESH_COLUMN through two workers on the
 }, 120_000);
 
 /**
- * A store with the 3 × 3 around (0, 0) at Decorated (seed '42', T on the 5 × 5), (1, 0)'s D followed by a torch written
+ * A store with the 3 × 3 around (0, 0) at Decorated (seed '42', T on the 7 × 7), (1, 0)'s D followed by a torch written
  * into its final set at (lx 0, the first voxel above its motion-blocking top, lz 8) through `replaceBlocks`, as D's
  * diff overlay writes it, and its diff flag set when `flag`. Returns the store and the torch's y.
  */
@@ -181,7 +181,7 @@ function decoratedWithTorch(flag: boolean): { store: VoxelStore; y: number } {
   // The aquifer off (SP7a Task 13): its lava in the 3 × 3 would open L's emitter scan without a flag (lava always emits),
   // and the torch with it; the test pins the flag's gate on a region with no emitter but the torch.
   const ctx = ctxFor('42', { aquifer: { enabled: false } });
-  for (const [cx, cz] of square(2)) expect(fillColumnT(store, ctx, cx, cz, NEVER)).toBe(true);
+  for (const [cx, cz] of square(3)) expect(fillColumnT(store, ctx, cx, cz, NEVER)).toBe(true);
   let y = 0;
   for (const [cx, cz] of square(1)) {
     if (cx !== 1 || cz !== 0) {
@@ -229,7 +229,7 @@ test('a D with a diff, then L: the column\'s light equals `lightRegion` over the
   try {
     await pool.attachStore(store.handles());
     expect((await pool.configure('42', DEFAULTS)).type).toBe('ready');
-    await stage(2, (cx, cz) => pool.terrain(cx, cz));
+    await stage(3, (cx, cz) => pool.terrain(cx, cz));
     // (0, 0)'s top at (8, 8): the torch goes into the air above it, glass beside it, and the top voxel is dug out to air.
     const proto = store.proto(0, 0)!;
     let top = 319;

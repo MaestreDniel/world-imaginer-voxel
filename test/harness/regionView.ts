@@ -4,6 +4,7 @@
  * which re-exports every name, so a worker entry bundled by `buildNodeTaskWorker`, which never imports `node:` modules,
  * reads a region through the same view (`caveRegionWorker.ts`). It imports `src/` modules only.
  */
+import { SETTLE_RADIUS } from '../../src/core/constants';
 import { createFnv64, hex64, type Fnv64 } from '../../src/core/hash';
 import { caveReadersOf } from '../../src/gen/caves/tags';
 import type { DensityContext } from '../../src/gen/density/context';
@@ -20,7 +21,7 @@ import type { RegionUpTo } from './cache';
  * to this far from it, so `genRegion`, the isolated helpers, the settle's tiles and `windowedReference` all load that
  * many rings. Here and not in `region.ts`, whose `node:` imports the region worker cannot bundle.
  */
-export const HARNESS_SETTLE_RADIUS = 1;
+export const HARNESS_SETTLE_RADIUS = SETTLE_RADIUS;
 
 /**
  * A generated region, read through the store: the final set of a column at Decorated or above (D shares the proto into

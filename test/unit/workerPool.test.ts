@@ -359,7 +359,7 @@ describe('worker pool: the per-scope epoch cells (SP4b spec §2.7)', () => {
     const MiB = 1 << 20;
     const store = createStore({ shared: true, maxBlockBytes: 64 * MiB, maxByteBytes: 64 * MiB });
     const ctx = ctxFor('42');
-    for (let cz = -2; cz <= 2; cz++) for (let cx = -2; cx <= 2; cx++) expect(fillColumnT(store, ctx, cx, cz, () => false)).toBe(true);
+    for (let cz = -3; cz <= 3; cz++) for (let cx = -3; cx <= 3; cx++) expect(fillColumnT(store, ctx, cx, cz, () => false)).toBe(true);
     for (let cz = -1; cz <= 1; cz++) for (let cx = -1; cx <= 1; cx++) expect(fillColumnD(store, ctx, cx, cz, () => false)).toBe(true);
     const log: ToWorker[] = [];
     const pool = createWorkerPool(1, () => fakeWorker(log), { epochCells: store.epochs.cells });

@@ -309,7 +309,7 @@ describe('windowedReference: one column settled from its own window (SP7f)', () 
     const want = originsOf(none);
     expect(want.origins.size).toBeGreaterThan(0);
     referenceSettle(view, ALL);
-    windowedReference(view, -1, -1);
+    windowedReference(view, -1, -1, 1);
     expect(originsOf(none)).toEqual(want);
 
     // With a spring (two phases) the replay reads the slot alone: it throws when the call between took it.
@@ -319,7 +319,7 @@ describe('windowedReference: one column settled from its own window (SP7f)', () 
     const replay = referenceReveal(view, ALL, one);
     const wantOne = originsOf(one);
     referenceSettle(view, ALL, one);
-    windowedReference(view, -1, -1);
+    windowedReference(view, -1, -1, 1);
     expect(referenceReveal(view, ALL, one)).toEqual(replay);
     expect(originsOf(one)).toEqual(wantOne);
   });

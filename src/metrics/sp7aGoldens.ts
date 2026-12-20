@@ -22,13 +22,14 @@
  * - `sp7a.region.D.water` (SP7a spec §13.4, §15.3; Task 32): the final fluid of the 6 × 6 interior of DT1's first settle
  *   window (the coast window, which holds a water spring), world seed '42', default profile: the interior's columns at
  *   chunks (6a … 6a + 5, 6b … 6b + 5) for candidate S(a, b) = `SETTLE_WINDOW_GOLDEN`, each decorated (D with its settle)
- *   from its own 3 × 3 at Proto, so T runs on the interior grown by one ring (`genRegionDInProcess` over the 8 × 8 window
- *   at (6a − 1, 6b − 1), in process on a fresh `ArrayBuffer` store). `SETTLE_WINDOW_GOLDEN` mirrors `SETTLE_WINDOWS[0]`
- *   (`test/harness/settleWindows.ts`; a `metrics/` module cannot import `test/`), pinned equal by
+ *   from its own 5 × 5 at Proto, so T runs on the interior grown by two rings (`genRegionDInProcess` over the 10 × 10
+ *   window at (6a − 2, 6b − 2), in process on a fresh `ArrayBuffer` store). `SETTLE_WINDOW_GOLDEN` mirrors
+ *   `SETTLE_WINDOWS[0]` (`test/harness/settleWindows.ts`; a `metrics/` module cannot import `test/`), pinned equal by
  *   `goldens.sp7a.test.ts`, and moves with it when a lever re-scans the window. The digest is `finalFluidHash` of the
  *   interior: per column (cz outer, cx inner) its 24 sections' 4096 final fluid bytes.
  * Follows the core determinism rules (in `DET_FILES`, arch-tested). Every value is hex64.
  */
+import { SETTLE_RADIUS } from '../core/constants';
 import { fnv1a32, fnv1a64Bytes, hex64 } from '../core/hash';
 import { resolveProfile } from '../core/params/profiles';
 import { Xoshiro128 } from '../core/rng';
@@ -57,6 +58,7 @@ const SPRINGS_OF = terrainSpringsDebug;
 const CREATE_STORE = createStore;
 const GEN_REGION_D = genRegionDInProcess;
 const FINAL_FLUID_HASH = finalFluidHash;
+const R = SETTLE_RADIUS;
 
 const POINTS = 256;
 /** The points' horizontal reach (±4,096 blocks) and height range (y −63 … 120). */
@@ -140,7 +142,7 @@ export function springsDigest(): string {
  * Task 19's re-scan S(19, −30), kept by Tasks 21-31r), mirrored here as a literal (module comment).
  */
 export const SETTLE_WINDOW_GOLDEN: { readonly a: number; readonly b: number } = Object.freeze({ a: 19, b: -30 });
-/** The settle window's interior side, in chunks (the 10 × 10 window keeps two rings around it). */
+/** The settle window's interior side, in chunks (`SETTLE_RADIUS` rings of T around it). */
 const SETTLE_INTERIOR = 6;
 const MiB = 1048576;
 
@@ -149,7 +151,7 @@ export function settleWindowWaterDigest(): string {
   const cx0 = 6 * SETTLE_WINDOW_GOLDEN.a;
   const cz0 = 6 * SETTLE_WINDOW_GOLDEN.b;
   const store = CREATE_STORE({ shared: false, maxBlockBytes: 32 * MiB, maxByteBytes: 16 * MiB });
-  GEN_REGION_D(store, CREATE_CTX(SEED('42'), RESOLVE('default')), cx0 - 1, cz0 - 1, SETTLE_INTERIOR + 2, SETTLE_INTERIOR + 2);
+  GEN_REGION_D(store, CREATE_CTX(SEED('42'), RESOLVE('default')), cx0 - R, cz0 - R, SETTLE_INTERIOR + 2 * R, SETTLE_INTERIOR + 2 * R);
   return HEX64(FINAL_FLUID_HASH(store, cx0, cz0, SETTLE_INTERIOR, SETTLE_INTERIOR));
 }
 

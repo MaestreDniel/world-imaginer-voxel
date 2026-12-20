@@ -12,7 +12,7 @@
  *   from results.
  * - **Classification** (§3.2): on a crossing or an RD change every slot gets the column it would hold in the 64-wide
  *   window around the camera's column, per axis `c = camC + ((s − camC + 32) & 63) − 32`, and that column's flags from
- *   `membershipTable(rd)` (0 outside RD + 5). An Absent slot follows its window column at once (even with its T in
+ *   `membershipTable(rd)` (0 outside RD + 6). An Absent slot follows its window column at once (even with its T in
  *   flight: that T's result is then dropped, below); a slot holding another column at Proto or later keeps it until
  *   its voxel unload (§3.5, SP4b Task 12).
  * - **Heaps** (§3.3, D10): one binary heap per stage, slot indices over the keys of `core/streamScore.ts` (the view
@@ -21,8 +21,8 @@
  *   eligible job is pushed with its score from the last rebuild. `pump` takes the smallest top among the stages whose
  *   cap allows another job, without popping the jobs a cap holds back, and re-checks eligibility at the pop.
  * - **Eligibility** (§3.3): T for an Absent column of the T set whose record is free; D for a Proto column of the D set
- *   whose 3 × 3 are ≥ Proto with live protos; L for a Decorated column of the L set whose 3 × 3 are ≥ Decorated; MESH
- *   for a Published, unmeshed column of the MESH set whose 3 × 3 are Published; never busy or failed.
+ *   whose 5 × 5 (`SETTLE_RADIUS`, SP7f) are ≥ Proto with live protos; L for a Decorated column of the L set whose 3 × 3
+ *   are ≥ Decorated; MESH for a Published, unmeshed column of the MESH set whose 3 × 3 are Published; never busy or failed.
  * - **Caps** (§3.8, D29): N = `jobs.liveWorkers()`; T + D + L in flight ≤ `throttle.cap()`; T ≤ max(1, N − 1);
  *   MESH ≤ N; at most N in total, so the pool's queue never holds more than N world jobs. While `regenerating` (SP6a,
  *   Task 48e lever b: from an `apply` until a counts pass finds no stale MESH-set column, or no T, D, L or MESH job, no
@@ -31,11 +31,11 @@
  *   a waiting MESH and drops back to the caps above, so a MESH that waits finds at most the one boosted job running
  *   and takes the slot the next settle frees (after every settle with a MESH waiting, T + D + L ≤ `throttle.cap()`).
  *   Outside a regeneration the caps are unchanged.
- * - **Pins** (§3.5, D3): at issue a D job adds 1 to `protoReaders` of its nine columns, an L or MESH job to
+ * - **Pins** (§3.5, D3): at issue a D job adds 1 to `protoReaders` of its 5 × 5, an L or MESH job to
  *   `finalReaders`; every settle (a reply, a rejection, a failure) subtracts them. They are main-thread counters, not
  *   locks (master §4.1). A column is freed, or its proto dropped, only at zero pins and when it is not busy.
  * - **Unloads** (§3.5, master §4.2's hysteresis), in `update`: a meshed column outside keepMesh (RD + 1) is hidden
- *   (`sink.remove`, `meshed` 0, `meshSeq` + 1), ≤ 64 per update; then a column outside keepVoxels (RD + 5), not busy,
+ *   (`sink.remove`, `meshed` 0, `meshSeq` + 1), ≤ 64 per update; then a column outside keepVoxels (RD + 6), not busy,
  *   pins 0, is freed (`store.freeColumn`; a meshed one is hidden first, within the 64) and its slot returns to Absent
  *   with `failed` and the retries cleared, ≤ 16 per update, in the order of the T score of the needed column the slot's
  *   window maps to (the T the free unblocks; slots whose window column is not needed last), so after a long crossing
@@ -49,7 +49,7 @@
  *   intake.
  * - **Proto retention** (§3.7, D11; off while `retainAllProtos`, the page's setting): after the voxel frees, ≤ 16 protos
  *   are freed (`store.freeProto`) of columns at Decorated or later, with no job reading or writing them, outside the
- *   proto ring, and with no column of their 3 × 3 in the D set below Decorated. A D whose 3 × 3 holds a Decorated or
+ *   proto ring, and with no column of their 5 × 5 in the D set below Decorated. A D whose 5 × 5 holds a Decorated or
  *   Published column without a live proto first gets `T(protoOnly)` for it, at the D's score.
  * - **Intake** (§3.6): T and D carry no versions; an L result is compared on the nine `blockVersion`s (even indices: its
  *   own commit and its neighbours' L commits legitimately bump `lightVersion`), a MESH result on all 18, against
@@ -92,8 +92,9 @@
  * - **The per-column epoch:** `wEpoch` (the options' `epoch`) is the applied world; per slot `colEpoch` (the epoch its
  *   T was issued under, set at the T's intake; 0 for Absent), `shownEpoch` and `stagedEpoch` (the epochs of the payload
  *   the sink shows and of one staged and not yet shown) and `busyEpoch` (`wEpoch` at the job's issue). D, L and MESH
- *   need their 3 × 3 at the stage with `colEpoch === wEpoch`; MESH also needs the target (`stagedEpoch || shownEpoch`)
- *   ≠ `wEpoch`, and a Published current column whose target is `wEpoch` is marked `meshed` without one.
+ *   need the columns they read (D its 5 × 5, the others their 3 × 3) at the stage with `colEpoch === wEpoch`; MESH also
+ *   needs the target (`stagedEpoch || shownEpoch`) ≠ `wEpoch`, and a Published current column whose target is `wEpoch` is
+ *   marked `meshed` without one.
  * - **The sink's column** (`sinkCx`, `sinkCz`; `NO_COLUMN` when the sink holds nothing): set at `stage`, which also
  *   sets `stagedEpoch = wEpoch` (asserted 0 before: a column is staged at most once per epoch); every removal names it
  *   (`unmesh`), the mesh unloads key on it (outside keepMesh), and `classify` removes the mesh of a sink column an
@@ -157,7 +158,7 @@
  *   issues it again). `onEditStaged(cx, cz)` is called when a payload issued at or after the slot's latest
  *   `markEdited` is staged: the first reveal of that column after it is the edit's.
  */
-import { SIM_REMESH_MS } from '../core/constants';
+import { SETTLE_RADIUS, SIM_REMESH_MS } from '../core/constants';
 import { TORUS_SIZE, colKey, colKeyCx, colKeyCz, colKeyInto } from '../core/coords';
 import { STAGE_BONUS, streamScoreInto } from '../core/streamScore';
 import type { ColumnMeshPayload } from '../mesh/column';
@@ -336,8 +337,8 @@ export interface Coordinator {
   apply(a: { readonly epoch: number; readonly generation: number; readonly from: WorldStage }): void;
   /**
    * True while (cx, cz)'s slot tracks it marked failed (skipped after two failures, spec §3.6) until its voxels
-   * unload. Only that column is marked: the neighbours it stops short of MESH (its 7 × 7 when skipped at T, 5 × 5 at
-   * D, 3 × 3 at L) are not. The page's fog scan counts as filled every column within 3 of a skipped one, so neither
+   * unload. Only that column is marked: the neighbours it stops short of MESH (its 9 × 9 when skipped at T, 5 × 5 at
+   * D, 3 × 3 at L) are not. The page's fog scan counts as filled every column within 4 of a skipped one, so neither
    * the skipped column nor the hole around it holds the fog (final review UI-4, rulings R16).
    */
   isSkipped(cx: number, cz: number): boolean;
@@ -686,7 +687,7 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
   let disposed = false;
 
   const tracks = (s: number, cx: number, cz: number): boolean => tcx[s] === cx && tcz[s] === cz;
-  /** The tracked column's flags: its window flags when it is the window column, else none (it lies beyond RD + 5). */
+  /** The tracked column's flags: its window flags when it is the window column, else none (it lies beyond RD + 6). */
   const flagsOf = (s: number): number => (tcx[s] === wcx[s] && tcz[s] === wcz[s] ? wflags[s]! : 0);
   /** The flags of column (cx, cz) (none beyond the window) and its stage in the table (0 when no slot tracks it). */
   const flagsAt = (cx: number, cz: number): number => {
@@ -747,19 +748,21 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
       meshed[s] = 1;
       return -1;
     }
-    // D, L and MESH need their 3 × 3 at the stage, every column of it current (SP4c spec §4.4).
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
+    // D needs its settle window (5 × 5, SP7f) and L and MESH their 3 × 3 at the stage, every column of it current (SP4c
+    // spec §4.4).
+    const r = st === 1 ? SETTLE_RADIUS : 1;
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
         const n = slotOf(cx + dx, cz + dz);
         if (!tracks(n, cx + dx, cz + dz) || stage[n]! < st || colEpoch[n] !== wEpoch) return -1;
       }
     }
     if (st !== 1) return st;
-    // D also needs the 3 × 3's protos (spec §3.7): a Decorated or Published neighbour without one first gets
+    // D also needs the window's protos (spec §3.7): a Decorated or Published neighbour without one first gets
     // T(protoOnly), at this D's score.
     let ready = true;
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -SETTLE_RADIUS; dz <= SETTLE_RADIUS; dz++) {
+      for (let dx = -SETTLE_RADIUS; dx <= SETTLE_RADIUS; dx++) {
         const n = slotOf(cx + dx, cz + dz);
         if (protoAlive[n] !== 0) continue;
         ready = false;
@@ -780,12 +783,12 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     collisionWaits++;
   }
 
-  /** Whether a D of the D set below Decorated reads the slot's proto: one of its 3 × 3 at Proto (spec §3.7). */
+  /** Whether a D of the D set below Decorated reads the slot's proto: one of its 5 × 5 at Proto (spec §3.7). */
   function protoNeeded(s: number): boolean {
     const cx = tcx[s]!;
     const cz = tcz[s]!;
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -SETTLE_RADIUS; dz <= SETTLE_RADIUS; dz++) {
+      for (let dx = -SETTLE_RADIUS; dx <= SETTLE_RADIUS; dx++) {
         const n = slotOf(cx + dx, cz + dz);
         if (tracks(n, cx + dx, cz + dz) && stage[n] === 1 && failed[n] === 0 && (flagsOf(n) & M_D) !== 0) return true;
       }
@@ -955,17 +958,17 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     if (h >= 0) push(h, s);
   }
 
-  /** Considers the 3 × 3 around (cx, cz): a stage reached there may make each of them ready for its next job. */
+  /** Considers the 5 × 5 around (cx, cz), D's window: a stage reached there may make each of them ready for its next job. */
   function considerAround(cx: number, cz: number): void {
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -SETTLE_RADIUS; dz <= SETTLE_RADIUS; dz++) {
+      for (let dx = -SETTLE_RADIUS; dx <= SETTLE_RADIUS; dx++) {
         const n = slotOf(cx + dx, cz + dz);
         if (tracks(n, cx + dx, cz + dz)) consider(n);
       }
     }
   }
 
-  /** Requeues the slot's column and its 3 × 3 (a D around it may have waited for its T(protoOnly), L or MESH). */
+  /** Requeues the slot's column and its 5 × 5 (a D around it may have waited for its T(protoOnly), L or MESH). */
   function requeue(s: number): void {
     if (tcx[s] === NO_COLUMN) return;
     considerAround(tcx[s]!, tcz[s]!);
@@ -1082,7 +1085,7 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
 
   /**
    * A slot whose `simPins` (SP5a spec §2.7) or tracked column's `simHolds` (SP7c spec §5.2) reached 0: its unloads queued
-   * again and its 3 × 3 considered, as a settle.
+   * again and its 5 × 5 considered, as a settle.
    */
   function simReleased(s: number): void {
     if (disposed) return;
@@ -1092,15 +1095,15 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
 
   /**
    * Whether the slot's proto may be freed now (spec §3.7, master §4.2): Decorated or later with a live proto, no job
-   * reading or writing it, outside the proto ring, and no column of its 3 × 3 in the D set below Decorated.
+   * reading or writing it, outside the proto ring, and no column of its 5 × 5 in the D set below Decorated.
    */
   function protoFreeable(s: number): boolean {
     if (tcx[s] === NO_COLUMN || stage[s]! < 2 || protoAlive[s] === 0 || busy[s] !== 0 || protoReaders[s] !== 0) return false;
     if ((flagsOf(s) & M_PROTO_RING) !== 0) return false;
     const cx = tcx[s]!;
     const cz = tcz[s]!;
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -SETTLE_RADIUS; dz <= SETTLE_RADIUS; dz++) {
+      for (let dx = -SETTLE_RADIUS; dx <= SETTLE_RADIUS; dx++) {
         if ((flagsAt(cx + dx, cz + dz) & M_D) !== 0 && stageAt(cx + dx, cz + dz) < 2) return false;
       }
     }
@@ -1311,12 +1314,16 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
     }
   }
 
-  /** Adds `d` to the pins a job of stage h at (cx, cz) holds on its 3 × 3 (D: proto readers; L, MESH: final readers). */
+  /**
+   * Adds `d` to the pins a job of stage h at (cx, cz) holds: D's on the proto readers of its 5 × 5, L's and MESH's on the
+   * final readers of their 3 × 3.
+   */
   function pin(h: number, cx: number, cz: number, d: number): void {
     if (h === 0) return;
     const pins = h === 1 ? protoReaders : finalReaders;
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
+    const r = h === 1 ? SETTLE_RADIUS : 1;
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
         const n = slotOf(cx + dx, cz + dz);
         pins[n] = pins[n]! + d;
       }
@@ -1396,15 +1403,16 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
 
   /**
    * After a settle (spec §3.5, §3.7): the columns whose pins dropped, and the job's own column, are queued for their
-   * unloads if they lie outside their keep sets; after a D, its 3 × 3 are queued for the proto rule.
+   * unloads if they lie outside their keep sets; after a D, its 5 × 5 are queued for the proto rule.
    */
   function unpinned(h: number, s: number, cx: number, cz: number): void {
     if (h === 0) {
       if (tracks(s, cx, cz)) unloadCheck(s);
       return;
     }
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
+    const r = h === 1 ? SETTLE_RADIUS : 1;
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
         const n = slotOf(cx + dx, cz + dz);
         if (!tracks(n, cx + dx, cz + dz)) continue;
         unloadCheck(n);

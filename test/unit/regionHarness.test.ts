@@ -453,8 +453,8 @@ describe('genRegion up to D, L and MESH (SP4a spec §9.2, ruling P31)', () => {
     const b = store.table.find(cx, cz);
     return b < 0 ? -1 : store.table.status(b);
   };
-  /** The statuses of the square rings 0 … 3 around the 1 × 1 region at (5, −3) (each ring's columns agree). */
-  const rings = (store: VoxelStore): number[] => [0, 1, 2, 3].map((r) => {
+  /** The statuses of the square rings 0 … 4 around the 1 × 1 region at (5, −3) (each ring's columns agree). */
+  const rings = (store: VoxelStore): number[] => [0, 1, 2, 3, 4].map((r) => {
     const seen = new Set<number>();
     for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (Math.max(Math.abs(dx), Math.abs(dz)) === r) seen.add(statusOf(store, 5 + dx, -3 + dz));
     expect(seen.size, `ring ${r}`).toBe(1);
@@ -463,21 +463,21 @@ describe('genRegion up to D, L and MESH (SP4a spec §9.2, ruling P31)', () => {
 
   afterAll(() => rmSync(DIR, { recursive: true, force: true }));
 
-  test('each stage covers one more ring than the stage after it: T on R+2, D on R+1, L on R for upTo L', async () => {
-    expect(rings((await genRegion(base)).view.store)).toEqual([1, -1, -1, -1]);
-    expect(rings((await genRegion({ ...base, upTo: 'D' })).view.store)).toEqual([2, 1, -1, -1]);
+  test('D covers one more ring than L, and T two more than D (the settle\'s window): T on R+3, D on R+1, L on R for upTo L', async () => {
+    expect(rings((await genRegion(base)).view.store)).toEqual([1, -1, -1, -1, -1]);
+    expect(rings((await genRegion({ ...base, upTo: 'D' })).view.store)).toEqual([2, 1, 1, -1, -1]);
     const l = await genRegion({ ...base, upTo: 'L', order: 'shuffled' });
-    expect(rings(l.view.store)).toEqual([3, 2, 1, -1]);
-    // Jobs per thread count every stage: 25 T, 9 D and 1 L.
-    expect(l.columnsPerThread).toEqual([35]);
+    expect(rings(l.view.store)).toEqual([3, 2, 1, 1, -1]);
+    // Jobs per thread count every stage: 49 T, 9 D and 1 L.
+    expect(l.columnsPerThread).toEqual([59]);
     expect(l.timings.perColumnMs.length).toBe(1);
   });
 
-  test('settleRadius 2 (SP7f): T covers two rings more than D, the other stages as before; the 64-column check counts its ring; no cache', async () => {
-    expect(rings((await genRegion({ ...base, upTo: 'D', settleRadius: 2 })).view.store)).toEqual([2, 1, 1, -1]);
-    expect(rings((await genRegion({ ...base, upTo: 'L', settleRadius: 2 })).view.store)).toEqual([3, 2, 1, 1]);
-    await expect(genRegion({ ...base, upTo: 'D', w: 61, settleRadius: 2 })).rejects.toThrow(RangeError);
-    await expect(genRegion({ ...base, upTo: 'D', settleRadius: 2, cache: true })).rejects.toThrow(/settleRadius/);
+  test('settleRadius 3 (SP7f): T covers three rings more than D, the other stages as before; the 64-column check counts its ring; no cache', async () => {
+    expect(rings((await genRegion({ ...base, upTo: 'D', settleRadius: 3 })).view.store)).toEqual([2, 1, 1, 1, -1]);
+    expect(rings((await genRegion({ ...base, upTo: 'L', settleRadius: 3 })).view.store)).toEqual([3, 2, 1, 1, 1]);
+    await expect(genRegion({ ...base, upTo: 'D', w: 59, settleRadius: 3 })).rejects.toThrow(RangeError);
+    await expect(genRegion({ ...base, upTo: 'D', settleRadius: 3, cache: true })).rejects.toThrow(/settleRadius/);
   });
 
   test("upTo 'T' with w 64 still generates 64 × h columns", async () => {
@@ -488,11 +488,11 @@ describe('genRegion up to D, L and MESH (SP4a spec §9.2, ruling P31)', () => {
     expect(statusOf(r.view.store, 31, -3)).toBe(1);
   });
 
-  test("upTo 'L' with w 61 throws RangeError (and every outermost set wider than 64)", async () => {
-    await expect(genRegion({ ...base, upTo: 'L', w: 61 })).rejects.toThrow(RangeError);
-    await expect(genRegion({ ...base, upTo: 'L', h: 61 })).rejects.toThrow(RangeError);
-    await expect(genRegion({ ...base, upTo: 'D', w: 63 })).rejects.toThrow(RangeError);
-    await expect(genRegion({ ...base, upTo: 'MESH', h: 59 })).rejects.toThrow(RangeError);
+  test("upTo 'L' with w 59 throws RangeError (and every outermost set wider than 64)", async () => {
+    await expect(genRegion({ ...base, upTo: 'L', w: 59 })).rejects.toThrow(RangeError);
+    await expect(genRegion({ ...base, upTo: 'L', h: 59 })).rejects.toThrow(RangeError);
+    await expect(genRegion({ ...base, upTo: 'D', w: 61 })).rejects.toThrow(RangeError);
+    await expect(genRegion({ ...base, upTo: 'MESH', h: 57 })).rejects.toThrow(RangeError);
     await expect(genRegion({ ...base, upTo: 'T', w: 65 })).rejects.toThrow(RangeError);
   });
 
@@ -594,10 +594,10 @@ describe('genRegion with a diff (SP5a spec §6.3)', () => {
   test('genRegion with a diff equals the overlay of D', async () => {
     const r = await genRegion({ ...base, diff: new Map([[colKey(5, -3), DIFF]]) });
     const plain = await genRegion(base);
-    // The overlay by hand: T over the 3 × 3, then the centre's D with the diff.
+    // The overlay by hand: T over the 5 × 5, then the centre's D with the diff.
     const ref = createStore({ shared: false, maxBlockBytes: 16 * MiB, maxByteBytes: 16 * MiB });
     const ctx = ctxFor('42');
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) fillColumnT(ref, ctx, 5 + dx, -3 + dz, NEVER);
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) fillColumnT(ref, ctx, 5 + dx, -3 + dz, NEVER);
     expect(fillColumnD(ref, ctx, 5, -3, NEVER, DIFF)).toBe(true);
     const got = litRegionHash(r.view.store, 5, -3, 1, 1);
     expect(got).toBe(litRegionHash(ref, 5, -3, 1, 1));

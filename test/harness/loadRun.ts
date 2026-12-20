@@ -11,6 +11,8 @@
  *   their size would hide a small change).
  * - With `moveColumns` the camera then flies that many columns east, one at a time, each step filled, no longer strict
  *   (as the page after its reveal): the columns left behind stay held, so this reads the store a moving player needs.
+ * - A store too small for the run fails it: the first `StoreFull` throws with the coordinator's count in the message (in
+ *   the first, strict fill it arrives as the coordinator's fatal error, which names STORE_FULL).
  */
 import { Worker } from 'node:worker_threads';
 import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
@@ -26,8 +28,11 @@ const MiB = 1 << 20;
 const FULL: StoreReservation = { blockBytes: 768 * MiB, byteBytes: 512 * MiB };
 /** One frame's turn of the event loop, in ms. */
 const FRAME_MS = 2;
-/** Each fill's deadline, in ms (RD 16 on 6 workers takes about 11 s here). */
-const FILL_MS = 120_000;
+/**
+ * Each fill's deadline, in ms (RD 16 on 6 workers takes about 8 s here): under the integration project's 120 s timeout, so
+ * a run that stalls fails with its own message.
+ */
+const FILL_MS = 100_000;
 
 export interface LoadRun {
   rd: number;
@@ -38,7 +43,7 @@ export interface LoadRun {
   storeMB: number;
   /** The columns of the last centre's sets done, per stage. */
   columns: { T: number; D: number; L: number; MESH: number };
-  /** The coordinator's `storeFull` count. */
+  /** The coordinator's `storeFull` count: 0, since a run that meets a full store throws. */
   storeFull: number;
 }
 
@@ -69,6 +74,7 @@ export async function loadRun(o: {
     const ready = await pool.configure('42', resolveProfile(o.profile ?? 'default'));
     if (ready.type !== 'ready') throw new Error(`loadRun: the configure answered ${ready.type}`);
     let fatal: string | null = null;
+    let full = false;
     const coordinator = createCoordinator({
       jobs: worldJobsOf(pool),
       store,
@@ -81,7 +87,10 @@ export async function loadRun(o: {
       strict: true,
       generation: pool.epoch,
       epoch: 1,
-      onEvent: (e) => { if (e.kind === 'fatal') fatal = e.message; },
+      onEvent: (e) => {
+        if (e.kind === 'fatal') fatal = e.message;
+        else if (e.kind === 'storeFull') full = true;
+      },
     });
     const fillAt = async (cx: number): Promise<void> => {
       const end = performance.now() + FILL_MS;
@@ -90,6 +99,7 @@ export async function loadRun(o: {
         store.drain();
         await new Promise((r) => setTimeout(r, FRAME_MS));
         if (fatal !== null) throw new Error(`loadRun: fatal at (${cx}, 0): ${fatal}`);
+        if (full) throw new Error(`loadRun: storeFull ${coordinator.counts(createCoordinatorCounts()).storeFull} at (${cx}, 0), RD ${o.rd}`);
         if (coordinator.firstFill()) return;
         if (performance.now() > end) throw new Error(`loadRun: (${cx}, 0) not filled after ${FILL_MS} ms`);
       }

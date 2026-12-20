@@ -66,13 +66,13 @@ const MEDIUM: MeshOptions = { ao: true, smoothLight: true };
 const ALL_PAIRS = 0x7FFF;
 
 /**
- * A shared store with T on the (2r + 7)² around (CX, CZ), D on the (2r + 5)² and L on the (2r + 3)²: the 3 × 3 of every
+ * A shared store with T on the (2r + 9)² around (CX, CZ), D on the (2r + 5)² and L on the (2r + 3)²: the 3 × 3 of every
  * column of the (2r + 1)² is Published (r 0: the centre's 3 × 3).
  */
 function filledL(r = 0, c: GenContext = ctx): VoxelStore {
   const s = createStore({ shared: true, maxBlockBytes: 64 * MiB, maxByteBytes: 64 * MiB });
-  for (let dz = -r - 3; dz <= r + 3; dz++) {
-    for (let dx = -r - 3; dx <= r + 3; dx++) expect(fillColumnT(s, c, CX + dx, CZ + dz, NEVER)).toBe(true);
+  for (let dz = -r - 4; dz <= r + 4; dz++) {
+    for (let dx = -r - 4; dx <= r + 4; dx++) expect(fillColumnT(s, c, CX + dx, CZ + dz, NEVER)).toBe(true);
   }
   for (let dz = -r - 2; dz <= r + 2; dz++) {
     for (let dx = -r - 2; dx <= r + 2; dx++) expect(fillColumnD(s, c, CX + dx, CZ + dz, NEVER)).toBe(true);

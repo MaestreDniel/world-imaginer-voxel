@@ -1,15 +1,16 @@
 /**
  * The D stage (SP4a spec §3.1, D7; master §3.0, §3.12): the pull model of the decorate stage, its feature list empty,
  * and SP7a's gen-time settle at step 2 (the SP7a spec §4.2, D22, D23).
- * - It iterates the nine source columns of K's 3 × 3 proto (dz outer, dx inner) and, for each, master §3.12's steps
- *   in order, placing nothing (`fluid_springs` too: springs are proto sources, placed by T, D21); `stop()` is polled
+ * - It iterates the nine source columns of K's 3 × 3 (dz outer, dx inner) and, for each, master §3.12's steps in order,
+ *   placing nothing (`fluid_springs` too: springs are proto sources, placed by T, D21); `stop()` is polled
  *   before every step and once more after the last (91 polls).
- * - Step 2, settle (§4.2): the seeds are the in-column seeds of each source column's sections that its aux B
- *   `seedSections` names (rescanned with `isInColumnSeed`; every section when a column has no aux B), plus the
- *   cross-column seeds of the 12 boundaries between the 3 × 3's columns (a fluid voxel beside a seed target across the
- *   boundary, `isSeedTarget`), section pairs whose fluid is uniform on both sides with nothing to tell apart skipped;
- *   every seed goes to `settleWindow` (its cap skip drops the far ones, rulings P17) over a `SettleSource` reading the
- *   nine proto views' sections (no region copy), with K as the box; `stop()` is polled inside it once per 1,024 visits.
+ * - Step 2, settle (§4.2), over the window of K's 5 × 5 protos (`SETTLE_RADIUS` columns each way, SP7f): the seeds are
+ *   the in-column seeds of each window column's sections that its aux B `seedSections` names (rescanned with
+ *   `isInColumnSeed`; every section when a column has no aux B), plus the cross-column seeds of the 40 boundaries between
+ *   the window's columns (a fluid voxel beside a seed target across the boundary, `isSeedTarget`), section pairs whose
+ *   fluid is uniform on both sides with nothing to tell apart skipped; every seed goes to `settleWindow` (its cap skip
+ *   drops the far ones, rulings P17) over a `SettleSource` reading the window's proto views' sections (no region copy),
+ *   with K as the box; `stop()` is polled inside it once per 1,024 visits.
  *   K's changed voxels land in a per-section scratch over the proto fluid. A stop anywhere writes nothing. The springs
  *   among the seeds (`findSprings`, SP7b spec §3.4) go to the settle as its spring seeds, so it runs in two phases (the
  *   springs withheld, then added; the same bytes, SP7b D17) and reports K's spring flow; a window with no spring runs
@@ -40,7 +41,7 @@
  * (SP8b) is a later step. Never commits: the caller does (`fillColumnD`, `metrics/region.ts`). Follows the gen
  * determinism rules.
  */
-import { MIN_Y, REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS } from '../../core/constants';
+import { MIN_Y, REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS, SETTLE_RADIUS } from '../../core/constants';
 import type { ColumnDiff as ColumnDiffT, ColumnView as ColumnViewT, ColumnWriter as ColumnWriterT, NeighborhoodReader as NeighborhoodReaderT } from '../../world/store/api';
 import { NO_FLUID } from '../../world/blocks/fluid';
 import { isPassable } from '../../world/blocks/fluidRules';
@@ -69,6 +70,11 @@ const CREATE_REVEAL_OUT = createRevealOut;
 const CREATE_REVEAL_SCRATCH = createRevealScratch;
 const HEADER_WORDS = REVEAL_HEADER_WORDS;
 const ENTRIES_MAX = REVEAL_ENTRIES_MAX;
+/** The settle window (SP7f): its radius and side in columns, its width in voxels and K's index in it. */
+const R = SETTLE_RADIUS;
+const SIDE = 2 * R + 1;
+const WIDTH = 16 * SIDE;
+const CENTRE = R * SIDE + R;
 
 /** Master §3.12's steps, in order; each places nothing until its features arrive (SP8b onwards). */
 const STEPS: readonly string[] = [
@@ -101,7 +107,7 @@ const SETTLED: Uint8Array[] = [];
 /** 1 for each section of K the current run's settle changed. */
 const CHANGED = new Uint8Array(24);
 
-/** The 3 × 3's sections, at (dz + 1)·3 + (dx + 1) for column and then ·24 + sy, set once per run. */
+/** The window's sections, at (dz + R)·SIDE + (dx + R) for column and then ·24 + sy, set once per run. */
 const SRC_BLOCKS: Array<Uint16Array | number> = [];
 const SRC_FLUID: Array<Uint8Array | number> = [];
 const SRC_CAVE: Array<Uint8Array | number> = [];
@@ -137,7 +143,7 @@ let kz0 = 0;
 const at16 = (e: Uint16Array | number, i: number): number => (typeof e === 'number' ? e : e[i]!);
 const at8 = (e: Uint8Array | number, i: number): number => (typeof e === 'number' ? e : e[i]!);
 
-/** The proto window over the nine views (SP7a spec §4.2): x0 ≤ x < x0 + 48, z0 ≤ z < z0 + 48, read section by section. */
+/** The proto window over the views (SP7a spec §4.2), WIDTH voxels from x0 and from z0, read section by section. */
 const SOURCE: SettleSource & { x0: number; z0: number; x1: number; z1: number } = {
   x0: 0,
   z0: 0,
@@ -147,23 +153,23 @@ const SOURCE: SettleSource & { x0: number; z0: number; x1: number; z1: number } 
     const u = x - wx0;
     const v = z - wz0;
     const yy = y - Y_MIN;
-    return at16(SRC_BLOCKS[((v >> 4) * 3 + (u >> 4)) * 24 + (yy >> 4)]!, ((yy & 15) << 8) | ((v & 15) << 4) | (u & 15));
+    return at16(SRC_BLOCKS[((v >> 4) * SIDE + (u >> 4)) * 24 + (yy >> 4)]!, ((yy & 15) << 8) | ((v & 15) << 4) | (u & 15));
   },
   fluid(x, y, z) {
     const u = x - wx0;
     const v = z - wz0;
     const yy = y - Y_MIN;
-    return at8(SRC_FLUID[((v >> 4) * 3 + (u >> 4)) * 24 + (yy >> 4)]!, ((yy & 15) << 8) | ((v & 15) << 4) | (u & 15));
+    return at8(SRC_FLUID[((v >> 4) * SIDE + (u >> 4)) * 24 + (yy >> 4)]!, ((yy & 15) << 8) | ((v & 15) << 4) | (u & 15));
   },
   cave(x, y, z) {
     const u = x - wx0;
     const v = z - wz0;
     const yy = y - Y_MIN;
-    return at8(SRC_CAVE[((v >> 4) * 3 + (u >> 4)) * 24 + (yy >> 4)]!, ((yy & 15) << 8) | ((v & 15) << 4) | (u & 15));
+    return at8(SRC_CAVE[((v >> 4) * SIDE + (u >> 4)) * 24 + (yy >> 4)]!, ((yy & 15) << 8) | ((v & 15) << 4) | (u & 15));
   },
 };
 
-/** One source column of the 3 × 3 (`col` = (dz + 1)·3 + dx + 1) as §1.7's seed test reads it. */
+/** One source column of the window (`col` = (dz + R)·SIDE + dx + R) as §1.7's seed test reads it. */
 const COLUMN: SeedColumn & { col: number } = {
   col: 0,
   passable(lx, y, lz) {
@@ -178,21 +184,21 @@ const COLUMN: SeedColumn & { col: number } = {
 /** The other side of a boundary, as `COLUMN`. */
 const ACROSS: SeedColumn & { col: number } = { col: 0, passable: COLUMN.passable, fluid: COLUMN.fluid };
 
-/** Appends the seed at the window's world voxel (x, y, z), packed as `settleWindow` reads it (W = 48). */
+/** Appends the seed at the window's world voxel (x, y, z), packed as `settleWindow` reads it (W = WIDTH). */
 function addSeed(x: number, y: number, z: number): void {
   if (nSeeds === seeds.length) {
     const grown = new Int32Array(seeds.length * 2);
     grown.set(seeds);
     seeds = grown;
   }
-  seeds[nSeeds++] = ((y - Y_MIN) * 48 + (z - wz0)) * 48 + (x - wx0);
+  seeds[nSeeds++] = ((y - Y_MIN) * WIDTH + (z - wz0)) * WIDTH + (x - wx0);
 }
 
 /** The in-column seeds of source column `col` in the sections `mask` names (§1.7). */
 function columnSeeds(col: number, mask: number): void {
   COLUMN.col = col;
-  const ox = wx0 + 16 * (col % 3);
-  const oz = wz0 + 16 * ((col / 3) | 0);
+  const ox = wx0 + 16 * (col % SIDE);
+  const oz = wz0 + 16 * ((col / SIDE) | 0);
   for (let sy = 0; sy < 24; sy++) {
     if (((mask >>> sy) & 1) === 0 || SRC_FLUID[col * 24 + sy] === DRY) continue;
     for (let i = 0; i < 4096; i++) {
@@ -210,8 +216,8 @@ function columnSeeds(col: number, mask: number): void {
  * fluid is uniform on both sides, both dry or both fluid, holds no seed and is skipped.
  */
 function boundarySeeds(a: number, b: number, alongX: boolean): void {
-  const ax = wx0 + 16 * (a % 3);
-  const az = wz0 + 16 * ((a / 3) | 0);
+  const ax = wx0 + 16 * (a % SIDE);
+  const az = wz0 + 16 * ((a / SIDE) | 0);
   for (let sy = 0; sy < 24; sy++) {
     const fa = SRC_FLUID[a * 24 + sy]!;
     const fb = SRC_FLUID[b * 24 + sy]!;
@@ -243,7 +249,7 @@ const SINK: SettleSink = {
     if (CHANGED[sy] === 0) {
       CHANGED[sy] = 1;
       const f = (SETTLED[sy] ??= new Uint8Array(4096));
-      const pf = SRC_FLUID[4 * 24 + sy]!;
+      const pf = SRC_FLUID[CENTRE * 24 + sy]!;
       if (typeof pf === 'number') f.fill(pf);
       else f.set(pf);
     }
@@ -251,7 +257,7 @@ const SINK: SettleSink = {
   },
 };
 
-/** Receives K's spring flow (the two-phase settle's, SP7b spec §3.3), packed as the seeds are (W = 48). */
+/** Receives K's spring flow (the two-phase settle's, SP7b spec §3.3), packed as the seeds are (W = WIDTH). */
 const FLOW: SettleFlowSink = {
   flow(x, y, z, type) {
     if (nFlow === flowKeys.length) {
@@ -262,7 +268,7 @@ const FLOW: SettleFlowSink = {
       types.set(flowTypes);
       flowTypes = types;
     }
-    flowKeys[nFlow] = ((y - Y_MIN) * 48 + (z - wz0)) * 48 + (x - wx0);
+    flowKeys[nFlow] = ((y - Y_MIN) * WIDTH + (z - wz0)) * WIDTH + (x - wx0);
     flowTypes[nFlow++] = type;
   },
 };
@@ -309,7 +315,7 @@ const fluidAt = (lx: number, y: number, lz: number): number => {
   return typeof f === 'number' ? f : f[((yy & 15) << 8) | (lz << 4) | lx]!;
 };
 
-/** The source column (cx + dx, cz + dz) at ≥ Proto; the coordinator runs D only once the whole 3 × 3 is there. */
+/** The source column (cx + dx, cz + dz) at ≥ Proto; the coordinator runs D only once its whole 5 × 5 is there. */
 function source(nb: NeighborhoodReaderT, dx: number, dz: number): ColumnViewT {
   const v = nb.proto(dx, dz);
   if (v === null) throw new Error(`decorateStage: source column (${nb.cx + dx}, ${nb.cz + dz}) is not at Proto`);
@@ -317,37 +323,37 @@ function source(nb: NeighborhoodReaderT, dx: number, dz: number): ColumnViewT {
 }
 
 /**
- * Step 2, the settle (SP7a spec §4.2): the 3 × 3's sections, the seeds, the springs among them (SP7b spec §3.4), then
+ * Step 2, the settle (SP7a spec §4.2): the window's sections, the seeds, the springs among them (SP7b spec §3.4), then
  * `settleWindow` with K as the box into SETTLED/CHANGED, two-phase with the springs (K's spring flow into FLOW). False
  * when `stop()` returned true (nothing written anywhere). Records the stats.
  */
 function settle(nb: NeighborhoodReaderT, stop: () => boolean): boolean {
-  wx0 = 16 * (nb.cx - 1);
-  wz0 = 16 * (nb.cz - 1);
-  kx0 = wx0 + 16;
-  kz0 = wz0 + 16;
+  wx0 = 16 * (nb.cx - R);
+  wz0 = 16 * (nb.cz - R);
+  kx0 = wx0 + 16 * R;
+  kz0 = wz0 + 16 * R;
   SOURCE.x0 = wx0;
   SOURCE.z0 = wz0;
-  SOURCE.x1 = wx0 + 48;
-  SOURCE.z1 = wz0 + 48;
+  SOURCE.x1 = wx0 + WIDTH;
+  SOURCE.z1 = wz0 + WIDTH;
   nSeeds = 0;
   CHANGED.fill(0);
-  for (let col = 0; col < 9; col++) {
-    const v = source(nb, (col % 3) - 1, ((col / 3) | 0) - 1);
+  for (let col = 0; col < SIDE * SIDE; col++) {
+    const v = source(nb, (col % SIDE) - R, ((col / SIDE) | 0) - R);
     for (let sy = 0; sy < 24; sy++) {
       SRC_BLOCKS[col * 24 + sy] = v.sectionBlocks(sy);
       SRC_FLUID[col * 24 + sy] = v.sectionFluid(sy);
       SRC_CAVE[col * 24 + sy] = v.sectionCave(sy);
     }
   }
-  for (let col = 0; col < 9; col++) {
-    const b = source(nb, (col % 3) - 1, ((col / 3) | 0) - 1).auxB();
+  for (let col = 0; col < SIDE * SIDE; col++) {
+    const b = source(nb, (col % SIDE) - R, ((col / SIDE) | 0) - R).auxB();
     columnSeeds(col, b === null ? ALL_SECTIONS : b.seedSections[0]!);
   }
-  for (let row = 0; row < 3; row++) {
-    for (let k = 0; k < 2; k++) {
-      boundarySeeds(row * 3 + k, row * 3 + k + 1, true);
-      boundarySeeds(k * 3 + row, (k + 1) * 3 + row, false);
+  for (let row = 0; row < SIDE; row++) {
+    for (let k = 0; k < SIDE - 1; k++) {
+      boundarySeeds(row * SIDE + k, row * SIDE + k + 1, true);
+      boundarySeeds(k * SIDE + row, (k + 1) * SIDE + row, false);
     }
   }
   BOX[0] = kx0;
@@ -399,7 +405,7 @@ export function decorateStatsInto(out: Int32Array): void {
 
 /**
  * Decorates column K = (nb.cx, nb.cz) through `w` (a writer of K reopened at Proto): the steps over the 3 × 3, the
- * settle, the shares and the settled sections with their generated-fluid layer, the reveal table (SP7b), the overlay
+ * settle over the 5 × 5, the shares and the settled sections with their generated-fluid layer, the reveal table (SP7b), the overlay
  * of `diff` (SP5a; null, the default, overlays nothing) and the final heightmaps. False, with nothing written, as soon
  * as `stop()` returns true.
  */

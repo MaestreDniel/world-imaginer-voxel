@@ -1082,7 +1082,11 @@ describe.each([true, false])('shared %s', (shared) => {
     expect(n.proto(0, 0)).toBeNull();
     c.commit(1);
     expect(n.versions()[14]).toBe(0);
-    expect(() => n.proto(2, 0)).toThrow(RangeError);
+    // Protos answer for D's settle window (SETTLE_RADIUS 2), finals for the 3 × 3.
+    expect(n.proto(2, 0)).toBeNull();
+    expect(n.proto(-2, 2)).toBeNull();
+    expect(() => n.proto(3, 0)).toThrow(RangeError);
+    expect(() => n.proto(0, 1.5)).toThrow(RangeError);
     expect(() => n.final(0, -2)).toThrow(RangeError);
   });
 
@@ -1318,8 +1322,8 @@ describe('view-free reads of a generated column (SP5a spec D25, §3.2)', () => {
     expect(decorated).toBeGreaterThanOrEqual(0);
     expect(s.table.status(decorated)).toBe(2);
     expect(s.final(CX + 1, CZ)).not.toBeNull();
-    expect(s.table.find(CX + 3, CZ)).toBe(-1);
-    for (const [cx, cz] of [[CX + 1, CZ], [CX - 1, CZ + 1], [CX + 3, CZ], [CX, CZ + 64]] as const) {
+    expect(s.table.find(CX + 4, CZ)).toBe(-1);
+    for (const [cx, cz] of [[CX + 1, CZ], [CX - 1, CZ + 1], [CX + 4, CZ], [CX, CZ + 64]] as const) {
       for (const [lx, lz] of [[0, 0], [15, 15], [7, 4]] as const) {
         const [x, z] = [cx * 16 + lx, cz * 16 + lz];
         for (const y of [-65, -64, 64, 319, 320]) {

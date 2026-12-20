@@ -1,6 +1,7 @@
 import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
+import { SETTLE_RADIUS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { MEDIUM } from '../../src/core/params/graphicsPresets';
 import { STAGE_BONUS, streamScore } from '../../src/core/streamScore';
@@ -46,6 +47,9 @@ interface Pending extends Issued {
 
 const slotOf = (cx: number, cz: number): number => (cx & 63) + 64 * (cz & 63);
 
+/** How far a stage's job reads, in columns: D its settle window (SP7f), L and MESH their 3 × 3. */
+const REACH: Record<Stage, number> = { T: 0, D: SETTLE_RADIUS, L: 1, MESH: 1 };
+
 interface FakeOptions {
   /** N, the live workers (mutable through `fake.live`). */
   readonly workers?: number;
@@ -79,8 +83,8 @@ interface FakeOptions {
  * against a pending payload not resolved since (no `unstage` or remove), and every remove against the unrevealed ones.
  * The pool's generation (`fake.generation`) is the test's to move; each job resolves with the generation it was issued
  * under (SP4c spec §4.6). A T's record carries the coordinator's epoch at its issue, and every D, L and MESH is checked
- * against the epochs of its 3 × 3 (all the applied one); a MESH is a violation only for a column the sink holds at the
- * applied epoch (one showing another epoch's mesh gets its MESH: the swap). The sink keeps each held column's shown and
+ * against the epochs of the columns it reads (`REACH`; all the applied one); a MESH is a violation only for a column
+ * the sink holds at the applied epoch (one showing another epoch's mesh gets its MESH: the swap). The sink keeps each held column's shown and
  * pending epochs; `unstage` answers `fake.unstageReturns` (true: the pending payload is dropped; false: it is shown).
  * An edit remesh (SP5a spec §2.6, D22) is issued past the caps, so the caps are checked on the other jobs only; a column
  * passed to `markEdited` (`fake.edited`, set by `make`) may be meshed and staged again at the same epoch, once. A sim
@@ -168,7 +172,7 @@ function fakeWorld(fo: FakeOptions = {}) {
       if (fake.freeThrows !== null) { const e = fake.freeThrows; fake.freeThrows = null; throw e; }
       const r = fake.records.get(slotOf(cx, cz));
       if (r === undefined || r.cx !== cx || r.cz !== cz) return;
-      const reader = fake.pending.find((p) => (p.cx === cx && p.cz === cz) || (p.stage !== 'T' && Math.abs(p.cx - cx) <= 1 && Math.abs(p.cz - cz) <= 1));
+      const reader = fake.pending.find((p) => (p.cx === cx && p.cz === cz) || (p.stage !== 'T' && Math.abs(p.cx - cx) <= REACH[p.stage] && Math.abs(p.cz - cz) <= REACH[p.stage]));
       if (reader !== undefined) violations(`(${cx}, ${cz}) freed under ${reader.stage} at (${reader.cx}, ${reader.cz})`);
       fake.records.delete(slotOf(cx, cz));
       fake.frees.push([cx, cz]);
@@ -178,7 +182,7 @@ function fakeWorld(fo: FakeOptions = {}) {
       if (r === undefined || r.cx !== cx || r.cz !== cz) { violations(`freeProto of the absent (${cx}, ${cz})`); return; }
       if (r.status < 2) violations(`freeProto of (${cx}, ${cz}) at status ${r.status}`);
       if (r.alive === false) violations(`freeProto of (${cx}, ${cz}) twice`);
-      const reader = fake.pending.find((p) => (p.cx === cx && p.cz === cz) || (p.stage === 'D' && Math.abs(p.cx - cx) <= 1 && Math.abs(p.cz - cz) <= 1));
+      const reader = fake.pending.find((p) => (p.cx === cx && p.cz === cz) || (p.stage === 'D' && Math.abs(p.cx - cx) <= REACH.D && Math.abs(p.cz - cz) <= REACH.D));
       if (reader !== undefined) violations(`proto of (${cx}, ${cz}) freed under ${reader.stage} at (${reader.cx}, ${reader.cz})`);
       r.alive = false;
       fake.protoFrees.push([cx, cz]);
@@ -213,11 +217,12 @@ function fakeWorld(fo: FakeOptions = {}) {
     } else {
       const need = RANK[stage] - 1;
       if (statusAt(cx, cz) !== need) violations(`${what} issued with its column at ${statusAt(cx, cz)}`);
-      for (let dz = -1; dz <= 1; dz++) {
-        for (let dx = -1; dx <= 1; dx++) {
+      const r = REACH[stage];
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
           if (statusAt(cx + dx, cz + dz) < need) violations(`${what} before (${cx + dx}, ${cz + dz}) reached ${need}`);
           if (stage === 'D' && !aliveAt(cx + dx, cz + dz)) violations(`${what} with no live proto at (${cx + dx}, ${cz + dz})`);
-          // Every column of the 3 × 3 generated under the applied epoch (SP4c spec §4.4).
+          // Every column the job reads generated under the applied epoch (SP4c spec §4.4).
           const e = epochAt(cx + dx, cz + dz);
           if (e !== undefined && e !== epoch) violations(`${what} at epoch ${epoch} with (${cx + dx}, ${cz + dz}) at epoch ${e}`);
         }
@@ -469,7 +474,7 @@ function inSet(stage: Stage, cx: number, cz: number, ccx: number, ccz: number, r
 }
 
 describe('createCoordinator: validation (SP4b spec §3.13, §7.6)', () => {
-  test('rd is validated before anything else: rd 3, 17 with rdMax 16, 4.5 and rdMax 27 throw RangeError', () => {
+  test('rd is validated before anything else: rd 3, 17 with rdMax 16, 4.5 and rdMax 26 throw RangeError', () => {
     const touched: string[] = [];
     const jobs: CoordinatorJobs = {
       run: () => { touched.push('run'); return Promise.reject(new Error('run')); },
@@ -490,17 +495,17 @@ describe('createCoordinator: validation (SP4b spec §3.13, §7.6)', () => {
     const at = (rd: number, rdMax: number) => () => createCoordinator({
       jobs, store, sink, throttle, rd, rdMax, retainAllProtos: true, strict: true, generation: 0, epoch: 1, onEvent: () => { touched.push('onEvent'); },
     });
-    for (const [rd, rdMax] of [[3, 16], [17, 16], [4.5, 16], [12, 27], [Number.NaN, 16], [4, 3.5]] as const) expect(at(rd, rdMax), `rd ${rd}, rdMax ${rdMax}`).toThrow(RangeError);
+    for (const [rd, rdMax] of [[3, 16], [17, 16], [4.5, 16], [12, 26], [Number.NaN, 16], [4, 3.5]] as const) expect(at(rd, rdMax), `rd ${rd}, rdMax ${rdMax}`).toThrow(RangeError);
     expect(touched).toEqual([]);
     expect(at(16, 16)).not.toThrow();
-    expect(at(4, 26)).not.toThrow();
+    expect(at(4, 25)).not.toThrow();
     expect(touched).toEqual([]);
   });
 });
 
 describe('createCoordinator: the fill (SP4b spec §3.1-§3.3, §3.6, §3.11)', () => {
-  test('a fill at RD 4 around (0, 0) issues exactly 213 T, 157 D, 109 L and 69 MESH and stages 69 payloads; at RD 12, 825 / 705 / 593 / 489', async () => {
-    for (const [rd, want, order] of [[4, { T: 213, D: 157, L: 109, MESH: 69 }, 'fifo'], [12, { T: 825, D: 705, L: 593, MESH: 489 }, 2026]] as const) {
+  test('a fill at RD 4 around (0, 0) issues exactly 277 T, 157 D, 109 L and 69 MESH and stages 69 payloads; at RD 12, 953 / 705 / 593 / 489', async () => {
+    for (const [rd, want, order] of [[4, { T: 277, D: 157, L: 109, MESH: 69 }, 'fifo'], [12, { T: 953, D: 705, L: 593, MESH: 489 }, 2026]] as const) {
       const { w, c } = make({ rd });
       expect(c.firstFill()).toBe(false);
       await fill(w, c, cam(0, 0), order);
@@ -550,17 +555,20 @@ describe('createCoordinator: the fill (SP4b spec §3.1-§3.3, §3.6, §3.11)', (
     expect(read(c).yawDeg).toBe(90);
   });
 
-  test('the cross-stage tie-break: an L at d 2 (score 1.0) and a T at d 1 (score 1.0) tie, broken by colKey (§7.6 hand-over)', async () => {
-    // Only the 5 × 5 that L at (lx, 0) needs is free to claim; every other record of the T set, the d-1 column (tx, 0)
-    // included, is held by a far column. The cap is held at 0 when the last D settles, so the L waits in its heap;
-    // then (tx, 0) is freed, a turn rebuilds the heaps, and the cap opens: the next job is the smaller colKey's.
-    for (const [lx, tx, first] of [[2, -1, 'T'], [-2, 1, 'L']] as const) {
+  test('the cross-stage tie-break: an L at d 3 (score 2.0) and a T at d 2 (score 2.0) tie, broken by colKey (§7.6 hand-over)', async () => {
+    // Only the 7 × 7 that L at (lx, 0) needs (its 3 × 3 at D, each D's 5 × 5 at T) is free to claim; every other record
+    // of the T set, the d-2 column (tx, 0) included, is held by a far column. The cap is held at 0 when the last D
+    // settles, so the L waits in its heap; then (tx, 0) is freed, a turn rebuilds the heaps, and the cap opens: the next
+    // job is the smaller colKey's. The turn faces away from the L (d 3 takes the view term, d 2 does not), so they tie.
+    for (const [lx, tx, first] of [[3, -2, 'T'], [-3, 2, 'L']] as const) {
       let cap = 3;
       const stub: Throttle = { push() {}, cap: () => cap, setMax() {}, max: 3 };
       const { w, c } = make({ rd: 4, throttle: stub });
-      const x0 = lx > 0 ? 0 : -4;
+      const x0 = lx > 0 ? 0 : -6;
+      const turn = lx > 0 ? 225 : 135;
+      const [fx, fz] = [Math.sin((turn * Math.PI) / 180), -Math.cos((turn * Math.PI) / 180)];
       for (const [dx, dz] of stageOffsets(4).T) {
-        if (dx >= x0 && dx <= x0 + 4 && dz >= -2 && dz <= 2) continue;
+        if (dx >= x0 && dx <= x0 + 6 && dz >= -3 && dz <= 3) continue;
         w.fake.records.set(slotOf(dx, dz), { cx: dx + 64, cz: dz, status: 1, block: 1, light: 0 });
       }
       c.update(cam(0, 0, 180));
@@ -571,26 +579,47 @@ describe('createCoordinator: the fill (SP4b spec §3.1-§3.3, §3.6, §3.11)', (
         w.settle();
         await flush();
       }
-      expect(perStage(w.fake.issued)).toEqual({ T: 25, D: 9, L: 0, MESH: 0 });
+      expect(perStage(w.fake.issued)).toEqual({ T: 49, D: 9, L: 0, MESH: 0 });
       expect(read(c).L.queued).toBe(1);
       w.fake.records.delete(slotOf(tx, 0));
-      c.update(cam(0, 0, 225));
+      c.update(cam(0, 0, turn));
       expect(read(c).T.queued).toBe(1);
-      expect(w.fake.issued.length).toBe(34);
+      expect(w.fake.issued.length).toBe(58);
       cap = 1;
-      c.update(cam(0, 0, 225));
-      expect(streamScore(lx, 0, 0, 1, STAGE_BONUS.L)).toBe(streamScore(tx, 0, 0, 1, STAGE_BONUS.T));
-      expect(w.fake.issued[34]).toEqual(first === 'T' ? { stage: 'T', cx: tx, cz: 0 } : { stage: 'L', cx: lx, cz: 0 });
+      c.update(cam(0, 0, turn));
+      expect(streamScore(lx, 0, fx, fz, STAGE_BONUS.L)).toBe(streamScore(tx, 0, fx, fz, STAGE_BONUS.T));
+      expect(w.fake.issued[58]).toEqual(first === 'T' ? { stage: 'T', cx: tx, cz: 0 } : { stage: 'L', cx: lx, cz: 0 });
     }
   });
 
-  test('D is never issued before its 3 × 3 are at Proto, L before Decorated, MESH before Published (an invariant at every issue)', async () => {
+  test('D is never issued before its 5 × 5 are at Proto, L before Decorated, MESH before Published (an invariant at every issue)', async () => {
     for (const [workers, order] of [[2, 'fifo'], [4, 7], [6, 12345]] as const) {
       const { w, c } = make({ rd: 8, workers });
       await fill(w, c, cam(-20, 9, 135), order);
       expect(w.fake.violations).toEqual([]);
       expect(c.firstFill()).toBe(true);
     }
+  });
+
+  test('D waits for the whole settle window: with every proto of (0, 0)\'s 5 × 5 in but (2, 0)\'s, its D is not issued; when that T lands, it is', async () => {
+    const isLast = (p: Issued): boolean => p.stage === 'T' && p.cx === 2 && p.cz === 0;
+    const { w, c } = make({ rd: 4 });
+    c.update(cam(0, 0));
+    await flush();
+    for (let i = 0; (i = w.fake.pending.findIndex((p) => !isLast(p))) >= 0;) { w.settle(i); await flush(); }
+    expect(w.fake.pending.map((p) => [p.stage, p.cx, p.cz])).toEqual([['T', 2, 0]]);
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const status = w.fake.records.get(slotOf(dx, dz))?.status ?? 0;
+        if (dx === 2 && dz === 0) expect(status).toBe(0);
+        else expect(status, `(${dx}, ${dz})`).toBeGreaterThanOrEqual(1);
+      }
+    }
+    expect(issuedOf(w, 'D', 0, 0)).toBe(0);
+    await settleAll(w);
+    expect(issuedOf(w, 'D', 0, 0)).toBe(1);
+    expect(w.fake.violations).toEqual([]);
+    expect(c.firstFill()).toBe(true);
   });
 
   test('caps: never more than genCap T + D + L, max(1, N − 1) T, N MESH, N in total', async () => {
@@ -621,7 +650,7 @@ describe('createCoordinator: the fill (SP4b spec §3.1-§3.3, §3.6, §3.11)', (
 
   test('the refill (SP6a, Task 48e lever b): while the world regenerates and no MESH job waits, T, D and L take the idle MESH slot (N in flight, not N − 1); a waiting MESH finds T + D + L at the unboosted cap after every settle, so it takes the next slot that frees; outside a regeneration the caps are SP4b\'s', async () => {
     let allWaits = 0;
-    for (const [workers, order] of [[2, 7], [4, 'fifo'], [4, 13], [6, 29]] as const) {
+    for (const [workers, order] of [[2, 7], [4, 'fifo'], [4, 13], [6, 1]] as const) {
       const { w, c } = make({ rd: 6, workers });
       await fill(w, c, cam(0, 0), order === 'fifo' ? 'fifo' : order);
       const at = `N ${workers}, order ${order}`;
@@ -754,7 +783,7 @@ describe('createCoordinator: the fill (SP4b spec §3.1-§3.3, §3.6, §3.11)', (
     expect(perStage(after)).toEqual({ T: fresh('T'), D: fresh('D'), L: fresh('L'), MESH: fresh('MESH') });
     expect(fresh('MESH')).toBe(9);
     const n = read(c);
-    expect([n.T.done, n.D.done, n.L.done, n.MESH.done]).toEqual([213, 157, 109, 69]);
+    expect([n.T.done, n.D.done, n.L.done, n.MESH.done]).toEqual([277, 157, 109, 69]);
     expect([n.cx, n.cz]).toEqual([1, 0]);
     expect(w.fake.stages.length).toBe(69 + 9);
     expect(c.firstFill()).toBe(true);
@@ -907,7 +936,7 @@ describe('createCoordinator: intake (SP4b spec §3.6, D16)', () => {
     const { w, c } = make({ rd: 4, sync: true });
     c.update(cam(0, 0));
     await flush();
-    expect(perStage(w.fake.issued)).toEqual({ T: 213, D: 157, L: 109, MESH: 69 });
+    expect(perStage(w.fake.issued)).toEqual({ T: 277, D: 157, L: 109, MESH: 69 });
     expect(c.firstFill()).toBe(true);
     expect(w.fake.violations).toEqual([]);
   });
@@ -1001,7 +1030,7 @@ describe('createCoordinator: Review Focus 2-4 (SP4b plan)', () => {
     }
   });
 
-  test('Review Focus 3: a fill around column (−31,249, −31,249) at RD 4 issues 213 / 157 / 109 / 69 jobs, and a crossing one column west there classifies every slot as the same crossing around (0, 0)', async () => {
+  test('Review Focus 3: a fill around column (−31,249, −31,249) at RD 4 issues 277 / 157 / 109 / 69 jobs, and a crossing one column west there classifies every slot as the same crossing around (0, 0)', async () => {
     const run = async (cx: number, cz: number) => {
       const { w, c } = make({ rd: 4 });
       await fill(w, c, cam(cx, cz, 30));
@@ -1019,7 +1048,7 @@ describe('createCoordinator: Review Focus 2-4 (SP4b plan)', () => {
     };
     const far = await run(-31249, -31249);
     const zero = await run(0, 0);
-    expect(far.filled).toEqual({ T: 213, D: 157, L: 109, MESH: 69 });
+    expect(far.filled).toEqual({ T: 277, D: 157, L: 109, MESH: 69 });
     expect(far.counts.cx).toBe(-1);
     expect(far).toEqual(zero);
   });
@@ -1065,22 +1094,28 @@ describe('createCoordinator: pins, unloads and collisions (SP4b spec §3.5, D3)'
     expect([MESH_REMOVALS_PER_FRAME, FREES_PER_FRAME, PROTO_FREES_PER_FRAME, FAILED_FATAL]).toEqual([64, 16, 16, 32]);
   });
 
-  test('hysteresis at RD 4 after a fill: one column east and back removes no mesh and frees nothing; two columns east removes 9 meshes and frees 8 columns in that update', async () => {
+  test('hysteresis at RD 4 after a fill: one column east and back removes no mesh and frees only the T set\'s corners (6 columns each way, at Proto, then farther than keepVoxels\' RD + 6.5); two columns east removes 9 meshes and frees 16 columns in that update', async () => {
     const { w, c } = make({ rd: 4 });
     await fill(w, c, cam(0, 0));
+    const corners = [[-8, -6], [-8, 6], [-7, -7], [-7, 7], [-6, -8], [-6, 8]] as const;
+    const sorted = (cols: ReadonlyArray<readonly [number, number]>): string[] => cols.map(([x, z]) => `${x},${z}`).sort();
+    for (const [x, z] of corners) expect([w.fake.records.get(slotOf(x, z))?.status, inSet('D', x, z, 0, 0, 4)]).toEqual([1, false]);
     await fill(w, c, cam(1, 0));
+    expect(sorted(w.fake.frees)).toEqual(sorted(corners));
     await fill(w, c, cam(0, 0));
     c.update(cam(0, 0));
     expect(w.fake.removes).toEqual([]);
-    expect(w.fake.frees).toEqual([]);
+    // Back at (0, 0): the mirrored corners of the T set around (1, 0).
+    expect(sorted(w.fake.frees.slice(6))).toEqual(sorted(corners.map(([x, z]) => [1 - x, z] as const)));
+    const f0 = w.fake.frees.length;
     c.update(cam(2, 0));
     expect(w.fake.removes.length).toBe(9);
-    expect(w.fake.frees.length).toBe(8);
+    expect(w.fake.frees.length - f0).toBe(16);
     for (const [x, z] of w.fake.removes) expect((x - 2) ** 2 + z * z, `remove (${x}, ${z})`).toBeGreaterThan(5.5 * 5.5);
-    for (const [x, z] of w.fake.frees) expect((x - 2) ** 2 + z * z, `free (${x}, ${z})`).toBeGreaterThan(9.5 * 9.5);
+    for (const [x, z] of w.fake.frees.slice(f0)) expect((x - 2) ** 2 + z * z, `free (${x}, ${z})`).toBeGreaterThan(10.5 * 10.5);
     await settleAll(w);
     c.update(cam(2, 0));
-    expect([w.fake.removes.length, w.fake.frees.length]).toEqual([9, 8]);
+    expect([w.fake.removes.length, w.fake.frees.length - f0]).toEqual([9, 16]);
     expect(w.fake.violations).toEqual([]);
     expect(c.firstFill()).toBe(true);
   });
@@ -1098,10 +1133,10 @@ describe('createCoordinator: pins, unloads and collisions (SP4b spec §3.5, D3)'
       await flush();
     }
     expect(w.fake.pending.map((p) => [p.stage, p.cx, p.cz])).toEqual([['L', -5, 0]]);
-    // From (4, 0), K = (−6, 0) lies 10 columns away, beyond keepVoxels (RD + 5); J itself is 9 away and stays.
+    // From (5, 0), K = (−6, 0) lies 11 columns away, beyond keepVoxels (RD + 6); J itself is 10 away and stays.
     const pinned = [[-6, -1], [-6, 0], [-6, 1]] as const;
     for (let i = 0; i < 3; i++) {
-      c.update(cam(4, 0));
+      c.update(cam(5, 0));
       await flush();
       while (w.fake.pending.some((p) => !isJ(p))) { w.settle(w.fake.pending.findIndex((p) => !isJ(p))); await flush(); }
     }
@@ -1110,13 +1145,13 @@ describe('createCoordinator: pins, unloads and collisions (SP4b spec §3.5, D3)'
     w.settle(w.fake.pending.findIndex(isJ));
     await flush();
     for (const [x, z] of pinned) expect(has(w.fake.frees, x, z)).toBe(false);
-    c.update(cam(4, 0));
+    c.update(cam(5, 0));
     for (const [x, z] of pinned) expect(has(w.fake.frees, x, z), `(${x}, ${z}) freed after the L`).toBe(true);
     expect(has(w.fake.frees, -5, 0)).toBe(false);
     expect(w.fake.violations).toEqual([]);
   });
 
-  test('a record collision waits for the far column\'s free: after a fill at RD 4 around (0, 0) and a jump to (64, 0), every new T collides, collisionWaits > 0, the frees take 14 updates (13 × 16 + 5) and the meshes 2 (64 + 5), the first T issued after the jump is the lowest-score one with (64, 0) among the first four, and the T jobs issued after the jump come in nondecreasing score order', async () => {
+  test('a record collision waits for the far column\'s free: after a fill at RD 4 around (0, 0) and a jump to (64, 0), every new T collides, collisionWaits > 0, the frees take 18 updates (17 × 16 + 5) and the meshes 2 (64 + 5), the first T issued after the jump is the lowest-score one with (64, 0) among the first four, and the T jobs issued after the jump come in nondecreasing score order', async () => {
     const { w, c } = make({ rd: 4 });
     await fill(w, c, cam(0, 0));
     expect(read(c).collisionWaits).toBe(0);
@@ -1124,19 +1159,19 @@ describe('createCoordinator: pins, unloads and collisions (SP4b spec §3.5, D3)'
     const d = deltas(w);
     const frees: number[] = [];
     const removes: number[] = [];
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 20; i++) {
       c.update(cam(64, 0));
       const n = d();
       frees.push(n.frees);
       removes.push(n.removes);
       await settleAll(w);
     }
-    expect(frees).toEqual([...Array<number>(13).fill(16), 5, 0, 0]);
-    expect(removes).toEqual([64, 5, ...Array<number>(14).fill(0)]);
+    expect(frees).toEqual([...Array<number>(17).fill(16), 5, 0, 0]);
+    expect(removes).toEqual([64, 5, ...Array<number>(18).fill(0)]);
     // Every T of the new set waited on a record its old column held (the same torus slots, 64 columns west).
-    expect(read(c).collisionWaits).toBe(213);
+    expect(read(c).collisionWaits).toBe(277);
     const ts = w.fake.issued.slice(mark).filter((j) => j.stage === 'T');
-    expect(ts.length).toBe(213);
+    expect(ts.length).toBe(277);
     const key = (j: Issued) => streamScore(j.cx - 64, j.cz, 0, -1, STAGE_BONUS.T);
     const lowest = [...ts].sort((a, b) => key(a) - key(b) || colKey(a.cx, a.cz) - colKey(b.cx, b.cz))[0]!;
     expect(ts[0]).toEqual(lowest);
@@ -1191,7 +1226,7 @@ describe('createCoordinator: pins, unloads and collisions (SP4b spec §3.5, D3)'
     expect(w.fake.violations).toEqual([]);
   });
 
-  test('setRenderDistance after a full RD 12 fill: to 8 removes 196 meshes over 4 updates (64, 64, 64, 4) and frees 248 columns over 16 updates (15 × 16 + 8); back to 12 needs 489 MESH again; 3 and 17 throw', async () => {
+  test('setRenderDistance after a full RD 12 fill: to 8 removes 196 meshes over 4 updates (64, 64, 64, 4) and frees 288 columns over 18 updates (18 × 16); back to 12 needs 489 MESH again; 3 and 17 throw', async () => {
     const { w, c } = make({ rd: 12 });
     await fill(w, c, cam(0, 0));
     expect(() => c.setRenderDistance(3)).toThrow(RangeError);
@@ -1202,17 +1237,17 @@ describe('createCoordinator: pins, unloads and collisions (SP4b spec §3.5, D3)'
     const d = deltas(w);
     const frees: number[] = [];
     const removes: number[] = [];
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 20; i++) {
       c.update(cam(0, 0));
       const n = d();
       frees.push(n.frees);
       removes.push(n.removes);
       await settleAll(w);
     }
-    expect(removes).toEqual([64, 64, 64, 4, ...Array<number>(14).fill(0)]);
-    expect(frees).toEqual([...Array<number>(15).fill(16), 8, 0, 0]);
-    for (const [x, z] of w.fake.frees) expect(x * x + z * z).toBeGreaterThan(13.5 * 13.5);
-    expect(w.fake.issued.length).toBe(825 + 705 + 593 + 489);
+    expect(removes).toEqual([64, 64, 64, 4, ...Array<number>(16).fill(0)]);
+    expect(frees).toEqual([...Array<number>(18).fill(16), 0, 0]);
+    for (const [x, z] of w.fake.frees) expect(x * x + z * z).toBeGreaterThan(14.5 * 14.5);
+    expect(w.fake.issued.length).toBe(953 + 705 + 593 + 489);
     expect(read(c).MESH).toEqual({ needed: stageOffsets(8).MESH.length, done: stageOffsets(8).MESH.length, inFlight: 0, queued: 0 });
     const mark = w.fake.issued.length;
     c.setRenderDistance(12);
@@ -1220,7 +1255,7 @@ describe('createCoordinator: pins, unloads and collisions (SP4b spec §3.5, D3)'
     await fill(w, c, cam(0, 0));
     expect(read(c).MESH).toEqual({ needed: 489, done: 489, inFlight: 0, queued: 0 });
     expect(perStage(w.fake.issued.slice(mark)).MESH).toBe(196);
-    expect(perStage(w.fake.issued.slice(mark)).T).toBe(248);
+    expect(perStage(w.fake.issued.slice(mark)).T).toBe(288);
     expect(c.firstFill()).toBe(true);
     expect(w.fake.violations).toEqual([]);
   });
@@ -1254,7 +1289,7 @@ describe('createCoordinator: errors after the reveal (SP4b spec §3.6, D12)', ()
     expect(read(c).failed).toBe(1);
     // No L whose 3 × 3 holds (1, 1), no MESH whose 3 × 3 holds one of those: 109 − 9 L and 69 − 25 MESH.
     expect(w.fake.issued.some((j) => j.stage === 'L' && Math.abs(j.cx - 1) <= 1 && Math.abs(j.cz - 1) <= 1)).toBe(false);
-    expect(perStage(w.fake.issued)).toEqual({ T: 213, D: 157 + 1, L: 100, MESH: 44 });
+    expect(perStage(w.fake.issued)).toEqual({ T: 277, D: 157 + 1, L: 100, MESH: 44 });
     expect(c.firstFill()).toBe(false);
     c.update(cam(0, 0));
     await settleAll(w);
@@ -1289,7 +1324,7 @@ describe('createCoordinator: errors after the reveal (SP4b spec §3.6, D12)', ()
     const { w, c } = make({ rd: 4, failOf: (j) => (failing && j.stage === 'D' && j.cx === 1 && j.cz === 1 ? new Error('INTERNAL: boom') : null) });
     await fill(w, c, cam(0, 0));
     expect(read(c).failed).toBe(1);
-    // (20, 0): (1, 1) lies 19 columns away, beyond keepVoxels (RD + 5) and inside the window, so its slot keeps it.
+    // (20, 0): (1, 1) lies 19 columns away, beyond keepVoxels (RD + 6) and inside the window, so its slot keeps it.
     for (let i = 0; i < 20 && !has(w.fake.frees, 1, 1); i++) await fill(w, c, cam(20, 0));
     expect(has(w.fake.frees, 1, 1)).toBe(true);
     expect(read(c).failed).toBe(0);
@@ -1317,7 +1352,7 @@ describe('createCoordinator: errors after the reveal (SP4b spec §3.6, D12)', ()
     // T jobs already in flight finish; none is issued after the StoreFull reply.
     expect(w.fake.issued.slice(w.fake.eventIssued[0]).some((j) => j.stage === 'T')).toBe(false);
     const tBefore = perStage(w.fake.issued).T;
-    expect(read(c).T.done).toBe(824);
+    expect(read(c).T.done).toBe(952);
     for (let i = 0; i < 3; i++) await fill(w, c, cam(0, 0));
     expect(perStage(w.fake.issued).T).toBe(tBefore);
     expect(issuedOf(w, 'T', xx, xz)).toBe(1);
@@ -1408,7 +1443,7 @@ describe('createCoordinator: errors after the reveal (SP4b spec §3.6, D12)', ()
     expect(once).toBe(false);
     expect(has(w.fake.frees, 0, 0)).toBe(true);
     expect(issuedOf(w, 'T', 0, 0)).toBe(2);
-    expect(perStage(w.fake.issued)).toEqual({ T: 214, D: 157, L: 109, MESH: 69 });
+    expect(perStage(w.fake.issued)).toEqual({ T: 278, D: 157, L: 109, MESH: 69 });
     expect(c.firstFill()).toBe(true);
     expect(w.fake.events).toEqual([]);
     const n = read(c);
@@ -1480,7 +1515,7 @@ describe('createCoordinator: errors after the reveal (SP4b spec §3.6, D12)', ()
 
 describe('createCoordinator: proto retention (SP4b spec §3.7, D11)', () => {
   test('proto retention on: a Decorated column outside the proto ring with no D needing it has its proto freed; a D that needs it issues T(protoOnly) first; a status-1 column outside the ring keeps its proto and is decorated when it re-enters the D set', async () => {
-    const { w, c } = make({ rd: 6, retainAllProtos: false });
+    const { w, c } = make({ rd: 7, retainAllProtos: false });
     const d = deltas(w);
     let most = 0;
     const settle = async (at: StreamCamera, n: number) => {
@@ -1493,28 +1528,29 @@ describe('createCoordinator: proto retention (SP4b spec §3.7, D11)', () => {
     await settle(cam(0, 0), 30);
     expect(c.firstFill()).toBe(true);
     // After the fill, the L set's protos go (outside the ring, every D-set neighbour decorated); the ring keeps the rest.
-    const L6 = new Set(stageOffsets(6).L.map(([x, z]) => colKey(x, z)));
-    expect(new Set(w.fake.protoFrees.map(([x, z]) => colKey(x, z)))).toEqual(L6);
-    expect(w.fake.protoFrees.length).toBe(L6.size);
+    const L7 = new Set(stageOffsets(7).L.map(([x, z]) => colKey(x, z)));
+    expect(new Set(w.fake.protoFrees.map(([x, z]) => colKey(x, z)))).toEqual(L7);
+    expect(w.fake.protoFrees.length).toBe(L7.size);
     expect(most).toBe(PROTO_FREES_PER_FRAME);
-    // RD 4: (8, 0) is Decorated, outside RD 4's ring (the T set minus the L set) with no D-set neighbour: freed.
-    // (9, 0) is at Proto (status 1): it keeps its proto though outside the ring.
+    // RD 4: (9, 0) is Decorated, outside RD 4's ring (the T set minus the L set) with no D-set column in its 5 × 5: freed.
+    // (10, 0) is at Proto (status 1): it keeps its proto though outside the ring.
     c.setRenderDistance(4);
     await settle(cam(0, 0), 30);
-    expect(has(w.fake.protoFrees, 8, 0)).toBe(true);
-    expect(has(w.fake.protoFrees, 9, 0)).toBe(false);
-    expect(w.fake.records.get(slotOf(9, 0))).toMatchObject({ cx: 9, cz: 0, status: 1, alive: true });
-    // RD 7: (9, 0) enters the D set; its 3 × 3 holds (8, −1), (8, 0), (8, 1) Decorated without a proto.
+    expect(has(w.fake.protoFrees, 9, 0)).toBe(true);
+    expect(has(w.fake.protoFrees, 10, 0)).toBe(false);
+    expect(w.fake.records.get(slotOf(10, 0))).toMatchObject({ cx: 10, cz: 0, status: 1, alive: true });
+    // RD 8: (10, 0) enters the D set; its 5 × 5 holds (9, −1), (9, 0), (9, 1), and (8, 0) two columns in, Decorated
+    // without a proto.
     const mark = w.fake.issued.length;
-    c.setRenderDistance(7);
+    c.setRenderDistance(8);
     await settle(cam(0, 0), 30);
     expect(c.firstFill()).toBe(true);
     const at = (st: Stage, x: number, z: number) => w.fake.issued.findIndex((j, i) => i >= mark && j.stage === st && j.cx === x && j.cz === z);
-    const dAt = at('D', 9, 0);
+    const dAt = at('D', 10, 0);
     expect(dAt).toBeGreaterThan(0);
-    for (const z of [-1, 0, 1]) {
-      const t = at('T', 8, z);
-      expect(t, `T(protoOnly) at (8, ${z})`).toBeGreaterThan(0);
+    for (const [x, z] of [[9, -1], [9, 0], [9, 1], [8, 0]] as const) {
+      const t = at('T', x, z);
+      expect(t, `T(protoOnly) at (${x}, ${z})`).toBeGreaterThan(0);
       expect(w.fake.protoOnly).toContain(t);
       expect(t).toBeLessThan(dAt);
     }
@@ -1683,7 +1719,7 @@ describe('createCoordinator: the generation gate, the per-column epoch and the s
     await fill(other.w, other.c, cam(0, 0));
     const k3 = read(other.c);
     expect([k3.stale, k3.epoch]).toEqual([0, 3]);
-    expect(doneOf(k3)).toEqual({ T: 213, D: 157, L: 109, MESH: 69 });
+    expect(doneOf(k3)).toEqual({ T: 277, D: 157, L: 109, MESH: 69 });
     expect(other.w.fake.violations).toEqual([]);
   });
 });
@@ -1878,6 +1914,31 @@ describe('createCoordinator: apply, "old meshes kept on Apply" (SP4c spec §4.4,
     expect(read(c).stale).toBe(0);
   });
 
+  test('a terrain Apply while D waits: with the new protos of (0, 0)\'s 5 × 5 all in but (2, 0), still of the old epoch, its D is not issued; when the new (2, 0) lands, it is', async () => {
+    const { w, c } = make({ rd: 4, workers: 5 });
+    await fill(w, c, cam(0, 0));
+    // A hold keeps (2, 0), and only it, from being freed: it stays loaded with its old proto alive.
+    c.simHold(2, 0);
+    applyTo(w, c, 2);
+    const mark = w.fake.issued.length;
+    const newD = (): number => w.fake.issued.slice(mark).filter((j) => j.stage === 'D' && j.cx === 0 && j.cz === 0).length;
+    await settleDown(w, c, cam(0, 0), lcg(21));
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const r = w.fake.records.get(slotOf(dx, dz))!;
+        if (dx === 2 && dz === 0) expect([r.epoch, r.status, r.alive]).toEqual([1, 3, true]);
+        else expect([r.epoch, r.status >= 1], `(${dx}, ${dz})`).toEqual([2, true]);
+      }
+    }
+    expect(newD()).toBe(0);
+    c.simUnhold(2, 0);
+    await settleDown(w, c, cam(0, 0), lcg(22));
+    expect(newD()).toBe(1);
+    expect(w.fake.violations).toEqual([]);
+    const n = read(c);
+    expect([n.stale, n.MESH.done]).toEqual([0, n.MESH.needed]);
+  });
+
   test('a MESH in flight at apply and settling after it is not staged (dropped, as its seq is superseded)', async () => {
     const { w, c } = make({ rd: 6, workers: 5 });
     c.update(cam(0, 0));
@@ -1941,7 +2002,7 @@ describe('createCoordinator: apply, "old meshes kept on Apply" (SP4c spec §4.4,
       expect(side(), how).toEqual(before);
       const n = read(c);
       expect([n.stale, n.epoch], how).toEqual([0, 1]);
-      expect(doneOf(n), how).toEqual({ T: 213, D: 157, L: 109, MESH: 69 });
+      expect(doneOf(n), how).toEqual({ T: 277, D: 157, L: 109, MESH: 69 });
       expect(w.fake.violations).toEqual([]);
     }
   });
@@ -2317,15 +2378,15 @@ describe('createCoordinator: the edit gate and the sim\'s pins (SP5a spec §2.1,
     await fill(w, c, cam(0, 0));
     expect(c.editState(-4, 0)).toBe(0);
     c.simPin(-4, 0);
-    // From (6, 0) the columns 10 or more to the west lie beyond keepVoxels (RD + 5).
-    const beyond = around(-4, 0).filter(([x, z]) => !hasFlag(M_KEEP_VOXELS, x, z, 6, 0, rd));
+    // From (7, 0) the columns 11 or more to the west lie beyond keepVoxels (RD + 6).
+    const beyond = around(-4, 0).filter(([x, z]) => !hasFlag(M_KEEP_VOXELS, x, z, 7, 0, rd));
     expect(beyond.length).toBe(6);
-    for (let u = 0; u < 50; u++) await fill(w, c, cam(6, 0));
+    for (let u = 0; u < 50; u++) await fill(w, c, cam(7, 0));
     expect(w.fake.frees.length).toBeGreaterThan(0);
     for (const [x, z] of beyond) expect(has(w.fake.frees, x, z), `(${x}, ${z}) freed while pinned`).toBe(false);
     c.simUnpin(-4, 0);
     const f0 = w.fake.frees.length;
-    c.update(cam(6, 0));
+    c.update(cam(7, 0));
     const frees = w.fake.frees.slice(f0);
     for (const [x, z] of beyond) expect(has(frees, x, z), `(${x}, ${z}) freed after simUnpin`).toBe(true);
     expect(frees.length).toBe(beyond.length);
@@ -2375,14 +2436,14 @@ describe('createCoordinator: the edit gate and the sim\'s pins (SP5a spec §2.1,
     }
     const beyond = new Map<number, readonly [number, number]>();
     for (const [px, pz] of pins) {
-      for (const [x, z] of around(px, pz)) if (!hasFlag(M_KEEP_VOXELS, x, z, 6, 0, rd)) beyond.set(colKey(x, z), [x, z]);
+      for (const [x, z] of around(px, pz)) if (!hasFlag(M_KEEP_VOXELS, x, z, 7, 0, rd)) beyond.set(colKey(x, z), [x, z]);
     }
     expect(beyond.size).toBe(8);
-    for (let u = 0; u < 50; u++) await fill(w, c, cam(6, 0));
+    for (let u = 0; u < 50; u++) await fill(w, c, cam(7, 0));
     for (const [x, z] of beyond.values()) expect(has(w.fake.frees, x, z), `(${x}, ${z}) freed while pinned`).toBe(false);
     c.simUnpinAll();
     const f0 = w.fake.frees.length;
-    c.update(cam(6, 0));
+    c.update(cam(7, 0));
     const frees = w.fake.frees.slice(f0);
     for (const [x, z] of beyond.values()) expect(has(frees, x, z), `(${x}, ${z}) freed after simUnpinAll`).toBe(true);
     expect(frees.length).toBe(beyond.size);
@@ -2394,14 +2455,14 @@ describe('createCoordinator: the edit gate and the sim\'s pins (SP5a spec §2.1,
     const { w, c } = make({ rd });
     await fill(w, c, cam(0, 0));
     c.simPin(-4, 0);
-    const beyond = around(-4, 0).filter(([x, z]) => !hasFlag(M_KEEP_VOXELS, x, z, 6, 0, rd));
-    for (let u = 0; u < 50; u++) await fill(w, c, cam(6, 0));
+    const beyond = around(-4, 0).filter(([x, z]) => !hasFlag(M_KEEP_VOXELS, x, z, 7, 0, rd));
+    for (let u = 0; u < 50; u++) await fill(w, c, cam(7, 0));
     for (const [x, z] of beyond) expect(has(w.fake.frees, x, z)).toBe(false);
     c.simUnpinAll();
     // The late reply's simUnpin: a count at 0 stays 0 (a wrap to 65535 would pin the columns for ever).
     c.simUnpin(-4, 0);
     const f0 = w.fake.frees.length;
-    c.update(cam(6, 0));
+    c.update(cam(7, 0));
     const frees = w.fake.frees.slice(f0);
     for (const [x, z] of beyond) expect(has(frees, x, z), `(${x}, ${z}) freed`).toBe(true);
     expect(frees.length).toBe(beyond.length);
@@ -2820,7 +2881,7 @@ describe('createCoordinator: edit remeshes, the edit queue and restaging (SP5a s
     c.markEdited([colKey(0, 0)]);
     c.markEdited([colKey(0, 0)]);
     // In flight, the second waits on the edit queue; the camera moves 7 columns east: (0, 0) leaves keepMesh (RD + 1),
-    // still inside keepVoxels (RD + 5).
+    // still inside keepVoxels (RD + 6).
     expect(issuedOf(w, 'MESH', 0, 0)).toBe(meshes + 1);
     c.update(cam(7, 0));
     w.settle(pendingAt(w, 'MESH', 0, 0));
@@ -2949,7 +3010,7 @@ describe('createCoordinator: the sim\'s holds and the throttled sim remesh (SP7c
     expect(stagesOf(w, cx, cz)).toHaveLength(1);
     expect(read(c)).toMatchObject({ editDropped: 0, dropped: 0 });
     await settleAll(w);
-    // 12 columns east, the held column and its west neighbour lie beyond keepVoxels (RD + 5): the neighbour is freed,
+    // 12 columns east, the held column and its west neighbour lie beyond keepVoxels (RD + 6): the neighbour is freed,
     // the held column is not.
     const at = cam(cx + 12, cz);
     expect([hasFlag(M_KEEP_VOXELS, cx, cz, cx + 12, cz, rd), hasFlag(M_KEEP_VOXELS, cx - 1, cz, cx + 12, cz, rd)]).toEqual([false, false]);
@@ -2970,20 +3031,20 @@ describe('createCoordinator: the sim\'s holds and the throttled sim remesh (SP7c
     c.simHold(-4, 0);
     // A column never held: its count stays 0 (no wrap to 65,535), so it is freed as usual.
     c.simUnhold(-4, 1);
-    // From (6, 0) the columns 10 or more to the west lie beyond keepVoxels (RD + 5).
-    expect([hasFlag(M_KEEP_VOXELS, -4, 0, 6, 0, rd), hasFlag(M_KEEP_VOXELS, -4, 1, 6, 0, rd)]).toEqual([false, false]);
-    for (let u = 0; u < 50 && !has(w.fake.frees, -4, 1); u++) await fill(w, c, cam(6, 0));
+    // From (7, 0) the columns 11 or more to the west lie beyond keepVoxels (RD + 6).
+    expect([hasFlag(M_KEEP_VOXELS, -4, 0, 7, 0, rd), hasFlag(M_KEEP_VOXELS, -4, 1, 7, 0, rd)]).toEqual([false, false]);
+    for (let u = 0; u < 50 && !has(w.fake.frees, -4, 1); u++) await fill(w, c, cam(7, 0));
     expect(has(w.fake.frees, -4, 1)).toBe(true);
-    for (let u = 0; u < 5; u++) await fill(w, c, cam(6, 0));
+    for (let u = 0; u < 5; u++) await fill(w, c, cam(7, 0));
     expect(has(w.fake.frees, -4, 0)).toBe(false);
     // One hold left: still kept.
     c.simUnhold(-4, 0);
-    await fill(w, c, cam(6, 0));
+    await fill(w, c, cam(7, 0));
     expect(has(w.fake.frees, -4, 0)).toBe(false);
     // The last: the slot's unloads are queued again, and the next update frees it with no camera move.
     c.simUnhold(-4, 0);
     const f0 = w.fake.frees.length;
-    c.update(cam(6, 0));
+    c.update(cam(7, 0));
     expect(has(w.fake.frees.slice(f0), -4, 0)).toBe(true);
     expect(w.fake.violations).toEqual([]);
   });
@@ -3681,10 +3742,10 @@ describe('worldJobsOf over the sim client: the sim failure path (SP5a spec §2.1
     expect(decorates.length).toBeGreaterThan(0);
     expect(decorates.every((d) => d.diff === undefined)).toBe(true);
     expect(posted).toEqual([]);
-    // Three columns the camera reaches from (6, 0), not tracked yet, hold entries: the sim's one answered batch (a
+    // Three columns the camera reaches from (7, 0), not tracked yet, hold entries: the sim's one answered batch (a
     // reply delivered by hand) names them; it answers nothing after it.
     const entries: Array<readonly [number, number]> = [];
-    for (let x = 7; x <= 14 && entries.length < 3; x++) if (inSet('D', x, 0, 6, 0, rd) && recordOf(w, x, 0) === undefined) entries.push([x, 0]);
+    for (let x = 8; x <= 15 && entries.length < 3; x++) if (inSet('D', x, 0, 7, 0, rd) && recordOf(w, x, 0) === undefined) entries.push([x, 0]);
     expect(entries.length).toBe(3);
     const edit = { x: 8, y: 70, z: 8, op: 'set', value: STONE << 8, expect: 0 } as const;
     expect(c.editState(0, 0)).toBe(0);
@@ -3702,9 +3763,9 @@ describe('worldJobsOf over the sim client: the sim failure path (SP5a spec §2.1
     expect(c.editState(-4, 0)).toBe(0);
     c.simPin(-4, 0);
     const lost = sim.edits([{ ...edit, x: -56 }]).then(() => null, (e: unknown) => e);
-    const beyond = around(-4, 0).filter(([x, z]) => !hasFlag(M_KEEP_VOXELS, x, z, 6, 0, rd));
+    const beyond = around(-4, 0).filter(([x, z]) => !hasFlag(M_KEEP_VOXELS, x, z, 7, 0, rd));
     expect(beyond.length).toBe(6);
-    for (let u = 0; u < 50; u++) await fill(w, c, cam(6, 0));
+    for (let u = 0; u < 50; u++) await fill(w, c, cam(7, 0));
     // Each D on a column with entries asked once and is held: in flight for the coordinator, never run.
     const asked = posted.filter((m) => m['type'] === 'diff').map((m) => [m['cx'] as number, m['cz'] as number] as const);
     expect(asked.length).toBe(3);
@@ -3725,12 +3786,12 @@ describe('worldJobsOf over the sim client: the sim failure path (SP5a spec §2.1
     expect(ran.length).toBe(3);
     for (const [x, z] of entries) expect(ran.filter((d) => d.cx === x && d.cz === z), `(${x}, ${z})`).toEqual([{ cx: x, cz: z, diff: undefined }]);
     // The pins are released: the next update frees the pinned columns beyond keepVoxels.
-    c.update(cam(6, 0));
+    c.update(cam(7, 0));
     const frees = w.fake.frees.slice(f0);
     for (const [x, z] of beyond) expect(has(frees, x, z), `(${x}, ${z}) freed after the failure`).toBe(true);
     // Each held D settles and the world fills.
     await settleAll(w);
-    for (let u = 0; u < 5; u++) await fill(w, c, cam(6, 0));
+    for (let u = 0; u < 5; u++) await fill(w, c, cam(7, 0));
     for (const [x, z] of entries) expect(recordOf(w, x, z)?.status, `(${x}, ${z}) Published`).toBe(3);
     const n = read(c);
     expect([n.D.inFlight, n.D.done, n.MESH.done]).toEqual([0, n.D.needed, n.MESH.needed]);
@@ -3761,8 +3822,8 @@ describe('createCoordinator: the simulation distance\'s holds at the RD ring (SP
         c.simHold(colKeyCx(k), colKeyCz(k));
       }
       // Then every column the coordinator would keep without the holds goes: at RD 16 the render distance drops to 4
-      // (keepVoxels 9: the disc reaches 17); at RD 4 the camera jumps 30 columns east (keepVoxels 9: the old window, x ≤
-      // 9, lies beyond it, in torus slots the new window does not use).
+      // (keepVoxels 10: the disc reaches 17); at RD 4 the camera jumps 30 columns east (keepVoxels 10: the old window, x ≤
+      // 10, lies beyond it, in torus slots the new window does not use).
       const old = loaded(w);
       const cam1 = rd === 16 ? cam(0, 0) : cam(30, 0);
       if (rd === 16) c.setRenderDistance(4);

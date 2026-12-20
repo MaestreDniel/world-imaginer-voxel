@@ -275,7 +275,7 @@ describe('the task handler\'s world branches (SP4a spec §2.3, ruling P29)', () 
     expect(r.msg).toMatchObject({ type: 'columnDone', jobId: 1, epoch: 0, job: 'terrain', cx: 5, cz: 6, versions: null });
     expect(r.transfer).toEqual([]);
     if (r.msg.type === 'columnDone') expect(r.msg.ms).toBeGreaterThanOrEqual(0);
-    // D needs the 3 × 3 at Proto: (5, 6)'s neighbours are absent.
+    // D needs the 5 × 5 at Proto: (5, 6)'s neighbours are absent.
     expect(pick(h.handle(job('decorate', 5, 6)))).toEqual(['INTERNAL', 1, 0]);
     // The terrain cell moves: a job of the old scope stops, at the same configure epoch (no STALE_EPOCH)...
     Atomics.store(cells, 0, 1);
@@ -365,9 +365,9 @@ describe('the ABORTED table (SP4b spec §2.7, §8.5): each world job stops on it
   /** Three target columns, each prepared at the stage its job needs (the mesh job writes nothing, so one serves). */
   const prepare = (type: (typeof JOBS)[number], s: VoxelStore): Array<[number, number]> => {
     const row: Array<[number, number]> = [[0, 0], [4, 0], [8, 0]];
-    if (type === 'decorate') fill(s, rect(-1, 9, -1, 1));
-    if (type === 'light') fill(s, rect(-2, 10, -2, 2), rect(-1, 9, -1, 1));
-    if (type === 'meshColumn') { fill(s, rect(-3, 3, -3, 3), rect(-2, 2, -2, 2), rect(-1, 1, -1, 1)); return [[0, 0], [0, 0], [0, 0]]; }
+    if (type === 'decorate') fill(s, rect(-2, 10, -2, 2));
+    if (type === 'light') fill(s, rect(-3, 11, -3, 3), rect(-1, 9, -1, 1));
+    if (type === 'meshColumn') { fill(s, rect(-4, 4, -4, 4), rect(-2, 2, -2, 2), rect(-1, 1, -1, 1)); return [[0, 0], [0, 0], [0, 0]]; }
     return row;
   };
   test.each(JOBS)('%s: its own cell moved gives ABORTED (the column unchanged); each other cell moved does not', (type) => {
@@ -423,7 +423,7 @@ describe('the task handler on the shared store (SP4b spec §2.4-§2.8)', () => {
 
   test('L after a partial setLight retries cleanly: inject a throw after 5 setLight, retry the job, it replies columnDone and lightVersion moved by 1', () => {
     const s = big();
-    fill(s, rect(-2, 2, -2, 2), rect(-1, 1, -1, 1));
+    fill(s, rect(-3, 3, -3, 3), rect(-1, 1, -1, 1));
     const base = s.table.find(0, 0);
     const v0 = s.table.lightVersion(base);
     // (0, 0)'s light is dense in sections 9-11 only (seed 42), so the 5 counted setLight are those from section 7 on:
@@ -438,14 +438,14 @@ describe('the task handler on the shared store (SP4b spec §2.4-§2.8)', () => {
     expect([statusOf(s, 0, 0), s.table.lightVersion(base)]).toEqual([STATUS_PUBLISHED, v0 + 1]);
     // The retry's light equals a clean run's.
     const clean = big();
-    fill(clean, rect(-2, 2, -2, 2), rect(-1, 1, -1, 1), [[0, 0]]);
+    fill(clean, rect(-3, 3, -3, 3), rect(-1, 1, -1, 1), [[0, 0]]);
     for (let sy = 0; sy < 24; sy++) expect(s.final(0, 0)!.sectionLight(sy), `sy ${sy}`).toEqual(clean.final(0, 0)!.sectionLight(sy));
   });
 
   test('D\'s partial shares on a throw are tolerated: inject a throw between shares, the retry commits at Decorated and the pools\' refcounts are balanced', () => {
     const s = big();
     const clean = big();
-    const cols = rect(-1, 1, -1, 1);
+    const cols = rect(-2, 2, -2, 2);
     fill(s, cols);
     fill(clean, cols, [[0, 0]]);
     const bad = failingAfter(s, 'shareFinal', 5);
@@ -465,7 +465,7 @@ describe('the task handler on the shared store (SP4b spec §2.4-§2.8)', () => {
 
   test('terrain protoOnly on a status-2 column with a freed proto replies columnDone, sets the bit, leaves versions, status and the aux bytes unchanged, and the proto\'s region hash equals the original\'s', () => {
     const s = big();
-    fill(s, rect(-1, 1, -1, 1), [[0, 0]]);
+    fill(s, rect(-2, 2, -2, 2), [[0, 0]]);
     const base = s.table.find(0, 0);
     const record = () => [s.table.blockVersion(base), s.table.lightVersion(base), s.table.status(base)];
     const r0 = record();
@@ -484,7 +484,7 @@ describe('the task handler on the shared store (SP4b spec §2.4-§2.8)', () => {
 
   test('fillProtoOnly: a stop or a throw after a written section releases the written proto entries and leaves the bit clear', () => {
     const s = big();
-    fill(s, rect(-1, 1, -1, 1), [[0, 0]]);
+    fill(s, rect(-2, 2, -2, 2), [[0, 0]]);
     s.freeProto(0, 0);
     const u0 = [used(s.blockPool), used(s.bytePool)];
     // Stops (or throws) once T has written a dense proto section.
@@ -499,7 +499,7 @@ describe('the task handler on the shared store (SP4b spec §2.4-§2.8)', () => {
 
   test('a world job\'s slots released by its own L resetLight sit in the worker\'s limbo while another thread reads, and drain() empties it after', () => {
     const s = big();
-    fill(s, rect(-2, 2, -2, 2), rect(-1, 1, -1, 1));
+    fill(s, rect(-3, 3, -3, 3), rect(-1, 1, -1, 1));
     // A partial L leaves (0, 0)'s dense light entries (sections 9-11) at Decorated.
     expect(() => fillColumnL(failingAfter(s, 'setLight', 12), 0, 0, createLightScratch(), NEVER)).toThrow('injected');
     const h = handlerOn(s);
