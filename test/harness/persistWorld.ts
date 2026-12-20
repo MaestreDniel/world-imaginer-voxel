@@ -234,8 +234,8 @@ export async function openPersistWorld(o: {
   clipKv?: MemoryKV;
   /**
    * Lets the sim tick as the page does (`startSim`'s first `simResume` at the reveal, SP7c spec §5.1); default
-   * false: no `simResume`, no tick (the users comparing exact entries: `caveSavedWorld.test.ts`, `clipboard.metric.ts`,
-   * `persist.metric.ts`).
+   * false: no `simResume`, no tick (the users comparing exact entries: `caveSavedWorld.test.ts` but its version 10
+   * world's run, `clipboard.metric.ts`, `persist.metric.ts`).
    */
   simResume?: boolean;
 }): Promise<PersistWorld> {

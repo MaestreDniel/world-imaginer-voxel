@@ -503,7 +503,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   let busyPosted = 0;
   /** The ticks the flushes dropped past a column's 65,535 (§8.1), cumulative. */
   let trailerDropped = 0;
-  /** A load's kept ticks with no engine yet (a load before the attach), handed to the engine the attach builds. */
+  /** A load's ticks with no engine yet (a load before the attach), handed to the engine the attach builds. */
   const unloaded: Array<{ readonly cx: number; readonly cz: number; readonly ticks: readonly FluidTick[] }> = [];
   /** The engine's `simTick` at the last flush's encoding (§8.1: a pending tick's `dueOffset` falls each tick). */
   let flushedAtTick = 0;

@@ -2208,10 +2208,11 @@ export interface FluidSimOptions {
   /** The untouched voxels' class (`Permanence.classOf`). */
   classOf: ClassOf;
   /**
-   * The column whose missing proto gave `classOf`'s last `CLASS_MISSING` (`Permanence.lacked`), NaN for none: a tick that
-   * waits for it sleeps until it is there. Default none: such a tick is evaluated again at every tick.
+   * The column whose missing proto gave `classOf`'s last `CLASS_MISSING` (`Permanence.lacked`): a tick that waits for it
+   * sleeps until it is there. NaN for none named: such a tick is evaluated again at every tick. Required, so that no
+   * wiring leaves it out unseen.
    */
-  lacked?: () => number;
+  lacked: () => number;
   /** The per-layer drain maps, begun over each tick's start; their `needs` park a column (§3.4). */
   drain: DrainMaps;
   /** Untouched open water (`Permanence.openWater`), permanent at a glance on the drain map; default nowhere. */

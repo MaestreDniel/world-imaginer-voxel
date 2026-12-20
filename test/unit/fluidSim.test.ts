@@ -75,7 +75,7 @@ function simOf(w: SimWorld, o: Partial<Omit<FluidSimOptions, 'log'>> & { log?: L
   const out = o.log;
   const log: TickLog | undefined = out === undefined ? undefined : (tick, x, y, z, before, after) => { out.push({ tick, x, y, z, before, after }); };
   return createFluidSim({
-    classOf: w.classOf, drain: createDrainMaps(), openWater: (x, y, z) => w.openWater(x, y, z),
+    classOf: w.classOf, lacked: () => NaN, drain: createDrainMaps(), openWater: (x, y, z) => w.openWater(x, y, z),
     ...o, world: o.world ?? engineWorld(w), log,
   });
 }
@@ -244,7 +244,7 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
     const cap = 37;
     const calls: number[][] = [];
     const sim = createFluidSim({
-      world, classOf: () => CLASS_MISSING, drain: createDrainMaps(), maxUpdates: cap,
+      world, classOf: () => CLASS_MISSING, lacked: () => NaN, drain: createDrainMaps(), maxUpdates: cap,
       markDirty: (keys) => { calls.push([...keys]); },
     });
     const ref = new Map<string, { due: number; key: [number, number, number, number]; xyz: number[] }>();
@@ -783,7 +783,7 @@ describe('the tick engine: parking, the kept drain grids, the store-full deferra
       const w = make();
       const log: Logged[] = [];
       const sim = createFluidSim({
-        world: engineWorld(w), classOf: w.classOf, drain: createDrainMaps(), openWater: open,
+        world: engineWorld(w), classOf: w.classOf, lacked: () => NaN, drain: createDrainMaps(), openWater: open,
         log: (tick, x, y, z, before, after) => { log.push({ tick, x, y, z, before, after }); },
       });
       sim.schedule(6, 1, 0, 5);

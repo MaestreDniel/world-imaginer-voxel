@@ -508,7 +508,7 @@ describe('the tick commit (SP7c §2.2, §4.2, §5.6; D16, D22)', () => {
     expect(entry(diffs, sx, sy, sz)).toBe(NO_ENTRY);
 
     const a = createStoreSimAccess(s, diffs, scratch, always(CLASS_PERMANENT), now);
-    const sim = createFluidSim({ world: a, classOf: always(CLASS_PERMANENT), drain: createDrainMaps() });
+    const sim = createFluidSim({ world: a, classOf: always(CLASS_PERMANENT), lacked: () => NaN, drain: createDrainMaps() });
     // Its 6 neighbours scheduled at tick 0 (Task 13's).
     for (const [dx, dy, dz] of [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]] as const) sim.schedule(sx + dx, sy + dy, sz + dz);
     let changed = 0;

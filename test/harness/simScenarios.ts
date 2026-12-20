@@ -491,13 +491,14 @@ export function engineWorld(w: SimWorld): StepWorld & { readonly noProto: Set<nu
 
 /**
  * The tick engine over `s.world` (`runScenario`'s; nothing scheduled): `createFluidSim` over its engine world, its class
- * function, drain maps and `openWater`, every write handed to `log`.
+ * function (which names no column it lacks), drain maps and `openWater`, every write handed to `log`.
  */
 export function createScenarioSim(s: SimScenario, log?: TickLog): FluidSim {
   const world = s.world;
   return createFluidSim({
     world: engineWorld(world),
     classOf: (x, y, z) => world.classOf(x, y, z),
+    lacked: () => NaN,
     drain: createDrainMaps(),
     openWater: (x, y, z) => world.openWater(x, y, z),
     ...(log === undefined ? {} : { log }),
