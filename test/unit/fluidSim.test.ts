@@ -9,9 +9,8 @@ import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Pe
 import { FLUID_FINITE, FLUID_WATER, fluidType, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createFakeClock } from '../harness/fakeClock';
-import { staircaseWorld, type ProtoWorld } from '../harness/protoWorld';
 import { mixedPoolScenario, pumpScenario, restFixture, stallScenario } from '../harness/restState';
-import { engineWorld } from '../harness/simScenarios';
+import { engineWorld, pluggedLakeSpill, seamStair } from '../harness/simScenarios';
 import { createSimWorld, lakeRimWorld, uniformSample, type SimWorld, type SimWorldBox } from '../harness/simWorld';
 
 const water = (level: number): number => packFluid(FLUID_WATER, level, false, false);
@@ -435,15 +434,6 @@ const eighthsOf = (v: number): number => (v >= 0 && isWater(v & 0xFF) ? volumeOf
 /** A stone plane (y ≤ 0) under air over x, z −48 … 47 (6 × 6 columns, −3 … 2). */
 const widePlane = (): SimWorld => createSimWorld({ x0: -48, y0: -4, z0: -48, w: 96, h: 24, d: 96 }, (y) => (y <= 0 ? STONE : AIR));
 
-/** A `SimWorld` over a `ProtoWorld` window (its blocks, proto fluid and cave bytes copied), not yet generated. */
-function fromProto(p: ProtoWorld, fill: (y: number) => number): SimWorld {
-  const w = createSimWorld({ x0: p.x0, y0: p.yLo, z0: p.z0, w: p.W, h: p.H, d: p.W }, fill);
-  w.proto.blocks.set(p.blocks);
-  w.proto.fluids.set(p.fluids);
-  w.proto.caves.set(p.caves);
-  return w;
-}
-
 /**
  * An edit's write between ticks (§6.1): an open step closed first, as the handler does (rulings R59), then the value and
  * what it wakes (`FluidSim.edited`).
@@ -810,14 +800,6 @@ describe('the tick engine: parking, the kept drain grids, the store-full deferra
       w.generate();
       return w;
     };
-    /** Task 17's lake-fed staircase spill, capped at its front (12, 6, 0), every voxel finite. */
-    const lakeStaircase = (): SimWorld => {
-      const w = fromProto(staircaseWorld(WATER_SOURCE), () => STONE);
-      for (let y = 11; y <= 12; y++) for (let z = -2; z <= 2; z++) for (let x = -3; x <= 0; x++) w.setFluid(x, y, z, WATER_SOURCE);
-      w.generate();
-      w.classOf = () => CLASS_FINITE;
-      return w;
-    };
     /**
      * `rock()` with a sea basin (x −14 … −3) and a lake basin (x −1 … 10), z −6 … 6, y 1 … 3, each full of proto sources
      * under open air, a stone wall at x −2 between them, and a dry cave (x 3 … 7, z −2 … 2, y −3 … −1) under the
@@ -845,7 +827,8 @@ describe('the tick engine: parking, the kept drain grids, the store-full deferra
         edit(w, sim, 1, 8, 0, AIR << 8);
         expect(runToRest(sim, 1000)).toBeLessThan(1000);
       }],
-      ['the capped spill', lakeStaircase, (w, sim) => { edit(w, sim, 13, 6, 0, AIR << 8); expect(runToRest(sim, 20_000)).toBeLessThan(20_000); }],
+      ['the plugged spill', () => pluggedLakeSpill().world, (w, sim) => { edit(w, sim, 13, 6, 0, AIR << 8); expect(runToRest(sim, 20_000)).toBeLessThan(20_000); }],
+      ['the seam', () => seamStair().world, (w, sim) => { edit(w, sim, 15, 5, -1, AIR << 8); expect(runToRest(sim, 1000)).toBeLessThan(1000); }],
       // A finite lake beside a permanent sea (rulings R26: the kept drain grids): its floor broken into a
       // dry cave, then the wall between them, so the sea's sources come to feed out as the lake drains beside them.
       ['the lake beside the sea', lakeBySea, (w, sim) => {

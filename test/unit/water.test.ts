@@ -384,18 +384,21 @@ describe('A2: the fluid voxels one application of §4.1\'s rules would change, t
     expect(p.byOrigin.aquifer.unsupportedKm2).toBeCloseTo(1 / r.areaKm2, 6);
   });
 
-  test('a truncated front\'s bit-6 voxels count in both parts', () => {
+  test('a long stair\'s stream runs to the corridor\'s end, settled; one voxel of it gone, the next reads unsupported', () => {
     // A 1-wide corridor down a stair (each step 3 blocks long and 1 deep, from x 0), its source at x 0: each landed fall
-    // spreads as a source, so the levels restart while the distance runs on to the cap, 12, where the front is cut.
+    // spreads as a source, so the levels restart and no distance ends the stream (SP7f spec §6.1).
     const h: Hand = { block: (_x, y) => (y <= 70 ? STONE : AIR), cells: new Map() };
     for (let x = 0; x <= 30; x++) fill(h, CHEESE, NO_FLUID, x, x, 41 - Math.floor(x / 3), 45, 0, 0);
     h.cells.set(key(0, 41, 0), { cave: CHEESE, fluid: WATER_SOURCE });
-    const { settled, a2 } = a2Of(viewOf(h));
-    const cut = [...settled.values()].filter((b) => fluidUnsettled(b)).length;
-    expect(cut).toBeGreaterThan(0);
-    expect(a2.unsettled).toEqual({ skyOpen: 0, aquifer: cut, spring: 0 });
-    expect(a2.unsupported).toEqual({ skyOpen: 0, aquifer: cut, spring: 0 });
-    expect(a2.contacts).toBe(0);
+    const view = viewOf(h);
+    const { settled, origins, contacts, a2 } = a2Of(view);
+    expect(Math.max(...[...settled.keys()].map((k) => regionVoxelOf(view, k)[0]))).toBe(30);
+    expect([...settled.values()].filter((b) => fluidUnsettled(b))).toEqual([]);
+    expect([total(a2.unsettled), total(a2.unsupported), a2.contacts]).toEqual([0, 0, 0]);
+    // The landing at (15, 36, 0) gone: what it fed is no longer what the rules give.
+    const gone = new Map(settled);
+    expect(gone.delete(referenceSettleKey(view, 15, 36, 0))).toBe(true);
+    expect(total(a2RegionCounts(view, gone, ALL, origins, contacts).unsupported)).toBeGreaterThan(0);
   });
 
   test('a water/lava contact counts in contacts, not as a settle defect', () => {

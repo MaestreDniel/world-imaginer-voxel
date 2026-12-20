@@ -7,12 +7,11 @@
  * and every §3.8 fixture (`REST_FIXTURES`) comes to rest. `roundsReplay` is `referenceReveal`'s replay (synchronous
  * rounds of `ruleOffers`, `refs.ts`) over a fixture's proto, which needs no store-backed `RegionView`.
  *
- * F3 (Task 37; spec §12.1, approval II, D36) reads, beside the capped fronts above: `idleStoreWorld` and `idleCoastWorld`,
- * the tick engine over a generated region's store (`StoreSimRun`, the sim worker's wiring: the store-backed world,
- * the permanence classifier, the edits' hooks) with nothing pending; `pendingVoxels`, `fluidComponent` and `shellOf`,
- * the sets a woken front's ticks are read against; and the edits `SPRING_FRONT_EDIT` (stone on the dry side of the
- * capped spring front), `LAKE_SPILL_EDIT` (the corridor's wall beside the capped spill's front broken, so the spill runs
- * on) and `REST_LAKE_EDIT` (stone inside a resting lake).
+ * F3 (Task 37; spec §12.1, approval II, D36) reads, beside the fronts above (`longSpringStair`, `seamStair`,
+ * `pluggedLakeSpill`; SP7f spec §8.3): `idleStoreWorld` and `idleCoastWorld`, the tick engine over a generated region's
+ * store (`StoreSimRun`, the sim worker's wiring: the store-backed world, the permanence classifier, the edits' hooks)
+ * with nothing pending; `pendingVoxels`, `fluidComponent`, `shellOf` and `wokenBy`, the sets a woken front's ticks are
+ * read against; and the edit `REST_LAKE_EDIT` (stone inside a resting lake).
  *
  * DT1's `simDiffs` (Task 41; spec §12.1, §10): `runDt1Sim`, `DT1_SIM_EDITS` and 400 ticks on `DT1_SIM_REGION` over a
  * region order, its threads, its warmth and a save and reload at tick 200 (`runDt1SimReloaded`, which shares the reloaded
@@ -37,7 +36,7 @@ import { applyEdits, createEditScratch, entryFor, gatherPlan, type Edit, type Ed
 import { createFluidSim, voxelClass, type FluidSim, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler, type Permanence } from '../../src/sim/permanence';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../../src/sim/simAccess';
-import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, isPassable, OFFER_STRIDE, ruleOffers, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
 import { AIR, GRAVEL, SAND, STONE } from '../../src/world/blocks/index';
 import type { ColumnDiff } from '../../src/world/store/api';
@@ -139,30 +138,46 @@ export function springFallCut(): SimScenario {
   return { name: 'springFallCut', world: w, edits: [[placeStone(1, 8, 0, fall)], [breakAt(1, 8, 0)]], seeds: [], meta: { box: bandOf(w) } };
 }
 
-/**
- * A spring whose flow ends at the cap 12 (`staircaseWorld` with (0, 13, 0) stone, so its source is a spring): the
- * front (12, 6, 0) capped, the corridor open beyond it. Stone placed beside the front at (13, 6, 0), then broken.
- */
-export function cappedSpringFront(): SimScenario {
+/** `staircaseWorld` with (0, 13, 0) stone, so that its source is a spring, generated: water to the corridor's end. */
+function springStair(): SimWorld {
   const p = staircaseWorld(WATER_SOURCE);
   p.setBlock(0, 13, 0, STONE);
   const w = fromProto(p, () => STONE);
   w.generate();
-  return { name: 'cappedSpringFront', world: w, edits: [[placeStone(13, 6, 0, AIR << 8)], [breakAt(13, 6, 0)]], seeds: [], meta: { box: bandOf(w) } };
+  return w;
 }
 
 /**
- * A lake's spill stopped at the cap 12 (`fluidStep.test.ts`' `lakeStaircase`, every voxel finite): the lake's sources
- * x −3 … 0, z −2 … 2, y 11 … 12 feed `staircaseWorld`'s corridor, its front (12, 6, 0) capped (bit 6), the corridor
- * open beyond it. The voxel past the front, (13, 6, 0), air as generated, so a break there is a real write: stone
- * placed there, then broken (as `cappedSpringFront`'s), after which the front shares on.
+ * A spring's stream down a long staircase (`springStair`), all inside its window: it runs past `STAIR_FRONT`, 12 blocks
+ * from the spring, to the corridor's end (27, −1, 0). Cut by stone in the stream at (13, 6, 0), then broken: it returns.
  */
-export function cappedLakeSpill(): SimScenario {
+export function longSpringStair(): SimScenario {
+  const w = springStair();
+  return { name: 'longSpringStair', world: w, edits: [[placeStone(13, 6, 0, (AIR << 8) | 17)], [breakAt(13, 6, 0)]], seeds: [], meta: { box: bandOf(w) } };
+}
+
+/**
+ * The same stream over a seam (SP7f spec §8.2): the generator's water stops at `SEAM_FRONT`, x 15, as where it lies
+ * past a column's window, and the corridor from x 16 is dry. The stone beside the front at (15, 5, −1) broken: touched,
+ * the stream runs on to the corridor's end.
+ */
+export function seamStair(): SimScenario {
+  const w = springStair().dryGenerated(16);
+  return { name: 'seamStair', world: w, edits: [[breakAt(15, 5, -1)]], seeds: [], meta: { box: bandOf(w) } };
+}
+
+/**
+ * A lake's spill stopped by a plug, every voxel finite: the lake's sources x −3 … 0, z −2 … 2, y 11 … 12 feed
+ * `staircaseWorld`'s corridor, which stone fills at x 13 (y 6 … 13), so the spill ends at `STAIR_FRONT` against it, the
+ * corridor dry past it. The plug broken at (13, 6, 0): the front shares on and draws the lake down.
+ */
+export function pluggedLakeSpill(): SimScenario {
   const w = fromProto(staircaseWorld(WATER_SOURCE), () => STONE);
   for (let y = 11; y <= 12; y++) for (let z = -2; z <= 2; z++) for (let x = -3; x <= 0; x++) w.setFluid(x, y, z, WATER_SOURCE);
+  for (let y = 6; y <= 13; y++) w.setBlock(13, y, 0, STONE);
   w.generate();
   w.classOf = () => CLASS_FINITE;
-  return { name: 'cappedLakeSpill', world: w, edits: [[placeStone(13, 6, 0, AIR << 8)], [breakAt(13, 6, 0)]], seeds: [], meta: { box: bandOf(w) } };
+  return { name: 'pluggedLakeSpill', world: w, edits: [[breakAt(13, 6, 0)]], seeds: [], meta: { box: bandOf(w) } };
 }
 
 /** Two flows feeding each other: a corridor x 0 … 2 at y 1, z 0 in rock, the source at x 0 (§3.3); the source cut by stone. */
@@ -214,8 +229,8 @@ export function lakeRimWide(): SimScenario {
  * sources (x, z 17 … 31, y 28 … 32; 1,125 voxels, all in column (1, 1)), its east rim at x 32; the valley floor at
  * y 25 for x 33 … 44, z 17 … 31, walled up to y 34 everywhere else. Every column the lake, the rim and the valley
  * touch has its 3 × 3 inside the box. Classified over a lake sample at level 32: the lake is permanent by size alone
- * (over 1,000 voxels). The rim broken at (32, 32, 24) lets out a flow of at most 12 blocks and the lake stays full;
- * re-plugged, the flow pulls back.
+ * (over 1,000 voxels). The rim broken at (32, 32, 24) lets out a flow that ends on the valley's level floor, and the
+ * lake stays full; re-plugged, the flow pulls back.
  */
 export function bigLakeRim(): SimScenario {
   const w = createSimWorld({ x0: 0, y0: 22, z0: 0, w: 64, h: 13, d: 64 }, (y) => (y <= 25 ? STONE : AIR));
@@ -289,7 +304,7 @@ export function floodedCave(): SimScenario {
  * sources at y 55, z 8, x 0 … 63, joined to the sea inside column 0's window only; a dry chamber (x 58 … 68, y 46 … 53,
  * z 2 … 14) under the tube's far end. Classified over a sea sample at level 62: the tube permanent end to end (joined at
  * column 0; 64 blocks long, past R-A′'s footprint; SP7d D11); the tube's floor broken at its far end, (63, 54, 8), lets
- * out a flow of at most 12 blocks.
+ * out a flow that ends on the chamber's level floor.
  */
 export function fourColumnCave(): SimScenario {
   const w = createSimWorld({ x0: -32, y0: 44, z0: -32, w: 112, h: 21, d: 112 }, () => STONE);
@@ -330,7 +345,7 @@ function seaWallWorld(gap: boolean): SimWorld {
   return w;
 }
 
-/** The sea wall broken into a dry cave: the wall voxel (−3, 4, 0) broken; permanent flows with levels, falls and the cap. */
+/** The sea wall broken into a dry cave: the wall voxel (−3, 4, 0) broken; permanent flows with levels and falls. */
 export function seaWallCave(): SimScenario {
   const w = seaWallWorld(false);
   return { name: 'seaWallCave', world: w, edits: [[breakAt(-3, 4, 0)]], seeds: [], meta: { box: bandOf(w) } };
@@ -364,10 +379,10 @@ export function springIntoDrainedLake(): SimScenario {
  * permanent water writes with bit 6 (SP7f spec §7.3), so no eighths come back. Not a §3.8 fixture; F1's `volumeDrift`
  * sums it.
  */
-export function cappedVoxelDrained(): SimScenario {
+export function smallVoxelDrained(): SimScenario {
   const w = seaWallWorld(true);
   w.classOf = (x, y, z) => (x === 5 && y === 1 && z === -3 ? CLASS_FINITE : CLASS_PERMANENT);
-  return { name: 'cappedVoxelDrained', world: w, edits: [[click(5, 1, -3, AIR << 8, w.value(5, 1, -3))]], seeds: [], meta: { box: bandOf(w) } };
+  return { name: 'smallVoxelDrained', world: w, edits: [[click(5, 1, -3, AIR << 8, w.value(5, 1, -3))]], seeds: [], meta: { box: bandOf(w) } };
 }
 
 /**
@@ -391,23 +406,15 @@ export function shoreSpread(): SimScenario {
 
 /** Every §3.8 fixture and SP7d's `bigLakeRim`, `shoreSpread` and `gatherPlane` (SP7d §10.2), F1's `restTicks` (§12.1). */
 export const REST_FIXTURES: readonly (() => SimScenario)[] = [
-  loneSourcePlane, springPlane, springFallCut, cappedSpringFront, cappedLakeSpill, feedingFlows, lakeRim, lakeRimWide,
-  bucketPlain, lakeDent, floodedCave, fourColumnCave, lakeBySea, seaWallCave, springIntoDrainedLake, bigLakeRim, shoreSpread,
-  gatherPlane,
+  loneSourcePlane, springPlane, springFallCut, longSpringStair, seamStair, pluggedLakeSpill, feedingFlows, lakeRim,
+  lakeRimWide, bucketPlain, lakeDent, floodedCave, fourColumnCave, lakeBySea, seaWallCave, springIntoDrainedLake,
+  bigLakeRim, shoreSpread, gatherPlane,
 ];
 
-/** The capped front of `cappedSpringFront` and `cappedLakeSpill` (bit 6 as generated, the corridor open past it). */
-export const CAPPED_FRONT = [12, 6, 0] as const;
-/** F3's spring front edit (§12.1, approval II): stone placed (a click) on the dry side of `cappedSpringFront`'s front. */
-export const SPRING_FRONT_EDIT: Edit = placeStone(13, 6, 0, AIR << 8);
-/**
- * F3's lake spill edit (§12.1, approval II: "one edit beside an unsettled front"; Task 37's review I-1): the corridor's
- * wall beside `cappedLakeSpill`'s front broken (a click). The front's only dry neighbours are the corridor ahead,
- * (13, 6, 0), and the air above it, (12, 7, 0), through which the spill feeds it: stone on either stops the cascade
- * §3.4 says F3 checks (the first leaves the front without room, the second cuts it off from the lake). The broken
- * wall leaves both open: the front shares on, runs down the corridor and draws the lake down.
- */
-export const LAKE_SPILL_EDIT: Edit = breakAt(12, 6, -1);
+/** 12 blocks down `staircaseWorld`'s corridor: water in `longSpringStair`, the spill's end in `pluggedLakeSpill`. */
+export const STAIR_FRONT = [12, 6, 0] as const;
+/** `seamStair`'s front: the last voxel its generated stream holds. */
+export const SEAM_FRONT = [15, 5, 0] as const;
 /**
  * F3's `restChanges` edit (§12.1): stone placed (a click) at the centre of `lakeRim`'s top layer (y 32 of the lake x, z
  * 18 … 29), 6 or 7 blocks from its rim on each side; the lake, unbroken, has no spill.
@@ -717,6 +724,39 @@ export function shellOf(s: ReadonlySet<number>): Set<number> {
     out.add(voxelKey(x - 1, y, z)).add(voxelKey(x + 1, y, z)).add(voxelKey(x, y, z - 1)).add(voxelKey(x, y, z + 1));
     if (y > MIN_Y) out.add(voxelKey(x, y - 1, z));
     if (y < MIN_Y + HEIGHT - 1) out.add(voxelKey(x, y + 1, z));
+  }
+  return out;
+}
+
+/** Whether a fluid source of `w`'s proto stands at (x, y, z) when the voxel holds `v`: its generated fluid, bit 7 aside. */
+const standsAt = (w: SimWorld, x: number, y: number, z: number, v: number): boolean =>
+  w.protoFluid(x, y, z) > 0 && v >= 0 && ((v ^ w.generated(x, y, z)) & 0xFF & ~FLUID_FINITE) === 0;
+
+/** Whether the write that replaced `before` at (x, y, z) made a source of `w`'s proto stop standing there, or stand again. */
+export const standingChanged = (w: SimWorld, x: number, y: number, z: number, before: number): boolean =>
+  standsAt(w, x, y, z, before) !== standsAt(w, x, y, z, w.value(x, y, z));
+
+/**
+ * What a change at (x, y, z) wakes beyond its 6 neighbours, from the sentence of SP7f spec §7.4 (not the sim's
+ * `wakeSet`, which F3 checks with it): for each water voxel without bit 7 within 4 blocks (Manhattan, horizontal) on
+ * layers y and y + 1, its sides that fluid passes, leaving out lava and standing sources. `w` read after the change.
+ */
+export function wokenBy(w: SimWorld, x: number, y: number, z: number): Set<number> {
+  const out = new Set<number>();
+  for (const layer of [y, y + 1]) {
+    for (let wx = x - 4; wx <= x + 4; wx++) {
+      for (let wz = z - 4; wz <= z + 4; wz++) {
+        if (Math.abs(wx - x) + Math.abs(wz - z) > 4) continue;
+        const v = w.value(wx, layer, wz);
+        if (!isWater(v) || (v & FLUID_FINITE) !== 0) continue;
+        for (const [sx, sz] of [[wx - 1, wz], [wx + 1, wz], [wx, wz - 1], [wx, wz + 1]] as const) {
+          const side = w.value(sx, layer, sz);
+          if (side < 0 || !isPassable(side >> 8)) continue;
+          if (fluidType(side & 0xFF) === FLUID_LAVA || standsAt(w, sx, layer, sz, side)) continue;
+          out.add(voxelKey(sx, layer, sz));
+        }
+      }
+    }
   }
   return out;
 }
@@ -1057,8 +1097,9 @@ export interface WorstFlood {
  *   touched column's 9 × 9 outside it. `busyP95Ms` that run's.
  * - `'permanentBreach'`: of 27 permanent bodies (per region the three largest with a rim voxel bordering a ≥ 100k net),
  *   the heaviest: cave_heavy's 236,820-voxel cave water at (16, −16) (SP7c's `F2_FLOOD` body, permanent by size under
- *   R-A′), breached at (688, −31, 176) into the 280,961-voxel net: its flow (at most 12 blocks) at rest after 187 ticks
- *   and 671 updates, the first touch's searches its p95. Every permanent breach reads 7 to 671 updates.
+ *   R-A′), breached at (688, −31, 176) into the 280,961-voxel net: its flow at rest after 187 ticks
+ *   and 671 updates (SP7d's, whose water stopped after 12 blocks), the first touch's searches its p95. Every permanent
+ *   breach reads 7 to 671 updates.
  * SP7c's two floods (a flooded cave, the ocean wall) are permanent under R-A′ and read almost nothing (approval II).
  */
 export const WORST_FLOODS: readonly WorstFlood[] = [
@@ -1512,8 +1553,8 @@ const dt1Click = (x: number, y: number, z: number, value: number, seen: number):
  * - tick 0: a gravel rim block broken between a closed flooded cave (its water at x + 1 and above) and a dry drop
  *   (below, dry below it), so the cave drains through it. SP7d Task 22 re-scanned the rims (SP7d spec §10.1,
  *   `### Water`): SP7c's rim (1854, 29, −2838) now borders permanent water (its cave's water connects to 136,985 water
- *   voxels inside the region, up to y 63), so its break lets out a flow of at most 12 blocks. This cave is finite under
- *   R-A′: 931 tagged voxels, x 1891 … 1914, y 56 … 66, z −2769 … −2755 (it fits the footprint on both axes). Of the
+ *   voxels inside the region, up to y 63), so its break lets out a permanent flow and drains nothing. This cave
+ *   is finite under R-A′: 931 tagged voxels, x 1891 … 1914, y 56 … 66, z −2769 … −2755 (it fits the footprint on both axes). Of the
  *   scan's 41 rims of finite caves of at most 1,000 voxels inside the disc, it is the one whose drain keeps the most
  *   due past the cap (570 updates deferred at tick 200, 43,184 over ticks 150-250), so the reload carries deferred
  *   ticks;

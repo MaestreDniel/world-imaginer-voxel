@@ -91,6 +91,11 @@ export interface SimWorld extends StepWorld {
   generate(seeds?: Int32Array): void;
   /** Current ← the proto (every settle-formed flow removed). */
   clearFlows(): void;
+  /**
+   * Generated and current ← the proto at x ≥ `x0` (after `generate`): the settle-formed flow there was never generated,
+   * as past a column's window (a seam, SP7f spec §8.2).
+   */
+  dryGenerated(x0: number): this;
   /** The current values as they are now (a copy; the publication as it is now). */
   snapshot(): StartView;
   /** Column (cx, cz) reads −1 until `publish`. */
@@ -271,6 +276,13 @@ class ArrayWorld implements SimWorld {
   clearFlows(): void {
     const p = this.proto;
     for (let i = 0; i < this.cur.length; i++) this.cur[i] = (p.blocks[i]! << 8) | p.fluids[i]!;
+  }
+
+  dryGenerated(x0: number): this {
+    const p = this.proto;
+    const b = this.box;
+    for (let i = 0; i < this.gen.length; i++) if (b.x0 + (i % b.w) >= x0) this.gen[i] = this.cur[i] = (p.blocks[i]! << 8) | p.fluids[i]!;
+    return this;
   }
 
   snapshot(): StartView {

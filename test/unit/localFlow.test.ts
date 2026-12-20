@@ -24,7 +24,7 @@ import { randomProtoWorld, type ProtoWorld } from '../harness/protoWorld';
 import { mixedPoolScenario, pumpScenario, stallScenario } from '../harness/restState';
 import { codeOf, sparseSettle } from '../harness/seams';
 import {
-  applyScenarioEdit, cappedVoxelDrained, createScenarioSim, engineWorld, isWater, springFallCut, voxelKey, voxelOfKey, type SimScenario,
+  applyScenarioEdit, smallVoxelDrained, createScenarioSim, engineWorld, isWater, springFallCut, voxelKey, voxelOfKey, type SimScenario,
 } from '../harness/simScenarios';
 import { createSimWorld, uniformSample, type SimWorld } from '../harness/simWorld';
 
@@ -440,7 +440,7 @@ describe('the proof (SP7f spec §7.2): permanent water feeds only while permanen
     stairs.classOf = stairs.classify(uniformSample({ lakeMask: 1, surfaceWaterLevel: 120 }));
     expect([stairs.classOf(0, 12, 0), stairs.classOf(12, 6, 1)]).toEqual([CLASS_FINITE, CLASS_PERMANENT]);
     // The sea wall's cave as generated with its wall open.
-    const cave = cappedVoxelDrained().world;
+    const cave = smallVoxelDrained().world;
     cave.classOf = () => CLASS_PERMANENT;
     for (const [name, w] of [['the pool', mixedPoolScenario().world], ['the fall', springFallCut().world], ['the stairs', stairs], ['the cave', cave]] as const) {
       const t = new Run(w);

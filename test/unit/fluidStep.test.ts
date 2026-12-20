@@ -10,8 +10,10 @@ import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/perm
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_HOLD } from '../../src/world/blocks/kinds';
-import { staircaseWorld, type ProtoWorld } from '../harness/protoWorld';
-import { bigLakeRim, bucketPlain, cappedVoxelDrained, fourColumnCave, gatherPlane, lakeRimWide, runScenario, shoreSpread } from '../harness/simScenarios';
+import {
+  bigLakeRim, bucketPlain, engineWorld, fourColumnCave, gatherPlane, lakeRimWide, longSpringStair, pluggedLakeSpill, runScenario, seamStair,
+  shoreSpread, smallVoxelDrained,
+} from '../harness/simScenarios';
 import { createSimWorld, lakeRimWorld, runRounds, uniformSample, type SimWorld, type TickLogEntry } from '../harness/simWorld';
 
 const water = (level: number, falling = false, unsettled = false): number => packFluid(FLUID_WATER, level, falling, unsettled);
@@ -24,17 +26,11 @@ const plane = (): SimWorld => createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, 
 /** Solid stone, the same window: the test carves its passages. */
 const rock = (): SimWorld => createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, () => STONE);
 
-/** A `SimWorld` over a `ProtoWorld` window (its blocks, proto fluid and cave bytes copied), not yet generated. */
-function simOf(p: ProtoWorld, fill: (y: number) => number): SimWorld {
-  const w = createSimWorld({ x0: p.x0, y0: p.yLo, z0: p.z0, w: p.W, h: p.H, d: p.W }, fill);
-  w.proto.blocks.set(p.blocks);
-  w.proto.fluids.set(p.fluids);
-  w.proto.caves.set(p.caves);
-  return w;
-}
-
 /** A stepper over `w` with its class function as it is now. */
 const stepperOf = (w: SimWorld) => createStepper(w, w.classOf);
+
+/** As `stepperOf`, with Published rock outside the box (`engineWorld`), for a stream that runs to the box's edge. */
+const edgeStepperOf = (w: SimWorld) => createStepper(engineWorld(w), w.classOf);
 
 /** Every voxel of `w`'s band, as (x, y, z). */
 function* band(w: SimWorld): Generator<[number, number, number]> {
@@ -71,12 +67,18 @@ function cliffSpring(o: { block?: boolean } = {}): SimWorld {
 }
 
 /**
- * Asserts that the flow stays within 12 blocks (water's cap, `CAP`, `permanence.ts`): every band voxel whose value
- * differs from its generated value lies within horizontal Manhattan distance 12 of the broken voxel (x0, z0) (SP7d D1).
+ * Asserts that water let out by a break goes no farther than the generator would take it: every water voxel of `w` that
+ * was not generated is wet in `ref`, the same world generated with the gap open. Returns how many there are.
  */
-const within12 = (w: SimWorld, x0: number, z0: number): void => {
-  for (const [x, y, z] of band(w)) if (w.value(x, y, z) !== w.generated(x, y, z)) expect(Math.abs(x - x0) + Math.abs(z - z0), `${x},${y},${z}`).toBeLessThanOrEqual(12);
-};
+function expectReached(w: SimWorld, ref: SimWorld): number {
+  let n = 0;
+  for (const [x, y, z] of band(w)) {
+    if (!isWater(fluidAt(w, x, y, z)) || isWater(w.generated(x, y, z) & 0xFF)) continue;
+    expect(isWater(ref.generated(x, y, z) & 0xFF), `${x},${y},${z}`).toBe(true);
+    n++;
+  }
+  return n;
+}
 
 /** Asserts that every band voxel of `w` holds the value `ref` generated there (the settle's fixed point for `ref`). */
 function expectSettled(w: SimWorld, ref: SimWorld): void {
@@ -226,18 +228,18 @@ describe('the stepper: permanent flows derive, recede and return (SP7c §3.3, §
     expect(expectGenerated(w)).toBe(113);
   });
 
-  test('a woken capped spring front changes nothing', () => {
-    // `staircaseWorld` with (0, 13, 0) STONE, so its source is a spring; its front at (12, 6, 0) is at the cap 12.
-    const p = staircaseWorld(WATER_SOURCE);
-    p.setBlock(0, 13, 0, STONE);
-    const w = simOf(p, () => STONE);
+  test('a long stream, every voxel of it woken, changes nothing', () => {
+    // The spring's staircase (`longSpringStair`): its water runs past 12 blocks to the corridor's end.
+    const w = longSpringStair().world;
     expect(springOutlet(w.proto, 0, 12, 0)).toBeGreaterThanOrEqual(0);
-    w.generate();
-    expect(fluidAt(w, 12, 6, 0), 'the capped front').toBe(water(0, true, true));
-    expect(fluidAt(w, 13, 6, 0)).toBe(NO_FLUID);
-    const r = runRounds(w, stepperOf(w), [[12, 6, 0]], 20);
+    expect([fluidAt(w, 12, 6, 0), fluidAt(w, 13, 6, 0)]).toEqual([FALLING, water(1)]);
+    const wet = wetVoxels(w);
+    expect(Math.max(...wet.map(([x]) => x)), 'to the corridor\'s end').toBe(27);
+    const s = edgeStepperOf(w);
+    const r = runRounds(w, s, wet, 20);
     expect(r.log).toEqual([]);
     expect(r.atRest).toBe(true);
+    expect(s.missing).toBe(0);
   });
 
   test('two flows feeding each other with their source cut fade a level at a time, and both go dry', () => {
@@ -278,45 +280,33 @@ describe('the stepper: permanent flows derive, recede and return (SP7c §3.3, §
     expect(w.value(5, 1, 5)).toBe(AIR << 8);
   });
 
-  test('a spring flow continuing past an untouched lake spill voxel: touched, the flow does not recede (Spec correction 9)', () => {
+  test('a spring that flows into a lake\'s spill: the spill runs on past it; touched, neither changes (Spec correction 9)', () => {
     // A staircase corridor at z 0 in rock (row y = 12 − ⌊x/2⌋, air up to y 13) inside C's 5 × 5 for columns 0 and 1:
-    // the lake's source at (0, 12, 0), open above, reaches (12, 6, 0) at the cap (X, finite); a spring at (12, 6, 1)
-    // flows into X, so X's spring pair carries the flow on to (13, 6, 0) (Y) and down the stairs, where only the
-    // spring reaches (permanent).
+    // the lake's source at (0, 12, 0), open above, spills down it (finite) past (12, 6, 0) (X), where a spring at
+    // (12, 6, 1) flows in. X and the floor past it, (13, 6, 0) (Y), hold the spill's fuller bytes; from the next fall on,
+    // (14, 5, 0), the spring reaches the stream as well, so it is permanent.
     const w = createSimWorld({ x0: -32, y0: -4, z0: -32, w: 96, h: 24, d: 96 }, () => STONE);
     for (let x = 0; x < 28; x++) for (let y = 12 - (x >> 1); y <= 13; y++) w.setBlock(x, y, 0, AIR);
     w.setFluid(0, 12, 0, WATER_SOURCE).setFluid(12, 6, 1, WATER_SOURCE);
     expect(springOutlet(w.proto, 12, 6, 1)).toBeGreaterThanOrEqual(0);
     w.generate();
-    expect(fluidAt(w, 12, 6, 0), 'X: the lake\'s capped fall').toBe(water(0, true, true));
-    expect(fluidAt(w, 13, 6, 0), 'Y: the spring alone').toBe(water(2));
+    expect(fluidAt(w, 12, 6, 0), 'X: the lake\'s fall').toBe(FALLING);
+    expect(fluidAt(w, 13, 6, 0), 'Y: the spill runs on').toBe(water(1));
     w.classOf = w.classify(uniformSample({ lakeMask: 1, surfaceWaterLevel: 120 }));
     expect(w.classOf(0, 12, 0), 'the lake').toBe(CLASS_FINITE);
     expect(w.classOf(12, 6, 1), 'the spring').toBe(CLASS_PERMANENT);
     expect(w.classOf(12, 6, 0), 'X').toBe(CLASS_FINITE);
-    expect(w.classOf(13, 6, 0), 'Y').toBe(CLASS_PERMANENT);
-    const seeds: Array<[number, number, number]> = [];
-    let permanentPastX = 0;
-    for (const [x, y, z] of band(w)) {
-      if (!isWater(fluidAt(w, x, y, z))) continue;
-      seeds.push([x, y, z]);
-      if (x >= 13 && w.classOf(x, y, z) === CLASS_PERMANENT) permanentPastX++;
-    }
-    expect(permanentPastX, 'the spring\'s flow past X').toBeGreaterThan(5);
-    // 20 rounds, every water voxel touched: X (falling 8/8 on rock, nothing to move) is never written, so the
-    // permanent flow beside it keeps its feeder and no permanent voxel changes. The lake's finite spill down the stairs
-    // may share on (§3.4, from Task 14), which is not this test's: the log is not asserted.
+    expect(w.classOf(13, 6, 0), 'Y').toBe(CLASS_FINITE);
+    const permanent = wetVoxels(w).filter((p) => w.classOf(...p) === CLASS_PERMANENT);
+    expect(permanent.filter(([x]) => x >= 13).length, 'the spring\'s stream past X').toBeGreaterThan(5);
+    // X, Y and all the permanent water touched. The rest of the lake's spill stays untouched: it would share on and draw
+    // the lake down (§3.4), which is not this test's.
     const s = stepperOf(w);
-    const r = runRounds(w, s, seeds, 20);
-    expect(r.rounds).toBe(20);
-    expect(w.value(12, 6, 0), 'X untouched').toBe(w.generated(12, 6, 0));
-    let permanent = 0;
-    for (const [x, y, z] of seeds) {
-      if (w.classOf(x, y, z) !== CLASS_PERMANENT) continue;
-      permanent++;
-      expect(w.value(x, y, z), `${x},${y},${z}`).toBe(w.generated(x, y, z));
+    s.beginTick(w.snapshot());
+    for (const p of [[12, 6, 0], [13, 6, 0], ...permanent] as const) {
+      expect(s.step(p[0], p[1], p[2], (x, y, z) => { throw new Error(`${p.join()} scheduled ${x},${y},${z}`); }), p.join()).toBe(false);
     }
-    expect(permanent).toBeGreaterThan(permanentPastX);
+    expectGenerated(w);
     expect(s.missing).toBe(0);
   });
 
@@ -831,7 +821,7 @@ describe('the stepper: where permanent and finite water meet; lava never written
     expect(r.missing).toBe(0);
   });
 
-  test('a sea wall broken into a dry cave: permanent flows with levels, falls and the cap; nothing fills to the brim', () => {
+  test('a sea wall broken into a dry cave: permanent flows with levels and falls, to level 7 on the floor; nothing fills to the brim', () => {
     // The sea-wall cave (`seaWallCave`), its wall voxel (−3, 4, 0) broken.
     const w = seaWallCave(false);
     for (const [x, y, z] of band(w)) if (x >= -3) expect(fluidAt(w, x, y, z), 'the cave is dry').toBe(NO_FLUID);
@@ -845,7 +835,6 @@ describe('the stepper: where permanent and finite water meet; lava never written
     expectSettled(w, ref);
     let falls = 0;
     let deepest = 0;
-    let capped = 0;
     for (const [x, y, z] of band(w)) {
       if (x < -3) continue;
       const f = fluidAt(w, x, y, z);
@@ -854,17 +843,19 @@ describe('the stepper: where permanent and finite water meet; lava never written
       expect(fluidFinite(f)).toBe(false);
       if ((f & 8) !== 0) falls++;
       else if ((f & 7) > deepest) deepest = f & 7;
-      if ((f & 64) !== 0) capped++;
+      expect(f & 64, `no bit 6 at ${x},${y},${z}`).toBe(0);
       // Nothing fills to the brim: in the hall, below the ledge's layer (y 4) and above its floor layer only the fall,
       // and nothing above the ledge's layer.
       if (x >= 2 && y >= 2 && y <= 3) expect((f & 8) !== 0, `only the fall above the hall's floor at ${x},${y},${z}`).toBe(true);
       expect(y, `${x},${y},${z}`).toBeLessThanOrEqual(4);
     }
     expect(falls, 'the fall off the ledge').toBeGreaterThanOrEqual(3);
-    expect(deepest, 'flowing levels').toBeGreaterThanOrEqual(5);
-    expect(capped, 'the cap').toBeGreaterThan(0);
-    // The hall's floor layer ends short of its far wall (the cap 12 from the sea's source at x −4).
-    for (let z = -3; z <= 3; z++) expect(fluidAt(w, 12, 1, z)).toBe(NO_FLUID);
+    // The hall's floor: from the landing at (2, 1, 0) level k at Manhattan distance k, to level 7, and dry past it.
+    expect(deepest, 'the last level').toBe(7);
+    for (let z = -3; z <= 3; z++) for (let x = 2; x <= 12; x++) {
+      const m = x - 2 + Math.abs(z);
+      expect(fluidAt(w, x, 1, z), `${x},1,${z}`).toBe(m === 0 ? FALLING : m <= 7 ? water(m) : NO_FLUID);
+    }
   });
 
   test('a permanent stream that gives small water exactly its byte takes it, marked', () => {
@@ -897,7 +888,7 @@ describe('the stepper: where permanent and finite water meet; lava never written
       expect(s.missing).toBe(0);
     }
     // The same voxel taken by a click, on the tick engine: permanent water never hands eighths back.
-    expect(runScenario(cappedVoxelDrained(), 1000).absorbed).toBeGreaterThanOrEqual(0);
+    expect(runScenario(smallVoxelDrained(), 1000).absorbed).toBeGreaterThanOrEqual(0);
   });
 
   test('where the generated water\'s class is missing, permanent water does not write that byte: it waits', () => {
@@ -1012,6 +1003,10 @@ describe('the stepper: where permanent and finite water meet; lava never written
 const drainStepperOf = (w: SimWorld) =>
   createStepper(w, w.classOf, { drain: createDrainMaps(), openWater: (x, y, z) => w.openWater(x, y, z) });
 
+/** As `drainStepperOf`, with Published rock outside the box (`edgeStepperOf`). */
+const edgeDrainStepperOf = (w: SimWorld) =>
+  createStepper(engineWorld(w), w.classOf, { drain: createDrainMaps(), openWater: (x, y, z) => w.openWater(x, y, z) });
+
 /** Every water voxel of `w`'s band, as (x, y, z). */
 function wetVoxels(w: SimWorld): Array<[number, number, number]> {
   const out: Array<[number, number, number]> = [];
@@ -1034,19 +1029,6 @@ function walledSpill(kind: 'flat' | 'stair' | 'ledge'): SimWorld {
   for (let y = 1; y <= top; y++) w.setBlock(3, y, 0, AIR);
   for (let x = 3; x <= 14; x++) w.setBlock(x, 1, 0, AIR);
   for (let z = -1; z <= 1; z++) for (let x = -6; x <= -1; x++) w.setFluid(x, top, z, WATER_SOURCE);
-  w.generate();
-  w.classOf = () => CLASS_FINITE;
-  return w;
-}
-
-/**
- * `staircaseWorld`'s corridor fed by a lake, every voxel finite: the lake's sources x −3 … 0, z −2 … 2, y 11 … 12 (its
- * top layer y 12, the corridor's first row, whose exit is (1, 12, 0)); the spill runs down the half-slope stairs and
- * stops at the cap 12, its front at (12, 6, 0) capped (bit 6), the corridor open beyond it.
- */
-function lakeStaircase(): SimWorld {
-  const w = simOf(staircaseWorld(WATER_SOURCE), () => STONE);
-  for (let y = 11; y <= 12; y++) for (let z = -2; z <= 2; z++) for (let x = -3; x <= 0; x++) w.setFluid(x, y, z, WATER_SOURCE);
   w.generate();
   w.classOf = () => CLASS_FINITE;
   return w;
@@ -1124,15 +1106,12 @@ describe('the stepper: finite water follows the drain map and comes to rest (SP7
     }
   });
 
-  test('a capped spill front shares on and draws the lake down until its top lies below the spill\'s exit', () => {
-    const w = lakeStaircase();
-    expect(fluidAt(w, 12, 6, 0), 'the capped front').toBe(water(0, true, true));
-    expect(fluidAt(w, 13, 6, 0)).toBe(NO_FLUID);
+  test('a plugged spill, its plug broken, shares on and draws the lake down until its top lies below the spill\'s exit', () => {
+    const w = pluggedLakeSpill().world;
+    expect([fluidAt(w, 12, 6, 0), w.value(13, 6, 0)], 'the spill\'s end at the plug').toEqual([FALLING, STONE << 8]);
     expect(fluidAt(w, 1, 12, 0), 'the exit').toBe(water(1));
     for (let z = -2; z <= 2; z++) for (let x = -3; x <= 0; x++) expect(eighthsAt(w, x, 12, z)).toBe(8);
     const total = w.finiteEighths();
-    // (13, 6, 0), past the front, is already the corridor's air (the write changes nothing): the front is touched by
-    // seeding that dry neighbour, as an edit there would schedule it (Task 17's review m1).
     w.write(13, 6, 0, AIR << 8);
     const s = drainStepperOf(w);
     const r = runRounds(w, s, [[13, 6, 0]], 4000);
@@ -1217,10 +1196,9 @@ describe('the stepper: finite water follows the drain map and comes to rest (SP7
     expect(t.step(2, 1, 0, () => {})).toBe(true);
     expect(fits.value(1, 1, 0)).toBe((AIR << 8) | finite(7));
     expect(fits.value(2, 1, 0)).toBe((AIR << 8) | finite(6));
-    // Over a whole drain (the capped spill's): every 1-eighth increase beside a 1-eighth decrease on its layer in the
+    // Over a whole drain (the plugged spill's): every 1-eighth increase beside a 1-eighth decrease on its layer in the
     // same round, with no decrease above it (not a fall), leaves its receiver at ≤ 7.
-    const w = lakeStaircase();
-    // Already air (a no-op write): the seed beside the front touches it, as above.
+    const w = pluggedLakeSpill().world;
     w.write(13, 6, 0, AIR << 8);
     const r = runRounds(w, drainStepperOf(w), [[13, 6, 0]], 4000);
     expect(r.atRest).toBe(true);
@@ -1269,13 +1247,12 @@ describe('the stepper: finite water follows the drain map and comes to rest (SP7
         { edit: (w) => w.write(1, 8, 0, STONE << 8), seeds: [[1, 8, 0]] },
         { edit: (w) => w.write(1, 8, 0, AIR << 8), seeds: [[1, 8, 0]] },
       ]],
-      ['the capped front', () => {
-        const p = staircaseWorld(WATER_SOURCE);
-        p.setBlock(0, 13, 0, STONE);
-        const w = simOf(p, () => STONE);
-        w.generate();
-        return w;
-      }, [{ edit: none, seeds: [[12, 6, 0]] }]],
+      ['the long stair, cut and uncut', () => longSpringStair().world, [
+        { edit: (w) => w.write(13, 6, 0, STONE << 8), seeds: [[13, 6, 0]] },
+        { edit: (w) => w.write(13, 6, 0, AIR << 8), seeds: [[13, 6, 0]] },
+      ]],
+      ['the seam', () => seamStair().world, [{ edit: (w) => w.write(15, 5, -1, AIR << 8), seeds: [[15, 5, -1]] }]],
+      ['the plugged spill', () => pluggedLakeSpill().world, [{ edit: (w) => w.write(13, 6, 0, AIR << 8), seeds: [[13, 6, 0]] }]],
       ['the bucket', () => plane(), [{ edit: (w) => w.write(0, 1, 0, (AIR << 8) | FULL), seeds: [[0, 1, 0]] }]],
       ['the lake dent', lakeDent, [{ edit: (w) => w.write(0, 2, 0, AIR << 8), seeds: [[0, 2, 0]] }]],
       ['the spring into a drained lake', () => { const w = springLake(); w.classOf = lakeClass; return w; }, [
@@ -1292,7 +1269,7 @@ describe('the stepper: finite water follows the drain map and comes to rest (SP7
     ];
     for (const [name, make, phases] of fixtures) {
       const w = make();
-      const s = drainStepperOf(w);
+      const s = edgeDrainStepperOf(w);
       for (const [i, { edit, seeds }] of phases.entries()) {
         const before = w.finiteEighths();
         edit(w);
@@ -1471,13 +1448,14 @@ describe('the drain map\'s reach: lakes drain down to the gap (SP7c §3.4, §3.8
   // The four-column cave (§3.8; Point 2 (b); SP7d D11): Task 9's cave in a `simWorld` (x, z −32 … 79: the tube's
   // columns 0 … 3 hold their windows' protos), solid stone (y 44 … 64): the sea (untagged proto sources, x −16 … −1,
   // y 50 … 62, z 0 … 15) and a tagged tube of proto sources at y 55, z 8, x 0 … 63; a dry chamber (y 46 … 53, z 2 … 14,
-  // x within 5 of `at`) under the tube at x `at`. Under rule R-A′ the tube is permanent end to end: column 0's search
+  // x within 5 of `at`) under the tube at x `at`, with `open` its floor there open too. Under rule R-A′ the tube is permanent end to end: column 0's search
   // joins the sea, columns 1-3's reach their windows' rings (and the 64-block tube fits no footprint).
-  const fourColumnCaveWorld = (at: number): SimWorld => {
+  const fourColumnCaveWorld = (at: number, open = false): SimWorld => {
     const w = createSimWorld({ x0: -32, y0: 44, z0: -32, w: 112, h: 21, d: 112 }, () => STONE);
     for (let y = 50; y <= 62; y++) for (let z = 0; z <= 15; z++) for (let x = -16; x <= -1; x++) w.setFluid(x, y, z, WATER_SOURCE);
     for (let x = 0; x <= 63; x++) w.setFluid(x, 55, 8, WATER_SOURCE).setCave(x, 55, 8, CAVE_KIND.cheese);
     for (let y = 46; y <= 53; y++) for (let z = 2; z <= 14; z++) for (let x = at - 5; x <= at + 5; x++) w.setBlock(x, y, z, AIR);
+    if (open) w.setBlock(at, 54, 8, AIR);
     w.generate();
     return w;
   };
@@ -1496,7 +1474,7 @@ describe('the drain map\'s reach: lakes drain down to the gap (SP7c §3.4, §3.8
     return { w, s, r, classes, total };
   };
 
-  test('the four-column cave is permanent end to end; opened at x 31 or x 63 the tube stays full and the flow stays within 12 blocks (SP7d D11)', () => {
+  test('the four-column cave is permanent end to end; opened at x 31 or x 63 the tube stays full and the flow ends where the generator\'s would (SP7d D11)', () => {
     for (const at of [31, 63]) {
       const { w, s, r, classes, total } = openFourColumnCaveAt(at);
       expect(classes, `opened at x ${at}: every tube voxel permanent`).toEqual(new Array<number>(64).fill(CLASS_PERMANENT));
@@ -1506,7 +1484,7 @@ describe('the drain map\'s reach: lakes drain down to the gap (SP7c §3.4, §3.8
       for (let x = -16; x <= -1; x++) for (let y = 50; y <= 62; y++) for (let z = 0; z <= 15; z++) {
         expect(w.value(x, y, z), `opened at x ${at}: the sea at ${x},${y},${z}`).toBe(w.generated(x, y, z));
       }
-      within12(w, at, 8);
+      expect(expectReached(w, fourColumnCaveWorld(at, true)), `opened at x ${at}: the flow`).toBeGreaterThan(0);
       expect(s.missing).toBe(0);
       expect(w.finiteEighths() + s.absorbed, `opened at x ${at}: volume plus absorbed is conserved`).toBe(total);
     }
@@ -1620,13 +1598,15 @@ describe('the bucket: a take leaves a dent, a poured block a film or nothing (SP
  * end; `lakeRimWide` as player water (bit 7), so the tilt beyond the gap column's 3 × 3 is still tested.
  */
 describe('SP7d fixtures (spec §10.2)', () => {
-  test('bigLakeRim: a lake over 1,000 voxels is permanent; its rim broken lets out a flow of at most 12 blocks and the lake stays full', () => {
+  test('bigLakeRim: a lake over 1,000 voxels is permanent; its rim broken lets out a flow that ends where the generator\'s would and the lake stays full', () => {
     const s = bigLakeRim();
     expect(s.world.classOf(24, 30, 24)).toBe(CLASS_PERMANENT);
     const r = runScenario({ ...s, edits: [s.edits[0]!] }, 20_000);
     expect(r.atRest).toBe(true);
     expect(r.missing).toBe(0);
-    within12(s.world, 32, 24);
+    const open = bigLakeRim().world.setBlock(32, 32, 24, AIR);
+    open.generate();
+    expect(expectReached(s.world, open), 'the flow').toBeGreaterThan(0);
     for (let y = 28; y <= 32; y++) for (let z = 17; z <= 31; z++) for (let x = 17; x <= 31; x++) expect(s.world.value(x, y, z), `${x},${y},${z}`).toBe(s.world.generated(x, y, z));
   });
   test('bigLakeRim: re-plugged, the flow pulls back: every voxel equals its generated value with no entry', () => {
@@ -1634,11 +1614,13 @@ describe('SP7d fixtures (spec §10.2)', () => {
     expect(runScenario(s, 20_000).atRest).toBe(true);
     expectGenerated(s.world);
   });
-  test('fourColumnCave: permanent end to end; the break at (63, 54, 8) lets out a flow of at most 12 blocks and the tube stays full', () => {
+  test('fourColumnCave: permanent end to end; the break at (63, 54, 8) lets out a flow that ends where the generator\'s would and the tube stays full', () => {
     const s = fourColumnCave();
     for (let x = 0; x <= 63; x++) expect(s.world.classOf(x, 55, 8), `x ${x}`).toBe(CLASS_PERMANENT);
     expect(runScenario(s, 20_000).atRest).toBe(true);
-    within12(s.world, 63, 8);
+    const open = fourColumnCave().world.setBlock(63, 54, 8, AIR);
+    open.generate();
+    expect(expectReached(s.world, open), 'the flow').toBeGreaterThan(0);
     for (let x = 0; x <= 63; x++) expect(s.world.value(x, 55, 8), `x ${x}`).toBe(s.world.generated(x, 55, 8));
   });
   test('lakeRimWide (player water): the lake drains inside the gap column\'s 3 × 3 and keeps the 1/8-per-block tilt beyond it', () => {
