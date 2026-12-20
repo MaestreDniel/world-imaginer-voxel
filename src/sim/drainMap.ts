@@ -29,11 +29,11 @@
  *   the rest of the tick. The map reads the view alone, never which voxels a tick pops, so it is a function of the
  *   world at the tick's start (D20's controller's call), which the rest argument needs. Grids are pooled across ticks;
  *   no Map iteration order reaches a result.
- * - **Kept across ticks** (`beginTick(v, true)`, the engine's derivation cache, SP7c §3.3 "kept across ticks"): a grid
+ * - **Kept across ticks** (`beginTick(v, true)`, the engine's `keepDrain`, SP7c §3.3 "kept across ticks"): a grid
  *   (O, y) reads only the `drainCell` bits of the start values of O's own column at layers y and y − 1 (its openings at
  *   y and the room below them) and, when it holds an opening, of O's 3 × 3 at layer y (its search's paths), so it is
  *   kept with the tick whose start it reads and built again only once `invalidate` named a change it reads at or after
- *   that tick (a path the search neither reached nor reaches changes nothing), as the stepper's kept derivations are;
+ *   that tick (a path the search neither reached nor reaches changes nothing);
  *   a grid first kept after an `invalidate` in its tick is stale from the next tick on. A grid that met a column not
  *   Published, and an opening column not Published, are kept for their tick only (publication changes with no write).
  *   `drop` forgets the grids whose window holds a column gone, `dropAll` every grid (a terrain Apply). The answers are

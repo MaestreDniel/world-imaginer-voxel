@@ -15,7 +15,6 @@ import { createDrainMaps } from '../../src/sim/drainMap';
 import { applyEdits, createEditScratch, entryFor, type Edit } from '../../src/sim/edits';
 import { createFluidSim, type ClassOf } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
-import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { createStoreSimAccess } from '../../src/sim/simAccess';
 import { FLUID_FINITE, FLUID_WATER, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, STONE } from '../../src/world/blocks/index';
@@ -426,15 +425,10 @@ describe('the tick commit (SP7c §2.2, §4.2, §5.6; D16, D22)', () => {
       expect([...out.subarray(7)], `${label}: startLayer`).toEqual(layerOf((x, yy, z) => a.value(x, yy, z), lcx, lcz, y));
       a.generatedLayer!(lcx, lcz, y, out, 7);
       expect([...out.subarray(7)], `${label}: generatedLayer`).toEqual(layerOf((x, yy, z) => a.generated(x, yy, z), lcx, lcz, y));
-      a.protoFluidLayer!(lcx, lcz, y, out, 7);
-      expect([...out.subarray(7)], `${label}: protoFluidLayer`).toEqual(layerOf((x, yy, z) => a.protoFluid(x, yy, z), lcx, lcz, y));
     };
     // `hasProto` finds the proto as `protoFluid(16cx, −64, 16cz) ≥ 0` does, outside a read section (rulings R36, 40c
     // m2).
     expect([a.hasProto!(cx, cz), a.hasProto!(cx + 40, cz)], 'hasProto outside a read section').toEqual([true, false]);
-    // Outside any read section (protoFluidLayer's own), then inside the evaluation's (the reads below enter it).
-    a.protoFluidLayer!(cx, cz, 62, out, 7);
-    expect([...out.subarray(7)], 'protoFluidLayer outside a read section').toEqual(layerOf((x, y, z) => store.proto(x >> 4, z >> 4)!.fluid(x & 15, y, z & 15), cx, cz, 62));
     for (const y of [-64, 0, 47, 48, 62, 63, 200, 319, -65, 320]) for (const [dx, dz] of [[0, 0], [1, -1], [-1, 1]] as const) check(cx + dx, cz + dz, y, `(${dx}, ${dz}) y ${y}`);
     // A column outside the region: −1 throughout.
     check(cx + 40, cz, 62, 'no column');
@@ -514,7 +508,7 @@ describe('the tick commit (SP7c §2.2, §4.2, §5.6; D16, D22)', () => {
     expect(entry(diffs, sx, sy, sz)).toBe(NO_ENTRY);
 
     const a = createStoreSimAccess(s, diffs, scratch, always(CLASS_PERMANENT), now);
-    const sim = createFluidSim({ world: a, classOf: always(CLASS_PERMANENT), flow: createPermanentFlow(), drain: createDrainMaps() });
+    const sim = createFluidSim({ world: a, classOf: always(CLASS_PERMANENT), drain: createDrainMaps() });
     // Its 6 neighbours scheduled at tick 0 (Task 13's).
     for (const [dx, dy, dz] of [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]] as const) sim.schedule(sx + dx, sy + dy, sz + dz);
     let changed = 0;

@@ -649,3 +649,25 @@ describe('seedSectionsOf: aux B\'s seed sections (SP7a spec §1.7; rulings P17)'
     expect(() => seedSectionsOf(new Uint8Array(10), new Uint8Array(98304))).toThrow(RangeError);
   });
 });
+
+describe('randomProtoWorld({ lava: false }) (the SP7c plan, Task 11)', () => {
+  test('the default window with its lava voxels cleared, every other voxel unchanged', () => {
+    for (let seed = 1; seed <= 8; seed++) {
+      const d = randomWorld(seed);
+      const q = randomWorld(seed, { lava: false });
+      let lava = 0;
+      for (let i = 0; i < d.fluids.length; i++) {
+        if (fluidType(d.fluids[i]!) === FLUID_LAVA) {
+          lava++;
+          expect(q.fluids[i]).toBe(NO_FLUID);
+          expect(q.blocks[i]).toBe(AIR);
+        } else {
+          expect(q.fluids[i]).toBe(d.fluids[i]);
+          expect(q.blocks[i]).toBe(d.blocks[i]);
+        }
+        expect(q.caves[i]).toBe(d.caves[i]);
+      }
+      expect(lava).toBeGreaterThan(0);
+    }
+  });
+});

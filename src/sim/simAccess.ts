@@ -13,10 +13,10 @@
  *   and is never committed) takes a read section of its own, so no section stays open past a tick. Outside y −64 … 319
  *   `value`, `protoFluid` and `generated` read −1 and `entry` `NO_ENTRY` (no voxel lies there; the stepper's fall reads
  *   y − 1 and y − 2 without a band check, rulings R16).
- * - **Layer reads** (rulings R35): `startLayer`, `generatedLayer` and `protoFluidLayer` read a column's 256 voxels at a
- *   layer at once, through the same held sections (`protoFluidLayer` outside an evaluation as `protoFluid`); `startLayer`
- *   reads the final sets without the staged writes, which no other reader writes in a step (an edit batch closes an
- *   open step first, rulings R59), so it answers the step's start (§4.3). `hasProto` finds the proto as `protoFluid` does (`protoFluid(16cx, −64, 16cz) ≥ 0`).
+ * - **Layer reads** (rulings R35): `startLayer` and `generatedLayer` read a column's 256 voxels at a layer at once,
+ *   through the same held sections; `startLayer` reads the final sets without the staged writes, which no other reader
+ *   writes in a step (an edit batch closes an open step first, rulings R59), so it answers the step's start (§4.3).
+ *   `hasProto` finds the proto as `protoFluid` does (`protoFluid(16cx, −64, 16cz) ≥ 0`).
  * - **Held sections** (SP7c §4.3; rulings R26, the held section views of R15): inside the evaluation's read section a
  *   column's final view (once `publishedAt` holds), proto view and generated view (once `hasProto` holds) are taken at
  *   its first such read, and each of their sections at its first read (`sectionBlocks`/`sectionFluid`: the slot or the
@@ -255,36 +255,6 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
     hasProto(cx, cz) {
       // As `protoFluid` finds the proto: the held view inside the evaluation's read section, else the store's table.
       return reading ? protoOf(heldOf(cx, cz), cx, cz) !== null : store.hasProto(cx, cz);
-    },
-    protoFluidLayer(cx, cz, y, out, at) {
-      if (!yInWorld(y)) {
-        out.fill(-1, at, at + 256);
-        return;
-      }
-      const base = ((y + 64) & 15) << 8;
-      if (reading) {
-        const h = heldOf(cx, cz);
-        const p = protoOf(h, cx, cz);
-        if (p === null) {
-          out.fill(-1, at, at + 256);
-          return;
-        }
-        const sy = (y + 64) >> 4;
-        let f = h.pf[sy];
-        if (f === undefined) f = h.pf[sy] = p.sectionFluid(sy);
-        if (typeof f === 'number') out.fill(f, at, at + 256);
-        else for (let i = 0; i < 256; i++) out[at + i] = f[base + i]!;
-        return;
-      }
-      // Outside an evaluation: a read section of its own, as `protoFluid`.
-      store.enterRead();
-      try {
-        const p = store.proto(cx, cz);
-        if (p === null) out.fill(-1, at, at + 256);
-        else for (let i = 0; i < 256; i++) out[at + i] = p.fluid(i & 15, y, i >> 4);
-      } finally {
-        store.exitRead();
-      }
     },
     generated(x, y, z) {
       if (!yInWorld(y)) return -1;

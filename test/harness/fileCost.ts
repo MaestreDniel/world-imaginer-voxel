@@ -92,7 +92,7 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     columnStage: 13.6, carverPaths: 13, 'goldens.sp6a': 12.9, surfaceCompile: 12.7, 'goldens.sp2a': 12.6,
     modifyMode: 12.3, meshXray: 12, stressScene: 11.7, shards: 11.2, impactMap: 11, region: 10.4, worldProtocol: 10,
     caveFinder: 9.4, coordinator: 9.3, regionCache: 9.1, diffCodec: 8.9, fieldSliceHeavy: 8.4, densityReference: 8.3,
-    waterfallSample: 8.2, simWriter: 8.1, permanentFlow: 7.8, densityResolve: 7.5, surfaceScatter: 7.3,
+    waterfallSample: 8.2, simWriter: 8.1, localFlow: 7.8, densityResolve: 7.5, surfaceScatter: 7.3,
     revealTable: 7.2, columnTable: 6.6, hash: 6.6, livenessSp6b: 6.6, densityBounds: 5.8, decorateStage: 5.6,
     settle: 5.6, cornerSample: 5.3, lightInitial: 5.1, wetCover: 5.1, canonical: 5, 'goldens.sp3c': 5, detMath: 4.9,
     clipboard: 4.6, fieldSliceJob: 4.6, meshFluid: 4.5, densityMinSkip: 4.4, surfaceDefaults: 4.3,

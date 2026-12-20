@@ -159,6 +159,16 @@ class ArrayWorld implements SimWorld {
     return i >= 0 ? values[i]! : this.proto.block(x, y, z) << 8;
   }
 
+  /** `values` at (x, y, z), −1 where it does not read; a band voxel with every column Published, the hot case, at once. */
+  private read(values: Int32Array, x: number, y: number, z: number): number {
+    const { x0, y0, z0, w, h, d } = this.box;
+    const dx = x - x0;
+    const dy = y - y0;
+    const dz = z - z0;
+    if (dx >= 0 && dx < w && dy >= 0 && dy < h && dz >= 0 && dz < d && this.unpublished.size === 0) return values[(dy * d + dz) * w + dx]!;
+    return this.readable(x, y, z) ? this.at(values, x, y, z) : -1;
+  }
+
   /** The band index of (x, y, z), throwing outside the band (a write). */
   private bandIndex(x: number, y: number, z: number): number {
     const i = this.inside(x, y, z) ? this.index(x, y, z) : -1;
@@ -171,9 +181,9 @@ class ArrayWorld implements SimWorld {
     if (cx < b.x0 >> 4 || cx > (b.x0 + b.w - 1) >> 4 || cz < b.z0 >> 4 || cz > (b.z0 + b.d - 1) >> 4) return false;
     return !this.unpublished.has(colKey(cx, cz));
   }
-  value(x: number, y: number, z: number): number { return this.readable(x, y, z) ? this.at(this.cur, x, y, z) : -1; }
+  value(x: number, y: number, z: number): number { return this.read(this.cur, x, y, z); }
   protoFluid(x: number, y: number, z: number): number { return this.readable(x, y, z) ? this.proto.fluid(x, y, z) : -1; }
-  generated(x: number, y: number, z: number): number { return this.readable(x, y, z) ? this.at(this.gen, x, y, z) : -1; }
+  generated(x: number, y: number, z: number): number { return this.read(this.gen, x, y, z); }
   entry(x: number, y: number, z: number): number {
     const v = this.value(x, y, z);
     if (v < 0) return NO_ENTRY;

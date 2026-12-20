@@ -14,8 +14,8 @@
  *   lava answers its byte, which water's rules read as `block` (D11).
  * - **`nibble`** is 0: no rule reads it since the abyss stop was withdrawn (rulings R23).
  * - **The tick's start** (§4.3): `bind(start)` makes every read answer the start-of-tick values (`StartView`), so the
- *   permanent derivation does not depend on the pop order; `bind(null)` reads the current values again. One reader is
- *   bound per tick and allocates nothing.
+ *   permanent rule does not depend on the pop order; `bind(null)` reads the current values again. The
+ *   stepper's rule binds nothing: the world it is given answers the start already (`localFlow.ts`).
  */
 import { FLUID_FINITE, NO_FLUID } from '../world/blocks/fluid';
 import { isPassable, type FluidRuleReader } from '../world/blocks/fluidRules';
@@ -49,8 +49,6 @@ export interface SimAccess {
   generatedLayer?(cx: number, cz: number, y: number, out: Int32Array, at: number): void;
   /** Optional (rulings R35): whether column (cx, cz) holds its proto, as `protoFluid(16cx, −64, 16cz) ≥ 0` answers. */
   hasProto?(cx: number, cz: number): boolean;
-  /** Optional (rulings R35): column (cx, cz)'s 256 voxels at layer y, `protoFluid`'s answers, into `out[at + lz·16 + lx]`. */
-  protoFluidLayer?(cx: number, cz: number, y: number, out: Int32Array, at: number): void;
 }
 
 /**

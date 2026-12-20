@@ -94,7 +94,7 @@ const SIDE_DX = [0, 1, 0, -1] as const;
 const SIDE_DZ = [-1, 0, 1, 0] as const;
 
 /** The settle's value code of water byte `b`: source 0, falling 1, flowing level k as 1 + k. */
-const codeOf = (b: number): number => (fluidFalling(b) ? FALLING : fluidLevel(b) === 0 ? SOURCE : 1 + fluidLevel(b));
+export const codeOf = (b: number): number => (fluidFalling(b) ? FALLING : fluidLevel(b) === 0 ? SOURCE : 1 + fluidLevel(b));
 /** What water at `code` counts as before its side steps: a source spreads as a fall does. */
 const entryOf = (code: number): number => (code < FALLING ? FALLING : code);
 

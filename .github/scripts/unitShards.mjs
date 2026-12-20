@@ -143,7 +143,7 @@ export const SHARDS = {
     'meshXray', 'water', 'springs', 'aquifer', 'simEdits', 'fileCost', 'revealSprings', 'revealArrival', 'revealTable',
     'refsReveal', 'meshReveal', 'revealManager', 'densityFast', 'surfaceFuzzCaves', 'cavesBiomes'),
   'heavy-b': named('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
-    'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'permanentFlow',
+    'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'localFlow',
     'fluidStep', 'drainMap', 'simWriter', 'simRing'),
   'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth', 'impactMap',
     'select', 'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',

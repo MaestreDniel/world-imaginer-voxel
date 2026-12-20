@@ -36,7 +36,6 @@ import { createDrainMaps, type DrainKept, type DrainMaps } from '../../src/sim/d
 import { applyEdits, createEditScratch, entryFor, gatherPlan, type Edit, type EditHooks } from '../../src/sim/edits';
 import { createFluidSim, voxelClass, type FluidSim, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler, type Permanence } from '../../src/sim/permanence';
-import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../../src/sim/simAccess';
 import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, isPassable, OFFER_STRIDE, ruleOffers, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
@@ -443,7 +442,7 @@ function scheduleAround(sim: FluidSim, x: number, y: number, z: number): void {
 /**
  * Applies edit `e` between ticks (§6.1): `world.edit(e)` by the sim's rules (Task 29; a broken block in a source the
  * class function calls permanent reverts to it, §3.2; SP7d §9.3: an empty bucket's take gathers, by the exact class
- * `currentClass` reads, `voxelClass` over the world's `classOf`), then, when it wrote, the derivation cache's invalidation
+ * `currentClass` reads, `voxelClass` over the world's `classOf`), then, when it wrote, the drain maps' invalidation
  * (rulings R16) and the voxel and its 6 neighbours scheduled at +5, and so each voxel the take gathered (`gatherPlan`
  * over the same read, before the edit). A refused edit throws: a fixture's edits are all accepted.
  */
@@ -499,14 +498,13 @@ export function engineWorld(w: SimWorld): StepWorld & { readonly noProto: Set<nu
 
 /**
  * The tick engine over `s.world` (`runScenario`'s; nothing scheduled): `createFluidSim` over its engine world, its class
- * function, a permanent derivation, drain maps and `openWater`, the derivation cache on, every write handed to `log`.
+ * function, drain maps and `openWater`, every write handed to `log`.
  */
 export function createScenarioSim(s: SimScenario, log?: TickLog): FluidSim {
   const world = s.world;
   return createFluidSim({
     world: engineWorld(world),
     classOf: (x, y, z) => world.classOf(x, y, z),
-    flow: createPermanentFlow(),
     drain: createDrainMaps(),
     openWater: (x, y, z) => world.openWater(x, y, z),
     ...(log === undefined ? {} : { log }),
@@ -538,8 +536,8 @@ export const SCENARIO_REST_MAX = 20_000;
 export const isWater = (v: number): boolean => v >= 0 && fluidType(v & 0xFF) === FLUID_WATER;
 
 /**
- * Runs `s` on the tick engine (`createFluidSim` over `s.world`: its class function, a permanent derivation, drain maps
- * and `openWater`; the derivation cache on): the seeds and their 6 neighbours at tick 0 (delay 5), then each edit step
+ * Runs `s` on the tick engine (`createFluidSim` over `s.world`: its class function, drain maps and
+ * `openWater`): the seeds and their 6 neighbours at tick 0 (delay 5), then each edit step
  * (`applyScenarioEdit`), the first at tick 0, each next once nothing is pending; ticks until nothing is pending, at
  * most `maxTicks` in all. Parked entries (none in these worlds, whose edge columns read as Published) leave it not at
  * rest.
@@ -799,8 +797,8 @@ export interface StoreSimOptions {
  * The engine over the region of `o` (`o.seed`, `o.profile`) generated up to 'L' through the region cache on 4 threads
  * (`genRegion`, worker bundle `o.workerDir`; `o.order`, `o.threads`, `o.cache` and `o.diff` change that, DT1's runs),
  * with a fresh DiffStore (holding `o.diff`'s entries): the permanence classifier over the store's retained
- * protos and generated values with the seed's column sampler, the store-backed world, `createFluidSim` (a permanent
- * derivation, drain maps, the classifier's `classOf`, `tickReady`, `openWater` and `drop`, its `prepare` (inside a read
+ * protos and generated values with the seed's column sampler, the store-backed world, `createFluidSim` (drain
+ * maps, the classifier's `classOf`, `tickReady`, `openWater` and `drop`, its `prepare` (inside a read
  * section of its own) and `ready` for the held tick (§2.3, Task 40a), the DiffStore's `markDirty`, the cap
  * `o.maxUpdates`), the disc `o.disc` at the region's centre column. The edits' hooks are the handler's
  * (`simHandler.ts`' `editHooks`): each written voxel invalidated and scheduled with its 6 neighbours, its column and
@@ -841,7 +839,7 @@ export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   const maxUpdates = o.maxUpdates ?? SIM_MAX_UPDATES;
   const drain = createDrainMaps();
   const sim = createFluidSim({
-    world: access, classOf: perm.classOf, flow: createPermanentFlow(), drain, classReady: perm.tickReady,
+    world: access, classOf: perm.classOf, drain, classReady: perm.tickReady,
     openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys), classes, maxUpdates,
   });
   if (o.disc !== null) sim.setDisc(o.cx0 + (o.w >> 1), o.cz0 + (o.h >> 1), o.disc);
@@ -1042,7 +1040,7 @@ export type WorstFloodKind = 'lake' | 'floodedCave' | 'oceanWall' | 'pastedWater
 /**
  * A pinned worst flood (Task 38's scan, Step 0; SP7d Task 21's): its kind; the caves group, profile and seed of the
  * region it was found in; the region it runs on (the body's or box's and the net's bounding columns plus 4 rings, or as
- * its pin says, so every column the flood touches has its classifier's 7 × 7 inside and nothing parks at an edge); the
+ * its pin says, so every column the flood touches has its classifier's 9 × 9 inside and nothing parks at an edge); the
  * breach voxel (a lake, flooded cave or permanent body: the rim voxel between the body and the net nearest the body's
  * centre; the ocean wall: the solid voxel between the sea and the net; a paste: a shell voxel of its box with the net's
  * air on its outer side); the body's (a paste's: `MAX_STEP_EDITS`) and the net's voxels as the scan counted them; its
@@ -1076,8 +1074,8 @@ export interface WorstFlood {
  *   default profile at chunk (−112, 80)) 64 × 32 × 16 box at (−1756, 81, 1570) over the 239,800-voxel net, breached at
  *   its floor's (−1740, 80, 1582) with 108 blocks of the net's air under it, at rest after 857,834 ticks and 219.3 M
  *   updates (805 s locally; the next, floating_islands' side breach, 211.8 M). Its region is the box's and the net's
- *   bounding columns plus 8 rings (4 rings left 3 touched columns' 7 × 7 outside it): at rest nothing parked and no
- *   touched column's 7 × 7 outside it. `busyP95Ms` that run's.
+ *   bounding columns plus 8 rings (4 rings left 3 touched columns' windows outside it): at rest nothing parked and no
+ *   touched column's 9 × 9 outside it. `busyP95Ms` that run's.
  * - `'permanentBreach'`: of 27 permanent bodies (per region the three largest with a rim voxel bordering a ≥ 100k net),
  *   the heaviest: cave_heavy's 236,820-voxel cave water at (16, −16) (SP7c's `F2_FLOOD` body, permanent by size under
  *   R-A′), breached at (688, −31, 176) into the 280,961-voxel net: its flow (at most 12 blocks) at rest after 187 ticks
@@ -1118,7 +1116,7 @@ export const F2_FLOOD: WorstFlood = WORST_FLOODS.find((f) => f.kind === 'pastedW
  * archipelago (−8, −32)'s 32³ box at (90, 27, −291), breached on its west face at (89, 47, −275), layer 20 (its top 12
  * layers, 12,288 voxels, drain into the 355,150-voxel net): at rest after 245,137 ticks and 21.5 M updates, the flood
  * test 74.4 s locally cold (5:13 on the rule). Its region the box's and the net's bounding columns plus 4 rings: at
- * rest nothing parked and no touched column's 7 × 7 outside it. The full tier reads `F2_FLOOD`; the same bounds gate
+ * rest nothing parked and no touched column's 9 × 9 outside it. The full tier reads `F2_FLOOD`; the same bounds gate
  * both.
  */
 export const F2_QUICK_FLOOD: WorstFlood = {

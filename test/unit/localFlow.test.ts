@@ -1,0 +1,593 @@
+/**
+ * The permanent rule (SP7f spec §7.1, §7.2; `src/sim/localFlow.ts`): first its proof on the cases §7.2 names, run on the
+ * tick engine to rest, each phase within 4,000 ticks; then the rule read voxel by voxel. The reference for "a permanent
+ * source reaches it" is the settle (`sparseSettle`) over the blocks as they stand, never the rule itself.
+ */
+import { describe, expect, test } from 'vitest';
+import { MIN_Y } from '../../src/core/constants';
+import { Xoshiro128 } from '../../src/core/rng';
+import { createSettleScratch, settleWindow } from '../../src/gen/fluids/settle';
+import { NO_ENTRY } from '../../src/sim/diffStore';
+import type { Edit } from '../../src/sim/edits';
+import { createStepper, voxelClass, type StepWorld } from '../../src/sim/fluidSim';
+import { createLocalFlow, wakeSet, type LocalFlow } from '../../src/sim/localFlow';
+import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
+import { createSimReader } from '../../src/sim/simReader';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import {
+  FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, OFFER_STRIDE, OFFERS_COUNT, ruleOffers,
+} from '../../src/world/blocks/fluidRules';
+import { AIR, STONE } from '../../src/world/blocks/index';
+import { randomProtoWorld, type ProtoWorld } from '../harness/protoWorld';
+import { mixedPoolScenario } from '../harness/restState';
+import { codeOf, sparseSettle } from '../harness/seams';
+import {
+  applyScenarioEdit, cappedVoxelDrained, createScenarioSim, engineWorld, isWater, springFallCut, voxelKey, voxelOfKey, type SimScenario,
+} from '../harness/simScenarios';
+import { createSimWorld, uniformSample, type SimWorld } from '../harness/simWorld';
+
+type Pos = readonly [x: number, y: number, z: number];
+
+/** The most ticks a phase may take to rest. */
+const REST = 4_000;
+
+const water = (level: number, falling = false): number => packFluid(FLUID_WATER, level, falling);
+const fluidAt = (w: SimWorld, x: number, y: number, z: number): number => w.value(x, y, z) & 0xFF;
+
+/** A stone plane (y ≤ 0) under air, 32 × 24 × 32 centred on the origin. */
+const plane = (): SimWorld => createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR));
+/** Solid stone, the same window: the test carves its passages. */
+const rock = (): SimWorld => createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, () => STONE);
+
+/** The four sides, (dx, dz). */
+const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
+
+/** Every voxel of `w`'s band, as (x, y, z). */
+function* band(w: SimWorld): Generator<[number, number, number]> {
+  const b = w.box;
+  for (let y = b.y0; y < b.y0 + b.h; y++) for (let z = b.z0; z < b.z0 + b.d; z++) for (let x = b.x0; x < b.x0 + b.w; x++) yield [x, y, z];
+}
+
+/** The class of the voxel's water now. */
+const classNow = (w: SimWorld, x: number, y: number, z: number): number => voxelClass(w.value(x, y, z), w.generated(x, y, z), w.classOf, x, y, z);
+
+/** A scenario world under the tick engine, with what the proof reads of it. */
+class Run {
+  readonly w: SimWorld;
+  readonly sim: ReturnType<typeof createScenarioSim>;
+  /** The values the engine wrote since the last `rest` began. */
+  writes = 0;
+  /** The finite eighths the edits added so far, and the world's at the start. */
+  edited = 0;
+  readonly eighths: number;
+  /** The voxels the readings look at: the whole band, or fewer when the caller knows that no water lies elsewhere. */
+  readonly voxels: readonly Pos[];
+
+  constructor(w: SimWorld, voxels: readonly Pos[] = [...band(w)]) {
+    this.w = w;
+    this.voxels = voxels;
+    this.sim = createScenarioSim({ name: 'run', world: w, edits: [], seeds: [], meta: { box: [0, 0, 0, 0, 0, 0] } } as SimScenario, () => { this.writes++; });
+    this.eighths = w.finiteEighths();
+  }
+
+  /** Applies a click (it changes its own voxel only). */
+  edit(e: Edit): void {
+    const before = this.eighthsAt(e.x, e.y, e.z);
+    applyScenarioEdit(this.w, this.sim, e);
+    this.edited += this.eighthsAt(e.x, e.y, e.z) - before;
+  }
+  /** The finite eighths the voxel holds. */
+  private eighthsAt(x: number, y: number, z: number): number {
+    const v = this.w.value(x, y, z);
+    return isWater(v) && classNow(this.w, x, y, z) === CLASS_FINITE ? volumeOf(v & 0xFF) : 0;
+  }
+  /** A click at `p` writing `state` with no fluid. */
+  set(p: Pos, state: number): void {
+    this.edit({ x: p[0], y: p[1], z: p[2], op: 'set', value: state << 8, expect: this.w.value(...p), looseFluid: true });
+  }
+
+  /** Ticks until nothing is pending, at most `REST`; whether it rests. */
+  rest(): boolean {
+    this.writes = 0;
+    for (let t = 0; t < REST && this.sim.pendingCount() > 0; t++) this.sim.tick();
+    return this.sim.pendingCount() === 0 && this.sim.parkedCount() === 0;
+  }
+
+  /** The voxels that are not their generated value and hold water without bit 7. */
+  changedPermanent(): Pos[] {
+    const { w } = this;
+    return this.voxels.filter((p) => {
+      const v = w.value(...p);
+      return isWater(v) && !fluidFinite(v & 0xFF) && v !== w.generated(...p);
+    });
+  }
+
+  /** Those of them of the permanent class that no standing permanent source reaches over the blocks as they are. */
+  sourceless(): Pos[] {
+    const { w } = this;
+    const changed = this.changedPermanent();
+    if (changed.length === 0) return [];
+    const r = createSimReader(engineWorld(w));
+    const standing = (p: Pos): boolean => fluidType(r.protoFluid(...p)) === FLUID_WATER;
+    const seeds: number[] = [];
+    for (const p of this.voxels) if (w.protoFluid(...p) > 0 && standing(p) && classNow(w, ...p) === CLASS_PERMANENT) seeds.push(voxelKey(...p));
+    const reached = sparseSettle(FLUID_WATER, r, seeds, voxelOfKey, voxelKey);
+    return changed.filter((p) => classNow(w, ...p) === CLASS_PERMANENT && !standing(p) && !reached.has(voxelKey(...p)));
+  }
+
+  /** Schedules every permanent water voxel and every dry passable neighbour of one; how many. */
+  wake(): number {
+    const { w, sim } = this;
+    let n = 0;
+    for (const [x, y, z] of this.voxels) {
+      if (!isWater(w.value(x, y, z)) || classNow(w, x, y, z) !== CLASS_PERMANENT) continue;
+      n++;
+      sim.schedule(x, y, z);
+      for (const q of [[x - 1, y, z], [x + 1, y, z], [x, y - 1, z], [x, y + 1, z], [x, y, z - 1], [x, y, z + 1]] as const) {
+        const v = w.value(...q);
+        if (v >= 0 && isPassable(v >> 8) && (v & 0xFF) === NO_FLUID) sim.schedule(...q);
+      }
+    }
+    return n;
+  }
+}
+
+/** A flow's byte and a source's (constants of this module: `FlipWorld` reads them millions of times). */
+const FLOW = water(3);
+const SOURCE = WATER_SOURCE;
+
+/** A 32-bit xorshift: `draw(n)` in 0 … n − 1. */
+function xorshift(seed: number): (n: number) => number {
+  let s = seed;
+  return (n) => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) % n;
+  };
+}
+
+/**
+ * A random world, 32 × 20 × 32: caves in rock (x, z −10 … 9, y 2 … 17; every third layer mostly floor) and 2 to 8
+ * sources, each small or permanent by a toss. A flow is permanent when the permanent sources alone give it its value.
+ */
+function randomWorld(draw: (n: number) => number): SimWorld {
+  const w = createSimWorld({ x0: -16, y0: 0, z0: -16, w: 32, h: 20, d: 32 }, () => STONE);
+  const open = 35 + draw(55);
+  const hole = 4 + draw(25);
+  for (let y = 2; y <= 17; y++) for (let z = -10; z < 10; z++) for (let x = -10; x < 10; x++) if (draw(100) < (y % 3 === 0 ? hole : open)) w.setBlock(x, y, z, AIR);
+  const sources = new Map<number, number>();
+  for (let n = 2 + draw(7); n > 0; n--) {
+    const p: Pos = [draw(20) - 10, 4 + draw(13), draw(20) - 10];
+    w.setFluid(...p, WATER_SOURCE);
+    sources.set(voxelKey(...p), draw(2) === 0 ? CLASS_FINITE : CLASS_PERMANENT);
+  }
+  w.generate();
+  const seeds = [...sources].filter(([, c]) => c === CLASS_PERMANENT).map(([k]) => k);
+  const permanent = sparseSettle(FLUID_WATER, createSimReader(engineWorld(w)), seeds, voxelOfKey, voxelKey);
+  w.classOf = (x, y, z) => {
+    const k = voxelKey(x, y, z);
+    return sources.get(k) ?? (permanent.get(k) === codeOf(w.generated(x, y, z) & 0xFF) ? CLASS_PERMANENT : CLASS_FINITE);
+  };
+  return w;
+}
+
+/** Every voxel of a random world that can hold water: its caves, and the 2 blocks round them that an edit can open. */
+const RANDOM_VOXELS: readonly Pos[] = (() => {
+  const out: Pos[] = [];
+  for (let y = 1; y <= 18; y++) for (let z = -12; z < 12; z++) for (let x = -12; x < 12; x++) out.push([x, y, z]);
+  return out;
+})();
+
+/** The mixed pool's channel, x 0 … 4. */
+const row = (w: SimWorld): number[] => [0, 1, 2, 3, 4].map((x) => fluidAt(w, x, 1, 0));
+/** The water in the run dug from the mixed pool. */
+const dugWater = (w: SimWorld): number => [...band(w)].filter(([x, y, z]) => y < 1 && isWater(w.value(x, y, z))).length;
+
+describe('the proof (SP7f spec §7.2): permanent water feeds only while permanent water feeds it', () => {
+  // With `held` always 0 the first row reads 147 148 149 149 0: the pool recedes and the small water runs into it.
+  test('the mixed pool: P walled, the channel dug, F walled: nothing permanent is left, so nothing runs', () => {
+    const s = mixedPoolScenario();
+    const t = new Run(s.world);
+    const rows = [[16, 17, 18, 0, 0], [16, 17, 18, 0, 0], [0, 17, 18, 0, 0]];
+    const eighths = [15, 15, 7];
+    s.edits.forEach((step, i) => {
+      for (const e of step) t.edit(e);
+      expect(t.rest(), `step ${i}: at rest`).toBe(true);
+      expect(row(s.world), `step ${i}: the channel`).toEqual(rows[i]);
+      expect(dugWater(s.world), `step ${i}: the dug run`).toBe(0);
+      expect(s.world.finiteEighths(), `step ${i}: the small water`).toBe(eighths[i]);
+      expect(t.changedPermanent(), `step ${i}`).toEqual([]);
+    });
+  });
+
+  test('the mixed pool, the channel dug before P is walled: the water in it runs, then all of it recedes', () => {
+    const s = mixedPoolScenario();
+    const t = new Run(s.world);
+    for (const e of s.edits[1]!) t.edit(e);
+    expect(t.rest()).toBe(true);
+    expect(dugWater(s.world), 'P feeds the dug run').toBeGreaterThan(10);
+    expect(t.sourceless()).toEqual([]);
+    for (const e of s.edits[0]!) t.edit(e);
+    expect(t.rest()).toBe(true);
+    expect(dugWater(s.world), 'the dug run').toBe(0);
+    expect(row(s.world)).toEqual([16, 17, 18, 0, 0]);
+    expect(t.changedPermanent()).toEqual([]);
+  });
+
+  test('the joint: a stream that small water alone still keeps stops feeding, though none of its bytes change', () => {
+    // In rock at y 1: the small F (0, 1, −2) and the permanent P (0, 1, 2) both give (0, 1, 0) level 2; from there a
+    // stream runs east, x 1 … 3 (levels 3 … 5). A run is dug from its end: down at x 4, then east.
+    const w = rock();
+    for (let z = -1; z <= 1; z++) w.setBlock(0, 1, z, AIR);
+    for (let x = 1; x <= 3; x++) w.setBlock(x, 1, 0, AIR);
+    w.setFluid(0, 1, -2, WATER_SOURCE).setFluid(0, 1, 2, WATER_SOURCE);
+    w.generate();
+    w.classOf = (_x, _y, z) => (z < 0 ? CLASS_FINITE : CLASS_PERMANENT);
+    const stream = (): number[] => [0, 1, 2, 3].map((x) => fluidAt(w, x, 1, 0));
+    expect(stream()).toEqual([2, 3, 4, 5].map((k) => water(k)));
+    const t = new Run(w);
+    for (const p of [[4, 1, 0], [4, 0, 0], [4, -1, 0], [5, -1, 0], [6, -1, 0]] as const) t.set(p, AIR);
+    expect(t.rest()).toBe(true);
+    expect(dugWater(w), 'P feeds the dug run').toBe(4);
+    t.set([0, 1, 2], STONE);
+    expect(t.rest()).toBe(true);
+    expect(stream(), 'kept by the small water').toEqual([2, 3, 4, 5].map((k) => water(k)));
+    expect(t.changedPermanent(), 'the dug run, with no source').toEqual([]);
+    // The stone broken, the permanent source is back (§3.2): the stream feeds again, with no byte of its own changed.
+    t.set([0, 1, 2], AIR);
+    expect(w.value(0, 1, 2)).toBe(w.generated(0, 1, 2));
+    expect(t.rest()).toBe(true);
+    expect(stream()).toEqual([2, 3, 4, 5].map((k) => water(k)));
+    expect(dugWater(w), 'the dug run again').toBe(4);
+  });
+
+  test('the joint, one flow farther: the stream below a held flow stops feeding once its own permanent feeder goes', () => {
+    // As above, but H (0, 1, 0), level 2, has the small F (0, 1, −2) and the permanent P (−2, 1, 0); X (1, 1, 0), level 3,
+    // has H and a second permanent source's run, Q (1, 1, 3); the stream runs on east, x 2 … 4, to the dug run at x 5.
+    const w = rock();
+    for (const [x, z] of [[0, -1], [0, 0], [-1, 0], [1, 0], [1, 1], [1, 2], [2, 0], [3, 0], [4, 0]] as const) w.setBlock(x, 1, z, AIR);
+    w.setFluid(0, 1, -2, WATER_SOURCE).setFluid(-2, 1, 0, WATER_SOURCE).setFluid(1, 1, 3, WATER_SOURCE);
+    w.generate();
+    w.classOf = (_x, _y, z) => (z < 0 ? CLASS_FINITE : CLASS_PERMANENT);
+    const stream = (): number[] => [0, 1, 2, 3, 4].map((x) => fluidAt(w, x, 1, 0));
+    const kept = [2, 3, 4, 5, 6].map((k) => water(k));
+    expect(stream()).toEqual(kept);
+    const t = new Run(w);
+    for (const p of [[5, 1, 0], [5, 0, 0], [5, -1, 0], [6, -1, 0]] as const) t.set(p, AIR);
+    expect(t.rest()).toBe(true);
+    expect(dugWater(w), 'the dug run').toBe(3);
+    t.set([-2, 1, 0], STONE);
+    expect(t.rest()).toBe(true);
+    expect(dugWater(w), 'Q still feeds it, H held').toBe(3);
+    // Now only H gives X its value, and H is held: none of X's givers is small water itself.
+    t.set([1, 1, 3], STONE);
+    expect(t.rest()).toBe(true);
+    expect(stream()).toEqual(kept);
+    expect(t.changedPermanent(), 'the dug run, with no source').toEqual([]);
+  });
+
+  test('a fall cut and restored returns to its generated bytes, no entry left', () => {
+    const s = springFallCut();
+    const t = new Run(s.world);
+    for (const step of s.edits) {
+      for (const e of step) t.edit(e);
+      expect(t.rest()).toBe(true);
+      expect(t.writes).toBeGreaterThan(0);
+    }
+    let entries = 0;
+    for (const p of band(s.world)) {
+      expect(s.world.value(...p), p.join()).toBe(s.world.generated(...p));
+      if (s.world.entry(...p) !== NO_ENTRY) entries++;
+    }
+    expect(entries).toBe(0);
+  });
+
+  test('an orphan below a dam: touched at its foot it stays, stopped at its top it empties', () => {
+    // A corridor x 0 … 8 at y 1, z 0; its source and first flow are then taken out of the proto and the generated bytes,
+    // so the run x 2 … 7 (levels 2 … 7) has no feeder.
+    const w = rock();
+    for (let x = 0; x <= 8; x++) w.setBlock(x, 1, 0, AIR);
+    w.setFluid(0, 1, 0, WATER_SOURCE);
+    w.generate();
+    for (const x of [0, 1]) w.setFluid(x, 1, 0, NO_FLUID).setBlock(x, 1, 0, STONE);
+    const run = (): number[] => [2, 3, 4, 5, 6, 7].map((x) => fluidAt(w, x, 1, 0));
+    expect(run()).toEqual([2, 3, 4, 5, 6, 7].map((k) => water(k)));
+    const t = new Run(w);
+    t.set([8, 1, 0], STONE);
+    expect(t.rest()).toBe(true);
+    expect(t.writes).toBe(0);
+    t.set([2, 1, 0], STONE);
+    expect(t.rest()).toBe(true);
+    expect(run()).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  test('all permanent water woken: nothing changes', () => {
+    // The stairs of `staircaseWorld` with a lake's source on top and a spring at (12, 6, 1), classified.
+    const stairs = createSimWorld({ x0: -32, y0: -4, z0: -32, w: 96, h: 24, d: 96 }, () => STONE);
+    for (let x = 0; x < 28; x++) for (let y = 12 - (x >> 1); y <= 13; y++) stairs.setBlock(x, y, 0, AIR);
+    stairs.setFluid(0, 12, 0, WATER_SOURCE).setFluid(12, 6, 1, WATER_SOURCE);
+    stairs.generate();
+    stairs.classOf = stairs.classify(uniformSample({ lakeMask: 1, surfaceWaterLevel: 120 }));
+    expect([stairs.classOf(0, 12, 0), stairs.classOf(12, 6, 1)]).toEqual([CLASS_FINITE, CLASS_PERMANENT]);
+    // The sea wall's cave as generated with its wall open.
+    const cave = cappedVoxelDrained().world;
+    cave.classOf = () => CLASS_PERMANENT;
+    for (const [name, w] of [['the pool', mixedPoolScenario().world], ['the fall', springFallCut().world], ['the stairs', stairs], ['the cave', cave]] as const) {
+      const t = new Run(w);
+      expect(t.wake(), name).toBeGreaterThan(1);
+      expect(t.rest(), name).toBe(true);
+      expect(t.writes, name).toBe(0);
+    }
+  });
+
+  test('300 random worlds (seed 4242), all their permanent water woken: nothing changes', () => {
+    const draw = xorshift(4242);
+    const seen = { woken: 0, held: 0 };
+    for (let n = 0; n < 300; n++) {
+      const w = randomWorld(draw);
+      const t = new Run(w, RANDOM_VOXELS);
+      seen.woken += t.wake();
+      expect(t.rest(), `world ${n}`).toBe(true);
+      expect(t.writes, `world ${n}`).toBe(0);
+      const flow = createLocalFlow(engineWorld(w), (x, y, z) => classNow(w, x, y, z));
+      for (const p of RANDOM_VOXELS) if (isWater(w.value(...p))) seen.held += flow.held(...p);
+    }
+    // The sample holds what it is for.
+    expect(Math.min(seen.woken, seen.held)).toBeGreaterThan(300);
+  });
+
+  test('300 random worlds (seed 4242), 6 random edits each: all rest, no stream runs without a source, and the small water is conserved', () => {
+    const draw = xorshift(4242);
+    const seen = { edits: 0, changed: 0 };
+    for (let n = 0; n < 300; n++) {
+      const w = randomWorld(draw);
+      const t = new Run(w, RANDOM_VOXELS);
+      const name = `world ${n}`;
+      const wet = RANDOM_VOXELS.filter((p) => isWater(w.value(...p)));
+      for (let e = 0; e < 6; e++) {
+        const f = wet[draw(wet.length)]!;
+        const p: Pos = [f[0] + draw(5) - 2, f[1] + draw(3) - 1, f[2] + draw(5) - 2];
+        t.set(p, isPassable(w.value(...p) >> 8) ? STONE : AIR);
+        // §7.4's waking, by hand here: Task 15 wires it at the write (the stepper, the edit hook, the sim handler, the
+        // harness) and takes this line out.
+        wakeSet(w, ...p, (x, y, z) => t.sim.schedule(x, y, z));
+        seen.edits++;
+        for (let k = draw(60); k > 0; k--) t.sim.tick();
+      }
+      expect(t.rest(), `${name}: at rest`).toBe(true);
+      expect(t.sourceless(), `${name}: permanent water with no source`).toEqual([]);
+      expect(w.finiteEighths() + t.sim.absorbed, `${name}: the small water`).toBe(t.eighths + t.edited);
+      expect(t.sim.missing, name).toBe(0);
+      seen.changed += t.changedPermanent().length;
+    }
+    expect(seen.edits).toBe(1800);
+    expect(seen.changed).toBeGreaterThan(300);
+  });
+});
+
+/** A `SimWorld` over a `ProtoWorld` window (its blocks, proto fluid and cave bytes copied), not yet generated. */
+function simOf(p: ProtoWorld): SimWorld {
+  const w = createSimWorld({ x0: p.x0, y0: p.yLo, z0: p.z0, w: p.W, h: p.H, d: p.W }, () => AIR);
+  w.proto.blocks.set(p.blocks);
+  w.proto.fluids.set(p.fluids);
+  w.proto.caves.set(p.caves);
+  return w;
+}
+
+/** The rule over `w` as it is now. */
+const ruleOf = (w: SimWorld): LocalFlow => createLocalFlow(engineWorld(w), (x, y, z) => classNow(w, x, y, z));
+
+describe('the rule, voxel by voxel (SP7f spec §7.1, §7.2)', () => {
+  test('on 8 random water-only windows with a random third of the proto sources small, run to rest from dry, the rule equals the settle with those seeds withheld', () => {
+    let wet = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const p = randomProtoWorld(seed, { lava: false });
+      const all = p.seeds();
+      const rng = new Xoshiro128(700 + seed);
+      const small = new Set<number>();
+      for (const k of all) if (rng.nextInt(3) === 0) small.add(k);
+      expect(small.size).toBeGreaterThan(0);
+      const kept = all.filter((k) => !small.has(k));
+      // The settle with the small seeds withheld (their voxels keep their proto sources).
+      const g = new Map<number, number>();
+      settleWindow(p, kept, kept.length, Int32Array.from([p.x0, p.z0, p.x1, p.z1]), { set: (x, y, z, byte) => { g.set(p.key(x, y, z), byte); } }, createSettleScratch(), () => false);
+      const w = simOf(p);
+      w.generate(kept);
+      w.clearFlows();
+      const isSmall = (x: number, y: number, z: number): boolean => small.has(p.key(x, y, z));
+      w.classOf = (x, y, z) => (isSmall(x, y, z) ? CLASS_FINITE : CLASS_PERMANENT);
+      const stepper = createStepper(engineWorld(w), w.classOf);
+      // Rounds over what the round before scheduled; the small sources stand still, as the settle leaves them.
+      let pending = new Map<number, Pos>();
+      const schedule = (x: number, y: number, z: number): void => { if (w.value(x, y, z) >= 0 && !isSmall(x, y, z)) pending.set(p.key(x, y, z), [x, y, z]); };
+      for (const v of band(w)) schedule(...v);
+      let rounds = 0;
+      for (; pending.size > 0; rounds++) {
+        expect(rounds, `window ${seed}: at rest`).toBeLessThan(400);
+        const due = [...pending.values()];
+        pending = new Map();
+        stepper.beginTick(w.snapshot());
+        for (const v of due) stepper.step(...v, schedule);
+      }
+      let differ = 0;
+      for (const [x, y, z] of band(w)) {
+        if (isSmall(x, y, z)) continue;
+        const b = g.get(p.key(x, y, z)) ?? p.fluid(x, y, z);
+        if (fluidAt(w, x, y, z) !== b) differ++;
+        if (fluidType(b) === FLUID_WATER) wet++;
+      }
+      expect(differ, `window ${seed}`).toBe(0);
+    }
+    expect(wet).toBeGreaterThan(500);
+  });
+
+  test('a lone source on a plane: the radius-7 diamond', () => {
+    const w = plane().setFluid(0, 1, 0, WATER_SOURCE);
+    w.generate();
+    const flow = ruleOf(w);
+    let n = 0;
+    for (let z = -16; z < 16; z++) for (let x = -16; x < 16; x++) {
+      const m = Math.abs(x) + Math.abs(z);
+      if (m <= 7) n++;
+      if (m > 0) expect(flow.offer(x, 1, z), `${x},1,${z}`).toBe(m <= 7 ? 1 + m : FLUID_VALUE_DRY);
+      if (m > 0 && m <= 7) expect(fluidAt(w, x, 1, z)).toBe(water(m));
+      expect(flow.offer(x, 2, z)).toBe(FLUID_VALUE_DRY);
+      expect([flow.held(x, 1, z), flow.feeds(x, 1, z)]).toEqual([0, m <= 7 ? 1 : 0]);
+    }
+    expect(n).toBe(113);
+
+    // With the flows cleared only the source holds water: its 4 sides are offered level 1, nothing else anything.
+    w.clearFlows();
+    const dry = ruleOf(w);
+    for (const [x, y, z] of band(w)) expect(dry.offer(x, y, z), `${x},${y},${z}`).toBe(y === 1 && Math.abs(x) + Math.abs(z) === 1 ? 2 : FLUID_VALUE_DRY);
+  });
+
+  test('an offer into lava is dropped', () => {
+    const w = plane().setFluid(0, 1, 0, WATER_SOURCE);
+    w.write(1, 1, 0, (AIR << 8) | packFluid(FLUID_LAVA, 2));
+    const flow = ruleOf(w);
+    expect([[1, 0], [-1, 0], [0, 1]].map(([x, z]) => flow.offer(x!, 1, z!))).toEqual([FLUID_VALUE_DRY, 2, 2]);
+  });
+
+  test('two flows feeding each other with no source end dry', () => {
+    const w = plane();
+    w.write(0, 1, 0, (AIR << 8) | water(1));
+    w.write(1, 1, 0, (AIR << 8) | water(1));
+    const t = new Run(w);
+    expect(t.wake()).toBe(2);
+    expect(t.rest()).toBe(true);
+    for (const p of band(w)) expect(w.value(...p), p.join()).toBe(w.generated(...p));
+  });
+
+  test('the new-source rule over standing sources', () => {
+    // Between two standing generated sources over rock: a source.
+    const a = plane().setFluid(0, 1, 0, WATER_SOURCE).setFluid(2, 1, 0, WATER_SOURCE);
+    expect(ruleOf(a).offer(1, 1, 0)).toBe(FLUID_VALUE_SOURCE);
+    // Between one and a source the sim wrote (no proto): a flow.
+    const b = plane().setFluid(0, 1, 0, WATER_SOURCE);
+    b.write(2, 1, 0, (AIR << 8) | WATER_SOURCE);
+    expect(ruleOf(b).offer(1, 1, 0)).toBe(2);
+  });
+
+  test('a lake\'s sources never offer, but count for the new-source rule', () => {
+    // A permanent source at x 0 and a lake source at x 2, the flows cleared.
+    const w = plane().setFluid(0, 1, 0, WATER_SOURCE).setFluid(2, 1, 0, WATER_SOURCE);
+    w.classOf = (x) => (x === 2 ? CLASS_FINITE : CLASS_PERMANENT);
+    const flow = ruleOf(w);
+    expect(flow.offer(1, 1, 0)).toBe(FLUID_VALUE_SOURCE);
+    for (const [x, z] of [[3, 0], [2, 1], [2, -1]] as const) expect(flow.offer(x, 1, z)).toBe(FLUID_VALUE_DRY);
+    expect(flow.offer(-1, 1, 0)).toBe(2);
+    expect([flow.feeds(0, 1, 0), flow.feeds(2, 1, 0)]).toEqual([1, 0]);
+  });
+
+  test('what is missing is said, never guessed: a class, or a column the walk up needs', () => {
+    // A corridor x 0 … 5 at y 1, z 0 in rock, its source at x 0.
+    const w = rock();
+    for (let x = 1; x <= 5; x++) w.setBlock(x, 1, 0, AIR);
+    w.setFluid(0, 1, 0, WATER_SOURCE);
+    w.generate();
+    w.classOf = (x) => (x === 0 ? CLASS_MISSING : CLASS_PERMANENT);
+    const flow = ruleOf(w);
+    expect([flow.offer(1, 1, 0), flow.feeds(0, 1, 0), flow.held(1, 1, 0), flow.held(3, 1, 0)]).toEqual([-1, CLASS_MISSING, CLASS_MISSING, CLASS_MISSING]);
+    expect(flow.offer(0, 1, 0), 'offered by x 1, which waits for its own source').toBe(-1);
+    // All classes there, but a column beside the source's is not Published.
+    w.classOf = () => CLASS_PERMANENT;
+    expect(ruleOf(w).held(1, 1, 0)).toBe(0);
+    w.unpublish(-1, 0);
+    expect(ruleOf(w).held(1, 1, 0)).toBe(CLASS_MISSING);
+  });
+});
+
+/**
+ * A box of 15 × 5 × 15 voxels round (0, 2, 0) in rock, each open voxel full of water: a standing proto source, or a
+ * flow. Its arrays have a margin of 5 blocks of rock, so a read near its edge needs no check.
+ */
+class FlipWorld implements StepWorld {
+  readonly values = new Int32Array(25 * 25 * 15).fill(STONE << 8);
+  static index(x: number, y: number, z: number): number { return ((y + 5) * 25 + z + 12) * 25 + x + 12; }
+  /** Sets voxel `i`: rock, a flow or a source. */
+  set(i: number, open: boolean, source: boolean): void { this.values[i] = !open ? STONE << 8 : (AIR << 8) | (source ? WATER_SOURCE : FLOW); }
+  published(): boolean { return true; }
+  value(x: number, y: number, z: number): number { return this.values[((y + 5) * 25 + z + 12) * 25 + x + 12]!; }
+  protoFluid(x: number, y: number, z: number): number { return (this.value(x, y, z) & 0xFF) === SOURCE ? SOURCE : 0; }
+  generated(x: number, y: number, z: number): number { return (AIR << 8) | this.protoFluid(x, y, z); }
+  entry(): number { return NO_ENTRY; }
+  write(): void { throw new Error('read only'); }
+}
+
+describe('waking (SP7f spec §7.4)', () => {
+  test('the wake set holds every offer an edit changes', () => {
+    // 4,000 random worlds full of water; in each, one voxel beside the middle opens, closes, or gains or loses its
+    // source. Every water voxel's offers, at several values, are read before and after: each one that changed must reach
+    // the voxel, a neighbour of it, or the wake set. An offer into a standing source changes nothing.
+    const draw = xorshift(4242);
+    const w = new FlipWorld();
+    const r = createSimReader(w);
+    const out = new Int32Array(9 * OFFER_STRIDE);
+    /** The box's voxels: x, y, z and index. */
+    const box: Array<readonly [x: number, y: number, z: number, i: number]> = [];
+    for (let y = 0; y < 5; y++) for (let z = -7; z <= 7; z++) for (let x = -7; x <= 7; x++) box.push([x, y, z, FlipWorld.index(x, y, z)]);
+    /** Those whose offers are read: within 7 blocks of the middle (a search of 4 cannot join what lies farther). */
+    const near = box.filter(([x, , z]) => Math.abs(x) + Math.abs(z) <= 7);
+    const isSource = (i: number): boolean => (w.values[i]! & 0xFF) === SOURCE;
+    const flows = [FLUID_VALUE_FALLING, 2, 4, 7];
+    /** Per near voxel and value: its offers, 4 bits a side (the least code; 15 none) and a bit for the fall. */
+    const read = (into: Int32Array): void => {
+      into.fill(0xFFFF);
+      near.forEach(([x, y, z, i], b) => {
+        if ((w.values[i]! & 0xFF) === 0) return;
+        const codes = isSource(i) ? [FLUID_VALUE_SOURCE] : flows;
+        codes.forEach((code, k) => {
+          const n = ruleOffers(FLUID_WATER, r, x, y, z, code, out) & OFFERS_COUNT;
+          let packed = 0xFFFF;
+          for (let o = 0; o < n * OFFER_STRIDE; o += OFFER_STRIDE) {
+            if (out[o + 1] !== 0) { packed |= 1 << 16; continue; }
+            const at = 4 * SIDES.findIndex(([dx, dz]) => dx === out[o] && dz === out[o + 2]);
+            packed = (packed & ~(15 << at)) | (Math.min(out[o + 3]!, (packed >> at) & 15) << at);
+          }
+          into[b * flows.length + k] = packed;
+        });
+      });
+    };
+    const before = new Int32Array(near.length * flows.length);
+    const after = new Int32Array(near.length * flows.length);
+    const seen = { changed: 0, outside: 0, beyond3: 0 };
+    for (let n = 0; n < 4_000; n++) {
+      const open = 30 + draw(65);
+      const floor = 20 + draw(80);
+      const sources = draw(4) === 0 ? 20 : 2;
+      for (const [, y, , i] of box) w.set(i, draw(100) < (y % 2 === 0 ? 100 - floor : open), draw(100) < sources);
+      const cy = 1 + draw(3);
+      const c = FlipWorld.index(0, cy, 0);
+      const kind = draw(3);
+      if (kind === 0) w.set(c, true, true);
+      const wasOpen = (w.values[c]! & 0xFF) !== 0;
+      read(before);
+      w.set(c, kind === 0 || !wasOpen, false);
+      read(after);
+      const set = new Set<number>();
+      wakeSet(w, 0, cy, 0, (x, y, z) => set.add(FlipWorld.index(x, y, z)));
+      near.forEach(([x, y, z], b) => {
+        for (let k = 0; k < flows.length; k++) {
+          const diff = before[b * flows.length + k]! ^ after[b * flows.length + k]!;
+          if (diff === 0) continue;
+          for (let f = -1; f < 4; f++) {
+            if ((f < 0 ? diff >> 16 : (diff >> (4 * f)) & 15) === 0) continue;
+            const [tx, ty, tz] = f < 0 ? [x, y - 1, z] : [x + SIDES[f]![0], y, z + SIDES[f]![1]];
+            const t = FlipWorld.index(tx, ty, tz);
+            if (isSource(t)) continue;
+            seen.changed++;
+            if (Math.abs(tx) + Math.abs(ty - cy) + Math.abs(tz) <= 1) continue;
+            if (!set.has(t)) seen.outside++;
+            // With a reach of 3 blocks this water would not be looked at.
+            if (Math.abs(x) + Math.abs(z) > 3) seen.beyond3++;
+          }
+        }
+      });
+    }
+    expect(seen.outside).toBe(0);
+    expect(seen.changed).toBeGreaterThan(50_000);
+    expect(seen.beyond3).toBeGreaterThan(0);
+  });
+});

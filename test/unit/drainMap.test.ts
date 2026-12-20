@@ -251,7 +251,7 @@ describe('the per-layer drain map (SP7c spec §3.4 step 3, Point 1 (a))', () => 
 });
 
 /**
- * The grids kept across ticks (rulings R26; `beginTick(v, true)`, the engine's derivation cache): a grid is built again
+ * The grids kept across ticks (rulings R26; `beginTick(v, true)`, the engine's `keepDrain`): a grid is built again
  * only once a write named to `invalidate` changed a `drainCell` bit it reads, and every answer is a fresh build's.
  */
 describe('the drain map\'s grids kept across ticks (rulings R26)', () => {

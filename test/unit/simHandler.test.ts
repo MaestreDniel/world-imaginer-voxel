@@ -1082,7 +1082,12 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
   let D: [number, number] = [0, 0];
   const params = resolveProfile('default');
   const resume = { type: 'simResume', seedText: '42', params } as const;
-  const SOURCE = val(AIR, WATER_SOURCE);
+  /**
+   * Permanent water that nothing feeds, at its weakest (level 7, bit 7 clear): it offers its sides nothing, so it goes
+   * dry in one write at its first evaluation. A source or a fuller flow would first feed its sides and fade with them
+   * (SP7f spec §7.1).
+   */
+  const UNFED = val(AIR, packFluid(FLUID_WATER, 7));
   let id = 500;
   const set = (x: number, y: number, z: number, value: number, expectV: number) => ({ x, y, z, op: 'set', value, expect: expectV });
   const edits = (...es: unknown[]) => ({ type: 'edits', id: ++id, edits: es });
@@ -1116,12 +1121,12 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(store.blockAt(x, y - 1, z), `the floor under (${x}, ${y}, ${z})`).not.toBe(AIR);
     return [x, y, z];
   };
-  /** Places a water source (bit 7 clear) at p, accepted. */
+  /** Places water that nothing feeds (`UNFED`) at p, accepted. */
   const place = (t: ReturnType<typeof fresh>, p: [number, number, number]): void => {
     const n = t.got.length;
-    t.send(edits(set(...p, SOURCE, val(AIR))));
+    t.send(edits(set(...p, UNFED, val(AIR))));
     expect((t.got[n] as EditedMsg).refused, JSON.stringify(t.got[n])).toBeNull();
-    expect(valueAt(store, ...p)).toBe(SOURCE);
+    expect(valueAt(store, ...p)).toBe(UNFED);
   };
   /**
    * Re-schedules p one tick on in `t`'s engine (an explicit delay, `FluidSim.schedule`; a pending voxel keeps the earlier
@@ -1158,22 +1163,22 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     const p = spot(8, 8);
     t.send(resume);
     place(t, p);
-    // Two ticks run (50 and 100 ms); the source and its 6 neighbours, all in C, are due at the fifth.
+    // Two ticks run (50 and 100 ms); the water and its 6 neighbours, all in C, are due at the fifth.
     t.clock.advance(100);
-    expect(valueAt(store, ...p)).toBe(SOURCE);
+    expect(valueAt(store, ...p)).toBe(UNFED);
     t.send({ type: 'flush', id: 2, state: { ...stateOf('wt1'), flushSeq: 0 }, history: null });
     await vi.waitFor(() => expect(t.got.map((m) => m.type)).toEqual(['edited', 'flushed']), { timeout: 2000 });
     expect(t.got[1]).toMatchObject({ type: 'flushed', id: 2, ok: true, columns: 1 });
     const stored = (kv.dump('diffs') as Array<[readonly [string, number], Uint8Array]>).filter(([k]) => k[0] === 'wt1');
     expect(stored.map(([k]) => k[1])).toEqual([colKey(...C)]);
     const d = decodeColumnDiff(stored[0]![1], todayStateTable().length);
-    expect(entriesOf(d.diff)).toEqual([[sectionOf(p[1]), idxOf(...p), SOURCE]]);
+    expect(entriesOf(d.diff)).toEqual([[sectionOf(p[1]), idxOf(...p), UNFED]]);
     const [x, y, z] = p;
     const packed = (px: number, py: number, pz: number): number => ((py + 64) << 8) | ((pz & 15) << 4) | (px & 15);
     const want = [[x, y, z], [x - 1, y, z], [x + 1, y, z], [x, y - 1, z], [x, y + 1, z], [x, y, z - 1], [x, y, z + 1]].map(([a, b, c]) => packed(a!, b!, c!)).sort((u, v) => u - v);
     // Due at the grid tick 5, saved at simTick 2: R-b counts the offset from the last grid tick, 0 (rulings R56).
     expect(d.ticks).toEqual(want.map((packedPos) => ({ packedPos, dueOffset: 5 })));
-    // The tick lands: the source recedes, leaving the store as it found it.
+    // The tick lands: the water recedes, leaving the store as it found it.
     t.clock.advance(1000);
     expect(valueAt(store, ...p)).toBe(val(AIR));
     t.handler.stop();
@@ -1184,7 +1189,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     const p = spot(8, 8);
     place(t, p);
     t.clock.advance(1000);
-    expect(valueAt(store, ...p), 'still water').toBe(SOURCE);
+    expect(valueAt(store, ...p), 'still water').toBe(UNFED);
     expect(t.got.map((m) => m.type)).toEqual(['edited']);
     expect(t.clock.pending, 'no timer armed').toBe(0);
     // The edit was scheduled at once (the engine exists from `attach`): the first simResume runs it (Spec correction 3).
@@ -1194,14 +1199,14 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     t.handler.stop();
   });
 
-  test('the held tick is wired (SP7c §2.3, Task 40a): at the default budget the first touch holds, simTick waits, and the source recedes at simTick 5 as with no limit', () => {
+  test('the held tick is wired (SP7c §2.3, Task 40a): at the default budget the first touch holds, simTick waits, and the water recedes at simTick 5 as with no limit', () => {
     const t = fresh(createMemoryKV(), SIM_SEARCH_VISITS);
     const p = spot(8, 8);
     t.send(resume);
     place(t, p);
-    // Five wall ticks: the source's tick (due at simTick 5) waits for its columns' classes, each tick spending its budget.
+    // Five wall ticks: the water's tick (due at simTick 5) waits for its columns' classes, each tick spending its budget.
     t.clock.advance(250);
-    expect(valueAt(store, ...p), 'still water').toBe(SOURCE);
+    expect(valueAt(store, ...p), 'still water').toBe(UNFED);
     expect(t.sim.simTick, 'held ticks do not advance simTick').toBeLessThan(5);
     expect(t.perm.stats.samplesBuilt, 'the classes under way').toBeGreaterThan(0);
     let wall = 5;
@@ -1313,7 +1318,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
   });
 
   test('a post shows its step\'s peak "+n deferred" and updates, not the commit tick\'s 0, and a held tick lowers neither (SP7c §12.4; rulings R41, R59 (f)); the store changes only at the step\'s commit', () => {
-    // The cap 2: the source and its 6 neighbours, due at the grid tick 5, take ticks 5 … 8 (2, 2, 2, 1 updates; 5, 3,
+    // The cap 2: the water and its 6 neighbours, due at the grid tick 5, take ticks 5 … 8 (2, 2, 2, 1 updates; 5, 3,
     // 1, 0 deferred), one step committed at 8. Tick 7 reports held (the mock), as a held tick does: no updates, nothing
     // deferred.
     const clock = createFakeClock();
@@ -1328,13 +1333,13 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     });
     const p = spot(8, 8);
     handler.handle(resume, (r) => got.push(r.msg));
-    handler.handle(edits(set(...p, SOURCE, val(AIR))), (r) => got.push(r.msg));
+    handler.handle(edits(set(...p, UNFED, val(AIR))), (r) => got.push(r.msg));
     got.length = 0;
-    // Ticks 5 … 7 evaluate the source (it recedes) and stage its write: the store still holds it, and nothing is posted.
+    // Ticks 5 … 7 evaluate the water (it recedes) and stage its write: the store still holds it, and nothing is posted.
     clock.advance(350);
     expect(sim.simTick).toBe(7);
     expect(sim.stepOpen).toBe(true);
-    expect(valueAt(store, ...p), 'staged, not committed').toBe(SOURCE);
+    expect(valueAt(store, ...p), 'staged, not committed').toBe(UNFED);
     expect(got).toEqual([]);
     clock.advance(50);
     expect(valueAt(store, ...p), 'committed at tick 8').toBe(val(AIR));
@@ -1344,10 +1349,10 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     handler.stop();
   });
 
-  test.each([36, 37, 38, 39, 40])('a quiet spell ends the since-post window: a no-op backlog of %i a minute before a placed source leaves nothing in its first post, whose older busy ticks carry their age (SP7c §12.3; rulings R62)', (n) => {
+  test.each([36, 37, 38, 39, 40])('a quiet spell ends the since-post window: a no-op backlog of %i a minute before placed water leaves nothing in its first post, whose older busy ticks carry their age (SP7c §12.3; rulings R62)', (n) => {
     // The cap 2: n dry air voxels high above p, evaluated 2 a tick, change nothing (as L12's undo/redo neighbours), so
     // nothing is posted and the "+n deferred" of their first tick is the largest of the bench; n from 36 to 40 ends the
-    // backlog at each phase of the 5-tick grid. A minute later the source and its 6 neighbours take one step of 4 ticks
+    // backlog at each phase of the 5-tick grid. A minute later the water and its 6 neighbours take one step of 4 ticks
     // (2, 2, 2, 1 updates; 5, 3, 1, 0 deferred).
     const clock = createFakeClock();
     const handler = createSimHandler({ openKV: async () => createMemoryKV(), clock, searchBudget: Infinity, maxUpdates: 2 });
@@ -1363,9 +1368,9 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect([sim.pendingCount(), got.filter((m) => m.type === 'ticked').length], 'the backlog ran out, posting nothing').toEqual([0, 0]);
     got.length = 0;
     clock.advance(60_000);
-    handler.handle(edits(set(...p, SOURCE, val(AIR))), (r) => got.push(r.msg));
+    handler.handle(edits(set(...p, UNFED, val(AIR))), (r) => got.push(r.msg));
     clock.advance(1000);
-    expect(valueAt(store, ...p), 'the source receded').toBe(val(AIR));
+    expect(valueAt(store, ...p), 'the water receded').toBe(val(AIR));
     const posts = got.filter((m): m is TickedMsg => m.type === 'ticked');
     expect(posts.length).toBeGreaterThan(0);
     const m = posts[0]!;
@@ -1381,7 +1386,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     handler.stop();
   });
 
-  test('after simResume, a placed water source recedes at its tick and ticked carries it', () => {
+  test('after simResume, placed water that nothing feeds recedes at its tick and ticked carries it', () => {
     const t = fresh();
     const p = spot(8, 8);
     t.send(resume);
@@ -1389,10 +1394,11 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     place(t, p);
     expect([...(t.got[0] as EditedMsg).entryAdded]).toEqual([colKey(...C)]);
     t.got.length = 0;
-    // The entry without bit 7 is permanent and underived (§3.3): it recedes at its tick, 5 ticks (250 ms) on.
+    // The entry without bit 7 is permanent and nothing feeds it (SP7f spec §7.1): it recedes at its tick, 5 ticks
+    // (250 ms) on.
     t.clock.advance(249);
     expect(t.got).toEqual([]);
-    expect(valueAt(store, ...p)).toBe(SOURCE);
+    expect(valueAt(store, ...p)).toBe(UNFED);
     t.clock.advance(1);
     expect(valueAt(store, ...p)).toBe(val(AIR));
     expect(t.got).toHaveLength(1);
@@ -1401,7 +1407,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect([...m.entryAdded]).toEqual([]);
     expect([...m.entryRemoved]).toEqual([colKey(...C)]);
     expect(m.ticks).toBeGreaterThanOrEqual(1);
-    // The figures: 5 ticks since the start, the last tick with updates' 7 (the source and its 6 neighbours), nothing
+    // The figures: 5 ticks since the start, the last tick with updates' 7 (the water and its 6 neighbours), nothing
     // deferred or parked, 5 ticks in the last 2 s (2.5 TPS); the fake clock does not move inside a tick.
     expect([m.ticks, m.updates, m.deferred, m.parked, m.tps, m.tickP95Ms]).toEqual([5, 7, 0, 0, 2.5, 0]);
     // The recede's neighbours tick once more and change nothing: no post, and the loop sleeps.
@@ -1412,7 +1418,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
 
   test('ticked is posted at most every SIM_POST_MS', () => {
     const t = fresh();
-    // Four sources at C's mid-edges, each dirtying C and the column beside its edge, placed before any tick and brought
+    // Four such waters at C's mid-edges, each dirtying C and the column beside its edge, placed before any tick and brought
     // from their grid tick 5 to ticks 1 … 4 (explicit delays; rulings R59 puts an edit's first evaluation on the grid):
     // they recede at 50 … 200 ms, one commit a tick.
     const sides: Array<[lx: number, lz: number, dcx: number, dcz: number]> = [[0, 8, -1, 0], [8, 0, 0, -1], [15, 8, 1, 0], [8, 15, 0, 1]];
@@ -1479,10 +1485,10 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(t.clock.pending, 'the loop\'s timer disarmed').toBe(0);
     t.clock.advance(1000);
     expect(t.sim.simTick, 'no tick ran').toBe(2);
-    expect(valueAt(store, ...p)).toBe(SOURCE);
+    expect(valueAt(store, ...p)).toBe(UNFED);
     expect(t.ticked()).toEqual([]);
     expect(t.sim.pendingCount(), 'the heap kept').toBe(7);
-    // What a `simResume` after it does is the Apply's cases' (§8.3); the source is put back by hand.
+    // What a `simResume` after it does is the Apply's cases' (§8.3); the water is put back by hand.
     t.handler.stop();
     restore(p);
   });
@@ -1510,9 +1516,9 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(spy).toHaveBeenCalled();
     expect(t.got).toEqual([{ type: 'error', jobId: null, epoch: null, code: 'INTERNAL', message: 'injected writer bug' }]);
     // The commit rolled back, the loop stopped and the handler latched: the next batch writes nothing.
-    expect(valueAt(store, ...p)).toBe(SOURCE);
+    expect(valueAt(store, ...p)).toBe(UNFED);
     expect(t.clock.pending).toBe(0);
-    t.send(edits(set(...p, val(AIR), SOURCE)));
+    t.send(edits(set(...p, val(AIR), UNFED)));
     expect([(t.got[1] as ErrorMsg).code, (t.got[1] as ErrorMsg).message]).toEqual(['INTERNAL', 'the sim failed earlier (INTERNAL: injected writer bug): nothing written']);
     spy.mockRestore();
     restore(p);
@@ -1535,7 +1541,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(t.got.map((m) => m.type)).toEqual(['ticked', 'error']);
     expect(t.got[1]).toEqual({ type: 'error', jobId: null, epoch: null, code: 'INTERNAL', message: 'injected post bug' });
     expect(t.clock.pending).toBe(0);
-    t.send(edits(set(...p, SOURCE, val(AIR))));
+    t.send(edits(set(...p, UNFED, val(AIR))));
     expect([(t.got[2] as ErrorMsg).code, (t.got[2] as ErrorMsg).message]).toEqual(['INTERNAL', 'the sim failed earlier (INTERNAL: injected post bug): nothing written']);
     spy.mockRestore();
   });
@@ -1547,7 +1553,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     const e = t.got[0] as ErrorMsg;
     expect([e.type, e.jobId, e.code]).toEqual(['error', null, 'BAD_PARAMS']);
     // It latches: a batch is refused and nothing ticks.
-    t.send(edits(set(...spot(8, 8), SOURCE, val(AIR))));
+    t.send(edits(set(...spot(8, 8), UNFED, val(AIR))));
     expect((t.got[1] as ErrorMsg).code).toBe('INTERNAL');
     expect(t.clock.pending).toBe(0);
   });
@@ -1574,34 +1580,48 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(t.got).toHaveLength(0);
   });
 
-  test('an accepted batch invalidates the derivations it reaches: a pasted block next to a kept derivation re-derives on the next tick (rulings R16)', () => {
+  test('an accepted batch invalidates the kept drain grids it reaches: the next tick sees a pasted block (rulings R16)', () => {
+    // A stone trough high over C, lx 2 … 7 at lz 8, holding 2/8 of water at lx 2 and 1/8 at the others, its floor open
+    // under lx 7: along the drain map lx 2 passes an eighth on (the hole lies past the search's 4 blocks). All pasted,
+    // so nothing is scheduled: each voxel is evaluated only when this test asks for it.
     const t = fresh();
-    const p = spot(8, 8);
-    const block = spot(9, 8);
+    const Y = 300;
+    const at = (lx: number, y = Y, lz = 8): [number, number, number] => [16 * C[0] + lx, y, 16 * C[1] + lz];
+    const thin = (n: number): number => val(AIR, packFluid(FLUID_WATER, 8 - n, false, false, true));
+    const hole = at(7, Y - 1);
+    const stones = [at(1), at(8), at(7, Y - 2)];
+    for (let lx = 2; lx <= 7; lx++) {
+      stones.push(at(lx, Y, 7), at(lx, Y, 9));
+      if (lx < 7) stones.push(at(lx, Y - 1));
+    }
+    const waters = [2, 3, 4, 5, 6, 7].map((lx) => at(lx));
+    const paste = (...es: ReturnType<typeof set>[]): void => {
+      const n = t.got.length;
+      t.send(edits(...es.map((e) => ({ ...e, still: true }))));
+      expect((t.got[n] as EditedMsg).refused, JSON.stringify(t.got[n])).toBeNull();
+      expect(t.sim.pendingCount(), 'a paste schedules nothing').toBe(0);
+    };
     t.send(resume);
-    place(t, p);
-    // The source recedes at tick 5, its write re-derives C at tick 10, and then nothing changes: C's derivation is kept.
-    t.clock.advance(1000);
-    expect(valueAt(store, ...p)).toBe(val(AIR));
-    expect(t.clock.pending).toBe(0);
-    const derived = t.sim.derivations;
-    /** A tick of p in C (scheduled straight into the engine, the loop woken by a `view` centred on C). */
-    const tickInC = (seq: number): void => {
+    paste(...stones.map((p) => set(...p, val(STONE), val(AIR))), ...waters.map((p, i) => set(...p, thin(i === 0 ? 2 : 1), val(AIR))));
+    /** One evaluation of p (scheduled straight into the engine, the loop woken by a `view` centred on C). */
+    const evaluate = (seq: number, p: [number, number, number]): void => {
       t.sim.schedule(...p, 1);
       t.send({ type: 'view', seq, cx: C[0], cz: C[1], simDistance: 4 });
-      t.clock.advance(250);
-      expect(t.sim.pendingCount()).toBe(0);
+      t.clock.advance(50);
     };
-    tickInC(1);
-    expect(t.sim.derivations, 'nothing written since: the kept derivation serves').toBe(derived);
-    // A paste's block beside it (`still`, SP7c D12): it schedules nothing, yet it invalidates the voxels it writes, so
-    // the next tick in C derives C again rather than reading the copy kept from before the block.
-    t.send(edits({ ...set(...block, val(STONE), val(AIR)), still: true }));
-    expect(t.sim.pendingCount(), 'a paste schedules nothing').toBe(0);
-    tickInC(2);
-    expect(t.sim.derivations).toBe(derived + 1);
+    // lx 5 has nowhere to move its eighth, but its evaluation builds the layer's grid, the hole its opening.
+    evaluate(1, at(5));
+    expect([valueAt(store, ...at(5)), t.sim.pendingCount()]).toEqual([thin(1), 0]);
+    // The hole pasted over: lx 2 has nothing to run to. With the grid kept from before it would move an eighth.
+    paste(set(...hole, val(STONE), val(AIR)));
+    evaluate(2, at(2));
+    expect([valueAt(store, ...at(2)), valueAt(store, ...at(3)), t.sim.pendingCount()]).toEqual([thin(2), thin(1), 0]);
+    // Cut open again, it does.
+    paste(set(...hole, val(AIR), val(STONE)));
+    evaluate(3, at(2));
+    expect([valueAt(store, ...at(2)), valueAt(store, ...at(3))]).toEqual([thin(1), thin(2)]);
     t.handler.stop();
-    restore(block);
+    restore(...stones, ...waters, hole);
   });
 
   /** A solid voxel of C (`FLUID_MODE` block, no fluid) with a water neighbour, its column's interior (lx, lz 1 … 14). */
@@ -1662,12 +1682,12 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(t.sim.pendingCount(), 'the voxel and its 6 neighbours').toBe(7);
     for (const k of t.sim.ticksOf(C[0], C[1])) expect(k.dueOffset).toBe(5);
     t.clock.advance(1000);
-    expect(valueAt(store, ...p), 'no tick before the first simResume').toBe(SOURCE);
+    expect(valueAt(store, ...p), 'no tick before the first simResume').toBe(UNFED);
     t.send(resume);
     t.clock.advance(249);
-    expect(valueAt(store, ...p)).toBe(SOURCE);
+    expect(valueAt(store, ...p)).toBe(UNFED);
     t.clock.advance(1);
-    expect(valueAt(store, ...p), 'the source recedes at its tick, 5 ticks after the resume').toBe(val(AIR));
+    expect(valueAt(store, ...p), 'the water recedes at its tick, 5 ticks after the resume').toBe(val(AIR));
     t.handler.stop();
   });
 
@@ -1690,7 +1710,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect([client.hasEntries(...C), client.hasEntries(...D)], 'both columns entry-free').toEqual([false, false]);
     client.simResume('42', params);
     const placed = async (p: [number, number, number]) => {
-      const r = await client.edits([set(...p, SOURCE, val(AIR)) as Edit]);
+      const r = await client.edits([set(...p, UNFED, val(AIR)) as Edit]);
       expect(r.refused).toBeNull();
       order.push(`edited +[${keys(r.entryAdded)}] -[${keys(r.entryRemoved)}]`);
     };
@@ -2014,7 +2034,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       t.send(resume);
       place(t, p);
       t.got.length = 0;
-      // Two ticks run (50 and 100 ms); the source and its 6 neighbours, all in C, are due at the fifth.
+      // Two ticks run (50 and 100 ms); the water and its 6 neighbours, all in C, are due at the fifth.
       t.clock.advance(100);
       const pending = t.sim.pendingCount();
       expect([pending, t.sim.simTick]).toEqual([7, 2]);
@@ -2027,7 +2047,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       // The next tick (the loop's timer, armed before the view) writes nothing and posts nothing; then the loop sleeps.
       t.clock.advance(50);
       expect(t.sim.simTick).toBe(3);
-      expect(valueAt(store, ...p)).toBe(SOURCE);
+      expect(valueAt(store, ...p)).toBe(UNFED);
       expect(t.got).toHaveLength(1);
       expect(t.sim.parkedCount()).toBe(pending);
       expect(t.clock.pending).toBe(0);
@@ -2093,11 +2113,11 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
         expect(t.clock.pending, 'the loop\'s timer re-armed').toBe(1);
       }
       expect(t.sim.simTick).toBe(15);
-      expect(valueAt(store, ...p)).toBe(SOURCE);
+      expect(valueAt(store, ...p)).toBe(UNFED);
       expect(t.sim.parkedCount()).toBe(7);
       expect(t.ticked()).toEqual([]);
       // E Published again: the next tick's start (§4.4: within one tick) re-queues C's entries at simTick + their
-      // remaining 0, so the source recedes in that tick, 16.
+      // remaining 0, so the water recedes in that tick, 16.
       spy.mockRestore();
       t.clock.advance(50);
       expect([t.sim.simTick, t.sim.parkedCount()]).toEqual([16, 0]);
@@ -2125,7 +2145,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       t.send({ type: 'view', seq: 3, cx: C[0] - 40, cz: C[1], simDistance: 2 });
       expect(t.clock.pending).toBe(0);
       expect(t.got.map((m) => m.type)).toEqual(['viewed', 'edited', 'viewed', 'viewed']);
-      expect(valueAt(store, ...p)).toBe(SOURCE);
+      expect(valueAt(store, ...p)).toBe(UNFED);
       t.handler.stop();
       restore(p);
     });
@@ -2378,7 +2398,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect(t.clock.pending, 'no timer before the first simResume').toBe(0);
       expect((await flush(t, 'wk4')).columns).toBe(1);
       const d = storedCol(kv, 'wk4', ...C);
-      expect(entriesOf(d.diff)).toEqual([[sectionOf(p[1]), idxOf(...p), SOURCE]]);
+      expect(entriesOf(d.diff)).toEqual([[sectionOf(p[1]), idxOf(...p), UNFED]]);
       const [x, y, z] = p;
       const edited = [[x, y, z], [x - 1, y, z], [x + 1, y, z], [x, y - 1, z], [x, y + 1, z], [x, y, z - 1], [x, y, z + 1]].map(([a, b, c]) => ({ packedPos: packed(a!, b!, c!), dueOffset: 5 }));
       expect(d.ticks).toEqual([...loaded, ...edited].sort((a, b) => a.packedPos - b.packedPos));
@@ -2555,7 +2575,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     const G_TICKS: FluidTick[] = [{ packedPos: 50, dueOffset: 2 }, { packedPos: 60, dueOffset: 4 }];
     const seedFG = (kv: KV, worldId: string): Promise<void> => seedTicks(kv, worldId, [[...F(), ENTRY, F_TICKS, GEN], [...G(), diffOf([]), G_TICKS, GEN]]);
     /**
-     * The Apply's start: a world loaded with F's and G's 5 parked ticks and resumed, a water source placed in C (its 7
+     * The Apply's start: a world loaded with F's and G's 5 parked ticks and resumed, unfed water placed in C (its 7
      * ticks pending) and 2 ticks run, a flush (C written with its ticks; F and G, loaded, not dirty), then `simPause`.
      */
     const pausedWorld = async (worldId: string) => {
@@ -2584,12 +2604,12 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect(t.got, 'simResume has no reply').toEqual([]);
       expect([t.sim.pendingCount(), t.sim.parkedCount(), [...t.sim.columnsWithTicks()]]).toEqual([0, 0, []]);
       expect(t.perm.stats.columns, 'the class caches dropped').toBe(0);
-      expect(valueAt(store, ...p), 'the water stays where it is').toBe(SOURCE);
+      expect(valueAt(store, ...p), 'the water stays where it is').toBe(UNFED);
       // C, F and G were marked: C and F written with their entries and no tick, G (ticks only) deleted.
       expect((await flush(t, 'wa1')).columns).toBe(3);
       const s = stored(kv, 'wa1');
       expect([...s.keys()].sort((a, b) => a - b)).toEqual(ascending(colKey(...C), colKey(...F())));
-      expect([entriesOf(s.get(colKey(...C))!.diff), s.get(colKey(...C))!.ticks]).toEqual([[[sectionOf(p[1]), idxOf(...p), SOURCE]], []]);
+      expect([entriesOf(s.get(colKey(...C))!.diff), s.get(colKey(...C))!.ticks]).toEqual([[[sectionOf(p[1]), idxOf(...p), UNFED]], []]);
       expect([entriesOf(s.get(colKey(...F()))!.diff), s.get(colKey(...F()))!.ticks]).toEqual([entriesOf(ENTRY), []]);
       t.handler.stop();
       restore(p);
@@ -2623,11 +2643,11 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect(t.clock.pending, 'no timer scheduled').toBe(0);
       t.clock.advance(2000);
       expect([t.sim.simTick, t.ticked().length]).toEqual([tick0, 0]);
-      expect(valueAt(store, ...p)).toBe(SOURCE);
-      // An edit wakes it: a stone set over the source schedules it, and the source (permanent, underived) recedes at its
+      expect(valueAt(store, ...p)).toBe(UNFED);
+      // An edit wakes it: a stone set over the water schedules it, and the water (permanent, unfed) recedes at its
       // tick, a water step on (§3.3).
       const above: [number, number, number] = [p[0], p[1] + 1, p[2]];
-      expect(valueAt(store, ...above), 'dry air over the source').toBe(val(AIR));
+      expect(valueAt(store, ...above), 'dry air over the water').toBe(val(AIR));
       t.send(edits(set(...above, val(STONE), val(AIR))));
       expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
       t.clock.advance(REVEAL_TICKS_WATER * 50);
@@ -2726,7 +2746,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect([t.sim.pendingCount(), t.sim.parkedCount()], 'nothing scheduled by the load').toEqual([0, 0]);
       t.send(edits(set(...q, val(STONE), val(AIR))));
       expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
-      // Still permanent across the reload: underived (no source), it recedes when touched.
+      // Still permanent across the reload: with nothing to feed it, it recedes when touched.
       t.clock.advance(2 * STEP_MS);
       expect(valueAt(store, ...p)).toBe(val(AIR));
       t.handler.stop();
@@ -2786,8 +2806,8 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       // The old save (no `fluidSim`): the pocket dug, and a bucket's source at (2, 2) of C (bit 7 clear).
       const b = spot(2, 2);
       const kv = createMemoryKV();
-      await seed(kv, 'wd1', [[...C, diffOf([[sectionOf(p[1]), idxOf(...p), val(AIR)], [sectionOf(b[1]), idxOf(...b), SOURCE]])]]);
-      write([[...p, val(AIR)], [...b, SOURCE | FLUID_FINITE]]);
+      await seed(kv, 'wd1', [[...C, diffOf([[sectionOf(p[1]), idxOf(...p), val(AIR)], [sectionOf(b[1]), idxOf(...b), val(AIR, WATER_SOURCE)]])]]);
+      write([[...p, val(AIR)], [...b, val(AIR, WATER_SOURCE | FLUID_FINITE)]]);
       const t = fresh(kv);
       t.send(resume);
       const l = await load(t, 'wd1', { fluidSim: false });
@@ -2798,7 +2818,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       t.clock.advance(2000);
       expect(t.ticked(), 'no ticked over 2 s').toEqual([]);
       expect([t.sim.simTick, t.clock.pending]).toEqual([0, 0]);
-      expect([valueAt(store, ...p), valueAt(store, ...b)], 'the pocket dry, the bucket\'s water still').toEqual([val(AIR), SOURCE | FLUID_FINITE]);
+      expect([valueAt(store, ...p), valueAt(store, ...b)], 'the pocket dry, the bucket\'s water still').toEqual([val(AIR), val(AIR, WATER_SOURCE | FLUID_FINITE)]);
       // A block broken between them: the water comes in.
       t.send(edits(set(...n, val(AIR), valueAt(store, ...n))));
       expect((t.got.at(-1) as EditedMsg).refused).toBeNull();

@@ -6,7 +6,6 @@ import { createDrainMaps } from '../../src/sim/drainMap';
 import type { Edit } from '../../src/sim/edits';
 import { createStepper, finiteCode, voxelClass, type ClassOf, type Stepper } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
-import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_HOLD } from '../../src/world/blocks/kinds';
@@ -34,7 +33,7 @@ function simOf(p: ProtoWorld, fill: (y: number) => number): SimWorld {
 }
 
 /** A stepper over `w` with its class function as it is now. */
-const stepperOf = (w: SimWorld) => createStepper(w, w.classOf, createPermanentFlow());
+const stepperOf = (w: SimWorld) => createStepper(w, w.classOf);
 
 /** Every voxel of `w`'s band, as (x, y, z). */
 function* band(w: SimWorld): Generator<[number, number, number]> {
@@ -142,10 +141,12 @@ describe('the stepper: permanent flows derive, recede and return (SP7c §3.3, §
     w.write(1, 8, 0, STONE << 8);
     const r = runRounds(w, stepperOf(w), [[1, 8, 0]], 100);
     expect(r.atRest).toBe(true);
-    // Round k dries the k-th voxel of the fall under the block; the fall above it never changes.
+    // Round k dries the k-th voxel of the fall under the block; the fall above it never changes. The last one, in the
+    // spill, still has its sides' offer (level 1 + 1) and fades with the spill, a level a round (SP7f spec §7.1).
     const inFall = (e: TickLogEntry): boolean => e.x === 1 && e.z === 0;
     for (let k = 1; k <= 7; k++) {
-      expect(atRound(r.log, k).filter(inFall), `round ${k}`).toEqual([{ tick: 5 * k, x: 1, y: 8 - k, z: 0, before: (AIR << 8) | FALLING, after: AIR << 8 }]);
+      const after = k === 7 ? (AIR << 8) | water(2) : AIR << 8;
+      expect(atRound(r.log, k).filter(inFall), `round ${k}`).toEqual([{ tick: 5 * k, x: 1, y: 8 - k, z: 0, before: (AIR << 8) | FALLING, after }]);
     }
     for (const e of r.log) if (inFall(e)) expect(e.y, 'nothing of the fall above the block changes').toBeLessThan(8);
     for (let y = 9; y <= 11; y++) expect(w.value(1, y, 0), `the fall above at y ${y}`).toBe(w.generated(1, y, 0));
@@ -232,7 +233,7 @@ describe('the stepper: permanent flows derive, recede and return (SP7c §3.3, §
     expect(r.atRest).toBe(true);
   });
 
-  test('two flows feeding each other with their source cut both recede at their next round', () => {
+  test('two flows feeding each other with their source cut fade a level at a time, and both go dry', () => {
     // A corridor x 0 … 2 at y 1, z 0 in rock: the source at x 0, its flows at x 1 and 2.
     const w = rock();
     for (let x = 0; x <= 2; x++) w.setBlock(x, 1, 0, AIR);
@@ -242,11 +243,11 @@ describe('the stepper: permanent flows derive, recede and return (SP7c §3.3, §
     expect(fluidAt(w, 2, 1, 0)).toBe(water(2));
     w.write(0, 1, 0, STONE << 8);
     const r = runRounds(w, stepperOf(w), [[1, 1, 0], [2, 1, 0]], 10);
-    expect(r.log).toEqual([
-      { tick: 5, x: 1, y: 1, z: 0, before: (AIR << 8) | water(1), after: AIR << 8 },
-      { tick: 5, x: 2, y: 1, z: 0, before: (AIR << 8) | water(2), after: AIR << 8 },
-    ]);
-    expect(r.lastChange).toBe(1);
+    // Each takes the other's offer, one level weaker than the other is (SP7f spec §7.1): a level 7 offers nothing.
+    const bytes: Array<[tick: number, x: number, before: number, after: number]> =
+      [[5, 1, 17, 19], [10, 2, 18, 20], [15, 1, 19, 21], [20, 2, 20, 22], [25, 1, 21, 23], [30, 2, 22, NO_FLUID], [35, 1, 23, NO_FLUID]];
+    expect(r.log).toEqual(bytes.map(([tick, x, before, after]) => ({ tick, x, y: 1, z: 0, before: (AIR << 8) | before, after: (AIR << 8) | after })));
+    expect(r.lastChange).toBe(7);
     expect(r.atRest).toBe(true);
   });
 
@@ -791,33 +792,36 @@ describe('the stepper: where permanent and finite water meet; lava never written
       top.push([x, 2, z]);
     }
     const total = w.finiteEighths();
-    const s = stepperOf(w);
-    const r = runRounds(w, s, top, 100);
-    expect(r.atRest).toBe(true);
-    expect(w.finiteEighths() + s.absorbed, 'finiteEighths() + absorbed is constant').toBe(total);
+    const r = runScenario({ name: 'springLake', world: w, edits: [], seeds: top, meta: { box: [1, 1, -8, 14, 3, 8] } }, 1000);
+    expect([r.atRest, r.ticks]).toEqual([true, 55]);
+    expect([total, w.finiteEighths(), r.absorbed], 'finiteEighths() + absorbed is constant').toEqual([2380, 2066, 314]);
     // The landing (1, 2, 0) takes the falling pull; the fall lands on the lake's lower layer and spreads at y 2 at level
-    // k = Manhattan distance k: each 2/8 voxel (code 7) a pull of code 1 + k ≤ 7 reaches is replaced, its 2 eighths
-    // absorbed; at Manhattan 7 the pull (level 7, code 8) is weaker and the 2/8 stays.
+    // k = Manhattan distance k, as far as its levels go (7). Before that the spread at y 3 fell into the basin all over
+    // as it receded, and each of those falls spread too, absorbing 2/8 voxels farther out than 7; those flows then faded
+    // a level a round (SP7f spec §7.1), so the ground they had taken is dry, with the small water beside it thinner.
     expect(fluidAt(w, 1, 2, 0)).toBe(FALLING);
-    let replaced = 0;
+    const at = { near: 0, seven: 0, dry: 0, one: 0, two: 0 };
     for (let z = -8; z <= 8; z++) for (let x = 1; x <= 14; x++) {
       const m = x - 1 + Math.abs(z);
       const f = fluidAt(w, x, 2, z);
-      if (m <= 6) {
-        replaced++;
+      if (m <= 7) {
+        at[m === 7 ? 'seven' : 'near']++;
         if (m > 0) expect(f, `${x},2,${z}`).toBe(water(m));
-      } else expect(f, `${x},2,${z}`).toBe(finite(2));
+      } else if (f === finite(1)) at.one++;
+      else if (f === finite(2)) at.two++;
+      else {
+        expect(f, `${x},2,${z}`).toBe(NO_FLUID);
+        at.dry++;
+      }
       expect(w.value(x, 1, z), 'the lower layer untouched').toBe(w.generated(x, 1, z));
     }
-    expect(replaced).toBe(49);
-    expect(s.absorbed).toBe(2 * replaced);
-    for (const e of r.log) if (e.y === 2 && (e.before & 0xFF) === finite(2)) expect(fluidFinite(e.after & 0xFF)).toBe(false);
+    expect(at).toEqual({ near: 49, seven: 15, dry: 76, one: 34, two: 64 });
     // The spread at y 3 receded; the fall above the landing is as generated.
     for (let z = -8; z <= 8; z++) for (let x = 1; x <= 14; x++) {
       expect(fluidAt(w, x, 3, z), `${x},3,${z}`).toBe(x === 1 && z === 0 ? FALLING : NO_FLUID);
     }
     for (let y = 3; y <= 11; y++) expect(w.value(1, y, 0), `the fall at y ${y}`).toBe(w.generated(1, y, 0));
-    expect(s.missing).toBe(0);
+    expect(r.missing).toBe(0);
   });
 
   test('a sea wall broken into a dry cave: permanent flows with levels, falls and the cap; nothing fills to the brim', () => {
@@ -892,10 +896,10 @@ describe('the stepper: where permanent and finite water meet; lava never written
     }
   });
 
-  test('a lake source the derivation touches as (source, 0) is not held: it shares', () => {
+  test('a lake source beside a permanent one is not held: it shares', () => {
     // A permanent source S (0, 1, 0) beside a lake's standing source L (1, 1, 0) (finite), on the plane, flows cleared.
-    // S's offer touches L, so the derivation gives L its own byte (source, 0); L is a proto fluid voxel, classed by rule
-    // 1, so it is not held and shares into its dry sides (S's pull, level 1, is weaker than 8/8).
+    // L is a proto fluid voxel, classed by rule 1, so it is not held at its byte and shares into its dry sides (S's
+    // pull, level 1, is weaker than 8/8).
     const w = plane().setFluid(0, 1, 0, WATER_SOURCE).setFluid(1, 1, 0, WATER_SOURCE);
     w.generate();
     w.clearFlows();
@@ -948,7 +952,7 @@ describe('the stepper: where permanent and finite water meet; lava never written
 
 /** A stepper over `w` following the drain map (§3.4 step 3), `w.openWater` its untouched open water (Task 17's form). */
 const drainStepperOf = (w: SimWorld) =>
-  createStepper(w, w.classOf, createPermanentFlow(), { drain: createDrainMaps(), openWater: (x, y, z) => w.openWater(x, y, z) });
+  createStepper(w, w.classOf, { drain: createDrainMaps(), openWater: (x, y, z) => w.openWater(x, y, z) });
 
 /** Every water voxel of `w`'s band, as (x, y, z). */
 function wetVoxels(w: SimWorld): Array<[number, number, number]> {

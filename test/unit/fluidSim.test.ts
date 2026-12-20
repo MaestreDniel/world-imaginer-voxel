@@ -6,7 +6,6 @@ import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
 import { createFluidSim, createSimLoop, SlotTable, waterStepDelay, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
-import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { FLUID_FINITE, FLUID_WATER, fluidType, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createFakeClock } from '../harness/fakeClock';
@@ -38,11 +37,11 @@ interface EngineWorld extends StepWorld {
 
 /**
  * `engineWorld(w)` staging each step's writes until `endTick` (as the store-backed world does, `simAccess.ts`), with
- * the layer reads that world offers (rulings R35): `startLayer` (the values before the step's writes), `generatedLayer`
- * and `protoFluidLayer`, each call counted in `calls`. `o.refuse`, asked at each `endTick`, refuses the commit when
+ * the layer reads that world offers (rulings R35): `startLayer` (the values before the step's writes) and
+ * `generatedLayer`, each call counted in `calls`. `o.refuse`, asked at each `endTick`, refuses the commit when
  * true (a store-full refusal: nothing written, the staging dropped, `false`).
  */
-function stagedWorld(w: SimWorld, calls: { start: number; generated: number; proto: number }, o: { refuse?: () => boolean } = {}): EngineWorld {
+function stagedWorld(w: SimWorld, calls: { start: number; generated: number }, o: { refuse?: () => boolean } = {}): EngineWorld {
   const base = engineWorld(w);
   const staged = new Map<string, readonly [number, number, number, number]>();
   const layer = (read: (x: number, y: number, z: number) => number) => (cx: number, cz: number, y: number, out: Int32Array, at: number): void => {
@@ -50,7 +49,6 @@ function stagedWorld(w: SimWorld, calls: { start: number; generated: number; pro
   };
   const start = layer(base.value);
   const generated = layer(base.generated);
-  const proto = layer(base.protoFluid);
   return {
     ...base,
     value: (x, y, z) => staged.get(`${x},${y},${z}`)?.[3] ?? base.value(x, y, z),
@@ -66,7 +64,6 @@ function stagedWorld(w: SimWorld, calls: { start: number; generated: number; pro
     },
     startLayer: (cx, cz, y, out, at) => { calls.start++; start(cx, cz, y, out, at); },
     generatedLayer: (cx, cz, y, out, at) => { calls.generated++; generated(cx, cz, y, out, at); },
-    protoFluidLayer: (cx, cz, y, out, at) => { calls.proto++; proto(cx, cz, y, out, at); },
   };
 }
 
@@ -78,7 +75,7 @@ function simOf(w: SimWorld, o: Partial<Omit<FluidSimOptions, 'log'>> & { log?: L
   const out = o.log;
   const log: TickLog | undefined = out === undefined ? undefined : (tick, x, y, z, before, after) => { out.push({ tick, x, y, z, before, after }); };
   return createFluidSim({
-    classOf: w.classOf, flow: createPermanentFlow(), drain: createDrainMaps(), openWater: (x, y, z) => w.openWater(x, y, z),
+    classOf: w.classOf, drain: createDrainMaps(), openWater: (x, y, z) => w.openWater(x, y, z),
     ...o, world: o.world ?? engineWorld(w), log,
   });
 }
@@ -247,7 +244,7 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
     const cap = 37;
     const calls: number[][] = [];
     const sim = createFluidSim({
-      world, classOf: () => CLASS_MISSING, flow: createPermanentFlow(), drain: createDrainMaps(), maxUpdates: cap,
+      world, classOf: () => CLASS_MISSING, drain: createDrainMaps(), maxUpdates: cap,
       markDirty: (keys) => { calls.push([...keys]); },
     });
     const ref = new Map<string, { due: number; key: [number, number, number, number]; xyz: number[] }>();
@@ -449,7 +446,7 @@ function fromProto(p: ProtoWorld, fill: (y: number) => number): SimWorld {
 
 /**
  * An edit's write between ticks (§6.1): an open step closed first, as the handler does (rulings R59), then the value, the
- * derivation cache's invalidation, the voxel and its 6 neighbours scheduled.
+ * drain maps' invalidation, the voxel and its 6 neighbours scheduled.
  */
 function edit(w: SimWorld, sim: FluidSim, x: number, y: number, z: number, value: number): void {
   sim.closeStep();
@@ -458,7 +455,7 @@ function edit(w: SimWorld, sim: FluidSim, x: number, y: number, z: number, value
   scheduleAround(sim, x, y, z);
 }
 
-describe('the tick engine: parking, the derivation cache, the store-full deferral and the loop (SP7c §3.3, §4.2, §4.4, §7)', () => {
+describe('the tick engine: parking, the kept drain grids, the store-full deferral and the loop (SP7c §3.3, §4.2, §4.4, §7)', () => {
   test('before the first setDisc every column is inside the disc', () => {
     const sim = simOf(plane());
     sim.schedule(16 * 40 + 3, 1, 5, 2);
@@ -786,7 +783,7 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
       const w = make();
       const log: Logged[] = [];
       const sim = createFluidSim({
-        world: engineWorld(w), classOf: w.classOf, flow: createPermanentFlow(), drain: createDrainMaps(), openWater: open,
+        world: engineWorld(w), classOf: w.classOf, drain: createDrainMaps(), openWater: open,
         log: (tick, x, y, z, before, after) => { log.push({ tick, x, y, z, before, after }); },
       });
       sim.schedule(6, 1, 0, 5);
@@ -797,7 +794,7 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     expect(firstStep((x, y, z) => y === 1 && z === 0 && x >= 1 && x <= 4), 'openWater: not a path').toEqual([]);
   });
 
-  test('the derivation cache changes nothing', () => {
+  test('the drain grids kept across ticks change nothing (`keepDrain`)', () => {
     type Fixture = [name: string, make: () => SimWorld, run: (w: SimWorld, sim: FluidSim) => void];
     const loneSource = (): SimWorld => {
       const w = plane().setFluid(0, 1, 0, WATER_SOURCE);
@@ -849,7 +846,7 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
         expect(runToRest(sim, 1000)).toBeLessThan(1000);
       }],
       ['the capped spill', lakeStaircase, (w, sim) => { edit(w, sim, 13, 6, 0, AIR << 8); expect(runToRest(sim, 20_000)).toBeLessThan(20_000); }],
-      // A finite lake beside a permanent sea (rulings R26: the kept seed answers and drain grids): its floor broken into a
+      // A finite lake beside a permanent sea (rulings R26: the kept drain grids): its floor broken into a
       // dry cave, then the wall between them, so the sea's sources come to feed out as the lake drains beside them.
       ['the lake beside the sea', lakeBySea, (w, sim) => {
         edit(w, sim, 5, 0, 0, AIR << 8);
@@ -867,150 +864,57 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     ];
     for (const [name, make, run] of fixtures) {
       const logs: Logged[][] = [];
-      const derivations: number[] = [];
-      for (const deriveCache of [true, false]) {
+      for (const keepDrain of [true, false]) {
         const w = make();
         const log: Logged[] = [];
-        const sim = simOf(w, { log, deriveCache });
+        const sim = simOf(w, { log, keepDrain });
         run(w, sim);
         expect(log.length, name).toBeGreaterThan(0);
         logs.push(log);
-        derivations.push(sim.derivations);
       }
       expect(logs[0], name).toEqual(logs[1]);
-      expect(derivations[0], `${name}: the cache never derives more`).toBeLessThanOrEqual(derivations[1]!);
     }
   });
 
-  // Rulings R28's guard (task-38a-report §1): in an intact sea no proto source feeds out, so a scooped voxel's sides are
-  // the only seeds. Skipping "interior" proto sources (all 5 `feedsOut` neighbours generated as water) leaves it dry.
+  // Rulings R28's guard: in an intact sea only the scooped voxel's sides can feed it, and they change nothing themselves.
   test('a scooped sea hole refills', () => {
-    for (const deriveCache of [true, false]) {
+    for (const keepDrain of [true, false]) {
       const w = plane();
       for (let z = -16; z < 16; z++) for (let x = -16; x < 16; x++) for (let y = 1; y <= 2; y++) w.setFluid(x, y, z, WATER_SOURCE);
       w.generate();
       const log: Logged[] = [];
-      const sim = simOf(w, { log, deriveCache });
+      const sim = simOf(w, { log, keepDrain });
       edit(w, sim, 0, 2, 0, AIR << 8);
-      expect(runToRest(sim, 200), `cache ${deriveCache}: at rest within 200 ticks`).toBeLessThan(200);
-      expect(log.length, `cache ${deriveCache}: the refill is written`).toBeGreaterThan(0);
-      expect(fluidAt(w, 0, 2, 0), `cache ${deriveCache}: the hole holds water again`).toBe(WATER_SOURCE);
+      expect(runToRest(sim, 200), `keepDrain ${keepDrain}: at rest within 200 ticks`).toBeLessThan(200);
+      expect(log.length, `keepDrain ${keepDrain}: the refill is written`).toBeGreaterThan(0);
+      expect(fluidAt(w, 0, 2, 0), `keepDrain ${keepDrain}: the hole holds water again`).toBe(WATER_SOURCE);
     }
   });
 
-  test('an unchanged column is not re-derived', () => {
-    const run = (deriveCache: boolean): number => {
-      const w = widePlane().setFluid(0, 1, 0, WATER_SOURCE);
-      w.generate();
-      w.clearFlows();
-      const sim = simOf(w, { deriveCache });
-      scheduleAround(sim, 0, 1, 0);
-      runToRest(sim, 1000);
-      expect(sim.pendingCount()).toBe(0);
-      const before = sim.derivations;
-      // A dry voxel of the far column (−3, −3), popped every water step for 100 ticks: nothing changes near it.
-      for (let t = 0; t < 100; t++) {
-        if (sim.pendingCount() === 0) sim.schedule(-40, 1, -40);
-        sim.tick();
-      }
-      return sim.derivations - before;
-    };
-    expect(run(true), 'the far column derived once').toBe(1);
-    expect(run(false), 'without the cache, at each of its 20 pops').toBe(20);
-  });
-
-  test('invalidate re-derives the columns within 16 blocks', () => {
-    // C = (0, 0); a dry voxel of C popped once per step.
-    const w = widePlane();
-    const sim = simOf(w);
-    const pop = (): number => {
-      const before = sim.derivations;
-      sim.schedule(5, 1, 5, 1);
-      sim.tick();
-      return sim.derivations - before;
-    };
-    expect(pop(), 'C derived at its first pop').toBe(1);
-    expect(pop(), 'unchanged: kept').toBe(0);
-    // A block written 20 blocks east of C (x 35; C spans x 0 … 15): out of reach.
-    w.write(35, 1, 5, STONE << 8);
-    sim.invalidate(35, 1, 5);
-    expect(pop()).toBe(0);
-    // 10 blocks east (x 25): within 16 of C's box, so C is derived again at its next pop.
-    w.write(25, 1, 5, STONE << 8);
-    sim.invalidate(25, 1, 5);
-    expect(pop()).toBe(1);
-    expect(pop()).toBe(0);
-    // Likewise 10 blocks north (z −11), and diagonally 10 and 10 (per axis).
-    sim.invalidate(5, 1, -11);
-    expect(pop()).toBe(1);
-    sim.invalidate(-11, 1, -11);
-    expect(pop()).toBe(1);
-  });
-
-  test('a column first derived later in a tick that already wrote within its reach is derived again at its next pop (the Task 38a review\'s B2)', () => {
-    // A corridor in rock at y 1, z 0, x −3 … 8, its source at x −3 in column A (−1, 0): the flow advances one block per
-    // water step and reaches A's last voxel (−1, 1, 0) at tick T. A rock voxel of C (0, 0), due at T, pops after it (A
-    // orders before C) and derives C for the first time, after that write. At T + 5 C's first pop is the flow's
-    // (0, 1, 0), and no pop before it writes: a copy of C kept from T would not pass (−1, 1, 0), so the flow would stop
-    // at C's edge with the cache and run on to x 4 without it.
-    const make = (): SimWorld => {
+  test('a flow crosses a column border one block a step, whatever else its tick evaluates in the next column (the Task 38a review\'s B2)', () => {
+    // A corridor in rock at y 1, z 0, x −3 … 8, its source at x −3 in column (−1, 0): the flow advances one block per
+    // water step and reaches that column's last voxel (−1, 1, 0) at tick T. A rock voxel of column (0, 0), due at T too,
+    // is evaluated after that write (keys order by column): the flow must enter the column at T + 5 all the same.
+    const run = (t: number): Logged[] => {
       const w = rock();
       for (let x = -3; x <= 8; x++) w.setBlock(x, 1, 0, AIR);
       w.setFluid(-3, 1, 0, WATER_SOURCE);
       w.generate();
       w.clearFlows();
-      return w;
-    };
-    const run = (deriveCache: boolean, t: number): Logged[] => {
-      const w = make();
       const log: Logged[] = [];
-      const sim = simOf(w, { log, deriveCache });
+      const sim = simOf(w, { log });
       scheduleAround(sim, -3, 1, 0);
       if (t > 0) sim.schedule(8, 5, 0, t);
       runToRest(sim, 200);
       return log;
     };
-    const t = run(false, 0).find((e) => e.x === -1 && e.y === 1 && e.z === 0)!.tick;
-    const off = run(false, t);
-    expect(off.filter((e) => e.tick === t).map((e) => [e.x, e.y, e.z]), 'the only write of tick T').toEqual([[-1, 1, 0]]);
-    expect(off.filter((e) => e.tick === t + 5).map((e) => [e.x, e.y, e.z]), 'the only write of T + 5').toEqual([[0, 1, 0]]);
-    expect(off.some((e) => e.x === 4 && e.y === 1 && e.z === 0 && isWater(e.after & 0xFF)), 'the flow reaches x 4').toBe(true);
-    expect(run(true, t)).toEqual(off);
-  });
-
-  test('a re-derived column reads its kept seed answers: only the sources a write can change are read again (rulings R26)', () => {
-    // A finite pond of 768 proto sources (x, z 0 … 15, y 1 … 3) in column (0, 0); a dry voxel above it popped per tick.
-    const w = widePlane();
-    for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) for (let y = 1; y <= 3; y++) w.setFluid(x, y, z, WATER_SOURCE);
-    w.generate();
-    w.classOf = () => CLASS_FINITE;
-    const ew = engineWorld(w);
-    let reads = 0;
-    const counting: EngineWorld = { ...ew, protoFluid: (x, y, z) => { reads++; return ew.protoFluid(x, y, z); } };
-    const sim = simOf(w, { world: counting });
-    const pop = (): [derived: number, reads: number] => {
-      const d = sim.derivations;
-      reads = 0;
-      sim.schedule(5, 10, 5, 1);
-      sim.tick();
-      return [sim.derivations - d, reads];
-    };
-    const [d1, r1] = pop();
-    expect(d1, 'C derived at its first pop').toBe(1);
-    expect(r1, 'every source within the cap answered').toBeGreaterThanOrEqual(768);
-    // A block 15 blocks east of the pond (column (1, 0)): C derived again, its sources' answers kept.
-    w.write(20, 5, 5, STONE << 8);
-    sim.invalidate(20, 5, 5);
-    const [d2, r2] = pop();
-    expect(d2).toBe(1);
-    expect(r2, 'no source answered again').toBeLessThan(64);
-    // A write beside the pond's edge source (16, 2, 8) → its answer, and only the few the write can change, read again.
-    w.write(16, 2, 8, STONE << 8);
-    sim.invalidate(16, 2, 8);
-    const [d3, r3] = pop();
-    expect(d3).toBe(1);
-    expect(r3).toBeLessThan(64);
-    expect(r3).toBeGreaterThan(r2);
+    const alone = run(0);
+    const t = alone.find((e) => e.x === -1 && e.y === 1 && e.z === 0)!.tick;
+    const log = run(t);
+    expect(log.filter((e) => e.tick === t).map((e) => [e.x, e.y, e.z]), 'the only write of tick T').toEqual([[-1, 1, 0]]);
+    expect(log.filter((e) => e.tick === t + 5).map((e) => [e.x, e.y, e.z]), 'the only write of T + 5').toEqual([[0, 1, 0]]);
+    expect(log.some((e) => e.x === 4 && e.y === 1 && e.z === 0 && isWater(e.after & 0xFF)), 'the flow reaches x 4').toBe(true);
+    expect(log).toEqual(alone);
   });
 
   test('a column with no proto calls onColumnGone once', () => {
@@ -1038,15 +942,6 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     // A terrain Apply (SP7c §8.3, D27, D40). The plane's columns −3 … 2; dry voxels, whose pops change nothing.
     const w = widePlane();
     const sim = simOf(w);
-    // C = (0, 0) derived at a dry voxel's first pop and kept at the next (the derivation cache).
-    const pop = (): number => {
-      const before = sim.derivations;
-      sim.schedule(5, 1, 5, 1);
-      sim.tick();
-      return sim.derivations - before;
-    };
-    expect(pop()).toBe(1);
-    expect(pop()).toBe(0);
     // Pending in (1, 0) and (−2, 1); parked inside the disc in (0, −1), whose 3 × 3 holds the unpublished (−1, −2), and
     // outside it in (40, 0).
     sim.schedule(16 + 3, 1, 3, 9);
@@ -1069,10 +964,6 @@ describe('the tick engine: parking, the derivation cache, the store-full deferra
     // The dedup map went with the heap: the voxel pending at 9 before is pushed again, at its new delay.
     sim.schedule(16 + 3, 1, 3, 20);
     expect([sim.pendingCount(), sim.nextDue()]).toEqual([1, sim.simTick + 20]);
-    // The derivation cache went too: C, unchanged, is derived again at its next pop (its drain 5 × 5 Published again).
-    w.publish(-1, -2);
-    expect(pop()).toBe(1);
-    expect(pop()).toBe(0);
   });
 });
 
@@ -1646,7 +1537,7 @@ describe('the held tick: a resumable search counted per tick (SP7c §2.3, Task 4
     runTo(simA, 160);
     const b = floodedCave();
     const logB: Logged[] = [];
-    const calls = { start: 0, generated: 0, proto: 0 };
+    const calls = { start: 0, generated: 0 };
     const simB = simOf(b.w, { classes: b.p, searchBudget: Infinity, openWater: (x, y, z) => b.p.openWater(x, y, z), log: logB, world: stagedWorld(b.w, calls) });
     edit(b.w, simB, 6, 5, 0, AIR << 8);
     runTo(simB, 160);
@@ -1657,7 +1548,6 @@ describe('the held tick: a resumable search counted per tick (SP7c §2.3, Task 4
     expect(b.w.finiteEighths()).toBe(a.w.finiteEighths());
     expect(calls.start, 'the drain map read start layers').toBeGreaterThan(0);
     expect(calls.generated, 'and generated layers').toBeGreaterThan(0);
-    expect(calls.proto, 'the sources read proto layers').toBeGreaterThan(0);
   });
 
   test('a reload during a held tick (ticksOf, a fresh engine with loadTicks, the search restarted) gives the same DiffStore hash at the same simTick', () => {

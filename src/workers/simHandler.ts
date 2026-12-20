@@ -70,8 +70,8 @@
  *   schema, then the trees); refused, a BAD_PARAMS `error` (`jobId` null), which latches. Else the generator context is
  *   built from them and its column sampler set (D29), and the loop may run (`wake`). The first one also drops every
  *   class cache (`dropAll`) and keeps the ticks a load gave the engine. One after a **`simPause`** (no reply: the loop
- *   stopped, the heap kept) is a terrain Apply's (§8.3, D27, D40): every pending and parked tick and the derivation
- *   cache dropped (`dropAllTicks`), every class cache dropped (`dropAll`; the drain maps keep nothing across ticks), and
+ *   stopped, the heap kept) is a terrain Apply's (§8.3, D27, D40): every pending and parked tick and the kept
+ *   drain grids dropped (`dropAllTicks`), every class cache dropped (`dropAll`), and
  *   every column that held ticks marked dirty, so the next flush rewrites it without them (its entries stay; a column
  *   left with neither is deleted) and restoring the old params cannot bring them back; nothing moves until an edit. One
  *   with no `simPause` since the last rebuilds the context and drops nothing. The loop never arms a timer before the
@@ -85,13 +85,13 @@
  *   resumes within one tick of being Published (§4.4); with neither the heap nor a parked column inside the disc holding
  *   work it sleeps. NOT_ATTACHED before the attach.
  * - **Scheduling** (§6.1, D12; `applyEdits`' hooks): an accepted batch's `written(x, y, z)`, once per edit whose value
- *   changed and never for a `still` one (paste, cut, move), invalidates the engine's kept derivations the voxel reaches
+ *   changed and never for a `still` one (paste, cut, move), invalidates the engine's kept drain grids that read the voxel
  *   (`invalidate`) and schedules the voxel and its 6 neighbours at the next water step on the 5-tick grid (the engine's
  *   default delay, `waterStepDelay`; rulings R55, R59), straight into the engine
  *   (it exists from `attach`, so an edit before the first `simResume` waits there for it), marking their columns dirty
  *   at once (the engine's `markDirty` reports with its next tick, which may not come before a flush); every `still`
  *   edit of the batch is invalidated too, though it schedules nothing (rulings R16: a write no invalidation reaches
- *   would leave a kept derivation stale); then the loop wakes. `permanentSource(x, y, z)` (§3.2, Spec correction 1)
+ *   would leave a kept drain grid stale); then the loop wakes. `permanentSource(x, y, z)` (§3.2, Spec correction 1)
  *   answers by the classifier, `classOf` permanent: false before the first `simResume` (`CLASS_MISSING`).
  *   `currentClass(x, y, z)` (§6.4, D6: the empty bucket's take) is `voxelClass` over the store's value and generated
  *   value with the classifier's `classOf`, absent before the first `simResume` (a take then removes, as before SP7c).
@@ -165,7 +165,6 @@ import { createDrainMaps } from '../sim/drainMap';
 import { applyEdits, createEditScratch, generatedAt, readDiff, readVolume, type EditHooks, type EditScratch } from '../sim/edits';
 import { createFluidSim, createSimLoop, voxelClass, type FluidSim, type SimClock, type SimLoop, type TickReport } from '../sim/fluidSim';
 import { CLASS_PERMANENT, createPermanence, createSimSampler } from '../sim/permanence';
-import { createPermanentFlow } from '../sim/permanentFlow';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../sim/simAccess';
 import type { ColumnDiff } from '../world/store/api';
 import { R_STORE_ID, SIM_THREAD } from '../world/store/reclaim';
@@ -729,7 +728,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       ready: perm.ready,
     };
     const sim = createFluidSim({
-      world: access, classOf: perm.classOf, flow: createPermanentFlow(), drain: createDrainMaps(), classReady: perm.tickReady,
+      world: access, classOf: perm.classOf, drain: createDrainMaps(), classReady: perm.tickReady,
       openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys), classes,
       ...(o.searchBudget === undefined ? {} : { searchBudget: o.searchBudget }),
       ...(o.maxUpdates === undefined ? {} : { maxUpdates: o.maxUpdates }),
@@ -776,7 +775,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   /**
    * A `simResume` arriving (no reply): the params checked as a pool's `configure` (BAD_PARAMS, latching), the generator
    * context built and its sampler set; the first also drops the class caches, one after a `simPause` (a terrain Apply,
-   * §8.3) every tick, derivation and class cache, marking the columns that held ticks dirty; then the loop is woken.
+   * §8.3) every tick, kept drain grid and class cache, marking the columns that held ticks dirty; then the loop is woken.
    */
   const onSimResume = (m: SimResumeMsg, post: (r: SimReply) => void): void => {
     if (failed !== null) return;
@@ -1028,7 +1027,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
           const cols = new Set<number>();
           const r = applyEdits(store, diffs, scratch ??= createEditScratch(), batch, now, engine === null ? undefined : editHooks(engine, cols));
           if (r.refused === null && engine !== null) {
-            // A `still` edit schedules nothing, yet its write reaches kept derivations (rulings R16).
+            // A `still` edit schedules nothing, yet its write reaches kept drain grids (rulings R16).
             for (const e of batch) if (e.still === true) engine.sim.invalidate(e.x, e.y, e.z);
             // The engine reports tick-set changes with its next tick (`markDirty`); a flush before it, or while the loop
             // does not run (before the first `simResume`, paused), still writes the columns these ticks landed in (§5.5).
