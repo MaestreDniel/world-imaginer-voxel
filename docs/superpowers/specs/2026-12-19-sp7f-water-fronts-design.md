@@ -417,6 +417,23 @@ The longest single tick on F2's two floods (a scratch script in plain Node, medi
 
 `sim-tick.json`'s 8.659 ms for the paste comes from the bench, which leaves out the first two busy ticks.
 
+### The scanned windows and poses (Task 19)
+
+Every window and pose that was found by scanning the old water, read again on SP7f's water (the generator and simulation of Task 18). All are kept; no literal moved.
+
+| Subject | Result | Read again |
+|---|---|---|
+| DT1's windows, `SETTLE_WINDOWS` | kept | each holds its feature. `coast` S(19, −30): 1,389 sea and 7,037 land positions, 1 spill (27 at its scan; 1 is the least it may hold), 574 settle-made voxels in caves, 1 spring. `contact` S(1, 0): 71 contacts, 4 flowing lava. `streamOverPool` S(0, 0): 43. `SETTLE_WINDOW_GOLDEN` stays |
+| R5's windows | kept | no `waterProblems`, fast and quick. `R5_COAST_FAST`: 1,542 sea, 2,137 land, 242 flowing. `R5_COAST`: 13,770, 2,158, 1,118. `R5_LAKE`: 3,413 lake positions |
+| F2's floods, `WORST_FLOODS`, `F2_QUICK_FLOOD` | kept | every breach solid, beside its water and the net's air; all at rest, nothing parked, no touched column's 9 × 9 outside its region. Figures below |
+| DT1's sim edits, `DT1_SIM_EDITS` | kept | every `expect` matches; 583 updates deferred at the reload (570 at its scan), 2 tick-only columns; `simDiffs` 0 |
+| F3's lake, `SPILL_REDERIVE_REGION` | kept | 2,077 water voxels, at rest after 31 ticks with all its water woken and after 9 with one edit, 0 voxels changed |
+| LR's pose, `BENCH_REVEAL_POSE` | kept | its three falls, the view and the spring of its flight, in `bench.test.ts` |
+| L15's and LW's poses, `BENCH_FLOOD_POSE`, `BENCH_WATER_POSE` | kept | `bench.test.ts`; no reveal table within 12 columns of L15's eye |
+| The smoke's poses, `FALL_COLUMN`, `SIM_LIVE_POSE`, `SP7A_AT` … `SP7D_AT` | kept | `uiSmoke.test.ts`; the smoke passes 639 of 640 checks, the other being `?selftest=1`, whose goldens wait for Task 21 |
+
+**F2 is still the worst.** Updates to rest: the full paste 196.1 M in 767,311 ticks (219.3 M in 857,834 at its scan), the quick one 21.5 M in 245,136 ticks (as before), the permanent breach 1,627 in 280 ticks (671 in 187 at its scan). The dearest break known, amplified's (−752, 82, −243), takes 739,797, so no break is heavier than a paste. The paste is also still the heaviest of SP7d's scan: its next three, run again the same way, read 190.2 M (floating_islands' side breach, 211.8 M before), 178.7 M (default (−16, −16), 182.0 M) and 174.4 M (cave_heavy (−16, −16), 177.4 M), each at rest with nothing parked. The quick flood reads the same, so the fall is the regions' generated water and not the engine's rule for pasted water.
+
 ## Threshold log
 
 In SP7d's format: one line per change, naming TIGHTEN or LOOSEN and its approval. Every new row is `activeFrom: 'SP7f'`: recorded until 'SP7f' joins `STARTED_SPS` in block 2's push (§14). Readings are the final build's, default / presets / biomes where a group is not named.
