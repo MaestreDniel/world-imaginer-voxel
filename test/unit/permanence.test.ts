@@ -947,6 +947,35 @@ describe('rule 2: permanence of flows by the walk upstream (SP7f spec §7.2)', (
     return { p, noProto, noGenerated };
   };
 
+  test('`lacked` names the column a missing class waits for: a window\'s, or one the walk reads; none for a sample', () => {
+    const w = straightFall();
+    w.generate();
+    const { p, noProto } = withHoles(w);
+    expect(p.lacked).toBeNaN();
+    // The spring's own 3 × 3 (rule 1), one column after the other.
+    noProto.add(colKey(-1, 1)).add(colKey(1, 1));
+    expect([p.classOf(7, 100, 8), p.lacked]).toEqual([CLASS_MISSING, colKey(-1, 1)]);
+    noProto.delete(colKey(-1, 1));
+    expect([p.classOf(7, 100, 8), p.lacked]).toEqual([CLASS_MISSING, colKey(1, 1)]);
+    noProto.clear();
+    expect(p.classOf(7, 100, 8)).toBe(CLASS_PERMANENT);
+    // Stairs in rock, down east a block every 2 from a source at x −20: C's flow asks for column (−2, 0), past its own
+    // 3 × 3; with the source nearer, at x −2, for a column of the source's 3 × 3.
+    for (const from of [-20, -2]) {
+      const v = fiveByFive(80, 20, () => STONE);
+      for (let k = 1; k <= 4 - from; k++) for (const dy of [0, 1]) v.setBlock(from + k, 95 - (k >> 1) + dy, 8, AIR);
+      v.setFluid(from, 95, 8, WATER_SOURCE);
+      v.generate();
+      const q = withHoles(v);
+      q.noProto.add(colKey(-2, 0));
+      const y = 95 - ((4 - from) >> 1);
+      expect([q.p.classOf(4, y, 8), q.p.lacked], `from x ${from}`).toEqual([CLASS_MISSING, colKey(-2, 0)]);
+    }
+    // A sample that is not there is no column to wait for.
+    const r = createPermanence(fakeWorld().pool(5, 60, 5).sample(0, 0, null).inputs);
+    expect([r.classOf(5, 60, 5), r.lacked]).toEqual([CLASS_MISSING, NaN]);
+  });
+
   test('a proto the walk never reads does not park rule 2; a generated value it reads does', () => {
     const w = straightFall();
     w.generate();

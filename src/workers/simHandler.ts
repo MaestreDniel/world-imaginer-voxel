@@ -63,8 +63,8 @@
  *   exists from here on: the permanence classifier over the store's retained protos (`hasProto` the store's presence
  *   test) and generated values, whose column sample answers null until a generator context exists; the store-backed
  *   world (`createStoreSimAccess`) over the session's DiffStore and the edit scratch; the engine (`createFluidSim`) with
- *   the classifier's `classOf`, `tickReady`, `openWater` and `drop`, and its `prepare` (inside a read section of its own)
- *   and `ready` for the held tick (§2.3, Task 40a); and its loop (`createSimLoop`) on the handler's clock
+ *   the classifier's `classOf`, `lacked`, `tickReady`, `openWater` and `drop`, and its `prepare` (inside a read section
+ *   of its own) and `ready` for the held tick (§2.3, Task 40a); and its loop (`createSimLoop`) on the handler's clock
  *   (`clock`, default the real timers), each tick taking the store's headroom (`reserve`).
  * - **`simResume {seedText, params}`** (no reply): the params checked as a pool's `configure` (`checkParams` over the
  *   schema, then the trees); refused, a BAD_PARAMS `error` (`jobId` null), which latches. Else the generator context is
@@ -729,7 +729,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       ready: perm.ready,
     };
     const sim = createFluidSim({
-      world: access, classOf: perm.classOf, drain: createDrainMaps(), classReady: perm.tickReady,
+      world: access, classOf: perm.classOf, lacked: () => perm.lacked, drain: createDrainMaps(), classReady: perm.tickReady,
       openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys), classes,
       ...(o.searchBudget === undefined ? {} : { searchBudget: o.searchBudget }),
       ...(o.maxUpdates === undefined ? {} : { maxUpdates: o.maxUpdates }),

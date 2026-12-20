@@ -186,6 +186,11 @@ export interface Permanence {
    * marked; `classOf` answers `CLASS_MISSING` there as before, so a tick is never held for data that is not there).
    */
   ready(cx: number, cz: number): boolean;
+  /**
+   * A column (`colKey`) whose missing proto gave `classOf`'s last `CLASS_MISSING`: while it is away, `classOf` answers
+   * that voxel the same. NaN when a sample was missing, or before any.
+   */
+  readonly lacked: number;
   /** Forgets column (cx, cz)'s cache entry, its sample included; nothing when it holds none. */
   drop(cx: number, cz: number): void;
   /** Forgets every column's entry (a terrain Apply). */
@@ -375,13 +380,22 @@ class GeneratedColumns {
   private last: GeneratedColumn | null = null;
   private readonly genOf: (cx: number, cz: number) => ProtoColumn | null;
   private readonly protoOf: (cx: number, cz: number) => ProtoColumn | null;
-  constructor(genOf: (cx: number, cz: number) => ProtoColumn | null, protoOf: (cx: number, cz: number) => ProtoColumn | null) {
+  /** Told each read of a column that misses a view. */
+  private readonly lack: (cx: number, cz: number) => void;
+  constructor(
+    genOf: (cx: number, cz: number) => ProtoColumn | null, protoOf: (cx: number, cz: number) => ProtoColumn | null,
+    lack: (cx: number, cz: number) => void,
+  ) {
     this.genOf = genOf;
     this.protoOf = protoOf;
+    this.lack = lack;
   }
   /** Column (cx, cz), or null while one of its views is missing. */
   column(cx: number, cz: number): GeneratedColumn | null {
-    if (cx === this.lastCx && cz === this.lastCz) return this.last;
+    if (cx === this.lastCx && cz === this.lastCz) {
+      if (this.last === null) this.lack(cx, cz);
+      return this.last;
+    }
     const key = KEY(cx, cz);
     let c = this.held.get(key);
     if (c === undefined) {
@@ -392,6 +406,7 @@ class GeneratedColumns {
     }
     this.lastCx = cx;
     this.lastCz = cz;
+    if (c === null) this.lack(cx, cz);
     return this.last = c;
   }
   /** Column c's generated fluid section sy as read. */
@@ -481,8 +496,10 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
 
   const onSearch = o.onSearch;
   const fastPath = o.fastPath !== false;
+  /** `Permanence.lacked`: the last column found missing (a walk ends at the visit that meets one). */
+  let lacked = NaN;
   /** The generated world of the current call (rule 2), and the fast path's listed voxels (allocated at its first use). */
-  const generated = new GeneratedColumns(inp.generated, protoOf);
+  const generated = new GeneratedColumns(inp.generated, protoOf, (cx, cz) => { lacked = KEY(cx, cz); });
   let listed: Uint8Array | null = null;
   /** The window's columns' samples during a search (row order, as `win.views`). */
   const winSamples: Array<ColumnSample | null> = [null, null, null, null, null, null, null, null, null];
@@ -517,7 +534,10 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     let e = cache.get(key);
     if (e !== undefined) return e;
     const s = inp.sample(cx, cz);
-    if (s === null) return null;
+    if (s === null) {
+      lacked = NaN;
+      return null;
+    }
     stats.samplesBuilt++;
     e = {
       perm: new Uint8Array(BITSET_BYTES), known: new Uint8Array(BITSET_BYTES), sample: s, searched: false, tagged: false, scanned: false,
@@ -778,6 +798,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       for (let dx = -1; dx <= 1; dx++) {
         const v = protoOf(cx + dx, cz + dz);
         if (v === null) {
+          lacked = KEY(cx + dx, cz + dz);
           releaseWindow();
           return false;
         }
@@ -1083,6 +1104,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       const e = cache.get(key);
       return (e !== undefined && e.searched && e.walked) || stuck.has(key);
     },
+    get lacked() { return lacked; },
     openWater(x, y, z) {
       if (y < Y_MIN || y >= Y_END) return false;
       const cx = x >> 4;

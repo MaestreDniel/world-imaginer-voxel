@@ -1540,6 +1540,34 @@ describe('the stepper\'s counters through the engine: absorbed and missing (SP7c
   });
 });
 
+describe('water that waits for a column (SP7f rulings R47)', () => {
+  test('300 voxels whose class needs a proto that is not there do not delay other due water by one tick', () => {
+    // Sources on the plane whose classes a far column's proto decides, (9, 0); over the cap (256), they take two ticks.
+    const w = plane();
+    const asking: Array<readonly [number, number, number]> = [];
+    for (let z = -16; z < 16 && asking.length < 300; z++) for (let x = -16; x < 16 && asking.length < 300; x++) asking.push([x, 1, z]);
+    for (const p of asking) w.setFluid(...p, WATER_SOURCE);
+    // Other water, popped after all of them: a finite eighth that lands.
+    w.write(15, 1, 15, LANDING_EIGHTH);
+    const far = colKey(9, 0);
+    const world = engineWorld(w);
+    world.noProto.add(far);
+    w.classOf = () => (world.noProto.has(far) ? CLASS_MISSING : CLASS_PERMANENT);
+    const sim = simOf(w, { world, classOf: w.classOf, lacked: () => far });
+    for (const p of asking) sim.schedule(...p, 1);
+    expect([sim.tick().updates, sim.tick().updates, sim.parkedCount()]).toEqual([256, 44, 300]);
+    sim.schedule(15, 1, 15, 1);
+    const r = sim.tick();
+    expect([r.updates, r.changed, r.deferred, sim.parkedCount()], 'the other water, at its tick').toEqual([1, 1, 0, 300]);
+    // The proto comes: all of them, at the next tick's start.
+    world.noProto.delete(far);
+    const back = sim.tick();
+    expect([back.updates, back.deferred]).toEqual([256, 44]);
+    runToRest(sim, 100);
+    expect([sim.parkedCount(), sim.nextDue()]).toEqual([0, -1]);
+  });
+});
+
 describe('the held tick: a resumable search counted per tick (SP7c §2.3, Task 40a)', () => {
   /**
    * A closed flooded cave of tagged water (x −6 … 5, z −2 … 1, y 4 … 7: four columns, no open water anywhere, so its

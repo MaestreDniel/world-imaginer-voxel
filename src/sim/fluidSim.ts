@@ -168,19 +168,21 @@
  *   **gone**: its caches drop with it (`onColumnGone`, the stepper's `dropColumn`), once until its proto is seen again. A
  *   popped entry whose column may not tick parks with remaining 0, unevaluated and not counted against the cap. One
  *   evaluated that met missing data (its own class, as a walk upstream can leave the 9 × 9, `flowWalk.ts`; that of water
- *   that could feed it; or data the joint needs farther down) parks with 0 too, counted in `classifyParked`, and is
- *   evaluated again at each tick until it is there. `schedule` into a parked voxel keeps the least remaining delay, into
- *   a column outside the disc parks with its delay, else the heap.
+ *   that could feed it; or data the joint needs farther down) parks with 0 too, counted in `classifyParked`, and
+ *   **sleeps**: it keeps the columns it lacked (`Stepper.lacks`) and is evaluated again when one of them is there (one
+ *   look per awaited column at each tick's start) or when a change near it schedules it, so while it waits it takes no
+ *   update and marks nothing dirty. Where no column names what is missing it is evaluated again at each tick.
+ *   `schedule` into a parked voxel keeps the least remaining delay, into a column outside the disc parks with its delay,
+ *   else the heap.
  *   `setDisc` parks every heap entry outside the new disc with max(0, due − simTick) (filtered and re-heaped). Each
  *   tick's start (before simTick advances), `setDisc` and `resume(cx, cz)` re-queue every parked column inside the disc
- *   that may tick, ascending, its entries in index order at simTick + remaining, keeping the earlier dueTick of a
- *   pending voxel; `setDisc` then re-queues, of every parked column inside the disc that may not tick, the entries with
- *   a remaining delay (`runDownInside`; §7, a column entering the disc), which run down in the heap and park at their
- *   pop with 0. So a parked entry inside the disc holds 0, and a pending one, between ticks, ≥ 1 unless re-queued
- *   since the last tick (the trailer's reload rests on it, below). A parked remaining delay does not run down: parked
- *   ticks cost nothing. `nextDue()` is the heap top,
- *   else simTick + 1 while a parked column lies inside the disc (§4.4: re-checked each tick, as the sim worker sees no
- *   Publish), else −1.
+ *   that may tick, ascending, its entries but the sleeping ones in index order at simTick + remaining, keeping the
+ *   earlier dueTick of a pending voxel; `setDisc` then re-queues, of every parked column inside the disc that may not
+ *   tick, the entries with a remaining delay (`runDownInside`; §7, a column entering the disc), which run down in the
+ *   heap and park at their pop with 0. So a parked entry inside the disc holds 0, and a pending one, between ticks, ≥ 1
+ *   unless re-queued since the last tick (the trailer's reload rests on it, below). A parked remaining delay does not run
+ *   down: parked ticks cost nothing. `nextDue()` is the heap top, else simTick + 1 while a parked column lies inside the
+ *   disc (§4.4: re-checked each tick, as the sim worker sees no Publish), else −1.
  * - **Store limits** (§4.2): `tick(false)` takes the due entries as a tick does, up to the cap, parking as above, and
  *   re-keys the rest of them to simTick + 1 unevaluated (`storeFullDefers`). A reserved tick that closes its step ends
  *   with the world's `endTick`: over the store, `createStoreSimAccess`'s (`simAccess.ts`), whose `endTick` is the commit
@@ -372,6 +374,11 @@ export interface StepperOptions {
    */
   keepDrain?: boolean;
   /**
+   * The column whose missing proto gave `classOf`'s last `CLASS_MISSING` (`Permanence.lacked`), NaN for none; none: not
+   * known, so what waits for a class names no column (`Stepper.lacks`).
+   */
+  lacked?: () => number;
+  /**
    * Where the stepper's writes go (default `w.write`): the engine's wrapper (before-values, invalidation, the log),
    * while the stepper reads `w` itself.
    */
@@ -508,6 +515,12 @@ export interface Stepper {
    * or whose joint met missing data (`LocalFlow.joint`).
    */
   readonly missing: number;
+  /**
+   * What the last `step` waits for when it raised `missing`: the columns it met missing, each as `colKey` · 2, + 1 when
+   * it has to be Published, + 0 when its proto is enough (a class). While none of them is there and nothing near it
+   * changes it would answer the same. NaN among them: something no column names. Overwritten by the next `step`.
+   */
+  readonly lacks: readonly number[];
 }
 
 /** The stepper behind `Stepper`. */
@@ -537,11 +550,17 @@ class Step implements Stepper {
   readonly view: DrainView;
   absorbed = 0;
   missing = 0;
+  readonly lacks: number[] = [];
 
   constructor(w: StepWorld, classOf: ClassOf, o: StepperOptions) {
     this.w = w;
     this.writeTo = o.write ?? ((x, y, z, value) => w.write(x, y, z, value));
-    this.classOf = classOf;
+    const lacked = o.lacked;
+    this.classOf = (x, y, z) => {
+      const c = classOf(x, y, z);
+      if (c === C_MISSING) this.lack(lacked === undefined ? NaN : 2 * lacked());
+      return c;
+    };
     this.keepDrain = o.keepDrain === true;
     this.drain = o.drain ?? null;
     // Bit 7 clear and another fluid byte than the generated one (sim-written permanent water), or the generated one
@@ -559,7 +578,7 @@ class Step implements Stepper {
       generated: (x, y, z) => w.generated(x, y, z),
       entry: (x, y, z) => w.entry(x, y, z),
       write: () => { throw new Error('the permanent rule writes nothing'); },
-    }, (x, y, z) => voxelClass(this.startValue(x, y, z), w.generated(x, y, z), this.classOf, x, y, z));
+    }, (x, y, z) => this.classAt(this.startValue(x, y, z), x, y, z), (cx, cz) => this.lack(2 * KEY(cx, cz) + 1));
     this.rooms = {
       passable: (x, y, z) => {
         const v = w.value(x, y, z);
@@ -582,6 +601,18 @@ class Step implements Stepper {
       },
       room: (x, y, z) => this.hasRoom(x, y, z),
     };
+  }
+
+  /** Adds `column` to `lacks`, once (a NaN too). */
+  lack(column: number): void {
+    if (!this.lacks.includes(column)) this.lacks.push(column);
+  }
+
+  /** `voxelClass` of value v at (x, y, z); a column with no generated value joins `lacks`. */
+  classAt(v: number, x: number, y: number, z: number): number {
+    const g = this.w.generated(x, y, z);
+    if (g < 0) this.lack(2 * KEY(x >> 4, z >> 4));
+    return voxelClass(v, g, this.classOf, x, y, z);
   }
 
   /**
@@ -659,7 +690,7 @@ class Step implements Stepper {
     const state = v >> 8;
     const water = TYPE_OF(v & 0xFF) === WATER;
     if (!water && !PASSABLE(state, MODES)) return v;
-    const c = water ? voxelClass(v, this.w.generated(x, y, z), this.classOf, x, y, z) : C_PERMANENT;
+    const c = water ? this.classAt(v, x, y, z) : C_PERMANENT;
     if (c === C_MISSING) return -1;
     // A standing permanent proto source keeps its byte (§3.2).
     if (water && c === C_PERMANENT && TYPE_OF(STANDING(this.w, v, x, y, z)) === WATER) return v;
@@ -850,10 +881,10 @@ class Step implements Stepper {
   }
 
   step(x: number, y: number, z: number, schedule: (x: number, y: number, z: number) => void): boolean {
-    const w = this.w;
-    const v = w.value(x, y, z);
+    this.lacks.length = 0;
+    const v = this.w.value(x, y, z);
     if (v < 0 || TYPE_OF(v & 0xFF) === LAVA) return false;
-    if (TYPE_OF(v & 0xFF) === WATER && voxelClass(v, w.generated(x, y, z), this.classOf, x, y, z) === C_FINITE) {
+    if (TYPE_OF(v & 0xFF) === WATER && this.classAt(v, x, y, z) === C_FINITE) {
       const pull = this.local.offer(x, y, z);
       const next = pull < 0 ? -1 : this.pulled(x, y, z, v, pull);
       // A class that decides its pull, or the byte it writes, is missing: it waits.
@@ -871,9 +902,11 @@ class Step implements Stepper {
     if (next < 0) this.missing++;
     if (next < 0 || next === v) {
       this.probeAll(x, y, z, next === v, schedule);
+      if (next < 0) return false;
       // It may feed now and not before, or the reverse: what it fed farther down is looked at too (SP7f spec §7.2). Data
-      // missing on the way: it waits, as nothing down there will look again by itself.
-      if (next === v && this.local.joint(x, y, z, (qx, qy, qz) => this.probeAll(qx, qy, qz, true, schedule))) this.missing++;
+      // missing on the way: it waits, as nothing down there will look again by itself, for that data alone.
+      this.lacks.length = 0;
+      if (this.local.joint(x, y, z, (qx, qy, qz) => this.probeAll(qx, qy, qz, true, schedule))) this.missing++;
       return false;
     }
     this.put(x, y, z, next, schedule);
@@ -883,15 +916,17 @@ class Step implements Stepper {
   /**
    * Unchanged: a neighbour whose own value would change (its pull or recede) is scheduled all the same (§3.3 step 4), so
    * a change reaches voxels whose offers it moved beyond its own 6 neighbours; with `unsure`, one that waits for a
-   * missing class too.
+   * missing class too. What the neighbours lack is theirs: `lacks` stays the voxel's own.
    */
   probeAll(x: number, y: number, z: number, unsure: boolean, schedule: (x: number, y: number, z: number) => void): void {
+    const own = this.lacks.length;
     this.probe(x - 1, y, z, unsure, schedule);
     this.probe(x + 1, y, z, unsure, schedule);
     this.probe(x, y - 1, z, unsure, schedule);
     this.probe(x, y + 1, z, unsure, schedule);
     this.probe(x, y, z - 1, unsure, schedule);
     this.probe(x, y, z + 1, unsure, schedule);
+    this.lacks.length = own;
   }
 }
 
@@ -1135,6 +1170,12 @@ class Engine implements FluidSim {
   readonly parked = new Map<number, Map<number, number>>();
   /** The parked columns inside the disc (re-checked each tick, §7); read only through `has` and sorted walks. */
   readonly inside = new Set<number>();
+  /**
+   * The parked entries that sleep (the module comment): colKey → (column-local index → `Stepper.lacks` at its
+   * evaluation), each one in `parked` too, with 0; and how many sleep for each column of those lists.
+   */
+  readonly asleep = new Map<number, Map<number, readonly number[]>>();
+  readonly awaited = new Map<number, number>();
   /** `check`'s answers this tick (colKey → answer), cleared at each tick's start, `setDisc` and `resume`. */
   readonly checked = new Map<number, number>();
   /** Bumped at each change of `checked` but a `check`'s own set; `check`'s last answer and the version it was read at. */
@@ -1188,7 +1229,8 @@ class Engine implements FluidSim {
     this.start = start;
     // The stepper reads the world itself and writes through `write` (the before-values, the invalidation, the log).
     this.stepper = createStepper(w, o.classOf, {
-      drain: o.drain, openWater: o.openWater, keepDrain: this.keepDrain, write: (x, y, z, value) => this.write(x, y, z, value),
+      drain: o.drain, openWater: o.openWater, keepDrain: this.keepDrain, lacked: o.lacked,
+      write: (x, y, z, value) => this.write(x, y, z, value),
     });
     this.scheduleNext = (x, y, z) => this.schedule(x, y, z, waterStepDelay(this.tickN));
   }
@@ -1453,6 +1495,58 @@ class Engine implements FluidSim {
     }
   }
 
+  /**
+   * Parks voxel `idx` of column (cx, cz), evaluated over missing data: asleep until one of `lacks` is there, or awake
+   * when they hold a NaN.
+   */
+  parkWaiting(cx: number, cz: number, idx: number, lacks: readonly number[]): void {
+    const key = KEY(cx, cz);
+    this.park(cx, cz, idx, 0);
+    this.wakeEntry(key, idx);
+    if (lacks.length === 0 || lacks.includes(NaN)) return;
+    let m = this.asleep.get(key);
+    if (m === undefined) this.asleep.set(key, (m = new Map()));
+    m.set(idx, lacks.slice());
+    for (const column of lacks) this.awaited.set(column, (this.awaited.get(column) ?? 0) + 1);
+  }
+
+  /** Parked entry `idx` of column `key` sleeps no more: the column's next `requeue` takes it. Nothing when it did not. */
+  wakeEntry(key: number, idx: number): void {
+    const m = this.asleep.get(key);
+    const lacks = m?.get(idx);
+    if (m === undefined || lacks === undefined) return;
+    m.delete(idx);
+    if (m.size === 0) this.asleep.delete(key);
+    for (const column of lacks) {
+      const n = this.awaited.get(column)! - 1;
+      if (n === 0) this.awaited.delete(column);
+      else this.awaited.set(column, n);
+    }
+  }
+
+  /** Wakes the entries that sleep for a column that is there now (`Stepper.lacks`): one look per awaited column. */
+  wakeArrived(): void {
+    if (this.awaited.size === 0) return;
+    const w = this.world;
+    const there = new Set<number>();
+    for (const column of this.awaited.keys()) {
+      const key = Math.floor(column / 2);
+      const cx = KEY_CX(key);
+      const cz = KEY_CZ(key);
+      if (column % 2 === 1 ? w.published(cx, cz) : this.hasProto(cx, cz)) there.add(column);
+    }
+    if (there.size === 0) return;
+    for (const [key, m] of this.asleep) {
+      for (const [idx, lacks] of m) if (lacks.some((column) => there.has(column))) this.wakeEntry(key, idx);
+    }
+  }
+
+  /** Whether column (cx, cz) holds its proto. */
+  hasProto(cx: number, cz: number): boolean {
+    const w = this.world;
+    return w.hasProto !== undefined ? w.hasProto(cx, cz) : w.protoFluid(16 * cx, Y_MIN, 16 * cz) >= 0;
+  }
+
   /** Whether column (cx, cz) may tick now (§4.2, §7; memoised for the tick): `OK` or the first reason it may not. */
   check(cx: number, cz: number): number {
     // Pops run column by column: the last answer serves while `checked` is unchanged (`checkedVer`).
@@ -1483,7 +1577,7 @@ class Engine implements FluidSim {
       for (let dx = -1; dx <= 1; dx++) {
         const nx = cx + dx;
         const nz = cz + dz;
-        if (w.hasProto !== undefined ? !w.hasProto(nx, nz) : w.protoFluid(16 * nx, Y_MIN, 16 * nz) < 0) {
+        if (!this.hasProto(nx, nz)) {
           this.goneColumn(nx, nz);
           return UNPUBLISHED;
         }
@@ -1507,22 +1601,31 @@ class Engine implements FluidSim {
     this.onColumnGone?.(cx, cz);
   }
 
-  /** Re-queues every entry of parked column `key` at `simTick` + its remaining delay, in index order. */
+  /** Re-queues every entry of parked column `key` but the sleeping ones at `simTick` + its remaining delay, in index order. */
   requeue(key: number): void {
     const m = this.parked.get(key)!;
+    const asleep = this.asleep.get(key);
+    if (asleep !== undefined && asleep.size === m.size) return;
     const cx = KEY_CX(key);
     const cz = KEY_CZ(key);
     const idxs = Array.from(m.keys()).sort((a, b) => a - b);
     const kbase = key * INDEX_SPAN;
-    for (const idx of idxs) this.enqueue(this.tickN + m.get(idx)!, cz, cx, idx, kbase + idx);
-    this.parked.delete(key);
-    this.inside.delete(key);
+    for (const idx of idxs) {
+      if (asleep !== undefined && asleep.has(idx)) continue;
+      this.enqueue(this.tickN + m.get(idx)!, cz, cx, idx, kbase + idx);
+      m.delete(idx);
+    }
+    if (m.size === 0) {
+      this.parked.delete(key);
+      this.inside.delete(key);
+    }
     if (this.markDirty !== null) this.mark(key);
   }
 
-  /** Re-queues every parked column inside the disc that may tick, ascending. */
+  /** Wakes what its column came for, then re-queues every parked column inside the disc that may tick, ascending. */
   resumeInside(): void {
     if (this.inside.size === 0) return;
+    this.wakeArrived();
     const keys = Array.from(this.inside).sort((a, b) => a - b);
     for (const key of keys) if (this.check(KEY_CX(key), KEY_CZ(key)) === OK) this.requeue(key);
   }
@@ -1597,6 +1700,7 @@ class Engine implements FluidSim {
     if (!this.inside.has(key)) return;
     this.checked.delete(key);
     this.checkedVer++;
+    this.wakeArrived();
     if (this.check(cx, cz) === OK) this.requeue(key);
   }
 
@@ -1729,6 +1833,8 @@ class Engine implements FluidSim {
     this.heapVer++;
     this.parked.clear();
     this.inside.clear();
+    this.asleep.clear();
+    this.awaited.clear();
     this.checked.clear();
     this.checkedVer++;
     this.gone.clear();
@@ -1748,6 +1854,7 @@ class Engine implements FluidSim {
     if (this.parked.size > 0) {
       const m = this.parked.get(KEY(cx, cz));
       if (m !== undefined && m.get(idx) !== undefined) {
+        this.wakeEntry(KEY(cx, cz), idx);
         if (delay < m.get(idx)!) {
           m.set(idx, delay);
           if (this.markDirty !== null) this.mark(KEY(cx, cz));
@@ -1863,9 +1970,9 @@ class Engine implements FluidSim {
       const wrote = this.stepper.step(16 * cx + (idx & 15), (idx >> 8) + Y_MIN, 16 * cz + ((idx >> 4) & 15), this.scheduleNext);
       updates++;
       // It met missing data (its own class or its feeder's, whose walk upstream left the 9 × 9, or a column the joint
-      // needs): its tick waits for it, parked.
+      // needs): its tick waits for it, parked and asleep.
       if (!wrote && this.stepper.missing !== missing) {
-        this.park(cx, cz, idx, 0);
+        this.parkWaiting(cx, cz, idx, this.stepper.lacks);
         parked++;
         this.classifyParkedN++;
       }
@@ -2100,6 +2207,11 @@ export interface FluidSimOptions {
   world: StepWorld;
   /** The untouched voxels' class (`Permanence.classOf`). */
   classOf: ClassOf;
+  /**
+   * The column whose missing proto gave `classOf`'s last `CLASS_MISSING` (`Permanence.lacked`), NaN for none: a tick that
+   * waits for it sleeps until it is there. Default none: such a tick is evaluated again at every tick.
+   */
+  lacked?: () => number;
   /** The per-layer drain maps, begun over each tick's start; their `needs` park a column (§3.4). */
   drain: DrainMaps;
   /** Untouched open water (`Permanence.openWater`), permanent at a glance on the drain map; default nowhere. */

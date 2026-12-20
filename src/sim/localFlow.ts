@@ -112,6 +112,7 @@ const indexOf = (x: number, y: number, z: number): number => (y << 8) | ((z & 15
 class Flow implements LocalFlow {
   private readonly w: StepWorld;
   private readonly kind: (x: number, y: number, z: number) => number;
+  private readonly lack: (cx: number, cz: number) => void;
   private readonly r: FluidRuleReader;
   private readonly out = new Int32Array(9 * STRIDE);
   private readonly columns = new Map<number, ColumnMemo>();
@@ -121,9 +122,10 @@ class Flow implements LocalFlow {
   /** The walk up's stack: 5 ints an entry (the flow, its next giver, what its givers were). */
   private stack: number[] = [];
 
-  constructor(w: StepWorld, kind: (x: number, y: number, z: number) => number) {
+  constructor(w: StepWorld, kind: (x: number, y: number, z: number) => number, lack: (cx: number, cz: number) => void) {
     this.w = w;
     this.kind = kind;
+    this.lack = lack;
     this.r = createSimReader(w);
   }
 
@@ -292,12 +294,19 @@ class Flow implements LocalFlow {
     return answer;
   }
 
-  /** Whether every column within `reach` blocks of (x, z) is Published (`REACH`: those that decide who gives to it). */
+  /**
+   * Whether every column within `reach` blocks of (x, z) is Published (`REACH`: those that decide who gives to it); the
+   * first that is not goes to `lack`.
+   */
   private around(x: number, z: number, reach: number): boolean {
     const x1 = (x + reach) >> 4;
     const z1 = (z + reach) >> 4;
     for (let cz = (z - reach) >> 4; cz <= z1; cz++) {
-      for (let cx = (x - reach) >> 4; cx <= x1; cx++) if (!this.w.published(cx, cz)) return false;
+      for (let cx = (x - reach) >> 4; cx <= x1; cx++) {
+        if (this.w.published(cx, cz)) continue;
+        this.lack(cx, cz);
+        return false;
+      }
     }
     return true;
   }
@@ -384,10 +393,13 @@ const GIVER_MISSING = 4;
 
 /**
  * The permanent rule over `w`, whose values are the step's start; `kind` is a water voxel's class then (`voxelClass`):
- * one per stepper, reused.
+ * one per stepper, reused. `lack` is told each column an answer missed because it is not Published (a missing class is
+ * `kind`'s to tell).
  */
-export function createLocalFlow(w: StepWorld, kind: (x: number, y: number, z: number) => number): LocalFlow {
-  return new Flow(w, kind);
+export function createLocalFlow(
+  w: StepWorld, kind: (x: number, y: number, z: number) => number, lack: (cx: number, cz: number) => void = () => {},
+): LocalFlow {
+  return new Flow(w, kind, lack);
 }
 
 /**

@@ -5,11 +5,13 @@
  */
 import { describe, expect, test } from 'vitest';
 import { MIN_Y } from '../../src/core/constants';
+import { colKey } from '../../src/core/coords';
 import { Xoshiro128 } from '../../src/core/rng';
 import { createSettleScratch, settleWindow } from '../../src/gen/fluids/settle';
 import { NO_ENTRY } from '../../src/sim/diffStore';
+import { createDrainMaps } from '../../src/sim/drainMap';
 import type { Edit } from '../../src/sim/edits';
-import { createStepper, voxelClass, type StepWorld } from '../../src/sim/fluidSim';
+import { createFluidSim, createStepper, voxelClass, type StepWorld } from '../../src/sim/fluidSim';
 import { createLocalFlow, wakeSet, type LocalFlow } from '../../src/sim/localFlow';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { createSimReader } from '../../src/sim/simReader';
@@ -131,6 +133,22 @@ class Run {
     return n;
   }
 }
+
+/**
+ * In rock: the small F (0, 31, −2) and the permanent P (0, 31, 2) both give H (0, 31, 0) level 2; from there stairs go
+ * down east, a block every 2, to x 58, and a run (`STAIRS_DUG`) is dug from their foot. H's column is 3 columns from the
+ * foot's, (3, 0).
+ */
+function stairs(): SimWorld {
+  const w = createSimWorld({ x0: -16, y0: 0, z0: -32, w: 80, h: 36, d: 80 }, () => STONE);
+  for (let z = -1; z <= 1; z++) w.setBlock(0, 31, z, AIR);
+  for (let x = 1; x <= 58; x++) for (const dy of [0, 1]) w.setBlock(x, 31 - (x >> 1) + dy, 0, AIR);
+  w.setFluid(0, 31, -2, WATER_SOURCE).setFluid(0, 31, 2, WATER_SOURCE);
+  w.generate();
+  w.classOf = (_x, _y, z) => (z < 0 ? CLASS_FINITE : CLASS_PERMANENT);
+  return w;
+}
+const STAIRS_DUG: readonly Pos[] = [[59, 2, 0], [59, 1, 0], [60, 1, 0]];
 
 /** A flow's byte and a source's (constants of this module: `FlipWorld` reads them millions of times). */
 const FLOW = water(3);
@@ -269,20 +287,12 @@ describe('the proof (SP7f spec §7.2): permanent water feeds only while permanen
   });
 
   test('the joint past a column that is not there: the stream waits for it, and the run dug at its end follows once it is back', () => {
-    // In rock: the small F (0, 31, −2) and the permanent P (0, 31, 2) both give H (0, 31, 0) level 2; from there stairs go
-    // down east, a block every 2, to x 58, and a run is dug from their foot. H's column is 3 columns from the foot's, (3, 0).
-    const w = createSimWorld({ x0: -16, y0: 0, z0: -32, w: 80, h: 36, d: 80 }, () => STONE);
-    for (let z = -1; z <= 1; z++) w.setBlock(0, 31, z, AIR);
-    for (let x = 1; x <= 58; x++) for (const dy of [0, 1]) w.setBlock(x, 31 - (x >> 1) + dy, 0, AIR);
-    w.setFluid(0, 31, -2, WATER_SOURCE).setFluid(0, 31, 2, WATER_SOURCE);
-    w.generate();
-    w.classOf = (_x, _y, z) => (z < 0 ? CLASS_FINITE : CLASS_PERMANENT);
+    const w = stairs();
     const t = new Run(w, [...band(w)].filter(([, , z]) => Math.abs(z) <= 3));
     /** Ticks while there is work, parked water inside the disc included, at most 200. */
     const run = (): void => { for (let n = 0; n < 200 && t.sim.nextDue() !== -1; n++) t.sim.tick(); };
-    const dug: readonly Pos[] = [[59, 2, 0], [59, 1, 0], [60, 1, 0]];
-    const wet = (): number => dug.filter((p) => isWater(w.value(...p))).length;
-    for (const p of dug) t.set(p, AIR);
+    const wet = (): number => STAIRS_DUG.filter((p) => isWater(w.value(...p))).length;
+    for (const p of STAIRS_DUG) t.set(p, AIR);
     run();
     expect([wet(), t.sim.parkedCount()], 'P feeds the dug run').toEqual([3, 0]);
     // P walled with the column gone: no byte of the stream changes, so only H knows that the run has to be looked at.
@@ -306,6 +316,73 @@ describe('the proof (SP7f spec §7.2): permanent water feeds only while permanen
     run();
     expect([wet(), t.sim.pendingCount(), t.sim.parkedCount()], 'P feeds it again').toEqual([3, 0, 0]);
   });
+
+  for (const gone of ['not Published', 'without its proto'] as const) {
+    test(`water that waits for a column sleeps until it comes: the stairs' column ${gone}`, () => {
+      const away = colKey(3, 0);
+      /** The stairs under an engine of their own, which names the columns it marks dirty. */
+      const setUp = () => {
+        const w = stairs();
+        const base = engineWorld(w);
+        const dirty: number[] = [];
+        const sim = createFluidSim({
+          // As the store: a column without its proto has no generated value either.
+          world: { ...base, generated: (x, y, z) => (base.noProto.has(colKey(x >> 4, z >> 4)) ? -1 : base.generated(x, y, z)) },
+          classOf: w.classOf, drain: createDrainMaps(), markDirty: (keys) => { dirty.push(...keys); },
+        });
+        const set = (p: Pos, state: number): void => applyScenarioEdit(w, sim, { x: p[0], y: p[1], z: p[2], op: 'set', value: state << 8, expect: w.value(...p), looseFluid: true });
+        for (const p of STAIRS_DUG) set(p, AIR);
+        for (let n = 0; n < 200 && sim.nextDue() !== -1; n++) sim.tick();
+        return {
+          w, sim, dirty, set,
+          leave: (): void => { if (gone === 'not Published') w.unpublish(3, 0); else base.noProto.add(away); },
+          back: (): void => { if (gone === 'not Published') w.publish(3, 0); else base.noProto.delete(away); },
+        };
+      };
+      const t = setUp();
+      t.leave();
+      t.set([0, 31, 2], STONE);
+      for (let n = 0; n < 50 && t.sim.pendingCount() > 0; n++) t.sim.tick();
+      // Without the proto, the stream's first flow in the column waits too, in a column that may not tick.
+      const parked = gone === 'not Published' ? 1 : 2;
+      expect([t.sim.pendingCount(), t.sim.parkedCount()], 'H waits').toEqual([0, parked]);
+      // Its tick is saved as any parked one, at delay 0, and the loop stays awake for the column.
+      const saved = t.sim.ticksOf(0, 0);
+      expect(saved).toEqual([{ packedPos: ((31 - MIN_Y) << 8), dueOffset: 0 }]);
+      /** H's ticks, waiting or not. */
+      const ofH = (): number => t.sim.ticksOf(0, 0).length;
+      const { missing } = t.sim;
+      t.dirty.length = 0;
+      for (let n = 0; n < 40; n++) {
+        expect(t.sim.nextDue()).toBe(t.sim.simTick + 1);
+        const r = t.sim.tick();
+        expect([r.updates, r.parked, r.deferred, t.sim.parkedCount()], `tick ${n}`).toEqual([0, 0, 0, parked]);
+      }
+      expect([t.sim.missing, t.dirty], 'not evaluated, nothing marked dirty').toEqual([missing, []]);
+      // The disc leaves it and comes back: still asleep, the column still away.
+      t.sim.setDisc(40, 0, 2);
+      t.sim.setDisc(0, 0, 6);
+      expect([t.sim.tick().updates, t.sim.parkedCount(), t.dirty]).toEqual([0, parked, []]);
+      // A neighbour's change wakes it: it is looked at once more.
+      t.sim.schedule(0, 31, 0);
+      expect([t.sim.tick().updates, t.sim.tick().updates, ofH()]).toEqual([1, 0, 1]);
+      // A reload looks at it once, and it waits again.
+      t.sim.dropAllTicks();
+      t.sim.loadTicks(0, 0, saved);
+      expect([t.sim.tick().updates, t.sim.tick().updates, ofH()]).toEqual([1, 0, 1]);
+      t.back();
+      t.sim.tick();
+      expect(ofH(), 'looked at by the first tick that can read the column').toBe(0);
+      for (let n = 0; n < 200 && t.sim.nextDue() !== -1; n++) t.sim.tick();
+      expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([0, 0]);
+      // The same end as with the column never gone.
+      const u = setUp();
+      u.set([0, 31, 2], STONE);
+      for (let n = 0; n < 200 && u.sim.nextDue() !== -1; n++) u.sim.tick();
+      expect([...band(t.w)].filter((p) => t.w.value(...p) !== u.w.value(...p))).toEqual([]);
+      expect(STAIRS_DUG.filter((p) => isWater(t.w.value(...p)))).toEqual([]);
+    });
+  }
 
   test('a fall cut and restored returns to its generated bytes, no entry left', () => {
     const s = springFallCut();
