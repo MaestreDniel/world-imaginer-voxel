@@ -2,9 +2,10 @@
  * The needed sets of the one-shot load (SP4a spec §2.1, master §4.3, ruling P34). MESH is the integer disc
  * `dx² + dz² ≤ (rd + 0.5)²` around the centre column; L and D are each the previous set grown by the 3 × 3 (every
  * column plus its 8 neighbours) and T is D's grown by the settle's window (`SETTLE_RADIUS`, its 5 × 5: SP7f), so every
- * job's prerequisites lie in the previous stage's set. At rd 12 they hold MESH 489, L 593, D 705 and T 953 columns. Offsets are precomputed once per radius, in spiral order (by d², then by
- * angle). While streaming (SP4b spec §3.2) the retained sets add the hysteresis of master §4.2: meshes are kept within
- * the disc of radius rd + 1 and voxels within rd + 6; `membershipTable(rd)` holds every flag per offset.
+ * job's prerequisites lie in the previous stage's set. At rd 12 they hold MESH 489, L 593, D 705 and T 953 columns.
+ * Offsets are precomputed once per radius, in spiral order (by d², then by angle). While streaming (SP4b spec §3.2) the
+ * retained sets add the hysteresis of master §4.2: meshes are kept within the disc of radius rd + 1 and voxels within
+ * rd + 6; `membershipTable(rd)` holds every flag per offset.
  */
 import { SETTLE_RADIUS } from '../core/constants';
 import { TORUS_SIZE, colKey } from '../core/coords';

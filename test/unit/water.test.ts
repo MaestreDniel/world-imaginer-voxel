@@ -458,11 +458,17 @@ describe('A2: the fluid voxels one application of §4.1\'s rules would change, t
     const front: string[] = [];
     springFront(view, springs, 0, createSettleScratch(), { set: (x, y, z) => { front.push(key(x, y, z)); } });
     expect(front.length).toBe(fed);
-    // SP7f: a window reaching 33 blocks gives the front of the default one, SPRING_FRONT_R.
+    // SP7f: a window reaching 33 blocks gives the front of the default one, SPRING_FRONT_R; one of 2 cuts it.
     expect(SPRING_FRONT_R).toBe(17);
-    const far: string[] = [];
-    springFront(view, springs, 0, createSettleScratch(), { set: (x, y, z) => { far.push(key(x, y, z)); } }, 33);
-    expect(far.sort()).toEqual([...front].sort());
+    const reaching = (reach: number): string[] => {
+      const out: string[] = [];
+      springFront(view, springs, 0, createSettleScratch(), { set: (x, y, z) => { out.push(key(x, y, z)); } }, reach);
+      return out.sort();
+    };
+    expect(reaching(33)).toEqual([...front].sort());
+    const near = reaching(2);
+    expect(near.length).toBeGreaterThan(0);
+    expect(near.length).toBeLessThan(front.length);
   });
 });
 

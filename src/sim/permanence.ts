@@ -80,7 +80,8 @@ import type { GenContext } from '../gen/context';
 import { springOutlet } from '../gen/fluids/reveal';
 import type { SettleSource } from '../gen/fluids/settle';
 import { FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, NO_FLUID } from '../world/blocks/fluid';
-import { capOf, isPassable } from '../world/blocks/fluidRules';
+import { WATER_DENSITY_DIST } from '../world/blocks/cappedOffers';
+import { isPassable } from '../world/blocks/fluidRules';
 import { FLUID_MODE } from '../world/blocks/index';
 import type { ColumnView } from '../world/store/api';
 import { NO_ENTRY } from './diffStore';
@@ -273,8 +274,8 @@ const ENTRY_INDEX = revealEntryIndex;
 const TABLE_HEADER = REVEAL_HEADER_WORDS;
 const TABLE_COUNT = 0xFFFF;
 const TABLE_TRUNCATED = 1 << 16;
-/** Water's cap (12): the derivation skips seeds farther than it from the box (Manhattan). */
-const CAP = capOf(FLUID_WATER);
+/** The derivation's cap (12, of the rule it runs on, `cappedOffers.ts`): it skips seeds farther from the box (Manhattan). */
+const CAP = WATER_DENSITY_DIST;
 /** A work step's outcomes (the module comment, "Resumable work"): done; data missing (nothing marked); out of budget. */
 const DONE = 0;
 const MISSING = 1;

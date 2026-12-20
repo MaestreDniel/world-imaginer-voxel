@@ -39,7 +39,7 @@ import { PACK_LAYOUT } from '../../src/mesh/packing';
 import { MESH_PASS_TRANSLUCENT, MESH_PASS_XRAY, type ColumnMeshPayload } from '../../src/mesh/column';
 import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, NO_FLUID, fluidFalling, fluidFinite, fluidLevel, fluidType, hasFluid, packFluid } from '../../src/world/blocks/fluid';
 import {
-  FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, cornerDrop, cornerHeight, isPassable, ruleOffers, surfaceHeight,
+  FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, cornerDrop, cornerHeight, isPassable, OFFER_STRIDE, ruleOffers, surfaceHeight,
   type FluidRuleReader,
 } from '../../src/world/blocks/fluidRules';
 import { AIR, BEDROCK } from '../../src/world/blocks/index';
@@ -652,11 +652,6 @@ export function raycastVisible(
   }
 }
 
-/** The value codes below dry (source, falling, flowing 1 … 7): one least distance per code per voxel (rulings R9). */
-const SETTLE_CODES = FLUID_VALUE_DRY;
-/** The distance of a code no derivation gives. */
-const SETTLE_NO_DIST = 255;
-
 /**
  * `referenceSettle`'s key of world voxel (x, y, z) of `view`'s box: `((y + 64)·D + (z − z0))·W + (x − x0)` with
  * W = 16·w, D = 16·h, x0 = 16·cx0, z0 = 16·cz0 (`referenceCarve`'s index).
@@ -676,7 +671,7 @@ export function referenceRevealColumn(view: Pick<RegionView, 'cx0' | 'cz0' | 'w'
 /**
  * `referenceSettle`'s reads and its two fixed points over the view's region (`referenceSettle`'s doc states them); with
  * `springs`, each type in two phases with the replay between them (`referenceReveal`'s doc); with `withheld`, the proto
- * sources it names stand at (source, 0) and are never applied (`referenceSettle`'s doc).
+ * sources it names stand and are never applied (`referenceSettle`'s doc).
  */
 function referenceFixedPoints(view: RegionView, springs: SpringList | null, withheld: ((key: number) => boolean) | null = null): ReferenceFixedPoints {
   const W = 16 * view.w;
@@ -715,9 +710,10 @@ function referenceFixedPoints(view: RegionView, springs: SpringList | null, with
     protoFluid: (x, y, z) => (reader.passable(x, y, z) ? fluid[index(x, y, z)]! : NO_FLUID),
     nibble: (x, y, z) => (reader.passable(x, y, z) ? caveBiomeOf(cave[index(x, y, z)]!) : 0),
   };
-  const out = new Int32Array(45);
-  const dist = new Uint8Array(n * SETTLE_CODES);
+  const out = new Int32Array(9 * OFFER_STRIDE);
+  /** The voxels to apply the rules at, and how many each layer holds (a layer with none is not swept). */
   const changed = new Uint8Array(n);
+  const marked = new Int32Array(384);
   // The springs' voxels (two phases): withheld in phase 1, each its spring column's round 0 in the replay.
   const springColumn = new Map<number, number>();
   if (springs !== null) {
@@ -734,55 +730,49 @@ function referenceFixedPoints(view: RegionView, springs: SpringList | null, with
    * Sweeps until nothing changes (the doc's fixed point), from the voxels marked in `changed`; every voxel it lowers
    * gains `mark` in `standing` (phase 1's standing bit; 0 marks nothing).
    */
-  const sweep = (type: number, mark: number): void => {
+  const sweep = (type: number, value: Uint8Array, mark: number): void => {
     for (let again = true; again;) {
       again = false;
       for (let l = 383; l >= 0; l--) {
+        if (marked[l] === 0) continue;
         for (let i = l * layer; i < (l + 1) * layer; i++) {
           if (changed[i] === 0) continue;
           changed[i] = 0;
+          marked[l] = marked[l]! - 1;
           const x = x0 + (i % W);
           const z = z0 + (Math.floor(i / W) % D);
           const y = l - 64;
-          let best = SETTLE_NO_DIST;
-          for (let k = 0; k < SETTLE_CODES; k++) {
-            const dk = dist[i * SETTLE_CODES + k]!;
-            if (dk >= best) continue;
-            best = dk;
-            const count = ruleOffers(type, reader, x, y, z, k, dk, out) & 15;
-            for (let o = 0; o < 5 * count; o += 5) {
-              const tx = x + out[o]!;
-              const ty = y + out[o + 1]!;
-              const tz = z + out[o + 2]!;
-              if (!inside(tx, ty, tz)) throw new Error(`referenceSettle: an offer outside the region at (${tx}, ${ty}, ${tz})`);
-              const t = index(tx, ty, tz);
-              const v = out[o + 3]!;
-              const d = out[o + 4]!;
-              let least = SETTLE_NO_DIST;
-              for (let j = 0; j <= v; j++) least = Math.min(least, dist[t * SETTLE_CODES + j]!);
-              if (d >= least) continue;
-              dist[t * SETTLE_CODES + v] = d;
+          const count = ruleOffers(type, reader, x, y, z, value[i]!, out);
+          for (let o = 0; o < OFFER_STRIDE * count; o += OFFER_STRIDE) {
+            const tx = x + out[o]!;
+            const ty = y + out[o + 1]!;
+            const tz = z + out[o + 2]!;
+            if (!inside(tx, ty, tz)) throw new Error(`referenceSettle: an offer outside the region at (${tx}, ${ty}, ${tz})`);
+            const t = index(tx, ty, tz);
+            if (out[o + 3]! >= value[t]!) continue;
+            value[t] = out[o + 3]!;
+            if (changed[t] === 0) {
               changed[t] = 1;
-              if (mark !== 0) standing![t] = standing![t]! | mark;
-              again = true;
+              marked[ty + 64] = marked[ty + 64]! + 1;
             }
+            if (mark !== 0) standing![t] = standing![t]! | mark;
+            again = true;
           }
         }
       }
     }
   };
   /**
-   * One type's replay (two phases only), between its phase 1 (`dist` holds the standing world) and its phase 2: per
+   * One type's replay (two phases only), between its phase 1 (`value` holds the standing world) and its phase 2: per
    * spring column of the type in world-key order, synchronous double-buffered rounds of `ruleOffers` from its springs
-   * at (source, 0) in round 0, each round applying the rules once to every Pareto state of the voxels that gained a
-   * state in the round before, as those states stood at the round's start; an offer (v, d) is accepted when d is below
-   * the least distance over the codes ≤ v among the phase-1 state and the column's own states accepted so far (the
-   * settle's acceptance, each spring column alone, §3.2). A withheld spring's (source, 0) is its column's round 0, not
-   * a standing state (phase 1 never applies it), so it does not refuse another column's offer. Per voxel the least
-   * round over the columns, ties to the lower world key (columns run ascending, a later one replaces only a strictly
-   * earlier round), and the columns reaching it, ascending.
+   * as sources in round 0, each round applying the rules once to the voxels that improved in the round before, at the
+   * value they held at the round's start; an offer is accepted when it is below the phase-1 value and the column's own
+   * value so far (the settle's acceptance, each spring column alone, §3.2). A withheld spring's source is its column's
+   * round 0, not a standing state (phase 1 never applies it), so it does not refuse another column's offer. Per voxel
+   * the least round over the columns, ties to the lower world key (columns run ascending, a later one replaces only a
+   * strictly earlier round), and the columns reaching it, ascending.
    */
-  const replay = (type: number): ReferenceReplay => {
+  const replay = (type: number, value: Uint8Array): ReferenceReplay => {
     const hops = new Map<number, number>();
     const columns = new Map<number, number>();
     const reach = new Map<number, number[]>();
@@ -794,61 +784,36 @@ function referenceFixedPoints(view: RegionView, springs: SpringList | null, with
       else list.push(k);
     }
     for (const c of [...byColumn.keys()].sort((a, b) => a - b)) {
-      const own = new Map<number, Uint8Array>();
+      const own = new Map<number, number>();
       const first = new Map<number, number>();
-      let front: number[] = [];
-      for (const k of byColumn.get(c)!) {
-        const row = new Uint8Array(SETTLE_CODES).fill(SETTLE_NO_DIST);
-        row[FLUID_VALUE_SOURCE] = 0;
-        own.set(k, row);
+      let front = byColumn.get(c)!;
+      for (const k of front) {
+        own.set(k, FLUID_VALUE_SOURCE);
         first.set(k, 0);
-        front.push(k);
       }
       for (let r = 0; front.length > 0; r++) {
-        const snap = front.map((k) => own.get(k)!.slice());
-        const next: number[] = [];
-        const queued = new Set<number>();
+        const snap = front.map((k) => own.get(k)!);
+        const next = new Set<number>();
         for (let f = 0; f < front.length; f++) {
           const i = front[f]!;
           const x = x0 + (i % W);
           const z = z0 + (Math.floor(i / W) % D);
           const y = Math.floor(i / layer) - 64;
-          let best = SETTLE_NO_DIST;
-          for (let k = 0; k < SETTLE_CODES; k++) {
-            const dk = snap[f]![k]!;
-            if (dk >= best) continue;
-            best = dk;
-            const count = ruleOffers(type, reader, x, y, z, k, dk, out) & 15;
-            for (let o = 0; o < 5 * count; o += 5) {
-              const tx = x + out[o]!;
-              const ty = y + out[o + 1]!;
-              const tz = z + out[o + 2]!;
-              if (!inside(tx, ty, tz)) throw new Error(`referenceReveal: an offer outside the region at (${tx}, ${ty}, ${tz})`);
-              const t = index(tx, ty, tz);
-              const v = out[o + 3]!;
-              const d = out[o + 4]!;
-              let row = own.get(t);
-              const standingHere = !springColumn.has(t);
-              let least = SETTLE_NO_DIST;
-              for (let j = 0; j <= v; j++) {
-                if (row !== undefined) least = Math.min(least, row[j]!);
-                if (standingHere) least = Math.min(least, dist[t * SETTLE_CODES + j]!);
-              }
-              if (d >= least) continue;
-              if (row === undefined) {
-                row = new Uint8Array(SETTLE_CODES).fill(SETTLE_NO_DIST);
-                own.set(t, row);
-              }
-              row[v] = d;
-              if (!first.has(t)) first.set(t, r + 1);
-              if (!queued.has(t)) {
-                queued.add(t);
-                next.push(t);
-              }
-            }
+          const count = ruleOffers(type, reader, x, y, z, snap[f]!, out);
+          for (let o = 0; o < OFFER_STRIDE * count; o += OFFER_STRIDE) {
+            const tx = x + out[o]!;
+            const ty = y + out[o + 1]!;
+            const tz = z + out[o + 2]!;
+            if (!inside(tx, ty, tz)) throw new Error(`referenceReveal: an offer outside the region at (${tx}, ${ty}, ${tz})`);
+            const t = index(tx, ty, tz);
+            const v = out[o + 3]!;
+            if (v >= (own.get(t) ?? FLUID_VALUE_DRY) || (!springColumn.has(t) && v >= value[t]!)) continue;
+            own.set(t, v);
+            if (!first.has(t)) first.set(t, r + 1);
+            next.add(t);
           }
         }
-        front = next;
+        front = [...next];
       }
       for (const [t, round] of first) {
         const h = hops.get(t);
@@ -864,47 +829,38 @@ function referenceFixedPoints(view: RegionView, springs: SpringList | null, with
     return { hops, columns, reach };
   };
   /**
-   * Per type: each voxel's value (its least code with a distance, else dry) and its `unsettled`; with springs, phase 1
-   * (the springs at (source, 0), never applied), the standing bit, the replay, then phase 2 (the springs applied).
+   * Per type: each voxel's value (dry where the type never came); with springs, phase 1 (the springs as sources, never
+   * applied), the standing bit, the replay, then phase 2 (the springs applied).
    */
   const settled = (type: number): ReferenceTypeResult => {
     /** The type's standing bit (two phases only). */
     const bit = standing === null ? 0 : type === FLUID_WATER ? 1 : 2;
-    dist.fill(SETTLE_NO_DIST);
-    changed.fill(0);
+    const value = new Uint8Array(n).fill(FLUID_VALUE_DRY);
     for (let i = 0; i < n; i++) {
-      const x = x0 + (i % W);
-      const z = z0 + (Math.floor(i / W) % D);
-      const y = Math.floor(i / layer) - 64;
-      if (fluidType(reader.protoFluid(x, y, z)) !== type) continue;
-      dist[i * SETTLE_CODES + FLUID_VALUE_SOURCE] = 0;
-      // A spring (phase 1) or a `withheld` source (both phases) stands at (source, 0) and is never applied here.
-      changed[i] = springColumn.has(i) || (withheld !== null && withheld(i)) ? 0 : 1;
+      // The reader's proto: fluid where the block is not passable is none.
+      if (fluidType(fluid[i]!) !== type || !isPassable(blocks[i]!)) continue;
+      value[i] = FLUID_VALUE_SOURCE;
       // A proto fluid voxel (a withheld spring's too) holds its type after phase 1.
       if (standing !== null) standing[i] = standing[i]! | bit;
+      // A spring (phase 1) or a `withheld` source (both phases) stands and is never applied here.
+      if (springColumn.has(i) || (withheld !== null && withheld(i))) continue;
+      changed[i] = 1;
+      marked[Math.floor(i / layer)]!++;
     }
-    sweep(type, bit);
+    sweep(type, value, bit);
     let rep: ReferenceReplay | null = null;
     if (standing !== null) {
       const t0 = performance.now();
-      rep = replay(type);
+      rep = replay(type, value);
       replayMs += performance.now() - t0;
-      for (const k of springColumn.keys()) if (fluidType(fluid[k]!) === type) changed[k] = 1;
-      sweep(type, 0);
+      for (const k of springColumn.keys()) {
+        if (fluidType(fluid[k]!) !== type) continue;
+        changed[k] = 1;
+        marked[Math.floor(k / layer)]!++;
+      }
+      sweep(type, value, 0);
     }
-    const value = new Uint8Array(n).fill(FLUID_VALUE_DRY);
-    const unsettled = new Uint8Array(n);
-    for (let i = 0; i < n; i++) {
-      let k = 0;
-      while (k < SETTLE_CODES && dist[i * SETTLE_CODES + k] === SETTLE_NO_DIST) k++;
-      if (k === SETTLE_CODES) continue;
-      value[i] = k;
-      const x = x0 + (i % W);
-      const z = z0 + (Math.floor(i / W) % D);
-      const y = Math.floor(i / layer) - 64;
-      if ((ruleOffers(type, reader, x, y, z, k, dist[i * SETTLE_CODES + k]!, out) & 16) !== 0) unsettled[i] = 1;
-    }
-    return { value, unsettled, replay: rep };
+    return { value, replay: rep };
   };
   const water = settled(FLUID_WATER);
   const lava = settled(FLUID_LAVA);
@@ -919,12 +875,11 @@ interface ReferenceReplay {
 }
 
 /**
- * A type's settled `value` (its least code with a distance, else dry) and `unsettled` per voxel of the region, and its
- * replay (two phases only, else null).
+ * A type's settled `value` per voxel of the region (dry where it never came), and its replay (two phases only, else
+ * null).
  */
 interface ReferenceTypeResult {
   readonly value: Uint8Array;
-  readonly unsettled: Uint8Array;
   readonly replay: ReferenceReplay | null;
 }
 
@@ -963,27 +918,23 @@ let lastFixedPoints: ReferenceFixedPoints | null = null;
  *   may already hold the settle), loaded whole into arrays; `isPassable` over the block state, the proto fluid byte
  *   and the cave nibble (`caveBiomeOf`) as a `FluidRuleReader`, which reads `block` (passable false, fluid NO_FLUID,
  *   nibble 0) outside the region and wherever the voxel is not passable (rulings R7). No other window.
- * - **The rules** are `ruleOffers`, the one copy the settle calls (rulings P2: 45 ints of offers).
- * - **The fixed point.** Water, then lava, each alone (§4.1's two fixed points): per voxel one least horizontal
- *   distance per value code (rulings R9: d[k], the least over the derivations that give the voxel the value k, so its
- *   level and its distance come from one derivation); every voxel holding the type's proto fluid starts as (source,
- *   0) (§4.2), every other with no code. Then repeated sweeps over every voxel of the region, y from the top (a fall
- *   runs down in one sweep), z, then x: at a voxel, `ruleOffers` once per code whose distance is below every lower
- *   code's, and an offer (v, d) lowers the target's d[v] when d is below the target's least distance over the codes
- *   ≤ v. A sweep that lowers nothing ends it. The rules read only the proto and the voxel's own distances, so a voxel
- *   whose distances did not change since its last application would offer exactly what it offered then: a sweep
- *   applies the rules only at the voxels whose distances changed since (all of the type's proto fluid at the first
- *   sweep). No seed list and no cap but the distance caps 12 / 14 (`ruleOffers`' own).
- * - **The bytes.** A voxel's value is its least code with a distance; its type's `unsettled` is the cap bit of one
- *   more application at that value and distance. A voxel both types reached takes lava's byte with `unsettled` set (a
- *   contact); else its type's `packFluid` (falling for the falling code, level 0 for a source, k for flowing 1 + k).
+ * - **The rules** are `ruleOffers`, the one copy the settle calls.
+ * - **The fixed point.** Water, then lava, each alone (§4.1's two fixed points): per voxel its least value code; every
+ *   voxel holding the type's proto fluid starts as a source (§4.2), every other dry. Then repeated sweeps over the
+ *   region, y from the top (a fall runs down in one sweep), z, then x: at a voxel, `ruleOffers` once at its value, and
+ *   an offer below the target's value lowers it. A sweep that lowers nothing ends it. The rules read only the proto and
+ *   the voxel's own value, so a voxel whose value did not change since its last application would offer exactly what it
+ *   offered then: a sweep applies the rules only at the voxels whose value changed since (all of the type's proto fluid
+ *   at the first sweep) and passes over a layer that holds none. No seed list and no limit to a run (SP7f spec §6.1).
+ * - **The bytes.** A voxel both types reached takes lava's byte with bit 6 set (a contact); else its type's `packFluid`
+ *   (falling for the falling code, level 0 for a source, k for flowing 1 + k), never with bit 6.
  * - **Two phases** (SP7b spec §13.1, D17, D23; with `springs`, each `pos` keyed on this view, `water.ts`'
- *   `springsOfRegion`): per type, phase 1 is the fixed point with the springs' voxels at (source, 0) and never applied
+ *   `springsOfRegion`): per type, phase 1 is the fixed point with the springs' voxels as sources never applied
  *   (the standing world), then `referenceReveal`'s replay from it, then phase 2 marks the springs changed and sweeps on
  *   to convergence. The least fixed point does not depend on order, so the bytes are the one phase's (null).
  * - **Withheld sources** (SP7c spec §2.3, §12.1; Task 23: the permanent-only settle of `permanenceMismatch`'s
- *   reference): each proto fluid voxel whose key (`referenceSettleKey(view, …)`) `withheld` names stands at (source, 0)
- *   and is never applied, as phase 1 withholds the springs, with no phase 2 for it; null (the default) withholds
+ *   reference): each proto fluid voxel whose key (`referenceSettleKey(view, …)`) `withheld` names stands as a
+ *   source and is never applied, as phase 1 withholds the springs, with no phase 2 for it; null (the default) withholds
  *   nothing, so every other caller's bytes are unchanged.
  * The fixed points are kept for a following `referenceReveal` and `referenceSettleOrigins` on the same view
  * (`lastFixedPoints`); a call with `withheld` leaves the slot as it was (its fixed points are not the settle's).
@@ -995,8 +946,8 @@ export function referenceSettle(
   const f = referenceFixedPoints(view, springs, withheld);
   if (withheld === null) lastFixedPoints = f;
   const { W, D, x0, z0, fluid, water, lava } = f;
-  const byteOf = (type: number, value: number, flag: boolean): number =>
-    (value === FLUID_VALUE_FALLING ? packFluid(type, 0, true, flag) : packFluid(type, value === FLUID_VALUE_SOURCE ? 0 : value - 1, false, flag));
+  const byteOf = (type: number, value: number, contact: boolean): number =>
+    (value === FLUID_VALUE_FALLING ? packFluid(type, 0, true, contact) : packFluid(type, value === FLUID_VALUE_SOURCE ? 0 : value - 1, false, contact));
   const result = new Map<number, number>();
   for (let y = -64; y < 320; y++) {
     for (let z = Math.max(box.z0, z0); z < Math.min(box.z1, z0 + D); z++) {
@@ -1005,8 +956,8 @@ export function referenceSettle(
         const vw = water.value[i]!;
         const vl = lava.value[i]!;
         let byte: number;
-        if (vl < FLUID_VALUE_DRY) byte = byteOf(FLUID_LAVA, vl, vw < FLUID_VALUE_DRY || lava.unsettled[i] === 1);
-        else if (vw < FLUID_VALUE_DRY) byte = byteOf(FLUID_WATER, vw, water.unsettled[i] === 1);
+        if (vl < FLUID_VALUE_DRY) byte = byteOf(FLUID_LAVA, vl, vw < FLUID_VALUE_DRY);
+        else if (vw < FLUID_VALUE_DRY) byte = byteOf(FLUID_WATER, vw, false);
         else continue;
         if (byte !== fluid[i]) result.set(i, byte);
       }
@@ -1116,9 +1067,10 @@ function twoPhaseFixedPoints(view: RegionView, springs: SpringList, who: string)
  *   settle's seed) reaches it; else that of its nearest proto source of its settled type (lava's at a contact): the
  *   least horizontal distance along the voxels that type's fixed point reached, a block sideways counting 1 and a
  *   block down 0 (a derivation's steps: falls, spreads and new sources never rise), sky-open water (an untagged
- *   source) before an aquifer's (a tagged one) at equal distance, the springs left out (their fronts decide). Every
- *   such voxel is reached so from a source or lies in a spring's front, or it throws. A proto fluid voxel the map
- *   leaves out is its own nearest source (`water.ts`' `protoOrigin`).
+ *   source) before an aquifer's (a tagged one) at equal distance, the springs left out (their fronts decide). A voxel
+ *   no other source reaches is a spring's too, past the window its front is read in (`SPRING_FRONT_R`: a run has no
+ *   limit, SP7f); with no spring of its type it throws. A proto fluid voxel the map leaves out is its own nearest
+ *   source (`water.ts`' `protoOrigin`).
  * The fixed points share no code with `gen/fluids/settle.ts`; the springs' fronts are its kernel's (`springFront`), as
  * the spring's own voxels are defined by it (§13.1).
  */
@@ -1139,6 +1091,7 @@ export function referenceSettleOrigins(
   };
   // The springs' voxels and the voxels of their own fronts.
   const springAt = new Set<number>();
+  const springTypes = new Set<number>();
   const fed = new Set<number>();
   const scratch = createSettleScratch();
   const sink = {
@@ -1148,6 +1101,7 @@ export function referenceSettleOrigins(
     const k = springs.pos[s]!;
     if (k < 0 || k >= n) throw new RangeError(`referenceSettleOrigins: spring ${s}'s key ${k} lies outside the view`);
     springAt.add(k);
+    springTypes.add(fluidType(fluid[k]!));
     springFront(view, springs, s, scratch, sink);
   }
   // Per type, each reached voxel's nearest source label + 1 (0 unreached), by rings of distance; 4 marks a voxel expanded.
@@ -1202,7 +1156,8 @@ export function referenceSettleOrigins(
           if (springAt.has(i) || hasFluid(fluid[i]!)) continue;
           if (fed.has(i)) origins.set(i, ORIGIN_SPRING);
           else if (label[i] !== 0) origins.set(i, (label[i]! & 3) - 1);
-          else throw new Error(`referenceSettleOrigins: the settled voxel (${x0 + x}, ${y - 64}, ${z0 + z}) has no source of its type and no spring's front`);
+          else if (springTypes.has(type)) origins.set(i, ORIGIN_SPRING);
+          else throw new Error(`referenceSettleOrigins: the settled voxel (${x0 + x}, ${y - 64}, ${z0 + z}) has no source or spring of its type`);
         }
       }
     }

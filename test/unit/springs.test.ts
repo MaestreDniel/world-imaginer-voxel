@@ -22,12 +22,15 @@ import { createGenContext, type GenContext } from '../../src/gen/context';
 import { newSpringList, predictTruncated, springProbesOf, springsColumn, springTries, type SpringList, type SpringProbes } from '../../src/gen/fluids/springs';
 import { terrainSpringsDebug } from '../../src/gen/pipeline/terrainStage';
 import { fillColumnT } from '../../src/metrics/region';
-import { fluidFalling, fluidUnsettled, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { cappedWaterOffers } from '../../src/world/blocks/cappedOffers';
+import { fluidFalling, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_VALUE_DRY } from '../../src/world/blocks/fluidRules';
 import { AIR, CARVABLE, DEEPSLATE, DIRT, GRAVEL, RED_SAND, REGISTRY, SAND, STONE } from '../../src/world/blocks/index';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { ctxFor } from '../harness/gen';
-import { regionView } from '../harness/region';
+import { regionView, type RegionView } from '../harness/region';
 import { referenceSettle, referenceSettleKey } from '../harness/refs';
+import { protoRuleReader } from '../harness/water';
 
 const MiB = 1 << 20;
 /** The directions in face order (N −z, E +x, S +z, W −x). */
@@ -269,11 +272,49 @@ function frontWorld(cx: number, lx: number, lz: number, d: number, top: number, 
 }
 
 /**
- * `w` with a water spring at world voxel (sx, sy, sz) (air plus `WATER_SOURCE`, cave byte 0, as T writes one) settled by
- * the global settle reference (`referenceSettle`: the harness's own fixed points over `ruleOffers`, sharing no code with
- * `settle.ts`) over the 3 × 3 columns around chunk (cx, 0), on a plain store's proto: `truncated` when a settled voxel
- * carries bit 6 (the reading `A5.springsTruncated` counts; the spring is the only fluid, so every settled voxel is its
- * front), and `at`, the settled byte of a voxel (the proto's where the reference changed nothing).
+ * Whether the lone run of the water source at (sx, sy, sz) of `view` is cut by the density distance (`cappedWaterOffers`):
+ * plain sweeps over every voxel reached, each keeping its least distance per value code, until nothing changes; then
+ * whether some voxel's lowest code at that distance returns 16. It shares no code with `springs.ts`' prediction.
+ */
+function cutByDistance(view: RegionView, sx: number, sy: number, sz: number): boolean {
+  const r = protoRuleReader(view);
+  const out = new Int32Array(45);
+  const NONE = 255;
+  const rows = new Map<number, { readonly at: readonly [number, number, number]; readonly dist: number[] }>();
+  const rowAt = (x: number, y: number, z: number): number[] => {
+    const k = referenceSettleKey(view, x, y, z);
+    let row = rows.get(k);
+    if (row === undefined) rows.set(k, row = { at: [x, y, z], dist: new Array<number>(FLUID_VALUE_DRY).fill(NONE) });
+    return row.dist;
+  };
+  rowAt(sx, sy, sz)[0] = 0;
+  for (let again = true; again;) {
+    again = false;
+    for (const { at: [x, y, z], dist } of [...rows.values()]) {
+      for (let k = 0; k < FLUID_VALUE_DRY; k++) {
+        if (dist[k] === NONE || Math.min(...dist.slice(0, k)) <= dist[k]!) continue;
+        const n = cappedWaterOffers(r, x, y, z, k, dist[k]!, out) & 15;
+        for (let o = 0; o < 5 * n; o += 5) {
+          const target = rowAt(x + out[o]!, y + out[o + 1]!, z + out[o + 2]!);
+          const v = out[o + 3]!;
+          if (out[o + 4]! >= Math.min(...target.slice(0, v + 1))) continue;
+          target[v] = out[o + 4]!;
+          again = true;
+        }
+      }
+    }
+  }
+  return [...rows.values()].some(({ at: [x, y, z], dist }) => {
+    const k = dist.findIndex((d) => d !== NONE);
+    return (cappedWaterOffers(r, x, y, z, k, dist[k]!, out) & 16) !== 0;
+  });
+}
+
+/**
+ * `w` with a water spring at world voxel (sx, sy, sz) (air plus `WATER_SOURCE`, cave byte 0, as T writes one) over the
+ * 3 × 3 columns around chunk (cx, 0), on a plain store's proto: `truncated`, whether the density distance cuts its run
+ * (`cutByDistance`), and `at`, the settled byte of a voxel by the global settle reference (`referenceSettle`, sharing no
+ * code with `settle.ts`; the proto's where it changed nothing).
  */
 function referenceTruncated(w: World, cx: number, sx: number, sy: number, sz: number): { truncated: boolean; at: (x: number, y: number, z: number) => number } {
   const s = createStore({ shared: false, maxBlockBytes: 16 * MiB, maxByteBytes: 16 * MiB });
@@ -298,7 +339,7 @@ function referenceTruncated(w: World, cx: number, sx: number, sy: number, sz: nu
   const view = regionView(s, cx - 1, -1, 3, 3);
   const ref = referenceSettle(view, { x0: 16 * (cx - 1), z0: -16, x1: 16 * (cx + 2), z1: 32 });
   return {
-    truncated: Array.from(ref.values()).some((b) => fluidUnsettled(b)),
+    truncated: cutByDistance(view, sx, sy, sz),
     at: (x, y, z) => ref.get(referenceSettleKey(view, x, y, z)) ?? view.fluid(x, y, z),
   };
 }
@@ -311,7 +352,7 @@ describe('Task 28d: a try whose fall is predicted to end truncated is rejected (
   const OFF = 70, TOP = 80, Y = 78, G = 66;
   const ctx = waterCtx({ tries: 1, minFall: 8 });
 
-  test('a try above an endless slope (the ground one lower per step away from the face) is rejected: its lone front runs past the cap', () => {
+  test('a try above an endless slope (the ground one lower per step away from the face) is rejected: its lone front runs past the limit of 12 blocks', () => {
     const slope = frontWorld(cx, lx, lz, d, TOP, (t) => G - t);
     expect(predictTruncated(probesOf(slope), ox, Y, oz, d)).toBe(true);
     expect(decide(ctx, slope, cx, 0, OFF)).toEqual([]);
@@ -323,7 +364,7 @@ describe('Task 28d: a try whose fall is predicted to end truncated is rejected (
     expect(decide(ctx, basin, cx, 0, OFF)).toEqual([[vi(lx, Y, lz), 0, d]]);
   });
 
-  test('the prediction equals the global settle reference\'s truncation under the settle\'s current rules (water enters abyss air, rulings R23): the slope truncates and the basin settles, each with and without abyss air below y 72', () => {
+  test('the prediction equals a plain reference of the rule with its distance, under the settle\'s current rules (water enters abyss air, rulings R23): the slope truncates and the basin settles, each with and without abyss air below y 72', () => {
     /** The open voxels in front at y ≤ 72 are abyss air: the fall (77 … 67 at the outlet) runs into it at y 72. */
     const ABYSS_BELOW = 72;
     const cases = [

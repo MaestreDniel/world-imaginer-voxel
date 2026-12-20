@@ -214,19 +214,17 @@ export interface SettleReveal {
 /**
  * The global settle reference over the view's region (SP7a spec §13.4, D30), keyed `referenceSettleKey(view, …)`:
  * `referenceSettle` over each tile of at most `tile` × `tile` chunks (from the region's corner) grown by `radius` chunks
- * (the settle's radius in columns, SP7f) on every side inside the region, its entries on the tile kept. A voxel's
- * settled byte reads the proto within the settle's radius only (cap + search = 16 blocks, §4.1, the margin D's 3 × 3
- * holds and `DT1.settleReference` checks), so each tile's entries equal the whole region's while each tile's reference
- * needs about (tile + 2·radius)² / (w·h) of the whole one's memory (the unit test compares the two).
+ * (the settle's radius in columns, SP7f) on every side inside the region, its entries on the tile kept. A run has no
+ * limit (SP7f spec §6.1), so a tile's entries equal the whole region's only where no run enters the tile from beyond its
+ * grown edge; one that does is missing from the tile, as from D's own window. Each tile's reference needs about
+ * (tile + 2·radius)² / (w·h) of the whole one's memory (the unit test compares the two on a region with no such run).
  * With `withOrigins` (Task 23), each tile also runs `referenceSettleOrigins` on its grown view right after its
- * `referenceSettle` (so over the same fixed points), with the springs inside that view (a spring's front reaches at
- * most the cap, 14 blocks, from its spring, so a spring feeding the tile lies within the grown view), its labels and
- * contacts on the tile kept. With `withReveal` (SP7b, Task 13; rulings P11), each tile's `referenceSettle` runs in two
+ * `referenceSettle` (so over the same fixed points), with the springs inside that view, its labels and contacts on the
+ * tile kept. With `withReveal` (SP7b, Task 13; rulings P11), each tile's `referenceSettle` runs in two
  * phases with the replay's springs inside its grown view (the same bytes), and `referenceReveal` reads that tile's
  * fixed points right after it, before `referenceSettleOrigins` takes them, its hops, columns and reach on the tile
- * kept (a spring column reaching the tile lies within the cap of it, so inside the grown view): one global settle per
- * tile. With `withheld` (SP7c, Task 23: the permanence reference's permanent-only settle), each tile's
- * `referenceSettle` withholds the proto sources it names, keyed `referenceSettleKey(view, …)`.
+ * kept: one global settle per tile. With `withheld` (SP7c, Task 23: the permanence reference's permanent-only settle),
+ * each tile's `referenceSettle` withholds the proto sources it names, keyed `referenceSettleKey(view, …)`.
  */
 export function settleRegion(
   view: RegionView, tile = SETTLE_TILE_CHUNKS, withOrigins: SettleOrigins | null = null, withReveal: SettleReveal | null = null,
@@ -336,7 +334,7 @@ export interface F4RegionCounts {
   /** Listed voxels whose replay fixed point (`referenceSettle`'s byte) differs from D's settled byte. */
   readonly finalBytes: number;
   /**
-   * On the interior's columns holding entries, the differences between the table D writes from the column's own 3 × 3
+   * On the interior's columns holding entries, the differences between the table D writes from the column's own 5 × 5
    * on a fresh store and the region's (entries in one and not the other, plus 1 for the links, plus 1 for the
    * truncated bit).
    */
@@ -372,7 +370,7 @@ export interface F4Inputs {
   readonly interior: WaterBox;
   /** D's reveal slot (its 3 + count words) per column holding one; a column absent holds no slot. */
   readonly tables: ReadonlyMap<number, Uint32Array>;
-  /** The table D writes from each such column's own 3 × 3 on a fresh store (null: no slot), for `isolated`. */
+  /** The table D writes from each such column's own 5 × 5 on a fresh store (null: no slot), for `isolated`. */
   readonly isolated: ReadonlyMap<number, Uint32Array | null>;
   /** `referenceReveal`'s result over the region (`SettleReveal`'s). */
   readonly replay: ReferenceReveal;
@@ -649,10 +647,8 @@ function measureF4(
  * `referenceSettleKey(view, …)`, exact on the interior's water entries (the water's fixed point is its own; lava, settled
  * apart, may differ, and no class reads it): run over the sub-view of the region covering
  * `ref.nearBox` grown by the settle's radius R (`HARNESS_SETTLE_RADIUS`) and one chunk, clipped to the interior grown by
- * R. Permanent water lies within one chunk of the box (12 blocks, the cap), and its settled byte reads the proto within
- * 16 blocks (`settleRegion`'s argument for its tiles), so the sub-view holds every interior voxel it can
- * reach and all that voxel reads; an interior voxel outside the sub-view gets no entry, as no permanent derivation
- * reaches it. Empty (no settle) when the box is null.
+ * R. A permanent run that goes on past that gets no entry there (SP7f: a run has no limit; `flowClass` reads
+ * `permanentOnlyCodes`, which has no sub-view). Empty (no settle) when the box is null.
  */
 export function permanentOnlySettle(view: RegionView, interior: WaterBox, ref: PermanenceReference): Map<number, number> {
   const out = new Map<number, number>();
@@ -674,7 +670,7 @@ export function permanentOnlySettle(view: RegionView, interior: WaterBox, ref: P
 }
 
 /**
- * The value code of every voxel the region's water reaches with no distance cap from the proto sources `ref.withheld`
+ * The value code of every voxel the region's water reaches from the proto sources `ref.withheld`
  * leaves standing, through the voxels that hold settled water (`bytes`) only, by `referenceSettleKey(view, …)` (SP7f
  * spec §8.2; Task 4: `flowClass`). A flow whose own code this is has a permanent source upstream of it.
  */
@@ -682,7 +678,7 @@ function permanentOnlyCodes(view: RegionView, ref: PermanenceReference, bytes: U
   const r = protoRuleReader(view);
   return sparseSettle(
     FLUID_WATER, r, openSources(view, r, (k) => ref.withheld(k)).water, (k) => regionVoxelOf(view, k),
-    (x, y, z) => referenceSettleKey(view, x, y, z), { capped: false, through: (k) => fluidType(bytes[k]!) === FLUID_WATER },
+    (x, y, z) => referenceSettleKey(view, x, y, z), { through: (k) => fluidType(bytes[k]!) === FLUID_WATER },
   );
 }
 

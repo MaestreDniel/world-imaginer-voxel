@@ -678,7 +678,7 @@ describe('the caves instruments on fixtures (SP6a §10.1, C7-C9)', () => {
     setCell(g, 11, 40, 12, K.cheese | (CAVE_BIOME.abyss << 4), false);
     /** A settled reader holding only `fluid` at (x, y, z). */
     const one = (x: number, y: number, z: number, fluid: number) => (qx: number, qy: number, qz: number): number => (qx === x && qy === y && qz === z ? fluid : NO_FLUID);
-    // A truncated front (bit 6: at the cap with a passable target) on the floor beside dry tagged air.
+    // A truncated front (bit 6, as before SP7f) on the floor beside dry tagged air.
     expect(waterWallCount(g, one(5, 40, 5, packFluid(FLUID_WATER, 4, false, true)))).toBe(1);
     // …counted only inside the box.
     expect(waterWallCount(g, one(5, 40, 5, packFluid(FLUID_WATER, 4, false, true)), { x0: 6, z0: 0, x1: 16, z1: 16 })).toBe(0);
@@ -1646,8 +1646,8 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
    */
   let whole = new Map<number, number>();
   let tiled = new Map<number, number>();
-  /** SP7f: the same tiles, each grown by 2 chunks. */
-  let tiledWide = new Map<number, number>();
+  /** SP7f: the same tiles, not grown. */
+  let tiledBare = new Map<number, number>();
   let wholeO: SettleOrigins | null = null;
   let tiledO: SettleOrigins | null = null;
   /** SP7f Task 3: the first region settled whole by `wholeSettle`. */
@@ -1676,7 +1676,7 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
         tiledO = { springs, origins: new Map(), contacts: new Set() };
         whole = settleRegion(view, s.size, wholeO);
         tiled = settleRegion(view, 8, tiledO);
-        tiledWide = settleRegion(view, 8, null, null, null, 2);
+        tiledBare = settleRegion(view, 8, null, null, null, 0);
         sparse = wholeSettle(view);
       }
     }
@@ -1772,8 +1772,10 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
   test('SP7a: the settle overlay by tiles equals the whole region\'s; the A counts and C7.waterWall read the interior after it', () => {
     // The settle changes the region (aquifer borders, spills), so the comparison is not vacuous.
     expect(whole.size).toBeGreaterThan(0);
+    // No run enters a tile from beyond its grown edge here, or the tiles would miss it (`settleRegion`'s doc).
     expect(tiled).toEqual(whole);
-    expect(tiledWide).toEqual(whole);
+    // Tiles not grown (radius 0) miss what comes from their neighbours.
+    expect(tiledBare).not.toEqual(whole);
     // Task 23: A2's origins and contacts by tiles equal the whole region's; every settled voxel the proto held dry has an
     // origin, and the region's sources are sky-open water and aquifer cells.
     expect(tiledO!.origins).toEqual(wholeO!.origins);
@@ -1954,24 +1956,26 @@ describe('the seam measure on hand-built ledges (SP7f spec §8.2, Task 3)', () =
     expect([cut.waterFronts, cut.lavaFronts, cut.lavaFrontVoxels]).toEqual([0, 1, 1]);
   });
 
-  test('the cap cuts a staircase, a front with nothing wrong; without it sparseSettle runs to the end; withheld and through', () => {
+  test('a staircase runs to its end and is no front; cut short it is one; sparseSettle, withheld and through', () => {
     const cells = staircase(20);
     const view = ledgeView(cells);
     const whole = wholeSettle(view);
     expect(whole.bytes).toEqual(referenceSettle(view, ALL));
-    // 12 blocks on at the cap, dry stairs ahead: a cut front of the rule itself, with nothing wrong.
-    expect(seamCount(view, ALL, world(cells, whole), whole)).toEqual({ ...ZERO, waterFronts: 1, waterFrontVoxels: 1 });
-    expect(whole.bytes.has(at(2 + 13, 40 - 13, 20))).toBe(false);
+    expect(seamCount(view, ALL, world(cells, whole), whole)).toEqual(ZERO);
+    // Cut after stair 13: its fall ends over dry stairs, one front of one voxel; the 7 stairs left, 2 voxels each, missing.
+    const gone = new Map<number, number>();
+    for (let s = 14; s <= 20; s++) for (const dy of [0, 1]) gone.set(at(2 + s, 40 - s + dy, 20), NO_FLUID);
+    expect(seamCount(view, ALL, world(cells, whole, gone), whole)).toMatchObject({ wrongColumns: 1, missing: 14, waterFronts: 1, waterFrontVoxels: 1 });
     const source = at(2, 40, 20);
     const run = (o?: Parameters<typeof sparseSettle>[5]): Map<number, number> => sparseSettle(
       FLUID_WATER, protoRuleReader(view), [source], (k) => regionVoxelOf(view, k), at, o);
     // Value codes: the source 0, every stair's lower voxel a fall (1).
-    expect(run().has(at(2 + 13, 40 - 13, 20))).toBe(false);
-    const open = run({ capped: false });
+    const open = run();
     expect(open.get(source)).toBe(0);
     for (let s = 1; s <= 20; s++) expect(open.get(at(2 + s, 40 - s, 20)), `stair ${s}`).toBe(1);
-    expect(run({ capped: false, through: (k) => k % 48 < 10 }).size).toBeLessThan(open.size);
-    expect([...run({ capped: false, through: (k) => k % 48 < 10 }).keys()].every((k) => k % 48 < 10)).toBe(true);
+    const shut = run({ through: (k) => k % 48 < 10 });
+    expect(shut.size).toBeLessThan(open.size);
+    expect([...shut.keys()].every((k) => k % 48 < 10)).toBe(true);
     // The withheld source stands and gives nothing, as the reference withholds it.
     expect(wholeSettle(view, (k) => k === source).bytes.size).toBe(0);
   });

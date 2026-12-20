@@ -84,9 +84,10 @@
  *   (local x or z 0 or 15) over the springs, divided by 60/256; `abyssWater` the aquifer's water voxels of the abyss
  *   nibble (rulings R23: the abyss generates no water, but the settle may carry water into it): the voxels whose proto
  *   byte (T's, `orig` where the settle changed it) holds water, since T writes water at a tagged voxel only from the
- *   aquifer (springs and sky-open water are untagged, nibble 0); `springsTruncated` (Spec corrections 11, 19) the water springs one of whose voxels carries bit 6 in the
- *   region's settle outside the water/lava contacts (a contact is SP7e's reaction, counted in A2's `contacts`), over
- *   the water springs, over the default group's regions and the presets group's amplified region; each part per
+ *   aquifer (springs and sky-open water are untagged, nibble 0); `springsTruncated` (Spec corrections 11, 19) the water
+ *   springs one of whose voxels carries bit 6 in the region's settle outside the water/lava contacts (a contact is
+ *   SP7e's reaction, counted in A2's `contacts`; since SP7f no other voxel carries it, so this reads 0), over the water
+ *   springs, over the default group's regions and the presets group's amplified region; each part per
  *   group over the group's own such regions (a CI job reads only its own). Recorded: `clarkEvans` of the visible
  *   falls' outlets per region over its interior, pooled from the regions' mean nearest-neighbour distances
  *   (`pooledClarkEvans`) over `waterfalls`' regions, with the falls' heights; `waterIntoAbyss` the water the settle brought into
@@ -147,7 +148,7 @@ import {
   FLUID_LAVA, FLUID_WATER, fluidFalling, fluidLevel, fluidType, fluidUnsettled, hasFluid, LAVA_SOURCE, NO_FLUID, WATER_SOURCE,
 } from '../../src/world/blocks/fluid';
 import {
-  capOf, cornerDrop, cornerHeight, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, ruleOffers, surfaceHeight, type FluidRuleReader,
+  cornerDrop, cornerHeight, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, OFFER_STRIDE, ruleOffers, surfaceHeight, type FluidRuleReader,
 } from '../../src/world/blocks/fluidRules';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { FACE_DOWN, FACE_UP, PASS_OPAQUE } from '../../src/world/blocks/kinds';
@@ -257,7 +258,7 @@ export function protoRuleReader(view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'
 /** The outlet directions in `springs.ts`' face order (N −z, E +x, S +z, W −x): x and z steps. */
 const DIR_DX = [0, 1, 0, -1] as const;
 const DIR_DZ = [-1, 0, 1, 0] as const;
-/** A spring's front reads within cap + search = 16 blocks of the spring (§4.1's radius), plus the unsettled test's block. */
+/** How far a spring's own front is read by default, blocks each way: a run may go on past it (SP7f). */
 export const SPRING_FRONT_R = 17;
 
 /** The key of world voxel (x, y, z) of the view's region: `refs.ts`' `referenceSettleKey`, the `CaveGrid` index. */
@@ -376,7 +377,7 @@ export function springsOfRegion(view: RegionView, seed: Seed64, params: Params, 
 /**
  * Spring i's own front (SP7a spec §4.1, §13.1): `settleWindow` (Task 3's kernel, D's and the reference's rules) seeded
  * from that spring's voxel alone, over a `SettleSource` on the view's proto (a window of 2·`reach` + 1 blocks around the
- * spring, by default the settle's radius of 16 and a block; voxels outside the region read as stone), its box the whole
+ * spring; voxels outside it or the region read as stone, so a longer run ends at its edge), its box the whole
  * window: `out` receives every voxel the front gives a byte other than its proto's (the spring's own voxel, a proto
  * source, keeps its byte), so the front is those voxels and the spring. Every other proto fluid voxel the front meets
  * is a source of its own and spreads nothing here. Returns the settle's pops; `s` is a settle scratch
@@ -890,11 +891,10 @@ export interface A2RegionCounts {
  * `referenceSettleKey`), with `referenceSettleOrigins`' `origins` and `contacts` (same keys):
  * - each fluid voxel after settle counts in its origin (`origins`' label, else `protoOrigin` of its cave tag);
  * - `unsettled`: a fluid voxel whose bit 6 is set and that is not a contact (a contact is SP7e's reaction, counted
- *   apart in `contacts`);
+ *   apart in `contacts`); 0 since SP7f, whose settle sets the bit on contacts alone;
  * - `unsupported`: the fluid voxels one application of §4.1's rules (`ruleOffers` over the proto, `protoRuleReader`)
  *   would change, counting the unsettled: at each fluid voxel u (of the interior grown by a block, so a feeder outside
- *   the interior is read), its offers at its settled value (its distance unknown from the byte: 0, or the cap when its
- *   bit 6 is set, so it offers what the settle let it offer) are applied to the settled bytes; an offer into a voxel
+ *   the interior is read), its offers at its settled value are applied to the settled bytes; an offer into a voxel
  *   with no fluid (a spread or a fall into a passable voxel) counts u; an offer of a lower value into a voxel of u's
  *   type (a level a feeder would lower, a missing fall) counts that voxel; an offer into the other type's fluid is a
  *   contact's, not counted. Each voxel counts once, in its origin, only inside the interior. A voxel none of whose
@@ -910,7 +910,7 @@ export function a2RegionCounts(
   const { fl } = L;
   const plane = w * d;
   const r = protoRuleReader(view);
-  const offers = new Int32Array(45);
+  const offers = new Int32Array(9 * OFFER_STRIDE);
   const inside = (x: number, z: number): boolean => x >= L.lx0 && x < L.lx1 && z >= L.lz0 && z < L.lz1;
   const fluid = [0, 0, 0];
   const unsettled = [0, 0, 0];
@@ -944,8 +944,8 @@ export function a2RegionCounts(
           open = hasFluid(nb) ? fluidType(nb) === type && codeOf(nb) !== FLUID_VALUE_SOURCE : r.passable(x0 + nx, ny, z0 + nz);
         }
         if (!open) continue;
-        const n = ruleOffers(type, r, x0 + x, y, z0 + z, codeOf(b), fluidUnsettled(b) ? capOf(type) : 0, offers) & 15;
-        for (let o = 0; o < 5 * n; o += 5) {
+        const n = ruleOffers(type, r, x0 + x, y, z0 + z, codeOf(b), offers);
+        for (let o = 0; o < OFFER_STRIDE * n; o += OFFER_STRIDE) {
           const tx = x + offers[o]!, ty = y + offers[o + 1]!, tz = z + offers[o + 2]!;
           const t = (ty - GRID_Y0) * plane + tz * w + tx;
           const tb = fl[t]!;
@@ -1286,7 +1286,8 @@ export interface SpringFact {
   readonly open: boolean;
   /**
    * The truncated front: of the spring's voxels (its lone front's and its own) carrying bit 6 in the region's settle
-   * outside the water/lava contacts, the one nearest the outlet (3D; ties to the front's first); null when none.
+   * outside the water/lava contacts, the one nearest the outlet (3D; ties to the front's first); null when none, and so
+   * always since SP7f, whose settle sets the bit on contacts alone.
    */
   readonly front: readonly [number, number, number] | null;
   /**

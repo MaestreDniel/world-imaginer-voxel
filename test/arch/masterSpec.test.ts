@@ -369,8 +369,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { CURRENT_SP, SUB_PROJECTS, type SubProjectId } from '../../src/core/ids';
 import {
-  CARVER_CACHE_PATHS, CARVER_WINDOW_R, FLUID_CAP_LAVA, FLUID_CAP_WATER, FLUID_SEARCH_LAVA, FLUID_SEARCH_WATER, GENERATOR_VERSION,
-  ISLAND_RUN_MIN_BOTTOM, SIM_MAX_UPDATES,
+  CARVER_CACHE_PATHS, CARVER_WINDOW_R, FLUID_SEARCH_LAVA, FLUID_SEARCH_WATER, GENERATOR_VERSION, ISLAND_RUN_MIN_BOTTOM,
+  SIM_MAX_UPDATES,
 } from '../../src/core/constants';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { DEFAULT_SURFACE_RULES } from '../../src/core/params/defaultTrees';
@@ -3601,9 +3601,8 @@ describe('master spec amendments (SP7a §16)', () => {
   test('§10\'s SP7a entry at the exit: the contents line as built (SP7a spec §16 item 1)', () => {
     const lines = spEntry('SP7a', 'SP7b').split('\n');
     expect(lines[1]).toBe('- Aquifers (water, lava, barriers, the abyss\'s water off and lava on, the bottom lava below `aquifer.lavaLevel` −50, fast path); seas, rivers and lakes at their `surfaceWaterLevel`, caves open under the sea and rivers while lakes stay sealed by the lake roof; water springs in mountain faces, island-edge springs and lava springs in the abyss, placed by T (water a spring brings may fall into the abyss); the exact 3 × 3 settle in D with the distance cap 12 / 14, `FLUID_MODE`, the unsettled flag and the generated-fluid layer; the flowing water and lava mesher; water tiers Fast and Fancy with the live Water setting; underwater and lava fog and tint; the walk\'s fluid-height rule; rule 4\'s under-water branches; the X-ray\'s fluid tint and the caves slice field showing flooded caves; the bench\'s water segment.');
-    // The values it quotes, from the code.
+    // The value it quotes, from the code (the caps 12 / 14 left it with SP7f; Task 21 amends the text).
     expect(DEFAULTS.aquifer.lavaLevel).toBe(-50);
-    expect([FLUID_CAP_WATER, FLUID_CAP_LAVA]).toEqual([12, 14]);
     expect(spEntry('SP7a', 'SP7b'), 'the pre-exit contents').not.toContain('the X-ray and slice showing flooded caves.');
   });
 
@@ -4055,7 +4054,8 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(block).toContain('**Budget:** 20k voxel visits per job as a target, with the visits recorded on the D bench row; never a visit cap');
     expect(lines).toContain('| settle | 3 × 3 proto (with springs) | 3 × 3 proto | own final + the generated-fluid layer | every fluid-deciding read from the proto; cap + search ≤ 16 blocks (12 + 4 for water, 14 + 2 for lava) (amended by SP7a) |');
     expect(lines).toContain('| settle | 3 × 3 with distance cap 12 / 14 (amended by SP7a) | own column (water walls); 2-cycle CA (not exact) |');
-    expect([FLUID_CAP_WATER, FLUID_CAP_LAVA, FLUID_CAP_WATER + FLUID_SEARCH_WATER, FLUID_CAP_LAVA + FLUID_SEARCH_LAVA]).toEqual([12, 14, 16, 16]);
+    // The caps 12 and 14 left the code with SP7f (Task 21 amends the text); the searches stand.
+    expect([12 + FLUID_SEARCH_WATER, 14 + FLUID_SEARCH_LAVA]).toEqual([16, 16]);
   });
 
   test('the Region cache paragraph names format 5: the final fluid and the generated-fluid layer (rulings P1)', () => {
@@ -4429,7 +4429,7 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(r10!.startsWith('10. **Truncated settle fronts that look like walls.** A2 counts them; tune the cap and barriers. Fallback (policy B, only if A2 cannot be met): natural ticks inside sim distance with a lineage bit so only edit-caused flows persist (D18). SP7a (amended by SP7a): ')).toBe(true);
     const a2 = THRESHOLDS.A2!;
     expect([a2.unsupported!.max, a2.unsettled!.max]).toEqual([0.001, 0.001]);
-    expect(r10).toContain(`the SP7a caps ${FLUID_CAP_WATER} / ${FLUID_CAP_LAVA} (water / lava, \`FLUID_CAP_WATER\` and \`FLUID_CAP_LAVA\`, beside the nearest-drop search ${FLUID_SEARCH_WATER} / ${FLUID_SEARCH_LAVA}) and the A2 readings after settle`);
+    expect(r10).toContain(`the SP7a caps 12 / 14 (water / lava, \`FLUID_CAP_WATER\` and \`FLUID_CAP_LAVA\`, beside the nearest-drop search ${FLUID_SEARCH_WATER} / ${FLUID_SEARCH_LAVA}) and the A2 readings after settle`);
     expect(r10).toContain(`against ≤ ${a2.unsupported!.max! * 100} % on every tier`);
     expect(r10).toContain('policy B needs SP7c');
   });
@@ -5094,8 +5094,6 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(spEntry('SP7c', 'SP7d'), 'observation (3) is SP7f\'s').not.toContain('cortan abruptamente');
     expect(spEntry('SP7d', 'SP7e'), 'observation (3) is SP7f\'s').not.toContain('cortan abruptamente');
     expect(spEntry('SP7f', 'SP8a'), 'observation (1) is SP7c\'s').not.toContain('a block placed across a fall');
-    // The CAP_WATER the cause names is the settle's water cap.
-    expect(FLUID_CAP_WATER).toBe(12);
     // Item 21 names both additions.
     const item21 = spec.split('\n').find((l) => l.startsWith('21. **The later SPs\' "Received from SP7b" lines**')) ?? '';
     expect(item21).toContain('At the user\'s check (Task 41, rulings R50), SP7c\'s line gains the user\'s observation (1)');

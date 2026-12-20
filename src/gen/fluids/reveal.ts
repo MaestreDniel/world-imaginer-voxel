@@ -10,14 +10,15 @@
  *   an untagged notch of sky-open water of the same shape would be a false hit, measured by `F4.springFalseHits`.
  * - **The arrival** (§3.2, D16): `arrivalTable` runs a layered breadth-first count per spring column over the
  *   settle's states, from the springs alone (standing water is not consulted: a spring state dominated by standing
- *   water reaches only standing voxels, which hold no entry). Round 0 holds the column's springs of the type within
- *   its cap of the box as (source, 0); round r + 1 applies `ruleOffers` once to every Pareto state accepted in round
- *   r (the states as they stood at the round's start: a state improved during a round is processed in the next, never
- *   early), and an offer is accepted when its distance is below the least over the codes ≤ its code among the
- *   column's states accepted so far (the settle's acceptance, restricted to one spring column). A voxel's arrival hop
- *   is the first round a state of the column is accepted there. Water runs, then lava; spring columns in world-key
- *   order (cz, then cx), so a tie keeps the lower key's column; two columns reaching one voxel are linked. A voxel
- *   whose final type is lava takes lava's candidate only (a contact is animated at the lava's arrival, §3.2).
+ *   water reaches only standing voxels, which hold no entry). Round 0 holds the column's springs of the type as
+ *   sources; round r + 1 applies `ruleOffers` once to every voxel that improved in round r, at the value it held at the
+ *   round's start (a value improved during a round is processed in the next, never early), and an offer is accepted when
+ *   it is below the value the column gave the voxel so far (the settle's acceptance, restricted to one spring column).
+ *   Only the springs of K's 3 × 3 have an offset to be named by: the settle's window is wider (SP7f), and water a spring
+ *   farther out brings gets no entry. A voxel's arrival hop is the first round a state of the column is accepted there.
+ *   Water runs, then lava; spring columns in world-key order (cz, then cx), so a tie keeps the lower key's column; two
+ *   columns reaching one voxel are linked. A voxel whose final type is lava takes lava's candidate only (a contact is
+ *   animated at the lava's arrival, §3.2).
  * - **Reads.** Every read is through `SettleSource` at world voxels inside its window (x0 ≤ x < x1, z0 ≤ z < z1,
  *   y −64 … 319); outside it a voxel is not passable and is never read, as the settle's reader (rulings R7), which
  *   the arrival reads through (`SettleWindowReader`, SP7b rulings P16). Passability is `isPassable` over `modes`
@@ -27,7 +28,7 @@
 import { HEIGHT, MIN_Y, REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS } from '../../core/constants';
 import { packRevealEntry, revealOffsetOf, revealPairBit } from '../../core/revealEntry';
 import { FLUID_LAVA, FLUID_WATER, NO_FLUID, fluidType, packFluid } from '../../world/blocks/fluid';
-import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, capOf, isPassable, ruleOffers } from '../../world/blocks/fluidRules';
+import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, OFFER_STRIDE, isPassable, ruleOffers } from '../../world/blocks/fluidRules';
 import { AIR, FLUID_MODE } from '../../world/blocks/index';
 import { createSettleWindowReader } from './settle';
 import type { SettleSource, SettleWindowReader } from './settle';
@@ -111,16 +112,11 @@ const PACK_ENTRY = packRevealEntry;
 const OFFSET_OF = revealOffsetOf;
 const PAIR_BIT = revealPairBit;
 const typeOf = fluidType;
-const CAP_OF = capOf;
 const OFFERS = ruleOffers;
+const STRIDE = OFFER_STRIDE;
 const VALUE_SOURCE = FLUID_VALUE_SOURCE;
 const NEW_READER = createSettleWindowReader;
-/** The value codes below dry (source, falling, flowing 1 … 7): one least distance per code and voxel, as the settle. */
-const CODES = FLUID_VALUE_DRY;
-/** The distance of a code no state of the spring column holds at a voxel. */
-const DIST_NONE = 255;
-/** `ruleOffers`' offer count in its return value's low 4 bits. */
-const OFFERS_COUNT = 15;
+const VALUE_DRY = FLUID_VALUE_DRY;
 
 /**
  * One column's reveal table before packing (SP7b spec §3.5): `entries[0 … count)` sorted by column voxel index (each
@@ -169,14 +165,14 @@ export interface RevealScratch {
 
 /**
  * The scratch behind `RevealScratch`: one spring column's states at a time (an open-addressing table, linear probing,
- * load ≤ 1/2, from the packed position to an entry index; per entry the least distance per code, the arrival round
+ * load ≤ 1/2, from the packed position to an entry index; per entry the column's least value, the arrival round
  * and the round it was last queued for), the double-buffered frontier with its start-of-round snapshot of the states,
  * and per flow voxel its candidate (hop, offset) and the spring columns that reach it.
  */
 class Scratch implements RevealScratch {
   readonly reader: SettleWindowReader = NEW_READER();
-  /** `ruleOffers`' output: at most 9 tuples of 5 ints (rulings P2). */
-  readonly offers = new Int32Array(45);
+  /** `ruleOffers`' output: at most 9 offers. */
+  readonly offers = new Int32Array(9 * STRIDE);
   keys: Int32Array;
   ids: Int32Array;
   mask: number;
@@ -185,15 +181,15 @@ class Scratch implements RevealScratch {
   n = 0;
   ekey: Int32Array;
   eslot: Int32Array;
-  /** Per entry e and code k, at e·CODES + k: the column's least distance with value exactly k (255: none). */
-  dist: Uint8Array;
+  /** Per entry, the column's least value there (`VALUE_DRY`: none). */
+  value: Uint8Array;
   /** The round the column first reached the entry (−1 never). */
   round: Int32Array;
   /** The round the entry was last queued for (−1 never): an entry joins a round's frontier once. */
   stamp: Int32Array;
   frontier: Int32Array;
   next: Int32Array;
-  /** The frontier's states at its round's start, at i·CODES + k for frontier position i. */
+  /** The frontier's values at its round's start, by frontier position. */
   snap: Uint8Array;
   candHop: Int32Array = new Int32Array(64);
   candOff: Uint8Array = new Uint8Array(64);
@@ -212,12 +208,12 @@ class Scratch implements RevealScratch {
     const entries = size >> 1;
     this.ekey = new Int32Array(entries);
     this.eslot = new Int32Array(entries);
-    this.dist = new Uint8Array(entries * CODES);
+    this.value = new Uint8Array(entries);
     this.round = new Int32Array(entries);
     this.stamp = new Int32Array(entries);
     this.frontier = new Int32Array(entries);
     this.next = new Int32Array(entries);
-    this.snap = new Uint8Array(entries * CODES);
+    this.snap = new Uint8Array(entries);
   }
 
   get capacity(): number { return this.keys.length; }
@@ -243,7 +239,7 @@ class Scratch implements RevealScratch {
     }
   }
 
-  /** The entry of `key`, created unreached (no state, round −1) when new. */
+  /** The entry of `key`, created unreached (dry, round −1) when new. */
   entry(key: number): number {
     let slot = this.slotOf(key);
     for (;;) {
@@ -261,7 +257,7 @@ class Scratch implements RevealScratch {
     this.ids[slot] = e;
     this.ekey[e] = key;
     this.eslot[e] = slot;
-    this.dist.fill(DIST_NONE, e * CODES, e * CODES + CODES);
+    this.value[e] = VALUE_DRY;
     this.round[e] = -1;
     this.stamp[e] = -1;
     return e;
@@ -284,12 +280,12 @@ class Scratch implements RevealScratch {
     const entries = size >> 1;
     this.ekey = widen(this.ekey, entries);
     this.eslot = widen(this.eslot, entries);
-    this.dist = widen8(this.dist, entries * CODES);
+    this.value = widen8(this.value, entries);
     this.round = widen(this.round, entries);
     this.stamp = widen(this.stamp, entries);
     this.frontier = widen(this.frontier, entries);
     this.next = widen(this.next, entries);
-    this.snap = widen8(this.snap, entries * CODES);
+    this.snap = widen8(this.snap, entries);
   }
 
   /** Sizes the per-flow-voxel candidates for `n` voxels and resets them (no candidate, no column reaching). */
@@ -316,8 +312,7 @@ export function createRevealScratch(capacity = 1 << 12): RevealScratch {
 
 /**
  * Spring column `offset`'s layered count of `type` (§3.2) into the scratch's table: round 0 holds the column's springs
- * of the type within the type's cap of `box` (Manhattan, as the settle's seed skip) as (source, 0); returns the states
- * processed (`ruleOffers` calls), 0 when the column holds no such spring.
+ * of the type as sources; returns the states processed (`ruleOffers` calls), 0 when the column holds no such spring.
  */
 function columnRounds(type: number, offset: number, sc: Scratch, springs: Int32Array, nSprings: number, box: Int32Array): number {
   sc.clear();
@@ -325,23 +320,20 @@ function columnRounds(type: number, offset: number, sc: Scratch, springs: Int32A
   const r0 = sc.reader;
   const kx = box[0]! >> 4;
   const kz = box[1]! >> 4;
-  const bx1 = box[2]! - 1;
-  const bz1 = box[3]! - 1;
-  const cap = CAP_OF(type);
   let nFront = 0;
   for (let i = 0; i < nSprings; i++) {
     const key = springs[i]!;
     const x = sc.x0 + (key % w);
     const z = sc.z0 + (((key / w) | 0) % w);
     const y = Y_MIN + ((key / (w * w)) | 0);
-    // A spring outside K's 3 × 3 may alias an offset here, but it lies 17 or more blocks out, past either cap.
-    if (OFFSET_OF((x >> 4) - kx, (z >> 4) - kz) !== offset || typeOf(r0.protoFluid(x, y, z)) !== type) continue;
-    const gx = x < box[0]! ? box[0]! - x : x > bx1 ? x - bx1 : 0;
-    const gz = z < box[1]! ? box[1]! - z : z > bz1 ? z - bz1 : 0;
-    if (gx + gz > cap) continue;
+    const dx = (x >> 4) - kx;
+    const dz = (z >> 4) - kz;
+    // A spring outside K's 3 × 3 has no offset (the packing would alias another column's).
+    if (dx < -1 || dx > 1 || dz < -1 || dz > 1) continue;
+    if (OFFSET_OF(dx, dz) !== offset || typeOf(r0.protoFluid(x, y, z)) !== type) continue;
     const e = sc.entry(key);
     if (sc.stamp[e] === 0) continue;
-    sc.dist[e * CODES + VALUE_SOURCE] = 0;
+    sc.value[e] = VALUE_SOURCE;
     sc.round[e] = 0;
     sc.stamp[e] = 0;
     sc.frontier[nFront++] = e;
@@ -350,11 +342,8 @@ function columnRounds(type: number, offset: number, sc: Scratch, springs: Int32A
   let states = 0;
   let r = 0;
   while (nFront > 0) {
-    // The frontier's states as they stood when round r began: those improved during the round wait for the next.
-    for (let i = 0; i < nFront; i++) {
-      const at = sc.frontier[i]! * CODES;
-      for (let k = 0; k < CODES; k++) sc.snap[i * CODES + k] = sc.dist[at + k]!;
-    }
+    // The frontier's values as they stood when round r began: those improved during the round wait for the next.
+    for (let i = 0; i < nFront; i++) sc.snap[i] = sc.value[sc.frontier[i]!]!;
     let nNext = 0;
     const accepted = r + 1;
     for (let i = 0; i < nFront; i++) {
@@ -362,28 +351,17 @@ function columnRounds(type: number, offset: number, sc: Scratch, springs: Int32A
       const x = sc.x0 + (key % w);
       const z = sc.z0 + (((key / w) | 0) % w);
       const y = Y_MIN + ((key / (w * w)) | 0);
-      // Every Pareto pair (code k, its distance below every lower code's) offers along its own derivation.
-      let best = DIST_NONE;
-      for (let k = 0; k < CODES; k++) {
-        const dk = sc.snap[i * CODES + k]!;
-        if (dk >= best) continue;
-        best = dk;
-        states++;
-        const count = OFFERS(type, r0, x, y, z, k, dk, out) & OFFERS_COUNT;
-        for (let o = 0; o < count * 5; o += 5) {
-          const t = sc.entry(sc.keyOf(x + out[o]!, y + out[o + 1]!, z + out[o + 2]!));
-          const v = out[o + 3]!;
-          const d = out[o + 4]!;
-          const ds = sc.dist;
-          let least = DIST_NONE;
-          for (let j = 0; j <= v; j++) if (ds[t * CODES + j]! < least) least = ds[t * CODES + j]!;
-          if (d >= least) continue;
-          ds[t * CODES + v] = d;
-          if (sc.round[t]! < 0) sc.round[t] = accepted;
-          if (sc.stamp[t] !== accepted) {
-            sc.stamp[t] = accepted;
-            sc.next[nNext++] = t;
-          }
+      states++;
+      const count = OFFERS(type, r0, x, y, z, sc.snap[i]!, out);
+      for (let o = 0; o < count * STRIDE; o += STRIDE) {
+        const t = sc.entry(sc.keyOf(x + out[o]!, y + out[o + 1]!, z + out[o + 2]!));
+        const v = out[o + 3]!;
+        if (v >= sc.value[t]!) continue;
+        sc.value[t] = v;
+        if (sc.round[t]! < 0) sc.round[t] = accepted;
+        if (sc.stamp[t] !== accepted) {
+          sc.stamp[t] = accepted;
+          sc.next[nNext++] = t;
         }
       }
     }

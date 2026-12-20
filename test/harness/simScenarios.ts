@@ -39,7 +39,7 @@ import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler, type
 import { createPermanentFlow } from '../../src/sim/permanentFlow';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../../src/sim/simAccess';
 import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, isPassable, ruleOffers, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
+import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, isPassable, OFFER_STRIDE, ruleOffers, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
 import { AIR, GRAVEL, SAND, STONE } from '../../src/world/blocks/index';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { flushSyncPart } from '../../src/workers/simHandler';
@@ -587,17 +587,13 @@ export function finiteEighths(world: SimWorld, box: ScenarioBox): number {
   return sum;
 }
 
-/** The settle's value codes per voxel (source, falling, levels 0 … 7), and "no distance". */
-const CODES = FLUID_VALUE_DRY;
-const NO_DIST = 255;
-
 /**
- * The hop per voxel (`voxelKey`) by synchronous rounds of `ruleOffers` over `world`'s proto from `sources` at
- * (source, 0) in round 0: `referenceReveal`'s replay (`refs.ts`, its `replay`), each round applying the rules once to
- * every Pareto state of the voxels that gained one in the round before, as it stood at the round's start; an offer
- * (v, d) accepted when d is below the least distance over the codes ≤ v the voxel holds so far. Water only; with no
- * other water in the fixture there is no standing world to refuse an offer. The sources read hop 0. F1's file checks
- * it equal to `referenceReveal`'s hops on the spring (`fluidSim.metric.ts`, O29), so the two cannot drift apart unseen.
+ * The hop per voxel (`voxelKey`) by synchronous rounds of `ruleOffers` over `world`'s proto from `sources` at round 0:
+ * `referenceReveal`'s replay (`refs.ts`, its `replay`), each round applying the rules once to the voxels that improved in
+ * the round before, at the value they held at the round's start; an offer accepted when it is below the voxel's value so
+ * far. Water only; with no other water in the fixture there is no standing world to refuse an offer. The sources read
+ * hop 0. F1's file checks it equal to `referenceReveal`'s hops on the spring (`fluidSim.metric.ts`, O29), so the two
+ * cannot drift apart unseen.
  */
 export function roundsReplay(world: SimWorld, sources: SimScenario['seeds']): Map<number, number> {
   const b = world.box;
@@ -609,58 +605,37 @@ export function roundsReplay(world: SimWorld, sources: SimScenario['seeds']): Ma
     protoFluid: (x, y, z) => (inside(x, y, z) ? p.fluid(x, y, z) : 0),
     nibble: (x, y, z) => (inside(x, y, z) ? p.cave(x, y, z) >> 4 : 0),
   };
-  const rows = new Map<number, Uint8Array>();
+  const values = new Map<number, number>();
   const at = new Map<number, readonly [number, number, number]>();
   const hops = new Map<number, number>();
   let front: number[] = [];
   for (const [x, y, z] of sources) {
     const k = voxelKey(x, y, z);
-    const row = new Uint8Array(CODES).fill(NO_DIST);
-    row[FLUID_VALUE_SOURCE] = 0;
-    rows.set(k, row);
+    values.set(k, FLUID_VALUE_SOURCE);
     at.set(k, [x, y, z]);
     hops.set(k, 0);
     front.push(k);
   }
-  const out = new Int32Array(45);
+  const out = new Int32Array(9 * OFFER_STRIDE);
   for (let r = 0; front.length > 0; r++) {
-    const snap = front.map((k) => rows.get(k)!.slice());
-    const next: number[] = [];
-    const queued = new Set<number>();
+    const snap = front.map((k) => values.get(k)!);
+    const next = new Set<number>();
     for (let f = 0; f < front.length; f++) {
       const [x, y, z] = at.get(front[f]!)!;
-      let best = NO_DIST;
-      for (let c = 0; c < CODES; c++) {
-        const dc = snap[f]![c]!;
-        if (dc >= best) continue;
-        best = dc;
-        const count = ruleOffers(FLUID_WATER, reader, x, y, z, c, dc, out) & 15;
-        for (let o = 0; o < 5 * count; o += 5) {
-          const tx = x + out[o]!;
-          const ty = y + out[o + 1]!;
-          const tz = z + out[o + 2]!;
-          const v = out[o + 3]!;
-          const d = out[o + 4]!;
-          const t = voxelKey(tx, ty, tz);
-          let row = rows.get(t);
-          let least = NO_DIST;
-          if (row !== undefined) for (let j = 0; j <= v; j++) least = Math.min(least, row[j]!);
-          if (d >= least) continue;
-          if (row === undefined) {
-            row = new Uint8Array(CODES).fill(NO_DIST);
-            rows.set(t, row);
-            at.set(t, [tx, ty, tz]);
-          }
-          row[v] = d;
-          if (!hops.has(t)) hops.set(t, r + 1);
-          if (!queued.has(t)) {
-            queued.add(t);
-            next.push(t);
-          }
-        }
+      const count = ruleOffers(FLUID_WATER, reader, x, y, z, snap[f]!, out);
+      for (let o = 0; o < OFFER_STRIDE * count; o += OFFER_STRIDE) {
+        const tx = x + out[o]!;
+        const ty = y + out[o + 1]!;
+        const tz = z + out[o + 2]!;
+        const t = voxelKey(tx, ty, tz);
+        if (out[o + 3]! >= (values.get(t) ?? FLUID_VALUE_DRY)) continue;
+        values.set(t, out[o + 3]!);
+        at.set(t, [tx, ty, tz]);
+        if (!hops.has(t)) hops.set(t, r + 1);
+        next.add(t);
       }
     }
-    front = next;
+    front = [...next];
   }
   return hops;
 }

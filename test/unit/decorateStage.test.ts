@@ -8,9 +8,9 @@
  * an overlay that writes a state emitting light (SP5a D23; SP5b lever 18f): generated terrain holds no emitter, so an
  * overlay of anything else gives L's block-light scan nothing to find.
  * SP7a (spec §4.2, D22, D23): D's settle at step 2 on synthetic 5 × 5 stores built through `setProto`: the in-column
- * seeds through aux B's `seedSections`, the 40 boundaries' cross-column seeds (SP7f: the window is `SETTLE_RADIUS` columns), the cap, the shared and replaced
- * entries, the generated-fluid layer, the overlay on settled output, the heightmaps counting a waterfall, the stops, and
- * Review Focus 5's missing source column.
+ * seeds through aux B's `seedSections`, the 40 boundaries' cross-column seeds (SP7f: the window is `SETTLE_RADIUS`
+ * columns), a run from the window's far side, the shared and replaced entries, the generated-fluid layer, the overlay on
+ * settled output, the heightmaps counting a waterfall, the stops, and Review Focus 5's missing source column.
  * SP7b (spec §3.3, §3.5, D19): D's step 2b, the reveal table of the springs found in the window: the springs and entries
  * `decorateStatsInto` reports on `SETTLE_WINDOWS[0]`'s spring column, and no slot (`REC_REVEAL` −1) for a column with no
  * spring in its window or none of whose voxels a spring's flow enters (rulings P13).
@@ -550,22 +550,22 @@ describe("D's settle (SP7a spec §4.2, D22, D23)", () => {
     for (const [lx, y, lz] of spills) expect(s.final(KX, KZ)!.fluid(lx, y, lz)).toBe(water(1));
   });
 
-  test('the cap: a front from a source at x = −12 relative to K down a staircase reaches K\'s x = 0 voxel at the cap (bit 6), and from x = −13 does not (rulings P16)', () => {
+  test('no limit inside the window: down a staircase a source 29 blocks west of K reaches it at level 1; one 33 blocks west is outside the 5 × 5', () => {
     /** Rock, with a staircase corridor at z = Z0 + 5 descending toward +x from a source at x = X0 + d (y 100 − ⌊(x − X0 − d)/2⌋). */
     const stair = (d: number) => (x: number, y: number, z: number): number => {
       const u = x - (X0 + d);
       if (z !== Z0 + 5 || u < 0 || y < 100 - (u >> 1) || y > 101) return STONE << 8;
       return u === 0 && y === 100 ? (AIR << 8) | WATER_SOURCE : AIR << 8;
     };
-    const near = synthetic(stair(-12));
+    const near = synthetic(stair(-29));
     runD(near);
     const f = near.final(KX, KZ)!;
-    // As settle.test.ts' staircase at x = 12: level 2 on the step, a falling voxel at distance 12 below it with bit 6.
-    expect(f.fluid(0, 95, 5)).toBe(water(2));
-    expect(f.fluid(0, 94, 5)).toBe(water(0, true, true));
-    for (let y = 80; y <= 101; y++) expect([y, f.fluid(1, y, 5)]).toEqual([y, NO_FLUID]);
+    // As settle.test.ts' staircase at x = 29, an odd step: level 1 beside the last fall, then level 2 and the next fall.
+    expect(f.fluid(0, 86, 5)).toBe(water(1));
+    expect(f.fluid(1, 86, 5)).toBe(water(2));
+    expect(f.fluid(1, 85, 5)).toBe(water(0, true));
 
-    const far = synthetic(stair(-13));
+    const far = synthetic(stair(-33));
     const r = runD(far);
     expect(r.changed).toBe(0);
     const base = far.table.find(KX, KZ);

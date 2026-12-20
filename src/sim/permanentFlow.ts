@@ -1,8 +1,9 @@
 /**
- * The permanent derivation (SP7c spec §3.3, §3.6, D19, D3, D5), owned by the sim worker: the settle's worklist (SP7a
- * spec §4.1-§4.2; the Pareto loop and the acceptance of `gen/fluids/settle.ts`, mirrored here, never imported, so the
- * settle stays untouched) over the world as it was at the tick's start, read through §3.1's runtime reader (the caller
- * binds it), with `ruleOffers` (`world/blocks/fluidRules.ts`) as its rules, never a copy. Water only (§3.7).
+ * The permanent derivation (SP7c spec §3.3, §3.6, D19, D3, D5), owned by the sim worker: the settle's worklist as it was
+ * before SP7f (SP7a spec §4.1-§4.2: one least distance per value code) over the world as it was at the tick's start,
+ * read through §3.1's runtime reader (the caller binds it), with `cappedWaterOffers` (`world/blocks/cappedOffers.ts`,
+ * the rule and its limit of 12 blocks) as its rules, never a copy. Generated water has no limit since SP7f, so this ends
+ * short of it where a run passes 12 blocks, until SP7f's local rule replaces it. Water only (§3.7).
  * - **Reads.** Through a wrapper over the caller's reader that answers `block` outside the window `win` (x0 ≤ x < x1,
  *   z0 ≤ z < z1, y −64 … 319; a column's 3 × 3), proto fluid `NO_FLUID` there, as the settle's window reader does.
  * - **State.** Per voxel the settle's pairs: one least horizontal distance per value code (`FLUID_VALUE_SOURCE` 0,
@@ -11,26 +12,27 @@
  *   fluid voxel is a source) starts as (source, 0), any other as dry; so a lake's standing sources are touched but
  *   never beaten, and count for the new-source rule (§3.6) as they do in the settle.
  * - **Seeds** (the caller's: the standing permanent proto sources, filtered by `feedsOut`): a seed holding no water
- *   source in the reader's proto, or farther than the cap 12 (Manhattan) from `box`, is skipped (`settle.ts`' seed
- *   rule). A lake's sources are never passed, so they never offer (§3.3, as SP7b's phase 1 withholds the springs);
- *   with no seed nothing pops, so two flows feeding each other with no source behind them get no pair.
- * - **Propagation** (Spec correction 9). A pop applies `ruleOffers` once per Pareto pair (a code whose distance is
+ *   source in the reader's proto, or farther than the cap 12 (Manhattan) from `box`, is skipped. A lake's sources are
+ *   never passed, so they never offer (§3.3, as SP7b's phase 1 withholds the springs); with no seed nothing pops, so
+ *   two flows feeding each other with no source behind them get no pair.
+ * - **Propagation** (Spec correction 9). A pop applies the rule once per Pareto pair (a code whose distance is
  *   below every lower code's), recording bit 6 from the first (lowest) pair's cap flag. Each offer (t, v, d) is dropped
  *   when t holds lava; when t did not hold permanent water at the tick's start it is kept as t's **pull** if it is
  *   below t's pull (least code, then distance); when t held permanent or untouched generated water (`passes`) it is
  *   accepted when d is below t's least distance over the codes ≤ v, and pushed. Any other offer (a dry voxel, finite
  *   water the sim or a user wrote) is not pushed. Pulls never create pairs. Rule 2 derives through all generated water,
  *   a lake spill's fuller voxels included, so permanent flow beyond them does not recede at its first touch.
- * - **Result.** `derivedByte` is the lowest pair's byte with bit 6 as the settle sets it (the voxel's value is its
+ * - **Result.** `derivedByte` is the lowest pair's byte with bit 6 where the cap cuts it (the voxel's value is its
  *   lowest pair, whose distance is the largest, so only it can be at the cap); `pullByte`/`pullCode` the pull. Both
  *   answer only inside `box`. The rules are monotone, so the pairs are their least fixed point whatever the pop order:
- *   on an untouched world, with the same seeds, the settle's bytes (§3.6: a woken fixed point equals the settle's for
- *   the sources still standing).
+ *   on an untouched world, with the same seeds, the settle's bytes where no run passes 12 blocks (§3.6: a woken fixed
+ *   point equals the settle's for the sources still standing).
  * Tables grow by doubling and are reused; each `derive` clears the last result. Allocation-free once grown.
  */
 import { HEIGHT, MIN_Y } from '../core/constants';
+import { WATER_DENSITY_DIST, cappedWaterOffers } from '../world/blocks/cappedOffers';
 import { FLUID_WATER, NO_FLUID, fluidType, packFluid } from '../world/blocks/fluid';
-import { FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, capOf, ruleOffers } from '../world/blocks/fluidRules';
+import { FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE } from '../world/blocks/fluidRules';
 import type { FluidRuleReader } from '../world/blocks/fluidRules';
 
 // Imported values are read through top-level aliases (hot module: vitest turns an import binding into a getter).
@@ -43,8 +45,8 @@ const pack = packFluid;
 const VALUE_DRY = FLUID_VALUE_DRY;
 const VALUE_FALLING = FLUID_VALUE_FALLING;
 const VALUE_SOURCE = FLUID_VALUE_SOURCE;
-const OFFERS = ruleOffers;
-const CAP = capOf(FLUID_WATER);
+const OFFERS = cappedWaterOffers;
+const CAP = WATER_DENSITY_DIST;
 
 /** The distance of a code no derivation gave. */
 const DIST_DRY = 255;
@@ -53,7 +55,7 @@ const CODES = VALUE_DRY;
 /** `flags` bits: in the worklist; the cap flag (bit 6) from the voxel's last pop. */
 const FLAG_QUEUED = 1;
 const FLAG_UNSETTLED = 2;
-/** `ruleOffers`' cap bit in its return value; the low 4 bits count the offers. */
+/** `cappedWaterOffers`' cap bit in its return value; the low 4 bits count the offers. */
 const OFFERS_CAP = 16;
 const OFFERS_COUNT = 15;
 /** The packed keys' bound: 384·wx·wz keys must fit an Int32. */
@@ -89,7 +91,7 @@ export interface PermanentFlow {
   run(w: PermanentWorld, maxPops: number): number;
   /** The voxels queued and not yet popped (0 once a derivation is complete). */
   readonly pending: number;
-  /** The lowest pair's byte, bit 6 as the settle sets it; −1 without a pair (or outside the box). */
+  /** The lowest pair's byte, bit 6 where the cap cuts it; −1 without a pair (or outside the box). */
   derivedByte(x: number, y: number, z: number): number;
   /** The pull's byte, bits 6 and 7 clear; −1 without a pull (or outside the box). */
   pullByte(x: number, y: number, z: number): number;
@@ -163,7 +165,7 @@ class Flow implements PermanentFlow {
   queue: Int32Array;
   qHead = 0;
   qLen = 0;
-  /** `ruleOffers`' output: at most 9 tuples of 5 ints. */
+  /** `cappedWaterOffers`' output: at most 9 tuples of 5 ints. */
   readonly offers = new Int32Array(45);
   readonly reader = new WindowedReader();
   // The window (key layout) and the box of the last derive.
@@ -325,7 +327,7 @@ class Flow implements PermanentFlow {
   }
 
   /**
-   * Water's least fixed point from the queued seeds (`settle.ts`' Pareto loop and acceptance), at most `maxPops` pops of
+   * Water's least fixed point from the queued seeds (the module comment's propagation), at most `maxPops` pops of
    * it; returns the pops.
    */
   fixedPoint(w: PermanentWorld, maxPops: number): number {
@@ -351,7 +353,7 @@ class Flow implements PermanentFlow {
         const dk = this.dist[e * CODES + k]!;
         if (dk >= best) continue;
         best = dk;
-        const ret = OFFERS(WATER, r, x, y, z, k, dk, out);
+        const ret = OFFERS(r, x, y, z, k, dk, out);
         if (first) {
           const flags = this.flags[e]! & ~FLAG_QUEUED;
           this.flags[e] = (ret & OFFERS_CAP) !== 0 ? flags | FLAG_UNSETTLED : flags & ~FLAG_UNSETTLED;

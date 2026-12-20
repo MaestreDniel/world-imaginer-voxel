@@ -10,8 +10,8 @@
  * never mix); a water front enters abyss air as any other (D4 as amended, rulings R23: no abyss stop).
  */
 import {
-  CORNER_DRY, CORNER_FULL, CORNER_SOLID, FLUID_CAP_LAVA, FLUID_CAP_WATER, FLUID_LAST_LEVEL_LAVA, FLUID_LAST_LEVEL_WATER,
-  FLUID_SEARCH_LAVA, FLUID_SEARCH_WATER, FLUID_STEP_LAVA, FLUID_STEP_WATER,
+  CORNER_DRY, CORNER_FULL, CORNER_SOLID, FLUID_LAST_LEVEL_LAVA, FLUID_LAST_LEVEL_WATER, FLUID_SEARCH_LAVA, FLUID_SEARCH_WATER,
+  FLUID_STEP_LAVA, FLUID_STEP_WATER,
 } from '../../core/constants';
 import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidLevel, fluidType } from './fluid';
 import { AIR, FLUID_MODE, FULL_FACES, PASS } from './index';
@@ -21,8 +21,6 @@ import { FACE_DOWN, FLUID_MODE_BLOCK, PASS_OPAQUE } from './kinds';
 const DRY = CORNER_DRY;
 const FULL = CORNER_FULL;
 const SOLID = CORNER_SOLID;
-const CAP_WATER = FLUID_CAP_WATER;
-const CAP_LAVA = FLUID_CAP_LAVA;
 const LAST_WATER = FLUID_LAST_LEVEL_WATER;
 const LAST_LAVA = FLUID_LAST_LEVEL_LAVA;
 const SEARCH_WATER = FLUID_SEARCH_WATER;
@@ -59,8 +57,6 @@ export function isPassable(state: number, modes: ArrayLike<number> = MODES): boo
   return state === AIR_STATE || modes[state] !== MODE_BLOCK;
 }
 
-/** The horizontal distance cap of a front (water 12, lava 14). */
-export function capOf(type: number): number { return type === LAVA ? CAP_LAVA : CAP_WATER; }
 /** The nearest-drop search reach (water 4, lava 2). */
 export function searchOf(type: number): number { return type === LAVA ? SEARCH_LAVA : SEARCH_WATER; }
 /** The level step per block sideways (water 1, lava 2). */
@@ -301,56 +297,51 @@ export function shareEighths(n: number, sides: Int32Array, out: Int32Array, lead
   }
 }
 
+/** The ints of one offer in `ruleOffers`' output: dx, dy, dz, value. */
+export const OFFER_STRIDE = 4;
+const STRIDE = OFFER_STRIDE;
+
 /** Writes one offer tuple at tuple index n. */
-function put(out: Int32Array, n: number, dx: number, dy: number, dz: number, value: number, dist: number): void {
-  const o = n * 5;
+function put(out: Int32Array, n: number, dx: number, dy: number, dz: number, value: number): void {
+  const o = n * STRIDE;
   out[o] = dx;
   out[o + 1] = dy;
   out[o + 2] = dz;
   out[o + 3] = value;
-  out[o + 4] = dist;
 }
 
 /**
- * One application of §4.1's rules at a voxel u holding (`value`, `dist`) of `type` (SP7a spec §4.1, D22): writes u's
- * offers into `out` as 5-int tuples (dx, dy, dz, value, dist), at most 9 (the fall, four spreads, four new sources;
- * rulings P2: `out` holds 45 ints), and returns their count, plus 16 when u sits at the cap with a passable spread
- * target (u's `unsettled`). Every fluid read is the proto's (`r.protoFluid`); a voxel holding the other type's proto
- * fluid is `block`; abyss air is no exception (rulings R23).
- * - **Fall:** the voxel below, when passable and not a proto source of `type`: (falling, dist).
+ * One application of §4.1's rules at a voxel u holding `value` of `type` (SP7a spec §4.1, D22; with no distance limit,
+ * SP7f spec §6.1): writes u's offers into `out` as tuples of `OFFER_STRIDE` ints (dx, dy, dz, value), at most 9 (the
+ * fall, four spreads, four new sources: 36 ints), and returns their count. Every fluid read is the proto's
+ * (`r.protoFluid`); a voxel holding the other type's proto fluid is `block`; abyss air is no exception (rulings R23).
+ * - **Fall:** the voxel below, when passable and not a proto source of `type`: falling.
  * - **Spread:** when u is a source, or its voxel below is not passable or holds `type` in the proto: level k (0 for a
- *   source or falling u, its level otherwise) spreads `nextLevel(type, k)` at dist + 1 to the sides in
- *   `nearestDropDirsFor` (its search skips the type's own proto sources; every open side when 0); at the cap nothing
- *   spreads, and u is flagged when a target exists.
+ *   source or falling u, its level otherwise) spreads `nextLevel(type, k)` to the sides in `nearestDropDirsFor` (its
+ *   search skips the type's own proto sources; every open side when 0).
  * - **New sources** (water, when u is a proto water source): each passable proto-dry side with ≥ 2 horizontal proto
- *   water sources beside it (u among them) and a solid voxel or a proto water source below: (source, dist + 1).
+ *   water sources beside it (u among them) and a solid voxel or a proto water source below: source.
+ * A lower value offers everything a higher one does, so a fixed point need keep only the least value of a voxel.
  * The settle, its reference and A2 call this, never a copy of the rules; SP7c's sim applies it to a scheduled voxel.
  */
-export function ruleOffers(type: number, r: FluidRuleReader, x: number, y: number, z: number, value: number, dist: number, out: Int32Array): number {
+export function ruleOffers(type: number, r: FluidRuleReader, x: number, y: number, z: number, value: number, out: Int32Array): number {
   const water = type === WATER;
   const other = water ? LAVA : WATER;
   let n = 0;
-  let flags = 0;
   const belowOpen = openFor(r, other, x, y - 1, z);
   const belowProto = r.protoFluid(x, y - 1, z);
   const belowHolds = typeOf(belowProto) === type;
   if (belowOpen && !(belowHolds && isSourceOf(belowProto, type))) {
-    put(out, n++, 0, -1, 0, FLUID_VALUE_FALLING, dist);
+    put(out, n++, 0, -1, 0, FLUID_VALUE_FALLING);
   }
   if (value === FLUID_VALUE_SOURCE || !belowOpen || belowHolds) {
     const next = nextLevel(type, value <= FLUID_VALUE_FALLING ? 0 : value - 1);
     if (next >= 0) {
       const dirs = dropDirs(type, r, other, x, y, z, searchOf(type), false);
-      let targets = 0;
       for (let f = 0; f < 4; f++) {
-        const sx = x + SIDE_DX[f]!;
-        const sz = z + SIDE_DZ[f]!;
-        if (dirs === 0 ? !openFor(r, other, sx, y, sz) : (dirs & (1 << f)) === 0) continue;
-        targets |= 1 << f;
-      }
-      if (targets !== 0) {
-        if (dist >= capOf(type)) flags = 16;
-        else for (let f = 0; f < 4; f++) if ((targets & (1 << f)) !== 0) put(out, n++, SIDE_DX[f]!, 0, SIDE_DZ[f]!, 1 + next, dist + 1);
+        const dx = SIDE_DX[f]!;
+        const dz = SIDE_DZ[f]!;
+        if (dirs === 0 ? openFor(r, other, x + dx, y, z + dz) : (dirs & (1 << f)) !== 0) put(out, n++, dx, 0, dz, 1 + next);
       }
     }
   }
@@ -362,8 +353,8 @@ export function ruleOffers(type: number, r: FluidRuleReader, x: number, y: numbe
       if (openFor(r, other, tx, y - 1, tz) && !isSourceOf(r.protoFluid(tx, y - 1, tz), WATER)) continue;
       let sources = 0;
       for (let g = 0; g < 4; g++) if (isSourceOf(r.protoFluid(tx + SIDE_DX[g]!, y, tz + SIDE_DZ[g]!), WATER)) sources++;
-      if (sources >= 2) put(out, n++, SIDE_DX[f]!, 0, SIDE_DZ[f]!, FLUID_VALUE_SOURCE, dist + 1);
+      if (sources >= 2) put(out, n++, SIDE_DX[f]!, 0, SIDE_DZ[f]!, FLUID_VALUE_SOURCE);
     }
   }
-  return n + flags;
+  return n;
 }

@@ -28,7 +28,6 @@
  * SP7f's old world (Task 1; its spec §9, D7): a version 10 world (`test/fixtures/world-v10.json`, `test/harness/v10World.ts`)
  * saved beside cut water fronts: a stone where the lengthened stream will run, a dam with its water still receding (so
  * the save holds ticks) and a finite residue. It opens with its blocks, the receded water gone and the residue kept.
- * `WRITE_V10_WORLD=1` (a one-off, run at `GENERATOR_VERSION` 10) writes the fixture from the code.
  */
 import { expect, test } from 'vitest';
 import { CAVE_KIND, caveKindOf, GENERATOR_VERSION } from '../../src/core/constants';
@@ -69,7 +68,7 @@ import { gv9SurfaceTrees } from '../harness/gv9Trees';
 import { openPersistWorld } from '../harness/persistWorld';
 import { genRegion } from '../harness/region';
 import { sp5cTrees } from '../harness/sp5cTrees';
-import { makeV10World, readV10World, V10, writeV10World } from '../harness/v10World';
+import { readV10World, V10 } from '../harness/v10World';
 import { quadsOf } from '../unit/fixtures/padded';
 
 const MiB = 1 << 20;
@@ -580,8 +579,4 @@ test('a version 10 world at a lengthened front (SP7f spec §9): stone, dam, fini
   } finally {
     w.dispose();
   }
-});
-
-test.runIf(process.env['WRITE_V10_WORLD'] === '1')('writes the version 10 fixture', async () => {
-  writeV10World(await makeV10World());
 });

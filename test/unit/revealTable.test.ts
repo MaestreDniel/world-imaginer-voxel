@@ -10,8 +10,8 @@
  *   none in the proto (a spring-flow voxel);
  * - the table is the proto's only: a column freed and regenerated through T and D holds a byte-identical slot, and a
  *   re-D on a live record (`reopenColumn(cx, cz, 1)`, D again) keeps one slot (§3.5's record line).
- * One region, generated once: `SETTLE_WINDOW_GOLDEN`'s 6 × 6 interior decorated from its own 3 × 3s on the 8 × 8 window
- * grown by one ring, as the golden builds it (`settleWindowWaterDigest`).
+ * One region, generated once: `SETTLE_WINDOW_GOLDEN`'s 6 × 6 interior decorated from its own 5 × 5s, T on the interior
+ * grown by two rings (10 × 10), as the golden builds it (`settleWindowWaterDigest`).
  */
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, test } from 'vitest';

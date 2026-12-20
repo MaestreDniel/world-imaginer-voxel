@@ -5,7 +5,7 @@
  * - `restState` runs the tick engine over a site (`storeSimRunOf`, 32 × 32 columns, nothing parked by a disc) through its
  *   phases: every interior permanent voxel woken, each of the site's breaks, 250 random edits beside permanent flows. The
  *   interior is the region less `REST_MARGIN` columns, so the classes of every voxel read there find their protos.
- * - `auditRest` then compares the world with its **reference**: the settle without a distance cap (`sparseSettle`) of the
+ * - `auditRest` then compares the world with its **reference**: the settle (`sparseSettle`) of the
  *   permanent sources that still stand, over the blocks as they are. Codes are the settle's, the lower the fuller. Lava
  *   stops the reference; small water does not, unless it is a source of its own, which stands and gives nothing.
  * - The fixtures (`pumpScenario`, `stallScenario`, `mixedPoolScenario`) hold the three known faults of the runtime's water
@@ -253,7 +253,6 @@ export function auditRest(run: StoreSimRun, interior: WaterBox): RestAudit {
       return !isSource(x, y, z) || w.classAt(x, y, z) !== CLASS_PERMANENT;
     }, w.column).water;
     const settle = (shut: ReadonlySet<number>): Map<number, number> => sparseSettle(FLUID_WATER, w.rules, seeds, at, keyOf, {
-      capped: false,
       through: (k) => {
         if (shut.has(k)) return false;
         const b = w.value(...at(k)) & 0xFF;

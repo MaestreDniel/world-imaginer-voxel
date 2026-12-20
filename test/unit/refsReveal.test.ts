@@ -262,6 +262,7 @@ describe('one fixed-point computation per tile (rulings P11)', () => {
   });
 
   test("settleRegion by tiles of 2 × 2 chunks equals the whole region's: the bytes, A2's origins and the replay", () => {
+    // Both spills end within 7 blocks of their falls, so no run enters a tile from beyond its grown edge.
     const { view, springs } = viewOf(twoColumnsEast());
     const run = (tile: number) => {
       const reveal: SettleReveal = { springs: revealSpringList(view, springs), hops: new Map(), columns: new Map(), reach: new Map(), replayMs: 0, rssPeakMB: 0 };

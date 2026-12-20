@@ -8,9 +8,9 @@
  *   the in-column seeds of each window column's sections that its aux B `seedSections` names (rescanned with
  *   `isInColumnSeed`; every section when a column has no aux B), plus the cross-column seeds of the 40 boundaries between
  *   the window's columns (a fluid voxel beside a seed target across the boundary, `isSeedTarget`), section pairs whose
- *   fluid is uniform on both sides with nothing to tell apart skipped; every seed goes to `settleWindow` (its cap skip
- *   drops the far ones, rulings P17) over a `SettleSource` reading the window's proto views' sections (no region copy),
- *   with K as the box; `stop()` is polled inside it once per 1,024 visits.
+ *   fluid is uniform on both sides with nothing to tell apart skipped; every seed goes to `settleWindow` over a
+ *   `SettleSource` reading the window's proto views' sections (no region copy), with K as the box; `stop()` is polled
+ *   inside it once per 1,024 visits.
  *   K's changed voxels land in a per-section scratch over the proto fluid. A stop anywhere writes nothing. The springs
  *   among the seeds (`findSprings`, SP7b spec §3.4) go to the settle as its spring seeds, so it runs in two phases (the
  *   springs withheld, then added; the same bytes, SP7b D17) and reports K's spring flow; a window with no spring runs
@@ -19,8 +19,8 @@
  *   `w.shareFinal(sy, ZERO_LIGHT)` (the final blocks, fluid and cave share the proto slots; the all-zero light is
  *   uniform and stores no slot, SP4a spec §2.5), then for each section the settle changed `w.replaceFluid` (copy-on-
  *   write: blocks and cave stay shared) and `w.setGeneratedFluid` (the layer references the settled entry). An
- *   unchanged section stays shared and carries no bit 6, since the proto carries none (§1.7); bit 6 in the final set
- *   marks only truncated fronts and contacts (§4.1).
+ *   unchanged section stays shared and carries no bit 6, since the proto carries none (§1.7); bit 6 in the settled
+ *   bytes marks only the water/lava contacts (§4.1; SP7f spec §6.1).
  * - Step 2b, the reveal table (SP7b spec §3.3, §3.5, D19), after the settled writes and before the overlay, so it is
  *   the proto's alone: with a spring in the window and spring flow in K, `arrivalTable` gives each of K's spring-flow
  *   voxels its arrival hop, and its words (`packRevealWords`) go to `w.setRevealTable`; a column with no entry (and not
@@ -405,9 +405,9 @@ export function decorateStatsInto(out: Int32Array): void {
 
 /**
  * Decorates column K = (nb.cx, nb.cz) through `w` (a writer of K reopened at Proto): the steps over the 3 × 3, the
- * settle over the 5 × 5, the shares and the settled sections with their generated-fluid layer, the reveal table (SP7b), the overlay
- * of `diff` (SP5a; null, the default, overlays nothing) and the final heightmaps. False, with nothing written, as soon
- * as `stop()` returns true.
+ * settle over the 5 × 5, the shares and the settled sections with their generated-fluid layer, the reveal table (SP7b),
+ * the overlay of `diff` (SP5a; null, the default, overlays nothing) and the final heightmaps. False, with nothing
+ * written, as soon as `stop()` returns true.
  */
 export function decorateStage(ctx: GenContext, nb: NeighborhoodReaderT, w: ColumnWriterT, stop: () => boolean, diff: ColumnDiffT | null = null): boolean {
   void ctx; // The features' placements read the seed and params (master §3.12); none exist yet.

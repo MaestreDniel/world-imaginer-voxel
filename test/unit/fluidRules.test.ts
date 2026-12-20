@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'vitest';
 import {
-  CAVE_BIOME, CORNER_DRY, CORNER_FULL, CORNER_SOLID, FLUID_CAP_LAVA, FLUID_CAP_WATER, FLUID_LAST_LEVEL_LAVA, FLUID_LAST_LEVEL_WATER,
-  FLUID_SEARCH_LAVA, FLUID_SEARCH_WATER, FLUID_STEP_LAVA, FLUID_STEP_WATER,
+  CAVE_BIOME, CORNER_DRY, CORNER_FULL, CORNER_SOLID, FLUID_LAST_LEVEL_LAVA, FLUID_LAST_LEVEL_WATER, FLUID_SEARCH_LAVA,
+  FLUID_SEARCH_WATER, FLUID_STEP_LAVA, FLUID_STEP_WATER,
 } from '../../src/core/constants';
 import {
   FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, volumeOf, WATER_SOURCE,
 } from '../../src/world/blocks/fluid';
 import {
-  capOf, cornerDrop, cornerHeight, FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, lastLevelOf, nearestDropDirs,
-  nearestDropDirsFor, nearestRoomDirs, nextLevel, occludesDown, ruleOffers, searchOf, shareEighths, splitV0V2, stepOf, surfaceHeight,
-  type FluidRuleReader, type PassableReader, type RoomReader,
+  cornerDrop, cornerHeight, FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, lastLevelOf, nearestDropDirs,
+  nearestDropDirsFor, nearestRoomDirs, nextLevel, occludesDown, OFFER_STRIDE, ruleOffers, searchOf, shareEighths, splitV0V2, stepOf,
+  surfaceHeight, type FluidRuleReader, type PassableReader, type RoomReader,
 } from '../../src/world/blocks/fluidRules';
 import { AIR, GLASS, STONE, TORCH } from '../../src/world/blocks/index';
 import { FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_WEST } from '../../src/world/blocks/kinds';
@@ -49,22 +49,21 @@ class Grid implements FluidRuleReader {
   nibble(x: number, y: number, z: number): number { return this.nibbles.get(Grid.key(x, y, z)) ?? 0; }
 }
 
-/** The offers as `dx,dy,dz,value,dist` strings, sorted, and the returned flags. */
-function offers(type: number, r: FluidRuleReader, x: number, y: number, z: number, value: number, dist: number, size = 45): { list: string[]; count: number; unsettled: boolean } {
-  const out = new Int32Array(size);
-  const ret = ruleOffers(type, r, x, y, z, value, dist, out);
-  const count = ret & 15;
+/** The offers as `dx,dy,dz,value` strings, sorted, and their count. */
+function offers(type: number, r: FluidRuleReader, x: number, y: number, z: number, value: number): { list: string[]; count: number } {
+  const out = new Int32Array(9 * OFFER_STRIDE);
+  const count = ruleOffers(type, r, x, y, z, value, out);
   const list: string[] = [];
-  for (let i = 0; i < count; i++) list.push(Array.from(out.subarray(i * 5, i * 5 + 5)).join(','));
-  return { list: list.sort(), count, unsettled: (ret & 16) !== 0 };
+  for (let i = 0; i < count; i++) list.push(Array.from(out.subarray(i * OFFER_STRIDE, (i + 1) * OFFER_STRIDE)).join(','));
+  return { list: list.sort(), count };
 }
 
 describe('fluidRules: the numbers (SP7a spec §4.1, D22)', () => {
-  test('caps 12 / 14, searches 4 / 2, steps 1 / 2, last levels 7 / 6', () => {
-    expect([FLUID_CAP_WATER, FLUID_CAP_LAVA, FLUID_SEARCH_WATER, FLUID_SEARCH_LAVA]).toEqual([12, 14, 4, 2]);
+  test('searches 4 / 2, steps 1 / 2, last levels 7 / 6', () => {
+    expect([FLUID_SEARCH_WATER, FLUID_SEARCH_LAVA]).toEqual([4, 2]);
     expect([FLUID_STEP_WATER, FLUID_STEP_LAVA, FLUID_LAST_LEVEL_WATER, FLUID_LAST_LEVEL_LAVA]).toEqual([1, 2, 7, 6]);
-    expect([capOf(FLUID_WATER), searchOf(FLUID_WATER), stepOf(FLUID_WATER), lastLevelOf(FLUID_WATER)]).toEqual([12, 4, 1, 7]);
-    expect([capOf(FLUID_LAVA), searchOf(FLUID_LAVA), stepOf(FLUID_LAVA), lastLevelOf(FLUID_LAVA)]).toEqual([14, 2, 2, 6]);
+    expect([searchOf(FLUID_WATER), stepOf(FLUID_WATER), lastLevelOf(FLUID_WATER)]).toEqual([4, 1, 7]);
+    expect([searchOf(FLUID_LAVA), stepOf(FLUID_LAVA), lastLevelOf(FLUID_LAVA)]).toEqual([2, 2, 6]);
   });
 
   test('nextLevel: water +1 up to 7, lava 0 → 2 → 4 → 6, −1 past the last level', () => {
@@ -226,13 +225,13 @@ describe('fluidRules: the nearest-drop search skips the fluid\'s own proto sourc
     const g = pool();
     expect(nearestDropDirsFor(FLUID_WATER, g, -1, 0, 0)).toBe(E);
     // ruleOffers' spread takes the same sides: one level-1 offer toward the step, none into the pool.
-    expect(offers(FLUID_WATER, g, -1, 0, 0, FLUID_VALUE_SOURCE, 0).list).toEqual([`1,0,0,${flowing(1)},1`]);
+    expect(offers(FLUID_WATER, g, -1, 0, 0, FLUID_VALUE_SOURCE).list).toEqual([`1,0,0,${flowing(1)}`]);
   });
 
   test('a source inside the pool has no searchable side: no drop (0), so it offers to every open side (its own sources)', () => {
     const g = pool();
     expect(nearestDropDirsFor(FLUID_WATER, g, -3, 0, 0)).toBe(0);
-    expect(offers(FLUID_WATER, g, -3, 0, 0, FLUID_VALUE_SOURCE, 0).count).toBe(4);
+    expect(offers(FLUID_WATER, g, -3, 0, 0, FLUID_VALUE_SOURCE).count).toBe(4);
   });
 
   test('a pool enclosed by solid still spreads nothing outward: every offer targets one of its own sources', () => {
@@ -240,7 +239,7 @@ describe('fluidRules: the nearest-drop search skips the fluid\'s own proto sourc
     for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) g.setFluid(x, 0, z, WATER_SOURCE);
     for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) if (Math.abs(x) === 2 || Math.abs(z) === 2) g.setSolid(x, 0, z);
     expect(nearestDropDirsFor(FLUID_WATER, g, 1, 0, 0)).toBe(0);
-    const o = offers(FLUID_WATER, g, 1, 0, 0, FLUID_VALUE_SOURCE, 0);
+    const o = offers(FLUID_WATER, g, 1, 0, 0, FLUID_VALUE_SOURCE);
     expect(o.count).toBeGreaterThan(0);
     for (const t of o.list) {
       const [dx, , dz] = t.split(',').map(Number);
@@ -263,7 +262,7 @@ describe('fluidRules: the nearest-drop search skips the fluid\'s own proto sourc
     const g = new Grid().setOpen(1, -1, 0);
     for (const x of [-2, -1]) g.setFluid(x, 0, 0, LAVA_SOURCE).setOpen(x, -1, 0).setFluid(x, -1, 0, LAVA_SOURCE);
     expect(nearestDropDirsFor(FLUID_LAVA, g, -1, 0, 0)).toBe(E);
-    expect(offers(FLUID_LAVA, g, -1, 0, 0, FLUID_VALUE_SOURCE, 0).list).toEqual([`1,0,0,${flowing(2)},1`]);
+    expect(offers(FLUID_LAVA, g, -1, 0, 0, FLUID_VALUE_SOURCE).list).toEqual([`1,0,0,${flowing(2)}`]);
   });
 
   test('the drop test is unchanged: the fluid\'s own proto source under a searched voxel makes it a drop', () => {
@@ -274,126 +273,109 @@ describe('fluidRules: the nearest-drop search skips the fluid\'s own proto sourc
 });
 
 describe('fluidRules: ruleOffers, one step of §4.1\'s rules (D22)', () => {
-  test('a source on a plane: four level-1 offers at distance 1', () => {
+  test('a source on a plane: four level-1 offers', () => {
     const g = new Grid().setFluid(0, 0, 0, WATER_SOURCE);
-    const o = offers(FLUID_WATER, g, 0, 0, 0, FLUID_VALUE_SOURCE, 0);
-    expect(o.unsettled).toBe(false);
-    expect(o.list).toEqual([`-1,0,0,${flowing(1)},1`, `0,0,-1,${flowing(1)},1`, `0,0,1,${flowing(1)},1`, `1,0,0,${flowing(1)},1`]);
+    const o = offers(FLUID_WATER, g, 0, 0, 0, FLUID_VALUE_SOURCE);
+    expect(o.list).toEqual([`-1,0,0,${flowing(1)}`, `0,0,-1,${flowing(1)}`, `0,0,1,${flowing(1)}`, `1,0,0,${flowing(1)}`]);
   });
 
   test('lava\'s step: a lava source offers level 2', () => {
     const g = new Grid().setFluid(0, 0, 0, LAVA_SOURCE);
-    const o = offers(FLUID_LAVA, g, 0, 0, 0, FLUID_VALUE_SOURCE, 0);
+    const o = offers(FLUID_LAVA, g, 0, 0, 0, FLUID_VALUE_SOURCE);
     expect(o.count).toBe(4);
-    for (const t of o.list) expect(t.split(',').slice(3)).toEqual([`${flowing(2)}`, '1']);
+    for (const t of o.list) expect(t.split(',').slice(3)).toEqual([`${flowing(2)}`]);
     // Lava's last level offers nothing sideways.
-    expect(offers(FLUID_LAVA, g, 5, 0, 5, flowing(6), 3).count).toBe(0);
+    expect(offers(FLUID_LAVA, g, 5, 0, 5, flowing(6)).count).toBe(0);
   });
 
   test('flowing water spreads its level + 1 toward the nearest drop only', () => {
     const g = new Grid().setOpen(3, -1, 0);
-    const o = offers(FLUID_WATER, g, 0, 0, 0, flowing(2), 4);
-    expect(o.list).toEqual([`1,0,0,${flowing(3)},5`]);
-    expect(offers(FLUID_WATER, g, 0, 0, 0, flowing(7), 4).count).toBe(0);
+    const o = offers(FLUID_WATER, g, 0, 0, 0, flowing(2));
+    expect(o.list).toEqual([`1,0,0,${flowing(3)}`]);
+    expect(offers(FLUID_WATER, g, 0, 0, 0, flowing(7)).count).toBe(0);
   });
 
-  test('a falling voxel over a passable voxel: one falling offer at the same distance, no spread', () => {
+  test('a falling voxel over a passable voxel: one falling offer, no spread', () => {
     const g = new Grid(false);
-    const o = offers(FLUID_WATER, g, 0, 5, 0, FLUID_VALUE_FALLING, 3);
-    expect(o.list).toEqual([`0,-1,0,${FLUID_VALUE_FALLING},3`]);
-    expect(o.unsettled).toBe(false);
+    const o = offers(FLUID_WATER, g, 0, 5, 0, FLUID_VALUE_FALLING);
+    expect(o.list).toEqual([`0,-1,0,${FLUID_VALUE_FALLING}`]);
   });
 
   test('a falling voxel landed on solid spreads as a source would (level 1)', () => {
     const g = new Grid();
-    const o = offers(FLUID_WATER, g, 0, 0, 0, FLUID_VALUE_FALLING, 3);
-    expect(o.list).toEqual([`-1,0,0,${flowing(1)},4`, `0,0,-1,${flowing(1)},4`, `0,0,1,${flowing(1)},4`, `1,0,0,${flowing(1)},4`]);
+    const o = offers(FLUID_WATER, g, 0, 0, 0, FLUID_VALUE_FALLING);
+    expect(o.list).toEqual([`-1,0,0,${flowing(1)}`, `0,0,-1,${flowing(1)}`, `0,0,1,${flowing(1)}`, `1,0,0,${flowing(1)}`]);
   });
 
   test('a flowing voxel over a proto source of its fluid spreads over it and offers no fall', () => {
     const g = new Grid(false).setFluid(0, -1, 0, WATER_SOURCE);
-    const o = offers(FLUID_WATER, g, 0, 0, 0, flowing(1), 1);
+    const o = offers(FLUID_WATER, g, 0, 0, 0, flowing(1));
     expect(o.count).toBe(4);
     expect(o.list.every((t) => t.startsWith('-1,0,0') || t.startsWith('1,0,0') || t.startsWith('0,0,'))).toBe(true);
   });
 
-  test('at the cap beside a passable voxel: no offer, +16; against a wall: no offer, no +16', () => {
-    const g = new Grid();
-    const atCap = offers(FLUID_WATER, g, 0, 0, 0, flowing(3), FLUID_CAP_WATER);
-    expect(atCap).toEqual({ list: [], count: 0, unsettled: true });
-    const lava = offers(FLUID_LAVA, g, 0, 0, 0, flowing(2), FLUID_CAP_LAVA);
-    expect(lava).toEqual({ list: [], count: 0, unsettled: true });
-    // One below the cap still spreads.
-    expect(offers(FLUID_WATER, g, 0, 0, 0, flowing(3), FLUID_CAP_WATER - 1).count).toBe(4);
-    const walled = new Grid();
-    walled.setSolid(1, 0, 0).setSolid(-1, 0, 0).setSolid(0, 0, 1).setSolid(0, 0, -1);
-    expect(offers(FLUID_WATER, walled, 0, 0, 0, flowing(3), FLUID_CAP_WATER)).toEqual({ list: [], count: 0, unsettled: false });
-  });
-
-  test('new sources: a passable proto-dry voxel between two proto sources over stone is offered as a source at distance 1', () => {
+  test('new sources: a passable proto-dry voxel between two proto sources over stone is offered as a source', () => {
     const g = new Grid().setFluid(-1, 0, 0, WATER_SOURCE).setFluid(1, 0, 0, WATER_SOURCE);
-    const o = offers(FLUID_WATER, g, -1, 0, 0, FLUID_VALUE_SOURCE, 0);
-    expect(o.list).toContain(`1,0,0,${FLUID_VALUE_SOURCE},1`);
-    expect(o.list).toContain(`1,0,0,${flowing(1)},1`);
+    const o = offers(FLUID_WATER, g, -1, 0, 0, FLUID_VALUE_SOURCE);
+    expect(o.list).toContain(`1,0,0,${FLUID_VALUE_SOURCE}`);
+    expect(o.list).toContain(`1,0,0,${flowing(1)}`);
     expect(o.count).toBe(5);
     // Over air the gap is no new source; nor with one proto source; nor for lava.
     const overAir = new Grid().setFluid(-1, 0, 0, WATER_SOURCE).setFluid(1, 0, 0, WATER_SOURCE).setOpen(0, -1, 0);
-    expect(offers(FLUID_WATER, overAir, -1, 0, 0, FLUID_VALUE_SOURCE, 0).list).not.toContain(`1,0,0,${FLUID_VALUE_SOURCE},1`);
+    expect(offers(FLUID_WATER, overAir, -1, 0, 0, FLUID_VALUE_SOURCE).list).not.toContain(`1,0,0,${FLUID_VALUE_SOURCE}`);
     const single = new Grid().setFluid(-1, 0, 0, WATER_SOURCE);
-    expect(offers(FLUID_WATER, single, -1, 0, 0, FLUID_VALUE_SOURCE, 0).list).not.toContain(`1,0,0,${FLUID_VALUE_SOURCE},1`);
+    expect(offers(FLUID_WATER, single, -1, 0, 0, FLUID_VALUE_SOURCE).list).not.toContain(`1,0,0,${FLUID_VALUE_SOURCE}`);
     const lava = new Grid().setFluid(-1, 0, 0, LAVA_SOURCE).setFluid(1, 0, 0, LAVA_SOURCE);
-    expect(offers(FLUID_LAVA, lava, -1, 0, 0, FLUID_VALUE_SOURCE, 0).list.some((t) => t.endsWith(`,${FLUID_VALUE_SOURCE},1`))).toBe(false);
+    expect(offers(FLUID_LAVA, lava, -1, 0, 0, FLUID_VALUE_SOURCE).list.some((t) => t.endsWith(`,${FLUID_VALUE_SOURCE}`))).toBe(false);
     // Over a proto water source the gap is a new source too.
     const overSource = new Grid(false).setFluid(-1, 0, 0, WATER_SOURCE).setFluid(1, 0, 0, WATER_SOURCE).setFluid(0, -1, 0, WATER_SOURCE)
       .setSolid(-1, -1, 0);
-    expect(offers(FLUID_WATER, overSource, -1, 0, 0, FLUID_VALUE_SOURCE, 0).list).toContain(`1,0,0,${FLUID_VALUE_SOURCE},1`);
+    expect(offers(FLUID_WATER, overSource, -1, 0, 0, FLUID_VALUE_SOURCE).list).toContain(`1,0,0,${FLUID_VALUE_SOURCE}`);
   });
 
-  test('the maximal case: nine offers (the fall, four spreads, four new sources), none lost in 45 ints (rulings P2)', () => {
+  test('the maximal case: nine offers (the fall, four spreads, four new sources), none lost in 36 ints', () => {
     const g = new Grid().setFluid(0, 0, 0, WATER_SOURCE).setOpen(0, -1, 0);
     for (const [dx, dz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) g.setFluid(dx, 0, dz, WATER_SOURCE);
-    const out = new Int32Array(45);
-    const ret = ruleOffers(FLUID_WATER, g, 0, 0, 0, FLUID_VALUE_SOURCE, 0, out);
+    const out = new Int32Array(36);
+    const ret = ruleOffers(FLUID_WATER, g, 0, 0, 0, FLUID_VALUE_SOURCE, out);
     expect(ret).toBe(9);
     const list: string[] = [];
-    for (let i = 0; i < 9; i++) list.push(Array.from(out.subarray(i * 5, i * 5 + 5)).join(','));
+    for (let i = 0; i < 9; i++) list.push(Array.from(out.subarray(i * OFFER_STRIDE, (i + 1) * OFFER_STRIDE)).join(','));
     expect(list.sort()).toEqual([
-      `-1,0,0,${FLUID_VALUE_SOURCE},1`, `-1,0,0,${flowing(1)},1`, `0,-1,0,${FLUID_VALUE_FALLING},0`, `0,0,-1,${FLUID_VALUE_SOURCE},1`,
-      `0,0,-1,${flowing(1)},1`, `0,0,1,${FLUID_VALUE_SOURCE},1`, `0,0,1,${flowing(1)},1`, `1,0,0,${FLUID_VALUE_SOURCE},1`,
-      `1,0,0,${flowing(1)},1`,
+      `-1,0,0,${FLUID_VALUE_SOURCE}`, `-1,0,0,${flowing(1)}`, `0,-1,0,${FLUID_VALUE_FALLING}`, `0,0,-1,${FLUID_VALUE_SOURCE}`,
+      `0,0,-1,${flowing(1)}`, `0,0,1,${FLUID_VALUE_SOURCE}`, `0,0,1,${flowing(1)}`, `1,0,0,${FLUID_VALUE_SOURCE}`,
+      `1,0,0,${flowing(1)}`,
     ].sort());
   });
 
-  test('no abyss stop (rulings R23): water offers into nibble-3 air as into any other (the fall, the spread, +16 at the cap)', () => {
+  test('no abyss stop (rulings R23): water offers into nibble-3 air as into any other (the fall, the spread)', () => {
     const g = new Grid().setFluid(0, 0, 0, WATER_SOURCE).setNibble(1, 0, 0, ABYSS);
-    const o = offers(FLUID_WATER, g, 0, 0, 0, FLUID_VALUE_SOURCE, 0);
+    const o = offers(FLUID_WATER, g, 0, 0, 0, FLUID_VALUE_SOURCE);
     expect(o.count).toBe(4);
-    expect(o.list).toContain(`1,0,0,${flowing(1)},1`);
+    expect(o.list).toContain(`1,0,0,${flowing(1)}`);
     const fall = new Grid(false).setNibble(0, 4, 0, ABYSS);
-    expect(offers(FLUID_WATER, fall, 0, 5, 0, FLUID_VALUE_FALLING, 2)).toEqual({ list: [`0,-1,0,${FLUID_VALUE_FALLING},2`], count: 1, unsettled: false });
-    const capped = new Grid().setSolid(-1, 0, 0).setSolid(0, 0, 1).setSolid(0, 0, -1).setNibble(1, 0, 0, ABYSS);
-    expect(offers(FLUID_WATER, capped, 0, 0, 0, flowing(2), FLUID_CAP_WATER)).toEqual({ list: [], count: 0, unsettled: true });
+    expect(offers(FLUID_WATER, fall, 0, 5, 0, FLUID_VALUE_FALLING)).toEqual({ list: [`0,-1,0,${FLUID_VALUE_FALLING}`], count: 1 });
     // A new source between two proto sources in abyss air, as anywhere.
     const pair = new Grid().setFluid(-1, 0, 0, WATER_SOURCE).setFluid(1, 0, 0, WATER_SOURCE).setNibble(0, 0, 0, ABYSS);
-    expect(offers(FLUID_WATER, pair, -1, 0, 0, FLUID_VALUE_SOURCE, 0).list).toContain(`1,0,0,${FLUID_VALUE_SOURCE},1`);
+    expect(offers(FLUID_WATER, pair, -1, 0, 0, FLUID_VALUE_SOURCE).list).toContain(`1,0,0,${FLUID_VALUE_SOURCE}`);
     const lava = new Grid().setFluid(0, 0, 0, LAVA_SOURCE).setNibble(1, 0, 0, ABYSS);
-    expect(offers(FLUID_LAVA, lava, 0, 0, 0, FLUID_VALUE_SOURCE, 0).list).toContain(`1,0,0,${flowing(2)},1`);
+    expect(offers(FLUID_LAVA, lava, 0, 0, 0, FLUID_VALUE_SOURCE).list).toContain(`1,0,0,${flowing(2)}`);
   });
 
   test('the other type\'s proto fluid counts as block', () => {
     // Water beside proto lava: no offer into it.
     const g = new Grid().setFluid(0, 0, 0, WATER_SOURCE).setFluid(1, 0, 0, LAVA_SOURCE);
-    const o = offers(FLUID_WATER, g, 0, 0, 0, FLUID_VALUE_SOURCE, 0);
+    const o = offers(FLUID_WATER, g, 0, 0, 0, FLUID_VALUE_SOURCE);
     expect(o.count).toBe(3);
     expect(o.list.some((t) => t.startsWith('1,0,0'))).toBe(false);
     // Falling water over proto lava: no fall; it has landed, so it spreads (level 1).
     const over = new Grid(false).setFluid(0, -1, 0, LAVA_SOURCE);
-    const landed = offers(FLUID_WATER, over, 0, 0, 0, FLUID_VALUE_FALLING, 2);
-    expect(landed.list).toEqual([`-1,0,0,${flowing(1)},3`, `0,0,-1,${flowing(1)},3`, `0,0,1,${flowing(1)},3`, `1,0,0,${flowing(1)},3`]);
+    const landed = offers(FLUID_WATER, over, 0, 0, 0, FLUID_VALUE_FALLING);
+    expect(landed.list).toEqual([`-1,0,0,${flowing(1)}`, `0,0,-1,${flowing(1)}`, `0,0,1,${flowing(1)}`, `1,0,0,${flowing(1)}`]);
     // Lava beside proto water likewise; and the drop search does not pass through it.
     const lava = new Grid().setFluid(0, 0, 0, LAVA_SOURCE).setFluid(-1, 0, 0, WATER_SOURCE).setOpen(1, -1, 0).setFluid(1, -1, 0, WATER_SOURCE);
     // (1, 0, 0)'s voxel below holds proto water: block for lava, so it is no drop and lava spreads to every open side.
-    expect(offers(FLUID_LAVA, lava, 0, 0, 0, FLUID_VALUE_SOURCE, 0).list).toEqual([`0,0,-1,${flowing(2)},1`, `0,0,1,${flowing(2)},1`, `1,0,0,${flowing(2)},1`]);
+    expect(offers(FLUID_LAVA, lava, 0, 0, 0, FLUID_VALUE_SOURCE).list).toEqual([`0,0,-1,${flowing(2)}`, `0,0,1,${flowing(2)}`, `1,0,0,${flowing(2)}`]);
   });
 });
 

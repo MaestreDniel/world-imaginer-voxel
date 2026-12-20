@@ -3,8 +3,8 @@
  * cuts. Imports no `node:` module, so the region worker bundles it (`caveRegionWorker.ts`).
  *
  * - `sparseSettle` is §4.1's fixed point of one fluid, kept only at the voxels it reaches: rounds over a queue, each
- *   voxel with one row, its least distance per value code, the offers `ruleOffers`' (`simScenarios.ts`' `roundsReplay`
- *   does the same for the hops). `refs.ts`' `referenceSettle` holds dense arrays instead, about 1 GB for a 32 × 32-chunk
+ *   voxel with its least value code, the offers `ruleOffers`' (`simScenarios.ts`' `roundsReplay` does the same for the
+ *   hops). `refs.ts`' `referenceSettle` holds dense arrays instead, about 1 GB for a 32 × 32-chunk
  *   region, hence `settleRegion`'s tiles; this needs no tile.
  * - `wholeSettle` runs it for water, then lava, over a view and merges the two as `referenceSettle` does.
  * - `seamCount` compares, per voxel of a box, the settled bytes a caller reads (`got`) with the whole settle's (`want`).
@@ -21,7 +21,7 @@ import {
   FLUID_LAVA, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, packFluid,
 } from '../../src/world/blocks/fluid';
 import {
-  FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, lastLevelOf, ruleOffers, type FluidRuleReader,
+  FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, lastLevelOf, OFFER_STRIDE, ruleOffers, type FluidRuleReader,
 } from '../../src/world/blocks/fluidRules';
 import type { ColumnView } from '../../src/world/store/api';
 import { spreadSides } from './caveMetrics';
@@ -36,96 +36,52 @@ export interface WholeSettle {
 }
 
 export interface SparseSettleOptions {
-  /** Whether a front stops at its fluid's distance cap (default true); false asks every offer at distance 0. */
-  readonly capped?: boolean;
   /** The voxels the fluid may enter, by key (default all); the seeds are not asked. */
   readonly through?: (key: number) => boolean;
 }
 
-/** "No distance" in a row. */
-const NO_DIST = 255;
 /** Bit 6 (`fluidUnsettled`). */
 const BIT_6 = 64;
 /** The horizontal sides in `fluidRules.ts`' order (N −z, E +x, S +z, W −x), `spreadSides`' mask bits. */
 const SIDE_DX = [0, 1, 0, -1] as const;
 const SIDE_DZ = [-1, 0, 1, 0] as const;
 
-/** A row's value: its least code holding a distance. */
-function leastCode(row: Uint8Array): number {
-  let k = 0;
-  while (row[k] === NO_DIST) k++;
-  return k;
-}
-
-/** `sparseSettle`'s rows: per reached voxel, the least distance of each value code (`NO_DIST` for none). */
-function settleRows(
-  type: number, r: FluidRuleReader, seeds: Iterable<number>, at: (key: number) => readonly [number, number, number],
-  keyOf: (x: number, y: number, z: number) => number, o: SparseSettleOptions,
-): Map<number, Uint8Array> {
-  const capped = o.capped ?? true;
-  const through = o.through ?? null;
-  const rows = new Map<number, Uint8Array>();
-  let front: number[] = [];
-  for (const k of seeds) {
-    if (rows.has(k)) continue;
-    const row = new Uint8Array(FLUID_VALUE_DRY).fill(NO_DIST);
-    row[FLUID_VALUE_SOURCE] = 0;
-    rows.set(k, row);
-    front.push(k);
-  }
-  const out = new Int32Array(45);
-  while (front.length > 0) {
-    const next = new Set<number>();
-    for (const k of front) {
-      const row = rows.get(k)!;
-      const [x, y, z] = at(k);
-      let best = NO_DIST;
-      for (let c = 0; c < FLUID_VALUE_DRY; c++) {
-        const dc = row[c]!;
-        if (dc >= best) continue;
-        best = dc;
-        const count = ruleOffers(type, r, x, y, z, c, dc, out) & 15;
-        for (let i = 0; i < 5 * count; i += 5) {
-          const tx = x + out[i]!;
-          const ty = y + out[i + 1]!;
-          const tz = z + out[i + 2]!;
-          // A proto voxel of the type stands at (source, 0), a withheld one too: no offer is below it.
-          if (fluidType(r.protoFluid(tx, ty, tz)) === type) continue;
-          const t = keyOf(tx, ty, tz);
-          if (through !== null && !through(t)) continue;
-          const v = out[i + 3]!;
-          const d = capped ? out[i + 4]! : 0;
-          let target = rows.get(t);
-          let least = NO_DIST;
-          if (target !== undefined) for (let j = 0; j <= v; j++) least = Math.min(least, target[j]!);
-          if (d >= least) continue;
-          if (target === undefined) {
-            target = new Uint8Array(FLUID_VALUE_DRY).fill(NO_DIST);
-            rows.set(t, target);
-          }
-          target[v] = d;
-          next.add(t);
-        }
-      }
-    }
-    front = [...next];
-  }
-  return rows;
-}
-
 /**
- * §4.1's fixed point of `type` over the world `r` reads, from the proto sources `seeds` names (each at (source, 0)):
- * key → value code of every voxel reached, the seeds among them. A proto source of the type that `seeds` leaves out
- * stands and gives nothing (a withheld one, or one with nowhere to flow). `at` and `keyOf` turn a key into its voxel
- * and back.
+ * §4.1's fixed point of `type` over the world `r` reads, from the proto sources `seeds` names: key → value code of every
+ * voxel reached, the seeds among them. A proto source of the type that `seeds` leaves out stands and gives nothing (a
+ * withheld one, or one with nowhere to flow). `at` and `keyOf` turn a key into its voxel and back.
  */
 export function sparseSettle(
   type: number, r: FluidRuleReader, seeds: Iterable<number>, at: (key: number) => readonly [number, number, number],
   keyOf: (x: number, y: number, z: number) => number, o: SparseSettleOptions = {},
 ): Map<number, number> {
-  const out = new Map<number, number>();
-  for (const [k, row] of settleRows(type, r, seeds, at, keyOf, o)) out.set(k, leastCode(row));
-  return out;
+  const through = o.through ?? null;
+  const values = new Map<number, number>();
+  for (const k of seeds) values.set(k, FLUID_VALUE_SOURCE);
+  let front: Iterable<number> = [...values.keys()];
+  const out = new Int32Array(9 * OFFER_STRIDE);
+  for (let more = true; more;) {
+    const next = new Set<number>();
+    for (const k of front) {
+      const [x, y, z] = at(k);
+      const count = ruleOffers(type, r, x, y, z, values.get(k)!, out);
+      for (let i = 0; i < OFFER_STRIDE * count; i += OFFER_STRIDE) {
+        const tx = x + out[i]!;
+        const ty = y + out[i + 1]!;
+        const tz = z + out[i + 2]!;
+        // A proto voxel of the type stands as a source, a withheld one too: no offer is below it.
+        if (fluidType(r.protoFluid(tx, ty, tz)) === type) continue;
+        const t = keyOf(tx, ty, tz);
+        if (through !== null && !through(t)) continue;
+        if (out[i + 3]! >= (values.get(t) ?? FLUID_VALUE_DRY)) continue;
+        values.set(t, out[i + 3]!);
+        next.add(t);
+      }
+    }
+    front = next;
+    more = next.size > 0;
+  }
+  return values;
 }
 
 /** The sections `openSources` scans a column by: its blocks and its proto fluid, as the rule reader reads them. */
@@ -182,28 +138,24 @@ export function openSources(
 /**
  * The view's whole region settled at once (no tile): `bytes` is `referenceSettle`'s overlay, the voxels whose byte
  * differs from the proto's, and `contacts` its water/lava contacts (`referenceSettleOrigins`'), which take lava's byte with
- * bit 6; on any other voxel bit 6 says its value's offers stop at the cap. With `withheld`, the proto sources it names
- * (by key) stand and give nothing.
+ * bit 6; no other voxel has it. With `withheld`, the proto sources it names (by key) stand and give nothing.
  */
 export function wholeSettle(view: RegionView, withheld: ((key: number) => boolean) | null = null): WholeSettle {
   const r = protoRuleReader(view);
   const at = (k: number): [number, number, number] => regionVoxelOf(view, k);
   const keyOf = (x: number, y: number, z: number): number => referenceSettleKey(view, x, y, z);
   const seeds = openSources(view, r, withheld);
-  const water = settleRows(FLUID_WATER, r, seeds.water, at, keyOf, {});
-  const lava = settleRows(FLUID_LAVA, r, seeds.lava, at, keyOf, {});
+  const water = sparseSettle(FLUID_WATER, r, seeds.water, at, keyOf);
+  const lava = sparseSettle(FLUID_LAVA, r, seeds.lava, at, keyOf);
   const bytes = new Map<number, number>();
   const contacts = new Set<number>();
-  const out = new Int32Array(45);
-  const merge = (type: number, rows: ReadonlyMap<number, Uint8Array>): void => {
-    for (const [k, row] of rows) {
+  const merge = (type: number, values: ReadonlyMap<number, number>): void => {
+    for (const [k, v] of values) {
       const [x, y, z] = at(k);
       if (hasFluid(r.protoFluid(x, y, z))) continue;
       const contact = type === FLUID_LAVA && water.has(k);
       if (contact) contacts.add(k);
-      const v = leastCode(row);
-      const flag = contact || (ruleOffers(type, r, x, y, z, v, row[v]!, out) & 16) !== 0;
-      bytes.set(k, packFluid(type, v <= FLUID_VALUE_FALLING ? 0 : v - 1, v === FLUID_VALUE_FALLING, flag));
+      bytes.set(k, packFluid(type, v <= FLUID_VALUE_FALLING ? 0 : v - 1, v === FLUID_VALUE_FALLING, contact));
     }
   };
   merge(FLUID_WATER, water);

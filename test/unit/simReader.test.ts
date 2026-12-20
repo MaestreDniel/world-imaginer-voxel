@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createSettleWindowReader } from '../../src/gen/fluids/settle';
 import { createSimReader, standingProto } from '../../src/sim/simReader';
-import { FLUID_VALUE_SOURCE, ruleOffers, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
+import { FLUID_VALUE_SOURCE, OFFER_STRIDE, ruleOffers, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
 import { FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
 import { createSimWorld, type SimWorld } from '../harness/simWorld';
@@ -81,11 +81,11 @@ describe('the runtime reader: protoFluid is the generated proto as it still stan
     const w = fixture();
     const r = createSimReader(w);
     expect(r.protoFluid(-10, 1, -10)).toBe(LAVA_SOURCE);
-    const out = new Int32Array(45);
+    const out = new Int32Array(9 * OFFER_STRIDE);
     const offersInto = (x: number, y: number, z: number, tx: number, ty: number, tz: number): number => {
-      const n = ruleOffers(FLUID_WATER, r, x, y, z, FLUID_VALUE_SOURCE, 0, out) & 15;
+      const n = ruleOffers(FLUID_WATER, r, x, y, z, FLUID_VALUE_SOURCE, out);
       let hits = 0;
-      for (let o = 0; o < n * 5; o += 5) if (x + out[o]! === tx && y + out[o + 1]! === ty && z + out[o + 2]! === tz) hits++;
+      for (let o = 0; o < n * OFFER_STRIDE; o += OFFER_STRIDE) if (x + out[o]! === tx && y + out[o + 1]! === ty && z + out[o + 2]! === tz) hits++;
       return hits;
     };
     // A water source above the lava offers nothing into it; above dry air the same source falls.
@@ -139,10 +139,10 @@ describe('the runtime reader: protoFluid is the generated proto as it still stan
     const sim = createSimReader(w);
     const settle = createSettleWindowReader();
     settle.bind(w.proto, FLUID_MODE);
-    const a = new Int32Array(45);
-    const b = new Int32Array(45);
-    const offers = (r: FluidRuleReader, out: Int32Array, x: number, y: number, z: number, value: number, dist: number): number =>
-      ruleOffers(FLUID_WATER, r, x, y, z, value, dist, out);
+    const a = new Int32Array(9 * OFFER_STRIDE);
+    const b = new Int32Array(9 * OFFER_STRIDE);
+    const offers = (r: FluidRuleReader, out: Int32Array, x: number, y: number, z: number, value: number): number =>
+      ruleOffers(FLUID_WATER, r, x, y, z, value, out);
     let voxels = 0;
     let tuples = 0;
     const { x0, y0, z0, w: width, h } = w.box;
@@ -151,13 +151,13 @@ describe('the runtime reader: protoFluid is the generated proto as it still stan
         for (let x = x0; x < x0 + width; x++) {
           if (fluidType(w.generated(x, y, z) & 0xFF) !== FLUID_WATER) continue;
           voxels++;
-          for (const [value, dist] of [[FLUID_VALUE_SOURCE, 0], [1 + 3, 2]] as const) {
-            const na = offers(sim, a, x, y, z, value, dist);
-            const nb = offers(settle, b, x, y, z, value, dist);
-            expect(na, `${x},${y},${z} (${value}, ${dist})`).toBe(nb);
-            const count = (na & 15) * 5;
-            expect(Array.from(a.subarray(0, count)), `${x},${y},${z} (${value}, ${dist})`).toEqual(Array.from(b.subarray(0, count)));
-            tuples += count / 5;
+          for (const value of [FLUID_VALUE_SOURCE, 1 + 3]) {
+            const na = offers(sim, a, x, y, z, value);
+            const nb = offers(settle, b, x, y, z, value);
+            expect(na, `${x},${y},${z} (${value})`).toBe(nb);
+            const count = na * OFFER_STRIDE;
+            expect(Array.from(a.subarray(0, count)), `${x},${y},${z} (${value})`).toEqual(Array.from(b.subarray(0, count)));
+            tuples += na;
           }
         }
       }

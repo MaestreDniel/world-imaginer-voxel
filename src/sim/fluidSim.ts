@@ -23,7 +23,7 @@
  * - **The step** (§3 preamble, §3.3): p's current value v. v −1 (not Published) or lava → nothing (§3.7: no lava voxel
  *   is written, D11). Dry: passable with a pull → `(state << 8) | pullByte` (an advance, bit 7 clear: it becomes
  *   permanent water). Permanent water: a standing proto source keeps its byte (§3.2: it never changes its own volume,
- *   pushed or not); any other takes its lowest derived pair (bit 6 as the settle sets it) or, with none, recedes to
+ *   pushed or not); any other takes its lowest derived pair (bit 6 where the cap cuts it) or, with none, recedes to
  *   `state << 8` (§3.3 steps 1-2). Finite water: held as it is, or replaced by its pull when the pull is at least as
  *   full (§3.5, below), else the finite step below. `CLASS_MISSING`: nothing, counted in `missing`. A change writes,
  *   schedules p and its 6 neighbours (−x, +x, −y, +y, −z, +z) and answers true (§3.3 step 4). Unchanged, p schedules
@@ -225,7 +225,8 @@ import { HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_CATCHUP_TICKS, SIM_MAX_UPDATES, 
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../core/coords';
 import type { FluidTick } from '../persist/diffCodec';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, packFluid, volumeOf } from '../world/blocks/fluid';
-import { capOf, FLUID_VALUE_DRY, isPassable, nearestRoomDirs, shareEighths, type RoomReader } from '../world/blocks/fluidRules';
+import { WATER_DENSITY_DIST } from '../world/blocks/cappedOffers';
+import { FLUID_VALUE_DRY, isPassable, nearestRoomDirs, shareEighths, type RoomReader } from '../world/blocks/fluidRules';
 import { FLUID_MODE } from '../world/blocks/index';
 import { drainCell, drainView, type DrainMaps, type DrainView } from './drainMap';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, type Permanence } from './permanence';
@@ -258,7 +259,7 @@ const DRAIN_CELL = drainCell;
 const C_FINITE = CLASS_FINITE;
 const C_PERMANENT = CLASS_PERMANENT;
 const C_MISSING = CLASS_MISSING;
-const CAP = capOf(FLUID_WATER);
+const CAP = WATER_DENSITY_DIST;
 const WATER_TICKS = REVEAL_TICKS_WATER;
 const MAX_UPDATES = SIM_MAX_UPDATES;
 const SEARCH_VISITS = SIM_SEARCH_VISITS;

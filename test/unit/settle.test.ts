@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { CAVE_BIOME, FLUID_CAP_LAVA, FLUID_CAP_WATER, MIN_Y } from '../../src/core/constants';
+import { CAVE_BIOME, MIN_Y } from '../../src/core/constants';
 import { Xoshiro128 } from '../../src/core/rng';
 import { createSettleScratch, seedSectionsOf, settleWindow, type SettleScratch } from '../../src/gen/fluids/settle';
 import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -59,9 +59,6 @@ describe('settleWindow: the converged shapes (SP7a spec §4.1, §13.7)', () => {
       }
     }
     expect(count).toBe(113);
-    expect(r.s.distAt(7, 1, 0)).toBe(7);
-    expect(r.s.distAt(4, 1, -3)).toBe(7);
-    expect(r.s.distAt(8, 1, 0)).toBe(-1);
   });
 
   test('a fall: a source on a 1 × 1 pillar 9 high gives falling voxels on each side down to the plane and spills of radius 7 from each landing', () => {
@@ -74,9 +71,7 @@ describe('settleWindow: the converged shapes (SP7a spec §4.1, §13.7)', () => {
       for (let y = 1; y <= 9; y++) expect(r.at(dx, y, dz)).toBe(water(0, true));
     }
     expect(r.at(2, 1, 0)).toBe(water(1));
-    expect(r.s.distAt(2, 1, 0)).toBe(2);
     expect(r.at(8, 1, 0)).toBe(water(7));
-    expect(r.s.distAt(8, 1, 0)).toBe(8);
     expect(r.at(9, 1, 0)).toBe(NO_FLUID);
     expect(r.at(-8, 1, 0)).toBe(water(7));
     expect(r.at(0, 1, -9)).toBe(NO_FLUID);
@@ -86,7 +81,6 @@ describe('settleWindow: the converged shapes (SP7a spec §4.1, §13.7)', () => {
     const w = plane().setFluid(0, 1, 0, WATER_SOURCE).setFluid(2, 1, 0, WATER_SOURCE);
     const r = settle(w);
     expect(r.at(1, 1, 0)).toBe(WATER_SOURCE);
-    expect(r.s.distAt(1, 1, 0)).toBe(1);
     expect(r.at(1, 1, 1)).toBe(water(1));
   });
 
@@ -104,12 +98,11 @@ describe('settleWindow: the converged shapes (SP7a spec §4.1, §13.7)', () => {
     expect(r.at(1, 1, 0)).toBe(WATER_SOURCE);
     expect(r.at(0, 1, 1)).toBe(WATER_SOURCE);
     expect(r.at(1, 1, 1)).toBe(water(1));
-    expect(r.s.distAt(1, 1, 1)).toBe(2);
   });
 
-  test('the distance belongs to the level\'s own derivation (Spec correction 13; rulings R9)', () => {
-    // Fed at level 2 from 9 blocks along a corridor with a fall on the way (B at (−7, 4, 0): 7 blocks east on y 4,
-    // down the shaft at x 0, 2 blocks east on y 1) and at level 3 from 3 blocks across (A at (5, 1, 0)).
+  test('a voxel two feeders reach takes the lower level, whatever the runs behind them', () => {
+    // Fed at level 2 along a corridor with a fall on the way (B at (−7, 4, 0): 7 blocks east on y 4, down the shaft at
+    // x 0, 2 blocks east on y 1) and at level 3 from 3 blocks across (A at (5, 1, 0)).
     const w = rock();
     for (let x = 0; x <= 5; x++) w.setBlock(x, 1, 0, AIR);
     w.setBlock(0, 2, 0, AIR).setBlock(0, 3, 0, AIR);
@@ -118,30 +111,28 @@ describe('settleWindow: the converged shapes (SP7a spec §4.1, §13.7)', () => {
     const r = settle(w);
     expect(r.at(0, 4, 0)).toBe(water(7));
     expect(r.at(0, 1, 0)).toBe(water(0, true));
-    expect(r.s.distAt(0, 1, 0)).toBe(7);
-    // The voxel's level 2 comes from B's path, so its distance is that path's 9, not A's 3; A's own voxels keep A's.
     expect(r.at(2, 1, 0)).toBe(water(2));
-    expect(r.s.distAt(2, 1, 0)).toBe(9);
     expect(r.at(3, 1, 0)).toBe(water(2));
-    expect(r.s.distAt(3, 1, 0)).toBe(2);
-    // Without A the same voxel reads the same level at the same distance.
+    // Without A the same voxel reads the same level.
     w.setFluid(5, 1, 0, NO_FLUID);
     const onlyB = settle(w);
     expect(onlyB.at(2, 1, 0)).toBe(water(2));
-    expect(onlyB.s.distAt(2, 1, 0)).toBe(9);
+    expect(onlyB.at(3, 1, 0)).toBe(water(3));
   });
 
-  test('the cap: down a staircase water runs 12 blocks (bit 6 at distance 12, 13 dry) and lava 14', () => {
+  test('no limit: down a staircase water and lava run to its end, at the levels of every step, and no byte has bit 6', () => {
     const rw = settle(staircase(WATER_SOURCE));
     expect(rw.at(1, 12, 0)).toBe(water(1));
     expect(rw.at(2, 12, 0)).toBe(water(2));
     expect(rw.at(2, 11, 0)).toBe(water(0, true));
     expect(rw.at(11, 7, 0)).toBe(water(1));
     expect(rw.at(12, 7, 0)).toBe(water(2));
-    expect(rw.at(12, 6, 0)).toBe(water(0, true, true));
-    expect(rw.s.distAt(12, 6, 0)).toBe(FLUID_CAP_WATER);
-    for (let y = -4; y <= 13; y++) expect(rw.at(13, y, 0)).toBe(NO_FLUID);
-    for (const byte of rw.set.values()) if (byte !== water(0, true, true)) expect(byte & 64).toBe(0);
+    // Where the old limit of 12 blocks cut the stream (SP7f): it falls and runs on.
+    expect(rw.at(12, 6, 0)).toBe(water(0, true));
+    expect(rw.at(12, 6, 0)).toBe(24);
+    expect(rw.at(13, 6, 0)).toBe(water(1));
+    expect(rw.at(13, 6, 0)).toBe(17);
+    expect(rw.at(27, -1, 0)).toBe(water(1));
 
     const rl = settle(staircase(LAVA_SOURCE));
     expect(rl.at(1, 12, 0)).toBe(lava(2));
@@ -149,37 +140,10 @@ describe('settleWindow: the converged shapes (SP7a spec §4.1, §13.7)', () => {
     expect(rl.at(2, 11, 0)).toBe(lava(0, true));
     expect(rl.at(13, 6, 0)).toBe(lava(2));
     expect(rl.at(14, 6, 0)).toBe(lava(4));
-    expect(rl.at(14, 5, 0)).toBe(lava(0, true, true));
-    expect(rl.s.distAt(14, 5, 0)).toBe(FLUID_CAP_LAVA);
-    for (let y = -4; y <= 13; y++) expect(rl.at(15, y, 0)).toBe(NO_FLUID);
-  });
-
-  test('a nearer feeder at a higher level spreads along its own derivation: past the next fall the cap counts from it, and a front it frees loses bit 6', () => {
-    // A second source falls down a shaft at z = 1 and enters the staircase's landing (6, 9, 0) sideways at level 1,
-    // distance 1, beside the staircase's own fall (value falling, distance 6). The landing reads falling at 6 (its
-    // value's derivation), its level-1 derivation spreads level 2 at distance 2, and the next fall takes the least.
-    const w = staircase(WATER_SOURCE);
-    for (let y = 9; y <= 19; y++) w.setBlock(6, y, 1, AIR);
-    w.setFluid(6, 19, 1, WATER_SOURCE);
-    const r = settle(w);
-    expect(r.at(6, 9, 0)).toBe(water(0, true));
-    expect(r.s.distAt(6, 9, 0)).toBe(6);
-    expect(r.at(7, 9, 0)).toBe(water(1));
-    expect(r.s.distAt(7, 9, 0)).toBe(7);
-    expect(r.at(8, 8, 0)).toBe(water(0, true));
-    expect(r.s.distAt(8, 8, 0)).toBe(3);
-    expect(r.at(12, 6, 0)).toBe(water(0, true));
-    expect(r.s.distAt(12, 6, 0)).toBe(7);
-    expect(r.at(17, 4, 0)).toBe(water(1, false, true));
-    expect(r.s.distAt(17, 4, 0)).toBe(FLUID_CAP_WATER);
-    for (let y = -4; y <= 13; y++) expect(r.at(18, y, 0)).toBe(NO_FLUID);
-    expect([...r.set.entries()].filter(([, byte]) => (byte & 64) !== 0).map(([key]) => key)).toEqual(['17,4,0']);
-  });
-
-  test('`unsettled` only at the cap with a passable target: a front at the cap against a wall has no bit 6', () => {
-    const r = settle(staircase(WATER_SOURCE).setBlock(13, 6, 0, STONE));
-    expect(r.at(12, 6, 0)).toBe(water(0, true));
-    for (const byte of r.set.values()) expect(byte & 64).toBe(0);
+    expect(rl.at(14, 5, 0)).toBe(lava(0, true));
+    expect(rl.at(15, 5, 0)).toBe(lava(2));
+    expect(rl.at(27, -1, 0)).toBe(lava(2));
+    for (const r of [rw, rl]) for (const byte of r.set.values()) expect(byte & 64).toBe(0);
   });
 
   test('the nearest drop: a hole 3 east sends the flow east only; holes 3 east and 3 west, both', () => {
@@ -343,20 +307,22 @@ describe('settleWindow: the two fixed points, the proto reads and the abyss (SP7
     expect(l.at(7, 2, 0)).toBe(NO_FLUID);
   });
 
-  test('seeds farther than the type\'s cap from the box (Manhattan) are skipped', () => {
+  test('no seed is skipped for its distance from the box', () => {
     const w = plane().setFluid(0, 1, 0, WATER_SOURCE);
-    expect(settle(w, { box: [FLUID_CAP_WATER + 1, -16, 16, 16] }).visits).toBe(0);
-    expect(settle(w, { box: [FLUID_CAP_WATER, -16, 16, 16] }).visits).toBeGreaterThan(0);
-    expect(settle(w, { box: [7, 7, 16, 16] }).visits).toBe(0);
-    const near = settle(w, { box: [3, 3, 16, 16] });
-    expect(near.set.size).toBe(3);
-    for (const key of near.set.keys()) {
-      const [x, , z] = key.split(',').map(Number);
-      expect(x! >= 3 && z! >= 3).toBe(true);
+    // The source's whole diamond (113 voxels), each popped at least once, whatever the box.
+    for (const box of [[13, -16, 16, 16], [12, -16, 16, 16], [7, 7, 16, 16], [3, 3, 16, 16]]) {
+      const r = settle(w, { box });
+      expect(r.visits, `${box}`).toBeGreaterThanOrEqual(113);
+      for (const key of r.set.keys()) {
+        const [x, , z] = key.split(',').map(Number);
+        expect(x! >= box[0]! && z! >= box[1]!).toBe(true);
+      }
+      expect(r.set.size, `${box}`).toBe(box[0] === 3 ? 3 : 0);
     }
     const l = plane().setFluid(0, 1, 0, LAVA_SOURCE);
-    expect(settle(l, { box: [FLUID_CAP_LAVA + 1, -16, 16, 16] }).visits).toBe(0);
-    expect(settle(l, { box: [FLUID_CAP_LAVA, -16, 16, 16] }).visits).toBeGreaterThan(0);
+    expect(settle(l, { box: [15, -16, 16, 16] }).visits).toBeGreaterThanOrEqual(25);
+    // A source 27 blocks from the box's column reaches it.
+    expect(settle(staircase(WATER_SOURCE), { box: [27, -16, 28, 16] }).calls).toEqual([`27,-1,0=${water(1)}`]);
   });
 });
 
@@ -414,9 +380,9 @@ describe('settleWindow: the least fixed point, the visits and stop (SP7a spec §
     expect(second.set.size).toBe(0);
   });
 
-  test('the box does not change the result on the box: S1 beyond the cap, falling onto S2\'s landing (review T3 Important 1)', () => {
+  test('the box does not change the result on the box: S1 far from it, falling onto S2\'s landing (review T3 Important 1)', () => {
     // S1 at (−7, 4, 0) runs 7 blocks east on y 4 and falls down the shaft at x 0 onto the landing L (0, 1, 0); S2, a
-    // pocket source at (0, 1, 1), feeds L sideways at distance 1; the lower corridor runs east on y 1 to x 15.
+    // pocket source at (0, 1, 1), feeds L sideways; the lower corridor runs east on y 1 to x 15.
     const w = rock();
     for (let x = 0; x <= 15; x++) w.setBlock(x, 1, 0, AIR);
     w.setBlock(0, 2, 0, AIR).setBlock(0, 3, 0, AIR);
@@ -575,7 +541,7 @@ describe('settleWindow: the two phases, spring seeds withheld then added (SP7b s
     expect(first.flow).toEqual([]);
   });
 
-  test("`springs` null leaves the visits equal to today's (the one-phase path, 48b716c's counts)", () => {
+  test('`springs` null: the one-phase path, its visits pinned (SP7f: one value per voxel, no seed skipped)', () => {
     const visits: number[] = [];
     for (let seed = 1; seed <= 8; seed++) {
       const w = randomWorld(seed);
@@ -586,7 +552,7 @@ describe('settleWindow: the two phases, spring seeds withheld then added (SP7b s
       expect(settle(w).visits).toBe(v);
       visits.push(v);
     }
-    expect(visits).toEqual([2311, 2046, 2332, 1540, 1592, 2251, 1463, 2430]);
+    expect(visits).toEqual([2253, 2032, 2306, 1540, 1574, 2225, 1455, 2401]);
   });
 });
 

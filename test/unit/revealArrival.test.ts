@@ -17,7 +17,7 @@ import {
 import { arrivalTable, createRevealOut, createRevealScratch, findSprings, springOutlet, type RevealOut } from '../../src/gen/fluids/reveal';
 import { createSettleScratch, createSettleWindowReader, settleWindow, type SettleSource } from '../../src/gen/fluids/settle';
 import { FLUID_LAVA, FLUID_WATER, fluidFalling, fluidLevel, fluidType, LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { ruleOffers } from '../../src/world/blocks/fluidRules';
+import { OFFER_STRIDE, ruleOffers } from '../../src/world/blocks/fluidRules';
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
 
 const X0 = -40;
@@ -79,31 +79,29 @@ class Hand {
 /** Stone at y ≤ `top`, air above. */
 const plane = (top: number) => (_x: number, y: number): number => (y <= top ? STONE : AIR);
 
-interface Settled { byte: number; dist: number }
 interface Run {
   springs: Int32Array;
   flowKeys: Int32Array;
   flowTypes: Uint8Array;
-  settled: Map<number, Settled>;
+  settled: Map<number, number>;
   out: RevealOut;
   states: number;
 }
 
 /**
  * D's inputs and the table: `findSprings` over the proto fluid voxels, the two-phase settle over `box` (its changed
- * bytes with their settled distances, and its flow sink), then `arrivalTable` with the springs in `order`'s order.
+ * bytes, and its flow sink), then `arrivalTable` with the springs in `order`'s order.
  */
 function run(h: Hand, box: Int32Array = K, order: (springs: Int32Array) => Int32Array = (s) => s): Run {
   const src = h.src;
   const seeds = h.seeds();
   const found = new Int32Array(64);
   const springs = found.slice(0, findSprings(src, seeds, seeds.length, found));
-  const sc = createSettleScratch();
-  const settled = new Map<number, Settled>();
+  const settled = new Map<number, number>();
   const fk: number[] = [];
   const ft: number[] = [];
-  const pops = settleWindow(src, seeds, seeds.length, box, { set: (x, y, z, byte) => settled.set(keyOf(x, y, z), { byte, dist: sc.distAt(x, y, z) }) },
-    sc, () => false, FLUID_MODE, springs, springs.length, { flow: (x, y, z, type) => { fk.push(keyOf(x, y, z)); ft.push(type); } });
+  const pops = settleWindow(src, seeds, seeds.length, box, { set: (x, y, z, byte) => settled.set(keyOf(x, y, z), byte) },
+    createSettleScratch(), () => false, FLUID_MODE, springs, springs.length, { flow: (x, y, z, type) => { fk.push(keyOf(x, y, z)); ft.push(type); } });
   expect(pops).toBeGreaterThanOrEqual(0);
   const out = createRevealOut();
   const flowKeys = Int32Array.from(fk);
@@ -222,9 +220,9 @@ const BOUNDARIES: Array<[string, Boundary]> = [
 ];
 
 /**
- * A staircase for the cap cases: a spring of `fluid` at (`sx`, 120, 8) whose outlet faces west, and for each x from 15
+ * A staircase for the long runs: a spring of `fluid` at (`sx`, 120, 8) whose outlet faces west, and for each x from 15
  * to sx − 1 air at (x, y, 8) for y from 120 − (sx − x) to 120 (stone elsewhere at y ≤ 121, air above): the flow falls
- * one block, steps one west, falls one, … down to x 15, one sideways step per block, its distance reaching sx − 15.
+ * one block, steps one west, falls one, … down to x 15, sx − 15 blocks on.
  */
 function staircase(sx: number, fluid: number): Hand {
   const h = new Hand(plane(121));
@@ -255,11 +253,11 @@ const truncation = (): Hand => new Hand(plane(89)).spring(3, 317, 3, 1, 0).sprin
 
 /**
  * The tables of every column of K's 3 × 3 over the same window, joined: world voxel → [hop, offset], with the settled
- * bytes and distances of the voxels the settles changed.
+ * bytes of the voxels the settles changed.
  */
-function joined(h: Hand): { hops: Map<string, [number, number]>; settled: Map<number, Settled>; springs: number[] } {
+function joined(h: Hand): { hops: Map<string, [number, number]>; settled: Map<number, number>; springs: number[] } {
   const hops = new Map<string, [number, number]>();
-  const settled = new Map<number, Settled>();
+  const settled = new Map<number, number>();
   let springs: number[] = [];
   for (let cz = -1; cz <= 1; cz++) for (let cx = -1; cx <= 1; cx++) {
     const box = Int32Array.of(16 * cx, 16 * cz, 16 * cx + 16, 16 * cz + 16);
@@ -283,7 +281,7 @@ function expectFeeders(h: Hand): number {
   const src = h.src;
   const reader = createSettleWindowReader();
   reader.bind(src, FLUID_MODE);
-  const offers = new Int32Array(45);
+  const offers = new Int32Array(9 * OFFER_STRIDE);
   const springAt = new Set<string>();
   const outlets = new Set<string>();
   const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
@@ -301,22 +299,19 @@ function expectFeeders(h: Hand): number {
       continue;
     }
     const [vx, vy, vz] = v.split(',').map(Number) as [number, number, number];
-    const type = fluidType(settled.get(keyOf(vx, vy, vz))!.byte);
+    const type = fluidType(settled.get(keyOf(vx, vy, vz))!);
     let fed = false;
     for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
       const [ux, uy, uz] = [vx + dx, vy + dy, vz + dz];
       let value: number;
-      let dist: number;
       if (hops.get(at(ux, uy, uz))?.[0] === hop - 1) {
-        const s = settled.get(keyOf(ux, uy, uz))!;
-        value = fluidFalling(s.byte) ? 1 : fluidLevel(s.byte) === 0 ? 0 : 1 + fluidLevel(s.byte);
-        dist = s.dist;
+        const byte = settled.get(keyOf(ux, uy, uz))!;
+        value = fluidFalling(byte) ? 1 : fluidLevel(byte) === 0 ? 0 : 1 + fluidLevel(byte);
       } else if (hop === 1 && springAt.has(at(ux, uy, uz))) {
         value = 0;
-        dist = 0;
       } else continue;
-      const n = ruleOffers(type, reader, ux, uy, uz, value, dist, offers) & 15;
-      for (let o = 0; o < n * 5; o += 5) if (offers[o] === -dx && offers[o + 1] === -dy && offers[o + 2] === -dz) fed = true;
+      const n = ruleOffers(type, reader, ux, uy, uz, value, offers);
+      for (let o = 0; o < n * OFFER_STRIDE; o += OFFER_STRIDE) if (offers[o] === -dx && offers[o + 1] === -dy && offers[o + 2] === -dz) fed = true;
     }
     expect(fed, `no feeder of ${v} (hop ${hop})`).toBe(true);
     checked++;
@@ -390,7 +385,7 @@ describe('arrivalTable: the arrival hop per spring column (SP7b spec §3.2, D16)
     expect(sorted(got)).toEqual(sorted(straightFallExpected(3)));
     expect(got.size).toBe(1 + 9 + 25);
     expectAllFlowListed(r);
-    for (const k of got.keys()) expect(fluidType(r.settled.get(keyOf(...(k.split(',').map(Number) as [number, number, number])))!.byte)).toBe(FLUID_LAVA);
+    for (const k of got.keys()) expect(fluidType(r.settled.get(keyOf(...(k.split(',').map(Number) as [number, number, number])))!)).toBe(FLUID_LAVA);
     expect(REVEAL_TICKS_LAVA * got.get(at(8, 90, 8))![0]).toBe(330);
     expect(REVEAL_TICKS_LAVA * got.get(at(11, 90, 8))![0]).toBe(420);
   });
@@ -504,7 +499,7 @@ describe('arrivalTable: the arrival hop per spring column (SP7b spec §3.2, D16)
     const r = run(springContact());
     const got = entriesOf(r.out);
     // (7, 90, 8): lava 3 from its landing (hop 14), water 2 from its own (hop 13): lava's hop, not the earlier water's.
-    expect(fluidType(r.settled.get(keyOf(7, 90, 8))!.byte)).toBe(FLUID_LAVA);
+    expect(fluidType(r.settled.get(keyOf(7, 90, 8))!)).toBe(FLUID_LAVA);
     expect(got.get(at(7, 90, 8))).toEqual([14, CENTRE]);
     const want = new Map<string, [number, number]>();
     for (const x of [4, 9]) {
@@ -522,7 +517,7 @@ describe('arrivalTable: the arrival hop per spring column (SP7b spec §3.2, D16)
 
     const s = run(standingContact());
     const listed = entriesOf(s.out);
-    expect(fluidType(s.settled.get(keyOf(7, 90, 8))!.byte)).toBe(FLUID_LAVA);
+    expect(fluidType(s.settled.get(keyOf(7, 90, 8))!)).toBe(FLUID_LAVA);
     expect(listed.has(at(7, 90, 8)), 'a contact with standing lava').toBe(false);
     for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) {
       const l = Math.abs(x - 4) + Math.abs(z - 8);
@@ -567,9 +562,9 @@ describe('arrivalTable: the arrival hop per spring column (SP7b spec §3.2, D16)
     expectAllFlowListed(r);
   });
 
-  test('a lava spring 14 blocks from K (lava\'s cap 14) lists its flow inside K; a water spring 15 blocks out is skipped', () => {
-    // From (29, 120, 8): the outlet hop 1, then fall and step in turns; (15, 107, 8) at distance 14 (hop 27), its fall
-    // to (15, 106, 8) (hop 28), where the cap stops it.
+  test("a spring lists its flow inside K however far it runs: a lava spring 14 blocks out, a water spring 15 blocks out", () => {
+    // From (29, 120, 8): the outlet hop 1, then fall and step in turns; (15, 107, 8) 14 blocks on (hop 27), its fall to
+    // (15, 106, 8) (hop 28), the staircase's end.
     const r = run(staircase(29, LAVA_SOURCE));
     expect(r.springs.length).toBe(1);
     const got = entriesOf(r.out);
@@ -577,10 +572,20 @@ describe('arrivalTable: the arrival hop per spring column (SP7b spec §3.2, D16)
     expect(REVEAL_TICKS_LAVA * got.get(at(15, 106, 8))![0]).toBe(840);
     expectAllFlowListed(r);
 
+    // One block farther, past the old limits of 12 and 14.
     const s = run(staircase(30, WATER_SOURCE));
     expect(s.springs.length).toBe(1);
-    expect(s.flowKeys.length).toBe(0);
-    expect([s.out.count, s.out.truncated, s.states]).toEqual([0, false, 0]);
+    expect(sorted(entriesOf(s.out))).toEqual(sorted(new Map([[at(15, 106, 8), [29, revealOffsetOf(1, 0)]], [at(15, 105, 8), [30, revealOffsetOf(1, 0)]]])));
+    expectAllFlowListed(s);
+  });
+
+  test('a spring two columns out is ignored, not read as the 3 × 3 column its offset would alias', () => {
+    // (2, 0) packs to the offset of (−1, 1). The flow reaches K, and no entry names a spring.
+    expect(revealOffsetOf(2, 0)).toBe(revealOffsetOf(-1, 1));
+    const r = run(staircase(33, WATER_SOURCE));
+    expect(r.springs.length).toBe(1);
+    expect(r.flowKeys.length).toBeGreaterThan(0);
+    expect([r.out.count, r.out.truncated, r.out.links, r.out.linksHi, r.states]).toEqual([0, false, 0, 0, 0]);
   });
 
   test('hops come from a feeder: every listed voxel but an outlet has a 6-neighbour (listed, or a spring) one hop earlier whose ruleOffers targets it; every outlet hop 1 (the fixtures with no proto fluid but the springs, rulings P17)', () => {
@@ -588,12 +593,9 @@ describe('arrivalTable: the arrival hop per spring column (SP7b spec §3.2, D16)
       ['straight fall (water)', straightFall()], ['straight fall (lava)', straightFall(LAVA_SOURCE)], ['slope', slope()],
       ['two springs in one column', twoInOne()], ['two columns (+x)', twoColumnsEast()], ['two columns (−x)', twoColumnsWest()],
       ...BOUNDARIES.map(([name, b]): [string, Hand] => [name, boundaryHand(b)]),
-      ['the 14-block lava cap', staircase(29, LAVA_SOURCE)], ['the 15-block water spring', staircase(30, WATER_SOURCE)],
+      ['the lava spring 14 blocks out', staircase(29, LAVA_SOURCE)], ['the water spring 15 blocks out', staircase(30, WATER_SOURCE)],
     ];
-    for (const [name, h] of cases) {
-      const checked = expectFeeders(h);
-      if (name !== 'the 15-block water spring') expect(checked, name).toBeGreaterThan(0);
-    }
+    for (const [name, h] of cases) expect(expectFeeders(h), name).toBeGreaterThan(0);
   });
 
   test('truncation: 1,022 flow voxels → truncated, count 0; 1,021 → count 1021', () => {

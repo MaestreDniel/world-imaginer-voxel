@@ -1,6 +1,6 @@
 /**
  * The column mesh payload (SP4a spec §5.1, §5.7, §5.8; rulings P24, P26, P27): `meshColumnPayload` over a real
- * neighbourhood, a 3 × 3 of seed '42' filled to Published (T on the 7 × 7, D on the 5 × 5, L on the 3 × 3), and
+ * neighbourhood, a 3 × 3 of seed '42' filled to Published (T on the 9 × 9, D on the 5 × 5, L on the 3 × 3), and
  * `meshColumnJob`'s Published check. The payload is checked against `meshSolid`/`meshFluid` run per section by hand,
  * its trivial sections against the descriptors, its spheres against their vertices, its east seam against the east
  * neighbour's voxels, and its buffers for ownership; and, on canned stores, the bench's aquarium (SP5a spec §1.3, §6.5)

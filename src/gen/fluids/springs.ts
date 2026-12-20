@@ -18,8 +18,9 @@
  *   island faces are left to their own kind); y = yLo + ⌊u·(yHi − yLo + 1)⌋, rejected when yHi < yLo (no
  *   y floor: Task 19's Spec correction, ruling R17); the valid set every `CARVABLE` terrain state but sand, red_sand
  *   and gravel. A try the common rule accepts is still rejected when its fall is predicted to end truncated (Task 28d,
- *   §11's last lever, taken by Task 31r with `springs.water.tries` 18, rulings R25: `predictTruncated`, the settle's
- *   kernel over the point probes, seeded with the would-be source alone).
+ *   §11's last lever, taken by Task 31r with `springs.water.tries` 18, rulings R25: `predictTruncated`, the lone run of
+ *   the would-be source over the point probes, cut at 12 blocks). Generated water has no such cut since SP7f; the
+ *   prediction stays as it was, as the rule that keeps the waterfalls as frequent (SP7f spec §6.4).
  * - Island edges (§3.3, D3), only with `islands.enabled`: the island runs of the try's position (its solid runs whose
  *   bottom ≥ `ISLAND_RUN_MIN_BOTTOM`, 181, SP3e's runs, bottom to top, from T's arrays); the run k = ⌊u·runs⌋ and
  *   y = bottom + 1 + ⌊u2·(top − bottom − 1)⌋ in it, rejected when the position holds no island run or the run is under
@@ -37,15 +38,17 @@ import { CAVE_BIOME, ISLAND_RUN_MIN_BOTTOM, ISLAND_SPRING_MIN_FALL, MIN_Y } from
 import { inWindow } from '../../core/coords';
 import { deriveSeed, hash2, type Seed64 } from '../../core/hash';
 import { Xoshiro128 } from '../../core/rng';
-import { fluidUnsettled, WATER_SOURCE } from '../../world/blocks/fluid';
-import { AIR, CARVABLE, DEEPSLATE, GRAVEL, RED_SAND, REGISTRY, SAND, STONE } from '../../world/blocks/index';
+import { cappedWaterOffers, WATER_DENSITY_DIST } from '../../world/blocks/cappedOffers';
+import { FLUID_WATER, fluidType, WATER_SOURCE } from '../../world/blocks/fluid';
+import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE } from '../../world/blocks/fluidRules';
+import { AIR, CARVABLE, DEEPSLATE, FLUID_MODE, GRAVEL, RED_SAND, REGISTRY, SAND, STONE } from '../../world/blocks/index';
 import { caveBiomeAt, type CaveColumnPass } from '../biomes/cavePicker';
 import { caveTagAt } from '../caves/tags';
 import { readFieldHalo, type ColumnSample } from '../column/columnStage';
 import type { GenContext } from '../context';
 import { createDensityContext } from '../density/context';
 import { aquiferOf, barrierAt, fluidAt } from './aquifer';
-import { createSettleScratch, settleWindow, type SettleScratch, type SettleSink, type SettleSource } from './settle';
+import { createSettleWindowReader, type SettleSource } from './settle';
 import { terrainSolidAt } from './solidAt';
 
 const Y0 = MIN_Y;
@@ -76,9 +79,14 @@ const FLUID_AT = fluidAt;
 const BARRIER_AT = barrierAt;
 const AQUIFER_OF = aquiferOf;
 const CREATE_DC = createDensityContext;
-const SETTLE = settleWindow;
-const CREATE_SCRATCH = createSettleScratch;
-const UNSETTLED = fluidUnsettled;
+const NEW_READER = createSettleWindowReader;
+const DENSITY_OFFERS = cappedWaterOffers;
+const DENSITY_DIST = WATER_DENSITY_DIST;
+const VALUE_DRY = FLUID_VALUE_DRY;
+const VALUE_SOURCE = FLUID_VALUE_SOURCE;
+const WATER = FLUID_WATER;
+const typeOf = fluidType;
+const MODES = FLUID_MODE;
 const AIR_ = AIR;
 const STONE_ = STONE;
 const SOURCE = WATER_SOURCE;
@@ -249,19 +257,15 @@ function openAt(lx: number, y: number, lz: number): boolean {
 }
 
 /**
- * Task 28d's prediction window: the voxels within this many blocks (horizontally) of the would-be source, the water cap
- * 12 plus its search 4 plus one, so every voxel within cap + search (16) of the outlet (the harness's lone front's).
+ * Task 28d's prediction window: the voxels within this many blocks (horizontally) of the would-be source, its 12 blocks
+ * (`WATER_DENSITY_DIST`) plus the search's 4 plus one, so every voxel within 16 of the outlet.
  */
 const PREDICT_R = 17;
 const PREDICT_W = 2 * PREDICT_R + 1;
-/** The prediction's state: the probes, the would-be source, the verdict and the window's reads (memoised per call). */
-const PRED = { probes: null as SpringProbes | null, sx: 0, sy: 0, sz: 0, truncated: false, reads: new Map<number, number>() };
-let PRED_SCRATCH: SettleScratch | null = null;
-const PRED_SEEDS = new Int32Array(1);
-const PRED_BOX = new Int32Array(4);
-const NEVER = (): boolean => false;
+/** The prediction's state: the probes, the would-be source and the window's reads (memoised per call). */
+const PRED = { probes: null as SpringProbes | null, sx: 0, sy: 0, sz: 0, reads: new Map<number, number>() };
 
-/** The prediction's settle window (its bounds set per call) over `predictRead`. */
+/** The prediction's window (its bounds set per call) over `predictRead`, read through the settle's window reader. */
 const PRED_SRC: { x0: number; z0: number; x1: number; z1: number } & Omit<SettleSource, 'x0' | 'z0' | 'x1' | 'z1'> = {
   x0: 0, z0: 0, x1: 0, z1: 0,
   block: (x, y, z) => ((predictRead(x, y, z) & 1) !== 0 ? STONE_ : AIR_),
@@ -291,16 +295,94 @@ function predictRead(x: number, y: number, z: number): number {
   return v;
 }
 
-/** The prediction's sink: a settled voxel carrying the cap flag (bit 6) makes the verdict. */
-const PRED_SINK: SettleSink = { set: (_x, _y, _z, b) => { if (UNSETTLED(b)) PRED.truncated = true; } };
+const PRED_READER = NEW_READER();
+
+/** The distance of a code no derivation gave. */
+const DIST_NONE = 255;
+/**
+ * The prediction's run: per voxel reached, by entry, its window key, one least distance per value code (entry e's at
+ * e·`VALUE_DRY`) and whether it waits in `queue`; the entries by key.
+ */
+const RUN = {
+  entries: new Map<number, number>(),
+  keys: [] as number[],
+  dist: [] as number[],
+  queued: [] as boolean[],
+  queue: [] as number[],
+};
+/** `cappedWaterOffers`' output: at most 9 tuples of 5 ints. */
+const PRED_OFFERS = new Int32Array(45);
+
+/** The run's entry of window key `k`, made dry when new (a source at distance 0 on proto water, which no offer beats). */
+function runEntry(k: number, x: number, y: number, z: number): number {
+  let e = RUN.entries.get(k);
+  if (e === undefined) {
+    e = RUN.keys.length;
+    RUN.entries.set(k, e);
+    RUN.keys.push(k);
+    RUN.queued.push(false);
+    for (let c = 0; c < VALUE_DRY; c++) RUN.dist.push(DIST_NONE);
+    if (typeOf(PRED_READER.protoFluid(x, y, z)) === WATER) RUN.dist[e * VALUE_DRY + VALUE_SOURCE] = 0;
+  }
+  return e;
+}
+
+/**
+ * The fixed point of `cappedWaterOffers` from the entries queued: a popped voxel offers once per code whose distance is
+ * below every lower code's, and an offer is accepted when its distance is below the target's least over the codes ≤ its
+ * own. True when some voxel's lowest code, at its least distance, is cut with somewhere to spread (the return's 16).
+ */
+function runIsCut(): boolean {
+  const { keys, dist, queued, queue } = RUN;
+  const out = PRED_OFFERS;
+  for (let head = 0; head < queue.length; head++) {
+    const e = queue[head]!;
+    queued[e] = false;
+    const k = keys[e]!;
+    const x = PRED_SRC.x0 + (k % PREDICT_W);
+    const z = PRED_SRC.z0 + (((k / PREDICT_W) | 0) % PREDICT_W);
+    const y = Y0 + ((k / (PREDICT_W * PREDICT_W)) | 0);
+    let best = DIST_NONE;
+    for (let c = 0; c < VALUE_DRY; c++) {
+      const d = dist[e * VALUE_DRY + c]!;
+      if (d >= best) continue;
+      best = d;
+      const count = DENSITY_OFFERS(PRED_READER, x, y, z, c, d, out) & 15;
+      for (let o = 0; o < count * 5; o += 5) {
+        const tx = x + out[o]!, ty = y + out[o + 1]!, tz = z + out[o + 2]!;
+        const t = runEntry(((ty - Y0) * PREDICT_W + (tz - PRED_SRC.z0)) * PREDICT_W + (tx - PRED_SRC.x0), tx, ty, tz);
+        const v = out[o + 3]!;
+        const at = t * VALUE_DRY;
+        let least = DIST_NONE;
+        for (let j = 0; j <= v; j++) if (dist[at + j]! < least) least = dist[at + j]!;
+        if (out[o + 4]! >= least) continue;
+        dist[at + v] = out[o + 4]!;
+        if (queued[t]) continue;
+        queued[t] = true;
+        queue.push(t);
+      }
+    }
+  }
+  for (let e = 0; e < keys.length; e++) {
+    let c = 0;
+    while (dist[e * VALUE_DRY + c] === DIST_NONE) c++;
+    const d = dist[e * VALUE_DRY + c]!;
+    if (d < DENSITY_DIST) continue;
+    const k = keys[e]!;
+    const x = PRED_SRC.x0 + (k % PREDICT_W);
+    const z = PRED_SRC.z0 + (((k / PREDICT_W) | 0) % PREDICT_W);
+    if ((DENSITY_OFFERS(PRED_READER, x, Y0 + ((k / (PREDICT_W * PREDICT_W)) | 0), z, c, d, out) & 16) !== 0) return true;
+  }
+  return false;
+}
 
 /**
  * Whether a water spring whose outlet is world voxel (ox, oy, oz), its source one step back against direction `d`, is
- * predicted to end truncated (Task 28d, the plan's; §11's last lever): the settle's kernel (`settleWindow`, §4.1) over a
- * window of the point probes `probes` within `PREDICT_R` of the would-be source (`predictRead`), seeded with that source
- * alone; true when a voxel of its lone front reaches the cap with a passable target (its byte's bit 6, the reading
- * `A5.springsTruncated` counts). The lone run over-estimates the settled reading (§4.1: a nearer source may feed a front
- * it truncates), so it rejects only fronts it truncates.
+ * predicted to run past 12 blocks (Task 28d, the plan's; §11's last lever): the rule with its distance limit
+ * (`cappedWaterOffers`) over a window of the point probes `probes` within `PREDICT_R` of the would-be source
+ * (`predictRead`), from that source alone; true when a voxel of its lone run reaches the limit with a passable target.
+ * Such a run is no longer cut (SP7f spec §6.4): the verdict is a density rule, which keeps the waterfalls as frequent as
+ * they were.
  */
 export function predictTruncated(probes: SpringProbes, ox: number, oy: number, oz: number, d: number): boolean {
   const sx = ox - DX[d]!, sz = oz - DZ[d]!;
@@ -308,25 +390,25 @@ export function predictTruncated(probes: SpringProbes, ox: number, oy: number, o
   PRED.sx = sx;
   PRED.sy = oy;
   PRED.sz = sz;
-  PRED.truncated = false;
-  PRED.reads.clear();
   PRED_SRC.x0 = sx - PREDICT_R;
   PRED_SRC.z0 = sz - PREDICT_R;
   PRED_SRC.x1 = sx + PREDICT_R + 1;
   PRED_SRC.z1 = sz + PREDICT_R + 1;
-  PRED_SEEDS[0] = ((oy - Y0) * PREDICT_W + PREDICT_R) * PREDICT_W + PREDICT_R;
-  PRED_BOX[0] = PRED_SRC.x0;
-  PRED_BOX[1] = PRED_SRC.z0;
-  PRED_BOX[2] = PRED_SRC.x1;
-  PRED_BOX[3] = PRED_SRC.z1;
-  PRED_SCRATCH ??= CREATE_SCRATCH(1 << 12);
+  PRED_READER.bind(PRED_SRC, MODES);
   try {
-    SETTLE(PRED_SRC, PRED_SEEDS, 1, PRED_BOX, PRED_SINK, PRED_SCRATCH, NEVER);
+    const e = runEntry(((oy - Y0) * PREDICT_W + PREDICT_R) * PREDICT_W + PREDICT_R, sx, oy, sz);
+    RUN.queued[e] = true;
+    RUN.queue.push(e);
+    return runIsCut();
   } finally {
     PRED.probes = null;
     PRED.reads.clear();
+    RUN.entries.clear();
+    RUN.keys.length = 0;
+    RUN.dist.length = 0;
+    RUN.queued.length = 0;
+    RUN.queue.length = 0;
   }
-  return PRED.truncated;
 }
 
 /**

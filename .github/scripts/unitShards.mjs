@@ -135,6 +135,7 @@ const DIR = 'test/unit';
  * FILE_COST then sums heavy-a 842 s, heavy-b 620 s, heavy-c 592 s, liveness 620 s and rest 620 s, so those two go to
  * `heavy-c`, the least. Projected on a 7763: heavy-b at most 4:40 (cavesMetric alone, 262-273 s there), heavy-a about
  * 4:18 and the other three 3:41-3:57.
+ * SP7f Task 7: the new `cappedOffers` joins `heavy-c`, the least summed (604 s by FILE_COST against 620 to 842 s).
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -145,7 +146,8 @@ export const SHARDS = {
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'permanentFlow',
     'fluidStep', 'drainMap', 'simWriter', 'simRing'),
   'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth', 'impactMap',
-    'select', 'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle'),
+    'select', 'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
+    'cappedOffers'),
   liveness: named('liveness', 'livenessSp6b', 'livenessSp7a', 'livenessSp7aIsland', 'livenessSp7aLava',
     'densityDefaults', 'floatingIslands', 'fluidSim', 'floatingRules', 'sliceJob', 'terrainHeap', 'simHandler',
     'terrainScatter'),

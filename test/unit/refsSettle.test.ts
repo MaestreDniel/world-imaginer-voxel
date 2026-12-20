@@ -2,14 +2,14 @@
  * The global settle reference `referenceSettle` (SP7a spec §4.1, §13.4; `DT1.settleReference`, `test/harness/refs.ts`),
  * on hand-built 4 × 4-column views (a plain store's proto, chunks −2 … 1 on each axis):
  * - it reproduces Task 3's converged shapes (`settle.test.ts`: F1's diamond, the fall, the 2-source infinite source,
- *   the cap and the water/lava contact) and equals `settleWindow` over the whole view on each;
- * - on a random view whose fronts cross the column borders, `settleWindow` run per interior column over that column's
- *   3 × 3 (the windowed kernel D runs, §4.2) equals the reference over the view on the column, at every voxel;
- * - on the same views, `windowedReference` (SP7f) over a column's 3 × 3 equals it too, and over the column alone does
- *   not; a call leaves `referenceSettle`'s fixed points for `referenceReveal` and `referenceSettleOrigins`.
+ *   the staircase run to its end and the water/lava contact) and equals `settleWindow` over the whole view on each;
+ * - a spring's origin label covers its whole run (`referenceSettleOrigins`);
+ * - on random views whose fronts cross the column borders, `settleWindow` run per interior column over its 3 × 3 (the
+ *   windowed kernel D runs, §4.2) equals `windowedReference` (SP7f) over the same window, at every voxel, and so over
+ *   the column alone; a call leaves `referenceSettle`'s fixed points for `referenceReveal` and `referenceSettleOrigins`.
  */
 import { describe, expect, test } from 'vitest';
-import { CAVE_BIOME, FLUID_CAP_LAVA, FLUID_CAP_WATER, MIN_Y } from '../../src/core/constants';
+import { CAVE_BIOME, MIN_Y } from '../../src/core/constants';
 import { Xoshiro128 } from '../../src/core/rng';
 import { createSettleScratch, settleWindow, type SettleSource } from '../../src/gen/fluids/settle';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, fluidType, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -18,6 +18,7 @@ import { createStore } from '../../src/world/store/store';
 import type { SpringList } from '../../src/gen/fluids/springs';
 import { referenceReveal, referenceSettle, referenceSettleKey, referenceSettleOrigins, windowedReference } from '../harness/refs';
 import { regionView, type RegionView } from '../harness/region';
+import { ORIGIN_SPRING } from '../harness/water';
 
 const MiB = 1 << 20;
 const water = (level: number, falling = false, unsettled = false): number => packFluid(FLUID_WATER, level, falling, unsettled);
@@ -164,25 +165,39 @@ describe('referenceSettle: Task 3\'s shapes (SP7a spec §4.1, §13.4)', () => {
     expect(r.ref).toEqual(r.kernel);
   });
 
-  test('the cap: down a staircase water runs 12 blocks (bit 6 at distance 12, 13 dry) and lava 14; equal to settleWindow', () => {
+  test('no limit: down a staircase water and lava run to its end, with no bit 6; equal to settleWindow', () => {
     const rw = settleBoth(staircase(WATER_SOURCE));
     expect(rw.at(1, 12, 0)).toBe(water(1));
     expect(rw.at(2, 11, 0)).toBe(water(0, true));
     expect(rw.at(12, 7, 0)).toBe(water(2));
-    expect(rw.at(12, 6, 0)).toBe(water(0, true, true));
-    for (let y = -4; y <= 13; y++) expect(rw.at(13, y, 0)).toBe(NO_FLUID);
-    for (const byte of rw.ref.values()) if (byte !== water(0, true, true)) expect(byte & 64).toBe(0);
+    expect(rw.at(12, 6, 0)).toBe(water(0, true));
+    expect(rw.at(13, 6, 0)).toBe(water(1));
+    expect(rw.at(27, -1, 0)).toBe(water(1));
     expect(rw.ref).toEqual(rw.kernel);
-    expect(FLUID_CAP_WATER).toBe(12);
 
     const rl = settleBoth(staircase(LAVA_SOURCE));
     expect(rl.at(1, 12, 0)).toBe(lava(2));
     expect(rl.at(2, 11, 0)).toBe(lava(0, true));
     expect(rl.at(14, 6, 0)).toBe(lava(4));
-    expect(rl.at(14, 5, 0)).toBe(lava(0, true, true));
-    for (let y = -4; y <= 13; y++) expect(rl.at(15, y, 0)).toBe(NO_FLUID);
+    expect(rl.at(14, 5, 0)).toBe(lava(0, true));
+    expect(rl.at(27, -1, 0)).toBe(lava(2));
     expect(rl.ref).toEqual(rl.kernel);
-    expect(FLUID_CAP_LAVA).toBe(14);
+    for (const r of [rw, rl]) for (const byte of r.ref.values()) expect(byte & 64).toBe(0);
+  });
+
+  test("a spring on the staircase labels its water to the end, 27 blocks on", () => {
+    const h = staircase(WATER_SOURCE);
+    const view = viewOf(h);
+    const ALL = { x0: X0, z0: X0, x1: X1, z1: X1 };
+    const one: SpringList = { n: 1, pos: Int32Array.of(referenceSettleKey(view, 0, 12, 0)), kind: new Uint8Array(1), dir: Uint8Array.of(1) };
+    const settled = referenceSettle(view, ALL);
+    const origins = new Map<number, number>();
+    referenceSettleOrigins(view, ALL, one, origins, new Set());
+    expect(origins.get(referenceSettleKey(view, 12, 6, 0))).toBe(ORIGIN_SPRING);
+    expect(origins.get(referenceSettleKey(view, 27, -1, 0))).toBe(ORIGIN_SPRING);
+    // Every voxel the settle filled, and the spring's own.
+    expect(origins.size).toBe(settled.size + 1);
+    expect(new Set(origins.values())).toEqual(new Set([ORIGIN_SPRING]));
   });
 
   test('the contact: a water source and a lava source 4 apart give lava with bit 6 where both reach; equal to settleWindow', () => {
@@ -234,65 +249,57 @@ function randomHand(seed: number): Hand {
   return h;
 }
 
-describe('referenceSettle: the windowed kernel per column (SP7a spec §4.1\'s radius, §4.2)', () => {
-  test('on random 4 × 4 views, settleWindow over each interior column\'s 3 × 3 equals the reference on that column', () => {
-    let compared = 0;
-    let crossings = 0;
-    let contacts = 0;
-    for (let seed = 1; seed <= 3; seed++) {
-      const view = viewOf(randomHand(seed));
-      for (let cz = CX0 + 1; cz < CX0 + SIDE - 1; cz++) {
-        for (let cx = CX0 + 1; cx < CX0 + SIDE - 1; cx++) {
-          const box = { x0: 16 * cx, z0: 16 * cz, x1: 16 * cx + 16, z1: 16 * cz + 16 };
-          const ref = referenceSettle(view, box);
-          const got = windowed(view, 16 * (cx - 1), 16 * (cz - 1), 48, [box.x0, box.z0, box.x1, box.z1]);
-          expect([seed, cx, cz, got]).toEqual([seed, cx, cz, ref]);
-          compared += ref.size;
-          for (const [k, byte] of ref) {
-            const x = 16 * CX0 + (k % (16 * SIDE));
-            if ((x & 15) === 0 || (x & 15) === 15) crossings++;
-            if ((byte & 64) !== 0 && fluidType(byte) === FLUID_LAVA) contacts++;
-          }
-        }
-      }
-    }
-    // The fronts reach the interior columns' borders, and the views hold contacts (lava with bit 6).
-    expect(compared).toBeGreaterThan(2000);
-    expect(crossings).toBeGreaterThan(100);
-    expect(contacts).toBeGreaterThan(0);
-  });
-});
-
-describe('windowedReference: one column settled from its own window (SP7f)', () => {
-  const ALL = { x0: X0, z0: X0, x1: X1, z1: X1 };
-
-  test("on random 4 × 4 views, a radius of 1 gives the whole view's bytes on every interior column; a radius of 0 does not", () => {
-    let compared = 0;
-    let differ = 0;
-    let differAlone = 0;
-    for (let seed = 1; seed <= 3; seed++) {
-      const view = viewOf(randomHand(seed));
-      const whole = referenceSettle(view, ALL);
-      for (let cz = CX0 + 1; cz < CX0 + SIDE - 1; cz++) {
-        for (let cx = CX0 + 1; cx < CX0 + SIDE - 1; cx++) {
-          const at = windowedReference(view, cx, cz, 1);
-          const alone = windowedReference(view, cx, cz, 0);
-          for (let y = -64; y < 320; y++) {
-            for (let z = 16 * cz; z < 16 * cz + 16; z++) {
-              for (let x = 16 * cx; x < 16 * cx + 16; x++) {
-                const want = whole.get(referenceSettleKey(view, x, y, z)) ?? view.fluid(x, y, z);
-                compared++;
-                if (at(x, y, z) !== want) differ++;
-                if (alone(x, y, z) !== want) differAlone++;
-              }
+/**
+ * Over the interior columns of 3 random views: the voxels where the kernel over the column's window of `radius` columns
+ * round it differs from `windowedReference` over the same window, where that reference differs from the one over a
+ * radius of 1, and what the comparison held.
+ */
+function kernelAgainstReference(radius: number): { compared: number; differ: number; fromRadius1: number; filled: number; crossings: number; contacts: number } {
+  const c = { compared: 0, differ: 0, fromRadius1: 0, filled: 0, crossings: 0, contacts: 0 };
+  for (let seed = 1; seed <= 3; seed++) {
+    const view = viewOf(randomHand(seed));
+    for (let cz = CX0 + 1; cz < CX0 + SIDE - 1; cz++) {
+      for (let cx = CX0 + 1; cx < CX0 + SIDE - 1; cx++) {
+        const at = windowedReference(view, cx, cz, radius);
+        const wide = radius === 1 ? at : windowedReference(view, cx, cz, 1);
+        const kernel = windowed(view, 16 * (cx - radius), 16 * (cz - radius), 16 * (2 * radius + 1), [16 * cx, 16 * cz, 16 * cx + 16, 16 * cz + 16]);
+        for (let y = -64; y < 320; y++) {
+          for (let z = 16 * cz; z < 16 * cz + 16; z++) {
+            for (let x = 16 * cx; x < 16 * cx + 16; x++) {
+              const proto = view.fluid(x, y, z);
+              const want = at(x, y, z);
+              c.compared++;
+              if ((kernel.get(referenceSettleKey(view, x, y, z)) ?? proto) !== want) c.differ++;
+              if (wide(x, y, z) !== want) c.fromRadius1++;
+              if (want === proto) continue;
+              c.filled++;
+              if ((x & 15) === 0 || (x & 15) === 15) c.crossings++;
+              if ((want & 64) !== 0 && fluidType(want) === FLUID_LAVA) c.contacts++;
             }
           }
         }
       }
     }
-    expect(compared).toBe(3 * 4 * 16 * 384 * 16);
-    expect(differ).toBe(0);
-    expect(differAlone).toBeGreaterThan(0);
+  }
+  return c;
+}
+
+describe('windowedReference: one column settled from its own window (SP7f)', () => {
+  const ALL = { x0: X0, z0: X0, x1: X1, z1: X1 };
+
+  test("on random 4 × 4 views, settleWindow over each interior column's 3 × 3 equals the reference over that window, 0 voxels differ", () => {
+    const c = kernelAgainstReference(1);
+    expect([c.compared, c.differ]).toEqual([3 * 4 * 16 * 384 * 16, 0]);
+    // The fronts reach the interior columns' borders, and the views hold contacts (lava with bit 6).
+    expect(c.filled).toBeGreaterThan(2000);
+    expect(c.crossings).toBeGreaterThan(100);
+    expect(c.contacts).toBeGreaterThan(0);
+  });
+
+  test('a radius of 0 reads the column alone: equal to the kernel over it, and not what a radius of 1 gives', () => {
+    const c = kernelAgainstReference(0);
+    expect([c.compared, c.differ]).toEqual([3 * 4 * 16 * 384 * 16, 0]);
+    expect(c.fromRadius1).toBeGreaterThan(0);
   });
 
   test("a call between referenceSettle and its readers changes nothing they give: A2's origins and contacts, the replay", () => {
