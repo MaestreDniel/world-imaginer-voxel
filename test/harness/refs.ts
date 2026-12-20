@@ -779,6 +779,18 @@ function referenceFixedPoints(
     }
   };
   /**
+   * Whether a reveal entry at voxel key `t` may name spring column `c` at arrival `round` (SP7f spec §6.4): `c` lies in the
+   * 3 × 3 of t's column and of every column whose mesh reads t (the next one where t lies on the border), and an entry's
+   * 10 bits hold the round.
+   */
+  const names = (c: number, t: number, round: number): boolean => {
+    if (round > 1023) return false;
+    const x = t % W;
+    const z = Math.floor(t / W) % D;
+    const near = (spring: number, v: number): boolean => Math.abs(spring - ((v - 1) >> 4)) <= 1 && Math.abs(spring - ((v + 1) >> 4)) <= 1;
+    return near(c % view.w, x) && near(Math.floor(c / view.w), z);
+  };
+  /**
    * One type's replay (two phases only), between its phase 1 (`value` holds the standing world) and its phase 2: per
    * spring column of the type in world-key order, synchronous double-buffered rounds of `ruleOffers` from its springs
    * as sources in round 0, each round applying the rules once to the voxels that improved in the round before, at the
@@ -786,12 +798,14 @@ function referenceFixedPoints(
    * value so far (the settle's acceptance, each spring column alone, §3.2). A withheld spring's source is its column's
    * round 0, not a standing state (phase 1 never applies it), so it does not refuse another column's offer. Per voxel
    * the least round over the columns, ties to the lower world key (columns run ascending, a later one replaces only a
-   * strictly earlier round), and the columns reaching it, ascending.
+   * strictly earlier round), and the columns reaching it, ascending. A column `names` refuses at a voxel counts for none of
+   * the three there; a voxel only such columns reach is `unnamed`.
    */
   const replay = (type: number, value: Uint8Array): ReferenceReplay => {
     const hops = new Map<number, number>();
     const columns = new Map<number, number>();
     const reach = new Map<number, number[]>();
+    const unnamed = new Set<number>();
     const byColumn = new Map<number, number[]>();
     for (const [k, c] of springColumn) {
       if (fluidType(fluid[k]!) !== type) continue;
@@ -832,6 +846,10 @@ function referenceFixedPoints(
         front = [...next];
       }
       for (const [t, round] of first) {
+        if (!names(c, t, round)) {
+          unnamed.add(t);
+          continue;
+        }
         const h = hops.get(t);
         if (h === undefined || round < h) {
           hops.set(t, round);
@@ -842,7 +860,8 @@ function referenceFixedPoints(
         else list.push(c);
       }
     }
-    return { hops, columns, reach };
+    for (const t of hops.keys()) unnamed.delete(t);
+    return { hops, columns, reach, unnamed };
   };
   /**
    * Per type: each voxel's value (dry where the type never came); with springs, phase 1 (the springs as sources, never
@@ -888,6 +907,8 @@ interface ReferenceReplay {
   readonly hops: Map<number, number>;
   readonly columns: Map<number, number>;
   readonly reach: Map<number, number[]>;
+  /** The voxels reached only by columns no entry may name there. */
+  readonly unnamed: Set<number>;
 }
 
 /**
@@ -1019,7 +1040,10 @@ export function windowedReference(
  * counted per final type, as `arrivalTable`'s):
  * - `hops`: the least round in which a spring column's state is accepted there (§3.2's arrival hop);
  * - `columns`: that column (`referenceRevealColumn`), the lower world key on a tie;
- * - `reach`: every spring column reaching it, ascending (two or more link them, §3.5).
+ * - `reach`: every spring column reaching it, ascending (two or more link them, §3.5);
+ * - `dropped`: those such columns reach but none an entry may name there (SP7f spec §6.4: a column outside the 3 × 3 of the
+ *   voxel's column or of a neighbour whose mesh reads it, or a round past 1,023), which are in none of the three above; a
+ *   column that may not be named counts in none of them anywhere.
  * The replay is `referenceSettle`'s (two phases, between each type's phase 1 and phase 2: its doc), over the fixed
  * points of the last `referenceSettle(view, …, springs)` call with this very view and `springs`, which it reads and
  * leaves in place for `referenceSettleOrigins`; it throws when the slot holds no such call (no second global settle,
@@ -1035,6 +1059,7 @@ export function referenceReveal(
   const hops = new Map<number, number>();
   const columns = new Map<number, number>();
   const reach = new Map<number, number[]>();
+  const dropped = new Set<number>();
   for (let y = -64; y < 320; y++) {
     for (let z = Math.max(box.z0, z0); z < Math.min(box.z1, z0 + D); z++) {
       for (let x = Math.max(box.x0, x0); x < Math.min(box.x1, x0 + W); x++) {
@@ -1044,6 +1069,10 @@ export function referenceReveal(
         if ((standing[i]! & (lavaHere ? 2 : 1)) !== 0) continue;
         const rep = (lavaHere ? lava : water).replay!;
         const h = rep.hops.get(i);
+        if (h === undefined && rep.unnamed.has(i)) {
+          dropped.add(i);
+          continue;
+        }
         if (h === undefined) {
           throw new Error(`referenceReveal: (${x}, ${y}, ${z}) gains ${lavaHere ? 'lava' : 'water'} only in phase 2, and no spring column of its type reaches it`);
         }
@@ -1053,7 +1082,7 @@ export function referenceReveal(
       }
     }
   }
-  return { hops, columns, reach };
+  return { hops, columns, reach, dropped };
 }
 
 /** `referenceReveal`'s result (its doc), keyed `referenceSettleKey(view, …)`. */
@@ -1061,6 +1090,7 @@ export interface ReferenceReveal {
   readonly hops: Map<number, number>;
   readonly columns: Map<number, number>;
   readonly reach: Map<number, number[]>;
+  readonly dropped: Set<number>;
 }
 
 /** The milliseconds the replays of the last `referenceSettle(view, …, springs)` took (Task 13 Step 0's cost record). */
@@ -1089,9 +1119,9 @@ function twoPhaseFixedPoints(view: RegionView, springs: SpringList, who: string)
  *   least horizontal distance along the voxels that type's fixed point reached, a block sideways counting 1 and a
  *   block down 0 (a derivation's steps: falls, spreads and new sources never rise), sky-open water (an untagged
  *   source) before an aquifer's (a tagged one) at equal distance, the springs left out (their fronts decide). A voxel
- *   no other source reaches is a spring's too, past the window its front is read in (`SPRING_FRONT_R`: a run has no
- *   limit, SP7f); with no spring of its type it throws. A proto fluid voxel the map leaves out is its own nearest
- *   source (`water.ts`' `protoOrigin`).
+ *   no other source reaches is a spring's too, past the window its front is read in (`SPRING_FRONT_R`, which holds the runs
+ *   T accepts, SP7f spec §6.4, not those of a hand-built view); with no spring of its type it throws. A proto fluid voxel
+ *   the map leaves out is its own nearest source (`water.ts`' `protoOrigin`).
  * The fixed points share no code with `gen/fluids/settle.ts`; the springs' fronts are its kernel's (`springFront`), as
  * the spring's own voxels are defined by it (§13.1).
  */

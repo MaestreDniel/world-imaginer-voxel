@@ -32,14 +32,20 @@
  *   yHi < yLo; the outlet must also be tagged cave air whose nibble is the abyss (3); the valid set deepslate and the
  *   five abyss rocks (abyss_stone, abyss_shale, cracked_abyss_stone, abyss_stone_veined, abyss_ash).
  * The kinds run in a fixed order (water, island, lava; the list's kind byte 0, 1, 2); a voxel already accepted is not
- * accepted twice. Follows the gen determinism rules.
+ * accepted twice.
+ * - The run (SP7f spec §6.4), the last test of a try of every kind: its lone run (`springRun`, the settle over the point
+ *   probes with nothing else as seed) stays inside the column's 3 × 3 less one block, so the reveal's offsets and the
+ *   mesher's 3 × 3 hold every voxel of it, and with the runs of the column's springs accepted so far, whatever their
+ *   kind, gives no column of the 3 × 3 more than `SPRING_COLUMN_VOXELS` voxels; a refused try leaves the next ones as they
+ *   were.
+ * Follows the gen determinism rules.
  */
-import { CAVE_BIOME, ISLAND_RUN_MIN_BOTTOM, ISLAND_SPRING_MIN_FALL, MIN_Y } from '../../core/constants';
+import { CAVE_BIOME, ISLAND_RUN_MIN_BOTTOM, ISLAND_SPRING_MIN_FALL, MIN_Y, SPRING_COLUMN_VOXELS } from '../../core/constants';
 import { inWindow } from '../../core/coords';
 import { deriveSeed, hash2, type Seed64 } from '../../core/hash';
 import { Xoshiro128 } from '../../core/rng';
 import { cappedWaterOffers, WATER_DENSITY_DIST } from '../../world/blocks/cappedOffers';
-import { FLUID_WATER, fluidType, NO_FLUID, WATER_SOURCE } from '../../world/blocks/fluid';
+import { FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../../world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE } from '../../world/blocks/fluidRules';
 import { AIR, CARVABLE, DEEPSLATE, FLUID_MODE, GRAVEL, RED_SAND, REGISTRY, SAND, STONE } from '../../world/blocks/index';
 import { caveBiomeAt, type CaveColumnPass } from '../biomes/cavePicker';
@@ -48,7 +54,7 @@ import { readFieldHalo, type ColumnSample } from '../column/columnStage';
 import type { GenContext } from '../context';
 import { createDensityContext } from '../density/context';
 import { aquiferOf, barrierAt, fluidAt } from './aquifer';
-import { createSettleWindowReader, type SettleFar, type SettleSource } from './settle';
+import { createSettleScratch, createSettleWindowReader, settleWindow, type SettleFar, type SettleSink, type SettleSource } from './settle';
 import { terrainSolidAt } from './solidAt';
 
 const Y0 = MIN_Y;
@@ -91,6 +97,10 @@ const MODES = FLUID_MODE;
 const AIR_ = AIR;
 const STONE_ = STONE;
 const SOURCE = WATER_SOURCE;
+const LAVA_SOURCE_ = LAVA_SOURCE;
+const COLUMN_VOXELS = SPRING_COLUMN_VOXELS;
+const CREATE_SCRATCH = createSettleScratch;
+const SETTLE = settleWindow;
 
 /** A spring kind; its byte in a `SpringList` is its index in the fixed order water, island, lava. */
 export type SpringKind = 'water' | 'island' | 'lava';
@@ -188,6 +198,8 @@ export function newSpringList(): SpringList {
 }
 
 const TRIES = new Float64Array(PER_TRY * MAX_TRIES);
+/** The voxels the column's accepted springs give each column of its 3 × 3 (`springRun`'s counts). */
+const PER_COLUMN = new Int32Array(9);
 
 /** Whether `state` lies in the water springs' valid set (§3.2): `CARVABLE`, but not sand, red_sand or gravel. */
 const waterRock = (state: number): boolean => CARVE_OK[state] !== 0 && state !== SAND_ && state !== RED_SAND_ && state !== GRAVEL_;
@@ -276,10 +288,13 @@ function openAt(lx: number, y: number, lz: number): boolean {
  */
 const PREDICT_R = 17;
 const PREDICT_W = 2 * PREDICT_R + 1;
-/** The prediction's state: the probes, the would-be source and the window's reads (memoised per call). */
-const PRED = { probes: null as SpringProbes | null, sx: 0, sy: 0, sz: 0, reads: new Map<number, number>() };
+/**
+ * The state of a read of a would-be source's lone run (`predictTruncated`, `springRun`): the probes, the source and its
+ * byte, the window's width and its reads (memoised per call).
+ */
+const PRED = { probes: null as SpringProbes | null, sx: 0, sy: 0, sz: 0, source: SOURCE as number, width: PREDICT_W, reads: new Map<number, number>() };
 
-/** The prediction's window (its bounds set per call) over `predictRead`, read through the settle's window reader. */
+/** That window (its bounds set per call) over `predictRead`, read through the settle's window reader. */
 const PRED_SRC: { x0: number; z0: number; x1: number; z1: number } & Omit<SettleSource, 'x0' | 'z0' | 'x1' | 'z1'> = {
   x0: 0, z0: 0, x1: 0, z1: 0,
   block: (x, y, z) => ((predictRead(x, y, z) & 1) !== 0 ? STONE_ : AIR_),
@@ -288,17 +303,17 @@ const PRED_SRC: { x0: number; z0: number; x1: number; z1: number } & Omit<Settle
 };
 
 /**
- * Window voxel (x, y, z) as the prediction reads it, packed: bit 0 solid, bits 1-8 the proto fluid byte, bits 9-16 the
- * cave byte (kind | nibble << 4); the would-be source air holding `WATER_SOURCE`, a voxel outside the world window (or
+ * Window voxel (x, y, z) as a lone run reads it, packed: bit 0 solid, bits 1-8 the proto fluid byte, bits 9-16 the
+ * cave byte (kind | nibble << 4); the would-be source air holding its source byte, a voxel outside the world window (or
  * the bedrock row) solid, every other voxel from the point probes (blind to springs, so the decision is the same from
  * any column, D21).
  */
 function predictRead(x: number, y: number, z: number): number {
-  const k = ((y - Y0) * PREDICT_W + (z - PRED_SRC.z0)) * PREDICT_W + (x - PRED_SRC.x0);
+  const k = ((y - Y0) * PRED.width + (z - PRED_SRC.z0)) * PRED.width + (x - PRED_SRC.x0);
   let v = PRED.reads.get(k);
   if (v === undefined) {
     const p = PRED.probes!;
-    if (x === PRED.sx && y === PRED.sy && z === PRED.sz) v = SOURCE << 1;
+    if (x === PRED.sx && y === PRED.sy && z === PRED.sz) v = PRED.source << 1;
     else if (y <= Y0 || !IN_WINDOW(x, z) || p.solid(x, y, z)) v = 1;
     else {
       const t = p.tag(x, y, z);
@@ -404,6 +419,8 @@ export function predictTruncated(probes: SpringProbes, ox: number, oy: number, o
   PRED.sx = sx;
   PRED.sy = oy;
   PRED.sz = sz;
+  PRED.source = SOURCE;
+  PRED.width = PREDICT_W;
   PRED_SRC.x0 = sx - PREDICT_R;
   PRED_SRC.z0 = sz - PREDICT_R;
   PRED_SRC.x1 = sx + PREDICT_R + 1;
@@ -423,6 +440,61 @@ export function predictTruncated(probes: SpringProbes, ox: number, oy: number, o
     RUN.queued.length = 0;
     RUN.queue.length = 0;
   }
+}
+
+/** `springRun`'s window past the 3 × 3 on each side: the search's 4 blocks, the step before it and one more. */
+const RUN_PAD = 6;
+const RUN_W = 48 + 2 * RUN_PAD;
+const RUN_SEED = new Int32Array(1);
+const RUN_BOX = new Int32Array(4);
+const RUN_SCRATCH = CREATE_SCRATCH(1 << 12);
+const NEVER = (): boolean => false;
+/** The run being read: its spring's type, its voxels per column of the 3 × 3, and whether one lies outside the inner box. */
+const LONE = { type: 0, perColumn: new Int32Array(9), left: false };
+/** Receives the run's voxels: those of the spring's type (a contact with the other type's water or lava is not its flow). */
+const LONE_SINK: SettleSink = {
+  set(x, _y, z, byte) {
+    if (typeOf(byte) !== LONE.type) return;
+    const u = x - PRED_SRC.x0 - RUN_PAD, v = z - PRED_SRC.z0 - RUN_PAD;
+    if (u < 1 || u >= 47 || v < 1 || v >= 47) LONE.left = true;
+    else LONE.perColumn[(v >> 4) * 3 + (u >> 4)]++;
+  },
+};
+
+/**
+ * Whether a spring may stand at world voxel (sx, sy, sz), by its lone run (SP7f spec §6.4): the settle (`settleWindow`,
+ * rock outside its window) of a source of byte `source` alone over the point probes `probes`, as `predictTruncated`'s
+ * reads, on the 3 × 3 columns round the spring's plus `RUN_PAD` blocks. True when every voxel the run fills (the spring's
+ * own is not one) lies in the 3 × 3 less one block on each side, whose border a column outside it would mesh, and no
+ * column gets more than `SPRING_COLUMN_VOXELS` voxels with those `perColumn` already counts (9 counts, index
+ * (dx + 1) + 3·(dz + 1) from the spring's column); the run is then added to `perColumn`, which false leaves untouched.
+ */
+export function springRun(probes: SpringProbes, sx: number, sy: number, sz: number, source: number, perColumn: Int32Array): boolean {
+  const x0 = 16 * ((sx >> 4) - 1) - RUN_PAD, z0 = 16 * ((sz >> 4) - 1) - RUN_PAD;
+  PRED.probes = probes;
+  PRED.sx = sx;
+  PRED.sy = sy;
+  PRED.sz = sz;
+  PRED.source = source;
+  PRED.width = RUN_W;
+  PRED_SRC.x0 = RUN_BOX[0] = x0;
+  PRED_SRC.z0 = RUN_BOX[1] = z0;
+  PRED_SRC.x1 = RUN_BOX[2] = x0 + RUN_W;
+  PRED_SRC.z1 = RUN_BOX[3] = z0 + RUN_W;
+  RUN_SEED[0] = ((sy - Y0) * RUN_W + (sz - z0)) * RUN_W + (sx - x0);
+  LONE.type = typeOf(source);
+  LONE.perColumn.fill(0);
+  LONE.left = false;
+  try {
+    SETTLE(PRED_SRC, RUN_SEED, 1, RUN_BOX, LONE_SINK, RUN_SCRATCH, NEVER, MODES);
+  } finally {
+    PRED.probes = null;
+    PRED.reads.clear();
+  }
+  if (LONE.left) return false;
+  for (let k = 0; k < 9; k++) if (perColumn[k]! + LONE.perColumn[k]! > COLUMN_VOXELS) return false;
+  for (let k = 0; k < 9; k++) perColumn[k]! += LONE.perColumn[k]!;
+  return true;
 }
 
 /**
@@ -476,14 +548,16 @@ function accept(lx: number, y: number, lz: number, kind: number, d: number): voi
  * bytes) and `top` (per position `lz·16 + lx`, the highest solid y), each indexed as T's (98,304 entries, `top` 256);
  * `pass` is the column's cave-biome pass (its Y0 bounds the lava kind's range); `probes` reads the voxels
  * outside the column (`springProbesOf(ctx)` in T; the call is not reentrant, so a probe must not run T). The kinds'
- * tries run in the fixed order (water, island, lava), each decided by the common rule; a voxel already accepted is not
- * accepted twice. Writes nothing into the arrays: T writes the accepted springs after the call.
+ * tries run in the fixed order (water, island, lava), each decided by the common rule, then (water) the prediction, then
+ * `springRun` on the counts the column's springs share; a voxel already accepted is not accepted twice. Writes nothing
+ * into the arrays: T writes the accepted springs after the call.
  */
 export function springsColumn(
   ctx: GenContext, s: ColumnSample, pass: CaveColumnPass, solid: Uint8Array, state: Uint16Array, tags: Uint8Array,
   fluid: Uint8Array, top: Int32Array, probes: SpringProbes, out: SpringList,
 ): void {
   out.n = 0;
+  PER_COLUMN.fill(0);
   const cx = s.cx, cz = s.cz;
   const x0 = 16 * cx, z0 = 16 * cz;
   COL.solid = solid;
@@ -509,6 +583,7 @@ export function springsColumn(
         const y = yLo + Math.floor(u * (yHi - yLo + 1));
         if (!accepts(lx, y, lz, d, w.minFall, waterRock)) continue;
         if (predictTruncated(probes, x0 + lx + DX[d]!, y, z0 + lz + DZ[d]!, d)) continue;
+        if (!springRun(probes, x0 + lx, y, z0 + lz, SOURCE, PER_COLUMN)) continue;
         accept(lx, y, lz, 0, d);
       }
     }
@@ -525,6 +600,7 @@ export function springsColumn(
         if (runTop - bottom < 2) continue;
         const y = bottom + 1 + Math.floor(u2 * (runTop - bottom - 1));
         if (!accepts(lx, y, lz, d, ISLAND_MIN_FALL, waterRock)) continue;
+        if (!springRun(probes, x0 + lx, y, z0 + lz, SOURCE, PER_COLUMN)) continue;
         accept(lx, y, lz, 1, d);
       }
     }
@@ -541,6 +617,7 @@ export function springsColumn(
         if (yHi < yLo) continue;
         const y = yLo + Math.floor(u * (yHi - yLo + 1));
         if (!accepts(lx, y, lz, d, lava.minFall, lavaRock) || !abyssAir(lx + DX[d]!, y, lz + DZ[d]!)) continue;
+        if (!springRun(probes, x0 + lx, y, z0 + lz, LAVA_SOURCE_, PER_COLUMN)) continue;
         accept(lx, y, lz, 2, d);
       }
     }

@@ -11,7 +11,7 @@ import { seedFromInput } from '../../src/core/seed';
 import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
 import { sp3eWindow, type Sp3ePreset } from '../../src/metrics/sp3eGoldens';
-import { MESH_PASS_TRANSLUCENT, createMeshScratch, type ColumnMeshPayload } from '../../src/mesh/column';
+import { MESH_PASS_TRANSLUCENT, createMeshScratch, meshColumnPayload, type ColumnMeshPayload } from '../../src/mesh/column';
 import { revealEntryIndex, revealEntryOffset, revealPairBit } from '../../src/core/revealEntry';
 import { FLUID_KEY_DEPTH, FLUID_KEY_DROP, FLUID_KEY_LIGHT } from '../../src/mesh/fluid';
 import { LAVA_LAYER, type MeshOptions } from '../../src/mesh/greedy';
@@ -20,6 +20,7 @@ import { hasFluid } from '../../src/world/blocks/fluid';
 import { PASS } from '../../src/world/blocks/index';
 import { FACE_DOWN, FACE_UP, PASS_CUTOUT } from '../../src/world/blocks/kinds';
 import { meshColumnJob } from '../../src/workers/worldJobs';
+import { caveSites } from '../harness/caveSites';
 import { metricTest } from '../harness/metric';
 import { bruteFaces, bruteXrayFaces, meshFaceCounts, revealFinalFaces, xrayFluidMismatches, xrayKeyFields } from '../harness/refs';
 import { genRegion, type RegionView } from '../harness/region';
@@ -114,7 +115,10 @@ import { nearestRank } from '../harness/zMetrics';
  *   of strict difference constraints (the plan: every interval endpoint tested against the other);
  * - recorded in `.out/F4.render.recorded.json`: `revealQuadRatio` (the revealing mesh's quads over the static mesh's,
  *   the worst column and pooled over the columns that list quads), `capsPerVoxel` (caps over the listed voxels holding
- *   fluid) and `cutoutKept` (the worst column and pooled).
+ *   fluid) and `cutoutKept` (the worst column and pooled);
+ * - the mesher's run (SP7f spec §8.4; quick and full): every interior column of amplified's and floating_islands' caves
+ *   regions (quick's, 30 × 30 each) meshed revealing with nothing done; a table that names a spring outside a 3 × 3 makes
+ *   the mesher throw (`column.ts`' `fillRevealKeys`), so none may. Recorded in `.out/F4.mesher.recorded.json`.
  */
 type Tier = 'fast' | 'quick' | 'full';
 const TIER = (process.env.METRICS_TIER ?? 'fast') as Tier;
@@ -795,4 +799,37 @@ test('F4 render recorded: revealQuadRatio, capsPerVoxel, cutoutKept', async () =
   mkdirSync(OUT_DIR, { recursive: true });
   writeFileSync(join(OUT_DIR, 'F4.render.recorded.json'), json({ id: 'F4', tier: process.env.METRICS_TIER ?? null, values: m.recorded, columns: m.columns }));
   expect(m.recorded.revealColumns).toBeGreaterThan(0);
+}, 600_000);
+
+test.skipIf(TIER === 'fast')('F4 recorded: every column of the amplified and floating_islands caves regions meshes while revealing', async () => {
+  const regions: Array<{ label: string; columns: number; listing: number; throws: number; seconds: number }> = [];
+  const thrown: string[] = [];
+  const scratch = createMeshScratch();
+  for (const s of caveSites('quick', 'presets')) {
+    if (s.profile !== 'amplified' && s.profile !== 'floating_islands') continue;
+    const t0 = performance.now();
+    const { view } = await genRegion({
+      seed: s.seed, params: resolveProfile(s.profile), cx0: s.cx0, cz0: s.cz0, w: s.size, h: s.size, upTo: 'L', order: 'spiral', threads: 4,
+      workerDir: `renderRegionWorker-${TIER}`,
+    });
+    const r = { label: s.label, columns: 0, listing: 0, throws: 0, seconds: 0 };
+    for (let cz = s.cz0 + 1; cz < s.cz0 + s.size - 1; cz++) {
+      for (let cx = s.cx0 + 1; cx < s.cx0 + s.size - 1; cx++) {
+        r.columns++;
+        if (view.store.final(cx, cz)!.revealTable() !== null) r.listing++;
+        try {
+          meshColumnPayload(view.store.neighborhood(cx, cz), scratch, MEDIUM_OPTIONS, NONE_DONE);
+        } catch (e) {
+          r.throws++;
+          thrown.push(`${s.label} (${cx}, ${cz}): ${String(e)}`);
+        }
+      }
+    }
+    regions.push({ ...r, seconds: Math.round(performance.now() - t0) / 1000 });
+  }
+  mkdirSync(OUT_DIR, { recursive: true });
+  writeFileSync(join(OUT_DIR, 'F4.mesher.recorded.json'), json({ id: 'F4', tier: process.env.METRICS_TIER ?? null, regions }));
+  expect(thrown.slice(0, 20), `the mesher's throws, first 20 of ${thrown.length}`).toEqual([]);
+  expect(regions.reduce((a, r) => a + r.columns, 0)).toBeGreaterThan(1_500);
+  for (const r of regions) expect(r.listing, `${r.label}: columns with a reveal table`).toBeGreaterThan(0);
 }, 600_000);

@@ -9,9 +9,11 @@
  * Lava springs in the abyss (§3.4, D4; Task 21): the lava range (yLo = −55 + minFall, yHi clamped at the abyss's top
  * from the cave-biome pass's Y0), the abyss-nibble outlet and the lava valid set on hand-built columns, then a lava
  * spring of seed '42' beside SP6b's abyss column written by T as air plus `LAVA_SOURCE`.
+ * A spring's run (SP7f spec §6.4; Task 9): `springRun` on hand-built worlds (the 3 × 3 less one block, the 700 voxels a
+ * column takes) and on three island springs of floating_islands, and the column's count over its kinds in `springsColumn`.
  */
 import { describe, expect, test } from 'vitest';
-import { CAVE_BIOME } from '../../src/core/constants';
+import { CAVE_BIOME, SPRING_COLUMN_VOXELS } from '../../src/core/constants';
 import type { Seed64 } from '../../src/core/hash';
 import type { ParamsPatch } from '../../src/core/params/schema';
 import { cavePickerOf, fillCaveColumnPass, newCaveColumnPass, type CaveColumnPass } from '../../src/gen/biomes/cavePicker';
@@ -19,7 +21,7 @@ import { buildColumnSample, newColumnSample, readFieldHalo, type ColumnSample } 
 import { resolveProfile } from '../../src/core/params/profiles';
 import { seedFromInput } from '../../src/core/seed';
 import { createGenContext, type GenContext } from '../../src/gen/context';
-import { newSpringList, predictTruncated, springProbesOf, springsColumn, springTries, type SpringList, type SpringProbes } from '../../src/gen/fluids/springs';
+import { newSpringList, predictTruncated, springProbesOf, springRun, springsColumn, springTries, type SpringList, type SpringProbes } from '../../src/gen/fluids/springs';
 import { terrainSpringsDebug } from '../../src/gen/pipeline/terrainStage';
 import { fillColumnT } from '../../src/metrics/region';
 import { cappedWaterOffers } from '../../src/world/blocks/cappedOffers';
@@ -383,6 +385,100 @@ describe('Task 28d: a try whose fall is predicted to end truncated is rejected (
   });
 });
 
+// ---------------------------------------------------------------- a spring's run stays inside (SP7f §6.4; Task 9)
+
+describe('springRun: a run stays inside its 3 × 3 less one block, at most 700 voxels a column (SP7f §6.4)', () => {
+  /** Rock (stone) but for the cells of `open`, no fluid, no cave. */
+  const carved = (open: ReadonlySet<string>): World => ({
+    solid: (x, y, z) => !open.has(`${x},${y},${z}`), state: () => STONE, cave: () => 0, fluid: () => 0,
+  });
+  /** `revealArrival.test.ts`' straight fall before its spring: the spring voxel (7, 100, 8) in a stone cross over a plane at y 89. */
+  const CROSS = new Set(['7,100,8', '7,101,8', '7,99,8', '6,100,8', '7,100,7', '7,100,9']);
+  const fallWorld: World = { solid: (x, y, z) => y <= 89 || CROSS.has(`${x},${y},${z}`), state: () => STONE, cave: () => 0, fluid: () => 0 };
+  const run = (w: World, x: number, y: number, z: number, perColumn: Int32Array, source: number = WATER_SOURCE): boolean =>
+    springRun(probesOf(w), x, y, z, source, perColumn);
+
+  test('the straight fall adds its 123 voxels (the outlet, 9 falling, 113 spilled) to its column; 577 before it pass (700), 578 do not and stay', () => {
+    const counts = new Int32Array(9);
+    expect(run(fallWorld, 7, 100, 8, counts)).toBe(true);
+    expect([...counts]).toEqual([0, 0, 0, 0, 1 + 9 + 113, 0, 0, 0, 0]);
+    expect(SPRING_COLUMN_VOXELS).toBe(700);
+    counts[4] = 577;
+    expect(run(fallWorld, 7, 100, 8, counts)).toBe(true);
+    expect(counts[4]).toBe(700);
+    counts[4] = 578;
+    expect(run(fallWorld, 7, 100, 8, counts)).toBe(false);
+    expect([...counts]).toEqual([0, 0, 0, 0, 578, 0, 0, 0, 0]);
+    // Lava's own reach: the spill to 3 blocks.
+    const lava = new Int32Array(9);
+    expect(run(fallWorld, 7, 100, 8, lava, LAVA_SOURCE)).toBe(true);
+    expect([...lava]).toEqual([0, 0, 0, 0, 1 + 9 + 25, 0, 0, 0, 0]);
+  });
+
+  test('a 1-wide stair corridor running west from (7, 100, 8) is contained when it ends at x −15, not at x −16 (the border block of column dx −1)', () => {
+    /** One block down per block west, two open voxels at each x from 6 to `end`, both filled by the run. */
+    const stair = (end: number): World => {
+      const open = new Set<string>(['6,100,8', '6,99,8']);
+      for (let x = 5; x >= end; x--) open.add(`${x},${94 + x},8`).add(`${x},${93 + x},8`);
+      return carved(open);
+    };
+    const counts = new Int32Array(9);
+    expect(run(stair(-15), 7, 100, 8, counts)).toBe(true);
+    expect([...counts]).toEqual([0, 0, 0, 2 * 15, 2 * 7, 0, 0, 0, 0]);
+    expect(run(stair(-16), 7, 100, 8, counts)).toBe(false);
+    expect([...counts]).toEqual([0, 0, 0, 2 * 15, 2 * 7, 0, 0, 0, 0]);
+  });
+
+  test("floating_islands, seed '42': the island springs of chunks (−35, 3) (its run leaves the 3 × 3) and (−37, −16) (over 700 voxels in one column) are refused, (−20, 5)'s stays with 188 in its fullest column", () => {
+    const fi = createGenContext(seedFromInput('42'), resolveProfile('floating_islands'));
+    const out = newSpringList();
+    // The voxels the island tries of these chunks pass every other rule at.
+    for (const [cx, cz, x, y, z, most] of [[-35, 3, -546, 188, 61, 0], [-37, -16, -585, 246, -241, 0], [-20, 5, -315, 209, 85, 188]] as const) {
+      const counts = new Int32Array(9);
+      expect([cx, cz, springRun(springProbesOf(fi), x, y, z, WATER_SOURCE, counts)]).toEqual([cx, cz, most > 0]);
+      expect([cx, cz, Math.max(...counts)]).toEqual([cx, cz, most]);
+      terrainSpringsDebug(fi, cx, cz, out);
+      expect([cx, cz, listOf(out).map(([pos]) => pos)]).toEqual([cx, cz, most > 0 ? [vi(x - 16 * cx, y, z - 16 * cz)] : []]);
+    }
+  }, 60_000);
+
+  test('the springs of one column count together, whatever their kind: a lava try that would pass 700 after a water spring is refused, and the next try is still decided', () => {
+    // Deepslate up to y 317, each spring's outlet the top of a 1 × 1 shaft of abyss air, so a run is its shaft alone.
+    const TOP = 317, WATER_TRIES = 32, LAVA_TRIES = 64;
+    interface Try { lx: number; lz: number; d: number; y: number }
+    const tries = (cx: number, kind: 'water' | 'lava', n: number, yLo: number): Try[] => {
+      const t = new Float64Array(5 * n);
+      springTries(ctxFor('42').seed, kind, cx, 0, n, t);
+      return Array.from({ length: n }, (_, i) => ({ lx: t[5 * i]!, lz: t[5 * i + 1]!, d: t[5 * i + 2]!, y: yLo + Math.floor(t[5 * i + 3]! * (TOP - 2 - yLo + 1)) }));
+    };
+    const inner = (t: Try): boolean => t.lx >= 2 && t.lx <= 13 && t.lz >= 2 && t.lz <= 13;
+    const apart = (a: Try, b: Try): boolean => Math.abs(a.lx - b.lx) + Math.abs(a.lz - b.lz) >= 4;
+    // The first chunk with a water try and a lava try near the top (their shafts 370 deep or so), and a later lava try.
+    let found: { cx: number; w: Try; l1: Try; l2: Try } | null = null;
+    for (let cx = 0; found === null; cx++) {
+      const w = tries(cx, 'water', WATER_TRIES, 2).find((t) => inner(t) && t.y >= 305);
+      if (w === undefined) continue;
+      const lava = tries(cx, 'lava', LAVA_TRIES, -51);
+      const i = lava.findIndex((t) => inner(t) && apart(t, w) && t.y >= 305);
+      const l2 = i < 0 ? undefined : lava.slice(i + 1).find((t) => inner(t) && apart(t, w) && apart(t, lava[i]!) && t.y >= 0 && t.y < 300);
+      if (l2 !== undefined) found = { cx, w, l1: lava[i]!, l2 };
+    }
+    const { cx, w, l1, l2 } = found;
+    const ctx = ctxFor('42', { springs: { water: { tries: WATER_TRIES, minFall: 2 }, lava: { tries: LAVA_TRIES, minFall: 4 } } });
+    /** The decisions with the shafts `deep` voxels long (the outlet included). */
+    const decided = (deep: readonly [number, number, number]): Array<[number, number, number]> => {
+      const shafts = [w, l1, l2].map((t, i) => ({ x: 16 * cx + t.lx + DX[t.d]!, z: t.lz + DZ[t.d]!, lo: t.y - deep[i]! + 1, hi: t.y }));
+      const open = (x: number, y: number, z: number): boolean => shafts.some((s) => s.x === x && s.z === z && y >= s.lo && y <= s.hi);
+      const world: World = { solid: (x, y, z) => y <= TOP && !open(x, y, z), state: () => DEEPSLATE, cave: (x, y, z) => (open(x, y, z) ? ABYSS_AIR : 0), fluid: () => 0 };
+      return decide(ctx, world, cx, 0, 0, passAt(500));
+    };
+    const [a, b, c] = [w, l1, l2].map((t, i): [number, number, number] => [vi(t.lx, t.y, t.lz), i === 0 ? 0 : 2, t.d]) as [[number, number, number], [number, number, number], [number, number, number]];
+    expect(decided([350, 330, 20]), '350 + 330 + 20 = 700').toEqual([a, b, c]);
+    expect(decided([350, 330, 21]), 'the third would make 701').toEqual([a, b]);
+    expect(decided([350, 351, 21]), 'the second would make 701; the third is decided').toEqual([a, c]);
+  });
+});
+
 // ---------------------------------------------------------------- real columns of seed '42'
 
 /** T's arrays of a real column before any spring, read back from its proto under `springs.water.tries` 0. */
@@ -646,12 +742,13 @@ describe('island-edge springs on hand-built columns (SP7a §3.3, D3)', () => {
 /**
  * The first 8 island springs of seed '42' floating_islands at the defaults, [cx, cz, lx, y, lz, direction]: a ring scan
  * from chunk (0, 0) outward (ring r, then cz, then cx) over the columns whose 7 × 7 lattice holds an islandMask above 0
- * (1,584 such columns in rings 0-36 gave 12, about 1 per 130), each column's island-kind springs from
- * `terrainSpringsDebug`. (−30, 0)'s outlet lies across its east border.
+ * (1,584 such columns in rings 0-36 gave 6, about 1 per 260, the 8th the 1,815th column; re-scanned with SP7f's
+ * `springRun`), each column's island-kind springs from `terrainSpringsDebug`. (−30, 0)'s outlet lies across its east
+ * border.
  */
 const ISLAND_SPRINGS: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
-  [-14, 15, 15, 220, 6, 2], [-20, 5, 5, 209, 5, 0], [-21, 0, 9, 238, 7, 2], [-23, -16, 1, 233, 14, 3],
-  [-26, -1, 4, 190, 6, 2], [-27, -3, 10, 199, 13, 0], [-30, 0, 15, 210, 15, 1], [-31, -4, 3, 230, 5, 3],
+  [-20, 5, 5, 209, 5, 0], [-26, -1, 4, 190, 6, 2], [-27, -3, 10, 199, 13, 0], [-30, 0, 15, 210, 15, 1],
+  [-31, -4, 3, 230, 5, 3], [-32, 8, 6, 241, 5, 0], [39, 25, 12, 247, 2, 3], [40, 24, 0, 247, 8, 3],
 ];
 
 describe('island-edge springs at seed \'42\' floating_islands (SP7a §3.3, D3)', () => {

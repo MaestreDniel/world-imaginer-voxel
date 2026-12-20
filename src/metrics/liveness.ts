@@ -416,7 +416,11 @@ const isSpringLeaf = (path: string): boolean => path.startsWith('springs.');
  */
 const ISLAND_SPRING_STREAM = 'sp7a.liveness.islandSprings';
 const ISLAND_SPRING_DRAWS = 65536;
-const ISLAND_SPRING_EXAMINED = 2048;
+/**
+ * 2,048 until SP7f's Task 9: `springRun` refuses about half the island springs, and the witness is the 3,220th examined
+ * (11 hashed); `SPRING_EXAMINED`'s bound.
+ */
+const ISLAND_SPRING_EXAMINED = 6144;
 const ISLAND_SPRING_CHECKS = 64;
 const isIslandSpringLeaf = (path: string): boolean => path.startsWith('springs.island.');
 /**

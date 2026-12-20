@@ -258,8 +258,11 @@ export function protoRuleReader(view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'
 /** The outlet directions in `springs.ts`' face order (N −z, E +x, S +z, W −x): x and z steps. */
 const DIR_DX = [0, 1, 0, -1] as const;
 const DIR_DZ = [-1, 0, 1, 0] as const;
-/** How far a spring's own front is read by default, blocks each way: a run may go on past it (SP7f). */
-export const SPRING_FRONT_R = 17;
+/**
+ * How far a spring's own front is read by default, blocks each way: T accepts a spring only when its lone run stays in its
+ * 3 × 3 columns less one block (SP7f spec §6.4), so at most 30 blocks off, and the search reads 4 more.
+ */
+export const SPRING_FRONT_R = 36;
 
 /** The key of world voxel (x, y, z) of the view's region: `refs.ts`' `referenceSettleKey`, the `CaveGrid` index. */
 const keyAt = (view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'>, x: number, y: number, z: number): number =>

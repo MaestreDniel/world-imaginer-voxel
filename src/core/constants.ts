@@ -256,6 +256,11 @@ export const FLUID_LAST_LEVEL_LAVA = 6;
  */
 export const SETTLE_RADIUS = 2;
 /**
+ * The most voxels the springs of one column give any column of its 3 × 3 together (SP7f spec §6.4): under the reveal
+ * slot's `REVEAL_ENTRIES_MAX` (1,021), so one column's springs never fill a slot alone.
+ */
+export const SPRING_COLUMN_VOXELS = 700;
+/**
  * The walk's wade depth, blocks (SP7a spec §9.2, D15; Spec correction 15; `player/walk.ts`): a voxel's fluid counts for
  * the body only when its surface (y + `surfaceHeight`) is more than this above the feet, so a body on the ground (feet
  * at the film voxel's y + 0) walks through water levels 6-7 (h 2/9, 1/9) and lava level 6 (h 2/9), and swims from

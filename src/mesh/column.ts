@@ -477,7 +477,8 @@ function fillRevealKeys(s: MeshScratch, sy: number, revealDone: number): boolean
       const o = ENTRY_OFFSET(e);
       const odx = (o % 3) - 1 + ndx;
       const odz = ((o / 3) | 0) - 1 + ndz;
-      // A spring lies within the cap of every voxel of its flow (§3.5), so this is a broken table, never skipped silently.
+      // D names no spring at a voxel a neighbour meshes outside its 3 × 3 (SP7f spec §6.4), so this is a broken table, never
+      // skipped silently.
       if (odx < -1 || odx > 1 || odz < -1 || odz > 1) {
         throw new RangeError(`fillRevealKeys: column (${ndx}, ${ndz})'s entry at padded (${px}, ${pz}) names spring offset (${odx}, ${odz}), outside the 3 × 3`);
       }

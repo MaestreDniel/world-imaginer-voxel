@@ -19,6 +19,7 @@ import { createSettleScratch, createSettleWindowReader, settleWindow, type Settl
 import { FLUID_LAVA, FLUID_WATER, fluidFalling, fluidLevel, fluidType, LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { OFFER_STRIDE, ruleOffers } from '../../src/world/blocks/fluidRules';
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
+import { LONG_RUN_FIRST, LONG_RUN_WEST, longRun } from '../harness/longRun';
 
 const X0 = -40;
 const X1 = 56;
@@ -132,6 +133,7 @@ const inK = (x: number, z: number): boolean => x >= 0 && x < 16 && z >= 0 && z <
 function expectAllFlowListed(r: Run): void {
   expect(r.out.truncated).toBe(false);
   expect(r.out.count).toBe(r.flowKeys.length);
+  expect(r.out.dropped).toBe(0);
 }
 
 // --- The fixtures -------------------------------------------------------------------------------------------------
@@ -228,6 +230,22 @@ function staircase(sx: number, fluid: number): Hand {
   const h = new Hand(plane(121));
   for (let x = 15; x < sx; x++) h.air(x, 8, 120 - (sx - x), 120);
   return h.set(sx, 120, 8, AIR, fluid);
+}
+
+/**
+ * A run across the whole of K (SP7f spec §6.4): a spring of the column at dx −1 at (−2, 93, 8), its outlet (−1, 93, 8), and a
+ * 1-wide corridor in rock east along z 8 to x 15, one block down at x 5 and at x 11; (15, 91, 8) is reached in hop 19. With
+ * `swap` x and z change places, and with `mirror` K's far side becomes its near one (the spring at +1, the end at 0).
+ */
+function acrossK(swap: boolean, mirror: boolean): { h: Hand; end: [number, number, number] } {
+  const f = (x: number, y: number, z: number): [number, number, number] => {
+    const [a, c] = mirror ? [15 - x, 15 - z] : [x, z];
+    return swap ? [c, y, a] : [a, y, c];
+  };
+  const h = new Hand(plane(120)).set(...f(-2, 93, 8), AIR, WATER_SOURCE);
+  for (let x = -1; x <= 15; x++) h.set(...f(x, x <= 5 ? 93 : x <= 11 ? 92 : 91, 8), AIR);
+  h.set(...f(5, 92, 8), AIR).set(...f(11, 91, 8), AIR);
+  return { h, end: f(15, 91, 8) };
 }
 
 /**
@@ -586,6 +604,54 @@ describe('arrivalTable: the arrival hop per spring column (SP7b spec §3.2, D16)
     expect(r.springs.length).toBe(1);
     expect(r.flowKeys.length).toBeGreaterThan(0);
     expect([r.out.count, r.out.truncated, r.out.links, r.out.linksHi, r.states]).toEqual([0, false, 0, 0, 0]);
+    expect(r.out.dropped, 'its flow shows complete').toBe(r.flowKeys.length);
+  });
+
+  test.each([
+    ['dx −1 at local x 15', false, false, -1, 0], ['dx +1 at local x 0', false, true, 1, 0],
+    ['dz −1 at local z 15', true, false, 0, -1], ['dz +1 at local z 0', true, true, 0, 1],
+  ])('a spring at %s gives no entry there (the neighbour meshing that voxel has it outside its own 3 × 3): dropped 1 (SP7f spec §6.4)', (_name, swap, mirror, dx, dz) => {
+    const { h, end } = acrossK(swap, mirror);
+    const r = run(h);
+    expect(r.springs.length).toBe(1);
+    // The flow in K: x 0 … 15 and the two drops.
+    expect(r.flowKeys.length).toBe(18);
+    expect(r.settled.has(keyOf(...end))).toBe(true);
+    const got = entriesOf(r.out);
+    expect([got.size, got.has(at(...end)), r.out.dropped, r.out.truncated]).toEqual([17, false, 1, false]);
+    // The voxel before it is named as ever: hop 18.
+    expect(Math.max(...[...got.values()].map(([hop]) => hop))).toBe(18);
+    for (const [, offset] of got.values()) expect(offset).toBe(revealOffsetOf(dx, dz));
+  });
+
+  test("a border voxel that K's own spring also reaches, later, takes that spring's entry, and the two columns are not linked by it", () => {
+    // The west run goes on down to (15, 90, 8) (hop 20) and along x 15. K's spring at (14, 119, 14) falls at x 15 onto
+    // the same corridor's other end (hop 30) and comes back along it: (15, 90, 8) at hop 36.
+    const { h } = acrossK(false, false);
+    h.set(15, 90, 8, AIR);
+    for (let z = 9; z <= 14; z++) h.set(15, 90, z, AIR);
+    h.air(15, 14, 91, 119).set(14, 119, 14, AIR, WATER_SOURCE);
+    const r = run(h);
+    expect(r.springs.length).toBe(2);
+    const got = entriesOf(r.out);
+    for (let z = 8; z <= 14; z++) expect(got.get(at(15, 90, z)), `z ${z}`).toEqual([44 - z, CENTRE]);
+    expect([got.has(at(15, 91, 8)), r.out.dropped]).toEqual([false, 1]);
+    expect([r.out.links, r.out.linksHi]).toEqual([0, 0]);
+  });
+
+  test('a hop past 1,023, the most an entry holds, is dropped, not thrown by packRevealEntry', () => {
+    const h = new Hand(plane(260)).set(17, 200, 1, AIR, WATER_SOURCE);
+    const cells = longRun(16);
+    for (const [x, y, z] of cells) h.set(x, y, z, AIR);
+    const r = run(h);
+    const west = cells.slice(LONG_RUN_FIRST - 1);
+    expect(west).toHaveLength(LONG_RUN_WEST);
+    expect(r.flowKeys.length).toBe(LONG_RUN_WEST);
+    const want = new Map<string, [number, number]>();
+    for (let hop = LONG_RUN_FIRST; hop <= 1023; hop++) want.set(at(...cells[hop - 1]!), [hop, revealOffsetOf(1, 0)]);
+    expect(want.size).toBe(4);
+    expect(sorted(entriesOf(r.out))).toEqual(sorted(want));
+    expect([r.out.dropped, r.out.truncated]).toEqual([LONG_RUN_WEST - 4, false]);
   });
 
   test('hops come from a feeder: every listed voxel but an outlet has a 6-neighbour (listed, or a spring) one hop earlier whose ruleOffers targets it; every outlet hop 1 (the fixtures with no proto fluid but the springs, rulings P17)', () => {

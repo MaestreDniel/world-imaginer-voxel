@@ -38,7 +38,7 @@ describe('the island springs\' leaves in U2 (SP7a spec §3.3, §3.5, §13.7; Tas
       expect([p, r.live, r.via]).toEqual([p, true, ISLAND_SPRING_VERDICT[p]]);
       expect([p, w.via]).toEqual([p, ISLAND_SPRING_VERDICT[p]]);
       expect(w.checks, p).toBeLessThanOrEqual(64);
-      expect(w.examined, p).toBeLessThanOrEqual(2048);
+      expect(w.examined, p).toBeLessThanOrEqual(6144);
       expect(w.draws, p).toBeLessThanOrEqual(65536);
       // The witness column's springs step on the floating_islands base accepts an island spring (re-derived).
       const [cx, cz] = w.via!.slice('island witness column ('.length, -1).split(', ').map(Number) as [number, number];

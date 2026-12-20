@@ -791,9 +791,10 @@ describe('revealFinalFaces (SP7b spec §13.1: F4.endFaces)', () => {
 });
 
 describe('fillRevealKeys\' invariant (SP7b spec §3.5; rulings R18 item 5)', () => {
-  // A spring lies within the cap (≤ 14 blocks) of every voxel of its flow, so a neighbour's entry inside K's padded box
-  // names a spring column inside K's 3 × 3: (0, 70, 4) of the east column at offset 5 (that column's own east neighbour)
-  // would be K's offset (2, 0), outside the 3 × 3. A neighbour's entry outside the padded box is skipped as before.
+  // D gives no entry at a voxel on a column's border to a spring that the neighbour across it has outside its own 3 × 3
+  // (SP7f spec §6.4, `arrivalTable`), so a neighbour's entry inside K's padded box names a spring column inside K's 3 × 3:
+  // (0, 70, 4) of the east column at offset 5 (that column's own east neighbour) would be K's offset (2, 0), outside the
+  // 3 × 3. A neighbour's entry outside the padded box is skipped as before.
   const tableStore = (east: Uint32Array): VoxelStore =>
     handStore((_x, y) => (y <= 60 ? STONE : AIR), new Map([[at(16, 70, 4), WATER_SOURCE], [at(21, 70, 4), WATER_SOURCE]]), new Map([['1,0', east]]));
 

@@ -37,10 +37,9 @@
  * - Step 6, the final heightmaps of aux A (`finalHeightmaps.ts`, §3.2), over the final blocks and fluid: the proto's
  *   sections, the settled ones and the overlay's rebuilt ones (`nb.final` is null below Decorated), so WORLD_SURFACE
  *   and MOTION_BLOCKING count the waterfalls. `tintTH` stays 0 (SP8a writes it) and no proto is freed.
- * `decorateStatsInto` is a test and bench hook (the last run's visits, seeds, changed sections, springs, reveal entries
- * and far reads). freeze_top_layer
- * (SP8b) is a later step. Never commits: the caller does (`fillColumnD`, `metrics/region.ts`). Follows the gen
- * determinism rules.
+ * `decorateStatsInto` is a test and bench hook (the last run's visits, seeds, changed sections, springs, reveal entries,
+ * far reads and voxels no entry names). freeze_top_layer (SP8b) is a later step. Never commits: the caller does
+ * (`fillColumnD`, `metrics/region.ts`). Follows the gen determinism rules.
  */
 import { MIN_Y, REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS, SETTLE_RADIUS } from '../../core/constants';
 import type { ColumnDiff as ColumnDiffT, ColumnView as ColumnViewT, ColumnWriter as ColumnWriterT, NeighborhoodReader as NeighborhoodReaderT } from '../../world/store/api';
@@ -120,7 +119,7 @@ const SCRATCH = CREATE_SCRATCH();
 let seeds = new Int32Array(4096);
 let nSeeds = 0;
 const BOX = new Int32Array(4);
-const STATS = new Int32Array(6);
+const STATS = new Int32Array(7);
 
 /**
  * Step 2b's state (SP7b): the window's springs (settle-packed, ascending; grown with the seeds), K's spring flow from the
@@ -384,11 +383,13 @@ function settle(ctx: GenContext, nb: NeighborhoodReaderT, stop: () => boolean): 
 function reveal(w: ColumnWriterT): void {
   REVEAL_OUT.count = 0;
   REVEAL_OUT.truncated = false;
+  REVEAL_OUT.dropped = nFlow;
   if (nSprings > 0 && nFlow > 0) {
     ARRIVAL(SOURCE, springs, nSprings, BOX, flowKeys, flowTypes, nFlow, REVEAL_OUT, REVEAL_SCRATCH, MODES, SCRATCH.endedOn);
   }
   STATS[3] = nSprings;
   STATS[4] = REVEAL_OUT.count;
+  STATS[6] = REVEAL_OUT.dropped;
   if (REVEAL_OUT.count === 0 && !REVEAL_OUT.truncated) {
     w.setRevealTable(null);
     return;
@@ -397,10 +398,11 @@ function reveal(w: ColumnWriterT): void {
 }
 
 /**
- * Test and bench hook: the last completed run's [visits, seeds, changedSections, springs, revealEntries, farReads] into
- * `out[0 … 5]` (the settle's pops, the seeds it was given, K's sections it changed, the springs found among the seeds,
- * the entries of K's reveal table: 0 without one or when truncated, the voxels it read outside its window: 0 unless they
- * could change K); an `out` shorter than 6 takes its first values.
+ * Test and bench hook: the last completed run's [visits, seeds, changedSections, springs, revealEntries, farReads,
+ * dropped] into `out[0 … 6]` (the settle's pops, the seeds it was given, K's sections it changed, the springs found among
+ * the seeds, the entries of K's reveal table: 0 without one or when truncated, the voxels it read outside its window: 0
+ * unless they could change K, K's spring-flow voxels the table may not name, SP7f spec §6.4); an `out` shorter than 7
+ * takes its first values.
  */
 export function decorateStatsInto(out: Int32Array): void {
   out[0] = STATS[0]!;
@@ -409,6 +411,7 @@ export function decorateStatsInto(out: Int32Array): void {
   out[3] = STATS[3]!;
   out[4] = STATS[4]!;
   out[5] = STATS[5]!;
+  out[6] = STATS[6]!;
 }
 
 /**

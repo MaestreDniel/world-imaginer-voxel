@@ -966,7 +966,7 @@ metricTest('A3', ['aquiferLavaAbove10'], async () => {
  * `f4RegionCounts`, `f4Parts`): over the interiors of the run's regions, D's reveal tables (D run on the interior
  * columns near a spring, last in each region's pass) against the replay reference (`refs.ts`' `referenceReveal`, phase 2
  * of each settle tile's two-phase `referenceSettle`), every part max 0 from this commit: `arrivalMismatch`,
- * `standingAnimated`, `finalBytes`, `isolated` (each table from its column's own 3 × 3 on a fresh store), the spring
+ * `standingAnimated`, `finalBytes`, `isolated` (each table from its column's own 5 × 5 on a fresh store), the spring
  * predicate's `springMisses` and `springFalseHits` against T's springs (adjacent springs excluded, `A5.adjacentSprings`)
  * and `truncatedColumns`; the sums over the regions, so each job gates its own group (max 0 per region).
  */
@@ -985,10 +985,11 @@ metricTest('F4', ['arrivalMismatch', 'standingAnimated', 'finalBytes', 'isolated
  * F4's recorded figures (SP7b spec §13.1; Task 13), per job over its regions' interiors, in
  * `.out/F4.recorded.<group>.json`: `tableBytesMax` (the largest slot use, 12 + 4·count), `tableColumnsShare` (the
  * interior columns holding a slot over the interior columns), `crossColumnMeets` (replayed voxels two or more spring
- * columns reach) and `lavaRevealMaxS` (the largest listed lava hop × 1.5 s; one above 180 s goes to the user, Point 4
- * (a)); with each region's figures, its sample and the cost of its replay, D and isolated runs and its peak RSS.
+ * columns reach), `lavaRevealMaxS` (the largest listed lava hop × 1.5 s; one above 180 s goes to the user, Point 4 (a))
+ * and `droppedEntries` (spring-flow voxels no entry may name, shown complete; SP7f spec §6.4); with each region's figures,
+ * its sample and the cost of its replay, D and isolated runs and its peak RSS.
  */
-test('F4 recorded per job: tableBytesMax, tableColumnsShare, crossColumnMeets, lavaRevealMaxS', async () => {
+test('F4 recorded per job: tableBytesMax, tableColumnsShare, crossColumnMeets, lavaRevealMaxS, droppedEntries', async () => {
   const measured = await measuredRegions();
   const jobs = [...new Set(measured.map((m) => jobOf(m.site)))];
   mkdirSync(OUT_DIR, { recursive: true });
@@ -997,7 +998,10 @@ test('F4 recorded per job: tableBytesMax, tableColumnsShare, crossColumnMeets, l
     const p = f4Parts(rs.map((m) => m.f4!));
     writeFileSync(join(OUT_DIR, `F4.recorded.${job}.json`), json({
       id: 'F4', tier: process.env.METRICS_TIER ?? null, group: job,
-      values: { tableBytesMax: p.tableBytesMax, tableColumnsShare: p.tableColumnsShare, crossColumnMeets: p.crossColumnMeets, lavaRevealMaxS: p.lavaRevealMaxS },
+      values: {
+        tableBytesMax: p.tableBytesMax, tableColumnsShare: p.tableColumnsShare, crossColumnMeets: p.crossColumnMeets, lavaRevealMaxS: p.lavaRevealMaxS,
+        droppedEntries: p.droppedEntries,
+      },
       parts: p,
       regions: rs.map((m) => ({
         label: m.site.label, ...f4Parts([m.f4!]), counts: m.f4,

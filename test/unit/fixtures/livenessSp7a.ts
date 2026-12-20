@@ -99,10 +99,10 @@ export const SPRING_VERDICT: Readonly<Record<(typeof SPRING_LEAVES)[number], str
  * columns (`islands.enabled` is off there, so no island try runs), live on its bounded island witness on the
  * floating_islands base (`islandSpringWitness`: the first examined column of `sp7a.liveness.islandSprings` whose
  * lattice holds an islandMask above 0, whose springs step on that base accepts an island spring and whose T column a
- * step changes).
+ * step changes; moved from (11988, −20453) by SP7f's `springRun`, Task 9).
  */
 export const ISLAND_SPRING_VERDICT: Readonly<Record<(typeof ISLAND_SPRING_LEAVES)[number], string>> = {
-  'springs.island.tries': 'island witness column (11988, -20453)',
+  'springs.island.tries': 'island witness column (-21759, 6837)',
 };
 
 /**

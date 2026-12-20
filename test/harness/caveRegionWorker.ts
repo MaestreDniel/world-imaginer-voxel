@@ -205,6 +205,7 @@ export interface SettleReveal {
   readonly hops: Map<number, number>;
   readonly columns: Map<number, number>;
   readonly reach: Map<number, number[]>;
+  readonly dropped: Set<number>;
   /** The replays' milliseconds summed over the tiles (`referenceReplayMs`). */
   replayMs: number;
   /** The worker's largest resident set sampled around each tile's settle, in MB (rulings P19). */
@@ -281,6 +282,7 @@ export function settleRegion(
           withReveal.columns.set(kv, columnToView(r.columns.get(k)!));
           withReveal.reach.set(kv, r.reach.get(k)!.map(columnToView));
         }
+        for (const k of r.dropped) withReveal.dropped.add(toView(k));
         withReveal.replayMs += referenceReplayMs(sub, revealSprings!);
       }
       if (withOrigins === null) continue;
@@ -329,7 +331,10 @@ export interface F4RegionCounts {
    * `truncatedColumns`); its links are.
    */
   readonly arrivalMismatch: number;
-  /** Listed voxels whose origin (`referenceSettleOrigins`) is not a spring's (`ORIGIN_SPRING`). */
+  /**
+   * Listed voxels that water wets without the springs: those whose origin (`referenceSettleOrigins`) is not a spring's
+   * (`ORIGIN_SPRING`), and those the reference neither replays nor drops (held before phase 2, SP7f).
+   */
   readonly standingAnimated: number;
   /** Listed voxels whose replay fixed point (`referenceSettle`'s byte) differs from D's settled byte. */
   readonly finalBytes: number;
@@ -342,6 +347,8 @@ export interface F4RegionCounts {
   /** `springMatches`' misses (adjacent springs excluded) and false hits on the interior. */
   readonly springMisses: number;
   readonly springFalseHits: number;
+  /** The interior's spring-flow voxels no entry may name (`referenceReveal`'s `dropped`; SP7f spec §6.4): shown complete. */
+  readonly droppedEntries: number;
   /** Interior columns whose header has the truncated bit. */
   readonly truncatedColumns: number;
   /** The largest slot use of an interior column, 12 + 4·count (0 with no slot). */
@@ -416,6 +423,12 @@ export function f4RegionCounts(view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'>
     if (list === undefined) byColumn.set(c, [k]);
     else list.push(k);
   }
+  let droppedEntries = 0;
+  for (const k of replay.dropped) {
+    const x = 16 * view.cx0 + (k % W);
+    const z = 16 * view.cz0 + (Math.floor(k / W) % D);
+    if (x >= b.x0 && x < b.x1 && z >= b.z0 && z < b.z1) droppedEntries++;
+  }
   let arrivalMismatch = 0, standingAnimated = 0, finalBytes = 0, isolated = 0, truncatedColumns = 0;
   let tableBytesMax = 0, tableColumns = 0, crossColumnMeets = 0, lavaHopMax = -1, listed = 0, replayed = 0, isolatedColumns = 0;
   for (let cz = icz0; cz < icz1; cz++) {
@@ -446,7 +459,7 @@ export function f4RegionCounts(view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'>
           listed++;
           seen.add(k);
           if (replay.hops.get(k) !== hop || replay.columns.get(k) !== spring) arrivalMismatch++;
-          if (o.origins.get(k) !== ORIGIN_SPRING) standingAnimated++;
+          if (o.origins.get(k) !== ORIGIN_SPRING || (!replay.hops.has(k) && !replay.dropped.has(k))) standingAnimated++;
           const fin = o.final(x, y, z);
           if (o.settled(k) !== fin) finalBytes++;
           if (fluidType(fin) === FLUID_LAVA) lavaHopMax = Math.max(lavaHopMax, hop);
@@ -483,7 +496,7 @@ export function f4RegionCounts(view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'>
   }
   return {
     arrivalMismatch, standingAnimated, finalBytes, isolated, springMisses: o.matches.misses, springFalseHits: o.matches.falseHits,
-    truncatedColumns, tableBytesMax, tableColumns, interiorColumns: (icx1 - icx0) * (icz1 - icz0), crossColumnMeets, lavaHopMax,
+    droppedEntries, truncatedColumns, tableBytesMax, tableColumns, interiorColumns: (icx1 - icx0) * (icz1 - icz0), crossColumnMeets, lavaHopMax,
     listed, replayed, tSprings: o.matches.tSprings, hits: o.matches.hits, adjacent: o.matches.adjacent, decorated: o.decorated,
     isolatedColumns,
   };
@@ -492,14 +505,14 @@ export function f4RegionCounts(view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'>
 /** F4's caves parts pooled over regions (sums; the recorded figures as §13.1 names them). */
 export function f4Parts(rs: readonly F4RegionCounts[]): {
   arrivalMismatch: number; standingAnimated: number; finalBytes: number; isolated: number; springMisses: number; springFalseHits: number;
-  truncatedColumns: number; tableBytesMax: number; tableColumnsShare: number; crossColumnMeets: number; lavaRevealMaxS: number;
+  droppedEntries: number; truncatedColumns: number; tableBytesMax: number; tableColumnsShare: number; crossColumnMeets: number; lavaRevealMaxS: number;
 } {
   const sum = (f: (r: F4RegionCounts) => number): number => rs.reduce((a, r) => a + f(r), 0);
   const interior = sum((r) => r.interiorColumns);
   return {
     arrivalMismatch: sum((r) => r.arrivalMismatch), standingAnimated: sum((r) => r.standingAnimated), finalBytes: sum((r) => r.finalBytes),
     isolated: sum((r) => r.isolated), springMisses: sum((r) => r.springMisses), springFalseHits: sum((r) => r.springFalseHits),
-    truncatedColumns: sum((r) => r.truncatedColumns), tableBytesMax: Math.max(0, ...rs.map((r) => r.tableBytesMax)),
+    droppedEntries: sum((r) => r.droppedEntries), truncatedColumns: sum((r) => r.truncatedColumns), tableBytesMax: Math.max(0, ...rs.map((r) => r.tableBytesMax)),
     tableColumnsShare: interior === 0 ? Number.NaN : sum((r) => r.tableColumns) / interior, crossColumnMeets: sum((r) => r.crossColumnMeets),
     lavaRevealMaxS: Math.max(0, ...rs.map((r) => r.lavaHopMax)) * (REVEAL_TICKS_LAVA / SIM_TPS),
   };
@@ -602,8 +615,8 @@ export function isolatedRevealTable(view: RegionView, ctx: GenContext, cx: numbe
  * F4's caves parts on the region's interior (SP7b spec §13.1, D23; Task 13; rulings P10): run last, after every part
  * that reads the view, since the view reads a column's final set once it is Decorated. D (`fillColumnD`, the worker's
  * GenContext of the site's seed and params: the two-phase settle and step 2b) on each interior column whose 3 × 3
- * holds one of T's springs (`springs`; a column without one holds no flow of a spring, as the replay's springs are
- * among them) on the region's store; each table holding entries against `isolatedRevealTable`; the predicate against
+ * holds one of T's springs (`springs`; a column without one holds no flow of a spring, since a spring's run stays in its
+ * 3 × 3, SP7f spec §6.4) on the region's store; each table holding entries against `isolatedRevealTable`; the predicate against
  * T's springs (`springMatches`); then `f4RegionCounts` against the replay. The regions and their caches stay T-deep
  * (D writes only the worker's attached store, after the dump).
  */
@@ -766,7 +779,7 @@ export function measureCaveRegion(
   const springs = regionSpringList(view, params);
   springsOfRegion(view, seedFromInput(site.seed), params, springs);
   const withOrigins: SettleOrigins = { springs, origins: new Map(), contacts: new Set() };
-  const reveal: SettleReveal = { springs: revealSpringList(view, springs), hops: new Map(), columns: new Map(), reach: new Map(), replayMs: 0, rssPeakMB: 0 };
+  const reveal: SettleReveal = { springs: revealSpringList(view, springs), hops: new Map(), columns: new Map(), reach: new Map(), dropped: new Set(), replayMs: 0, rssPeakMB: 0 };
   const settled = settleRegion(view, SETTLE_TILE_CHUNKS, withOrigins, reveal);
   const bytes = settledBytes(view, settled);
   const t1 = performance.now();

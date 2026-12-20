@@ -529,9 +529,9 @@ describe('DT2 spring voxels (SP7a spec §3, D21; Task 19)', () => {
   }, 120_000);
 
   it('a floating_islands column holding an island spring (SP7a §3.3, Task 20), the spring voxel checked, reads probeBulk and surfaceProbeBulk 0: Task 19\'s exclusion covers every kind', () => {
-    // (−14, 15): the island spring at (15, 220, 6) facing south (springs.test.ts' ISLAND_SPRINGS[0]).
-    const ISLAND = [-14, 15] as const;
-    const [x, y, z] = [16 * ISLAND[0] + 15, 220, 16 * ISLAND[1] + 6] as const;
+    // (−20, 5): the island spring at (5, 209, 5) facing north (springs.test.ts' ISLAND_SPRINGS[0]).
+    const ISLAND = [-20, 5] as const;
+    const [x, y, z] = [16 * ISLAND[0] + 5, 209, 16 * ISLAND[1] + 5] as const;
     const label = "profile floating_islands, seed '42'";
     const ctx = createGenContext(seedFromInput('42'), resolveProfile('floating_islands'));
     const setup = dt2Setup(ctx, label);

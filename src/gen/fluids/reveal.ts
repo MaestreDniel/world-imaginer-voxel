@@ -15,18 +15,21 @@
  *   round's start (a value improved during a round is processed in the next, never early), and an offer is accepted when
  *   it is below the value the column gave the voxel so far (the settle's acceptance, restricted to one spring column).
  *   Only the springs of K's 3 × 3 have an offset to be named by: the settle's window is wider (SP7f), and water a spring
- *   farther out brings gets no entry. A voxel's arrival hop is the first round a state of the column is accepted there.
+ *   farther out brings gets no entry. Nor does a voxel on K's border take one from a spring column that the neighbour
+ *   meshing it has outside its own 3 × 3 (SP7f spec §6.4): T keeps a spring's run off it, but two springs side by side can
+ *   make a source neither run had. Such a voxel shows complete and counts in `RevealOut.dropped`, as one past the last hop.
+ *   A voxel's arrival hop is the first round a state of the column is accepted there.
  *   Water runs, then lava; spring columns in world-key order (cz, then cx), so a tie keeps the lower key's column; two
  *   columns reaching one voxel are linked. A voxel whose final type is lava takes lava's candidate only (a contact is
  *   animated at the lava's arrival, §3.2).
  * - **Reads.** Every read is through `SettleSource` at world voxels inside its window (x0 ≤ x < x1, z0 ≤ z < z1,
  *   y −64 … 319); outside it a voxel is not passable and is never read, as the settle's reader (rulings R7), which
  *   the arrival reads through (`SettleWindowReader`, SP7b rulings P16); what lies beyond is what the settle took for it
- *   (`far`, SP7f spec §6.3), so both make the same offers, and one outside the window is dropped. Passability is `isPassable` over `modes`
- *   (`FLUID_MODE`).
+ *   (`far`, SP7f spec §6.3), so both make the same offers, and one outside the window is dropped. Passability is
+ *   `isPassable` over `modes` (`FLUID_MODE`).
  * Follows the gen determinism rules; allocation-free once the scratch has grown.
  */
-import { HEIGHT, MIN_Y, REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS } from '../../core/constants';
+import { HEIGHT, MIN_Y, REVEAL_ENTRIES_MAX, REVEAL_HEADER_WORDS, REVEAL_HOP_BITS } from '../../core/constants';
 import { packRevealEntry, revealOffsetOf, revealPairBit } from '../../core/revealEntry';
 import { FLUID_LAVA, FLUID_WATER, NO_FLUID, fluidType, packFluid } from '../../world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, OFFER_STRIDE, isPassable, ruleOffers } from '../../world/blocks/fluidRules';
@@ -109,6 +112,9 @@ export function findSprings(src: SettleSource, seeds: Int32Array, nSeeds: number
 
 // The arrival (SP7b spec §3.2, D16).
 const ENTRIES_MAX = REVEAL_ENTRIES_MAX;
+const HOP_BITS = REVEAL_HOP_BITS;
+/** The latest hop an entry holds (1,023). */
+const HOP_MAX = (1 << HOP_BITS) - 1;
 const PACK_ENTRY = packRevealEntry;
 const OFFSET_OF = revealOffsetOf;
 const PAIR_BIT = revealPairBit;
@@ -125,7 +131,8 @@ const VALUE_DRY = FLUID_VALUE_DRY;
  * One column's reveal table before packing (SP7b spec §3.5): `entries[0 … count)` sorted by column voxel index (each
  * `packRevealEntry(index, hop, offset)`), `truncated` when more than `REVEAL_ENTRIES_MAX` entries were found (then
  * `count` is 0: the flow shows complete), and the link mask of the offset pairs (i < j) whose spring columns both reach
- * a voxel of the column, bit `revealPairBit(i, j)`: bits 0-31 in `links` (unsigned), 32-35 in `linksHi`.
+ * a voxel of the column, bit `revealPairBit(i, j)`: bits 0-31 in `links` (unsigned), 32-35 in `linksHi`. `dropped` counts
+ * the flow voxels no entry may name (`arrivalTable`'s doc), truncated or not: they show complete.
  */
 export interface RevealOut {
   readonly entries: Uint32Array;
@@ -133,11 +140,12 @@ export interface RevealOut {
   truncated: boolean;
   links: number;
   linksHi: number;
+  dropped: number;
 }
 
 /** An empty `RevealOut` whose `entries` hold `REVEAL_ENTRIES_MAX` + 1 words. */
 export function createRevealOut(): RevealOut {
-  return { entries: new Uint32Array(ENTRIES_MAX + 1), count: 0, truncated: false, links: 0, linksHi: 0 };
+  return { entries: new Uint32Array(ENTRIES_MAX + 1), count: 0, truncated: false, links: 0, linksHi: 0, dropped: 0 };
 }
 
 const HEADER_WORDS = REVEAL_HEADER_WORDS;
@@ -386,10 +394,12 @@ function columnRounds(type: number, offset: number, sc: Scratch, springs: Int32A
  * ascending, with `flowTypes` their final types) the least arrival hop over the spring columns of `springs[0 …
  * nSprings)` (settle-packed, any order) holding its type, with that column's 3 × 3 offset from K; ties go to the
  * column with the lower world key (cz, then cx). `box` is K, `[16·cx, 16·cz, 16·cx + 16, 16·cz + 16]` (a RangeError
- * otherwise). A flow voxel no spring column of its type reaches gets no entry. More than `REVEAL_ENTRIES_MAX` entries
- * set `truncated` and leave `count` 0; the links are recorded either way. `far` is what the settle that gave the flow read
- * outside the window (`SettleScratch.endedOn`; 'rock' without one). Returns the states processed (`ruleOffers`
- * calls over every spring column and both types).
+ * otherwise). A spring column gives no entry (and no link) at a voxel a neighbour meshes whose own 3 × 3 does not hold it
+ * (SP7f spec §6.4): one at dx −1 none at local x 15, at dx +1 none at local x 0, z the same; nor at a hop past `HOP_MAX`.
+ * A flow voxel left with no entry counts in `dropped`: its springs are those, or lie outside the 3 × 3. More than
+ * `REVEAL_ENTRIES_MAX` entries set `truncated` and leave `count` 0; the links are recorded either way. `far` is what the
+ * settle that gave the flow read outside the window (`SettleScratch.endedOn`; 'rock' without one). Returns the states
+ * processed (`ruleOffers` calls over every spring column and both types).
  */
 export function arrivalTable(
   src: SettleSource, springs: Int32Array, nSprings: number, box: Int32Array, flowKeys: Int32Array, flowTypes: Uint8Array,
@@ -406,6 +416,7 @@ export function arrivalTable(
   sc.x0 = src.x0;
   sc.z0 = src.z0;
   sc.resetCandidates(nFlow);
+  const w = sc.width;
   let links = 0;
   let linksHi = 0;
   let states = 0;
@@ -416,12 +427,19 @@ export function arrivalTable(
       const processed = columnRounds(type, offset, sc, springs, nSprings, box);
       if (processed === 0) continue;
       states += processed;
+      const dx = (offset % 3) - 1;
+      const dz = ((offset / 3) | 0) - 1;
+      /** K's local x and z this column names no voxel at (16: none). */
+      const barX = dx === 0 ? 16 : dx < 0 ? 15 : 0;
+      const barZ = dz === 0 ? 16 : dz < 0 ? 15 : 0;
       for (let i = 0; i < nFlow; i++) {
         if (flowTypes[i] !== type) continue;
-        const e = sc.find(flowKeys[i]!);
+        const key = flowKeys[i]!;
+        const e = sc.find(key);
         if (e < 0) continue;
         const hop = sc.round[e]!;
-        if (hop < 0) continue;
+        if (hop < 0 || hop > HOP_MAX) continue;
+        if (sc.x0 + (key % w) - bx0 === barX || sc.z0 + (((key / w) | 0) % w) - bz0 === barZ) continue;
         // Strictly earlier: a tie keeps the column found first, the lower world key.
         if (sc.candHop[i]! < 0 || hop < sc.candHop[i]!) {
           sc.candHop[i] = hop;
@@ -443,11 +461,11 @@ export function arrivalTable(
   out.truncated = count > ENTRIES_MAX;
   out.links = links >>> 0;
   out.linksHi = linksHi;
+  out.dropped = nFlow - count;
   if (out.truncated) {
     out.count = 0;
     return states;
   }
-  const w = sc.width;
   let n = 0;
   for (let i = 0; i < nFlow; i++) {
     const hop = sc.candHop[i]!;
