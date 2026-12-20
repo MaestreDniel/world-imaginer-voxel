@@ -133,7 +133,7 @@ import type { Seed64 } from '../../src/core/hash';
 import type { Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
 import { cavePickerOf, caveBiomeAt, fillCaveColumnPass, newCaveColumnPass, type CaveColumnPass } from '../../src/gen/biomes/cavePicker';
-import { buildColumnSample, newColumnSample, readField, readLevel } from '../../src/gen/column/columnStage';
+import { buildColumnSample, newColumnSample, readField, readLevel, type ColumnSample } from '../../src/gen/column/columnStage';
 import { createGenContext } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { aquiferOf, barrierAt, inAbyssMargin } from '../../src/gen/fluids/aquifer';
@@ -1164,11 +1164,8 @@ const EYE_LAVA_FALL = 16;
 const EYE_TRUNCATED = 16;
 const EYE_SPILL = 12;
 
-/**
- * Per position of the grid ((z − z0)·w + (x − x0)), 1 where the column sample of (seed, params) reads (`readField`)
- * `steep` ≥ `STEEP_MIN` and `offset` ≥ `STEEP_OFFSET_MIN`: A5's steep land, with a ground top ≥ 63 (`a5RegionCounts`).
- */
-export function steepMaskOf(g: CaveGrid, seed: string, params: Params): Uint8Array {
+/** Per position of the grid ((z − z0)·w + (x − x0)), 1 where `on` holds for the column sample of (seed, params): the masks below. */
+function columnMaskOf(g: CaveGrid, seed: string, params: Params, on: (sample: ColumnSample, x: number, z: number) => boolean): Uint8Array {
   const { x0, z0, w, d } = g;
   const ctx = createGenContext(seedFromInput(seed), params);
   const sample = newColumnSample();
@@ -1178,12 +1175,20 @@ export function steepMaskOf(g: CaveGrid, seed: string, params: Params): Uint8Arr
       buildColumnSample(ctx, cx, cz, sample);
       for (let z = Math.max(z0, 16 * cz); z < Math.min(z0 + d, 16 * cz + 16); z++) {
         for (let x = Math.max(x0, 16 * cx); x < Math.min(x0 + w, 16 * cx + 16); x++) {
-          if (readField(sample, 'steep', x, z) >= STEEP_MIN && readField(sample, 'offset', x, z) >= STEEP_OFFSET_MIN) out[(z - z0) * w + (x - x0)] = 1;
+          if (on(sample, x, z)) out[(z - z0) * w + (x - x0)] = 1;
         }
       }
     }
   }
   return out;
+}
+
+/**
+ * Per position of the grid ((z − z0)·w + (x − x0)), 1 where the column sample of (seed, params) reads (`readField`)
+ * `steep` ≥ `STEEP_MIN` and `offset` ≥ `STEEP_OFFSET_MIN`: A5's steep land, with a ground top ≥ 63 (`a5RegionCounts`).
+ */
+export function steepMaskOf(g: CaveGrid, seed: string, params: Params): Uint8Array {
+  return columnMaskOf(g, seed, params, (sample, x, z) => readField(sample, 'steep', x, z) >= STEEP_MIN && readField(sample, 'offset', x, z) >= STEEP_OFFSET_MIN);
 }
 
 /**
@@ -1192,21 +1197,7 @@ export function steepMaskOf(g: CaveGrid, seed: string, params: Params): Uint8Arr
  * position meets the sea (SP7b spec §10; `waterExamples`' tightened `riverMouth`).
  */
 export function lowMaskOf(g: CaveGrid, seed: string, params: Params): Uint8Array {
-  const { x0, z0, w, d } = g;
-  const ctx = createGenContext(seedFromInput(seed), params);
-  const sample = newColumnSample();
-  const out = new Uint8Array(w * d);
-  for (let cz = Math.floor(z0 / 16); 16 * cz < z0 + d; cz++) {
-    for (let cx = Math.floor(x0 / 16); 16 * cx < x0 + w; cx++) {
-      buildColumnSample(ctx, cx, cz, sample);
-      for (let z = Math.max(z0, 16 * cz); z < Math.min(z0 + d, 16 * cz + 16); z++) {
-        for (let x = Math.max(x0, 16 * cx); x < Math.min(x0 + w, 16 * cx + 16); x++) {
-          if (readField(sample, 'offset0', x, z) < SEA_Y) out[(z - z0) * w + (x - x0)] = 1;
-        }
-      }
-    }
-  }
-  return out;
+  return columnMaskOf(g, seed, params, (sample, x, z) => readField(sample, 'offset0', x, z) < SEA_Y);
 }
 
 /**
@@ -1215,21 +1206,7 @@ export function lowMaskOf(g: CaveGrid, seed: string, params: Params): Uint8Array
  * SP7f's fill puts in a hollow (its spec §6.6), or a spring.
  */
 export function noLevelMaskOf(g: CaveGrid, seed: string, params: Params): Uint8Array {
-  const { x0, z0, w, d } = g;
-  const ctx = createGenContext(seedFromInput(seed), params);
-  const sample = newColumnSample();
-  const out = new Uint8Array(w * d);
-  for (let cz = Math.floor(z0 / 16); 16 * cz < z0 + d; cz++) {
-    for (let cx = Math.floor(x0 / 16); 16 * cx < x0 + w; cx++) {
-      buildColumnSample(ctx, cx, cz, sample);
-      for (let z = Math.max(z0, 16 * cz); z < Math.min(z0 + d, 16 * cz + 16); z++) {
-        for (let x = Math.max(x0, 16 * cx); x < Math.min(x0 + w, 16 * cx + 16); x++) {
-          if (readLevel(sample, 'surfaceWaterLevel', x, z) === -Infinity) out[(z - z0) * w + (x - x0)] = 1;
-        }
-      }
-    }
-  }
-  return out;
+  return columnMaskOf(g, seed, params, (sample, x, z) => readLevel(sample, 'surfaceWaterLevel', x, z) === -Infinity);
 }
 
 /** One region's filled hollows (`pondCounts`): numbers only. */
