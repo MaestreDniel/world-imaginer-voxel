@@ -21,12 +21,12 @@
  * SP5b (spec §3.3, D18, D19, D22): the handler answers through `post` (`handle(m, post)`), so a reply can wait for a
  * transaction. `attach`, `edits` and `diff` post at once, as above. `load` opens the world's KV (`o.openKV(db)`), reads
  * every `diffs` record of the world in one key-range read, decodes each (a record that fails is skipped and counted),
- * keeps its fluid ticks when its header genKey is the world's and drops them under another (SP7c §8.1, D27), remaps it
- * to today's ids when the stored table is not today's or a prefix of it (an unknown state → air, counted), and, with
- * `rewrite`, writes in one transaction `worlds` and, for such a table, every column re-encoded under today's ids (each
- * keeping its header genKey and its kept ticks), the history (a whole write), and the deletes of the skipped records
+ * keeps its fluid ticks whatever its header genKey (SP7f spec §9), remaps it to today's ids when the stored table is not
+ * today's or a prefix of it (an unknown state → air, counted), and, with `rewrite`, writes in one transaction `worlds`
+ * and, for such a table, every column re-encoded under today's ids (each keeping its header genKey and its ticks), the
+ * history (a whole write), and the deletes of the skipped records
  * (still under the old table's ids); only then does it fill the DiffStore (`setColumn`, nothing dirty; a tick-only
- * column adds no entry) and the engine (`loadTicks`, each column's kept ticks parked until the first `view`'s disc
+ * column adds no entry) and the engine (`loadTicks`, each column's ticks parked until the first `view`'s disc
  * sorts them, SP7c §7, §8.1), and post `loaded`. A KV open or read failure, or a rewrite write that does not complete
  * (ruling P3), is an INTERNAL `error`, with nothing in the DiffStore. From a `load`'s arrival until it settles every
  * later message waits, in arrival order; a second `load` is BAD_MESSAGE. The load's `flushSeq`, genKey (a `Hash64`)
@@ -139,7 +139,7 @@
  *   encoding (rulings R56's R-b), so a flush after ticks ran also re-encodes every column holding pending ticks
  *   (`pendingColumns`), changed or not (Task 27's review: two flushes a few ticks apart would else leave offsets
  *   stale); parked ticks keep theirs.
- * - **At load** (§8.1, D27): each column's ticks kept under the world's genKey go to the engine's `loadTicks`, parked
+ * - **At load** (§8.1; SP7f spec §9): each column's ticks, under any genKey, go to the engine's `loadTicks`, parked
  *   with their offsets until the first `view`'s disc sorts them (outside it they stay parked; inside it they resume
  *   when the column may tick, else their offsets run down in the heap as before the save), then the loop is woken; a
  *   load before the attach (no engine yet) hands them to the engine the attach builds.
@@ -351,7 +351,7 @@ interface LoadedColumn {
   readonly key: number;
   readonly diff: ColumnDiff;
   readonly genKey: Hash64;
-  /** Its trailer's ticks when its genKey is the world's, else none (SP7c §8.1, D27). */
+  /** Its trailer's ticks, whatever its genKey (SP7f spec §9). */
   readonly ticks: readonly FluidTick[];
 }
 
@@ -369,7 +369,7 @@ function migrateColumn(d: ColumnDiff): boolean {
 
 /**
  * Runs a `load` (see the module comment): resolves its `loaded` reply once the read and the rewrite's write settled,
- * the DiffStore holds the world's entries and `loadTicks` received each column's kept ticks; rejects (an INTERNAL
+ * the DiffStore holds the world's entries and `loadTicks` received each column's ticks; rejects (an INTERNAL
  * `error`) on a KV failure, with the DiffStore untouched and no tick loaded.
  */
 async function runLoad(
@@ -398,8 +398,8 @@ async function runLoad(
       skipped.push(key);
       continue;
     }
-    // The ticks are kept under the world's genKey only: another generator's terrain moved under them (SP7c §8.1, D27).
-    const ticks = decoded.genKey[0] === genKey[0] && decoded.genKey[1] === genKey[1] ? decoded.ticks : NO_TICKS;
+    // Kept under any genKey: a tick only asks for a voxel to be looked at, so an old one writes nothing wrong (SP7f §9).
+    const ticks = decoded.ticks;
     let diff = decoded.diff;
     if (to !== null) {
       const r = remapDiff(diff, to);

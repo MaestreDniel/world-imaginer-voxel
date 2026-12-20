@@ -28,11 +28,12 @@
  * SP7f's old world (Task 1; its spec §9, D7): a version 10 world (`test/fixtures/world-v10.json`, `test/harness/v10World.ts`)
  * saved beside cut water fronts: a stone where the lengthened stream will run, a dam with its water still receding (so
  * the save holds ticks) and a finite residue. It opens with its blocks, the receded water gone and the residue kept.
+ * Task 16 runs it on, the sim ticking: every saved tick is there at each open, and a touch of the lengthened front rests.
  */
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { CAVE_KIND, caveKindOf, GENERATOR_VERSION } from '../../src/core/constants';
 import { colKey } from '../../src/core/coords';
-import { parseHex64 } from '../../src/core/hash';
+import { hex64, parseHex64 } from '../../src/core/hash';
 import { canonicalJSON } from '../../src/core/params/canonical';
 import { DEFAULT_DENSITY_TREE, DEFAULT_SURFACE_RULES } from '../../src/core/params/defaultTrees';
 import { resolveProfile } from '../../src/core/params/profiles';
@@ -50,12 +51,13 @@ import { unpackFluid } from '../../src/mesh/packing';
 import { unpackXray } from '../../src/mesh/packing';
 import { meshXray } from '../../src/mesh/xray';
 import { decodeColumnDiff, encodeColumnDiff } from '../../src/persist/diffCodec';
-import { createMemoryKV } from '../../src/persist/memory';
-import { createSaves, loadParams, newState } from '../../src/persist/saves';
+import { createMemoryKV, type MemoryKV } from '../../src/persist/memory';
+import { createSaves, loadParams, newState, type WorldRecord } from '../../src/persist/saves';
 import { DEFAULT_MAP_STATE, openMapSession } from '../../src/ui/map/mapState';
+import { createFluidSim, type FluidSim } from '../../src/sim/fluidSim';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import { newWorldRecord, OLDER_GENERATOR_NOTICE } from '../../src/ui/world/worldPage';
-import { FLUID_FINITE, FLUID_WATER, fluidType, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_NONE, FLUID_WATER, fluidType, NO_FLUID, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, FULL_FACES, PASS, REGISTRY, STONE } from '../../src/world/blocks/index';
 import { ALL_FACES, PASS_OPAQUE } from '../../src/world/blocks/kinds';
 import type { NeighborhoodReader } from '../../src/world/store/api';
@@ -65,11 +67,17 @@ import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { ctxFor } from '../harness/gen';
 import { gv8DensityTrees, gv8SurfaceTrees } from '../harness/gv8Trees';
 import { gv9SurfaceTrees } from '../harness/gv9Trees';
-import { openPersistWorld } from '../harness/persistWorld';
+import { openPersistWorld, type PersistWorld } from '../harness/persistWorld';
 import { genRegion } from '../harness/region';
 import { sp5cTrees } from '../harness/sp5cTrees';
-import { readV10World, V10 } from '../harness/v10World';
+import { readV10World, V10, type V10World } from '../harness/v10World';
 import { quadsOf } from '../unit/fixtures/padded';
+
+// The tick engine, wrapped so that the version 10 world's case can read the one its open built (it runs the real one).
+vi.mock('../../src/sim/fluidSim', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/sim/fluidSim')>();
+  return { ...real, createFluidSim: vi.fn(real.createFluidSim) };
+});
 
 const MiB = 1 << 20;
 /** A generator key no world of today's generator has (the record's, from SP5c). */
@@ -550,22 +558,27 @@ test('a GV9 world with edits in a cave that now floods opens with the water: tod
   }
 });
 
+/** A KV holding the version 10 world `v` under the record `world`, its player over `V10.centre`. */
+async function savedV10(v: V10World, world: WorldRecord): Promise<MemoryKV> {
+  const kv = createMemoryKV();
+  const [cx, cz] = V10.centre;
+  const state = { ...v.dump.state, player: { x: 16 * cx + 8.5, y: 140.25, z: 16 * cz + 7.5, yaw: 0, pitch: -10, mode: 'fly' as const, speed: 12 } };
+  expect((await createSaves(kv).create(world, state)).status).toBe('complete');
+  expect((await kv.write(v.dump.cols.map((c) => ({ op: 'put' as const, store: 'diffs' as const, key: [world.id, c.key], value: c.bytes })))).status).toBe('complete');
+  return kv;
+}
+
 test('a version 10 world at a lengthened front (SP7f spec §9): stone, dam, finite residue, ticks', async () => {
   const v = readV10World();
   expect(v.dump.world.generatorVersion).toBe(10);
   const cols = v.dump.cols.map((c) => decodeColumnDiff(c.bytes, v.dump.world.stateTable.length));
   expect(cols.reduce((n, c) => n + c.ticks.length, 0)).toBeGreaterThan(0);
   expect(v.receded.length).toBeGreaterThanOrEqual(3);
-  const kv = createMemoryKV();
-  const id = v.dump.world.id;
-  const [cx, cz] = V10.centre;
-  const state = { ...v.dump.state, player: { x: 16 * cx + 8.5, y: 140.25, z: 16 * cz + 7.5, yaw: 0, pitch: -10, mode: 'fly' as const, speed: 12 } };
-  expect((await createSaves(kv).create(v.dump.world, state)).status).toBe('complete');
-  expect((await kv.write(v.dump.cols.map((c) => ({ op: 'put' as const, store: 'diffs' as const, key: [id, c.key], value: c.bytes })))).status).toBe('complete');
+  const kv = await savedV10(v, v.dump.world);
 
-  const w = await openPersistWorld({ kv, worldId: id, rd: 4 });
+  const w = await openPersistWorld({ kv, worldId: v.dump.world.id, rd: 4 });
   try {
-    expect([w.centre.cx, w.centre.cz]).toEqual([cx, cz]);
+    expect([w.centre.cx, w.centre.cz]).toEqual(V10.centre);
     expect(w.opened.older).toBe(GENERATOR_VERSION !== 10);
     w.store.enterRead();
     try {
@@ -576,6 +589,94 @@ test('a version 10 world at a lengthened front (SP7f spec §9): stone, dam, fini
       w.store.exitRead();
     }
     expect(cols.some((c) => c.diff.value.some((x) => fluidType(x & 255) === FLUID_WATER && (x & FLUID_FINITE) !== 0))).toBe(true);
+  } finally {
+    w.dispose();
+  }
+});
+
+test('the version 10 world runs on (SP7f §9)', async () => {
+  const v = readV10World();
+  // Until Task 21 raises `GENERATOR_VERSION` the stored key may be today's: another key makes it an older world's.
+  const world = { ...v.dump.world, genKey: hex64([1, 2]) };
+  const kv = await savedV10(v, world);
+  const ticks = v.dump.cols.reduce((n, c) => n + decodeColumnDiff(c.bytes, world.stateTable.length).ticks.length, 0);
+  type Pos = readonly [number, number, number];
+  const open = async () => {
+    const w = await openPersistWorld({ kv, worldId: world.id, rd: 4, simResume: true });
+    return { w, sim: vi.mocked(createFluidSim).mock.results.at(-1)!.value as FluidSim };
+  };
+  const at = (w: PersistWorld, p: Pos): number => {
+    w.store.enterRead();
+    try {
+      return ((w.store.blockAt(...p) << 8) | w.store.fluidAt(...p)) >>> 0;
+    } finally {
+      w.store.exitRead();
+    }
+  };
+  /** The eighths of the window's finite water, bit 7 set. */
+  const eighths = (w: PersistWorld): number => {
+    let n = 0;
+    w.store.enterRead();
+    try {
+      for (let cz = w.centre.cz - 4; cz <= w.centre.cz + 4; cz++) {
+        for (let cx = w.centre.cx - 4; cx <= w.centre.cx + 4; cx++) {
+          const fin = w.store.final(cx, cz)!;
+          for (let sy = 0; sy < 24; sy++) {
+            const f = fin.sectionFluid(sy);
+            if (typeof f === 'number') expect(f & FLUID_FINITE).toBe(0);
+            else for (const b of f) if ((b & FLUID_FINITE) !== 0) n += volumeOf(b);
+          }
+        }
+      }
+    } finally {
+      w.store.exitRead();
+    }
+    return n;
+  };
+  /** At the open, before any tick: the blocks as saved, the new water round them, every saved tick in the engine. */
+  const atOpen = (w: PersistWorld, sim: FluidSim): void => {
+    expect([w.opened.older, sim.simTick]).toEqual([true, 0]);
+    expect([at(w, V10.stone), at(w, v.dam)]).toEqual([STONE << 8, STONE << 8]);
+    for (const p of v.receded) expect(fluidType(at(w, p) & 255), p.join()).toBe(FLUID_NONE);
+    expect(at(w, V10.residue), 'the residue').toBe((AIR << 8) | WATER_SOURCE | FLUID_FINITE);
+    expect(sim.pendingCount() + sim.parkedCount()).toBe(ticks);
+  };
+  const first = await open();
+  try {
+    atOpen(first.w, first.sim);
+  } finally {
+    first.w.dispose();
+  }
+
+  // Opened again with nothing saved in between: the same ticks.
+  const { w, sim } = await open();
+  try {
+    atOpen(w, sim);
+    const finite = eighths(w);
+    expect([finite, sim.absorbed], 'the residue alone').toEqual([8, 0]);
+    // A touch: a stone on the side the front was dry at version 10 (south), where the stream runs on now, then broken.
+    const south: Pos = [V10.front[0], V10.front[1], V10.front[2] + 1];
+    const ran = at(w, south);
+    expect(fluidType(ran & 255), 'the stream past the old front').toBe(FLUID_WATER);
+    for (const state of [STONE, AIR]) {
+      const out = await w.edit([{ x: south[0], y: south[1], z: south[2], op: 'set', value: state << 8, expect: at(w, south), looseFluid: true }]);
+      expect(out.ok).toBe(true);
+    }
+    // At rest: the loop has nothing left, parked water included. It ticks in real time, so `until`'s stall counts from
+    // the last 20 ticks.
+    while (sim.nextDue() !== -1 && sim.simTick < 2_000) {
+      const t = sim.simTick + 20;
+      await w.until(() => sim.nextDue() === -1 || sim.simTick >= t, 'the water at rest');
+    }
+    expect([sim.pendingCount(), sim.parkedCount(), sim.failed]).toEqual([0, 0, false]);
+    expect(at(w, south), 'the stream runs on again').toBe(ran);
+    for (const p of v.receded) {
+      if (p[1] >= v.dam[1]) continue;
+      const b = at(w, p) & 255;
+      expect(fluidType(b) === FLUID_WATER && (b & FLUID_FINITE) === 0, `${p.join()} below the dam`).toBe(false);
+    }
+    expect(eighths(w) + sim.absorbed, 'the residue, absorbed or not').toBe(finite);
+    expect(at(w, V10.stone)).toBe(STONE << 8);
   } finally {
     w.dispose();
   }

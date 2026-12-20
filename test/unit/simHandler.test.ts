@@ -2414,7 +2414,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       t.handler.stop();
     });
 
-    test('the same record under another genKey: the ticks are dropped and the entries stay', async () => {
+    test('the same record under another genKey: the ticks and the entries stay', async () => {
       const ticks = TWELVE.map(([lx, lz], k) => ({ packedPos: packed(...spot(lx, lz)), dueOffset: OFFSETS[k]! })).sort((a, b) => a.packedPos - b.packedPos);
       const kv = createMemoryKV();
       await seedTicks(kv, 'wk2', [[...C, ENTRY, ticks, GEN_OLD]]);
@@ -2422,10 +2422,19 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       t.send(resume);
       const l = await load(t, 'wk2');
       expect([l.entries, [...l.entryCols]]).toEqual([1, [colKey(...C)]]);
-      expect([t.sim.pendingCount(), t.sim.parkedCount(), [...t.sim.columnsWithTicks()]]).toEqual([0, 0, []]);
+      expect([t.sim.pendingCount() + t.sim.parkedCount(), [...t.sim.columnsWithTicks()]]).toEqual([12, [colKey(...C)]]);
+      expect(t.sim.ticksOf(...C)).toEqual(ticks);
       t.send({ type: 'diff', id: ++id, cx: C[0], cz: C[1] });
       expect(entriesOf(t.got.at(-1) as DiffMsg)).toEqual(entriesOf(ENTRY));
+      // A save that does not rewrite the column leaves its old genKey: the next open loads the 12 again.
+      expect((await flush(t, 'wk2')).columns).toBe(0);
+      expect(storedCol(kv, 'wk2', ...C).genKey).toEqual(GEN_OLD);
       t.handler.stop();
+      const u = fresh(kv);
+      u.send(resume);
+      await load(u, 'wk2');
+      expect([u.sim.pendingCount() + u.sim.parkedCount(), [...u.sim.columnsWithTicks()]]).toEqual([12, [colKey(...C)]]);
+      u.handler.stop();
     });
 
     test('a tick-only column (no sections, 3 ticks) loads its ticks and adds nothing to the entry set', async () => {
@@ -3032,7 +3041,7 @@ describe('`load` (SP5b spec §2.3, §3.3, D18, D19, D22)', () => {
     expect(decoded.map((d) => d.genKey)).toEqual([GEN_OLD, GEN_OLD]);
   });
 
-  test('a stateTable rewrite re-encodes each column with its kept ticks (SP7c §8.1, D27): under the world\'s genKey with them, under another without', async () => {
+  test('a stateTable rewrite re-encodes each column with its ticks, under the world\'s genKey or another (SP7c §8.1; SP7f §9)', async () => {
     const N = todayStateTable().length;
     const kv = createMemoryKV();
     const s0 = diffOf([[4, 10, val(storedId(STONE))]]);
@@ -3050,7 +3059,7 @@ describe('`load` (SP5b spec §2.3, §3.3, D18, D19, D22)', () => {
     expect(stored.map(([k]) => k[1])).toEqual(sortedKeys([colKey(0, 0), colKey(5, -5), colKey(6, -5)]));
     const byKey = new Map(stored.map(([k, b]) => [k[1], b]));
     expect(byKey.get(colKey(0, 0))).toEqual(encodeColumnDiff(diffOf([[4, 10, val(STONE)]]), GEN, t0));
-    expect(byKey.get(colKey(5, -5))).toEqual(encodeColumnDiff(diffOf([[0, 0, val(DIRT, 5)]]), GEN_OLD));
+    expect(byKey.get(colKey(5, -5))).toEqual(encodeColumnDiff(diffOf([[0, 0, val(DIRT, 5)]]), GEN_OLD, t1));
     expect(byKey.get(colKey(6, -5))).toEqual(encodeColumnDiff(diffOf([]), GEN, t2));
     expect(decodeColumnDiff(byKey.get(colKey(0, 0))!, N).ticks).toEqual(t0);
   });

@@ -8,8 +8,7 @@
  * bytes straight from the DiffStore's maps, `encodeColumnSections`). The header's genKey is the world's when the column
  * was written and is informative (D8: entries apply under any generator). The trailer is written with the engine's
  * pending ticks from SP7c (its spec §8.1); before, with count 0; any count decodes. SP5b's callers dropped the decoded
- * ticks (D21); from SP7c the sim's load keeps them under the world's current genKey and drops them under another
- * (its spec §8.1, D27).
+ * ticks (D21); from SP7c the sim's load keeps them, since SP7f under any genKey (its spec §9).
  */
 import type { Hash64 } from '../core/hash';
 import { fluidFlagOk } from '../world/blocks/fluid';

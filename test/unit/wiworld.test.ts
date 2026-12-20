@@ -219,7 +219,7 @@ describe('.wiworld and the trailer\'s ticks (SP7c spec §8.1, D27)', () => {
     expect(r.dump.cols.map((c) => decodeColumnDiff(c.bytes, REGISTRY.stateCount).ticks)).toEqual([T0, T1]);
   });
 
-  test('a remapped column re-encodes with its ticks under the world\'s genKey and without them under another', async () => {
+  test('a remapped column re-encodes with its ticks, under the world\'s genKey or another', async () => {
     const src = sourceDump();
     const gk = parseHex64(src.world.genKey);
     const d: WorldDump = {
@@ -236,7 +236,7 @@ describe('.wiworld and the trailer\'s ticks (SP7c spec §8.1, D27)', () => {
     if (!r.ok) return;
     expect(r.dump.cols).toEqual([
       { key: colKey(1, 1), bytes: withTicks([[3, 9, S('stone') << 8]], gk, T0) },
-      { key: colKey(1, 2), bytes: withTicks([[3, 9, S('dirt') << 8]], OTHER, []) },
+      { key: colKey(1, 2), bytes: withTicks([[3, 9, S('dirt') << 8]], OTHER, T1) },
       { key: colKey(1, 3), bytes: withTicks([], gk, T1) },
     ]);
   });
@@ -256,11 +256,10 @@ describe('.wiworld and the trailer\'s ticks (SP7c spec §8.1, D27)', () => {
     // The ticks are hashed: under today's table every record's bytes are kept, ticks included.
     expect(wiworldHash({ ...d, cols: cols((s) => s, [], T1) })).not.toBe(wiworldHash(d));
     expect(wiworldHash({ ...d, cols: cols((s) => s, T0, []) })).not.toBe(wiworldHash(d));
-    // Under a remapped table the hash re-encodes each record as the import does: the world's genKey's ticks kept,
-    // another's dropped.
+    // Under a remapped table the hash re-encodes each record as the import does: its ticks kept, whatever its genKey.
     const world = { ...src.world, stateTable: reversed() };
     const m: WorldDump = { ...src, world, cols: cols(storedId, T0, T1) };
-    expect(wiworldHash({ ...m, cols: cols(storedId, T0, []) })).toBe(wiworldHash(m));
+    expect(wiworldHash({ ...m, cols: cols(storedId, T0, []) })).not.toBe(wiworldHash(m));
     expect(wiworldHash({ ...m, cols: cols(storedId, [], T1) })).not.toBe(wiworldHash(m));
   });
 });
