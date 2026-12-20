@@ -244,6 +244,21 @@ export const BENCH_ROWS = [
 
 export type BenchRow = (typeof BENCH_ROWS)[number];
 
+/**
+ * SP7f §6.5, §15: D's target on the caves regions' heavy columns, p99 in ms. Printed by `decorate.heavy`, not a gate and
+ * not a row of `BENCH_ROWS` (a row would need `test/baselines.json` recorded again): the exit reads the lines.
+ */
+export const DECORATE_P99_MAX_MS = 8;
+
+/** One region's `decorate.heavy` line: its columns, the nearest-rank p50 and p99 and the worst D in ms, p99 against `DECORATE_P99_MAX_MS`. */
+export function decorateHeavyLine(label: string, ms: readonly number[]): string {
+  const sorted = Float64Array.from(ms).sort();
+  const q = (p: number): number => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!;
+  const p99 = q(0.99);
+  return `decorate.heavy ${label}: ${ms.length} columns, p50 ${q(0.5).toFixed(3)} ms, p99 ${p99.toFixed(3)} ms, max ${q(1).toFixed(3)} ms; `
+    + `p99 ${p99 <= DECORATE_P99_MAX_MS ? 'within' : 'OVER'} ${DECORATE_P99_MAX_MS} ms`;
+}
+
 /** SP7d §6.1: the rows `SIM_BENCH_ONLY=1` stands for. */
 const SIM_ROWS: readonly BenchRow[] = ['sim.classify', 'sim.tick', 'persist.flush.flood'];
 /**

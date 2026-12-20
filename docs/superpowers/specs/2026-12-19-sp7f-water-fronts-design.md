@@ -377,3 +377,42 @@ In every phase 0 voxels hold permanent water without a source, and 0 are thinner
 **The small fixtures** (`.out/F1.restFixtures.json`, the same on every tier, 4,000 ticks a step): the pump is not at rest (5,995 writes). The stall rests after the pond is taken (75 ticks) and is not at rest once the plug is broken (5,964 writes): today it pumps too. The mixed pool rests in its three steps (30, 80 and 5 ticks) with 0 changed voxels holding permanent water.
 
 **The kind of a generated flow** (`flowClass` in `.out/A2.permanence.recorded.<job>.json`, quick): flows the permanent sources give without a distance limit, and those of them the runtime reads as small: default 693 of 76,478, presets 133 of 37,793, biomes 328 of 44,994; together 1,154 of 159,265.
+
+**The cost** (Task 5; the laptop, 2026-12-20, the generator and simulation of e746b35b; clocks before and after: 6 threads 4.0-4.1 GHz, 20 threads 2.9 GHz, AC on). The exit reads the same tools with the same workers on the same laptop.
+
+Decorate, ms per column, 784 columns a region. *Bench* is `BENCH_HEAVY=all BENCH_ONLY=decorate.column npm run bench`; *plain Node* is the same loop on a Vite bundle (a scratch script), as a worker runs it.
+
+| Region (quick) | Bench p50 | p99 | worst | Plain Node p50 | p99 | worst |
+|---|---|---|---|---|---|---|
+| '42' default (−16, −16) | 1.00 | 2.30 | 2.92 | 1.19 | 3.02 | 3.74 |
+| '42' default (16, −16) | 1.03 | 2.35 | 2.95 | 1.15 | 2.78 | 3.58 |
+| '42' large_biomes | 0.98 | 2.34 | 2.81 | 1.07 | 2.80 | 3.62 |
+| '1' default (−16, −16) | 1.12 | 2.46 | 3.13 | 1.35 | 3.11 | 4.03 |
+| '1' default (16, −16) | 1.03 | 1.91 | 2.29 | 1.17 | 2.39 | 2.81 |
+| '1' large_biomes | 1.03 | 2.12 | 2.87 | 1.17 | 2.50 | 3.56 |
+| archipelago | 1.02 | 2.32 | 3.41 | 1.18 | 2.98 | 4.21 |
+| **amplified** | 0.88 | **3.56** | 5.00 | 0.95 | **4.67** | 6.61 |
+| floating_islands | 0.95 | 2.12 | 2.49 | 1.05 | 2.69 | 3.31 |
+| cave_heavy (−16, −16) | 1.00 | 2.40 | 2.89 | 1.12 | 3.14 | 3.87 |
+| cave_heavy (16, −16) | 1.07 | 2.59 | 3.25 | 1.22 | 3.28 | 4.21 |
+| biome region | 0.96 | 1.93 | 2.34 | 1.03 | 2.56 | 3.02 |
+
+The bench reads p99 15-25 % lower than plain Node, with the same code (on amplified, with the same bundle too); the cause was not found (not Node's flags, the process or the young heap's size). The figures of §6.5 were read in plain Node and agree with its column. So a bench p99 above about 6 ms must be read again in plain Node before it counts as under 8.
+
+Loading to the first fill (`node test/tools/loadCost.ts`: seed '42', default, 6 workers, median of 3 and range; the first 40 s of loads are not recorded, since the laptop's first 25 s or so of work run at a higher clock and read RD 12 at 28 s of CPU):
+
+| RD | CPU, s | Wall, s | Store in use, MiB | Columns T / D / L / MESH |
+|---|---|---|---|---|
+| 12 | 37.3 (37.1-37.7) | 5.3 (5.2-5.3) | 99.2 | 825 / 705 / 593 / 489 |
+| 16 | 54.1 (53.6-54.6) | 8.0 (8.0-8.0) | 158.0 | 1,293 / 1,141 / 997 / 861 |
+
+The exit's limits are therefore 41.8 s and 119.2 MiB at RD 12, 60.6 s and 178.0 MiB at RD 16.
+
+The longest single tick on F2's two floods (a scratch script in plain Node, median of 3 and range), over the same number of busy ticks at the exit:
+
+| Flood | Busy ticks | Longest tick, ms | Where |
+|---|---|---|---|
+| paste | the first 1,202 | 9.56 (9.37-9.57) | the first tick; the next longest are 6.2-7.3 |
+| breach | 67, all it has (at rest at tick 150) | 42.2 (42.2-42.8) | the 38th, 7 updates, where one connection search starts |
+
+`sim-tick.json`'s 8.659 ms for the paste comes from the bench, which leaves out the first two busy ticks.

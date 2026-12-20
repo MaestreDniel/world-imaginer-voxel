@@ -190,6 +190,7 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
 const TASK_HANDLER = 'src/workers/taskHandler.ts';
 export const BUNDLE_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/harness/caveSites.ts': ['test/harness/caveRegionWorker.ts'],
+  'test/harness/loadRun.ts': [TASK_HANDLER],
   'test/harness/region.ts': ['test/harness/regionWorker.ts'],
   'test/harness/surfaceAnalysis.ts': ['test/harness/surfaceScatterWorker.ts'],
   'test/harness/terrainScatter.ts': ['test/harness/regionWorker.ts'],
@@ -204,6 +205,7 @@ export const BUNDLE_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/integration/twoWorkers.test.ts': [TASK_HANDLER],
   'test/integration/worldJobs.test.ts': [TASK_HANDLER],
   'test/metrics/waterfalls.metric.ts': ['test/harness/waterfallSampleWorker.ts'],
+  'test/tools/loadCost.ts': ['test/harness/loadRun.ts'],
   'test/unit/harnessHelpers.test.ts': ['src/workers/simHandler.ts'],
 };
 

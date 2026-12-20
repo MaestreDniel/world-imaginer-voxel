@@ -72,6 +72,7 @@ import { pasteLitBlock, pasteMaxBlock, type PasteBlock } from '../../src/ui/worl
 import { ROOT } from '../arch/scan';
 import { cellProvenance, type CellProvenance } from '../harness/browserMap';
 import { capDensityTree, capSurfaceRules } from '../harness/capTrees';
+import { caveSites } from '../harness/caveSites';
 import { persistFlushFixture } from '../harness/persistFixture';
 import { drainKept, worstFlood, type FloodRun } from '../harness/simScenarios';
 import { buildImpactMap } from '../harness/impactMap';
@@ -81,7 +82,7 @@ import { settleWindowAt } from '../harness/windowScans';
 import { PART_WORST_LEAVES, partWorstParams } from '../harness/sliceTrees';
 import { fakePayload } from '../unit/fixtures/payloads';
 import {
-  absoluteGateFailures, BENCH_ROWS, benchKernels, CALIBRATION_BESIDE_RUN, CARVER_PATH_SOURCES, D31_LIT_P50_MAX_MS, D31_MAX_P99_MAX_MS, gateFailures,
+  absoluteGateFailures, BENCH_ROWS, benchKernels, CALIBRATION_BESIDE_RUN, CARVER_PATH_SOURCES, D31_LIT_P50_MAX_MS, D31_MAX_P99_MAX_MS, decorateHeavyLine, gateFailures,
   ISLANDS_COLUMNS, ISLANDS_RUN, LIGHT_RUN, MESH_RUN, measureBracketed, parseBenchExempt, parseBenchOnly, parseSimBenchEnv, PASTE_LIT_RUN, PASTE_RUN,
   PERSIST_RUN, RELIGHT_RUN, sentinelLine, SIM_CLASSIFY_RUN, SIM_TICK_P95_MAX_MS, SIM_TICK_RUN, spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL,
   type Baselines, type BenchRow,
@@ -928,6 +929,36 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   if (runs('decorate.column')) expect(dc2, 'decorate.column: one probe, one warm-up and one timed call per column').toBe(1 + LIGHT_RUN.warmupIterations + decCols.length);
   // SP7d §6.1: reveal.table without decorate.column (a filter) still reads each column's stats: one untimed call each.
   else if (runs('reveal.table')) for (let k = 0; k < decCols.length; k++) decorateCall();
+  // SP7f §6.5, §15: decorate.heavy — D on the caves regions' heavy columns, one printed line per region against
+  // DECORATE_P99_MAX_MS, no row and no gate: the quick tier's cave_heavy and amplified regions (`BENCH_HEAVY=all`: all
+  // twelve). Per region, T on the whole of it (its interior grown by 2), one untimed D, then each interior column's D
+  // timed once, as decorateCall times it. One store for all, every column freed before the next region.
+  if (runs('decorate.column')) {
+    const heavyStore = createStore({ shared: true });
+    for (const site of caveSites('quick', null)) {
+      if (process.env.BENCH_HEAVY !== 'all' && site.profile !== 'cave_heavy' && site.profile !== 'amplified') continue;
+      const heavyGen = createGenContext(seedFromInput(site.seed), resolveProfile(site.profile));
+      const heavyD = (x: number, z: number): number => {
+        const t0 = performance.now();
+        const ok = DECORATE(heavyGen, heavyStore.neighborhood(x, z), heavyStore.reopenColumn(x, z, 1), never);
+        const took = performance.now() - t0;
+        if (!ok) throw new Error(`decorate.heavy: D of (${x}, ${z}) stopped`);
+        heavyStore.drain();
+        return took;
+      };
+      const x1 = site.cx0 + site.size;
+      const z1 = site.cz0 + site.size;
+      for (let z = site.cz0; z < z1; z++) {
+        for (let x = site.cx0; x < x1; x++) if (!fillColumnT(heavyStore, heavyGen, x, z, never)) throw new Error(`decorate.heavy: T of (${x}, ${z}) stopped`);
+      }
+      heavyD(site.cx0 + 2, site.cz0 + 2);
+      const heavyMs: number[] = [];
+      for (let z = site.cz0 + 2; z < z1 - 2; z++) for (let x = site.cx0 + 2; x < x1 - 2; x++) heavyMs.push(heavyD(x, z));
+      console.log(decorateHeavyLine(site.label, heavyMs));
+      for (let z = site.cz0; z < z1; z++) for (let x = site.cx0; x < x1; x++) heavyStore.freeColumn(x, z);
+      heavyStore.drain();
+    }
+  }
   // SP7b §13.3: reveal.table — D's step 2b alone, `arrivalTable` (the arrival BFS per spring column, spec §3.2) on the
   // first settle window's spring column K: the first of the window's 36 interior columns, in (cz, cx) order, whose D
   // above found spring flow (reveal entries) and whose own column holds a spring. Untimed, on decorate.column's store

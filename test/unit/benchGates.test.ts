@@ -7,7 +7,7 @@ import {
   LIGHT_P50_MAX_MS, LIGHT_P99_MAX_MS, LIGHT_RUN, MESH_P50_MAX_MS, MESH_P99_MAX_MS, MESH_RUN, measureBracketed, P1_MAX_REGRESSION, parseBenchExempt,
   parseSimBenchEnv, PASTE_LIT_P99_MAX_MS, PASTE_LIT_RUN, PASTE_MAX_P99_MAX_MS, PASTE_RUN, PERSIST_FLUSH_P99_MAX_MS, PERSIST_RUN, ratioOf, RELIGHT_P95_MAX_MS, REVEAL_FRAME_P95_MAX_MS, RELIGHT_RUN, ROW_ATTEMPTS_MAX, SESSION_COMMIT_P50_MAX_MS, SLICE_BIOME3D_P50_MAX_MS, SLICE_CAVES_P50_MAX_MS, SLICE_PART_P50_MAX_MS, SLICE_V128_P50_MAX_MS, TERRAIN_P50_MAX_MS, TERRAIN_P99_MAX_MS,
   CARVER_PATH_SOURCES, SIM_CLASSIFY_RUN, SIM_TICK_P95_MAX_MS, SIM_TICK_RUN, spiralCells, TERRAIN_WARM_RUN, WARM_SPIRAL, type Baselines,
-  parseBenchOnly, sentinelLine,
+  DECORATE_P99_MAX_MS, decorateHeavyLine, parseBenchOnly, sentinelLine,
 } from '../bench/gates';
 import { SENTINEL_BENCH_ROW } from '../harness/sentinels';
 
@@ -432,6 +432,14 @@ test('`BENCH_ROWS` ends `\'relight.edit\', \'persist.flush\', \'paste.max\', \'p
   // SP6b §12.5 (D25's culling checkpoint): after slice.caves128, so the region they walk (generated and meshed on four
   // threads before them) heats nothing the absolute gates measure.
   expect(BENCH_ROWS.slice(-2)).toEqual(['cull.walk.rd12', 'cull.walk.rd16']);
+});
+
+test('decorate.heavy (SP7f spec §6.5): one printed line per region, nearest-rank percentiles, its p99 against 8 ms; a figure, not a row', () => {
+  expect(DECORATE_P99_MAX_MS).toBe(8);
+  const ms = Array.from({ length: 100 }, (_, i) => (i + 1) / 20);
+  expect(decorateHeavyLine('cave_heavy', ms)).toBe('decorate.heavy cave_heavy: 100 columns, p50 2.500 ms, p99 4.950 ms, max 5.000 ms; p99 within 8 ms');
+  expect(decorateHeavyLine('x', ms.map((v) => 2 * v))).toContain('p99 OVER 8 ms');
+  expect(BENCH_ROWS as readonly string[]).not.toContain('decorate.heavy');
 });
 
 test('test/baselines.json records every bench row, so none is silently ungated', () => {
