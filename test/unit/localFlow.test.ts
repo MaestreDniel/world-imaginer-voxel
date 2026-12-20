@@ -325,9 +325,17 @@ describe('the proof (SP7f spec §7.2): permanent water feeds only while permanen
         const w = stairs();
         const base = engineWorld(w);
         const dirty: number[] = [];
+        /** The column is not Published, its proto there (the ring past the last Published column). */
+        let unpublished = false;
+        const isOut = (cx: number, cz: number): boolean => unpublished && colKey(cx, cz) === away;
         const sim = createFluidSim({
-          // As the store: a column without its proto has no generated value either.
-          world: { ...base, generated: (x, y, z) => (base.noProto.has(colKey(x >> 4, z >> 4)) ? -1 : base.generated(x, y, z)) },
+          world: {
+            ...base,
+            published: (cx, cz) => !isOut(cx, cz) && base.published(cx, cz),
+            value: (x, y, z) => (isOut(x >> 4, z >> 4) ? -1 : base.value(x, y, z)),
+            // As the store: a column without its proto has no generated value either.
+            generated: (x, y, z) => (base.noProto.has(colKey(x >> 4, z >> 4)) ? -1 : base.generated(x, y, z)),
+          },
           classOf: w.classOf, drain: createDrainMaps(), markDirty: (keys) => { dirty.push(...keys); },
         });
         const set = (p: Pos, state: number): void => applyScenarioEdit(w, sim, { x: p[0], y: p[1], z: p[2], op: 'set', value: state << 8, expect: w.value(...p), looseFluid: true });
@@ -335,8 +343,8 @@ describe('the proof (SP7f spec §7.2): permanent water feeds only while permanen
         for (let n = 0; n < 200 && sim.nextDue() !== -1; n++) sim.tick();
         return {
           w, sim, dirty, set,
-          leave: (): void => { if (gone === 'not Published') w.unpublish(3, 0); else base.noProto.add(away); },
-          back: (): void => { if (gone === 'not Published') w.publish(3, 0); else base.noProto.delete(away); },
+          leave: (): void => { if (gone === 'not Published') unpublished = true; else base.noProto.add(away); },
+          back: (): void => { if (gone === 'not Published') unpublished = false; else base.noProto.delete(away); },
         };
       };
       const t = setUp();
