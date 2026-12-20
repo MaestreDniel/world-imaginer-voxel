@@ -32,10 +32,10 @@ import {
   wallResidues, waterWallAnyCount, waterWallCount, gridRuleReader, spreadSides, worstToBound, type BandCounts, type CaveGrid,
 } from '../harness/caveMetrics';
 import { NIBBLE_REGION, nibbleRegion } from '../harness/caveNibbles';
-import { interiorOf, measureCaveRegion, settleRegion, type CaveRegionResult, type SettleOrigins } from '../harness/caveRegionWorker';
+import { interiorOf, measureCaveRegion, measureRegionSeams, settleRegion, type CaveRegionResult, type SettleOrigins } from '../harness/caveRegionWorker';
 import {
   BIOME_REGION, biomeTiles, CAVE_PART_SHARES, CAVE_REGION_COST, caveGroupOf, cavePartOf, cavePartSites, caveSites, measureCaveRegions, readCaveParts,
-  writeCavePart,
+  seamSitesOf, writeCavePart,
   type Site,
 } from '../harness/caveSites';
 import {
@@ -1452,6 +1452,8 @@ describe('the caves metric by group (SP6b spec §13 L4: `METRICS_CAVE_GROUPS`)',
     expect(def.every((s) => s.group === 'default') && presets.every((s) => s.group === 'presets')).toBe(true);
     expect(caveSites('quick', null)).toEqual([...def, ...presets, ...biomes]);
     expect(caveSites('quick', null)).toHaveLength(12);
+    // SP7f: one seed's regions for the wider seam sample, every group's but the biome region.
+    expect(seamSitesOf('42')).toEqual([...def.slice(0, 3), ...presets, ...biomes.slice(0, 2)]);
     expect(caveSites('fast', 'presets')).toEqual([]);
     expect(caveSites('fast', 'biomes')).toEqual([region]);
     expect(caveSites('fast', null).map(label)).toEqual(["seed '42' default (-8, -8)", "seed '42' default (8, -8)", region.label]);
@@ -1496,6 +1498,7 @@ describe('the caves metric by group (SP6b spec §13 L4: `METRICS_CAVE_GROUPS`)',
       'A1:dryShare:A1',
       'A2:unsupported|unsettled:A2',
       'A2:permanenceSpring|permanenceSea|permanenceRiver|permanenceTagged:A2.permanence',
+      'A2:flowClass:A2.flowClass',
       'A2:farSeaCaveShare:A2.farSeaCave',
       'A3:lavaBelow54|lavaSupported|lavaSkyRegions:A3.tuning',
       'A4:aquiferBodies:A4',
@@ -1503,6 +1506,7 @@ describe('the caves metric by group (SP6b spec §13 L4: `METRICS_CAVE_GROUPS`)',
       'A5:islandFalls:A5.islandFalls',
       'A5:lavaFalls:A5.lavaFalls',
       'A5:borderRatio:A5.borderRatio',
+      'C7:extraVoxels|seamColumns|seamVoxels|seamFronts:C7.seam',
       'C7:borderPlaneRatio|switchWall:C7.default',
       'C8:aperiodicity|typeMixVariation|sizeSpread:C8',
       'C9:entrancesMax|thinRoof:C9.default',
@@ -1654,6 +1658,8 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
   let tiledO: SettleOrigins | null = null;
   /** SP7f Task 3: the first region settled whole by `wholeSettle`. */
   let sparse: WholeSettle | null = null;
+  /** SP7f Task 18: the first region's seam measure alone. */
+  let seamsAlone: SeamCounts | null = null;
 
   beforeAll(async () => {
     // The 1-worker and 4-worker runs start first and run beside the in-process side (SP7c Task 35e, rulings R30): their
@@ -1680,6 +1686,7 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
         tiled = settleRegion(view, 8, tiledO);
         tiledBare = settleRegion(view, 8, null, null, 0);
         sparse = wholeSettle(view);
+        seamsAlone = measureRegionSeams(view, s, params);
       }
     }
     [one, four] = await workerRuns;
@@ -1822,6 +1829,7 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
         columns: (s.size - 4) ** 2, wrongColumns: 0, missing: 0, weaker: 0, extra: 0, stronger: 0, wrongType: 0, contactBit: 0, examples: [],
       });
     }
+    expect(seamsAlone).toEqual(inProcess[0]!.seams);
     // The hollows the generator fills (§6.6): the ponds off the sea; every dry one here is a cave mouth (tagged air; traced at
     // e735ef01).
     expect(inProcess.map((r) => r!.ponds)).toEqual([

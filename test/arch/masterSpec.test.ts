@@ -2609,7 +2609,7 @@ describe('master spec amendments (SP6a §13)', () => {
       ['C6', [['latticeBias', { max: 1.25 }]], null],
       ['C7', [
         ['borderPlaneRatio', { min: 0.9, max: 1.1 }], ['verticalStep', { max: 8.1 }], ['flatWallShare', { max: 0.037 }], ['switchWall', { max: 2 }],
-        ['waterWall', { max: 3.3, activeFrom: 'SP7f' }],
+        ['waterWall', { max: 0, activeFrom: 'SP7f' }],
       ], null],
       ['C8', [['aperiodicity', { min: 0.63, tiers: QF }], ['typeMixVariation', { min: 0.021 }], ['sizeSpread', { min: 1.5, tiers: QF }]], '≥ 0.63 / ≥ 0.021 / ≥ 1.5'],
       ['C9', [['nearestEntrance', { max: 192 }], ['entrancesMax', { max: 150, tiers: QF }], ['holedSurface', { max: 0.02 }], ['thinRoof', { max: 0.05 }]],
@@ -4144,7 +4144,8 @@ describe('master spec amendments (SP7a §16)', () => {
     for (const id of ['F2', 'F3']) expect(row(id), `${id}'s parenthesis`).toContain(`${SP7C}, SP7d) | `);
     // Parked at 'SP7e' by SP7c's first commit (the SP7c spec §15.1, approval III), each back to 'SP7c' with its metric
     // (switch-ons S1 and S2).
-    const max = (id: 'F1' | 'F2' | 'F3'): Record<string, number | undefined> => Object.fromEntries(Object.entries(THRESHOLDS[id] ?? {}).map(([k, t]) => {
+    // SP7f's one F1 part, `restState` (its spec §8.2), is its own.
+    const max = (id: 'F1' | 'F2' | 'F3'): Record<string, number | undefined> => Object.fromEntries(Object.entries(THRESHOLDS[id] ?? {}).filter(([k]) => k !== 'restState').map(([k, t]) => {
       expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
       return [k, t.max];
     }));
@@ -4163,8 +4164,8 @@ describe('master spec amendments (SP7a §16)', () => {
     // SP7f's owner since the SP7d split, rewritten in place by SP7d (Task 25; the SP7d spec §14 item 7). The bound
     // stays 3.3; the row is SP7b's (Task 31c: the user's LOOSEN, rulings R24 item 1), so SP7a records it; SP7d's
     // since the SP7b split (the user's LOOSEN with option C, the SP7b spec §15.1); SP7f's since the SP7d split (the SP7d
-    // spec's approval I, a LOOSEN of when).
-    expect(THRESHOLDS.C7?.waterWall).toEqual({ max: 3.3, activeFrom: 'SP7f' });
+    // spec's approval I, a LOOSEN of when), which tightened it to 0 (the SP7f spec §8.2, Task 18).
+    expect(THRESHOLDS.C7?.waterWall).toEqual({ max: 0, activeFrom: 'SP7f' });
   });
 
   test('§6.4\'s C9 and T4 rows: entrances onto untagged air, the pre-cave sea bed (SP7a spec §13.2; rulings R24 item 7)', () => {
@@ -4631,7 +4632,7 @@ describe('master spec amendments (SP7b §16)', () => {
     // SP7c's first commit parked the F1-F3 parts at 'SP7e' (the SP7c spec §15.1, approval III); each returned to 'SP7c'
     // with its metric (switch-ons S1 and S2).
     for (const id of ['F1', 'F2', 'F3'] as const) {
-      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
+      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) if (k !== 'restState') expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
     }
     // SP7c and SP7d have started (SP7d's first commit, the SP7d spec §13); SP7e and SP7f have not.
     expect(STARTED_SPS).toContain('SP7c');
@@ -5504,11 +5505,12 @@ describe('master spec amendments (SP7c §16)', () => {
   test('F1-F3 parked at \'SP7e\' by the first commit, switched on at \'SP7c\' by S1 and S2 (SP7c spec §15.1, approval III)', () => {
     expect(STARTED_SPS).toContain('SP7c');
     for (const id of ['F1', 'F2', 'F3'] as const) {
-      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
+      for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) if (k !== 'restState') expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
     }
     // F1 gained approval I's stricter checks, parked until F1's metric landed (S1 switched them on with F3's).
-    expect(Object.keys(THRESHOLDS.F1 ?? {})).toEqual(['convergeTicks', 'tickLogDiffs', 'volumeDrift', 'returnMismatch', 'restTicks']);
-    expect(Object.values(THRESHOLDS.F1 ?? {}).map((t) => t.max)).toEqual([40, 0, 0, 0, 20000]);
+    // SP7f adds `restState` (its spec §8.2), the one part not 'SP7c'.
+    expect(Object.keys(THRESHOLDS.F1 ?? {})).toEqual(['convergeTicks', 'tickLogDiffs', 'volumeDrift', 'returnMismatch', 'restTicks', 'restState']);
+    expect(Object.values(THRESHOLDS.F1 ?? {}).map((t) => t.max)).toEqual([40, 0, 0, 0, 20000, 0]);
     // S2: F2's flood parts on quick and full (the spec §12.1's tier cell "quick"), its tick p95 on every tier.
     expect(THRESHOLDS.F2).toEqual({
       updatesOverCap: { max: 0, activeFrom: 'SP7c', tiers: ['quick', 'full'] },
@@ -5531,6 +5533,7 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(THRESHOLDS.F1).toEqual({
       convergeTicks: { max: 40, activeFrom: 'SP7c' }, tickLogDiffs: { max: 0, activeFrom: 'SP7c' }, volumeDrift: { max: 0, activeFrom: 'SP7c' },
       returnMismatch: { max: 0, activeFrom: 'SP7c' }, restTicks: { max: 20000, activeFrom: 'SP7c' },
+      restState: { max: 0, activeFrom: 'SP7f', tiers: ['quick', 'full'] },
     });
     expect(THRESHOLDS.F3).toEqual({
       idleTicks: { max: 0, activeFrom: 'SP7c' }, idleDiffEntries: { max: 0, activeFrom: 'SP7c' }, idleUnsettledChanged: { max: 0, activeFrom: 'SP7c' },
@@ -6075,6 +6078,6 @@ describe('master spec amendments (SP7d §14)', () => {
     expect(STARTED_SPS).not.toContain('SP7e');
     expect(STARTED_SPS).not.toContain('SP7f');
     expect(CURRENT_SP).toBe('SP7d');
-    expect(THRESHOLDS.C7?.waterWall).toEqual({ max: 3.3, activeFrom: 'SP7f' });
+    expect(THRESHOLDS.C7?.waterWall).toEqual({ max: 0, activeFrom: 'SP7f' });
   });
 });

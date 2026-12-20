@@ -132,6 +132,19 @@ const defaultSeeds = (tier: CaveTier): readonly string[] => (tier === 'full' ? [
 /** The seeds of the preset regions: '42' (fixed) on quick, and the full tier's other seeds (scanned); none on fast. */
 const presetSeeds = (tier: CaveTier): readonly string[] => (tier === 'full' ? ['42', '1', '2', '3'] : tier === 'quick' ? ['42'] : []);
 
+/** The default group's 32 × 32 regions of `seed`: two of the default profile, one of large_biomes. */
+const defaultSitesOf = (seed: string): Site[] => [
+  { label: `seed '${seed}' default (-16, -16)`, group: 'default', seed, profile: 'default', cx0: -16, cz0: -16, size: 32 },
+  { label: `seed '${seed}' default (16, -16)`, group: 'default', seed, profile: 'default', cx0: 16, cz0: -16, size: 32 },
+  { label: `seed '${seed}' large_biomes (-16, -16)`, group: 'default', seed, profile: 'large_biomes', cx0: -16, cz0: -16, size: 32 },
+];
+
+/** The preset regions of `seed`, in `PRESET_REGIONS`' order. */
+const presetSitesOf = (seed: string): Site[] => PRESET_REGIONS.map(([preset]) => {
+  const [a, b] = presetRegion(preset, seed);
+  return { label: `seed '${seed}' ${preset} R(${a}, ${b})`, group: 'presets', seed, profile: preset, cx0: 8 * a - 16, cz0: 8 * b - 16, size: 32 };
+});
+
 /** The tier's default regions (the default and large_biomes profiles), where the default parts (C1-C6) run. */
 function defaultSites(tier: CaveTier): Site[] {
   if (tier === 'fast') {
@@ -140,25 +153,12 @@ function defaultSites(tier: CaveTier): Site[] {
       { label: "seed '42' default (8, -8)", group: 'default', seed: '42', profile: 'default', cx0: 8, cz0: -8, size: 16 },
     ];
   }
-  const out: Site[] = [];
-  for (const seed of defaultSeeds(tier)) {
-    out.push({ label: `seed '${seed}' default (-16, -16)`, group: 'default', seed, profile: 'default', cx0: -16, cz0: -16, size: 32 });
-    out.push({ label: `seed '${seed}' default (16, -16)`, group: 'default', seed, profile: 'default', cx0: 16, cz0: -16, size: 32 });
-    out.push({ label: `seed '${seed}' large_biomes (-16, -16)`, group: 'default', seed, profile: 'large_biomes', cx0: -16, cz0: -16, size: 32 });
-  }
-  return out;
+  return defaultSeeds(tier).flatMap(defaultSitesOf);
 }
 
 /** The tier's preset regions, seed by seed in `PRESET_REGIONS`' order. */
 function presetSites(tier: CaveTier): Site[] {
-  const out: Site[] = [];
-  for (const seed of presetSeeds(tier)) {
-    for (const [preset] of PRESET_REGIONS) {
-      const [a, b] = presetRegion(preset, seed);
-      out.push({ label: `seed '${seed}' ${preset} R(${a}, ${b})`, group: 'presets', seed, profile: preset, cx0: 8 * a - 16, cz0: 8 * b - 16, size: 32 });
-    }
-  }
-  return out;
+  return presetSeeds(tier).flatMap(presetSitesOf);
 }
 
 // ---------------------------------------------------------------- the biomes group (SP6b spec §12.2-§12.3; Task 27)
@@ -283,16 +283,19 @@ function biomeRegionSite(): Site {
 /** The seeds of `cave_heavy`'s regions: '42' on quick, the full tier's four, none on fast (ruling P28). */
 const caveHeavySeeds = (tier: CaveTier): readonly string[] => (tier === 'full' ? ['42', '1', '2', '3'] : tier === 'quick' ? ['42'] : []);
 
+/** `cave_heavy`'s two regions of `seed`. */
+const caveHeavySitesOf = (seed: string): Site[] => [
+  { label: `seed '${seed}' cave_heavy (-16, -16)`, group: 'biomes', seed, profile: 'cave_heavy', cx0: -16, cz0: -16, size: 32 },
+  { label: `seed '${seed}' cave_heavy (16, -16)`, group: 'biomes', seed, profile: 'cave_heavy', cx0: 16, cz0: -16, size: 32 },
+];
+
 /** The tier's biomes group: `cave_heavy`'s two regions per seed, then the biome region (see the header). */
 function biomeSites(tier: CaveTier): Site[] {
-  const out: Site[] = [];
-  for (const seed of caveHeavySeeds(tier)) {
-    out.push({ label: `seed '${seed}' cave_heavy (-16, -16)`, group: 'biomes', seed, profile: 'cave_heavy', cx0: -16, cz0: -16, size: 32 });
-    out.push({ label: `seed '${seed}' cave_heavy (16, -16)`, group: 'biomes', seed, profile: 'cave_heavy', cx0: 16, cz0: -16, size: 32 });
-  }
-  out.push(biomeRegionSite());
-  return out;
+  return [...caveHeavySeeds(tier).flatMap(caveHeavySitesOf), biomeRegionSite()];
 }
+
+/** The full tier's regions of one more seed (SP7f spec §8.4: the seams on a wider sample), the biome region left out. */
+export const seamSitesOf = (seed: string): Site[] => [...defaultSitesOf(seed), ...presetSitesOf(seed), ...caveHeavySitesOf(seed)];
 
 /**
  * The regions of `tier` in `groups` (null: every group of the tier, the default regions, the preset regions, then the

@@ -742,6 +742,12 @@ function measureSeams(view: RegionView, site: Site, params: Params, interior: Wa
   return seamCount(view, interior, (x, y, z) => bytes[referenceSettleKey(view, x, y, z)]!, whole);
 }
 
+/** The seam measure alone on the region's interior (no other part of `measureCaveRegion`); null for a region without one. */
+export function measureRegionSeams(view: RegionView, site: Site, params: Params): SeamCounts | null {
+  const interior = interiorOf(view);
+  return interior === null ? null : measureSeams(view, site, params, interior, new Uint8Array(256 * view.w * view.h * 384), wholeSettle(view));
+}
+
 /** `measureCaveRegion`'s options. */
 export interface MeasureCaveRegionOptions {
   /**

@@ -40,11 +40,14 @@
  *   placed inside the lake (`oneEdit`), each run to rest (`spillRederive`): do the lake's permanent sources re-derive its
  *   generated spills exactly?
  *
- * The rest state (SP7f spec §8.2, §8.4; its plan, Task 4; recorded, not gated): where touched water ends, `restState.ts`.
+ * The rest state (SP7f spec §8.2, §8.4; its plan, Tasks 4 and 18): where touched water ends, `restState.ts`.
  * - **`.out/F1.restFixtures.json`**, on every tier: the pump, the stall and the mixed pool, each edit step run for at most
  *   `REST_FIXTURE_TICKS` ticks.
- * - **`.out/F1.restState.json`**: the phases of each of `REST_SITES` with their audits, on quick amplified alone, on full
- *   the four, on fast a skipped test. A phase not at rest within its ticks is recorded as such, not failed.
+ * - **`F1.restState`** (`.out/F1.restState.json`, max 0 from SP7f), on quick amplified alone, on full the four of
+ *   `REST_SITES`, on fast a skipped test: per site the worst phase's voxels stopped short and permanent water with no
+ *   source, plus the wake phase's changes off the seams; the worst site's. Every phase must come to rest. Beside it, not
+ *   counted: `weaker` and `underSmallWater` (the spec's exemption) and `behindSmall`, which must read 0 too. Each phase's
+ *   audit is in `.out/F1.restPhases.json`.
  *
  * F2, the worst flood, runs in `fluidSimF2.metric.ts` (SP7d Task 21c, rulings R33): a file of its own, so CI runs its
  * quick flood in another shard (`terrain-surface-default`) than `noise.metric.ts`' quick `rest`.
@@ -621,20 +624,31 @@ test('F1 recorded: the pump, the stall and the mixed pool run to rest (SP7f spec
 }, 120_000);
 
 // The rest state reads whole regions: quick one site, full the four, fast none (a skipped test).
-if (currentTier() === 'fast') test.skip('F1 recorded: the rest state on real terrain, on quick and full (SP7f spec §8.2)', () => {});
+if (currentTier() === 'fast') test.skip('F1 restState: the rest state on real terrain, on quick and full (SP7f spec §8.2)', () => {});
 else {
-  test('F1 recorded: the rest state on real terrain (SP7f spec §8.2)', async () => {
+  metricTest('F1', ['restState'], async () => {
     const tier = currentTier();
     const sites: Array<{ label: string; phases: RestPhase[] }> = [];
     for (const site of REST_SITES.filter((s) => tier === 'full' || s.label === 'amplified')) {
       const phases = await restState(site, `fluidSimRestWorker-${tier}`);
       expect(phases.length, `${site.label}: the wake, each break and the edits`).toBe(site.breaks.length + 2);
-      for (const p of phases) expect(p.audit.refVoxels, `${site.label}, ${p.phase}: permanent water to read`).toBeGreaterThan(0);
+      for (const p of phases) {
+        expect(p.audit.refVoxels, `${site.label}, ${p.phase}: permanent water to read`).toBeGreaterThan(0);
+        expect.soft(p.atRest, `${site.label}, ${p.phase}: at rest`).toBe(true);
+        expect.soft(p.audit.behindSmall, `${site.label}, ${p.phase}: dry past fuller small water`).toBe(0);
+      }
       sites.push({ label: site.label, phases });
     }
     mkdirSync(OUT_DIR, { recursive: true });
-    writeFileSync(join(OUT_DIR, 'F1.restState.json'), `${JSON.stringify({ id: 'F1', tier, sites }, null, 2)}\n`);
-  }, 3_600_000);
+    writeFileSync(join(OUT_DIR, 'F1.restPhases.json'), `${JSON.stringify({ id: 'F1', tier, sites }, null, 2)}\n`);
+    const worst = (f: (p: RestPhase) => number): number => Math.max(...sites.flatMap((s) => s.phases.map(f)));
+    return {
+      restState: Math.max(...sites.map(({ phases }) => Math.max(...phases.map((p) => p.audit.stoppedShort + p.audit.sourceless)) + phases[0]!.offSeam)),
+      stoppedShort: worst((p) => p.audit.stoppedShort), sourceless: worst((p) => p.audit.sourceless), offSeam: worst((p) => p.offSeam),
+      behindSmall: worst((p) => p.audit.behindSmall), weaker: worst((p) => p.audit.weaker), underSmallWater: worst((p) => p.audit.underSmallWater),
+      refVoxels: Math.min(...sites.flatMap((s) => s.phases.map((p) => p.audit.refVoxels))), sites: sites.length,
+    };
+  }, 3_600_000, { outName: 'F1.restState' });
 }
 
 metricTest('F3', ['idleTicks', 'idleDiffEntries', 'idleUnsettledChanged', 'ticksOutsideFront'], async () => {

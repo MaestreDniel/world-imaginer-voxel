@@ -21,6 +21,22 @@ export type ThresholdTable = Partial<Record<MetricId, Record<string, ThresholdPa
 export interface SeamPin { readonly columns: number; readonly voxels: number; readonly fronts: number }
 export type SeamPins = Readonly<Partial<Record<'quick' | 'full', Readonly<Partial<Record<'default' | 'presets' | 'biomes', SeamPin>>>>>>;
 
+/**
+ * The pins of C7's seam parts (SP7f spec §8.2; Task 18), per tier and caves group: the columns that differ from the settle
+ * of the whole region, the voxels missing or weaker, and the cut fronts, each the final build's reading × 1.15 and at
+ * least one above it (`seams.ts`' `seamPinOf`). Read (default, presets, biomes), quick:
+ * 14 / 951 / 8, 7 / 447 / 5, 20 / 2,099 / 10; full: 19 / 1,574 / 13, 45 / 5,481 / 44, 38 / 3,833 / 21.
+ * Under the lock as the rows are: raising or removing one is a LOOSEN.
+ */
+export const SEAM_PINS: SeamPins = {
+  quick: {
+    default: { columns: 16, voxels: 1093, fronts: 9 }, presets: { columns: 8, voxels: 514, fronts: 6 }, biomes: { columns: 23, voxels: 2413, fronts: 11 },
+  },
+  full: {
+    default: { columns: 21, voxels: 1810, fronts: 14 }, presets: { columns: 51, voxels: 6303, fronts: 50 }, biomes: { columns: 43, voxels: 4407, fronts: 24 },
+  },
+};
+
 /** Locked by test/thresholds.lock.json — change only with `npm run test:accept-thresholds` and a spec amendment. */
 export const THRESHOLDS: ThresholdTable = {
   N1: { ksD: { max: 0.015, activeFrom: 'SP1' }, sdErr: { max: 0.02, activeFrom: 'SP1' } },
@@ -41,6 +57,10 @@ export const THRESHOLDS: ThresholdTable = {
   B4: {
     hotColdSpruceWindswept: { max: 0.01, activeFrom: 'SP2a' }, coastBandBeach: { min: 0.7, activeFrom: 'SP2a' },
     snowInDesert: { max: 0, activeFrom: 'SP3c' }, coastBandBeachVoxel: { min: 0.7, activeFrom: 'SP3c' }, landTopsBelowSea: { max: 0.01, activeFrom: 'SP3c' },
+    // SP7f spec §8.2 (approval II; Task 18): `landTopsBelowSea` leaves out the hollows SP7f's fill wets, its bound kept; they
+    // get this part, so the lagoons cannot grow unnoticed: the worst reading of the three tiers (quick's 0.01994; fast
+    // 0.01962, full 0.01943) × 1.15, rounded up.
+    filledHollowShare: { max: 0.023, activeFrom: 'SP7f' },
   },
   N4: { originSdRatio: { min: 0.8, activeFrom: 'SP2a' }, spawnTopShare: { max: 0.3, activeFrom: 'SP2a' }, spawnDistinct: { min: 8, activeFrom: 'SP2a' }, spawnOnLand: { min: 1, activeFrom: 'SP2a' } },
   T6: { minGain: { min: 8.5, activeFrom: 'SP2a' }, maxGain: { max: 11.5, activeFrom: 'SP2a' } },
@@ -76,8 +96,9 @@ export const THRESHOLDS: ThresholdTable = {
   // SP4a spec §9.1 (D25): the light part, the upTo 'L' region hash over threads and orders (`light.metric.ts`).
   // SP6a spec §10.3: the carver path cache's parts, the region hash at an LRU of 1, of 1,024 and warm from another
   // region, and a column generated alone (`isolatedColumn`), each against the cold region (`region.metric.ts`).
-  // SP7a spec §13.4 (D30; Task 17): D's settled fluid against the global settle reference over the settle windows, and
-  // a column decorated alone against the window (`region.metric.ts`, `.out/DT1.settle.json`).
+  // SP7a spec §13.4 (D30; Task 17): D's settled fluid against the slow settle reference over the settle windows (since
+  // SP7f, approval III, over each column's own 5 × 5, with a fourth window for its edge rule), and a column decorated
+  // alone against the window (`region.metric.ts`, `.out/DT1.settle.json`).
   // SP7c spec §12.1, §10 (Task 41): `simDiffs`, the sim's DiffStore and pending ticks after a scripted edit list and 400
   // ticks, over orders, threads, warmth and a save and reload at tick 200, runs whose hash differs from the first's
   // (`dt1Sim.metric.ts`, out of `region.metric.ts` since Task 41b; `.out/DT1.sim.json`).
@@ -146,12 +167,15 @@ export const THRESHOLDS: ThresholdTable = {
     islandCapAir: { max: 0, activeFrom: 'SP6a', tiers: ['quick', 'full'] },
     borderPlaneRatio: { min: 0.9, max: 1.1, activeFrom: 'SP6a' }, verticalStep: { max: 8.1, activeFrom: 'SP6a' },
     flatWallShare: { max: 0.037, activeFrom: 'SP6a' }, switchWall: { max: 2, activeFrom: 'SP6a' },
-    // SP7a spec §13.2 (the user, rulings R24 item 1; a LOOSEN): `waterWall` (after settle, over truncated fronts with a
-    // dry target) recorded, not gated, in SP7a (`.out/C7.tuning.json`, `C7.waterWallAny` beside it): SP7f owns its final
-    // definition and bound (moved from SP7d by the SP7d split; SP7d's since the SP7b spec §15.1, the user's LOOSEN with
-    // option C); the user reviews the fronts in-world (SP7a's Task 47, from §13.9's `wallFrontN` links). SP7d spec
-    // approval I ("Sí, a SP7f (Recomendado)"; a LOOSEN of when): the row's `activeFrom` 'SP7d' → 'SP7f'.
-    waterWall: { max: 3.3, activeFrom: 'SP7f' },
+    // SP7a spec §13.2 (the user, rulings R24 item 1; a LOOSEN): `waterWall` recorded, not gated, in SP7a
+    // (`.out/C7.tuning.json`, `C7.waterWallAny` beside it), its definition and bound SP7f's since SP7d spec approval I
+    // ("Sí, a SP7f (Recomendado)"). SP7f spec §8.2 (Task 18): the streams that stop beside cave air they should enter, on
+    // the whole region's settle whatever bit 6 says; 3.3 → 0.
+    waterWall: { max: 0, activeFrom: 'SP7f' },
+    // SP7f spec §8.2 (Task 18; `.out/C7.seam.json`): D's output against the settle of the whole region. `extraVoxels`, the
+    // water that should not be there, every tier; the seams, each count over its pin (`SEAM_PINS`), on quick and full.
+    extraVoxels: { max: 0, activeFrom: 'SP7f' }, seamColumns: { max: 1, activeFrom: 'SP7f', tiers: ['quick', 'full'] },
+    seamVoxels: { max: 1, activeFrom: 'SP7f', tiers: ['quick', 'full'] }, seamFronts: { max: 1, activeFrom: 'SP7f', tiers: ['quick', 'full'] },
     // SP6b spec §12.3 (D6, D26; Task 20): the flat floor faces on the bedrock plane (y −63) over all flat faces, per group
     // and the worst group's (`.out/C7.bottomPlane.json`); 15.7-34.5 % before the rock floor, which holds it by construction.
     bottomPlane: { max: 0.01, activeFrom: 'SP6b' },
@@ -186,11 +210,14 @@ export const THRESHOLDS: ThresholdTable = {
   // the flow classes, `connectSearchAtBound` and `farSeaCaveShare` recorded (`.out/A2.permanence.recorded.<group>.json`).
   // SP7d spec §9.2 (Task 15): `farSeaCaveShare` gated 0 on quick and full (0 by construction under R-A′; an empty
   // population reads 0); `connectSearchAtBound` reads the components made permanent by the bound.
+  // SP7f spec §8.2 (Task 18): `flowClass`, the generated flows the permanent sources feed that the runtime reads as finite
+  // (`.out/A2.flowClass.json`), every tier.
   A2: {
     unsupported: { max: 0.001, activeFrom: 'SP7a' }, unsettled: { max: 0.001, activeFrom: 'SP7a' },
     permanenceSpring: { max: 0, activeFrom: 'SP7c' }, permanenceSea: { max: 0, activeFrom: 'SP7c' },
     permanenceRiver: { max: 0, activeFrom: 'SP7c' }, permanenceTagged: { max: 0, activeFrom: 'SP7c' },
     farSeaCaveShare: { max: 0, activeFrom: 'SP7d', tiers: ['quick', 'full'] },
+    flowClass: { max: 0, activeFrom: 'SP7f' },
   },
   // A3: the tagged proto lava above y −10 (`.out/A3.json`), 0 by construction (springs are untagged; rulings P19), gated
   // from Task 22; the other three from the tuning (`.out/A3.tuning.json`; `lavaBelow54` at y < `aquifer.lavaLevel`,
@@ -212,6 +239,8 @@ export const THRESHOLDS: ThresholdTable = {
   // `lavaFalls` at the user's ≥ 0.6 (item 4) in the groups that hold its sample (presets and biomes), every tier;
   // `borderRatio` at 0.8-1.25 only in a group holding ≥ 50 springs (item 5, a sample-size rule, the bound unchanged):
   // the presets group on full (78 springs), so full only; the other groups and tiers record it.
+  // SP7f spec §8.2 (Task 18): `springsTruncated` reads the springs of the three kinds whose lone run leaves the 3 × 3 round
+  // their column, over those springs (was bit 6, which a run no longer sets); its bound unchanged.
   A5: {
     abyssWater: { max: 0, activeFrom: 'SP7a' },
     waterfalls: { min: 25, max: 100, activeFrom: 'SP7a', tiers: ['quick', 'full'] },
@@ -287,9 +316,12 @@ export const THRESHOLDS: ThresholdTable = {
   // `fluidSimF2.metric.ts` since SP7d's Task 21c); F2's `updatesOverCap`, `diffBytesPerVoxel` and `remeshHz` on quick and
   // full only (the spec §12.1's tier cell "quick": the caves regions' flood; fast registers a skipped test), `tickP95Ms`
   // on every tier (the committed `sim.tick` record).
+  // SP7f spec §8.2 (Task 18): F1 gains `restState`, the water at rest on real terrain (`.out/F1.restState.json`), on quick
+  // and full: fast keeps the three small fixtures.
   F1: {
     convergeTicks: { max: 40, activeFrom: 'SP7c' }, tickLogDiffs: { max: 0, activeFrom: 'SP7c' },
     volumeDrift: { max: 0, activeFrom: 'SP7c' }, returnMismatch: { max: 0, activeFrom: 'SP7c' }, restTicks: { max: 20000, activeFrom: 'SP7c' },
+    restState: { max: 0, activeFrom: 'SP7f', tiers: ['quick', 'full'] },
   },
   // SP7d approval II ("Sí, la más pesada (Recomendado)"; Task 21): F2 re-posed on SP7d's worst flood, the heavier by updates to rest of a 32,768-voxel water paste released into a ≥ 100k-voxel dry cave net and a big permanent body breached into one; quick: the heaviest whose quick `rest` job fits 5:20 on an EPYC 7763 draw (the user's choice 2026-12-17, 'Más ligera solo en CI'; Task 21b); F2's tests in `fluidSimF2.metric.ts` (Task 21c); bounds unchanged.
   F2: {
@@ -304,7 +336,8 @@ export const THRESHOLDS: ThresholdTable = {
   // SP7b spec §13.1 (D23; Task 13): F4, the natural reveal, its caves parts (`caves.metric.ts`, `.out/F4.caves.json`) over
   // the caves regions' interiors, D's reveal tables against the replay reference (`refs.ts`' `referenceReveal`): the
   // spring-flow voxels whose hop, spring column or listing differs and the columns whose links differ, the listed voxels
-  // whose origin is not a spring, those whose settled byte differs from the replay's fixed point, a column's table alone
+  // whose origin is not a spring, those whose settled byte differs from the slow reference over the column's own 5 × 5
+  // (SP7f approval III; the region's settle before), a column's table alone
   // against the region's, the spring predicate's misses and false hits against T's springs, the truncated tables; each
   // 0, gated from its commit (new parts). Its render parts (SP7b spec §13.1, §4.2, D9, D30; Task 15; `render.metric.ts`,
   // `.out/F4.render.json`) on R1's spring window meshed revealing: `endFaces`, R1's two counts of the revealing mesh in

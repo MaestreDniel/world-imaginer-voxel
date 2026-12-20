@@ -6,13 +6,13 @@ import { expect, test } from 'vitest';
 import { diffGovernance, formatChanges, makeLock, verifyLock, type GovernanceState, type LockFile } from '../harness/lock';
 import { coverageErrors, findMetricCalls } from '../harness/metric';
 import { STARTED_SPS } from '../harness/sp';
-import { THRESHOLDS, type ThresholdTable } from '../thresholds';
+import { SEAM_PINS, THRESHOLDS, type ThresholdTable } from '../thresholds';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const LOCK_PATH = fileURLToPath(new URL('../thresholds.lock.json', import.meta.url));
 
-test('thresholds lock matches THRESHOLDS and STARTED_SPS', () => {
-  const live = makeLock({ thresholds: THRESHOLDS, startedSps: STARTED_SPS });
+test('thresholds lock matches THRESHOLDS, STARTED_SPS and SEAM_PINS', () => {
+  const live = makeLock({ thresholds: THRESHOLDS, startedSps: STARTED_SPS, seamPins: SEAM_PINS });
   const stored = existsSync(LOCK_PATH) ? (JSON.parse(readFileSync(LOCK_PATH, 'utf8')) as LockFile) : null;
   const changes = stored ? diffGovernance(stored.canonical as GovernanceState, live.canonical as GovernanceState) : [];
   const report = formatChanges(changes);

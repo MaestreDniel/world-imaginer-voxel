@@ -17,11 +17,11 @@ import {
   emptyLayerCounts, emptyWallResidues, EXAMPLE_IDS, floorFaceResidues, GRID_H, GRID_Y0, SP6B_EXAMPLE_IDS, verticalStepDetail, worstToBound,
   type C1C6Part, type C7C9Part, type CaveBottomParts, type CaveC7C9Counts, type CavePose, type CaveRegionCounts,
 } from '../harness/caveMetrics';
-import { f4Parts, type CaveRegionResult } from '../harness/caveRegionWorker';
+import { f4Parts, measureRegionSeams, type CaveRegionResult } from '../harness/caveRegionWorker';
 import { CARVER_DEFAULTS, CARVER_MAXIMA } from '../harness/carverParams';
 import {
   BIOME_REGION, biomeTiles, CAVE_PART_SHARES, caveGroupOf, cavePartOf, cavePartSites, caveSites, firstBiomeTile, measureCaveRegions, readCaveParts,
-  writeCavePart, type CaveGroup, type Site,
+  seamSitesOf, writeCavePart, type CaveGroup, type Site,
 } from '../harness/caveSites';
 import { caveZoneGrid, caveZoneParts, ZONE_CELLS, ZONE_DEPTHS, ZONE_LAGS, ZONE_ORIGIN, ZONE_STEP, type ZoneParts } from '../harness/caveZones';
 import { r3PathCounts, r3Paths, r3PoseCounts, r3Poses, r3Region, R3_POSE_COUNTS, type CaveRegion, type R3PathCounts, type R3PoseCounts } from '../harness/cull';
@@ -29,9 +29,9 @@ import { metricTest as registerMetric, type MetricEnv } from '../harness/metric'
 import { permanenceParts } from '../harness/permanenceRef';
 import { b5WorkerDir, genRegion } from '../harness/region';
 import { referenceSettle } from '../harness/refs';
-import { poolSeams } from '../harness/seams';
+import { poolSeams, type SeamCounts } from '../harness/seams';
 import { a2Parts, A5_EXAMPLE_IDS, a5Parts, lakeAirAdjacentCount, lakeSpillCount, WATER_EXAMPLE_IDS, waterParts, type A5Pose, type PondCounts } from '../harness/water';
-import { THRESHOLDS } from '../thresholds';
+import { SEAM_PINS, THRESHOLDS, type SeamPin } from '../thresholds';
 
 /**
  * The caves' metrics (SP6a spec §10.1, D26), over harness regions up to 'T' with the tag read from the store
@@ -85,9 +85,8 @@ import { THRESHOLDS } from '../thresholds';
  *   (`.out/A5.springs.json`) and `A5.islandFalls` in the groups their literals name (`A5.waterfalls` reads its own
  *   steep-land sample, `test/metrics/waterfalls.metric.ts`); from the user's round-2 decisions (rulings R24, Task 31c)
  *   `A5.lavaFalls` (`.out/A5.lavaFalls.json`) and `A5.borderRatio` (`.out/A5.borderRatio.json`) likewise, and
- *   `C7.waterWall` recorded, not gated (its row `activeFrom` 'SP7f': SP7f owns its definition and bound, moved from
- *   SP7d by the SP7d split), its fronts listed for the user's in-world review in the job's
- *   `.out/sp7a.examples.<group>.json` (`wallFronts`, §13.9, Task 47).
+ *   `C7.waterWall` on the whole region's settle (its row `activeFrom` 'SP7f', max 0), its fronts listed for the user's
+ *   in-world review in the job's `.out/sp7a.examples.<group>.json` (`wallFronts`, §13.9, Task 47).
  * - the biomes group (SP7a Task 55b, §14's lever (2); rulings P53): B5's lake windows, moved from `region.metric.ts`
  *   (they read none of the group's regions; `.out/B5.lake.json`, at the end of this file).
  * - every group (SP7b spec §13.1, D23; Task 13): F4's caves parts, D's reveal tables against the replay reference over
@@ -99,10 +98,12 @@ import { THRESHOLDS } from '../thresholds';
  *   commit (`.out/A2.permanence.json`, the sums over the run's regions), and the flow classes, `connectSearchAtBound`
  *   and `farSeaCaveShare` recorded per job in `.out/A2.permanence.recorded.<group>.json`; `farSeaCaveShare` gated 0 on
  *   quick and full from SP7d (spec §9.2; `.out/A2.farSeaCave.json`).
- * - every group (SP7f spec §8.2; Task 3): the seam measure, D's own output against the settle of the whole region with
- *   the cut fronts it leaves (`caveRegionWorker.ts`' `measureSeams`, last in the region's pass), and the ponds and dry
- *   hollows below sea level (`water.ts`' `pondCounts`), recorded per job in `.out/C7.seams.<group>.json` and
- *   `.out/B4.ponds.<group>.json`.
+ * - every group (SP7f spec §8.2; Tasks 3, 18): the seam measure, D's own output against the settle of the whole region
+ *   with the cut fronts it leaves (`caveRegionWorker.ts`' `measureSeams`, last in the region's pass), and the ponds and
+ *   dry hollows below sea level (`water.ts`' `pondCounts`), recorded per job in `.out/C7.seams.<group>.json` and
+ *   `.out/B4.ponds.<group>.json`; `C7.extraVoxels` and, over the counts `SEAM_PINS` pins, the three seam parts
+ *   (`.out/C7.seam.json`), and `A2.flowClass` (`.out/A2.flowClass.json`), gated from SP7f. With `METRICS_SEAM_SEEDS`
+ *   (world seeds, comma-separated) the seam measure alone on more seeds, recorded in `.out/C7.seam.seeds.json`.
  *
  * C7's construction parts (D26: hold by construction, gated from this commit, max 0):
  * - `carverReference`: over every region of the run's groups (the preset regions included), the voxels of the region
@@ -540,7 +541,7 @@ const C79_NAN_ON_FAST: readonly string[] = ['C8.aperiodicity', 'C8.sizeSpread', 
 
 /**
  * C7's and C9's per-group parts (each the worst of the groups measured, `c7c9Parts`), in every group's job (C7.waterWall
- * recorded there, not gated: its row is SP7f's, rulings R24 item 1, the SP7b split and the SP7d split's approval I).
+ * gated at max 0 from SP7f, its definition and bound that SP's, its spec §8.2).
  */
 const PER_GROUP_C7: readonly string[] = ['verticalStep', 'flatWallShare', 'waterWall'];
 const PER_GROUP_C9: readonly string[] = ['nearestEntrance', 'holedSurface'];
@@ -1015,8 +1016,9 @@ test('F4 recorded per job: tableBytesMax, tableColumnsShare, crossColumnMeets, l
 }, 900_000 * TIMEOUT_SCALE);
 
 /**
- * The seam measure (SP7f spec §8.2; Task 3; recorded, its rows join at Task 18), as built in `test/harness/seams.ts`
- * (`seamCount`): per job over its regions' interiors, D's own output against the settle of the whole region, in
+ * The seam measure (SP7f spec §8.2; Task 3; recorded here, gated by C7's seam parts below), as built in
+ * `test/harness/seams.ts` (`seamCount`): per job over its regions' interiors, D's own output against the settle of the
+ * whole region, in
  * `.out/C7.seams.<group>.json`: the columns that differ, the voxels missing, weaker, extra, stronger or of the wrong
  * fluid, those that differ in bit 6 alone, and the cut fronts of D's output with their voxels, per fluid; pooled and
  * per region, with each region's cost.
@@ -1154,6 +1156,15 @@ metricTest('A2', ['permanenceSpring', 'permanenceSea', 'permanenceRiver', 'perma
   };
 }, 900_000, { outName: 'A2.permanence' });
 
+// A2's `flowClass` (SP7f spec §8.2): the interior's generated flows that the permanent sources feed (`permanentFlowCodes`)
+// and the runtime reads as finite, over the run's regions, max 0; with those flows, and those of both kinds whose walk
+// needs data past the region (`missing`: its outermost ring, no mismatch).
+metricTest('A2', ['flowClass'], async () => {
+  const p = permanenceParts((await measuredRegions()).filter((m) => m.permanence !== null).map((m) => m.permanence!));
+  expect(p.flowPermanent[0], 'generated permanent flows').toBeGreaterThan(0);
+  return { flowClass: p.flowPermanent[1], flows: p.flowPermanent[0], missing: p.flowMissing };
+}, 900_000, { outName: 'A2.flowClass' });
+
 test('A2: permanenceParts reads farSeaCaveShare 0 with no finite tagged water (SP7d plan: an empty population joins nothing)', () => {
   expect(permanenceParts([]).farSeaCaveShare).toBe(0);
 });
@@ -1285,6 +1296,54 @@ if (RUN_GROUPS.some((g) => BORDER_RATIO_GATED[g])) {
     return { borderRatio: worstOfGroups('borderRatio', gs.map(([g, p]) => [g, p.borderRatio] as const), 'ratio', rec), ...rec };
   }, 900_000, { outName: 'A5.borderRatio' });
 }
+
+/**
+ * C7's seam parts (SP7f spec §8.2; Task 18), D's own output against the settle of the whole region, per group, the worst:
+ * - `extraVoxels` (max 0, every tier): the voxels that hold water they should not, hold more than they should or the wrong
+ *   fluid, bit 6 aside. The settle never guesses past its window, so it may miss water and never adds any (§6.3);
+ * - `seamColumns`, `seamVoxels` (missing or weaker) and `seamFronts` (the cut fronts of both fluids): each count over the
+ *   one `SEAM_PINS` pins for the tier and group, max 1 on quick and full; fast has no pin and reads NaN.
+ * Beside them each group's counts: `columns.<group>`, `voxels.<group>`, `fronts.<group>`.
+ */
+metricTest('C7', ['extraVoxels', 'seamColumns', 'seamVoxels', 'seamFronts'], async () => {
+  const rec: Record<string, number> = {};
+  const gs = (await regionsByGroup((m) => m.seams)).map(([g, rs]) => [g, poolSeams(rs)] as const);
+  const pins = TIER === 'fast' ? undefined : SEAM_PINS[TIER];
+  const overPin = (part: string, count: keyof SeamPin, of: (s: SeamCounts) => number): number =>
+    worstOfGroups(part, gs.map(([g, s]) => {
+      rec[`${count}.${g}`] = of(s);
+      return [g, of(s) / (pins?.[g]?.[count] ?? Number.NaN)] as const;
+    }), 'max', rec);
+  return {
+    extraVoxels: worstOfGroups('extraVoxels', gs.map(([g, s]) => [g, s.extra + s.stronger + s.wrongType] as const), 'max', rec),
+    seamColumns: overPin('seamColumns', 'columns', (s) => s.wrongColumns),
+    seamVoxels: overPin('seamVoxels', 'voxels', (s) => s.missing + s.weaker),
+    seamFronts: overPin('seamFronts', 'fronts', (s) => s.waterFronts + s.lavaFronts),
+    ...rec,
+  };
+}, 900_000, { outName: 'C7.seam' });
+
+/** The seeds of the wider seam sample (`METRICS_SEAM_SEEDS`; SP7f spec §8.4: three more at the milestone); none: skipped. */
+const SEAM_SEEDS = (process.env.METRICS_SEAM_SEEDS ?? '').split(',').map((s) => s.trim()).filter((s) => s !== '');
+(SEAM_SEEDS.length === 0 ? test.skip : test)('C7 recorded: the seams on more seeds', async () => {
+  const groupsOf = (rows: ReadonlyArray<{ readonly site: Site; readonly seams: SeamCounts }>) => Object.fromEntries(
+    (['default', 'presets', 'biomes'] as const).map((g) => [g, poolSeams(rows.filter((r) => r.site.group === g).map((r) => r.seams))]));
+  const seeds = [];
+  for (const seed of SEAM_SEEDS) {
+    const rows = [];
+    for (const site of seamSitesOf(seed)) {
+      const params = resolveProfile(site.profile);
+      const { view } = await genRegion({
+        seed, params, cx0: site.cx0, cz0: site.cz0, w: site.size, h: site.size, upTo: 'T', order: 'spiral', threads: 4, cache: true,
+        workerDir: MEASURE.regionWorkerDir,
+      });
+      rows.push({ site, seams: measureRegionSeams(view, site, params)! });
+    }
+    seeds.push({ seed, groups: groupsOf(rows), regions: rows.map((r) => ({ label: r.site.label, ...r.seams })) });
+  }
+  mkdirSync(OUT_DIR, { recursive: true });
+  writeFileSync(join(OUT_DIR, 'C7.seam.seeds.json'), json({ id: 'C7', tier: TIER, seeds }));
+}, 3_600_000 * TIMEOUT_SCALE);
 
 /**
  * `C7.waterWallAny` (SP7a spec §13.2: SP6a's waterWall count, any fluid voxel of T beside dry tagged air, recorded beside

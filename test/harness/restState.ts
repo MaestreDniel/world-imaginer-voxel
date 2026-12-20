@@ -3,8 +3,9 @@
  * terrain by `restState` and on three small fixtures by `restFixture`; `test/metrics/fluidSim.metric.ts` records both.
  *
  * - `restState` runs the tick engine over a site (`storeSimRunOf`, 32 × 32 columns, nothing parked by a disc) through its
- *   phases: every interior permanent voxel woken, each of the site's breaks, 250 random edits beside permanent flows. The
- *   interior is the region less `REST_MARGIN` columns, so the classes of every voxel read there find their protos.
+ *   phases: every permanent voxel of the interior and of one column more round it woken, each of the site's breaks, 250
+ *   random edits beside permanent flows. The interior is the region less `REST_MARGIN` columns, so the classes of every
+ *   voxel read there find their protos.
  * - `auditRest` then compares the world with its **reference**: the settle (`sparseSettle`) of the
  *   permanent sources that still stand, over the blocks as they are. Codes are the settle's, the lower the fuller. Lava
  *   stops the reference; small water does not, unless it is a source of its own, which stands and gives nothing.
@@ -62,6 +63,12 @@ export const REST_STATE_TICKS = 8_000;
 
 /** The rings of columns a site's interior leaves out. */
 const REST_MARGIN = 6;
+/**
+ * The rings the wake leaves out, one fewer: the reference runs over the whole region, so a seam just outside the interior
+ * must be filled too, or the water it would let in is missing at the interior's edge (the biome region's
+ * (−1377, −50, 1514), fed past the edge across a seam). Nothing parks at 5 rings; at 4 some voxels' classes do.
+ */
+const WAKE_MARGIN = 5;
 /** The edits phase: how many, the xorshift's seed, how far inside the interior their flow voxels lie, the ticks between (below). */
 const EDITS = 250;
 const EDITS_SEED = 777;
@@ -219,17 +226,17 @@ const inBox = (b: WaterBox, x: number, z: number): boolean => x >= b.x0 && x < b
 // ---------------------------------------------------------------- the wake and the audit
 
 /**
- * Schedules every water voxel of `interior` whose class is permanent and every dry passable voxel of it beside one (its 6
+ * Schedules every water voxel of `box` whose class is permanent and every dry passable voxel of it beside one (its 6
  * neighbours), each once; returns how many. Small water is not woken: lakes would drain (§8.4).
  */
-export function wakePermanent(run: StoreSimRun, interior: WaterBox): number {
+export function wakePermanent(run: StoreSimRun, box: WaterBox): number {
   const wake = new Set<number>();
   reading(run, (w) => {
-    eachWater(w, interior, 'final', (x, y, z) => {
+    eachWater(w, box, 'final', (x, y, z) => {
       if (w.classAt(x, y, z) !== CLASS_PERMANENT) return;
       wake.add(referenceSettleKey(run.view, x, y, z));
       for (const [nx, ny, nz] of [[x - 1, y, z], [x + 1, y, z], [x, y - 1, z], [x, y + 1, z], [x, y, z - 1], [x, y, z + 1]] as const) {
-        if (!inBox(interior, nx, nz)) continue;
+        if (!inBox(box, nx, nz)) continue;
         const v = w.value(nx, ny, nz);
         if (v >= 0 && isPassable(v >> 8) && !hasFluid(v & 0xFF)) wake.add(referenceSettleKey(run.view, nx, ny, nz));
       }
@@ -387,9 +394,10 @@ function randomEdits(run: StoreSimRun, interior: WaterBox, sum: Work): void {
 export async function restState(site: RestSite, workerDir: string): Promise<RestPhase[]> {
   const { seed, profile, cx0, cz0, size } = site;
   const run = await storeSimRunOf({ seed, profile, cx0, cz0, w: size, h: size, workerDir, disc: null });
-  const interior: WaterBox = {
-    x0: 16 * (cx0 + REST_MARGIN), z0: 16 * (cz0 + REST_MARGIN), x1: 16 * (cx0 + size - REST_MARGIN), z1: 16 * (cz0 + size - REST_MARGIN),
-  };
+  const within = (margin: number): WaterBox => ({
+    x0: 16 * (cx0 + margin), z0: 16 * (cz0 + margin), x1: 16 * (cx0 + size - margin), z1: 16 * (cz0 + size - margin),
+  });
+  const interior = within(REST_MARGIN);
   const phases: RestPhase[] = [];
   const phase = (name: string, start: (sum: Work) => void, offSeam: () => number = () => 0): void => {
     const sum: Work = { ticks: 0, updates: 0, changed: 0 };
@@ -400,7 +408,7 @@ export async function restState(site: RestSite, workerDir: string): Promise<Rest
     const atRest = run.sim.pendingCount() === 0 && run.sim.parkedCount() === 0;
     phases.push({ phase: name, atRest, ...sum, offSeam: offSeam(), audit: auditRest(run, interior) });
   };
-  phase('wake', () => { wakePermanent(run, interior); }, () => offSeamOf(run, interior, wholeSettle(run.view)));
+  phase('wake', () => { wakePermanent(run, within(WAKE_MARGIN)); }, () => offSeamOf(run, interior, wholeSettle(run.view)));
   for (const p of site.breaks) phase(`break ${p.join(' ')}`, () => run.edit([click(p, AIR, reading(run, (w) => w.value(...p)))]));
   phase('edits', (sum) => randomEdits(run, interior, sum));
   return phases;

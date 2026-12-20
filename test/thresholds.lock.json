@@ -1,6 +1,42 @@
 {
-  "sha256": "debab15f41d6eb6a409494926c27c5f5b38ceb0edd753a6ef709f53ace0f57ef",
+  "sha256": "f98f978443da44db95db9bbbb265b417eddf93f49cf89df38c855a0b83f7fc80",
   "canonical": {
+    "seamPins": {
+      "full": {
+        "biomes": {
+          "columns": 43,
+          "fronts": 24,
+          "voxels": 4407
+        },
+        "default": {
+          "columns": 21,
+          "fronts": 14,
+          "voxels": 1810
+        },
+        "presets": {
+          "columns": 51,
+          "fronts": 50,
+          "voxels": 6303
+        }
+      },
+      "quick": {
+        "biomes": {
+          "columns": 23,
+          "fronts": 11,
+          "voxels": 2413
+        },
+        "default": {
+          "columns": 16,
+          "fronts": 9,
+          "voxels": 1093
+        },
+        "presets": {
+          "columns": 8,
+          "fronts": 6,
+          "voxels": 514
+        }
+      }
+    },
     "startedSps": [
       "SP0",
       "SP1",
@@ -39,6 +75,10 @@
             "quick",
             "full"
           ]
+        },
+        "flowClass": {
+          "activeFrom": "SP7f",
+          "max": 0
         },
         "permanenceRiver": {
           "activeFrom": "SP7c",
@@ -269,6 +309,10 @@
           "activeFrom": "SP3c",
           "min": 0.7
         },
+        "filledHollowShare": {
+          "activeFrom": "SP7f",
+          "max": 0.023
+        },
         "hotColdSpruceWindswept": {
           "activeFrom": "SP2a",
           "max": 0.01
@@ -434,6 +478,10 @@
           "activeFrom": "SP6a",
           "max": 0
         },
+        "extraVoxels": {
+          "activeFrom": "SP7f",
+          "max": 0
+        },
         "flatWallShare": {
           "activeFrom": "SP6a",
           "max": 0.037
@@ -450,6 +498,30 @@
           "activeFrom": "SP6a",
           "max": 0
         },
+        "seamColumns": {
+          "activeFrom": "SP7f",
+          "max": 1,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "seamFronts": {
+          "activeFrom": "SP7f",
+          "max": 1,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
+        "seamVoxels": {
+          "activeFrom": "SP7f",
+          "max": 1,
+          "tiers": [
+            "quick",
+            "full"
+          ]
+        },
         "switchWall": {
           "activeFrom": "SP6a",
           "max": 2
@@ -460,7 +532,7 @@
         },
         "waterWall": {
           "activeFrom": "SP7f",
-          "max": 3.3
+          "max": 0
         }
       },
       "C8": {
@@ -725,6 +797,14 @@
         "convergeTicks": {
           "activeFrom": "SP7c",
           "max": 40
+        },
+        "restState": {
+          "activeFrom": "SP7f",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
         },
         "restTicks": {
           "activeFrom": "SP7c",

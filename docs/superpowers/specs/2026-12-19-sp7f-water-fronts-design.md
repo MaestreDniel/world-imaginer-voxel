@@ -416,3 +416,20 @@ The longest single tick on F2's two floods (a scratch script in plain Node, medi
 | breach | 67, all it has (at rest at tick 150) | 42.2 (42.2-42.8) | the 38th, 7 updates, where one connection search starts |
 
 `sim-tick.json`'s 8.659 ms for the paste comes from the bench, which leaves out the first two busy ticks.
+
+## Threshold log
+
+In SP7d's format: one line per change, naming TIGHTEN or LOOSEN and its approval. Every new row is `activeFrom: 'SP7f'`: recorded until 'SP7f' joins `STARTED_SPS` in block 2's push (§14). Readings are the final build's, default / presets / biomes where a group is not named.
+
+- 2026-12-20 — SP7f Task 18: C7.waterWall max 3.3 → 0 (TIGHTEN; spec §8.2), read on the whole region's settle whatever bit 6 says; 0 on the three tiers.
+- 2026-12-20 — SP7f Task 18: C7.extraVoxels max 0 added, every tier (TIGHTEN; spec §8.2); 0 on 9,408 quick and 25,872 full columns.
+- 2026-12-20 — SP7f Task 18: C7.seamColumns max 1 added, quick and full (TIGHTEN; spec §8.2), over SEAM_PINS.quick 16 / 8 / 23 and SEAM_PINS.full 21 / 51 / 43; read 14 / 7 / 20 and 19 / 45 / 38.
+- 2026-12-20 — SP7f Task 18: C7.seamVoxels max 1 added, quick and full (TIGHTEN; spec §8.2), over 1,093 / 514 / 2,413 and 1,810 / 6,303 / 4,407; read 951 / 447 / 2,099 and 1,574 / 5,481 / 3,833.
+- 2026-12-20 — SP7f Task 18: C7.seamFronts max 1 added, quick and full (TIGHTEN; spec §8.2), over 9 / 6 / 11 and 14 / 50 / 24; read 8 / 5 / 10 and 13 / 44 / 21, all water.
+- 2026-12-20 — SP7f Task 18: the eighteen SEAM_PINS counts join the lock (TIGHTEN; spec §8.2): raising or removing one is a LOOSEN.
+- 2026-12-20 — SP7f Task 18: A2.flowClass max 0 added, every tier (TIGHTEN; spec §8.2); 0 of 198,139 flows on quick, 0 of 402,033 on full.
+- 2026-12-20 — SP7f Task 18: F1.restState max 0 added, quick and full (TIGHTEN; spec §8.2); 0 on the four sites. The wake covers one ring of columns more than the interior that is audited: without it a seam just outside left one voxel of the biome region dry at the interior's edge.
+- 2026-12-20 — SP7f Task 18: B4.filledHollowShare max 0.023 added, every tier (TIGHTEN; spec §8.2, approval II); read 0.01962 fast, 0.01994 quick, 0.01943 full.
+- 2026-12-20 — SP7f Task 18: B4.landTopsBelowSea no longer counts the hollows §6.6 fills (approval II: a change of what it means; bound 0.01 unchanged, no lock change); 0.00135 fast, 0.00107 quick, 0.00115 full.
+- 2026-12-20 — SP7f Task 18: DT1.settleReference and F4.finalBytes compare with the slow reference over the column's own 5 × 5, not the whole region's settle (approval III: a change of what they mean; max 0 unchanged, no lock change), DT1 on a fourth window, large_biomes S(−2, −2), where §6.3's rule decides 112 voxels of column (−11, −9); both 0.
+- 2026-12-20 — SP7f Task 18: A5.springsTruncated counts the springs of the three kinds whose run leaves their 3 × 3, over those springs, instead of bit 6 (spec §8.2; max 0 unchanged, no lock change); 0 of 22 on quick, 0 of 69 on full.

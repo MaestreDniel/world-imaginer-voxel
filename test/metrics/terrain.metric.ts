@@ -532,12 +532,13 @@ metricTest('S3', ['snowAboveLine', 'snowNoSky'], () => sMetric(s3Values, [
   ['part', 'snowAboveLine', 'min'], ['part', 'snowNoSky', 'sum'], ['n', 'snowAboveLine'], ['n', 'snowNoSky'],
 ]), 600_000, GATED);
 
-metricTest('B4', ['snowInDesert', 'coastBandBeachVoxel', 'landTopsBelowSea'], async () => {
+metricTest('B4', ['snowInDesert', 'coastBandBeachVoxel', 'landTopsBelowSea', 'filledHollowShare'], async () => {
   const sc = await surfaced();
   const rec: Record<string, number> = {};
   perProfile(rec, 'snowInDesert', byProfile((p) => sc[p].desertSnow), 'sum');
   perProfile(rec, 'coastBandBeachVoxel', byProfile((p) => share(sc[p].coastOk, sc[p].coastTops)), 'min');
   perProfile(rec, 'landTopsBelowSea', byProfile((p) => share(sc[p].landBiomeWetBelow - sc[p].landBiomeFilledHollow, sc[p].landBiome)), 'max');
+  perProfile(rec, 'filledHollowShare', byProfile((p) => share(sc[p].landBiomeFilledHollow, sc[p].landBiome)), 'max');
   population(rec, 'snowInDesert', byProfile((p) => sc[p].desertTops));
   population(rec, 'coastBandBeachVoxel', byProfile((p) => sc[p].coastTops));
   population(rec, 'landTopsBelowSea', byProfile((p) => sc[p].landBiome));
@@ -546,8 +547,6 @@ metricTest('B4', ['snowInDesert', 'coastBandBeachVoxel', 'landTopsBelowSea'], as
     // On T, before settle (SP7a §13.2; header).
     rec[`dryPitsBelowSea.${p}`] = share(a.landBiomeDryBelow, a.landBiome);
     rec[`landTopsBelowSeaCount.${p}`] = a.landBiomeWetBelow - a.landBiomeFilledHollow;
-    // Beside those, the hollows SP7f fills.
-    rec[`filledHollowShare.${p}`] = share(a.landBiomeFilledHollow, a.landBiome);
     rec[`filledHollowCount.${p}`] = a.landBiomeFilledHollow;
     rec[`lakeRimIslets.${p}`] = share(a.islets, a.positions);
     rec[`lakeRimIsletCount.${p}`] = a.islets;
