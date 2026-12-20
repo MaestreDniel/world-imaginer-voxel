@@ -376,9 +376,9 @@ const airWaterSource = (g: number): boolean => {
  * generated value, read only by a `revert` and a `looseFluid` break (a caller may pass anything else for the others).
  * - **`revert`:** `current` must be `expect`; the generated value.
  * - **An exact `set`** (no `looseFluid`: undo, redo, paste, cut, move): `current` must be `expect`; `value`, except that
- *   a `still` set whose fluid is water writes it finite (`value | FLUID_FINITE`, §6.3), unless its fluid byte's bits
- *   0-6 equal `current`'s, which keeps `current`'s byte (the voxel keeps its class). Undo and redo write their history
- *   values as they are, bit 7 included.
+ *   a `still` set whose fluid is water writes it finite with bit 6 clear (§6.3; SP7f §7.3), unless its fluid byte's
+ *   bits 0-5 equal `current`'s, which keeps `current`'s byte (the voxel keeps its class). Undo and redo write their
+ *   history values as they are, bits 6 and 7 included.
  * - **A `looseFluid` set** (a click, D8): `current`'s block state must be `expect`'s (`>>> 8`); with s the new state and
  *   c `current`'s, the loose rule (§6.2): a **break** (s air, c not) writes air holding `current`'s fluid when c's
  *   `FLUID_MODE` is `hold`, else none, and when that leaves air without fluid on a voxel whose generated value is an air
@@ -396,7 +396,7 @@ export function editedValue(e: Edit, current: number, generated: number, permane
   if (e.looseFluid !== true) {
     if (current !== e.expect) return -1;
     if (e.still !== true || fluidType(e.value & 0xFF) !== FLUID_WATER) return e.value;
-    return ((e.value & 0x7F) === (current & 0x7F) ? (e.value & ~0xFF) | (current & 0xFF) : e.value | FLUID_FINITE) >>> 0;
+    return ((e.value & 0x3F) === (current & 0x3F) ? (e.value & ~0xFF) | (current & 0xFF) : (e.value & ~0x40) | FLUID_FINITE) >>> 0;
   }
   const c = current >>> 8;
   if (c !== e.expect >>> 8) return -1;

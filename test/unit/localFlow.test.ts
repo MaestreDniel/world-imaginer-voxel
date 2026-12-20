@@ -19,7 +19,7 @@ import {
 } from '../../src/world/blocks/fluidRules';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { randomProtoWorld, type ProtoWorld } from '../harness/protoWorld';
-import { mixedPoolScenario } from '../harness/restState';
+import { mixedPoolScenario, pumpScenario, stallScenario } from '../harness/restState';
 import { codeOf, sparseSettle } from '../harness/seams';
 import {
   applyScenarioEdit, cappedVoxelDrained, createScenarioSim, engineWorld, isWater, springFallCut, voxelKey, voxelOfKey, type SimScenario,
@@ -179,8 +179,9 @@ const RANDOM_VOXELS: readonly Pos[] = (() => {
   return out;
 })();
 
-/** The mixed pool's channel, x 0 … 4. */
-const row = (w: SimWorld): number[] => [0, 1, 2, 3, 4].map((x) => fluidAt(w, x, 1, 0));
+/** The fluid bytes at `at`, each (x, y) at z 0; by default the mixed pool's channel, x 0 … 4. */
+const row = (w: SimWorld, at: ReadonlyArray<readonly [x: number, y: number]> = [[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]]): number[] =>
+  at.map(([x, y]) => fluidAt(w, x, y, 0));
 /** The water in the run dug from the mixed pool. */
 const dugWater = (w: SimWorld): number => [...band(w)].filter(([x, y, z]) => y < 1 && isWater(w.value(x, y, z))).length;
 
@@ -377,6 +378,44 @@ function simOf(p: ProtoWorld): SimWorld {
 
 /** The rule over `w` as it is now. */
 const ruleOf = (w: SimWorld): LocalFlow => createLocalFlow(engineWorld(w), (x, y, z) => classNow(w, x, y, z));
+
+describe('the mark (SP7f spec §7.3): bit 6, permanent water where small water was generated', () => {
+  /** The staircase's last steps, from above the voxel the pond fills to the permanent sink. */
+  const STEPS = [[12, 7], [12, 6], [13, 6], [14, 6], [14, 5], [14, 4]] as const;
+  /** Both end so: the stream runs on, marked wherever its byte is the small water's generated one. */
+  const RUN = [18, 88, 81, 82, 88, 16];
+
+  test('the pump: the pond taken, the stream takes its place and runs on, and all rests', () => {
+    const s = pumpScenario();
+    const t = new Run(s.world);
+    for (const e of s.edits[0]!) t.edit(e);
+    expect(t.rest()).toBe(true);
+    expect(t.sim.simTick).toBeLessThanOrEqual(50);
+    expect(row(s.world, STEPS)).toEqual(RUN);
+    expect(t.sim.absorbed).toBe(44);
+    expect(s.world.finiteEighths() + t.sim.absorbed, 'the small water is conserved').toBe(t.eighths + t.edited);
+    expect(s.world.entry(12, 6, 0), 'a marked voxel has its entry').toBe((AIR << 8) | 88);
+    expect(t.sourceless()).toEqual([]);
+  });
+
+  test('the stall: the pond taken, then the plug broken: the stream runs past the steps where small water was', () => {
+    const s = stallScenario();
+    const t = new Run(s.world);
+    const rests: number[] = [];
+    for (const step of s.edits) {
+      for (const e of step) t.edit(e);
+      const from = t.sim.simTick;
+      expect(t.rest()).toBe(true);
+      rests.push(t.sim.simTick - from);
+    }
+    // The small water alone drains first, its last write at tick 70; then the stream takes one round a step.
+    expect(rests).toEqual([75, 40]);
+    expect(row(s.world, STEPS)).toEqual(RUN);
+    expect(fluidAt(s.world, 11, 7, 0)).toBe(17);
+    expect(s.world.finiteEighths() + t.sim.absorbed, 'the small water is conserved').toBe(t.eighths + t.edited);
+    expect(t.sourceless()).toEqual([]);
+  });
+});
 
 describe('the rule, voxel by voxel (SP7f spec §7.1, §7.2)', () => {
   test('on 8 random water-only windows with a random third of the proto sources small, run to rest from dry, the rule equals the settle with those seeds withheld', () => {

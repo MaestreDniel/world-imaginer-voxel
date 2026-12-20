@@ -1653,6 +1653,21 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     regen(W);
   });
 
+  test('a marked voxel\'s byte (88, SP7f §7.3) pastes as small water without bit 6; onto the marked voxel itself it changes nothing', () => {
+    const marked = val(AIR, 88);
+    const { calls, hooks } = hooked();
+    expect(run([{ ...exact(A, marked, val(AIR)), still: true }], hooks).refused).toBeNull();
+    expect([store.fluidAt(A.x, A.y, A.z), entryAt(A)]).toEqual([152, val(AIR, 152)]);
+    // Onto a marked voxel: the byte as copied, and as the clipboard gives it (bit 6 cleared).
+    expect(run([exact(A, marked, val(AIR, 152))]).refused).toBeNull();
+    for (const value of [marked, val(AIR, 24)]) {
+      expect(run([{ ...exact(A, value, marked), still: true }], hooks).refused).toBeNull();
+      expect([store.fluidAt(A.x, A.y, A.z), entryAt(A)]).toEqual([88, marked]);
+    }
+    expect(calls).toEqual([]);
+    regen(A);
+  });
+
   test('a stone placed in the sea clears the fluid; a waterlogged ladder placed in the sea keeps `0x10` with no bit 7', () => {
     const r = run([loose(W, val(STONE), SOURCE)]);
     expect(r.refused).toBeNull();

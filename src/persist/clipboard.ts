@@ -43,7 +43,7 @@ const FLUID_RESERVED = 0x80;
 /**
  * The clipboard of a W × H × D box of voxel values `state << 8 | fluid` (index `(y · d + z) · w + x`): `keys` the distinct
  * state keys in first-use order, `states[i]` an index into them, `fluids[i]` the fluid byte with bit 7 cleared (SP7c D37:
- * a paste writes it finite again).
+ * a paste writes it finite again) and bit 6 too (SP7f §7.3: the sim's mark belongs to the voxel it was written at).
  */
 export function encodeClipboard(w: number, h: number, d: number, values: Uint32Array): ClipboardV1 {
   const n = w * h * d;
@@ -61,7 +61,7 @@ export function encodeClipboard(w: number, h: number, d: number, values: Uint32A
       keys.push(REGISTRY.stateKey(s));
     }
     states[i] = k;
-    fluids[i] = v & 0x7F;
+    fluids[i] = v & 0x3F;
   }
   return { v: 1, w, h, d, keys, states, fluids };
 }

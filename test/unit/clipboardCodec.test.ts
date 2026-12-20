@@ -20,12 +20,13 @@ import { testRng } from '../harness/stats';
 
 /**
  * The value pool: every registry state dry (every placeable state among them, and every orientation of the oriented
- * ones), air with a water source and with a flowing level, and a waterlogged ladder.
+ * ones), air with a water source and with a falling flow, and a waterlogged ladder. No byte has bit 6 or 7, which the
+ * encoder clears.
  */
 const POOL: readonly number[] = [
   ...Array.from({ length: REGISTRY.stateCount }, (_, s) => s << 8),
   (AIR << 8) | WATER_SOURCE,
-  (AIR << 8) | packFluid(1, 3, true, true),
+  (AIR << 8) | packFluid(1, 3, true),
   ((LADDER << 8) | WATER_SOURCE) >>> 0,
 ];
 
@@ -164,6 +165,10 @@ describe('ClipboardV1 (SP5c §4.1, D24)', () => {
     expect(encodeClipboard(1, 1, 1, Uint32Array.of(AIR << 8 | 0x93)).fluids[0]).toBe(0x13);
     const stored = encodeClipboard(1, 1, 1, Uint32Array.of(AIR << 8 | 0x13));
     expect(decodeClipboard({ ...stored, fluids: Uint8Array.of(0x93) })).toEqual({ ok: false });
+  });
+
+  test('a marked voxel (bit 6, permanent water where small water was generated) is stored without its mark (SP7f §7.3)', () => {
+    expect(encodeClipboard(1, 1, 1, Uint32Array.of((AIR << 8) | 88)).fluids[0]).toBe(24);
   });
 
   test('SP6b\'s seven states (SP6b spec D36) round-trip by state key, in either key order; rotateState and mirrorState map each to itself', () => {
