@@ -25,7 +25,8 @@
  * - **Non-proto water** (a settled flow, a fall): permanent when the permanent-only settle (`settleRegion` with every
  *   reference-finite proto source withheld: tagged or lake water whose body the window search classed finite, as SP7b's
  *   phase 1 withholds the springs; the region worker runs it with `withheld`) gives its settled byte exactly; else
- *   finite (recorded, not gated: rule 2's flow classes).
+ *   finite (recorded, not gated: rule 2's flow classes). Beside them `flowClass` (SP7f, Task 4), the same question with
+ *   no distance cap.
  * - **The global flood** (`farSeaCaveShare`): one breadth-first search per body over the whole region, through tagged
  *   and lake water alike (the window searches' path, SP7d spec D12), joined when a voxel of it is a 6-neighbour of open
  *   water anywhere in the region. Under R-A′ a finite body lies inside every window it occupies with its 6-neighbours,
@@ -38,6 +39,7 @@ import type { SpringList } from '../../src/gen/fluids/springs';
 import { PERMANENT_BODY_VOXELS } from '../../src/sim/simLimits';
 import { FLUID_WATER, fluidType, hasFluid } from '../../src/world/blocks/fluid';
 import type { RegionView } from './regionView';
+import { codeOf } from './seams';
 import type { WaterBox } from './water';
 
 /**
@@ -57,6 +59,12 @@ export interface PermanenceRegionCounts {
   /** Non-proto water the permanent-only settle reproduces (reference permanent), and the rest (reference finite). */
   flowPermanent: [number, number];
   flowFinite: [number, number];
+  /**
+   * The flows that stay permanent without a distance cap (SP7f spec §8.2; Task 4): the non-proto water whose generated
+   * value the uncapped settle gives (`permanentOnlyCodes`), and those the runtime classes finite (a missing class is not
+   * one). They overlap the two above, so the sum over the classes leaves them out.
+   */
+  flowClass: [number, number];
   /**
    * The interior columns' search components, and the unjoined permanent ones under their first reason of R-A′ (SP7d
    * spec §9.1): reaching their window's outer ring, over `PERMANENT_BODY_VOXELS`, outside the footprint.
@@ -414,18 +422,21 @@ const EXAMPLES_PER_CLASS = 20;
  * `PermanenceRegionCounts` over every interior voxel whose settled byte (`fl`, `settledBytes`' array) holds water: the
  * reference's class (`ref`; for non-proto water, permanent when `permanentOnly`, the permanent-only settle's entries,
  * holds exactly its settled byte) against `runtime(x, y, z)` (1 permanent, 0 finite, anything else missing: a
- * mismatch). Adjacent springs count as untagged water by their corner. `stats` are the runtime classifier's (`Permanence.stats`).
+ * mismatch). Adjacent springs count as untagged water by their corner. `uncapped` holds the value code of every voxel the
+ * uncapped settle of the same sources reaches through generated water (`flowClass`). `stats` are the runtime
+ * classifier's (`Permanence.stats`).
  */
 export function permanenceRegionCounts(
   view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'>, interior: WaterBox, ref: PermanenceReference, fl: Uint8Array,
   runtime: (x: number, y: number, z: number) => number, permanentOnly: ReadonlyMap<number, number>,
-  stats: { readonly searches: number; readonly searchVisitsMax: number },
+  uncapped: ReadonlyMap<number, number>, stats: { readonly searches: number; readonly searchVisitsMax: number },
 ): PermanenceRegionCounts {
   const W = 16 * view.w;
   const D = 16 * view.h;
   const counts: Record<'spring' | 'sea' | 'river' | 'tagged' | 'flowPermanent' | 'flowFinite', [number, number]> = {
     spring: [0, 0], sea: [0, 0], river: [0, 0], tagged: [0, 0], flowPermanent: [0, 0], flowFinite: [0, 0],
   };
+  const flowClass: [number, number] = [0, 0];
   const examples: PermanenceRegionCounts['examples'] = [];
   const kept = new Map<string, number>();
   let taggedFinite = 0;
@@ -438,11 +449,16 @@ export function permanenceRegionCounts(
         const b = fl[k]!;
         if (!hasFluid(b) || fluidType(b) !== WATER) continue;
         const g = ref.group(k);
+        const rt = runtime(x, y, z);
         let cls: keyof typeof counts;
         let permanent: boolean;
         if (g === GROUP_NONE) {
           permanent = permanentOnly.get(k) === b;
           cls = permanent ? 'flowPermanent' : 'flowFinite';
+          if (uncapped.get(k) === codeOf(b)) {
+            flowClass[0]++;
+            if (rt === 0) flowClass[1]++;
+          }
         } else {
           permanent = ref.protoPermanent(k);
           const named = CLASS_OF_GROUP[g];
@@ -455,7 +471,6 @@ export function permanenceRegionCounts(
         }
         const c = counts[cls];
         c[0]++;
-        const rt = runtime(x, y, z);
         if (rt === (permanent ? 1 : 0)) continue;
         c[1]++;
         const m = kept.get(cls) ?? 0;
@@ -467,7 +482,7 @@ export function permanenceRegionCounts(
     }
   }
   return {
-    ...counts, components: ref.components, componentsAtBound: ref.componentsAtBound, componentsBySize: ref.componentsBySize,
+    ...counts, flowClass, components: ref.components, componentsAtBound: ref.componentsAtBound, componentsBySize: ref.componentsBySize,
     componentsByFootprint: ref.componentsByFootprint, taggedFinite, taggedFiniteJoinedGlobally,
     searches: stats.searches, searchVisitsMax: stats.searchVisitsMax, examples,
   };
@@ -481,7 +496,7 @@ export function permanenceRegionCounts(
 export function permanenceParts(rs: readonly PermanenceRegionCounts[]): {
   permanenceSpring: number; permanenceSea: number; permanenceRiver: number; permanenceTagged: number;
   spring: [number, number]; sea: [number, number]; river: [number, number]; tagged: [number, number];
-  flowPermanent: [number, number]; flowFinite: [number, number];
+  flowPermanent: [number, number]; flowFinite: [number, number]; flowClass: [number, number];
   connectSearchAtBound: number; farSeaCaveShare: number; components: number; componentsBySize: number; componentsByFootprint: number;
   taggedFinite: number; searches: number; visitsMax: number;
 } {
@@ -495,6 +510,7 @@ export function permanenceParts(rs: readonly PermanenceRegionCounts[]): {
   return {
     permanenceSpring: spring[1], permanenceSea: sea[1], permanenceRiver: river[1], permanenceTagged: tagged[1],
     spring, sea, river, tagged, flowPermanent: pair((r) => r.flowPermanent), flowFinite: pair((r) => r.flowFinite),
+    flowClass: pair((r) => r.flowClass),
     connectSearchAtBound: components === 0 ? Number.NaN : sum((r) => r.componentsAtBound) / components,
     farSeaCaveShare: taggedFinite === 0 ? 0 : sum((r) => r.taggedFiniteJoinedGlobally) / taggedFinite,
     components, componentsBySize: sum((r) => r.componentsBySize), componentsByFootprint: sum((r) => r.componentsByFootprint),

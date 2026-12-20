@@ -345,3 +345,35 @@ Quick's three jobs together are the 913 water fronts of §4.
 |---|---|---|---|
 | quick | 12,475 of 16,936 (0.737) | 2,457 of 3,608 (0.681) | 4,245 of 5,642 (0.752) |
 | full | 17,407 of 23,179 (0.751) | 13,488 of 17,677 (0.763) | 21,830 of 29,063 (0.751) |
+
+**The water at rest** (Task 4; `.out/F1.restState.json`): each site's permanent water woken, then its breaks one after another, then 250 random edits, each phase for at most 8,000 ticks after its last edit, the next starting where it stopped. Against the settle of the standing permanent sources without a distance limit, over the interior (20 × 20 columns): *short*, dry where the reference is wet; *behind small*, the same where permanent water arrives only through fuller small water; *weaker*, a thinner level. Quick reads amplified alone, with the same figures.
+
+| Site, phase | At rest | Ticks | Updates | Reference voxels | Short | Behind small | Weaker |
+|---|---|---|---|---|---|---|---|
+| default, wake | yes | 594 | 147,071 | 7,702 | 1,000 | 0 | 12 |
+| default, (617, −4, −31) | yes | 296 | 892 | 8,116 | 1,243 | 0 | 58 |
+| default, (647, 10, −48) | yes | 265 | 717 | 8,322 | 1,319 | 0 | 58 |
+| default, (399, −8, −131) | yes | 145 | 529 | 8,453 | 1,353 | 0 | 64 |
+| default, edits | yes | 5,520 | 272,981 | 8,273 | 1,369 | 0 | 69 |
+| amplified, wake | yes | 1,232 | 312,545 | 12,040 | 634 | 234 | 37 |
+| amplified, (−594, 72, −21) | **no** | 8,000 | 996,266 | 13,315 | 1,405 | 234 | 119 |
+| amplified, (−600, 54, −87) | no | 8,000 | 472,234 | 13,874 | 1,748 | 234 | 119 |
+| amplified, (−531, 40, −179) | no | 8,000 | 471,952 | 14,284 | 2,019 | 234 | 119 |
+| amplified, (−752, 82, −243) | no | 8,000 | 471,797 | 14,860 | 2,493 | 234 | 119 |
+| amplified, (−496, 73, −221) | no | 8,000 | 471,780 | 15,000 | 2,533 | 234 | 126 |
+| amplified, edits | no | 12,766 | 757,916 | 15,065 | 2,535 | 0 | 155 |
+| floating_islands, wake | yes | 920 | 231,404 | 14,638 | 3,384 | 92 | 39 |
+| floating_islands, (−259, 53, −199) | yes | 152 | 287 | 15,461 | 4,104 | 92 | 47 |
+| floating_islands, (−175, 49, −180) | **no** | 8,000 | 1,031,664 | 16,104 | 4,414 | 0 | 132 |
+| floating_islands, (−128, 84, −240) | no | 8,000 | 556,569 | 16,445 | 4,649 | 0 | 132 |
+| floating_islands, (−256, −21, −158) | no | 8,000 | 556,590 | 16,774 | 4,874 | 0 | 133 |
+| floating_islands, (−122, 80, −5) | no | 8,000 | 557,187 | 17,044 | 4,917 | 0 | 135 |
+| floating_islands, edits | no | 12,766 | 556,857 | 17,448 | 4,927 | 0 | 91 |
+| biome region, wake | yes | 422 | 103,626 | 3,754 | 622 | 0 | 26 |
+| biome region, edits | yes | 4,766 | 8,306 | 3,875 | 565 | 0 | 18 |
+
+In every phase 0 voxels hold permanent water without a source, and 0 are thinner under fuller small water. No wake changed a voxel. The two breaks in bold are the ones that never rest (§5, D3); the phases after them carry the same flicker, so "no" there says nothing of their own break.
+
+**The small fixtures** (`.out/F1.restFixtures.json`, the same on every tier, 4,000 ticks a step): the pump is not at rest (5,995 writes). The stall rests after the pond is taken (75 ticks) and is not at rest once the plug is broken (5,964 writes): today it pumps too. The mixed pool rests in its three steps (30, 80 and 5 ticks) with 0 changed voxels holding permanent water.
+
+**The kind of a generated flow** (`flowClass` in `.out/A2.permanence.recorded.<job>.json`, quick): flows the permanent sources give without a distance limit, and those of them the runtime reads as small: default 693 of 76,478, presets 133 of 37,793, biomes 328 of 44,994; together 1,154 of 159,265.

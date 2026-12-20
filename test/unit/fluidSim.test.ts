@@ -11,6 +11,7 @@ import { FLUID_FINITE, FLUID_WATER, fluidType, packFluid, volumeOf, WATER_SOURCE
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createFakeClock } from '../harness/fakeClock';
 import { staircaseWorld, type ProtoWorld } from '../harness/protoWorld';
+import { mixedPoolScenario, pumpScenario, restFixture, stallScenario } from '../harness/restState';
 import { engineWorld } from '../harness/simScenarios';
 import { createSimWorld, lakeRimWorld, uniformSample, type SimWorld, type SimWorldBox } from '../harness/simWorld';
 
@@ -2015,5 +2016,28 @@ describe('SlotTable: the engine\'s voxel-key table (rulings R26)', () => {
     for (const k of keys) expect(t.get(k)).toBe(m.get(k) ?? -1);
     t.clear();
     expect([t.size, t.get(keys[0]!)]).toEqual([0, -1]);
+  });
+});
+
+describe('the rest state\'s small fixtures (SP7f spec §7.2, §7.3; its plan, Task 4)', () => {
+  const generated = (w: SimWorld, x: number, y: number, z: number): number => w.generated(x, y, z) & 0xFF;
+
+  test('the pump: the pond and the stream both reach (12, 6, 0), generated full and falling', () => {
+    const { world: w } = pumpScenario();
+    expect([12, 13, 14].map((x) => generated(w, x, 6, 0))).toEqual([24, 17, 18]);
+  });
+
+  test('the stall: a stone plug at x 11 keeps the stream from that step', () => {
+    const { world: w } = stallScenario();
+    for (let y = 7; y <= 13; y++) expect(w.generated(11, y, 0), `(11, ${y}, 0)`).toBe(STONE << 8);
+    expect([12, 13, 14].map((x) => generated(w, x, 6, 0)), 'the pond alone').toEqual([24, 17, 18]);
+  });
+
+  test('the mixed pool: P walled, a run dug, F walled: at rest, no changed voxel holds permanent water', () => {
+    const s = mixedPoolScenario();
+    expect([0, 1, 2, 3, 4].map((x) => generated(s.world, x, 1, 0))).toEqual([16, 17, 18, 17, 16]);
+    const steps = restFixture(s, 4_000);
+    expect(steps.map((r) => r.atRest)).toEqual([true, true, true]);
+    expect(steps[2]!.changedPermanent).toBe(0);
   });
 });

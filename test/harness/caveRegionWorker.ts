@@ -49,7 +49,7 @@ import type { GenContext } from '../../src/gen/context';
 import { createDensityContext } from '../../src/gen/density/context';
 import { fillColumnD } from '../../src/metrics/region';
 import { createPermanence, createSimSampler } from '../../src/sim/permanence';
-import { FLUID_LAVA, fluidType } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, fluidType } from '../../src/world/blocks/fluid';
 import type { ColumnView } from '../../src/world/store/api';
 import { createStore } from '../../src/world/store/store';
 import type { SpringList } from '../../src/gen/fluids/springs';
@@ -67,7 +67,7 @@ import {
 } from './refs';
 import { permanenceReference, permanenceRegionCounts, type PermanenceReference, type PermanenceRegionCounts } from './permanenceRef';
 import { HARNESS_SETTLE_RADIUS, regionView, type RegionView } from './regionView';
-import { seamCount, wholeSettle, type SeamCounts } from './seams';
+import { openSources, seamCount, sparseSettle, wholeSettle, type SeamCounts } from './seams';
 import { settledView } from './settledView';
 import { genContextWith } from './regionWorker';
 import {
@@ -674,6 +674,19 @@ export function permanentOnlySettle(view: RegionView, interior: WaterBox, ref: P
 }
 
 /**
+ * The value code of every voxel the region's water reaches with no distance cap from the proto sources `ref.withheld`
+ * leaves standing, through the voxels that hold settled water (`bytes`) only, by `referenceSettleKey(view, …)` (SP7f
+ * spec §8.2; Task 4: `flowClass`). A flow whose own code this is has a permanent source upstream of it.
+ */
+function permanentOnlyCodes(view: RegionView, ref: PermanenceReference, bytes: Uint8Array): Map<number, number> {
+  const r = protoRuleReader(view);
+  return sparseSettle(
+    FLUID_WATER, r, openSources(view, r, (k) => ref.withheld(k)).water, (k) => regionVoxelOf(view, k),
+    (x, y, z) => referenceSettleKey(view, x, y, z), { capped: false, through: (k) => fluidType(bytes[k]!) === FLUID_WATER },
+  );
+}
+
+/**
  * The permanence counts on the region's interior (SP7c spec §2.3 "Checked by permanenceMismatch", §12.1; Task 23), run
  * after F4 (it reads only the protos, which D leaves in place, and the settled bytes). The reference
  * (`permanenceReference`, over the region's protos, `springs` and the samples of the site's generator context) names the
@@ -682,7 +695,7 @@ export function permanentOnlySettle(view: RegionView, interior: WaterBox, ref: P
  * runtime side is the sim's classifier (`createPermanence`) over the store's protos (`hasProto` the store's presence
  * test, rulings R16), the region's generated values as `settledView` over `bytes` (the global settle reference's,
  * `settledBytes`' `fl`; null outside the region) and `createSimSampler` of the same context, asked for every interior
- * voxel holding settled water (`permanenceRegionCounts`).
+ * voxel holding settled water (`permanenceRegionCounts`); SP7f's `flowClass` reads `permanentOnlyCodes` beside it.
  */
 function measurePermanence(
   view: RegionView, site: Site, params: Params, interior: WaterBox, springs: SpringList, bytes: Uint8Array,
@@ -707,7 +720,7 @@ function measurePermanence(
     },
     sample: createSimSampler(ctx),
   });
-  return permanenceRegionCounts(view, interior, ref, bytes, (x, y, z) => perm.classOf(x, y, z), permanentOnly, perm.stats);
+  return permanenceRegionCounts(view, interior, ref, bytes, (x, y, z) => perm.classOf(x, y, z), permanentOnly, permanentOnlyCodes(view, ref, bytes), perm.stats);
 }
 
 /**

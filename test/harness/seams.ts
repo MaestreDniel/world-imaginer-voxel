@@ -23,6 +23,7 @@ import {
 import {
   FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, lastLevelOf, ruleOffers, type FluidRuleReader,
 } from '../../src/world/blocks/fluidRules';
+import type { ColumnView } from '../../src/world/store/api';
 import { spreadSides } from './caveMetrics';
 import { referenceSettleKey } from './refs';
 import type { RegionView } from './regionView';
@@ -127,16 +128,24 @@ export function sparseSettle(
   return out;
 }
 
+/** The sections `openSources` scans a column by: its blocks and its proto fluid, as the rule reader reads them. */
+export type SourceColumn = Pick<ColumnView, 'sectionBlocks' | 'sectionFluid'>;
+
 /**
  * The view's proto fluid voxels with an open dry voxel (passable, no proto fluid) below or beside them, by type: the only
- * ones whose offers can change anything, so a sea adds its shore and not its volume. `withheld` ones are left out.
+ * ones whose offers can change anything, so a sea adds its shore and not its volume. `withheld` ones are left out. They
+ * are read from `columnOf`'s sections, by default the protos'; another world (`restState.ts`: the proto as it still
+ * stands) gives its own, the ones `r` reads.
  */
-function openSources(view: RegionView, r: FluidRuleReader, withheld: ((key: number) => boolean) | null): { water: number[]; lava: number[] } {
+export function openSources(
+  view: RegionView, r: FluidRuleReader, withheld: ((key: number) => boolean) | null,
+  columnOf: (cx: number, cz: number) => SourceColumn | null = (cx, cz) => view.store.proto(cx, cz),
+): { water: number[]; lava: number[] } {
   const seeds = { water: [] as number[], lava: [] as number[] };
   for (let cz = view.cz0; cz < view.cz0 + view.h; cz++) {
     for (let cx = view.cx0; cx < view.cx0 + view.w; cx++) {
-      const col = view.store.proto(cx, cz);
-      if (col === null) throw new Error(`wholeSettle: column (${cx}, ${cz}) has no proto set`);
+      const col = columnOf(cx, cz);
+      if (col === null) throw new Error(`openSources: column (${cx}, ${cz}) has no proto set`);
       for (let sy = 0; sy < 24; sy++) {
         const f = col.sectionFluid(sy);
         if (typeof f === 'number' && !hasFluid(f)) continue;
@@ -231,8 +240,8 @@ const emptySeams = (): SeamCounts => ({
   waterFronts: 0, waterFrontVoxels: 0, lavaFronts: 0, lavaFrontVoxels: 0, examples: [],
 });
 
-/** A byte's value code (bit 6 aside). */
-const codeOf = (b: number): number => (!hasFluid(b) ? FLUID_VALUE_DRY : fluidFalling(b) ? FLUID_VALUE_FALLING : fluidLevel(b) === 0 ? FLUID_VALUE_SOURCE : 1 + fluidLevel(b));
+/** A byte's value code (bits 6 and 7 aside). */
+export const codeOf = (b: number): number => (!hasFluid(b) ? FLUID_VALUE_DRY : fluidFalling(b) ? FLUID_VALUE_FALLING : fluidLevel(b) === 0 ? FLUID_VALUE_SOURCE : 1 + fluidLevel(b));
 
 /** The 26-connected groups of the voxels `front` holds. */
 function groupsOf(view: RegionView, front: ReadonlySet<number>): number {

@@ -39,6 +39,12 @@
  *   placed inside the lake (`oneEdit`), each run to rest (`spillRederive`): do the lake's permanent sources re-derive its
  *   generated spills exactly?
  *
+ * The rest state (SP7f spec §8.2, §8.4; its plan, Task 4; recorded, not gated): where touched water ends, `restState.ts`.
+ * - **`.out/F1.restFixtures.json`**, on every tier: the pump, the stall and the mixed pool, each edit step run for at most
+ *   `REST_FIXTURE_TICKS` ticks.
+ * - **`.out/F1.restState.json`**: the phases of each of `REST_SITES` with their audits, on quick amplified alone, on full
+ *   the four, on fast a skipped test. A phase not at rest within its ticks is recorded as such, not failed.
+ *
  * F2, the worst flood, runs in `fluidSimF2.metric.ts` (SP7d Task 21c, rulings R33): a file of its own, so CI runs its
  * quick flood in another shard (`terrain-surface-default`) than `noise.metric.ts`' quick `rest`.
  */
@@ -57,6 +63,7 @@ import { createStore } from '../../src/world/store/store';
 import { currentTier, metricTest } from '../harness/metric';
 import { referenceReveal, referenceSettle, referenceSettleKey } from '../harness/refs';
 import { regionView } from '../harness/region';
+import { mixedPoolScenario, pumpScenario, REST_SITES, restFixture, restState, stallScenario, type RestPhase } from '../harness/restState';
 import {
   applyScenarioEdit, CAPPED_FRONT, cappedLakeSpill, cappedSpringFront, cappedVoxelDrained, createScenarioSim, finiteEighths,
   fluidComponent, idleCoastWorld, idleStoreWorld, isWater, LAKE_SPILL_EDIT, lakeRim, loneSourcePlane, pendingVoxels,
@@ -592,6 +599,37 @@ else {
     mkdirSync(OUT_DIR, { recursive: true });
     writeFileSync(join(OUT_DIR, 'F3.spillRederive.json'), `${JSON.stringify({ id: 'F3', tier: 'quick', values: { scheduleAll, oneEdit } }, null, 2)}\n`);
   }, 900_000);
+}
+
+/** The small fixtures' tick limit per edit step (SP7f plan, Task 4). */
+const REST_FIXTURE_TICKS = 4_000;
+
+test('F1 recorded: the pump, the stall and the mixed pool run to rest (SP7f spec §8.4)', () => {
+  const fixtures = [pumpScenario, stallScenario, mixedPoolScenario].map((make) => {
+    const s = make();
+    const steps = restFixture(s, REST_FIXTURE_TICKS);
+    expect(steps.length, `${s.name}: each step ran`).toBe(s.edits.length);
+    return { name: s.name, steps };
+  });
+  mkdirSync(OUT_DIR, { recursive: true });
+  writeFileSync(join(OUT_DIR, 'F1.restFixtures.json'), `${JSON.stringify({ id: 'F1', tier: currentTier(), tickLimit: REST_FIXTURE_TICKS, fixtures }, null, 2)}\n`);
+}, 120_000);
+
+// The rest state reads whole regions: quick one site, full the four, fast none (a skipped test).
+if (currentTier() === 'fast') test.skip('F1 recorded: the rest state on real terrain, on quick and full (SP7f spec §8.2)', () => {});
+else {
+  test('F1 recorded: the rest state on real terrain (SP7f spec §8.2)', async () => {
+    const tier = currentTier();
+    const sites: Array<{ label: string; phases: RestPhase[] }> = [];
+    for (const site of REST_SITES.filter((s) => tier === 'full' || s.label === 'amplified')) {
+      const phases = await restState(site, `fluidSimRestWorker-${tier}`);
+      expect(phases.length, `${site.label}: the wake, each break and the edits`).toBe(site.breaks.length + 2);
+      for (const p of phases) expect(p.audit.refVoxels, `${site.label}, ${p.phase}: permanent water to read`).toBeGreaterThan(0);
+      sites.push({ label: site.label, phases });
+    }
+    mkdirSync(OUT_DIR, { recursive: true });
+    writeFileSync(join(OUT_DIR, 'F1.restState.json'), `${JSON.stringify({ id: 'F1', tier, sites }, null, 2)}\n`);
+  }, 3_600_000);
 }
 
 metricTest('F3', ['idleTicks', 'idleDiffEntries', 'idleUnsettledChanged', 'ticksOutsideFront'], async () => {
