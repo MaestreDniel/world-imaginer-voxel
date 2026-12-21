@@ -37,7 +37,8 @@
  *    (`machineTelemetry`; `runEnter`), and summarises them (`enterSummary`); a bench leg run (`--legs`, SP7d spec §6.2)
  *    loads one fresh page per unit (`unitRoutePath`) in the same tab, each polled for its own result (`runLegs`, which
  *    stops once the page or Chrome is lost); the link route opens the link with the test hook at the RD (`linkPath`),
- *    waits until its disc is filled and no reveal is active, then reads LINK_FRAMES requestAnimationFrame intervals
+ *    waits until its disc is filled at that `rd()`, a reveal has started and the reveals have ended (`waitLinkReady`,
+ *    failing fast on a clamped RD or a failed page), then reads LINK_FRAMES requestAnimationFrame intervals
  *    (`linkFrames`: G1's snapped p95 and over33);
  * 7. it adds who measured, the load averages, the Chrome version, the window (warning when it left eDP-1), the viewport,
  *    the probe's display interval, the console errors and the cell's provenance (`cellProvenanceFor`, SP7d D21: the
@@ -1040,18 +1041,32 @@ export const PACE_PROBE = `new Promise((resolve) => {
   requestAnimationFrame(step);
 })`;
 /**
- * The link route's wait (SP7f spec §10): 'ready' once the test hook reads the disc filled at the RD and no reveal active,
- * null before (the hook attaches after the world's reveal; `filled` throws until then).
+ * The link page's state for the link route's wait (`waitLinkReady`): a failure panel's or the error screen's text
+ * (`failed`, null when none shows), and the test hook's `rd()`, `filled()` and `revealActive()`, or why it cannot answer
+ * yet (`attach`: the hook attaches after the world's reveal and throws until then).
  */
-const LINK_READY = (rd: number) => `(() => {
+export const LINK_STATE = `(() => {
+  const shown = (id) => {
+    const e = document.getElementById(id);
+    return e === null || e.hidden === true ? null : String(e.textContent ?? '').replace(/\\s+/g, ' ').trim();
+  };
+  const failed = shown('world-failed') ?? shown('loading-fail') ?? shown('error-screen');
   const t = window.__wiTest;
-  if (t === undefined) return null;
+  if (t === undefined) return { failed, attach: 'no __wiTest hook on the page yet', rd: null, filled: null, revealActive: null };
   try {
-    return t.filled() === ${rd} && t.revealActive() === 0 ? 'ready' : null;
-  } catch {
-    return null;
+    return { failed, attach: null, rd: t.rd(), filled: t.filled(), revealActive: t.revealActive() };
+  } catch (e) {
+    return { failed, attach: e !== null && typeof e === 'object' && typeof e.message === 'string' ? e.message : String(e), rd: null, filled: null, revealActive: null };
   }
 })()`;
+/** One read of `LINK_STATE`. */
+export interface LinkState {
+  readonly failed: string | null;
+  readonly attach: string | null;
+  readonly rd: number | null;
+  readonly filled: number | null;
+  readonly revealActive: number | null;
+}
 /** The link route's frames: LINK_FRAMES requestAnimationFrame intervals in the link's page, from the first frame. */
 const LINK_FRAMES_PROBE = `new Promise((resolve) => {
   const out = [];
@@ -1066,8 +1081,19 @@ const LINK_FRAMES_PROBE = `new Promise((resolve) => {
 })`;
 /** Chrome's JS heap in use, MiB (`performance.memory`, Chrome only; rulings R60: the page's memory at RD 12), else null. */
 const READ_HEAP_MB = '(performance.memory === undefined ? null : performance.memory.usedJSHeapSize / 1048576)';
-/** How long the link may take to fill its disc and end its reveals (a tool timeout, not a gate). */
-const LINK_READY_TIMEOUT_MS = 10 * 60 * 1000;
+/**
+ * The link's wait's bounds (tool timeouts, not gates): the poll, the faster poll while a reveal start is awaited, how long
+ * the test hook may take to attach, how long a reveal may take to start once the disc is filled (`uiSmoke.ts`'
+ * REVEAL_START_MS), and the whole wait.
+ */
+export interface LinkWaitBounds {
+  readonly pollMs: number;
+  readonly revealPollMs: number;
+  readonly attachMs: number;
+  readonly revealStartMs: number;
+  readonly timeoutMs: number;
+}
+export const LINK_WAIT: LinkWaitBounds = { pollMs: POLL_MS, revealPollMs: 100, attachMs: 2 * 60 * 1000, revealStartMs: 3000, timeoutMs: 10 * 60 * 1000 };
 /** The bound on the frames' read: LINK_FRAMES frames at 50 ms each. */
 const LINK_FRAMES_TIMEOUT_MS = LINK_FRAMES * 50;
 const READ_VIEWPORT = '({ innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio })';
@@ -1199,6 +1225,62 @@ export async function pollResult(o: ResultPoll): Promise<string> {
     } catch (e) {
       lastError = e instanceof Error ? e.message : String(e);
     }
+  }
+}
+
+/**
+ * Why the link's wait must stop now (Step 3b, tools-link-ready), or null: a failure panel shows (its text); the test hook
+ * has not attached `elapsedMs` into the wait, past `attachMs` (its message); or the page runs at an `rd()` other than the
+ * requested RD (the page clamps `?rd` under a smaller store reservation's cap, `renderDistance.ts`), whose disc would
+ * never fill at the requested RD.
+ */
+export function linkProblem(s: LinkState, requested: number, elapsedMs: number, attachMs: number): string | null {
+  if (s.failed !== null) return `the page failed: ${s.failed}`;
+  if (s.attach !== null) return elapsedMs > attachMs ? `the test hook did not attach within ${durationText(attachMs)}: ${s.attach}` : null;
+  if (s.rd !== requested) return `the page runs at rd() ${s.rd}, not the requested RD ${requested} (the page clamped ?rd under a smaller store reservation's cap)`;
+  return null;
+}
+
+/** The link page's reads (`main`'s CDP calls raced against the page lost; fakes on a fake clock in the unit test). */
+export interface LinkWaitIo {
+  read(): Promise<LinkState>;
+  /** Why the page can no longer answer (`PageWatch.dead`), or null. */
+  dead(): string | null;
+  sleep(ms: number): Promise<void>;
+  now(): number;
+}
+
+/**
+ * The link route's wait (SP7f spec §10), in uiSmoke's order for its reveal shots: the disc filled at `rd()`, which must
+ * be the requested RD; then a reveal started (they start a few frames after the lift), waited for at most
+ * `revealStartMs` (a link with no spring column in its simulation distance waits out that bound); then the reveals ended,
+ * the disc still filled. It fails at once on a dead page or on `linkProblem`; a read error is kept and named at the
+ * overall bound.
+ */
+export async function waitLinkReady(io: LinkWaitIo, rd: number, b: LinkWaitBounds = LINK_WAIT): Promise<void> {
+  const t0 = io.now();
+  let lastError: string | null = null;
+  let settledAt: number | null = null;
+  let started = false;
+  const last = () => (lastError === null ? '' : `; last read error: ${lastError}`);
+  for (;;) {
+    const why = io.dead();
+    if (why !== null) throw new Error(`no result: ${why}${last()}`);
+    if (io.now() - t0 > b.timeoutMs) throw new Error(`no result within ${durationText(b.timeoutMs)}${last()}`);
+    await io.sleep(settledAt !== null && !started ? b.revealPollMs : b.pollMs);
+    let s: LinkState;
+    try {
+      s = await io.read();
+    } catch (e) {
+      lastError = e instanceof Error ? e.message : String(e);
+      continue;
+    }
+    const problem = linkProblem(s, rd, io.now() - t0, b.attachMs);
+    if (problem !== null) throw new Error(problem);
+    if (s.attach !== null || s.filled !== s.rd) continue;
+    settledAt ??= io.now();
+    if (!started) started = (s.revealActive ?? 0) > 0 || io.now() - settledAt >= b.revealStartMs;
+    if (started && s.revealActive === 0) return;
   }
 }
 
@@ -1463,14 +1545,8 @@ async function main(argv: readonly string[]): Promise<number> {
       console.log(`navigating to ${linkUrl}`);
       await call(cdp, 'Page.navigate', { url: linkUrl });
       const page = cdp;
-      await pollResult({
-        read: () => Promise.race([evaluate<string | null>(page, LINK_READY(a.rd!)), watch.lost]),
-        dead: watch.dead,
-        pollMs: POLL_MS,
-        callTimeoutMs: CDP_CALL_TIMEOUT_MS,
-        timeoutMs: LINK_READY_TIMEOUT_MS,
-      }).catch((e: unknown) => {
-        throw new Error(`the link's disc filled at RD ${a.rd} with no reveal active: ${e instanceof Error ? e.message : String(e)}${consoleErrors.length === 0 ? '' : `; console errors:\n${consoleErrors.join('\n')}`}`);
+      await waitLinkReady({ read: () => Promise.race([evaluate<LinkState>(page, LINK_STATE), watch.lost]), dead: watch.dead, sleep, now: Date.now }, a.rd!).catch((e: unknown) => {
+        throw new Error(`the link's disc filled at RD ${a.rd}, its reveals started and ended: ${e instanceof Error ? e.message : String(e)}${consoleErrors.length === 0 ? '' : `; console errors:\n${consoleErrors.join('\n')}`}`);
       });
       const frames = linkFrames(await evaluate<number[]>(cdp, LINK_FRAMES_PROBE, LINK_FRAMES_TIMEOUT_MS), paceProbeMs);
       const jsHeapUsedMB = await evaluate<number | null>(cdp, READ_HEAP_MB);

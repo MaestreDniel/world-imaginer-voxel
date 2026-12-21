@@ -11,7 +11,7 @@ import { BENCH_UNITS, type BenchUnit } from '../harness/browserMap';
 import {
   ASSETS, BENCH_PART_PATHS, benchLine, chromeArgs, drawnByProblem, endOfRunWarnings, ENTER_END_PATH, ENTER_NEW_WORLD_PATH, enterLine, enterOrder, enterPaths, enterSummary, flightLine, gpuMatches, launchEnv, machineTelemetry, MEASURE_LOAD_MAX, outputName,
   nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, provenanceKeys, RESULT_TIMEOUT_MS, routePath, shaderCacheOf, SHOTS, viewportProblem,
-  legExitCode, legRunFile, linkFrames, linkPath, runLegs, scriptFile, snapFrameMs, toolFields, type LegIo,
+  legExitCode, legRunFile, LINK_STATE, LINK_WAIT, linkFrames, linkPath, linkProblem, runLegs, scriptFile, snapFrameMs, toolFields, waitLinkReady, type LegIo, type LinkState,
   unitBandVerdict, unitRoutePath, watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
 } from '../tools/measureChrome';
 
@@ -926,5 +926,91 @@ describe('measureChrome: --route link, frames at a link (SP7f §10)', () => {
     for (const interval of [4.166, 6.944, 16.667, 0, -1, Number.NaN]) {
       for (const d of deltas) expect(Object.is(snapFrameMs(d, interval), snapFrameTime(d, interval)), `${d} at ${interval}`).toBe(true);
     }
+  });
+});
+
+describe('measureChrome: the link\'s wait fails fast and waits for the reveals (Step 3b, tools-link-ready)', () => {
+  const at = (rd: number, filled: number, revealActive: number): LinkState => ({ failed: null, attach: null, rd, filled, revealActive });
+  const unattached: LinkState = { failed: null, attach: '__wiTest: the world page is not attached yet (it attaches after the reveal)', rd: null, filled: null, revealActive: null };
+  /** A fake link page: each read answers the next state of `script` (the last one repeated), on a fake clock `sleep` moves. */
+  const fakeLink = (script: readonly LinkState[], dead: (reads: number) => string | null = () => null) => {
+    let clock = 0;
+    let reads = 0;
+    return {
+      get reads() { return reads; },
+      get clock() { return clock; },
+      read: async () => script[Math.min(reads++, script.length - 1)]!,
+      dead: () => dead(reads),
+      sleep: async (ms: number) => { clock += ms; },
+      now: () => clock,
+    };
+  };
+
+  test('linkProblem: a clamped rd() names it; a failed page names its text; an unattached hook past its bound names its message', () => {
+    expect(linkProblem(at(8, 8, 0), 16, 0, LINK_WAIT.attachMs)).toBe(
+      "the page runs at rd() 8, not the requested RD 16 (the page clamped ?rd under a smaller store reservation's cap)",
+    );
+    expect(linkProblem(at(16, 16, 0), 16, 0, LINK_WAIT.attachMs)).toBeNull();
+    expect(linkProblem(at(16, 9, 2), 16, 0, LINK_WAIT.attachMs)).toBeNull();
+    expect(linkProblem({ ...unattached, failed: 'The world stopped. WorkerFailed' }, 16, 0, LINK_WAIT.attachMs)).toBe('the page failed: The world stopped. WorkerFailed');
+    expect(linkProblem(unattached, 16, LINK_WAIT.attachMs, LINK_WAIT.attachMs)).toBeNull();
+    expect(linkProblem(unattached, 16, LINK_WAIT.attachMs + 1, LINK_WAIT.attachMs)).toBe(
+      'the test hook did not attach within 2 min: __wiTest: the world page is not attached yet (it attaches after the reveal)',
+    );
+  });
+
+  test('a clamped RD fails at its first attached read, naming rd(), not after the 10-minute bound', async () => {
+    const io = fakeLink([unattached, at(8, 3, 1)]);
+    await expect(waitLinkReady(io, 16)).rejects.toThrow(/rd\(\) 8, not the requested RD 16/);
+    expect(io.reads).toBe(2);
+  });
+
+  test('ready only once the disc is filled at rd(), a reveal has started, and the reveals have ended', async () => {
+    // The second state is what the old single sample took as ready: filled, and no reveal started yet.
+    const script = [unattached, at(16, 10, 0), at(16, 16, 0), at(16, 16, 0), at(16, 16, 3), at(16, 16, 1), at(16, 16, 0)];
+    const io = fakeLink(script);
+    await waitLinkReady(io, 16);
+    expect(io.reads).toBe(script.length);
+  });
+
+  test('no reveal starts within REVEAL_START_MS: ready after that bound (a link with no spring in its simulation distance)', async () => {
+    const io = fakeLink([at(12, 12, 0)]);
+    await waitLinkReady(io, 12);
+    expect(LINK_WAIT.revealStartMs).toBe(3000);
+    expect(io.clock).toBeGreaterThanOrEqual(LINK_WAIT.pollMs + LINK_WAIT.revealStartMs);
+    expect(io.clock).toBeLessThanOrEqual(LINK_WAIT.pollMs + LINK_WAIT.revealStartMs + LINK_WAIT.revealPollMs);
+  });
+
+  test('a failed page fails at once with its text; an unattached hook fails past its bound with its message', async () => {
+    const failed = fakeLink([{ ...unattached, failed: 'The world stopped. The store is full' }]);
+    await expect(waitLinkReady(failed, 16)).rejects.toThrow('the page failed: The world stopped. The store is full');
+    expect(failed.reads).toBe(1);
+    const silent = fakeLink([unattached]);
+    await expect(waitLinkReady(silent, 16)).rejects.toThrow(/^the test hook did not attach within 2 min: __wiTest: the world page is not attached yet/);
+    expect(silent.clock).toBeLessThan(LINK_WAIT.timeoutMs);
+  });
+
+  test('a page lost fails at once; a disc never filled fails at the overall bound', async () => {
+    const lost = fakeLink([unattached], (reads) => (reads >= 1 ? 'Chrome exited (0) during the run' : null));
+    await expect(waitLinkReady(lost, 16)).rejects.toThrow('no result: Chrome exited (0) during the run');
+    expect(lost.reads).toBe(1);
+    const slow = fakeLink([at(16, 15, 0)]);
+    await expect(waitLinkReady(slow, 16)).rejects.toThrow('no result within 10 min');
+  });
+
+  test('LINK_STATE reads the hook, a throwing hook\'s message and a failure panel\'s text in the page', () => {
+    const page = (wiTest: unknown, panels: Record<string, { hidden?: boolean; textContent: string }> = {}) => runInNewContext(LINK_STATE, {
+      window: wiTest === undefined ? {} : { __wiTest: wiTest },
+      document: { getElementById: (id: string) => panels[id] ?? null },
+    }) as LinkState;
+    expect(page({ rd: () => 8, filled: () => 8, revealActive: () => 0 })).toEqual(at(8, 8, 0));
+    const throwing = () => { throw new Error('__wiTest: the world page is not attached yet (it attaches after the reveal)'); };
+    expect(page({ rd: throwing, filled: throwing, revealActive: throwing })).toEqual(unattached);
+    expect(page(undefined).attach).toMatch(/no __wiTest hook/);
+    expect(page({ rd: throwing, filled: throwing, revealActive: throwing }, { 'world-failed': { textContent: 'The world stopped.  WorkerFailed \n Copy details' } }).failed)
+      .toBe('The world stopped. WorkerFailed Copy details');
+    expect(page(undefined, { 'loading-fail': { hidden: true, textContent: 'x' } }).failed).toBeNull();
+    expect(page(undefined, { 'loading-fail': { hidden: false, textContent: 'Loading failed' } }).failed).toBe('Loading failed');
+    expect(page(undefined, { 'error-screen': { textContent: 'WebGL2 is not available' } }).failed).toBe('WebGL2 is not available');
   });
 });
