@@ -70,15 +70,16 @@ beforeAll(() => {
 }, 120_000);
 
 describe('the reveal table hashed by no golden, GENERATOR_VERSION unchanged (SP7b spec §3.5, §15.3)', () => {
-  test('GENERATOR_VERSION is 10; test/goldens.json holds 68 keys at generator version 10', () => {
-    expect(GENERATOR_VERSION).toBe(10);
-    expect(goldens.generatorVersion).toBe(10);
+  // SP7f's one push (its spec §6.7): `GENERATOR_VERSION` 11, terrain 7 and decorate 3, the 68 goldens re-recorded once.
+  test('GENERATOR_VERSION is 11; test/goldens.json holds 68 keys at generator version 11 (SP7f spec §6.7)', () => {
+    expect(GENERATOR_VERSION).toBe(11);
+    expect(goldens.generatorVersion).toBe(11);
     expect(Object.keys(goldens.entries)).toHaveLength(68);
   });
 
-  test("the stage registry's terrain 6 and decorate 2 are unchanged", () => {
-    expect(STAGES.find((d) => d.id === 'terrain')!.version).toBe(6);
-    expect(STAGES.find((d) => d.id === 'decorate')!.version).toBe(2);
+  test("the stage registry's terrain 7 and decorate 3 (SP7f spec §6.7)", () => {
+    expect(STAGES.find((d) => d.id === 'terrain')!.version).toBe(7);
+    expect(STAGES.find((d) => d.id === 'decorate')!.version).toBe(3);
   });
 
   test("sp7a.region.D.water's digest, recomputed with every REC_REVEAL of the region set to −1, is the committed value", () => {

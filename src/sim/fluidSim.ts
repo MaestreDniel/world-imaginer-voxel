@@ -4,7 +4,8 @@
  * - **A voxel's class** (§2.2, Spec correction 8) reads its fluid byte, never its DiffStore entry (`voxelClass`): bit 7
  *   set → finite; else the fluid byte equal to the generated fluid byte → classified (`classOf`, §2.3); else
  *   permanent, the mark (below) included. So an edit that keeps a voxel's water keeps its class: a waterlogging block
- *   placed in an untouched lake stays finite. No generated value (a column without a proto) → `CLASS_MISSING`.
+ *   placed in untouched water keeps that water's class (finite only in a small body, SP7d's R-A′). No generated value
+ *   (a column without a proto) → `CLASS_MISSING`.
  * - **The permanent rule** (SP7f spec §7.1, §7.2; `localFlow.ts`): a voxel of permanent water takes the best offer of its
  *   neighbours by `ruleOffers`, over the tick's start (§4.3: `beginTick(start)` binds it and forgets the last tick's
  *   memo). Only permanent water feeds, and only while permanent water feeds it: a generated flow that small water alone

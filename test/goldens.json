@@ -1,5 +1,5 @@
 {
-  "generatorVersion": 10,
+  "generatorVersion": 11,
   "entries": {
     "sp1.detMath.detCos": "feb91af46e2d5fa8",
     "sp1.detMath.detErf": "2e75e35244a19c1a",
@@ -23,7 +23,7 @@
     "sp1.noise.test.adv3d32": "a456079e4b571a2c",
     "sp1.noise.test.adv3d8": "439e4ef6ce852dd6",
     "sp1.noise.test.density3d": "127615bde2c54f3e",
-    "sp1.params": "40fabcabb6ab6628",
+    "sp1.params": "0dfc617a33c8867b",
     "sp1.spline.JAG": "445a1955b3113d35",
     "sp1.spline.OFFSET": "9d5ae62fbb06366d",
     "sp1.spline.SIGMA": "7163452d6496dba1",
@@ -58,16 +58,16 @@
     "sp3e.column.point.archipelago": "576dcc24bc474a96",
     "sp3e.column.point.floating_islands": "38ad6e018c200781",
     "sp3e.region.T.amplified": "2598070320cee310",
-    "sp3e.region.T.archipelago": "845de7b042a9210a",
+    "sp3e.region.T.archipelago": "8d948e50c683f416",
     "sp3e.region.T.floating_islands": "2358f41371349563",
     "sp6a.carver.paths": "f01d27e99576808f",
     "sp6a.density.ops": "631964217f1d4c07",
     "sp6a.region.T.caves": "d6348385963ea4e4",
     "sp6b.caveBiome.points": "5f9ace3e5561dd90",
-    "sp6b.region.T.biomes": "78c7767474fb7080",
+    "sp6b.region.T.biomes": "b2218d2a8bdea8a6",
     "sp6b.registry": "338b3c5eb9dd4a78",
     "sp7a.aquifer.points": "07aada42dd881b45",
-    "sp7a.region.D.water": "2f41153c83c5e97a",
-    "sp7a.springs": "79a224a14f54cdf9"
+    "sp7a.region.D.water": "3db71bc3fe5e8cac",
+    "sp7a.springs": "878410f27d1968d6"
   }
 }

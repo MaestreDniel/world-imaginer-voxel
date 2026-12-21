@@ -15,11 +15,13 @@ describe('registry', () => {
   test('the SP2a schema and stage list satisfy every invariant', () => {
     expect(checkRegistry(SCHEMA, STAGES)).toEqual([]);
     expect(ALL).toEqual(['climate', 'shape', 'surfaceEst', 'biome2d', 'terrain', 'decorate', 'light', 'mesh', 'lod', 'map']);
-    expect(STAGES.map((s) => `${s.id}@${s.version}`)).toEqual(['climate@1', 'shape@3', 'surfaceEst@2', 'biome2d@2', 'terrain@6', 'decorate@2', 'light@1', 'mesh@1', 'lod@1', 'map@2']);
+    // SP7f's one push: terrain 6 → 7, decorate 2 → 3 (its spec §6.7).
+    expect(STAGES.map((s) => `${s.id}@${s.version}`)).toEqual(['climate@1', 'shape@3', 'surfaceEst@2', 'biome2d@2', 'terrain@7', 'decorate@3', 'light@1', 'mesh@1', 'lod@1', 'map@2']);
   });
-  test('SP7a: terrain is version 6 and hashes the aquifer and springs groups; every aquifer.* and springs.* leaf\'s badge is Terrain', () => {
+  test('SP7a: terrain hashes the aquifer and springs groups, version 7 since SP7f; every aquifer.* and springs.* leaf\'s badge is Terrain', () => {
     const terrain = STAGES.find((s) => s.id === 'terrain')!;
-    expect([terrain.version, terrain.params]).toEqual([6, ['density', 'surface', 'caves', 'aquifer', 'springs']]);
+    // SP7a's version 6, raised to 7 by SP7f's one push (its spec §6.7).
+    expect([terrain.version, terrain.params]).toEqual([7, ['density', 'surface', 'caves', 'aquifer', 'springs']]);
     // SP6a/SP6b's caves group stays the terrain stage's: every caves.* leaf's badge is Terrain, the caves.biomes.* among them.
     const caves = SCHEMA.leaves.filter((l) => l.path.startsWith('caves.'));
     expect(caves.filter((l) => l.path.startsWith('caves.biomes.')).length).toBe(15);

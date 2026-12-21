@@ -1,7 +1,8 @@
 /**
  * The per-layer drain map (SP7c spec §3.4 step 3, "The map" and "Classes on the map"; Point 1 (a), D20), owned by the
- * sim worker: finite water passes single eighths toward an opening along it (Task 17), so a lake broken at its rim
- * drains down to the gap inside the gap column's 3 × 3.
+ * sim worker: finite water passes single eighths toward an opening along it (Task 17), so a finite body broken at its
+ * edge (a small lake or a closed flooded cave, SP7d's R-A′; a big one is permanent and stays full) drains down to the
+ * gap inside the gap column's 3 × 3.
  * - **The view** (`DrainView`, built by the stepper over the tick's start, §4.3): the start values, the columns'
  *   publication, and water **permanent at a glance**: a fluid byte with bit 7 clear that differs from the generated
  *   one (sim-written permanent water), or equals it where `Permanence.openWater` holds (untouched sea or river water,

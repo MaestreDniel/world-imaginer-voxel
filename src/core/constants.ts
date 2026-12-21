@@ -1,5 +1,5 @@
 /** Bumped whenever generated output changes; goldens and saves are bound to it (§6.2). */
-export const GENERATOR_VERSION = 10;
+export const GENERATOR_VERSION = 11;
 
 /** World geometry (master §2.1): lowest block y, world height and sea level. */
 export const MIN_Y = -64;
@@ -323,8 +323,9 @@ export const SIM_REMESH_MS = 100;
 export const SIM_CATCHUP_TICKS = 2;
 /**
  * The held tick's budget (SP7c spec §2.3, the first lever; Task 40a): the classifier visits a tick may spend on the
- * resumable connection searches and rule-2 derivations its evaluations need, a count (so determinism holds), about
- * 1-2.5 ms at §2.3's 20-50 ns a visit (plan). While one is incomplete the tick is held: nothing moves, `simTick` stays.
+ * resumable connection searches and upstream walks (`flowWalk.ts`) its evaluations need, a count (so determinism
+ * holds), about 1-2.5 ms at §2.3's 20-50 ns a visit (plan). While one is incomplete the tick is held: nothing moves,
+ * `simTick` stays.
  */
 export const SIM_SEARCH_VISITS = 50_000;
 /**

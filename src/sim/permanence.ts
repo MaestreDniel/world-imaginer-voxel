@@ -1,8 +1,8 @@
 /**
  * The permanence classifier (SP7c spec §2.3, D17, D29; Point 2 (b)), owned by the sim worker: an untouched generated
- * water voxel is **permanent** (the sea, rivers, springs and what they feed, never running out) or **finite** (a lake's
- * or a closed flooded cave's volume), a pure function of the seed, the params and the voxel's position over generated
- * data only, never the current world.
+ * water voxel is **permanent** (the sea, rivers, springs, big lakes and caves and what they feed, never running out) or
+ * **finite** (the volume of a small lake or closed flooded cave, by SP7d's R-A′ below), a pure function of the seed,
+ * the params and the voxel's position over generated data only, never the current world.
  * - **Rule 1** (a proto fluid voxel; every proto fluid voxel is a source): lava is finite (D11: lava is block in SP7c);
  *   a spring by SP7b's `springOutlet` (Spec correction 2), read through a `SettleSource` over the proto views of the
  *   voxel's column's 3 × 3 (x0 = 16(cx − 1) … x1 = 16(cx + 2), likewise z), is permanent; untagged water (cave byte 0)

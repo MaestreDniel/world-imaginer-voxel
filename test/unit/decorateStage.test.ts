@@ -241,8 +241,8 @@ describe('decorateStage and fillColumnD (SP4a spec §3.1)', () => {
     expect(s.final(CX, CZ)!.aux()!.tintTH.every((v) => v === 0)).toBe(true);
   });
 
-  test("STAGES' decorate version is 2 (SP7a's settle)", () => {
-    expect(STAGES.find((d) => d.id === 'decorate')!.version).toBe(2);
+  test("STAGES' decorate version is 3 (SP7a's settle 2; SP7f's 5 × 5 settle, its spec §6.7)", () => {
+    expect(STAGES.find((d) => d.id === 'decorate')!.version).toBe(3);
   });
 });
 

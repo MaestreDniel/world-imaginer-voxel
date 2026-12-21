@@ -432,6 +432,8 @@ Every window and pose that was found by scanning the old water, read again on SP
 | L15's and LW's poses, `BENCH_FLOOD_POSE`, `BENCH_WATER_POSE` | kept | `bench.test.ts`; no reveal table within 12 columns of L15's eye |
 | The smoke's poses, `FALL_COLUMN`, `SIM_LIVE_POSE`, `SP7A_AT` … `SP7D_AT` | kept | `uiSmoke.test.ts`; the smoke passes 639 of 640 checks, the other being `?selftest=1`, whose goldens wait for Task 21 |
 
+**The coast window's margin** (Task 21; the controller's ruling R56 (c)): `coast` S(19, −30) holds its spill by the least margin, 1 where 1 is the least it may hold. A red there after a later change of generated water is drift of the window's feature, to be re-scanned, not a fault of the gate.
+
 **F2 is still the worst.** Updates to rest: the full paste 196.1 M in 767,311 ticks (219.3 M in 857,834 at its scan), the quick one 21.5 M in 245,136 ticks (as before), the permanent breach 1,627 in 280 ticks (671 in 187 at its scan). The dearest break known, amplified's (−752, 82, −243), takes 739,797, so no break is heavier than a paste. The paste is also still the heaviest of SP7d's scan: its next three, run again the same way, read 190.2 M (floating_islands' side breach, 211.8 M before), 178.7 M (default (−16, −16), 182.0 M) and 174.4 M (cave_heavy (−16, −16), 177.4 M), each at rest with nothing parked. The quick flood reads the same, so the fall is the regions' generated water and not the engine's rule for pasted water.
 
 ### Before the push (Task 20)
@@ -510,3 +512,4 @@ In SP7d's format: one line per change, naming TIGHTEN or LOOSEN and its approval
 - 2026-12-20 — SP7f Task 18: B4.landTopsBelowSea no longer counts the hollows §6.6 fills (approval II: a change of what it means; bound 0.01 unchanged, no lock change); 0.00135 fast, 0.00107 quick, 0.00115 full.
 - 2026-12-20 — SP7f Task 18: DT1.settleReference and F4.finalBytes compare with the slow reference over the column's own 5 × 5, not the whole region's settle (approval III: a change of what they mean; max 0 unchanged, no lock change), DT1 on a fourth window, large_biomes S(−2, −2), where §6.3's rule decides 112 voxels of column (−11, −9); both 0.
 - 2026-12-20 — SP7f Task 18: A5.springsTruncated counts the springs of the three kinds whose run leaves their 3 × 3, over those springs, instead of bit 6 (spec §8.2; max 0 unchanged, no lock change); 0 of 22 on quick, 0 of 69 on full.
+- 2026-12-21 — SP7f Task 21: startedSps gains 'SP7f' (TIGHTEN; spec §14), in block 2's push with `GENERATOR_VERSION` 11: every row above, `activeFrom: 'SP7f'`, gates from here.

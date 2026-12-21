@@ -1,5 +1,5 @@
 {
-  "sha256": "f98f978443da44db95db9bbbb265b417eddf93f49cf89df38c855a0b83f7fc80",
+  "sha256": "5abb07e852abdcc11201df4ee0113c95a06d37e864e90dcf78e6d5cd22dc1288",
   "canonical": {
     "seamPins": {
       "full": {
@@ -58,7 +58,8 @@
       "SP7a",
       "SP7b",
       "SP7c",
-      "SP7d"
+      "SP7d",
+      "SP7f"
     ],
     "thresholds": {
       "A1": {

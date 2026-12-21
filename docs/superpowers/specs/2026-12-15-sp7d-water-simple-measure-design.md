@@ -546,7 +546,7 @@ A scratch scan, as SP7c's Task 45, re-reads the poses (the choice of scenes is a
 
 ## 18. Notes handed to later SPs
 
-- **SP7f:** every item §14 item 3 moves; SP7d's permanent bodies' spills follow the same permanent flows (the reset after a fall applies to them); the GV bump drops saved ticks by genKey and invalidates every committed cell (an environment-class change for the fingerprints, D21); a milestone pass at its start.
+- **SP7f:** every item §14 item 3 moves; SP7d's permanent bodies' spills follow the same permanent flows (the reset after a fall applies to them); the GV bump keeps the saved ticks on every open, under any genKey, dropping them only after a terrain Apply (amended by SP7f, its spec §9; handed on as "drops saved ticks by genKey") and invalidates every committed cell (an environment-class change for the fingerprints, D21); a milestone pass at its start.
 - **SP7f, the first edit of `C7.waterWall`'s bound** (Task 27a's review; rulings R42): `WATER_WALL_LINE` (`test/unit/impactMap.test.ts:41`) finds its line of `test/thresholds.ts` by the row's live text, `waterWall: { max: 3.3, activeFrom: 'SP7f' },`, so the test goes red when SP7f edits that bound. The file's data edge to `test/thresholds.ts` selects it, so the red shows locally; SP7f anchors it on the `C7: {` line, as `changes.mjs`' self-test does since Task 27a.
 - **SP7e:** lava pools by R-A′ if one classifier is kept; the scheduling lever for L12's backlog (S7c §17) is unchanged; the measurement tiers apply.
 - **SP11:** per-leg Firefox recordings for per-browser budgets; Firefox's sim cost re-read on the re-posed L15.

@@ -370,7 +370,7 @@ import { describe, expect, test } from 'vitest';
 import { CURRENT_SP, SUB_PROJECTS, type SubProjectId } from '../../src/core/ids';
 import {
   CARVER_CACHE_PATHS, CARVER_WINDOW_R, FLUID_SEARCH_LAVA, FLUID_SEARCH_WATER, GENERATOR_VERSION, ISLAND_RUN_MIN_BOTTOM,
-  SIM_MAX_UPDATES,
+  SETTLE_RADIUS, SIM_MAX_UPDATES,
 } from '../../src/core/constants';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { DEFAULT_SURFACE_RULES } from '../../src/core/params/defaultTrees';
@@ -393,11 +393,12 @@ import {
   TERRAIN_P99_MAX_MS,
 } from '../bench/gates';
 import { floodFigures, revealFigures, type FloodOf, type RevealOf } from '../harness/benchFiles';
-import { THRESHOLDS } from '../thresholds';
+import { SEAM_PINS, THRESHOLDS } from '../thresholds';
 import { SP_DEPS, STARTED_SPS } from '../harness/sp';
 import { DET_FILES } from './rules/banned';
 import { BATCH_GROWTH, OPTIMIZE_AT, SHRINK_HEADROOM, SHRINK_IDLE_PUMPS, SHRINK_MIN_SLACK } from '../../src/render/regionBatch';
 import { GROWTH } from '../../src/render/regionGrid';
+import { discOffsets, KEEP_VOXELS_EXTRA, RING_EXTRA, stageOffsets } from '../../src/engine/rings';
 import { WATER_FRAGMENT } from '../../src/render/materials/glsl/water.glsl';
 import { SHARDS as FAST_SHARDS } from '../../.github/scripts/fastShards.mjs';
 import { SHARDS as METRIC_SHARDS } from '../../.github/scripts/metricShards.mjs';
@@ -3065,7 +3066,8 @@ describe('master spec amendments (SP6b §15)', () => {
     expect(THRESHOLDS.C1?.caveHeavyMax).toEqual({ max: 0.22, activeFrom: 'SP12' });
     expect(row64('C6')[2]).toBe('≤ 1.1 (1.25 at SP6a (R21), 1.1 pending (SP12, with the structural levers)) |');
     const [, c7, c7Cell] = row64('C7');
-    expect(c7Cell).toBe('0 / 0 / 0 / 0 / 0.9-1.1 / ≤ 8.1 / ≤ 3.7% / ≤ 2 / ≤ 3.3 per km² / ≤ 1% / 0 / ≥ 6 / ≤ 2.05 (quick, full) |');
+    // `waterWall`'s cell 0 and SP7f's parts' cells appended, rewritten in place by SP7f (its spec §16 item 3).
+    expect(c7Cell).toBe('0 / 0 / 0 / 0 / 0.9-1.1 / ≤ 8.1 / ≤ 3.7% / ≤ 2 / 0 (≤ 3.3 per km² before SP7f) / ≤ 1% / 0 / ≥ 6 / ≤ 2.05 (quick, full) / 0 / ≤ 1 each over its pin (quick, full) |');
     sp6bParts('C7', c7!, [
       ['bottomPlane', { max: 0.01 }], ['bedrockExposed', { max: 0 }], ['bottomFloorSpread', { min: 6 }],
       ['bottomFlatRatio', { max: 2.05, tiers: ['quick', 'full'] }],
@@ -3600,8 +3602,9 @@ describe('master spec amendments (SP7a §16)', () => {
   // lines read as built and item 3's receivers as delivered.
   test('§10\'s SP7a entry at the exit: the contents line as built (SP7a spec §16 item 1)', () => {
     const lines = spEntry('SP7a', 'SP7b').split('\n');
-    expect(lines[1]).toBe('- Aquifers (water, lava, barriers, the abyss\'s water off and lava on, the bottom lava below `aquifer.lavaLevel` −50, fast path); seas, rivers and lakes at their `surfaceWaterLevel`, caves open under the sea and rivers while lakes stay sealed by the lake roof; water springs in mountain faces, island-edge springs and lava springs in the abyss, placed by T (water a spring brings may fall into the abyss); the exact 3 × 3 settle in D with the distance cap 12 / 14, `FLUID_MODE`, the unsettled flag and the generated-fluid layer; the flowing water and lava mesher; water tiers Fast and Fancy with the live Water setting; underwater and lava fog and tint; the walk\'s fluid-height rule; rule 4\'s under-water branches; the X-ray\'s fluid tint and the caves slice field showing flooded caves; the bench\'s water segment.');
-    // The value it quotes, from the code (the caps 12 / 14 left it with SP7f; Task 21 amends the text).
+    expect(lines[1]).toBe('- Aquifers (water, lava, barriers, the abyss\'s water off and lava on, the bottom lava below `aquifer.lavaLevel` −50, fast path); seas, rivers and lakes at their `surfaceWaterLevel`, caves open under the sea and rivers while lakes stay sealed by the lake roof; water springs in mountain faces, island-edge springs and lava springs in the abyss, placed by T (water a spring brings may fall into the abyss); the exact 3 × 3 settle in D with the distance cap 12 / 14 (the caps gone, and the window 5 × 5, since SP7f; amended by SP7f), `FLUID_MODE`, the unsettled flag and the generated-fluid layer; the flowing water and lava mesher; water tiers Fast and Fancy with the live Water setting; underwater and lava fog and tint; the walk\'s fluid-height rule; rule 4\'s under-water branches; the X-ray\'s fluid tint and the caves slice field showing flooded caves; the bench\'s water segment.');
+    // The value it quotes, from the code. The caps 12 / 14 left the code with SP7f, which amends the line (its spec §16
+    // item 1), rewritten in place.
     expect(DEFAULTS.aquifer.lavaLevel).toBe(-50);
     expect(spEntry('SP7a', 'SP7b'), 'the pre-exit contents').not.toContain('the X-ray and slice showing flooded caves.');
   });
@@ -3852,7 +3855,8 @@ describe('master spec amendments (SP7a §16)', () => {
     const from = lines.findIndex((l) => l.startsWith('### 3.8 '));
     const to = lines.findIndex((l, i) => i > from && l.startsWith('### 3.9 '));
     const block = lines.slice(from, to).join('\n');
-    expect(block).toContain('Only `CARVABLE` blocks; carvers shrink to nothing under lakes and below `caves.limits.capTop` (from y 172 in floating_islands) (SP6a); structure piece boxes (SP9) shrink them the same way; every tagged (cave) non-solid voxel asks the aquifer in T; untagged air takes the position\'s `surfaceWaterLevel` (SP7a); carving runs before the surface pass, which skins the carved column (SP6a).');
+    expect(block).toContain('Only `CARVABLE` blocks; carvers shrink to nothing under lakes and below `caves.limits.capTop` (from y 172 in floating_islands) (SP6a); structure piece boxes (SP9) shrink them the same way; every tagged (cave) non-solid voxel asks the aquifer in T; untagged air takes the position\'s `surfaceWaterLevel` (SP7a), and at y ≤ 63 a sea source outside a lake\'s or its rim\'s corner (the coast\'s fill, §3.9; SP7f); carving runs before the surface pass, which skins the carved column (SP6a).');
+    // The coast's fill joined the sentence, rewritten in place by SP7f (its spec §16 item 1; rulings R33).
     expect(block).toContain('every tagged (cave) non-solid voxel asks the aquifer in T; untagged air takes the position\'s `surfaceWaterLevel` (SP7a)');
     expect(text).not.toContain('each carved voxel asks `aquifer.fluidAt`');
   });
@@ -3945,12 +3949,13 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(u2!.split('(amended by SP7a)').length - 1, 'one SP7a clause').toBe(1);
   });
 
-  test('the terrain stage 6 and GENERATOR_VERSION 10 (SP7a §15.3)', () => {
+  test('the terrain stage 7 and GENERATOR_VERSION 11 (SP7a §15.3; SP7f spec §16 item 5)', () => {
     // A code-only test (rulings P25): the checks of the SP6b describe's rule 4 "As built" paragraph moved here; Task 29
-    // (§16 item 8) adds the "As built by SP7a" paragraph and pins its text beside it (the next test).
-    expect(STAGES.find((st) => st.id === 'terrain')!.version).toBe(6);
+    // (§16 item 8) adds the "As built by SP7a" paragraph and pins its text beside it (the next test). SP7a's terrain 6
+    // and `GENERATOR_VERSION` 10 became 7 and 11 in SP7f's one push (the SP7f spec §6.7, §16 item 5).
+    expect(STAGES.find((st) => st.id === 'terrain')!.version).toBe(7);
     expect(STAGES.find((st) => st.id === 'terrain')!.params).toEqual(['density', 'surface', 'caves', 'aquifer', 'springs']);
-    expect(GENERATOR_VERSION).toBe(10);
+    expect(GENERATOR_VERSION).toBe(11);
   });
 
   test('§3.11 rule 4 as built (SP7a spec §16 item 8)', () => {
@@ -3969,7 +3974,8 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(from, 'no **As built by SP7a** paragraph').toBeGreaterThan(lines.findIndex((l) => l.startsWith('**As built by SP6b** (amended by SP6b')));
     const asBuilt = lines.slice(from, to).join('\n');
     expect(asBuilt).toContain(`The \`terrain\` stage is version ${STAGES.find((st) => st.id === 'terrain')!.version} with \`params: ['density', 'surface', 'caves', 'aquifer', 'springs']\`; \`GENERATOR_VERSION\` ${GENERATOR_VERSION}.`);
-    expect(asBuilt).toContain('The `terrain` stage is version 6 with `params: [\'density\', \'surface\', \'caves\', \'aquifer\', \'springs\']`; `GENERATOR_VERSION` 10.');
+    // SP7a's terrain 6 and `GENERATOR_VERSION` 10 became 7 and 11, rewritten in place by SP7f (its spec §16 item 5).
+    expect(asBuilt).toContain('The `terrain` stage is version 7 with `params: [\'density\', \'surface\', \'caves\', \'aquifer\', \'springs\']`; `GENERATOR_VERSION` 11. SP7a built terrain 6 and `GENERATOR_VERSION` 10;');
     expect(asBuilt).toContain('- **Fast path.** A water-gated class: a floor-bounded leaf whose path holds a `water` under an odd number of `not`s');
     expect(asBuilt).toContain('so a dry cave run takes its band state without evaluation as before (SP6b\'s biome-gated skip kept)');
     expect(asBuilt).toContain('(the default tree 223 nodes, 3,733,504); `RULES_COLUMN_COST_MAX` unchanged.');
@@ -3994,7 +4000,8 @@ describe('master spec amendments (SP7a §16)', () => {
 
   test('§3.9\'s Borders paragraph (SP7a spec §16 item 7)', () => {
     const borders = text.split('\n').filter((l) => l.startsWith('**Borders.**'));
-    expect(borders).toEqual(['**Borders.** T records the sections holding in-column seeds in aux B; D adds the cross-column seeds (3.14; amended by SP7a, the SP7a spec §1.7, §4.2). No voxel is flagged: the proto carries no bit 6.']);
+    // The 5 × 5 and the edge rule's sentence appended by SP7f (its spec §16 item 1).
+    expect(borders).toEqual(['**Borders.** T records the sections holding in-column seeds in aux B; D adds the cross-column seeds (3.14; amended by SP7a, the SP7a spec §1.7, §4.2). No voxel is flagged: the proto carries no bit 6. D settles each column over the 5 × 5 columns of protos around it with the edge rule (3.14; SP7f): the aquifer\'s water reaches a column from two columns out, never from a guess past that window.']);
   });
 
   test('§3.12\'s springs (SP7a spec §16 item 9)', () => {
@@ -4024,7 +4031,8 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(lines[from + 2]).toBe('2. Settle (3.14).');
     expect(lines[from + 5]).toBe('5. Overlay K\'s diff (absolute states).');
     expect(lines[from + 8]).toBe('SP7a: step 2 settle; step 5 overlays on settled output (a section the settle changed is rebuilt from its settled fluid, which the generated-fluid layer keeps as the column\'s generated value; step 6 reads the final blocks and fluid, so WORLD_SURFACE and MOTION_BLOCKING count the waterfalls; amended by SP7a, the SP7a spec §4.2).');
-    expect(STAGES.find((st) => st.id === 'decorate')!.version).toBe(2);
+    // SP7a's decorate 2 became 3 in SP7f's one push (the SP7f spec §6.7, §16 item 5).
+    expect(STAGES.find((st) => st.id === 'decorate')!.version).toBe(3);
   });
 
   test('§3.14, §3.16 and §9\'s settle as built (SP7a spec §16 item 10)', () => {
@@ -4033,15 +4041,16 @@ describe('master spec amendments (SP7a §16)', () => {
     const to = lines.findIndex((l, i) => i > from && l.startsWith('### 3.15 '));
     expect(from, 'no §3.14').toBeGreaterThanOrEqual(0);
     const block = lines.slice(from, to).join('\n');
-    expect(block).toContain('**Input:** the 3×3 proto fluid (T places the springs, which reach settle as proto sources; SP7a) plus the lava-lake sources from step 1 of D (SP8b).');
+    // The 5 × 5 window, no distance limit and the edge rule, rewritten in place by SP7f (its spec §16 item 1).
+    expect(block).toContain('**Input:** the 5 × 5 proto fluid (the 3×3 before SP7f; `SETTLE_RADIUS` 2, its spec §6.2) (T places the springs, which reach settle as proto sources; SP7a) plus the lava-lake sources from step 1 of D (SP8b).');
     // The rules as `fluidRules.ts` applies them (`nextLevel`, `nearestDropDirsFor`, `ruleOffers`' new sources; Task 52f).
     expect(block).toContain('- horizontal spread adds 1 level per block for water (levels 0-7) and 2 for lava (levels 0, 2, 4, 6) (amended by SP7a);\n- flow goes toward the nearest drop within 4 (water) or 2 (lava), the search skipping the fluid\'s own proto sources (amended by SP7a);\n- a new source forms for water only, on a passable dry side between ≥ 2 horizontal proto water sources, over a solid block or a proto water source; lava forms no source (amended by SP7a).');
     expect(block).not.toContain('adds level+1 per step');
     // The radius argument, the caps, the least fixed point, FLUID_MODE, the two fixed points and the abyss.
     expect(block).toContain('Every fluid-deciding read is the proto\'s, never another front\'s result.');
-    expect(block).toContain('the least over the feeders that give the voxel its level (+1 per sideways step, +0 for a fall), never restarted by a new source');
-    expect(block).toContain('A front stops at **12 (water) and 14 (lava)**');
-    expect(block).toContain('cap + search ≤ 16 blocks of it (12 + 4 for water, 14 + 2 for lava)');
+    expect(block).toContain('**No distance limit** (SP7f): a voxel\'s level comes from the best offer of its feeders alone;');
+    expect(block).not.toContain('A front stops at **12 (water) and 14 (lava)**');
+    expect(block).not.toContain('cap + search ≤ 16 blocks of it (12 + 4 for water, 14 + 2 for lava)');
     expect(block).toContain('the settled world is their least fixed point from the proto, whatever the processing order');
     expect(block).toContain('Every non-AIR state\'s `FLUID_MODE` is read from the table');
     expect(block).toContain('merged per voxel with lava winning (a contact, kept `unsettled` for SP7e\'s reactions)');
@@ -4050,12 +4059,12 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(block).not.toContain('**stops at 16**');
     // The seeds and the budget as a target.
     expect(block).toContain('**Seeds** (SP7a): T records the sections holding in-column seeds in aux B (`seedSections`;');
-    expect(block).toContain('D rescans those sections and adds the cross-column seeds of the 12 boundaries between the 3×3\'s columns.');
+    expect(block).toContain('D rescans those sections and adds the cross-column seeds of the 12 boundaries between the 3×3\'s columns (the 40 between the 5 × 5\'s since SP7f, the far-seed skip gone; amended by SP7f).');
     expect(block).toContain('**Budget:** 20k voxel visits per job as a target, with the visits recorded on the D bench row; never a visit cap');
-    expect(lines).toContain('| settle | 3 × 3 proto (with springs) | 3 × 3 proto | own final + the generated-fluid layer | every fluid-deciding read from the proto; cap + search ≤ 16 blocks (12 + 4 for water, 14 + 2 for lava) (amended by SP7a) |');
-    expect(lines).toContain('| settle | 3 × 3 with distance cap 12 / 14 (amended by SP7a) | own column (water walls); 2-cycle CA (not exact) |');
-    // The caps 12 and 14 left the code with SP7f (Task 21 amends the text); the searches stand.
-    expect([12 + FLUID_SEARCH_WATER, 14 + FLUID_SEARCH_LAVA]).toEqual([16, 16]);
+    expect(lines).toContain('| settle | 5 × 5 proto (with springs) | 5 × 5 proto, and T\'s point functions past it (the edge rule) | own final + the generated-fluid layer | every fluid-deciding read from the proto or T\'s point functions, both pure; no stream followed outside the 5 × 5 (amended by SP7a, SP7f) |');
+    expect(lines).toContain('| settle | 5 × 5 with no distance cap and the edge rule (amended by SP7a, SP7f) | own column (water walls); 2-cycle CA (not exact); a whole-region settle (no bound on what a column reads) |');
+    // The caps 12 and 14 left the code and the text with SP7f; the searches stand.
+    expect([FLUID_SEARCH_WATER, FLUID_SEARCH_LAVA]).toEqual([4, 2]);
   });
 
   test('the Region cache paragraph names format 5: the final fluid and the generated-fluid layer (rulings P1)', () => {
@@ -4104,8 +4113,8 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(a2, 'no A2 row in §6.4').toBeDefined();
     // Rewritten in place by SP7c (Task 47m, rulings R20): "both gated" names its two SP7a parts, the parenthesis SP7c.
     // Rewritten in place by SP7d (Task 25): `farSeaCaveShare` gated 0 and its bound, the parenthesis SP7d (the SP7d spec
-    // §14 item 7).
-    expect(a2).toBe('| A2 | fluid voxels unsupported below or sideways after settle, **counting unsettled** / unsettled share. SP7a: over the caves regions\' interiors after the global settle reference, per group: `unsupported`, the fluid voxels the settle\'s rules (`fluidRules.ts`\' `ruleOffers`) would change in one application (a level a feeder would lower, a missing fall, a spread into a passable voxel), counting unsettled ones, over all fluid voxels / `unsettled`, the unsettled share (bit 6 outside the water/lava contacts); recorded by origin (sky-open, aquifer, spring: `harness/refs.ts`\' `referenceSettleOrigins`) and per km², the contacts apart (`A2.contacts`, SP7e\'s reactions); SP7c: `permanenceMismatch`, the runtime water classes against a harness reference per class, gated 0 for spring, sea, river and tagged (cave) water with the flow classes recorded; `connectSearchAtBound` and `farSeaCaveShare` recorded over the caves regions; `classifyParked` recorded in DT1\'s run; `unsupported` and `unsettled` gated from SP7a\'s tuning on every tier; SP7d: `farSeaCaveShare` gated 0 on quick caves (0 by construction under R-A′) (amended by SP7a, SP7c, SP7d) | ≤ 0.1% / ≤ 0.1% of fluid voxels; the four permanence parts 0; `farSeaCaveShare` 0 |');
+    // §14 item 7). Rewritten in place by SP7f: `flowClass` and its bound, the parenthesis SP7f (its spec §16 item 3).
+    expect(a2).toBe('| A2 | fluid voxels unsupported below or sideways after settle, **counting unsettled** / unsettled share. SP7a: over the caves regions\' interiors after the global settle reference, per group: `unsupported`, the fluid voxels the settle\'s rules (`fluidRules.ts`\' `ruleOffers`) would change in one application (a level a feeder would lower, a missing fall, a spread into a passable voxel), counting unsettled ones, over all fluid voxels / `unsettled`, the unsettled share (bit 6 outside the water/lava contacts); recorded by origin (sky-open, aquifer, spring: `harness/refs.ts`\' `referenceSettleOrigins`) and per km², the contacts apart (`A2.contacts`, SP7e\'s reactions); SP7c: `permanenceMismatch`, the runtime water classes against a harness reference per class, gated 0 for spring, sea, river and tagged (cave) water with the flow classes recorded; `connectSearchAtBound` and `farSeaCaveShare` recorded over the caves regions; `classifyParked` recorded in DT1\'s run; `unsupported` and `unsettled` gated from SP7a\'s tuning on every tier; SP7d: `farSeaCaveShare` gated 0 on quick caves (0 by construction under R-A′); SP7f (its spec §8.2): `flowClass`, the permanent generated flow the runtime reads as finite, gated 0 on every tier; `unsupported` and `unsettled` kept, though with no limit they have nothing left to read (C7\'s seam parts and `F1.restState` do their work) (amended by SP7a, SP7c, SP7d, SP7f) | ≤ 0.1% / ≤ 0.1% of fluid voxels; the four permanence parts 0; `farSeaCaveShare` 0; `flowClass` 0 |');
     // Cross-checked against THRESHOLDS: gated from the tuning (Task 31) on every tier (SP7c's permanence parts beside
     // them, pinned in the SP7c describe).
     expect(THRESHOLDS.A2).toMatchObject({ unsupported: { max: 0.001, activeFrom: 'SP7a' }, unsettled: { max: 0.001, activeFrom: 'SP7a' } });
@@ -4117,7 +4126,8 @@ describe('master spec amendments (SP7a §16)', () => {
       expect(r, `no ${id} row in §6.4`).toBeDefined();
       return r!;
     };
-    expect(row('A5')).toBe('| A5 | springs and falls: visible waterfalls per km² of steep land / lava falls per 100,000 abyss cave-air voxels / island falls per km² of island area / springs on chunk borders over springs ÷ 60/256 / aquifer water voxels of the abyss nibble / water springs with a truncated front over water springs. SP7a: over the caves regions\' interiors after the global settle reference, per group over the group\'s own regions of each part: `waterfalls` on a fixed default-profile sample of seed \'42\' holding steep land, not the regions (the lattice chunks (4a, 4b), a, b in −240 … 239, whose column sample holds steep land; the SP7a spec\'s rulings R20 correction; a visible fall a water spring\'s outlet with no block above it and a straight fall ≥ 8; steep land a position whose column sample reads `steep` ≥ 1.2 and `offset` ≥ 80) / `lavaFalls` the biome region\'s and every region\'s with ≥ 50,000 abyss cave-air voxels (a fall ≥ 4) / `islandFalls` floating_islands\' (island area the positions holding a solid run whose bottom ≥ 181) / `borderRatio` every region\'s / `abyssWater` 0 by construction (the proto\'s water there; the settle\'s, which may fall into the abyss since the SP7a spec\'s rulings R23, recorded as `waterIntoAbyss`), gated from SP7a / `springsTruncated` the default group\'s and the presets group\'s amplified region (a spring\'s voxels by its lone front, truncated when one carries bit 6 outside the water/lava contact set, as A2\'s unsettled); from SP7a\'s tuning `waterfalls`, `islandFalls` and `springsTruncated` (in the presets group, whose amplified region holds the water springs; the default group\'s regions hold none) gated on quick and full; `lavaFalls` at the user\'s ≥ 0.6 in the presets and biomes groups (those holding its sample) on every tier, and `borderRatio` only in a group holding ≥ 50 springs (the presets group, on full; the user\'s sample-size rule, the bound unchanged), the SP7a spec\'s rulings R24; recorded beside them `clarkEvans` of the visible falls, `waterIntoAbyss`, `abyssWaterFace`, `adjacentSprings` (added by SP7a) | 25-100 (the user\'s 50) / ≥ 0.6, the user\'s (SP7a) / ≥ 2 / 0.8-1.25 / 0 / 0, the user\'s (SP7a) |');
+    // SP7f's springs and `springsTruncated` appended, rewritten in place by SP7f (its spec §16 item 3).
+    expect(row('A5')).toBe('| A5 | springs and falls: visible waterfalls per km² of steep land / lava falls per 100,000 abyss cave-air voxels / island falls per km² of island area / springs on chunk borders over springs ÷ 60/256 / aquifer water voxels of the abyss nibble / water springs with a truncated front over water springs. SP7a: over the caves regions\' interiors after the global settle reference, per group over the group\'s own regions of each part: `waterfalls` on a fixed default-profile sample of seed \'42\' holding steep land, not the regions (the lattice chunks (4a, 4b), a, b in −240 … 239, whose column sample holds steep land; the SP7a spec\'s rulings R20 correction; a visible fall a water spring\'s outlet with no block above it and a straight fall ≥ 8; steep land a position whose column sample reads `steep` ≥ 1.2 and `offset` ≥ 80) / `lavaFalls` the biome region\'s and every region\'s with ≥ 50,000 abyss cave-air voxels (a fall ≥ 4) / `islandFalls` floating_islands\' (island area the positions holding a solid run whose bottom ≥ 181) / `borderRatio` every region\'s / `abyssWater` 0 by construction (the proto\'s water there; the settle\'s, which may fall into the abyss since the SP7a spec\'s rulings R23, recorded as `waterIntoAbyss`), gated from SP7a / `springsTruncated` the default group\'s and the presets group\'s amplified region (a spring\'s voxels by its lone front, truncated when one carries bit 6 outside the water/lava contact set, as A2\'s unsettled); from SP7a\'s tuning `waterfalls`, `islandFalls` and `springsTruncated` (in the presets group, whose amplified region holds the water springs; the default group\'s regions hold none) gated on quick and full; `lavaFalls` at the user\'s ≥ 0.6 in the presets and biomes groups (those holding its sample) on every tier, and `borderRatio` only in a group holding ≥ 50 springs (the presets group, on full; the user\'s sample-size rule, the bound unchanged), the SP7a spec\'s rulings R24; recorded beside them `clarkEvans` of the visible falls, `waterIntoAbyss`, `abyssWaterFace`, `adjacentSprings` (added by SP7a); SP7f (its spec §6.4, §8.2): a spring is placed only when its lone run, settled with no cap, stays inside its 3 × 3 less one block and no column receives more than 700 voxels from its own column\'s springs (a water spring also by SP7a\'s prediction, kept as a density rule), and `springsTruncated` counts the springs of the three kinds whose lone run leaves their 3 × 3, over those springs (a run no longer sets bit 6), its bound unchanged (amended by SP7f) | 25-100 (the user\'s 50) / ≥ 0.6, the user\'s (SP7a) / ≥ 2 / 0.8-1.25 / 0 / 0, the user\'s (SP7a) |');
     // The A5 row sits after A4's.
     const lines = text.split('\n');
     expect(lines.findIndex((l) => l.startsWith('| A5 |'))).toBe(lines.findIndex((l) => l.startsWith('| A4 |')) + 1);
@@ -4140,7 +4150,8 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(row('F1').startsWith('| F1 | fluid rules: a lone permanent source converges to a radius-7 diamond')).toBe(true);
     expect(row('F2').startsWith('| F2 | worst-case flood (SP7d, approval II: the heavier, by updates to rest, of a maximal water paste')).toBe(true);
     expect(row('F3').startsWith('| F3 | D18: a region with no pending ticks loaded with the sim running 2000 ticks and no edits')).toBe(true);
-    expect(row('F1'), 'F1\'s parenthesis').toContain(`${SP7C}) | `);
+    // F1's gained "SP7f" with `restState` (the SP7f spec §16 item 3), rewritten in place.
+    expect(row('F1'), 'F1\'s parenthesis').toContain(`${SP7C}, SP7f) | `);
     for (const id of ['F2', 'F3']) expect(row(id), `${id}'s parenthesis`).toContain(`${SP7C}, SP7d) | `);
     // Parked at 'SP7e' by SP7c's first commit (the SP7c spec §15.1, approval III), each back to 'SP7c' with its metric
     // (switch-ons S1 and S2).
@@ -4430,7 +4441,8 @@ describe('master spec amendments (SP7a §16)', () => {
     expect(r10!.startsWith('10. **Truncated settle fronts that look like walls.** A2 counts them; tune the cap and barriers. Fallback (policy B, only if A2 cannot be met): natural ticks inside sim distance with a lineage bit so only edit-caused flows persist (D18). SP7a (amended by SP7a): ')).toBe(true);
     const a2 = THRESHOLDS.A2!;
     expect([a2.unsupported!.max, a2.unsettled!.max]).toEqual([0.001, 0.001]);
-    expect(r10).toContain(`the SP7a caps 12 / 14 (water / lava, \`FLUID_CAP_WATER\` and \`FLUID_CAP_LAVA\`, beside the nearest-drop search ${FLUID_SEARCH_WATER} / ${FLUID_SEARCH_LAVA}) and the A2 readings after settle`);
+    // The caps left with SP7f, rewritten in place (the SP7f spec §16 item 1).
+    expect(r10).toContain(`the SP7a distance caps (gone since SP7f, below; beside the nearest-drop search ${FLUID_SEARCH_WATER} / ${FLUID_SEARCH_LAVA}) and the A2 readings after settle`);
     expect(r10).toContain(`against ≤ ${a2.unsupported!.max! * 100} % on every tier`);
     expect(r10).toContain('policy B needs SP7c');
   });
@@ -4622,7 +4634,8 @@ describe('master spec amendments (SP7b §16)', () => {
     // The parenthesis gained "SP7c" with SP7c's switch-ons (the SP7c spec §16 item 9).
     // F2's and F3's gained "SP7d" and C7's owner became SP7f, rewritten in place by SP7d (Task 25; the SP7d spec §14 item 7).
     const SP7C = ' (SP7c: `THRESHOLDS` rows from SP7a, inactive until SP7c starts; amended by SP7a, SP7b, SP7c';
-    expect(line('| F1 |'), 'F1\'s row').toContain(`${SP7C}) | `);
+    // F1's gained "SP7f" with `restState` (the SP7f spec §16 item 3), rewritten in place.
+    expect(line('| F1 |'), 'F1\'s row').toContain(`${SP7C}, SP7f) | `);
     for (const id of ['F2', 'F3']) expect(line(`| ${id} |`), `${id}'s row`).toContain(`${SP7C}, SP7d) | `);
     expect(text, 'no F row reads SP7b').not.toContain('inactive until SP7b starts');
     expect(line('| C7 |')).toContain('recorded, not gated, in SP7a, SP7f owning its final definition and bound (→ SP7f), the SP7a spec\'s rulings R24, the user\'s);');
@@ -4634,11 +4647,12 @@ describe('master spec amendments (SP7b §16)', () => {
     for (const id of ['F1', 'F2', 'F3'] as const) {
       for (const [k, t] of Object.entries(THRESHOLDS[id] ?? {})) if (k !== 'restState') expect(t.activeFrom, `${id}.${k}`).toBe('SP7c');
     }
-    // SP7c and SP7d have started (SP7d's first commit, the SP7d spec §13); SP7e and SP7f have not.
+    // SP7c and SP7d have started (SP7d's first commit, the SP7d spec §13); SP7e has not. SP7f joined in its block 2
+    // push (the SP7f spec §14).
     expect(STARTED_SPS).toContain('SP7c');
     expect(STARTED_SPS).toContain('SP7d');
     expect(STARTED_SPS).not.toContain('SP7e');
-    expect(STARTED_SPS).not.toContain('SP7f');
+    expect(STARTED_SPS).toContain('SP7f');
   });
 
   test('§4.11 and §4.12 name SP7c (SP7b spec §16 item 9)', () => {
@@ -5146,11 +5160,14 @@ describe('master spec amendments (SP7c §16)', () => {
     return `- **Cut line:** in this order, ${CUT_ITEMS.map((c) => c.clause).join('; ')}. Each is cut whole. ${outcome}`;
   };
   const cutReceivers = (): string => CUT_ITEMS.map((c) => `${c.receiver} (${c.taken ? `moved: ${c.reason}` : 'delivered in SP7c, so nothing moved'})`).join('; ');
-  /** The Exit as built (item 21), its P1 figure `sim-tick.json`'s busy p95 at the shipping cap. */
+  /**
+   * The Exit as built (item 21), its P1 figure `sim-tick.json`'s busy p95 at the shipping cap; its `GENERATOR_VERSION`
+   * SP7c's 10, not today's (SP7f raised it, its spec §16 item 5).
+   */
   const exitLine = (): string => {
     const simTick = JSON.parse(readFileSync(`${ROOT_DIR}docs/superpowers/specs/assets/sp7c/sim-tick.json`, 'utf8')) as { cap: number; p95Ms: number };
     expect(simTick.cap, 'sim-tick.json was recorded at the shipping cap').toBe(SIM_MAX_UPDATES);
-    return `- **Exit:** as the SP7c spec §19 (CI under 6 min 0 s on two cold runs at the start and two at the exit, 20 jobs; F1, F2 on the worst flood (Point 3 (a)), F3 (approval II) and DT1 with the sim's diffs at 0 or within their bounds; \`permanenceMismatch\` 0 per gated class; P1 \`sim.tick\` busy p95 ${simTick.p95Ms.toFixed(3)} ms ≤ ${SIM_TICK_P95_MAX_MS} ms at \`SIM_MAX_UPDATES\` ${SIM_MAX_UPDATES}; L15's flood parts within G1's bounds in Chrome on the Iris Xe; \`GENERATOR_VERSION\` ${GENERATOR_VERSION} with the 68 goldens unchanged; old saves dry until touched; the drain-pace review answered; the production check; the user's check).`;
+    return `- **Exit:** as the SP7c spec §19 (CI under 6 min 0 s on two cold runs at the start and two at the exit, 20 jobs; F1, F2 on the worst flood (Point 3 (a)), F3 (approval II) and DT1 with the sim's diffs at 0 or within their bounds; \`permanenceMismatch\` 0 per gated class; P1 \`sim.tick\` busy p95 ${simTick.p95Ms.toFixed(3)} ms ≤ ${SIM_TICK_P95_MAX_MS} ms at \`SIM_MAX_UPDATES\` ${SIM_MAX_UPDATES}; L15's flood parts within G1's bounds in Chrome on the Iris Xe; \`GENERATOR_VERSION\` 10 with the 68 goldens unchanged; old saves dry until touched; the drain-pace review answered; the production check; the user's check).`;
   };
 
   /** The later SPs' "Received from SP7c" lines (item 20), from the SP7c spec §17 as the code stands. */
@@ -5368,7 +5385,12 @@ describe('master spec amendments (SP7c §16)', () => {
       .replace('a flooded cave is sea-connected when a search through cave water inside its column\'s 3 × 3 reaches the sea or a river)', 'generated lake or cave water is permanent when its body is joined to open water, holds more than 1,000 voxels, or does not fit the 3 × 3 window of every column it occupies (R-A′); the search walks lake and cave proto water alike; amended by SP7d)')
       .replace('toward the nearest voxel with room below, then', 'toward the nearest voxel with room below (the room mask applies only when a room side is a candidate; a wait whose search passed permanent water searches again never through it, SP7d), then');
     expect(sp7d, 'both substitutions apply').not.toBe(item7);
-    expect(`- **Rules:** ${bullets.map((b) => b.slice(2)).join(' ')}`).toBe(sp7d.replace('; "a new source', '; a new source').replace('§3.14)";', '§3.14);'));
+    // With the SP7f spec §16 item 2's substitution (the local rule, the upstream walk and bit 6 in the derivation's
+    // place), rewritten in place by SP7f (Task 21).
+    const sp7f = sp7d.replace('permanent flows re-derived each tick as the settle derives them (its value/distance pairs, cap 12) from the standing permanent sources, receding when underived;', `${bullets[3]!.slice(2)}`);
+    expect(sp7f, 'the SP7f substitution applies').not.toBe(sp7d);
+    expect(bullets[3]).toMatch(/^- permanent flows by the \*\*local rule\*\* \(SP7f, /);
+    expect(`- **Rules:** ${bullets.map((b) => b.slice(2)).join(' ')}`).toBe(sp7f.replace('; "a new source', '; a new source').replace('§3.14)";', '§3.14);'));
   });
 
   test('§4.11\'s limits as built (SP7c spec §16 item 7)', () => {
@@ -5383,8 +5405,11 @@ describe('master spec amendments (SP7c §16)', () => {
     expect(m, 'item 7\'s Limits text').not.toBeNull();
     const [cap, ...rest] = [m![1]!, ...m![2]!.split('; ')];
     expect(rest).toEqual(['parking and resuming by the disc', '`ticked` at ≤ 10 Hz', 'whole-column sim remeshes ≤ 10 Hz per column (hence per section)', 'the trailer\'s `dueOffset` counted from the last grid tick (water\'s 5-tick phase kept across a reload, rulings R59)', 'ticks dropped under another genKey and after an Apply']);
+    // The last clause (ticks dropped under another genKey) rewritten in place by SP7f (its spec §16 item 4).
+    expect(rest.at(-1)).toBe('ticks dropped under another genKey and after an Apply');
     expect(bullets.slice(1)).toEqual([
-      `- ${cap};`, `- ${rest[0]};`, '- changes coalesce per tick into dirty sections plus relight;', ...rest.slice(1, -1).map((c) => `- ${c};`), `- ${rest.at(-1)}.`,
+      `- ${cap};`, `- ${rest[0]};`, '- changes coalesce per tick into dirty sections plus relight;', ...rest.slice(1, -1).map((c) => `- ${c};`),
+      '- ticks kept on every open, whatever the world\'s genKey, and dropped only after a terrain Apply (amended by SP7f, its spec §9).',
     ]);
     expect(bullets[0]).toMatch(/^- simulation distance: /);
     for (const old of ['at most 8k updates per tick (about 4 ms)', 'ticks for columns outside sim distance are kept in the DiffStore trailer', 'sim-driven remeshes are throttled to ≤ 10 Hz per section']) {
@@ -5478,7 +5503,8 @@ describe('master spec amendments (SP7c §16)', () => {
   test('§2.7\'s trailer ticks are written from SP7c (SP7c spec §16 item 12)', () => {
     const at = text.indexOf('### 2.7 Edits, saves, export, presets, session');
     const s27 = text.slice(at, text.indexOf('## 3. Generation', at)).split('\n');
-    expect(s27).toContain('- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`; the ticks are written from SP7c (`dueOffset`: a pending tick\'s due tick counted from the last grid tick at encoding, a parked tick\'s frozen delay; dropped under another genKey and after a terrain Apply).');
+    // The genKey drop gone, rewritten in place by SP7f (its spec §16 item 4); item 12's words below stay SP7c's.
+    expect(s27).toContain('- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`; the ticks are written from SP7c (`dueOffset`: a pending tick\'s due tick counted from the last grid tick at encoding, a parked tick\'s frozen delay; kept on every open, whatever the world\'s genKey, and dropped only after a terrain Apply: a tick only asks for a voxel to be looked at again, so an old one cannot write anything wrong; amended by SP7f, its spec §9).');
     // The item's words, the Apply's drop included (D27, §8.3), as the master's line (rulings R24 (e)).
     expect(spec).toContain('12. **§2.7** (M:506-513): "the trailer\'s ticks are written from SP7c (`dueOffset`: a pending tick\'s due tick counted from the last grid tick at encoding, a parked tick\'s frozen delay; dropped under another genKey and after a terrain Apply)".');
   });
@@ -5522,7 +5548,10 @@ describe('master spec amendments (SP7c §16)', () => {
 
   test('§6.4\'s F1 and F3 rows as switched on (SP7c spec §16 item 9; switch-on S1)', () => {
     const PAREN = ' (SP7c: `THRESHOLDS` rows from SP7a, inactive until SP7c starts; amended by SP7a, SP7b, SP7c) | ';
-    expect(line('| F1 |')).toBe(`| F1 | fluid rules: a lone permanent source converges to a radius-7 diamond, and a spring to its half diamond / tick log over 2 runs / finite volume / a cut and uncut spring fall / every scenario comes to rest${PAREN}≤ 40 ticks / identical / 0 drift / 0 mismatches / finite |`);
+    // F1's `restState` clause, parenthesis and bound, rewritten in place by SP7f (its spec §16 item 3).
+    const PAREN_7F = PAREN.replace('SP7b, SP7c) | ', 'SP7b, SP7c, SP7f) | ');
+    const F1_7F = '; SP7f: `restState` (its spec §8.2), on real terrain (the quick and full caves regions; fast keeps the three small fixtures, the pump, the stall and the mixed pool), all permanent water woken to rest, then breaks and 250 random edits, then, at rest, against a windowless settle of the standing permanent sources: the streams stopped short and the voxels changed since generation holding permanent water with no permanent source, gated 0 on quick and full; the cut fall of `returnMismatch` a long staircase inside the window';
+    expect(line('| F1 |')).toBe(`| F1 | fluid rules: a lone permanent source converges to a radius-7 diamond, and a spring to its half diamond / tick log over 2 runs / finite volume / a cut and uncut spring fall / every scenario comes to rest${F1_7F}${PAREN_7F}≤ 40 ticks / identical / 0 drift / 0 mismatches / finite / 0 |`);
     // F3's `spillRederive` clause and parenthesis, rewritten in place by SP7d (Task 25; the SP7d spec §14 item 7).
     const PAREN_7D = PAREN.replace('SP7b, SP7c) | ', 'SP7b, SP7c, SP7d) | ');
     expect(line('| F3 |')).toBe(`| F3 | D18: a region with no pending ticks loaded with the sim running 2000 ticks and no edits → ticks executed / DiffStore entries / unsettled voxels changed; one edit adjacent to an unsettled front → ticks scheduled only for a spring\'s front, within its connected fluid, the edited voxel\'s neighbours and the neighbours of each voxel its run changes; for a lake spill\'s front, within the fluid connected to it as it ends, a one-voxel shell, the edited voxel\'s neighbours and the neighbours of each voxel its run changes; SP7d: \`spillRederive\` recorded (a big lake\'s spills run to rest after every water voxel is scheduled, and after one edit inside the lake)${PAREN_7D}0 / 0 / 0; exact |`);
@@ -5557,7 +5586,9 @@ describe('master spec amendments (SP7c §16)', () => {
   test('§6.4\'s DT1 row names simDiffs, which THRESHOLDS holds max 0 activeFrom SP7c (SP7c spec §16 item 9)', () => {
     const dt1 = line('| DT1 |');
     // Item 9's DT1 text, after SP7a's clause, before the row's bound.
-    expect(dt1.endsWith('(amended by SP7a). SP7c: `simDiffs`, the sim\'s DiffStore and pending ticks after a scripted edit list, over orders, threads, warmth and a mid-run reload (amended by SP7c) | exact |')).toBe(true);
+    // SP7f's clause follows SP7c's since SP7f (its spec §16 item 3), rewritten in place.
+    expect(dt1).toContain('(amended by SP7a). SP7c: `simDiffs`, the sim\'s DiffStore and pending ticks after a scripted edit list, over orders, threads, warmth and a mid-run reload (amended by SP7c). SP7f ');
+    expect(dt1.endsWith(' | exact |')).toBe(true);
     expect(spec).toContain('- **DT1** (M:1579): "SP7c: `simDiffs`, the sim\'s DiffStore and pending ticks after a scripted edit list, over orders, threads, warmth and a mid-run reload";');
     expect(THRESHOLDS.DT1?.simDiffs).toEqual({ max: 0, activeFrom: 'SP7c' });
   });
@@ -5667,11 +5698,13 @@ describe('master spec amendments (SP7c §16)', () => {
   });
 
   test('§8\'s risks 9, 10 and 19 (SP7c spec §16 item 14)', () => {
-    expect(line('9. **Fluid runaway**').endsWith(`. Caps, sim distance, remesh throttle, dense diff format, F2. SP7c (amended by SP7c): finite volume, permanent flows capped at 12, the measured update cap (\`SIM_MAX_UPDATES\` ${SIM_MAX_UPDATES}, overflow deferred), the remesh throttle, F2 and L15.`)).toBe(true);
+    // SP7f's sentence follows SP7c's since SP7f (its spec §16 item 1), rewritten in place.
+    expect(line('9. **Fluid runaway**').endsWith(`. Caps, sim distance, remesh throttle, dense diff format, F2. SP7c (amended by SP7c): finite volume, permanent flows capped at 12, the measured update cap (\`SIM_MAX_UPDATES\` ${SIM_MAX_UPDATES}, overflow deferred), the remesh throttle, F2 and L15. SP7f (amended by SP7f): permanent flows have no cap (§4.11's local rule); F2 is unchanged.`)).toBe(true);
     const r10 = line('10. **Truncated settle fronts that look like walls.**');
     // SP7b's clause stays (MST's SP7b pin); SP7c's sentence is appended.
     expect(r10).toContain('policy B needs SP7c (the sim\'s ticks)');
-    expect(r10.endsWith(' SP7c (amended by SP7c): policy B not needed (A2 met).')).toBe(true);
+    // SP7f's sentence follows it since SP7f (its spec §16 item 1), rewritten in place.
+    expect(r10).toContain(' SP7c (amended by SP7c): policy B not needed (A2 met). SP7f (amended by SP7f): ');
     expect(line('19. **')).toBe('19. **The drain\'s pace and look (SP7c).** Local rules drain a lake as a ripple from the hole; the pace is judged by the user before tuning (the SP7c spec §13.2), and the drain map\'s bound stays the opening column\'s 3 × 3 (the user\'s 1a).');
     const s8 = text.slice(text.indexOf('## 8. Risks'), text.indexOf('## 9. '));
     expect([...s8.matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]))).toEqual(Array.from({ length: 19 }, (_, i) => i + 1));
@@ -5996,8 +6029,10 @@ describe('master spec amendments (SP7d §14)', () => {
     expect(cells(f2).at(-1)).toBe('updates ≤ cap per tick; diff ≤ 5.25 B per changed voxel (the whole encoded records, read once settled); remesh ≤ 10 Hz per section; tick p95 ≤ 4 ms over busy ticks, on the reference machine\'s bench row |');
     const a2 = line('| A2 |');
     expect(a2).toContain('`farSeaCaveShare` gated 0');
-    expect(a2).toContain('; SP7d: `farSeaCaveShare` gated 0 on quick caves (0 by construction under R-A′) (amended by SP7a, SP7c, SP7d) | ');
-    expect(a2.endsWith('; `farSeaCaveShare` 0 |')).toBe(true);
+    // SP7f's clause and bound follow SP7d's since SP7f (its spec §16 item 3), rewritten in place.
+    expect(a2).toContain('; SP7d: `farSeaCaveShare` gated 0 on quick caves (0 by construction under R-A′); SP7f ');
+    expect(a2).toContain(' (amended by SP7a, SP7c, SP7d, SP7f) | ');
+    expect(a2.endsWith('; `farSeaCaveShare` 0; `flowClass` 0 |')).toBe(true);
     expect(THRESHOLDS.A2?.farSeaCaveShare).toEqual({ max: 0, activeFrom: 'SP7d', tiers: ['quick', 'full'] });
     const f3 = line('| F3 |');
     expect(f3).toContain('; SP7d: `spillRederive` recorded (a big lake\'s spills run to rest after every water voxel is scheduled, and after one edit inside the lake) (SP7c: `THRESHOLDS` rows from SP7a, inactive until SP7c starts; amended by SP7a, SP7b, SP7c, SP7d) | ');
@@ -6073,11 +6108,164 @@ describe('master spec amendments (SP7d §14)', () => {
       '## 15. Estimated task outline (measurement first)', 'SP7d spec §14', 13);
   });
 
-  test('SP7d started; `C7.waterWall` waits for SP7f (SP7d spec §13, approval I)', () => {
+  test('SP7d started; `C7.waterWall` waited for SP7f, which has started (SP7d spec §13, approval I; SP7f spec §14)', () => {
     expect(STARTED_SPS).toContain('SP7d');
     expect(STARTED_SPS).not.toContain('SP7e');
-    expect(STARTED_SPS).not.toContain('SP7f');
+    // SP7f joined in its block 2 push, which activates `C7.waterWall` (the SP7f spec §14).
+    expect(STARTED_SPS).toContain('SP7f');
     expect(CURRENT_SP).toBe('SP7d');
     expect(THRESHOLDS.C7?.waterWall).toEqual({ max: 0, activeFrom: 'SP7f' });
+  });
+});
+
+describe('master spec amendments (SP7f §16)', () => {
+  const line = (head: string): string => {
+    const l = text.split('\n').find((x) => x.startsWith(head));
+    expect(l, `no line starting ${head}`).toBeDefined();
+    return l!;
+  };
+  /** A `###` section of the master, from its heading to the next heading of any level 2 or 3. */
+  const section = (head: string): string => {
+    const at = text.indexOf(`\n${head}`);
+    expect(at, `no section ${head}`).toBeGreaterThan(-1);
+    const end = text.slice(at + 1).search(/\n##+ /);
+    return text.slice(at + 1, end < 0 ? undefined : at + 1 + end);
+  };
+  const spec = (file: string): string => readFileSync(`${ROOT_DIR}docs/superpowers/specs/${file}`, 'utf8');
+  const thousands = (n: number): string => n.toLocaleString('en-US');
+
+  /** The coast's fill as §3.9 states it (the SP7f spec §6.6), its lake-rim exception included. */
+  const COAST_FILL = '**The coast\'s fill** (SP7f, its spec §6.6): an untagged open voxel at y ≤ 63 also takes a sea source, except where the nearest lattice corner has `lakeMask` > 0 (a lake or its rim), which keeps the rule before; one helper serves `aquiferColumn` and `pointRule`, so DT2 stays 0; `waterLevel` does not change, so the spawn, the map and the teleport read the same level and the map draws the filled hollows as land (amended by SP7f).';
+  /** The edge rule as §3.14 states it (the SP7f spec §6.3). */
+  const EDGE_RULE = '**The edge rule** (SP7f, its spec §6.3: never guess): a voxel outside the window matters only when it is strictly nearer than the nearest drop found, or no drop was found; the settle (1) runs offering only the sides that every possible content of the unknown voxels would give, (2) runs on with every uncertain offer allowed and, if that cannot change K, keeps the result of (1), (3) otherwise settles again, reading the unknown voxels from T\'s point functions; a stop request is honoured in every step.';
+  /** What a settle row or risk 10 may no longer name (the SP7a caps and the 16 built from them). */
+  const OLD_CAPS = ['cap 12', '12 / 14', '14 + 2', '12 + 4', '≤ 16 blocks', 'FLUID_CAP_WATER', 'FLUID_CAP_LAVA', 'A front stops at **12'];
+
+  test('§3.9, §3.14 and risk 10 hold the 5 × 5, the edge rule and the coast\'s fill with its lake-rim exception; the settle rows name no cap; the rings follow rings.ts (SP7f spec §16 item 1)', () => {
+    const s39 = section('### 3.9 ');
+    expect(s39).toContain(COAST_FILL);
+    expect(s39).toContain('D settles each column over the 5 × 5 columns of protos around it with the edge rule (3.14; SP7f)');
+    // §3.8's untagged air beside it (rulings R33).
+    expect(section('### 3.8 ')).toContain('untagged air takes the position\'s `surfaceWaterLevel` (SP7a), and at y ≤ 63 a sea source outside a lake\'s or its rim\'s corner (the coast\'s fill, §3.9; SP7f)');
+    const s314 = section('### 3.14 ');
+    expect(s314).toContain('**Input:** the 5 × 5 proto fluid (the 3×3 before SP7f; `SETTLE_RADIUS` 2, its spec §6.2)');
+    expect(s314).toContain('**The window** (SP7f): D settles K from the **5 × 5** columns of protos around it (`SETTLE_RADIUS` 2; light and mesh keep their 3×3), and follows no stream outside it.');
+    expect(s314).toContain(EDGE_RULE);
+    expect(s314).toContain('(SP7a\'s caps 12 / 14, and the 16 built from them with the search, are gone)');
+    expect(s314).not.toContain('A front stops at **12');
+    expect(s314).not.toContain('cap + search ≤ 16');
+    expect(SETTLE_RADIUS).toBe(2);
+    const r10 = line('10. **Truncated settle fronts that look like walls.**');
+    for (const t of ['5 × 5', 'the edge rule', 'the coast\'s fill', '`C7.seamColumns`, `seamVoxels` and `seamFronts`']) expect(r10, `risk 10: ${t}`).toContain(t);
+    const settleRows = text.split('\n').filter((l) => l.startsWith('| settle |'));
+    expect(settleRows).toEqual([
+      '| settle | 5 × 5 proto (with springs) | 5 × 5 proto, and T\'s point functions past it (the edge rule) | own final + the generated-fluid layer | every fluid-deciding read from the proto or T\'s point functions, both pure; no stream followed outside the 5 × 5 (amended by SP7a, SP7f) |',
+      '| settle | 5 × 5 with no distance cap and the edge rule (amended by SP7a, SP7f) | own column (water walls); 2-cycle CA (not exact); a whole-region settle (no bound on what a column reads) |',
+    ]);
+    for (const t of [...settleRows, r10]) for (const gone of OLD_CAPS) expect(t, gone).not.toContain(gone);
+    // The rings, against `rings.ts`: T at RD + 4, unload at RD + 6, the proto ring RD + 2 … RD + 4.
+    expect(RING_EXTRA).toEqual({ T: 4, D: 2, L: 1, MESH: 0 });
+    expect(KEEP_VOXELS_EXTRA).toBe(6);
+    expect(line('Visible radius RD therefore needs')).toBe(`Visible radius RD therefore needs L at RD+${RING_EXTRA.L}, D at RD+${RING_EXTRA.D} and T at RD+${RING_EXTRA.T} (RD+3 before SP7f's 5 × 5 settle). Unload uses hysteresis at RD+${KEEP_VOXELS_EXTRA} (RD+5 before it; amended by SP7f).`);
+    expect(line('**Proto retention.**')).toContain(`while the column lies in the ring RD+${RING_EXTRA.L + 1}..RD+${RING_EXTRA.T} (RD+2..RD+3 before SP7f's 5 × 5 settle; amended by SP7f)`);
+    expect(line('**Unload.**')).toContain(`Voxels are freed beyond RD+${KEEP_VOXELS_EXTRA} (RD+5 before SP7f's 5 × 5 settle; amended by SP7f)`);
+    expect(line('- D becomes eligible when')).toBe('- D becomes eligible when all 5 × 5 are at ≥ Proto (its settle\'s window, `SETTLE_RADIUS` 2; the 3×3 before SP7f; amended by SP7f).');
+    expect(line('| extra proto slots ')).toContain(`kept only in the outer rings RD+${RING_EXTRA.L + 1}..RD+${RING_EXTRA.T} (`);
+    const tSet = [12, 16, 24].map((rd) => stageOffsets(rd).T.length);
+    expect(tSet).toEqual([953, 1453, 2733]);
+    expect(line('| SAB store at RD12 / RD16 / RD24 ')).toContain(`(the T set: the RD disc grown by ${RING_EXTRA.T} columns in each direction, ${tSet.join(' / ')} columns,`);
+    const worst = [12, 16, 24].map((rd) => discOffsets(rd + KEEP_VOXELS_EXTRA).length);
+    expect(worst).toEqual([1085, 1597, 2933]);
+    expect(line('| SAB store worst case ')).toContain(`inside the RD+${RING_EXTRA.T + 1}..RD+${KEEP_VOXELS_EXTRA} unload hysteresis (the disc of RD + ${KEEP_VOXELS_EXTRA}: ${worst.map(thousands).join(' / ')} columns since SP7f's 5 × 5 settle;`);
+  });
+
+  test('§4.11\'s runtime holds the local rule, the upstream walk, bit 6\'s meaning and the waking set (SP7f spec §16 item 2)', () => {
+    const s411 = section('### 4.11 ');
+    expect(s411).toContain('- permanent flows by the **local rule** (SP7f, its spec §7.1-§7.3; `localFlow.ts`): a voxel of permanent flow takes the best (fullest) offer of its neighbours by `ruleOffers` over the world as it is now');
+    expect(s411).toContain('a generated flow is permanent when the **upstream walk** (`flowWalk.ts`) through the generated bytes, each step to a neighbour that offers it its value, reaches a permanent source (the walk parks the voxel where it needs a column that is not loaded, never guessing;');
+    expect(s411).toContain('permanent water feeds only while permanent water feeds it');
+    expect(s411).toContain('**bit 6** of a sim-written byte means "permanent here, though generated as small water"');
+    expect(s411).toContain('**The waking set** (SP7f, its spec §7.4): when what a voxel lets through changes, or a standing source there does, besides the voxel and its 6 neighbours every water voxel without bit 7 within 4 blocks (Manhattan, horizontal) on layers y and y + 1 has its passable sides scheduled, lava and standing sources left out;');
+    expect(s411).toContain('pastes, cuts and moves schedule nothing.');
+    // The per-column derivation's bullet is gone (the master never named SP7c's `held` rule).
+    expect(s411).not.toContain('permanent flows re-derived each tick');
+    expect(s411).not.toContain('cap 12');
+    for (const f of ['flowWalk', 'localFlow']) expect(existsSync(`${ROOT_DIR}src/sim/${f}.ts`), f).toBe(true);
+    expect(existsSync(`${ROOT_DIR}src/sim/permanentFlow.ts`)).toBe(false);
+  });
+
+  test('§6.4\'s C7, B4, DT1, F4, A5, A2 and F1 rows name SP7f\'s parts with their bounds (SP7f spec §16 item 3)', () => {
+    const row = (id: string): string => line(`| ${id} |`);
+    const bounds = (id: string): string => row(id).split(' | ').at(-1)!;
+    // C7: `waterWall` 0 on the rule itself, `extraVoxels` 0, the seam parts 1 over their pins (`SEAM_PINS`).
+    const c7 = THRESHOLDS.C7!;
+    expect([c7.waterWall, c7.extraVoxels]).toEqual([{ max: 0, activeFrom: 'SP7f' }, { max: 0, activeFrom: 'SP7f' }]);
+    for (const k of ['seamColumns', 'seamVoxels', 'seamFronts']) expect(c7[k], k).toEqual({ max: 1, activeFrom: 'SP7f', tiers: ['quick', 'full'] });
+    const pins = (tier: 'quick' | 'full', k: 'columns' | 'voxels' | 'fronts'): string => (['default', 'presets', 'biomes'] as const).map((g) => thousands(SEAM_PINS[tier]![g]![k])).join(' / ');
+    expect(row('C7')).toContain('SP7f\'s parts (its spec §8.2): `waterWall` on the rule itself (the whole region\'s settle: any stream with open cave air beside it that it should have entered, whatever bit 6 says), gated 0 from SP7f (a TIGHTEN of 3.3 per km²) / `extraVoxels`, D\'s output on every profile, open air included, bit 6 aside, against the whole region\'s settle: water that should not exist, fuller than it should be or the wrong fluid, every tier / `seamColumns`, `seamVoxels` and `seamFronts`');
+    expect(row('C7')).toContain(`quick, default / presets / biomes, ${pins('quick', 'columns')} columns, ${pins('quick', 'voxels')} voxels, ${pins('quick', 'fronts')} fronts; full ${pins('full', 'columns')}, ${pins('full', 'voxels')}, ${pins('full', 'fronts')}), gated on quick and full (amended by SP7f) |`);
+    expect(bounds('C7')).toBe(`0 / 0 / 0 / 0 / 0.9-1.1 / ≤ 8.1 / ≤ 3.7% / ≤ 2 / ${c7.waterWall!.max} (≤ 3.3 per km² before SP7f) / ≤ 1% / 0 / ≥ 6 / ≤ 2.05 (quick, full) / ${c7.extraVoxels!.max} / ≤ ${c7.seamColumns!.max} each over its pin (quick, full) |`);
+    // B4: `landTopsBelowSea` leaves the filled hollows out (approval II), `filledHollowShare` counts them.
+    expect(THRESHOLDS.B4?.landTopsBelowSea).toEqual({ max: 0.01, activeFrom: 'SP3c' });
+    expect(row('B4')).toContain('SP7f (its spec §6.6, §8.2, approval II): `landTopsBelowSea` leaves out the positions filled only by the coast\'s fill');
+    expect(row('B4')).toContain('and `filledHollowShare` counts them, gated on every tier at the worst reading of the three tiers × 1.15');
+    expect(bounds('B4')).toBe(`< 1% / 0 / ≥ 70% / ≤ 1% / ≤ ${THRESHOLDS.B4!.filledHollowShare!.max} |`);
+    expect(THRESHOLDS.B4?.filledHollowShare).toEqual({ max: 0.023, activeFrom: 'SP7f' });
+    // DT1 and F4: against the same 5 × 5 window (approval III), bounds unchanged.
+    expect(row('DT1')).toContain('SP7f (its spec §8.2, approval III): `settleReference` compares each interior column with the slow reference settled over the **same 5 × 5 window**, no longer the window\'s whole T, over the three windows and a fourth, column (−11, −9) of large_biomes \'42\' (`EDGE_SETTLE_WINDOW`), which exercises the edge rule; it can no longer show that the window is big enough, which C7\'s seam parts do (amended by SP7f) | exact |');
+    expect(THRESHOLDS.DT1?.settleReference).toEqual({ max: 0, activeFrom: 'SP7a' });
+    expect(row('F4')).toContain('SP7f (its spec §6.4, §8.2, approval III): `finalBytes` against the slow reference over the column\'s own 5 × 5 window, no longer the whole region\'s settle;');
+    expect(row('F4')).toContain('recorded as `droppedEntries` (amended by SP7f) | 0 each |');
+    expect(THRESHOLDS.F4?.finalBytes).toEqual({ max: 0, activeFrom: 'SP7b' });
+    // A5: the springs' rule and `springsTruncated` redefined, its bound unchanged.
+    expect(row('A5')).toContain('SP7f (its spec §6.4, §8.2): a spring is placed only when its lone run, settled with no cap, stays inside its 3 × 3 less one block and no column receives more than 700 voxels from its own column\'s springs');
+    expect(row('A5')).toContain('and `springsTruncated` counts the springs of the three kinds whose lone run leaves their 3 × 3, over those springs (a run no longer sets bit 6), its bound unchanged (amended by SP7f) |');
+    expect(THRESHOLDS.A5?.springsTruncated).toEqual({ max: 0, activeFrom: 'SP7a', tiers: ['quick', 'full'] });
+    // A2: `flowClass` 0, every tier.
+    expect(row('A2')).toContain('SP7f (its spec §8.2): `flowClass`, the permanent generated flow the runtime reads as finite, gated 0 on every tier;');
+    expect(bounds('A2')).toBe(`≤ 0.1% / ≤ 0.1% of fluid voxels; the four permanence parts 0; \`farSeaCaveShare\` 0; \`flowClass\` ${THRESHOLDS.A2!.flowClass!.max} |`);
+    expect(THRESHOLDS.A2?.flowClass).toEqual({ max: 0, activeFrom: 'SP7f' });
+    // F1: `restState` 0 on quick and full.
+    expect(row('F1')).toContain('every scenario comes to rest; SP7f: `restState` (its spec §8.2), on real terrain (the quick and full caves regions; fast keeps the three small fixtures, the pump, the stall and the mixed pool), all permanent water woken to rest, then breaks and 250 random edits, then, at rest, against a windowless settle of the standing permanent sources: the streams stopped short and the voxels changed since generation holding permanent water with no permanent source, gated 0 on quick and full;');
+    expect(bounds('F1')).toBe(`≤ 40 ticks / identical / 0 drift / 0 mismatches / finite / ${THRESHOLDS.F1!.restState!.max} |`);
+    expect(THRESHOLDS.F1?.restState).toEqual({ max: 0, activeFrom: 'SP7f', tiers: ['quick', 'full'] });
+  });
+
+  test('saved ticks are kept on every open, here and in SP7c\'s D27 and §8.1 and SP7d\'s §18 (SP7f spec §16 item 4)', () => {
+    expect(text).not.toContain('dropped under another genKey');
+    expect(line('- trailer: a u16 count, then pending runtime fluid ticks')).toContain('kept on every open, whatever the world\'s genKey, and dropped only after a terrain Apply: a tick only asks for a voxel to be looked at again, so an old one cannot write anything wrong; amended by SP7f, its spec §9).');
+    expect(section('### 4.11 ')).toContain('- ticks kept on every open, whatever the world\'s genKey, and dropped only after a terrain Apply (amended by SP7f, its spec §9).');
+    const sp7c = spec('2026-12-04-sp7c-water-sim-design.md');
+    const d27 = sp7c.split('\n').find((l) => l.startsWith('  - a column\'s ticks are'));
+    expect(d27).toContain('a column\'s ticks are kept on every open, whatever its saved genKey (amended by SP7f, its spec §9');
+    const s81 = sp7c.slice(sp7c.indexOf('\n### 8.1 The trailer (D27)\n'), sp7c.indexOf('\n### 8.2 '));
+    expect(s81).toContain('a column keeps its ticks on every open, whatever its header genKey (amended by SP7f, its spec §9');
+    expect(s81).toContain('A column under another genKey (an older-generator open, §2.7) keeps them too since SP7f');
+    expect(s81).not.toContain('drops them, and its entries stay');
+    const sp7d = spec('2026-12-15-sp7d-water-simple-measure-design.md');
+    const s18 = sp7d.slice(sp7d.indexOf('\n## 18. Notes handed to later SPs\n'), sp7d.indexOf('\n## 19.'));
+    expect(s18).toContain('the GV bump keeps the saved ticks on every open, under any genKey, dropping them only after a terrain Apply (amended by SP7f, its spec §9;');
+  });
+
+  test('rule 4\'s "As built" paragraphs name GENERATOR_VERSION 11, terrain 7 and decorate 3 (SP7f spec §16 item 5)', () => {
+    const terrain = STAGES.find((st) => st.id === 'terrain')!.version;
+    const decorate = STAGES.find((st) => st.id === 'decorate')!.version;
+    expect([GENERATOR_VERSION, terrain, decorate]).toEqual([11, 7, 3]);
+    expect(text).toContain(`The \`terrain\` stage is version ${terrain} with \`params: ['density', 'surface', 'caves', 'aquifer', 'springs']\`; \`GENERATOR_VERSION\` ${GENERATOR_VERSION}. SP7a built terrain 6 and \`GENERATOR_VERSION\` 10; SP7f's one push raised them, with the \`decorate\` stage 2 → ${decorate} (its spec §6.7; amended by SP7f).`);
+    expect(text).not.toContain('The `terrain` stage is version 6 with');
+  });
+
+  test('no file of src/sim/ still calls every lake finite (SP7f spec §16 item 6)', () => {
+    const STALE = [
+      'A lake\'s sources are never passed', 'a lake broken at its rim', 'a waterlogging block placed in an untouched lake',
+      '**finite** (a lake\'s or a closed flooded cave\'s volume)',
+    ];
+    const files = readdirSync(`${ROOT_DIR}src/sim`).filter((f) => f.endsWith('.ts'));
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) {
+      // Comment lines joined, so a sentence wrapped across lines is still found.
+      const src = readFileSync(`${ROOT_DIR}src/sim/${f}`, 'utf8').replace(/\n\s*\*\s?/g, ' ');
+      for (const t of STALE) expect(src, `${f}: ${t}`).not.toContain(t);
+    }
   });
 });

@@ -31,9 +31,9 @@
  * Task 16 runs it on, the sim ticking: every saved tick is there at each open, and a touch of the lengthened front rests.
  */
 import { expect, test, vi } from 'vitest';
-import { CAVE_KIND, caveKindOf, GENERATOR_VERSION } from '../../src/core/constants';
+import { CAVE_KIND, caveKindOf } from '../../src/core/constants';
 import { colKey } from '../../src/core/coords';
-import { hex64, parseHex64 } from '../../src/core/hash';
+import { parseHex64 } from '../../src/core/hash';
 import { canonicalJSON } from '../../src/core/params/canonical';
 import { DEFAULT_DENSITY_TREE, DEFAULT_SURFACE_RULES } from '../../src/core/params/defaultTrees';
 import { resolveProfile } from '../../src/core/params/profiles';
@@ -579,7 +579,7 @@ test('a version 10 world at a lengthened front (SP7f spec §9): stone, dam, fini
   const w = await openPersistWorld({ kv, worldId: v.dump.world.id, rd: 4 });
   try {
     expect([w.centre.cx, w.centre.cz]).toEqual(V10.centre);
-    expect(w.opened.older).toBe(GENERATOR_VERSION !== 10);
+    expect(w.opened.older, 'its stored key is version 10\'s').toBe(true);
     w.store.enterRead();
     try {
       expect(w.store.blockAt(...V10.stone)).toBe(STONE);
@@ -596,8 +596,8 @@ test('a version 10 world at a lengthened front (SP7f spec §9): stone, dam, fini
 
 test('the version 10 world runs on (SP7f §9)', async () => {
   const v = readV10World();
-  // Until Task 21 raises `GENERATOR_VERSION` the stored key may be today's: another key makes it an older world's.
-  const world = { ...v.dump.world, genKey: hex64([1, 2]) };
+  // Its stored key is version 10's, so it opens as an older world's.
+  const world = v.dump.world;
   const kv = await savedV10(v, world);
   const ticks = v.dump.cols.reduce((n, c) => n + decodeColumnDiff(c.bytes, world.stateTable.length).ticks.length, 0);
   type Pos = readonly [number, number, number];
