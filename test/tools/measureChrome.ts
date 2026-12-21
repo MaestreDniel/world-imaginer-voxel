@@ -35,9 +35,10 @@
  *    a new world created from the start screen (`newWorldLeg`) and its end page, each a fresh page load polled for its
  *    own result, recording each pair load's machine telemetry
  *    (`machineTelemetry`; `runEnter`), and summarises them (`enterSummary`); a bench leg run (`--legs`, SP7d spec §6.2)
- *    loads one fresh page per unit (`unitRoutePath`) in the same tab, each polled for its own result (`runLegs`, which stops once the page or Chrome is lost); the link
- *    route opens the link with the test hook at the RD (`linkPath`), waits until its disc is filled and no reveal is
- *    active, then reads LINK_FRAMES requestAnimationFrame intervals (`linkFrames`);
+ *    loads one fresh page per unit (`unitRoutePath`) in the same tab, each polled for its own result (`runLegs`, which
+ *    stops once the page or Chrome is lost); the link route opens the link with the test hook at the RD (`linkPath`),
+ *    waits until its disc is filled and no reveal is active, then reads LINK_FRAMES requestAnimationFrame intervals
+ *    (`linkFrames`: G1's snapped p95 and over33);
  * 7. it adds who measured, the load averages, the Chrome version, the window (warning when it left eDP-1), the viewport,
  *    the probe's display interval, the console errors and the cell's provenance (`cellProvenanceFor`, SP7d D21: the
  *    commit, the route's source fingerprints and the environment), writes the JSON pretty-printed and prints its path and
@@ -776,12 +777,34 @@ export const LINK_FRAMES = 2400;
 /** A frame over this many ms counts in `over33` (SP4a's rule, G1's bound: 0). */
 const OVER_MS = 33;
 
-/** A link's frames (SP7f spec §10): the p95 of the rAF intervals (nearest rank; null for none), the count over 33 ms, the intervals. */
-export function linkFrames(intervals: readonly number[]): { readonly frameP95: number | null; readonly over33: number; readonly frames: number[] } {
-  const sorted = [...intervals].sort((x, y) => x - y);
+/** How far from a multiple of the display interval a delta may be and still snap to it (`frameTiming.ts`' SNAP_MS). */
+const SNAP_MS = 1;
+
+/**
+ * The frame time of a rAF delta, mirrored from `src/render/frameTiming.ts`' `snapFrameTime` (tools cannot import `src/`;
+ * `measureChrome.test.ts` feeds both a table of deltas and expects equal values): k·interval when the delta is within
+ * ±SNAP_MS of a multiple k ≥ 1 of the display interval, otherwise the delta unchanged; never rounded.
+ */
+export function snapFrameMs(delta: number, interval: number): number {
+  if (!(interval > 0) || !Number.isFinite(delta)) return delta;
+  const k = Math.max(1, Math.round(delta / interval));
+  const snapped = k * interval;
+  return Math.abs(delta - snapped) <= SNAP_MS ? snapped : delta;
+}
+
+/**
+ * A link's frames (SP7f spec §10), read as G1 reads its own (Step 3b, tools-link-frames): the p95 (nearest rank; null for
+ * none) and the count over 33 ms of the rAF intervals snapped to the pace probe's display interval (`snapFrameMs`; raw
+ * when `displayIntervalMs` is null), and the raw intervals.
+ */
+export function linkFrames(
+  intervals: readonly number[], displayIntervalMs: number | null,
+): { readonly frameP95: number | null; readonly over33: number; readonly frames: number[] } {
+  const times = displayIntervalMs === null ? [...intervals] : intervals.map((ms) => snapFrameMs(ms, displayIntervalMs));
+  const sorted = [...times].sort((x, y) => x - y);
   return {
     frameP95: sorted.length === 0 ? null : sorted[Math.ceil(0.95 * sorted.length) - 1]!,
-    over33: intervals.filter((ms) => ms > OVER_MS).length,
+    over33: times.filter((ms) => ms > OVER_MS).length,
     frames: [...intervals],
   };
 }
@@ -1449,7 +1472,7 @@ async function main(argv: readonly string[]): Promise<number> {
       }).catch((e: unknown) => {
         throw new Error(`the link's disc filled at RD ${a.rd} with no reveal active: ${e instanceof Error ? e.message : String(e)}${consoleErrors.length === 0 ? '' : `; console errors:\n${consoleErrors.join('\n')}`}`);
       });
-      const frames = linkFrames(await evaluate<number[]>(cdp, LINK_FRAMES_PROBE, LINK_FRAMES_TIMEOUT_MS));
+      const frames = linkFrames(await evaluate<number[]>(cdp, LINK_FRAMES_PROBE, LINK_FRAMES_TIMEOUT_MS), paceProbeMs);
       const jsHeapUsedMB = await evaluate<number | null>(cdp, READ_HEAP_MB);
       const result = {
         route: 'link', name: a.name, link: a.link, path, rd: a.rd, frameP95: frames.frameP95, over33: frames.over33, jsHeapUsedMB, renderer,
@@ -1459,7 +1482,7 @@ async function main(argv: readonly string[]): Promise<number> {
       mkdirSync(join(ROOT, ASSETS), { recursive: true });
       writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
       console.log(`wrote ${file}`);
-      console.log(`${a.name} at RD ${a.rd}: frame p95 ${frames.frameP95 === null ? 'n/a' : `${frames.frameP95.toFixed(3)} ms`}, over 33 ms ${frames.over33} of ${frames.frames.length}, JS heap ${jsHeapUsedMB === null ? 'n/a' : `${jsHeapUsedMB.toFixed(1)} MiB`}`);
+      console.log(`${a.name} at RD ${a.rd}: frame p95 ${frames.frameP95 === null ? 'n/a' : `${frames.frameP95.toFixed(3)} ms`} and over 33 ms ${frames.over33} of ${frames.frames.length} (snapped to the probe's ${paceProbeMs === null ? 'n/a' : paceProbeMs.toFixed(3)} ms, as G1), JS heap ${jsHeapUsedMB === null ? 'n/a' : `${jsHeapUsedMB.toFixed(1)} MiB`}`);
       for (const w of endOfRunWarnings({ ...result, displayIntervalMs: null, nativeWayland: wayland }, 'cell')) console.warn(`WARNING: ${w}`);
       return 0;
     }

@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
+import { snapFrameTime } from '../../src/render/frameTiming';
 import { BENCH_FRAME_CAPACITY, BENCH_SHOTS } from '../../src/ui/world/bench';
 import { parseWorldQuery } from '../../src/ui/world/query';
 import { BENCH_UNIT_BANDS } from '../harness/benchUnitBands';
@@ -10,7 +11,7 @@ import { BENCH_UNITS, type BenchUnit } from '../harness/browserMap';
 import {
   ASSETS, BENCH_PART_PATHS, benchLine, chromeArgs, drawnByProblem, endOfRunWarnings, ENTER_END_PATH, ENTER_NEW_WORLD_PATH, enterLine, enterOrder, enterPaths, enterSummary, flightLine, gpuMatches, launchEnv, machineTelemetry, MEASURE_LOAD_MAX, outputName,
   nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, provenanceKeys, RESULT_TIMEOUT_MS, routePath, shaderCacheOf, SHOTS, viewportProblem,
-  legExitCode, legRunFile, linkFrames, linkPath, runLegs, scriptFile, toolFields, type LegIo,
+  legExitCode, legRunFile, linkFrames, linkPath, runLegs, scriptFile, snapFrameMs, toolFields, type LegIo,
   unitBandVerdict, unitRoutePath, watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
 } from '../tools/measureChrome';
 
@@ -898,11 +899,32 @@ describe('measureChrome: --route link, frames at a link (SP7f §10)', () => {
 
   test('linkFrames: the p95 and the count over 33 ms of the rAF intervals, and the intervals', () => {
     const intervals = [...Array.from({ length: 2280 }, () => 4.166), ...Array.from({ length: 119 }, () => 8.33), 40];
-    const f = linkFrames(intervals);
+    const f = linkFrames(intervals, null);
     expect(f.frameP95).toBeCloseTo(4.166, 9);
     expect(f.over33).toBe(1);
     expect(f.frames).toEqual(intervals);
-    expect(linkFrames([...Array.from({ length: 2000 }, () => 4.166), ...Array.from({ length: 400 }, () => 16.66)]).frameP95).toBeCloseTo(16.66, 9);
-    expect(linkFrames([])).toEqual({ frameP95: null, over33: 0, frames: [] });
+    expect(linkFrames([...Array.from({ length: 2000 }, () => 4.166), ...Array.from({ length: 400 }, () => 16.66)], null).frameP95).toBeCloseTo(16.66, 9);
+    expect(linkFrames([], 4.166)).toEqual({ frameP95: null, over33: 0, frames: [] });
+  });
+
+  test('linkFrames reads G1\'s statistic: p95 and over33 on the frame times snapped to the probe\'s interval; the raw frames kept (Step 3b)', () => {
+    // A 4-interval frame read 16.76 raw at 240 Hz snaps to 4 × 4.166 = 16.664: G1 passes it (≤ 16.7) where the raw read fails.
+    const jittered = [...Array.from({ length: 2000 }, () => 4.166), ...Array.from({ length: 400 }, () => 16.76)];
+    const f = linkFrames(jittered, 4.166);
+    expect(f.frameP95).toBeCloseTo(16.664, 9);
+    expect(f.frames).toEqual(jittered);
+    expect(linkFrames(jittered, null).frameP95).toBeCloseTo(16.76, 9);
+    // An 8-interval frame at 60 Hz arriving at 32.6 ms snaps to 2 × 16.667 = 33.334 and counts in over33, as G1 counts it.
+    expect(linkFrames([16.667, 32.6, 16.667], 16.667).over33).toBe(1);
+    expect(linkFrames([16.667, 32.6, 16.667], null).over33).toBe(0);
+    // A delta more than 1 ms from every multiple stays as read.
+    expect(linkFrames([40], 4.166)).toEqual({ frameP95: 40, over33: 1, frames: [40] });
+  });
+
+  test('the tool\'s snap mirrors src\'s snapFrameTime on a table of deltas (tools cannot import src/)', () => {
+    const deltas = [0, 0.5, 3.2, 4.166, 5.2, 8.3, 12.5, 16.664, 16.76, 17.7, 20, 32.6, 33, 33.4, 34.5, 40, 100, Number.NaN, Number.POSITIVE_INFINITY];
+    for (const interval of [4.166, 6.944, 16.667, 0, -1, Number.NaN]) {
+      for (const d of deltas) expect(Object.is(snapFrameMs(d, interval), snapFrameTime(d, interval)), `${d} at ${interval}`).toBe(true);
+    }
   });
 });
