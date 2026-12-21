@@ -1,0 +1,1196 @@
+{
+  "id": "sp7f.water.examples",
+  "seed": "42",
+  "head": "da2a120067a2a3f6f8aeadf25cf25433e342db71",
+  "source": "SP7f Task 22 (spec §12): scratch scans at da2a120067a2a3f6f8aeadf25cf25433e342db71 (GENERATOR_VERSION 11), never committed (.superpowers/sp7f/t22/scan.ts, refine.ts), each region generated in process to T and decorated inside its 2-column ring (genRegionDInProcess), read as decorated. The eight re-used poses are SP7a's eyes and SP7b's poses, unchanged, and springFall SP7d's pose and action; each names the committed before pictures it pairs with. seam and bigRim come from the two scans below, each with its rule and its candidates; inlandPond, floatingBreak and lowLakeRim are the plan's places, their eyes found by the same eye rule (the note of each). seen: each action's voxel on the generated world (block state, fluid byte).",
+  "scans": {
+    "seam": {
+      "rule": "Task 18's quick seam record at seed '42' (the caves groups' nine regions: default (-16, -16), (16, -16), large_biomes (-16, -16), archipelago R(1, -2), amplified R(-5, -1), floating_islands R(-2, -1), cave_heavy (-16, -16), (16, -16), the biome region (-112, 80)): seamCount's cut fronts of the decorated interior against wholeSettle, as 26-connected groups (20, as the record's fronts); per front its last voxel (the lowest, below before side) and the open voxel beside it that cuts it (hole); open: the hole is cave air (cave byte non-zero) in a dry open 6-connected net of 5,000 voxels or more; predicted: the voxels, dry now, that the uncapped settle (sparseSettle) from the hole's wet neighbours wets. Chosen: the open front with the largest predicted run",
+      "candidates": [
+        {
+          "region": "seed '42' cave_heavy (-16, -16)",
+          "profile": "cave_heavy",
+          "last": [
+            166,
+            -16,
+            208
+          ],
+          "hole": [
+            166,
+            -16,
+            207
+          ],
+          "voxels": 2,
+          "cave": 1,
+          "net": 5002,
+          "open": true,
+          "predicted": 704
+        },
+        {
+          "region": "seed '42' default biome region (-112, 80)",
+          "profile": "default",
+          "last": [
+            -1369,
+            11,
+            1503
+          ],
+          "hole": [
+            -1369,
+            11,
+            1504
+          ],
+          "voxels": 4,
+          "cave": 49,
+          "net": 5000,
+          "open": true,
+          "predicted": 310
+        },
+        {
+          "region": "seed '42' default biome region (-112, 80)",
+          "profile": "default",
+          "last": [
+            -1346,
+            22,
+            1487
+          ],
+          "hole": [
+            -1346,
+            22,
+            1488
+          ],
+          "voxels": 2,
+          "cave": 49,
+          "net": 5000,
+          "open": true,
+          "predicted": 236
+        },
+        {
+          "region": "seed '42' floating_islands R(-2, -1)",
+          "profile": "floating_islands",
+          "last": [
+            -334,
+            -15,
+            -208
+          ],
+          "hole": [
+            -334,
+            -15,
+            -209
+          ],
+          "voxels": 3,
+          "cave": 1,
+          "net": 5000,
+          "open": true,
+          "predicted": 94
+        },
+        {
+          "region": "seed '42' floating_islands R(-2, -1)",
+          "profile": "floating_islands",
+          "last": [
+            -333,
+            -18,
+            -208
+          ],
+          "hole": [
+            -333,
+            -18,
+            -209
+          ],
+          "voxels": 1,
+          "cave": 1,
+          "net": 5000,
+          "open": true,
+          "predicted": 57
+        },
+        {
+          "region": "seed '42' archipelago R(1, -2)",
+          "profile": "archipelago",
+          "last": [
+            180,
+            -21,
+            -113
+          ],
+          "hole": [
+            180,
+            -21,
+            -112
+          ],
+          "voxels": 2,
+          "cave": 1,
+          "net": 5000,
+          "open": true,
+          "predicted": 53
+        },
+        {
+          "region": "seed '42' floating_islands R(-2, -1)",
+          "profile": "floating_islands",
+          "last": [
+            -401,
+            -9,
+            -32
+          ],
+          "hole": [
+            -400,
+            -9,
+            -32
+          ],
+          "voxels": 20,
+          "cave": 49,
+          "net": 5000,
+          "open": true,
+          "predicted": 41
+        },
+        {
+          "region": "seed '42' default (16, -16)",
+          "profile": "default",
+          "last": [
+            368,
+            2,
+            176
+          ],
+          "hole": [
+            367,
+            2,
+            176
+          ],
+          "voxels": 8,
+          "cave": 33,
+          "net": 5000,
+          "open": true,
+          "predicted": 32
+        },
+        {
+          "region": "seed '42' cave_heavy (16, -16)",
+          "profile": "cave_heavy",
+          "last": [
+            576,
+            -13,
+            211
+          ],
+          "hole": [
+            575,
+            -13,
+            211
+          ],
+          "voxels": 4,
+          "cave": 1,
+          "net": 5000,
+          "open": true,
+          "predicted": 28
+        },
+        {
+          "region": "seed '42' amplified R(-5, -1)",
+          "profile": "amplified",
+          "last": [
+            -832,
+            -19,
+            -20
+          ],
+          "hole": [
+            -833,
+            -19,
+            -20
+          ],
+          "voxels": 6,
+          "cave": 49,
+          "net": 5000,
+          "open": true,
+          "predicted": 23
+        },
+        {
+          "region": "seed '42' cave_heavy (16, -16)",
+          "profile": "cave_heavy",
+          "last": [
+            576,
+            -15,
+            207
+          ],
+          "hole": [
+            575,
+            -15,
+            207
+          ],
+          "voxels": 2,
+          "cave": 1,
+          "net": 5000,
+          "open": true,
+          "predicted": 12
+        },
+        {
+          "region": "seed '42' default (16, -16)",
+          "profile": "default",
+          "last": [
+            576,
+            -11,
+            205
+          ],
+          "hole": [
+            575,
+            -11,
+            205
+          ],
+          "voxels": 7,
+          "cave": 1,
+          "net": 5000,
+          "open": true,
+          "predicted": 10
+        },
+        {
+          "region": "seed '42' default (-16, -16)",
+          "profile": "default",
+          "last": [
+            194,
+            -20,
+            -113
+          ],
+          "hole": [
+            194,
+            -20,
+            -112
+          ],
+          "voxels": 1,
+          "cave": 33,
+          "net": 5000,
+          "open": true,
+          "predicted": 10
+        },
+        {
+          "region": "seed '42' large_biomes (-16, -16)",
+          "profile": "large_biomes",
+          "last": [
+            194,
+            -20,
+            -113
+          ],
+          "hole": [
+            194,
+            -20,
+            -112
+          ],
+          "voxels": 1,
+          "cave": 1,
+          "net": 5000,
+          "open": true,
+          "predicted": 10
+        },
+        {
+          "region": "seed '42' cave_heavy (-16, -16)",
+          "profile": "cave_heavy",
+          "last": [
+            195,
+            -20,
+            -113
+          ],
+          "hole": [
+            195,
+            -20,
+            -112
+          ],
+          "voxels": 3,
+          "cave": 33,
+          "net": 5000,
+          "open": true,
+          "predicted": 9
+        },
+        {
+          "region": "seed '42' default biome region (-112, 80)",
+          "profile": "default",
+          "last": [
+            -1336,
+            23,
+            1487
+          ],
+          "hole": [
+            -1336,
+            23,
+            1488
+          ],
+          "voxels": 3,
+          "cave": 49,
+          "net": 5002,
+          "open": true,
+          "predicted": 2
+        },
+        {
+          "region": "seed '42' default (16, -16)",
+          "profile": "default",
+          "last": [
+            384,
+            5,
+            165
+          ],
+          "hole": [
+            383,
+            5,
+            165
+          ],
+          "voxels": 13,
+          "cave": 33,
+          "net": 5000,
+          "open": true,
+          "predicted": 2
+        },
+        {
+          "region": "seed '42' default biome region (-112, 80)",
+          "profile": "default",
+          "last": [
+            -1367,
+            -50,
+            1503
+          ],
+          "hole": [
+            -1367,
+            -50,
+            1504
+          ],
+          "voxels": 8,
+          "cave": 49,
+          "net": 5000,
+          "open": true,
+          "predicted": 1
+        },
+        {
+          "region": "seed '42' cave_heavy (16, -16)",
+          "profile": "cave_heavy",
+          "last": [
+            368,
+            0,
+            155
+          ],
+          "hole": [
+            367,
+            0,
+            155
+          ],
+          "voxels": 33,
+          "cave": 33,
+          "net": 5000,
+          "open": true,
+          "predicted": 1
+        },
+        {
+          "region": "seed '42' cave_heavy (-16, -16)",
+          "profile": "cave_heavy",
+          "last": [
+            143,
+            -24,
+            191
+          ],
+          "hole": [
+            143,
+            -24,
+            192
+          ],
+          "voxels": 2,
+          "cave": 1,
+          "net": 5000,
+          "open": true,
+          "predicted": 1
+        }
+      ]
+    },
+    "bigRim": {
+      "rule": "Task 4's four regions (REST_SITES: default (16, -16), amplified (-56, -24), floating_islands (-32, -24), the biome region (-112, 80)): each 6-connected body of decorated water of 1,001 … 400,000 voxels inside the interior whose top is not y 63 (the sea and the filled hollows); its rims, a solid voxel beside or under one of its voxels, below its top, with an open dry voxel on another face but the top, one per 4-block cell; each rim's predicted flow: the voxels, dry now, that the uncapped settle (sparseSettle) from the rim's wet neighbours wets with the rim made air. Candidates: the 8 largest per region, by flow. Chosen: the largest",
+      "candidates": [
+        {
+          "region": "seed '42' amplified R(-5, -1)",
+          "profile": "amplified",
+          "rim": [
+            -806,
+            176,
+            15
+          ],
+          "flow": 1357,
+          "lake": 2041,
+          "top": 179
+        },
+        {
+          "region": "seed '42' amplified R(-5, -1)",
+          "profile": "amplified",
+          "rim": [
+            -804,
+            176,
+            13
+          ],
+          "flow": 1348,
+          "lake": 2041,
+          "top": 179
+        },
+        {
+          "region": "seed '42' amplified R(-5, -1)",
+          "profile": "amplified",
+          "rim": [
+            -593,
+            76,
+            -22
+          ],
+          "flow": 998,
+          "lake": 2242,
+          "top": 87
+        },
+        {
+          "region": "seed '42' amplified R(-5, -1)",
+          "profile": "amplified",
+          "rim": [
+            -803,
+            173,
+            12
+          ],
+          "flow": 961,
+          "lake": 2041,
+          "top": 179
+        },
+        {
+          "region": "seed '42' default biome region (-112, 80)",
+          "profile": "default",
+          "rim": [
+            -1408,
+            33,
+            1526
+          ],
+          "flow": 936,
+          "lake": 1924,
+          "top": 44
+        },
+        {
+          "region": "seed '42' amplified R(-5, -1)",
+          "profile": "amplified",
+          "rim": [
+            -801,
+            164,
+            8
+          ],
+          "flow": 842,
+          "lake": 2041,
+          "top": 179
+        },
+        {
+          "region": "seed '42' default biome region (-112, 80)",
+          "profile": "default",
+          "rim": [
+            -1409,
+            34,
+            1529
+          ],
+          "flow": 824,
+          "lake": 1924,
+          "top": 44
+        },
+        {
+          "region": "seed '42' floating_islands R(-2, -1)",
+          "profile": "floating_islands",
+          "rim": [
+            -259,
+            53,
+            -199
+          ],
+          "flow": 767,
+          "lake": 14205,
+          "top": 58
+        },
+        {
+          "region": "seed '42' default biome region (-112, 80)",
+          "profile": "default",
+          "rim": [
+            -1408,
+            34,
+            1530
+          ],
+          "flow": 760,
+          "lake": 1924,
+          "top": 44
+        },
+        {
+          "region": "seed '42' default biome region (-112, 80)",
+          "profile": "default",
+          "rim": [
+            -1411,
+            34,
+            1515
+          ],
+          "flow": 646,
+          "lake": 1924,
+          "top": 44
+        },
+        {
+          "region": "seed '42' default biome region (-112, 80)",
+          "profile": "default",
+          "rim": [
+            -1411,
+            32,
+            1516
+          ],
+          "flow": 645,
+          "lake": 1924,
+          "top": 44
+        },
+        {
+          "region": "seed '42' default biome region (-112, 80)",
+          "profile": "default",
+          "rim": [
+            -1404,
+            31,
+            1519
+          ],
+          "flow": 631,
+          "lake": 1924,
+          "top": 44
+        },
+        {
+          "region": "seed '42' default biome region (-112, 80)",
+          "profile": "default",
+          "rim": [
+            -1403,
+            32,
+            1525
+          ],
+          "flow": 627,
+          "lake": 1924,
+          "top": 44
+        },
+        {
+          "region": "seed '42' amplified R(-5, -1)",
+          "profile": "amplified",
+          "rim": [
+            -596,
+            85,
+            -20
+          ],
+          "flow": 471,
+          "lake": 2242,
+          "top": 87
+        },
+        {
+          "region": "seed '42' default (16, -16)",
+          "profile": "default",
+          "rim": [
+            616,
+            -1,
+            -31
+          ],
+          "flow": 427,
+          "lake": 8819,
+          "top": 29
+        },
+        {
+          "region": "seed '42' amplified R(-5, -1)",
+          "profile": "amplified",
+          "rim": [
+            -598,
+            52,
+            -79
+          ],
+          "flow": 394,
+          "lake": 69309,
+          "top": 87
+        },
+        {
+          "region": "seed '42' amplified R(-5, -1)",
+          "profile": "amplified",
+          "rim": [
+            -598,
+            54,
+            -81
+          ],
+          "flow": 394,
+          "lake": 69309,
+          "top": 87
+        },
+        {
+          "region": "seed '42' floating_islands R(-2, -1)",
+          "profile": "floating_islands",
+          "rim": [
+            -177,
+            16,
+            -177
+          ],
+          "flow": 388,
+          "lake": 21561,
+          "top": 32
+        },
+        {
+          "region": "seed '42' floating_islands R(-2, -1)",
+          "profile": "floating_islands",
+          "rim": [
+            -177,
+            12,
+            -177
+          ],
+          "flow": 384,
+          "lake": 21561,
+          "top": 32
+        },
+        {
+          "region": "seed '42' floating_islands R(-2, -1)",
+          "profile": "floating_islands",
+          "rim": [
+            -174,
+            16,
+            -177
+          ],
+          "flow": 373,
+          "lake": 21561,
+          "top": 32
+        },
+        {
+          "region": "seed '42' default (16, -16)",
+          "profile": "default",
+          "rim": [
+            617,
+            -5,
+            -29
+          ],
+          "flow": 370,
+          "lake": 8819,
+          "top": 29
+        },
+        {
+          "region": "seed '42' floating_islands R(-2, -1)",
+          "profile": "floating_islands",
+          "rim": [
+            -174,
+            12,
+            -177
+          ],
+          "flow": 369,
+          "lake": 21561,
+          "top": 32
+        },
+        {
+          "region": "seed '42' floating_islands R(-2, -1)",
+          "profile": "floating_islands",
+          "rim": [
+            -174,
+            11,
+            -177
+          ],
+          "flow": 368,
+          "lake": 21561,
+          "top": 32
+        },
+        {
+          "region": "seed '42' floating_islands R(-2, -1)",
+          "profile": "floating_islands",
+          "rim": [
+            -128,
+            84,
+            -240
+          ],
+          "flow": 340,
+          "lake": 2067,
+          "top": 97
+        },
+        {
+          "region": "seed '42' default (16, -16)",
+          "profile": "default",
+          "rim": [
+            617,
+            -5,
+            -28
+          ],
+          "flow": 336,
+          "lake": 8819,
+          "top": 29
+        },
+        {
+          "region": "seed '42' default biome region (-112, 80)",
+          "profile": "default",
+          "rim": [
+            -1360,
+            149,
+            1645
+          ],
+          "flow": 331,
+          "lake": 1099,
+          "top": 189
+        },
+        {
+          "region": "seed '42' floating_islands R(-2, -1)",
+          "profile": "floating_islands",
+          "rim": [
+            -256,
+            -21,
+            -158
+          ],
+          "flow": 329,
+          "lake": 14434,
+          "top": 29
+        },
+        {
+          "region": "seed '42' default (16, -16)",
+          "profile": "default",
+          "rim": [
+            645,
+            3,
+            -38
+          ],
+          "flow": 303,
+          "lake": 8819,
+          "top": 29
+        },
+        {
+          "region": "seed '42' default (16, -16)",
+          "profile": "default",
+          "rim": [
+            644,
+            10,
+            -46
+          ],
+          "flow": 276,
+          "lake": 8819,
+          "top": 29
+        },
+        {
+          "region": "seed '42' default (16, -16)",
+          "profile": "default",
+          "rim": [
+            642,
+            3,
+            -39
+          ],
+          "flow": 272,
+          "lake": 8819,
+          "top": 29
+        },
+        {
+          "region": "seed '42' default (16, -16)",
+          "profile": "default",
+          "rim": [
+            648,
+            3,
+            -37
+          ],
+          "flow": 250,
+          "lake": 8819,
+          "top": 29
+        },
+        {
+          "region": "seed '42' default (16, -16)",
+          "profile": "default",
+          "rim": [
+            664,
+            9,
+            -55
+          ],
+          "flow": 239,
+          "lake": 8819,
+          "top": 29
+        }
+      ]
+    }
+  },
+  "poses": {
+    "wallFront1": {
+      "x": 32,
+      "y": 39.5,
+      "z": -14,
+      "yaw": 200.4,
+      "pitch": -28.2,
+      "profile": "cave_heavy",
+      "from": "SP7A_EYES.wallFront1",
+      "action": [],
+      "seen": [],
+      "sequence": null,
+      "nightVision": true,
+      "shots": [
+        "review-wall-front1.png"
+      ],
+      "before": [
+        "assets/sp7a/review-wall-front1.png"
+      ],
+      "note": "SP7a's water-wall front at its eye (SP7a Task 47), unchanged: the front before SP7f (assets/sp7a) and on SP7f's water (assets/sp7f), night vision as SP7a shot it"
+    },
+    "wallFront2": {
+      "x": 20,
+      "y": 52.5,
+      "z": 41,
+      "yaw": 298.3,
+      "pitch": -10.2,
+      "profile": "cave_heavy",
+      "from": "SP7A_EYES.wallFront2",
+      "action": [],
+      "seen": [],
+      "sequence": null,
+      "nightVision": true,
+      "shots": [
+        "review-wall-front2.png"
+      ],
+      "before": [
+        "assets/sp7a/review-wall-front2.png"
+      ],
+      "note": "SP7a's water-wall front at its eye (SP7a Task 47), unchanged: the front before SP7f (assets/sp7a) and on SP7f's water (assets/sp7f), night vision as SP7a shot it"
+    },
+    "wallFront3": {
+      "x": -65,
+      "y": -36.5,
+      "z": -13,
+      "yaw": 125.5,
+      "pitch": 0,
+      "profile": "default",
+      "from": "SP7A_EYES.wallFront3",
+      "action": [],
+      "seen": [],
+      "sequence": null,
+      "nightVision": true,
+      "shots": [
+        "review-wall-front3.png"
+      ],
+      "before": [
+        "assets/sp7a/review-wall-front3.png"
+      ],
+      "note": "SP7a's water-wall front at its eye (SP7a Task 47), unchanged: the front before SP7f (assets/sp7a) and on SP7f's water (assets/sp7f), night vision as SP7a shot it"
+    },
+    "wallFront4": {
+      "x": -110,
+      "y": 6.5,
+      "z": 28,
+      "yaw": 48.7,
+      "pitch": -28.6,
+      "profile": "cave_heavy",
+      "from": "SP7A_EYES.wallFront4",
+      "action": [],
+      "seen": [],
+      "sequence": null,
+      "nightVision": true,
+      "shots": [
+        "review-wall-front4.png"
+      ],
+      "before": [
+        "assets/sp7a/review-wall-front4.png"
+      ],
+      "note": "SP7a's water-wall front at its eye (SP7a Task 47), unchanged: the front before SP7f (assets/sp7a) and on SP7f's water (assets/sp7f), night vision as SP7a shot it"
+    },
+    "wallFront5": {
+      "x": -128,
+      "y": 64.5,
+      "z": -23,
+      "yaw": 80.8,
+      "pitch": -5.2,
+      "profile": "cave_heavy",
+      "from": "SP7A_EYES.wallFront5",
+      "action": [],
+      "seen": [],
+      "sequence": null,
+      "nightVision": true,
+      "shots": [
+        "review-wall-front5.png"
+      ],
+      "before": [
+        "assets/sp7a/review-wall-front5.png"
+      ],
+      "note": "SP7a's water-wall front at its eye (SP7a Task 47), unchanged: the front before SP7f (assets/sp7a) and on SP7f's water (assets/sp7f), night vision as SP7a shot it"
+    },
+    "floodedCeiling2": {
+      "x": 189,
+      "y": 25.4,
+      "z": -147,
+      "yaw": 194.4,
+      "pitch": -35.4,
+      "profile": "archipelago",
+      "from": "SP7B_POSES.floodedCeiling2",
+      "action": [],
+      "seen": [],
+      "sequence": null,
+      "nightVision": true,
+      "shots": [
+        "review-flooded-ceiling2.png"
+      ],
+      "before": [
+        "assets/sp7b/review-flooded-ceiling2-fancy.png"
+      ],
+      "note": "SP7b's flooded pocket whose ceiling steps, unchanged; before: SP7b's Fancy shot"
+    },
+    "coastFancy1": {
+      "x": 432.8,
+      "y": 72.7,
+      "z": 13.3,
+      "yaw": 90,
+      "pitch": -65,
+      "profile": "archipelago",
+      "from": "SP7B_POSES.coastFancy1",
+      "action": [],
+      "seen": [],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-coast-fancy1.png"
+      ],
+      "before": [
+        "assets/sp7b/review-coast-fancy1-fancy.png"
+      ],
+      "note": "the user's coast screenshot's eye (SP7b), unchanged; before: SP7b's Fancy shot; the coast's filled hollows (spec §5 D5)"
+    },
+    "coastFancy2": {
+      "x": 209.2,
+      "y": 65.6,
+      "z": -76.3,
+      "yaw": 290,
+      "pitch": -20,
+      "profile": "archipelago",
+      "from": "SP7B_POSES.coastFancy2",
+      "action": [],
+      "seen": [],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-coast-fancy2.png"
+      ],
+      "before": [
+        "assets/sp7b/review-coast-fancy2-fancy.png"
+      ],
+      "note": "the user's second coast screenshot's eye (SP7b), unchanged; before: SP7b's Fancy shot"
+    },
+    "inlandPond": {
+      "x": 690.5,
+      "y": 87.5,
+      "z": -191.5,
+      "yaw": 277.6,
+      "pitch": -67.4,
+      "profile": "default",
+      "from": "scan",
+      "action": [],
+      "seen": [],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-inland-pond.png"
+      ],
+      "before": [],
+      "note": "inland hollows filled to y 63 (spec §5 D5) over x 664 … 712, z −220 … −180 in seed '42' default (16, -16): the eye is the dry voxel 8 … 30 above the water's surface there (its 288 surface voxels: wet, open above), 12 … 34 from their centroid, its 3 × 3 × 3 open, seeing the most surface voxels on clear lines (144 of the 144 sampled), facing their centroid; open sky"
+    },
+    "seam": {
+      "x": 172.5,
+      "y": -10.5,
+      "z": 202.5,
+      "yaw": 236,
+      "pitch": -70.8,
+      "profile": "cave_heavy",
+      "from": "scan",
+      "action": [
+        {
+          "at": [
+            166,
+            -16,
+            207
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            166,
+            -16,
+            207
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "seen": [
+        {
+          "state": 0,
+          "fluid": 0
+        },
+        {
+          "state": 0,
+          "fluid": 0
+        }
+      ],
+      "sequence": [
+        0,
+        30
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-seam-0s.png",
+        "review-seam-30s.png"
+      ],
+      "before": [],
+      "note": "one of the cut fronts still left at a seam (spec §5 D2; scans.seam): its last voxel (166, -16, 208), falling water cut at the open cave air (166, -16, 207) beside it; stone then air there at once leaves the terrain as generated and touches the front, which then runs on (704 voxels predicted by the uncapped settle from it); the eye in the cave's air 5 … 14 from the front's voxels, the open voxel and the predicted run within 10 blocks of it, its 3 × 3 × 3 open, seeing the open voxel and all 54 of those, facing their centroid (a first eye that faced the whole run, 704 voxels, left the front out of frame); night vision (no sky)"
+    },
+    "bigRim": {
+      "x": -798.5,
+      "y": 183.5,
+      "z": 15.5,
+      "yaw": 268.5,
+      "pitch": -78.1,
+      "profile": "amplified",
+      "from": "scan",
+      "action": [
+        {
+          "at": [
+            -806,
+            176,
+            15
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -806,
+            176,
+            15
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 30
+        }
+      ],
+      "seen": [
+        {
+          "state": 1,
+          "fluid": 0
+        },
+        {
+          "state": 1,
+          "fluid": 0
+        }
+      ],
+      "sequence": [
+        0,
+        25,
+        60
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-big-rim-0s.png",
+        "review-big-rim-25s.png",
+        "review-big-rim-60s.png"
+      ],
+      "before": [],
+      "note": "the rim of a lake over 1,000 voxels with the largest predicted flow in Task 4's four regions (scans.bigRim): stone (-806, 176, 15) between the lake (2,041 voxels, top y 179) on its -z side and open air on its +z side; broken at 0 s its predicted flow is 1,357 voxels; stone again at 30 s, so the stream pulls back; the eye 6 … 24 from the rim and the predicted flow within 14 blocks of it, its 3 × 3 × 3 open, seeing the rim and all 40 of those, facing their centroid; night vision (rock overhead)"
+    },
+    "floatingBreak": {
+      "x": -178.5,
+      "y": 51.5,
+      "z": -169.5,
+      "yaw": 20,
+      "pitch": -44.9,
+      "profile": "floating_islands",
+      "from": "scan",
+      "action": [
+        {
+          "at": [
+            -175,
+            49,
+            -180
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 0
+        }
+      ],
+      "seen": [
+        {
+          "state": 1,
+          "fluid": 0
+        }
+      ],
+      "sequence": [
+        0,
+        60
+      ],
+      "nightVision": true,
+      "shots": [
+        "review-floating-break-0s.png",
+        "review-floating-break-60s.png"
+      ],
+      "before": [],
+      "note": "floating_islands' break (-175, 49, -180) (Task 4's REST_SITES; spec §5 D3: it never came to rest before SP7f): stone between a lake's source on its -z side (14,205-voxel body) and open air on its +z side, broken at 0 s (637 voxels predicted); the eye as bigRim's, seeing the break and all 57 predicted flow voxels within 14 blocks of it; night vision (an island overhead)"
+    },
+    "lowLakeRim": {
+      "x": -3705.5,
+      "y": 88.5,
+      "z": 1435.5,
+      "yaw": 92.5,
+      "pitch": -70.8,
+      "profile": "default",
+      "from": "scan",
+      "action": [],
+      "seen": [],
+      "sequence": null,
+      "nightVision": false,
+      "shots": [
+        "review-low-lake-rim.png"
+      ],
+      "before": [],
+      "note": "the rim of the lake at y 61 (spec §5 D5: lakes below sea level keep today's rule at their rims) over x −3736 … −3680, z 1412 … 1462: the eye the dry voxel 8 … 30 above the box's shore (its 891 open voxels at y 62 … 64 on solid ground), 12 … 34 from their centroid, its 3 × 3 × 3 open, seeing 149 of 149 sampled on clear lines, facing their centroid; open sky. A window of 9 × 8 chunks at (−236, 86), decorated inside"
+    },
+    "springFall": {
+      "x": -632,
+      "y": 99.5,
+      "z": -100,
+      "yaw": 301.4,
+      "pitch": -9.5,
+      "profile": "amplified",
+      "from": "SP7D_POSES.springFall",
+      "action": [
+        {
+          "at": [
+            -653,
+            105,
+            -113
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 0
+        },
+        {
+          "at": [
+            -653,
+            100,
+            -113
+          ],
+          "state": 1,
+          "fluid": 0,
+          "afterS": 2
+        },
+        {
+          "at": [
+            -653,
+            105,
+            -113
+          ],
+          "state": 0,
+          "fluid": 0,
+          "afterS": 20
+        }
+      ],
+      "seen": [
+        {
+          "state": 0,
+          "fluid": 17
+        },
+        {
+          "state": 0,
+          "fluid": 24
+        },
+        {
+          "state": 0,
+          "fluid": 17
+        }
+      ],
+      "sequence": [
+        5,
+        25,
+        45
+      ],
+      "nightVision": false,
+      "shots": [
+        "review-spring-fall-5s.png",
+        "review-spring-fall-25s.png",
+        "review-spring-fall-45s.png"
+      ],
+      "before": [
+        "assets/sp7d/review-spring-fall-5s.png",
+        "assets/sp7d/review-spring-fall-25s.png",
+        "assets/sp7d/review-spring-fall-45s.png"
+      ],
+      "note": "SP7d's link and action again (SP7b's waterfall1, its eye SP7A_EYES'): stone into the outlet at 0 s, stone into the cut fall's column at 2 s, the outlet to air at 20 s; before: SP7d's shots at the same seconds"
+    }
+  }
+}
