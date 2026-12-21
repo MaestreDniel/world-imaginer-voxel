@@ -883,6 +883,9 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   // column, cyclic. Recorded against master's D ≤ 3 / 8 ms (gated in SP8b), only the ratio gated. SP7b §13.3: re-measured
   // with SP7b's D, whose settle runs in two phases where its window holds a spring and whose step 2b runs the arrival
   // BFS (`arrivalTable`) for a column holding spring flow; each column's springs and reveal entries are logged.
+  // SP7f (rulings R32): the row reads a warm seed memo. `decorateStage`'s memo (`resetSeedMemo`) is never emptied here,
+  // so a timed call finds most of its 5 × 5's seed lists scanned by an earlier call (the probe, the warm-up, a
+  // neighbour's run), not as a column's first D in a fresh worker reads them.
   const decGen = createGenContext(seedFromInput('42'), DEFAULTS);
   const decStore = createStore({ shared: true });
   const settle0 = SETTLE_WINDOWS[0]!;
