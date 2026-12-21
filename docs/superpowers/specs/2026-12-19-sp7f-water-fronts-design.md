@@ -434,6 +434,66 @@ Every window and pose that was found by scanning the old water, read again on SP
 
 **F2 is still the worst.** Updates to rest: the full paste 196.1 M in 767,311 ticks (219.3 M in 857,834 at its scan), the quick one 21.5 M in 245,136 ticks (as before), the permanent breach 1,627 in 280 ticks (671 in 187 at its scan). The dearest break known, amplified's (−752, 82, −243), takes 739,797, so no break is heavier than a paste. The paste is also still the heaviest of SP7d's scan: its next three, run again the same way, read 190.2 M (floating_islands' side breach, 211.8 M before), 178.7 M (default (−16, −16), 182.0 M) and 174.4 M (cave_heavy (−16, −16), 177.4 M), each at rest with nothing parked. The quick flood reads the same, so the fall is the regions' generated water and not the engine's rule for pasted water.
 
+### Before the push (Task 20)
+
+The full reading of the generator and simulation of 94cd9065 (block 2 before Task 21: `GENERATOR_VERSION` still 10, 'SP7f' not yet in `STARTED_SPS`, so the new rows are read from their records), on the laptop, 2026-12-20 23:35 to 2026-12-21 02:07, every heavy command alone. Clock check before it (23:32): AC on, 6 threads 4.10 GHz, 20 threads 2.38 GHz at 58 °C. Beside each figure, Task 5's "before" where one exists.
+
+**The gates.** `npm run typecheck && npm test`: 8,664 passed, 5 failed, all group A (the four goldens `sp3e.region.T.archipelago`, `sp6b.region.T.biomes`, `sp7a.region.D.water`, `sp7a.springs`, and `revealTable.test.ts`' digest of `sp7a.region.D.water`). Every metric file alone on quick and on full (the caves once per group at 2 workers; full 68 min): all green. The rows that wait for 'SP7f', read from `.out/` after every run: 8 of 8 within their bounds on quick and on full, 4 of 4 on fast. The goldens' four lines: only group A red, `goldensMerge` lists exactly the four keys above, `test/goldens.json` unchanged.
+
+| Part | Quick | Full | Bound |
+|---|---|---|---|
+| `R5.waterQuadsPerFace` | 0.2809 | 0.2952 | 0.30 (approval I not used) |
+| `C7.extraVoxels`; `C7.waterWall` | 0; 0 | 0; 0 | 0; 0 |
+| Seams, columns / voxels / fronts: default | 14 / 951 / 8 | 19 / 1,574 / 13 | the pins |
+| presets | 7 / 447 / 5 | 45 / 5,481 / 44 | |
+| biomes | 20 / 2,099 / 10 | 38 / 3,833 / 21 | |
+| `A2.flowClass` (flows; `flowMissing`) | 0 of 198,139 (0 / 37 / 844) | 0 of 402,033 (0 / 42 / 883) | 0 |
+| `F1.restState` | 0 (amplified) | 0 (four sites) | 0 |
+| `B4.filledHollowShare`; `B4.landTopsBelowSea` | 0.01994; 0.00107 | 0.01943; 0.00115 | 0.023; 0.01 |
+| `DT1.settleReference`, `settleIsolated`, `F4.finalBytes` | 0 | 0 (DT1's four windows) | 0 |
+| `F4.truncatedColumns`; `A5.springsTruncated` | 0; 0 of 22 | 0; 0 of 69 | 0; 0 |
+| `A5.waterfalls` | 41.7 | 41.7 | 25-100 |
+| Mesher, amplified's and floating_islands' caves regions revealing | 0 throws, 900 + 900 columns | the same | 0 |
+
+**The water at rest, full** (`.out/F1.restPhases.json`, as in "Before"): every phase of the four sites at rest, with 0 voxels short, behind small water, sourceless or under small water, and 0 changed off a seam. The two breaks that never rested now rest: amplified (−594, 72, −21) after 2,428 ticks and 487,328 updates (8,000 and 996,266 before), floating_islands (−175, 49, −180) after 2,975 ticks and 556,048 updates (8,000 and 1,031,664). The wakes change only seams: default 199 voxels, amplified 0, floating_islands 305, the biome region 854. One voxel reads weaker after default's edits, which `restState` does not count. The small fixtures now rest: the pump after 50 ticks and 44 writes, 5 changed voxels holding permanent water (not at rest before, 5,995 writes); the stall after 70 ticks, and with the plug broken after 40 ticks and 6 writes, 6 of them changed and permanent (5,964 writes before); the mixed pool in 15, 5 and 5 ticks, 0 changed and permanent.
+
+**The places** (plain Node on the generator's own output): `wallFront5` runs from (−107, 62, −27) to y 46 in 81 voxels; `floodedCeiling2` from (180, 13, −144) to y −45 in 445 voxels; `coastFancy2` 0 dry of 493 low positions, none flowing at 63; `coastFancy1` 5 dry of 233, all five cave-tagged air (x 441-445, z 15), none flowing at 63. As the prototype read them.
+
+**The cost.** Decorate, ms per column, 784 columns a region, the same tools as Task 5; *no memo* is plain Node with the memo cleared before each column. In brackets, Task 5's p99.
+
+| Region (quick) | Bench p50 | p99 | worst | Plain Node p50 | p99 | worst | No memo p99 |
+|---|---|---|---|---|---|---|---|
+| '42' default (−16, −16) | 1.18 | 3.27 (2.30) | 9.18 | 1.30 | 3.35 (3.02) | 10.18 | 5.82 |
+| '42' default (16, −16) | 1.17 | 3.47 (2.35) | 4.29 | 1.26 | 3.33 (2.78) | 4.05 | 4.64 |
+| '42' large_biomes | 1.16 | 3.22 (2.34) | 4.87 | 1.27 | 3.23 (2.80) | 6.18 | 5.76 |
+| '1' default (−16, −16) | 1.17 | 4.68 (2.46) | 19.00 | 1.31 | 4.48 (3.11) | 20.51 | 7.33 |
+| '1' default (16, −16) | 1.25 | 2.23 (1.91) | 2.54 | 1.38 | 2.18 (2.39) | 2.54 | 3.83 |
+| '1' large_biomes | 1.10 | 2.64 (2.12) | 2.91 | 1.19 | 2.68 (2.50) | 2.97 | 4.54 |
+| archipelago | 1.13 | 2.89 (2.32) | 3.48 | 1.23 | 2.81 (2.98) | 3.34 | 5.13 |
+| **amplified** | 1.02 | **5.98** (3.56) | 11.65 | 1.10 | **6.47** (4.67) | 13.60 | 10.39 |
+| floating_islands | 1.09 | 2.73 (2.12) | 8.24 | 1.24 | 3.33 (2.69) | 10.50 | 4.45 |
+| cave_heavy (−16, −16) | 1.26 | 3.37 (2.40) | 16.90 | 1.43 | 3.90 (3.14) | 21.24 | 6.50 |
+| cave_heavy (16, −16) | 1.26 | 3.90 (2.59) | 4.69 | 1.41 | 4.37 (3.28) | 5.18 | 5.87 |
+| biome region | 1.08 | 2.41 (1.93) | 7.21 | 1.20 | 2.77 (2.56) | 8.61 | 4.15 |
+
+Every region is under 8 ms at p99 in both columns (R16), with the memo; without it amplified reads 10.39. `decorate.column` (the default columns, a warm memo): p99 1.66 and 2.35 ms on two runs. T: `terrain.real` p50 9.91 / p99 15.17 ms (bounds 13 / 20), `terrain.islands` 11.09 / 18.65 (14.5 / 26.5); over every column of floating_islands' quick region in plain Node, p99 27.0 ms and worst 58.9 at (−21, 0), against 22.5 and 32.1 on e76cbb7b's code.
+
+| Reading | Before (Task 5) | Now | Limit |
+|---|---|---|---|
+| Load RD 12: CPU, s; wall, s; store, MiB | 37.3; 5.3; 99.2 | 41.1 (41.1-41.5); 5.8; 114.5 | 41.8; —; 119.2 |
+| Load RD 16 | 54.1; 8.0; 158.0 | 59.0 (58.8-59.7); 8.7; 176.3 | 60.6; —; 178.0 |
+| Columns at the first fill, T / D / L / MESH, RD 12; RD 16 | 825 / 705 / 593 / 489; 1,293 / 1,141 / 997 / 861 | 953 / 705 / 593 / 489; 1,453 / 1,141 / 997 / 861 | — |
+| `sim.tick`, bench, p50 / p95 / p99, ms (three runs) | 0.573 / 1.19 / 1.84 (e76cbb7b, read again now) | 0.751-0.755 / 1.42-1.46 / 1.75-1.80 | p95 4 |
+| `sim.tick`'s kernel ratio in `npm run bench` | within 1.3 × baseline | **1,178,075 > 1.3 × 891,605 (1.32 ×): fails** | 1.3 × |
+| `sim.classify`, p50 / p95 / p99, ms; class cache p95 / max, bytes | 3.97 / 13.47 / 17.08; 368,640 / 516,096 (e76cbb7b) | 3.93 / 11.41 / 14.24; 221,184 / 294,912 | recorded |
+| Longest tick, paste, the first 1,202 busy ticks | 9.56 (9.37-9.57) | 9.43 (9.24-10.10) | 9.56 |
+| Longest tick, breach, the first 67 busy ticks | 42.2 (42.2-42.8) | 13.90 (13.67-13.94) | 42.2 |
+| The breach to rest | 67 busy ticks, at rest at tick 150 | 76 busy ticks, 1,627 updates, at rest at tick 255; longest 13.94 | — |
+
+Loading holds one more ring of T, as §6.2 asks: +10.2 % CPU and +15.3 MiB at RD 12, +9.1 % and +18.3 MiB at RD 16, all within the limits. `sim.tick` is within P1's 4 ms, but its median is 32 % above SP7d's recorded baseline, so the full bench's regression gate fails on that row by 1.6 %; e76cbb7b's code, read the same night, sits on the baseline (0.573 ms). This one goes to the user. 300 voxels parked for a missing class delay no other water (`fluidSim.test.ts`, R47; 19 ms).
+
+Not read here: the GPU cells and the frames (Task 23), and the smoke (Task 19 ran it: 639 of 640).
+
 ## Threshold log
 
 In SP7d's format: one line per change, naming TIGHTEN or LOOSEN and its approval. Every new row is `activeFrom: 'SP7f'`: recorded until 'SP7f' joins `STARTED_SPS` in block 2's push (§14). Readings are the final build's, default / presets / biomes where a group is not named.
