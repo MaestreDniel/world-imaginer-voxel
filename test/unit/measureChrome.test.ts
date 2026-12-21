@@ -762,11 +762,15 @@ describe('measureChrome: the leg run\'s errors and warnings (SP7f §10; SP7d Tas
     o[path.at(-1)!] = hi + 1;
     return page;
   };
-  /** A fake page per unit: each run of `unit` answers the next of `answers[unit]` (a JSON, or an Error thrown). */
-  const fakeIo = (answers: Partial<Record<BenchUnit, ReadonlyArray<unknown>>>): LegIo & { readonly calls: BenchUnit[] } => {
+  /**
+   * A fake page per unit: each run of `unit` answers the next of `answers[unit]` (a JSON, or an Error thrown); `dead`
+   * is the page's state after each call (`PageWatch.dead`), null by default.
+   */
+  const fakeIo = (answers: Partial<Record<BenchUnit, ReadonlyArray<unknown>>>, dead: (calls: readonly BenchUnit[]) => string | null = () => null): LegIo & { readonly calls: BenchUnit[] } => {
     const calls: BenchUnit[] = [];
     return {
       calls,
+      dead: () => dead(calls),
       run: async (unit) => {
         const k = calls.filter((c) => c === unit).length;
         calls.push(unit);
@@ -792,10 +796,24 @@ describe('measureChrome: the leg run\'s errors and warnings (SP7f §10; SP7d Tas
     expect(Object.keys(r.units)).toEqual(['L0-L6', 'LW', 'L15']);
     expect(legExitCode(r)).toBe(1);
     expect(log.some((l) => l.startsWith('LW: error again: boom again'))).toBe(true);
-    // A run whose page could not answer (the poll's timeout, the tab lost) is the unit's error too.
-    const lost = await runLegs(fakeIo({ 'L0-L6': [new Error('no result within 25 min'), new Error('no result within 25 min')] }), ['L0-L6']);
-    expect(lost.errors).toEqual({ 'L0-L6': 'no result within 25 min' });
-    expect(legExitCode(lost)).toBe(1);
+    // A live page that gave no result (the poll's timeout) is the unit's error too.
+    const late = await runLegs(fakeIo({ 'L0-L6': [new Error('no result within 25 min'), new Error('no result within 25 min')] }), ['L0-L6']);
+    expect(late.errors).toEqual({ 'L0-L6': 'no result within 25 min' });
+    expect(legExitCode(late)).toBe(1);
+  });
+
+  test('a page or Chrome lost stops the leg run: it rejects with the reason and runs no later unit (Step 3b, tools-runlegs)', async () => {
+    // The tab crashed during LW: LW is not re-run against the dead target, and L15 never runs.
+    const crashed = fakeIo(
+      { 'L0-L6': [inBand('L0-L6')], LW: [new Error('no result: the page crashed (Inspector.targetCrashed)')], L15: [inBand('L15')] },
+      (calls) => (calls.includes('LW') ? 'the page crashed (Inspector.targetCrashed)' : null),
+    );
+    await expect(runLegs(crashed, ['L0-L6', 'LW', 'L15'])).rejects.toThrow(/LW: the page can no longer answer \(the page crashed \(Inspector\.targetCrashed\)\); the leg run stops: no result: the page crashed/);
+    expect(crashed.calls).toEqual(['L0-L6', 'LW']);
+    // Chrome exited between two units: the next unit does not start.
+    const exited = fakeIo({ 'L0-L6': [inBand('L0-L6')], LW: [inBand('LW')] }, (calls) => (calls.length > 0 ? 'Chrome exited (0) during the run' : null));
+    await expect(runLegs(exited, ['L0-L6', 'LW'])).rejects.toThrow(/LW: the page can no longer answer \(Chrome exited \(0\) during the run\); the leg run stops/);
+    expect(exited.calls).toEqual(['L0-L6']);
   });
 
   test('a unit out of band then in band keeps its first JSON in firstRuns and exits 0; an error then in band too', async () => {

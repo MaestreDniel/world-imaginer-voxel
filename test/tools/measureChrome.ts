@@ -35,7 +35,7 @@
  *    a new world created from the start screen (`newWorldLeg`) and its end page, each a fresh page load polled for its
  *    own result, recording each pair load's machine telemetry
  *    (`machineTelemetry`; `runEnter`), and summarises them (`enterSummary`); a bench leg run (`--legs`, SP7d spec §6.2)
- *    loads one fresh page per unit (`unitRoutePath`) in the same tab, each polled for its own result (`runLegs`); the link
+ *    loads one fresh page per unit (`unitRoutePath`) in the same tab, each polled for its own result (`runLegs`, which stops once the page or Chrome is lost); the link
  *    route opens the link with the test hook at the RD (`linkPath`), waits until its disc is filled and no reveal is
  *    active, then reads LINK_FRAMES requestAnimationFrame intervals (`linkFrames`);
  * 7. it adds who measured, the load averages, the Chrome version, the window (warning when it left eDP-1), the viewport,
@@ -674,6 +674,8 @@ export function scriptFile(page: Readonly<Record<string, unknown>>, tool: ToolFi
 /** One unit's page JSON text, from a fresh page load (`main`'s CDP loop; a fake in the tests). It rejects when no result came. */
 export interface LegIo {
   run(unit: BenchUnit): Promise<string>;
+  /** Why the page can no longer answer (`PageWatch.dead`: Chrome exited, the tab crashed, DevTools detached), or null. */
+  dead(): string | null;
 }
 
 /**
@@ -699,7 +701,9 @@ function errorOf(page: unknown): string | null {
  * out of band, or in error (a published `{ error }`, or a page that gave no result: its parts are missing, so it is out
  * of band too), is run once more, its first JSON kept under `firstRuns`; still out of band, the log says to escalate to
  * the whole script (data, never a gate); in error again, the unit is in `errors` (SP7d Task 8's M-2) and the other units
- * still run. `log` receives each line the tool prints.
+ * still run. A page or Chrome lost (`io.dead()`, before a unit or after its error) is no unit's error: the run rejects
+ * with the reason and no later unit runs against the dead target (Step 3b, tools-runlegs). `log` receives each line the
+ * tool prints.
  */
 export async function runLegs(io: LegIo, legs: readonly BenchUnit[], log: (line: string) => void = () => undefined): Promise<LegRun> {
   const units: Partial<Record<BenchUnit, unknown>> = {};
@@ -707,12 +711,19 @@ export async function runLegs(io: LegIo, legs: readonly BenchUnit[], log: (line:
   const bandVerdicts: Partial<Record<BenchUnit, UnitBandVerdict & { readonly rerun: boolean }>> = {};
   const errors: Partial<Record<BenchUnit, string>> = {};
   const intervals: Partial<Record<BenchUnit, number | null>> = {};
+  const lost = (unit: BenchUnit, why: string, error: string | null) =>
+    new Error(`${unit}: the page can no longer answer (${why}); the leg run stops${error === null ? '' : `: ${error}`}`);
   const once = async (unit: BenchUnit, again: boolean): Promise<{ readonly page: unknown; readonly error: string | null }> => {
+    const before = io.dead();
+    if (before !== null) throw lost(unit, before, null);
     let page: unknown;
     try {
       page = JSON.parse(await io.run(unit));
     } catch (e) {
-      page = { error: e instanceof Error ? e.message : String(e) };
+      const message = e instanceof Error ? e.message : String(e);
+      const why = io.dead();
+      if (why !== null) throw lost(unit, why, message);
+      page = { error: message };
     }
     const error = errorOf(page);
     log(`${unit}: ${error === null ? benchLine(page) : `error${again ? ' again' : ''}: ${error}`}`);
@@ -1460,10 +1471,11 @@ async function main(argv: readonly string[]): Promise<number> {
       const page = cdp;
       const run = await runLegs({
         run: async (unit) => {
-          await evaluate(page, 'delete window.__wiBench; true');
+          // Raced against the page lost: a send on a closed socket would wait out its whole bound (Step 3b).
+          await Promise.race([evaluate(page, 'delete window.__wiBench; true'), watch.lost]);
           const unitUrl = new URL(unitRoutePath(a, unit), server.url).href;
           console.log(`navigating to ${unitUrl}`);
-          await call(page, 'Page.navigate', { url: unitUrl });
+          await Promise.race([call(page, 'Page.navigate', { url: unitUrl }), watch.lost]);
           return pollResult({
             read: () => Promise.race([evaluate<string | null>(page, readResult({ ...a, route: 'bench' })), watch.lost]),
             dead: watch.dead,
@@ -1472,6 +1484,7 @@ async function main(argv: readonly string[]): Promise<number> {
             timeoutMs: RESULT_TIMEOUT_MS,
           });
         },
+        dead: watch.dead,
       }, a.legs, (line) => console.log(line));
       const loadAvg1After = loadavg()[0]!;
       const viewport = await evaluate<Viewport>(cdp, READ_VIEWPORT);
