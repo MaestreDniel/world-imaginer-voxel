@@ -232,9 +232,9 @@ const ARCH_CODE_PATHS: readonly string[] = ['test/arch/scan.ts', 'test/arch/impa
 
 /**
  * Docs: `docs/**` and `*.md` at any depth (`changes.mjs`' rule), except a spec asset JSON a metric reads (a gated input:
- * g1 reads the committed Chrome cells, F2's `tickP95Ms` (`fluidSimF2.metric.ts`) `assets/sp7d/sim-tick.json`); and
- * `test/arch/**` but `ARCH_CODE_PATHS` (no `test/**` file imports them; the arch tests run on every path). SP7d spec
- * §7.1, lever E.
+ * g1 reads the committed Chrome cells, F2's `tickP95Ms` (`fluidSimF2.metric.ts`) `assets/sp7f/sim-tick.json`,
+ * SIM_TICK); and `test/arch/**` but `ARCH_CODE_PATHS` (no `test/**` file imports them; the arch tests run on every
+ * path). SP7d spec §7.1, lever E.
  */
 export function isDocPath(path: string): boolean {
   if (path.startsWith('test/arch/')) return !ARCH_CODE_PATHS.includes(path);

@@ -1079,7 +1079,11 @@ const LINK_FRAMES_PROBE = `new Promise((resolve) => {
   };
   requestAnimationFrame(step);
 })`;
-/** Chrome's JS heap in use, MiB (`performance.memory`, Chrome only; rulings R60: the page's memory at RD 12), else null. */
+/**
+ * The main thread's V8 heap in use, MiB (`performance.memory.usedJSHeapSize`, Chrome only, coarsely bucketed), else null:
+ * main-thread V8 heap only (no worker heaps, no SharedArrayBuffers, no GPU memory); information (rulings R61). R60's
+ * reading is the RD 12 bench cell's `stream` heapMB/sabMB/gpuMB.
+ */
 const READ_HEAP_MB = '(performance.memory === undefined ? null : performance.memory.usedJSHeapSize / 1048576)';
 /**
  * The link's wait's bounds (tool timeouts, not gates): the poll, the faster poll while a reveal start is awaited, how long
@@ -1539,7 +1543,8 @@ async function main(argv: readonly string[]): Promise<number> {
     }
     if (a.route === 'link') {
       // Frames at a review link (SP7f spec §10; never a gated cell): the link with the test hook at the RD, its disc
-      // filled and no reveal active, then LINK_FRAMES rAF intervals and the page's JS heap.
+      // filled and its reveals ended (`waitLinkReady`), then LINK_FRAMES rAF intervals and the main thread's V8 heap
+      // (information only, R61).
       const path = linkPath(a);
       const linkUrl = new URL(path, server.url).href;
       console.log(`navigating to ${linkUrl}`);
