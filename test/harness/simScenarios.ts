@@ -506,6 +506,8 @@ export function createScenarioSim(s: SimScenario, log?: TickLog): FluidSim {
     world: engineWorld(world),
     classOf: (x, y, z) => world.classOf(x, y, z),
     lacked: () => NaN,
+    // A world built whole: every column decorated.
+    decorated: () => true,
     drain: createDrainMaps(),
     openWater: (x, y, z) => world.openWater(x, y, z),
     ...(log === undefined ? {} : { log }),
@@ -849,10 +851,15 @@ export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   if (o.diff !== undefined) for (const [key, d] of o.diff) diffs.setColumn(colKeyCx(key), colKeyCz(key), d);
   const scratch = createEditScratch();
   const sampler = createSimSampler(createGenContext(seedFromInput(o.seed), params));
+  // Unlike `buildEngine` (`store.hasFinal`, Task 23a), every column with a proto counts as decorated here, as before
+  // Task 23a: wiring `hasFinal` can move the metric figures this run feeds (the T-only margin of the region), so it
+  // waits for its own measured change (Task 23a review, Minor 1).
+  const decorated = (): boolean => true;
   const perm = createPermanence({
     proto: (cx, cz) => store.proto(cx, cz),
     hasProto: (cx, cz) => store.hasProto(cx, cz),
     generated: (cx, cz) => store.generated(cx, cz),
+    decorated,
     sample: (cx, cz) => sampler(cx, cz),
   });
   const now = (): number => performance.now();
@@ -873,7 +880,7 @@ export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   const maxUpdates = o.maxUpdates ?? SIM_MAX_UPDATES;
   const drain = createDrainMaps();
   const sim = createFluidSim({
-    world: access, classOf: perm.classOf, lacked: () => perm.lacked, drain, classReady: perm.tickReady,
+    world: access, classOf: perm.classOf, lacked: () => perm.lacked, drain, classReady: perm.tickReady, decorated,
     openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys), classes, maxUpdates,
   });
   if (o.disc !== null) sim.setDisc(o.cx0 + (o.w >> 1), o.cz0 + (o.h >> 1), o.disc);

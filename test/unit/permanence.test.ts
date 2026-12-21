@@ -101,6 +101,7 @@ function fakeWorld() {
     proto: (cx, cz) => { calls.proto++; return hasProto(cx, cz) ? column(cx, cz, false) : null; },
     hasProto: (cx, cz) => { presence.calls++; return hasProto(cx, cz); },
     generated: (cx, cz) => { calls.generated++; return hasProto(cx, cz) ? column(cx, cz, true) : null; },
+    decorated: () => true,
     sample: (cx, cz) => {
       calls.sample++;
       const s = samples.get(`${cx},${cz}`);

@@ -1219,7 +1219,7 @@ class Engine implements FluidSim {
     this.log = o.log ?? null;
     this.drain = o.drain;
     this.classReady = o.classReady ?? (() => true);
-    this.decorated = o.decorated ?? (() => true);
+    this.decorated = o.decorated;
     this.onColumnGone = o.onColumnGone ?? null;
     this.keepDrain = o.keepDrain !== false;
     this.openWater = o.openWater !== undefined ? o.openWater.bind(o) : null;
@@ -2251,9 +2251,10 @@ export interface FluidSimOptions {
   /**
    * Whether column (cx, cz) is decorated (the store's `hasFinal`, as the classifier's `decorated` input): an entry
    * asleep for a column the classifier lacked (an even code) wakes when it holds its proto and is decorated, not on its
-   * proto alone (SP7f Task 23a); default always.
+   * proto alone (SP7f Task 23a). Required, so that no wiring leaves it out unseen (as `lacked`, rulings R50): a world
+   * built whole passes `() => true`.
    */
-  decorated?: (cx: number, cz: number) => boolean;
+  decorated: (cx: number, cz: number) => boolean;
   /** Whether the drain maps keep their grids across ticks; default true (false: a test hook, every grid read again). */
   keepDrain?: boolean;
   /** Called (with the stepper's `dropColumn`) when a parking check finds a column without its proto (`Permanence.drop`). */

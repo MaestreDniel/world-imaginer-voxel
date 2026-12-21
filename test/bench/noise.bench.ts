@@ -286,6 +286,8 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
     const ctxHeapMiB = mib(process.memoryUsage().heapUsed - ctxHeap0);
     const clsInputs: PermanenceInputs = {
       proto: (cx, cz) => fstore.proto(cx, cz), hasProto: (cx, cz) => fstore.hasProto(cx, cz), generated: (cx, cz) => fstore.generated(cx, cz),
+      // Every column with a proto counts as decorated, as before Task 23a (the bench's figures stay comparable).
+      decorated: () => true,
       sample: (cx, cz) => clsSampler(cx, cz),
     };
     /** Per call (probe and warm-up included, dropped below): its searches' ms and visits, the walk's visits, the cache's bytes. */

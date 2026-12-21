@@ -102,9 +102,10 @@ export interface PermanenceInputs {
   /**
    * Whether the column is decorated (`store.hasFinal`, a table lookup, SP7f Task 23a): below Decorated `generated`
    * answers the proto's fluid, not D's, and rule 2 reads the column as missing (spec §7.2: the walk never guesses).
-   * Absent: every column whose `generated` answers is decorated (worlds built whole).
+   * Required, so that no wiring leaves it out unseen (as `FluidSimOptions.lacked`, rulings R50): a world built whole
+   * passes `() => true`.
    */
-  decorated?(cx: number, cz: number): boolean;
+  decorated(cx: number, cz: number): boolean;
   /** The column's sample (`createSimSampler`); called at most once per column life. */
   sample(cx: number, cz: number): ColumnSample | null;
 }
@@ -489,8 +490,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   /** The column whose 3 × 3 `win` holds (`colKey`), NaN when released. */
   let winKey = NaN;
   const hasProto = inp.hasProto;
-  /** `inp.decorated`, or every column when the caller gives none. */
-  const decorated = inp.decorated ?? (() => true);
+  const decorated = inp.decorated;
   /** The proto views held per column (`colKey`). */
   const held = new Map<number, ProtoColumn>();
 

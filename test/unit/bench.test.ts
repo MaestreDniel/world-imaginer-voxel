@@ -4864,6 +4864,8 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
       const perm = createPermanence({
         proto: (cx, cz) => store.proto(cx, cz), hasProto: (cx, cz) => store.hasProto(cx, cz),
         generated: (cx, cz) => store.generated(cx, cz), sample: (cx, cz) => sampler(cx, cz),
+        // Every column with a proto counts as decorated, as before Task 23a.
+        decorated: () => true,
       });
       const body = sides.filter(([a, b, c]) => fluidType(view.fluid(rx + a, ry + b, rz + c)) === FLUID_WATER && perm.classOf(rx + a, ry + b, rz + c) === CLASS_PERMANENT);
       expect(body.length, 'permanent water on one side').toBeGreaterThan(0);

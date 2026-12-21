@@ -702,6 +702,8 @@ function measurePermanence(
   const perm = createPermanence({
     proto: (cx, cz) => store.proto(cx, cz),
     hasProto: (cx, cz) => store.hasProto(cx, cz),
+    // `generated` is the settled reference inside the region and null outside it: no column answers a proto's fluid.
+    decorated: () => true,
     generated: (cx, cz) => {
       if (cx < view.cx0 || cx >= view.cx0 + view.w || cz < view.cz0 || cz >= view.cz0 + view.h || !store.hasProto(cx, cz)) return null;
       const key = (cz - view.cz0) * view.w + (cx - view.cx0);

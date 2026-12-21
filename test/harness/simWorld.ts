@@ -118,6 +118,8 @@ export interface ColumnViews {
   proto(cx: number, cz: number): ColumnView | null;
   generated(cx: number, cz: number): ColumnView | null;
   hasProto(cx: number, cz: number): boolean;
+  /** Always true: the world is built whole, every column decorated (`PermanenceInputs.decorated`, Task 23a). */
+  decorated(cx: number, cz: number): boolean;
 }
 
 /** The array world behind `SimWorld`. */
@@ -309,6 +311,7 @@ class ArrayWorld implements SimWorld {
       proto: (cx, cz) => this.columnView(cx, cz, false, table),
       generated: (cx, cz) => this.columnView(cx, cz, true, table),
       hasProto: (cx, cz) => this.columnInside(cx, cz),
+      decorated: () => true,
     };
   }
 
