@@ -308,13 +308,16 @@ export function unitRoutePath(a: MeasureArgs, unit: BenchUnit): string {
 
 /**
  * The link route's page (SP7f spec §10): the link with the test hook (`wiTest=1`, `__wiTest`'s `filled` and
- * `revealActive`) and the RD (`rd=<rd>`, replacing the link's own), each parameter once.
+ * `revealActive`) and the RD (`rd=<rd>`, replacing the link's own), each parameter once; the link's fragment (the
+ * world's profile and seed, as the spec's §12 links carry it) kept as it is.
  */
 export function linkPath(a: MeasureArgs): string {
-  const q = new URLSearchParams(a.link!.slice(2));
+  const link = a.link!;
+  const hashAt = link.indexOf('#');
+  const q = new URLSearchParams(hashAt < 0 ? link.slice(2) : link.slice(2, hashAt));
   q.set('wiTest', '1');
   q.set('rd', String(a.rd));
-  return `/?${q.toString()}`;
+  return `/?${q.toString()}${hashAt < 0 ? '' : link.slice(hashAt)}`;
 }
 
 /** Does the WebGL renderer string name the expected GPU (Iris, or an NVIDIA RTX)? A software renderer never does. */

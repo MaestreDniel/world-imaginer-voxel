@@ -867,6 +867,11 @@ describe('measureChrome: --route link, frames at a link (SP7f §10)', () => {
     expect(linkPath(parseMeasureArgs(['--route', 'link', '--link', '/?at=1,2&rd=8', '--name', 'x', '--rd', '16']))).toBe('/?at=1%2C2&rd=16&wiTest=1');
     // The world page reads the link's pose and the RD from it (`parseWorldQuery`).
     expect(parseWorldQuery(new URLSearchParams(linkPath(a).slice(1)))).toMatchObject({ at: { x: -128, z: -23 }, y: 64.5, rd: 12 });
+    // A review link as the spec's §12 writes it (`sp7fLink`): its fragment (the profile and seed) is kept as it is.
+    const hash = '#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19';
+    const spec = parseMeasureArgs(['--route', 'link', '--link', `/?at=-128,-23&y=64.5&yaw=80.8&pitch=-5.2&rd=12${hash}`, '--name', 'wallFront5', '--rd', '16']);
+    expect(linkPath(spec)).toBe(`/?at=-128%2C-23&y=64.5&yaw=80.8&pitch=-5.2&rd=16&wiTest=1${hash}`);
+    expect(new URL(linkPath(spec), 'http://localhost/').hash).toBe(hash);
     expect(outputName(a)).toBe('frames-iris-chrome-wallFront5-rd12.json');
     expect(outputName(parseMeasureArgs([...linkArgs.slice(0, -1), '16', '--gpu', 'rtx']))).toBe('frames-rtx-chrome-wallFront5-rd16.json');
     expect(provenanceKeys(a)).toEqual([]);
