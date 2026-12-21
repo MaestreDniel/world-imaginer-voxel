@@ -591,6 +591,18 @@ describe.each([true, false])('shared %s', (shared) => {
     expect(both(0, 0)).toEqual([false, false]);
   });
 
+  test('hasFinal() answers whether final() gives a view: an absent column, a Proto one (whose generated value is the proto\'s), a Decorated one, another column\'s record (SP7f Task 23a)', () => {
+    const s = newStore();
+    const both = (cx: number, cz: number): [boolean, boolean] => [s.hasFinal(cx, cz), s.final(cx, cz) !== null];
+    expect(both(6, 6)).toEqual([false, false]);
+    const { d } = protoThenShare(s, 6, 6);
+    expect(both(6, 6), 'at Proto, D reopened, not committed').toEqual([false, false]);
+    expect(s.generated(6, 6), 'the generated value answers below Decorated').not.toBeNull();
+    d.commit(2);
+    expect(both(6, 6)).toEqual([true, true]);
+    expect(both(70, 6), 'another column\'s record').toEqual([false, false]);
+  });
+
   test('clearGeneratedFluid releases every layer entry and clears the mask; then freeColumn returns the pools to their counts before the column (no leak)', () => {
     const s = newStore();
     warm(s);

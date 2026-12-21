@@ -709,10 +709,14 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   };
   /** The tick engine over the attached store `s` (the module comment's "At `attach`"). */
   const buildEngine = (s: VoxelStore): SimEngine => {
+    // Below Decorated the store's `generated` is the proto's fluid: the classifier and the wake read such a column as
+    // missing (SP7f spec §7.2, Task 23a).
+    const decorated = (cx: number, cz: number): boolean => s.hasFinal(cx, cz);
     const perm = createPermanence({
       proto: (cx, cz) => s.proto(cx, cz),
       hasProto: (cx, cz) => s.hasProto(cx, cz),
       generated: (cx, cz) => s.generated(cx, cz),
+      decorated,
       sample: (cx, cz) => (sampler === null ? null : sampler(cx, cz)),
     });
     const access = createStoreSimAccess(s, diffs, scratch ??= createEditScratch(), perm.classOf, now);
@@ -729,7 +733,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       ready: perm.ready,
     };
     const sim = createFluidSim({
-      world: access, classOf: perm.classOf, lacked: () => perm.lacked, drain: createDrainMaps(), classReady: perm.tickReady,
+      world: access, classOf: perm.classOf, lacked: () => perm.lacked, drain: createDrainMaps(), classReady: perm.tickReady, decorated,
       openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys), classes,
       ...(o.searchBudget === undefined ? {} : { searchBudget: o.searchBudget }),
       ...(o.maxUpdates === undefined ? {} : { maxUpdates: o.maxUpdates }),

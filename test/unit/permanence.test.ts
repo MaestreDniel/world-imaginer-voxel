@@ -933,18 +933,24 @@ describe('rule 2: permanence of flows by the walk upstream (SP7f spec §7.2)', (
     expect(p.stats.walks, 'dropped: walked again').toBe(walks + 1);
   });
 
-  /** `w`'s classifier with the protos and the generated values of the columns in the two sets missing. */
+  /**
+   * `w`'s classifier with the protos and the generated values of the columns in the two sets missing, and the columns
+   * of `undecorated` not yet decorated: their generated value is their proto, as the store's `generated` answers below
+   * Decorated (store.ts, REC_GEN_FLUID_MASK 0 until D's `setGeneratedFluid`), and `decorated` says no.
+   */
   const withHoles = (w: SimWorld) => {
     const views = w.columnViews();
     const noProto = new Set<number>();
     const noGenerated = new Set<number>();
+    const undecorated = new Set<number>();
     const p = createPermanence({
       proto: (cx, cz) => (noProto.has(colKey(cx, cz)) ? null : views.proto(cx, cz)),
-      generated: (cx, cz) => (noGenerated.has(colKey(cx, cz)) ? null : views.generated(cx, cz)),
+      generated: (cx, cz) => (noGenerated.has(colKey(cx, cz)) ? null : undecorated.has(colKey(cx, cz)) ? views.proto(cx, cz) : views.generated(cx, cz)),
       hasProto: (cx, cz) => !noProto.has(colKey(cx, cz)) && views.hasProto(cx, cz),
+      decorated: (cx, cz) => !undecorated.has(colKey(cx, cz)),
       sample: LAKE,
     });
-    return { p, noProto, noGenerated };
+    return { p, noProto, noGenerated, undecorated };
   };
 
   test('`lacked` names the column a missing class waits for: a window\'s, or one the walk reads; none for a sample', () => {
@@ -1101,6 +1107,21 @@ describe('rule 2: permanence of flows by the walk upstream (SP7f spec §7.2)', (
     expect(p.classOf(15, 56, 8)).toBe(CLASS_MISSING);
     noGenerated.clear();
     expect(p.classOf(15, 56, 8)).toBe(CLASS_PERMANENT);
+  });
+
+  test('a column on the path with its proto but not decorated is missing: nothing kept; once decorated, the class (Task 23a)', () => {
+    // The small pond's stream: its source and its last flows lie in column (2, 0), which T has made and D has not.
+    const { p, undecorated } = withHoles(farStream(true));
+    undecorated.add(colKey(2, 0));
+    expect([p.classOf(15, 56, 8), p.lacked]).toEqual([CLASS_MISSING, colKey(2, 0)]);
+    expect(p.stats).toMatchObject({ classified: 0, walks: 0, orphans: 0 });
+    expect(p.classOf(30, 60, 8), 'a flow of column 1 beside it').toBe(CLASS_MISSING);
+    expect(p.stats).toMatchObject({ classified: 0, walks: 0, orphans: 0 });
+    // D runs: the same classifier now walks into it and finds the small pond.
+    undecorated.clear();
+    expect(p.classOf(15, 56, 8)).toBe(CLASS_FINITE);
+    expect(p.classOf(30, 60, 8)).toBe(CLASS_FINITE);
+    expect(p.stats.orphans).toBe(0);
   });
 
   test('walks resumed at a small budget give the classes of instant ones, and spend no more than it', () => {

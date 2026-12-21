@@ -172,7 +172,7 @@
  *   evaluated that met missing data (its own class, as a walk upstream can leave the 9 × 9, `flowWalk.ts`; that of water
  *   that could feed it; or data the joint needs farther down) parks with 0 too, counted in `classifyParked`, and
  *   **sleeps**: it keeps the columns it lacked (`Stepper.lacks`) and is evaluated again when one of them is there (one
- *   look per awaited column at each tick's start) or when a change near it schedules it, so while it waits it takes no
+ *   look per awaited column at each tick's start; a column the classifier lacked is there once decorated, `decorated`) or when a change near it schedules it, so while it waits it takes no
  *   update and marks nothing dirty. Where no column names what is missing it is evaluated again at each tick.
  *   `schedule` into a parked voxel keeps the least remaining delay, into a column outside the disc parks with its delay,
  *   else the heap.
@@ -1108,6 +1108,7 @@ class Engine implements FluidSim {
   readonly log: TickLog | null;
   readonly drain: DrainMaps;
   readonly classReady: (cx: number, cz: number) => boolean;
+  readonly decorated: (cx: number, cz: number) => boolean;
   readonly onColumnGone: ((cx: number, cz: number) => void) | null;
   readonly keepDrain: boolean;
   /** `o.openWater` (null without), the drain view's: `write` compares a write's `drainCell` bits with it. */
@@ -1218,6 +1219,7 @@ class Engine implements FluidSim {
     this.log = o.log ?? null;
     this.drain = o.drain;
     this.classReady = o.classReady ?? (() => true);
+    this.decorated = o.decorated ?? (() => true);
     this.onColumnGone = o.onColumnGone ?? null;
     this.keepDrain = o.keepDrain !== false;
     this.openWater = o.openWater !== undefined ? o.openWater.bind(o) : null;
@@ -1549,7 +1551,7 @@ class Engine implements FluidSim {
       const key = Math.floor(column / 2);
       const cx = KEY_CX(key);
       const cz = KEY_CZ(key);
-      if (column % 2 === 1 ? w.published(cx, cz) : this.hasProto(cx, cz)) there.add(column);
+      if (column % 2 === 1 ? w.published(cx, cz) : this.hasProto(cx, cz) && this.decorated(cx, cz)) there.add(column);
     }
     if (there.size === 0) return;
     for (const [key, m] of this.asleep) {
@@ -2246,6 +2248,12 @@ export interface FluidSimOptions {
   log?: TickLog;
   /** Whether the classifier's data for a tick of column (cx, cz) is present (`Permanence.tickReady`); default always. */
   classReady?: (cx: number, cz: number) => boolean;
+  /**
+   * Whether column (cx, cz) is decorated (the store's `hasFinal`, as the classifier's `decorated` input): an entry
+   * asleep for a column the classifier lacked (an even code) wakes when it holds its proto and is decorated, not on its
+   * proto alone (SP7f Task 23a); default always.
+   */
+  decorated?: (cx: number, cz: number) => boolean;
   /** Whether the drain maps keep their grids across ticks; default true (false: a test hook, every grid read again). */
   keepDrain?: boolean;
   /** Called (with the stepper's `dropColumn`) when a parking check finds a column without its proto (`Permanence.drop`). */

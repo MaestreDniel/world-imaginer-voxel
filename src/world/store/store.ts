@@ -150,6 +150,11 @@ export interface VoxelStore {
   /** The final set, or null unless the record holds (cx, cz) at status ≥ Decorated. */
   final(cx: number, cz: number): ColumnView | null;
   /**
+   * Whether `final(cx, cz)` would answer a view, building none: a table lookup (SP7f Task 23a). Below Decorated,
+   * `generated` answers the proto's fluid, not D's: the sim's walk upstream reads such a column as missing.
+   */
+  hasFinal(cx: number, cz: number): boolean;
+  /**
    * The column's generated value (SP7a D23, §9.3): the proto view, with `fluid`/`sectionFluid` read from the
    * generated-fluid layer in the sections its mask holds (D's settled fluid before the diff overlay); null where
    * `proto` is null.
@@ -830,6 +835,10 @@ export function attachStore(h: StoreHandles, thread = MAIN_THREAD): VoxelStore {
     final(cx, cz) {
       const base = committed(cx, cz, STATUS_DECORATED);
       return base < 0 ? null : view(base, cx, cz, true);
+    },
+
+    hasFinal(cx, cz) {
+      return committed(cx, cz, STATUS_DECORATED) >= 0;
     },
 
     generated(cx, cz) {

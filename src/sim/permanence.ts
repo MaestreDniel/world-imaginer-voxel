@@ -99,6 +99,12 @@ export interface PermanenceInputs {
   hasProto(cx: number, cz: number): boolean;
   /** The column's generated value (`store.generated`; rule 2, Task 12). */
   generated(cx: number, cz: number): ProtoColumn | null;
+  /**
+   * Whether the column is decorated (`store.hasFinal`, a table lookup, SP7f Task 23a): below Decorated `generated`
+   * answers the proto's fluid, not D's, and rule 2 reads the column as missing (spec §7.2: the walk never guesses).
+   * Absent: every column whose `generated` answers is decorated (worlds built whole).
+   */
+  decorated?(cx: number, cz: number): boolean;
   /** The column's sample (`createSimSampler`); called at most once per column life. */
   sample(cx: number, cz: number): ColumnSample | null;
 }
@@ -170,7 +176,9 @@ export interface Permanence {
   /**
    * Whether every proto of the 9 × 9 centred on column (cx, cz) is present: a tick popping a voxel of the column reads
    * the classes of its 3 × 3 (the module comment, "The data reach"; SP7f spec §7.5); false parks the column's ticks.
-   * Tests the protos' presence only (`inp.hasProto`, building no view; no sample, no entry).
+   * Tests the protos' presence only (`inp.hasProto`, building no view; no sample, no entry). A column of it not yet
+   * decorated does not park the tick: a walk that reads it parks its voxel (`inp.decorated`, Task 23a; spec §7.2),
+   * which keeps §7.5's ticking columns as they were.
    */
   tickReady(cx: number, cz: number): boolean;
   /**
@@ -370,7 +378,8 @@ interface GeneratedColumn {
 
 /**
  * The generated world as rule 2 reads it, across columns with no window: the generated value and the proto fluid byte
- * at world voxels, −1 in a column that misses either view. Columns and sections are fetched at their first read and
+ * at world voxels, −1 in a column that misses either view or is not decorated yet (its generated value would be its
+ * proto's: Task 23a). Columns and sections are fetched at their first read and
  * held until `release`, within one call (a section is read only while its column is held).
  */
 class GeneratedColumns {
@@ -380,17 +389,20 @@ class GeneratedColumns {
   private last: GeneratedColumn | null = null;
   private readonly genOf: (cx: number, cz: number) => ProtoColumn | null;
   private readonly protoOf: (cx: number, cz: number) => ProtoColumn | null;
+  /** Whether a column is decorated: below it, its generated value is the proto's, so the column is missing (Task 23a). */
+  private readonly decorated: (cx: number, cz: number) => boolean;
   /** Told each read of a column that misses a view. */
   private readonly lack: (cx: number, cz: number) => void;
   constructor(
     genOf: (cx: number, cz: number) => ProtoColumn | null, protoOf: (cx: number, cz: number) => ProtoColumn | null,
-    lack: (cx: number, cz: number) => void,
+    decorated: (cx: number, cz: number) => boolean, lack: (cx: number, cz: number) => void,
   ) {
     this.genOf = genOf;
     this.protoOf = protoOf;
+    this.decorated = decorated;
     this.lack = lack;
   }
-  /** Column (cx, cz), or null while one of its views is missing. */
+  /** Column (cx, cz), or null while one of its views is missing or it is not decorated yet. */
   column(cx: number, cz: number): GeneratedColumn | null {
     if (cx === this.lastCx && cz === this.lastCz) {
       if (this.last === null) this.lack(cx, cz);
@@ -400,7 +412,7 @@ class GeneratedColumns {
     let c = this.held.get(key);
     if (c === undefined) {
       const proto = this.protoOf(cx, cz);
-      const gen = proto === null ? null : this.genOf(cx, cz);
+      const gen = proto === null || !this.decorated(cx, cz) ? null : this.genOf(cx, cz);
       c = proto === null || gen === null ? null : { gen, proto, genFluid: [], protoFluid: [], blocks: [] };
       this.held.set(key, c);
     }
@@ -477,6 +489,8 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   /** The column whose 3 × 3 `win` holds (`colKey`), NaN when released. */
   let winKey = NaN;
   const hasProto = inp.hasProto;
+  /** `inp.decorated`, or every column when the caller gives none. */
+  const decorated = inp.decorated ?? (() => true);
   /** The proto views held per column (`colKey`). */
   const held = new Map<number, ProtoColumn>();
 
@@ -499,7 +513,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   /** `Permanence.lacked`: the last column found missing (a walk ends at the visit that meets one). */
   let lacked = NaN;
   /** The generated world of the current call (rule 2), and the fast path's listed voxels (allocated at its first use). */
-  const generated = new GeneratedColumns(inp.generated, protoOf, (cx, cz) => { lacked = KEY(cx, cz); });
+  const generated = new GeneratedColumns(inp.generated, protoOf, decorated, (cx, cz) => { lacked = KEY(cx, cz); });
   let listed: Uint8Array | null = null;
   /** The window's columns' samples during a search (row order, as `win.views`). */
   const winSamples: Array<ColumnSample | null> = [null, null, null, null, null, null, null, null, null];

@@ -1564,6 +1564,27 @@ describe('water that waits for a column (SP7f rulings R47)', () => {
     runToRest(sim, 100);
     expect([sim.parkedCount(), sim.nextDue()]).toEqual([0, -1]);
   });
+
+  test('water whose class waits for a column\'s decoration sleeps while only its proto is there, and wakes when it is decorated (Task 23a)', () => {
+    // A source on the plane whose class a far column decides, (9, 0): its proto is there (the engine world answers
+    // every column outside the box), its decoration not yet.
+    const w = plane();
+    w.setFluid(0, 1, 0, WATER_SOURCE);
+    const far = colKey(9, 0);
+    const undecorated = new Set([far]);
+    w.classOf = () => (undecorated.has(far) ? CLASS_MISSING : CLASS_PERMANENT);
+    const sim = simOf(w, { classOf: w.classOf, lacked: () => far, decorated: (cx, cz) => !undecorated.has(colKey(cx, cz)) });
+    sim.schedule(0, 1, 0, 1);
+    expect([sim.tick().updates, sim.parkedCount(), sim.missing]).toEqual([1, 1, 1]);
+    // The proto alone wakes nothing: no update, no evaluation, tick after tick.
+    for (let t = 0; t < 3; t++) expect(sim.tick().updates, `tick ${t}`).toBe(0);
+    expect([sim.parkedCount(), sim.missing]).toEqual([1, 1]);
+    // D runs on (9, 0): at the next tick's start it wakes and takes its class.
+    undecorated.clear();
+    expect(sim.tick().updates).toBe(1);
+    runToRest(sim, 100);
+    expect([sim.parkedCount(), sim.missing]).toEqual([0, 1]);
+  });
 });
 
 describe('the held tick: a resumable search counted per tick (SP7c §2.3, Task 40a)', () => {
