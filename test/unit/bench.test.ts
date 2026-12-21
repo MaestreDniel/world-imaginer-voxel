@@ -317,13 +317,14 @@ describe('summarizeBench (SP4b spec §8.3)', () => {
   test('every key of spec §8.3 is present', () => {
     const r = summarizeBench(recordOf([{ leg: 0 }, { leg: 1 }, { leg: 5 }, { leg: 6 }]), FIXED);
     expect(Object.keys(r)).toEqual([
-      'route', 'unit', 'seed', 'profile', 'rd', 'rdClampedTo', 'workers', 'sectionRenderer', 'userAgent', 'renderer', 'vendor', 'multiDraw', 'timerQuery', 'screen',
+      'route', 'unit', 'quiet', 'seed', 'profile', 'rd', 'rdClampedTo', 'workers', 'sectionRenderer', 'userAgent', 'renderer', 'vendor', 'multiDraw', 'timerQuery', 'screen',
       'dpr', 'pixelRatio', 'displayIntervalMs', 'load', 'stream', 'legs', 'L5', 'L6', 'live', 'edit', 'persist', 'paste', 'caves', 'xray', 'water',
       'reveal', 'flood', 'longFrames', 'structuralFrames',
     ]);
     expect(r.route).toBe('bench=medium');
-    // The whole script's (SP7d spec §6.2: a unit page's names its unit).
+    // The whole script's (SP7d spec §6.2: a unit page's names its unit and, SP7f spec §10, its barrier's reading).
     expect(r.unit).toBeNull();
+    expect(r.quiet).toBeNull();
     expect(r.rdClampedTo).toBeNull();
     expect(summarizeBench(recordOf([{ leg: 1 }]), { ...FIXED, rd: 10, rdClampedTo: 10 })).toMatchObject({ rd: 10, rdClampedTo: 10 });
     expect(Object.keys(r.load)).toEqual(['revealMs', 'stageMs', 'longTasks', 'first120RenderedMaxMs']);
@@ -5234,7 +5235,7 @@ const ticked = (updates: number): { updates: number; deferred: number; busyMs: F
  * `stepS` from script time 0, keeping every row (the record advanced per frame), awaiting the hooks' promises, until
  * the script ends or `maxS`, then calls `done`.
  */
-function unitDriver(legs: BenchUnit, lastTicked: (frame: number) => ReturnType<typeof ticked>, hooks: (at: () => number) => Partial<BenchWorld> = () => ({})) {
+function unitDriver(legs: BenchUnit, lastTicked: (frame: number) => ReturnType<typeof ticked> | null, hooks: (at: () => number) => Partial<BenchWorld> = () => ({})) {
   const published: Array<BenchResult | BenchError> = [];
   const driver = createBenchDriver({ shot: null, capacity: 8192, publish: { result: (r) => published.push(r), shotReady() {} }, legs });
   const live = fakeLive();
@@ -5328,6 +5329,28 @@ describe('the bench units (SP7d §6.2, D10)', () => {
     expect(end).toBe(BENCH_QUIET.maxS);
     expect(u.published).toEqual([{ route: 'bench=medium', error: 'the sim was not quiet within 30 s' }]);
     expect(u.frames.every((f) => f.leg === -1)).toBe(true);
+  });
+
+  test('quiet (SP7f §10): a unit page records the barrier\'s wait and its first `ticked` post on the script\'s clock, a post at 1.2 s after the barrier passed among them; none posted reads null; the whole script\'s is null', async () => {
+    // No post before 1.2 s, so the barrier passes at once; a post from 1.2 s to 1.5 s, then none.
+    const late = unitDriver('LW', (frame) => (frame >= 12 && frame < 15 ? ticked(3) : null), (at) => ({ xray: fakeXray(at).hooks, water: fakeWater(at).hooks }));
+    await late.run();
+    const r = late.published[0] as BenchResult;
+    expect(r.quiet!.waitS).toBe(0);
+    expect(r.quiet!.firstTickedS).toBeCloseTo(1.2, 9);
+    // Never a post: the barrier passes at once and no first post is read.
+    const none = unitDriver('LW', () => null, (at) => ({ xray: fakeXray(at).hooks, water: fakeWater(at).hooks }));
+    await none.run();
+    expect((none.published[0] as BenchResult).quiet).toEqual({ waitS: 0, firstTickedS: null });
+    // A busy sim for the first second: the barrier waits 1 s, the first post is at 0.
+    const busy = unitDriver('L15', (frame) => ticked(frame < 10 ? 5 : 0), (at) => ({ flood: fakeFlood(at, null).hooks }));
+    await busy.run();
+    const q = (busy.published[0] as BenchResult).quiet!;
+    expect(q.waitS).toBeCloseTo(1, 9);
+    expect(q.firstTickedS).toBe(0);
+    const whole = driverOf(null);
+    whole.driver.done(FIXED);
+    expect((whole.published[0] as BenchResult).quiet).toBeNull();
   });
 
   test('L0-L6 alone is the timed script on its own clock from the quiet frame, L5\'s refill window with it', async () => {

@@ -439,19 +439,20 @@ export interface CellRef {
 
 /** The Node bench's row (`impactMap.ts`' `BENCH_PATH`), whose closure the `'bench'` key fingerprints. */
 const NODE_BENCH = 'test/bench/noise.bench.ts';
-const SP7D_ASSETS = 'docs/superpowers/specs/assets/sp7d/';
+const SP7F_ASSETS = 'docs/superpowers/specs/assets/sp7f/';
 
 /**
- * The cells G1 and P1 gate, each at the directory it is read from (SP7d spec §6.3, Task 26: every one re-measured on
- * SP7d's code into `assets/sp7d/`; SP7c's copies stay in `assets/sp7c/`, no longer read): the Iris Chrome bench cell and
- * its `-w4` cell (the five units), the flight and enter cells, the Node bench's `sim-tick.json` and `test/baselines.json`.
+ * The cells G1 and P1 gate, each at the directory it is read from (SP7f spec §10, Task 23: GENERATOR_VERSION 11 stales
+ * every one, re-measured on SP7f's code into `assets/sp7f/`; SP7d's copies stay in `assets/sp7d/`, G1's fallback until
+ * then): the Iris Chrome bench cell and its `-w4` cell (the five units), the flight and enter cells, the Node bench's
+ * `sim-tick.json` and `test/baselines.json`. A cell not yet recorded there is skipped by `staleCells`.
  */
 export const COMMITTED_CELLS: readonly CellRef[] = [
-  { file: `${SP7D_ASSETS}bench-iris-chrome.json`, keys: BENCH_UNITS },
-  { file: `${SP7D_ASSETS}bench-iris-chrome-w4.json`, keys: BENCH_UNITS },
-  { file: `${SP7D_ASSETS}flight-iris-chrome.json`, keys: ['flight'] },
-  { file: `${SP7D_ASSETS}enter-iris-chrome.json`, keys: ['enter'] },
-  { file: `${SP7D_ASSETS}sim-tick.json`, keys: ['bench'] },
+  { file: `${SP7F_ASSETS}bench-iris-chrome.json`, keys: BENCH_UNITS },
+  { file: `${SP7F_ASSETS}bench-iris-chrome-w4.json`, keys: BENCH_UNITS },
+  { file: `${SP7F_ASSETS}flight-iris-chrome.json`, keys: ['flight'] },
+  { file: `${SP7F_ASSETS}enter-iris-chrome.json`, keys: ['enter'] },
+  { file: `${SP7F_ASSETS}sim-tick.json`, keys: ['bench'] },
   { file: 'test/baselines.json', keys: ['bench'] },
 ];
 

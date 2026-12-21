@@ -206,9 +206,9 @@ import { metricTest } from '../harness/metric';
  * `floodHeldTicks`; `floodRemeshHzMax`, `simDropped`, `deferredMax`, `posts`, `refillMs`, the refused clicks) and, when
  * present, the w4 and Firefox bench files' `flood` blocks.
  *
- * Since SP7d (spec §6.3, Task 26) every gated Iris Xe Chrome read (the flight, the bench, the w4 bench and the enter
- * file) takes `assets/sp7d/<file>` when that file is committed there, the cell re-measured on SP7d's code, else
- * `assets/sp7c/<file>` (SP7c spec §12.3: a cell that is not stale stays where it was measured; `gatedDir`); SP7b's run
+ * Since SP7f (spec §10, Task 23) every gated Iris Xe Chrome read (the flight, the bench, the w4 bench and the enter
+ * file) takes `assets/sp7f/<file>` when that file is committed there, the cell re-measured on SP7f's code, else
+ * `assets/sp7d/<file>` (SP7d spec §6.3: a cell that is not stale stays where it was measured; `gatedDir`); SP7b's run
  * with the simulation distance at the RD (`BENCH_SIM_RD`, recorded, SP7b's worst case) stays in `assets/sp7b/`.
  */
 const ASSETS = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp4a/', import.meta.url));
@@ -217,16 +217,18 @@ const ASSETS_SP6B = fileURLToPath(new URL('../../docs/superpowers/specs/assets/s
 const ASSETS_SP7A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7a/', import.meta.url));
 /** SP7b's cells (SP7b spec §1.3, §13.4): the sim = RD run (recorded), and `othersDir`'s second choice. */
 const ASSETS_SP7B = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7b/', import.meta.url));
-/** SP7c's cells (SP7c spec §12.3): a gated Iris Xe read not re-measured since SP7c, and `othersDir`'s second choice. */
+/** SP7c's cells (SP7c spec §12.3): `othersDir`'s third choice. */
 const ASSETS_SP7C = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7c/', import.meta.url));
-/** SP7d's cells (SP7d spec §6.3, Task 26): every gated Iris Xe read re-measured on SP7d's code, and `othersDir`'s first choice. */
+/** SP7d's cells (SP7d spec §6.3, Task 26): a gated Iris Xe read not re-measured since SP7d, and `othersDir`'s second choice. */
 const ASSETS_SP7D = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7d/', import.meta.url));
+/** SP7f's cells (SP7f spec §10, Task 23): every gated Iris Xe read re-measured on SP7f's code, and `othersDir`'s first choice. */
+const ASSETS_SP7F = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7f/', import.meta.url));
 /**
- * Where a gated Iris Xe Chrome `file` is read (SP7d spec §6.3; the plan's reads): `assets/sp7d/` when the file is
- * committed there, else `assets/sp7c/` (a cell that is not stale stays where it was measured).
+ * Where a gated Iris Xe Chrome `file` is read (SP7f spec §10; the plan's reads): `assets/sp7f/` when the file is
+ * committed there, else `assets/sp7d/` (a cell that is not stale stays where it was measured).
  */
 function gatedDir(file: string): string {
-  return existsSync(join(ASSETS_SP7D, file)) ? ASSETS_SP7D : ASSETS_SP7C;
+  return existsSync(join(ASSETS_SP7F, file)) ? ASSETS_SP7F : ASSETS_SP7D;
 }
 const OUT_DIR = fileURLToPath(new URL('./.out/', import.meta.url));
 const GATED = 'flight-iris-chrome.json';
@@ -292,14 +294,15 @@ const BENCH_W4 = 'bench-iris-chrome-w4.json';
 const BENCH_OTHERS = ['bench-rtx-chrome.json', 'bench-iris-firefox.json', 'bench-rtx-firefox.json'] as const;
 
 /**
- * Where a recorded file beside the gated ones is read: `assets/sp7d/` when it was measured there (SP7d spec §6.3), else
- * `assets/sp7c/` (SP7c spec §12.3), else `assets/sp7b/` (SP7b spec §1.3: SP7b's RTX bench and Firefox files), else
+ * Where a recorded file beside the gated ones is read: `assets/sp7f/` when it was measured there (SP7f spec §10), else
+ * `assets/sp7d/` (SP7d spec §6.3), else `assets/sp7c/` (SP7c spec §12.3), else `assets/sp7b/` (SP7b spec §1.3: SP7b's RTX bench and Firefox files), else
  * `assets/sp7a/` (the w4 file, SP7a's Firefox bench, SP7a Task 47), else `assets/sp6b/` (SP6b's Firefox bench, Task
  * 52's), else `assets/sp6a/` (the RTX Chrome files and SP6a's Firefox bench, not re-measured since SP6a, so their records
  * stay in `.out/*.others.json`); null when none holds it. The newest directory wins, so an older copy never shadows a
- * file re-measured later. The w4 file never falls back past sp7c: it is gated from sp7d or sp7c (`gatedDir`).
+ * file re-measured later. The w4 file never falls back past sp7c: it is gated from sp7f or sp7d (`gatedDir`).
  */
 function othersDir(file: string): string | null {
+  if (existsSync(join(ASSETS_SP7F, file))) return ASSETS_SP7F;
   if (existsSync(join(ASSETS_SP7D, file))) return ASSETS_SP7D;
   if (existsSync(join(ASSETS_SP7C, file))) return ASSETS_SP7C;
   if (file === BENCH_W4) return null;
@@ -310,8 +313,8 @@ function othersDir(file: string): string | null {
   return null;
 }
 /** The `dir` field of an others record: which assets directory `othersDir` read it from. */
-function dirLabel(dir: string): 'assets/sp7d' | 'assets/sp7c' | 'assets/sp7b' | 'assets/sp7a' | 'assets/sp6b' | 'assets/sp6a' {
-  return dir === ASSETS_SP7D ? 'assets/sp7d' : dir === ASSETS_SP7C ? 'assets/sp7c' : dir === ASSETS_SP7B ? 'assets/sp7b' : dir === ASSETS_SP7A ? 'assets/sp7a' : dir === ASSETS_SP6B ? 'assets/sp6b' : 'assets/sp6a';
+function dirLabel(dir: string): 'assets/sp7f' | 'assets/sp7d' | 'assets/sp7c' | 'assets/sp7b' | 'assets/sp7a' | 'assets/sp6b' | 'assets/sp6a' {
+  return dir === ASSETS_SP7F ? 'assets/sp7f' : dir === ASSETS_SP7D ? 'assets/sp7d' : dir === ASSETS_SP7C ? 'assets/sp7c' : dir === ASSETS_SP7B ? 'assets/sp7b' : dir === ASSETS_SP7A ? 'assets/sp7a' : dir === ASSETS_SP6B ? 'assets/sp6b' : 'assets/sp6a';
 }
 /** SP4a's rule (spec §8.4): a snapped frame time above 33 ms counts; here, a structural frame's `stutterMs`. */
 const OVER_MS = 33;

@@ -214,8 +214,8 @@ describe('data and bundle edges (SP7d D18)', () => {
   });
 
   test('a data edge selects its readers; a deleted asset selects them too', () => {
-    const asset = 'docs/superpowers/specs/assets/sp7d/sim-tick.json';
-    // F2.tickP95Ms reads it (SP7d Task 21c: F2's tests in fluidSimF2.metric.ts; Task 26: re-recorded into assets/sp7d/); F1 and F3 do not.
+    const asset = 'docs/superpowers/specs/assets/sp7f/sim-tick.json';
+    // F2.tickP95Ms reads it (SP7d Task 21c: F2's tests in fluidSimF2.metric.ts; SP7f Task 23: re-recorded into assets/sp7f/); F1 and F3 do not.
     const fluidSim = map.rows.filter((r) => r.key.startsWith('metric:test/metrics/fluidSimF2.metric.ts#')).map((r) => r.key);
     expect(fluidSim.length).toBeGreaterThan(0);
     for (const status of ['M', 'D'] as const) {
@@ -331,7 +331,9 @@ test('lever E: asset JSON no metric reads, and arch pins, are docs (SP7d §7.1)'
   expect(isDocPath('docs/superpowers/specs/assets/sp7c/production-check.json')).toBe(true);
   // SP7d Task 26: SP7c's sim-tick.json is no longer read (the record moved to assets/sp7d/), so it is docs.
   expect(isDocPath('docs/superpowers/specs/assets/sp7c/sim-tick.json')).toBe(true);
-  expect(isDocPath('docs/superpowers/specs/assets/sp7d/sim-tick.json')).toBe(false);
+  // SP7f Task 23: SP7d's sim-tick.json is no longer read either (the record moves to assets/sp7f/).
+  expect(isDocPath('docs/superpowers/specs/assets/sp7d/sim-tick.json')).toBe(true);
+  expect(isDocPath('docs/superpowers/specs/assets/sp7f/sim-tick.json')).toBe(false);
   expect(isDocPath('docs/superpowers/specs/assets/sp7c/bench-iris-chrome.json')).toBe(false);
   expect(isDocPath('test/arch/masterSpec.test.ts')).toBe(true);
   expect(isDocPath('test/arch/rules/imports.ts')).toBe(true);
@@ -360,16 +362,16 @@ describe('fingerprints on committed cells (SP7d D21, §6.3)', () => {
     expect([p.env.renderer, p.env.panelHz]).toEqual([null, null]);
   });
 
-  test('COMMITTED_CELLS points each cell at the directory it is read from: the bench cell and sim-tick.json under assets/sp7d/ since SP7d (§6.3, Task 26)', () => {
-    const SP7D = 'docs/superpowers/specs/assets/sp7d/';
+  test('COMMITTED_CELLS points each cell at the directory it is read from: every asset cell under assets/sp7f/ since SP7f (§10, Task 23)', () => {
+    const SP7F = 'docs/superpowers/specs/assets/sp7f/';
     const files = COMMITTED_CELLS.map((c) => c.file);
-    // Task 26 re-measured every stale cell (all of them), so every asset cell is read from assets/sp7d/.
+    // SP7f's GENERATOR_VERSION 11 stales every cell (spec §10), so every asset cell is re-measured into assets/sp7f/.
     expect(files).toEqual([
-      `${SP7D}bench-iris-chrome.json`, `${SP7D}bench-iris-chrome-w4.json`, `${SP7D}flight-iris-chrome.json`, `${SP7D}enter-iris-chrome.json`,
-      `${SP7D}sim-tick.json`, 'test/baselines.json',
+      `${SP7F}bench-iris-chrome.json`, `${SP7F}bench-iris-chrome-w4.json`, `${SP7F}flight-iris-chrome.json`, `${SP7F}enter-iris-chrome.json`,
+      `${SP7F}sim-tick.json`, 'test/baselines.json',
     ]);
-    expect(COMMITTED_CELLS.find((c) => c.file === `${SP7D}bench-iris-chrome.json`)!.keys).toEqual(BENCH_UNITS);
-    expect(COMMITTED_CELLS.find((c) => c.file === `${SP7D}sim-tick.json`)!.keys).toEqual(['bench']);
+    expect(COMMITTED_CELLS.find((c) => c.file === `${SP7F}bench-iris-chrome.json`)!.keys).toEqual(BENCH_UNITS);
+    expect(COMMITTED_CELLS.find((c) => c.file === `${SP7F}sim-tick.json`)!.keys).toEqual(['bench']);
   });
 
   describe('staleCells on a temporary git repo', () => {

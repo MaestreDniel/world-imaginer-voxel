@@ -54,8 +54,8 @@ const SP7C = 'docs/superpowers/specs/assets/sp7c/';
 const SP7D = 'docs/superpowers/specs/assets/sp7d/';
 const SP7F = 'docs/superpowers/specs/assets/sp7f/';
 const GOLDENS = 'test/goldens.json';
-/** `sim-tick.json`, re-recorded on SP7d's code (SP7d §6.3, Task 26): noise.bench.ts writes it, F2.tickP95Ms reads it. */
-const SIM_TICK = `${SP7D}sim-tick.json`;
+/** `sim-tick.json`, re-recorded on SP7f's code (SP7f §10, Task 23): noise.bench.ts writes it, F2.tickP95Ms reads it. */
+const SIM_TICK = `${SP7F}sim-tick.json`;
 const STYLES = 'src/ui/styles.css';
 const WORLD_PAGE = 'src/ui/world/worldPage.ts';
 /** The preset migration fixtures, v1 … `SCHEMA_VERSION` − 1 (`src/core/params/migrate.ts`, 6). */
@@ -107,8 +107,9 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
       'bench-iris-chrome-sim-rd',
     ]),
     ...under(SP7C, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'bench-iris-firefox', 'enter-iris-chrome']),
-    // The gated cells re-measured on SP7d's code (SP7d §6.3, Task 26; `gatedDir`, sp7d first).
+    // The gated cells re-measured on SP7d's code (SP7d §6.3, Task 26), and on SP7f's (SP7f §10, Task 23; `gatedDir`, sp7f first).
     ...under(SP7D, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
+    ...under(SP7F, ['flight-iris-chrome', 'bench-iris-chrome', 'bench-iris-chrome-w4', 'enter-iris-chrome']),
   ],
   'test/metrics/params.metric.ts': PRESET_FIXTURES,
   'test/metrics/persist.metric.ts': ['test/fixtures/columnDiffV1.json'],
@@ -116,7 +117,7 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/tools/mapLatency.ts': ['docs/superpowers/specs/assets/sp2b/'],
   'test/tools/uiSmoke.ts': [GOLDENS, 'test/stateIds.lock.json'],
   'test/unit/bench.test.ts': ['src/main.ts', WORLD_PAGE],
-  'test/unit/benchFiles.test.ts': [SP6A, SP7B, SP7C, SP7D],
+  'test/unit/benchFiles.test.ts': [SP6A, SP7B, SP7C, SP7D, SP7F],
   'test/unit/benchGates.test.ts': ['test/baselines.json'],
   'test/unit/buildHud.test.ts': [STYLES],
   'test/unit/carverPaths.test.ts': ['src/gen/caves/carvers.ts'],

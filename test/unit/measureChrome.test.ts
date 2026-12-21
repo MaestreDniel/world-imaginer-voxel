@@ -10,6 +10,7 @@ import { BENCH_UNITS, type BenchUnit } from '../harness/browserMap';
 import {
   ASSETS, BENCH_PART_PATHS, benchLine, chromeArgs, drawnByProblem, endOfRunWarnings, ENTER_END_PATH, ENTER_NEW_WORLD_PATH, enterLine, enterOrder, enterPaths, enterSummary, flightLine, gpuMatches, launchEnv, machineTelemetry, MEASURE_LOAD_MAX, outputName,
   nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, provenanceKeys, RESULT_TIMEOUT_MS, routePath, shaderCacheOf, SHOTS, viewportProblem,
+  legExitCode, legRunFile, linkFrames, linkPath, runLegs, scriptFile, toolFields, type LegIo,
   unitBandVerdict, unitRoutePath, watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
 } from '../tools/measureChrome';
 
@@ -23,16 +24,16 @@ const RTX = 'ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/
 const SWIFTSHADER = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device …))';
 
 const args = (o: Partial<MeasureArgs>): MeasureArgs => ({
-  route: 'spike', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null, ...o,
+  route: 'spike', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null, link: null, name: null, rd: null, ...o,
 });
 
 describe('measureChrome: arguments (SP4a spec §9.5)', () => {
   test('the route, the GPU and 4 workers; --probe-only sets probeOnly', () => {
     expect(parseMeasureArgs(['--route', 'flight', '--gpu', 'rtx', '--workers', '4']))
-      .toEqual({ route: 'flight', gpu: 'rtx', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null });
+      .toEqual({ route: 'flight', gpu: 'rtx', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null, link: null, name: null, rd: null });
     expect(parseMeasureArgs(['--route', 'spike', '--gpu', 'iris', '--probe-only']).probeOnly).toBe(true);
     expect(parseMeasureArgs(['--route', 'spike', '--gpu', 'iris', '--skip-build', '--renderer', 'mesh']))
-      .toEqual({ route: 'spike', gpu: 'iris', workers: null, skipBuild: true, renderer: 'mesh', probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null });
+      .toEqual({ route: 'spike', gpu: 'iris', workers: null, skipBuild: true, renderer: 'mesh', probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null, link: null, name: null, rd: null });
   });
 
   test('--gpu defaults to the gate machine, the Iris Xe', () => {
@@ -61,10 +62,10 @@ describe('measureChrome: arguments (SP4a spec §9.5)', () => {
 describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
   test('parseMeasureArgs([\'--route\', \'bench\', \'--workers\', \'4\'])', () => {
     expect(parseMeasureArgs(['--route', 'bench', '--workers', '4']))
-      .toEqual({ route: 'bench', gpu: 'iris', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null });
+      .toEqual({ route: 'bench', gpu: 'iris', workers: 4, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null, link: null, name: null, rd: null });
     expect(parseMeasureArgs(['--route', 'bench', '--gpu', 'iris', '--probe-only']).probeOnly).toBe(true);
     expect(parseMeasureArgs(['--route', 'bench', '--shot', 'fly96', '--renderer', 'mesh']))
-      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: 'mesh', probeOnly: false, shot: 'fly96', ozoneX11: false, simRd: false, legs: null });
+      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: 'mesh', probeOnly: false, shot: 'fly96', ozoneX11: false, simRd: false, legs: null, link: null, name: null, rd: null });
   });
 
   test('--shot fly96 is refused without --route bench and without --renderer; an unknown shot is refused', () => {
@@ -104,7 +105,7 @@ describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
 
   test('--sim rd (SP7b spec §13.4): the bench route only; it appends &sim=rd to the path and -sim-rd to the file name, so the gated cell is never overwritten', () => {
     expect(parseMeasureArgs(['--route', 'bench', '--sim', 'rd']))
-      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: true, legs: null });
+      .toEqual({ route: 'bench', gpu: 'iris', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: true, legs: null, link: null, name: null, rd: null });
     expect(parseMeasureArgs(['--route', 'bench']).simRd).toBe(false);
     for (const route of ['flight', 'enter', 'spike']) {
       expect(() => parseMeasureArgs(['--route', route, '--sim', 'rd'])).toThrow(/--sim rd applies to --route bench only/);
@@ -122,9 +123,8 @@ describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
     expect(RESULT_TIMEOUT_MS).toBeGreaterThanOrEqual((Math.floor(BENCH_FRAME_CAPACITY / 240) + 600) * 1000);
   });
 
-  test('every route writes to assets/sp7d since SP7d (SP7d spec §6.3); SP4a\'s-SP7c\'s files stay where they are', () => {
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7d');
-    expect(ASSETS.endsWith('assets/sp7d')).toBe(true);
+  test('every route writes to assets/sp7f since SP7f (SP7f spec §10: every cell re-measured on SP7f\'s code); SP4a\'s-SP7d\'s files stay where they are', () => {
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7f');
   });
 
   test('the bench summary line, read defensively', () => {
@@ -142,7 +142,7 @@ const loadOf = (revealMs: number, saved: boolean) => ({
 describe('measureChrome: the enter route (SP5b spec §6.2)', () => {
   test('`--route enter` parses; `--workers` and `--shot` refuse it', () => {
     expect(parseMeasureArgs(['--route', 'enter', '--gpu', 'rtx']))
-      .toEqual({ route: 'enter', gpu: 'rtx', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null });
+      .toEqual({ route: 'enter', gpu: 'rtx', workers: null, skipBuild: false, renderer: null, probeOnly: false, shot: null, ozoneX11: false, simRd: false, legs: null, link: null, name: null, rd: null });
     expect(parseMeasureArgs(['--route', 'enter']).gpu).toBe('iris');
     expect(() => parseMeasureArgs(['--route', 'enter', '--workers', '4'])).toThrow(/--workers 4 applies to --route flight or bench only/);
     expect(() => parseMeasureArgs(['--route', 'enter', '--shot', 'fly96', '--renderer', 'batch'])).toThrow(/--shot applies to --route bench only/);
@@ -174,10 +174,10 @@ describe('measureChrome: the enter route (SP5b spec §6.2)', () => {
     expect(enterSummary([], { gpu: 'iris', renderer: IRIS, shaderCache: 'cold', newWorldRevealMs: ms }).newWorldRevealMs).toBe(2345.5);
   });
 
-  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp7d/`', () => {
+  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp7f/`', () => {
     expect(outputName(args({ route: 'enter', gpu: 'iris' }))).toBe('enter-iris-chrome.json');
     expect(outputName(args({ route: 'enter', gpu: 'rtx' }))).toBe('enter-rtx-chrome.json');
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7d');
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7f');
   });
 
   test('`enterRatio` of pairs whose first is 10× slower is the median of the five kept pairs\' ratios (the first discarded)', () => {
@@ -737,5 +737,149 @@ describe('measureChrome: the result poll never hangs (Task 2 review, Important 1
       f.proc.signalCode = 'SIGKILL';
       expect(w.dead()).toMatch(/Chrome exited/);
     }
+  });
+});
+
+describe('measureChrome: the leg run\'s errors and warnings (SP7f §10; SP7d Task 8\'s M-1 to M-3)', () => {
+  /** A unit's page JSON with every part of its band at the band's middle, and its own display interval. */
+  const inBand = (unit: BenchUnit, displayIntervalMs = 4.166): Record<string, unknown> => {
+    const page: Record<string, unknown> = { route: 'bench=medium', unit, displayIntervalMs };
+    for (const [part, [lo, hi]] of Object.entries(BENCH_UNIT_BANDS[unit])) {
+      const path = BENCH_PART_PATHS[part]!;
+      let o = page;
+      for (const k of path.slice(0, -1)) o = (o[k] ??= {}) as Record<string, unknown>;
+      o[path.at(-1)!] = (lo + hi) / 2;
+    }
+    return page;
+  };
+  /** The same page with its unit's first band part past the band's top. */
+  const outOfBand = (unit: BenchUnit): Record<string, unknown> => {
+    const page = inBand(unit);
+    const [part, [, hi]] = Object.entries(BENCH_UNIT_BANDS[unit])[0]!;
+    const path = BENCH_PART_PATHS[part]!;
+    let o = page;
+    for (const k of path.slice(0, -1)) o = o[k] as Record<string, unknown>;
+    o[path.at(-1)!] = hi + 1;
+    return page;
+  };
+  /** A fake page per unit: each run of `unit` answers the next of `answers[unit]` (a JSON, or an Error thrown). */
+  const fakeIo = (answers: Partial<Record<BenchUnit, ReadonlyArray<unknown>>>): LegIo & { readonly calls: BenchUnit[] } => {
+    const calls: BenchUnit[] = [];
+    return {
+      calls,
+      run: async (unit) => {
+        const k = calls.filter((c) => c === unit).length;
+        calls.push(unit);
+        const a = answers[unit]?.[k];
+        if (a === undefined) throw new Error(`no answer ${k} for ${unit}`);
+        if (a instanceof Error) throw a;
+        return JSON.stringify(a);
+      },
+    };
+  };
+
+  test('a unit that publishes { error } is run once more; erring again it is in errors, out of band, the other units still run, and the exit code is 1 (M-2)', async () => {
+    const io = fakeIo({ 'L0-L6': [inBand('L0-L6')], LW: [{ route: 'bench=medium', error: 'boom' }, { route: 'bench=medium', error: 'boom again' }], L15: [inBand('L15')] });
+    const log: string[] = [];
+    const r = await runLegs(io, ['L0-L6', 'LW', 'L15'], (l) => log.push(l));
+    expect(io.calls).toEqual(['L0-L6', 'LW', 'LW', 'L15']);
+    expect(r.errors).toEqual({ LW: 'boom again' });
+    expect(r.bandVerdicts.LW!.inBand).toBe(false);
+    expect(r.bandVerdicts.LW!.rerun).toBe(true);
+    expect(r.firstRuns.LW).toEqual({ route: 'bench=medium', error: 'boom' });
+    expect(r.units.LW).toEqual({ route: 'bench=medium', error: 'boom again' });
+    expect([r.bandVerdicts['L0-L6']!.inBand, r.bandVerdicts.L15!.inBand]).toEqual([true, true]);
+    expect(Object.keys(r.units)).toEqual(['L0-L6', 'LW', 'L15']);
+    expect(legExitCode(r)).toBe(1);
+    expect(log.some((l) => l.startsWith('LW: error again: boom again'))).toBe(true);
+    // A run whose page could not answer (the poll's timeout, the tab lost) is the unit's error too.
+    const lost = await runLegs(fakeIo({ 'L0-L6': [new Error('no result within 25 min'), new Error('no result within 25 min')] }), ['L0-L6']);
+    expect(lost.errors).toEqual({ 'L0-L6': 'no result within 25 min' });
+    expect(legExitCode(lost)).toBe(1);
+  });
+
+  test('a unit out of band then in band keeps its first JSON in firstRuns and exits 0; an error then in band too', async () => {
+    const r = await runLegs(fakeIo({ 'L0-L6': [outOfBand('L0-L6'), inBand('L0-L6')], LR: [{ error: 'once' }, inBand('LR')] }), ['L0-L6', 'LR']);
+    expect(r.firstRuns).toEqual({ 'L0-L6': outOfBand('L0-L6'), LR: { error: 'once' } });
+    expect(r.units).toEqual({ 'L0-L6': inBand('L0-L6'), LR: inBand('LR') });
+    expect(r.bandVerdicts['L0-L6']).toEqual({ unit: 'L0-L6', inBand: true, outside: [], rerun: true });
+    expect(r.errors).toEqual({});
+    expect(legExitCode(r)).toBe(0);
+    // Out of band twice: data, never a gate (SP7d spec §6.2): exit 0.
+    const twice = await runLegs(fakeIo({ 'L0-L6': [outOfBand('L0-L6'), outOfBand('L0-L6')] }), ['L0-L6']);
+    expect(twice.bandVerdicts['L0-L6']!.inBand).toBe(false);
+    expect(legExitCode(twice)).toBe(0);
+  });
+
+  test('intervals holds each unit\'s own displayIntervalMs, and the warnings use it (M-3)', async () => {
+    const r = await runLegs(fakeIo({ 'L0-L6': [inBand('L0-L6', 4.166)], LW: [inBand('LW', 6.96)], L15: [{ error: 'a' }, { error: 'b' }] }), ['L0-L6', 'LW', 'L15']);
+    expect(r.intervals).toEqual({ 'L0-L6': 4.166, LW: 6.96, L15: null });
+    const clean = { loadAvg1After: 0.4, window: { left: 0, top: 0, width: 1920, height: 1080, windowState: 'fullscreen' }, viewport: { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1 }, consoleErrors: [], nativeWayland: false } as const;
+    const w = endOfRunWarnings({ ...clean, displayIntervalMs: null, unitIntervals: r.intervals }, 'cell');
+    expect(w).toHaveLength(1);
+    expect(w[0]).toMatch(/^LW's own displayIntervalMs: the display interval is 6\.960 ms.*HDMI-1.*; rerun this cell$/);
+    expect(endOfRunWarnings({ ...clean, displayIntervalMs: null, unitIntervals: { 'L0-L6': 4.166 } }, 'cell')).toEqual([]);
+  });
+
+  test('one helper builds the tool fields for the whole script and the leg run: the same keys (M-1)', async () => {
+    const tool = toolFields({
+      loadAvg1Before: 0.3, loadAvg1After: 0.4, chromeVersion: 'Chrome', shaderCache: 'cold', ozonePlatform: 'wayland', paceProbeMs: 4.166,
+      window: {}, viewport: { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1 }, consoleErrors: ['x'], provenance: null,
+    });
+    expect(tool.measuredBy).toBe('measureChrome');
+    const run = await runLegs(fakeIo({ 'L0-L6': [inBand('L0-L6')] }), ['L0-L6']);
+    const script = scriptFile({ route: 'bench=medium', stream: {} }, tool);
+    const legs = legRunFile(run, ['L0-L6'], tool);
+    const toolKeys = Object.keys(tool).sort();
+    expect(Object.keys(script).filter((k) => !['route', 'stream'].includes(k)).sort()).toEqual(toolKeys);
+    expect(Object.keys(legs).filter((k) => !['selectedLegs', 'units', 'bandVerdicts', 'intervals', 'errors', 'firstRuns'].includes(k)).sort()).toEqual(toolKeys);
+    // The tool's fields win over a page's own of the same name; the leg run's file names its units, verdicts, intervals and errors.
+    expect(scriptFile({ measuredBy: 'page' }, tool).measuredBy).toBe('measureChrome');
+    expect(legs).toMatchObject({ selectedLegs: ['L0-L6'], units: run.units, bandVerdicts: run.bandVerdicts, intervals: run.intervals, errors: {} });
+    expect('firstRuns' in legs).toBe(false);
+  });
+});
+
+describe('measureChrome: --route link, frames at a link (SP7f §10)', () => {
+  const linkArgs = ['--route', 'link', '--link', '/?at=-128,-23&y=64.5&yaw=80.8&pitch=-5.2&profile=cave_heavy', '--name', 'wallFront5', '--rd', '12'];
+
+  test('it parses; it refuses a missing --link, --name or --rd, an RD other than 12 or 16, and the three off the link route', () => {
+    const a = parseMeasureArgs(linkArgs);
+    expect([a.route, a.link, a.name, a.rd]).toEqual(['link', '/?at=-128,-23&y=64.5&yaw=80.8&pitch=-5.2&profile=cave_heavy', 'wallFront5', 12]);
+    expect(parseMeasureArgs([...linkArgs.slice(0, -1), '16']).rd).toBe(16);
+    const without = (flag: string): string[] => { const i = linkArgs.indexOf(flag); return [...linkArgs.slice(0, i), ...linkArgs.slice(i + 2)]; };
+    expect(() => parseMeasureArgs(without('--link'))).toThrow('--route link needs --link <path>, --name <id> and --rd 12|16');
+    expect(() => parseMeasureArgs(without('--name'))).toThrow('--route link needs --link <path>, --name <id> and --rd 12|16');
+    expect(() => parseMeasureArgs(without('--rd'))).toThrow('--route link needs --link <path>, --name <id> and --rd 12|16');
+    expect(() => parseMeasureArgs([...linkArgs.slice(0, -1), '14'])).toThrow('--rd must be 12 or 16, not 14');
+    expect(() => parseMeasureArgs(['--route', 'link', '--link', 'at=1,2', '--name', 'x', '--rd', '12'])).toThrow('--link must be a page path starting with /?, not at=1,2');
+    expect(() => parseMeasureArgs(['--route', 'link', '--link', '/?at=1,2', '--name', '../x', '--rd', '12'])).toThrow('--name must be letters, digits and -, not ../x');
+    expect(() => parseMeasureArgs(['--route', 'bench', '--rd', '12'])).toThrow('--link, --name and --rd apply to --route link only');
+    expect(() => parseMeasureArgs(['--route', 'flight', '--name', 'x'])).toThrow('--link, --name and --rd apply to --route link only');
+    expect(() => parseMeasureArgs([...linkArgs, '--workers', '4'])).toThrow('--workers 4 applies to --route flight or bench only');
+    expect(() => parseMeasureArgs([...linkArgs, '--renderer', 'batch'])).toThrow('--renderer does not apply to --route link');
+  });
+
+  test('the page is the link with the hook and the RD; the file is frames-<gpu>-chrome-<name>-rd<rd>.json, never a gated cell', () => {
+    const a = parseMeasureArgs(linkArgs);
+    expect(linkPath(a)).toBe('/?at=-128%2C-23&y=64.5&yaw=80.8&pitch=-5.2&profile=cave_heavy&wiTest=1&rd=12');
+    // The link's own rd is replaced by --rd.
+    expect(linkPath(parseMeasureArgs(['--route', 'link', '--link', '/?at=1,2&rd=8', '--name', 'x', '--rd', '16']))).toBe('/?at=1%2C2&rd=16&wiTest=1');
+    // The world page reads the link's pose and the RD from it (`parseWorldQuery`).
+    expect(parseWorldQuery(new URLSearchParams(linkPath(a).slice(1)))).toMatchObject({ at: { x: -128, z: -23 }, y: 64.5, rd: 12 });
+    expect(outputName(a)).toBe('frames-iris-chrome-wallFront5-rd12.json');
+    expect(outputName(parseMeasureArgs([...linkArgs.slice(0, -1), '16', '--gpu', 'rtx']))).toBe('frames-rtx-chrome-wallFront5-rd16.json');
+    expect(provenanceKeys(a)).toEqual([]);
+    expect(shaderCacheOf(a)).toBe('cold');
+  });
+
+  test('linkFrames: the p95 and the count over 33 ms of the rAF intervals, and the intervals', () => {
+    const intervals = [...Array.from({ length: 2280 }, () => 4.166), ...Array.from({ length: 119 }, () => 8.33), 40];
+    const f = linkFrames(intervals);
+    expect(f.frameP95).toBeCloseTo(4.166, 9);
+    expect(f.over33).toBe(1);
+    expect(f.frames).toEqual(intervals);
+    expect(linkFrames([...Array.from({ length: 2000 }, () => 4.166), ...Array.from({ length: 400 }, () => 16.66)]).frameP95).toBeCloseTo(16.66, 9);
+    expect(linkFrames([])).toEqual({ frameP95: null, over33: 0, frames: [] });
   });
 });

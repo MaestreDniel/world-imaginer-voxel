@@ -3,14 +3,15 @@
  * §8.7; SP5b spec §6.2; not in CI): drives the spike page (`?spike=batch`), the flight route (`?flight=sp4a`), the
  * streaming bench (`?bench=medium`: SP4c's live legs, SP5a's edit, SP5b's save, SP5c's paste, SP6a's cave and X-ray legs,
  * SP7a's water segment, SP7b's reveal leg, SP7c's flood leg) or the
- * enter bench (`?bench=enter`, `runEnter`) in our own headful Chrome on a hardware GPU, reads the page's JSON over CDP
- * and writes it into `docs/superpowers/specs/assets/sp7d/` (every route since SP7d, SP7d spec §6.3; SP4a's-SP7c's files
- * stay in `assets/sp4a/` … `assets/sp7c/`). With `--shot` the bench freezes at a review shot's moment and the
+ * enter bench (`?bench=enter`, `runEnter`) in our own headful Chrome on a hardware GPU, or a review link's frames
+ * (`--route link`, SP7f spec §10), reads the page's JSON over CDP and writes it into `docs/superpowers/specs/assets/sp7f/`
+ * (every route since SP7f, spec §10; SP4a's-SP7d's files stay in `assets/sp4a/` … `assets/sp7d/`). With `--shot` the bench freezes at a review shot's moment and the
  * tool saves a 1920 × 1080 PNG there instead (§8.7, amended while planning: the shots need the GPU). A page cannot write
  * files, which is why this tool exists; the Firefox cells are the user's, by hand (the enter bench's `&auto=1` form).
  *
- * Run it with `npm run measure:chrome -- --route spike|flight|bench|enter [--gpu iris|rtx] [--workers 4]
- * [--renderer batch|mesh] [--shot <name>] [--skip-build] [--probe-only] [--ozone-platform x11] [--sim rd]`. In order:
+ * Run it with `npm run measure:chrome -- --route spike|flight|bench|enter|link [--gpu iris|rtx] [--workers 4]
+ * [--renderer batch|mesh] [--shot <name>] [--skip-build] [--probe-only] [--ozone-platform x11] [--sim rd]
+ * [--legs <units>] [--link <path> --name <id> --rd 12|16]`. In order:
  * 1. it refuses without DISPLAY or WAYLAND_DISPLAY: headful only, since headless rAF is not tied to the display;
  * 2. it refuses when the 1-minute load average is above MEASURE_LOAD_MAX, printing `uptime` (a quiet machine);
  * 3. it reads the PRIME profile (`prime-select query`, never with an argument) and passes the GPU choice to Chrome as
@@ -34,17 +35,21 @@
  *    a new world created from the start screen (`newWorldLeg`) and its end page, each a fresh page load polled for its
  *    own result, recording each pair load's machine telemetry
  *    (`machineTelemetry`; `runEnter`), and summarises them (`enterSummary`); a bench leg run (`--legs`, SP7d spec §6.2)
- *    loads one fresh page per unit (`unitRoutePath`) in the same tab, each polled for its own result;
+ *    loads one fresh page per unit (`unitRoutePath`) in the same tab, each polled for its own result (`runLegs`); the link
+ *    route opens the link with the test hook at the RD (`linkPath`), waits until its disc is filled and no reveal is
+ *    active, then reads LINK_FRAMES requestAnimationFrame intervals (`linkFrames`);
  * 7. it adds who measured, the load averages, the Chrome version, the window (warning when it left eDP-1), the viewport,
  *    the probe's display interval, the console errors and the cell's provenance (`cellProvenanceFor`, SP7d D21: the
  *    commit, the route's source fingerprints and the environment), writes the JSON pretty-printed and prints its path and
- *    summary (ruling P9); a leg run writes one JSON of those fields, `selectedLegs` and each unit's page JSON under
- *    `units` (`bench-<gpu>-chrome-legs-<units>.json`, never a gated cell), with each unit's sentinel band verdict
- *    (`bandVerdicts`, SP7d spec §5.2: a unit out of band re-run once, its first page under `firstRuns`); for a shot it
+ *    summary (ruling P9), one helper building those fields for every JSON route (`toolFields`); a leg run writes one
+ *    JSON of those fields, `selectedLegs` and each unit's page JSON under `units` (`bench-<gpu>-chrome-legs-<units>.json`,
+ *    never a gated cell), with each unit's sentinel band verdict (`bandVerdicts`, SP7d spec §5.2: a unit out of band or
+ *    in error re-run once, its first page under `firstRuns`), its own `displayIntervalMs` (`intervals`) and the units
+ *    that erred twice (`errors`, the exit code 1); a link run writes `frames-<gpu>-chrome-<name>-rd<rd>.json`; for a shot it
  *    polls `__wiBench.shotReady` instead, refuses unless the canvas's `data-renderer` is the `--renderer`, and writes `Page.captureScreenshot`'s PNG;
  *    both then warn on the same end-of-run checks
- *    (`endOfRunWarnings`: the load after, the window, the viewport, the run's own `displayIntervalMs`, the console;
- *    final review GOV-8);
+ *    (`endOfRunWarnings`: the load after, the window, the viewport, the run's own `displayIntervalMs` or each unit's,
+ *    the console; final review GOV-8);
  * 8. it stops only its own Chrome and preview, then removes the profile.
  *
  * Tools run under plain Node (type stripping), so this file imports no `src/` module.
@@ -87,12 +92,13 @@ const WINDOW_READS = 8;
 /** The pause between two steps of the sequence, so the window manager applies each one before the next. */
 const WINDOW_STEP_MS = 300;
 /**
- * Where every route writes (SP7d spec §6.3: every cell re-measured on SP7d's code, the leg runs included; SP7c spec §12.3
- * moved them to `assets/sp7c/` for SP7c's cells, SP7b spec §1.3 to `assets/sp7b/` for SP7b's and the OS cells of Ubuntu
- * 26.04). SP4a's-SP7c's files stay in `assets/sp4a/`, `assets/sp4b/`, `assets/sp4c/`, `assets/sp5a/`, `assets/sp5b/`,
- * `assets/sp5c/`, `assets/sp6a/`, `assets/sp6b/`, `assets/sp7a/`, `assets/sp7b/` and `assets/sp7c/`.
+ * Where every route writes (SP7f spec §10: GENERATOR_VERSION 11 stales every cell, re-measured on SP7f's code, the leg
+ * run and the link frames included; SP7d spec §6.3 moved them to `assets/sp7d/` for SP7d's cells, SP7c spec §12.3 to
+ * `assets/sp7c/`, SP7b spec §1.3 to `assets/sp7b/` for SP7b's and the OS cells of Ubuntu 26.04). SP4a's-SP7d's files stay
+ * in `assets/sp4a/`, `assets/sp4b/`, `assets/sp4c/`, `assets/sp5a/`, `assets/sp5b/`, `assets/sp5c/`, `assets/sp6a/`,
+ * `assets/sp6b/`, `assets/sp7a/`, `assets/sp7b/`, `assets/sp7c/` and `assets/sp7d/`.
  */
-export const ASSETS = 'docs/superpowers/specs/assets/sp7d';
+export const ASSETS = 'docs/superpowers/specs/assets/sp7f';
 
 /**
  * The display's frame interval the cells are measured at (SP7b spec §1.3): the panel eDP-1 at 240 Hz, ± the tolerance.
@@ -117,7 +123,7 @@ export const SHOTS = [
 export type Shot = (typeof SHOTS)[number];
 
 export interface MeasureArgs {
-  readonly route: 'spike' | 'flight' | 'bench' | 'enter';
+  readonly route: 'spike' | 'flight' | 'bench' | 'enter' | 'link';
   readonly gpu: 'iris' | 'rtx';
   readonly workers: 4 | null;
   readonly skipBuild: boolean;
@@ -134,6 +140,12 @@ export interface MeasureArgs {
    * with the sentinel unit L0-L6 first; null for the whole script.
    */
   readonly legs: readonly BenchUnit[] | null;
+  /** `--link <path>` (SP7f spec §10): the review link's page path (`/?…`) the link route opens; null on the others. */
+  readonly link: string | null;
+  /** `--name <id>`: the link's name in the frames file's name (letters, digits and `-`); null off the link route. */
+  readonly name: string | null;
+  /** `--rd 12|16`: the RD the link route opens the link at; null off the link route. */
+  readonly rd: 12 | 16 | null;
 }
 
 /**
@@ -144,7 +156,9 @@ export interface MeasureArgs {
  * Wayland is Chrome's own choice under the Wayland session). `--sim` takes only rd and only on the bench route (SP7b spec
  * §13.4), whose file name then carries `-sim-rd`. `--legs` (SP7d spec §6.2) takes bench units, comma-separated, each
  * once, on the bench route only and without `--shot`, `--sim` or `--workers`; they are kept in `BENCH_UNITS` order with
- * the sentinel unit (`SENTINEL_BENCH_UNIT`, L0-L6) added when absent.
+ * the sentinel unit (`SENTINEL_BENCH_UNIT`, L0-L6) added when absent. `--route link` (SP7f spec §10) needs `--link` (a page
+ * path starting `/?`), `--name` and `--rd` 12 or 16, which no other route takes; it takes no `--workers`, `--renderer`,
+ * `--shot`, `--sim` or `--legs` (it opens the link as it is, the RD aside).
  */
 export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
   let route: MeasureArgs['route'] | null = null;
@@ -157,6 +171,9 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
   let ozoneX11 = false;
   let simRd = false;
   let legs: BenchUnit[] | null = null;
+  let link: string | null = null;
+  let name: string | null = null;
+  let rd: MeasureArgs['rd'] = null;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const value = (): string => {
@@ -166,7 +183,7 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
     };
     if (a === '--route') {
       const v = value();
-      if (v !== 'spike' && v !== 'flight' && v !== 'bench' && v !== 'enter') throw new Error(`--route must be spike, flight, bench or enter, not ${v}`);
+      if (v !== 'spike' && v !== 'flight' && v !== 'bench' && v !== 'enter' && v !== 'link') throw new Error(`--route must be spike, flight, bench, enter or link, not ${v}`);
       route = v;
     } else if (a === '--gpu') {
       const v = value();
@@ -202,19 +219,34 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
       }
       if (!given.includes(SENTINEL_BENCH_UNIT)) given.push(SENTINEL_BENCH_UNIT);
       legs = BENCH_UNITS.filter((b) => given.includes(b));
+    } else if (a === '--link') {
+      const v = value();
+      if (!v.startsWith('/?')) throw new Error(`--link must be a page path starting with /?, not ${v}`);
+      link = v;
+    } else if (a === '--name') {
+      const v = value();
+      if (!/^[A-Za-z0-9-]+$/.test(v)) throw new Error(`--name must be letters, digits and -, not ${v}`);
+      name = v;
+    } else if (a === '--rd') {
+      const v = value();
+      if (v !== '12' && v !== '16') throw new Error(`--rd must be 12 or 16, not ${v}`);
+      rd = v === '12' ? 12 : 16;
     } else if (a === '--skip-build') skipBuild = true;
     else if (a === '--probe-only') probeOnly = true;
     else throw new Error(`unknown argument ${a}`);
   }
-  if (route === null) throw new Error('--route spike|flight|bench|enter is required');
-  if (workers !== null && (route === 'spike' || route === 'enter')) throw new Error('--workers 4 applies to --route flight or bench only');
+  if (route === null) throw new Error('--route spike|flight|bench|enter|link is required');
+  if (workers !== null && (route === 'spike' || route === 'enter' || route === 'link')) throw new Error('--workers 4 applies to --route flight or bench only');
   if (shot !== null && route !== 'bench') throw new Error('--shot applies to --route bench only');
   if (shot !== null && renderer === null) throw new Error('--shot needs --renderer batch|mesh (the shot\'s file names the renderer)');
   if (renderer !== null && route === 'enter') throw new Error('--renderer does not apply to --route enter (the cell is the probe\'s renderer)');
   if (simRd && route !== 'bench') throw new Error('--sim rd applies to --route bench only');
   if (legs !== null && route !== 'bench') throw new Error('--legs applies to --route bench only');
   if (legs !== null && (shot !== null || simRd || workers !== null)) throw new Error('--legs is not taken with --shot, --sim or --workers');
-  return { route, gpu, workers, skipBuild, renderer, probeOnly, shot, ozoneX11, simRd, legs };
+  if (route !== 'link' && (link !== null || name !== null || rd !== null)) throw new Error('--link, --name and --rd apply to --route link only');
+  if (route === 'link' && (link === null || name === null || rd === null)) throw new Error('--route link needs --link <path>, --name <id> and --rd 12|16');
+  if (route === 'link' && renderer !== null) throw new Error('--renderer does not apply to --route link (it opens the link as it is)');
+  return { route, gpu, workers, skipBuild, renderer, probeOnly, shot, ozoneX11, simRd, legs, link, name, rd };
 }
 
 /**
@@ -224,10 +256,12 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureArgs {
  * `flight-iris-chrome.json` and `bench-iris-chrome.json`). `--sim rd` adds `-sim-rd` last, so the worst-case run never
  * overwrites the gated bench cell (SP7b spec §13.4). A shot is `review-<shot>-<renderer>.png`. A leg run (SP7d spec
  * §6.2) is `bench-<gpu>-chrome-legs-<units joined by +>.json`, never a gated name, with `-<renderer>` when forced (as
- * above: never the probe's renderer's file, the committed leg calibration among them).
+ * above: never the probe's renderer's file, the committed leg calibration among them). A link run (SP7f spec §10) is
+ * `frames-<gpu>-chrome-<name>-rd<rd>.json`, never a gated name.
  */
 export function outputName(a: MeasureArgs): string {
   if (a.shot !== null) return `review-${a.shot}-${a.renderer ?? 'auto'}.png`;
+  if (a.route === 'link') return `frames-${a.gpu}-chrome-${a.name}-rd${a.rd}.json`;
   if (a.legs !== null) return `bench-${a.gpu}-chrome-legs-${a.legs.join('+')}${a.renderer === null ? '' : `-${a.renderer}`}.json`;
   const base = a.route === 'spike' ? `spike-chrome-${a.gpu}` : `${a.route}-${a.gpu}-chrome`;
   return `${base}${a.workers === null ? '' : `-w${a.workers}`}${a.renderer === null ? '' : `-${a.renderer}`}${a.simRd ? '-sim-rd' : ''}.json`;
@@ -235,7 +269,7 @@ export function outputName(a: MeasureArgs): string {
 
 /**
  * The keys a cell's provenance fingerprints (SP7d D21, §6.3; plan): the bench's five units (`BENCH_UNITS`), a leg run's
- * own units (`legs`), the flight's and the enter cell's rows, none for the spike (no gated cell).
+ * own units (`legs`), the flight's and the enter cell's rows, none for the spike and a link's frames (no gated cell).
  */
 export function provenanceKeys(a: MeasureArgs): readonly string[] {
   if (a.legs !== null) return a.legs;
@@ -251,13 +285,14 @@ function cellProvenanceFor(a: MeasureArgs, renderer: string, paceProbeMs: number
   return cellProvenance(ROOT, buildImpactMap(ROOT), provenanceKeys(a), { renderer, panelHz });
 }
 
-const ROUTE_QUERY: Readonly<Record<MeasureArgs['route'], string>> = { spike: 'spike=batch', flight: 'flight=sp4a', bench: 'bench=medium', enter: 'bench=enter' };
+const ROUTE_QUERY: Readonly<Record<Exclude<MeasureArgs['route'], 'link'>, string>> = { spike: 'spike=batch', flight: 'flight=sp4a', bench: 'bench=medium', enter: 'bench=enter' };
 
 /**
  * The page path: `/?spike=batch`, `/?flight=sp4a`, `/?bench=medium` or `/?bench=enter` (the enter bench's setup page),
  * then `&workers=4`, `&renderer=`, `&shot=` and `&sim=rd` when given.
  */
 export function routePath(a: MeasureArgs): string {
+  if (a.route === 'link') return linkPath(a);
   const q = [ROUTE_QUERY[a.route]];
   if (a.workers !== null) q.push(`workers=${a.workers}`);
   if (a.renderer !== null) q.push(`renderer=${a.renderer}`);
@@ -269,6 +304,17 @@ export function routePath(a: MeasureArgs): string {
 /** A leg run's page for `unit` (SP7d spec §6.2): `routePath(a)` and `&legs=<unit>`, e.g. `/?bench=medium&legs=L15`. */
 export function unitRoutePath(a: MeasureArgs, unit: BenchUnit): string {
   return `${routePath(a)}&legs=${unit}`;
+}
+
+/**
+ * The link route's page (SP7f spec §10): the link with the test hook (`wiTest=1`, `__wiTest`'s `filled` and
+ * `revealActive`) and the RD (`rd=<rd>`, replacing the link's own), each parameter once.
+ */
+export function linkPath(a: MeasureArgs): string {
+  const q = new URLSearchParams(a.link!.slice(2));
+  q.set('wiTest', '1');
+  q.set('rd', String(a.rd));
+  return `/?${q.toString()}`;
 }
 
 /** Does the WebGL renderer string name the expected GPU (Iris, or an NVIDIA RTX)? A software renderer never does. */
@@ -410,13 +456,15 @@ export function drawnByProblem(expected: 'batch' | 'mesh', drawn: readonly strin
  * The end-of-run checks, the JSON cells' and the shots' alike (final review GOV-8): the load average after the run
  * above MEASURE_LOAD_MAX, the window no longer fullscreen on eDP-1 (`windowCheck`: not under native Wayland), the
  * viewport no longer 1920 × 1080 @ 1, the run's own `displayIntervalMs` (the page's median idle rAF interval; null where
- * the result has none: a shot, the enter route) outside the pacing gate (SP7b spec §1.3), and the console's errors.
- * Each is a warning: the output is written, and the warning says to rerun it.
+ * the result has none: a shot, the enter route, a leg run, a link) outside the pacing gate (SP7b spec §1.3), a leg run's
+ * units' own (`unitIntervals`, `LegRun.intervals`: each unit's page measures its own, SP7d Task 8's M-3), and the
+ * console's errors. Each is a warning: the output is written, and the warning says to rerun it.
  */
 export function endOfRunWarnings(
   o: {
     readonly loadAvg1After: number; readonly window: WindowBounds; readonly viewport: Viewport; readonly consoleErrors: readonly string[];
     readonly displayIntervalMs: number | null; readonly nativeWayland: boolean;
+    readonly unitIntervals?: Partial<Record<BenchUnit, number | null>>;
   },
   what: 'cell' | 'shot',
 ): string[] {
@@ -428,6 +476,10 @@ export function endOfRunWarnings(
   if (resized !== null) out.push(`at the end of the run ${resized}; rerun this ${what}`);
   const paced = o.displayIntervalMs === null ? null : paceProblem([o.displayIntervalMs]);
   if (paced !== null) out.push(`the run's own displayIntervalMs: ${paced}; rerun this ${what}`);
+  for (const [unit, ms] of Object.entries(o.unitIntervals ?? {})) {
+    const unitPaced = ms === null || ms === undefined ? null : paceProblem([ms]);
+    if (unitPaced !== null) out.push(`${unit}'s own displayIntervalMs: ${unitPaced}; rerun this ${what}`);
+  }
   if (o.consoleErrors.length > 0) out.push(`${o.consoleErrors.length} console error(s):\n${o.consoleErrors.join('\n')}`);
   return out;
 }
@@ -579,6 +631,145 @@ export function benchLine(r: unknown): string {
   const ms = (p: readonly string[]) => { const v = numberAt(r, ['stream', ...p]); return v === undefined ? 'n/a' : `${v} ms`; };
   return `stream frame p95 ${ms(['frames', 'p95'])}, over 33 ms ${n(['frames', 'over33'])}, draw calls max ${n(['drawCalls', 'max'])}, `
     + `main p95 ${ms(['main', 'p95'])}, GPU MB ${n(['gpuMB'])}, partial column frames ${n(['partialColumnFrames'])}`;
+}
+
+// ---------------------------------------------------------------- the tool's fields, the leg run and a link's frames
+
+/** The fields the tool adds to every JSON it writes (ruling P9; SP7d D21's provenance), from `toolFields`. */
+export interface ToolFields {
+  readonly measuredBy: 'measureChrome';
+  readonly loadAvg1Before: number;
+  readonly loadAvg1After: number;
+  readonly chromeVersion: string;
+  readonly shaderCache: ShaderCache;
+  readonly ozonePlatform: string;
+  readonly paceProbeMs: number | null;
+  readonly window: WindowBounds;
+  readonly viewport: Viewport;
+  readonly consoleErrors: readonly string[];
+  readonly provenance: CellProvenance | null;
+}
+
+/**
+ * The tool's fields of a JSON route (SP7d Task 8's M-1: the whole script's and the leg run's tails were two copies):
+ * who measured, the load before and after, Chrome's version, the shader cache, the Ozone platform, the probe's display
+ * interval, the window, the viewport, the console's errors (copied) and the cell's provenance.
+ */
+export function toolFields(o: Omit<ToolFields, 'measuredBy'>): ToolFields {
+  return {
+    measuredBy: 'measureChrome', loadAvg1Before: o.loadAvg1Before, loadAvg1After: o.loadAvg1After, chromeVersion: o.chromeVersion,
+    shaderCache: o.shaderCache, ozonePlatform: o.ozonePlatform, paceProbeMs: o.paceProbeMs, window: o.window, viewport: o.viewport,
+    consoleErrors: [...o.consoleErrors], provenance: o.provenance,
+  };
+}
+
+/** A whole-route cell's JSON: the page's JSON, then the tool's fields (`toolFields`), which win over a page's own. */
+export function scriptFile(page: Readonly<Record<string, unknown>>, tool: ToolFields): Record<string, unknown> {
+  return { ...page, ...tool };
+}
+
+/** One unit's page JSON text, from a fresh page load (`main`'s CDP loop; a fake in the tests). It rejects when no result came. */
+export interface LegIo {
+  run(unit: BenchUnit): Promise<string>;
+}
+
+/**
+ * A leg run (SP7d spec §6.2): each unit's page JSON (`units`, the re-run's when re-run), the first JSON of a unit re-run
+ * (`firstRuns`), its sentinel band verdict and whether it was re-run (`bandVerdicts`), the units that erred twice and
+ * their last error (`errors`), and each unit's own `displayIntervalMs` (`intervals`, null without one).
+ */
+export interface LegRun {
+  readonly units: Partial<Record<BenchUnit, unknown>>;
+  readonly firstRuns: Partial<Record<BenchUnit, unknown>>;
+  readonly bandVerdicts: Partial<Record<BenchUnit, UnitBandVerdict & { readonly rerun: boolean }>>;
+  readonly errors: Partial<Record<BenchUnit, string>>;
+  readonly intervals: Partial<Record<BenchUnit, number | null>>;
+}
+
+/** A page JSON's `error`, or null when it has none. */
+function errorOf(page: unknown): string | null {
+  return typeof page === 'object' && page !== null && 'error' in page ? String((page as { error: unknown }).error) : null;
+}
+
+/**
+ * Runs `legs` in order, one fresh page each (`io.run`), and reads each against its sentinel band (SP7d spec §5.2). A unit
+ * out of band, or in error (a published `{ error }`, or a page that gave no result: its parts are missing, so it is out
+ * of band too), is run once more, its first JSON kept under `firstRuns`; still out of band, the log says to escalate to
+ * the whole script (data, never a gate); in error again, the unit is in `errors` (SP7d Task 8's M-2) and the other units
+ * still run. `log` receives each line the tool prints.
+ */
+export async function runLegs(io: LegIo, legs: readonly BenchUnit[], log: (line: string) => void = () => undefined): Promise<LegRun> {
+  const units: Partial<Record<BenchUnit, unknown>> = {};
+  const firstRuns: Partial<Record<BenchUnit, unknown>> = {};
+  const bandVerdicts: Partial<Record<BenchUnit, UnitBandVerdict & { readonly rerun: boolean }>> = {};
+  const errors: Partial<Record<BenchUnit, string>> = {};
+  const intervals: Partial<Record<BenchUnit, number | null>> = {};
+  const once = async (unit: BenchUnit, again: boolean): Promise<{ readonly page: unknown; readonly error: string | null }> => {
+    let page: unknown;
+    try {
+      page = JSON.parse(await io.run(unit));
+    } catch (e) {
+      page = { error: e instanceof Error ? e.message : String(e) };
+    }
+    const error = errorOf(page);
+    log(`${unit}: ${error === null ? benchLine(page) : `error${again ? ' again' : ''}: ${error}`}`);
+    return { page, error };
+  };
+  for (const unit of legs) {
+    let run = await once(unit, false);
+    let verdict = unitBandVerdict(unit, run.page);
+    if (run.error === null) log(bandLine(verdict, run.page));
+    let rerun = false;
+    if (!verdict.inBand) {
+      firstRuns[unit] = run.page;
+      rerun = true;
+      run = await once(unit, true);
+      verdict = unitBandVerdict(unit, run.page);
+      if (run.error !== null) {
+        errors[unit] = run.error;
+        log(`${unit}: erred twice; the other units still run, and the run exits 1`);
+      } else {
+        log(bandLine(verdict, run.page));
+        if (!verdict.inBand) log(`${unit}: still out of band; escalate: run the whole script (--route bench without --legs)`);
+      }
+    }
+    units[unit] = run.page;
+    bandVerdicts[unit] = { ...verdict, rerun };
+    intervals[unit] = numberAt(run.page, ['displayIntervalMs']) ?? null;
+  }
+  return { units, firstRuns, bandVerdicts, errors, intervals };
+}
+
+/** A leg run's exit code (SP7d Task 8's M-2): 1 when a unit erred twice, else 0 (a unit out of band is data, never a gate). */
+export function legExitCode(r: LegRun): 0 | 1 {
+  return Object.keys(r.errors).length > 0 ? 1 : 0;
+}
+
+/**
+ * A leg run's JSON (SP7d spec §6.2; `bench-<gpu>-chrome-legs-<units>.json`, never a gated cell): the tool's fields
+ * (`toolFields`, as the whole script's), `selectedLegs`, and the run's `units`, `bandVerdicts`, `intervals`, `errors` and,
+ * when a unit was re-run, `firstRuns`.
+ */
+export function legRunFile(r: LegRun, legs: readonly BenchUnit[], tool: ToolFields): Record<string, unknown> {
+  return {
+    ...tool, selectedLegs: [...legs], units: r.units, bandVerdicts: r.bandVerdicts, intervals: r.intervals, errors: r.errors,
+    ...(Object.keys(r.firstRuns).length === 0 ? {} : { firstRuns: r.firstRuns }),
+  };
+}
+
+/** How many requestAnimationFrame intervals the link route reads (SP7f spec §10; plan: no route reads frames at a pose). */
+export const LINK_FRAMES = 2400;
+/** A frame over this many ms counts in `over33` (SP4a's rule, G1's bound: 0). */
+const OVER_MS = 33;
+
+/** A link's frames (SP7f spec §10): the p95 of the rAF intervals (nearest rank; null for none), the count over 33 ms, the intervals. */
+export function linkFrames(intervals: readonly number[]): { readonly frameP95: number | null; readonly over33: number; readonly frames: number[] } {
+  const sorted = [...intervals].sort((x, y) => x - y);
+  return {
+    frameP95: sorted.length === 0 ? null : sorted[Math.ceil(0.95 * sorted.length) - 1]!,
+    over33: intervals.filter((ms) => ms > OVER_MS).length,
+    frames: [...intervals],
+  };
 }
 
 // ---------------------------------------------------------------- the enter route (SP5b spec §6.2, D28)
@@ -811,9 +1002,40 @@ export const PACE_PROBE = `new Promise((resolve) => {
   };
   requestAnimationFrame(step);
 })`;
+/**
+ * The link route's wait (SP7f spec §10): 'ready' once the test hook reads the disc filled at the RD and no reveal active,
+ * null before (the hook attaches after the world's reveal; `filled` throws until then).
+ */
+const LINK_READY = (rd: number) => `(() => {
+  const t = window.__wiTest;
+  if (t === undefined) return null;
+  try {
+    return t.filled() === ${rd} && t.revealActive() === 0 ? 'ready' : null;
+  } catch {
+    return null;
+  }
+})()`;
+/** The link route's frames: LINK_FRAMES requestAnimationFrame intervals in the link's page, from the first frame. */
+const LINK_FRAMES_PROBE = `new Promise((resolve) => {
+  const out = [];
+  let last = null;
+  const step = (now) => {
+    if (last !== null) out.push(now - last);
+    last = now;
+    if (out.length >= ${LINK_FRAMES}) resolve(out);
+    else requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+})`;
+/** Chrome's JS heap in use, MiB (`performance.memory`, Chrome only; rulings R60: the page's memory at RD 12), else null. */
+const READ_HEAP_MB = '(performance.memory === undefined ? null : performance.memory.usedJSHeapSize / 1048576)';
+/** How long the link may take to fill its disc and end its reveals (a tool timeout, not a gate). */
+const LINK_READY_TIMEOUT_MS = 10 * 60 * 1000;
+/** The bound on the frames' read: LINK_FRAMES frames at 50 ms each. */
+const LINK_FRAMES_TIMEOUT_MS = LINK_FRAMES * 50;
 const READ_VIEWPORT = '({ innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio })';
-const RESULT_GLOBAL: Readonly<Record<Exclude<MeasureArgs['route'], 'enter'>, string>> = { spike: '__wiSpike', flight: '__wiFlight', bench: '__wiBench' };
-const readResult = (a: MeasureArgs & { route: Exclude<MeasureArgs['route'], 'enter'> }) => `(() => {
+const RESULT_GLOBAL: Readonly<Record<Exclude<MeasureArgs['route'], 'enter' | 'link'>, string>> = { spike: '__wiSpike', flight: '__wiFlight', bench: '__wiBench' };
+const readResult = (a: MeasureArgs & { route: Exclude<MeasureArgs['route'], 'enter' | 'link'> }) => `(() => {
   const r = window.${RESULT_GLOBAL[a.route]}?.result;
   return r === undefined || r === null ? null : JSON.stringify(r);
 })()`;
@@ -843,11 +1065,11 @@ export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise
   return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
-/** One CDP call, bounded by CDP_CALL_TIMEOUT_MS (cdp.ts's bodies stay as moved, ruling P4: the bound lives here). */
-const call = (cdp: Cdp, method: string, params: Record<string, unknown> = {}) => withTimeout(cdp.send(method, params), CDP_CALL_TIMEOUT_MS, method);
+/** One CDP call, bounded by CDP_CALL_TIMEOUT_MS or `ms` (cdp.ts's bodies stay as moved, ruling P4: the bound lives here). */
+const call = (cdp: Cdp, method: string, params: Record<string, unknown> = {}, ms = CDP_CALL_TIMEOUT_MS) => withTimeout(cdp.send(method, params), ms, method);
 
-async function evaluate<T>(cdp: Cdp, expression: string): Promise<T> {
-  const r = await call(cdp, 'Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+async function evaluate<T>(cdp: Cdp, expression: string, ms = CDP_CALL_TIMEOUT_MS): Promise<T> {
+  const r = await call(cdp, 'Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, ms);
   const ex = r['exceptionDetails'] as { text?: string; exception?: { description?: string } } | undefined;
   if (ex !== undefined) throw new Error(`page error: ${ex.exception?.description ?? ex.text ?? 'unknown'}`);
   return (r['result'] as { value?: unknown }).value as T;
@@ -1166,6 +1388,11 @@ async function main(argv: readonly string[]): Promise<number> {
       return 1;
     }
     if (a.probeOnly) return 0;
+    // The tool's fields of every JSON this run writes (`toolFields`), read at its end.
+    const toolOf = (loadAvg1After: number, windowBounds: WindowBounds, viewport: Viewport): ToolFields => toolFields({
+      loadAvg1Before, loadAvg1After, chromeVersion, shaderCache, ozonePlatform, paceProbeMs, window: windowBounds, viewport, consoleErrors,
+      provenance: cellProvenanceFor(a, renderer, paceProbeMs),
+    });
 
     if (a.route === 'enter') {
       // A world page's leave guard asks only after a user gesture, which CDP never gives; any dialog is accepted anyway.
@@ -1181,8 +1408,7 @@ async function main(argv: readonly string[]): Promise<number> {
       const result = {
         ...enterSummary(run.pairs, { gpu: a.gpu, renderer, shaderCache, newWorldRevealMs: run.newWorldRevealMs }),
         loads: run.loads,
-        measuredBy: 'measureChrome', loadAvg1Before, loadAvg1After, chromeVersion, ozonePlatform, paceProbeMs, window: windowBounds, viewport,
-        consoleErrors: [...consoleErrors], provenance: cellProvenanceFor(a, renderer, paceProbeMs),
+        ...toolOf(loadAvg1After, windowBounds, viewport),
       };
       const file = join(ROOT, ASSETS, outputName(a));
       mkdirSync(join(ROOT, ASSETS), { recursive: true });
@@ -1192,65 +1418,73 @@ async function main(argv: readonly string[]): Promise<number> {
       for (const w of endOfRunWarnings({ loadAvg1After, window: windowBounds, viewport, consoleErrors, displayIntervalMs: null, nativeWayland: wayland }, 'cell')) console.warn(`WARNING: ${w}`);
       return 0;
     }
-    const route = a.route;
-    if (a.legs !== null) {
-      // A leg run (SP7d spec §6.2): one fresh page load per unit in the same tab, each polled for its own JSON (the
-      // previous document's never answers), stored under `units`; never a gated cell. Each unit's JSON is read against
-      // its sentinel band (§5.2, `unitBandVerdict`); a unit out of band is re-run once on a fresh page load (its first
-      // JSON kept under `firstRuns`), and if still out the tool says to escalate to the whole script; it exits 0 either
-      // way (data, never a gate). The verdicts are stored as `bandVerdicts`.
-      const units: Partial<Record<BenchUnit, unknown>> = {};
-      const firstRuns: Partial<Record<BenchUnit, unknown>> = {};
-      const bandVerdicts: Partial<Record<BenchUnit, UnitBandVerdict & { readonly rerun: boolean }>> = {};
+    if (a.route === 'link') {
+      // Frames at a review link (SP7f spec §10; never a gated cell): the link with the test hook at the RD, its disc
+      // filled and no reveal active, then LINK_FRAMES rAF intervals and the page's JS heap.
+      const path = linkPath(a);
+      const linkUrl = new URL(path, server.url).href;
+      console.log(`navigating to ${linkUrl}`);
+      await call(cdp, 'Page.navigate', { url: linkUrl });
       const page = cdp;
-      const runUnit = async (unit: BenchUnit): Promise<Record<string, unknown>> => {
-        await evaluate(page, 'delete window.__wiBench; true');
-        const unitUrl = new URL(unitRoutePath(a, unit), server.url).href;
-        console.log(`navigating to ${unitUrl}`);
-        await call(page, 'Page.navigate', { url: unitUrl });
-        const unitText = await pollResult({
-          read: () => Promise.race([evaluate<string | null>(page, readResult({ ...a, route: 'bench' })), watch.lost]),
-          dead: watch.dead,
-          pollMs: POLL_MS,
-          callTimeoutMs: CDP_CALL_TIMEOUT_MS,
-          timeoutMs: RESULT_TIMEOUT_MS,
-        }).catch((e: unknown) => {
-          throw new Error(`${unit}: ${e instanceof Error ? e.message : String(e)}${consoleErrors.length === 0 ? '' : `; console errors:\n${consoleErrors.join('\n')}`}`);
-        });
-        const unitResult = JSON.parse(unitText) as Record<string, unknown>;
-        console.log(`${unit}: ${'error' in unitResult ? `error: ${String(unitResult['error'])}` : benchLine(unitResult)}`);
-        return unitResult;
-      };
-      for (const unit of a.legs) {
-        let unitResult = await runUnit(unit);
-        let verdict = unitBandVerdict(unit, unitResult);
-        console.log(bandLine(verdict, unitResult));
-        let rerun = false;
-        if (!verdict.inBand) {
-          firstRuns[unit] = unitResult;
-          rerun = true;
-          unitResult = await runUnit(unit);
-          verdict = unitBandVerdict(unit, unitResult);
-          console.log(bandLine(verdict, unitResult));
-          if (!verdict.inBand) console.log(`${unit}: still out of band; escalate: run the whole script (--route bench without --legs)`);
-        }
-        units[unit] = unitResult;
-        bandVerdicts[unit] = { ...verdict, rerun };
-      }
-      const loadAvg1After = loadavg()[0]!;
-      const viewport = await evaluate<Viewport>(cdp, READ_VIEWPORT);
-      const windowBounds = await win.read();
+      await pollResult({
+        read: () => Promise.race([evaluate<string | null>(page, LINK_READY(a.rd!)), watch.lost]),
+        dead: watch.dead,
+        pollMs: POLL_MS,
+        callTimeoutMs: CDP_CALL_TIMEOUT_MS,
+        timeoutMs: LINK_READY_TIMEOUT_MS,
+      }).catch((e: unknown) => {
+        throw new Error(`the link's disc filled at RD ${a.rd} with no reveal active: ${e instanceof Error ? e.message : String(e)}${consoleErrors.length === 0 ? '' : `; console errors:\n${consoleErrors.join('\n')}`}`);
+      });
+      const frames = linkFrames(await evaluate<number[]>(cdp, LINK_FRAMES_PROBE, LINK_FRAMES_TIMEOUT_MS));
+      const jsHeapUsedMB = await evaluate<number | null>(cdp, READ_HEAP_MB);
       const result = {
-        measuredBy: 'measureChrome', loadAvg1Before, loadAvg1After, chromeVersion, shaderCache, ozonePlatform, paceProbeMs, window: windowBounds,
-        viewport, consoleErrors: [...consoleErrors], provenance: cellProvenanceFor(a, renderer, paceProbeMs), selectedLegs: [...a.legs], units,
-        bandVerdicts, ...(Object.keys(firstRuns).length === 0 ? {} : { firstRuns }),
+        route: 'link', name: a.name, link: a.link, path, rd: a.rd, frameP95: frames.frameP95, over33: frames.over33, jsHeapUsedMB, renderer,
+        frames: frames.frames, ...toolOf(loadavg()[0]!, await win.read(), await evaluate<Viewport>(cdp, READ_VIEWPORT)),
       };
       const file = join(ROOT, ASSETS, outputName(a));
       mkdirSync(join(ROOT, ASSETS), { recursive: true });
       writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
       console.log(`wrote ${file}`);
-      for (const w of endOfRunWarnings({ loadAvg1After, window: windowBounds, viewport, consoleErrors, displayIntervalMs: null, nativeWayland: wayland }, 'cell')) console.warn(`WARNING: ${w}`);
+      console.log(`${a.name} at RD ${a.rd}: frame p95 ${frames.frameP95 === null ? 'n/a' : `${frames.frameP95.toFixed(3)} ms`}, over 33 ms ${frames.over33} of ${frames.frames.length}, JS heap ${jsHeapUsedMB === null ? 'n/a' : `${jsHeapUsedMB.toFixed(1)} MiB`}`);
+      for (const w of endOfRunWarnings({ ...result, displayIntervalMs: null, nativeWayland: wayland }, 'cell')) console.warn(`WARNING: ${w}`);
       return 0;
+    }
+    const route = a.route;
+    if (a.legs !== null) {
+      // A leg run (SP7d spec §6.2): one fresh page load per unit in the same tab, each polled for its own JSON (the
+      // previous document's never answers), read against its band and re-run once when out of band or in error
+      // (`runLegs`); never a gated cell. It exits 1 when a unit erred twice (`legExitCode`), else 0 (data, never a gate).
+      const page = cdp;
+      const run = await runLegs({
+        run: async (unit) => {
+          await evaluate(page, 'delete window.__wiBench; true');
+          const unitUrl = new URL(unitRoutePath(a, unit), server.url).href;
+          console.log(`navigating to ${unitUrl}`);
+          await call(page, 'Page.navigate', { url: unitUrl });
+          return pollResult({
+            read: () => Promise.race([evaluate<string | null>(page, readResult({ ...a, route: 'bench' })), watch.lost]),
+            dead: watch.dead,
+            pollMs: POLL_MS,
+            callTimeoutMs: CDP_CALL_TIMEOUT_MS,
+            timeoutMs: RESULT_TIMEOUT_MS,
+          });
+        },
+      }, a.legs, (line) => console.log(line));
+      const loadAvg1After = loadavg()[0]!;
+      const viewport = await evaluate<Viewport>(cdp, READ_VIEWPORT);
+      const windowBounds = await win.read();
+      const result = legRunFile(run, a.legs, toolOf(loadAvg1After, windowBounds, viewport));
+      const file = join(ROOT, ASSETS, outputName(a));
+      mkdirSync(join(ROOT, ASSETS), { recursive: true });
+      writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
+      console.log(`wrote ${file}`);
+      const warnings = endOfRunWarnings({
+        loadAvg1After, window: windowBounds, viewport, consoleErrors, displayIntervalMs: null, nativeWayland: wayland, unitIntervals: run.intervals,
+      }, 'cell');
+      for (const w of warnings) console.warn(`WARNING: ${w}`);
+      const code = legExitCode(run);
+      if (code !== 0) console.error(`${Object.keys(run.errors).join(', ')} erred twice; the file is written, the run exits 1`);
+      return code;
     }
     const url = new URL(routePath(a), server.url).href;
     console.log(`navigating to ${url}`);
@@ -1296,11 +1530,7 @@ async function main(argv: readonly string[]): Promise<number> {
     const loadAvg1After = loadavg()[0]!;
     const viewport = await evaluate<Viewport>(cdp, READ_VIEWPORT);
     const windowBounds = await win.read();
-    const result: Record<string, unknown> = {
-      ...(JSON.parse(text) as Record<string, unknown>),
-      measuredBy: 'measureChrome', loadAvg1Before, loadAvg1After, chromeVersion, shaderCache, ozonePlatform, paceProbeMs, window: windowBounds,
-      viewport, consoleErrors: [...consoleErrors], provenance: cellProvenanceFor(a, renderer, paceProbeMs),
-    };
+    const result = scriptFile(JSON.parse(text) as Record<string, unknown>, toolOf(loadAvg1After, windowBounds, viewport));
     mkdirSync(join(ROOT, ASSETS), { recursive: true });
     writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
     console.log(`wrote ${file}`);

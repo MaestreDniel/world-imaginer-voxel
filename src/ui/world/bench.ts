@@ -2242,6 +2242,13 @@ export interface BenchResult {
   readonly route: 'bench=medium';
   /** The unit a `&legs=` page ran alone (SP7d spec §6.2), null for the whole script. */
   readonly unit: BenchUnit | null;
+  /**
+   * The quiet-sim barrier's reading on a unit page (SP7f spec §10; SP7d's Task 8 left it to the next attended session),
+   * on the script's clock (s from the page's first bench frame): `waitS` the barrier's wait (its first frame to the
+   * unit's start), `firstTickedS` the first frame at which the page's last `ticked` was not null (before or after the
+   * barrier passed; null when none came). Null for the whole script.
+   */
+  readonly quiet: { readonly waitS: number; readonly firstTickedS: number | null } | null;
   readonly seed: string;
   readonly profile: string;
   readonly rd: number;
@@ -2973,8 +2980,9 @@ export function summarizeBench(
   }
   return {
     route: 'bench=medium',
-    // The whole script's; a unit page's driver sets its unit (SP7d spec §6.2).
+    // The whole script's; a unit page's driver sets its unit (SP7d spec §6.2) and its barrier's reading (SP7f spec §10).
     unit: null,
+    quiet: null,
     seed: fixed.seed,
     profile: fixed.profile,
     rd: fixed.rd,
@@ -3517,6 +3525,8 @@ export function createBenchDriver(o: {
   const unitLast = unit === null ? -1 : ALL_LEGS.findIndex((l) => l.name === BENCH_UNIT_LEGS[unit][BENCH_UNIT_LEGS[unit].length - 1]);
   let quietFromS = Number.NaN;
   let lastTicked: NonNullable<BenchWorld['lastTicked']> | null = null;
+  // The first frame at which the page's last `ticked` was not null (s; null before), read on every frame of a unit page.
+  let firstTickedS: number | null = null;
   let unitFromS = unit === null ? 0 : Number.POSITIVE_INFINITY;
   let unitToStart = false;
   let unitArrived = false;
@@ -4975,6 +4985,7 @@ export function createBenchDriver(o: {
    */
   const unitPose = (tS: number, out: BenchPose): number | null => {
     const u = unit!;
+    if (firstTickedS === null && (lastTicked?.() ?? null) !== null) firstTickedS = tS;
     if (unitFromS === Number.POSITIVE_INFINITY) {
       if (Number.isNaN(quietFromS)) quietFromS = tS;
       if (!simQuiet(lastTicked?.() ?? null)) {
@@ -5165,7 +5176,7 @@ export function createBenchDriver(o: {
           },
         );
         // A unit page's JSON names its unit (SP7d spec §6.2); the whole script's keeps `unit: null`.
-        if (unit !== null) result = { ...result, unit };
+        if (unit !== null) result = { ...result, unit, quiet: { waitS: unitFromS - quietFromS, firstTickedS } };
       } catch (e) {
         result = { route: 'bench=medium', error: e instanceof Error ? e.stack ?? e.message : String(e) };
       }
