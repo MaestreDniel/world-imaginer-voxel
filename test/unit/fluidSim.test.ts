@@ -42,9 +42,14 @@ interface EngineWorld extends StepWorld {
  * `engineWorld(w)` staging each step's writes until `endTick` (as the store-backed world does, `simAccess.ts`), with
  * the layer reads that world offers (rulings R35): `startLayer` (the values before the step's writes) and
  * `generatedLayer`, each call counted in `calls`. `o.refuse`, asked at each `endTick`, refuses the commit when
- * true (a store-full refusal: nothing written, the staging dropped, `false`).
+ * true (a store-full refusal: nothing written, the staging dropped, `false`). `o.startValue` adds the voxel read of the
+ * start (SP7f R57), each call counted in `calls.startValue`: `'world'` the values before the step's writes, as
+ * `startLayer`; `'away'` −1 everywhere, as a column no longer there reads.
  */
-function stagedWorld(w: SimWorld, calls: { start: number; generated: number }, o: { refuse?: () => boolean } = {}): EngineWorld {
+function stagedWorld(
+  w: SimWorld, calls: { start: number; generated: number; startValue?: number },
+  o: { refuse?: () => boolean; startValue?: 'world' | 'away' } = {},
+): EngineWorld {
   const base = engineWorld(w);
   const staged = new Map<string, readonly [number, number, number, number]>();
   const layer = (read: (x: number, y: number, z: number) => number) => (cx: number, cz: number, y: number, out: Int32Array, at: number): void => {
@@ -67,6 +72,12 @@ function stagedWorld(w: SimWorld, calls: { start: number; generated: number }, o
     },
     startLayer: (cx, cz, y, out, at) => { calls.start++; start(cx, cz, y, out, at); },
     generatedLayer: (cx, cz, y, out, at) => { calls.generated++; generated(cx, cz, y, out, at); },
+    ...(o.startValue === undefined ? {} : {
+      startValue: (x: number, y: number, z: number): number => {
+        calls.startValue = (calls.startValue ?? 0) + 1;
+        return o.startValue === 'world' ? base.value(x, y, z) : -1;
+      },
+    }),
   };
 }
 
@@ -1638,6 +1649,27 @@ describe('the held tick: a resumable search counted per tick (SP7c §2.3, Task 4
     expect(b.w.finiteEighths()).toBe(a.w.finiteEighths());
     expect(calls.start, 'the drain map read start layers').toBeGreaterThan(0);
     expect(calls.generated, 'and generated layers').toBeGreaterThan(0);
+  });
+
+  test('the start read from the world changes nothing: over a world reading its voxels\' start values (`startValue`), the flooded-cave breach logs the same writes; where that read is −1 (its column away) the engine\'s own before-values answer, the same writes again (SP7f R57)', () => {
+    const a = floodedCave();
+    const logA: Logged[] = [];
+    const simA = simOf(a.w, { classes: a.p, searchBudget: Infinity, openWater: (x, y, z) => a.p.openWater(x, y, z), log: logA, world: stagedWorld(a.w, { start: 0, generated: 0 }) });
+    edit(a.w, simA, 6, 5, 0, AIR << 8);
+    runTo(simA, 160);
+    expect(logA.length, 'the cave drains').toBeGreaterThan(100);
+    for (const read of ['world', 'away'] as const) {
+      const b = floodedCave();
+      const logB: Logged[] = [];
+      const calls = { start: 0, generated: 0, startValue: 0 };
+      const simB = simOf(b.w, { classes: b.p, searchBudget: Infinity, openWater: (x, y, z) => b.p.openWater(x, y, z), log: logB, world: stagedWorld(b.w, calls, { startValue: read }) });
+      edit(b.w, simB, 6, 5, 0, AIR << 8);
+      runTo(simB, 160);
+      expect(calls.startValue, `${read}: the start read through it`).toBeGreaterThan(1000);
+      expect(logB, read).toEqual(logA);
+      expect(worldHash(b.w), read).toBe(worldHash(a.w));
+      expect(simB.pendingCount(), read).toBe(simA.pendingCount());
+    }
   });
 
   test('a reload during a held tick (ticksOf, a fresh engine with loadTicks, the search restarted) gives the same DiffStore hash at the same simTick', () => {

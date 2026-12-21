@@ -454,6 +454,30 @@ describe('the tick commit (SP7c §2.2, §4.2, §5.6; D16, D22)', () => {
     expect(valueAt(store, x, y, z)).toBe(val(AIR));
   });
 
+  test('startValue reads a voxel as startLayer reads its layer: the values before the step\'s staged writes, −1 outside y −64 … 319 and where no column is (SP7f R57)', () => {
+    const { cx, cz } = WATER_REGION;
+    const a = accessOf(always(CLASS_PERMANENT));
+    const out = new Int32Array(256);
+    for (const y of [-65, -64, 0, 47, 62, 63, 200, 319, 320]) {
+      for (const [lcx, lcz] of [[cx, cz], [cx + 1, cz - 1], [cx + 40, cz]] as const) {
+        a.startLayer!(lcx, lcz, y, out, 0);
+        const voxels = Array.from({ length: 256 }, (_, i) => a.startValue!(16 * lcx + (i & 15), y, 16 * lcz + (i >> 4)));
+        expect(voxels, `(${lcx}, ${lcz}) y ${y}`).toEqual([...out]);
+      }
+    }
+    expect(a.startValue!(16 * (cx + 40), 62, 16 * cz), 'no column').toBe(-1);
+    // A staged write reads back through value, not through startValue, until the commit.
+    const [x, y, z] = [16 * cx + 3, 200, 16 * cz + 5];
+    a.write(x, y, z, val(STONE));
+    expect([a.value(x, y, z), a.startValue!(x, y, z)]).toEqual([val(STONE), val(AIR)]);
+    a.commit();
+    expect(a.startValue!(x, y, z), 'committed').toBe(val(STONE));
+    a.write(x, y, z, val(AIR));
+    a.commit();
+    a.beginTick!();
+    expect([valueAt(store, x, y, z), a.startValue!(x, y, z)]).toEqual([val(AIR), val(AIR)]);
+  });
+
   test('reads outside y −64 … 319: value, protoFluid and generated −1, entry NO_ENTRY; a write throws (rulings R16)', () => {
     const a = accessOf(always(CLASS_PERMANENT));
     const [x, z] = [16 * WATER_REGION.cx + 1, 16 * WATER_REGION.cz + 1];

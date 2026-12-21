@@ -663,6 +663,50 @@ describe('the rule, voxel by voxel (SP7f spec §7.1, §7.2)', () => {
     w.unpublish(-1, 0);
     expect(ruleOf(w).held(1, 1, 0)).toBe(CLASS_MISSING);
   });
+
+  test('the reads it saves (SP7f R57): a kept offer reads nothing again within the step; `kindOf` classes a giver from its value, read once, with the same answers; a giver it finds missing is asked again', () => {
+    // The lone source's diamond and a random window, every voxel's offer, held and feeds, with and without `kindOf`.
+    const p = randomProtoWorld(3, { lava: false });
+    const r = simOf(p);
+    r.generate(p.seeds());
+    const lone = plane().setFluid(0, 1, 0, WATER_SOURCE);
+    lone.generate();
+    for (const w of [lone, r]) {
+      const kind = (x: number, y: number, z: number): number => classNow(w, x, y, z);
+      let kindOfs = 0;
+      const plain = createLocalFlow(engineWorld(w), kind);
+      const one = createLocalFlow(engineWorld(w), kind, undefined, (v, x, y, z) => { kindOfs++; return voxelClass(v, w.generated(x, y, z), w.classOf, x, y, z); });
+      let n = 0;
+      for (const v of band(w)) {
+        const both = [plain, one].map((f) => [f.offer(...v), f.held(...v), f.feeds(...v)]);
+        expect(both[1], v.join()).toEqual(both[0]);
+        if (both[0]![0]! < FLUID_VALUE_DRY) n++;
+      }
+      expect(n, 'voxels offered water').toBeGreaterThan(100);
+      expect(kindOfs).toBeGreaterThan(n);
+    }
+
+    // The diamond's (3, 1, 0), offered level 3 by (2, 1, 0), counting the world's reads.
+    const w = plane().setFluid(0, 1, 0, WATER_SOURCE);
+    w.generate();
+    const base = engineWorld(w);
+    let reads = 0;
+    const counted: StepWorld = { ...base, value: (x, y, z) => { reads++; return base.value(x, y, z); } };
+    const flow = createLocalFlow(counted, (x, y, z) => classNow(w, x, y, z), undefined, (v, x, y, z) => voxelClass(v, w.generated(x, y, z), w.classOf, x, y, z));
+    expect(flow.offer(3, 1, 0)).toBe(4);
+    expect(reads).toBeGreaterThan(0);
+    reads = 0;
+    expect(flow.offer(3, 1, 0), 'kept').toBe(4);
+    expect(reads, 'a kept offer reads nothing').toBe(0);
+    flow.beginStep();
+    expect(flow.offer(3, 1, 0), 'a new step').toBe(4);
+    expect(reads, 'a new step reads again').toBeGreaterThan(0);
+
+    // `kindOf` finds every giver missing while the classifier has its class: the giver is asked again (`feeds`), so
+    // the answer is the classifier's, never a missing class kept from the value's read.
+    const asked = createLocalFlow(engineWorld(w), (x, y, z) => classNow(w, x, y, z), undefined, () => CLASS_MISSING);
+    expect([asked.offer(3, 1, 0), asked.offer(1, 1, 0)]).toEqual([4, 2]);
+  });
 });
 
 /**

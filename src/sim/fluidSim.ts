@@ -151,7 +151,8 @@
  *   step whatever the pop order, and the drain map does not depend on which voxels pop; finite transfers read the
  *   current values (`w.value`). A world that stages a tick's writes until `endTick` reads a layer's start values at
  *   once (`StepWorld.startLayer`: a written voxel's before-value is the value it still holds there), and with its
- *   `generatedLayer` the drain map's grids read whole layers (rulings R35).
+ *   `generatedLayer` the drain map's grids read whole layers (rulings R35); it reads a voxel's start value so too
+ *   (`StepWorld.startValue`, SP7f R57), the before-values answering only where that read is −1.
  * - **The kept drain grids** (§3.3 "kept across ticks"; `keepDrain`, on in the engine; rulings R26): the drain maps keep
  *   their grids (`DrainMaps.beginTick(v, true)`) with the voxels' `drainCell` bits they read, each stale once a write
  *   changes a `drainCell` bit it reads (`drainMap.ts`; the bits from the next tick on, rulings R35), so every answer is
@@ -345,6 +346,12 @@ export interface StepWorld extends SimAccess {
    * −1 as `value`. The engine's start view reads layers through it (rulings R35).
    */
   startLayer?(cx: number, cz: number, y: number, out: Int32Array, at: number): void;
+  /**
+   * Optional, as `startLayer` (`createStoreSimAccess`): voxel (x, y, z)'s value as it stood at the step's start, before
+   * any of its writes; −1 as `value`. The engine's start view reads it first, and its own before-values only where it
+   * reads −1 (a written voxel's column no longer Published, which the page's holds keep from happening) (SP7f R57).
+   */
+  startValue?(x: number, y: number, z: number): number;
 }
 
 /**
@@ -578,7 +585,8 @@ class Step implements Stepper {
       generated: (x, y, z) => w.generated(x, y, z),
       entry: (x, y, z) => w.entry(x, y, z),
       write: () => { throw new Error('the permanent rule writes nothing'); },
-    }, (x, y, z) => this.classAt(this.startValue(x, y, z), x, y, z), (cx, cz) => this.lack(2 * KEY(cx, cz) + 1));
+    }, (x, y, z) => this.classAt(this.startValue(x, y, z), x, y, z), (cx, cz) => this.lack(2 * KEY(cx, cz) + 1),
+    (v, x, y, z) => this.classAt(v, x, y, z));
     this.rooms = {
       passable: (x, y, z) => {
         const v = w.value(x, y, z);
@@ -1215,8 +1223,15 @@ class Engine implements FluidSim {
     this.classes = o.classes ?? null;
     this.searchBudget = o.searchBudget ?? SEARCH_VISITS;
     this.markDirty = o.markDirty ?? null;
+    // A world staging the step's writes reads a voxel's start value itself (SP7f R57): the before-values answer where it
+    // reads −1, and for a world that stages nothing.
+    const startValue = w.startValue;
     const start: StartView = {
       valueAt: (x, y, z) => {
+        if (startValue !== undefined) {
+          const s = startValue.call(w, x, y, z);
+          if (s >= 0) return s;
+        }
         if (y < Y_MIN || y >= Y_END || this.beforeN === 0 || !this.beforeMarks.may(x, y, z)) return w.value(x, y, z);
         const b = this.beforeTable.get(KEY(x >> 4, z >> 4) * INDEX_SPAN + (((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15)));
         return b >= 0 ? b : w.value(x, y, z);

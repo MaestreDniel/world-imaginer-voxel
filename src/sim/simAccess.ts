@@ -15,7 +15,8 @@
  *   y − 1 and y − 2 without a band check, rulings R16).
  * - **Layer reads** (rulings R35): `startLayer` and `generatedLayer` read a column's 256 voxels at a layer at once,
  *   through the same held sections; `startLayer` reads the final sets without the staged writes, which no other reader
- *   writes in a step (an edit batch closes an open step first, rulings R59), so it answers the step's start (§4.3).
+ *   writes in a step (an edit batch closes an open step first, rulings R59), so it answers the step's start (§4.3);
+ *   `startValue` reads one voxel so (SP7f R57).
  *   `hasProto` finds the proto as `protoFluid` does (`protoFluid(16cx, −64, 16cz) ≥ 0`).
  * - **Held sections** (SP7c §4.3; rulings R26, the held section views of R15): inside the evaluation's read section a
  *   column's final view (once `publishedAt` holds), proto view and generated view (once `hasProto` holds) are taken at
@@ -64,6 +65,10 @@ import { NO_ENTRY, type DiffStore } from './diffStore';
 import { createSectionWriter, entryFor, generatedAt, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, type EditScratch } from './edits';
 import type { ClassOf, StepWorld } from './fluidSim';
 import { CLASS_FINITE } from './permanence';
+
+// Imported values are read through top-level aliases (hot module: vitest turns an import binding into a getter).
+const IN_WORLD = yInWorld;
+const KEY = colKey;
 
 /** The column-local voxel indices, 384 · 256: a staged key is `colKey · INDEX_SPAN + index` (§4.1). */
 const INDEX_SPAN = 98_304;
@@ -117,7 +122,7 @@ export interface StoreSimAccess extends StepWorld {
 }
 
 /** The key of world voxel (x, y, z): `colKey · 98,304 + (y + 64) · 256 + lz · 16 + lx`. */
-const keyOf = (x: number, y: number, z: number): number => colKey(x >> 4, z >> 4) * INDEX_SPAN + (((y + 64) << 8) | ((z & 15) << 4) | (x & 15));
+const keyOf = (x: number, y: number, z: number): number => KEY(x >> 4, z >> 4) * INDEX_SPAN + (((y + 64) << 8) | ((z & 15) << 4) | (x & 15));
 
 /**
  * A section's 256 values (`block << 8 | fluid`) of the layer starting at section index `base`, from its blocks `b` and
@@ -184,7 +189,7 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
   /** Column (cx, cz)'s held entry inside the read section (created empty at its first read). */
   const heldOf = (cx: number, cz: number): HeldColumn => {
     if (last !== null && cx === lastCx && cz === lastCz) return last;
-    const key = colKey(cx, cz);
+    const key = KEY(cx, cz);
     let h = held.get(key);
     if (h === undefined) {
       h = new HeldColumn();
@@ -198,7 +203,7 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
   /** Held column h = (cx, cz)'s staged writes in section sy (its `st`, looked up at its first read); null none. */
   const stagedIn = (h: HeldColumn, cx: number, cz: number, sy: number): Int32Array | null => {
     let st = h.st[sy];
-    if (st === undefined) st = h.st[sy] = stagedSecs.get(colKey(cx, cz) * SECTIONS + sy) ?? null;
+    if (st === undefined) st = h.st[sy] = stagedSecs.get(KEY(cx, cz) * SECTIONS + sy) ?? null;
     return st;
   };
   /** Column (cx, cz)'s proto view held inside the read section (`hasProto` first); null without a proto. */
@@ -207,10 +212,29 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
     return h.proto;
   };
 
+  /**
+   * Voxel (x, z)'s value in section sy at section index i of held column h in the final sets, without the staged writes:
+   * `blockAt << 8 | fluidAt`, −1 while the column is not Published.
+   */
+  const finalAt = (h: HeldColumn, x: number, z: number, sy: number, i: number): number => {
+    if (h.final === null) {
+      if (!store.publishedAt(x, z)) return -1;
+      h.final = store.final(x >> 4, z >> 4);
+      if (h.final === null) return -1;
+    }
+    let b = h.fb[sy];
+    let f = h.ff[sy];
+    if (b === undefined || f === undefined) {
+      b = h.fb[sy] = h.final.sectionBlocks(sy);
+      f = h.ff[sy] = h.final.sectionFluid(sy);
+    }
+    return ((typeof b === 'number' ? b : b[i]!) << 8) | (typeof f === 'number' ? f : f[i]!);
+  };
+
   const access: StoreSimAccess = {
     published: (cx, cz) => store.publishedAt(cx << 4, cz << 4),
     value(x, y, z) {
-      if (!yInWorld(y)) return -1;
+      if (!IN_WORLD(y)) return -1;
       enter();
       const h = heldOf(x >> 4, z >> 4);
       const sy = (y + 64) >> 4;
@@ -219,21 +243,15 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
         const st = stagedIn(h, x >> 4, z >> 4, sy);
         if (st !== null && st[i]! >= 0) return st[i]!;
       }
-      if (h.final === null) {
-        if (!store.publishedAt(x, z)) return -1;
-        h.final = store.final(x >> 4, z >> 4);
-        if (h.final === null) return -1;
-      }
-      let b = h.fb[sy];
-      let f = h.ff[sy];
-      if (b === undefined || f === undefined) {
-        b = h.fb[sy] = h.final.sectionBlocks(sy);
-        f = h.ff[sy] = h.final.sectionFluid(sy);
-      }
-      return ((typeof b === 'number' ? b : b[i]!) << 8) | (typeof f === 'number' ? f : f[i]!);
+      return finalAt(h, x, z, sy, i);
+    },
+    startValue(x, y, z) {
+      if (!IN_WORLD(y)) return -1;
+      enter();
+      return finalAt(heldOf(x >> 4, z >> 4), x, z, (y + 64) >> 4, (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15));
     },
     protoFluid(x, y, z) {
-      if (!yInWorld(y)) return -1;
+      if (!IN_WORLD(y)) return -1;
       if (reading) {
         const h = heldOf(x >> 4, z >> 4);
         const p = protoOf(h, x >> 4, z >> 4);
@@ -257,7 +275,7 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
       return reading ? protoOf(heldOf(cx, cz), cx, cz) !== null : store.hasProto(cx, cz);
     },
     generated(x, y, z) {
-      if (!yInWorld(y)) return -1;
+      if (!IN_WORLD(y)) return -1;
       enter();
       const h = heldOf(x >> 4, z >> 4);
       if (h.generated === null) {
@@ -276,7 +294,7 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
       return ((typeof b === 'number' ? b : b[i]!) << 8) | (typeof f === 'number' ? f : f[i]!);
     },
     startLayer(cx, cz, y, out, at) {
-      if (!yInWorld(y)) {
+      if (!IN_WORLD(y)) {
         out.fill(-1, at, at + 256);
         return;
       }
@@ -296,7 +314,7 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
       }
     },
     generatedLayer(cx, cz, y, out, at) {
-      if (!yInWorld(y)) {
+      if (!IN_WORLD(y)) {
         out.fill(-1, at, at + 256);
         return;
       }
@@ -318,9 +336,9 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
       layerOf(b, f, ((y + 64) & 15) << 8, out, at);
     },
     beginTick: leave,
-    entry: (x, y, z) => (yInWorld(y) ? diffs.get(x >> 4, z >> 4, (y + 64) >> 4, (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)) : NO_ENTRY),
+    entry: (x, y, z) => (IN_WORLD(y) ? diffs.get(x >> 4, z >> 4, (y + 64) >> 4, (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)) : NO_ENTRY),
     write(x, y, z, value) {
-      if (!yInWorld(y)) throw new RangeError(`simAccess: write at (${x}, ${y}, ${z}) outside the world`);
+      if (!IN_WORLD(y)) throw new RangeError(`simAccess: write at (${x}, ${y}, ${z}) outside the world`);
       if (value < 0) throw new RangeError(`simAccess: write of ${value} at (${x}, ${y}, ${z})`);
       // Inside the read section, so the held columns' `st` pointers are forgotten with them by the commit's `leave`.
       enter();
@@ -329,7 +347,7 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
       let st = stagedIn(h, x >> 4, z >> 4, sy);
       if (st === null) {
         st = secPool.pop() ?? new Int32Array(SECTION_VOXELS).fill(-1);
-        stagedSecs.set(colKey(x >> 4, z >> 4) * SECTIONS + sy, st);
+        stagedSecs.set(KEY(x >> 4, z >> 4) * SECTIONS + sy, st);
         h.st[sy] = st;
       }
       const i = (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15);

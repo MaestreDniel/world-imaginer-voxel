@@ -112,6 +112,7 @@ const indexOf = (x: number, y: number, z: number): number => (y << 8) | ((z & 15
 class Flow implements LocalFlow {
   private readonly w: StepWorld;
   private readonly kind: (x: number, y: number, z: number) => number;
+  private readonly kindOf: (v: number, x: number, y: number, z: number) => number;
   private readonly lack: (cx: number, cz: number) => void;
   private readonly r: FluidRuleReader;
   private readonly out = new Int32Array(9 * STRIDE);
@@ -122,9 +123,13 @@ class Flow implements LocalFlow {
   /** The walk up's stack: 5 ints an entry (the flow, its next giver, what its givers were). */
   private stack: number[] = [];
 
-  constructor(w: StepWorld, kind: (x: number, y: number, z: number) => number, lack: (cx: number, cz: number) => void) {
+  constructor(
+    w: StepWorld, kind: (x: number, y: number, z: number) => number, lack: (cx: number, cz: number) => void,
+    kindOf: ((v: number, x: number, y: number, z: number) => number) | undefined,
+  ) {
     this.w = w;
     this.kind = kind;
+    this.kindOf = kindOf ?? ((_v, x, y, z) => kind(x, y, z));
     this.lack = lack;
     this.r = createSimReader(w);
   }
@@ -207,11 +212,13 @@ class Flow implements LocalFlow {
   }
 
   offer(x: number, y: number, z: number): number {
+    // A kept answer read the same start value (the memo lasts a step), so it passed the test below.
+    const memo = this.memo(x, z);
+    const i = indexOf(x, y, z);
+    const kept = memo.best.get(i);
+    if (kept !== undefined) return kept;
     const v = this.w.value(x, y, z);
     if (v < 0 || !PASSABLE(v >> 8, MODES) || TYPE_OF(v & 0xFF) === LAVA) return DRY;
-    const i = indexOf(x, y, z);
-    const kept = this.memo(x, z).best.get(i);
-    if (kept !== undefined) return kept;
     let best: number = DRY;
     /** The least code a voxel that is missing would offer. */
     let unsure: number = DRY;
@@ -219,16 +226,20 @@ class Flow implements LocalFlow {
       const ux = g === 0 ? x : x + SIDE_DX[g - 1]!;
       const uy = g === 0 ? y + 1 : y;
       const uz = g === 0 ? z : z + SIDE_DZ[g - 1]!;
-      const b = this.water(ux, uy, uz);
-      if (b === DRY_BYTE || this.kind(ux, uy, uz) === SMALL) continue;
-      const code = this.given(x, y, z, g, b, best);
+      // `water` and `kind` of the giver, its value read once.
+      const u = this.w.value(ux, uy, uz);
+      if (u < 0 || TYPE_OF(u & 0xFF) !== WATER || !PASSABLE(u >> 8, MODES)) continue;
+      const c = this.kindOf(u, ux, uy, uz);
+      if (c === SMALL) continue;
+      const code = this.given(x, y, z, g, u & 0xFF, best);
       if (code >= best) continue;
-      const feeds = this.feeds(ux, uy, uz);
+      // `feeds`: a permanent class is kept by the classifier, so asking it again would answer the same.
+      const feeds = c === PERMANENT ? this.fed(ux, uy, uz) : this.feeds(ux, uy, uz);
       if (feeds === 1) best = code;
       else if (feeds === MISSING && code < unsure) unsure = code;
     }
     if (unsure < best) return -1;
-    this.memo(x, z).best.set(i, best);
+    memo.best.set(i, best);
     return best;
   }
 
@@ -236,6 +247,11 @@ class Flow implements LocalFlow {
     if (this.water(x, y, z) === DRY_BYTE) return 0;
     const c = this.kind(x, y, z);
     if (c !== PERMANENT) return c === MISSING ? MISSING : 0;
+    return this.fed(x, y, z);
+  }
+
+  /** `feeds` of a voxel holding permanent water. */
+  private fed(x: number, y: number, z: number): number {
     const h = this.held(x, y, z);
     return h === MISSING ? MISSING : 1 - h;
   }
@@ -394,12 +410,14 @@ const GIVER_MISSING = 4;
 /**
  * The permanent rule over `w`, whose values are the step's start; `kind` is a water voxel's class then (`voxelClass`):
  * one per stepper, reused. `lack` is told each column an answer missed because it is not Published (a missing class is
- * `kind`'s to tell).
+ * `kind`'s to tell). `kindOf`, when given, is `kind` of a voxel whose value `v` the rule has just read in `w`, so an
+ * offer reads each giver once (SP7f R57); a giver it finds missing is asked `kind` again.
  */
 export function createLocalFlow(
   w: StepWorld, kind: (x: number, y: number, z: number) => number, lack: (cx: number, cz: number) => void = () => {},
+  kindOf?: (v: number, x: number, y: number, z: number) => number,
 ): LocalFlow {
-  return new Flow(w, kind, lack);
+  return new Flow(w, kind, lack, kindOf);
 }
 
 /**
