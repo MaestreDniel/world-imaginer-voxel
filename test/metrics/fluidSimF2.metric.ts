@@ -42,6 +42,7 @@ import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { PERMANENT_BODY_VOXELS } from '../../src/sim/simLimits';
 import { FLUID_WATER, fluidType, hasFluid, volumeOf } from '../../src/world/blocks/fluid';
 import { AIR } from '../../src/world/blocks/index';
+import { legRunProblem } from '../harness/benchFiles';
 import { currentTier, metricTest } from '../harness/metric';
 import {
   F2_FLOOD, F2_QUICK_FLOOD, f2FloodOf, f2TickLimit, floodRunOf, isWater, lakeRim, remeshRing, runFlood, runScenario,
@@ -248,7 +249,8 @@ interface SimTickRecord {
 // F2.tickP95Ms reads the reference laptop's committed bench record (D30), so every tier reads the same file.
 metricTest('F2', ['tickP95Ms'], () => {
   expect(existsSync(SIM_TICK_JSON), 'assets/sp7f/sim-tick.json is committed (npm run bench:record)').toBe(true);
-  const r = JSON.parse(readFileSync(SIM_TICK_JSON, 'utf8')) as SimTickRecord;
+  const r = JSON.parse(readFileSync(SIM_TICK_JSON, 'utf8')) as SimTickRecord & { readonly selectedLegs?: unknown };
+  expect(legRunProblem(r), 'the bench\'s record, not a leg run of the browser\'s').toBeNull();
   expect(r.cap, 'recorded at the shipping cap').toBe(SIM_MAX_UPDATES);
   expect(r.busyTicks, 'over SIM_TICK_RUN\'s timed busy ticks').toBeGreaterThanOrEqual(1200);
   expect(r.machine, 'the reference machine named').not.toBe('');

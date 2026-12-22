@@ -305,7 +305,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - run: |
+      - id: install
+        run: |
           echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
           npm ci
       # The region cache: see metrics-quick (the same condition and key: every shard here dumps regions).
@@ -322,8 +323,9 @@ jobs:
         run: node .github/scripts/slowest.mjs --tests --title "Slowest test files (metrics-quick $SHARD)" "$RUNNER_TEMP/vitest.json"
         env:
           SHARD: ${{ matrix.shard }}
+      # Also after a red shard, but not after a failed `npm ci`, where npx would fetch vitest from the registry.
       - name: caveSavedWorld, an integration file of `check`
-        if: ${{ !cancelled() && matrix.shard == 'rest' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.shard == 'rest' }}
         run: |
           npx vitest run --project integration test/integration/caveSavedWorld.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/integration.json"
       - if: ${{ !cancelled() && matrix.shard == 'rest' }}

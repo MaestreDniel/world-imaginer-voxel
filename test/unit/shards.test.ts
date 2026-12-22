@@ -782,7 +782,8 @@ describe('the selection (SP7d §7.1, D22)', () => {
       expect(changes).toContain(`echo "${list}_shards=$(node .github/scripts/metricShards.mjs matrix ${list})" >> "$GITHUB_OUTPUT"`);
     }
     expect(linesOf(jobOf('metrics-merge'))).toContain('needs: [changes, metrics-quick]');
-    // The whole list's job has the split list's steps, less the record upload and the id it reads.
+    // The whole list's job has the split list's steps, less the record upload and the id it reads, and the id its own
+    // integration step reads.
     const steps = (key: string): string[] => {
       const job = jobOf(key);
       return job.slice(job.indexOf('    steps:\n')).split(/\n(?= {6}- )/).slice(1)
@@ -793,7 +794,7 @@ describe('the selection (SP7d §7.1, D22)', () => {
     // Its two steps of `rest` alone run an integration file of `check` (SP7f §10, lever 6; below).
     const ofRest = steps('metrics-quick-whole').filter((s) => s.includes("matrix.shard == 'rest'"));
     expect(ofRest).toHaveLength(2);
-    expect(steps('metrics-quick-whole').filter((s) => !ofRest.includes(s))).toEqual(steps('metrics-quick').filter((s) => !upload.includes(s)).map((s) => s.replace('\n        id: shard', '')));
+    expect(steps('metrics-quick-whole').filter((s) => !ofRest.includes(s)).map((s) => s.replace('id: install\n        run: |', 'run: |'))).toEqual(steps('metrics-quick').filter((s) => !upload.includes(s)).map((s) => s.replace('\n        id: shard', '')));
   });
 
   test('ci.yml caches the regions of exactly the shards whose files dump them (SP7d Task 27e)', () => {
@@ -898,8 +899,11 @@ case " $RED " in *" $name "*) exit 3 ;; esac
     // The list `check` reads is the one the quick job's matrix is made of.
     expect(linesOf(check)).toContain('WHOLE_SHARDS: ${{ needs.changes.outputs.whole_shards }}');
     const rest = stepsOf('metrics-quick-whole').find((s) => s.includes(CAVE))!;
-    // Also after a red metric, as `check` would have run it.
-    expect(linesOf(rest)).toContain("if: ${{ !cancelled() && matrix.shard == 'rest' }}");
+    // Also after a red metric, as `check` would have run it, but not without the packages: `npx` would fetch vitest.
+    expect(linesOf(rest)).toContain("if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.shard == 'rest' }}");
+    const install = stepsOf('metrics-quick-whole').filter((s) => linesOf(s).includes('- id: install'));
+    expect(install).toHaveLength(1);
+    expect(linesOf(install[0]!)).toContain('npm ci');
     const tmp = mkdtempSync(join(tmpdir(), 'cave-step-'));
     try {
       writeFileSync(join(tmp, 'npx'), '#!/bin/bash\nprintf "%s\\n" "$@" > "$ARGS"\n', { mode: 0o755 });

@@ -270,6 +270,14 @@ export function outputName(a: MeasureArgs): string {
 }
 
 /**
+ * The file of a leg run that lost its page (`lostRunFile`): the leg run's name with `-lost`, so it never takes the place
+ * of a whole run's file.
+ */
+export function lostOutputName(a: MeasureArgs): string {
+  return outputName(a).replace(/\.json$/, '-lost.json');
+}
+
+/**
  * The keys a cell's provenance fingerprints (SP7d D21, §6.3; plan): the bench's five units (`BENCH_UNITS`), a leg run's
  * own units (`legs`), the flight's and the enter cell's rows, none for the spike and a link's frames (no gated cell).
  */
@@ -693,6 +701,27 @@ export interface LegRun {
   readonly intervals: Partial<Record<BenchUnit, number | null>>;
 }
 
+/**
+ * A leg run whose page or Chrome was lost (SP7f rulings R64): the unit it stopped at and why, and what it had measured
+ * before (`run`: the units that ended, and in `firstRuns` the first JSON of one lost while it ran again).
+ */
+export class LegRunLost extends Error {
+  readonly unit: BenchUnit;
+  readonly why: string;
+  readonly run: LegRun;
+  constructor(unit: BenchUnit, why: string, error: string | null, run: LegRun) {
+    super(`${unit}: the page can no longer answer (${why}); the leg run stops${error === null ? '' : `: ${error}`}`);
+    this.unit = unit;
+    this.why = why;
+    this.run = run;
+  }
+
+  /** Whether the run holds any unit's JSON, so that there is something to write. */
+  get measured(): boolean {
+    return Object.keys(this.run.units).length + Object.keys(this.run.firstRuns).length > 0;
+  }
+}
+
 /** A page JSON's `error`, or null when it has none. */
 function errorOf(page: unknown): string | null {
   return typeof page === 'object' && page !== null && 'error' in page ? String((page as { error: unknown }).error) : null;
@@ -704,8 +733,8 @@ function errorOf(page: unknown): string | null {
  * of band too), is run once more, its first JSON kept under `firstRuns`; still out of band, the log says to escalate to
  * the whole script (data, never a gate); in error again, the unit is in `errors` (SP7d Task 8's M-2) and the other units
  * still run. A page or Chrome lost (`io.dead()`, before a unit or after its error) is no unit's error: the run rejects
- * with the reason and no later unit runs against the dead target (Step 3b, tools-runlegs). `log` receives each line the
- * tool prints.
+ * with the reason and what it had measured (`LegRunLost`), and no later unit runs against the dead target (Step 3b,
+ * tools-runlegs). `log` receives each line the tool prints.
  */
 export async function runLegs(io: LegIo, legs: readonly BenchUnit[], log: (line: string) => void = () => undefined): Promise<LegRun> {
   const units: Partial<Record<BenchUnit, unknown>> = {};
@@ -714,7 +743,7 @@ export async function runLegs(io: LegIo, legs: readonly BenchUnit[], log: (line:
   const errors: Partial<Record<BenchUnit, string>> = {};
   const intervals: Partial<Record<BenchUnit, number | null>> = {};
   const lost = (unit: BenchUnit, why: string, error: string | null) =>
-    new Error(`${unit}: the page can no longer answer (${why}); the leg run stops${error === null ? '' : `: ${error}`}`);
+    new LegRunLost(unit, why, error, { units, firstRuns, bandVerdicts, errors, intervals });
   const once = async (unit: BenchUnit, again: boolean): Promise<{ readonly page: unknown; readonly error: string | null }> => {
     const before = io.dead();
     if (before !== null) throw lost(unit, before, null);
@@ -770,6 +799,19 @@ export function legRunFile(r: LegRun, legs: readonly BenchUnit[], tool: ToolFiel
   return {
     ...tool, selectedLegs: [...legs], units: r.units, bandVerdicts: r.bandVerdicts, intervals: r.intervals, errors: r.errors,
     ...(Object.keys(r.firstRuns).length === 0 ? {} : { firstRuns: r.firstRuns }),
+  };
+}
+
+/**
+ * The JSON of a leg run that lost its page (`lostOutputName`; SP7f rulings R64): the leg run's file with the units it had
+ * measured, `lost` (the unit it stopped at and why), and no window or viewport, which nobody could read at its end.
+ * Never a whole run's: `selectedLegs` has G1 and F2 refuse it (`legRunProblem`), and with no key fingerprinted every key
+ * of it is stale (`staleCells`); its provenance still names the commit.
+ */
+export function lostRunFile(e: LegRunLost, legs: readonly BenchUnit[], tool: ToolFields): Record<string, unknown> {
+  return {
+    ...legRunFile(e.run, legs, tool), window: null, viewport: null, lost: { unit: e.unit, why: e.why },
+    provenance: tool.provenance === null ? null : { ...tool.provenance, srcFingerprint: {} },
   };
 }
 
@@ -1281,7 +1323,11 @@ export async function waitLinkReady(io: LinkWaitIo, rd: number, b: LinkWaitBound
     }
     const problem = linkProblem(s, rd, io.now() - t0, b.attachMs);
     if (problem !== null) throw new Error(problem);
-    if (s.attach !== null || s.filled !== s.rd) continue;
+    if (s.attach !== null || s.filled !== s.rd) {
+      // Not filled, or no longer: the wait for a reveal to start counts from the fill that lasts.
+      settledAt = null;
+      continue;
+    }
     settledAt ??= io.now();
     if (!started) started = (s.revealActive ?? 0) > 0 || io.now() - settledAt >= b.revealStartMs;
     if (started && s.revealActive === 0) return;
@@ -1548,7 +1594,8 @@ async function main(argv: readonly string[]): Promise<number> {
       const path = linkPath(a);
       const linkUrl = new URL(path, server.url).href;
       console.log(`navigating to ${linkUrl}`);
-      await call(cdp, 'Page.navigate', { url: linkUrl });
+      // Raced against the page lost, as the leg runner's: a send on a closed socket would wait out its whole bound.
+      await Promise.race([call(cdp, 'Page.navigate', { url: linkUrl }), watch.lost]);
       const page = cdp;
       await waitLinkReady({ read: () => Promise.race([evaluate<LinkState>(page, LINK_STATE), watch.lost]), dead: watch.dead, sleep, now: Date.now }, a.rd!).catch((e: unknown) => {
         throw new Error(`the link's disc filled at RD ${a.rd}, its reveals started and ended: ${e instanceof Error ? e.message : String(e)}${consoleErrors.length === 0 ? '' : `; console errors:\n${consoleErrors.join('\n')}`}`);
@@ -1572,6 +1619,7 @@ async function main(argv: readonly string[]): Promise<number> {
       // A leg run (SP7d spec §6.2): one fresh page load per unit in the same tab, each polled for its own JSON (the
       // previous document's never answers), read against its band and re-run once when out of band or in error
       // (`runLegs`); never a gated cell. It exits 1 when a unit erred twice (`legExitCode`), else 0 (data, never a gate).
+      const legs = a.legs;
       const page = cdp;
       const run = await runLegs({
         run: async (unit) => {
@@ -1589,11 +1637,20 @@ async function main(argv: readonly string[]): Promise<number> {
           });
         },
         dead: watch.dead,
-      }, a.legs, (line) => console.log(line));
+      }, legs, (line) => console.log(line)).catch((e: unknown) => {
+        // The page is gone, not what was measured on it: written under a name of its own, then the loss is the run's error.
+        if (e instanceof LegRunLost && e.measured) {
+          const lostFile = join(ROOT, ASSETS, lostOutputName(a));
+          mkdirSync(join(ROOT, ASSETS), { recursive: true });
+          writeFileSync(lostFile, `${JSON.stringify(lostRunFile(e, legs, toolOf(loadavg()[0]!, placed, vp)), null, 2)}\n`);
+          console.error(`wrote the units measured before the page was lost: ${lostFile}`);
+        }
+        throw e;
+      });
       const loadAvg1After = loadavg()[0]!;
       const viewport = await evaluate<Viewport>(cdp, READ_VIEWPORT);
       const windowBounds = await win.read();
-      const result = legRunFile(run, a.legs, toolOf(loadAvg1After, windowBounds, viewport));
+      const result = legRunFile(run, legs, toolOf(loadAvg1After, windowBounds, viewport));
       const file = join(ROOT, ASSETS, outputName(a));
       mkdirSync(join(ROOT, ASSETS), { recursive: true });
       writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);

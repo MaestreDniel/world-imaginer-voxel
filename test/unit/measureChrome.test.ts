@@ -1,17 +1,21 @@
-import type { ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
 import { snapFrameTime } from '../../src/render/frameTiming';
 import { BENCH_FRAME_CAPACITY, BENCH_SHOTS } from '../../src/ui/world/bench';
 import { parseWorldQuery } from '../../src/ui/world/query';
 import { BENCH_UNIT_BANDS } from '../harness/benchUnitBands';
-import { BENCH_UNITS, type BenchUnit } from '../harness/browserMap';
+import { legRunProblem, screenFailures } from '../harness/benchFiles';
+import { BENCH_UNITS, cellProvenance, staleCells, type BenchUnit } from '../harness/browserMap';
+import { buildImpactMap } from '../harness/impactMap';
 import {
   ASSETS, BENCH_PART_PATHS, benchLine, chromeArgs, drawnByProblem, endOfRunWarnings, ENTER_END_PATH, ENTER_NEW_WORLD_PATH, enterLine, enterOrder, enterPaths, enterSummary, flightLine, gpuMatches, launchEnv, machineTelemetry, MEASURE_LOAD_MAX, outputName,
   nativeWayland, newWorldLeg, PACE_FRAMES, PACE_PROBE, PACE_TARGET_MS, PACE_TOLERANCE_MS, PACE_WARMUP_FRAMES, paceProblem, parseMeasureArgs, PLACE_ATTEMPTS, placeWindow, pollResult, provenanceKeys, RESULT_TIMEOUT_MS, routePath, shaderCacheOf, SHOTS, viewportProblem,
-  legExitCode, legRunFile, LINK_STATE, LINK_WAIT, linkFrames, linkPath, linkProblem, runLegs, scriptFile, snapFrameMs, toolFields, waitLinkReady, type LegIo, type LinkState,
+  legExitCode, legRunFile, LegRunLost, LINK_STATE, LINK_WAIT, linkFrames, linkPath, linkProblem, lostOutputName, lostRunFile, runLegs, scriptFile, snapFrameMs, toolFields, waitLinkReady, type LegIo, type LinkState,
   unitBandVerdict, unitRoutePath, watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
 } from '../tools/measureChrome';
 
@@ -820,6 +824,73 @@ describe('measureChrome: the leg run\'s errors and warnings (SP7f §10; SP7d Tas
     expect(exited.calls).toEqual(['L0-L6']);
   });
 
+  /** The error a leg run rejects with. */
+  const lostOf = async (run: Promise<unknown>): Promise<LegRunLost> => {
+    const e = await run.then(() => null, (x: unknown) => x);
+    expect(e).toBeInstanceOf(LegRunLost);
+    return e as LegRunLost;
+  };
+  const DEAD = 'the page crashed (Inspector.targetCrashed)';
+
+  test('a leg run that loses its page rejects with the units it had measured (SP7f rulings R64)', async () => {
+    // LW reads out of band, and the page is lost while it runs again: its first JSON is kept, and it is no unit measured.
+    const io = fakeIo({ 'L0-L6': [inBand('L0-L6')], LW: [outOfBand('LW'), new Error('gone')] }, (calls) => (calls.length > 2 ? DEAD : null));
+    const e = await lostOf(runLegs(io, ['L0-L6', 'LW', 'L15']));
+    expect([e.unit, e.why]).toEqual(['LW', DEAD]);
+    expect(e.run.units).toEqual({ 'L0-L6': inBand('L0-L6') });
+    expect(e.run.firstRuns).toEqual({ LW: outOfBand('LW') });
+    expect(Object.keys(e.run.bandVerdicts)).toEqual(['L0-L6']);
+    // Lost before anything was measured: nothing to write.
+    expect((await lostOf(runLegs(fakeIo({}, () => DEAD), ['L0-L6']))).measured).toBe(false);
+    expect(e.measured).toBe(true);
+  });
+
+  test('the file of a lost leg run has a name of its own and passes for no whole run: G1 and F2 refuse it, and every key of it is stale (SP7f rulings R64)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lost-legs-'));
+    try {
+      const git = (...args: string[]): void => {
+        const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' });
+        expect(r.status, r.stderr).toBe(0);
+      };
+      mkdirSync(join(dir, 'src/sim'), { recursive: true });
+      writeFileSync(join(dir, 'index.html'), '<script type="module" src="/src/main.ts"></script>\n');
+      writeFileSync(join(dir, 'src/main.ts'), "import { a } from './sim/a';\nexport const m = a;\n");
+      writeFileSync(join(dir, 'src/sim/a.ts'), 'export const a = 1;\n');
+      git('init', '-q');
+      git('add', '.');
+      git('commit', '-q', '-m', 'base');
+      const map = buildImpactMap(dir);
+      const tool = toolFields({
+        loadAvg1Before: 0.3, loadAvg1After: 0.4, chromeVersion: 'Chrome', shaderCache: 'cold', ozonePlatform: 'wayland', paceProbeMs: 4.166,
+        window: { left: 0, top: 0, width: 1920, height: 1080, windowState: 'fullscreen' }, viewport: { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1 },
+        consoleErrors: [], provenance: cellProvenance(dir, map, BENCH_UNITS, { renderer: 'r', panelHz: 240 }),
+      });
+      // Every unit but the last measured, on the same tree: as near a whole run as a lost one comes.
+      const answers = Object.fromEntries(BENCH_UNITS.map((u) => [u, [inBand(u)]]));
+      const e = await lostOf(runLegs(fakeIo(answers, (calls) => (calls.length === 4 ? DEAD : null)), BENCH_UNITS));
+      const whole = await runLegs(fakeIo(answers), BENCH_UNITS);
+      const file = JSON.parse(JSON.stringify(lostRunFile(e, BENCH_UNITS, tool))) as Record<string, unknown>;
+      expect(file.lost).toEqual({ unit: 'L15', why: DEAD });
+      expect(file).toMatchObject({ measuredBy: 'measureChrome', selectedLegs: [...BENCH_UNITS], units: e.run.units });
+      expect(Object.keys(e.run.units)).toEqual(BENCH_UNITS.slice(0, 4));
+      // G1's and F2's own check of the files they gate, and the end of the run that nobody read.
+      expect(legRunProblem(file)).not.toBeNull();
+      expect(screenFailures(file)).toEqual(['no window recorded', 'no viewport recorded']);
+      // In a committed cell's place, the whole run's file of the same tree stands; the lost one's never does.
+      const cells = [{ file: 'cell.json', keys: BENCH_UNITS }];
+      writeFileSync(join(dir, 'cell.json'), JSON.stringify(legRunFile(whole, BENCH_UNITS, tool)));
+      expect(staleCells(dir, map, cells)).toEqual([]);
+      writeFileSync(join(dir, 'cell.json'), JSON.stringify(file));
+      expect(staleCells(dir, map, cells)).toEqual(BENCH_UNITS.map((key) => ({ file: 'cell.json', key, reason: 'fingerprint' })));
+      // Nor does it take the place of a whole leg run's file.
+      const a = parseMeasureArgs(['--route', 'bench', '--legs', 'L15']);
+      expect(lostOutputName(a)).toBe('bench-iris-chrome-legs-L0-L6+L15-lost.json');
+      expect(lostOutputName(a)).not.toBe(outputName(a));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('a unit out of band then in band keeps its first JSON in firstRuns and exits 0; an error then in band too', async () => {
     const r = await runLegs(fakeIo({ 'L0-L6': [outOfBand('L0-L6'), inBand('L0-L6')], LR: [{ error: 'once' }, inBand('LR')] }), ['L0-L6', 'LR']);
     expect(r.firstRuns).toEqual({ 'L0-L6': outOfBand('L0-L6'), LR: { error: 'once' } });
@@ -982,6 +1053,14 @@ describe('measureChrome: the link\'s wait fails fast and waits for the reveals (
     expect(LINK_WAIT.revealStartMs).toBe(3000);
     expect(io.clock).toBeGreaterThanOrEqual(LINK_WAIT.pollMs + LINK_WAIT.revealStartMs);
     expect(io.clock).toBeLessThanOrEqual(LINK_WAIT.pollMs + LINK_WAIT.revealStartMs + LINK_WAIT.revealPollMs);
+  });
+
+  test('a disc that unfills starts the wait for a reveal again (SP7f rulings R64)', async () => {
+    // Filled once, unfilled for 6 polls, longer than the bound, then filled for good; no reveal ever starts.
+    const io = fakeLink([at(12, 12, 0), ...Array<LinkState>(6).fill(at(12, 11, 0)), at(12, 12, 0)]);
+    await waitLinkReady(io, 12);
+    // From the refill on, the whole bound again.
+    expect(io.clock).toBeGreaterThanOrEqual(LINK_WAIT.pollMs * 7 + LINK_WAIT.revealStartMs);
   });
 
   test('a failed page fails at once with its text; an unattached hook fails past its bound with its message', async () => {

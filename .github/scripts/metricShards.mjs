@@ -98,7 +98,9 @@ export const SHARDS = {
   // spec §1 lever 1). Projected 4:20, the budget 5:00.
   'region-params': { files: [`${DIR}/region.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_U2_PART: '0/2' } },
   // Noise (N2 cheaper since SP7d Task 27d), F1 and F3 (fluidSim.metric.ts), DT1's sim part (dt1Sim.metric.ts), biomes,
-  // blocks, presets, relief, water and any metric file added later. Projected 3:37, the budget 5:00.
+  // blocks, presets, relief, water and any metric file added later. The job also runs caveSavedWorld.test.ts, an
+  // integration file of `check`, as a step of its own (SP7f §10). Projected with it 3:56 on
+  // the CPUs run 50718058145 drew and 5:06 on an EPYC 7763, 6 s over the budget of 5:00.
   rest: null,
 };
 
