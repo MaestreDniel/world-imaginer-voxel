@@ -770,6 +770,49 @@ describe('the rule, voxel by voxel (SP7f spec §7.1, §7.2)', () => {
     expect([ask(10), lacks]).toEqual([false, []]);
   });
 
+  test('the joint starts where small water or a held flow that could give the flow its value has gone, not where other water has (Task 23e)', () => {
+    // At y 1 in rock, V (0, 1, 0) at level 2 between the sources (0, 1, −2) and (0, 1, 2); a stream x 1 … 3 from V.
+    const corridor = (): SimWorld => {
+      const w = rock();
+      for (const z of [-1, 0, 1]) w.setBlock(0, 1, z, AIR);
+      for (let x = 1; x <= 3; x++) w.setBlock(x, 1, 0, AIR);
+      w.setFluid(0, 1, -2, WATER_SOURCE).setFluid(0, 1, 2, WATER_SOURCE);
+      w.generate();
+      expect([-1, 0, 1].map((z) => fluidAt(w, 0, 1, z))).toEqual([water(1), water(2), water(1)]);
+      return w;
+    };
+    const joint = (w: SimWorld, classOf: SimWorld['classOf']): unknown[] => {
+      w.classOf = classOf;
+      const kindOf = (v: number, x: number, y: number, z: number): number => voxelClass(v, w.generated(x, y, z), w.classOf, x, y, z);
+      const visited: number[] = [];
+      return [createLocalFlow(engineWorld(w), (x, y, z) => classNow(w, x, y, z), undefined, kindOf).joint(0, 1, 0, (x) => { visited.push(x); }, []), visited];
+    };
+    const w = corridor();
+    const small = (_x: number, _y: number, z: number): number => (z > 0 ? CLASS_FINITE : CLASS_PERMANENT);
+    expect(joint(w, small), 'beside small water').toEqual([false, [1, 2, 3]]);
+    // Its small giver dry, walled, or thinner by the sim's hand; the stream below V as generated.
+    for (const v of [AIR << 8, STONE << 8, (AIR << 8) | packFluid(FLUID_WATER, 6, false, false, true)]) {
+      w.write(0, 1, 1, v);
+      expect(joint(w, small), `(0, 1, 1) holds ${v}`).toEqual([false, [1, 2, 3]]);
+      expect(joint(w, () => CLASS_PERMANENT), 'it was no small water').toEqual([false, []]);
+      expect(joint(w, (_x, _y, z) => (z > 0 ? CLASS_MISSING : CLASS_PERMANENT)), 'its class missing: V waits').toEqual([true, []]);
+    }
+    // Small water V gave its own value to could not hold V.
+    w.write(0, 1, 1, w.generated(0, 1, 1));
+    w.write(1, 1, 0, AIR << 8);
+    expect(joint(w, (x) => (x > 0 ? CLASS_FINITE : CLASS_PERMANENT))).toEqual([false, []]);
+
+    // The stream now falls at x 1 and runs on at y 0. (0, 1, 1), a flow the small source past it holds, falls into a hole
+    // dug below it and gives V nothing now; V, as near to one fall as to the other, still gives both ways.
+    const held = corridor();
+    for (let x = 1; x <= 3; x++) held.setBlock(x, 0, 0, AIR);
+    for (let x = 2; x <= 3; x++) held.setBlock(x, 1, 0, STONE);
+    held.generate();
+    held.write(0, 0, 1, AIR << 8);
+    expect(joint(held, (_x, _y, z) => (z > 1 ? CLASS_FINITE : CLASS_PERMANENT)), 'a held flow').toEqual([false, [1, 1, 2, 3]]);
+    expect(joint(held, () => CLASS_PERMANENT), 'one that feeds').toEqual([false, []]);
+  });
+
   test('what a joint\'s visits ask shares what they found missing: below a side stream of unknown class, reads grow with the stream', () => {
     // The small F (0, y, −2) keeps H (0, y, 0) and its stairs; X (1, y, 0) has its value from Q (1, y, 3) too, whose class
     // is missing: every flow below X is unknown.

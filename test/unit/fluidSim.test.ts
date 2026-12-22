@@ -1598,6 +1598,48 @@ describe('a flow that turns fed or held wakes what it fed (SP7f spec §7.2; the 
     // An edit beside P wakes V and its feeder for the same step, and the feeder orders before V: V reads the step's start.
     for (const axis of ['z', 'x'] as const) for (const l of [2, 3]) expect(dugAndRestored(axis, -1, l), `${axis}, level ${l}`).toEqual([5, 0, 5]);
   });
+
+  test('the small water that held it gone by the time it is fed again: P on the +z and +x sides, level 3', () => {
+    for (const axis of ['z', 'x'] as const) expect(dugAndRestored(axis, 1, 3), axis).toEqual([5, 0, 5]);
+  });
+
+  test('the small water that held it walled in the step before it is fed again', () => {
+    for (const axis of ['z', 'x'] as const) for (const side of [-1, 1] as const) for (const l of [2, 3]) {
+      const c = corridor(axis, side, l, true);
+      expect(c.wet()).toBe(5);
+      c.stone(true);
+      runToRest(c.sim, 2_000);
+      expect(c.wet(), 'held, it feeds nothing').toBe(0);
+      // Broken, P's water is beside V after l - 1 steps; before the next one, the small water beside V is walled.
+      c.stone(false);
+      while (!isWater(fluidAt(c.w, ...c.at(1, 0)))) c.sim.tick();
+      edit(c.w, c.sim, ...c.at(-1, 0), STONE << 8);
+      runToRest(c.sim, 2_000);
+      expect([c.wet(), c.sim.parkedCount(), left(c.w)], `${axis} ${side}, level ${l}`).toEqual([5, 0, 0]);
+    }
+  });
+
+  test('a held flow that changes its byte and still gives those below it theirs', () => {
+    // V (0, 4, 0) falls from the small source above it, the permanent source P (−1, 4, 0) beside it; from V a fall to y 1
+    // and a stream x 1 … 3. The run dug at its end is dry, V being held.
+    const w = rock();
+    for (let y = 1; y <= 4; y++) w.setBlock(0, y, 0, AIR);
+    for (let x = 1; x <= 3; x++) w.setBlock(x, 1, 0, AIR);
+    w.setFluid(0, 5, 0, WATER_SOURCE).setFluid(-1, 4, 0, WATER_SOURCE);
+    w.generate();
+    w.classOf = (_x, y) => (y === 5 ? CLASS_FINITE : CLASS_PERMANENT);
+    const fall = packFluid(FLUID_WATER, 0, true, false);
+    expect([fluidAt(w, 0, 4, 0), fluidAt(w, 3, 1, 0)]).toEqual([fall, water(3)]);
+    const sim = simOf(w);
+    const wet = (): boolean[] => [4, 5].map((x) => isWater(fluidAt(w, x, 1, 0)));
+    for (const x of [4, 5]) edit(w, sim, x, 1, 0, AIR << 8);
+    runToRest(sim, 500);
+    expect(wet(), 'held').toEqual([false, false]);
+    // The small source walled: V has its water from P, at level 1, and the falls below it, as generated, feed.
+    edit(w, sim, 0, 5, 0, STONE << 8);
+    runToRest(sim, 500);
+    expect([fluidAt(w, 0, 4, 0), fluidAt(w, 0, 3, 0), ...wet(), left(w)]).toEqual([water(1), fall, true, true, 0]);
+  });
 });
 
 describe('water that waits for a column (SP7f rulings R47)', () => {
