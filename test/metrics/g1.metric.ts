@@ -28,7 +28,8 @@ import { metricTest } from '../harness/metric';
  *
  * G1's streaming cells (SP4b spec §8.2, §8.4, D23), every tier, a second call (`G1.streaming`): read from the committed
  * Iris Xe Chrome bench files `assets/sp7f/bench-iris-chrome.json` (the default pool) and `bench-iris-chrome-w4.json`
- * (4 workers), `npm run measure:chrome -- --route bench`, re-measured on SP7f's code (SP7f spec §10, `gatedDir`).
+ * (4 workers), `npm run measure:chrome -- --route bench`, re-measured on SP7f's code (SP7f spec §10, `gatedDir`), both
+ * recorded again on its final simulation (Task 25c; the flight and enter files stay the first session's, §17).
  * Each file's shape is checked first: route `bench=medium`, the renderer naming the Iris Xe, RegionBatch, RD 12, the default
  * profile, a cold driver shader cache (rulings R11), the window fullscreen at 1920 × 1080 with a 1920 × 1080 @ 1
  * viewport (final review GOV-4), 4 workers in the w4 file, the `gpuMB` breakdown fields,

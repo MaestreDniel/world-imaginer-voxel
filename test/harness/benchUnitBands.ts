@@ -36,7 +36,8 @@ import type { BenchUnit } from './browserMap.ts';
  * whole script 117.040, 130.939 and 1.940). The same rule one SP on: c is the unit alone's second reading in
  * `assets/sp7f/bench-iris-chrome-legs-L0-L6+L7-L14+LW+LR+L15.json` (`units`), s SP7d's spread for the part (its two
  * committed Iris cells) normalised by the calibration ratio, and never narrower than the same-code spread over the first
- * reading (`firstRuns`), the second and the whole script (`assets/sp7f/bench-iris-chrome.json`). Its frame-time and
+ * reading (`firstRuns`), the second and the whole script (`assets/sp7f/bench-iris-chrome.json` as 4a5cf1a2 holds it: the
+ * file was recorded again the same day, Task 25c, and the new one reads in band, so the band stays). Its frame-time and
  * over-33 parts keep SP7d's bands, `xrayToggleMaxMs` with them, though the second run read it at 8.33 ms: one skipped
  * frame in one run is what the re-run is for. The other units keep SP7d's bands, which SP7f's readings are inside.
  */

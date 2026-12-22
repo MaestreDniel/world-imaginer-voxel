@@ -6316,8 +6316,8 @@ describe('master spec amendments (SP7f §16)', () => {
     // §7's line, literals: every `bench:record` rewrites the live files (SP7c's rulings R37).
     const measured = line('- **Measured in SP7f** (amended by SP7f): ');
     for (const t of [
-      '`sim.tick`', 'p50 0.664 ms, p95 1.206 ms, p99 1.701 ms', '`decorate.column`', 'p50 1.204 ms, p99 1.798 ms', 'p99 5.98 ms in the bench and 6.47 ms in plain Node',
-      '41.1 s of CPU and 114.5 MiB', '59.0 s and 176.3 MiB', '6,349.5 ms with 4 workers', '4,447.9 ms with 6',
+      '`sim.tick`', 'p50 0.667 ms, p95 1.207 ms, p99 1.695 ms', '`decorate.column`', 'p50 1.163 ms, p99 1.703 ms', 'p99 5.98 ms in the bench and 6.47 ms in plain Node',
+      '41.1 s of CPU and 114.5 MiB', '59.0 s and 176.3 MiB', '6,114.2 ms with 4 workers', '4,512.5 ms with 6',
     ]) expect(measured, t).toContain(t);
   });
 

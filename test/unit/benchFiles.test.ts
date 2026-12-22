@@ -253,9 +253,10 @@ describe('a leg run is never a gated cell (SP7d §6.2)', () => {
 
 describe('the sentinel bands on SP7f\'s cells (SP7f §10; the other bands\' source is pinned in `measureChrome.test.ts`)', () => {
   const legs = read<{ units: Record<BenchUnit, unknown>; firstRuns: Partial<Record<BenchUnit, unknown>> }>('bench-iris-chrome-legs-L0-L6+L7-L14+LW+LR+L15.json', ASSETS_SP7F);
+  /** The whole script recorded again on the final simulation (SP7f Task 25c), after L7-L14's band was derived from the one before it. */
   const whole = read<unknown>('bench-iris-chrome.json', ASSETS_SP7F);
 
-  test('L7-L14\'s band, re-derived here: its first run alone and the whole script read in band; its second run misses only the X-ray toggle\'s one skipped frame, a frame part, whose band stays', () => {
+  test('L7-L14\'s band, re-derived on SP7f\'s first session: its first run alone and the whole script recorded since read in band; its second run misses only the X-ray toggle\'s one skipped frame, a frame part, whose band stays', () => {
     expect(unitBandVerdict('L7-L14', legs.firstRuns['L7-L14']).outside).toEqual([]);
     expect(unitBandVerdict('L7-L14', whole).outside).toEqual([]);
     expect(unitBandVerdict('L7-L14', legs.units['L7-L14']).outside).toEqual(['xrayToggleMaxMs']);
