@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { CAVE_KIND, HEIGHT, MIN_Y, SIM_CATCHUP_TICKS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { springOutlet } from '../../src/gen/fluids/reveal';
+import { decodeColumnDiff, encodeColumnSections } from '../../src/persist/diffCodec';
 import { createDiffStore, NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
 import { createFluidSim, createSimLoop, createStepper, SlotTable, waterStepDelay, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
@@ -113,6 +114,32 @@ function runToRest(sim: FluidSim, maxTicks: number): number {
     n++;
   }
   return n;
+}
+
+/**
+ * Every column of `sim` holding ticks encodes as a save writes it, and decodes to the same ticks: the encoder throws on a
+ * voxel that has two, pending twice or pending and parked at once.
+ */
+function ticksSave(sim: FluidSim, name: string): void {
+  for (const key of sim.columnsWithTicks()) {
+    const ticks = sim.ticksOf(colKeyCx(key), colKeyCz(key));
+    let back: unknown;
+    try {
+      const got = decodeColumnDiff(encodeColumnSections(null, [0, 0], ticks), 1).ticks;
+      if (got.length === ticks.length && got.every((t, i) => t.packedPos === ticks[i]!.packedPos && t.dueOffset === ticks[i]!.dueOffset)) continue;
+      back = got;
+    } catch (e) {
+      back = String(e);
+    }
+    expect(back, `${name}: column ${colKeyCx(key)}, ${colKeyCz(key)} at tick ${sim.simTick}`).toEqual(ticks);
+  }
+}
+
+/** Whether two worlds of one box hold the same values. */
+function sameValues(a: SimWorld, b: SimWorld): boolean {
+  const { x0, y0, z0, w, h, d } = a.box;
+  for (let y = y0; y < y0 + h; y++) for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) if (a.value(x, y, z) !== b.value(x, y, z)) return false;
+  return true;
 }
 
 /** The heap's full key of a voxel (§4.1): (dueTick, cz, cx, column-local index (y + 64)·256 + lz·16 + lx). */
@@ -1641,6 +1668,33 @@ describe('a flow that turns fed or held wakes what it fed (SP7f spec §7.2; the 
     expect([fluidAt(w, 0, 4, 0), fluidAt(w, 0, 3, 0), ...wet(), left(w)]).toEqual([water(1), fall, true, true, 0]);
   });
 
+  test('a held flow that takes a fuller permanent water feeds those below it again', () => {
+    // At y 6, V (0, 6, 0) at level 3 between P and the small F, 3 blocks away along z; it falls to a stream x 1 … 4 at
+    // y 1, with a run of 3 dug at its end. A stone beside P: V is held, the run dries. Then the rock between V and a second
+    // permanent source, (−2, 6, 0), is broken: V takes level 2, and its falls, as they were, feed.
+    for (const side of [-1, 1]) {
+      const w = rock();
+      for (let z = -2; z <= 2; z++) w.setBlock(0, 6, z, AIR);
+      for (let y = 1; y < 6; y++) w.setBlock(0, y, 0, AIR);
+      for (let x = 1; x <= 4; x++) w.setBlock(x, 1, 0, AIR);
+      w.setFluid(0, 6, 3 * side, WATER_SOURCE).setFluid(0, 6, -3 * side, WATER_SOURCE).setFluid(-2, 6, 0, WATER_SOURCE);
+      w.generate();
+      w.classOf = (_x, _y, z) => (z * side < 0 ? CLASS_FINITE : CLASS_PERMANENT);
+      expect([fluidAt(w, 0, 6, 0), fluidAt(w, 4, 1, 0)]).toEqual([water(3), water(4)]);
+      const sim = simOf(w);
+      const run = (): number[] => [5, 6, 7].map((x) => fluidAt(w, x, 1, 0));
+      for (const x of [5, 6, 7]) edit(w, sim, x, 1, 0, AIR << 8);
+      runToRest(sim, 500);
+      expect(run()).toEqual([water(5), water(6), water(7)]);
+      edit(w, sim, 0, 6, 2 * side, STONE << 8);
+      runToRest(sim, 500);
+      expect([fluidAt(w, 0, 6, 0), ...run()], `P at z ${3 * side}: held`).toEqual([water(3), 0, 0, 0]);
+      edit(w, sim, -1, 6, 0, AIR << 8);
+      runToRest(sim, 500);
+      expect([fluidAt(w, 0, 6, 0), ...run(), left(w)], `P at z ${3 * side}: fed`).toEqual([water(2), water(5), water(6), water(7), 0]);
+    }
+  });
+
   test('a wake-up taken in outlives the ticks its step spends with the store full', () => {
     // The cap leaves V due at the step's later ticks, after the feeder that changed; one of those ticks is not reserved.
     for (const l of [2, 3]) for (const cap of [1, 2, 3, 4]) for (const full of [1, 2, 3]) {
@@ -1687,44 +1741,243 @@ describe('a flow that turns fed or held wakes what it fed (SP7f spec §7.2; the 
     }
   });
 
-  test('a held flow about to change its byte waits for the data its joint lacks, then changes and wakes what it fed', () => {
-    // As above, V (15, 20, 0) falling from a small source with the permanent P beside it; its stream runs east, a fall of 1
-    // every 5 blocks, into column 3, which is not Published when the small source is walled.
-    const run = (leaves: boolean) => {
-      const w = createSimWorld({ x0: -32, y0: 0, z0: -64, w: 128, h: 24, d: 128 }, () => STONE);
-      for (let y = 17; y <= 20; y++) w.setBlock(15, y, 0, AIR);
-      let [x, y] = [15, 17];
-      for (; x < 50; x += 5, y--) {
-        for (let i = 1; i <= 5; i++) w.setBlock(x + i, y, 0, AIR);
-        w.setBlock(x + 5, y - 1, 0, AIR);
-      }
-      w.setFluid(15, 21, 0, WATER_SOURCE).setFluid(14, 20, 0, WATER_SOURCE);
-      w.generate();
-      w.classOf = (_x, vy) => (vy === 21 ? CLASS_FINITE : CLASS_PERMANENT);
-      const base = engineWorld(w);
-      let away = false;
-      const gone = (cx: number): boolean => away && cx >= 3;
-      const sim = simOf(w, {
-        world: { ...base, published: (cx, cz) => !gone(cx) && base.published(cx, cz), value: (vx, vy, vz) => (gone(vx >> 4) ? -1 : base.value(vx, vy, vz)) },
-      });
-      const wet = (): number => [1, 2, 3].filter((i) => isWater(fluidAt(w, x + i, y, 0))).length;
-      for (const i of [1, 2, 3]) edit(w, sim, x + i, y, 0, AIR << 8);
-      runToRest(sim, 500);
-      expect(wet(), 'held, it feeds nothing').toBe(0);
-      away = leaves;
-      edit(w, sim, 15, 21, 0, STONE << 8);
-      runToRest(sim, 500);
-      if (leaves) {
-        expect(fluidAt(w, 15, 20, 0), 'V waits as it was').toBe(packFluid(FLUID_WATER, 0, true, false));
-        expect([sim.ticksOf(0, 0).length, sim.tick().updates], 'V asleep').toEqual([1, 0]);
-      }
-      away = false;
-      for (let t = 0; t < 2_000 && sim.nextDue() !== -1; t++) sim.tick();
-      expect([sim.pendingCount(), sim.parkedCount(), left(w)], `leaves ${leaves}`).toEqual([0, 0, 0]);
-      return [fluidAt(w, 15, 20, 0), wet()];
+  /**
+   * As above, V falling from a small source with the permanent P beside it; its stream runs east from (15, 17), a fall of
+   * 1 every 5 blocks, into column 3, dug on by 3 at its end. `one`: V (15, 20, 0). `wide`: all of it two blocks wide, z 0
+   * and 1, so two such flows side by side. `into one`: they stand at z −1 and 1, and both feed the flow at z 0 between
+   * them. In the rock past the last V, three blocks on, one more permanent source (z `beside` + 2). `away`: columns x ≥ 3 are not Published. `marks` counts the `markDirty` calls.
+   */
+  const waiting = (layout: 'one' | 'wide' | 'into one') => {
+    const [vs, zs] = { one: [[0], [0]], wide: [[0, 1], [0, 1]], 'into one': [[-1, 1], [0]] }[layout] as [number[], number[]];
+    const w = createSimWorld({ x0: -32, y0: 0, z0: -64, w: 128, h: 24, d: 128 }, () => STONE);
+    for (const z of vs) w.setBlock(15, 20, z, AIR);
+    let [x, y] = [15, 17];
+    for (const z of zs) for (let vy = 17; vy <= 20; vy++) w.setBlock(15, vy, z, AIR);
+    for (; x < 50; x += 5, y--) for (const z of zs) {
+      for (let i = 1; i <= 5; i++) w.setBlock(x + i, y, z, AIR);
+      w.setBlock(x + 5, y - 1, z, AIR);
+    }
+    for (const z of vs) w.setFluid(15, 21, z, WATER_SOURCE).setFluid(14, 20, z, WATER_SOURCE);
+    const beside = vs.at(-1)! + 1;
+    w.setFluid(15, 20, beside + 2, WATER_SOURCE);
+    w.generate();
+    w.classOf = (_x, vy) => (vy === 21 ? CLASS_FINITE : CLASS_PERMANENT);
+    const base = engineWorld(w);
+    const c = { away: false, marks: 0 };
+    const gone = (cx: number): boolean => c.away && cx >= 3;
+    const sim = simOf(w, {
+      world: { ...base, published: (cx, cz) => !gone(cx) && base.published(cx, cz), value: (vx, vy, vz) => (gone(vx >> 4) ? -1 : base.value(vx, vy, vz)) },
+      markDirty: () => { c.marks++; },
+    });
+    const wet = (): number => zs.flatMap((z) => [1, 2, 3].map((i) => fluidAt(w, x + i, y, z))).filter(isWater).length;
+    for (const z of zs) for (const i of [1, 2, 3]) edit(w, sim, x + i, y, z, AIR << 8);
+    runToRest(sim, 500);
+    expect(wet(), 'held, it feeds nothing').toBe(0);
+    return {
+      w, sim, c, wet, zs, beside, dug: 3 * zs.length,
+      v: (): number[] => vs.map((z) => fluidAt(w, 15, 20, z)),
+      wall: (): void => { for (const z of vs) edit(w, sim, 15, 21, z, STONE << 8); },
+      /** Ticks until nothing is left to do, at most 2,000, each column's ticks saved after each. */
+      rest: (): void => {
+        for (let t = 0; t < 2_000 && sim.nextDue() !== -1; t++) {
+          sim.tick();
+          ticksSave(sim, layout);
+        }
+        expect([sim.pendingCount(), sim.parkedCount(), left(w)], layout).toEqual([0, 0, 0]);
+      },
     };
-    expect(run(false)).toEqual([water(1), 3]);
-    expect(run(true)).toEqual([water(1), 3]);
+  };
+  const FALL = packFluid(FLUID_WATER, 0, true, false);
+  const LAYOUTS = ['one', 'wide', 'into one'] as const;
+
+  test('a held flow about to change its byte waits for the data its joint lacks, then changes and wakes what it fed; it is never pending and parked at once', () => {
+    for (const layout of LAYOUTS) {
+      const [stays, leaves] = [false, true].map((away) => {
+        const s = waiting(layout);
+        s.c.away = away;
+        s.wall();
+        if (away) {
+          for (let t = 0; t < 60; t++) {
+            s.sim.tick();
+            ticksSave(s.sim, layout);
+          }
+          expect(s.v().every((b) => b === FALL), `${layout}: V waits as it was`).toBe(true);
+          expect([0, -1].flatMap((cz) => s.sim.ticksOf(0, cz)).length, `${layout}: they wait`).toBe(s.v().length);
+          s.c.away = false;
+        }
+        s.rest();
+        expect(s.v().every((b) => b === water(1)), layout).toBe(true);
+        expect(s.wet(), layout).toBe(s.dug);
+        return s.w;
+      });
+      expect(sameValues(stays!, leaves!), `${layout}: the end`).toBe(true);
+    }
+  });
+
+  /** The updates and the `markDirty` calls of `n` ticks of `s`. */
+  const work = (s: ReturnType<typeof waiting>, n: number): number[] => {
+    s.c.marks = 0;
+    let updates = 0;
+    for (let t = 0; t < n; t++) {
+      updates += s.sim.tick().updates;
+      ticksSave(s.sim, 'asleep');
+    }
+    return [updates, s.c.marks];
+  };
+
+  test('flows that wait leave each other asleep; an edit, a change beside them and the column still wake them', () => {
+    // While the column is away: nothing; the fall cut two blocks below V, and freed once the column is back; the rock
+    // from the third source to V dug, so that its water comes to stand beside V.
+    for (const layout of LAYOUTS) for (const how of ['nothing', 'cut', 'dug'] as const) {
+      const name = `${layout}, ${how}`;
+      const cut = layout === 'into one' ? 19 : 18;
+      const [stays, leaves] = [false, true].map((away) => {
+        const s = waiting(layout);
+        s.c.away = away;
+        s.wall();
+        work(s, 40);
+        if (away) expect(work(s, 100), `${name}: at rest`).toEqual([0, 0]);
+        if (how === 'cut') {
+          for (const z of s.zs) edit(s.w, s.sim, 15, cut, z, STONE << 8);
+          work(s, 40);
+          // Its joint ends at the stone now, so nothing is missing for it.
+          expect(s.v().every((b) => b === water(1)), `${name}: they change`).toBe(true);
+        } else if (how === 'dug') {
+          const missing = s.sim.missing;
+          for (const z of [s.beside, s.beside + 1]) edit(s.w, s.sim, 15, 20, z, AIR << 8);
+          work(s, 40);
+          expect(fluidAt(s.w, 15, 20, s.beside), name).toBe(water(2));
+          if (away) expect(s.sim.missing, `${name}: they look again`).toBeGreaterThan(missing);
+        }
+        if (away) {
+          work(s, 60);
+          expect(work(s, 100), `${name}: at rest again`).toEqual([0, 0]);
+          s.c.away = false;
+        }
+        s.rest();
+        if (how === 'cut') for (const z of s.zs) edit(s.w, s.sim, 15, cut, z, AIR << 8);
+        s.rest();
+        expect(s.wet(), name).toBe(s.dug);
+        return s.w;
+      });
+      expect(sameValues(stays!, leaves!), `${name}: the end`).toBe(true);
+    }
+  });
+
+  test('a voxel asleep whose next value has moved is woken by the flow that finds it so, though both still wait', () => {
+    // W (0, 1, 0), level 1, between the small source F (0, 1, 1) and a fall U (0, 1, −1) whose class column (9, 0)
+    // decides; its stream runs east, the class of (3, 1, 0) column (8, 0)'s. S, dug beside (2, 1, 0), waits for (9, 0) as W
+    // does. West of W, dug too, a fall comes down once the far end of its channel is dug: too far to wake W or S by itself.
+    const w = rock();
+    for (let x = 0; x <= 5; x++) w.setBlock(x, 1, 0, AIR);
+    for (let x = -6; x <= -1; x++) w.setBlock(x, 2, 0, AIR);
+    w.setFluid(0, 1, 1, WATER_SOURCE).setFluid(0, 2, -1, WATER_SOURCE).setBlock(0, 1, -1, AIR).setFluid(-8, 2, 0, WATER_SOURCE);
+    w.generate();
+    expect([fluidAt(w, 0, 1, -1), fluidAt(w, 0, 1, 0), fluidAt(w, 2, 1, 0), fluidAt(w, -1, 2, 0)]).toEqual([FALL, water(1), water(3), 0]);
+    const there = new Set<number>();
+    let lacked = NaN;
+    const known = (column: number): number => {
+      if (there.has(column)) return CLASS_PERMANENT;
+      lacked = column;
+      return CLASS_MISSING;
+    };
+    w.classOf = (x, _y, z) => (z === 1 ? CLASS_FINITE : z === -1 ? known(colKey(9, 0)) : x === 3 ? known(colKey(8, 0)) : CLASS_PERMANENT);
+    const sim = simOf(w, { lacked: () => lacked, decorated: (cx, cz) => there.has(colKey(cx, cz)) });
+    const ticks = (n: number): void => { for (let t = 0; t < n; t++) sim.tick(); };
+    edit(w, sim, 2, 1, 1, AIR << 8);
+    edit(w, sim, -1, 1, 0, AIR << 8);
+    ticks(40);
+    expect([fluidAt(w, 2, 1, 1), sim.pendingCount(), sim.tick().updates], 'S waits').toEqual([0, 0, 0]);
+    // The fall west of W gives it its own level, so W feeds whatever U is; for its joint it waits for (8, 0) alone.
+    edit(w, sim, -7, 2, 0, AIR << 8);
+    ticks(100);
+    expect([fluidAt(w, -1, 1, 0), fluidAt(w, 2, 1, 1), sim.pendingCount(), sim.tick().updates], 'S fed').toEqual([FALL, water(4), 0, 0]);
+    expect(sim.parkedCount(), 'W still waits').toBeGreaterThan(0);
+    there.add(colKey(9, 0)).add(colKey(8, 0));
+    for (let t = 0; t < 500 && sim.nextDue() !== -1; t++) sim.tick();
+    expect([sim.nextDue(), sim.parkedCount(), left(w)]).toEqual([-1, 0, 0]);
+  });
+
+  test('small random worlds, one column gone and back: no voxel has two ticks, the worlds rest while it is away, and no wake-up is lost', () => {
+    const WORLDS = 120;
+    const REST = 1_500;
+    const rnd = lcg(1);
+    const draw = (n: number): number => Math.floor(rnd() * n);
+    let waited = 0;
+    for (let n = 0; n < WORLDS; n++) {
+      // Layers of holes and of rooms, x −8 … 7 and z 0 … 4; one or two pairs of cells side by side, each cell under a
+      // small source and beside a permanent one. The class of the water of column (0, 0) is not known while the column is away.
+      const w = createSimWorld({ x0: -16, y0: 0, z0: -16, w: 32, h: 12, d: 32 }, () => STONE);
+      const open = 45 + draw(45);
+      const hole = 8 + draw(25);
+      for (let y = 1; y <= 9; y++) for (let z = 0; z < 5; z++) for (let x = -8; x < 8; x++) if (draw(100) < (y % 3 === 0 ? hole : open)) w.setBlock(x, y, z, AIR);
+      const small: Array<readonly [number, number, number]> = [];
+      const lasting: Array<readonly [number, number, number]> = [];
+      for (let k = 1 + draw(2); k > 0; k--) {
+        const [x, y, z, west] = [draw(12) - 7, 3 + draw(6), 1 + draw(2), draw(2) === 0];
+        for (const vz of [z, z + 1]) {
+          w.setBlock(x, y, vz, AIR);
+          small.push([x, y + 1, vz]);
+          lasting.push(west ? [x - 1, y, vz] : [x, y, vz === z ? z - 1 : z + 2]);
+        }
+      }
+      for (const p of [...lasting, ...small]) w.setFluid(...p, WATER_SOURCE);
+      const is = (l: typeof small, x: number, y: number, z: number): boolean => l.some((p) => p[0] === x && p[1] === y && p[2] === z);
+      // Permanent: what the permanent sources alone would generate.
+      w.generate(Int32Array.from(lasting.filter((p) => !is(small, ...p)), (p) => w.proto.key(...p)));
+      const alone = w.snapshot();
+      w.generate();
+      w.classOf = (x, y, z) => (is(small, x, y, z) || alone.valueAt(x, y, z) !== w.generated(x, y, z) ? CLASS_FINITE : CLASS_PERMANENT);
+      let away = false;
+      let marks = 0;
+      const sim = simOf(w, {
+        classOf: (x, y, z) => (away && x >= 0 ? CLASS_MISSING : w.classOf(x, y, z)), lacked: () => colKey(0, 0), decorated: () => !away,
+        markDirty: () => { marks++; },
+      });
+      const tick = (): number => {
+        const { updates } = sim.tick();
+        ticksSave(sim, `world ${n}`);
+        return updates;
+      };
+      let eighths = w.finiteEighths();
+      const set = (x: number, y: number, z: number, state: number): void => {
+        const before = w.finiteEighths();
+        edit(w, sim, x, y, z, state << 8);
+        eighths += w.finiteEighths() - before;
+      };
+      const walls: Array<readonly [number, number, number]> = [];
+      for (let e = 0; e < 6; e++) {
+        away = draw(3) !== 0;
+        const op = draw(4);
+        if (op === 0 && walls.length > 0) set(...walls.pop()!, AIR);
+        else if (op <= 2) {
+          // A pair's small sources, or one source.
+          const k = draw(small.length);
+          for (const wall of draw(2) === 0 ? [small[k & ~1]!, small[k | 1]!] : [[small, lasting][draw(2)]![k]!]) {
+            set(...wall, STONE);
+            walls.push(wall);
+          }
+        } else {
+          const [x, y, z] = [draw(14) - 7, 1 + draw(8), draw(5)];
+          for (let i = 0; i < 3; i++) if (w.value(Math.min(x + i, 7), y, z) === STONE << 8) set(Math.min(x + i, 7), y, z, AIR);
+        }
+        for (let t = draw(50); t > 0; t--) tick();
+      }
+      // Away for long: at rest within `REST` ticks, it takes no update and marks nothing.
+      away = true;
+      let quiet = 0;
+      for (let t = 0; t < REST && quiet < 10; t++) {
+        marks = 0;
+        quiet = tick() === 0 && marks === 0 ? quiet + 1 : 0;
+      }
+      expect(quiet, `world ${n}: at rest while the column is away`).toBe(10);
+      if (sim.parkedCount() > 0) waited++;
+      away = false;
+      for (let t = 0; t < REST && sim.nextDue() !== -1; t++) tick();
+      expect([sim.nextDue(), sim.parkedCount(), left(w)], `world ${n}: at rest`).toEqual([-1, 0, 0]);
+      expect(w.finiteEighths() + sim.absorbed, `world ${n}: eighths`).toBe(eighths);
+    }
+    expect(waited).toBeGreaterThan(WORLDS / 2);
   });
 });
 
@@ -1763,12 +2016,6 @@ describe('small water on a flow whose class is missing (SP7f spec §7.2; the sec
       world: { ...base, published: (cx, cz) => (!away || ring(cx, cz) <= 2) && base.published(cx, cz) },
     });
     return { w, sim, log, arrive: () => { away = false; } };
-  };
-
-  const sameValues = (a: SimWorld, b: SimWorld): boolean => {
-    const { x0, y0, z0, w, h, d } = a.box;
-    for (let y = y0; y < y0 + h; y++) for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) if (a.value(x, y, z) !== b.value(x, y, z)) return false;
-    return true;
   };
 
   test('it waits where it is while the source\'s column is away, then ends as with the class known from the start', () => {
