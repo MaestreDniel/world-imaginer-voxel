@@ -635,7 +635,7 @@ The conditions were the first session's: before each run AC on, PRIME on-demand,
 
 **The first load.** With 4 workers 6,114.2 ms, with the default 6 workers 4,512.5 ms (6,349.5 and 4,447.9 in the first session). The user's limit of 7,000 ms is unchanged, and still needed: this reading too is over the 6,000 before it. It is close to the first session's two short runs (6,053.7 and 6,103.1), and its longest main-thread task is 55 ms, not 155.
 
-**Fancy water** reads 0.296 ms on the GPU, and 0.302 with 4 workers: the first session's 0.641 and 0.742 did not come back. No cause was looked for.
+**Fancy water** costs 0.296 ms more than Fast on the GPU, and 0.302 with 4 workers, against the first session's 0.641 and 0.742. Fancy itself did not get cheaper (GPU p50 2.80 ms in each run, against 2.79 and 2.92): most of the difference is that Fast read higher (2.50 in both runs, against 2.15 and 2.18). No cause was looked for.
 
 **Long frames in the w4 run.** Two, both on L0, the hover: one of 149.9 ms, with 1.5 ms of main thread and 1.0 in the frame before it, and the first hover frame every run has (50.0 ms). L7-L15 have none, where the first session's run had six on five of those legs. So the kind comes and goes on this machine, and the cause is still unknown (the backlog). The default run, which the gates read, has only L0's first hover frame (50.0 ms).
 
