@@ -86,9 +86,11 @@ const LIVENESS = unitFiles('liveness', 'livenessSp6b', 'livenessSp7a', 'liveness
 // SP7d Task 27e (rulings R47): the fifth unit shard, in the job metrics-fast frees: two files of heavy-b, five of
 // liveness (impactMap and select again in the shard with the least summed FILE_COST over the other files) and seven of
 // rest. SP7f Task 7: its new cappedOffers joins, the shard with the least summed FILE_COST; Task 23f's simHarness too.
-const HEAVY_C = unitFiles('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth', 'impactMap',
-  'select', 'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
-  'cappedOffers', 'simHarness');
+// SP7f §10 (Task 26a, lever 5): decorateStage, regionHarness and surfaceScatter join from rest, whose job projected
+// about 5:12 on an EPYC 7763; impactMap and select leave for rest, by FILE_COST's re-read the least summed without them.
+const HEAVY_C = unitFiles('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
+  'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
+  'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter');
 
 describe('shardArgs (SP4b spec §1.1)', () => {
   test('the unit table (SP6b Task 58, ruling U14; SP7d Task 27e, rulings R47): heavy-a, heavy-b, heavy-c and liveness are their files, rest excludes each of them', () => {
@@ -110,14 +112,15 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // and its new impactMap and select joined heavy-a, the shard with the least summed FILE_COST (43 heavy files); Task
     // 11's re-read of FILE_COST moves both to liveness: 41 heavy files, 18 liveness files. SP7d Task 27e's heavy-c takes
     // two files of heavy-b, five of liveness and seven of rest: 39 files in heavy-a and heavy-b, 14 in heavy-c, 13 in
-    // liveness. SP7f Task 7's cappedOffers and Task 23f's simHarness join heavy-c: 16 there.
+    // liveness. SP7f Task 7's cappedOffers and Task 23f's simHarness join heavy-c: 16 there;
+    // Task 26a's lever 5 brings three of rest and gives impactMap and select back to it: 17.
     expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(39);
-    expect(HEAVY_C).toHaveLength(16);
+    expect(HEAVY_C).toHaveLength(17);
     expect(LIVENESS).toHaveLength(13);
     const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
-    expect(new Set(named).size).toBe(68);
+    expect(new Set(named).size).toBe(69);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 68);
+    expect(rest).toHaveLength(2 * 69);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });
@@ -915,7 +918,7 @@ case " $RED " in *" $name "*) exit 3 ;; esac
 describe('SP7d\'s levers (its spec §7.1)', () => {
   // SP7d's new unit files, placed by Task 11 once trial D's cold runs re-read FILE_COST's unit entries (rulings R14):
   // in the shard with the least summed FILE_COST over the other files, both at once as unknown files are placed; with
-  // Task 27e's fifth shard, that is heavy-c.
+  // Task 27e's fifth shard, that was heavy-c, and by SP7f's re-read (Task 26a) it is rest.
   const PLACED_BY_SP7D = unitFiles('impactMap', 'select');
 
   test('every unit file FILE_COST does not know sits in the shard with the least summed FILE_COST; SP7d\'s impactMap and select in the least over the other files (SP7d §7.1 lever C; Task 11\'s re-read)', () => {

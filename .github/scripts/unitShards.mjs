@@ -137,6 +137,13 @@ const DIR = 'test/unit';
  * 4:18 and the other three 3:41-3:57.
  * SP7f Task 7: the new `cappedOffers` joins `heavy-c`, the least summed (604 s by FILE_COST against 620 to 842 s); so
  * does Task 23f's `simHarness`.
+ *
+ * SP7f Task 26a (its spec §10, lever 5): `unit (rest)` read 2:57 on an EPYC 9V45 (run 50718058145), about 5:12 on a 7763.
+ * `decorateStage`, `regionHarness` and `surfaceScatter` (75.7 s there) move from `rest` to `heavy-c`. With FILE_COST
+ * re-read from that run, the shards sum, `impactMap` and `select` aside, heavy-a 842 s, heavy-b 654 s, heavy-c 684 s,
+ * liveness 666 s and rest 592 s, so those two go to `rest`, the least. Projected on a 7763 (four workers in the
+ * sequencer's order, fitted to that run): heavy-a 4:28, heavy-b 4:17, heavy-c 4:35,
+ * liveness 4:30, rest 4:40.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -146,9 +153,9 @@ export const SHARDS = {
   'heavy-b': named('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainStage', 'carverPaths',
     'surfaceProbe', 'columnStage', 'modifyMode', 'u2Parts', 'fluidFinite', 'permanence', 'simReader', 'localFlow',
     'fluidStep', 'drainMap', 'simWriter', 'simRing'),
-  'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth', 'impactMap',
-    'select', 'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
-    'cappedOffers', 'simHarness'),
+  'heavy-c': named('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
+    'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
+    'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter'),
   liveness: named('liveness', 'livenessSp6b', 'livenessSp7a', 'livenessSp7aIsland', 'livenessSp7aLava',
     'densityDefaults', 'floatingIslands', 'fluidSim', 'floatingRules', 'sliceJob', 'terrainHeap', 'simHandler',
     'terrainScatter'),
