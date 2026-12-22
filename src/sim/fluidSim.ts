@@ -82,7 +82,10 @@
  *   written only when it already holds bit 7 and its falling bit is wrong (sim-written water that has landed);
  *   untouched generated water is never written then, a generated fall landed on rock or full water included,
  *   so it still reads untouched to the permanent rule (a flow's giver) and an untouched lake keeps its bytes.
- *   (5) Each changed voxel, giver or receiver, is scheduled with its 6 neighbours. Volume is conserved exactly
+ *   (5) Each changed voxel, giver or receiver, is scheduled with its 6 neighbours. The step is **planned** whole before
+ *   its first write (`planFinite`). Water it reads whose class is missing may be small or permanent: when the two could
+ *   give different steps, p moves nothing and waits for that class, counted in `missing`; when every combination gives
+ *   the same one, p takes it (`undecided`). Volume is conserved exactly
  *   (`finiteEighths` + `absorbed`), and a voxel of 1/8 never shares: thin layers stay (D2); it moves only by the map,
  *   toward an opening, where it falls.
  * - **It comes to rest** (§3.4, the rest argument; checked on every §3.8 fixture by `fluidStep.test.ts`, and on random
@@ -222,7 +225,7 @@
 import { HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_CATCHUP_TICKS, SIM_MAX_UPDATES, SIM_SEARCH_VISITS, SIM_TPS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../core/coords';
 import type { FluidTick } from '../persist/diffCodec';
-import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, packFluid, volumeOf } from '../world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, NO_FLUID, packFluid, volumeOf } from '../world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, nearestRoomDirs, shareEighths, type RoomReader } from '../world/blocks/fluidRules';
 import { FLUID_MODE } from '../world/blocks/index';
 import { drainCell, drainView, type DrainMaps, type DrainView } from './drainMap';
@@ -238,6 +241,7 @@ const WATER = FLUID_WATER;
 const LAVA = FLUID_LAVA;
 const NONE = FLUID_NONE;
 const FINITE = FLUID_FINITE;
+const DRY_BYTE = NO_FLUID;
 /** Bit 6 on water the sim wrote: permanent here, though generated as small water (SP7f spec §7.3). */
 const MARK = 64;
 const TYPE_OF = fluidType;
@@ -522,8 +526,8 @@ export interface Stepper {
    */
   readonly absorbed: number;
   /**
-   * Evaluations that met `CLASS_MISSING`: the voxel's own, of water that could feed it, or of the water generated there;
-   * or whose joint met missing data (`LocalFlow.joint`).
+   * Evaluations that met `CLASS_MISSING`: the voxel's own, of water that could feed it, or of the water generated there,
+   * or for small water one that could decide where it moves; or whose joint met missing data (`LocalFlow.joint`).
    */
   readonly missing: number;
   /**
@@ -539,6 +543,19 @@ export interface Stepper {
   isFlow(x: number, y: number, z: number): boolean;
 }
 
+/** `Step.plan`'s ints: the eighths absorbed below, then fluid bytes, −1 for no write, and the map move's side. */
+const PLAN_ABSORBED = 0;
+const PLAN_FALL = 1;
+/** The four sides' after the share, `FACES` order. */
+const PLAN_SHARE = 2;
+const PLAN_MAP_SIDE = 6;
+const PLAN_MAP = 7;
+/** The voxel's own byte: its present one when it stays. */
+const PLAN_OWN = 8;
+const PLAN_INTS = 9;
+/** The most plans `Step.undecided` makes for one evaluation. */
+const PLAN_RUNS = 64;
+
 /** The stepper behind `Stepper`. */
 class Step implements Stepper {
   readonly w: StepWorld;
@@ -552,13 +569,21 @@ class Step implements Stepper {
   /** The share's scratch: the 4 sides' volumes (−1 not a candidate) and the eighths given, `FACES` order. */
   readonly sides = new Int32Array(4);
   readonly given = new Int32Array(4);
+  /** What the finite step will write (`planFinite`; `PLAN_*`), and the scratch `undecided` compares it with. */
+  readonly plan = new Int32Array(PLAN_INTS);
+  readonly firstPlan = new Int32Array(PLAN_INTS);
+  /**
+   * The voxels of missing class whose class the plan asked, in the order it met them, 4 ints each: the voxel and the class
+   * it was planned with (`suppose`). Empty while every class is there.
+   */
+  readonly supposed: number[] = [];
   /** The room search's reader over the current world (`nearestRoomDirs`). */
   readonly rooms: RoomReader;
   /** `rooms` never through permanent water (exact class): the search a stalled share repeats (SP7d D24). */
   readonly shore: RoomReader;
   /**
-   * Whether the last `rooms` search passed permanent water (exact class; bit 7 set never is, `voxelClass`); else `shore`
-   * tests the same voxels with the same answers, so it would name the same sides.
+   * Whether the last `rooms` search passed water that is permanent (exact class; bit 7 set never is, `voxelClass`) or of
+   * a missing class; else `shore` tests the same voxels with the same answers, so it would name the same sides.
    */
   metPermanent = false;
   /** The drain maps (null: no map moves) and the view of the tick's start they read (§3.4 "Classes on the map"). */
@@ -601,10 +626,8 @@ class Step implements Stepper {
         const v = w.value(x, y, z);
         if (v < 0 || !PASSABLE(v >> 8, MODES)) return false;
         const t = TYPE_OF(v & 0xFF);
-        // Permanent water (exact class), which `shore` does not pass: only then may it answer otherwise.
-        if (t === WATER && !this.metPermanent && (v & FINITE) === 0) {
-          this.metPermanent = voxelClass(v, w.generated(x, y, z), this.classOf, x, y, z) === C_PERMANENT;
-        }
+        // Permanent water (exact class), or water that may be, which `shore` may not pass: only then may it answer otherwise.
+        if (t === WATER && !this.metPermanent && (v & FINITE) === 0) this.metPermanent = this.classAt(v, x, y, z) !== C_FINITE;
         return t !== LAVA;
       },
       room: (x, y, z) => this.hasRoom(x, y, z),
@@ -614,7 +637,7 @@ class Step implements Stepper {
         const v = w.value(x, y, z);
         if (v < 0 || !PASSABLE(v >> 8, MODES)) return false;
         const t = TYPE_OF(v & 0xFF);
-        return t !== LAVA && (t !== WATER || voxelClass(v, w.generated(x, y, z), this.classOf, x, y, z) !== C_PERMANENT);
+        return t !== LAVA && (t !== WATER || this.planClass(v, x, y, z) !== C_PERMANENT);
       },
       room: (x, y, z) => this.hasRoom(x, y, z),
     };
@@ -632,16 +655,30 @@ class Step implements Stepper {
     return voxelClass(v, g, this.classOf, x, y, z);
   }
 
+  /** The class the finite step's plan gives (x, y, z), whose own is missing: small at first, then as `undecided` sets it. */
+  private suppose(x: number, y: number, z: number): number {
+    const s = this.supposed;
+    for (let i = 0; i < s.length; i += 4) if (s[i] === x && s[i + 1] === y && s[i + 2] === z) return s[i + 3]!;
+    s.push(x, y, z, C_FINITE);
+    return C_FINITE;
+  }
+
+  /** The class of water v at (x, y, z) for the finite step's plan: its own, or while that is missing the supposed one. */
+  private planClass(v: number, x: number, y: number, z: number): number {
+    const c = this.classAt(v, x, y, z);
+    return c === C_MISSING ? this.suppose(x, y, z) : c;
+  }
+
   /**
    * The current volume of (x, y, z) when it is a share candidate (§3.4 step 2): 0 when passable and dry, n when it
-   * holds finite water (exact class); else −1 (solid, unpublished, lava, permanent or missing water).
+   * holds finite water (exact class); else −1 (solid, unpublished, lava or permanent water).
    */
   candidate(x: number, y: number, z: number): number {
     const v = this.w.value(x, y, z);
     if (v < 0 || !PASSABLE(v >> 8, MODES)) return -1;
     const t = TYPE_OF(v & 0xFF);
     if (t === NONE) return 0;
-    if (t !== WATER || voxelClass(v, this.w.generated(x, y, z), this.classOf, x, y, z) !== C_FINITE) return -1;
+    if (t !== WATER || this.planClass(v, x, y, z) !== C_FINITE) return -1;
     return VOLUME_OF(v & 0xFF);
   }
 
@@ -655,12 +692,13 @@ class Step implements Stepper {
   permanentAt(x: number, y: number, z: number): boolean {
     const v = this.w.value(x, y, z);
     if (v < 0 || TYPE_OF(v & 0xFF) !== WATER) return false;
-    return voxelClass(v, this.w.generated(x, y, z), this.classOf, x, y, z) === C_PERMANENT;
+    return this.planClass(v, x, y, z) === C_PERMANENT;
   }
 
   /**
    * Whether (x, y, z) has room (§3.4 step 1): passable and dry, finite below 8/8 (`volumeIfOpen` ≥ 0), or permanent
-   * water (`permanentAt`); one read of the value and of the class (rulings R35).
+   * water (`permanentAt`); one read of the value and of the class (rulings R35). Water below 8/8 has it whatever its
+   * class, so a missing one is not supposed there.
    */
   hasRoom(x: number, y: number, z: number): boolean {
     const v = this.w.value(x, y, z);
@@ -668,8 +706,10 @@ class Step implements Stepper {
     const t = TYPE_OF(v & 0xFF);
     if (t === NONE) return PASSABLE(v >> 8, MODES);
     if (t !== WATER) return false;
-    const c = voxelClass(v, this.w.generated(x, y, z), this.classOf, x, y, z);
-    return c === C_PERMANENT || (c === C_FINITE && PASSABLE(v >> 8, MODES) && VOLUME_OF(v & 0xFF) < 8);
+    const c = this.classAt(v, x, y, z);
+    if (c === C_PERMANENT) return true;
+    if (PASSABLE(v >> 8, MODES) && VOLUME_OF(v & 0xFF) < 8) return true;
+    return c === C_MISSING && this.suppose(x, y, z) === C_PERMANENT;
   }
 
   startValue(x: number, y: number, z: number): number { return this.start!.valueAt(x, y, z); }
@@ -781,27 +821,74 @@ class Step implements Stepper {
   }
 
   /**
-   * The finite step of p = (x, y, z), finite water holding v (the module comment). Returns whether a voxel changed.
-   * Its reads below p (y − 1, y − 2) rely on `StepWorld.value`'s −1 outside the world, below y −64.
+   * The finite step of p = (x, y, z), finite water holding v (the module comment): planned whole first (`planFinite`),
+   * then written, so that a missing class that could decide it is met before anything moves. Returns whether a voxel
+   * changed; where the plan is `undecided` nothing does, and `missing` is raised.
    */
   finiteStep(x: number, y: number, z: number, v: number, schedule: (x: number, y: number, z: number) => void): boolean {
+    this.supposed.length = 0;
+    this.planFinite(x, y, z, v);
+    if (this.supposed.length > 0 && this.undecided(x, y, z, v)) {
+      this.missing++;
+      return false;
+    }
     const w = this.w;
-    const state = v >> 8;
-    let n = VOLUME_OF(v & 0xFF);
-    let moved = false;
+    const plan = this.plan;
+    const put = (px: number, py: number, pz: number, byte: number): void => {
+      this.put(px, py, pz, ((w.value(px, py, pz) >> 8) << 8) | byte, schedule);
+    };
+    if (plan[PLAN_FALL]! >= 0) put(x, y - 1, z, plan[PLAN_FALL]!);
+    this.absorbed += plan[PLAN_ABSORBED]!;
+    for (let f = 0; f < 4; f++) if (plan[PLAN_SHARE + f]! >= 0) put(x + SIDE_DX[f]!, y, z + SIDE_DZ[f]!, plan[PLAN_SHARE + f]!);
+    const to = plan[PLAN_MAP_SIDE]!;
+    if (to >= 0) put(x + SIDE_DX[to]!, y, z + SIDE_DZ[to]!, plan[PLAN_MAP]!);
+    if (plan[PLAN_OWN]! === (v & 0xFF)) return false;
+    put(x, y, z, plan[PLAN_OWN]!);
+    return true;
+  }
+
+  /**
+   * Whether the classes the plan had to suppose decide it: it is made again with every other combination of them (each
+   * voxel small or permanent, one met only under some of them included), up to `PLAN_RUNS` plans; more count as deciding.
+   * False: `plan` is the one plan they all give.
+   */
+  private undecided(x: number, y: number, z: number, v: number): boolean {
+    const s = this.supposed;
+    const { plan, firstPlan } = this;
+    firstPlan.set(plan);
+    for (let runs = 1; ; runs++) {
+      // The next combination: the last voxel still small becomes permanent, and those met after it are met anew.
+      while (s.length > 0 && s[s.length - 1] === C_PERMANENT) s.length -= 4;
+      if (s.length === 0) return false;
+      if (runs === PLAN_RUNS) return true;
+      s[s.length - 1] = C_PERMANENT;
+      this.planFinite(x, y, z, v);
+      for (let i = 0; i < PLAN_INTS; i++) if (plan[i] !== firstPlan[i]) return true;
+    }
+  }
+
+  /**
+   * Plans the finite step of p = (x, y, z) into `plan`, writing nothing: each part reads the world as the parts before it
+   * would leave it. Its reads below p (y − 1, y − 2) rely on `StepWorld.value`'s −1 outside the world, below y −64.
+   */
+  private planFinite(x: number, y: number, z: number, v: number): void {
+    const plan = this.plan;
+    plan.fill(-1);
+    plan[PLAN_ABSORBED] = 0;
+    const given = this.given.fill(0);
+    const whole = VOLUME_OF(v & 0xFF);
+    let n = whole;
     // (1) The fall: into dry or finite water below, or absorbed whole by permanent water below (§3.5).
     const m = this.volumeIfOpen(x, y - 1, z);
     if (m >= 0) {
       const k = n < 8 - m ? n : 8 - m;
       n -= k;
-      moved = true;
-      this.put(x, y - 1, z, ((w.value(x, y - 1, z) >> 8) << 8) | finiteByte(m + k, this.hasRoom(x, y - 2, z)), schedule);
+      plan[PLAN_FALL] = finiteByte(m + k, this.hasRoom(x, y - 2, z));
     } else if (this.permanentAt(x, y - 1, z)) {
-      this.absorbed += n;
+      plan[PLAN_ABSORBED] = n;
       n = 0;
-      moved = true;
     }
-    // (2) The share, toward the nearest room below when there is one in reach.
+    // (2) The share, toward the nearest room below when there is one in reach (the search never looks below p itself).
     if (n >= 2) {
       const sides = this.sides;
       let any = false;
@@ -830,48 +917,34 @@ class Step implements Stepper {
           }
           if (toward) for (let f = 0; f < 4; f++) if ((dirs & (1 << f)) === 0) sides[f] = -1;
         }
-        const kept = SHARE(n, sides, this.given);
-        if (kept < n) {
-          n = kept;
-          moved = true;
-          for (let f = 0; f < 4; f++) {
-            const g = this.given[f]!;
-            if (g === 0) continue;
-            const sx = x + SIDE_DX[f]!;
-            const sz = z + SIDE_DZ[f]!;
-            this.put(sx, y, sz, ((w.value(sx, y, sz) >> 8) << 8) | finiteByte(sides[f]! + g, false), schedule);
-          }
-        }
+        n = SHARE(n, sides, given);
+        for (let f = 0; f < 4; f++) if (given[f]! > 0) plan[PLAN_SHARE + f] = finiteByte(sides[f]! + given[f]!, false);
       }
     }
     // (3) The drain map: one move of `FLUID_MAP_STEP` eighths toward a lower map distance, read at the tick's start.
-    if (n >= FLUID_MAP_STEP && this.drain !== null && this.mapMove(x, y, z, n, schedule)) {
-      n -= FLUID_MAP_STEP;
-      moved = true;
-    }
-    // (4) p itself: empty → air; else its volume, bit 7, bit 6 clear, falling while the voxel below has room. With
-    // nothing moved, only sim-written water (bit 7) has a wrong falling bit corrected: untouched generated water (a
-    // fall landed on rock or full water) keeps its generated byte, so it still reads untouched to the permanent rule.
-    let next = v;
-    if (n === 0) next = state << 8;
+    if (n >= FLUID_MAP_STEP && this.drain !== null && this.planMapMove(x, y, z, n)) n -= FLUID_MAP_STEP;
+    // (4) p itself: empty → air; else its volume, bit 7, bit 6 clear, falling while the voxel below has room (one the
+    // fall filled has none). With nothing moved, only sim-written water (bit 7) has a wrong falling bit corrected:
+    // untouched generated water (a fall landed on rock or full water) keeps its generated byte, so it still reads
+    // untouched to the permanent rule.
+    let own = v & 0xFF;
+    if (n === 0) own = DRY_BYTE;
     else {
-      const falling = this.hasRoom(x, y - 1, z);
-      if (moved || ((v & FINITE) !== 0 && ((v & 8) !== 0) !== falling)) next = (state << 8) | finiteByte(n, falling);
+      const falling = m < 0 && this.hasRoom(x, y - 1, z);
+      if (n !== whole || ((v & FINITE) !== 0 && ((v & 8) !== 0) !== falling)) own = finiteByte(n, falling);
     }
-    if (next === v) return moved;
-    this.put(x, y, z, next, schedule);
-    return true;
+    plan[PLAN_OWN] = own;
   }
 
   /**
-   * §3.4 step 3 for p = (x, y, z), finite water now holding n ≥ `FLUID_MAP_STEP` eighths (the module comment): passes
+   * §3.4 step 3 for p = (x, y, z), finite water now holding n ≥ `FLUID_MAP_STEP` eighths (the module comment): plans
    * `FLUID_MAP_STEP` eighths to the side of least map distance below p's, read over p's opening columns, among the
-   * sides that are passable and dry or finite (exact class) and hold at most n − `FLUID_MAP_STEP` and at most 8 − 1 −
-   * `FLUID_MAP_STEP` eighths, ties W, E, N, S; writes and schedules the receiver (finite, not falling). Returns whether
-   * it moved; the caller writes p. A distance of −1 (off the map, or a read that met a column not Published) moves
+   * sides that are passable and dry or finite (exact class) and hold, with what the share gave them, at most n −
+   * `FLUID_MAP_STEP` and at most 8 − 1 − `FLUID_MAP_STEP` eighths, ties W, E, N, S; the receiver's byte finite, not
+   * falling. Returns whether it moves. A distance of −1 (off the map, or a read that met a column not Published) moves
    * nothing: p's makes no move, a side's is no candidate.
    */
-  mapMove(x: number, y: number, z: number, n: number, schedule: (x: number, y: number, z: number) => void): boolean {
+  private planMapMove(x: number, y: number, z: number, n: number): boolean {
     const drain = this.drain!;
     const d = drain.distance(x, y, z);
     if (d <= 0) return false;
@@ -886,16 +959,17 @@ class Step implements Stepper {
       const sz = z + SIDE_DZ[f]!;
       const sd = drain.distance(sx, y, sz, pcx, pcz);
       if (sd < 0 || sd >= bestD) continue;
-      const m = this.candidate(sx, y, sz);
-      if (m < 0 || m > n - FLUID_MAP_STEP || m > 8 - 1 - FLUID_MAP_STEP) continue;
+      const held = this.candidate(sx, y, sz);
+      if (held < 0) continue;
+      const m = held + this.given[f]!;
+      if (m > n - FLUID_MAP_STEP || m > 8 - 1 - FLUID_MAP_STEP) continue;
       best = f;
       bestD = sd;
       bestM = m;
     }
     if (best < 0) return false;
-    const sx = x + SIDE_DX[best]!;
-    const sz = z + SIDE_DZ[best]!;
-    this.put(sx, y, sz, ((this.w.value(sx, y, sz) >> 8) << 8) | finiteByte(bestM + FLUID_MAP_STEP, false), schedule);
+    this.plan[PLAN_MAP_SIDE] = best;
+    this.plan[PLAN_MAP] = finiteByte(bestM + FLUID_MAP_STEP, false);
     return true;
   }
 
@@ -906,6 +980,7 @@ class Step implements Stepper {
     if (TYPE_OF(v & 0xFF) === WATER && this.classAt(v, x, y, z) === C_FINITE) {
       const pull = this.local.offer(x, y, z);
       const next = pull < 0 ? -1 : this.pulled(x, y, z, v, pull);
+      const missing = this.missing;
       // A class that decides its pull, or the byte it writes, is missing: it waits.
       if (next < 0) this.missing++;
       else if (next !== v) {
@@ -914,7 +989,8 @@ class Step implements Stepper {
         this.put(x, y, z, next, schedule);
         return true;
       } else if (this.finiteStep(x, y, z, v, schedule)) return true;
-      this.probeAll(x, y, z, next === v, schedule);
+      // Waiting, for its pull or for its move, it leaves those that wait too alone.
+      this.probeAll(x, y, z, this.missing === missing, schedule);
       return false;
     }
     const next = this.nextOf(x, y, z, v);

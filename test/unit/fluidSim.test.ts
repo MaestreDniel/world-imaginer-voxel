@@ -1642,6 +1642,123 @@ describe('a flow that turns fed or held wakes what it fed (SP7f spec §7.2; the 
   });
 });
 
+describe('small water on a flow whose class is missing (SP7f spec §7.2; the second review, Task 23e)', () => {
+  /**
+   * In rock: a source at (65, 72, 8) in column (4, 0), its stream west to (15, 56, 8) in C = (0, 0), a fall of 2 every 6
+   * blocks. Over that end a shaft of 1 × 1, or with `open` a floor of 7 blocks at y 57. `small`: the source lies open
+   * above, so the whole stream is small water; else it is a spring's. The rings round C as the game has them: Published
+   * to 2 columns, decorated to 3, until `arrive`.
+   */
+  const farStream = (small: boolean, open: boolean, late: boolean) => {
+    const w = createSimWorld({ x0: -64, y0: 52, z0: -96, w: 208, h: 24, d: 208 }, () => STONE);
+    w.setFluid(65, 72, 8, WATER_SOURCE);
+    if (small) w.setBlock(65, 73, 8, AIR);
+    for (let x = 65, y = 72; x > 15; y -= 2) {
+      const to = Math.max(15, x - 6);
+      for (let i = to; i < x || (i === x && y !== 72); i++) w.setBlock(i, y, 8, AIR);
+      if (to > 15) w.setBlock(to, y - 1, 8, AIR);
+      x = to;
+    }
+    for (let x = open ? 9 : 15; x <= 15; x++) for (let y = 57; y <= 60; y++) w.setBlock(x, y, 8, AIR);
+    w.generate();
+    const views = w.columnViews();
+    let away = late;
+    const ring = (cx: number, cz: number): number => Math.max(Math.abs(cx), Math.abs(cz));
+    const decorated = (cx: number, cz: number): boolean => !away || ring(cx, cz) <= 3;
+    const p = createPermanence({
+      ...views, decorated, generated: (cx, cz) => (decorated(cx, cz) ? views.generated(cx, cz) : views.proto(cx, cz)),
+      sample: uniformSample({ lakeMask: 1, surfaceWaterLevel: 120 }),
+    });
+    w.classOf = (x, y, z) => p.classOf(x, y, z);
+    const base = engineWorld(w);
+    const log: Logged[] = [];
+    const sim = simOf(w, {
+      log, classOf: p.classOf, lacked: () => p.lacked, decorated, classReady: p.tickReady, classes: p, openWater: p.openWater,
+      world: { ...base, published: (cx, cz) => (!away || ring(cx, cz) <= 2) && base.published(cx, cz) },
+    });
+    return { w, sim, log, arrive: () => { away = false; } };
+  };
+
+  const sameValues = (a: SimWorld, b: SimWorld): boolean => {
+    const { x0, y0, z0, w, h, d } = a.box;
+    for (let y = y0; y < y0 + h; y++) for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) if (a.value(x, y, z) !== b.value(x, y, z)) return false;
+    return true;
+  };
+
+  test('it waits where it is while the source\'s column is away, then ends as with the class known from the start', () => {
+    for (const small of [false, true]) for (const open of [false, true]) {
+      const name = `${small ? 'small' : 'permanent'} stream, ${open ? 'open floor' : 'shaft'}`;
+      const [known, late] = [false, true].map((away) => {
+        const s = farStream(small, open, away);
+        expect(fluidAt(s.w, 15, 56, 8), `${name}: its end`).toBe(water(2));
+        edit(s.w, s.sim, 15, 57, 8, (AIR << 8) | finite(5));
+        return s;
+      });
+      const start = known!.w.finiteEighths();
+      for (let t = 0; t < 50; t++) late!.sim.tick();
+      expect(late!.log, `${name}: nothing moves`).toEqual([]);
+      expect(fluidAt(late!.w, 15, 57, 8)).toBe(finite(5));
+      expect([late!.sim.pendingCount(), late!.sim.tick().updates], `${name}: it sleeps`).toEqual([0, 0]);
+      expect(late!.sim.ticksOf(0, 0).map((t) => t.packedPos), 'the small water itself').toContain(((57 - MIN_Y) << 8) | (8 << 4) | 15);
+      late!.arrive();
+      for (const s of [known!, late!]) {
+        for (let t = 0; t < 2_000 && s.sim.nextDue() !== -1; t++) s.sim.tick();
+        expect([s.sim.pendingCount(), s.sim.parkedCount()], name).toEqual([0, 0]);
+        expect(s.w.finiteEighths() + s.sim.absorbed, `${name}: eighths`).toBe(start);
+      }
+      expect(late!.sim.absorbed, name).toBe(known!.sim.absorbed);
+      expect(sameValues(late!.w, known!.w), `${name}: the end`).toBe(true);
+      expect(known!.log.length, name).toBeGreaterThan(0);
+    }
+  });
+
+  /**
+   * `cells` carved in `rock()`, water with bit 7 clear at `unknown` (byte, generated), its class missing; finite water
+   * of n eighths at (0, 1, 0), which steps once. The engine's writes and parked count.
+   */
+  const stepOnce = (cells: ReadonlyArray<readonly [number, number, number]>, unknown: ReadonlyArray<readonly [number, number, number, number]>, n: number) => {
+    const w = rock();
+    for (const c of cells) w.setBlock(...c, AIR);
+    for (const [x, y, z, byte] of unknown) w.setFluid(x, y, z, byte);
+    w.write(0, 1, 0, (AIR << 8) | finite(n));
+    w.classOf = () => CLASS_MISSING;
+    const log: Logged[] = [];
+    const sim = simOf(w, { log, lacked: () => colKey(9, 0), decorated: () => false });
+    sim.schedule(0, 1, 0, 1);
+    sim.tick();
+    return { writes: log.map((l) => [l.x, l.y, l.z]), waits: sim.parkedCount(), missing: sim.missing };
+  };
+  const waits = { writes: [], waits: 1, missing: 1 };
+  const FULL = packFluid(FLUID_WATER, 0, true, false);
+
+  test('a class that could decide the move is met before anything is written', () => {
+    // It would fall 5/8 into the small water below, whose side water (1, 1, 0) of unknown class could take a share.
+    const w = rock();
+    w.setBlock(0, 1, 0, AIR).setBlock(0, 0, 0, AIR).setFluid(1, 1, 0, water(7));
+    w.write(0, 1, 0, (AIR << 8) | finite(8));
+    w.write(0, 0, 0, (AIR << 8) | finite(3));
+    w.classOf = () => CLASS_MISSING;
+    const log: Logged[] = [];
+    const sim = simOf(w, { log, lacked: () => colKey(9, 0), decorated: () => false });
+    sim.schedule(0, 1, 0, 1);
+    sim.tick();
+    expect([log, sim.parkedCount(), sim.missing, sim.absorbed]).toEqual([[], 1, 1, 0]);
+    // Below it; beside it; and the room two blocks on, which would name the side it goes to.
+    expect(stepOnce([[0, 1, 0]], [[0, 0, 0, water(3)]], 1), 'below').toEqual(waits);
+    expect(stepOnce([[0, 1, 0]], [[1, 1, 0, water(6)]], 5), 'beside').toEqual(waits);
+    expect(stepOnce([[-1, 1, 0], [0, 1, 0], [1, 1, 0], [2, 1, 0]], [[2, 0, 0, FULL]], 3), 'room').toEqual(waits);
+  });
+
+  test('a class that cannot matter to the move does not hold it', () => {
+    // Water below 8/8 two blocks down: room for what falls, whatever its class.
+    expect(stepOnce([[0, 1, 0], [0, 0, 0]], [[0, -1, 0, water(2)]], 5), 'two below').toEqual({ writes: [[0, 0, 0], [0, 1, 0]], waits: 0, missing: 0 });
+    // One way only: it goes there whether there is room past it or not.
+    expect(stepOnce([[0, 1, 0], [1, 1, 0], [2, 1, 0]], [[2, 0, 0, FULL]], 3), 'one way').toEqual({ writes: [[1, 1, 0], [0, 1, 0]], waits: 0, missing: 0 });
+    // An eighth never shares.
+    expect(stepOnce([[0, 1, 0], [1, 1, 0], [2, 1, 0]], [[2, 0, 0, FULL]], 1).waits, 'an eighth').toBe(0);
+  });
+});
+
 describe('water that waits for a column (SP7f rulings R47)', () => {
   test('300 voxels whose class needs a proto that is not there do not delay other due water by one tick', () => {
     // Sources on the plane whose classes a far column's proto decides, (9, 0); over the cap (256), they take two ticks.
