@@ -90,8 +90,8 @@ export const SHARDS = {
     files: [`${DIR}/caves.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/2' },
   },
   // The biomes group (SP6b spec §12.2-§12.3, Task 27): `cave_heavy`'s two regions, the biome region and B5's lake windows
-  // (SP7a Task 55b), with L3 and E5's session part (edit.metric.ts, one thread). Projected 4:49, the budget 5:00: the
-  // tightest job.
+  // (SP7a Task 55b), with L3 and E5's session part (edit.metric.ts, one thread). It read 4:01-4:14 on four full
+  // runs, 4:14 of them on an EPYC 7763 (SP7f §10); the budget 5:00.
   'caves-biomes-edit': { files: [`${DIR}/caves.metric.ts`, `${DIR}/edit.metric.ts`], env: { METRICS_CAVE_GROUPS: 'biomes' } },
   // E1-E4 and E5's flush part (persist.metric.ts, one thread), E6 and E7 (persistCopies.metric.ts, one thread; split off
   // it by SP7f §10, so the job is as long as `render`, not as E1-E7 in a row), the renderer's metrics (render.metric.ts:
