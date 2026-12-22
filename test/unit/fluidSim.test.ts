@@ -4,7 +4,7 @@ import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { springOutlet } from '../../src/gen/fluids/reveal';
 import { createDiffStore, NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
-import { createFluidSim, createSimLoop, SlotTable, waterStepDelay, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
+import { createFluidSim, createSimLoop, createStepper, SlotTable, waterStepDelay, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidType, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
@@ -1536,6 +1536,67 @@ describe('the stepper\'s counters through the engine: absorbed and missing (SP7c
     cls = CLASS_PERMANENT;
     sim.tick();
     expect([sim.parkedCount(), sim.missing, sim.pendingCount()]).toEqual([0, 2, 0]);
+  });
+});
+
+describe('a flow that turns fed or held wakes what it fed (SP7f spec §7.2; the second review, Task 23e)', () => {
+  /**
+   * In rock at y 1, along `axis`: the permanent source P at `side` · l, a small one F at −`side` · l, their corridor's
+   * middle V = 0 given level l by both, a stream running sideways from V, permanent as P's half: 3 blocks, or with `fall`
+   * 2, a fall and 4 more, so that no edit beside V wakes its end by itself. Then a run of 5 is dug at that end. `stone`
+   * places a stone beside P, or breaks it; `wet` counts the run's wet voxels.
+   */
+  const corridor = (axis: 'x' | 'z', side: -1 | 1, l: number, fall = false) => {
+    const at = (t: number, u: number, y = 1): readonly [number, number, number] => (axis === 'z' ? [u, y, t * side] : [t * side, y, u]);
+    const w = rock();
+    for (let t = 1 - l; t < l; t++) w.setBlock(...at(t, 0), AIR);
+    const stream = fall ? [[1, 1], [2, 1], [2, 0], [2, -1], [3, -1], [4, -1], [5, -1], [6, -1]] : [[1, 1], [2, 1], [3, 1]];
+    for (const [u, y] of stream) w.setBlock(...at(0, u!, y), AIR);
+    const [endU, endY] = stream.at(-1)!;
+    w.setFluid(...at(l, 0), WATER_SOURCE).setFluid(...at(-l, 0), WATER_SOURCE);
+    w.generate();
+    w.classOf = (x, _y, z) => ((axis === 'z' ? z : x) * side < 0 ? CLASS_FINITE : CLASS_PERMANENT);
+    expect([-1, 0, 1].map((t) => fluidAt(w, ...at(t, 0))), 'V fed from both sides').toEqual([water(l - 1), water(l), water(l - 1)]);
+    const sim = simOf(w);
+    const dug = [[1, 0], [1, -1], [1, -2], [2, -2], [3, -2]].map(([u, y]) => at(0, endU! + u!, endY! + y!));
+    for (const p of dug) edit(w, sim, ...p, AIR << 8);
+    runToRest(sim, 500);
+    return {
+      w, sim, at,
+      stone: (there: boolean): void => { edit(w, sim, ...at(l - 1, 0), (there ? STONE : AIR) << 8); },
+      wet: (): number => dug.filter((p) => isWater(fluidAt(w, ...p))).length,
+    };
+  };
+
+  /** The voxels of `w`'s band the permanent rule would change now: 0 when nothing lost a wake-up. */
+  const left = (w: SimWorld): number => {
+    const s = createStepper(engineWorld(w), w.classOf) as unknown as { beginTick: Stepper['beginTick']; nextOf(x: number, y: number, z: number, v: number): number };
+    s.beginTick(w.snapshot());
+    const b = w.box;
+    let n = 0;
+    for (let y = b.y0; y < b.y0 + b.h; y++) for (let z = b.z0; z < b.z0 + b.d; z++) for (let x = b.x0; x < b.x0 + b.w; x++) {
+      const v = w.value(x, y, z);
+      if (s.nextOf(x, y, z, v) !== v) n++;
+    }
+    return n;
+  };
+
+  /** The run's wet voxels at the start, with a stone beside P and with it broken; each time at rest, no wake-up lost. */
+  const dugAndRestored = (axis: 'x' | 'z', side: -1 | 1, l: number): number[] => {
+    const c = corridor(axis, side, l);
+    const out = [c.wet()];
+    for (const there of [true, false]) {
+      c.stone(there);
+      runToRest(c.sim, 2_000);
+      expect([c.sim.pendingCount(), c.sim.parkedCount(), left(c.w)], `${axis} ${side}, level ${l}, stone ${there}`).toEqual([0, 0, 0]);
+      out.push(c.wet());
+    }
+    return out;
+  };
+
+  test('its feeder changing in the step it is due in: P on the −z and −x sides, levels 2 and 3', () => {
+    // An edit beside P wakes V and its feeder for the same step, and the feeder orders before V: V reads the step's start.
+    for (const axis of ['z', 'x'] as const) for (const l of [2, 3]) expect(dugAndRestored(axis, -1, l), `${axis}, level ${l}`).toEqual([5, 0, 5]);
   });
 });
 
