@@ -38,7 +38,10 @@ export interface SimWorldBox {
 
 export interface SimWorld extends StepWorld {
   readonly box: SimWorldBox;
-  /** The proto (blocks, proto fluid, cave bytes). */
+  /**
+   * The proto (blocks, proto fluid, cave bytes). Written through this world's writers, or straight into its arrays
+   * before a `generate` (the column views' kept sections see no other write).
+   */
   readonly proto: ProtoWorld;
   /**
    * The untouched voxels' class (`voxelClass`' `classOf`), settable; default every voxel `CLASS_PERMANENT`. The entry
@@ -104,11 +107,13 @@ export interface SimWorld extends StepWorld {
   /**
    * The classifier's column views (`PermanenceInputs.proto`/`generated`/`hasProto`): views over the arrays, read
    * live, of column (cx, cz)'s proto (blocks, proto fluid, cave bytes) and its generated value (the proto's blocks and
-   * cave bytes with the generated fluid); null unless the column lies wholly inside the box and is Published. Light 0,
-   * `aux`/`auxB` null. `revealTable()` is null unless `reveal`; then it is the column's SP7b table as D builds it (step 2b), from
-   * `findSprings` over every proto fluid voxel, the two-phase settle's flow sink with the column as its box,
-   * `arrivalTable` and `packRevealWords`, and null when it holds no entry and is not truncated; computed at its first
-   * call and kept by these views. `hasProto` answers whether `proto` would answer a view, building none.
+   * cave bytes with the generated fluid); null unless the column lies wholly inside the box and is Published. A
+   * section's array is built at its first read and shared until a writer of the world changes what it holds, so it is
+   * read only (`KeptSections`). Light 0, `aux`/`auxB` null. `revealTable()` is null unless `reveal`; then it is the
+   * column's SP7b table as D builds it (step 2b), from `findSprings` over every proto fluid voxel, the two-phase
+   * settle's flow sink with the column as its box, `arrivalTable` and `packRevealWords`, and null when it holds no entry
+   * and is not truncated; computed at its first call and kept by these views. `hasProto` answers whether `proto` would
+   * answer a view, building none.
    */
   columnViews(o?: { reveal?: boolean }): ColumnViews;
 }
@@ -122,6 +127,19 @@ export interface ColumnViews {
   decorated(cx: number, cz: number): boolean;
 }
 
+/**
+ * A column's section arrays as the views answered them, by section, built once and kept (SP7f Task 23f: the classifier
+ * reads its sections again at every query). A writer of the values they hold forgets them and never writes into them, so
+ * an array handed out keeps what it held. The cave bytes are the proto's in both views.
+ */
+interface KeptSections {
+  readonly protoBlocks: Uint16Array[];
+  readonly protoFluid: Uint8Array[];
+  readonly genBlocks: Uint16Array[];
+  readonly genFluid: Uint8Array[];
+  readonly cave: Uint8Array[];
+}
+
 /** The array world behind `SimWorld`. */
 class ArrayWorld implements SimWorld {
   readonly box: SimWorldBox;
@@ -129,6 +147,8 @@ class ArrayWorld implements SimWorld {
   readonly gen: Int32Array;
   cur: Int32Array;
   readonly unpublished = new Set<number>();
+  /** The section arrays kept per column (`colKey`); every writer of `proto` or `gen` forgets its columns'. */
+  private readonly kept = new Map<number, KeptSections>();
   classOf: ClassOf = () => CLASS_PERMANENT;
   /** The permanence the last `classify` built (`openWater`'s); null before. */
   perm: Permanence | null = null;
@@ -251,10 +271,12 @@ class ArrayWorld implements SimWorld {
   }
   setCave(x: number, y: number, z: number, byte: number): SimWorld {
     this.proto.setCave(x, y, z, byte);
+    this.kept.delete(colKey(x >> 4, z >> 4));
     return this;
   }
-  /** Generated and current at (x, y, z) ← the proto's value there. */
+  /** Generated and current at (x, y, z) ← the proto's value there, just written. */
   private follow(x: number, y: number, z: number): SimWorld {
+    this.kept.delete(colKey(x >> 4, z >> 4));
     const i = this.bandIndex(x, y, z);
     this.gen[i] = this.cur[i] = (this.proto.blocks[i]! << 8) | this.proto.fluids[i]!;
     return this;
@@ -264,6 +286,7 @@ class ArrayWorld implements SimWorld {
     const p = this.proto;
     const gen = this.gen;
     const b = this.box;
+    this.kept.clear();
     for (let i = 0; i < gen.length; i++) gen[i] = (p.blocks[i]! << 8) | p.fluids[i]!;
     const sink = {
       set(x: number, y: number, z: number, byte: number): void {
@@ -283,6 +306,7 @@ class ArrayWorld implements SimWorld {
   dryGenerated(x0: number): this {
     const p = this.proto;
     const b = this.box;
+    this.kept.clear();
     for (let i = 0; i < this.gen.length; i++) if (b.x0 + (i % b.w) >= x0) this.gen[i] = this.cur[i] = (p.blocks[i]! << 8) | p.fluids[i]!;
     return this;
   }
@@ -322,6 +346,14 @@ class ArrayWorld implements SimWorld {
       && !this.unpublished.has(colKey(cx, cz));
   }
 
+  /** Column (cx, cz)'s kept sections, none yet after a write. */
+  private keptOf(cx: number, cz: number): KeptSections {
+    const key = colKey(cx, cz);
+    let k = this.kept.get(key);
+    if (k === undefined) this.kept.set(key, k = { protoBlocks: [], protoFluid: [], genBlocks: [], genFluid: [], cave: [] });
+    return k;
+  }
+
   /** Column (cx, cz)'s view of the proto or (`gen`) the generated value; null as `columnViews` says. */
   private columnView(cx: number, cz: number, gen: boolean, table: (cx: number, cz: number) => Uint32Array | null): ColumnView | null {
     if (!this.columnInside(cx, cz)) return null;
@@ -344,10 +376,10 @@ class ArrayWorld implements SimWorld {
     return {
       cx, cz, block, fluid, cave,
       light: () => 0,
-      sectionBlocks: (sy) => section(new Uint16Array(SECTION_VOXELS), sy, block),
-      sectionFluid: (sy) => section(new Uint8Array(SECTION_VOXELS), sy, fluid),
+      sectionBlocks: (sy) => this.keptOf(cx, cz)[gen ? 'genBlocks' : 'protoBlocks'][sy] ??= section(new Uint16Array(SECTION_VOXELS), sy, block),
+      sectionFluid: (sy) => this.keptOf(cx, cz)[gen ? 'genFluid' : 'protoFluid'][sy] ??= section(new Uint8Array(SECTION_VOXELS), sy, fluid),
       sectionLight: () => 0,
-      sectionCave: (sy) => section(new Uint8Array(SECTION_VOXELS), sy, cave),
+      sectionCave: (sy) => this.keptOf(cx, cz).cave[sy] ??= section(new Uint8Array(SECTION_VOXELS), sy, cave),
       aux: () => null,
       auxB: () => null,
       revealTable: () => table(cx, cz),
