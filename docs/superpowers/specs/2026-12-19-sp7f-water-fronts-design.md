@@ -324,7 +324,7 @@ Not read on the prototype: the full tier of the caves gates, and A2's permanence
 
 - `wallFront1`-`5` and `floodedCeiling2` keep their poses, before and after. `coastFancy1`, `coastFancy2` and one inland pond. One remaining seam, untouched and touched. One big lake's rim, broken and plugged; the floating-islands break that never rests today, at (−175, 49, −180). The rim of the lake at 61. `springFall` again.
 - **In Firefox, at the end:** the falls at those links; the two coast places; a rim broken and plugged; a stream cut and restored; walking and flying at RD 12 and 16; one of the user's own older worlds.
-- *As built* (Task 22): the links are `SP7F_POSES` in `test/harness/reviewSlices.ts`, shot by the same `linkShots` as SP7d's. The seam is at (166, −16, 207) in cave_heavy, 704 voxels predicted; the big rim at (−806, 176, 15) in amplified. The shots wait up to 180 s for the reveals of SP7f's links, 60 s elsewhere: under the software renderer `bigRim`'s took about 110 s.
+- *As built* (Task 22): the links are `SP7F_POSES` in `test/tools/uiSmoke.ts`, shot by the same `linkShots` as SP7d's. The seam is at (166, −16, 207) in cave_heavy, 704 voxels predicted; the big rim at (−806, 176, 15) in amplified. The shots wait up to 180 s for the reveals of SP7f's links, 60 s elsewhere: under the software renderer `bigRim`'s took about 110 s.
 - **What the shots do not show:** `bigRim`'s show the stream and its pull-back but not the lake, which is behind the rim; `floatingBreak`'s last one, at 60 s, is not yet at rest (1,204 ticks; the break takes 2,975). The user's check in Firefox covers both.
 
 ## 13. Left to the builder
