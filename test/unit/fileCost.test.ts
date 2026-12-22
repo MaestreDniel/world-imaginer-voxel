@@ -81,7 +81,7 @@ describe('the integration files (SP7f §10, lever 3)', () => {
     // A file added later runs after these until its cost is read: it needs no entry here.
     expect(known.filter((k) => !files.map(keyOf).includes(k))).toEqual([]);
     expect(costOrder(known, FILE_COST).slice(0, 5).map((i) => known[i]!.replace(/^.*\/(\w+)\.test\.ts$/, '$1')))
-      .toEqual(['apply', 'streaming', 'edit', 'caveSavedWorld', 'region']);
+      .toEqual(['apply', 'streaming', 'edit', 'caveSavedWorld', 'loadRun']);
   });
 });
 
