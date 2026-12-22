@@ -98,11 +98,37 @@ jobs:
           echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
           npm ci
       # Each shard table lists its project's files exactly once (a file in several shards only when their envs partition
-      # it) and its slices and parts are sound: once here for every shard job, on both paths (SP7d Task 27e).
-      - run: node .github/scripts/unitShards.mjs check
-      - run: node .github/scripts/fastShards.mjs check
-      - run: node .github/scripts/metricShards.mjs check
-      - run: npm run build
+      # it) and its slices and parts are sound: once here for every shard job, on both paths (SP7d Task 27e). The three
+      # checks and the build run at once (SP7f §10: 4.7 s for 10.8 on the laptop): each is waited for by itself and its whole log
+      # printed under its name, and the step is red when any of them is.
+      - name: shard tables and build
+        run: |
+          names=()
+          pids=()
+          start() {
+            local name=$1
+            shift
+            "$@" > "$RUNNER_TEMP/$name.log" 2>&1 &
+            names+=("$name")
+            pids+=("$!")
+          }
+          start unitShards node .github/scripts/unitShards.mjs check
+          start fastShards node .github/scripts/fastShards.mjs check
+          start metricShards node .github/scripts/metricShards.mjs check
+          start build npm run build
+          red=0
+          for i in "${!pids[@]}"; do
+            code=0
+            wait "${pids[$i]}" || code=$?
+            echo "::group::${names[$i]}"
+            cat "$RUNNER_TEMP/${names[$i]}.log"
+            echo "::endgroup::"
+            if [ "$code" != 0 ]; then
+              echo "::error::${names[$i]} failed (exit $code)"
+              red=1
+            fi
+          done
+          exit "$red"
       # The docs-only path runs arch (its master spec, governance and threshold-log tests read the docs) and skips
       # integration; the unit shards run on both paths, each only its selected files (a docs change selects the unit
       # files that declare a read of it, uiSmoke.test.ts and reviewSlices.test.ts say; SP7d D22).

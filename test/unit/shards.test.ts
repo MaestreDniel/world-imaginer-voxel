@@ -30,7 +30,7 @@
  * in `check`.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -814,23 +814,73 @@ describe('the selection (SP7d §7.1, D22)', () => {
     expect(dumping(FAST_SHARDS)).toEqual(Object.keys(FAST_SHARDS).filter((n) => n !== 'terrain-surface'));
   });
 
+  /** The steps of a ci.yml job, each its text from the `- ` on. */
+  const stepsOf = (name: string): string[] => {
+    const job = jobOf(name);
+    return job.slice(job.indexOf('    steps:\n')).split(/\n(?= {6}- )/).slice(1);
+  };
+  /** The script of a step's `run: |` block. */
+  const scriptOf = (step: string): string => /\n? {8}run: \|\n((?: {10}.*\n?|\n)+)/.exec(step)![1]!.replace(/^ {10}/gm, '');
+  /** `check`'s step that runs the three shard checks and the build at once (SP7f §10, lever 4). */
+  const TABLES_AND_BUILD = '      - name: shard tables and build\n';
+  const STARTED: ReadonlyArray<readonly [string, string]> = [
+    ...['unitShards', 'fastShards', 'metricShards'].map((t) => [t, `node .github/scripts/${t}.mjs check`] as const), ['build', 'npm run build'],
+  ];
+
   test('the three table checks run once, in `check` after npm ci, on the docs-only and the full path; changes.mjs --self-test stays in `changes`; no setup-node caches npm (SP7d Task 27e, rulings R47)', () => {
-    const check = linesOf(jobOf('check'));
-    const install = check.indexOf('npm ci');
+    const steps = stepsOf('check');
+    const install = steps.findIndex((s) => linesOf(s).includes('npm ci'));
     expect(install).toBeGreaterThan(0);
-    for (const table of ['unitShards', 'fastShards', 'metricShards']) {
-      const line = `- run: node .github/scripts/${table}.mjs check`;
-      const at = check.indexOf(line);
-      expect(at, table).toBeGreaterThan(install);
-      // A step of its own with no `if:`: both paths run it.
-      expect(check[at + 1], table).toMatch(/^(- |#)/);
-      expect(CI.split(line), `${table}: once in ci.yml`).toHaveLength(2);
+    const at = steps.findIndex((s) => s.startsWith(TABLES_AND_BUILD));
+    expect(at).toBeGreaterThan(install);
+    // No `if:`: both paths run it.
+    expect(steps[at]).not.toMatch(/^ {8}if:/m);
+    for (const [name, command] of STARTED) {
+      expect(linesOf(steps[at]!), name).toContain(`start ${name} ${command}`);
+      expect(CI.split(command), `${command}: once in ci.yml`).toHaveLength(2);
     }
     expect(linesOf(jobOf('changes'))).toContain('node .github/scripts/changes.mjs --self-test');
     expect(CI).not.toMatch(/^\s*cache: npm$/m);
     const setups = CI.split(/uses: actions\/setup-node@v\d+\n/).slice(1);
     expect(setups.length).toBeGreaterThanOrEqual(7);
     for (const s of setups) expect(s).toMatch(/^ {8}with:\n {10}node-version-file: \.nvmrc\n {10}package-manager-cache: false\n/);
+  });
+
+  test('`check` runs the shard checks and the build at once (SP7f §10, lever 4): each waited for, its log whole under its name, the step red when any is red, in every position', () => {
+    const script = scriptOf(stepsOf('check').find((s) => s.startsWith(TABLES_AND_BUILD))!);
+    const names = STARTED.map(([name]) => name);
+    const tmp = mkdtempSync(join(tmpdir(), 'check-step-'));
+    try {
+      // `node` and `npm` as one stub: it waits for the other three to be started (so a sequential step fails), prints two
+      // lines around that, and fails when `RED` names it. The first started ends last.
+      const stub = `#!/bin/bash
+case "$1" in run) name=build ;; *) name=$(basename "$1" .mjs) ;; esac
+echo "$name: $*"
+: > "$MEET/$name"
+for ((i = 0; i < 100; i++)); do [ "$(ls "$MEET" | wc -l)" = 4 ] && break; sleep 0.05; done
+[ "$(ls "$MEET" | wc -l)" = 4 ] || { echo "$name: alone"; exit 9; }
+[ "$name" = unitShards ] && sleep 0.3
+echo "$name: last line" >&2
+case " $RED " in *" $name "*) exit 3 ;; esac
+`;
+      for (const f of ['node', 'npm']) writeFileSync(join(tmp, f), stub, { mode: 0o755 });
+      const step = (red: readonly string[]): { status: number | null; out: string } => {
+        const run = mkdtempSync(join(tmp, 'run-'));
+        const meet = mkdtempSync(join(tmp, 'meet-'));
+        // As the runner starts a step with no `shell:`.
+        const r = spawnSync('bash', ['-e', '-c', script], { env: { PATH: `${tmp}:${process.env.PATH}`, RUNNER_TEMP: run, MEET: meet, RED: red.join(' ') }, encoding: 'utf8' });
+        return { status: r.status, out: r.stdout };
+      };
+      for (const red of [[], ...names.map((n) => [n]), ['unitShards', 'build']]) {
+        const { status, out } = step(red);
+        expect(status, `red: ${red.join(' ')}\n${out}`).toBe(red.length > 0 ? 1 : 0);
+        const logs = STARTED.map(([name, command]) =>
+          `::group::${name}\n${name}: ${command.replace(/^\w+ /, '')}\n${name}: last line\n::endgroup::\n${red.includes(name) ? `::error::${name} failed (exit 3)\n` : ''}`);
+        expect(out).toBe(logs.join(''));
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   test('ci-ok names both quick jobs\' results and lists, and its script fails on each job failed, cancelled or wrongly skipped (SP7d Task 27e, rulings R47)', () => {
