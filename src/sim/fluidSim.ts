@@ -1240,6 +1240,11 @@ class Engine implements FluidSim {
    * evaluated in that step it reads the start, before that change (`tick`).
    */
   wokenAt = new Float64Array(1024).fill(-1);
+  /**
+   * The dedup keys of the entries out of the heap (held with the store full, or parked) that took such a wake-up in
+   * during this step: `push` gives it back to them. Emptied when a step opens.
+   */
+  readonly wokenOut = new Set<number>();
   /** The evaluation that runs has written: what it schedules, it wakes for a change (not for a `probe`). */
   wrote = false;
   freeHandles = new Int32Array(1024);
@@ -1548,7 +1553,7 @@ class Engine implements FluidSim {
     this.pos.set(key, h);
     this.hh[at] = h;
     this.slotOf[h] = at;
-    this.wokenAt[h] = -1;
+    this.wokenAt[h] = this.wokenOut.size > 0 && this.wokenOut.delete(key) ? this.stepAt : -1;
     this.siftUp(at);
     this.heapVer++;
     if (this.markDirty !== null) this.mark(KEY(cx, cz));
@@ -1979,6 +1984,8 @@ class Engine implements FluidSim {
       const m = this.parked.get(KEY(cx, cz));
       if (m !== undefined && m.get(idx) !== undefined) {
         this.wakeEntry(KEY(cx, cz), idx);
+        // It may come back within this step, and read its start (`wokenAt`).
+        if (this.wrote) this.wokenOut.add(KEY(cx, cz) * INDEX_SPAN + idx);
         if (delay < m.get(idx)!) {
           m.set(idx, delay);
           if (this.markDirty !== null) this.mark(KEY(cx, cz));
@@ -2066,6 +2073,7 @@ class Engine implements FluidSim {
       this.beforeMarks.clear();
       this.stepper.beginTick(this.start);
       this.stepAt = t;
+      this.wokenOut.clear();
       this.absorbedAt = this.stepper.absorbed;
     }
     let updates = 0;
@@ -2077,9 +2085,12 @@ class Engine implements FluidSim {
       const cz = this.hcz[0]!;
       const cx = this.hcx[0]!;
       const idx = this.hidx[0]!;
+      const key = this.hkey[0]!;
       const woken = this.wokenAt[this.hh[0]!] === this.stepAt;
       this.popTop();
       const c = this.check(cx, cz);
+      // Not evaluated now, it keeps the wake-up it took in, as it may come back within this step.
+      if (woken && (c !== OK || !reserved)) this.wokenOut.add(key);
       if (c !== OK) {
         this.park(cx, cz, idx, 0);
         parked++;
@@ -2106,6 +2117,7 @@ class Engine implements FluidSim {
       // It met missing data (its own class or its feeder's, whose walk upstream left the 9 × 9, or a column the joint
       // needs): its tick waits for it, parked and asleep.
       else if (this.stepper.missing !== missing) {
+        if (woken) this.wokenOut.add(key);
         this.parkWaiting(cx, cz, idx, this.stepper.lacks);
         parked++;
         this.classifyParkedN++;

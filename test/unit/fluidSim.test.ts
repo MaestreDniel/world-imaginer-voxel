@@ -1544,9 +1544,9 @@ describe('a flow that turns fed or held wakes what it fed (SP7f spec §7.2; the 
    * In rock at y 1, along `axis`: the permanent source P at `side` · l, a small one F at −`side` · l, their corridor's
    * middle V = 0 given level l by both, a stream running sideways from V, permanent as P's half: 3 blocks, or with `fall`
    * 2, a fall and 4 more, so that no edit beside V wakes its end by itself. Then a run of 5 is dug at that end. `stone`
-   * places a stone beside P, or breaks it; `wet` counts the run's wet voxels.
+   * places a stone beside P, or breaks it; `wet` counts the run's wet voxels. `o`: the engine's options.
    */
-  const corridor = (axis: 'x' | 'z', side: -1 | 1, l: number, fall = false) => {
+  const corridor = (axis: 'x' | 'z', side: -1 | 1, l: number, fall = false, o: Parameters<typeof simOf>[1] = {}) => {
     const at = (t: number, u: number, y = 1): readonly [number, number, number] => (axis === 'z' ? [u, y, t * side] : [t * side, y, u]);
     const w = rock();
     for (let t = 1 - l; t < l; t++) w.setBlock(...at(t, 0), AIR);
@@ -1557,7 +1557,7 @@ describe('a flow that turns fed or held wakes what it fed (SP7f spec §7.2; the 
     w.generate();
     w.classOf = (x, _y, z) => ((axis === 'z' ? z : x) * side < 0 ? CLASS_FINITE : CLASS_PERMANENT);
     expect([-1, 0, 1].map((t) => fluidAt(w, ...at(t, 0))), 'V fed from both sides').toEqual([water(l - 1), water(l), water(l - 1)]);
-    const sim = simOf(w);
+    const sim = simOf(w, o);
     const dug = [[1, 0], [1, -1], [1, -2], [2, -2], [3, -2]].map(([u, y]) => at(0, endU! + u!, endY! + y!));
     for (const p of dug) edit(w, sim, ...p, AIR << 8);
     runToRest(sim, 500);
@@ -1639,6 +1639,52 @@ describe('a flow that turns fed or held wakes what it fed (SP7f spec §7.2; the 
     edit(w, sim, 0, 5, 0, STONE << 8);
     runToRest(sim, 500);
     expect([fluidAt(w, 0, 4, 0), fluidAt(w, 0, 3, 0), ...wet(), left(w)]).toEqual([water(1), fall, true, true, 0]);
+  });
+
+  test('a wake-up taken in outlives the ticks its step spends with the store full', () => {
+    // The cap leaves V due at the step's later ticks, after the feeder that changed; one of those ticks is not reserved.
+    for (const l of [2, 3]) for (const cap of [1, 2, 3, 4]) for (const full of [1, 2, 3]) {
+      const c = corridor('z', -1, l, false, { maxUpdates: cap });
+      const out = [c.wet()];
+      for (const there of [true, false]) {
+        c.stone(there);
+        for (let t = 0; t < 4_000 && c.sim.pendingCount() > 0; t++) c.sim.tick((c.sim.simTick + 1) % 5 !== full);
+        out.push(c.wet());
+      }
+      expect([...out, c.sim.pendingCount(), left(c.w)], `level ${l}, cap ${cap}, full at ${full}`).toEqual([5, 0, 5, 0, 0]);
+    }
+  });
+
+  test('a wake-up taken in outlives a park inside its step', () => {
+    // P's stone broken, its voxel (0, 1, −1) feeds V (0, 1, 0) at the step's first tick. V is parked already then, or parks
+    // then at its pop, its column being unable to tick, or parks then evaluated, its class missing; it comes back at the
+    // second tick, the step still open over other ticks.
+    for (const how of ['before', 'popped', 'evaluated'] as const) {
+      let there = true;
+      const c = corridor('z', -1, 2, false, {
+        maxUpdates: 8, classReady: (cx, cz) => there || how === 'evaluated' || cx !== 0 || cz !== 0,
+        lacked: () => colKey(9, 0), decorated: () => there,
+        classOf: (x, y, z) => (z > 0 ? CLASS_FINITE : there || how !== 'evaluated' || x !== 0 || y !== 1 || z !== 0 ? CLASS_PERMANENT : CLASS_MISSING),
+      });
+      c.stone(true);
+      runToRest(c.sim, 2_000);
+      expect(c.wet(), 'held, it feeds nothing').toBe(0);
+      while (c.sim.simTick % 5 !== 0) c.sim.tick();
+      there = false;
+      if (how === 'before') {
+        c.sim.schedule(0, 1, 0, 1);
+        c.sim.tick();
+        expect(c.sim.parkedCount(), 'V parked before').toBe(1);
+      }
+      c.stone(false);
+      for (let i = 0; i < 24; i++) c.sim.schedule(i & 15, 10 + (i >> 4), 24);
+      do c.sim.tick(); while (c.sim.simTick % 5 !== 0);
+      expect([isWater(fluidAt(c.w, 0, 1, -1)), c.sim.stepOpen], `${how}: P's water back, the step open`).toEqual([true, true]);
+      expect(c.sim.parkedCount(), `${how}: V parked`).toBeGreaterThan(0);
+      there = true;
+      runToRest(c.sim, 2_000);
+      expect([c.wet(), c.sim.pendingCount(), c.sim.parkedCount(), left(c.w)], how).toEqual([5, 0, 0, 0]);
+    }
   });
 
   test('a held flow about to change its byte waits for the data its joint lacks, then changes and wakes what it fed', () => {
