@@ -1125,6 +1125,103 @@ describe('rule 2: permanence of flows by the walk upstream (SP7f spec §7.2)', (
     expect(p.stats.orphans).toBe(0);
   });
 
+  /** `farStream` from a big lake instead (1,452 voxels, x 34 … 45 in column (2, 0)): its class takes a search; `more` adds to it. */
+  const lakeStream = (more: (w: SimWorld) => void = () => {}): SimWorld => {
+    const w = createSimWorld({ x0: -48, y0: 40, z0: -48, w: 112, h: 38, d: 112 }, () => STONE);
+    for (let y = 50; y <= 60; y++) for (let z = 3; z <= 13; z++) for (let x = 34; x <= 45; x++) w.setFluid(x, y, z, WATER_SOURCE);
+    for (const [y, xa, xb] of [[60, 28, 33], [58, 22, 28], [56, 15, 22]] as const) for (let x = xa; x <= xb; x++) w.setBlock(x, y, 8, AIR);
+    w.setBlock(28, 59, 8, AIR).setBlock(22, 57, 8, AIR);
+    more(w);
+    w.generate();
+    return w;
+  };
+  /** `prepare`s column (0, 0) at `budget` until it is ready; the calls. */
+  const prepareC = (p: ReturnType<typeof withHoles>['p'], budget: number): number => {
+    let calls = 0;
+    for (; !p.ready(0, 0); calls++) {
+      expect(p.prepare(0, 0, budget)).toBeLessThanOrEqual(budget);
+      if (calls > 1_000) throw new Error('prepare does not end');
+    }
+    return calls;
+  };
+
+  test('a column that lacked another is prepared again once that one is decorated: its search runs within the budget, none in `classOf` (Task 23d)', () => {
+    const { p, undecorated } = withHoles(lakeStream());
+    undecorated.add(colKey(2, 0));
+    prepareC(p, 500);
+    // While it is away: ready, so no tick is held for it, and nothing searched.
+    expect([p.ready(0, 0), p.ready(0, 0), p.classOf(15, 56, 8), p.stats.searchVisits]).toEqual([true, true, CLASS_MISSING, 0]);
+    undecorated.clear();
+    expect(p.ready(0, 0), 'to be prepared again').toBe(false);
+    expect(prepareC(p, 500), 'calls').toBeGreaterThan(2);
+    // The lake found big within those calls (the search of the rest of its column is not needed, so not ended).
+    const { searchVisits, componentsBySize } = p.stats;
+    expect(componentsBySize).toBe(1);
+    expect(p.classOf(15, 56, 8)).toBe(CLASS_PERMANENT);
+    expect(p.stats.searchVisits, 'nothing left to search').toBe(searchVisits);
+  });
+
+  test('a column that lacks a second one once the first is there waits for that one, and ends (Task 23d)', () => {
+    const { p, undecorated } = withHoles(lakeStream());
+    undecorated.add(colKey(1, 0)).add(colKey(2, 0));
+    prepareC(p, 500);
+    expect([p.classOf(15, 56, 8), p.lacked]).toEqual([CLASS_MISSING, colKey(1, 0)]);
+    undecorated.delete(colKey(1, 0));
+    expect(p.ready(0, 0)).toBe(false);
+    prepareC(p, 500);
+    expect([p.ready(0, 0), p.classOf(15, 56, 8), p.lacked]).toEqual([true, CLASS_MISSING, colKey(2, 0)]);
+    undecorated.clear();
+    expect(p.ready(0, 0)).toBe(false);
+    prepareC(p, 500);
+    const { searchVisits } = p.stats;
+    expect([p.classOf(15, 56, 8), p.stats.searchVisits]).toEqual([CLASS_PERMANENT, searchVisits]);
+  });
+
+  test('a column whose flows lack two columns at once is prepared again when either comes, whichever is first (Task 23d)', () => {
+    // C's second stream, z 15 … 22 from a source in column (0, 2), below the lake's or above it: walked before it or after.
+    const [lake, other] = [colKey(2, 0), colKey(0, 2)];
+    for (const dy of [-14, 14]) for (const first of [lake, other]) {
+      const w = lakeStream((v) => {
+        v.setFluid(4, 60 + dy, 34, WATER_SOURCE);
+        for (const [y, za, zb] of [[60, 28, 33], [58, 22, 28], [56, 15, 22]] as const) for (let z = za; z <= zb; z++) v.setBlock(4, y + dy, z, AIR);
+        v.setBlock(4, 59 + dy, 28, AIR).setBlock(4, 57 + dy, 22, AIR);
+      });
+      const { p, undecorated } = withHoles(w);
+      undecorated.add(lake).add(other);
+      prepareC(p, 500);
+      for (const column of [first, first === lake ? other : lake]) {
+        undecorated.delete(column);
+        expect(p.ready(0, 0), `dy ${dy}: ${column}`).toBe(false);
+        prepareC(p, 500);
+      }
+      const { searchVisits } = p.stats;
+      expect([p.classOf(15, 56, 8), p.classOf(4, 56 + dy, 15), p.stats.searchVisits]).toEqual([CLASS_PERMANENT, CLASS_PERMANENT, searchVisits]);
+    }
+  });
+
+  test('a column that is there but whose generated value is not read holds nothing back: ready, prepared once (Task 23d)', () => {
+    const { p, noGenerated } = withHoles(lakeStream());
+    noGenerated.add(colKey(2, 0));
+    const calls = prepareC(p, 500);
+    expect([prepareC(p, 500), p.ready(0, 0), calls > 0]).toEqual([0, true, true]);
+  });
+
+  test('whenever the column it lacks is decorated, between any two calls of its `prepare`, nothing is left for `classOf` to search (Task 23d)', () => {
+    const w = lakeStream();
+    let between = 0;
+    for (let k = 1; k <= 12; k++) {
+      const { p, undecorated } = withHoles(w);
+      undecorated.add(colKey(2, 0));
+      for (let i = 0; i < k; i++) p.prepare(0, 0, 700);
+      if (!p.ready(0, 0)) between++;
+      undecorated.clear();
+      prepareC(p, 700);
+      const { searchVisits } = p.stats;
+      expect([p.classOf(15, 56, 8), p.stats.searchVisits], `after ${k} calls`).toEqual([CLASS_PERMANENT, searchVisits]);
+    }
+    expect(between, 'some while its work was under way').toBeGreaterThan(2);
+  });
+
   test('walks resumed at a small budget give the classes of instant ones, and spend no more than it', () => {
     for (const make of [() => twoSides(8), () => farStream(true), () => farStream(false)]) {
       const w = make();

@@ -1724,6 +1724,59 @@ describe('the held tick: a resumable search counted per tick (SP7c §2.3, Task 4
     expect(reloaded.pendingCount()).toBe(simA.pendingCount());
   });
 
+  test('water that waited for a column holds its ticks for the search it brings: none runs inside a tick (SP7f Task 23d)', () => {
+    // A big lake (1,920 voxels) in column (4, 0), its stream down west in rock, a block every 2, to x 8 in C = (0, 0).
+    // A voxel of it in C is due; the lake's column is decorated only after it has parked.
+    const w = createSimWorld({ x0: -32, y0: 0, z0: -64, w: 128, h: 48, d: 128 }, () => STONE);
+    for (let y = 33; y <= 40; y++) for (let z = 0; z <= 15; z++) for (let x = 64; x <= 78; x++) w.setFluid(x, y, z, WATER_SOURCE);
+    for (let x = 8; x <= 63; x++) for (const dy of [0, 1]) w.setBlock(x, 40 - ((64 - x) >> 1) + dy, 8, AIR);
+    w.generate();
+    const lake = colKey(4, 0);
+    const undecorated = new Set([lake]);
+    const decorated = (cx: number, cz: number): boolean => !undecorated.has(colKey(cx, cz));
+    const views = w.columnViews();
+    /** The visits of the searches run outside `prepare`: by a class asked inside a tick, with no budget. */
+    let inTick = 0;
+    let preparing = false;
+    const p = createPermanence({
+      ...views, decorated, generated: (cx, cz) => (decorated(cx, cz) ? views.generated(cx, cz) : views.proto(cx, cz)),
+      sample: uniformSample({ lakeMask: 1, surfaceWaterLevel: 120 }),
+    }, { onSearch: (phase, visits) => { if (phase === 'end' && !preparing) inTick += visits; } });
+    w.classOf = (x, y, z) => p.classOf(x, y, z);
+    const sim = simOf(w, {
+      classOf: p.classOf, lacked: () => p.lacked, decorated, searchBudget: 1000, openWater: p.openWater,
+      classes: {
+        ready: p.ready,
+        prepare: (cx, cz, budget) => {
+          preparing = true;
+          const spent = p.prepare(cx, cz, budget);
+          preparing = false;
+          expect(spent).toBeLessThanOrEqual(1000);
+          return spent;
+        },
+      },
+    });
+    /** Ticks until `simTick` has advanced by `n`; the held ones. */
+    const run = (n: number): number => {
+      const until = sim.simTick + n;
+      let held = 0;
+      for (let wall = 0; sim.simTick < until; wall++) {
+        if (sim.tick().held) held++;
+        if (wall > 2_000) throw new Error('the engine stays held');
+      }
+      return held;
+    };
+    expect(fluidType(w.value(9, 13, 8) & 0xFF), 'the stream in C').toBe(FLUID_WATER);
+    sim.schedule(9, 13, 8, 1);
+    run(5);
+    expect([sim.parkedCount(), sim.pendingCount(), p.stats.searches], 'it waits').toEqual([1, 0, 0]);
+    expect(run(20), 'no tick is held for a column that is away').toBe(0);
+    undecorated.clear();
+    expect(run(20), 'held ticks').toBeGreaterThan(1);
+    expect([sim.parkedCount(), sim.pendingCount(), p.classOf(9, 13, 8)]).toEqual([0, 0, CLASS_PERMANENT]);
+    expect([p.stats.componentsBySize, inTick], 'the lake found big, by `prepare` alone').toEqual([1, 0]);
+  });
+
   test('SimLoop.effectiveTps falls below 20 while held', () => {
     /** The loop over the breached cave at `budget` for 2,000 ms of the fake clock: its effective TPS and held ticks. */
     const loopRun = (budget: number): { tps: number; held: number; ran: number } => {

@@ -58,7 +58,8 @@
  *   skipped section 1, a sample's build, a section scanned voxel by voxel, a walk's visit: the module's constants), at
  *   most the call's whole budget and once per position, so a call's first unit always runs and every call makes progress.
  *   `classOf` runs the same steps with no budget (finishing one in progress), so its classes and the prepared ones are
- *   the same. `ready` reads whether a column's search and rule 2 ended (or its last `prepare` met missing data).
+ *   the same. `ready` reads whether a column's search and rule 2 ended (or its last `prepare` met missing data that
+ *   is still away).
  * - **Sections** (Task 40a): the window's fluid and cave reads, and rule 2's scans and walks, go through the views'
  *   sections (`sectionFluid`/`sectionCave`, a uniform section skipped whole), not the per-voxel chain.
  * - **Presence and the held views** (rulings R12, R15): `inp.hasProto` (the store's table lookup and alive bit, a
@@ -192,7 +193,8 @@ export interface Permanence {
   /**
    * Whether column (cx, cz)'s work is complete: its search and its walks ended (so every class of its voxels is
    * read from the cache or rule 1, with no search or walk), or its last `prepare` ended on missing data (nothing
-   * marked; `classOf` answers `CLASS_MISSING` there as before, so a tick is never held for data that is not there).
+   * marked; `classOf` answers `CLASS_MISSING` there as before, so a tick is never held for data that is not there) and
+   * no column it lacked is there yet, with its proto and decorated: from then on it is to be prepared again.
    */
   ready(cx: number, cz: number): boolean;
   /**
@@ -536,11 +538,19 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     return true;
   };
   /**
-   * The columns whose last `prepare` ended on missing data. `ready` answers true for them, so the engine does not call
-   * `prepare` on them again: they stay ready (later `classOf` calls run unbounded, `CLASS_MISSING` while the data still
-   * lacks) until a drop forgets them, or a `prepare` called directly.
+   * The columns whose last `prepare` ended on missing data, each with the columns it lacked (`colKey`; several when its
+   * flows' walks met different ones). `ready` answers true for them while all of those are away, so the engine does not
+   * call `prepare` on them again (`classOf` answers `CLASS_MISSING` there); once one is there `ready` forgets them, so
+   * what it brings is searched within the budget, not inside a tick by `classOf`. NaN stands for what no column names (a
+   * sample, or a column that was there already): it never comes, so with it alone they stay ready until a drop forgets
+   * them, or a `prepare` called directly.
    */
-  const stuck = new Set<number>();
+  const stuck = new Map<number, readonly number[]>();
+  /** Whether column `key` (`colKey`) holds its proto and is decorated, so that nothing waits for it; false for NaN. */
+  const arrived = (key: number): boolean =>
+    key === key && hasProto(colKeyCx(key), colKeyCz(key)) && decorated(colKeyCx(key), colKeyCz(key));
+  /** What `stuck` keeps of the data just found missing: `lacked`, or NaN when that column is there all the same. */
+  const waitsFor = (): number => (arrived(lacked) ? NaN : lacked);
 
   /** Column (cx, cz)'s cache entry, created with its sample when it has none; null when the sample is missing. */
   const entryOf = (cx: number, cz: number): ColumnEntry | null => {
@@ -868,12 +878,13 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   };
 
   // Rule 2 in progress (one at a time): its column and entry, the next column index to look for a flow at, whether the
-  // section there is paid, whether a flow's walk met missing data; and the visits of the walk in progress.
+  // section there is paid, what the flows whose walk met missing data lacked (`waitsFor`, each once); and the visits of
+  // the walk in progress.
   let rKey = NaN;
   let rEntry: ColumnEntry | null = null;
   let rNext = 0;
   let rPaid = false;
-  let rMissing = false;
+  let rLacks: number[] = [];
   let walkVisits = 0;
   const dropRuleTwo = (): void => {
     rKey = NaN;
@@ -960,7 +971,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       rEntry = e;
       rNext = 0;
       rPaid = false;
-      rMissing = false;
+      rLacks = [];
       walkVisits = 0;
     }
     const c = generated.column(cx, cz)!;
@@ -980,15 +991,19 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       if (flowIn(gs, generated.protoSection(c, i >> 12), j) && (e.known[i >> 3]! & (1 << (i & 7))) === 0) {
         const k = flowClass(16 * cx + (i & 15), (i >> 8) + Y_MIN, 16 * cz + ((i >> 4) & 15));
         if (k === OUT_CLASS) return OUT;
-        if (k === CLASS_MISSING) rMissing = true;
-        else keepFlow(e, i, k);
+        if (k === CLASS_MISSING) {
+          const column = waitsFor();
+          if (!rLacks.includes(column)) rLacks.push(column);
+        } else keepFlow(e, i, k);
       }
       rNext = i + 1;
       if (j === SECTION - 1) rPaid = false;
     }
-    const missing = rMissing;
     dropRuleTwo();
-    if (missing) return MISSING;
+    if (rLacks.length > 0) {
+      stuck.set(key, rLacks);
+      return MISSING;
+    }
     e.walked = true;
     return DONE;
   };
@@ -1105,7 +1120,8 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       limit = budget;
       spent = 0;
       try {
-        if (work(cx, cz) === MISSING) stuck.add(key);
+        // Rule 2's walks name theirs themselves: a flow that lacked one may have been walked in an earlier call.
+        if (work(cx, cz) === MISSING && !stuck.has(key)) stuck.set(key, [waitsFor()]);
         return spent;
       } finally {
         limit = Infinity;
@@ -1116,7 +1132,12 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     ready(cx, cz) {
       const key = KEY(cx, cz);
       const e = cache.get(key);
-      return (e !== undefined && e.searched && e.walked) || stuck.has(key);
+      if (e !== undefined && e.searched && e.walked) return true;
+      const lacks = stuck.get(key);
+      if (lacks === undefined) return false;
+      if (!lacks.some(arrived)) return true;
+      stuck.delete(key);
+      return false;
     },
     get lacked() { return lacked; },
     openWater(x, y, z) {
