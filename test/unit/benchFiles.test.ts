@@ -4,6 +4,8 @@ import {
   enterFileFailures, floodFigures, legRunProblem, pasteFailures, pasteGateOf, persistFailures, revealFigures, screenFailures, type EnterFileOf, type FloodOf, type PasteOf, type PersistOf,
   type RevealOf,
 } from '../harness/benchFiles';
+import { BENCH_UNITS, type BenchUnit } from '../harness/browserMap';
+import { unitBandVerdict } from '../tools/measureChrome';
 
 /** The RTX cells measured in SP6a (SP6b and SP7a measure no RTX cell, SP6b spec §12.6, SP7a spec §13.6). */
 const ASSETS_SP6A = new URL('../../docs/superpowers/specs/assets/sp6a/', import.meta.url);
@@ -246,5 +248,23 @@ describe('a leg run is never a gated cell (SP7d §6.2)', () => {
     expect(legRunProblem({ unit: null })).toBeNull();
     expect(legRunProblem({ unit: 'L15' })).toBe('a leg run is never a gated cell, SP7d §6.2');
     expect(legRunProblem({ selectedLegs: ['L0-L6', 'L15'] })).toBe('a leg run is never a gated cell, SP7d §6.2');
+  });
+});
+
+describe('the sentinel bands on SP7f\'s cells (SP7f §10; the other bands\' source is pinned in `measureChrome.test.ts`)', () => {
+  const legs = read<{ units: Record<BenchUnit, unknown>; firstRuns: Partial<Record<BenchUnit, unknown>> }>('bench-iris-chrome-legs-L0-L6+L7-L14+LW+LR+L15.json', ASSETS_SP7F);
+  const whole = read<unknown>('bench-iris-chrome.json', ASSETS_SP7F);
+
+  test('L7-L14\'s band, re-derived here: its first run alone and the whole script read in band; its second run misses only the X-ray toggle\'s one skipped frame, a frame part, whose band stays', () => {
+    expect(unitBandVerdict('L7-L14', legs.firstRuns['L7-L14']).outside).toEqual([]);
+    expect(unitBandVerdict('L7-L14', whole).outside).toEqual([]);
+    expect(unitBandVerdict('L7-L14', legs.units['L7-L14']).outside).toEqual(['xrayToggleMaxMs']);
+  });
+
+  test('every other unit, alone and in the whole script, reads inside the band SP7d\'s cells gave it', () => {
+    for (const unit of BENCH_UNITS.filter((u) => u !== 'L7-L14')) {
+      expect(unitBandVerdict(unit, legs.units[unit]).outside, `${unit} alone`).toEqual([]);
+      expect(unitBandVerdict(unit, whole).outside, `${unit} in the whole script`).toEqual([]);
+    }
   });
 });

@@ -30,6 +30,15 @@ import type { BenchUnit } from './browserMap.ts';
  * whole script. A band may reach past the part's G1 bound: LW's `waterFancyGpuMs` [0.156, 1.347] passes G1's 1.2,
  * because LW alone reads 0.751 against the whole script's 0.239 (alone ÷ whole 3.14), so an in-band leg reading says
  * nothing about the gate, which only the whole script's cell decides.
+ *
+ * L7-L14 re-derived on 2026-12-22 (SP7f Task 23g) from SP7f's cells: alone, it read out of band twice in one healthy
+ * session (`mediumLiveGpuMB` 117.609 and 117.628, `xrayGpuMB` 131.091 and 131.112, `xrayMainP95` 1.785 and 1.895; the
+ * whole script 117.040, 130.939 and 1.940). The same rule one SP on: c is the unit alone's second reading in
+ * `assets/sp7f/bench-iris-chrome-legs-L0-L6+L7-L14+LW+LR+L15.json` (`units`), s SP7d's spread for the part (its two
+ * committed Iris cells) normalised by the calibration ratio, and never narrower than the same-code spread over the first
+ * reading (`firstRuns`), the second and the whole script (`assets/sp7f/bench-iris-chrome.json`). Its frame-time and
+ * over-33 parts keep SP7d's bands, `xrayToggleMaxMs` with them, though the second run read it at 8.33 ms: one skipped
+ * frame in one run is what the re-run is for. The other units keep SP7d's bands, which SP7f's readings are inside.
  */
 export const BENCH_UNIT_BANDS: Readonly<Record<BenchUnit, Readonly<Record<string, readonly [lo: number, hi: number]>>>> = {
   'L0-L6': {
@@ -37,10 +46,10 @@ export const BENCH_UNIT_BANDS: Readonly<Record<BenchUnit, Readonly<Record<string
     mediumStreamMainP95: [2.139, 3.431], mediumGpuMB: [138.528, 144.147],
   },
   'L7-L14': {
-    mediumLiveP95: [4.164, 4.165], mediumLiveOver33: [0, 0], mediumLiveGpuMB: [116.453, 117.553],
-    caveP95: [4.164, 4.165], caveOver33: [0, 0], caveMainP95: [1.266, 1.584], cullMainMeanMs: [0.018, 0.022],
-    cullMainMaxMs: [0.55, 0.6], xrayP95: [4.164, 4.165], xrayOver33: [0, 0], xrayMainP95: [1.659, 1.861],
-    xrayGpuMB: [130.682, 131.043], xrayDrawCalls: [8, 8], xrayToggleMaxMs: [4.164, 4.165],
+    mediumLiveP95: [4.164, 4.165], mediumLiveOver33: [0, 0], mediumLiveGpuMB: [117.04, 118.217],
+    caveP95: [4.164, 4.165], caveOver33: [0, 0], caveMainP95: [1.215, 1.605], cullMainMeanMs: [0.019, 0.023],
+    cullMainMaxMs: [0.55, 0.59], xrayP95: [4.164, 4.165], xrayOver33: [0, 0], xrayMainP95: [1.631, 2.159],
+    xrayGpuMB: [130.939, 131.286], xrayDrawCalls: [8, 8], xrayToggleMaxMs: [4.164, 4.165],
     xrayBiomeP95: [4.164, 4.165], xrayBiomeOver33: [0, 0], xrayColorToggleMaxMs: [4.164, 4.165],
   },
   LW: {

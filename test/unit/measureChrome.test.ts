@@ -15,7 +15,10 @@ import {
   unitBandVerdict, unitRoutePath, watchPage, windowCheck, windowProblem, withTimeout, type EnterPair, type MeasureArgs, type WindowBounds,
 } from '../tools/measureChrome';
 
-/** The leg calibration (SP7d Task 26 Step 9: each unit alone on a fresh page), the sentinel bands' source. */
+/**
+ * The leg calibration (SP7d Task 26 Step 9: each unit alone on a fresh page), the source of every sentinel band but
+ * L7-L14's, re-derived on SP7f's cells (SP7f §10) and pinned in `benchFiles.test.ts`, whose reads hold `assets/sp7f/`.
+ */
 const CALIBRATION = '../../docs/superpowers/specs/assets/sp7d/bench-iris-chrome-legs-L0-L6+L7-L14+LW+LR+L15.json';
 /** The gated whole-script cell measured on the same tree (bench2, SP7d Task 26 Step 8). */
 const WHOLE_CELL = '../../docs/superpowers/specs/assets/sp7d/bench-iris-chrome.json';
@@ -387,27 +390,27 @@ describe('the sentinel bands (SP7d §5.2)', () => {
     expect(unitBandVerdict('L15', pageOf({ floodTickP95: 0.5 }), narrow)).toEqual({ unit: 'L15', inBand: true, outside: [] });
   });
 
-  test('the same code reads in band: the calibration\'s units, the committed whole-script cell and bench1 (Task 26 review I-1)', () => {
+  test('the same code reads in band: the calibration\'s units but L7-L14, the committed whole-script cell and bench1 (Task 26 review I-1)', () => {
     const legs = JSON.parse(readFileSync(new URL(CALIBRATION, import.meta.url), 'utf8')) as { units: Record<BenchUnit, unknown> };
     const whole: unknown = JSON.parse(readFileSync(new URL(WHOLE_CELL, import.meta.url), 'utf8'));
-    for (const unit of BENCH_UNITS) {
+    // L7-L14's band holds SP7f's readings, not SP7d's (`benchFiles.test.ts`).
+    for (const unit of BENCH_UNITS.filter((u) => u !== 'L7-L14')) {
       expect(unitBandVerdict(unit, legs.units[unit]), `${unit} alone (the calibration)`).toEqual({ unit, inBand: true, outside: [] });
       expect(unitBandVerdict(unit, whole), `${unit} in the whole script (bench2)`).toEqual({ unit, inBand: true, outside: [] });
     }
     // bench1 (the same tree, 13 min before bench2; its file is git-ignored): the parts where it read furthest from the
     // other two, with bench2's figures for the rest of the unit.
-    expect(unitBandVerdict('L7-L14', setAt(whole, BENCH_PART_PATHS.xrayMainP95!, 1.86)).outside).toEqual([]);
-    expect(unitBandVerdict('L7-L14', setAt(whole, BENCH_PART_PATHS.caveMainP95!, 1.57)).outside).toEqual([]);
     expect(unitBandVerdict('L15', setAt(whole, BENCH_PART_PATHS.floodMainP95!, 1.885)).outside).toEqual([]);
     expect(unitBandVerdict('L15', setAt(whole, BENCH_PART_PATHS.floodTickP95!, 1.285)).outside).toEqual([]);
     expect(unitBandVerdict('L0-L6', setAt(whole, BENCH_PART_PATHS.mediumStreamOver33!, 1)).outside).toEqual([]);
     // A reading on a band's edge but for binary rounding is in band: the same 0.55 ms reads 0.5500000007 in bench2 and
-    // 0.5499999998 in SP7c's w4 cell (`cullMainMaxMs`, band [0.55, 0.6]); a reading a rounding step (0.001) past is not.
+    // 0.5499999998 in SP7c's w4 cell (`cullMainMaxMs`, band [0.55, 0.59]); a reading a rounding step (0.001) past is not.
     const [lo, hi] = BENCH_UNIT_BANDS['L7-L14'].cullMainMaxMs!;
-    expect(unitBandVerdict('L7-L14', setAt(whole, BENCH_PART_PATHS.cullMainMaxMs!, 0.5499999998137355)).outside).toEqual([]);
-    expect(unitBandVerdict('L7-L14', setAt(whole, BENCH_PART_PATHS.cullMainMaxMs!, hi + 1e-9)).outside).toEqual([]);
-    expect(unitBandVerdict('L7-L14', setAt(whole, BENCH_PART_PATHS.cullMainMaxMs!, lo - 0.001)).outside).toEqual(['cullMainMaxMs']);
-    expect(unitBandVerdict('L7-L14', setAt(whole, BENCH_PART_PATHS.cullMainMaxMs!, hi + 0.001)).outside).toEqual(['cullMainMaxMs']);
+    const l7 = pageOf(inside('L7-L14'));
+    expect(unitBandVerdict('L7-L14', setAt(l7, BENCH_PART_PATHS.cullMainMaxMs!, 0.5499999998137355)).outside).toEqual([]);
+    expect(unitBandVerdict('L7-L14', setAt(l7, BENCH_PART_PATHS.cullMainMaxMs!, hi + 1e-9)).outside).toEqual([]);
+    expect(unitBandVerdict('L7-L14', setAt(l7, BENCH_PART_PATHS.cullMainMaxMs!, lo - 0.001)).outside).toEqual(['cullMainMaxMs']);
+    expect(unitBandVerdict('L7-L14', setAt(l7, BENCH_PART_PATHS.cullMainMaxMs!, hi + 0.001)).outside).toEqual(['cullMainMaxMs']);
   });
 });
 

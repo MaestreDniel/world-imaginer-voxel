@@ -503,6 +503,57 @@ Loading holds one more ring of T, as §6.2 asks: +10.2 % CPU and +15.3 MiB at RD
 
 Not read here: the GPU cells and the frames (Task 23), and the smoke (Task 19 ran it: 639 of 640).
 
+### The attended session (Task 23)
+
+2026-12-22, 14:18 to 16:07, on 4606d2d9 (block 2 pushed, `GENERATOR_VERSION` 11, plus the fixes after it), the laptop left alone by the user, one run at a time. Before each run: AC on, PRIME on-demand, the session unlocked, eDP-1 primary at 240 Hz, the clock check (6 threads 4.10 GHz at 5 s, 3.10-4.10 at 14 s; 20 threads a mean of 2.35-2.42 GHz at 55-64 °C, once 2.83 at 70), a 1-minute load of at most 1.0 (0.86-0.99) and at least 11,950 MB of free memory. Chrome 158.0.8127.107 on the Iris Xe, native Wayland, a fresh profile, a cold shader cache, fullscreen 1920 × 1080; the pacing probe read 4.200 ms in every run kept.
+
+**A run refused.** The first `bench` (14:21) opened its window on the external display: the tool read a display interval of 7.000 ms, not 4.165 ± 0.05, refused and wrote nothing. It was run again at 15:45, after the Node passes, and that run is the cell.
+
+**The load during the runs.** It was at most 1.0 at each start and rose above 1 during every cell's run, as in SP7d's session. The tool warned (over 2) on five: `bench` 2.50, w4 2.38, enter 5.57, legs 2.92 and `wallFront5` at RD 16 2.52.
+
+**G1 and G2** (`g1.metric.ts`, 14 of 14 with the first load's new limit; Chrome's cells in `assets/sp7f/`):
+
+| Part | SP7d | SP7f | Limit |
+|---|---|---|---|
+| Static flight: p95, ms; draw calls; main p95, ms | 4.165; 18; 1.33 | 4.165; 18; 1.295 | 16.7; 100; 6 |
+| Streaming: p95; over 33 ms; draw calls; main p95; GPU, MB | 4.165; 0; 16; 2.805; 140.9 | 4.165; 0; 16; 2.795; 138.8 | 16.7; 0; 100; 6; 150 |
+| First load with 4 workers, ms | 5,498.1 | **6,349.5** | 7,000 (6,000 until this session) |
+| Live: p95; over 33; GPU | 4.165; 0; 117.6 | 4.165; 0; 117.0 | 16.7; 0; 150 |
+| Caves: p95; over 33; main p95; culling mean and max, ms | 4.165; 0; 1.485; 0.019, 0.55 | 4.165; 0; 1.515; 0.021, 0.55 | 16.7; 0; 6; 1.0, 1.5 |
+| X-ray: p95; over 33; main p95; GPU; draw calls; toggle, ms | 4.165; 0; 1.79; 131.0; 8; 4.165 | 4.165; 0; 1.94; 130.9; 8; 4.165 | 16.7; 0; 6; 150; 100; 33 |
+| X-ray by biome: p95; over 33; colour toggle | 4.165; 0; 4.165 | 4.165; 0; 4.165 | 16.7; 0; 33 |
+| Water: Fancy's GPU, ms; Fancy p95; tier toggle; under water p95 | 0.239; 4.165; 4.165; 4.165 | 0.641; 4.165; 4.165; 4.165 | 1.2; 16.7; 33; 16.7 |
+| Reveal: p95; over 33; main p95; GPU | 4.165; 0; 2.86; 121.9 | 4.165; 0; 2.785; 121.6 | 16.7; 0; 6; 150 |
+| Flood: p95; over 33; main p95; tick p95; edit → visible p95 | 4.165; 0; 1.91; 1.34; 18.7 | 4.165; 0; 1.905; 1.65; 10.2 | 16.7; 0; 6; 4; 50 |
+| Enter: saved against unsaved | 1.045 | 1.018 | 1.10 |
+
+G2: edit → visible p95 29.2 ms (50); flush 0 more long frames (1), p95 + 0 ms (4.17), edit → visible − 1.32 ms (8.33), 21.2 ms (50), reply 2.46 ms (5); paste 0 and 0 long frames (0), p95 + 0 (4.17), the house 153.7 ms (500), the largest 426.5 ms (2,000), a ghost slice 1.70 ms (4).
+
+**The first load's limit.** With 4 workers it read 6,349.5 ms against 6,000, and two short runs the same day, for diagnosis, 6,053.7 and 6,103.1; the user raised the limit to 7,000 (Threshold log, 2026-12-22, with the likely cause). With the default 6 workers it reads 4,447.9 ms (SP7d 4,103.3), above master §7's 4 s for them, which no gate holds.
+
+**Enter.** Six pairs, the first discarded; the five kept ratios 0.995-1.133, median 1.018; medians 5,314 ms unsaved and 5,410 ms saved; a new world from the start screen 4,679 ms. Its 13 console lines are Chrome's blocked `beforeunload` panels, as before.
+
+**The links** (2,400 frames each, snapped as G1's): p95 4.200 ms and no frame over 33 ms in the six runs. JS heap, main thread only, RD 12 / 16: `wallFront5` 221.1 / 390.7 MiB, `floodedCeiling2` 176.1 / 299.1, `inlandPond` 178.5 / 306.6.
+
+**The legs alone.** L0-L6, LW, LR and L15 read in band at once. L7-L14 read out of band, was run again by the tool and read out again, so the tool asked for the whole script, which the repeated `bench` is:
+
+| L7-L14 | SP7d's band | First run | Second run | Whole script | New band |
+|---|---|---|---|---|---|
+| `mediumLiveGpuMB` | 116.453-117.553 | 117.609 | 117.628 | 117.040 | 117.040-118.217 |
+| `xrayGpuMB` | 130.682-131.043 | 131.091 | 131.112 | 130.939 | 130.939-131.286 |
+| `xrayMainP95` | 1.659-1.861 | 1.785 | 1.895 | 1.940 | 1.631-2.159 |
+| `xrayToggleMaxMs` | 4.164-4.165 | 4.165 | 8.330 | 4.165 | unchanged |
+
+The whole script reads inside the old memory and frame bands, and outside the old one of `xrayMainP95` (1.94 against 1.861; its gate is 6). The unit's band is derived again from these cells by SP7d's rule (Threshold log). The frame parts keep theirs: one skipped frame in one run is what the second run is for. The first run also holds one frame of 154.1 ms on L11, with 1.2 ms of main thread; no band covers it.
+
+This was the leg run's first real second run and escalation. The quiet-sim barrier waited 0 s in every unit; only L15's page saw a `ticked` post at all, its first at 5.21 s, so on the others the barrier had nothing to wait for.
+
+**Long frames in the w4 run, recorded and not gated.** `live.frames.over33` is 1: a frame of 162.4 ms on leg L7. It is not alone: L11 154.1 ms, L12 158.3 and 62.5, L14 162.4 and L15 149.9 (`floodOver33` 1), besides L0's first hover frame (70.8), which every run has. In all of them the main thread took 0.5-2.6 ms, the idle-main frames of SP7c's rulings R67, but the frame before L12's 158.3 ms one held the main thread for 160.1 ms. SP7d's w4 run had only L0's. The default run, which the gates read, has none but L0's (54.1 ms). The cause was not looked for.
+
+**Memory** (R60: the full shots run no longer fits in 6 GB). The RD 12 cell while streaming, against SP7d's: JS heap 363.7 MB (369.2), shared memory 131.8 MB (118.8), GPU 138.8 MB (140.9). The 13.0 MB more of shared memory are the wider ring of T, as Task 20 read (+15.3 MiB in the store). Nothing else grew, so this cell shows no growth in the page that would explain the shots run.
+
+**Node.** `npm run bench:record` (15:22), then three `npm run bench` in a row (15:28, 15:33, 15:39), all green. `sim.tick` was recorded at p50 0.664, p95 1.206, p99 1.701 ms, a ratio of 1,042,414: × 1.169 of the old baseline (891,605). Before it was re-recorded, two runs the same day on the same code passed against the OLD baseline at × 1.174 and × 1.190 (R69; limit 1.3), so the new baseline hides no failure. The three passes read p50 0.657-0.664, p95 1.210-1.214, p99 1.655-1.666 ms (P1: p95 at most 4).
+
 ## Threshold log
 
 In SP7d's format: one line per change, naming TIGHTEN or LOOSEN and its approval. Every new row is `activeFrom: 'SP7f'`: recorded until 'SP7f' joins `STARTED_SPS` in block 2's push (§14). Readings are the final build's, default / presets / biomes where a group is not named.
@@ -521,3 +572,5 @@ In SP7d's format: one line per change, naming TIGHTEN or LOOSEN and its approval
 - 2026-12-20 — SP7f Task 18: A5.springsTruncated counts the springs of the three kinds whose run leaves their 3 × 3, over those springs, instead of bit 6 (spec §8.2; max 0 unchanged, no lock change); 0 of 22 on quick, 0 of 69 on full.
 - 2026-12-21 — SP7f Task 21: startedSps gains 'SP7f' (TIGHTEN; spec §14), in block 2's push with `GENERATOR_VERSION` 11: every row above, `activeFrom: 'SP7f'`, gates from here.
 - 2026-12-22 — SP7f Task 23g: G1.mediumFill4wMs max 6000 → 7000 (LOOSEN, the user: to "¿Subo el límite de la primera carga con 4 procesos de 6,0 a 7,0 s y sigo con el cierre de SP7f?", "Sí, sube el límite a 7,0 s y sigue"). The first load at RD 12 with 4 workers reads 6,349.5 ms in the cell (stage T done at 5,889.6), and 6,053.7 and 6,103.1 in two short runs the same day (`--route flight --workers 4`: diagnosis, not cells); SP7d's cell read 5,498.1. With the default 6 workers it reads 4,447.9 against 4,103.3. Cause, an inference: the 5 × 5 window asks for one more ring of T, 953 columns against 825 at RD 12, × 1.155, the same ratio as the cell's to SP7d's; SP7d's code was not run the same day, so there is no A/B reading. No other limit moved.
+- 2026-12-22 — SP7f Task 23g: sentinel band, L7-L14, derived again (the unit read out of band twice alone, in a healthy session; §17, The attended session) by SP7d's rule: the unit alone's second reading ± SP7d's spread for the part (its two Iris cells) × the calibration ratio, never narrower than the same-code spread over the first reading, the second and the whole script. mediumLiveGpuMB [116.453, 117.553] → [117.04, 118.217] (117.628 ± 0.588), caveMainP95 [1.266, 1.584] → [1.215, 1.605] (1.41 ± 0.195), cullMainMeanMs [0.018, 0.022] → [0.019, 0.023] (0.0208 ± 0.0013), cullMainMaxMs [0.55, 0.6] → [0.55, 0.59] (0.57 ± 0.02), xrayMainP95 [1.659, 1.861] → [1.631, 2.159] (1.895 ± SP7d's 0.27 × 0.977), xrayGpuMB [130.682, 131.043] → [130.939, 131.286] (131.112 ± 0.173); the draw calls read 8 everywhere; every frame-time and over-33 part keeps its band, xrayToggleMaxMs with them. Data for leg runs, never a gate.
+- 2026-12-22 — SP7f Task 23g: test/baselines.json and assets/sp7f/sim-tick.json re-recorded on SP7f's code (sim.tick p50 0.664 ms, p95 1.206, p99 1.701; × 1.169 of the old baseline), not a gate change; no bound, sample or tolerance changed.
