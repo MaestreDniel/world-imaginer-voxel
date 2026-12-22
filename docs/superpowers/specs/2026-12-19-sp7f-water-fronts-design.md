@@ -2,7 +2,7 @@
 
 Date: 2026-12-19
 Status: **Approved 2026-12-19** (the user: "Apruebo el diseño"), with approvals II and III, the lake rims and the lagoons' size (§11). Builder check and fact check done the same day.
-Built on the branch, Tasks 1-24; the full pass, CI's exit pair and the user's check are pending (§17). What the build settled or changed is marked *As built* in the section it belongs to.
+Built on the branch, Tasks 1-24; the full pass and the user's check are pending (§17). What the build settled or changed is marked *As built* in the section it belongs to.
 Size: **M+, about 27 plan tasks, realistic ceiling 33** (§14). Branch `sp7f/water-fronts`, from `main` 9461e03b ("docs: SP7d complete").
 
 Parent: master spec `2026-09-26-architecture-design.md` ("M"), §10's SP7f entry. Previous SP: `2026-12-15-sp7d-water-simple-measure-design.md` ("S7d"). Also cited: `2026-11-17-sp7a-water-design.md` ("S7a"), `2026-11-28-sp7b-water-reveal-design.md` ("S7b"), `2026-12-04-sp7c-water-sim-design.md` ("S7c").
@@ -307,7 +307,8 @@ Not read on the prototype: the full tier of the caves gates, and A2's permanence
 - **The first exit pair missed** (2026-12-22, on 63eefb2b, both cold full passes, every job green): **6:25** (run 51141843065) and **6:01** (run 51143338472).
   - *Why.* Quick `rest` was the longest job in both, 321 s on an EPYC 9V74 and 322 s on a 7763: its metrics about 240 s, then `caveSavedWorld.test.ts` alone for 64-65 s. That 9V74 ran at a 7763's speed; the one of the push before read 255 s. The first run also waited 55 s before its jobs started, the second 30 s. `check` read 316 s in the second, on a 7763 (241-246 s on the three 9V74 draws). Two full passes of nearly the same tree had read 5:30 (51140426401) and 5:27 (51096407342).
   - *The change (Task 26b).* `caveSavedWorld.test.ts` runs in the quick shard `caves`, and `loadRun.test.ts` leaves `check` for `waterfalls-caves-slice-1`, each as the same kind of step: whenever the matrix holds its shard, after the metrics and the record's upload, and in `check` otherwise. The pin in `shards.test.ts` covers both files. No job added, no sample or limit changed.
-  - *Projected on a 7763,* from the four runs: `rest` 322 to 258 s, `check` 316 to 275, `caves` 179 to 244, `waterfalls-caves-slice-1` 206 to 256 (`metrics-merge` waits for these two; 280 at most). The longest job is then fast `rest`, about 292 s, which this does not touch. A new cold pair decides. A push that selects quick `rest` but not the caves runs both files in `check`, about 346 s on a 7763 where it was 316, so such a push can pass 6:00; the limit is read on full passes.
+  - *Projected on a 7763,* from the four runs: `rest` 322 to 258 s, `check` 316 to 275, `caves` 179 to 244, `waterfalls-caves-slice-1` 206 to 256 (`metrics-merge` waits for these two; 280 at most). The longest job is then fast `rest`, about 292 s, which this does not touch. The second pair, below, decided. A push that selects quick `rest` but not the caves runs both files in `check`, about 346 s on a 7763 where it was 316, so such a push can pass 6:00; the limit is read on full passes.
+- **The second exit pair passed** (2026-12-22, on ac73982c, both cold full passes, every region cache deleted before each, every job green, the same 20 test jobs): **5:22** (run 51151155001) and **5:32** (run 51152406616). Each job's seconds and the CPU it drew are in the tables of §17.
 - The version bump makes all 14 committed browser and Node cells stale. One milestone pass at the exit: about 3 h 10 min of machine on record, about 80 min of it with the laptop left alone, then the user's check in Firefox. **No pass at the start**, though the master asks for one: SP7d's full pass of 2026-12-18 (75228c99) read the same `src/`, and takes its place (§16).
 - Frame times in a browser, never measured on the prototypes, are read there: RD 12 and 16, at `wallFront5`, a long fall and a lagoon. The same attended session closes two items the master gives SP7f: the leg run's error and warning paths (SP7d's Task 8, M-1 to M-3) and the first real reading of the quiet-sim barrier.
 
@@ -649,9 +650,41 @@ The conditions were the first session's: before each run AC on, PRIME on-demand,
 
 **Node.** `npm run bench:record` (18:54), then three full `npm run bench` in a row (19:00, 19:06, 19:12), all green. `sim.tick` was recorded at p50 0.667, p95 1.207, p99 1.695 ms, a ratio of 1,047,408: × 1.175 of the OLD baseline, `origin/main`'s (891,605; limit 1.3). The three passes read p50 0.658-0.665, p95 1.206-1.217, p99 1.656-1.717 ms, and ratios × 1.160-1.170 of the old baseline. That comparison is arithmetic on the two files, not a gate's verdict: the three passes were gated against the new baseline, `bench:record` compares with none, and no full bench ran against the old one on this code. By the same arithmetic every row of the new baseline is × 0.946-1.175 of `origin/main`'s ratio, `sim.tick` the highest, so none is over 1.3.
 
+### CI's exit pair (Task 26)
+
+The second cold full pair, on ac73982c (§10 has the first, which missed, and what moved between them). Walls from the run's creation to its last update: **5:22** and **5:32**. Seconds of each job, with the CPU it drew (*not read*: the script found no CPU line in that job's log):
+
+| Job | 51151155001 | CPU | 51152406616 | CPU |
+|---|---|---|---|---|
+| `metrics-quick (region-params)` | 284 | EPYC 7763 | 226 | EPYC 9V74 |
+| `metrics-fast (caves-clipboard-dt1)` | 259 | EPYC 7763 | 281 | Xeon Platinum 8370C |
+| `check` | 266 | EPYC 9V74 | 278 | EPYC 7763 |
+| `metrics-fast (terrain-surface)` | 263 | EPYC 9V74 | 274 | EPYC 7763 |
+| `metrics-quick (caves-presets-params)` | 218 | EPYC 9V74 | 274 | EPYC 9V74 |
+| `unit (heavy-a)` | 266 | EPYC 7763 | 175 | Xeon 6975P-C |
+| `metrics-quick (terrain-surface-large-slice-1)` | 242 | EPYC 9V74 | 256 | EPYC 7763 |
+| `metrics-quick (rest)` | 151 | EPYC 9V45 | 254 | EPYC 7763 |
+| `metrics-quick (caves-biomes-edit)` | 225 | not read | 246 | Xeon Platinum 8370C |
+| `metrics-fast (rest)` | 241 | not read | 171 | EPYC 9V45 |
+| `unit (rest)` | 155 | Xeon 6973P-C | 239 | EPYC 9V74 |
+| `unit (heavy-c)` | 220 | not read | 225 | not read |
+| `metrics-quick (persist-render)` | 224 | EPYC 9V74 | 223 | EPYC 9V74 |
+| `metrics-quick (terrain-surface-default)` | 209 | EPYC 9V74 | 213 | EPYC 9V74 |
+| `metrics-quick (terrain-surface-large-slice-0)` | 211 | not read | 133 | EPYC 9V45 |
+| `metrics-quick (waterfalls-light-slice-0)` | 199 | EPYC 9V74 | 180 | Xeon 6975P-C |
+| `unit (heavy-b)` | 197 | EPYC 9V74 | 175 | Xeon 6975P-C |
+| `metrics-quick (waterfalls-caves-slice-1)` | 149 | EPYC 9V45 | 193 | EPYC 9V74 |
+| `metrics-quick (caves)` | 169 | Xeon 6975P-C | 174 | Xeon 6975P-C |
+| `unit (liveness)` | 155 | EPYC 9V45 | 159 | EPYC 9V45 |
+| `changes` | 13 | EPYC 9V74 | 15 | Xeon 6975P-C |
+| `metrics-merge` | 11 | Xeon 6973P-C | 13 | EPYC 9V74 |
+| `ci-ok` | 3 | not read | 3 | EPYC 9V74 |
+
+The jobs started 28 and 39 s after the run. No quick `rest` job passed 254 s, where it read 321 and 322 before; `check` read 278 s on an EPYC 7763, 275 projected. Fast `rest` read 241 and 171 s, and neither reading is known to be a 7763's, so its projected 292 s there is still open.
+
 ### The exit criteria (§15)
 
-One row per criterion. *Pending* is not read yet: the full pass, the three seeds and the goldens in Bun and in the final smoke belong to Task 25, CI's exit pair to Task 26, the user's check, Firefox with it, to Task 27.
+One row per criterion. *Pending* is not read yet: the full pass, the three seeds and the goldens in Bun and in the final smoke belong to Task 25, the user's check, Firefox with it, to Task 27.
 
 | Criterion | Reading | State |
 |---|---|---|
@@ -664,7 +697,7 @@ One row per criterion. *Pending* is not read yet: the full pass, the three seeds
 | P1 within 4 ms; no single tick above today's worst on F2's two floods | `sim.tick` p95 1.207 ms as recorded, 1.206-1.217 in the three passes (the second session); longest tick, on the final simulation (941f9b39, 2026-12-22 17:46, after the clock check; only comments of `src/sim/` changed since), three runs each as before: the paste 9.395, **10.022** and 9.449 ms, median 9.449 (limit 9.56, itself a median of three, 9.37-9.57); the breach 15.236, 13.899 and 13.679 ms, median 13.899 (limit 42.2). On a60b414d the medians read 9.47 and 13.89 | P1 met; the longest ticks met by their medians, with one of the paste's three runs over the limit by 0.46 ms |
 | Frames at RD 12 and 16 within G1's bounds | the bench: p95 4.165 ms, no frame over 33 ms; the three links at both distances: p95 4.200, none over 33. The first load with 4 workers, 6,114.2 ms (6,349.5 in the first session), passes only the limit the user raised to 7,000 | met, with one limit raised |
 | 68 goldens equal in Node, Bun, Chrome and Firefox | Node: all equal, the file unchanged by a full regeneration on 4606d2d9. Chrome: all 68 equal in the smoke's `?selftest=1` on Task 22's code; no generated byte has changed since | Node and Chrome met; Bun, Firefox and the final head's smoke **pending** |
-| CI at or under 6:00 on two cold runs, 20 jobs | the first pair, on 63eefb2b: 6:25 (51141843065) and 6:01 (51143338472), over by quick `rest`, 321 and 322 s, and in the first by 55 s of wait before the jobs; two integration files moved since (§10) | missed; a new pair **pending** |
+| CI at or under 6:00 on two cold runs, 20 jobs | the first pair, on 63eefb2b: 6:25 (51141843065) and 6:01 (51143338472), over by quick `rest`, 321 and 322 s, and in the first by 55 s of wait before the jobs; two integration files moved since (§10). The second, on ac73982c: **5:22** (51151155001) and **5:32** (51152406616), the longest job 284 and 281 s | met by the second pair |
 | An older world opens with its blocks | the case of §9 passes | read; one of the user's own worlds **pending** |
 
 ## Threshold log
