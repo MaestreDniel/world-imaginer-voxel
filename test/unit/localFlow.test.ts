@@ -317,6 +317,27 @@ describe('the proof (SP7f spec §7.2): permanent water feeds only while permanen
     expect([wet(), t.sim.pendingCount(), t.sim.parkedCount()], 'P feeds it again').toEqual([3, 0, 0]);
   });
 
+  test('the joint past a column that is not there, asked by every flow of the stream in one step: each sleeps for the column, and the dug run follows', () => {
+    const w = stairs();
+    const t = new Run(w, [...band(w)].filter(([, , z]) => Math.abs(z) <= 3));
+    const run = (): void => { for (let n = 0; n < 200 && t.sim.nextDue() !== -1; n++) t.sim.tick(); };
+    const wet = (): number => STAIRS_DUG.filter((p) => isWater(w.value(...p))).length;
+    for (const p of STAIRS_DUG) t.set(p, AIR);
+    run();
+    w.unpublish(3, 0);
+    t.set([0, 31, 2], STONE);
+    t.wake();
+    run();
+    const waiting = t.sim.parkedCount();
+    expect(waiting, 'held flows that lead to the column').toBeGreaterThan(50);
+    expect([t.sim.tick().updates, t.sim.parkedCount(), wet()], 'asleep').toEqual([0, waiting, 0]);
+    w.publish(3, 0);
+    expect(wet()).toBe(3);
+    run();
+    expect([wet(), t.sim.pendingCount(), t.sim.parkedCount()], 'nothing feeds the dug run').toEqual([0, 0, 0]);
+    expect(t.changedPermanent()).toEqual([]);
+  });
+
   for (const gone of ['not Published', 'without its proto'] as const) {
     test(`water that waits for a column sleeps until it comes: the stairs' column ${gone}`, () => {
       const away = colKey(3, 0);
@@ -663,6 +684,116 @@ describe('the rule, voxel by voxel (SP7f spec §7.1, §7.2)', () => {
     expect(ruleOf(w).held(1, 1, 0)).toBe(0);
     w.unpublish(-1, 0);
     expect(ruleOf(w).held(1, 1, 0)).toBe(CLASS_MISSING);
+  });
+
+  /**
+   * In rock: a source at (0, 45, 0), stairs down east from it, a block every 2, to x 50, then `n` terraces of 3 × 3, each
+   * a block lower and 2 blocks farther on x and on z, its near corner under the far corner of the one before. Its last
+   * flow, and the reads of `published` its one evaluation makes on the tick engine, column (−1, 0) not Published.
+   */
+  const terraces = (n: number): { last: Pos; level: number; reads: number; parked: number } => {
+    const w = createSimWorld({ x0: -16, y0: 4, z0: -16, w: 112, h: 44, d: 112 }, () => STONE);
+    for (let x = 1; x <= 50; x++) for (const dy of [0, 1]) w.setBlock(x, 45 - (x >> 1) + dy, 0, AIR);
+    for (let k = 0; k < n; k++) for (let a = 0; a <= 2; a++) for (let b = 0; b <= 2; b++) w.setBlock(50 + 2 * k + a, 20 - k, 2 * k + b, AIR);
+    w.setFluid(0, 45, 0, WATER_SOURCE);
+    w.generate();
+    w.unpublish(-1, 0);
+    const base = engineWorld(w);
+    let reads = 0;
+    const sim = createFluidSim({
+      world: { ...base, published: (cx, cz) => { reads++; return base.published(cx, cz); } },
+      classOf: w.classOf, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(),
+    });
+    const last: Pos = [50 + 2 * n, 21 - n, 2 * n];
+    sim.schedule(...last, 1);
+    expect(sim.tick().updates).toBe(1);
+    return { last, level: fluidAt(w, ...last), reads, parked: sim.parkedCount() };
+  };
+
+  test('a stream whose top is not there is walked once an evaluation, not once for each way down its terraces', () => {
+    // Kept nowhere, a missing answer is asked again on every way up: 4 terraces read 1.2 million times, 6 times what 3 do.
+    const [short, long] = [4, 12].map((n) => {
+      const t = terraces(n);
+      expect(t.level, `${n} terraces: the last flow`).toBe(water(4));
+      expect(t.parked, `${n} terraces: it waits`).toBe(1);
+      expect(t.reads, `${n} terraces`).toBeLessThan(2_000);
+      return t.reads;
+    });
+    // Each terrace has 9 flows, looked at once by each of the evaluation's questions.
+    expect((long! - short!) / 8, 'reads a terrace').toBeLessThan(100);
+  });
+
+  test('the joint walks a stream whose end is not there once a step: each flow of it that is asked waits for the same column', () => {
+    // A small source's stairs, every flow of them held; the column of the last ones is not Published.
+    for (const columns of [3, 6]) {
+      const to = 16 * columns;
+      const w = createSimWorld({ x0: -16, y0: 0, z0: -16, w: to + 32, h: 8 * columns + 8, d: to + 32 }, () => STONE);
+      const top = 8 * columns + 4;
+      for (let x = 1; x < to; x++) for (const dy of [0, 1]) w.setBlock(x, top - (x >> 1) + dy, 0, AIR);
+      w.setFluid(0, top, 0, WATER_SOURCE);
+      w.generate();
+      w.classOf = (x) => (x === 0 ? CLASS_FINITE : CLASS_PERMANENT);
+      w.unpublish(columns - 1, 0);
+      const flows = [...band(w)].filter((p) => p[0] > 0 && isWater(w.value(...p)));
+      expect(flows.length).toBeGreaterThan(20 * (columns - 1));
+      const down = [...flows].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+      for (const order of [down, [...down].reverse()]) {
+        const lacks: number[] = [];
+        const flow = createLocalFlow(engineWorld(w), (x, y, z) => classNow(w, x, y, z), (cx, cz) => { if (!lacks.includes(colKey(cx, cz))) lacks.push(colKey(cx, cz)); });
+        let visits = 0;
+        for (const p of order) {
+          lacks.length = 0;
+          expect(flow.joint(...p, () => { visits++; }, lacks), p.join()).toBe(true);
+          expect(lacks, p.join()).toEqual([colKey(columns - 1, 0)]);
+        }
+        expect(visits).toBeLessThanOrEqual(flows.length);
+      }
+    }
+  });
+
+  test('a joint waits only where its own way leads to what is missing', () => {
+    // The small source (8, 3, 0) falls into a corridor at y 1, x 2 … 12. Column (−1, 0), not Published, is looked at from
+    // x 5 down: the west arm leads to it, the east arm does not, though the first walk took both.
+    const w = rock();
+    for (let x = 2; x <= 12; x++) w.setBlock(x, 1, 0, AIR);
+    w.setBlock(8, 2, 0, AIR).setFluid(8, 3, 0, WATER_SOURCE);
+    w.generate();
+    w.classOf = (_x, y) => (y === 3 ? CLASS_FINITE : CLASS_PERMANENT);
+    w.unpublish(-1, 0);
+    const lacks: number[] = [];
+    const flow = createLocalFlow(engineWorld(w), (x, y, z) => classNow(w, x, y, z), (cx, cz) => { lacks.push(colKey(cx, cz)); });
+    const visited: number[] = [];
+    const ask = (x: number): boolean => { lacks.length = 0; return flow.joint(x, 1, 0, (qx) => { visited.push(qx); }, lacks); };
+    expect(ask(8)).toBe(true);
+    expect(visited.sort((a, b) => a - b), 'all but those too near the column').toEqual([6, 7, 9, 10, 11, 12]);
+    expect([ask(6), lacks]).toEqual([true, [colKey(-1, 0)]]);
+    expect([ask(10), lacks]).toEqual([false, []]);
+  });
+
+  test('what a joint\'s visits ask shares what they found missing: below a side stream of unknown class, reads grow with the stream', () => {
+    // The small F (0, y, −2) keeps H (0, y, 0) and its stairs; X (1, y, 0) has its value from Q (1, y, 3) too, whose class
+    // is missing: every flow below X is unknown.
+    const reads = [2, 5].map((columns) => {
+      const to = 16 * columns;
+      const top = 8 * columns + 4;
+      const w = createSimWorld({ x0: -16, y0: 0, z0: -16, w: to + 32, h: top + 4, d: to + 32 }, () => STONE);
+      for (const [x, z] of [[0, -1], [0, 0], [1, 1], [1, 2]] as const) w.setBlock(x, top, z, AIR);
+      for (let x = 1; x < to; x++) for (const dy of [0, 1]) w.setBlock(x, top - (x >> 1) + dy, 0, AIR);
+      w.setFluid(0, top, -2, WATER_SOURCE).setFluid(1, top, 3, WATER_SOURCE);
+      w.generate();
+      w.classOf = (_x, _y, z) => (z === -2 ? CLASS_FINITE : z === 3 ? CLASS_MISSING : CLASS_PERMANENT);
+      expect([fluidAt(w, 0, top, 0), fluidAt(w, 1, top, 0)]).toEqual([water(2), water(3)]);
+      const base = engineWorld(w);
+      let n = 0;
+      const flow = createLocalFlow({ ...base, published: (cx, cz) => { n++; return base.published(cx, cz); } }, (x, y, z) => classNow(w, x, y, z));
+      let visits = 0;
+      const visit = (x: number, y: number, z: number): void => { visits++; expect(flow.held(x, y, z), `${x},${y},${z}`).toBe(CLASS_MISSING); };
+      expect(flow.joint(0, top, 0, visit, [])).toBe(false);
+      expect(visits).toBeGreaterThan(20 * columns);
+      return n / visits;
+    });
+    // Reads a flow visited: the same at any length.
+    expect(reads[1]! / reads[0]!).toBeLessThan(1.2);
   });
 
   test('the reads it saves (SP7f R57): a kept offer reads nothing again within the step; `kindOf` classes a giver from its value, read once, with the same answers; a giver it finds missing is asked again', () => {

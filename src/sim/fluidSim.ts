@@ -915,7 +915,7 @@ class Step implements Stepper {
       // It may feed now and not before, or the reverse: what it fed farther down is looked at too (SP7f spec §7.2). Data
       // missing on the way: it waits, as nothing down there will look again by itself, for that data alone.
       this.lacks.length = 0;
-      if (this.local.joint(x, y, z, (qx, qy, qz) => this.probeAll(qx, qy, qz, true, schedule))) this.missing++;
+      if (this.local.joint(x, y, z, (qx, qy, qz) => this.probeAll(qx, qy, qz, true, schedule), this.lacks)) this.missing++;
       return false;
     }
     this.put(x, y, z, next, schedule);

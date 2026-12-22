@@ -21,13 +21,17 @@
  * - **Missing data.** `CLASS_MISSING` where a class that could decide the answer is missing, or the walk up needs a
  *   column that is not Published: the caller waits, never guesses. A voxel's own 3 × 3 is the caller's to hold;
  *   along its way the joint checks that the columns it reads are there.
- * - **Memo.** Offers, answers and the joint's marks are kept per voxel until `beginStep`: they read the step's start. No
- *   answer that met missing data is kept, as a step can outlast the data's arrival.
+ * - **Memo.** Offers, answers and the joint's marks are kept per voxel until `beginStep`: they read the step's start. An
+ *   answer that met missing data is kept only while one question is answered (`offer`, `held`, `feeds`, or a joint with
+ *   what its `visit` asks), as a step can outlast the data's arrival: without it, a stream with two ways to each flow
+ *   would be walked once per way, more at every terrace. The joint's mark of a flow that led to missing data does last
+ *   the step: a later one that meets it waits for the same data, and is woken when it is there.
  * - **Waking** (§7.4; `wakeSet`). What lets fluid through, or stands as a source, at one voxel decides the way water
  *   takes from up to 4 blocks away, so an edit can change offers made far from it. `wakeSet` names every voxel such an
  *   offer reaches, by place alone: it evaluates no rule, so it costs some 80 reads and can stand where the change is
  *   written.
  */
+import { HEIGHT } from '../core/constants';
 import { colKey } from '../core/coords';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidType, NO_FLUID } from '../world/blocks/fluid';
 import {
@@ -41,6 +45,7 @@ import { createSimReader, standingProto } from './simReader';
 
 // Imported values are read through top-level aliases (hot module: vitest turns an import binding into a getter).
 const KEY = colKey;
+const COLUMN_VOXELS = HEIGHT * 256;
 const WATER = FLUID_WATER;
 const LAVA = FLUID_LAVA;
 const FINITE = FLUID_FINITE;
@@ -94,9 +99,11 @@ export interface LocalFlow {
    * The joint (the module comment), for an untouched permanent flow with a giver that is small water or held: calls
    * `visit` for each flow below it, once per voxel and step. Nothing for any other voxel. True when it met missing data
    * (a class, or a column not Published within reach of what it looks at): what it did not reach waits for it, so it is
-   * to be asked again, and walks the same way again.
+   * to be asked again. `lacks` is the caller's list of what this flow's evaluation lacks, filled as `lack` and `kind`
+   * tell it: a flow that an earlier walk of the step already led to the missing data is not walked again, and gets what
+   * that walk lacked added to it.
    */
-  joint(x: number, y: number, z: number, visit: (x: number, y: number, z: number) => void): boolean;
+  joint(x: number, y: number, z: number, visit: (x: number, y: number, z: number) => void, lacks: number[]): boolean;
 }
 
 /** One column's memo, by column-local index. */
@@ -104,10 +111,16 @@ interface ColumnMemo {
   readonly offers: Map<number, number>;
   readonly best: Map<number, number>;
   readonly held: Map<number, number>;
-  readonly walked: Set<number>;
+  /**
+   * The flows a joint walked: null when all that one leads to was looked at, so there is no more to do for it this step;
+   * else, its way leading to missing data, what the walk lacked.
+   */
+  readonly walked: Map<number, readonly number[] | null>;
 }
 
 const indexOf = (x: number, y: number, z: number): number => (y << 8) | ((z & 15) << 4) | (x & 15);
+/** A voxel in one number, its column's key first (y from −64: neighbouring columns' ranges never meet). */
+const voxelKey = (x: number, y: number, z: number): number => KEY(x >> 4, z >> 4) * COLUMN_VOXELS + indexOf(x, y, z);
 
 class Flow implements LocalFlow {
   private readonly w: StepWorld;
@@ -122,6 +135,13 @@ class Flow implements LocalFlow {
   private lastCz = 0;
   /** The walk up's stack: 5 ints an entry (the flow, its next giver, what its givers were). */
   private stack: number[] = [];
+  /**
+   * The flows (`voxelKey`) whose walk up met missing data, so that a flow several others lead to is walked once, not once
+   * for each way to it. They serve one question (`ask`): the data may be there at the next.
+   */
+  private readonly unknown = new Set<number>();
+  /** Whether a joint is running: what its `visit` asks belongs to its question. */
+  private joining = false;
 
   constructor(
     w: StepWorld, kind: (x: number, y: number, z: number) => number, lack: (cx: number, cz: number) => void,
@@ -137,6 +157,12 @@ class Flow implements LocalFlow {
   beginStep(): void {
     this.columns.clear();
     this.last = null;
+    this.joining = false;
+  }
+
+  /** A question from outside begins (`offer`, `held`, `feeds`, `joint`): what the last one found missing is forgotten. */
+  private ask(): void {
+    if (this.unknown.size > 0 && !this.joining) this.unknown.clear();
   }
 
   private memo(x: number, z: number): ColumnMemo {
@@ -146,7 +172,7 @@ class Flow implements LocalFlow {
     const key = KEY(cx, cz);
     let m = this.columns.get(key);
     if (m === undefined) {
-      m = { offers: new Map(), best: new Map(), held: new Map(), walked: new Set() };
+      m = { offers: new Map(), best: new Map(), held: new Map(), walked: new Map() };
       this.columns.set(key, m);
     }
     this.last = m;
@@ -212,6 +238,7 @@ class Flow implements LocalFlow {
   }
 
   offer(x: number, y: number, z: number): number {
+    this.ask();
     // A kept answer read the same start value (the memo lasts a step), so it passed the test below.
     const memo = this.memo(x, z);
     const i = indexOf(x, y, z);
@@ -234,7 +261,7 @@ class Flow implements LocalFlow {
       const code = this.given(x, y, z, g, u & 0xFF, best);
       if (code >= best) continue;
       // `feeds`: a permanent class is kept by the classifier, so asking it again would answer the same.
-      const feeds = c === PERMANENT ? this.fed(ux, uy, uz) : this.feeds(ux, uy, uz);
+      const feeds = c === PERMANENT ? this.fed(ux, uy, uz) : this.feedsNow(ux, uy, uz);
       if (feeds === 1) best = code;
       else if (feeds === MISSING && code < unsure) unsure = code;
     }
@@ -244,6 +271,11 @@ class Flow implements LocalFlow {
   }
 
   feeds(x: number, y: number, z: number): number {
+    this.ask();
+    return this.feedsNow(x, y, z);
+  }
+
+  private feedsNow(x: number, y: number, z: number): number {
     if (this.water(x, y, z) === DRY_BYTE) return 0;
     const c = this.kind(x, y, z);
     if (c !== PERMANENT) return c === MISSING ? MISSING : 0;
@@ -252,13 +284,21 @@ class Flow implements LocalFlow {
 
   /** `feeds` of a voxel holding permanent water. */
   private fed(x: number, y: number, z: number): number {
-    const h = this.held(x, y, z);
+    const h = this.heldNow(x, y, z);
     return h === MISSING ? MISSING : 1 - h;
   }
 
   held(x: number, y: number, z: number): number {
+    this.ask();
+    return this.heldNow(x, y, z);
+  }
+
+  /** `held` within the question being answered: a flow it already found missing is not walked again. */
+  private heldNow(x: number, y: number, z: number): number {
     const kept = this.memo(x, z).held.get(indexOf(x, y, z));
     if (kept !== undefined) return kept;
+    const unknown = this.unknown;
+    if (unknown.size > 0 && unknown.has(voxelKey(x, y, z))) return MISSING;
     if (!this.isFlow(x, y, z)) return this.water(x, y, z) !== DRY_BYTE && this.kind(x, y, z) === MISSING ? MISSING : 0;
     const s = this.stack;
     s.length = 0;
@@ -294,6 +334,10 @@ class Flow implements LocalFlow {
           const uz = g === 0 ? qz : qz + SIDE_DZ[g - 1]!;
           const k = this.memo(ux, uz).held.get(indexOf(ux, uy, uz));
           if (k === undefined) {
+            if (unknown.size > 0 && unknown.has(voxelKey(ux, uy, uz))) {
+              s[at + 4]! |= MET_MISSING;
+              continue;
+            }
             s.push(ux, uy, uz, 0, 0);
             break;
           }
@@ -302,8 +346,9 @@ class Flow implements LocalFlow {
         }
       }
       if (done === -2) continue;
-      // `CLASS_MISSING` is kept nowhere.
-      if (done !== MISSING) this.memo(qx, qz).held.set(indexOf(qx, qy, qz), done);
+      // `CLASS_MISSING` is kept for this question alone.
+      if (done === MISSING) unknown.add(voxelKey(qx, qy, qz));
+      else this.memo(qx, qz).held.set(indexOf(qx, qy, qz), done);
       s.length = at;
       answer = done;
     }
@@ -350,31 +395,60 @@ class Flow implements LocalFlow {
       if (r === GIVER_SMALL) return 1;
       if (r === GIVER_MISSING) answer = MISSING;
       if (r !== GIVER_FLOW) continue;
-      const h = g === 0 ? this.held(x, y + 1, z) : this.held(x + SIDE_DX[g - 1]!, y, z + SIDE_DZ[g - 1]!);
+      const h = g === 0 ? this.heldNow(x, y + 1, z) : this.heldNow(x + SIDE_DX[g - 1]!, y, z + SIDE_DZ[g - 1]!);
       if (h === 1) return 1;
       if (h === MISSING) answer = MISSING;
     }
     return answer;
   }
 
-  joint(x: number, y: number, z: number, visit: (x: number, y: number, z: number) => void): boolean {
-    if (this.memo(x, z).walked.has(indexOf(x, y, z)) || !this.isFlow(x, y, z)) return false;
+  joint(x: number, y: number, z: number, visit: (x: number, y: number, z: number) => void, lacks: number[]): boolean {
+    const kept = this.memo(x, z).walked.get(indexOf(x, y, z));
+    if (kept === null || !this.isFlow(x, y, z)) return false;
+    this.ask();
     const small = this.besideSmall(x, y, z);
     if (small !== 1) return small === MISSING;
-    this.memo(x, z).walked.add(indexOf(x, y, z));
-    const queue: number[] = [x, y, z];
-    let missing = false;
-    for (let q = 0; q < queue.length; q += 3) {
-      const qx = queue[q]!;
-      const qy = queue[q + 1]!;
-      const qz = queue[q + 2]!;
-      if (!this.around(qx, qz, REACH_BESIDE)) {
-        missing = true;
-        continue;
+    if (kept !== undefined) {
+      addAll(lacks, kept);
+      return true;
+    }
+    this.joining = true;
+    const waits = this.walkDown(x, y, z, visit, lacks);
+    this.joining = false;
+    return waits;
+  }
+
+  /**
+   * The joint's walk from flow (x, y, z), depth first, so a flow is left once all it leads to are: it waits when it met
+   * missing data itself or one of them waits, and is kept so in `walked`. Whether the first one waits.
+   */
+  private walkDown(
+    x: number, y: number, z: number, visit: (x: number, y: number, z: number) => void, lacks: number[],
+  ): boolean {
+    /** What this walk lacks, filled at its end: shared by every flow of it that waits. */
+    const own: number[] = [];
+    /** 5 ints an entry: the flow, the next side to look at (−1 the fall; `ENTER` before any), whether it waits. */
+    const s = [x, y, z, ENTER, 0];
+    this.memo(x, z).walked.set(indexOf(x, y, z), null);
+    let waits = false;
+    while (s.length > 0) {
+      const at = s.length - 5;
+      const qx = s[at]!;
+      const qy = s[at + 1]!;
+      const qz = s[at + 2]!;
+      if (waits) s[at + 4] = 1;
+      waits = false;
+      if (s[at + 3] === ENTER) {
+        s[at + 3] = -1;
+        if (!this.around(qx, qz, REACH_BESIDE)) {
+          s[at + 3] = 4;
+          s[at + 4] = 1;
+        } else if (at > 0) visit(qx, qy, qz);
       }
-      if (q > 0) visit(qx, qy, qz);
-      const packed = this.offersOf(qx, qy, qz, this.water(qx, qy, qz));
-      for (let f = -1; f < 4; f++) {
+      const packed = s[at + 3]! < 4 ? this.offersOf(qx, qy, qz, this.water(qx, qy, qz)) : NO_OFFERS;
+      let left = true;
+      while (left && s[at + 3]! < 4) {
+        const f = s[at + 3]!++;
         const code = f >= 0 ? (packed >> (4 * f)) & NO_OFFER : (packed & FALL_BIT) !== 0 ? FALLING : NO_OFFER;
         if (code === NO_OFFER) continue;
         const tx = f < 0 ? qx : qx + SIDE_DX[f]!;
@@ -383,23 +457,37 @@ class Flow implements LocalFlow {
         const b = this.water(tx, ty, tz);
         if (b === DRY_BYTE || CODE_OF(b) !== code) continue;
         if (!this.isFlow(tx, ty, tz)) {
-          if (this.r.protoFluid(tx, ty, tz) === DRY_BYTE && this.kind(tx, ty, tz) === MISSING) missing = true;
+          if (this.r.protoFluid(tx, ty, tz) === DRY_BYTE && this.kind(tx, ty, tz) === MISSING) s[at + 4] = 1;
           continue;
         }
         const walked = this.memo(tx, tz).walked;
-        if (walked.has(indexOf(tx, ty, tz))) continue;
-        walked.add(indexOf(tx, ty, tz));
-        queue.push(tx, ty, tz);
+        const before = walked.get(indexOf(tx, ty, tz));
+        if (before === undefined) {
+          walked.set(indexOf(tx, ty, tz), null);
+          s.push(tx, ty, tz, ENTER, 0);
+          left = false;
+        } else if (before !== null) {
+          s[at + 4] = 1;
+          if (before !== own) addAll(lacks, before);
+        }
       }
+      if (!left) continue;
+      waits = s[at + 4] === 1;
+      if (waits) this.memo(qx, qz).walked.set(indexOf(qx, qy, qz), own);
+      s.length = at;
     }
-    // Asked again within the step, this flow or another that leads here walks it all again.
-    for (let q = 0; missing && q < queue.length; q += 3) {
-      this.memo(queue[q]!, queue[q + 2]!).walked.delete(indexOf(queue[q]!, queue[q + 1]!, queue[q + 2]!));
-    }
-    return missing;
+    if (waits) addAll(own, lacks);
+    return waits;
   }
 }
 
+/** Adds to `into` the items of `from` it does not hold. */
+function addAll(into: number[], from: readonly number[]): void {
+  for (const v of from) if (!into.includes(v)) into.push(v);
+}
+
+/** The walk down's next side for a flow not looked at yet. */
+const ENTER = -2;
 /** A neighbour as a flow's giver: none, small water as generated, feeding for sure, a flow that may be held, unknown. */
 const GIVER_NONE = 0;
 const GIVER_SMALL = 1;
