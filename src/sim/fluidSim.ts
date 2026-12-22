@@ -592,6 +592,10 @@ class Step implements Stepper {
   absorbed = 0;
   missing = 0;
   readonly lacks: number[] = [];
+  /** The voxel `step` evaluates, which no `probe` of its own evaluation schedules. */
+  ownX = 0;
+  ownY = 0;
+  ownZ = 0;
 
   constructor(w: StepWorld, classOf: ClassOf, o: StepperOptions) {
     this.w = w;
@@ -792,10 +796,12 @@ class Step implements Stepper {
 
   /**
    * Schedules (x, y, z), a neighbour of a voxel that stayed as it was, when `nextOf` would change it, or, with `unsure`,
-   * when that waits for a missing class.
+   * when that waits for a missing class. Never the voxel being evaluated, which its joint's visits meet beside the flows
+   * it feeds: it changes, and `put` schedules it, or it waits, and the engine parks it: pending too, it would have two
+   * ticks in its column's save.
    */
   probe(x: number, y: number, z: number, unsure: boolean, schedule: (x: number, y: number, z: number) => void): void {
-    if (y < Y_MIN || y >= Y_END) return;
+    if (y < Y_MIN || y >= Y_END || (x === this.ownX && y === this.ownY && z === this.ownZ)) return;
     const v = this.w.value(x, y, z);
     if (v < 0 || TYPE_OF(v & 0xFF) === LAVA) return;
     const next = this.nextOf(x, y, z, v);
@@ -975,6 +981,9 @@ class Step implements Stepper {
 
   step(x: number, y: number, z: number, schedule: (x: number, y: number, z: number) => void): boolean {
     this.lacks.length = 0;
+    this.ownX = x;
+    this.ownY = y;
+    this.ownZ = z;
     const v = this.w.value(x, y, z);
     if (v < 0 || TYPE_OF(v & 0xFF) === LAVA) return false;
     if (TYPE_OF(v & 0xFF) === WATER && this.classAt(v, x, y, z) === C_FINITE) {
