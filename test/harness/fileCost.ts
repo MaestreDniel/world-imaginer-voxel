@@ -54,7 +54,9 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // `metricShards.mjs`. `surface` holds `islandBranchOnGround` alone since Task 27d (S1-S3, B4 and B2 run in
     // `terrain`): 12.5 s, the median over the six full passes 50002926509 to 50254312730 of the file's time less its S1
     // test's, which paid the columns (7.9-16.8 s; was 181.4), so it starts last in `terrain-surface-default`.
-    caves: 194.2, edit: 230.1, persist: 229.8, terrain: 229.7, clipboard: 212.3, region: 249.5, apply: 199.4,
+    // SP7f §10 (Task 26a): `persistCopies` (E6 and E7) split off `persist`, both from CI run 50718058145's `persist-render`
+    // (a Xeon 6975P-C, about 0.63 of an EPYC 7763's time): E6's and E7's tests 52.6 and 36.5 s of the file's 190.0 s.
+    caves: 194.2, edit: 230.1, persist: 100.9, persistCopies: 89.1, terrain: 229.7, clipboard: 212.3, region: 249.5, apply: 199.4,
     waterfalls: 187.5, surface: 12.5, params: 172.2, light: 164, render: 161.7, fluidSimF2: 201.1, fluidSim: 106.7,
     noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, g1: 0.2, blocks: 0,
   }),
@@ -67,7 +69,9 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // SP7d Task 21c (rulings R33): `fluidSimF2`, F2's tests split off `fluidSim`, on fast F2's flood skipped (its tests
     // there read F2.tickP95Ms' JSON and the two harness units, under 0.1 s); `fluidSim` keeps F1 and F3.
     // SP7d Task 27e: `surface` is `islandBranchOnGround` alone, 2.8 s, read as on quick (2.6-3.5 s; was 150).
-    caves: 273.1, terrain: 268.7, persist: 264.7, edit: 94.4, clipboard: 92.3,
+    // SP7f §10 (Task 26a): `persistCopies` split off `persist`, from CI run 50718058145's fast `rest` (an EPYC 9V74 at about
+    // a 7763's speed): E6's and E7's tests 86.0 and 87.6 s of the file's 290.9 s.
+    caves: 273.1, terrain: 268.7, persistCopies: 173.6, persist: 117.3, edit: 94.4, clipboard: 92.3,
     region: 66.3, fluidSim: 65.8, dt1Sim: 63, render: 49.1, apply: 47.8, light: 38.2, stream: 37, presets: 23.7, noise: 17.9, biomes: 15,
     water: 8.9, relief: 6.4, surface: 2.8, params: 0.3, g1: 0.2, fluidSimF2: 0, blocks: 0,
   }),

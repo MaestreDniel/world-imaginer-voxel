@@ -90,9 +90,10 @@ export const SHARDS = {
   // (SP7a Task 55b), with L3 and E5's session part (edit.metric.ts, one thread). Projected 4:49, the budget 5:00: the
   // tightest job.
   'caves-biomes-edit': { files: [`${DIR}/caves.metric.ts`, `${DIR}/edit.metric.ts`], env: { METRICS_CAVE_GROUPS: 'biomes' } },
-  // E1-E7 and E5's flush part (persist.metric.ts, one thread), the renderer's metrics (render.metric.ts: R1, R2, R4, R5)
-  // and G1's static cells (g1.metric.ts, a JSON read; SP4a ruling P53). Projected 4:29, the budget 5:00.
-  'persist-render': [`${DIR}/persist.metric.ts`, `${DIR}/render.metric.ts`, `${DIR}/g1.metric.ts`],
+  // E1-E4 and E5's flush part (persist.metric.ts, one thread), E6 and E7 (persistCopies.metric.ts, one thread; split off
+  // it by SP7f §10, so the job is as long as `render`, not as E1-E7 in a row), the renderer's metrics (render.metric.ts:
+  // R1, R2, R4, R5) and G1's static cells (g1.metric.ts, a JSON read; SP4a ruling P53). The budget 5:00.
+  'persist-render': [`${DIR}/persist.metric.ts`, `${DIR}/persistCopies.metric.ts`, `${DIR}/render.metric.ts`, `${DIR}/g1.metric.ts`],
   // DT1 and the region parts (region.metric.ts) with U2's leaf range 0/2 (104 leaves) and U4 (SP7b spec §2 item 1, SP7c
   // spec §1 lever 1). Projected 4:20, the budget 5:00.
   'region-params': { files: [`${DIR}/region.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_U2_PART: '0/2' } },

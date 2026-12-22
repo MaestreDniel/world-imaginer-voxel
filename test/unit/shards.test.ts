@@ -44,6 +44,7 @@ import {
 import { SHARDS } from '../../.github/scripts/unitShards.mjs';
 import { cavePartSites, caveSites } from '../harness/caveSites';
 import { FILE_COST } from '../harness/fileCost';
+import { findMetricCalls } from '../harness/metricCalls';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -148,7 +149,8 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       // SP7c spec §1 (lever 1): U2's leaf range 1/2 (`METRICS_U2_PART`); 0/2, with U4, in `region-params`.
       'caves-presets-params': { files: [C, PARAMS], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/2' } },
       'caves-biomes-edit': { files: [C, m('edit')], env: { METRICS_CAVE_GROUPS: 'biomes' } },
-      'persist-render': [m('persist'), m('render'), m('g1')],
+      // SP7f §10 (lever 2): E6 and E7 in a file of their own, so no worker is held by the whole of E1-E7.
+      'persist-render': [m('persist'), m('persistCopies'), m('render'), m('g1')],
       'region-params': { files: [m('region'), PARAMS], env: { METRICS_U2_PART: '0/2' } },
       rest: null,
     });
@@ -190,7 +192,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     for (const f of [T, C, W, PARAMS, F2]) expect(rest.filter((a) => a === f), f).toHaveLength(1);
     expect(rest).not.toContain('test/metrics/noise.metric.ts');
     expect(rest).not.toContain('test/metrics/fluidSim.metric.ts');
-    expect(rest).toHaveLength(2 * 15);
+    expect(rest).toHaveLength(2 * 16);
   });
 
   test('the caves\' default-group part beside another file is the split\'s smallest (SP7d Task 11d, rulings R24): `caves` alone holds the four costliest regions, the rider the two cheapest', () => {
@@ -237,7 +239,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(r.stdout).toMatch(/^caves: test\/metrics\/caves\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves-presets-params: test\/metrics\/caves\.metric\.ts test\/metrics\/params\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves-biomes-edit: test\/metrics\/caves\.metric\.ts test\/metrics\/edit\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^persist-render: test\/metrics\/g1\.metric\.ts test\/metrics\/persist\.metric\.ts test\/metrics\/render\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^persist-render: test\/metrics\/g1\.metric\.ts test\/metrics\/persist\.metric\.ts test\/metrics\/persistCopies\.metric\.ts test\/metrics\/render\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^region-params: test\/metrics\/params\.metric\.ts test\/metrics\/region\.metric\.ts$/m);
     expect(r.stdout).not.toMatch(/^rest: .*params\.metric\.ts/m);
     expect(r.stdout).toMatch(/shards cover the \d+ metrics-quick files exactly once/);
@@ -255,10 +257,12 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       '--exclude', 'test/metrics/terrain.metric.ts', '--exclude', 'test/metrics/surface.metric.ts', '--exclude', 'test/metrics/caves.metric.ts',
       '--exclude', 'test/metrics/clipboard.metric.ts', '--exclude', 'test/metrics/region.metric.ts', '--exclude', 'test/metrics/dt1Sim.metric.ts',
     ]);
-    // persist.metric.ts (one region thread) runs in `rest`, first by its cost, beside rest's single-threaded files.
-    expect(shardArgs(FAST_SHARDS, 'rest')).not.toContain('test/metrics/persist.metric.ts');
+    // persistCopies.metric.ts and persist.metric.ts (one region thread each; one file until SP7f §10) run in `rest`, first
+    // by their cost, beside rest's single-threaded files.
+    for (const f of ['persist', 'persistCopies']) expect(shardArgs(FAST_SHARDS, 'rest'), f).not.toContain(`test/metrics/${f}.metric.ts`);
     expect(existsSync(`${ROOT}test/metrics/caves.metric.ts`)).toBe(true);
     expect(existsSync(`${ROOT}test/metrics/persist.metric.ts`)).toBe(true);
+    expect(existsSync(`${ROOT}test/metrics/persistCopies.metric.ts`)).toBe(true);
     expect(existsSync(`${ROOT}test/metrics/clipboard.metric.ts`)).toBe(true);
   });
 
@@ -270,6 +274,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(coverageProblems({ project: 'metrics-fast', shards: FAST_SHARDS, all: onDisk, onDisk, listed })).toEqual([]);
     expect(listed.rest!.length).toBe(onDisk.length - 6);
     expect(listed.rest).toContain('test/metrics/persist.metric.ts');
+    expect(listed.rest).toContain('test/metrics/persistCopies.metric.ts');
     expect(listed.rest).toContain('test/metrics/edit.metric.ts');
   });
 });
@@ -343,6 +348,19 @@ describe('SP7d Task 27e (rulings R47): every (file, part) that ran before still 
     // Every metric file runs; one that reads no shard variable, once.
     for (const f of onDisk.filter((x) => READS[x] === undefined)) expect(after.filter((p) => p.split('|')[0] === f), f).toEqual([f]);
     expect(new Set(after.map((p) => p.split('|')[0]))).toEqual(new Set(onDisk));
+  });
+
+  test('persist.metric.ts\'s split (SP7f §10): E1-E7 measure the parts they did, E1-E4 and E5\'s flush part in persist.metric.ts, E6 and E7 in persistCopies.metric.ts', () => {
+    const calls = findMetricCalls(ROOT).filter((c) => [m('persist'), m('persistCopies')].includes(c.file));
+    expect(calls.map((c) => [c.file, c.id, c.parts])).toEqual([
+      [m('persist'), 'E1', ['roundTripFailures', 'canonicalFailures', 'rejectFailures']],
+      [m('persist'), 'E2', ['roundTripMismatches', 'regionHashMismatches']],
+      [m('persist'), 'E3', ['reloadHashMismatches', 'reloadStateMismatches']],
+      [m('persist'), 'E4', ['abortedFlushInconsistent', 'crashedFlushInconsistent', 'lostAfterRetry']],
+      [m('persist'), 'E5', ['flushStale', 'flushLightMismatches']],
+      [m('persistCopies'), 'E6', ['olderGeneratorWrong', 'backupMissing', 'backupSpurious']],
+      [m('persistCopies'), 'E7', ['crossWorldLeaks', 'deleteLeftovers', 'perWorldStateWrong', 'remapMismatches']],
+    ]);
   });
 
   test('metrics-fast and unit: every file on disk in exactly one shard, with no env', () => {

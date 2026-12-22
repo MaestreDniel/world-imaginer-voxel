@@ -1688,7 +1688,8 @@ describe('master spec amendments (SP5b §9)', () => {
     [/^\s+ui\/world\/\* /, 'stateBounds.ts autosave.ts worldLock.ts modifyMode.ts places.ts placeDialog.ts (SP5b)', 'src/ui/world/placeDialog.ts'],
     [/^\s+ui\/map\/\* /, 'placesTab.ts (SP5b)', 'src/ui/map/placesTab.ts'],
     [/^\s+ui\/shell\.ts /, 'worldsMenu.ts settingsPanel.ts (SP5b)', 'src/ui/settingsPanel.ts'],
-    [/^\s+test\/ unit\/ metrics\//, '(SP5b: metrics/persist.metric.ts)', 'test/metrics/persist.metric.ts'],
+    [/^\s+test\/ unit\/ metrics\//, '(SP5b: metrics/persist.metric.ts; since SP7f', 'test/metrics/persist.metric.ts'],
+    [/^\s+test\/ unit\/ metrics\//, 'E6 and E7 in metrics/persistCopies.metric.ts, on harness/persistCases.ts)', 'test/metrics/persistCopies.metric.ts'],
   ];
 
   test('§10\'s SP5b entry and its receivers (SP5b spec §9, §11)', () => {
