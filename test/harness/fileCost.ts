@@ -15,8 +15,9 @@ const costs = (project: string, dir: string, suffix: string, seconds: Record<str
 /**
  * Seconds per `'<project>:<repo-relative file>'`: each file's median over CI runs 46070335203 #1-#3 and 46082054948
  * (recon-obligations §2.1, the vitest reporter's per-file times in the job logs), for every metrics-quick, metrics-fast
- * and unit file those logs list. A file run by several jobs of a run (terrain and surface by profile and slice,
- * waterfalls by slice, caves by group) counts its longest there; `metrics-merge`, which generates nothing, is left out.
+ * and unit file those logs list, and since SP7f for the integration files (their own run, named there). A file run by
+ * several jobs of a run (terrain and surface by profile and slice, waterfalls by slice, caves by group) counts its
+ * longest there; `metrics-merge`, which generates nothing, is left out.
  * The times are contended ones (3 vitest workers on a 4-CPU runner), so they order files and do not add up to a job.
  * Re-measured from the job logs when the shards move a long file; a new file runs after the known ones until then.
  * The entries re-read since are named in the comments above them, each with its own runs (SP7c Task 3's review,
@@ -139,6 +140,14 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     tileSource: 0, tips: 0, u2Parts: 0, uploadBudget: 0, urlWriter: 0, viewport: 0, worldQuery: 0, worldReload: 0,
     worldTop: 0, xrayPalette: 0, xrayStrip: 0, ymod16: 0,
   }),
+  // SP7f §10 (Task 26a): the integration files, which CI's `check` ran in vitest's order (`loadRun` started last and ran
+  // alone for 33 s), from run 50718058145's `check` (an EPYC 9V74 at a 7763's speed). `loadRun` is its 84.4 s less the
+  // 17.7 s of the RD 4 run its first two tests now share.
+  ...costs('integration', 'test/integration', '.test.ts', {
+    apply: 168.9, streaming: 137, edit: 105.2, caveSavedWorld: 90.7, region: 86, loadRun: 66.7, twoWorkers: 26.1,
+    worldJobs: 12, slabFuzz: 7.8, columnTableFuzz: 3.1, spikeStore: 0.8,
+  }),
+  ...costs('integration-serial', 'test/integration', '.test.ts', { fieldSlice: 11.7, abort: 4.5, fieldSliceCalibration: 0.7 }),
 });
 
 /**

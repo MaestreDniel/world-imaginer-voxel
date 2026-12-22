@@ -7,10 +7,14 @@
 import { expect, test } from 'vitest';
 import { reservationRdCap } from '../../src/engine/renderDistance';
 import { stageOffsets } from '../../src/engine/rings';
-import { loadRun } from '../harness/loadRun';
+import { loadRun, type LoadRun } from '../harness/loadRun';
+
+/** The RD 4 run on two workers that stays at the start, which the first two tests read: run once (SP7f §10). */
+let still: Promise<LoadRun> | null = null;
+const stillRun = (): Promise<LoadRun> => (still ??= loadRun({ rd: 4, workers: 2 }));
 
 test('loadRun at RD 4 on two workers reaches the first fill: every column of the T, D, L and MESH sets, with its CPU and its store', async () => {
-  const r = await loadRun({ rd: 4, workers: 2 });
+  const r = await stillRun();
   const o = stageOffsets(4);
   expect(r.columns).toEqual({ T: o.T.length, D: o.D.length, L: o.L.length, MESH: o.MESH.length });
   expect(r.cpuMs).toBeGreaterThan(0);
@@ -19,10 +23,10 @@ test('loadRun at RD 4 on two workers reaches the first fill: every column of the
 });
 
 test('with moveColumns the run goes on until the centre moved that many columns east is filled, the columns left behind still held', async () => {
-  const still = await loadRun({ rd: 4, workers: 2 });
+  const start = await stillRun();
   const moved = await loadRun({ rd: 4, workers: 2, moveColumns: 2 });
-  expect(moved.columns).toEqual(still.columns);
-  expect(moved.storeMB).toBeGreaterThan(still.storeMB);
+  expect(moved.columns).toEqual(start.columns);
+  expect(moved.storeMB).toBeGreaterThan(start.storeMB);
   expect(moved.storeFull).toBe(0);
 });
 
