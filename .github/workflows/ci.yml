@@ -132,23 +132,27 @@ jobs:
       # The docs-only path runs arch (its master spec, governance and threshold-log tests read the docs) and skips
       # integration; the unit shards run on both paths, each only its selected files (a docs change selects the unit
       # files that declare a read of it, uiSmoke.test.ts and reviewSlices.test.ts say; SP7d D22). `caveSavedWorld.test.ts`
-      # runs in the quick shard `rest` whenever the matrix holds it, and here otherwise (SP7f §10): never in both, never in
-      # neither. The other files are named, as vitest ignores `--exclude` for a project that sets its own `exclude`.
+      # runs in the quick shard `caves` and `loadRun.test.ts` in `waterfalls-caves-slice-1`, each whenever the matrix holds
+      # its shard, and here otherwise (SP7f §10): never in both, never in neither. The other files are named, as vitest
+      # ignores `--exclude` for a project that sets its own `exclude`. Projected on an EPYC 7763 without the two: 4:35.
       - name: vitest arch and integration
         run: |
           projects=(--project arch)
           files=()
           if [ "$DOCS_ONLY" != true ]; then
             projects+=(--project integration --project integration-serial)
-            if [[ "$WHOLE_SHARDS" == *'"rest"'* ]]; then
-              mapfile -t files < <(find test/integration -name '*.test.ts' ! -name caveSavedWorld.test.ts | sort)
+            moved=()
+            if [[ "$SPLIT_SHARDS" == *'"caves"'* ]]; then moved+=(! -name caveSavedWorld.test.ts); fi
+            if [[ "$SPLIT_SHARDS" == *'"waterfalls-caves-slice-1"'* ]]; then moved+=(! -name loadRun.test.ts); fi
+            if [ "${#moved[@]}" != 0 ]; then
+              mapfile -t files < <(find test/integration -name '*.test.ts' "${moved[@]}" | sort)
               files+=(test/arch/)
             fi
           fi
           npx vitest run "${projects[@]}" "${files[@]}" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest.json"
         env:
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
-          WHOLE_SHARDS: ${{ needs.changes.outputs.whole_shards }}
+          SPLIT_SHARDS: ${{ needs.changes.outputs.split_shards }}
           GOVERNANCE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       - if: ${{ !cancelled() }}
         run: node .github/scripts/slowest.mjs --title "Slowest test files (check)" "$RUNNER_TEMP/vitest.json"
@@ -235,7 +239,8 @@ jobs:
   # job) fails unless the shards cover the project's files exactly once (a file in several shards only when their envs
   # partition it) and the slices are sound. Two job keys run the one table (SP7d Task 27e, rulings R47): this one the
   # shards that set a split variable (`matrix split`: the column slices and the caves' part 0/2), which `metrics-merge`
-  # waits for, and `metrics-quick-whole` the others (`matrix whole`), with the same steps but the record upload.
+  # waits for, and `metrics-quick-whole` the others (`matrix whole`), with the same steps but the record upload and the
+  # two integration files of `check` that `caves` and `waterfalls-caves-slice-1` run (SP7f §10).
   metrics-quick:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.split_shards != '[]'
@@ -251,7 +256,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - run: |
+      - id: install
+        run: |
           echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
           npm ci
       # The region cache: see metrics-fast (dumps only, no restore-keys, a key per job), for every shard whose files dump
@@ -286,10 +292,25 @@ jobs:
         run: node .github/scripts/slowest.mjs --tests --title "Slowest test files (metrics-quick $SHARD)" "$RUNNER_TEMP/vitest.json"
         env:
           SHARD: ${{ matrix.shard }}
+      # Two integration files of `check`, which leaves each out exactly when this matrix holds its shard (SP7f §10), in the
+      # two shards with room, alone after the metrics and the upload: a red one reddens the job (and `ci-ok`, the merge
+      # skipped) with the record already handed over. Also after a red shard, but not after a failed `npm ci`, where npx
+      # would fetch vitest from the registry.
+      - name: caveSavedWorld, an integration file of `check`
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.shard == 'caves' }}
+        run: |
+          npx vitest run --project integration test/integration/caveSavedWorld.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/integration.json"
+      - name: loadRun, an integration file of `check`
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.shard == 'waterfalls-caves-slice-1' }}
+        run: |
+          npx vitest run --project integration test/integration/loadRun.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/integration.json"
+      - if: ${{ !cancelled() && (matrix.shard == 'caves' || matrix.shard == 'waterfalls-caves-slice-1') }}
+        run: node .github/scripts/slowest.mjs --tests --title "Slowest tests (integration in metrics-quick $SHARD)" "$RUNNER_TEMP/integration.json"
+        env:
+          SHARD: ${{ matrix.shard }}
 
   # The metrics-quick shards no merge reads (`matrix whole`; SP7d Task 27e, rulings R47): `metrics-quick`'s steps but the
-  # record upload, under the same check names, so `metrics-merge` does not wait for them. `rest` then runs an integration
-  # file of `check`, which leaves it out exactly when this matrix holds `rest` (SP7f §10).
+  # record upload and the integration files, under the same check names, so `metrics-merge` does not wait for them.
   metrics-quick-whole:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.whole_shards != '[]'
@@ -305,8 +326,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - id: install
-        run: |
+      - run: |
           echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
           npm ci
       # The region cache: see metrics-quick (the same condition and key: every shard here dumps regions).
@@ -323,13 +343,6 @@ jobs:
         run: node .github/scripts/slowest.mjs --tests --title "Slowest test files (metrics-quick $SHARD)" "$RUNNER_TEMP/vitest.json"
         env:
           SHARD: ${{ matrix.shard }}
-      # Also after a red shard, but not after a failed `npm ci`, where npx would fetch vitest from the registry.
-      - name: caveSavedWorld, an integration file of `check`
-        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.shard == 'rest' }}
-        run: |
-          npx vitest run --project integration test/integration/caveSavedWorld.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/integration.json"
-      - if: ${{ !cancelled() && matrix.shard == 'rest' }}
-        run: node .github/scripts/slowest.mjs --tests --title "Slowest tests (integration in metrics-quick rest)" "$RUNNER_TEMP/integration.json"
 
   # The merges (SP6b spec §13 Stage 2 item 1; the user's ruling U15): every slice's record from the metrics-quick
   # shards, summed by the sliced metric files (`metricShards.mjs merge`, METRICS_SLICE=merge/n), which run every test and

@@ -63,8 +63,9 @@ export const SHARDS = {
   // the merge sums the halves' counts (`mergeSampleAccs`) and gates them, so the sample is whole (SP7a rulings R23, R27).
   // Beside the halves: the light's metrics whole (light.metric.ts), and the caves' default group's part 1/2
   // (`METRICS_CAVE_PART`, SP7d Task 11c), the two cheapest of its six regions (Task 11d, `CAVE_PART_SHARES`).
-  // waterfalls.metric.ts reads neither cave variable, caves.metric.ts neither the profile nor the slice. Projected 4:01
-  // and 3:52, the budget 4:40.
+  // waterfalls.metric.ts reads neither cave variable, caves.metric.ts neither the profile nor the slice. Slice 1's job then
+  // runs loadRun.test.ts, an integration file of `check`, as a step of its own (SP7f §10, Task 26b). On a 7763 slice 0
+  // read 4:19, and slice 1 is projected 3:26 and 4:16 with that step; the budget 4:40.
   'waterfalls-light-slice-0': {
     files: [`${DIR}/waterfalls.metric.ts`, `${DIR}/light.metric.ts`],
     env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2' },
@@ -77,7 +78,9 @@ export const SHARDS = {
   // The caves' metrics by group (caves.metric.ts, `METRICS_CAVE_GROUPS`; SP6b spec §13 L4). The default group's regions
   // (C1-C6, its C7-C9 and their `carverReference`) in two parts (`METRICS_CAVE_PART`, `cavePartSites` in
   // test/harness/caveSites.ts): part 0/2, the four costliest by their measured cost, here, part 1/2 above; each part
-  // gates nothing, `MERGES` below reads both and gates (SP7d Tasks 11c, 11d). Projected 3:36, the budget 4:40.
+  // gates nothing, `MERGES` below reads both and gates (SP7d Tasks 11c, 11d). The job then runs caveSavedWorld.test.ts, an
+  // integration file of `check`, as a step of its own (SP7f §10, Task 26b): 2:59 read on a 7763, projected 4:04 with it,
+  // the budget 4:40.
   caves: { files: [`${DIR}/caves.metric.ts`], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' } },
   // The three preset regions (their C7-C9 groups and `carverReference`, `islandCapAir`) and the pure parts
   // (`reachOverflow`, `endTaper`), with U2's leaf range 1/2 (params.metric.ts, `METRICS_U2_PART`, `u2PartLeaves` in
@@ -98,9 +101,8 @@ export const SHARDS = {
   // spec §1 lever 1). Projected 4:20, the budget 5:00.
   'region-params': { files: [`${DIR}/region.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_U2_PART: '0/2' } },
   // Noise (N2 cheaper since SP7d Task 27d), F1 and F3 (fluidSim.metric.ts), DT1's sim part (dt1Sim.metric.ts), biomes,
-  // blocks, presets, relief, water and any metric file added later. The job also runs caveSavedWorld.test.ts, an
-  // integration file of `check`, as a step of its own (SP7f §10). Projected with it 3:56 on
-  // the CPUs run 50718058145 drew and 5:06 on an EPYC 7763, 6 s over the budget of 5:00.
+  // blocks, presets, relief, water and any metric file added later. Projected 4:18 on an EPYC 7763, the budget 5:00: it
+  // read 5:22 there with caveSavedWorld.test.ts after its metrics, which `caves` runs since SP7f's Task 26b.
   rest: null,
 };
 
