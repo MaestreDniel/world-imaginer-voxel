@@ -2,7 +2,7 @@
 
 Date: 2026-12-19
 Status: **Approved 2026-12-19** (the user: "Apruebo el diseño"), with approvals II and III, the lake rims and the lagoons' size (§11). Builder check and fact check done the same day.
-Built on the branch, Tasks 1-24; the full pass and the user's check are pending (§17). What the build settled or changed is marked *As built* in the section it belongs to.
+Implemented on the branch, Tasks 1-26, the full pass included (2026-12-23); awaiting the production check and the user's check (§17). What the build settled or changed is marked *As built* in the section it belongs to.
 Size: **M+, about 27 plan tasks, realistic ceiling 33** (§14). Branch `sp7f/water-fronts`, from `main` 9461e03b ("docs: SP7d complete").
 
 Parent: master spec `2026-09-26-architecture-design.md` ("M"), §10's SP7f entry. Previous SP: `2026-12-15-sp7d-water-simple-measure-design.md` ("S7d"). Also cited: `2026-11-17-sp7a-water-design.md` ("S7a"), `2026-11-28-sp7b-water-reveal-design.md` ("S7b"), `2026-12-04-sp7c-water-sim-design.md` ("S7c").
@@ -682,21 +682,41 @@ The second cold full pair, on ac73982c (§10 has the first, which missed, and wh
 
 The jobs started 28 and 39 s after the run. No quick `rest` job passed 254 s, where it read 321 and 322 before; `check` read 278 s on an EPYC 7763, 275 projected. Fast `rest` read 241 and 171 s, and neither reading is known to be a 7763's, so its projected 292 s there is still open.
 
+### The full pass (Task 25)
+
+On eca38623 (its only difference from ac73982c, CI's second exit pair, is this document), the laptop, 2026-12-22 23:00 to 2026-12-23 00:44, one command at a time. Clock check before it: AC on, 6 threads 4.10 GHz, 20 threads 2.49 (P) and 2.20 (E) GHz at 62-63 °C. All 36 lines exit 0 and the tree stayed clean: typecheck; `npm test` (8,761 passed, 24 skipped, 1 expected fail); a full regeneration of the goldens, the file unchanged; the full caves metrics in their three groups and the 23 other metric files; three more seeds; Bun; the smoke. Chrome's cells were current (`staleCells` empty), so none was measured again.
+
+**The water at rest.** Every phase of the four sites comes to rest, `restState` 0, nothing changed off a seam. The wakes change 242, 0, 305 and 844 voxels (default, amplified, floating_islands, the biome region); 199, 0, 305 and 854 on 94cd9065, before the later fixes of the simulation. floating_islands' (−175, 49, −180) rests after 2,965 ticks and 556,866 updates, amplified's (−594, 72, −21) after 2,428 and 491,339.
+
+**Three seeds no bound was set on** (`METRICS_SEAM_SEEDS=4,5,6`, recorded, not gated; 2,352 / 2,352 / 1,568 columns a seed for default / presets / biomes). No voxel too many, too full or of the wrong fluid on any. The cuts that remain:
+
+| Seed | Wrong columns | Missing voxels | Weaker | Water fronts | Bit 6 alone |
+|---|---|---|---|---|---|
+| 4 | 31 / 18 / 21 | 2,762 / 327 / 4,146 | 12 / 8 / 33 | 18 / 12 / 10 | 0 / 0 / 0 |
+| 5 | 12 / 29 / 12 | 1,186 / 4,710 / 1,112 | 0 / 30 / 0 | 10 / 12 / 10 | 0 / 0 / 0 |
+| 6 | 10 / 2 / 14 | 1,046 / 108 / 968 | 2 / 0 / 15 | 5 / 2 / 7 | 189 / 7 / 95 |
+
+*Bit 6 alone* counts voxels with the right fluid at the right level whose "water meets lava here" mark (§6.1) differs from the whole region's settle. It makes no column wrong and nothing gates it; the gated full sample holds 17, in the biome region.
+
+**F2's longest tick is not comparable here.** The metric reads 10.72 ms over the paste's whole drain, 758,067 busy ticks inside the test runner; the criterion's limit was read, and is met, over the first 1,202 in plain Node.
+
+**An undo is slower than in SP7d**, seen after the second session by comparing the two SPs' committed Chrome cells (Iris Xe, 6 workers; one session each, not an A/B run). No gate reads it. Undoing a paste over nine columns takes 188-204 ms against 102-108, over 22 columns 276-292 against 186-196; the pastes did not move. Undoing a terrain Apply takes 1,687 ms near the camera and 4,725 in full, against 1,092 and 3,846. The paste's likely cause, not profiled, is the wake each undone edit asks for (§7.4); it is in `docs/backlog.md`, "Performance".
+
 ### The exit criteria (§15)
 
-One row per criterion. *Pending* is not read yet: the full pass, the three seeds and the goldens in Bun and in the final smoke belong to Task 25, the user's check, Firefox with it, to Task 27.
+One row per criterion. *Pending* is not read yet: the user's check, Firefox and one of the user's own worlds belong to Task 27.
 
 | Criterion | Reading | State |
 |---|---|---|
 | `wallFront5` and `floodedCeiling2` reach their ends; both coast places filled | `wallFront5` to y 46 in 81 voxels, `floodedCeiling2` to y −45 in 445; `coastFancy2` 0 dry of 493 low positions, `coastFancy1` 5 dry of 233, all five cave air | read; the user's check **pending** |
-| Every gate of §8.2 within its bound; `extraVoxels`, `A2.flowClass`, `DT1`, `F4` at 0 | all within, quick and full, those four at 0 (Task 20, on 94cd9065); fast and quick again on 4606d2d9, after the later fixes | met at Task 20; the milestone's full pass and the seams on three more seeds **pending** |
-| All permanent water woken: at rest, only seams change; `F1.restState` 0 | at rest on the four sites; 199, 0, 305 and 854 voxels change, all on seams; `restState` 0 | met; again in the full pass, **pending** |
-| The break that never rests today comes to rest | (−175, 49, −180) in floating_islands after 2,975 ticks and 556,048 updates; amplified's (−594, 72, −21) after 2,428 and 487,328; both on 94cd9065. On 4606d2d9, after the later fixes, amplified's again after 2,428 ticks, 491,339 updates; floating_islands', which only the full tier reads, not since | met on 94cd9065; read again in the full pass, **pending** |
+| Every gate of §8.2 within its bound; `extraVoxels`, `A2.flowClass`, `DT1`, `F4` at 0 | all within, quick and full, those four at 0 (Task 20, on 94cd9065); fast and quick again on 4606d2d9, after the later fixes; all of them again in the full pass on eca38623, with 0 extra and 0 of the wrong fluid on seeds 4, 5 and 6 too | met |
+| All permanent water woken: at rest, only seams change; `F1.restState` 0 | at rest on the four sites; 242, 0, 305 and 844 voxels change, all on seams; `restState` 0 (the full pass) | met |
+| The break that never rests today comes to rest | (−175, 49, −180) in floating_islands after 2,975 ticks and 556,048 updates; amplified's (−594, 72, −21) after 2,428 and 487,328; both on 94cd9065. On 4606d2d9, after the later fixes, amplified's again after 2,428 ticks, 491,339 updates; floating_islands', which only the full tier reads, not then; in the full pass, on eca38623, floating_islands' after 2,965 ticks and 556,866 updates | met |
 | Decorate p99 under 8 ms in every caves region, or the user's word | the dearest, amplified: 5.98 ms in the bench, 6.47 in plain Node | met |
 | Loading at RD 12 and 16 within +12 % of CPU and +20 MB of today | RD 12: 41.1 s (+10.2 %), +15.3 MiB; RD 16: 59.0 s (+9.1 %), +18.3 MiB | met |
 | P1 within 4 ms; no single tick above today's worst on F2's two floods | `sim.tick` p95 1.207 ms as recorded, 1.206-1.217 in the three passes (the second session); longest tick, on the final simulation (941f9b39, 2026-12-22 17:46, after the clock check; only comments of `src/sim/` changed since), three runs each as before: the paste 9.395, **10.022** and 9.449 ms, median 9.449 (limit 9.56, itself a median of three, 9.37-9.57); the breach 15.236, 13.899 and 13.679 ms, median 13.899 (limit 42.2). On a60b414d the medians read 9.47 and 13.89 | P1 met; the longest ticks met by their medians, with one of the paste's three runs over the limit by 0.46 ms |
 | Frames at RD 12 and 16 within G1's bounds | the bench: p95 4.165 ms, no frame over 33 ms; the three links at both distances: p95 4.200, none over 33. The first load with 4 workers, 6,114.2 ms (6,349.5 in the first session), passes only the limit the user raised to 7,000 | met, with one limit raised |
-| 68 goldens equal in Node, Bun, Chrome and Firefox | Node: all equal, the file unchanged by a full regeneration on 4606d2d9. Chrome: all 68 equal in the smoke's `?selftest=1` on Task 22's code; no generated byte has changed since | Node and Chrome met; Bun, Firefox and the final head's smoke **pending** |
+| 68 goldens equal in Node, Bun, Chrome and Firefox | Node: all equal, the file unchanged by a full regeneration on 4606d2d9. Chrome: all 68 equal in the smoke's `?selftest=1` on Task 22's code; no generated byte has changed since; in the full pass on eca38623 Node's regeneration leaves the file unchanged, Bun matches 68 of 68 (JavaScriptCore) and the smoke's `?selftest=1` all 68 in Chrome | Node, Bun and Chrome met; Firefox **pending** |
 | CI at or under 6:00 on two cold runs, 20 jobs | the first pair, on 63eefb2b: 6:25 (51141843065) and 6:01 (51143338472), over by quick `rest`, 321 and 322 s, and in the first by 55 s of wait before the jobs; two integration files moved since (§10). The second, on ac73982c: **5:22** (51151155001) and **5:32** (51152406616), the longest job 284 and 281 s | met by the second pair |
 | An older world opens with its blocks | the case of §9 passes | read; one of the user's own worlds **pending** |
 
