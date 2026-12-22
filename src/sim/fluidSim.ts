@@ -1392,6 +1392,8 @@ class Engine implements FluidSim {
     });
     this.scheduleNext = (x, y, z) => {
       // A mere probe of a voxel asleep with that same next value: whether it wakes it, the evaluation's end tells (`tick`).
+      // `probed` is this call's own only when a `probe` made it. The other caller with nothing written is `tick`, for a
+      // woken flow: just popped, it is not parked, so it does not sleep and whatever `probed` still holds is not read.
       if (!this.wrote && this.asleep.size > 0 && this.sleeper(x, y, z)?.next === this.stepper.probed) this.met.push(x, y, z);
       else this.schedule(x, y, z, waterStepDelay(this.tickN));
     };

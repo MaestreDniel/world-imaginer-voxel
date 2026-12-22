@@ -1826,8 +1826,9 @@ describe('a flow that turns fed or held wakes what it fed (SP7f spec §7.2; the 
   };
 
   test('flows that wait leave each other asleep; an edit, a change beside them and the column still wake them', () => {
-    // While the column is away: nothing; the fall cut two blocks below V, and freed once the column is back; the rock
-    // from the third source to V dug, so that its water comes to stand beside V.
+    // While the column is away: nothing; the fall cut two blocks below V; the rock from the third source to V dug, so
+    // that its water comes to stand beside V. The cut is freed only once the column is back: freed before, `one` and
+    // `wide` end dry, a known limit (docs/backlog.md, "A wake lost while a column is unloaded").
     for (const layout of LAYOUTS) for (const how of ['nothing', 'cut', 'dug'] as const) {
       const name = `${layout}, ${how}`;
       const cut = layout === 'into one' ? 19 : 18;
@@ -1843,11 +1844,19 @@ describe('a flow that turns fed or held wakes what it fed (SP7f spec §7.2; the 
           // Its joint ends at the stone now, so nothing is missing for it.
           expect(s.v().every((b) => b === water(1)), `${name}: they change`).toBe(true);
         } else if (how === 'dug') {
-          const missing = s.sim.missing;
           for (const z of [s.beside, s.beside + 1]) edit(s.w, s.sim, 15, 20, z, AIR << 8);
+          if (away) {
+            // The edit beside V has it look again, waiting still; then it sleeps until the water stands beside it.
+            let missing = s.sim.missing;
+            const updates = [work(s, 1)[0]!];
+            expect(s.sim.missing, `${name}: the edit wakes V`).toBeGreaterThan(missing);
+            for (let t = 0; t < 40 && !isWater(fluidAt(s.w, 15, 20, s.beside)); t++) updates.push(work(s, 1)[0]!);
+            expect(updates.slice(-4, -1), `${name}: V asleep before the water comes`).toEqual([0, 0, 0]);
+            missing = s.sim.missing;
+            expect([work(s, 1)[0], s.sim.missing - missing], `${name}: the water wakes V, alone`).toEqual([1, 1]);
+          }
           work(s, 40);
           expect(fluidAt(s.w, 15, 20, s.beside), name).toBe(water(2));
-          if (away) expect(s.sim.missing, `${name}: they look again`).toBeGreaterThan(missing);
         }
         if (away) {
           work(s, 60);
