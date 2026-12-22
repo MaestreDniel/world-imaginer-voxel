@@ -1668,6 +1668,33 @@ describe('a flow that turns fed or held wakes what it fed (SP7f spec §7.2; the 
     expect([fluidAt(w, 0, 4, 0), fluidAt(w, 0, 3, 0), ...wet(), left(w)]).toEqual([water(1), fall, true, true, 0]);
   });
 
+  test('a held flow that takes a fuller permanent water feeds those below it again', () => {
+    // At y 6, V (0, 6, 0) at level 3 between P and the small F, 3 blocks away along z; it falls to a stream x 1 … 4 at
+    // y 1, with a run of 3 dug at its end. A stone beside P: V is held, the run dries. Then the rock between V and a second
+    // permanent source, (−2, 6, 0), is broken: V takes level 2, and its falls, as they were, feed.
+    for (const side of [-1, 1]) {
+      const w = rock();
+      for (let z = -2; z <= 2; z++) w.setBlock(0, 6, z, AIR);
+      for (let y = 1; y < 6; y++) w.setBlock(0, y, 0, AIR);
+      for (let x = 1; x <= 4; x++) w.setBlock(x, 1, 0, AIR);
+      w.setFluid(0, 6, 3 * side, WATER_SOURCE).setFluid(0, 6, -3 * side, WATER_SOURCE).setFluid(-2, 6, 0, WATER_SOURCE);
+      w.generate();
+      w.classOf = (_x, _y, z) => (z * side < 0 ? CLASS_FINITE : CLASS_PERMANENT);
+      expect([fluidAt(w, 0, 6, 0), fluidAt(w, 4, 1, 0)]).toEqual([water(3), water(4)]);
+      const sim = simOf(w);
+      const run = (): number[] => [5, 6, 7].map((x) => fluidAt(w, x, 1, 0));
+      for (const x of [5, 6, 7]) edit(w, sim, x, 1, 0, AIR << 8);
+      runToRest(sim, 500);
+      expect(run()).toEqual([water(5), water(6), water(7)]);
+      edit(w, sim, 0, 6, 2 * side, STONE << 8);
+      runToRest(sim, 500);
+      expect([fluidAt(w, 0, 6, 0), ...run()], `P at z ${3 * side}: held`).toEqual([water(3), 0, 0, 0]);
+      edit(w, sim, -1, 6, 0, AIR << 8);
+      runToRest(sim, 500);
+      expect([fluidAt(w, 0, 6, 0), ...run(), left(w)], `P at z ${3 * side}: fed`).toEqual([water(2), water(5), water(6), water(7), 0]);
+    }
+  });
+
   test('a wake-up taken in outlives the ticks its step spends with the store full', () => {
     // The cap leaves V due at the step's later ticks, after the feeder that changed; one of those ticks is not reserved.
     for (const l of [2, 3]) for (const cap of [1, 2, 3, 4]) for (const full of [1, 2, 3]) {
