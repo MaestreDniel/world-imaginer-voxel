@@ -43,7 +43,8 @@ import { metricTest } from '../harness/metric';
  * - `mediumStreamOver33`: its `stream.frames.over33`, max 0;
  * - `mediumStreamDrawCalls`: its `stream.drawCalls.max`, max 100;
  * - `mediumStreamMainP95`: its `stream.main.p95`, max 6;
- * - `mediumFill4wMs`: the w4 run's `load.revealMs` (the first entry's reveal), max 6000;
+ * - `mediumFill4wMs`: the w4 run's `load.revealMs` (the first entry's reveal), max 7000 (6000 until SP7f, the user's
+ *   decision of 2026-12-22, the SP7f spec's Threshold log);
  * - `mediumGpuMB`: the default run's `stream.gpuMB`, max 150.
  * The RTX and Firefox bench files are recorded, when present, in `.out/G1.streaming.others.json` (p95, over33, draw
  * calls, JS heap + SAB: the RTX's High-preset parts recorded at Medium for SP11), each checked for

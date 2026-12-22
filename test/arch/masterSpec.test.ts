@@ -1182,7 +1182,8 @@ describe('master spec amendments (SP4b §13)', () => {
       ['mediumStreamOver33', 0, 'no frame > 33 ms while streaming'],
       ['mediumStreamDrawCalls', 100, 'draw calls ≤ 100'],
       ['mediumStreamMainP95', 6, 'main thread ≤ 6 ms p95'],
-      ['mediumFill4wMs', 6000, 'RD12 fill ≤ 6 s with the 4-worker cap'],
+      // 6,000 until SP7f (the user's decision of 2026-12-22, the SP7f spec's Threshold log).
+      ['mediumFill4wMs', 7000, 'RD12 fill ≤ 7 s with the 4-worker cap'],
       ['mediumGpuMB', 150, 'GPU estimate ≤ 150 MB'],
     ];
     for (const [part, max, target] of parts) {
@@ -1202,6 +1203,7 @@ describe('master spec amendments (SP4b §13)', () => {
       expect(section(head, next), `${head.trim()} still says first playable`).not.toMatch(/first playable/i);
     }
     expect(section('### 4.18 ', '## 5. ')).toContain('synthesised once per page load, after the first reveal');
+    expect(section('## 7. ', '## 8. ')).toContain('Wall time ≤ 7 s on the reference laptop with the bench cap of 4 workers and the throttle (≤ 6 s until SP7f, the user\'s decision of 2026-12-22; amended by SP7f); ≤ 4 s with the default 6 workers');
     expect(section('## 7. ', '## 8. ')).toContain('The first entry reveals the whole RD at once (the user\'s decision of 2026-10-23 replaced the first-playable target)');
     expect(section('## 7. ', '## 8. ')).toContain('SP4b\'s bench also flies 96 and 384 blocks/s, where generation may lag and empty areas show, never stutter (the user\'s rule)');
     expect(section('## 8. ', '## 9. ')).toContain('Synthesis runs in workers after the first reveal');

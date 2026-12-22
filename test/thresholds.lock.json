@@ -1,5 +1,5 @@
 {
-  "sha256": "5abb07e852abdcc11201df4ee0113c95a06d37e864e90dcf78e6d5cd22dc1288",
+  "sha256": "f1d98caecbc6026a4b053d67038f7d2cf667cbdcda5299e82b71c997b7485fa1",
   "canonical": {
     "seamPins": {
       "full": {
@@ -957,7 +957,7 @@
         },
         "mediumFill4wMs": {
           "activeFrom": "SP4b",
-          "max": 6000
+          "max": 7000
         },
         "mediumGpuMB": {
           "activeFrom": "SP4b",

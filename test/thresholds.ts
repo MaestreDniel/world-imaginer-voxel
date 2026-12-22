@@ -401,13 +401,14 @@ export const THRESHOLDS: ThresholdTable = {
   // the whole flood's busy ticks, held ones counted: the user's reading (c) of 2026-12-10, Task 44c) and the
   // scripted clicks' edit → visible p95 at G2's 50 ms (M:1259), held during the flood (`G1.flood`); added parked at 'SP7e'
   // by Task 43 (a plan device), switched on at 'SP7c' by Task 44 with every cell re-read from `assets/sp7c/` (SP7c's code).
+  // SP7f Task 23g: `mediumFill4wMs` 6,000 → 7,000 (the user's decision of 2026-12-22, the SP7f spec's Threshold log).
   G1: {
     mediumStaticP95: { max: 16.7, activeFrom: 'SP4a' }, mediumStaticDrawCalls: { max: 100, activeFrom: 'SP4a' }, mediumStaticMainP95: { max: 6, activeFrom: 'SP4a' },
     mediumStreamP95: { max: 16.7, activeFrom: 'SP4b' },
     mediumStreamOver33: { max: 0, activeFrom: 'SP4b' },
     mediumStreamDrawCalls: { max: 100, activeFrom: 'SP4b' },
     mediumStreamMainP95: { max: 6, activeFrom: 'SP4b' },
-    mediumFill4wMs: { max: 6000, activeFrom: 'SP4b' },
+    mediumFill4wMs: { max: 7000, activeFrom: 'SP4b' },
     mediumGpuMB: { max: 150, activeFrom: 'SP4b' },
     mediumLiveP95: { max: 16.7, activeFrom: 'SP4c' },
     mediumLiveOver33: { max: 0, activeFrom: 'SP4c' },
