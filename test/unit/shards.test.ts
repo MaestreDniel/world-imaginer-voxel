@@ -790,7 +790,10 @@ describe('the selection (SP7d §7.1, D22)', () => {
     };
     const upload = steps('metrics-quick').filter((s) => s.includes('actions/upload-artifact@'));
     expect(upload).toHaveLength(1);
-    expect(steps('metrics-quick-whole')).toEqual(steps('metrics-quick').filter((s) => !upload.includes(s)).map((s) => s.replace('\n        id: shard', '')));
+    // Its two steps of `rest` alone run an integration file of `check` (SP7f §10, lever 6; below).
+    const ofRest = steps('metrics-quick-whole').filter((s) => s.includes("matrix.shard == 'rest'"));
+    expect(ofRest).toHaveLength(2);
+    expect(steps('metrics-quick-whole').filter((s) => !ofRest.includes(s))).toEqual(steps('metrics-quick').filter((s) => !upload.includes(s)).map((s) => s.replace('\n        id: shard', '')));
   });
 
   test('ci.yml caches the regions of exactly the shards whose files dump them (SP7d Task 27e)', () => {
@@ -881,6 +884,55 @@ case " $RED " in *" $name "*) exit 3 ;; esac
           `::group::${name}\n${name}: ${command.replace(/^\w+ /, '')}\n${name}: last line\n::endgroup::\n${red.includes(name) ? `::error::${name} failed (exit 3)\n` : ''}`);
         expect(out).toBe(logs.join(''));
       }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('`caveSavedWorld.test.ts` runs exactly once on every push that runs integration: in quick `rest` when the matrix holds it, else in `check` (SP7f §10, lever 6)', () => {
+    const CAVE = 'test/integration/caveSavedWorld.test.ts';
+    const integration = readdirSync(`${ROOT}test/integration`, { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.test.ts')).map((f) => `test/integration/${f}`).sort();
+    expect(integration).toContain(CAVE);
+    const check = stepsOf('check').find((s) => s.startsWith('      - name: vitest arch and integration\n'))!;
+    // The list `check` reads is the one the quick job's matrix is made of.
+    expect(linesOf(check)).toContain('WHOLE_SHARDS: ${{ needs.changes.outputs.whole_shards }}');
+    const rest = stepsOf('metrics-quick-whole').find((s) => s.includes(CAVE))!;
+    // Also after a red metric, as `check` would have run it.
+    expect(linesOf(rest)).toContain("if: ${{ !cancelled() && matrix.shard == 'rest' }}");
+    const tmp = mkdtempSync(join(tmpdir(), 'cave-step-'));
+    try {
+      writeFileSync(join(tmp, 'npx'), '#!/bin/bash\nprintf "%s\\n" "$@" > "$ARGS"\n', { mode: 0o755 });
+      /** The integration files a step's vitest run takes, by its projects and its file filters (none: every file). */
+      const ran = (script: string, env: Record<string, string>): { arch: boolean; files: string[] } => {
+        const args = join(tmp, 'args');
+        const r = spawnSync('bash', ['-e', '-c', script], { cwd: ROOT, env: { PATH: `${tmp}:${process.env.PATH}`, RUNNER_TEMP: tmp, ARGS: args, ...env }, encoding: 'utf8' });
+        expect(r.status, r.stderr).toBe(0);
+        const argv = readFileSync(args, 'utf8').trimEnd().split('\n');
+        expect(argv.slice(0, 2)).toEqual(['vitest', 'run']);
+        // `integration` sets its own `exclude`, so vitest ignores `--exclude` there: the file is left out by naming the others.
+        expect(argv).not.toContain('--exclude');
+        const projects = argv.filter((_, i) => argv[i - 1] === '--project');
+        const filters = argv.slice(2).filter((a, i, l) => !a.startsWith('--') && l[i - 1] !== '--project');
+        const taken = (f: string): boolean => filters.length === 0 || filters.some((x) => f.includes(x));
+        if (projects.includes('integration') && projects.length > 1) expect(projects).toContain('integration-serial');
+        return { arch: projects.includes('arch') && taken('test/arch/any.test.ts'), files: projects.includes('integration') ? integration.filter(taken) : [] };
+      };
+      const push = (selected: 'all' | string[], docsOnly = false): string[] => {
+        const whole = matrixOf(METRIC_SHARDS, selected, onDiskMetrics, 'whole');
+        const inCheck = ran(scriptOf(check), { DOCS_ONLY: String(docsOnly), WHOLE_SHARDS: JSON.stringify(whole) });
+        expect(inCheck.arch).toBe(true);
+        const inRest = whole.includes('rest') && !docsOnly ? ran(scriptOf(rest), {}).files : [];
+        expect(inRest).toEqual(whole.includes('rest') && !docsOnly ? [CAVE] : []);
+        return [...inCheck.files, ...inRest].sort();
+      };
+      // A full pass; no metric file; one of quick `rest`; one of another whole shard; each metric file alone.
+      for (const selected of ['all', [], ['test/metrics/noise.metric.ts'], ['test/metrics/region.metric.ts'], ...onDiskMetrics.map((f) => [f])] as const) {
+        expect(push(selected as 'all' | string[]), String(selected)).toEqual(integration);
+      }
+      // Docs-only: no integration file, as before.
+      expect(push([], true)).toEqual([]);
+      expect(push('all', true)).toEqual([]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

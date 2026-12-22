@@ -99,8 +99,8 @@ jobs:
           npm ci
       # Each shard table lists its project's files exactly once (a file in several shards only when their envs partition
       # it) and its slices and parts are sound: once here for every shard job, on both paths (SP7d Task 27e). The three
-      # checks and the build run at once (SP7f §10: 4.7 s for 10.8 on the laptop): each is waited for by itself and its whole log
-      # printed under its name, and the step is red when any of them is.
+      # checks and the build run at once (SP7f §10: 4.7 s for 10.8 on the laptop): each is waited for by itself and its whole
+      # log printed under its name, and the step is red when any of them is.
       - name: shard tables and build
         run: |
           names=()
@@ -131,14 +131,24 @@ jobs:
           exit "$red"
       # The docs-only path runs arch (its master spec, governance and threshold-log tests read the docs) and skips
       # integration; the unit shards run on both paths, each only its selected files (a docs change selects the unit
-      # files that declare a read of it, uiSmoke.test.ts and reviewSlices.test.ts say; SP7d D22).
+      # files that declare a read of it, uiSmoke.test.ts and reviewSlices.test.ts say; SP7d D22). `caveSavedWorld.test.ts`
+      # runs in the quick shard `rest` whenever the matrix holds it, and here otherwise (SP7f §10): never in both, never in
+      # neither. The other files are named, as vitest ignores `--exclude` for a project that sets its own `exclude`.
       - name: vitest arch and integration
         run: |
-          projects="--project arch"
-          if [ "$DOCS_ONLY" != true ]; then projects="$projects --project integration --project integration-serial"; fi
-          npx vitest run $projects --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest.json"
+          projects=(--project arch)
+          files=()
+          if [ "$DOCS_ONLY" != true ]; then
+            projects+=(--project integration --project integration-serial)
+            if [[ "$WHOLE_SHARDS" == *'"rest"'* ]]; then
+              mapfile -t files < <(find test/integration -name '*.test.ts' ! -name caveSavedWorld.test.ts | sort)
+              files+=(test/arch/)
+            fi
+          fi
+          npx vitest run "${projects[@]}" "${files[@]}" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest.json"
         env:
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          WHOLE_SHARDS: ${{ needs.changes.outputs.whole_shards }}
           GOVERNANCE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       - if: ${{ !cancelled() }}
         run: node .github/scripts/slowest.mjs --title "Slowest test files (check)" "$RUNNER_TEMP/vitest.json"
@@ -278,7 +288,8 @@ jobs:
           SHARD: ${{ matrix.shard }}
 
   # The metrics-quick shards no merge reads (`matrix whole`; SP7d Task 27e, rulings R47): `metrics-quick`'s steps but the
-  # record upload, under the same check names, so `metrics-merge` does not wait for them.
+  # record upload, under the same check names, so `metrics-merge` does not wait for them. `rest` then runs an integration
+  # file of `check`, which leaves it out exactly when this matrix holds `rest` (SP7f §10).
   metrics-quick-whole:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.whole_shards != '[]'
@@ -311,6 +322,12 @@ jobs:
         run: node .github/scripts/slowest.mjs --tests --title "Slowest test files (metrics-quick $SHARD)" "$RUNNER_TEMP/vitest.json"
         env:
           SHARD: ${{ matrix.shard }}
+      - name: caveSavedWorld, an integration file of `check`
+        if: ${{ !cancelled() && matrix.shard == 'rest' }}
+        run: |
+          npx vitest run --project integration test/integration/caveSavedWorld.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/integration.json"
+      - if: ${{ !cancelled() && matrix.shard == 'rest' }}
+        run: node .github/scripts/slowest.mjs --tests --title "Slowest tests (integration in metrics-quick rest)" "$RUNNER_TEMP/integration.json"
 
   # The merges (SP6b spec §13 Stage 2 item 1; the user's ruling U15): every slice's record from the metrics-quick
   # shards, summed by the sliced metric files (`metricShards.mjs merge`, METRICS_SLICE=merge/n), which run every test and
