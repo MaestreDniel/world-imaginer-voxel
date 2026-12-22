@@ -125,7 +125,9 @@ function ticksSave(sim: FluidSim, name: string): void {
     const ticks = sim.ticksOf(colKeyCx(key), colKeyCz(key));
     let back: unknown;
     try {
-      back = decodeColumnDiff(encodeColumnSections(null, [0, 0], ticks), 1).ticks;
+      const got = decodeColumnDiff(encodeColumnSections(null, [0, 0], ticks), 1).ticks;
+      if (got.length === ticks.length && got.every((t, i) => t.packedPos === ticks[i]!.packedPos && t.dueOffset === ticks[i]!.dueOffset)) continue;
+      back = got;
     } catch (e) {
       back = String(e);
     }
@@ -1867,6 +1869,88 @@ describe('a flow that turns fed or held wakes what it fed (SP7f spec §7.2; the 
     there.add(colKey(9, 0)).add(colKey(8, 0));
     for (let t = 0; t < 500 && sim.nextDue() !== -1; t++) sim.tick();
     expect([sim.nextDue(), sim.parkedCount(), left(w)]).toEqual([-1, 0, 0]);
+  });
+
+  test('small random worlds, one column gone and back: no voxel has two ticks, the worlds rest while it is away, and no wake-up is lost', () => {
+    const WORLDS = 120;
+    const REST = 1_500;
+    const rnd = lcg(1);
+    const draw = (n: number): number => Math.floor(rnd() * n);
+    let waited = 0;
+    for (let n = 0; n < WORLDS; n++) {
+      // Layers of holes and of rooms, x −8 … 7 and z 0 … 4; one or two pairs of cells side by side, each cell under a
+      // small source and beside a permanent one. The class of the water of column (0, 0) is not known while the column is away.
+      const w = createSimWorld({ x0: -16, y0: 0, z0: -16, w: 32, h: 12, d: 32 }, () => STONE);
+      const open = 45 + draw(45);
+      const hole = 8 + draw(25);
+      for (let y = 1; y <= 9; y++) for (let z = 0; z < 5; z++) for (let x = -8; x < 8; x++) if (draw(100) < (y % 3 === 0 ? hole : open)) w.setBlock(x, y, z, AIR);
+      const small: Array<readonly [number, number, number]> = [];
+      const lasting: Array<readonly [number, number, number]> = [];
+      for (let k = 1 + draw(2); k > 0; k--) {
+        const [x, y, z, west] = [draw(12) - 7, 3 + draw(6), 1 + draw(2), draw(2) === 0];
+        for (const vz of [z, z + 1]) {
+          w.setBlock(x, y, vz, AIR);
+          small.push([x, y + 1, vz]);
+          lasting.push(west ? [x - 1, y, vz] : [x, y, vz === z ? z - 1 : z + 2]);
+        }
+      }
+      for (const p of [...lasting, ...small]) w.setFluid(...p, WATER_SOURCE);
+      const is = (l: typeof small, x: number, y: number, z: number): boolean => l.some((p) => p[0] === x && p[1] === y && p[2] === z);
+      // Permanent: what the permanent sources alone would generate.
+      w.generate(Int32Array.from(lasting.filter((p) => !is(small, ...p)), (p) => w.proto.key(...p)));
+      const alone = w.snapshot();
+      w.generate();
+      w.classOf = (x, y, z) => (is(small, x, y, z) || alone.valueAt(x, y, z) !== w.generated(x, y, z) ? CLASS_FINITE : CLASS_PERMANENT);
+      let away = false;
+      let marks = 0;
+      const sim = simOf(w, {
+        classOf: (x, y, z) => (away && x >= 0 ? CLASS_MISSING : w.classOf(x, y, z)), lacked: () => colKey(0, 0), decorated: () => !away,
+        markDirty: () => { marks++; },
+      });
+      const tick = (): number => {
+        const { updates } = sim.tick();
+        ticksSave(sim, `world ${n}`);
+        return updates;
+      };
+      let eighths = w.finiteEighths();
+      const set = (x: number, y: number, z: number, state: number): void => {
+        const before = w.finiteEighths();
+        edit(w, sim, x, y, z, state << 8);
+        eighths += w.finiteEighths() - before;
+      };
+      const walls: Array<readonly [number, number, number]> = [];
+      for (let e = 0; e < 6; e++) {
+        away = draw(3) !== 0;
+        const op = draw(4);
+        if (op === 0 && walls.length > 0) set(...walls.pop()!, AIR);
+        else if (op <= 2) {
+          // A pair's small sources, or one source.
+          const k = draw(small.length);
+          for (const wall of draw(2) === 0 ? [small[k & ~1]!, small[k | 1]!] : [[small, lasting][draw(2)]![k]!]) {
+            set(...wall, STONE);
+            walls.push(wall);
+          }
+        } else {
+          const [x, y, z] = [draw(14) - 7, 1 + draw(8), draw(5)];
+          for (let i = 0; i < 3; i++) if (w.value(Math.min(x + i, 7), y, z) === STONE << 8) set(Math.min(x + i, 7), y, z, AIR);
+        }
+        for (let t = draw(50); t > 0; t--) tick();
+      }
+      // Away for long: at rest within `REST` ticks, it takes no update and marks nothing.
+      away = true;
+      let quiet = 0;
+      for (let t = 0; t < REST && quiet < 10; t++) {
+        marks = 0;
+        quiet = tick() === 0 && marks === 0 ? quiet + 1 : 0;
+      }
+      expect(quiet, `world ${n}: at rest while the column is away`).toBe(10);
+      if (sim.parkedCount() > 0) waited++;
+      away = false;
+      for (let t = 0; t < REST && sim.nextDue() !== -1; t++) tick();
+      expect([sim.nextDue(), sim.parkedCount(), left(w)], `world ${n}: at rest`).toEqual([-1, 0, 0]);
+      expect(w.finiteEighths() + sim.absorbed, `world ${n}: eighths`).toBe(eighths);
+    }
+    expect(waited).toBeGreaterThan(WORLDS / 2);
   });
 });
 
