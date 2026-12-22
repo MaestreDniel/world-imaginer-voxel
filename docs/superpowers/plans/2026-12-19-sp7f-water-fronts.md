@@ -50,7 +50,7 @@ Commands and house rules:
 - **EC check** before any bench or Chrome run: AC online, then 6 and 20 busy threads sampled while busy. 20 threads near 1.3 GHz below 70 °C: STOP for the user's reset.
 - Never use ports 5183, 4190, 4211 or 4173. Never stop a process you did not start.
 - Stage explicit paths, never `.superpowers/`. History is never rewritten. The controller pushes; a merge needs the user's word.
-- **Trailer:** every commit message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (shown once here, not repeated below).
+- **Trailer:** every commit message ends with the two lines `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>` and `Claude-Session: https://claude.ai/code/session_017KT79LVpwX4NXM4qe2rjpL` (shown once here, not repeated below; corrected 2026-12-22: the commits before that day name Opus 5.5 and no session).
 
 ## Expected red in block 2
 

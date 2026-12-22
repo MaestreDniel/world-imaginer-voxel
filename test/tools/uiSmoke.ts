@@ -2223,7 +2223,9 @@ export const SP7F_SEQUENCES: Readonly<Partial<Record<Sp7fPoseId, readonly number
 /**
  * How long an SP7f link waits for its reveals to end (ms), in place of `REVEALS_IDLE_MS`: SP7f's generated runs are
  * longer (spec §5 D1), and at `bigRim`'s place, among amplified's tallest falls, the reveals at RD 12 took about 110 s of
- * SwiftShader's wall clock (Task 22: 2 sets for 35 s, then 1 until 110 s), each frame past the 0.25 s step cap.
+ * SwiftShader's wall clock (Task 22: 2 sets for 35 s, then 1 until 110 s). Most likely because water is revealed one hop
+ * per `REVEAL_TICKS_WATER` (0.25 s) and a frame counts for 0.25 s at most, while SwiftShader's frames take longer; not
+ * traced.
  */
 export const SP7F_REVEALS_IDLE_MS = 180_000;
 

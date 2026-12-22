@@ -363,6 +363,11 @@
  * became `spEntry('SP7e', 'SP7f')`; SP7d's moved lines are read from SP7f's entry (`spEntry('SP7f', 'SP8a')`) by their
  * marker prefixes; `C7.waterWall`'s `activeFrom` reads 'SP7f' (approval I). §14's completeness test lands with item 10
  * at the exit.
+ * SP7f (its spec §16): items 1-6 land with block 2's push (Task 21), items 7-9 at Task 24 with §16's completeness test,
+ * pinned in 'master spec amendments (SP7f §16)', each test title naming its "SP7f spec §16 item n". SP7f's entry is as
+ * built since Task 24: its header and contents are rewritten, and each of its "Received from" lines keeps its text and
+ * ends with its outcome (`SP7F_OUTCOME`), so the earlier describes' pins of those lines add it. SP7e's entry gains a line
+ * after SP7d's, so its Exit, Cut line and MVP line sit one line lower.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -661,6 +666,14 @@ function spEntry(id: SubProjectId, next: SubProjectId): string {
   expect(to, `no ${next} header after ${id} in §10`).toBeGreaterThan(from);
   return text.slice(from, to);
 }
+
+/** SP7f's entry: what became of each "Received from" line, at the line's end (the SP7f spec §16 item 7; Task 24). */
+const SP7F_OUTCOME = {
+  SP7a: ' (Delivered: `C7.waterWall` max 0, read on the rule itself; `wallFront5` runs on to y 46; amended by SP7f.)',
+  SP7b: ' (Delivered: R5 reads 0.2809 on quick and 0.2952 on full, its bound 0.30 unchanged; the distance limit is gone from both fluids, which is the same as resetting it at each fall; `floodedCeiling2` runs on to y −45; amended by SP7f.)',
+  SP7c: ' (Delivered: no limit in the settle or at runtime; saved ticks are kept on every open, not dropped, the SP7f spec §9; amended by SP7f.)',
+  SP7d: ' (Delivered: the limit gone for these spills too; saved ticks are kept on every open, not dropped, the SP7f spec §9; SP7d\'s milestone pass took the place of the one at this SP\'s start; the leg run\'s paths and the barrier\'s first reading, the SP7f spec §17; the module comments corrected; option C not taken, in `docs/backlog.md`; amended by SP7f.)',
+} as const;
 
 describe('master spec amendments (SP3d §12, exit)', () => {
   test('§10\'s SP10 entry hands over only what SP3d did not deliver', () => {
@@ -3596,9 +3609,10 @@ describe('master spec amendments (SP7a §16)', () => {
     // The Exit as built and SP7e's "Received from SP7c" line at SP7c's exit (the SP7c spec §16 items 20-21; rewritten in
     // place by SP7c's Task 49).
     expect(sp7c[5]!.startsWith('- **Exit:** as the SP7c spec §19 ('), 'the SP7c Exit').toBe(true);
-    // One line down since SP7e's "Received from SP7d" line (the SP7d spec §14 item 10; rewritten in place by SP7d).
-    expect(sp7e[9]).toBe('- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).');
-    expect(sp7e[10]).toBe('- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.');
+    // Two lines down since SP7e's "Received from SP7d" and "from SP7f" lines (the SP7d spec §14 item 10, the SP7f spec
+    // §16 item 8; rewritten in place by each).
+    expect(sp7e[10]).toBe('- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).');
+    expect(sp7e[11]).toBe('- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.');
   });
 
   // The exit (Task 56 Step 0, before Task 54's CI runs, rulings P49): none of §18's four items was cut, so item 1's
@@ -4604,10 +4618,11 @@ describe('master spec amendments (SP7b §16)', () => {
     // The Exit as built and SP7e's "Received from SP7c" line at SP7c's exit (the SP7c spec §16 items 20-21; rewritten in
     // place by SP7c's Task 49).
     expect(lines[5]!.startsWith('- **Exit:** as the SP7c spec §19 ('), 'the SP7c Exit').toBe(true);
-    // One line down since SP7e's "Received from SP7d" line (the SP7d spec §14 item 10; rewritten in place by SP7d).
-    expect(eLines[9]).toBe('- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).');
-    expect(eLines[10]).toBe('- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.');
-    expect(eLines.slice(11).join('\n').trim(), 'nothing after the MVP line').toBe('');
+    // Two lines down since SP7e's "Received from SP7d" and "from SP7f" lines (the SP7d spec §14 item 10, the SP7f spec
+    // §16 item 8; rewritten in place by each).
+    expect(eLines[10]).toBe('- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).');
+    expect(eLines[11]).toBe('- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.');
+    expect(eLines.slice(12).join('\n').trim(), 'nothing after the MVP line').toBe('');
   });
 
   test('§10\'s SP7d entry (SP7b spec §16 item 4)', () => {
@@ -4615,7 +4630,7 @@ describe('master spec amendments (SP7b §16)', () => {
     // "Received from SP7a" line are read from SP7f's entry.
     const sp7f = spEntry('SP7f', 'SP8a');
     const lines = sp7f.split('\n');
-    expect(lines[0], 'the SP7f header').toBe('**SP7f — The generated water fronts** (size set by the SP7f spec; SP7d)');
+    expect(lines[0], 'the SP7f header').toBe('**SP7f — The generated water fronts** (M+; SP7d). Spec: `2026-12-19-sp7f-water-fronts-design.md`.');
     expect(lines[1]).toContain('`C7.waterWall`\'s final definition and bound (its row `activeFrom` \'SP7f\', approval I of the SP7d spec)');
     expect(lines[1]).toContain('the coast\'s fill');
     expect(lines[1]).toContain('a `GENERATOR_VERSION` bump');
@@ -4944,7 +4959,7 @@ describe('master spec amendments (SP7b §16)', () => {
   test('§7 as measured in SP7b: reveal.frame, decorate.column, mesh.section and the LR leg, each against the baselines, the bench files and its gate (SP7b spec §16 item 19)', () => {
     const measured = line('- **Measured in SP7b** (amended by SP7b): ');
     // After SP7a's line, before SP7c's (the SP7c spec §16 item 18; rewritten in place by SP7c's Task 47) and the kill criterion.
-    expect(text).toContain(`${line('- **Measured in SP7a** (amended by SP7a): ')}\n${measured}\n${line('- **Measured in SP7c** (amended by SP7c): ')}\n- **Kill criterion:** `);
+    expect(text).toContain(`${line('- **Measured in SP7a** (amended by SP7a): ')}\n${measured}\n${line('- **Measured in SP7c** (amended by SP7c): ')}\n${line('- **Measured in SP7f** (amended by SP7f): ')}\n- **Kill criterion:** `);
     // Each Node row is a bench row; its p50 is the baseline as recorded at the SP7b spec's Task 27 (commit 64cffe0d's
     // test/baselines.json, nsPerEval to 3 decimals in ms). Pinned as literals: every later bench:record rewrites the live
     // file (SP7c Task 39 did), while §7's SP7b line keeps SP7b's figures (SP7c rulings R37).
@@ -5032,7 +5047,7 @@ describe('master spec amendments (SP7b §16)', () => {
     const sp7fLines = sp7fEntry.split('\n');
     const sp7fAt = sp7fLines.findIndex((l) => l.startsWith(SP7B_MOVED));
     expect(sp7fAt, 'SP7f has the moved "Received from SP7b" line').toBeGreaterThan(-1);
-    expect(sp7fLines[sp7fAt]).toBe(`${SP7B_MOVED}R5's margin, as SP7c's line gives it (the coast's fill adds water tops, so R5 is re-read on quick and full with it); the reveal table recomputes with the generator (no SP7b part changes meaning); ${SP7D_OBSERVATION} SP7c's woken spring fronts keep the settle's reach (the SP7c spec §3.3): the reset after a fall changes \`fluidRules.ts\` for the settle and SP7c's permanent flows together.`);
+    expect(sp7fLines[sp7fAt]).toBe(`${SP7B_MOVED}R5's margin, as SP7c's line gives it (the coast's fill adds water tops, so R5 is re-read on quick and full with it); the reveal table recomputes with the generator (no SP7b part changes meaning); ${SP7D_OBSERVATION} SP7c's woken spring fronts keep the settle's reach (the SP7c spec §3.3): the reset after a fall changes \`fluidRules.ts\` for the settle and SP7c's permanent flows together.${SP7F_OUTCOME.SP7b}`);
     expect(sp7fLines[sp7fAt - 1]!.startsWith('- Received from SP7a (via the SP7b split) (moved from SP7d by the SP7d split): '), 'SP7f\'s line follows its "Received from SP7a" line').toBe(true);
     expect(sp7dEntry, 'SP7d keeps no "Received from SP7b" line').not.toContain('- Received from SP7b ');
     // The stretch's note goes to one SP only (the SP7b spec §17: SP7c or SP11), and the drop subsection it points at exists.
@@ -5192,7 +5207,7 @@ describe('master spec amendments (SP7c §16)', () => {
     SP7e: `${FROM_SP7C}lava on SP7c's model at 30 ticks a step: its springs and abyss falls permanent and its pools finite, through the same classifier, whose connection search reads water only (SP7e states whether a lava pool's class follows the same search), cap 14 at runtime, derived as water's 12 is (the SP7c spec §2.3, §3.3); the reactions with \`obsidian\` appended (\`test/stateIds.lock.json\`), the generated contacts at depth resolved under SP7c's update cap with deferral and scoped by F3's connected-front rule, \`A2.contacts\` and the reaction unit tests; the selection tool's ticks: paste, cut and move schedule ticks, the maximum paste of 32,768 under SP7c's update cap, deferred, pasted water already finite (whether a pasted spring stays a spring is SP7e's question; the recommendation passed on: finite); the ghost drawing fluids; a pasted generated waterfall flowing; the current's push (a flow vector from neighbour levels for permanent flows, from the share direction for finite water); "lagos como Minecraft" (one switch with SP7c's classifier, lake → permanent; set at world creation, off by default; the backlog if SP7e grows); the MVP line; the lava bucket's ticks; evaporation of resting thin water (the user's "Evaporación en SP7e" at the drain-pace review: finite water resting at 1/8-2/8 evaporates, each eighth counted as evaporated so the volume's conservation stays exact; SP7c keeps D2's thin layers); finite water's look (the user kept B1's flat tops, "aunque no descarto seguir iterando en un futuro"); a scheduling lever: in the bench's paste leg (L12) the undo and redo keep the sim at its update cap for about 90 s scheduling neighbours that hold no fluid (skip scheduling where no fluid is near); the user's remark at the drain-pace review, ${REMARK}, for its water design.`,
     SP11: `${FROM_SP7C}the D31 note (the SP7c spec D32): the falls spilled by lakes and flooded caves animated at their reveal, which needs D-time arrival tables for phase-1 spills and chained reveal slots (one column's spills overflow the 1,021-entry slot, \`F4.truncatedColumns\`); SP7c's classification is a runtime, first-touch one in the sim worker and gives neither, so the note passes on with SP7b's levers, and after SP7c a touched spill is live water anyway; the section-granular sim remesh lever (the SP7c spec §5.3: L15 did not need it, its flood parts within G1's bounds with whole-column sim remeshes); the presets' simulation distance (Low 4, High 8, Ultra 8, clamped to RD). Firefox's sim cost (the SP7c spec's Exit evidence, "The production check (Task 50)"): in the user's Firefox 161 on the Iris Xe, L15's busy-tick p95 reads 7.02 ms (the largest 2 s window 12.82 ms), about 2.2× Chrome's 3.14 ms on the same machine, recorded, not gated, for the presets and per-browser budgets.`,
     SP12: `${FROM_SP7C}extra lava reactions (via SP7e).`,
-    SP7f: `${FROM_SP7C_MOVED}SP7c's woken spring fronts keep the settle's reach: cap 12 with the horizontal distance accumulating across falls (the SP7c spec §3.3), so the cap-12 staircase cut ("Las cascadas a veces se cortan abruptamente") stays until SP7d's reset after a fall, which changes \`fluidRules.ts\` for the settle and SP7c's permanent flows together; finite spills have no cap at runtime, so a touched lake or cave spill already runs down a staircase until its volume is spent; SP7d's \`GENERATOR_VERSION\` bump drops saved ticks by genKey (the SP7c spec §8.1) while the entries stay; the user's remark at SP7c's drain-pace review, ${REMARK}, holds for SP7d's water design.`,
+    SP7f: `${FROM_SP7C_MOVED}SP7c's woken spring fronts keep the settle's reach: cap 12 with the horizontal distance accumulating across falls (the SP7c spec §3.3), so the cap-12 staircase cut ("Las cascadas a veces se cortan abruptamente") stays until SP7d's reset after a fall, which changes \`fluidRules.ts\` for the settle and SP7c's permanent flows together; finite spills have no cap at runtime, so a touched lake or cave spill already runs down a staircase until its volume is spent; SP7d's \`GENERATOR_VERSION\` bump drops saved ticks by genKey (the SP7c spec §8.1) while the entries stay; the user's remark at SP7c's drain-pace review, ${REMARK}, holds for SP7d's water design.${SP7F_OUTCOME.SP7c}`,
   };
 
   /** M:2013's "Received from SP7a (via the SP7b split)" line at f0806aa2, after its prefix, clause by clause (the SP7c plan's clause rule): 'c' SP7c's, 'e' SP7e's, 'ce' both. */
@@ -5303,7 +5318,7 @@ describe('master spec amendments (SP7c §16)', () => {
 
   test('§10\'s SP7e entry (SP7c spec §16 item 3)', () => {
     const lines = spEntry('SP7e', 'SP7f').split('\n');
-    expect(lines.slice(0, 11)).toEqual([
+    expect(lines.slice(0, 12)).toEqual([
       // The header's deps and the contents' last sentence since the SP7d split (the SP7d spec §14 item 4).
       '**SP7e — Lava and the tools meet the water** (size set by the SP7e spec; SP7d, SP5c)',
       `- The lava sim at about 1/6 of water's speed on SP7c's model (lava springs and abyss falls permanent, lava pools finite); the reactions obsidian, cobblestone and stone, with \`obsidian\` appended as a state and generated contacts at depth resolved; the selection tool's fluid ticks with the maximum paste under the 8k cap; the ghost drawing fluids; a pasted generated waterfall flowing; the current's push; the "lagos como Minecraft" option (to the backlog if SP7e grows, the user's fallback).${SP7D_LAVA_CLASS}`,
@@ -5315,11 +5330,13 @@ describe('master spec amendments (SP7c §16)', () => {
       RECEIVED_FROM_SP7C.SP7e,
       // SP7d's hand-off at its exit (the SP7d spec §14 item 10; its own test pins the text).
       expect.stringMatching(/^- Received from SP7d \(its spec §18; amended by SP7d\): /),
+      // SP7f's hand-off (the SP7f spec §16 item 8; its own test pins the phrases).
+      expect.stringMatching(/^- Received from SP7f \(its spec §16; amended by SP7f\): /),
       '- **Exit:** F1-F3 with lava\'s cases added (no part moves); `A2.contacts` resolved; as the SP7e spec.',
       '- **Cut line:** lava reactions beyond obsidian and cobblestone (→ SP12).',
       '- **MVP line:** after SP7e the app is a complete explorer and editor with caves, entrances and real water.',
     ]);
-    expect(lines.slice(11).join('\n').trim(), 'nothing after the MVP line').toBe('');
+    expect(lines.slice(12).join('\n').trim(), 'nothing after the MVP line').toBe('');
     // Item 3's Contents, verbatim with a capital first letter (before the SP7d spec §14 item 4's sentence).
     const item3 = spec.split('\n').find((l) => l.trimStart().startsWith('- **Contents:** the lava sim at about 1/6 '))?.trim() ?? '';
     expect(`- ${item3.slice('- **Contents:** '.length, '- **Contents:** '.length + 1).toUpperCase()}${item3.slice('- **Contents:** '.length + 1)}${SP7D_LAVA_CLASS}`).toBe(lines[1]);
@@ -5333,12 +5350,13 @@ describe('master spec amendments (SP7c §16)', () => {
   });
 
   test('SP7d\'s entry gains the reset note (SP7c spec §16 item 4)', () => {
-    // The line moved to SP7f's entry by the SP7d split (the SP7d spec §14 item 3), its L3.
+    // The line moved to SP7f's entry by the SP7d split (the SP7d spec §14 item 3), its L4 since SP7f's Deliverable line
+    // (the SP7f spec §16 item 7).
     const sp7d = spEntry('SP7f', 'SP8a');
     const lines = sp7d.split('\n');
-    expect(lines[3]!.startsWith('- Received from SP7b (its spec §17; amended by SP7b) (moved from SP7d by the SP7d split): '), 'SP7f\'s "Received from SP7b" line').toBe(true);
-    expect(lines[3]!.endsWith('SP7c wakes such a front on an edit. SP7c\'s woken spring fronts keep the settle\'s reach (the SP7c spec §3.3): the reset after a fall changes `fluidRules.ts` for the settle and SP7c\'s permanent flows together.'), 'the reset note, after the observation').toBe(true);
-    expect(lines[3]).toContain('SP7c wakes such a front on an edit');
+    expect(lines[4]!.startsWith('- Received from SP7b (its spec §17; amended by SP7b) (moved from SP7d by the SP7d split): '), 'SP7f\'s "Received from SP7b" line').toBe(true);
+    expect(lines[4]!.endsWith('SP7c wakes such a front on an edit. SP7c\'s woken spring fronts keep the settle\'s reach (the SP7c spec §3.3): the reset after a fall changes `fluidRules.ts` for the settle and SP7c\'s permanent flows together.' + SP7F_OUTCOME.SP7b), 'the reset note, after the observation').toBe(true);
+    expect(lines[4]).toContain('SP7c wakes such a front on an edit');
     expect(sp7d).toContain('a `GENERATOR_VERSION` bump');
     expect(SP_DEPS.SP7d).toEqual(['SP7c']);
   });
@@ -5656,8 +5674,8 @@ describe('master spec amendments (SP7c §16)', () => {
 
   test('§7\'s "Measured in SP7c" line: sim.tick, sim.classify, persist.flush.flood and L15, each against its record, the bench file and its gate, and L15 in Firefox as recorded (SP7c spec §16 item 18)', () => {
     const measured = line('- **Measured in SP7c** (amended by SP7c): ');
-    // After SP7b's line, before the kill criterion.
-    expect(text).toContain(`${line('- **Measured in SP7b** (amended by SP7b): ')}\n${measured}\n- **Kill criterion:** `);
+    // After SP7b's line, before SP7f's (the SP7f spec §16 item 7), which the kill criterion follows.
+    expect(text).toContain(`${line('- **Measured in SP7b** (amended by SP7b): ')}\n${measured}\n${line('- **Measured in SP7f** (amended by SP7f): ')}\n- **Kill criterion:** `);
     // Each Node row is a bench row; its p50 is Task 39's recorded baseline.
     const rows: readonly string[] = BENCH_ROWS;
     const p50s: Readonly<Record<string, string>> = { 'sim.tick': SP7C_RECORD.simTick.p50, 'sim.classify': SP7C_RECORD.classify.p50, 'persist.flush.flood': SP7C_RECORD.flushFlood.p50 };
@@ -5757,8 +5775,8 @@ describe('master spec amendments (SP7c §16)', () => {
       } else {
         expect(lines[at - 1]!.startsWith('- Received from '), `${id}'s line follows its other "Received from" lines`).toBe(true);
       }
-      // Only SP7d's own line, at its exit (the SP7d spec §14 item 10), may follow it.
-      const later = lines.slice(at + 1).filter((l) => l.startsWith('- Received from ') && !l.startsWith('- Received from SP7d '));
+      // Only SP7d's and SP7f's own lines, at their exits (the SP7d spec §14 item 10, the SP7f spec §16 item 8), may follow it.
+      const later = lines.slice(at + 1).filter((l) => l.startsWith('- Received from ') && !/^- Received from SP7[df] /.test(l));
       expect(later, `${id}'s line is its last "Received from" line before SP7d's`).toEqual([]);
     }
     // SP7e's line carries the hand-offs the SP7c spec §17 adds after the plan (rulings R47, R59, R62), and none of SP7c's
@@ -5966,17 +5984,20 @@ describe('master spec amendments (SP7d §14)', () => {
   });
 
   test('§10\'s SP7f entry (SP7d spec §14 item 3)', () => {
-    expect(spEntry('SP7f', 'SP8a').trimEnd().split('\n')).toEqual([
-      '**SP7f — The generated water fronts** (size set by the SP7f spec; SP7d)',
-      '- wallFront5 and the fronts of SP7a\'s Task 47 (the SP7a spec §13.9\'s `wallFrontN` links); `C7.waterWall`\'s final definition and bound (its row `activeFrom` \'SP7f\', approval I of the SP7d spec); the coast\'s fill (the SP7b spec §17; Point 3 (a)); the reset of the horizontal distance after a fall; a `GENERATOR_VERSION` bump. SP7d\'s permanent generated bodies follow the same permanent flows, so the reset after a fall applies to their spills too.',
-      `- Received from SP7a (via the SP7b split) (moved from SP7d by the SP7d split): ${M2030_BODY}`,
-      `- Received from SP7b (its spec §17; amended by SP7b) (moved from SP7d by the SP7d split): ${M2031_BODY}`,
-      `- Received from SP7c (its spec §17; amended by SP7c) (moved from SP7d by the SP7d split): ${M2032_FRONTS}`,
+    // As built since SP7f's Task 24 (the SP7f spec §16 item 7, whose test pins the contents and the outcomes).
+    const lines = spEntry('SP7f', 'SP8a').trimEnd().split('\n');
+    expect(lines).toEqual([
+      '**SP7f — The generated water fronts** (M+; SP7d). Spec: `2026-12-19-sp7f-water-fronts-design.md`.',
+      expect.stringMatching(/^- Falls and streams, /),
+      expect.stringMatching(/^- \*\*Deliverable:\*\* "/),
+      `- Received from SP7a (via the SP7b split) (moved from SP7d by the SP7d split): ${M2030_BODY}${SP7F_OUTCOME.SP7a}`,
+      `- Received from SP7b (its spec §17; amended by SP7b) (moved from SP7d by the SP7d split): ${M2031_BODY}${SP7F_OUTCOME.SP7b}`,
+      `- Received from SP7c (its spec §17; amended by SP7c) (moved from SP7d by the SP7d split): ${M2032_FRONTS}${SP7F_OUTCOME.SP7c}`,
       // SP7d's hand-off at its exit (item 10; its own test pins the phrases).
       expect.stringMatching(/^- Received from SP7d \(its spec §18; amended by SP7d\): /),
-      '- **Exit:** as the SP7f spec.',
+      '- **Exit:** as the SP7f spec §15, each criterion with its reading in its §17.',
     ]);
-    expect(headers().find((h) => h.id === 'SP7f')?.paren).toBe('size set by the SP7f spec; SP7d');
+    expect(headers().find((h) => h.id === 'SP7f')?.paren).toBe('M+; SP7d');
     expect(SP_DEPS.SP7f).toEqual(['SP7d']);
     // The marker form keeps MST's "four Received from SP7c lines" (SP7d's, SP7e's, SP11's and SP12's).
     expect(text.split('\n').filter((l) => l.startsWith('- Received from SP7c (its spec §17; amended by SP7c): '))).toHaveLength(4);
@@ -6075,7 +6096,8 @@ describe('master spec amendments (SP7d §14)', () => {
     expect(bench).toContain(`with scripted clicks).${ITEM12_BENCH} It downloads JSON`);
     const cells = line('| G1 |').split(' | ');
     expect(cells.length, 'G1\'s row has three cells').toBe(3);
-    expect(cells[1]!.endsWith(ITEM12_G1)).toBe(true);
+    // SP7f's clause follows it (the SP7f spec §16 item 9).
+    expect(cells[1]).toContain(`${ITEM12_G1}; SP7f re-measures `);
     // The bounds cell unchanged: approval II re-poses the scenario only.
     expect(cells[2]).toContain('the flood leg L15: frame p95 ≤ 16.7 ms, no frame > 33 ms, main thread p95 ≤ 6 ms, the sim\'s busy-tick p95 over the whole flood ≤ 4 ms, edit → visible p95 ≤ 50 ms during the flood (SP7c, LR\'s, P1\'s and G2\'s bounds, the SP7c spec §12.3).');
   });
@@ -6270,5 +6292,59 @@ describe('master spec amendments (SP7f §16)', () => {
       const src = readFileSync(`${ROOT_DIR}src/sim/${f}`, 'utf8').replace(/\n\s*\*\s?/g, ' ');
       for (const t of STALE) expect(src, `${f}: ${t}`).not.toContain(t);
     }
+  });
+
+  test('§10\'s SP7f entry and §7\'s measured line as built; SP7d\'s pass took the place of the start pass (SP7f spec §16 item 7)', () => {
+    const entry = spEntry('SP7f', 'SP8a');
+    const lines = entry.trimEnd().split('\n');
+    // The contents: the generator, the runtime, the saves, the version.
+    for (const t of [
+      '`wallFront5`', '`floodedCeiling2`', '5 × 5', 'the edge rule', '`C7.extraVoxels`', 'the seam parts', 'the coast\'s fill',
+      'the local rule', 'the upstream walk', 'bit 6', 'the waking set', 'saved ticks kept on every open', '`GENERATOR_VERSION` bump (10 → 11',
+    ]) expect(lines[1], `the contents name ${t}`).toContain(t);
+    expect(lines[1]).toContain('SP7d\'s milestone pass of 2026-12-18 at 75228c99, which read the same `src/`, took the place of a pass at this SP\'s start (its spec §10)');
+    expect(lines[2]).toBe('- **Deliverable:** "falls run on to a lake or to level ground, the hollows by the sea are lagoons, and water you touch follows the same rule and comes to rest".');
+    // Each received line ends with its outcome.
+    for (const [from, outcome] of Object.entries(SP7F_OUTCOME)) {
+      const mine = lines.filter((l) => l.startsWith(`- Received from ${from} `));
+      expect(mine, `one "Received from ${from}" line`).toHaveLength(1);
+      expect(mine[0]!.endsWith(outcome), `${from}'s outcome`).toBe(true);
+    }
+    expect(existsSync(`${ROOT_DIR}docs/superpowers/specs/2026-12-19-sp7f-water-fronts-design.md`)).toBe(true);
+    // SP12's pointer to `C7.waterWall`, delivered.
+    expect(sp12Entry()).toContain('the SP7a spec\'s rulings R24 item 1; amended by SP7a) (delivered in SP7f, max 0; amended by SP7f)');
+    // §7's line, literals: every `bench:record` rewrites the live files (SP7c's rulings R37).
+    const measured = line('- **Measured in SP7f** (amended by SP7f): ');
+    for (const t of [
+      '`sim.tick`', 'p50 0.664 ms, p95 1.206 ms, p99 1.701 ms', '`decorate.column`', 'p50 1.204 ms, p99 1.798 ms', 'p99 5.98 ms in the bench and 6.47 ms in plain Node',
+      '41.1 s of CPU and 114.5 MiB', '59.0 s and 176.3 MiB', '6,349.5 ms with 4 workers', '4,447.9 ms with 6',
+    ]) expect(measured, t).toContain(t);
+  });
+
+  test('SP7e receives the runtime rule its lava will use, and the backlog what SP7f leaves (SP7f spec §16 item 8)', () => {
+    const received = spEntry('SP7e', 'SP7f').split('\n').filter((l) => l.startsWith('- Received from SP7f (its spec §16; amended by SP7f): '));
+    expect(received).toHaveLength(1);
+    for (const t of ['the **local rule**', '`localFlow.ts`', 'the upstream walk', '**bit 6**', 'the waking set', 'water only', 'cap 14']) expect(received[0], t).toContain(t);
+    const backlog = readFileSync(`${ROOT_DIR}docs/backlog.md`, 'utf8');
+    const water = backlog.slice(backlog.indexOf('\n## Water\n')).split('\n');
+    for (const head of [
+      '- **Finite water routed around permanent water (', '- **Border passes, for the cuts that remain at chunk borders (', '- **The sea stands above some low lakes (',
+    ]) expect(water.filter((l) => l.startsWith(head)), head).toHaveLength(1);
+  });
+
+  test('§6.4\'s G1 row and §7\'s fill as SP7f left them (SP7f spec §16 item 9)', () => {
+    const cells = line('| G1 |').split(' | ');
+    expect(cells[1]!.endsWith('; SP7f re-measures every gated Chrome cell on its code into `assets/sp7f/` (a gated read takes `assets/sp7f/` when the file is there, else `assets/sp7d/`), the legs and their parts unchanged (the SP7f spec §10, §17; amended by SP7f)')).toBe(true);
+    const fill = THRESHOLDS.G1!.mediumFill4wMs!;
+    expect(fill.max).toBe(7000);
+    expect(cells[2]).toContain(`RD12 fill ≤ ${fill.max! / 1000} s with the 4-worker cap (≤ 6 s until SP7f, the user's decision of 2026-12-22, the SP7f spec's Threshold log; amended by SP7f)`);
+    expect(text).toContain(`  - Wall time ≤ ${fill.max! / 1000} s on the reference laptop with the bench cap of 4 workers and the throttle (≤ 6 s until SP7f, the user's decision of 2026-12-22; amended by SP7f);`);
+    const t = stageOffsets(12).T.length;
+    expect(t).toBe(953);
+    expect(line('- **Fill:** ')).toContain(`(exact sets: T 825 / D 705 / L 593 / mesh 489; amended by SP4a; T ${t} since SP7f's 5 × 5 settle, amended by SP7f)`);
+  });
+
+  test('every SP7f §16 item is pinned in this describe (SP7f spec §16; SP6a\'s P52 helper)', ({ task }) => {
+    expectSectionItemsPinned(task, 'SP7f', '2026-12-19-sp7f-water-fronts-design.md', '## 16. Master spec amendments', '## 17. Exit evidence', 'SP7f spec §16', 9);
   });
 });
