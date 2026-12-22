@@ -84,10 +84,10 @@ const LIVENESS = unitFiles('liveness', 'livenessSp6b', 'livenessSp7a', 'liveness
   'terrainHeap', 'simHandler', 'terrainScatter');
 // SP7d Task 27e (rulings R47): the fifth unit shard, in the job metrics-fast frees: two files of heavy-b, five of
 // liveness (impactMap and select again in the shard with the least summed FILE_COST over the other files) and seven of
-// rest. SP7f Task 7: its new cappedOffers joins, the shard with the least summed FILE_COST.
+// rest. SP7f Task 7: its new cappedOffers joins, the shard with the least summed FILE_COST; Task 23f's simHarness too.
 const HEAVY_C = unitFiles('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth', 'impactMap',
   'select', 'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
-  'cappedOffers');
+  'cappedOffers', 'simHarness');
 
 describe('shardArgs (SP4b spec §1.1)', () => {
   test('the unit table (SP6b Task 58, ruling U14; SP7d Task 27e, rulings R47): heavy-a, heavy-b, heavy-c and liveness are their files, rest excludes each of them', () => {
@@ -109,14 +109,14 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // and its new impactMap and select joined heavy-a, the shard with the least summed FILE_COST (43 heavy files); Task
     // 11's re-read of FILE_COST moves both to liveness: 41 heavy files, 18 liveness files. SP7d Task 27e's heavy-c takes
     // two files of heavy-b, five of liveness and seven of rest: 39 files in heavy-a and heavy-b, 14 in heavy-c, 13 in
-    // liveness. SP7f Task 7's cappedOffers joins heavy-c: 15 there.
+    // liveness. SP7f Task 7's cappedOffers and Task 23f's simHarness join heavy-c: 16 there.
     expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(39);
-    expect(HEAVY_C).toHaveLength(15);
+    expect(HEAVY_C).toHaveLength(16);
     expect(LIVENESS).toHaveLength(13);
     const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
-    expect(new Set(named).size).toBe(67);
+    expect(new Set(named).size).toBe(68);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 67);
+    expect(rest).toHaveLength(2 * 68);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });

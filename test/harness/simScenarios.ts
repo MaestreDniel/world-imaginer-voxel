@@ -794,6 +794,12 @@ export interface StoreSimRun {
    * the dirty set).
    */
   tick(): TickReport & { readonly commit: CommitReport };
+  /**
+   * The proto-only columns a tick's walk or wake asked for, over the run's `tick` calls (SP7f Task 23f): 0 where the
+   * region holds all its ticks read (`assertDecoratedReads`); on a region read from its dump always 0, as every column
+   * there has its final set. A method, as `floodRunOf` spreads the run.
+   */
+  undecoratedReads(): number;
 }
 
 /** What `drain` keeps across ticks now (its grids, its voxel-bit rows and its per-tick pool; `DrainMaps.keptStats`). */
@@ -851,10 +857,14 @@ export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   if (o.diff !== undefined) for (const [key, d] of o.diff) diffs.setColumn(colKeyCx(key), colKeyCz(key), d);
   const scratch = createEditScratch();
   const sampler = createSimSampler(createGenContext(seedFromInput(o.seed), params));
-  // Unlike `buildEngine` (`store.hasFinal`, Task 23a), every column with a proto counts as decorated here, as before
-  // Task 23a: wiring `hasFinal` can move the metric figures this run feeds (the T-only margin of the region), so it
-  // waits for its own measured change (Task 23a review, Minor 1).
-  const decorated = (): boolean => true;
+  let ticking = false;
+  let undecoratedReads = 0;
+  // As `buildEngine` wires it (SP7f Task 23a): below Decorated the store's `generated` is the proto's fluid.
+  const decorated = (cx: number, cz: number): boolean => {
+    if (store.hasFinal(cx, cz)) return true;
+    if (ticking) undecoratedReads++;
+    return false;
+  };
   const perm = createPermanence({
     proto: (cx, cz) => store.proto(cx, cz),
     hasProto: (cx, cz) => store.hasProto(cx, cz),
@@ -900,10 +910,25 @@ export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
       if (cols.size > 0) diffs.markDirty(cols);
     },
     tick() {
-      const r = sim.tick(access.reserve());
-      return { ...r, commit: access.takeCommitted() };
+      ticking = true;
+      try {
+        const r = sim.tick(access.reserve());
+        return { ...r, commit: access.takeCommitted() };
+      } finally {
+        ticking = false;
+      }
     },
+    undecoratedReads: () => undecoratedReads,
   };
+}
+
+/**
+ * Throws when a tick of `run` asked for a column with a proto and no final (`StoreSimRun.undecoratedReads`): the region
+ * is too small for the run, whose figures then depend on where it ends. It must grow by a ring.
+ */
+export function assertDecoratedReads(run: StoreSimRun, label: string): void {
+  const n = run.undecoratedReads();
+  if (n !== 0) throw new Error(`${label}: the ticks asked ${n} times for a column not decorated; the region needs another ring`);
 }
 
 /**
@@ -1034,6 +1059,7 @@ export async function spillRederive(mode: 'scheduleAll' | 'oneEdit'): Promise<Sp
     run.tick();
     ticks++;
   }
+  assertDecoratedReads(run, `spillRederive ${mode}`);
   const edited = mode === 'oneEdit' ? voxelKey(r.edit[0], r.edit[1], r.edit[2]) : -1;
   const changed: Array<[number, number, number, number, number, number]> = [];
   changedVoxelsIn(run, interior, (x, y, z, generated, current) => {
@@ -1506,6 +1532,7 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number } = {})
     }
   }
   const seconds = (performance.now() - t0) / 1000;
+  assertDecoratedReads(run, `runFlood ${run.flood.kind}`);
   if (postDirty.size > 0) ring.post(Float64Array.from(postDirty), (ticks + 1) * msPerTick);
   const atRest = sim.pendingCount() === 0 && sim.columnsWithTicks().length === 0;
   let diffBytes = 0;
@@ -1707,6 +1734,7 @@ function dt1Advance(leg: Dt1Leg, stop: number, before: (t: number) => void = () 
 /** `leg` at `DT1_SIM_TICKS`: every edit applied, and its state's `simStateHash`. */
 function dt1Hash(leg: Dt1Leg): string {
   if (leg.next < DT1_SIM_EDITS.length) throw new Error(`runDt1Sim: ${DT1_SIM_EDITS.length - leg.next} edits not applied by tick ${DT1_SIM_TICKS}`);
+  assertDecoratedReads(leg.run, 'runDt1Sim');
   return simStateHash(leg.run.diffs, leg.run.sim, leg.run.genKey);
 }
 
