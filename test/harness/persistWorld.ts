@@ -1,6 +1,6 @@
 /**
- * A saved world opened in process on the real stack (SP5b spec §6.1, `persist.metric.ts`; as `edit.metric.ts`'s E5):
- * the page's open of `/?world=<id>` (§3.4), its edit path, block history, hotbar, places, apply control with the
+ * A saved world opened in process on the real stack (SP5b spec §6.1, `persist.metric.ts` and `persistCopies.metric.ts`;
+ * as `edit.metric.ts`'s E5): the page's open of `/?world=<id>` (§3.4), its edit path, block history, hotbar, places, apply control with the
  * modification mode and its backup, and its autosave, over a `MemoryKV` the caller owns, so E2-E7 save, reload, abort
  * and copy worlds through the code the page runs.
  *
@@ -235,7 +235,7 @@ export async function openPersistWorld(o: {
   /**
    * Lets the sim tick as the page does (`startSim`'s first `simResume` at the reveal, SP7c spec §5.1); default
    * false: no `simResume`, no tick (the users comparing exact entries: `caveSavedWorld.test.ts` but its version 10
-   * world's run, `clipboard.metric.ts`, `persist.metric.ts`).
+   * world's run, `clipboard.metric.ts`, `persist.metric.ts`, `persistCopies.metric.ts`).
    */
   simResume?: boolean;
 }): Promise<PersistWorld> {

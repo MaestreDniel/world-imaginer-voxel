@@ -30,7 +30,8 @@ export const SHARDS = {
   // clipboard.metric.ts (one region thread; SP7b Task 38's lever, rulings R42), DT1 (region.metric.ts) and its sim part
   // (dt1Sim.metric.ts; SP7c Task 41b, rulings R40, out of `rest`, which ran 5:53 in CI run 48134738565).
   'caves-clipboard-dt1': [`${DIR}/caves.metric.ts`, `${DIR}/clipboard.metric.ts`, `${DIR}/region.metric.ts`, `${DIR}/dt1Sim.metric.ts`],
-  // persist.metric.ts (one region thread) first by its cost, edit.metric.ts and the single-threaded files beside it.
+  // persistCopies.metric.ts and persist.metric.ts (one region thread each; one file until SP7f §10) first by their cost,
+  // edit.metric.ts and the single-threaded files beside them.
   rest: null,
 };
 

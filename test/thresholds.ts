@@ -351,9 +351,9 @@ export const THRESHOLDS: ThresholdTable = {
     truncatedColumns: { max: 0, activeFrom: 'SP7b' }, endFaces: { max: 0, activeFrom: 'SP7b' }, capOverlap: { max: 0, activeFrom: 'SP7b' },
   },
   // SP5b spec §6.1 (D28): the codec, `.wiworld`, reload, aborted-flush, older-generator and backup, and per-world parts
-  // (`persist.metric.ts`), every tier. SP5c spec §10.1 (D27): E3's paste part, pastes, a move and a cut undone and redone,
-  // across a reload, the clipboard across a reload and into another world, and a leave right after a maximum paste
-  // (`clipboard.metric.ts`, `.out/E3.paste.json`), every tier.
+  // (`persist.metric.ts`; E6 and E7 in `persistCopies.metric.ts` since SP7f), every tier. SP5c spec §10.1 (D27): E3's
+  // paste part, pastes, a move and a cut undone and redone, across a reload, the clipboard across a reload and into
+  // another world, and a leave right after a maximum paste (`clipboard.metric.ts`, `.out/E3.paste.json`), every tier.
   E1: { roundTripFailures: { max: 0, activeFrom: 'SP5b' }, canonicalFailures: { max: 0, activeFrom: 'SP5b' }, rejectFailures: { max: 0, activeFrom: 'SP5b' } },
   E2: { roundTripMismatches: { max: 0, activeFrom: 'SP5b' }, regionHashMismatches: { max: 0, activeFrom: 'SP5b' } },
   E3: {

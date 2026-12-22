@@ -225,7 +225,12 @@ function scanDynamicImports(code: string, push: (spec: string, kind: EdgeKind, t
   }
 }
 
-export function extractEdges(path: string, raw: string): Edge[] {
+/** A JS file's two texts: `code` without its comments, `inert` without its string and template contents too. */
+interface JsTexts { code: string; inert: string }
+const jsTextsOf = (raw: string): JsTexts => ({ code: blankJs(raw, { strings: false }), inert: blankJs(raw, { strings: true }) });
+
+/** `texts`: a JS file's texts when the caller has them (`scanFile`), so each file is blanked once per text. */
+export function extractEdges(path: string, raw: string, texts?: JsTexts): Edge[] {
   const ext = extname(path).toLowerCase();
   const edges: Edge[] = [];
   const push = (spec: string, kind: EdgeKind, text: string, index: number) => edges.push({ spec, kind, line: lineAt(text, index) });
@@ -241,12 +246,11 @@ export function extractEdges(path: string, raw: string): Edge[] {
     return edges;
   }
   if (!JS_EXTS.has(ext)) return edges;
-  const code = blankJs(raw, { strings: false });
+  const { code, inert } = texts ?? jsTextsOf(raw);
   // `code` only blanks comments, so import-like text sitting inside a string or template
   // literal (outside any `${}` interpolation) still reads as a match. `inert` additionally
   // blanks string/template contents, so comparing the two tells real code from string text:
   // a position that differs between them was blanked only because it lives inside a string.
-  const inert = blankJs(raw, { strings: true });
   const isReal = (index: number) => code[index] === inert[index];
   for (const m of code.matchAll(/\bimport\s+(type\s+)?(?![('"])[^;'"`]*?\bfrom\s*(['"])([^'"\n]+)\2/g)) {
     if (isReal(m.index)) push(m[3]!, m[1] ? 'type' : 'value', code, m.index);
@@ -294,17 +298,17 @@ export function listFiles(root: string, dir: string, exts: readonly string[], ex
 export function scanFile(root: string, path: string): ScannedFile {
   const raw = readFileSync(join(root, path), 'utf8');
   const ext = extname(path).toLowerCase();
-  const isJs = JS_EXTS.has(ext);
-  const commentsOnly = isJs ? blankJs(raw, { strings: false })
+  const js = JS_EXTS.has(ext) ? jsTextsOf(raw) : undefined;
+  const commentsOnly = js ? js.code
     : ext === '.css' || SHADER_EXTS.has(ext) ? blankBlock(raw, '/*', '*/')
     : ext === '.html' ? blankBlock(raw, '<!--', '-->') : raw;
   return {
     path,
     layer: layerOf(path),
     raw,
-    code: isJs ? blankJs(raw, { strings: true }) : commentsOnly,
+    code: js ? js.inert : commentsOnly,
     codeKeepStrings: commentsOnly,
-    edges: extractEdges(path, raw),
+    edges: extractEdges(path, raw, js),
   };
 }
 

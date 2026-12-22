@@ -41,7 +41,7 @@ describe('costOrder', () => {
 describe('FILE_COST (CI runs 46070335203 #1-#3 and 46082054948, each file\'s median)', () => {
   test('every key names a file on disk and a project of vitest.config.ts', () => {
     const projects = (config.test?.projects ?? []).flatMap((p) => (typeof p === 'object' && 'test' in p ? [p.test?.name] : []));
-    expect(projects).toEqual(expect.arrayContaining(['unit', 'metrics-quick', 'metrics-fast']));
+    expect(projects).toEqual(expect.arrayContaining(['unit', 'metrics-quick', 'metrics-fast', 'integration', 'integration-serial']));
     const keys = Object.keys(FILE_COST);
     expect(keys.length).toBeGreaterThan(0);
     for (const k of keys) {
@@ -68,6 +68,20 @@ describe('FILE_COST (CI runs 46070335203 #1-#3 and 46082054948, each file\'s med
     expect(rest).toContain('test/metrics/noise.metric.ts');
     const params = FILE_COST[`metrics-quick:${PARAMS}`]!;
     for (const f of rest) expect(FILE_COST[`metrics-quick:${f}`] ?? 0, f).toBeLessThan(params);
+  });
+});
+
+describe('the integration files (SP7f §10, lever 3)', () => {
+  const SERIAL = ['abort', 'fieldSlice', 'fieldSliceCalibration'];
+  const files = readdirSync(join(ROOT, 'test/integration')).filter((f) => f.endsWith('.test.ts')).map((f) => f.replace('.test.ts', ''));
+
+  test('their costs sit under the project that runs each, and `check` starts the longest first', () => {
+    const keyOf = (n: string): string => `integration${SERIAL.includes(n) ? '-serial' : ''}:test/integration/${n}.test.ts`;
+    const known = Object.keys(FILE_COST).filter((k) => k.startsWith('integration'));
+    // A file added later runs after these until its cost is read: it needs no entry here.
+    expect(known.filter((k) => !files.map(keyOf).includes(k))).toEqual([]);
+    expect(costOrder(known, FILE_COST).slice(0, 5).map((i) => known[i]!.replace(/^.*\/(\w+)\.test\.ts$/, '$1')))
+      .toEqual(['apply', 'streaming', 'edit', 'caveSavedWorld', 'region']);
   });
 });
 

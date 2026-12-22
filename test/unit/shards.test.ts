@@ -30,7 +30,7 @@
  * in `check`.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,6 +44,7 @@ import {
 import { SHARDS } from '../../.github/scripts/unitShards.mjs';
 import { cavePartSites, caveSites } from '../harness/caveSites';
 import { FILE_COST } from '../harness/fileCost';
+import { findMetricCalls } from '../harness/metricCalls';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -84,10 +85,12 @@ const LIVENESS = unitFiles('liveness', 'livenessSp6b', 'livenessSp7a', 'liveness
   'terrainHeap', 'simHandler', 'terrainScatter');
 // SP7d Task 27e (rulings R47): the fifth unit shard, in the job metrics-fast frees: two files of heavy-b, five of
 // liveness (impactMap and select again in the shard with the least summed FILE_COST over the other files) and seven of
-// rest. SP7f Task 7: its new cappedOffers joins, the shard with the least summed FILE_COST.
-const HEAVY_C = unitFiles('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth', 'impactMap',
-  'select', 'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
-  'cappedOffers');
+// rest. SP7f Task 7: its new cappedOffers joins, the shard with the least summed FILE_COST; Task 23f's simHarness too.
+// SP7f §10 (Task 26a, lever 5): decorateStage, regionHarness and surfaceScatter join from rest, whose job projected
+// about 5:12 on an EPYC 7763; impactMap and select leave for rest, by FILE_COST's re-read the least summed without them.
+const HEAVY_C = unitFiles('livenessSp7aWater', 'workerPool', 'livenessCaveBiomes', 'relight', 'riverMouth',
+  'goldens.sp7a', 'goldens.sp6b', 'goldens.sp3e', 'livenessBands', 'carve', 'caveTerms', 'refsSettle',
+  'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter');
 
 describe('shardArgs (SP4b spec §1.1)', () => {
   test('the unit table (SP6b Task 58, ruling U14; SP7d Task 27e, rulings R47): heavy-a, heavy-b, heavy-c and liveness are their files, rest excludes each of them', () => {
@@ -109,14 +112,15 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // and its new impactMap and select joined heavy-a, the shard with the least summed FILE_COST (43 heavy files); Task
     // 11's re-read of FILE_COST moves both to liveness: 41 heavy files, 18 liveness files. SP7d Task 27e's heavy-c takes
     // two files of heavy-b, five of liveness and seven of rest: 39 files in heavy-a and heavy-b, 14 in heavy-c, 13 in
-    // liveness. SP7f Task 7's cappedOffers joins heavy-c: 15 there.
+    // liveness. SP7f Task 7's cappedOffers and Task 23f's simHarness join heavy-c: 16 there;
+    // Task 26a's lever 5 brings three of rest and gives impactMap and select back to it: 17.
     expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(39);
-    expect(HEAVY_C).toHaveLength(15);
+    expect(HEAVY_C).toHaveLength(17);
     expect(LIVENESS).toHaveLength(13);
     const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
-    expect(new Set(named).size).toBe(67);
+    expect(new Set(named).size).toBe(69);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 67);
+    expect(rest).toHaveLength(2 * 69);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });
@@ -148,7 +152,8 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       // SP7c spec §1 (lever 1): U2's leaf range 1/2 (`METRICS_U2_PART`); 0/2, with U4, in `region-params`.
       'caves-presets-params': { files: [C, PARAMS], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/2' } },
       'caves-biomes-edit': { files: [C, m('edit')], env: { METRICS_CAVE_GROUPS: 'biomes' } },
-      'persist-render': [m('persist'), m('render'), m('g1')],
+      // SP7f §10 (lever 2): E6 and E7 in a file of their own, so no worker is held by the whole of E1-E7.
+      'persist-render': [m('persist'), m('persistCopies'), m('render'), m('g1')],
       'region-params': { files: [m('region'), PARAMS], env: { METRICS_U2_PART: '0/2' } },
       rest: null,
     });
@@ -190,7 +195,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     for (const f of [T, C, W, PARAMS, F2]) expect(rest.filter((a) => a === f), f).toHaveLength(1);
     expect(rest).not.toContain('test/metrics/noise.metric.ts');
     expect(rest).not.toContain('test/metrics/fluidSim.metric.ts');
-    expect(rest).toHaveLength(2 * 15);
+    expect(rest).toHaveLength(2 * 16);
   });
 
   test('the caves\' default-group part beside another file is the split\'s smallest (SP7d Task 11d, rulings R24): `caves` alone holds the four costliest regions, the rider the two cheapest', () => {
@@ -237,7 +242,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(r.stdout).toMatch(/^caves: test\/metrics\/caves\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves-presets-params: test\/metrics\/caves\.metric\.ts test\/metrics\/params\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^caves-biomes-edit: test\/metrics\/caves\.metric\.ts test\/metrics\/edit\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^persist-render: test\/metrics\/g1\.metric\.ts test\/metrics\/persist\.metric\.ts test\/metrics\/render\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^persist-render: test\/metrics\/g1\.metric\.ts test\/metrics\/persist\.metric\.ts test\/metrics\/persistCopies\.metric\.ts test\/metrics\/render\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^region-params: test\/metrics\/params\.metric\.ts test\/metrics\/region\.metric\.ts$/m);
     expect(r.stdout).not.toMatch(/^rest: .*params\.metric\.ts/m);
     expect(r.stdout).toMatch(/shards cover the \d+ metrics-quick files exactly once/);
@@ -255,10 +260,12 @@ describe('shardArgs (SP4b spec §1.1)', () => {
       '--exclude', 'test/metrics/terrain.metric.ts', '--exclude', 'test/metrics/surface.metric.ts', '--exclude', 'test/metrics/caves.metric.ts',
       '--exclude', 'test/metrics/clipboard.metric.ts', '--exclude', 'test/metrics/region.metric.ts', '--exclude', 'test/metrics/dt1Sim.metric.ts',
     ]);
-    // persist.metric.ts (one region thread) runs in `rest`, first by its cost, beside rest's single-threaded files.
-    expect(shardArgs(FAST_SHARDS, 'rest')).not.toContain('test/metrics/persist.metric.ts');
+    // persistCopies.metric.ts and persist.metric.ts (one region thread each; one file until SP7f §10) run in `rest`, first
+    // by their cost, beside rest's single-threaded files.
+    for (const f of ['persist', 'persistCopies']) expect(shardArgs(FAST_SHARDS, 'rest'), f).not.toContain(`test/metrics/${f}.metric.ts`);
     expect(existsSync(`${ROOT}test/metrics/caves.metric.ts`)).toBe(true);
     expect(existsSync(`${ROOT}test/metrics/persist.metric.ts`)).toBe(true);
+    expect(existsSync(`${ROOT}test/metrics/persistCopies.metric.ts`)).toBe(true);
     expect(existsSync(`${ROOT}test/metrics/clipboard.metric.ts`)).toBe(true);
   });
 
@@ -270,6 +277,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(coverageProblems({ project: 'metrics-fast', shards: FAST_SHARDS, all: onDisk, onDisk, listed })).toEqual([]);
     expect(listed.rest!.length).toBe(onDisk.length - 6);
     expect(listed.rest).toContain('test/metrics/persist.metric.ts');
+    expect(listed.rest).toContain('test/metrics/persistCopies.metric.ts');
     expect(listed.rest).toContain('test/metrics/edit.metric.ts');
   });
 });
@@ -343,6 +351,19 @@ describe('SP7d Task 27e (rulings R47): every (file, part) that ran before still 
     // Every metric file runs; one that reads no shard variable, once.
     for (const f of onDisk.filter((x) => READS[x] === undefined)) expect(after.filter((p) => p.split('|')[0] === f), f).toEqual([f]);
     expect(new Set(after.map((p) => p.split('|')[0]))).toEqual(new Set(onDisk));
+  });
+
+  test('persist.metric.ts\'s split (SP7f §10): E1-E7 measure the parts they did, E1-E4 and E5\'s flush part in persist.metric.ts, E6 and E7 in persistCopies.metric.ts', () => {
+    const calls = findMetricCalls(ROOT).filter((c) => [m('persist'), m('persistCopies')].includes(c.file));
+    expect(calls.map((c) => [c.file, c.id, c.parts])).toEqual([
+      [m('persist'), 'E1', ['roundTripFailures', 'canonicalFailures', 'rejectFailures']],
+      [m('persist'), 'E2', ['roundTripMismatches', 'regionHashMismatches']],
+      [m('persist'), 'E3', ['reloadHashMismatches', 'reloadStateMismatches']],
+      [m('persist'), 'E4', ['abortedFlushInconsistent', 'crashedFlushInconsistent', 'lostAfterRetry']],
+      [m('persist'), 'E5', ['flushStale', 'flushLightMismatches']],
+      [m('persistCopies'), 'E6', ['olderGeneratorWrong', 'backupMissing', 'backupSpurious']],
+      [m('persistCopies'), 'E7', ['crossWorldLeaks', 'deleteLeftovers', 'perWorldStateWrong', 'remapMismatches']],
+    ]);
   });
 
   test('metrics-fast and unit: every file on disk in exactly one shard, with no env', () => {
@@ -769,7 +790,10 @@ describe('the selection (SP7d §7.1, D22)', () => {
     };
     const upload = steps('metrics-quick').filter((s) => s.includes('actions/upload-artifact@'));
     expect(upload).toHaveLength(1);
-    expect(steps('metrics-quick-whole')).toEqual(steps('metrics-quick').filter((s) => !upload.includes(s)).map((s) => s.replace('\n        id: shard', '')));
+    // Its two steps of `rest` alone run an integration file of `check` (SP7f §10, lever 6; below).
+    const ofRest = steps('metrics-quick-whole').filter((s) => s.includes("matrix.shard == 'rest'"));
+    expect(ofRest).toHaveLength(2);
+    expect(steps('metrics-quick-whole').filter((s) => !ofRest.includes(s))).toEqual(steps('metrics-quick').filter((s) => !upload.includes(s)).map((s) => s.replace('\n        id: shard', '')));
   });
 
   test('ci.yml caches the regions of exactly the shards whose files dump them (SP7d Task 27e)', () => {
@@ -796,23 +820,122 @@ describe('the selection (SP7d §7.1, D22)', () => {
     expect(dumping(FAST_SHARDS)).toEqual(Object.keys(FAST_SHARDS).filter((n) => n !== 'terrain-surface'));
   });
 
+  /** The steps of a ci.yml job, each its text from the `- ` on. */
+  const stepsOf = (name: string): string[] => {
+    const job = jobOf(name);
+    return job.slice(job.indexOf('    steps:\n')).split(/\n(?= {6}- )/).slice(1);
+  };
+  /** The script of a step's `run: |` block. */
+  const scriptOf = (step: string): string => /\n? {8}run: \|\n((?: {10}.*\n?|\n)+)/.exec(step)![1]!.replace(/^ {10}/gm, '');
+  /** `check`'s step that runs the three shard checks and the build at once (SP7f §10, lever 4). */
+  const TABLES_AND_BUILD = '      - name: shard tables and build\n';
+  const STARTED: ReadonlyArray<readonly [string, string]> = [
+    ...['unitShards', 'fastShards', 'metricShards'].map((t) => [t, `node .github/scripts/${t}.mjs check`] as const), ['build', 'npm run build'],
+  ];
+
   test('the three table checks run once, in `check` after npm ci, on the docs-only and the full path; changes.mjs --self-test stays in `changes`; no setup-node caches npm (SP7d Task 27e, rulings R47)', () => {
-    const check = linesOf(jobOf('check'));
-    const install = check.indexOf('npm ci');
+    const steps = stepsOf('check');
+    const install = steps.findIndex((s) => linesOf(s).includes('npm ci'));
     expect(install).toBeGreaterThan(0);
-    for (const table of ['unitShards', 'fastShards', 'metricShards']) {
-      const line = `- run: node .github/scripts/${table}.mjs check`;
-      const at = check.indexOf(line);
-      expect(at, table).toBeGreaterThan(install);
-      // A step of its own with no `if:`: both paths run it.
-      expect(check[at + 1], table).toMatch(/^(- |#)/);
-      expect(CI.split(line), `${table}: once in ci.yml`).toHaveLength(2);
+    const at = steps.findIndex((s) => s.startsWith(TABLES_AND_BUILD));
+    expect(at).toBeGreaterThan(install);
+    // No `if:`: both paths run it.
+    expect(steps[at]).not.toMatch(/^ {8}if:/m);
+    for (const [name, command] of STARTED) {
+      expect(linesOf(steps[at]!), name).toContain(`start ${name} ${command}`);
+      expect(CI.split(command), `${command}: once in ci.yml`).toHaveLength(2);
     }
     expect(linesOf(jobOf('changes'))).toContain('node .github/scripts/changes.mjs --self-test');
     expect(CI).not.toMatch(/^\s*cache: npm$/m);
     const setups = CI.split(/uses: actions\/setup-node@v\d+\n/).slice(1);
     expect(setups.length).toBeGreaterThanOrEqual(7);
     for (const s of setups) expect(s).toMatch(/^ {8}with:\n {10}node-version-file: \.nvmrc\n {10}package-manager-cache: false\n/);
+  });
+
+  test('`check` runs the shard checks and the build at once (SP7f §10, lever 4): each waited for, its log whole under its name, the step red when any is red, in every position', () => {
+    const script = scriptOf(stepsOf('check').find((s) => s.startsWith(TABLES_AND_BUILD))!);
+    const names = STARTED.map(([name]) => name);
+    const tmp = mkdtempSync(join(tmpdir(), 'check-step-'));
+    try {
+      // `node` and `npm` as one stub: it waits for the other three to be started (so a sequential step fails), prints two
+      // lines around that, and fails when `RED` names it. The first started ends last.
+      const stub = `#!/bin/bash
+case "$1" in run) name=build ;; *) name=$(basename "$1" .mjs) ;; esac
+echo "$name: $*"
+: > "$MEET/$name"
+for ((i = 0; i < 100; i++)); do [ "$(ls "$MEET" | wc -l)" = 4 ] && break; sleep 0.05; done
+[ "$(ls "$MEET" | wc -l)" = 4 ] || { echo "$name: alone"; exit 9; }
+[ "$name" = unitShards ] && sleep 0.3
+echo "$name: last line" >&2
+case " $RED " in *" $name "*) exit 3 ;; esac
+`;
+      for (const f of ['node', 'npm']) writeFileSync(join(tmp, f), stub, { mode: 0o755 });
+      const step = (red: readonly string[]): { status: number | null; out: string } => {
+        const run = mkdtempSync(join(tmp, 'run-'));
+        const meet = mkdtempSync(join(tmp, 'meet-'));
+        // As the runner starts a step with no `shell:`.
+        const r = spawnSync('bash', ['-e', '-c', script], { env: { PATH: `${tmp}:${process.env.PATH}`, RUNNER_TEMP: run, MEET: meet, RED: red.join(' ') }, encoding: 'utf8' });
+        return { status: r.status, out: r.stdout };
+      };
+      for (const red of [[], ...names.map((n) => [n]), ['unitShards', 'build']]) {
+        const { status, out } = step(red);
+        expect(status, `red: ${red.join(' ')}\n${out}`).toBe(red.length > 0 ? 1 : 0);
+        const logs = STARTED.map(([name, command]) =>
+          `::group::${name}\n${name}: ${command.replace(/^\w+ /, '')}\n${name}: last line\n::endgroup::\n${red.includes(name) ? `::error::${name} failed (exit 3)\n` : ''}`);
+        expect(out).toBe(logs.join(''));
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('`caveSavedWorld.test.ts` runs exactly once on every push that runs integration: in quick `rest` when the matrix holds it, else in `check` (SP7f §10, lever 6)', () => {
+    const CAVE = 'test/integration/caveSavedWorld.test.ts';
+    const integration = readdirSync(`${ROOT}test/integration`, { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.test.ts')).map((f) => `test/integration/${f}`).sort();
+    expect(integration).toContain(CAVE);
+    const check = stepsOf('check').find((s) => s.startsWith('      - name: vitest arch and integration\n'))!;
+    // The list `check` reads is the one the quick job's matrix is made of.
+    expect(linesOf(check)).toContain('WHOLE_SHARDS: ${{ needs.changes.outputs.whole_shards }}');
+    const rest = stepsOf('metrics-quick-whole').find((s) => s.includes(CAVE))!;
+    // Also after a red metric, as `check` would have run it.
+    expect(linesOf(rest)).toContain("if: ${{ !cancelled() && matrix.shard == 'rest' }}");
+    const tmp = mkdtempSync(join(tmpdir(), 'cave-step-'));
+    try {
+      writeFileSync(join(tmp, 'npx'), '#!/bin/bash\nprintf "%s\\n" "$@" > "$ARGS"\n', { mode: 0o755 });
+      /** The integration files a step's vitest run takes, by its projects and its file filters (none: every file). */
+      const ran = (script: string, env: Record<string, string>): { arch: boolean; files: string[] } => {
+        const args = join(tmp, 'args');
+        const r = spawnSync('bash', ['-e', '-c', script], { cwd: ROOT, env: { PATH: `${tmp}:${process.env.PATH}`, RUNNER_TEMP: tmp, ARGS: args, ...env }, encoding: 'utf8' });
+        expect(r.status, r.stderr).toBe(0);
+        const argv = readFileSync(args, 'utf8').trimEnd().split('\n');
+        expect(argv.slice(0, 2)).toEqual(['vitest', 'run']);
+        // `integration` sets its own `exclude`, so vitest ignores `--exclude` there: the file is left out by naming the others.
+        expect(argv).not.toContain('--exclude');
+        const projects = argv.filter((_, i) => argv[i - 1] === '--project');
+        const filters = argv.slice(2).filter((a, i, l) => !a.startsWith('--') && l[i - 1] !== '--project');
+        const taken = (f: string): boolean => filters.length === 0 || filters.some((x) => f.includes(x));
+        if (projects.includes('integration') && projects.length > 1) expect(projects).toContain('integration-serial');
+        return { arch: projects.includes('arch') && taken('test/arch/any.test.ts'), files: projects.includes('integration') ? integration.filter(taken) : [] };
+      };
+      const push = (selected: 'all' | string[], docsOnly = false): string[] => {
+        const whole = matrixOf(METRIC_SHARDS, selected, onDiskMetrics, 'whole');
+        const inCheck = ran(scriptOf(check), { DOCS_ONLY: String(docsOnly), WHOLE_SHARDS: JSON.stringify(whole) });
+        expect(inCheck.arch).toBe(true);
+        const inRest = whole.includes('rest') && !docsOnly ? ran(scriptOf(rest), {}).files : [];
+        expect(inRest).toEqual(whole.includes('rest') && !docsOnly ? [CAVE] : []);
+        return [...inCheck.files, ...inRest].sort();
+      };
+      // A full pass; no metric file; one of quick `rest`; one of another whole shard; each metric file alone.
+      for (const selected of ['all', [], ['test/metrics/noise.metric.ts'], ['test/metrics/region.metric.ts'], ...onDiskMetrics.map((f) => [f])] as const) {
+        expect(push(selected as 'all' | string[]), String(selected)).toEqual(integration);
+      }
+      // Docs-only: no integration file, as before.
+      expect(push([], true)).toEqual([]);
+      expect(push('all', true)).toEqual([]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   test('ci-ok names both quick jobs\' results and lists, and its script fails on each job failed, cancelled or wrongly skipped (SP7d Task 27e, rulings R47)', () => {
@@ -847,7 +970,7 @@ describe('the selection (SP7d §7.1, D22)', () => {
 describe('SP7d\'s levers (its spec §7.1)', () => {
   // SP7d's new unit files, placed by Task 11 once trial D's cold runs re-read FILE_COST's unit entries (rulings R14):
   // in the shard with the least summed FILE_COST over the other files, both at once as unknown files are placed; with
-  // Task 27e's fifth shard, that is heavy-c.
+  // Task 27e's fifth shard, that was heavy-c, and by SP7f's re-read (Task 26a) it is rest.
   const PLACED_BY_SP7D = unitFiles('impactMap', 'select');
 
   test('every unit file FILE_COST does not know sits in the shard with the least summed FILE_COST; SP7d\'s impactMap and select in the least over the other files (SP7d §7.1 lever C; Task 11\'s re-read)', () => {

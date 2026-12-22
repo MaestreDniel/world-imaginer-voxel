@@ -129,8 +129,8 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/unit/detMath.test.ts': ['src/core/detMath.ts'],
   'test/unit/detmathOracle.test.ts': ['test/fixtures/detmath-oracle.json'],
   'test/unit/diffCodec.test.ts': ['test/fixtures/columnDiffV1.json'],
-  // Every FILE_COST key names a file on disk, the metric and the unit files (SP7d Task 27a, review selector-ci-3).
-  'test/unit/fileCost.test.ts': ['test/metrics/', 'test/unit/'],
+  // Every FILE_COST key names a file on disk, the metric, unit (SP7d Task 27a, review selector-ci-3) and integration files.
+  'test/unit/fileCost.test.ts': ['test/integration/', 'test/metrics/', 'test/unit/'],
   'test/unit/goldens.sp1.test.ts': [GOLDENS],
   'test/unit/goldens.sp2a.test.ts': [GOLDENS],
   'test/unit/goldens.sp3a.test.ts': [GOLDENS],

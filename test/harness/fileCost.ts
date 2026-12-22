@@ -15,8 +15,9 @@ const costs = (project: string, dir: string, suffix: string, seconds: Record<str
 /**
  * Seconds per `'<project>:<repo-relative file>'`: each file's median over CI runs 46070335203 #1-#3 and 46082054948
  * (recon-obligations §2.1, the vitest reporter's per-file times in the job logs), for every metrics-quick, metrics-fast
- * and unit file those logs list. A file run by several jobs of a run (terrain and surface by profile and slice,
- * waterfalls by slice, caves by group) counts its longest there; `metrics-merge`, which generates nothing, is left out.
+ * and unit file those logs list, and since SP7f for the integration files (their own run, named there). A file run by
+ * several jobs of a run (terrain and surface by profile and slice, waterfalls by slice, caves by group) counts its
+ * longest there; `metrics-merge`, which generates nothing, is left out.
  * The times are contended ones (3 vitest workers on a 4-CPU runner), so they order files and do not add up to a job.
  * Re-measured from the job logs when the shards move a long file; a new file runs after the known ones until then.
  * The entries re-read since are named in the comments above them, each with its own runs (SP7c Task 3's review,
@@ -54,9 +55,16 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // `metricShards.mjs`. `surface` holds `islandBranchOnGround` alone since Task 27d (S1-S3, B4 and B2 run in
     // `terrain`): 12.5 s, the median over the six full passes 50002926509 to 50254312730 of the file's time less its S1
     // test's, which paid the columns (7.9-16.8 s; was 181.4), so it starts last in `terrain-surface-default`.
-    caves: 194.2, edit: 230.1, persist: 229.8, terrain: 229.7, clipboard: 212.3, region: 249.5, apply: 199.4,
-    waterfalls: 187.5, surface: 12.5, params: 172.2, light: 164, render: 161.7, fluidSimF2: 201.1, fluidSim: 106.7,
-    noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, g1: 0.2, blocks: 0,
+    // SP7f §10 (Task 26a): `persistCopies` (E6 and E7) split off `persist`, both from CI run 50718058145's `persist-render`
+    // (a Xeon 6975P-C, about 0.63 of an EPYC 7763's time): E6's and E7's tests 52.6 and 36.5 s of the file's 190.0 s.
+    // From the same run, on the rule of 5 x 5 columns: `caves` (its longest group, the biomes; a 9V74; was 194.2), `region`
+    // (a 7763; was 249.5) and `render` (was 161.7). `fluidSim` is its 232.0 s with 'F1 recorded', 140.1 s of it, scaled
+    // by the array world's kept sections (Task 23f: that test 52.7 s to 3.2 s locally); was 106.7.
+    caves: 216.2, edit: 230.1, persist: 100.9, persistCopies: 89.1, terrain: 229.7, clipboard: 212.3,
+    region: 264.9, apply: 199.4,
+    waterfalls: 187.5, surface: 12.5, params: 172.2, light: 164, render: 149.7, fluidSimF2: 201.1, fluidSim: 100.4,
+    noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, g1: 0.2,
+    blocks: 0,
   }),
   ...costs('metrics-fast', 'test/metrics', '.metric.ts', {
     // `params`: U4 alone since SP7b Task 8 (U2 skipped on fast, rulings R15; 0.3 s locally), was 187.1 with U2.
@@ -67,8 +75,13 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // SP7d Task 21c (rulings R33): `fluidSimF2`, F2's tests split off `fluidSim`, on fast F2's flood skipped (its tests
     // there read F2.tickP95Ms' JSON and the two harness units, under 0.1 s); `fluidSim` keeps F1 and F3.
     // SP7d Task 27e: `surface` is `islandBranchOnGround` alone, 2.8 s, read as on quick (2.6-3.5 s; was 150).
-    caves: 273.1, terrain: 268.7, persist: 264.7, edit: 94.4, clipboard: 92.3,
-    region: 66.3, fluidSim: 65.8, dt1Sim: 63, render: 49.1, apply: 47.8, light: 38.2, stream: 37, presets: 23.7, noise: 17.9, biomes: 15,
+    // SP7f §10 (Task 26a): `persistCopies` split off `persist`, from CI run 50718058145's fast `rest` (an EPYC 9V74 at about
+    // a 7763's speed): E6's and E7's tests 86.0 and 87.6 s of the file's 290.9 s.
+    // The same run's `render` (was 49.1), `region` (a Xeon 6975P-C; was 66.3) and `fluidSim`, its 181.7 s with 'F1
+    // recorded', 168.1 s of it, scaled as on quick (was 65.8).
+    caves: 273.1, terrain: 268.7, persistCopies: 173.6, persist: 117.3, edit: 94.4, clipboard: 92.3,
+    region: 81.1, dt1Sim: 63, render: 64.3, fluidSim: 23.8, apply: 47.8, light: 38.2, stream: 37, presets: 23.7,
+    noise: 17.9, biomes: 15,
     water: 8.9, relief: 6.4, surface: 2.8, params: 0.3, g1: 0.2, fluidSimF2: 0, blocks: 0,
   }),
   ...costs('unit', 'test/unit', '.test.ts', {
@@ -79,23 +92,30 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // impactMap and select unknown. The times are contended ones (four workers) and carry the runner draw: both runs
     // ran `unit (heavy-a)` on the slower AMD EPYC 7763, so heavy-a's files sum 854 s here against 490 s in the baseline
     // cold pair 49722278168 and 49724021752 (heavy-b 813 against 747 s, liveness 809 against 560, rest 829 against 703).
+    // SP7f §10 (Task 26a), re-read from CI run 50718058145, one draw each: `livenessSp7aIsland` 84.9 (a Xeon 6975P-C; was
+    // 38.1), `localFlow` 41.5 (an EPYC 7763; was 11), and on a 9V45, about 0.55 of a 7763's time, `refsSettle` 37.4 (was
+    // 25.1), `regionHarness` 26.2 (23.2), `decorateStage` 24.8 (5.6), `surfaceScatter` 24.7 (7.3), `settle` 13.6 (5.6) and
+    // the new `cappedOffers` 0.3. `simHarness` is newer than that run: 1.5 s locally, about 3.2 times that on CI.
     surfaceFuzz: 193.7, cavesMetric: 185.1, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
     cavesBiomes: 90.8, treeMutator: 90.1, zeroAlloc: 89.2, livenessCaveBiomes: 88.8, water: 87.1, relight: 77.9,
-    liveness: 77.2, floatingRules: 75.3, springs: 68.2, terrainScatter: 66.8, fieldSlice: 65, workerPool: 64.8,
-    densityFast: 57.6, terrainStage: 54.5, simEdits: 53.3, terrainHeap: 53.3, refsReveal: 43.3, 'goldens.sp7a': 39,
-    livenessSp7aIsland: 38.1, livenessBands: 34.9, livenessSp7aLava: 34.5, 'goldens.sp6b': 30, aquifer: 29.8, carve: 29,
-    reviewSlices: 28, caveTerms: 26.2, refsSettle: 25.1, tile: 25.1, 'goldens.sp3e': 24.9, protocol: 24.4,
-    caveTags: 24.3, regionHarness: 23.2, riverMouth: 22.8, crossSectionVoxels: 22.5, caveContinuity: 22.3,
+    livenessSp7aIsland: 84.9, liveness: 77.2, floatingRules: 75.3, springs: 68.2, terrainScatter: 66.8,
+    fieldSlice: 65, workerPool: 64.8,
+    densityFast: 57.6, terrainStage: 54.5, simEdits: 53.3, terrainHeap: 53.3, refsReveal: 43.3, localFlow: 41.5,
+    'goldens.sp7a': 39, refsSettle: 37.4, livenessBands: 34.9, livenessSp7aLava: 34.5, 'goldens.sp6b': 30,
+    aquifer: 29.8, carve: 29,
+    reviewSlices: 28, caveTerms: 26.2, regionHarness: 26.2, tile: 25.1, 'goldens.sp3e': 24.9, decorateStage: 24.8,
+    surfaceScatter: 24.7, protocol: 24.4,
+    caveTags: 24.3, riverMouth: 22.8, crossSectionVoxels: 22.5, caveContinuity: 22.3,
     fluidSim: 22.2, livenessSp7a: 21.7, densityDefaults: 21.2, meshColumn: 20.2, presetTrees: 18.9, fluidStep: 18.2,
     simHandler: 17.9, surfaceProbe: 17.7, refsCarve: 17.3, floatingIslands: 16.9, dt2Column: 16.8, fieldSlicePool: 16.4,
     bench: 16.1, worldPage: 15.9, aquiferPoint: 15.3, 'goldens.sp3a': 15, splineFixtures: 15, surfacePass: 13.7,
-    columnStage: 13.6, carverPaths: 13, 'goldens.sp6a': 12.9, surfaceCompile: 12.7, 'goldens.sp2a': 12.6,
-    modifyMode: 12.3, meshXray: 12, stressScene: 11.7, shards: 11.2, impactMap: 11, localFlow: 11, region: 10.4, worldProtocol: 10,
+    settle: 13.6, columnStage: 13.6, carverPaths: 13, 'goldens.sp6a': 12.9, surfaceCompile: 12.7, 'goldens.sp2a': 12.6,
+    modifyMode: 12.3, meshXray: 12, stressScene: 11.7, shards: 11.2, impactMap: 11, region: 10.4, worldProtocol: 10,
     caveFinder: 9.4, coordinator: 9.3, regionCache: 9.1, diffCodec: 8.9, fieldSliceHeavy: 8.4, densityReference: 8.3,
-    waterfallSample: 8.2, simWriter: 8.1, densityResolve: 7.5, surfaceScatter: 7.3,
-    revealTable: 7.2, columnTable: 6.6, hash: 6.6, livenessSp6b: 6.6, densityBounds: 5.8, decorateStage: 5.6,
-    settle: 5.6, cornerSample: 5.3, lightInitial: 5.1, wetCover: 5.1, canonical: 5, 'goldens.sp3c': 5, detMath: 4.9,
-    clipboard: 4.6, fieldSliceJob: 4.6, meshFluid: 4.5, densityMinSkip: 4.4, surfaceDefaults: 4.3,
+    waterfallSample: 8.2, simWriter: 8.1, densityResolve: 7.5,
+    revealTable: 7.2, columnTable: 6.6, hash: 6.6, livenessSp6b: 6.6, densityBounds: 5.8,
+    cornerSample: 5.3, lightInitial: 5.1, wetCover: 5.1, canonical: 5, 'goldens.sp3c': 5, detMath: 4.9,
+    clipboard: 4.6, fieldSliceJob: 4.6, simHarness: 4.6, meshFluid: 4.5, densityMinSkip: 4.4, surfaceDefaults: 4.3,
     surfaceReference: 4.3, columnPoint: 4.2, splineHermite: 4.2, archipelago: 4, cavePicker: 4, caveCulling: 3.9,
     densityCompile: 3.8, meshReveal: 3.8, spawn: 3.8, uiSmoke: 3.8, densitySoundBounds: 3.7, worldsMenu: 3.7,
     benchGates: 3.6, fluidLight: 3.5, clipboardCodec: 3.2, permanence: 3.2, worldLock: 3.2, store: 3,
@@ -111,6 +131,7 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     crossSection: 0.5, inspectorForm: 0.5, kv: 0.5, shape: 0.5, sliceModel: 0.5, surfaceBands: 0.5, zMetrics: 0.5,
     applyControl: 0.4, inspectCost: 0.4, mapSession: 0.4, materials: 0.4, pasteBatch: 0.4, revealManager: 0.4, sab: 0.4,
     splineEditorModel: 0.4, storeReopen: 0.4, surfaceReferenceNodes: 0.4, capTrees: 0.3, colFieldBounds: 0.3,
+    cappedOffers: 0.3,
     densityExpr: 0.3, jobHeap: 0.3, lakes: 0.3, mapState: 0.3, packing: 0.3, paramTrees: 0.3, previewDriver: 0.3,
     renderer: 0.3, schemaSp2a: 0.3, selftestPage: 0.3, sliceCost: 0.3, streamScore: 0.3, blockRegistry: 0.2,
     clipboardStore: 0.2, crossSectionModel: 0.2, editPath: 0.2, editWriter: 0.2, fieldSliceGeometry: 0.2,
@@ -135,6 +156,14 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     tileSource: 0, tips: 0, u2Parts: 0, uploadBudget: 0, urlWriter: 0, viewport: 0, worldQuery: 0, worldReload: 0,
     worldTop: 0, xrayPalette: 0, xrayStrip: 0, ymod16: 0,
   }),
+  // SP7f §10 (Task 26a): the integration files, which CI's `check` ran in vitest's order (`loadRun` started last and ran
+  // alone for 33 s), from run 50718058145's `check` (an EPYC 9V74 at a 7763's speed). `loadRun` is its 84.4 s less the
+  // 17.7 s of the RD 4 run its first two tests now share.
+  ...costs('integration', 'test/integration', '.test.ts', {
+    apply: 168.9, streaming: 137, edit: 105.2, caveSavedWorld: 90.7, region: 86, loadRun: 66.7, twoWorkers: 26.1,
+    worldJobs: 12, slabFuzz: 7.8, columnTableFuzz: 3.1, spikeStore: 0.8,
+  }),
+  ...costs('integration-serial', 'test/integration', '.test.ts', { fieldSlice: 11.7, abort: 4.5, fieldSliceCalibration: 0.7 }),
 });
 
 /**

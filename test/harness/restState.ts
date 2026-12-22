@@ -23,7 +23,7 @@ import { AIR, STONE } from '../../src/world/blocks/index';
 import type { ColumnView } from '../../src/world/store/api';
 import { referenceSettleKey } from './refs';
 import { codeOf, openSources, sparseSettle, wholeSettle, type SourceColumn, type WholeSettle } from './seams';
-import { applyScenarioEdit, bandOf, createScenarioSim, isWater, storeSimRunOf, type SimScenario, type StoreSimRun } from './simScenarios';
+import { applyScenarioEdit, assertDecoratedReads, bandOf, createScenarioSim, isWater, storeSimRunOf, type SimScenario, type StoreSimRun } from './simScenarios';
 import { createSimWorld, type SimWorld } from './simWorld';
 import { regionVoxelOf, type WaterBox } from './water';
 
@@ -411,6 +411,7 @@ export async function restState(site: RestSite, workerDir: string): Promise<Rest
   phase('wake', () => { wakePermanent(run, within(WAKE_MARGIN)); }, () => offSeamOf(run, interior, wholeSettle(run.view)));
   for (const p of site.breaks) phase(`break ${p.join(' ')}`, () => run.edit([click(p, AIR, reading(run, (w) => w.value(...p)))]));
   phase('edits', (sum) => randomEdits(run, interior, sum));
+  assertDecoratedReads(run, `restState ${site.label}`);
   return phases;
 }
 
