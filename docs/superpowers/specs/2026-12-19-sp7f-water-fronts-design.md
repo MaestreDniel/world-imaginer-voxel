@@ -117,6 +117,10 @@ No stream is followed outside the window; only the search reads there. A stop re
 
 Step 3 ran in 43 of 25,872 columns, 207 voxel reads in the worst.
 
+*As built* (Tasks 8 to 10):
+- **Step 2 also counts an unknown voxel exactly as near as the nearest drop.** It cannot take that drop's side away, so step 1 does not look at it, but it could be a drop too and add a side of its own. An unknown voxel farther than the nearest drop still counts for nothing.
+- **Known limit: at the window's edge, lake water that joins a spring's stream can pour in on the first visit** instead of being there from the start. Step 1 leaves the lake's uncertain offer out, and step 2 looks only at whether the column's water would change; the spring gives the same water, so it does not, and the reveal shows that water as the spring's. The water itself is right. It was seen only on a hand-built world (6 voxels), never in the 12 quick regions, and a test in `refsReveal.test.ts` pins it. The cure tried sent such columns to step 3: 51 of 9,408 columns against 18, and 3.8 ms more on amplified's p99, over the 0.5 ms allowed, with no byte or reveal entry of those regions changed. It was taken out.
+
 ### 6.4 Springs
 Without a cap, today's prediction rejects nothing: 203 falls per km² and a mesher error in 16 of 1,800 columns. A spring is placed only when:
 1. (all three kinds) its lone run, settled without a cap, stays inside its 3 × 3 columns less one block, so the reveal's format and the mesher keep their 3 × 3;
@@ -187,7 +191,7 @@ All generator bytes land in **one push**, with `GENERATOR_VERSION` 10 → 11, te
   - **A falling voxel** is permanent when permanent water reaches the voxel above it at any level, since the bytes do not tell which water fed it. The search goes back over the layer at most 7 side steps.
   - **A level 1 voxel beside a generated source that is not a proto source** is permanent when permanent water reaches that source as a fall.
   - **A flow with no feeder** is permanent, except beside a water and lava contact, which took the water that fed it: that one is finite.
-  - The shortcut through the reveal table stays (it was right on all 1,464 voxels it serves), and a walk is charged 4 visits per voxel in `prepare`'s budget.
+  - The shortcut through the reveal table stays (on the prototype it was right on all 1,464 voxels it would serve; not counted again on the build), and a walk is charged 4 visits per voxel in `prepare`'s budget.
   - The 881 flows the quick tier reports as `flowMissing` are the outermost ring of its regions, whose walks need columns the region does not hold. They are not wrong classes.
 - **Where small and permanent water both feed a pool**, the prototype let water held up only by the small pond go on feeding as permanent. Cut the real source and a stream could run with no source at all: 15 voxels in a small fixture, 19 in 10 shafts dug on real terrain; today none.
   - **Requirement:** permanent water *feeds* only while permanent water feeds it.
@@ -196,6 +200,7 @@ All generator bytes land in **one push**, with `GENERATOR_VERSION` 10 → 11, te
   - *As built* (Tasks 13, 15 and 23e): the rule held, with "or is itself such a held voxel". The count of the known limit (`behindSmall`) reads 0 on the four sites of `F1.restState`.
   - **The joint.** A flow can pass from fed to held, or back, with no change of its byte, and then nothing would wake what it feeds. So `joint` (`src/sim/localFlow.ts`) walks down from it through the untouched permanent flow it gives its value to, and has the neighbours looked at. It starts at a flow beside small water or a held flow, beside one that no longer gives, and just before a flow changes its byte. It keeps nothing past the step, so a reload loses nothing.
   - **The joint waits for missing data too.** Where its way needs a missing class or a column that is not published, the voxel it started at parks until that column comes, and a flow about to change its byte keeps the old one until then. Parked voxels sleep: they take no updates and mark no column as changed while they wait.
+  - **What wakes a sleeper** (Task 25a): the column it waits for, an edit or a change beside it, and an unchanged neighbour that looks at it in two cases only: when the value the sleeper would take next has moved since it went to sleep, or when that neighbour waits for nothing itself. Two flows that both wait would otherwise wake each other at every tick for as long as the column is away. A voxel is never pending and parked at once: that would give it two ticks in its column's save, which the format refuses.
   - **A finite step is planned whole before it writes.** Where a class it asks is missing, it is planned again for every combination that could matter, up to 64 plans (`PLAN_RUNS`). If all agree it is taken; if not, it waits.
   - **A generated run with no feeder empties when an edit's waking reaches the voxel next to its top.** It follows from this section and §7.4: in the game, when someone builds within about 5 blocks of its top. Such runs read 0 on quick amplified.
 
@@ -605,17 +610,17 @@ This was the leg run's first real second run and escalation. The quiet-sim barri
 
 ### The exit criteria (§15)
 
-One row per criterion. *Pending* is not read yet: the full pass, the three seeds and the goldens in Bun and in the final smoke belong to Task 25, the longest ticks of F2's two floods on the final code to the controller, after Task 25a (which changes the simulation once more), CI's exit pair to Task 26, the user's check, Firefox with it, to Task 27.
+One row per criterion. *Pending* is not read yet: the full pass, the three seeds and the goldens in Bun and in the final smoke belong to Task 25, CI's exit pair to Task 26, the user's check, Firefox with it, to Task 27.
 
 | Criterion | Reading | State |
 |---|---|---|
 | `wallFront5` and `floodedCeiling2` reach their ends; both coast places filled | `wallFront5` to y 46 in 81 voxels, `floodedCeiling2` to y −45 in 445; `coastFancy2` 0 dry of 493 low positions, `coastFancy1` 5 dry of 233, all five cave air | read; the user's check **pending** |
 | Every gate of §8.2 within its bound; `extraVoxels`, `A2.flowClass`, `DT1`, `F4` at 0 | all within, quick and full, those four at 0 (Task 20, on 94cd9065); fast and quick again on 4606d2d9, after the later fixes | met at Task 20; the milestone's full pass and the seams on three more seeds **pending** |
 | All permanent water woken: at rest, only seams change; `F1.restState` 0 | at rest on the four sites; 199, 0, 305 and 854 voxels change, all on seams; `restState` 0 | met; again in the full pass, **pending** |
-| The break that never rests today comes to rest | (−175, 49, −180) in floating_islands after 2,975 ticks and 556,048 updates; amplified's (−594, 72, −21) after 2,428 and 487,328 | met |
+| The break that never rests today comes to rest | (−175, 49, −180) in floating_islands after 2,975 ticks and 556,048 updates; amplified's (−594, 72, −21) after 2,428 and 487,328; both on 94cd9065. On 4606d2d9, after the later fixes, amplified's again after 2,428 ticks, 491,339 updates; floating_islands', which only the full tier reads, not since | met on 94cd9065; read again in the full pass, **pending** |
 | Decorate p99 under 8 ms in every caves region, or the user's word | the dearest, amplified: 5.98 ms in the bench, 6.47 in plain Node | met |
 | Loading at RD 12 and 16 within +12 % of CPU and +20 MB of today | RD 12: 41.1 s (+10.2 %), +15.3 MiB; RD 16: 59.0 s (+9.1 %), +18.3 MiB | met |
-| P1 within 4 ms; no single tick above today's worst on F2's two floods | `sim.tick` p95 1.206 ms as recorded, 1.210-1.214 in the three passes; longest ticks 9.47 ms on the paste (9.41-9.69; 9.56 before) and 13.89 on the breach (13.51-13.90; 42.2 before), read on a60b414d, before the later changes to the simulation (Tasks 21, 23a, 23d and 23e) | P1 met; the longest ticks met on a60b414d, on the final code **pending** |
+| P1 within 4 ms; no single tick above today's worst on F2's two floods | `sim.tick` p95 1.206 ms as recorded, 1.210-1.214 in the three passes; longest tick, on the final simulation (941f9b39, 2026-12-22 17:46, after the clock check; only comments of `src/sim/` changed since), three runs each as before: the paste 9.395, **10.022** and 9.449 ms, median 9.449 (limit 9.56, itself a median of three, 9.37-9.57); the breach 15.236, 13.899 and 13.679 ms, median 13.899 (limit 42.2). On a60b414d the medians read 9.47 and 13.89 | P1 met; the longest ticks met by their medians, with one of the paste's three runs over the limit by 0.46 ms |
 | Frames at RD 12 and 16 within G1's bounds | the bench: p95 4.165 ms, no frame over 33 ms; the three links at both distances: p95 4.200, none over 33. The first load with 4 workers, 6,349.5 ms, passes only the limit the user raised to 7,000 | met, with one limit raised |
 | 68 goldens equal in Node, Bun, Chrome and Firefox | Node: all equal, the file unchanged by a full regeneration on 4606d2d9. Chrome: all 68 equal in the smoke's `?selftest=1` on Task 22's code; no generated byte has changed since | Node and Chrome met; Bun, Firefox and the final head's smoke **pending** |
 | CI at or under 6:00 on two cold runs, 20 jobs | the last cold run read, 50718058145 on da2a1200, took 6:16, before the levers of §10 | **pending** |
