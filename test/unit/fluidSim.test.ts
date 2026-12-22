@@ -1640,6 +1640,46 @@ describe('a flow that turns fed or held wakes what it fed (SP7f spec §7.2; the 
     runToRest(sim, 500);
     expect([fluidAt(w, 0, 4, 0), fluidAt(w, 0, 3, 0), ...wet(), left(w)]).toEqual([water(1), fall, true, true, 0]);
   });
+
+  test('a held flow about to change its byte waits for the data its joint lacks, then changes and wakes what it fed', () => {
+    // As above, V (15, 20, 0) falling from a small source with the permanent P beside it; its stream runs east, a fall of 1
+    // every 5 blocks, into column 3, which is not Published when the small source is walled.
+    const run = (leaves: boolean) => {
+      const w = createSimWorld({ x0: -32, y0: 0, z0: -64, w: 128, h: 24, d: 128 }, () => STONE);
+      for (let y = 17; y <= 20; y++) w.setBlock(15, y, 0, AIR);
+      let [x, y] = [15, 17];
+      for (; x < 50; x += 5, y--) {
+        for (let i = 1; i <= 5; i++) w.setBlock(x + i, y, 0, AIR);
+        w.setBlock(x + 5, y - 1, 0, AIR);
+      }
+      w.setFluid(15, 21, 0, WATER_SOURCE).setFluid(14, 20, 0, WATER_SOURCE);
+      w.generate();
+      w.classOf = (_x, vy) => (vy === 21 ? CLASS_FINITE : CLASS_PERMANENT);
+      const base = engineWorld(w);
+      let away = false;
+      const gone = (cx: number): boolean => away && cx >= 3;
+      const sim = simOf(w, {
+        world: { ...base, published: (cx, cz) => !gone(cx) && base.published(cx, cz), value: (vx, vy, vz) => (gone(vx >> 4) ? -1 : base.value(vx, vy, vz)) },
+      });
+      const wet = (): number => [1, 2, 3].filter((i) => isWater(fluidAt(w, x + i, y, 0))).length;
+      for (const i of [1, 2, 3]) edit(w, sim, x + i, y, 0, AIR << 8);
+      runToRest(sim, 500);
+      expect(wet(), 'held, it feeds nothing').toBe(0);
+      away = leaves;
+      edit(w, sim, 15, 21, 0, STONE << 8);
+      runToRest(sim, 500);
+      if (leaves) {
+        expect(fluidAt(w, 15, 20, 0), 'V waits as it was').toBe(packFluid(FLUID_WATER, 0, true, false));
+        expect([sim.ticksOf(0, 0).length, sim.tick().updates], 'V asleep').toEqual([1, 0]);
+      }
+      away = false;
+      for (let t = 0; t < 2_000 && sim.nextDue() !== -1; t++) sim.tick();
+      expect([sim.pendingCount(), sim.parkedCount(), left(w)], `leaves ${leaves}`).toEqual([0, 0, 0]);
+      return [fluidAt(w, 15, 20, 0), wet()];
+    };
+    expect(run(false)).toEqual([water(1), 3]);
+    expect(run(true)).toEqual([water(1), 3]);
+  });
 });
 
 describe('small water on a flow whose class is missing (SP7f spec §7.2; the second review, Task 23e)', () => {
