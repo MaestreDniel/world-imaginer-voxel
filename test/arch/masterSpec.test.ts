@@ -4729,7 +4729,7 @@ describe('master spec amendments (SP7b §16)', () => {
     expect(r10).toContain('policy B needs SP7c (the sim\'s ticks); `C7.waterWall`\'s final definition and bound are SP7f\'s (moved from SP7d by the SP7d split, approval I; amended by SP7d), with the user\'s verdict on the fronts SP7a recorded ("quedan aceptables, anotamos para SP7b").');
     expect(r10).not.toContain('which also owns');
     expect(line('15. **Scope creep.**')).toContain('After SP7e the app is a complete explorer and editor with water.');
-    expect(line('16. **Reveal cost while flying (SP7b).**')).toBe('16. **Reveal cost while flying (SP7b).** Index writes and caps on the main thread and the iGPU; `reveal.frame`, the LR leg and every G1 cell (the Iris Xe; `docs/backlog.md:42`).');
+    expect(line('16. **Reveal cost while flying (SP7b).**')).toBe('16. **Reveal cost while flying (SP7b).** Index writes and caps on the main thread and the iGPU; `reveal.frame`, the LR leg and every G1 cell (the Iris Xe; `docs/backlog.md`, "Stutter under heavy editing on the Iris Xe").');
     // The risks after it renumbered, in order (u16 block states, audio autoplay), then SP7c's risk 19 (the SP7c spec §16
     // item 14; rewritten in place by SP7c's Task 47).
     const s8 = text.slice(text.indexOf('## 8. Risks'), text.indexOf('## 9. '));

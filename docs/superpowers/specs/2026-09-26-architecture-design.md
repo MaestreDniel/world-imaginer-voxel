@@ -1813,7 +1813,7 @@ High adds MSAA, a shadow cascade (about 2 ms), LOD 1 km and RD16 (dGPU target). 
 13. **Save and golden churn during development.** An older generator opens with today's terrain (§2.7, SP5b).
 14. **LOD mismatch** (overhangs, islands). T5 on LOD samples, fill mask, island terms, fog.
 15. **Scope creep.** YAGNI list plus a cut line per SP (see the decomposition). After SP7e the app is a complete explorer and editor with water.
-16. **Reveal cost while flying (SP7b).** Index writes and caps on the main thread and the iGPU; `reveal.frame`, the LR leg and every G1 cell (the Iris Xe; `docs/backlog.md:42`).
+16. **Reveal cost while flying (SP7b).** Index writes and caps on the main thread and the iGPU; `reveal.frame`, the LR leg and every G1 cell (the Iris Xe; `docs/backlog.md`, "Stutter under heavy editing on the Iris Xe").
 17. **u16 block states.** +55-60 % store memory and non-cube meshing/collision work. Mitigation: uniform-section elision, 4096-state cap, connection shapes derived rather than stored, `SHAPE_BOXES` restricted to the 11 listed models, shape quads excluded from greedy merging only.
 18. **Audio autoplay and CPU.** Browsers suspend AudioContext until a gesture: `sound/engine` resumes on the first pointer-lock/click and shows a muted indicator until then. Synthesis runs in workers after the first reveal (music on demand, phrase by phrase); the voice cap and emitter clustering bound runtime cost (AU2).
 19. **The drain's pace and look (SP7c).** Local rules drain a lake as a ripple from the hole; the pace is judged by the user before tuning (the SP7c spec §13.2), and the drain map's bound stays the opening column's 3 × 3 (the user's 1a).
