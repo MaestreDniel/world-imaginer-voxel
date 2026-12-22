@@ -45,7 +45,8 @@
  *    commit, the route's source fingerprints and the environment), writes the JSON pretty-printed and prints its path and
  *    summary (ruling P9), one helper building those fields for every JSON route (`toolFields`); a leg run writes one
  *    JSON of those fields, `selectedLegs` and each unit's page JSON under `units` (`bench-<gpu>-chrome-legs-<units>.json`,
- *    never a gated cell), with each unit's sentinel band verdict (`bandVerdicts`, SP7d spec §5.2: a unit out of band or
+ *    never a gated cell; one that loses its page writes what it had measured to `…-lost.json` and fails), with
+ *    each unit's sentinel band verdict (`bandVerdicts`, SP7d spec §5.2: a unit out of band or
  *    in error re-run once, its first page under `firstRuns`), its own `displayIntervalMs` (`intervals`) and the units
  *    that erred twice (`errors`, the exit code 1); a link run writes `frames-<gpu>-chrome-<name>-rd<rd>.json`; for a shot it
  *    polls `__wiBench.shotReady` instead, refuses unless the canvas's `data-renderer` is the `--renderer`, and writes `Page.captureScreenshot`'s PNG;
