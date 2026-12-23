@@ -396,6 +396,31 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
     expect(deferred.at(-1)).toBe(0);
   });
 
+  test('"+n deferred" counts all that waits after an over-full step, the first one of a run (simTick 0 to 4) too', () => {
+    // Everything is due at the next tick, so all that is pending waits. 1,100 voxels need more handles than the first 1,024.
+    for (const [n, from] of [[60, 0], [60, 5], [1100, 0]] as const) {
+      const sim = popSim([], 4);
+      const ask = (): void => { for (let i = 0; i < n; i++) sim.schedule(i % 16, 1 + (i >> 4), 0, 1); };
+      const readings = (ticks: number): void => {
+        const read: number[] = [];
+        const pending: number[] = [];
+        for (let k = 0; k < ticks && sim.pendingCount() > 0; k++) {
+          read.push(sim.tick().deferred);
+          pending.push(sim.pendingCount());
+        }
+        expect(read, `${n} voxels from tick ${from}`).toEqual(pending);
+      };
+      for (let t = 0; t < from; t++) sim.tick();
+      ask();
+      readings(12);
+      // Ticks dropped with a backlog leave nothing behind in the count.
+      sim.dropAllTicks();
+      ask();
+      readings(Infinity);
+      expect(sim.pendingCount()).toBe(0);
+    }
+  });
+
   test('a save at any tick keeps the order of what waits: the reloaded engine runs the same voxels at the same ticks', () => {
     const run = (save: number, reload: boolean): string[] => {
       const pops: Array<[number, number, number]> = [];

@@ -125,14 +125,16 @@
  * - **The queue** (who waits when more is due than the cap takes): a step takes its 5 ticks at the cap, its **room**
  *   (`stepRoom`, 1,280 at 256). What asks for the next water step takes it while it has room, else the first later step
  *   with room (`placeDue`; `dueIn` counts the entries due in each step to come), and keeps that place. So what asked
- *   first goes first, work that comes later, from any column, never passes in front of what waits, and every entry runs
- *   in its step: with n waiting, within n ÷ room steps. The order lives in the dueTicks alone, which the trailer saves
- *   (below): nothing else is saved, and a reload counts the same room from the ticks it loads. While every step fits its
- *   room this is the next water step always, as if there were no queue. Ticks that name their delay (a parked entry's
- *   resume, a refused commit's retry, a load) are due when they say, so a step can still be over-full, and ticks with the
- *   store full take nothing from theirs: at the step's last tick its rest takes the first steps with room in its turn
- *   (`deferDue`). `TickReport.deferred` counts all that waits: the due entries the cap left, and those put in a later step
- *   than they asked for once that one has come (`lateN`).
+ *   first goes first, work that comes later, from any column, never passes in front of what waits, and, while no step
+ *   is over-full, every entry runs in its step: with n waiting, within n ÷ room steps. The order lives in the dueTicks
+ *   alone, which the trailer saves (below): nothing else is saved, and a reload counts the same room from the ticks it
+ *   loads. While every step fits its room this is the next water step always, as if there were no queue. Ticks that
+ *   name their delay (a parked entry's resume, a refused commit's retry, a load) are due when they say, so a step can
+ *   still be over-full, and ticks with the store full take nothing from theirs: at the step's last tick its rest, in
+ *   key order, takes the first steps with room in its turn (`deferDue`), behind what waits, so no bound holds for the
+ *   last voxels in that order if step after step is over-full while a backlog lasts. `TickReport.deferred` counts all
+ *   that waits: the due entries the cap left, and those put in a later step than they asked for once that one has come
+ *   (`lateN`).
  * - **The step** (§4.2; rulings R59, the user's O2): a **step** opens at a tick when none is open, normally a grid
  *   tick, and lasts while the cap defers its due entries: its later ticks (the **spillover**, before the next grid
  *   tick) continue it, reading its start view (the before-values kept since it opened, the stepper begun once) and
@@ -1291,10 +1293,11 @@ class Engine implements FluidSim {
   readonly dueIn = new Map<number, number>();
   roomFrom = 0;
   /**
-   * Handle → for an entry put in a later step than the one it asked for, the step it asked for, else 0; how many asked
-   * for `simTick`'s step or an earlier one, and how many for the next; how many of the first `deferDue` met.
+   * Handle → for an entry put in a later step than the one it asked for, the step it asked for, else −1 (0 is a step:
+   * the ticks before 5); how many asked for `simTick`'s step or an earlier one, and how many for the next; how many of
+   * the first `deferDue` met.
    */
-  asked = new Int32Array(1024);
+  asked = new Int32Array(1024).fill(-1);
   lateN = 0;
   lateNext = 0;
   lateMet = 0;
@@ -1537,7 +1540,7 @@ class Engine implements FluidSim {
     if (this.nextHandle === this.slotOf.length) {
       const s2 = new Int32Array(2 * this.nextHandle); s2.set(this.slotOf); this.slotOf = s2;
       const w2 = new Float64Array(2 * this.nextHandle); w2.set(this.wokenAt); this.wokenAt = w2;
-      const a2 = new Int32Array(2 * this.nextHandle); a2.set(this.asked); this.asked = a2;
+      const a2 = new Int32Array(2 * this.nextHandle).fill(-1); a2.set(this.asked); this.asked = a2;
     }
     return this.nextHandle++;
   }
@@ -1546,17 +1549,17 @@ class Engine implements FluidSim {
   freeHandle(h: number): void {
     if (this.nFree === this.freeHandles.length) { const f2 = new Int32Array(2 * this.nFree); f2.set(this.freeHandles); this.freeHandles = f2; }
     this.freeHandles[this.nFree++] = h;
-    if (this.asked[h] !== 0) this.setAsked(h, 0);
+    if (this.asked[h] !== -1) this.setAsked(h, -1);
   }
 
-  /** Handle `h`'s entry waits past the step `step` it asked for; 0: past none. */
+  /** Handle `h`'s entry waits past the step `step` it asked for; −1: past none. */
   setAsked(h: number, step: number): void {
     const now = Math.floor(this.tickN / WATER_TICKS);
     const had = this.asked[h]!;
     if (had > now) this.lateNext--;
-    else if (had !== 0) this.lateN--;
+    else if (had !== -1) this.lateN--;
     if (step > now) this.lateNext++;
-    else if (step !== 0) this.lateN++;
+    else if (step !== -1) this.lateN++;
     this.asked[h] = step;
   }
 
@@ -1696,8 +1699,8 @@ class Engine implements FluidSim {
     if (due < this.due[at]!) {
       this.countDue(this.due[at]!, -1);
       this.countDue(due, 1);
-      if (due === dueTick) this.setAsked(h, 0);
-      else if (this.asked[h] === 0) this.setAsked(h, dueTick / WATER_TICKS);
+      if (due === dueTick) this.setAsked(h, -1);
+      else if (this.asked[h] === -1) this.setAsked(h, dueTick / WATER_TICKS);
       this.due[at] = due;
       this.siftUp(at);
       this.heapVer++;
@@ -2081,7 +2084,7 @@ class Engine implements FluidSim {
     this.nextHandle = 0;
     this.dueIn.clear();
     this.roomFrom = 0;
-    this.asked.fill(0);
+    this.asked.fill(-1);
     this.lateN = 0;
     this.lateNext = 0;
     this.heapVer++;
@@ -2147,7 +2150,7 @@ class Engine implements FluidSim {
       if (this.due[i]! > t) continue;
       slots[n++] = i;
       this.due[i] = t + 1;
-      if (this.asked[this.hh[i]!] !== 0) this.lateMet++;
+      if (this.asked[this.hh[i]!] !== -1) this.lateMet++;
       if (this.markDirty !== null) this.mark(KEY(this.hcx[i]!, this.hcz[i]!));
     }
     if ((t + 1) % WATER_TICKS === 0) {
@@ -2161,7 +2164,7 @@ class Engine implements FluidSim {
           const due = this.placeDue(t + 1);
           this.countDue(due, 1);
           this.due[i] = due;
-          if (due > t + 1 && this.asked[this.hh[i]!] === 0) {
+          if (due > t + 1 && this.asked[this.hh[i]!] === -1) {
             this.setAsked(this.hh[i]!, (t + 1) / WATER_TICKS - 1);
             this.lateMet++;
           }
