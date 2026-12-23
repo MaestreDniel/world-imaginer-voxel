@@ -35,8 +35,8 @@
  *   `CORNER_FULL`, any other water voxel its `surfaceHeight`, a passable fluid-free voxel `CORNER_DRY` and anything else
  *   (solid, lava) `CORNER_SOLID`. A voxel with water above, a source under an occluder and a falling voxel are full
  *   height (drop 0 on every corner), so an open neighbour's top rises to the rock's edge; bottom corners are 0;
- * - **depth:** every face of voxel i carries `depth[i]` (`fluidDepths`: the column's vertical water run, clamped to
- *   15) in its data word and its key;
+ * - **depth:** every face of voxel i carries `depth[i]` (`fluidDepths`: the column's vertical run of standing water,
+ *   clamped to 15; `FALLING_DEPTH` for falling water, and at least that right over it) in its data word and its key;
  * - **light:** §5.3's smooth light per vertex, AO off, sampled in the plane of the voxel the face looks into, except a
  *   lowered top drawn under an occluder, sampled in its own voxel's plane (the occluder holds light 0; rulings R27
  *   item 3);
@@ -699,15 +699,22 @@ function fluidWords(f: number, ka: number, kb: number, kc: number): MeshPass {
 /** Sections per column and the clamp of `depth`. */
 const SECTIONS = 24;
 const DEPTH_MAX = 15;
+/**
+ * The depth of every falling water voxel, and the least of standing water right over one (the lip of a fall): the tone
+ * the user chose. A fall coloured by its length could jump between pale and navy when it broke or joined again.
+ */
+export const FALLING_DEPTH = 5;
 /** The window `fluidDepths` reads per (x, z): 15 voxels below the section, its 16, and 15 above. */
 const REACH = 15;
 const WINDOW = REACH + 16 + REACH;
+/** Per window voxel: 0 no water, 1 standing water (sources and flows), 2 falling water. */
 const COLUMN = new Uint8Array(WINDOW);
 
 /**
  * Writes into `out` (4096, section-local `y·256 + z·16 + x`) the water depth of every voxel of section `sy` of the
- * centre column (SP4a spec §5.5; ruling P24): the length of the vertical water run that holds the voxel, from the
- * run's surface down to the first voxel without water, clamped to 15; 0 for a voxel without water. Only water counts
+ * centre column (SP4a spec §5.5; ruling P24): the length of the vertical run of standing water (not falling) that holds
+ * the voxel, clamped to 15, and at least `FALLING_DEPTH` right over falling water; `FALLING_DEPTH` for a falling voxel,
+ * whatever its fall's length; 0 for a voxel without water. Falling water ends a standing run. Only water counts
  * (fluid type water): lava above or below ends a water run, and a lava voxel's depth is 0, which its opaque face does
  * not read. It reads the centre column's final fluid; below y −64 and above y 319 count as dry. Per (x, z) one pass
  * over the 46 voxels from 15 below the section to 15 above it: a run reaching the window's edge from inside the
@@ -738,14 +745,15 @@ export function fluidDepths(nb: NeighborhoodReader, sy: number, out: Uint8Array)
         const ly = k - REACH;
         const src = ly < 0 ? below : ly < 16 ? own : above;
         const byte = typeof src === 'number' ? src : src[((ly & 15) << 8) | col]!;
-        COLUMN[k] = typeOf(byte) === WATER ? 1 : 0;
+        COLUMN[k] = typeOf(byte) !== WATER ? 0 : isFalling(byte) ? 2 : 1;
         if (ly >= 0 && ly < 16 && isFluid(byte)) wet = true;
       }
-      // Each run [a, e) of fluid voxels gets min(e − a, 15); only the section's voxels are written.
+      // Falling voxels get FALLING_DEPTH; each run [a, e) of standing water min(e − a, 15), at least FALLING_DEPTH right
+      // over falling water. Only the section's voxels are written.
       for (let k = REACH; k < REACH + 16;) {
         const o = ((k - REACH) << 8) | col;
-        if (COLUMN[k] === 0) {
-          out[o] = 0;
+        if (COLUMN[k] !== 1) {
+          out[o] = COLUMN[k] === 0 ? 0 : FALLING_DEPTH;
           k++;
           continue;
         }
@@ -753,7 +761,8 @@ export function fluidDepths(nb: NeighborhoodReader, sy: number, out: Uint8Array)
         while (a > 0 && COLUMN[a - 1] === 1) a--;
         let e = k + 1;
         while (e < WINDOW && COLUMN[e] === 1) e++;
-        const len = Math.min(e - a, DEPTH_MAX);
+        const run = Math.min(e - a, DEPTH_MAX);
+        const len = a > 0 && COLUMN[a - 1] === 2 ? Math.max(run, FALLING_DEPTH) : run;
         const end = Math.min(e, REACH + 16);
         for (; k < end; k++) out[((k - REACH) << 8) | col] = len;
       }
