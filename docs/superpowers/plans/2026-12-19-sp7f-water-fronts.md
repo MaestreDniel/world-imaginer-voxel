@@ -1196,6 +1196,11 @@ gh workflow run ci.yml --ref sp7f/water-fronts -f full=true
 
 ### Task 27: Merge, production, the user's check
 
+**Note (2026-12-23):** done, and SP7f is complete; the spec's §17 has the record ("The merge and production", "The user's check"). What differed from the steps below:
+- Three old worlds were saved, not two: the third holds two stone rooms in a dry hollow, to check what the user had been told.
+- 13 of the 14 links passed. `bigRim`'s failed: its lake is small water (599 standing voxels), so it drains. Task 22's scan for "a lake over 1,000 voxels" had counted flowing water too. An extra rim, default (−1408, 33, 1526), was read in Chrome and was the one the user got, with links aimed at the block for that rim, the break and the cut fall.
+- The user's finding goes to `docs/backlog.md`, by their word. It is not pinned in MST, since no later SP receives it.
+
 - [ ] **STOP for the user's go-ahead.** In Spanish: the exit figures, what differs from what they were told (dry lake rims, ponds with no size limit, the map paints the new water as land, the cuts that remain), and the laptop conditions for the Chrome check.
 - [ ] **An old world, before merging:** while production still serves version 10, the agent's own Chrome (fresh `mktemp -d` profile, kept for the next steps) saves a world at `wallFront5` with a stone ahead of the front and a dam across a stream, and another while a small pond drains.
 - [ ] `git checkout main && git merge --ff-only sp7f/water-fronts && git push origin main`. A refused fast-forward is a **STOP**. `main`'s CI (a full pass) green, its wall recorded.

@@ -1,8 +1,9 @@
 # SP7f — The generated water fronts (Design)
 
 Date: 2026-12-19
-Status: **Approved 2026-12-19** (the user: "Apruebo el diseño"), with approvals II and III, the lake rims and the lagoons' size (§11). Builder check and fact check done the same day.
-Implemented on the branch, Tasks 1-26, the full pass included (2026-12-23); awaiting the production check and the user's check (§17). What the build settled or changed is marked *As built* in the section it belongs to.
+Status: **Complete (2026-12-23)**, after CI, the production check in Chrome and the user's check in Firefox, which passed with one finding and nothing fixed in SP7f: while many streams move at once, thousands of updates wait and the water's colour jumps between light and dark blue, which the user saw as lighting. It goes to `docs/backlog.md`, by the user's word, with the cause found afterwards (`GENERATOR_VERSION` 11; 68 goldens, five of them changed: the four of generated water and `sp1.params`, which holds the version; §17, "The user's check (Task 27)").
+**Approved 2026-12-19** (the user: "Apruebo el diseño"), with approvals II and III, the lake rims and the lagoons' size (§11). Builder check and fact check done the same day.
+What the build settled or changed is marked *As built* in the section it belongs to; what production showed to be different from the text, *As observed on production (2026-12-23)*.
 Size: **M+, about 27 plan tasks, realistic ceiling 33** (§14). Branch `sp7f/water-fronts`, from `main` 9461e03b ("docs: SP7d complete").
 
 Parent: master spec `2026-09-26-architecture-design.md` ("M"), §10's SP7f entry. Previous SP: `2026-12-15-sp7d-water-simple-measure-design.md` ("S7d"). Also cited: `2026-11-17-sp7a-water-design.md` ("S7a"), `2026-11-28-sp7b-water-reveal-design.md` ("S7b"), `2026-12-04-sp7c-water-sim-design.md` ("S7c").
@@ -75,7 +76,11 @@ The user chose B with these figures. A stays the fallback only if the real build
 
 - **D1. Falls and streams run on** until a lake, the sea or level ground, then thin out over up to 7 blocks (§6.1). In the sample the settled water grows by about 30 % with B; the longest natural run is 107 steps.
 - **D2. A few cuts remain**, always at a chunk border and only where a run comes from more than two chunks away: 23 in the sample against 913. They are about four times as frequent in amplified worlds as in the rest. A touch that reaches one makes it run on to its end, and that is saved as any moved water is.
+  - *As observed on production (2026-12-23):* at §12's seam the touched front runs on to its end and then dries, because the water behind it is small. It is at rest after 8,466 ticks, about 7 minutes, with only puddles left on the slope.
 - **D3. Breaking a big lake's rim** lets out a stream that runs until the terrain stops it, not at most 12 blocks as SP7d had. Among the rims of six regions the largest predicted flow is 1,034 voxels *(as built, Task 22: 1,357, at amplified (−806, 176, 15), a lake of 2,041 voxels)*; a bad ordinary case saves 430-980 entries, 1.7 to 2.6 times today's. Plug it and it pulls back. The dearest breaks found, in amplified and floating islands, cost 540,000-740,000 updates and up to 2,912 entries, probably because a small lake drains too; all come to rest. Today two of those breaks **never do**: the water flickers for as long as you stay (§7.3).
+  - *As observed on production (2026-12-23):* the lake at (−806, 176, 15) is not a big lake. Only 599 of its 2,041 voxels are standing water, and only standing water counts for a big lake (more than 1,000). So it is small water: it drains, and plugging the rim does not bring it back.
+  - *As observed on production:* a rim that does show D3 is default (−1408, 33, 1526), a lake of 1,924 standing voxels: 0 of them lowered, 804 voxels newly wet, and all of those gone after the plug.
+  - *As observed on production:* small lakes near a break can sink too: 757 standing voxels in four lakes and one single voxel near the floating-islands break (−175, 49, −180), 229 in three near §12's seam. The figures are in §17.
 - **D4. A cut stream fades step by step** (one level per 0.25 s, as Minecraft) instead of vanishing at once. A wide sheet that fades rains for a moment on the layer below, which can wash away a thin film of small water there (in the test case, 314 eighths against 98 today; nothing is lost from the count). Avoiding it costs about 2.6 times the rule work, so it is accepted.
 - **D5. Lagoons and ponds.** Hollows below sea level fill to y 63, beside the sea and inland, and their floor becomes seabed, mostly sand where there was dirt. This water is permanent.
   - *Size:* the user was told "about 780 blocks" for the largest pond. A wider scan found 2,337, and nothing limits them (for scale, 48 × 48 is 2,304). Some are 22-30 deep.
@@ -83,6 +88,7 @@ The user chose B with these figures. A stays the fallback only if the real build
   - *The map* paints almost all of this water as land: it draws the 2D level, which does not know these hollows. Arriving by spawn or teleport is always above the water.
 - **D6. Waterfalls are as frequent as today**, 41.7 per km² on steep land. On floating islands 4 falls of the sample's 6 remain (bound: at least 2 per km²; it reads 167).
 - **D7. Older worlds** open with the new terrain water and your blocks in place (§9). Nothing moves until something nearby is touched. Until then a stream may start below an old dam with nothing feeding it (2 of 10 dams tried), or stand inside a closed room built where water now flows (10 of 10 tried). The touch has to reach that water itself: touching the dam is not enough.
+  - *As observed on production (2026-12-23):* a room built in an open hollow that was dry, at y 63 or lower, opens full of water with its blocks in place, because the hollow is now a lagoon (D5). That water is permanent: the bucket does not take it, and it comes back where a block is broken. Filling the room with blocks removes it; so does the selection tool's Cut, by the rule in `docs/backlog.md` (not tried in this check).
 
 ## 6. The generator
 
@@ -331,6 +337,12 @@ Not read on the prototype: the full tier of the caves gates, and A2's permanence
 - **In Firefox, at the end:** the falls at those links; the two coast places; a rim broken and plugged; a stream cut and restored; walking and flying at RD 12 and 16; one of the user's own older worlds.
 - *As built* (Task 22): the links are `SP7F_POSES` in `test/tools/uiSmoke.ts`, shot by the same `linkShots` as SP7d's. The seam is at (166, −16, 207) in cave_heavy, 704 voxels predicted; the big rim at (−806, 176, 15) in amplified. The shots wait up to 180 s for the reveals of SP7f's links, 60 s elsewhere: under the software renderer `bigRim`'s took about 110 s.
 - **What the shots do not show:** `bigRim`'s show the stream and its pull-back but not the lake, which is behind the rim; `floatingBreak`'s last one, at 60 s, is not yet at rest (1,204 ticks; the break takes 2,975). The user's check in Firefox covers both.
+- *As observed on production (2026-12-23; §17):*
+  - `bigRim` does not show a big lake's rim. Its lake holds 599 standing voxels, so it is small water and drains (D3). The link stays as it is in `uiSmoke.ts`. The rim to use instead is default (−1408, 33, 1526), a lake of 1,924 standing voxels, seen from below with `?at=-1408,1534&y=27.5&yaw=0&pitch=34&rd=12` (the whole link is `chrome.links.bigLakeRim` in `assets/sp7f/production-check.json`). The user's check used that rim, from another pose. `assets/sp7f/water.examples.json` still calls `bigRim`'s "a lake over 1,000 voxels" and counts 2,041: it is Task 22's record, which a unit test reads, and stays as it was written.
+  - `seam`: its 30 s shot shows the stream while it runs; at rest, about 7 minutes after the touch, it has dried (D2).
+  - `floatingBreak` rests after 2,971 ticks. The lake at the break keeps its level, and four small lakes near it sink.
+  - The other eleven links show what this section says of them.
+  - Reveals are long on a real GPU too: about 110 s at `bigRim`, 134 s at the default rim.
 
 ## 13. Left to the builder
 
@@ -702,23 +714,89 @@ On eca38623 (its only difference from ac73982c, CI's second exit pair, is this d
 
 **An undo is slower than in SP7d**, seen after the second session by comparing the two SPs' committed Chrome cells (Iris Xe, 6 workers; one session each, not an A/B run). No gate reads it. Undoing a paste over nine columns takes 188-204 ms against 102-108, over 22 columns 276-292 against 186-196; the pastes did not move. Undoing a terrain Apply takes 1,687 ms near the camera and 4,725 in full, against 1,092 and 3,846. The paste's likely cause, not profiled, is the wake each undone edit asks for (§7.4); it is in `docs/backlog.md`, "Performance".
 
+### The merge and production (Task 27)
+
+2026-12-23. The record is `assets/sp7f/production-check.json`, its shots are in `assets/sp7f/production/`.
+
+- **The merge.** The user's go-ahead: "Sí, guarda los mundos de prueba y fusiona". `main` went from 9461e03b to 16acc9fe by fast-forward, no merge commit, no force push.
+- **`main`'s CI:** run 51253092598, 23 jobs green, **5:22** created → updated. The longest jobs: fast `rest` 4:47, quick `caves-presets-params` and `terrain-surface-default` 4:37 each, all three on an EPYC 7763. So fast `rest` reads 287 s on a 7763, where the exit pair left the projected 292 open.
+- **The build.** Production serves `index-CVNvyp8c.js`, the same as a local build of `main`: `index.html` and 59 of 59 files equal.
+- **Chrome** (the agent's own, headful, on production; the clock check healthy before each run; page and console errors 0). 20 of 21 steps passed; `bigRim` failed and is left failed. Before any edit, every link's box equals `main`'s generator voxel for voxel.
+
+| Link | Reading |
+|---|---|
+| `wallFront1`-`5` | each front reaches its end; `wallFront5` runs 81 voxels, to y 46 |
+| `floodedCeiling2` | 445 voxels, to y −45 |
+| `coastFancy1`, `coastFancy2`, `inlandPond` | dry positions below y 63: 5 of 233, 0 of 493, 9 of 297; the 5 and the 9 are cave air, which D5 leaves dry |
+| `seam` | untouched it stops; touched, 1,209 voxels newly wet, to y −50, none cut in mid-air; at rest after 8,466 ticks, about 7 minutes, with 395 of the front's 396 water voxels lower than before: the stream has dried |
+| `bigRim` | **failed**: its lake is small water and drains (below) |
+| the rim at default (−1408, 33, 1526), not one of the 14 links | open until the water rests: 0 of the lake's 1,924 standing voxels lowered, 804 newly wet; plugged: 0 voxels changed |
+| `floatingBreak` | at rest after 2,971 ticks; 0 of the 8,083 voxels of the lake at the break lowered; up to 3,462 updates deferred on the way |
+| `lowLakeRim` | as generated, nothing moves |
+| `springFall` | cut and let out again: 0 of the lake's 65,935 standing voxels lowered; the stone taken out: 0 voxels differ from before the cut |
+| `?selftest=1` | 68/68; "IndexedDB contract: 10/10 passed" |
+
+- **What the production check showed to be wrong in this document:** three things, all in its text and none a fault of the simulation. They are marked *As observed on production* in §5 (D2, D3) and §12.
+  - *`bigRim`'s lake is not a big lake.* Its 2,041 voxels are 599 standing ones and 1,442 of the falls and streams that leave it. The rule counts standing water only (SP7d's limit of 1,000), so the lake is small water. Plugged at 30 s, 64 standing voxels stay lower; open to rest, 136 of 599, and a second plug brings nothing back. The simulation in Node, on the same region, drains it the same way.
+  - *D3 holds for lakes that are permanent.* In Node the nine rims of other lakes in Task 22's scan, the table's among them, were each broken and plugged. Broken: no permanent standing water sinks at any. Plugged: none sinks at eight; the ninth, default (616, −1, −31), was not classified.
+  - *Small lakes near a break sink too.* `floatingBreak`: 757 standing voxels, in four lakes (192 of 422, 340 of 365, 212 of 212, 12 of 53) and one single voxel. `seam`: 229, in three (159 of 359, 61 of 80, 9 of 10). The check read this from the boxes and inferred "small" from the size; the review then read the rule's inputs from `main`'s generator, in a scratch script and not with the simulation's own classifier, and all of them are small water.
+- **Old worlds** (§9), three saved on production by version 10 before the merge and opened on version 11. All three show the "older generator" badge and the notice, keep every player block, and are stored again at version 11.
+  - *A, at rest* (`wallFront5`, a stone ahead of the front and a dam): nothing moves; 0 voxels differ from version 11's terrain with its 12 saved entries on top.
+  - *B, draining* (a small cave's pond, 1,158 saved ticks): the ticks go on and it comes to rest.
+  - *C, two small stone rooms in `inlandPond`'s hollow, dry in version 10:* they open full of water, 10 of 10 air voxels, with 88 of 88 blocks in place, and nothing moves. That water is permanent. The bucket's take is refused. A stone replaces the water, and when the stone is broken the water comes back; a broken wall block fills with water. By hand, such a room is only emptied by filling it with blocks.
+
+### The user's check (Task 27)
+
+In the user's own Firefox (161.0) on production, 2026-12-23, by hand (§12). Production served the build of 16acc9fe. The user's words, verbatim; "[Image #1]" is their capture, `assets/sp7f/production/firefox-floating-break-running.png` (256 colours, full resolution):
+
+> 1, 2 y 3 todo bien. En el 4 hay que vigilar las caídas de lagos/cascadas cercanas porque se empiezan a calcular muchos movimientos (+3000 deferred) y cuando se mueven las corrientes a veces hay bugs de iluminación del agua [Image #1]. Para el backlog. Al final, el agua se queda quieta y funciona correctamente.
+>
+> El resto de puntos ha ido bien.
+
+A few minutes later they added, about the lighting of point 4:
+
+> la claridad vs oscuridad del agua se nota sobre todo cuando hay muchos movimientos de corrientes y se notan saltos en la iluminación, donde parece pasar del mínimo al máximo, para que lo tengas en cuenta cuando lo reproduzcas
+
+What they were asked, point by point, and what they answered (the "resto de puntos" is read as points 5 to 8):
+
+| | Asked | Answer |
+|---|---|---|
+| 1 | the falls: `wallFront1`, `wallFront2`, `wallFront5` | "todo bien" |
+| 2 | the coast and a lagoon: `coastFancy1`, `coastFancy2`, `inlandPond` | "todo bien" |
+| 3 | the rim of a big lake, default (−1408, 33, 1526), 1,924 standing voxels, not `bigRim`'s: break it, wait about half a minute, plug it with stone; the lake should stay full | "todo bien" |
+| 4 | the floating-islands break, (−175, 49, −180), followed until it rests; they were told that some small lakes nearby sink | it comes to rest and works; the finding, below |
+| 5 | a fall cut with a stone and restored, at `springFall`'s outlet (−653, 105, −113) | went well |
+| 6 | walking and flying at RD 12 and 16 | went well |
+| 7 | one of their own older worlds, exported first | went well |
+| 8 | `?selftest=1` | went well; the JSON they pasted reads 68 of 68 goldens equal and IndexedDB 10/10 |
+
+- **The links of points 3, 4 and 5** were aimed at the block to click. Their poses were computed on `main`'s generated voxels, and the controller did not open them first.
+- **Not known,** because the words do not say: which older world they opened and what it holds, how long they walked and flew, how long the break took to rest in Firefox. `floodedCeiling2`, the seam and the lake at 61 were not among the points; the Chrome check reads them.
+- **The capture's figures,** one moment of point 4 with the water still moving, at RD 12 with 6 workers on the RegionMesh renderer: 145 fps, frame p50 7.0 ms and p95 8.0; "sim 20.0 TPS · tick p95 3.4 ms · 256 upd · +3268 deferred".
+
+**The finding.** Two things, both while the water still moves:
+- *Thousands of updates wait.* A tick makes at most 256 (`SIM_MAX_UPDATES`), and the rest is deferred to later ticks: the flood takes longer, and the ticks keep their pace. Chrome read the same at this break: +3025 at 60 s, 3,462 at most.
+- *The water's colour jumps between light and dark blue,* which the user saw as lighting. By their second message it seems to go from the least light to the most, mostly while many streams move. The capture is one still frame, so it cannot show a jump; it shows pale blue slabs among dark falls, and that these are the same fault is inferred. The cause was not looked for in this check; the one found afterwards is in `docs/backlog.md` ("Moving water jumps between its lightest and its darkest blue").
+
+**The verdict:** the check passed with one finding, and nothing is fixed in SP7f. By the user's word ("Para el backlog") the finding goes to `docs/backlog.md`. `GENERATOR_VERSION` stays 11. With this check, SP7f is complete ("docs: SP7f complete").
+
 ### The exit criteria (§15)
 
-One row per criterion. *Pending* is not read yet: the user's check, Firefox and one of the user's own worlds belong to Task 27.
+One row per criterion. The user's check, Firefox and one of the user's own worlds were read in Task 27; no row is pending.
 
 | Criterion | Reading | State |
 |---|---|---|
-| `wallFront5` and `floodedCeiling2` reach their ends; both coast places filled | `wallFront5` to y 46 in 81 voxels, `floodedCeiling2` to y −45 in 445; `coastFancy2` 0 dry of 493 low positions, `coastFancy1` 5 dry of 233, all five cave air | read; the user's check **pending** |
+| `wallFront5` and `floodedCeiling2` reach their ends; both coast places filled | `wallFront5` to y 46 in 81 voxels, `floodedCeiling2` to y −45 in 445; `coastFancy2` 0 dry of 493 low positions, `coastFancy1` 5 dry of 233, all five cave air; the same on production. The user looked at `wallFront5` and at both coasts: "todo bien" | met |
 | Every gate of §8.2 within its bound; `extraVoxels`, `A2.flowClass`, `DT1`, `F4` at 0 | all within, quick and full, those four at 0 (Task 20, on 94cd9065); fast and quick again on 4606d2d9, after the later fixes; all of them again in the full pass on eca38623, with 0 extra and 0 of the wrong fluid on seeds 4, 5 and 6 too | met |
 | All permanent water woken: at rest, only seams change; `F1.restState` 0 | at rest on the four sites; 242, 0, 305 and 844 voxels change, all on seams; `restState` 0 (the full pass) | met |
-| The break that never rests today comes to rest | (−175, 49, −180) in floating_islands after 2,975 ticks and 556,048 updates; amplified's (−594, 72, −21) after 2,428 and 487,328; both on 94cd9065. On 4606d2d9, after the later fixes, amplified's again after 2,428 ticks, 491,339 updates; floating_islands', which only the full tier reads, not then; in the full pass, on eca38623, floating_islands' after 2,965 ticks and 556,866 updates | met |
+| The break that never rests today comes to rest | (−175, 49, −180) in floating_islands after 2,975 ticks and 556,048 updates; amplified's (−594, 72, −21) after 2,428 and 487,328; both on 94cd9065. On 4606d2d9, after the later fixes, amplified's again after 2,428 ticks, 491,339 updates; floating_islands', which only the full tier reads, not then; in the full pass, on eca38623, floating_islands' after 2,965 ticks and 556,866 updates; on production after 2,971 ticks, and the user saw it come to rest | met |
 | Decorate p99 under 8 ms in every caves region, or the user's word | the dearest, amplified: 5.98 ms in the bench, 6.47 in plain Node | met |
 | Loading at RD 12 and 16 within +12 % of CPU and +20 MB of today | RD 12: 41.1 s (+10.2 %), +15.3 MiB; RD 16: 59.0 s (+9.1 %), +18.3 MiB | met |
 | P1 within 4 ms; no single tick above today's worst on F2's two floods | `sim.tick` p95 1.207 ms as recorded, 1.206-1.217 in the three passes (the second session); longest tick, on the final simulation (941f9b39, 2026-12-22 17:46, after the clock check; only comments of `src/sim/` changed since), three runs each as before: the paste 9.395, **10.022** and 9.449 ms, median 9.449 (limit 9.56, itself a median of three, 9.37-9.57); the breach 15.236, 13.899 and 13.679 ms, median 13.899 (limit 42.2). On a60b414d the medians read 9.47 and 13.89 | P1 met; the longest ticks met by their medians, with one of the paste's three runs over the limit by 0.46 ms |
 | Frames at RD 12 and 16 within G1's bounds | the bench: p95 4.165 ms, no frame over 33 ms; the three links at both distances: p95 4.200, none over 33. The first load with 4 workers, 6,114.2 ms (6,349.5 in the first session), passes only the limit the user raised to 7,000 | met, with one limit raised |
-| 68 goldens equal in Node, Bun, Chrome and Firefox | Node: all equal, the file unchanged by a full regeneration on 4606d2d9. Chrome: all 68 equal in the smoke's `?selftest=1` on Task 22's code; no generated byte has changed since; in the full pass on eca38623 Node's regeneration leaves the file unchanged, Bun matches 68 of 68 (JavaScriptCore) and the smoke's `?selftest=1` all 68 in Chrome | Node, Bun and Chrome met; Firefox **pending** |
-| CI at or under 6:00 on two cold runs, 20 jobs | the first pair, on 63eefb2b: 6:25 (51141843065) and 6:01 (51143338472), over by quick `rest`, 321 and 322 s, and in the first by 55 s of wait before the jobs; two integration files moved since (§10). The second, on ac73982c: **5:22** (51151155001) and **5:32** (51152406616), the longest job 284 and 281 s | met by the second pair |
-| An older world opens with its blocks | the case of §9 passes | read; one of the user's own worlds **pending** |
+| 68 goldens equal in Node, Bun, Chrome and Firefox | Node: all equal, the file unchanged by a full regeneration on 4606d2d9. Chrome: all 68 equal in the smoke's `?selftest=1` on Task 22's code; no generated byte has changed since; in the full pass on eca38623 Node's regeneration leaves the file unchanged, Bun matches 68 of 68 (JavaScriptCore) and the smoke's `?selftest=1` all 68 in Chrome. On production, 16acc9fe: 68 of 68 in Chrome, and 68 of 68 in the user's Firefox 161.0 | met |
+| CI at or under 6:00 on two cold runs, 20 jobs | the first pair, on 63eefb2b: 6:25 (51141843065) and 6:01 (51143338472), over by quick `rest`, 321 and 322 s, and in the first by 55 s of wait before the jobs; two integration files moved since (§10). The second, on ac73982c: **5:22** (51151155001) and **5:32** (51152406616), the longest job 284 and 281 s. `main`'s run after the merge: 5:22 | met by the second pair |
+| An older world opens with its blocks | the case of §9 passes; three worlds saved on production by version 10 open on version 11 with every block in place; one of the user's own went well, by their word | met |
 
 ## Threshold log
 

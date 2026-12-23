@@ -1,0 +1,1932 @@
+{
+ "task": "SP7f Task 27: the production check on main 16acc9fe (27a's version 10 worlds saved on production before the merge, the fast-forward merge, main's CI, the bundle compare, the old worlds, the 14 links and the selftest in Chrome by the agent)",
+ "date": "2026-12-23T05:54:01.834Z to 2026-12-23T06:57:43.114Z; the old worlds saved 2026-12-23T04:59:09.392Z",
+ "url": "https://world-imaginer-voxel.vercel.app/",
+ "gitHead": "16acc9fedccb13e31fe18be9612820b5132bff54",
+ "result": {"stepsPassed": 20, "stepsFailed": ["bigRim"], "note": "bundle, 3 old worlds, playC, 14 links, the selftest and one extra step; bigRim failed as run and is left so: the first finding"},
+ "merge": {
+  "how": "fast-forward of main to sp7f/water-fronts, pushed by the controller; no merge commit, no force push",
+  "approval": {"by": "the user", "date": "2026-12-23", "words": "Sí, guarda los mundos de prueba y fusiona"},
+  "mergedAt": "2026-12-23T06:06:46+01:00 (the reflog)",
+  "pushedAt": "before 2026-12-23T05:06:56Z (main's run created by the push)",
+  "previousMain": "9461e03b9b83cdac7b5ebf9cd33c8d7bb81bb198"
+ },
+ "servedBundle": "index-CVNvyp8c.js",
+ "localBundle": "index-CVNvyp8c.js",
+ "sameBuild": true,
+ "bundleCompare": {
+  "servedBundle": "index-CVNvyp8c.js",
+  "localBundle": "index-CVNvyp8c.js",
+  "indexSha256": "6d475a9ac5184f826c65ff205085142c624292df82bb71978c8fcb5c9fd20c8f",
+  "localIndexHtmlEqual": true,
+  "unlisted": [],
+  "distDir": "test/metrics/.out/task27f-b/dist-main (vite build of 16acc9fe = main)",
+  "assetsCompared": 59,
+  "assetsEqual": 59,
+  "assetsDiffering": [],
+  "readIn": "each run, before Chrome started: the same every time"
+ },
+ "ci": {
+  "mainRun": 51253092598,
+  "mainHead": "16acc9fe",
+  "mainConclusion": "success",
+  "event": "push",
+  "attempt": 1,
+  "jobs": 23,
+  "mainCreated": "2026-12-23T05:06:56Z",
+  "mainUpdated": "2026-12-23T05:12:18Z",
+  "mainWall": "5:22",
+  "against": "6:00, created → updated",
+  "longestJobs": [
+   {"job": "metrics-fast (rest)", "conclusion": "success", "duration": "4:47", "cpu": "EPYC 7763"},
+   {"job": "metrics-quick (caves-presets-params)", "conclusion": "success", "duration": "4:37", "cpu": "EPYC 7763"},
+   {"job": "metrics-quick (terrain-surface-default)", "conclusion": "success", "duration": "4:37", "cpu": "EPYC 7763"},
+   {"job": "metrics-quick (rest)", "conclusion": "success", "duration": "4:20", "cpu": "EPYC 7763"},
+   {"job": "metrics-quick (region-params)", "conclusion": "success", "duration": "4:19", "cpu": "?"},
+   {"job": "check", "conclusion": "success", "duration": "4:14", "cpu": "?"}
+  ],
+  "jobTable": [
+   {"job": "ci-ok", "conclusion": "success", "duration": "0:03", "cpu": "?"},
+   {"job": "metrics-fast (rest)", "conclusion": "success", "duration": "4:47", "cpu": "EPYC 7763"},
+   {"job": "metrics-quick (caves-presets-params)", "conclusion": "success", "duration": "4:37", "cpu": "EPYC 7763"},
+   {"job": "metrics-quick (terrain-surface-default)", "conclusion": "success", "duration": "4:37", "cpu": "EPYC 7763"},
+   {"job": "metrics-merge", "conclusion": "success", "duration": "0:20", "cpu": "?"},
+   {"job": "metrics-quick (rest)", "conclusion": "success", "duration": "4:20", "cpu": "EPYC 7763"},
+   {"job": "metrics-quick (region-params)", "conclusion": "success", "duration": "4:19", "cpu": "?"},
+   {"job": "check", "conclusion": "success", "duration": "4:14", "cpu": "?"},
+   {"job": "unit (liveness)", "conclusion": "success", "duration": "4:08", "cpu": "EPYC 9V74"},
+   {"job": "metrics-quick (caves-biomes-edit)", "conclusion": "success", "duration": "4:07", "cpu": "EPYC 7763"},
+   {"job": "metrics-quick (caves)", "conclusion": "success", "duration": "4:00", "cpu": "EPYC 7763"},
+   {"job": "metrics-fast (caves-clipboard-dt1)", "conclusion": "success", "duration": "3:53", "cpu": "?"},
+   {"job": "unit (heavy-a)", "conclusion": "success", "duration": "3:34", "cpu": "EPYC 9V74"},
+   {"job": "unit (heavy-b)", "conclusion": "success", "duration": "3:32", "cpu": "?"},
+   {"job": "metrics-quick (persist-render)", "conclusion": "success", "duration": "3:32", "cpu": "EPYC 9V74"},
+   {"job": "metrics-quick (terrain-surface-large-slice-0)", "conclusion": "success", "duration": "3:21", "cpu": "?"},
+   {"job": "unit (rest)", "conclusion": "success", "duration": "2:46", "cpu": "Xeon(R) 6975P-C"},
+   {"job": "unit (heavy-c)", "conclusion": "success", "duration": "2:49", "cpu": "EPYC 9V45"},
+   {"job": "metrics-quick (terrain-surface-large-slice-1)", "conclusion": "success", "duration": "2:31", "cpu": "EPYC 9V45"},
+   {"job": "metrics-quick (waterfalls-light-slice-0)", "conclusion": "success", "duration": "2:28", "cpu": "EPYC 9V45"},
+   {"job": "metrics-fast (terrain-surface)", "conclusion": "success", "duration": "2:28", "cpu": "EPYC 9V45"},
+   {"job": "metrics-quick (waterfalls-caves-slice-1)", "conclusion": "success", "duration": "2:25", "cpu": "EPYC 9V45"},
+   {"job": "changes", "conclusion": "success", "duration": "0:10", "cpu": "EPYC 9V45"}
+  ],
+  "cpuNote": "?: the job's log names no CPU",
+  "deploy": {"id": 8781329582, "environment": "Production", "sha": "16acc9fedccb13e31fe18be9612820b5132bff54", "createdAt": "2026-12-23T05:07:25Z"}
+ },
+ "ecChecks": {
+  "old1": [
+   "== Task 27b old1: kept profile /tmp/wi10-1Wjm, steps oldA oldC oldB",
+   "06:51:03 conds: prime on-demand AC 1 locked no eDP1-primary@240.001 yes (others HDMI-1:1920x1080@143.600) sysfs[card0-HDMI-A-1 card1-eDP-1 ] avail 11148 load 0.69 pkg 69 hottest [71 TCPU_PCI]",
+   "06:51:03 EC check: AC 1 throttle 66857 load 0.69 hottest [70 x86_pkg_temp]",
+   "  6thr t5  top6 4.100 P 2.558 E 1.145 pkg 78 hottest [81 x86_pkg_temp]",
+   "  6thr t10 top6 4.100 P 2.250 E 1.280 pkg 81 hottest [82 TCPU_PCI]",
+   "  6thr t14 top6 4.100 P 2.558 E 2.100 pkg 82 hottest [82 x86_pkg_temp]",
+   "  20thr t5  top20 3.768 P 4.080 E 3.300 pkg 85 hottest [88 x86_pkg_temp]",
+   "  20thr t10 top20 3.762 P 4.070 E 3.300 pkg 88 hottest [90 x86_pkg_temp]",
+   "  20thr t14 top20 2.900 P 3.100 E 2.600 pkg 67 hottest [68 TCPU_PCI]",
+   "06:51:46 EC check done: AC 1 throttle 66867 hottest [58 TCPU_PCI]",
+   "06:51:46 EC verdict: healthy",
+   "06:54:01 load 0.69 pkg 46 hottest [47 x86_pkg_temp]: ready",
+   "06:54:01 conds: prime on-demand AC 1 locked no eDP1-primary@240.001 yes (others HDMI-1:1920x1080@143.600) sysfs[card0-HDMI-A-1 card1-eDP-1 ] avail 11226 load 0.69 pkg 46 hottest [48 TCPU_PCI]"
+  ],
+  "play1": [
+   "== Task 27b play1: copy profile /tmp/wi10-Klsi, steps playC",
+   "07:00:00 conds: prime on-demand AC 1 locked no eDP1-primary@240.001 yes (others HDMI-1:1920x1080@143.600) sysfs[card0-HDMI-A-1 card1-eDP-1 ] avail 10896 load 1.61 pkg 54 hottest [54 TCPU_PCI]",
+   "07:00:15 EC check: AC 1 throttle 67966 load 1.26 hottest [53 x86_pkg_temp]",
+   "  6thr t5  top6 4.100 P 2.866 E 0.794 pkg 79 hottest [81 TCPU_PCI]",
+   "  6thr t10 top6 4.100 P 2.543 E 1.637 pkg 81 hottest [82 x86_pkg_temp]",
+   "  6thr t14 top6 4.100 P 2.558 E 1.140 pkg 81 hottest [83 x86_pkg_temp]",
+   "  20thr t5  top20 3.780 P 4.100 E 3.300 pkg 85 hottest [85 x86_pkg_temp]",
+   "  20thr t10 top20 2.864 P 3.039 E 2.600 pkg 66 hottest [68 TCPU_PCI]",
+   "  20thr t14 top20 2.900 P 3.100 E 2.600 pkg 66 hottest [67 x86_pkg_temp]",
+   "07:00:58 EC check done: AC 1 throttle 67966 hottest [57 TCPU_PCI]",
+   "07:00:58 EC verdict: healthy",
+   "07:03:28 load 0.63 pkg 47 hottest [51 x86_pkg_temp]: ready",
+   "07:03:28 conds: prime on-demand AC 1 locked no eDP1-primary@240.001 yes (others HDMI-1:1920x1080@143.600) sysfs[card0-HDMI-A-1 card1-eDP-1 ] avail 10981 load 0.63 pkg 49 hottest [48 TCPU_PCI]"
+  ],
+  "links1": [
+   "== Task 27b links1: fresh profile /tmp/wi10-g0vi, steps those left",
+   "07:12:18 conds: prime on-demand AC 1 locked no eDP1-primary@240.001 yes (others HDMI-1:1920x1080@143.600) sysfs[card0-HDMI-A-1 card1-eDP-1 ] avail 11005 load 2.16 pkg 49 hottest [49 x86_pkg_temp]",
+   "07:12:48 EC check: AC 1 throttle 76452 load 1.38 hottest [43 iwlwifi_1]",
+   "  6thr t5  top6 4.100 P 2.558 E 1.187 pkg 70 hottest [70 x86_pkg_temp]",
+   "  6thr t10 top6 4.100 P 2.558 E 1.436 pkg 71 hottest [73 x86_pkg_temp]",
+   "  6thr t14 top6 4.100 P 2.558 E 1.005 pkg 71 hottest [74 x86_pkg_temp]",
+   "  20thr t5  top20 3.767 P 4.078 E 3.300 pkg 77 hottest [78 x86_pkg_temp]",
+   "  20thr t10 top20 3.780 P 4.100 E 3.300 pkg 81 hottest [80 TCPU_PCI]",
+   "  20thr t14 top20 2.900 P 3.100 E 2.600 pkg 62 hottest [62 x86_pkg_temp]",
+   "07:13:31 EC check done: AC 1 throttle 76452 hottest [52 TCPU_PCI]",
+   "07:13:31 EC verdict: healthy",
+   "07:15:46 load 0.75 pkg 43 hottest [46 TCPU_PCI]: ready",
+   "07:15:46 conds: prime on-demand AC 1 locked no eDP1-primary@240.001 yes (others HDMI-1:1920x1080@143.600) sysfs[card0-HDMI-A-1 card1-eDP-1 ] avail 11009 load 0.75 pkg 44 hottest [48 TCPU_PCI]"
+  ],
+  "extra1": [
+   "== Task 27b extra1: fresh profile /tmp/wi10-ANhO, steps bigLakeRim",
+   "07:47:57 conds: prime on-demand AC 1 locked no eDP1-primary@240.001 yes (others HDMI-1:1920x1080@143.600) sysfs[card0-HDMI-A-1 card1-eDP-1 ] avail 10875 load 0.89 pkg 44 hottest [46 x86_pkg_temp]",
+   "07:47:57 EC check: AC 1 throttle 90743 load 0.89 hottest [46 x86_pkg_temp]",
+   "  6thr t5  top6 4.100 P 2.558 E 1.185 pkg 70 hottest [73 x86_pkg_temp]",
+   "  6thr t10 top6 4.100 P 2.558 E 1.950 pkg 74 hottest [75 x86_pkg_temp]",
+   "  6thr t14 top6 4.101 P 2.559 E 0.819 pkg 75 hottest [75 x86_pkg_temp]",
+   "  20thr t5  top20 3.780 P 4.100 E 3.300 pkg 78 hottest [80 TCPU_PCI]",
+   "  20thr t10 top20 2.900 P 3.100 E 2.600 pkg 64 hottest [62 x86_pkg_temp]",
+   "  20thr t14 top20 2.897 P 3.095 E 2.600 pkg 61 hottest [62 x86_pkg_temp]",
+   "07:48:40 EC check done: AC 1 throttle 90743 hottest [52 TCPU_PCI]",
+   "07:48:40 EC verdict: healthy",
+   "07:50:55 load 0.68 pkg 45 hottest [47 x86_pkg_temp]: ready",
+   "07:50:55 conds: prime on-demand AC 1 locked no eDP1-primary@240.001 yes (others HDMI-1:1920x1080@143.600) sysfs[card0-HDMI-A-1 card1-eDP-1 ] avail 10861 load 0.68 pkg 47 hottest [46 TCPU_PCI]"
+  ],
+  "rehearsals": "three more, the same reading",
+  "verdict": "healthy before each run; AC online"
+ },
+ "conditions": {
+  "readBy": "each run, read-only, before its EC check and before Chrome",
+  "shaderCache": "MESA_SHADER_CACHE_DISABLE=true in that Chrome's env only",
+  "profile": "27a's own profile for the old worlds, opened on version 11 once; a copy of it for playC; a fresh one for the links; all kept",
+  "runs": [
+   {
+    "name": "old1",
+    "kind": "kept",
+    "startedAt": "2026-12-23T05:54:01.834Z",
+    "endedAt": "2026-12-23T05:59:59.722Z",
+    "steps": ["oldA", "oldC", "oldB"],
+    "conditions": {
+     "at": "2026-12-23T05:54:01.933Z",
+     "prime": "on-demand",
+     "edpMode": "240.001",
+     "edpLogical": {"position": "0, 0", "primary": "yes"},
+     "monitors": ["Monitor eDP-1 (Pantalla integrada)", "Monitor HDMI-1 (ASUSTek COMPUTER INC 23\")"],
+     "session": ["Type=wayland\nActive=yes\nLockedHint=no"],
+     "ac": "1",
+     "load": [0.69, 1.53, 1.58],
+     "hottest": {"type": "TCPU_PCI", "c": 53}
+    },
+    "chrome": "Chrome/158.0.8127.107",
+    "gl": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)",
+    "viewport": {"innerWidth": 1756, "innerHeight": 869, "devicePixelRatio": 1.09375, "hasFocus": false},
+    "pacing": {"intervals": 240, "median": 4.17, "p5": 4.045, "p95": 4.27, "mean": 4.168},
+    "pacingEnd": {"intervals": 240, "median": 4.17, "p5": 4.075, "p95": 4.25, "mean": 4.173},
+    "browserClose": "exited after Browser.close (code 0, signal null)",
+    "pageErrors": 0,
+    "consoleErrors": 0
+   },
+   {
+    "name": "play1",
+    "kind": "copy",
+    "startedAt": "2026-12-23T06:03:28.918Z",
+    "endedAt": "2026-12-23T06:06:59.389Z",
+    "steps": ["playC"],
+    "conditions": {
+     "at": "2026-12-23T06:03:29.019Z",
+     "prime": "on-demand",
+     "edpMode": "240.001",
+     "edpLogical": {"position": "0, 0", "primary": "yes"},
+     "monitors": ["Monitor eDP-1 (Pantalla integrada)", "Monitor HDMI-1 (ASUSTek COMPUTER INC 23\")"],
+     "session": ["Type=wayland\nActive=yes\nLockedHint=no"],
+     "ac": "1",
+     "load": [0.63, 1.76, 1.71],
+     "hottest": {"type": "TCPU_PCI", "c": 53}
+    },
+    "chrome": "Chrome/158.0.8127.107",
+    "gl": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)",
+    "viewport": {"innerWidth": 1756, "innerHeight": 869, "devicePixelRatio": 1.09375, "hasFocus": false},
+    "pacing": {"intervals": 240, "median": 4.17, "p5": 4.165, "p95": 4.17, "mean": 4.168},
+    "pacingEnd": {"intervals": 240, "median": 4.17, "p5": 4.035, "p95": 4.305, "mean": 4.168},
+    "browserClose": "exited after Browser.close (code 0, signal null)",
+    "pageErrors": 0,
+    "consoleErrors": 0
+   },
+   {
+    "name": "links1",
+    "kind": "fresh",
+    "startedAt": "2026-12-23T06:15:46.882Z",
+    "endedAt": "2026-12-23T06:44:32.279Z",
+    "steps": [
+     "wallFront1",
+     "wallFront2",
+     "wallFront3",
+     "wallFront4",
+     "wallFront5",
+     "floodedCeiling2",
+     "coastFancy1",
+     "coastFancy2",
+     "inlandPond",
+     "seam",
+     "bigRim",
+     "floatingBreak",
+     "lowLakeRim",
+     "springFall",
+     "selftest"
+    ],
+    "conditions": {
+     "at": "2026-12-23T06:15:46.980Z",
+     "prime": "on-demand",
+     "edpMode": "240.001",
+     "edpLogical": {"position": "0, 0", "primary": "yes"},
+     "monitors": ["Monitor eDP-1 (Pantalla integrada)", "Monitor HDMI-1 (ASUSTek COMPUTER INC 23\")"],
+     "session": ["Type=wayland\nActive=yes\nLockedHint=no"],
+     "ac": "1",
+     "load": [0.75, 1.88, 1.84],
+     "hottest": {"type": "TCPU_PCI", "c": 48}
+    },
+    "chrome": "Chrome/158.0.8127.107",
+    "gl": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)",
+    "viewport": {"innerWidth": 1756, "innerHeight": 869, "devicePixelRatio": 1.09375, "hasFocus": false},
+    "pacing": {"intervals": 240, "median": 4.17, "p5": 4.05, "p95": 4.28, "mean": 4.166},
+    "pacingEnd": {"intervals": 240, "median": 4.17, "p5": 4.05, "p95": 4.285, "mean": 4.159},
+    "browserClose": "exited after Browser.close (code 0, signal null)",
+    "pageErrors": 0,
+    "consoleErrors": 0
+   },
+   {
+    "name": "extra1",
+    "kind": "fresh",
+    "startedAt": "2026-12-23T06:50:55.939Z",
+    "endedAt": "2026-12-23T06:57:43.114Z",
+    "steps": ["bigLakeRim"],
+    "conditions": {
+     "at": "2026-12-23T06:50:56.039Z",
+     "prime": "on-demand",
+     "edpMode": "240.001",
+     "edpLogical": {"position": "0, 0", "primary": "yes"},
+     "monitors": ["Monitor eDP-1 (Pantalla integrada)", "Monitor HDMI-1 (ASUSTek COMPUTER INC 23\")"],
+     "session": ["Type=wayland\nActive=yes\nLockedHint=no"],
+     "ac": "1",
+     "load": [0.68, 1.63, 1.65],
+     "hottest": {"type": "TCPU_PCI", "c": 50}
+    },
+    "chrome": "Chrome/158.0.8127.107",
+    "gl": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)",
+    "viewport": {"innerWidth": 1756, "innerHeight": 869, "devicePixelRatio": 1.09375, "hasFocus": false},
+    "pacing": {"intervals": 240, "median": 4.17, "p5": 4.075, "p95": 4.265, "mean": 4.17},
+    "pacingEnd": {"intervals": 240, "median": 4.17, "p5": 4.085, "p95": 4.255, "mean": 4.167},
+    "browserClose": "exited after Browser.close (code 0, signal null)",
+    "pageErrors": 0,
+    "consoleErrors": 0
+   }
+  ]
+ },
+ "step0": {
+  "by": "the agent's own headful Chrome over CDP (SP7f Task 27a), on production before the merge",
+  "date": "2026-12-23T04:59:09.392Z",
+  "servedBundle": "index-DmGz4Qa5.js",
+  "servedBundleSha256": "4605be300d64209a4e4719d9d817c2a4c7a4e6ba6ef2bc099e9fe21a05dedf16",
+  "worlds": {
+   "A": {
+    "name": "SP7f old world at rest",
+    "profile": "cave_heavy",
+    "seed": "42",
+    "generatorVersion": 10,
+    "link": "wallFront5",
+    "entryCount": 12,
+    "tickCount": 0,
+    "savedAt": "2026-12-23T04:56:24.504Z",
+    "expectedOnV11": "Nothing touched, 0 ticks saved: nothing should move by itself. The generated front runs on past (-107, 62, -27) to y 46, with the player's stone at (-110, 59, -27) standing in it. The dam at (-105, 60, -2) stands; the 4 voxels it dried stay dry and the 3 the version 10 sim wet round it stay, (-106, 59, -2) as saved. Version 11's longer stream below them, from (-105, 57, 0) down to y 42, is there although the dam cut its feed: expected to stay until something touches it. Every player block in place.",
+    "playerBlocks": 5
+   },
+   "B": {
+    "name": "SP7f old world draining",
+    "profile": "default",
+    "seed": "42",
+    "generatorVersion": 10,
+    "link": "smallCave (SP7D_POSES)",
+    "entryCount": 720,
+    "tickCount": 1158,
+    "savedAt": "2026-12-23T04:57:30.709Z",
+    "expectedOnV11": "The 1,158 stored ticks are kept, so the pond goes on draining at the open and comes to rest. The rim at (670, 20, 445) stays air (saved with water flowing through it, value 144); the three wool blocks in place and dry.",
+    "playerBlocks": 4
+   },
+   "C": {
+    "name": "SP7f old world dry hollow",
+    "profile": "default",
+    "seed": "42",
+    "generatorVersion": 10,
+    "link": "inlandPond",
+    "entryCount": 88,
+    "tickCount": 0,
+    "savedAt": "2026-12-23T04:59:06.339Z",
+    "expectedOnV11": "The hollow is filled to y 63, so the 7 and 3 air voxels inside the closed and the open room (never edited, so not saved) open as still water, value 16. All 88 player blocks in place, both torch voxels dry (fluid 0). 0 ticks saved: nothing should move by itself.",
+    "playerBlocks": 88
+   }
+  }
+ },
+ "chrome": {
+  "by": "the agent's own headful Chrome over CDP, on the deployed build",
+  "edits": "made through the page's test hook (__wiTest.edit), an exact set and not a player's click; the links carried wiTest=1 for it. playC's are real clicks, but its bucket takes go through __wiTest.take: this world's hotbar holds no empty bucket",
+  "allStepsPassAsRun": false,
+  "findings": [
+   {
+    "id": "bigRim",
+    "kind": "the spec and its link, not the simulation",
+    "what": "The lake of the link bigRim is not a big lake: it is small water, so it drains. The spec (§5 D3, §12) calls it a lake of 2,041 voxels and says of such a rim that plugging it makes the stream pull back. Those 2,041 voxels are 599 standing ones and 1,442 of the falls and streams that leave it; rule R-A' counts standing water only, and 599 is under its 1,000.",
+    "production": {
+     "pluggedAt30s": {"stillLowered": 64, "eighthsLost": 238, "newWater": 73, "lowestNewY": 92},
+     "openUntilRest": {"bodyStill": 599, "stillLowered": 136, "eighthsLost": 1018, "newWater": 204, "lowestNewY": 92},
+     "pluggedAfterRest": "the same: the lake does not come back",
+     "ticksToRest": [1100, 3085]
+    },
+    "node": {
+     "classes": {"source:0": 599, "flow:0": 1442},
+     "classesNote": "source or flow : 0 small (finite), 1 permanent",
+     "ticksToRest": [1102, 3075],
+     "eighthsBeforeAndAfter": [30783, 30780],
+     "note": "the real sim over the same region in plain Node: the same drain, so not a fault of the page or of the check"
+    },
+    "shots": ["production/big-rim-lake-before.png", "production/big-rim-lake-broken.png", "production/big-rim-lake-plugged.png"],
+    "d3OnABigLake": {
+     "what": "The nine rims of other lakes in Task 22's scan, each broken and then plugged in Node. Broken: no permanent standing water sinks at any of the nine. Plugged: none sinks at the eight rims where it could be told; the ninth, default (616, -1, -31), is not classified. One rim was also run on production (the step bigLakeRim, not one of the 14 links)",
+     "production": {"rim": [-1408, 33, 1526], "lakeVoxels": 1924, "lowered": 0, "newlyWet": 804, "afterThePlug": 0},
+     "scan": [
+      {
+       "rim": [-593, 76, -22],
+       "profile": "amplified",
+       "waterVoxels": 2242,
+       "classes": {"source:1": 2219, "flow:1": 23},
+       "brokenTicks": 2747,
+       "loweredStanding": 679,
+       "newlyWetOrFuller": 1189,
+       "voxelsChangedAfterThePlug": 1804,
+       "eighthsAfterThePlug": -12392,
+       "standingSunkAfterThePlug": 679,
+       "classOfThose": "0, small",
+       "changedByKind": {"lowered flow class 0": 1010, "raised dry before": 112, "raised flow class 0": 1, "same volume flow class 0": 2, "lowered standing class 0": 679}
+      },
+      {
+       "rim": [-598, 52, -79],
+       "profile": "amplified",
+       "waterVoxels": 69309,
+       "classes": {"source:1": 52109, "flow:1": 5700, "source:0": 776, "flow:0": 1415},
+       "brokenTicks": 543,
+       "loweredStanding": 0,
+       "newlyWetOrFuller": 402,
+       "voxelsChangedAfterThePlug": 0,
+       "eighthsAfterThePlug": 0,
+       "afterThePlug": "no water sank"
+      },
+      {
+       "rim": [-1408, 33, 1526],
+       "profile": "default",
+       "waterVoxels": 1924,
+       "classes": {"source:1": 1924},
+       "brokenTicks": 578,
+       "loweredStanding": 0,
+       "newlyWetOrFuller": 805,
+       "voxelsChangedAfterThePlug": 1,
+       "eighthsAfterThePlug": 0,
+       "afterThePlug": "no water sank"
+      },
+      {
+       "rim": [-1360, 149, 1645],
+       "profile": "default",
+       "waterVoxels": 1099,
+       "classes": {"source:1": 770, "flow:0": 272, "flow:1": 34, "source:0": 23},
+       "brokenTicks": 521,
+       "loweredStanding": 0,
+       "newlyWetOrFuller": 331,
+       "voxelsChangedAfterThePlug": 1,
+       "eighthsAfterThePlug": 0,
+       "afterThePlug": "no water sank"
+      },
+      {
+       "rim": [-259, 53, -199],
+       "profile": "floating_islands",
+       "waterVoxels": 14205,
+       "classes": {"source:1": 10594, "flow:1": 3588, "flow:0": 23},
+       "brokenTicks": 642,
+       "loweredStanding": 0,
+       "newlyWetOrFuller": 778,
+       "voxelsChangedAfterThePlug": 303,
+       "eighthsAfterThePlug": -408,
+       "standingSunkAfterThePlug": 129,
+       "classOfThose": "0, small",
+       "changedByKind": {"raised dry before": 119, "raised flow class 0": 8, "lowered flow class 0": 47, "lowered standing class 0": 129}
+      },
+      {
+       "rim": [-177, 16, -177],
+       "profile": "floating_islands",
+       "waterVoxels": 21561,
+       "classes": {"source:1": 20051, "flow:1": 1494, "flow:0": 16},
+       "brokenTicks": 403,
+       "loweredStanding": 0,
+       "newlyWetOrFuller": 396,
+       "voxelsChangedAfterThePlug": 0,
+       "eighthsAfterThePlug": 0,
+       "afterThePlug": "no water sank"
+      },
+      {
+       "rim": [-128, 84, -240],
+       "profile": "floating_islands",
+       "waterVoxels": 2067,
+       "classes": {"source:1": 2067},
+       "brokenTicks": 241,
+       "loweredStanding": 0,
+       "newlyWetOrFuller": 340,
+       "voxelsChangedAfterThePlug": 1,
+       "eighthsAfterThePlug": 0,
+       "afterThePlug": "no water sank"
+      },
+      {
+       "rim": [-256, -21, -158],
+       "profile": "floating_islands",
+       "waterVoxels": 14434,
+       "classes": {"source:1": 14224, "flow:1": 210},
+       "brokenTicks": 297,
+       "loweredStanding": 0,
+       "newlyWetOrFuller": 348,
+       "voxelsChangedAfterThePlug": 1,
+       "eighthsAfterThePlug": 0,
+       "afterThePlug": "no water sank"
+      },
+      {
+       "rim": [616, -1, -31],
+       "profile": "default",
+       "waterVoxels": 8819,
+       "classes": {"source:1": 7849, "flow:1": 911, "flow:0": 59},
+       "brokenTicks": 426,
+       "loweredStanding": 0,
+       "newlyWetOrFuller": 486,
+       "voxelsChangedAfterThePlug": 26,
+       "eighthsAfterThePlug": -44,
+       "afterThePlug": "not classified"
+      }
+     ],
+     "scanNote": {
+      "broken": "at eight rims no standing voxel sinks; at amplified (-593, 76, -22) 679 do, all small water (class 0)",
+      "pluggedByVolume": "at six rims at most one voxel differs from before the break and the water's total is the same, so none sank; no class was needed",
+      "pluggedByClass": "read at two rims (sim/a593.json). amplified (-593, 76, -22): the same 679, class 0. floating_islands (-259, 53, -199): 129 standing voxels at y 8 and 9 sink after the plug, class 0; they and the other changed voxels make up its 303",
+      "pluggedNotRead": "default (616, -1, -31): 26 voxels stay changed and 44 eighths are gone; which water that is was not read"
+     }
+    },
+    "open": "for the controller and the user: another rim for the link, and D3's as-built note"
+   },
+   {
+    "id": "seam",
+    "kind": "what the words do not say",
+    "what": "§5 D2 says a touch makes a cut front run on to its end. At the link's front it does, and then the stream goes: the water behind it is small too. At rest 395 of the front's 396 water voxels are lower than before and the slope keeps only puddles. The review shot, at 30 s, shows the stream while it runs.",
+    "production": {"body": 396, "bodyLowered": 395, "eighthsLost": 2854, "newWater": 1209, "lowestNewY": -50, "reach": 98, "ticksToRest": 8466, "cutInMidAir": 0},
+    "node": {"ticksToRest": 8479},
+    "note": "about 7 minutes to rest: more ticks than the 8,000 the metric F1.restState allows a phase (this place is not one of its sites); it does come to rest",
+    "shots": ["production/seam-30s.png", "production/seam-rest.png"]
+   },
+   {
+    "id": "otherLakes",
+    "kind": "what the checks do not say",
+    "what": "At floatingBreak and seam, lakes away from the body the check reads sink too. A user who opens the links and looks round will find them lower, some nearly empty. floatingBreak's 'the lake keeps its level' is true of the lake of 8,083 voxels at the break, not of these.",
+    "production": {
+     "floatingBreak": {
+      "standingSunk": 757,
+      "bodies": [
+       {"standing": 422, "sunk": 192, "dry": 123, "x": [-213, -198], "y": [41, 51], "z": [-201, -196], "atTheBoxEdge": false},
+       {"standing": 365, "sunk": 340, "dry": 292, "x": [-212, -196], "y": [52, 57], "z": [-202, -195], "atTheBoxEdge": false},
+       {"standing": 212, "sunk": 212, "dry": 185, "x": [-193, -183], "y": [57, 60], "z": [-193, -181], "atTheBoxEdge": false},
+       {"standing": 53, "sunk": 12, "dry": 8, "x": [-196, -190], "y": [51, 62], "z": [-200, -194], "atTheBoxEdge": false},
+       {"standing": 1, "sunk": 1, "dry": 1, "x": [-194, -194], "y": [63, 63], "z": [-196, -196], "atTheBoxEdge": true}
+      ],
+      "netEighthsInTheBox": -10063
+     },
+     "seam": {
+      "standingSunk": 229,
+      "bodies": [
+       {"standing": 359, "sunk": 159, "dry": 112, "x": [125, 141], "y": [-14, -5], "z": [147, 158], "atTheBoxEdge": false},
+       {"standing": 80, "sunk": 61, "dry": 45, "x": [127, 138], "y": [-8, 0], "z": [152, 156], "atTheBoxEdge": false},
+       {"standing": 10, "sunk": 9, "dry": 5, "x": [140, 143], "y": [-13, -11], "z": [152, 154], "atTheBoxEdge": false}
+      ],
+      "netEighthsInTheBox": -619
+     }
+    },
+    "readFrom": "the boxes read at rest, compared with the generated ones; standing: the body's generated standing voxels, sunk: those lower at rest, dry: those with no water left",
+    "smallWater": "inferred from size, not read: every body is under 1,000 standing voxels, as small water must be, and small water may drain. But a body that size is permanent if it joins open water or is too wide for the rule, and no class was read here. The single voxel lies on the box's edge, so its body's size is not known"
+   }
+  ],
+  "oldWorlds": {
+   "whatTheUserWasTold": "a room at y 63 or lower in a dry hollow opens full of water, its blocks intact",
+   "read": "as told: 10 of 10 air voxels of the two rooms hold water, 88 of 88 blocks in place, the torches dry, and nothing moves by itself",
+   "whatAPlayerCanDo": {
+    "bucket": "refused as permanent on all 10 room voxels and in the hollow",
+    "stone": "a stone replaces the water; broken, the water comes back",
+    "wall": "a wall block broken: water takes its place",
+    "roof": "a roof block at y 64 broken: dry air, the water stays at y 63",
+    "torch": "with the stone placed beside it, the closed room's torch voxel takes water; the torch stays",
+    "so": "such a room can only be emptied by filling it with blocks"
+   },
+   "readings": {
+    "hotbar": {"active": 0, "slots": ["Stone", "Dirt", "Grass block", "Oak planks", "Glass", "Oak log", "Torch", "Water bucket", "Lava bucket"]},
+    "takes": {
+     "687,63,-196": "permanent",
+     "687,62,-195": "permanent",
+     "687,63,-195": "permanent",
+     "688,62,-196": "permanent",
+     "688,63,-196": "permanent",
+     "688,62,-195": "permanent",
+     "688,63,-195": "permanent",
+     "686,63,-201": "permanent",
+     "687,63,-202": "permanent",
+     "687,63,-201": "permanent",
+     "690,63,-196": "permanent"
+    },
+    "stonePlaced": {"at": [688, 63, -196], "was": 16, "now": 256, "wetInside": 6, "changed": 2, "sample": [[687, 62, -196, 8192, 8208], [688, 63, -196, 16, 256]], "rest": true, "ticks": 17},
+    "stoneBroken": {"at": [688, 63, -196], "was": 256, "now": 16, "wetInside": 7, "changed": 1, "sample": [[688, 63, -196, 256, 16]], "rest": true, "ticks": 17},
+    "wallBroken": {"at": [686, 63, -195], "was": 256, "now": 16, "wetInside": 7, "changed": 1, "sample": [[686, 63, -195, 256, 16]], "rest": true, "ticks": 17},
+    "roofBroken": {"at": [687, 64, -195], "was": 256, "now": 0, "wetInside": 7, "changed": 1, "sample": [[687, 64, -195, 256, 0]], "rest": true, "ticks": 17}
+   }
+  },
+  "links": {
+   "wallFront1": "https://world-imaginer-voxel.vercel.app/?at=32,-14&y=39.5&yaw=200.4&pitch=-28.2&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "wallFront2": "https://world-imaginer-voxel.vercel.app/?at=20,41&y=52.5&yaw=298.3&pitch=-10.2&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "wallFront3": "https://world-imaginer-voxel.vercel.app/?at=-65,-13&y=-36.5&yaw=125.5&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "wallFront4": "https://world-imaginer-voxel.vercel.app/?at=-110,28&y=6.5&yaw=48.7&pitch=-28.6&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "wallFront5": "https://world-imaginer-voxel.vercel.app/?at=-128,-23&y=64.5&yaw=80.8&pitch=-5.2&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "floodedCeiling2": "https://world-imaginer-voxel.vercel.app/?at=189,-147&y=25.4&yaw=194.4&pitch=-35.4&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+   "coastFancy1": "https://world-imaginer-voxel.vercel.app/?at=432,13&y=72.7&yaw=90.0&pitch=-65.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+   "coastFancy2": "https://world-imaginer-voxel.vercel.app/?at=209,-77&y=65.6&yaw=290.0&pitch=-20.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+   "inlandPond": "https://world-imaginer-voxel.vercel.app/?at=690,-192&y=87.5&yaw=277.6&pitch=-67.4&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "seam": "https://world-imaginer-voxel.vercel.app/?at=172,202&y=-10.5&yaw=236.0&pitch=-70.8&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "bigRim": "https://world-imaginer-voxel.vercel.app/?at=-799,15&y=183.5&yaw=268.5&pitch=-78.1&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+   "floatingBreak": "https://world-imaginer-voxel.vercel.app/?at=-179,-170&y=51.5&yaw=20.0&pitch=-44.9&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJmbG9hdGluZ19pc2xhbmRzIiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "lowLakeRim": "https://world-imaginer-voxel.vercel.app/?at=-3706,1435&y=88.5&yaw=92.5&pitch=-70.8&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+   "springFall": "https://world-imaginer-voxel.vercel.app/?at=-632,-100&y=99.5&yaw=301.4&pitch=-9.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0",
+   "bigLakeRim": "https://world-imaginer-voxel.vercel.app/?at=-1408,1534&y=27.5&yaw=0.0&pitch=34.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19"
+  },
+  "steps": [
+   {
+    "step": "bundle",
+    "what": "the conditions, the repo at main, production serving the local build of main",
+    "run": "extra1",
+    "startedAt": "2026-12-23T06:50:55.940Z",
+    "pass": true,
+    "checks": [
+     {"pass": true, "what": "PRIME on-demand; eDP-1 at 240.001 Hz, at (0, 0), primary yes; monitors Monitor eDP-1 (Pantalla integrada); Monitor HDMI-1 (ASUSTek COMPUTER INC 23\")"},
+     {"pass": true, "what": "the session unlocked, AC 1, load 0.68, hottest 50 °C (TCPU_PCI)"},
+     {"pass": true, "what": "origin/main is 16acc9fe; the tree's sources, uiSmoke.ts and the generated boxes (16acc9fe, version 11) are its own"},
+     {"pass": true, "what": "the local build was made from 16acc9fe"},
+     {"pass": true, "what": "production serves the local build of main: index-CVNvyp8c.js against index-CVNvyp8c.js, index.html equal true, 59 of 59 files equal by sha256"},
+     {"pass": true, "what": "not version 10's bundle index-DmGz4Qa5.js"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [],
+    "readings": {
+     "conditions": {
+      "at": "2026-12-23T06:50:56.039Z",
+      "prime": "on-demand",
+      "edpMode": "240.001",
+      "edpLogical": {"position": "0, 0", "primary": "yes"},
+      "monitors": ["Monitor eDP-1 (Pantalla integrada)", "Monitor HDMI-1 (ASUSTek COMPUTER INC 23\")"],
+      "session": ["Type=wayland\nActive=yes\nLockedHint=no"],
+      "ac": "1",
+      "load": [0.68, 1.63, 1.65],
+      "hottest": {"type": "TCPU_PCI", "c": 50}
+     },
+     "git": {
+      "head": "16acc9fedccb13e31fe18be9612820b5132bff54",
+      "originMain": "16acc9fedccb13e31fe18be9612820b5132bff54",
+      "srcAgainstMain": "",
+      "generatorAgainstMain": "",
+      "builtFrom": "16acc9fedccb13e31fe18be9612820b5132bff54",
+      "generatedAt": "16acc9fedccb13e31fe18be9612820b5132bff54"
+     }
+    },
+    "wallMs": 5957,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "oldA",
+    "what": "the version 10 world A opened on version 11, at rest: the edited front must not run by itself",
+    "run": "old1",
+    "startedAt": "2026-12-23T05:54:10.921Z",
+    "pass": true,
+    "checks": [
+     {"pass": true, "what": "the store holds \"SP7f old world at rest\" at generator version 10 (10: never opened since; if not, run on a copy of the profile)"},
+     {"pass": true, "what": "its 12 entries and 0 pending ticks are Task 27a's, one by one"},
+     {"pass": true, "what": "0 pending ticks stored (saved at rest)"},
+     {"pass": true, "what": "the Load list shows it with the badge \"older generator\" ([\"older generator\"])"},
+     {"pass": true, "what": "the world opens and reveals"},
+     {"pass": true, "what": "the page says so once: \"This world was made with an earlier generator version; it opens with today's terrain and your blocks stay at their coordinates. Dismiss\""},
+     {"pass": true, "what": "at its saved eye (-128, 64.5, -23)"},
+     {"pass": true, "what": "at the open: all 5 player blocks in place (5)"},
+     {"pass": true, "what": "more than a minute after the open nothing has moved (0 sim posts with changes, 0 ticks)"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 5 → 5)"},
+     {"pass": true, "what": "the box is version 11's terrain with the 12 saved entries over it: 0 of 2097152 voxels differ"},
+     {"pass": true, "what": "at the dam: the eye at (-109.5, 59.5, 0.5), yaw 78.8, pitch -0.1"},
+     {"pass": true, "what": "still nothing has moved after the reads and the flight (0 posts with changes)"},
+     {"pass": true, "what": "at the end: all 5 player blocks in place (5)"},
+     {"pass": true, "what": "flushNow ok"},
+     {"pass": true, "what": "stored again at generator version 11, 12 entries, 0 pending ticks"},
+     {"pass": true, "what": "every player block that had an entry still has it"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [],
+    "hud": {"reads": 345, "p95Max": null, "p95Median": null, "updMax": null, "deferredMax": 0},
+    "readings": {
+     "world": {
+      "id": "5da4132d-577d-4f1a-ab0e-345e12793f78",
+      "name": "SP7f old world at rest",
+      "expectedOnV11": "Nothing touched, 0 ticks saved: nothing should move by itself. The generated front runs on past (-107, 62, -27) to y 46, with the player's stone at (-110, 59, -27) standing in it. The dam at (-105, 60, -2) stands; the 4 voxels it dried stay dry and the 3 the version 10 sim wet round it stay, (-106, 59, -2) as saved. Version 11's longer stream below them, from (-105, 57, 0) down to y 42, is there although the dam cut its feed: expected to stay until something touches it. Every player block in place."
+     },
+     "notice": "This world was made with an earlier generator version; it opens with today's terrain and your blocks stay at their coordinates. Dismiss",
+     "simAtOpen": {"ticks": 0, "ticked": 0, "history": {"size": 5, "redo": 0}, "line": null, "sinceOpenMs": 1284},
+     "simAfterAMinute": {"ticks": 0, "ticked": 0, "history": {"size": 5, "redo": 0}, "line": null},
+     "againstExpected": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "cutInMidAir": {"count": 0, "sample": []},
+     "storedAfter": {"generatorVersion": 11, "genKey": "1dcba297f412d365", "entries": 12, "ticks": 0}
+    },
+    "wallMs": 97607,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "oldC",
+    "what": "the version 10 world C opened on version 11, rooms of stone in a hollow that is now filled",
+    "run": "old1",
+    "startedAt": "2026-12-23T05:55:48.528Z",
+    "pass": true,
+    "checks": [
+     {"pass": true, "what": "the store holds \"SP7f old world dry hollow\" at generator version 10 (10: never opened since; if not, run on a copy of the profile)"},
+     {"pass": true, "what": "its 88 entries and 0 pending ticks are Task 27a's, one by one"},
+     {"pass": true, "what": "0 pending ticks stored (saved at rest)"},
+     {"pass": true, "what": "the Load list shows it with the badge \"older generator\" ([\"older generator\"])"},
+     {"pass": true, "what": "the world opens and reveals"},
+     {"pass": true, "what": "the page says so once: \"This world was made with an earlier generator version; it opens with today's terrain and your blocks stay at their coordinates. Dismiss\""},
+     {"pass": true, "what": "at its saved eye (690.5, 87.5, -191.4)"},
+     {"pass": true, "what": "at the open: all 88 player blocks in place (88)"},
+     {"pass": true, "what": "more than a minute after the open nothing has moved (0 sim posts with changes, 0 ticks)"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 88 → 88)"},
+     {"pass": true, "what": "the box is version 11's terrain with the 88 saved entries over it: 0 of 2097152 voxels differ"},
+     {"pass": true, "what": "the rooms' inside voxels are recorded (10)"},
+     {"pass": true, "what": "the hollow is filled: 10 of 10 never-edited air voxels inside the rooms hold water"},
+     {"pass": true, "what": "no player block (the torches among them) holds water"},
+     {"pass": true, "what": "over the two rooms: the eye at (686.5, 71.5, -191.5), yaw 0.1, pitch -45"},
+     {"pass": true, "what": "still nothing has moved after the reads and the flight (0 posts with changes)"},
+     {"pass": true, "what": "at the end: all 88 player blocks in place (88)"},
+     {"pass": true, "what": "flushNow ok"},
+     {"pass": true, "what": "stored again at generator version 11, 88 entries, 0 pending ticks"},
+     {"pass": true, "what": "every player block that had an entry still has it"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [],
+    "hud": {"reads": 387, "p95Max": null, "p95Median": null, "updMax": null, "deferredMax": 0},
+    "readings": {
+     "world": {
+      "id": "3c6205a8-e194-4099-b06a-2a28c0ce84cc",
+      "name": "SP7f old world dry hollow",
+      "expectedOnV11": "The hollow is filled to y 63, so the 7 and 3 air voxels inside the closed and the open room (never edited, so not saved) open as still water, value 16. All 88 player blocks in place, both torch voxels dry (fluid 0). 0 ticks saved: nothing should move by itself."
+     },
+     "notice": "This world was made with an earlier generator version; it opens with today's terrain and your blocks stay at their coordinates. Dismiss",
+     "simAtOpen": {"ticks": 0, "ticked": 0, "history": {"size": 88, "redo": 0}, "line": null, "sinceOpenMs": 1266},
+     "simAfterAMinute": {"ticks": 0, "ticked": 0, "history": {"size": 88, "redo": 0}, "line": null},
+     "againstExpected": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "cutInMidAir": {"count": 0, "sample": []},
+     "roomsInside": {"voxels": 10, "wet": 10},
+     "storedAfter": {"generatorVersion": 11, "genKey": "55e6c0b189cf1029", "entries": 88, "ticks": 0}
+    },
+    "wallMs": 107706,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "oldB",
+    "what": "the version 10 world B opened on version 11, draining: the stored ticks go on to rest",
+    "run": "old1",
+    "startedAt": "2026-12-23T05:57:36.234Z",
+    "pass": true,
+    "checks": [
+     {"pass": true, "what": "the store holds \"SP7f old world draining\" at generator version 10 (10: never opened since; if not, run on a copy of the profile)"},
+     {"pass": true, "what": "its 720 entries and 1158 pending ticks are Task 27a's, one by one"},
+     {"pass": true, "what": "1158 pending ticks stored (it was saved while draining)"},
+     {"pass": true, "what": "the Load list shows it with the badge \"older generator\" ([\"older generator\"])"},
+     {"pass": true, "what": "the world opens and reveals"},
+     {"pass": true, "what": "the page says so once: \"This world was made with an earlier generator version; it opens with today's terrain and your blocks stay at their coordinates. Dismiss\""},
+     {"pass": true, "what": "at its saved eye (682.5, 31.5, 442.5)"},
+     {"pass": true, "what": "at the open: all 4 player blocks in place (4)"},
+     {"pass": true, "what": "the stored ticks went on after the open (2154 ticks since)"},
+     {"pass": true, "what": "the drain came to rest: \"sim 20.5 TPS · tick p95 0.4 ms · 12 upd\""},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 4 → 4)"},
+     {"pass": true, "what": "at the end: all 4 player blocks in place (4)"},
+     {"pass": true, "what": "flushNow ok"},
+     {"pass": true, "what": "stored again at generator version 11, 1315 entries, 0 pending ticks"},
+     {"pass": true, "what": "every player block that had an entry still has it"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": ["at rest 0 water voxels of the box stand over dry air"],
+    "hud": {"reads": 526, "p95Max": 13.3, "p95Median": 1.2, "updMax": 256, "deferredMax": 1122},
+    "readings": {
+     "world": {
+      "id": "dec300c8-fb1c-4546-9459-fbb57cb982cd",
+      "name": "SP7f old world draining",
+      "expectedOnV11": "The 1,158 stored ticks are kept, so the pond goes on draining at the open and comes to rest. The rim at (670, 20, 445) stays air (saved with water flowing through it, value 144); the three wool blocks in place and dry."
+     },
+     "notice": "This world was made with an earlier generator version; it opens with today's terrain and your blocks stay at their coordinates. Dismiss",
+     "simAtOpen": {"ticks": 23, "ticked": 3, "history": {"size": 4, "redo": 0}, "line": "sim 7.0 TPS · tick p95 12.0 ms · 256 upd · +1054 deferred", "sinceOpenMs": 1271},
+     "rest": {"rest": true, "ticks": 2154, "restedAfterS": 106.31, "waitedS": 126.47, "hud": "sim 20.5 TPS · tick p95 0.4 ms · 12 upd"},
+     "cutInMidAir": {"count": 0, "sample": []},
+     "storedAfter": {"generatorVersion": 11, "genKey": "55e6c0b189cf1029", "entries": 1315, "ticks": 0}
+    },
+    "wallMs": 141832,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "playC",
+    "what": "world C on a copy of 27a's profile: what a player can do in the flooded rooms, by real clicks",
+    "run": "play1",
+    "startedAt": "2026-12-23T06:03:59.545Z",
+    "pass": true,
+    "checks": [
+     {"pass": true, "what": "its 88 entries are Task 27a's"},
+     {"pass": true, "what": "the world opens and reveals"},
+     {"pass": true, "what": "a stone slot in the hotbar (Stone, Dirt, Grass block, Oak planks, Glass, Oak log, Torch, Water bucket, Lava bucket)"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 88 → 88)"},
+     {"pass": true, "what": "the empty bucket is refused as 'permanent' on all 10 room voxels and in the hollow outside"},
+     {"pass": true, "what": "the eye inside the closed room (687.5, 63.3, -194.7)"},
+     {"pass": true, "what": "the east wall: the aim is on (689, 63, -196), face 3"},
+     {"pass": true, "what": "a right click places a stone at (688, 63, -196), where the water was (stone)"},
+     {"pass": true, "what": "the stone: the aim is on (688, 63, -196), face 3"},
+     {"pass": true, "what": "a left click breaks it: (688, 63, -196) is now air with water 16"},
+     {"pass": true, "what": "the west wall: the aim is on (686, 63, -195), face 1"},
+     {"pass": true, "what": "a left click breaks the wall (686, 63, -195): now air with water 16"},
+     {"pass": true, "what": "the roof: the aim is on (687, 64, -195), face 5"},
+     {"pass": true, "what": "a left click breaks the roof (687, 64, -195), above the water: now air"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [
+     "no bucket in the hotbar: the take is read through the page's edit path only",
+     "the stone in: 6 of 7 room voxels wet, 2 voxels changed",
+     "the water comes back where the stone was: value 16 (generated 16), 7 of 7 room voxels wet",
+     "breaking a wall block of the closed room brings water into its place: value 16; 1 voxels changed",
+     "the roof broken: dry air, the water stays at y 63; 1 voxels changed"
+    ],
+    "readings": {
+     "hotbar": {"active": 0, "slots": ["Stone", "Dirt", "Grass block", "Oak planks", "Glass", "Oak log", "Torch", "Water bucket", "Lava bucket"]},
+     "takes": {
+      "687,63,-196": "permanent",
+      "687,62,-195": "permanent",
+      "687,63,-195": "permanent",
+      "688,62,-196": "permanent",
+      "688,63,-196": "permanent",
+      "688,62,-195": "permanent",
+      "688,63,-195": "permanent",
+      "686,63,-201": "permanent",
+      "687,63,-202": "permanent",
+      "687,63,-201": "permanent",
+      "690,63,-196": "permanent"
+     },
+     "stonePlaced": {"at": [688, 63, -196], "was": 16, "now": 256, "wetInside": 6, "changed": 2, "sample": [[687, 62, -196, 8192, 8208], [688, 63, -196, 16, 256]], "rest": true, "ticks": 17},
+     "stoneBroken": {"at": [688, 63, -196], "was": 256, "now": 16, "wetInside": 7, "changed": 1, "sample": [[688, 63, -196, 256, 16]], "rest": true, "ticks": 17},
+     "wallBroken": {"at": [686, 63, -195], "was": 256, "now": 16, "wetInside": 7, "changed": 1, "sample": [[686, 63, -195, 256, 16]], "rest": true, "ticks": 17},
+     "roofBroken": {"at": [687, 64, -195], "was": 256, "now": 0, "wetInside": 7, "changed": 1, "sample": [[687, 64, -195, 256, 0]], "rest": true, "ticks": 17}
+    },
+    "wallMs": 178153,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "wallFront1",
+    "what": "the front reaches its end",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:16:04.217Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=32,-14&y=39.5&yaw=200.4&pitch=-28.2&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (4 ms)"},
+     {"pass": true, "what": "the reveals ended (2 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (32, 39.5, -14) yaw 200.4 pitch -28.2"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 64 × 128 × 64 from (-7, -64, -29) equals main's own generator voxel for voxel: 0 of 524288 differ; 12407 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {"pass": true, "what": "still nothing has moved 10 s later (0 posts with changes)"},
+     {"pass": true, "what": "the run ends as water does, none of its voxels over dry air (0)"},
+     {"pass": true, "what": "the voxel (25, 29, 3) where SP7a's front stood holds water"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": ["downstream of it: 15 voxels, y 29 to 23 (no figure in the spec to hold it to)"],
+    "open": {
+     "profile": "cave_heavy",
+     "liftMs": 5681,
+     "settledMs": 4,
+     "revealsEndedMs": 2,
+     "renderer": "batch",
+     "nightVision": true,
+     "pose": {"x": 32, "y": 39.5, "z": -14, "yaw": 200.39999999999998, "pitch": -28.2}
+    },
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "rest": {"rest": true, "ticks": 0, "hud": null},
+     "cutInMidAir": [],
+     "front": {"from": [25, 29, 3], "wet": true, "voxels": 15, "minY": 23, "maxY": 29, "atEdge": 0, "cut": 0}
+    },
+    "wallMs": 28438,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "wallFront2",
+    "what": "the front reaches its end",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:16:32.656Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=20,41&y=52.5&yaw=298.3&pitch=-10.2&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (4 ms)"},
+     {"pass": true, "what": "the reveals ended (3 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (20, 52.5, 41) yaw 298.3 pitch -10.2"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 64 × 128 × 64 from (-32, -63, -2) equals main's own generator voxel for voxel: 0 of 524288 differ; 15832 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {"pass": true, "what": "still nothing has moved 10 s later (0 posts with changes)"},
+     {"pass": true, "what": "the run ends as water does, none of its voxels over dry air (0)"},
+     {"pass": true, "what": "the voxel (0, 48, 30) where SP7a's front stood holds water"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": ["downstream of it: 43 voxels, y 48 to 38 (no figure in the spec to hold it to)"],
+    "open": {
+     "profile": "cave_heavy",
+     "liftMs": 6124,
+     "settledMs": 4,
+     "revealsEndedMs": 3,
+     "renderer": "batch",
+     "nightVision": true,
+     "pose": {"x": 20, "y": 52.5, "z": 41, "yaw": 298.29999999999995, "pitch": -10.2}
+    },
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "rest": {"rest": true, "ticks": 0, "hud": null},
+     "cutInMidAir": [],
+     "front": {"from": [0, 48, 30], "wet": true, "voxels": 43, "minY": 38, "maxY": 48, "atEdge": 0, "cut": 0}
+    },
+    "wallMs": 28921,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "wallFront3",
+    "what": "the front reaches its end",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:17:01.578Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=-65,-13&y=-36.5&yaw=125.5&pitch=0.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (2 ms)"},
+     {"pass": true, "what": "the reveals ended (2 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (-65, -36.5, -13) yaw 125.5 pitch 0"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 64 × 128 × 64 from (-94, -64, -43) equals main's own generator voxel for voxel: 0 of 524288 differ; 10066 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {"pass": true, "what": "still nothing has moved 10 s later (0 posts with changes)"},
+     {"pass": true, "what": "the run ends as water does, none of its voxels over dry air (0)"},
+     {"pass": true, "what": "the voxel (-62, -37, -11) where SP7a's front stood holds water"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": ["downstream of it: 2 voxels, y -37 to -37 (no figure in the spec to hold it to)"],
+    "open": {"profile": "default", "liftMs": 6041, "settledMs": 2, "revealsEndedMs": 2, "renderer": "batch", "nightVision": true, "pose": {"x": -65, "y": -36.5, "z": -13, "yaw": 125.5, "pitch": 0}},
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "rest": {"rest": true, "ticks": 0, "hud": null},
+     "cutInMidAir": [],
+     "front": {"from": [-62, -37, -11], "wet": true, "voxels": 2, "minY": -37, "maxY": -37, "atEdge": 0, "cut": 0}
+    },
+    "wallMs": 28594,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "wallFront4",
+    "what": "the front reaches its end",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:17:30.173Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=-110,28&y=6.5&yaw=48.7&pitch=-28.6&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (6 ms)"},
+     {"pass": true, "what": "the reveals ended (1 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (-110, 6.5, 28) yaw 48.7 pitch -28.6"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 64 × 128 × 64 from (-126, -64, -19) equals main's own generator voxel for voxel: 0 of 524288 differ; 28799 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {"pass": true, "what": "still nothing has moved 10 s later (0 posts with changes)"},
+     {"pass": true, "what": "the run ends as water does, none of its voxels over dry air (0)"},
+     {"pass": true, "what": "the voxel (-94, -6, 13) where SP7a's front stood holds water"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": ["downstream of it: 13 voxels, y -6 to -10 (no figure in the spec to hold it to)"],
+    "open": {
+     "profile": "cave_heavy",
+     "liftMs": 6242,
+     "settledMs": 6,
+     "revealsEndedMs": 1,
+     "renderer": "batch",
+     "nightVision": true,
+     "pose": {"x": -110, "y": 6.5, "z": 28, "yaw": 48.69999999999999, "pitch": -28.6}
+    },
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "rest": {"rest": true, "ticks": 0, "hud": null},
+     "cutInMidAir": [],
+     "front": {"from": [-94, -6, 13], "wet": true, "voxels": 13, "minY": -10, "maxY": -6, "atEdge": 0, "cut": 0}
+    },
+    "wallMs": 28981,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "wallFront5",
+    "what": "the front reaches its end",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:17:59.155Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=-128,-23&y=64.5&yaw=80.8&pitch=-5.2&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (4 ms)"},
+     {"pass": true, "what": "the reveals ended (2 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (-128, 64.5, -23) yaw 80.8 pitch -5.2"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 64 × 128 × 64 from (-139, -49, -59) equals main's own generator voxel for voxel: 0 of 524288 differ; 2935 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {"pass": true, "what": "still nothing has moved 10 s later (0 posts with changes)"},
+     {"pass": true, "what": "the front runs on from (-107, 62, -27) for 81 voxels down to y 46 (spec §17: 81, y 46)"},
+     {"pass": true, "what": "the run ends as water does, none of its voxels over dry air (0)"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [],
+    "open": {
+     "profile": "cave_heavy",
+     "liftMs": 6337,
+     "settledMs": 4,
+     "revealsEndedMs": 2,
+     "renderer": "batch",
+     "nightVision": true,
+     "pose": {"x": -128, "y": 64.5, "z": -23, "yaw": 80.80000000000001, "pitch": -5.2}
+    },
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "rest": {"rest": true, "ticks": 0, "hud": null},
+     "cutInMidAir": [],
+     "front": {"from": [-107, 62, -27], "wet": true, "voxels": 81, "minY": 46, "maxY": 62, "atEdge": 0, "cut": 0}
+    },
+    "wallMs": 29087,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "floodedCeiling2",
+    "what": "the front reaches its end",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:18:28.243Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=189,-147&y=25.4&yaw=194.4&pitch=-35.4&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (3 ms)"},
+     {"pass": true, "what": "the reveals ended (1 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (189, 25.4, -147) yaw 194.4 pitch -35.4"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 128 × 128 × 128 from (116, -64, -208) equals main's own generator voxel for voxel: 0 of 2097152 differ; 152835 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {"pass": true, "what": "still nothing has moved 10 s later (0 posts with changes)"},
+     {"pass": true, "what": "the front runs on from (180, 13, -144) for 445 voxels down to y -45 (spec §17: 445, y -45)"},
+     {"pass": true, "what": "the run ends as water does, none of its voxels over dry air (0)"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [],
+    "open": {
+     "profile": "archipelago",
+     "liftMs": 5555,
+     "settledMs": 3,
+     "revealsEndedMs": 1,
+     "renderer": "batch",
+     "nightVision": true,
+     "pose": {"x": 189, "y": 25.4, "z": -147, "yaw": 194.39999999999998, "pitch": -35.4}
+    },
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "rest": {"rest": true, "ticks": 0, "hud": null},
+     "cutInMidAir": [],
+     "front": {"from": [180, 13, -144], "wet": true, "voxels": 445, "minY": -45, "maxY": 13, "atEdge": 0, "cut": 0}
+    },
+    "wallMs": 29222,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "coastFancy1",
+    "what": "the coast filled",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:18:57.467Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=432,13&y=72.7&yaw=90.0&pitch=-65.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (1 ms)"},
+     {"pass": true, "what": "the reveals ended (1 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, the eye at (432, 72.7, 13) yaw 90 pitch -65"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 64 × 192 × 64 from (404, -32, -18) equals main's own generator voxel for voxel: 0 of 786432 differ; 18638 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {"pass": true, "what": "still nothing has moved 10 s later (0 posts with changes)"},
+     {"pass": true, "what": "233 positions with ground below y 63: 5 dry; the water's tops {\"63\":228}; at y 63 228 still, 0 flowing (spec §17: 233, 5 dry, all of cave air, none flowing)"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [],
+    "open": {"profile": "archipelago", "liftMs": 5299, "settledMs": 1, "revealsEndedMs": 1, "renderer": "batch", "nightVision": false, "pose": {"x": 432, "y": 72.7, "z": 13, "yaw": 90, "pitch": -65}},
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "rest": {"rest": true, "ticks": 0, "hud": null},
+     "cutInMidAir": [],
+     "low": {"low": 233, "dry": 5, "still63": 228, "flowing63": 0, "tops": {"63": 228}}
+    },
+    "wallMs": 27340,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "coastFancy2",
+    "what": "the coast filled",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:19:24.809Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=209,-77&y=65.6&yaw=290.0&pitch=-20.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (2 ms)"},
+     {"pass": true, "what": "the reveals ended (2 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, the eye at (209, 65.6, -77) yaw 290 pitch -20"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 64 × 192 × 64 from (176, -32, -94) equals main's own generator voxel for voxel: 0 of 786432 differ; 25006 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {"pass": true, "what": "still nothing has moved 10 s later (0 posts with changes)"},
+     {"pass": true, "what": "493 positions with ground below y 63: 0 dry; the water's tops {\"63\":493}; at y 63 493 still, 0 flowing (spec §17: 493, 0 dry, none flowing)"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [
+     "the copy at 176, -32, -94 took 2 presses of Ctrl+C (notices [\"This world is not saved: it was opened from a link. Use New world on the start screen to keep one. Dismiss\",\"This world is not saved: it was opened from a link. Use New world on the start screen to keep one. DismissCopied 1 × 1 × 1 Dismiss\"])"
+    ],
+    "open": {"profile": "archipelago", "liftMs": 5278, "settledMs": 2, "revealsEndedMs": 2, "renderer": "batch", "nightVision": false, "pose": {"x": 209, "y": 65.6, "z": -77, "yaw": 290, "pitch": -20}},
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "rest": {"rest": true, "ticks": 0, "hud": null},
+     "cutInMidAir": [],
+     "low": {"low": 493, "dry": 0, "still63": 493, "flowing63": 0, "tops": {"63": 493}}
+    },
+    "wallMs": 29839,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "inlandPond",
+    "what": "the inland hollows filled to y 63",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:19:54.649Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=690,-192&y=87.5&yaw=277.6&pitch=-67.4&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (3 ms)"},
+     {"pass": true, "what": "the reveals ended (2 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, the eye at (690, 87.5, -192) yaw 277.6 pitch -67.4"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 64 × 192 × 64 from (656, -32, -232) equals main's own generator voxel for voxel: 0 of 786432 differ; 20157 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {"pass": true, "what": "still nothing has moved 10 s later (0 posts with changes)"},
+     {"pass": true, "what": "297 positions with ground below y 63: 9 dry; the water's tops {\"63\":288}; at y 63 288 still, 0 flowing (main's generator: 297, 9 dry, all of cave air, none flowing)"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [],
+    "open": {"profile": "default", "liftMs": 5194, "settledMs": 3, "revealsEndedMs": 2, "renderer": "batch", "nightVision": false, "pose": {"x": 690, "y": 87.5, "z": -192, "yaw": 277.6, "pitch": -67.4}},
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "rest": {"rest": true, "ticks": 0, "hud": null},
+     "cutInMidAir": [],
+     "low": {"low": 297, "dry": 9, "still63": 288, "flowing63": 0, "tops": {"63": 288}}
+    },
+    "wallMs": 27129,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "seam",
+    "what": "a front the generator still cuts at a seam: untouched it stops, touched it runs on to its end",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:20:21.779Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=172,202&y=-10.5&yaw=236.0&pitch=-70.8&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (2 ms)"},
+     {"pass": true, "what": "the reveals ended (1 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (172, -10.5, 202) yaw 236 pitch -70.8"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 128 × 128 × 128 from (102, -64, 143) equals main's own generator voxel for voxel: 0 of 2097152 differ; 12439 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=172,202&y=-10.5&yaw=236.0&pitch=-70.8&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (3 ms)"},
+     {"pass": true, "what": "the reveals ended (2 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (172, -10.5, 202) yaw 236 pitch -70.8"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "untouched, the front (166, -16, 208) stops at the open air (166, -16, 207)"},
+     {"pass": true, "what": "at 0 s: state 1 fluid 0 at (166, -16, 207): 'ok'"},
+     {"pass": true, "what": "at 0.01 s: state 0 fluid 0 at (166, -16, 207): 'ok'"},
+     {"pass": true, "what": "the sim came to rest 8466 ticks after the first edit (the last tick 393.22 s into this wait); \"sim 20.5 TPS · tick p95 0.3 ms · 16 upd\""},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 2 → 2)"},
+     {"pass": true, "what": "touched, the front ran on: 1209 voxels newly wet down to y -50, none cut in mid-air (704 predicted)"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": ["of the 708 others changed, 229 are standing voxels of other lakes that sank: the finding otherLakes"],
+    "open": {"profile": "cave_heavy", "liftMs": 5988, "settledMs": 3, "revealsEndedMs": 2, "renderer": "batch", "nightVision": true, "pose": {"x": 172, "y": -10.5, "z": 202, "yaw": 236, "pitch": -70.8}},
+    "hud": {"reads": 1790, "p95Max": 9.1, "p95Median": 1.3, "updMax": 256, "deferredMax": 3563},
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "atRestRest": {"rest": true, "ticks": 8466, "restedAfterS": 393.22, "waitedS": 413.38, "hud": "sim 20.5 TPS · tick p95 0.3 ms · 16 upd"},
+     "atRest": {
+      "body": 396,
+      "bodyStill": 0,
+      "bodyLowered": 395,
+      "stillLowered": 0,
+      "eighthsLost": 2854,
+      "newWater": 1209,
+      "otherChanged": 708,
+      "changed": 2312,
+      "lowestNewY": -50,
+      "reach": 98,
+      "sampleLowered": [[165, -16, 208, 24, 23], [166, -16, 208, 24, 23], [167, -16, 208, 24, 0], [165, -15, 208, 24, 0], [166, -15, 208, 24, 0], [167, -15, 208, 17, 0]],
+      "sampleOther": [[128, -28, 167, 17, 16], [129, -28, 167, 24, 16], [129, -27, 167, 18, 16], [130, -27, 167, 17, 16], [129, -27, 168, 17, 16], [130, -27, 168, 24, 16]],
+      "newCutInMidAir": []
+     }
+    },
+    "timeline": [
+     {"t": 0, "atS": 0, "act": {"at": [166, -16, 207], "state": 1, "fluid": 0, "afterS": 0}, "reply": "ok"},
+     {"t": 0, "atS": 0.01, "act": {"at": [166, -16, 207], "state": 0, "fluid": 0, "afterS": 0}, "reply": "ok"},
+     {"t": 0, "atS": 0.01, "shot": "seam-0s.png", "simTicks": 0, "hud": null},
+     {"t": 30, "atS": 30.01, "shot": "seam-30s.png", "simTicks": 601, "hud": "sim 20.0 TPS · tick p95 1.2 ms · 256 upd · +1025 deferred"}
+    ],
+    "wallMs": 482529,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "bigRim",
+    "what": "a big lake's rim broken (0 s) and plugged (30 s); then the lake looked at from its own water behind the rim",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:28:24.309Z",
+    "pass": false,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=-799,15&y=183.5&yaw=268.5&pitch=-78.1&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (6 ms)"},
+     {"pass": true, "what": "the reveals ended (109519 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (-799, 183.5, 15) yaw 268.5 pitch -78.1"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 128 × 192 × 128 from (-870, 8, -49) equals main's own generator voxel for voxel: 0 of 3145728 differ; 3907 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=-799,15&y=183.5&yaw=268.5&pitch=-78.1&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (4 ms)"},
+     {"pass": true, "what": "the reveals ended (109533 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (-799, 183.5, 15) yaw 268.5 pitch -78.1"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "at 0 s: state 0 fluid 0 at (-806, 176, 15): 'ok'"},
+     {"pass": true, "what": "at 30.01 s: state 1 fluid 0 at (-806, 176, 15): 'ok'"},
+     {"pass": true, "what": "the sim came to rest 1100 ticks after the first edit (the last tick 0 s into this wait); \"sim 20.5 TPS · tick p95 0.6 ms · 80 upd\""},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 2 → 2)"},
+     {"pass": false, "what": "plugged, the stream pulled back: body 1739 (599 still): 64 lowered (64 still ones, 238 eighths); 73 voxels newly wet down to y 92; 0 others changed; horizontal reach 60"},
+     {"pass": true, "what": "an eye in the lake that sees the rim from behind"},
+     {"pass": true, "what": "the eye flown to (-805.5, 176.5, 4.5), in the lake's water, 10 blocks behind the rim"},
+     {"pass": true, "what": "the look turned to the lake (yaw 180, pitch 0)"},
+     {"pass": true, "what": "the rim broken again"},
+     {"pass": true, "what": "the sim came to rest 3085 ticks after the first edit (the last tick 154.07 s into this wait); \"sim 20.5 TPS · tick p95 0.6 ms · 23 upd\""},
+     {
+      "pass": false,
+      "what": "the rim open until the water rests: the lake keeps its level and the stream runs to its end: body 1739 (599 still): 136 lowered (136 still ones, 1018 eighths); 204 voxels newly wet down to y 92; 0 others changed; horizontal reach 66 (1357 predicted)"
+     },
+     {"pass": true, "what": "the rim plugged again"},
+     {"pass": true, "what": "the sim came to rest 0 ticks after the first edit (the last tick 0 s into this wait); \"sim 20.5 TPS · tick p95 0.6 ms · 23 upd\""},
+     {
+      "pass": false,
+      "what": "plugged again, the stream pulled back: body 1739 (599 still): 136 lowered (136 still ones, 1018 eighths); 204 voxels newly wet down to y 92; 0 others changed; horizontal reach 66"
+     },
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [],
+    "open": {"profile": "amplified", "liftMs": 6942, "settledMs": 4, "revealsEndedMs": 109533, "renderer": "batch", "nightVision": true, "pose": {"x": -799, "y": 183.5, "z": 15, "yaw": 268.5, "pitch": -78.1}},
+    "hud": {"reads": 1177, "p95Max": 9, "p95Median": 1.1, "updMax": 256, "deferredMax": 1005},
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "lake": {"voxels": 1739},
+     "pluggedRest": {"rest": true, "ticks": 1100, "restedAfterS": 0, "waitedS": 20.18, "hud": "sim 20.5 TPS · tick p95 0.6 ms · 80 upd"},
+     "plugged": {
+      "body": 1739,
+      "bodyStill": 599,
+      "bodyLowered": 64,
+      "stillLowered": 64,
+      "eighthsLost": 238,
+      "newWater": 73,
+      "otherChanged": 0,
+      "changed": 137,
+      "lowestNewY": 92,
+      "reach": 60,
+      "sampleLowered": [[-805, 176, 1, 16, 17], [-805, 176, 2, 16, 17], [-805, 176, 3, 16, 17], [-805, 176, 4, 16, 17], [-805, 176, 5, 16, 17], [-805, 176, 6, 16, 17]],
+      "sampleOther": [],
+      "newCutInMidAir": []
+     },
+     "secondEye": {"x": -805.5, "y": 176.5, "z": 4.5, "yaw": 180, "pitch": 0},
+     "brokenAgainRest": {"rest": true, "ticks": 3085, "restedAfterS": 154.07, "waitedS": 174.23, "hud": "sim 20.5 TPS · tick p95 0.6 ms · 23 upd"},
+     "brokenAgain": {
+      "body": 1739,
+      "bodyStill": 599,
+      "bodyLowered": 136,
+      "stillLowered": 136,
+      "eighthsLost": 1018,
+      "newWater": 204,
+      "otherChanged": 0,
+      "changed": 340,
+      "lowestNewY": 92,
+      "reach": 66,
+      "sampleLowered": [[-807, 176, 1, 16, 23], [-806, 176, 1, 16, 23], [-805, 176, 1, 16, 23], [-811, 176, 2, 16, 23], [-810, 176, 2, 16, 23], [-809, 176, 2, 16, 23]],
+      "sampleOther": [],
+      "newCutInMidAir": []
+     },
+     "pluggedAgainRest": {"rest": true, "ticks": 0, "restedAfterS": 0, "waitedS": 20.17, "hud": "sim 20.5 TPS · tick p95 0.6 ms · 23 upd"},
+     "pluggedAgain": {
+      "body": 1739,
+      "bodyStill": 599,
+      "bodyLowered": 136,
+      "stillLowered": 136,
+      "eighthsLost": 1018,
+      "newWater": 204,
+      "otherChanged": 0,
+      "changed": 340,
+      "lowestNewY": 92,
+      "reach": 66,
+      "sampleLowered": [[-807, 176, 1, 16, 23], [-806, 176, 1, 16, 23], [-805, 176, 1, 16, 23], [-811, 176, 2, 16, 23], [-810, 176, 2, 16, 23], [-809, 176, 2, 16, 23]],
+      "sampleOther": [],
+      "newCutInMidAir": []
+     }
+    },
+    "timeline": [
+     {"t": 0, "atS": 0, "act": {"at": [-806, 176, 15], "state": 0, "fluid": 0, "afterS": 0}, "reply": "ok"},
+     {"t": 0, "atS": 0.01, "shot": "big-rim-0s.png", "simTicks": 0, "hud": null},
+     {"t": 25, "atS": 25.01, "shot": "big-rim-25s.png", "simTicks": 499, "hud": "sim 20.0 TPS · tick p95 1.4 ms · 256 upd · +806 deferred"},
+     {"t": 30, "atS": 30.01, "act": {"at": [-806, 176, 15], "state": 1, "fluid": 0, "afterS": 30}, "reply": "ok"},
+     {"t": 60, "atS": 60.03, "shot": "big-rim-60s.png", "simTicks": 1100, "hud": "sim 20.5 TPS · tick p95 0.6 ms · 80 upd"}
+    ],
+    "wallMs": 535519,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "floatingBreak",
+    "what": "the break that never rested before SP7f, followed to rest",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:37:19.830Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=-179,-170&y=51.5&yaw=20.0&pitch=-44.9&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJmbG9hdGluZ19pc2xhbmRzIiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (1 ms)"},
+     {"pass": true, "what": "the reveals ended (2 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (-179, 51.5, -170) yaw 20 pitch -44.9"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 128 × 128 × 128 from (-239, -64, -244) equals main's own generator voxel for voxel: 0 of 2097152 differ; 54655 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=-179,-170&y=51.5&yaw=20.0&pitch=-44.9&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJmbG9hdGluZ19pc2xhbmRzIiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (1 ms)"},
+     {"pass": true, "what": "the reveals ended (2 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (-179, 51.5, -170) yaw 20 pitch -44.9"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "at 0 s: state 0 fluid 0 at (-175, 49, -180): 'ok'"},
+     {"pass": true, "what": "the sim came to rest 2971 ticks after the first edit (the last tick 88.44 s into this wait); \"sim 20.5 TPS · tick p95 1.1 ms · 35 upd\""},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 1 → 1)"},
+     {
+      "pass": true,
+      "what": "the break's stream ran to its end and the lake keeps its level: body 8083 (8083 still): 0 lowered (0 still ones, 0 eighths); 805 voxels newly wet down to y -44; 2094 others changed; horizontal reach 60 (637 predicted)"
+     },
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [
+     "the metric rests after 2965 or 2975 ticks; here 2971",
+     "the lake that keeps its level is the one of 8,083 voxels at the break; of the 2,094 others changed, 757 are standing voxels of other lakes that sank: the finding otherLakes"
+    ],
+    "open": {"profile": "floating_islands", "liftMs": 5908, "settledMs": 1, "revealsEndedMs": 2, "renderer": "batch", "nightVision": true, "pose": {"x": -179, "y": 51.5, "z": -170, "yaw": 20, "pitch": -44.9}},
+    "hud": {"reads": 691, "p95Max": 8.2, "p95Median": 1.7, "updMax": 256, "deferredMax": 3462},
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "atRestRest": {"rest": true, "ticks": 2971, "restedAfterS": 88.44, "waitedS": 108.59, "hud": "sim 20.5 TPS · tick p95 1.1 ms · 35 upd"},
+     "atRest": {
+      "body": 8083,
+      "bodyStill": 8083,
+      "bodyLowered": 0,
+      "stillLowered": 0,
+      "eighthsLost": 0,
+      "newWater": 805,
+      "otherChanged": 2094,
+      "changed": 2899,
+      "lowestNewY": -44,
+      "reach": 60,
+      "sampleLowered": [],
+      "sampleOther": [[-171, -45, -181, 18, 24], [-170, -45, -181, 17, 24], [-171, -45, -180, 18, 17], [-170, -45, -180, 17, 24], [-169, -44, -179, 17, 24], [-169, -44, -178, 17, 24]],
+      "newCutInMidAir": []
+     }
+    },
+    "timeline": [
+     {"t": 0, "atS": 0, "act": {"at": [-175, 49, -180], "state": 0, "fluid": 0, "afterS": 0}, "reply": "ok"},
+     {"t": 0, "atS": 0.01, "shot": "floating-break-0s.png", "simTicks": 0, "hud": null},
+     {"t": 60, "atS": 60.01, "shot": "floating-break-60s.png", "simTicks": 1204, "hud": "sim 20.0 TPS · tick p95 1.6 ms · 256 upd · +3025 deferred"}
+    ],
+    "wallMs": 208400,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "lowLakeRim",
+    "what": "the lake at y 61 and its rim",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:40:48.385Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=-3706,1435&y=88.5&yaw=92.5&pitch=-70.8&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (5 ms)"},
+     {"pass": true, "what": "the reveals ended (12007 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, the eye at (-3706, 88.5, 1435) yaw 92.5 pitch -70.8"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 64 × 128 × 64 from (-3740, 0, 1405) equals main's own generator voxel for voxel: 0 of 524288 differ; 15954 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {"pass": true, "what": "still nothing has moved 10 s later (0 posts with changes)"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [
+     "1867 positions with ground below y 63: 375 dry; the water's tops {\"61\":1413,\"62\":9,\"63\":70}; at y 63 24 still, 46 flowing (hollows on this lake's rim keep the old rule: some stay dry, spec §5 D5)"
+    ],
+    "open": {"profile": "default", "liftMs": 5376, "settledMs": 5, "revealsEndedMs": 12007, "renderer": "batch", "nightVision": false, "pose": {"x": -3706, "y": 88.5, "z": 1435, "yaw": 92.5, "pitch": -70.8}},
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "rest": {"rest": true, "ticks": 0, "hud": null},
+     "cutInMidAir": [],
+     "low": {"low": 1867, "dry": 375, "still63": 24, "flowing63": 46, "tops": {"61": 1413, "62": 9, "63": 70}}
+    },
+    "wallMs": 31102,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "springFall",
+    "what": "the fall cut, a stone in its column, the outlet open again",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:41:19.643Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=-632,-100&y=99.5&yaw=301.4&pitch=-9.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (4 ms)"},
+     {"pass": true, "what": "the reveals ended (24995 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, the eye at (-632, 99.5, -100) yaw 301.4 pitch -9.5"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 128 × 128 × 128 from (-717, 41, -177) equals main's own generator voxel for voxel: 0 of 2097152 differ; 79765 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=-632,-100&y=99.5&yaw=301.4&pitch=-9.5&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhbXBsaWZpZWQiLCJzZWVkIjoiNDIiLCJ2IjoxLCJ2aWV3Ijp7ImJwcCI6NjQsImxheWVyIjoiYmlvbWUiLCJ4IjowLCJ6IjowfX0)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (1 ms)"},
+     {"pass": true, "what": "the reveals ended (25026 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, the eye at (-632, 99.5, -100) yaw 301.4 pitch -9.5"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "at 0 s: state 1 fluid 0 at (-653, 105, -113): 'ok'"},
+     {"pass": true, "what": "at 2 s: state 1 fluid 0 at (-653, 100, -113): 'ok'"},
+     {"pass": true, "what": "at 20.01 s: state 0 fluid 0 at (-653, 105, -113): 'ok'"},
+     {"pass": true, "what": "the sim came to rest 508 ticks after the first edit (the last tick 0 s into this wait); \"sim 20.0 TPS · tick p95 0.6 ms · 23 upd\""},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 3 → 3)"},
+     {
+      "pass": true,
+      "what": "the outlet open again, the stone still in the fall's column: the lake full: body 67069 (65935 still): 34 lowered (0 still ones, 265 eighths); 154 voxels newly wet down to y 64; 0 others changed; horizontal reach 8"
+     },
+     {"pass": true, "what": "the stone taken out of the column (not in the link; SP7d's check did it too)"},
+     {"pass": true, "what": "the sim came to rest 230 ticks after the first edit (the last tick 11.34 s into this wait); \"sim 20.0 TPS · tick p95 0.7 ms · 24 upd\""},
+     {"pass": true, "what": "the fall as generated: 0 voxels differ from the read before the cut"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [],
+    "open": {"profile": "amplified", "liftMs": 7087, "settledMs": 1, "revealsEndedMs": 25026, "renderer": "batch", "nightVision": false, "pose": {"x": -632, "y": 99.5, "z": -100, "yaw": 301.4, "pitch": -9.5}},
+    "hud": {"reads": 415, "p95Max": 9.7, "p95Median": 0.5, "updMax": 62, "deferredMax": 0},
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "restoredRest": {"rest": true, "ticks": 508, "restedAfterS": 0, "waitedS": 20.16, "hud": "sim 20.0 TPS · tick p95 0.6 ms · 23 upd"},
+     "restored": {
+      "body": 67069,
+      "bodyStill": 65935,
+      "bodyLowered": 34,
+      "stillLowered": 0,
+      "eighthsLost": 265,
+      "newWater": 154,
+      "otherChanged": 0,
+      "changed": 223,
+      "lowestNewY": 64,
+      "reach": 8,
+      "sampleLowered": [[-653, 66, -113, 24, 17], [-653, 67, -113, 24, 0], [-653, 68, -113, 24, 0], [-653, 69, -113, 24, 0], [-653, 70, -113, 24, 0], [-653, 71, -113, 24, 0]],
+      "sampleOther": [],
+      "newCutInMidAir": []
+     },
+     "stoneRemovedRest": {"rest": true, "ticks": 230, "restedAfterS": 11.34, "waitedS": 31.52, "hud": "sim 20.0 TPS · tick p95 0.7 ms · 24 upd"},
+     "stoneRemoved": {
+      "body": 67069,
+      "bodyStill": 65935,
+      "bodyLowered": 0,
+      "stillLowered": 0,
+      "eighthsLost": 0,
+      "newWater": 0,
+      "otherChanged": 0,
+      "changed": 0,
+      "lowestNewY": null,
+      "reach": null,
+      "sampleLowered": [],
+      "sampleOther": [],
+      "newCutInMidAir": []
+     },
+     "eighthsHeld": {"before": 637087, "after": 637087}
+    },
+    "timeline": [
+     {"t": 0, "atS": 0, "act": {"at": [-653, 105, -113], "state": 1, "fluid": 0, "afterS": 0}, "reply": "ok"},
+     {"t": 2, "atS": 2, "act": {"at": [-653, 100, -113], "state": 1, "fluid": 0, "afterS": 2}, "reply": "ok"},
+     {"t": 5, "atS": 5, "shot": "spring-fall-5s.png", "simTicks": 103, "hud": "sim 20.0 TPS · tick p95 0.4 ms · 6 upd"},
+     {"t": 20, "atS": 20.01, "act": {"at": [-653, 105, -113], "state": 0, "fluid": 0, "afterS": 20}, "reply": "ok"},
+     {"t": 25, "atS": 25.01, "shot": "spring-fall-25s.png", "simTicks": 358, "hud": "sim 20.5 TPS · tick p95 0.3 ms · 17 upd"},
+     {"t": 45, "atS": 45.02, "shot": "spring-fall-45s.png", "simTicks": 508, "hud": "sim 20.0 TPS · tick p95 0.6 ms · 23 upd"}
+    ],
+    "wallMs": 173402,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "selftest",
+    "what": "?selftest=1 on production: 68/68 and \"IndexedDB contract: 10/10 passed\"",
+    "run": "links1",
+    "startedAt": "2026-12-23T06:44:13.047Z",
+    "pass": true,
+    "checks": [
+     {"pass": true, "what": "✓ all 68 goldens match (14.7 s) (68 of 68 rows equal; test/goldens.json holds 68)"},
+     {"pass": true, "what": "IndexedDB contract: 10/10 passed"},
+     {"pass": true, "what": "the selftest's own database is gone (wi10)"},
+     {"pass": true, "what": "the profile's own worlds are as before"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [],
+    "wallMs": 17242,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   },
+   {
+    "step": "bigLakeRim",
+    "what": "extra, not one of the 14 links: the rim of a lake that is permanent (1,924 standing voxels) broken until the water rests, then plugged",
+    "run": "extra1",
+    "startedAt": "2026-12-23T06:51:05.453Z",
+    "pass": true,
+    "checks": [
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=-1408,1534&y=27.5&yaw=0.0&pitch=34.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (3 ms)"},
+     {"pass": true, "what": "the reveals ended (133518 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (-1408, 27.5, 1534) yaw 0 pitch 34"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 0 → 0)"},
+     {"pass": true, "what": "the box 128 × 128 × 128 from (-1472, -64, 1462) equals main's own generator voxel for voxel: 0 of 2097152 differ; 18340 hold water"},
+     {"pass": true, "what": "nothing has moved before any edit (0 sim posts with changes, 0 ticks)"},
+     {
+      "pass": true,
+      "what": "the link reveals (https://world-imaginer-voxel.vercel.app/?at=-1408,1534&y=27.5&yaw=0.0&pitch=34.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19)"
+     },
+     {"pass": true, "what": "streamed to RD 12 (4 ms)"},
+     {"pass": true, "what": "the reveals ended (133512 ms; the wait's bound 180000)"},
+     {"pass": true, "what": "drawn by batch, night vision, the eye at (-1408, 27.5, 1534) yaw 0 pitch 34"},
+     {"pass": true, "what": "the F3 HUD shown"},
+     {"pass": true, "what": "the rim (-1408, 33, 1526) is a block (12)"},
+     {"pass": true, "what": "at 0 s: state 0 fluid 0 at (-1408, 33, 1526): 'ok'"},
+     {"pass": true, "what": "the sim came to rest 576 ticks after the first edit (the last tick 3.78 s into this wait); \"sim 20.0 TPS · tick p95 0.4 ms · 27 upd\""},
+     {"pass": true, "what": "one click on the canvas (for Ctrl+C) edits nothing (block history 1 → 1)"},
+     {
+      "pass": true,
+      "what": "the rim open until the water rests: the lake keeps its level and the stream runs to its end: body 1924 (1924 still): 0 lowered (0 still ones, 0 eighths); 804 voxels newly wet down to y -50; 0 others changed; horizontal reach 21 (Node: 805)"
+     },
+     {"pass": true, "what": "the rim plugged with stone"},
+     {"pass": true, "what": "the sim came to rest 625 ticks after the first edit (the last tick 31.25 s into this wait); \"sim 20.0 TPS · tick p95 0.5 ms · 84 upd\""},
+     {"pass": true, "what": "plugged, the stream pulled back: body 1924 (1924 still): 0 lowered (0 still ones, 0 eighths); 0 voxels newly wet; 0 others changed; horizontal reach 0"},
+     {"pass": true, "what": "page errors 0, console errors 0"}
+    ],
+    "notes": [],
+    "open": {"profile": "default", "liftMs": 6568, "settledMs": 4, "revealsEndedMs": 133512, "renderer": "batch", "nightVision": true, "pose": {"x": -1408, "y": 27.5, "z": 1534, "yaw": 0, "pitch": 34}},
+    "hud": {"reads": 430, "p95Max": 9.4, "p95Median": 0.5, "updMax": 147, "deferredMax": 0},
+    "readings": {
+     "againstGenerator": {"changed": 0, "wetter": 0, "drier": 0, "other": 0, "sample": []},
+     "simBeforeEdits": {"ticks": 0, "ticked": 0, "history": {"size": 0, "redo": 0}, "line": null},
+     "lake": {"voxels": 1924, "rim": [-1408, 33, 1526], "rimBlock": 12},
+     "brokenRest": {"rest": true, "ticks": 576, "restedAfterS": 3.78, "waitedS": 23.95, "hud": "sim 20.0 TPS · tick p95 0.4 ms · 27 upd"},
+     "broken": {
+      "body": 1924,
+      "bodyStill": 1924,
+      "bodyLowered": 0,
+      "stillLowered": 0,
+      "eighthsLost": 0,
+      "newWater": 804,
+      "otherChanged": 0,
+      "changed": 804,
+      "lowestNewY": -50,
+      "reach": 21,
+      "sampleLowered": [],
+      "sampleOther": [],
+      "newCutInMidAir": []
+     },
+     "pluggedRest": {"rest": true, "ticks": 625, "restedAfterS": 31.25, "waitedS": 51.41, "hud": "sim 20.0 TPS · tick p95 0.5 ms · 84 upd"},
+     "plugged": {
+      "body": 1924,
+      "bodyStill": 1924,
+      "bodyLowered": 0,
+      "stillLowered": 0,
+      "eighthsLost": 0,
+      "newWater": 0,
+      "otherChanged": 0,
+      "changed": 0,
+      "lowestNewY": null,
+      "reach": null,
+      "sampleLowered": [],
+      "sampleOther": [],
+      "newCutInMidAir": []
+     }
+    },
+    "timeline": [
+     {"t": 0, "atS": 0, "act": {"at": [-1408, 33, 1526], "state": 0, "fluid": 0}, "reply": "ok"},
+     {"t": 0, "atS": 0.01, "shot": "big-lake-rim-0s.png", "simTicks": 0, "hud": null},
+     {"t": 25, "atS": 25, "shot": "big-lake-rim-25s.png", "simTicks": 501, "hud": "sim 20.0 TPS · tick p95 0.5 ms · 25 upd"}
+    ],
+    "wallMs": 395436,
+    "pageErrorsDuring": 0,
+    "consoleErrorsDuring": 0
+   }
+  ],
+  "hudNote": "the HUD's tick p95 passes 4 ms for the first seconds of a run (at most 13.3 ms, old world B) and settles near 1 ms; the 4 ms bar is the bench's",
+  "attempts": [
+   {
+    "run": "reh-links1",
+    "result": "stopped before Chrome",
+    "why": "the load read 1.04 against the check's 1.0 just after the wait had read 0.95",
+    "change": "the wait before a run asks for 0.8; the check keeps 1.0"
+   },
+   {
+    "run": "reh-links2",
+    "result": "inlandPond passed; seam and bigRim failed",
+    "why": "seam: not at rest after 330 s and 6,605 ticks. The script's 300 s limit was too short: Node needs 8,479 ticks. bigRim: the finding",
+    "change": "seam's limit 900 s; no other check changed"
+   },
+   {"run": "links1", "result": "14 of 15 steps passed; bigRim failed", "why": "the finding; left as failed", "change": "none"}
+  ],
+  "scriptFixes": [
+   "Chrome's --ozone-platform=x11 added, or it opens on the other monitor",
+   "floodedCeiling2's box enlarged: 64 wide, it cut the run at its edge (391 of 445 voxels)",
+   "bigRim's second eye placed inside the lake's own water: the lake is under solid rock and has no open surface",
+   "inlandPond's 9 dry positions of 297 explained: all are cave air (as coastFancy1's 5), which D5 leaves dry",
+   "each link with an action is opened twice: read untouched first (the click needed for the copy turns the look), then its sequence from its own view"
+  ],
+  "rehearsals": {
+   "what": "on a copy of the old worlds' profile and on fresh ones, before the kept profile was opened",
+   "runs": [
+    {
+     "name": "reh-links1",
+     "kind": "fresh",
+     "startedAt": "2026-12-23T05:19:17.372Z",
+     "endedAt": "2026-12-23T05:19:34.825Z",
+     "steps": ["inlandPond", "seam", "bigRim"],
+     "conditions": {
+      "at": "2026-12-23T05:19:17.471Z",
+      "prime": "on-demand",
+      "edpMode": "240.001",
+      "edpLogical": {"position": "0, 0", "primary": "yes"},
+      "monitors": ["Monitor eDP-1 (Pantalla integrada)", "Monitor HDMI-1 (ASUSTek COMPUTER INC 23\")"],
+      "session": ["Type=wayland\nActive=yes\nLockedHint=no"],
+      "ac": "1",
+      "load": [1.04, 1.1, 0.99],
+      "hottest": {"type": "TCPU_PCI", "c": 53}
+     },
+     "fatal": "BLOCKED: the conditions or the bundle do not hold; Chrome not started",
+     "pageErrors": 0,
+     "consoleErrors": 0,
+     "results": {}
+    },
+    {
+     "name": "reh-old1",
+     "kind": "copy",
+     "startedAt": "2026-12-23T05:22:18.961Z",
+     "endedAt": "2026-12-23T05:31:04.725Z",
+     "steps": ["oldA", "oldC", "oldB", "playC"],
+     "conditions": {
+      "at": "2026-12-23T05:22:19.060Z",
+      "prime": "on-demand",
+      "edpMode": "240.001",
+      "edpLogical": {"position": "0, 0", "primary": "yes"},
+      "monitors": ["Monitor eDP-1 (Pantalla integrada)", "Monitor HDMI-1 (ASUSTek COMPUTER INC 23\")"],
+      "session": ["Type=wayland\nActive=yes\nLockedHint=no"],
+      "ac": "1",
+      "load": [1, 1.69, 1.29],
+      "hottest": {"type": "TCPU_PCI", "c": 50}
+     },
+     "chrome": "Chrome/158.0.8127.107",
+     "gl": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)",
+     "viewport": {"innerWidth": 1756, "innerHeight": 869, "devicePixelRatio": 1.09375, "hasFocus": false},
+     "pacing": {"intervals": 240, "median": 4.17, "p5": 4.03, "p95": 4.285, "mean": 4.169},
+     "pacingEnd": {"intervals": 240, "median": 4.17, "p5": 4.005, "p95": 4.32, "mean": 4.165},
+     "browserClose": "exited after Browser.close (code 0, signal null)",
+     "pageErrors": 0,
+     "consoleErrors": 0,
+     "results": {"oldA": true, "oldC": true, "oldB": true, "playC": true}
+    },
+    {
+     "name": "reh-links2",
+     "kind": "fresh",
+     "startedAt": "2026-12-23T05:34:34.513Z",
+     "endedAt": "2026-12-23T05:50:17.688Z",
+     "steps": ["inlandPond", "seam", "bigRim"],
+     "conditions": {
+      "at": "2026-12-23T05:34:34.610Z",
+      "prime": "on-demand",
+      "edpMode": "240.001",
+      "edpLogical": {"position": "0, 0", "primary": "yes"},
+      "monitors": ["Monitor eDP-1 (Pantalla integrada)", "Monitor HDMI-1 (ASUSTek COMPUTER INC 23\")"],
+      "session": ["Type=wayland\nActive=yes\nLockedHint=no"],
+      "ac": "1",
+      "load": [0.8, 1.91, 1.63],
+      "hottest": {"type": "TCPU_PCI", "c": 53}
+     },
+     "chrome": "Chrome/158.0.8127.107",
+     "gl": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)",
+     "viewport": {"innerWidth": 1756, "innerHeight": 869, "devicePixelRatio": 1.09375, "hasFocus": false},
+     "pacing": {"intervals": 240, "median": 4.17, "p5": 4.015, "p95": 4.315, "mean": 4.185},
+     "pacingEnd": {"intervals": 240, "median": 4.17, "p5": 4.08, "p95": 4.225, "mean": 4.164},
+     "browserClose": "exited after Browser.close (code 0, signal null)",
+     "pageErrors": 0,
+     "consoleErrors": 0,
+     "results": {"inlandPond": true, "seam": false, "bigRim": false}
+    }
+   ]
+  },
+  "shots": [
+   {"file": "production/big-lake-rim-0s.png", "shows": "extra: the ceiling under a lake that is permanent, its rim block just broken, no water yet"},
+   {"file": "production/big-lake-rim-25s.png", "shows": "extra: a fall from the broken rim"},
+   {
+    "file": "production/big-lake-rim-plugged.png",
+    "shows": "extra: plugged and at rest, no water; an earlier click had turned the look, so the frame does not show the rim: that nothing is left wet is read"
+   },
+   {"file": "production/big-lake-rim-rest.png", "shows": "extra: the same fall with the water at rest"},
+   {"file": "production/big-rim-0s.png", "shows": "the rim just broken, no water yet; as the review shot"},
+   {"file": "production/big-rim-25s.png", "shows": "the stream falling from the rim; as the review shot"},
+   {
+    "file": "production/big-rim-60s.png",
+    "shows": "plugged for 30 s: the stream is gone but for two patches of leftover water, one just above the hotbar (near x 1080, y 865) and one behind the notice's text; as the review shot. They are 2 of the 73 voxels still wet, at y 144 and 145; the other 71, at y 92 to 98, are below the frame"
+   },
+   {"file": "production/big-rim-lake-before.png", "shows": "from inside the lake, behind the plugged rim, looking at it: under water, the surface overhead"},
+   {"file": "production/big-rim-lake-broken.png", "shows": "the same eye with the rim open and the water at rest: the lake's surface has sunk to below the eye"},
+   {"file": "production/big-rim-lake-plugged.png", "shows": "the rim plugged again: the lake stays low"},
+   {"file": "production/coast-fancy1.png", "shows": "the coast from above: water up to the sand; two small dark holes in the sand are cave mouths (the 5 dry positions are cave air); as the review shot"},
+   {"file": "production/coast-fancy2.png", "shows": "the coast from the beach: no dry step below the sea's level; as the review shot"},
+   {"file": "production/floating-break-0s.png", "shows": "the break just made; as the review shot"},
+   {"file": "production/floating-break-60s.png", "shows": "the new fall and the water spreading at its foot, still moving; as the review shot"},
+   {"file": "production/floating-break-rest.png", "shows": "at rest, after 2,971 ticks: the fall stands and the ground's water has settled"},
+   {"file": "production/flooded-ceiling2.png", "shows": "the water's surface under the ceiling; as the review shot. The run down to y -45 is not in view: it is read"},
+   {"file": "production/inland-pond.png", "shows": "the hollow inland full of water, and a smaller one behind; as the review shot"},
+   {"file": "production/low-lake-rim.png", "shows": "the lake at y 61 and its rim: some hollows dry, a few with water; as the review shot"},
+   {"file": "production/old-a-load-list.png", "shows": "the Load list before the first open: the three version 10 worlds, each with \"older generator\""},
+   {"file": "production/old-a-near.png", "shows": "the falls by the dam; the dam's own stone block is mostly hidden behind the water, so that it stands is read from the voxels"},
+   {"file": "production/old-a-open.png", "shows": "world A just opened on version 11, before any click: the stream runs on past the old front, the three wool markers in place, the notice at the bottom"},
+   {"file": "production/old-a-quiet.png", "shows": "the same view more than a minute later: unchanged"},
+   {"file": "production/old-b-load-list.png", "shows": "the list before B's open: A and C, already opened, have lost the badge; B still has it"},
+   {"file": "production/old-b-open.png", "shows": "world B just opened: the pond draining on its saved ticks, the HUD's sim line running"},
+   {"file": "production/old-b-rest.png", "shows": "B at rest: little water left in the pond"},
+   {"file": "production/old-c-load-list.png", "shows": "the list before C's open: A without the badge, B and C with it"},
+   {"file": "production/old-c-near.png", "shows": "from above the rooms: the closed room's roof whole, water in the open room round its torch"},
+   {
+    "file": "production/old-c-open.png",
+    "shows": "world C just opened, before any click: the hollow full of water round both stone rooms; the open room full, its torch lit; the red and yellow wool in place. That the closed room is full is read from the voxels, not seen"
+   },
+   {"file": "production/old-c-quiet.png", "shows": "the same view more than a minute later: unchanged"},
+   {
+    "file": "production/play-c-inside.png",
+    "shows": "on a copy of the world, inside the closed room: stone walls and a blue patch low on the left; it does not show plainly that the eye is in water (the readings do)"
+   },
+   {"file": "production/play-c-roof-broken.png", "shows": "the roof block broken: the water's surface from below and the dry hole over it"},
+   {"file": "production/play-c-stone-broken.png", "shows": "the stone broken: the wall behind it again; the water that came back is not visible, it is read"},
+   {"file": "production/play-c-stone-placed.png", "shows": "a stone placed in the water by a right click"},
+   {"file": "production/play-c-wall-broken.png", "shows": "a wall block broken from inside: the pond outside seen through the hole"},
+   {"file": "production/seam-0s.png", "shows": "the open cave wall, dry; the cut front is only a blue corner at the top"},
+   {"file": "production/seam-30s.png", "shows": "30 s after the touch: the stream covers the slope; as the review shot"},
+   {"file": "production/seam-rest.png", "shows": "at rest, 7 minutes after the touch: the stream is gone, a few separate puddles are left on the slope"},
+   {"file": "production/selftest.png", "shows": "the 68/68 line; the IndexedDB line is not in the frame"},
+   {"file": "production/spring-fall-25s.png", "shows": "the outlet open again: a wider fall coming down round the stone; as the review shot"},
+   {"file": "production/spring-fall-45s.png", "shows": "that fall down to the bottom; as the review shot"},
+   {"file": "production/spring-fall-5s.png", "shows": "the fall cut: only its lower end left; as the review shot"},
+   {
+    "file": "production/spring-fall-restored.png",
+    "shows": "the stone taken out; an earlier click had turned the look, so the fall is only at the frame's right edge: that it is as generated is read (0 voxels differ)"
+   },
+   {"file": "production/wall-front1.png", "shows": "the stream runs down the slope to its end; as the review shot"},
+   {"file": "production/wall-front2.png", "shows": "the stream comes down the whole slope; as the review shot"},
+   {"file": "production/wall-front3.png", "shows": "the pool at the passage's end where the run finishes; as the review shot"},
+   {"file": "production/wall-front4.png", "shows": "the falls and the stream at their foot; as the review shot. The end of the run is not singled out in the frame"},
+   {"file": "production/wall-front5.png", "shows": "the stream runs on down the stairs of the cave; as the review shot"}
+  ],
+  "shotsNote": "256-colour palettes at full resolution, no dither; no channel of any pixel off by more than 17 of 255",
+  "pageErrors": 0,
+  "consoleErrors": 0,
+  "ignoredLogs": [
+   {
+    "step": "bundle",
+    "source": "log.network",
+    "text": "Failed to load resource: the server responded with a status of 404 ()",
+    "url": "https://world-imaginer-voxel.vercel.app/favicon.ico",
+    "why": "index.html declares no icon, so Chrome asks for /favicon.ico and the host answers 404 (the same ignore as test/tools/cdp.ts ignoredLog and SP5b/SP5c's checks)"
+   }
+  ]
+ },
+ "selftest": {"summary": "✓ all 68 goldens match (14.7 s)", "rows": 68, "equal": 68, "kv": "IndexedDB contract: 10/10 passed"},
+ "firefox": {
+  "status": "done by the user, by hand, 2026-12-23, Firefox 161.0 on production (the build of 16acc9fe): passed with one finding, nothing fixed in SP7f; the finding goes to docs/backlog.md, by the user's word",
+  "userWords": [
+   "1, 2 y 3 todo bien. En el 4 hay que vigilar las caídas de lagos/cascadas cercanas porque se empiezan a calcular muchos movimientos (+3000 deferred) y cuando se mueven las corrientes a veces hay bugs de iluminación del agua [Image #1]. Para el backlog. Al final, el agua se queda quieta y funciona correctamente.",
+   "El resto de puntos ha ido bien.",
+   "la claridad vs oscuridad del agua se nota sobre todo cuando hay muchos movimientos de corrientes y se notan saltos en la iluminación, donde parece pasar del mínimo al máximo, para que lo tengas en cuenta cuando lo reproduzcas"
+  ],
+  "wordsNote": "verbatim; the third paragraph is a second message, sent a few minutes later about the lighting of point 4; [Image #1] is the capture under `shots`. The selftest's JSON was pasted too; its counts are in `selftest`",
+  "points": [
+   {
+    "n": 1,
+    "asked": "the falls",
+    "links": {
+     "wallFront1": "https://world-imaginer-voxel.vercel.app/?at=32,-14&y=39.5&yaw=200.4&pitch=-28.2&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "wallFront2": "https://world-imaginer-voxel.vercel.app/?at=20,41&y=52.5&yaw=298.3&pitch=-10.2&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19",
+     "wallFront5": "https://world-imaginer-voxel.vercel.app/?at=-128,-23&y=64.5&yaw=80.8&pitch=-5.2&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJjYXZlX2hlYXZ5Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19"
+    },
+    "result": "all well (\"todo bien\")"
+   },
+   {
+    "n": 2,
+    "asked": "the coast and a lagoon",
+    "links": {
+     "coastFancy1": "https://world-imaginer-voxel.vercel.app/?at=432,13&y=72.7&yaw=90.0&pitch=-65.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+     "coastFancy2": "https://world-imaginer-voxel.vercel.app/?at=209,-77&y=65.6&yaw=290.0&pitch=-20.0&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJhcmNoaXBlbGFnbyIsInNlZWQiOiI0MiIsInYiOjEsInZpZXciOnsiYnBwIjo2NCwibGF5ZXIiOiJiaW9tZSIsIngiOjAsInoiOjB9fQ",
+     "inlandPond": "https://world-imaginer-voxel.vercel.app/?at=690,-192&y=87.5&yaw=277.6&pitch=-67.4&rd=12#eyJwYXRjaCI6e30sInByb2ZpbGUiOiJkZWZhdWx0Iiwic2VlZCI6IjQyIiwidiI6MSwidmlldyI6eyJicHAiOjY0LCJsYXllciI6ImJpb21lIiwieCI6MCwieiI6MH19"
+    },
+    "result": "all well (\"todo bien\")"
+   },
+   {
+    "n": 3,
+    "asked": "the rim of a big lake (1,924 standing voxels) broken, about half a minute of wait, plugged with stone; the lake should stay full. Not the link bigRim, whose lake is small water",
+    "profile": "default",
+    "block": [
+     -1408,
+     33,
+     1526
+    ],
+    "aimedLink": "?at=-1406,1529&y=26&yaw=329&pitch=68.8&rd=12",
+    "result": "all well (\"todo bien\")"
+   },
+   {
+    "n": 4,
+    "asked": "the floating-islands break, followed until it rests; they were told that some small lakes nearby sink",
+    "profile": "floating_islands",
+    "block": [
+     -175,
+     49,
+     -180
+    ],
+    "aimedLink": "?at=-176,-171&y=51&yaw=10&pitch=-9.9&rd=12",
+    "result": "at the end the water rests and works; while it moves, the finding"
+   },
+   {
+    "n": 5,
+    "asked": "a fall cut with a stone and restored, at springFall's outlet",
+    "profile": "amplified",
+    "block": [
+     -653,
+     105,
+     -113
+    ],
+    "aimedLink": "?at=-658,-106&y=107&yaw=42.7&pitch=-9.6&rd=12",
+    "result": "went well (\"El resto de puntos ha ido bien\")"
+   },
+   {
+    "n": 6,
+    "asked": "walking and flying at RD 12 and 16",
+    "result": "went well (\"El resto de puntos ha ido bien\")"
+   },
+   {
+    "n": 7,
+    "asked": "one of their own older worlds, exported first",
+    "result": "went well (\"El resto de puntos ha ido bien\")"
+   },
+   {
+    "n": 8,
+    "asked": "?selftest=1",
+    "result": "went well (\"El resto de puntos ha ido bien\"); 68/68 and IndexedDB 10/10"
+   }
+  ],
+  "aimedLinksNote": "points 3, 4 and 5: the poses were computed on main's generated voxels (t27/firefox/aim27.py, untracked) and not opened by the controller first; the query is given here, without the profile's hash",
+  "selftest": {
+   "userAgent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0",
+   "goldens": "68/68",
+   "goldensEqual": 68,
+   "goldensTotal": 68,
+   "indexedDb": "10/10 passed",
+   "source": "counted from the JSON the user pasted; its 68 values also equal test/goldens.json"
+  },
+  "finding": {
+   "what": "at point 4, while the water moves: more than 3,000 updates deferred, and the colour of the water jumps between light and dark blue, which the user saw as lighting that seems to go from the least to the most, mostly when many streams move",
+   "read": "the capture's HUD: 256 upd, +3268 deferred; a tick makes at most 256 updates (SIM_MAX_UPDATES), the rest waits. Chrome at the same break: +3025 at 60 s, 3462 at most (chrome.steps, floatingBreak)",
+   "inferred": "that the pale blue slabs among the dark falls in the capture are the lighting they mean: they did not point at a spot, and one still frame cannot show a jump",
+   "cause": "not looked for in this check; the one found afterwards is in docs/backlog.md (\"Moving water jumps between its lightest and its darkest blue\")",
+   "routedTo": "docs/backlog.md (\"Para el backlog\")",
+   "where": "the spec's §17, \"The user's check (Task 27)\""
+  },
+  "shots": [
+   {
+    "file": "production/firefox-floating-break-running.png",
+    "image": "[Image #1]",
+    "point": 4,
+    "shows": "the streams of the break and of the lakes nearby still moving: pale blue slabs among dark falls; the F3 HUD at the top left"
+   }
+  ],
+  "shotsNote": "256-colour palette at full resolution (1882 × 956), no dither; 158 pixels off by more than 17 of 255 in a channel, at most 31",
+  "hud": "as the capture reads, one moment: 145 fps, frame p50 7.0 ms, p95 8.0 ms; sim 20.0 TPS, tick p95 3.4 ms, 256 upd, +3268 deferred; RD 12, workers 6/6, renderer mesh; draw calls 19, triangles 2.20 M, GPU 159.5 MB; the eye at (-172.7, 50.9, -162.9)",
+  "notKnown": [
+   "which older world the user opened, and what it holds",
+   "how long they walked and flew",
+   "how long the break took to rest in Firefox"
+  ],
+  "notAsked": [
+   "floodedCeiling2, wallFront3, wallFront4, seam and lowLakeRim: read in Chrome only"
+  ],
+  "script": "test/metrics/.out/task27c/docs/record.py for this key alone, from the user's message, the pasted JSON and the capture (git-ignored); assemble27b.py does not know this key or its shot"
+ },
+ "script": "test/metrics/.out/task27f-b/assemble27b.py for this file, from the runs' records; the runs by prodcheck27b.mjs there with go27b.sh and run27b.sh for the conditions, the EC checks and the waits; the Node runs by sim/links.probe.ts, and sim/a593.probe.ts for the classes at two rims (all git-ignored)"
+}
