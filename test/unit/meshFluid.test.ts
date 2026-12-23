@@ -25,6 +25,8 @@ import { createStore, type VoxelStore } from '../../src/world/store/store';
 import type { ColumnView, NeighborhoodReader } from '../../src/world/store/api';
 import { bruteFaces, meshFaceCounts } from '../harness/refs';
 import { regionView } from '../harness/regionView';
+import { createScenarioSim } from '../harness/simScenarios';
+import { createSimWorld } from '../harness/simWorld';
 import { paddedFrom, quadsOf, type ReadQuad, type VoxelFn } from './fixtures/padded';
 
 /** Per face (north, east, south, west, up, down): the normal axis (0 x, 1 y, 2 z) and its sign (master face order). */
@@ -1896,6 +1898,38 @@ describe('fluidDepths (SP4a spec §5.5; ruling P24)', () => {
     expect(depthsAt(new Map(span(90, 101, WATER_SOURCE)))).toEqual(new Map(span(90, 101, 12)));
     expect(depthsAt(new Map([...span(90, 100, SMALL), [101, WATER_SOURCE]]))).toEqual(new Map(span(90, 101, 12)));
     expect(depthsAt(new Map([...span(90, 128, SMALL), [129, WATER_SOURCE]]))).toEqual(new Map(span(90, 129, 15)));
+  });
+
+  test('pasted water hanging over air reads FALLING_DEPTH though it stays still, and so does a pool whose floor is cut away (SP7c D12; an option, not yet approved by the user)', () => {
+    const w = createSimWorld({ x0: 0, y0: 64, z0: 0, w: 16, h: 48, d: 16 }, (y) => (y <= 64 ? STONE : AIR));
+    w.generate();
+    const sim = createScenarioSim({ name: 'pastedPool', world: w, edits: [], seeds: [], meta: { box: [0, 64, 0, 16, 48, 16] } });
+    /** Paste's or cut's edits (`still`): written by the sim's rule, waking nothing. */
+    const still = (x: number, y: number, z: number, value: number): void => {
+      expect(w.edit({ x, y, z, op: 'set', value, expect: w.value(x, y, z), still: true })).toBe(true);
+      sim.invalidate(x, y, z);
+    };
+    /** After a minute: nothing pending or moved; the depths of the pool's surface along x 1 … 12. */
+    const surface = (): number[] => {
+      const before = w.snapshot();
+      for (let t = 0; t < 1200; t++) sim.tick();
+      expect(sim.pendingCount()).toBe(0);
+      for (let y = 80; y <= 92; y++) for (let z = 0; z < 8; z++) for (let x = 0; x < 14; x++) expect(w.value(x, y, z)).toBe(before.valueAt(x, y, z));
+      const d = depthsOf(storeWith((x, y, z) => w.value(x, y, z) & 0xFF, (x, y, z) => w.value(x, y, z) >> 8), (92 + 64) >> 4);
+      return Array.from({ length: 12 }, (_, i) => d[local(1 + i, (92 + 64) & 15, 3)]!);
+    };
+    // A walled pool 12 deep, x 1 … 12 and y 81 … 92, its floor at y 80 only under x 1 … 6.
+    for (let y = 80; y <= 92; y++) {
+      for (let z = 0; z < 8; z++) {
+        for (let x = 0; x < 14; x++) {
+          const wall = x === 0 || x === 13 || z === 0 || z === 7;
+          still(x, y, z, wall || (y === 80 && x <= 6) ? STONE << 8 : y === 80 ? AIR << 8 : (AIR << 8) | WATER_SOURCE);
+        }
+      }
+    }
+    expect(surface()).toEqual([12, 12, 12, 12, 12, 12, ...new Array<number>(6).fill(FALLING_DEPTH)]);
+    for (let z = 1; z < 7; z++) for (let x = 1; x <= 6; x++) still(x, 80, z, AIR << 8);
+    expect(surface()).toEqual(new Array<number>(12).fill(FALLING_DEPTH));
   });
 
   test('a lake or a sea over a fall keeps at least FALLING_DEPTH, its own run where deeper', () => {

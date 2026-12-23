@@ -752,9 +752,10 @@ const standsWithoutBit = (v: ColumnView, y: number, col: number): boolean =>
  * A run of small water only (bit 7 in every voxel) right over falling water takes exactly `FALLING_DEPTH`: it is a
  * packet coming down a shaft, full water under it keeps it from carrying the falling bit, and read as a standing
  * column it blinked dark blue. So does one right over a dry voxel water falls into (`opensUnder`): the same packet
- * stands over a fall at one step and over air at the next, and at rest small water never stands over air. One voxel
- * without the bit (permanent water, or a small lake's that nothing has touched yet) keeps "at least" for the whole
- * run, so the run has one depth. (An option on this branch: the user has not approved it.)
+ * stands over a fall at one step and over air at the next. Water that hangs there at rest reads so too, for its bytes
+ * are a packet's: pasted, cut or moved water, or a pool whose floor was cut, until something touches it (SP7c D12). One
+ * voxel without the bit (permanent water, or a small lake's that nothing has touched yet) keeps "at least" for the
+ * whole run, so the run has one depth. (An option on this branch: the user has not approved it.)
  *
  * Only water counts (fluid type water): lava above or below ends a water run, and a lava voxel's depth is 0, which its
  * opaque face does not read. It reads the centre column's final fluid; below y −64 and above y 319 count as dry. Per
