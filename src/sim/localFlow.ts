@@ -575,6 +575,8 @@ export function createLocalFlow(
  * layers y and y + 1 (its search reads its own layer and the one below), `visit` is called with each of its four sides
  * that fluid passes, but for lava and standing sources, which no offer changes. A voxel between two of them is visited
  * once for each. `w` is read as it is now, after the change; a voxel of a column that is not Published holds nothing.
+ * Water with bit 7 whose byte is the generated one but for that bit (a lake's voxel full again, D16) counts as with it
+ * clear: the save drops its entry and a reload reads it so, and a saved run must wake what the uninterrupted one does.
  */
 export function wakeSet(w: StepWorld, x: number, y: number, z: number, visit: (x: number, y: number, z: number) => void): void {
   for (let uy = y; uy <= y + 1; uy++) {
@@ -582,7 +584,8 @@ export function wakeSet(w: StepWorld, x: number, y: number, z: number, visit: (x
       const reach = WAKE_REACH - Math.abs(dz);
       for (let dx = -reach; dx <= reach; dx++) {
         const u = w.value(x + dx, uy, z + dz);
-        if (u < 0 || TYPE_OF(u & 0xFF) !== WATER || (u & FINITE) !== 0) continue;
+        if (u < 0 || TYPE_OF(u & 0xFF) !== WATER) continue;
+        if ((u & FINITE) !== 0 && (u & 0xFF & ~FINITE) !== (w.generated(x + dx, uy, z + dz) & 0xFF)) continue;
         for (let f = 0; f < 4; f++) {
           const tx = x + dx + SIDE_DX[f]!;
           const tz = z + dz + SIDE_DZ[f]!;
