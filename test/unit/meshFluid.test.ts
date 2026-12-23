@@ -1857,6 +1857,97 @@ describe('fluidDepths (SP4a spec §5.5; ruling P24)', () => {
     expect([d.get(99), d.get(100), d.get(107)]).toEqual([FALLING_DEPTH, 8, 8]);
   });
 
+  const SMALL = packFluid(FLUID_WATER, 0, false, false, true);
+
+  test('small standing water right over a fall reads FALLING_DEPTH in every voxel, however long its run (an option, not yet approved by the user)', () => {
+    // 2 and 12 voxels in one section, 20 over a seam, 40 over three sections: past the window of the upper ones.
+    for (const n of [2, 12, 20, 40]) {
+      const d = depthsAt(new Map([...span(80, 89, FALL), ...span(90, 89 + n, SMALL)]));
+      expect(d, `${n} long`).toEqual(new Map(span(80, 89 + n, FALLING_DEPTH)));
+    }
+    // Over rock, lava or air it stays a standing column.
+    expect(depthsAt(new Map(span(90, 101, SMALL)))).toEqual(new Map(span(90, 101, 12)));
+    expect(depthsAt(new Map(span(90, 129, SMALL)))).toEqual(new Map(span(90, 129, 15)));
+    expect(depthsAt(new Map([[89, LAVA_SOURCE], ...span(90, 101, SMALL)]))).toEqual(new Map([[89, 0], ...span(90, 101, 12)]));
+  });
+
+  test('a lake or a sea over a fall keeps at least FALLING_DEPTH, its own run where deeper', () => {
+    for (const [n, depth] of [[2, FALLING_DEPTH], [8, 8], [40, 15]] as const) {
+      const d = depthsAt(new Map([...span(80, 89, FALL), ...span(90, 89 + n, WATER_SOURCE)]));
+      expect(d, `${n} deep`).toEqual(new Map([...span(80, 89, FALLING_DEPTH), ...span(90, 89 + n, depth)]));
+    }
+  });
+
+  test('one permanent voxel anywhere in the run makes it a lake\'s: small water in it reads as the lake does', () => {
+    // A lake's own voxels turn small while it drains: pale ones among them would blink inside the lake.
+    const fall = span(80, 89, FALL);
+    const falls = span(80, 89, FALLING_DEPTH);
+    const at = (...run: Array<[number, number]>): Map<number, number> => depthsAt(new Map([...fall, ...run]));
+    const twelve = new Map([...falls, ...span(90, 101, 12)]);
+    expect(at(...span(90, 93, SMALL), ...span(94, 101, WATER_SOURCE)), 'small under').toEqual(twelve);
+    expect(at(...span(90, 97, WATER_SOURCE), ...span(98, 101, SMALL)), 'small over').toEqual(twelve);
+    expect(at(...span(90, 95, WATER_SOURCE), [96, SMALL], ...span(97, 101, WATER_SOURCE)), 'small within').toEqual(twelve);
+    // The permanent voxel 39 above the fall, out of the window of the sections under it.
+    expect(at(...span(90, 128, SMALL), [129, WATER_SOURCE]), 'far above').toEqual(new Map([...falls, ...span(90, 129, 15)]));
+    expect(at([90, WATER_SOURCE], ...span(91, 129, SMALL)), 'far below').toEqual(new Map([...falls, ...span(90, 129, 15)]));
+  });
+
+  test('every section of two neighbouring chunks agrees with the definition voxel by voxel', () => {
+    // Per (x, z) a random stack of runs (dry, lava, falling, small, permanent; 1 … 40 long) from y −64 to 319. The
+    // columns x 15 and 16, either side of the chunk border, hold the same stack.
+    const KINDS = [NO_FLUID, LAVA_SOURCE, FALL, packFluid(FLUID_WATER, 5, true, false, true), SMALL, SMALL, packFluid(FLUID_WATER, 3, false, false, true), WATER_SOURCE, LIP];
+    let s = 1;
+    const next = (n: number): number => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return Math.floor((s / 2 ** 32) * n);
+    };
+    const stacks = Array.from({ length: 32 * 16 }, () => {
+      const stack = new Uint8Array(384);
+      for (let y = 0; y < 384;) {
+        const kind = KINDS[next(KINDS.length)]!;
+        for (let n = 1 + next(next(3) === 0 ? 40 : 6); n > 0 && y < 384; n--) stack[y++] = kind;
+      }
+      return stack;
+    });
+    for (let z = 0; z < 16; z++) stacks[z * 32 + 16] = stacks[z * 32 + 15]!;
+    const water = (b: number): boolean => fluidType(b) === FLUID_WATER;
+    const standing = (b: number): boolean => water(b) && !fluidFalling(b);
+    /** The definition, from the whole column. */
+    const depthAt = (stack: Uint8Array, y: number): number => {
+      if (!water(stack[y]!)) return 0;
+      if (fluidFalling(stack[y]!)) return FALLING_DEPTH;
+      let a = y;
+      let e = y + 1;
+      while (a > 0 && standing(stack[a - 1]!)) a--;
+      while (e < 384 && standing(stack[e]!)) e++;
+      const run = Math.min(e - a, 15);
+      if (a === 0 || !water(stack[a - 1]!)) return run;
+      return stack.subarray(a, e).every((b) => (b & FLUID_FINITE) !== 0) ? FALLING_DEPTH : Math.max(run, FALLING_DEPTH);
+    };
+    const store = createStore({ shared: false, maxBlockBytes: 16 << 20, maxByteBytes: 16 << 20 });
+    for (const cx of [0, 1]) {
+      const w = store.claimColumn(cx, 0, 0);
+      for (let sy = 0; sy < SECTIONS; sy++) {
+        const f = new Uint8Array(4096);
+        for (let i = 0; i < 4096; i++) f[i] = stacks[((i >> 4) & 15) * 32 + 16 * cx + (i & 15)]![16 * sy + (i >> 8)]!;
+        w.setFinal(sy, new Uint16Array(4096), new Uint8Array(4096), f);
+      }
+      w.commit(3);
+    }
+    const wrong: string[] = [];
+    for (const cx of [0, 1]) {
+      for (let sy = 0; sy < SECTIONS; sy++) {
+        const d = depthsOf(store.neighborhood(cx, 0), sy);
+        for (let i = 0; i < 4096; i++) {
+          const [x, y, z] = [16 * cx + (i & 15), 16 * sy + (i >> 8), (i >> 4) & 15];
+          const want = depthAt(stacks[z * 32 + x]!, y);
+          if (d[i] !== want) wrong.push(`${x},${y - 64},${z}: ${d[i]}, not ${want}`);
+        }
+      }
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+  });
+
   test("a section whose own fluid is uniform 0 fills zeros and reads no other section", () => {
     const reads: number[] = [];
     const centre: Partial<ColumnView> = {
