@@ -284,6 +284,7 @@ A fluid voxel's height h (one function in `src/world/blocks/fluidRules.ts`, shar
 - **Falling:** full height; sides full.
 - **Water beside lava** (new): today water skips its side faces against lava because "lava's opaque full-height face covers every plane the two share" (`src/mesh/fluid.ts:7-8`, `:154-156`). With lava sources at 8/9 and flowing lava down to 2/9 (D9), lava's side reaches only its corner heights, which would leave a see-through band. So water draws a side strip against lava from lava's corner heights on the shared edge up to its own, where its own are higher (the same form as the strips between one fluid); lava draws its sides against water from its bottom to its corner heights, as against any non-lava neighbour. Water's up face under lava stays as today. R1's brute force (`test/harness/refs.ts:155`, which already counts water faces against lava as visible) adds the strip rule in lockstep.
 - **Depth:** `fluidDepths` (`:196-260`) unchanged (the vertical run, clamped to 15); a falling column joins the pool below as today.
+  - *Changed 2026-12-23 (the water-motion batch, after SP7f):* no longer so. A falling voxel has the fixed depth 5, and the pool below keeps its own run, without the fall's length; standing water right over a falling voxel has at least 5 (the SP4a spec §5.5; the SP7f spec §17, "After SP7f: the water-motion batch").
 
 ### 6.3 Lava (D26)
 

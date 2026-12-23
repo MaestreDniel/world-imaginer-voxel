@@ -411,6 +411,7 @@ Per axis and slice, a 16 × 16 mask of two u32 keys per face, `(layer, tint, fla
   - opaque and cutout: `layer` 0-9, `face` 10-12, `ao` 13-14, `sky` 15-18, `block` 19-22, `tint` 23-25, `flags` 26-29 (emissive, waving, randomRotate, upper), spare 30-31;
   - fluid: `layer` 0-9, `face` 10-12, `sky` 13-16, `block` 17-20, `depth` 21-24, `tint` 25-27, `cornerDrop` 28-31.
 - `cornerDrop` counts ninths of a block below the voxel's top (0 full height; a still source's surface is 8/9, drop 1; flowing levels reach 8, SP7). `depth` is the count of fluid voxels from the surface down to the first non-fluid voxel, clamped to 15.
+  - *Changed 2026-12-23 (the water-motion batch, after SP7f):* `depth` counts standing water only (not falling). A falling water voxel has the fixed depth 5 (`FALLING_DEPTH`, `src/mesh/fluid.ts`) whatever its fall's length, and standing water right over one, the lip of a fall, has at least 5. A fall coloured by its length jumped between pale and navy each time it broke or joined again. The user chose the tone ("Tono medio, aplícalo y sigue"); the figures are in the SP7f spec §17, "After SP7f: the water-motion batch".
 - In SP4a `layer` is the block state id (D14); `tint` is `TINT[state]`, packed and ignored by the shader until SP8a; `flags` are 0.
 - `mesh/packing.ts` exports `PACK_LAYOUT` (offset and width per field, both variants); `render/materials/glsl/packing.glsl.ts` generates the `#define`s and the GLSL unpack expressions from it.
 
@@ -462,6 +463,7 @@ Replaces SP0's `startSkyRenderer` (`render/renderer.ts:9`): a `WebGLRenderer` wi
 - `createMaterialSystem(settings)` returns `terrainOpaque`, `terrainCutout`, `water('fast')`, `sky` and `setFrameUniforms(frame)` (master §4.6; lava, clouds, lod, shadowDepth and selection come with their SPs). All are `ShaderMaterial({glslVersion: GLSL3})`; the terrain and water materials with the batching chunks for RegionBatch, and in a `REGION_MESH` variant (Uint16 region-local position, no batching chunks) for RegionMesh (§6.2), both generated from the same GLSL.
 - **Terrain:** `albedo(layer) × faceShade × AO × lightmap(sky, block)`, faceShade top 1, bottom 0.5, N/S 0.8, E/W 0.6; no Lambert, no sun term (master §4.6); sky and block interpolated per vertex (smooth light) and looked up in the lightmap; spherical fog (§6.6); output through three's colour-space chunk.
 - **Water, Fast tier** (master §4.10): alpha 0.72, colour from shallow sRGB [64, 128, 230] to deep [16, 40, 96] by `depth / 15`, × the lightmap; one tint until SP8a's biome water tint.
+  - *Changed 2026-12-23 (the water-motion batch, after SP7f):* the formula stands, but falling water always enters it at `depth` 5, so a fall has one tone (§5.5).
 - **Colour management:** the albedo array sRGB, the lightmap linear (`NoColorSpace`), output sRGB, colours converted to linear on the CPU where they are uniforms.
 - The materials are compiled with `renderer.compileAsync` behind the loading screen (§8.4).
 
