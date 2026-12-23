@@ -5440,8 +5440,9 @@ describe('master spec amendments (SP7c §16)', () => {
 
   test('§2.2\'s bit 7 is the finite flag (SP7c spec §16 item 8)', () => {
     const lines = text.split('\n');
-    // The user kept B1 (SP7c rulings R59): the mesher reads the bit for finite water's flat tops (the SP7c spec D15, §2.2).
-    const row = '| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; read by the sim, and by the mesher for finite water\'s flat tops (the SP7c spec D15, §2.2); ignored by every other reader |';
+    // The user kept B1 (SP7c rulings R59): the mesher reads the bit for finite water's flat tops (the SP7c spec D15, §2.2);
+    // since the water-motion batch (2026-12-23) also for the depth of a run over a fall or over air.
+    const row = '| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; read by the sim, and by the mesher for finite water\'s flat tops and for the depth of a run right over a fall or over a dry voxel water falls into (the SP7c spec D15, §2.2); ignored by every other reader |';
     expect(lines).toContain(row);
     expect(lines, 'the master still reads bit 7 reserved').not.toContain('| 7 | reserved |');
     expect(text, 'the pre-B1 wording').not.toContain('ignored by every reader but the sim');

@@ -1869,7 +1869,7 @@ describe('fluidDepths (SP4a spec §5.5; ruling P24)', () => {
 
   const SMALL = packFluid(FLUID_WATER, 0, false, false, true);
 
-  test('small standing water right over a fall reads FALLING_DEPTH in every voxel, however long its run (an option, not yet approved by the user)', () => {
+  test('small standing water right over a fall reads FALLING_DEPTH in every voxel, however long its run', () => {
     // 2 and 12 voxels in one section, 20 over a seam, 40 over three sections: past the window of the upper ones.
     for (const n of [2, 12, 20, 40]) {
       const d = depthsAt(new Map([...span(80, 89, FALL), ...span(90, 89 + n, SMALL)]));
@@ -1883,7 +1883,7 @@ describe('fluidDepths (SP4a spec §5.5; ruling P24)', () => {
     expect(depthsAt(new Map(span(-64, -53, SMALL)))).toEqual(new Map(span(-64, -53, 12)));
   });
 
-  test('small standing water right over a dry voxel water falls into reads FALLING_DEPTH too, as over the fall it makes there next (an option, not yet approved by the user)', () => {
+  test('small standing water right over a dry voxel water falls into reads FALLING_DEPTH too, as over the fall it makes there next', () => {
     // Air, a block that holds water and one that water washes away. The foot at y 90, and at y 96 and 80, on a seam.
     expect([FLUID_MODE[LADDER], FLUID_MODE[TORCH]]).toEqual([FLUID_MODE_HOLD, FLUID_MODE_DISPLACE]);
     for (const under of [AIR, LADDER, TORCH]) {
@@ -1900,7 +1900,7 @@ describe('fluidDepths (SP4a spec §5.5; ruling P24)', () => {
     expect(depthsAt(new Map([...span(90, 128, SMALL), [129, WATER_SOURCE]]))).toEqual(new Map(span(90, 129, 15)));
   });
 
-  test('pasted water hanging over air reads FALLING_DEPTH though it stays still, and so does a pool whose floor is cut away (SP7c D12; an option, not yet approved by the user)', () => {
+  test('pasted water hanging over air reads FALLING_DEPTH though it stays still, and so does a pool whose floor is cut away (SP7c D12)', () => {
     const w = createSimWorld({ x0: 0, y0: 64, z0: 0, w: 16, h: 48, d: 16 }, (y) => (y <= 64 ? STONE : AIR));
     w.generate();
     const sim = createScenarioSim({ name: 'pastedPool', world: w, edits: [], seeds: [], meta: { box: [0, 64, 0, 16, 48, 16] } });

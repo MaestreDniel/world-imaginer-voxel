@@ -335,7 +335,7 @@ Per-state SoA tables:
 | 3 | falling |
 | 4-5 | type (0 none, 1 water, 2 lava) |
 | 6 | `unsettled` (a truncated generation front): never set in the proto; in the final set only on truncated fronts and water/lava contacts (SP7a) |
-| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; read by the sim, and by the mesher for finite water's flat tops (the SP7c spec D15, §2.2); ignored by every other reader |
+| 7 | finite (SP7c): set on water the sim or a user edit writes as finite; never set by generation; read by the sim, and by the mesher for finite water's flat tops and for the depth of a run right over a fall or over a dry voxel water falls into (the SP7c spec D15, §2.2); ignored by every other reader |
 
 A pure fluid voxel is AIR plus a fluid byte. Waterlogging comes free: a state whose `FLUID_MODE` is `hold` plus a fluid byte. Effective opacity is `max(OPACITY[b], fluid?1:0)`, and lava emits 15.
 
@@ -1204,7 +1204,7 @@ This is a custom depth pass (the `shadowDepth` material decodes the same vertex 
 
 | tier | technique |
 |---|---|
-| Fast | alpha 0.72, biome water tint, shallow-to-deep colour from the mesher's depth-to-floor (of standing water; falling water has a fixed depth of 5 since 2026-12-23, after SP7f, the SP4a spec §5.5) |
+| Fast | alpha 0.72, biome water tint, shallow-to-deep colour from the mesher's depth-to-floor (of standing water; falling water has a fixed depth of 5 since 2026-12-23, after SP7f, and so has small water right over it or over air, the SP4a spec §5.5) |
 | Fancy | adds Schlick Fresnel (F0 0.02) toward `skyColor(reflect(view, n))`, 2 scrolling procedural ripple-normal octaves (value-noise gradients at λ 4 and 1.7 blocks, no texture; SP7a), on sloped surfaces the normal from `dFdx`/`dFdy` of the world position, alpha 0.6 + 0.3·Fresnel (SP7a); animated texture (SP8a's animation frames, cut to SP11); vertex waves on ungreedy near-camera water (High+; SP11) |
 | Fabulous | adds refraction and Beer-Lambert absorption from the opaque colour/depth copy |
 

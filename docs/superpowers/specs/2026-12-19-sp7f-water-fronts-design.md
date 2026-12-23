@@ -817,7 +817,42 @@ Not a part of SP7f: a batch of its own, before SP7e, on branch `water/motion` fr
 
 **2. A wake that a reload did differently** (2cd684a3; §7.4). An older fault that the new order brought to light in DT1, fixed on its own.
 
-**3. The colour of moving water: far fewer jumps, not none** (2c375851; the SP4a spec §5.5). Water was coloured by the length of its vertical run, so a fall that broke or joined again changed colour all at once. Falling water now has one fixed depth, and a fall's lip at least that. The user chose between three tones on five sheets of before and after, light (3), medium (5) and dark (8): "Tono medio, aplícalo y sigue". Pixels that jump clearly (by 25 or more of luma) over the 590 steps of the floating-islands break, in a software replay of the real meshes at the user's view, **as the user saw them when choosing**, with the update order from before fix 1:
+**3. The colour of moving water: far fewer jumps, not none** (2c375851; the complete change b2c37850, d997a222, 75d6b902 and 9f116a86, merged in ad60550a; the SP4a spec §5.5). Water was coloured by the length of its vertical run, so a fall that broke or joined again changed colour all at once. The rule now, for each vertical column of water:
+
+| Water | Depth, which gives the colour |
+|---|---|
+| falling | 5, whatever the fall's length |
+| standing small water only (bit 7 in every voxel of the run), right over falling water or over a dry voxel water can fall into | 5, whatever the run's length |
+| other standing water right over falling water | its own run, at least 5 |
+| any other standing water | its own run |
+
+Small water that comes down a shaft packed tight rests on full water, so it does not carry the falling bit. Read as a standing column 12-15 deep, it blinked dark blue; the second row ends that.
+
+**The user's decisions.** The tone, among light (3), medium (5) and dark (8), on five sheets of before and after: "Tono medio, aplícalo y sigue". The second row, told its figures and its side effects (*Known limits*, below, says which): "Sí, incluye el cambio completo y sigue" (2026-12-23).
+
+**The result, the complete change.** Pixels that jump clearly (by 25 or more of luma) over the 621 steps of the floating-islands break (590 on production's update order), in a software replay of the real meshes at the user's view; the percentages against production:
+
+| | Fancy | Fast |
+|---|---|---|
+| production before the batch | 71,064 | 81,710 |
+| the three fixes, without the second row | 17,928 (−75 %) | 9,678 (−88 %) |
+| **the complete change: this batch** | **13,133 (−82 %)** | **415 (−99 %)** |
+| for comparison: every depth drawn as 5 | 13,171 | 411 |
+
+- *What still jumps there* is water moving, not its colour: with one depth for all water the count is the same. The dark patches that blinked 30-40 s after the break are gone in the replay's pictures.
+- *What looks different at rest:* long falls are no longer navy; the lip where a lake spills over is paler than a deep lake; falls shorter than 5 blocks, as in streams that go down in steps, are a little darker (28 % of the falling voxels in five areas sampled). Lakes, the sea and rivers keep their colour: 7,149 of 1,078,226 standing voxels change, all of them over or under a fall. Lava does not change. The second row adds nothing at rest at the floating-islands break and 57 voxels at amplified's, a pool over a fall, from 6-10 to 5. Deep water poured over a fall looks paler too.
+- *Limits of the figures:* one view, a replay without ripples, fog or ambient occlusion.
+- `GENERATED_HASHES` (`test/unit/meshFluid.test.ts`) moved on purpose with the tone: it hashes a scene with falls, and only `depth` differs. The second row does not move it: generated water never has bit 7. For the same reason R5 cannot move with it: 0.2942 on the full tier (limit 0.30), read on 49e43090, before the part over air was added.
+
+**Known limits.** The first two were put to the user before the yes; the other two come from the lane's reports.
+- *Still water over air changes colour.* Pasted, cut or moved water waits until something touches it (the SP7c spec D12), and its bytes are those of water coming down, so the mesher cannot tell them apart. Over air a pool 12 deep turns paler, with a straight edge where its floor ends; water 1-4 deep turns a little darker. It lasts until something moves the water. SP7e, which gives paste, cut and move their ticks, should end it. By reading only, hanging water in a save from before SP7c does the same, and so does small water that waits outside the simulated area.
+- *One block broken under a deep pool blinks more:* the surface block over the hole stands over air at one step and over full water at the next. Jumps of 3 or more in its depth: under a pool 12 deep with a shaft of 20 blocks, 23 against 14, the last at 68 s against 17 s; under one 4 deep with a shaft of 6 it is better, 16 against 27.
+- *A flooded cave that drains through one hole* (DT1's) is no better: 1,346 jumps of 5 or more in depth against 1,274, up to tick 6,000, in the same 12 voxels of the hole's column.
+- *The colour can change after a reload,* by reading only: a small lake's voxel that drained and filled again has bit 7 while the world runs, but its saved entry is dropped (the SP7c spec D16), so right over a fall a deep run is pale before the reload and dark after.
+
+**History: the figures before the complete change.** The same replay, kept as the record of how the tone was chosen.
+
+*What the user chose the tone from:* the update order from before fix 1, 590 steps.
 
 | Old update order | Fancy | Fast |
 |---|---|---|
@@ -826,21 +861,16 @@ Not a part of SP7f: a batch of its own, before SP7e, on branch `water/motion` fr
 | medium, 5 | 5,772 (−92 %) | 1,247 (−98 %) |
 | dark, 8 | 7,748 | 8,469 |
 
-**The result is smaller.** Fix 1 changes the order, and more water moves at once in view. The same replay on the merged branch (07290554, 621 steps), the percentages against production's 71,064 and 81,710:
+*The three fixes merged, without the complete change* (07290554, 621 steps). Fix 1 changes the order, and more water moves at once in view, so the figures are higher:
 
 | New update order | Fancy | Fast |
 |---|---|---|
 | old colour | 110,534 | 130,869 |
 | light, 3 | 19,722 | 12,390 |
-| **medium, 5: this batch** | **17,928 (−75 %)** | **9,678 (−88 %)** |
+| medium, 5 | 17,928 (−75 %) | 9,678 (−88 %) |
 | dark, 8 | 18,257 | 10,337 |
 
-- *The choice holds:* medium still has the fewest jumps in both tiers.
-- *What still jumps:* about three quarters of what is left in Fancy, and nearly all in Fast, falls between 30 and 40 s after the break; from about 60 s on there is next to nothing. What shows is a few dark blue patches that blink. The likely source: small water packed tight in a shaft does not carry the falling bit, so the rule reads it as a standing column 12-15 deep. Of Fancy's 17,928, 4,856 go to or from a depth of 9 or more; 8,823 keep their depth, nearly all where a face of another direction comes into view, likely Fancy's reflection. A small change for the patches is in `docs/backlog.md`, not taken: it changes the rule the user approved.
-
-- *What looks different at rest:* long falls are no longer navy; the lip where a lake spills over is paler than a deep lake; falls shorter than 5 blocks, as in streams that go down in steps, are a little darker (28 % of the falling voxels in five areas sampled). Lakes, the sea and rivers keep their colour: 7,149 of 1,078,226 standing voxels change, all of them over or under a fall. Lava does not change.
-- *Limits:* one view, a replay without ripples, fog or ambient occlusion. Of the 17,928 jumps, 1,026 are water that comes or goes, which no colour can remove (1,474 of the 5,772).
-- `GENERATED_HASHES` (`test/unit/meshFluid.test.ts`) moves on purpose: it hashes a scene with falls, and only `depth` differs.
+Medium still had the fewest jumps in both tiers. About three quarters of what was left in Fancy, and nearly all in Fast, fell between 30 and 40 s after the break: the dark patches that the complete change ends.
 
 **4. The lost redraw** (ed667417, d2211934; the SP7c spec §5.3). Moving water could stay drawn as it was after an edit nearby.
 
@@ -852,7 +882,7 @@ Not a part of SP7f: a batch of its own, before SP7e, on branch `water/motion` fr
 
 > **TO FILL (the controller), CI:** the wall time of the branch's run and of `main`'s after the merge, with the run numbers and the longest job. _Pending._
 
-**What it leaves** is in `docs/backlog.md`: the dark patches that still blink, an edit that can stay undrawn when an Apply drops its mesh and is undone, the flood that never ends, and the cut cave stream under load.
+**What it leaves** is in `docs/backlog.md`: the places where the water's colour still changes, an edit that can stay undrawn when an Apply drops its mesh and is undone, the flood that never ends, and the cut cave stream under load.
 
 ## Threshold log
 

@@ -24,7 +24,7 @@
  *   edge, the higher one's side toward the lower is a strip down to the lower's top there (a neighbour's drop on that
  *   edge is its flat drop if it is a flat top, else the shared corner's), so a draining body draws stepped layers with
  *   no slopes and no cracks; finite water drawn full meshes as today. The mesher reads bit 7 for this and for the depth
- *   of a run over a fall (below); its keys, light and faces otherwise ignore it as before;
+ *   of a run over a fall or over air (below); its keys, light and faces otherwise ignore it as before;
  * - **height** (SP7a spec §6.1): positions stay at the voxel's full height, `8·(ly + 1)` at the top (positions are
  *   whole 1/8 units); the water shader lowers each corner by its `cornerDrop` ninths. A surface voxel (no water above,
  *   not falling; a finite one draws its flat top, above) takes on each top corner, of its top face and of its side
@@ -753,9 +753,10 @@ const standsWithoutBit = (v: ColumnView, y: number, col: number): boolean =>
  * packet coming down a shaft, full water under it keeps it from carrying the falling bit, and read as a standing
  * column it blinked dark blue. So does one right over a dry voxel water falls into (`opensUnder`): the same packet
  * stands over a fall at one step and over air at the next. Water that hangs there at rest reads so too, for its bytes
- * are a packet's: pasted, cut or moved water, or a pool whose floor was cut, until something touches it (SP7c D12). One
- * voxel without the bit (permanent water, or a small lake's that nothing has touched yet) keeps "at least" for the
- * whole run, so the run has one depth. (An option on this branch: the user has not approved it.)
+ * are a packet's: pasted, cut or moved water, a pool whose floor was cut, or hanging water of a save from before SP7c,
+ * until something touches it (SP7c D12, D38), and water outside the simulated area, until it moves again. One voxel
+ * without the bit (permanent water, or a small lake's that nothing has touched yet) keeps "at least" for the whole run,
+ * so the run has one depth.
  *
  * Only water counts (fluid type water): lava above or below ends a water run, and a lava voxel's depth is 0, which its
  * opaque face does not read. It reads the centre column's final fluid; below y −64 and above y 319 count as dry. Per
