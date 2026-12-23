@@ -12,7 +12,7 @@ import { describe, expect, test } from 'vitest';
 import { CORNER_DRY, CORNER_FULL, CORNER_SOLID } from '../../src/core/constants';
 import { createMeshBuilder, type MeshBuilder } from '../../src/mesh/builder';
 import { createMeshScratch, meshColumnPayload, NO_REVEAL, type ColumnMeshPayload } from '../../src/mesh/column';
-import { FLUID_KEY_DEPTH, FLUID_KEY_DROP, FLUID_KEY_LIGHT, fluidDepths, meshFluid } from '../../src/mesh/fluid';
+import { FALLING_DEPTH, FLUID_KEY_DEPTH, FLUID_KEY_DROP, FLUID_KEY_LIGHT, fluidDepths, meshFluid } from '../../src/mesh/fluid';
 import { LAVA_LAYER, type MeshOptions, type MeshTables } from '../../src/mesh/greedy';
 import { packFluid as packFluidWord, packSolid, unpackFluid, unpackSolid, type FluidFields } from '../../src/mesh/packing';
 import { AIR, GLASS, ICE, LADDER, REGISTRY, STONE, TORCH } from '../../src/world/blocks/index';
@@ -33,11 +33,13 @@ const SIGN = [-1, 1, 1, -1, 1, -1] as const;
 const NORMAL: ReadonlyArray<readonly [number, number, number]> = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
 
 /**
- * R1's scene and the flooded section of "bit 7 on water drawn full" without bit 7, meshed at d8f45c1 under
+ * R1's scene and the flooded section of "bit 7 on water drawn full" without bit 7, meshed under
  * `{ ao: true, smoothLight: true }` then `{ ao: false, smoothLight: false }`: the first 16 hex digits of the SHA-256 of
- * each payload's arrays (SP7c rulings R55: generated water draws as before finite water's flat tops).
+ * each payload's arrays (SP7c rulings R55: generated water draws as before finite water's flat tops). First read at
+ * d8f45c1; recorded again on 2026-12-23, when falling water and its lip took `FALLING_DEPTH`: both hold a fall, and
+ * only `fluidDepths` changed.
  */
-const GENERATED_HASHES = ['da5ea130d55d8490', 'da5ea130d55d8490', '1b4056b722d0818c', '1b4056b722d0818c'];
+const GENERATED_HASHES = ['1f4b54b607f2fd24', '1f4b54b607f2fd24', '552e3398c07649cb', '552e3398c07649cb'];
 
 /** Section-local voxel index `y·256 + z·16 + x` (the `depth` array's order). */
 const local = (x: number, y: number, z: number): number => (y << 8) | (z << 4) | x;
@@ -1504,9 +1506,9 @@ describe("R1's brute force in lockstep with the strips (SP7a spec §6.2, §13.3;
     }
   });
 
-  test('generated water (no bit 7) meshes byte-identically to d8f45c1 (SP7c rulings R55): the scene and the flooded section\'s payloads hash as pinned there', () => {
-    // The payloads' arrays, hashed in field order under both light options; the hashes were read at d8f45c1, before
-    // finite water drew flat tops, so a change to generated water's mesh fails here.
+  test('generated water (no bit 7) meshes byte for byte as pinned, d8f45c1\'s mesh but for the depth of falls (SP7c rulings R55): the scene and the flooded section', () => {
+    // The payloads' arrays, hashed in field order under both light options (`GENERATED_HASHES`), so a change to
+    // generated water's mesh fails here.
     const hashOf = (p: ColumnMeshPayload): string => {
       const h = createHash('sha256');
       for (const a of [p.versions, p.connectivity, p.position, p.data, p.index, p.rows, p.spheres, p.reveal, p.revealOrder, p.revealVoxels]) {
@@ -1818,6 +1820,41 @@ describe('fluidDepths (SP4a spec §5.5; ruling P24)', () => {
     expect(sea.final(0, 0)!.sectionFluid(SY + 1)).toBe(LAVA_SOURCE);
     expect(fluidDepths(sea, SY + 1, out.fill(7))).toBe(true);
     expect(out.every((v) => v === 0)).toBe(true);
+  });
+
+  /** Column (0, 0) as `at` gives it by absolute y, everything else dry: its depths by y. */
+  const depthsAt = (at: ReadonlyMap<number, number>): Map<number, number> => {
+    const one = storeWith((x, y, z) => (x === 0 && z === 0 ? at.get(y) ?? NO_FLUID : NO_FLUID));
+    const sections = Array.from({ length: SECTIONS }, (_, sy) => depthsOf(one, sy));
+    return new Map([...at.keys()].map((y) => [y, sections[(y + 64) >> 4]![local(0, (y + 64) & 15, 0)]!]));
+  };
+  /** `value` at every y from `y0` to `y1`. */
+  const span = (y0: number, y1: number, value: number): Array<[number, number]> => Array.from({ length: y1 - y0 + 1 }, (_, k) => [y0 + k, value]);
+  const FALL = packFluid(FLUID_WATER, 0, true);
+  const LIP = packFluid(FLUID_WATER, 3);
+
+  test('falling water has FALLING_DEPTH whatever its length, across sections; the lake under it keeps its own run; its lip reads as the fall', () => {
+    // A 6-deep lake (y 84 … 89), a 20-block fall into it (y 90 … 109, over the seam at y 96) and the flow that feeds it.
+    const d = depthsAt(new Map([...span(84, 89, WATER_SOURCE), ...span(90, 109, FALL), [110, LIP]]));
+    expect(d).toEqual(new Map([...span(84, 89, 6), ...span(90, 109, FALLING_DEPTH), [110, FALLING_DEPTH]]));
+    // One falling voxel, permanent or finite, reads the same; falling lava reads 0.
+    const finiteFall = packFluid(FLUID_WATER, 5, true, false, true);
+    expect(depthsAt(new Map([[70, FALL], [80, finiteFall], [90, packFluid(FLUID_LAVA, 0, true)]]))).toEqual(new Map([[70, FALLING_DEPTH], [80, FALLING_DEPTH], [90, 0]]));
+  });
+
+  test('a fall that breaks or joins again changes no other falling voxel\'s depth', () => {
+    const whole = new Map(span(70, 119, FALL));
+    const before = depthsAt(whole);
+    for (const gap of [70, 95, 96, 118]) {
+      const broken = new Map(whole);
+      broken.delete(gap);
+      for (const [y, v] of depthsAt(broken)) expect(v, `y ${y}, the gap at ${gap}`).toBe(before.get(y));
+    }
+  });
+
+  test('standing water over a fall keeps its own run where that is deeper', () => {
+    const d = depthsAt(new Map([...span(80, 99, FALL), ...span(100, 107, WATER_SOURCE)]));
+    expect([d.get(99), d.get(100), d.get(107)]).toEqual([FALLING_DEPTH, 8, 8]);
   });
 
   test("a section whose own fluid is uniform 0 fills zeros and reads no other section", () => {
