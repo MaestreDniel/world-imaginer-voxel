@@ -3444,6 +3444,230 @@ describe('createCoordinator: the sim\'s holds and the throttled sim remesh (SP7c
     expect(w.fake.violations).toEqual([]);
     expect(w.fake.events).toEqual([]);
   });
+
+  describe('a sim MESH that is dropped, or whose payload is, leaves its column wanted (the lost redraw)', () => {
+    /** Frames of 50 ms: each an update, then every job settled. */
+    const frames = async (w: World, c: Coordinator, clock: { t: number }, n: number, at = cam(0, 0)): Promise<void> => {
+      for (let f = 0; f < n; f++) {
+        clock.t += 50;
+        c.update(at);
+        await settleAll(w);
+      }
+    };
+
+    /** A filled world at RD 4, X's sim MESH in flight and an edit in E posted (its 3 × 3 pinned); that MESH then settles. */
+    const raced = async (X: readonly [number, number], E: readonly [number, number], touch?: (w: World) => void) => {
+      const clock = { t: 0 };
+      const { w, c } = make({ rd: 4, now: () => clock.t });
+      await fill(w, c, cam(0, 0));
+      const from = w.fake.issued.length;
+      c.markSimEdited([colKey(...X)]);
+      c.simPin(...E);
+      touch?.(w);
+      w.settle(pendingAt(w, 'MESH', ...X));
+      await flush();
+      expect(read(c)).toMatchObject({ editDropped: 1, dropped: 0, simDropped: 0 });
+      expect(stagesOf(w, ...X)).toHaveLength(1);
+      /** The answer: unpinned, then the reply's dirty columns (none when refused). */
+      const answer = (dirty: ReadonlyArray<readonly [number, number]>): void => {
+        c.simUnpin(...E);
+        c.markEdited(dirty.map(([x, z]) => colKey(x, z)));
+      };
+      const issues = (): Array<'edit' | 'sim' | 'world'> => meshIssues(w, ...X, from).map((i) => (w.fake.issuedEdit[i] ? 'edit' : w.fake.issuedSim[i] ? 'sim' : 'world'));
+      const clean = (): void => { expect(w.fake.violations).toEqual([]); expect(w.fake.events).toEqual([]); };
+      return { w, c, clock, answer, issues, clean };
+    };
+
+    test.each([
+      ['an edit in the same column, refused', [0, 0], []],
+      ['an edit in a neighbour whose answer names only the neighbour', [1, 0], [[1, 0]]],
+      ['an edit in a corner neighbour, refused', [1, 1], []],
+    ] as const)('%s: the column is meshed again exactly once', async (_name, E, dirty) => {
+      const { w, c, clock, answer, issues, clean } = await raced([0, 0], E);
+      answer(dirty);
+      await frames(w, c, clock, 40);
+      expect(issues()).toEqual(['sim', 'sim']);
+      expect(stagesOf(w, 0, 0)).toHaveLength(2);
+      clean();
+    });
+
+    test('light only (the sim moved the column\'s light, the edit a neighbour\'s): meshed again exactly once', async () => {
+      const { w, c, clock, answer, issues, clean } = await raced([0, 0], [1, 0], (v) => { recordOf(v, 0, 0)!.light++; });
+      answer([[1, 0]]);
+      await frames(w, c, clock, 40);
+      expect(issues()).toEqual(['sim', 'sim']);
+      expect(stagesOf(w, 0, 0)).toHaveLength(2);
+      clean();
+    });
+
+    test('the sim fails while the edit waits (`simUnpinAll`, no answer): meshed again exactly once', async () => {
+      const { w, c, clock, issues, clean } = await raced([0, 0], [1, 0]);
+      c.simUnpinAll();
+      await frames(w, c, clock, 40);
+      expect(issues()).toEqual(['sim', 'sim']);
+      clean();
+    });
+
+    test('an answer that names the column: its edit MESH, issued in the same call, is the remesh; no second one follows', async () => {
+      const { w, c, clock, answer, issues, clean } = await raced([0, 0], [0, 0]);
+      answer([[0, 0]]);
+      expect(issues()).toEqual(['sim', 'edit']);
+      await frames(w, c, clock, 40);
+      expect(issues()).toEqual(['sim', 'edit']);
+      expect(stagesOf(w, 0, 0)).toHaveLength(2);
+      expect(w.fake.editStaged).toEqual([[0, 0]]);
+      clean();
+    });
+
+    test('an edit whose answer takes 2 s: no MESH of the pinned column meanwhile (each would be dropped), other columns served, and the answer\'s edit MESH finds the slot free', async () => {
+      const { w, c, clock, answer, issues, clean } = await raced([0, 0], [0, 0]);
+      for (let f = 0; f < 40; f++) {
+        c.markSimEdited([colKey(0, 0), colKey(3, 0)]);
+        await frames(w, c, clock, 1);
+      }
+      expect(issues()).toEqual(['sim']);
+      expect(read(c).editDropped).toBe(1);
+      expect(stagesOf(w, 3, 0).length).toBeGreaterThan(15);
+      answer([[0, 0]]);
+      expect(issues()).toEqual(['sim', 'edit']);
+      await frames(w, c, clock, 40);
+      expect(issues()).toEqual(['sim', 'edit']);
+      clean();
+    });
+
+    test('an edit MESH that took the sim\'s want and fails leaves it wanted: one more MESH, then none', async () => {
+      const { w, c, clock, answer, issues, clean } = await raced([0, 0], [0, 0]);
+      answer([[0, 0]]);
+      const i = pendingAt(w, 'MESH', 0, 0);
+      w.fake.pending.splice(i, 1)[0]!.reject(new JobCancelled());
+      await flush();
+      await frames(w, c, clock, 40);
+      expect(issues()).toHaveLength(3);
+      expect(stagesOf(w, 0, 0)).toHaveLength(2);
+      clean();
+    });
+
+    test('a slot recycled meanwhile: the want goes with its column, the slot\'s new column is meshed once, by the stream', async () => {
+      const { w, c, clock, answer, issues, clean } = await raced([0, 0], [0, 0]);
+      answer([]);
+      // 64 columns east: the slot of (0, 0) comes to track (64, 0).
+      await frames(w, c, clock, 60, cam(64, 0));
+      expect(has(w.fake.frees, 0, 0)).toBe(true);
+      const all = meshIssues(w, 64, 0, 0);
+      expect(all.map((i) => w.fake.issuedSim[i])).toEqual([false]);
+      expect(issues().length).toBeLessThanOrEqual(2);
+      clean();
+    });
+
+    test('a column that leaves keepMesh and comes back still shown (its MESH superseded meanwhile): meshed again exactly once', async () => {
+      const clock = { t: 0 };
+      const { w, c } = make({ rd: 12, now: () => clock.t });
+      await fill(w, c, cam(0, 0));
+      // To RD 4: 64 meshes hidden a frame, the needed columns' slots first, then by colKey; X goes last.
+      const k = setKeys('MESH', 12, 0, 0).reduce((a, b) => Math.max(a, b));
+      const X = [colKeyCx(k), colKeyCz(k)] as const;
+      const from = w.fake.issued.length;
+      c.markSimEdited([k]);
+      c.setRenderDistance(4);
+      c.update(cam(0, 0));
+      c.setRenderDistance(12);
+      c.update(cam(0, 0));
+      expect(has(w.fake.removes, ...X)).toBe(false);
+      w.settle(pendingAt(w, 'MESH', ...X));
+      await flush();
+      expect(stagesOf(w, ...X)).toHaveLength(1);
+      await frames(w, c, clock, 40);
+      expect(meshIssues(w, ...X, from).map((i) => w.fake.issuedSim[i])).toEqual([true, true]);
+      expect(stagesOf(w, ...X)).toHaveLength(2);
+      expect(w.fake.violations).toEqual([]);
+    });
+
+    test.each([['at once', 0], ['after its turn on the ring came and went', 4]] as const)('an Apply undone %s, the MESH dropped by the other epoch: meshed again exactly once', async (_name, late) => {
+      const clock = { t: 0 };
+      const { w, c } = make({ rd: 4, now: () => clock.t });
+      await fill(w, c, cam(0, 0));
+      const from = w.fake.issued.length;
+      // Held, so its column is not freed under the other epoch.
+      c.simHold(0, 0);
+      c.markSimEdited([colKey(0, 0)]);
+      applyTo(w, c, 2);
+      w.settle(pendingAt(w, 'MESH', 0, 0));
+      await flush();
+      await frames(w, c, clock, late);
+      applyTo(w, c, 1);
+      await frames(w, c, clock, 60);
+      expect(meshIssues(w, 0, 0, from).map((i) => w.fake.issuedSim[i])).toEqual([true, true]);
+      expect(stagesOf(w, 0, 0)).toHaveLength(2);
+      expect(w.fake.violations).toEqual([]);
+      expect(w.fake.events).toEqual([]);
+    });
+
+    test('an Apply undone after the column was freed with its mesh kept: regenerated, it keeps that mesh, so the want is still served, exactly once', async () => {
+      const clock = { t: 0 };
+      const { w, c } = make({ rd: 4, now: () => clock.t });
+      await fill(w, c, cam(0, 0));
+      const from = w.fake.issued.length;
+      c.markSimEdited([colKey(0, 0)]);
+      applyTo(w, c, 2);
+      w.settle(pendingAt(w, 'MESH', 0, 0));
+      await flush();
+      const f0 = w.fake.frees.length;
+      c.update(cam(0, 0));
+      expect(has(w.fake.frees.slice(f0), 0, 0)).toBe(true);
+      applyTo(w, c, 1);
+      await frames(w, c, clock, 60);
+      expect(recordOf(w, 0, 0)).toMatchObject({ status: 3, epoch: 1 });
+      expect(meshIssues(w, 0, 0, from).map((i) => w.fake.issuedSim[i])).toEqual([true, true]);
+      expect(stagesOf(w, 0, 0)).toHaveLength(2);
+      expect(w.fake.violations).toEqual([]);
+      expect(w.fake.events).toEqual([]);
+    });
+
+    test('an Apply that drops the sim\'s staged payload before it is shown, then undone: meshed again exactly once; a payload already shown is not', async () => {
+      for (const drops of [true, false]) {
+        const clock = { t: 0 };
+        const { w, c } = make({ rd: 4, now: () => clock.t });
+        await fill(w, c, cam(0, 0));
+        // Every first payload shown (`unstage` false).
+        applyTo(w, c, 2);
+        applyTo(w, c, 1);
+        const from = w.fake.issued.length;
+        c.markSimEdited([colKey(0, 0)]);
+        await settleAll(w);
+        expect(stagesOf(w, 0, 0)).toHaveLength(2);
+        w.fake.unstageReturns = () => drops;
+        applyTo(w, c, 2);
+        applyTo(w, c, 1);
+        await frames(w, c, clock, 40);
+        expect(meshIssues(w, 0, 0, from), `drops ${drops}`).toHaveLength(drops ? 2 : 1);
+        expect(w.fake.violations).toEqual([]);
+        expect(w.fake.events).toEqual([]);
+      }
+    });
+
+    test('a sim payload shown, its column regenerated under an Apply, and the Apply undone before the new mesh shows: the mesh shown has the sim\'s change, no MESH follows', async () => {
+      const clock = { t: 0 };
+      const { w, c } = make({ rd: 4, now: () => clock.t });
+      await fill(w, c, cam(0, 0));
+      c.markSimEdited([colKey(0, 0)]);
+      await settleAll(w);
+      expect(stagesOf(w, 0, 0)).toHaveLength(2);
+      // The Apply finds the sim's payload shown (`unstage` false); the regenerated column's own is staged, not shown.
+      applyTo(w, c, 2);
+      await frames(w, c, clock, 60);
+      expect(stagesOf(w, 0, 0)).toHaveLength(3);
+      expect(w.fake.revealedEpoch.get(colKey(0, 0))).toBe(2);
+      w.fake.unstageReturns = () => true;
+      const from = w.fake.issued.length;
+      applyTo(w, c, 1);
+      await frames(w, c, clock, 60);
+      expect(recordOf(w, 0, 0)).toMatchObject({ status: 3, epoch: 1 });
+      expect(w.fake.revealedEpoch.get(colKey(0, 0))).toBe(1);
+      expect(meshIssues(w, 0, 0, from)).toEqual([]);
+      expect(w.fake.violations).toEqual([]);
+      expect(w.fake.events).toEqual([]);
+    });
+  });
 });
 
 describe('progressFraction and phaseName (SP4a spec §8.3, over the coordinator counts)', () => {
