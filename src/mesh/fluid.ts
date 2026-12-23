@@ -23,8 +23,8 @@
  *   today, so generated water draws today's corners. Where a flat top and a water neighbour's top differ on their shared
  *   edge, the higher one's side toward the lower is a strip down to the lower's top there (a neighbour's drop on that
  *   edge is its flat drop if it is a flat top, else the shared corner's), so a draining body draws stepped layers with
- *   no slopes and no cracks; finite water drawn full meshes as today. The mesher reads bit 7 for this only; its keys,
- *   light and faces otherwise ignore it as before;
+ *   no slopes and no cracks; finite water drawn full meshes as today. The mesher reads bit 7 for this and for the depth
+ *   of a run over a fall (below); its keys, light and faces otherwise ignore it as before;
  * - **height** (SP7a spec §6.1): positions stay at the voxel's full height, `8·(ly + 1)` at the top (positions are
  *   whole 1/8 units); the water shader lowers each corner by its `cornerDrop` ninths. A surface voxel (no water above,
  *   not falling; a finite one draws its flat top, above) takes on each top corner, of its top face and of its side
@@ -714,22 +714,19 @@ const COLUMN = new Uint8Array(WINDOW);
 /** What `COLUMN` holds for a fluid byte: bit 0 set for standing water of either kind. */
 const kindOf = (byte: number): number => (typeOf(byte) !== WATER ? 0 : isFalling(byte) ? 2 : finiteBit(byte) ? 3 : 1);
 
-/** `kindOf` the voxel at `y` (0 the column's floor) of the (x, z) `col`; dry outside the column. */
-function kindAt(v: ColumnView, y: number, col: number): number {
-  if (y < 0 || y >= SECTIONS * 16) return 0;
-  const f = v.sectionFluid(y >> 4);
-  return kindOf(typeof f === 'number' ? f : f[((y & 15) << 8) | col]!);
-}
-
 /**
- * Whether the run of standing water that holds the small voxels [a, e) (column y) is small water only and stands right
- * over falling water. It follows the run past the window, so that every section holding a part of it answers alike.
+ * `kindOf` the first voxel that is not standing small water, from column y `y` on by steps of `d` (1 up, −1 down) in the
+ * (x, z) `col`; 0 outside the column. It fetches each section it crosses once.
  */
-function smallOverFall(v: ColumnView, a: number, e: number, col: number): boolean {
-  while (kindAt(v, a - 1, col) === 3) a--;
-  if (kindAt(v, a - 1, col) !== 2) return false;
-  while (kindAt(v, e, col) === 3) e++;
-  return kindAt(v, e, col) !== 1;
+function pastSmall(v: ColumnView, y: number, d: 1 | -1, col: number): number {
+  for (let sy = y >> 4; sy >= 0 && sy < SECTIONS; sy += d) {
+    const f = v.sectionFluid(sy);
+    for (; y >> 4 === sy; y += d) {
+      const kind = kindOf(typeof f === 'number' ? f : f[((y & 15) << 8) | col]!);
+      if (kind !== 3) return kind;
+    }
+  }
+  return 0;
 }
 
 /**
@@ -740,14 +737,16 @@ function smallOverFall(v: ColumnView, a: number, e: number, col: number): boolea
  *
  * A run of small water only (bit 7 in every voxel) right over falling water takes exactly `FALLING_DEPTH`: it is a
  * packet coming down a shaft, full water under it keeps it from carrying the falling bit, and read as a standing column
- * it blinked dark blue. One permanent voxel makes the run a lake's, "at least" as above: a lake's voxels turn small
- * while it drains, and pale ones would blink inside it. (An option on this branch: the user has not approved it.)
+ * it blinked dark blue. One voxel without the bit (permanent water, or a small lake's that nothing has touched yet)
+ * keeps "at least" for the whole run, so the run has one depth. (An option on this branch: the user has not approved
+ * it.)
  *
  * Only water counts (fluid type water): lava above or below ends a water run, and a lava voxel's depth is 0, which its
  * opaque face does not read. It reads the centre column's final fluid; below y −64 and above y 319 count as dry. Per
  * (x, z) one pass over the 46 voxels from 15 below the section to 15 above it: a run reaching the window's edge from
  * inside the section is at least 16 long, so the clamp makes it exact; only a run small throughout the window is
- * followed past it (`smallOverFall`). A section whose own fluid is uniform 0 fills zeros and reads nothing else.
+ * followed past an edge it reaches (`pastSmall`), so that every section holding a part of it answers alike. A section
+ * whose own fluid is uniform 0 fills zeros and reads nothing else.
  *
  * Returns whether any voxel of the section holds fluid, water or lava (SP4b spec §3.13, D27): false on the uniform-dry
  * return and when no voxel of the section holds fluid, so the mesh job skips `meshFluid` for a dry section and still
@@ -793,8 +792,9 @@ export function fluidDepths(nb: NeighborhoodReader, sy: number, out: Uint8Array)
         for (let i = a; small && i < e; i++) small = COLUMN[i] === 3;
         const run = Math.min(e - a, DEPTH_MAX);
         const base = 16 * sy - REACH;
-        const len = small && smallOverFall(v, base + a, base + e, col) ? FALLING_DEPTH
-          : a > 0 && COLUMN[a - 1] === 2 ? Math.max(run, FALLING_DEPTH) : run;
+        const packet = small && (a > 0 ? COLUMN[a - 1]! : pastSmall(v, base - 1, -1, col)) === 2
+          && (e < WINDOW || pastSmall(v, base + WINDOW, 1, col) !== 1);
+        const len = packet ? FALLING_DEPTH : a > 0 && COLUMN[a - 1] === 2 ? Math.max(run, FALLING_DEPTH) : run;
         const end = Math.min(e, REACH + 16);
         for (; k < end; k++) out[((k - REACH) << 8) | col] = len;
       }

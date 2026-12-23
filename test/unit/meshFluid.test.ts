@@ -1878,8 +1878,8 @@ describe('fluidDepths (SP4a spec §5.5; ruling P24)', () => {
     }
   });
 
-  test('one permanent voxel anywhere in the run makes it a lake\'s: small water in it reads as the lake does', () => {
-    // A lake's own voxels turn small while it drains: pale ones among them would blink inside the lake.
+  test('one voxel without bit 7 anywhere in the run keeps the old rule: small water in it reads as the rest does', () => {
+    // Without the bit: permanent water, or a small lake's that nothing has touched yet.
     const fall = span(80, 89, FALL);
     const falls = span(80, 89, FALLING_DEPTH);
     const at = (...run: Array<[number, number]>): Map<number, number> => depthsAt(new Map([...fall, ...run]));
@@ -1887,9 +1887,31 @@ describe('fluidDepths (SP4a spec §5.5; ruling P24)', () => {
     expect(at(...span(90, 93, SMALL), ...span(94, 101, WATER_SOURCE)), 'small under').toEqual(twelve);
     expect(at(...span(90, 97, WATER_SOURCE), ...span(98, 101, SMALL)), 'small over').toEqual(twelve);
     expect(at(...span(90, 95, WATER_SOURCE), [96, SMALL], ...span(97, 101, WATER_SOURCE)), 'small within').toEqual(twelve);
-    // The permanent voxel 39 above the fall, out of the window of the sections under it.
+    // The voxel without the bit 39 above the fall, out of the window of the sections under it.
     expect(at(...span(90, 128, SMALL), [129, WATER_SOURCE]), 'far above').toEqual(new Map([...falls, ...span(90, 129, 15)]));
     expect(at([90, WATER_SOURCE], ...span(91, 129, SMALL)), 'far below').toEqual(new Map([...falls, ...span(90, 129, 15)]));
+  });
+
+  test('a small run is followed past the window only where the window does not show its end, each section fetched once per (x, z)', () => {
+    /** The sections `fluidDepths` fetches for section `sy` of a chunk whose 256 stacks all hold `at`, in order. */
+    const readsOf = (at: (y: number) => number, sy: number): number[] => {
+      const reads: number[] = [];
+      const centre: Partial<ColumnView> = {
+        sectionFluid(s: number) {
+          reads.push(s);
+          return Uint8Array.from({ length: 4096 }, (_, i) => at(16 * s + (i >> 8)));
+        },
+      };
+      fluidDepths({ cx: 0, cz: 0, final: () => centre } as unknown as NeighborhoodReader, sy, new Uint8Array(4096));
+      return reads;
+    };
+    const pool = (y0: number, y1: number, under: number) => (y: number): number => (y >= y0 && y <= y1 ? SMALL : y < y0 ? under : NO_FLUID);
+    // Both ends in the window, or its foot there and no fall under it: the section and its two neighbours, once.
+    expect(readsOf(pool(82, 93, FALL), 5)).toEqual([5, 4, 6]);
+    expect(readsOf(pool(82, 200, NO_FLUID), 5)).toEqual([5, 4, 6]);
+    // 100 long (y 40 … 139, sections 2 … 8), read from section 5: 4 to 2 for its foot, 6 to 8 for its head.
+    const once = [4, 3, 2, 6, 7, 8];
+    expect(readsOf(pool(40, 139, FALL), 5)).toEqual([5, 4, 6, ...Array.from({ length: 256 }, () => once).flat()]);
   });
 
   test('every section of two neighbouring chunks agrees with the definition voxel by voxel', () => {
