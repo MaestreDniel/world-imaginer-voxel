@@ -1,7 +1,7 @@
 # SP7f — The generated water fronts (Design)
 
 Date: 2026-12-19
-Status: **Complete (2026-12-23)**, after CI, the production check in Chrome and the user's check in Firefox, which passed with one finding and nothing fixed in SP7f: while many streams move at once, thousands of updates wait and the water's colour jumps between light and dark blue, which the user saw as lighting. It goes to `docs/backlog.md`, by the user's word, with the cause found afterwards (`GENERATOR_VERSION` 11; 68 goldens, five of them changed: the four of generated water and `sp1.params`, which holds the version; §17, "The user's check (Task 27)"). Both parts of that finding were fixed the same day in a batch of their own (§17, "After SP7f: the water-motion batch").
+Status: **Complete (2026-12-23)**, after CI, the production check in Chrome and the user's check in Firefox, which passed with one finding and nothing fixed in SP7f: while many streams move at once, thousands of updates wait and the water's colour jumps between light and dark blue, which the user saw as lighting. It goes to `docs/backlog.md`, by the user's word, with the cause found afterwards (`GENERATOR_VERSION` 11; 68 goldens, five of them changed: the four of generated water and `sp1.params`, which holds the version; §17, "The user's check (Task 27)"). A batch of its own took up both parts the same day: water no longer hangs in mid-air, and the colour jumps are much fewer, not gone (§17, "After SP7f: the water-motion batch").
 **Approved 2026-12-19** (the user: "Apruebo el diseño"), with approvals II and III, the lake rims and the lagoons' size (§11). Builder check and fact check done the same day.
 What the build settled or changed is marked *As built* in the section it belongs to; what production showed to be different from the text, *As observed on production (2026-12-23)*.
 Size: **M+, about 27 plan tasks, realistic ceiling 33** (§14). Branch `sp7f/water-fronts`, from `main` 9461e03b ("docs: SP7d complete").
@@ -511,7 +511,7 @@ Every window and pose that was found by scanning the old water, read again on SP
 
 **The fifth golden** (Task 21). Beside the four expected, `sp1.params` moved. It hashes `genKey('42')`, which holds `GENERATOR_VERSION`, and it moved at 8 → 9 and 9 → 10 for the same reason; nothing generated moved with it. The commit message of da2a1200 names "the stage versions" as its cause, which is wrong: `GENERATOR_VERSION` alone.
 
-**F2 is still the worst.** Updates to rest: the full paste 196.1 M in 767,311 ticks (219.3 M in 857,834 at its scan), the quick one 21.5 M in 245,136 ticks (as before), the permanent breach 1,627 in 280 ticks (671 in 187 at its scan). The dearest break known, amplified's (−752, 82, −243), takes 739,797, so no break is heavier than a paste. The paste is also still the heaviest of SP7d's scan: its next three, run again the same way, read 190.2 M (floating_islands' side breach, 211.8 M before), 178.7 M (default (−16, −16), 182.0 M) and 174.4 M (cave_heavy (−16, −16), 177.4 M), each at rest with nothing parked. The quick flood reads the same, so the fall most likely comes from the regions' generated water, not from the engine's rule for pasted water; it was not traced.
+**F2 is still the worst** (on SP7f's code; *changed 2026-12-23:* not shown for the water-motion batch's, whose new order makes this flood a quarter lighter and which did not read the others again: "After SP7f: the water-motion batch", below). Updates to rest: the full paste 196.1 M in 767,311 ticks (219.3 M in 857,834 at its scan), the quick one 21.5 M in 245,136 ticks (as before), the permanent breach 1,627 in 280 ticks (671 in 187 at its scan). The dearest break known, amplified's (−752, 82, −243), takes 739,797, so no break is heavier than a paste. The paste is also still the heaviest of SP7d's scan: its next three, run again the same way, read 190.2 M (floating_islands' side breach, 211.8 M before), 178.7 M (default (−16, −16), 182.0 M) and 174.4 M (cave_heavy (−16, −16), 177.4 M), each at rest with nothing parked. The quick flood reads the same, so the fall most likely comes from the regions' generated water, not from the engine's rule for pasted water; it was not traced.
 
 ### Before the push (Task 20)
 
@@ -777,7 +777,7 @@ What they were asked, point by point, and what they answered (the "resto de punt
 
 **The finding.** Two things, both while the water still moves:
 - *Thousands of updates wait.* A tick makes at most 256 (`SIM_MAX_UPDATES`), and the rest is deferred to later ticks: the flood takes longer, and the ticks keep their pace. Chrome read the same at this break: +3025 at 60 s, 3,462 at most.
-- *The water's colour jumps between light and dark blue,* which the user saw as lighting. By their second message it seems to go from the least light to the most, mostly while many streams move. The capture is one still frame, so it cannot show a jump; it shows pale blue slabs among dark falls, and that these are the same fault is inferred. The cause was not looked for in this check; the one found afterwards was entered in `docs/backlog.md` ("Moving water jumps between its lightest and its darkest blue"), and the entry left it with the fix ("After SP7f: the water-motion batch", below).
+- *The water's colour jumps between light and dark blue,* which the user saw as lighting. By their second message it seems to go from the least light to the most, mostly while many streams move. The capture is one still frame, so it cannot show a jump; it shows pale blue slabs among dark falls, and that these are the same fault is inferred. The cause was not looked for in this check; the one found afterwards was entered in `docs/backlog.md` ("Moving water jumps between its lightest and its darkest blue"), and that entry left it with the water-motion batch ("After SP7f: the water-motion batch", below), which leaves a smaller one there.
 
 **The verdict:** the check passed with one finding, and nothing is fixed in SP7f. By the user's word ("Para el backlog") the finding goes to `docs/backlog.md`. `GENERATOR_VERSION` stays 11. With this check, SP7f is complete ("docs: SP7f complete").
 
@@ -801,7 +801,7 @@ One row per criterion. The user's check, Firefox and one of the user's own world
 
 ### After SP7f: the water-motion batch (2026-12-23)
 
-Not a part of SP7f: a batch of its own, before SP7e, on branch `water/motion` from aa842b92, on its way to `main`. The user's go-ahead: "Sí, empieza con la tanda de los tres arreglos del agua". It fixes the two halves of the finding above and a lost redraw found in the second look at SP7. `GENERATOR_VERSION` stays 11; no generated byte, saved format, golden, gate or bound changes.
+Not a part of SP7f: a batch of its own, before SP7e, on branch `water/motion` from aa842b92, on its way to `main`. The user's go-ahead: "Sí, empieza con la tanda de los tres arreglos del agua". It takes up the two halves of the finding above and a lost redraw found in the second look at SP7: the hanging water and the redraw are fixed, and the colour jumps are much fewer, not gone. `GENERATOR_VERSION` stays 11; no generated byte, saved format, golden, gate or bound changes.
 
 **1. Water hanging in mid-air: what waits longest is evaluated first** (1c235214, 3d057956; the SP7c spec §4.2, "The queue"). The engine in Node, cap 256:
 
@@ -811,22 +811,35 @@ Not a part of SP7f: a batch of its own, before SP7e, on branch `water/motion` fr
 | amplified's break, (−594, 72, −21) | 48 s → **0.75 s** | 50 → 0 | 2,430 → 2,645 (+9 %) | 2,562 → 3,043 |
 | F2's quick paste | 0.3 s → 0.5 s | 0 → 0 | 245,130 → 245,835 | 2,009 → 2,431 |
 
-- *What it costs:* the water rests 5-9 % later at the two breaks. While much water waits, the water of a new edit queues too, up to about 0.7 s at these breaks and longer after a very large paste; before, it started at once in the north and could wait a minute in the south. A tick costs about 10 % more per update: `sim.tick` in three benches each, alternating, p50 0.669-0.675 → 0.731-0.735 ms, p95 1.250-1.275 → 1.405-1.431, p99 1.751-1.847 → 1.867-1.974 (limit 4); its ratio reads 1.10 × the baseline (limit 1.3).
+- *What it costs:* the water rests 5-9 % later at the two breaks. While much water waits, the water of a new edit queues too, up to about 0.7 s at these breaks. After a very large paste it can be about 16 s, by arithmetic, not measured: 83,995 updates waiting (as the Chrome bench's paste once showed, in SP7c) at 5,120 a second. Before, new water started at once in the north; in the south it could wait a minute at these breaks, and as long as now after such a paste. A tick costs about 10 % more per update: `sim.tick` in three benches each, alternating, p50 0.669-0.675 → 0.731-0.735 ms, p95 1.250-1.275 → 1.405-1.431, p99 1.751-1.847 → 1.867-1.974 (limit 4); its ratio reads 1.10 × the baseline (limit 1.3). The three changes together, one bench on 07290554: p50 0.706, p95 1.377, p99 1.797 ms, 1.059 × the baseline.
+- *F2's flood* (the full tier, on 07290554) rests after 584,906 ticks and 146.5 M updates; SP7f's last full run read 758,666 and 194.0 M. The next heaviest floods were not read again, so that it is still the heaviest is not shown for this code.
 - *DT1's sim run,* capped at 64, ends elsewhere on purpose: its hash goes from a7a66dfdab1ac57e to 650d5935173e2014, which nothing gates, and all five runs agree on it (two region orders, 1 and 4 threads, cold and cached, a reload at tick 200).
 
 **2. A wake that a reload did differently** (2cd684a3; §7.4). An older fault that the new order brought to light in DT1, fixed on its own.
 
-**3. The colour of moving water** (the SP4a spec §5.5). Water was coloured by the length of its vertical run, so a fall that broke or joined again changed colour all at once. Falling water now has one fixed depth, and a fall's lip at least that. The user chose between three tones on five sheets of before and after, light (3), medium (5) and dark (8): "Tono medio, aplícalo y sigue". Pixels that jump clearly (by 25 or more of luma) over the 590 steps of the floating-islands break, in a software replay of the real meshes at the user's view:
+**3. The colour of moving water: far fewer jumps, not none** (2c375851; the SP4a spec §5.5). Water was coloured by the length of its vertical run, so a fall that broke or joined again changed colour all at once. Falling water now has one fixed depth, and a fall's lip at least that. The user chose between three tones on five sheets of before and after, light (3), medium (5) and dark (8): "Tono medio, aplícalo y sigue". Pixels that jump clearly (by 25 or more of luma) over the 590 steps of the floating-islands break, in a software replay of the real meshes at the user's view, **as the user saw them when choosing**, with the update order from before fix 1:
 
-| | Fancy | Fast |
+| Old update order | Fancy | Fast |
 |---|---|---|
 | before | 71,064 | 81,710 |
 | light, 3 | 5,991 | 1,744 |
-| **medium, 5** | **5,772 (−92 %)** | **1,247 (−98 %)** |
+| medium, 5 | 5,772 (−92 %) | 1,247 (−98 %) |
 | dark, 8 | 7,748 | 8,469 |
 
-- *What looks different at rest:* long falls are no longer navy; the lip where a lake spills over is paler than a deep lake; falls shorter than 5 blocks, as in streams that go down in steps, are a little darker (28 % of the falling voxels in five areas sampled). Lakes, the sea and rivers keep their colour: 7,149 of 1,078,226 standing voxels change, all of them over, under or beside a fall. Lava does not change.
-- *Limits:* one view, a replay without ripples, fog or ambient occlusion, at the update order before fix 1. Of the 5,772 jumps, 1,474 are water that comes or goes, which no colour can remove.
+**The result is smaller.** Fix 1 changes the order, and more water moves at once in view. The same replay on the merged branch (07290554, 621 steps), the percentages against production's 71,064 and 81,710:
+
+| New update order | Fancy | Fast |
+|---|---|---|
+| old colour | 110,534 | 130,869 |
+| light, 3 | 19,722 | 12,390 |
+| **medium, 5: this batch** | **17,928 (−75 %)** | **9,678 (−88 %)** |
+| dark, 8 | 18,257 | 10,337 |
+
+- *The choice holds:* medium still has the fewest jumps in both tiers.
+- *What still jumps:* about three quarters of what is left in Fancy, and nearly all in Fast, falls between 30 and 40 s after the break; from about 60 s on there is next to nothing. What shows is a few dark blue patches that blink. The likely source: small water packed tight in a shaft does not carry the falling bit, so the rule reads it as a standing column 12-15 deep. Of Fancy's 17,928, 4,856 go to or from a depth of 9 or more; 8,823 keep their depth, nearly all where a face of another direction comes into view, likely Fancy's reflection. A small change for the patches is in `docs/backlog.md`, not taken: it changes the rule the user approved.
+
+- *What looks different at rest:* long falls are no longer navy; the lip where a lake spills over is paler than a deep lake; falls shorter than 5 blocks, as in streams that go down in steps, are a little darker (28 % of the falling voxels in five areas sampled). Lakes, the sea and rivers keep their colour: 7,149 of 1,078,226 standing voxels change, all of them over or under a fall. Lava does not change.
+- *Limits:* one view, a replay without ripples, fog or ambient occlusion. Of the 17,928 jumps, 1,026 are water that comes or goes, which no colour can remove (1,474 of the 5,772).
 - `GENERATED_HASHES` (`test/unit/meshFluid.test.ts`) moves on purpose: it hashes a scene with falls, and only `depth` differs.
 
 **4. The lost redraw** (ed667417, d2211934; the SP7c spec §5.3). Moving water could stay drawn as it was after an edit nearby.
@@ -839,7 +852,7 @@ Not a part of SP7f: a batch of its own, before SP7e, on branch `water/motion` fr
 
 > **TO FILL (the controller), CI:** the wall time of the branch's run and of `main`'s after the merge, with the run numbers and the longest job. _Pending._
 
-**What it leaves** is in `docs/backlog.md`: an edit that can stay undrawn when an Apply drops its mesh and is undone, the flood that never ends, and the cut cave stream under load.
+**What it leaves** is in `docs/backlog.md`: the dark patches that still blink, an edit that can stay undrawn when an Apply drops its mesh and is undone, the flood that never ends, and the cut cave stream under load.
 
 ## Threshold log
 
