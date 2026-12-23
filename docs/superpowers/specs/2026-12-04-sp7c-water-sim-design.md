@@ -661,6 +661,8 @@ Each new part is added with `npm run test:accept-thresholds` and a Threshold-log
 
 `surfaceHeight` and the fluid shaders keep their bytes. Since Task 45f the mesher's fluid path reads bit 7 for finite water's flat tops (D15 as amended, rulings R55; §2.2); generated water carries no bit 7 and draws as before (a hash pin of R1's scene and a flooded section meshed at d8f45c1), so R5's population, generated water tops only, is unchanged. R5 was re-read in Task 45f, on quick and full: **quick 0.2643 (12,704 top quads over 48,059 faces), full 0.2880 (18,216 over 63,259)**, both as before against the 0.30 bound (the margin before: full 0.2880, quick 0.2643, S7b:1850). Any later task that touches `src/mesh/fluid.ts`, `surfaceHeight` or the fluid shaders re-reads R5 on quick and full in that task. The invariance pins in §12.5 are the guard.
 
+*Changed 2026-12-23 (the water-motion batch, after SP7f):* the mesher now also reads bit 7 for depth (§2.2). R5 read again on c37fb736, the batch's complete change: **quick 0.2804 (14,234 quads over 50,758 faces), full 0.2942 (20,315 over 69,044)**, limit 0.30.
+
 ### 12.3 P1, the bench and L15
 
 - **BENCH_ROWS** (`test/bench/gates.ts:185-192`) gains:
@@ -687,7 +689,7 @@ Each new part is added with `npm run test:accept-thresholds` and a Threshold-log
 New unit test files go to the unit shard with the most measured room, never `rest` or `liveness`. `heavy-a` read 5:46 at SP7b's exit, so it is not assumed to have room (§14). The tests:
 - the rules: the reader (standing proto only), derive and recede, a dry voxel taking its pull, return to the fixed point, the settle's pairs near the cap, loops receding, fall-first, the eighth-by-eighth share and conservation, the room search, the drain map (the same map whatever voxels a tick pops) and rest, thin layers at rest, absorb and replace by code, the new-source rule (standing sources only, no chains), lava never written;
 - the classifier's cases (§2.3), mixed voxels, the reveal fast path against the derivation; the connection search: a cave joined to the sea, one unjoined, a bound hit, sea water as a target never a path, every touch order of the four-column cave giving identical classes, and parking when a window's proto is missing;
-- bit-7 invariance for light, the walk, the X-ray and the mesher wherever the voxel is drawn full; finite water's flat tops, their steps' strips and their seams against finite, generated, falling water, air and stone, with no crack (D15 as amended, rulings R55); bit 7 accepted by the codec, the edit and `copied` messages and the history, and cleared by the clipboard (D37);
+- bit-7 invariance for light, the walk, the X-ray and the mesher wherever the voxel is drawn full (*since 2026-12-23* all but the mesher's depth, §2.2); finite water's flat tops, their steps' strips and their seams against finite, generated, falling water, air and stone, with no crack (D15 as amended, rulings R55); bit 7 accepted by the codec, the edit and `copied` messages and the history, and cleared by the clipboard (D37);
 - heap order and dedup, the update cap and deferral re-keying, start-of-tick reads, the store-full deferral;
 - the trailer's encode and decode with ticks, `dueOffset`, the 65,535 limit, tick-only columns, park and resume; the old-save migration and `fluidSim` (D38);
 - `ticked`'s parsing and routing;

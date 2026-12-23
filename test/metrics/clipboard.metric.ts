@@ -235,8 +235,8 @@ function eachCell(b: Box, f: (x: number, y: number, z: number, i: number) => voi
 }
 
 /**
- * Value `v` as every reader but the sim reads it (SP7c D16): bit 7, the finite flag a paste or move sets on the water it
- * writes (SP7c §6.3), masked.
+ * Value `v` as every reader but the sim and the mesher reads it (SP7c D16): bit 7, the finite flag a paste or move sets on
+ * the water it writes (SP7c §6.3), masked. The mesher reads it for flat tops and for depth (SP7c §2.2).
  */
 const asRead = (v: number): number => (v & ~FLUID_FINITE) >>> 0;
 
