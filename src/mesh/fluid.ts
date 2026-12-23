@@ -744,10 +744,10 @@ function smallOverFall(v: ColumnView, a: number, e: number, col: number): boolea
  * while it drains, and pale ones would blink inside it. (An option on this branch: the user has not approved it.)
  *
  * Only water counts (fluid type water): lava above or below ends a water run, and a lava voxel's depth is 0, which its
- * opaque face does not read. It reads the centre column's final fluid; below y −64 and above y 319 count as dry. Per (x, z) one pass
- * over the 46 voxels from 15 below the section to 15 above it: a run reaching the window's edge from inside the
- * section is at least 16 long, so the clamp makes it exact; only a run small throughout the window is followed past it
- * (`smallOverFall`). A section whose own fluid is uniform 0 fills zeros and reads nothing else.
+ * opaque face does not read. It reads the centre column's final fluid; below y −64 and above y 319 count as dry. Per
+ * (x, z) one pass over the 46 voxels from 15 below the section to 15 above it: a run reaching the window's edge from
+ * inside the section is at least 16 long, so the clamp makes it exact; only a run small throughout the window is
+ * followed past it (`smallOverFall`). A section whose own fluid is uniform 0 fills zeros and reads nothing else.
  *
  * Returns whether any voxel of the section holds fluid, water or lava (SP4b spec §3.13, D27): false on the uniform-dry
  * return and when no voxel of the section holds fluid, so the mesh job skips `meshFluid` for a dry section and still
