@@ -23,8 +23,8 @@
  *   today, so generated water draws today's corners. Where a flat top and a water neighbour's top differ on their shared
  *   edge, the higher one's side toward the lower is a strip down to the lower's top there (a neighbour's drop on that
  *   edge is its flat drop if it is a flat top, else the shared corner's), so a draining body draws stepped layers with
- *   no slopes and no cracks; finite water drawn full meshes as today. The mesher reads bit 7 for this only; its keys,
- *   light and faces otherwise ignore it as before;
+ *   no slopes and no cracks; finite water drawn full meshes as today. The mesher reads bit 7 for this and for the depth
+ *   of a run over a fall (below); its keys, light and faces otherwise ignore it as before;
  * - **height** (SP7a spec §6.1): positions stay at the voxel's full height, `8·(ly + 1)` at the top (positions are
  *   whole 1/8 units); the water shader lowers each corner by its `cornerDrop` ninths. A surface voxel (no water above,
  *   not falling; a finite one draws its flat top, above) takes on each top corner, of its top face and of its side
@@ -36,7 +36,8 @@
  *   (solid, lava) `CORNER_SOLID`. A voxel with water above, a source under an occluder and a falling voxel are full
  *   height (drop 0 on every corner), so an open neighbour's top rises to the rock's edge; bottom corners are 0;
  * - **depth:** every face of voxel i carries `depth[i]` (`fluidDepths`: the column's vertical run of standing water,
- *   clamped to 15; `FALLING_DEPTH` for falling water, and at least that right over it) in its data word and its key;
+ *   clamped to 15; `FALLING_DEPTH` for falling water, at least that right over it, and exactly that for a run of small
+ *   water there or over a dry voxel water falls into) in its data word and its key;
  * - **light:** §5.3's smooth light per vertex, AO off, sampled in the plane of the voxel the face looks into, except a
  *   lowered top drawn under an occluder, sampled in its own voxel's plane (the occluder holds light 0; rulings R27
  *   item 3);
@@ -76,11 +77,11 @@
  * u has the same fluid above); a full down face. Its light is sampled in t's plane, as any face's. Caps are emitted 1 × 1
  * (`emitCap`), never through the merge masks, so their keys need no room in key C.
  */
-import { CORNER_DRY, CORNER_FULL, CORNER_SOLID, REVEAL_ALWAYS, REVEAL_NEVER } from '../core/constants';
+import { CORNER_DRY, CORNER_FULL, CORNER_SOLID, MIN_Y, REVEAL_ALWAYS, REVEAL_NEVER } from '../core/constants';
 import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidFinite, fluidLevel, fluidType, hasFluid } from '../world/blocks/fluid';
 import { cornerDrop, cornerHeight, isPassable, splitV0V2, surfaceHeight } from '../world/blocks/fluidRules';
 import { ALL_FACES, PASS_OPAQUE } from '../world/blocks/kinds';
-import type { NeighborhoodReader } from '../world/store/api';
+import type { ColumnView, NeighborhoodReader } from '../world/store/api';
 import { PAD, type PaddedSection } from '../world/store/padded';
 import type { MeshBuilder, MeshPass } from './builder';
 import { AXIS_N, AXIS_U, AXIS_V, OPPOSITE, ORIGIN, SIGN, STRIDE, cornerLight, mergeSlice, quadCorners, type QuadSink } from './faces';
@@ -122,6 +123,7 @@ const TABLES = DEFAULT_MESH_TABLES;
 const LAYOUT = PACK_LAYOUT;
 const ALWAYS = REVEAL_ALWAYS;
 const NEVER = REVEAL_NEVER;
+const Y_MIN = MIN_Y;
 
 const FLUID = LAYOUT.fluid;
 const FACE_SHIFT = FLUID.face.offset;
@@ -707,19 +709,61 @@ export const FALLING_DEPTH = 5;
 /** The window `fluidDepths` reads per (x, z): 15 voxels below the section, its 16, and 15 above. */
 const REACH = 15;
 const WINDOW = REACH + 16 + REACH;
-/** Per window voxel: 0 no water, 1 standing water (sources and flows), 2 falling water. */
+/** Per window voxel: 0 no water, 1 standing water (sources and flows), 2 falling water, 3 standing small water (bit 7). */
 const COLUMN = new Uint8Array(WINDOW);
+
+/** What `COLUMN` holds for a fluid byte: bit 0 set for standing water of either kind. */
+const kindOf = (byte: number): number => (typeOf(byte) !== WATER ? 0 : isFalling(byte) ? 2 : finiteBit(byte) ? 3 : 1);
+
+/**
+ * The column y (0 … 383) of the first voxel that is not standing small water, from `y` on by steps of `d` (1 up, −1
+ * down) in the (x, z) `col`; −1 or 384 past the column's end. It fetches each section it crosses once.
+ */
+function pastSmall(v: ColumnView, y: number, d: 1 | -1, col: number): number {
+  for (let sy = y >> 4; sy >= 0 && sy < SECTIONS; sy += d) {
+    const f = v.sectionFluid(sy);
+    for (; y >> 4 === sy; y += d) {
+      if (kindOf(typeof f === 'number' ? f : f[((y & 15) << 8) | col]!) !== 3) return y;
+    }
+  }
+  return y;
+}
+
+/**
+ * Whether small water right over column y `y` of the (x, z) `col` is on its way down: falling water there, or a dry
+ * voxel the sim lets it fall into (passable, no fluid of either kind; SP7c spec §3.4 step 1). False under the floor.
+ */
+function opensUnder(v: ColumnView, y: number, col: number): boolean {
+  if (y < 0) return false;
+  const byte = v.fluid(col & 15, y + Y_MIN, col >> 4);
+  return isFluid(byte) ? kindOf(byte) === 2 : PASSABLE(v.block(col & 15, y + Y_MIN, col >> 4));
+}
+
+/** Whether column y `y` of the (x, z) `col` holds standing water without bit 7. */
+const standsWithoutBit = (v: ColumnView, y: number, col: number): boolean =>
+  y < 16 * SECTIONS && kindOf(v.fluid(col & 15, y + Y_MIN, col >> 4)) === 1;
 
 /**
  * Writes into `out` (4096, section-local `y·256 + z·16 + x`) the water depth of every voxel of section `sy` of the
  * centre column (SP4a spec §5.5; ruling P24): the length of the vertical run of standing water (not falling) that holds
  * the voxel, clamped to 15, and at least `FALLING_DEPTH` right over falling water; `FALLING_DEPTH` for a falling voxel,
- * whatever its fall's length; 0 for a voxel without water. Falling water ends a standing run. Only water counts
- * (fluid type water): lava above or below ends a water run, and a lava voxel's depth is 0, which its opaque face does
- * not read. It reads the centre column's final fluid; below y −64 and above y 319 count as dry. Per (x, z) one pass
- * over the 46 voxels from 15 below the section to 15 above it: a run reaching the window's edge from inside the
- * section is at least 16 long, so the clamp makes it exact. A section whose own fluid is uniform 0 fills zeros and
- * reads nothing else.
+ * whatever its fall's length; 0 for a voxel without water. Falling water ends a standing run.
+ *
+ * A run of small water only (bit 7 in every voxel) right over falling water takes exactly `FALLING_DEPTH`: it is a
+ * packet coming down a shaft, full water under it keeps it from carrying the falling bit, and read as a standing
+ * column it blinked dark blue. So does one right over a dry voxel water falls into (`opensUnder`): the same packet
+ * stands over a fall at one step and over air at the next. Water that hangs there at rest reads so too, for its bytes
+ * are a packet's: pasted, cut or moved water, or a pool whose floor was cut, until something touches it (SP7c D12). One
+ * voxel without the bit (permanent water, or a small lake's that nothing has touched yet) keeps "at least" for the
+ * whole run, so the run has one depth. (An option on this branch: the user has not approved it.)
+ *
+ * Only water counts (fluid type water): lava above or below ends a water run, and a lava voxel's depth is 0, which its
+ * opaque face does not read. It reads the centre column's final fluid; below y −64 and above y 319 count as dry. Per
+ * (x, z) one pass over the 46 voxels from 15 below the section to 15 above it: a run reaching the window's edge from
+ * inside the section is at least 16 long, so the clamp makes it exact; only a run small throughout the window is
+ * followed past an edge it reaches (`pastSmall`), so that every section holding a part of it answers alike. The state
+ * is read only for the one voxel under such a run. A section whose own fluid is uniform 0 fills zeros and reads nothing
+ * else.
  *
  * Returns whether any voxel of the section holds fluid, water or lava (SP4b spec §3.13, D27): false on the uniform-dry
  * return and when no voxel of the section holds fluid, so the mesh job skips `meshFluid` for a dry section and still
@@ -745,24 +789,30 @@ export function fluidDepths(nb: NeighborhoodReader, sy: number, out: Uint8Array)
         const ly = k - REACH;
         const src = ly < 0 ? below : ly < 16 ? own : above;
         const byte = typeof src === 'number' ? src : src[((ly & 15) << 8) | col]!;
-        COLUMN[k] = typeOf(byte) !== WATER ? 0 : isFalling(byte) ? 2 : 1;
+        COLUMN[k] = kindOf(byte);
         if (ly >= 0 && ly < 16 && isFluid(byte)) wet = true;
       }
       // Falling voxels get FALLING_DEPTH; each run [a, e) of standing water min(e − a, 15), at least FALLING_DEPTH right
-      // over falling water. Only the section's voxels are written.
+      // over falling water, exactly that where the run is small water only, there or over a dry voxel water falls into.
+      // Only the section's voxels are written.
       for (let k = REACH; k < REACH + 16;) {
         const o = ((k - REACH) << 8) | col;
-        if (COLUMN[k] !== 1) {
+        if ((COLUMN[k]! & 1) === 0) {
           out[o] = COLUMN[k] === 0 ? 0 : FALLING_DEPTH;
           k++;
           continue;
         }
         let a = k;
-        while (a > 0 && COLUMN[a - 1] === 1) a--;
+        while (a > 0 && (COLUMN[a - 1]! & 1) === 1) a--;
         let e = k + 1;
-        while (e < WINDOW && COLUMN[e] === 1) e++;
+        while (e < WINDOW && (COLUMN[e]! & 1) === 1) e++;
+        let small = true;
+        for (let i = a; small && i < e; i++) small = COLUMN[i] === 3;
         const run = Math.min(e - a, DEPTH_MAX);
-        const len = a > 0 && COLUMN[a - 1] === 2 ? Math.max(run, FALLING_DEPTH) : run;
+        const base = 16 * sy - REACH;
+        const packet = small && opensUnder(v, a > 0 ? base + a - 1 : pastSmall(v, base - 1, -1, col), col)
+          && (e < WINDOW || !standsWithoutBit(v, pastSmall(v, base + WINDOW, 1, col), col));
+        const len = packet ? FALLING_DEPTH : a > 0 && COLUMN[a - 1] === 2 ? Math.max(run, FALLING_DEPTH) : run;
         const end = Math.min(e, REACH + 16);
         for (; k < end; k++) out[((k - REACH) << 8) | col] = len;
       }
