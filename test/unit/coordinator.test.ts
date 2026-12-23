@@ -3644,6 +3644,29 @@ describe('createCoordinator: the sim\'s holds and the throttled sim remesh (SP7c
         expect(w.fake.events).toEqual([]);
       }
     });
+
+    test('a sim payload shown, its column regenerated under an Apply, and the Apply undone before the new mesh shows: the mesh shown has the sim\'s change, no MESH follows', async () => {
+      const clock = { t: 0 };
+      const { w, c } = make({ rd: 4, now: () => clock.t });
+      await fill(w, c, cam(0, 0));
+      c.markSimEdited([colKey(0, 0)]);
+      await settleAll(w);
+      expect(stagesOf(w, 0, 0)).toHaveLength(2);
+      // The Apply finds the sim's payload shown (`unstage` false); the regenerated column's own is staged, not shown.
+      applyTo(w, c, 2);
+      await frames(w, c, clock, 60);
+      expect(stagesOf(w, 0, 0)).toHaveLength(3);
+      expect(w.fake.revealedEpoch.get(colKey(0, 0))).toBe(2);
+      w.fake.unstageReturns = () => true;
+      const from = w.fake.issued.length;
+      applyTo(w, c, 1);
+      await frames(w, c, clock, 60);
+      expect(recordOf(w, 0, 0)).toMatchObject({ status: 3, epoch: 1 });
+      expect(w.fake.revealedEpoch.get(colKey(0, 0))).toBe(1);
+      expect(meshIssues(w, 0, 0, from)).toEqual([]);
+      expect(w.fake.violations).toEqual([]);
+      expect(w.fake.events).toEqual([]);
+    });
   });
 });
 

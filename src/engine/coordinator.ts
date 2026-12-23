@@ -1272,9 +1272,8 @@ export function createCoordinator(o: CoordinatorOptions): Coordinator {
    * pumps every frame), gets its sim MESH when wanted and `editReady`, and otherwise leaves the ring (`consider` marks it
    * again if it is still wanted). A walk is bounded by the snapshot `queued`, but `next` scans the ring's not-yet-due
    * prefix from its head at each call, so it is O(queued²) when many queued slots are not due and a due one is busy or
-   * pinned (Task 26's review m1):
-   * at F2's sizes (34-57 columns at a flood's peak, Task 39) a few thousand steps a pump; ending the walk once a
-   * re-marked slot comes round again is the lever if `floodMainP95` shows it.
+   * pinned (Task 26's review m1): at F2's sizes (34-57 columns at a flood's peak, Task 39) a few thousand steps a pump;
+   * ending the walk once a re-marked slot comes round again is the lever if `floodMainP95` shows it.
    */
   function drainSim(): void {
     const t = now();
