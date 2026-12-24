@@ -1029,7 +1029,7 @@ So the gain depends on where one stands.
 
 **CI on the branch** (run 51636861970, 138c4a43): green, 5:15.
 
-**TO FILL:** main's CI run and production.
+**The merge and production** (2026-12-24). `main` moved by fast-forward from 86b4dacf to 574443c6; its CI run 51646312769, a full pass, is green in 5:17. Production serves that commit: its 60 files are byte-equal to a local build. In headless Chrome (SwiftShader, RD 6) the floating-islands link revealed with `?renderer=mesh` and with the default renderer, its block was broken and the falls ran for 30 s, with no page error. The previous version and this one, side by side in the same way with `?renderer=mesh`: 742 k and 741 k triangles, new and old, 11 draw calls and 10 fps at the median in both. The user's look in Firefox is still to come.
 
 ## Threshold log
 
