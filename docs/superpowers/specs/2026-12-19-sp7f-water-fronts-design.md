@@ -1,7 +1,7 @@
 # SP7f — The generated water fronts (Design)
 
 Date: 2026-12-19
-Status: **Complete (2026-12-23)**, after CI, the production check in Chrome and the user's check in Firefox, which passed with one finding and nothing fixed in SP7f: while many streams move at once, thousands of updates wait and the water's colour jumps between light and dark blue, which the user saw as lighting. It goes to `docs/backlog.md`, by the user's word, with the cause found afterwards (`GENERATOR_VERSION` 11; 68 goldens, five of them changed: the four of generated water and `sp1.params`, which holds the version; §17, "The user's check (Task 27)"). A batch of its own took up both parts the same day: water no longer hangs in mid-air, and the colour jumps are much fewer, not gone (§17, "After SP7f: the water-motion batch").
+Status: **Complete (2026-12-23)**, after CI, the production check in Chrome and the user's check in Firefox, which passed with one finding and nothing fixed in SP7f: while many streams move at once, thousands of updates wait and the water's colour jumps between light and dark blue, which the user saw as lighting. It goes to `docs/backlog.md`, by the user's word, with the cause found afterwards (`GENERATOR_VERSION` 11; 68 goldens, five of them changed: the four of generated water and `sp1.params`, which holds the version; §17, "The user's check (Task 27)"). A batch of its own took up both parts the same day: water no longer hangs in mid-air, and the colour jumps are much fewer, not gone (§17, "After SP7f: the water-motion batch"). A small fix after it ends the jumps that Firefox drew by draw order alone (§17, "After SP7f: the water-order fix").
 **Approved 2026-12-19** (the user: "Apruebo el diseño"), with approvals II and III, the lake rims and the lagoons' size (§11). Builder check and fact check done the same day.
 What the build settled or changed is marked *As built* in the section it belongs to; what production showed to be different from the text, *As observed on production (2026-12-23)*.
 Size: **M+, about 27 plan tasks, realistic ceiling 33** (§14). Branch `sp7f/water-fronts`, from `main` 9461e03b ("docs: SP7d complete").
@@ -840,8 +840,9 @@ Small water that comes down a shaft packed tight rests on full water, so it does
 | for comparison: every depth drawn as 5 | 13,171 | 411 |
 
 - *What still jumps clearly there* is almost all water moving, not its colour: with one depth for all water the count is nearly the same (13,171 and 411). Smaller colour steps remain: at 10 or more of luma, 33,759 in Fancy and 19,270 in Fast, against 31,283 and 6,291 with one depth. The dark patches that blinked 30-40 s after the break are gone in the replay's pictures.
+  - *Corrected 2026-12-24:* "almost all water moving" holds only for luma, which is all that was counted. One more layer of water changes the blue, hardly the luma. Counted by colour (dE 10 or more), the same replay has 342,801 jumps in Fancy, and in 25 % of them the pixel keeps the same water faces and only the draw order changed ("After SP7f: the water-order fix", below).
 - *What looks different at rest:* long falls are no longer navy; the lip where a lake spills over is paler than a deep lake; falls shorter than 5 blocks, as in streams that go down in steps, are a little darker (28 % of the falling voxels in five areas sampled). Lakes, the sea and rivers keep their colour: 7,149 of 1,078,226 standing voxels change, all of them over or under a fall. Lava does not change. The second row adds nothing at rest at the floating-islands break and 57 voxels at amplified's, a pool over a fall, from 6-10 to 5. Deep water poured over a fall looks paler too.
-- *Limits of the figures:* one view, a replay without ripples, fog or ambient occlusion.
+- *Limits of the figures:* one view, a replay without ripples, fog or ambient occlusion, and luma only.
 - `GENERATED_HASHES` (`test/unit/meshFluid.test.ts`) moved on purpose with the tone: it hashes a scene with falls, and only `depth` differs. The second row does not move it: generated water never has bit 7. For the same reason R5 cannot move with it: on the complete change (c37fb736) it reads 0.2804 on quick and 0.2942 on full (limit 0.30), the full one as on 49e43090, before the part over air was added.
 
 **Known limits.** The first two were put to the user before the yes; the other two come from the lane's reports.
@@ -932,6 +933,84 @@ Medium still had the fewest jumps in both tiers. About three quarters of what wa
 - *The rest:* `springFall` cut, plugged and opened again ends as generated, no voxel different; `wallFront3` and `coastFancy2` equal the generator voxel for voxel; the selftest reads 68 of 68 and IndexedDB 10 of 10; no page or console error. The falls in the shots have the medium tone, with no dark patches. The lost redraw was not looked for there: its tests hold it.
 
 **What it leaves** is in `docs/backlog.md`: the places where the water's colour still changes, an edit that can stay undrawn when an Apply drops its mesh and is undone, the flood that never ends, and the cut cave stream under load.
+
+### After SP7f: the water-order fix (2026-12-24)
+
+A small fix after the water-motion batch, for Firefox (RegionMesh), on branch `water/order` from 86b4dacf: d4703a66. No generated byte, saved format, simulation, shader, golden, gate or bound changes, and Chrome's renderer draws as before.
+
+**The user's verdict on the water-motion batch** (Firefox, production of 86b4dacf, 2026-12-24, with two captures 6 s apart):
+
+> Confirmo que el agua no se queda colgada. Aun así, en el renderizado, se notan saltos cada pocos ticks, aunque no tan graves como antes, revisa la diferencia entre capturas [...] Por lo demás, las físicas del agua, el rendimiento y el tono intermedio, me parece correcto
+
+Later the same day, after looking in Chrome:
+
+> Lo he comprobado también en Chrome y es cierto que ahí no se nota este fallo
+
+After the video of the fix (`?renderer=mesh` in headless Chrome, at the places of their captures):
+
+> Tiene buena pinta el arreglo según se ve en el vídeo, con eso ya me valdría
+
+And to merging it and publishing it if every test passes: "Sí". They were told that Firefox's performance is not measured and that the Chrome cells stay stale until SP7e.
+
+**The cause.** Water writes depth and is drawn in one pass, so the layers of water that show at a pixel depend on the order of the index buffer. RegionMesh gave a column's new mesh the first free place in its region's buffer. So each new mesh could change the order, and tall strips of a fall went from deep to pale blue and back where no water had moved. Chrome's RegionBatch sorts its sections back to front and hardly has the fault.
+
+**How it was shown.**
+- *Why it was missed:* the counts of the water-motion batch read luma, and one more layer of water changes the blue, hardly the luma. Between the two captures 0.3 % of the falls' pixels differ by 10 or more of luma, and 13.5 % by 10 or more of colour difference (CIE76 dE). From here on a *visible jump* is a pixel that changes by dE 10 or more in one water step (5 ticks).
+- *Replay of the floating-islands break, the same water with only the order changed:* the jumps where a pixel keeps its water faces and shows other layers drop to 0 in the three views tried, with each of the fixed orders tried. They were 25, 32 and 53 % of the visible jumps there (two of those cameras stood inside rock), and 3 % with one of the cameras turned 20 degrees.
+- *The captures rebuilt in the page:* with the old order the second one fits to 4.2 % of its pixels; with the fix no step gets under 11.5 %, because that look exists only when the columns are drawn in another order.
+
+**The fix.** In each water arena of RegionMesh the shown columns are drawn from the farthest to the nearest, seen from the camera's column (the SP4b spec §4.3). A new mesh goes where the old one was. A region is put in order again only when the camera's column changes in a way that changes its order. Terrain, glass and the X-ray keep their places.
+
+**The result at the user's two places.** The page with `?renderer=mesh`, Fancy, RD 12, every water step of the window; the pixels are counted inside the user's crop. A *tall strip* is a connected jump of 148 rows or more of 961.
+
+| | First two captures, 51 steps (105-118 s after the break): before → fix | The F3 capture, 47 steps (50-62 s): before → fix |
+|---|---|---|
+| Visible jumps, pixels | 929,276 → **184,564 (−80 %)** | 888,186 → **399,668 (−55 %)** |
+| Strong jumps (dE 25+), pixels | 1,016 → 989 | 127,706 → 126,282 (−1 %) |
+| Tall strips | 68 → **0** | 38 → **0** |
+
+- *The strips' zero depends on the height chosen:* at 75 rows the F3 place goes from 100 to 41, the other from 102 to 0.
+- *Against Chrome's renderer,* another run, 50 to 57.5 s after the break, at half size: 74,967 visible jumps with the fix and 73,182 in Chrome at the F3 place; 144,568 and 116,503 at the other.
+- *These runs used the prototype of the fix.* The built code was compared with it in the replay only, at the four views below, and every count is equal.
+
+**Four open-air views of the same break,** one facing each way, in the replay, the whole run, with the built code:
+
+| View | Visible jumps: before → fix | Tall strips (4 blocks or more): before → fix |
+|---|---|---|
+| north | 259,355 → 243,123 (−6 %) | 41 → 32 |
+| south-east | 527,669 → 462,011 (−12 %) | 82 → 83 |
+| south | 108,690 → 68,391 (−37 %) | 53 → 31 |
+| north-west | 626,758 → 134,090 (−79 %) | 1,048 → 81 |
+
+So the gain depends on where one stands.
+
+**The cost, in index bytes sent to the GPU** (Node, not a browser):
+
+| | Before | Fix |
+|---|---|---|
+| A water step in the falls, median | 87 KB | **44-45 KB** |
+| The same, worst | 158 KB | 100-150 KB |
+| The camera crosses a column border in the falls: median; worst | 0 | **133-145; 320-360 KB** |
+| Flight at 384 blocks/s, diagonal, the default world (the dearest case tried): mean per frame; worst | 13; 85 KB | **74; 371 KB** |
+| Loading the falls' 113 water columns (simulated) | 0.34 MB | **1.2 MB** |
+| Loading a region with water in its 64 columns, one at a time | 0.05-0.09 MB | **0.31-1.11 MB** |
+
+- *A new mesh costs less; loading and crossing a border cost more.* A crossing takes 0.05 ms of CPU (median) in the falls. In a region full of water the worst swap is dearer too, 98 KB against 5.
+- *On a crossing,* the regions put in order are drawn for that frame even when out of view. A camera that trembles on a border pays this every frame.
+- *Memory:* none more on the GPU; one buffer of 98,304 bytes on the CPU, larger if an arena grows.
+
+**What stays.** Water that really moves still changes from step to step: in the replay of the user's two places, everything left comes from water that changed. That is why the strong jumps at the F3 place do not move. At rest most views are the same; of 18 places shot with the prototype, a lake seen from the south changes most, 1 % of the picture (dE 5 or more).
+
+**Rejected.**
+- *One fixed order for the columns, whatever the camera (D1).* It gains about the same, but from some sides it draws near to far, and a fall then hides the pool behind it.
+- *Filling the gaps of a broken fall (F).* It calms the falls more, but it draws water where there is none (about 61 blocks a step with gaps of one block) and would change Chrome's picture too. With the fix, Firefox is about level with Chrome, where the user sees no fault.
+- *Drawing only the nearest surface, or every layer without depth, or no back faces:* the first changes the approved tone and hides the pool; the other two add strong or visible jumps in some views.
+
+**Not measured.** Firefox itself, a real GPU, the main thread in the page, and how long Firefox takes to send these bytes. **The Chrome cells are stale by fingerprint only:** `bench-iris-chrome.json`, `bench-iris-chrome-w4.json`, `flight-iris-chrome.json`, `enter-iris-chrome.json`, `sim-tick.json` and `test/baselines.json`. None of them runs RegionMesh, and on their path only comments change. They are to be measured again with SP7e.
+
+**CI.** Expected: about 1.7 s more of test time (1.3 in `regionMesh.test.ts`, 0.4 in `zeroAlloc.test.ts`), no new file and no new job.
+
+**TO FILL:** the prover's results, CI's runs, and production.
 
 ## Threshold log
 

@@ -304,7 +304,7 @@ Smooth light per vertex, AO off, as today (`src/mesh/fluid.ts:72-73`, `:163`).
 
 ### 6.6 The Firefox look
 
-RegionMesh sorts translucent arenas by region only (`src/render/regionMesh.ts:733-760`) and water writes depth, so a waterfall in front of a pool in the same region can hide the pool behind it in Firefox. SP7a records it in the Firefox run (a waterfall review link) and hands a per-section sort to SP11 if the user finds it visible (D37). Chrome sorts sections (`src/render/regionBatch.ts:355-357`, `:535-539`).
+RegionMesh sorts translucent arenas by region only (`src/render/regionMesh.ts:733-760`) and water writes depth, so a waterfall in front of a pool in the same region can hide the pool behind it in Firefox. SP7a records it in the Firefox run (a waterfall review link) and hands a per-section sort to SP11 if the user finds it visible (D37). Chrome sorts sections (`src/render/regionBatch.ts:355-357`, `:535-539`). *Changed 2026-12-24 (the water-order fix, after SP7f):* RegionMesh also draws the water columns of a region back to front, so a fall no longer hides the pool behind it when the two are in different columns. Inside one column the mesher's order stays, and the per-section sort is still not built (the SP7f spec §17, "After SP7f: the water-order fix").
 
 ## 7. Water tiers (D10, D28; master §4.10)
 
@@ -537,6 +537,7 @@ Each item lands with the commit that makes it true, as SP6b's §15; the first co
 - **SP9:** structures and aquifers (a piece's box keeps its voxels dry: barriers or a structure term); `surfaceEst3`'s quart cache if structures need it.
 - **SP10:** the crosshair probe's aquifer cell, level and status; the slice's "aquifer level and status" field; a map aquifer layer; F3's fluid byte line (if SP5a's HUD lacks it).
 - **SP11:** vertex waves on near water; Fabulous water; the water tier in the quality presets (Low Fast); RegionMesh's per-section translucent sort if the Firefox waterfall look needs it (§6.6): not needed, the user saw no visible problem at SP7a's Firefox waterfall check (Task 47), so nothing moved; the underwater fog under night vision: in a dark flooded cave with night vision on (L) the underwater fog and tint read grey and hazy rather than blue (at `floodedUnderSea` in SP7a's Task 51 shot, and in a flooded cave at its production check, Task 57; §8: the fog colour follows the lightmap, which night vision lifts; the cause not measured), judged with the light floor, night vision and the night fog's tuning that SP11 receives from SP6a.
+  - *Changed 2026-12-24 (the water-order fix, after SP7f):* the order of the water columns inside a region did show, as jumps while much water moves, and is fixed (§6.6). The per-section sort is still not built.
 - **SP12:** water in mountain gorges (elevated rivers; a proposal, not asked for); the volcano's crater lava on SP7a's generated lava; extra lava reactions (via SP7b).
 
 ## 18. Cut line

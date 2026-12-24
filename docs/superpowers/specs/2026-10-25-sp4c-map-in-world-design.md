@@ -381,7 +381,7 @@ The replacement's rows are `addGeometry` plus `addInstance` hidden (`setVisibleA
 
 ### 5.3 RegionMesh
 
-The replacement takes new vertex and index ranges from the arena's free list (first fit), its index range zero until the swap; at the swap, in the same frame, the new range's rebased indices are written and `prev`'s index range zeroed (two update ranges, `addUpdateRange` plus `needsUpdate`, SP4b §4.3); `prev`'s ranges are freed under the budget. Old and new coexist only per column mid-swap, so the arena grows (×1.5) or compacts (≥ 40 % free) as in SP4b; the region's culling sphere is the union of the shown spans, `prev` included until it is hidden.
+The replacement takes new vertex and index ranges from the arena's free list (first fit), its index range zero until the swap; at the swap, in the same frame, the new range's rebased indices are written and `prev`'s index range zeroed (two update ranges, `addUpdateRange` plus `needsUpdate`, SP4b §4.3); `prev`'s ranges are freed under the budget. Old and new coexist only per column mid-swap, so the arena grows (×1.5) or compacts (≥ 40 % free) as in SP4b; the region's culling sphere is the union of the shown spans, `prev` included until it is hidden. *Changed 2026-12-24 (the water-order fix, after SP7f):* water's new index range is not first fit: at the swap it goes where the old one was, and neighbouring columns move if it does not fit, so its two update ranges can overlap (SP4b §4.3).
 
 ### 5.4 The pump's order (D10)
 
