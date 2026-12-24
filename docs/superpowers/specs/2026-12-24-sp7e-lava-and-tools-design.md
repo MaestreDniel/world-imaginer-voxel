@@ -1,0 +1,863 @@
+# SP7e — Lava, and the tools meet the water (Design)
+
+Date: 2026-12-24
+Status: **Draft, revised twice (four reviews; three questions from a builder who read it); awaiting the user's approval.** Nothing is built.
+Size: **L, 45-61 plan tasks, 70-94 real ones** at the ratio of the last three SPs (estimate, §17). One sub-project, one merge (the user's 1b). Branch `sp7e/lava-and-tools`, at 75bafe4a.
+
+Parent: master spec `2026-09-26-architecture-design.md` ("M"), §10's SP7e entry. Cited: `2026-11-01-sp5c-selection-tool-design.md` ("S5c"), `2026-11-17-sp7a-water-design.md` ("S7a"), `2026-11-28-sp7b-water-reveal-design.md` ("S7b"), `2026-12-04-sp7c-water-sim-design.md` ("S7c"), `2026-12-15-sp7d-water-simple-measure-design.md` ("S7d"), `2026-12-19-sp7f-water-fronts-design.md` ("S7f").
+
+Inputs, untracked, in `.superpowers/sp7e/`: `design-brief.md` (the user's decisions), `recon-*.md` (six reports), `recon-check.md` (corrects them), `scan/lava-scan.md` and `scan/lava-scan-check.md` (the check's figures are the ones quoted here).
+
+How to read the labels:
+- **The user's:** decided by the user, with date. Quoted only where the brief has the words.
+- **Proposal:** the controller's, shown to the user and not objected to.
+- **Builder's call:** filled in while writing this design, with its reason. The user has not seen it before this document.
+- **Estimate**, **by reading**, **by hand**: not measured.
+
+## Words used
+
+| Word | Meaning |
+|---|---|
+| eighth | Fluid volume is counted in eighths of a block. 8/8 is a full block. |
+| permanent (endless) fluid | It never runs out: the sea, rivers, springs, big bodies, and what they feed. |
+| small fluid | A finite amount. It moves, is shared out, and can run out. The code calls it finite. |
+| standing / source | Fluid at level 0 that is not falling. |
+| R-A' | S7d's rule for big bodies: permanent when joined to open water, when it holds more than 1,000 voxels, or when it does not fit the 3 × 3 chunk window of every column it occupies. |
+| tick / step | The sim runs 20 ticks a second. Water acts every 5 ticks (a step), lava every 30. |
+| evaluation | The sim looks at one voxel. At most 256 per tick, for all fluids together (`SIM_MAX_UPDATES`). |
+| contact | A generated lava voxel that carries the mark "water meets lava here". |
+| entry | One saved voxel that differs from the generated world. |
+
+---
+
+## 1. What you will see
+
+**The tools and the water**
+- **Paste water and it flows.** Pasted, cut or moved water no longer hangs in the air. A pasted waterfall runs until its water is spent, because you paste an amount of water, not a spring.
+- **Cut a box out of the sea and it fills up again.** Close it with walls first and it stays dry.
+- **Cut a box out of a huge lava pool and it is full again at once.** Lava cannot close a hole by flowing, as the sea does. With walls first, or with the whole pool in the box, it stays empty.
+- **Dry rooms under water.** Break a block inside a closed room under the sea and the space stays dry. Open the wall and the sea comes in through the hole.
+- **Undo of a paste, cut or move** puts those cells back as they were, whatever the water did there. Water that ran elsewhere stays where it ran.
+- **Flowing water and lava take torches out.**
+
+**Thin water dries**
+- A layer of one or two eighths that has not moved for about 30 seconds begins to dry, and is gone about 10 seconds after that. The thin film left by a bucket on a shore goes with it.
+- Shallow walled ponds dry too. Deeper ones stay.
+
+**The current**
+- Falls, streams and draining water push you. You can swim against a stream slowly. The sea and the rivers do not push, and nothing pushes you while flying.
+
+**Lava**
+- **It moves:** one block each 1.5 seconds, six times slower than water.
+- **Huge pools never run out.** They hold about 75 % of the lava and about 55 % of its still open surface (default worlds). Open one and it pours for ever, up to 3 blocks along level ground from each landing.
+- **Small pools drain** through the hole you open. Thick lava does not level out: it leaves an uneven, glowing crust. The crust does not dry.
+- **A lava bucket** pours one block of lava, which spreads over four cells and stops.
+
+**Water on lava**
+- Water on still lava gives **obsidian**. Water on flowing lava gives **cobblestone**. Lava with water right below it turns that water into **stone**. The water that causes it is not used up.
+- **A full bucket, of either fluid, pours on top of a lava pool,** not at its bottom as today.
+- Where lava and water already touch deep underground, nothing happens until you touch something near them. Then that group turns to rock, layer by layer.
+
+**Old worlds** open as you left them. Nothing starts to move, dry or react by itself.
+
+## 2. What was agreed
+
+### 2.1 The user's decisions
+
+| # | Date | Decision | Words |
+|---|---|---|---|
+| U1 | 2026-12-24 | Start SP7e, with the master entry's scope and the backlog's "For SP7e's design". | "Podemos pasar a SP7e mientras tanto" |
+| U2 | 2026-12-24 | **Not split.** One sub-project and one merge: tools, thin water, bucket, push, lava and reactions. The controller had recommended two. | option 1b |
+| U3 | 2026-12-24 | **Dry rooms.** Permanent water comes back only where the hole touches permanent water, or at a spring's own voxel. | option 2a |
+| U4 | 2026-12-24 | **Flowing water takes torches out**, as in Minecraft (the master's `displace` rule). | option 3a |
+| U5 | 2026-12-24 | **Undo of paste, cut and move:** the cells the tool changed go back to what they were, whatever the water did there. Water that ran elsewhere stays. Single clicks keep today's rule. | "Me parece bien hacer 1a, 2a y 3a de estas tres últimas decisiones" (1a) |
+| U6 | 2026-12-24 | **Evaporation:** resting layers of 1/8 and 2/8 dry, starting after about 30 s at rest. The user knows that shallow walled ponds dry too. | same message (2a) |
+| U7 | 2026-12-24 | **Push:** falls, streams and draining water. Not the sea, not the rivers. | same message (3a) |
+| U8 | 2026-12-24 | **Thick lava.** One block each 1.5 s. Huge pools never run out (R-A' on lava bodies, by size and footprint). Small pools drain, but small lava only falls and shares with its neighbours: no drain map, an uneven crust stays and glows, it does not dry. Bucket lava is a finite amount. This knowingly amends S7b's "same model as water, slower". | "El b" |
+
+### 2.2 Proposals, shown and not objected to
+
+| # | Proposal |
+|---|---|
+| P1 | Reactions as in Minecraft. The water is not spent. |
+| P2 | Natural contacts turn to rock only when touched. All of them at generation comes later, with SP8b. |
+| P3 | Nothing in saved worlds starts by itself. |
+| P4 | Pasted springs and falls are a finite amount. |
+| P5 | "Lagos como Minecraft" (lakes that never empty, as a world option) goes to the backlog now. |
+| P6 | No push while flying. Lava neither pushes nor burns. |
+
+## 3. Points for the user
+
+**Two questions, to answer with the approval.**
+
+**A. A world opened by this version, and an older copy of the app** (a deployment rolled back). Without a guard the older copy silently deletes blocks (§12.1). `docs/backlog.md` ("A world written by a newer build") left this as the user's call.
+- **a (pick). The older copy refuses the world:** it lists it and offers only Delete, and the world is safe until the newer version is back. *Opening* the world here is enough, even without an edit. Presets exported here are refused by older copies too.
+- b. No guard: the older copy opens it, and blocks are lost.
+- Opening it there "to look only" cannot be had: the older copies are already written.
+
+**B. Cut or Move on a box that holds a spring** (or a paste of air over one)**.** U3 says that water comes back at a spring's own voxel. So:
+- **a (pick). The spring stays,** as when its block is broken by hand. To stop it, put a block on it. A dry room dug around a spring must cover it.
+- b. Cut and Move remove the spring. Then it stays dry until a block is placed there and broken.
+
+**Neither has been answered yet.** Both need the user's own answer. The consequences below stand unless the user objects. The plan is written on the two picks and on the consequences, and nothing is built before the approval. A late answer costs rework, so this is what each one touches (tasks of §17):
+
+| Another answer to | Changes | Settle before |
+|---|---|---|
+| A (b) | The schema number stays 6: no guard, fixtures, pins or part L8, and the older-build lines of G7, §18 and §21 go. `lavaSim` and the export version stay. | task 13 |
+| B (b) | Rule (a) of §6.4 holds for clicks only; the spring tests of Cut and Move turn round; G3 gains an exception. | task 6 |
+| 1 | §9.4 shares by eighths. The proof and the tests' figures move with it. | task 17 |
+| 2 | One row of §7.6. | task 19 |
+| 3, 8 | Rule (b) of §6.4 for lava: by click (3), by Cut and Move (8). | task 17 |
+| 4, 5 | The undo's table (§6.3). | task 5 |
+| 6 | Move's rows (§6.4). | task 6 |
+| 7 | The third row of §10.1. | task 18 |
+
+**Consequences that go further than what was shown.** The left column stands unless the user objects.
+
+| # | What will happen | The other choice |
+|---|---|---|
+| 1 | **A small pool does not empty to the last block.** Lava stops flowing when two neighbours differ by a quarter of a block or less. In a pool one block deep, only the first 3 cells from the hole go down. Deeper pools leave a slope of about one block in four (by hand; task 3 of §17 measures it on real pools). | Share by eighths: 7 cells go down instead of 3. |
+| 2 | **The empty bucket is refused on endless lava**, as on the sea. | Take a bucket and leave the pool full. |
+| 3 | **Rock dug out beside endless lava fills with lava again**, and hardens again if water is there: Minecraft's obsidian and cobblestone "machine". | Rock over lava stays dug: a second rule beside U3's. |
+| 4 | **Undoing a move of water leaves that water twice** if it had already run away. It follows from U5. | Refuse that undo, as today. |
+| 5 | **An undo does not repair what the fluid did outside the pasted cells:** torches washed away and rock formed there stay. It follows from U4 and U5. | Record what the water changes too: much larger steps. |
+| 6 | **Moving a box that holds natural water or lava takes that fluid along.** The sea and endless lava close the hole; a small lake loses the water. Today untouched water stays and is copied. | Leave it in place: water from nothing. |
+| 7 | **A lava fall into the sea builds a sheet of stone** on the surface, up to 25 blocks for each landing, with lava on top. | Drop stone (P1): the lava then rests on the water. |
+| 8 | **A box cut or moved out of an endless lava pool is full again at once,** unless walls close it or the whole pool is in the box. It is U3's rule, as when a block is broken there by hand. | Leave the hole: lava runs in up to 3 blocks from each side, and the hole never closes, as in Minecraft. |
+
+## 4. Intent, goals, non-goals, anti-goals
+
+**Intent.** Since SP7c the water is alive, but the selection tool does not know it, thin water stays for ever and lava is a picture. SP7e closes those three gaps. After it "the app is a complete explorer and editor with caves, entrances and real water" (M §10, the MVP line).
+
+**Goals**
+- G1. Every edit, by click or by tool, wakes the fluid around it, and only where there is fluid.
+- G2. Undo of a tool's step always works unless someone changed the blocks by hand.
+- G3. Dry rooms under permanent water, by click, Cut and Move alike (U3).
+- G4. Thin resting water goes away, with the count of volume still exact.
+- G5. Lava moves, always comes to rest, and neither appears nor vanishes uncounted.
+- G6. Lava and water never lie side by side for long where the player has touched them.
+- G7. A saved world survives: old worlds open here, and older builds refuse new ones instead of damaging them.
+
+**Non-goals**
+- Generated contacts turned to rock by the generator: SP8b.
+- Lava damage, fire, sound: SP8c, SP12 or never.
+- Lava pushing the player, boats, items carried by water.
+- Touch controls (backlog). "Lagos como Minecraft" (backlog, P5).
+- Levelling resting water better than today (backlog entry stays).
+- A new look for finite water.
+
+**Anti-goals: it is a failure if**
+- an untouched world, new or saved, moves, dries or reacts by itself;
+- a dry paste with no fluid near wakes the sim;
+- lava never rests, or a pool of either fluid grows from nothing;
+- a dry room fills with its walls closed;
+- an older build deletes a player's blocks;
+- a gate is loosened, a sample cut or a CI job added to make this fit.
+
+## 5. Approaches
+
+### 5.1 Lava (the user's choice)
+
+| | a. Water's full model | **b. Thick lava (chosen)** | c. Endless natural lava |
+|---|---|---|---|
+| Huge pools | never run out | never run out | never run out |
+| Small pools | drain level, with a drain map | drain, leave an uneven crust | never run out |
+| Bucket lava | finite | finite | finite |
+| Gains | one model for both fluids | feels like lava; one third of the rules to carry over; easy to prove at rest | least work |
+| Costs | the drain map, its search and its memory for a second fluid; at 1.5 s a step a pool takes minutes to level | a second, small rule; a hole does not empty a wide shallow pool | a hole in a 10-block puddle pours for ever |
+
+The controller recommended b and the user picked it ("El b"). On default (120 regions, 12 seeds) endless pools are 3.5 % of the bodies, 75 % (71-78) of the volume and 55 % (49-60) of the still open surface. The other presets read about half of the surface too. So c would have changed about half of the open surface. That a player notices is a judgement: the scan did not measure whether a cave can be reached, and nothing moves until it is touched.
+
+### 5.2 The engine (builder's call)
+
+1. **Chosen: extend the running sim.** One queue, one clock, one commit, one saved list of ticks. A lava voxel takes its own branch in the stepper (`src/sim/lavaStep.ts`, new); the permanent rule (`localFlow.ts`), the upstream walk (`flowWalk.ts`) and the classifier (`permanence.ts`) take the fluid type as a parameter.
+2. Rejected: a second engine for lava. Reactions need both fluids read at the same moment and written in one commit. Two queues would need an order between them, two sets of saved ticks and two caps.
+
+Reason: the queue, parking, saving and failure paths are the costly, proven part. The rules are the small part.
+
+### 5.3 One sub-project or two
+
+The controller proposed two: tools, thin water and bucket first, lava second. The user chose one (U2). What it costs: a longer branch, and one exit for everything. What this design does about it: blocks A and B of §17 are complete by themselves and are pushed green in order, so the branch is usable at each block's end. Only the exit, the laptop measuring and the merge are shared. Reactions and moving lava (block C) cannot be left half done, because moving lava needs an answer when it meets water.
+
+## 6. The tools and the water
+
+### 6.1 Ticks for paste, cut and move
+
+- A bulk edit wakes fluids as a click does (S7c §6.1, S7f §7.4). The `still` flag keeps its other meaning, "user water becomes small water", and stops meaning "wake nothing".
+- Pasted springs and falls are small fluid (P4): bit 7 is set on water today (S7c §6.3), and now on lava too (§12.3).
+- **Ticks and the undo rule of §6.3 land in the same push.** Ticks alone would make almost every undo of a paste near water refuse.
+- **A tool's edit compares as its undo does** (builder's call). Today paste, cut and move carry the exact byte that was read a moment before, and any changed fluid byte refuses the whole batch. With moving fluid that would refuse them at random. So they carry the tool flag of §6.3 and use its table: a moved fluid, a washed torch or new rock is accepted, a block changed by hand is not. The step records the value really replaced. Test: cut a box while water runs through it.
+- Cost to know: 32,768 voxels need at least 6.4 s at 256 a tick. The bench's sealed water paste (64 × 64 × 8, with its shell) is 43,008 evaluations, 168 ticks, 8.4 s (arithmetic). The master's "8k cap" is wrong and is corrected (§22).
+
+### 6.2 The wake lever: nothing where no fluid is near
+
+Today every edited voxel schedules itself and 6 neighbours, whatever they hold, and an undo also reads up to 82 voxels for each edit (`wakeSet`). In the bench's paste leg this keeps the sim at its cap for about 90 s with no water near (S7c §17).
+
+**Rule (builder's call).** For a whole batch, in one read section:
+1. Mark which voxels hold fluid, before or after the edit, in the batch's box grown by 4 blocks sideways and 2 up and down. Sections that hold no fluid are skipped whole.
+2. No fluid marked: schedule nothing. This is the common case and costs one look per section.
+3. Otherwise an edited voxel schedules its 7 voxels only when some fluid lies within 2 steps of it (25 voxels), and asks `wakeSet` only when some lies in the set's own reach (4 sideways, on its layer or the one above).
+
+It covers clicks, tools, undo and redo alike. Fluid means water or lava.
+
+*Example.* A stone house is pasted on dry grass 20 blocks from a lake: no tick. The same house 1 block from the lake: only the cells within 2 steps of the water wake.
+
+*Known difference from today:* an old dry pocket 3 or more steps from an edit, beside old water, may not be woken by it, where today a chain of looks can reach it. It wakes when touched nearer. S7c §8.2's case (the block beside the pocket) still passes, because the water lies within 2 steps.
+
+**Decision rule.** Before the lever, task 1 records the undo's profile. After it, an undo over 9 columns must read at or under SP7d's 102-108 ms and over 22 columns at or under 186-196 ms (today 179-204 and 274-292). If not, the profile names the next cause and it is fixed or written down.
+
+### 6.3 Undo and redo of a tool's step
+
+**What a step stores.** Today: each changed cell with its entry before and after. New: an optional mark `tool: 'paste' | 'cut' | 'move'` on the step, saved with it. Five places rebuild a step from its edits alone and must keep the mark: `normalizeStep`, `createStepIds`' `recordOf`, `writeRecord`, `historyOps` and `migrateHistoryFluid` (`src/persist/saves.ts`). The mark is tested through flush, reload, backup, export and import. Cells equal to the target are already left out of a paste, so the step holds changed cells only.
+
+**What the undo accepts.** For each cell, let E be the value the step left and N the value there now. Where the step left no entry, E is the **generated** value, read by the sim. (Today the page sends the value it reads at that moment, so the sim would compare the world with itself and accept anything. Most cells of a cut above ground are like this.) The cell is accepted when any of these holds:
+
+| Case | E | N |
+|---|---|---|
+| nothing happened | E | E |
+| fluid came, went or changed level | a block state | the same block state with any fluid byte |
+| a torch was washed away | a `displace` state | air, with any fluid |
+| fluid turned to rock | air or a `displace` state, with or without fluid | obsidian, cobblestone or stone |
+
+Anything else is a real change by hand: the whole step is refused, nothing is written, and the step is dropped as today.
+
+**What it writes.** Exactly the entries from before the step, bit for bit. The sim is not rewound. The cells wake the fluid around them by §6.2.
+
+**Redo** uses the same table with the two sides swapped, and writes the after-entries. Redone pasted water starts to flow again.
+
+**Click steps** keep today's exact rule (U5). So do steps saved before SP7e: they have no mark, and their water had not run.
+
+**After a reload** the step is the same: the mark is saved, and the comparison reads only the world.
+
+**How it travels (builder's call).** The edit gains a flag, bit 2 of the packed flags byte beside `PACKED_STILL`, and a bit 3 for "E is the generated value"; the message guard (`packedOk`) allows both. The sim does the comparison in `validate`, where the current value is read under the lock. The page's early check `filledSince` is skipped for marked steps. For click steps it stays and learns two more cases, lava that came back and rock that formed; today it knows only water, and such an undo would lose the lava without a notice.
+
+**Notices**
+- Tool step refused: "Can't undo there: the blocks changed". Same with "redo".
+- Click step refused by a fluid: today's "the water has moved"; the new "the lava has moved"; and "it turned to rock" when the cell is now obsidian, cobblestone or stone where fluid was expected.
+
+**Known limit.** A stone placed by hand in a cell where the step left air or fluid looks like rock made by a reaction, and the undo overwrites it. It is reachable only when that hand edit has already left the history, since the history undoes the latest step first (a refused undo drops its step).
+
+*Worked examples*
+1. Paste a 3 × 3 × 1 slab of water on a hill. It runs down. Undo: the 9 cells become air again; the water down the hill stays.
+2. Cut a box of lake water, the lake flows in, undo: the cells get their old bytes back. The lake is fuller by what had flowed in. The volume tests count an undo as an edit, not as drift.
+3. Paste a hut with a torch beside a stream; the stream washes the torch away. Undo: accepted. Redo: the hut comes back with its torch, and the stream takes it again.
+4. Paste a hut, then replace one wall block by hand; that click's own undo is refused and dropped. The paste's undo is refused too, "the blocks changed".
+
+### 6.4 Dry rooms: when permanent fluid comes back
+
+**The rule (U3), for water and lava.** When an edit empties a voxel whose generated value is standing permanent fluid, that fluid comes back in the edit only if:
+- (a) the voxel is **a spring's own voxel**, or
+- (b) at least one of its 6 neighbours holds a **standing permanent source of the same kind** once the edit is done.
+
+Otherwise the voxel is left dry. A click uses both for both fluids. Cut, Move and a paste of air use both for lava, and only (a) for water (the table below).
+
+**(b) over many cells at once** (builder's call). A source that the same batch takes away does not count. So the cells that come back are found from the outside in: first those that touch a source the batch does not write, then those that touch one that came back. The order of the edits cannot change the result. A closed dry room has no such source outside its walls, so it stays dry. A box that takes a whole pool leaves it dry too.
+
+**A spring's own voxel** (builder's call, the safer of two tests in the recon): the generated value is a source, the cave byte is 0, and the generated voxels above and below are rock. `springOutlet` alone fails for two springs side by side. The test reads the voxel's own generated column and no class, so (a) also works while classes are unknown (§12.4). A one-high slit of lake or sea water under rock passes it too: a wrong hit only refills, as today.
+
+**When the class is unknown for (b).**
+- **Water:** as today (S7c §3.2). The voxel stays dry, and the ticks bring water in later.
+- **Lava** (builder's call): no tick can bring a lava source back, so the voxel must not be left dry by mistake. The sim refuses the whole batch as `regenerating`, the answer the page already gives for a column still being refilled (a new value in the sim's reply). It refuses only when a cell generated as standing lava, not a spring's own, touches a standing generated lava source and its class is unknown. By reading, that happens only between an Apply and its resume (§12.4): the class of a standing source needs its column's 3 × 3, which every accepted edit already has.
+
+**By way of editing**
+
+| Action | What it writes in an emptied cell | Then |
+|---|---|---|
+| Break by click | (a) or (b), else air | wakes the fluid around |
+| **Cut**, any cell but the next row's | air, as today; at a spring's own voxel, the spring (point B) | the ticks bring the sea back from the box's sides, if they are open |
+| **Cut**, a cell generated as standing lava, also when it is already dry | (a) or (b), else air (new) | nothing to bring back; the lava around flows in where the pool is small |
+| **Paste** of an air cell, where it changes something | the same as Cut | the same |
+| **Move**, a source cell whose generated value is a block or dry air | the generated value, as today | |
+| **Move**, a source cell whose generated value holds water, of either class | air (new); at a spring's own voxel, the spring | the ticks bring back what touches it |
+| **Move**, a source cell whose generated value holds lava | as Cut (new) | as Cut |
+| Undo, redo | the stored entries, exactly | |
+
+**Why a spring needs its own line.** No tick can bring it back: a dry source no longer counts as one (`standingProto`), a new source needs two beside it (`ruleOffers`), and rock surrounds a spring.
+
+**Why endless lava comes back in the edit and the sea does not.** Water makes a new source between two others, so an open hole in the sea closes by itself. Lava never does (§9.3). With air alone, a cut box in a lava pool would keep flows of 6/8, 4/8 and 2/8 up to 3 blocks in from each side, and its saved entries, for good, while a block broken by hand in the same place gives the pool back. U3 and G3 ask for one rule. A rule in the ticks was rejected (builder's call): it would touch the local rule, the wake set, the return to the generated state and the saves, and it would fill a dry room for good through one opened wall.
+
+*A limit, and a cost.* Taking down the walls of a dry room by hand gives back only the walls' own voxels: lava runs in up to 3 blocks, and the room's inside stays a dent. A Cut over the whole place closes it, which is why Cut also sends its cells that are already dry, when they were generated as standing lava. The cost: the class is asked at the edit, one search for each column, then kept. What that adds to the largest cut is read in task 17, against the 2,000 ms of §14.
+
+**Move's rows** amend S5c §2.4. Today it writes the generated value, which would pour the sea into a whole dry room. Small generated water is left dry too, because writing it back would create volume (builder's call, the same reason as S7c §3.2).
+
+**Untouched fluid in a moved box.** Today `moveBatch` sends no edit for a source cell that still equals its generated value, so untouched water stays and the copy is added. New: every source cell outside the target that holds fluid now, or whose generated value does, gets its edit (`revert` with `still`, the message as it is), and the sim writes by the table. These edits count in the limit of 32,768, so a move out of deep water reaches it sooner. An edit that changes nothing is left out of the step.
+
+This also fixes a case nobody had named: breaking a torch or a ladder in a room made with Cut brings the sea back at that spot today.
+
+**Cut in the open sea.** Each layer fills from its corners: a dry voxel with two standing generated sources beside it and rock or a source below becomes a source again (S7c §3.6). It should end exactly as generated, with no entries left (by reading; not tried).
+**Decision rule (task 6):** a 16 × 16 × 16 cut in open sea, in Node. It must end with 0 entries. If it does not, Cut and Move use (b) for water too. The code is the same as lava's.
+*Known limit, by reading:* a cut dead end one block wide in a flooded cave has only one source beside it, so it gets running water, not a source, as S7c's rules give any hole there. A click gives the source back.
+
+*Worked examples*
+1. A 5 × 5 × 3 glass room on the sea floor, emptied with Cut. Place and break a torch inside: dry. Today: water.
+2. Break one wall block: the voxel touches the sea, so it becomes sea, and water flows into the room.
+3. Put the wall block back: the water inside is what already came in. It was fed by the sea, so it recedes.
+4. Place a block on a spring's voxel, then break it, cut it or move it away: the spring runs again. A test does each, with one spring, with two side by side, and with the classes unknown.
+5. A 16 × 16 × 8 box cut from an endless lava pool: every cell is lava again in the same edit, no entry is left and nothing moves. The same box with walls round it: dry. Break one wall block: that voxel is endless lava, and lava runs up to 3 blocks into the room. Put it back: the lava recedes.
+
+### 6.5 Torches and other `displace` states
+
+- **Rule (U4).** Whenever the sim writes a fluid into a voxel whose state is `displace`, the state becomes air in the same write. Today that is `torch` and `wall_torch`. A ladder is `hold` and stays.
+- One helper does it, used by every place where the sim writes a fluid (fall, share, drain move, permanent flow, and lava's). A test lists the writers so that a new one cannot skip it.
+- Nothing drops; there are no items.
+- The settle keeps its own behaviour: the generator places no torches.
+- The light goes with the torch, by the relight that any block change gets.
+- A click still refuses to place a torch in a fluid, as today.
+
+*Example.* A stream reaches a cave corridor with three torches: each goes dark when the water reaches its voxel, one block each 0.25 s.
+
+## 7. Thin water dries
+
+### 7.1 The rule (U6)
+
+- **What dries:** small water that holds 1/8 or 2/8, is not falling, and whose byte differs from the generated one (bit 7 aside). Never permanent water, never generated thin water that nobody changed, never lava.
+- **At rest** means: an evaluation of the voxel changed nothing, and no tick is pending for it.
+- **The timer.** Such an evaluation starts a timer of **600 ticks (30 s)** if the voxel has none. Any write to the voxel cancels it. When it runs out and the voxel is still thin and at rest, one eighth goes. If one is left, a new timer of **200 ticks (10 s)** starts.
+- Taking an eighth is an ordinary sim write: it wakes the 6 neighbours, so thicker water beside it can flow in. That is why a shallow pond dries as a whole and a deeper one stays.
+- The numbers live in `src/sim/simLimits.ts`: `EVAPORATE_MAX_EIGHTHS` 2, `EVAPORATE_REST_TICKS` 600, `EVAPORATE_STEP_TICKS` 200.
+- **Spread (builder's call).** Timers end on water's 5-tick grid, plus 0, 5, 10 or 15 ticks by position (`(x + z) & 3`), so that a wide film does not fall due in one tick. An ended timer puts an ordinary tick in the queue, under the shared cap. **It stays in its table, as ended, until the write that takes the eighth is committed.** So neither a save in between nor a refused commit starts the 30 s again.
+
+### 7.2 What stays and what goes
+
+By hand, sharing only, without the drain map (`recon-check.md` 3.2). Not the project's code:
+
+| Walled basin | Water | What is left |
+|---|---|---|
+| 3 cells in a row | 1 bucket | nothing |
+| 3 × 3 | 3 buckets | nothing |
+| 3 × 3 | 4 buckets | all of it |
+| 5 × 5 | 8 buckets | nothing |
+| 5 × 5 | 12 buckets | all of it |
+| open ground | 1, 4 or 16 buckets | nothing |
+
+A full bucket stays in a hole of 1 or 2 cells.
+
+*Worked example.* 3 cells in a row, one bucket: 3, 3, 2 eighths. After 30 s the third cell goes to 1; its neighbour now has 2 more, so it gives one: 3, 2, 2. The thin cells go on, the thick one keeps feeding them, and all three end dry.
+
+**Beside permanent water** nothing special is needed. The sea offers a dry or thin neighbour on its own level a fuller flow, which replaces the film (S7f §7.1). A film one step higher, on the bank, dries by its timer.
+
+### 7.3 Counting and rest
+
+- A new counter, `evaporated`. The volume check becomes: volume at the start = volume now + absorbed + evaporated + turned to rock (§10.5). `F1.volumeDrift` stays at 0.
+- `pendingCount()` and `nextDue()` keep their meaning: ordinary ticks only. Timers have their own `nextTimer()`. So "at rest" still means "nothing moves", and the HUD's figures do not count films that wait.
+- **The loop** (`createSimLoop`) stops today when `nextDue()` is −1, so a lone film would never dry. New: with only timers left it sleeps until the next one, then moves the clock forward by the whole ticks that passed. An edit in between wakes it the same way. A drying film costs no tick while it waits.
+- `F1`'s existing rest fixtures keep their inputs and bounds, with drying switched off by an engine option that only tests set. Without this, `F1.restTicks` would read a different thing: drying `lakeRimWide` takes about 60,000 ticks (by hand) against its 8,235 to rest and the bound of 20,000. **`F2` and the bench's `sim.tick` run with drying on, as shipped,** so the speed gates read the engine the player gets.
+- **Drying must end.** By arithmetic an eighth waits at most 620 ticks after the last write (600, the spread, one step). So a fixture must be finished within 620 ticks for each eighth it starts with, plus its ticks to rest; past that `F1.dryRest` reads a failure. CI runs small basins (§7.2's table); `lakeRimWide` with drying on is on the full tier only.
+
+### 7.4 Saving the timers
+
+- A timer is saved in the column's trailer beside its ticks, as the same 6-byte record with **bit 17 of `packedPos` set** (a spare bit); an ended one has offset 0. A flush encodes the columns that hold timers again whenever ticks ran, as it does for pending ticks; otherwise the file would keep the wait of its last save. Records stay in ascending order: ticks first, then timers. If a column passes 65,535 records, ticks are kept and timers dropped; a dropped film dries when next touched.
+- A timer outside the simulated area stands still, as ticks do, and goes on when the column comes back.
+- **Nothing starts by itself (P3).** Loading creates no timer. A film in an older world has none until an evaluation reaches it. So an old world dries only where something is touched.
+- Memory: one map entry per thin resting voxel. A 32,768-voxel paste spread thin is about 1-2 MB (estimate) and goes back to 0 as it dries.
+
+### 7.5 The bucket's film
+
+- **Judge it after evaporation**, as the backlog says. Before (S7d's diagnosis): with no take, all 75 pours on a big lake's bank left water. After a take on the poured voxel, 4 of 75 left a 1/8 film; on another wet voxel, 51 of 122.
+- **Decision rule (task 9).** Run those cases again in Node with drying on. All must be dry within 60 s of the last movement. Then:
+  - all dry: `GATHER_RADIUS` stays 2, and the user judges the 40 s in the final check;
+  - some stay wet, or the user still finds the film annoying: `GATHER_RADIUS` goes to 4, which read 0 of 75 and 0 of 122 on the prototype, with the gather's own tests moved. Nothing else is tried in SP7e.
+
+### 7.6 Buckets and lava
+
+**Where a full bucket pours (builder's call).** Today its ray passes through every fluid and pours across the face of the block it hits. Over a pool that replaces the lava at the pool's floor, out of sight. New, for both full buckets: the ray also stops at the first **lava** voxel, and pours into the voxel in front of the face it entered by. It still passes through water. With the eye inside lava it passes through lava too, as today. It is a third mode of `raycast.ts`, read through the reveal's mask like the others.
+
+| Action | Rule | Status |
+|---|---|---|
+| Lava bucket on air, or on lava | 8/8 of **small** lava. On top of a pool it runs over the surface, or falls into the pool where there is room; endless lava absorbs it. | finite: the user's (U8) |
+| Lava bucket aimed through water | replaces the water voxel at the bottom, as today. It touches water and becomes obsidian. | by §10 |
+| Water bucket on lava | 8/8 of small water on top of the lava. The lava under and beside it hardens. | by §10 |
+| Either bucket where its own fluid already is | nothing changes, as water on water today | builder's call |
+| Take from small lava | up to 8 eighths within `GATHER_RADIUS`, one undo step, as water | builder's call |
+| Take from endless lava | refused, nothing changes, no notice, as on the sea | follows from U8 |
+
+Undo of a bucket is a click step: today's exact rule.
+
+## 8. The current's push
+
+- **What pushes (U7):** a water voxel that is falling, or whose level is not 0. Sea, rivers and lakes stand at level 0, so they never push.
+- **Direction in a stream.** For each of the 4 sides holding water that does not fall: the difference in eighths, this voxel minus that one, along that side. A side that is dry, open, and has water right below counts with this voxel's full volume (the lip of a fall). The sum, made one unit long, is the direction. Zero means no push.
+- **Small water** (bit 7) counts a side only when the difference is **2 eighths or more**. Resting small water differs by 1 at most where it can share, so a pond at rest does not push.
+- **Falling water** pushes straight down.
+- **Strength:** the mean over the water voxels the body touches, at most one unit, times **0.014 blocks per tick each tick** (Minecraft's figure, from memory; in `src/player/walk.ts`).
+
+| In water, blocks per second | No current | With it |
+|---|---|---|
+| Carried, doing nothing | 0 | 1.4 |
+| Swimming sideways, against | 2.0 | 0.6 |
+| Swimming sideways, along | 2.0 | 3.4 |
+| Sinking, in a fall | 0.5 | 1.9 |
+| Space, in a fall | 3.5 | 2.1 |
+
+By arithmetic from today's drag. A player can always climb a fall and leave a stream.
+
+- **Where:** whenever the walk treats the body as in water, walking or swimming. Ankle-deep water (`FLUID_WADE_DEPTH`) does not push. A ladder keeps its own limits.
+- **Never:** while flying (P6), in lava (P6), or while the pointer is free, so that an open menu does not let the player drift (builder's call).
+- **Reads through the reveal's mask** (`src/ui/world/frameStep.ts`): water not yet shown does not push. The walk now reads bit 7 for this one thing; S7c §2.2 is amended.
+- The walk allocates nothing today, and that test stays.
+- **Decision rule:** the strength is judged by the user in the final check. If it feels wrong, the one constant moves (0.007-0.020) and the table is written again.
+
+## 9. Lava moves
+
+### 9.1 Kinds
+
+| Lava | Kind |
+|---|---|
+| Lava springs | endless, always |
+| A generated pool: more than 1,000 voxels, or not fitting the 3 × 3 window of every column it occupies | endless (R-A') |
+| Any other generated pool | small |
+| Generated flows and falls | the kind of what feeds them, by the upstream walk (S7f §7.2) |
+| Bucket, paste, move | small |
+
+- The search over a body walks standing lava only. R-A's third test, "joined to open water", never applies to lava.
+- On default 141 of the 365 endless pools hold 1,000 voxels or fewer and are endless by their footprint alone (`lava-scan-check.md`).
+- The class is asked at the first touch, as for water, with the same search budget and the same wait when a column is missing.
+
+### 9.2 The clock
+
+- Water's steps are 5 ticks long, since a step with more than 256 voxels due runs on into its next ticks. **Every sixth is lava's step:** the ticks where floor(tick ÷ 5) is a multiple of 6, so 30-34, 60-64 and so on.
+- On any other step a lava voxel **checks for water only** (§10) and is scheduled again for lava's next step.
+- A dry voxel takes water on any step, and lava only on lava's. If lava is offered to it on another step, it too is scheduled again for lava's next step. So is a neighbour that a probe finds about to change by lava. Without this a flow would stop after its first voxel.
+- **When a step is full** (1,280 places), lava's work moves to the next *lava* step with room, never to a water step in between, where it could not act. It keeps the step it first asked for (§9.7). Test: a lava front of more than 1,280 voxels by itself, and one beside a flood.
+- **Saving the phase (builder's call).** Saved offsets are counted from the last multiple of 30, not of 5. The record's bytes do not change, and an older save's offsets stay valid. A load works as today, at tick 0, which is a multiple of 30. After the first `setDisc` has sorted the ticks, the clock moves forward to the last multiple of 5 before the first thing due, timers included. Nothing is due in the ticks it skips and nothing is re-based, so both fluids keep their phase and nothing waits longer. Ticks of columns outside the simulated area keep their raw delays, as today. *To prove:* `DT1`'s reload leg with lava in it, compared at the same sim time (§15).
+
+### 9.3 Endless lava's flow
+
+The local rule of S7f §7.1 with lava's numbers, which the generator already uses (`ruleOffers`): step 2, last level 6, search for a drop 2 blocks away. So levels 0, 2, 4, 6: 8/8 at the source and 6/8, 4/8 and 2/8 beyond, 3 blocks of reach on level ground, counted again after each fall. Two lava sources never make a third, so a lava source that is gone comes back only by an edit (§6.4).
+
+- **Block it** with a stone and it recedes, one level per 1.5 s. **Free it** and it comes back. Its steady state is the generated one, and the entries go.
+- Endless lava replaces small lava when it brings at least as much; what was there is counted as absorbed.
+- The upstream walk uses the same step, last level and 3-block reach.
+
+*Worked example.* A block is broken in an endless pool's bank, above a flat floor two blocks lower. At 1.5 s the hole holds 6/8. Then it falls 2 blocks (3 s) and spreads 3 blocks from the landing (4.5 s). Plugged, all of it is gone about 10 s later.
+
+### 9.4 Small lava: fall and share (U8)
+
+A voxel p holds n eighths. On lava's step, reading current values as small water does (S7c §3.4):
+1. **Fall.** The voxel below is dry and open, or small lava with m < 8: move min(n, 8 − m). It holds endless lava: all of p goes in and is counted as absorbed. It holds water: §10.
+2. **Share in quarters.** With what is left, while p holds at least 4 eighths and some side is dry and open, or small lava, holding at most (p's current volume − 4): give **2 eighths** to the emptiest such side; ties go W, E, N, S. Endless lava and water are never sides.
+3. Nothing else. No search for an edge, no drain map.
+
+`shareEighths` does step 2 as it is, counting in quarters. An odd eighth, which only an edited import file could bring, stays where it is.
+
+**Why quarters (builder's call).** Generated lava stands only at 8, 6, 4 and 2 eighths, so small lava keeps those four heights and the mesher and the look need nothing new. It is also what "thick" means: steps of a quarter block that hold.
+
+**It conserves volume.** Every move takes from one voxel what it gives to another; whatever leaves is counted (absorbed, turned to rock).
+
+**It always comes to rest.** Order the states by: total small volume, then total height, then the sum of the squared volumes. None of the three can go below zero.
+- Being absorbed or turned to rock lowers the first.
+- A fall keeps the first and lowers the second.
+- A share keeps the first two. Giving 2 from a to b with b ≤ a − 4 changes the squares by 4(b − a) + 8, which is −8 or less.
+
+So each move lowers the triple, and it cannot go on for ever. A turn that is held back moves nothing, and §10.2 shows that those end too. Water needs a fourth quantity only for its drain map (the comment in `fluidSim.ts`), and lava has none.
+
+**At rest:** neighbours on one layer that could share differ by 2 eighths at most, and nothing has room below. The thinnest layer is 2/8. It stays, it glows and it does not dry.
+
+*Worked examples*
+1. **A bucket on level ground.** 8 → p 2, W 2, E 2, N 2, S 0. One step, 1.5 s, then rest.
+2. **A bucket on a step.** 8/8 beside a one-block drop at E. First step: W, E and N get 2 each. Second step: E's 2 fall. Now p has 2 and can give no more. Lava does not look for the edge.
+3. **A row of 8 full cells, open at one end.** At rest from the opening: 2, 4, 6, 8, 8, 8, 8, 8. Three cells went down and the rest stand.
+4. **A pool 3 × 3 × 2, a block broken in its floor's centre over a shaft.** The centre column falls and the upper layer empties. On the lower layer the 4 sides end at 2 at most and the 4 corners at 4 at most: 24 eighths or fewer of the 144 (by hand).
+
+**Decision rule (task 3, before anything is built on it).** A throwaway model of steps 1-2 runs on at least 40 real small pools with 9 or more open voxels, opened in the bank at the lowest layer. Read the share of the volume that stays above the level of the break.
+- Median at or under 50 %: quarters stay.
+- Above: share by single eighths with water's gap of 2. The same proof holds, the thinnest layer becomes 1/8, and a one-deep pool goes down for 7 cells instead of 3.
+
+### 9.5 The marks in the byte
+
+Bit 7 (small) becomes legal on lava. Bit 6 has two meanings that collide on lava, because generated contacts *are* lava with bit 6 (S7f §6.1). The cure:
+- **"Contact" is read from the generated byte only**, never from the current one.
+- When endless lava writes a voxel whose generated kind is endless, bits 0-5 equal to the generated ones, it writes the generated byte exactly, contact mark included. No entry remains.
+- Where the generated lava there is small, it writes bit 6 **opposite** to the generated byte's. So the byte differs from the generated one and reads "endless here", as water's mark does.
+
+### 9.6 Light and the reveal
+
+- Lava gives light 15 at any level. So light changes only when lava enters or leaves a voxel, not when its level changes.
+- The falls of lava springs are already revealed at 30 ticks a step (S7b). The sim starts from the shown state, and each sim write ends the reveals of its column, as for water.
+- **The cost of a lava front in light and meshes has never been measured.** No bench row covers it.
+  **Decision rule (task 20):** a recorded Node row, a tick with its relight, for a lava front in a dark cave and for a contact group. The mesh time is read once in Chrome, by hand, outside the gated script. If the tick passes 4 ms at p95, lava's writes of one step are committed over its 5 ticks, which the engine's open steps already allow.
+
+### 9.7 One cap, fair shares
+
+- Both fluids share the 256 evaluations a tick and one queue. What has waited longest goes first (the order since 2026-12-23).
+- **Decision rule (task 21):** a flood that holds the cap, with a lava stream beside it. If lava's wait passes 60 ticks (two of its steps) at p95, 160 of the 1,280 places of each **lava step** are kept for lava. If not, nothing is added.
+- **The flood that never ends** (backlog, 2026-12-23: with steps overfull, `deferDue` always puts the same southern voxels last): **fixed here** (builder's call). Lava makes overfull steps more likely. What is left over is ordered by the step it first asked for, then by place, so the oldest takes the first room. **That age is saved,** or a reload would run things in another order: the steps waited, up to 16,383, go in bits 18-31 of the tick's `packedPos`, which are free. Older saves read 0 there. A tick that parks drops its age, saved or not. The synthetic flood in the backlog becomes the test, with a reload in its middle.
+- **A cut cave stream under load** (backlog, same date): **measured, not fixed.** One longer Node run of `wallFront5` under the same load, recorded. If it ends, the entry closes; if not, it stays with the new figure.
+- **Notes on columns left behind** (backlog, 2026-12-22, at least 130 KB each by reading): **fixed here**, because lava adds a second set. Columns that hold no tick and no timer and are more than 2 columns outside the simulated area drop their caches, at most 4 a tick, never one whose search is running.
+
+## 10. Water meets lava
+
+### 10.1 The table (P1)
+
+| What meets | Result |
+|---|---|
+| Water on one of the 4 sides or above a lava voxel; the lava **stands**: an endless source, or small lava with 4/8 or more that is not falling | the lava becomes **obsidian** |
+| The same; any other lava: flowing, falling, or a thin crust of 2/8 | the lava becomes **cobblestone** |
+| Lava with water **right below** it, and none beside or above | the **water** voxel becomes **stone** |
+
+- The water beside or above stays whole. Only the voxel below the lava is lost, as in Minecraft.
+- **Stone goes by place, not by the flow rules** (builder's call). Those rules treat the sea as a wall for lava, so they never offer it a fall there; read from them, lava would lie on the water for good. The lava may be endless or small, standing or flowing. The water may be the sea.
+- Test for **touching water**, not for the contact mark: only 29 % of the lava that touches water carries it (`lava-scan-check.md`).
+- "4/8 or more" and not "exactly full" (builder's call): thick lava rarely rests at 8/8, and obsidian would almost never appear on a small pool.
+- Only fluid in air or in a `displace` state reacts, on both sides. Lava in a ladder's voxel does not destroy the ladder.
+
+### 10.2 When, and what it reads
+
+- A lava voxel checks at every water step on which it is due, so the reaction comes at most 5 ticks after the water, not 30.
+- Stone forms on lava's step only: it stands for lava moving down.
+- **What touches, and which rock forms, are read from the state at the step's start.** So the order inside a step cannot change the kind. The amount that turns to rock is read when it is written. If the lava has left the voxel, or the water below has gone, nothing is written.
+- **Order:** the queue's own total order (due tick, chunk z, chunk x, index), so a run and its repeat give the same world. A voxel that turned to rock in a step takes no fluid later in that step.
+- **Water and lava for one dry voxel: water wins** (builder's call), on lava's steps too. Water already wins on the other five steps of six, so any other rule would make the result hang on the moment of the click. Lava does not enter a dry voxel that water **is about to enter**:
+  - endless water is offered to it; or
+  - small water above it or beside it would give it something at that water's own next step. The sim asks the water's own plan, which writes nothing (`planFinite`), and only when such water is there. It reads current values, as every move of small fluid does.
+- **Held-back lava wakes that water and the dry voxel, and asks again at lava's next step** (builder's call). By then the water has come in, or the world has changed, because woken water acts at a water step in between, or as soon as a step has room. So lava asks again only while something else moves, and it always comes to rest.
+- **Water that would not enter holds nothing back.** A small stream that runs past, toward a drop, leaves its dry sides alone, even at 2/8 or more and even if nobody ever woke it. Lava enters beside it at its first turn and hardens there, by §10.1. No dry gap is left for good.
+- Water in a column that does not tick now takes no turn, so it holds nothing back. If the answer hangs on a class that is missing, lava waits asleep for that data, as water does.
+- *Known effect:* a gap opened between endless lava and endless water fills with water, and the lava beside it hardens.
+- The block change wakes its surroundings exactly as a placed block does, `wakeSet` included.
+
+### 10.3 Generated contacts (P2)
+
+- A generated contact is never scheduled by itself. An edit, or fluid moved by one, that wakes a voxel of a group turns it; its neighbours wake, and the group turns from there.
+- Size: the largest group seen is 235 voxels on default and 276 on cave_heavy. A group with its neighbours is up to 829 and 897 evaluations, more than one tick's 256. If it turns one layer at a time, the widest layer seen is 18 voxels, about 126 evaluations (inferred). The cap holds in any case; what does not fit waits.
+- `A2.contacts` counts the generator's output, so play cannot change it. It stays recorded, and SP8b takes it. The exit's "resolved" becomes a runtime check: after a touch, no lava that may react in the touched group still has water beside, above or right below it (§15).
+
+### 10.4 Digging the rock, and standing in it
+
+- Rock made by a reaction is an ordinary block and an ordinary entry.
+- **Over a source:** §6.4 decides, for both fluids. Obsidian dug at an endless pool's surface touches endless lava, so lava comes back, and hardens again if water is there. Dug at a small pool: dry.
+- **A spring that hardened** runs again when its rock is dug, since it is a spring's own voxel.
+- **A player inside new rock** would be lifted by today's `unstuck` to the first free height, with no limit: from a cave, to the surface. New order (builder's call): up, at most 3 blocks; then the 4 cells beside, at the same height; then, as the last resort, today's full lift, so that the player is never left inside rock. Tests: a corridor 2 high under solid rock, open and with the 4 cells closed.
+
+### 10.5 Counting
+
+Two counters beside `absorbed` and `evaporated`: `lavaHardened` (small lava turned to rock) and `waterPetrified` (small water turned to stone), in eighths. `absorbed` is kept per fluid. Endless fluid is not counted. When a commit is refused, all of them, `evaporated` too, give back that step's share, as `absorbed` does today; a test refuses one.
+
+*Worked examples*
+1. **Water bucket on an endless pool.** The water lands on top (§7.6) and spreads over the lava; each surface voxel it touches becomes obsidian. The lava below touches only rock, so one layer hardens. The water stays on top and, when thin, dries.
+2. **A lava spring's stream runs into a lake.** The stream's end voxel becomes cobblestone. The stream stops there or finds another side.
+3. **A lava fall into the open sea.** The sea voxel under it becomes stone. The lava now stands on it, one block above the water, with air beside it, so it does not harden. It spreads 3 blocks, and each voxel turns the water under it to stone: up to 25 blocks of stone with flowing lava on top. A fall that ends *inside* water, with water beside it, becomes cobblestone.
+4. **One bucket of each, side by side.** Obsidian, and the water is still there.
+5. **Lava reaches a small stream nobody has touched.** The stream runs east to a drop, and lava comes from the north. The stream would give nothing to its dry north side, so lava enters there. It becomes cobblestone at most 5 ticks later. The stream, now touched, runs on.
+
+## 11. Obsidian
+
+One full-cube state, `obsidian`, appended at the end of the registry as id 65 (57 types and 65 states today). `cobblestone` (29) and `stone` (1) exist. No existing id moves.
+
+What adding it needs, on the pattern of commit bf5e886b:
+- `src/world/blocks/defs.ts` and `index.ts`; its flat colour (painted textures are SP8a's); the palette's category; it opens and closes light as stone.
+- Flat colour **[32, 16, 52]**, which keeps the distance of 24 to every other (nearest: `abyss_stone`, 30). The more natural [15, 11, 25] fails that test. `src/ui/crossSection/voxelPalette.ts` too.
+- `test/stateIds.lock.json`, by `npm run test:accept-state-ids`.
+- Counts that move: the texture layers `LOG_END_LAYER` 65 and `LAVA_LAYER` 66, `PALETTE_SWATCHES` 58, and the pins in the tests `blockDefs`, `meshGreedy`, `crossSectionVoxels`, `wiworld`, `materials` (328), `meshFluid` (334), `flatColors` (97-100), `uiSmoke` (1266), with `uiSmoke.ts` itself; `blockTags` is checked.
+- A new golden, `sp7e.registry` (68 → 69), in a new `src/metrics/sp7eGoldens.ts`. The file joins `DET_FILES` (`test/arch/rules/banned.ts`) and the master's "Banned APIs" list, or its determinism rules are not checked. The count and positions of the keys are pinned in `revealTable` (77) and in the `goldens.*` tests (`sp2a`, `sp3a`-`sp3e`, `sp6a`, `sp6b`, `sp7a`). No old golden changes.
+- The generator never places it.
+
+## 12. Saved worlds
+
+### 12.1 An older build must refuse, not delete
+
+**The danger (by reading `runLoad`):** an older build that opens a world with `obsidian` turns it into air, and **deletes** each column it cannot decode, which any column with small lava is.
+
+**The guard** (the brief requires one; its shape is the builder's call; refusing is question A of §3).
+- `SCHEMA_VERSION` goes from 6 to 7, with a migration that changes nothing. Older builds already refuse a higher number: they list the world with Delete only and do not touch it.
+- The number is written **in the same transaction as the first new data**. **The open** of a world writes its record whenever the stored number is not 7, whatever the state table says. Today it writes one only for a longer table, an older generator or a missing migration field; each of those must carry 7 too.
+- **The import** writes migrated parameters, the number 7 and `lavaSim` (§12.3) together. Today `readWiworld` keeps the file's number but writes today's state table, so an imported world would look current, get no rewrite, and keep 6 with obsidian in it.
+- A record that says 7 always holds parameters that went through `migrate`. Raising the number alone would skip migrations.
+- By a search of `src/`, the version enters no hash, no generator key and no golden. **To prove first (task 13):** all goldens and the genKey of three saved fixtures are equal before and after. If anything else moves, the code that reads the version there is changed so that it no longer depends on it. The number itself stays: by reading, it is the only guard that older builds already obey.
+- **Tested twice.** In CI, in Node: a version 7 record, one from an open and one from an import, is refused by a reader whose current version is 6. Once, on the laptop: a build of the SP7f commit, driven by the Chrome driver of `test/tools/`, opens copies of both worlds. They are listed and refused, and the database is equal byte by byte afterwards. Its record is committed. No CI job runs a browser.
+
+**Export files.** `WIWORLD_VERSION` goes from 1 to 2; both are accepted here. Without it an older build calls a new file "damaged"; with it, "Made by a newer version of world-imaginer-voxel".
+
+### 12.2 What changes in the data
+
+| Data | Change | Older saves |
+|---|---|---|
+| Fluid byte | bit 7 legal on lava (`fluidFlagOk`: codec, history, messages) | none have it |
+| Column trailer | timers with bit 17; a tick's age in bits 18-31; offsets counted from multiples of 30 | read as they are |
+| History step | optional `tool` mark | no mark: the exact rule |
+| World record | new optional field `lavaSim: 1` | absent: §12.3 |
+| Parameters' schema number | 6 → 7 (§12.1) | raised at the open |
+| Export file's number | 1 → 2 (§12.1) | both are read |
+| Clipboard | unchanged: 6 bits per fluid | as today |
+
+A new record field is needed because older code keeps `fluidSim` only when it is exactly 1, so a 2 there would read as a save from before SP7c.
+
+### 12.3 Lava placed in older worlds
+
+Bucket and pasted lava in older saves is a plain source with no bit 7. Untreated, it would read as endless. So, as `fluidSim` did for water (S7c §8.2): at the open, before any edit, every lava **entry** gains bit 7, and so does lava in the saved history, columns and history together. The columns are marked dirty and `lavaSim: 1` is written with the same flush. It happens once.
+
+- Nothing moves until touched (P3).
+- Known effect, the same as water's: a ladder placed inside natural lava turns that voxel's lava small.
+- An export file without the field goes through the same step inside the import, columns and history, before anything is stored.
+
+### 12.4 The Apply pause and old classes
+
+**Today's fault (by reading):** changing the terrain pauses the sim until the refill ends, but its classes and its sampler belong to the old terrain until then, and its ticks are kept through the pause. Water beside the refilled land can freeze, and a class read meanwhile answers for terrain that is gone.
+
+**Fix (builder's call):** at the pause the sim closes the open step, then drops ticks, timers, classes and walks at once, and marks the columns that held ticks dirty, as the resume does today. Until the resume, every class answers "unknown", and each reader takes the path it already has for a missing class; a spring's own voxel needs none, and an edit that needs a lava pool's class is refused (§6.4). The resume builds the new sampler, as today, but no longer drops ticks: the ones there by then come from edits made on the new terrain. This amends S7c §8.3 in when things are dropped, and in keeping those newer ticks.
+
+## 13. The ghost, and unused code
+
+**The ghost draws fluids.** A paste's ghost shows blocks only today. It gains flat, tinted, see-through boxes: water at its height, lava at its height, no animation, no flow. One more draw call (at most 6 with a ghost today, then 7). The rule "building a slice takes at most 4 ms" stays; it reads 1.61.
+
+**Removed, with their tests:**
+- `FluidSim.resume`, `LocalFlow.feeds`, and the `start` parameter of `createSimReader`;
+- `SimAccess.entry`, with its passage in `fluidSim.ts` and its readers in the tests and `fluidSim.metric.ts`, which read the DiffStore instead;
+- `prepareColumns`: by its comment never reached. It is replaced by an assertion that throws in tests and counts in production, so that the guard is not lost.
+
+The backlog's pasted water that changes colour over air ends with §6.1; the test title in `meshFluid.test.ts` that says it stays still is corrected.
+
+## 14. Performance and memory
+
+| What | Today | Where recorded | Budget |
+|---|---|---|---|
+| Sim tick p50 / p95 / p99 | 0.717 / 1.393 / 1.936 ms | `assets/sp7f/sim-tick.json` | p95 ≤ 4 ms; the bench's regression gate allows 1.3 × the committed baseline |
+| Sim tick, drift since SP7d | × 1.263 | S7f §17 | recorded again, no gate |
+| Flood tick p95 in Chrome | 1.380 ms | `assets/sp7f/bench-iris-chrome.json` | 4 |
+| Flood, edit → visible | 10.3 ms | same | 50 |
+| Edit → visible p95 | 29.2 ms | same | 50 |
+| Paste of the house → visible | 149.1 ms | same | 500 |
+| Largest paste → visible | 426.6 ms | same | 2,000 |
+| Ghost slice | 1.61 ms | same | 4 |
+| First load, 4 workers | 6,073 ms | `assets/sp7f/bench-iris-chrome-w4.json` | 7,000 |
+| GPU memory | 138.8 MB | `assets/sp7f/bench-iris-chrome.json` | 150 |
+| JS heap / shared, streaming | 355.5 / 130.8 MB | S7f's second session | recorded; +10 MB at most (builder's call) |
+| Undo, 9 / 22 columns | 179-204 / 274-292 ms | S7d's and S7f's assets | §6.2's rule |
+
+- **Two unknowns come first:** what the largest paste costs with ticks, and what the bench's sealed paste does. **Decision rule (task 5), two cases:**
+  - a **dry** paste with no fluid near schedules **0** ticks. If not, the wake test is wrong and is fixed before anything is built on it;
+  - the bench's sealed paste is 32,768 voxels of *water* in rock, so it does tick (§6.1). It must write nothing and be at 0 pending within its 30 s wait; 8.4 s by arithmetic.
+- **The bench's wait must read the pending count.** Today it takes "no message from the sim" as quiet, and the sim sends none when nothing changed. The rim would be broken with the queue still full, and L15 would measure something else.
+- A new recorded Node row for a lava front (§9.6). It joins no gate and does not lengthen the gated Chrome script.
+- New memory: timers (§7.4), lava classes (as water's, freed by §9.7), one texture layer.
+
+## 15. Gates, metrics and goldens
+
+**No existing gate is loosened, no sample is cut, no fixture's input changes.** New parts start at their final bound.
+
+| Row | Today | SP7e |
+|---|---|---|
+| `F1.convergeTicks` ≤ 40 | water | unchanged, water only |
+| `F1.tickLogDiffs`, `volumeDrift`, `returnMismatch`, `restState` = 0 | water | cases added: an endless lava break and its plug, a box cut from an endless pool (open, and walled), a small pool opened, a bucket, a paste with ticks, drying on |
+| `F1.restTicks` ≤ 20,000 | inputs as they are | the same, drying off (§7.3); lava cases added, same bound, among them lava beside a small generated stream that nobody woke (§10.2) |
+| **`F1.dryRest`** (new) = 0 | — | resting water of 1/8-2/8 that could dry and did not, when no timer is left or when §7.3's limit passes |
+| **`F1.contactsLeft`** (new) = 0 | — | lava that may react (not in a ladder's voxel) in a touched group, with water beside, above or right below it, at rest |
+| `F2` (all four) | the heaviest flood | inputs and bounds as they are, with drying on, as shipped. Read once with it off too, to know the difference. |
+| `F3` (all four) = 0 | idle world, front | an idle world with contacts and lava pools; a dry paste with no fluid near; an idle older save with films |
+| `A2` permanence parts = 0 | water | unchanged |
+| **`A2.permanenceLava`** (new) = 0 | — | lava's runtime class against the reference, by R-A'. On quick only in the `biomes` group of `caves.metric.ts`, on full in every group, never on fast (§16.1). |
+| `A2.contacts` | recorded | recorded, handed to SP8b |
+| `DT1` = 0 | the sim's leg with water | plus lava, a reaction, a timer and a reload in mid-flow, in seed 42's window x 96-191, z 0-95 (71 touching voxels). That is a second region beside today's (chunks 110, −184), in a file of its own, quick and full only, with three runs: straight, shuffled on 4 threads, and saved and reloaded. It runs 400 ticks, so the drying wait is shortened there by the test's option. |
+| `R5`, `P1`, `G1`, `G2`, `L3`, `E1-E7` | as they are | same bounds |
+
+- **`GENERATOR_VERSION` stays 11.** By reading: nothing here changes a stage T or D rule. `ruleOffers` is shared with the settle, and lava uses it as it is. The registry only grows at its end, and the generator never places the new state. **The proof is the goldens:** the 68 stay equal at every push; `sp7e.registry` is added. If one of the 68 moves, it is a bug, not a version bump.
+- **Tests that pin today's behaviour** and change with it: `permanence` (201, 392, 1254), `fluidStep` (992), `simEdits` (1645-1712, 1775), `simHandler` (1602, 1654-1678, 3136), `diffCodec` (516), `saves` (325), `worldPage` (8182), `meshFluid` (1903), `fluidFinite` (37-42), `protocol` (1183, 1190).
+- **Pins for the guard:** `profiles` (95, 496, 553), `presetFile` (94, 98, 213), `wiworld` (155), `test/schema-shape.lock.json`, and new fixtures `preset-v6.json` and `expected-v6.json`, listed in `PRESET_FIXTURES` (`test/harness/impactMap.ts`).
+- **What goes stale:** all six committed cells of SP7f, which are already stale by their fingerprints: `bench-iris-chrome.json`, its `-w4`, `flight-…`, `enter-iris-chrome.json`, `sim-tick.json` and `test/baselines.json`. The shader gap in `test/tools/select.ts` (backlog, 2026-12-24) is fixed just before the measuring, because the fix makes the Chrome cells stale by itself.
+- 'SP7e' joins `STARTED_SPS` in the first commit, since no waiting row fails at that point (the plan checks the rows that name it). `CURRENT_SP` then moves to 'SP7f' by its own rule.
+
+## 16. CI and the laptop
+
+### 16.1 CI
+
+- **Expected impact: +80 to +155 s of metric time in all** (estimate: the tools 10-25, the lava and drying fixtures 30-90, `DT1`'s lava case about 40, from today's 63 s for five runs), spread so that no job passes its budget. **Exit criterion: wall at or under 6:00 on two cold full passes, 20 jobs.** No job is added: 20 is the limit.
+- Last full passes: 5:22 and 5:32 (SP7f's exit), 5:27, 5:21, 6:06 (main, over), 5:17 (main).
+
+| Shard | Seconds, budget 300 unless said | SP7e's load |
+|---|---|---|
+| quick `persist-render` | 224 and 223 read on an EPYC 9V74; not read on a 7763, the slow machine | **the F1 and F3 cases (`lavaSim.metric.ts`) and `DT1`'s lava case.** It feeds no merge. Read on a 7763 before the second file lands. |
+| quick `rest` | 254 read on a 7763 | nothing: it already holds F1, F3 and `DT1`'s sim part |
+| quick `caves-biomes-edit` | 246 read | `A2.permanenceLava`, its three regions, gated there by itself |
+| quick `caves` (part 0), `waterfalls-caves-slice-1` | 244 and 256 projected, budget 280: the merge waits for them | nothing |
+| quick `caves-presets-params` | 327 read | nothing; about 20 of U2's 109 leaves move out first |
+| quick `terrain-surface-large-slice-0` | 227 projected, budget 280 | those leaves (builder's call) |
+| quick `region-params` | 285 read | nothing |
+| fast `rest`, `terrain-surface`, `caves-clipboard-dt1` | 287, 286, 281 read | **nothing new**: every new fixture is quick and full only |
+| the unit shards | up to 266 read | new files go to `liveness` (155-159) and `heavy-b` (175-197) first |
+| `check` | 278 read | one integration file at most |
+
+- **Order:** the U2 move is made and read green **before** the first lava fixture lands.
+- **If the wall still passes 6:00:** first move one of the two lava files to the shortest shard; then run it with fewer worker threads beside a one-thread file. Skipping the fast copies of `persistCopies` (174 s) or `dt1Sim` (63 s) would need the user's word and is not planned.
+
+### 16.2 The laptop, in short parts
+
+Long passes are a problem: one fault once cost almost 4 hours. The cause was a script that wrote over each run's results and showed its fault only at the end. So:
+- **Each part saves its result under its own name and time, at once.** Nothing is overwritten. A small ledger file says which parts are done, on which commit.
+- **Any part can be repeated alone.** A red part stops itself, not the others.
+- Each part starts with its own condition check and refuses to start, in seconds, if one fails.
+- The ledger and this check are one small script, built in task 1.
+
+| Part | What | Length on record | Needs |
+|---|---|---|---|
+| L0 | conditions: AC, clock check with 6 and 20 threads, memory, load | about 1 min | AC on |
+| L1 | Node, sim rows only | not read | L0, load ≤ 1.0, one heavy command at a time in the 6 GB scope |
+| L2 | Node, one bench at a time, three times | about 31 min in all, about 10 each | same |
+| L3 | Chrome bench, 6 workers | about 11 min | L0; NVIDIA on demand, unlocked session, internal screen primary at 240 Hz, no external monitor or the X11 flag; laptop left alone |
+| L4 | Chrome bench, 4 workers | not read | same |
+| L5 | the flight, 6 and 12 | not read | same |
+| L6 | entering a world | not read | same |
+| LA | Chrome, one page with `--legs L7-L14`: the undo's and the pastes' figures (§6.2, §14) | not read; one page load | as L3 |
+| L7 | review links and shots | not read | none special |
+| L8 | the older bundle's check (§12.1) | not read | a build of SP7f |
+| FP1-FP7 | **the full pass**, each a part by itself: `npm test`; the goldens and Bun; the caves by their three groups; the other metric files; the smoke | 1 h 44 in all, in 36 commands (S7f §17) | L0, one heavy command at a time |
+
+- A gated Chrome cell must come from one whole run of its script, so L3 cannot be cut below about 11 min.
+- The long frames of about 150 ms seen on 2026-12-23 have no known cause and can turn L3 or L5 red. That part is run again once. If it is red twice, it is written down with both files and shown to the user; the bound does not move.
+- **The full pass is asked for at the exit** (S7d §5.1; M §10, SP7e). None of its parts needs the user there. If a part passes 20 minutes, it is cut in two by files.
+- **In all, at the exit: about 65 minutes for L2-L6 on record** (Chrome and Node), and 1 h 44 for the full pass, plus the new cases. Any order, any day, on the same commit.
+- During the build: L1, when a task touches the stepper, and LA once, at the end of block A.
+
+## 17. Order of work
+
+Task numbers are this design's, for its references. The plan sets its own.
+
+**Block A. Ground and tools** (pushed green)
+1. Governance: the master's entry, pins, `STARTED_SPS`, unused code. The ledger and condition script (§16.2). Profile of today's undo, in Node.
+2. The Apply pause (§12.4). The CI move (§16.1).
+3. *Early read:* small lava's rule on real pools (§9.4's decision rule), and the scan for review places (§20).
+4. The wake lever (§6.2).
+5. Ticks for paste, cut and move, together with the undo rule (§6.1, §6.3). *Early read:* the largest paste, the dry one and the sealed one, in Node; then part LA in Chrome.
+6. Dry rooms, springs under every tool, Move's source, the cut in the open sea (§6.4). Rule (b) for lava waits for task 17, as lava has no class before task 15.
+7. Torches (§6.5).
+
+**Block B. Thin water** (pushed green)
+8. Evaporation, its count, its timers and their saving (§7.1-§7.4).
+9. The bucket's film (§7.5).
+10. The flood that never ends, and the saved age (§9.7).
+11. The longer run of the cut cave stream (§9.7).
+12. The notes on columns left behind (§9.7).
+
+**Block C. Lava** (13, 14, 15 and 16 are pushed green one by one, with lava still at rest; 17-19 go in one push, after the reads 20 and 21)
+13. The save guard, by open and by import, and the export version (§12.1), first of all. It writes the number 7 only; `lavaSim` joins it in task 19, with the step it stands for.
+14. Obsidian (§11).
+15. The fluid type as a parameter in the class search, the walk, the local rule and the wake set; bit 7; the marks (§9.5).
+16. The clock and its saving (§9.2).
+17. Endless lava (§9.3), with rule (b) for lava under click, Cut, Move and a paste of air (§6.4). Small lava (§9.4).
+18. Reactions (§10), first obsidian and cobblestone, then stone.
+19. Older worlds' lava (§12.3). Buckets, with their new aim (§7.6).
+20. *Read:* the lava front's cost.
+21. *Read:* fairness under a flood.
+
+**Block D. Independent, may fill gaps**
+22. The push (§8).
+23. The ghost's fluids (§13).
+
+**Block E. The end:** links and shots, the older bundle's check, the select fix, CI's pair, the laptop's parts, the documents, the merge with the user's go-ahead, production, the user's check in Firefox.
+
+| Block | Plan tasks (**estimate**) |
+|---|---|
+| A | 12-15 |
+| B | 6-8 |
+| C | 17-24 |
+| D | 4-5 |
+| E | 6-9 |
+
+The user's Firefox check of the water-order fix is still open. It joins this SP's final check, unless it is done before.
+
+## 18. Risks
+
+| Risk | Guard |
+|---|---|
+| The SP is the largest since SP7c, with one merge. | Blocks pushed green in order, and block C in five pushes. The cut line helps little (§19). |
+| An older build damages a new world, opened or imported. | §12.1, first task of block C, tested in Node and once on the real older bundle. |
+| Ticks for tools flood the sim. | §6.2 before §6.1; a dry paste must read 0. |
+| Lava on the shared cap slows water, or the reverse. | §9.7's rule; `F2` unchanged. |
+| Relighting many lava voxels at once makes a long tick. | §9.6's rule; a contact group in the bench row. |
+| Dry rooms break springs that must return. | The spring test of §6.4, with two springs side by side, and `springFall`. |
+| Drying removes water a player wants. | Only up to 2/8; four worked basins as tests; the user knows about shallow ponds. |
+| Reload changes the order of the two fluids, or of what waits. | §9.2 and §9.7's saved age, proved by `DT1` and the flood with a reload. |
+| A hole in an endless lava pool never closes, or a dry room in one fills. | §6.4's rule (b), found from the outside in; tests with the box open, walled, and holding the whole pool. |
+| Lava asks for ever beside water that never comes. | §10.2: only water that would really enter holds it back, and it is woken; a case in `F1.restTicks`. |
+| Lava never gets its turn under load. | §9.2: held-back lava asks for lava's steps only; two tests. |
+| CI passes 6:00. | §16.1's order and levers. |
+| A laptop session is lost to one fault. | §16.2. |
+| The rules grow too complex. | Lava has no search and no map. If a rule needs a second exception, it goes to the user as a simplification, not into the code. |
+
+## 19. The cut line, and what goes later
+
+**May be cut, in this order** (builder's call):
+1. the ghost's fluids → SP11. The user is told;
+2. lava over water makes stone (P1; the lava then rests on the water's surface, and hardens to cobblestone if water touches its side) → SP12. **Only with the user's word;**
+3. the current's push (U7) → SP12. **Only with the user's word.**
+
+A slipped item is written into the receiving SP's entry in the master, as M §10 asks. The three are about 5-6 of the 45-61 plan tasks, so the cut line cannot save a late block C.
+
+Never cut: ticks with their undo, dry rooms, torches, drying, moving lava with obsidian and cobblestone, the save guard.
+
+**Goes to the backlog now:** "lagos como Minecraft" (P5).
+
+**Handed to later SPs**
+- **SP8b:** the generated contacts turned to rock by the generator, with a version bump; `A2.contacts`' bound. Its lava lakes must place lava so that two neighbours cannot disagree (the settle reads 5 × 5).
+- **SP8c:** sounds of lava, of hardening, of a current.
+- **SP11:** the look of moving lava; the cost of its light on weak machines.
+- **SP12:** reactions beyond these three (the master names it for those beyond obsidian and cobblestone; stone is taken here).
+
+**Backlog entries this SP closes:** the slower undo, dry rooms, the frozen water after an Apply, the flood that never ends, the notes on columns left behind, pasted water's colour over air, "For SP7e's design", the shader gap in `select.ts`, and, once question A is answered, the world written by a newer build. *Read again and kept or closed:* the cut cave stream under load, the bucket's film, resting water that is not level.
+
+## 20. Review links for the user
+
+Each link opens at one place. "Known" places are in the repository's records. The others are picked by the scan of task 3 from fixed seeds, each with a written reading of what it must show before it goes on the list.
+
+| # | What to do | What to see | Place |
+|---|---|---|---|
+| 1 | Paste a block of water on a slope, then undo | it runs; the pasted cells go back | `springFall`'s hill, known |
+| 2 | Cut a box from the open sea | it fills again | open sea, seed 42, to pick |
+| 3 | Break a torch in a room under the sea, then a wall | dry; then the sea comes in | a small room saved in a test world, to build |
+| 4 | Let a stream into a corridor with torches | they go out one by one | `wallFront5`, known |
+| 5 | Pour and take a bucket at a big lake's shore, wait 40 s | no film | big rim, default (−1408, 33, 1526), known |
+| 6 | Stand in a stream and in a fall, then in a river | carried; not carried | `springFall` (−653, 105, −113), known; a river, to pick |
+| 7 | Open an endless lava pool and plug it; then cut a box from the pool | it pours, then recedes; the box is full again at once | to pick |
+| 8 | Open a small lava pool | it drains and leaves a glowing crust | to pick |
+| 9 | Pour a water bucket on a lava pool | obsidian on top, the water above it | to pick |
+| 10 | Touch a contact group in the abyss | it turns to rock from the touch | seed 42, x 96-191, z 0-95, known window |
+| 11 | A lava spring's fall into water | stone under it with lava on top; cobblestone where water touches the lava's side | to pick |
+| 12 | Open one of the user's older worlds | nothing moves by itself | the user's |
+
+## 21. Exit criteria
+
+| Criterion | Checked by |
+|---|---|
+| Links 1-12 show what they say | scripted readings and shots; the user in Firefox |
+| Every row of §15 within its bound, none loosened | metrics, quick and full |
+| The 68 goldens equal, `sp7e.registry` added, in Node, Bun, Chrome and Firefox | the golden tests; `?selftest=1` |
+| A dry paste with no fluid near schedules 0 ticks; the sealed water paste writes nothing and is quiet within 30 s; the undo within §6.2's figures | a test; the bench |
+| Lava rests in every case; volume exact with all counters | `F1` |
+| Reload in mid-flow, with lava and a timer, equals no reload | `DT1`; the flood with a reload |
+| The SP7f bundle refuses a new world, opened or imported, and leaves it unchanged | L8, its record committed; a Node test |
+| The full pass is green on the merge commit's `src/` | FP1-FP7 |
+| An older world opens with its blocks and stays still | integration test; the user |
+| Sim tick p95 ≤ 4 ms and within 1.3 × the baseline | L1, L2 |
+| G1 and G2 within bounds | L3-L6 |
+| CI at or under 6:00 on two cold full passes, 20 jobs, the wall written here | GitHub Actions |
+
+## 22. Amendments to other specs
+
+**Master (M)**
+- §4.11: lava's own rule; evaporation, in place of "layers of 1/8 kept"; reactions; the cap written as 256, not "8,192 to start"; activation covers paste, cut and move; offsets counted from multiples of 30; ticks dropped at the start of an Apply.
+- §4.12: Pipeline step 2 ("schedule none until SP7e") and Selection tool (a move's source; undo of a tool's step); the lava bucket; torches washed away.
+- D18: bulk edits wake fluids too.
+- §10, SP7e's entry: header, contents, deliverable, exit and cut line rewritten to this design. The "Received from" lines stay as history, each with its outcome. The false parts go: three "8k cap", "cap 14", "`A2.contacts` resolved", "a river's current carries you". Evaporation and the film enter the contents. "Lagos como Minecraft" points to the backlog.
+- §10, SP8b, SP8c, SP11 and SP12: the lines of §19. The save schema's version, where it is listed.
+
+**S5c:** §2.2, §2.4 (a spring's own voxel; endless lava that comes back in the edit; a source cell that held other fluid is left dry, also when untouched; the loose comparison); §14 (delivered, with 256 in place of 8k).
+**S7b:** "What was agreed" item 7: lava is thick; this replaces "same model as water, slower" (the user, 2026-12-24, "El b"). The same item's "Capas finas que se conservan": resting layers of 1/8 and 2/8 now dry (U6). Its proposal "undo that does not rewind moved water" stays, made precise by §6.3.
+**S7c:** D2 and §3.4 step 4 ("Thin layers stay": they dry, U6); §2.2 (bit 7 on lava; the walk reads it); §3.2 (the break's rule, also for lava, and refused while a lava pool's class is unknown); §3.7 (superseded); §6.1 (tools schedule; the lever); §6.3 and §6.4 (lava); §6.5 (tool steps); §8.1 (timers; the base of 30; the saved age; the clock after a load); §8.3 (when things are dropped, and that the resume keeps newer ticks); §17 (each SP7e note with its outcome).
+**S7d:** §9.1 (R-A' on lava); §9.3 and §18 (the film's outcome).
+**S5b, S7a:** the save schema's number, 7, and the import (§12.1).
+**S7f:** §6.1 (bit 6 on lava); §7.4 (the waking set covers lava and bulk edits).
+
+**The seven stale pins** in `test/arch/masterSpec.test.ts`, which hold the "8k" wording: lines **2126, 3606, 4600, 5219, 5255, 5324 and 5502**. Rewriting the entry also meets the pins at 1536, 3847, 4680 and 5512 ("schedule none until SP7e"), and those around 3614, 4327, 4608, 4623, 5207, 5319-5345, 5752-5790, 5886-5910, 6007, 6112-6128 and 6325. Keeping the "Received from" lines as history leaves most of them true.
+
+## 23. Not established
+
+Said so that nobody reads it as known:
+- that drying removes every film in the real sim (task 9);
+- what a paste costs with ticks (task 5);
+- that a cut in the open sea fills to the top, and how long it takes (task 6);
+- how much of a real small pool stays as crust (task 3);
+- how long the class searches make a large cut in an endless lava pool (task 17);
+- the light and mesh cost of a lava front (task 20);
+- that quick `persist-render` holds the lava files on a slow machine (§16.1);
+- how long a flood runs with drying on (`F2`); if it passes its limit, it goes to the user;
+- that the schema version moves nothing else (task 13);
+- how the push feels: it cannot be tried on a phone, which has no controls yet.
