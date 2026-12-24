@@ -20,8 +20,11 @@ import {
 } from '../tools/measureChrome';
 
 /**
- * The leg calibration (SP7d Task 26 Step 9: each unit alone on a fresh page), the source of every sentinel band but
- * L7-L14's, re-derived on SP7f's cells (SP7f §10) and pinned in `benchFiles.test.ts`, whose reads hold `assets/sp7f/`.
+ * The leg calibration (SP7d Task 26 Step 9: each unit alone on a fresh page), the source of the sentinel bands of every
+ * unit but L7-L14, except the edges of four parts (`mediumGpuMB`, `waterFancyGpuMs`, `floodMainP95`,
+ * `floodEditVisibleP95`) widened for the water-motion batch (proposed on 2026-12-24, the user's decision pending), whose
+ * source is in the header of `benchUnitBands.ts` and SP7f §17. L7-L14's bands come from SP7f's cells (SP7f §10, §17).
+ * `benchFiles.test.ts` reads every unit against `assets/sp7f/`.
  */
 const CALIBRATION = '../../docs/superpowers/specs/assets/sp7d/bench-iris-chrome-legs-L0-L6+L7-L14+LW+LR+L15.json';
 /** The gated whole-script cell measured on the same tree (bench2, SP7d Task 26 Step 8). */

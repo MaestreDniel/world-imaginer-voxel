@@ -16,7 +16,8 @@ const ASSETS_SP7C = new URL('../../docs/superpowers/specs/assets/sp7c/', import.
 /** SP7d's cells (SP7d spec §6.3, Task 26): a gated Iris Xe Chrome cell not re-measured since SP7d is read from here. */
 const ASSETS_SP7D = new URL('../../docs/superpowers/specs/assets/sp7d/', import.meta.url);
 /**
- * The gated Iris Xe Chrome cells re-measured on SP7f's code (SP7f spec §10, Task 23): a gated read takes
+ * The gated Iris Xe Chrome cells, re-measured on SP7f's code (SP7f spec §10, Task 23) and again on the water-motion
+ * batch's (14917ee0; SP7f spec §17, "After SP7f"), whose files these are now: a gated read takes
  * `assets/sp7f/<file>` when that file is committed there, else `assets/sp7d/<file>` (a cell that is not stale stays where
  * it was measured); older copies in `assets/sp7c/`, `assets/sp7b/`, `assets/sp7a/` and `assets/sp6b/` are not read.
  */
@@ -40,7 +41,7 @@ function enterFile(saved: readonly number[], over: Partial<EnterFileOf> = {}): E
 }
 
 describe('the committed browser files\' derived figures (SP5b spec §6.2; final review GOV-4)', () => {
-  test('the gated Iris Xe Chrome bench cell is read from assets/sp7f/, re-measured on SP7f\'s code (SP7f spec §10); a cell not re-measured falls back to assets/sp7d/', () => {
+  test('the gated Iris Xe Chrome bench cell is read from assets/sp7f/, re-measured on the water-motion batch\'s code (SP7f spec §10, §17); a cell not re-measured falls back to assets/sp7d/', () => {
     expect(existsSync(new URL('bench-iris-chrome.json', ASSETS_SP7F)), 'assets/sp7f/bench-iris-chrome.json (npm run measure:chrome -- --route bench --gpu iris)').toBe(true);
     expect(irisDir('bench-iris-chrome.json')).toBe(ASSETS_SP7F);
     expect(irisDir('no-such-cell.json')).toBe(ASSETS_SP7D);
@@ -251,7 +252,7 @@ describe('a leg run is never a gated cell (SP7d §6.2)', () => {
   });
 });
 
-describe('the sentinel bands on the committed cells (SP7f §10, §17; the other bands\' source is pinned in `measureChrome.test.ts`)', () => {
+describe('the sentinel bands on the committed cells (SP7f §10, §17; SP7d\'s calibration, the source of the other units\' bands but the four parts widened since, is pinned in `measureChrome.test.ts`)', () => {
   const legs = read<{ units: Record<BenchUnit, unknown>; firstRuns: Partial<Record<BenchUnit, unknown>> }>('bench-iris-chrome-legs-L0-L6+L7-L14+LW+LR+L15.json', ASSETS_SP7F);
   /** The whole script on the water-motion batch's code (SP7f §17, "After SP7f"): one of the twelve runs the widened parts come from. */
   const whole = read<unknown>('bench-iris-chrome.json', ASSETS_SP7F);

@@ -10,7 +10,8 @@ import { metricTest } from '../harness/metric';
 
 /**
  * G1's static cells (SP4a spec §9.1, §9.5, D24), every tier, milliseconds: read from the Chrome flight on the Iris Xe
- * re-measured on SP7f's code, `docs/superpowers/specs/assets/sp7f/flight-iris-chrome.json` (`npm run measure:chrome --
+ * re-measured on the water-motion batch's code (14917ee0; SP7f spec §17, "After SP7f"),
+ * `docs/superpowers/specs/assets/sp7f/flight-iris-chrome.json` (`npm run measure:chrome --
  * --route flight`, the `?flight=sp4a` route; SP4b spec §8.4; SP4c spec §8.4; SP5a spec §6.2; SP5b spec §6.2; SP5c spec
  * §10.4, D30; SP6a spec §10.6, D29; SP6b spec §12.6, D31; SP7a spec §13.6, D36: every G1 file re-measured into
  * `assets/sp7a/`; SP7b spec §13.4: every gated file re-measured into `assets/sp7b/`; SP7c spec §12.3: every gated file
@@ -28,8 +29,8 @@ import { metricTest } from '../harness/metric';
  *
  * G1's streaming cells (SP4b spec §8.2, §8.4, D23), every tier, a second call (`G1.streaming`): read from the committed
  * Iris Xe Chrome bench files `assets/sp7f/bench-iris-chrome.json` (the default pool) and `bench-iris-chrome-w4.json`
- * (4 workers), `npm run measure:chrome -- --route bench`, re-measured on SP7f's code (SP7f spec §10, `gatedDir`), both
- * recorded again on its final simulation (Task 25c; the flight and enter files stay the first session's, §17).
+ * (4 workers), `npm run measure:chrome -- --route bench`, re-measured on SP7f's code (SP7f spec §10, `gatedDir`) and
+ * again on the water-motion batch's, 14917ee0 (§17, "After SP7f"), as were the flight and enter files.
  * Each file's shape is checked first: route `bench=medium`, the renderer naming the Iris Xe, RegionBatch, RD 12, the default
  * profile, a cold driver shader cache (rulings R11), the window fullscreen at 1920 × 1080 with a 1920 × 1080 @ 1
  * viewport (final review GOV-4), 4 workers in the w4 file, the `gpuMB` breakdown fields,
@@ -209,9 +210,10 @@ import { metricTest } from '../harness/metric';
  * present, the w4 and Firefox bench files' `flood` blocks.
  *
  * Since SP7f (spec §10, Task 23) every gated Iris Xe Chrome read (the flight, the bench, the w4 bench and the enter
- * file) takes `assets/sp7f/<file>` when that file is committed there, the cell re-measured on SP7f's code, else
- * `assets/sp7d/<file>` (SP7d spec §6.3: a cell that is not stale stays where it was measured; `gatedDir`); SP7b's run
- * with the simulation distance at the RD (`BENCH_SIM_RD`, recorded, SP7b's worst case) stays in `assets/sp7b/`.
+ * file) takes `assets/sp7f/<file>` when that file is committed there, the cell re-measured on SP7f's code or later
+ * (the committed ones on the water-motion batch's, 14917ee0, SP7f spec §17, "After SP7f"), else `assets/sp7d/<file>`
+ * (SP7d spec §6.3: a cell that is not stale stays where it was measured; `gatedDir`); SP7b's run with the simulation
+ * distance at the RD (`BENCH_SIM_RD`, recorded, SP7b's worst case) stays in `assets/sp7b/`.
  */
 const ASSETS = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp4a/', import.meta.url));
 const ASSETS_SP6A = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp6a/', import.meta.url));
@@ -223,7 +225,10 @@ const ASSETS_SP7B = fileURLToPath(new URL('../../docs/superpowers/specs/assets/s
 const ASSETS_SP7C = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7c/', import.meta.url));
 /** SP7d's cells (SP7d spec §6.3, Task 26): a gated Iris Xe read not re-measured since SP7d, and `othersDir`'s second choice. */
 const ASSETS_SP7D = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7d/', import.meta.url));
-/** SP7f's cells (SP7f spec §10, Task 23): every gated Iris Xe read re-measured on SP7f's code, and `othersDir`'s first choice. */
+/**
+ * SP7f's cells (SP7f spec §10, Task 23): every gated Iris Xe read, re-measured on SP7f's code and again on the
+ * water-motion batch's (14917ee0; §17, "After SP7f"), and `othersDir`'s first choice.
+ */
 const ASSETS_SP7F = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7f/', import.meta.url));
 /**
  * Where a gated Iris Xe Chrome `file` is read (SP7f spec §10; the plan's reads): `assets/sp7f/` when the file is
