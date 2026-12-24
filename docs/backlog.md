@@ -14,6 +14,7 @@ Improvements noted for later. They belong to no SP spec; pick them up when conve
 
 ## Controls
 
+- **Touch controls (the user, 2026-12-24).** On a phone the published page opens and a tap breaks the block under the crosshair, but the player cannot move or turn the camera: every control was designed for a keyboard and a mouse. No SP has taken this. It needs its own design (moving, looking, breaking and placing, the hotbar and the menus on a small screen), and a first look at how the page runs on a phone, which nobody has measured.
 - **Configurable Ctrl+Z / Ctrl+Y for blocks** → master §10's SP10 entry ("Received from SP5c"), with SP5c's key map.
 
 ## Saved worlds
