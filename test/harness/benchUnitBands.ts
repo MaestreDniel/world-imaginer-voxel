@@ -41,7 +41,7 @@ import type { BenchUnit } from './browserMap.ts';
  * over-33 parts keep SP7d's bands, `xrayToggleMaxMs` with them, though the second run read it at 8.33 ms: one skipped
  * frame in one run is what the re-run is for. The other units kept SP7d's bands, which SP7f's readings are inside.
  *
- * Seven parts widened for the water-motion batch (proposed on 2026-12-24, the user's decision pending; SP7f spec §17,
+ * Seven parts widened for the water-motion batch (the user's approval, 2026-12-24; SP7f spec §17,
  * "After SP7f"): only those that at least one of twelve whole-script runs read out of band, on 2026-12-23 and 24, seven of
  * the batch's code (14917ee0) and five of the published code (aa842b92). Both codes read out of band, so the bands were
  * narrower than what this machine repeats. One of the twelve is committed (`assets/sp7f/bench-iris-chrome.json`); the
