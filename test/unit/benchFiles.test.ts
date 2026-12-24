@@ -251,18 +251,18 @@ describe('a leg run is never a gated cell (SP7d §6.2)', () => {
   });
 });
 
-describe('the sentinel bands on SP7f\'s cells (SP7f §10; the other bands\' source is pinned in `measureChrome.test.ts`)', () => {
+describe('the sentinel bands on the committed cells (SP7f §10, §17; the other bands\' source is pinned in `measureChrome.test.ts`)', () => {
   const legs = read<{ units: Record<BenchUnit, unknown>; firstRuns: Partial<Record<BenchUnit, unknown>> }>('bench-iris-chrome-legs-L0-L6+L7-L14+LW+LR+L15.json', ASSETS_SP7F);
-  /** The whole script recorded again on the final simulation (SP7f Task 25c), after L7-L14's band was derived from the one before it. */
+  /** The whole script on the water-motion batch's code (SP7f §17, "After SP7f"): one of the twelve runs the widened parts come from. */
   const whole = read<unknown>('bench-iris-chrome.json', ASSETS_SP7F);
 
-  test('L7-L14\'s band, re-derived on SP7f\'s first session: its first run alone and the whole script recorded since read in band; its second run misses only the X-ray toggle\'s one skipped frame, a frame part, whose band stays', () => {
+  test('L7-L14\'s band, re-derived on SP7f\'s first session and widened in three parts since: its first run alone and the committed whole script read in band; its second run misses only the X-ray toggle\'s one skipped frame, a frame part, whose band stays', () => {
     expect(unitBandVerdict('L7-L14', legs.firstRuns['L7-L14']).outside).toEqual([]);
     expect(unitBandVerdict('L7-L14', whole).outside).toEqual([]);
     expect(unitBandVerdict('L7-L14', legs.units['L7-L14']).outside).toEqual(['xrayToggleMaxMs']);
   });
 
-  test('every other unit, alone and in the whole script, reads inside the band SP7d\'s cells gave it', () => {
+  test('every other unit, alone and in the committed whole script, reads inside its band (SP7d\'s, widened in four parts since)', () => {
     for (const unit of BENCH_UNITS.filter((u) => u !== 'L7-L14')) {
       expect(unitBandVerdict(unit, legs.units[unit]).outside, `${unit} alone`).toEqual([]);
       expect(unitBandVerdict(unit, whole).outside, `${unit} in the whole script`).toEqual([]);

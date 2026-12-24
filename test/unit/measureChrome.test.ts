@@ -408,10 +408,10 @@ describe('the sentinel bands (SP7d §5.2)', () => {
     expect(unitBandVerdict('L15', setAt(whole, BENCH_PART_PATHS.floodTickP95!, 1.285)).outside).toEqual([]);
     expect(unitBandVerdict('L0-L6', setAt(whole, BENCH_PART_PATHS.mediumStreamOver33!, 1)).outside).toEqual([]);
     // A reading on a band's edge but for binary rounding is in band: the same 0.55 ms reads 0.5500000007 in bench2 and
-    // 0.5499999998 in SP7c's w4 cell (`cullMainMaxMs`, band [0.55, 0.59]); a reading a rounding step (0.001) past is not.
+    // 0.5499999998 in SP7c's w4 cell (`cullMainMaxMs`); a reading a rounding step (0.001) past is not.
     const [lo, hi] = BENCH_UNIT_BANDS['L7-L14'].cullMainMaxMs!;
     const l7 = pageOf(inside('L7-L14'));
-    expect(unitBandVerdict('L7-L14', setAt(l7, BENCH_PART_PATHS.cullMainMaxMs!, 0.5499999998137355)).outside).toEqual([]);
+    expect(unitBandVerdict('L7-L14', setAt(l7, BENCH_PART_PATHS.cullMainMaxMs!, lo - 1e-9)).outside).toEqual([]);
     expect(unitBandVerdict('L7-L14', setAt(l7, BENCH_PART_PATHS.cullMainMaxMs!, hi + 1e-9)).outside).toEqual([]);
     expect(unitBandVerdict('L7-L14', setAt(l7, BENCH_PART_PATHS.cullMainMaxMs!, lo - 0.001)).outside).toEqual(['cullMainMaxMs']);
     expect(unitBandVerdict('L7-L14', setAt(l7, BENCH_PART_PATHS.cullMainMaxMs!, hi + 0.001)).outside).toEqual(['cullMainMaxMs']);
