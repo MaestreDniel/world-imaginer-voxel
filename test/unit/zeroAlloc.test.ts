@@ -1695,6 +1695,32 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     albedo.dispose();
   }, TIMEOUT_MS);
 
+  test(`${N} frames of a RegionMesh's water sort grow the heap by less than 256 KB while the camera moves inside a column, and the same while it crosses a column border on every frame, two arenas put in order again each time (three's own update-range records aside)`, () => {
+    const albedo = createFlatColorArray();
+    const materials = createMaterialSystem({ variant: 'mesh', ao: true, smoothLight: true }, albedo);
+    const sections = createSectionRenderer('mesh', materials);
+    // Two regions along z, water on 16 columns of each.
+    for (let k = 0; k < 32; k++) sections.stage(fakePayload(2 * (k & 3), 2 * (k >> 2), [{ sy: 4, pass: 2, quads: 1 + (k % 5) }]), 1);
+    const unbounded = { exhausted: () => false, spend() {}, structural: () => true };
+    for (let i = 0; i < 100 && sections.pump(unbounded, 0, 0, 0) > 0; i++);
+    const indices = sections.root.children.map((o) => (o as Mesh).geometry.getIndex()!);
+    expect(indices).toHaveLength(2);
+    let k = 0;
+    const still = allocationOver(() => { sections.sortTranslucent(40 + (k++ & 7), 100.5, 40.5); }, WARM_UP, ZERO_ALLOC_MAX);
+    expectAtRest(still);
+    const before = indices.map((a) => a.version);
+    // Three keeps an object per update range until its upload: one per arena reordered, as for every other write.
+    let marked = 0;
+    for (const a of indices) a.addUpdateRange = (_start, count) => { marked += count; };
+    const crossing = allocationOver(() => { sections.sortTranslucent((k++ & 1) === 0 ? 40.5 : 56.5, 100.5, 40.5); }, WARM_UP, ZERO_ALLOC_MAX);
+    expectAtRest(crossing);
+    expect(marked).toBeGreaterThan(0);
+    for (let i = 0; i < indices.length; i++) expect(indices[i]!.version - before[i]!).toBeGreaterThanOrEqual(crossing.calls - 1);
+    sections.dispose();
+    materials.dispose();
+    albedo.dispose();
+  }, TIMEOUT_MS);
+
   test(`${N} frame steps with a revealing manager and the eye in a revealing column (the masked readers: the eye's fluid, aim's DDA; a fake backend, its walks writing every water hop) grow the heap by less than the boxing budget of 256 B per tick (SP7b spec §7, D8)`, async () => {
     const f = await atRest();
     // Flying with SP5a's aim (the fixture's other tests may leave it walking); the eye in the fixture's water source at

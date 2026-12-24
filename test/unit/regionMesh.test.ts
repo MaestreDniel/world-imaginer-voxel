@@ -866,8 +866,8 @@ describe('RegionMesh\'s draw range under the X-ray (SP6b spec §7.4, §8.4, D24)
     r.setXray(true);
     xrayCheck('X on');
 
-    // An upload taking new spans (water, cutout and X-ray rows of a new column), one row per pump: each raises its
-    // arena's high water; the reveal comes with the last row.
+    // An upload taking new spans (water, cutout and X-ray rows of a new column), one row per pump: the cutout's raises its
+    // arena's high water; the reveal comes with the last row, and with it the water span's place in the draw order.
     const raised = [MESH_PASS_CUTOUT, MESH_PASS_TRANSLUCENT].map(twinCount);
     both((s) => s.stage(fakePayload(5, 0, [water(2, 2), { sy: 2, pass: 1, quads: 1 }, xray(2)]), 1));
     for (let k = 0; k < 2; k++) {
@@ -875,9 +875,10 @@ describe('RegionMesh\'s draw range under the X-ray (SP6b spec §7.4, §8.4, D24)
       expect(r.isRevealed(5, 0)).toBe(false);
       xrayCheck(`upload ${k}`);
     }
-    expect([MESH_PASS_CUTOUT, MESH_PASS_TRANSLUCENT].map(twinCount).map((n, k) => n - raised[k]!)).toEqual([6, 12]);
+    expect([MESH_PASS_CUTOUT, MESH_PASS_TRANSLUCENT].map(twinCount).map((n, k) => n - raised[k]!)).toEqual([6, 0]);
     both((s) => pumpAll(s));
     expect(r.isRevealed(5, 0)).toBe(true);
+    expect([MESH_PASS_CUTOUT, MESH_PASS_TRANSLUCENT].map(twinCount).map((n, k) => n - raised[k]!)).toEqual([6, 12]);
     xrayCheck('reveal');
 
     // A release of each pass's highest span (D's last row frees its ranges and lowers the high water).
@@ -1210,7 +1211,8 @@ describe('RegionMesh\'s swap (SP4c spec §5.3, D9)', () => {
     expect(log).toHaveLength(2);
     expect(counts(r)).toMatchObject({ columnsRemoving: 0, indices: indexSum([earlier, next]) });
 
-    // Two passes: each arena gets exactly its two ranges (prev's zeroed, the new written) in the swap's pump.
+    // Two passes: each arena gets exactly its two ranges (prev's zeroed, the new written) in the swap's pump. Water's new
+    // span takes the place the old one had in the draw order, so its two ranges overlap.
     const s = make();
     add(s, fakePayload(0, 0, [opaque(1, 1), water(1, 1)]));
     const arenas = [arenaOf(s, MESH_PASS_OPAQUE)!, arenaOf(s, MESH_PASS_TRANSLUCENT)!];
@@ -1221,8 +1223,16 @@ describe('RegionMesh\'s swap (SP4c spec §5.3, D9)', () => {
     expect(s.pump(fakeGate(1), 0, 0, 0)).toBe(1);
     expect(logs).toEqual([[], []]);
     expect(s.pump(fakeGate(1), 0, 0, 0)).toBe(1);
-    // Each pass: the old span at vertex 0 and index 0 (4 and 6), the new at vertex 4 and index 6 (8 and 12).
-    for (const l of logs) expect([...l].sort(byStart)).toEqual([{ start: 0, count: 6 }, { start: 6, count: 12 }]);
+    // Opaque: the old span at vertex 0 and index 0 (4 and 6), the new at vertex 4 and index 6 (8 and 12). Water: the same
+    // vertices, the new indices over the old ones' place, and nothing drawn beside them.
+    expect([...logs[0]!].sort(byStart)).toEqual([{ start: 0, count: 6 }, { start: 6, count: 12 }]);
+    const [was, is] = logs[1] as [{ start: number; count: number }, { start: number; count: number }];
+    expect(logs[1]).toHaveLength(2);
+    expect([was.count, is.count]).toEqual([6, 12]);
+    expect(is.start).toBeLessThanOrEqual(was.start);
+    expect(is.start + is.count).toBeGreaterThanOrEqual(was.start + was.count);
+    expect({ ...arenas[1]!.geometry.drawRange }).toEqual(is);
+    expect(Array.from((attributesOf(arenas[1]!)[2].array as Uint32Array).subarray(is.start, is.start + 12))).toEqual(rebased(fakePayload(0, 0, [water(4, 2)]), 4));
     expect(visibleIndices(s.root)).toBe(indexSum([two]));
     r.dispose();
     s.dispose();
@@ -1408,6 +1418,8 @@ describe('RegionMesh\'s reveal writes (SP7b spec §4.4, D20; the plan\'s Spec co
     }
     expect(Array.from(indexOf(m).subarray(i0, i0 + 6 * quads)), what).toEqual(want);
   };
+  /** The index place of column (0, 0)'s span of `quads` quads: the camera's column, so the last of the draw order. */
+  const lastSpan = (m: Mesh, quads: number): number => m.geometry.drawRange.start + m.geometry.drawRange.count - 6 * quads;
   /** max(index) < the arena's vertex count. */
   const expectInRange = (m: Mesh, what = ''): void => {
     const index = indexOf(m);
@@ -1420,11 +1432,11 @@ describe('RegionMesh\'s reveal writes (SP7b spec §4.4, D20; the plan\'s Spec co
   test('the reveal frame writes a second row\'s listed quads as six copies of that row\'s first vertex (never 0); writeRevealQuads rebases each quad by its row\'s first vertex, not the span\'s, with one update range per contiguous run and needsUpdate set; a slice with a quad past the row throws before writing; remove zeroes the span at once, and the manager drops the column', () => {
     const r = make();
     const m = wireReveal(r);
-    // A column first: the next column's span starts at vertex 8 and index 12.
+    // A column first: the next column's span starts at vertex 8, its indices after the first's.
     r.stage(fakePayload(1, 0, [water(3, 2)]), 1);
     pumpAll(r);
-    // Row 0: 3 quads, none listed (12 vertices, indices 12 … 29); row 1: 6 quads from vertex 20 (indices 30 … 65), its
-    // quads 1, 2 and 4 listed.
+    // Row 0: 3 quads, none listed (12 vertices, 18 indices); row 1: 6 quads from vertex 20 (36 indices), its quads 1, 2 and
+    // 4 listed.
     const listed: Listed[] = [
       { row: 1, quad: 1, show: revealKey(SELF, 0), hide: REVEAL_NEVER },
       { row: 1, quad: 2, show: revealKey(SELF, 0), hide: revealKey(SELF, 1) },
@@ -1435,8 +1447,10 @@ describe('RegionMesh\'s reveal writes (SP7b spec §4.4, D20; the plan\'s Spec co
     r.stage(p, 1);
     pumpAll(r);
     const a = arenaOf(r, MESH_PASS_TRANSLUCENT)!;
-    expectRow(a, 12, 8, orig, 0, 3, new Set());
-    expectRow(a, 30, 20, orig, 18, 6, new Set([1, 2, 4]));
+    const i0 = lastSpan(a, 9);
+    const i1 = i0 + 18;
+    expectRow(a, i0, 8, orig, 0, 3, new Set());
+    expectRow(a, i1, 20, orig, 18, 6, new Set([1, 2, 4]));
     expectInRange(a);
     const index = a.geometry.getIndex()!;
     uploaded(a);
@@ -1445,25 +1459,25 @@ describe('RegionMesh\'s reveal writes (SP7b spec §4.4, D20; the plan\'s Spec co
     const originals = Uint32Array.from([1, 2, 4].flatMap((q) => [...orig.subarray(18 + 6 * q, 24 + 6 * q)]));
     expect(r.writeRevealQuads(0, 0, 1, quads, 0, 3, originals)).toBe(true);
     // Rebased by vertex 20, the row's first (the span's is 8): quad 1's first index is 20 + 4.
-    expectRow(a, 30, 20, orig, 18, 6, new Set());
-    expect(indexOf(a)[36]).toBe(24);
-    expect(index.updateRanges).toEqual([{ start: 36, count: 12 }, { start: 54, count: 6 }]);
+    expectRow(a, i1, 20, orig, 18, 6, new Set());
+    expect(indexOf(a)[i1 + 6]).toBe(24);
+    expect(index.updateRanges).toEqual([{ start: i1 + 6, count: 12 }, { start: i1 + 24, count: 6 }]);
     expect(index.version).toBeGreaterThan(version);
     expectInRange(a);
     // Hidden again: six copies of vertex 20, never 0; row 0 untouched.
     expect(r.writeRevealQuads(0, 0, 1, quads, 1, 2, null)).toBe(true);
-    expectRow(a, 30, 20, orig, 18, 6, new Set([2, 4]));
-    expectRow(a, 12, 8, orig, 0, 3, new Set());
+    expectRow(a, i1, 20, orig, 18, 6, new Set([2, 4]));
+    expectRow(a, i0, 8, orig, 0, 3, new Set());
     const before = Array.from(indexOf(a));
     expect(() => r.writeRevealQuads(0, 0, 1, Uint32Array.of(1, 6), 0, 2, originals)).toThrow(RangeError);
     expect(Array.from(indexOf(a))).toEqual(before);
     r.remove(0, 0);
-    expect(Array.from(indexOf(a).subarray(12, 66))).toEqual(new Array<number>(54).fill(0));
+    expect(Array.from(indexOf(a).subarray(i0, i0 + 54))).toEqual(new Array<number>(54).fill(0));
     expect(r.writeRevealQuads(0, 0, 1, quads, 0, 3, originals)).toBe(false);
     m.setLive(true);
     m.step(0.25, 8, 8);
     expect(m.writesThisFrame).toBe(0);
-    expect(Array.from(indexOf(a).subarray(12, 66))).toEqual(new Array<number>(54).fill(0));
+    expect(Array.from(indexOf(a).subarray(i0, i0 + 54))).toEqual(new Array<number>(54).fill(0));
     r.dispose();
   });
 
@@ -1479,12 +1493,12 @@ describe('RegionMesh\'s reveal writes (SP7b spec §4.4, D20; the plan\'s Spec co
     revealNeighbours(r, 0, 0, ['0,0', '1,1']);
     pumpAll(r);
     const a = arenaOf(r, MESH_PASS_TRANSLUCENT)!;
-    expectRow(a, 6144, 4096, orig, 0, 59, revealFallHidden(30, -1));
+    expectRow(a, lastSpan(a, 59), 4096, orig, 0, 59, revealFallHidden(30, -1));
     m.setLive(true);
     for (let h = 0; h <= 10; h++) {
       m.step(0.25, 8, 8);
       expect(m.writesThisFrame, `hop ${h}`).toBe(h === 0 ? 2 : 3);
-      expectRow(a, 6144, 4096, orig, 0, 59, revealFallHidden(30, h), `hop ${h}`);
+      expectRow(a, lastSpan(a, 59), 4096, orig, 0, 59, revealFallHidden(30, h), `hop ${h}`);
       expectInRange(a, `hop ${h}`);
     }
     // F leaves; a column of 12,288 vertices fits in no free range but in the free 40 %: the pump compacts mid-reveal.
@@ -1493,11 +1507,11 @@ describe('RegionMesh\'s reveal writes (SP7b spec §4.4, D20; the plan\'s Spec co
     r.stage(fakePayload(3, 3, [water(1, 1024), water(2, 1024), water(3, 1024)]), 1);
     r.pump(fakeGate(32), 0, 0, 0);
     expect(counts(r).lastStructural).toBe('compact');
-    expectRow(a, 0, 0, orig, 0, 59, revealFallHidden(30, 10), 'compacted');
+    expectRow(a, lastSpan(a, 59), 0, orig, 0, 59, revealFallHidden(30, 10), 'compacted');
     expectInRange(a, 'compacted');
     m.step(0.25, 8, 8);
     expect(m.writesThisFrame).toBe(3);
-    expectRow(a, 0, 0, orig, 0, 59, revealFallHidden(30, 11), 'hop 11');
+    expectRow(a, lastSpan(a, 59), 0, orig, 0, 59, revealFallHidden(30, 11), 'hop 11');
     expectInRange(a, 'hop 11');
     // A growth (under 40 % free) copies the arrays into a new geometry: the state persists and the next write lands.
     pumpAll(r);
@@ -1505,13 +1519,14 @@ describe('RegionMesh\'s reveal writes (SP7b spec §4.4, D20; the plan\'s Spec co
     r.pump(fakeGate(32), 0, 0, 0);
     expect(counts(r).lastStructural).toBe('grow');
     expect(a.geometry.getAttribute('position').count).toBeGreaterThan(16_384);
-    expectRow(a, 0, 0, orig, 0, 59, revealFallHidden(30, 11), 'grown');
+    expectRow(a, lastSpan(a, 59), 0, orig, 0, 59, revealFallHidden(30, 11), 'grown');
     expectInRange(a, 'grown');
     m.step(0.25, 8, 8);
-    expectRow(a, 0, 0, orig, 0, 59, revealFallHidden(30, 12), 'hop 12');
+    expectRow(a, lastSpan(a, 59), 0, orig, 0, 59, revealFallHidden(30, 12), 'hop 12');
     expectInRange(a, 'hop 12');
+    const i0 = lastSpan(a, 59);
     r.remove(0, 0);
-    expect(Array.from(indexOf(a).subarray(0, 354))).toEqual(new Array<number>(354).fill(0));
+    expect(Array.from(indexOf(a).subarray(i0, i0 + 354))).toEqual(new Array<number>(354).fill(0));
     m.step(0.25, 8, 8);
     expect(m.writesThisFrame).toBe(0);
     r.dispose();
@@ -1528,15 +1543,18 @@ describe('RegionMesh\'s reveal writes (SP7b spec §4.4, D20; the plan\'s Spec co
     m.setLive(true);
     for (let h = 0; h <= 40; h++) m.step(0.25, 8, 8);
     const a = arenaOf(r, MESH_PASS_TRANSLUCENT)!;
-    expectRow(a, 0, 0, oldOrig, 0, 119, revealFallHidden(60, 40));
-    // The replacement lists the same fall in its second row: its water span beside the old one, at vertex 476, index 714.
+    expectRow(a, lastSpan(a, 119), 0, oldOrig, 0, 119, revealFallHidden(60, 40));
+    // The replacement lists the same fall in its second row: its water vertices beside the old ones, from 476, its indices in
+    // the old ones' place in the draw order.
     const next = revealPayload(0, 0, [opaque(2, 3), water(5, 119)], fall(60, 1));
     const orig = next.index.slice();
     r.stage(next, 2);
     expect(r.pump(fakeGate(32), 0, 0, 0)).toBe(2);
     expect(r.isRevealed(0, 0)).toBe(true);
-    expectRow(a, 714, 476, orig, 18, 119, revealFallHidden(60, 40), 'the swap');
-    expect(Array.from(indexOf(a).subarray(0, 714))).toEqual(new Array<number>(714).fill(0));
+    expectRow(a, lastSpan(a, 119), 476, orig, 18, 119, revealFallHidden(60, 40), 'the swap');
+    // The old span is gone: nothing but the new one's 714 indices is drawn or left in the buffer.
+    expect(a.geometry.drawRange.count).toBe(714);
+    expect(indexOf(a).filter((x, k) => x !== 0 && (k < lastSpan(a, 119) || k >= lastSpan(a, 119) + 714))).toHaveLength(0);
     expectInRange(a, 'the swap');
     expectInRange(arenaOf(r, MESH_PASS_OPAQUE)!, 'the swap (opaque)');
     // The same frame: prev's rows released, then a column of 15,600 vertices that fits in no free range compacts.
@@ -1544,13 +1562,365 @@ describe('RegionMesh\'s reveal writes (SP7b spec §4.4, D20; the plan\'s Spec co
     r.stage(fakePayload(2, 2, [water(7, 3900)]), 1);
     r.pump(fakeGate(32), 0, 0, 0);
     expect(counts(r).lastStructural).toBe('compact');
-    expectRow(a, 0, 0, orig, 18, 119, revealFallHidden(60, 40), 'compacted');
+    expectRow(a, lastSpan(a, 119), 0, orig, 18, 119, revealFallHidden(60, 40), 'compacted');
     expectInRange(a, 'compacted');
     m.step(0.25, 8, 8);
     expect(m.writesThisFrame).toBe(3);
-    expectRow(a, 0, 0, orig, 18, 119, revealFallHidden(60, 41), 'hop 41');
+    expectRow(a, lastSpan(a, 119), 0, orig, 18, 119, revealFallHidden(60, 41), 'hop 41');
     expectInRange(a, 'hop 41');
     r.dispose();
+  });
+});
+
+describe('RegionMesh\'s water draw order: columns back to front from the camera\'s column', () => {
+  const make = (): SectionRenderer => createSectionRenderer('mesh', system('mesh'));
+  const waterArenas = (r: SectionRenderer): Mesh[] =>
+    regionObjects(r.root).filter((m) => passOf(m) === MESH_PASS_TRANSLUCENT).sort((a, b) => a.renderOrder - b.renderOrder);
+  const colKeyOf = (cx: number, cz: number): string => `${cx},${cz}`;
+  /** The camera's scene position over the middle of column (cx, cz). */
+  const look = (r: SectionRenderer, cx: number, cz: number): void => r.sortTranslucent(16 * cx + 8, 100, 16 * cz + 8);
+  /** Brute force: the farthest ring first (|cx − ccx| + |cz − ccz|), then cz, then cx. */
+  const backToFront = (ccx: number, ccz: number) => (a: ColumnMeshPayload, b: ColumnMeshPayload): number => {
+    const ring = (p: ColumnMeshPayload): number => Math.abs(p.cx - ccx) + Math.abs(p.cz - ccz);
+    return ring(b) - ring(a) || a.cz - b.cz || a.cx - b.cx;
+  };
+  let serial = 0;
+  /** A payload whose vertices carry a word of its own (its serial and the row), so an old mesh never passes for a new one. */
+  const own = (cx: number, cz: number, rows: FakeRow[]): ColumnMeshPayload => {
+    const p = fakePayload(cx, cz, rows);
+    const id = ++serial;
+    for (let o = 0, r = 0; o < p.rows.length; o += ROW_INTS, r++) p.data.fill(32 * id + r, p.rows[o + 2]!, p.rows[o + 2]! + p.rows[o + 3]!);
+    return p;
+  };
+  /** The arena's non-degenerate triangles in draw order, six numbers each: the first corner's x, y, z, the three words. */
+  const drawn = (m: Mesh): number[] => {
+    const [position, data, index] = attributesOf(m);
+    const { start, count } = m.geometry.drawRange;
+    const out: number[] = [];
+    for (let k = start; k + 2 < start + count; k += 3) {
+      const [a, b, c] = [index.array[k]!, index.array[k + 1]!, index.array[k + 2]!];
+      if (a === b && b === c) continue;
+      out.push(position.array[4 * a]!, position.array[4 * a + 1]!, position.array[4 * a + 2]!, data.array[a]!, data.array[b]!, data.array[c]!);
+    }
+    return out;
+  };
+  /** The same numbers for the water of `ps`, in this order, each column's rows and quads as its payload has them. */
+  const wanted = (ps: readonly ColumnMeshPayload[]): number[] => {
+    const out: number[] = [];
+    for (const { p, o } of rowsOf(ps, MESH_PASS_TRANSLUCENT)) {
+      const [sy, vs, is, ic] = [p.rows[o]!, p.rows[o + 2]!, p.rows[o + 4]!, p.rows[o + 5]!];
+      for (let k = is; k < is + ic; k += 3) {
+        const [a, b, c] = [vs + p.index[k]!, vs + p.index[k + 1]!, vs + p.index[k + 2]!];
+        out.push(
+          p.position[4 * a]! + 128 * (p.cx & 7), p.position[4 * a + 1]! + 128 * sy, p.position[4 * a + 2]! + 128 * (p.cz & 7),
+          p.data[a]!, p.data[b]!, p.data[c]!,
+        );
+      }
+    }
+    return out;
+  };
+  /** Every water arena draws exactly the shown columns' water, back to front from column (ccx, ccz). */
+  const expectOrder = (r: SectionRenderer, shown: Iterable<ColumnMeshPayload>, ccx: number, ccz: number, what: string): void => {
+    const all = [...shown].sort(backToFront(ccx, ccz));
+    let n = 0;
+    for (const m of waterArenas(r)) {
+      const got = drawn(m);
+      const want = wanted(all.filter((p) => regionOf(p.cx, p.cz).join() === regionKey(m)));
+      n += want.length;
+      let bad = got.length === want.length ? -1 : Math.min(got.length, want.length);
+      for (let k = 0; k < Math.min(got.length, want.length); k++) if (got[k] !== want[k]) { bad = k; break; }
+      expect(bad, `${what}: ${m.name} differs at ${bad} (${got.length} numbers, ${want.length} wanted)`).toBe(-1);
+    }
+    expect(n, `${what}: water without an arena`).toBe(wanted(all).length);
+  };
+  const versions = (r: SectionRenderer): Record<string, number> =>
+    Object.fromEntries(waterArenas(r).map((m) => [regionKey(m), m.geometry.getIndex()!.version]));
+  /** One quad of water on every column of the regions rx0 … rx1, rz0 … rz1. */
+  const sea = (r: SectionRenderer, rx0: number, rx1: number, rz0: number, rz1: number): ColumnMeshPayload[] => {
+    const ps: ColumnMeshPayload[] = [];
+    for (let cz = 8 * rz0; cz < 8 * rz1 + 8; cz++) for (let cx = 8 * rx0; cx < 8 * rx1 + 8; cx++) ps.push(own(cx, cz, [water(4, 1)]));
+    for (const p of ps) r.stage(p, 1);
+    pumpAll(r);
+    r.revealAll();
+    return ps;
+  };
+
+  test('remeshes in any sequence and of any size leave the order as it was: a column that is not remeshed keeps its place among the others', () => {
+    const r = make();
+    const at: ReadonlyArray<readonly [number, number]> = [[0, 0], [3, 1], [7, 7], [1, 6], [5, 2], [2, 2]];
+    const shown = new Map<string, ColumnMeshPayload>();
+    const put = (cx: number, cz: number, quads: number): void => {
+      const p = own(cx, cz, [water(3, quads), opaque(4, 1), water(9, 1 + (quads % 4))]);
+      r.stage(p, 1);
+      pumpAll(r);
+      shown.set(colKeyOf(cx, cz), p);
+    };
+    look(r, 2, 3);
+    for (const [cx, cz] of at) put(cx, cz, 5);
+    expectOrder(r, shown.values(), 2, 3, 'loaded');
+    let k = 0;
+    for (const seq of [[0, 1, 2, 3, 4, 5], [5, 4, 3, 2, 1, 0], [3, 3, 3, 0, 5, 1], [2, 0, 4, 0, 2, 4]]) {
+      for (const i of seq) {
+        put(at[i]![0], at[i]![1], [1, 40, 7, 200, 3, 90, 12][k++ % 7]!);
+        // At once, and after the frame's step.
+        expectOrder(r, shown.values(), 2, 3, `remesh ${k}`);
+        look(r, 2, 3);
+        expectOrder(r, shown.values(), 2, 3, `remesh ${k}, a frame`);
+      }
+    }
+    r.dispose();
+  });
+
+  test('back to front from every side of a region and from every column inside it, floating origin included', () => {
+    const r = make();
+    const ps = sea(r, -1, -1, 2, 2);
+    for (let cz = 13; cz <= 26; cz++) {
+      for (let cx = -11; cx <= 2; cx++) {
+        look(r, cx, cz);
+        expectOrder(r, ps, cx, cz, `from (${cx}, ${cz})`);
+      }
+    }
+    // The camera comes in scene coordinates: the same column after a move of the floating origin, and each side of a border.
+    r.setOrigin(-512, 0, 512);
+    r.sortTranslucent(-16 * 3 + 0.01 + 512, 100, 16 * 20 + 15.99 - 512);
+    expectOrder(r, ps, -3, 20, 'the origin moved');
+    r.sortTranslucent(-16 * 3 - 0.01 + 512, 100, 16 * 20 + 16.01 - 512);
+    expectOrder(r, ps, -4, 21, 'over both borders');
+    r.dispose();
+  });
+
+  test('along any ray from the camera, across regions too, every column is drawn after all the columns behind it (the region order and the column order together)', () => {
+    const r = make();
+    sea(r, -1, 1, -1, 1);
+    let s = 7;
+    const rnd = (): number => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
+    let crossed = 0;
+    for (let c = 0; c < 60; c++) {
+      const x = -128 + 384 * rnd();
+      const z = -128 + 384 * rnd();
+      r.sortTranslucent(x, 100, z);
+      const rank = new Map<string, number>();
+      for (const m of waterArenas(r)) {
+        const t = drawn(m);
+        for (let k = 0; k < t.length; k += 6) {
+          rank.set(colKeyOf(8 * (m.userData['rx'] as number) + Math.floor(t[k]! / 128), 8 * (m.userData['rz'] as number) + Math.floor(t[k + 2]! / 128)), rank.size);
+        }
+      }
+      expect(rank.size).toBe(576);
+      for (let j = 0; j < 40; j++) {
+        const yaw = 2 * Math.PI * rnd();
+        let last = colKeyOf(Math.floor(x / 16), Math.floor(z / 16));
+        for (let d = 0; d < 560; d += 0.25) {
+          const key = colKeyOf(Math.floor((x + d * Math.cos(yaw)) / 16), Math.floor((z + d * Math.sin(yaw)) / 16));
+          if (key === last) continue;
+          if (!rank.has(key)) break;
+          if (!(rank.get(key)! < rank.get(last)!)) expect.fail(`from (${x}, ${z}) at ${yaw}: ${key} is drawn after ${last}, which is in front of it`);
+          crossed++;
+          last = key;
+        }
+      }
+    }
+    expect(crossed).toBeGreaterThan(20_000);
+    r.dispose();
+  });
+
+  test('crossing a column border rewrites only the regions with columns on both sides of it, and only between their first and last changed columns; a region border and a move inside a column rewrite nothing', () => {
+    const r = make();
+    const ps = sea(r, -1, 1, -1, 1);
+    look(r, 2, 3);
+    for (const m of waterArenas(r)) uploaded(m);
+    const changed = (move: () => void): string[] => {
+      const before = versions(r);
+      move();
+      const after = versions(r);
+      return Object.keys(after).filter((k) => after[k] !== before[k]).sort();
+    };
+    expect(changed(() => look(r, 3, 3))).toEqual(['0,-1', '0,0', '0,1']);
+    expectOrder(r, ps, 3, 3, 'x 2 to 3');
+    expect(changed(() => look(r, 3, 4))).toEqual(['-1,0', '0,0', '1,0']);
+    expectOrder(r, ps, 3, 4, 'z 3 to 4');
+    // From (0, 0) to (1, 0) the farthest column, (7, 7), stays first: the one range written starts after its 6 indices.
+    look(r, 0, 0);
+    const middle = arenaOf(r, MESH_PASS_TRANSLUCENT)!;
+    uploaded(middle);
+    look(r, 1, 0);
+    const ranges = middle.geometry.getIndex()!.updateRanges;
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0]!.start).toBeGreaterThanOrEqual(middle.geometry.drawRange.start + 6);
+    expectOrder(r, ps, 1, 0, 'x 0 to 1');
+    look(r, 7, 4);
+    // From x 7 to 8: region 0's columns stay on one side, and so do region 1's.
+    expect(changed(() => look(r, 8, 4))).toEqual([]);
+    expectOrder(r, ps, 8, 4, 'x 7 to 8');
+    expect(changed(() => {
+      for (let k = 0; k < 16; k++) r.sortTranslucent(128 + k, 60 + 10 * k, 64 + 15.9 - k);
+    })).toEqual([]);
+    // Two columns, both in front of the camera from either place: the view of the region changes, its order does not.
+    const two = make();
+    for (const [cx, cz] of [[5, 0], [6, 0]] as const) two.stage(own(cx, cz, [water(4, 2)]), 1);
+    pumpAll(two);
+    look(two, 1, 0);
+    const before = versions(two);
+    look(two, 3, 0);
+    expect(versions(two)).toEqual(before);
+    r.dispose();
+    two.dispose();
+  });
+
+  test('nothing is written while nothing changes: 60 frames, a remesh of terrain only and a water column still uploading leave the water index and its draw range as they are', () => {
+    const r = make();
+    sea(r, 0, 1, 0, 0);
+    look(r, 4, 4);
+    for (const m of waterArenas(r)) uploaded(m);
+    const before = versions(r);
+    for (let f = 0; f < 60; f++) {
+      r.pump(fakeGate(32), 4, 4, 6 * f);
+      look(r, 4, 4);
+    }
+    const drawnRanges = waterArenas(r).map((m) => ({ ...m.geometry.drawRange }));
+    r.stage(own(20, 20, [opaque(2, 3)]), 1);
+    pumpAll(r);
+    // A larger replacement of a shown column, all but its last row uploaded: not shown yet, so it has no place yet.
+    r.stage(own(3, 3, [water(2, 1200), water(3, 1200), water(4, 1)]), 2);
+    expect(r.pump(fakeGate(2), 3, 3, 0)).toBe(2);
+    look(r, 4, 4);
+    expect(versions(r)).toEqual(before);
+    expect(waterArenas(r).map((m) => ({ ...m.geometry.drawRange }))).toEqual(drawnRanges);
+    for (const m of waterArenas(r)) expect(m.geometry.getIndex()!.updateRanges).toEqual([]);
+    r.dispose();
+  });
+
+  test('a reveal writes its own quads and moves nothing; a border crossed mid-reveal carries the hidden quads along, and the next write lands at the moved row', () => {
+    const r = make();
+    const m = wireReveal(r);
+    r.stage(own(1, 0, [water(3, 2)]), 1);
+    r.stage(own(3, 0, [water(3, 5)]), 1);
+    const p = revealPayload(0, 0, [water(5, 59)], revealFall(SELF, 30));
+    r.stage(p, 1);
+    revealNeighbours(r, 0, 0, ['0,0', '1,0']);
+    pumpAll(r);
+    look(r, 2, 0);
+    const a = waterArenas(r)[0]!;
+    const index = a.geometry.getIndex()!;
+    m.setLive(true);
+    for (let h = 0; h <= 5; h++) {
+      uploaded(a);
+      m.step(0.25, 8, 8);
+      const ranges = index.updateRanges.map((x) => ({ ...x }));
+      look(r, 2, 0);
+      expect(index.updateRanges, `hop ${h}`).toEqual(ranges);
+      expect(ranges.reduce((n, x) => n + x.count, 0), `hop ${h}`).toBe(6 * m.writesThisFrame);
+    }
+    // A fall of 30 hops at hop h shows h + 1 sides and one cap: two triangles each.
+    const fallTriangles = (h: number): number => 2 * (h + 2);
+    const columnsOf = (): number[] => {
+      const t = drawn(a);
+      const out: number[] = [];
+      for (let k = 0; k < t.length; k += 6) if (out[out.length - 1] !== Math.floor(t[k]! / 128)) out.push(Math.floor(t[k]! / 128));
+      return out;
+    };
+    expect(columnsOf()).toEqual([0, 1, 3]);
+    expect(drawn(a).length / 6).toBe(4 + 10 + fallTriangles(5));
+    look(r, 0, 0);
+    expect(columnsOf()).toEqual([3, 1, 0]);
+    expect(drawn(a).length / 6).toBe(4 + 10 + fallTriangles(5));
+    m.step(0.25, 8, 8);
+    expect(columnsOf()).toEqual([3, 1, 0]);
+    expect(drawn(a).length / 6).toBe(4 + 10 + fallTriangles(6));
+    r.dispose();
+  });
+
+  test('an arena that draws nothing (its region culled, the X-ray on) is not reordered, and is in order the frame it is drawn again', () => {
+    const r = make();
+    const ps = sea(r, 0, 1, 0, 0);
+    r.culler.setRadius(1);
+    r.culler.setCamera(8.5, 100.5, 8.5);
+    let now = 0;
+    const frame = (cx: number, cz: number): void => {
+      r.culler.frame(now += 16, Number.POSITIVE_INFINITY, null, 0);
+      look(r, cx, cz);
+    };
+    frame(10, 2);
+    expect(arenaOf(r, MESH_PASS_TRANSLUCENT, 1)!.geometry.drawRange.count).toBe(0);
+    const before = versions(r);
+    frame(13, 5);
+    expect(versions(r)['1,0']).toBe(before['1,0']);
+    expect(versions(r)['0,0']).not.toBe(before['0,0']);
+    r.setCulling(false);
+    frame(13, 5);
+    expectOrder(r, ps, 13, 5, 'culling off');
+    r.setXray(true);
+    const on = versions(r);
+    frame(3, 1);
+    expect(versions(r)).toEqual(on);
+    r.setXray(false);
+    frame(3, 1);
+    expectOrder(r, ps, 3, 1, 'X-ray off');
+    r.dispose();
+  });
+
+  test('random uploads, swaps, removals, unstagings, camera and origin moves against the brute-force order, with growths and compactions; the buffer three holds after its uploads equals the array on every frame', () => {
+    const SEEDS = 2;
+    const kinds = new Set<string>();
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      let s = seed * 7919;
+      const rnd = (n: number): number => Math.floor(((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296) * n);
+      const r = make();
+      const staged = new Map<string, ColumnMeshPayload>();
+      const shown = new Map<string, ColumnMeshPayload>();
+      r.onColumnRevealed = (cx, cz) => shown.set(colKeyOf(cx, cz), staged.get(colKeyOf(cx, cz))!);
+      const gpu = new Map<BufferAttribute, { array: Uint32Array; version: number }>();
+      let [ccx, ccz, ox] = [0, 0, 0];
+      for (let step = 0; step < 150; step++) {
+        const [cx, cz] = [rnd(12) - 6, rnd(10)];
+        const key = colKeyOf(cx, cz);
+        const what = rnd(10);
+        if (what < 6) {
+          const quads = rnd(8) === 0 ? 700 + rnd(1400) : rnd(6) === 0 ? 0 : 1 + rnd(60);
+          const p = own(cx, cz, [water(2, quads), opaque(3, 1), ...(rnd(2) === 0 ? [water(8, 1 + rnd(20))] : [])]);
+          staged.set(key, p);
+          r.stage(p, step + 1);
+        } else if (what === 6) {
+          r.remove(cx, cz);
+          staged.delete(key);
+          shown.delete(key);
+        } else if (what === 7 && r.unstage(cx, cz)) {
+          const back = shown.get(key);
+          if (back === undefined) staged.delete(key);
+          else staged.set(key, back);
+        } else if (what === 8) {
+          [ccx, ccz] = [ccx + rnd(5) - 2, ccz + rnd(5) - 2];
+        } else if (rnd(4) === 0) {
+          ox = 512 * (rnd(3) - 1);
+          r.setOrigin(ox, 0, 0);
+        }
+        r.pump(rnd(3) === 0 ? fakeGate(1 + rnd(3)) : fakeGate(32), ccx, ccz, 0);
+        const kind = counts(r).lastStructural;
+        if (kind !== null) kinds.add(kind);
+        r.sortTranslucent(16 * ccx + rnd(16) - ox, 100, 16 * ccz + rnd(16));
+        expectOrder(r, shown.values(), ccx, ccz, `seed ${seed} step ${step}`);
+        for (const m of waterArenas(r)) {
+          const index = m.geometry.getIndex()!;
+          const array = index.array as Uint32Array;
+          const held = gpu.get(index);
+          if (held === undefined) gpu.set(index, { array: array.slice(), version: index.version });
+          else if (held.version !== index.version) {
+            if (index.updateRanges.length === 0) held.array.set(array);
+            for (const { start, count } of index.updateRanges) held.array.set(array.subarray(start, start + count), start);
+            held.version = index.version;
+          }
+          uploaded(m);
+          expect(Buffer.compare(Buffer.from(gpu.get(index)!.array.buffer), Buffer.from(array.buffer)), `seed ${seed} step ${step}: ${m.name} on the GPU`).toBe(0);
+        }
+      }
+      // Everything goes: the arenas draw nothing, and what was freed can be taken again.
+      for (const k of [...staged.keys(), ...shown.keys()]) r.remove(...(k.split(',').map(Number) as [number, number]));
+      pumpAll(r);
+      expect(waterArenas(r)).toEqual([]);
+      expect(r.gpuBytes()).toBe(0);
+      r.dispose();
+    }
+    expect([...kinds].sort()).toEqual(['compact', 'create', 'grow']);
   });
 });
 

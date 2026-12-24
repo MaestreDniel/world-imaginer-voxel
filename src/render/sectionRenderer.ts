@@ -187,7 +187,8 @@ export interface SectionRenderer {
   /**
    * Orders translucent geometry back to front from the camera at (camX, camY, camZ), given in the frame of
    * `camera.position`, that is relative to the current floating origin (ruling P17). A no-op on RegionBatch, where
-   * `BatchedMesh` sorts its instances itself; RegionMesh orders its regions by centre.
+   * `BatchedMesh` sorts its instances itself; RegionMesh orders its regions by centre and the water columns
+   * inside each from the camera's column.
    */
   sortTranslucent(camX: number, camY: number, camZ: number): void;
   /**

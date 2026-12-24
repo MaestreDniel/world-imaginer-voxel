@@ -144,7 +144,10 @@ export interface StagedColumn<R> {
    * out of every list, reachable only from here. Null otherwise, and always null on a revealed record.
    */
   prev: StagedColumn<R> | null;
-  /** Two renderer handles per row (RegionBatch: geometry and instance ids; RegionMesh: its index range), −1 for none. */
+  /**
+   * Two renderer handles per row, −1 for none (RegionBatch: geometry and instance ids; RegionMesh: its first index within
+   * the column's span, and its index count).
+   */
   readonly ids: Int32Array;
   /** The staging's bookkeeping: the score of the current pump, its slots in the lists, the pump that refused it. */
   score: number;
