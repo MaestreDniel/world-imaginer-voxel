@@ -18,46 +18,46 @@
   "pixelRatio": 1,
   "displayIntervalMs": 4.164999999999964,
   "load": {
-    "revealMs": 4552.179999999702,
+    "revealMs": 4483.670000001788,
     "stageMs": {
-      "T": 4157.840000001714,
-      "D": 4157.85000000149,
-      "L": 4166.140000000596,
-      "MESH": 4170.405000001192
+      "T": 4084.6949999928474,
+      "D": 4084.7099999934435,
+      "L": 4088.6799999922514,
+      "MESH": 4097.04999999702
     },
-    "mergeMs": 115.93500001169741,
+    "mergeMs": 111.67000010609627,
     "longTasks": {
       "count": 2,
-      "maxMs": 60
+      "maxMs": 62
     },
-    "first120MaxMs": 4.1850000000004
+    "first120MaxMs": 4.180000000000291
   },
   "frames": {
-    "count": 14399,
+    "count": 14396,
     "p50": 4.164999999999964,
     "p95": 4.164999999999964,
     "p99": 4.164999999999964,
-    "max": 8.329999999999927,
+    "max": 12.49499999999989,
     "over33": 0
   },
   "main": {
-    "p50": 0.8799999989569187,
-    "p95": 1.2949999999254942,
-    "max": 2.6799999997019768
+    "p50": 0.9300000071525574,
+    "p95": 1.3399999886751175,
+    "max": 2.634999990463257
   },
   "gpuMs": {
-    "p50": 1.41802,
-    "p95": 1.987031,
-    "samples": 14281
+    "p50": 1.393749,
+    "p95": 2.008489,
+    "samples": 14274
   },
   "drawCalls": {
     "max": 18,
-    "mean": 11.086672685603167
+    "mean": 11.086065573770492
   },
   "triangles": {
-    "max": 430311
+    "max": 430305
   },
-  "heapMB": 201.98489093780518,
+  "heapMB": 202.2508773803711,
   "sabMB": 119.78440856933594,
   "longFrames": [],
   "durationMs": 60000,
@@ -114,12 +114,12 @@
     35
   ],
   "measuredBy": "measureChrome",
-  "loadAvg1Before": 0.95,
-  "loadAvg1After": 1.23,
+  "loadAvg1Before": 0.98,
+  "loadAvg1After": 0.96,
   "chromeVersion": "Chrome/158.0.8127.107",
   "shaderCache": "cold",
   "ozonePlatform": "wayland",
-  "paceProbeMs": 4.199999999999932,
+  "paceProbeMs": 4.2000000000000455,
   "window": {
     "left": 0,
     "top": 0,
@@ -134,10 +134,10 @@
   },
   "consoleErrors": [],
   "provenance": {
-    "gitSha": "4606d2d9c197d7c73d5b93bec5f2127bfeb45646",
+    "gitSha": "14917ee023e02ffedd45c227ccf85b456d8d5b72",
     "dirty": true,
     "srcFingerprint": {
-      "flight": "40fbf6d4137a56ba"
+      "flight": "17cb30b2c56276cb"
     },
     "env": {
       "kernel": "7.0.0-48-generic",
