@@ -577,7 +577,7 @@ Not read here: the GPU cells and the frames (Task 23), and the smoke (Task 19 ra
 
 2026-12-22, 14:18 to 16:07, on 4606d2d9 (block 2 pushed, `GENERATOR_VERSION` 11, plus the fixes after it), the laptop left alone by the user, one run at a time. Before each run: AC on, PRIME on-demand, the session unlocked, eDP-1 primary at 240 Hz, the clock check (6 threads 4.10 GHz at 5 s, 3.10-4.10 at 14 s; 20 threads a mean of 2.35-2.42 GHz at 55-64 °C, once 2.83 at 70), a 1-minute load of at most 1.0 (0.86-0.99) and at least 11,950 MB of free memory. Chrome 158.0.8127.107 on the Iris Xe, native Wayland, a fresh profile, a cold shader cache, fullscreen 1920 × 1080; the pacing probe read 4.200 ms in every run kept.
 
-**History, in part.** The two bench cells, `sim-tick.json` and `test/baselines.json` were recorded again the same evening (The second session, below). What this subsection reads from them is the first session's, in those files as 4a5cf1a2 holds them; its flight, enter, leg and link files are the current ones.
+**History, in part.** The two bench cells, `sim-tick.json` and `test/baselines.json` were recorded again the same evening (The second session, below). What this subsection reads from them is the first session's, in those files as 4a5cf1a2 holds them; its leg and link files are the current ones, and its flight and enter files were until the water-motion batch recorded them again ("After SP7f", below).
 
 **A run refused.** The first `bench` (14:21) opened its window on the external display: the tool read a display interval of 7.000 ms, not 4.165 ± 0.05, refused and wrote nothing. It was run again at 15:45, after the Node passes, and that run is the cell.
 
@@ -878,9 +878,53 @@ Medium still had the fewest jumps in both tiers. About three quarters of what wa
 
 **Checks this makes stale.** The Chrome cells of `assets/sp7f/`, `sim-tick.json` and `test/baselines.json`. The six `frames-*` files are not in the selector's list; `wallFront5`'s view does change.
 
-> **TO FILL (the controller), the laptop session:** the Chrome cells and `sim.tick` measured again on this code, with the date and the commit; the `frames-*` files, measured again or left, and why; new review shots, if taken. _Pending._
+**The laptop session, 2026-12-23, 21:28 to 22:30, on 14917ee0,** and a comparison with the published code in the night after it. Before each run, as in SP7f's sessions: AC on, PRIME on-demand, the session unlocked, eDP-1 primary at 240 Hz and no external monitor, a healthy clock check, a 1-minute load of at most 1.0 and at least 11,357 MB of free memory. Chrome 158.0.8127.107 on the Iris Xe, native Wayland, a cold shader cache; the pacing probe read 4.200 ms. The load rose above 2 during the bench, w4 and enter runs, and the tool warned.
 
-> **TO FILL (the controller), CI:** the wall time of the branch's run and of `main`'s after the merge, with the run numbers and the longest job. _Pending._
+- *Its own bench cell was red, twice, so by the rule it failed.* The first run (21:30) had three gated frames over 33 ms: two in the stream (L1 149.9 ms, L3 145.8) and one in the paste (L12 158.3). The rule repeats a cell once, and a long frame that comes back is a failure (SP7b R12, SP7c R67). They came back (22:33): one in the stream (L1 145.8) and three in the paste (L12 149.9, 149.9 and 141.6). In six of the seven the main thread was idle (1.5-2.1 ms, and 0.9-1.8 in the frame before); the seventh, the first run's paste, came after a frame that held it for 159.5 ms. The two runs hold four more, on L11, L14 and LW, where no gate failed. The w4 run between them (21:43) has none but L0's first hover frame, which every run has.
+- *The comparison.* The user then approved a run of the published code (aa842b92) against this batch (14917ee0), alternated, the default bench only. The first, 22:52 to 00:31, eight runs: a fault in the script lost the results of six. The stream's figure is in all eight logs, 0 frames over 33 ms, and the two cells that were saved have no gated long frame. The second, 2026-12-24, 00:35 to 02:14, eight runs, four of each, all saved: no gated long frame in any.
+- *What it shows.* The stalls came in both evening runs of the default bench and in none of the later ones, as far as those were saved. The comparison shows no difference between the two versions. **The cause of the stalls is not shown.**
+- *Edit to visible under the flood* (`floodEditVisibleP95`), second comparison: 10.5-21.0 ms on the published code, 10.2-21.1 on this batch (limit 50).
+- *The committed files.* `bench-iris-chrome.json` is the first run of this batch's code in the second comparison (00:47 to 00:57). It was chosen before any result of that comparison was read: the first, not the best. The w4 bench, the flight, the enter route, `sim-tick.json` and `test/baselines.json` are the session's. The red runs are not committed. SP7f's own cells are in git: the bench cells and the Node files at da9925fd, the flight and enter at 4a5cf1a2.
+
+**G1 and G2** on the committed files (`g1.metric.ts`, 14 of 14), beside SP7f's last cells:
+
+| Part | SP7f | This batch | Limit |
+|---|---|---|---|
+| Static flight: p95, ms; draw calls; main p95, ms | 4.165; 18; 1.295 | 4.165; 18; 1.340 | 16.7; 100; 6 |
+| Streaming: p95, ms; over 33 ms; draw calls; main p95, ms; GPU, MB | 4.165; 0; 16; 2.780; 138.8 | 4.165; 0; 16; 2.735; 138.8 | 16.7; 0; 100; 6; 150 |
+| First load with 4 workers, ms | 6,114.2 | 6,073.4 | 7,000 |
+| Live: p95; over 33; GPU | 4.165; 0; 117.6 | 4.165; 0; 117.0 | 16.7; 0; 150 |
+| Caves: p95; over 33; main p95; culling mean and max, ms | 4.165; 0; 1.490; 0.021, 0.55 | 4.165; 0; 1.430; 0.020, 0.545 | 16.7; 0; 6; 1.0, 1.5 |
+| X-ray: p95; over 33; main p95; GPU; draw calls; toggle, ms | 4.165; 0; 1.930; 131.1; 8; 4.165 | 4.165; 0; 1.765; 130.9; 8; 4.165 | 16.7; 0; 6; 150; 100; 33 |
+| X-ray by biome: p95; over 33; colour toggle | 4.165; 0; 4.165 | 4.165; 0; 4.165 | 16.7; 0; 33 |
+| Water: Fancy's GPU, ms; Fancy p95; tier toggle; under water p95 | 0.296; 4.165; 4.165; 4.165 | 0.395; 4.165; 4.165; 4.165 | 1.2; 16.7; 33; 16.7 |
+| Reveal: p95; over 33; main p95; GPU | 4.165; 0; 2.735; 121.6 | 4.165; 0; 2.770; 121.9 | 16.7; 0; 6; 150 |
+| Flood: p95; over 33; main p95; tick p95; edit → visible p95 | 4.165; 0; 1.890; 1.475; 10.0 | 4.165; 0; 2.040; 1.380; 10.3 | 16.7; 0; 6; 4; 50 |
+| Enter: saved against unsaved | 1.018 | 1.009 | 1.10 |
+| G2, edit → visible p95, ms | 25.2 | 29.2 | 50 |
+| G2, flush: long frames added; p95 added; edit → visible added; edit → visible; reply, ms | 0; 0; −0.27; 21.1; 2.20 | 0; 0; −0.30; 21.1; 2.92 | 1; 4.17; 8.33; 50; 5 |
+| G2, paste: long frames, paste and sweep; p95 added; the house; the largest; a ghost slice, ms | 0, 0; 0; 155.3; 426.2; 2.21 | 0, 0; 0; 149.1; 426.6; 1.61 | 0, 0; 4.17; 500; 2,000; 4 |
+
+**Node.** The bench ran first against SP7f's baseline (22:04) and was green: `sim.tick` p50 0.708, p95 1.371, p99 1.834 ms, × 1.062. Then `npm run bench:record` (22:09) and three `npm run bench` in a row, all green (p95 1.361-1.389). `sim.tick` is recorded at p50 0.717, p95 1.393, p99 1.936 ms (limit 4), a ratio of 1,126,073: × 1.075 of SP7f's baseline, the highest row, and **× 1.263 of SP7d's** (891,605). Each record passed on its own, but the two together use most of the 1.3 that one bench allows; the absolute limit has room.
+
+**The sentinel bands: proposed on 2026-12-24, the user's decision pending.** They are data for leg runs, never a gate. The new bench cell reads two parts of L7-L14 out of band. It is not alone: twelve whole-script runs were saved, the session's two, two of the first comparison and eight of the second, and against the bands of SP7f all five of the published code read some part out, and six of the seven of this batch's. The proposal widens the seven parts below and no other. c is the unit alone's reading in SP7f's leg file, s the max − min over the twelve runs, and the band is c ± s joined with the old one, so no side gets narrower.
+
+| Unit | Part | Published code, 5 runs | This batch, 7 runs | c ± s | Old band | Proposed band |
+|---|---|---|---|---|---|---|
+| L0-L6 | `mediumGpuMB` | 138.761-140.406 | 138.278-140.454 | 138.784 ± 2.176 | 138.528-144.147 | 136.608-144.147 |
+| L7-L14 | `mediumLiveGpuMB` | 117.019-117.519 | 117.019-117.628 | 117.628 ± 0.609 | 117.040-118.217 | 117.019-118.238 |
+| L7-L14 | `cullMainMaxMs` | 0.550-0.570 | 0.545-0.565 | 0.570 ± 0.025 | 0.550-0.590 | 0.545-0.595 |
+| L7-L14 | `xrayGpuMB` | 130.908-131.018 | 130.905-131.294 | 131.112 ± 0.388 | 130.939-131.286 | 130.723-131.501 |
+| LW | `waterFancyGpuMs` | 0.057-0.620 | −0.005-0.472 | 0.476 ± 0.625 | 0.156-1.347 | 0-1.347 |
+| L15 | `floodMainP95` | 1.870-1.955 | 1.860-2.040 | 1.990 ± 0.180 | 1.885-2.455 | 1.810-2.455 |
+| L15 | `floodEditVisibleP95` | 10.460-21.010 | 10.045-21.130 | 10.155 ± 11.085 | 1.135-18.715 | 0-21.240 |
+
+- *Three readings stay out of band.* `waterFancyGpuMs` −0.005, because a band starts at 0 at the lowest. `cullMainMeanMs` 0.0189 on the published code: the rule gives the band it already has, 0.019-0.023. And `mediumLiveP95` 8.33 ms, one skipped frame, also on the published code: the frame-time and over-33 parts keep their bands, because one skipped frame is what they exist to catch.
+- *What it costs:* with a band that starts at 0, `waterFancyGpuMs` and `floodEditVisibleP95` no longer show a reading that is too low, only one that is too high.
+
+**Not measured again:** the six `frames-*` files. They read a still view with no edit, after the reveals, so no simulation runs and no column is drawn again; the colour changes a number per face, not the shader. No gate reads them. The leg file stays SP7f's too, and no gate reads it. No new review shots were taken.
+
+**CI.** The branch's run on 14917ee0, 51429799503: 23 jobs green, **5:27** created → updated (limit 6:00), the longest job fast `terrain-surface`, 286 s. It does not cover the measured files, the bands and this text, which came after it. `main`'s run after the merge: _pending_.
 
 **What it leaves** is in `docs/backlog.md`: the places where the water's colour still changes, an edit that can stay undrawn when an Apply drops its mesh and is undone, the flood that never ends, and the cut cave stream under load.
 
@@ -905,3 +949,5 @@ In SP7d's format: one line per change, naming TIGHTEN or LOOSEN and its approval
 - 2026-12-22 — SP7f Task 23g: sentinel band, L7-L14, derived again (the unit read out of band twice alone, in a healthy session; §17, The attended session) by SP7d's rule: the unit alone's second reading ± SP7d's spread for the part (its two Iris cells) × the calibration ratio, never narrower than the same-code spread over the first reading, the second and the whole script. mediumLiveGpuMB [116.453, 117.553] → [117.04, 118.217] (117.628 ± 0.588), caveMainP95 [1.266, 1.584] → [1.215, 1.605] (1.41 ± 0.195), cullMainMeanMs [0.018, 0.022] → [0.019, 0.023] (0.0208 ± 0.0013), cullMainMaxMs [0.55, 0.6] → [0.55, 0.59] (0.57 ± 0.02), xrayMainP95 [1.659, 1.861] → [1.631, 2.159] (1.895 ± SP7d's 0.27 × 0.977), xrayGpuMB [130.682, 131.043] → [130.939, 131.286] (131.112 ± 0.173); the draw calls read 8 everywhere; every frame-time and over-33 part keeps its band, xrayToggleMaxMs with them. Data for leg runs, never a gate.
 - 2026-12-22 — SP7f Task 23g: test/baselines.json and assets/sp7f/sim-tick.json re-recorded on SP7f's code (sim.tick p50 0.664 ms, p95 1.206, p99 1.701; × 1.169 of the old baseline, the highest; every row × 0.982-1.169 of its old ratio), not a gate change; no bound, sample or tolerance changed.
 - 2026-12-22 — SP7f Task 25c: test/baselines.json and assets/sp7f/sim-tick.json re-recorded on the final simulation, after Task 25a changed `src/sim/` (sim.tick p50 0.667 ms, p95 1.207, p99 1.695; × 1.175 of `origin/main`'s baseline, the highest; every row × 0.946-1.175 of its ratio there), not a gate change; no bound, sample, tolerance or sentinel band changed.
+- 2026-12-23 — the water-motion batch, after SP7f: test/baselines.json and assets/sp7f/sim-tick.json re-recorded on its code, 14917ee0, after `src/sim/` and `src/mesh/` changed (sim.tick p50 0.717 ms, p95 1.393, p99 1.936; × 1.075 of SP7f's baseline, the highest; every row × 0.916-1.075 of its ratio there). The drift since SP7d's baseline (76a7c189) is × 1.263 for sim.tick, the highest, and × 0.924-1.092 for every other row. Not a gate change: the limits stay 1.3 × the baseline and 4 ms.
+- 2026-12-24 — the water-motion batch, after SP7f: sentinel bands, seven parts wider (**proposed on 2026-12-24, the user's decision pending**; §17, "After SP7f"), only those that one of twelve whole-script runs read out of band, on this batch's code or on the published one: c, the unit alone's reading in SP7f's leg file, ± s, the max − min over the twelve, joined with the band before. mediumGpuMB [138.528, 144.147] → [136.608, 144.147], mediumLiveGpuMB [117.04, 118.217] → [117.019, 118.238], cullMainMaxMs [0.55, 0.59] → [0.545, 0.595], xrayGpuMB [130.939, 131.286] → [130.723, 131.501], waterFancyGpuMs [0.156, 1.347] → [0, 1.347], floodMainP95 [1.885, 2.455] → [1.81, 2.455], floodEditVisibleP95 [1.135, 18.715] → [0, 21.24]; every other part keeps its band, the frame-time and over-33 ones on purpose. Data for leg runs, never a gate: no G1, G2 or F2 gate moves.
