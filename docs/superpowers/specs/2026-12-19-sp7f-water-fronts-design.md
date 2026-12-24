@@ -993,9 +993,9 @@ So the gain depends on where one stands.
 | The camera crosses a column border in the falls: median; worst | 0 | **133-145; 320-360 KB** |
 | Flight at 384 blocks/s, diagonal, the default world (the dearest case tried): mean per frame; worst | 13; 85 KB | **74; 371 KB** |
 | Loading the falls' 113 water columns (simulated) | 0.34 MB | **1.2 MB** |
-| Loading a region with water in its 64 columns, one at a time | 0.05-0.09 MB | **0.31-1.11 MB** |
+| Loading a region with water in its 64 columns, one at a time (one synthetic region) | 0.05-0.09 MB | **0.31-1.11 MB** |
 
-- *A new mesh costs less; loading and crossing a border cost more.* A crossing takes 0.05 ms of CPU (median) in the falls. In a region full of water the worst swap is dearer too, 98 KB against 5.
+- *A new mesh costs less; loading and crossing a border cost more.* A crossing takes 0.05 ms of CPU (median) in the falls. In that synthetic region the worst swap is dearer too, 98 KB against 5.
 - *On a crossing,* the regions put in order are drawn for that frame even when out of view. A camera that trembles on a border pays this every frame.
 - *Memory:* none more on the GPU; one buffer of 98,304 bytes on the CPU, larger if an arena grows.
 
