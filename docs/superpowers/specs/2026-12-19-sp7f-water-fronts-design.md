@@ -971,7 +971,7 @@ And to merging it and publishing it if every test passes: "Sí". They were told 
 
 - *The strips' zero depends on the height chosen:* at 75 rows the F3 place goes from 100 to 41, the other from 102 to 0.
 - *Against Chrome's renderer,* another run, 50 to 57.5 s after the break, at half size: 74,967 visible jumps with the fix and 73,182 in Chrome at the F3 place; 144,568 and 116,503 at the other.
-- *These runs used the prototype of the fix.* The built code was compared with it in the replay only, at the four views below, and every count is equal.
+- *These runs used the prototype of the fix.* The built code gives equal counts in the replay, at the four views below; its own page runs are under "The proof on the built code", and there the gain at the first two captures' place is smaller.
 
 **Four open-air views of the same break,** one facing each way, in the replay, the whole run, with the built code:
 
@@ -999,7 +999,7 @@ So the gain depends on where one stands.
 - *On a crossing,* the regions put in order are drawn for that frame even when out of view. A camera that trembles on a border pays this every frame.
 - *Memory:* none more on the GPU; one buffer of 98,304 bytes on the CPU, larger if an arena grows.
 
-**What stays.** Water that really moves still changes from step to step: in the replay of the user's two places, everything left comes from water that changed. That is why the strong jumps at the F3 place do not move. At rest, 18 places were shot with the prototype, but five of the first six could not show a change of order at all. Of the rest, a lake seen from the south changes most, 1 % of the picture (dE 5 or more); two views of a fall over a pool change by 885 and 559 pixels of 1,260,000, and the lake from the north by 565.
+**What stays.** Water that really moves still changes from step to step: in the replay of the user's two places, everything left comes from water that changed. That is why the strong jumps at the F3 place do not move. At rest, 18 places were shot with the prototype (and again with the built code, with the same reading), but five of the first six could not show a change of order at all. Of the rest, a lake seen from the south changes most, 1 % of the picture (dE 5 or more); two views of a fall over a pool change by 885 and 559 pixels of 1,260,000, and the lake from the north by 565.
 
 **Rejected.**
 - *One fixed order for the columns, whatever the camera (D1).* It gains about the same, but from some sides it draws near to far, and a fall then hides the pool behind it.
@@ -1010,7 +1010,26 @@ So the gain depends on where one stands.
 
 **CI.** Expected: about 1.7 s more of test time (1.3 in `regionMesh.test.ts`, 0.4 in `zeroAlloc.test.ts`), no new file and no new job.
 
-**TO FILL:** the prover's results, CI's runs, and production.
+**The proof on the built code** (d4703a66 against 86b4dacf; the page in headless Chrome with `?renderer=mesh`, the same water at every step):
+
+| Place | Visible jumps: before → fix | Chrome's renderer |
+|---|---|---|
+| North, 33-40 s | 338,333 and 330,171 → 306,951 (−9 and −7 %) | 307,313 |
+| South-east | 1,440,346 and 1,479,273 → 1,265,664 (−12 and −14 %) | 1,174,983 |
+| South | 204,588 and 218,874 → 153,860 (−25 and −30 %) | 136,582 |
+| North-west | 907,456 and 738,444 → 344,645 (−62 and −53 %) | 344,729 |
+| The F3 capture, 54-57 s | 263,494 → 110,183 (−58 %) | 108,350 |
+| The first two captures, 105-118 s | 215,815 and 330,433 → 192,069 (−11 and −42 %) | not run |
+
+- *The old picture depended on the session, the new one does not.* Before the fix two runs with the same water differ in 93 of 116 pictures, because the layers depended on the order in which the columns had been loaded and meshed. With the fix 116 of 116 are equal, and 53 of 53 at the first two captures' place.
+- *Not reproduced:* the constant switching at that place (34 of 51 steps in the table of the user's two places, 929,276 pixels). These two runs had one such step or none, and which load order causes it was not found. The fixed picture is about the same in both sets of runs (184,564 and 192,069).
+- *Across column borders* (seven paths beside the stopped break, and at rest) and region borders (at rest only) nothing jumps that did not jump before.
+- *The default renderer draws the same bytes as before* in 116 of 116 moving shots and 3 of 3 at rest.
+- *Commands, nothing recorded:* typecheck, build, arch, the 37 unit, integration and metrics-fast files that `select.ts` names, its five quick metric files and the whole Node bench pass. Two tests of `shards.test.ts` failed first on scratch copies left under `test/`, and pass without them.
+
+**CI on the branch** (run 51636861970, 138c4a43): green, 5:15.
+
+**TO FILL:** main's CI run and production.
 
 ## Threshold log
 
