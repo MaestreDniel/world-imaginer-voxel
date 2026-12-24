@@ -1,7 +1,7 @@
 # SP7f — The generated water fronts (Design)
 
 Date: 2026-12-19
-Status: **Complete (2026-12-23)**, after CI, the production check in Chrome and the user's check in Firefox, which passed with one finding and nothing fixed in SP7f: while many streams move at once, thousands of updates wait and the water's colour jumps between light and dark blue, which the user saw as lighting. It goes to `docs/backlog.md`, by the user's word, with the cause found afterwards (`GENERATOR_VERSION` 11; 68 goldens, five of them changed: the four of generated water and `sp1.params`, which holds the version; §17, "The user's check (Task 27)"). A batch of its own took up both parts the same day: water no longer hangs in mid-air, and the colour jumps are much fewer, not gone (§17, "After SP7f: the water-motion batch"). A small fix after it ends the jumps that Firefox drew by draw order alone (§17, "After SP7f: the water-order fix").
+Status: **Complete (2026-12-23)**, after CI, the production check in Chrome and the user's check in Firefox, which passed with one finding and nothing fixed in SP7f: while many streams move at once, thousands of updates wait and the water's colour jumps between light and dark blue, which the user saw as lighting. It goes to `docs/backlog.md`, by the user's word, with the cause found afterwards (`GENERATOR_VERSION` 11; 68 goldens, five of them changed: the four of generated water and `sp1.params`, which holds the version; §17, "The user's check (Task 27)"). A batch of its own took up both parts the same day: water no longer hangs in mid-air, and the colour jumps are much fewer, not gone (§17, "After SP7f: the water-motion batch"). A small fix after it ends the jumps that RegionMesh, the renderer Firefox uses, drew by draw order alone, measured in a replay and in headless Chrome and not yet seen in Firefox (§17, "After SP7f: the water-order fix").
 **Approved 2026-12-19** (the user: "Apruebo el diseño"), with approvals II and III, the lake rims and the lagoons' size (§11). Builder check and fact check done the same day.
 What the build settled or changed is marked *As built* in the section it belongs to; what production showed to be different from the text, *As observed on production (2026-12-23)*.
 Size: **M+, about 27 plan tasks, realistic ceiling 33** (§14). Branch `sp7f/water-fronts`, from `main` 9461e03b ("docs: SP7d complete").
@@ -961,7 +961,7 @@ And to merging it and publishing it if every test passes: "Sí". They were told 
 
 **The fix.** In each water arena of RegionMesh the shown columns are drawn from the farthest to the nearest, seen from the camera's column (the SP4b spec §4.3). A new mesh goes where the old one was. A region is put in order again only when the camera's column changes in a way that changes its order. Terrain, glass and the X-ray keep their places.
 
-**The result at the user's two places.** The page with `?renderer=mesh`, Fancy, RD 12, every water step of the window; the pixels are counted inside the user's crop. A *tall strip* is a connected jump of 148 rows or more of 961.
+**The result at the user's two places.** The page with `?renderer=mesh`, Fancy, RD 12, every water step of the window; the pixels are counted inside the user's crop. In these runs a column is sometimes drawn a step or more late; at the F3 place the late one was outside the crop. A *tall strip* is a connected jump of 148 rows or more of 961.
 
 | | First two captures, 51 steps (105-118 s after the break): before → fix | The F3 capture, 47 steps (50-62 s): before → fix |
 |---|---|---|
@@ -999,14 +999,14 @@ So the gain depends on where one stands.
 - *On a crossing,* the regions put in order are drawn for that frame even when out of view. A camera that trembles on a border pays this every frame.
 - *Memory:* none more on the GPU; one buffer of 98,304 bytes on the CPU, larger if an arena grows.
 
-**What stays.** Water that really moves still changes from step to step: in the replay of the user's two places, everything left comes from water that changed. That is why the strong jumps at the F3 place do not move. At rest most views are the same; of 18 places shot with the prototype, a lake seen from the south changes most, 1 % of the picture (dE 5 or more).
+**What stays.** Water that really moves still changes from step to step: in the replay of the user's two places, everything left comes from water that changed. That is why the strong jumps at the F3 place do not move. At rest, 18 places were shot with the prototype, but five of the first six could not show a change of order at all. Of the rest, a lake seen from the south changes most, 1 % of the picture (dE 5 or more); two views of a fall over a pool change by 885 and 559 pixels of 1,260,000, and the lake from the north by 565.
 
 **Rejected.**
 - *One fixed order for the columns, whatever the camera (D1).* It gains about the same, but from some sides it draws near to far, and a fall then hides the pool behind it.
-- *Filling the gaps of a broken fall (F).* It calms the falls more, but it draws water where there is none (about 61 blocks a step with gaps of one block) and would change Chrome's picture too. With the fix, Firefox is about level with Chrome, where the user sees no fault.
+- *Filling the gaps of a broken fall (F).* It calms the falls more, but it draws water where there is none (about 61 blocks a step with gaps of one block) and would change Chrome's picture too. With the fix, RegionMesh, measured in headless Chrome and not yet seen in Firefox, is about level with Chrome's renderer at the F3 place and has 24 % more visible jumps at the other (the figures above); in Chrome the user sees no fault.
 - *Drawing only the nearest surface, or every layer without depth, or no back faces:* the first changes the approved tone and hides the pool; the other two add strong or visible jumps in some views.
 
-**Not measured.** Firefox itself, a real GPU, the main thread in the page, and how long Firefox takes to send these bytes. **The Chrome cells are stale by fingerprint only:** `bench-iris-chrome.json`, `bench-iris-chrome-w4.json`, `flight-iris-chrome.json`, `enter-iris-chrome.json`, `sim-tick.json` and `test/baselines.json`. None of them runs RegionMesh, and on their path only comments change. They are to be measured again with SP7e.
+**Not measured.** Firefox itself, a real GPU, the main thread in the page, and how long Firefox takes to send these bytes. **The Chrome cells and the Node bench's two records are stale by fingerprint only:** `bench-iris-chrome.json`, `bench-iris-chrome-w4.json`, `flight-iris-chrome.json`, `enter-iris-chrome.json`; and `sim-tick.json` and `test/baselines.json`. None of them runs RegionMesh, and on their path only comments change. They are to be measured again with SP7e.
 
 **CI.** Expected: about 1.7 s more of test time (1.3 in `regionMesh.test.ts`, 0.4 in `zeroAlloc.test.ts`), no new file and no new job.
 
