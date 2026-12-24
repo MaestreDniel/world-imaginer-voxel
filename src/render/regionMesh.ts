@@ -14,10 +14,10 @@ import { XRAY_ORDER } from './selection';
  * (Firefox). Per region and pass one `Mesh` over one `BufferGeometry`, the arena: `position` Uint16 × 4 region-local
  * 1/8-block units (`x + lx·128`, `y + sy·128`, `z + lz·128`, `w` 0), `data` Uint32 copied unchanged and a Uint32 index,
  * of RegionBatch's reservations (opaque 131,072 vertices and 196,608 indices: 2,359,296 bytes), created at the
- * region's first row of that pass (a structural operation) and drawn over `(0, the index high-water mark)`. The mesh
- * matrix is `T(regionOrigin − floatingOrigin) · S(1/8)`; three culls the region on the union of its shown columns'
- * spheres; translucent regions are drawn back to front by region centre and the columns inside each back to front from
- * the camera's column (`sortTranslucent`; "Water's draw order" below).
+ * region's first row of that pass (a structural operation) and drawn from index 0 to the index high-water mark, water
+ * from its first shown index to its last. The mesh matrix is `T(regionOrigin − floatingOrigin) · S(1/8)`; three culls
+ * the region on the union of its shown columns' spheres; translucent regions are drawn back to front by region centre
+ * and the columns inside each back to front from the camera's column (`sortTranslucent`; "Water's draw order" below).
  *
  * Each column's rows of a pass take one vertex range and one index range (a span), first-fit from free lists sorted by
  * start and coalesced on release, taken whole at the column's first row of the pass (a water span has no index place
@@ -189,7 +189,10 @@ function resetFreeList(f: FreeList, used: number, capacity: number): void {
 
 type Column = StagedColumn<MeshRegion>;
 
-/** One column's rows of one pass in an arena: a vertex range and an index range, taken whole at its first row. */
+/**
+ * One column's rows of one pass in an arena: a vertex range and an index range, taken whole at its first row (water
+ * reserves only its index count then, and gets a place when it is shown).
+ */
 interface Span {
   readonly column: Column;
   readonly pass: number;
@@ -231,7 +234,7 @@ interface Arena {
   viewZ: number;
   /** Spans holding ranges (live columns, and removed ones with rows held). */
   readonly spans: Span[];
-  /** The end of the highest index range taken: the draw range's end. */
+  /** The draw range's end: the end of the highest index range taken, in a water arena of the last shown span's. */
   highWater: number;
   /** The draw range's start: a water arena's first shown index, 0 for the other passes. */
   lowWater: number;

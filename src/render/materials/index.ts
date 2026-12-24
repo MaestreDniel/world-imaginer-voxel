@@ -150,7 +150,8 @@ export function createMaterialSystem(s: MaterialSettings, albedo: DataArrayTextu
     depthWrite: false,
     depthTest: true,
     side: DoubleSide,
-    // Ruling P16: three draws a double-sided transparent material in two passes (back faces, then front); one pass.
+    // Ruling P16: one pass, where three would draw a double-sided transparent material in two (back faces, then front).
+    // A `ShaderMaterial` has this on by default (r186), so the water, which does not set it, is drawn in one pass too.
     forceSinglePass: true,
   });
   const turns = ghostU['ghostTurns']!;
