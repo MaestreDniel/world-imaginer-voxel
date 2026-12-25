@@ -504,7 +504,7 @@ Bit 7 (small) becomes legal on lava. Bit 6 has two meanings that collide on lava
 
 - Both fluids share the 256 evaluations a tick and one queue. What has waited longest goes first (the order since 2026-12-23).
 - **Decision rule (task 21):** a flood that holds the cap, with a lava stream beside it. If lava's wait passes 60 ticks (two of its steps) at p95, 160 of the 1,280 places of each **lava step** are kept for lava. If not, nothing is added.
-- **The flood that never ends** (backlog, 2026-12-23: with steps overfull, `deferDue` always puts the same southern voxels last): **fixed here** (builder's call). Lava makes overfull steps more likely. What is left over is ordered by the step it first asked for, then by place, so the oldest takes the first room. **That age is saved,** or a reload would run things in another order: the steps waited, up to 16,383, go in bits 18-31 of the tick's `packedPos`, which are free. Older saves read 0 there. A tick that parks drops its age, saved or not. The synthetic flood in the backlog becomes the test, with a reload in its middle.
+- **The flood that never ends** (backlog, 2026-12-23: with steps overfull, `deferDue` always puts the same southern voxels last): **fixed here** (builder's call). Lava makes overfull steps more likely. What is left over is ordered by the step it first asked for, then by place, so the oldest takes the first room. **That age is saved,** or a reload would run things in another order: the steps waited, up to 8,191, go in bits 18-30 of the tick's `packedPos`, which are free; bit 31 says that the tick waits for lava's step (added with the plan: without it, a lava step that was over-full when saved would go on in a water step after the reload). Older saves read 0 in both. A tick that parks drops both, saved or not. The synthetic flood in the backlog becomes the test, with a reload in its middle.
 - **A cut cave stream under load** (backlog, same date): **measured, not fixed.** One longer Node run of `wallFront5` under the same load, recorded. If it ends, the entry closes; if not, it stays with the new figure.
 - **Notes on columns left behind** (backlog, 2026-12-22, at least 130 KB each by reading): **fixed here**, because lava adds a second set. Columns that hold no tick and no timer and are more than 2 columns outside the simulated area drop their caches, at most 4 a tick, never one whose search is running.
 
@@ -596,7 +596,7 @@ What adding it needs, on the pattern of commit bf5e886b:
 | Data | Change | Older saves |
 |---|---|---|
 | Fluid byte | bit 7 legal on lava (`fluidFlagOk`: codec, history, messages) | none have it |
-| Column trailer | timers with bit 17; a tick's age in bits 18-31; offsets counted from multiples of 30 | read as they are |
+| Column trailer | timers with bit 17; a tick's age in bits 18-30 and lava's turn in bit 31; offsets counted from multiples of 30 | read as they are |
 | History step | optional `tool` mark | no mark: the exact rule |
 | World record | new optional field `lavaSim: 1` | absent: §12.3 |
 | Parameters' schema number | 6 → 7 (§12.1) | raised at the open |
