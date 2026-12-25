@@ -408,6 +408,17 @@ describe('the ghost\'s fluids (SP7e spec §13)', () => {
     expect(fluidQuads(g)).toBe(2 + 2 + 4 + 2 + 1);
     expect(steps(g)).toEqual([{ facing: '+x', lo: [72, 56, 0], hi: [72, 72, 72] }]);
   });
+  test('falling water without water above it stands 1: level with the full voxel at its west, a step down to the 8/9 at its east, no slit and no face twice', () => {
+    // West to east: a column two high, one falling voxel, one still voxel; air over the last two.
+    const g = built(3, 2, 1, cells(3, 2, 1, (x, y) => (x === 0 ? WATER : y === 1 ? AIR << 8 : x === 1 ? (AIR << 8) | packFluid(FLUID_WATER, 0, true) : WATER)));
+    // The column's lower voxel 4 and its upper 5 (no bottom), the falling one's top, bottom, 2 sides and step, the still one 5.
+    expect(fluidQuads(g)).toBe(4 + 5 + 5 + 5);
+    // Every face across x, west to east: the falling voxel has none at its west, and one at its east from 8/9 to 1.
+    const across = quadList(g).filter((q) => q.facing.endsWith('x')).map((q) => [q.facing, q.lo[0], q.lo[1], q.hi[1]] as const);
+    expect(across.sort((a, b) => a[1]! - b[1]! || a[2]! - b[2]!)).toEqual([['-x', 0, 0, 72], ['-x', 0, 72, 136], ['+x', 72, 72, 136], ['+x', 144, 64, 72], ['+x', 216, 0, 64]]);
+    expect(quadList(g).filter((q) => q.facing === '+y').map((q) => [q.lo[0], q.lo[1]])).toEqual([[72, 72], [144, 64], [0, 136]]);
+    expectNoOverlap(g);
+  });
   test('a step across the border of two 16³ cells: beside it, and with the higher column\'s second voxel in the cell above', () => {
     const row = built(18, 1, 1, cells(18, 1, 1, (x) => (x === 15 ? eighths(8) : x === 16 ? eighths(4) : AIR << 8)));
     expect(fluidQuads(row)).toBe(2 + 2 + 4 + 2 + 1);

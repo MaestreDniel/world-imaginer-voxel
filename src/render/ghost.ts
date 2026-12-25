@@ -238,6 +238,8 @@ export function createGhost(m: MaterialSystem): Ghost {
   let w = 0;
   let h = 0;
   let d = 0;
+  /** The clipboard's index step from a voxel to the one above it. */
+  let layer = 0;
   let values: Uint32Array = new Uint32Array(0);
   let cellsX = 0;
   let cellsZ = 0;
@@ -338,9 +340,15 @@ export function createGhost(m: MaterialSystem): Ghost {
 
   /** The surface of the fluid voxel `i`, in units over its floor; `sameAbove`: its own fluid is in the voxel above. */
   const topAt = (i: number, sameAbove: boolean): number => {
-    const above = i + w * d;
+    const above = i + layer;
     const occluded = above < values.length && occludesDown(values[above]! >>> 8);
     return Math.round(FLUID_UNITS * surfaceHeight(values[i]! & 0xFF, sameAbove, occluded));
+  };
+
+  /** The voxel beside `i` across side `f` of `FLUID_CORNERS` (−x, +x, −z or +z), which lies inside the clipboard. */
+  const besideOf = (i: number, f: number): number => {
+    const stride = f < 2 ? 1 : w;
+    return (f & 1) === 0 ? i - stride : i + stride;
   };
 
   /** Appends face `f` of the fluid box at (x, y, z), from `bottom` to `top` units over its floor, in `tint`. */
@@ -370,8 +378,6 @@ export function createGhost(m: MaterialSystem): Ghost {
     const x1 = Math.min(w, CELL * (cx + 1));
     const y1 = Math.min(h, CELL * (cy + 1));
     const z1 = Math.min(d, CELL * (cz + 1));
-    const layer = w * d;
-    const sideStep = [-1, 1, 0, 0, -w, w];
     for (let y = CELL * cy; y < y1; y++) {
       for (let z = CELL * cz; z < z1; z++) {
         for (let x = CELL * cx; x < x1; x++) {
@@ -402,7 +408,7 @@ export function createGhost(m: MaterialSystem): Ghost {
             let bottom = 0;
             if (((open >> f) & 1) === 0) {
               if (((lower >> f) & 1) === 0) continue;
-              bottom = topAt(i + sideStep[f]!, false);
+              bottom = topAt(besideOf(i, f), false);
               if (bottom >= top) continue;
             }
             if (quads === GHOST_MAX_QUADS) {
@@ -440,6 +446,7 @@ export function createGhost(m: MaterialSystem): Ghost {
       w = cw;
       h = ch;
       d = cd;
+      layer = w * d;
       values = v;
       cellsX = Math.ceil(w / CELL);
       cellsZ = Math.ceil(d / CELL);

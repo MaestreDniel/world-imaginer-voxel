@@ -22,7 +22,8 @@
  * transaction. `attach`, `edits` and `diff` post at once, as above. `load` opens the world's KV (`o.openKV(db)`), reads
  * every `diffs` record of the world in one key-range read, decodes each (a record that fails is skipped and counted),
  * keeps its fluid ticks whatever its header genKey (SP7f spec §9), remaps it to today's ids when the stored table is not
- * today's or a prefix of it (an unknown state → air, counted), and, with `rewrite`, writes in one transaction `worlds`
+ * today's or a prefix of it (an unknown state → air, counted), and, with `rewrite` (sent for a stored state table or a
+ * stored schema number that differs from today's; the number: SP7e spec §12.1), writes in one transaction `worlds`
  * and, for such a table, every column re-encoded under today's ids (each keeping its header genKey and its ticks), the
  * history (a whole write), and the deletes of the skipped records
  * (still under the old table's ids); only then does it fill the DiffStore (`setColumn`, nothing dirty; a tick-only
@@ -429,7 +430,7 @@ async function runLoad(
       for (const key of skipped) ops.push({ op: 'delete', store: 'diffs', key: [m.worldId, key] });
     }
     const w = await kv.write(ops);
-    if (w.status !== 'complete') throw new Error(`the stateTable rewrite did not commit: ${w.status} (${w.errorName ?? 'no error name'})`);
+    if (w.status !== 'complete') throw new Error(`the world record's rewrite did not commit: ${w.status} (${w.errorName ?? 'no error name'})`);
   }
   const t1 = now();
   let entries = 0;

@@ -425,14 +425,16 @@ describe('.wiworld refusals and repairs (SP5b spec §2.4, D15, §2.1)', () => {
 
   test('an import writes schema 7, migrated parameters and today\'s table together', async () => {
     const src = sourceDump();
-    for (const header of [gv7World(src, sp6aTrees().amplified), gv8World(src), gv9World(src)]) {
+    // Production's exports today, numbered 6: 6 → 7 changes no parameter, so only the number and the table move.
+    const today: WorldRecord = { ...src.world, schemaVersion: 6 };
+    for (const header of [gv7World(src, sp6aTrees().amplified), gv8World(src), gv9World(src), today]) {
       // The file's table is one state short of today's, so the import writes a longer one.
       const world: WorldRecord = { ...header, stateTable: todayStateTable().slice(0, -1) };
       const kv = createMemoryKV();
       expect((await importInto(kv, await writeWiworld({ world, state: src.state, history: null, cols: [] }))).ok).toBe(true);
       const stored = (await createSaves(kv).readAll('imported'))!.world;
       const migrated = migratedParams(header);
-      expect(canonicalJSON(migrated)).not.toBe(canonicalJSON(header.params));
+      expect(canonicalJSON(migrated) === canonicalJSON(header.params), `schema ${header.schemaVersion}`).toBe(header === today);
       expect(stored.schemaVersion).toBe(7);
       expect(stored.params).toEqual(migrated);
       expect(stored.stateTable).toEqual(todayStateTable());
