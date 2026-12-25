@@ -448,10 +448,11 @@ export function editedValue(e: Edit, current: number, generated: number): number
 /**
  * Which rules may bring the generated fluid back into the voxel that the accepted edit `e` leaves at `written`
  * (`RETURN_*` bits, SP7e spec §6.4), 0 for none: both for a click's break that leaves dry air where a water source was
- * generated. Undo and redo carry no `looseFluid` and stay exact.
+ * generated. A click over air breaks no block (a bucket's), so it asks for none. Undo and redo carry no `looseFluid` and
+ * stay exact.
  */
 export function returnRules(e: Edit, written: number, generated: number): number {
-  const breaks = e.op === 'set' && e.looseFluid === true && e.bucket === undefined && e.value >>> 8 === AIR;
+  const breaks = e.op === 'set' && e.looseFluid === true && e.bucket === undefined && e.value >>> 8 === AIR && e.expect >>> 8 !== AIR;
   return breaks && written === ((AIR << 8) | NO_FLUID) && airWaterSource(generated) ? RETURN_OWN | RETURN_TOUCH : 0;
 }
 

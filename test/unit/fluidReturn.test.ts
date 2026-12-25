@@ -4,7 +4,7 @@
  * `SimWorld.edit` and the tick engine. The rule over the store is `simEdits.test.ts`'.
  */
 import { describe, expect, test } from 'vitest';
-import type { Edit } from '../../src/sim/edits';
+import { returnRules, type Edit } from '../../src/sim/edits';
 import { fluidReturns, RETURN_OWN, RETURN_TOUCH, springOwnVoxel, type EmptiedCells, type GeneratedRead, type ReturnRead } from '../../src/sim/fluidReturn';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { FLUID_FINITE, FLUID_WATER, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -134,6 +134,20 @@ describe('fluidReturns (SP7e spec §6.4)', () => {
     expect(beside(WATER, DRY, CLASS_PERMANENT), 'a source taken before').toBe(0);
     expect(beside(DRY, WATER, CLASS_PERMANENT), 'a source not generated').toBe(0);
     expect(beside(WATER, -1, CLASS_PERMANENT), 'a column not known').toBe(0);
+  });
+});
+
+describe('returnRules (SP7e spec §6.4)', () => {
+  test('both rules for a click that breaks a block and leaves dry air where a water source was generated; else none', () => {
+    const e: Edit = { x: 0, y: 0, z: 0, op: 'set', value: DRY, expect: ROCK, looseFluid: true };
+    expect(returnRules(e, DRY, WATER)).toBe(BOTH);
+    expect(returnRules({ ...e, expect: WATER }, DRY, WATER), 'no block broken: the water taken from air').toBe(0);
+    expect(returnRules({ ...e, expect: WATER, bucket: 'take' }, DRY, WATER), 'the empty bucket').toBe(0);
+    expect(returnRules({ ...e, looseFluid: false }, DRY, WATER), 'an undo').toBe(0);
+    expect(returnRules({ ...e, op: 'revert' }, DRY, WATER), 'a revert').toBe(0);
+    expect(returnRules(e, FLOW, WATER), 'a ladder that held a flow').toBe(0);
+    expect(returnRules(e, DRY, FLOW), 'generated as a flow').toBe(0);
+    expect(returnRules(e, DRY, LAVA), 'generated as lava').toBe(0);
   });
 });
 
