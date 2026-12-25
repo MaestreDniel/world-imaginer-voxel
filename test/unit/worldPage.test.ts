@@ -53,7 +53,7 @@ import {
   benchSetTime, benchWalk, handleStreamEvent, settingsChange, installRepeatStop, installUndoKeys, installWiTest, mapKey, offerLowerRd, paletteFirst, onDriverStatus, onSimFailure, pushCoordinatorTeardown, rdShownOnLoad, releaseOnFailure, reloadRd, runTeardown, speedKey, stopAfterFailure, switchMode,
   UNDO_NOTICE_MS, editPathNotices, hookFlushed, markOlderGenerator, type WiTest, type WiTestPage, clipboardHash, selectionHooks,
   CLIPBOARD_FAILED_MS, NO_GHOST, SELECTION_TOO_LARGE, SELECTION_UNLOADED, TOOL_DONE_MS, TOOL_NOTICE_MS, aimReach, createClipboardKv, createSelectActions,
-  markTwoCorners, pageKeyName, routeButton, selectToolAction, toolClicks, type ClickTool,
+  markTwoCorners, pageKeyName, placeEditable, routeButton, selectToolAction, toolClicks, type ClickTool,
 } from '../../src/ui/world/worldPage';
 import { CLIPBOARD_KEY, clipboardOps, decodeClipboard, encodeClipboard } from '../../src/persist/clipboard';
 import { createClipboardStore, NO_STORAGE_NOTICE, type ClipboardStore } from '../../src/ui/world/clipboardStore';
@@ -61,12 +61,13 @@ import { SELECT_REACH, createSelectTool, type Corner } from '../../src/ui/world/
 import { GHOST_CYAN, REFUSED_RED, SELECTION_YELLOW } from '../../src/render/selection';
 import { turnClipboard, type Clipboard } from '../../src/ui/world/clipboard';
 import { FACE_UP } from '../../src/world/blocks/kinds';
-import { bodyOf, BUCKET_LAVA, BUCKET_WATER, emptyBucketAt, type BodyBox } from '../../src/player/interaction';
+import { bodyOf, BUCKET_LAVA, BUCKET_WATER, emptyBucketAt, type BodyBox, type Slot } from '../../src/player/interaction';
 import { createRayHit } from '../../src/player/raycast';
 import type { Action } from '../../src/player/keymap';
 import { createEditLatency } from '../../src/ui/world/editLatency';
 import { EDIT_FULL_NOTICE, createEditPath, type EditOutcome } from '../../src/ui/world/editPath';
 import { createActionPost, createBlockHistory, LAVA_MOVED_UNDO, TURNED_TO_ROCK_UNDO, type BlockStep } from '../../src/ui/world/blockHistory';
+import { createBucketPost } from '../../src/ui/world/bucketSlot';
 import { createHoldRepeat } from '../../src/ui/world/holdRepeat';
 import { mountPalette } from '../../src/ui/palette';
 import { PLACE_SAVED_NOTICE, PLACES_FULL_NOTICE, createPlaces } from '../../src/ui/world/places';
@@ -2714,6 +2715,52 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     for (const out of outs) expect(await post([edit], 7)).toBe(out);
     expect(posted).toEqual(outs.map(() => [[edit], 7]));
     expect(shown).toEqual([['Can\'t edit here: the world is regenerating', 4_000]]);
+  });
+
+  test('a break, a place, a pour and a take in a column that an Apply regenerates each show that notice once, post nothing and leave the hotbar; not loaded, nothing shows; open, each is posted', async () => {
+    // The page's own wiring: the click queue, the bucket's post, the clicks' post, the action post and the edit path.
+    let state: 0 | 1 | 2 = 2;
+    let water = false;
+    const sent: Edit[] = [];
+    const steps: unknown[] = [];
+    const shown: Array<[string, number]> = [];
+    const notices = { show: (text: string, ms: number) => { shown.push([text, ms]); }, hide: () => {} };
+    const coordinator = { editState: () => state, simPin: () => {}, simUnpin: () => {}, markEdited: () => {} };
+    const sim = { failed: false, edits: (edits: readonly Edit[]) => { sent.push(...edits); return new Promise<EditedMsg>(() => {}); } };
+    const path = createEditPath({ sim, coordinator, latency: createEditLatency(), now: () => 0, notices });
+    const hotbar = createHotbar(null);
+    const post = createBucketPost({
+      hotbar, action: createClickPost({ post: createActionPost({ post: path.post, record: (s) => { steps.push(s); } }), notices }), stopRepeat: () => {},
+    });
+    const fly = { x: 0.5, y: 72.5, z: 0.5, yaw: 0, pitch: -90, mode: 'fly' as const };
+    const read = {
+      blockAt: (x: number, y: number, z: number) => (x === 0 && y === 68 && z === 0 ? STONE : AIR),
+      fluidAt: (x: number, y: number, z: number) => (water && x === 0 && y === 69 && z === 0 ? WATER_SOURCE : 0),
+    };
+    const clicks = createClickQueue({ post, hotbar, fly, walk: createWalkState(), editable: placeEditable(coordinator) });
+    const aim = createAim({ fly, world: { origin: { x: 0, y: 0, z: 0 }, setOutline: () => {}, hideOutline: () => {} } as never, locked: () => true, hud: true, clicks });
+    const STONES: Slot = { type: 'stone', pinned: {} };
+    const actions: ReadonlyArray<readonly [what: string, button: 0 | 2, slot: Slot, water: boolean]> = [
+      ['a break', 0, STONES, false], ['a place', 2, STONES, false], ['a palette bucket\'s pour', 2, { fluid: 'water' }, false],
+      ['a filled bucket\'s pour', 2, { fluid: 'lava', once: true }, false], ['a take', 2, { tool: 'emptyBucket' }, true],
+    ];
+    const NOTICE = ['Can\'t edit here: the world is regenerating', 4_000];
+    for (const [now, notice, posts] of [[2, [NOTICE], 0], [1, [], 0], [0, [], 1]] as const) {
+      state = now;
+      for (const [i, [what, button, slot, wet]] of actions.entries()) {
+        // A slot of its own: a take or a filled bucket's pour without a reply holds its slot.
+        hotbar.select(i);
+        hotbar.set(i, slot);
+        water = wet;
+        shown.length = sent.length = 0;
+        clicks.push(button);
+        aim.aim(read, false);
+        await flushMicrotasks();
+        expect([shown, sent.length, hotbar.slots[i]], `${what}, editState ${now}`).toEqual([notice, posts, slot]);
+      }
+    }
+    expect(steps).toEqual([]);
+    expect(src()).toContain('editable: placeEditable(coordinator),');
   });
 
   test('a hook edit (`WiTest.edit`) then Ctrl+Z posts the revert', async () => {

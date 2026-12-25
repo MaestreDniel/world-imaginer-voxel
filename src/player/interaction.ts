@@ -168,7 +168,7 @@ export function cellIntersects(x: number, y: number, z: number, b: BodyBox): boo
 /**
  * What the active slot does against the hit (spec §4.2): a block placed across the hit face, or a bucket's source.
  * The empty bucket is `emptyBucketAt`'s (it aims with the raycast's `'fluid'` mode), so its slot gives null here.
- * `editable(cx, cz)` is the column gate (the page: `editState === 0`).
+ * `editable(cx, cz)` is the column gate (the page: `placeEditable`, false where the column is not loaded).
  */
 export function placeAt(hit: RayHit, slot: Slot, lookYawDeg: number, body: BodyBox, read: Read,
   editable: (cx: number, cz: number) => boolean): Edit | null {

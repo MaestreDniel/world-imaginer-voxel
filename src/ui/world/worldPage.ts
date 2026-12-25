@@ -2316,6 +2316,14 @@ export interface ClickQueue {
   clear(): void;
 }
 
+/**
+ * The page's column gate for a place and a pour (the click queue's `editable`): false only where the column's 3 × 3 is not
+ * loaded. Where an Apply is regenerating it the edit is made all the same, and the edit path refuses it `regenerating`,
+ * as a break and a take there, so that the click says why (`createClickPost`).
+ */
+export const placeEditable = (coordinator: Pick<Coordinator, 'editState'>) => (cx: number, cz: number): boolean =>
+  coordinator.editState(cx, cz) !== 1;
+
 /** The selection tool as the click queue sees it (SP5c spec §1.2): its mode and what LMB and RMB do. */
 export interface ClickTool {
   readonly mode: ToolMode;
@@ -2336,7 +2344,7 @@ export function createClickQueue(o: {
   readonly fly: Pick<FlyState, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'mode'>;
   /** Walking, the body is the walk state's current feet (not the eye drawn between two ticks). */
   readonly walk: Pick<WalkState, 'x' | 'y' | 'z'>;
-  /** A place's column gate (the page: `editState === 0`). */
+  /** A place's and a pour's column gate (the page: `placeEditable`). */
   editable(cx: number, cz: number): boolean;
   /** The selection tool (SP5c spec §1.2): with its mode not `off` the buttons are its (the page's `toolClicks`). */
   readonly tool?: ClickTool;
@@ -2824,8 +2832,9 @@ function cutRefusedText(why: Exclude<EditOutcome, { ok: true }>['why']): string 
 
 /**
  * The clicks' post over `post` (the page's action post): a refusal does nothing (SP5a spec §4.1), but for
- * `regenerating`, which shows "Can't edit here: the world is regenerating" for `TOOL_NOTICE_MS`: beside an endless lava
- * pool the sim refuses a break until the refill of an Apply ends (SP7e spec §6.4), over ground that already looks done.
+ * `regenerating`, which shows "Can't edit here: the world is regenerating" for `TOOL_NOTICE_MS`: the edit path's, to any
+ * click in a column that an Apply is regenerating, and the sim's, to a break beside an endless lava pool until the refill
+ * of the Apply ends (SP7e spec §6.4), over ground that already looks done.
  */
 export function createClickPost(o: {
   post(edits: readonly Edit[], tClick?: number): Promise<EditOutcome>;
@@ -6287,7 +6296,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       hotbar,
       fly,
       walk,
-      editable: (cx, cz) => coordinator.editState(cx, cz) === 0,
+      editable: placeEditable(coordinator),
       // With the selection tool on, LMB and RMB are its (SP5c spec §1.2), each ignored while an operation runs.
       tool: toolClicks(tool, selectActions),
     });
