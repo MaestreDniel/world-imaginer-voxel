@@ -144,6 +144,8 @@ const DIR = 'test/unit';
  * liveness 666 s and rest 592 s, so those two go to `rest`, the least. Projected on a 7763 (four workers in the
  * sequencer's order, fitted to that run): heavy-a 4:28, heavy-b 4:17, heavy-c 4:35,
  * liveness 4:30, rest 4:40.
+ *
+ * SP7e (its plan's shard rule): its new unit files join `liveness`; Task 48's `current`.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
@@ -158,7 +160,7 @@ export const SHARDS = {
     'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter'),
   liveness: named('liveness', 'livenessSp6b', 'livenessSp7a', 'livenessSp7aIsland', 'livenessSp7aLava',
     'densityDefaults', 'floatingIslands', 'fluidSim', 'floatingRules', 'sliceJob', 'terrainHeap', 'simHandler',
-    'terrainScatter'),
+    'terrainScatter', 'current'),
   rest: null,
 };
 
