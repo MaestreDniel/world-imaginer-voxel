@@ -4,10 +4,11 @@
  * the column field first. `riverMouthPrescan` reads `samplePoint` (no steep) on the lattice of `step`-block points
  * within `radius` blocks of the profile's spawn (`findSpawn`, itself on a 64-block lattice, so the lattice holds it):
  * a point is a mouth when it is riverWet, outside every lake (`lakeMask` 0) and one of its four `step`-neighbours reads
- * `offset0` < 63 (the sea floor a river meets: `rivers.ts` never wets a column with `offset0` below sea level). The
- * mouths are clustered 64 apart, nearest to spawn first: in (distance, z, x) order each is kept when no kept mouth lies
- * within 64 blocks of it. One region generated at a mouth and `waterExamples` with the tightened predicate (`water.ts`)
- * then give the pose; a tool run, not a CI test.
+ * `offset0` < 63 (the sea floor a river meets: `rivers.ts` never wets a column with `offset0` below sea level). Only the
+ * points within `radius + step` of the spawn are read: a mouth lies within `radius` and its neighbours one `step` from
+ * it, so a point farther out is neither. The mouths are clustered 64 apart, nearest to spawn first: in (distance, z, x)
+ * order each is kept when no kept mouth lies within 64 blocks of it. One region generated at a mouth and `waterExamples`
+ * with the tightened predicate (`water.ts`) then give the pose; a tool run, not a CI test.
  */
 import { SEA_LEVEL } from '../../src/core/constants';
 import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
@@ -35,7 +36,10 @@ export function riverMouthPrescan(seed: string, profile: ProfileId, radius = 204
   const p = newPointRecord();
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
-      samplePoint(ctx, spawn.x + (i - r - 1) * step, spawn.z + (j - r - 1) * step, false, p);
+      const dx = (i - r - 1) * step;
+      const dz = (j - r - 1) * step;
+      if (Math.hypot(dx, dz) > radius + step) continue;
+      samplePoint(ctx, spawn.x + dx, spawn.z + dz, false, p);
       low[j * n + i] = p.offset0 < SEA_LEVEL ? 1 : 0;
       wet[j * n + i] = p.riverWet && p.lakeMask === 0 ? 1 : 0;
     }
