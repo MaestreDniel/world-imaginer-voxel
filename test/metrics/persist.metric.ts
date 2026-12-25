@@ -57,7 +57,7 @@ import { testRng } from '../harness/stats';
  *   into another KV under a new id (`readWiworld`, `writeAll`, as the menu's Import). `roundTripMismatches`: any saved
  *   part different except `id` and `updated` (the record, the state, the history, every column's bytes), `wiworldHash`
  *   different; a file with an undecodable column not imported with it skipped and counted; a D15 reject (not gzip, a bad
- *   magic, another `format`, version 2, a record past the end) not refused with its reason, or writing anything; and
+ *   magic, another `format`, version 3, a record past the end) not refused with its reason, or writing anything; and
  *   each `state` and `history` field §2.1's normaliser handles (an out-of-range speed, a bad mode, `t`, `speedIndex`, a
  *   pose at x −`WINDOW_HALF`, past `?at`'s bound (kept), a pose with x or z outside the world window or y outside the
  *   camera's range (no player), the hotbar through `normalizeHotbar` (an unknown type, a malformed and a missing slot,
@@ -528,7 +528,7 @@ async function measureE2(): Promise<{ values: Record<string, number>; problems: 
     ['not gzip', raw, 'Not a .wiworld file'],
     ['a bad magic', await gzip(mutated(raw, (x) => { x[0] = 0x58; })!.bytes), 'Not a .wiworld file'],
     ['another format', await gzip(reheader({ ...header, format: 'wi9-world' })), 'Not a .wiworld file'],
-    ['version 2', await gzip(mutated(raw, (x) => { new DataView(x.buffer).setUint32(4, 2, true); })!.bytes), 'Made by a newer version of world-imaginer-voxel'],
+    ['version 3', await gzip(mutated(raw, (x) => { new DataView(x.buffer).setUint32(4, 3, true); })!.bytes), 'Made by a newer version of world-imaginer-voxel'],
     ['a record past the end', await gzip(raw.subarray(0, raw.length - 3)), 'The file is damaged'],
   ];
   const refusing = createMemoryKV();

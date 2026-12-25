@@ -549,12 +549,12 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
   /** A saved world with a state `updated` at `updated` (0: never saved) and `places` places; its genKey today's unless given. */
   async function saved(
     kv: MemoryKV, name: string,
-    o: { updated?: number; places?: number; backupOf?: string | null; created?: number; profile?: WorldRecord['profile']; seedText?: string; genKey?: string } = {},
+    o: { updated?: number; places?: number; backupOf?: string | null; created?: number; profile?: WorldRecord['profile']; seedText?: string; genKey?: string; schemaVersion?: number } = {},
   ): Promise<string> {
     const id = crypto.randomUUID();
     const profile = o.profile ?? 'default';
     const world: WorldRecord = {
-      id, name, seedText: o.seedText ?? '7', seed: [7, 0], profile, params: {}, schemaVersion: 2,
+      id, name, seedText: o.seedText ?? '7', seed: [7, 0], profile, params: {}, schemaVersion: o.schemaVersion ?? 2,
       paramsHash: '0'.repeat(16), generatorVersion: 5, genKey: o.genKey ?? todayKey(profile), stateTable: todayStateTable(), created: o.created ?? 1_600_000_000_000,
       backupOf: o.backupOf ?? null,
     };
@@ -1055,7 +1055,8 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
 
   test('Export names the file `exportFileName`; Import adds the world with `Imported \'name\'`', async () => {
     const kv = createMemoryKV();
-    const id = await saved(kv, 'Alpha/Beta?', { updated: 5, places: 2 });
+    // At schema 7: `wiworldHash` reads the header, and an import raises an older one (SP7e §12.1).
+    const id = await saved(kv, 'Alpha/Beta?', { updated: 5, places: 2, schemaVersion: 7 });
     expect((await kv.write([{ op: 'put', store: 'diffs', key: [id, colKey(1, 2)], value: encodeColumnDiff(oneVoxel(S('stone')), [1, 2]) }])).status).toBe('complete');
     mount(kv);
     await openLoad();
@@ -1121,7 +1122,7 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
     const kv = createMemoryKV();
     const id = await saved(kv, 'Alpha', { updated: 5 });
     const raw = new Uint8Array(gunzipSync(new Uint8Array(await (await writeWiworld((await createSaves(kv).readAll(id))!)).arrayBuffer())));
-    new DataView(raw.buffer, raw.byteOffset).setUint32(4, 2, true);
+    new DataView(raw.buffer, raw.byteOffset).setUint32(4, 3, true);
     mount(kv);
     await openLoad();
     const write = vi.spyOn(kv, 'write');
