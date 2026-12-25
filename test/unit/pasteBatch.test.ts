@@ -63,7 +63,7 @@ describe('pasteBatch (§2.3, D9)', () => {
     for (const e of es) {
       const i = idx(at, e.x - at.x0, e.y - at.y0, e.z - at.z0);
       expect(changed.has(i)).toBe(true);
-      expect(e).toEqual({ x: e.x, y: e.y, z: e.z, op: 'set', value: c.values[i], expect: target[i], still: true });
+      expect(e).toEqual({ x: e.x, y: e.y, z: e.z, op: 'set', value: c.values[i], expect: target[i], still: true, tool: true });
     }
   });
 
@@ -86,7 +86,7 @@ describe('pasteBatch (§2.3, D9)', () => {
     const at = box(0, 64, 0, 3, 2, 3);
     const target = c.values.slice();
     target[idx(at, 1, 1, 1)] = dry(DIRT);
-    expect(edits(pasteBatch(c, 0, at, target))).toEqual([{ x: 1, y: 65, z: 1, op: 'set', value: AIR, expect: dry(DIRT), still: true }]);
+    expect(edits(pasteBatch(c, 0, at, target))).toEqual([{ x: 1, y: 65, z: 1, op: 'set', value: AIR, expect: dry(DIRT), still: true, tool: true }]);
   });
 
   test('fluids written as copied: a source stays a source, a level byte kept', () => {
@@ -360,13 +360,13 @@ describe('cutBatch (§2.2)', () => {
     for (const e of es) {
       const i = idx(b, e.x - b.x0, e.y - b.y0, e.z - b.z0);
       expect(filled.has(i)).toBe(true);
-      expect(e).toEqual({ x: e.x, y: e.y, z: e.z, op: 'set', value: 0, expect: values[i], still: true });
+      expect(e).toEqual({ x: e.x, y: e.y, z: e.z, op: 'set', value: 0, expect: values[i], still: true, tool: true });
     }
   });
 });
 
-describe('the selection tool\'s edits are `still` (SP7c spec §6.1, §6.3, D12)', () => {
-  test('every edit of `pasteBatch`, `moveBatch` and `cutBatch` has `still: true`', () => {
+describe('the selection tool\'s edits are `still` and `tool` (SP7c spec §6.3; SP7e spec §6.1)', () => {
+  test('every edit of `pasteBatch`, `moveBatch` and `cutBatch` has `still: true` and `tool: true`', () => {
     const c = randomClip(4, 3, 5, [0, dry(STONE), WATER_SOURCE, (dry(LADDER) | WATER_SOURCE) >>> 0], 3);
     const at = box(10, 60, 10, 4, 3, 5);
     const paste = edits(pasteBatch(c, 0, at, new Uint32Array(60).fill(dry(DIRT))));
@@ -378,6 +378,6 @@ describe('the selection tool\'s edits are `still` (SP7c spec §6.1, §6.3, D12)'
     expect(move.some((e) => e.op === 'revert') && move.some((e) => e.op === 'set')).toBe(true);
     const cut = edits(cutBatch(at, c.values));
     expect(cut.length).toBeGreaterThan(0);
-    for (const e of [...paste, ...move, ...cut]) expect(e.still, JSON.stringify(e)).toBe(true);
+    for (const e of [...paste, ...move, ...cut]) expect([e.still, e.tool], JSON.stringify(e)).toEqual([true, true]);
   });
 });

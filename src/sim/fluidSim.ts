@@ -177,11 +177,10 @@
  * - **The kept drain grids** (§3.3 "kept across ticks"; `keepDrain`, on in the engine; rulings R26): the drain maps keep
  *   their grids (`DrainMaps.beginTick(v, true)`) with the voxels' `drainCell` bits they read, each stale once a write
  *   changes a `drainCell` bit it reads (`drainMap.ts`; the bits from the next tick on, rulings R35), so every answer is
- *   the one a fresh read would give. The engine's write wrapper invalidates each tick write; `editedBatch` and, for the
- *   `still` edits (paste, cut, move), which schedule nothing, `invalidate` do so for every voxel an edit batch writes
- *   (Tasks 24, 29): a write no invalidation reaches would leave a grid stale, and the result would depend on what was
- *   kept (a reload starts it empty). A column gone (below) drops the grids that read it. The permanent rule keeps
- *   nothing past its step, so nothing of it can be stale.
+ *   the one a fresh read would give. The engine's write wrapper invalidates each tick write; `editedBatch` does so for
+ *   every voxel an edit batch changes, whatever it wakes (Tasks 24, 29): a write no invalidation reaches would leave a
+ *   grid stale, and the result would depend on what was kept (a reload starts it empty). A column gone (below) drops
+ *   the grids that read it. The permanent rule keeps nothing past its step, so nothing of it can be stale.
  * - **Parking** (§4.2, §7, D9): parked entries are kept per column (colKey → index → remaining delay), every walk over
  *   sorted keys. Before the first `setDisc` every column is inside the disc. A column **may tick** (`check`, memoised
  *   per tick) when it lies inside the disc (`inSimDisc`), every column of its 3 × 3 holds its proto and is Published,
@@ -1175,8 +1174,8 @@ export interface FluidSim {
   /** How often a due entry was too old for the held tick's group key (`prepareClasses`); 0 always, by reading the code. */
   readonly prepareOverflows: number;
   /**
-   * The drain maps' kept grids that read (x, y, z) are read again (`Stepper.invalidate`): the handler calls it for every
-   * voxel a `still` edit writes, which wakes nothing (the module comment); `editedBatch` does so for the others.
+   * The drain maps' kept grids that read (x, y, z) are read again (`Stepper.invalidate`), and nothing wakes: for a
+   * caller that writes the world itself; `editedBatch` does so for the voxels an edit batch changed (the module comment).
    */
   invalidate(x: number, y: number, z: number): void;
   /**

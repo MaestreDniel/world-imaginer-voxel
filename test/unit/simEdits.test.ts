@@ -1648,7 +1648,7 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     regen(A);
   });
 
-  test('a paste\'s water (`still`, `AIR << 8 | 0x10`) is written `0x90`; over the same water byte it keeps the voxel\'s byte (no bit 7); `still` edits call no `written`', () => {
+  test('a paste\'s water (`still`, `AIR << 8 | 0x10`) is written `0x90`; over the same water byte it keeps the voxel\'s byte (no bit 7); `still` edits are written to the hook as clicks are', () => {
     const { calls, hooks } = hooked();
     const r = run([{ ...exact(A, SOURCE, val(AIR)), still: true }], hooks);
     expect(r.refused).toBeNull();
@@ -1656,7 +1656,7 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     // A waterlogged ladder pasted over the sea's byte keeps the voxel's byte: its class stays.
     expect(run([{ ...exact(W, val(LADDER, WATER_SOURCE), SOURCE), still: true }], hooks).refused).toBeNull();
     expect(at(W)).toBe(val(LADDER, 0x10));
-    expect(calls, 'still edits schedule nothing').toEqual([]);
+    expect(calls).toEqual([[A.x, A.y, A.z], [W.x, W.y, W.z]]);
     regen(A);
     regen(W);
   });
@@ -1672,7 +1672,7 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
       expect(run([{ ...exact(A, value, marked), still: true }], hooks).refused).toBeNull();
       expect([store.fluidAt(A.x, A.y, A.z), entryAt(A)]).toEqual([88, marked]);
     }
-    expect(calls).toEqual([]);
+    expect(calls, 'the first paste alone: the two that change nothing are not in it').toEqual([[A.x, A.y, A.z]]);
     regen(A);
   });
 

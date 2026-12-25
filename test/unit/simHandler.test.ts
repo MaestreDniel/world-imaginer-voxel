@@ -37,7 +37,7 @@ import { applyEdits, generatedAt, MAX_STEP_EDITS, readVolume } from '../../src/s
 import { createFluidSim, voxelClass, type FluidSim } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import { createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
-import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, FLUID_MODE, GLASS, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import { packEdits, type BackedUpMsg, type CopiedMsg, type DiffMsg, type Edit, type EditedMsg, type ErrorMsg, type FlushedMsg, type FromSim, type LoadedMsg, type TickedMsg } from '../../src/workers/protocol';
@@ -1584,9 +1584,8 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
 
   test('an accepted batch invalidates the kept drain grids it reaches: the next tick sees a pasted block (rulings R16)', () => {
     // A stone trough high over C, lx 2 … 7 at lz 8, holding 2/8 of water at lx 2 and 1/8 at the others, its floor open
-    // under lx 7: along the drain map lx 2 passes an eighth on (the hole lies past the search's 4 blocks). All pasted,
-    // so nothing is scheduled: each voxel is evaluated only when this test asks for it.
-    const t = fresh();
+    // under lx 7: along the drain map lx 2 passes an eighth on (the hole lies past the search's 4 blocks). Laid through
+    // a handler that never resumes, so nothing is scheduled before the pastes.
     const Y = 300;
     const at = (lx: number, y = Y, lz = 8): [number, number, number] => [16 * C[0] + lx, y, 16 * C[1] + lz];
     const thin = (n: number): number => val(AIR, packFluid(FLUID_WATER, 8 - n, false, false, true));
@@ -1597,33 +1596,44 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       if (lx < 7) stones.push(at(lx, Y - 1));
     }
     const waters = [2, 3, 4, 5, 6, 7].map((lx) => at(lx));
+    const layer = createMemorySimHandler();
+    expect(call(layer, { type: 'attach', handles: store.handles(), thread: 15 }).msg).toEqual({ type: 'attached' });
+    const lay = [...stones.map((p) => set(...p, val(STONE), val(AIR))), ...waters.map((p, i) => set(...p, thin(i === 0 ? 2 : 1), val(AIR)))];
+    expect((call(layer, edits(...lay)).msg as EditedMsg).refused).toBeNull();
+    layer.drain();
+    const t = fresh();
     const paste = (...es: ReturnType<typeof set>[]): void => {
       const n = t.got.length;
       t.send(edits(...es.map((e) => ({ ...e, still: true }))));
       expect((t.got[n] as EditedMsg).refused, JSON.stringify(t.got[n])).toBeNull();
-      expect(t.sim.pendingCount(), 'a paste schedules nothing').toBe(0);
     };
-    t.send(resume);
-    paste(...stones.map((p) => set(...p, val(STONE), val(AIR))), ...waters.map((p, i) => set(...p, thin(i === 0 ? 2 : 1), val(AIR))));
     /** One evaluation of p (scheduled straight into the engine, the loop woken by a `view` centred on C). */
     const evaluate = (seq: number, p: [number, number, number]): void => {
       t.sim.schedule(...p, 1);
       t.send({ type: 'view', seq, cx: C[0], cz: C[1], simDistance: 4 });
       t.clock.advance(50);
     };
+    t.send(resume);
     // lx 5 has nowhere to move its eighth, but its evaluation builds the layer's grid, the hole its opening.
     evaluate(1, at(5));
     expect([valueAt(store, ...at(5)), t.sim.pendingCount()]).toEqual([thin(1), 0]);
-    // The hole pasted over: lx 2 has nothing to run to. With the grid kept from before it would move an eighth.
+    // The hole pasted over: lx 2, evaluated too (the paste wakes only the hole's 7 voxels), has nothing to run to. With
+    // the grid kept from before it would pass an eighth on.
     paste(set(...hole, val(STONE), val(AIR)));
     evaluate(2, at(2));
-    expect([valueAt(store, ...at(2)), valueAt(store, ...at(3)), t.sim.pendingCount()]).toEqual([thin(2), thin(1), 0]);
-    // Cut open again, it does.
+    t.clock.advance(1000);
+    expect([...waters.map((p) => valueAt(store, ...p)), t.sim.pendingCount()]).toEqual([thin(2), thin(1), thin(1), thin(1), thin(1), thin(1), 0]);
+    // Cut open again, it runs out.
     paste(set(...hole, val(AIR), val(STONE)));
-    evaluate(3, at(2));
-    expect([valueAt(store, ...at(2)), valueAt(store, ...at(3))]).toEqual([thin(1), thin(2)]);
+    t.clock.advance(5000);
+    expect(waters.reduce((n, p) => n + volumeOf(valueAt(store, ...p) & 0xFF), 0), 'of the 7 eighths laid').toBeLessThan(7);
     t.handler.stop();
-    restore(...stones, ...waters, hole);
+    // The water that ran out below, over the columns round C.
+    const spilt: Array<[number, number, number]> = [];
+    for (let y = Y - 60; y < Y; y++) {
+      for (let lz = -16; lz < 32; lz++) for (let lx = -16; lx < 32; lx++) if (hasFluid(valueAt(store, ...at(lx, y, lz)) & 0xFF)) spilt.push(at(lx, y, lz));
+    }
+    restore(...stones, ...waters, hole, ...spilt);
   });
 
   /** A solid voxel of C (`FLUID_MODE` block, no fluid) with a water neighbour, its column's interior (lx, lz 1 … 14). */
@@ -1653,7 +1663,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     h.drain();
   };
 
-  test('after `simResume`, a break beside water: `pendingCount()` is 7, each due at `simTick` + 5; a paste batch (`still`) leaves it unchanged', () => {
+  test('after `simResume`, a break beside water: `pendingCount()` is 7, each due at `simTick` + 5; a paste on dry land leaves it unchanged', () => {
     const t = fresh();
     const r = besideWater();
     const before = valueAt(store, ...r);
@@ -1668,7 +1678,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     const ticks = t.sim.ticksOf(C[0], C[1]);
     expect(ticks.length).toBe(7);
     for (const k of ticks) expect(k.dueOffset, `due at simTick ${t.sim.simTick} + 5`).toBe(5);
-    // A paste (`still`) schedules nothing.
+    // A paste with no fluid near it (SP7e spec §6.2) schedules nothing.
     t.send(edits({ ...set(...pasted, val(STONE), val(AIR)), still: true }));
     expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
     expect(t.sim.pendingCount()).toBe(7);
@@ -1677,7 +1687,32 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     restore(pasted);
   });
 
-  test('an edit wakes what its drop search reaches, across the column\'s border too, and both columns are saved; pasted, the same edit schedules nothing (SP7f spec §7.4)', async () => {
+  test('cut a box while water runs through it: accepted, the reply names the water that was there, and the cut wakes the water round it (SP7e spec §6.1)', () => {
+    const t = fresh();
+    const r = besideWater();
+    const before = valueAt(store, ...r);
+    t.send(resume);
+    t.send(edits({ ...set(...r, val(AIR), before), looseFluid: true }));
+    expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
+    // What the page reads for its cut; then the water comes, before the cut does.
+    const read = valueAt(store, ...r);
+    expect(read).toBe(val(AIR));
+    for (let k = 0; k < 20 && valueAt(store, ...r) === read; k++) t.clock.advance(50);
+    const came = valueAt(store, ...r);
+    expect(fluidType(came & 0xFF), 'water within 1 s').toBe(FLUID_WATER);
+    // The ticks of its coming run out, so what is pending after the cut is the cut's.
+    t.clock.advance(1000);
+    expect([valueAt(store, ...r), t.sim.pendingCount()]).toEqual([came, 0]);
+    t.send(edits({ ...set(...r, val(AIR), read), still: true, tool: true }));
+    const cut = t.got.at(-1) as EditedMsg;
+    expect([cut.refused, [...cut.prev], [...cut.next]]).toEqual([null, [came], [val(AIR)]]);
+    expect(valueAt(store, ...r)).toBe(val(AIR));
+    expect(t.sim.pendingCount()).toBeGreaterThan(0);
+    t.handler.stop();
+    putBack(r, before);
+  });
+
+  test('an edit wakes what its drop search reaches, across the column\'s border too, and both columns are saved; pasted, the same edit wakes the same (SP7f spec §7.4; SP7e spec §6.1)', async () => {
     // High over C, at y 300: permanent water without bit 7 round lx 12, lz 8, its 113 voxels within 7 blocks, on a stone
     // floor at y 299, all laid through a handler that never resumes. The edit opens the floor at lx 13, two blocks inside
     // the border (lx 15).
@@ -1700,29 +1735,28 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(call(layer, { type: 'attach', handles: store.handles(), thread: 15 }).msg).toEqual({ type: 'attached' });
     expect((call(layer, edits(...lay)).msg as EditedMsg).refused).toBeNull();
     layer.drain();
-    const wet = (): number => waters.filter((p) => fluidType(store.fluidAt(...p)) === FLUID_WATER).length;
     const hole = at(13, Y - 1, 8);
+    const east: [number, number] = [C[0] + 1, C[1]];
+    // Pasted (`still`) in an engine of its own, which runs no tick; then the floor is closed again.
+    const p = fresh();
+    p.send(edits({ ...set(...hole, val(AIR), val(STONE)), still: true }));
+    expect((p.got.at(-1) as EditedMsg).refused).toBeNull();
+    const pasted = [p.sim.ticksOf(...C), p.sim.ticksOf(...east)];
+    p.handler.stop();
+    putBack(hole, val(STONE));
 
     const kv = createMemoryKV();
     const t = fresh(kv);
     t.send(loadMsg(1, 'ww1', { flushSeq: 0 }));
     await vi.waitFor(() => expect(t.got.map((m) => m.type)).toEqual(['loaded']), { timeout: 2000 });
     t.send(resume);
-    // Pasted (`still`): nothing is scheduled, and the water stands.
-    for (const [to, from] of [[AIR, STONE], [STONE, AIR]] as const) {
-      t.send(edits({ ...set(...hole, val(to), val(from)), still: true }));
-      expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
-      expect(t.sim.pendingCount()).toBe(0);
-      t.clock.advance(1000);
-      expect(wet()).toBe(113);
-    }
     // Clicked: the hole and its 6 neighbours, 7; the 41 voxels of water within 4 blocks of it are all wet, so their sides
     // are the 61 within 5 blocks, one of them the voxel over the hole. Of those, x ≥ 16 (3 blocks and more east) holds
     // 5 + 3 + 1 = 9.
     t.send(edits({ ...set(...hole, val(AIR), val(STONE)), looseFluid: true }));
     expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
-    const east: [number, number] = [C[0] + 1, C[1]];
     expect([t.sim.pendingCount(), t.sim.ticksOf(...C).length, t.sim.ticksOf(...east).length]).toEqual([7 + 61 - 1, 58, 9]);
+    expect(pasted, 'pasted, the same voxels').toEqual([t.sim.ticksOf(...C), t.sim.ticksOf(...east)]);
     // Saved before any tick, both columns go, the eastern one with its ticks alone.
     t.send({ type: 'flush', id: 2, state: { ...stateOf('ww1'), flushSeq: 0 }, history: null });
     await vi.waitFor(() => expect(t.got.at(-1)!.type).toBe('flushed'), { timeout: 2000 });

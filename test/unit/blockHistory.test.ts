@@ -18,7 +18,7 @@ import { MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import { editAccepts } from '../../src/sim/edits';
 import { CLASS_FINITE } from '../../src/sim/permanence';
 import type { Edit, EditedMsg } from '../../src/workers/protocol';
-import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, DIRT, LADDER, OAK_PLANKS, STONE, TORCH } from '../../src/world/blocks/index';
 import {
   BLOCK_HISTORY_STEPS, createActionPost, createBlockHistory, LAVA_MOVED_REDO, LAVA_MOVED_UNDO, MAX_HISTORY_EDITS, TURNED_TO_ROCK_REDO,
@@ -570,6 +570,9 @@ function tickRig(w: SimWorld) {
       history[k]();
       await history.drained();
     },
+    ticks: (n: number): void => {
+      for (let t = 0; t < n; t++) engine.tick();
+    },
     rest: (): void => {
       for (let t = 0; t < 2000 && engine.pendingCount() > 0; t++) engine.tick();
       expect(engine.pendingCount()).toBe(0);
@@ -987,12 +990,28 @@ describe('the undo and redo of a tool\'s step (SP7e spec §6.3)', () => {
     return valuesOf(w, ALL.filter((c) => !own.has(c.join())));
   };
   const flat = (): SimWorld => createSimWorld(BOX, (y) => (y <= 0 ? STONE : AIR));
-
-  test('1: a slab of water pasted on a plane with an edge runs off; the undo empties its 9 cells and leaves the water that ran', async () => {
-    // The plane x −3 … 3, z −3 … 3 at y 0, open at x 4 … 6 down to a floor at y −5; rock around both.
+  /** The plane x −3 … 3, z −3 … 3 at y 0, open at x 4 … 6 down to a floor at y −5; rock around both. */
+  const edged = (): SimWorld => {
     const w = createSimWorld(BOX, () => STONE);
     for (const c of cellsOf(-3, 1, -3, 10, 3, 7)) w.setBlock(...c, AIR);
     for (const c of cellsOf(4, -4, -3, 3, 5, 7)) w.setBlock(...c, AIR);
+    return w;
+  };
+
+  test('pasted water on a slope runs: after 400 ticks some of it is below the edge, and none is lost (SP7e spec §6.1)', async () => {
+    const w = edged();
+    const r = tickRig(w);
+    const slab = cellsOf(-1, 1, -1, 3, 1, 3);
+    expect((await r.act(toolEdits(w, slab, () => SOURCE_V), undefined, 'paste')).ok).toBe(true);
+    expect(slab.every((c) => fluidFinite(w.value(...c) & 0xFF)), 'a pasted spring is small water').toBe(true);
+    r.ticks(400);
+    const below = cellsOf(4, -4, -3, 3, 4, 7);
+    expect(valuesOf(w, below).some((v) => fluidType(v & 0xFF) === FLUID_WATER), 'water below the edge').toBe(true);
+    expect(w.finiteEighths()).toBe(8 * slab.length);
+  });
+
+  test('1: a slab of water pasted on a plane with an edge runs off; the undo empties its 9 cells and leaves the water that ran', async () => {
+    const w = edged();
     const r = tickRig(w);
     const slab = cellsOf(-1, 1, -1, 3, 1, 3);
     expect((await r.act(toolEdits(w, slab, () => SOURCE_V), undefined, 'paste')).ok).toBe(true);

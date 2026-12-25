@@ -5640,7 +5640,7 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
     expect(r.cells().values.every((v) => v === 0)).toBe(true);
     // The ladder's water went with it: the voxel is 0, fluid byte included.
     expect(r.valueAt(1, 61, 1)).toBe(0);
-    expect(r.posted[0]!.find((e) => e.x === 1 && e.y === 61 && e.z === 1)).toEqual({ x: 1, y: 61, z: 1, op: 'set', value: 0, expect: LADDER_WATER, still: true });
+    expect(r.posted[0]!.find((e) => e.x === 1 && e.y === 61 && e.z === 1)).toEqual({ x: 1, y: 61, z: 1, op: 'set', value: 0, expect: LADDER_WATER, still: true, tool: true });
     expect(r.blockHistory.size).toBe(1);
     expect(await r.stored()).toEqual(before);
     expect([r.tool.mode, r.tool.selection(), r.actions.busy()]).toEqual(['select', SEL, false]);
@@ -5985,10 +5985,10 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
       expect(r.actions.ghostState().shown).toBe(true);
       expect(await r.confirm()).toBe('ok');
       expect(r.posted).toEqual([[
-        { x: 5, y: 60, z: 5, op: 'set', value: 0, expect: val(STONE), still: true },
-        { x: 6, y: 60, z: 5, op: 'set', value: val(DIRT), expect: val(STONE), still: true },
-        { x: 7, y: 60, z: 5, op: 'set', value: 0, expect: val(STONE), still: true },
-        { x: 8, y: 60, z: 5, op: 'set', value: 0, expect: val(STONE), still: true },
+        { x: 5, y: 60, z: 5, op: 'set', value: 0, expect: val(STONE), still: true, tool: true },
+        { x: 6, y: 60, z: 5, op: 'set', value: val(DIRT), expect: val(STONE), still: true, tool: true },
+        { x: 7, y: 60, z: 5, op: 'set', value: 0, expect: val(STONE), still: true, tool: true },
+        { x: 8, y: 60, z: 5, op: 'set', value: 0, expect: val(STONE), still: true, tool: true },
       ]]);
       expect([r.valueAt(5, 60, 5), r.valueAt(6, 60, 5), r.valueAt(7, 60, 5), r.valueAt(8, 60, 5)]).toEqual([0, val(DIRT), 0, 0]);
     });
@@ -6150,7 +6150,7 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
       let i = 0;
       for (let y = 0; y < 2; y++) for (let z = 0; z < 3; z++) for (let x = 0; x < 2; x++, i++) {
         const v = turned.values[i]!;
-        if (v !== 0) want.push({ x: 10 + x, y: 61 + y, z: 10 + z, op: 'set', value: v, expect: 0, still: true });
+        if (v !== 0) want.push({ x: 10 + x, y: 61 + y, z: 10 + z, op: 'set', value: v, expect: 0, still: true, tool: true });
       }
       expect(r.posted).toEqual([want]);
       expect(r.tool.selection()).toEqual({ x0: 10, y0: 61, z0: 10, w: 2, h: 2, d: 3 });
