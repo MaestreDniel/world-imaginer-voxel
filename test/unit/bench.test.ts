@@ -2740,7 +2740,7 @@ describe('createBenchDriver: the paste leg L12 (SP5c spec §10.4, D30; plan)', (
       for (let i = 0; i < 20; i++) frames.push({ leg: 12, tMs: 10_000 * k + 100 * i, snappedMs: i < longs[k]! ? long : HZ240, calls: 40 + k });
     }
     const parts = BENCH_PASTE_PARTS.map((name, k) => ({
-      name, tS0: 10 * k, tS1: 10 * k + 10, t0: 1000 + 10_000 * k, t1: 11_000 + 10_000 * k, targetReads: k, toolDrawCallsMax: k === 0 ? 0 : 6,
+      name, tS0: 10 * k, tS1: 10 * k + 10, t0: 1000 + 10_000 * k, t1: 11_000 + 10_000 * k, targetReads: k, toolDrawCallsMax: k === 0 ? 0 : 7,
     }));
     const rec = (o: Partial<BenchEditsRecord>): BenchEditsRecord => ({
       id: 7, changed: 3296, tPost: 12_000, mainPostMs: 4, replyMs: 90, editMs: 60, relightMs: 20, subBatchMaxMs: 9, limboMax: 2000,
@@ -2784,7 +2784,7 @@ describe('createBenchDriver: the paste leg L12 (SP5c spec §10.4, D30; plan)', (
     expect([r.L12a.over33, r.L12b.over33, r.L12c.over33, r.L12d.over33]).toEqual(longs);
     expect([r.L12a.p95, r.L12b.p95, r.L12d.p95, r.L12c.p99, r.L12c.max]).toEqual([HZ240, long, long, long, long]);
     expect([r.L12a.p50, r.L12d.p50]).toEqual([HZ240, HZ240]);
-    expect([r.L12a.drawCallsMax, r.L12d.drawCallsMax, r.L12a.toolDrawCallsMax, r.L12b.toolDrawCallsMax]).toEqual([40, 43, 0, 6]);
+    expect([r.L12a.drawCallsMax, r.L12d.drawCallsMax, r.L12a.toolDrawCallsMax, r.L12b.toolDrawCallsMax]).toEqual([40, 43, 0, 7]);
     expect([r.L12a.targetReads, r.L12d.targetReads]).toEqual([0, 3]);
     // The ghost builds and overlays by part; none in L12a.
     expect([r.L12b.ghostBuildMs, r.L12b.ghostBuildFrames, r.L12b.ghostSliceMaxMs]).toEqual([5, 6, 2.5]);

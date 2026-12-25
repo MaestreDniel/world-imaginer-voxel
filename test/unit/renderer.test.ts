@@ -23,7 +23,8 @@ import { SKY_RENDER_ORDER } from '../../src/render/sky';
 import { createSectionRenderer, type SectionRendererKind } from '../../src/render/sectionRenderer';
 import { createSky } from '../../src/render/sky';
 import { createFlatColorArray } from '../../src/render/textureArray';
-import { STONE } from '../../src/world/blocks/index';
+import { WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, LADDER, STONE } from '../../src/world/blocks/index';
 import { fakePayload } from './fixtures/payloads';
 import { pumpAll } from './sectionRendererContract';
 
@@ -421,16 +422,17 @@ describe('the ghost in the scene (SP5c spec §6.2, §6.4)', () => {
     const w = createWorldScene(sections, createSky(materials), materials);
     return { sections, w, materials, camera: new PerspectiveCamera(70, 16 / 9, 0.1, 336) };
   };
-  /** A built 1 × 1 × 1 stone ghost. */
-  const ready = (g: Ghost): void => {
-    g.setClipboard(1, 1, 1, new Uint32Array([STONE << 8]));
+  /** A built 1 × 1 × 1 ghost of `value`, stone by default. */
+  const ready = (g: Ghost, value = STONE << 8): void => {
+    g.setClipboard(1, 1, 1, new Uint32Array([value]));
     for (let i = 0; i < 100 && g.build === 'building'; i++) g.step(() => 0);
     expect(g.build).toBe('ready');
   };
-  const ghostMeshes = (root: Object3D, visibleOnly: boolean): Mesh[] => {
+  /** The meshes under `root` whose material is named `name`: the ghost's blocks by default. */
+  const ghostMeshes = (root: Object3D, visibleOnly: boolean, name = 'ghost'): Mesh[] => {
     const out: Mesh[] = [];
     const visit = (o: Object3D): void => {
-      if ((o as Mesh).isMesh === true && ((o as Mesh).material as Material).name === 'ghost') out.push(o as Mesh);
+      if ((o as Mesh).isMesh === true && ((o as Mesh).material as Material).name === name) out.push(o as Mesh);
     };
     if (visibleOnly) root.traverseVisible(visit);
     else root.traverse(visit);
@@ -472,6 +474,45 @@ describe('the ghost in the scene (SP5c spec §6.2, §6.4)', () => {
       w.dispose();
       sections.dispose();
     });
+
+    test(`${kind}: the ghost's fluids are in the scene at \`GHOST_ORDER\`, hidden until a ghost with water is placed; \`compile\` counts their placeholder visible and takes it out, also after a throw (SP7e spec §13)`, async () => {
+      const { sections, w, camera } = world(kind);
+      expect(w.scene.children).toContain(w.ghost.fluids);
+      expect(w.ghost.fluids.renderOrder).toBe(GHOST_ORDER);
+      expect(ghostMeshes(w.scene, true, 'ghostFluids')).toEqual([]);
+      // The walk sees one mesh of the fluids' material, a one-cell placeholder with its quads, not the ghost's own.
+      const seen: Mesh[] = [];
+      const r = {
+        compileAsync(scene: Object3D): Promise<unknown> {
+          seen.push(...ghostMeshes(scene, true, 'ghostFluids'));
+          return Promise.resolve(scene);
+        },
+      };
+      await compileWorldScene(r, w, camera, sections);
+      expect(seen).toHaveLength(1);
+      const placeholder = seen[0]!;
+      expect(placeholder).not.toBe(w.ghost.fluids);
+      expect(placeholder.renderOrder).toBe(GHOST_ORDER);
+      expect(placeholder.geometry.getAttribute('position').count, 'one cell: 6 quads').toBe(24);
+      expect(ghostMeshes(w.scene, false, 'ghostFluids')).toEqual([w.ghost.fluids]);
+      const fails = { compileAsync(): Promise<unknown> { throw new Error('compile failed'); } };
+      await expect(compileWorldScene(fails, w, camera, sections)).rejects.toThrow('compile failed');
+      expect(ghostMeshes(w.scene, false, 'ghostFluids')).toEqual([w.ghost.fluids]);
+      expect(w.ghost.fluids.visible).toBe(false);
+      ready(w.ghost, (AIR << 8) | WATER_SOURCE);
+      expect(w.ghost.fluids.visible, 'built, not placed').toBe(false);
+      w.ghost.place(0, 64, 0, 1);
+      expect(ghostMeshes(w.scene, true, 'ghostFluids')).toEqual([w.ghost.fluids]);
+      w.ghost.hide();
+      expect(ghostMeshes(w.scene, true, 'ghostFluids')).toEqual([]);
+      // `dispose` frees the placeholder's geometry and its material, which is its own.
+      const freed: string[] = [];
+      placeholder.geometry.addEventListener('dispose', () => { freed.push('geometry'); });
+      (placeholder.material as Material).addEventListener('dispose', () => { freed.push('material'); });
+      w.dispose();
+      expect(freed.sort()).toEqual(['geometry', 'material']);
+      sections.dispose();
+    });
   }
 
   test('a compile that throws still removes the placeholder', async () => {
@@ -483,7 +524,7 @@ describe('the ghost in the scene (SP5c spec §6.2, §6.4)', () => {
     sections.dispose();
   });
 
-  test('with a RegionMesh holding 64 translucent regions after its sort, the ghost sorts after every one of them and before the dimmed box', () => {
+  test('with a RegionMesh holding 64 translucent regions after its sort, the ghost and its fluids sort after every one of them and before the dimmed box', () => {
     const { sections, w, camera } = world('mesh');
     for (let rx = 0; rx < 8; rx++) {
       for (let rz = 0; rz < 8; rz++) sections.stage(fakePayload(8 * rx + 3, 8 * rz + 3, [{ sy: 4, pass: 2, quads: 1 }]), 1);
@@ -500,7 +541,7 @@ describe('the ghost in the scene (SP5c spec §6.2, §6.4)', () => {
     });
     expect(water).toHaveLength(64);
     // The ghost and its box far behind every region: by depth alone they would be drawn first.
-    ready(w.ghost);
+    ready(w.ghost, (LADDER << 8) | WATER_SOURCE);
     w.ghost.place(-900, 0, -900, 0);
     w.ghostBox.set(-900, 0, -900, -899, 1, -899, GHOST_CYAN);
     w.scene.updateMatrixWorld(true);
@@ -525,10 +566,13 @@ describe('the ghost in the scene (SP5c spec §6.2, §6.4)', () => {
     const at = transparent.indexOf(w.ghost.object);
     expect(at, 'the ghost is drawn in the transparent list').toBeGreaterThanOrEqual(0);
     for (const m of water) expect(transparent.indexOf(m)).toBeLessThan(at);
+    const fluidsAt = transparent.indexOf(w.ghost.fluids);
+    expect(fluidsAt).toBeGreaterThan(Math.max(...water.map((m) => transparent.indexOf(m))));
     const dim: Object3D[] = [];
     w.ghostBox.object.traverse((o) => { if ((o as LineSegments).isLineSegments === true && o.renderOrder === VOLUME_DIM_ORDER) dim.push(o); });
     expect(dim).toHaveLength(1);
     expect(transparent.indexOf(dim[0]!)).toBeGreaterThan(at);
+    expect(transparent.indexOf(dim[0]!)).toBeGreaterThan(fluidsAt);
     w.dispose();
     sections.dispose();
   });
@@ -632,7 +676,7 @@ describe('the replaced cells in the scene (SP5c spec §6.3, §6.4)', () => {
 });
 
 describe('the tool\'s draw calls (SP5c spec §6.4, §10.4: L12\'s `toolDrawCallsMax`)', () => {
-  test('`toolDrawCalls()` is 0 with the tool hidden and 6 with both boxes, the ghost and the overlay shown', () => {
+  test('`toolDrawCalls()` is 0 with the tool hidden and 7 with both boxes, the ghost, its fluids and the overlay shown', () => {
     const materials = createMaterialSystem({ variant: 'batch', ao: true, smoothLight: true }, createFlatColorArray());
     const sections = createSectionRenderer('batch', materials);
     const w = createWorldScene(sections, createSky(materials), materials);
@@ -652,6 +696,16 @@ describe('the tool\'s draw calls (SP5c spec §6.4, §10.4: L12\'s `toolDrawCalls
     expect(toolDrawCallsOf(w)).toBe(5);
     w.replaced.set(8, 64, 8, new Int32Array([0, 0, 0]), 1);
     expect(toolDrawCallsOf(w)).toBe(6);
+    // A waterlogged ladder: its fluids are one more. Of water only, hidden: neither.
+    w.ghost.setClipboard(1, 1, 1, new Uint32Array([(LADDER << 8) | WATER_SOURCE]));
+    for (let i = 0; i < 100 && w.ghost.build === 'building'; i++) w.ghost.step(() => 0);
+    w.ghost.place(8, 64, 8, 0);
+    expect(toolDrawCallsOf(w)).toBe(7);
+    w.ghost.setClipboard(1, 1, 1, new Uint32Array([(AIR << 8) | WATER_SOURCE]));
+    for (let i = 0; i < 100 && w.ghost.build === 'building'; i++) w.ghost.step(() => 0);
+    w.ghost.place(8, 64, 8, 0);
+    w.ghost.hide();
+    expect(toolDrawCallsOf(w)).toBe(5);
     // Hidden again, one by one.
     w.replaced.hide();
     w.ghost.hide();

@@ -10,7 +10,8 @@ import { firstOrigin, type FloatingOrigin } from './floatingOrigin';
 import type { FrameState } from './frameState';
 import type { RevealManager } from './reveal';
 import {
-  createGhost, createGhostPlaceholder, createReplacedOverlay, type Ghost, type GhostBuild, type ReplacedOverlay,
+  createGhost, createGhostFluidsPlaceholder, createGhostPlaceholder, createReplacedOverlay, type Ghost, type GhostBuild,
+  type ReplacedOverlay,
 } from './ghost';
 import { createMaterialSystem, type MaterialSystem } from './materials/index';
 import { createSectionRenderer, type SectionRenderer, type SectionRendererKind } from './sectionRenderer';
@@ -28,7 +29,8 @@ import { createFlatColorArray } from './textureArray';
  * first floating origin is the snapped spawn, the GPU timer drops every query in flight on a disjoint, and the canvas
  * names its section renderer (`data-renderer`). SP5c (spec §6.1, §6.2, §6.4): the selection tool's two volume boxes,
  * the selection's and the ghost's, each a depth-tested line and a line dimmed through terrain drawn after the water, and
- * the ghost (`ghost.ts`), translucent and depth-tested, drawn after the water and before the dimmed lines.
+ * the ghost (`ghost.ts`) with its fluids (SP7e spec §13), translucent and depth-tested, drawn after the water and
+ * before the dimmed lines.
  *
  * Pass order (master §4.5): opaque (front side, front to back), the sky dome, cutout (double side, alpha test), then
  * translucent (blended, back to front). The first three share three's opaque list, ordered by `opaquePassSort`; the
@@ -188,8 +190,8 @@ export interface WorldRenderer {
    * section whether revealed or not: three compiles only visible objects, and a `BatchedMesh` or region mesh needs its
    * own program variant, so the sections are counted visible for the compile's synchronous walk. A pass with no built
    * section is compiled on a stand-in of the section renderer's kind (`compileScene`, rulings R11). The hidden outline
-   * and the two hidden volume boxes are counted visible too, with a hidden one-cell placeholder of the ghost and the
-   * hidden replaced-cell overlay (`compileWorldScene`), so the first Ctrl+V links no program.
+   * and the two hidden volume boxes are counted visible too, with hidden one-cell placeholders of the ghost and of
+   * its fluids and the hidden replaced-cell overlay (`compileWorldScene`), so the first Ctrl+V links no program.
    */
   compile(): Promise<void>;
   /**
@@ -252,7 +254,8 @@ export interface WorldRenderer {
   ghostSliceMs(): number;
   /**
    * The selection tool's objects drawn in the last `frame` (`toolDrawCallsOf`): the two volume boxes (two lines each),
-   * the ghost and the replaced-cell overlay, at most 6 (SP5c spec §6.4; L12's `toolDrawCallsMax`, §10.4).
+   * the ghost, its fluids and the replaced-cell overlay, at most 7 (SP5c spec §6.4, SP7e spec §13; L12's
+   * `toolDrawCallsMax`, SP5c spec §10.4).
    */
   toolDrawCalls(): number;
   /**
@@ -568,18 +571,20 @@ export interface WorldScene {
    * compile's walk only.
    */
   readonly ghostPlaceholder: Mesh;
+  /** The same for the ghost's fluids (SP7e spec §13), its material its own. */
+  readonly ghostFluidsPlaceholder: Mesh;
   /** The replaced-cell overlay (SP5c spec §6.3, D11). */
   readonly replaced: ReplacedOverlay;
   /**
-   * Disposes the outline, the boxes, the ghost's geometries (the ghost material is the material system's) and the
-   * overlay.
+   * Disposes the outline, the boxes, the ghost and the placeholders' geometries (the ghost material is the material
+   * system's), the fluids' materials and the overlay.
    */
   dispose(): void;
 }
 
 /**
- * The scene: the sections, the sky, the outline, the two volume boxes, the ghost and the replaced cells, each overlay
- * hidden until it is set.
+ * The scene: the sections, the sky, the outline, the two volume boxes, the ghost, its fluids and the replaced cells,
+ * each overlay hidden until it is set.
  */
 export function createWorldScene(sections: Pick<SectionRenderer, 'root'>, sky: Object3D, materials: MaterialSystem): WorldScene {
   const outline = createSelection();
@@ -588,11 +593,12 @@ export function createWorldScene(sections: Pick<SectionRenderer, 'root'>, sky: O
   const ghost = createGhost(materials);
   const ghostPlaceholder = createGhostPlaceholder(materials);
   ghostPlaceholder.visible = false;
+  const ghostFluidsPlaceholder = createGhostFluidsPlaceholder(materials);
   const replaced = createReplacedOverlay();
   const scene = new Scene();
   scene.add(sections.root);
   scene.add(sky);
-  scene.add(outline.object, selectionBox.object, ghostBox.object, ghost.object, replaced.object);
+  scene.add(outline.object, selectionBox.object, ghostBox.object, ghost.object, ghost.fluids, replaced.object);
   return {
     scene,
     outline,
@@ -600,6 +606,7 @@ export function createWorldScene(sections: Pick<SectionRenderer, 'root'>, sky: O
     ghostBox,
     ghost,
     ghostPlaceholder,
+    ghostFluidsPlaceholder,
     replaced,
     dispose() {
       outline.dispose();
@@ -607,6 +614,8 @@ export function createWorldScene(sections: Pick<SectionRenderer, 'root'>, sky: O
       ghostBox.dispose();
       ghost.dispose();
       ghostPlaceholder.geometry.dispose();
+      ghostFluidsPlaceholder.geometry.dispose();
+      (ghostFluidsPlaceholder.material as Material).dispose();
       replaced.dispose();
     },
   };
@@ -614,12 +623,13 @@ export function createWorldScene(sections: Pick<SectionRenderer, 'root'>, sky: O
 
 /**
  * The selection tool's objects the scene draws now (SP5c spec §6.4): each shown volume box's two lines (depth-tested and
- * dimmed), the ghost when placed with a built geometry, and the replaced-cell overlay when shown; the block outline is
- * not the tool's. At most 6.
+ * dimmed), the ghost when placed with a built geometry, its fluids when it has any (SP7e spec §13), and the
+ * replaced-cell overlay when shown; the block outline is not the tool's. At most 7.
  */
 export function toolDrawCallsOf(w: Pick<WorldScene, 'selectionBox' | 'ghostBox' | 'ghost' | 'replaced'>): number {
   let n = linesShown(w.selectionBox.object) + linesShown(w.ghostBox.object);
   if (w.ghost.object.visible) n++;
+  if (w.ghost.fluids.visible) n++;
   if (w.replaced.object.visible && w.replaced.object.count > 0) n++;
   return n;
 }
@@ -642,7 +652,8 @@ function withAllShown<T>(roots: readonly Object3D[], fn: () => T, i = 0): T {
  * counted visible for the compile's synchronous walk, so their programs link behind the loading screen too, not on the
  * first aimed frame or the first Q (SP5a spec §3.5, SP5c spec §6.1). The ghost's one-cell placeholder joins the scene
  * for the walk, counted visible, and leaves it after, also after a throw: the ghost itself is empty and hidden at load,
- * and its program (the ghost material on a plain `Mesh`) would otherwise link on the first Ctrl+V (SP5c spec §6.2).
+ * and its program (the ghost material on a plain `Mesh`) would otherwise link on the first Ctrl+V (SP5c spec §6.2). So
+ * does the fluids' placeholder, whose program would otherwise link on the first paste with water (SP7e spec §13).
  * The hidden replaced-cell overlay is counted visible too: three's instancing variant of `MeshBasicMaterial` is new to
  * the page (§6.3).
  */
@@ -652,12 +663,14 @@ export async function compileWorldScene(
   camera: Camera,
   sections: Pick<SectionRenderer, 'root' | 'addStandIns'>,
 ): Promise<void> {
-  w.scene.add(w.ghostPlaceholder);
+  w.scene.add(w.ghostPlaceholder, w.ghostFluidsPlaceholder);
   try {
-    const shown = [w.outline.object, w.selectionBox.object, w.ghostBox.object, w.ghostPlaceholder, w.replaced.object];
+    const shown = [
+      w.outline.object, w.selectionBox.object, w.ghostBox.object, w.ghostPlaceholder, w.ghostFluidsPlaceholder, w.replaced.object,
+    ];
     await withAllShown(shown, () => compileScene(r, w.scene, camera, sections));
   } finally {
-    w.scene.remove(w.ghostPlaceholder);
+    w.scene.remove(w.ghostPlaceholder, w.ghostFluidsPlaceholder);
   }
 }
 

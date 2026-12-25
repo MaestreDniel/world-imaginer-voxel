@@ -5844,6 +5844,19 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
       expect(r.g.steps).toBeGreaterThan(0);
     });
 
+    test('the ghost\'s label over a clipboard of water only is the same text as over one of blocks of the same size (SP7e spec §13)', async () => {
+      const texts = async (value: number): Promise<Array<string | null>> => {
+        const r = pasteRig();
+        await pasted(r, { w: 3, h: 2, d: 2, values: new Uint32Array(12).fill(value) });
+        r.actions.placeAt(-1, 61, -1, true);
+        await r.run(150);
+        return r.labels;
+      };
+      const water = await texts(val(AIR, WATER_SOURCE));
+      expect(water).toEqual(await texts(val(DIRT)));
+      expect(water.at(-1)).toBe(`Paste 3 × 2 × 2 · 12 blocks change, 0 replaced${TAIL}`);
+    });
+
     test('each paste row of Task 18\'s notice table with its time: no clipboard 4 s, unreadable 4 s, unknown types 6 s, a refusal 4 s, done 1.5 s', async () => {
       const r = pasteRig();
       await r.paste();

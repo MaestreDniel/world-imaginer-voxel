@@ -6,7 +6,7 @@ import { createMeshBuilder, type MeshPass } from '../mesh/builder';
 import { meshBoxes } from '../mesh/boxes';
 import { meshSolid, type MeshOptions } from '../mesh/greedy';
 import { LAVA_COLOR, type FlatColor } from '../textures/flatColors';
-import { FLUID_LAVA, FLUID_NONE, fluidType } from '../world/blocks/fluid';
+import { FLUID_LAVA, FLUID_NONE, WATER_SOURCE, fluidType } from '../world/blocks/fluid';
 import { occludesDown, surfaceHeight } from '../world/blocks/fluidRules';
 import { AIR, STONE } from '../world/blocks/index';
 import { PAD, createPaddedSection, padIndex } from '../world/store/padded';
@@ -16,7 +16,8 @@ import { GHOST_ORDER, REFUSED_RED, VOLUME_DIM_ORDER } from './selection';
 
 /**
  * The selection tool's ghost (SP5c spec §6.2, §6.4, D11, D25): the clipboard's blocks meshed on the main thread, sliced
- * over frames, into one geometry drawn with the ghost material in one draw call, placed and turned by its matrix.
+ * over frames, into one geometry drawn with the ghost material in one draw call, its fluids into another drawn in one
+ * more, both placed and turned by their matrices.
  *
  * - **The build:** the clipboard (unturned) is cut into 16³ cells, taken y, then z, then x (x fastest, as the
  *   clipboard's own index). Each cell is copied into a `PaddedSection` with its one-voxel border from the neighbouring
@@ -475,6 +476,18 @@ export function createGhostPlaceholder(m: MaterialSystem): Mesh {
   g.setClipboard(1, 1, 1, new Uint32Array([STONE << 8]));
   g.step(() => 0);
   return g.object;
+}
+
+/**
+ * A hidden one-cell placeholder of the ghost's fluids (1 × 1 × 1 of water, built at once) for the load's compile walk
+ * (SP7e spec §13): their program links behind the loading screen, not on the first paste with water. Its material is
+ * its own, of the same program as every ghost's fluids; the caller frees both.
+ */
+export function createGhostFluidsPlaceholder(m: MaterialSystem): Mesh {
+  const g = createGhost(m);
+  g.setClipboard(1, 1, 1, new Uint32Array([(AIR << 8) | WATER_SOURCE]));
+  g.step(() => 0);
+  return g.fluids;
 }
 
 /** The replaced-cell overlay (SP5c spec §6.3, D11). */
