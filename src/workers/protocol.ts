@@ -1018,8 +1018,8 @@ const isU32 = (v: unknown): v is number => isInt(v) && v >= 0 && v <= 0xFFFFFFFF
 /**
  * A u32 voxel value whose state (`v >>> 8`) is a registry state: D's guard (`diffStatesOk`) refuses any other, so an
  * entry the sim recorded from one would fail every later D of its column (SIM-3). Its fluid byte has bit 7 only on water
- * (SP7c D37): the column codec refuses it on any other fluid, so a flushed entry holding it would make its column
- * unreadable (SP5b PER-1).
+ * or lava (SP7c D37, SP7e §9.5): the column codec refuses it on any other byte, so a flushed entry holding it would make
+ * its column unreadable (SP5b PER-1).
  */
 const isVoxelValue = (v: unknown): v is number => isU32(v) && v >>> 8 < REGISTRY.stateCount && fluidFlagOk(v & 0xFF);
 /** Absent or a boolean: an edit's flags (`looseFluid`, `still`, `tool`, `generatedExpect`). */
@@ -1174,7 +1174,7 @@ const diffEntriesOk = (sy: Uint8Array, idx: Uint16Array): boolean => {
   return true;
 };
 
-/** Every value a voxel value of a registry state with bit 7 only on water (SP7c D37; `isVoxelValue`). */
+/** Every value a voxel value of a registry state with bit 7 only on water or lava (SP7e §9.5; `isVoxelValue`). */
 const voxelValuesOk = (a: Uint32Array): boolean => {
   const n = REGISTRY.stateCount;
   for (let k = 0; k < a.length; k++) if (a[k]! >>> 8 >= n || !fluidFlagOk(a[k]! & 0xFF)) return false;
@@ -1184,8 +1184,9 @@ const voxelValuesOk = (a: Uint32Array): boolean => {
 const COPY_WHYS: readonly unknown[] = [null, 'outside', 'unloaded'];
 /**
  * A `copied`'s shape (SP5c spec §3.3): an integer id, `why` one of the three; with `why` null a `Uint32Array` `values` and
- * `generated` null or a `Uint32Array`, every value of both a registry state with bit 7 only on water (SP7c D37); with a
- * reason both null. The lengths, and whether `generated` was asked for, are the client's check (it holds the request).
+ * `generated` null or a `Uint32Array`, every value of both a registry state with bit 7 only on water or lava (SP7c D37,
+ * SP7e §9.5); with a reason both null. The lengths, and whether `generated` was asked for, are the client's check (it
+ * holds the request).
  */
 const copiedOk = (m: Record<string, unknown>): boolean => {
   const { values, generated, why } = m;

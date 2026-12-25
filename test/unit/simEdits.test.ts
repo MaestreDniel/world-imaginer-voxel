@@ -23,13 +23,13 @@ import { createDiffStore, NO_ENTRY, type DiffStore } from '../../src/sim/diffSto
 import { voxelClass, type ClassOf } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import {
-  applyEdits, createEditScratch, createSectionWriter, editedValue, gatherPlan, generatedAt, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, MAX_COPY_SIDE, MAX_STEP_EDITS, readDiff, readVolume, SUB_BATCH,
+  applyEdits, createEditScratch, createSectionWriter, editedValue, entryFor, gatherPlan, generatedAt, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, MAX_COPY_SIDE, MAX_STEP_EDITS, readDiff, readVolume, SUB_BATCH,
   toolAccepts, validateStats, type Edit, type EditHooks, type EditRefusal, type EditResult, type GatherRead,
 } from '../../src/sim/edits';
 import { createStoreSimAccess } from '../../src/sim/simAccess';
 import { GATHER_MAX_VOXELS } from '../../src/sim/simLimits';
 import { wakeBatch } from '../../src/sim/wake';
-import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { endlessLavaByte, FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, DIRT, FLUID_MODE, GLASS, ICE, LADDER, OAK_PLANKS, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import type { ColumnDiff } from '../../src/world/store/api';
@@ -1712,6 +1712,37 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
       expect([store.fluidAt(A.x, A.y, A.z), entryAt(A)]).toEqual([88, marked]);
     }
     expect(calls, 'the first paste alone: the two that change nothing are not in it').toEqual([[A.x, A.y, A.z]]);
+    regen(A);
+  });
+
+  test('a contact voxel rewritten by endless lava keeps no entry (SP7e §9.5)', () => {
+    expect(entryFor((AIR << 8) | endlessLavaByte(3, 0x62, CLASS_PERMANENT), (AIR << 8) | 0x62, false)).toBe(NO_ENTRY);
+  });
+
+  test('pasted lava (`still`) is written small; over the same lava byte it keeps the voxel\'s byte (SP7e §9.5)', () => {
+    const { calls, hooks } = hooked();
+    // Into air: a lava source, and a contact's byte as it was copied.
+    for (const byte of [LAVA_SOURCE, 0x60]) {
+      expect(run([{ ...exact(A, val(AIR, byte), val(AIR)), still: true }], hooks).refused).toBeNull();
+      expect([at(A), entryAt(A)], `byte ${byte}`).toEqual([val(AIR, 0xA0), val(AIR, 0xA0)]);
+      regen(A);
+    }
+    expect(calls).toEqual([[A.x, A.y, A.z], [A.x, A.y, A.z]]);
+    // Onto a voxel that holds the same bits 0-5, with bit 6 or without it: nothing changes.
+    for (const held of [LAVA_SOURCE, 0x60]) {
+      expect(run([exact(A, val(AIR, held), val(AIR))]).refused).toBeNull();
+      for (const byte of [LAVA_SOURCE, 0x60]) {
+        expect(run([{ ...exact(A, val(AIR, byte), val(AIR, held)), still: true }], hooks).refused).toBeNull();
+        expect([at(A), entryAt(A)], `byte ${byte} onto ${held}`).toEqual([val(AIR, held), val(AIR, held)]);
+      }
+      regen(A);
+    }
+    expect(calls.length, 'the pastes that change nothing are not in it').toBe(2);
+  });
+
+  test('the lava bucket (a `looseFluid` set) still writes 0x20', () => {
+    expect(run([loose(A, val(AIR, LAVA_SOURCE), val(AIR))]).refused).toBeNull();
+    expect([at(A), entryAt(A)]).toEqual([val(AIR, 0x20), val(AIR, 0x20)]);
     regen(A);
   });
 

@@ -344,20 +344,20 @@ describe('normalizeHistory (§2.1)', () => {
     expect(r.reset).toBe(false);
   });
 
-  test('a value whose fluid byte has bit 7 on no water drops its step, counted, as the sim\'s `editOk` and the codec refuse it (PER-1; SP7c D37)', () => {
+  test('a value whose fluid byte has bit 7 on no water or lava drops its step, counted, as the sim\'s `editOk` and the codec refuse it (PER-1; SP7c D37)', () => {
     const raw = history([step(), step({ after: (1 << 8) | 0x80 })], [step({ before: (stone << 8 | 0xFF) >>> 0 })]);
     const r = normalizeHistory(raw, WORLD, null);
     expect(r.history).toEqual({ worldId: WORLD, done: [step()], undone: [] });
     expect(r.dropped).toBe(2);
   });
 
-  test('the history accepts bit 7 on water and refuses it on lava (SP7c D37)', () => {
+  test('the history accepts bit 7 on water and lava (SP7c D37, SP7e §9.5)', () => {
     const air = REGISTRY.parseStateKey('air');
     const water = step({ before: air << 8 | 0x93 });
-    const raw = history([water, step({ before: air << 8 | 0xA0 })]);
-    const r = normalizeHistory(raw, WORLD, null);
-    expect(r.history).toEqual({ worldId: WORLD, done: [water], undone: [] });
-    expect(r.dropped).toBe(1);
+    const lava = step({ before: air << 8 | 0xA0 });
+    const r = normalizeHistory(history([water, lava]), WORLD, null);
+    expect(r.history).toEqual({ worldId: WORLD, done: [water, lava], undone: [] });
+    expect(r.dropped).toBe(0);
   });
 
   test('a step with any bad edit is dropped whole', () => {
