@@ -25,7 +25,9 @@ import {
   applyEdits, createEditScratch, createSectionWriter, gatherPlan, generatedAt, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, MAX_COPY_SIDE, MAX_STEP_EDITS, readDiff, readVolume, SUB_BATCH,
   toolAccepts, validateStats, type Edit, type EditHooks, type EditRefusal, type EditResult, type GatherRead,
 } from '../../src/sim/edits';
+import { createStoreSimAccess } from '../../src/sim/simAccess';
 import { GATHER_MAX_VOXELS } from '../../src/sim/simLimits';
+import { wakeBatch } from '../../src/sim/wake';
 import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, DIRT, FLUID_MODE, GLASS, ICE, LADDER, OAK_PLANKS, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
@@ -1135,6 +1137,26 @@ function cannedStore(maxBlockBytes = 16 * MiB, o: { readonly shared?: boolean; r
 
 describe('applyEdits on a canned store: the dirty set and StoreFull (SP5a spec §2.2, §2.6)', () => {
   const scratch = createEditScratch();
+
+  test('the largest paste on dry land, 32,768 `still` sets with no fluid near, wakes nothing (SP7e spec §6.2, §14)', () => {
+    const s = cannedStore(33 * MiB, { shared: true, maxByteBytes: 40 * MiB });
+    const d = createDiffStore();
+    const access = createStoreSimAccess(s, d, scratch, () => CLASS_PERMANENT, now);
+    const paste = Array.from({ length: MAX_STEP_EDITS }, (_, i): Edit => ({
+      ...set(-16 + (i % 32), TOP + 1 + (i >> 10), -16 + ((i >> 5) % 32), val(STONE), val(AIR)), still: true,
+    }));
+    const heard: Array<[voxels: number, visits: number]> = [];
+    const r = applyEdits(s, d, scratch, paste, now, {
+      written: (b) => {
+        access.beginTick?.();
+        heard.push([b.n, wakeBatch(access, b, () => {})]);
+        access.beginTick?.();
+      },
+      permanentSource: () => false,
+    });
+    expect(r.refused).toBeNull();
+    expect(heard).toEqual([[32_768, 0]]);
+  });
 
   test('a torch at world (15, 70, 15) of column (0, 0): `dirty` is exactly {(0, 0), (1, 0), (0, 1), (1, 1)}', () => {
     const s = cannedStore();

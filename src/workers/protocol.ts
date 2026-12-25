@@ -931,12 +931,14 @@ export type ToSim = AttachMsg | LoadMsg | EditsMsg | PackedEditsMsg | DiffReques
  * SP7d (spec §9.3, D23): `gathered` holds x, y, z of each voxel the bucket's take gathered, in take order, and
  * `gatheredPrev[i]`, `gatheredNext[i]` voxel i's entry before and after, as `prev`/`next`; length 0 on every batch that
  * gathers nothing, at most `GATHER_MAX_VOXELS − 1` voxels; each transferred.
+ * SP7e (spec §14): `pending` is the sim's queue after the batch (`FluidSim.pendingCount`), refused or not.
  */
 export interface EditedMsg {
   readonly type: 'edited'; readonly id: number; readonly prev: Uint32Array; readonly next: Uint32Array; readonly dirty: Float64Array;
   readonly entryAdded: Float64Array; readonly entryRemoved: Float64Array; readonly refused: EditRefusal | null;
   readonly relightMs: number; readonly editMs: number; readonly limboMax: number; readonly subBatchMaxMs: number;
   readonly gathered: Int32Array; readonly gatheredPrev: Uint32Array; readonly gatheredNext: Uint32Array;
+  readonly pending: number;
 }
 /**
  * Column (cx, cz)'s entries in canonical order (§2.4, §2.5): section `sy` (0 … 23), voxel `idx` (0 … 4095) and its
@@ -986,7 +988,8 @@ export interface CopiedMsg {
 export interface ViewedMsg { readonly type: 'viewed'; readonly seq: number }
 /**
  * The ticks' changes (SP7c spec §5.1, D23): unsolicited, no id, posted at most every `SIM_POST_MS` when something
- * changed and before any reply. `dirty` the colKeys to remesh; `entryAdded`/`entryRemoved` the colKeys whose entries
+ * changed and before any reply, and once more, with no column in it, when a tick empties a queue whose last count told
+ * was above 0 (SP7e spec §14). `dirty` the colKeys to remesh; `entryAdded`/`entryRemoved` the colKeys whose entries
  * appeared or went since the last post, as `edited` carries them; `ticks` the ticks run since the last post, `tickP95Ms`
  * the busy ticks' p95 over the last 2 s (held ticks included, §2.3), `updates` and `deferred` the most of a tick since
  * the last post (rulings R59: a post follows a step's commit, so they show the step's peak; the last post's with no
@@ -995,12 +998,13 @@ export interface ViewedMsg { readonly type: 'viewed'; readonly seq: number }
  * (updates > 0, or held) run since the last post, oldest first: each one's duration, ms, 1 when it was held, else 0,
  * and its age at the post, ms (at most the newest 128 when more ran; SP7c spec §12.3: the page's whole-flood tick
  * p95, the user's reading (c) of 2026-12-10; the first post can carry busy ticks from long before it, so a reader
- * keeps its window's by their age, rulings R62).
+ * keeps its window's by their age, rulings R62). `pending` the sim's queue at the post (`FluidSim.pendingCount`; the
+ * parked entries are not in it).
  */
 export interface TickedMsg {
   readonly type: 'ticked'; readonly dirty: Float64Array; readonly entryAdded: Float64Array; readonly entryRemoved: Float64Array;
   readonly ticks: number; readonly tickP95Ms: number; readonly updates: number; readonly deferred: number; readonly parked: number; readonly tps: number;
-  readonly busyMs: Float64Array; readonly busyHeld: Uint8Array; readonly busyAgoMs: Float64Array;
+  readonly pending: number; readonly busyMs: Float64Array; readonly busyHeld: Uint8Array; readonly busyAgoMs: Float64Array;
 }
 /**
  * What the sim answers; an `error`'s `jobId` is the id of the message it answers (null when unreadable or unsolicited),
@@ -1214,6 +1218,7 @@ export function parseFromSim(m: unknown): FromSim | null {
         && gathered instanceof Int32Array && gatheredPrev instanceof Uint32Array && gatheredNext instanceof Uint32Array
         && gatheredNext.length === gatheredPrev.length && gathered.length === 3 * gatheredPrev.length
         && gatheredPrev.length <= GATHER_MAX_VOXELS - 1
+        && isInt(m['pending']) && m['pending'] >= 0
         ? (m as unknown as EditedMsg) : null;
     }
     case 'diff': {
@@ -1250,6 +1255,7 @@ export function parseFromSim(m: unknown): FromSim | null {
         && ms.every((v) => amount(v)) && held.every((v) => v <= 1) && ago.every((v) => amount(v));
       return m['dirty'] instanceof Float64Array && m['entryAdded'] instanceof Float64Array && m['entryRemoved'] instanceof Float64Array
         && count(m['ticks']) && amount(m['tickP95Ms']) && count(m['updates']) && count(m['deferred']) && count(m['parked']) && amount(m['tps'])
+        && count(m['pending'])
         && busyOk(m['busyMs'], m['busyHeld'], m['busyAgoMs'])
         ? (m as unknown as TickedMsg) : null;
     }

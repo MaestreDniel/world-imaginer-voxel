@@ -38,7 +38,7 @@ import { createFluidSim, voxelClass, type FluidSim } from '../../src/sim/fluidSi
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import { createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
 import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, DIRT, FLUID_MODE, GLASS, STONE } from '../../src/world/blocks/index';
+import { AIR, DIRT, FLUID_MODE, GLASS, OAK_PLANKS, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import { packEdits, type BackedUpMsg, type CopiedMsg, type DiffMsg, type Edit, type EditedMsg, type ErrorMsg, type FlushedMsg, type FromSim, type LoadedMsg, type TickedMsg } from '../../src/workers/protocol';
 import { createMemorySimHandler, createSimHandler, flushSyncPart, SIM_DRAIN_MS, type SimHandler, type SimReply, type TickSource } from '../../src/workers/simHandler';
@@ -1412,10 +1412,80 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     // The figures: 5 ticks since the start, the last tick with updates' 7 (the water and its 6 neighbours), nothing
     // deferred or parked, 5 ticks in the last 2 s (2.5 TPS); the fake clock does not move inside a tick.
     expect([m.ticks, m.updates, m.deferred, m.parked, m.tps, m.tickP95Ms]).toEqual([5, 7, 0, 0, 2.5, 0]);
-    // The recede's neighbours tick once more and change nothing: no post, and the loop sleeps.
+    // The recede's neighbours tick once more and change nothing: one post, empty, says the queue is too (SP7e spec §14),
+    // and the loop sleeps.
     t.clock.advance(1000);
-    expect(t.got).toHaveLength(1);
+    expect(t.got).toHaveLength(2);
+    expect([t.ticked()[1]!.dirty.length, t.ticked()[1]!.pending]).toEqual([0, 0]);
     expect(t.clock.pending).toBe(0);
+  });
+
+  test('a post with changes carries the queue\'s count of that moment, and once the queue is empty one more says 0 (SP7e spec §14)', () => {
+    const t = fresh();
+    const p = spot(8, 8);
+    t.send(resume);
+    place(t, p);
+    expect((t.got[0] as EditedMsg).pending).toBe(7);
+    expect(t.sim.pendingCount()).toBe(7);
+    // Its grid tick: the recede, whose neighbours tick once more.
+    t.clock.advance(250);
+    expect(t.ticked()).toHaveLength(1);
+    expect(t.ticked()[0]!.dirty.length).toBeGreaterThan(0);
+    expect(t.ticked()[0]!.pending).toBe(t.sim.pendingCount());
+    expect(t.ticked()[0]!.pending).toBeGreaterThan(0);
+    t.clock.advance(1000);
+    expect(t.ticked().slice(1).map((m) => [m.dirty.length, m.pending])).toEqual([[0, 0]]);
+    // An edit that wakes nothing: its reply says so, and no post follows.
+    const q = spot(4, 4);
+    t.send(edits(set(...q, val(STONE), val(AIR))));
+    expect((t.got.at(-1) as EditedMsg).pending).toBe(0);
+    t.clock.advance(1000);
+    expect(t.ticked()).toHaveLength(2);
+    t.handler.stop();
+    restore(q);
+  });
+
+  test('the queue empties without a change: one `ticked` says so (SP7e spec §14)', () => {
+    /** The centre of the first 5 × 5 × 5 of dry rock in C, from the bottom up. */
+    const rock = (): [number, number, number] => {
+      const x = 16 * C[0] + 8;
+      const z = 16 * C[1] + 8;
+      for (let y = -56; y < 60; y++) {
+        let whole = true;
+        for (let dy = -2; dy <= 2 && whole; dy++) {
+          for (let dz = -2; dz <= 2 && whole; dz++) {
+            for (let dx = -2; dx <= 2 && whole; dx++) {
+              const v = valueAt(store, x + dx, y + dy, z + dz);
+              whole = FLUID_MODE[v >> 8] === FLUID_MODE_BLOCK && !hasFluid(v & 0xFF);
+            }
+          }
+        }
+        if (whole) return [x, y, z];
+      }
+      throw new Error('no closed rock in column C');
+    };
+    const [x, y, z] = rock();
+    const was = valueAt(store, x, y, z);
+    const beside = valueAt(store, x + 1, y, z);
+    const still = createMemorySimHandler();
+    expect(call(still, { type: 'attach', handles: store.handles(), thread: 15 }).msg).toEqual({ type: 'attached' });
+    const lay = (...es: unknown[]): void => { expect((call(still, edits(...es)).msg as EditedMsg).refused).toBeNull(); };
+    const water = val(AIR, WATER_SOURCE | FLUID_FINITE);
+    lay(set(x, y, z, water, was));
+    const t = fresh();
+    t.send(resume);
+    t.send(edits(set(x + 1, y, z, val(OAK_PLANKS), beside)));
+    const r = t.got[0] as EditedMsg;
+    expect([r.refused, r.pending]).toEqual([null, 7]);
+    t.clock.advance(1000);
+    expect(t.got.map((m) => m.type)).toEqual(['edited', 'ticked']);
+    expect(t.ticked().map((m) => [m.dirty.length, m.entryAdded.length, m.entryRemoved.length, m.updates, m.pending])).toEqual([[0, 0, 0, 7, 0]]);
+    expect(valueAt(store, x, y, z)).toBe(water);
+    t.clock.advance(5000);
+    expect(t.got, 'nothing more to say').toHaveLength(2);
+    t.handler.stop();
+    lay(set(x, y, z, was, water), set(x + 1, y, z, beside, val(OAK_PLANKS)));
+    still.drain();
   });
 
   test('ticked is posted at most every SIM_POST_MS', () => {
@@ -1468,9 +1538,10 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     t.send(edits(set(...stone, val(STONE), val(AIR))));
     expect(t.got.map((m) => m.type)).toEqual(['ticked', 'edited']);
     expect([...t.ticked()[0]!.dirty]).toContain(colKey(C[0] + 1, C[1]));
-    // The post went out with the reply: its timer is gone, and nothing more changes.
+    // The post went out with the reply: its timer is gone, and nothing more changes; the queue's end is posted, empty.
     t.clock.advance(1000);
-    expect(t.got).toHaveLength(2);
+    expect(t.got).toHaveLength(3);
+    expect([t.ticked()[1]!.dirty.length, t.ticked()[1]!.pending]).toEqual([0, 0]);
     t.handler.stop();
     restore(stone);
   });
@@ -2137,11 +2208,13 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect(t.sim.simTick).toBe(2);
       expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([0, pending]);
       expect(Array.from(t.sim.parkedColumns())).toEqual([colKey(...C)]);
-      // The next tick (the loop's timer, armed before the view) writes nothing and posts nothing; then the loop sleeps.
+      // The next tick (the loop's timer, armed before the view) writes nothing, and its post, empty, says that the queue is
+      // empty too; then the loop sleeps.
       t.clock.advance(50);
       expect(t.sim.simTick).toBe(3);
       expect(valueAt(store, ...p)).toBe(UNFED);
-      expect(t.got).toHaveLength(1);
+      expect(t.got).toHaveLength(2);
+      expect(t.ticked().map((m) => [m.dirty.length, m.pending, m.parked])).toEqual([[0, 0, pending]]);
       expect(t.sim.parkedCount()).toBe(pending);
       expect(t.clock.pending).toBe(0);
       t.handler.stop();
@@ -2169,8 +2242,10 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect(t.got.map((m) => m.type)).toEqual(['ticked', 'viewed']);
       expect([...t.ticked()[0]!.dirty]).toContain(colKey(C[0] + 1, C[1]));
       expect(t.got[1]).toEqual({ type: 'viewed', seq: 4 });
+      // Nothing more changes; the queue's end is posted, empty.
       t.clock.advance(1000);
-      expect(t.got).toHaveLength(2);
+      expect(t.got).toHaveLength(3);
+      expect([t.ticked()[1]!.dirty.length, t.ticked()[1]!.pending]).toEqual([0, 0]);
       t.handler.stop();
     });
 
@@ -2208,7 +2283,8 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect(t.sim.simTick).toBe(15);
       expect(valueAt(store, ...p)).toBe(UNFED);
       expect(t.sim.parkedCount()).toBe(7);
-      expect(t.ticked()).toEqual([]);
+      // Nothing changed: the one post, empty, says that the queue is empty (its entries wait, parked).
+      expect(t.ticked().map((m) => [m.dirty.length, m.pending, m.parked])).toEqual([[0, 0, 7]]);
       // E Published again: the next tick's start (§4.4: within one tick) re-queues C's entries at simTick + their
       // remaining 0, so the water recedes in that tick, 16.
       spy.mockRestore();
@@ -2237,7 +2313,9 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       // Another view that brings no parked column in arms nothing either.
       t.send({ type: 'view', seq: 3, cx: C[0] - 40, cz: C[1], simDistance: 2 });
       expect(t.clock.pending).toBe(0);
-      expect(t.got.map((m) => m.type)).toEqual(['viewed', 'edited', 'viewed', 'viewed']);
+      // The empty tick posted, with no column in it, that the queue is empty.
+      expect(t.got.map((m) => m.type)).toEqual(['viewed', 'edited', 'viewed', 'ticked', 'viewed']);
+      expect(t.ticked().map((m) => [m.dirty.length, m.pending, m.parked])).toEqual([[0, 0, 7]]);
       expect(valueAt(store, ...p)).toBe(UNFED);
       t.handler.stop();
       restore(p);

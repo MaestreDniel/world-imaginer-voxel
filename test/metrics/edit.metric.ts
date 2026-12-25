@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { SIM_TPS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { resolveProfile } from '../../src/core/params/profiles';
@@ -14,11 +15,14 @@ import { createWorkerPool } from '../../src/engine/workerPool';
 import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
 import { createDiffStore } from '../../src/sim/diffStore';
-import { applyEdits, createEditScratch, type Edit } from '../../src/sim/edits';
+import { applyEdits, createEditScratch, MAX_STEP_EDITS, type Edit } from '../../src/sim/edits';
+import { CLASS_PERMANENT } from '../../src/sim/permanence';
+import { BENCH_FLOOD_POSE, BENCH_QUIET } from '../../src/ui/world/bench';
 import { createEditLatency } from '../../src/ui/world/editLatency';
 import { createEditPath } from '../../src/ui/world/editPath';
+import { pasteMaxBlock } from '../../src/ui/world/pasteBlocks';
 import { createMemorySimHandler } from '../../src/workers/simHandler';
-import { LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, GLASS, ICE, OPACITY, REGISTRY, STONE, TORCH } from '../../src/world/blocks/index';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { inProcessWorker } from '../harness/inProcessPool';
@@ -27,8 +31,9 @@ import { freshLightMismatches } from '../harness/lightCheck';
 import { currentTier, metricTest } from '../harness/metric';
 import { referenceLight } from '../harness/refs';
 import { genRegion } from '../harness/region';
+import { assertDecoratedReads, storeSimRunOf, type StoreSimRun } from '../harness/simScenarios';
 import { testRng } from '../harness/stats';
-import { undoRunOf, type UndoRun } from '../harness/undoRun';
+import { placeOf, UNDO_REGION, undoRunOf, type UndoRun } from '../harness/undoRun';
 
 /**
  * L3 and E5's session part (SP5a spec §6.1, D26; master §6.4).
@@ -65,7 +70,10 @@ import { undoRunOf, type UndoRun } from '../harness/undoRun';
  * - **Recorded:** per tier the edit and batch counts, the relight's p50 and p95 (ms, the sim's `relightMs`), the
  *   comparison time, E5's frames and its edit drops.
  * - **The heavy reads** (SP7e; no gate): figures written to `.out/<name>.recorded.json`, run only with the environment
- *   variable `READ_EDIT=1` or on the full tier, so CI's quick job does not grow: an undo's time (`undoRun.ts`).
+ *   variable `READ_EDIT=1` or on the full tier, so CI's quick job does not grow: an undo's time (`undoRun.ts`), and the
+ *   two largest pastes, which must meet the spec's rule (§14): away from fluid it schedules nothing, and the Chrome
+ *   bench's own, still water sealed in rock, writes nothing and rests in the bench's wait. `simEdits.test.ts` and
+ *   `wake.test.ts` keep both on small worlds.
  */
 const MiB = 1 << 20;
 const TIER = currentTier();
@@ -545,4 +553,75 @@ test.runIf(READ_EDIT)('recorded: an undo over 9 and 22 columns, dry and beside w
   mkdirSync('test/metrics/.out', { recursive: true });
   writeFileSync('test/metrics/.out/undo.recorded.json', JSON.stringify(out, null, 2));
   for (const r of Object.values(out)) expect(r.edits).toBeGreaterThan(0);
+}, 300_000);
+
+/** The largest pastes' figures, each test's own, written whole after each. */
+const pastes: Record<string, Record<string, number>> = {};
+const recordPaste = (name: string, figures: Record<string, number>): void => {
+  pastes[name] = figures;
+  mkdirSync('test/metrics/.out', { recursive: true });
+  writeFileSync('test/metrics/.out/paste.recorded.json', JSON.stringify(pastes, null, 2));
+};
+
+/** Pastes `value(i)` into cell i of the w × h × d box at `at`, as the page's paste writes it and the sim's worker applies it. */
+function pasteInto(run: StoreSimRun, at: readonly [number, number, number], w: number, h: number, d: number, value: (i: number) => number): Record<string, number> {
+  const { sim, perm, diffs, view: { store } } = run;
+  const edits = Array.from({ length: w * h * d }, (_, i): Edit => {
+    const [x, y, z] = [at[0] + (i % w), at[1] + Math.floor(i / (w * d)), at[2] + (Math.floor(i / w) % d)];
+    return { ...set(x, y, z, value(i), valueAt(store, x, y, z)), still: true, tool: true };
+  });
+  const cols = new Set<number>();
+  const before = sim.pendingCount();
+  const r = applyEdits(store, diffs, createEditScratch(), edits, now, {
+    written: (b) => { sim.editedBatch(b, cols); },
+    permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
+  });
+  expect(r.refused).toBeNull();
+  if (cols.size > 0) diffs.markDirty(cols);
+  return { edits: edits.length, scheduled: sim.pendingCount() - before, editMs: r.editMs, relightMs: r.relightMs };
+}
+
+test.runIf(READ_EDIT)('recorded: the largest dry paste', async () => {
+  const run = await storeSimRunOf(UNDO_REGION);
+  const block = pasteMaxBlock();
+  const at = placeOf(run, block.w, block.h, block.d, false);
+  const paste = pasteInto(run, at, block.w, block.h, block.d, (i) => block.values[i]!);
+  recordPaste('dry', { ...paste, x0: at[0], y0: at[1], z0: at[2] });
+  expect(paste.edits).toBe(MAX_STEP_EDITS);
+  // Not 0: the wake test is wrong, and nothing is built on it before it is mended (SP7e spec §14).
+  expect(paste.scheduled).toBe(0);
+}, 300_000);
+
+test.runIf(READ_EDIT)('recorded: the largest sealed paste', async () => {
+  const [x0, y0, z0, x1, y1, z1] = BENCH_FLOOD_POSE.paste!;
+  // The paste's columns and the 4 round them, which their ticks wait for: a region read from its dump holds no more.
+  const [cx0, cz0] = [(x0 >> 4) - 4, (z0 >> 4) - 4];
+  const [w, h] = [((x1 - 1) >> 4) + 5 - cx0, ((z1 - 1) >> 4) + 5 - cz0];
+  const run = await storeSimRunOf({ seed: '42', profile: 'default', cx0, cz0, w, h, workerDir: 'pasteRegionWorker', disc: null });
+  const paste = pasteInto(run, [x0, y0, z0], x1 - x0, y1 - y0, z1 - z0, () => val(AIR, WATER_SOURCE | FLUID_FINITE));
+  /** The bench's wait. */
+  const most = BENCH_QUIET.maxS * SIM_TPS;
+  let ticks = 0;
+  let updates = 0;
+  let changed = 0;
+  /** The ticks a class search held, which evaluate nothing. */
+  let held = 0;
+  let tickMsMax = 0;
+  while (run.sim.pendingCount() > 0 && ticks < most) {
+    const t = now();
+    const r = run.tick();
+    tickMsMax = Math.max(tickMsMax, now() - t);
+    ticks++;
+    updates += r.updates;
+    changed += r.changed;
+    if (r.held) held++;
+  }
+  recordPaste('sealed', { ...paste, cacheHit: Number(run.cacheHit), ticks, held, updates, changed, pending: run.sim.pendingCount(), parked: run.sim.parkedCount(), tickMsMax });
+  expect(paste.edits).toBe(MAX_STEP_EDITS);
+  expect([changed, run.sim.pendingCount(), run.sim.parkedCount()]).toEqual([0, 0, 0]);
+  expect(updates).toBeGreaterThanOrEqual(MAX_STEP_EDITS);
+  // The box's cells and those round it, each once.
+  expect(updates).toBeLessThanOrEqual(43_008);
+  expect(ticks).toBeLessThanOrEqual(600);
+  assertDecoratedReads(run, 'the largest sealed paste');
 }, 300_000);

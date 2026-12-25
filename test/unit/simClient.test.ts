@@ -54,7 +54,7 @@ const keysOf = (cs: Array<[number, number]>): Float64Array => new Float64Array(c
 const editedReply = (id: number, added: Array<[number, number]>, removed: Array<[number, number]> = [], n = 1) => ({
   type: 'edited', id, prev: new Uint32Array(n).fill(0xFFFFFFFF), next: new Uint32Array(n).fill(1 << 8),
   dirty: new Float64Array([colKey(0, -2)]), entryAdded: keysOf(added), entryRemoved: keysOf(removed),
-  refused: null, relightMs: 0.5, editMs: 1, limboMax: 0, subBatchMaxMs: 1,
+  refused: null, relightMs: 0.5, editMs: 1, limboMax: 0, subBatchMaxMs: 1, pending: 0,
   gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
 });
 const diffReply = (id: number, cx: number, cz: number, n: number) => ({
@@ -560,7 +560,7 @@ describe('the sim client\'s `copy` (SP5c spec §3.3, D22)', () => {
 describe('the sim client\'s tick-loop paths (SP7c spec §5.1, §5.4, D23)', () => {
   const tickedReply = (added: Array<[number, number]>, removed: Array<[number, number]> = []) => ({
     type: 'ticked', dirty: keysOf([...added, ...removed]), entryAdded: keysOf(added), entryRemoved: keysOf(removed),
-    ticks: 5, tickP95Ms: 0.5, updates: 7, deferred: 0, parked: 0, tps: 20, busyMs: Float64Array.of(0.5), busyHeld: Uint8Array.of(0), busyAgoMs: Float64Array.of(0),
+    ticks: 5, tickP95Ms: 0.5, updates: 7, deferred: 0, parked: 0, tps: 20, pending: 0, busyMs: Float64Array.of(0.5), busyHeld: Uint8Array.of(0), busyAgoMs: Float64Array.of(0),
   });
   const noFailure = { onFailure: () => { throw new Error('no failure expected'); } };
 

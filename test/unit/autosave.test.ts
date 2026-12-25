@@ -649,7 +649,7 @@ describe('the page\'s autosave and a Ctrl+Z or Ctrl+Y held behind a bulk batch (
             resolve({
               type: 'edited', id: 1, prev: new Uint32Array(e.length).fill(0xFFFFFFFF), next: new Uint32Array(e.length).fill(STONE_V),
               dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null,
-              relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0,
+              relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
               gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
             });
           });

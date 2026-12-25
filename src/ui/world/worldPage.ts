@@ -1416,7 +1416,7 @@ export interface WiTest {
   /**
    * The ticks the sim's `ticked` posts carried since it attached (`createSimFigures().ticks`, SP7c spec §5.1): the
    * review shots' clock (§13.1), so a shot named t s shows 20·t ticks after its link's first edit at any TPS. Ticks
-   * that changed nothing reach it with the next post that did.
+   * that changed nothing reach it with the next post.
    */
   simTicks(): number;
 }
@@ -1823,18 +1823,22 @@ export interface SimFigures {
  * The page's copy of the newest `ticked` figures (SP7c spec §5.1): null before the first; written in place after it.
  * `changed` counts the posts with dirty columns (the test hook's `simTicked`), `ticks` sums every post's `ticks` (the
  * hook's `simTicks`); `last` is the newest `ticked` itself, and `recent(spanMs)` the same while it arrived (`now`) less
- * than `spanMs` ago, else null: the sim posts only with changes, so a bench unit page's quiet-sim barrier reads quiet
- * once none came for `BENCH_QUIET_SPAN_MS` (SP7d spec §6.2).
+ * than `spanMs` ago, else null: the sim posts only with changes or at its queue's end, so the bench's quiet-sim barrier
+ * reads no post once none came for `BENCH_QUIET_SPAN_MS` (SP7d spec §6.2). `pending` is the sim's queue as the newest
+ * message said it, a `ticked` (`set`) or an `edited` reply (`edited`, through `editsCounted`), 0 before the first: the
+ * barrier waits for its 0 (SP7e spec §14).
  */
 export function createSimFigures(now: () => number = () => performance.now()): {
   readonly latest: SimFigures | null; readonly last: TickedMsg | null; readonly changed: number; readonly ticks: number; set(m: TickedMsg): void;
   recent(spanMs: number): TickedMsg | null;
+  readonly pending: number; edited(pending: number): void;
 } {
   let latest: { tps: number; tickP95Ms: number; updates: number; deferred: number; posts: number } | null = null;
   let last: TickedMsg | null = null;
   let lastAt = 0;
   let changed = 0;
   let ticks = 0;
+  let pending = 0;
   return {
     get latest() {
       return latest;
@@ -1851,17 +1855,37 @@ export function createSimFigures(now: () => number = () => performance.now()): {
     recent(spanMs) {
       return last !== null && now() - lastAt < spanMs ? last : null;
     },
+    get pending() {
+      return pending;
+    },
+    edited(n) {
+      pending = n;
+    },
     set(m) {
       last = m;
       lastAt = now();
       if (m.dirty.length > 0) changed++;
       ticks += m.ticks;
+      pending = m.pending;
       latest ??= { tps: 0, tickP95Ms: 0, updates: 0, deferred: 0, posts: 0 };
       latest.tps = m.tps;
       latest.tickP95Ms = m.tickP95Ms;
       latest.updates = m.updates;
       latest.deferred = m.deferred;
       latest.posts++;
+    },
+  };
+}
+
+/** `sim` for an edit path: each `edited` reply's `pending` reaches `figures` before the path sees the reply (SP7e spec §14). */
+export function editsCounted(sim: Pick<SimClient, 'edits' | 'failed'>, figures: { edited(pending: number): void }): Pick<SimClient, 'edits' | 'failed'> {
+  return {
+    edits: (e) => sim.edits(e).then((r) => {
+      figures.edited(r.pending);
+      return r;
+    }),
+    get failed() {
+      return sim.failed;
     },
   };
 }
@@ -4979,7 +5003,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       coordinator.simUnpinAll();
       simDisc?.release();
     };
-    // A `ticked` post's dirty columns to the reveal, then the coordinator's sim remesh (D28, `editPath`'s order).
+    // A `ticked` post's dirty columns to the reveal, then the coordinator's sim remesh (D28, `editPath`'s order). The post
+    // that only says the queue is empty has none: nothing is remeshed, and the figures do not count it as a change for the
+    // autosave (SP7e spec §14).
     simTicked = (m) => {
       routeSimDirty({ reveal, coordinator }, m.dirty);
       simFigures.set(m);
@@ -5193,7 +5219,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         const editLatency = latency!;
         const simLog = benchLog!;
         const benchEdits = createEditPath({
-          sim: simLog.sim,
+          sim: editsCounted(simLog.sim, simFigures),
           coordinator,
           latency: editLatency,
           now: () => performance.now(),
@@ -5473,6 +5499,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           },
           // A unit page's quiet-sim barrier (SP7d spec §6.2): the newest `ticked`, none once no post came for the span.
           lastTicked: () => simFigures.recent(BENCH_QUIET_SPAN_MS),
+          // … and the sim's queue, which L15's paste fills for longer than that span with no post (SP7e spec §14).
+          simPending: () => simFigures.pending,
           setTime: (hours) => benchSetTime(frame, benchClock, hours),
           walk: (on) => benchWalk({ fly, walk, world, repeat: NO_REPEAT }, on),
         });
@@ -5715,7 +5743,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // disables it. The streaming route always has the sim (only the flight's has none, and it returned above).
     const editLatency = latency!;
     const editPath = createEditPath({
-      sim: simClient!,
+      sim: editsCounted(simClient!, simFigures),
       coordinator,
       latency: editLatency,
       now: () => performance.now(),

@@ -109,7 +109,7 @@ import { parseWorldQuery } from '../../src/ui/world/query';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import { AUTOSAVE_MS, snapshotState } from '../../src/ui/world/autosave';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
-import { createSimApplyGate, createSimDisc, createSimFigures, simHoldSet, startSim } from '../../src/ui/world/worldPage';
+import { createSimApplyGate, createSimDisc, createSimFigures, editsCounted, simHoldSet, startSim } from '../../src/ui/world/worldPage';
 import { routeSimDirty } from '../../src/ui/world/editPath';
 import { installDom, type FakeElement } from './fixtures/domShim';
 import { densityTree } from './fixtures/editedTrees';
@@ -2249,7 +2249,7 @@ describe('editPathNotices: the streaming route\'s edit path notices (SP5c spec �
     vi.advanceTimersByTime(500);
     answer!({
       type: 'edited', id: 1, prev: new Uint32Array(32768), next: new Uint32Array(32768), dirty: new Float64Array(0),
-      entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0,
+      entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
     });
     expect(await p).toMatchObject({ ok: true });
@@ -3997,7 +3997,7 @@ describe('autosave in the saved world: Reloads reopen /?world, navigations and f
       edits: (edits: readonly Edit[]) => new Promise<EditedMsg>((resolve) => {
         setTimeout(() => resolve({
           type: 'edited', id: 1, prev: new Uint32Array(edits.length), next: Uint32Array.from(edits, (e) => e.value), dirty: new Float64Array(0),
-          entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0,
+          entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
           gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
         }), replyMs);
       }),
@@ -5424,7 +5424,7 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
     const posted: Edit[][] = [];
     const reply = (refused: EditedMsg['refused'], prev: Uint32Array, next: Uint32Array): EditedMsg => ({
       type: 'edited', id: posted.length, prev, next, dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
-      refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0,
+      refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
     });
     const sim = {
@@ -5762,7 +5762,7 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
     const posted: Edit[][] = [];
     const reply = (refused: EditedMsg['refused'], prev: Uint32Array, next: Uint32Array): EditedMsg => ({
       type: 'edited', id: posted.length, prev, next, dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
-      refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0,
+      refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
     });
     const sim = {
@@ -8031,7 +8031,7 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     const k2 = colKey(4, 9);
     const m: TickedMsg = {
       type: 'ticked', dirty: new Float64Array([k1, k2]), entryAdded: new Float64Array([k1]), entryRemoved: new Float64Array(0),
-      ticks: 2, tickP95Ms: 0.5, updates: 40, deferred: 0, parked: 0, tps: 20, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
+      ticks: 2, tickP95Ms: 0.5, updates: 40, deferred: 0, parked: 0, tps: 20, pending: 0, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
     };
     onmessage!({ data: m });
     expect(log).toEqual(['reveal', 'coordinator']);
@@ -8072,7 +8072,7 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(f.latest).toBeNull();
     const msg = (tps: number, p95: number, updates: number, deferred: number): TickedMsg => ({
       type: 'ticked', dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
-      ticks: 2, tickP95Ms: p95, updates, deferred, parked: 0, tps, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
+      ticks: 2, tickP95Ms: p95, updates, deferred, parked: 0, tps, pending: 0, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
     });
     f.set(msg(20, 1.25, 300, 0));
     const first = f.latest;
@@ -8088,7 +8088,7 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(f.last).toBeNull();
     const msg = (updates: number): TickedMsg => ({
       type: 'ticked', dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
-      ticks: 1, tickP95Ms: 0.5, updates, deferred: 0, parked: 0, tps: 20, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
+      ticks: 1, tickP95Ms: 0.5, updates, deferred: 0, parked: 0, tps: 20, pending: 0, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
     });
     const a = msg(4);
     f.set(a);
@@ -8106,17 +8106,17 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(f.recent(2000)).toBeNull();
     const msg = (updates: number): TickedMsg => ({
       type: 'ticked', dirty: Float64Array.of(1), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
-      ticks: 5, tickP95Ms: 0.5, updates, deferred: 0, parked: 0, tps: 20, busyMs: Float64Array.of(0.4), busyHeld: new Uint8Array(1), busyAgoMs: Float64Array.of(10),
+      ticks: 5, tickP95Ms: 0.5, updates, deferred: 0, parked: 0, tps: 20, pending: 0, busyMs: Float64Array.of(0.4), busyHeld: new Uint8Array(1), busyAgoMs: Float64Array.of(10),
     });
     const a = msg(4);
     f.set(a);
     t = 2999;
     expect(f.recent(2000)).toBe(a);
     // A busy post never reads quiet, so without the span the barrier could not pass after any post.
-    expect(simQuiet(f.recent(2000))).toBe(false);
+    expect(simQuiet(f.recent(2000), 0)).toBe(false);
     t = 3000;
     expect(f.recent(2000)).toBeNull();
-    expect(simQuiet(f.recent(2000))).toBe(true);
+    expect(simQuiet(f.recent(2000), 0)).toBe(true);
     // `last` keeps the post itself.
     expect(f.last).toBe(a);
     // A new post restarts the span.
@@ -8134,7 +8134,7 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(f.changed).toBe(0);
     const msg = (dirty: number[]): TickedMsg => ({
       type: 'ticked', dirty: new Float64Array(dirty), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
-      ticks: 1, tickP95Ms: 0.5, updates: 3, deferred: 0, parked: 0, tps: 20, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
+      ticks: 1, tickP95Ms: 0.5, updates: 3, deferred: 0, parked: 0, tps: 20, pending: 0, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
     });
     f.set(msg([]));
     expect([f.changed, f.latest?.posts]).toEqual([0, 1]);
@@ -8147,12 +8147,43 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(SRC()).toContain('      simTicked: () => simFigures.changed,\n');
   });
 
+  test('`createSimFigures().pending` is the sim\'s queue as the newest message said it, a `ticked` or an `edited` reply (`editsCounted`), 0 before the first: the bench\'s `simPending` (SP7e spec §14)', async () => {
+    const f = createSimFigures();
+    expect(f.pending).toBe(0);
+    const msg = (pending: number): TickedMsg => ({
+      type: 'ticked', dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
+      ticks: 1, tickP95Ms: 0.5, updates: 0, deferred: 0, parked: 0, tps: 20, pending, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
+    });
+    f.set(msg(12));
+    expect(f.pending).toBe(12);
+    f.edited(43_008);
+    expect(f.pending).toBe(43_008);
+    f.set(msg(0));
+    expect([f.pending, f.changed]).toEqual([0, 0]);
+    // An edit reply is counted before the caller sees it.
+    let failed = false;
+    const sim = {
+      edits: (e: readonly Edit[]) => Promise.resolve({ pending: 7 * e.length } as EditedMsg),
+      get failed() { return failed; },
+    };
+    const counted = editsCounted(sim, f);
+    const seen = await counted.edits([{ x: 0, y: 70, z: 0, op: 'set', value: 0, expect: 0 }]).then((r) => [r.pending, f.pending]);
+    expect(seen).toEqual([7, 7]);
+    expect(counted.failed).toBe(false);
+    failed = true;
+    expect(counted.failed).toBe(true);
+    const src = SRC();
+    expect(src).toContain('          sim: editsCounted(simLog.sim, simFigures),\n');
+    expect(src).toContain('      sim: editsCounted(simClient!, simFigures),\n');
+    expect(src).toContain('          simPending: () => simFigures.pending,\n');
+  });
+
   test('`createSimFigures().ticks` (the hook\'s `simTicks`, the review shots\' clock, SP7c spec §13.1) sums the `ticks` of every `ticked`, with changes or not', () => {
     const f = createSimFigures();
     expect(f.ticks).toBe(0);
     const msg = (ticks: number, dirty: number[]): TickedMsg => ({
       type: 'ticked', dirty: new Float64Array(dirty), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
-      ticks, tickP95Ms: 0.5, updates: 3, deferred: 0, parked: 0, tps: 20, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
+      ticks, tickP95Ms: 0.5, updates: 3, deferred: 0, parked: 0, tps: 20, pending: 0, busyMs: new Float64Array(0), busyHeld: new Uint8Array(0), busyAgoMs: new Float64Array(0),
     });
     f.set(msg(4, [colKey(2, -3)]));
     f.set(msg(7, []));

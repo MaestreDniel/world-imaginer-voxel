@@ -1450,7 +1450,7 @@ function fakeSave(o: { filled?: () => boolean } = {}) {
  */
 async function toL11(
   save: NonNullable<BenchWorld['save']>, paste?: BenchPasteHooks, caves?: BenchCaveHooks, xray?: BenchXrayHooks, capacity?: number, water?: BenchWaterHooks,
-  reveal?: BenchRevealHooks, flood?: BenchFloodHooks, world: Partial<Pick<BenchWorld, 'edit' | 'lastTicked'>> = {},
+  reveal?: BenchRevealHooks, flood?: BenchFloodHooks, world: Partial<Pick<BenchWorld, 'edit' | 'lastTicked' | 'simPending'>> = {},
 ) {
   const run = driverOf(null, capacity);
   const f = fakeLive();
@@ -2280,7 +2280,7 @@ function fakePastePage(o: { revealDelayMs?: (batch: number) => number; events?: 
       }
       return Promise.resolve({
         type: 'edited', id, prev, next, dirty: Float64Array.from(cols), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
-        refused, relightMs: id, editMs: 10 * id, limboMax: 100 * id, subBatchMaxMs: id / 2,
+        refused, relightMs: id, editMs: 10 * id, limboMax: 100 * id, subBatchMaxMs: id / 2, pending: 0,
         gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
       });
     },
@@ -2830,7 +2830,7 @@ describe('createBenchDriver: the paste leg L12 (SP5c spec §10.4, D30; plan)', (
     const edit = (x: number): Edit => ({ x, y: 70, z: 0, op: 'set', value: STONE_V, expect: 0 });
     const reply = (id: number, n: number, dirty: number[], f: number): EditedMsg => ({
       type: 'edited', id, prev: new Uint32Array(n), next: new Uint32Array(n), dirty: Float64Array.from(dirty), entryAdded: new Float64Array(0),
-      entryRemoved: new Float64Array(0), refused: null, relightMs: f, editMs: 2 * f, limboMax: 100 * f, subBatchMaxMs: f / 2,
+      entryRemoved: new Float64Array(0), refused: null, relightMs: f, editMs: 2 * f, limboMax: 100 * f, subBatchMaxMs: f / 2, pending: 0,
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
     });
     // Before `start` (L1-L11) nothing is logged, and the calls go through.
@@ -2929,7 +2929,7 @@ describe('createBenchDriver: the paste leg L12 (SP5c spec §10.4, D30; plan)', (
     expect(histories).toEqual([]);
     answer!({
       type: 'edited', id: 1, prev: new Uint32Array(edits.length), next: Uint32Array.from(edits, (e) => e.value), dirty: new Float64Array(0),
-      entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 1, editMs: 1, limboMax: 0, subBatchMaxMs: 1,
+      entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 1, editMs: 1, limboMax: 0, subBatchMaxMs: 1, pending: 0,
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
     });
     expect((await posted).ok).toBe(true);
@@ -3188,8 +3188,9 @@ async function runL13(
     lrRow?: (rec: BenchRecord, i: number, t: number) => void;
     flood?: (at: () => number, save: ReturnType<typeof fakeSave>) => BenchFloodHooks; l15Row?: (rec: BenchRecord, i: number, t: number) => void;
     fixed?: BenchFixed;
-    /** The page's edit hooks (L10's and L15's paste) and its last `ticked` (the quiet-sim barrier), each seeing the script time. */
+    /** The page's edit hooks (L10's and L15's paste), its last `ticked` and the sim's queue (the quiet-sim barrier), each seeing the script time. */
     edit?: BenchWorld['edit']; lastTicked?: (at: () => number) => NonNullable<BenchWorld['lastTicked']>;
+    simPending?: (at: () => number) => NonNullable<BenchWorld['simPending']>;
   } = {},
 ) {
   const stepS = o.stepS ?? 0.1;
@@ -3198,8 +3199,9 @@ async function runL13(
   const stub = stubPaste({ at: () => t });
   // Room for every L14 row `o.l14Row` keeps (82 s at the smallest step).
   const keep = o.l14Row !== undefined || o.lwRow !== undefined || o.lrRow !== undefined || o.l15Row !== undefined;
-  const world: Partial<Pick<BenchWorld, 'edit' | 'lastTicked'>> = {
+  const world: Partial<Pick<BenchWorld, 'edit' | 'lastTicked' | 'simPending'>> = {
     ...(o.edit === undefined ? {} : { edit: o.edit }), ...(o.lastTicked === undefined ? {} : { lastTicked: o.lastTicked(() => t) }),
+    ...(o.simPending === undefined ? {} : { simPending: o.simPending(() => t) }),
   };
   const { driver, p, published } = await toL11(
     s.save, stub.hooks, caves, xray?.(() => t), keep ? 4096 : undefined, o.water?.(() => t), o.reveal?.(() => t), o.flood?.(() => t, s), world,
@@ -5110,6 +5112,29 @@ describe('createBenchDriver: the flood leg L15 (SP7c spec §12.3, Point 3 (a); p
     expect(late.end).toBeCloseTo(rim.t + BENCH_FLOOD.floodS, 6);
   });
 
+  test('L15\'s paste phase waits for the sim\'s queue, though no `ticked` comes: 9 pending for 12 s hold the wall that long, then it breaks; a queue that never empties ends the leg with `timedOut` [\'paste\'] (SP7e spec §14)', async () => {
+    const run = async (queuedS: number) => {
+      let w: ReturnType<typeof fakeFlood> | null = null;
+      const r = await runL13(fakeCaves(found(20010, 41, 0)).hooks, (at) => fakeXray(at).hooks, {
+        water: (at) => fakeWater(at).hooks, reveal: (at) => fakeReveal(at).hooks, flood: (at, save) => (w = fakeFlood(at, save)).hooks,
+        lastTicked: () => () => null,
+        // The paste's post comes 2 s after the teleport's frame.
+        simPending: (at) => () => (w !== null && w.events.length > 0 && at() < w.events[0]!.t + 2 + queuedS - 1e-9 ? 9 : 0),
+      });
+      return { ...r, f: w!, tPost: firstAt(r.l15, r.l15[0]!.t + 2).t };
+    };
+    const late = await run(12);
+    expect(late.result.flood.timedOut).toEqual([]);
+    const rim = late.f.events.find((e) => e.what.startsWith('edit'))!;
+    expect(rim.t).toBeCloseTo(late.tPost + 12, 6);
+    expect(late.end).toBeCloseTo(rim.t + BENCH_FLOOD.floodS, 6);
+    const never = await run(1e9);
+    expect(never.result.flood.timedOut).toEqual(['paste']);
+    expect(never.f.events.filter((e) => e.what.startsWith('edit'))).toEqual([]);
+    expect(never.end - never.tPost).toBeGreaterThanOrEqual(BENCH_QUIET.maxS - 1e-9);
+    expect(never.end - never.tPost).toBeLessThan(BENCH_QUIET.maxS + 0.1 + 1e-9);
+  });
+
   test('L15 runs only after LR: without the flood hooks the script ends after LR; after LR\'s time-out it does not run', async () => {
     const without = await runL13(fakeCaves(found(20010, 41, 0)).hooks, (at) => fakeXray(at).hooks, { water: (at) => fakeWater(at).hooks, reveal: (at) => fakeReveal(at).hooks });
     expect(without.lr.length).toBeGreaterThan(0);
@@ -5279,11 +5304,14 @@ describe('the bench units (SP7d §6.2, D10)', () => {
     // between posts (a water step's commit every `REVEAL_TICKS_WATER` ticks, its post within `SIM_POST_MS`).
     expect(BENCH_QUIET_SPAN_MS).toBe(2000);
     expect(BENCH_QUIET_SPAN_MS).toBeGreaterThan((REVEAL_TICKS_WATER * 1000) / SIM_TPS + SIM_POST_MS);
-    expect(simQuiet(null)).toBe(true);
-    expect(simQuiet({ updates: 0, deferred: 0, busyMs: new Float64Array(0) })).toBe(true);
-    expect(simQuiet({ updates: 3, deferred: 0, busyMs: new Float64Array(0) })).toBe(false);
-    expect(simQuiet({ updates: 0, deferred: 1, busyMs: new Float64Array(0) })).toBe(false);
-    expect(simQuiet({ updates: 0, deferred: 0, busyMs: Float64Array.of(1.2) })).toBe(false);
+    expect(simQuiet(null, 0)).toBe(true);
+    expect(simQuiet({ updates: 0, deferred: 0, busyMs: new Float64Array(0) }, 0)).toBe(true);
+    expect(simQuiet({ updates: 3, deferred: 0, busyMs: new Float64Array(0) }, 0)).toBe(false);
+    expect(simQuiet({ updates: 0, deferred: 1, busyMs: new Float64Array(0) }, 0)).toBe(false);
+    expect(simQuiet({ updates: 0, deferred: 0, busyMs: Float64Array.of(1.2) }, 0)).toBe(false);
+    // A full queue is not quiet, whatever the posts say (SP7e spec §14).
+    expect(simQuiet(null, 1)).toBe(false);
+    expect(simQuiet({ updates: 0, deferred: 0, busyMs: new Float64Array(0) }, 5)).toBe(false);
   });
 
   test('a unit page waits for a quiet sim, then runs its unit alone', async () => {
@@ -5308,6 +5336,15 @@ describe('the bench units (SP7d §6.2, D10)', () => {
     // L5's refill window never counts on an L15 page; the whole script's counts from 0.
     expect(u.driver.timedFromS).toBe(Number.POSITIVE_INFINITY);
     expect(driverOf(null).driver.timedFromS).toBe(0);
+  });
+
+  test('a unit page waits for the sim\'s queue too, though no `ticked` ever came (SP7e spec §14)', async () => {
+    const u = unitDriver('L15', () => null, (at) => ({ flood: fakeFlood(at, null).hooks, simPending: () => (at() < 1 - 1e-9 ? 5 : 0) }));
+    await u.run();
+    const r = u.published[0] as BenchResult;
+    expect(r.quiet!.waitS).toBeCloseTo(1, 9);
+    expect(r.quiet!.firstTickedS).toBeNull();
+    expect(u.frames.findIndex((f) => f.leg !== -1)).toBe(10);
   });
 
   test('LW alone skips L14\'s undo', async () => {

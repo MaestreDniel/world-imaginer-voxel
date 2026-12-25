@@ -62,7 +62,7 @@ function rig(delayMs = 0, gatherOf?: (e: Edit) => Array<[number, number, number,
     const next = new Uint32Array(n);
     const reply = (refused: EditedMsg['refused'], gathered = new Int32Array(0), gatheredPrev = new Uint32Array(0), gatheredNext = new Uint32Array(0)): EditedMsg => ({
       type: 'edited', id: 1, prev, next, dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused, relightMs: 0, editMs: 0,
-      limboMax: 0, subBatchMaxMs: 0, gathered, gatheredPrev, gatheredNext,
+      limboMax: 0, subBatchMaxMs: 0, pending: 0, gathered, gatheredPrev, gatheredNext,
     });
     const batch = new Map<string, number>();
     for (const e of edits) {
@@ -550,7 +550,7 @@ function tickRig(w: SimWorld) {
       const none = { gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) };
       return {
         type: 'edited', id: 1, prev, next: Uint32Array.from(edits, (e) => w.entry(e.x, e.y, e.z)), dirty: new Float64Array(0), entryAdded: new Float64Array(0),
-        entryRemoved: new Float64Array(0), refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, ...none,
+        entryRemoved: new Float64Array(0), refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0, ...none,
       };
     },
   };

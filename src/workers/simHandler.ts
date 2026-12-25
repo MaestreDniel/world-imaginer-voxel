@@ -131,6 +131,11 @@
  *   post follows a step's commit, so it shows the step's peak, not its last tick's 0), each the last post's when no
  *   such tick ran since (a quiet or nothing-due tick ends the window, its values kept; rulings R62, R65), the parked
  *   entries now and the loop's effective TPS.
+ *   **The queue's end** (SP7e spec §14): `edited` and `ticked` carry the queue's count (`pending`). The ticks that run a
+ *   queue down may change nothing, so once a message went out with a count above 0, the tick that leaves the queue empty
+ *   posts one more `ticked` by the same rule, with no column in it if nothing changed. A queue the page was never told of
+ *   (a load's ticks) ends unsaid; so does one that a `simPause` drops, as no tick follows: the next message carries the
+ *   count.
  * - **Order** (D23): every message first posts any pending `ticked`, then runs, and every reply is preceded by one too,
  *   so the page applies entry changes in the order the sim made them. A `ticked` goes out on the latest message's
  *   `post` (the worker's port, in the in-process sim its one `post`).
@@ -223,7 +228,8 @@ const TICK_P95_WINDOW_MS = 2000;
 /**
  * The busy ticks' ring: more than 2 s can hold (at most `SIM_CATCHUP_TICKS` = 2 ticks per 50 ms wake, so 80), so the
  * window is always whole. A post carries the busy ticks since the last one from it (`busyMs`, `busyHeld`, and each
- * one's age at the post, `busyAgoMs`), the newest 128 when more ran without a post (a post goes only with changes).
+ * one's age at the post, `busyAgoMs`), the newest 128 when more ran without a post (a post goes only with changes or at
+ * the queue's end).
  */
 const BUSY_RING = 128;
 
@@ -489,6 +495,8 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   let lastPostAt = Number.NEGATIVE_INFINITY;
   let postTimer: unknown = null;
   let postArmed = false;
+  /** A message went out with the queue's count above 0 and no `ticked` with 0 since: the queue's end is owed (SP7e spec §14). */
+  let owesQuiet = false;
   /**
    * The most updates of a tick, and the most deferrals of a run tick, since the last post (rulings R59 (f): a post
    * follows a step's commit, whose own tick may defer nothing while the step's first deferred most, so the post shows
@@ -561,9 +569,11 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       sinceAgo[i - from] = t - busyAt[i % BUSY_RING]!;
     }
     busyPosted = busyN;
+    const pending = engine!.sim.pendingCount();
+    owesQuiet = pending > 0;
     const msg: TickedMsg = {
       type: 'ticked', dirty, entryAdded, entryRemoved, ticks: postTicks, tickP95Ms: tickP95(), updates: lastUpdates, deferred: lastDeferred,
-      parked: engine!.sim.parkedCount(), tps: engine!.loop.effectiveTps, busyMs: sinceMs, busyHeld: sinceHeld, busyAgoMs: sinceAgo,
+      parked: engine!.sim.parkedCount(), tps: engine!.loop.effectiveTps, pending, busyMs: sinceMs, busyHeld: sinceHeld, busyAgoMs: sinceAgo,
     };
     postDirty.clear();
     hadEntries.clear();
@@ -573,11 +583,13 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     lastPostAt = clock.now();
     post({ msg, transfer: [dirty.buffer, entryAdded.buffer, entryRemoved.buffer, sinceMs.buffer, sinceHeld.buffer, sinceAgo.buffer] });
   };
+  /** Something to post: changes, or the end of a queue the page was told of. */
+  const postDue = (): boolean => hadEntries.size > 0 || (owesQuiet && engine!.sim.pendingCount() === 0);
   /** The post's timer. */
   const firePost = (): void => {
     postArmed = false;
     postTimer = null;
-    if (!stopped && hadEntries.size > 0 && channel !== null) postTicked(channel);
+    if (!stopped && channel !== null && postDue()) postTicked(channel);
   };
   /** Folds a tick's commit into the pending post. */
   const fold = (c: CommitReport): void => {
@@ -627,9 +639,9 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       else if (++stepWaitTicks >= REVEAL_TICKS_WATER) settleStep();
     }
   };
-  /** Posts the pending `ticked` when `SIM_POST_MS` passed since the last post, else arms the post's timer. */
+  /** Posts what is due (`postDue`) when `SIM_POST_MS` passed since the last post, else arms the post's timer. */
   const pendPost = (): void => {
-    if (hadEntries.size === 0 || channel === null) return;
+    if (channel === null || !postDue()) return;
     const since = clock.now() - lastPostAt;
     if (since >= SIM_POST_MS) postTicked(channel);
     else if (!postArmed) {
@@ -1038,10 +1050,12 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
             if (cols.size > 0) diffs.markDirty(cols);
             wake();
           }
+          const pending = engine === null ? 0 : engine.sim.pendingCount();
+          if (pending > 0) owesQuiet = true;
           const msg: FromSim = {
             type: 'edited', id: m.id, prev: r.prev, next: r.next, dirty: r.dirty, entryAdded: r.entryAdded, entryRemoved: r.entryRemoved,
             refused: r.refused, relightMs: r.relightMs, editMs: r.editMs, limboMax: r.limboMax, subBatchMaxMs: r.subBatchMaxMs,
-            gathered: r.gathered, gatheredPrev: r.gatheredPrev, gatheredNext: r.gatheredNext,
+            gathered: r.gathered, gatheredPrev: r.gatheredPrev, gatheredNext: r.gatheredNext, pending,
           };
           return {
             msg,
