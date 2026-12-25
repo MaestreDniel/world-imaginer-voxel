@@ -370,7 +370,9 @@
  * after SP7d's, so its Exit, Cut line and MVP line sit one line lower.
  * SP7e (its spec §22): the first commit (Task 1) rewrites its entry (header, contents, deliverable, Exit and Cut line; the
  * cap reads 256, and the runtime cap 14 leaves its "Received from SP7c" line), so the earlier describes' pins of those
- * lines are rewritten in place; the pins on "schedule none until SP7e" wait for its exit.
+ * lines are rewritten in place; the pins on "schedule none until SP7e" wait for its exit. Obsidian (Task 29) lands
+ * §2.2's palette sentence and `sp7eGoldens.ts` (§1's metrics entry and "Banned APIs", which must equal `DET_FILES`), pinned
+ * in 'master spec amendments (SP7e §11)'; the SP7a describe's pins of that list's end moved here.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -4004,14 +4006,13 @@ describe('master spec amendments (SP7a §16)', () => {
 
   test('§1\'s metrics entry and "Banned APIs" name sp7aGoldens.ts (the sp7a.* goldens), which exists (SP7a spec §16 item 19)', () => {
     const entry = layoutEntry(/^\s+metrics\/\*\.ts\s/);
-    expect(entry).toContain('SP6b: sp6bGoldens.ts, the sp6b.* goldens; SP7a: sp7aGoldens.ts, the sp7a.* goldens)');
+    expect(entry).toContain('SP6b: sp6bGoldens.ts, the sp6b.* goldens; SP7a: sp7aGoldens.ts, the sp7a.* goldens;');
     expect(existsSync(`${ROOT_DIR}src/metrics/sp7aGoldens.ts`), 'src/metrics/sp7aGoldens.ts does not exist').toBe(true);
     expect(DET_FILES.has('metrics/sp7aGoldens.ts')).toBe(true);
     const line = text.split('\n').find((l) => l.includes('(`DET_FILES` in `test/arch/rules/banned.ts`:'));
     expect(line).toContain('`metrics/sp7aGoldens.ts`');
-    // Moved from the SP6b describe: the list's end and its "amended by".
-    expect(line).toContain('and the SP6b goldens, `metrics/sp6bGoldens.ts`, and the SP7a goldens, `metrics/sp7aGoldens.ts`):');
-    expect(line).toContain('(amended by SP1, SP2a, SP2b, SP3a, SP3c, SP3e, SP6a, SP6b and SP7a)');
+    expect(line).toContain('and the SP6b goldens, `metrics/sp6bGoldens.ts`, and the SP7a goldens, `metrics/sp7aGoldens.ts`,');
+    // The list's end and its "amended by" moved to 'master spec amendments (SP7e §11)'.
   });
 
   test('§2.2\'s bit 6 (SP7a spec §16 item 4)', () => {
@@ -6351,5 +6352,26 @@ describe('master spec amendments (SP7f §16)', () => {
 
   test('every SP7f §16 item is pinned in this describe (SP7f spec §16; SP6a\'s P52 helper)', ({ task }) => {
     expectSectionItemsPinned(task, 'SP7f', '2026-12-19-sp7f-water-fronts-design.md', '## 16. Master spec amendments', '## 17. Exit evidence', 'SP7f spec §16', 9);
+  });
+});
+
+describe('master spec amendments (SP7e §11)', () => {
+  test('§1\'s metrics entry and "Banned APIs" name sp7eGoldens.ts (the sp7e.* golden), which exists', () => {
+    const entry = layoutEntry(/^\s+metrics\/\*\.ts\s/);
+    expect(entry).toContain('SP7e: sp7eGoldens.ts, the sp7e.* golden)');
+    expect(existsSync(`${ROOT_DIR}src/metrics/sp7eGoldens.ts`), 'src/metrics/sp7eGoldens.ts does not exist').toBe(true);
+    expect(DET_FILES.has('metrics/sp7eGoldens.ts')).toBe(true);
+    const line = text.split('\n').find((l) => l.includes('(`DET_FILES` in `test/arch/rules/banned.ts`:'));
+    // Moved from the SP7a describe: the list's end and its "amended by".
+    expect(line).toContain('and the SP7a goldens, `metrics/sp7aGoldens.ts`, and the SP7e golden, `metrics/sp7eGoldens.ts`):');
+    expect(line).toContain('(amended by SP1, SP2a, SP2b, SP3a, SP3c, SP3e, SP6a, SP6b, SP7a and SP7e)');
+  });
+
+  test('§2.2\'s terrain palette gains obsidian, id 65: 58 types and 66 states', () => {
+    const para = text.split('\n').find((l) => l.startsWith('**Terrain palette**'));
+    expect(para, 'no Terrain palette paragraph in §2.2').toBeDefined();
+    expect(REGISTRY.stateKey(65)).toBe('obsidian');
+    expect(para).toContain('SP7e appends `obsidian`, id 65, a property-less full cube, not carvable (the generator never places it)');
+    expect(para).toContain(`so the registry holds ${REGISTRY.typeCount} types and ${REGISTRY.stateCount} states; the \`sp7e.registry\` golden hashes state 65 (amended by SP7e).`);
   });
 });

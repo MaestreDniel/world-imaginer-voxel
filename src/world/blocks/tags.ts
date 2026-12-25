@@ -26,7 +26,7 @@ const BUILDING: ReadonlySet<string> = new Set(['oak_planks', 'oak_log', 'cobbles
 const WOOL_SUFFIX = '_wool';
 const SLIPPERY_NAMES: ReadonlySet<string> = new Set(['ice', 'packed_ice']);
 const CLIMBABLE_NAMES: ReadonlySet<string> = new Set(['ladder']);
-const REACTION_ROCK_NAMES: ReadonlySet<string> = new Set(['cobblestone', 'stone']);
+const REACTION_ROCK_NAMES: ReadonlySet<string> = new Set(['cobblestone', 'stone', 'obsidian']);
 
 /** 1 when the type can be placed (every type but air and wall_torch). */
 export const PLACEABLE = new Uint8Array(TYPE_COUNT);
@@ -40,7 +40,7 @@ export const SLIPPERY = new Uint8Array(TYPE_COUNT);
 /** 1 when the body climbs it (ladder). */
 export const CLIMBABLE = new Uint8Array(TYPE_COUNT);
 const reactionRock = new Uint8Array(TYPE_COUNT);
-/** 1 for the rock that water and lava make where they meet: cobblestone and stone (SP7e spec §6.3, §10.1). */
+/** 1 for the rock that water and lava make where they meet: cobblestone, stone and obsidian (SP7e spec §6.3, §10.1). */
 export const REACTION_ROCK: Readonly<Uint8Array> = reactionRock;
 const DISPLAY_NAMES: string[] = [];
 
