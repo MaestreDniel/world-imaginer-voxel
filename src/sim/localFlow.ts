@@ -437,14 +437,15 @@ class Flow implements LocalFlow {
   }
 
   /**
-   * The generated value at (x, y, z) when it is the rule's fluid and could have given its `g`-th receiver (it lies above it, or on
-   * its side g − 1) the code `code`; −1 when not, or while the voxel's column is not Published.
+   * The generated value at (x, y, z) when it is the rule's fluid and could have given its `g`-th receiver (it lies above
+   * it, or on its side g − 1) the code `code`; −1 when not, or while the voxel's column is not Published.
    */
   private gave(x: number, y: number, z: number, g: number, code: number): number {
     const u = this.w.generated(x, y, z);
     if (u < 0 || TYPE_OF(u & 0xFF) !== this.type) return -1;
     const c = CODE_OF(u & 0xFF);
-    // As `given`: a fall from above; from a side, the first level from a source or a fall, else a step more, or a new source.
+    // As `given`: a fall from above; from a side, the first level from a source or a fall, else a step more, or a new
+    // source.
     if (g === 0 ? code !== FALLING : code !== (c > FALLING ? c + this.sideStep : this.first) && (code !== SOURCE || c !== SOURCE || !this.forms)) return -1;
     return this.w.value(x, y, z) < 0 ? -1 : u;
   }
@@ -567,10 +568,11 @@ const GIVER_MISSING = 4;
 
 /**
  * The permanent rule of fluid `type` over `w`, whose values are the step's start; `kind` is the class then of a voxel
- * holding it (`voxelClass`): one a type per stepper, reused. `lack` is told each column an answer missed because it is not Published (a missing class is
- * `kind`'s to tell). `kindOf`, when given, is `kind` of a voxel whose value `v` the rule has just read in `w`, so an
- * offer reads each giver once (SP7f R57); a giver it finds missing is asked `kind` again. The joint also asks it the class
- * a voxel's generated value had, that value as `v`: without it, `kind` answers for what stands there now.
+ * holding it (`voxelClass`): one a type per stepper, reused. `lack` is told each column an answer missed because it is
+ * not Published (a missing class is `kind`'s to tell). `kindOf`, when given, is `kind` of a voxel whose value `v` the
+ * rule has just read in `w`, so an offer reads each giver once (SP7f R57); a giver it finds missing is asked `kind`
+ * again. The joint also asks it the class a voxel's generated value had, that value as `v`: without it, `kind` answers
+ * for what stands there now.
  */
 export function createLocalFlow(
   w: StepWorld, kind: (x: number, y: number, z: number) => number, lack: (cx: number, cz: number) => void = () => {},
@@ -581,10 +583,11 @@ export function createLocalFlow(
 
 /**
  * The voxels whose offers can change when what (x, y, z) lets through changes, or a standing source there does (SP7f
- * spec §7.4), besides the voxel and its 6 neighbours: for each voxel of fluid `type` with bit 7 clear within `searchOf(type)`
- * blocks (Manhattan) on layers y and y + 1 (its search reads its own layer and the one below), `visit` is called with each
- * of its four sides that fluid passes, but for the other fluid and standing sources, which no offer changes. A voxel between two of them is visited
- * once for each. `w` is read as it is now, after the change; a voxel of a column that is not Published holds nothing.
+ * spec §7.4), besides the voxel and its 6 neighbours: for each voxel of fluid `type` with bit 7 clear within
+ * `searchOf(type)` blocks (Manhattan) on layers y and y + 1 (its search reads its own layer and the one below), `visit`
+ * is called with each of its four sides that fluid passes, but for the other fluid and standing sources, which no offer
+ * changes. A voxel between two of them is visited once for each. `w` is read as it is now, after the change; a voxel of
+ * a column that is not Published holds nothing.
  * Fluid with bit 7 whose byte is the generated one but for that bit (a lake's voxel full again, D16) counts as with it
  * clear: the save drops its entry and a reload reads it so, and a saved run must wake what the uninterrupted one does.
  */

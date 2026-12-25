@@ -413,8 +413,8 @@ export function normalizeState(raw: unknown, worldId: string, b: StateBounds): {
 
 /**
  * A history value under today's ids, or −1 when the sim's `editOk` would refuse it: `NO_VALUE`, or a u32 whose state,
- * after the remap, is below `REGISTRY.stateCount` and whose fluid byte has bit 7 only on water (SP7c D37; the codec
- * refuses it on any other fluid). A state past the stored table is refused, an unknown one is air.
+ * after the remap, is below `REGISTRY.stateCount` and whose fluid byte has bit 7 only on water or lava (SP7c D37,
+ * SP7e §9.5; the codec refuses it on any other byte). A state past the stored table is refused, an unknown one is air.
  */
 function historyValue(v: unknown, to: Int32Array | null): number {
   if (!isU32(v)) return -1;

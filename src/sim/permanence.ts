@@ -145,7 +145,10 @@ export interface PermanenceStats {
   componentsByFootprint: number;
   /** Rule 2's walks run to a class (none for a flow an earlier walk met, nor where the fast path served). */
   walks: number;
-  /** The most visits one walk made. */
+  /**
+   * The most visits one walk made. It can read low: a `classOf` that comes while `prepare` is inside a walk of the other
+   * fluid does not count the visits that walk had made so far. A recorded figure; no class depends on it.
+   */
   walkVisitsMax: number;
   /** The farthest a walk went from its voxel's column, in columns (Chebyshev), the sources it asked included. */
   walkReach: number;
@@ -293,7 +296,7 @@ const OUT_CLASS = -2;
 /**
  * The visits each unit of work is charged (the module comment, "Resumable work"; calibrated so a visit costs about
  * what a search's pop does, Task 40a): a pop of the search 1; a column sample's build; a section scanned voxel by voxel
- * (one holding no water at a glance: 1); a whole-column scan at a glance; a walk's visit.
+ * (one holding no fluid at a glance: 1); a whole-column scan at a glance; a walk's visit.
  */
 const SAMPLE_VISITS = 8192;
 const SECTION_VISITS = 256;

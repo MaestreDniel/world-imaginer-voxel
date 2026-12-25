@@ -10,8 +10,8 @@
  *   as the sim writes a `still` `revert` without the generated water. A voxel appears once, so the sim's in-batch rule is
  *   never needed.
  * - **Cut** (§2.2): every cell of the box whose value is not 0 becomes `{op: 'set', value: 0, expect: v}`.
- * - Every edit of the three carries `still: true` (SP7c spec §6.3): the sim writes the water it sets as finite, which
- *   tells it from an undo's; it wakes the fluid near it as a click does (SP7e spec §6.1). And `tool: true`: the sim
+ * - Every edit of the three carries `still: true` (SP7c spec §6.3): the sim writes the water or lava it sets as finite,
+ *   which tells it from an undo's; it wakes the fluid near it as a click does (SP7e spec §6.1). And `tool: true`: the sim
  *   compares it by the table of its undo (`toolAccepts`), so fluid that moved since the read refuses nothing, and the
  *   step records the value really replaced. A packed batch keeps both flags (`PACKED_STILL`, `PACKED_TOOL`).
  *

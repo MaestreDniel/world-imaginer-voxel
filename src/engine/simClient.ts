@@ -13,7 +13,8 @@
  * or not; `hasAnyEntries` tells the backup rule whether the world has any placed or removed block. `copy` (SP5c spec
  * §3.3, D22) posts a box read and resolves with its `copied` reply (`outside` and `unloaded` included); the reply must
  * answer a pending `copy` by id, with `values` of the box's w · h · d cells (`generated` too when asked, null when not),
- * every value a registry state with bit 7 only on water (`parseFromSim`, SP7c D37), else it is the sim's failure.
+ * every value a registry state with bit 7 only on water or lava (`parseFromSim`, SP7e §9.5), else it is the sim's
+ * failure.
  *
  * **The tick loop** (SP7c spec §5.1, §5.4, D23): `simResume` (the seed text and params, posted at the first entry's
  * reveal and after an Apply) and `simPause` post with no reply. The sim's unsolicited `ticked` (no id) is handled before any
