@@ -36,6 +36,15 @@ describe('what pushes (SP7e spec §8)', () => {
   test('small water pushes from a difference of 2 on', () => {
     expect(at(world({ '0,10,0': small(4), '1,10,0': small(3) }))).toEqual([1, 0, 0, 0]);
     expect(at(world({ '0,10,0': small(4), '1,10,0': small(2) }))).toEqual([1, 1, 0, 0]);
+    // East fuller by 2: 4 − 6 = −2 toward it, so the push is away from it.
+    expect(at(world({ '0,10,0': small(4), '1,10,0': small(6) })), 'a side fuller by 2').toEqual([1, -1, 0, 0]);
+  });
+  test('a side of falling water or of lava counts nothing, also over water', () => {
+    // Volume 5; east a flow of volume 4: +1. South a fall (volume 8) or lava (volume 2), each over water: nothing, not
+    // −3 or +3 as water at rest, not +5 as a dry lip.
+    const stream = { '0,10,0': flow(3), '1,10,0': flow(4), '0,9,1': FALL };
+    expect(at(world({ ...stream, '0,10,1': FALL })), 'falling water').toEqual([1, 1, 0, 0]);
+    expect(at(world({ ...stream, '0,10,1': packFluid(FLUID_LAVA, 6) })), 'lava').toEqual([1, 1, 0, 0]);
   });
   test('the lip of a fall pushes with the full volume', () => {
     // Volume 5; east dry over water: +5; north a fuller flow (volume 6): −1 toward it, so +1 south.

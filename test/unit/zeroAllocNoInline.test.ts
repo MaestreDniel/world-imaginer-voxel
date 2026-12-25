@@ -19,7 +19,8 @@
  */
 import v8 from 'node:v8';
 import { afterAll, describe, expect, test } from 'vitest';
-import { N, ZERO_ALLOC_MAX, allocationOver, applyLoop, expectAtRest, expectCarriedAtRest, filledCoordinator } from './fixtures/heapGrowth';
+import { N, ZERO_ALLOC_MAX, allocationOver, applyLoop, expectAtRest, filledCoordinator } from './fixtures/heapGrowth';
+import { expectCarriedAtRest } from './fixtures/walkCurrent';
 
 v8.setFlagsFromString('--no-turbo-inlining');
 v8.setFlagsFromString('--no-maglev');

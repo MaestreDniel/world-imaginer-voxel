@@ -101,8 +101,9 @@ import { SETTINGS_DEFAULTS, type WorldSettings } from '../../src/ui/settings';
 import { createXrayStrip } from '../../src/ui/world/xrayStrip';
 import { fakePayload, revealFall, revealPayload } from './fixtures/payloads';
 import {
-  ATTEMPTS, N, ZERO_ALLOC_MAX, allocationOver, applyLoop, expectAtRest, expectCarriedAtRest, fakeWorld, filledCoordinator, flush, gc,
+  ATTEMPTS, N, ZERO_ALLOC_MAX, allocationOver, applyLoop, expectAtRest, fakeWorld, filledCoordinator, flush, gc,
 } from './fixtures/heapGrowth';
+import { expectCarriedAtRest } from './fixtures/walkCurrent';
 import { createClipboardStore, type ClipboardStore } from '../../src/ui/world/clipboardStore';
 import { createSelectTool, type SelectTool } from '../../src/ui/world/selectTool';
 import { WATER_SOURCE } from '../../src/world/blocks/fluid';

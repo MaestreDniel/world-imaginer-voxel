@@ -199,6 +199,12 @@ function fluidGeometryOf(a: Arrays, w: number, h: number, d: number): BufferGeom
   return g;
 }
 
+/**
+ * The fluids' geometry without a quad. It has a built one's attributes, of no vertices: three's `compile` walks the empty
+ * mesh too, and its program key reads whether there is a position and a 4-part colour (SP7e spec §13).
+ */
+const emptyFluidGeometry = (): BufferGeometry => fluidGeometryOf(createArrays(0), 0, 0, 0);
+
 /** The ghost's sliced meshes: the blocks over `m.ghost` (SP5c spec §6.2), the fluids over their own (SP7e spec §13). */
 export function createGhost(m: MaterialSystem): Ghost {
   const padded = createPaddedSection();
@@ -214,7 +220,7 @@ export function createGhost(m: MaterialSystem): Ghost {
     vertexColors: true, transparent: true, opacity: GHOST_FLUID_OPACITY, depthWrite: false,
   });
   fluidMaterial.name = 'ghostFluids';
-  const fluids = new Mesh(new BufferGeometry(), fluidMaterial);
+  const fluids = new Mesh(emptyFluidGeometry(), fluidMaterial);
   fluids.renderOrder = GHOST_ORDER;
   fluids.visible = false;
   fluids.scale.setScalar(1 / FLUID_UNITS);
@@ -416,7 +422,7 @@ export function createGhost(m: MaterialSystem): Ghost {
       // The arrays are reused: the previous build's geometries, which viewed them, are disposed and replaced here.
       clear();
       setGeometry(object, new BufferGeometry());
-      setGeometry(fluids, new BufferGeometry());
+      setGeometry(fluids, emptyFluidGeometry());
       build = 'building';
       lastSliceMs = 0;
       placed = false;

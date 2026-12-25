@@ -462,6 +462,13 @@ describe('moving water carries the body (SP7e spec §8)', () => {
     expect(speed(lava, {}, true)[0]).toBe(0);
     expect(speed(canned({ floorTop: -Infinity, fluid: () => WATER_SOURCE }), {}, true)[0]).toBe(0);
   });
+  test('not in water and lava at once: the lava decides', () => {
+    // On a floor at y 100, the stream at the body's head and `feet` in the voxel below it.
+    const over = (feet: number): WalkReader =>
+      canned({ floorTop: 100, fluid: (x, y, z) => (y === 101 ? stream.fluidAt(x, y, z) : y === 100 ? feet : 0) });
+    expect(speed(over(LAVA_SOURCE), {}, true)[0]).toBe(0);
+    expect(speed(over(0), {}, true)[0], 'the same stream over air').toBeGreaterThan(1);
+  });
   test('a ladder in a fall keeps its limits: up and held as without a current, sliding down at most 0.1175 a tick', () => {
     const r = canned({ floorTop: -Infinity, floor: () => LADDER, fluid: () => packFluid(FLUID_WATER, 0, true) });
     const ladder: WalkReader = { ...r, blockAt: () => LADDER };

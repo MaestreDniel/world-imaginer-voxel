@@ -15,8 +15,10 @@ import {
   type Ghost,
 } from '../../src/render/ghost';
 import { createMaterialSystem } from '../../src/render/materials/index';
+import { WATER_SHALLOW } from '../../src/render/materials/uniforms';
 import { GHOST_ORDER, REFUSED_RED, VOLUME_DIM_ORDER } from '../../src/render/selection';
 import { createFlatColorArray } from '../../src/render/textureArray';
+import { LAVA_COLOR } from '../../src/textures/flatColors';
 import { FLUID_LAVA, LAVA_SOURCE, packFluid } from '../../src/world/blocks/fluid';
 import { AIR, GLASS, REGISTRY, STONE } from '../../src/world/blocks/index';
 
@@ -337,6 +339,15 @@ describe('the ghost\'s fluids (SP7e spec §13)', () => {
     expect(fluidQuads(g)).toBe(12);
     const c = g.fluids.geometry.getAttribute('color') as BufferAttribute;
     expect(new Set(Array.from({ length: c.count }, (_, i) => [c.getX(i), c.getY(i), c.getZ(i)].map((v) => Math.round(v * 255)).join())).size).toBe(2);
+    // The water's six faces first (x 0 … 1), then the lava's (x 1 … 2); each corner's bytes the sRGB tint in linear.
+    const p = g.fluids.geometry.getAttribute('position') as BufferAttribute;
+    const linear = (tint: readonly number[]): number[] =>
+      [...tint.map((v) => Math.round(255 * (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))), 255];
+    const [water, lava] = [linear(WATER_SHALLOW), linear(LAVA_COLOR)];
+    for (let i = 0; i < 48; i++) {
+      expect(i < 24 ? [0, 72] : [72, 144], `corner ${i}`).toContain(p.getX(i));
+      expect([...(c.array as Uint8Array).subarray(4 * i, 4 * i + 4)], `corner ${i}`).toEqual(i < 24 ? water : lava);
+    }
   });
   test('a waterlogged ladder: its boxes in the blocks\' mesh, its water in the fluids\'', () => {
     const g = built(1, 1, 1, cells(1, 1, 1, () => (LADDER << 8) | 16));
@@ -366,11 +377,42 @@ describe('the ghost\'s fluids (SP7e spec §13)', () => {
     while (g.build === 'building') { g.step(now); steps++; }
     expect([g.build, steps, fluidQuads(g)]).toEqual(['ready', 16, 6 * 64 * 64]);
   });
-  test('both kinds count in the limit: single cells of water apart from each other end `tooMany`', () => {
+  test('both kinds count in the limit: single cells of water apart from each other end `tooMany`, and so do blocks and water each under it alone', () => {
     const g = createGhost(materials());
     g.setClipboard(64, 64, 64, cells(64, 64, 64, (x, y, z) => ((x + y + z) % 2 === 0 ? WATER : AIR << 8)));
     buildAll(g);
     expect([g.build, fluidQuads(g), g.fluids.visible]).toEqual(['tooMany', 0, false]);
+    // Ten layers of single cells hold 64 · 64 / 2 · 10 · 6 quads. The upper ten pass the limit, whichever kind they are.
+    const alone = 122_880;
+    expect(alone).toBeLessThan(GHOST_MAX_QUADS);
+    const layers = (low: number, high: number): Uint32Array =>
+      cells(64, 26, 64, (x, y, z) => ((x + y + z) % 2 !== 0 ? AIR << 8 : y < 10 ? low : y < 16 ? AIR << 8 : high));
+    const [stone, air] = [STONE << 8, AIR << 8];
+    for (const [low, high, want] of [
+      [stone, air, ['ready', alone, 0, true, false]], [air, WATER, ['ready', 0, alone, true, true]],
+      [stone, WATER, ['tooMany', 0, 0, false, false]], [WATER, stone, ['tooMany', 0, 0, false, false]],
+    ] as const) {
+      g.setClipboard(64, 26, 64, layers(low, high));
+      buildAll(g);
+      g.place(0, 64, 0, 0);
+      expect([g.build, quadsOf(g), fluidQuads(g), g.object.visible, g.fluids.visible], `${low} under ${high}`).toEqual(want);
+    }
+    g.dispose();
+  });
+  test('without quads the fluids\' geometry has a built one\'s 4-part position and colour, so the load\'s compile links one program for both', () => {
+    const g = createGhost(materials());
+    /** `[itemSize, count]` of the attributes three's program key reads. */
+    const read = (): unknown[] => ['color', 'position'].map((name) => {
+      const a = g.fluids.geometry.getAttribute(name) as BufferAttribute | undefined;
+      return [a?.itemSize, a?.count];
+    });
+    expect(read(), 'a new ghost').toEqual([[4, 0], [4, 0]]);
+    g.setClipboard(1, 1, 1, cells(1, 1, 1, () => WATER));
+    buildAll(g);
+    expect(read(), 'built').toEqual([[4, 24], [4, 24]]);
+    g.setClipboard(1, 1, 1, cells(1, 1, 1, () => WATER));
+    expect(read(), 'cleared by a new clipboard').toEqual([[4, 0], [4, 0]]);
+    g.dispose();
   });
   test('the material and the geometry: see-through and unlit, every quad\'s front outward, bounds of the whole box', () => {
     const g = built(1, 1, 1, cells(1, 1, 1, () => WATER));
