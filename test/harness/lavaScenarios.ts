@@ -37,10 +37,13 @@ export function lavaPool(walled: boolean): { world: SimWorld; box: ScenarioBox }
 }
 
 /**
- * What `fluidReturns` reads over `world` for a batch that leaves `inBatch`'s values (by `voxelKey`), as `applyEdits`
- * hands it; the classes are `standingClass`'s.
+ * What `fluidReturns` reads over `world` for a batch that leaves cell k of `cells` at `left(k)`, as `applyEdits` hands
+ * it; the classes are `standingClass`'s.
  */
-export function returnReadOf(world: SimWorld, inBatch: ReadonlyMap<number, number>, standingClass: ReturnRead['standingClass']): ReturnRead {
+export function returnReadOf(
+  world: SimWorld, cells: readonly (readonly [x: number, y: number, z: number])[], left: (k: number) => number, standingClass: ReturnRead['standingClass'],
+): ReturnRead {
+  const inBatch = new Map(cells.map((p, k) => [voxelKey(...p), left(k)]));
   const g: GeneratedRead = { value: (x, y, z) => world.generated(x, y, z), cave: (x, y, z) => world.proto.cave(x, y, z) };
   return {
     value: (x, y, z) => inBatch.get(voxelKey(x, y, z)) ?? world.value(x, y, z),
@@ -68,12 +71,11 @@ export function cutBoxOf(world: SimWorld, sim: FluidSim, box: ScenarioBox): numb
   const before = edits.map((e) => world.value(e.x, e.y, e.z));
   const written = edits.map((e, k) => editedValue(e, before[k]!, world.generated(e.x, e.y, e.z)));
   if (written.includes(-1)) throw new Error('cutBoxOf: refused, \'changed\'');
-  const inBatch = new Map(edits.map((e, k) => [voxelKey(e.x, e.y, e.z), written[k]!]));
   const rules = edits.map((e, k) => returnRules(e, written[k]!, world.generated(e.x, e.y, e.z)));
   const ks = edits.flatMap((_, k) => (rules[k] === 0 ? [] : [k]));
   const back = fluidReturns(
     { n: ks.length, x: axis(ks, 'x'), y: axis(ks, 'y'), z: axis(ks, 'z'), rules: Uint8Array.from(ks, (k) => rules[k]!) },
-    returnReadOf(world, inBatch, (x, y, z) => world.classOf(x, y, z)),
+    returnReadOf(world, edits.map((e) => [e.x, e.y, e.z] as const), (k) => written[k]!, (x, y, z) => world.classOf(x, y, z)),
   );
   if (back === 'regenerating') throw new Error('cutBoxOf: refused, \'regenerating\'');
   ks.forEach((k, i) => { if (back[i] === 1) written[k] = world.generated(edits[k]!.x, edits[k]!.y, edits[k]!.z); });
