@@ -186,7 +186,7 @@ import { JobCancelled, StoreFullError, WorkerFailed, createBrowserPool, poolSize
 import { deleteIdb, idbAvailable, openIdbKV } from '../../persist/idb';
 import type { KV } from '../../persist/kv';
 import {
-  MAX_PLACES, createSaves, createStepIds, loadParams, migrateHistoryFluid, newState, normalizeHistory, normalizeState, parseWorldRecord, remapOf, tableRelation, todayStateTable, type HistoryIds, type HistoryRecord, type HistoryWrite,
+  MAX_PLACES, createSaves, createStepIds, currentSchema, loadParams, migrateHistoryFluid, newState, normalizeHistory, normalizeState, parseWorldRecord, remapOf, tableRelation, todayStateTable, type HistoryIds, type HistoryRecord, type HistoryWrite,
   type HotbarRecord, type Place, type Saves, type StateBounds, type StateRecord, type WorldRecord,
 } from '../../persist/saves';
 import { wiworldHash } from '../../persist/wiworld';
@@ -3680,16 +3680,22 @@ export type SavedLoad = Omit<LoadMsg, 'type' | 'id'>;
  * SP7c (§8.2, D38): `load.fluidSim` is whether the record has `fluidSim: 1`, and the kept record always has it; a world
  * without it (a save from before SP7c, its history already through `migrateHistoryFluid`) is migrated by the sim's
  * `load`, and the page's `record` of the kept record writes the field with the next flush, beside the migrated entries.
- * A prefix rewrite writes `worlds` alone, so its record keeps the stored `fluidSim` (none): a session that ends before
- * that flush leaves an old save that migrates again, never a marked record over unmigrated entries. A non-prefix
- * rewrite re-encodes every column, migrated, and the history in the same transaction, so its record carries the field.
+ * A rewrite for a prefix or for the schema number writes `worlds` alone, so its record keeps the stored `fluidSim`
+ * (none): a session that ends before that flush leaves an old save that migrates again, never a marked record over
+ * unmigrated entries. A non-prefix rewrite re-encodes every column, migrated, and the history in the same transaction,
+ * so its record carries the field.
+ *
+ * SP7e (§12.1): both records start from `currentSchema(world)`, and a stored schema number that is not today's is a
+ * rewrite too, of `worlds` alone when the table is today's: the open writes the number before any new data can be saved,
+ * so a build from before SP7e refuses the world instead of deleting what it cannot read.
  */
 export function openRequest(db: string, world: WorldRecord, state: StateRecord, history: HistoryRecord, ids: HistoryIds | null = null): { load: SavedLoad; kept: WorldRecord } {
   const relation = tableRelation(world.stateTable);
-  const tabled = relation === 'equal' ? world : { ...world, stateTable: todayStateTable() };
+  const current = currentSchema(world);
+  const tabled = relation === 'equal' ? current : { ...current, stateTable: todayStateTable() };
   const kept: WorldRecord = world.fluidSim === 1 ? tabled : { ...tabled, fluidSim: 1 };
   const rewritten = relation === 'other' ? createStepIds(ids).write(world.id, history.done, history.undone, true) : null;
-  const rewrite = relation === 'equal' ? null : { world: relation === 'other' ? kept : tabled, history: rewritten };
+  const rewrite = relation === 'equal' && current === world ? null : { world: relation === 'other' ? kept : tabled, history: rewritten };
   return {
     load: {
       db, worldId: world.id, flushSeq: state.flushSeq, genKey: world.genKey, updated: state.updated, stateTable: world.stateTable, rewrite,
@@ -3707,12 +3713,13 @@ export const OLDER_GENERATOR_NOTICE_MS = 8000;
  * The record an older generator's open sends (SP5b spec §3.4 step 4, D8): null when `readyGenKey` (the first configure's
  * `ReadyMsg.genKey`, today's for the session's seed and params) equals the kept record's genKey; else the kept record
  * with today's genKey, `GENERATOR_VERSION` and the `paramsHash` of its params as `loadParams` reads them (the session's;
- * an opened world's params always load, and a refusal keeps the stored hash).
+ * an opened world's params always load, and a refusal keeps the stored hash), at today's schema (`currentSchema`, SP7e
+ * spec §12.1).
  */
 export function olderGeneratorRecord(kept: WorldRecord, readyGenKey: string): WorldRecord | null {
   if (readyGenKey === kept.genKey) return null;
   const params = loadParams(kept);
-  return { ...kept, genKey: readyGenKey, generatorVersion: GENERATOR_VERSION, paramsHash: params.ok ? hex64(paramsHash(params.value)) : kept.paramsHash };
+  return currentSchema({ ...kept, genKey: readyGenKey, generatorVersion: GENERATOR_VERSION, paramsHash: params.ok ? hex64(paramsHash(params.value)) : kept.paramsHash });
 }
 
 /**

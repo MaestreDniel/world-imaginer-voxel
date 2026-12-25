@@ -1806,7 +1806,7 @@ describe('master spec amendments (SP5b §9)', () => {
     const s27 = text.slice(at, text.indexOf('## 3. Generation', at));
     const lines = s27.split('\n');
     // The header and the `history` line moved to the SP5c describe (SP5c spec §5: `wi10` v2's `historySteps`).
-    expect(lines.some((l) => l.startsWith('- `worlds`: key `id`, `{id, name, seedText, seed: [lo, hi], profile, params, schemaVersion, paramsHash, generatorVersion, genKey, stateTable: string[], created, backupOf: string | null}`')), 'no `worlds` record line in §2.7').toBe(true);
+    expect(lines.some((l) => l.startsWith('- `worlds`: key `id`, `{id, name, seedText, seed: [lo, hi], profile, params, schemaVersion, paramsHash, generatorVersion, genKey, stateTable: string[], created, backupOf: string | null}`') && l.endsWith(' and at an open whose `stateTable` differs from today\'s or whose schema number is not today\'s (SP7e));')), 'no `worlds` record line in §2.7').toBe(true);
     expect(lines.some((l) => l.startsWith('- `state`: key `worldId`, `{worldId, flushSeq, updated, player: {x, y, z, yaw, pitch, mode, speed} | null, time: {t, speedIndex}, hotbar: {v: 1, active, slots}, places: Place[]}`')), 'no `state` record line in §2.7').toBe(true);
     expect(lines).toContain('- `diffs`: key `[worldId, colKey]`, `ColumnDiffV1` bytes;');
     // The `meta` line moved to the SP5c describe (SP5c spec §13: the clipboard).
@@ -5544,7 +5544,7 @@ describe('master spec amendments (SP7c §16)', () => {
     const at = text.indexOf('### 2.7 Edits, saves, export, presets, session');
     const s27 = text.slice(at, text.indexOf('## 3. Generation', at)).split('\n');
     const worlds = s27.find((l) => l.startsWith('- `worlds`: key `id`, '));
-    expect(worlds).toBe('- `worlds`: key `id`, `{id, name, seedText, seed: [lo, hi], profile, params, schemaVersion, paramsHash, generatorVersion, genKey, stateTable: string[], created, backupOf: string | null}` and an optional `fluidSim: 1` (`params` the full document; `fluidSim: 1` marks a world saved from SP7c on: at the open of a record without it, a save from before SP7c, every water entry and saved history value without the finite bit gains it once and the next flush writes the field (SP7c); written at create, rename, Apply, the older-generator open, import, and at an open whose `stateTable` differs from today\'s);');
+    expect(worlds).toBe('- `worlds`: key `id`, `{id, name, seedText, seed: [lo, hi], profile, params, schemaVersion, paramsHash, generatorVersion, genKey, stateTable: string[], created, backupOf: string | null}` and an optional `fluidSim: 1` (`params` the full document; `fluidSim: 1` marks a world saved from SP7c on: at the open of a record without it, a save from before SP7c, every water entry and saved history value without the finite bit gains it once and the next flush writes the field (SP7c); written at create, rename, Apply, the older-generator open, import, and at an open whose `stateTable` differs from today\'s or whose schema number is not today\'s (SP7e));');
     expect(spec).toContain('    - **§2.7** also gains the world record\'s optional `fluidSim` (D38).');
   });
 

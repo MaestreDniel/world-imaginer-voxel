@@ -667,6 +667,9 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
     const sim = createSimClient(() => inProcessSimWorker(createSimHandler({ openKV: async () => kv }), () => 0), { onFailure() {} });
     const state = newState(stale, STATE_BOUNDS);
     expect((await sim.load(openRequest(SAVES_DB, parsed.world, state, { worldId: stale, done: [], undone: [] }).load)).type).toBe('loaded');
+    // The open wrote today's schema number and kept the genKey (SP7e spec §12.1).
+    const written = () => kv.dump('worlds').map(([, v]) => v as WorldRecord).find((w) => w.id === stale)!;
+    expect([written().schemaVersion, written().genKey]).toEqual([7, 'f'.repeat(16)]);
     const sent = olderGeneratorRecord(parsed.world, todayKey('default'));
     expect(sent).not.toBeNull();
     sim.record(sent!);
@@ -676,6 +679,7 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
     await flush();
     expect(row(stale).textContent).toContain(OLDER);
     expect(await sim.flush({ ...state, updated: 7 }, null)).toMatchObject({ ok: true });
+    expect([written().schemaVersion, written().genKey]).toEqual([7, todayKey('default')]);
     sim.dispose();
     dom.document.dispatchEvent(new Event('visibilitychange'));
     await vi.waitFor(() => expect(row(stale).textContent).not.toContain(OLDER));

@@ -1,0 +1,2 @@
+{ "format": "wi10-preset", "schemaVersion": 6, "name": "Version 6 world", "profile": "default",
+  "params": { "aquifer": { "lavaLevel": -48 }, "caves": { "cheese": { "offset": 0.45 } }, "springs": { "lava": { "tries": 12 } } } }
