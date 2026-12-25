@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { CAVE_KIND } from '../../src/core/constants';
 import { springOutlet } from '../../src/gen/fluids/reveal';
@@ -8,7 +9,8 @@ import { createStepper, finiteCode, voxelClass, type ClassOf, type Stepper } fro
 import { wakeSet } from '../../src/sim/localFlow';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
+import { withFluid } from '../../src/world/blocks/fluidRules';
+import { AIR, FLUID_MODE, LADDER, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { FLUID_MODE_HOLD } from '../../src/world/blocks/kinds';
 import {
   bigLakeRim, bucketPlain, engineWorld, fourColumnCave, gatherPlane, lakeRimWide, longSpringStair, pluggedLakeSpill, runScenario, seamStair,
@@ -1655,5 +1657,99 @@ describe('SP7d fixtures (spec §10.2)', () => {
       for (let x = 48; x <= 77; x++) expect(eighthsAt(s.world, x, 32, z) - eighthsAt(s.world, x - 1, 32, z), `the tilt at ${x},${z}`).toBeLessThanOrEqual(1);
     }
     expect(eighthsAt(s.world, 77, 32, 24), 'the far end still full').toBe(8);
+  });
+});
+
+describe('moving water takes torches out (SP7e spec §6.5)', () => {
+  test('withFluid: a displaced state gives way to a fluid, any other keeps it', () => {
+    const W = packFluid(FLUID_WATER, 3);
+    expect(withFluid(TORCH << 8, W)).toBe((AIR << 8) | W);
+    expect(withFluid(WALL_TORCH << 8, W)).toBe((AIR << 8) | W);
+    expect(withFluid(TORCH << 8, 0)).toBe(TORCH << 8);
+    expect(withFluid((LADDER << 8) | W, 0)).toBe(LADDER << 8);
+    expect(withFluid(LADDER << 8, W)).toBe((LADDER << 8) | W);
+    expect(withFluid(AIR << 8, W)).toBe((AIR << 8) | W);
+  });
+
+  /** A world with `state` in the water's way at `at`, run for its rounds (small water with its volume conserved). */
+  interface Way { readonly name: string; run(state: number): { w: SimWorld; at: readonly [number, number, number] } }
+  const WAYS: readonly Way[] = [
+    {
+      name: 'a fall',
+      run(state) {
+        // A 1 × 1 shaft in rock: 5/8 over the state.
+        const w = rock();
+        w.setBlock(0, 1, 0, AIR).setBlock(0, 2, 0, AIR);
+        w.write(0, 1, 0, state << 8);
+        w.write(0, 2, 0, (AIR << 8) | finite(5));
+        expect(runConserved(w, [[0, 2, 0]], 20).atRest).toBe(true);
+        return { w, at: [0, 1, 0] };
+      },
+    },
+    {
+      name: 'a share',
+      run(state) {
+        const w = plane();
+        w.write(0, 1, 0, (AIR << 8) | FULL);
+        w.write(1, 1, 0, state << 8);
+        expect(runConserved(w, [[0, 1, 0]], 200).atRest).toBe(true);
+        return { w, at: [1, 1, 0] };
+      },
+    },
+    {
+      name: 'a drain move',
+      run(state) {
+        // Films of 1/8 to 3 blocks from the edge of a hole, the state on the edge: 1/8 never shares, so only the drain map
+        // moves it. The map crosses water alone, so the dry voxel it enters is the opening; one round, before it falls.
+        const w = plane();
+        w.setBlock(0, 0, 0, AIR);
+        w.generate();
+        w.write(0, 1, 0, state << 8);
+        for (let x = 1; x <= 3; x++) w.write(x, 1, 0, (AIR << 8) | finite(1));
+        runConserved(w, [[1, 1, 0], [2, 1, 0], [3, 1, 0]], 1, drainStepperOf(w));
+        return { w, at: [0, 1, 0] };
+      },
+    },
+    {
+      name: 'a permanent flow',
+      run(state) {
+        const w = plane().setFluid(0, 1, 0, WATER_SOURCE);
+        w.generate();
+        w.clearFlows();
+        w.write(2, 1, 0, state << 8);
+        expect(runRounds(w, stepperOf(w), [[0, 1, 0]], 50).atRest).toBe(true);
+        return { w, at: [2, 1, 0] };
+      },
+    },
+  ];
+
+  describe.each(WAYS)('$name', ({ run }) => {
+    test.each([['torch', TORCH], ['wall_torch', WALL_TORCH]])('takes a %s out: its voxel is air with water', (_, state) => {
+      const { w, at } = run(state);
+      expect(isWater(fluidAt(w, ...at)), 'the water came').toBe(true);
+      expect(w.value(...at) >> 8).toBe(AIR);
+    });
+
+    test('leaves a ladder standing, waterlogged', () => {
+      const { w, at } = run(LADDER);
+      expect(isWater(fluidAt(w, ...at)), 'the water came').toBe(true);
+      expect(w.value(...at) >> 8).toBe(LADDER);
+    });
+  });
+
+  test('every fluid the sim writes goes through withFluid (SP7e spec §6.5)', () => {
+    const bad: string[] = [];
+    // These three read values or apply an edit's own; every other file of src/sim writes only through the helper.
+    const READERS = new Set(['edits.ts', 'permanence.ts', 'simAccess.ts']);
+    for (const f of readdirSync('src/sim')) {
+      if (READERS.has(f)) continue;
+      readFileSync(`src/sim/${f}`, 'utf8').split('\n').forEach((line, i) => {
+        const code = line.replace(/\/\/.*$/, '');
+        if (/^\s*\*/.test(code) || !/<< 8\)\s*\|/.test(code)) return;
+        if (/& 15\)/.test(code)) return; // a voxel's index, not a value
+        bad.push(`${f}:${i + 1}`);
+      });
+    }
+    expect(bad, 'a value put together by hand: use withFluid').toEqual([]);
   });
 });

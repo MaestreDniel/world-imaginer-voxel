@@ -38,7 +38,7 @@ import { createFluidSim, voxelClass, type FluidSim } from '../../src/sim/fluidSi
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import { createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
 import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, DIRT, FLUID_MODE, GLASS, OAK_PLANKS, STONE } from '../../src/world/blocks/index';
+import { AIR, DIRT, FLUID_MODE, GLASS, OAK_PLANKS, STONE, TORCH } from '../../src/world/blocks/index';
 import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import { packEdits, type BackedUpMsg, type CopiedMsg, type DiffMsg, type Edit, type EditedMsg, type ErrorMsg, type FlushedMsg, type FromSim, type LoadedMsg, type TickedMsg } from '../../src/workers/protocol';
 import { createMemorySimHandler, createSimHandler, flushSyncPart, SIM_DRAIN_MS, type SimHandler, type SimReply, type TickSource } from '../../src/workers/simHandler';
@@ -47,6 +47,7 @@ import type { ColumnDiff } from '../../src/world/store/api';
 import { attachStore, type VoxelStore } from '../../src/world/store/store';
 import { createFakeClock } from '../harness/fakeClock';
 import { inProcessSimWorker } from '../harness/inProcessSim';
+import { freshLightMismatches } from '../harness/lightCheck';
 import { genRegion } from '../harness/region';
 
 // The edit pipeline itself, wrapped so one case can inject a bug into it (every other call runs the real one).
@@ -1445,25 +1446,26 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     restore(q);
   });
 
-  test('the queue empties without a change: one `ticked` says so (SP7e spec §14)', () => {
-    /** The centre of the first 5 × 5 × 5 of dry rock in C, from the bottom up. */
-    const rock = (): [number, number, number] => {
-      const x = 16 * C[0] + 8;
-      const z = 16 * C[1] + 8;
-      for (let y = -56; y < 60; y++) {
-        let whole = true;
-        for (let dy = -2; dy <= 2 && whole; dy++) {
-          for (let dz = -2; dz <= 2 && whole; dz++) {
-            for (let dx = -2; dx <= 2 && whole; dx++) {
-              const v = valueAt(store, x + dx, y + dy, z + dz);
-              whole = FLUID_MODE[v >> 8] === FLUID_MODE_BLOCK && !hasFluid(v & 0xFF);
-            }
+  /** The centre of the first 5 × 5 × 5 of dry rock in C, from the bottom up. */
+  const rock = (): [number, number, number] => {
+    const x = 16 * C[0] + 8;
+    const z = 16 * C[1] + 8;
+    for (let y = -56; y < 60; y++) {
+      let whole = true;
+      for (let dy = -2; dy <= 2 && whole; dy++) {
+        for (let dz = -2; dz <= 2 && whole; dz++) {
+          for (let dx = -2; dx <= 2 && whole; dx++) {
+            const v = valueAt(store, x + dx, y + dy, z + dz);
+            whole = FLUID_MODE[v >> 8] === FLUID_MODE_BLOCK && !hasFluid(v & 0xFF);
           }
         }
-        if (whole) return [x, y, z];
       }
-      throw new Error('no closed rock in column C');
-    };
+      if (whole) return [x, y, z];
+    }
+    throw new Error('no closed rock in column C');
+  };
+
+  test('the queue empties without a change: one `ticked` says so (SP7e spec §14)', () => {
     const [x, y, z] = rock();
     const was = valueAt(store, x, y, z);
     const beside = valueAt(store, x + 1, y, z);
@@ -1837,6 +1839,40 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(stored.get(colKey(...east))!.diff.sy).toHaveLength(0);
     t.handler.stop();
     restore(...waters, ...floor);
+  });
+
+  test('water let into a corridor takes its torch out, and the light goes with it (SP7e spec §6.5)', () => {
+    // Three voxels of a corridor in rock, the torch at the east end.
+    const [x, y, z] = rock();
+    const cells = [-1, 0, 1].map((dx): [number, number, number] => [x + dx, y, z]);
+    const was = cells.map((c) => valueAt(store, ...c));
+    const layer = createMemorySimHandler();
+    expect(call(layer, { type: 'attach', handles: store.handles(), thread: 15 }).msg).toEqual({ type: 'attached' });
+    const lay = (...es: unknown[]): void => { expect((call(layer, edits(...es)).msg as EditedMsg).refused).toBeNull(); };
+    lay(...cells.map((c, i) => set(...c, val(i === 2 ? TORCH : AIR), was[i]!)));
+    const torch = cells[2]!;
+    const lit = store.lightAt(...torch);
+    expect(lit & 15, 'the torch lights its voxel').toBe(14);
+    const t = fresh();
+    t.send(resume);
+    t.send(edits({ ...set(...cells[0]!, val(AIR, WATER_SOURCE | FLUID_FINITE), val(AIR)), looseFluid: true }));
+    expect((t.got[0] as EditedMsg).refused).toBeNull();
+    expect(valueAt(store, ...torch)).toBe(val(TORCH));
+    // Up to the tick at which the water comes, which its `ticked` carries.
+    for (let k = 0; k < 40 && valueAt(store, ...torch) === val(TORCH); k++) {
+      t.got.length = 0;
+      t.clock.advance(50);
+    }
+    const came = valueAt(store, ...torch);
+    expect([came >> 8, fluidType(came & 0xFF)], 'air with water').toEqual([AIR, FLUID_WATER]);
+    expect(store.lightAt(...torch)).not.toBe(lit);
+    t.clock.advance(SIM_POST_MS);
+    expect(t.ticked().flatMap((m) => [...m.dirty])).toContain(colKey(...C));
+    const problems: string[] = [];
+    expect(freshLightMismatches(store, [colKey(...C)], (m) => problems.push(m), 'washed torch'), problems.slice(0, 5).join('\n')).toBe(0);
+    t.handler.stop();
+    lay(...cells.map((c, i) => set(...c, was[i]!, valueAt(store, ...c))));
+    layer.drain();
   });
 
   test('an edit before the first `simResume` is scheduled at once and runs after it', () => {

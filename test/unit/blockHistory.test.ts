@@ -561,6 +561,10 @@ function tickRig(w: SimWorld) {
     post: path.post, read: w.value.bind(w), generated: w.generated.bind(w), pending: path.pending, settled: path.settled,
     notices: { show: (text, ms) => { shown.push([text, ms]); } },
   });
+  const rest = (): void => {
+    for (let t = 0; t < 2000 && engine.pendingCount() > 0; t++) engine.tick();
+    expect(engine.pendingCount()).toBe(0);
+  };
   return {
     w, posts, shown, history,
     /** The page's action post: a click's, or a tool's with its kind, recorded. */
@@ -570,13 +574,18 @@ function tickRig(w: SimWorld) {
       history[k]();
       await history.drained();
     },
+    /** A full block of small water put into the dry air of `c`, by no edit of the page, and its ticks run out. */
+    pour: (...c: [number, number, number]): void => {
+      const before = w.value(...c);
+      expect(before).toBe(AIR_V);
+      w.write(...c, AIR_V | WATER_SOURCE | FLUID_FINITE);
+      engine.edited(...c, before);
+      rest();
+    },
     ticks: (n: number): void => {
       for (let t = 0; t < n; t++) engine.tick();
     },
-    rest: (): void => {
-      for (let t = 0; t < 2000 && engine.pendingCount() > 0; t++) engine.tick();
-      expect(engine.pendingCount()).toBe(0);
-    },
+    rest,
   };
 }
 
@@ -1096,12 +1105,14 @@ describe('the undo and redo of a tool\'s step (SP7e spec §6.3)', () => {
 
   test('3: a hut whose torch the water took: the undo is accepted, and the redo brings the hut back with its torch', async () => {
     const r = await hutRig();
-    // The water that takes the torch's cell, written by hand.
-    r.w.write(0, 1, 0, AIR_V | packFluid(FLUID_WATER, 5, false, false, true));
+    // Water in the air over the torch falls and takes it out (SP7e spec §6.5).
+    r.pour(0, 2, 0);
+    expect(valuesOf(r.w, [[0, 1, 0], [0, 2, 0]])).toEqual([AIR_V | WATER_SOURCE | FLUID_FINITE, AIR_V]);
     await r.press('undo');
     expect(valuesOf(r.w, HUT)).toEqual(HUT.map(() => AIR_V));
-    // Water in a cell that the undo left as generated: the redo accepts it too.
-    r.w.write(-1, 1, 0, AIR_V | packFluid(FLUID_WATER, 7, false, false, true));
+    // A stream into cells that the undo left as generated: the redo accepts it too.
+    r.pour(-2, 1, 0);
+    expect(fluidType(r.w.value(-1, 1, 0) & 0xFF), 'water where a wall stood').toBe(FLUID_WATER);
     await r.press('redo');
     expect(valuesOf(r.w, HUT)).toEqual(HUT.map(inHut));
     expect(r.shown).toEqual([['Undo · blocks', 1500], ['Redo · blocks', 1500]]);

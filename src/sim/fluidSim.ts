@@ -37,8 +37,11 @@
  * - **Waking** (SP7f spec §7.4; `localFlow.ts`' `wakeSet`). A drop search reads up to 4 blocks away, so what lets fluid
  *   through at a voxel, or a source that stands there, decides offers made far from it. Where one of the two changes, the
  *   write also schedules the sides of the water whose search reads the voxel: `put` when a proto source starts or stops
- *   standing (the stepper changes no block), `FluidSim.editedBatch` for edits, which wake nothing where no fluid is near
- *   (`wake.ts`, SP7e spec §6.2). Straight into the heap, so a save holds it.
+ *   standing (the only block the stepper changes, below, lets fluid through before and after), `FluidSim.editedBatch`
+ *   for edits, which wake nothing where no fluid is near (`wake.ts`, SP7e spec §6.2). Straight into the heap, so a save
+ *   holds it.
+ * - **What gives way** (SP7e spec §6.5; `withFluid`). Every fluid written goes through `withFluid`: a `displace` state (a
+ *   torch) becomes air in the same write, a `hold` one (a ladder) stays, waterlogged.
  * - **Recede and return** (§3.3): a block across a fall leaves the voxel under it without a pull, so it recedes, and its
  *   change schedules the next: one block per water step. Broken, the voxel under it takes its pull and the fall advances
  *   one block per step, to the settle's least fixed point for the standing sources (unique whatever the order), so it
@@ -244,7 +247,7 @@ import { HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_CATCHUP_TICKS, SIM_MAX_UPDATES, 
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../core/coords';
 import type { FluidTick } from '../persist/diffCodec';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, NO_FLUID, packFluid, volumeOf } from '../world/blocks/fluid';
-import { FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, nearestRoomDirs, shareEighths, type RoomReader } from '../world/blocks/fluidRules';
+import { FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, nearestRoomDirs, shareEighths, withFluid, type RoomReader } from '../world/blocks/fluidRules';
 import { FLUID_MODE } from '../world/blocks/index';
 import { drainCell, drainView, type DrainMaps, type DrainView } from './drainMap';
 import { codeOf } from './flowWalk';
@@ -269,6 +272,7 @@ const PACK = packFluid;
 const ROOM_DIRS = nearestRoomDirs;
 const SHARE = shareEighths;
 const PASSABLE = isPassable;
+const WITH_FLUID = withFluid;
 const MODES = FLUID_MODE;
 const VALUE_DRY = FLUID_VALUE_DRY;
 const VALUE_FALLING = FLUID_VALUE_FALLING;
@@ -797,7 +801,7 @@ class Step implements Stepper {
     }
     if (pull >= VALUE_DRY) return state << 8;
     const b = this.marked(x, y, z, permanentByte(pull));
-    return b < 0 ? -1 : (state << 8) | b;
+    return b < 0 ? -1 : WITH_FLUID(v, b);
   }
 
   /**
@@ -808,7 +812,7 @@ class Step implements Stepper {
   pulled(x: number, y: number, z: number, v: number, pull: number): number {
     if (pull > finiteCode(v) || (pull === VALUE_SOURCE && this.w.protoFluid(x, y, z) > 0)) return v;
     const b = this.marked(x, y, z, permanentByte(pull));
-    return b < 0 ? -1 : ((v >> 8) << 8) | b;
+    return b < 0 ? -1 : WITH_FLUID(v, b);
   }
 
   /**
@@ -870,7 +874,7 @@ class Step implements Stepper {
     const w = this.w;
     const plan = this.plan;
     const put = (px: number, py: number, pz: number, byte: number): void => {
-      this.put(px, py, pz, ((w.value(px, py, pz) >> 8) << 8) | byte, schedule);
+      this.put(px, py, pz, WITH_FLUID(w.value(px, py, pz), byte), schedule);
     };
     if (plan[PLAN_FALL]! >= 0) put(x, y - 1, z, plan[PLAN_FALL]!);
     this.absorbed += plan[PLAN_ABSORBED]!;
