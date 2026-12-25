@@ -1,6 +1,7 @@
 /**
  * The block registry of the game (SP3a spec §2.2): `REGISTRY = buildRegistry(BLOCK_DEFS)`, its per-state tables as
- * plain exports (hot code aliases them: `const OPAQ = OPACITY;`) and the state ids of the SP3a, SP3c and SP5a types.
+ * plain exports (hot code aliases them: `const OPAQ = OPACITY;`) and the state ids of the SP3a, SP3c and SP5a types and
+ * of SP7e's obsidian.
  * The tables are never written after the build.
  */
 import { BLOCK_DEFS } from './defs';
@@ -30,6 +31,8 @@ export const FACE_TEX = REGISTRY.FACE_TEX;
 /** State ids (each type's only state); air is 0, which uniform-air descriptors and the meta word rely on. */
 export const AIR: number = REGISTRY.parseStateKey('air');
 export const STONE: number = REGISTRY.parseStateKey('stone');
+/** SP7e's rock where water meets standing lava (SP7e spec §11), 65. */
+export const OBSIDIAN: number = REGISTRY.parseStateKey('obsidian');
 export const BEDROCK: number = REGISTRY.parseStateKey('bedrock');
 
 /** State ids of the SP3c terrain palette (SP3c spec §2.1), 3 … 24, in `BLOCK_DEFS` order. */

@@ -30,7 +30,7 @@ describe('the flat-colour table (SP4a spec §6.3, D14)', () => {
   });
 
   test('every registry block type except air has an entry, and nothing else does', () => {
-    expect(BLOCK_NAMES).toHaveLength(56);
+    expect(BLOCK_NAMES).toHaveLength(57);
     expect([...FLAT_COLORS.keys()].sort()).toEqual([...BLOCK_NAMES].sort());
     expect(FLAT_COLORS.has('air')).toBe(false);
     // Lava is no type (air plus a fluid byte): its colour lives outside the table (SP5a spec §1.3).
@@ -44,7 +44,7 @@ describe('the flat-colour table (SP4a spec §6.3, D14)', () => {
       ['abyss_ash', [92, 88, 86]],
     ];
     for (const [name, c] of sp6b) expect(FLAT_COLORS.get(name), name).toEqual(c);
-    expect([...FLAT_COLORS.keys()].slice(-7)).toEqual(sp6b.map(([n]) => n));
+    expect([...FLAT_COLORS.keys()].slice(-8, -1)).toEqual(sp6b.map(([n]) => n));
     const others: [string, Rgb][] = [
       ...FLAT_COLORS, ['sky', VOXEL_COLORS.sky], ['water', VOXEL_COLORS.water], ['lava', LAVA_COLOR], ['unknown', VOXEL_COLORS.unknown],
     ];
@@ -56,6 +56,19 @@ describe('the flat-colour table (SP4a spec §6.3, D14)', () => {
     for (const name of ['abyss_stone', 'abyss_stone_veined', 'cracked_abyss_stone', 'abyss_shale']) {
       expect(Math.max(...FLAT_COLORS.get(name)!), name).toBeLessThan(deepslate);
     }
+  });
+
+  test('obsidian is [32, 16, 52], the last entry; every pair of colours is ≥ 24 apart, its nearest abyss_stone at 30 (SP7e spec §11)', () => {
+    expect([...FLAT_COLORS].at(-1)).toEqual(['obsidian', [32, 16, 52]]);
+    const all: [string, Rgb][] = [
+      ...FLAT_COLORS, ['sky', VOXEL_COLORS.sky], ['water', VOXEL_COLORS.water], ['lava', LAVA_COLOR], ['unknown', VOXEL_COLORS.unknown],
+    ];
+    all.forEach(([name, c], i) => {
+      for (const [other, o] of all.slice(i + 1)) expect(dist(c, o), `${name} / ${other}`).toBeGreaterThanOrEqual(24);
+    });
+    const obsidian = FLAT_COLORS.get('obsidian')!;
+    const near = all.filter(([n]) => n !== 'obsidian').map(([n, c]): [string, number] => [n, dist(obsidian, c)]).sort((a, b) => a[1] - b[1]);
+    expect(near[0]).toEqual(['abyss_stone', 30]);
   });
 
   test('the Voxels palette reads every block colour from FLAT_COLORS', () => {
@@ -94,12 +107,12 @@ describe('the flat-colour texture array (SP4a spec §6.3, D14)', () => {
     expect(Array.from(data.subarray(0, 4 * REGISTRY.stateCount))).toEqual(Array.from(flatColorLayers(NAME_OF_STATE)));
   });
 
-  test('the array has 67 layers; layer 65\'s colour is the log end\'s, layer 66 lava\'s (SP5a spec §1.3, SP6b spec §4)', () => {
+  test('the array has 68 layers; layer 66\'s colour is the log end\'s, layer 67 lava\'s (SP5a spec §1.3, SP7e spec §11)', () => {
     const t = createFlatColorArray();
-    expect(t.image.depth).toBe(67);
-    expect([LOG_END_LAYER, LAVA_LAYER]).toEqual([65, 66]);
+    expect(t.image.depth).toBe(68);
+    expect([LOG_END_LAYER, LAVA_LAYER]).toEqual([66, 67]);
     const data = t.image.data as Uint8Array;
-    expect(data.length).toBe(4 * 67);
+    expect(data.length).toBe(4 * 68);
     expect(layer(data, LOG_END_LAYER)).toEqual([...LOG_END_COLOR, 255]);
     expect(layer(data, LAVA_LAYER)).toEqual([...LAVA_COLOR, 255]);
   });

@@ -141,6 +141,7 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/unit/goldens.sp6a.test.ts': [GOLDENS],
   'test/unit/goldens.sp6b.test.ts': [GOLDENS],
   'test/unit/goldens.sp7a.test.ts': [GOLDENS],
+  'test/unit/goldens.sp7e.test.ts': [GOLDENS],
   'test/unit/gv8Trees.test.ts': ['test/fixtures/gv8-density-trees.json', 'test/fixtures/gv8-surface-trees.json'],
   'test/unit/gv9Trees.test.ts': ['test/fixtures/gv9-surface-trees.json'],
   'test/unit/impactMap.test.ts': ['test/thresholds.ts'],

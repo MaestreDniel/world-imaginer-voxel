@@ -1,8 +1,8 @@
 /**
  * The reveal table (SP7b spec §3.3, §3.5, D19): D's step 2b packs each spring-flow voxel's arrival into one byte-pool
  * slot referenced by the column record's int 14 (`REC_REVEAL`), and nothing generated changes. Pinned here:
- * - `GENERATOR_VERSION` stays 10, `test/goldens.json` keeps its 68 keys, and the stage registry's terrain 6 and
- *   decorate 2 are unchanged (§15.3);
+ * - `GENERATOR_VERSION` stays 10, `test/goldens.json` keeps its keys (68; 69 since SP7e's obsidian), and the stage
+ *   registry's terrain 6 and decorate 2 are unchanged (§15.3);
  * - no golden reads the table: `sp7a.region.D.water`'s digest over `SETTLE_WINDOW_GOLDEN`'s interior, recomputed with
  *   every `REC_REVEAL` of the region set to −1, is the committed value (§3.5's second pin);
  * - the slot of `SETTLE_WINDOWS[0]`'s spring column (the interior column whose springs step accepts the window's water
@@ -71,10 +71,11 @@ beforeAll(() => {
 
 describe('the reveal table hashed by no golden, GENERATOR_VERSION unchanged (SP7b spec §3.5, §15.3)', () => {
   // SP7f's one push (its spec §6.7): `GENERATOR_VERSION` 11, terrain 7 and decorate 3, the 68 goldens re-recorded once.
-  test('GENERATOR_VERSION is 11; test/goldens.json holds 68 keys at generator version 11 (SP7f spec §6.7)', () => {
+  // SP7e's `sp7e.registry` (its spec §11) is the 69th.
+  test('GENERATOR_VERSION is 11; test/goldens.json holds 69 keys at generator version 11 (SP7f spec §6.7, SP7e spec §11)', () => {
     expect(GENERATOR_VERSION).toBe(11);
     expect(goldens.generatorVersion).toBe(11);
-    expect(Object.keys(goldens.entries)).toHaveLength(68);
+    expect(Object.keys(goldens.entries)).toHaveLength(69);
   });
 
   test("the stage registry's terrain 7 and decorate 3 (SP7f spec §6.7)", () => {

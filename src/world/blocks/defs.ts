@@ -5,7 +5,8 @@
  * 3 … 24, all opaque full cubes, carvable except `packed_ice`. SP5a appends 25 building and terrain types (SP5a spec
  * §1.1): 33 states, ids 25 … 57, none carvable or replaceable, with their full property sets (a locked type never
  * gains one). SP6b appends its cave-biome types (SP6b spec §4, D36): 7 terrain types without properties, state ids
- * 58 … 64, opaque full cubes, carvable, `EMIT` 0.
+ * 58 … 64, opaque full cubes, carvable, `EMIT` 0. SP7e appends `obsidian` (SP7e spec §11), state 65: an
+ * opaque full cube, not carvable, which the generator never places.
  *
  * Texture ids are 0 until SP8a; `SOUND` none is air's only (never played).
  */
@@ -23,8 +24,9 @@ const terrain = (name: string, sound: Sound, tint: Tint, over: { readonly carvab
 });
 
 /**
- * An SP5a opaque full cube (SP5a spec §1.1): `OPACITY` 15, `PASS` opaque, `SHAPE` cube, `FULL_FACES` 63, `EMIT` 0,
- * `CARVABLE` and `REPLACEABLE` false, `COLLIDE` cube, `FLUID_MODE` block, `TINT` none, `FACE_TEX` 0.
+ * An opaque full cube that no stage carves, SP5a's (SP5a spec §1.1) and SP7e's obsidian: `OPACITY` 15, `PASS` opaque,
+ * `SHAPE` cube, `FULL_FACES` 63, `EMIT` 0, `CARVABLE` and `REPLACEABLE` false, `COLLIDE` cube, `FLUID_MODE` block, `TINT`
+ * none, `FACE_TEX` 0.
  */
 const cube = (name: string, sound: Sound): BlockDef => ({
   name,
@@ -131,4 +133,6 @@ export const BLOCK_DEFS: readonly BlockDef[] = Object.freeze([
   terrain('cracked_abyss_stone', 'abyss', 'none'),
   terrain('abyss_shale', 'abyss', 'none'),
   terrain('abyss_ash', 'abyss', 'none'),
+  // SP7e's rock where water meets standing lava (SP7e spec §10.1, §11), state 65.
+  cube('obsidian', 'stone'),
 ]);
