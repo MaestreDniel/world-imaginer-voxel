@@ -772,6 +772,44 @@ describe('the unstuck scan (SP5a spec §3.1, §3.2, D29; Review Focus 3)', () =>
     walkTick(w, r, 0, 0, false, false, false);
     expect([w.px, w.py, w.pz]).toEqual([0.5, 64, -0.5]);
   });
+
+  test('rock formed in the next cell, over the edge of a body in a free one: it is pulled back into its own cell, not lifted to the surface', () => {
+    // The end of a tunnel: x 0 free, rock in x 1. At x 0.8 the body (0.5 … 1.1) is 0.1 inside the rock.
+    const r = canned({ floorTop: 100 }).set(0, 64, 0, AIR).set(0, 65, 0, AIR).set(1, 64, 0, COBBLESTONE).set(1, 65, 0, COBBLESTONE);
+    const w = createWalkState();
+    setFeet(w, 0.8, 64, 0.5);
+    walkTick(w, r, 0, 0, false, false, false);
+    expect(w.px).toBeCloseTo(0.7, 6);
+    expect([w.py, w.pz]).toEqual([64, 0.5]);
+  });
+
+  test('rock formed on a body at the edge of its cell, one free cell beside: it is set in that cell, not lifted to the surface', () => {
+    // At x 0.9 a whole block east would reach x 2 too, which is rock.
+    const r = rockCorridor(true);
+    const w = createWalkState();
+    setFeet(w, 0.9, 64, 0.5);
+    walkTick(w, r, 0, 0, false, false, false);
+    expect(w.px).toBeCloseTo(1.7, 6);
+    expect([w.py, w.pz]).toEqual([64, 0.5]);
+  });
+
+  test('wherever the body stands in its cell, one free cell (its own or any of the 4 beside) is a way out at the same height', () => {
+    // Cells −3, 2 and 32 are among those where a body exactly 0.3 from a face reads the next cell (0.3 is not exact).
+    const w = createWalkState();
+    for (const c of [-3, 0, 2, 32]) {
+      for (const [dx, dz] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+        const r = canned({ floorTop: 100 }).set(c + dx, 64, c + dz, AIR).set(c + dx, 65, c + dz, AIR);
+        for (let i = 0; i < 20; i++) {
+          for (let k = 0; k < 20; k++) {
+            setFeet(w, c + i / 20, 64, c + k / 20);
+            walkTick(w, r, 0, 0, false, false, false);
+            expect([Math.floor(w.px), w.py, Math.floor(w.pz)]).toEqual([c + dx, 64, c + dz]);
+            expect(bodyIntersects(r, w.px, w.py, w.pz)).toBe(false);
+          }
+        }
+      }
+    }
+  });
 });
 
 describe('walkStep: the accumulator and the drawn eye (SP5a spec §3.1, §3.2)', () => {

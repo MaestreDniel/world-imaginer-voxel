@@ -1606,7 +1606,7 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
 
   test(`moving allocates nothing: ${N} walk ticks that start inside new rock and are set beside grow the heap by less than 256 KB (SP7e spec §10.4)`, () => {
     // Solid rock below y 100, a corridor 2 high at y 64 open to the south only (the last side tried), cobblestone on the
-    // body: every tick runs the 3 near lifts and the 4 sides.
+    // body: every tick runs the 3 near lifts, its own cell and the 4 sides.
     const r: WalkReader = {
       blockAt: (x, y, z) => (y >= 100 || (x === 0 && z === 1 && (y === 64 || y === 65)) ? AIR : x === 0 && z === 0 && (y === 64 || y === 65) ? COBBLESTONE : STONE),
       fluidAt: () => 0,

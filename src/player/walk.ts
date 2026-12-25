@@ -31,8 +31,8 @@
  * - unstuck (D29), after the snap and before the rest: when the body intersects a colliding voxel (after F, after the
  *   snap, after a column under it is Published with other terrain, after an edit lands in it, after lava turned to rock
  *   around it), the feet go to the first free place, and `vy` is 0 (SP7e spec §10.4): up one block at a time, at most
- *   `UNSTUCK_NEAR`; else one block beside, W, E, N, S, at the same height; else up to the first free y with no limit but
- *   `UNSTUCK_MAX_Y`.
+ *   `UNSTUCK_NEAR`; else, at the same height, wholly inside its own cell or one beside, W, E, N, S; else up to the first
+ *   free y with no limit but `UNSTUCK_MAX_Y`.
  *
  * Allocates nothing: the reads are view-free (`VoxelReader`), the wish's forward vector goes into one module-level array
  * and the move's result into one reused object, the current's push and the unstuck scan's feet into two more arrays.
@@ -40,7 +40,7 @@
 import { currentInto } from './current';
 import { lookVectorInto } from './fly';
 import type { Action } from './keymap';
-import { BODY_H, BODY_W, bodyIntersects, feetIntersect, moveBody, type MoveOut, type VoxelReader } from './physics';
+import { BODY_H, BODY_W, EPS, bodyIntersects, feetIntersect, moveBody, type MoveOut, type VoxelReader } from './physics';
 import { STATE_TYPE } from '../world/blocks/index';
 import { CLIMBABLE, SLIPPERY } from '../world/blocks/tags';
 import { FLUID_LAVA, FLUID_WATER } from '../world/blocks/fluid';
@@ -151,6 +151,11 @@ const OCCLUDES = occludesDown;
 const WADE = FLUID_WADE_DEPTH;
 const HALF = BODY_W / 2;
 const H = BODY_H;
+/**
+ * The least distance from a cell's face to the centre of a body wholly inside the cell. `EPS` more than half a width:
+ * at exactly 0.3 the rounding makes the body read the next cell in some places (x 2, 32, −3).
+ */
+const INSET = HALF + EPS;
 /** How much higher the bank hop looks for room. */
 const HOP_ROOM = 0.6;
 
@@ -176,10 +181,12 @@ function unstuck(w: WalkState, r: VoxelReader): void {
 }
 
 /**
- * Moves a body stuck at `feet` (its own) to the first free place, keeping its fractions. First up, one block at a time,
- * at most `UNSTUCK_NEAR`. Then beside at the same height, W, E, N, S, so that rock formed around a body in a cave does
- * not send it to the surface; an unpublished column is no way out (it never collides, so it would look free). Then, so
- * that the body is never left inside rock, up from where it was with no limit but `UNSTUCK_MAX_Y`.
+ * Moves a body stuck at `feet` (its own) to the first free place. First up, one block at a time, at most
+ * `UNSTUCK_NEAR`. Then at the same height into the cell its centre is in, or the one beside, W, E, N, S, so that rock
+ * formed around a body in a cave does not send it to the surface: it keeps its x and z fractions as far as it fits
+ * wholly inside that cell, so one free cell is enough; an unpublished column is no way out (it never collides, so it
+ * would look free). Then, so that the body is never left inside rock, up from where it was with no limit but
+ * `UNSTUCK_MAX_Y`.
  */
 function moveOut(w: WalkState, r: VoxelReader): void {
   for (let i = 0; i < UNSTUCK_NEAR && feet[1]! + 1 <= UNSTUCK_MAX_Y; i++) {
@@ -190,10 +197,14 @@ function moveOut(w: WalkState, r: VoxelReader): void {
     return;
   }
   feet[1] = w.y;
-  for (let i = 0; i < 4; i++) {
-    feet[0] = i === 0 ? w.x - 1 : i === 1 ? w.x + 1 : w.x;
-    feet[2] = i === 2 ? w.z - 1 : i === 3 ? w.z + 1 : w.z;
-    if (r.blockAt(Math.floor(feet[0]!), Math.floor(feet[1]!), Math.floor(feet[2]!)) < 0 || feetIntersect(r, feet)) continue;
+  for (let i = 0; i < 5; i++) {
+    const dx = i === 1 ? -1 : i === 2 ? 1 : 0;
+    const dz = i === 3 ? -1 : i === 4 ? 1 : 0;
+    const bx = Math.floor(w.x) + dx;
+    const bz = Math.floor(w.z) + dz;
+    feet[0] = Math.min(Math.max(w.x + dx, bx + INSET), bx + 1 - INSET);
+    feet[2] = Math.min(Math.max(w.z + dz, bz + INSET), bz + 1 - INSET);
+    if (r.blockAt(bx, Math.floor(feet[1]!), bz) < 0 || feetIntersect(r, feet)) continue;
     w.x = feet[0]!;
     w.z = feet[2]!;
     w.vy = 0;

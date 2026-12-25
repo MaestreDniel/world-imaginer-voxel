@@ -59,8 +59,8 @@ const HALF = BODY_W / 2;
 const H = BODY_H;
 const STEP = SUBSTEP;
 const UP = STEP_UP;
-/** How far short of a face a clipped move stops. */
-const EPS = 1e-7;
+/** How far short of a face a clipped move stops, and the unstuck scan sets a body beside one (`walk.ts`). */
+export const EPS = 1e-7;
 /** The feet being moved (x, y, z). */
 const pos = new Float64Array(3);
 /** The highest collision top a falling substep met. */
