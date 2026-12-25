@@ -28,7 +28,7 @@ import { seedFromInput } from '../../src/core/seed';
 import { createSimClient } from '../../src/engine/simClient';
 import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
-import { decodeColumnDiff, encodeColumnDiff, encodeColumnSections, type FluidTick } from '../../src/persist/diffCodec';
+import { decodeColumnDiff, encodeColumnDiff, encodeColumnSections, TICK_TIMER, type FluidTick } from '../../src/persist/diffCodec';
 import type { KV, WriteOp } from '../../src/persist/kv';
 import { createMemoryKV, type MemoryKV } from '../../src/persist/memory';
 import { assembleHistory, createStepIds, flushOps, todayStateTable, wholeWrite, writeRecord, type HistoryRecord, type HistoryWrite, type StateRecord, type WorldRecord } from '../../src/persist/saves';
@@ -1556,6 +1556,30 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     t.send({ type: 'view', seq: 2, cx: C[0], cz: C[1], simDistance: 2 });
     expect(t.sim.nextTimer() - t.sim.simTick).toBe(left);
     expect(t.clock.pending).toBe(1);
+    t.handler.stop();
+    putRockBack();
+  });
+
+  test('two flushes 40 ticks apart with only a film waiting write its column twice, the timer\'s offset 40 lower (SP7e spec §7.4)', async () => {
+    const kv = createMemoryKV();
+    const t = fresh(kv);
+    t.send(loadMsg(1, 'wt19', { flushSeq: 0 }));
+    await vi.waitFor(() => expect(t.got.map((m) => m.type)).toEqual(['loaded']), { timeout: 2000 });
+    const { restore: putRockBack } = pouredFilm(t);
+    /** Flushes: the columns written, and C's stored records. */
+    const flushed = async (id: number): Promise<{ columns: number; ticks: readonly FluidTick[] }> => {
+      t.send({ type: 'flush', id, state: { ...stateOf('wt19'), flushSeq: 0 }, history: null });
+      await vi.waitFor(() => expect(t.got.at(-1)).toMatchObject({ type: 'flushed', id, ok: true }), { timeout: 2000 });
+      const stored = kv.dump('diffs') as Array<[readonly [string, number], Uint8Array]>;
+      const bytes = stored.find(([k]) => k[0] === 'wt19' && k[1] === colKey(...C))![1];
+      return { columns: (t.got.at(-1) as FlushedMsg & { ok: true }).columns, ticks: decodeColumnDiff(bytes, todayStateTable().length).ticks };
+    };
+    const first = await flushed(2);
+    expect(first.ticks.map((k) => k.packedPos >= TICK_TIMER), 'the film\'s timer alone').toEqual([true]);
+    t.clock.advance(40 * 50);
+    const second = await flushed(3);
+    expect(second.columns, 'C alone').toBe(1);
+    expect(second.ticks).toEqual(first.ticks.map((k) => ({ ...k, dueOffset: k.dueOffset - 40 })));
     t.handler.stop();
     putRockBack();
   });

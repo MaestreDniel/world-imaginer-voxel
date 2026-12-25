@@ -26,7 +26,7 @@ import { seedFromInput } from '../../src/core/seed';
 import { genKey, stageHashes } from '../../src/core/stage/hash';
 import { createSimRing, SIM_MESH_IN_FLIGHT } from '../../src/engine/simRing';
 import { createGenContext } from '../../src/gen/context';
-import { decodeColumnDiff, encodeColumnSections, type DecodedColumn } from '../../src/persist/diffCodec';
+import { decodeColumnDiff, encodeColumnSections, TICK_TIMER, type DecodedColumn, type FluidTick } from '../../src/persist/diffCodec';
 import { worldRange } from '../../src/persist/kv';
 import { createMemoryKV } from '../../src/persist/memory';
 import { todayStateTable, type StateRecord } from '../../src/persist/saves';
@@ -684,14 +684,17 @@ export function scenarioHash(s: SimScenario): number {
 
 // ---------------------------------------------------------------- F3 (Task 37; §12.1, approval II, D36)
 
+/** Whether a trailer record is a drying timer's (SP7e spec §7.4), not a tick's. */
+export const isTimer = (t: FluidTick): boolean => (t.packedPos & TICK_TIMER) !== 0;
+
 /**
  * The pending voxels of `sim` as `voxelKey`s: the union of `ticksOf` over `columnsWithTicks()` (pending and parked; at
- * most 65,535 a column, the trailer's).
+ * most 65,535 a column, the trailer's), the drying timers skipped.
  */
 export function pendingVoxels(sim: FluidSim): Set<number> {
   const out = new Set<number>();
   for (const key of sim.columnsWithTicks()) {
-    for (const t of sim.ticksOf(colKeyCx(key), colKeyCz(key))) out.add(key * VOXEL_SPAN + t.packedPos);
+    for (const t of sim.ticksOf(colKeyCx(key), colKeyCz(key))) if (!isTimer(t)) out.add(key * VOXEL_SPAN + t.packedPos);
   }
   return out;
 }
@@ -1355,9 +1358,9 @@ export function remeshRing(o: { slots: number }): RemeshRing {
 
 /** `runFlood`'s figures (§12.1's F2 rows, Point 3 (a), D35, D39). */
 export interface FloodFigures {
-  /** Nothing pending and no column holding ticks (every trailer empty) when the run stopped. */
+  /** Nothing pending and nothing parked at the first rest: nothing moves; films may wait for their timers (SP7e spec §7.3). */
   readonly atRest: boolean;
-  /** The ticks run from the breach until nothing was pending, or the limit. */
+  /** The ticks run from the breach until nothing was pending (the first rest), or the limit. */
   readonly ticksToRest: number;
   /** The run's tick limit (`o.tickLimit`, default `f2TickLimit` of the run's cap). */
   readonly tickLimit: number;
@@ -1371,20 +1374,29 @@ export interface FloodFigures {
   readonly storeFullDefers: number;
   /** The most pending entries after a tick. */
   readonly pendingTicksPeak: number;
-  /** The most trailer bytes over the samples (every `F2_TRAILER_SAMPLE_TICKS`): Σ over columns of the record with ticks minus without. */
+  /** The most trailer bytes over the samples (every `F2_TRAILER_SAMPLE_TICKS`): Σ over columns of the record with ticks and timers minus without. */
   readonly trailerBytesPeak: number;
   /** The most ticks past a column's 65,535 over the samples (Σ `trailerOver`). */
   readonly trailerDropped: number;
   /** The most (column, section) groups one commit wrote (rulings R17: against the writer's headroom). */
   readonly groupsPeak: number;
-  /** At the stop, Σ over columns with entries of the encoded record (`encodeColumnSections` with its ticks), in bytes. */
+  /** The drying timers at the first rest (all of them run: no ended one is left there), and the most at the trailer samples. */
+  readonly timersAtRest: number;
+  readonly timersPeak: number;
+  /** At the first rest, Σ over columns with entries of the encoded record (`encodeColumnSections`, the timers' records in its trailer), in bytes. */
   readonly diffBytes: number;
-  /** At the stop, the voxels whose value differs from the generated one (`entryFor`'s rule, modulo bit 7 on generated-finite water). */
+  /** At the first rest, the voxels whose value differs from the generated one (`entryFor`'s rule, modulo bit 7 on generated-finite water). */
   readonly changedVoxels: number;
-  /** At the stop, the DiffStore's entries (`size`): `changedVoxels`' check. */
+  /** At the first rest, the DiffStore's entries (`size`): `changedVoxels`' check. */
   readonly diffEntries: number;
   /** `diffBytes` ÷ `changedVoxels` at rest (D35); NaN when not at rest. */
   readonly diffBytesPerVoxel: number;
+  /**
+   * With `o.toDry`, the same ratio when the last film has dried too (NaN when that did not come within the limit) and
+   * the ticks from the breach to it, or the limit; null without.
+   */
+  readonly diffBytesPerVoxelDry: number | null;
+  readonly ticksToDry: number | null;
   /** `remeshRing`'s `maxHz`, fed every `SIM_POST_MS` with the commits' dirty columns. */
   readonly remeshHz: number;
   /**
@@ -1416,8 +1428,8 @@ function quantile(xs: number[], q: number): number {
 }
 
 /**
- * The trailer bytes and dropped ticks of `run` now: Σ over the columns holding ticks of the encoded record with its
- * ticks minus the same record without, and Σ `trailerOver`.
+ * The trailer bytes and dropped ticks of `run` now: Σ over the columns holding ticks or timers of the encoded record with
+ * them minus the same record without, and Σ `trailerOver`.
  */
 function trailerSample(run: StoreSimRun): { bytes: number; dropped: number } {
   let bytes = 0;
@@ -1430,6 +1442,17 @@ function trailerSample(run: StoreSimRun): { bytes: number; dropped: number } {
     dropped += run.sim.trailerOver(cx, cz);
   }
   return { bytes, dropped };
+}
+
+/** Σ over `run`'s columns with entries of the encoded record, whole: its ticks and its timers in the trailer. */
+function recordBytes(run: StoreSimRun): number {
+  let bytes = 0;
+  for (const key of run.diffs.columns()) {
+    const cx = colKeyCx(key);
+    const cz = colKeyCz(key);
+    bytes += encodeColumnSections(run.diffs.columnSections(cx, cz), run.genKey, run.sim.ticksOf(cx, cz)).byteLength;
+  }
+  return bytes;
 }
 
 /**
@@ -1482,11 +1505,13 @@ function changedVoxelsIn(
  * its time, `updates` against the cap (`run.maxUpdates`, the engine's own; rulings R34 m-8), `deferred`, `storeFullDefers`,
  * `pendingCount()` and the commit's groups; every `SIM_POST_MS` (2 ticks) the commits' dirty columns posted to
  * `remeshRing`, advanced every tick; every `F2_TRAILER_SAMPLE_TICKS` a trailer sample and the drain maps' kept bytes
- * (`drainKept`). At the stop: the encoded records of the columns with entries (with their ticks) and the voxels
- * differing from generated over the columns the commits dirtied, `diffBytesPerVoxel` their ratio when at rest (nothing
- * pending, no column holding ticks), else NaN.
+ * (`drainKept`). At the stop, the **first rest**: the encoded records of the columns with entries (whole, the drying
+ * timers that wait there in their trailers: SP7e spec §7.4) and the voxels differing from generated over the columns the
+ * commits dirtied, `diffBytesPerVoxel` their ratio when at rest (nothing pending or parked; timers are not movement,
+ * SP7e spec §7.3), else NaN. With `o.toDry` the run then goes on, inside the same limit, until no timer runs either,
+ * and reads `diffBytesPerVoxelDry` and `ticksToDry`; every other figure stays the first rest's.
  */
-export function runFlood(run: FloodRun, o: { readonly tickLimit?: number } = {}): FloodFigures {
+export function runFlood(run: FloodRun, o: { readonly tickLimit?: number; readonly toDry?: boolean } = {}): FloodFigures {
   const cap = run.maxUpdates;
   const limit = o.tickLimit ?? f2TickLimit(cap);
   const { view, sim, diffs } = run;
@@ -1503,6 +1528,7 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number } = {})
   let pendingTicksPeak = 0;
   let trailerBytesPeak = 0;
   let trailerDropped = 0;
+  let timersPeak = 0;
   let groupsPeak = 0;
   let drainKeptPeak = drainKept(run.drain);
   const t0 = performance.now();
@@ -1533,6 +1559,7 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number } = {})
       const s = trailerSample(run);
       trailerBytesPeak = Math.max(trailerBytesPeak, s.bytes);
       trailerDropped = Math.max(trailerDropped, s.dropped);
+      timersPeak = Math.max(timersPeak, sim.timerCount());
       const k = drainKept(run.drain);
       if (k.bytes > drainKeptPeak.bytes) drainKeptPeak = k;
     }
@@ -1540,13 +1567,8 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number } = {})
   const seconds = (performance.now() - t0) / 1000;
   assertDecoratedReads(run, `runFlood ${run.flood.kind}`);
   if (postDirty.size > 0) ring.post(Float64Array.from(postDirty), (ticks + 1) * msPerTick);
-  const atRest = sim.pendingCount() === 0 && sim.columnsWithTicks().length === 0;
-  let diffBytes = 0;
-  for (const key of diffs.columns()) {
-    const cx = colKeyCx(key);
-    const cz = colKeyCz(key);
-    diffBytes += encodeColumnSections(diffs.columnSections(cx, cz), run.genKey, sim.ticksOf(cx, cz)).byteLength;
-  }
+  const atRest = sim.pendingCount() === 0 && sim.parkedCount() === 0;
+  const diffBytes = recordBytes(run);
   const changedVoxels = changedVoxelsIn(run, touched);
   let touchedOutside = 0;
   for (const key of touched) {
@@ -1555,12 +1577,22 @@ export function runFlood(run: FloodRun, o: { readonly tickLimit?: number } = {})
     if (cx - 4 < view.cx0 || cx + 4 >= view.cx0 + view.w || cz - 4 < view.cz0 || cz + 4 >= view.cz0 + view.h) touchedOutside++;
   }
   const busyTicks = busy.length;
-  return {
+  const figures: FloodFigures = {
     atRest, ticksToRest: ticks, tickLimit: limit, updatesTotal, updatesOverCap, deferredMax, storeFullDefers, pendingTicksPeak, trailerBytesPeak, trailerDropped,
-    groupsPeak, diffBytes, changedVoxels, diffEntries: diffs.size, diffBytesPerVoxel: atRest ? diffBytes / changedVoxels : Number.NaN, remeshHz: ring.maxHz,
+    groupsPeak, timersAtRest: sim.timerCount(), timersPeak,
+    diffBytes, changedVoxels, diffEntries: diffs.size, diffBytesPerVoxel: atRest ? diffBytes / changedVoxels : Number.NaN,
+    diffBytesPerVoxelDry: null, ticksToDry: null, remeshHz: ring.maxHz,
     busyTicks, busyP50Ms: quantile(busy, 0.5), busyP95Ms: quantile(busy, 0.95), busyMaxMs: quantile(busy, 1), seconds,
     touchedColumns: touched.size, touchedOutside, parkedEnd: sim.parkedCount(), drainKeptPeak, drainKeptEnd: drainKept(run.drain),
   };
+  if (o.toDry !== true) return figures;
+  while ((sim.pendingCount() > 0 || sim.nextTimer() !== -1) && ticks < limit) {
+    for (const key of run.tick().commit.dirty) touched.add(key);
+    ticks++;
+  }
+  assertDecoratedReads(run, `runFlood ${run.flood.kind}, to dry`);
+  const dry = sim.pendingCount() === 0 && sim.parkedCount() === 0 && sim.timerCount() === 0;
+  return { ...figures, diffBytesPerVoxelDry: dry ? recordBytes(run) / changedVoxelsIn(run, touched) : Number.NaN, ticksToDry: ticks };
 }
 
 // ---------------------------------------------------------------- DT1's simDiffs (Task 41; §12.1, §10)
@@ -1619,9 +1651,9 @@ export const DT1_SIM_EDITS: readonly { readonly atTick: number; readonly edit: E
 /**
  * DT1's hash of the sim's state (§12.1, §10): FNV-1a 64, hex, over every column holding entries or ticks in ascending
  * colKey order, each folded as its cx, its cz (u32), its record's byte length (u32) and its record,
- * `encodeColumnSections` of its DiffStore sections under `genKey` with its trailer's ticks (`sim.ticksOf`: the pending
- * ones with their remaining delay, the parked ones with their frozen delay). Equal hashes: the same entries and the same
- * pending ticks, due at the same remaining delays.
+ * `encodeColumnSections` of its DiffStore sections under `genKey` with its trailer's records (`sim.ticksOf`: the pending
+ * ticks with their remaining delay, the parked ones with their frozen delay, the drying timers with their wait). Equal
+ * hashes: the same entries and the same pending ticks and timers, due at the same remaining delays.
  */
 export function simStateHash(diffs: DiffStore, sim: FluidSim, genKey: Hash64): string {
   const keys = new Set<number>(diffs.columns());
@@ -1690,7 +1722,7 @@ function dt1Apply(run: StoreSimRun, atTick: number, e: Edit): void {
 }
 
 /**
- * The sim handler's flush and load, through bytes (§5.5, §8.1; `simHandler.ts`' `runFlush` and `runLoad`): the pending
+ * The sim handler's flush and load, through bytes (§5.5, §8.1; `simHandler.ts`' `runFlush` and `runLoad`): the timed
  * columns marked dirty (the flush re-encodes them once ticks ran), `flushSyncPart` with the engine as its `TickSource`
  * into a `MemoryKV`, then the world's records read back and decoded (`decodeColumnDiff` against today's state table).
  */
@@ -1698,7 +1730,7 @@ async function dt1SaveAndRead(run: StoreSimRun): Promise<Array<{ key: number; de
   // A flush that cannot wait (hide, close, leave) closes an open step first (`runFlush`, rulings R59): the save lies
   // between whole steps.
   run.sim.closeStep();
-  run.diffs.markDirty(run.sim.pendingColumns());
+  run.diffs.markDirty(run.sim.timedColumns());
   const state: StateRecord = {
     worldId: DT1_WORLD, flushSeq: 1, updated: 1, player: null, time: { t: 0.25, speedIndex: 0 }, hotbar: { v: 1, active: 0, slots: [] }, places: [],
   };
@@ -1784,10 +1816,10 @@ export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: 
   dt1Advance(first, o.reloadAt, (t) => {
     if (t !== o.reloadAt - 1) return;
     dueAtReload = new Set();
-    for (const key of first.run.sim.pendingColumns()) {
+    for (const key of first.run.sim.timedColumns()) {
       const cx = colKeyCx(key);
       const cz = colKeyCz(key);
-      for (const tk of first.run.sim.ticksOf(cx, cz)) if (tk.dueOffset <= o.reloadAt - gridOf(t)) dueAtReload.add(key * VOXEL_SPAN + tk.packedPos);
+      for (const tk of first.run.sim.ticksOf(cx, cz)) if (!isTimer(tk) && tk.dueOffset <= o.reloadAt - gridOf(t)) dueAtReload.add(key * VOXEL_SPAN + tk.packedPos);
     }
   });
   const t1 = performance.now();
@@ -1798,10 +1830,11 @@ export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: 
   const diff = new Map<number, ColumnDiff>();
   for (const { key, decoded } of saved) {
     if (decoded.diff.sy.length > 0) diff.set(key, decoded.diff);
-    else if (decoded.ticks.length > 0) tickOnlyAtReload++;
+    else if (decoded.ticks.some((tk) => !isTimer(tk))) tickOnlyAtReload++;
     const cx = colKeyCx(key);
     const cz = colKeyCz(key);
     for (const tk of decoded.ticks) {
+      if (isTimer(tk)) continue;
       if (tk.dueOffset === o.reloadAt + 1 - gridOf(o.reloadAt) && dueAtReload.has(colKey(cx, cz) * VOXEL_SPAN + tk.packedPos)) deferredAtReload++;
     }
   }

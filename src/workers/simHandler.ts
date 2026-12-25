@@ -147,12 +147,13 @@
  * - **`stop()`** ends the loop's timer and the post's, for good (the in-process sim's `terminate`); an open step's
  *   staged writes are dropped with the engine (the store and the DiffStore both hold the last commit, so they agree).
  * - **The trailer** (§5.5, §8.1; D26, D27): the engine marks the columns whose tick set changed dirty in the DiffStore
- *   (its `markDirty`), and the flush and the backup's copy encode each column's pending and parked ticks with it
- *   (`TickSource`, the engine), a column holding ticks only included; the ticks past a column's 65,535 are dropped
- *   from its trailer and counted (`trailerDropped`). A pending tick's `dueOffset` counts from the last grid tick at
- *   encoding (rulings R56's R-b), so a flush after ticks ran also re-encodes every column holding pending ticks
- *   (`pendingColumns`), changed or not (Task 27's review: two flushes a few ticks apart would else leave offsets
- *   stale); parked ticks keep theirs.
+ *   (its `markDirty`), and the flush and the backup's copy encode each column's pending and parked ticks and its drying
+ *   timers (SP7e spec §7.4) with it (`TickSource`, the engine), a column holding ticks only included; the ticks past a
+ *   column's 65,535 are dropped from its trailer and counted (`trailerDropped`), its timers dropped before any tick and
+ *   not counted. The `dueOffset` of a pending tick and of a running timer counts from the last grid tick at encoding
+ *   (rulings R56's R-b), so a flush after ticks ran also re-encodes every column holding pending ticks and timers that
+ *   run (`timedColumns`), changed or not (Task 27's review: two flushes a few ticks apart would else leave offsets
+ *   stale); parked ticks and the timers outside the disc keep theirs.
  * - **At load** (§8.1; SP7f spec §9): each column's ticks, under any genKey, go to the engine's `loadTicks`, parked
  *   with their offsets until the first `view`'s disc sorts them (outside it they stay parked; inside it they resume
  *   when the column may tick, else their offsets run down in the heap as before the save), then the loop is woken; a
@@ -303,13 +304,13 @@ interface QueuedFlush {
   backup: PendingBackup | null;
 }
 
-/** The ticks the flush writes in each column's trailer (SP7c §8.1): the engine (`FluidSim`). */
+/** The ticks and timers the flush writes in each column's trailer (SP7c §8.1, SP7e spec §7.4): the engine (`FluidSim`). */
 export interface TickSource {
-  /** Column (cx, cz)'s pending and parked ticks, at most 65,535. */
+  /** Column (cx, cz)'s pending and parked ticks, then its drying timers, at most 65,535 records. */
   ticksOf(cx: number, cz: number): readonly FluidTick[];
-  /** Column (cx, cz)'s ticks past the trailer's 65,535, which `ticksOf` drops. */
+  /** Column (cx, cz)'s ticks past the trailer's 65,535, which `ticksOf` drops; timers not counted. */
   trailerOver(cx: number, cz: number): number;
-  /** The colKeys of the columns holding ticks. */
+  /** The colKeys of the columns holding ticks or timers. */
   columnsWithTicks(): Iterable<number>;
 }
 
@@ -858,11 +859,12 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       closeOpenStep();
       wake();
       const ticks = engine === null ? null : engine.sim;
-      // A pending tick's `dueOffset` is its remaining delay at encoding, which falls each tick: a column whose pending
-      // ticks are unchanged since the last flush is encoded again when ticks ran since (Task 27's review), so a reload
-      // never runs them late. Parked ticks keep their delay, and a column whose tick set changed is dirty already.
+      // The `dueOffset` of a pending tick and of a running timer is its remaining delay at encoding, which falls each
+      // tick: a column whose ticks and timers are unchanged since the last flush is encoded again when ticks ran since
+      // (Task 27's review), so a reload never runs them late, nor starts a film's wait again from the last save. Parked
+      // ticks and the timers outside the disc keep theirs, and a column whose tick set changed is dirty already.
       if (ticks !== null && ticks.simTick !== flushedAtTick) {
-        diffs.markDirty(ticks.pendingColumns());
+        diffs.markDirty(ticks.timedColumns());
         flushedAtTick = ticks.simTick;
       }
       const part = flushSyncPart(diffs, w.worldId, w.genKey, { ...state, flushSeq }, hist, record, ticks);

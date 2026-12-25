@@ -8,7 +8,8 @@
  * bytes straight from the DiffStore's maps, `encodeColumnSections`). The header's genKey is the world's when the column
  * was written and is informative (D8: entries apply under any generator). The trailer is written with the engine's
  * pending ticks from SP7c (its spec §8.1); before, with count 0; any count decodes. SP5b's callers dropped the decoded
- * ticks (D21); from SP7c the sim's load keeps them, since SP7f under any genKey (its spec §9).
+ * ticks (D21); from SP7c the sim's load keeps them, since SP7f under any genKey (its spec §9). Since SP7e (its spec
+ * §7.4) the trailer holds the drying timers too, after the ticks: the same record, with `TICK_TIMER` in `packedPos`.
  */
 import type { Hash64 } from '../core/hash';
 import { fluidFlagOk } from '../world/blocks/fluid';
@@ -19,6 +20,10 @@ export interface FluidTick {
   readonly packedPos: number;
   readonly dueOffset: number;
 }
+
+/** A trailer record's `packedPos` (SP7e spec §7.4, §9.7): the voxel's index in its column, and the timer mark. */
+export const TICK_INDEX_MASK = 0x1FFFF;
+export const TICK_TIMER = 0x20000;
 
 export interface DecodedColumn {
   readonly diff: ColumnDiff;

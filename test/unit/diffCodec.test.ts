@@ -9,7 +9,7 @@ import { describe, expect, test } from 'vitest';
 import { colKeyCx, colKeyCz } from '../../src/core/coords';
 import type { Hash64 } from '../../src/core/hash';
 import {
-  decodeColumnDiff, DENSE_MIN, DiffDecodeError, encodeColumnDiff, encodeColumnSections, encodedSize, type FluidTick,
+  decodeColumnDiff, DENSE_MIN, DiffDecodeError, encodeColumnDiff, encodeColumnSections, encodedSize, TICK_INDEX_MASK, TICK_TIMER, type FluidTick,
 } from '../../src/persist/diffCodec';
 import { createDiffStore, type DiffStore } from '../../src/sim/diffStore';
 import { AIR, STONE } from '../../src/world/blocks/index';
@@ -530,6 +530,14 @@ describe('bit 7 in the codec (SP7c spec §2.2, D37; SP7e spec §9.5)', () => {
     const b = encodeColumnDiff(one(0x80), [1, 2]);
     rejects(b, 'has bit 7 set', STATE_COUNT);
     rejects(b, 'fluid 128 has bit 7 set at sy 2 idx 7', STATE_COUNT);
+  });
+});
+
+describe('drying timers in the trailer (SP7e spec §7.4)', () => {
+  test('a timer\'s record is its voxel\'s index with bit 17 set, after the ticks, and round-trips', () => {
+    expect([TICK_INDEX_MASK, TICK_TIMER]).toEqual([0x1FFFF, 0x20000]);
+    const ticks: FluidTick[] = [{ packedPos: 5, dueOffset: 3 }, { packedPos: 5 | TICK_TIMER, dueOffset: 600 }];
+    expect(decodeColumnDiff(encodeColumnSections(null, [1, 2], ticks), STATE_COUNT).ticks).toEqual(ticks);
   });
 });
 

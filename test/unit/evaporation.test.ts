@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'vitest';
+import { MIN_Y } from '../../src/core/constants';
+import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
+import { decodeColumnDiff, encodeColumnSections, TICK_TIMER } from '../../src/persist/diffCodec';
 import { createDrainMaps } from '../../src/sim/drainMap';
 import { createFluidSim, createSimLoop, dries, type FluidSim, type FluidSimOptions, type StepWorld } from '../../src/sim/fluidSim';
 import { EVAPORATE_MAX_EIGHTHS, EVAPORATE_REST_TICKS, EVAPORATE_STEP_TICKS } from '../../src/sim/simLimits';
@@ -27,6 +30,28 @@ const vol = (w: SimWorld, x: number, z: number): number => volumeOf(w.value(x, Y
 /** Ticks until no tick and no timer is left, at most to tick `until`. */
 function runDry(sim: FluidSim, until: number): void {
   while ((sim.pendingCount() > 0 || sim.nextTimer() !== -1) && sim.simTick < until) sim.tick();
+}
+
+/** `w`'s world staging each step's writes until its commit, which `refuseNext()` makes the next one with writes refuse. */
+function refusingWorld(w: SimWorld): { readonly world: StepWorld; refuseNext(): void } {
+  let refuse = false;
+  const staged = new Map<string, readonly [number, number, number, number]>();
+  const base = engineWorld(w);
+  return {
+    world: {
+      ...base,
+      value: (x, y, z) => staged.get(`${x},${y},${z}`)?.[3] ?? base.value(x, y, z),
+      write: (x, y, z, v) => { staged.set(`${x},${y},${z}`, [x, y, z, v]); },
+      endTick: () => {
+        const all = [...staged.values()];
+        staged.clear();
+        if (refuse && all.length > 0) { refuse = false; return false; }
+        for (const [x, y, z, v] of all) base.write(x, y, z, v);
+        return true;
+      },
+    },
+    refuseNext: () => { refuse = true; },
+  };
 }
 
 describe('resting thin water dries (SP7e spec §7)', () => {
@@ -133,25 +158,11 @@ describe('resting thin water dries (SP7e spec §7)', () => {
   test('a refused commit gives `evaporated` back and does not start the 600 again', () => {
     const w = holes([[4, 4]]);
     w.write(4, Y, 4, small(1));
-    let refuse = false;
-    const staged = new Map<string, readonly [number, number, number, number]>();
-    const base = engineWorld(w);
-    const world: StepWorld = {
-      ...base,
-      value: (x, y, z) => staged.get(`${x},${y},${z}`)?.[3] ?? base.value(x, y, z),
-      write: (x, y, z, v) => { staged.set(`${x},${y},${z}`, [x, y, z, v]); },
-      endTick: () => {
-        const all = [...staged.values()];
-        staged.clear();
-        if (refuse && all.length > 0) { refuse = false; return false; }
-        for (const [x, y, z, v] of all) base.write(x, y, z, v);
-        return true;
-      },
-    };
+    const { world, refuseNext } = refusingWorld(w);
     const sim = simOver(w, { world });
     sim.schedule(4, Y, 4, 5);
     for (let t = 0; t < 604; t++) sim.tick();
-    refuse = true;
+    refuseNext();
     sim.tick();
     expect([vol(w, 4, 4), sim.evaporated, sim.timerCount()], 'tick 605 refused').toEqual([1, 0, 1]);
     sim.tick();
@@ -282,4 +293,105 @@ describe('32,768 films and a wake 10 minutes late (Review Focus 4)', () => {
     r.clock.advance(51);
     expect(r.log.find(([, x, y]) => x === 0 && y === 2)![0]).toBe(first);
   }, 120_000);
+});
+
+describe('timers are saved (SP7e spec §7.4)', () => {
+  /** The column-local voxel index, a tick's `packedPos`. */
+  const at = (x: number, z: number): number => ((Y - MIN_Y) << 8) | (z << 4) | x;
+  /** A save through bytes and a new engine over the same world, as the page's load: ticks first, then the disc. */
+  const reload = (w: SimWorld, sim: FluidSim): FluidSim => {
+    sim.closeStep();
+    const cols = Array.from(sim.columnsWithTicks(), (key) => [
+      colKeyCx(key), colKeyCz(key), decodeColumnDiff(encodeColumnSections(null, [0, 0], sim.ticksOf(colKeyCx(key), colKeyCz(key))), 1).ticks,
+    ] as const);
+    const next = simOver(w);
+    for (const [cx, cz, ticks] of cols) next.loadTicks(cx, cz, ticks);
+    next.setDisc(0, 0, 4);
+    return next;
+  };
+
+  test('a save and a reload half-way through a film equals no reload', () => {
+    const dryAt = (save: number): number => {
+      const w = holes([[4, 4]]);
+      w.write(4, Y, 4, small(2));
+      let sim = simOver(w);
+      let base = 0;
+      sim.schedule(4, Y, 4, 5);
+      while (base + sim.simTick < 1000) {
+        if (base === 0 && sim.simTick === save) {
+          sim = reload(w, sim);
+          base = save - (save % 5);
+          for (let k = 0; k < save % 5; k++) sim.tick();
+        }
+        sim.tick();
+        if (vol(w, 4, 4) === 0) return base + sim.simTick;
+      }
+      return -1;
+    };
+    expect([dryAt(-1), dryAt(303), dryAt(700)]).toEqual([805, 805, 805]);
+  });
+
+  test('the record: bit 17, the offset from the last grid tick, after the ticks', () => {
+    const w = holes([[4, 4], [9, 9]]);
+    w.write(4, Y, 4, small(1));
+    const sim = simOver(w);
+    sim.schedule(4, Y, 4, 5);
+    for (let t = 0; t < 303; t++) sim.tick();
+    sim.schedule(9, Y, 9, 4);
+    expect(sim.ticksOf(0, 0)).toEqual([{ packedPos: at(9, 9), dueOffset: 7 }, { packedPos: at(4, 4) | TICK_TIMER, dueOffset: 305 }]);
+    expect([...sim.timedColumns()]).toEqual([colKey(0, 0)]);
+  });
+
+  test('a film saved without a timer has none after the load', () => {
+    const w = holes([[4, 4]]);
+    w.write(4, Y, 4, small(1));
+    const sim = simOver(w);
+    sim.loadTicks(0, 0, []);
+    sim.setDisc(0, 0, 4);
+    for (let t = 0; t < 700; t++) sim.tick();
+    expect([sim.timerCount(), sim.evaporated]).toEqual([0, 0]);
+  });
+
+  test('an ended timer is saved with offset 0 beside its tick: after a refused commit the 600 does not start again', () => {
+    const w = holes([[4, 4]]);
+    w.write(4, Y, 4, small(1));
+    const { world, refuseNext } = refusingWorld(w);
+    const sim = simOver(w, { world });
+    sim.schedule(4, Y, 4, 5);
+    for (let t = 0; t < 604; t++) sim.tick();
+    refuseNext();
+    sim.tick();
+    expect([sim.simTick, vol(w, 4, 4)], 'tick 605 refused').toEqual([605, 1]);
+    const saved = sim.ticksOf(0, 0);
+    expect(saved).toContainEqual({ packedPos: at(4, 4), dueOffset: 1 });
+    expect(saved.at(-1)).toEqual({ packedPos: at(4, 4) | TICK_TIMER, dueOffset: 0 });
+    const next = reload(w, sim);
+    expect([next.timerCount(), next.nextTimer()], 'ended: it does not run').toEqual([1, -1]);
+    for (let t = 0; t < 5; t++) next.tick();
+    expect([vol(w, 4, 4), next.evaporated, next.timerCount()]).toEqual([0, 1, 0]);
+  });
+
+  test('outside the disc a timer is saved and loaded with its ticks left; a voxel that has one keeps it; a load marks nothing', () => {
+    const w = holes([[4, 4]]);
+    w.write(4, Y, 4, small(1));
+    const sim = simOver(w);
+    sim.schedule(4, Y, 4, 5);
+    for (let t = 0; t < 102; t++) sim.tick();
+    sim.setDisc(40, 0, 4);
+    const saved = [{ packedPos: at(4, 4) | TICK_TIMER, dueOffset: 503 }];
+    expect(sim.ticksOf(0, 0)).toEqual(saved);
+    expect([[...sim.columnsWithTicks()], [...sim.timedColumns()]], 'it does not run').toEqual([[colKey(0, 0)], []]);
+    const marked: number[] = [];
+    const next = simOver(w, { markDirty: (keys) => { marked.push(...keys); } });
+    next.setDisc(40, 0, 4);
+    next.loadTicks(0, 0, saved);
+    next.loadTicks(0, 0, [{ packedPos: at(4, 4) | TICK_TIMER, dueOffset: 9 }, { packedPos: 98_304 | TICK_TIMER, dueOffset: 9 }]);
+    for (let t = 0; t < 7; t++) next.tick();
+    expect(next.ticksOf(0, 0)).toEqual(saved);
+    expect([next.timerCount(), next.nextTimer(), marked]).toEqual([1, -1, []]);
+    next.setDisc(0, 0, 4);
+    expect(next.nextTimer(), 'the first grid tick at or after 7 + 503').toBe(510);
+    expect([...next.dropAllTicks()], 'a column with a timer only').toEqual([colKey(0, 0)]);
+    expect(next.ticksOf(0, 0)).toEqual([]);
+  });
 });

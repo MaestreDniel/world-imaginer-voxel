@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { CAVE_KIND, HEIGHT, MIN_Y, SIM_CATCHUP_TICKS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { springOutlet } from '../../src/gen/fluids/reveal';
-import { decodeColumnDiff, encodeColumnSections } from '../../src/persist/diffCodec';
+import { decodeColumnDiff, encodeColumnSections, TICK_TIMER } from '../../src/persist/diffCodec';
 import { createDiffStore, NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
 import { createFluidSim, createSimLoop, createStepper, SlotTable, waterStepDelay, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
@@ -1350,6 +1350,15 @@ describe('the trailer\'s ticks: ticksOf, trailerOver, columnsWithTicks, markDirt
     expect(sim.trailerOver(0, 0)).toBe(4_465);
     expect(sim.ticksOf(0, 0)).toEqual(first);
     expect([sim.pendingCount(), sim.simTick, sim.nextDue(), sim.trailerOver(0, 0)]).toEqual([70_000, 0, 1, 4_465]);
+  });
+
+  test('65,535 ticks and a timer in one column: every tick kept, the timer left out, trailerOver 0 (SP7e spec §7.4)', () => {
+    const sim = simOf(plane(), { drying: { restTicks: 600, stepTicks: 200 } });
+    for (let i = 0; i < 65_535; i++) sim.schedule(i & 15, (i >> 8) + MIN_Y, (i >> 4) & 15);
+    sim.loadTicks(0, 0, [{ packedPos: 5 | TICK_TIMER, dueOffset: 600 }]);
+    expect([sim.pendingCount(), sim.timerCount()]).toEqual([65_535, 1]);
+    const got = sim.ticksOf(0, 0);
+    expect([got.length, got.filter((t) => t.packedPos >= TICK_TIMER).length, sim.trailerOver(0, 0)]).toEqual([65_535, 0, 0]);
   });
 
   test('markDirty receives each column whose tick set changed, once per tick, sorted', () => {

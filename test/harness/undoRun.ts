@@ -27,7 +27,7 @@ import { applyEdits, createEditScratch, type Edit, type EditHooks, type EditScra
 import { benchHouse } from '../../src/ui/world/bench';
 import { pasteLitBlock, type PasteBlock } from '../../src/ui/world/pasteBlocks';
 import { hasFluid } from '../../src/world/blocks/fluid';
-import { storeSimRunOf, type StoreSimOptions, type StoreSimRun } from './simScenarios';
+import { isTimer, storeSimRunOf, type StoreSimOptions, type StoreSimRun } from './simScenarios';
 
 export interface UndoRun {
   /** The undo's edits: the block's cells that are not air. */
@@ -125,13 +125,15 @@ function pasteAndRest(run: StoreSimRun, edits: readonly Edit[]): void {
   if (run.sim.parkedCount() > 0) throw new Error(`undoRunOf: ${run.sim.parkedCount()} ticks parked after the paste: too near the region's edge`);
 }
 
-/** Whether some voxel with a tick holds fluid. */
+/** Whether some voxel with a tick holds fluid (a film that waits for its timer has none). */
 function wakesFluid(run: StoreSimRun): boolean {
   const { sim, view: { store } } = run;
   for (const key of sim.columnsWithTicks()) {
     const x0 = 16 * colKeyCx(key);
     const z0 = 16 * colKeyCz(key);
-    for (const { packedPos: p } of sim.ticksOf(colKeyCx(key), colKeyCz(key))) {
+    for (const t of sim.ticksOf(colKeyCx(key), colKeyCz(key))) {
+      if (isTimer(t)) continue;
+      const p = t.packedPos;
       if (hasFluid(store.fluidAt(x0 + (p & 15), MIN_Y + (p >> 8), z0 + ((p >> 4) & 15)))) return true;
     }
   }

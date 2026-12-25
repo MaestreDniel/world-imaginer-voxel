@@ -49,7 +49,7 @@
  *   not end in one tick. An ended timer stays in the table until the write that takes the eighth is committed, so a
  *   refused commit does not start the wait again. Any other committed write of the voxel, and any edit of it, cancels its
  *   timer. Timers are not ticks: `pendingCount` and `nextDue` never count them, `nextTimer` does. Outside the disc they
- *   stand still.
+ *   stand still. They are saved in the trailer (below); a load creates none.
  * - **Recede and return** (§3.3): a block across a fall leaves the voxel under it without a pull, so it recedes, and its
  *   change schedules the next: one block per water step. Broken, the voxel under it takes its pull and the fall advances
  *   one block per step, to the settle's least fixed point for the standing sources (unique whatever the order), so it
@@ -233,7 +233,10 @@
  *   a parked entry's its frozen delay, sorted by the column-local index, the first 65,535 (`trailerOver` counts the
  *   rest); the heap's per-column index is rebuilt by one walk when the heap changed. The `markDirty` option receives,
  *   once per tick and once per `setDisc`, the columns whose tick set changed (ascending), so the handler's flush
- *   re-encodes them; `pendingColumns` names the columns whose pending offsets move with the ticks. `loadTicks(cx, cz,
+ *   re-encodes them; `timedColumns` names the columns whose offsets move with the ticks. After the ticks come the
+ *   drying timers (SP7e spec §7.4), as records with `TICK_TIMER` in `packedPos`: a running one's `dueOffset` its end less
+ *   the last grid tick, one outside the disc its ticks left, an ended one 0 (its voxel's tick is a record of its own);
+ *   past 65,535 records the timers are the ones left out. `loadTicks(cx, cz,
  *   ticks)` (a load, §8.1) restores a saved column's ticks on the save's phase: inside a disc set already, an offset ≥ 1
  *   pending at the engine's last grid tick + `dueOffset` (it was pending, so it runs down as it would have, whether or
  *   not the column may tick), an offset 0 parked (it was parked at its pop); outside the disc, and before the first
@@ -256,7 +259,7 @@
  */
 import { HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_CATCHUP_TICKS, SIM_MAX_UPDATES, SIM_SEARCH_VISITS, SIM_TPS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../core/coords';
-import type { FluidTick } from '../persist/diffCodec';
+import { TICK_INDEX_MASK, TICK_TIMER, type FluidTick } from '../persist/diffCodec';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, NO_FLUID, packFluid, volumeOf } from '../world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, nearestRoomDirs, shareEighths, withFluid, type RoomReader } from '../world/blocks/fluidRules';
 import { FLUID_MODE } from '../world/blocks/index';
@@ -1263,19 +1266,24 @@ export interface FluidSim {
   /** Evaluations that met `CLASS_MISSING` (§2.2, `Stepper.missing`), since the engine was created (`dropAllTicks` keeps it). */
   readonly missing: number;
   /**
-   * Column (cx, cz)'s ticks for the save's trailer (§8.1, D27; rulings R56's R-b), a pure read: its pending entries with
+   * Column (cx, cz)'s records for the save's trailer (§8.1, D27; rulings R56's R-b), a pure read: its pending entries with
    * `dueOffset` the tick each runs at (its dueTick, the next tick for one re-queued since the last tick) less the last
    * grid tick (`simTick` − `simTick` mod 5), clamped to 0 … 65,535 (a deferred tick, due at the next tick, reads
-   * `simTick` mod 5 + 1), and its parked entries with their frozen delay, sorted by `packedPos` (the column-local index);
-   * the first 65,535.
+   * `simTick` mod 5 + 1), and its parked entries with their frozen delay, then its drying timers (SP7e spec §7.4), each
+   * with `TICK_TIMER` in its `packedPos` and as `dueOffset` its end less the last grid tick (running), its ticks left
+   * (outside the disc) or 0 (ended); sorted by `packedPos` (the column-local index, a timer's after every tick's); the
+   * first 65,535.
    */
   ticksOf(cx: number, cz: number): FluidTick[];
-  /** Column (cx, cz)'s ticks past the trailer's 65,535 (`ticksOf` drops them; F2's `trailerDropped`). */
+  /** Column (cx, cz)'s ticks past the trailer's 65,535 (`ticksOf` drops them; F2's `trailerDropped`); timers not counted. */
   trailerOver(cx: number, cz: number): number;
-  /** The colKeys of the columns holding pending or parked entries, ascending (the backup's copy walks them, §5.5). */
+  /** The colKeys of the columns holding pending or parked entries or timers, ascending (the backup's copy walks them, §5.5). */
   columnsWithTicks(): Float64Array;
-  /** The colKeys of the columns holding pending entries (the heap's; parked ones not counted), ascending. */
-  pendingColumns(): Float64Array;
+  /**
+   * The colKeys of the columns with a pending tick or a running timer, ascending: those whose trailer's offsets move with
+   * `simTick` (a parked tick's, and a timer's that ended or stands still outside the disc, do not).
+   */
+  timedColumns(): Float64Array;
   /**
    * A saved column's ticks at load (§8.1, D27; rulings R56's R-b), on the save's phase: inside a disc set already, a
    * `dueOffset` ≥ 1 pending at the engine's last grid tick (`simTick` − `simTick` mod 5) + `dueOffset` (it runs down
@@ -1284,12 +1292,15 @@ export interface FluidSim {
    * that `setDisc` parks, re-queues or runs it down as it does any parked entry. A voxel parked already keeps the least
    * delay, a pending one the earlier dueTick. A `packedPos` naming no voxel of the column (≥ 98,304) is ignored. The
    * loaded set is the saved one, so no column is marked for `markDirty`.
+   * A record with `TICK_TIMER` is a drying timer (SP7e spec §7.4): inside the disc, or before the first `setDisc` (which
+   * sorts it), it runs and ends at the first grid tick at or after the last one + `dueOffset`; outside, it stands still
+   * with `dueOffset` ticks left; 0 is ended either way. A voxel that has a timer keeps it. No other timer is created.
    */
   loadTicks(cx: number, cz: number, ticks: readonly FluidTick[]): void;
   /**
    * A terrain Apply (§8.3, D27, D40): an open step closed first (`closeStep`), then every pending and parked tick dropped
    * (the heap, its dedup map, every parked list), every timer of drying with them, and the drain maps emptied (the
-   * stepper's `dropAll`); returns the colKeys that held ticks, ascending (`columnsWithTicks` before the drop), for the
+   * stepper's `dropAll`); returns the colKeys that held any, ascending (`columnsWithTicks` before the drop), for the
    * caller to mark dirty. Marks nothing for `markDirty` itself.
    */
   dropAllTicks(): Float64Array;
@@ -1342,12 +1353,39 @@ class DryTimers {
 
   /** Starts a timer that ends at tick `end` for `key`, which has none, in a column inside the disc. */
   start(key: number, end: number): void {
+    this.load(key, true, end);
+  }
+
+  /**
+   * A saved timer of `key` (`loadTicks`): in a column inside the disc (`inDisc`) `at` is the tick it ends at, outside it
+   * the ticks left; `ENDED` either way. Nothing when `key` has one.
+   */
+  load(key: number, inDisc: boolean, at: number): void {
+    const table = inDisc ? this.inside : this.outside;
     const col = Math.floor(key / INDEX_SPAN);
-    let m = this.inside.get(col);
-    if (m === undefined) this.inside.set(col, (m = new Map()));
-    m.set(key - col * INDEX_SPAN, end);
+    const idx = key - col * INDEX_SPAN;
+    let m = table.get(col);
+    if (m === undefined) table.set(col, (m = new Map()));
+    else if (m.has(idx)) return;
+    m.set(idx, at);
     this.count++;
-    this.group(end, key);
+    if (inDisc && at !== ENDED) this.group(at, key);
+  }
+
+  /** Column `col`'s timers. */
+  countOf(col: number): number {
+    return (this.inside.get(col)?.size ?? 0) + (this.outside.get(col)?.size ?? 0);
+  }
+
+  /** Adds to `cols` the columns with a running timer. */
+  addRunning(cols: Set<number>): void {
+    for (const [col, m] of this.inside) {
+      for (const end of m.values()) {
+        if (end === ENDED) continue;
+        cols.add(col);
+        break;
+      }
+    }
   }
 
   /** Forgets `key`'s timer, wherever its column lies. Nothing when it has none. */
@@ -2192,7 +2230,7 @@ class Engine implements FluidSim {
     return index;
   }
 
-  /** Column `key`'s pending and parked entries. */
+  /** Column `key`'s pending and parked entries, its timers not counted. */
   tickCount(key: number): number {
     const list = this.indexed().get(key);
     const m = this.parked.get(key);
@@ -2203,16 +2241,16 @@ class Engine implements FluidSim {
     const key = KEY(cx, cz);
     const list = this.indexed().get(key);
     const m = this.parked.get(key);
-    const n = this.tickCount(key);
+    const n = this.tickCount(key) + this.timers.countOf(key);
     if (n === 0) return [];
-    // Each tick as index · 2^16 + offset (index < 2^17, offset < 2^16: exact in a double), sorted, so by index. A
-    // pending entry's offset is the tick it runs at (its dueTick; the next tick for one re-queued since the last) less
-    // the last grid tick (R-b), so a reload resumes on the save's phase.
+    // Each record as packedPos · 2^16 + offset (packedPos < 2^18, offset < 2^16: exact in a double), sorted, so by
+    // packedPos: the ticks by index, then the timers. A pending entry's offset is the tick it runs at (its dueTick; the
+    // next tick for one re-queued since the last) less the last grid tick (R-b), so a reload resumes on the save's phase.
     const packed = new Float64Array(n);
+    const grid = this.tickN - (this.tickN % WATER_TICKS);
     let k = 0;
     if (list !== undefined) {
       const next = this.tickN + 1;
-      const grid = this.tickN - (this.tickN % WATER_TICKS);
       for (let i = 0; i < list.length; i += 2) {
         const due = list[i + 1]!;
         const left = (due > next ? due : next) - grid;
@@ -2220,6 +2258,10 @@ class Engine implements FluidSim {
       }
     }
     if (m !== undefined) for (const [idx, left] of m) packed[k++] = idx * 65536 + (left > OFFSET_MAX ? OFFSET_MAX : left);
+    const running = this.timers.inside.get(key);
+    if (running !== undefined) for (const [idx, end] of running) packed[k++] = (idx | TICK_TIMER) * 65536 + (end === ENDED ? 0 : Math.min(end - grid, OFFSET_MAX));
+    const still = this.timers.outside.get(key);
+    if (still !== undefined) for (const [idx, left] of still) packed[k++] = (idx | TICK_TIMER) * 65536 + (left === ENDED ? 0 : Math.min(left, OFFSET_MAX));
     packed.sort();
     const out: FluidTick[] = new Array(n < TRAILER_MAX ? n : TRAILER_MAX);
     for (let i = 0; i < out.length; i++) {
@@ -2238,11 +2280,15 @@ class Engine implements FluidSim {
   columnsWithTicks(): Float64Array {
     const keys = new Set<number>(this.indexed().keys());
     for (const key of this.parked.keys()) keys.add(key);
+    for (const key of this.timers.inside.keys()) keys.add(key);
+    for (const key of this.timers.outside.keys()) keys.add(key);
     return Float64Array.from(keys).sort();
   }
 
-  pendingColumns(): Float64Array {
-    return Float64Array.from(this.indexed().keys()).sort();
+  timedColumns(): Float64Array {
+    const keys = new Set<number>(this.indexed().keys());
+    this.timers.addRunning(keys);
+    return Float64Array.from(keys).sort();
   }
 
   loadTicks(cx: number, cz: number, ticks: readonly FluidTick[]): void {
@@ -2257,6 +2303,13 @@ class Engine implements FluidSim {
     const wasMarked = this.marked.has(key);
     let m = this.parked.get(key);
     for (const t of ticks) {
+      if ((t.packedPos & TICK_TIMER) !== 0) {
+        const at = t.packedPos & TICK_INDEX_MASK;
+        if (at >= INDEX_SPAN || this.drying === null) continue;
+        const left = t.dueOffset;
+        this.timers.load(kbase + at, inside, left === 0 ? ENDED : inside ? grid + WATER_TICKS * Math.ceil(left / WATER_TICKS) : left);
+        continue;
+      }
       const idx = t.packedPos;
       if (!(idx >= 0 && idx < INDEX_SPAN)) continue;
       // A voxel is never pending and parked at once: one parked already keeps the least delay, one pending already

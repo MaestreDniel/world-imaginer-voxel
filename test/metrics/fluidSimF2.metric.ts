@@ -11,10 +11,13 @@
  *   columns (`remeshRing`).
  * - **Gated** (`.out/F2.json`, on quick and full; the three parts parked at 'SP7e' until S2 switched them on, approval
  *   III): `updatesOverCap` Σ updates above the cap; `diffBytesPerVoxel` the encoded column records, whole, per voxel
- *   differing from generated, at rest (NaN when not, D35); `remeshHz` the most sim MESH issues of one column in a 1 s
- *   window.
+ *   differing from generated, at rest (NaN when not, D35): the **first rest**, the first tick after which nothing is
+ *   pending. Films wait there for their drying timers, which are not movement (SP7e spec §7.3), and the timers' records,
+ *   6 bytes each, are in it (SP7e spec §7.4); `remeshHz` the most sim MESH issues of one column in a 1 s window.
  * - **Recorded** (`.out/F2.recorded.json`): the trailer, pending, deferred and store-full peaks, the ticks dropped past
- *   65,535, the ticks to rest and updates, the run's figures; the lake rim's `drainSeconds` and `drainResidue`.
+ *   65,535, the ticks to rest and updates, the run's figures (`timersAtRest` and `timersPeak` among them); the lake rim's
+ *   `drainSeconds` and `drainResidue`. By hand, with `READ_F2_DRY=1`, `.out/F2.dry.recorded.json`: the same flood run on
+ *   until its last film has dried (`diffBytesPerVoxelDry`, `ticksToDry`).
  * - **The breaches** (`WORST_FLOODS: …`): each flood the tier reads is solid at its breach, beside the body's water (of
  *   its class: permanent for a permanent body, finite for a paste) and the net's dry tagged air, before `breach()` (full:
  *   every pinned worst flood; quick: its own); a paste holds `MAX_STEP_EDITS` voxels, each side at most `MAX_COPY_SIDE`.
@@ -227,6 +230,18 @@ if (currentTier() === 'fast') {
       drainSeconds: drain.drainSeconds, drainResidue: drain.drainResidue, run: flood, lakeRim: drain,
     }, null, 2)}\n`);
     expect(drain.atRest, 'the lake rim at rest').toBe(true);
+  }, F2_TIMEOUT_MS * TIMEOUT_SCALE);
+
+  test.runIf(process.env.READ_F2_DRY === '1')('F2 recorded: the same flood when its last film has dried', async () => {
+    const own = f2FloodOf(currentTier());
+    const flood = runFlood(await floodRunOf(own), { toDry: true });
+    mkdirSync(OUT_DIR, { recursive: true });
+    writeFileSync(join(OUT_DIR, 'F2.dry.recorded.json'), `${JSON.stringify({
+      id: 'F2', tier: process.env.METRICS_TIER ?? null, flood: own,
+      diffBytesPerVoxel: flood.diffBytesPerVoxel, timersAtRest: flood.timersAtRest, ticksToRest: flood.ticksToRest,
+      diffBytesPerVoxelDry: flood.diffBytesPerVoxelDry, ticksToDry: flood.ticksToDry, run: flood,
+    }, null, 2)}\n`);
+    expect(flood.diffBytesPerVoxelDry, `dry within ${flood.tickLimit} ticks`).not.toBeNaN();
   }, F2_TIMEOUT_MS * TIMEOUT_SCALE);
 }
 
