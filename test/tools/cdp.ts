@@ -68,11 +68,14 @@ export async function freePort(): Promise<number> {
   }
 }
 
-/** Our own `vite preview` on `port`: ready when it prints its URL; an exit first (for example a taken port) fails. */
-export async function startPreview(port: number): Promise<{ readonly proc: ChildProcess; readonly url: string }> {
+/**
+ * Our own `vite preview` on `port` of the build in `root` (this checkout unless given), run by that directory's own
+ * Vite: ready when it prints its URL; an exit first (for example a taken port) fails.
+ */
+export async function startPreview(port: number, root: string = ROOT): Promise<{ readonly proc: ChildProcess; readonly url: string }> {
   const url = `http://127.0.0.1:${port}/`;
-  const proc = start(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
-    cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
+  const proc = start(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+    cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';
   await new Promise<void>((resolve, reject) => {
