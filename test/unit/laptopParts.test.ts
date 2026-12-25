@@ -1,0 +1,177 @@
+/**
+ * The laptop's parts (SP7e spec §16.2; `test/tools/laptopParts.ts`): the conditions' texts and their order, the names a
+ * run writes, the table of the parts, and `runPart` in a temporary directory with a fake probe and fake commands (no
+ * process is started here).
+ */
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { checkConditions, PARTS, resultPath, runPart, type LaptopPart, type LedgerEntry, type Probe } from '../tools/laptopParts';
+import { ASSETS, outputName, parseMeasureArgs } from '../tools/measureChrome';
+import { MILESTONE_COMMANDS } from '../tools/select';
+
+/** A laptop plugged in, quiet and without the CPU cap. */
+const healthy: Probe = {
+  acOnline: () => true,
+  clock: (threads) => (threads === 6 ? { ghz: 3, celsius: 70 } : { ghz: 2.25, celsius: 63 }),
+  availableMb: () => 9_000,
+  load1: () => 0.4,
+  display: () => null,
+  settle: () => null,
+};
+
+describe('the conditions', () => {
+  test('a healthy laptop passes every condition', () => expect(checkConditions(['ac', 'memory', 'load', 'display', 'clock'], healthy)).toEqual([]));
+
+  test('the clock is the last condition of every part, and the load comes before the display', () => {
+    for (const p of PARTS) {
+      expect(p.needs.indexOf('clock'), p.id).toBe(p.needs.includes('clock') ? p.needs.length - 1 : -1);
+      if (p.needs.includes('display')) expect(p.needs.indexOf('load'), p.id).toBeLessThan(p.needs.indexOf('display'));
+    }
+  });
+
+  test('after the clock the load must fall again; a condition that failed before ends it without that wait', () => {
+    const calls: string[] = [];
+    const rec: Probe = {
+      ...healthy,
+      load1: () => { calls.push('load'); return 0.4; },
+      display: () => { calls.push('display'); return null; },
+      clock: (n) => { calls.push(`clock ${n}`); return healthy.clock(n); },
+      settle: () => { calls.push('settle'); return 'load: 1.40 after 240 s, at most 1.00'; },
+    };
+    expect(checkConditions(['load', 'display', 'clock'], rec)).toEqual(['load: 1.40 after 240 s, at most 1.00']);
+    expect(calls).toEqual(['load', 'display', 'clock 6', 'clock 20', 'settle']);
+    calls.length = 0;
+    expect(checkConditions(['ac', 'clock'], { ...rec, acOnline: () => false })).toEqual(['ac: not plugged in']);
+    expect(calls).toEqual([]);
+  });
+
+  test('20 threads at 1.3 GHz and 55 °C refuse: the cap is on', () => {
+    expect(checkConditions(['clock'], { ...healthy, clock: (n) => (n === 20 ? { ghz: 1.3, celsius: 55 } : { ghz: 3, celsius: 70 }) }))
+      .toEqual(['clock: 20 threads at 1.30 GHz and 55 °C: the CPU cap is on, ask the user for the reset']);
+  });
+
+  test('each condition that fails says so, in the order asked', () => {
+    const bad: Probe = { ...healthy, acOnline: () => false, availableMb: () => 5_999, load1: () => 1.01, display: () => 'the screen is not at 240 Hz' };
+    expect(checkConditions(['ac', 'memory', 'load', 'display'], bad)).toEqual([
+      'ac: not plugged in', 'memory: 5,999 MB available, 6,000 needed', 'load: 1.01, at most 1.00', 'display: the screen is not at 240 Hz']);
+  });
+});
+
+describe('the table', () => {
+  test('the 17 parts once each, each with its text; only L0 has no command', () => {
+    expect(PARTS.map((p) => p.id)).toEqual(['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'LA', 'L7', 'L8', 'FP1', 'FP2', 'FP3', 'FP4', 'FP5', 'FP6', 'FP7']);
+    for (const p of PARTS) expect(p.what, p.id).not.toBe('');
+    expect(PARTS.filter((p) => p.commands.length === 0).map((p) => p.id)).toEqual(['L0']);
+  });
+
+  test('the artifacts are the files that the commands write', () => {
+    for (const id of ['L3', 'L4', 'L5', 'L6', 'LA'] as const) {
+      const p = PARTS.find((q) => q.id === id)!;
+      const argv = p.commands[0]!.split(' -- ')[1]!.split(' ');
+      expect(p.artifacts, id).toEqual([`${ASSETS}/${outputName(parseMeasureArgs(argv))}`]);
+    }
+  });
+
+  test('FP3 to FP6 are the milestone pass\'s metrics-full lines, each once', () => {
+    const lines = PARTS.filter((p) => ['FP3', 'FP4', 'FP5', 'FP6'].includes(p.id)).flatMap((p) => p.commands);
+    expect([...lines].sort()).toEqual(MILESTONE_COMMANDS.filter((c) => c.includes('--project metrics-full')).sort());
+  });
+});
+
+test('the result has its own name', () => expect(resultPath('LA', '7e84dedc00112233', new Date(2026, 11, 26, 9, 5, 7)))
+  .toBe('.superpowers/sp7e/runs/LA-7e84dedc-20261226-090507.json'));
+
+describe('runPart', () => {
+  const COMMIT = '7e84dedc00112233';
+  const RUNS = '.superpowers/sp7e/runs';
+  const FIRST = `${RUNS}/L1-7e84dedc-20261226-090507`;
+  const SECOND = `${RUNS}/L1-7e84dedc-20261226-090508`;
+  const part = (o: Partial<LaptopPart> = {}): LaptopPart => ({ id: 'L1', what: 'a part', commands: ['one'], needs: ['ac', 'clock'], artifacts: [], ...o });
+  let root = '';
+  let ran: string[] = [];
+  beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'wi10-laptop-parts-')); ran = []; });
+  afterEach(() => { vi.restoreAllMocks(); rmSync(root, { recursive: true, force: true }); });
+
+  /** `runPart` at 09:05:<second>, its commands answered by `answer`. */
+  const run = (p: LaptopPart, second: number, answer: (command: string) => { code: number; output: string }, probe: Probe = healthy): LedgerEntry | null =>
+    runPart(p, { probe, commit: COMMIT, now: () => new Date(2026, 11, 26, 9, 5, second), run: (c) => { ran.push(c); return answer(c); }, root });
+  const text = (path: string): string => readFileSync(join(root, path), 'utf8');
+  const ledger = (): LedgerEntry[] => text(`${RUNS}/ledger.jsonl`).trimEnd().split('\n').map((l) => JSON.parse(l) as LedgerEntry);
+  /** Writes `out.json` with a modification time of its own, so two writes in one tick of the disk's clock still differ. */
+  const writeOut = (body: string, second: number): void => {
+    writeFileSync(join(root, 'out.json'), body);
+    utimesSync(join(root, 'out.json'), second, second);
+  };
+
+  test('two runs of one part leave two results, the first as it was, and two ledger lines', () => {
+    const a = run(part(), 7, () => ({ code: 0, output: 'first' }));
+    const before = text(`${FIRST}.json`);
+    const b = run(part(), 8, () => ({ code: 0, output: 'second' }));
+    expect(text(`${FIRST}.json`)).toBe(before);
+    expect(JSON.parse(before)).toMatchObject({ id: 'L1', commit: COMMIT, commands: [{ command: 'one', code: 0, output: 'first' }], copies: [], notWritten: [] });
+    expect(JSON.parse(text(`${SECOND}.json`))).toMatchObject({ commands: [{ output: 'second' }] });
+    expect(readdirSync(join(root, RUNS)).sort()).toEqual(['L1-7e84dedc-20261226-090507.json', 'L1-7e84dedc-20261226-090508.json', 'ledger.jsonl']);
+    expect(ledger()).toEqual([a, b]);
+    expect(a).toMatchObject({ id: 'L1', commit: COMMIT, ok: true, result: `${FIRST}.json` });
+  });
+
+  test('a result already there is never written over', () => {
+    run(part(), 7, () => ({ code: 0, output: 'first' }));
+    const before = text(`${FIRST}.json`);
+    expect(() => run(part(), 7, () => ({ code: 0, output: 'second' }))).toThrow('EEXIST');
+    expect(text(`${FIRST}.json`)).toBe(before);
+    expect(ran).toEqual(['one']);
+  });
+
+  test('a command that ends with 1 leaves its output and a red ledger line, and the later commands do not run', () => {
+    const long = Array.from({ length: 250 }, (_, i) => `line ${i + 1}`).join('\n');
+    const e = run(part({ commands: ['one', 'two', 'three'] }), 7, (c) => (c === 'two' ? { code: 1, output: `${long}\n` } : { code: 0, output: 'fine' }));
+    expect(ran).toEqual(['one', 'two']);
+    const result = JSON.parse(text(`${FIRST}.json`)) as { commands: { command: string; code: number; output: string }[] };
+    expect(result.commands.map((c) => [c.command, c.code])).toEqual([['one', 0], ['two', 1]]);
+    const kept = result.commands[1]!.output.trimEnd().split('\n');
+    expect([kept.length, kept[0], kept.at(-1)]).toEqual([200, 'line 51', 'line 250']);
+    expect(e?.ok).toBe(false);
+    expect(ledger()).toEqual([e]);
+  });
+
+  test('the result is on disk after each command, before the next one ends', () => {
+    const seen: number[] = [];
+    run(part({ commands: ['one', 'two'] }), 7, () => {
+      seen.push((JSON.parse(text(`${FIRST}.json`)) as { commands: unknown[] }).commands.length);
+      return { code: 0, output: '' };
+    });
+    expect(seen).toEqual([0, 1]);
+  });
+
+  test('a failed condition, or a load that does not fall after the clock, runs nothing, writes nothing and says why', () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const never = (): never => { throw new Error('a refused part ran a command'); };
+    expect(run(part(), 7, never, { ...healthy, acOnline: () => false })).toBeNull();
+    expect(run(part(), 8, never, { ...healthy, settle: () => 'load: 1.40 after 240 s, at most 1.00' })).toBeNull();
+    expect(readdirSync(root)).toEqual([]);
+    expect(said.mock.calls).toEqual([['L1 refused: ac: not plugged in'], ['L1 refused: load: 1.40 after 240 s, at most 1.00']]);
+  });
+
+  test('each run keeps its own copy of the file its command wrote, also when the command ended red', () => {
+    const p = part({ artifacts: ['out.json'] });
+    run(p, 7, () => { writeOut('first', 1_000); return { code: 0, output: '' }; });
+    run(p, 8, () => { writeOut('second', 2_000); return { code: 1, output: '' }; });
+    expect(text(`${FIRST}.out.json`)).toBe('first');
+    expect(text(`${SECOND}.out.json`)).toBe('second');
+    expect(JSON.parse(text(`${SECOND}.json`))).toMatchObject({ copies: [`${SECOND}.out.json`], notWritten: [] });
+  });
+
+  test('a command that does not write its file leaves no copy, also with an older one there, and the result names it', () => {
+    const p = part({ artifacts: ['out.json'] });
+    run(p, 7, () => ({ code: 0, output: '' }));
+    writeOut('older', 1_000);
+    run(p, 8, () => ({ code: 0, output: '' }));
+    for (const r of [FIRST, SECOND]) {
+      expect(existsSync(join(root, `${r}.out.json`)), r).toBe(false);
+      expect(JSON.parse(text(`${r}.json`)), r).toMatchObject({ copies: [], notWritten: ['out.json'] });
+    }
+  });
+});
