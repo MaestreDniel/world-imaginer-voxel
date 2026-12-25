@@ -5409,6 +5409,8 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
       refuse: null as 'changed' | 'full' | 'noProto' | 'unloaded' | null,
       failEdits: false,
       unloadedCopy: false,
+      /** The sim gives every cell its generated value back, as a cut of a spring's own voxel (SP7e spec §6.4). */
+      givesBack: false,
     };
     const gen = (_x: number, y: number, _z: number): number => (y <= 60 ? val(STONE) : val(AIR));
     const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
@@ -5447,7 +5449,7 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
           const k = key(x, y, z);
           if ((after.get(k) ?? gen(x, y, z)) !== e[i]!.expect) return Promise.resolve(reply('changed', new Uint32Array(0), new Uint32Array(0)));
           prev[i] = after.get(k) ?? NO_ENTRY;
-          if (e[i]!.op === 'revert' || e[i]!.value === gen(x, y, z)) after.delete(k);
+          if (e[i]!.op === 'revert' || st.givesBack || e[i]!.value === gen(x, y, z)) after.delete(k);
           else after.set(k, e[i]!.value);
           next[i] = after.get(k) ?? NO_ENTRY;
         }
@@ -5603,6 +5605,16 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
     expect(r.shown).toEqual([['Cut 4 × 3 × 5', 1_500]]);
     expect(r.tools).toEqual(['cut']);
     expect(r.blockHistory.snapshot().done.map((s) => s.tool)).toEqual(['cut']);
+  });
+
+  test('a cut whose every cell the sim gives back shows `Cut 4 × 1 × 5` and is no step (SP7e spec §6.4)', async () => {
+    const r = cutRig();
+    r.st.givesBack = true;
+    r.select({ x: 0, y: 59, z: 0 }, { x: 3, y: 59, z: 4 });
+    await r.actions.cut();
+    expect(r.shown).toEqual([['Cut 4 × 1 × 5', 1_500]]);
+    expect([r.posted.length, r.posted[0]!.length]).toEqual([1, 20]);
+    expect([r.blockHistory.size, r.blockHistory.version]).toEqual([0, 0]);
   });
 
   test('a sim `\'changed\'` after the write: the clipboard holds the selection, every cell unchanged, `Can\'t cut: the blocks changed; try again`', async () => {

@@ -784,6 +784,42 @@ describe('createActionPost (the page\'s recording post, SP5a spec §4.5; rulings
     await r.press('undo');
     expect(r.history.snapshot()).toStrictEqual({ done: [], undone: [click, paste] });
   });
+
+  test('a tool\'s step leaves out the edits that changed nothing; a click\'s keeps them (SP7e spec §6.4)', async () => {
+    const steps: BlockStep[] = [];
+    const [a, b, c, x] = [NO_ENTRY, STONE_V, DIRT_V, AIR_V];
+    const post = createActionPost({
+      post: () => Promise.resolve({
+        ok: true as const, prev: Uint32Array.of(a, b, c), next: Uint32Array.of(a, x, c),
+        gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      }),
+      record: (s) => { steps.push(s); },
+    });
+    const three = [set(1, AIR_V, AIR_V), set(2, AIR_V, STONE_V), set(3, DIRT_V, DIRT_V)];
+    expect(await post(three, undefined, 'cut')).toMatchObject({ ok: true });
+    expect(await post(three)).toMatchObject({ ok: true });
+    const second = { x: 2, y: Y, z: 0, before: b, after: x };
+    expect(steps).toStrictEqual([
+      { edits: [second], tool: 'cut' },
+      { edits: [{ x: 1, y: Y, z: 0, before: a, after: a }, second, { x: 3, y: Y, z: 0, before: c, after: c }] },
+    ]);
+  });
+
+  test('a tool\'s action that changed nothing is answered `ok` and is no step: both sides and `version` stay, and the next undo takes the step before (SP7e, Review Focus 2)', async () => {
+    const r = rig();
+    await r.action([set(1, STONE_V, AIR_V)]);
+    await r.action([set(2, STONE_V, AIR_V)]);
+    await r.press('undo');
+    const state = () => [r.history.size, r.history.redoSize, r.history.version];
+    const before = state();
+    expect(before.slice(0, 2)).toEqual([1, 1]);
+    const cut = r.act([set(5, AIR_V, AIR_V), set(6, AIR_V, AIR_V)], undefined, 'cut');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await cut).toMatchObject({ ok: true });
+    expect(state()).toEqual(before);
+    await r.press('undo');
+    expect([r.value(1, Y, 0), r.history.size, r.history.redoSize]).toEqual([AIR_V, 0, 2]);
+  });
 });
 
 describe('the gather-take in the history (SP7d spec §9.3, D5, D23)', () => {

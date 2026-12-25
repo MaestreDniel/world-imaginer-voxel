@@ -1,12 +1,16 @@
 /**
  * When an emptied voxel's generated fluid comes back in the edit (SP7e spec §6.4, `fluidReturn.ts`): `fluidReturns` over
- * maps of voxels, `springOwnVoxel`, a block put on a spring and broken, and the spec's glass room on the sea floor, by
- * `SimWorld.edit` and the tick engine. The rule over the store is `simEdits.test.ts`'.
+ * maps of voxels, `springOwnVoxel`, a block put on a spring and broken, cut or moved away, the spec's glass room on the
+ * sea floor, a small lake moved and a box cut in a small sea, by `SimWorld.edit` and the tick engine. The rule over the
+ * store is `simEdits.test.ts`'.
  */
 import { describe, expect, test } from 'vitest';
+import { NO_ENTRY } from '../../src/sim/diffStore';
 import { returnRules, type Edit } from '../../src/sim/edits';
 import { fluidReturns, RETURN_OWN, RETURN_TOUCH, springOwnVoxel, type EmptiedCells, type GeneratedRead, type ReturnRead } from '../../src/sim/fluidReturn';
+import type { FluidSim } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
+import { cutBatch, moveBatch, type Box, type Refusal } from '../../src/ui/world/pasteBatch';
 import { FLUID_FINITE, FLUID_WATER, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, GLASS, STONE, TORCH } from '../../src/world/blocks/index';
 import { applyScenarioEdit, createScenarioSim } from '../harness/simScenarios';
@@ -52,6 +56,37 @@ class FakeWorld implements ReturnRead {
 /** A click over `w` that puts the block `state` at a voxel, or that breaks the block there. */
 const place = (state: number) => (w: SimWorld, [x, y, z]: Pos): Edit => ({ x, y, z, op: 'set', value: state << 8, expect: w.value(x, y, z), looseFluid: true });
 const breakIt = place(AIR);
+
+/** The values `read` answers over `b`, in a `copy` reply's order. */
+function valuesIn(b: Box, read: (x: number, y: number, z: number) => number): Uint32Array {
+  const out = new Uint32Array(b.w * b.h * b.d);
+  let i = 0;
+  for (let y = b.y0; y < b.y0 + b.h; y++) for (let z = b.z0; z < b.z0 + b.d; z++) for (let x = b.x0; x < b.x0 + b.w; x++) out[i++] = read(x, y, z);
+  return out;
+}
+const boxOf = (x0: number, y0: number, z0: number, w: number, h: number, d: number): Box => ({ x0, y0, z0, w, h, d });
+const accepted = (r: Edit[] | Refusal): Edit[] => {
+  if (!Array.isArray(r)) throw new Error(`refused: ${r.why}`);
+  return r;
+};
+/** The page's Cut of `b`, and its Move of `b` to `at`, over what `w` holds now. */
+const cutOf = (w: SimWorld, b: Box): Edit[] => accepted(cutBatch(b, valuesIn(b, w.value.bind(w))));
+const moveOf = (w: SimWorld, b: Box, at: Box): Edit[] =>
+  accepted(moveBatch(0, b, valuesIn(b, w.value.bind(w)), valuesIn(b, w.generated.bind(w)), at, valuesIn(at, w.value.bind(w))));
+/** A tool's batch between ticks: every edit written, then what the changed voxels wake, once (`applyEdits`' `written`). */
+function applyBatch(w: SimWorld, sim: FluidSim, edits: readonly Edit[]): void {
+  const before = edits.map((e) => w.value(e.x, e.y, e.z));
+  for (const e of edits) expect(w.edit(e, { standingClass: (x, y, z) => w.classOf(x, y, z) })).toBe(true);
+  const ks = edits.flatMap((e, k) => (w.value(e.x, e.y, e.z) === before[k] ? [] : [k]));
+  const axis = (a: 'x' | 'y' | 'z'): Int32Array => Int32Array.from(ks, (k) => edits[k]![a]);
+  sim.editedBatch({ n: ks.length, x: axis('x'), y: axis('y'), z: axis('z'), before: Uint32Array.from(ks, (k) => before[k]!) });
+}
+/** Ticks until nothing is pending. */
+function toRest(sim: FluidSim): void {
+  let ticks = 0;
+  while (sim.pendingCount() > 0 && ticks++ < 2000) sim.tick();
+  expect(sim.pendingCount(), 'at rest').toBe(0);
+}
 
 describe('fluidReturns (SP7e spec §6.4)', () => {
   test('the order of the cells cannot change the answer: 200 random batches, each in one order and in the reverse', () => {
@@ -149,6 +184,17 @@ describe('returnRules (SP7e spec §6.4)', () => {
     expect(returnRules(e, DRY, FLOW), 'generated as a flow').toBe(0);
     expect(returnRules(e, DRY, LAVA), 'generated as lava').toBe(0);
   });
+
+  test('a spring\'s own voxel alone for a tool\'s `still` edit, `set` or `revert`, that leaves dry air where a water source was generated', () => {
+    const cut: Edit = { x: 0, y: 0, z: 0, op: 'set', value: DRY, expect: ROCK, still: true, tool: true };
+    expect(returnRules(cut, DRY, WATER)).toBe(RETURN_OWN);
+    expect(returnRules({ ...cut, expect: WATER }, DRY, WATER), 'the water itself cut').toBe(RETURN_OWN);
+    expect(returnRules({ ...cut, op: 'revert' }, DRY, WATER), 'a move\'s source cell').toBe(RETURN_OWN);
+    expect(returnRules({ ...cut, op: 'revert', still: false }, DRY, WATER), 'an undo\'s').toBe(0);
+    expect(returnRules({ ...cut, value: ROCK }, ROCK, WATER), 'a block pasted').toBe(0);
+    expect(returnRules(cut, DRY, FLOW), 'generated as a flow').toBe(0);
+    expect(returnRules(cut, DRY, LAVA), 'generated as lava').toBe(0);
+  });
 });
 
 describe('springOwnVoxel (SP7e spec §6.4)', () => {
@@ -190,6 +236,29 @@ describe('springOwnVoxel (SP7e spec §6.4)', () => {
       }
     }
   });
+
+  test('a stone put on each of one spring or two side by side, then cut, or moved away: they stand again with no entry, also with every class missing (S §6.4, example 4)', () => {
+    const at = boxOf(-8, 9, 0, 2, 1, 1);
+    for (const n of [1, 2]) {
+      for (const cls of [CLASS_PERMANENT, CLASS_MISSING]) {
+        for (const tool of ['cut', 'move'] as const) {
+          const w = createSimWorld({ x0: -16, y0: 0, z0: -16, w: 32, h: 16, d: 32 }, () => STONE);
+          const src = boxOf(0, 5, 0, n, 1, 1);
+          const springs = Array.from({ length: n }, (_, x): Pos => [x, 5, 0]);
+          for (const p of springs) w.setFluid(...p, WATER_SOURCE);
+          for (let x = at.x0; x < at.x0 + at.w; x++) w.setBlock(x, at.y0, at.z0, AIR);
+          w.generate();
+          const o = { standingClass: (): number => cls };
+          for (const p of springs) expect(w.edit(place(STONE)(w, p), o)).toBe(true);
+          const to = { ...at, w: n };
+          for (const e of tool === 'cut' ? cutOf(w, src) : moveOf(w, src, to)) expect(w.edit(e, o)).toBe(true);
+          const label = `${n} springs, class ${cls}, ${tool}`;
+          for (const p of springs) expect([w.value(...p), w.entry(...p)], label).toEqual([WATER, NO_ENTRY]);
+          if (tool === 'move') expect([...valuesIn(to, w.value.bind(w))], label).toEqual(springs.map(() => ROCK));
+        }
+      }
+    }
+  });
 });
 
 /**
@@ -208,13 +277,9 @@ function glassRoom() {
   const sim = createScenarioSim({ name: 'glassRoom', world: w, edits: [], seeds: [], meta: { box: [0, 0, 0, 7, 5, 7] } });
   return {
     w,
+    sim,
     click: (make: (w: SimWorld, at: Pos) => Edit, at: Pos): void => applyScenarioEdit(w, sim, make(w, at)),
-    /** Ticks until nothing is pending. */
-    rest: (): void => {
-      let ticks = 0;
-      while (sim.pendingCount() > 0 && ticks++ < 2000) sim.tick();
-      expect(sim.pendingCount(), 'at rest').toBe(0);
-    },
+    rest: (): void => toRest(sim),
   };
 }
 const eighthsInside = (w: SimWorld): number => {
@@ -237,5 +302,66 @@ describe('dry rooms by hand (SP7e spec §6.4)', () => {
     click(place(GLASS), [6, 2, 2]);
     rest();
     expect(eighthsInside(w), 'the sea fed it: it recedes').toBe(0);
+  });
+});
+
+describe('dry rooms by tool (SP7e spec §6.4)', () => {
+  test('a room under the sea filled with water by hand and emptied with a cut: dry, and dry after 400 ticks', () => {
+    const { w, sim, click, rest } = glassRoom();
+    const pour = (_w: SimWorld, [x, y, z]: Pos): Edit => ({ x, y, z, op: 'set', value: WATER, expect: DRY, looseFluid: true });
+    const inside = boxOf(1, 1, 1, 5, 3, 5);
+    for (let y = 1; y <= 3; y++) for (let z = 1; z <= 5; z++) for (let x = 1; x <= 5; x++) click(pour, [x, y, z]);
+    rest();
+    expect(eighthsInside(w), 'full').toBe(8 * 75);
+    applyBatch(w, sim, cutOf(w, inside));
+    expect(eighthsInside(w), 'emptied').toBe(0);
+    for (let t = 0; t < 400; t++) sim.tick();
+    expect(eighthsInside(w), 'dry after 400 ticks').toBe(0);
+  });
+
+  test('a dry room under the sea moved away: its place inside the walls is not filled by the edit', () => {
+    const { w, sim } = glassRoom();
+    applyBatch(w, sim, moveOf(w, boxOf(1, 1, 1, 5, 3, 5), boxOf(1, 14, 1, 5, 3, 5)));
+    expect(eighthsInside(w)).toBe(0);
+  });
+
+  test('a small lake of 5 × 5 × 2 sources moved 20 blocks: its old place is dry, the new one holds its 400 eighths, and the world as many as before', () => {
+    const w = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 48, h: 16, d: 48 }, (y) => (y <= 2 ? STONE : AIR));
+    const lake = boxOf(-10, 1, 0, 5, 2, 5);
+    const at = { ...lake, x0: lake.x0 + 20 };
+    for (let y = 1; y <= 2; y++) {
+      for (let z = 0; z < 5; z++) for (let x = 0; x < 5; x++) w.setFluid(lake.x0 + x, y, z, WATER_SOURCE).setBlock(at.x0 + x, y, z, AIR);
+    }
+    w.generate();
+    w.classOf = () => CLASS_FINITE;
+    const sim = createScenarioSim({ name: 'movedLake', world: w, edits: [], seeds: [], meta: { box: [0, 0, 0, 0, 0, 0] } });
+    const eighths = (b: Box): number => valuesIn(b, w.value.bind(w)).reduce((sum, v) => sum + volumeOf(v & 0xFF), 0);
+    expect([eighths(lake), eighths(at), w.finiteEighths()]).toEqual([400, 0, 400]);
+    applyBatch(w, sim, moveOf(w, lake, at));
+    expect([eighths(lake), eighths(at), w.finiteEighths()], 'moved').toEqual([0, 400, 400]);
+    toRest(sim);
+    expect([eighths(lake), eighths(at), w.finiteEighths()], 'at rest').toEqual([0, 400, 400]);
+  });
+
+  test('a 4 × 4 × 4 cut in a small sea closes with nothing saved', () => {
+    const b = { x0: 0, y0: 0, z0: 0, w: 32, h: 16, d: 32 };
+    const w = createSimWorld(b, (y) => (y <= 0 ? STONE : AIR));
+    for (let y = 1; y <= 12; y++) for (let z = 0; z < 32; z++) for (let x = 0; x < 32; x++) w.setFluid(x, y, z, WATER_SOURCE);
+    w.generate();
+    const sim = createScenarioSim({ name: 'seaCut', world: w, edits: [], seeds: [], meta: { box: [0, 0, 0, 0, 0, 0] } });
+    const hole = boxOf(14, 9, 14, 4, 4, 4);
+    applyBatch(w, sim, cutOf(w, hole));
+    expect([...valuesIn(hole, w.value.bind(w))], 'the ticks bring the sea back, not the edit').toEqual(Array(64).fill(DRY));
+    toRest(sim);
+    let [differ, entries] = [0, 0];
+    for (let y = 0; y < b.h; y++) {
+      for (let z = 0; z < b.d; z++) {
+        for (let x = 0; x < b.w; x++) {
+          if (w.value(x, y, z) !== w.generated(x, y, z)) differ++;
+          if (w.entry(x, y, z) !== NO_ENTRY) entries++;
+        }
+      }
+    }
+    expect([differ, entries]).toEqual([0, 0]);
   });
 });

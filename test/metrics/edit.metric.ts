@@ -25,7 +25,7 @@ import { inProcessWorker } from '../harness/inProcessPool';
 import { inProcessSimWorker } from '../harness/inProcessSim';
 import { freshLightMismatches } from '../harness/lightCheck';
 import { currentTier, metricTest } from '../harness/metric';
-import { dryPasteRun, sealedPasteRun, type PasteFigures } from '../harness/pasteRun';
+import { dryPasteRun, seaCutRun, sealedPasteRun, type PasteFigures } from '../harness/pasteRun';
 import { referenceLight } from '../harness/refs';
 import { genRegion } from '../harness/region';
 import { testRng } from '../harness/stats';
@@ -66,9 +66,11 @@ import { undoRunOf, type UndoRun } from '../harness/undoRun';
  * - **Recorded:** per tier the edit and batch counts, the relight's p50 and p95 (ms, the sim's `relightMs`), the
  *   comparison time, E5's frames and its edit drops.
  * - **The heavy reads** (SP7e; no gate): figures written to `.out/<name>.recorded.json`, run only with the environment
- *   variable `READ_EDIT=1` or on the full tier, so CI's quick job does not grow: an undo's time (`undoRun.ts`), and the
+ *   variable `READ_EDIT=1` or on the full tier, so CI's quick job does not grow: an undo's time (`undoRun.ts`); the
  *   two largest pastes (`pasteRun.ts`), which must meet the spec's rule (§14): away from fluid it schedules nothing, and
- *   the Chrome bench's own, still water sealed in rock, writes nothing and rests in the bench's wait.
+ *   the Chrome bench's own, still water sealed in rock, writes nothing and rests in the bench's wait; and a cut in the
+ *   open sea (`pasteRun.ts`), which the ticks must close with no entry left (§6.4; `fluidReturn.test.ts` keeps a small
+ *   one in CI).
  */
 const MiB = 1 << 20;
 const TIER = currentTier();
@@ -575,4 +577,19 @@ test.runIf(READ_EDIT)('recorded: the largest sealed paste', async () => {
   // The box's 32,768 cells and the 10,240 round them, each once.
   expect(r.updates).toBeLessThanOrEqual(43_008);
   expect(r.ticks).toBeLessThanOrEqual(600);
+}, 300_000);
+
+/**
+ * Open sea of seed '42', the default profile: the first chunk, in a spiral from (0, 0), whose 3 × 3 chunks hold untouched
+ * water sources in every column from one top layer (y 63) down 16 more.
+ */
+const SEA_CUT = { cx: -61, cz: -52, top: 63 } as const;
+
+test.runIf(READ_EDIT)('a 16 × 16 × 16 cut in the open sea closes with nothing saved (SP7e spec §6.4)', async () => {
+  const run = await seaCutRun(SEA_CUT);
+  mkdirSync('test/metrics/.out', { recursive: true });
+  writeFileSync('test/metrics/.out/seaCut.recorded.json', JSON.stringify({ ...SEA_CUT, ...run }, null, 2));
+  expect(run.notSea, 'the place is still open sea').toBe(0);
+  expect([run.pending, run.parked], 'at rest').toEqual([0, 0]);
+  expect(run.entries, 'nothing saved').toBe(0);
 }, 300_000);

@@ -7,14 +7,15 @@
  *    state alone, SP7c §6.2; a tool's step's undo or redo by `toolAccepts`' table, SP7e §6.3), its column's proto
  *    retained (`'noProto'`), and the value it writes (`editedValue`, SP7c §6.2, §6.3: the loose rule, user water
  *    finite) not refused (`'changed'`), and no empty bucket's take aimed at permanent water (`'permanent'`, SP7c
- *    §6.4). Any refusal refuses the batch with nothing written. Then, over the whole batch, the cells a click's break
- *    empties whose generated fluid comes back (`returnRules`, `fluidReturns`; SP7e §6.4) take their generated value.
+ *    §6.4). Any refusal refuses the batch with nothing written. Then, over the whole batch, the cells that a click's
+ *    break, a cut, a paste of air or a move empties and whose generated fluid comes back (`returnRules`, `fluidReturns`;
+ *    SP7e §6.4) take their generated value.
  * 2. **Per edit** (§2.2): the column's `EditWriter` (`reopenPublished`); the voxel's section copied into scratch and
- *    the voxel set to `editedValue`'s value (`revert`: the generated value); `replaceBlocks` (copy-on-write, so the proto's shared slot stays the
- *    proto's); `setDiffFlag` (D23); `patchHeightmaps` from the old heights; `relight` over the 3 × 3 (D19) through a
+ *    the voxel set to `editedValue`'s value (`revert`: the generated value, a move's without its water);
+ *    `replaceBlocks` (copy-on-write, so the proto's shared slot stays the proto's); `setDiffFlag` (D23); `patchHeightmaps` from the old heights; `relight` over the 3 × 3 (D19) through a
  *    sparse section cache that reads the sections in place and copies a section's light on its first write; each
- *    changed light section written back with `replaceLight`; the DiffStore entry (a `revert`, or a `set` equal to the
- *    generated value, removes it; D20; `entryFor`, which the tick commit shares, SP7c D16). The generated value is D's output before the diff overlay (SP7a D23, §9.3:
+ *    changed light section written back with `replaceLight`; the DiffStore entry (a value equal to the generated one
+ *    removes it; D20; `entryFor`, which the tick commit shares, SP7c D16). The generated value is D's output before the diff overlay (SP7a D23, §9.3:
  *    `store.generated`, the proto's blocks with the settled fluid in the sections the generated-fluid layer holds), so
  *    an edit restoring a voxel to its settled value leaves no entry and a reload reproduces the runtime world.
  *    **By section** (SP5c spec §10.4, D28's lever 4): a sub-batch's edits are written one section at a time, in the
@@ -102,11 +103,12 @@ import type { EditedVoxels } from './wake';
 
 /**
  * One voxel edit (§2.1): world block coordinates (y −64 … 319), `value` the voxel's new `state << 8 | fluid` (ignored
- * by `revert`, which writes the generated value), `expect` the voxel's value the main thread saw when it decided.
+ * by `revert`, which writes the generated value, with `still` without its water: SP7e spec §6.4), `expect` the voxel's
+ * value the main thread saw when it decided.
  * SP7c (spec §6.1-§6.4, D6, D8, D12): `looseFluid` marks a click's `set` (break, place, the buckets): validated on the
  * block state alone and written by the loose rule (`editedValue`); `still` marks a paste's, cut's or move's edit, which
- * writes the water it sets as finite and wakes as any other (SP7e spec §6.1); `bucket: 'take'` marks the empty bucket's
- * (always `looseFluid`), which the sim answers by the voxel's class (`validate`: finite water and lava taken, permanent
+ * writes the water it sets as finite and wakes as any other (SP7e spec §6.1), a `still` `revert` being a move's source
+ * cell; `bucket: 'take'` marks the empty bucket's (always `looseFluid`), which the sim answers by the voxel's class (`validate`: finite water and lava taken, permanent
  * water refused `'permanent'`). Undo and redo carry none of them (exact values; exact validation, but for a tool's step).
  * SP7e (spec §6.3): `tool` marks an edit of the selection tool, or of its step's undo or redo, compared by `toolAccepts`'
  * table; `generatedExpect` one that expects the voxel's generated value, read by the sim, instead of `expect`
@@ -407,7 +409,8 @@ export function editAccepts(e: Edit, current: number, generated: number): boolea
  * not take `current` (SP7e spec §6.3). `generated` is the voxel's generated value, read only by a `revert` and an edit
  * with `generatedExpect` (a caller may pass anything else for the others). A break's value is the one with no generated
  * fluid back: whether that returns is decided for the whole batch after it (`returnRules`, `fluidReturns`).
- * - **`revert`:** the generated value.
+ * - **`revert`:** the generated value; a `still` one (a move's source cell, SP7e spec §6.4) where that holds water, its
+ *   state with no fluid: the ticks bring back what touches it.
  * - **A `set` without `looseFluid`** (undo, redo, paste, cut, move): `value`, except that a `still` set whose fluid is
  *   water writes it finite with bit 6 clear (§6.3; SP7f §7.3), unless its fluid byte's bits 0-5 equal `current`'s, which
  *   keeps `current`'s byte (the voxel keeps its class). Undo and redo write their history values as they are, bits 6 and
@@ -423,7 +426,7 @@ export function editAccepts(e: Edit, current: number, generated: number): boolea
  */
 export function editedValue(e: Edit, current: number, generated: number): number {
   if (!editAccepts(e, current, generated)) return -1;
-  if (e.op === 'revert') return generated;
+  if (e.op === 'revert') return e.still === true && fluidType(generated & 0xFF) === FLUID_WATER ? (generated & ~0xFF) >>> 0 : generated;
   if (e.looseFluid !== true) {
     if (e.still !== true || fluidType(e.value & 0xFF) !== FLUID_WATER) return e.value;
     return ((e.value & 0x3F) === (current & 0x3F) ? (e.value & ~0xFF) | (current & 0xFF) : (e.value & ~0x40) | FLUID_FINITE) >>> 0;
@@ -447,13 +450,16 @@ export function editedValue(e: Edit, current: number, generated: number): number
 
 /**
  * Which rules may bring the generated fluid back into the voxel that the accepted edit `e` leaves at `written`
- * (`RETURN_*` bits, SP7e spec §6.4), 0 for none: both for a click's break that leaves dry air where a water source was
- * generated. A click over air breaks no block (a bucket's), so it asks for none. Undo and redo carry no `looseFluid` and
- * stay exact.
+ * (`RETURN_*` bits, SP7e spec §6.4), 0 for none, where it leaves dry air and a water source was generated: both for a
+ * click's break; `RETURN_OWN` alone for a `still` edit (a cut, a paste of air, a move's source cell), as the ticks bring
+ * the sea back from an open side and only a spring would stay dry. A click over air breaks no block (a bucket's), so it
+ * asks for none. Undo and redo carry neither mark and stay exact.
  */
 export function returnRules(e: Edit, written: number, generated: number): number {
+  if (written !== ((AIR << 8) | NO_FLUID) || !airWaterSource(generated)) return 0;
+  if (e.still === true) return RETURN_OWN;
   const breaks = e.op === 'set' && e.looseFluid === true && e.bucket === undefined && e.value >>> 8 === AIR && e.expect >>> 8 !== AIR;
-  return breaks && written === ((AIR << 8) | NO_FLUID) && airWaterSource(generated) ? RETURN_OWN | RETURN_TOUCH : 0;
+  return breaks ? RETURN_OWN | RETURN_TOUCH : 0;
 }
 
 /**
@@ -493,8 +499,9 @@ function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Ar
     const loose = e.looseFluid === true && e.op === 'set';
     const own = e.generatedExpect === true;
     if (p === null) return own || editAccepts(e, current, 0) ? 'noProto' : 'changed';
-    // The generated value is read only by a revert, an edit that expects it (`editedValue`) and a loose break (`returnRules`).
-    const generated = e.op === 'revert' || loose || own ? generatedAt(p, e.x, e.y, e.z) : 0;
+    // The generated value is read only by a revert, an edit that expects it (`editedValue`), a loose break and a tool's
+    // edit (`returnRules`).
+    const generated = e.op === 'revert' || loose || own || e.still === true ? generatedAt(p, e.x, e.y, e.z) : 0;
     const w = editedValue(e, current, generated);
     if (w < 0) return 'changed';
     if (e.bucket === 'take' && currentClass !== undefined && fluidType(current & 0xFF) === FLUID_WATER
@@ -950,7 +957,8 @@ function changedVoxels(edits: readonly Edit[], prevValue: Uint32Array, written: 
  * drain between them (SP5c D21), all or nothing; see the module comment. Called outside any read section (the drain
  * needs depth 0). `now` is the clock behind `relightMs` (the relights' sum), `subBatchMaxMs` (the longest sub-batch)
  * and `editMs` (the whole call); `hooks` as `EditHooks` says. Each edit writes `editedValue`'s value (SP7c §6.2, §6.3);
- * a `looseFluid` edit whose value is the one it replaces (a bucket poured into water) writes nothing, its entry kept.
+ * a `looseFluid` or `still` edit whose value is the one it replaces (a bucket poured into water, a cut of a spring's own
+ * voxel) writes nothing, its entry kept.
  * A batch of exactly one take (`bucket: 'take'`) with the `currentClass` hook gathers (`gatherPlan`, SP7d spec §9.3):
  * see the module comment; a longer batch, or no `currentClass` hook, gathers nothing.
  */
@@ -1028,6 +1036,8 @@ export function applyEdits(
   let gatheredNext = new Uint32Array(0);
   /** Per gathered voxel: 1 once its entry was recorded (a rollback restores it from `gatheredPrev`). */
   let gRecorded = new Uint8Array(0);
+  /** Whether edit k, a click's or a tool's, leaves its voxel as it is: nothing is written and its entry stays. */
+  const leaves = (k: number): boolean => written[k] === prevValue[k] && (edits[k]!.looseFluid === true || edits[k]!.still === true);
 
   store.enterRead();
   reading = true;
@@ -1112,8 +1122,8 @@ export function applyEdits(
               hooks?.beforeEdit?.(k);
               const e = edits[k]!;
               ks[nk++] = k;
-              // A click that leaves the voxel as it is (a bucket poured into water, SP7c §6.2) writes nothing.
-              if (e.looseFluid === true && written[k] === prevValue[k]) continue;
+              // A bucket poured into water (SP7c §6.2), a cut of a spring's own voxel (SP7e §6.4).
+              if (leaves(k)) continue;
               groupIdx[nw] = (((e.y + 64) & 15) << 8) | ((e.z & 15) << 4) | (e.x & 15);
               groupValues[nw++] = written[k]!;
             }
@@ -1126,14 +1136,14 @@ export function applyEdits(
               const cz = e.z >> 4;
               const sy = (e.y + 64) >> 4;
               const idx = (((e.y + 64) & 15) << 8) | ((e.z & 15) << 4) | (e.x & 15);
-              if (e.looseFluid === true && written[k] === prevValue[k]) {
-                // Nothing written: its entry stays.
+              if (leaves(k)) {
                 prev[k] = next[k] = diffs.get(cx, cz, sy, idx);
                 continue;
               }
               const value = written[k]!;
-              const generated = e.op === 'revert' ? value : generatedAt(store.generated(cx, cz)!, e.x, e.y, e.z);
-              // The DiffStore (D20, `entryFor`): a revert, or a set equal to the generated value, removes the entry.
+              // Read for a revert too: a move's may write something else (SP7e §6.4).
+              const generated = generatedAt(store.generated(cx, cz)!, e.x, e.y, e.z);
+              // The DiffStore (D20, `entryFor`): a value equal to the generated one removes the entry.
               prev[k] = diffs.get(cx, cz, sy, idx);
               const entry = entryFor(value, generated, false);
               if (entry === NO_ENTRY) diffs.remove(cx, cz, sy, idx);

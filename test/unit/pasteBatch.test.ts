@@ -12,7 +12,7 @@ import { turnClipboard, turnedCell, turnedSize, type Clipboard } from '../../src
 import {
   bodyHits, boxChecks, cutBatch, moveBatch, pasteBatch, refusalText, type Box, type Refusal,
 } from '../../src/ui/world/pasteBatch';
-import { FLUID_WATER, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_WATER, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, GLASS, LADDER, OAK_LOG, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { testRng } from '../harness/stats';
 
@@ -242,6 +242,31 @@ describe('moveBatch (§2.4, D8)', () => {
     const sets = es.filter((e) => e.op === 'set');
     for (const e of sets) expect(e.value).toBe(turnedCell(nowClip, 1, e.x - at.x0, e.y - at.y0, e.z - at.z0));
     expect(sets.some((e) => e.value === dry(TORCH))).toBe(true);
+  });
+
+  test('a source cell outside the target gets its `revert` when it differs from its generated value, holds fluid now, or was generated with fluid; a dry cell as generated gets none (SP7e spec §6.4)', () => {
+    const LAVA = LAVA_SOURCE;
+    const cells: Array<[what: string, now: number, gen: number, sent: boolean]> = [
+      ['untouched water', WATER_SOURCE, WATER_SOURCE, true],
+      ['untouched lava', LAVA, LAVA, true],
+      ['an untouched ladder in water', (dry(LADDER) | WATER_SOURCE) >>> 0, (dry(LADDER) | WATER_SOURCE) >>> 0, true],
+      ['dry where water was generated', 0, WATER_SOURCE, true],
+      ['water where dry air was generated', WATER_SOURCE, 0, true],
+      ['a block over stone', dry(GLASS), dry(STONE), true],
+      ['untouched stone', dry(STONE), dry(STONE), false],
+      ['untouched air', 0, 0, false],
+    ];
+    const src = box(0, 60, 0, cells.length, 1, 1);
+    const at = box(40, 60, 0, cells.length, 1, 1);
+    const now = Uint32Array.from(cells, (c) => c[1]);
+    const es = edits(moveBatch(0, src, now, Uint32Array.from(cells, (c) => c[2]), at, now));
+    expect(es).toEqual(cells.flatMap(([, v, , sent], x) => (sent ? [{ x, y: 60, z: 0, op: 'revert', value: 0, expect: v, still: true, tool: true }] : [])));
+  });
+
+  test('a move of 32 × 32 × 32 of untouched sea onto dry ground: its source counts too, `tooMany`', () => {
+    const src = box(0, 20, 0, 32, 32, 32);
+    const sea = new Uint32Array(32 ** 3).fill(WATER_SOURCE);
+    expect(moveBatch(0, src, sea, sea, box(100, 70, 0, 32, 32, 32), new Uint32Array(32 ** 3))).toEqual({ why: 'tooMany', n: 65_536 });
   });
 });
 
