@@ -17,9 +17,10 @@ import { newColumnSample, type ColumnSample } from '../../src/gen/column/columnS
 import { arrivalTable, createRevealOut, createRevealScratch, findSprings, packRevealWords } from '../../src/gen/fluids/reveal';
 import { createSettleScratch, settleWindow } from '../../src/gen/fluids/settle';
 import { NO_ENTRY } from '../../src/sim/diffStore';
-import { editedValue, gatherPlan, type Edit, type GatherRead } from '../../src/sim/edits';
+import { editedValue, gatherPlan, returnRules, type Edit, type GatherRead } from '../../src/sim/edits';
+import { fluidReturns, springOwnVoxel, type GeneratedRead } from '../../src/sim/fluidReturn';
 import { voxelClass, type ClassOf, type Stepper, type StepWorld } from '../../src/sim/fluidSim';
-import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
+import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import type { StartView } from '../../src/sim/simReader';
 import { FLUID_FINITE, FLUID_WATER, fluidType, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
@@ -57,15 +58,15 @@ export interface SimWorld extends StepWorld {
   write(x: number, y: number, z: number, value: number): void;
   /**
    * Applies edit `e` by the sim's rules (SP7c Task 29, `editedValue`: a `looseFluid` click checked on the block state
-   * and written by the loose rule, a `still` set's water finite, a `revert` the generated value, a broken block in a
-   * source `o.permanentSource` answers true for reverted to it) and answers whether it was accepted: false for an
-   * unreadable voxel or a refusal (`'changed'`). An accepted edit whose value is the voxel's writes nothing. It
-   * schedules nothing: the caller seeds `runRounds` with the voxel (§6.1). Task 36 reuses it. SP7d (spec §9.3, D23): an
+   * and written by the loose rule, a `still` set's water finite, a `revert` the generated value; a break that empties a
+   * generated source by `fluidReturns`, SP7e §6.4, its classes `o.standingClass`'s, else all unknown) and answers
+   * whether it was accepted: false for an unreadable voxel or a refusal (`'changed'`). An accepted edit whose value is
+   * the voxel's writes nothing. It schedules nothing: the caller seeds `runRounds` with the voxel (§6.1). Task 36 reuses it. SP7d (spec §9.3, D23): an
    * empty bucket's take (`bucket: 'take'`) with `o.currentClass` given also takes from the connected finite water around
    * it, `gatherPlan` over `gatherReadOf(this, o.currentClass)` read before the edit, each planned voxel written after it
    * in take order.
    */
-  edit(e: Edit, o?: { permanentSource?(x: number, y: number, z: number): boolean; currentClass?(x: number, y: number, z: number): number }): boolean;
+  edit(e: Edit, o?: { standingClass?(x: number, y: number, z: number): number; currentClass?(x: number, y: number, z: number): number }): boolean;
   /**
    * The voxel's DiffStore entry by §2.2's rule: `NO_ENTRY` when the current value equals the generated one, or when it
    * does with bit 7 ignored (`(current & ~FLUID_FINITE) === generated`) and `classOf` is finite there; else the current
@@ -226,11 +227,26 @@ class ArrayWorld implements SimWorld {
     if (this.writeHook !== null && before !== value) this.writeHook(x, y, z, before, value);
   }
 
-  edit(e: Edit, o: { permanentSource?(x: number, y: number, z: number): boolean; currentClass?(x: number, y: number, z: number): number } = {}): boolean {
+  edit(e: Edit, o: { standingClass?(x: number, y: number, z: number): number; currentClass?(x: number, y: number, z: number): number } = {}): boolean {
     const current = this.value(e.x, e.y, e.z);
     if (current < 0) return false;
-    const v = editedValue(e, current, this.generated(e.x, e.y, e.z), o.permanentSource === undefined ? undefined : (x, y, z) => o.permanentSource!(x, y, z));
+    const generated = this.generated(e.x, e.y, e.z);
+    let v = editedValue(e, current, generated);
     if (v < 0) return false;
+    // The generated fluid that comes back into an emptied voxel (SP7e spec §6.4), read over the values before the write.
+    const rules = returnRules(e, v, generated);
+    if (rules !== 0) {
+      const one = (n: number): Int32Array => Int32Array.of(n);
+      const g: GeneratedRead = { value: (x, y, z) => this.generated(x, y, z), cave: (x, y, z) => this.proto.cave(x, y, z) };
+      const back = fluidReturns({ n: 1, x: one(e.x), y: one(e.y), z: one(e.z), rules: Uint8Array.of(rules) }, {
+        value: (x, y, z) => this.value(x, y, z),
+        generated: g.value,
+        ownSpring: (x, y, z) => springOwnVoxel(g, x, y, z),
+        standingClass: (x, y, z) => o.standingClass?.(x, y, z) ?? CLASS_MISSING,
+      });
+      if (back === 'regenerating') return false;
+      if (back[0] === 1) v = generated;
+    }
     // The gather-take (SP7d spec §9.3), planned over the values before the edit.
     const plan = e.bucket === 'take' && o.currentClass !== undefined
       ? gatherPlan(gatherReadOf(this, (x, y, z) => o.currentClass!(x, y, z)), e.x, e.y, e.z) : null;

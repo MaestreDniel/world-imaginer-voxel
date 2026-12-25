@@ -24,7 +24,6 @@ import { performance } from 'node:perf_hooks';
 import { HEIGHT, MIN_Y } from '../../src/core/constants';
 import { colKeyCx, colKeyCz } from '../../src/core/coords';
 import { applyEdits, createEditScratch, type Edit, type EditHooks, type EditScratch } from '../../src/sim/edits';
-import { CLASS_PERMANENT } from '../../src/sim/permanence';
 import { benchHouse } from '../../src/ui/world/bench';
 import { pasteLitBlock, type PasteBlock } from '../../src/ui/world/pasteBlocks';
 import { hasFluid } from '../../src/world/blocks/fluid';
@@ -101,7 +100,7 @@ export function placeOf(run: StoreSimRun, w: number, h: number, d: number, fluid
   throw new Error(`placeOf: no place for ${w} × ${h} × ${d} ${fluidNear ? 'beside fluid' : 'away from fluid'} in the region at (${cx0}, ${cz0})`);
 }
 
-/** The page's paste of `block` at `at`: a `still` set for each cell that is not air, in index order. */
+/** The page's paste of `block` at `at`: a `still`, `tool` set for each cell that is not air, in index order. */
 function pasteEdits(run: StoreSimRun, block: PasteBlock, at: readonly [number, number, number]): Edit[] {
   const { store } = run.view;
   const edits: Edit[] = [];
@@ -111,7 +110,7 @@ function pasteEdits(run: StoreSimRun, block: PasteBlock, at: readonly [number, n
     const x = at[0] + (i % block.w);
     const z = at[2] + (Math.floor(i / block.w) % block.d);
     const y = at[1] + Math.floor(i / (block.w * block.d));
-    edits.push({ x, y, z, op: 'set', value, expect: (store.blockAt(x, y, z) << 8) | store.fluidAt(x, y, z), still: true });
+    edits.push({ x, y, z, op: 'set', value, expect: (store.blockAt(x, y, z) << 8) | store.fluidAt(x, y, z), still: true, tool: true });
   }
   return edits;
 }
@@ -155,7 +154,7 @@ function timedUndo(run: StoreSimRun, scratch: EditScratch, pasted: readonly Edit
       sim.editedBatch(b, cols);
       wakeMs += now() - t;
     },
-    permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
+    standingClass: perm.classOf,
   };
   sim.closeStep();
   const pendingBefore = sim.pendingCount();

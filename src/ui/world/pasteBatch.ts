@@ -6,7 +6,9 @@
  *   as copied.
  * - **Move** (§2.4): one pass over the union of the source and target boxes, one edit per voxel: a target cell takes the
  *   turned source value read at RMB (`srcNow`) where it differs, a source cell outside the target is `revert`ed where
- *   its generated value differs from its read value. A voxel appears once, so the sim's in-batch rule is never needed.
+ *   its generated value differs from its read value, or it holds fluid (SP7e spec §6.4): moved water leaves its place,
+ *   as the sim writes a `still` `revert` without the generated water. A voxel appears once, so the sim's in-batch rule is
+ *   never needed.
  * - **Cut** (§2.2): every cell of the box whose value is not 0 becomes `{op: 'set', value: 0, expect: v}`.
  * - Every edit of the three carries `still: true` (SP7c spec §6.3): the sim writes the water it sets as finite, which
  *   tells it from an undo's; it wakes the fluid near it as a click does (SP7e spec §6.1). And `tool: true`: the sim
@@ -27,6 +29,7 @@ import { MIN_Y } from '../../core/constants';
 import { cellIntersects, type BodyBox } from '../../player/interaction';
 import { MAX_STEP_EDITS } from '../../sim/editLimits';
 import type { Edit } from '../../sim/edits';
+import { hasFluid } from '../../world/blocks/fluid';
 import { COLLIDE } from '../../world/blocks/index';
 import { COLLIDE_NONE } from '../../world/blocks/kinds';
 import { turnedCell, turnedSize, type Clipboard } from './clipboard';
@@ -131,7 +134,9 @@ export function pasteBatch(c: Clipboard, q: number, at: Box, target: Uint32Array
  * The move's batch (§2.4) over the union of `src` and `at` (the source's sizes turned q times), one edit per voxel in
  * the batch order: a target cell a `set` of the turned `srcNow` value (the source as read at RMB) where it differs from
  * `target`'s read value; a source cell outside the target `{op: 'revert', value: 0, expect: srcNow}` where `srcGen`
- * (its generated value) differs from `srcNow`. More than `MAX_STEP_EDITS` over both → `tooMany`.
+ * (its generated value) differs from `srcNow`, or the cell holds fluid, now or as generated (SP7e spec §6.4: the sim
+ * writes no water back, and leaves a spring's own voxel and generated lava as they are). More than `MAX_STEP_EDITS` over
+ * both → `tooMany`.
  */
 export function moveBatch(q: number, src: Box, srcNow: Uint32Array, srcGen: Uint32Array, at: Box,
   target: Uint32Array): Edit[] | Refusal {
@@ -153,7 +158,8 @@ export function moveBatch(q: number, src: Box, srcNow: Uint32Array, srcGen: Uint
     } else {
       const k = ((y - src.y0) * src.d + (z - src.z0)) * src.w + (x - src.x0);
       const expect = srcNow[k]!;
-      if (srcGen[k] !== expect) edit = { x, y, z, op: 'revert', value: 0, expect, still: true, tool: true };
+      // Where the two are equal, the cell's fluid now is the generated one.
+      if (srcGen[k] !== expect || hasFluid(expect & 0xFF)) edit = { x, y, z, op: 'revert', value: 0, expect, still: true, tool: true };
     }
     if (edit !== null && ++n <= MAX_STEP_EDITS) edits.push(edit);
   };

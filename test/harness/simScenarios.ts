@@ -447,8 +447,9 @@ function scheduleAround(sim: FluidSim, x: number, y: number, z: number): void {
 }
 
 /**
- * Applies edit `e` between ticks (§6.1): `world.edit(e)` by the sim's rules (Task 29; a broken block in a source the
- * class function calls permanent reverts to it, §3.2; SP7d §9.3: an empty bucket's take gathers, by the exact class
+ * Applies edit `e` between ticks (§6.1): `world.edit(e)` by the sim's rules (Task 29; a voxel generated as a source and
+ * emptied by a break holds it again by the class function's answers beside it, SP7e §6.4; SP7d §9.3: an empty bucket's
+ * take gathers, by the exact class
  * `currentClass` reads, `voxelClass` over the world's `classOf`), then, when it wrote, what it wakes: one batch
  * (`FluidSim.editedBatch`) of the voxel and those the take gathered (`gatherPlan` over the same read, before the edit),
  * as `applyEdits` hands them to its `written` hook. A refused edit throws: a fixture's edits are all accepted.
@@ -457,7 +458,7 @@ export function applyScenarioEdit(world: SimWorld, sim: FluidSim, e: Edit): void
   const before = world.value(e.x, e.y, e.z);
   const currentClass = (x: number, y: number, z: number): number => voxelClass(world.value(x, y, z), world.generated(x, y, z), world.classOf, x, y, z);
   const plan = e.bucket === 'take' ? gatherPlan(gatherReadOf(world, currentClass), e.x, e.y, e.z) : null;
-  if (!world.edit(e, { permanentSource: (x, y, z) => world.classOf(x, y, z) === CLASS_PERMANENT, currentClass })) {
+  if (!world.edit(e, { standingClass: (x, y, z) => world.classOf(x, y, z), currentClass })) {
     throw new Error(`applyScenarioEdit: the edit at ${e.x},${e.y},${e.z} was refused`);
   }
   if (world.value(e.x, e.y, e.z) === before) return;
@@ -786,7 +787,7 @@ export interface StoreSimRun {
    * `applyEdits` over the store and the DiffStore with the handler's hooks, an open step closed first as the handler
    * does (`closeStep`, rulings R59; its commit's report taken with the next tick's): each written voxel invalidated
    * and, where fluid is near, scheduled with its 6 neighbours at the next water step (the engine's default delay,
-   * `waterStepDelay`), `permanentSource` the classifier's. A refused batch throws.
+   * `waterStepDelay`), `standingClass` the classifier's. A refused batch throws.
    */
   edit(edits: readonly Edit[]): void;
   /**
@@ -899,7 +900,7 @@ export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   const cols = new Set<number>();
   const hooks: EditHooks = {
     written: (b) => { sim.editedBatch(b, cols); },
-    permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
+    standingClass: perm.classOf,
   };
   return {
     view, diffs, sim, access, perm, drain, genKey: genKey(seedFromInput(o.seed), stageHashes(params)), maxUpdates, cacheHit,
@@ -1217,11 +1218,11 @@ function storeValue(store: RegionView['store'], x: number, y: number, z: number)
  * no disc: every column inside it; the cap `o.maxUpdates`); `breach()` breaks the breach voxel with a click (air
  * where the player saw its value, `looseFluid`) through `edit`, whose hooks schedule its 7 voxels. The scan (Step 0)
  * runs its candidates through it. A `'pastedWater'` flood's paste (SP7d approval II) is written before it returns, all
- * untimed: one `edit` batch of the box's `MAX_STEP_EDITS` voxels, each an exact `set` to finite water (`(AIR << 8) |
- * WATER_SOURCE | FLUID_FINITE`, `expect` its value now, `still` as the page's paste writes it: `pasteBatch.ts`; a
- * `looseFluid` set would break the box's rock instead, the loose rule's break), then ticks until nothing is pending,
- * at most `f2TickLimit` ticks (the box's 8/8 water sealed in rock has no room, so nothing is written), so F2,
- * `sim.tick` and `persist.flush.flood` all count from the release.
+ * untimed: one `edit` batch of the box's `MAX_STEP_EDITS` voxels, each a `set` to finite water (`(AIR << 8) |
+ * WATER_SOURCE | FLUID_FINITE`, `expect` its value now, `still` and `tool` as the page's paste writes it:
+ * `pasteBatch.ts`; a `looseFluid` set would break the box's rock instead, the loose rule's break), then ticks until
+ * nothing is pending, at most `f2TickLimit` ticks (the box's 8/8 water sealed in rock has no room, so nothing is
+ * written), so F2, `sim.tick` and `persist.flush.flood` all count from the release.
  */
 export async function floodRunOf(flood: WorstFlood, o: { readonly maxUpdates?: number } = {}): Promise<FloodRun> {
   const tier = process.env.METRICS_TIER ?? 'bench';
@@ -1235,7 +1236,7 @@ export async function floodRunOf(flood: WorstFlood, o: { readonly maxUpdates?: n
     for (let y = y0; y < y1; y++) {
       for (let z = z0; z < z1; z++) {
         for (let x = x0; x < x1; x++) {
-          edits.push({ x, y, z, op: 'set', value: (AIR << 8) | WATER_SOURCE | FLUID_FINITE, expect: storeValue(run.view.store, x, y, z), still: true });
+          edits.push({ x, y, z, op: 'set', value: (AIR << 8) | WATER_SOURCE | FLUID_FINITE, expect: storeValue(run.view.store, x, y, z), still: true, tool: true });
         }
       }
     }

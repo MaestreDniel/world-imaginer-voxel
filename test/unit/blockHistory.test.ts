@@ -16,7 +16,7 @@ import { NO_ENTRY } from '../../src/sim/diffStore';
 import { normalizeHistory } from '../../src/persist/saves';
 import { MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import { editAccepts } from '../../src/sim/edits';
-import { CLASS_FINITE } from '../../src/sim/permanence';
+import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
 import type { Edit, EditedMsg } from '../../src/workers/protocol';
 import { FLUID_FINITE, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, DIRT, LADDER, OAK_PLANKS, STONE, TORCH } from '../../src/world/blocks/index';
@@ -126,10 +126,10 @@ function rig(delayMs = 0, gatherOf?: (e: Edit) => Array<[number, number, number,
   });
   const act = createActionPost({ post: path.post, record: history.record });
   /** Another history over the same edit path and voxels (the page's after a reload), its generated values as given. */
-  const fresh = (gen: { generated?(x: number, y: number, z: number): number } = { generated }) => createBlockHistory({
+  const fresh = (gen: (x: number, y: number, z: number) => number = generated) => createBlockHistory({
     post: path.post,
     read: value,
-    ...gen,
+    generated: gen,
     pending: path.pending,
     settled: path.settled,
     notices: { show: (text, ms) => { shown.push([text, ms]); } },
@@ -514,6 +514,7 @@ describe('undo\'s water notice (SP7c spec §6.5, D7)', () => {
     const h = createBlockHistory({
       post: (edits) => { posted.push([...edits]); return Promise.resolve({ ok: false, why: 'changed' }); },
       read: () => WATER8_V,
+      generated: () => -1,
       pending: () => false,
       settled: () => Promise.resolve(),
       notices: { show: (text, ms) => { shown.push([text, ms]); } },
@@ -543,7 +544,7 @@ function tickRig(w: SimWorld) {
       if (refused === null) {
         for (const e of edits) {
           const before = w.value(e.x, e.y, e.z);
-          expect(w.edit(e, { permanentSource: () => true })).toBe(true);
+          expect(w.edit(e, { standingClass: () => CLASS_PERMANENT })).toBe(true);
           if (w.value(e.x, e.y, e.z) !== before) engine.edited(e.x, e.y, e.z, before);
         }
       }
@@ -561,6 +562,10 @@ function tickRig(w: SimWorld) {
     post: path.post, read: w.value.bind(w), generated: w.generated.bind(w), pending: path.pending, settled: path.settled,
     notices: { show: (text, ms) => { shown.push([text, ms]); } },
   });
+  const rest = (): void => {
+    for (let t = 0; t < 2000 && engine.pendingCount() > 0; t++) engine.tick();
+    expect(engine.pendingCount()).toBe(0);
+  };
   return {
     w, posts, shown, history,
     /** The page's action post: a click's, or a tool's with its kind, recorded. */
@@ -570,13 +575,18 @@ function tickRig(w: SimWorld) {
       history[k]();
       await history.drained();
     },
+    /** A full block of small water put into the dry air of `c`, by no edit of the page, and its ticks run out. */
+    pour: (...c: [number, number, number]): void => {
+      const before = w.value(...c);
+      expect(before).toBe(AIR_V);
+      w.write(...c, AIR_V | WATER_SOURCE | FLUID_FINITE);
+      engine.edited(...c, before);
+      rest();
+    },
     ticks: (n: number): void => {
       for (let t = 0; t < n; t++) engine.tick();
     },
-    rest: (): void => {
-      for (let t = 0; t < 2000 && engine.pendingCount() > 0; t++) engine.tick();
-      expect(engine.pendingCount()).toBe(0);
-    },
+    rest,
   };
 }
 
@@ -783,6 +793,42 @@ describe('createActionPost (the page\'s recording post, SP5a spec §4.5; rulings
     await r.press('undo');
     await r.press('undo');
     expect(r.history.snapshot()).toStrictEqual({ done: [], undone: [click, paste] });
+  });
+
+  test('a tool\'s step leaves out the edits that changed nothing; a click\'s keeps them (SP7e spec §6.4)', async () => {
+    const steps: BlockStep[] = [];
+    const [a, b, c, x] = [NO_ENTRY, STONE_V, DIRT_V, AIR_V];
+    const post = createActionPost({
+      post: () => Promise.resolve({
+        ok: true as const, prev: Uint32Array.of(a, b, c), next: Uint32Array.of(a, x, c),
+        gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      }),
+      record: (s) => { steps.push(s); },
+    });
+    const three = [set(1, AIR_V, AIR_V), set(2, AIR_V, STONE_V), set(3, DIRT_V, DIRT_V)];
+    expect(await post(three, undefined, 'cut')).toMatchObject({ ok: true });
+    expect(await post(three)).toMatchObject({ ok: true });
+    const second = { x: 2, y: Y, z: 0, before: b, after: x };
+    expect(steps).toStrictEqual([
+      { edits: [second], tool: 'cut' },
+      { edits: [{ x: 1, y: Y, z: 0, before: a, after: a }, second, { x: 3, y: Y, z: 0, before: c, after: c }] },
+    ]);
+  });
+
+  test('a tool\'s action that changed nothing is answered `ok` and is no step: both sides and `version` stay, and the next undo takes the step before (SP7e, Review Focus 2)', async () => {
+    const r = rig();
+    await r.action([set(1, STONE_V, AIR_V)]);
+    await r.action([set(2, STONE_V, AIR_V)]);
+    await r.press('undo');
+    const state = () => [r.history.size, r.history.redoSize, r.history.version];
+    const before = state();
+    expect(before.slice(0, 2)).toEqual([1, 1]);
+    const cut = r.act([set(5, AIR_V, AIR_V), set(6, AIR_V, AIR_V)], undefined, 'cut');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await cut).toMatchObject({ ok: true });
+    expect(state()).toEqual(before);
+    await r.press('undo');
+    expect([r.value(1, Y, 0), r.history.size, r.history.redoSize]).toEqual([AIR_V, 0, 2]);
   });
 });
 
@@ -1060,12 +1106,14 @@ describe('the undo and redo of a tool\'s step (SP7e spec §6.3)', () => {
 
   test('3: a hut whose torch the water took: the undo is accepted, and the redo brings the hut back with its torch', async () => {
     const r = await hutRig();
-    // The water that takes the torch's cell, written by hand.
-    r.w.write(0, 1, 0, AIR_V | packFluid(FLUID_WATER, 5, false, false, true));
+    // Water in the air over the torch falls and takes it out (SP7e spec §6.5).
+    r.pour(0, 2, 0);
+    expect(valuesOf(r.w, [[0, 1, 0], [0, 2, 0]])).toEqual([AIR_V | WATER_SOURCE | FLUID_FINITE, AIR_V]);
     await r.press('undo');
     expect(valuesOf(r.w, HUT)).toEqual(HUT.map(() => AIR_V));
-    // Water in a cell that the undo left as generated: the redo accepts it too.
-    r.w.write(-1, 1, 0, AIR_V | packFluid(FLUID_WATER, 7, false, false, true));
+    // A stream into cells that the undo left as generated: the redo accepts it too.
+    r.pour(-2, 1, 0);
+    expect(fluidType(r.w.value(-1, 1, 0) & 0xFF), 'water where a wall stood').toBe(FLUID_WATER);
     await r.press('redo');
     expect(valuesOf(r.w, HUT)).toEqual(HUT.map(inHut));
     expect(r.shown).toEqual([['Undo · blocks', 1500], ['Redo · blocks', 1500]]);
@@ -1213,15 +1261,13 @@ describe('a click\'s step names what came: lava, or rock (SP7e spec §6.3)', () 
     expect(r.shown).toEqual([['Undo · blocks', 1500]]);
     expect(r.value(1, Y, 0)).toBe(POURED_V);
 
-    for (const gen of [{}, { generated: () => -1 }]) {
-      const u = rig();
-      const h = u.fresh(gen);
-      h.record({ edits: [{ x: 1, y: Y, z: 0, before: POURED_V, after: NO_ENTRY }] });
-      now(u, COBBLE_V);
-      h.undo();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(u.shown).toEqual([['Undo · blocks', 1500]]);
-    }
+    const u = rig();
+    const h = u.fresh(() => -1);
+    h.record({ edits: [{ x: 1, y: Y, z: 0, before: POURED_V, after: NO_ENTRY }] });
+    now(u, COBBLE_V);
+    h.undo();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(u.shown).toEqual([['Undo · blocks', 1500]]);
   });
 
   test('(c) a broken generated block, its cell now cobblestone: the blocks changed', async () => {
@@ -1265,6 +1311,20 @@ describe('a click\'s step names what came: lava, or rock (SP7e spec §6.3)', () 
     await r.press('undo');
     expect(r.value(1, Y, 0)).toBe(LAKE_V);
     await r.press('redo');
+    expect(r.shown).toEqual([['Undo · blocks', 1500], ['Redo · blocks', 1500]]);
+    expect(r.value(1, Y, 0)).toBe(AIR_V | 0x95);
+  });
+
+  test('the lake\'s water there with bit 7 set, as the sim writes what it touched, is still not water that came: the redo is posted', async () => {
+    const r = rig();
+    const LAKE_V = AIR_V | WATER_SOURCE;
+    r.gen.set(r.key(1, Y, 0), LAKE_V);
+    await r.action([set(1, AIR_V | 0x95, LAKE_V)]);
+    await r.press('undo');
+    now(r, LAKE_V | FLUID_FINITE);
+    await r.press('redo');
+    expect(r.posts).toHaveLength(3);
+    expect(r.posts[2]).toEqual([{ x: 1, y: Y, z: 0, op: 'set', value: AIR_V | 0x95, expect: LAKE_V | FLUID_FINITE }]);
     expect(r.shown).toEqual([['Undo · blocks', 1500], ['Redo · blocks', 1500]]);
     expect(r.value(1, Y, 0)).toBe(AIR_V | 0x95);
   });

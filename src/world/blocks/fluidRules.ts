@@ -15,7 +15,7 @@ import {
 } from '../../core/constants';
 import { FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidFalling, fluidLevel, fluidType } from './fluid';
 import { AIR, FLUID_MODE, FULL_FACES, PASS } from './index';
-import { FACE_DOWN, FLUID_MODE_BLOCK, PASS_OPAQUE } from './kinds';
+import { FACE_DOWN, FLUID_MODE_BLOCK, FLUID_MODE_DISPLACE, PASS_OPAQUE } from './kinds';
 
 // Imported values are read through top-level aliases (hot modules: vitest turns an import binding into a getter).
 const DRY = CORNER_DRY;
@@ -36,6 +36,7 @@ const typeOf = fluidType;
 const AIR_STATE = AIR;
 const MODES = FLUID_MODE;
 const MODE_BLOCK = FLUID_MODE_BLOCK;
+const MODE_DISPLACE = FLUID_MODE_DISPLACE;
 const PASS_OF = PASS;
 const FULL_FACES_OF = FULL_FACES;
 const OPAQUE = PASS_OPAQUE;
@@ -55,6 +56,16 @@ const SIDE_DZ = [-1, 0, 1, 0] as const;
 /** Fluid passes a state when it is AIR or its `FLUID_MODE` is `hold` or `displace` (D22: `block` stops fluid). */
 export function isPassable(state: number, modes: ArrayLike<number> = MODES): boolean {
   return state === AIR_STATE || modes[state] !== MODE_BLOCK;
+}
+
+/**
+ * Voxel `value` (`state << 8 | fluid`) with the fluid byte `fluid` in place of its own, as the sim writes every fluid
+ * (SP7e spec §6.5): a `displace` state (a torch) gives way to a fluid and becomes AIR in the same write; any other, or
+ * with `fluid` 0, stays (a ladder is `hold`). The settle does not read it: the generator places no such state.
+ */
+export function withFluid(value: number, fluid: number): number {
+  const state = value >> 8;
+  return ((fluid !== 0 && MODES[state] === MODE_DISPLACE ? AIR_STATE : state) << 8) | fluid;
 }
 
 /** The nearest-drop search reach (water 4, lava 2). */

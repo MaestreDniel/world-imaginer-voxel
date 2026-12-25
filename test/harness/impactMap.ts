@@ -131,6 +131,7 @@ export const DATA_EDGES: Readonly<Record<string, readonly string[]>> = {
   'test/unit/diffCodec.test.ts': ['test/fixtures/columnDiffV1.json'],
   // Every FILE_COST key names a file on disk, the metric, unit (SP7d Task 27a, review selector-ci-3) and integration files.
   'test/unit/fileCost.test.ts': ['test/integration/', 'test/metrics/', 'test/unit/'],
+  'test/unit/fluidStep.test.ts': ['src/sim/'],
   'test/unit/goldens.sp1.test.ts': [GOLDENS],
   'test/unit/goldens.sp2a.test.ts': [GOLDENS],
   'test/unit/goldens.sp3a.test.ts': [GOLDENS],

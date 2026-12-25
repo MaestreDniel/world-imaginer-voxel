@@ -1908,7 +1908,6 @@ describe('fluidDepths (SP4a spec §5.5; ruling P24)', () => {
     /** A voxel written by hand by the sim's rule (`still`: its water small), the engine told of no edit: nothing wakes. */
     const still = (x: number, y: number, z: number, value: number): void => {
       expect(w.edit({ x, y, z, op: 'set', value, expect: w.value(x, y, z), still: true })).toBe(true);
-      sim.invalidate(x, y, z);
     };
     /** After a minute: nothing pending or moved; the depths of the pool's surface along x 1 … 12. */
     const surface = (): number[] => {

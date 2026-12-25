@@ -1826,7 +1826,8 @@ export interface SimFigures {
  * than `spanMs` ago, else null: the sim posts only with changes or at its queue's end, so the bench's quiet-sim barrier
  * reads no post once none came for `BENCH_QUIET_SPAN_MS` (SP7d spec §6.2). `pending` is the sim's queue as the newest
  * message said it, a `ticked` (`set`) or an `edited` reply (`edited`, through `editsCounted`), 0 before the first: the
- * barrier waits for its 0 (SP7e spec §14).
+ * barrier waits for its 0 (SP7e spec §14). It leaves out the parked ticks, and keeps its last value after a `simPause`,
+ * which drops the queue without a message of its own: 0 does not say that all water rests, nor a count that some runs.
  */
 export function createSimFigures(now: () => number = () => performance.now()): {
   readonly latest: SimFigures | null; readonly last: TickedMsg | null; readonly changed: number; readonly ticks: number; set(m: TickedMsg): void;
@@ -4319,8 +4320,8 @@ export function createBenchSave(o: {
   readonly frame: { readonly t: number };
   readonly edits: Pick<EditPath, 'post' | 'pending' | 'settled' | 'bulkPending'>;
   read(x: number, y: number, z: number): number;
-  /** The voxel's generated value, the block history's (SP7e spec §6.3); not known when not given. */
-  generated?(x: number, y: number, z: number): number;
+  /** The voxel's generated value, the block history's (SP7e spec §6.3); −1 where it is not known. */
+  generated(x: number, y: number, z: number): number;
   readonly sim: Pick<SimClient, 'flush'>;
   readonly clock: AutosaveDeps['clock'];
   /** The page's clock, ms (`performance.now()`): the flushes' and the edits' times. */
@@ -4341,7 +4342,7 @@ export function createBenchSave(o: {
   const blockHistory = createBlockHistory({
     post: accepted.post,
     read: (x, y, z) => o.read(x, y, z),
-    generated: (x, y, z) => o.generated?.(x, y, z) ?? -1,
+    generated: (x, y, z) => o.generated(x, y, z),
     pending: o.edits.pending,
     settled: o.edits.settled,
     notices: { show() {} },
@@ -6149,7 +6150,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       sim: simClient!,
       editState: (cx, cz) => coordinator.editState(cx, cz),
       clipboard: clipboardStore,
-      actionPost: (edits, tClick, tool) => actionPost(edits, tClick, tool),
+      actionPost: (edits, tClick, kind) => actionPost(edits, tClick, kind),
       notices: { show: (text, ms) => notices.show(text, { timeoutMs: ms }) },
       keyName: pageKeyName,
       view: {

@@ -9,7 +9,7 @@ import { genKey, stageHashes } from '../../src/core/stage/hash';
 import type { KV } from '../../src/persist/kv';
 import { createMemoryKV } from '../../src/persist/memory';
 import { decodeColumnDiff } from '../../src/persist/diffCodec';
-import { loadParams, normalizeState, olderGenerator, parseWorldRecord, todayStateTable, type HistoryWrite } from '../../src/persist/saves';
+import { loadParams, normalizeState, olderGenerator, parseWorldRecord, todayStateTable, type HistoryWrite, type ToolKind } from '../../src/persist/saves';
 import { discOffsets } from '../../src/engine/rings';
 import { AIR, GLASS, ICE, REGISTRY, STONE, TORCH } from '../../src/world/blocks';
 import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -1584,6 +1584,7 @@ describe('createBenchDriver: the save leg L11 (SP5b spec §6.2, D28; plan)', () 
         bulkPending: () => false,
       },
       read: () => 0,
+      generated: () => -1,
       sim: {
         flush: (_state, history) => {
           flushes.push({ t, history, steps: posted.length });
@@ -1674,6 +1675,7 @@ describe('createBenchDriver: the save leg L11 (SP5b spec §6.2, D28; plan)', () 
         bulkPending: () => false,
       },
       read: () => 0,
+      generated: () => -1,
       sim: {
         flush: () => {
           flushTimes.push(t);
@@ -2333,6 +2335,7 @@ function fakePastePage(o: { revealDelayMs?: (batch: number) => number; events?: 
     frame: { t: 0.3 },
     edits: path,
     read,
+    generated: (_x, y) => genValue(y),
     sim,
     clock: { now, setInterval: () => 0, clearInterval() {}, setTimeout: (f, ms) => pageTimers.set(f, ms), clearTimeout: (id) => pageTimers.clear(id) },
     now,
@@ -2366,7 +2369,7 @@ function fakePastePage(o: { revealDelayMs?: (batch: number) => number; events?: 
   };
   const kv = createMemoryKV();
   const page = createBenchPaste({
-    sim, log, editState: () => 0, kv: () => Promise.resolve(kv), actionPost: (e) => saving.hooks.post(e), history: saving.blockHistory,
+    sim, log, editState: () => 0, kv: () => Promise.resolve(kv), actionPost: (e, tClick, kind) => saving.hooks.post(e, tClick, kind), history: saving.blockHistory,
     settled: () => path.settled(), view: { setSelectionBox() {}, hideSelectionBox() {} }, ghost, ghostSliceMs: () => 0.25,
     toolDrawCalls: () => (shown ? 6 : 2), poolBytes: () => [4096, 8192], surfaceAt, origin: { x: 0, y: 0, z: 0 },
     body: () => ({ minX: 20000.2, minY: 88.4, minZ: 0.2, maxX: 20000.8, maxY: 90.2, maxZ: 0.8 }), now, timers: pageTimers,
@@ -2490,6 +2493,8 @@ async function runShared() {
   const house = benchHouse();
   const starts: Array<{ readonly what: string; readonly t: number; readonly shown: boolean }> = [];
   const checks: { move?: boolean; cut?: boolean; afterL12b?: boolean; moveBox?: Box | null; cutBox?: Box | null; clipboard?: Uint32Array | null } = {};
+  /** The tool that each Ctrl+Z's step names, in order. */
+  const undoneTools: Array<ToolKind | undefined> = [];
   let start = new Map<number, number>();
   let hb: Box | null = null;
   let writes = 0;
@@ -2514,6 +2519,7 @@ async function runShared() {
     },
     undo() {
       opStart('undo');
+      undoneTools.push(f.saving.blockHistory.snapshot().done.at(-1)?.tool);
       return h.undo();
     },
     redo() {
@@ -2559,7 +2565,7 @@ async function runShared() {
       hb = { x0: 20024, y0: top, z0: -8, w: 32, h: 12, d: 32 };
     },
   });
-  return { f, result, events, starts, checks, start, hb: hb!, l12dFrom };
+  return { f, result, events, starts, checks, undoneTools, start, hb: hb!, l12dFrom };
 }
 let shared: ReturnType<typeof runShared> | null = null;
 const sharedRun = (): ReturnType<typeof runShared> => (shared ??= runShared());
@@ -2612,6 +2618,13 @@ describe('createBenchDriver: the paste leg L12 (SP5c spec §10.4, D30; plan)', (
     }
     // P27: each L12c paste lands whole in air, exactly the cap.
     for (const x of c.filter((y) => y.op === 'paste')) expect([x.answer, x.changed]).toEqual(['ok', MAX_STEP_EDITS]);
+  });
+
+  test('each step in the history names the tool that made it, through `createBenchPaste`\'s and `createBenchSave`\'s posts (SP7e spec §6.3)', async () => {
+    const { undoneTools } = await sharedRun();
+    // L12b's 5 cycles of two undos and its 6th paste's, the move's, the cut's and the paste's again; L12c's 6.
+    const pastes = (n: number): ToolKind[] => Array.from({ length: n }, () => 'paste');
+    expect(undoneTools).toEqual([...pastes(11), 'move', 'cut', ...pastes(7)]);
   });
 
   test('on a fake sim, each operation\'s `replyMs`, `editMs`, `relightMs`, `subBatchMaxMs` and `limboMax` come from its own `edited` reply', async () => {
@@ -2900,6 +2913,7 @@ describe('createBenchDriver: the paste leg L12 (SP5c spec §10.4, D30; plan)', (
       frame: { t: 0.3 },
       edits: path,
       read: () => 0,
+      generated: () => -1,
       sim: {
         flush: (_state, history) => {
           histories.push(history);
@@ -4792,12 +4806,15 @@ const RIM_C = [BENCH_FLOOD_POSE.rim[0] + 0.5, BENCH_FLOOD_POSE.rim[1] + 0.5, BEN
 const LOOP_C = [695.0679114184729, -133.69114797750976] as const;
 /** The loop's angle at the pose (x = centre + 12·sin, z = centre + 12·cos). */
 const LOOP_A0 = Math.atan2(BENCH_FLOOD_POSE.x - LOOP_C[0], BENCH_FLOOD_POSE.z - LOOP_C[1]);
-/** The paste's edits (SP7d approval II): every box voxel, y, then z, then x, to finite water, `expect` the page's read. */
+/**
+ * The paste's edits (SP7d approval II): every box voxel, y, then z, then x, to finite water, `still` and `tool` as the
+ * page's paste writes them, `expect` the page's read.
+ */
 const pasteEditsOf = (box: readonly number[], read: (x: number, y: number, z: number) => number): Edit[] => {
   const [x0, y0, z0, x1, y1, z1] = box as [number, number, number, number, number, number];
   const edits: Edit[] = [];
   for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
-    edits.push({ x, y, z, op: 'set', value: (AIR << 8) | WATER_SOURCE | FLUID_FINITE, expect: read(x, y, z), still: true });
+    edits.push({ x, y, z, op: 'set', value: (AIR << 8) | WATER_SOURCE | FLUID_FINITE, expect: read(x, y, z), still: true, tool: true });
   }
   return edits;
 };

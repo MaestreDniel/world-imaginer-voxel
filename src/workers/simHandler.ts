@@ -97,8 +97,9 @@
  *   `waterStepDelay`; rulings R55, R59), straight into the engine (it exists from `attach`, so an edit before the first
  *   `simResume` waits there for it), marking their columns dirty at once (the engine's `markDirty` reports with its next
  *   tick, which may not come before a flush); then the loop wakes.
- *   `permanentSource(x, y, z)` (§3.2, Spec correction 1) answers by the classifier, `classOf` permanent: false before the
- *   first `simResume` (`CLASS_MISSING`).
+ *   `standingClass(x, y, z)` (SP7e spec §6.4: whether the sea comes back into a voxel that a click's break empties) is
+ *   the classifier's `classOf`: `CLASS_MISSING` before the first `simResume` and over an Apply's pause, when such a break
+ *   leaves dry air, a spring's own voxel aside.
  *   `currentClass(x, y, z)` (§6.4, D6: the empty bucket's take) is `voxelClass` over the store's value and generated
  *   value with the classifier's `classOf`, absent before the first `simResume` (a take then removes, as before SP7c);
  *   over an Apply's pause it stays, answering `CLASS_MISSING` for untouched water, so a take there is refused.
@@ -176,7 +177,7 @@ import { createDiffStore, type DiffStore } from '../sim/diffStore';
 import { createDrainMaps } from '../sim/drainMap';
 import { applyEdits, createEditScratch, generatedAt, readDiff, readVolume, type EditHooks, type EditScratch } from '../sim/edits';
 import { createFluidSim, createSimLoop, voxelClass, type FluidSim, type SimClock, type SimLoop, type TickReport } from '../sim/fluidSim';
-import { CLASS_PERMANENT, createPermanence, createSimSampler } from '../sim/permanence';
+import { createPermanence, createSimSampler } from '../sim/permanence';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../sim/simAccess';
 import type { ColumnDiff } from '../world/store/api';
 import { R_STORE_ID, SIM_THREAD } from '../world/store/reclaim';
@@ -262,8 +263,8 @@ interface SimEngine {
   closeClasses(): void;
   /** … to its `simResume` (`Permanence.open`). */
   openClasses(): void;
-  /** Voxel (x, y, z) is classified permanent now (`applyEdits`' `permanentSource`, §3.2). */
-  readonly permanentSource: (x: number, y: number, z: number) => boolean;
+  /** The class of the generated source standing at (x, y, z), the classifier's (`applyEdits`' `standingClass`, SP7e §6.4). */
+  readonly standingClass: (x: number, y: number, z: number) => number;
   /**
    * The class of voxel (x, y, z) as it stands (`applyEdits`' `currentClass`, §6.4): `voxelClass` over the store's
    * value and generated value with the classifier's `classOf`, the stepper's own rule.
@@ -767,13 +768,13 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     };
     return {
       access, sim, loop, dropClasses: () => perm.dropAll(), closeClasses: () => perm.close(), openClasses: () => perm.open(),
-      permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
+      standingClass: perm.classOf,
       currentClass,
     };
   };
   /**
    * The edit batch's hooks (the module comment's "Scheduling"): `written` is the engine's `editedBatch`, the columns of
-   * what it schedules collected into `cols`, which the caller marks dirty before it wakes the loop; `permanentSource`
+   * what it schedules collected into `cols`, which the caller marks dirty before it wakes the loop; `standingClass`
    * the classifier's answer; `currentClass` the engine's once a `simResume` built a generator context (before it every class
    * would read `CLASS_MISSING`, so it is absent and a take removes, as before SP7c; the page posts `simResume` before any
    * edit). Over an Apply's pause it stays present, its classes unknown (SP7e spec §12.4): taken away, `validate` would
@@ -781,7 +782,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
    */
   const editHooks = (e: SimEngine, cols: Set<number>): EditHooks => ({
     written: (b) => { e.sim.editedBatch(b, cols); },
-    permanentSource: e.permanentSource,
+    standingClass: e.standingClass,
     ...(sampler === null ? {} : { currentClass: e.currentClass }),
   });
 
