@@ -3530,8 +3530,8 @@ describe('old saves at `load` (SP7c §8.2, D38)', () => {
     expect(await flushed(twice, 2, 'wo3')).toMatchObject({ ok: true, columns: 0 });
   });
 
-  /** `OLD` and `LAVA` with small lava. */
   const SMALL_LAVA = val(AIR, LAVA_SOURCE | FLUID_FINITE);
+  /** `d` (`OLD` or `LAVA`) with its endless lava small. */
   const lavaMigrated = (d: ColumnDiff): ColumnDiff => ({ ...d, value: d.value.map((v) => (v === val(AIR, LAVA_SOURCE) ? SMALL_LAVA : v)) });
 
   test('a load with lavaSim false turns every lava entry without bit 7 into small lava, leaves water, and marks those columns dirty', async () => {

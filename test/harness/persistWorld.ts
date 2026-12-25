@@ -26,8 +26,8 @@
  *   the hide and close triggers do: at once, without the settled wait), and `revealOlderGenerator`; a world whose
  *   record lacks `fluidSim` (a save from before SP7c, D38) or `lavaSim` (from before SP7e, its §12.3) has the kept
  *   record sent with `record` once loaded and the autosave marked changed, as the page does, so the next flush writes
- *   `fluidSim: 1` and `lavaSim: 1` with the migrated entries and,
- *   the autosave's history owed (`SavedOpen.historyOwed`), the migrated history.
+ *   `fluidSim: 1` and `lavaSim: 1` with the migrated entries and, the autosave's history owed
+ *   (`SavedOpen.historyOwed`), the migrated history.
  * - **A frame** is the page's: the apply control's tick, one `update` at the centre, the counts and the aux policy with
  *   the map hidden, the store's drain, and one turn of the event loop (`setImmediate`, so no frame waits out a timer's
  *   clamp: the in-process workers answer on their own timers). Every awaiting method runs frames until its promise
