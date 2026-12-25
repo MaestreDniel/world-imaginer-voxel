@@ -5,7 +5,12 @@
  * `edit.metric.ts`'s recorded test.
  *
  * The blocks are the Chrome bench's: `benchHouse` (the undo over 9 columns) and `pasteLitBlock` (over 22). Each lies in
- * the first place of the region with no fluid within 8 blocks, or with fluid within 2 (`placeOf`).
+ * the first place of the region with no fluid within 8 blocks, or with fluid touching it (`placeOf`).
+ *
+ * Both kinds of place read the same `scheduled` while every edit wakes its 7 voxels whatever they hold: the count is then
+ * the block's shape alone. Only `wakeSet` could add to it, and it reads the edit's layer and the one above, where a block
+ * that stands on the highest ground under it has no generated water: that lies in lower ground (none within 2 blocks in 67
+ * regions of this size). So a wet place is one whose undo schedules voxels that hold fluid (`wakesFluid`).
  *
  * `UNDO_PROFILE=<directory>` in the environment writes the third undo's CPU profile there: `undo-<columns>.cpuprofile`
  * for the dry place, `undo-<columns>-wet.cpuprofile` for the one beside fluid. The profiler slows the undo it watches.
@@ -15,6 +20,7 @@ import { Session } from 'node:inspector/promises';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { HEIGHT, MIN_Y } from '../../src/core/constants';
+import { colKeyCx, colKeyCz } from '../../src/core/coords';
 import { applyEdits, createEditScratch, type Edit, type EditHooks, type EditScratch } from '../../src/sim/edits';
 import { CLASS_PERMANENT } from '../../src/sim/permanence';
 import { benchHouse } from '../../src/ui/world/bench';
@@ -27,7 +33,7 @@ export interface UndoRun {
   readonly edits: number;
   /** How much `FluidSim.pendingCount` grew over the undo. */
   readonly scheduled: number;
-  /** The time inside the `written` hook, summed over its calls. */
+  /** The time inside the `written` hook, summed over its calls; it holds two clock reads for each edit. */
   readonly wakeMs: number;
   readonly relightMs: number;
   readonly editMs: number;
@@ -52,9 +58,9 @@ export const UNDO_REGION: StoreSimOptions = {
 const EDGE = 5 * 16;
 /** The step of `placeOf`'s search, in voxels. */
 const PLACE_STEP = 4;
-/** No fluid this near a dry place, and some this near the other. */
+/** No fluid this near a dry place, and some touching the other. */
 const DRY_MARGIN = 8;
-const WET_MARGIN = 2;
+const WET_MARGIN = 1;
 /** The ticks a paste may take to come to rest. */
 const REST_TICKS_MAX = 2_000;
 /** Paste and undo run this many times; the run with the middle time is given. */
@@ -63,8 +69,8 @@ const RUNS = 3;
 const now = (): number => performance.now();
 
 /**
- * The min corner of the first place for a w × h × d block, over x0, then z0 ascending: one layer above the highest
- * `worldSurface` under it; with `fluidNear` some fluid within 2 blocks of the box and none inside, else none within 8.
+ * The min corner of the first place for a w × h × d block, over x0, then z0 ascending: standing on the highest
+ * `worldSurface` voxel under it; with `fluidNear` some fluid beside or under the box and none inside, else none within 8.
  * Throws when the region has none.
  */
 export function placeOf(run: StoreSimRun, w: number, h: number, d: number, fluidNear: boolean): readonly [x0: number, y0: number, z0: number] {
@@ -83,7 +89,8 @@ export function placeOf(run: StoreSimRun, w: number, h: number, d: number, fluid
     for (let z0 = 16 * cz0 + EDGE; z0 + d <= 16 * (cz0 + ch) - EDGE; z0 += PLACE_STEP) {
       let highest = MIN_Y;
       for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) highest = Math.max(highest, store.heightAt('worldSurface', x, z)!);
-      const y0 = highest + 1;
+      // `heightAt` is the first layer over the highest voxel: the block stands on it, as the Chrome bench's does.
+      const y0 = highest;
       if (y0 + h > MIN_Y + HEIGHT) continue;
       if (fluidNear ? wet(x0, y0, z0, WET_MARGIN) && !wet(x0, y0, z0, 0) : !wet(x0, y0, z0, DRY_MARGIN)) return [x0, y0, z0];
     }
@@ -114,6 +121,19 @@ function pasteAndRest(run: StoreSimRun, edits: readonly Edit[]): void {
     run.tick();
   }
   if (run.sim.parkedCount() > 0) throw new Error(`undoRunOf: ${run.sim.parkedCount()} ticks parked after the paste: too near the region's edge`);
+}
+
+/** Whether some voxel with a tick holds fluid. */
+function wakesFluid(run: StoreSimRun): boolean {
+  const { sim, view: { store } } = run;
+  for (const key of sim.columnsWithTicks()) {
+    const x0 = 16 * colKeyCx(key);
+    const z0 = 16 * colKeyCz(key);
+    for (const { packedPos: p } of sim.ticksOf(colKeyCx(key), colKeyCz(key))) {
+      if (hasFluid(store.fluidAt(x0 + (p & 15), MIN_Y + (p >> 8), z0 + ((p >> 4) & 15)))) return true;
+    }
+  }
+  return false;
 }
 
 /** The undo of `pasted`, timed: every cell reverted, last first, as the sim's worker applies it. */
@@ -165,7 +185,8 @@ async function profiled<T>(file: string, run: () => T): Promise<T> {
 
 /**
  * The undo of the case `columns` (9 the house, 22 the largest lit paste: the columns it dirties in the Chrome bench),
- * away from fluid or beside it: paste and undo three times in one world, the run with the middle `totalMs`.
+ * away from fluid or beside it (the undo then wakes some of it, or this throws): paste and undo three times in one world,
+ * the run with the middle `totalMs`.
  */
 export async function undoRunOf(o: { readonly columns: 9 | 22; readonly fluidNear: boolean }): Promise<UndoRun> {
   const run = await storeSimRunOf(UNDO_REGION);
@@ -182,6 +203,7 @@ export async function undoRunOf(o: { readonly columns: 9 | 22; readonly fluidNea
       mkdirSync(profileDir, { recursive: true });
       runs.push(await profiled(join(profileDir, `undo-${o.columns}${o.fluidNear ? '-wet' : ''}.cpuprofile`), undo));
     } else runs.push(undo());
+    if (o.fluidNear && !wakesFluid(run)) throw new Error('undoRunOf: the undo beside fluid scheduled no voxel that holds fluid');
   }
   return runs.sort((a, b) => a.totalMs - b.totalMs)[RUNS >> 1]!;
 }

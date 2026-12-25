@@ -69,14 +69,18 @@
  * - **`simResume {seedText, params}`** (no reply): the params checked as a pool's `configure` (`checkParams` over the
  *   schema, then the trees); refused, a BAD_PARAMS `error` (`jobId` null), which latches. Else the generator context is
  *   built from them and its column sampler set (D29), and the loop may run (`wake`). The first one also drops every
- *   class cache (`dropAll`) and keeps the ticks a load gave the engine. One after a **`simPause`** (no reply: the loop
- *   stopped, the heap kept) is a terrain Apply's (§8.3, D27, D40): every pending and parked tick and the kept
- *   drain grids dropped (`dropAllTicks`), every class cache dropped (`dropAll`), and
- *   every column that held ticks marked dirty, so the next flush rewrites it without them (its entries stay; a column
- *   left with neither is deleted) and restoring the old params cannot bring them back; nothing moves until an edit. One
- *   with no `simPause` since the last rebuilds the context and drops nothing. The loop never arms a timer before the
- *   first `simResume`, while paused, after a latch or after `stop()`, so a handler that never receives one (every user
- *   before the page posts it) runs no timer. **`view`** (§5.1, §7, D9): between ticks, the engine's disc set
+ *   class cache (`dropAll`) and keeps the ticks a load gave the engine. A **`simPause`** (no reply: the loop stopped)
+ *   is a terrain Apply's (§8.3, D27, D40; SP7e spec §12.4): once a `simResume` was accepted, the open step committed,
+ *   then every pending and parked tick and the kept drain grids dropped at once (`dropAllTicks`), every class dropped
+ *   and "unknown" until the resume (`Permanence.close`), and every column that held ticks marked dirty, so the next
+ *   flush rewrites it without them (its entries stay; a column left with neither is deleted) and restoring the old
+ *   params cannot bring them back. The `simResume` after it opens the classes over the new sampler and drops nothing:
+ *   the ticks there by then are of edits made on the new terrain (a column takes them as soon as its 3 × 3 is back),
+ *   and with none nothing moves until an edit. A pause before the first `simResume` drops nothing (no old class, and
+ *   the loaded ticks wait for it). A `simResume` with no `simPause` since the last rebuilds the context and drops
+ *   nothing. The loop never arms a timer before the first `simResume`, while paused, after a latch or after `stop()`,
+ *   so a handler that never receives one (every user before the page posts it) runs no timer.
+ *   **`view`** (§5.1, §7, D9): between ticks, the engine's disc set
  *   (`setDisc`: every pending entry outside the new disc parks at once with its remaining delay, and every entry popped
  *   outside it parks, so no tick writes outside the disc's 3 × 3, the page's `simHoldSet`), the loop woken (parked ticks
  *   may now lie inside it), then `viewed {seq}` at once, after any pending `ticked` (D23): the page releases the holds
@@ -95,7 +99,8 @@
  *   would leave a kept drain grid stale); then the loop wakes. `permanentSource(x, y, z)` (§3.2, Spec correction 1)
  *   answers by the classifier, `classOf` permanent: false before the first `simResume` (`CLASS_MISSING`).
  *   `currentClass(x, y, z)` (§6.4, D6: the empty bucket's take) is `voxelClass` over the store's value and generated
- *   value with the classifier's `classOf`, absent before the first `simResume` (a take then removes, as before SP7c).
+ *   value with the classifier's `classOf`, absent before the first `simResume` (a take then removes, as before SP7c);
+ *   over an Apply's pause it stays, answering `CLASS_MISSING` for untouched water, so a take there is refused.
  * - **Steps** (§4.2; rulings R59, the user's O2): the engine commits a step's writes once, when the step closes, so the
  *   store and the page see whole steps. No save and no disc change may meet a step's staged writes, so a message that
  *   would is settled against an open step one of two ways (Task 45h's review I1):
@@ -244,8 +249,12 @@ interface SimEngine {
   readonly access: StoreSimAccess;
   readonly sim: FluidSim;
   readonly loop: SimLoop;
-  /** Drops every class cache (`Permanence.dropAll`): the first `simResume`'s generator context, or an Apply's. */
+  /** Drops every class cache (`Permanence.dropAll`): the first `simResume`'s generator context, or an Apply's pause. */
   readonly dropClasses: () => void;
+  /** Every class "unknown" from an Apply's `simPause` (`Permanence.close`) … */
+  closeClasses(): void;
+  /** … to its `simResume` (`Permanence.open`). */
+  openClasses(): void;
   /** Voxel (x, y, z) is classified permanent now (`applyEdits`' `permanentSource`, §3.2). */
   readonly permanentSource: (x: number, y: number, z: number) => boolean;
   /**
@@ -744,7 +753,8 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       return voxelClass((s.blockAt(x, y, z) << 8) | s.fluidAt(x, y, z), g === null ? -1 : generatedAt(g, x, y, z), perm.classOf, x, y, z);
     };
     return {
-      access, sim, loop, dropClasses: () => perm.dropAll(), permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
+      access, sim, loop, dropClasses: () => perm.dropAll(), closeClasses: () => perm.close(), openClasses: () => perm.open(),
+      permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
       currentClass,
     };
   };
@@ -753,7 +763,8 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
    * it schedules collected into `cols`, which the caller marks dirty before it wakes the loop; `permanentSource` the
    * classifier's answer; `currentClass` the engine's once a `simResume` built a generator context (before it every class
    * would read `CLASS_MISSING`, so it is absent and a take removes, as before SP7c; the page posts `simResume` before any
-   * edit).
+   * edit). Over an Apply's pause it stays present, its classes unknown (SP7e spec §12.4): taken away, `validate` would
+   * read "no hook: a take removes any fluid", and the empty bucket would drain the sea.
    */
   const editHooks = (e: SimEngine, cols: Set<number>): EditHooks => ({
     written: (x, y, z, before) => e.sim.edited(x, y, z, before, cols),
@@ -763,8 +774,9 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
 
   /**
    * A `simResume` arriving (no reply): the params checked as a pool's `configure` (BAD_PARAMS, latching), the generator
-   * context built and its sampler set; the first also drops the class caches, one after a `simPause` (a terrain Apply,
-   * §8.3) every tick, kept drain grid and class cache, marking the columns that held ticks dirty; then the loop is woken.
+   * context built and its sampler set; the first also drops the class caches (one after a `simPause` finds the old
+   * terrain's ticks and classes dropped already, and keeps the ticks of the edits made since: SP7e spec §12.4); the
+   * classes opened; then the loop is woken.
    */
   const onSimResume = (m: SimResumeMsg, post: (r: SimReply) => void): void => {
     if (failed !== null) return;
@@ -772,15 +784,10 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     const issues = r.ok ? validateParamTrees(r.value) : r.issues;
     if (!r.ok || issues.length > 0) return send(err(null, 'BAD_PARAMS', issues.slice(0, 5).map((i) => `${i.path}: ${i.code}`).join('; ')), post);
     const first = sampler === null;
-    // A `simPause` came after an accepted `simResume`: the page's Apply regenerated the terrain under every tick (D40).
-    const applied = !first && !resumed;
     sampler = createSimSampler(createGenContext(seedFromInput(m.seedText), r.value));
-    if (engine !== null && (first || applied)) {
-      if (applied) {
-        const cols = engine.sim.dropAllTicks();
-        if (cols.length > 0) diffs.markDirty(cols);
-      }
-      engine.dropClasses();
+    if (engine !== null) {
+      if (first) engine.dropClasses();
+      engine.openClasses();
     }
     resumed = true;
     wake();
@@ -953,6 +960,15 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       if (failed === null) {
         try {
           closeOpenStep();
+          // The Apply regenerates the terrain under every tick and class (D40): they go now, so that what an edit
+          // schedules on the new terrain before the resume stays (SP7e spec §12.4). Before the first `simResume` there
+          // are no old classes, and the loaded ticks live until it.
+          if (sampler !== null && engine !== null) {
+            const cols = engine.sim.dropAllTicks();
+            if (cols.length > 0) diffs.markDirty(cols);
+            engine.dropClasses();
+            engine.closeClasses();
+          }
         } catch (e) {
           onError(e);
         }

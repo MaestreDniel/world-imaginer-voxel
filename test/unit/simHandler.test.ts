@@ -35,7 +35,7 @@ import { assembleHistory, createStepIds, flushOps, todayStateTable, wholeWrite, 
 import { createDiffStore, NO_ENTRY } from '../../src/sim/diffStore';
 import { applyEdits, generatedAt, MAX_STEP_EDITS, readVolume } from '../../src/sim/edits';
 import { createFluidSim, voxelClass, type FluidSim } from '../../src/sim/fluidSim';
-import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
+import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
 import { createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
 import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, FLUID_MODE, GLASS, STONE } from '../../src/world/blocks/index';
@@ -1473,7 +1473,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     restore(stone);
   });
 
-  test('during `simPause` nothing ticks and `pendingCount()` is kept', () => {
+  test('during `simPause` nothing ticks and the ticks are dropped', () => {
     const t = fresh();
     const p = spot(8, 8);
     t.send(resume);
@@ -1487,7 +1487,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(t.sim.simTick, 'no tick ran').toBe(2);
     expect(valueAt(store, ...p)).toBe(UNFED);
     expect(t.ticked()).toEqual([]);
-    expect(t.sim.pendingCount(), 'the heap kept').toBe(7);
+    expect(t.sim.pendingCount(), 'dropped at the pause (SP7e spec §12.4)').toBe(0);
     // What a `simResume` after it does is the Apply's cases' (§8.3); the water is put back by hand.
     t.handler.stop();
     restore(p);
@@ -2642,7 +2642,8 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     const seedFG = (kv: KV, worldId: string): Promise<void> => seedTicks(kv, worldId, [[...F(), ENTRY, F_TICKS, GEN], [...G(), diffOf([]), G_TICKS, GEN]]);
     /**
      * The Apply's start: a world loaded with F's and G's 5 parked ticks and resumed, unfed water placed in C (its 7
-     * ticks pending) and 2 ticks run, a flush (C written with its ticks; F and G, loaded, not dirty), then `simPause`.
+     * ticks pending) and 2 ticks run, a flush (C written with its ticks; F and G, loaded, not dirty), then `simPause`,
+     * which drops them all (SP7e spec §12.4).
      */
     const pausedWorld = async (worldId: string) => {
       const kv = createMemoryKV();
@@ -2656,20 +2657,20 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect((await flush(t, worldId)).columns).toBe(1);
       expect(stored(kv, worldId).get(colKey(...C))!.ticks).toHaveLength(7);
       t.send({ type: 'simPause' });
-      expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([7, 5]);
+      expect([t.sim.pendingCount(), t.sim.parkedCount()]).toEqual([0, 0]);
       t.got.length = 0;
       return { kv, t, p };
     };
 
-    test('a `simResume` after it drops every pending and parked tick and the class caches, and the next flush writes the columns that held ticks with empty trailers while their entries stay', async () => {
+    test('the pause drops every pending and parked tick and the class caches, and the next flush, after the resume, writes the columns that held ticks with empty trailers while their entries stay', async () => {
       const { kv, t, p } = await pausedWorld('wa1');
-      // A class cached in C (p's generated voxel is dry: rule 2's finite).
-      expect(t.perm.classOf(...p)).toBe(CLASS_FINITE);
-      expect(t.perm.stats.columns).toBeGreaterThan(0);
+      // No class until the resume (p's generated voxel is dry: finite when classes are read).
+      expect(t.perm.classOf(...p)).toBe(CLASS_MISSING);
+      expect(t.perm.stats.columns, 'the class caches dropped').toBe(0);
       t.send(resume);
       expect(t.got, 'simResume has no reply').toEqual([]);
       expect([t.sim.pendingCount(), t.sim.parkedCount(), [...t.sim.columnsWithTicks()]]).toEqual([0, 0, []]);
-      expect(t.perm.stats.columns, 'the class caches dropped').toBe(0);
+      expect(t.perm.classOf(...p), 'classes read again').toBe(CLASS_FINITE);
       expect(valueAt(store, ...p), 'the water stays where it is').toBe(UNFED);
       // C, F and G were marked: C and F written with their entries and no tick, G (ticks only) deleted.
       expect((await flush(t, 'wa1')).columns).toBe(3);
@@ -2737,6 +2738,91 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       t.send(resume);
       expect([t.sim.parkedCount(), t.perm.stats.columns]).toEqual([5, classes]);
       expect(t.got, 'simResume has no reply').toEqual([]);
+      t.handler.stop();
+    });
+
+    test('an edit beside water during the pause moves it after the resume (SP7e spec §12.4)', () => {
+      const t = fresh();
+      const r = besideWater();
+      const before = valueAt(store, ...r);
+      t.send(resume);
+      t.send({ type: 'simPause' });
+      t.send(edits({ ...set(...r, val(AIR), before), looseFluid: true }));
+      expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
+      expect(t.sim.pendingCount(), 'scheduled in the pause').toBe(7);
+      t.clock.advance(1000);
+      expect(t.sim.simTick, 'nothing ticks yet').toBe(0);
+      t.send(resume);
+      expect(t.sim.pendingCount(), 'kept by the resume').toBe(7);
+      t.clock.advance(REVEAL_TICKS_WATER * 50);
+      expect(fluidType(store.fluidAt(...r)), 'the water came in').toBe(FLUID_WATER);
+      t.handler.stop();
+      putBack(r, before);
+      // Nothing else moved: the columns the ticks wrote hold their generated values again.
+      for (const key of new Set(t.ticked().flatMap((m) => [...m.dirty]))) {
+        const [cx, cz] = [colKeyCx(key), colKeyCz(key)];
+        const g = store.generated(cx, cz)!;
+        const moved: string[] = [];
+        for (let y = -64; y < 320; y++) {
+          for (let z = 16 * cz; z < 16 * cz + 16; z++) {
+            for (let x = 16 * cx; x < 16 * cx + 16; x++) if (valueAt(store, x, y, z) !== generatedAt(g, x, y, z)) moved.push(`(${x}, ${y}, ${z})`);
+          }
+        }
+        expect(moved, `column (${cx}, ${cz})`).toEqual([]);
+      }
+    });
+
+    test('a flush in the pause writes no old tick (SP7e spec §12.4)', async () => {
+      const { kv, t, p } = await pausedWorld('wa5');
+      expect((await flush(t, 'wa5')).columns).toBe(3);
+      const s = stored(kv, 'wa5');
+      expect([...s.keys()].sort((a, b) => a - b), 'G, ticks only, is gone').toEqual(ascending(colKey(...C), colKey(...F())));
+      expect([entriesOf(s.get(colKey(...C))!.diff), s.get(colKey(...C))!.ticks]).toEqual([[[sectionOf(p[1]), idxOf(...p), UNFED]], []]);
+      expect([entriesOf(s.get(colKey(...F()))!.diff), s.get(colKey(...F()))!.ticks]).toEqual([entriesOf(ENTRY), []]);
+      t.send(resume);
+      expect((await flush(t, 'wa5')).columns, 'nothing left to rewrite').toBe(0);
+      t.handler.stop();
+      restore(p);
+    });
+
+    test('the empty bucket in the pause: a take on water joined to the sea and on a small body of water between `simPause` and `simResume` answers `permanent` and writes nothing (SP7e spec §12.4)', () => {
+      const t = fresh();
+      t.send(resume);
+      const SOURCE = val(AIR, WATER_SOURCE);
+      /** The lowest generated source of class `cls` in the 3 × 3 columns round C, the ones that take edits. */
+      const source = (cls: number): [number, number, number] => {
+        for (let cz = C[1] - 1; cz <= C[1] + 1; cz++) {
+          for (let cx = C[0] - 1; cx <= C[0] + 1; cx++) {
+            const g = store.generated(cx, cz)!;
+            for (let y = -64; y < 320; y++) {
+              for (let z = 16 * cz; z < 16 * cz + 16; z++) {
+                for (let x = 16 * cx; x < 16 * cx + 16; x++) {
+                  if (generatedAt(g, x, y, z) === SOURCE && valueAt(store, x, y, z) === SOURCE && t.perm.classOf(x, y, z) === cls) return [x, y, z];
+                }
+              }
+            }
+          }
+        }
+        throw new Error(`no generated source of class ${cls} round C`);
+      };
+      // The region holds no open sea and no surface lake: W is cave water joined to the sea (permanent, as the sea), L a
+      // flooded cave's own small body (finite, as a small lake: with its class read, its take is accepted).
+      const W = source(CLASS_PERMANENT);
+      const L = source(CLASS_FINITE);
+      const versions = (): number[] => [-2, -1, 0, 1, 2].flatMap((dz) => [-2, -1, 0, 1, 2].map((dx) => blockVersion(store, C[0] + dx, C[1] + dz)));
+      const vs = versions();
+      t.send({ type: 'simPause' });
+      for (const [name, p] of [['W', W], ['L', L]] as const) {
+        t.send(edits({ ...set(...p, val(AIR), SOURCE), looseFluid: true, bucket: 'take' }));
+        const r = t.got.at(-1) as EditedMsg;
+        expect(r.refused, name).toBe('permanent');
+        expect([...r.next], name).toEqual([...r.prev]);
+        expect(valueAt(store, ...p), name).toBe(SOURCE);
+      }
+      expect(versions(), 'nothing written').toEqual(vs);
+      expect(t.sim.pendingCount(), 'nothing scheduled').toBe(0);
+      t.send(resume);
+      expect([t.perm.classOf(...W), t.perm.classOf(...L)], 'classes read again').toEqual([CLASS_PERMANENT, CLASS_FINITE]);
       t.handler.stop();
     });
   });

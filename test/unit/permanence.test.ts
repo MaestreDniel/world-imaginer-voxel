@@ -168,6 +168,19 @@ describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
     expect(createPermanence(w.inputs).classOf(37, 60, -41)).toBe(CLASS_PERMANENT);
   });
 
+  test('`close` drops every class and answers "unknown" until `open` (SP7e spec §12.4)', () => {
+    const p = createPermanence(fakeWorld().sample(2, -3, handSample(2, -3, 0, 63)).pool(37, 60, -41).inputs);
+    p.prepare(2, -3, Infinity);
+    expect([p.classOf(37, 60, -41), p.openWater(37, 60, -41), p.ready(2, -3), p.tickReady(2, -3)]).toEqual([CLASS_PERMANENT, true, true, true]);
+    expect(p.stats.columns).toBeGreaterThan(0);
+    p.close();
+    expect(p.prepare(2, -3, 1000), 'prepare spends nothing').toBe(0);
+    expect([p.classOf(37, 60, -41), p.openWater(37, 60, -41), p.ready(2, -3), p.tickReady(2, -3)]).toEqual([CLASS_MISSING, false, false, false]);
+    expect(p.stats.columns, 'nothing kept').toBe(0);
+    p.open();
+    expect([p.classOf(37, 60, -41), p.openWater(37, 60, -41), p.tickReady(2, -3)]).toEqual([CLASS_PERMANENT, true, true]);
+  });
+
   test('untagged water under a lake\'s corner is finite', () => {
     const w = fakeWorld().sample(2, -3, handSample(2, -3, 1, 70)).pool(37, 68, -41);
     expect(createPermanence(w.inputs).classOf(37, 68, -41)).toBe(CLASS_FINITE);

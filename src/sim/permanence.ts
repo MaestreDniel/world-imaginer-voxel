@@ -206,6 +206,9 @@ export interface Permanence {
   drop(cx: number, cz: number): void;
   /** Forgets every column's entry (a terrain Apply). */
   dropAll(): void;
+  /** Drops every class and answers "unknown" until `open`: `classOf` CLASS_MISSING, `openWater` false, `ready` and `tickReady` false. */
+  close(): void;
+  open(): void;
   readonly stats: PermanenceStats;
 }
 
@@ -1073,8 +1076,24 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     return e.walked ? DONE : ruleTwoWork(cx, cz, e);
   };
 
+  /** `close` was called and no `open` since: the classes are of terrain that is going (a terrain Apply's pause). */
+  let closed = false;
+
+  const dropAll = (): void => {
+    cache.clear();
+    openMemo = false;
+    stats.columns = 0;
+    held.clear();
+    releaseWindow();
+    dropSearch();
+    dropRuleTwo();
+    walk.clear();
+    stuck.clear();
+  };
+
   return {
     classOf(x, y, z) {
+      if (closed) return CLASS_MISSING;
       if (y < Y_MIN || y >= Y_END) throw new RangeError(`classOf: y ${y} outside −64 … 319`);
       const cx = x >> 4;
       const cz = z >> 4;
@@ -1115,6 +1134,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       }
     },
     prepare(cx, cz, budget) {
+      if (closed) return 0;
       const key = KEY(cx, cz);
       stuck.delete(key);
       limit = budget;
@@ -1130,6 +1150,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       }
     },
     ready(cx, cz) {
+      if (closed) return false;
       const key = KEY(cx, cz);
       const e = cache.get(key);
       if (e !== undefined && e.searched && e.walked) return true;
@@ -1141,6 +1162,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     },
     get lacked() { return lacked; },
     openWater(x, y, z) {
+      if (closed) return false;
       if (y < Y_MIN || y >= Y_END) return false;
       const cx = x >> 4;
       const cz = z >> 4;
@@ -1179,6 +1201,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       return open;
     },
     tickReady(cx, cz) {
+      if (closed) return false;
       for (let dz = -TICK_REACH; dz <= TICK_REACH; dz++) {
         for (let dx = -TICK_REACH; dx <= TICK_REACH; dx++) if (!hasProto(cx + dx, cz + dz)) return false;
       }
@@ -1198,17 +1221,13 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       walk.drop(cx, cz);
       stuck.delete(key);
     },
-    dropAll() {
-      cache.clear();
-      openMemo = false;
-      stats.columns = 0;
-      held.clear();
-      releaseWindow();
-      dropSearch();
-      dropRuleTwo();
-      walk.clear();
-      stuck.clear();
+    dropAll,
+    close() {
+      dropAll();
+      lacked = NaN; // `open` ends it, no column's coming
+      closed = true;
     },
+    open() { closed = false; },
     stats,
   };
 }

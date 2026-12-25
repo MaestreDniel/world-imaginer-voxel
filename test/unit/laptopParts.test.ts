@@ -3,11 +3,11 @@
  * run writes, the table of the parts, and `runPart` in a temporary directory with a fake probe and fake commands (no
  * process is started here).
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { checkConditions, PARTS, resultPath, runPart, type LaptopPart, type LedgerEntry, type Probe } from '../tools/laptopParts';
+import { checkConditions, closingLine, displayProblem, PARTS, resultPath, runPart, type LaptopPart, type LedgerEntry, type Probe } from '../tools/laptopParts';
 import { ASSETS, outputName, parseMeasureArgs } from '../tools/measureChrome';
 import { MILESTONE_COMMANDS } from '../tools/select';
 
@@ -57,6 +57,15 @@ describe('the conditions', () => {
     expect(checkConditions(['ac', 'memory', 'load', 'display'], bad)).toEqual([
       'ac: not plugged in', 'memory: 5,999 MB available, 6,000 needed', 'load: 1.01, at most 1.00', 'display: the screen is not at 240 Hz']);
   });
+
+  test('a red display probe tells the line that names the cause, the last one only when there is none', () => {
+    expect(displayProblem('built in 9 s\nrefused: the 1-minute load average 2.40 is above 2; keep the machine quiet\n 06:12 up 3 h, load 2.40\n', 1))
+      .toBe('refused: the 1-minute load average 2.40 is above 2; keep the machine quiet');
+    expect(displayProblem('built in 9 s\nError: Chrome has no page target\n    at main (measureChrome.ts:1503:39)\n    at run\n', 1))
+      .toBe('Error: Chrome has no page target');
+    expect(displayProblem('a warning, no Error: here\nKilled\n', 137)).toBe('Killed');
+    expect(displayProblem('', 137)).toBe('the probe ended with 137');
+  });
 });
 
 describe('the table', () => {
@@ -95,8 +104,10 @@ describe('runPart', () => {
   afterEach(() => { vi.restoreAllMocks(); rmSync(root, { recursive: true, force: true }); });
 
   /** `runPart` at 09:05:<second>, its commands answered by `answer`. */
-  const run = (p: LaptopPart, second: number, answer: (command: string) => { code: number; output: string }, probe: Probe = healthy): LedgerEntry | null =>
-    runPart(p, { probe, commit: COMMIT, now: () => new Date(2026, 11, 26, 9, 5, second), run: (c) => { ran.push(c); return answer(c); }, root });
+  const run = (
+    p: LaptopPart, second: number, answer: (command: string) => { code: number; output: string }, probe: Probe = healthy, dirty = false,
+  ): LedgerEntry | null =>
+    runPart(p, { probe, commit: COMMIT, dirty: () => dirty, now: () => new Date(2026, 11, 26, 9, 5, second), run: (c) => { ran.push(c); return answer(c); }, root });
   const text = (path: string): string => readFileSync(join(root, path), 'utf8');
   const ledger = (): LedgerEntry[] => text(`${RUNS}/ledger.jsonl`).trimEnd().split('\n').map((l) => JSON.parse(l) as LedgerEntry);
   /** Writes `out.json` with a modification time of its own, so two writes in one tick of the disk's clock still differ. */
@@ -173,5 +184,51 @@ describe('runPart', () => {
       expect(existsSync(join(root, `${r}.out.json`)), r).toBe(false);
       expect(JSON.parse(text(`${r}.json`)), r).toMatchObject({ copies: [], notWritten: ['out.json'] });
     }
+  });
+
+  test('a copy that throws loses no output: the result and the ledger say it is not ok, and the later commands do not run', () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const p = part({ commands: ['one', 'two'], artifacts: ['out.json', 'more.json'] });
+    // The first artifact's copy finds its name taken; the second's is made.
+    const e = run(p, 7, () => {
+      writeOut('first', 1_000);
+      writeFileSync(join(root, 'more.json'), 'more');
+      mkdirSync(join(root, `${FIRST}.out.json`));
+      return { code: 0, output: 'the figures' };
+    });
+    expect(ran).toEqual(['one']);
+    const result = JSON.parse(text(`${FIRST}.json`)) as { copyErrors: string[] };
+    expect(result).toMatchObject({ commands: [{ command: 'one', code: 0, output: 'the figures' }], copies: [`${FIRST}.more.json`], notWritten: [] });
+    expect(result.copyErrors).toEqual([expect.stringMatching(/^out\.json: EEXIST/)]);
+    expect(said.mock.calls).toEqual([[expect.stringMatching(/^L1 could not copy out\.json: EEXIST/)]]);
+    expect(e?.ok).toBe(false);
+    expect(ledger()).toEqual([e]);
+  });
+
+  test('the result is saved before the copies, so a run killed while copying keeps the output', () => {
+    // A copy that fails says so on stderr between the two saves: what the file holds then is read there.
+    let between: unknown = null;
+    vi.spyOn(console, 'error').mockImplementation(() => { between = JSON.parse(text(`${FIRST}.json`)); });
+    run(part({ artifacts: ['out.json'] }), 7, () => {
+      writeOut('first', 1_000);
+      mkdirSync(join(root, `${FIRST}.out.json`));
+      return { code: 0, output: 'the figures' };
+    });
+    expect(between).toMatchObject({ commands: [{ output: 'the figures' }], copies: [], copyErrors: [] });
+  });
+
+  test('the result says whether tracked files had changes when the part began', () => {
+    run(part(), 7, () => ({ code: 0, output: '' }));
+    run(part(), 8, () => ({ code: 0, output: '' }), healthy, true);
+    expect(JSON.parse(text(`${FIRST}.json`))).toMatchObject({ dirty: false });
+    expect(JSON.parse(text(`${SECOND}.json`))).toMatchObject({ dirty: true });
+  });
+
+  test('the closing line names the files that were not written; the part is still ok', () => {
+    const p = part({ artifacts: ['out.json', 'more.json'] });
+    const none = run(p, 7, () => ({ code: 0, output: '' }))!;
+    expect(closingLine(none, root)).toBe(`L1 ok in 0 s: ${FIRST}.json; not written: out.json, more.json`);
+    const all = run(p, 8, () => { writeOut('x', 1_000); writeFileSync(join(root, 'more.json'), 'y'); return { code: 1, output: '' }; })!;
+    expect(closingLine(all, root)).toBe(`L1 RED in 0 s: ${SECOND}.json`);
   });
 });

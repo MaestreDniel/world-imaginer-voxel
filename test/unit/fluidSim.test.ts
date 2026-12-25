@@ -84,14 +84,14 @@ function stagedWorld(
 
 /**
  * The engine over `engineWorld(w)` (or `o.world`; `w`'s class function as it is now, a drain map, `w.openWater`), its
- * writes into `log`, with `o`'s other options.
+ * writes into `log`, with `o`'s other options. Strict: a fault that production only counts throws.
  */
 function simOf(w: SimWorld, o: Partial<Omit<FluidSimOptions, 'log'>> & { log?: Logged[]; world?: EngineWorld } = {}): FluidSim {
   const out = o.log;
   const log: TickLog | undefined = out === undefined ? undefined : (tick, x, y, z, before, after) => { out.push({ tick, x, y, z, before, after }); };
   return createFluidSim({
     classOf: w.classOf, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(),
-    openWater: (x, y, z) => w.openWater(x, y, z), ...o, world: o.world ?? engineWorld(w), log,
+    openWater: (x, y, z) => w.openWater(x, y, z), strict: true, ...o, world: o.world ?? engineWorld(w), log,
   });
 }
 
@@ -638,7 +638,8 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
     };
     expect(() => run(true).tick()).toThrow(/^prepareClasses: an entry \d+ ticks late$/);
     const sim = run(false);
-    sim.tick();
+    // Counted, and the late entry is still evaluated.
+    expect(sim.tick().updates).toBe(1);
     expect(sim.prepareOverflows).toBe(1);
   });
 });
