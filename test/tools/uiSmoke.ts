@@ -1008,9 +1008,12 @@ export const SELECT_HOUSE = { w: 4, h: 3, d: 3 } as const;
 
 /**
  * The house's values `state << 8 | fluid`, in the clipboard's order (index `(y · d + z) · w + x`): a floor of planks;
- * on it a row of x-axis logs along the north side, the wall torch facing east on the planks west of it with planks
- * beside it, and two ladders facing south on the planks north of them, the west one waterlogged (a water source); a
- * row of planks above the logs; air elsewhere.
+ * on it a row of x-axis logs along the north side, south of it a row of planks with a waterlogged ladder (a water
+ * source) facing south on the log behind it, and south of that ladder planks with a dry ladder beside them, facing south
+ * too; above, a row of planks over the logs and the wall torch facing east on a plank of its own; air elsewhere.
+ *
+ * The wet ladder's cell is closed below and on its four sides, inside the house: a paste wakes its water (SP7e spec
+ * §6.1), which then has nowhere to go, so the house reads the same at any time after it, its torch included.
  */
 export function selectHouse(): number[] {
   const { w, h, d } = SELECT_HOUSE;
@@ -1022,11 +1025,13 @@ export function selectHouse(): number[] {
     set(x, 2, 0, SELECT_STATE.planks);
   }
   set(0, 1, 1, SELECT_STATE.planks);
-  set(1, 1, 1, SELECT_STATE.torchEast);
-  set(2, 1, 1, SELECT_STATE.planks);
+  set(1, 1, 1, SELECT_STATE.planks);
+  set(2, 1, 1, SELECT_STATE.ladderSouth, SMOKE_WATER_SOURCE);
   set(3, 1, 1, SELECT_STATE.planks);
-  set(2, 1, 2, SELECT_STATE.ladderSouth, SMOKE_WATER_SOURCE);
+  set(2, 1, 2, SELECT_STATE.planks);
   set(3, 1, 2, SELECT_STATE.ladderSouth);
+  set(0, 2, 1, SELECT_STATE.planks);
+  set(1, 2, 1, SELECT_STATE.torchEast);
   return v;
 }
 
@@ -1097,8 +1102,8 @@ export function selectSites(pose: { readonly x: number; readonly z: number }): {
 export const SHOT_GLASS = 31;
 
 /**
- * The house of SP5c's review shots (spec §10.10): `selectHouse` with a glass pane of two blocks in the air beside the
- * ladders (cells (0, 1, 2) and (1, 1, 2)), so a turned ghost's face shading and glass frame can be compared with the
+ * The house of SP5c's review shots (spec §10.10): `selectHouse` with a glass pane of two blocks in the air of the dry
+ * ladder's row (cells (0, 1, 2) and (1, 1, 2)), so a turned ghost's face shading and glass frame can be compared with the
  * pasted result: logs, ladders, a wall torch and glass.
  */
 export function shotHouse(): number[] {
@@ -6052,6 +6057,24 @@ async function groundOver(t: Smoke, what: string, f: Footprint): Promise<number 
   return p.eval<number>(`Math.max(...Array.from({ length: ${f.w * f.d} }, (_, i) => __wiTest.heightAt(${f.x} + i % ${f.w}, ${f.z} + Math.floor(i / ${f.w}))))`);
 }
 
+/**
+ * A house built through the hook: `values` into `cells`, every cell it differs in (its air included), the wet ones last,
+ * so their water finds its walls standing. Returns the refused edits, each with its `why`.
+ */
+async function buildHouse(p: Page, cells: ReadonlyArray<readonly [number, number, number, number]>, values: readonly number[]): Promise<string[]> {
+  const all = values.map((v, i) => [...cells[i]!.slice(0, 3), v] as const);
+  const order = [...all.filter((c) => (c[3]! & 255) === 0), ...all.filter((c) => (c[3]! & 255) !== 0)];
+  return p.eval<string[]>(`(async () => {
+    const out = [];
+    for (const [x, y, z, v] of ${JSON.stringify(order)}) {
+      if (__wiTest.blockAt(x, y, z) === (v >>> 8) && (v & 255) === 0) continue;
+      const r = await __wiTest.edit(x, y, z, v >>> 8, v & 255);
+      if (r !== 'ok') out.push(x + ',' + y + ',' + z + ': ' + r);
+    }
+    return out;
+  })()`);
+}
+
 type ClipRead = { w: number; h: number; d: number; hash: string } | null;
 
 /** Polls `__wiTest.clipboard()` (an async read from storage) until it holds `want`; a check either way. */
@@ -6118,7 +6141,8 @@ async function showGhost(t: Smoke, what: string, key: 'paste' | 'move', at: Voxe
 
 /**
  * `select` (SP5c spec §10.8): in the import of the `save` step's world, a small house through the hook (planks, x-axis
- * logs, a wall torch facing east on its support, ladders facing south, one waterlogged), floating 2 above the ground; Q;
+ * logs, a wall torch facing east on its support, ladders facing south, one waterlogged in a closed cell, so no check
+ * depends on how many water steps have run), floating 2 above the ground; Q;
  * the corners through the hook; Ctrl+C by CDP (the stored clipboard's sizes and hash); Ctrl+V, the ghost pinned, one
  * wheel step down, the page's confirm: every cell the turned house, the torch, ladders and logs by name; Ctrl+Z and
  * Ctrl+Y exact. A copy pasted 6 blocks above the ground, moved with N onto it: the source empty, the target the house,
@@ -6143,22 +6167,14 @@ async function selectChecks(t: Smoke, id: string): Promise<void> {
   if (g0 === null) return;
   const src: Voxel = { x: sites.house.x, y: g0 + 2, z: sites.house.z };
   const srcCells = boxCells(src, size, house);
-  const built = await p.eval<string[]>(`(async () => {
-    const out = [];
-    for (const [x, y, z, v] of ${JSON.stringify(house.map((v, i) => [...srcCells[i]!.slice(0, 3), v]))}) {
-      if (__wiTest.blockAt(x, y, z) === (v >>> 8) && (v & 255) === 0) continue;
-      const r = await __wiTest.edit(x, y, z, v >>> 8, v & 255);
-      if (r !== 'ok') out.push(x + ',' + y + ',' + z + ': ' + r);
-    }
-    return out;
-  })()`);
+  // Its ladder's water as a full bucket's (bit 7, small water): it rests in its closed cell. Set without bit 7 it would
+  // recede at its first water step (SP7c §2.2, §3.3), and the copy below would race it.
+  const built = await buildHouse(p, srcCells, house.map((v) => ((v & 255) === SMOKE_WATER_SOURCE ? ((v & ~255) | SMOKE_FULL_BUCKET) >>> 0 : v)));
   t.check(built.length === 0 && await p.eval<boolean>(cellsHold(srcCells)), `select: the ${size.w} × ${size.h} × ${size.d} house through the hook at (${xyz(src)})`,
     built.length > 0 ? built : await cellsOff(p, srcCells));
 
   // 2. Q, the corners through the hook, Ctrl+C by CDP: the stored clipboard is the house (its waterlogged ladder included).
-  // A latent race (Task 45b's review): the ladder's water, set through the hook without bit 7, recedes at its first
-  // water step (SP7c §2.2, §3.3), about 5 ticks after the build; the copy runs before it, as in every run so far.
-  // Waiting for it (as `select shots` does) would rebase the hashes below, so it stays a watch item.
+  // The clipboard stores water with bit 7 cleared (SP7c D37), so its hash is the house's as `selectHouse` gives it.
   await p.blur();
   await p.key('q', SMOKE_KEYS.selectTool, 81, 0, 'q');
   if (!(await holds(t, modeIs('select'), 'select: Q turns the tool on', 5000, () => p.eval('__wiTest.selection()')))) return;
@@ -6227,7 +6243,8 @@ async function selectChecks(t: Smoke, id: string): Promise<void> {
   if (!(await placeAndConfirm(t, 'select: the paste after the reload', 'paste', again, 1))) return;
   const second = boxCells(again, turnedSize, turned);
   t.check(await p.eval<boolean>(cellsHold(second)), `select: after the reload the paste equals the first (${second.length} cells)`, await cellsOff(p, second));
-  // Its Ctrl+C: the cells as pasted, fluids included, hash to the turned house's.
+  // Its Ctrl+C: the cells as pasted, fluids included, hash to the turned house's. The paste woke the ladder's water (SP7e
+  // spec §6.1), which rests in its closed cell, so it does not matter how many water steps ran before the copy.
   await p.blur();
   await p.key('c', SMOKE_KEYS.copy, 67, 2);
   await clipboardHolds(t, `select: Ctrl+C of it stores the turned house (${turnedSize.w} × ${turnedSize.h} × ${turnedSize.d}, its waterlogged ladder included)`,
@@ -6393,15 +6410,7 @@ async function selectScene(t: Smoke, sites: ReturnType<typeof shotSites>, g: { r
   const at: Voxel = { x: sites.house.x, y: gh, z: sites.house.z };
   const cells = boxCells(at, size, house);
   const ticked0 = await p.eval<number>('__wiTest.simTicked()');
-  const built = await p.eval<string[]>(`(async () => {
-    const out = [];
-    for (const [x, y, z, v] of ${JSON.stringify(house.map((v, i) => [...cells[i]!.slice(0, 3), v]))}) {
-      if (__wiTest.blockAt(x, y, z) === (v >>> 8) && (v & 255) === 0) continue;
-      const r = await __wiTest.edit(x, y, z, v >>> 8, v & 255);
-      if (r !== 'ok') out.push(x + ',' + y + ',' + z + ': ' + r);
-    }
-    return out;
-  })()`);
+  const built = await buildHouse(p, cells, house);
   t.check(built.length === 0 && await p.eval<boolean>(cellsHold(cells)), `select shots: the shots' house (a glass pane added) through the hook at (${xyz(at)})`,
     built.length > 0 ? built : await cellsOff(p, cells));
   // The ladder's water, set through the hook without bit 7, is permanent water no source derives (SP7c spec §2.2): it

@@ -7,23 +7,27 @@
  * `record`; `restore` drops a step over `MAX_STEP_EDITS`, then the oldest undo steps, then `undone[0]`. SP7c (spec §6.5,
  * D7): a `'changed'` refusal where the water moved says so ("Can't undo there: the water has moved"). SP7d (spec §9.3,
  * D23): a gather-take's voxels are recorded in the take's step, and its undo is exact, across columns and a reload.
- * SP7f (Review Focus 4): undo beside a generated front that the edit let run on, over the tick engine.
+ * SP7f (Review Focus 4): undo beside a generated front that the edit let run on, over the tick engine. SP7e (spec §6.3):
+ * the undo and redo of a tool's step accept moved fluid, over the tick engine, and a click's names lava and rock.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { colKey } from '../../src/core/coords';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { normalizeHistory } from '../../src/persist/saves';
 import { MAX_STEP_EDITS } from '../../src/sim/editLimits';
+import { editAccepts } from '../../src/sim/edits';
+import { CLASS_FINITE } from '../../src/sim/permanence';
 import type { Edit, EditedMsg } from '../../src/workers/protocol';
-import { WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, DIRT, LADDER, STONE } from '../../src/world/blocks/index';
+import { FLUID_FINITE, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, COBBLESTONE, DIRT, LADDER, OAK_PLANKS, STONE, TORCH } from '../../src/world/blocks/index';
 import {
-  BLOCK_HISTORY_STEPS, createActionPost, createBlockHistory, MAX_HISTORY_EDITS, WATER_MOVED_REDO, WATER_MOVED_UNDO, type BlockStep,
+  BLOCK_HISTORY_STEPS, createActionPost, createBlockHistory, LAVA_MOVED_REDO, LAVA_MOVED_UNDO, MAX_HISTORY_EDITS, TURNED_TO_ROCK_REDO,
+  TURNED_TO_ROCK_UNDO, WATER_MOVED_REDO, WATER_MOVED_UNDO, type BlockStep,
 } from '../../src/ui/world/blockHistory';
 import { createEditLatency } from '../../src/ui/world/editLatency';
 import { createEditPath } from '../../src/ui/world/editPath';
 import { createScenarioSim } from '../harness/simScenarios';
-import { createSimWorld } from '../harness/simWorld';
+import { createSimWorld, type SimWorld } from '../harness/simWorld';
 
 const val = (state: number): number => (state << 8) >>> 0;
 const AIR_V = val(AIR);
@@ -34,7 +38,7 @@ const set = (x: number, value: number, expectV: number, z = 0): Edit => ({ x, y:
 
 /**
  * A fake sim over its own voxels: the generated values (`gen`, air unless set) and the DiffStore's entries. It checks
- * each edit's `expect` as the sim does (§2.1: an earlier edit of the voxel in the batch, else the voxel's value),
+ * each edit as the sim does (§2.1, `editAccepts`: an earlier edit of the voxel in the batch, else the voxel's value),
  * answers `delayMs` after the post, and keeps entries as §2.4 (a revert, or a set equal to the generated value,
  * removes the entry). In front of it, the real edit path (its gate reads `states`, 0 unless set) and the history,
  * whose `read` is the voxel's value now; the page's action post records each accepted action. With `gatherOf`, a batch
@@ -58,12 +62,12 @@ function rig(delayMs = 0, gatherOf?: (e: Edit) => Array<[number, number, number,
     const next = new Uint32Array(n);
     const reply = (refused: EditedMsg['refused'], gathered = new Int32Array(0), gatheredPrev = new Uint32Array(0), gatheredNext = new Uint32Array(0)): EditedMsg => ({
       type: 'edited', id: 1, prev, next, dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused, relightMs: 0, editMs: 0,
-      limboMax: 0, subBatchMaxMs: 0, gathered, gatheredPrev, gatheredNext,
+      limboMax: 0, subBatchMaxMs: 0, pending: 0, gathered, gatheredPrev, gatheredNext,
     });
     const batch = new Map<string, number>();
     for (const e of edits) {
       const k = key(e.x, e.y, e.z);
-      if ((batch.get(k) ?? value(e.x, e.y, e.z)) !== e.expect) {
+      if (!editAccepts(e, batch.get(k) ?? value(e.x, e.y, e.z), generated(e.x, e.y, e.z))) {
         edits.forEach((f, i) => { prev[i] = next[i] = entries.get(key(f.x, f.y, f.z)) ?? NO_ENTRY; });
         return reply('changed');
       }
@@ -115,15 +119,17 @@ function rig(delayMs = 0, gatherOf?: (e: Edit) => Array<[number, number, number,
   const history = createBlockHistory({
     post: path.post,
     read: value,
+    generated,
     pending: path.pending,
     settled: path.settled,
     notices: { show: (text, ms) => { shown.push([text, ms]); } },
   });
   const act = createActionPost({ post: path.post, record: history.record });
-  /** Another history over the same edit path and voxels (the page's after a reload). */
-  const fresh = () => createBlockHistory({
+  /** Another history over the same edit path and voxels (the page's after a reload), its generated values as given. */
+  const fresh = (gen: { generated?(x: number, y: number, z: number): number } = { generated }) => createBlockHistory({
     post: path.post,
     read: value,
+    ...gen,
     pending: path.pending,
     settled: path.settled,
     notices: { show: (text, ms) => { shown.push([text, ms]); } },
@@ -522,31 +528,29 @@ describe('undo\'s water notice (SP7c spec §6.5, D7)', () => {
 });
 
 /**
- * The history over the tick engine's water (SP7f, Review Focus 4): a corridor x 0 … 8 at y 1, z 0 in rock with a permanent
- * source at x 0, its flow generated as far as x 3 only, as at a seam; stone over x 3, with air above it, and at
- * (3, 1, 1). `sim.edits` is the world's own edit rule and the engine's `edited`.
+ * The history over the tick engine's fluid: `sim.edits` is the world's own edit rule and the engine's `edited`, a batch
+ * checked whole (`editAccepts`; no batch here names a voxel twice) before its first write, as the sim's `validate` does.
  */
-function seamRig() {
-  const w = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 16, d: 32 }, () => STONE);
-  for (let x = 1; x <= 8; x++) w.setBlock(x, 1, 0, AIR);
-  w.setBlock(3, 3, 0, AIR).setFluid(0, 1, 0, WATER_SOURCE);
-  w.generate();
-  for (let x = 4; x <= 7; x++) w.setFluid(x, 1, 0, 0);
-  const engine = createScenarioSim({ name: 'seam', world: w, edits: [], seeds: [], meta: { box: [0, 0, 0, 0, 0, 0] } });
+function tickRig(w: SimWorld) {
+  const engine = createScenarioSim({ name: 'history', world: w, edits: [], seeds: [], meta: { box: [0, 0, 0, 0, 0, 0] } });
+  const posts: Edit[][] = [];
   const sim = {
     failed: false,
     edits: async (edits: readonly Edit[]): Promise<EditedMsg> => {
+      posts.push([...edits]);
       const prev = Uint32Array.from(edits, (e) => w.entry(e.x, e.y, e.z));
-      let refused: EditedMsg['refused'] = null;
-      for (const e of edits) {
-        const before = w.value(e.x, e.y, e.z);
-        if (!w.edit(e, { permanentSource: () => true })) refused = 'changed';
-        else if (w.value(e.x, e.y, e.z) !== before) engine.edited(e.x, e.y, e.z, before);
+      const refused: EditedMsg['refused'] = edits.every((e) => editAccepts(e, w.value(e.x, e.y, e.z), w.generated(e.x, e.y, e.z))) ? null : 'changed';
+      if (refused === null) {
+        for (const e of edits) {
+          const before = w.value(e.x, e.y, e.z);
+          expect(w.edit(e, { permanentSource: () => true })).toBe(true);
+          if (w.value(e.x, e.y, e.z) !== before) engine.edited(e.x, e.y, e.z, before);
+        }
       }
       const none = { gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) };
       return {
         type: 'edited', id: 1, prev, next: Uint32Array.from(edits, (e) => w.entry(e.x, e.y, e.z)), dirty: new Float64Array(0), entryAdded: new Float64Array(0),
-        entryRemoved: new Float64Array(0), refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, ...none,
+        entryRemoved: new Float64Array(0), refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0, ...none,
       };
     },
   };
@@ -554,16 +558,41 @@ function seamRig() {
   const path = createEditPath({ sim, coordinator, latency: createEditLatency(), now: () => 0, notices: { show() {}, hide() {} } });
   const shown: Array<[string, number]> = [];
   const history = createBlockHistory({
-    post: path.post, read: w.value.bind(w), pending: path.pending, settled: path.settled, notices: { show: (text, ms) => { shown.push([text, ms]); } },
+    post: path.post, read: w.value.bind(w), generated: w.generated.bind(w), pending: path.pending, settled: path.settled,
+    notices: { show: (text, ms) => { shown.push([text, ms]); } },
   });
   return {
-    w, shown, history,
-    /** A click breaking the stone at (x, y, z), recorded. */
-    dig: createActionPost({ post: path.post, record: history.record }),
+    w, posts, shown, history,
+    /** The page's action post: a click's, or a tool's with its kind, recorded. */
+    act: createActionPost({ post: path.post, record: history.record }),
+    /** An undo or a redo, answered. */
+    press: async (k: 'undo' | 'redo'): Promise<void> => {
+      history[k]();
+      await history.drained();
+    },
+    ticks: (n: number): void => {
+      for (let t = 0; t < n; t++) engine.tick();
+    },
     rest: (): void => {
-      for (let t = 0; t < 400 && engine.pendingCount() > 0; t++) engine.tick();
+      for (let t = 0; t < 2000 && engine.pendingCount() > 0; t++) engine.tick();
       expect(engine.pendingCount()).toBe(0);
     },
+  };
+}
+
+/**
+ * The history over the tick engine's water (SP7f, Review Focus 4): a corridor x 0 … 8 at y 1, z 0 in rock with a permanent
+ * source at x 0, its flow generated as far as x 3 only, as at a seam; stone over x 3, with air above it, and at
+ * (3, 1, 1).
+ */
+function seamRig() {
+  const w = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 16, d: 32 }, () => STONE);
+  for (let x = 1; x <= 8; x++) w.setBlock(x, 1, 0, AIR);
+  w.setBlock(3, 3, 0, AIR).setFluid(0, 1, 0, WATER_SOURCE);
+  w.generate();
+  for (let x = 4; x <= 7; x++) w.setFluid(x, 1, 0, 0);
+  return {
+    ...tickRig(w),
     /** The corridor's fluid bytes, x 1 … 8. */
     corridor: (): number[] => [1, 2, 3, 4, 5, 6, 7, 8].map((x) => w.value(x, 1, 0) & 0xFF),
   };
@@ -575,7 +604,7 @@ describe('undo beside a generated front that ran on (SP7f spec §7.4, Review Foc
   test('a block beside a seam is broken and the water runs on to its end; the undo puts the block back and that water stays', async () => {
     const r = seamRig();
     expect(r.corridor(), 'the seam').toEqual([17, 18, 19, 0, 0, 0, 0, 0]);
-    expect((await r.dig([dug(3, 2, 0)])).ok).toBe(true);
+    expect((await r.act([dug(3, 2, 0)])).ok).toBe(true);
     r.rest();
     expect(r.corridor()).toEqual([17, 18, 19, 20, 21, 22, 23, 0]);
     expect(r.w.value(3, 2, 0), 'the broken block\'s place is dry').toBe(AIR_V);
@@ -589,7 +618,7 @@ describe('undo beside a generated front that ran on (SP7f spec §7.4, Review Foc
 
   test('the water has come into the broken block\'s own place: the undo is refused with its notice', async () => {
     const r = seamRig();
-    expect((await r.dig([dug(3, 1, 1)])).ok).toBe(true);
+    expect((await r.act([dug(3, 1, 1)])).ok).toBe(true);
     r.rest();
     expect(r.w.value(3, 1, 1)).toBe((AIR << 8) | 20);
     expect(r.corridor()).toEqual([17, 18, 19, 20, 21, 22, 23, 0]);
@@ -734,6 +763,26 @@ describe('createActionPost (the page\'s recording post, SP5a spec §4.5; rulings
     await post([set(1, STONE_V, AIR_V)], 42.5);
     await post([set(1, STONE_V, AIR_V)]);
     expect(starts).toEqual([42.5, undefined]);
+  });
+
+  test('the tool given as the third argument is the step\'s mark, which `snapshot` and `restore` keep; without it the step has no key `tool` (SP7e §6.3)', async () => {
+    const r = rig();
+    const marked = r.act([set(1, STONE_V, AIR_V)], undefined, 'paste');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await marked).toMatchObject({ ok: true });
+    await r.action([set(2, STONE_V, AIR_V)]);
+    const paste = { edits: [{ x: 1, y: Y, z: 0, before: NO_ENTRY, after: STONE_V }], tool: 'paste' };
+    const click = { edits: [{ x: 2, y: Y, z: 0, before: NO_ENTRY, after: STONE_V }] };
+    const s = r.history.snapshot();
+    expect(s).toStrictEqual({ done: [paste, click], undone: [] });
+    expect(Object.keys(s.done[1]!)).toEqual(['edits']);
+    const again = r.fresh();
+    again.restore(s.done, s.done);
+    expect(again.snapshot()).toStrictEqual({ done: [paste, click], undone: [paste, click] });
+    // An undone step keeps its mark on the redo side.
+    await r.press('undo');
+    await r.press('undo');
+    expect(r.history.snapshot()).toStrictEqual({ done: [], undone: [click, paste] });
   });
 });
 
@@ -914,5 +963,309 @@ describe('the gather-take in the history (SP7d spec §9.3, D5, D23)', () => {
         expect(r.value(1, Y, 0)).toBe(F1);
       }
     }
+  });
+});
+
+describe('the undo and redo of a tool\'s step (SP7e spec §6.3)', () => {
+  const BLOCKS_UNDO = 'Can\'t undo there: the blocks changed';
+  const BLOCKS_REDO = 'Can\'t redo there: the blocks changed';
+  const PLANKS_V = val(OAK_PLANKS);
+  const TORCH_V = val(TORCH);
+  const SOURCE_V = AIR_V | WATER_SOURCE;
+  type Cell = readonly [number, number, number];
+  const cellsOf = (x0: number, y0: number, z0: number, w: number, h: number, d: number): Cell[] => {
+    const out: Cell[] = [];
+    for (let y = y0; y < y0 + h; y++) for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) out.push([x, y, z]);
+    return out;
+  };
+  /** A tool's edits: each cell set to `value`, expecting what it holds now, as `pasteBatch.ts` makes them. */
+  const toolEdits = (w: SimWorld, cells: readonly Cell[], value: (c: Cell) => number): Edit[] =>
+    cells.map((c) => ({ x: c[0], y: c[1], z: c[2], op: 'set', value: value(c), expect: w.value(...c), still: true, tool: true }));
+  const valuesOf = (w: SimWorld, cells: readonly Cell[]): number[] => cells.map((c) => w.value(...c));
+  const BOX = { x0: -16, y0: -8, z0: -16, w: 32, h: 16, d: 32 };
+  const ALL = cellsOf(BOX.x0, BOX.y0, BOX.z0, BOX.w, BOX.h, BOX.d);
+  /** Every cell of the world but `cells`. */
+  const others = (w: SimWorld, cells: readonly Cell[]): number[] => {
+    const own = new Set(cells.map((c) => c.join()));
+    return valuesOf(w, ALL.filter((c) => !own.has(c.join())));
+  };
+  const flat = (): SimWorld => createSimWorld(BOX, (y) => (y <= 0 ? STONE : AIR));
+  /** The plane x −3 … 3, z −3 … 3 at y 0, open at x 4 … 6 down to a floor at y −5; rock around both. */
+  const edged = (): SimWorld => {
+    const w = createSimWorld(BOX, () => STONE);
+    for (const c of cellsOf(-3, 1, -3, 10, 3, 7)) w.setBlock(...c, AIR);
+    for (const c of cellsOf(4, -4, -3, 3, 5, 7)) w.setBlock(...c, AIR);
+    return w;
+  };
+
+  test('pasted water on a slope runs: after 400 ticks some of it is below the edge, and none is lost (SP7e spec §6.1)', async () => {
+    const w = edged();
+    const r = tickRig(w);
+    const slab = cellsOf(-1, 1, -1, 3, 1, 3);
+    expect((await r.act(toolEdits(w, slab, () => SOURCE_V), undefined, 'paste')).ok).toBe(true);
+    expect(slab.every((c) => fluidFinite(w.value(...c) & 0xFF)), 'a pasted spring is small water').toBe(true);
+    r.ticks(400);
+    const below = cellsOf(4, -4, -3, 3, 4, 7);
+    expect(valuesOf(w, below).some((v) => fluidType(v & 0xFF) === FLUID_WATER), 'water below the edge').toBe(true);
+    expect(w.finiteEighths()).toBe(8 * slab.length);
+  });
+
+  test('1: a slab of water pasted on a plane with an edge runs off; the undo empties its 9 cells and leaves the water that ran', async () => {
+    const w = edged();
+    const r = tickRig(w);
+    const slab = cellsOf(-1, 1, -1, 3, 1, 3);
+    expect((await r.act(toolEdits(w, slab, () => SOURCE_V), undefined, 'paste')).ok).toBe(true);
+    expect(valuesOf(w, slab)).toEqual(slab.map(() => SOURCE_V | FLUID_FINITE));
+    r.rest();
+    expect(valuesOf(w, slab), 'the water ran').not.toEqual(slab.map(() => SOURCE_V | FLUID_FINITE));
+    const pit = cellsOf(4, -4, -3, 3, 4, 7);
+    expect(valuesOf(w, pit).some((v) => fluidType(v & 0xFF) === FLUID_WATER), 'water off the edge').toBe(true);
+    const ran = others(w, slab);
+    await r.press('undo');
+    expect(r.shown).toEqual([['Undo · blocks', 1500]]);
+    expect(valuesOf(w, slab)).toEqual(slab.map(() => AIR_V));
+    expect(others(w, slab), 'the water that ran').toEqual(ran);
+  });
+
+  test('2: a box cut from a lake of sources, which flows in; the undo gives the 18 cells their old bytes', async () => {
+    const w = createSimWorld(BOX, () => STONE);
+    for (const c of cellsOf(-5, -2, -5, 10, 3, 10)) w.setFluid(...c, WATER_SOURCE);
+    for (const c of cellsOf(-5, 1, -5, 10, 3, 10)) w.setBlock(...c, AIR);
+    w.classOf = () => CLASS_FINITE;
+    const r = tickRig(w);
+    const box = cellsOf(-1, -1, -1, 3, 2, 3);
+    const old = valuesOf(w, box);
+    expect(old).toEqual(box.map(() => SOURCE_V));
+    expect((await r.act(toolEdits(w, box, () => AIR_V), undefined, 'cut')).ok).toBe(true);
+    expect(valuesOf(w, box)).toEqual(box.map(() => AIR_V));
+    r.rest();
+    expect(valuesOf(w, box).some((v) => fluidType(v & 0xFF) === FLUID_WATER), 'the lake flowed in').toBe(true);
+    const lake = others(w, box);
+    await r.press('undo');
+    expect(r.shown).toEqual([['Undo · blocks', 1500]]);
+    expect(valuesOf(w, box)).toEqual(old);
+    expect(others(w, box)).toEqual(lake);
+  });
+
+  /** A 3 × 3 × 3 hut of planks at (−1 … 1, 1 … 3, −1 … 1) on the plane, a torch in the middle of its floor, air over it. */
+  const HUT = cellsOf(-1, 1, -1, 3, 3, 3);
+  const inHut = ([x, y, z]: Cell): number => (x !== 0 || z !== 0 || y === 3 ? PLANKS_V : y === 1 ? TORCH_V : AIR_V);
+  const hutRig = async () => {
+    const r = tickRig(flat());
+    const built = HUT.filter((c) => inHut(c) !== AIR_V);
+    expect((await r.act(toolEdits(r.w, built, inHut), undefined, 'paste')).ok).toBe(true);
+    expect(valuesOf(r.w, HUT)).toEqual(HUT.map(inHut));
+    return r;
+  };
+
+  test('3: a hut whose torch the water took: the undo is accepted, and the redo brings the hut back with its torch', async () => {
+    const r = await hutRig();
+    // The water that takes the torch's cell, written by hand.
+    r.w.write(0, 1, 0, AIR_V | packFluid(FLUID_WATER, 5, false, false, true));
+    await r.press('undo');
+    expect(valuesOf(r.w, HUT)).toEqual(HUT.map(() => AIR_V));
+    // Water in a cell that the undo left as generated: the redo accepts it too.
+    r.w.write(-1, 1, 0, AIR_V | packFluid(FLUID_WATER, 7, false, false, true));
+    await r.press('redo');
+    expect(valuesOf(r.w, HUT)).toEqual(HUT.map(inHut));
+    expect(r.shown).toEqual([['Undo · blocks', 1500], ['Redo · blocks', 1500]]);
+    expect([r.history.size, r.history.redoSize]).toEqual([1, 0]);
+    expect(r.posts.map((b) => b.every((e) => e.tool === true)), 'every batch marked').toEqual([true, true, true]);
+    expect(r.posts.slice(1).flat().some((e) => 'still' in e), 'an undo and a redo wake the fluid').toBe(false);
+  });
+
+  test('4: a wall block changed by hand, that step no longer in the history: the undo is refused, nothing is written and the step is dropped', async () => {
+    const r = await hutRig();
+    const [hut] = r.history.snapshot().done;
+    const click = { x: 1, y: 2, z: 0, op: 'set', looseFluid: true } as const;
+    expect((await r.act([{ ...click, value: AIR_V, expect: PLANKS_V }])).ok).toBe(true);
+    expect((await r.act([{ ...click, value: STONE_V, expect: AIR_V }])).ok).toBe(true);
+    r.history.restore([hut!], []);
+    const before = valuesOf(r.w, ALL);
+    await r.press('undo');
+    expect(r.shown).toEqual([[BLOCKS_UNDO, 4000]]);
+    expect(valuesOf(r.w, ALL)).toEqual(before);
+    expect([r.history.size, r.history.redoSize]).toEqual([0, 0]);
+  });
+
+  test('a cut above ground whose cells left no entry: planks put by hand in one of them refuse the undo, and the redo of a paste over such cells', async () => {
+    const r = tickRig(flat());
+    const cells = cellsOf(0, 1, 0, 2, 1, 2);
+    for (const c of cells) r.w.write(...c, DIRT_V);
+    expect((await r.act(toolEdits(r.w, cells, () => AIR_V), undefined, 'cut')).ok).toBe(true);
+    expect(r.history.snapshot().done[0]!.edits.map((e) => e.after)).toEqual(cells.map(() => NO_ENTRY));
+    r.w.write(1, 1, 1, PLANKS_V);
+    await r.press('undo');
+    expect(r.posts.at(-1)!.map((e) => [e.expect, e.generatedExpect])).toEqual(cells.map(() => [0, true]));
+    expect(valuesOf(r.w, cells)).toEqual([AIR_V, AIR_V, AIR_V, PLANKS_V]);
+    r.w.write(1, 1, 1, AIR_V);
+
+    expect((await r.act(toolEdits(r.w, cells, () => DIRT_V), undefined, 'paste')).ok).toBe(true);
+    await r.press('undo');
+    r.w.write(0, 1, 1, PLANKS_V);
+    await r.press('redo');
+    expect(valuesOf(r.w, cells)).toEqual([AIR_V, AIR_V, PLANKS_V, AIR_V]);
+    expect(r.shown).toEqual([[BLOCKS_UNDO, 4000], ['Undo · blocks', 1500], [BLOCKS_REDO, 4000]]);
+    expect([r.history.size, r.history.redoSize]).toEqual([0, 0]);
+  });
+
+  test('a refused tool\'s step says "the blocks changed" where water or lava came too', async () => {
+    for (const fluid of [packFluid(FLUID_WATER, 3), LAVA_SOURCE]) {
+      const r = await hutRig();
+      // A wall taken by hand and the fluid in its place: a click's step would name the fluid.
+      r.w.write(1, 1, 0, AIR_V | fluid);
+      await r.press('undo');
+      expect(r.shown).toEqual([[BLOCKS_UNDO, 4000]]);
+      expect(r.history.size).toBe(0);
+    }
+  });
+});
+
+describe('a click\'s step names what came: lava, or rock (SP7e spec §6.3)', () => {
+  const COBBLE_V = val(COBBLESTONE);
+  const PLANKS_V = val(OAK_PLANKS);
+  const LAVA_V = AIR_V | LAVA_SOURCE;
+  /** A bucket's water in air: `AIR << 8 | 144`. */
+  const POURED_V = AIR_V | 144;
+  const BLOCKS_UNDO = 'Can\'t undo there: the blocks changed';
+  const BLOCKS_REDO = 'Can\'t redo there: the blocks changed';
+  const now = (r: ReturnType<typeof rig>, v: number): void => { r.entries.set(r.key(1, Y, 0), v); };
+
+  test('the wording', () => {
+    expect([LAVA_MOVED_UNDO, LAVA_MOVED_REDO, TURNED_TO_ROCK_UNDO, TURNED_TO_ROCK_REDO]).toEqual([
+      'Can\'t undo there: the lava has moved', 'Can\'t redo there: the lava has moved',
+      'Can\'t undo there: it turned to rock', 'Can\'t redo there: it turned to rock',
+    ]);
+  });
+
+  test('a click\'s cell that now holds lava: `LAVA_MOVED_UNDO`; the redo the same', async () => {
+    const r = rig();
+    r.gen.set(r.key(1, Y, 0), STONE_V);
+    await r.action([set(1, AIR_V, STONE_V)]);
+    now(r, LAVA_V);
+    await r.press('undo');
+    // A block placed in the dug cell, undone; then the lava comes.
+    now(r, AIR_V);
+    await r.action([set(1, PLANKS_V, AIR_V)]);
+    await r.press('undo');
+    now(r, LAVA_V);
+    await r.press('redo');
+    expect(r.shown).toEqual([[LAVA_MOVED_UNDO, 4000], ['Undo · blocks', 1500], [LAVA_MOVED_REDO, 4000]]);
+    expect(r.value(1, Y, 0)).toBe(LAVA_V);
+    expect([r.history.size, r.history.redoSize]).toEqual([0, 0]);
+  });
+
+  test('lava that came back into a cell its take left as generated refuses the undo before anything is posted; so for a pour\'s redo', async () => {
+    const r = rig();
+    now(r, LAVA_V);
+    await r.action([set(1, AIR_V, LAVA_V)]);
+    expect(r.history.snapshot().done[0]!.edits[0]).toMatchObject({ before: LAVA_V, after: NO_ENTRY });
+    now(r, LAVA_V);
+    await r.press('undo');
+    expect(r.posts).toHaveLength(1);
+    r.entries.clear();
+    await r.action([set(1, LAVA_V, AIR_V)]);
+    await r.press('undo');
+    now(r, LAVA_V);
+    await r.press('redo');
+    expect(r.posts).toHaveLength(3);
+    expect(r.shown).toEqual([[LAVA_MOVED_UNDO, 4000], ['Undo · blocks', 1500], [LAVA_MOVED_REDO, 4000]]);
+  });
+
+  test('(a) a pour whose water turned to cobblestone: `TURNED_TO_ROCK_UNDO`; undone, then cobblestone there: `TURNED_TO_ROCK_REDO`, nothing posted', async () => {
+    for (const press of ['undo', 'redo'] as const) {
+      const r = rig();
+      await r.action([set(1, POURED_V, AIR_V)]);
+      if (press === 'redo') await r.press('undo');
+      now(r, COBBLE_V);
+      const n = r.posts.length;
+      await r.press(press);
+      expect(r.shown.at(-1)).toEqual([press === 'undo' ? TURNED_TO_ROCK_UNDO : TURNED_TO_ROCK_REDO, 4000]);
+      expect(r.posts.length - n).toBe(press === 'undo' ? 1 : 0);
+      expect(r.value(1, Y, 0)).toBe(COBBLE_V);
+      expect([r.history.size, r.history.redoSize]).toEqual([0, 0]);
+    }
+  });
+
+  test('(b) a take of poured water, its cell now cobblestone: `TURNED_TO_ROCK_UNDO`, nothing posted; undone, then cobblestone there: `TURNED_TO_ROCK_REDO`', async () => {
+    for (const press of ['undo', 'redo'] as const) {
+      const r = rig();
+      now(r, POURED_V);
+      await r.action([set(1, AIR_V, POURED_V)]);
+      expect(r.history.snapshot().done[0]!.edits[0]).toMatchObject({ before: POURED_V, after: NO_ENTRY });
+      if (press === 'redo') await r.press('undo');
+      now(r, COBBLE_V);
+      const n = r.posts.length;
+      await r.press(press);
+      expect(r.shown.at(-1)).toEqual([press === 'undo' ? TURNED_TO_ROCK_UNDO : TURNED_TO_ROCK_REDO, 4000]);
+      expect(r.posts.length - n).toBe(press === 'undo' ? 0 : 1);
+      expect(r.value(1, Y, 0)).toBe(COBBLE_V);
+    }
+  });
+
+  test('(b) with cobblestone the generated block, or the generated value not known: no rock notice', async () => {
+    const r = rig();
+    r.gen.set(r.key(1, Y, 0), COBBLE_V);
+    now(r, POURED_V);
+    await r.action([set(1, COBBLE_V, POURED_V)]);
+    expect(r.history.snapshot().done[0]!.edits[0]).toMatchObject({ before: POURED_V, after: NO_ENTRY });
+    await r.press('undo');
+    expect(r.shown).toEqual([['Undo · blocks', 1500]]);
+    expect(r.value(1, Y, 0)).toBe(POURED_V);
+
+    for (const gen of [{}, { generated: () => -1 }]) {
+      const u = rig();
+      const h = u.fresh(gen);
+      h.record({ edits: [{ x: 1, y: Y, z: 0, before: POURED_V, after: NO_ENTRY }] });
+      now(u, COBBLE_V);
+      h.undo();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(u.shown).toEqual([['Undo · blocks', 1500]]);
+    }
+  });
+
+  test('(c) a broken generated block, its cell now cobblestone: the blocks changed', async () => {
+    const r = rig();
+    r.gen.set(r.key(1, Y, 0), DIRT_V);
+    await r.action([set(1, AIR_V, DIRT_V)]);
+    now(r, COBBLE_V);
+    await r.press('undo');
+    expect(r.shown).toEqual([[BLOCKS_UNDO, 4000]]);
+  });
+
+  test('(d) a block placed in a dug cell, undone, then cobblestone there: the redo says the blocks changed', async () => {
+    const r = rig();
+    r.gen.set(r.key(1, Y, 0), STONE_V);
+    now(r, AIR_V);
+    await r.action([set(1, PLANKS_V, AIR_V)]);
+    expect(r.history.snapshot().done[0]!.edits[0]).toMatchObject({ before: AIR_V, after: PLANKS_V });
+    await r.press('undo');
+    now(r, COBBLE_V);
+    await r.press('redo');
+    expect(r.shown).toEqual([['Undo · blocks', 1500], [BLOCKS_REDO, 4000]]);
+  });
+
+  test('water that came into a cell a pour\'s undo left dry refuses the redo before anything is posted', async () => {
+    const r = rig();
+    await r.action([set(1, POURED_V, AIR_V)]);
+    await r.press('undo');
+    now(r, AIR_V | 0x95);
+    await r.press('redo');
+    expect(r.posts).toHaveLength(2);
+    expect(r.shown).toEqual([['Undo · blocks', 1500], [WATER_MOVED_REDO, 4000]]);
+    expect(r.value(1, Y, 0)).toBe(AIR_V | 0x95);
+  });
+
+  test('a take that left part of an untouched lake\'s water, undone: the generated water there is not water that came, so the redo is accepted', async () => {
+    const r = rig();
+    const LAKE_V = AIR_V | WATER_SOURCE;
+    r.gen.set(r.key(1, Y, 0), LAKE_V);
+    await r.action([set(1, AIR_V | 0x95, LAKE_V)]);
+    expect(r.history.snapshot().done[0]!.edits[0]).toMatchObject({ before: NO_ENTRY, after: AIR_V | 0x95 });
+    await r.press('undo');
+    expect(r.value(1, Y, 0)).toBe(LAKE_V);
+    await r.press('redo');
+    expect(r.shown).toEqual([['Undo · blocks', 1500], ['Redo · blocks', 1500]]);
+    expect(r.value(1, Y, 0)).toBe(AIR_V | 0x95);
   });
 });

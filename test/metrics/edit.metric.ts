@@ -14,7 +14,7 @@ import { createWorkerPool } from '../../src/engine/workerPool';
 import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
 import { createDiffStore } from '../../src/sim/diffStore';
-import { applyEdits, createEditScratch, type Edit } from '../../src/sim/edits';
+import { applyEdits, createEditScratch, MAX_STEP_EDITS, type Edit } from '../../src/sim/edits';
 import { createEditLatency } from '../../src/ui/world/editLatency';
 import { createEditPath } from '../../src/ui/world/editPath';
 import { createMemorySimHandler } from '../../src/workers/simHandler';
@@ -25,6 +25,7 @@ import { inProcessWorker } from '../harness/inProcessPool';
 import { inProcessSimWorker } from '../harness/inProcessSim';
 import { freshLightMismatches } from '../harness/lightCheck';
 import { currentTier, metricTest } from '../harness/metric';
+import { dryPasteRun, sealedPasteRun, type PasteFigures } from '../harness/pasteRun';
 import { referenceLight } from '../harness/refs';
 import { genRegion } from '../harness/region';
 import { testRng } from '../harness/stats';
@@ -65,7 +66,9 @@ import { undoRunOf, type UndoRun } from '../harness/undoRun';
  * - **Recorded:** per tier the edit and batch counts, the relight's p50 and p95 (ms, the sim's `relightMs`), the
  *   comparison time, E5's frames and its edit drops.
  * - **The heavy reads** (SP7e; no gate): figures written to `.out/<name>.recorded.json`, run only with the environment
- *   variable `READ_EDIT=1` or on the full tier, so CI's quick job does not grow: an undo's time (`undoRun.ts`).
+ *   variable `READ_EDIT=1` or on the full tier, so CI's quick job does not grow: an undo's time (`undoRun.ts`), and the
+ *   two largest pastes (`pasteRun.ts`), which must meet the spec's rule (§14): away from fluid it schedules nothing, and
+ *   the Chrome bench's own, still water sealed in rock, writes nothing and rests in the bench's wait.
  */
 const MiB = 1 << 20;
 const TIER = currentTier();
@@ -545,4 +548,31 @@ test.runIf(READ_EDIT)('recorded: an undo over 9 and 22 columns, dry and beside w
   mkdirSync('test/metrics/.out', { recursive: true });
   writeFileSync('test/metrics/.out/undo.recorded.json', JSON.stringify(out, null, 2));
   for (const r of Object.values(out)) expect(r.edits).toBeGreaterThan(0);
+}, 300_000);
+
+/** The largest pastes' figures, each test's own, written whole after each. */
+const pastes: Record<string, PasteFigures> = {};
+const recordPaste = (name: string, figures: PasteFigures): void => {
+  pastes[name] = figures;
+  mkdirSync('test/metrics/.out', { recursive: true });
+  writeFileSync('test/metrics/.out/paste.recorded.json', JSON.stringify(pastes, null, 2));
+};
+
+test.runIf(READ_EDIT)('recorded: the largest dry paste', async () => {
+  const r = await dryPasteRun();
+  recordPaste('dry', r);
+  expect(r.edits).toBe(MAX_STEP_EDITS);
+  // Not 0: the wake test is wrong, and nothing is built on it before it is mended (SP7e spec §14).
+  expect(r.scheduled).toBe(0);
+}, 300_000);
+
+test.runIf(READ_EDIT)('recorded: the largest sealed paste', async () => {
+  const r = await sealedPasteRun();
+  recordPaste('sealed', r);
+  expect(r.edits).toBe(MAX_STEP_EDITS);
+  expect([r.changed, r.pending, r.parked]).toEqual([0, 0, 0]);
+  expect(r.updates).toBeGreaterThanOrEqual(MAX_STEP_EDITS);
+  // The box's 32,768 cells and the 10,240 round them, each once.
+  expect(r.updates).toBeLessThanOrEqual(43_008);
+  expect(r.ticks).toBeLessThanOrEqual(600);
 }, 300_000);

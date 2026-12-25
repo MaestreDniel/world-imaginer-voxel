@@ -105,9 +105,16 @@ export interface HistoryEdit {
   after: number;
 }
 
-/** One step of a history side: its edits, in the order they were applied. */
+/** The selection tool's action that made a step (SP7e spec §6.3). */
+export type ToolKind = 'paste' | 'cut' | 'move';
+
+/**
+ * One step of a history side: its edits, in the order they were applied, and the tool that made it (SP7e spec §6.3: its
+ * undo accepts that fluid moved in its cells). A click's step, and one saved before SP7e, has no key `tool`.
+ */
 export interface HistoryStep {
   edits: HistoryEdit[];
+  readonly tool?: ToolKind;
 }
 
 /**
@@ -124,7 +131,7 @@ export interface HistoryRecord {
 
 /**
  * The `history` record from `wi10` v2 (SP5c spec §5, D28's lever 3): each side's step ids, oldest first; step `id` is
- * the `historySteps` record under `[worldId, id]`, `{edits}`.
+ * the `historySteps` record under `[worldId, id]`, `{edits}`, with `tool` when a tool made it.
  */
 export interface HistoryIndex {
   worldId: string;
@@ -132,10 +139,11 @@ export interface HistoryIndex {
   undone: number[];
 }
 
-/** A step as a flush or a backup posts it: its id in `historySteps` and its edits. */
+/** A step as a flush or a backup posts it: its id in `historySteps`, its edits and its tool's mark. */
 export interface IdStep {
   readonly id: number;
   readonly edits: readonly HistoryEdit[];
+  readonly tool?: ToolKind;
 }
 
 /**
@@ -417,7 +425,17 @@ function historyValue(v: unknown, to: Int32Array | null): number {
   return r >>> 8 < REGISTRY.stateCount ? r : -1;
 }
 
-/** A step with every edit inside the world (the window, `yInWorld`, integer coordinates) and valid values, or null. */
+/** Every `ToolKind` (a record, so a new tool cannot be left out of `normalizeStep`). */
+const TOOL_KINDS: Readonly<Record<ToolKind, true>> = Object.freeze({ paste: true, cut: true, move: true });
+const isToolKind = (v: unknown): v is ToolKind => typeof v === 'string' && Object.hasOwn(TOOL_KINDS, v);
+
+/** `s`' mark, to spread into a step built again from its edits: no key `tool` when it has none (SP7e spec §6.3). */
+const markOf = (s: { readonly tool?: ToolKind }): { readonly tool?: ToolKind } => (s.tool === undefined ? {} : { tool: s.tool });
+
+/**
+ * A step with every edit inside the world (the window, `yInWorld`, integer coordinates) and valid values, or null. An
+ * unknown `tool` is dropped, not its step.
+ */
 function normalizeStep(raw: unknown, to: Int32Array | null): HistoryStep | null {
   if (!isObj(raw) || !Array.isArray(raw['edits']) || raw['edits'].length === 0) return null;
   const edits: HistoryEdit[] = [];
@@ -430,7 +448,8 @@ function normalizeStep(raw: unknown, to: Int32Array | null): HistoryStep | null 
     if (before < 0 || after < 0) return null;
     edits.push({ x: noNegZero(x), y: noNegZero(y), z: noNegZero(z), before, after });
   }
-  return { edits };
+  const tool = raw['tool'];
+  return isToolKind(tool) ? { edits, tool } : { edits };
 }
 
 /** A stored step id: an integer in 0 … `STEP_ID_LIMIT` − 1. */
@@ -523,7 +542,7 @@ export function normalizeHistory(
 // ---------------------------------------------------------------- the history's records (SP5c D28's lever 3)
 
 /** A step as the history's sides hold it (the block history's `BlockStep`, a `HistoryStep`). */
-type AnyStep = { readonly edits: readonly HistoryEdit[] };
+type AnyStep = { readonly edits: readonly HistoryEdit[]; readonly tool?: ToolKind };
 
 /**
  * The page's step ids (SP5c spec §5, D28's lever 3): each step keeps one id for as long as it lives (by identity), a new
@@ -542,10 +561,10 @@ export function createStepIds(seed: HistoryIds | null): StepIds {
   const records = new WeakMap<object, IdStep>();
   const stored = new Set<number>(seed?.stored ?? []);
   let next = seed?.next ?? 0;
-  if (seed !== null) for (const [step, id] of seed.of) records.set(step, { id, edits: (step as AnyStep).edits });
+  if (seed !== null) for (const [step, id] of seed.of) records.set(step, { id, edits: (step as AnyStep).edits, ...markOf(step as AnyStep) });
   const recordOf = (step: AnyStep): IdStep => {
     let r = records.get(step);
-    if (r === undefined) records.set(step, (r = { id: next++, edits: step.edits.slice() }));
+    if (r === undefined) records.set(step, (r = { id: next++, edits: step.edits.slice(), ...markOf(step) }));
     return r;
   };
   return {
@@ -574,7 +593,7 @@ export function writeRecord(w: HistoryWrite): HistoryRecord {
   const byId = new Map(w.steps.map((s) => [s.id, s]));
   const side = (ids: readonly number[]): HistoryStep[] => ids.flatMap((id) => {
     const s = byId.get(id);
-    return s === undefined ? [] : [{ edits: [...s.edits] }];
+    return s === undefined ? [] : [{ edits: [...s.edits], ...markOf(s) }];
   });
   return { worldId: w.worldId, done: side(w.done), undone: side(w.undone) };
 }
@@ -586,7 +605,7 @@ export function writeRecord(w: HistoryWrite): HistoryRecord {
  */
 export function historyOps(worldId: string, w: HistoryWrite): WriteOp[] {
   const ops: WriteOp[] = [];
-  for (const s of w.steps) ops.push({ op: 'put', store: 'historySteps', key: [worldId, s.id], value: { edits: s.edits } });
+  for (const s of w.steps) ops.push({ op: 'put', store: 'historySteps', key: [worldId, s.id], value: { edits: s.edits, ...markOf(s) } });
   const live = [...w.done, ...w.undone].sort((a, b) => a - b);
   let lower = 0;
   for (const id of live) {
@@ -644,7 +663,7 @@ export function migrateHistoryFluid(steps: readonly HistoryStep[]): HistoryStep[
       changed = true;
       return { ...e, before, after };
     });
-    return changed ? { edits } : s;
+    return changed ? { edits, ...markOf(s) } : s;
   });
 }
 

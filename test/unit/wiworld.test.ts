@@ -155,6 +155,18 @@ describe('.wiworld export → import (SP5b spec §2.4, D15, D23, E2)', () => {
     expect(wiworldHash({ ...src, state: { ...src.state, places: src.state.places.slice(1) } })).not.toBe(wiworldHash(src));
   });
 
+  test('a world with a tool\'s step, exported and imported, keeps the step\'s mark; a plain step has none (SP7e §6.3)', async () => {
+    const kv = createMemoryKV();
+    const src = sourceDump();
+    const [a, b] = src.history!.done;
+    const history: HistoryRecord = { ...src.history!, done: [{ ...a!, tool: 'cut' }, b!], undone: [{ ...src.history!.undone[0]!, tool: 'move' }] };
+    const r = await importInto(kv, await writeWiworld({ ...src, history }));
+    expect(r.ok).toBe(true);
+    const back = await createSaves(kv).readAll('imported');
+    expect(back!.history).toStrictEqual({ ...history, worldId: 'imported' });
+    expect(back!.history!.done.map((s) => Object.keys(s).sort())).toEqual([['edits', 'tool'], ['edits']]);
+  });
+
   test('the file\'s content: "WI10", `version` 2, the header as canonical JSON (the record without `id`, the state without `worldId`), then the records by colKey', async () => {
     const src = sourceDump();
     const raw = await unzip(await writeWiworld({ ...src, cols: [...src.cols].reverse() }));

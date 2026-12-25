@@ -967,6 +967,70 @@ describe('the history step by step: `historySteps` (wi10 v2; SP5c spec §5, D28\
   });
 });
 
+describe('a tool\'s step keeps its mark (SP7e spec §6.3)', () => {
+  const COMPLETE = { status: 'complete', errorName: null };
+  const cut = { ...step({ x: 1 }), tool: 'cut' as const };
+  const plain = step({ x: 2 });
+  const history = (done: unknown[], undone: unknown[] = []) => normalizeHistory({ worldId: WORLD, done, undone }, WORLD, null);
+
+  test('`normalizeStep` keeps the mark; an unknown value drops the mark, not the step; a step with none has no key `tool`', () => {
+    for (const tool of ['paste', 'cut', 'move'] as const) expect(history([{ ...plain, tool }]).history.done).toStrictEqual([{ ...plain, tool }]);
+    for (const tool of ['fill', 'toString', '', 1, null, undefined]) {
+      const r = history([{ ...plain, tool }]);
+      expect(r.history.done, String(tool)).toStrictEqual([plain]);
+      expect(r.dropped).toBe(0);
+    }
+    expect(Object.keys(history([plain]).history.done[0]!)).toEqual(['edits']);
+  });
+
+  test('`createStepIds` posts the mark of a step it opened with (its first records) and of a new one (`recordOf`)', () => {
+    const r = history([cut, plain]);
+    expect(createStepIds(r.ids).write(WORLD, r.history.done, [], true).steps).toStrictEqual([{ id: 0, ...cut }, { id: 1, ...plain }]);
+    expect(createStepIds(null).write(WORLD, [cut], [plain], true).steps).toStrictEqual([{ id: 0, ...cut }, { id: 1, ...plain }]);
+  });
+
+  test('`writeRecord` gives the mark back', () => {
+    const h: HistoryRecord = { worldId: WORLD, done: [cut, plain], undone: [{ ...plain, tool: 'move' }] };
+    expect(writeRecord(wholeWrite(h))).toStrictEqual(h);
+  });
+
+  test('`historyOps` stores the mark in the step\'s record', () => {
+    const puts = historyOps(WORLD, wholeWrite({ worldId: WORLD, done: [cut], undone: [plain] })).filter((o) => o.op === 'put' && o.store === 'historySteps');
+    expect(puts.map((o) => (o as { value: unknown }).value)).toStrictEqual([cut, plain]);
+  });
+
+  test('`migrateHistoryFluid` keeps the mark, both when it changes the step and when it does not', () => {
+    const water = { edits: [edit({ after: (AIR << 8) | 0x10 })] };
+    const finite = { edits: [edit({ after: (AIR << 8) | 0x90 })] };
+    expect(migrateHistoryFluid([{ ...water, tool: 'paste' }, cut, water, plain])).toStrictEqual([{ ...finite, tool: 'paste' }, cut, finite, plain]);
+  });
+
+  test('the whole trip: a flush, a reload, a flush of the reloaded history and a backup keep a marked and a plain step', async () => {
+    const kv = createMemoryKV();
+    const saves = createSaves(kv);
+    expect(await saves.create(world(WORLD), newState(WORLD, BOUNDS))).toEqual(COMPLETE);
+    expect(await kv.write(historyOps(WORLD, createStepIds(null).write(WORLD, [cut, plain], [], false)))).toEqual(COMPLETE);
+    const open = async (id: string) => {
+      const o = await saves.readOpen(id);
+      return normalizeHistory(o.history, id, null, o.steps);
+    };
+    const first = await open(WORLD);
+    expect(first.history).toStrictEqual({ worldId: WORLD, done: [cut, plain], undone: [] });
+    // The plain step undone, a move added: only the move's record is new, and the stored ones stay.
+    const move = { ...step({ x: 3 }), tool: 'move' as const };
+    const w = createStepIds(first.ids).write(WORLD, [first.history.done[0]!, move], [first.history.done[1]!], false);
+    expect(w.steps).toStrictEqual([{ id: 2, ...move }]);
+    expect(await kv.write(historyOps(WORLD, w))).toEqual(COMPLETE);
+    const second = await open(WORLD);
+    expect(second.history).toStrictEqual({ worldId: WORLD, done: [cut, move], undone: [plain] });
+    // The backup copy: every step, under the copy's id.
+    const copy = createStepIds(second.ids).write('w2', second.history.done, second.history.undone, true);
+    expect(await kv.write(copyOps(world('w2'), newState('w2', BOUNDS), copy, []))).toEqual(COMPLETE);
+    expect((await open('w2')).history).toStrictEqual({ worldId: 'w2', done: [cut, move], undone: [plain] });
+    expect((await saves.readAll('w2'))!.history).toStrictEqual({ worldId: 'w2', done: [cut, move], undone: [plain] });
+  });
+});
+
 describe('openSaves (§3.8, D14; ruling P36)', () => {
   test('`openSaves` of a throwing or rejecting `open` → null; of a resolving one → a `Saves` over that KV', async () => {
     expect(await openSaves(() => { throw new ReferenceError('indexedDB is not defined'); })).toBeNull();

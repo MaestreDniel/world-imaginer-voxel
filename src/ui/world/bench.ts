@@ -74,10 +74,10 @@
  * fix the clock (and walk) and hold the scene's pose; a scene the edit path refuses publishes `{ route, error }`.
  *
  * `&legs=<unit>` (SP7d spec §6.2, D10; `BENCH_UNIT_LEGS`, taken by `measureChrome.ts --legs`, one fresh page per unit):
- * the page waits for a quiet sim (`simQuiet` on its last `ticked`, none once no post came for `BENCH_QUIET_SPAN_MS`;
- * at most `BENCH_QUIET.maxS`), then runs that unit's legs alone and publishes the same JSON with `unit` set (the legs it
- * did not run hold no frame). A leg run is for development, diagnosis and the sentinels: no gated cell is ever read
- * from it (G1 refuses it).
+ * the page waits for a quiet sim (`simQuiet` on its last `ticked`, none once no post came for `BENCH_QUIET_SPAN_MS`,
+ * and on the sim's queue; at most `BENCH_QUIET.maxS`), then runs that unit's legs alone and publishes the same JSON
+ * with `unit` set (the legs it did not run hold no frame). A leg run is for development, diagnosis and the sentinels:
+ * no gated cell is ever read from it (G1 refuses it).
  *
  * The enter bench `?bench=enter` (SP5b spec §6.2, D28; `mountEnterBench`) measures entering a saved world against the
  * same world opened unsaved at the same pose. Its setup page deletes `BENCH_DB`, writes a world (seed 42, the default
@@ -494,9 +494,9 @@ export const BENCH_QUIET = { maxS: 30 } as const;
  * approval II), at the frame the disc is found revealed its box is written through the page's edit path (the L10 hooks'
  * `post`: one batch of `MAX_STEP_EDITS` exact `set`s to finite water, `(AIR << 8) | WATER_SOURCE | FLUID_FINITE`,
  * `expect` the voxel's value now (`read`), `still` as the page's paste writes them, `pasteBatch.ts`), the camera at the
- * pose; once the batch is accepted the quiet-sim barrier (`simQuiet` on the page's last `ticked`) is awaited, both
- * within `BENCH_QUIET.maxS` s of the post (frames not counted; a paste refused, or not accepted and quiet by then, is
- * named in `timedOut` as `'paste'` and ends the script). At the measured start (the flood's first
+ * pose; once the batch is accepted the quiet-sim barrier (`simQuiet`: the page's last `ticked`, the sim's queue) is
+ * awaited, both within `BENCH_QUIET.maxS` s of the post (frames not counted; a paste refused, or not accepted and quiet
+ * by then, is named in `timedOut` as `'paste'` and ends the script). At the measured start (the flood's first
  * frame) the rim voxel is broken through the page's edit path (AIR, no fluid, a click's edit); then `floodS` s flying a
  * circle of `loopRadius` blocks at `loopSpeed` blocks/s at the pose's y, the eye facing the rim's centre (yaw and pitch)
  * at every point (plan: the circle passes through the pose, its centre `loopRadius` farther from the rim's column along
@@ -610,20 +610,22 @@ export function parseBenchLegs(raw: string | null): BenchUnit | null | { readonl
 
 /**
  * The quiet span of the barrier's hook (SP7d spec §6.2; Task 8's review I-1), in ms: the sim posts a `ticked` only
- * after a tick committed changes (never a closing quiet one), so the page's hook reads null (quiet) once no post came
- * for this long. A working sim commits a water step every `REVEAL_TICKS_WATER` ticks (250 ms) and posts within
- * `SIM_POST_MS` of it; 2,000 ms also covers about two full-window searches of held ticks (48 × 48 × 384 voxels at
- * `SIM_SEARCH_VISITS` a tick), which commit nothing.
+ * after a tick committed changes or emptied its queue, and either post may carry busy ticks, so the page's hook reads
+ * null once no post came for this long. A queue that runs for longer without a change posts nothing either: the barrier
+ * reads its count too (`BenchWorld.simPending`, SP7e spec §14). A working sim commits a water step every
+ * `REVEAL_TICKS_WATER` ticks (250 ms) and posts within `SIM_POST_MS` of it; 2,000 ms also covers about two full-window
+ * searches of held ticks (48 × 48 × 384 voxels at `SIM_SEARCH_VISITS` a tick), which commit nothing.
  */
 export const BENCH_QUIET_SPAN_MS = 2000;
 
 /**
  * The quiet-sim barrier's test (SP7d spec §6.2: nothing due in the sim and the since-post window closed), on the page's
- * last `ticked`: true when none arrived (the page's hook also reads none once no post came for `BENCH_QUIET_SPAN_MS`),
- * or when it carried no updates, no deferrals and no busy tick.
+ * last `ticked` and the newest count of the sim's queue: false while `pending` is not 0 (SP7e spec §14), else true when
+ * no `ticked` arrived (the page's hook also reads none once no post came for `BENCH_QUIET_SPAN_MS`), or when it carried
+ * no updates, no deferrals and no busy tick.
  */
-export function simQuiet(last: Pick<TickedMsg, 'updates' | 'deferred' | 'busyMs'> | null): boolean {
-  return last === null || (last.updates === 0 && last.deferred === 0 && last.busyMs.length === 0);
+export function simQuiet(last: Pick<TickedMsg, 'updates' | 'deferred' | 'busyMs'> | null, pending: number): boolean {
+  return pending === 0 && (last === null || (last.updates === 0 && last.deferred === 0 && last.busyMs.length === 0));
 }
 
 /** The camera's pose: blocks, and degrees (ruling P42). */
@@ -3290,10 +3292,15 @@ export interface BenchWorld {
   readonly flood?: BenchFloodHooks;
   /**
    * The page's last `ticked` (SP7d spec §6.2), null before the first and once none came for `BENCH_QUIET_SPAN_MS` (the
-   * sim posts only with changes): a unit page's quiet-sim barrier reads it (`simQuiet`). Absent, no `ticked` ever
-   * arrives (the barrier passes at once).
+   * sim posts only with changes, or at its queue's end): the quiet-sim barrier reads it (`simQuiet`). Absent, no `ticked`
+   * ever arrives.
    */
   lastTicked?(): Pick<TickedMsg, 'updates' | 'deferred' | 'busyMs'> | null;
+  /**
+   * The sim's queue as the page last heard it, in a `ticked` or an `edited` reply (SP7e spec §14): the barrier waits
+   * until it is 0. Absent: 0.
+   */
+  simPending?(): number;
   /** The review scenes' clock (SP5a spec §6.5): fixed at `hours` (0 … 24) and paused. */
   setTime(hours: number): void;
   /** The review scenes' mode (SP5a spec §6.5): F's path (`toggleMode`, the near plane) when the mode differs. */
@@ -3329,10 +3336,11 @@ export interface BenchWorld {
  * (`&sim=rd`, bench only) tells the page to run its reveal manager at the RD. The page writes each
  * rendered frame into
  * `record` (`createBenchRecorder`). `fail` ends the script with an error (a failure after the reveal), once. A unit page
- * (`legs`, SP7d spec §6.2) first waits for `simQuiet(lastTicked())` (rows of no leg; past `BENCH_QUIET.maxS` it
- * publishes the error and ends), then runs its unit's legs alone: L0-L6 the timed script from the camera's place; L7-L14
- * the teleport to the timed script's end pose and its disc's reveal (rows of no leg), then L7 on as after L6, ending
- * after L14; LW, LR and L15 each its own leg from its own start (LW with nothing of L14's to undo), ending after it.
+ * (`legs`, SP7d spec §6.2) first waits for `simQuiet(lastTicked(), simPending())` (rows of no leg; past
+ * `BENCH_QUIET.maxS` it publishes the error and ends), then runs its unit's legs alone: L0-L6 the timed script from the
+ * camera's place; L7-L14 the teleport to the timed script's end pose and its disc's reveal (rows of no leg), then L7 on
+ * as after L6, ending after L14; LW, LR and L15 each its own leg from its own start (LW with nothing of L14's to undo),
+ * ending after it.
  */
 export interface BenchDriver {
   readonly record: BenchRecord;
@@ -3525,6 +3533,7 @@ export function createBenchDriver(o: {
   const unitLast = unit === null ? -1 : ALL_LEGS.findIndex((l) => l.name === BENCH_UNIT_LEGS[unit][BENCH_UNIT_LEGS[unit].length - 1]);
   let quietFromS = Number.NaN;
   let lastTicked: NonNullable<BenchWorld['lastTicked']> | null = null;
+  let simPending: NonNullable<BenchWorld['simPending']> | null = null;
   // The first frame at which the page's last `ticked` was not null (s; null before), read on every frame of a unit page.
   let firstTickedS: number | null = null;
   let unitFromS = unit === null ? 0 : Number.POSITIVE_INFINITY;
@@ -4786,7 +4795,7 @@ export function createBenchDriver(o: {
         }
       }
       // The paste phase: its reply, then the quiet-sim barrier, both within `BENCH_QUIET.maxS` of the post.
-      if (paste !== null && (floodPasteAccepted !== true || !simQuiet(lastTicked?.() ?? null))) {
+      if (paste !== null && (floodPasteAccepted !== true || !simQuiet(lastTicked?.() ?? null, simPending?.() ?? 0))) {
         if (floodPasteAccepted !== false && tS - floodTimes[L15_PASTE]! < BENCH_QUIET.maxS - XRAY_EPS_S) return true;
         floodTimedOut.push('paste');
         floodTimes[L15_END] = tS;
@@ -4988,7 +4997,7 @@ export function createBenchDriver(o: {
     if (firstTickedS === null && (lastTicked?.() ?? null) !== null) firstTickedS = tS;
     if (unitFromS === Number.POSITIVE_INFINITY) {
       if (Number.isNaN(quietFromS)) quietFromS = tS;
-      if (!simQuiet(lastTicked?.() ?? null)) {
+      if (!simQuiet(lastTicked?.() ?? null, simPending?.() ?? 0)) {
         if (tS - quietFromS >= BENCH_QUIET.maxS) return unitFail(`the sim was not quiet within ${BENCH_QUIET.maxS} s`);
         writeRow(UNIT_WAIT, tS);
         return capped(BENCH_RD);
@@ -5054,6 +5063,7 @@ export function createBenchDriver(o: {
     },
     bind(world) {
       lastTicked = world.lastTicked === undefined ? null : () => world.lastTicked!();
+      simPending = world.simPending === undefined ? null : () => world.simPending!();
       rdMax = world.rdMax;
       heightAt = (x, z) => world.heightAt(x, z);
       live = world.live;

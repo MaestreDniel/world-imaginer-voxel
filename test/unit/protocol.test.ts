@@ -20,7 +20,7 @@ import { surfaceProbe } from '../../src/gen/surface/probe';
 import { MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import { AIR, BEDROCK, DEEPSLATE, REGISTRY, SNOW_BLOCK } from '../../src/world/blocks/index';
 import { leafOpts } from '../../src/ui/splineEditor/model';
-import { cellOf, FIND_BIOME_RADIUS, FIND_RADIUS, findCaveProblem, packEdits, PACKED_STILL, parseFromSim, parseFromWorker, parseSpikeStoreFromWorker, parseSpikeStoreToWorker, parseToSim, parseToWorker, pointInWindow, SLICE_ROWS, SLICE_SAMPLES, sliceIndex, slicePartIndex, tileInWindow, unpackEdits, type Edit, type FromWorker, type ScopedJobType } from '../../src/workers/protocol';
+import { cellOf, FIND_BIOME_RADIUS, FIND_RADIUS, findCaveProblem, packEdits, PACKED_GENERATED, PACKED_STILL, PACKED_TOOL, parseFromSim, parseFromWorker, parseSpikeStoreFromWorker, parseSpikeStoreToWorker, parseToSim, parseToWorker, pointInWindow, SLICE_ROWS, SLICE_SAMPLES, sliceIndex, slicePartIndex, tileInWindow, unpackEdits, type Edit, type FromWorker, type ScopedJobType } from '../../src/workers/protocol';
 import { createSliceJob } from '../../src/workers/sliceJob';
 import { createTaskHandler } from '../../src/workers/taskHandler';
 import { createStore } from '../../src/world/store/store';
@@ -809,7 +809,7 @@ describe('the sim worker\'s messages (SP5a spec §2.1)', () => {
   const edited = (o: Record<string, unknown> = {}) => ({
     type: 'edited', id: 4, prev: new Uint32Array(2), next: new Uint32Array(2), dirty: new Float64Array([colKey(0, -1)]),
     entryAdded: new Float64Array([colKey(0, -1)]), entryRemoved: new Float64Array([colKey(3, 2)]), refused: null, relightMs: 0.4, editMs: 1.2,
-    limboMax: 3979, subBatchMaxMs: 0.7, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), ...o,
+    limboMax: 3979, subBatchMaxMs: 0.7, pending: 0, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), ...o,
   });
   const diff = (o: Record<string, unknown> = {}) => ({
     type: 'diff', id: 5, cx: 0, cz: -1, sy: new Uint8Array([8]), idx: new Uint16Array([4085]), value: new Uint32Array([1 << 8]), ...o,
@@ -1046,6 +1046,9 @@ describe('the sim worker\'s messages (SP5a spec §2.1)', () => {
     ['edited with a negative limboMax', edited({ limboMax: -1 })],
     ['edited with subBatchMaxMs −1', edited({ subBatchMaxMs: -1 })],
     ['edited with a NaN subBatchMaxMs', edited({ subBatchMaxMs: Number.NaN })],
+    ['edited without pending (SP7e spec §14)', edited({ pending: undefined })],
+    ['edited with a negative pending', edited({ pending: -1 })],
+    ['edited with a fractional pending', edited({ pending: 0.5 })],
     ['a diff whose arrays differ in length', diff({ idx: new Uint16Array(2) })],
     ['a diff whose sy is not a Uint8Array', diff({ sy: new Uint16Array([8]) })],
     ['a diff whose value is not a Uint32Array', diff({ value: [256] })],
@@ -1157,7 +1160,7 @@ describe('the packed `edits` form (SP5c spec §10.4, D28\'s lever 1)', () => {
     ['a y of −65', { xyz: Int32Array.of(5, -65, -3, 0, 70, 0, 0, 70, 0) }],
     ['an x outside the window', { xyz: Int32Array.of(524_288, 70, -3, 0, 70, 0, 0, 70, 0) }],
     ['a z outside the window', { xyz: Int32Array.of(5, 70, -524_289, 0, 70, 0, 0, 70, 0) }],
-    ['a flags byte of 4', { revert: Uint8Array.of(0, 4, 0) }],
+    ['a flags byte of 16', { revert: Uint8Array.of(0, 16, 0) }],
     ['a value whose state is stateCount', { value: Uint32Array.of(1 << 8, 0, REGISTRY.stateCount << 8) }],
     ['a value whose fluid byte has bit 7', { value: Uint32Array.of(1 << 8, 0x80, 0) }],
     ['an expect whose state is stateCount', { expect: Uint32Array.of(0, REGISTRY.stateCount << 8, 0) }],
@@ -1221,10 +1224,34 @@ describe('the edits\' SP7c flags (SP7c spec §6.1-§6.3, D8, D12)', () => {
     expect(unpackEdits(packEdits([{ ...es[0]!, still: false }]))[0]!.still).toBeUndefined();
   });
 
-  test('`packedOk` refuses a flags byte of 4', () => {
+  test('`packedOk` accepts flags of 15 (every bit) and refuses a flags byte of 16', () => {
     const p = packEdits([edit() as Edit, edit() as Edit, edit() as Edit]);
-    expect(parseToSim({ type: 'edits', id: 4, packed: { ...p, revert: Uint8Array.of(0, 3, 2) } })).not.toBeNull();
-    expect(parseToSim({ type: 'edits', id: 4, packed: { ...p, revert: Uint8Array.of(0, 4, 0) } })).toBeNull();
+    expect(parseToSim({ type: 'edits', id: 4, packed: { ...p, revert: Uint8Array.of(0, 15, 2) } })).not.toBeNull();
+    expect(parseToSim({ type: 'edits', id: 4, packed: { ...p, revert: Uint8Array.of(0, 16, 0) } })).toBeNull();
+  });
+
+  test('`unpackEdits(packEdits(es))` gives back `still`, `tool` and `generatedExpect`, alone and together, beside the revert bit (SP7e §6.3)', () => {
+    const es: Edit[] = [];
+    for (let f = 0; f < 16; f++) {
+      es.push({
+        x: f, y: 70, z: -3, op: (f & 1) !== 0 ? 'revert' : 'set', value: 1 << 8, expect: 0,
+        ...((f & 2) !== 0 ? { still: true } : {}), ...((f & 4) !== 0 ? { tool: true } : {}), ...((f & 8) !== 0 ? { generatedExpect: true } : {}),
+      });
+    }
+    const p = packEdits(es);
+    expect([PACKED_STILL, PACKED_TOOL, PACKED_GENERATED]).toEqual([2, 4, 8]);
+    expect([...p.revert]).toEqual(Array.from({ length: 16 }, (_, f) => f));
+    // Strict: a flag not given comes back as no key, never as `undefined`.
+    expect(unpackEdits(p)).toStrictEqual(es);
+    expect(parseToSim({ type: 'edits', id: 4, packed: p })).not.toBeNull();
+    expect(unpackEdits(packEdits([{ ...es[0]!, tool: false, generatedExpect: false }]))).toStrictEqual([es[0]]);
+  });
+
+  test('`parseToSim` accepts `tool` and `generatedExpect` as booleans, refuses `tool: 1` and `generatedExpect: \'yes\'` (SP7e §6.3)', () => {
+    expect(parseToSim(edits(edit({ tool: true, generatedExpect: true })))).not.toBeNull();
+    expect(parseToSim(edits(edit({ tool: false, generatedExpect: false })))).not.toBeNull();
+    expect(parseToSim(edits(edit({ tool: 1 })))).toBeNull();
+    expect(parseToSim(edits(edit({ generatedExpect: 'yes' })))).toBeNull();
   });
 
   test('`packEdits` throws on a `looseFluid` edit', () => {
@@ -1238,7 +1265,7 @@ describe('the bucket\'s take and the `permanent` refusal (SP7c spec §6.4, D6)',
   const edited = (o: Record<string, unknown> = {}) => ({
     type: 'edited', id: 4, prev: new Uint32Array([0xFFFFFFFF]), next: new Uint32Array([0xFFFFFFFF]), dirty: new Float64Array(0),
     entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 0, editMs: 0.5, limboMax: 0,
-    subBatchMaxMs: 0, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), ...o,
+    subBatchMaxMs: 0, pending: 0, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), ...o,
   });
 
   test('`parseFromSim` accepts `edited` with `refused: \'permanent\'`', () => {
@@ -1275,7 +1302,7 @@ describe('the sim\'s tick-loop messages (SP7c spec §5.1, D23)', () => {
   const view = (o: Record<string, unknown> = {}) => ({ type: 'view', seq: 3, cx: 0, cz: -2, simDistance: 6, ...o });
   const ticked = (o: Record<string, unknown> = {}) => ({
     type: 'ticked', dirty: new Float64Array([colKey(0, -2), colKey(1, -2)]), entryAdded: new Float64Array([colKey(1, -2)]),
-    entryRemoved: new Float64Array([colKey(0, -2)]), ticks: 2, tickP95Ms: 0.8, updates: 14, deferred: 0, parked: 3, tps: 19.5,
+    entryRemoved: new Float64Array([colKey(0, -2)]), ticks: 2, tickP95Ms: 0.8, updates: 14, deferred: 0, parked: 3, tps: 19.5, pending: 0,
     busyMs: Float64Array.of(0.8, 2.25), busyHeld: Uint8Array.of(0, 1), busyAgoMs: Float64Array.of(61_000, 12.5), ...o,
   });
 
@@ -1333,6 +1360,9 @@ describe('the sim\'s tick-loop messages (SP7c spec §5.1, D23)', () => {
     ['a negative updates', ticked({ updates: -1 })],
     ['a non-integer deferred', ticked({ deferred: 0.5 })],
     ['no parked', ticked({ parked: undefined })],
+    ['no pending (SP7e spec §14)', ticked({ pending: undefined })],
+    ['a negative pending', ticked({ pending: -1 })],
+    ['a fractional pending', ticked({ pending: 0.5 })],
     ['an infinite tps', ticked({ tps: Number.POSITIVE_INFINITY })],
     ['no busyMs', ticked({ busyMs: undefined })],
     ['a plain-array busyMs', ticked({ busyMs: [0.8, 2.25] })],

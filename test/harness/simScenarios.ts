@@ -786,7 +786,7 @@ export interface StoreSimRun {
    * `applyEdits` over the store and the DiffStore with the handler's hooks, an open step closed first as the handler
    * does (`closeStep`, rulings R59; its commit's report taken with the next tick's): each written voxel invalidated
    * and, where fluid is near, scheduled with its 6 neighbours at the next water step (the engine's default delay,
-   * `waterStepDelay`), each `still` edit invalidated, `permanentSource` the classifier's. A refused batch throws.
+   * `waterStepDelay`), `permanentSource` the classifier's. A refused batch throws.
    */
   edit(edits: readonly Edit[]): void;
   /**
@@ -908,7 +908,6 @@ export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
       sim.closeStep();
       const r = applyEdits(store, diffs, scratch, edits, now, hooks);
       if (r.refused !== null) throw new Error(`StoreSimRun.edit: the batch was refused (${JSON.stringify(r.refused)})`);
-      for (const e of edits) if (e.still === true) sim.invalidate(e.x, e.y, e.z);
       if (cols.size > 0) diffs.markDirty(cols);
     },
     tick() {

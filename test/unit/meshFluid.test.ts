@@ -1900,11 +1900,11 @@ describe('fluidDepths (SP4a spec §5.5; ruling P24)', () => {
     expect(depthsAt(new Map([...span(90, 128, SMALL), [129, WATER_SOURCE]]))).toEqual(new Map(span(90, 129, 15)));
   });
 
-  test('pasted water hanging over air reads FALLING_DEPTH though it stays still, and so does a pool whose floor is cut away (SP7c D12)', () => {
+  test('water hanging over air that nothing has woken reads FALLING_DEPTH, and so does a pool whose floor is gone', () => {
     const w = createSimWorld({ x0: 0, y0: 64, z0: 0, w: 16, h: 48, d: 16 }, (y) => (y <= 64 ? STONE : AIR));
     w.generate();
     const sim = createScenarioSim({ name: 'pastedPool', world: w, edits: [], seeds: [], meta: { box: [0, 64, 0, 16, 48, 16] } });
-    /** Paste's or cut's edits (`still`): written by the sim's rule, waking nothing. */
+    /** A voxel written by hand by the sim's rule (`still`: its water small), the engine told of no edit: nothing wakes. */
     const still = (x: number, y: number, z: number, value: number): void => {
       expect(w.edit({ x, y, z, op: 'set', value, expect: w.value(x, y, z), still: true })).toBe(true);
       sim.invalidate(x, y, z);

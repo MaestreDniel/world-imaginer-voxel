@@ -12,7 +12,7 @@ import { wakeBatch, type EditedVoxels } from '../../src/sim/wake';
 import { FLUID_FINITE, hasFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { isPassable } from '../../src/world/blocks/fluidRules';
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
-import { engineWorld } from '../harness/simScenarios';
+import { bandOf, createScenarioSim, engineWorld } from '../harness/simScenarios';
 import { createSimWorld, type SimWorld } from '../harness/simWorld';
 import { testFloat, testRng } from '../harness/stats';
 
@@ -192,4 +192,23 @@ describe('what an edit batch wakes (SP7e spec §6.2)', () => {
     }
     expect(some, 'batches that wake something').toBeGreaterThan(0);
   });
+
+  test('a sealed paste of 32,768 voxels of still water: no write, few evaluations, at rest (SP7e spec §17, task 5)', () => {
+    const w = createSimWorld({ x0: -48, y0: 0, z0: -48, w: 96, h: 68, d: 96 }, () => STONE);
+    w.generate();
+    const n = 64 * 64 * 8;
+    const b = { n, x: new Int32Array(n), y: new Int32Array(n), z: new Int32Array(n), before: new Uint32Array(n).fill(STONE << 8) };
+    let i = 0;
+    for (let y = 2; y < 66; y++) for (let z = -4; z < 4; z++) for (let x = -32; x < 32; x++) {
+      w.write(x, y, z, (AIR << 8) | WATER_SOURCE | FLUID_FINITE);
+      b.x[i] = x; b.y[i] = y; b.z[i] = z; i++;
+    }
+    const sim = createScenarioSim({ name: 'sealed', world: w, edits: [], seeds: [], meta: { box: bandOf(w) } });
+    sim.editedBatch(b);
+    let updates = 0;
+    let changed = 0;
+    while (sim.pendingCount() > 0 && sim.simTick < 600) { const r = sim.tick(); updates += r.updates; changed += r.changed; }
+    expect([changed, sim.pendingCount()]).toEqual([0, 0]);
+    expect(updates).toBeLessThanOrEqual(43_008);
+  }, 60_000);
 });

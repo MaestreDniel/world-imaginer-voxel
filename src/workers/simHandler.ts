@@ -90,14 +90,13 @@
  *   resumes within one tick of being Published (§4.4); with neither the heap nor a parked column inside the disc holding
  *   work it sleeps. NOT_ATTACHED before the attach.
  * - **Scheduling** (§6.1, D12; SP7f spec §7.4; `applyEdits`' hooks): an accepted batch's `written(b)`, once with the
- *   voxels whose value changed, those of `still` edits (paste, cut, move) left out, is the engine's `editedBatch`: it
+ *   voxels whose value changed, a click's or a tool's (paste, cut, move) alike, is the engine's `editedBatch`: it
  *   invalidates the kept drain grids that read them and, where fluid is near and nowhere else (SP7e spec §6.2),
  *   schedules a voxel, its 6 neighbours and, when the edit opened or closed the voxel or moved a source there, the sides
  *   of the water whose drop search reads it, at the next water step on the 5-tick grid (the engine's default delay,
  *   `waterStepDelay`; rulings R55, R59), straight into the engine (it exists from `attach`, so an edit before the first
  *   `simResume` waits there for it), marking their columns dirty at once (the engine's `markDirty` reports with its next
- *   tick, which may not come before a flush); every `still` edit of the batch is invalidated too, though it schedules
- *   nothing (rulings R16: a write no invalidation reaches would leave a kept drain grid stale); then the loop wakes.
+ *   tick, which may not come before a flush); then the loop wakes.
  *   `permanentSource(x, y, z)` (§3.2, Spec correction 1) answers by the classifier, `classOf` permanent: false before the
  *   first `simResume` (`CLASS_MISSING`).
  *   `currentClass(x, y, z)` (§6.4, D6: the empty bucket's take) is `voxelClass` over the store's value and generated
@@ -132,6 +131,11 @@
  *   post follows a step's commit, so it shows the step's peak, not its last tick's 0), each the last post's when no
  *   such tick ran since (a quiet or nothing-due tick ends the window, its values kept; rulings R62, R65), the parked
  *   entries now and the loop's effective TPS.
+ *   **The queue's end** (SP7e spec §14): `edited` and `ticked` carry the queue's count (`pending`). The ticks that run a
+ *   queue down may change nothing, so once a message went out with a count above 0, the tick that leaves the queue empty
+ *   posts one more `ticked` by the same rule, with no column in it if nothing changed. A queue the page was never told of
+ *   (a load's ticks) ends unsaid; so does one that a `simPause` drops, as no tick follows: the next message carries the
+ *   count.
  * - **Order** (D23): every message first posts any pending `ticked`, then runs, and every reply is preceded by one too,
  *   so the page applies entry changes in the order the sim made them. A `ticked` goes out on the latest message's
  *   `post` (the worker's port, in the in-process sim its one `post`).
@@ -224,7 +228,8 @@ const TICK_P95_WINDOW_MS = 2000;
 /**
  * The busy ticks' ring: more than 2 s can hold (at most `SIM_CATCHUP_TICKS` = 2 ticks per 50 ms wake, so 80), so the
  * window is always whole. A post carries the busy ticks since the last one from it (`busyMs`, `busyHeld`, and each
- * one's age at the post, `busyAgoMs`), the newest 128 when more ran without a post (a post goes only with changes).
+ * one's age at the post, `busyAgoMs`), the newest 128 when more ran without a post (a post goes only with changes or at
+ * the queue's end).
  */
 const BUSY_RING = 128;
 
@@ -490,6 +495,8 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   let lastPostAt = Number.NEGATIVE_INFINITY;
   let postTimer: unknown = null;
   let postArmed = false;
+  /** A message went out with the queue's count above 0 and no `ticked` with 0 since: the queue's end is owed (SP7e spec §14). */
+  let owesQuiet = false;
   /**
    * The most updates of a tick, and the most deferrals of a run tick, since the last post (rulings R59 (f): a post
    * follows a step's commit, whose own tick may defer nothing while the step's first deferred most, so the post shows
@@ -562,9 +569,11 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       sinceAgo[i - from] = t - busyAt[i % BUSY_RING]!;
     }
     busyPosted = busyN;
+    const pending = engine!.sim.pendingCount();
+    owesQuiet = pending > 0;
     const msg: TickedMsg = {
       type: 'ticked', dirty, entryAdded, entryRemoved, ticks: postTicks, tickP95Ms: tickP95(), updates: lastUpdates, deferred: lastDeferred,
-      parked: engine!.sim.parkedCount(), tps: engine!.loop.effectiveTps, busyMs: sinceMs, busyHeld: sinceHeld, busyAgoMs: sinceAgo,
+      parked: engine!.sim.parkedCount(), tps: engine!.loop.effectiveTps, pending, busyMs: sinceMs, busyHeld: sinceHeld, busyAgoMs: sinceAgo,
     };
     postDirty.clear();
     hadEntries.clear();
@@ -574,11 +583,13 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     lastPostAt = clock.now();
     post({ msg, transfer: [dirty.buffer, entryAdded.buffer, entryRemoved.buffer, sinceMs.buffer, sinceHeld.buffer, sinceAgo.buffer] });
   };
+  /** Something to post: changes, or the end of a queue the page was told of. */
+  const postDue = (): boolean => hadEntries.size > 0 || (owesQuiet && engine!.sim.pendingCount() === 0);
   /** The post's timer. */
   const firePost = (): void => {
     postArmed = false;
     postTimer = null;
-    if (!stopped && hadEntries.size > 0 && channel !== null) postTicked(channel);
+    if (!stopped && channel !== null && postDue()) postTicked(channel);
   };
   /** Folds a tick's commit into the pending post. */
   const fold = (c: CommitReport): void => {
@@ -628,9 +639,9 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       else if (++stepWaitTicks >= REVEAL_TICKS_WATER) settleStep();
     }
   };
-  /** Posts the pending `ticked` when `SIM_POST_MS` passed since the last post, else arms the post's timer. */
+  /** Posts what is due (`postDue`) when `SIM_POST_MS` passed since the last post, else arms the post's timer. */
   const pendPost = (): void => {
-    if (hadEntries.size === 0 || channel === null) return;
+    if (channel === null || !postDue()) return;
     const since = clock.now() - lastPostAt;
     if (since >= SIM_POST_MS) postTicked(channel);
     else if (!postArmed) {
@@ -1034,17 +1045,17 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
           const cols = new Set<number>();
           const r = applyEdits(store, diffs, scratch ??= createEditScratch(), batch, now, engine === null ? undefined : editHooks(engine, cols));
           if (r.refused === null && engine !== null) {
-            // A `still` edit schedules nothing, yet its write reaches kept drain grids (rulings R16).
-            for (const e of batch) if (e.still === true) engine.sim.invalidate(e.x, e.y, e.z);
             // The engine reports tick-set changes with its next tick (`markDirty`); a flush before it, or while the loop
             // does not run (before the first `simResume`, paused), still writes the columns these ticks landed in (§5.5).
             if (cols.size > 0) diffs.markDirty(cols);
             wake();
           }
+          const pending = engine === null ? 0 : engine.sim.pendingCount();
+          if (pending > 0) owesQuiet = true;
           const msg: FromSim = {
             type: 'edited', id: m.id, prev: r.prev, next: r.next, dirty: r.dirty, entryAdded: r.entryAdded, entryRemoved: r.entryRemoved,
             refused: r.refused, relightMs: r.relightMs, editMs: r.editMs, limboMax: r.limboMax, subBatchMaxMs: r.subBatchMaxMs,
-            gathered: r.gathered, gatheredPrev: r.gatheredPrev, gatheredNext: r.gatheredNext,
+            gathered: r.gathered, gatheredPrev: r.gatheredPrev, gatheredNext: r.gatheredNext, pending,
           };
           return {
             msg,
