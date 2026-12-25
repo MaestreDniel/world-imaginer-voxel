@@ -1152,7 +1152,7 @@ describe('applyEdits on a canned store: the dirty set and StoreFull (SP5a spec �
         heard.push([b.n, wakeBatch(access, b, () => {})]);
         access.beginTick?.();
       },
-      permanentSource: () => false,
+      standingClass: () => CLASS_MISSING,
     });
     expect(r.refused).toBeNull();
     expect(heard).toEqual([[32_768, 0]]);
@@ -1521,11 +1521,11 @@ describe('a saved torch after a reload (SP5a spec §1.2, D23; SP5b lever 18f)', 
 
 /**
  * SP7c (spec §6.1-§6.3, §3.2; D8, D12, D16; Spec correction 1; Review Focus 1): a click's `looseFluid` edit is checked
- * on the block state and written by the loose rule, a paste's `still` water is written finite, a broken block in a
- * permanent source reverts it, and the accepted batch's changed voxels reach the `written` hook (the sim handler's
+ * on the block state and written by the loose rule, a paste's `still` water is written finite, a voxel of the sea emptied
+ * by a break holds it again beside a standing permanent source (SP7e spec §6.4), and the accepted batch's changed voxels reach the `written` hook (the sim handler's
  * scheduling). Its own seed-42 region (the same 5 × 5 at the spawn): W is a proto water source of an inner column (an
- * air voxel whose generated and proto fluid are `WATER_SOURCE`) with a solid neighbour R (`FLUID_MODE` block, no
- * fluid); A a dry air voxel over the surface of the centre column. Each case leaves the voxels as it found them.
+ * air voxel whose generated and proto fluid are `WATER_SOURCE`), no spring's own (the voxel above or below it is no rock)
+ * and beside another generated source, with a solid neighbour R (`FLUID_MODE` block, no fluid); A a dry air voxel over the surface of the centre column. Each case leaves the voxels as it found them.
  */
 describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c spec §6.1-§6.3, §3.2)', () => {
   let store: VoxelStore;
@@ -1537,8 +1537,8 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
   const SOURCE = val(AIR, WATER_SOURCE);
   const at = (v: { x: number; y: number; z: number }): number => valueAt(store, v.x, v.y, v.z);
   const entryAt = (v: { x: number; y: number; z: number }): number => entry(diffs, v.x, v.y, v.z);
-  /** The `written` calls, the values they say were replaced, and the hooks; `permanentSource` true at `perm`'s voxels. */
-  const hooked = (perm: ReadonlyArray<{ x: number; y: number; z: number }> = []) => {
+  /** The `written` calls, the values they say were replaced, and the hooks; `classOf` the standing sources' class. */
+  const hooked = (classOf: ClassOf = () => CLASS_MISSING) => {
     const calls: Array<[number, number, number]> = [];
     const replaced: number[] = [];
     const hooks: EditHooks = {
@@ -1548,7 +1548,7 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
           replaced.push(b.before[k]!);
         }
       },
-      permanentSource: (x, y, z) => perm.some((p) => p.x === x && p.y === y && p.z === z),
+      standingClass: classOf,
     };
     return { calls, replaced, hooks };
   };
@@ -1576,6 +1576,9 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
           for (let lz = 1; lz < 15 && !found; lz++) {
             for (let lx = 1; lx < 15 && !found; lx++) {
               if (g.block(lx, y, lz) !== AIR || g.fluid(lx, y, lz) !== WATER_SOURCE || p.fluid(lx, y, lz) !== WATER_SOURCE) continue;
+              if ([y - 1, y + 1].every((vy) => FLUID_MODE[g.block(lx, vy, lz)] === FLUID_MODE_BLOCK)) continue;
+              const beside = [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]] as const;
+              if (!beside.some(([dx, dy, dz]) => generatedAt(g, 16 * cx + lx + dx, y + dy, 16 * cz + lz + dz) === SOURCE)) continue;
               for (const [dx, dy, dz] of [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 0, -1], [0, 0, 1]] as const) {
                 const b = g.block(lx + dx, y + dy, lz + dz);
                 if (b === AIR || FLUID_MODE[b] !== FLUID_MODE_BLOCK || g.fluid(lx + dx, y + dy, lz + dz) !== NO_FLUID) continue;
@@ -1589,7 +1592,7 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
         }
       }
     }
-    expect(found, 'an inner proto water source beside a solid voxel').toBe(true);
+    expect(found, 'an inner proto water source beside a solid voxel and another source').toBe(true);
     const x = 16 * scx + 6;
     const z = 16 * scz + 9;
     A = { x, y: store.heightAt('worldSurface', x, z)!, z };
@@ -1723,10 +1726,10 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     regen(A);
   });
 
-  test('a stone placed into a spring voxel (`looseFluid`), then broken: the break writes the generated `WATER_SOURCE`, its entry is removed (`next` = `NO_ENTRY`), and after 60 rounds every voxel of the spring\'s fall equals its generated value with no fluid entry left (`returnMismatch` 0)', () => {
-    // `permanentSource` a fake true at W (the sim handler's answers by the classifier); the 60 rounds run on `simWorld`
-    // in `fluidStep.test.ts`.
-    const { calls, hooks } = hooked([W]);
+  test('a stone placed into the sea, then broken: the break writes the generated `WATER_SOURCE`, its entry is removed (`next` = `NO_ENTRY`), and after 60 rounds every voxel of the spring\'s fall equals its generated value with no fluid entry left (`returnMismatch` 0)', () => {
+    // Every standing source permanent by a fake (the sim handler's hook is the classifier); the 60 rounds run on
+    // `simWorld` in `fluidStep.test.ts`.
+    const { calls, hooks } = hooked(() => CLASS_PERMANENT);
     const placed = run([loose(W, val(STONE), SOURCE)], hooks);
     expect(placed.refused).toBeNull();
     expect([at(W), entryAt(W)]).toEqual([val(STONE), val(STONE)]);
@@ -1738,13 +1741,28 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
   });
 
   test('the same on a lake source: the break leaves air (finite water is not created)', () => {
-    const { hooks } = hooked();
+    const { hooks } = hooked(() => CLASS_FINITE);
     expect(run([loose(W, val(STONE), SOURCE)], hooks).refused).toBeNull();
     const broken = run([loose(W, val(AIR), val(STONE))], hooks);
     expect(broken.refused).toBeNull();
     expect([at(W), entryAt(W), [...broken.next]]).toEqual([val(AIR), val(AIR), [val(AIR)]]);
     regen(W);
     expect(at(W)).toBe(SOURCE);
+  });
+
+  test('over a batch (SP7e spec §6.4): two stones side by side in the sea, broken together, are both sea again; a voxel broken and then filled keeps what its last edit wrote', () => {
+    const { hooks } = hooked(() => CLASS_PERMANENT);
+    const N = ([[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]] as const)
+      .map(([dx, dy, dz]) => ({ x: W.x + dx, y: W.y + dy, z: W.z + dz })).find((v) => at(v) === SOURCE)!;
+    const stones = [loose(W, val(STONE), SOURCE), loose(N, val(STONE), SOURCE)];
+    expect(run(stones, hooks).refused).toBeNull();
+    expect(run([loose(W, val(AIR), val(STONE)), loose(N, val(AIR), val(STONE))], hooks).refused).toBeNull();
+    expect([at(W), at(N), entryAt(W), entryAt(N)]).toEqual([SOURCE, SOURCE, NO_ENTRY, NO_ENTRY]);
+    expect(run(stones, hooks).refused).toBeNull();
+    expect(run([loose(W, val(AIR), val(STONE)), loose(W, val(DIRT), val(AIR))], hooks).refused).toBeNull();
+    expect([at(W), entryAt(W)]).toEqual([val(DIRT), val(DIRT)]);
+    regen(W);
+    regen(N);
   });
 
   // SP7c Task 30 (spec §6.4, D6): the empty bucket's `take`, answered by the voxel's class. `currentClass` is the sim

@@ -182,18 +182,17 @@ describe('the stepper: permanent flows derive, recede and return (SP7c §3.3, §
   });
 
   test('a stone placed into a spring voxel (`looseFluid`), then broken: the break writes the generated `WATER_SOURCE`, its entry is removed (`next` = `NO_ENTRY`), and after 60 rounds every voxel of the spring\'s fall equals its generated value with no fluid entry left (`returnMismatch` 0)', () => {
-    // Review Focus 1 (SP7c Task 29, Spec correction 1): the edits through `SimWorld.edit` (the sim's rules), the spring
-    // (0, 11, 0) permanent (`permanentSource` true there, as the handler answers by the classifier).
+    // Review Focus 1 (SP7c Task 29, Spec correction 1): the edits through `SimWorld.edit` (the sim's rules). (0, 11, 0) is
+    // a spring's own voxel, so it comes back with every class unknown (SP7e spec §6.4).
     const w = cliffSpring();
-    const spring = { permanentSource: (x: number, y: number, z: number): boolean => x === 0 && y === 11 && z === 0 };
     const click = (value: number, expectV: number) => ({ x: 0, y: 11, z: 0, op: 'set', value, expect: expectV, looseFluid: true }) as const;
-    expect(w.edit(click(STONE << 8, (AIR << 8) | WATER_SOURCE), spring)).toBe(true);
+    expect(w.edit(click(STONE << 8, (AIR << 8) | WATER_SOURCE))).toBe(true);
     expect(w.value(0, 11, 0)).toBe(STONE << 8);
     const s = stepperOf(w);
     expect(runRounds(w, s, [[0, 11, 0]], 100).atRest).toBe(true);
     for (let y = 1; y <= 10; y++) expect(fluidAt(w, 1, y, 0), `the fall receded at y ${y}`).toBe(NO_FLUID);
     // The break: the generated source, no entry.
-    expect(w.edit(click(AIR << 8, STONE << 8), spring)).toBe(true);
+    expect(w.edit(click(AIR << 8, STONE << 8))).toBe(true);
     expect([w.value(0, 11, 0), w.entry(0, 11, 0)]).toEqual([(AIR << 8) | WATER_SOURCE, NO_ENTRY]);
     const r = runRounds(w, s, [[0, 11, 0]], 60);
     expect(r.atRest, `at rest within 60 rounds (${r.rounds})`).toBe(true);

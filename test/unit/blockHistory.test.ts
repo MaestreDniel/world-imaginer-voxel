@@ -16,7 +16,7 @@ import { NO_ENTRY } from '../../src/sim/diffStore';
 import { normalizeHistory } from '../../src/persist/saves';
 import { MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import { editAccepts } from '../../src/sim/edits';
-import { CLASS_FINITE } from '../../src/sim/permanence';
+import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
 import type { Edit, EditedMsg } from '../../src/workers/protocol';
 import { FLUID_FINITE, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, DIRT, LADDER, OAK_PLANKS, STONE, TORCH } from '../../src/world/blocks/index';
@@ -543,7 +543,7 @@ function tickRig(w: SimWorld) {
       if (refused === null) {
         for (const e of edits) {
           const before = w.value(e.x, e.y, e.z);
-          expect(w.edit(e, { permanentSource: () => true })).toBe(true);
+          expect(w.edit(e, { standingClass: () => CLASS_PERMANENT })).toBe(true);
           if (w.value(e.x, e.y, e.z) !== before) engine.edited(e.x, e.y, e.z, before);
         }
       }

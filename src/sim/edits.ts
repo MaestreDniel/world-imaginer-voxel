@@ -7,7 +7,8 @@
  *    state alone, SP7c §6.2; a tool's step's undo or redo by `toolAccepts`' table, SP7e §6.3), its column's proto
  *    retained (`'noProto'`), and the value it writes (`editedValue`, SP7c §6.2, §6.3: the loose rule, user water
  *    finite) not refused (`'changed'`), and no empty bucket's take aimed at permanent water (`'permanent'`, SP7c
- *    §6.4). Any refusal refuses the batch with nothing written.
+ *    §6.4). Any refusal refuses the batch with nothing written. Then, over the whole batch, the cells a click's break
+ *    empties whose generated fluid comes back (`returnRules`, `fluidReturns`; SP7e §6.4) take their generated value.
  * 2. **Per edit** (§2.2): the column's `EditWriter` (`reopenPublished`); the voxel's section copied into scratch and
  *    the voxel set to `editedValue`'s value (`revert`: the generated value); `replaceBlocks` (copy-on-write, so the proto's shared slot stays the
  *    proto's); `setDiffFlag` (D23); `patchHeightmaps` from the old heights; `relight` over the 3 × 3 (D19) through a
@@ -85,7 +86,7 @@ import {
   createRelightScratch, createRelightSeeds, EDGE_E, EDGE_N, EDGE_NE, EDGE_NW, EDGE_S, EDGE_SE, EDGE_SW, EDGE_W, relight, relightMany,
   type RelightAccess, type RelightReport, type RelightScratch, type RelightSeeds,
 } from '../light/relight';
-import { FLUID_FINITE, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, NO_FLUID, packFluid, volumeOf } from '../world/blocks/fluid';
+import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, NO_FLUID, packFluid, volumeOf } from '../world/blocks/fluid';
 import { AIR, FLUID_MODE, STATE_TYPE } from '../world/blocks/index';
 import { FLUID_MODE_BLOCK, FLUID_MODE_DISPLACE, FLUID_MODE_HOLD } from '../world/blocks/kinds';
 import { REACTION_ROCK } from '../world/blocks/tags';
@@ -94,7 +95,8 @@ import type { SlabPool } from '../world/store/pool';
 import { StoreFull, type VoxelStore } from '../world/store/store';
 import { NO_ENTRY, type DiffStore } from './diffStore';
 import { MAX_COPY_SIDE } from './editLimits';
-import { CLASS_FINITE } from './permanence';
+import { airSourceType, fluidReturns, RETURN_OWN, RETURN_TOUCH, springOwnVoxel, type GeneratedRead } from './fluidReturn';
+import { CLASS_FINITE, CLASS_MISSING } from './permanence';
 import { GATHER_MAX_VOXELS, GATHER_RADIUS } from './simLimits';
 import type { EditedVoxels } from './wake';
 
@@ -373,10 +375,7 @@ export function entryFor(value: number, generated: number, generatedFinite: bool
 export const validateStats = { maps: 0 };
 
 /** True when `g` is an air voxel holding a standing water source (level 0, not falling): a proto source's generated value. */
-const airWaterSource = (g: number): boolean => {
-  const f = g & 0xFF;
-  return g >>> 8 === AIR && fluidType(f) === FLUID_WATER && fluidLevel(f) === 0 && !fluidFalling(f);
-};
+const airWaterSource = (g: number): boolean => airSourceType(g) === FLUID_WATER;
 
 /**
  * Whether the undo or redo of a tool's step takes a voxel that the step left at `left` and that holds `now` (SP7e spec
@@ -405,26 +404,24 @@ export function editAccepts(e: Edit, current: number, generated: number): boolea
 /**
  * The value edit `e` writes over the voxel's value `current` (the batch's value so far, else the store's), or −1 when
  * it is refused `'changed'` (SP7c spec §6.2, §6.3, §3.2; D8, D12, D16; Spec correction 1): first where `editAccepts` does
- * not take `current` (SP7e spec §6.3). `generated` is the voxel's generated value, read only by a `revert`, a
- * `looseFluid` break and an edit with `generatedExpect` (a caller may pass anything else for the others).
+ * not take `current` (SP7e spec §6.3). `generated` is the voxel's generated value, read only by a `revert` and an edit
+ * with `generatedExpect` (a caller may pass anything else for the others). A break's value is the one with no generated
+ * fluid back: whether that returns is decided for the whole batch after it (`returnRules`, `fluidReturns`).
  * - **`revert`:** the generated value.
  * - **A `set` without `looseFluid`** (undo, redo, paste, cut, move): `value`, except that a `still` set whose fluid is
  *   water writes it finite with bit 6 clear (§6.3; SP7f §7.3), unless its fluid byte's bits 0-5 equal `current`'s, which
  *   keeps `current`'s byte (the voxel keeps its class). Undo and redo write their history values as they are, bits 6 and
  *   7 included.
  * - **A `looseFluid` set** (a click, D8): with s the new state and c `current`'s, which is `expect`'s, the loose rule
- *   (§6.2): a **break** (s air, c not) writes air holding `current`'s fluid when c's `FLUID_MODE` is `hold`, else none,
- *   and when that leaves air without fluid on a voxel whose generated value is an air standing water source and
- *   `permanentSource(x, y, z)` is true, the generated value instead (Spec correction 1: a permanent source again; a finite
- *   one is not reverted, which would create water); a **place** (c air, s not) by s's `FLUID_MODE`: `block` clears the
- *   fluid, `hold` keeps `current`'s, `displace` is refused where `current` holds fluid and else holds none; a
- *   **bucket** (s equals c) writes `value`'s fluid, finite when it is water, except that water poured where
- *   `current` already holds water leaves `current` as it is (a bucket aimed at water never turns the sea finite); the lava
- *   bucket writes its fluid byte as before (§6.4: unchanged); the empty bucket's take (`bucket: 'take'`, §6.4) writes c
+ *   (§6.2): a **break** (s air, c not) writes air holding `current`'s fluid when c's `FLUID_MODE` is `hold`, else none;
+ *   a **place** (c air, s not) by s's `FLUID_MODE`: `block` clears the fluid, `hold` keeps `current`'s, `displace` is
+ *   refused where `current` holds fluid and else holds none; a **bucket** (s equals c) writes `value`'s
+ *   fluid, finite when it is water, except that water poured where `current` already holds water leaves `current` as it
+ *   is (a bucket aimed at water never turns the sea finite); the lava bucket writes its fluid byte as before (§6.4: unchanged); the empty bucket's take (`bucket: 'take'`, §6.4) writes c
  *   with no fluid, refused where `current` holds none (the water left since the click; its class is `validate`'s). Any
  *   other change of state is refused.
  */
-export function editedValue(e: Edit, current: number, generated: number, permanentSource?: (x: number, y: number, z: number) => boolean): number {
+export function editedValue(e: Edit, current: number, generated: number): number {
   if (!editAccepts(e, current, generated)) return -1;
   if (e.op === 'revert') return generated;
   if (e.looseFluid !== true) {
@@ -440,16 +437,22 @@ export function editedValue(e: Edit, current: number, generated: number, permane
     if (fluidType(f) !== FLUID_WATER) return ((s << 8) | f) >>> 0;
     return fluidType(fluid) === FLUID_WATER ? current : ((s << 8) | f | FLUID_FINITE) >>> 0;
   }
-  if (s === AIR) {
-    const f = FLUID_MODE[c] === FLUID_MODE_HOLD ? fluid : NO_FLUID;
-    if (f === NO_FLUID && airWaterSource(generated) && permanentSource?.(e.x, e.y, e.z) === true) return generated;
-    return (AIR << 8) | f;
-  }
+  if (s === AIR) return (AIR << 8) | (FLUID_MODE[c] === FLUID_MODE_HOLD ? fluid : NO_FLUID);
   if (c !== AIR) return -1;
   const mode = FLUID_MODE[s];
   if (mode === FLUID_MODE_BLOCK) return s << 8;
   if (mode === FLUID_MODE_HOLD) return ((s << 8) | fluid) >>> 0;
   return hasFluid(fluid) ? -1 : s << 8;
+}
+
+/**
+ * Which rules may bring the generated fluid back into the voxel that the accepted edit `e` leaves at `written`
+ * (`RETURN_*` bits, SP7e spec §6.4), 0 for none: both for a click's break that leaves dry air where a water source was
+ * generated. Undo and redo carry no `looseFluid` and stay exact.
+ */
+export function returnRules(e: Edit, written: number, generated: number): number {
+  const breaks = e.op === 'set' && e.looseFluid === true && e.bucket === undefined && e.value >>> 8 === AIR;
+  return breaks && written === ((AIR << 8) | NO_FLUID) && airWaterSource(generated) ? RETURN_OWN | RETURN_TOUCH : 0;
 }
 
 /**
@@ -465,7 +468,8 @@ const packedPos = (x: number, y: number, z: number): number => colKey(x >> 4, z 
  * expects the generated value), and its written value (`editedValue`) not refused; an empty bucket's take (`bucket:
  * 'take'`, SP7c spec §6.4, D6) whose voxel holds water whose class (`hooks.currentClass`) is not finite refuses the
  * batch `'permanent'` (`CLASS_MISSING` too: it never drains what might be sea; without the hook a take removes any
- * fluid, as before SP7c). Linear in the batch (SP5c D20):
+ * fluid, as before SP7c). A valid batch in which some edit asks for it (`returnRules`) then has the generated fluid that
+ * comes back put in `written` (`returnFluid`, SP7e §6.4). Linear in the batch (SP5c D20):
  * a batch of more than one edit keeps a `Map` from the voxel's packed position (`packedPos`) to the batch's value so
  * far: the value each edit writes. `prevValue[k]` receives the value edit k replaces (the batch's value so far, else the
  * store's), which a compensating pass writes back, and `written[k]` the value it writes.
@@ -473,7 +477,8 @@ const packedPos = (x: number, y: number, z: number): number => colKey(x >> 4, z 
 function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Array, written: Uint32Array, hooks?: EditHooks): EditRefusal | null {
   const inBatch = edits.length > 1 ? new Map<number, number>() : null;
   if (inBatch !== null) validateStats.maps++;
-  const permanentSource = hooks?.permanentSource?.bind(hooks);
+  /** Each edit's `returnRules`, once some edit asks for one. */
+  let rules: Uint8Array | null = null;
   const currentClass = hooks?.currentClass?.bind(hooks);
   for (let k = 0; k < edits.length; k++) {
     const e = edits[k]!;
@@ -487,16 +492,81 @@ function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Ar
     const loose = e.looseFluid === true && e.op === 'set';
     const own = e.generatedExpect === true;
     if (p === null) return own || editAccepts(e, current, 0) ? 'noProto' : 'changed';
-    // The generated value is read only by a revert, a loose break and an edit that expects it (`editedValue`).
-    const w = editedValue(e, current, e.op === 'revert' || loose || own ? generatedAt(p, e.x, e.y, e.z) : 0, permanentSource);
+    // The generated value is read only by a revert, an edit that expects it (`editedValue`) and a loose break (`returnRules`).
+    const generated = e.op === 'revert' || loose || own ? generatedAt(p, e.x, e.y, e.z) : 0;
+    const w = editedValue(e, current, generated);
     if (w < 0) return 'changed';
     if (e.bucket === 'take' && currentClass !== undefined && fluidType(current & 0xFF) === FLUID_WATER
       && currentClass(e.x, e.y, e.z) !== CLASS_FINITE) return 'permanent';
     prevValue[k] = current;
     written[k] = w;
     inBatch?.set(key, w);
+    const asked = returnRules(e, w, generated);
+    if (asked !== 0) (rules ??= new Uint8Array(edits.length))[k] = asked;
   }
+  if (rules !== null) returnFluid(store, edits, written, rules, inBatch, hooks);
   return null;
+}
+
+/** The store's generated world (`generatedAt`), each column's view taken once; −1 (cave byte 0) where it has none. */
+function generatedRead(store: VoxelStore): GeneratedRead {
+  const views = new Map<number, ColumnView | null>();
+  const viewOf = (x: number, z: number): ColumnView | null => {
+    const key = colKey(x >> 4, z >> 4);
+    let v = views.get(key);
+    if (v === undefined) views.set(key, v = store.generated(x >> 4, z >> 4));
+    return v;
+  };
+  return {
+    value: (x, y, z) => {
+      const p = yInWorld(y) ? viewOf(x, z) : null;
+      return p === null ? -1 : generatedAt(p, x, y, z);
+    },
+    cave: (x, y, z) => viewOf(x, z)?.cave(x & 15, y, z & 15) ?? 0,
+  };
+}
+
+/**
+ * Puts the generated value in `written` for each voxel of the valid batch whose fluid comes back (`fluidReturns`, SP7e
+ * spec §6.4). A voxel is asked for once, by its last edit, whose value is the one the batch leaves; `inBatch` holds the
+ * batch's values by `packedPos` (null for a batch of one). Without the `standingClass` hook every class is unknown.
+ */
+function returnFluid(
+  store: VoxelStore, edits: readonly Edit[], written: Uint32Array, rules: Uint8Array, inBatch: ReadonlyMap<number, number> | null, hooks?: EditHooks,
+): void {
+  /** The edits that ask and are their voxel's last. */
+  const ks: number[] = [];
+  const seen = new Set<number>();
+  for (let k = edits.length - 1; k >= 0; k--) {
+    const { x, y, z } = edits[k]!;
+    const key = packedPos(x, y, z);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (rules[k] !== 0) ks.push(k);
+  }
+  const g = generatedRead(store);
+  const back = fluidReturns({
+    n: ks.length,
+    x: Int32Array.from(ks, (k) => edits[k]!.x),
+    y: Int32Array.from(ks, (k) => edits[k]!.y),
+    z: Int32Array.from(ks, (k) => edits[k]!.z),
+    rules: Uint8Array.from(ks, (k) => rules[k]!),
+  }, {
+    value: (x, y, z) => {
+      const own = inBatch?.get(packedPos(x, y, z));
+      if (own !== undefined) return own;
+      const block = store.blockAt(x, y, z);
+      return block < 0 ? -1 : (block << 8) | store.fluidAt(x, y, z);
+    },
+    generated: g.value,
+    ownSpring: (x, y, z) => springOwnVoxel(g, x, y, z),
+    standingClass: (x, y, z) => hooks?.standingClass?.(x, y, z) ?? CLASS_MISSING,
+  });
+  if (back === 'regenerating') throw new Error('edits: a return of water waits for no class');
+  for (let i = 0; i < ks.length; i++) {
+    const e = edits[ks[i]!]!;
+    if (back[i] === 1) written[ks[i]!] = g.value(e.x, e.y, e.z);
+  }
 }
 
 /**
@@ -828,16 +898,16 @@ export function createSectionWriter(store: VoxelStore, s: EditScratch, now: () =
  * none). SP7c (spec §6.1, §3.2; SP7e spec §6.2; the sim handler's): `written(b)` is called once, after the batch is
  * accepted whole, outside the read section, with the voxels it changed (`changedVoxels`), a click's, a paste's, a
  * cut's or a move's alike (SP7e spec §6.1); not at all when there is none, nor for a refused or rolled-back batch;
- * `permanentSource(x, y, z)`, asked during validation inside the read section, answers whether a `looseFluid` break
- * leaving dry air at (x, y, z) reverts a permanent proto source (`editedValue`; absent, never); `currentClass(x, y, z)`,
- * asked there too, the class of the water voxel (x, y, z) holds now (`CLASS_FINITE`, `CLASS_PERMANENT` or
+ * `standingClass(x, y, z)`, asked during validation inside the read section, answers the class of the generated source
+ * standing at (x, y, z), beside a voxel that a `looseFluid` break empties (`fluidReturns`, SP7e spec §6.4; absent, every
+ * class is `CLASS_MISSING`); `currentClass(x, y, z)`, asked there too, the class of the water voxel (x, y, z) holds now (`CLASS_FINITE`, `CLASS_PERMANENT` or
  * `CLASS_MISSING`; the sim handler's `voxelClass` over the store), which a take reads (`validate`; absent, every take
  * removes).
  */
 export interface EditHooks {
   beforeEdit?(k: number): void;
   written?(b: EditedVoxels): void;
-  permanentSource?(x: number, y: number, z: number): boolean;
+  standingClass?(x: number, y: number, z: number): number;
   currentClass?(x: number, y: number, z: number): number;
 }
 

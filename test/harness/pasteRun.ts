@@ -10,7 +10,6 @@
 import { performance } from 'node:perf_hooks';
 import { SIM_TPS } from '../../src/core/constants';
 import { applyEdits, createEditScratch, type Edit } from '../../src/sim/edits';
-import { CLASS_PERMANENT } from '../../src/sim/permanence';
 import { BENCH_FLOOD_POSE, BENCH_QUIET } from '../../src/ui/world/bench';
 import { pasteMaxBlock } from '../../src/ui/world/pasteBlocks';
 import { AIR } from '../../src/world/blocks/index';
@@ -55,7 +54,7 @@ function pasteInto(run: StoreSimRun, at: readonly [number, number, number], w: n
   const before = sim.pendingCount();
   const r = applyEdits(store, diffs, createEditScratch(), edits, now, {
     written: (b) => { sim.editedBatch(b, cols); },
-    permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
+    standingClass: perm.classOf,
   });
   if (r.refused !== null) throw new Error(`pasteInto: refused, '${r.refused}'`);
   if (cols.size > 0) diffs.markDirty(cols);

@@ -162,7 +162,7 @@ export const SHARDS = {
     'cappedOffers', 'simHarness', 'decorateStage', 'regionHarness', 'surfaceScatter'),
   liveness: named('liveness', 'livenessSp6b', 'livenessSp7a', 'livenessSp7aIsland', 'livenessSp7aLava',
     'densityDefaults', 'floatingIslands', 'fluidSim', 'floatingRules', 'sliceJob', 'terrainHeap', 'simHandler',
-    'terrainScatter', 'laptopParts', 'current', 'wake'),
+    'terrainScatter', 'laptopParts', 'current', 'wake', 'fluidReturn'),
   rest: null,
 };
 

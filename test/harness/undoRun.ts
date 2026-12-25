@@ -24,7 +24,6 @@ import { performance } from 'node:perf_hooks';
 import { HEIGHT, MIN_Y } from '../../src/core/constants';
 import { colKeyCx, colKeyCz } from '../../src/core/coords';
 import { applyEdits, createEditScratch, type Edit, type EditHooks, type EditScratch } from '../../src/sim/edits';
-import { CLASS_PERMANENT } from '../../src/sim/permanence';
 import { benchHouse } from '../../src/ui/world/bench';
 import { pasteLitBlock, type PasteBlock } from '../../src/ui/world/pasteBlocks';
 import { hasFluid } from '../../src/world/blocks/fluid';
@@ -155,7 +154,7 @@ function timedUndo(run: StoreSimRun, scratch: EditScratch, pasted: readonly Edit
       sim.editedBatch(b, cols);
       wakeMs += now() - t;
     },
-    permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
+    standingClass: perm.classOf,
   };
   sim.closeStep();
   const pendingBefore = sim.pendingCount();
