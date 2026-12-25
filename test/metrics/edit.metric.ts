@@ -1,4 +1,5 @@
-import { expect } from 'vitest';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { expect, test } from 'vitest';
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
 import { DEFAULTS } from '../../src/core/params/defaults';
 import { resolveProfile } from '../../src/core/params/profiles';
@@ -27,6 +28,7 @@ import { currentTier, metricTest } from '../harness/metric';
 import { referenceLight } from '../harness/refs';
 import { genRegion } from '../harness/region';
 import { testRng } from '../harness/stats';
+import { undoRunOf, type UndoRun } from '../harness/undoRun';
 
 /**
  * L3 and E5's session part (SP5a spec §6.1, D26; master §6.4).
@@ -62,6 +64,8 @@ import { testRng } from '../harness/stats';
  *   3 × 3 against a fresh `lightRegion` (`sessionLightMismatches` counts the voxels that differ).
  * - **Recorded:** per tier the edit and batch counts, the relight's p50 and p95 (ms, the sim's `relightMs`), the
  *   comparison time, E5's frames and its edit drops.
+ * - **The heavy reads** (SP7e; no gate): figures written to `.out/<name>.recorded.json`, run only with the environment
+ *   variable `READ_EDIT=1` or on the full tier, so CI's quick job does not grow: an undo's time (`undoRun.ts`).
  */
 const MiB = 1 << 20;
 const TIER = currentTier();
@@ -532,3 +536,13 @@ metricTest('E5', ['sessionStale', 'sessionLightMismatches'], async () => {
   expect.soft(m.values.neighbourRegenerated, 'the neighbour was regenerated').toBe(1);
   return m.values;
 }, 600_000, { outName: 'E5.session' });
+
+/** The heavy reads (SP7e): only when asked for, or on the full tier; never in CI's quick jobs. */
+const READ_EDIT = process.env.READ_EDIT === '1' || TIER === 'full';
+test.runIf(READ_EDIT)('recorded: an undo over 9 and 22 columns, dry and beside water (SP7e spec §6.2)', async () => {
+  const out: Record<string, UndoRun> = {};
+  for (const columns of [9, 22] as const) for (const fluidNear of [false, true]) out[`${columns}${fluidNear ? 'wet' : 'dry'}`] = await undoRunOf({ columns, fluidNear });
+  mkdirSync('test/metrics/.out', { recursive: true });
+  writeFileSync('test/metrics/.out/undo.recorded.json', JSON.stringify(out, null, 2));
+  for (const r of Object.values(out)) expect(r.edits).toBeGreaterThan(0);
+}, 300_000);
