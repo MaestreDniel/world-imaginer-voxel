@@ -2409,15 +2409,22 @@ class Engine implements FluidSim {
   /**
    * Voxel (x, y, z), of dedup key `key`, was evaluated, did not change and has no tick pending: it is at rest. Where it
    * dries it gets a timer, or, its timer ended, loses an eighth; an ended timer of one that does not dry is dropped.
+   * Written earlier in this step (its own entry was due after the neighbour that wrote it, so the write scheduled nothing
+   * later), it rests from the step's commit on, which cancels its timer: it is evaluated again at the next step.
    */
   rests(key: number, x: number, y: number, z: number, drying: Drying): void {
     const timer = this.timers.get(key);
-    if (timer !== NO_TIMER && timer !== ENDED) return;
+    const written = this.beforeN > 0 && this.beforeTable.get(key) >= 0;
+    if (timer !== NO_TIMER && timer !== ENDED && !written) return;
     const w = this.world;
     const v = w.value(x, y, z);
     // The generated value is read for thin water alone.
     if (v < 0 || !thin(v & 0xFF) || !dries(v, w.generated(x, y, z))) {
       if (timer === ENDED) this.timers.cancel(key);
+      return;
+    }
+    if (written) {
+      this.schedule(x, y, z);
       return;
     }
     if (timer === NO_TIMER) {

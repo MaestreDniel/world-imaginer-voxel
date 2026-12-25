@@ -46,6 +46,29 @@ describe('resting thin water dries (SP7e spec §7)', () => {
     expect([w.finiteEighths(), sim.evaporated, sim.timerCount(), sim.nextTimer()]).toEqual([0, 8, 0, -1]);
   });
 
+  test('a film written and evaluated in one step keeps a timer: an edit schedules the neighbours it flows into', () => {
+    const w = holes([[5, 5], [6, 5], [7, 5]]);
+    const pour = (n: number): void => {
+      const before = w.value(6, Y, 5);
+      w.write(6, Y, 5, small(volumeOf(before & 0xFF) + n));
+      sim.edited(6, Y, 5, before);
+      while (sim.pendingCount() > 0) sim.tick();
+    };
+    const thinCells = (): number => [5, 6, 7].filter((x) => vol(w, x, 5) > 0 && vol(w, x, 5) <= EVAPORATE_MAX_EIGHTHS).length;
+    const sim = simOver(w);
+    pour(3);
+    expect([5, 6, 7].map((x) => vol(w, x, 5))).toEqual([1, 1, 1]);
+    expect(sim.timerCount(), 'one each').toBe(3);
+    // Timers running: the ones written wait 600 ticks again, none is lost.
+    for (let t = 0; t < 100; t++) sim.tick();
+    pour(2);
+    expect(w.finiteEighths()).toBe(5);
+    expect(thinCells()).toBeGreaterThan(0);
+    expect(sim.timerCount(), 'one for each thin cell').toBe(thinCells());
+    runDry(sim, sim.simTick + 5 * 620);
+    expect([w.finiteEighths(), sim.evaporated, sim.timerCount()]).toEqual([0, 5, 0]);
+  });
+
   test.each([0, 1, 2, 3])('the ticks of a lone 2/8 film with (x + z) & 3 = %i', (s) => {
     const x = 4 + s;
     const w = holes([[x, 4]]);
