@@ -325,7 +325,7 @@ describe('materials v1 (SP4a spec §6.4-§6.6)', () => {
   });
 
   test('lava (SP7a spec §6.3, D26): the terrain vertex shader lowers a vertex by flags · 8/9 only under the LAVA_LAYER test, as the water shader by cornerDrop', () => {
-    expect(LAVA_LAYER).toBe(66);
+    expect(LAVA_LAYER).toBe(67);
     const lower = `if (pkS_layer(data) == ${LAVA_LAYER}u) p.y -= float(pkS_flags(data)) * (8.0 / 9.0);`;
     for (const v of VARIANTS) {
       expect(terrainVertex(v)).toContain(lower);

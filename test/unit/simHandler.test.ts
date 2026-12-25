@@ -3073,7 +3073,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       for (const [name, p] of [['W', W], ['L', L]] as const) {
         t.send(edits({ ...set(...p, val(AIR), SOURCE), looseFluid: true, bucket: 'take' }));
         const r = t.got.at(-1) as EditedMsg;
-        expect(r.refused, name).toBe('permanent');
+        expect([r.refused, r.takenFluid, r.takenEighths], name).toEqual(['permanent', 1, 8]);
         expect([...r.next], name).toEqual([...r.prev]);
         expect(valueAt(store, ...p), name).toBe(SOURCE);
       }

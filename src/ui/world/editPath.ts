@@ -12,7 +12,8 @@
  *   SP5a action is one voxel, and a door's two halves are timed by the first; from the click's time when the page
  *   passes one, §4.6, else from the post). A refusal resolves `{ ok: false, why }`; `full` shows "Could not
  *   edit: memory full" for 4 s. `permanent` (SP7c spec §6.4, D6: the empty bucket aimed at the sea, a river, a
- *   sea-connected cave or a spring) shows nothing: the water stays as it was.
+ *   sea-connected cave or a spring) shows nothing: the water stays as it was; alone among the refusals it carries what
+ *   the take gave, `takenFluid` and `takenEighths` (SP7e spec §7.7: the bucket fills though nothing was drained).
  * - **Bulk batches** (SP5c spec §3.4, D23): a batch of `BULK_MIN_EDITS` or more (a cut, paste or move, or the undo or
  *   redo of a large step) opens no latency sample, so the HUD's "edit p95" and G2 stay single-edit figures; while its
  *   reply is pending past `WORKING_NOTICE_MS` it shows "Working on n blocks…" (no timeout), hidden at its reply, refused,
@@ -25,11 +26,13 @@
  *   reveal manager first (`markEdited`, so a reveal the sim reaches is finished) and then the coordinator's
  *   `markSimEdited` (the throttled sim remesh, not an edit's), in the reply's order.
  *
- * An accepted batch resolves `{ ok: true, prev, next, gathered, gatheredPrev, gatheredNext }`: each edit's DiffStore
- * entry before and after it (`NO_ENTRY` for none), and the voxels a one-edit take gathered (SP7d spec §9.3, D23: x, y, z
- * each, in take order, with their entries before and after; empty otherwise), the reply's own arrays, which the block
- * history records in one step (§4.5). An empty batch resolves `{ ok: true }` with all five arrays empty and posts
- * nothing. `settled` lets the block history hold a Ctrl+Z or Ctrl+Y until every pending reply has been recorded (§4.5).
+ * An accepted batch resolves `{ ok: true, prev, next, gathered, gatheredPrev, gatheredNext, takenFluid, takenEighths }`:
+ * each edit's DiffStore entry before and after it (`NO_ENTRY` for none), and the voxels a one-edit take gathered (SP7d
+ * spec §9.3, D23: x, y, z each, in take order, with their entries before and after; empty otherwise), the reply's own
+ * arrays, which the block history records in one step (§4.5); the last two are the fluid type and the eighths a one-edit
+ * take gave (SP7e spec §7.7; 0 and 0 otherwise). An empty batch resolves `{ ok: true }` with all five arrays empty, 0
+ * and 0, and posts nothing. `settled` lets the block history hold a Ctrl+Z or Ctrl+Y until every pending reply has been
+ * recorded (§4.5).
  */
 import { colKey, colKeyCx, colKeyCz } from '../../core/coords';
 import type { Coordinator } from '../../engine/coordinator';
@@ -42,8 +45,10 @@ export type EditOutcome =
   | {
     readonly ok: true; readonly prev: Uint32Array; readonly next: Uint32Array;
     readonly gathered: Int32Array; readonly gatheredPrev: Uint32Array; readonly gatheredNext: Uint32Array;
+    readonly takenFluid: number; readonly takenEighths: number;
   }
-  | { readonly ok: false; readonly why: 'unloaded' | 'regenerating' | 'changed' | 'noProto' | 'full' | 'permanent' | 'failed' };
+  | { readonly ok: false; readonly why: 'permanent'; readonly takenFluid: number; readonly takenEighths: number }
+  | { readonly ok: false; readonly why: 'unloaded' | 'regenerating' | 'changed' | 'noProto' | 'full' | 'failed' };
 
 export interface EditPath {
   /**
@@ -143,6 +148,7 @@ export function createEditPath(o: {
         return Promise.resolve({
           ok: true, prev: new Uint32Array(0), next: new Uint32Array(0),
           gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+          takenFluid: 0, takenEighths: 0,
         });
       }
       // The distinct edited columns, the first edit's first; any closed 3 × 3 refuses the batch.
@@ -192,8 +198,10 @@ export function createEditPath(o: {
           return {
             ok: true, prev: reply.prev, next: reply.next,
             gathered: reply.gathered, gatheredPrev: reply.gatheredPrev, gatheredNext: reply.gatheredNext,
+            takenFluid: reply.takenFluid, takenEighths: reply.takenEighths,
           };
         }
+        if (reply.refused === 'permanent') return { ok: false, why: 'permanent', takenFluid: reply.takenFluid, takenEighths: reply.takenEighths };
         if (reply.refused === 'full') o.notices.show(EDIT_FULL_NOTICE, EDIT_FULL_MS);
         return { ok: false, why: reply.refused };
       }, (e: unknown): EditOutcome => {

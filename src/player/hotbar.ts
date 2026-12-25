@@ -2,9 +2,10 @@
  * The hotbar (SP5a spec §4.3, D9; master §4.12): nine slots, each a block type by name (`pinned` is `{}` in SP5a), a
  * fluid bucket or the empty bucket, and the active one. 1-9 select a slot, the wheel steps it (wrapping), the palette
  * assigns the active slot and MMB picks into it. Every change is stored at once in `wi.world.hotbar` as
- * `{ v: 1, active, slots }`, slots by type name, and normalised on read; the storage is injected and may be null or
- * throw (private mode, quota): the hotbar then lasts for this page. In a saved world (SP5b) the storage is the world's
- * own (`hotbarStorage`, `ui/world/worldPage.ts`): the same record, kept in the world's `state` record instead.
+ * `{ v: 1, active, slots }`, slots by type name, and normalised on read (a bucket filled in the world carries `once:
+ * true`, SP7e spec §7.7, which an older build drops: it reads a plain full bucket); the storage is injected and may be
+ * null or throw (private mode, quota): the hotbar then lasts for this page. In a saved world (SP5b) the storage is the
+ * world's own (`hotbarStorage`, `ui/world/worldPage.ts`): the same record, kept in the world's `state` record instead.
  */
 import { REGISTRY } from '../world/blocks/index';
 import { displayName, PLACEABLE } from '../world/blocks/tags';
@@ -34,6 +35,8 @@ export interface Hotbar {
   step(d: 1 | -1): void;
   /** Writes `slot` into the active slot. */
   assign(slot: Slot): void;
+  /** Writes `slot` into slot `i`, active or not (SP7e spec §7.7: a bucket's reply); RangeError for `i` outside 0 … 8. */
+  set(i: number, slot: Slot): void;
   /** MMB (spec §4.2): the first slot holding the type becomes active (the active one if it holds it), else the active slot takes it. */
   pick(typeName: string): void;
   /** Calls `f` after every change (the active slot or a slot's content); returns the unsubscriber. */
@@ -72,7 +75,10 @@ function normalizeSlot(raw: unknown): Slot | null {
     const t = placeableType(raw.type);
     return t < 0 ? null : Object.freeze({ type: raw.type as string, pinned: normalizePinned(t, raw.pinned) });
   }
-  if ('fluid' in raw) return raw.fluid === 'water' || raw.fluid === 'lava' ? Object.freeze({ fluid: raw.fluid }) : null;
+  if ('fluid' in raw) {
+    if (raw.fluid !== 'water' && raw.fluid !== 'lava') return null;
+    return Object.freeze(raw.once === true ? { fluid: raw.fluid, once: true as const } : { fluid: raw.fluid });
+  }
   if ('tool' in raw) return raw.tool === 'emptyBucket' ? Object.freeze({ tool: 'emptyBucket' as const }) : null;
   return null;
 }
@@ -134,6 +140,11 @@ export function createHotbar(storage: Pick<Storage, 'getItem' | 'setItem'> | nul
     },
     assign(slot) {
       slots[active] = slot;
+      changed();
+    },
+    set(i, slot) {
+      if (!Number.isInteger(i) || i < 0 || i >= SLOT_COUNT) throw new RangeError(`hotbar: slot ${i} outside 0 … ${SLOT_COUNT - 1}`);
+      slots[i] = slot;
       changed();
     },
     pick(typeName) {

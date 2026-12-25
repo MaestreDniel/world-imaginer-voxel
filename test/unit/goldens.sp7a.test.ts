@@ -1,5 +1,5 @@
 /**
- * The SP7a goldens (SP7a spec §15.3, D33), chained last into `allGoldenKeys` after SP6b's. The generator push adds
+ * The SP7a goldens (SP7a spec §15.3, D33), chained into `allGoldenKeys` after SP6b's (SP7e's follows). The generator push adds
  * `sp7a.aquifer.points` (Task 14: the aquifer's point functions `fluidAt` and `barrierAt` at 256 fixed 3D points,
  * recomputed here from the module comment), `sp7a.springs` (Task 21: the springs of 16 fixed chunks per kind,
  * recomputed here from the module comment) and `sp7a.region.D.water` (Task 32: the final fluid of the 6 × 6 interior of
@@ -28,13 +28,13 @@ import { genRegion } from '../harness/region';
 import { SETTLE_WINDOWS } from '../harness/settleWindows';
 import { settleWindowAt } from '../harness/windowScans';
 
-test('3 SP7a keys, chained last into allGoldenKeys after SP6b\'s: 68 goldens', () => {
+test('3 SP7a keys, chained into allGoldenKeys after SP6b\'s (SP7e\'s 1 follows): 69 goldens', () => {
   const keys = ['sp7a.aquifer.points', 'sp7a.springs', 'sp7a.region.D.water'];
   expect(sp7aGoldenKeys()).toEqual(keys);
-  expect(allGoldenKeys().slice(-3)).toEqual(keys);
-  expect(allGoldenKeys().slice(-6, -3)).toEqual(['sp6b.registry', 'sp6b.caveBiome.points', 'sp6b.region.T.biomes']);
-  expect(allGoldenKeys()).toHaveLength(68);
-  expect(new Set(allGoldenKeys()).size).toBe(68);
+  expect(allGoldenKeys().slice(-4, -1)).toEqual(keys);
+  expect(allGoldenKeys().slice(-7, -4)).toEqual(['sp6b.registry', 'sp6b.caveBiome.points', 'sp6b.region.T.biomes']);
+  expect(allGoldenKeys()).toHaveLength(69);
+  expect(new Set(allGoldenKeys()).size).toBe(69);
   for (const bad of [
     'sp7a.aquifer', 'sp7a.aquifer.points.x', 'sp7a.springs.x', 'sp7a.region.D', 'sp7a.region.D.water.x', 'sp7a.region.T.water', 'sp7a.nope',
   ]) {

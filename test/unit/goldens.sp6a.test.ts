@@ -43,13 +43,13 @@ function nodesOf(root: Expr): Array<{ readonly node: Expr; readonly inside: bool
   return out;
 }
 
-test('3 SP6a keys, chained into allGoldenKeys after SP3e\'s (SP6b\'s 3 and SP7a\'s 3 follow): 68 goldens', () => {
+test('3 SP6a keys, chained into allGoldenKeys after SP3e\'s (SP6b\'s 3, SP7a\'s 3 and SP7e\'s 1 follow): 69 goldens', () => {
   const keys = ['sp6a.density.ops', 'sp6a.carver.paths', 'sp6a.region.T.caves'];
   expect(sp6aGoldenKeys()).toEqual(keys);
-  expect(allGoldenKeys().slice(-9, -6)).toEqual(keys);
-  expect(allGoldenKeys().slice(-10, -9)).toEqual(['sp3e.column.point.floating_islands']);
-  expect(allGoldenKeys()).toHaveLength(68);
-  expect(new Set(allGoldenKeys()).size).toBe(68);
+  expect(allGoldenKeys().slice(-10, -7)).toEqual(keys);
+  expect(allGoldenKeys().slice(-11, -10)).toEqual(['sp3e.column.point.floating_islands']);
+  expect(allGoldenKeys()).toHaveLength(69);
+  expect(new Set(allGoldenKeys()).size).toBe(69);
   for (const bad of [
     'sp6a.density', 'sp6a.density.ops.x', 'sp6a.carver', 'sp6a.carver.paths.x', 'sp6a.region.T', 'sp6a.region.T.caves.x',
     'sp6a.region.T.default', 'sp6a.nope',

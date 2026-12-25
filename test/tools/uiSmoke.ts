@@ -860,8 +860,8 @@ export const SMOKE_WATER_SOURCE = 16;
 export const SMOKE_FULL_BUCKET = 144;
 /** The hit faces (`FACE_*` in `src/world/blocks/kinds.ts`; a unit test keeps them equal). */
 export const SMOKE_FACE = { north: 0, east: 1, south: 2, west: 3, up: 4, down: 5 } as const;
-/** The palette's swatches: every `PLACEABLE` type (55 with SP6b's 7) and the 3 buckets (a unit test counts them). */
-export const PALETTE_SWATCHES = 58;
+/** The palette's swatches: every `PLACEABLE` type (56, SP6b's 7 and SP7e's obsidian among them) and the 3 buckets (a unit test counts them). */
+export const PALETTE_SWATCHES = 59;
 /**
  * The least block light beside a torch: it emits 14, and the voxel beside it reads one step less (a unit test keeps it
  * the registry's emission − 1). The spot reads below it before the torch.
@@ -7886,7 +7886,7 @@ async function linkActions(p: Page, actions: readonly Sp7dAction[], sim: SimCloc
   const out: string[] = [];
   for (const a of actions.filter((x) => x.afterS >= from && x.afterS < to)) {
     if ((await simSecondsAt(simTicksOf(p), sim, a.afterS)) === null) out.push('the sim too slow');
-    else if (a.take === true) out.push(await p.eval<string>(`__wiTest.take(${a.at.join(', ')})`));
+    else if (a.take === true) out.push((await p.eval<{ reply: string }>(`__wiTest.take(${a.at.join(', ')})`)).reply);
     else out.push(await p.eval<string>(`__wiTest.edit(${a.at.join(', ')}, ${a.state}, ${a.fluid})`));
   }
   return out;

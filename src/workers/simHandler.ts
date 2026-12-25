@@ -1066,6 +1066,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
             type: 'edited', id: m.id, prev: r.prev, next: r.next, dirty: r.dirty, entryAdded: r.entryAdded, entryRemoved: r.entryRemoved,
             refused: r.refused, relightMs: r.relightMs, editMs: r.editMs, limboMax: r.limboMax, subBatchMaxMs: r.subBatchMaxMs,
             gathered: r.gathered, gatheredPrev: r.gatheredPrev, gatheredNext: r.gatheredNext, pending,
+            takenFluid: r.takenFluid, takenEighths: r.takenEighths,
           };
           return {
             msg,

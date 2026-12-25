@@ -242,6 +242,7 @@ import { createEditLatency } from './editLatency';
 import { mountBuildHud } from './buildHud';
 import { bandStep, createXrayStrip, XRAY_ALL, type XrayBand } from './xrayStrip';
 import { createActionPost, createBlockHistory, type BlockHistory, type BlockStep } from './blockHistory';
+import { createBucketPost } from './bucketSlot';
 import { turnedCell, type Clipboard } from './clipboard';
 import { createClipboardStore, type ClipboardStore } from './clipboardStore';
 import { EDIT_FULL_NOTICE, createEditPath, formatCount, routeSimDirty, type EditOutcome, type EditPath } from './editPath';
@@ -1332,10 +1333,11 @@ export interface WiTest {
   edit(x: number, y: number, z: number, state: number, fluid: number): Promise<string>;
   /**
    * The empty bucket at block (x, y, z) through the page's edit path (SP7d spec §9.3), `emptyBucketAt`'s edit with its
-   * `expect` the voxel's value now: 'ok', or the refusal (`EditOutcome`'s `why`); an accepted take is a block-history
-   * step holding the voxels it gathered.
+   * `expect` the voxel's value now: `reply` 'ok', or the refusal (`EditOutcome`'s `why`); an accepted take is a
+   * block-history step holding the voxels it gathered. `takenFluid` and `takenEighths` are what the take gave (SP7e spec
+   * §7.7), 0 and 0 for a refusal other than 'permanent'. It never touches the hotbar.
    */
-  take(x: number, y: number, z: number): Promise<string>;
+  take(x: number, y: number, z: number): Promise<{ reply: string; takenFluid: number; takenEighths: number }>;
   /** The state at block (x, y, z), read inside a read section (`VoxelStore.blockAt`: −1 when its column is not Published). */
   blockAt(x: number, y: number, z: number): number;
   /** Flying or walking (`FlyState.mode`, SP5a spec §3.1). */
@@ -1514,8 +1516,8 @@ export function createHookEdit(
 /**
  * The hook's `take` (SP7d spec §9.3): the empty bucket's edit at (x, y, z) in `emptyBucketAt`'s shape, `{ x, y, z, op:
  * 'set', value: (v >>> 8) << 8, expect: v, looseFluid: true, bucket: 'take' }` with v the voxel's value now (`read`),
- * through the page's action post, so the take and the voxels it gathers are one block-history step; 'ok', or the
- * refusal's `why`.
+ * through the page's action post, so the take and the voxels it gathers are one block-history step; `reply` 'ok', or
+ * the refusal's `why`, with what the take gave (SP7e spec §7.7; 0 and 0 for a refusal that carries none).
  */
 export function createHookTake(
   post: (edits: readonly Edit[]) => Promise<EditOutcome>,
@@ -1524,7 +1526,8 @@ export function createHookTake(
   return async (x, y, z) => {
     const v = read(x, y, z);
     const r = await post([{ x, y, z, op: 'set', value: (v >>> 8) << 8, expect: v, looseFluid: true, bucket: 'take' }]);
-    return r.ok ? 'ok' : r.why;
+    const { takenFluid, takenEighths } = r.ok || r.why === 'permanent' ? r : { takenFluid: 0, takenEighths: 0 };
+    return { reply: r.ok ? 'ok' : r.why, takenFluid, takenEighths };
   };
 }
 
@@ -2320,7 +2323,8 @@ export interface ClickTool {
 }
 
 export function createClickQueue(o: {
-  post(edit: Edit, tClick: number | undefined): void;
+  /** One edit; `slot` is the hotbar's active slot when the button was run (the page: `createBucketPost`, SP7e spec §7.7). */
+  post(edit: Edit, tClick: number | undefined, slot: number): void;
   /** RMB places its active slot; MMB picks into it. */
   readonly hotbar: Pick<Hotbar, 'slots' | 'active' | 'pick'>;
   /** The eye, the look and the mode: the body a place must not enter, a ladder's facing, the empty bucket's ray. */
@@ -2377,7 +2381,7 @@ export function createClickQueue(o: {
         const edit = b === 0 ? breakAt(hit, edits) : place(hit, read, edits);
         if (edit === null) continue;
         const t = times[i]!;
-        o.post(edit, Number.isNaN(t) ? undefined : t);
+        o.post(edit, Number.isNaN(t) ? undefined : t, o.hotbar.active);
       }
       n = 0;
     },
@@ -6248,9 +6252,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       }
     };
     // A mouse button only queues its action; the frame's aim runs it (SP5a spec §4.1). A refusal does nothing; an
-    // accepted click is one block-history step (§4.5).
+    // accepted click is one block-history step (§4.5). A take may fill the bucket and a pour empty it (SP7e spec §7.7).
     const clicks = createClickQueue({
-      post: (edit, t) => { void actionPost([edit], t); },
+      post: createBucketPost({ hotbar, action: actionPost, stopRepeat: () => holdRepeat.stop() }),
       hotbar,
       fly,
       walk,

@@ -1119,6 +1119,7 @@ function fakeEdit(o: {
       return Promise.resolve(o.outcome?.() ?? {
         ok: true, prev: new Uint32Array(edits.length), next: new Uint32Array(edits.length),
         gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+        takenFluid: 0, takenEighths: 0,
       });
     },
     editState: (cx, cz) => {
@@ -1430,6 +1431,7 @@ function fakeSave(o: { filled?: () => boolean } = {}) {
       return Promise.resolve({
         ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: Uint32Array.from(edits, (e) => e.value),
         gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+        takenFluid: 0, takenEighths: 0,
       });
     },
     pause: (on) => { pauses.push(on); },
@@ -1577,6 +1579,7 @@ describe('createBenchDriver: the save leg L11 (SP5b spec §6.2, D28; plan)', () 
           return Promise.resolve({
             ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: Uint32Array.from(edits, (e) => e.value),
             gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+            takenFluid: 0, takenEighths: 0,
           });
         },
         pending: () => false,
@@ -1668,6 +1671,7 @@ describe('createBenchDriver: the save leg L11 (SP5b spec §6.2, D28; plan)', () 
           return Promise.resolve({
             ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: Uint32Array.from(edits, (e) => e.value),
             gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+            takenFluid: 0, takenEighths: 0,
           });
         },
         pending: () => false,
@@ -2284,6 +2288,7 @@ function fakePastePage(o: { revealDelayMs?: (batch: number) => number; events?: 
         type: 'edited', id, prev, next, dirty: Float64Array.from(cols), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
         refused, relightMs: id, editMs: 10 * id, limboMax: 100 * id, subBatchMaxMs: id / 2, pending: 0,
         gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+        takenFluid: 0, takenEighths: 0,
       });
     },
     copy(b: Box, gen: boolean): Promise<CopiedMsg> {
@@ -2845,6 +2850,7 @@ describe('createBenchDriver: the paste leg L12 (SP5c spec §10.4, D30; plan)', (
       type: 'edited', id, prev: new Uint32Array(n), next: new Uint32Array(n), dirty: Float64Array.from(dirty), entryAdded: new Float64Array(0),
       entryRemoved: new Float64Array(0), refused: null, relightMs: f, editMs: 2 * f, limboMax: 100 * f, subBatchMaxMs: f / 2, pending: 0,
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      takenFluid: 0, takenEighths: 0,
     });
     // Before `start` (L1-L11) nothing is logged, and the calls go through.
     const early = log.sim.edits([edit(0)]);
@@ -2945,6 +2951,7 @@ describe('createBenchDriver: the paste leg L12 (SP5c spec §10.4, D30; plan)', (
       type: 'edited', id: 1, prev: new Uint32Array(edits.length), next: Uint32Array.from(edits, (e) => e.value), dirty: new Float64Array(0),
       entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 1, editMs: 1, limboMax: 0, subBatchMaxMs: 1, pending: 0,
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      takenFluid: 0, takenEighths: 0,
     });
     expect((await posted).ok).toBe(true);
     await flush();

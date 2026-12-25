@@ -119,6 +119,23 @@ describe('createHoldRepeat (SP5a spec §4.1, D6)', () => {
     expect(mmb.queued).toEqual([[1, 0]]);
   });
 
+  test('`stop` from a reply (a bucket filled or emptied, SP7e spec §7.7): the button held on, 3 s of ticks queue nothing more until it goes up and down again', () => {
+    const r = rig({ enabled: true, replyS: 0.05 });
+    r.at(0);
+    r.repeat.down(2, 0);
+    r.run(0, 49);
+    // The reply lands at 50 ms, before that frame's tick.
+    r.at(50);
+    r.repeat.stop();
+    r.run(50, 3050);
+    expect(r.queued).toEqual([[2, 0]]);
+    r.repeat.up(2, 3.06);
+    r.at(3100);
+    r.repeat.down(2, 3.1);
+    r.run(3100, 3300);
+    expect(r.queued).toEqual([[2, 0], [2, 3.1], [2, 3.3]]);
+  });
+
   test('a release of the other button leaves the held one repeating; MMB pressed while LMB is held does not end it', () => {
     const r = rig({ enabled: true, replyS: 0.05 });
     r.at(0);

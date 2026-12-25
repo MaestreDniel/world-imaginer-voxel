@@ -1,6 +1,6 @@
 /**
- * SP7a golden digests (SP7a spec §15.3, D33), chained last into `allGoldenKeys`/`computeAnyGolden` (`sp2aGoldens.ts`),
- * so the unit tests, `?selftest=1` and `test/tools/goldensJsc.ts` all check them. The generator push adds
+ * SP7a golden digests (SP7a spec §15.3, D33), chained into `allGoldenKeys`/`computeAnyGolden` (`sp2aGoldens.ts`) before
+ * SP7e's, so the unit tests, `?selftest=1` and `test/tools/goldensJsc.ts` all check them. The generator push adds
  * `sp7a.aquifer.points` (Task 14), `sp7a.springs` (Task 21) and `sp7a.region.D.water` (Task 32).
  * - `sp7a.aquifer.points` (SP7a spec §1, §13.4, §15.3): the aquifer's point functions at 256 fixed 3D points, world seed
  *   '42', default profile: `fluidAt` (the proto fluid byte T writes there) and `barrierAt` (whether T makes it barrier

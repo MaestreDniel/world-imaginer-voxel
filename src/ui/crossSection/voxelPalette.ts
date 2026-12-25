@@ -91,6 +91,8 @@ export const VOXEL_COLORS = {
   cracked_abyss_stone: flat('cracked_abyss_stone'),
   abyss_shale: flat('abyss_shale'),
   abyss_ash: flat('abyss_ash'),
+  // SP7e's obsidian (SP7e spec §11).
+  obsidian: flat('obsidian'),
 } as const satisfies Record<string, Rgb>;
 
 const COLOR_OF_TYPE: Readonly<Record<string, Rgb | undefined>> = VOXEL_COLORS;

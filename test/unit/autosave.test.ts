@@ -651,6 +651,7 @@ describe('the page\'s autosave and a Ctrl+Z or Ctrl+Y held behind a bulk batch (
               dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null,
               relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
               gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+              takenFluid: 0, takenEighths: 0,
             });
           });
         });

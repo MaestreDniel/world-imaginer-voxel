@@ -7,8 +7,9 @@
  * unknown; where a candidate clashed with an older colour, the new one moved (cobblestone from stone, bricks from
  * terracotta, ladder from dirt, oak_log from coarse_dirt, gray_wool from mud, light_gray_wool from gravel, black_wool
  * from bedrock). SP6b appends its 7 cave-biome types (SP6b spec §4), each ≥ 24 from every other type, the sky, water,
- * lava and unknown; the abyss's rock stays darker than deepslate. SP8a replaces the flat colours with painted textures;
- * this table stays as the average colour (SP11's LOD).
+ * lava and unknown; the abyss's rock stays darker than deepslate. SP7e appends obsidian (SP7e spec §11), 30 from
+ * abyss_stone, its nearest. SP8a replaces the flat colours with painted textures; this table stays as the average
+ * colour (SP11's LOD).
  */
 
 /** An sRGB colour, 0-255 per channel. */
@@ -75,6 +76,8 @@ const ENTRIES: readonly (readonly [string, FlatColor])[] = [
   ['cracked_abyss_stone', [50, 44, 46]],
   ['abyss_shale', [70, 64, 48]],
   ['abyss_ash', [92, 88, 86]],
+  // SP7e's obsidian (SP7e spec §11).
+  ['obsidian', [32, 16, 52]],
 ];
 
 /** The flat colour of each block type, by type name (every registry type but air). */

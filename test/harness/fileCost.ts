@@ -101,7 +101,7 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // 38.1), `localFlow` 41.5 (an EPYC 7763; was 11), and on a 9V45, about 0.55 of a 7763's time, `refsSettle` 37.4 (was
     // 25.1), `regionHarness` 26.2 (23.2), `decorateStage` 24.8 (5.6), `surfaceScatter` 24.7 (7.3), `settle` 13.6 (5.6) and
     // the new `cappedOffers` 0.3. `simHarness` is newer than that run: 5.3 s on cold run 51096407342 (was 4.6, estimated).
-    // SP7e: `current` (Task 48) 0.3, estimated.
+    // SP7e: `current` (Task 48) 0.3, estimated; `goldens.sp7e` (Task 29) 1, estimated; `bucketSlot` (Task 23) 0.3, estimated.
     surfaceFuzz: 193.7, cavesMetric: 185.1, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
     cavesBiomes: 90.8, treeMutator: 90.1, zeroAlloc: 89.2, livenessCaveBiomes: 88.8, water: 87.1, relight: 77.9,
     livenessSp7aIsland: 84.9, liveness: 77.2, floatingRules: 75.3, springs: 68.2, terrainScatter: 66.8,
@@ -130,14 +130,14 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     densityFuzz: 1.6, meshGreedy: 1.6, regionBatch: 1.6, densityNodes: 1.4, islandMask: 1.4, lightmap: 1.3,
     paramPanelModel: 1.3, profiles: 1.3, raycast: 1.3, biomeShares: 1.2, finalHeightmaps: 1.2, splineValidate: 1.2,
     surfaceScan: 1.2, seed: 1.1, select: 1.1, wiworld: 1.1, detmathOracle: 1, fieldSliceNonFinite: 1, saves: 1,
-    zeroAllocNoInline: 1, densityTab: 0.9, 'goldens.sp1': 0.9, harnessHelpers: 0.9, noise: 0.9, revealArrival: 0.9,
+    zeroAllocNoInline: 1, 'goldens.sp7e': 1, densityTab: 0.9, 'goldens.sp1': 0.9, harnessHelpers: 0.9, noise: 0.9, revealArrival: 0.9,
     session: 0.9, splineWeights: 0.9, defaultTrees: 0.8, ghost: 0.8, inlined: 0.8, inspectorEditor: 0.8, jsonText: 0.8,
     lattice3: 0.8, walk: 0.8, biomeTableModel: 0.7, inspectorModel: 0.7, json: 0.7, pasteBlocks: 0.7,
     terrainRetune: 0.7, densitySource: 0.6, mapOverlay: 0.6, paramPanel: 0.6, patch: 0.6, biomes: 0.5,
     crossSection: 0.5, inspectorForm: 0.5, kv: 0.5, shape: 0.5, sliceModel: 0.5, surfaceBands: 0.5, zMetrics: 0.5,
     applyControl: 0.4, inspectCost: 0.4, mapSession: 0.4, materials: 0.4, pasteBatch: 0.4, revealManager: 0.4, sab: 0.4,
     splineEditorModel: 0.4, storeReopen: 0.4, surfaceReferenceNodes: 0.4, capTrees: 0.3, colFieldBounds: 0.3,
-    cappedOffers: 0.3, current: 0.3,
+    cappedOffers: 0.3, current: 0.3, bucketSlot: 0.3,
     densityExpr: 0.3, jobHeap: 0.3, lakes: 0.3, mapState: 0.3, packing: 0.3, paramTrees: 0.3, previewDriver: 0.3,
     renderer: 0.3, schemaSp2a: 0.3, selftestPage: 0.3, sliceCost: 0.3, streamScore: 0.3, blockRegistry: 0.2,
     clipboardStore: 0.2, crossSectionModel: 0.2, editPath: 0.2, editWriter: 0.2, fieldSliceGeometry: 0.2,

@@ -39,9 +39,10 @@ const NORMAL: ReadonlyArray<readonly [number, number, number]> = [[0, 0, -1], [1
  * `{ ao: true, smoothLight: true }` then `{ ao: false, smoothLight: false }`: the first 16 hex digits of the SHA-256 of
  * each payload's arrays (SP7c rulings R55: generated water draws as before finite water's flat tops). First read at
  * d8f45c1; recorded again on 2026-12-23, when falling water and its lip took `FALLING_DEPTH`: both hold a fall, and
- * only `fluidDepths` changed.
+ * only `fluidDepths` changed. Again on 2026-12-25, when obsidian (SP7e spec §11) moved `LAVA_LAYER` from 66 to 67: both
+ * hold lava, and with its words' layer written back as 66 the hashes are the ones before.
  */
-const GENERATED_HASHES = ['1f4b54b607f2fd24', '1f4b54b607f2fd24', '552e3398c07649cb', '552e3398c07649cb'];
+const GENERATED_HASHES = ['54b503e69fc3cbc9', '54b503e69fc3cbc9', '33d591a66171deee', '33d591a66171deee'];
 
 /** Section-local voxel index `y·256 + z·16 + x` (the `depth` array's order). */
 const local = (x: number, y: number, z: number): number => (y << 8) | (z << 4) | x;
@@ -329,9 +330,9 @@ describe('lava (SP5a spec §1.3; SP7a spec §6.3)', () => {
   const one = new Set([padIndex(8, 8, 8)]);
   const lavaDepth = depthFrom((x, y, z) => (x === 8 && y === 8 && z === 8 ? 1 : 0));
 
-  test('a lava source beside air: 6 faces in pass 0 at layer 66, positions at full height, the top corners in flags (3: alone in the air); lava beside lava: none', () => {
+  test('a lava source beside air: 6 faces in pass 0 at layer 67, positions at full height, the top corners in flags (3: alone in the air); lava beside lava: none', () => {
     expect(LAVA_LAYER).toBe(REGISTRY.stateCount + 1);
-    expect(LAVA_LAYER).toBe(66);
+    expect(LAVA_LAYER).toBe(67);
     const { passes } = mesh(lavaAt(one), lavaDepth);
     expect(passes[1]).toHaveLength(0);
     expect(passes[2]).toHaveLength(0);

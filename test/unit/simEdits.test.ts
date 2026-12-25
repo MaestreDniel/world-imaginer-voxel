@@ -29,7 +29,9 @@ import {
 import { createStoreSimAccess } from '../../src/sim/simAccess';
 import { GATHER_MAX_VOXELS } from '../../src/sim/simLimits';
 import { wakeBatch } from '../../src/sim/wake';
-import { endlessLavaByte, FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import {
+  endlessLavaByte, FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE,
+} from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, DIRT, FLUID_MODE, GLASS, ICE, LADDER, OAK_PLANKS, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import type { ColumnDiff } from '../../src/world/store/api';
@@ -1902,6 +1904,30 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     expect(calls).toEqual([[W.x, W.y, W.z], [W.x, W.y, W.z]]);
     regen(W);
     expect(at(W)).toBe(SOURCE);
+  });
+
+  test('what a take gave (SP7e spec §7.7): the sea, a full small voxel, two films, a dry voxel, lava', () => {
+    const gave = (r: EditResult): unknown[] => [r.refused, r.takenFluid, r.takenEighths];
+    // The sea: refused, nothing written, 8 eighths of water for the page.
+    const sea = run([take(W, SOURCE)], takeHooks(() => CLASS_PERMANENT).hooks);
+    expect(gave(sea)).toEqual(['permanent', FLUID_WATER, 8]);
+    expect([[...sea.next], at(W)]).toEqual([[...sea.prev], SOURCE]);
+    // A class not known yet answers the same.
+    expect(gave(run([take(W, SOURCE)], takeHooks(() => CLASS_MISSING).hooks))).toEqual(['permanent', FLUID_WATER, 8]);
+    // A film of 3 beside one of 2: the gather takes both.
+    const B = { ...A, x: A.x + 1 };
+    run([exact(A, val(AIR, finite(3)), val(AIR)), exact(B, val(AIR, finite(2)), val(AIR))]);
+    expect(gave(run([take(A, val(AIR, finite(3)))], takeHooks(() => CLASS_PERMANENT).hooks))).toEqual([null, FLUID_WATER, 5]);
+    expect([at(A), at(B)]).toEqual([val(AIR), val(AIR)]);
+    // A full small voxel: 8 (the gather itself takes nothing).
+    run([exact(A, val(AIR, finite(8)), val(AIR))]);
+    expect(gave(run([take(A, val(AIR, finite(8)))], takeHooks(() => CLASS_PERMANENT).hooks))).toEqual([null, FLUID_WATER, 8]);
+    // A dry voxel.
+    expect(gave(run([take(A, val(AIR, finite(8)))], takeHooks(() => CLASS_FINITE).hooks))).toEqual(['changed', FLUID_NONE, 0]);
+    // Lava, and a batch that is no take.
+    const put = run([exact(A, val(AIR, LAVA_SOURCE), val(AIR))]);
+    expect(gave(put)).toEqual([null, FLUID_NONE, 0]);
+    expect(gave(run([take(A, val(AIR, LAVA_SOURCE))], takeHooks(() => CLASS_PERMANENT).hooks))).toEqual([null, FLUID_LAVA, 8]);
   });
 });
 

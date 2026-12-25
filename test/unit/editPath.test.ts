@@ -27,7 +27,8 @@ const reply = (n: number, o: Partial<EditedMsg> = {}): EditedMsg => ({
   dirty: new Float64Array([colKey(0, 0), colKey(1, 0)]), entryAdded: new Float64Array([colKey(0, 0)]),
   entryRemoved: new Float64Array(0), refused: null,
   relightMs: 0.75, editMs: 1.5, limboMax: 0, subBatchMaxMs: 1.5, pending: 0,
-  gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), ...o,
+  gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+  takenFluid: 0, takenEighths: 0, ...o,
 });
 
 /** A sim whose `edits` the test answers by hand, and a coordinator that logs the calls the path makes. */
@@ -92,22 +93,22 @@ describe('createEditPath (SP5a spec §2.1, §2.6, §2.7)', () => {
     setTimeout(() => { macrotask = [...f.log]; }, 0);
     const out = await p;
     expect(macrotask).toBeNull();
-    expect(out).toEqual({ ok: true, prev: r.prev, next: r.next, gathered: r.gathered, gatheredPrev: r.gatheredPrev, gatheredNext: r.gatheredNext });
+    expect(out).toEqual({ ok: true, prev: r.prev, next: r.next, gathered: r.gathered, gatheredPrev: r.gatheredPrev, gatheredNext: r.gatheredNext, takenFluid: 0, takenEighths: 0 });
     expect(f.log).toEqual(['pin 0,0', 'pin 1,0', 'edits 3', 'unpin 0,0', 'unpin 1,0', 'markEdited 2']);
     expect(f.coordinator.markEdited).toHaveBeenCalledWith(r.dirty);
     expect(f.path.pending()).toBe(false);
   });
 
-  test('an accepted reply\'s gathered arrays reach the outcome; an empty batch resolves with zero-length ones (SP7d §9.3)', async () => {
+  test('an accepted reply\'s gathered arrays and what its take gave reach the outcome; an empty batch resolves with zero-length ones, 0 and 0 (SP7d §9.3, SP7e §7.7)', async () => {
     const f = fakes();
     const p = f.path.post([at(3, 4)]);
     const gathered = Int32Array.from([2, 70, 4, 4, 70, 4]);
     const gatheredPrev = Uint32Array.from([0xFFFFFFFF, 7]);
     const gatheredNext = Uint32Array.from([9, 0xFFFFFFFF]);
-    const r = reply(1, { gathered, gatheredPrev, gatheredNext });
+    const r = reply(1, { gathered, gatheredPrev, gatheredNext, takenFluid: 1, takenEighths: 5 });
     f.answers[0]!.resolve(r);
     const out = await p;
-    expect(out).toEqual({ ok: true, prev: r.prev, next: r.next, gathered, gatheredPrev, gatheredNext });
+    expect(out).toEqual({ ok: true, prev: r.prev, next: r.next, gathered, gatheredPrev, gatheredNext, takenFluid: 1, takenEighths: 5 });
     if (!out.ok) throw new Error('refused');
     // The reply's own arrays, not copies.
     expect(out.gathered).toBe(gathered);
@@ -117,6 +118,7 @@ describe('createEditPath (SP5a spec §2.1, §2.6, §2.7)', () => {
     expect(empty).toEqual({
       ok: true, prev: new Uint32Array(0), next: new Uint32Array(0),
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      takenFluid: 0, takenEighths: 0,
     });
     if (!empty.ok) throw new Error('refused');
     expect([empty.gathered.length, empty.gatheredPrev.length, empty.gatheredNext.length]).toEqual([0, 0, 0]);
@@ -523,7 +525,7 @@ describe('the sim\'s dirty columns (SP7c spec §9, D28)', () => {
 });
 
 describe('the bucket\'s `permanent` refusal (SP7c spec §6.4, D6)', () => {
-  test('a reply refused `permanent` resolves `{ ok: false, why: \'permanent\' }`, shows no notice, and the action post records no step', async () => {
+  test('a reply refused `permanent` resolves `{ ok: false, why: \'permanent\' }` with what the take gave (SP7e §7.7), shows no notice, and the action post records no step', async () => {
     const f = fakes();
     const steps: BlockStep[] = [];
     const act = createActionPost({ post: f.path.post, record: (step) => { steps.push(step); } });
@@ -532,9 +534,9 @@ describe('the bucket\'s `permanent` refusal (SP7c spec §6.4, D6)', () => {
     const p = act([take]);
     f.answers[0]!.resolve(reply(1, {
       refused: 'permanent', prev: new Uint32Array([0xFFFFFFFF]), next: new Uint32Array([0xFFFFFFFF]), dirty: new Float64Array(0),
-      entryAdded: new Float64Array(0),
+      entryAdded: new Float64Array(0), takenFluid: 1, takenEighths: 8,
     }));
-    expect(await p).toEqual({ ok: false, why: 'permanent' });
+    expect(await p).toEqual({ ok: false, why: 'permanent', takenFluid: 1, takenEighths: 8 });
     await f.path.settled();
     expect(f.notices.show).not.toHaveBeenCalled();
     expect(steps).toEqual([]);
