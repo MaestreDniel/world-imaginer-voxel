@@ -1108,10 +1108,11 @@ const TOP = 69;
  * (`shareFinal`) with the light of one `lightRegion` over the same flat world (horizontally uniform, so every column's
  * light is the centre's), the final heightmaps written, then committed Published. Unshared with a 16 MiB byte pool
  * unless `o` says otherwise (the really full store's cases, SP5c §3.2, share it so its retires wait in the limbo).
- * `o.spring` is a voxel of column (0, 0) under the ground generated as a water source in the rock, which lights nothing.
+ * `o.spring` is a voxel of column (0, 0) under the ground generated as a water source in the rock, which lights nothing;
+ * `o.lava` the least corner of 4 × 3 × 3 voxels of one section there generated as lava sources, whose light is left out.
  */
 function cannedStore(
-  maxBlockBytes = 16 * MiB, o: { readonly shared?: boolean; readonly maxByteBytes?: number; readonly spring?: readonly [x: number, y: number, z: number] } = {},
+  maxBlockBytes = 16 * MiB, o: { readonly shared?: boolean; readonly maxByteBytes?: number; readonly spring?: readonly [x: number, y: number, z: number]; readonly lava?: readonly [x: number, y: number, z: number] } = {},
 ): VoxelStore {
   const s = createStore({ shared: o.shared ?? false, maxBlockBytes, maxByteBytes: o.maxByteBytes ?? 16 * MiB });
   const r = lightScratch.region;
@@ -1127,20 +1128,27 @@ function cannedStore(
     return b;
   });
   const fluid = new Uint8Array(4096);
-  /** The spring's section, its blocks and its fluid. */
-  let [springSy, springBlocks, springFluid] = [-1, blocks[0]!, fluid];
-  if (o.spring !== undefined) {
-    springSy = sectionOf(o.spring[1]);
-    springBlocks = blocks[springSy]!.slice();
-    springBlocks[idxOf(...o.spring)] = AIR;
-    springFluid = new Uint8Array(4096);
-    springFluid[idxOf(...o.spring)] = WATER_SOURCE;
+  /** The section of column (0, 0) that holds the spring or the lava, its blocks and its fluid. */
+  let [wetSy, wetBlocks, wetFluid] = [-1, blocks[0]!, fluid];
+  const wet = (byte: number, ...vs: ReadonlyArray<readonly [x: number, y: number, z: number]>): void => {
+    wetSy = sectionOf(vs[0]![1]);
+    wetBlocks = blocks[wetSy]!.slice();
+    wetFluid = new Uint8Array(4096);
+    for (const v of vs) {
+      wetBlocks[idxOf(...v)] = AIR;
+      wetFluid[idxOf(...v)] = byte;
+    }
+  };
+  if (o.spring !== undefined) wet(WATER_SOURCE, o.spring);
+  if (o.lava !== undefined) {
+    const [x, y, z] = o.lava;
+    wet(LAVA_SOURCE, ...Array.from({ length: 36 }, (_, i) => [x + (i & 3), y + ((i / 12) | 0), z + ((i >> 2) % 3)] as const));
   }
   for (let cz = -2; cz <= 2; cz++) {
     for (let cx = -2; cx <= 2; cx++) {
       const w = s.claimColumn(cx, cz, 0);
       for (let sy = 0; sy < SECTIONS; sy++) {
-        if (sy === springSy && cx === 0 && cz === 0) w.setProto(sy, springBlocks, springFluid);
+        if (sy === wetSy && cx === 0 && cz === 0) w.setProto(sy, wetBlocks, wetFluid);
         else w.setProto(sy, blocks[sy]!, fluid);
         w.shareFinal(sy, light[sy]!);
       }
@@ -1881,14 +1889,28 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     expect(calls).toEqual([]);
   });
 
-  test('on lava: taken, as today', () => {
-    expect(run([exact(A, val(AIR, LAVA_SOURCE), val(AIR))]).refused).toBeNull();
-    // Lava's class reads permanent by `voxelClass` (its byte differs from the generated dry air): the take still removes it.
+  test('on small lava: taken', () => {
+    const small = val(AIR, LAVA_SOURCE | FLUID_FINITE);
+    expect(run([exact(A, small, val(AIR))]).refused).toBeNull();
     const { calls, hooks } = takeHooks(() => CLASS_PERMANENT);
-    const r = run([take(A, val(AIR, LAVA_SOURCE))], hooks);
+    const r = run([take(A, small)], hooks);
     expect(r.refused).toBeNull();
     expect([at(A), entryAt(A)]).toEqual([val(AIR), NO_ENTRY]);
     expect(calls).toEqual([[A.x, A.y, A.z]]);
+  });
+
+  test('on endless lava, or lava of a class not known yet: refused permanent, 8 eighths of lava', () => {
+    const lava = val(AIR, LAVA_SOURCE);
+    expect(run([exact(A, lava, val(AIR))]).refused).toBeNull();
+    for (const cls of [CLASS_PERMANENT, CLASS_MISSING]) {
+      const { calls, hooks } = hooked();
+      hooks.currentClass = () => cls;
+      const r = run([take(A, lava)], hooks);
+      expect([r.refused, r.takenFluid, r.takenEighths], `class ${cls}`).toEqual(['permanent', FLUID_LAVA, 8]);
+      expect([at(A), entryAt(A), [...r.next], r.dirty.length]).toEqual([lava, lava, [...r.prev], 0]);
+      expect(calls).toEqual([]);
+    }
+    regen(A);
   });
 
   test('a waterlogging block placed in an untouched lake, then taken: accepted (finite by `voxelClass`)', () => {
@@ -1925,9 +1947,10 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     // A dry voxel.
     expect(gave(run([take(A, val(AIR, finite(8)))], takeHooks(() => CLASS_FINITE).hooks))).toEqual(['changed', FLUID_NONE, 0]);
     // Lava, and a batch that is no take.
-    const put = run([exact(A, val(AIR, LAVA_SOURCE), val(AIR))]);
+    const small = val(AIR, LAVA_SOURCE | FLUID_FINITE);
+    const put = run([exact(A, small, val(AIR))]);
     expect(gave(put)).toEqual([null, FLUID_NONE, 0]);
-    expect(gave(run([take(A, val(AIR, LAVA_SOURCE))], takeHooks(() => CLASS_PERMANENT).hooks))).toEqual([null, FLUID_LAVA, 8]);
+    expect(gave(run([take(A, small)], takeHooks(() => CLASS_PERMANENT).hooks))).toEqual([null, FLUID_LAVA, 8]);
   });
 });
 
@@ -2223,15 +2246,17 @@ describe('SP7e edits: a tool\'s step accepts moved fluid (SP7e spec §6.3)', () 
 
 /** SP7e (spec §6.4): what a tool's edit writes in a cell it empties; which cells come back is `fluidReturn.test.ts`'. */
 describe('SP7e edits: a cell that a tool empties (SP7e spec §6.4)', () => {
-  test('`editedValue`: a `still` `revert` leaves out the water that was generated, and keeps the block and the lava', () => {
+  test('`editedValue`: a `still` `revert` leaves out the water or lava that was generated, and keeps the block', () => {
     const revert: Edit = { x: 0, y: 0, z: 0, op: 'revert', value: 0, expect: val(STONE), still: true, tool: true };
     const ofGenerated = (e: Edit, generated: number): number => editedValue(e, val(STONE), generated);
     expect(ofGenerated(revert, val(AIR, WATER_SOURCE))).toBe(val(AIR));
     expect(ofGenerated(revert, val(AIR, packFluid(FLUID_WATER, 3))), 'a flow').toBe(val(AIR));
     expect(ofGenerated(revert, val(LADDER, WATER_SOURCE)), 'a ladder in water').toBe(val(LADDER));
-    expect(ofGenerated(revert, val(AIR, LAVA_SOURCE))).toBe(val(AIR, LAVA_SOURCE));
+    expect(ofGenerated(revert, val(AIR, LAVA_SOURCE)), 'lava').toBe(val(AIR));
+    expect(ofGenerated(revert, val(AIR, packFluid(FLUID_LAVA, 2))), 'a flow of lava').toBe(val(AIR));
     expect(ofGenerated(revert, val(DIRT))).toBe(val(DIRT));
     expect(ofGenerated({ ...revert, still: false }, val(AIR, WATER_SOURCE)), 'an undo\'s').toBe(val(AIR, WATER_SOURCE));
+    expect(ofGenerated({ ...revert, still: false }, val(AIR, LAVA_SOURCE)), 'an undo\'s, of lava').toBe(val(AIR, LAVA_SOURCE));
   });
 
   test('a spring\'s own voxel cut, or a move\'s source: nothing is written, `prev` equals `next`; a stone on it, cut: the spring again, with no entry', () => {
@@ -2255,5 +2280,36 @@ describe('SP7e edits: a cell that a tool empties (SP7e spec §6.4)', () => {
     const r = run(cut(val(STONE)));
     expect([r.refused, [...r.prev], [...r.next]]).toEqual([null, [val(STONE)], [NO_ENTRY]]);
     expect([valueAt(store, ...spring), entry(diffs, ...spring)]).toEqual([SPRING, NO_ENTRY]);
+  });
+
+  test('endless lava cut beside standing lava: lava again with nothing written; while its class is unknown the whole batch is refused `\'regenerating\'` and nothing of it is written', () => {
+    const lava = [4, 10, 4] as const;
+    const LAVA = val(AIR, LAVA_SOURCE);
+    const store = cannedStore(undefined, { lava });
+    const diffs = createDiffStore();
+    const scratch = createEditScratch();
+    let written = 0;
+    const cut = (x: number, y: number, z: number, expectV: number): Edit => ({ ...set(x, y, z, val(AIR), expectV), still: true, tool: true });
+    const run = (edits: readonly Edit[], cls?: number): EditResult => applyEdits(store, diffs, scratch, edits, now, {
+      written: (b) => { written += b.n; }, ...(cls === undefined ? {} : { standingClass: () => cls }),
+    });
+    // The pool's two inner voxels, and a stone of the ground far from it.
+    const inner = [cut(5, 11, 5, LAVA), cut(6, 11, 5, LAVA)];
+    const batch = [cut(12, TOP, 12, val(STONE)), ...inner];
+    const vs = versions(store, -1, -1, 3);
+    // No hook: every class is unknown.
+    for (const cls of [CLASS_MISSING, undefined]) {
+      const r = run(batch, cls);
+      expect([r.refused, [...r.prev], [...r.next], r.dirty.length]).toEqual(['regenerating', [NO_ENTRY, NO_ENTRY, NO_ENTRY], [NO_ENTRY, NO_ENTRY, NO_ENTRY], 0]);
+    }
+    expect([valueAt(store, 12, TOP, 12), diffs.size, written, versions(store, -1, -1, 3)], 'nothing written').toEqual([val(STONE), 0, 0, vs]);
+    expect(run([batch[0]!], CLASS_MISSING).refused, 'far from lava').toBeNull();
+    written = 0;
+    const r = run(inner, CLASS_PERMANENT);
+    expect([r.refused, [...r.prev], [...r.next], r.dirty.length, written]).toEqual([null, [NO_ENTRY, NO_ENTRY], [NO_ENTRY, NO_ENTRY], 0, 0]);
+    expect([valueAt(store, 5, 11, 5), valueAt(store, 6, 11, 5)]).toEqual([LAVA, LAVA]);
+    // Finite lava does not come back.
+    expect(run(inner, CLASS_FINITE).refused).toBeNull();
+    expect([valueAt(store, 5, 11, 5), valueAt(store, 6, 11, 5)]).toEqual([val(AIR), val(AIR)]);
   });
 });

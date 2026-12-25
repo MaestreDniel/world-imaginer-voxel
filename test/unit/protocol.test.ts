@@ -1286,6 +1286,10 @@ describe('the bucket\'s take and the `permanent` refusal (SP7c spec §6.4, D6)',
     expect(parseFromSim(edited({ refused: 'permanentWater' }))).toBeNull();
   });
 
+  test('`parseFromSim` accepts `edited` with `refused: \'regenerating\'` (SP7e spec §6.4)', () => {
+    expect(parseFromSim(edited({ refused: 'regenerating' }))).not.toBeNull();
+  });
+
   test('parseFromSim accepts `edited` with gathered arrays of 3n, n and n entries, n ≤ 7 (SP7d §9.3)', () => {
     expect(parseFromSim(edited({ gathered: new Int32Array(21), gatheredPrev: new Uint32Array(7), gatheredNext: new Uint32Array(7) }))).not.toBeNull();
   });

@@ -1017,7 +1017,9 @@ export interface TickedMsg {
 export type FromSim = AttachedMsg | LoadedMsg | EditedMsg | DiffMsg | CopiedMsg | FlushedMsg | BackedUpMsg | ErrorMsg | ViewedMsg | TickedMsg;
 
 /** Every `EditRefusal` (a record, so a new refusal cannot be left out of the reply guard). */
-const EDIT_REFUSALS: Readonly<Record<EditRefusal, true>> = Object.freeze({ unloaded: true, changed: true, noProto: true, full: true, permanent: true });
+const EDIT_REFUSALS: Readonly<Record<EditRefusal, true>> = Object.freeze({
+  unloaded: true, changed: true, noProto: true, full: true, permanent: true, regenerating: true,
+});
 const isU32 = (v: unknown): v is number => isInt(v) && v >= 0 && v <= 0xFFFFFFFF;
 /**
  * A u32 voxel value whose state (`v >>> 8`) is a registry state: D's guard (`diffStatesOk`) refuses any other, so an

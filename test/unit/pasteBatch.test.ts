@@ -12,7 +12,7 @@ import { turnClipboard, turnedCell, turnedSize, type Clipboard } from '../../src
 import {
   bodyHits, boxChecks, cutBatch, moveBatch, pasteBatch, refusalText, type Box, type Refusal,
 } from '../../src/ui/world/pasteBatch';
-import { FLUID_WATER, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, GLASS, LADDER, OAK_LOG, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { testRng } from '../harness/stats';
 
@@ -335,11 +335,11 @@ describe('the bounds and refusals of §2.7 (D12, D13)', () => {
     const r = moveBatch(0, src, solid, new Uint32Array(solid.length), box(40, 0, 0, 64, 9, 64), new Uint32Array(solid.length));
     // 64 × 9 × 64 target sets plus the 40 × 9 × 64 source cells left behind.
     expect(r).toEqual({ why: 'tooMany', n: 64 * 9 * 64 + 40 * 9 * 64 });
-    expect(cutBatch(src, solid)).toEqual({ why: 'tooMany', n: 64 * 9 * 64 });
+    expect(cutBatch(src, solid, solid)).toEqual({ why: 'tooMany', n: 64 * 9 * 64 });
     // Exactly the cap is accepted.
     const capped = new Uint32Array(solid.length);
     capped.fill(dry(STONE), 0, MAX_STEP_EDITS);
-    expect(edits(cutBatch(src, capped)).length).toBe(MAX_STEP_EDITS);
+    expect(edits(cutBatch(src, capped, solid)).length).toBe(MAX_STEP_EDITS);
   });
 
   test('`boxChecks` calls `editState` at most 25 times for a 64 × 64 box (a counting stub)', () => {
@@ -379,7 +379,7 @@ describe('cutBatch (§2.2)', () => {
     while (filled.size < 100) filled.add(rng() % 320);
     const pool = [dry(STONE), dry(GLASS), WATER_SOURCE, (dry(LADDER) | WATER_SOURCE) >>> 0];
     for (const i of filled) values[i] = pool[i % pool.length]!;
-    const es = edits(cutBatch(b, values));
+    const es = edits(cutBatch(b, values, new Uint32Array(320)));
     expect(es.length).toBe(100);
     expect(inOrder(es)).toBe(true);
     for (const e of es) {
@@ -387,6 +387,26 @@ describe('cutBatch (§2.2)', () => {
       expect(filled.has(i)).toBe(true);
       expect(e).toEqual({ x: e.x, y: e.y, z: e.z, op: 'set', value: 0, expect: values[i], still: true, tool: true });
     }
+  });
+
+  test('cutBatch also sends the dry cells generated as standing lava', () => {
+    const b = box(4, -20, 7, 2, 1, 1);
+    const es = edits(cutBatch(b, Uint32Array.of(0, dry(STONE)), Uint32Array.of(LAVA_SOURCE, dry(STONE))));
+    expect(es).toEqual([
+      { x: 4, y: -20, z: 7, op: 'set', value: 0, expect: 0, still: true, tool: true },
+      { x: 5, y: -20, z: 7, op: 'set', value: 0, expect: dry(STONE), still: true, tool: true },
+    ]);
+    // A contact is standing lava too; flowing lava, water and air are not.
+    const one = (generated: number): number => edits(cutBatch(box(0, 0, 0, 1, 1, 1), Uint32Array.of(0), Uint32Array.of(generated))).length;
+    expect([LAVA_SOURCE | 0x40, packFluid(FLUID_LAVA, 2), packFluid(FLUID_LAVA, 0, true), WATER_SOURCE, 0].map(one)).toEqual([1, 0, 0, 0, 0]);
+    // They count toward the cap.
+    const big = box(0, 0, 0, 64, 9, 64);
+    const values = new Uint32Array(64 * 9 * 64);
+    const generated = new Uint32Array(values.length).fill(LAVA_SOURCE, 0, MAX_STEP_EDITS + 1);
+    expect(cutBatch(big, values, generated)).toEqual({ why: 'tooMany', n: 32_769 });
+    generated[0] = 0;
+    expect(edits(cutBatch(big, values, generated)).length).toBe(MAX_STEP_EDITS);
+    expect(() => cutBatch(big, values, new Uint32Array(1)), 'the generated values of another box').toThrow(RangeError);
   });
 });
 
@@ -401,7 +421,7 @@ describe('the selection tool\'s edits are `still` and `tool` (SP7c spec §6.3; S
     const to = box(12, 60, 10, 4, 3, 5);
     const move = edits(moveBatch(0, src, c.values, new Uint32Array(60).fill(dry(STONE)), to, new Uint32Array(60).fill(dry(GLASS))));
     expect(move.some((e) => e.op === 'revert') && move.some((e) => e.op === 'set')).toBe(true);
-    const cut = edits(cutBatch(at, c.values));
+    const cut = edits(cutBatch(at, c.values, new Uint32Array(60)));
     expect(cut.length).toBeGreaterThan(0);
     for (const e of [...paste, ...move, ...cut]) expect([e.still, e.tool], JSON.stringify(e)).toEqual([true, true]);
   });

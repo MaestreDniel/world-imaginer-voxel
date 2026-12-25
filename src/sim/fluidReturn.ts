@@ -8,15 +8,17 @@
  * Else it is left dry, so a room closed under the sea stays dry when a block in it is broken. Over a batch
  * (`fluidReturns`) a source that the batch takes away does not count, and the cells that come back are found from the
  * outside in: first those that touch a source the batch leaves standing, then those that touch one that came back, so
- * the order of the edits cannot change the answer. A class that is unknown counts as no source: the voxel stays dry, and
- * the ticks bring water in later. `edits.ts` asks, by `returnRules`, once a batch is known to be valid.
+ * the order of the edits cannot change the answer. A class that is unknown counts as no source: a voxel of water stays
+ * dry, and the ticks bring water in later. No tick can bring a source of lava back, so a voxel of lava that such a class
+ * alone leaves dry refuses the whole batch (`'regenerating'`). `edits.ts` asks, by `returnRules`, once a batch is known
+ * to be valid.
  */
 import { MIN_Y } from '../core/constants';
 import { localY, SECTION_VOXELS, sectionKey, sectionY, voxelIndex, yInWorld } from '../core/coords';
-import { FLUID_NONE, fluidFalling, fluidLevel, fluidType } from '../world/blocks/fluid';
+import { FLUID_LAVA, FLUID_NONE, fluidFalling, fluidLevel, fluidType } from '../world/blocks/fluid';
 import { AIR, FLUID_MODE } from '../world/blocks/index';
 import { FLUID_MODE_BLOCK } from '../world/blocks/kinds';
-import { CLASS_PERMANENT } from './permanence';
+import { CLASS_MISSING, CLASS_PERMANENT } from './permanence';
 
 /** Rule (a) may bring a cell's fluid back: it is a spring's own voxel. */
 export const RETURN_OWN = 1;
@@ -79,7 +81,9 @@ export function springOwnVoxel(g: GeneratedRead, x: number, y: number, z: number
 
 /**
  * 1 for each cell whose generated fluid comes back (the module comment): never one that was not generated as air with a
- * source. `'regenerating'` is never answered while only water returns.
+ * source. `'regenerating'` when a cell of lava that rule (b) may bring back, and that nothing brought back, touches a
+ * standing generated source of lava whose class is unknown; it is looked for after the whole pass, so it does not hang
+ * on the order either. Water never answers it.
  */
 export function fluidReturns(cells: EmptiedCells, r: ReturnRead): Uint8Array | 'regenerating' {
   const { n, x, y, z, rules } = cells;
@@ -91,8 +95,8 @@ export function fluidReturns(cells: EmptiedCells, r: ReturnRead): Uint8Array | '
     types[i] = airSourceType(r.generated(x[i]!, y[i]!, z[i]!));
     cellAt.set(voxelKey(x[i]!, y[i]!, z[i]!), i);
   }
-  /** Whether cell i touches a standing permanent source of its type that is not a cell of the batch. */
-  const touches = (i: number): boolean => {
+  /** Whether cell i touches a standing source of its type, of class `cls`, that is not a cell of the batch. */
+  const touches = (i: number, cls: number): boolean => {
     for (let s = 0; s < SIDES.length; s += 3) {
       const nx = x[i]! + SIDES[s]!;
       const ny = y[i]! + SIDES[s + 1]!;
@@ -101,7 +105,7 @@ export function fluidReturns(cells: EmptiedCells, r: ReturnRead): Uint8Array | '
       const v = r.value(nx, ny, nz);
       if (v < 0 || sourceType(v & 0xFF) !== types[i]) continue;
       const g = r.generated(nx, ny, nz);
-      if (g >= 0 && (g & 0xFF) === (v & 0xFF) && r.standingClass(nx, ny, nz) === CLASS_PERMANENT) return true;
+      if (g >= 0 && (g & 0xFF) === (v & 0xFF) && r.standingClass(nx, ny, nz) === cls) return true;
     }
     return false;
   };
@@ -110,7 +114,7 @@ export function fluidReturns(cells: EmptiedCells, r: ReturnRead): Uint8Array | '
   for (let i = 0; i < n; i++) {
     if (types[i] === FLUID_NONE) continue;
     const own = (rules[i]! & RETURN_OWN) !== 0 && r.ownSpring(x[i]!, y[i]!, z[i]!);
-    if (!own && ((rules[i]! & RETURN_TOUCH) === 0 || !touches(i))) continue;
+    if (!own && ((rules[i]! & RETURN_TOUCH) === 0 || !touches(i, CLASS_PERMANENT))) continue;
     back[i] = 1;
     queue.push(i);
   }
@@ -124,6 +128,9 @@ export function fluidReturns(cells: EmptiedCells, r: ReturnRead): Uint8Array | '
       back[j] = 1;
       queue.push(j);
     }
+  }
+  for (let i = 0; i < n; i++) {
+    if (back[i] === 0 && types[i] === FLUID_LAVA && (rules[i]! & RETURN_TOUCH) !== 0 && touches(i, CLASS_MISSING)) return 'regenerating';
   }
   return back;
 }

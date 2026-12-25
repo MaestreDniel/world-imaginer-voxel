@@ -49,7 +49,7 @@ import { EYE, createWalkState } from '../../src/player/walk';
 import { NEAR_FLY, NEAR_WALK } from '../../src/render/renderer';
 import { createReloader, createWorldUrl, savedWorldUrl, worldHash, type HereState } from '../../src/ui/world/reload';
 import {
-  closeOverlays, countPendingTimers, countTileCalls, createAim, createClickQueue, createHookEdit, createHookTake, createRdControl, createUndoNotice, createWorldNotices, everyFrameUntil, failBeforeReveal, flushOnPageHide, handleContextLoss,
+  closeOverlays, countPendingTimers, countTileCalls, createAim, createClickPost, createClickQueue, createHookEdit, createHookTake, createRdControl, createUndoNotice, createWorldNotices, everyFrameUntil, failBeforeReveal, flushOnPageHide, handleContextLoss,
   benchSetTime, benchWalk, handleStreamEvent, settingsChange, installRepeatStop, installUndoKeys, installWiTest, mapKey, offerLowerRd, paletteFirst, onDriverStatus, onSimFailure, pushCoordinatorTeardown, rdShownOnLoad, releaseOnFailure, reloadRd, runTeardown, speedKey, stopAfterFailure, switchMode,
   UNDO_NOTICE_MS, editPathNotices, hookFlushed, markOlderGenerator, type WiTest, type WiTestPage, clipboardHash, selectionHooks,
   CLIPBOARD_FAILED_MS, NO_GHOST, SELECTION_TOO_LARGE, SELECTION_UNLOADED, TOOL_DONE_MS, TOOL_NOTICE_MS, aimReach, createClipboardKv, createSelectActions,
@@ -2576,7 +2576,22 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     expect(r.session.undo).not.toHaveBeenCalled();
     r.dispose();
     // The page's clicks post through it, by the bucket's post (SP7e spec §7.7).
-    expect(src()).toContain('post: createBucketPost({ hotbar, action: actionPost, stopRepeat: () => holdRepeat.stop() }),');
+    expect(src()).toContain('post: createBucketPost({ hotbar, action: createClickPost({ post: actionPost, notices: editPathNotices(notices) }), stopRepeat: () => holdRepeat.stop() }),');
+  });
+
+  test('a click refused `regenerating` shows it for 4 s; any other outcome shows nothing here (SP7e spec §6.4)', async () => {
+    const shown: Array<[string, number]> = [];
+    const outs: EditOutcome[] = [
+      { ok: false, why: 'regenerating' }, { ok: false, why: 'changed' }, { ok: false, why: 'unloaded' }, { ok: false, why: 'full' },
+      { ok: false, why: 'permanent', takenFluid: 2, takenEighths: 8 },
+    ];
+    const posted: unknown[] = [];
+    let next = 0;
+    const post = createClickPost({ post: (edits, t) => { posted.push([edits, t]); return Promise.resolve(outs[next++]!); }, notices: { show: (text, ms) => { shown.push([text, ms]); } } });
+    const edit: Edit = { x: 1, y: 2, z: 3, op: 'set', value: 0, expect: STONE << 8, looseFluid: true };
+    for (const out of outs) expect(await post([edit], 7)).toBe(out);
+    expect(posted).toEqual(outs.map(() => [[edit], 7]));
+    expect(shown).toEqual([['Can\'t edit here: the world is regenerating', 4_000]]);
   });
 
   test('a hook edit (`WiTest.edit`) then Ctrl+Z posts the revert', async () => {
@@ -5463,28 +5478,28 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
    * whose `copy` reads it and whose `edits` apply a batch all or nothing (`'changed'` at the first `expect` that differs,
    * each edit's entry before and after as the sim's `prev` and `next`, a set equal to the generated value leaving no
    * entry), the real edit path with its gate over `st.editState`, the real block history and `createActionPost`, and the
-   * real clipboard store over a `MemoryKV` (its `write` spied).
+   * real clipboard store over a `MemoryKV` (its `write` spied). `lava` names voxels ("x,y,z") generated as endless lava.
    */
-  function cutRig(o: { writeDelayMs?: number } = {}) {
+  function cutRig(o: { writeDelayMs?: number; lava?: readonly string[] } = {}) {
     const tool = createSelectTool();
     const shown: Array<[string, number]> = [];
     const notices = { show: (text: string, ms: number) => { shown.push([text, ms]); }, hide: () => {} };
     const st = {
       editState: 0 as 0 | 1 | 2,
-      refuse: null as 'changed' | 'full' | 'noProto' | 'unloaded' | null,
+      refuse: null as 'changed' | 'full' | 'noProto' | 'unloaded' | 'regenerating' | null,
       failEdits: false,
       unloadedCopy: false,
       /** The sim gives every cell its generated value back, as a cut of a spring's own voxel (SP7e spec §6.4). */
       givesBack: false,
     };
-    const gen = (_x: number, y: number, _z: number): number => (y <= 60 ? val(STONE) : val(AIR));
     const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
+    const gen = (x: number, y: number, z: number): number => o.lava?.includes(key(x, y, z)) === true ? val(AIR, LAVA_SOURCE) : y <= 60 ? val(STONE) : val(AIR);
     const entries = new Map<string, number>([[key(0, 60, 0), val(AIR)], [key(1, 61, 1), LADDER_WATER], [key(2, 61, 3), val(GLASS)]]);
     const valueAt = (x: number, y: number, z: number): number => entries.get(key(x, y, z)) ?? gen(x, y, z);
-    const read = (b: CutBox): Uint32Array => {
+    const read = (b: CutBox, at = valueAt): Uint32Array => {
       const v = new Uint32Array(b.w * b.h * b.d);
       let i = 0;
-      for (let y = 0; y < b.h; y++) for (let z = 0; z < b.d; z++) for (let x = 0; x < b.w; x++) v[i++] = valueAt(b.x0 + x, b.y0 + y, b.z0 + z);
+      for (let y = 0; y < b.h; y++) for (let z = 0; z < b.d; z++) for (let x = 0; x < b.w; x++) v[i++] = at(b.x0 + x, b.y0 + y, b.z0 + z);
       return v;
     };
     const copies: CutBox[] = [];
@@ -5497,11 +5512,11 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
     });
     const sim = {
       failed: false,
-      copy: (b: CutBox, _gen: boolean): Promise<CopiedMsg> => {
+      copy: (b: CutBox, generated: boolean): Promise<CopiedMsg> => {
         copies.push({ x0: b.x0, y0: b.y0, z0: b.z0, w: b.w, h: b.h, d: b.d });
         return Promise.resolve(st.unloadedCopy
           ? { type: 'copied', id: copies.length, values: null, generated: null, why: 'unloaded' }
-          : { type: 'copied', id: copies.length, values: read(b), generated: null, why: null });
+          : { type: 'copied', id: copies.length, values: read(b), generated: generated ? read(b, gen) : null, why: null });
       },
       edits: (e: readonly Edit[]): Promise<EditedMsg> => {
         posted.push([...e]);
@@ -5562,7 +5577,7 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
       tool.mark(0, a);
       tool.mark(2, b);
     };
-    return { tool, actions, shown, st, entries, key, valueAt, copies, posted, tools, blockHistory, kv, clipboard, writes, stored, cells, select };
+    return { tool, actions, click: recording, shown, st, entries, key, valueAt, copies, posted, tools, blockHistory, kv, clipboard, writes, stored, cells, select };
   }
 
   /** Real timers: lets every pending promise and zero-delay timer run. */
@@ -5683,6 +5698,34 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
     expect([r.blockHistory.size, r.blockHistory.version]).toEqual([0, 0]);
   });
 
+  test('a cut that gives everything back: the notice says Cut, the history and its version do not move, and the next undo takes the step before', async () => {
+    const r = cutRig({ lava: ['20,50,20', '21,50,20'] });
+    // One click's step, elsewhere.
+    expect((await r.click([{ x: 9, y: 61, z: 9, op: 'set', value: val(GLASS), expect: val(AIR), looseFluid: true }])).ok).toBe(true);
+    const version = r.blockHistory.version;
+    expect(r.blockHistory.size).toBe(1);
+    r.st.givesBack = true;
+    r.select({ x: 20, y: 50, z: 20 }, { x: 21, y: 50, z: 20 });
+    await r.actions.cut();
+    expect(r.shown).toEqual([['Cut 2 × 1 × 1', 1_500]]);
+    expect(r.posted[1]!.map((e) => [e.x, e.value, e.expect, e.still, e.tool])).toEqual([[20, 0, val(AIR, LAVA_SOURCE), true, true], [21, 0, val(AIR, LAVA_SOURCE), true, true]]);
+    expect([r.blockHistory.size, r.blockHistory.version]).toEqual([1, version]);
+    r.st.givesBack = false;
+    r.blockHistory.undo();
+    await jobs();
+    expect(r.posted[2]).toEqual([{ x: 9, y: 61, z: 9, op: 'revert', value: 0, expect: val(GLASS) }]);
+    expect([r.blockHistory.size, r.valueAt(9, 61, 9)]).toEqual([0, val(AIR)]);
+  });
+
+  test('a cut sends the dry cells generated as endless lava, and the clipboard holds what was there (SP7e spec §6.4)', async () => {
+    const r = cutRig({ lava: ['20,50,20', '21,50,20'] });
+    r.entries.set('20,50,20', val(AIR));
+    r.select({ x: 20, y: 50, z: 20 }, { x: 21, y: 50, z: 20 });
+    await r.actions.cut();
+    expect(r.posted[0]!.map((e) => [e.x, e.expect])).toEqual([[20, val(AIR)], [21, val(AIR, LAVA_SOURCE)]]);
+    expect(await r.stored()).toEqual({ w: 2, h: 1, d: 1, values: [val(AIR), val(AIR, LAVA_SOURCE)] });
+  });
+
   test('a sim `\'changed\'` after the write: the clipboard holds the selection, every cell unchanged, `Can\'t cut: the blocks changed; try again`', async () => {
     vi.useFakeTimers();
     const r = cutRig({ writeDelayMs: 200 });
@@ -5729,10 +5772,11 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
     expect(r.valueAt(1, 61, 1)).toBe(LADDER_WATER);
   });
 
-  test('the sim\'s other refusals after the write: `\'unloaded\'` and `\'noProto\'` read `Can\'t cut: part of it is not loaded`, `\'full\'` only the edit path\'s notice, the sim\'s failure nothing; each leaves the clipboard holding the selection and every cell unchanged', async () => {
+  test('the sim\'s other refusals after the write: `\'unloaded\'` and `\'noProto\'` read `Can\'t cut: part of it is not loaded`, `\'regenerating\'` `Can\'t cut: the world is regenerating` (SP7e spec §6.4), `\'full\'` only the edit path\'s notice, the sim\'s failure nothing; each leaves the clipboard holding the selection and every cell unchanged', async () => {
     const cases: Array<[string, (r: ReturnType<typeof cutRig>) => void, Array<[string, number]>]> = [
       ['unloaded', (r) => { r.st.refuse = 'unloaded'; }, [['Can\'t cut: part of it is not loaded', 4_000]]],
       ['noProto', (r) => { r.st.refuse = 'noProto'; }, [['Can\'t cut: part of it is not loaded', 4_000]]],
+      ['regenerating', (r) => { r.st.refuse = 'regenerating'; }, [['Can\'t cut: the world is regenerating', 4_000]]],
       ['full', (r) => { r.st.refuse = 'full'; }, [[EDIT_FULL_NOTICE, 4_000]]],
       ['failed', (r) => { r.st.failEdits = true; }, []],
     ];

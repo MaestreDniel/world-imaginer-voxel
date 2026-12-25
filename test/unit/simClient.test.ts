@@ -345,7 +345,6 @@ describe('the sim client (SP5a spec §2.1, §2.5)', () => {
     const gathering = (id: number, n: number) => ({
       ...editedReply(id, [], [], n),
       gathered: Int32Array.from([4, 70, -20]), gatheredPrev: Uint32Array.from([0xFFFFFFFF]), gatheredNext: Uint32Array.from([0xFFFFFFFF]),
-      takenFluid: 0, takenEighths: 0,
     });
     // A batch of one take may gather (SP7d spec §9.3, D23).
     const w1 = fakeSim();

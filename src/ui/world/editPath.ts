@@ -11,9 +11,10 @@
  *   most two edits (SP5c D23) has its latency sample opened (`latency.posted`, its edited column the first edit's: every
  *   SP5a action is one voxel, and a door's two halves are timed by the first; from the click's time when the page
  *   passes one, §4.6, else from the post). A refusal resolves `{ ok: false, why }`; `full` shows "Could not
- *   edit: memory full" for 4 s. `permanent` (SP7c spec §6.4, D6: the empty bucket aimed at the sea, a river, a
- *   sea-connected cave or a spring) shows nothing: the water stays as it was; alone among the refusals it carries what
- *   the take gave, `takenFluid` and `takenEighths` (SP7e spec §7.7: the bucket fills though nothing was drained).
+ *   edit: memory full" for 4 s. `regenerating` is the sim's too (SP7e spec §6.4: a voxel of an endless lava pool emptied
+ *   while the classes are unknown). `permanent` (SP7c spec §6.4, D6: the empty bucket aimed at the sea, a river, a
+ *   sea-connected cave, a spring or endless lava) shows nothing: the fluid stays as it was; alone among the refusals it
+ *   carries what the take gave, `takenFluid` and `takenEighths` (SP7e spec §7.7: the bucket fills though nothing was drained).
  * - **Bulk batches** (SP5c spec §3.4, D23): a batch of `BULK_MIN_EDITS` or more (a cut, paste or move, or the undo or
  *   redo of a large step) opens no latency sample, so the HUD's "edit p95" and G2 stay single-edit figures; while its
  *   reply is pending past `WORKING_NOTICE_MS` it shows "Working on n blocks…" (no timeout), hidden at its reply, refused,

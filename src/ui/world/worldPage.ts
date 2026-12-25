@@ -2289,8 +2289,8 @@ const CLICK_QUEUE_CAP = 16;
  * LMB breaks (`breakAt`); RMB places the hotbar's active slot (`placeAt`: a block or a bucket's source, against the
  * body and the look's yaw: flying the eye's, walking the walk state's current tick, rulings R23), or with the empty
  * bucket drains the first fluid on a `'fluid'` ray from the eye within the mode's reach (`emptyBucketAt`); each edit
- * posted through the edit path. MMB picks the aimed type into the hotbar (`pickAt` → `hotbar.pick`). A refused or
- * missed click does nothing.
+ * posted through the edit path. MMB picks the aimed type into the hotbar (`pickAt` → `hotbar.pick`). A missed click does
+ * nothing, and a refused one changes nothing.
  * With the selection tool on (`tool`, SP5c spec §1.2, D2) the buttons are the tool's, before `breakAt` and `place`:
  * selecting, LMB marks corner 1 and RMB corner 2 at the hit voxel (a miss marks nothing); placing, RMB confirms the
  * paste or move and LMB cancels it; MMB does nothing.
@@ -2800,9 +2800,10 @@ function editGate(edits: readonly Edit[], editState: (cx: number, cz: number) =>
 }
 
 /**
- * A cut's notice for a refused post (§2.2 step 5): the gate's `unloaded` (or the sim's, or `noProto`) and `regenerating`,
- * the sim's `changed`; `full` already has the edit path's notice and `failed` the sim's failure notice, so null;
- * `permanent` is only the empty bucket's (SP7c spec §6.4), never a cut's, so null.
+ * A cut's notice for a refused post (§2.2 step 5): the gate's `unloaded` (or the sim's, or `noProto`) and
+ * `regenerating` (or the sim's, SP7e spec §6.4), the sim's `changed`; `full` already has the edit path's notice and
+ * `failed` the sim's failure notice, so null; `permanent` is only the empty bucket's (SP7c spec §6.4), never a cut's,
+ * so null.
  */
 function cutRefusedText(why: Exclude<EditOutcome, { ok: true }>['why']): string | null {
   switch (why) {
@@ -2815,11 +2816,27 @@ function cutRefusedText(why: Exclude<EditOutcome, { ok: true }>['why']): string 
 }
 
 /**
+ * The clicks' post over `post` (the page's action post): a refusal does nothing (SP5a spec §4.1), but for
+ * `regenerating`, which shows "Can't edit here: the world is regenerating" for `TOOL_NOTICE_MS`: beside an endless lava
+ * pool the sim refuses a break until the refill of an Apply ends (SP7e spec §6.4), over ground that already looks done.
+ */
+export function createClickPost(o: {
+  post(edits: readonly Edit[], tClick?: number): Promise<EditOutcome>;
+  notices: { show(text: string, ms: number): void };
+}): (edits: readonly Edit[], tClick?: number) => Promise<EditOutcome> {
+  return async (edits, tClick) => {
+    const out = await o.post(edits, tClick);
+    if (!out.ok && out.why === 'regenerating') o.notices.show(`Can't edit here: ${batchRefusalText(GATE_REGENERATING)}`, TOOL_NOTICE_MS);
+    return out;
+  };
+}
+
+/**
  * A paste's or a move's refused post (§2.3, §2.4, D13; Spec correction 7), `cant` its "Can't paste here: …" or "Can't
  * move here: …": the gate's `unloaded` (or the sim's, or `noProto`: a move's source column whose generated values are
- * gone for a `revert`) and `regenerating`, the sim's `changed`, each shown; `full` is the edit path's own notice (shown
- * by it) and `failed` the sim's failure notice, so null; `permanent` is only the empty bucket's (SP7c spec §6.4), so
- * null.
+ * gone for a `revert`) and `regenerating` (or the sim's), the sim's `changed`, each shown; `full` is the edit path's
+ * own notice (shown by it) and `failed` the sim's failure notice, so null; `permanent` is only the empty bucket's (SP7c
+ * spec §6.4), so null.
  */
 function placeRefusedText(why: Exclude<EditOutcome, { ok: true }>['why'], cant: (reason: string) => string): string | null {
   switch (why) {
@@ -3238,15 +3255,15 @@ export function createSelectActions(o: {
       const s = checkedSelection();
       if (s === null) return Promise.resolve();
       return operation(async () => {
-        // 1. The box read (§2.2).
-        const r: CopiedMsg = await o.sim.copy(s, false);
-        if (r.values === null) {
+        // 1. The box read (§2.2), with its generated values: the dry cells of an endless lava pool are cut too.
+        const r: CopiedMsg = await o.sim.copy(s, true);
+        if (r.values === null || r.generated === null) {
           o.notices.show(SELECTION_UNLOADED, TOOL_NOTICE_MS);
           return;
         }
         // 2-3. The batch, and the page's checks before anything is written (the cap, then the edit path's gate): a
         // refusal here leaves the previous clipboard as it was.
-        const edits = cutBatch(s, r.values);
+        const edits = cutBatch(s, r.values, r.generated);
         if (!Array.isArray(edits)) {
           o.notices.show(cantCut(batchRefusalText(edits)), TOOL_NOTICE_MS);
           return;
@@ -6255,10 +6272,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         default: break; // movement and sprint are held; Esc (releasePointer) is the browser's
       }
     };
-    // A mouse button only queues its action; the frame's aim runs it (SP5a spec §4.1). A refusal does nothing; an
-    // accepted click is one block-history step (§4.5). A take may fill the bucket and a pour empty it (SP7e spec §7.7).
+    // A mouse button only queues its action; the frame's aim runs it (SP5a spec §4.1). A refusal does nothing but show
+    // `regenerating` (`createClickPost`); an accepted click is one block-history step (§4.5). A take may fill the
+    // bucket and a pour empty it (SP7e spec §7.7).
     const clicks = createClickQueue({
-      post: createBucketPost({ hotbar, action: actionPost, stopRepeat: () => holdRepeat.stop() }),
+      post: createBucketPost({ hotbar, action: createClickPost({ post: actionPost, notices: editPathNotices(notices) }), stopRepeat: () => holdRepeat.stop() }),
       hotbar,
       fly,
       walk,

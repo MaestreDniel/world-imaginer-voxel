@@ -15,6 +15,7 @@ import { findSpawn } from '../../src/gen/column/spawn';
 import { createGenContext } from '../../src/gen/context';
 import { createDiffStore } from '../../src/sim/diffStore';
 import { applyEdits, createEditScratch, MAX_STEP_EDITS, type Edit } from '../../src/sim/edits';
+import { fluidReturns, RETURN_OWN, RETURN_TOUCH } from '../../src/sim/fluidReturn';
 import { createEditLatency } from '../../src/ui/world/editLatency';
 import { createEditPath } from '../../src/ui/world/editPath';
 import { createMemorySimHandler } from '../../src/workers/simHandler';
@@ -23,11 +24,14 @@ import { AIR, GLASS, ICE, OPACITY, REGISTRY, STONE, TORCH } from '../../src/worl
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { inProcessWorker } from '../harness/inProcessPool';
 import { inProcessSimWorker } from '../harness/inProcessSim';
+import { returnReadOf, voxels } from '../harness/lavaScenarios';
 import { freshLightMismatches } from '../harness/lightCheck';
 import { currentTier, metricTest } from '../harness/metric';
 import { dryPasteRun, seaCutRun, sealedPasteRun, type PasteFigures } from '../harness/pasteRun';
 import { referenceLight } from '../harness/refs';
 import { genRegion } from '../harness/region';
+import { voxelKey, type ScenarioBox } from '../harness/simScenarios';
+import { createSimWorld, uniformSample } from '../harness/simWorld';
 import { testRng } from '../harness/stats';
 import { undoRunOf, type UndoRun } from '../harness/undoRun';
 
@@ -70,7 +74,8 @@ import { undoRunOf, type UndoRun } from '../harness/undoRun';
  *   two largest pastes (`pasteRun.ts`), which must meet the spec's rule (§14): away from fluid it schedules nothing, and
  *   the Chrome bench's own, still water sealed in rock, writes nothing and rests in the bench's wait; and a cut in the
  *   open sea (`pasteRun.ts`), which the ticks must close with no entry left (§6.4; `fluidReturn.test.ts` keeps a small
- *   one in CI).
+ *   one in CI); and what lava's return adds to the largest cut (§6.4), the classes asked of a fresh classifier, which
+ *   with the largest paste's time must stay in that paste's budget of 2,000 ms (§14).
  */
 const MiB = 1 << 20;
 const TIER = currentTier();
@@ -592,4 +597,24 @@ test.runIf(READ_EDIT)('a 16 × 16 × 16 cut in the open sea closes with nothing 
   expect(run.notSea, 'the place is still open sea').toBe(0);
   expect([run.pending, run.parked], 'at rest').toEqual([0, 0]);
   expect(run.entries, 'nothing saved').toBe(0);
+}, 300_000);
+
+test.runIf(READ_EDIT)('EDIT recorded: what lava\'s return adds to the largest cut', () => {
+  // Lava of the caves (its cave byte set, so each column's class is a search), in a rim of stone.
+  const world = createSimWorld({ x0: 0, y0: 0, z0: 0, w: 64, h: 48, d: 64 }, () => STONE);
+  for (const [x, y, z] of voxels([1, 1, 1, 63, 47, 63])) world.setFluid(x, y, z, LAVA_SOURCE).setCave(x, y, z, 1);
+  world.generate();
+  const classOf = world.classify(uniformSample({ lakeMask: 0, surfaceWaterLevel: 63 }));
+  const box: ScenarioBox = [16, 8, 16, 48, 40, 48];
+  const cells = [...voxels(box)];
+  const axis = (a: 0 | 1 | 2): Int32Array => Int32Array.from(cells, (p) => p[a]);
+  const read = returnReadOf(world, new Map(cells.map((p) => [voxelKey(...p), val(AIR)])), classOf);
+  const emptied = { n: cells.length, x: axis(0), y: axis(1), z: axis(2), rules: new Uint8Array(cells.length).fill(RETURN_OWN | RETURN_TOUCH) };
+  const t = now();
+  const back = fluidReturns(emptied, read);
+  const ms = now() - t;
+  mkdirSync('test/metrics/.out', { recursive: true });
+  writeFileSync('test/metrics/.out/EDIT.lavaReturn.json', JSON.stringify({ cells: cells.length, ms }, null, 2));
+  expect(cells.length).toBe(MAX_STEP_EDITS);
+  expect(back, 'every cell is lava again').toEqual(new Uint8Array(MAX_STEP_EDITS).fill(1));
 }, 300_000);
