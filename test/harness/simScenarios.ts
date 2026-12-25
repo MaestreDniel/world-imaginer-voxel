@@ -449,9 +449,9 @@ function scheduleAround(sim: FluidSim, x: number, y: number, z: number): void {
 /**
  * Applies edit `e` between ticks (§6.1): `world.edit(e)` by the sim's rules (Task 29; a broken block in a source the
  * class function calls permanent reverts to it, §3.2; SP7d §9.3: an empty bucket's take gathers, by the exact class
- * `currentClass` reads, `voxelClass` over the world's `classOf`), then, when it wrote, what it wakes (`FluidSim.edited`),
- * and so for each voxel the take gathered (`gatherPlan` over the same read, before the edit). A refused edit throws: a
- * fixture's edits are all accepted.
+ * `currentClass` reads, `voxelClass` over the world's `classOf`), then, when it wrote, what it wakes: one batch
+ * (`FluidSim.editedBatch`) of the voxel and those the take gathered (`gatherPlan` over the same read, before the edit),
+ * as `applyEdits` hands them to its `written` hook. A refused edit throws: a fixture's edits are all accepted.
  */
 export function applyScenarioEdit(world: SimWorld, sim: FluidSim, e: Edit): void {
   const before = world.value(e.x, e.y, e.z);
@@ -461,9 +461,10 @@ export function applyScenarioEdit(world: SimWorld, sim: FluidSim, e: Edit): void
     throw new Error(`applyScenarioEdit: the edit at ${e.x},${e.y},${e.z} was refused`);
   }
   if (world.value(e.x, e.y, e.z) === before) return;
-  sim.edited(e.x, e.y, e.z, before);
-  if (plan === null) return;
-  for (let i = 0; i < plan.written.length; i++) sim.edited(plan.pos[3 * i]!, plan.pos[3 * i + 1]!, plan.pos[3 * i + 2]!, plan.before[i]!);
+  const at = [e.x, e.y, e.z, ...(plan?.pos ?? [])];
+  const befores = Uint32Array.from([before, ...(plan?.before ?? [])]);
+  const axis = (a: number): Int32Array => Int32Array.from(befores, (_, i) => at[3 * i + a]!);
+  sim.editedBatch({ n: befores.length, x: axis(0), y: axis(1), z: axis(2), before: befores });
 }
 
 /**
@@ -783,9 +784,9 @@ export interface StoreSimRun {
   readonly cacheHit: boolean;
   /**
    * `applyEdits` over the store and the DiffStore with the handler's hooks, an open step closed first as the handler
-   * does (`closeStep`, rulings R59; its commit's report taken with the next tick's): each written voxel invalidated and
-   * scheduled with its 6 neighbours at the next water step (the engine's default delay, `waterStepDelay`), each `still`
-   * edit invalidated, `permanentSource` the classifier's. A refused batch throws.
+   * does (`closeStep`, rulings R59; its commit's report taken with the next tick's): each written voxel invalidated
+   * and, where fluid is near, scheduled with its 6 neighbours at the next water step (the engine's default delay,
+   * `waterStepDelay`), each `still` edit invalidated, `permanentSource` the classifier's. A refused batch throws.
    */
   edit(edits: readonly Edit[]): void;
   /**
@@ -843,8 +844,8 @@ export interface StoreSimOptions {
  * maps, the classifier's `classOf`, `tickReady`, `openWater` and `drop`, its `prepare` (inside a read
  * section of its own) and `ready` for the held tick (§2.3, Task 40a), the DiffStore's `markDirty`, the cap
  * `o.maxUpdates`), the disc `o.disc` at the region's centre column. The edits' hooks are the handler's
- * (`simHandler.ts`' `editHooks`): `FluidSim.edited` for each written voxel, the columns of what it schedules marked dirty
- * in the DiffStore. Nothing is scheduled.
+ * (`simHandler.ts`' `editHooks`): `FluidSim.editedBatch` for a batch's changed voxels, the columns of what it schedules
+ * marked dirty in the DiffStore. Nothing is scheduled.
  */
 export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   const params = resolveProfile(o.profile);
@@ -897,7 +898,7 @@ export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   if (o.disc !== null) sim.setDisc(o.cx0 + (o.w >> 1), o.cz0 + (o.h >> 1), o.disc);
   const cols = new Set<number>();
   const hooks: EditHooks = {
-    written: (x, y, z, before) => sim.edited(x, y, z, before, cols),
+    written: (b) => { sim.editedBatch(b, cols); },
     permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,
   };
   return {

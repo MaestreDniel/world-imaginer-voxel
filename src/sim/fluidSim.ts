@@ -37,7 +37,8 @@
  * - **Waking** (SP7f spec §7.4; `localFlow.ts`' `wakeSet`). A drop search reads up to 4 blocks away, so what lets fluid
  *   through at a voxel, or a source that stands there, decides offers made far from it. Where one of the two changes, the
  *   write also schedules the sides of the water whose search reads the voxel: `put` when a proto source starts or stops
- *   standing (the stepper changes no block), `FluidSim.edited` for an edit. Straight into the heap, so a save holds it.
+ *   standing (the stepper changes no block), `FluidSim.editedBatch` for edits, which wake nothing where no fluid is near
+ *   (`wake.ts`, SP7e spec §6.2). Straight into the heap, so a save holds it.
  * - **Recede and return** (§3.3): a block across a fall leaves the voxel under it without a pull, so it recedes, and its
  *   change schedules the next: one block per water step. Broken, the voxel under it takes its pull and the fall advances
  *   one block per step, to the settle's least fixed point for the standing sources (unique whatever the order), so it
@@ -176,7 +177,7 @@
  * - **The kept drain grids** (§3.3 "kept across ticks"; `keepDrain`, on in the engine; rulings R26): the drain maps keep
  *   their grids (`DrainMaps.beginTick(v, true)`) with the voxels' `drainCell` bits they read, each stale once a write
  *   changes a `drainCell` bit it reads (`drainMap.ts`; the bits from the next tick on, rulings R35), so every answer is
- *   the one a fresh read would give. The engine's write wrapper invalidates each tick write; `edited` and, for the
+ *   the one a fresh read would give. The engine's write wrapper invalidates each tick write; `editedBatch` and, for the
  *   `still` edits (paste, cut, move), which schedule nothing, `invalidate` do so for every voxel an edit batch writes
  *   (Tasks 24, 29): a write no invalidation reaches would leave a grid stale, and the result would depend on what was
  *   kept (a reload starts it empty). A column gone (below) drops the grids that read it. The permanent rule keeps
@@ -251,6 +252,7 @@ import { codeOf } from './flowWalk';
 import { createLocalFlow, wakeSet, type LocalFlow } from './localFlow';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, type Permanence } from './permanence';
 import { standingProto, type SimAccess, type StartView } from './simReader';
+import { wakeBatch, type EditedVoxels } from './wake';
 
 // Imported values are read through top-level aliases (hot module: vitest turns an import binding into a getter).
 const Y_MIN = MIN_Y;
@@ -275,6 +277,7 @@ const VALUE_SOURCE = FLUID_VALUE_SOURCE;
 const CODE_OF = codeOf;
 const STANDING = standingProto;
 const WAKE_SET = wakeSet;
+const WAKE_BATCH = wakeBatch;
 const KEY = colKey;
 const KEY_CX = colKeyCx;
 const KEY_CZ = colKeyCz;
@@ -362,7 +365,7 @@ export interface StepWorld extends SimAccess {
   endTick?(): boolean | void;
   /**
    * Called by the engine at each tick's start, before its first read (`tick(false)` included), at the end of a tick that
-   * leaves its step open, and before and after `edited`'s reads: the store-backed world leaves a read section a read
+   * leaves its step open, and before and after `editedBatch`'s reads: the store-backed world leaves a read section a read
    * opened, and with it the sections it held (`simAccess.ts`), so none stays open between ticks; its staged writes stay.
    */
   beginTick?(): void;
@@ -1173,15 +1176,19 @@ export interface FluidSim {
   readonly prepareOverflows: number;
   /**
    * The drain maps' kept grids that read (x, y, z) are read again (`Stepper.invalidate`): the handler calls it for every
-   * voxel a `still` edit writes, which wakes nothing (the module comment); `edited` does so for the others.
+   * voxel a `still` edit writes, which wakes nothing (the module comment); `editedBatch` does so for the others.
    */
   invalidate(x: number, y: number, z: number): void;
   /**
-   * An edit between ticks replaced value `before` at (x, y, z), its write done (§6.1; SP7f spec §7.4): `invalidate`
-   * there, then the voxel and its 6 neighbours scheduled at the default delay, and the wake set (`wakeSet`) when what the
-   * voxel lets through changed, or the proto source standing there. The colKey of every voxel scheduled joins `cols`, for
-   * the caller to mark dirty: the engine's own `markDirty` comes with the next tick, and a flush may come first.
+   * A batch of edits between ticks changed the voxels `b`, its writes done (§6.1; SP7f spec §7.4; SP7e spec §6.2):
+   * `invalidate` at each, then what the batch wakes (`wakeBatch`) scheduled at the default delay: where fluid is near, an
+   * edited voxel and its 6 neighbours, and the wider set (`wakeSet`) when what the voxel lets through changed, or the
+   * proto source standing there; nothing elsewhere. The colKey of every voxel scheduled joins `cols`, for the caller to
+   * mark dirty: the engine's own `markDirty` comes with the next tick, and a flush may come first. Returns the
+   * schedulings asked for, a voxel woken twice counted twice.
    */
+  editedBatch(b: EditedVoxels, cols?: Set<number>): number;
+  /** `editedBatch` for one voxel, (x, y, z), which held `before`. */
   edited(x: number, y: number, z: number, before: number, cols?: Set<number>): void;
   /**
    * Finite eighths absorbed by permanent water (§3.5, `Stepper.absorbed`) since the engine was created
@@ -1479,27 +1486,22 @@ class Engine implements FluidSim {
 
   invalidate(x: number, y: number, z: number): void { this.stepper.invalidate(x, y, z); }
 
-  edited(x: number, y: number, z: number, before: number, cols?: Set<number>): void {
+  editedBatch(b: EditedVoxels, cols?: Set<number>): number {
     const w = this.world;
-    this.stepper.invalidate(x, y, z);
-    const wake = (vx: number, vy: number, vz: number): void => {
-      this.schedule(vx, vy, vz);
-      cols?.add(KEY(vx >> 4, vz >> 4));
-    };
-    wake(x, y, z);
-    wake(x - 1, y, z);
-    wake(x + 1, y, z);
-    wake(x, y - 1, z);
-    wake(x, y + 1, z);
-    wake(x, y, z - 1);
-    wake(x, y, z + 1);
-    // The reads are a section of their own in a store-backed world, left again: the edit wrote outside any.
+    // Every one, whatever it wakes: the drain maps read solid voxels too.
+    for (let k = 0; k < b.n; k++) this.stepper.invalidate(b.x[k]!, b.y[k]!, b.z[k]!);
+    // The reads are a section of their own in a store-backed world, left again: the edits wrote outside any.
     w.beginTick?.();
-    const now = w.value(x, y, z);
-    if (PASSABLE(now >> 8, MODES) !== PASSABLE(before >> 8, MODES) || STANDING(w, now, x, y, z) !== STANDING(w, before, x, y, z)) {
-      WAKE_SET(w, x, y, z, wake);
-    }
+    const visits = WAKE_BATCH(w, b, (x, y, z) => {
+      this.schedule(x, y, z);
+      cols?.add(KEY(x >> 4, z >> 4));
+    });
     w.beginTick?.();
+    return visits;
+  }
+
+  edited(x: number, y: number, z: number, before: number, cols?: Set<number>): void {
+    this.editedBatch({ n: 1, x: Int32Array.of(x), y: Int32Array.of(y), z: Int32Array.of(z), before: Uint32Array.of(before) }, cols);
   }
 
   /** Whether slot a orders before slot b by the full key. */

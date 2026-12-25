@@ -70,8 +70,8 @@
  * by validation with the `currentClass` hook given, also takes from the connected finite water around the aimed voxel
  * (`gatherPlan`, read inside the read section): up to a full block in all, from at most `GATHER_MAX_VOXELS` voxels. The
  * gathered voxels are written after the edit through the same section writer and sub-batch, their entries by the
- * per-edit rule (`entryFor`), their columns in `dirty`, `entryAdded` and `entryRemoved`, and `hooks.written` called for
- * each after the edit's own call, in take order; the result returns them with their entries before and after
+ * per-edit rule (`entryFor`), their columns in `dirty`, `entryAdded` and `entryRemoved`, and the batch `hooks.written`
+ * gets holds them after the edit's own voxel, in take order; the result returns them with their entries before and after
  * (`gathered`, `gatheredPrev`, `gatheredNext`), which the page records in the same history step, so undo is exact.
  *
  * SP5c (spec §3.3, D22): `readVolume` reads a box of at most `MAX_COPY_SIDE` a side for the `copy` message, in one read
@@ -94,6 +94,7 @@ import { NO_ENTRY, type DiffStore } from './diffStore';
 import { MAX_COPY_SIDE } from './editLimits';
 import { CLASS_FINITE } from './permanence';
 import { GATHER_MAX_VOXELS, GATHER_RADIUS } from './simLimits';
+import type { EditedVoxels } from './wake';
 
 /**
  * One voxel edit (§2.1): world block coordinates (y −64 … 319), `value` the voxel's new `state << 8 | fluid` (ignored
@@ -787,20 +788,52 @@ export function createSectionWriter(store: VoxelStore, s: EditScratch, now: () =
 
 /**
  * `applyEdits`' hooks. `beforeEdit(k)` runs before edit k's write (the test seam of SP5c spec §3.2; production passes
- * none). SP7c (spec §6.1, §3.2; the sim handler's): `written(x, y, z, before)` is called once the batch is accepted
- * whole, outside the read section, in edit order, once per edit whose written value differs from `before`, the one it
- * replaced (then once per voxel a take gathered), never for a `still` edit (paste, cut and move schedule nothing, D12),
- * and never for a refused or rolled-back batch; `permanentSource(x, y, z)`, asked during validation inside the read
- * section, answers whether a `looseFluid` break leaving dry air at (x, y, z) reverts a permanent proto source
- * (`editedValue`; absent, never); `currentClass(x, y, z)`, asked there too, the class of the water voxel (x, y, z) holds
+ * none). SP7c (spec §6.1, §3.2; SP7e spec §6.2; the sim handler's): `written(b)` is called once, after the batch is
+ * accepted whole, outside the read section, with the voxels it changed (`changedVoxels`), `still` edits' left out (paste,
+ * cut and move schedule nothing, D12); not at all when there is none, nor for a refused or rolled-back batch;
+ * `permanentSource(x, y, z)`, asked during validation inside the read section, answers whether a `looseFluid` break
+ * leaving dry air at (x, y, z) reverts a permanent proto source (`editedValue`; absent, never); `currentClass(x, y, z)`, asked there too, the class of the water voxel (x, y, z) holds
  * now (`CLASS_FINITE`, `CLASS_PERMANENT` or `CLASS_MISSING`; the sim handler's `voxelClass` over the store), which a take
  * reads (`validate`; absent, every take removes).
  */
 export interface EditHooks {
   beforeEdit?(k: number): void;
-  written?(x: number, y: number, z: number, before: number): void;
+  written?(b: EditedVoxels): void;
   permanentSource?(x: number, y: number, z: number): boolean;
   currentClass?(x: number, y: number, z: number): number;
+}
+
+/**
+ * The voxels an accepted batch changed, for the `written` hook (SP7e spec §6.2): those of the edits that are not `still`
+ * and wrote another value than the one they replaced, in edit order, then the voxels a take gathered (SP7d spec §9.3), in
+ * take order. A voxel that comes twice stays once, where it first came, with what it held then.
+ */
+function changedVoxels(edits: readonly Edit[], prevValue: Uint32Array, written: Uint32Array, plan: GatherPlan): EditedVoxels {
+  const most = edits.length + plan.written.length;
+  const x = new Int32Array(most);
+  const y = new Int32Array(most);
+  const z = new Int32Array(most);
+  const before = new Uint32Array(most);
+  let n = 0;
+  /** The voxels added, by `validate`'s packed position; a batch of one needs none. */
+  const seen = most > 1 ? new Set<number>() : null;
+  const add = (vx: number, vy: number, vz: number, was: number): void => {
+    if (seen !== null) {
+      const key = colKey(vx >> 4, vz >> 4) * 98_304 + (vy + 64) * 256 + (vz & 15) * 16 + (vx & 15);
+      if (seen.has(key)) return;
+      seen.add(key);
+    }
+    x[n] = vx;
+    y[n] = vy;
+    z[n] = vz;
+    before[n++] = was;
+  };
+  for (let k = 0; k < edits.length; k++) {
+    const e = edits[k]!;
+    if (e.still !== true && written[k] !== prevValue[k]) add(e.x, e.y, e.z, prevValue[k]!);
+  }
+  for (let i = 0; i < plan.written.length; i++) add(plan.pos[3 * i]!, plan.pos[3 * i + 1]!, plan.pos[3 * i + 2]!, plan.before[i]!);
+  return { n, x, y, z, before };
 }
 
 /**
@@ -1078,14 +1111,10 @@ export function applyEdits(
   } finally {
     if (reading) store.exitRead();
   }
-  // SP7c §6.1: the accepted batch's changed voxels, in edit order, `still` edits excepted (D12).
+  // SP7c §6.1, SP7e §6.2: the accepted batch's changed voxels, `still` edits excepted (D12).
   if (refused === null && hooks?.written !== undefined) {
-    for (let k = 0; k < n; k++) {
-      const e = edits[k]!;
-      if (e.still !== true && written[k] !== prevValue[k]) hooks.written(e.x, e.y, e.z, prevValue[k]!);
-    }
-    // The gathered voxels (SP7d spec §9.3), each changed, after the edit's own call, in take order.
-    for (let i = 0; i < plan.written.length; i++) hooks.written(plan.pos[3 * i]!, plan.pos[3 * i + 1]!, plan.pos[3 * i + 2]!, plan.before[i]!);
+    const changed = changedVoxels(edits, prevValue, written, plan);
+    if (changed.n > 0) hooks.written(changed);
   }
   // A refused batch left the DiffStore as it found it: no change to report.
   const added: number[] = [];

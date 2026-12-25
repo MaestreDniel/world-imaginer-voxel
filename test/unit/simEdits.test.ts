@@ -1519,7 +1519,12 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     const calls: Array<[number, number, number]> = [];
     const replaced: number[] = [];
     const hooks: EditHooks = {
-      written: (x, y, z, before) => { calls.push([x, y, z]); replaced.push(before); },
+      written: (b) => {
+        for (let k = 0; k < b.n; k++) {
+          calls.push([b.x[k]!, b.y[k]!, b.z[k]!]);
+          replaced.push(b.before[k]!);
+        }
+      },
       permanentSource: (x, y, z) => perm.some((p) => p.x === x && p.y === y && p.z === z),
     };
     return { calls, replaced, hooks };
@@ -1585,10 +1590,10 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     const { calls, replaced, hooks } = hooked();
     const stone = at(R);
     expect(run([exact(R, stone, stone)], hooks).refused).toBeNull();
-    // A batch that sets A and puts it back: one call per edit whose value differs from the one it replaced.
+    // A batch that sets A and puts it back: a voxel that comes twice comes once, with the value it had before the batch.
     expect(run([exact(A, val(GLASS), val(AIR)), exact(A, val(GLASS), val(GLASS)), exact(A, val(AIR), val(GLASS))], hooks).refused).toBeNull();
-    expect(calls).toEqual([[A.x, A.y, A.z], [A.x, A.y, A.z]]);
-    expect(replaced, 'what each edit replaced, not the batch').toEqual([val(AIR), val(GLASS)]);
+    expect(calls).toEqual([[A.x, A.y, A.z]]);
+    expect(replaced, 'the value before the batch').toEqual([val(AIR)]);
     // A refused batch calls nothing.
     calls.length = 0;
     expect(run([exact(A, val(GLASS), val(AIR)), exact(A, val(STONE), val(DIRT))], hooks).refused).toBe('changed');
@@ -1894,7 +1899,12 @@ describe('the gather-take (SP7d spec §9.3, D5, D23)', () => {
       const calls: Array<[number, number, number]> = [];
       const replaced: number[] = [];
       const hooks: EditHooks = {
-        written: (x, y, z, before) => { calls.push([x, y, z]); replaced.push(before); },
+        written: (b) => {
+          for (let k = 0; k < b.n; k++) {
+            calls.push([b.x[k]!, b.y[k]!, b.z[k]!]);
+            replaced.push(b.before[k]!);
+          }
+        },
         currentClass: (x, y, z) => {
           const f = s.fluidAt(x, y, z);
           return fluidType(f) === FLUID_WATER && (f & FLUID_FINITE) === 0 ? CLASS_PERMANENT : CLASS_FINITE;
