@@ -1,40 +1,55 @@
 import {
-  Box3, BoxGeometry, BufferAttribute, BufferGeometry, InstancedMesh, Mesh, MeshBasicMaterial, Sphere, Vector3,
+  Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color, InstancedMesh, Mesh, MeshBasicMaterial, Sphere,
+  SRGBColorSpace, Vector3,
 } from 'three';
 import { createMeshBuilder, type MeshPass } from '../mesh/builder';
 import { meshBoxes } from '../mesh/boxes';
 import { meshSolid, type MeshOptions } from '../mesh/greedy';
+import { LAVA_COLOR, type FlatColor } from '../textures/flatColors';
+import { FLUID_LAVA, FLUID_NONE, WATER_SOURCE, fluidType } from '../world/blocks/fluid';
+import { occludesDown, surfaceHeight } from '../world/blocks/fluidRules';
 import { AIR, STONE } from '../world/blocks/index';
 import { PAD, createPaddedSection, padIndex } from '../world/store/padded';
 import type { MaterialSystem } from './materials/index';
+import { WATER_SHALLOW } from './materials/uniforms';
 import { GHOST_ORDER, REFUSED_RED, VOLUME_DIM_ORDER } from './selection';
 
 /**
  * The selection tool's ghost (SP5c spec §6.2, §6.4, D11, D25): the clipboard's blocks meshed on the main thread, sliced
- * over frames, into one geometry drawn with the ghost material in one draw call, placed and turned by its matrix.
+ * over frames, into one geometry drawn with the ghost material in one draw call, its fluids into another drawn in one
+ * more, both placed and turned by their matrices.
  *
  * - **The build:** the clipboard (unturned) is cut into 16³ cells, taken y, then z, then x (x fastest, as the
  *   clipboard's own index). Each cell is copied into a `PaddedSection` with its one-voxel border from the neighbouring
  *   cells and air outside the clipboard; every voxel's light is `0xF0` (sky 15, block 0, as above the world,
- *   `world/store/padded.ts`) and its fluid byte 0: fluids are not meshed, so no face is culled against a fluid that is
- *   not drawn. `meshSolid` and `meshBoxes` (AO on) write the cell's opaque and cutout quads; both passes are appended
- *   into one growable geometry, positions widened to Uint16 in 1/8-block units (the cell's offset added, as RegionMesh's
- *   region-local positions, `regionMesh.ts`), `data` copied and the indices rebased. A cell whose 16³ holds only air is
- *   skipped (its faces would all be its own voxels'). Over `GHOST_MAX_QUADS` the build stops at `'tooMany'` with no
- *   geometry: the page then shows the ghost's box only.
+ *   `world/store/padded.ts`) and its fluid byte 0: the blocks' mesh takes no fluid, so a block beside water shows its
+ *   face through it. `meshSolid` and `meshBoxes` (AO on) write the cell's opaque and cutout quads; both passes are
+ *   appended into one growable geometry, positions widened to Uint16 in 1/8-block units (the cell's offset added, as
+ *   RegionMesh's region-local positions, `regionMesh.ts`), `data` copied and the indices rebased. A cell whose 16³
+ *   holds only air states meshes no blocks (its faces would all be its own voxels'). Its fluids follow, below. Over
+ *   `GHOST_MAX_QUADS`, blocks and fluids together, the build stops at `'tooMany'` with no geometry: the page then shows
+ *   the ghost's box only.
+ * - **The fluids** (SP7e spec §13; `fluids`, a mesh of its own): a flat, tinted, see-through hint, without animation or
+ *   flow, not the game's water. Each voxel with a fluid, a waterlogged block's too, is one box from its floor to its
+ *   surface height (`surfaceHeight`, above the clipboard air), in water's or lava's tint. A face between two voxels of
+ *   the same fluid type is left out, also where their heights differ; every other one is a quad, not merged. They are
+ *   read from the clipboard's values directly, across cells too. Positions are in 1/72-block units, where every height
+ *   n/9 is whole.
  * - **The slice:** `step(now)` meshes cells until the one that crosses `GHOST_SLICE_MS` (a cell is the unit of work),
- *   reading the injected clock once at the slice's start and once after each cell; the geometry is built once, when
- *   the last cell is done, in that slice, and the clock is read once more after it, so `lastSliceMs` (the slice's
- *   time, L12's `ghostSliceMaxMs`) covers the meshing and the geometry's construction. The geometry is uploaded to the
- *   GPU on the first frame the ghost is drawn (three uploads it lazily inside that frame's render), so the upload is
- *   counted in that frame's figures, not in `lastSliceMs`.
+ *   reading the injected clock once at the slice's start and once after each cell, its blocks and its fluids; both
+ *   geometries are built once, when the last cell is done, in that slice, and the clock is read once more after them,
+ *   so `lastSliceMs` (the slice's time, L12's `ghostSliceMaxMs`) covers the meshing and the geometries' construction. A
+ *   geometry is uploaded to the GPU on the first frame the ghost is drawn (three uploads it lazily inside that frame's
+ *   render), so the upload is counted in that frame's figures, not in `lastSliceMs`.
  * - **The placement:** the mesh's position is the box's minimum corner (scene coordinates) plus the turn's translation
  *   (q 1: (D, 0, 0); q 2: (W, 0, D); q 3: (0, 0, W), W and D the unturned sizes), its rotation about y −q · 90° and its
  *   scale 1/8, which maps cell (x, y, z) as §2.6 does ((D − 1 − z, y, x) for one turn); the material's `ghostTurns`
- *   follows q, so the face shading and glass's frame follow the turn and a turn re-meshes nothing. `place` writes the
- *   transform and the uniform only and allocates nothing (SP4b D25).
+ *   follows q, so the face shading and glass's frame follow the turn and a turn re-meshes nothing. The fluids' mesh
+ *   takes the same position and rotation at its own scale, 1/72. `place` writes the transforms and the uniform only and
+ *   allocates nothing (SP4b D25).
  * - **Shown:** hidden until placed; shown while placed with a built geometry (`'ready'`), so a ghost placed during its
- *   build appears with the slice that finishes it. `hide` and a new clipboard hide it until the next `place`.
+ *   build appears with the slice that finishes it; the fluids' mesh only when it has a quad. `hide` and a new
+ *   clipboard hide both until the next `place`.
  *
  * The replaced cells (SP5c spec §6.3, D11; `createReplacedOverlay`): the blocks a paste would replace, as red
  * translucent cubes seen through terrain. One `InstancedMesh` of a unit cube grown by `REPLACED_GROW` on every side, a
@@ -49,6 +64,8 @@ import { GHOST_ORDER, REFUSED_RED, VOLUME_DIM_ORDER } from './selection';
 export const GHOST_SLICE_MS = 1;
 /** Over this many quads the ghost shows its box only (SP5c D11). */
 export const GHOST_MAX_QUADS = 131_072;
+/** The opacity of the ghost's fluids (SP7e spec §13). */
+export const GHOST_FLUID_OPACITY = 0.5;
 
 /** The most replaced cells drawn (SP5c spec §6.3): the overlay's instance capacity. */
 export const REPLACED_MAX = 4096;
@@ -63,6 +80,8 @@ export type GhostBuild = 'empty' | 'building' | 'ready' | 'tooMany';
 export interface Ghost {
   /** The ghost's mesh, at `GHOST_ORDER`, hidden until placed with a built geometry. */
   readonly object: Mesh;
+  /** The mesh of the clipboard's fluids, at `GHOST_ORDER`, hidden until placed with at least one quad built. */
+  readonly fluids: Mesh;
   readonly build: GhostBuild;
   /** The last slice's time in ms on its clock (0 before the first slice of a build). */
   readonly lastSliceMs: number;
@@ -73,7 +92,7 @@ export interface Ghost {
   /** Places the ghost with its box's minimum corner at (x0, y0, z0) in scene coordinates, turned q quarter turns. */
   place(x0: number, y0: number, z0: number, q: number): void;
   hide(): void;
-  /** Frees the geometry; the material is the material system's. */
+  /** Frees both geometries and the fluids' material; the blocks' material is the material system's. */
   dispose(): void;
 }
 
@@ -81,6 +100,8 @@ export interface Ghost {
 const CELL = 16;
 /** Eighths per block: positions are in 1/8-block units, and a cell's offset is 128 per cell. */
 const EIGHTHS = 8;
+/** The fluids' units per block: 1/72, so a surface height of n/9 is 8n. */
+const FLUID_UNITS = 72;
 /** The ghost's mesh options: AO on; smooth light changes nothing under a uniform light, so it is off. */
 const OPTIONS: MeshOptions = Object.freeze({ ao: true, smoothLight: false });
 /** The light byte of every voxel: sky 15, block 0 (as above the world). */
@@ -90,7 +111,30 @@ const INITIAL_QUADS = 4096;
 const PASSES: readonly MeshPass[] = [0, 1];
 const HALF_TURN = Math.PI / 2;
 
-/** The geometry's growable arrays: positions (Uint16 × 4 per vertex), data words and indices. */
+/**
+ * A fluid box's six faces (−x, +x, −y, +y, −z, +z), each its four corners (x, y, z) on the unit cube, counterclockwise
+ * from outside.
+ */
+const FLUID_CORNERS = new Uint8Array([
+  0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0,
+  1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1,
+  0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1,
+  0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0,
+  0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0,
+  0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1,
+]);
+
+/** The sRGB colour [r, g, b] (0-255) in linear, as the word whose four bytes in memory are r, g, b and 255. */
+function tintWord([r, g, b]: FlatColor): number {
+  const c = new Color().setRGB(r / 255, g / 255, b / 255, SRGBColorSpace);
+  const bytes = new Uint8Array([Math.round(255 * c.r), Math.round(255 * c.g), Math.round(255 * c.b), 255]);
+  return new Uint32Array(bytes.buffer)[0]!;
+}
+
+/**
+ * A geometry's growable arrays: positions (Uint16 × 4 per vertex), one word per vertex (the blocks' data, the fluids'
+ * colour) and indices.
+ */
 interface Arrays {
   position: Uint16Array;
   data: Uint32Array;
@@ -126,19 +170,42 @@ function reserve(a: Arrays, quads: number): void {
   a.index = index;
 }
 
-/** A geometry of the arrays' contents in 1/8-block units, its bounds those of a W × H × D box. */
+/**
+ * Sets the bounds of a W × H × D box at `units` per block: three would otherwise scan every vertex on the first frame
+ * drawn.
+ */
+function setBounds(g: BufferGeometry, units: number, w: number, h: number, d: number): void {
+  g.boundingBox = new Box3(new Vector3(0, 0, 0), new Vector3(units * w, units * h, units * d));
+  g.boundingSphere = new Sphere(new Vector3((units / 2) * w, (units / 2) * h, (units / 2) * d), (units / 2) * Math.hypot(w, h, d));
+}
+
+/** The blocks' geometry of the arrays' contents in 1/8-block units, its bounds those of a W × H × D box. */
 function geometryOf(a: Arrays, w: number, h: number, d: number): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(a.position.subarray(0, 4 * a.vertices), 4));
   g.setAttribute('data', new BufferAttribute(a.data.subarray(0, a.vertices), 1));
   g.setIndex(new BufferAttribute(a.index.subarray(0, a.indices), 1));
-  // The box's bounds, set here: three would otherwise scan every vertex on the first frame drawn.
-  g.boundingBox = new Box3(new Vector3(0, 0, 0), new Vector3(EIGHTHS * w, EIGHTHS * h, EIGHTHS * d));
-  g.boundingSphere = new Sphere(new Vector3((EIGHTHS / 2) * w, (EIGHTHS / 2) * h, (EIGHTHS / 2) * d), (EIGHTHS / 2) * Math.hypot(w, h, d));
+  setBounds(g, EIGHTHS, w, h, d);
   return g;
 }
 
-/** The ghost's sliced mesh over `m.ghost` (SP5c spec §6.2). */
+/** The fluids' geometry of the arrays' contents in 1/72-block units, its bounds those of a W × H × D box. */
+function fluidGeometryOf(a: Arrays, w: number, h: number, d: number): BufferGeometry {
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(a.position.subarray(0, 4 * a.vertices), 4));
+  g.setAttribute('color', new BufferAttribute(new Uint8Array(a.data.buffer, 0, 4 * a.vertices), 4, true));
+  g.setIndex(new BufferAttribute(a.index.subarray(0, a.indices), 1));
+  setBounds(g, FLUID_UNITS, w, h, d);
+  return g;
+}
+
+/**
+ * The fluids' geometry without a quad. It has a built one's attributes, of no vertices: three's `compile` walks the empty
+ * mesh too, and its program key reads whether there is a position and a 4-part colour (SP7e spec §13).
+ */
+const emptyFluidGeometry = (): BufferGeometry => fluidGeometryOf(createArrays(0), 0, 0, 0);
+
+/** The ghost's sliced meshes: the blocks over `m.ghost` (SP5c spec §6.2), the fluids over their own (SP7e spec §13). */
 export function createGhost(m: MaterialSystem): Ghost {
   const padded = createPaddedSection();
   padded.light.fill(OPEN_SKY);
@@ -148,6 +215,17 @@ export function createGhost(m: MaterialSystem): Ghost {
   object.renderOrder = GHOST_ORDER;
   object.visible = false;
   object.scale.setScalar(1 / EIGHTHS);
+  const fluidArrays = createArrays(INITIAL_QUADS);
+  const fluidMaterial = new MeshBasicMaterial({
+    vertexColors: true, transparent: true, opacity: GHOST_FLUID_OPACITY, depthWrite: false,
+  });
+  fluidMaterial.name = 'ghostFluids';
+  const fluids = new Mesh(emptyFluidGeometry(), fluidMaterial);
+  fluids.renderOrder = GHOST_ORDER;
+  fluids.visible = false;
+  fluids.scale.setScalar(1 / FLUID_UNITS);
+  const waterTint = tintWord(WATER_SHALLOW);
+  const lavaTint = tintWord(LAVA_COLOR);
 
   let build: GhostBuild = 'empty';
   let lastSliceMs = 0;
@@ -162,12 +240,27 @@ export function createGhost(m: MaterialSystem): Ghost {
   let next = 0;
   let quads = 0;
 
-  const setGeometry = (g: BufferGeometry): void => {
-    object.geometry.dispose();
-    object.geometry = g;
+  const setGeometry = (mesh: Mesh, g: BufferGeometry): void => {
+    mesh.geometry.dispose();
+    mesh.geometry = g;
   };
 
-  /** Copies cell (cx, cy, cz) with its border into `padded.blocks`; false when its 16³ holds only air. */
+  /** Empties the arrays and the quad count; the arrays themselves are kept. */
+  const clear = (): void => {
+    quads = 0;
+    for (const a of [arrays, fluidArrays]) {
+      a.vertices = 0;
+      a.indices = 0;
+    }
+  };
+
+  /** Shows each mesh when placed and built, the fluids' only with a quad to draw. */
+  const show = (): void => {
+    object.visible = placed && build === 'ready';
+    fluids.visible = object.visible && fluidArrays.vertices > 0;
+  };
+
+  /** Copies cell (cx, cy, cz) with its border into `padded.blocks`; false when its 16³ holds only air states. */
   const fill = (cx: number, cy: number, cz: number): boolean => {
     const blocks = padded.blocks;
     const x0 = CELL * cx;
@@ -199,11 +292,8 @@ export function createGhost(m: MaterialSystem): Ghost {
     return any;
   };
 
-  /** Meshes cell `c` and appends its quads; over `GHOST_MAX_QUADS` the build ends `'tooMany'`. */
-  const meshCell = (c: number): void => {
-    const cx = c % cellsX;
-    const cz = Math.floor(c / cellsX) % cellsZ;
-    const cy = Math.floor(c / (cellsX * cellsZ));
+  /** Meshes cell (cx, cy, cz)'s blocks and appends their quads; over `GHOST_MAX_QUADS` the build ends `'tooMany'`. */
+  const meshBlocks = (cx: number, cy: number, cz: number): void => {
     if (!fill(cx, cy, cz)) return;
     builder.reset();
     meshSolid(padded, OPTIONS, builder);
@@ -213,9 +303,7 @@ export function createGhost(m: MaterialSystem): Ghost {
     if (cellQuads === 0) return;
     if (quads + cellQuads > GHOST_MAX_QUADS) {
       build = 'tooMany';
-      quads = 0;
-      arrays.vertices = 0;
-      arrays.indices = 0;
+      clear();
       return;
     }
     const a = arrays;
@@ -240,8 +328,82 @@ export function createGhost(m: MaterialSystem): Ghost {
     quads += cellQuads;
   };
 
+  /** The fluid type of the clipboard's voxel `i`. */
+  const typeAt = (i: number): number => fluidType(values[i]! & 0xFF);
+
+  /** Appends face `f` of the fluid box at (x, y, z), `top` units high, in `tint`. */
+  const appendFace = (f: number, x: number, y: number, z: number, top: number, tint: number): void => {
+    const a = fluidArrays;
+    reserve(a, 1);
+    const { position, data, index, vertices: base, indices: n } = a;
+    for (let k = 0, c = 12 * f, o = 4 * base; k < 4; k++, c += 3, o += 4) {
+      position[o] = FLUID_UNITS * (x + FLUID_CORNERS[c]!);
+      position[o + 1] = FLUID_UNITS * y + top * FLUID_CORNERS[c + 1]!;
+      position[o + 2] = FLUID_UNITS * (z + FLUID_CORNERS[c + 2]!);
+      position[o + 3] = 0;
+      data[base + k] = tint;
+    }
+    index[n] = base;
+    index[n + 1] = base + 1;
+    index[n + 2] = base + 2;
+    index[n + 3] = base;
+    index[n + 4] = base + 2;
+    index[n + 5] = base + 3;
+    a.vertices = base + 4;
+    a.indices = n + 6;
+  };
+
+  /** Appends the boxes of cell (cx, cy, cz)'s fluids; over `GHOST_MAX_QUADS` the build ends `'tooMany'`. */
+  const meshFluids = (cx: number, cy: number, cz: number): void => {
+    const x1 = Math.min(w, CELL * (cx + 1));
+    const y1 = Math.min(h, CELL * (cy + 1));
+    const z1 = Math.min(d, CELL * (cz + 1));
+    const layer = w * d;
+    for (let y = CELL * cy; y < y1; y++) {
+      for (let z = CELL * cz; z < z1; z++) {
+        for (let x = CELL * cx; x < x1; x++) {
+          const i = (y * d + z) * w + x;
+          const type = typeAt(i);
+          if (type === FLUID_NONE) continue;
+          const sameAbove = y + 1 < h && typeAt(i + layer) === type;
+          // The faces to draw, bit f for face f of `FLUID_CORNERS`: those not against the same fluid.
+          let open = sameAbove ? 0 : 8;
+          if (x === 0 || typeAt(i - 1) !== type) open |= 1;
+          if (x + 1 === w || typeAt(i + 1) !== type) open |= 2;
+          if (y === 0 || typeAt(i - layer) !== type) open |= 4;
+          if (z === 0 || typeAt(i - w) !== type) open |= 16;
+          if (z + 1 === d || typeAt(i + w) !== type) open |= 32;
+          if (open === 0) continue;
+          const above = y + 1 < h ? values[i + layer]! >>> 8 : AIR;
+          const top = Math.round(FLUID_UNITS * surfaceHeight(values[i]! & 0xFF, sameAbove, occludesDown(above)));
+          const tint = type === FLUID_LAVA ? lavaTint : waterTint;
+          for (let f = 0; f < 6; f++) {
+            if (((open >> f) & 1) === 0) continue;
+            if (quads === GHOST_MAX_QUADS) {
+              build = 'tooMany';
+              clear();
+              return;
+            }
+            appendFace(f, x, y, z, top, tint);
+            quads++;
+          }
+        }
+      }
+    }
+  };
+
+  /** Meshes cell `c`: its blocks, then its fluids. */
+  const meshCell = (c: number): void => {
+    const cx = c % cellsX;
+    const cz = Math.floor(c / cellsX) % cellsZ;
+    const cy = Math.floor(c / (cellsX * cellsZ));
+    meshBlocks(cx, cy, cz);
+    if (build === 'building') meshFluids(cx, cy, cz);
+  };
+
   return {
     object,
+    fluids,
     get build() { return build; },
     get lastSliceMs() { return lastSliceMs; },
     setClipboard(cw, ch, cd, v) {
@@ -257,15 +419,14 @@ export function createGhost(m: MaterialSystem): Ghost {
       cellsZ = Math.ceil(d / CELL);
       cells = cellsX * Math.ceil(h / CELL) * cellsZ;
       next = 0;
-      quads = 0;
-      // The arrays are reused: the previous build's geometry, which viewed them, is disposed and replaced here.
-      arrays.vertices = 0;
-      arrays.indices = 0;
-      setGeometry(new BufferGeometry());
+      // The arrays are reused: the previous build's geometries, which viewed them, are disposed and replaced here.
+      clear();
+      setGeometry(object, new BufferGeometry());
+      setGeometry(fluids, emptyFluidGeometry());
       build = 'building';
       lastSliceMs = 0;
       placed = false;
-      object.visible = false;
+      show();
     },
     step(now) {
       if (build !== 'building') return;
@@ -276,9 +437,10 @@ export function createGhost(m: MaterialSystem): Ghost {
         t = now();
       } while (next < cells && build === 'building' && t - t0 < GHOST_SLICE_MS);
       if (next === cells && build === 'building') {
-        setGeometry(geometryOf(arrays, w, h, d));
+        setGeometry(object, geometryOf(arrays, w, h, d));
+        setGeometry(fluids, fluidGeometryOf(fluidArrays, w, h, d));
         build = 'ready';
-        object.visible = placed;
+        show();
         t = now();
       }
       lastSliceMs = t - t0;
@@ -289,17 +451,22 @@ export function createGhost(m: MaterialSystem): Ghost {
       const tz = turns === 2 ? d : turns === 3 ? w : 0;
       object.position.set(x0 + tx, y0, z0 + tz);
       object.rotation.y = -turns * HALF_TURN;
+      fluids.position.copy(object.position);
+      fluids.rotation.y = object.rotation.y;
       m.setGhostTurns(turns);
       placed = true;
-      object.visible = build === 'ready';
+      show();
     },
     hide() {
       placed = false;
-      object.visible = false;
+      show();
     },
     dispose() {
       object.geometry.dispose();
+      fluids.geometry.dispose();
+      fluidMaterial.dispose();
       object.visible = false;
+      fluids.visible = false;
       values = new Uint32Array(0);
       build = 'empty';
     },
@@ -315,6 +482,18 @@ export function createGhostPlaceholder(m: MaterialSystem): Mesh {
   g.setClipboard(1, 1, 1, new Uint32Array([STONE << 8]));
   g.step(() => 0);
   return g.object;
+}
+
+/**
+ * A hidden one-cell placeholder of the ghost's fluids (1 × 1 × 1 of water, built at once) for the load's compile walk
+ * (SP7e spec §13): their program links behind the loading screen, not on the first paste with water. Its material is
+ * its own, of the same program as every ghost's fluids; the caller frees both.
+ */
+export function createGhostFluidsPlaceholder(m: MaterialSystem): Mesh {
+  const g = createGhost(m);
+  g.setClipboard(1, 1, 1, new Uint32Array([(AIR << 8) | WATER_SOURCE]));
+  g.step(() => 0);
+  return g.fluids;
 }
 
 /** The replaced-cell overlay (SP5c spec §6.3, D11). */

@@ -103,10 +103,11 @@ import { fakePayload, revealFall, revealPayload } from './fixtures/payloads';
 import {
   ATTEMPTS, N, ZERO_ALLOC_MAX, allocationOver, applyLoop, expectAtRest, fakeWorld, filledCoordinator, flush, gc,
 } from './fixtures/heapGrowth';
+import { expectCarriedAtRest } from './fixtures/walkCurrent';
 import { createClipboardStore, type ClipboardStore } from '../../src/ui/world/clipboardStore';
 import { createSelectTool, type SelectTool } from '../../src/ui/world/selectTool';
 import { WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { GLASS, STONE } from '../../src/world/blocks/index';
+import { GLASS, LADDER, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
 import { installDom } from './fixtures/domShim';
 
@@ -1535,11 +1536,12 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     box.dispose();
   }, TIMEOUT_MS);
 
-  test(`${N} places of a built ghost (moved and turned through q 0-3) grow the heap by less than 256 KB (SP5c spec §6.2, §6.4, §10.5, D25)`, () => {
-    // The page places the ghost when its anchor, turn or offset changes: the matrix and the `ghostTurns` uniform only.
+  test(`${N} places of a built ghost (a waterlogged ladder, moved and turned through q 0-3) grow the heap by less than 256 KB (SP5c spec §6.2, §6.4, §10.5, D25)`, () => {
+    // The page places the ghost when its anchor, turn or offset changes: both meshes' transforms and the `ghostTurns`
+    // uniform only.
     const m = createMaterialSystem({ variant: 'mesh', ao: true, smoothLight: true }, createFlatColorArray());
     const ghost = createGhost(m);
-    ghost.setClipboard(1, 1, 1, new Uint32Array([STONE << 8]));
+    ghost.setClipboard(1, 1, 1, new Uint32Array([(LADDER << 8) | WATER_SOURCE]));
     ghost.step(() => 0);
     expect(ghost.build).toBe('ready');
     let k = 0;
@@ -1549,6 +1551,7 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     }, WARM_UP, ZERO_ALLOC_MAX);
     expectAtRest(g);
     expect(ghost.object.visible).toBe(true);
+    expect(ghost.fluids.visible).toBe(true);
     ghost.dispose();
     m.dispose();
   }, TIMEOUT_MS);
@@ -1595,6 +1598,10 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     s.exitRead();
     expectAtRest(g);
     expect(sum).toBeGreaterThan(0);
+  }, TIMEOUT_MS);
+
+  test(`${N} walk steps carried by moving water (a stream, then a fall, SP7e spec §8) grow the heap by less than 256 KB more than the same steps not carried`, () => {
+    expectCarriedAtRest();
   }, TIMEOUT_MS);
 
   test(`${N} upload-budget frames (start, exhausted, structural) grow the heap by less than 256 KB`, () => {

@@ -133,7 +133,7 @@ const linear = (r: number, g: number, b: number): Color => new Color().setRGB(r 
 
 /** Fast water's alpha and its shallow and deep colours, sRGB [64, 128, 230] and [16, 40, 96] (spec §6.4). */
 export const WATER_ALPHA = 0.72;
-const WATER_SHALLOW = [64, 128, 230] as const;
+export const WATER_SHALLOW = [64, 128, 230] as const;
 const WATER_DEEP = [16, 40, 96] as const;
 /** The lava fog's colour, sRGB [255, 90, 20], scaled by 0.6 in linear (SP7a spec §8). */
 const LAVA_FOG = [255, 90, 20] as const;

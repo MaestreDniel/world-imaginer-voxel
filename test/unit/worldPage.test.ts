@@ -2832,6 +2832,11 @@ describe('modes in the page: F, the near plane, the reach, the wheel and + / −
     expect(src().match(/createFrameStep\(\{\s+fly,\s+walk,/g)).toHaveLength(2);
   });
 
+  test('moving water pushes the walking body only while the canvas holds the pointer lock (SP7e spec §8): the page\'s frame step says so, the bench\'s does not', () => {
+    expect(src().match(/carried: \(\) => document\.pointerLockElement === canvas,/g)).toHaveLength(1);
+    expect(src()).toMatch(/createFrameStep\(\{\s+fly,\s+walk,\s+held: \(\) => input\.held,\s+(?:\/\/[^\n]*\s+)*carried: \(\) => document\.pointerLockElement === canvas,/);
+  });
+
   test('reach 6 walking, 10 flying', () => {
     // Stone straight below the eye at y 80.5, its top face 4.5 or 6.5 blocks down.
     const world = { origin: { x: 0, y: 0, z: 0 }, setOutline: () => {}, hideOutline: () => {} };
@@ -5837,6 +5842,19 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
       expect(r.of('box')).toEqual([[...X_AT, GHOST_CYAN]]);
       expect(r.actions.ghostState()).toEqual({ box: { x0: -1, y0: 61, z0: -1, w: 3, h: 2, d: 2 }, refusal: null, counts: null, shown: true });
       expect(r.g.steps).toBeGreaterThan(0);
+    });
+
+    test('the ghost\'s label over a clipboard of water only is the same text as over one of blocks of the same size (SP7e spec §13)', async () => {
+      const texts = async (value: number): Promise<Array<string | null>> => {
+        const r = pasteRig();
+        await pasted(r, { w: 3, h: 2, d: 2, values: new Uint32Array(12).fill(value) });
+        r.actions.placeAt(-1, 61, -1, true);
+        await r.run(150);
+        return r.labels;
+      };
+      const water = await texts(val(AIR, WATER_SOURCE));
+      expect(water).toEqual(await texts(val(DIRT)));
+      expect(water.at(-1)).toBe(`Paste 3 × 2 × 2 · 12 blocks change, 0 replaced${TAIL}`);
     });
 
     test('each paste row of Task 18\'s notice table with its time: no clipboard 4 s, unreadable 4 s, unknown types 6 s, a refusal 4 s, done 1.5 s', async () => {

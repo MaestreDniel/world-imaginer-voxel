@@ -132,7 +132,8 @@
  *     on the focused slider applies to the camera (`fov()`); Esc closes it, then T and H/H reach the world; G again,
  *     its Close button, then T reaches the world (no hidden control keeps the world's keys);
  *   - select (SP5c spec §10.8): a house through the hook; Q, the corners, Ctrl+C; Ctrl+V, one turn, the paste; Ctrl+Z,
- *     Ctrl+Y; N moves a floating copy onto the ground; a reload, Ctrl+V again (`selectChecks`);
+ *     Ctrl+Y; N moves a floating copy onto the ground; a reload, Ctrl+V again; the turned house's ghost, its water too
+ *     (`selectChecks`);
  * - caves (SP6a spec §10.9), `/?rd=4&renderer=batch&wiTest=1` at the entrance's review pose (`CAVE_POSES`, the
  *   committed `assets/sp6a/caves.examples.json`, opened at its corner `CAVE_AT`) pitched 20° up: X shows the strip at
  *   every depth, the F3 HUD's line, and a sky pixel reads the clear colour #0b0e14 (the sky and the terrain hidden);
@@ -6122,7 +6123,7 @@ async function showGhost(t: Smoke, what: string, key: 'paste' | 'move', at: Voxe
  * wheel step down, the page's confirm: every cell the turned house, the torch, ladders and logs by name; Ctrl+Z and
  * Ctrl+Y exact. A copy pasted 6 blocks above the ground, moved with N onto it: the source empty, the target the house,
  * one Ctrl+Z restoring both. `Page.reload`; the clipboard kept; Ctrl+V and one turn again: a paste equal to the first,
- * and its Ctrl+C the turned house's hash (its fluid included).
+ * and its Ctrl+C the turned house's hash (its fluid included); the ghost of that clipboard shown 8 above, then Q.
  */
 async function selectChecks(t: Smoke, id: string): Promise<void> {
   const p = t.page;
@@ -6231,6 +6232,10 @@ async function selectChecks(t: Smoke, id: string): Promise<void> {
   await p.key('c', SMOKE_KEYS.copy, 67, 2);
   await clipboardHolds(t, `select: Ctrl+C of it stores the turned house (${turnedSize.w} × ${turnedSize.h} × ${turnedSize.d}, its waterlogged ladder included)`,
     { ...turnedSize, hash: cellsHash(turned) }, 10_000);
+
+  // 6. The ghost of that clipboard, whose ladder is waterlogged, shown over the paste; nothing pasted (SP7e spec §13).
+  if (!(await showGhost(t, 'select: the ghost with water', 'paste', { x: again.x, y: again.y + 8, z: again.z }, 0))) return;
+  await toolTo(t, 'select: the ghost with water', 'off');
   if (t.shots !== null) await selectShots(t);
 }
 
