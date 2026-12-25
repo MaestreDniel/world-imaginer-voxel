@@ -89,16 +89,17 @@
  *   own for one: while a parked column lies inside the disc the engine's `nextDue` keeps it ticking, so that column
  *   resumes within one tick of being Published (§4.4); with neither the heap nor a parked column inside the disc holding
  *   work it sleeps. NOT_ATTACHED before the attach.
- * - **Scheduling** (§6.1, D12; SP7f spec §7.4; `applyEdits`' hooks): an accepted batch's `written(x, y, z, before)`, once
- *   per edit whose value changed and never for a `still` one (paste, cut, move), is the engine's `edited`: it invalidates
- *   the kept drain grids that read the voxel and schedules the voxel, its 6 neighbours and, when the edit opened or
- *   closed the voxel or moved a source there, the sides of the water whose drop search reads it, at the next water step
- *   on the 5-tick grid (the engine's default delay, `waterStepDelay`; rulings R55, R59), straight into the engine
- *   (it exists from `attach`, so an edit before the first `simResume` waits there for it), marking their columns dirty
- *   at once (the engine's `markDirty` reports with its next tick, which may not come before a flush); every `still`
- *   edit of the batch is invalidated too, though it schedules nothing (rulings R16: a write no invalidation reaches
- *   would leave a kept drain grid stale); then the loop wakes. `permanentSource(x, y, z)` (§3.2, Spec correction 1)
- *   answers by the classifier, `classOf` permanent: false before the first `simResume` (`CLASS_MISSING`).
+ * - **Scheduling** (§6.1, D12; SP7f spec §7.4; `applyEdits`' hooks): an accepted batch's `written(b)`, once with the
+ *   voxels whose value changed, those of `still` edits (paste, cut, move) left out, is the engine's `editedBatch`: it
+ *   invalidates the kept drain grids that read them and, where fluid is near and nowhere else (SP7e spec §6.2),
+ *   schedules a voxel, its 6 neighbours and, when the edit opened or closed the voxel or moved a source there, the sides
+ *   of the water whose drop search reads it, at the next water step on the 5-tick grid (the engine's default delay,
+ *   `waterStepDelay`; rulings R55, R59), straight into the engine (it exists from `attach`, so an edit before the first
+ *   `simResume` waits there for it), marking their columns dirty at once (the engine's `markDirty` reports with its next
+ *   tick, which may not come before a flush); every `still` edit of the batch is invalidated too, though it schedules
+ *   nothing (rulings R16: a write no invalidation reaches would leave a kept drain grid stale); then the loop wakes.
+ *   `permanentSource(x, y, z)` (§3.2, Spec correction 1) answers by the classifier, `classOf` permanent: false before the
+ *   first `simResume` (`CLASS_MISSING`).
  *   `currentClass(x, y, z)` (§6.4, D6: the empty bucket's take) is `voxelClass` over the store's value and generated
  *   value with the classifier's `classOf`, absent before the first `simResume` (a take then removes, as before SP7c);
  *   over an Apply's pause it stays, answering `CLASS_MISSING` for untouched water, so a take there is refused.
@@ -760,15 +761,15 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     };
   };
   /**
-   * The edit batch's hooks (the module comment's "Scheduling"): `written` is the engine's `edited`, the columns of what
-   * it schedules collected into `cols`, which the caller marks dirty before it wakes the loop; `permanentSource` the
-   * classifier's answer; `currentClass` the engine's once a `simResume` built a generator context (before it every class
+   * The edit batch's hooks (the module comment's "Scheduling"): `written` is the engine's `editedBatch`, the columns of
+   * what it schedules collected into `cols`, which the caller marks dirty before it wakes the loop; `permanentSource`
+   * the classifier's answer; `currentClass` the engine's once a `simResume` built a generator context (before it every class
    * would read `CLASS_MISSING`, so it is absent and a take removes, as before SP7c; the page posts `simResume` before any
    * edit). Over an Apply's pause it stays present, its classes unknown (SP7e spec §12.4): taken away, `validate` would
    * read "no hook: a take removes any fluid", and the empty bucket would drain the sea.
    */
   const editHooks = (e: SimEngine, cols: Set<number>): EditHooks => ({
-    written: (x, y, z, before) => e.sim.edited(x, y, z, before, cols),
+    written: (b) => { e.sim.editedBatch(b, cols); },
     permanentSource: e.permanentSource,
     ...(sampler === null ? {} : { currentClass: e.currentClass }),
   });

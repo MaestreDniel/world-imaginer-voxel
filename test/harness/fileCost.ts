@@ -26,10 +26,11 @@ const costs = (project: string, dir: string, suffix: string, seconds: Record<str
  */
 export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
   ...costs('metrics-quick', 'test/metrics', '.metric.ts', {
-    // SP7c spec §1 (lever 1; Task 3): `params` runs U2 in two leaf ranges (`METRICS_U2_PART` 0/2 in `region-params`, 1/2
-    // in `render`), so its entry is the larger part's median over the two cold runs of run 47483001286 (#1, #2): part 1
-    // in `render` 169.9 and 174.5 s (part 0 in `region-params` 135.8 and 172.6 s), was 198.1 for the whole U2. `noise`,
-    // quick `rest`'s longest file, re-read from the same runs (117.8 and 139.5 s), was 177.3; still `rest`'s longest.
+    // SP7c spec §1 (lever 1; Task 3): `params` ran U2 in two leaf ranges (`METRICS_U2_PART` 0/2 in `region-params`, 1/2
+    // in `render`; three since SP7e, below), so its entry was the larger part's median over the two cold runs of run
+    // 47483001286 (#1, #2): part 1 in `render` 169.9 and 174.5 s (part 0 in `region-params` 135.8 and 172.6 s), was 198.1
+    // for the whole U2. `noise`, quick `rest`'s longest file, re-read from the same runs (117.8 and 139.5 s), was 177.3;
+    // still `rest`'s longest.
     // SP7c spec §14 (Task 38; rulings R29): `fluidSim` (F1-F3, quick `rest`) measured in a cold local run of quick `rest`
     // (its region cache removed, as CI's `rest` saves none; pinned to 4 CPUs, 3 workers): 127.3 s with F2's quick flood
     // to rest, beside noise 158.4 s (was 20, estimated at Task 36); `rest`'s two longest files start together. Re-read at
@@ -61,9 +62,12 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // (a 7763; was 249.5) and `render` (was 161.7). `fluidSim` is its 232.0 s with 'F1 recorded', 140.1 s of it, scaled
     // by the array world's kept sections (Task 23f: that test 52.7 s to 3.2 s locally); was 106.7; read
     // since on CI's cold run 51096407342: 112.1 s.
+    // SP7e Task 6 (its spec §16.1): U2 in three parts, 0/3 (the old 0/2) in `region-params`, 1/3 in `caves-presets-params`
+    // and 2/3 in `terrain-surface-large-slice-0`. The longest is 0/3: alone on the laptop 80.0 s, 1/3 75.2 and 2/3 49.8
+    // (1/2 105.4). So `params` is the median of 0/2's two CI reads above, 135.8 and 172.6 s (was 172.2, 1/2's).
     caves: 216.2, edit: 230.1, persist: 100.9, persistCopies: 89.1, terrain: 229.7, clipboard: 212.3,
     region: 264.9, apply: 199.4,
-    waterfalls: 187.5, surface: 12.5, params: 172.2, light: 164, render: 149.7, fluidSimF2: 201.1, fluidSim: 112.1,
+    waterfalls: 187.5, surface: 12.5, params: 154.2, light: 164, render: 149.7, fluidSimF2: 201.1, fluidSim: 112.1,
     noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, g1: 0.2,
     blocks: 0,
   }),
@@ -144,8 +148,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     noiseStats: 0.1, palette: 0.1, pool: 0.1, presetsTab: 0.1, reclaim: 0.1, rng: 0.1, selectTool: 0.1,
     sessionValidation: 0.1, settingsPanel: 0.1, simClient: 0.1, simReader: 0.1, sliceView: 0.1, sp6aTrees: 0.1,
     spikeBench: 0.1, splineEdit: 0.1, stage: 0.1, surfaceConditions: 0.1, surfaceRules: 0.1, surfaceSource: 0.1,
-    // SP7e Task 3: laptopParts, read locally.
-    laptopParts: 0.1,
+    // SP7e Task 3: laptopParts, read locally; so Task 8's wake.
+    laptopParts: 0.1, wake: 1,
     toolbar: 0.1, aux: 0, base64url: 0, biomeSize: 0, blockDefs: 0, blockTags: 0, boxTable: 0, buildHud: 0,
     capabilityRules: 0, capacity: 0, clickAction: 0, columnSlices: 0, connectivity: 0, constants: 0, context: 0,
     cull: 0, diffStore: 0, disposers: 0, editLatency: 0, effOpacity: 0, epochs: 0, fallback: 0, firstView: 0,

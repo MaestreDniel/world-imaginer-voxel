@@ -63,6 +63,8 @@ describe('the conditions', () => {
       .toBe('refused: the 1-minute load average 2.40 is above 2; keep the machine quiet');
     expect(displayProblem('built in 9 s\nError: Chrome has no page target\n    at main (measureChrome.ts:1503:39)\n    at run\n', 1))
       .toBe('Error: Chrome has no page target');
+    expect(displayProblem('built in 9 s\nTypeError: fetch failed\n    at main (measureChrome.ts:1503:39)\n    at run\n', 1))
+      .toBe('TypeError: fetch failed');
     expect(displayProblem('a warning, no Error: here\nKilled\n', 137)).toBe('Killed');
     expect(displayProblem('', 137)).toBe('the probe ended with 137');
   });

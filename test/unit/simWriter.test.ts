@@ -478,6 +478,32 @@ describe('the tick commit (SP7c §2.2, §4.2, §5.6; D16, D22)', () => {
     expect([valueAt(store, x, y, z), a.startValue!(x, y, z)]).toEqual([val(AIR), val(AIR)]);
   });
 
+  test('fluidFree: whether a section holds no fluid, its staged writes included; true where no column is Published (SP7e spec §6.2)', () => {
+    const { cx, cz } = WATER_REGION;
+    const a = accessOf(always(CLASS_PERMANENT));
+    // Section 14, y 160 … 175: open sky, its fluid the uniform 0.
+    expect(store.final(cx, cz)!.sectionFluid(14)).toBe(0);
+    expect(a.fluidFree!(cx, cz, 14), 'open sky').toBe(true);
+    expect(a.fluidFree!(cx, cz, (SEA[1] + 64) >> 4), 'the sea').toBe(false);
+    a.write(16 * cx + 3, 165, 16 * cz + 5, val(AIR, WATER_SOURCE | FLUID_FINITE));
+    expect(a.fluidFree!(cx, cz, 14), 'water staged').toBe(false);
+    expect(a.fluidFree!(cx, cz, 15), 'the section over it').toBe(true);
+    // The same once committed, and dry again.
+    a.commit();
+    expect(a.fluidFree!(cx, cz, 14), 'water committed').toBe(false);
+    a.write(16 * cx + 3, 165, 16 * cz + 5, val(AIR));
+    a.commit();
+    a.beginTick!();
+    expect(valueAt(store, 16 * cx + 3, 165, 16 * cz + 5)).toBe(val(AIR));
+    expect(a.fluidFree!(cx + 40, cz, 7), 'no column').toBe(true);
+    // A column that holds water, no longer Published.
+    const hidden: VoxelStore = { ...store, publishedAt: (x, z) => (x >> 4 === cx && z >> 4 === cz ? false : store.publishedAt(x, z)) };
+    const h = accessOf(always(CLASS_PERMANENT), hidden);
+    expect(h.fluidFree!(cx, cz, (SEA[1] + 64) >> 4), 'not Published').toBe(true);
+    h.beginTick!();
+    a.beginTick!();
+  });
+
   test('reads outside y −64 … 319: value, protoFluid and generated −1, entry NO_ENTRY; a write throws (rulings R16)', () => {
     const a = accessOf(always(CLASS_PERMANENT));
     const [x, z] = [16 * WATER_REGION.cx + 1, 16 * WATER_REGION.cz + 1];

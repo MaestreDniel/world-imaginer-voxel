@@ -18,6 +18,8 @@
  *   writes in a step (an edit batch closes an open step first, rulings R59), so it answers the step's start (§4.3);
  *   `startValue` reads one voxel so (SP7f R57).
  *   `hasProto` finds the proto as `protoFluid` does (`protoFluid(16cx, −64, 16cz) ≥ 0`).
+ * - **Whole sections** (SP7e spec §6.2): `fluidFree` answers from a held section with no voxel read: true where the final
+ *   set's fluid is the uniform 0 and nothing is staged, or the column is not Published. A slot of zeros reads false.
  * - **Held sections** (SP7c §4.3; rulings R26, the held section views of R15): inside the evaluation's read section a
  *   column's final view (once `publishedAt` holds), proto view and generated view (once `hasProto` holds) are taken at
  *   its first such read, and each of their sections at its first read (`sectionBlocks`/`sectionFluid`: the slot or the
@@ -273,6 +275,14 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
     hasProto(cx, cz) {
       // As `protoFluid` finds the proto: the held view inside the evaluation's read section, else the store's table.
       return reading ? protoOf(heldOf(cx, cz), cx, cz) !== null : store.hasProto(cx, cz);
+    },
+    fluidFree(cx, cz, sy) {
+      enter();
+      const h = heldOf(cx, cz);
+      if (h.final === null && (!store.publishedAt(cx << 4, cz << 4) || (h.final = store.final(cx, cz)) === null)) return true;
+      let f = h.ff[sy];
+      if (f === undefined) f = h.ff[sy] = h.final.sectionFluid(sy);
+      return f === 0 && stagedIn(h, cx, cz, sy) === null;
     },
     generated(x, y, z) {
       if (!IN_WORLD(y)) return -1;

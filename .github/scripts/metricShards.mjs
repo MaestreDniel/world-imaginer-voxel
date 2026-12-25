@@ -47,11 +47,13 @@ export const SHARDS = {
   // column and T4 site as the whole run and keeps draws k, k + 2, …), whose records `MERGES` below sums and gates (SP6b
   // Task 58, the user's ruling U15). R7's two files ride them whole (`whole`: they read no variable of the shards, and no
   // merge reads them): the streaming flight (stream.metric.ts) and the Apply part (apply.metric.ts, its own default-
-  // profile world whatever `METRICS_PROFILES` says). Projected 3:47 and 4:07, the budget 4:40.
+  // profile world whatever `METRICS_PROFILES` says). Projected 3:47 and 4:07, the budget 4:40. Since SP7e's Task 6 slice 0
+  // also runs, whole too, U2's leaf range 2/3 (params.metric.ts): twenty leaves out of `caves-presets-params`, about
+  // 124 s of one thread on a 7763 beside terrain's four, so slice 0 is projected about 4:20 (not read in CI yet).
   'terrain-surface-large-slice-0': {
-    files: [`${DIR}/terrain.metric.ts`, `${DIR}/stream.metric.ts`],
-    env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2' },
-    whole: [`${DIR}/stream.metric.ts`],
+    files: [`${DIR}/terrain.metric.ts`, `${DIR}/stream.metric.ts`, `${DIR}/params.metric.ts`],
+    env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2', METRICS_U2_PART: '2/3' },
+    whole: [`${DIR}/stream.metric.ts`, `${DIR}/params.metric.ts`],
   },
   'terrain-surface-large-slice-1': {
     files: [`${DIR}/terrain.metric.ts`, `${DIR}/apply.metric.ts`],
@@ -83,11 +85,13 @@ export const SHARDS = {
   // the budget 4:40.
   caves: { files: [`${DIR}/caves.metric.ts`], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' } },
   // The three preset regions (their C7-C9 groups and `carverReference`, `islandCapAir`) and the pure parts
-  // (`reachOverflow`, `endTaper`), with U2's leaf range 1/2 (params.metric.ts, `METRICS_U2_PART`, `u2PartLeaves` in
-  // src/metrics/liveness.ts: the island leaves among its 109; not `METRICS_SLICE`, so no merge). Projected 4:09, the
-  // budget 5:00.
+  // (`reachOverflow`, `endTaper`), with U2's leaf range 1/3 (params.metric.ts, `METRICS_U2_PART`, `u2PartLeaves` in
+  // src/metrics/liveness.ts: the island leaves among its 89; not `METRICS_SLICE`, so no merge). It read 5:27 with 1/2, over
+  // the budget of 5:00, so SP7e's Task 6 (its spec §16.1) moved twenty of that range's 109 leaves, the costliest among
+  // them, to `terrain-surface-large-slice-0`. Projected 3:30 on a 7763 (4:41 read there with 1/2) and about 4:00 on the
+  // machine of the 5:27 (neither read in CI yet).
   'caves-presets-params': {
-    files: [`${DIR}/caves.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/2' },
+    files: [`${DIR}/caves.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/3' },
   },
   // The biomes group (SP6b spec §12.2-§12.3, Task 27): `cave_heavy`'s two regions, the biome region and B5's lake windows
   // (SP7a Task 55b), with L3 and E5's session part (edit.metric.ts, one thread). It read 4:01-4:14 on four full
@@ -97,9 +101,9 @@ export const SHARDS = {
   // it by SP7f §10, so the job is as long as `render`, not as E1-E7 in a row), the renderer's metrics (render.metric.ts:
   // R1, R2, R4, R5) and G1's static cells (g1.metric.ts, a JSON read; SP4a ruling P53). The budget 5:00.
   'persist-render': [`${DIR}/persist.metric.ts`, `${DIR}/persistCopies.metric.ts`, `${DIR}/render.metric.ts`, `${DIR}/g1.metric.ts`],
-  // DT1 and the region parts (region.metric.ts) with U2's leaf range 0/2 (104 leaves) and U4 (SP7b spec §2 item 1, SP7c
+  // DT1 and the region parts (region.metric.ts) with U2's leaf range 0/3 (104 leaves) and U4 (SP7b spec §2 item 1, SP7c
   // spec §1 lever 1). Projected 4:20, the budget 5:00.
-  'region-params': { files: [`${DIR}/region.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_U2_PART: '0/2' } },
+  'region-params': { files: [`${DIR}/region.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_U2_PART: '0/3' } },
   // Noise (N2 cheaper since SP7d Task 27d), F1 and F3 (fluidSim.metric.ts), DT1's sim part (dt1Sim.metric.ts), biomes,
   // blocks, presets, relief, water and any metric file added later. Projected 4:18 on an EPYC 7763, the budget 5:00: it
   // read 5:22 there with caveSavedWorld.test.ts after its metrics, which `caves` runs since SP7f's Task 26b.

@@ -14,8 +14,9 @@ import { randomParams } from '../harness/params';
 import { currentShape, README_PATH, readmeBlock, readShapeLock, shapeViolations } from '../harness/schemaShape';
 import { testRng } from '../harness/stats';
 
-// SP7c spec §1, lever 1: with `METRICS_U2_PART` k/n (CI's two quick shards, 0/2 and 1/2) the file decides only its
-// part of U2's leaves (`u2PartLeaves`); U4 runs only in part 0 (or with no part), so the parts never write it twice.
+// SP7c spec §1, lever 1: with `METRICS_U2_PART` k/n (CI's three quick shards, 0/3, 1/3 and 2/3 since SP7e Task 6) the
+// file decides only its part of U2's leaves (`u2PartLeaves`); U4 runs only in part 0 (or with no part), so the parts
+// never write it twice.
 const U2_PART = parseU2Part(process.env.METRICS_U2_PART);
 
 if (U2_PART === null || U2_PART.k === 0) metricTest('U4', ['registryIssues', 'migrationFailures', 'shapeLockViolations', 'readmeStale'], () => {

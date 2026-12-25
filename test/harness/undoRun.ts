@@ -1,16 +1,18 @@
 /**
  * An undo in Node, timed (SP7e spec §6.2): a block is pasted over a generated region as the page pastes it, the sim
  * ticks until nothing is pending, then the paste is undone in one `applyEdits` with the sim worker's hooks. The undo is
- * what is timed, and within it the work of waking the fluid around the edits (`EditHooks.written`). Read by
- * `edit.metric.ts`'s recorded test.
+ * what is timed, and within it the work of waking the fluid around the edits (the one call of `EditHooks.written`). Read
+ * by `edit.metric.ts`'s recorded test.
  *
  * The blocks are the Chrome bench's: `benchHouse` (the undo over 9 columns) and `pasteLitBlock` (over 22). Each lies in
  * the first place of the region with no fluid within 8 blocks, or with fluid touching it (`placeOf`).
  *
- * Both kinds of place read the same `scheduled` while every edit wakes its 7 voxels whatever they hold: the count is then
- * the block's shape alone. Only `wakeSet` could add to it, and it reads the edit's layer and the one above, where a block
- * that stands on the highest ground under it has no generated water: that lies in lower ground (none within 2 blocks in 67
- * regions of this size). So a wet place is one whose undo schedules voxels that hold fluid (`wakesFluid`).
+ * `scheduled` tells the two kinds of place apart, as an edit wakes something only where fluid is near (`src/sim/wake.ts`):
+ * a dry place's undo schedules nothing. **Wet** here means a block that lies on the sea, almost its whole floor over water:
+ * a block stands on the highest ground under it, and generated water lies in lower ground (none beside such a block
+ * within 2 blocks in 67 regions of this size), so only fluid that touches the box from below is found (`WET_MARGIN`).
+ * The wet figures are thus near the worst case, not a typical shore's. The undo there must schedule voxels that hold
+ * fluid (`wakesFluid`).
  *
  * `UNDO_PROFILE=<directory>` in the environment writes the third undo's CPU profile there: `undo-<columns>.cpuprofile`
  * for the dry place, `undo-<columns>-wet.cpuprofile` for the one beside fluid. The profiler slows the undo it watches.
@@ -33,7 +35,7 @@ export interface UndoRun {
   readonly edits: number;
   /** How much `FluidSim.pendingCount` grew over the undo. */
   readonly scheduled: number;
-  /** The time inside the `written` hook, summed over its calls; it holds two clock reads for each edit. */
+  /** The time inside the `written` hook, called once: what the undo wakes found and scheduled. */
   readonly wakeMs: number;
   readonly relightMs: number;
   readonly editMs: number;
@@ -70,8 +72,9 @@ const now = (): number => performance.now();
 
 /**
  * The min corner of the first place for a w × h × d block, over x0, then z0 ascending: standing on the highest
- * `worldSurface` voxel under it; with `fluidNear` some fluid beside or under the box and none inside, else none within 8.
- * Throws when the region has none.
+ * `worldSurface` voxel under it; with `fluidNear` some fluid in the box grown by 1 on every side and none inside, else
+ * none within 8. The grown box also takes fluid that only touches an edge or a corner of the box, which an edit there
+ * may not wake (`undoRunOf` then throws). Throws when the region has none.
  */
 export function placeOf(run: StoreSimRun, w: number, h: number, d: number, fluidNear: boolean): readonly [x0: number, y0: number, z0: number] {
   const { store, cx0, cz0, w: cw, h: ch } = run.view;
@@ -147,9 +150,9 @@ function timedUndo(run: StoreSimRun, scratch: EditScratch, pasted: readonly Edit
   const cols = new Set<number>();
   let wakeMs = 0;
   const hooks: EditHooks = {
-    written: (x, y, z, before) => {
+    written: (b) => {
       const t = now();
-      sim.edited(x, y, z, before, cols);
+      sim.editedBatch(b, cols);
       wakeMs += now() - t;
     },
     permanentSource: (x, y, z) => perm.classOf(x, y, z) === CLASS_PERMANENT,

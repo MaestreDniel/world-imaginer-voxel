@@ -40,6 +40,12 @@ export interface SimAccess {
   generatedLayer?(cx: number, cz: number, y: number, out: Int32Array, at: number): void;
   /** Optional (rulings R35): whether column (cx, cz) holds its proto, as `protoFluid(16cx, −64, 16cz) ≥ 0` answers. */
   hasProto?(cx: number, cz: number): boolean;
+  /**
+   * Optional (SP7e spec §6.2: an edit batch looks at whole sections first): whether section sy (0 … 23, y −64 + 16·sy) of
+   * column (cx, cz) holds no fluid at all as `value` reads it, a column not Published included. False only means that it
+   * may hold some; absent: not known.
+   */
+  fluidFree?(cx: number, cz: number, sy: number): boolean;
 }
 
 /**

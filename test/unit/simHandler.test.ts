@@ -532,13 +532,15 @@ describe('the sim handler on a shared seed-42 region (SP5a spec §2.1)', () => {
       return { x, y, z, cx, cz, key: colKey(cx, cz), before: valueAt(store, x, y, z) };
     };
     type Spot = ReturnType<typeof spot>;
-    const place = (h: SimHandler, s: Spot): void => {
-      expect(s.before).not.toBe(val(GLASS));
-      expect(edited(call(h, { type: 'edits', id: ++fid, edits: [set(s.x, s.y, s.z, val(GLASS), s.before)] })).refused).toBeNull();
+    /** Small water: placed or taken away on dry land it wakes its 7 voxels, where glass wakes nothing (SP7e spec §6.2). */
+    const POOL = val(AIR, WATER_SOURCE | FLUID_FINITE);
+    const place = (h: SimHandler, s: Spot, value = val(GLASS)): void => {
+      expect(s.before).not.toBe(value);
+      expect(edited(call(h, { type: 'edits', id: ++fid, edits: [set(s.x, s.y, s.z, value, s.before)] })).refused).toBeNull();
     };
-    /** Reverts `s`, so the later cases start from the generated terrain. */
-    const undo = (h: SimHandler, s: Spot): void => {
-      expect(edited(call(h, { type: 'edits', id: ++fid, edits: [revert(s.x, s.y, s.z, val(GLASS))] })).refused).toBeNull();
+    /** Reverts `s`, which holds `value`, so the later cases start from the generated terrain. */
+    const undo = (h: SimHandler, s: Spot, value = val(GLASS)): void => {
+      expect(edited(call(h, { type: 'edits', id: ++fid, edits: [revert(s.x, s.y, s.z, value)] })).refused).toBeNull();
       expect(valueAt(store, s.x, s.y, s.z)).toBe(s.before);
     };
     /** The world's stored columns, decoded, by colKey. */
@@ -586,12 +588,12 @@ describe('the sim handler on a shared seed-42 region (SP5a spec §2.1)', () => {
       const kv = createMemoryKV();
       const s = await opened(kv, 'wf2', { flushSeq: 0 });
       const a = spot(-1, 0, 14, 3);
-      place(s.handler, a);
+      place(s.handler, a, POOL);
       s.send(flushOf(10, 'wf2'));
       await s.until(2);
       okOf(s.got[1]!);
       expect([...diffsOf(kv, 'wf2').keys()]).toEqual([a.key]);
-      undo(s.handler, a);
+      undo(s.handler, a, POOL);
       const write = vi.spyOn(kv, 'write');
       s.send(flushOf(11, 'wf2'));
       await s.until(3);
@@ -609,7 +611,7 @@ describe('the sim handler on a shared seed-42 region (SP5a spec §2.1)', () => {
       // lx 15: the +x neighbour's tick lands in the next column east, which holds no entry.
       const a = spot(0, 0, 15, 6);
       const east = colKey(a.cx + 1, a.cz);
-      place(s.handler, a);
+      place(s.handler, a, POOL);
       s.send(flushOf(10, 'wf5'));
       await s.until(2);
       expect(okOf(s.got[1]!).columns).toBe(2);
@@ -618,7 +620,7 @@ describe('the sim handler on a shared seed-42 region (SP5a spec §2.1)', () => {
       expect(d.get(east)!.diff.sy).toHaveLength(0);
       expect(d.get(east)!.ticks).toEqual([{ packedPos: ((a.y + 64) << 8) | ((a.z & 15) << 4), dueOffset: 5 }]);
       expect(d.get(a.key)!.ticks).toHaveLength(6);
-      undo(s.handler, a);
+      undo(s.handler, a, POOL);
     });
 
     test('an abort (`failAt(3)`) merges the columns back: the next flush commits the union with `flushSeq` + 1, and a history and a `record` of the aborted batch are in it', async () => {
@@ -1024,9 +1026,9 @@ describe('the sim handler on a shared seed-42 region (SP5a spec §2.1)', () => {
         const a = spot(1, 0, 5, 9);
         const b = spot(-1, -1, 10, 4);
         // a placed and reverted: no entry left in its column, its 7 ticks pending (this sim never resumes); b kept.
-        place(s.handler, a);
-        undo(s.handler, a);
-        place(s.handler, b);
+        place(s.handler, a, POOL);
+        undo(s.handler, a, POOL);
+        place(s.handler, b, POOL);
         const write = vi.spyOn(kv, 'write');
         s.send(backupOf(10, 'wb5', 'wb5c'));
         await s.until(2);
@@ -1041,7 +1043,7 @@ describe('the sim handler on a shared seed-42 region (SP5a spec §2.1)', () => {
         expect(copy.get(a.key)!.ticks).toEqual(around(a).map((packedPos) => ({ packedPos, dueOffset: 5 })));
         expect(entriesOf(copy.get(b.key)!.diff)).toEqual(diffAt(s.handler, b));
         expect(copy.get(b.key)!.ticks).toEqual(around(b).map((packedPos) => ({ packedPos, dueOffset: 5 })));
-        undo(s.handler, b);
+        undo(s.handler, b, POOL);
       });
     });
   });
@@ -1792,7 +1794,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(order).toEqual(['edited +[D] -[]', 'ticked +[] -[D]', 'edited +[C] -[]', 'ticked +[] -[C]', 'edited +[C] -[]']);
     expect(client.hasEntries(...C)).toBe(true);
     expect(client.hasEntries(...D)).toBe(false);
-    // And it stays so once everything queued has run and the stone's own ticks are done (nothing removes C later).
+    // And it stays so once everything queued has run (nothing removes C later).
     clock.advance(1000);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(order.slice(5).filter((l) => l.includes('-[C]')), 'no later ticked removes C').toEqual([]);
@@ -2741,6 +2743,20 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       t.handler.stop();
     });
 
+    test('a `simPause` between the load and the first `simResume` drops nothing: the loaded ticks are still parked after it, and after the resume (SP7e spec §12.4)', async () => {
+      const kv = createMemoryKV();
+      await seedFG(kv, 'wa5');
+      const t = fresh(kv);
+      await load(t, 'wa5');
+      const loaded = (): unknown[] => [t.sim.pendingCount(), t.sim.parkedCount(), t.sim.ticksOf(...F()), t.sim.ticksOf(...G())];
+      t.send({ type: 'simPause' });
+      expect(loaded(), 'after the pause').toEqual([0, 5, F_TICKS, G_TICKS]);
+      t.send(resume);
+      expect(loaded(), 'after the resume').toEqual([0, 5, F_TICKS, G_TICKS]);
+      expect((await flush(t, 'wa5')).columns, 'no column marked').toBe(0);
+      t.handler.stop();
+    });
+
     test('an edit beside water during the pause moves it after the resume (SP7e spec §12.4)', () => {
       const t = fresh();
       const r = besideWater();
@@ -2773,14 +2789,14 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     });
 
     test('a flush in the pause writes no old tick (SP7e spec §12.4)', async () => {
-      const { kv, t, p } = await pausedWorld('wa5');
-      expect((await flush(t, 'wa5')).columns).toBe(3);
-      const s = stored(kv, 'wa5');
+      const { kv, t, p } = await pausedWorld('wa6');
+      expect((await flush(t, 'wa6')).columns).toBe(3);
+      const s = stored(kv, 'wa6');
       expect([...s.keys()].sort((a, b) => a - b), 'G, ticks only, is gone').toEqual(ascending(colKey(...C), colKey(...F())));
       expect([entriesOf(s.get(colKey(...C))!.diff), s.get(colKey(...C))!.ticks]).toEqual([[[sectionOf(p[1]), idxOf(...p), UNFED]], []]);
       expect([entriesOf(s.get(colKey(...F()))!.diff), s.get(colKey(...F()))!.ticks]).toEqual([entriesOf(ENTRY), []]);
       t.send(resume);
-      expect((await flush(t, 'wa5')).columns, 'nothing left to rewrite').toBe(0);
+      expect((await flush(t, 'wa6')).columns, 'nothing left to rewrite').toBe(0);
       t.handler.stop();
       restore(p);
     });
