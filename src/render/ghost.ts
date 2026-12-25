@@ -38,7 +38,9 @@ import { GHOST_ORDER, REFUSED_RED, VOLUME_DIM_ORDER } from './selection';
  *   The material's depth is offset a little toward the eye, by units alone: a surface level with the world's water lies
  *   in its plane. A slope part (the factor) is a whole pixel's step in depth, which grows with the distance until it is
  *   more than the 1/9 block between a surface and the top of the stone over it: at -1 the ghost was drawn through that
- *   stone from about 60 blocks. Five units is the middle of what was clean on an Iris Xe and an RTX 3060, 4 to 6.
+ *   stone from about 60 blocks. Five units is the middle of what was clean on an Iris Xe and an RTX 3060, 4 to 6, flying
+ *   with the eye 1.2 blocks or more over the water and up to 120 blocks away. Closer to the water a few streaks are left;
+ *   on the RTX the stone lets the ghost through at 120 blocks when walking (the nearer near plane) or from straight above.
  * - **The slice:** `step(now)` meshes cells until the one that crosses `GHOST_SLICE_MS` (a cell is the unit of work),
  *   reading the injected clock once at the slice's start and once after each cell, its blocks and its fluids; both
  *   geometries are built once, when the last cell is done, in that slice, and the clock is read once more after them,
