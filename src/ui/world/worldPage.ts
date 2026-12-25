@@ -1892,8 +1892,9 @@ export function startSim(
  * `coordinator.apply`) posts `simPause`, once per pause; `frame(regenerating)` (each frame step's counts, with
  * `coordinator.regenerating`) posts `simResume` with `params()` read then, at the first frame with the refill done
  * (`regenerating` false) after a frame of the refill or after the apply's own frame, so the sim rebuilds its generator
- * context only once every column of the new world is filled (its classifier reads a 5 × 5, and edits are refused
- * `regenerating` until then). A second `applying()` before the resume keeps the one pause and waits for its own refill.
+ * context only once every column of the new world is filled (its classifier reads a 5 × 5). An edit is taken sooner, once
+ * its column's 3 × 3 is back (`regenerating` until then): what it schedules waits in the sim for the resume (SP7e spec
+ * §12.4). A second `applying()` before the resume keeps the one pause and waits for its own refill.
  * With the page's disc, `applying()` suspends it right after the `simPause` (its holds lifted once the sim answered,
  * so the refill can free the held stale columns, which keep `regenerating` set until then) and the resume restores it
  * right before the `simResume` (SP7c spec §5.2).
