@@ -1,5 +1,5 @@
 {
-  "sha256": "dc163e40ead261fd5d775c6d95e9070baf09517c46cb106d2250ef3f3739ea92",
+  "sha256": "52f166476451d4bb02f011ed5701403784b81d4ad92ae0f3357f15a3e50bb14e",
   "canonical": {
     "seamPins": {
       "full": {
@@ -81,6 +81,14 @@
         "flowClass": {
           "activeFrom": "SP7f",
           "max": 0
+        },
+        "permanenceLava": {
+          "activeFrom": "SP7e",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
         },
         "permanenceRiver": {
           "activeFrom": "SP7c",

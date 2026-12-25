@@ -65,7 +65,7 @@ import { createWorkerPool, type WorkerLike } from '../../src/engine/workerPool';
 import { SPEED_DEFAULT, stepFly, toggleMode, type FlyState } from '../../src/player/fly';
 import { createHotbar } from '../../src/player/hotbar';
 import type { Action } from '../../src/player/keymap';
-import { EYE, createWalkState, type WalkState } from '../../src/player/walk';
+import { EYE, createWalkState, setFeet, walkTick, type WalkReader, type WalkState } from '../../src/player/walk';
 import { firstOrigin } from '../../src/render/floatingOrigin';
 import { createFpsLimiter } from '../../src/render/fpsLimiter';
 import { createGhost, type Ghost } from '../../src/render/ghost';
@@ -107,7 +107,7 @@ import { expectCarriedAtRest } from './fixtures/walkCurrent';
 import { createClipboardStore, type ClipboardStore } from '../../src/ui/world/clipboardStore';
 import { createSelectTool, type SelectTool } from '../../src/ui/world/selectTool';
 import { WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { GLASS, LADDER, STONE } from '../../src/world/blocks/index';
+import { AIR, COBBLESTONE, GLASS, LADDER, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
 import { installDom } from './fixtures/domShim';
 
@@ -1602,6 +1602,27 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
 
   test(`${N} walk steps carried by moving water (a stream, then a fall, SP7e spec §8) grow the heap by less than 256 KB more than the same steps not carried`, () => {
     expectCarriedAtRest();
+  }, TIMEOUT_MS);
+
+  test(`moving allocates nothing: ${N} walk ticks that start inside new rock and are set beside grow the heap by less than 256 KB (SP7e spec §10.4)`, () => {
+    // Solid rock below y 100, a corridor 2 high at y 64 open to the south only (the last side tried), cobblestone on the
+    // body: every tick runs the 3 near lifts, its own cell and the 4 sides.
+    const r: WalkReader = {
+      blockAt: (x, y, z) => (y >= 100 || (x === 0 && z === 1 && (y === 64 || y === 65)) ? AIR : x === 0 && z === 0 && (y === 64 || y === 65) ? COBBLESTONE : STONE),
+      fluidAt: () => 0,
+      publishedAt: () => true,
+      heightAt: () => 100,
+    };
+    const w = createWalkState();
+    let beside = 0;
+    const g = allocationOver(() => {
+      setFeet(w, 0.5, 64, 0.5);
+      walkTick(w, r, 0, 0, false, false, false);
+      if (w.pz === 1.5) beside++;
+    }, WARM_UP, ZERO_ALLOC_MAX);
+    expectAtRest(g);
+    expect([w.px, w.py, w.pz]).toEqual([0.5, 64, 1.5]);
+    expect(beside).toBe(g.calls);
   }, TIMEOUT_MS);
 
   test(`${N} upload-budget frames (start, exhausted, structural) grow the heap by less than 256 KB`, () => {

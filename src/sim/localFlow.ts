@@ -1,8 +1,11 @@
 /**
  * The permanent rule (SP7f spec §7.1, §7.2), owned by the sim worker: a voxel of permanent water takes the best offer of
  * its neighbours by `ruleOffers` (never a copy of the rules), over the world as it was at the step's start (the caller
- * binds `w` and `kind` to it). Water only. The voxel above and the four sides are all that can offer; each offers by its
- * own byte, whoever fed it, so nothing is derived from the sources and no distance is kept.
+ * binds `w` and `kind` to it). The voxel above and the four sides are all that can offer; each offers by its own byte,
+ * whoever fed it, so nothing is derived from the sources and no distance is kept.
+ * - **The fluid.** An instance is the rule of one type (SP7e spec §9.3): it reads that fluid alone, by its step, last level
+ *   and search (`fluidRules.ts`), and the other type's voxel takes no offer. What follows is told of water; endless lava is
+ *   the same, but that two sources make no third.
  * - **Feeding.** Only permanent water *feeds*: a standing permanent source, or a permanent flow that is not held. Small
  *   water never feeds, though a lake's standing source still counts for the new-source rule, which reads the proto.
  * - **Held** (§7.2, with the plan's refinement). A *giver* of a flow is a neighbour whose offer to it is exactly its
@@ -30,16 +33,16 @@
  *   would be walked once per way, more at every terrace. The joint's mark of a flow that led to missing data does last
  *   the step: a later one that meets it waits for the same data, and is woken when it is there.
  * - **Waking** (§7.4; `wakeSet`). What lets fluid through, or stands as a source, at one voxel decides the way water
- *   takes from up to 4 blocks away, so an edit can change offers made far from it. `wakeSet` names every voxel such an
- *   offer reaches, by place alone: it evaluates no rule, so it costs some 80 reads and can stand where the change is
- *   written.
+ *   takes from up to 4 blocks away, and lava from up to 2, so an edit can change offers made far from it. `wakeSet` names
+ *   every voxel such an offer reaches, by place alone: it evaluates no rule, so it costs some 80 reads and can stand where
+ *   the change is written.
  */
 import { HEIGHT } from '../core/constants';
 import { colKey } from '../core/coords';
-import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidType, NO_FLUID } from '../world/blocks/fluid';
+import { FLUID_FINITE, FLUID_NONE, FLUID_WATER, fluidType, NO_FLUID } from '../world/blocks/fluid';
 import {
-  FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, OFFER_STRIDE, OFFERS_COUNT, ruleOffers,
-  type FluidRuleReader,
+  FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, nextLevel, OFFER_STRIDE, OFFERS_COUNT, ruleOffers,
+  searchOf, stepOf, type FluidRuleReader,
 } from '../world/blocks/fluidRules';
 import { FLUID_MODE } from '../world/blocks/index';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, codeOf } from './flowWalk';
@@ -50,7 +53,7 @@ import { createSimReader, standingProto } from './simReader';
 const KEY = colKey;
 const COLUMN_VOXELS = HEIGHT * 256;
 const WATER = FLUID_WATER;
-const LAVA = FLUID_LAVA;
+const NONE = FLUID_NONE;
 const FINITE = FLUID_FINITE;
 const DRY_BYTE = NO_FLUID;
 const TYPE_OF = fluidType;
@@ -58,6 +61,7 @@ const CODE_OF = codeOf;
 const PASSABLE = isPassable;
 const MODES = FLUID_MODE;
 const OFFERS = ruleOffers;
+const SEARCH_OF = searchOf;
 const STANDING = standingProto;
 const STRIDE = OFFER_STRIDE;
 const COUNT = OFFERS_COUNT;
@@ -72,12 +76,6 @@ const SIDE_DX = [0, 1, 0, -1] as const;
 const SIDE_DZ = [-1, 0, 1, 0] as const;
 /** A voxel's givers: the voxel above, then the four sides. */
 const GIVERS = 5;
-/** The columns a voxel's givers are judged by: the giver beside it, and the search's 4 blocks from there. */
-const REACH = 5;
-/** Those its neighbours' givers are judged by. */
-const REACH_BESIDE = REACH + 1;
-/** The search's reach in blocks (Manhattan, on a layer): water farther than this from a voxel never reads it (§7.4). */
-const WAKE_REACH = 4;
 /** A voxel's offers packed: 4 bits a side (its code, `NO_OFFER` none), and the fall. */
 const NO_OFFER = 15;
 const NO_OFFERS = 0xFFFF;
@@ -92,8 +90,8 @@ export interface LocalFlow {
   /** Whether the voxel is held (the module comment): 1, 0, or `CLASS_MISSING`. */
   held(x: number, y: number, z: number): number;
   /**
-   * The least value code that feeding water offers the voxel; `FLUID_VALUE_DRY` for none (a voxel no fluid passes, or
-   * holding lava, included); −1 when one that is missing could offer a lower one.
+   * The least value code that feeding fluid offers the voxel; `FLUID_VALUE_DRY` for none (a voxel no fluid passes, or
+   * holding the other fluid, included); −1 when one that is missing could offer a lower one.
    */
   offer(x: number, y: number, z: number): number;
   /** Whether the voxel is a permanent flow that still holds its generated byte (no standing source): the joint's start. */
@@ -130,6 +128,16 @@ const voxelKey = (x: number, y: number, z: number): number => KEY(x >> 4, z >> 4
 
 class Flow implements LocalFlow {
   private readonly w: StepWorld;
+  private readonly type: number;
+  /** What a side step adds to a code, and the code of a spread from a source or a fall. */
+  private readonly sideStep: number;
+  private readonly first: number;
+  /** Whether a source makes another beside it (water's alone). */
+  private readonly forms: boolean;
+  /** The blocks a voxel's givers are judged by: the giver beside it, and the search's reach from there. */
+  private readonly reach: number;
+  /** Those its neighbours' givers are judged by. */
+  private readonly reachBeside: number;
   private readonly kind: (x: number, y: number, z: number) => number;
   private readonly kindOf: (v: number, x: number, y: number, z: number) => number;
   private readonly lack: (cx: number, cz: number) => void;
@@ -151,9 +159,15 @@ class Flow implements LocalFlow {
 
   constructor(
     w: StepWorld, kind: (x: number, y: number, z: number) => number, lack: (cx: number, cz: number) => void,
-    kindOf: ((v: number, x: number, y: number, z: number) => number) | undefined,
+    kindOf: ((v: number, x: number, y: number, z: number) => number) | undefined, type: number,
   ) {
     this.w = w;
+    this.type = type;
+    this.sideStep = stepOf(type);
+    this.first = 1 + nextLevel(type, 0);
+    this.forms = type === WATER;
+    this.reach = searchOf(type) + 1;
+    this.reachBeside = this.reach + 1;
     this.kind = kind;
     this.kindOf = kindOf ?? ((_v, x, y, z) => kind(x, y, z));
     this.lack = lack;
@@ -187,32 +201,32 @@ class Flow implements LocalFlow {
     return m;
   }
 
-  /** The voxel's water byte; `NO_FLUID` when it holds none, or holds it in a block no fluid passes (it offers nothing). */
-  private water(x: number, y: number, z: number): number {
+  /** The voxel's byte when it holds the rule's fluid; `NO_FLUID` when not, or in a block no fluid passes (it offers nothing). */
+  private own(x: number, y: number, z: number): number {
     const v = this.w.value(x, y, z);
-    return v >= 0 && TYPE_OF(v & 0xFF) === WATER && PASSABLE(v >> 8, MODES) ? v & 0xFF : DRY_BYTE;
+    return v >= 0 && TYPE_OF(v & 0xFF) === this.type && PASSABLE(v >> 8, MODES) ? v & 0xFF : DRY_BYTE;
   }
 
-  /** Whether water byte `b` at the voxel is still the generated one; with `small`, bit 7 aside. */
+  /** Whether byte `b` at the voxel is still the generated one; with `small`, bit 7 aside. */
   private untouched(x: number, y: number, z: number, b: number, small: boolean): boolean {
     const g = this.w.generated(x, y, z);
     return g >= 0 && (small ? b & ~FINITE : b) === (g & 0xFF);
   }
 
   isFlow(x: number, y: number, z: number): boolean {
-    const b = this.water(x, y, z);
+    const b = this.own(x, y, z);
     return b !== DRY_BYTE && this.untouched(x, y, z, b, false) && this.r.protoFluid(x, y, z) === DRY_BYTE
       && this.kind(x, y, z) === PERMANENT;
   }
 
-  /** What the water at the voxel, byte `b`, offers (packed). */
+  /** What the fluid at the voxel, byte `b`, offers (packed). */
   private offersOf(x: number, y: number, z: number, b: number): number {
     const m = this.memo(x, z).offers;
     const i = indexOf(x, y, z);
     const kept = m.get(i);
     if (kept !== undefined) return kept;
     const out = this.out;
-    const n = OFFERS(WATER, this.r, x, y, z, CODE_OF(b), out) & COUNT;
+    const n = OFFERS(this.type, this.r, x, y, z, CODE_OF(b), out) & COUNT;
     let packed = NO_OFFERS;
     for (let o = 0; o < STRIDE * n; o += STRIDE) {
       if (out[o + 1] !== 0) {
@@ -228,14 +242,14 @@ class Flow implements LocalFlow {
   }
 
   /**
-   * The code the voxel's `g`-th giver (above, then the side f = g − 1), holding water byte `b`, offers it; `DRY` for none.
+   * The code the voxel's `g`-th giver (above, then the side f = g − 1), holding byte `b`, offers it; `DRY` for none.
    * One that cannot offer less than `below` is not asked.
    */
   private given(x: number, y: number, z: number, g: number, b: number, below: number): number {
     if (g === 0) return FALLING < below && (this.offersOf(x, y + 1, z, b) & FALL_BIT) !== 0 ? FALLING : DRY;
     const c = CODE_OF(b);
-    // Only a source makes another source; a source and a fall spread level 1, a flow one level more.
-    const least = c === SOURCE ? SOURCE : c + 1;
+    // Only a source makes another source; a source and a fall spread the first level, a flow one step more.
+    const least = c > FALLING ? c + this.sideStep : c === SOURCE && this.forms ? SOURCE : this.first;
     if (least >= below) return DRY;
     const f = g - 1;
     const code = (this.offersOf(x + SIDE_DX[f]!, y, z + SIDE_DZ[f]!, b) >> (4 * (f ^ 2))) & NO_OFFER;
@@ -250,7 +264,9 @@ class Flow implements LocalFlow {
     const kept = memo.best.get(i);
     if (kept !== undefined) return kept;
     const v = this.w.value(x, y, z);
-    if (v < 0 || !PASSABLE(v >> 8, MODES) || TYPE_OF(v & 0xFF) === LAVA) return DRY;
+    if (v < 0 || !PASSABLE(v >> 8, MODES)) return DRY;
+    const held = TYPE_OF(v & 0xFF);
+    if (held !== NONE && held !== this.type) return DRY;
     let best: number = DRY;
     /** The least code a voxel that is missing would offer. */
     let unsure: number = DRY;
@@ -258,9 +274,9 @@ class Flow implements LocalFlow {
       const ux = g === 0 ? x : x + SIDE_DX[g - 1]!;
       const uy = g === 0 ? y + 1 : y;
       const uz = g === 0 ? z : z + SIDE_DZ[g - 1]!;
-      // `water` and `kind` of the giver, its value read once.
+      // `own` and `kind` of the giver, its value read once.
       const u = this.w.value(ux, uy, uz);
-      if (u < 0 || TYPE_OF(u & 0xFF) !== WATER || !PASSABLE(u >> 8, MODES)) continue;
+      if (u < 0 || TYPE_OF(u & 0xFF) !== this.type || !PASSABLE(u >> 8, MODES)) continue;
       const c = this.kindOf(u, ux, uy, uz);
       if (c === SMALL) continue;
       const code = this.given(x, y, z, g, u & 0xFF, best);
@@ -277,7 +293,7 @@ class Flow implements LocalFlow {
 
   /** Whether the voxel holds permanent water that feeds: 1, 0, or `CLASS_MISSING`. */
   private feedsNow(x: number, y: number, z: number): number {
-    if (this.water(x, y, z) === DRY_BYTE) return 0;
+    if (this.own(x, y, z) === DRY_BYTE) return 0;
     const c = this.kind(x, y, z);
     if (c !== PERMANENT) return c === MISSING ? MISSING : 0;
     return this.fed(x, y, z);
@@ -300,7 +316,7 @@ class Flow implements LocalFlow {
     if (kept !== undefined) return kept;
     const unknown = this.unknown;
     if (unknown.size > 0 && unknown.has(voxelKey(x, y, z))) return MISSING;
-    if (!this.isFlow(x, y, z)) return this.water(x, y, z) !== DRY_BYTE && this.kind(x, y, z) === MISSING ? MISSING : 0;
+    if (!this.isFlow(x, y, z)) return this.own(x, y, z) !== DRY_BYTE && this.kind(x, y, z) === MISSING ? MISSING : 0;
     const s = this.stack;
     s.length = 0;
     s.push(x, y, z, 0, 0);
@@ -316,7 +332,7 @@ class Flow implements LocalFlow {
       // A giver that feeds settles it.
       let done = answer === 0 ? 0 : -2;
       answer = -2;
-      if (done === -2 && s[at + 3] === 0 && !this.around(qx, qz, REACH)) done = MISSING;
+      if (done === -2 && s[at + 3] === 0 && !this.around(qx, qz, this.reach)) done = MISSING;
       while (done === -2 && answer === -2) {
         const g = s[at + 3]!;
         if (g === GIVERS) {
@@ -357,7 +373,7 @@ class Flow implements LocalFlow {
   }
 
   /**
-   * Whether every column within `reach` blocks of (x, z) is Published (`REACH`: those that decide who gives to it); the
+   * Whether every column within `reach` blocks of (x, z) is Published (`this.reach`: those that decide who gives to it); the
    * first that is not goes to `lack`.
    */
   private around(x: number, z: number, reach: number): boolean {
@@ -378,9 +394,9 @@ class Flow implements LocalFlow {
     const ux = g === 0 ? x : x + SIDE_DX[g - 1]!;
     const uy = g === 0 ? y + 1 : y;
     const uz = g === 0 ? z : z + SIDE_DZ[g - 1]!;
-    const b = this.water(ux, uy, uz);
+    const b = this.own(ux, uy, uz);
     if (b === DRY_BYTE) return GIVER_NONE;
-    const code = CODE_OF(this.water(x, y, z));
+    const code = CODE_OF(this.own(x, y, z));
     if (this.given(x, y, z, g, b, code + 1) !== code) return GIVER_NONE;
     const c = this.kind(ux, uy, uz);
     if (c === MISSING) return GIVER_MISSING;
@@ -400,7 +416,7 @@ class Flow implements LocalFlow {
     const ux = g === 0 ? x : x + SIDE_DX[g - 1]!;
     const uy = g === 0 ? y + 1 : y;
     const uz = g === 0 ? z : z + SIDE_DZ[g - 1]!;
-    const u = this.gave(ux, uy, uz, g, CODE_OF(this.water(x, y, z)));
+    const u = this.gave(ux, uy, uz, g, CODE_OF(this.own(x, y, z)));
     if (u < 0) return 0;
     if (this.isFlow(ux, uy, uz)) return this.heldNow(ux, uy, uz);
     const k = this.kindOf(u, ux, uy, uz);
@@ -421,15 +437,15 @@ class Flow implements LocalFlow {
   }
 
   /**
-   * The generated value at (x, y, z) when it is water that could have given its `g`-th receiver (it lies above it, or on
+   * The generated value at (x, y, z) when it is the rule's fluid and could have given its `g`-th receiver (it lies above it, or on
    * its side g − 1) the code `code`; −1 when not, or while the voxel's column is not Published.
    */
   private gave(x: number, y: number, z: number, g: number, code: number): number {
     const u = this.w.generated(x, y, z);
-    if (u < 0 || TYPE_OF(u & 0xFF) !== WATER) return -1;
+    if (u < 0 || TYPE_OF(u & 0xFF) !== this.type) return -1;
     const c = CODE_OF(u & 0xFF);
-    // As `given`: a fall from above; from a side, level 1 from a source or a fall, else a level more, or a new source.
-    if (g === 0 ? code !== FALLING : code !== (c > FALLING ? c + 1 : FALLING + 1) && (code !== SOURCE || c !== SOURCE)) return -1;
+    // As `given`: a fall from above; from a side, the first level from a source or a fall, else a step more, or a new source.
+    if (g === 0 ? code !== FALLING : code !== (c > FALLING ? c + this.sideStep : this.first) && (code !== SOURCE || c !== SOURCE || !this.forms)) return -1;
     return this.w.value(x, y, z) < 0 ? -1 : u;
   }
 
@@ -494,12 +510,12 @@ class Flow implements LocalFlow {
       waits = false;
       if (s[at + 3] === ENTER) {
         s[at + 3] = -1;
-        if (!this.around(qx, qz, REACH_BESIDE)) {
+        if (!this.around(qx, qz, this.reachBeside)) {
           s[at + 3] = 4;
           s[at + 4] = 1;
         } else if (at > 0) visit(qx, qy, qz);
       }
-      const packed = s[at + 3]! < 4 ? this.offersOf(qx, qy, qz, this.water(qx, qy, qz)) : NO_OFFERS;
+      const packed = s[at + 3]! < 4 ? this.offersOf(qx, qy, qz, this.own(qx, qy, qz)) : NO_OFFERS;
       let left = true;
       while (left && s[at + 3]! < 4) {
         const f = s[at + 3]!++;
@@ -508,7 +524,7 @@ class Flow implements LocalFlow {
         const tx = f < 0 ? qx : qx + SIDE_DX[f]!;
         const ty = f < 0 ? qy - 1 : qy;
         const tz = f < 0 ? qz : qz + SIDE_DZ[f]!;
-        const b = this.water(tx, ty, tz);
+        const b = this.own(tx, ty, tz);
         if (b === DRY_BYTE || CODE_OF(b) !== code) continue;
         if (!this.isFlow(tx, ty, tz)) {
           if (this.r.protoFluid(tx, ty, tz) === DRY_BYTE && this.kind(tx, ty, tz) === MISSING) s[at + 4] = 1;
@@ -550,41 +566,46 @@ const GIVER_FLOW = 3;
 const GIVER_MISSING = 4;
 
 /**
- * The permanent rule over `w`, whose values are the step's start; `kind` is a water voxel's class then (`voxelClass`):
- * one per stepper, reused. `lack` is told each column an answer missed because it is not Published (a missing class is
+ * The permanent rule of fluid `type` over `w`, whose values are the step's start; `kind` is the class then of a voxel
+ * holding it (`voxelClass`): one a type per stepper, reused. `lack` is told each column an answer missed because it is not Published (a missing class is
  * `kind`'s to tell). `kindOf`, when given, is `kind` of a voxel whose value `v` the rule has just read in `w`, so an
  * offer reads each giver once (SP7f R57); a giver it finds missing is asked `kind` again. The joint also asks it the class
  * a voxel's generated value had, that value as `v`: without it, `kind` answers for what stands there now.
  */
 export function createLocalFlow(
   w: StepWorld, kind: (x: number, y: number, z: number) => number, lack: (cx: number, cz: number) => void = () => {},
-  kindOf?: (v: number, x: number, y: number, z: number) => number,
+  kindOf?: (v: number, x: number, y: number, z: number) => number, type: number = FLUID_WATER,
 ): LocalFlow {
-  return new Flow(w, kind, lack, kindOf);
+  return new Flow(w, kind, lack, kindOf, type);
 }
 
 /**
  * The voxels whose offers can change when what (x, y, z) lets through changes, or a standing source there does (SP7f
- * spec §7.4), besides the voxel and its 6 neighbours: for each water voxel with bit 7 clear within `WAKE_REACH` blocks on
- * layers y and y + 1 (its search reads its own layer and the one below), `visit` is called with each of its four sides
- * that fluid passes, but for lava and standing sources, which no offer changes. A voxel between two of them is visited
+ * spec §7.4), besides the voxel and its 6 neighbours: for each voxel of fluid `type` with bit 7 clear within `searchOf(type)`
+ * blocks (Manhattan) on layers y and y + 1 (its search reads its own layer and the one below), `visit` is called with each
+ * of its four sides that fluid passes, but for the other fluid and standing sources, which no offer changes. A voxel between two of them is visited
  * once for each. `w` is read as it is now, after the change; a voxel of a column that is not Published holds nothing.
- * Water with bit 7 whose byte is the generated one but for that bit (a lake's voxel full again, D16) counts as with it
+ * Fluid with bit 7 whose byte is the generated one but for that bit (a lake's voxel full again, D16) counts as with it
  * clear: the save drops its entry and a reload reads it so, and a saved run must wake what the uninterrupted one does.
  */
-export function wakeSet(w: StepWorld, x: number, y: number, z: number, visit: (x: number, y: number, z: number) => void): void {
+export function wakeSet(
+  w: StepWorld, x: number, y: number, z: number, visit: (x: number, y: number, z: number) => void, type: number = FLUID_WATER,
+): void {
+  const wide = SEARCH_OF(type);
   for (let uy = y; uy <= y + 1; uy++) {
-    for (let dz = -WAKE_REACH; dz <= WAKE_REACH; dz++) {
-      const reach = WAKE_REACH - Math.abs(dz);
+    for (let dz = -wide; dz <= wide; dz++) {
+      const reach = wide - Math.abs(dz);
       for (let dx = -reach; dx <= reach; dx++) {
         const u = w.value(x + dx, uy, z + dz);
-        if (u < 0 || TYPE_OF(u & 0xFF) !== WATER) continue;
+        if (u < 0 || TYPE_OF(u & 0xFF) !== type) continue;
         if ((u & FINITE) !== 0 && (u & 0xFF & ~FINITE) !== (w.generated(x + dx, uy, z + dz) & 0xFF)) continue;
         for (let f = 0; f < 4; f++) {
           const tx = x + dx + SIDE_DX[f]!;
           const tz = z + dz + SIDE_DZ[f]!;
           const t = w.value(tx, uy, tz);
-          if (t < 0 || !PASSABLE(t >> 8, MODES) || TYPE_OF(t & 0xFF) === LAVA || STANDING(w, t, tx, uy, tz) !== DRY_BYTE) continue;
+          if (t < 0 || !PASSABLE(t >> 8, MODES)) continue;
+          const held = TYPE_OF(t & 0xFF);
+          if ((held !== NONE && held !== type) || STANDING(w, t, tx, uy, tz) !== DRY_BYTE) continue;
           visit(tx, uy, tz);
         }
       }

@@ -1500,6 +1500,7 @@ describe('the caves metric by group (SP6b spec §13 L4: `METRICS_CAVE_GROUPS`)',
       'A2:permanenceSpring|permanenceSea|permanenceRiver|permanenceTagged:A2.permanence',
       'A2:flowClass:A2.flowClass',
       'A2:farSeaCaveShare:A2.farSeaCave',
+      'A2:permanenceLava:A2.permanenceLava',
       'A3:lavaBelow54|lavaSupported|lavaSkyRegions:A3.tuning',
       'A4:aquiferBodies:A4',
       'A5:springsTruncated:A5.springs',
@@ -1762,6 +1763,9 @@ describe("the caves metric's regions in worker threads (SP6b spec §13 L6, rulin
         expect(p, at).not.toBeNull();
         const classes = [p.spring, p.sea, p.river, p.tagged, p.flowPermanent, p.flowFinite].filter(([c]) => c > 0);
         expect(classes.length, at).toBeGreaterThanOrEqual(2);
+        // SP7e Task 33: its lava is counted, each voxel with a class.
+        expect(Number.isFinite(p.lava[0]), at).toBe(true);
+        expect(p.lavaMissing, at).toBe(0);
       }
     }
   });

@@ -671,3 +671,23 @@ describe('randomProtoWorld({ lava: false }) (the SP7c plan, Task 11)', () => {
     }
   });
 });
+
+describe('randomProtoWorld({ water: false }) (SP7e spec §9.3)', () => {
+  test('the default window with its water voxels cleared, every other voxel unchanged', () => {
+    for (let seed = 1; seed <= 8; seed++) {
+      const d = randomWorld(seed);
+      const q = randomWorld(seed, { water: false });
+      const seen = { water: 0, lava: 0, differ: 0 };
+      for (let i = 0; i < d.fluids.length; i++) {
+        const type = fluidType(d.fluids[i]!);
+        if (type === FLUID_WATER) seen.water++;
+        if (type === FLUID_LAVA) seen.lava++;
+        const fluid = type === FLUID_WATER ? NO_FLUID : d.fluids[i];
+        if (q.fluids[i] !== fluid || q.blocks[i] !== d.blocks[i] || q.caves[i] !== d.caves[i]) seen.differ++;
+        if (type === FLUID_WATER && q.blocks[i] !== AIR) seen.differ++;
+      }
+      expect(seen.differ, `window ${seed}`).toBe(0);
+      expect(Math.min(seen.water, seen.lava), `window ${seed}`).toBeGreaterThan(0);
+    }
+  });
+});

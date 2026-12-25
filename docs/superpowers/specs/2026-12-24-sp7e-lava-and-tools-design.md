@@ -562,7 +562,7 @@ Bit 7 (small) becomes legal on lava. Bit 6 has two meanings that collide on lava
 - Rock made by a reaction is an ordinary block and an ordinary entry.
 - **Over a source:** §6.4 decides, for both fluids. Obsidian dug at an endless pool's surface touches endless lava, so lava comes back, and hardens again if water is there. Dug at a small pool: dry.
 - **A spring that hardened** runs again when its rock is dug, since it is a spring's own voxel.
-- **A player inside new rock** would be lifted by today's `unstuck` to the first free height, with no limit: from a cave, to the surface. New order (builder's call): up, at most 3 blocks; then the 4 cells beside, at the same height; then, as the last resort, today's full lift, so that the player is never left inside rock. Tests: a corridor 2 high under solid rock, open and with the 4 cells closed.
+- **A player inside new rock** would be lifted by today's `unstuck` to the first free height, with no limit: from a cave, to the surface. New order (builder's call): up, at most 3 blocks; then, at the same height, the body's own cell and the 4 cells beside, its place in the cell clamped so that the whole body fits inside it; then, as the last resort, today's full lift, so that the player is never left inside rock. Tests: a corridor 2 high under solid rock, open and with the 4 cells closed.
 
 ### 10.5 Counting
 
@@ -904,3 +904,4 @@ Said so that nobody reads it as known:
 ## Threshold log
 
 - 2026-12-25 — SP7e Task 1: `STARTED_SPS` gains 'SP7e' in `test/thresholds.lock.json`. No row changes; `CURRENT_SP` moves to 'SP7f' by its own rule.
+- 2026-12-25 — SP7e Task 33: A2.permanenceLava is new, max 0, quick (the biomes group) and full.

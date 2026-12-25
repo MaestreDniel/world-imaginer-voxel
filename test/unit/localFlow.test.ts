@@ -15,7 +15,7 @@ import { createFluidSim, createStepper, voxelClass, type StepWorld } from '../..
 import { createLocalFlow, wakeSet, type LocalFlow } from '../../src/sim/localFlow';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { createSimReader } from '../../src/sim/simReader';
-import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import {
   FLUID_VALUE_DRY, FLUID_VALUE_FALLING, FLUID_VALUE_SOURCE, isPassable, OFFER_STRIDE, OFFERS_COUNT, ruleOffers,
 } from '../../src/world/blocks/fluidRules';
@@ -552,6 +552,8 @@ function simOf(p: ProtoWorld): SimWorld {
 
 /** The rule over `w` as it is now. */
 const ruleOf = (w: SimWorld): LocalFlow => createLocalFlow(engineWorld(w), (x, y, z) => classNow(w, x, y, z));
+/** Lava's rule over `w` as it is now. */
+const lavaRule = (w: SimWorld): LocalFlow => createLocalFlow(engineWorld(w), (x, y, z) => classNow(w, x, y, z), undefined, undefined, FLUID_LAVA);
 
 describe('the mark (SP7f spec §7.3): bit 6, permanent water where small water was generated', () => {
   /** The staircase's last steps, from above the voxel the pond fills to the permanent sink. */
@@ -910,29 +912,129 @@ describe('the rule, voxel by voxel (SP7f spec §7.1, §7.2)', () => {
   });
 });
 
+describe('lava\'s rule, voxel by voxel (SP7e spec §9.3)', () => {
+  test('a lone lava source on a plane: the radius-3 diamond, levels 2, 4 and 6', () => {
+    const w = plane().setFluid(0, 1, 0, LAVA_SOURCE);
+    w.generate();
+    const flow = lavaRule(w);
+    let n = 0;
+    for (let z = -16; z < 16; z++) for (let x = -16; x < 16; x++) {
+      const m = Math.abs(x) + Math.abs(z);
+      if (m <= 3) n++;
+      if (m > 0) expect(flow.offer(x, 1, z), `${x},1,${z}`).toBe(m <= 3 ? 1 + 2 * m : FLUID_VALUE_DRY);
+      if (m > 0 && m <= 3) expect(fluidAt(w, x, 1, z)).toBe(packFluid(FLUID_LAVA, 2 * m));
+    }
+    expect(n).toBe(25);
+  });
+
+  test('two standing lava sources make no third', () => {
+    const w = plane().setFluid(0, 1, 0, LAVA_SOURCE).setFluid(2, 1, 0, LAVA_SOURCE);
+    expect(lavaRule(w).offer(1, 1, 0)).toBe(3);
+  });
+
+  test('an offer of lava into water is dropped, and the water rule sees no lava', () => {
+    const w = plane().setFluid(0, 1, 0, LAVA_SOURCE);
+    w.write(1, 1, 0, (AIR << 8) | water(2));
+    const lava = lavaRule(w);
+    expect([[1, 0], [-1, 0], [0, 1]].map(([x, z]) => lava.offer(x!, 1, z!))).toEqual([FLUID_VALUE_DRY, 3, 3]);
+    const flow = ruleOf(w);
+    expect([[-1, 0], [0, 1], [2, 0]].map(([x, z]) => flow.offer(x!, 1, z!)), 'the water beside it alone').toEqual([FLUID_VALUE_DRY, FLUID_VALUE_DRY, 4]);
+  });
+
+  test('a lava flow that small lava alone keeps is held and feeds nothing; the joint walks what it fed', () => {
+    // In rock at y 1: the small F (0, 1, −2) and the endless P (0, 1, 2) both give H (0, 1, 0) level 4; it gives (1, 1, 0)
+    // level 6.
+    const w = rock();
+    for (const [x, z] of [[0, -1], [0, 0], [0, 1], [1, 0]] as const) w.setBlock(x, 1, z, AIR);
+    w.setFluid(0, 1, -2, LAVA_SOURCE).setFluid(0, 1, 2, LAVA_SOURCE);
+    w.generate();
+    w.classOf = (_x, _y, z) => (z < 0 ? CLASS_FINITE : CLASS_PERMANENT);
+    expect([fluidAt(w, 0, 1, 0), fluidAt(w, 1, 1, 0)]).toEqual([packFluid(FLUID_LAVA, 4), packFluid(FLUID_LAVA, 6)]);
+    const fed = lavaRule(w);
+    expect([fed.isFlow(0, 1, 0), fed.held(0, 1, 0), fed.offer(1, 1, 0)]).toEqual([true, 0, 7]);
+    w.write(0, 1, 2, STONE << 8);
+    w.write(0, 1, 1, AIR << 8);
+    const flow = lavaRule(w);
+    const visited: number[] = [];
+    expect([flow.held(0, 1, 0), flow.held(1, 1, 0), flow.offer(1, 1, 0)]).toEqual([1, 1, FLUID_VALUE_DRY]);
+    expect(flow.joint(0, 1, 0, (x) => { visited.push(x); }, [])).toBe(false);
+    expect(visited).toEqual([1]);
+    expect([ruleOf(w).isFlow(0, 1, 0), ruleOf(w).held(0, 1, 0)], 'nothing to the water rule').toEqual([false, 0]);
+  });
+
+  test('lava on 8 random windows, every third source small: the rule run from dry equals the settle with those withheld', () => {
+    let wet = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const p = randomProtoWorld(seed, { water: false });
+      const all = p.seeds();
+      const small = new Set(all.filter((_, k) => k % 3 === 0));
+      expect(small.size).toBeGreaterThan(0);
+      const kept = all.filter((k) => !small.has(k));
+      const g = new Map<number, number>();
+      settleWindow(p, kept, kept.length, Int32Array.from([p.x0, p.z0, p.x1, p.z1]), { set: (x, y, z, byte) => { g.set(p.key(x, y, z), byte); } }, createSettleScratch(), () => false);
+      const w = simOf(p);
+      w.generate(kept);
+      w.clearFlows();
+      w.classOf = (x, y, z) => (small.has(p.key(x, y, z)) ? CLASS_FINITE : CLASS_PERMANENT);
+      const flow = lavaRule(w);
+      const open = [...band(w)].filter((v) => isPassable(w.value(...v) >> 8) && p.fluid(...v) === NO_FLUID);
+      let changed = 1;
+      for (let rounds = 0; changed > 0; rounds++) {
+        expect(rounds, `window ${seed}: at rest`).toBeLessThan(400);
+        flow.beginStep();
+        const codes = open.map((v) => flow.offer(...v));
+        changed = 0;
+        open.forEach((v, i) => {
+          const c = codes[i]!;
+          const b = c === FLUID_VALUE_DRY ? NO_FLUID : packFluid(FLUID_LAVA, c === FLUID_VALUE_FALLING ? 0 : c - 1, c === FLUID_VALUE_FALLING);
+          if (fluidAt(w, ...v) === b) return;
+          w.write(...v, (AIR << 8) | b);
+          changed++;
+        });
+      }
+      let differ = 0;
+      for (const v of open) {
+        const b = g.get(p.key(...v)) ?? NO_FLUID;
+        if (fluidAt(w, ...v) !== b) differ++;
+        if (b !== NO_FLUID) wet++;
+      }
+      expect(differ, `window ${seed}`).toBe(0);
+    }
+    expect(wet).toBeGreaterThan(100);
+  });
+});
+
 /**
- * A box of 15 × 5 × 15 voxels round (0, 2, 0) in rock, each open voxel full of water: a standing proto source, or a
- * flow. Its arrays have a margin of 5 blocks of rock, so a read near its edge needs no check.
+ * A box of 15 × 5 × 15 voxels round (0, 2, 0) in rock, each open voxel full of water, or of lava: a standing proto
+ * source, or a flow. Its arrays have a margin of 5 blocks of rock, so a read near its edge needs no check.
  */
 class FlipWorld implements StepWorld {
   readonly values = new Int32Array(25 * 25 * 15).fill(STONE << 8);
+  readonly source: number;
+  readonly flow: number;
+  constructor(source = SOURCE, flow = FLOW) {
+    this.source = source;
+    this.flow = flow;
+  }
   static index(x: number, y: number, z: number): number { return ((y + 5) * 25 + z + 12) * 25 + x + 12; }
   /** Sets voxel `i`: rock, a flow or a source. */
-  set(i: number, open: boolean, source: boolean): void { this.values[i] = !open ? STONE << 8 : (AIR << 8) | (source ? WATER_SOURCE : FLOW); }
+  set(i: number, open: boolean, source: boolean): void { this.values[i] = !open ? STONE << 8 : (AIR << 8) | (source ? this.source : this.flow); }
   published(): boolean { return true; }
   value(x: number, y: number, z: number): number { return this.values[((y + 5) * 25 + z + 12) * 25 + x + 12]!; }
-  protoFluid(x: number, y: number, z: number): number { return (this.value(x, y, z) & 0xFF) === SOURCE ? SOURCE : 0; }
+  protoFluid(x: number, y: number, z: number): number { return (this.value(x, y, z) & 0xFF) === this.source ? this.source : 0; }
   generated(x: number, y: number, z: number): number { return (AIR << 8) | this.protoFluid(x, y, z); }
   write(): void { throw new Error('read only'); }
 }
 
 describe('waking (SP7f spec §7.4)', () => {
-  test('the wake set holds every offer an edit changes', () => {
-    // 4,000 random worlds full of water; in each, one voxel beside the middle opens, closes, or gains or loses its
-    // source. Every water voxel's offers, at several values, are read before and after: each one that changed must reach
-    // the voxel, a neighbour of it, or the wake set. An offer into a standing source changes nothing.
+  /**
+   * 4,000 random worlds full of `type`'s fluid; in each, one voxel beside the middle opens, closes, or gains or loses its
+   * source. Every fluid voxel's offers, at several values (`flows` for a flow), are read before and after: each one that
+   * changed must reach the voxel, a neighbour of it, or the wake set. An offer into a standing source changes nothing.
+   * Counted: the changed offers, those outside, and those of a voxel more than `far` blocks from the edit.
+   */
+  const flips = (type: number, w: FlipWorld, flows: readonly number[], far: number): { changed: number; outside: number; beyond: number } => {
     const draw = xorshift(4242);
-    const w = new FlipWorld();
     const r = createSimReader(w);
     const out = new Int32Array(9 * OFFER_STRIDE);
     /** The box's voxels: x, y, z and index. */
@@ -940,8 +1042,7 @@ describe('waking (SP7f spec §7.4)', () => {
     for (let y = 0; y < 5; y++) for (let z = -7; z <= 7; z++) for (let x = -7; x <= 7; x++) box.push([x, y, z, FlipWorld.index(x, y, z)]);
     /** Those whose offers are read: within 7 blocks of the middle (a search of 4 cannot join what lies farther). */
     const near = box.filter(([x, , z]) => Math.abs(x) + Math.abs(z) <= 7);
-    const isSource = (i: number): boolean => (w.values[i]! & 0xFF) === SOURCE;
-    const flows = [FLUID_VALUE_FALLING, 2, 4, 7];
+    const isSource = (i: number): boolean => (w.values[i]! & 0xFF) === w.source;
     /** Per near voxel and value: its offers, 4 bits a side (the least code; 15 none) and a bit for the fall. */
     const read = (into: Int32Array): void => {
       into.fill(0xFFFF);
@@ -949,7 +1050,7 @@ describe('waking (SP7f spec §7.4)', () => {
         if ((w.values[i]! & 0xFF) === 0) return;
         const codes = isSource(i) ? [FLUID_VALUE_SOURCE] : flows;
         codes.forEach((code, k) => {
-          const n = ruleOffers(FLUID_WATER, r, x, y, z, code, out) & OFFERS_COUNT;
+          const n = ruleOffers(type, r, x, y, z, code, out) & OFFERS_COUNT;
           let packed = 0xFFFF;
           for (let o = 0; o < n * OFFER_STRIDE; o += OFFER_STRIDE) {
             if (out[o + 1] !== 0) { packed |= 1 << 16; continue; }
@@ -962,7 +1063,7 @@ describe('waking (SP7f spec §7.4)', () => {
     };
     const before = new Int32Array(near.length * flows.length);
     const after = new Int32Array(near.length * flows.length);
-    const seen = { changed: 0, outside: 0, beyond3: 0 };
+    const seen = { changed: 0, outside: 0, beyond: 0 };
     for (let n = 0; n < 4_000; n++) {
       const open = 30 + draw(65);
       const floor = 20 + draw(80);
@@ -977,7 +1078,7 @@ describe('waking (SP7f spec §7.4)', () => {
       w.set(c, kind === 0 || !wasOpen, false);
       read(after);
       const set = new Set<number>();
-      wakeSet(w, 0, cy, 0, (x, y, z) => set.add(FlipWorld.index(x, y, z)));
+      wakeSet(w, 0, cy, 0, (x, y, z) => set.add(FlipWorld.index(x, y, z)), type);
       near.forEach(([x, y, z], b) => {
         for (let k = 0; k < flows.length; k++) {
           const diff = before[b * flows.length + k]! ^ after[b * flows.length + k]!;
@@ -990,14 +1091,25 @@ describe('waking (SP7f spec §7.4)', () => {
             seen.changed++;
             if (Math.abs(tx) + Math.abs(ty - cy) + Math.abs(tz) <= 1) continue;
             if (!set.has(t)) seen.outside++;
-            // With a reach of 3 blocks this water would not be looked at.
-            if (Math.abs(x) + Math.abs(z) > 3) seen.beyond3++;
+            if (Math.abs(x) + Math.abs(z) > far) seen.beyond++;
           }
         }
       });
     }
+    return seen;
+  };
+
+  test('the wake set holds every offer an edit changes', () => {
+    const seen = flips(FLUID_WATER, new FlipWorld(), [FLUID_VALUE_FALLING, 2, 4, 7], 3);
     expect(seen.outside).toBe(0);
     expect(seen.changed).toBeGreaterThan(50_000);
-    expect(seen.beyond3).toBeGreaterThan(0);
+    expect(seen.beyond, 'with a reach of 3 blocks this water would not be looked at').toBeGreaterThan(0);
+  });
+
+  test('so does lava\'s, 2 blocks wide (SP7e spec §9.3)', () => {
+    const seen = flips(FLUID_LAVA, new FlipWorld(LAVA_SOURCE, packFluid(FLUID_LAVA, 2)), [FLUID_VALUE_FALLING, 3, 5], 1);
+    expect(seen.outside).toBe(0);
+    expect(seen.changed).toBeGreaterThan(10_000);
+    expect(seen.beyond, 'with a reach of 1 block this lava would not be looked at').toBeGreaterThan(0);
   });
 });

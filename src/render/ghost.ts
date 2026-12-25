@@ -36,6 +36,12 @@ import { GHOST_ORDER, REFUSED_RED, VOLUME_DIM_ORDER } from './selection';
  *   quad on that side from the lower surface to its own. Every other face is a quad, not merged. They are read from the
  *   clipboard's values directly, across cells too. Positions are in 1/72-block units, where every height n/9 is whole.
  *   The material's depth is offset a little toward the eye: a surface level with the world's water lies in its plane.
+ *   The slope part (the factor) is a share of a whole pixel's step in depth. Without it streaks are left when the eye is
+ *   close over the water, where the depth changes by many units within a pixel. Too large, it draws the ghost through a
+ *   block: the step grows with the distance, and at -1 it passed the 1/9 block between a surface and the top of the stone
+ *   over it from about 60 blocks. At -1/8, with one unit, both were read clean on an Iris Xe and an RTX 3060, with the
+ *   near planes of flying and of walking, from 0.3 blocks over the water and up to 120 blocks away; so was -1/16, but
+ *   not -1/4 (on the RTX, walking, straight down from 120 blocks).
  * - **The slice:** `step(now)` meshes cells until the one that crosses `GHOST_SLICE_MS` (a cell is the unit of work),
  *   reading the injected clock once at the slice's start and once after each cell, its blocks and its fluids; both
  *   geometries are built once, when the last cell is done, in that slice, and the clock is read once more after them,
@@ -222,7 +228,7 @@ export function createGhost(m: MaterialSystem): Ghost {
   const fluidArrays = createArrays(INITIAL_QUADS);
   const fluidMaterial = new MeshBasicMaterial({
     vertexColors: true, transparent: true, opacity: GHOST_FLUID_OPACITY, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    polygonOffset: true, polygonOffsetFactor: -1 / 8, polygonOffsetUnits: -1,
   });
   fluidMaterial.name = 'ghostFluids';
   const fluids = new Mesh(emptyFluidGeometry(), fluidMaterial);

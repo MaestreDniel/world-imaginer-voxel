@@ -317,6 +317,14 @@ export function caveGroupOf(raw: string | undefined): CaveGroup | null {
 }
 
 /**
+ * Whether a run of `groups` on `tier` gates `A2.permanenceLava` (SP7e spec §15, §16.1): on full every group's, on quick
+ * the biomes group's alone (its job has the room), on fast none.
+ */
+export function permanenceLavaGated(tier: CaveTier, groups: readonly CaveGroup[]): boolean {
+  return tier === 'full' || (tier === 'quick' && groups.includes('biomes'));
+}
+
+/**
  * The default group's regions in parts (SP7d Task 11c, rulings R20; its spec §7.1, lever C): CI measures the default
  * group's six quick regions in two existing metrics-quick jobs and decides its gates in `metrics-merge`, as the column
  * slices do (`columnSlices.ts`). `METRICS_CAVE_PART`, read once with `METRICS_CAVE_GROUPS=default`:

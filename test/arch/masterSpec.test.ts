@@ -1616,7 +1616,7 @@ describe('master spec amendments (SP5a §9)', () => {
     const swim = lines.find((l) => l.startsWith('  - swimming:'));
     expect(swim).toBe('  - swimming: fluids never collide, in-water gravity 0.005 per tick and drag 0.8 (SP5a, its Point 5; the alternative: a 0.005 lift while the eye is under water); lava: gravity 0.02, drag 0.5;');
     expect(lines.join('\n')).not.toContain('buoyancy');
-    expect(lines).toContain('  - unstuck scan upward at F, after a teleport and on any tick the body intersects a colliding block (SP5a); near plane 0.05;');
+    expect(lines).toContain('  - unstuck scan at F, after a teleport and on any tick the body intersects a colliding block (SP5a): up at most 3 blocks, then at the same height its own cell and the four beside, then up with no limit but the top of the flight (SP7e); near plane 0.05;');
     expect(lines.join('\n')).not.toContain('unstuck scan upward at spawn');
     expect(lines[lines.length - 1]).toBe('  - the SP5a spec §3.2\'s per-tick values at a fixed 20 Hz; `SLIPPERY` blocks (ice, packed ice) slip 0.98.');
   });

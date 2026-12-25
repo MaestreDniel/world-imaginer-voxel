@@ -31,7 +31,9 @@ import { AIR, STONE } from '../../src/world/blocks/index';
 import { createStore, type VoxelStore } from '../../src/world/store/store';
 import { emptyCaveGrid, spreadSides } from '../harness/caveMetrics';
 import { meshFaceCounts, referenceSettle, referenceSettleKey, referenceSettleOrigins } from '../harness/refs';
-import { GROUP_LAKE, GROUP_RIVER, GROUP_SEA, permanenceReference, permanentFlowCodes, type PermanenceReference } from '../harness/permanenceRef';
+import {
+  GROUP_LAKE, GROUP_RIVER, GROUP_SEA, permanenceParts, permanenceReference, permanenceRegionCounts, permanentFlowCodes, type PermanenceReference, type PermanenceRegionCounts,
+} from '../harness/permanenceRef';
 import { genRegion, regionView, type RegionView } from '../harness/region';
 import {
   a2Parts, a2RegionCounts, a5Examples, a5Parts, a5RegionCounts, lakeAirAdjacentCount, lakeSpillCount, loadWaterRegion, noLevelMaskOf, ORIGIN_AQUIFER, ORIGIN_SKY_OPEN,
@@ -747,6 +749,100 @@ describe('A5: the springs and their falls (SP7a §13.1)', () => {
     const want = new Map([[at(-6), 0], [at(-6, 9), 4], [at(-5, 9), 5]]);
     for (let x = -5; x <= 1; x++) want.set(at(x), x + 7);
     expect(new Map([...codes].sort((a, b) => a[0] - b[0]))).toEqual(new Map([...want].sort((a, b) => a[0] - b[0])));
+  });
+
+  describe('the reference\'s lava (SP7e §9.1, §15; Task 33)', () => {
+    const params = resolveProfile('default');
+    const ctx = createGenContext(seedFromInput('42'), params);
+    /** Rock everywhere but the cells. */
+    const inRock = (): Hand => ({ block: () => STONE, cells: new Map() });
+    const lavaOf = (h: Hand) => {
+      const view = viewOf(h);
+      const ref = permanenceReference(view, ALL, regionSpringList(view, params), ctx);
+      const at = (x: number, y: number, z: number): number => referenceSettleKey(view, x, y, z);
+      return { view, ref, at, small: (x: number, y: number, z: number): boolean => ref.withheld(at(x, y, z)) };
+    };
+    /** Whether each of the hand's lava sources is small: every one of a body alike, and `protoPermanent` its opposite. */
+    const classes = (h: Hand): boolean[] => {
+      const r = lavaOf(h);
+      const got = new Set<boolean>();
+      for (const [k, c] of h.cells) {
+        if (c.fluid !== LAVA_SOURCE) continue;
+        const [x, y, z] = k.split(',').map(Number) as [number, number, number];
+        got.add(r.small(x, y, z));
+        expect(r.ref.protoPermanent(r.at(x, y, z)), k).toBe(!r.small(x, y, z));
+      }
+      return [...got];
+    };
+    const pool = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, h: Hand = inRock()): Hand => {
+      fill(h, CHEESE, LAVA_SOURCE, x0, x1, y0, y1, z0, z1);
+      return h;
+    };
+
+    test('a tagged pool of 1,000 voxels in one window is small; one of 1,001 is not', () => {
+      expect(classes(pool(3, 12, 20, 29, 3, 12))).toEqual([true]);
+      expect(classes(pool(3, 3, 30, 30, 3, 3, pool(3, 12, 20, 29, 3, 12)))).toEqual([false]);
+    });
+
+    test('a row 40 long is not small; one of 30 is while it stays off the outer ring of both its columns\' windows', () => {
+      expect(classes(pool(-20, 19, 20, 20, 8, 8))).toEqual([false]);
+      expect(classes(pool(1, 30, 20, 20, 8, 8))).toEqual([true]);
+      expect(classes(pool(0, 29, 20, 20, 8, 8))).toEqual([false]);
+      expect(classes(pool(8, 8, 20, 20, 2, 31))).toEqual([false]);
+    });
+
+    test('a pool that touches the sea is small', () => {
+      const h = pool(0, 2, 50, 50, 0, 0, coast());
+      expect(h.cells.get(key(-1, 50, 0))).toEqual({ cave: 0, fluid: WATER_SOURCE });
+      expect(classes(h)).toEqual([true]);
+    });
+
+    test('a lava spring is never small, nor either of two side by side', () => {
+      const h = inRock();
+      h.cells.set(key(5, 40, 5), { cave: 0, fluid: LAVA_SOURCE });
+      expect(classes(h)).toEqual([false]);
+      h.cells.set(key(6, 40, 5), { cave: 0, fluid: LAVA_SOURCE });
+      expect(classes(h)).toEqual([false]);
+    });
+
+    /**
+     * Two 1-wide corridors in rock at y 41, x 1 … 3, each from a source at x 0: a tagged one at z 0, a spring at z 9. Both
+     * hold lava at levels 2, 4 and 6.
+     */
+    const corridors = () => {
+      const h = inRock();
+      for (const z of [0, 9]) fill(h, CHEESE, NO_FLUID, 1, 3, 41, 41, z, z);
+      h.cells.set(key(0, 41, 0), { cave: CHEESE, fluid: LAVA_SOURCE });
+      h.cells.set(key(0, 41, 9), { cave: 0, fluid: LAVA_SOURCE });
+      const r = lavaOf(h);
+      const { fl } = settledBytes(r.view, referenceSettle(r.view, ALL));
+      for (const z of [0, 9]) expect([1, 2, 3].map((x) => fl[r.at(x, 41, z)]), `z ${z}`).toEqual([2, 4, 6].map((l) => packFluid(FLUID_LAVA, l)));
+      return { ...r, fl, codes: permanentFlowCodes(r.view, r.ref, fl, FLUID_LAVA) };
+    };
+
+    test('the flow out of a small pool is small, and out of a spring endless', () => {
+      const { at, codes } = corridors();
+      expect(codes).toEqual(new Map([[at(0, 41, 9), 0], [at(1, 41, 9), 3], [at(2, 41, 9), 5], [at(3, 41, 9), 7]]));
+    });
+
+    test('permanenceRegionCounts: every lava voxel once, a wrong class a mismatch, no class missing; the water\'s counts and the searches are the water\'s alone', () => {
+      const { view, ref, fl, codes } = corridors();
+      const stats = { searches: 0, searchVisitsMax: 0 };
+      const count = (runtime: (x: number, y: number, z: number) => number): PermanenceRegionCounts => {
+        stats.searches = 0;
+        return permanenceRegionCounts(view, ALL, ref, fl, (x, y, z) => { stats.searches++; return runtime(x, y, z); }, new Map(), stats, codes);
+      };
+      const right = count((_x, _y, z) => (z === 9 ? 1 : 0));
+      expect(right).toMatchObject({ lava: [8, 0], lavaMissing: 0, examples: [], searches: 0, sea: [0, 0], tagged: [0, 0], flowFinite: [0, 0], components: 0 });
+      // The small source read endless, a flow of the spring small, another with no class.
+      const wrong = count((x, _y, z) => (z === 0 ? (x === 0 ? 1 : 0) : x === 1 ? 0 : x === 2 ? -1 : 1));
+      expect(wrong).toMatchObject({ lava: [8, 2], lavaMissing: 1 });
+      expect(wrong.examples).toEqual([[0, 41, 0, 'lava', 1, 0], [1, 41, 9, 'lavaFlow', 0, 1], [2, 41, 9, 'lavaFlow', -1, 1]]);
+      const zero = right;
+      // permanenceParts, on two made-up regions
+      expect(permanenceParts([{ ...zero, lava: [10, 0], lavaMissing: 0 }, { ...zero, lava: [5, 2], lavaMissing: 1 }]).permanenceLava).toBe(3);
+      expect(permanenceParts([{ ...zero, lava: [0, 0], lavaMissing: 0 }]).permanenceLava).toBeNaN();
+    });
   });
 
   test('borderRatio: a spring at each of a chunk\'s 256 positions, 60 of them on its border, reads 1', () => {

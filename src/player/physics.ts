@@ -59,8 +59,8 @@ const HALF = BODY_W / 2;
 const H = BODY_H;
 const STEP = SUBSTEP;
 const UP = STEP_UP;
-/** How far short of a face a clipped move stops. */
-const EPS = 1e-7;
+/** How far short of a face a clipped move stops, and the unstuck scan sets a body beside one (`walk.ts`). */
+export const EPS = 1e-7;
 /** The feet being moved (x, y, z). */
 const pos = new Float64Array(3);
 /** The highest collision top a falling substep met. */
@@ -87,11 +87,15 @@ export function solidAt(r: VoxelReader, bx: number, by: number, bz: number): boo
 }
 
 /**
- * Whether the body standing at feet (x, y, z) overlaps a colliding voxel (the unstuck scan's test, SP5a spec §3.2,
- * D29): its at most 2 × 3 × 2 voxels, each colliding over [by, by + top) as in the sweeps, so a body a sweep left `EPS`
- * from a face is free. A −1 read (an unpublished column) and `none` never intersect. Allocates nothing.
+ * Whether the body standing at the feet `at` (x, y, z) overlaps a colliding voxel (the unstuck scan's test, SP5a spec
+ * §3.2, D29): its at most 2 × 3 × 2 voxels, each colliding over [by, by + top) as in the sweeps, so a body a sweep left
+ * `EPS` from a face is free. A −1 read (an unpublished column) and `none` never intersect. Allocates nothing, inlined or
+ * not: the feet come in an array, since doubles passed as arguments would be boxed (as `span`'s).
  */
-export function bodyIntersects(r: VoxelReader, x: number, y: number, z: number): boolean {
+export function feetIntersect(r: VoxelReader, at: Float64Array): boolean {
+  const x = at[0]!;
+  const y = at[1]!;
+  const z = at[2]!;
   const x1 = Math.ceil(x + HALF) - 1;
   const y1 = Math.ceil(y + H) - 1;
   const z1 = Math.ceil(z + HALF) - 1;
@@ -104,6 +108,17 @@ export function bodyIntersects(r: VoxelReader, x: number, y: number, z: number):
     }
   }
   return false;
+}
+
+/** The feet `bodyIntersects` tests (x, y, z). */
+const probe = new Float64Array(3);
+
+/** `feetIntersect` at feet (x, y, z). */
+export function bodyIntersects(r: VoxelReader, x: number, y: number, z: number): boolean {
+  probe[0] = x;
+  probe[1] = y;
+  probe[2] = z;
+  return feetIntersect(r, probe);
 }
 
 /**

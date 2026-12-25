@@ -120,6 +120,13 @@ describe('resolveTarget', () => {
 
     // a lexical target that already exists on disk is left untouched
     expect(resolveTarget('src/ui/x.ts', '../render/materials/index', 'value', dir)).toEqual({ kind: 'repo', path: 'src/render/materials/index.ts' });
+
+    // a specifier that already ends in a known extension falls back to the module of that name (`water.glsl.ts`)
+    writeFileSync(join(dir, 'src/render/materials/water.glsl.ts'), 'export {};\n');
+    expect(resolveTarget('src/render/materials/index.ts', './water.glsl', 'value', dir)).toEqual({ kind: 'repo', path: 'src/render/materials/water.glsl.ts' });
+    expect(resolveTarget('src/render/materials/index.ts', './gone.glsl', 'value', dir)).toEqual({ kind: 'repo', path: 'src/render/materials/gone.glsl' });
+    writeFileSync(join(dir, 'src/render/materials/raw.glsl'), '');
+    expect(resolveTarget('src/render/materials/index.ts', './raw.glsl?raw', 'value', dir)).toEqual({ kind: 'repo', path: 'src/render/materials/raw.glsl' });
   });
 });
 

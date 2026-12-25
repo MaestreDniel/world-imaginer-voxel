@@ -333,15 +333,18 @@ function withExtension(path: string): string {
 /**
  * Lexical resolution (`withExtension`) only ever appends `.ts`; it never touches disk, so a
  * fixture-less caller (`resolveTarget` without `root`) keeps its old, pure behaviour. When `root`
- * is given, two on-disk fallbacks apply, matching how bundler resolution actually behaves:
- * a directory import (the lexical `<p>.ts` is missing but `<p>/index.ts` exists) resolves to the
- * index file, and a `.js`/`.mjs` specifier whose own file is missing but whose `.ts`/`.mts` sibling
- * exists resolves to that sibling. Without these, a broken directory or `.js` import silently
- * resolves to a path nothing on disk uses, and rules keyed on the resolved path (materials,
- * worker-import, layer) fail open instead of reporting it.
+ * is given, three on-disk fallbacks apply, matching how bundler resolution actually behaves:
+ * a specifier that ends in a known extension but names a module (`'./glsl/water.glsl'`, whose file
+ * is `water.glsl.ts`) resolves to `<p>.ts` when `<p>` is missing and `<p>.ts` exists; a directory
+ * import (the lexical `<p>.ts` is missing but `<p>/index.ts` exists) resolves to the index file, and a
+ * `.js`/`.mjs` specifier whose own file is missing but whose `.ts`/`.mts` sibling exists resolves to
+ * that sibling. Without these, a shader module, a broken directory or a `.js` import silently resolves
+ * to a path nothing on disk uses: rules keyed on the resolved path (materials,
+ * worker-import, layer) fail open instead of reporting it, and the impact map loses the file.
  */
 function resolveOnDisk(lexical: string, root: string | undefined): string {
   if (root === undefined || existsSync(join(root, lexical))) return lexical;
+  if (existsSync(join(root, `${lexical}.ts`))) return `${lexical}.ts`;
   const ext = extname(lexical);
   if (ext === '.js' || ext === '.mjs') {
     const sibling = `${lexical.slice(0, -ext.length)}${ext === '.js' ? '.ts' : '.mts'}`;

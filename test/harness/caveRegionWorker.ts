@@ -690,7 +690,7 @@ function measureF4(
  * side is the sim's classifier (`createPermanence`) over the store's protos (`hasProto` the store's presence test,
  * rulings R16), the region's generated values as `settledView` over `bytes` (the global settle reference's,
  * `settledBytes`' `fl`; null outside the region) and `createSimSampler` of the same context, asked for every interior
- * voxel holding settled water (`permanenceRegionCounts`).
+ * voxel holding settled water, then for every one holding lava (`permanenceRegionCounts`; SP7e spec §15).
  */
 function measurePermanence(
   view: RegionView, site: Site, params: Params, interior: WaterBox, springs: SpringList, bytes: Uint8Array,
@@ -716,7 +716,10 @@ function measurePermanence(
     },
     sample: createSimSampler(ctx),
   });
-  return permanenceRegionCounts(view, interior, ref, bytes, (x, y, z) => perm.classOf(x, y, z), permanentFlowCodes(view, ref, bytes), perm.stats);
+  return permanenceRegionCounts(
+    view, interior, ref, bytes, (x, y, z) => perm.classOf(x, y, z), permanentFlowCodes(view, ref, bytes), perm.stats,
+    permanentFlowCodes(view, ref, bytes, FLUID_LAVA),
+  );
 }
 
 /**
