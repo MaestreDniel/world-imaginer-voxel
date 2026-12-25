@@ -248,8 +248,11 @@
  *   held ticks, so the handler's next flush rewrites them without.
  * - **The loop** (§4.4, `createSimLoop`): on an injected `SimClock` (`sim/` reads no clock), a tick every 50 ms while
  *   `nextDue()` ≠ −1, drift-corrected; a wake that fell behind runs at most `SIM_CATCHUP_TICKS` ticks and drops the
- *   backlog (sim time slows, no burst); `effectiveTps` the ticks of the last 2,000 ms ÷ 2. A throw out of a tick stops it
- *   and goes to `onError` (§4.5: the handler latches).
+ *   backlog (sim time slows, no burst); `effectiveTps` the ticks of the last 2,000 ms ÷ 2. With only timers of drying
+ *   left (SP7e spec §7.3) it sleeps until the first one's tick, then `skipTo` moves `simTick` over the empty ticks
+ *   that passed, never onto a timer's: each runs its own tick. `wake` in the sleep does the same, so an edit is
+ *   scheduled from the tick the clock shows. A throw out of a tick stops it and goes to `onError` (§4.5: the handler
+ *   latches).
  */
 import { HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_CATCHUP_TICKS, SIM_MAX_UPDATES, SIM_SEARCH_VISITS, SIM_TPS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../core/coords';
@@ -1180,8 +1183,15 @@ export interface FluidSim {
    * left open. After a tick threw (`failed`) every later one throws without running (§4.5).
    */
   tick(reserved?: boolean): TickReport;
-  /** The ticks run so far. */
+  /** The ticks run or skipped (`skipTo`) so far. */
   readonly simTick: number;
+  /**
+   * Moves `simTick` on to `tick`, running nothing (SP7e spec §7.3: the loop's sleep); nothing at `simTick` itself.
+   * Throws a `RangeError` with a step open, after a tick threw (`failed`), for a `tick` before `simTick`, and where work
+   * would be passed: a pending entry due, or a running timer that ends, at or before `tick`. Parked entries do not stop
+   * it.
+   */
+  skipTo(tick: number): void;
   /** A step is open: its writes are staged, not yet committed (§4.2; rulings R59). */
   readonly stepOpen: boolean;
   /**
@@ -2401,6 +2411,25 @@ class Engine implements FluidSim {
     }
   }
 
+  skipTo(tick: number): void {
+    if (this.inTickN) throw new RangeError('FluidSim.skipTo: a tick threw before (failed, §4.5)');
+    if (this.stepOpenN) throw new RangeError('FluidSim.skipTo: a step is open');
+    if (tick === this.tickN) return;
+    if (!(tick > this.tickN)) throw new RangeError(`FluidSim.skipTo: ${tick} is before simTick ${this.tickN}`);
+    // Not `nextDue`: it answers `simTick` + 1 for a parked column too.
+    if (this.size > 0 && this.due[0]! <= tick) throw new RangeError(`FluidSim.skipTo: ${tick} passes an entry due at ${this.due[0]!}`);
+    const timer = this.timers.first;
+    if (timer !== -1 && timer <= tick) throw new RangeError(`FluidSim.skipTo: ${tick} passes a timer that ends at ${timer}`);
+    const step = Math.floor(tick / WATER_TICKS);
+    // As the ticks between would (`tick`): `countDue` counts the steps after `simTick`'s alone.
+    if (step > Math.floor(this.tickN / WATER_TICKS)) {
+      for (const s of this.dueIn.keys()) if (s <= step) this.dueIn.delete(s);
+      this.lateN += this.lateNext;
+      this.lateNext = 0;
+    }
+    this.tickN = tick;
+  }
+
   /** The tick at which a timer of `wait` ticks started now at (x, z) ends: on the 5-tick grid, spread by position. */
   dryEnd(x: number, z: number, wait: number): number {
     return WATER_TICKS * Math.ceil((this.tickN + wait) / WATER_TICKS) + WATER_TICKS * ((x + z) & 3);
@@ -2851,7 +2880,12 @@ export interface SimClock {
 
 /** The engine's loop (§4.4). */
 export interface SimLoop {
-  /** Arms the timer when none is armed and the engine has work (`nextDue()` ≠ −1); the first tick 50 ms later. */
+  /**
+   * Arms the timer when none is armed and the engine has work (`nextDue()` ≠ −1), the first tick 50 ms later; with only
+   * timers of drying left, for the first one's tick. In that sleep it moves `simTick` on to the tick the clock shows,
+   * short of the first timer's, and arms again for what the engine has now: call it before what reads `simTick` (an
+   * edit, a `setDisc`, a save) and after what schedules.
+   */
   wake(): void;
   /** Disarms the timer; `wake` arms it again. */
   stop(): void;
@@ -2864,11 +2898,13 @@ class Loop implements SimLoop {
   readonly o: { sim: FluidSim; clock: SimClock; onTick(r: TickReport, ms: number): void; reserve(): boolean; onError?(e: unknown): void };
   timer: unknown = null;
   armed = false;
+  /** The armed timer waits for a timer of drying: no tick is due before it (SP7e spec §7.3). */
+  asleep = false;
   running = false;
   failed = false;
   /** `stop` calls: a run that sees it change stops. */
   stops = 0;
-  /** The clock time the next tick is due. */
+  /** The clock time at which tick `simTick` + 1 is due. */
   next = 0;
   /** The end times of the last ticks (a ring) and the ticks run. */
   readonly stamps = new Float64Array(TPS_RING);
@@ -2885,42 +2921,86 @@ class Loop implements SimLoop {
     this.timer = this.o.clock.set(this.fire, ms);
   }
 
+  /** Arms the timer for the next tick, or, with only timers of drying left, for the first one's; not without either. */
+  armNext(): void {
+    const { sim, clock } = this.o;
+    let at = this.next;
+    if (sim.nextDue() === -1) {
+      const timer = sim.nextTimer();
+      if (timer === -1) return;
+      at += (timer - sim.simTick - 1) * PERIOD_MS;
+      this.asleep = true;
+    }
+    const now = clock.now();
+    this.arm(at > now ? at - now : 0);
+  }
+
+  /**
+   * With only timers of drying left: moves `simTick` on by up to `most` ticks, never onto the first timer's; the ticks
+   * skipped.
+   */
+  skip(most: number): number {
+    const { sim } = this.o;
+    const timer = sim.nextTimer();
+    if (sim.nextDue() !== -1 || timer === -1) return 0;
+    const n = Math.min(most, timer - 1 - sim.simTick);
+    if (n <= 0) return 0;
+    sim.skipTo(sim.simTick + n);
+    this.next += n * PERIOD_MS;
+    return n;
+  }
+
   wake(): void {
-    if (this.armed || this.running || this.failed || this.o.sim.nextDue() === -1) return;
-    this.next = this.o.clock.now() + PERIOD_MS;
-    this.arm(PERIOD_MS);
+    if (this.running || this.failed || (this.armed && !this.asleep)) return;
+    const { sim, clock } = this.o;
+    const now = clock.now();
+    if (this.asleep) {
+      if (now >= this.next) this.skip(1 + Math.floor((now - this.next) / PERIOD_MS));
+      this.disarm();
+      // Late for a timer's tick, and something else is due by now: as from a stop, its first tick comes 50 ms later.
+      if (sim.nextDue() !== -1 && this.next <= now) this.next = now + PERIOD_MS;
+    } else this.next = now + PERIOD_MS;
+    this.armNext();
+  }
+
+  /** Clears the armed timer. */
+  disarm(): void {
+    this.o.clock.clear(this.timer);
+    this.armed = false;
+    this.asleep = false;
+    this.timer = null;
   }
 
   stop(): void {
     this.stops++;
-    if (!this.armed) return;
-    this.o.clock.clear(this.timer);
-    this.armed = false;
-    this.timer = null;
+    if (this.armed) this.disarm();
   }
 
   /**
-   * One wake: min(behind, `SIM_CATCHUP_TICKS`) ticks, behind = 1 + ⌊(now − next)/50⌋, each timed into `onTick`; then
+   * One wake: min(behind, `SIM_CATCHUP_TICKS`) ticks, behind = 1 + ⌊(now − next)/50⌋, each timed into `onTick`; those
+   * before a timer of drying with nothing else due are skipped (`skip`), not run, and count only in behind. In all
    * `next` advances by behind · 50 (the backlog past the catch-up dropped: sim time slows, no burst) and the timer is
-   * armed for `next` (drift-corrected), unless the engine has no work (`nextDue()` −1) or the loop was stopped. A throw
-   * out of a tick stops the loop for good and goes to `onError` (rethrown without one).
+   * armed for the next work (drift-corrected; `armNext`), unless there is none or the loop was stopped. A throw out of
+   * a tick stops the loop for good and goes to `onError` (rethrown without one).
    */
   run(): void {
     const o = this.o;
     const clock = o.clock;
     this.armed = false;
+    this.asleep = false;
     this.timer = null;
     const now = clock.now();
     if (now < this.next) {
       this.arm(this.next - now);
       return;
     }
-    const behind = 1 + Math.floor((now - this.next) / PERIOD_MS);
-    const n = behind < CATCHUP ? behind : CATCHUP;
+    let left = 1 + Math.floor((now - this.next) / PERIOD_MS);
     const stops = this.stops;
     this.running = true;
     try {
-      for (let i = 0; i < n; i++) {
+      for (let ran = 0; ran < CATCHUP; ran++) {
+        left -= this.skip(left);
+        if (left === 0) break;
         const t0 = clock.now();
         let r: TickReport;
         try {
@@ -2936,14 +3016,14 @@ class Loop implements SimLoop {
         if (!r.held) this.stamps[this.ran++ % TPS_RING] = t1;
         o.onTick(r, t1 - t0);
         if (this.stops !== stops) return;
+        left--;
+        this.next += PERIOD_MS;
       }
     } finally {
       this.running = false;
     }
-    this.next += behind * PERIOD_MS;
-    if (o.sim.nextDue() === -1) return;
-    const after = clock.now();
-    this.arm(this.next > after ? this.next - after : 0);
+    this.next += left * PERIOD_MS;
+    this.armNext();
   }
 
   get effectiveTps(): number {
@@ -2958,8 +3038,8 @@ class Loop implements SimLoop {
 /**
  * The engine's loop (§4.4) on `o.clock`: a tick every `1000 / SIM_TPS` = 50 ms while the engine has work, at most
  * `SIM_CATCHUP_TICKS` per wake when it fell behind (the backlog dropped), each tick `o.sim.tick(o.reserve())` timed into
- * `o.onTick`; it stops when `nextDue()` is −1 and `wake` restarts it. A throw out of a tick stops it and is handed to
- * `o.onError` once (the handler latches, §4.5).
+ * `o.onTick`; with nothing due it sleeps until the first timer of drying (`nextTimer`), or stops when there is none,
+ * and `wake` restarts it. A throw out of a tick stops it and is handed to `o.onError` once (the handler latches, §4.5).
  */
 export function createSimLoop(o: { sim: FluidSim; clock: SimClock; onTick(r: TickReport, ms: number): void; reserve(): boolean; onError?(e: unknown): void }): SimLoop {
   return new Loop(o);

@@ -88,7 +88,7 @@
  *   the new disc no longer needs only on it. The sim worker never sees a Publish, and the loop has no wake rule of its
  *   own for one: while a parked column lies inside the disc the engine's `nextDue` keeps it ticking, so that column
  *   resumes within one tick of being Published (§4.4); with neither the heap nor a parked column inside the disc holding
- *   work it sleeps. NOT_ATTACHED before the attach.
+ *   work it sleeps, until the first timer of drying if there is one. NOT_ATTACHED before the attach.
  * - **Scheduling** (§6.1, D12; SP7f spec §7.4; `applyEdits`' hooks): an accepted batch's `written(b)`, once with the
  *   voxels whose value changed, a click's or a tool's (paste, cut, move) alike, is the engine's `editedBatch`: it
  *   invalidates the kept drain grids that read them and, where fluid is near and nowhere else (SP7e spec §6.2),
@@ -96,7 +96,9 @@
  *   of the water whose drop search reads it, at the next water step on the 5-tick grid (the engine's default delay,
  *   `waterStepDelay`; rulings R55, R59), straight into the engine (it exists from `attach`, so an edit before the first
  *   `simResume` waits there for it), marking their columns dirty at once (the engine's `markDirty` reports with its next
- *   tick, which may not come before a flush); then the loop wakes.
+ *   tick, which may not come before a flush); then the loop wakes. While the loop sleeps until a timer of drying (SP7e
+ *   spec §7.3) `simTick` stands still, so an edit batch, a `view` and a flush wake it first too: what they schedule,
+ *   park or save counts from the tick the clock shows.
  *   `standingClass(x, y, z)` (SP7e spec §6.4: whether the sea comes back into a voxel that a click's break empties) is
  *   the classifier's `classOf`: `CLASS_MISSING` before the first `simResume` and over an Apply's pause, when such a break
  *   leaves dry air, a spring's own voxel aside.
@@ -619,8 +621,9 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       lastUpdates = updatesSincePost && lastUpdates > r.updates ? lastUpdates : r.updates;
       updatesSincePost = true;
     }
-    // The loop sleeps after a tick that leaves nothing due, until an edit wakes it: that tick ends the window too (its
-    // values kept for the post), so a quiet spell ends it whichever tick of the 5-tick grid the next work is due at.
+    // The loop sleeps after a tick that leaves nothing due, until an edit or a timer of drying wakes it: that tick ends
+    // the window too (its values kept for the post), so a quiet spell ends it whichever tick of the 5-tick grid the
+    // next work is due at.
     if (engine!.sim.nextDue() === -1) {
       ranSincePost = false;
       updatesSincePost = false;
@@ -698,7 +701,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     if (stepWaiting.length > 0) return true;
     return kind === 1 && engine !== null && engine.sim.stepOpen && resumed && failed === null && !stopped;
   };
-  /** Arms the loop's timer when it may run (resumed, not latched, not stopped) and the engine has work. */
+  /** Wakes the loop (`SimLoop.wake`) when it may run (resumed, not latched, not stopped). */
   const wake = (): void => {
     if (engine !== null && resumed && failed === null && !stopped) engine.loop.wake();
   };
@@ -816,6 +819,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     if (failed === null) {
       try {
         closeOpenStep();
+        wake();
         engine.sim.setDisc(m.cx, m.cz, m.simDistance);
       } catch (e) {
         return onError(e);
@@ -852,6 +856,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       record = pendingRecord;
       // Every save lies between whole steps (rulings R59): an open step's writes reach the store and the DiffStore first.
       closeOpenStep();
+      wake();
       const ticks = engine === null ? null : engine.sim;
       // A pending tick's `dueOffset` is its remaining delay at encoding, which falls each tick: a column whose pending
       // ticks are unchanged since the last flush is encoded again when ticks ran since (Task 27's review), so a reload
@@ -1043,6 +1048,8 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
           const batch = 'packed' in m ? unpackEdits(m.packed) : m.edits;
           // No later commit overwrites an edit (rulings R59): an open step's writes reach the store first.
           closeOpenStep();
+          // The batch schedules from `simTick`, which stands still while the loop sleeps.
+          wake();
           const cols = new Set<number>();
           const r = applyEdits(store, diffs, scratch ??= createEditScratch(), batch, now, engine === null ? undefined : editHooks(engine, cols));
           if (r.refused === null && engine !== null) {

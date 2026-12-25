@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { createDrainMaps } from '../../src/sim/drainMap';
-import { createFluidSim, dries, type FluidSim, type FluidSimOptions, type StepWorld } from '../../src/sim/fluidSim';
+import { createFluidSim, createSimLoop, dries, type FluidSim, type FluidSimOptions, type StepWorld } from '../../src/sim/fluidSim';
 import { EVAPORATE_MAX_EIGHTHS, EVAPORATE_REST_TICKS, EVAPORATE_STEP_TICKS } from '../../src/sim/simLimits';
 import { FLUID_LAVA, FLUID_WATER, packFluid, volumeOf } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
+import { createFakeClock } from '../harness/fakeClock';
 import { engineWorld } from '../harness/simScenarios';
 import { createSimWorld, type SimWorld } from '../harness/simWorld';
 
@@ -171,4 +172,114 @@ describe('resting thin water dries (SP7e spec §7)', () => {
     sim.setDisc(0, 0, 4);
     expect(sim.nextTimer(), '500 ticks were left').toBe(1105 + 500);
   });
+});
+
+describe('the loop sleeps until the next timer (SP7e spec §7.3)', () => {
+  /** One film of 1/8 at (4, 2, 4), evaluated at tick 5: it dries at tick 605. */
+  const film = () => {
+    const w = holes([[4, 4], [9, 4]]);
+    w.write(4, Y, 4, small(1));
+    const log: Array<[number, number]> = [];
+    const sim = simOver(w, { log: (tick, x) => { log.push([tick, x]); } });
+    sim.schedule(4, Y, 4, 5);
+    return { w, sim, log };
+  };
+
+  test('`skipTo` moves the clock and refuses to pass work', () => {
+    const { sim } = film();
+    expect(() => sim.skipTo(5), 'due at 5').toThrow(RangeError);
+    sim.skipTo(4);
+    expect(sim.simTick).toBe(4);
+    for (let t = 0; t < 6; t++) sim.tick();
+    expect(sim.nextDue()).toBe(-1);
+    expect(() => sim.skipTo(605), 'the timer ends at 605').toThrow(RangeError);
+    expect(() => sim.skipTo(9), 'back').toThrow(RangeError);
+    sim.skipTo(604);
+    sim.tick();
+    expect([sim.simTick, sim.evaporated]).toEqual([605, 1]);
+  });
+
+  test('a lone film dries on time with no tick run while it waits', () => {
+    const { w, sim } = film();
+    const clock = createFakeClock();
+    const ran: number[] = [];
+    const loop = createSimLoop({ sim, clock, onTick: () => { ran.push(sim.simTick); }, reserve: () => true });
+    loop.wake();
+    clock.advance(604 * 50);
+    expect(vol(w, 4, 4)).toBe(1);
+    expect(ran.every((t) => t <= 10), `ran ${ran.join(' ')}`).toBe(true);
+    expect(clock.pending, 'asleep, one timer').toBe(1);
+    clock.advance(50);
+    expect([sim.simTick, vol(w, 4, 4)]).toEqual([605, 0]);
+    clock.advance(10 * 50);
+    expect(clock.pending, 'nothing left: stopped').toBe(0);
+  });
+
+  test('an edit in the middle of the sleep runs on time', () => {
+    const { w, sim, log } = film();
+    const clock = createFakeClock();
+    const loop = createSimLoop({ sim, clock, onTick: () => {}, reserve: () => true });
+    loop.wake();
+    clock.advance(302 * 50 + 10);
+    loop.wake();
+    expect(sim.simTick, 'the whole ticks that passed').toBe(302);
+    const before = w.value(9, Y + 1, 4);
+    w.write(9, Y + 1, 4, small(8));
+    sim.edited(9, Y + 1, 4, before);
+    loop.wake();
+    clock.advance(3 * 50);
+    expect(log.filter(([, x]) => x === 9)[0]).toEqual([305, 9]);
+    clock.advance(300 * 50);
+    expect(vol(w, 4, 4), 'the film still dried').toBe(0);
+  });
+});
+
+describe('32,768 films and a wake 10 minutes late (Review Focus 4)', () => {
+  const N = 32_768;
+  const wide = () => {
+    const w = createSimWorld({ x0: 0, y0: 0, z0: 0, w: 192, h: 4, d: 192 }, (y) => (y === 0 ? STONE : AIR));
+    w.generate();
+    for (let i = 0; i < N; i++) w.write(i % 192, 1, Math.floor(i / 192), small(1));
+    const log: Array<[number, number, number]> = [];
+    const sim = simOver(w, { log: (tick, x, y) => { log.push([tick, x, y]); } });
+    for (let i = 0; i < N; i++) sim.schedule(i % 192, 1, Math.floor(i / 192));
+    const clock = createFakeClock();
+    let most = 0;
+    const loop = createSimLoop({ sim, clock, onTick: (r) => { most = Math.max(most, r.updates); }, reserve: () => true });
+    loop.wake();
+    // To rest: every film evaluated, its timer running.
+    clock.advance(200 * 50);
+    expect([sim.pendingCount(), sim.timerCount()]).toEqual([0, N]);
+    return { w, sim, clock, loop, log, most: () => most };
+  };
+  /** The clock stands still for the loop: its timer comes `ms` late. */
+  const late = (clock: ReturnType<typeof createFakeClock>, ms: number): void => { clock.set(() => clock.advance(ms), 0); clock.advance(0); };
+
+  test('at most 256 evaluations a tick, and the same end as the run on time', () => {
+    const a = wide();
+    a.clock.advance(3000 * 50);
+    const b = wide();
+    late(b.clock, 600_000);
+    b.clock.advance(3000 * 50);
+    for (const r of [a, b]) {
+      expect(r.most()).toBeLessThanOrEqual(256);
+      expect([r.w.finiteEighths(), r.sim.evaporated, r.sim.timerCount(), r.sim.pendingCount(), r.clock.pending]).toEqual([0, N, 0, 0, 0]);
+    }
+  }, 120_000);
+
+  test('an edit made at the return does not run before its step', () => {
+    const r = wide();
+    late(r.clock, 600_000);
+    const first = r.sim.nextTimer();
+    r.loop.wake();
+    expect(r.sim.simTick, 'stopped before the first timer').toBe(first - 1);
+    const before = r.w.value(0, 2, 0);
+    r.w.write(0, 2, 0, small(8));
+    r.sim.edited(0, 2, 0, before);
+    r.loop.wake();
+    r.clock.advance(49);
+    expect(r.log.some(([, x, y]) => x === 0 && y === 2)).toBe(false);
+    r.clock.advance(51);
+    expect(r.log.find(([, x, y]) => x === 0 && y === 2)![0]).toBe(first);
+  }, 120_000);
 });
