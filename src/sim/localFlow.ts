@@ -25,7 +25,7 @@
  *   column that is not Published: the caller waits, never guesses. A voxel's own 3 × 3 is the caller's to hold;
  *   along its way the joint checks that the columns it reads are there.
  * - **Memo.** Offers, answers and the joint's marks are kept per voxel until `beginStep`: they read the step's start. An
- *   answer that met missing data is kept only while one question is answered (`offer`, `held`, `feeds`, or a joint with
+ *   answer that met missing data is kept only while one question is answered (`offer`, `held`, or a joint with
  *   what its `visit` asks), as a step can outlast the data's arrival: without it, a stream with two ways to each flow
  *   would be walked once per way, more at every terrace. The joint's mark of a flow that led to missing data does last
  *   the step: a later one that meets it waits for the same data, and is woken when it is there.
@@ -91,8 +91,6 @@ export interface LocalFlow {
   beginStep(): void;
   /** Whether the voxel is held (the module comment): 1, 0, or `CLASS_MISSING`. */
   held(x: number, y: number, z: number): number;
-  /** Whether the voxel holds permanent water that feeds: 1, 0, or `CLASS_MISSING`. */
-  feeds(x: number, y: number, z: number): number;
   /**
    * The least value code that feeding water offers the voxel; `FLUID_VALUE_DRY` for none (a voxel no fluid passes, or
    * holding lava, included); −1 when one that is missing could offer a lower one.
@@ -168,7 +166,7 @@ class Flow implements LocalFlow {
     this.joining = false;
   }
 
-  /** A question from outside begins (`offer`, `held`, `feeds`, `joint`): what the last one found missing is forgotten. */
+  /** A question from outside begins (`offer`, `held`, `joint`): what the last one found missing is forgotten. */
   private ask(): void {
     if (this.unknown.size > 0 && !this.joining) this.unknown.clear();
   }
@@ -267,7 +265,7 @@ class Flow implements LocalFlow {
       if (c === SMALL) continue;
       const code = this.given(x, y, z, g, u & 0xFF, best);
       if (code >= best) continue;
-      // `feeds`: a permanent class is kept by the classifier, so asking it again would answer the same.
+      // `feedsNow`: a permanent class is kept by the classifier, so asking it again would answer the same.
       const feeds = c === PERMANENT ? this.fed(ux, uy, uz) : this.feedsNow(ux, uy, uz);
       if (feeds === 1) best = code;
       else if (feeds === MISSING && code < unsure) unsure = code;
@@ -277,11 +275,7 @@ class Flow implements LocalFlow {
     return best;
   }
 
-  feeds(x: number, y: number, z: number): number {
-    this.ask();
-    return this.feedsNow(x, y, z);
-  }
-
+  /** Whether the voxel holds permanent water that feeds: 1, 0, or `CLASS_MISSING`. */
   private feedsNow(x: number, y: number, z: number): number {
     if (this.water(x, y, z) === DRY_BYTE) return 0;
     const c = this.kind(x, y, z);
@@ -289,7 +283,7 @@ class Flow implements LocalFlow {
     return this.fed(x, y, z);
   }
 
-  /** `feeds` of a voxel holding permanent water. */
+  /** `feedsNow` of a voxel holding permanent water. */
   private fed(x: number, y: number, z: number): number {
     const h = this.heldNow(x, y, z);
     return h === MISSING ? MISSING : 1 - h;

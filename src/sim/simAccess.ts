@@ -5,14 +5,14 @@
  * - **Reads** (§3.1, §4.3): `published` is the store's view-free `publishedAt`; `value` the value staged for a voxel
  *   the tick wrote, else `blockAt << 8 | fluidAt` of the final sets (the fluid read first, as `readVolume` does, so a
  *   column freed meanwhile reads −1 from the block read last); `protoFluid` the retained proto's fluid byte
- *   (`store.proto`, −1 without); `generated` the generated value (`generatedAt` over `store.generated`, −1 without);
- *   `entry` the DiffStore's. `value` and `generated` read inside the evaluation's read section, entered at the tick's
+ *   (`store.proto`, −1 without); `generated` the generated value (`generatedAt` over `store.generated`, −1 without).
+ *   `value` and `generated` read inside the evaluation's read section, entered at the tick's
  *   first such read and left by the commit, the end of a tick that leaves its step open or the next tick's start
  *   (`beginTick`). A protoFluid read outside an
  *   evaluation (the engine's parking check before a tick's first step, or a store-full tick, which evaluates nothing
  *   and is never committed) takes a read section of its own, so no section stays open past a tick. Outside y −64 … 319
- *   `value`, `protoFluid` and `generated` read −1 and `entry` `NO_ENTRY` (no voxel lies there; the stepper's fall reads
- *   y − 1 and y − 2 without a band check, rulings R16).
+ *   `value`, `protoFluid` and `generated` read −1 (no voxel lies there; the stepper's fall reads y − 1 and y − 2 without
+ *   a band check, rulings R16).
  * - **Layer reads** (rulings R35): `startLayer` and `generatedLayer` read a column's 256 voxels at a layer at once,
  *   through the same held sections; `startLayer` reads the final sets without the staged writes, which no other reader
  *   writes in a step (an edit batch closes an open step first, rulings R59), so it answers the step's start (§4.3);
@@ -336,7 +336,6 @@ export function createStoreSimAccess(store: VoxelStore, diffs: DiffStore, s: Edi
       layerOf(b, f, ((y + 64) & 15) << 8, out, at);
     },
     beginTick: leave,
-    entry: (x, y, z) => (IN_WORLD(y) ? diffs.get(x >> 4, z >> 4, (y + 64) >> 4, (((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)) : NO_ENTRY),
     write(x, y, z, value) {
       if (!IN_WORLD(y)) throw new RangeError(`simAccess: write at (${x}, ${y}, ${z}) outside the world`);
       if (value < 0) throw new RangeError(`simAccess: write of ${value} at (${x}, ${y}, ${z})`);

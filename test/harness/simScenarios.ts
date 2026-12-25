@@ -491,7 +491,6 @@ export function engineWorld(w: SimWorld): StepWorld & { readonly noProto: Set<nu
       return y >= MIN_Y && y < MIN_Y + HEIGHT && (!inBox(cx, cz) || w.published(cx, cz)) ? 0 : -1;
     },
     generated: (x, y, z) => w.generated(x, y, z),
-    entry: (x, y, z) => w.entry(x, y, z),
     write: (x, y, z, value) => w.write(x, y, z, value),
   };
 }
@@ -510,6 +509,7 @@ export function createScenarioSim(s: SimScenario, log?: TickLog): FluidSim {
     decorated: () => true,
     drain: createDrainMaps(),
     openWater: (x, y, z) => world.openWater(x, y, z),
+    strict: true,
     ...(log === undefined ? {} : { log }),
   });
 }
@@ -892,6 +892,7 @@ export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   const sim = createFluidSim({
     world: access, classOf: perm.classOf, lacked: () => perm.lacked, drain, classReady: perm.tickReady, decorated,
     openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys), classes, maxUpdates,
+    strict: true,
   });
   if (o.disc !== null) sim.setDisc(o.cx0 + (o.w >> 1), o.cz0 + (o.h >> 1), o.disc);
   const cols = new Set<number>();

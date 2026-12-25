@@ -619,7 +619,7 @@ describe('the rule, voxel by voxel (SP7f spec §7.1, §7.2)', () => {
       if (m > 0) expect(flow.offer(x, 1, z), `${x},1,${z}`).toBe(m <= 7 ? 1 + m : FLUID_VALUE_DRY);
       if (m > 0 && m <= 7) expect(fluidAt(w, x, 1, z)).toBe(water(m));
       expect(flow.offer(x, 2, z)).toBe(FLUID_VALUE_DRY);
-      expect([flow.held(x, 1, z), flow.feeds(x, 1, z)]).toEqual([0, m <= 7 ? 1 : 0]);
+      expect(flow.held(x, 1, z)).toBe(0);
     }
     expect(n).toBe(113);
 
@@ -664,7 +664,6 @@ describe('the rule, voxel by voxel (SP7f spec §7.1, §7.2)', () => {
     expect(flow.offer(1, 1, 0)).toBe(FLUID_VALUE_SOURCE);
     for (const [x, z] of [[3, 0], [2, 1], [2, -1]] as const) expect(flow.offer(x, 1, z)).toBe(FLUID_VALUE_DRY);
     expect(flow.offer(-1, 1, 0)).toBe(2);
-    expect([flow.feeds(0, 1, 0), flow.feeds(2, 1, 0)]).toEqual([1, 0]);
   });
 
   test('what is missing is said, never guessed: a class, or a column the walk up needs', () => {
@@ -675,11 +674,11 @@ describe('the rule, voxel by voxel (SP7f spec §7.1, §7.2)', () => {
     w.generate();
     w.classOf = (x) => (x === 0 ? CLASS_MISSING : CLASS_PERMANENT);
     const flow = ruleOf(w);
-    expect([flow.offer(1, 1, 0), flow.feeds(0, 1, 0), flow.held(1, 1, 0), flow.held(3, 1, 0)]).toEqual([-1, CLASS_MISSING, CLASS_MISSING, CLASS_MISSING]);
+    expect([flow.offer(1, 1, 0), flow.held(1, 1, 0), flow.held(3, 1, 0)]).toEqual([-1, CLASS_MISSING, CLASS_MISSING]);
     expect(flow.offer(0, 1, 0), 'offered by x 1, which waits for its own source').toBe(-1);
     // The classes there, within the same step: nothing missing was kept.
     w.classOf = () => CLASS_PERMANENT;
-    expect([flow.offer(1, 1, 0), flow.feeds(0, 1, 0), flow.held(1, 1, 0), flow.held(3, 1, 0)]).toEqual([2, 1, 0, 0]);
+    expect([flow.offer(1, 1, 0), flow.held(1, 1, 0), flow.held(3, 1, 0)]).toEqual([2, 0, 0]);
     // But a column beside the source's is not Published.
     expect(ruleOf(w).held(1, 1, 0)).toBe(0);
     w.unpublish(-1, 0);
@@ -840,7 +839,7 @@ describe('the rule, voxel by voxel (SP7f spec §7.1, §7.2)', () => {
   });
 
   test('the reads it saves (SP7f R57): a kept offer reads nothing again within the step; `kindOf` classes a giver from its value, read once, with the same answers; a giver it finds missing is asked again', () => {
-    // The lone source's diamond and a random window, every voxel's offer, held and feeds, with and without `kindOf`.
+    // The lone source's diamond and a random window, every voxel's offer and held, with and without `kindOf`.
     const p = randomProtoWorld(3, { lava: false });
     const r = simOf(p);
     r.generate(p.seeds());
@@ -853,7 +852,7 @@ describe('the rule, voxel by voxel (SP7f spec §7.1, §7.2)', () => {
       const one = createLocalFlow(engineWorld(w), kind, undefined, (v, x, y, z) => { kindOfs++; return voxelClass(v, w.generated(x, y, z), w.classOf, x, y, z); });
       let n = 0;
       for (const v of band(w)) {
-        const both = [plain, one].map((f) => [f.offer(...v), f.held(...v), f.feeds(...v)]);
+        const both = [plain, one].map((f) => [f.offer(...v), f.held(...v)]);
         expect(both[1], v.join()).toEqual(both[0]);
         if (both[0]![0]! < FLUID_VALUE_DRY) n++;
       }
@@ -877,7 +876,7 @@ describe('the rule, voxel by voxel (SP7f spec §7.1, §7.2)', () => {
     expect(flow.offer(3, 1, 0), 'a new step').toBe(4);
     expect(reads, 'a new step reads again').toBeGreaterThan(0);
 
-    // `kindOf` finds every giver missing while the classifier has its class: the giver is asked again (`feeds`), so
+    // `kindOf` finds every giver missing while the classifier has its class: the giver is asked again (`feedsNow`), so
     // the answer is the classifier's, never a missing class kept from the value's read.
     const asked = createLocalFlow(engineWorld(w), (x, y, z) => classNow(w, x, y, z), undefined, () => CLASS_MISSING);
     expect([asked.offer(3, 1, 0), asked.offer(1, 1, 0)]).toEqual([4, 2]);
@@ -897,7 +896,6 @@ class FlipWorld implements StepWorld {
   value(x: number, y: number, z: number): number { return this.values[((y + 5) * 25 + z + 12) * 25 + x + 12]!; }
   protoFluid(x: number, y: number, z: number): number { return (this.value(x, y, z) & 0xFF) === SOURCE ? SOURCE : 0; }
   generated(x: number, y: number, z: number): number { return (AIR << 8) | this.protoFluid(x, y, z); }
-  entry(): number { return NO_ENTRY; }
   write(): void { throw new Error('read only'); }
 }
 

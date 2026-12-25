@@ -201,7 +201,7 @@
  *   `schedule` into a parked voxel keeps the least remaining delay, into a column outside the disc parks with its delay,
  *   else the heap.
  *   `setDisc` parks every heap entry outside the new disc with max(0, due − simTick) (filtered and re-heaped). Each
- *   tick's start (before simTick advances), `setDisc` and `resume(cx, cz)` re-queue every parked column inside the disc
+ *   tick's start (before simTick advances) and `setDisc` re-queue every parked column inside the disc
  *   that may tick, ascending, its entries but the sleeping ones in index order at simTick + remaining, keeping the
  *   earlier dueTick of a pending voxel; `setDisc` then re-queues, of every parked column inside the disc that may not
  *   tick, the entries with a remaining delay (`runDownInside`; §7, a column entering the disc), which run down in the
@@ -648,7 +648,6 @@ class Step implements Stepper {
       value: (x, y, z) => this.startValue(x, y, z),
       protoFluid: (x, y, z) => w.protoFluid(x, y, z),
       generated: (x, y, z) => w.generated(x, y, z),
-      entry: (x, y, z) => w.entry(x, y, z),
       write: () => { throw new Error('the permanent rule writes nothing'); },
     }, (x, y, z) => this.classAt(this.startValue(x, y, z), x, y, z), (cx, cz) => this.lack(2 * KEY(cx, cz) + 1),
     (v, x, y, z) => this.classAt(v, x, y, z));
@@ -1160,8 +1159,6 @@ export interface FluidSim {
    * parked column inside it re-queues its entries with a remaining delay (they run down and park at their pop with 0).
    */
   setDisc(cx: number, cz: number, simDistance: number): void;
-  /** Re-checks parked column (cx, cz) at once, resuming its entries when it may tick (the handler's, on a Publish). */
-  resume(cx: number, cz: number): void;
   /** The colKeys of the columns holding parked entries, ascending. */
   parkedColumns(): Float64Array;
   /** The parked entries now, every column's (the handler's `ticked` figure `parked`, §5.1). */
@@ -1172,6 +1169,8 @@ export interface FluidSim {
    * farther down), cumulative: one parked again counts again.
    */
   readonly classifyParked: number;
+  /** How often a due entry was too old for the held tick's group key (`prepareClasses`); 0 always, by reading the code. */
+  readonly prepareOverflows: number;
   /**
    * The drain maps' kept grids that read (x, y, z) are read again (`Stepper.invalidate`): the handler calls it for every
    * voxel a `still` edit writes, which wakes nothing (the module comment); `edited` does so for the others.
@@ -1259,6 +1258,8 @@ class Engine implements FluidSim {
   /** `o.classes` (null without: never held) and the held tick's budget. */
   readonly classes: Pick<Permanence, 'prepare' | 'ready'> | null;
   readonly searchBudget: number;
+  /** `o.strict`. */
+  readonly strict: boolean;
   /**
    * The pre-pass's scratch (`prepareClasses`): the due entries' groups (key → index), each group's key and count, the
    * needed columns, the heap walk's stack.
@@ -1360,7 +1361,7 @@ class Engine implements FluidSim {
   readonly awaited = new Map<number, number>();
   /** The sleeping voxels (x, y, z each) that the running evaluation's probes met with the next value they sleep with. */
   readonly met: number[] = [];
-  /** `check`'s answers this tick (colKey → answer), cleared at each tick's start, `setDisc` and `resume`. */
+  /** `check`'s answers this tick (colKey → answer), cleared at each tick's start and by `setDisc`. */
   readonly checked = new Map<number, number>();
   /** Bumped at each change of `checked` but a `check`'s own set; `check`'s last answer and the version it was read at. */
   checkedVer = 0;
@@ -1373,6 +1374,7 @@ class Engine implements FluidSim {
   /** `drain.needs`' output. */
   readonly needs = new Float64Array(25);
   classifyParkedN = 0;
+  prepareOverflowsN = 0;
   /**
    * `markDirty` (§5.5): the option, the colKeys whose tick set changed since the last call (read only through sorted
    * walks), and the last key added (pops and pushes run column by column, so most adds skip the set).
@@ -1400,6 +1402,7 @@ class Engine implements FluidSim {
     this.openWater = o.openWater !== undefined ? o.openWater.bind(o) : null;
     this.classes = o.classes ?? null;
     this.searchBudget = o.searchBudget ?? SEARCH_VISITS;
+    this.strict = o.strict ?? false;
     this.markDirty = o.markDirty ?? null;
     // A world staging the step's writes reads a voxel's start value itself (SP7f R57): the before-values answer where it
     // reads −1, and for a world that stages nothing.
@@ -1438,6 +1441,7 @@ class Engine implements FluidSim {
   get stepOpen(): boolean { return this.stepOpenN; }
   get failed(): boolean { return this.inTickN; }
   get classifyParked(): number { return this.classifyParkedN; }
+  get prepareOverflows(): number { return this.prepareOverflowsN; }
   get absorbed(): number { return this.stepper.absorbed - this.absorbedRefused; }
   get missing(): number { return this.stepper.missing; }
   pendingCount(): number { return this.size; }
@@ -1947,15 +1951,6 @@ class Engine implements FluidSim {
     this.flushMarked();
   }
 
-  resume(cx: number, cz: number): void {
-    const key = KEY(cx, cz);
-    if (!this.inside.has(key)) return;
-    this.checked.delete(key);
-    this.checkedVer++;
-    this.wakeArrived();
-    if (this.check(cx, cz) === OK) this.requeue(key);
-  }
-
   parkedColumns(): Float64Array {
     return Float64Array.from(this.parked.keys()).sort();
   }
@@ -2195,7 +2190,7 @@ class Engine implements FluidSim {
     if (this.inTickN) throw new Error('FluidSim.tick: a tick threw before (failed, §4.5)');
     this.inTickN = true;
     // Each tick's start: the parked columns inside the disc that may tick now resume (§7), at the old simTick + their
-    // remaining delay (as a `setDisc` or `resume` between the ticks would), so an entry parked at its pop runs now.
+    // remaining delay (as a `setDisc` between the ticks would), so an entry parked at its pop runs now.
     this.world.beginTick?.();
     this.checked.clear();
     this.checkedVer++;
@@ -2376,9 +2371,14 @@ class Engine implements FluidSim {
     this.walk[sp++] = 0;
     while (sp > 0) {
       const i = this.walk[--sp]!;
-      const back = t - this.due[i]!;
-      // Due entries are due at t or t − 1 (requeued at the old simTick); a farther one would not fit the key: all due columns.
-      if (back >= 1048576) return this.prepareColumns(t);
+      let back = t - this.due[i]!;
+      // Due entries are due at t or t − 1 (requeued at the old simTick). One too old for the key is a fault: thrown when
+      // `strict`, else counted, and it joins the oldest group, so it is still prepared and evaluated.
+      if (back >= 1048576) {
+        this.prepareOverflowsN++;
+        if (this.strict) throw new Error(`prepareClasses: an entry ${back} ticks late`);
+        back = 1048575;
+      }
       const gk = back * GROUP_SPAN + (this.hcz[i]! + 32768) * 65536 + (this.hcx[i]! + 32768);
       let g = gk === lastGk ? lastG : groupOf.get(gk);
       lastGk = gk;
@@ -2437,24 +2437,6 @@ class Engine implements FluidSim {
     if (n + 9 > this.neededCols.length) { const c2 = new Float64Array(2 * (n + 9)); c2.set(this.neededCols); this.neededCols = c2; }
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.neededCols[n++] = KEY(cx + dx, cz + dz);
     return n;
-  }
-
-  /**
-   * The pre-pass's fallback: every due column that may tick, its 3 × 3 prepared (a due entry the group key cannot
-   * hold). Unreachable in practice, since due entries sit at t or t − 1, and untested; its dedup is key-adjacent only,
-   * so it can list up to 9 × the due entries (`prepareNeeded` skips the duplicates after its sort).
-   */
-  prepareColumns(t: number): boolean {
-    let n = 0;
-    let last = Number.NaN;
-    for (let i = 0; i < this.size; i++) {
-      if (this.due[i]! > t) continue;
-      const key = KEY(this.hcx[i]!, this.hcz[i]!);
-      if (key === last) continue;
-      last = key;
-      if (this.check(this.hcx[i]!, this.hcz[i]!) === OK) n = this.need3x3(n, this.hcx[i]!, this.hcz[i]!);
-    }
-    return this.prepareNeeded(n);
   }
 
   /**
@@ -2537,6 +2519,8 @@ export interface FluidSimOptions {
   classes?: Pick<Permanence, 'prepare' | 'ready'>;
   /** The held tick's visits per tick (`prepare`'s budget, spread over the columns in colKey order); default `SIM_SEARCH_VISITS`. */
   searchBudget?: number;
+  /** Throw where production only counts (`FluidSim.prepareOverflows`): the tests' engines; default false. */
+  readonly strict?: boolean;
   /** Called after every tick write. */
   log?: TickLog;
   /** Whether the classifier's data for a tick of column (cx, cz) is present (`Permanence.tickReady`); default always. */
@@ -2554,7 +2538,7 @@ export interface FluidSimOptions {
   onColumnGone?: (cx: number, cz: number) => void;
   /**
    * Called once per tick, and once by `setDisc`, with the colKeys whose tick set changed since the last call (a push, a
-   * pop, a park, a resume, a deferral; a `schedule` or `resume` between ticks counts with the next call), ascending; not
+   * pop, a park, a resume, a deferral; a `schedule` between ticks counts with the next call), ascending; not
    * called when none did. The handler marks them dirty in its DiffStore, so the flush writes their trailers (§5.5).
    */
   markDirty?: (keys: Iterable<number>) => void;

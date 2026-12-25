@@ -485,7 +485,7 @@ describe('the tick commit (SP7c §2.2, §4.2, §5.6; D16, D22)', () => {
       expect(a.value(x, y, z)).toBe(-1);
       expect(a.protoFluid(x, y, z)).toBe(-1);
       expect(a.generated(x, y, z)).toBe(-1);
-      expect(a.entry(x, y, z)).toBe(NO_ENTRY);
+      expect(entry(diffs, x, y, z)).toBe(NO_ENTRY);
       expect(() => a.write(x, y, z, val(STONE))).toThrow(RangeError);
     }
     expect(a.value(x, -64, z)).toBe(valueAt(store, x, -64, z));

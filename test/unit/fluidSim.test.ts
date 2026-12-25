@@ -282,7 +282,6 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
       value: (x, y, z) => { pops.push([x, y, z]); return -1; },
       protoFluid: (_x, y) => (y >= MIN_Y && y < MIN_Y + HEIGHT ? 0 : -1),
       generated: () => -1,
-      entry: () => NO_ENTRY,
       write: () => { throw new Error('no write expected'); },
     };
     const cap = 37;
@@ -354,7 +353,6 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
     value: (x, y, z) => { pops.push([x, y, z]); return -1; },
     protoFluid: (_x, y) => (y >= MIN_Y && y < MIN_Y + HEIGHT ? 0 : -1),
     generated: () => -1,
-    entry: () => NO_ENTRY,
     write: () => { throw new Error('no write expected'); },
   });
   /** The engine over `popWorld(pops)` at `cap`. */
@@ -625,6 +623,24 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
     expect(sim.nextDue()).toBe(-1);
     expect(sim.pendingCount()).toBe(0);
   });
+
+  test('a due entry older than the group key holds is counted, and throws when strict (SP7e spec §13)', () => {
+    const run = (strict: boolean) => {
+      const w = plane();
+      const sim = createFluidSim({
+        world: engineWorld(w), classOf: () => CLASS_PERMANENT, lacked: () => NaN, drain: createDrainMaps(), decorated: () => true,
+        classes: { prepare: () => 0, ready: () => true }, strict,
+      });
+      sim.schedule(0, 1, 0, 1);
+      // No public call can make an entry this late: the clock is moved by hand.
+      (sim as unknown as { tickN: number }).tickN = 2_000_000;
+      return sim;
+    };
+    expect(() => run(true).tick()).toThrow(/^prepareClasses: an entry \d+ ticks late$/);
+    const sim = run(false);
+    sim.tick();
+    expect(sim.prepareOverflows).toBe(1);
+  });
 });
 
 /** A finite byte of n eighths (bit 7), not falling. */
@@ -692,7 +708,7 @@ describe('the tick engine: parking, the kept drain grids, the store-full deferra
     expect([r.changed, r.updates, r.parked]).toEqual([0, 0, 0]);
   });
 
-  test('an entry whose 3 × 3 is not Published parks and resumes on resume(cx, cz)', () => {
+  test('an entry whose 3 × 3 is not Published parks, and resumes at the next `setDisc`', () => {
     const cell = CELLS.find(([x, , z]) => x >> 4 === 0 && z >> 4 === 0)!;
     const w = cellsWorld([cell]);
     const sim = simOf(w);
@@ -703,7 +719,7 @@ describe('the tick engine: parking, the kept drain grids, the store-full deferra
     expect(Array.from(sim.parkedColumns())).toEqual([colKey(0, 0)]);
     expect(sim.pendingCount()).toBe(0);
     w.publish(-1, 0);
-    sim.resume(0, 0);
+    sim.setDisc(0, 0, 8);
     expect(sim.pendingCount(), 'resumed at once').toBe(1);
     expect(Array.from(sim.parkedColumns())).toEqual([]);
     const r2 = sim.tick();

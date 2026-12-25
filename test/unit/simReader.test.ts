@@ -104,13 +104,9 @@ describe('the runtime reader: protoFluid is the generated proto as it still stan
     expect(r.passable(0, 3, 0)).toBe(true);
   });
 
-  test('with a StartView the reader answers start values', () => {
+  test('the reader answers current values', () => {
     const w = fixture();
-    const snap = w.snapshot();
     w.write(0, 4, 0, STONE << 8);
-    const r = createSimReader(w, snap);
-    expect(r.passable(0, 4, 0)).toBe(true);
-    expect(r.protoFluid(0, 4, 0)).toBe(WATER_SOURCE);
     const now = createSimReader(w);
     expect(now.passable(0, 4, 0)).toBe(false);
     expect(now.protoFluid(0, 4, 0)).toBe(NO_FLUID);

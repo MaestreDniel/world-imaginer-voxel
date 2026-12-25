@@ -13,8 +13,6 @@
  *   exactly as the settle read it, and no water the sim or a user makes is ever a source for the rules; standing proto
  *   lava answers its byte, which water's rules read as `block` (D11).
  * - **`nibble`** is 0: no rule reads it since the abyss stop was withdrawn (rulings R23).
- * - **The tick's start** (§4.3): given a `StartView`, every read answers the start-of-tick values. The stepper's rule
- *   gives none: the world it reads answers the start already (`localFlow.ts`).
  */
 import { FLUID_FINITE, NO_FLUID } from '../world/blocks/fluid';
 import { isPassable, type FluidRuleReader } from '../world/blocks/fluidRules';
@@ -35,12 +33,6 @@ export interface SimAccess {
   protoFluid(x: number, y: number, z: number): number;
   /** The value as generated, `state << 8 | fluid`; −1 without a proto. */
   generated(x: number, y: number, z: number): number;
-  /**
-   * The voxel's DiffStore entry, `NO_ENTRY` (`sim/diffStore.ts`) when none. The store-backed access answers the
-   * committed DiffStore, as at the tick's start (a tick's entries are recorded at its commit); the harness's `SimWorld`
-   * applies §2.2's rule to the current value, in-tick writes included. No sim code reads it inside a tick.
-   */
-  entry(x: number, y: number, z: number): number;
   /**
    * Optional (rulings R35: the drain map's grids read a column's layer at once): column (cx, cz)'s 256 voxels at layer
    * y, `generated`'s answers, into `out[at + lz·16 + lx]`.
@@ -72,29 +64,23 @@ export function standingProto(a: SimAccess, v: number, x: number, y: number, z: 
   return g >= 0 && ((v & 0xFF) & ~FINITE) === (g & 0xFF) ? p : DRY;
 }
 
-/** The runtime reader: a `FluidRuleReader` over `SimAccess`, of the start view or of the current world. */
+/** The runtime reader: a `FluidRuleReader` over `SimAccess`. */
 class Reader implements FluidRuleReader {
   readonly a: SimAccess;
   readonly modes: ArrayLike<number>;
-  readonly start: StartView | null;
 
-  constructor(a: SimAccess, start: StartView | null, modes: ArrayLike<number>) {
+  constructor(a: SimAccess, modes: ArrayLike<number>) {
     this.a = a;
-    this.start = start;
     this.modes = modes;
   }
 
-  private valueOf(x: number, y: number, z: number): number {
-    return this.start !== null ? this.start.valueAt(x, y, z) : this.a.value(x, y, z);
-  }
-
   passable(x: number, y: number, z: number): boolean {
-    const v = this.valueOf(x, y, z);
+    const v = this.a.value(x, y, z);
     return v >= 0 && PASSABLE(v >> 8, this.modes);
   }
 
   protoFluid(x: number, y: number, z: number): number {
-    const v = this.valueOf(x, y, z);
+    const v = this.a.value(x, y, z);
     if (v < 0 || !PASSABLE(v >> 8, this.modes)) return DRY;
     return standingProto(this.a, v, x, y, z);
   }
@@ -102,7 +88,7 @@ class Reader implements FluidRuleReader {
   nibble(): number { return 0; }
 }
 
-/** A runtime reader over `a`, reading `start` (null: the current world) through `modes`. */
-export function createSimReader(a: SimAccess, start: StartView | null = null, modes: ArrayLike<number> = FLUID_MODE): FluidRuleReader {
-  return new Reader(a, start, modes);
+/** A runtime reader over `a`, its blocks read through `modes`. */
+export function createSimReader(a: SimAccess, modes: ArrayLike<number> = FLUID_MODE): FluidRuleReader {
+  return new Reader(a, modes);
 }
