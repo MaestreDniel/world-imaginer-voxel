@@ -8,9 +8,10 @@
  * 1. the part's conditions (`checkConditions`), the clock last: it busies the processor for 32 s, then the load must
  *    fall again (`Probe.settle`), since `measureChrome.ts` refuses to start on a busy machine;
  * 2. the part's commands one after another, stopping at the first red one; after each, `RUNS/<id>-<commit>-<time>.json`
- *    is written again with what is known so far, and the artifacts it wrote are copied beside it;
+ *    is written again with what is known so far, the artifacts it wrote are copied beside it, and the file is written once
+ *    more with the copies;
  * 3. one line in `RUNS/ledger.jsonl`.
- * Exit 0 when the part is green, 1 when a command ended red, 2 when refused or on a bad argument.
+ * Exit 0 when the part is green, 1 when a command ended red or a copy failed, 2 when refused or on a bad argument.
  *
  * Plain Node (type stripping), so this file imports no `src/` module.
  */
@@ -54,7 +55,7 @@ export interface LedgerEntry {
   readonly id: PartId;
   readonly commit: string;
   readonly at: string;
-  /** Every command ended with 0. */
+  /** Every command ended with 0, and every file they wrote was copied. */
   readonly ok: boolean;
   readonly seconds: number;
   /** The run's result file, from the repository's root. */
@@ -193,14 +194,21 @@ function modifiedAt(file: string): bigint | null {
 
 const lastLines = (text: string, n: number): string => text.trimEnd().split('\n').slice(-n).join('\n');
 
+/** What a red display probe says: its line that starts with `refused:` or `Error:`, else its last one. */
+export function displayProblem(output: string, code: number): string {
+  return output.split('\n').find((l) => /^(refused|Error):/.test(l)) ?? (lastLines(output, 1) || `the probe ended with ${code}`);
+}
+
 /**
  * Runs `part` in `o.root`: null when a condition failed (said on stderr; nothing runs and nothing is written), else the
  * run's ledger entry. The commands run one after another and stop at the first that does not end with 0. The result is
  * created before the first command and written again after each; an artifact whose modification time a command changed is
- * copied beside it, also when that command ended red. The ledger's line comes last.
+ * then copied beside it, also when that command ended red, and the result is written once more. A copy that fails is
+ * named in `copyErrors` and on stderr, and ends the part as not ok. The ledger's line comes last. `o.dirty` is asked when
+ * the part begins: whether tracked files have changes, so `commit` alone does not name what ran.
  */
 export function runPart(part: LaptopPart, o: {
-  readonly probe: Probe; readonly commit: string; readonly now: () => Date;
+  readonly probe: Probe; readonly commit: string; readonly dirty: () => boolean; readonly now: () => Date;
   run(command: string): { readonly code: number; readonly output: string }; readonly root: string;
 }): LedgerEntry | null {
   const problems = checkConditions(part.needs, o.probe);
@@ -208,15 +216,17 @@ export function runPart(part: LaptopPart, o: {
   if (problems.length > 0) return null;
 
   const started = o.now();
+  const dirty = o.dirty();
   const secondsSince = (from: Date): number => (o.now().getTime() - from.getTime()) / 1000;
   const stem = runStem(part.id, o.commit, started);
   const result = resultPath(part.id, o.commit, started);
   const commands: { command: string; code: number; seconds: number; output: string }[] = [];
   const copies: string[] = [];
+  const copyErrors: string[] = [];
   const written = new Set<string>();
   const save = (flag: 'w' | 'wx'): void => {
     const notWritten = part.artifacts.filter((a) => !written.has(a));
-    const body = { id: part.id, commit: o.commit, startedAt: started.toISOString(), commands, copies, notWritten };
+    const body = { id: part.id, commit: o.commit, dirty, startedAt: started.toISOString(), commands, copies, copyErrors, notWritten };
     writeFileSync(join(o.root, result), `${JSON.stringify(body, null, 2)}\n`, { flag });
   };
   mkdirSync(join(o.root, RUNS), { recursive: true });
@@ -228,21 +238,37 @@ export function runPart(part: LaptopPart, o: {
     const from = o.now();
     const { code, output } = o.run(command);
     commands.push({ command, code, seconds: secondsSince(from), output: lastLines(output, OUTPUT_LINES) });
-    part.artifacts.forEach((a, i) => {
+    const changed = part.artifacts.filter((a, i) => {
       const after = modifiedAt(join(o.root, a));
-      if (after === null || after === before[i]) return;
-      const copy = `${stem}.${basename(a)}`;
-      copyFileSync(join(o.root, a), join(o.root, copy), constants.COPYFILE_EXCL);
-      copies.push(copy);
-      written.add(a);
+      return after !== null && after !== before[i];
     });
+    for (const a of changed) written.add(a);
     save('w');
-    ok = code === 0;
+    for (const a of changed) {
+      const copy = `${stem}.${basename(a)}`;
+      try {
+        copyFileSync(join(o.root, a), join(o.root, copy), constants.COPYFILE_EXCL);
+        copies.push(copy);
+      } catch (e) {
+        const why = `${a}: ${e instanceof Error ? e.message : String(e)}`;
+        console.error(`${part.id} could not copy ${why}`);
+        copyErrors.push(why);
+      }
+    }
+    save('w');
+    ok = code === 0 && copyErrors.length === 0;
     if (!ok) break;
   }
   const entry: LedgerEntry = { id: part.id, commit: o.commit, at: started.toISOString(), ok, seconds: secondsSince(started), result };
   appendLedgerIn(o.root, entry);
   return entry;
+}
+
+/** What the command line says at the end of a run: ok or RED, the result file, and the artifacts nothing wrote. */
+export function closingLine(entry: LedgerEntry, root: string): string {
+  const { notWritten } = JSON.parse(readFileSync(join(root, entry.result), 'utf8')) as { readonly notWritten: readonly string[] };
+  const missing = notWritten.length === 0 ? '' : `; not written: ${notWritten.join(', ')}`;
+  return `${entry.id} ${entry.ok ? 'ok' : 'RED'} in ${entry.seconds.toFixed(0)} s: ${entry.result}${missing}`;
 }
 
 // ---------------------------------------------------------------- the real machine
@@ -339,7 +365,7 @@ const REAL_PROBE: Probe = {
   load1: readLoad1,
   display: () => {
     const r = throughH('node test/tools/measureChrome.ts --route bench --gpu iris --probe-only');
-    return r.code === 0 ? null : lastLines(r.output, 1) || `the probe ended with ${r.code}`;
+    return r.code === 0 ? null : displayProblem(r.output, r.code);
   },
   settle: () => {
     for (let s = 0; s < SETTLE_MAX_S; s += SETTLE_POLL_S) {
@@ -370,9 +396,12 @@ function main(argv: readonly string[]): number {
     console.log(problems.length === 0 ? 'ok' : problems.join('\n'));
     return problems.length === 0 ? 0 : 2;
   }
-  const entry = runPart(part, { probe: REAL_PROBE, commit: gitText(['rev-parse', 'HEAD']), now: () => new Date(), run: throughH, root: ROOT });
+  const entry = runPart(part, {
+    probe: REAL_PROBE, commit: gitText(['rev-parse', 'HEAD']), dirty: () => gitText(['status', '--porcelain', '--untracked-files=no']) !== '',
+    now: () => new Date(), run: throughH, root: ROOT,
+  });
   if (entry === null) return 2;
-  console.log(`${entry.id} ${entry.ok ? 'ok' : 'RED'} in ${entry.seconds.toFixed(0)} s: ${entry.result}`);
+  console.log(closingLine(entry, ROOT));
   return entry.ok ? 0 : 1;
 }
 
