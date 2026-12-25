@@ -26,15 +26,16 @@
  *   whose searches sees it whole and gives it the same class. Only C's voxels take C's result: a neighbour's voxels
  *   take their own column's search, so a class never depends on the touch order. A missing proto or sample of the
  *   3 × 3 gives `CLASS_MISSING`, nothing marked.
- * - **Rule 2** (a voxel that is not proto fluid; D17; SP7f spec §7.2): dry voxels and lava's flows are `CLASS_FINITE`
- *   (the sim never asks). A water voxel is a generated flow, permanent or finite by the **walk upstream**
- *   (`flowWalk.ts`) over the generated values of the loaded columns, each proto source it reaches classified by its own
- *   column's rule 1 (a tagged or lake source by its column's own search, SP7d D12). The walk keeps the answer of every
- *   flow it meets, and the voxel asked is kept in its column's entry too.
+ * - **Rule 2** (a voxel that is not proto fluid; D17; SP7f spec §7.2): a dry voxel is `CLASS_FINITE` (the sim never
+ *   asks). A voxel of water or lava is a generated flow, permanent or finite by the **walk upstream** (`flowWalk.ts`, one
+ *   walk a fluid: SP7e spec §9.1) over the generated values of the loaded columns, each proto source it reaches classified
+ *   by its own column's rule 1 (a tagged or lake source by its column's own search, SP7d D12). The walk keeps the answer
+ *   of every flow it meets, and the voxel asked is kept in its column's entry too.
  *   - **The fast path** (default on; `fastPath: false` is a test hook): C's reveal table (SP7b's phase 2, `REC_REVEAL`)
- *     present, not truncated, and listing every non-proto water voxel of C → no walk, those voxels permanent (a listed
- *     voxel was dry without the springs, so only spring water reaches it). C's flows are scanned for it once, at the
- *     first one asked. A table listing only some of them decides nothing.
+ *     present, not truncated, and listing every flow of one fluid in C → no walk for that fluid, those voxels permanent (a
+ *     listed voxel was dry without the springs, so only a spring's fluid reaches it). C's flows are scanned for it once,
+ *     at the first one asked. The table lists both fluids and each is judged alone: one listing only some of a fluid's
+ *     flows decides nothing for it, and nothing against the other.
  *   - A column the walk needs that is not loaded → `CLASS_MISSING` for the voxel asked; C's other flows keep theirs.
  * - **The data reach**: `classOf` reads the protos of the voxel's column's 3 × 3, and rule 2 whatever columns its walk
  *   passes, and the 3 × 3 around a source it reaches. A tick popping a voxel of column P reads the classes of P's 3 × 3,
@@ -80,7 +81,7 @@ import { springOutlet } from '../gen/fluids/reveal';
 import type { SettleSource } from '../gen/fluids/settle';
 import { FLUID_LAVA, FLUID_WATER, fluidType, hasFluid } from '../world/blocks/fluid';
 import type { ColumnView } from '../world/store/api';
-import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createFlowWalk, WALK_UNFINISHED } from './flowWalk';
+import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createFlowWalk, WALK_UNFINISHED, type FlowWorld } from './flowWalk';
 import { PERMANENT_BODY_VOXELS } from './simLimits';
 
 /** `classOf`'s answers: finite, permanent, and not classifiable now (never cached). */
@@ -148,9 +149,9 @@ export interface PermanenceStats {
   walkVisitsMax: number;
   /** The farthest a walk went from its voxel's column, in columns (Chebyshev), the sources it asked included. */
   walkReach: number;
-  /** Flows no generated water gives their value (a window's edge, or a lava contact beside them). */
+  /** Flows nothing generated gives their value (a window's edge, or for water a lava contact beside them). */
   orphans: number;
-  /** Columns whose rule 2 the reveal table's fast path served. */
+  /** Columns whose rule 2 the reveal table's fast path served, for one fluid or both. */
   fastPathColumns: number;
 }
 
@@ -308,20 +309,15 @@ function sectionArray(a: Uint8Array | number): Uint8Array {
   return UNIFORM[a] ?? (UNIFORM[a] = new Uint8Array(SECTION).fill(a));
 }
 
-/** Whether a section's fluid answer may hold water: a slot, or a uniform water byte. */
-function mayHoldWater(a: Uint8Array | number): boolean {
-  return typeof a !== 'number' || (HAS_FLUID(a) && TYPE_OF(a) === WATER);
-}
-
 /** Whether a section's fluid answer may hold fluid: a slot, or a uniform byte of water or lava. */
 function mayHoldFluid(a: Uint8Array | number): boolean {
   return typeof a !== 'number' || HAS_FLUID(a);
 }
 
-/** Whether slot j of a section holds a flow: water in the generated fluid `gs`, no fluid in the proto's `ps`. */
-function flowIn(gs: Uint8Array | number, ps: Uint8Array | number, j: number): boolean {
+/** The type of the flow in slot j of a section: the generated fluid `gs`'s where the proto's `ps` holds none; 0 for no flow. */
+function flowIn(gs: Uint8Array | number, ps: Uint8Array | number, j: number): number {
   const b = typeof gs === 'number' ? gs : gs[j]!;
-  return HAS_FLUID(b) && TYPE_OF(b) === WATER && !HAS_FLUID(typeof ps === 'number' ? ps : ps[j]!);
+  return HAS_FLUID(b) && !HAS_FLUID(typeof ps === 'number' ? ps : ps[j]!) ? TYPE_OF(b) : 0;
 }
 
 /**
@@ -339,9 +335,9 @@ interface ColumnEntry {
   searched: boolean;
   /** `prepare`'s scan found tagged fluid or lake water in the column (its search is then due). */
   tagged: boolean;
-  /** Rule 2 has scanned the column's flows: the fast path served them, or each takes its walk. */
+  /** Rule 2 has scanned the column's flows: the fast path served a fluid's, or each of them takes its walk. */
   scanned: boolean;
-  /** Rule 2 has classified every non-proto water voxel of the column. */
+  /** Rule 2 has classified every flow of the column. */
   walked: boolean;
   /** `openWater`'s kept answers (null until the first is kept): the answer, and answered. */
   open: Uint8Array | null;
@@ -924,7 +920,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   };
   /** Whether a source's class ended the walk's current call with the budget spent (its search resumable). */
   let sourceOut = false;
-  const walk = createFlowWalk({
+  const flowWorld: FlowWorld = {
     generated: (x, y, z) => generated.value(x, y, z),
     protoFluid: (x, y, z) => generated.protoFluid(x, y, z),
     sourceClass: (x, y, z) => {
@@ -939,13 +935,19 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       // class kept.
       return c !== CLASS_MISSING && limit !== Infinity && spent > before ? WALK_UNFINISHED : c;
     },
-  });
+  };
+  /** Each fluid's walk, and the one of the current call. */
+  const waterWalk = createFlowWalk(flowWorld, WATER);
+  const lavaWalk = createFlowWalk(flowWorld, LAVA);
+  let walk = waterWalk;
 
   /**
-   * Generated flow (x, y, z)'s class by its walk, within the call's budget: the class, `CLASS_MISSING`, or `OUT_CLASS`
-   * when the budget ends first (the walk goes on from there when the same flow is asked next).
+   * The class of generated flow (x, y, z), of fluid `type`, by its walk, within the call's budget: the class,
+   * `CLASS_MISSING`, or `OUT_CLASS` when the budget ends first (the walk goes on from there when the same flow is asked
+   * next).
    */
-  const flowClass = (x: number, y: number, z: number): number => {
+  const flowClass = (x: number, y: number, z: number, type: number): number => {
+    walk = type === LAVA ? lavaWalk : waterWalk;
     for (;;) {
       let room = limit === Infinity ? Infinity : Math.floor((limit - spent) / WALK_VISITS);
       if (room < 1) {
@@ -977,10 +979,9 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   };
 
   /**
-   * Rule 2 for column C = (cx, cz) (its entry `e`): classifies every non-proto water voxel of C, by the fast path or one
-   * walk each, resumed where it stopped when C's is the one in progress, else started (dropping any other, which
-   * restarts when asked again). `DONE`; `MISSING` when a walk needs a column that is not loaded (C's other flows
-   * classified); `OUT`.
+   * Rule 2 for column C = (cx, cz) (its entry `e`): classifies every flow of C, by the fast path or one walk each,
+   * resumed where it stopped when C's is the one in progress, else started (dropping any other, which restarts when
+   * asked again). `DONE`; `MISSING` when a walk needs a column that is not loaded (C's other flows classified); `OUT`.
    */
   const ruleTwoWork = (cx: number, cz: number, e: ColumnEntry): number => {
     const key = KEY(cx, cz);
@@ -999,7 +1000,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       const i = rNext;
       const gs = generated.genSection(c, i >> 12);
       if (!rPaid) {
-        const skip = !mayHoldWater(gs);
+        const skip = !mayHoldFluid(gs);
         if (!charge(skip ? 1 : SECTION_VISITS)) return OUT;
         if (skip) {
           rNext = i + SECTION;
@@ -1008,8 +1009,9 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
         rPaid = true;
       }
       const j = i & (SECTION - 1);
-      if (flowIn(gs, generated.protoSection(c, i >> 12), j) && (e.known[i >> 3]! & (1 << (i & 7))) === 0) {
-        const k = flowClass(16 * cx + (i & 15), (i >> 8) + Y_MIN, 16 * cz + ((i >> 4) & 15));
+      const type = flowIn(gs, generated.protoSection(c, i >> 12), j);
+      if (type !== 0 && (e.known[i >> 3]! & (1 << (i & 7))) === 0) {
+        const k = flowClass(16 * cx + (i & 15), (i >> 8) + Y_MIN, 16 * cz + ((i >> 4) & 15), type);
         if (k === OUT_CLASS) return OUT;
         if (k === CLASS_MISSING) {
           const column = waitsFor();
@@ -1029,9 +1031,9 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   };
 
   /**
-   * Rule 2's scan of column C = (cx, cz), once per cache life: C's flows (water in the generated value, no proto fluid)
-   * and, with the fast path, the reveal table's listed voxels. No flow, or a table listing every one (the fast path):
-   * C is walked, its flows permanent. `DONE`, `MISSING` (C's generated value) or `OUT`.
+   * Rule 2's scan of column C = (cx, cz), once per cache life: C's flows (fluid in the generated value, no proto fluid)
+   * and, with the fast path, the reveal table's listed voxels. A fluid whose every flow the table lists (the fast path)
+   * has them permanent; C is walked when that leaves no flow. `DONE`, `MISSING` (C's generated value) or `OUT`.
    */
   const ruleTwoScan = (cx: number, cz: number, e: ColumnEntry): number => {
     if (e.scanned) return generated.column(cx, cz) === null ? MISSING : DONE;
@@ -1049,29 +1051,42 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
         listed[i >> 3]! |= 1 << (i & 7);
       }
     }
-    let flows = 0;
-    let unlisted = 0;
-    eachFlow(c, (i) => {
-      flows++;
-      if (!table || (listed![i >> 3]! & (1 << (i & 7))) === 0) unlisted++;
+    /** Whether C holds a flow of the fluid, and one the table does not list. */
+    let water = false;
+    let lava = false;
+    let waterUnlisted = false;
+    let lavaUnlisted = false;
+    eachFlow(c, (i, type) => {
+      const unlisted = !table || (listed![i >> 3]! & (1 << (i & 7))) === 0;
+      if (type === LAVA) {
+        lava = true;
+        lavaUnlisted ||= unlisted;
+      } else {
+        water = true;
+        waterUnlisted ||= unlisted;
+      }
     });
     e.scanned = true;
-    if (unlisted > 0) return DONE;
-    e.walked = true;
-    if (flows === 0) return DONE;
-    // The fast path: every flow listed, so permanent.
-    eachFlow(c, (i) => keepFlow(e, i, CLASS_PERMANENT));
+    e.walked = !waterUnlisted && !lavaUnlisted;
+    // The fast path: every flow of the fluid listed, so permanent.
+    const waterServed = water && !waterUnlisted;
+    const lavaServed = lava && !lavaUnlisted;
+    if (!waterServed && !lavaServed) return DONE;
+    eachFlow(c, (i, type) => { if (type === LAVA ? lavaServed : waterServed) keepFlow(e, i, CLASS_PERMANENT); });
     stats.fastPathColumns++;
     return DONE;
   };
 
-  /** Calls `visit` with the column index of each of column c's flows. */
-  const eachFlow = (c: GeneratedColumn, visit: (i: number) => void): void => {
+  /** Calls `visit` with the column index and the fluid type of each of column c's flows. */
+  const eachFlow = (c: GeneratedColumn, visit: (i: number, type: number) => void): void => {
     for (let sy = 0; sy < SECTION_COUNT; sy++) {
       const gs = generated.genSection(c, sy);
-      if (!mayHoldWater(gs)) continue;
+      if (!mayHoldFluid(gs)) continue;
       const ps = generated.protoSection(c, sy);
-      for (let j = 0; j < SECTION; j++) if (flowIn(gs, ps, j)) visit((sy << 12) | j);
+      for (let j = 0; j < SECTION; j++) {
+        const type = flowIn(gs, ps, j);
+        if (type !== 0) visit((sy << 12) | j, type);
+      }
     }
   };
 
@@ -1104,7 +1119,8 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     releaseWindow();
     dropSearch();
     dropRuleTwo();
-    walk.clear();
+    waterWalk.clear();
+    lavaWalk.clear();
     stuck.clear();
   };
 
@@ -1131,18 +1147,19 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
         }
         // Rule 1 for a proto fluid voxel (every tagged or lake voxel of C classified by C's one search).
         if (HAS_FLUID(win.fluid(x, y, z))) return protoClass(x, y, z);
-        // Rule 2: dry and lava's flows are finite; water is a flow (the fast path's, or its walk's).
+        // Rule 2: dry is finite; fluid is a flow (the fast path's, or its walk's).
         const v = generated.value(x, y, z);
         if (v < 0) return CLASS_MISSING;
-        if (!HAS_FLUID(v & 0xFF) || TYPE_OF(v & 0xFF) !== WATER) {
+        if (!HAS_FLUID(v & 0xFF)) {
           e.known[byte]! |= bit;
           stats.classified++;
           return CLASS_FINITE;
         }
         if (ruleTwoScan(cx, cz, e) !== DONE) return CLASS_MISSING;
         if ((e.known[byte]! & bit) !== 0) return CLASS_PERMANENT; // the fast path's
-        walkVisits = 0; // another flow's walk in progress starts again when asked
-        const c = flowClass(x, y, z);
+        // Another flow's walk in progress starts again when asked (the other fluid's goes on, its visits so far uncounted).
+        walkVisits = 0;
+        const c = flowClass(x, y, z, TYPE_OF(v & 0xFF));
         if (c !== CLASS_MISSING) keepFlow(e, i, c);
         return c;
       } finally {
@@ -1235,7 +1252,8 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       if (winKey === winKey && Math.abs(colKeyCx(winKey) - cx) <= 1 && Math.abs(colKeyCz(winKey) - cz) <= 1) releaseWindow();
       dropSearch();
       dropRuleTwo();
-      walk.drop(cx, cz);
+      waterWalk.drop(cx, cz);
+      lavaWalk.drop(cx, cz);
       stuck.delete(key);
     },
     dropAll,

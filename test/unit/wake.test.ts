@@ -1,7 +1,7 @@
 /**
  * What an edit batch wakes (SP7e spec §6.2, `wake.ts`): nothing where no fluid is near; else the 7 voxels of each edited
- * voxel with fluid within 2 steps, and `wakeSet` where fluid lies in that set's reach and the voxel's passing or standing
- * source changed. On `simWorld`'s arrays, against an oracle written from the rule with no sections. The store's answer
+ * voxel with fluid within 2 steps, and `wakeSet`, for water and for lava, where fluid lies in that set's reach and the
+ * voxel's passing or standing source changed. On `simWorld`'s arrays, against an oracle written from the rule with no sections. The store's answer
  * (`fluidFree`) is `simWriter.test.ts`'.
  */
 import { beforeEach, describe, expect, test } from 'vitest';
@@ -9,7 +9,7 @@ import type { StepWorld } from '../../src/sim/fluidSim';
 import { wakeSet } from '../../src/sim/localFlow';
 import { standingProto } from '../../src/sim/simReader';
 import { wakeBatch, type EditedVoxels } from '../../src/sim/wake';
-import { FLUID_FINITE, hasFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, hasFluid, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { isPassable } from '../../src/world/blocks/fluidRules';
 import { AIR, FLUID_MODE, STONE } from '../../src/world/blocks/index';
 import { bandOf, createScenarioSim, engineWorld } from '../harness/simScenarios';
@@ -104,7 +104,10 @@ const oracle = (b: EditedVoxels, sw: SimWorld): Set<string> => {
     if (near2) for (const [dx, dy, dz] of [[0, 0, 0], [-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]] as const) visit(x + dx, y + dy, z + dz);
     const now = w.value(x, y, z);
     const changed = isPassable(now >> 8, FLUID_MODE) !== isPassable(was >> 8, FLUID_MODE) || standingProto(w, now, x, y, z) !== standingProto(w, was, x, y, z);
-    if (near4 && changed) wakeSet(w, x, y, z, visit);
+    if (near4 && changed) {
+      wakeSet(w, x, y, z, visit);
+      wakeSet(w, x, y, z, visit, FLUID_LAVA);
+    }
   }
   return out;
 };
@@ -140,6 +143,50 @@ describe('what an edit batch wakes (SP7e spec §6.2)', () => {
   test('the edge of the wider set: 4 steps reach the source\'s dry sides, 5 reach nothing', () => {
     expect(one(lone(), 4, 1, 0, STONE << 8)).toEqual(new Set(['-1,1,0', '1,1,0', '0,1,-1', '0,1,1']));
     expect(one(lone(), 5, 1, 0, STONE << 8)).toEqual(new Set());
+  });
+
+  /** A plane with a pool of lava 3 × 3 standing on it, x 20 … 22, and one of water, x −22 … −20 (z −1 … 1), their flows cleared. */
+  const pools = (): SimWorld => {
+    const p = widePlane();
+    for (let z = -1; z <= 1; z++) for (let x = 20; x <= 22; x++) p.setFluid(x, 1, z, LAVA_SOURCE).setFluid(-x, 1, z, WATER_SOURCE);
+    p.generate();
+    p.clearFlows();
+    return p;
+  };
+  /** A stone box 3 × 2 × 3 on the ground, its west wall at `x0`. */
+  const box = (x0: number): Array<readonly [Pos, number]> => {
+    const cells: Array<readonly [Pos, number]> = [];
+    for (let y = 1; y <= 2; y++) for (let z = -1; z <= 1; z++) for (let x = x0; x <= x0 + 2; x++) cells.push([[x, y, z], STONE << 8]);
+    return cells;
+  };
+
+  test('beside lava the wider set is 2 blocks wide, beside water 4 (SP7e spec §9.3)', () => {
+    const lava = widePlane().setFluid(0, 1, 0, LAVA_SOURCE);
+    lava.generate();
+    lava.clearFlows();
+    expect(one(lava, 3, 1, 0, STONE << 8)).toEqual(new Set());
+    expect(one(lava, 2, 1, 0, STONE << 8)).toEqual(new Set([
+      '2,1,0', '1,1,0', '3,1,0', '2,0,0', '2,2,0', '2,1,-1', '2,1,1', '-1,1,0', '0,1,-1', '0,1,1',
+    ]));
+    // Boxes nearer and farther from each pool's bank.
+    const at = (x0: number): Set<string> => { const p = pools(); return woken(written(p, box(x0)), p); };
+    const near = at(16);
+    expect(['19,1,0', '20,1,2', '21,1,2'].map((k) => near.has(k)), '2 blocks from the lava: the sides of its lava there, no farther').toEqual([true, true, false]);
+    expect(at(15), '3 blocks from the lava').toEqual(new Set());
+    expect(at(-17).has('-19,1,0'), '3 blocks from the water').toBe(true);
+    expect(at(-16).has('-19,1,0'), '4 blocks from the water').toBe(true);
+    expect(at(-15), '5 blocks from the water').toEqual(new Set());
+  });
+
+  test('two boxes in one batch, one beside each fluid: what the two wake alone (SP7e spec §9.3)', () => {
+    const alone = [box(16), box(-18)].map((cells) => { const p = pools(); return woken(written(p, cells), p); });
+    for (const a of alone) expect(a.size).toBeGreaterThan(0);
+    const p = pools();
+    const b = written(p, [...box(16), ...box(-18)]);
+    // `woken` checks that the answer is the number of visits.
+    expect(woken(b, p)).toEqual(new Set([...alone[0]!, ...alone[1]!]));
+    expect(woken(b, p)).toEqual(oracle(b, p));
+    expect(wokenIn(b, withSections(p)), 'its dry sections skipped').toEqual(woken(b, p));
   });
 
   test('fluid that the batch takes away counts as before: its 7 voxels', () => {

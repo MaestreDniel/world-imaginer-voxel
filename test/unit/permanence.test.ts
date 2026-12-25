@@ -6,7 +6,7 @@
  * the column's 3 × 3, else finite; a missing 3 × 3 proto or sample gives `CLASS_MISSING`, never cached; the per-column
  * cache answers without reading the inputs. Rule 2 (SP7f spec §7.2): a water voxel that is not proto fluid is permanent
  * when the walk upstream over the generated water reaches a permanent source, or when nothing generated feeds it; the
- * reveal table's fast path agrees with it.
+ * reveal table's fast path agrees with it. Lava's flows take the same rule over the generated lava (SP7e spec §9.1).
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
@@ -329,15 +329,16 @@ describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
 
   test('a voxel that is not proto water is classified by rule 2 (Task 12)', () => {
     // A source open to the east onto a one-voxel flow (level 1 in the generated value), stone around; a lava flow and
-    // a dry voxel beside. Under the sea's corners the source is permanent and so is its flow; under a lake's, finite.
+    // a dry voxel beside. Under the sea's corners the source is permanent and so is its flow; under a lake's, finite. The
+    // lava flow, which nothing generated feeds, is permanent (SP7e spec §9.1).
     const shape = (lakeMask: number) => fakeWorld().sample(0, 0, handSample(0, 0, lakeMask, lakeMask === 1 ? 70 : 63))
       .pool(5, 60, 5).flow(6, 60, 5, packFluid(FLUID_WATER, 1)).flow(9, 60, 9, packFluid(FLUID_LAVA, 2)).set(9, 61, 9, AIR);
     const sea = shape(0);
     const p = createPermanence(sea.inputs);
     expect(p.classOf(6, 60, 5), 'the sea\'s flow').toBe(CLASS_PERMANENT);
-    expect(p.classOf(9, 60, 9), 'lava').toBe(CLASS_FINITE);
+    expect(p.classOf(9, 60, 9), 'lava').toBe(CLASS_PERMANENT);
     expect(p.classOf(9, 61, 9), 'dry').toBe(CLASS_FINITE);
-    expect(p.stats).toMatchObject({ walks: 1, orphans: 0, fastPathColumns: 0 });
+    expect(p.stats, 'the lava flow an orphan').toMatchObject({ walks: 2, orphans: 1, fastPathColumns: 0 });
     expect(sea.calls.generated, 'rule 2 reads the generated values').toBeGreaterThan(0);
     expect(createPermanence(shape(1).inputs).classOf(6, 60, 5), 'the lake\'s flow').toBe(CLASS_FINITE);
   });
@@ -787,9 +788,9 @@ describe('rule 2: permanence of flows by the walk upstream (SP7f spec §7.2)', (
   /** A `simWorld` over C's 5 × 5 and the band y0 … y0 + h − 1. */
   const fiveByFive = (y0: number, h: number, fill: (y: number) => number): SimWorld =>
     createSimWorld({ x0: -32, y0, z0: -32, w: 80, h, d: 80 }, fill);
-  /** A spring of water at (x, y, z), its outlet toward (dx, dz): stone above, below and on its three other sides. */
-  const spring = (w: SimWorld, x: number, y: number, z: number, dx: number, dz: number): SimWorld => {
-    w.setFluid(x, y, z, WATER_SOURCE).setBlock(x, y + 1, z, STONE).setBlock(x, y - 1, z, STONE);
+  /** A spring of water (or `byte`) at (x, y, z), its outlet toward (dx, dz): stone above, below and on its three other sides. */
+  const spring = (w: SimWorld, x: number, y: number, z: number, dx: number, dz: number, byte = WATER_SOURCE): SimWorld => {
+    w.setFluid(x, y, z, byte).setBlock(x, y + 1, z, STONE).setBlock(x, y - 1, z, STONE);
     for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) if (sx !== dx || sz !== dz) w.setBlock(x + sx, y, z + sz, STONE);
     return w;
   };
@@ -818,11 +819,11 @@ describe('rule 2: permanence of flows by the walk upstream (SP7f spec §7.2)', (
   /** A classifier over `w`'s column views. */
   const classify = (w: SimWorld, sample: ReturnType<typeof uniformSample>, o: { reveal?: boolean; fastPath?: boolean } = {}) =>
     createPermanence({ ...w.columnViews({ reveal: o.reveal }), sample }, { fastPath: o.fastPath });
-  /** C's voxels of the band holding water in the generated value but no proto fluid, as [x, y, z]. */
-  const flowsOfC = (w: SimWorld): Array<[number, number, number]> => {
+  /** C's voxels of the band holding water (or `type`) in the generated value but no proto fluid, as [x, y, z]. */
+  const flowsOfC = (w: SimWorld, type: number = FLUID_WATER): Array<[number, number, number]> => {
     const out: Array<[number, number, number]> = [];
     for (let y = w.box.y0; y < w.box.y0 + w.box.h; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
-      if (fluidType(w.generated(x, y, z) & 0xFF) === FLUID_WATER && w.protoFluid(x, y, z) === NO_FLUID) out.push([x, y, z]);
+      if (fluidType(w.generated(x, y, z) & 0xFF) === type && w.protoFluid(x, y, z) === NO_FLUID) out.push([x, y, z]);
     }
     return out;
   };
@@ -1323,6 +1324,124 @@ describe('rule 2: permanence of flows by the walk upstream (SP7f spec §7.2)', (
       expect(p.stats.walks, 'every class read from the cache').toBe(walks);
       expect(p.stats.walkReach).toBe(instant.stats.walkReach);
     }
+  });
+
+  /** Rule 2 for lava (SP7e spec §9.1): the same walk, by lava's step, last level and reach. */
+  describe('lava\'s flows (SP7e spec §9.1)', () => {
+    /** A source of a lava pool (tagged) at (x, y, z). */
+    const tagged = (w: SimWorld, x: number, y: number, z: number): SimWorld => w.setFluid(x, y, z, LAVA_SOURCE).setCave(x, y, z, CAVE_KIND.cheese);
+
+    test('a lava spring\'s fall and its spill are permanent', () => {
+      const w = spring(fiveByFive(85, 21, STONE_BELOW(89)), 7, 100, 8, 1, 0, LAVA_SOURCE);
+      w.generate();
+      const flows = flowsOfC(w, FLUID_LAVA);
+      expect(w.generated(8, 100, 8) & 0xFF, 'the outlet').toBe(packFluid(FLUID_LAVA, 2));
+      expect(flows, 'the outlet, the fall y 99 … 90 and 24 spill voxels').toHaveLength(35);
+      const p = classify(w, LAKE);
+      for (const [x, y, z] of flows) expect(p.classOf(x, y, z), `${x},${y},${z}`).toBe(CLASS_PERMANENT);
+      expect(p.stats.orphans).toBe(0);
+      expect(p.classOf(8, 101, 8), 'dry air').toBe(CLASS_FINITE);
+    });
+
+    test('the flow out of a small pool is finite, out of an endless one permanent', () => {
+      // On a stone plane at y 89, a row of tagged sources along z 4: x 4 … 7, and x 0 … 31, whose footprint does not fit.
+      for (const [xa, xb, want] of [[4, 7, CLASS_FINITE], [0, 31, CLASS_PERMANENT]] as const) {
+        const w = fiveByFive(85, 10, STONE_BELOW(89));
+        for (let x = xa; x <= xb; x++) tagged(w, x, 90, 4);
+        w.generate();
+        const flows = flowsOfC(w, FLUID_LAVA);
+        expect(flows.length).toBeGreaterThan(20);
+        const p = classify(w, SEA);
+        for (const [x, y, z] of flows) expect(p.classOf(x, y, z), `x ${xa} … ${xb}: ${x},${y},${z}`).toBe(want);
+        expect(p.classOf(5, 90, 4), 'the pool (rule 1)').toBe(want);
+        expect(p.stats.orphans).toBe(0);
+      }
+    });
+
+    test('small lava\'s fall that endless lava also reaches, thinner: permanent within 3 side steps, finite at 4', () => {
+      // `twoSides` in lava: a spring at x 0, a small pool's source at x t + 1, a shaft under x t between them.
+      for (const [t, want] of [[3, CLASS_PERMANENT], [4, CLASS_FINITE]] as const) {
+        const w = fiveByFive(80, 20, () => STONE);
+        w.setFluid(0, 90, 8, LAVA_SOURCE);
+        for (let x = 1; x <= t; x++) w.setBlock(x, 90, 8, AIR);
+        for (let y = 85; y <= 89; y++) w.setBlock(t, y, 8, AIR);
+        tagged(w, t + 1, 90, 8);
+        w.generate();
+        expect([w.generated(t - 1, 90, 8) & 0xFF, w.generated(t, 90, 8) & 0xFF], `${t} steps`)
+          .toEqual([packFluid(FLUID_LAVA, 2 * (t - 1)), packFluid(FLUID_LAVA, 2)]);
+        const p = classify(w, SEA);
+        expect(p.classOf(t, 90, 8), 'fuller from the small lava').toBe(CLASS_FINITE);
+        expect(p.classOf(t, 87, 8), `${t} steps`).toBe(want);
+        expect(p.classOf(t - 1, 90, 8), 'the spring\'s stream').toBe(CLASS_PERMANENT);
+      }
+    });
+
+    test('a lava flow that nothing generated feeds is permanent, beside water too', () => {
+      // A corridor at z 8, y 50 in rock, from a lava source at x 17 west to x 14; its first flow, x 16, is then not
+      // generated, as past a window's edge, so x 15 has no feeder. With `sea`, water stands beside x 15 and x 14.
+      for (const sea of [false, true]) {
+        const w = fiveByFive(40, 20, () => STONE);
+        for (let x = 14; x <= 16; x++) w.setBlock(x, 50, 8, AIR);
+        tagged(w, 17, 50, 8);
+        if (sea) for (const x of [14, 15]) w.setFluid(x, 50, 9, WATER_SOURCE);
+        w.generate();
+        w.dryGenerated(16);
+        expect([15, 14].map((x) => w.generated(x, 50, 8) & 0xFF), 'the marked bytes are contacts')
+          .toEqual([4, 6].map((k) => packFluid(FLUID_LAVA, k, false, sea)));
+        const p = classify(w, SEA);
+        expect([15, 14].map((x) => p.classOf(x, 50, 8)), `sea ${sea}`).toEqual([CLASS_PERMANENT, CLASS_PERMANENT]);
+        expect(p.stats.orphans).toBe(1);
+        expect(p.classOf(17, 50, 8), 'the pool past the edge').toBe(CLASS_FINITE);
+      }
+    });
+
+    test('a column with a lava flow outside the reveal table: its water answers, and is counted, as without the lava', () => {
+      /** The straight fall over a small lava pool in rock, with its flow; without `lava` the same blocks. */
+      const make = (lava: boolean) => {
+        const w = straightFall();
+        for (let x = 3; x <= 5; x++) w.setBlock(x, 87, 3, AIR);
+        if (lava) tagged(w, 3, 87, 3);
+        w.generate();
+        const p = classify(w, LAKE, { reveal: true });
+        return { w, p, classes: waterOfC(w).map((v) => p.classOf(...v)) };
+      };
+      const [without, withLava] = [make(false), make(true)];
+      expect(without.p.stats).toMatchObject({ walks: 0, fastPathColumns: 1 });
+      expect(withLava.classes).toEqual(without.classes);
+      expect(withLava.p.stats).toEqual(without.p.stats);
+      expect(flowsOfC(withLava.w, FLUID_LAVA)).toEqual([[4, 87, 3], [5, 87, 3]]);
+      expect([4, 5].map((x) => withLava.p.classOf(x, 87, 3))).toEqual([CLASS_FINITE, CLASS_FINITE]);
+      expect(withLava.p.stats.walks, 'the lava takes its walk').toBeGreaterThan(0);
+    });
+
+    test('a lava spring\'s flows, all in the reveal table, take no walk beside water that does', () => {
+      const w = spring(fiveByFive(85, 21, STONE_BELOW(89)), 7, 100, 8, 1, 0, LAVA_SOURCE);
+      for (let x = 3; x <= 5; x++) w.setBlock(x, 87, 3, AIR);
+      w.setFluid(3, 87, 3, WATER_SOURCE).setFluid(2, 87, 3, WATER_SOURCE);
+      w.generate();
+      const p = classify(w, LAKE, { reveal: true });
+      for (const v of flowsOfC(w, FLUID_LAVA)) expect(p.classOf(...v), v.join()).toBe(CLASS_PERMANENT);
+      expect(p.stats).toMatchObject({ walks: 0, fastPathColumns: 1 });
+      expect(p.classOf(5, 87, 3), 'the small water\'s flow').toBe(CLASS_FINITE);
+      expect(p.stats.walks).toBe(1);
+    });
+
+    test('`prepare` at a small budget walks both fluids\' flows, and gives the classes of instant walks', () => {
+      const w = straightFall();
+      for (let x = 3; x <= 6; x++) w.setBlock(x, 87, 3, AIR);
+      tagged(w, 3, 87, 3);
+      w.generate();
+      const flows = [...flowsOfC(w), ...flowsOfC(w, FLUID_LAVA)];
+      const instant = classify(w, LAKE);
+      const p = classify(w, LAKE);
+      for (let calls = 0; !p.ready(0, 0); calls++) {
+        expect(p.prepare(0, 0, 12)).toBeLessThanOrEqual(12);
+        if (calls > 20_000) throw new Error('prepare makes no progress');
+      }
+      const { walks } = p.stats;
+      for (const [x, y, z] of flows) expect(p.classOf(x, y, z), `${x},${y},${z}`).toBe(instant.classOf(x, y, z));
+      expect(p.stats.walks, 'every class read from the cache').toBe(walks);
+    });
   });
 });
 

@@ -4,9 +4,9 @@
  * - An edited voxel wakes **its 7 voxels** (itself and its 6 neighbours) where some fluid lies within 2 steps of it, the
  *   25 voxels at |dx| + |dy| + |dz| ≤ 2: an edit moves the fluid of the voxel or of a neighbour, and what a neighbour
  *   does hangs on the voxels beside it.
- * - It asks **`wakeSet`** (SP7f spec §7.4: the water whose drop search reads the voxel) where what it lets through or the
- *   proto source standing there changed, and some fluid lies in that set's reach: |dx| + |dz| ≤ 4 on its layer or the one
- *   above.
+ * - It asks **`wakeSet`** (SP7f spec §7.4: the fluid whose drop search reads the voxel), for water and for lava, where
+ *   what it lets through or the proto source standing there changed, and some fluid lies in the wider set's reach, water's:
+ *   |dx| + |dz| ≤ 4 on its layer or the one above (lava's is 2, SP7e spec §9.3).
  *
  * So an old dry pocket 3 or more steps from an edit, beside old water, may not wake by it; it wakes when touched nearer.
  *
@@ -20,7 +20,7 @@
  */
 import { MIN_Y } from '../core/constants';
 import { sectionKey } from '../core/coords';
-import { hasFluid } from '../world/blocks/fluid';
+import { FLUID_LAVA, hasFluid } from '../world/blocks/fluid';
 import { isPassable } from '../world/blocks/fluidRules';
 import { FLUID_MODE } from '../world/blocks/index';
 import type { StepWorld } from './fluidSim';
@@ -30,6 +30,7 @@ import { standingProto } from './simReader';
 // Imported values are read through top-level aliases (hot module: vitest turns an import binding into a getter).
 const Y_MIN = MIN_Y;
 const SECTION_KEY = sectionKey;
+const LAVA = FLUID_LAVA;
 const HAS_FLUID = hasFluid;
 const PASSABLE = isPassable;
 const MODES = FLUID_MODE;
@@ -45,7 +46,7 @@ const FLUID = 2;
 
 /** The offsets (dx, dy, dz each) within 2 steps: 25 voxels, the nearest first. */
 const NEAR = offsets((dx, dy, dz) => Math.abs(dx) + Math.abs(dy) + Math.abs(dz) <= 2);
-/** `wakeSet`'s own reach: 41 voxels on the layer and 41 on the one above, the nearest first. */
+/** `wakeSet`'s own reach for water, lava's inside it: 41 voxels on the layer and 41 on the one above, the nearest first. */
 const WIDE = offsets((dx, dy, dz) => (dy === 0 || dy === 1) && Math.abs(dx) + Math.abs(dz) <= 4);
 
 function offsets(within: (dx: number, dy: number, dz: number) => boolean): Int8Array {
@@ -188,6 +189,7 @@ export function wakeBatch(w: StepWorld, b: EditedVoxels, visit: (x: number, y: n
     const now = w.value(x, y, z);
     if (PASSABLE(now >> 8, MODES) !== PASSABLE(before >> 8, MODES) || STANDING(w, now, x, y, z) !== STANDING(w, before, x, y, z)) {
       WAKE_SET(w, x, y, z, wake);
+      WAKE_SET(w, x, y, z, wake, LAVA);
     }
   }
   return calls;
