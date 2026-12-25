@@ -378,7 +378,7 @@ A full bucket stays in a hole of 1 or 2 cells.
 
 Undo of a bucket is a click step: today's exact rule.
 
-**Taking a poured bucket back.** At rest it covers seven cells (§9.4, example 1). Aimed at the middle one, a take gathers all 8 eighths and the bucket fills. Aimed at a cell beside it, it gathers 7 (W, E) or 6 (N, S), and at an outer cell 4: the bucket stays empty and that lava is gone (§7.7, third row). Water poured on level ground rests in the same seven cells and already does so.
+**Taking a poured bucket back.** At rest it covers seven cells (§9.4, example 1). Aimed at the middle one, a take gathers all 8 eighths and the bucket fills. Aimed at a cell beside it, it gathers 7 (W, E) or 6 (N, S), and at an outer cell 4: the bucket stays empty and that lava is gone (§7.7, third row). Water poured on level ground rests in the same seven cells and already does so. This is with `GATHER_RADIUS` 2: with 4 (§7.5) every one of the seven gathers all 8.
 
 ### 7.7 The empty bucket fills
 
@@ -461,7 +461,7 @@ The local rule of S7f §7.1 with lava's numbers, which the generator already use
 A voxel p holds n eighths. On lava's step, reading current values as small water does (S7c §3.4):
 1. **Fall.** The voxel below is dry and open, or small lava with m < 8: move min(n, 8 − m). It holds endless lava: all of p goes in and is counted as absorbed. It holds water: §10.
 2. **Share by eighths.** With what is left, while p holds at least 2 eighths and some side is dry and open, or small lava, holding at most (p's current volume − 2): give **1 eighth** to the emptiest such side; ties go W, E, N, S. Endless lava and water are never sides.
-3. Nothing else. No search for an edge, no drain map.
+3. Nothing else. No search for an edge, no drain map. A voxel whose falling bit has become wrong, because the block below it changed, is written again with the right one, as water does.
 
 `shareEighths` does step 2 as it is: it is water's share. The size of a share is one constant, `LAVA_SHARE_EIGHTHS` = 1. What makes lava thick is the rest: a clock six times slower, and no search, so it holds a slope that water would leave.
 
