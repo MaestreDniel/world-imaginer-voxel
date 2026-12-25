@@ -28,7 +28,8 @@
  * into three shards and gives the freed job to a fifth unit shard, `heavy-c` (still 20 jobs); the quick shards run under
  * two job keys, the ones that feed `metrics-merge` apart (`matrix split`, `matrix whole`), and the table checks run once,
  * in `check`. SP7e Task 6 (its spec §16.1) moves twenty of U2's leaves from `caves-presets-params` to
- * `terrain-surface-large-slice-0`: three leaf ranges (`METRICS_U2_PART` k/3).
+ * `terrain-surface-large-slice-0`: three leaf ranges (`METRICS_U2_PART` k/3). Its Task 67: two integration files
+ * of `check` run in `heavy-a` and `heavy-b` on a push whose matrix does not hold their quick shards.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -903,43 +904,65 @@ case " $RED " in *" $name "*) exit 3 ;; esac
     }
   });
 
-  test('`caveSavedWorld.test.ts` and `loadRun.test.ts` run exactly once on every push that runs integration: each in its quick shard when the matrix holds it, else in `check` (SP7f §10)', () => {
-    /** Each integration file of `check` that a quick shard runs instead, and that shard. */
-    const MOVED: ReadonlyArray<readonly [file: string, shard: string]> = [
-      ['test/integration/caveSavedWorld.test.ts', 'caves'], ['test/integration/loadRun.test.ts', 'waterfalls-caves-slice-1'],
-    ];
+  /**
+   * Whether a job or a step whose `if:` is `condition` runs (no `if:`: it does), read as GitHub does: the expressions used
+   * here are JavaScript too, once their contexts and functions are given. `contains` takes a list only: on a string it
+   * would look for a part of a name.
+   */
+  const holds = (condition: string | undefined, ctx: { outputs: Record<string, string>; shard?: string; steps?: Record<string, { outcome: string }>; cancelled?: boolean }): boolean => {
+    if (condition === undefined) return true;
+    const contains = (list: unknown, item: string): boolean => {
+      expect(Array.isArray(list), condition).toBe(true);
+      return (list as string[]).includes(item);
+    };
+    const read = new Function('needs', 'matrix', 'steps', 'cancelled', 'contains', 'fromJSON', `return ${condition.replace(/^\$\{\{ (.+) \}\}$/, '$1')};`);
+    return read({ changes: { outputs: ctx.outputs } }, { shard: ctx.shard }, ctx.steps ?? {}, () => ctx.cancelled ?? false, contains, JSON.parse) as boolean;
+  };
+
+  test('`caveSavedWorld.test.ts` and `loadRun.test.ts` run exactly once on every push that runs integration: each in its quick shard when the matrix holds it, else in its unit shard when that matrix does, else in `check` (SP7f §10; SP7e §16.1, Task 67)', () => {
+    /** Each integration file of `check` that a shard runs instead: its quick shard, and the unit shard it goes to without that. */
+    const MOVED = [
+      { file: 'test/integration/caveSavedWorld.test.ts', quick: 'caves', unit: 'heavy-a' },
+      { file: 'test/integration/loadRun.test.ts', quick: 'waterfalls-caves-slice-1', unit: 'heavy-b' },
+    ] as const;
     const integration = readdirSync(`${ROOT}test/integration`, { recursive: true, encoding: 'utf8' })
       .filter((f) => f.endsWith('.test.ts')).map((f) => `test/integration/${f}`).sort();
     const check = stepsOf('check').find((s) => s.startsWith('      - name: vitest arch and integration\n'))!;
-    // The list `check` reads is the one the quick job's matrix is made of.
-    expect(linesOf(check)).toContain('SPLIT_SHARDS: ${{ needs.changes.outputs.split_shards }}');
-    const quick = stepsOf('metrics-quick');
-    const install = quick.filter((s) => linesOf(s).includes('- id: install'));
-    expect(install).toHaveLength(1);
-    expect(linesOf(install[0]!)).toContain('npm ci');
-    const upload = quick.findIndex((s) => s.includes('actions/upload-artifact@'));
-    const steps = MOVED.map(([file, shard]) => {
-      expect(integration).toContain(file);
-      expect(Object.keys(METRIC_SHARDS)).toContain(shard);
-      const at = quick.findIndex((s) => s.includes(file));
-      // After the record upload, which a red step before it would skip.
-      expect(at, file).toBeGreaterThan(upload);
-      const step = quick[at]!;
-      // Also after a red metric, as `check` would have run it, but not without the packages: `npx` would fetch vitest.
-      expect(linesOf(step)).toContain(`if: \${{ !cancelled() && steps.install.outcome == 'success' && matrix.shard == '${shard}' }}`);
+    /** The two jobs that run a moved file, and the list each one's matrix is made of: the lists `check` reads. */
+    const JOBS = [['metrics-quick', 'split_shards'], ['unit', 'unit_shards']] as const;
+    for (const [name, list] of JOBS) {
+      expect(linesOf(jobOf(name)), name).toContain(`shard: \${{ fromJSON(needs.changes.outputs.${list}) }}`);
+      expect(linesOf(check)).toContain(`${list.toUpperCase()}: \${{ needs.changes.outputs.${list} }}`);
       // A red file makes its job red, and with it `ci-ok` (below).
-      expect(step).not.toContain('continue-on-error');
-      expect(CI.split(`--project integration ${file} `), `${file}: one step names it`).toHaveLength(2);
-      return [file, shard, scriptOf(step)] as const;
-    });
-    expect(jobOf('metrics-quick')).not.toContain('continue-on-error');
+      expect(jobOf(name)).not.toContain('continue-on-error');
+      const steps = stepsOf(name);
+      const install = steps.filter((s) => linesOf(s).includes('- id: install'));
+      expect(install, name).toHaveLength(1);
+      expect(linesOf(install[0]!)).toContain('npm ci');
+      // After the shard's own files, and in metrics-quick after the record upload, which a red step before it would skip.
+      const own = steps.findIndex((s) => /\.github\/scripts\/\w+\.mjs run "\$SHARD"/.test(s));
+      const first = steps.findIndex((s) => s.includes('--project integration '));
+      expect(own).toBeGreaterThan(0);
+      expect(first).toBeGreaterThan(Math.max(own, steps.findIndex((s) => s.includes('actions/upload-artifact@'))));
+    }
+    for (const { file, quick, unit } of MOVED) {
+      expect(integration).toContain(file);
+      expect(Object.keys(METRIC_SHARDS)).toContain(quick);
+      expect(Object.keys(SHARDS)).toContain(unit);
+      for (const [name] of JOBS) expect(jobOf(name).split(`--project integration ${file} `), `${file}: one step of ${name} names it`).toHaveLength(2);
+      expect(CI.split(`--project integration ${file} `), `${file}: and no other job's`).toHaveLength(3);
+    }
     const tmp = mkdtempSync(join(tmpdir(), 'moved-step-'));
     try {
       writeFileSync(join(tmp, 'npx'), '#!/bin/bash\nprintf "%s\\n" "$@" > "$ARGS"\nexit "${RED:-0}"\n', { mode: 0o755 });
       const spawnStep = (script: string, env: Record<string, string>): ReturnType<typeof spawnSync> =>
         spawnSync('bash', ['-e', '-c', script], { cwd: ROOT, env: { PATH: `${tmp}:${process.env.PATH}`, RUNNER_TEMP: tmp, ARGS: join(tmp, 'args'), ...env }, encoding: 'utf8' });
+      const memo = new Map<string, { arch: boolean; files: string[] }>();
       /** The integration files a step's vitest run takes, by its projects and its file filters (none: every file). */
       const ran = (script: string, env: Record<string, string>): { arch: boolean; files: string[] } => {
+        const key = JSON.stringify([script, env]);
+        const known = memo.get(key);
+        if (known !== undefined) return known;
         const r = spawnStep(script, env);
         expect(r.status, String(r.stderr)).toBe(0);
         const argv = readFileSync(join(tmp, 'args'), 'utf8').trimEnd().split('\n');
@@ -950,34 +973,73 @@ case " $RED " in *" $name "*) exit 3 ;; esac
         const filters = argv.slice(2).filter((a, i, l) => !a.startsWith('--') && l[i - 1] !== '--project');
         const taken = (f: string): boolean => filters.length === 0 || filters.some((x) => f.includes(x));
         if (projects.includes('integration') && projects.length > 1) expect(projects).toContain('integration-serial');
-        return { arch: projects.includes('arch') && taken('test/arch/any.test.ts'), files: projects.includes('integration') ? integration.filter(taken) : [] };
+        const out = { arch: projects.includes('arch') && taken('test/arch/any.test.ts'), files: projects.includes('integration') ? integration.filter(taken) : [] };
+        memo.set(key, out);
+        return out;
       };
-      /** The files `check` runs beside a matrix, and those the matrix' jobs do. */
-      const runOf = (split: readonly string[], docsOnly: boolean): string[] => {
-        const inCheck = ran(scriptOf(check), { DOCS_ONLY: String(docsOnly), SPLIT_SHARDS: JSON.stringify(split) });
+      const ifOf = (text: string, indent: string): string | undefined => new RegExp(`^${indent}if: (.+)$`, 'm').exec(text)?.[1];
+      /** The integration files shard `shard` of job `name` runs, each step's `if:` read, in the state its steps before left. */
+      const inShard = (name: string, shard: string, outputs: Record<string, string>, { install = 'success', cancelled = false } = {}): string[] => {
+        const steps: Record<string, { outcome: string }> = { install: { outcome: install } };
+        const files: string[] = [];
+        for (const step of stepsOf(name).filter((s) => s.includes('integration.json'))) {
+          const condition = ifOf(step, ' {6}(?:- | {2})');
+          // Also after a red shard, as `check` would have run it: with no status function, GitHub adds `success()`.
+          expect(condition).toContain('!cancelled()');
+          const on = holds(condition, { outputs, shard, steps, cancelled });
+          const id = /^ {8}id: (\w+)$/m.exec(step)?.[1];
+          if (id !== undefined) steps[id] = { outcome: on ? 'success' : 'skipped' };
+          if (step.includes('--project integration ')) {
+            if (on) files.push(...ran(scriptOf(step), {}).files);
+          } else if (install === 'success') expect(on, `${name} ${shard}: its slowest tests listed`).toBe(files.length > 0);
+        }
+        return files;
+      };
+      const outputsOf = (split: readonly string[], unit: readonly string[], docsOnly: boolean): Record<string, string> =>
+        ({ docs_only: String(docsOnly), split_shards: JSON.stringify(split), unit_shards: JSON.stringify(unit) });
+      /** Every integration file a push runs, with the job that does. */
+      const runsOf = (split: readonly string[], unit: readonly string[], docsOnly: boolean): string[] => {
+        const outputs = outputsOf(split, unit, docsOnly);
+        const inCheck = ran(scriptOf(check), { DOCS_ONLY: outputs.docs_only!, SPLIT_SHARDS: outputs.split_shards!, UNIT_SHARDS: outputs.unit_shards! });
         expect(inCheck.arch).toBe(true);
-        const inShards = docsOnly ? [] : steps.flatMap(([file, shard, script]) => {
-          if (!split.includes(shard)) return [];
-          const { files } = ran(script, {});
-          expect(files).toEqual([file]);
-          return files;
-        });
-        return [...inCheck.files, ...inShards].sort();
+        return [
+          ...inCheck.files.map((f) => `${f} in check`),
+          ...JOBS.flatMap(([name, list]) => (holds(ifOf(jobOf(name), ' {4}'), { outputs })
+            ? (JSON.parse(outputs[list]!) as string[]).flatMap((shard) => inShard(name, shard, outputs).map((f) => `${f} in ${shard}`)) : [])),
+        ].sort();
       };
-      const push = (selected: 'all' | string[], docsOnly = false): string[] =>
-        runOf(matrixOf(METRIC_SHARDS, selected, onDiskMetrics, 'split'), docsOnly);
-      // A full pass; no metric file; the caves' alone (both shards); the waterfalls' (the second alone); each metric file alone.
-      for (const selected of ['all', [], ['test/metrics/caves.metric.ts'], ['test/metrics/waterfalls.metric.ts'], ...onDiskMetrics.map((f) => [f])] as const) {
-        expect(push(selected as 'all' | string[]), String(selected)).toEqual(integration);
+      /** The rule: every file once, a moved one in the first of its three places the push has. */
+      const ruleOf = (split: readonly string[], unit: readonly string[]): string[] => integration.map((f) => {
+        const m = MOVED.find(({ file }) => file === f);
+        const shard = m === undefined ? undefined : split.includes(m.quick) ? m.quick : unit.includes(m.unit) ? m.unit : undefined;
+        return `${f} in ${shard ?? 'check'}`;
+      }).sort();
+      const splits: string[][] = [
+        // Neither quick shard, each alone, both, and the shards whose names hold theirs.
+        [], ['caves'], ['waterfalls-caves-slice-1'], ['caves', 'waterfalls-caves-slice-1'], ['caves-presets-params', 'waterfalls-light-slice-0'],
+        // A full pass, and each metric file alone.
+        ...(['all', ...onDiskMetrics.map((f) => [f])] as const).map((s) => matrixOf(METRIC_SHARDS, s as 'all' | string[], onDiskMetrics, 'split')),
+      ];
+      // Neither unit shard, each alone, both, the others, all.
+      const units = [[], ['heavy-a'], ['heavy-b'], ['heavy-a', 'heavy-b'], ['heavy-c', 'liveness', 'rest'], Object.keys(SHARDS)];
+      for (const split of splits) {
+        for (const unit of units) {
+          expect(runsOf(split, unit, false), `${split} | ${unit}`).toEqual(ruleOf(split, unit));
+          // Docs-only: no integration file, though a docs change may select a unit file of a heavy shard.
+          expect(runsOf(split, unit, true), `docs-only, ${split} | ${unit}`).toEqual([]);
+        }
       }
-      // Any matrix: neither shard, each alone, both, and the shards whose names hold theirs.
-      for (const split of [[], ['caves'], ['waterfalls-caves-slice-1'], ['caves', 'waterfalls-caves-slice-1'], ['caves-presets-params', 'waterfalls-light-slice-0']]) {
-        expect(runOf(split, false), String(split)).toEqual(integration);
+      for (const { file, quick, unit } of MOVED) {
+        for (const [name, shard, split] of [['metrics-quick', quick, [quick]], ['unit', unit, []]] as const) {
+          const outputs = outputsOf(split, [unit], false);
+          expect(inShard(name, shard, outputs)).toEqual([file]);
+          // Not without the packages, where `npx` would fetch vitest, nor in a cancelled run.
+          expect(inShard(name, shard, outputs, { install: 'failure' }), `${file} in ${shard}, npm ci failed`).toEqual([]);
+          expect(inShard(name, shard, outputs, { cancelled: true }), `${file} in ${shard}, cancelled`).toEqual([]);
+          const step = stepsOf(name).find((s) => s.includes(`--project integration ${file} `))!;
+          expect(spawnStep(scriptOf(step), { RED: '1' }).status, `${file} red in ${shard}`).toBe(1);
+        }
       }
-      // Docs-only: no integration file, as before.
-      expect(push([], true)).toEqual([]);
-      expect(push('all', true)).toEqual([]);
-      for (const [file, , script] of steps) expect(spawnStep(script, { RED: '1' }).status, `${file} red`).toBe(1);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

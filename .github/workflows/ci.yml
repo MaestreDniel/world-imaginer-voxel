@@ -131,10 +131,11 @@ jobs:
           exit "$red"
       # The docs-only path runs arch (its master spec, governance and threshold-log tests read the docs) and skips
       # integration; the unit shards run on both paths, each only its selected files (a docs change selects the unit
-      # files that declare a read of it, uiSmoke.test.ts and reviewSlices.test.ts say; SP7d D22). `caveSavedWorld.test.ts`
-      # runs in the quick shard `caves` and `loadRun.test.ts` in `waterfalls-caves-slice-1`, each whenever the matrix holds
-      # its shard, and here otherwise (SP7f §10): never in both, never in neither. The other files are named, as vitest
-      # ignores `--exclude` for a project that sets its own `exclude`. Projected on an EPYC 7763 without the two: 4:35.
+      # files that declare a read of it, uiSmoke.test.ts and reviewSlices.test.ts say; SP7d D22). Two integration files run
+      # in exactly one of three places (SP7f §10; SP7e §16.1): the quick shard, when its matrix holds it (`caves` for
+      # `caveSavedWorld.test.ts`, `waterfalls-caves-slice-1` for `loadRun.test.ts`); else the unit shard, when that matrix
+      # does (`heavy-a`, `heavy-b`); else here. The other files are named, as vitest ignores `--exclude` for a project that
+      # sets its own `exclude`. On an EPYC 7763 the job read 4:38 without the two and 5:49 with both.
       - name: vitest arch and integration
         run: |
           projects=(--project arch)
@@ -142,8 +143,8 @@ jobs:
           if [ "$DOCS_ONLY" != true ]; then
             projects+=(--project integration --project integration-serial)
             moved=()
-            if [[ "$SPLIT_SHARDS" == *'"caves"'* ]]; then moved+=(! -name caveSavedWorld.test.ts); fi
-            if [[ "$SPLIT_SHARDS" == *'"waterfalls-caves-slice-1"'* ]]; then moved+=(! -name loadRun.test.ts); fi
+            if [[ "$SPLIT_SHARDS" == *'"caves"'* || "$UNIT_SHARDS" == *'"heavy-a"'* ]]; then moved+=(! -name caveSavedWorld.test.ts); fi
+            if [[ "$SPLIT_SHARDS" == *'"waterfalls-caves-slice-1"'* || "$UNIT_SHARDS" == *'"heavy-b"'* ]]; then moved+=(! -name loadRun.test.ts); fi
             if [ "${#moved[@]}" != 0 ]; then
               mapfile -t files < <(find test/integration -name '*.test.ts' "${moved[@]}" | sort)
               files+=(test/arch/)
@@ -153,6 +154,7 @@ jobs:
         env:
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           SPLIT_SHARDS: ${{ needs.changes.outputs.split_shards }}
+          UNIT_SHARDS: ${{ needs.changes.outputs.unit_shards }}
           GOVERNANCE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       - if: ${{ !cancelled() }}
         run: node .github/scripts/slowest.mjs --title "Slowest test files (check)" "$RUNNER_TEMP/vitest.json"
@@ -162,7 +164,8 @@ jobs:
   # R30; a fifth again since SP7d Task 27e, in the job metrics-fast frees) plus the catch-all `rest`, so a new unit file
   # always runs; its `check` (the `check` job) fails unless the shards cover the project's files exactly once. On both
   # paths, each shard running its selected files (skipped when none is selected, SP7d D22); no build (vitest transpiles;
-  # the typecheck stays in `check`) and no cache (only the metrics jobs cache).
+  # the typecheck stays in `check`) and no cache (only the metrics jobs cache). `heavy-a` and `heavy-b` also run the two
+  # integration files of `check` whose metrics-quick shard the push does not hold (SP7e §16.1).
   unit:
     needs: changes
     if: needs.changes.outputs.unit_shards != '[]'
@@ -178,7 +181,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - run: |
+      - id: install
+        run: |
           echo "nproc=$(nproc) $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"
           npm ci
       - run: node .github/scripts/unitShards.mjs run "$SHARD" "$RUNNER_TEMP/vitest.json"
@@ -187,6 +191,24 @@ jobs:
           SELECTED_FILES: ${{ needs.changes.outputs.selected_unit }}
       - if: ${{ !cancelled() }}
         run: node .github/scripts/slowest.mjs --title "Slowest test files (unit $SHARD)" "$RUNNER_TEMP/vitest.json"
+        env:
+          SHARD: ${{ matrix.shard }}
+      # Two integration files of `check`, each here when the push does not hold its metrics-quick shard, and `check` leaves
+      # it out exactly when one of the two matrices holds its shard (SP7e §16.1): alone after the unit files, also after a
+      # red one but not after a failed `npm ci`, as in metrics-quick. Never on the docs-only path, where a docs change may
+      # select a unit file of these shards.
+      - name: caveSavedWorld, an integration file of `check`
+        id: cave_saved_world
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && needs.changes.outputs.docs_only != 'true' && matrix.shard == 'heavy-a' && !contains(fromJSON(needs.changes.outputs.split_shards), 'caves') }}
+        run: |
+          npx vitest run --project integration test/integration/caveSavedWorld.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/integration.json"
+      - name: loadRun, an integration file of `check`
+        id: load_run
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && needs.changes.outputs.docs_only != 'true' && matrix.shard == 'heavy-b' && !contains(fromJSON(needs.changes.outputs.split_shards), 'waterfalls-caves-slice-1') }}
+        run: |
+          npx vitest run --project integration test/integration/loadRun.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/integration.json"
+      - if: ${{ !cancelled() && (steps.cave_saved_world.outcome != 'skipped' || steps.load_run.outcome != 'skipped') }}
+        run: node .github/scripts/slowest.mjs --tests --title "Slowest tests (integration in unit $SHARD)" "$RUNNER_TEMP/integration.json"
         env:
           SHARD: ${{ matrix.shard }}
 
@@ -292,10 +314,10 @@ jobs:
         run: node .github/scripts/slowest.mjs --tests --title "Slowest test files (metrics-quick $SHARD)" "$RUNNER_TEMP/vitest.json"
         env:
           SHARD: ${{ matrix.shard }}
-      # Two integration files of `check`, which leaves each out exactly when this matrix holds its shard (SP7f §10), in the
-      # two shards with room, alone after the metrics and the upload: a red one reddens the job (and `ci-ok`, the merge
-      # skipped) with the record already handed over. Also after a red shard, but not after a failed `npm ci`, where npx
-      # would fetch vitest from the registry.
+      # Two integration files of `check`, here whenever this matrix holds their shard (SP7f §10; without it, in a unit shard
+      # or in `check`, SP7e §16.1), in the two shards with room, alone after the metrics and the upload: a red one reddens
+      # the job (and `ci-ok`, the merge skipped) with the record already handed over. Also after a red shard, but not after
+      # a failed `npm ci`, where npx would fetch vitest from the registry.
       - name: caveSavedWorld, an integration file of `check`
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.shard == 'caves' }}
         run: |
