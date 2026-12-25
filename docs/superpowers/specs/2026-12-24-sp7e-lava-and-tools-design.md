@@ -393,7 +393,7 @@ Today a take never changes the hotbar: the empty bucket stays empty, and on perm
 - **Small fluid:** the page must learn how many eighths the take gathered. The plan says how the reply carries it.
 - **The change is made when the reply arrives**, in the slot that made the take, and only if that slot still holds the empty bucket.
 - **A held button stops there.** With "Hold mouse button to repeat" on, the next repeat would pour the fluid straight back.
-- **Pouring (proposal, told to the user on 2026-12-25).** A bucket filled in the world goes back to empty when it is poured, so taking and pouring can go on without the palette. The palette's buckets never run out, as today. The slot keeps a mark for it, which an older build reads as a plain full bucket. *The other choices:* every bucket empties when poured, or none does.
+- **Pouring (the user's, 2026-12-25: "Sigue con a como estaba escrito").** A bucket filled in the world goes back to empty when it is poured, so taking and pouring can go on without the palette. The palette's buckets never run out, as today. The slot keeps a mark for it, which an older build reads as a plain full bucket. *The other choices:* every bucket empties when poured, or none does.
 - Undo and redo change the world, never the hotbar.
 
 ## 8. The current's push
