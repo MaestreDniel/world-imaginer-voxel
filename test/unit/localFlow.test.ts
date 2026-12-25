@@ -488,10 +488,21 @@ describe('the proof (SP7f spec §7.2): permanent water feeds only while permanen
     expect(Math.min(seen.woken, seen.held)).toBeGreaterThan(300);
   });
 
-  test('300 random worlds (seed 4242), 6 random edits each: all rest, no stream runs without a source, and the small water is conserved', () => {
+  /**
+   * One sample in three tests: whole, it took 38.9 s on CI's slowest runner, over the unit project's 30. The worlds come
+   * from one stream of draws, and what is drawn hangs on the worlds before, so no part can start further on: `upTo` runs
+   * every world not run yet, and a part run alone runs those of the parts before it too.
+   */
+  describe('300 random worlds (seed 4242), 6 random edits each: all rest, no stream runs without a source, and the small water is conserved', () => {
     const draw = xorshift(4242);
     const seen = { edits: 0, changed: 0 };
-    for (let n = 0; n < 300; n++) {
+    /** The worlds run so far. */
+    let done = 0;
+    /** The first world that failed: the parts after it fail with it, since their worlds follow from its. */
+    let failure: { readonly error: unknown } | null = null;
+
+    /** World `n`: made, edited, run to rest and read. */
+    const runWorld = (n: number): void => {
       const w = randomWorld(draw);
       const t = new Run(w, RANDOM_VOXELS);
       const name = `world ${n}`;
@@ -508,9 +519,25 @@ describe('the proof (SP7f spec §7.2): permanent water feeds only while permanen
       expect(w.finiteEighths() + t.sim.absorbed, `${name}: the small water`).toBe(t.eighths + t.edited);
       expect(t.sim.missing, name).toBe(0);
       seen.changed += t.changedPermanent().length;
-    }
-    expect(seen.edits).toBe(1800);
-    expect(seen.changed).toBeGreaterThan(300);
+    };
+    /** Runs the worlds not run yet below `end`; throws the first failure again. */
+    const upTo = (end: number): void => {
+      if (failure !== null) throw failure.error;
+      try {
+        for (; done < end; done++) runWorld(done);
+      } catch (error) {
+        failure = { error };
+        throw error;
+      }
+    };
+
+    test('worlds 0 to 99', () => upTo(100));
+    test('worlds 100 to 199', () => upTo(200));
+    test('worlds 200 to 299, and what the sample holds', () => {
+      upTo(300);
+      expect(seen.edits).toBe(1800);
+      expect(seen.changed).toBeGreaterThan(300);
+    });
   });
 });
 
