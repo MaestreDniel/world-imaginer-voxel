@@ -415,11 +415,11 @@ export function editAccepts(e: Edit, current: number, generated: number): boolea
  * - **A `looseFluid` set** (a click, D8): with s the new state and c `current`'s, which is `expect`'s, the loose rule
  *   (§6.2): a **break** (s air, c not) writes air holding `current`'s fluid when c's `FLUID_MODE` is `hold`, else none;
  *   a **place** (c air, s not) by s's `FLUID_MODE`: `block` clears the fluid, `hold` keeps `current`'s, `displace` is
- *   refused where `current` holds fluid and else holds none; a **bucket** (s equals c) writes `value`'s
- *   fluid, finite when it is water, except that water poured where `current` already holds water leaves `current` as it
- *   is (a bucket aimed at water never turns the sea finite); the lava bucket writes its fluid byte as before (§6.4: unchanged); the empty bucket's take (`bucket: 'take'`, §6.4) writes c
- *   with no fluid, refused where `current` holds none (the water left since the click; its class is `validate`'s). Any
- *   other change of state is refused.
+ *   refused where `current` holds fluid and else holds none; a **bucket** (s equals c) writes `value`'s fluid, finite
+ *   when it is water, except that water poured where `current` already holds water leaves `current` as it is (a bucket
+ *   aimed at water never turns the sea finite); the lava bucket writes its fluid byte as before (§6.4: unchanged); the
+ *   empty bucket's take (`bucket: 'take'`, §6.4) writes c with no fluid, refused where `current` holds none (the water
+ *   left since the click; its class is `validate`'s). Any other change of state is refused.
  */
 export function editedValue(e: Edit, current: number, generated: number): number {
   if (!editAccepts(e, current, generated)) return -1;
