@@ -56,6 +56,8 @@ import {
   caveShotQuery, nightSurfaceQuery, SHOT_RD, STREAM_SETTLED, OVERLAY_CLOSED, OVERLAY_SHOWN,
 } from '../tools/uiSmoke';
 import { EXAMPLE_IDS } from '../harness/caveMetrics';
+import { applyScenarioEdit, createScenarioSim } from '../harness/simScenarios';
+import { createSimWorld } from '../harness/simWorld';
 import { createDensityContext } from '../../src/gen/density/context';
 import { aquiferOf } from '../../src/gen/fluids/aquifer';
 import { terrainSolidAt } from '../../src/gen/fluids/solidAt';
@@ -1476,12 +1478,43 @@ describe('UI smoke test: the saved-world steps (SP5b spec §6.5)', () => {
     const ladders = house.filter((v) => v >>> 8 === SELECT_STATE.ladderSouth);
     expect(ladders.map((v) => v & 255).sort()).toEqual([0, SMOKE_WATER_SOURCE]);
     expect(house.filter((v) => (v & 255) !== 0)).toHaveLength(1);
+    // Each ladder's support: the block north of it; the wet one's cell closed below and on its four sides, in the house.
+    const solid = new Set<number>([SELECT_STATE.planks, SELECT_STATE.logX]);
+    for (const [i, v] of house.entries()) {
+      if (v >>> 8 !== SELECT_STATE.ladderSouth) continue;
+      const x = i % w, z = Math.floor(i / w) % d, y = Math.floor(i / (w * d));
+      expect(solid.has(at(x, y, z - 1) >>> 8), `the ladder at ${x},${y},${z}`).toBe(true);
+      if ((v & 255) === 0) continue;
+      expect([x > 0, x < w - 1, y > 0, z > 0, z < d - 1], 'the wet ladder\'s walls are the house\'s own').toEqual([true, true, true, true, true]);
+      for (const c of [at(x, y - 1, z), at(x - 1, y, z), at(x + 1, y, z), at(x, y, z + 1)]) expect(solid.has(c >>> 8), `a wall of ${x},${y},${z}`).toBe(true);
+    }
     // The tool's turn is the clipboard model's (`turnClipboard`, SP5c spec §2.6).
     const c = { w, h, d, values: Uint32Array.from(house) };
     const t = turnClipboard(c, 1);
     expect(turnHouse(house)).toEqual([...t.values]);
     expect([t.w, t.h, t.d]).toEqual([d, h, w]);
     expect(turnHouse(house).filter((v) => v >>> 8 === SELECT_STATE.logX)).toHaveLength(0);
+  });
+
+  test.each([['as built', 0], ['turned once', 1]] as const)('`select`: the house %s, pasted, keeps every value while its woken water runs and once it rests: its Ctrl+C is the same at any time (SP7e spec §6.1)', (_, turns) => {
+    const { w, h, d } = SELECT_HOUSE;
+    const values = turns === 0 ? selectHouse() : turnHouse(selectHouse());
+    const [sw, sd] = turns === 0 ? [w, d] : [d, w];
+    const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR));
+    const sim = createScenarioSim({ name: 'selectHouse', world, edits: [], seeds: [], meta: { box: [0, 0, 0, 0, 0, 0] } });
+    // Once on the ground, once 6 above it, as the step's paste and its floating copy.
+    for (const [x0, y0, z0] of [[-2, 1, -2], [6, 7, 6]] as const) {
+      const cells = values.map((v, i) => ({ x: x0 + (i % sw), y: y0 + Math.floor(i / (sw * sd)), z: z0 + (Math.floor(i / sw) % sd), v }));
+      for (const { x, y, z, v } of cells) applyScenarioEdit(world, sim, { x, y, z, op: 'set', value: v, expect: world.value(x, y, z), still: true, tool: true });
+      expect(sim.pendingCount(), 'the paste wakes the ladder\'s water').toBeGreaterThan(0);
+      for (let t = 0; t < 400 && sim.pendingCount() > 0; t++) {
+        sim.tick();
+        // The clipboard stores water with bit 7 cleared (SP7c D37).
+        expect(cellsHash(cells.map(({ x, y, z }) => (world.value(x, y, z) & ~FLUID_FINITE) >>> 0)), `at y ${y0}, tick ${t + 1}`).toBe(cellsHash(values));
+      }
+      expect(sim.pendingCount()).toBe(0);
+    }
+    expect(world.finiteEighths(), 'no water left the two houses').toBe(16);
   });
 
   test('`select`: the clipboard hash is the page hook\'s (`clipboardHash`: FNV-1a 64 over the values, 4 bytes little-endian each)', () => {
@@ -1684,9 +1717,20 @@ describe('UI smoke test: SP5c\'s `menus` and `modify` notes and its review scree
     const states = house.map((v) => v >>> 8);
     expect(standingHash(states)).toBe(cellsHash(states.map((s) => (s << 8) >>> 0)));
     expect(standingHash(states)).not.toBe(cellsHash(house));
-    // The two hashes the page gave (task-45b-report.md §6): built (the old want) and one water step later (its got).
-    expect(cellsHash(house)).toBe('c1d412f16fbc7e2c');
-    expect(standingHash(states)).toBe('a0cdf62d9ce4fedc');
+    // The sim's own word for it, the house set as the hook sets it: the water recedes though its cell is closed (SP7e).
+    const { w, h, d } = SELECT_HOUSE;
+    const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR));
+    const sim = createScenarioSim({ name: 'shotHouse', world, edits: [], seeds: [], meta: { box: [0, 0, 0, 0, 0, 0] } });
+    const cells = house.map((v, i) => ({ x: i % w, y: 1 + Math.floor(i / (w * d)), z: Math.floor(i / w) % d, v }));
+    for (const { x, y, z, v } of cells) applyScenarioEdit(world, sim, { x, y, z, op: 'set', value: v, expect: world.value(x, y, z) });
+    const read = (): string => cellsHash(cells.map(({ x, y, z }) => world.value(x, y, z)));
+    expect(read()).toBe(cellsHash(house));
+    for (let t = 0; t < 400 && sim.pendingCount() > 0; t++) sim.tick();
+    expect(sim.pendingCount()).toBe(0);
+    expect(read()).toBe(standingHash(states));
+    // The two hashes: built, and as it stands (the page's Ctrl+C gave the second in SP7e's run of the smoke).
+    expect(cellsHash(house)).toBe('9c80581436507fdc');
+    expect(standingHash(states)).toBe('3237fdb5f4ac5d4c');
   });
 
   test('the shots\' three sites stand side by side in front of the camera at any yaw, apart from each other and from the `select` step\'s', () => {
