@@ -2,22 +2,26 @@
  * The ghost's mesh (SP5c spec §6.2, §6.4, D11, D25): `render/ghost.ts` meshes the clipboard cell by cell (16³) through
  * the section mesher, sliced on an injected clock, into one geometry uploaded once, and places it by its matrix. No
  * WebGL: the material system builds without a context, and the geometry is read as three holds it. The replaced-cell
- * overlay (§6.3) is read through its instance matrices.
+ * overlay (§6.3) is read through its instance matrices. Its fluids (SP7e spec §13) are a mesh of their own, built in the
+ * same slices.
  */
 import * as v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { Matrix4, Quaternion, Vector3, type BufferAttribute, type MeshBasicMaterial } from 'three';
+import { FrontSide, Matrix4, Quaternion, Vector3, type BufferAttribute, type MeshBasicMaterial } from 'three';
 import { describe, expect, test } from 'vitest';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
 import {
-  GHOST_MAX_QUADS, GHOST_SLICE_MS, REPLACED_GROW, REPLACED_MAX, REPLACED_OPACITY, createGhost, createReplacedOverlay, type Ghost,
+  GHOST_FLUID_OPACITY, GHOST_MAX_QUADS, GHOST_SLICE_MS, REPLACED_GROW, REPLACED_MAX, REPLACED_OPACITY, createGhost, createReplacedOverlay,
+  type Ghost,
 } from '../../src/render/ghost';
 import { createMaterialSystem } from '../../src/render/materials/index';
 import { GHOST_ORDER, REFUSED_RED, VOLUME_DIM_ORDER } from '../../src/render/selection';
 import { createFlatColorArray } from '../../src/render/textureArray';
+import { FLUID_LAVA, LAVA_SOURCE, packFluid } from '../../src/world/blocks/fluid';
 import { AIR, GLASS, REGISTRY, STONE } from '../../src/world/blocks/index';
 
 const WALL_TORCH = REGISTRY.parseStateKey('wall_torch[facing=north]');
+const LADDER = REGISTRY.parseStateKey('ladder[facing=north]');
 const SOLID = PACK_LAYOUT.solid;
 const layerOf = (word: number): number => (word >>> SOLID.layer.offset) & 0x3FF;
 const frameOf = (word: number): number => (word >>> SOLID.frame.offset) & 1;
@@ -38,6 +42,11 @@ function buildAll(g: Ghost): void {
 
 function quadsOf(g: Ghost): number {
   const p = g.object.geometry.getAttribute('position') as BufferAttribute | undefined;
+  return p === undefined ? 0 : p.count / 4;
+}
+
+function fluidQuads(g: Ghost): number {
+  const p = g.fluids.geometry.getAttribute('position') as BufferAttribute | undefined;
   return p === undefined ? 0 : p.count / 4;
 }
 
@@ -116,7 +125,7 @@ describe('the ghost\'s mesh (SP5c spec §6.2, D25)', () => {
     g.dispose();
   });
 
-  test('fluids are not meshed: a water cell is air to the ghost, and glass shows its face beside it', () => {
+  test('the blocks\' mesh takes no fluid: a water cell is air to the ghost, and glass shows its face beside it', () => {
     const g = createGhost(materials());
     const v = clip(2, 1, 1, (x) => (x === 0 ? GLASS : AIR));
     v[1] = (AIR << 8) | 16; // a water source
@@ -125,6 +134,7 @@ describe('the ghost\'s mesh (SP5c spec §6.2, D25)', () => {
     expect(quadsOf(g)).toBe(6);
     const data = g.object.geometry.getAttribute('data') as BufferAttribute;
     for (let i = 0; i < data.count; i++) expect(layerOf(data.getX(i))).toBe(GLASS);
+    expect(fluidQuads(g)).toBe(6);
     g.dispose();
   });
 
@@ -279,6 +289,112 @@ describe('the ghost\'s mesh (SP5c spec §6.2, D25)', () => {
         }
       }
     }
+    g.dispose();
+  });
+});
+
+describe('the ghost\'s fluids (SP7e spec §13)', () => {
+  const WATER = (AIR << 8) | 16;
+  /** A clipboard of whole values. */
+  const cells = (w: number, h: number, d: number, at: (x: number, y: number, z: number) => number): Uint32Array => {
+    const v = new Uint32Array(w * h * d);
+    for (let y = 0; y < h; y++) for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) v[(y * d + z) * w + x] = at(x, y, z);
+    return v;
+  };
+  const built = (w: number, h: number, d: number, v: Uint32Array): Ghost => {
+    const g = createGhost(materials());
+    g.setClipboard(w, h, d, v);
+    buildAll(g);
+    expect(g.build).toBe('ready');
+    return g;
+  };
+  /** The highest y of the fluids' corners, in blocks. */
+  const top = (g: Ghost): number => {
+    const p = g.fluids.geometry.getAttribute('position') as BufferAttribute;
+    let y = 0;
+    for (let i = 0; i < p.count; i++) y = Math.max(y, p.getY(i));
+    return y / 72;
+  };
+
+  test('a clipboard of fluid only is drawn: a 4 × 1 × 3 slab of water, its outer faces at 8/9', () => {
+    const g = built(4, 1, 3, cells(4, 1, 3, () => WATER));
+    expect(fluidQuads(g)).toBe(2 * (4 * 3 + 4 + 3));
+    expect(top(g)).toBeCloseTo(8 / 9, 12);
+    expect(quadsOf(g)).toBe(0);
+    g.place(0, 64, 0, 0);
+    expect(g.fluids.visible).toBe(true);
+    g.hide();
+    expect(g.fluids.visible).toBe(false);
+  });
+  test('heights: lava at 4/8 stands 4/9 high, water under water and under a full block 1', () => {
+    expect(top(built(1, 1, 1, cells(1, 1, 1, () => (AIR << 8) | packFluid(FLUID_LAVA, 4))))).toBeCloseTo(4 / 9, 12);
+    const deep = built(1, 2, 1, cells(1, 2, 1, () => WATER));
+    expect([fluidQuads(deep), top(deep)]).toEqual([10, expect.closeTo(1 + 8 / 9, 12)]);
+    expect(top(built(1, 2, 1, cells(1, 2, 1, (_x, y) => (y === 0 ? WATER : STONE << 8))))).toBe(1);
+  });
+  test('water beside lava: both faces drawn, each in its tint', () => {
+    const g = built(2, 1, 1, cells(2, 1, 1, (x) => (x === 0 ? WATER : (AIR << 8) | LAVA_SOURCE)));
+    expect(fluidQuads(g)).toBe(12);
+    const c = g.fluids.geometry.getAttribute('color') as BufferAttribute;
+    expect(new Set(Array.from({ length: c.count }, (_, i) => [c.getX(i), c.getY(i), c.getZ(i)].map((v) => Math.round(v * 255)).join())).size).toBe(2);
+  });
+  test('a waterlogged ladder: its boxes in the blocks\' mesh, its water in the fluids\'', () => {
+    const g = built(1, 1, 1, cells(1, 1, 1, () => (LADDER << 8) | 16));
+    expect(quadsOf(g)).toBeGreaterThan(0);
+    expect(fluidQuads(g)).toBe(6);
+  });
+  test('no fluid: nothing to draw, also when placed', () => {
+    const g = built(1, 1, 1, cells(1, 1, 1, () => STONE << 8));
+    g.place(0, 64, 0, 0);
+    expect([g.object.visible, g.fluids.visible, fluidQuads(g)]).toEqual([true, false, 0]);
+  });
+  test('the fluids turn and move with the blocks', () => {
+    const g = built(5, 2, 3, cells(5, 2, 3, () => WATER));
+    for (let q = 0; q < 4; q++) {
+      g.place(100, 64, -40, q);
+      expect(g.fluids.position.toArray()).toEqual(g.object.position.toArray());
+      expect(g.fluids.rotation.y).toBe(g.object.rotation.y);
+      expect(g.fluids.scale.x).toBe(1 / 72);
+    }
+  });
+  test('a 64³ box of water is built in the slices the blocks take: 4 cells each at 0.3 ms a cell', () => {
+    const g = createGhost(materials());
+    g.setClipboard(64, 64, 64, cells(64, 64, 64, () => WATER));
+    let t = 0;
+    const now = (): number => (t += 0.3);
+    let steps = 0;
+    while (g.build === 'building') { g.step(now); steps++; }
+    expect([g.build, steps, fluidQuads(g)]).toEqual(['ready', 16, 6 * 64 * 64]);
+  });
+  test('both kinds count in the limit: single cells of water apart from each other end `tooMany`', () => {
+    const g = createGhost(materials());
+    g.setClipboard(64, 64, 64, cells(64, 64, 64, (x, y, z) => ((x + y + z) % 2 === 0 ? WATER : AIR << 8)));
+    buildAll(g);
+    expect([g.build, fluidQuads(g), g.fluids.visible]).toEqual(['tooMany', 0, false]);
+  });
+  test('the material and the geometry: see-through and unlit, every quad\'s front outward, bounds of the whole box', () => {
+    const g = built(1, 1, 1, cells(1, 1, 1, () => WATER));
+    const m = g.fluids.material as MeshBasicMaterial;
+    expect(GHOST_FLUID_OPACITY).toBe(0.5);
+    expect([m.name, m.vertexColors, m.transparent, m.opacity, m.depthWrite, m.side]).toEqual(['ghostFluids', true, true, 0.5, false, FrontSide]);
+    expect(g.fluids.renderOrder).toBe(GHOST_ORDER);
+    const geo = g.fluids.geometry;
+    const pos = geo.getAttribute('position') as BufferAttribute;
+    const color = geo.getAttribute('color') as BufferAttribute;
+    const index = geo.getIndex()!;
+    expect([pos.array.constructor, pos.itemSize, color.array.constructor, color.itemSize, color.normalized, index.array.constructor])
+      .toEqual([Uint16Array, 4, Uint8Array, 4, true, Uint32Array]);
+    expect([geo.boundingBox!.min.toArray(), geo.boundingBox!.max.toArray()]).toEqual([[0, 0, 0], [72, 72, 72]]);
+    const corner = (i: number): Vector3 => new Vector3().fromBufferAttribute(pos, index.getX(i));
+    const centre = new Vector3(36, 32, 36);
+    const normals = new Set<string>();
+    for (let t = 0; t < index.count; t += 3) {
+      const [a, b, c] = [corner(t), corner(t + 1), corner(t + 2)];
+      const n = b.clone().sub(a).cross(c.sub(a)).normalize();
+      expect(n.dot(a.sub(centre)), `triangle ${t / 3}`).toBeGreaterThan(0);
+      normals.add(n.toArray().map((v) => Math.round(v) + 0).join());
+    }
+    expect(normals.size).toBe(6);
     g.dispose();
   });
 });
