@@ -56,6 +56,7 @@ const editedReply = (id: number, added: Array<[number, number]>, removed: Array<
   dirty: new Float64Array([colKey(0, -2)]), entryAdded: keysOf(added), entryRemoved: keysOf(removed),
   refused: null, relightMs: 0.5, editMs: 1, limboMax: 0, subBatchMaxMs: 1, pending: 0,
   gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+  takenFluid: 0, takenEighths: 0,
 });
 const diffReply = (id: number, cx: number, cz: number, n: number) => ({
   type: 'diff', id, cx, cz, sy: new Uint8Array(n).fill(8), idx: new Uint16Array(n).map((_, k) => k), value: new Uint32Array(n).fill(1 << 8),
@@ -344,6 +345,7 @@ describe('the sim client (SP5a spec §2.1, §2.5)', () => {
     const gathering = (id: number, n: number) => ({
       ...editedReply(id, [], [], n),
       gathered: Int32Array.from([4, 70, -20]), gatheredPrev: Uint32Array.from([0xFFFFFFFF]), gatheredNext: Uint32Array.from([0xFFFFFFFF]),
+      takenFluid: 0, takenEighths: 0,
     });
     // A batch of one take may gather (SP7d spec §9.3, D23).
     const w1 = fakeSim();

@@ -809,7 +809,8 @@ describe('the sim worker\'s messages (SP5a spec §2.1)', () => {
   const edited = (o: Record<string, unknown> = {}) => ({
     type: 'edited', id: 4, prev: new Uint32Array(2), next: new Uint32Array(2), dirty: new Float64Array([colKey(0, -1)]),
     entryAdded: new Float64Array([colKey(0, -1)]), entryRemoved: new Float64Array([colKey(3, 2)]), refused: null, relightMs: 0.4, editMs: 1.2,
-    limboMax: 3979, subBatchMaxMs: 0.7, pending: 0, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), ...o,
+    limboMax: 3979, subBatchMaxMs: 0.7, pending: 0, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+    takenFluid: 0, takenEighths: 0, ...o,
   });
   const diff = (o: Record<string, unknown> = {}) => ({
     type: 'diff', id: 5, cx: 0, cz: -1, sy: new Uint8Array([8]), idx: new Uint16Array([4085]), value: new Uint32Array([1 << 8]), ...o,
@@ -1268,7 +1269,8 @@ describe('the bucket\'s take and the `permanent` refusal (SP7c spec §6.4, D6)',
   const edited = (o: Record<string, unknown> = {}) => ({
     type: 'edited', id: 4, prev: new Uint32Array([0xFFFFFFFF]), next: new Uint32Array([0xFFFFFFFF]), dirty: new Float64Array(0),
     entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 0, editMs: 0.5, limboMax: 0,
-    subBatchMaxMs: 0, pending: 0, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), ...o,
+    subBatchMaxMs: 0, pending: 0, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+    takenFluid: 0, takenEighths: 0, ...o,
   });
 
   test('`parseFromSim` accepts `edited` with `refused: \'permanent\'`', () => {
@@ -1285,6 +1287,13 @@ describe('the bucket\'s take and the `permanent` refusal (SP7c spec §6.4, D6)',
     expect(parseFromSim(edited({ gathered: new Int32Array(3), gatheredPrev: new Uint32Array(1), gatheredNext: new Uint32Array(2) }))).toBeNull();
     expect(parseFromSim(edited({ gathered: new Int32Array(24), gatheredPrev: new Uint32Array(8), gatheredNext: new Uint32Array(8) }))).toBeNull();
     expect(parseFromSim(edited({ gathered: new Uint32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) }))).toBeNull();
+  });
+
+  test('`parseFromSim` accepts what a take gave, a fluid type 0 … 2 and 0 … 8 eighths, and refuses any other (SP7e §7.7)', () => {
+    expect(parseFromSim(edited({ takenFluid: 1, takenEighths: 8 }))).not.toBeNull();
+    expect(parseFromSim(edited({ takenFluid: 2, takenEighths: 0 }))).not.toBeNull();
+    for (const takenFluid of [3, -1, 1.5, undefined]) expect(parseFromSim(edited({ takenFluid })), `takenFluid ${takenFluid}`).toBeNull();
+    for (const takenEighths of [9, -1, 2.5, undefined]) expect(parseFromSim(edited({ takenEighths })), `takenEighths ${takenEighths}`).toBeNull();
   });
 
   test('`parseToSim` accepts `bucket: \'take\'` and refuses `bucket: \'put\'`', () => {

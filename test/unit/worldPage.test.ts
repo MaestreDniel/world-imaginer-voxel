@@ -703,7 +703,7 @@ describe('createRdControl (SP4b spec §5, D18; Review Focus 5)', () => {
       heightAt: () => null,
       live: { set() {}, undo() {}, teleport: () => Promise.resolve(true), settled: () => true },
       edit: {
-        post: () => Promise.resolve({ ok: true, prev: new Uint32Array(0), next: new Uint32Array(0), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) }),
+        post: () => Promise.resolve({ ok: true, prev: new Uint32Array(0), next: new Uint32Array(0), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 }),
         editState: () => 0, read: () => 0,
       },
       setTime() {},
@@ -1244,7 +1244,7 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
       filled: () => 11,
       revealActive: () => 3,
       edit: vi.fn(async (x: number, y: number, z: number, state: number, fluid: number) => `${x} ${y} ${z} ${state} ${fluid}`),
-      take: vi.fn(async (x: number, y: number, z: number) => `take ${x} ${y} ${z}`),
+      take: vi.fn(async (x: number, y: number, z: number) => ({ reply: `take ${x} ${y} ${z}`, takenFluid: 1, takenEighths: 8 })),
       blockAt: (x, y, z) => x + y + z,
       mode: () => 'walk',
       aim: () => ({ hit: true, x: 4, y: 69, z: -2, face: 4, outline: false }),
@@ -1286,7 +1286,7 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     // The SP5a parts (spec §6.4): the edit and the read-back pass through to the page.
     expect(await hook.edit(1, 70, -3, 25, 0)).toBe('1 70 -3 25 0');
     // The empty bucket's take (SP7d §9.3) passes through to the page too.
-    expect(await hook.take(2, 71, -4)).toBe('take 2 71 -4');
+    expect(await hook.take(2, 71, -4)).toEqual({ reply: 'take 2 71 -4', takenFluid: 1, takenEighths: 8 });
     expect((page.take as ReturnType<typeof vi.fn>).mock.calls).toEqual([[2, 71, -4]]);
     expect(hook.blockAt(1, 2, 3)).toBe(6);
     // The build and walk steps' reads (spec §6.4) pass through to the page too.
@@ -2251,6 +2251,7 @@ describe('editPathNotices: the streaming route\'s edit path notices (SP5c spec �
       type: 'edited', id: 1, prev: new Uint32Array(32768), next: new Uint32Array(32768), dirty: new Float64Array(0),
       entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      takenFluid: 0, takenEighths: 0,
     });
     expect(await p).toMatchObject({ ok: true });
     expect(text()).not.toContain('Working on');
@@ -2336,10 +2337,11 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     };
     const hotbar = createHotbar(null);
     const times: Array<number | undefined> = [];
-    const clicks = createClickQueue({ post: (e, t) => { posted.push(e); times.push(t); }, hotbar, fly, walk: createWalkState(), editable: () => editable });
+    const slots: number[] = [];
+    const clicks = createClickQueue({ post: (e, t, slot) => { posted.push(e); times.push(t); slots.push(slot); }, hotbar, fly, walk: createWalkState(), editable: () => editable });
     const aim = createAim({ fly, world: world as never, locked: () => true, hud: true, clicks });
     return {
-      aim, clicks, read, posted, hotbar, times,
+      aim, clicks, read, posted, hotbar, times, slots,
       setStone: (on: boolean) => { stone = on; },
       setWater: (on: boolean) => { water = on; },
       setEditable: (on: boolean) => { editable = on; },
@@ -2367,8 +2369,20 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     expect(r.times).toEqual([1000.25, undefined]);
     // The page stamps each queued press (a mousedown, a hold repeat) on the edit path's clock and passes it through.
     const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
-    expect(src).toMatch(/^\s*post: \(edit, t\) => \{ void actionPost\(\[edit\], t\); \},$/m);
+    expect(src).toContain('post: createBucketPost({');
     expect(src).toMatch(/^\s*queue: \(b\) => clicks\.push\(b, performance\.now\(\)\),$/m);
+  });
+
+  test('each press posts with the slot active when it was run (the bucket\'s, SP7e spec §7.7)', () => {
+    const r = rig();
+    r.hotbar.select(7);
+    r.clicks.push(2);
+    r.aim.aim(r.read, false);
+    r.hotbar.select(3);
+    r.clicks.push(2);
+    r.aim.aim(r.read, false);
+    expect(r.posted).toHaveLength(2);
+    expect(r.slots).toEqual([7, 3]);
   });
 
   test('two presses in one frame post two breaks with the same `expect` (the sim refuses the second as changed)', () => {
@@ -2497,7 +2511,7 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     const post = (edits: readonly Edit[]): Promise<EditOutcome> => {
       posted.push([...edits]);
       const next = Uint32Array.from(edits, (e) => (e.op === 'revert' ? NO_ENTRY : e.value));
-      return Promise.resolve({ ok: true, prev: new Uint32Array(edits.length).fill(NO_ENTRY), next, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) });
+      return Promise.resolve({ ok: true, prev: new Uint32Array(edits.length).fill(NO_ENTRY), next, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 });
     };
     const history = createBlockHistory({
       post, read: () => AIR << 8, generated: () => -1, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} },
@@ -2561,8 +2575,8 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     expect([r.history.size, r.history.redoSize]).toEqual([0, 1]);
     expect(r.session.undo).not.toHaveBeenCalled();
     r.dispose();
-    // The page's clicks post through it.
-    expect(src()).toMatch(/post: \(edit, t\) => \{ void actionPost\(\[edit\], t\); \},/);
+    // The page's clicks post through it, by the bucket's post (SP7e spec §7.7).
+    expect(src()).toContain('post: createBucketPost({ hotbar, action: actionPost, stopRepeat: () => holdRepeat.stop() }),');
   });
 
   test('a hook edit (`WiTest.edit`) then Ctrl+Z posts the revert', async () => {
@@ -2582,25 +2596,28 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     expect(src()).toMatch(/read: \(x, y, z\) => voxelValue\(store, x, y, z\),/);
   });
 
-  test('createHookTake posts the empty bucket\'s edit, its expect the voxel\'s value now: \'ok\' or the refusal', async () => {
+  test('createHookTake posts the empty bucket\'s edit, its expect the voxel\'s value now: \'ok\' or the refusal, with what the take gave (SP7e spec §7.7)', async () => {
     const posted: Edit[][] = [];
     const replies: EditOutcome[] = [
       {
         ok: true, prev: Uint32Array.of(NO_ENTRY), next: Uint32Array.of(NO_ENTRY),
         gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+        takenFluid: 1, takenEighths: 5,
       },
-      { ok: false, why: 'permanent' },
+      { ok: false, why: 'permanent', takenFluid: 1, takenEighths: 8 },
+      { ok: false, why: 'changed' },
     ];
     const reads: Array<[number, number, number]> = [];
     const take = createHookTake(
       (edits) => { posted.push([...edits]); return Promise.resolve(replies.shift()!); },
       (x, y, z) => { reads.push([x, y, z]); return (AIR << 8) | 0x93; },
     );
-    expect(await take(1, 70, 2)).toBe('ok');
-    expect(await take(1, 70, 2)).toBe('permanent');
-    expect(reads).toEqual([[1, 70, 2], [1, 70, 2]]);
+    expect(await take(1, 70, 2)).toEqual({ reply: 'ok', takenFluid: 1, takenEighths: 5 });
+    expect(await take(1, 70, 2)).toEqual({ reply: 'permanent', takenFluid: 1, takenEighths: 8 });
+    expect(await take(1, 70, 2)).toEqual({ reply: 'changed', takenFluid: 0, takenEighths: 0 });
+    expect(reads).toEqual([[1, 70, 2], [1, 70, 2], [1, 70, 2]]);
     const edit = { x: 1, y: 70, z: 2, op: 'set', value: AIR << 8, expect: (AIR << 8) | 0x93, looseFluid: true, bucket: 'take' };
-    expect(posted).toEqual([[edit], [edit]]);
+    expect(posted).toEqual([[edit], [edit], [edit]]);
     // `emptyBucketAt`'s shape (the sim gathers for exactly this one-edit batch, SP7d §9.3).
     expect(posted[0]).toEqual([emptyBucketAt({ ...createRayHit(), hit: true, x: 1, y: 70, z: 2 }, { blockAt: () => AIR, fluidAt: () => 0x93 })]);
     // The page's hook takes through the recording post, so the take and its gathered voxels are one history step.
@@ -2645,7 +2662,7 @@ describe('hold to repeat in the page (SP5a spec §4.1, D6; Review Focus 1, rulin
         }
         const prev = Uint32Array.from(r.edits, () => NO_ENTRY);
         for (const e of r.edits) set.set(key(e.x, e.y, e.z), e.value);
-        r.resolve({ ok: true, prev, next: Uint32Array.from(r.edits, (e) => e.value), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) });
+        r.resolve({ ok: true, prev, next: Uint32Array.from(r.edits, (e) => e.value), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 });
       }
     };
     const record = vi.fn<(step: BlockStep) => void>();
@@ -3382,7 +3399,7 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
       posted.push([...edits]);
       const ok = edits.every((e) => world.get(`${e.x},${e.y},${e.z}`) === e.expect);
       return Promise.resolve(ok
-        ? { ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) }
+        ? { ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 }
         : { ok: false, why: 'changed' });
     };
     const history = createBlockHistory({ post, read: () => AIR << 8, generated: () => -1, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} } });
@@ -3673,7 +3690,7 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
       posted.push([...edits]);
       if (!edits.every((e) => held.get(`${e.x},${e.y},${e.z}`) === e.expect)) return Promise.resolve({ ok: false, why: 'changed' });
       for (const e of edits) held.set(`${e.x},${e.y},${e.z}`, e.op === 'revert' ? AIR << 8 : e.value);
-      return Promise.resolve({ ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) });
+      return Promise.resolve({ ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 });
     };
     const history = createBlockHistory({ post, read: () => AIR << 8, generated: () => -1, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} } });
     history.restore(o.history.done, o.history.undone);
@@ -4000,6 +4017,7 @@ describe('autosave in the saved world: Reloads reopen /?world, navigations and f
           type: 'edited', id: 1, prev: new Uint32Array(edits.length), next: Uint32Array.from(edits, (e) => e.value), dirty: new Float64Array(0),
           entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
           gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+          takenFluid: 0, takenEighths: 0,
         }), replyMs);
       }),
     };
@@ -4307,9 +4325,9 @@ describe('autosave in the saved world: Reloads reopen /?world, navigations and f
     // The edit path's post, counted: an accepted non-empty batch counts one; a refusal and an empty batch none; the
     // promise returned is the path's own.
     const replies: EditOutcome[] = [
-      { ok: true, prev: Uint32Array.of(0), next: Uint32Array.of(256), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) },
+      { ok: true, prev: Uint32Array.of(0), next: Uint32Array.of(256), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 },
       { ok: false, why: 'changed' },
-      { ok: true, prev: new Uint32Array(0), next: new Uint32Array(0), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) },
+      { ok: true, prev: new Uint32Array(0), next: new Uint32Array(0), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 },
     ];
     const results = replies.map((r) => Promise.resolve(r));
     let k = 0;
@@ -5430,6 +5448,7 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
       type: 'edited', id: posted.length, prev, next, dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
       refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      takenFluid: 0, takenEighths: 0,
     });
     const sim = {
       failed: false,
@@ -5778,6 +5797,7 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
       type: 'edited', id: posted.length, prev, next, dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
       refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      takenFluid: 0, takenEighths: 0,
     });
     const sim = {
       failed: false,

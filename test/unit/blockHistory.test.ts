@@ -63,6 +63,7 @@ function rig(delayMs = 0, gatherOf?: (e: Edit) => Array<[number, number, number,
     const reply = (refused: EditedMsg['refused'], gathered = new Int32Array(0), gatheredPrev = new Uint32Array(0), gatheredNext = new Uint32Array(0)): EditedMsg => ({
       type: 'edited', id: 1, prev, next, dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused, relightMs: 0, editMs: 0,
       limboMax: 0, subBatchMaxMs: 0, pending: 0, gathered, gatheredPrev, gatheredNext,
+      takenFluid: 0, takenEighths: 0,
     });
     const batch = new Map<string, number>();
     for (const e of edits) {
@@ -548,7 +549,7 @@ function tickRig(w: SimWorld) {
           if (w.value(e.x, e.y, e.z) !== before) engine.edited(e.x, e.y, e.z, before);
         }
       }
-      const none = { gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) };
+      const none = { gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 };
       return {
         type: 'edited', id: 1, prev, next: Uint32Array.from(edits, (e) => w.entry(e.x, e.y, e.z)), dirty: new Float64Array(0), entryAdded: new Float64Array(0),
         entryRemoved: new Float64Array(0), refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0, ...none,
@@ -753,6 +754,7 @@ describe('createActionPost (the page\'s recording post, SP5a spec §4.5; rulings
       {
         ok: true as const, prev: new Uint32Array([NO_ENTRY, STONE_V]), next: new Uint32Array([STONE_V, NO_ENTRY]),
         gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+        takenFluid: 0, takenEighths: 0,
       },
       { ok: false as const, why: 'changed' as const },
     ];
@@ -802,6 +804,7 @@ describe('createActionPost (the page\'s recording post, SP5a spec §4.5; rulings
       post: () => Promise.resolve({
         ok: true as const, prev: Uint32Array.of(a, b, c), next: Uint32Array.of(a, x, c),
         gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+        takenFluid: 0, takenEighths: 0,
       }),
       record: (s) => { steps.push(s); },
     });
@@ -855,6 +858,7 @@ describe('the gather-take in the history (SP7d spec §9.3, D5, D23)', () => {
       post: () => Promise.resolve({
         ok: true as const, prev: Uint32Array.of(F2), next: Uint32Array.of(NO_ENTRY),
         gathered: Int32Array.of(-1, Y, 0, 1, Y, 0), gatheredPrev: Uint32Array.of(F1, F1), gatheredNext: Uint32Array.of(NO_ENTRY, NO_ENTRY),
+        takenFluid: 0, takenEighths: 0,
       }),
       record: (st) => { steps.push(st); },
     });

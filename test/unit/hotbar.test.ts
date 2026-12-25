@@ -60,6 +60,35 @@ describe('the hotbar (SP5a spec §4.3, D9)', () => {
     expect(throwing.active).toBe(2);
   });
 
+  test('`set` writes any slot, active or not: slot 7 with slot 0 active, stored and notified once; an index outside 0 … 8 throws (SP7e spec §7.7)', () => {
+    const s = memoryStorage();
+    const h = createHotbar(s);
+    let changes = 0;
+    h.subscribe(() => { changes++; });
+    const slot = { fluid: 'water', once: true } as const;
+    h.set(7, slot);
+    expect(h.active).toBe(0);
+    expect(h.slots[7]).toBe(slot);
+    expect(h.slots.filter((_, i) => i !== 7)).toEqual(DEFAULT_HOTBAR.filter((_, i) => i !== 7));
+    expect([s.writes, changes]).toEqual([1, 1]);
+    for (const i of [9, -1, 2.5]) expect(() => h.set(i, slot), `${i}`).toThrow(RangeError);
+    expect([s.writes, changes]).toEqual([1, 1]);
+  });
+
+  test('a bucket filled in the world keeps its `once` through the storage; only `true` counts, and an older build reads a plain full bucket (SP7e spec §7.7)', () => {
+    const s = memoryStorage();
+    createHotbar(s).set(2, { fluid: 'water', once: true });
+    const stored = (s.stored() as { slots: unknown[] }).slots[2];
+    expect(stored).toEqual({ fluid: 'water', once: true });
+    expect(createHotbar(s).slots[2]).toEqual({ fluid: 'water', once: true });
+    for (const once of [1, 'true', false]) {
+      expect(normalizeHotbar({ v: 1, active: 0, slots: [{ fluid: 'water', once }] }).slots[0], `once: ${JSON.stringify(once)}`).toEqual({ fluid: 'water' });
+    }
+    // `normalizeSlot`'s rule for a fluid before SP7e, as an older build reads the stored slot.
+    const older = (raw: { fluid?: unknown }): unknown => (raw.fluid === 'water' || raw.fluid === 'lava' ? { fluid: raw.fluid } : null);
+    expect(older(stored as { fluid?: unknown })).toEqual({ fluid: 'water' });
+  });
+
   test('round-trip through `wi.world.hotbar` by name, the stored block slots carrying `pinned: {}`', () => {
     const s = memoryStorage();
     const h = createHotbar(s);
