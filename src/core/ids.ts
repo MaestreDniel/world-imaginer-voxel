@@ -30,9 +30,11 @@ export const SUB_PROJECTS: readonly SubProjectId[] = [
  * SP6a (the shape of the caves) started on 2026-11-02 (SP6a spec §12). SP6b (cave biomes) started on 2026-11-12 (SP6b
  * spec §14.1). SP7a (water in the generated world) started on 2026-11-17 (SP7a spec §15.1). SP7b (the water is seen
  * falling) started on 2026-11-28 (SP7b spec §15.1). SP7c (the water moves when you touch it) started on 2026-12-05 (SP7c
- * spec §15.1). SP7d (simpler water, lighter measurement) started on 2026-12-15 and is the current SP (SP7d spec §13).
+ * spec §15.1). SP7d (simpler water, lighter measurement) started on 2026-12-15 (SP7d spec §13). SP7f (whole water fronts)
+ * joined in its block 2 push and is the current SP (SP7f spec §14); SP7e (lava, and the tools meet the water) started on
+ * 2026-12-25 (SP7e spec §15).
  */
-export const CURRENT_SP: SubProjectId = 'SP7d';
+export const CURRENT_SP: SubProjectId = 'SP7f';
 
 /**
  * Every metric id of master spec §6.4 (E1-E7 expanded; C7-C9 are SP6a's, its spec §10.1, §13 item 18; A5 SP7a's, its spec

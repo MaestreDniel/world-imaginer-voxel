@@ -15,13 +15,10 @@ describe('started sub-projects', () => {
     expect(CURRENT_SP).toBe(currentSpOf(STARTED_SPS));
   });
 
-  test('SP7d has started and is the current SP (SP7d spec §13); SP7f joins in its block 2 push (SP7f spec §14)', () => {
-    expect(STARTED_SPS).toEqual(['SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP3c', 'SP3d', 'SP3e', 'SP4a', 'SP4b', 'SP4c', 'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7f']);
-    expect(STARTED_SPS).toContain('SP7f');
-    // SP7e has not started and comes first in the order, so the current SP stays SP7d.
-    expect(STARTED_SPS).not.toContain('SP7e');
-    expect(CURRENT_SP).toBe('SP7d');
-    expect(currentSpOf(STARTED_SPS)).toBe('SP7d');
+  test('SP7e has started, after SP7f; the current SP is SP7f, the last of the started prefix (SP7e spec §15)', () => {
+    expect(STARTED_SPS).toEqual(['SP0', 'SP1', 'SP2a', 'SP2b', 'SP3a', 'SP3b', 'SP3c', 'SP3d', 'SP3e', 'SP4a', 'SP4b', 'SP4c', 'SP5a', 'SP5b', 'SP5c', 'SP6a', 'SP6b', 'SP7a', 'SP7b', 'SP7c', 'SP7d', 'SP7f', 'SP7e']);
+    expect(CURRENT_SP).toBe('SP7f');
+    expect(currentSpOf(STARTED_SPS)).toBe('SP7f');
   });
 
   test('currentSpOf stops at the first unstarted SP (SP4a alongside SP3c, SP3d and SP3e)', () => {

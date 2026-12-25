@@ -886,3 +886,7 @@ Said so that nobody reads it as known:
 - how long a flood runs with drying on (`F2`); if it passes its limit, it goes to the user;
 - that the schema version moves nothing else (task 13);
 - how the push feels: it cannot be tried on a phone, which has no controls yet.
+
+## Threshold log
+
+- 2026-12-25 — SP7e Task 1: `STARTED_SPS` gains 'SP7e' in `test/thresholds.lock.json`. No row changes; `CURRENT_SP` moves to 'SP7f' by its own rule.
