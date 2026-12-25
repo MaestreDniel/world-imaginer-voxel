@@ -1,8 +1,8 @@
 /**
  * What an edit batch wakes (SP7e spec §6.2, `wake.ts`): nothing where no fluid is near; else the 7 voxels of each edited
  * voxel with fluid within 2 steps, and `wakeSet`, for water and for lava, where fluid lies in that set's reach and the
- * voxel's passing or standing source changed. On `simWorld`'s arrays, against an oracle written from the rule with no sections. The store's answer
- * (`fluidFree`) is `simWriter.test.ts`'.
+ * voxel's passing or standing source changed. On `simWorld`'s arrays, against an oracle written from the rule with no
+ * sections. The store's answer (`fluidFree`) is `simWriter.test.ts`'.
  */
 import { beforeEach, describe, expect, test } from 'vitest';
 import type { StepWorld } from '../../src/sim/fluidSim';

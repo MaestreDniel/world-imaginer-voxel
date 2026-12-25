@@ -12,10 +12,11 @@
  *    SP7e §6.4) take their generated value.
  * 2. **Per edit** (§2.2): the column's `EditWriter` (`reopenPublished`); the voxel's section copied into scratch and
  *    the voxel set to `editedValue`'s value (`revert`: the generated value, a move's without its water);
- *    `replaceBlocks` (copy-on-write, so the proto's shared slot stays the proto's); `setDiffFlag` (D23); `patchHeightmaps` from the old heights; `relight` over the 3 × 3 (D19) through a
- *    sparse section cache that reads the sections in place and copies a section's light on its first write; each
- *    changed light section written back with `replaceLight`; the DiffStore entry (a value equal to the generated one
- *    removes it; D20; `entryFor`, which the tick commit shares, SP7c D16). The generated value is D's output before the diff overlay (SP7a D23, §9.3:
+ *    `replaceBlocks` (copy-on-write, so the proto's shared slot stays the proto's); `setDiffFlag` (D23);
+ *    `patchHeightmaps` from the old heights; `relight` over the 3 × 3 (D19) through a sparse section cache that reads
+ *    the sections in place and copies a section's light on its first write; each changed light section written back with
+ *    `replaceLight`; the DiffStore entry (a value equal to the generated one removes it; D20; `entryFor`, which the tick
+ *    commit shares, SP7c D16). The generated value is D's output before the diff overlay (SP7a D23, §9.3:
  *    `store.generated`, the proto's blocks with the settled fluid in the sections the generated-fluid layer holds), so
  *    an edit restoring a voxel to its settled value leaves no entry and a reload reproduces the runtime world.
  *    **By section** (SP5c spec §10.4, D28's lever 4): a sub-batch's edits are written one section at a time, in the
