@@ -1,11 +1,12 @@
 /**
  * The permanence classifier, rule 1 (SP7c spec §2.3, D17, D29; Spec correction 2): a proto water voxel is permanent
  * when it is a spring by SP7b's `springOutlet` over its column's 3 × 3, or untagged (cave byte 0) water whose nearest
- * quart corner is not a lake's; lava is finite; tagged water is permanent when its column's connection search (Point 2
- * (b)) joins it to open water inside the column's 3 × 3, else finite; a missing 3 × 3 proto or sample gives
- * `CLASS_MISSING`, never cached; the per-column cache answers without reading the inputs. Rule 2 (SP7f spec §7.2): a
- * water voxel that is not proto fluid is permanent when the walk upstream over the generated water reaches a permanent
- * source, or when nothing generated feeds it; the reveal table's fast path agrees with it.
+ * quart corner is not a lake's; a proto lava voxel is permanent when it is a spring's, else by its pool's body (SP7e
+ * spec §9.1); tagged water is permanent when its column's connection search (Point 2 (b)) joins it to open water inside
+ * the column's 3 × 3, else finite; a missing 3 × 3 proto or sample gives `CLASS_MISSING`, never cached; the per-column
+ * cache answers without reading the inputs. Rule 2 (SP7f spec §7.2): a water voxel that is not proto fluid is permanent
+ * when the walk upstream over the generated water reaches a permanent source, or when nothing generated feeds it; the
+ * reveal table's fast path agrees with it.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
@@ -137,6 +138,12 @@ function fakeWorld() {
   return w;
 }
 
+/** A row of lava sources of an aquifer pool (tagged) at x = xa … xb, (y, z). */
+const lavaRow = (w: ReturnType<typeof fakeWorld>, xa: number, xb: number, y: number, z: number) => {
+  for (let x = xa; x <= xb; x++) w.set(x, y, z, AIR, LAVA_SOURCE, CAVE_KIND.cheese);
+  return w;
+};
+
 /** The connection search's and rule 2's stats of an instance that ran neither. */
 const NO_SEARCH = {
   searches: 0, searchVisits: 0, searchVisitsMax: 0, components: 0, componentsAtBound: 0, componentsBySize: 0,
@@ -211,13 +218,15 @@ describe('the permanence classifier, rule 1 (SP7c spec §2.3, D17)', () => {
     expect(createPermanence(w.inputs).classOf(5, 40, 5)).toBe(CLASS_FINITE);
   });
 
-  test('lava is finite (D11)', () => {
-    const w = fakeWorld().set(5, 40, 5, AIR, LAVA_SOURCE).set(5, 41, 5, AIR);
-    // Lava in a spring's shape (`springOutlet` matches lava springs too) is finite as well.
-    w.set(9, 30, 9, AIR, LAVA_SOURCE).set(10, 30, 9, AIR);
+  test('a lava spring is endless, one of two side by side too', () => {
+    const w = fakeWorld().set(5, 40, 5, AIR, LAVA_SOURCE).set(6, 40, 5, AIR, LAVA_SOURCE);     // cave byte 0
+    // One alone in a spring's shape, and a small aquifer pool (tagged).
+    lavaRow(w.set(9, 30, 9, AIR, LAVA_SOURCE).set(10, 30, 9, AIR), 2, 4, -55, 12);
     const p = createPermanence(w.inputs);
-    expect(p.classOf(5, 40, 5)).toBe(CLASS_FINITE);
-    expect(p.classOf(9, 30, 9)).toBe(CLASS_FINITE);
+    expect([p.classOf(5, 40, 5), p.classOf(6, 40, 5)]).toEqual([CLASS_PERMANENT, CLASS_PERMANENT]);
+    expect(p.classOf(9, 30, 9), 'alone').toBe(CLASS_PERMANENT);
+    expect(p.stats, 'a spring asks no search').toMatchObject({ searches: 0, classified: 3 });
+    expect(p.classOf(3, -55, 12), 'a small pool').toBe(CLASS_FINITE);
   });
 
   test('a missing proto gives CLASS_MISSING, never cached', () => {
@@ -501,12 +510,12 @@ describe('rule R-A′ (SP7d spec §9.1, D11)', () => {
 
   test('bodyPermanent: joined, at the bound, over 1,000 voxels or outside the footprint', () => {
     const fit = { joined: false, atBound: false, voxels: 1000, minX: 1, maxX: 30, minZ: 3, maxZ: 3 };
-    expect(bodyPermanent(fit)).toBe(false);
-    expect(bodyPermanent({ ...fit, voxels: 1001 })).toBe(true);
-    expect(bodyPermanent({ ...fit, joined: true })).toBe(true);
-    expect(bodyPermanent({ ...fit, atBound: true })).toBe(true);
-    expect(bodyPermanent({ ...fit, maxX: 31 })).toBe(true);
-    expect(bodyPermanent({ ...fit, minZ: 0, maxZ: 16 })).toBe(true);
+    expect(bodyPermanent(fit, FLUID_WATER)).toBe(false);
+    expect(bodyPermanent({ ...fit, voxels: 1001 }, FLUID_WATER)).toBe(true);
+    expect(bodyPermanent({ ...fit, joined: true }, FLUID_WATER)).toBe(true);
+    expect(bodyPermanent({ ...fit, atBound: true }, FLUID_WATER)).toBe(true);
+    expect(bodyPermanent({ ...fit, maxX: 31 }, FLUID_WATER)).toBe(true);
+    expect(bodyPermanent({ ...fit, minZ: 0, maxZ: 16 }, FLUID_WATER)).toBe(true);
   });
 
   test('a body of 1,000 voxels that fits is finite; 1,001 is permanent (by size)', () => {
@@ -540,6 +549,71 @@ describe('rule R-A′ (SP7d spec §9.1, D11)', () => {
   test('a thin tube longer than 30 blocks is permanent wherever it is touched', () => {
     const p = createPermanence(fakeWorld().row(1, 40, 40, 8, true).inputs);
     for (const x of [1, 20, 40]) expect(p.classOf(x, 40, 8), `x ${x}`).toBe(CLASS_PERMANENT);
+  });
+});
+
+/**
+ * Lava's classes (SP7e spec §9.1): a generated pool by rule R-A′ without its "joined" test, its body walked through
+ * standing lava only (`lavaRow`: tagged); a spring is endless (above). Column C = (0, 0), samples the sea's.
+ */
+describe('lava in the classifier (SP7e spec §9.1)', () => {
+  test('bodyPermanent: lava is never joined to open water', () => {
+    const b = { joined: true, atBound: false, voxels: 1000, minX: 1, maxX: 30, minZ: 3, maxZ: 3 };
+    expect([bodyPermanent(b, FLUID_WATER), bodyPermanent(b, FLUID_LAVA)]).toEqual([true, false]);
+    expect(bodyPermanent({ ...b, voxels: 1001 }, FLUID_LAVA)).toBe(true);
+    expect(bodyPermanent({ ...b, atBound: true }, FLUID_LAVA)).toBe(true);
+    expect(bodyPermanent({ ...b, maxX: 31 }, FLUID_LAVA)).toBe(true);
+  });
+
+  test('a lava pool of 1,000 voxels that fits is small; of 1,001, endless', () => {
+    const cube = () => { const w = fakeWorld(); for (let y = -60; y <= -51; y++) for (let z = 3; z <= 12; z++) lavaRow(w, 3, 12, y, z); return w; };
+    expect(createPermanence(cube().inputs).classOf(3, -60, 3)).toBe(CLASS_FINITE);
+    const q = createPermanence(lavaRow(cube(), 3, 3, -50, 3).inputs);
+    expect([q.classOf(3, -60, 3), q.classOf(3, -50, 3)]).toEqual([CLASS_PERMANENT, CLASS_PERMANENT]);
+  });
+
+  test('a thin lava pool past the window is endless wherever it is touched', () => {
+    const p = createPermanence(lavaRow(fakeWorld(), 1, 40, -55, 8).inputs);
+    for (const x of [1, 20, 40]) expect(p.classOf(x, -55, 8), `x ${x}`).toBe(CLASS_PERMANENT);
+  });
+
+  test('lava that touches the sea is not joined to it, and joins no water', () => {
+    const w = lavaRow(fakeWorld(), 5, 7, 40, 5).set(8, 40, 5, AIR, WATER_SOURCE);              // untagged water at sea corners
+    expect(createPermanence(w.inputs).classOf(5, 40, 5)).toBe(CLASS_FINITE);
+    const v = lavaRow(fakeWorld(), 5, 7, 40, 5).row(8, 60, 40, 5, true);                       // a long endless water tube
+    const p = createPermanence(v.inputs);
+    expect([p.classOf(7, 40, 5), p.classOf(8, 40, 5)]).toEqual([CLASS_FINITE, CLASS_PERMANENT]);
+  });
+
+  test('a lava pool whose search meets a missing column waits', () => {
+    const p = createPermanence(lavaRow(fakeWorld(), 5, 20, -55, 8).dropProto(1, 0).inputs);
+    expect(p.classOf(5, -55, 8)).toBe(CLASS_MISSING);
+    expect(p.lacked).toBe(colKey(1, 0));
+  });
+
+  test('prepared at a small budget, lava alone in its sections takes its instant class', () => {
+    // C holds an endless lava tube with no water near it (its sections hold lava only), a small lava pool, and a small
+    // water pool touching that one: three bodies, each walked through its own fluid.
+    const w = lavaRow(lavaRow(fakeWorld(), 1, 40, -55, 8), 2, 4, 40, 3).row(5, 6, 40, 3, true);
+    const at: Array<[number, number, number, number]> = [[1, -55, 8, CLASS_PERMANENT], [15, -55, 8, CLASS_PERMANENT],
+      [4, 40, 3, CLASS_FINITE], [5, 40, 3, CLASS_FINITE]];
+    const p = createPermanence(w.inputs);
+    for (let calls = 0; !p.ready(0, 0); calls++) {
+      expect(p.prepare(0, 0, 7)).toBeLessThanOrEqual(7);
+      if (calls > 5000) throw new Error('prepare makes no progress');
+    }
+    const want = { searches: 1, components: 3, componentsAtBound: 1, searchVisits: 36, classified: 20 };
+    expect(p.stats, 'both fluids counted').toMatchObject(want);
+    for (const [x, y, z, c] of at) expect(p.classOf(x, y, z), `prepared ${x},${y},${z}`).toBe(c);
+    expect(p.stats, 'every class read from the cache').toMatchObject(want);
+    const q = createPermanence(w.inputs);
+    for (const [x, y, z, c] of at) expect(q.classOf(x, y, z), `instant ${x},${y},${z}`).toBe(c);
+    expect(q.stats).toMatchObject(want);
+    // A column of lava only: `prepare`'s scan finds it due for a search.
+    const lava = createPermanence(lavaRow(fakeWorld(), 1, 40, -55, 8).inputs);
+    lava.prepare(0, 0, Infinity);
+    expect(lava.stats).toMatchObject({ searches: 1, components: 1 });
+    expect(lava.classOf(1, -55, 8)).toBe(CLASS_PERMANENT);
   });
 });
 

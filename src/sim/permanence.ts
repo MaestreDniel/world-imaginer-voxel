@@ -1,9 +1,10 @@
 /**
  * The permanence classifier (SP7c spec §2.3, D17, D29; Point 2 (b)), owned by the sim worker: an untouched generated
- * water voxel is **permanent** (the sea, rivers, springs, big lakes and caves and what they feed, never running out) or
- * **finite** (the volume of a small lake or closed flooded cave, by SP7d's R-A′ below), a pure function of the seed,
- * the params and the voxel's position over generated data only, never the current world.
- * - **Rule 1** (a proto fluid voxel; every proto fluid voxel is a source): lava is finite (D11: lava is block in SP7c);
+ * water or lava voxel is **permanent** (the sea, rivers, springs, big lakes, caves and lava pools and what they feed,
+ * never running out) or **finite** (the volume of a small lake, closed flooded cave or lava pool, by SP7d's R-A′ below),
+ * a pure function of the seed, the params and the voxel's position over generated data only, never the current world.
+ * - **Rule 1** (a proto fluid voxel; every proto fluid voxel is a source): untagged lava (cave byte 0) is a
+ *   spring's, permanent, and tagged lava takes its class from its column's connection search (SP7e spec §9.1). Of water:
  *   a spring by SP7b's `springOutlet` (Spec correction 2), read through a `SettleSource` over the proto views of the
  *   voxel's column's 3 × 3 (x0 = 16(cx − 1) … x1 = 16(cx + 2), likewise z), is permanent; untagged water (cave byte 0)
  *   is **open water** (permanent) unless the column sample's `lakeMask` at the nearest quart corner
@@ -13,21 +14,23 @@
  *   `classOf` of a tagged or lake voxel of C, over C's window W (C's 3 × 3, 48 × 48 blocks, y −64 … 319; never read
  *   outside it): a BFS over 6-neighbours from each tagged or lake proto water voxel of C, through tagged and lake proto
  *   water inside W (one path: a lake on a flooded cave is one body, a cave joined to the sea through a lake is joined).
- *   A component **joins** when one of its voxels is a 6-neighbour, inside W, of open water (springs are not targets);
- *   open water is a target, never a path, lake water a path, never a target, and flowing (non-proto) water and lava
- *   are neither. By rule R-A′ (SP7d spec §9.1, D11; `bodyPermanent`) C's voxels of a component are permanent when it
+ *   The same search takes C's tagged proto lava, each component through standing fluid of its seed's type only (SP7e
+ *   spec §9.1). A component of water **joins** when one of its voxels is a 6-neighbour, inside W, of open water (springs
+ *   are not targets); one of lava never does. Open water is a target, never a path, lake water a path, never a target,
+ *   and flowing (non-proto) fluid neither.
+ *   By rule R-A′ (SP7d spec §9.1, D11; `bodyPermanent`) C's voxels of a component are permanent when it
  *   joins, reaches W's outer ring (a **bound hit**: a share made permanent by the bound, counted), holds more than
  *   `PERMANENT_BODY_VOXELS` voxels, or does not fit R-A′'s footprint (`footprintFitsAxis`, its x/z bounding box tracked
- *   from the popped voxels while it has not reached the ring); the rest of C's tagged and lake water is finite. So a
- *   finite body holds at most 1,000 voxels and lies strictly inside the window of every column it occupies, each of
+ *   from the popped voxels while it has not reached the ring); the rest of C's tagged fluid and lake water is finite.
+ *   So a finite body holds at most 1,000 voxels and lies strictly inside the window of every column it occupies, each of
  *   whose searches sees it whole and gives it the same class. Only C's voxels take C's result: a neighbour's voxels
  *   take their own column's search, so a class never depends on the touch order. A missing proto or sample of the
  *   3 × 3 gives `CLASS_MISSING`, nothing marked.
- * - **Rule 2** (a voxel that is not proto fluid; D17; SP7f spec §7.2): dry and lava voxels are `CLASS_FINITE` (the sim
- *   never asks). A water voxel is a generated flow, permanent or finite by the **walk upstream** (`flowWalk.ts`) over the
- *   generated values of the loaded columns, each proto source it reaches classified by its own column's rule 1 (a tagged
- *   or lake source by its column's own search, SP7d D12). The walk keeps the answer of every flow it meets, and the
- *   voxel asked is kept in its column's entry too.
+ * - **Rule 2** (a voxel that is not proto fluid; D17; SP7f spec §7.2): dry voxels and lava's flows are `CLASS_FINITE`
+ *   (the sim never asks). A water voxel is a generated flow, permanent or finite by the **walk upstream**
+ *   (`flowWalk.ts`) over the generated values of the loaded columns, each proto source it reaches classified by its own
+ *   column's rule 1 (a tagged or lake source by its column's own search, SP7d D12). The walk keeps the answer of every
+ *   flow it meets, and the voxel asked is kept in its column's entry too.
  *   - **The fast path** (default on; `fastPath: false` is a test hook): C's reveal table (SP7b's phase 2, `REC_REVEAL`)
  *     present, not truncated, and listing every non-proto water voxel of C → no walk, those voxels permanent (a listed
  *     voxel was dry without the springs, so only spring water reaches it). C's flows are scanned for it once, at the
@@ -49,7 +52,7 @@
  *   `drop`/`dropAll` (a column freed, a terrain Apply). `CLASS_MISSING` (missing data, as above, or a null sample) is
  *   never cached: the caller parks and asks again. Nothing is saved; a reload re-derives the same classes (D17).
  * - **Resumable work** (§2.3's first lever, the held tick; Task 40a): `prepare(cx, cz, budget)` advances a column's
- *   work, its search (a scan first decides whether it holds tagged or lake water: none, nothing to search), then its
+ *   work, its search (a scan first decides whether it holds tagged fluid or lake water: none, nothing to search), then its
  *   rule 2 (the flows scan and the fast path, then each flow's walk in index order), each search a walk's source needs
  *   run in turn, spending visits until the budget ends, and keeps where it stopped: one search (its column, the BFS
  *   queue and visited bitset, the seed scan's index, the open component) and one rule 2 (its column and the next flow,
@@ -75,7 +78,7 @@ import { buildColumnSample, nearestCornerIndex, newColumnSample, type ColumnSamp
 import type { GenContext } from '../gen/context';
 import { springOutlet } from '../gen/fluids/reveal';
 import type { SettleSource } from '../gen/fluids/settle';
-import { FLUID_WATER, fluidType, hasFluid } from '../world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, fluidType, hasFluid } from '../world/blocks/fluid';
 import type { ColumnView } from '../world/store/api';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createFlowWalk, WALK_UNFINISHED } from './flowWalk';
 import { PERMANENT_BODY_VOXELS } from './simLimits';
@@ -238,10 +241,11 @@ export function footprintFitsAxis(min: number, max: number): boolean {
 
 /**
  * Rule R-A′ (SP7d spec §9.1, D11): a component is permanent when it is joined to open water, reaches its window's outer
- * ring, holds more than `PERMANENT_BODY_VOXELS` voxels, or does not fit the footprint on x or z.
+ * ring, holds more than `PERMANENT_BODY_VOXELS` voxels, or does not fit the footprint on x or z. `type` is the body's
+ * fluid: lava is never joined (SP7e spec §9.1), so `b.joined` is ignored for it.
  */
-export function bodyPermanent(b: BodyFacts): boolean {
-  return b.joined || b.atBound || b.voxels > BODY_VOXELS
+export function bodyPermanent(b: BodyFacts, type: number): boolean {
+  return (b.joined && type !== LAVA) || b.atBound || b.voxels > BODY_VOXELS
     || !footprintFitsAxis(b.minX, b.maxX) || !footprintFitsAxis(b.minZ, b.maxZ);
 }
 
@@ -249,6 +253,7 @@ export function bodyPermanent(b: BodyFacts): boolean {
 const Y_MIN = MIN_Y;
 const Y_END = MIN_Y + HEIGHT;
 const WATER = FLUID_WATER;
+const LAVA = FLUID_LAVA;
 const TYPE_OF = fluidType;
 const HAS_FLUID = hasFluid;
 const SPRING_OUTLET = springOutlet;
@@ -266,8 +271,8 @@ const WIN = 48;
 const WIN_LAYER = WIN * WIN;
 const WIN_VOXELS = HEIGHT * WIN_LAYER;
 /**
- * `ruleOne`'s answers for tagged or lake water (the connection search classifies it, SP7d D12) and for a voxel without
- * proto fluid.
+ * `ruleOne`'s answers for tagged fluid or lake water (the connection search classifies it, SP7d D12) and for a voxel
+ * without proto fluid.
  */
 const TAGGED = 2;
 const NOT_PROTO = 3;
@@ -308,6 +313,11 @@ function mayHoldWater(a: Uint8Array | number): boolean {
   return typeof a !== 'number' || (HAS_FLUID(a) && TYPE_OF(a) === WATER);
 }
 
+/** Whether a section's fluid answer may hold fluid: a slot, or a uniform byte of water or lava. */
+function mayHoldFluid(a: Uint8Array | number): boolean {
+  return typeof a !== 'number' || HAS_FLUID(a);
+}
+
 /** Whether slot j of a section holds a flow: water in the generated fluid `gs`, no fluid in the proto's `ps`. */
 function flowIn(gs: Uint8Array | number, ps: Uint8Array | number, j: number): boolean {
   const b = typeof gs === 'number' ? gs : gs[j]!;
@@ -323,11 +333,11 @@ interface ColumnEntry {
   readonly known: Uint8Array;
   readonly sample: ColumnSample;
   /**
-   * Every tagged or lake voxel of the column is classified (its search ran, or it holds no tagged or lake water:
+   * Every tagged or lake voxel of the column is classified (its search ran, or it holds no tagged fluid or lake water:
    * `prepare`'s scan).
    */
   searched: boolean;
-  /** `prepare`'s scan found tagged or lake water in the column (its search is then due). */
+  /** `prepare`'s scan found tagged fluid or lake water in the column (its search is then due). */
   tagged: boolean;
   /** Rule 2 has scanned the column's flows: the fast path served them, or each takes its walk. */
   scanned: boolean;
@@ -457,13 +467,14 @@ class GeneratedColumns {
 }
 
 /**
- * Rule 1 at world voxel (x, y, z) over the loaded window and the column's sample; `TAGGED` for tagged water and lake
- * water (untagged, not a spring, under a lake's corner: a path of the search, SP7d D12).
+ * Rule 1 at world voxel (x, y, z) over the loaded window and the column's sample; `TAGGED` for tagged fluid and lake
+ * water (untagged, not a spring, under a lake's corner: a path of the search, SP7d D12). Untagged lava is a spring's
+ * (SP7e spec §9.1): nothing else places it, and `springOutlet` refuses one of two adjacent springs, so it is not asked.
  */
 function ruleOne(win: WindowSource, s: ColumnSample, x: number, y: number, z: number): number {
   const f = win.fluid(x, y, z);
   if (!HAS_FLUID(f)) return NOT_PROTO; // rule 2
-  if (TYPE_OF(f) !== WATER) return CLASS_FINITE; // lava is block (D11)
+  if (TYPE_OF(f) === LAVA) return win.cave(x, y, z) !== 0 ? TAGGED : CLASS_PERMANENT;
   if (SPRING_OUTLET(win, x, y, z) >= 0) return CLASS_PERMANENT;
   if (win.cave(x, y, z) !== 0) return TAGGED;
   return s.f.lakeMask[CORNER(s, x, z)] === 1 ? TAGGED : CLASS_PERMANENT;
@@ -596,19 +607,22 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   };
 
   /**
-   * Whether world voxel (x, y, z), inside the loaded window, is a path of the search (SP7d D12): tagged proto water, or
-   * lake water (untagged proto water, not a spring, under a corner (its own column's sample) that is a lake's).
+   * The fluid type world voxel (x, y, z), inside the loaded window, is a path of the search for (SP7d D12), 0 when it is
+   * none: tagged proto fluid, or lake water (untagged proto water, not a spring, under a corner (its own column's
+   * sample) that is a lake's).
    */
-  const taggedAt = (x: number, y: number, z: number): boolean => {
+  const pathType = (x: number, y: number, z: number): number => {
     const f = win.fluid(x, y, z);
-    if (!HAS_FLUID(f) || TYPE_OF(f) !== WATER) return false;
-    if (win.cave(x, y, z) !== 0) return true;
+    if (!HAS_FLUID(f)) return 0;
+    const t = TYPE_OF(f);
+    if (win.cave(x, y, z) !== 0) return t;
+    if (t !== WATER) return 0;
     const s = winSamples[((z - win.z0) >> 4) * 3 + ((x - win.x0) >> 4)]!;
-    return s.f.lakeMask[CORNER(s, x, z)] === 1 && SPRING_OUTLET(win, x, y, z) < 0;
+    return s.f.lakeMask[CORNER(s, x, z)] === 1 && SPRING_OUTLET(win, x, y, z) < 0 ? t : 0;
   };
 
   /**
-   * Whether column C, the loaded window's centre (its sample `s`), holds tagged proto water or lake water (its sections
+   * Whether column C, the loaded window's centre (its sample `s`), holds tagged proto fluid or lake water (its sections
    * at a glance, then voxel by voxel; a section with cave byte 0 is skipped whole when `s` has no lake's corner).
    */
   const holdsTagged = (s: ColumnSample): boolean => {
@@ -618,7 +632,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     const bz = win.z0 + 16;
     for (let sy = 0; sy < SECTION_COUNT; sy++) {
       const f = v.sectionFluid(sy);
-      if (!mayHoldWater(f)) continue;
+      if (!mayHoldFluid(f)) continue;
       const c = v.sectionCave(sy);
       if (c === 0 && !lake) continue;
       if (typeof f === 'number' && typeof c === 'number' && c !== 0) return true;
@@ -626,9 +640,9 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       const ca = sectionArray(c);
       for (let j = 0; j < SECTION; j++) {
         const b = fa[j]!;
-        if (!HAS_FLUID(b) || TYPE_OF(b) !== WATER) continue;
+        if (!HAS_FLUID(b)) continue;
         if (ca[j] !== 0) return true;
-        if (!lake) continue;
+        if (!lake || TYPE_OF(b) !== WATER) continue;
         const x = bx + (j & 15);
         const z = bz + ((j >> 4) & 15);
         if (s.f.lakeMask[CORNER(s, x, z)] === 1 && SPRING_OUTLET(win, x, Y_MIN + 16 * sy + (j >> 8), z) < 0) return true;
@@ -638,8 +652,8 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   };
 
   // The connection search in progress (one at a time, in the scratch above): its column and entry; the next column
-  // index the seed scan reads; the queue's tail; the open component's first slot, next pop, join and bound flags, and
-  // its x/z bounding box in world blocks (R-A′'s footprint, tracked while it has not reached the ring).
+  // index the seed scan reads; the queue's tail; the open component's fluid type (its seed's), first slot, next pop, join
+  // and bound flags, and its x/z bounding box in world blocks (R-A′'s footprint, tracked while it has not reached the ring).
   let sKey = NaN;
   let sEntry: ColumnEntry | null = null;
   let sNext = 0;
@@ -647,6 +661,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   let sStart = 0;
   let sHead = 0;
   let sOpen = false;
+  let sType = 0;
   let sJoined = false;
   let sAtBound = false;
   let sMinX = 0;
@@ -662,7 +677,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
   /**
    * Column C = (cx, cz)'s connection search (its entry `e`, its window loaded in `win`): resumed where it stopped when
    * it is the one in progress, else started (dropping any other in progress, which restarts when asked again). With
-   * `tagged` false a scan decides first whether C holds tagged or lake water (none: searched, nothing to search, no
+   * `tagged` false a scan decides first whether C holds tagged fluid or lake water (none: searched, nothing to search, no
    * search counted). `DONE`, `MISSING` (a sample of the 3 × 3 missing: nothing marked, no search counted) or `OUT`.
    */
   const searchWork = (cx: number, cz: number, e: ColumnEntry, tagged: boolean): number => {
@@ -741,10 +756,10 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
             else if (d === 4) { if (ly === HEIGHT - 1) continue; ny++; nw += WIN_LAYER; }
             else { if (ly === 0) continue; ny--; nw -= WIN_LAYER; }
             if ((seen[nw >> 5]! & (1 << (nw & 31))) !== 0) continue;
-            if (taggedAt(nx, ny, nz)) {
+            if (pathType(nx, ny, nz) === sType) {
               seen[nw >> 5]! |= 1 << (nw & 31);
               q[sTail++] = nw;
-            } else if (!sJoined && openWater(nx, ny, nz)) {
+            } else if (!sJoined && sType === WATER && openWater(nx, ny, nz)) {
               sJoined = true;
             }
           }
@@ -753,7 +768,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
         const voxels = sTail - sStart;
         const permanent = bodyPermanent({
           joined: sJoined, atBound: sAtBound, voxels, minX: sMinX, maxX: sMaxX, minZ: sMinZ, maxZ: sMaxZ,
-        });
+        }, sType);
         for (let h = sStart; h < sTail; h++) {
           const w = q[h]!;
           const ly = (w / WIN_LAYER) | 0;
@@ -775,12 +790,12 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
         sOpen = false;
       }
       // The next seed: C's tagged and lake voxels in index order (C's columns are window columns 16 … 31), a section
-      // holding no water, or with cave byte 0 in a column with no lake's corner, at a glance skipped whole.
+      // holding no fluid, or with cave byte 0 in a column with no lake's corner, at a glance skipped whole.
       while (sNext < COLUMN_VOXELS) {
         const i = sNext;
         if ((i & (SECTION - 1)) === 0) {
           const sy = i >> 12;
-          const skip = !mayHoldWater(centre.sectionFluid(sy)) || (centre.sectionCave(sy) === 0 && !lakeC);
+          const skip = !mayHoldFluid(centre.sectionFluid(sy)) || (centre.sectionCave(sy) === 0 && !lakeC);
           if (!charge(skip ? 1 : SECTION_VISITS)) return OUT;
           if (skip) {
             sNext = i + SECTION;
@@ -792,12 +807,14 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
         const lz = (i >> 4) & 15;
         const sw = (i >> 8) * WIN_LAYER + (lz + 16) * WIN + lx + 16;
         if ((seen[sw >> 5]! & (1 << (sw & 31))) !== 0) continue;
-        if (!taggedAt(x0 + 16 + lx, (i >> 8) + Y_MIN, z0 + 16 + lz)) continue;
+        const type = pathType(x0 + 16 + lx, (i >> 8) + Y_MIN, z0 + 16 + lz);
+        if (type === 0) continue;
         seen[sw >> 5]! |= 1 << (sw & 31);
         sStart = sTail;
         q[sTail++] = sw;
         sHead = sStart;
         sOpen = true;
+        sType = type;
         sJoined = false;
         sAtBound = false;
         sMinX = sMaxX = x0 + 16 + lx;
@@ -1114,7 +1131,7 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
         }
         // Rule 1 for a proto fluid voxel (every tagged or lake voxel of C classified by C's one search).
         if (HAS_FLUID(win.fluid(x, y, z))) return protoClass(x, y, z);
-        // Rule 2: dry and lava are finite; water is a flow (the fast path's, or its walk's).
+        // Rule 2: dry and lava's flows are finite; water is a flow (the fast path's, or its walk's).
         const v = generated.value(x, y, z);
         if (v < 0) return CLASS_MISSING;
         if (!HAS_FLUID(v & 0xFF) || TYPE_OF(v & 0xFF) !== WATER) {
