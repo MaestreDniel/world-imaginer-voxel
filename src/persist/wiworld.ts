@@ -13,7 +13,9 @@
  * records' bytes unchanged. The world gets today's `stateTable` and, with it, today's schema number over migrated
  * parameters (`currentSchema`, SP7e §12.1: a build from before SP7e refuses that number, where it would delete what it
  * cannot decode), a new id and the header's name, trimmed and cut to `MAX_NAME` code points as Rename's (D2; an empty
- * one `newWorldName`'s proposal), and keeps its genKey (an older one follows D8 at its open).
+ * one `newWorldName`'s proposal), and keeps its genKey (an older one follows D8 at its open). A file whose record lacks
+ * `lavaSim` (or `fluidSim`) goes through the old saves' step here (SP7e §12.3): that fluid's values gain bit 7 in the
+ * columns and in the history, and the record it adds carries both fields.
  *
  * E2's hash (`wiworldHash`, D23) reads the content, never the gzip bytes, which `CompressionStream` does not fix byte
  * for byte across engines.
@@ -24,8 +26,9 @@ import { canonicalJSON } from '../core/params/canonical';
 import { isObj } from '../core/params/kit';
 import { decodeColumnDiff, encodeColumnDiff } from './diffCodec';
 import {
-  currentSchema, loadParams, MAX_NAME, newWorldName, normalizeHistory, normalizeState, parseWorldRecord, remapDiff, remapOf,
-  tableRelation, todayStateTable, type HistoryRecord, type StateBounds, type WorldDump,
+  currentSchema, fluidsToMigrate, loadParams, MAX_NAME, migrateColumn, migrateHistoryFluid, newWorldName, normalizeHistory,
+  normalizeState, parseWorldRecord, remapDiff, remapOf, tableRelation, todayStateTable, type HistoryRecord, type HistoryStep,
+  type StateBounds, type WorldDump,
 } from './saves';
 
 /**
@@ -125,19 +128,20 @@ export async function writeWiworld(d: WorldDump): Promise<Blob> {
  * states): the stored bytes when the table is today's or a prefix of it (ids map to themselves, and a record that
  * decodes is canonical, so re-encoding it gives the same bytes; its ticks with them), else its entries remapped through
  * `to` (an unknown state → air, counted in `unknown`) and re-encoded with its decoded header genKey and its ticks, as the
- * sim's load and rewrite keep them (SP7f spec §9).
+ * sim's load and rewrite keep them (SP7f spec §9). `migrate`: the fluid types whose entries gain bit 7 (`migrateColumn`;
+ * an import of an older file, SP7e §12.3), the record re-encoded in the same way when one did.
  */
-function todayRecord(bytes: Uint8Array, length: number, to: Int32Array | null): { bytes: Uint8Array; unknown: number } | null {
+function todayRecord(bytes: Uint8Array, length: number, to: Int32Array | null, migrate: readonly number[] = []): { bytes: Uint8Array; unknown: number } | null {
   let decoded;
   try {
     decoded = decodeColumnDiff(bytes, length);
   } catch {
     return null;
   }
-  if (to === null) return { bytes, unknown: 0 };
-  const r = remapDiff(decoded.diff, to);
-  const ticks = decoded.ticks;
-  return { bytes: encodeColumnDiff(r.diff, decoded.genKey, ticks), unknown: r.unknown };
+  const { diff, unknown } = to === null ? { diff: decoded.diff, unknown: 0 } : remapDiff(decoded.diff, to);
+  let changed = to !== null;
+  for (const type of migrate) if (migrateColumn(diff, type)) changed = true;
+  return { bytes: changed ? encodeColumnDiff(diff, decoded.genKey, decoded.ticks) : bytes, unknown };
 }
 
 /** The remap a stored table needs: null when it is today's or a prefix of it. */
@@ -200,11 +204,12 @@ export async function readWiworld(
 
   const table = stored.world.stateTable;
   const to = remapFor(table);
+  const migrate = fluidsToMigrate(stored.world);
   const cols: WorldDump['cols'] = [];
   let skippedColumns = 0;
   let unknownStates = 0;
   for (const r of records) {
-    const today = todayRecord(r.bytes, table.length, to);
+    const today = todayRecord(r.bytes, table.length, to, migrate);
     if (today === null) {
       skippedColumns++;
       continue;
@@ -215,13 +220,14 @@ export async function readWiworld(
 
   const state = { ...normalizeState(header['state'], newId, bounds).state, updated: now };
   const rawHistory = header['history'];
-  const history: HistoryRecord | null =
-    rawHistory === null || rawHistory === undefined ? null : normalizeHistory(rawHistory, newId, to).history;
+  const read = rawHistory === null || rawHistory === undefined ? null : normalizeHistory(rawHistory, newId, to).history;
+  const migrated = (steps: HistoryStep[]): HistoryStep[] => migrate.reduce(migrateHistoryFluid, steps);
+  const history: HistoryRecord | null = read === null ? null : { ...read, done: migrated(read.done), undone: migrated(read.undone) };
   const cut = Array.from(stored.world.name.trim()).slice(0, MAX_NAME).join('');
   const name = cut === '' ? newWorldName(taken) : cut;
   return {
     ok: true,
-    dump: { world: currentSchema({ ...stored.world, name, stateTable: todayStateTable() }), state, history, cols },
+    dump: { world: currentSchema({ ...stored.world, name, stateTable: todayStateTable(), fluidSim: 1, lavaSim: 1 }), state, history, cols },
     skippedColumns,
     unknownStates,
   };
@@ -232,7 +238,8 @@ export async function readWiworld(
  * removed, then every record in colKey order, framed as in the file (`i32 cx, i32 cz, u32 len`), decoded and
  * re-encoded under today's ids with its decoded genKey and ticks as an import writes it (a record that does not decode
  * is left out, as an import skips it). An export and its import hash equal, whatever the gzip bytes, for a world at
- * today's schema: the header is hashed as stored, and an import raises an older one.
+ * today's schema with both fluid fields: the header and the values are hashed as stored, and an import raises an older
+ * one (SP7e §12.1) and migrates its fluids (§12.3).
  */
 export function wiworldHash(d: WorldDump): string {
   const header = headerOf(d);

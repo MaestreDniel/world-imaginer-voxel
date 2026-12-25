@@ -304,8 +304,8 @@ describe('mountWorldsMenu: the start screen and New world (SP5b spec §1.1, §1.
     expect(navigate).toHaveBeenLastCalledWith('/?world=w1');
     const [w] = worlds(kv);
     // The record as the world page opens it: the preset's resolved parameters, today's generator, genKey and table;
-    // `fluidSim: 1`, so a new world skips the old-save migration (SP7c §8.2, D38).
-    expect(w).toMatchObject({ id: 'w1', name: 'My world', seedText: '1234', seed: seedFromInput('1234'), profile: 'amplified', generatorVersion: GENERATOR_VERSION, created: 1_700_000_000_000, backupOf: null, fluidSim: 1 });
+    // `fluidSim: 1` and `lavaSim: 1`, so a new world skips the old-save migration (SP7c §8.2, D38; SP7e §12.3).
+    expect(w).toMatchObject({ id: 'w1', name: 'My world', seedText: '1234', seed: seedFromInput('1234'), profile: 'amplified', generatorVersion: GENERATOR_VERSION, created: 1_700_000_000_000, backupOf: null, fluidSim: 1, lavaSim: 1 });
     expect(w!.stateTable).toEqual(todayStateTable());
     expect(w!.paramsHash).toMatch(/^[0-9a-f]{16}$/);
     const p = loadParams(w!);
@@ -556,7 +556,7 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
     const world: WorldRecord = {
       id, name, seedText: o.seedText ?? '7', seed: [7, 0], profile, params: {}, schemaVersion: o.schemaVersion ?? 2,
       paramsHash: '0'.repeat(16), generatorVersion: 5, genKey: o.genKey ?? todayKey(profile), stateTable: todayStateTable(), created: o.created ?? 1_600_000_000_000,
-      backupOf: o.backupOf ?? null,
+      backupOf: o.backupOf ?? null, fluidSim: 1, lavaSim: 1,
     };
     const places = Array.from({ length: o.places ?? 0 }, (_, i) => ({ id: `p${i}`, name: `Place ${i}`, colour: 0, x: i, y: 70, z: 0, yaw: 0, pitch: 0 }));
     const state = { ...newState(id, STATE_BOUNDS), updated: o.updated ?? 0, places };
@@ -1055,7 +1055,8 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
 
   test('Export names the file `exportFileName`; Import adds the world with `Imported \'name\'`', async () => {
     const kv = createMemoryKV();
-    // At schema 7: `wiworldHash` reads the header, and an import raises an older one (SP7e §12.1).
+    // At schema 7, both fluid fields there: `wiworldHash` reads the header, and an import raises an older one (SP7e
+    // §12.1, §12.3).
     const id = await saved(kv, 'Alpha/Beta?', { updated: 5, places: 2, schemaVersion: 7 });
     expect((await kv.write([{ op: 'put', store: 'diffs', key: [id, colKey(1, 2)], value: encodeColumnDiff(oneVoxel(S('stone')), [1, 2]) }])).status).toBe('complete');
     mount(kv);

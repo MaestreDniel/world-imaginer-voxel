@@ -186,7 +186,7 @@ import { JobCancelled, StoreFullError, WorkerFailed, createBrowserPool, poolSize
 import { deleteIdb, idbAvailable, openIdbKV } from '../../persist/idb';
 import type { KV } from '../../persist/kv';
 import {
-  MAX_PLACES, createSaves, createStepIds, currentSchema, loadParams, migrateHistoryFluid, newState, normalizeHistory, normalizeState, parseWorldRecord, remapOf, tableRelation, todayStateTable, type HistoryIds, type HistoryRecord, type HistoryWrite,
+  MAX_PLACES, createSaves, createStepIds, currentSchema, fluidsToMigrate, loadParams, migrateHistoryFluid, newState, normalizeHistory, normalizeState, parseWorldRecord, remapOf, tableRelation, todayStateTable, type HistoryIds, type HistoryRecord, type HistoryWrite,
   type HotbarRecord, type Place, type Saves, type StateBounds, type StateRecord, type ToolKind, type WorldRecord,
 } from '../../persist/saves';
 import { wiworldHash } from '../../persist/wiworld';
@@ -3725,7 +3725,7 @@ export type SavedLoad = Omit<LoadMsg, 'type' | 'id'>;
  * A rewrite for a prefix or for the schema number writes `worlds` alone, so its record keeps the stored `fluidSim`
  * (none): a session that ends before that flush leaves an old save that migrates again, never a marked record over
  * unmigrated entries. A non-prefix rewrite re-encodes every column, migrated, and the history in the same transaction,
- * so its record carries the field.
+ * so its record carries the field. `lavaSim` is the same for lava, at every place (SP7e §12.3).
  *
  * SP7e (§12.1): both records start from `currentSchema(world)`, and a stored schema number that is not today's is a
  * rewrite too, of `worlds` alone when the table is today's: the open writes the number before any new data can be saved,
@@ -3735,13 +3735,13 @@ export function openRequest(db: string, world: WorldRecord, state: StateRecord, 
   const relation = tableRelation(world.stateTable);
   const current = currentSchema(world);
   const tabled = relation === 'equal' ? current : { ...current, stateTable: todayStateTable() };
-  const kept: WorldRecord = world.fluidSim === 1 ? tabled : { ...tabled, fluidSim: 1 };
+  const kept: WorldRecord = fluidsToMigrate(world).length === 0 ? tabled : { ...tabled, fluidSim: 1, lavaSim: 1 };
   const rewritten = relation === 'other' ? createStepIds(ids).write(world.id, history.done, history.undone, true) : null;
   const rewrite = relation === 'equal' && current === world ? null : { world: relation === 'other' ? kept : tabled, history: rewritten };
   return {
     load: {
       db, worldId: world.id, flushSeq: state.flushSeq, genKey: world.genKey, updated: state.updated, stateTable: world.stateTable, rewrite,
-      fluidSim: world.fluidSim === 1,
+      fluidSim: world.fluidSim === 1, lavaSim: world.lavaSim === 1,
     },
     kept,
   };
@@ -3815,8 +3815,9 @@ export interface SavedOpen {
   readonly kept: WorldRecord;
   /**
    * True when `history` is not what is stored and no rewrite stored it (an old save's steps migrated to finite water,
-   * SP7c spec §6.5, §8.2, D38): the autosave's first flush writes it (`createPageAutosave`'s `historyOwed`), in the
-   * transaction that writes `fluidSim: 1` and the migrated entries.
+   * SP7c spec §6.5, §8.2, D38, or to small lava, SP7e spec §12.3): the autosave's first flush writes it
+   * (`createPageAutosave`'s `historyOwed`), in the transaction that writes `fluidSim: 1`, `lavaSim: 1` and the migrated
+   * entries.
    */
   readonly historyOwed: boolean;
   /** The world's lock (§3.5), held until the page releases it on `pagehide` or at its teardown. */
@@ -3882,17 +3883,17 @@ export async function openSavedWorld(o: {
 }
 
 /**
- * The history of a world opened without `fluidSim` (a save from before SP7c; §6.5, §8.2, D38): both sides through
- * `migrateHistoryFluid`, each step keeping its id; when any value changed (`migrated`), no id counts as stored
- * **(plan)**, so the first flush writes every step whole, in the transaction that writes `fluidSim: 1` and the migrated
- * entries: the page's autosave is told the history is owed (`SavedOpen.historyOwed`), so that flush carries it even
- * when the history never moves. A world with `fluidSim`, or a history with no water value to migrate, is returned as
- * read.
+ * The history of a world opened without `fluidSim` (a save from before SP7c; §6.5, §8.2, D38) or without `lavaSim` (one
+ * from before SP7e; its §12.3): both sides through `migrateHistoryFluid` for each fluid not marked, each step keeping
+ * its id; when any value changed (`migrated`), no id counts as stored **(plan)**, so the first flush writes every step
+ * whole, in the transaction that writes the fields and the migrated entries: the page's autosave is told the history is
+ * owed (`SavedOpen.historyOwed`), so that flush carries it even when the history never moves. A world with both fields,
+ * or a history with no value to migrate, is returned as read.
  */
 function oldSaveHistory(world: WorldRecord, history: HistoryRecord, ids: HistoryIds): { history: HistoryRecord; ids: HistoryIds; migrated: boolean } {
-  if (world.fluidSim === 1) return { history, ids, migrated: false };
-  const done = migrateHistoryFluid(history.done);
-  const undone = migrateHistoryFluid(history.undone);
+  const types = fluidsToMigrate(world);
+  const done = types.reduce(migrateHistoryFluid, history.done);
+  const undone = types.reduce(migrateHistoryFluid, history.undone);
   const of = new Map(ids.of);
   let changed = false;
   const keep = (from: readonly object[], to: readonly object[]): void => {
@@ -4252,15 +4253,17 @@ export { BENCH_DB };
 
 /**
  * A `worlds` record of the session's seed and parameters (§2.1), as a new world's: today's schema, generator, genKey
- * and state table, `created` the given wall-clock time, no backup, `fluidSim: 1` (SP7c D38).
+ * and state table, `created` the given wall-clock time, no backup, `fluidSim: 1` (SP7c D38) and `lavaSim: 1`
+ * (SP7e §12.3).
  */
 export function newWorldRecord(id: string, name: string, s: Pick<SessionState, 'seedText' | 'seed' | 'profile' | 'params'>, created: number): WorldRecord {
   return {
     id, name, seedText: s.seedText, seed: [s.seed[0], s.seed[1]], profile: s.profile, params: s.params as unknown as JsonObject,
     schemaVersion: SCHEMA_VERSION, paramsHash: hex64(paramsHash(s.params)), generatorVersion: GENERATOR_VERSION,
     genKey: hex64(genKey(s.seed, stageHashes(s.params))), stateTable: todayStateTable(), created, backupOf: null,
-    // A new world skips the old-save migration (SP7c §8.2, D38).
+    // A new world skips the old-save migration (SP7c §8.2, D38; SP7e §12.3).
     fluidSim: 1,
+    lavaSim: 1,
   };
 }
 
@@ -4889,9 +4892,10 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // now that its diffs are loaded (the sim refuses a `record` before `loaded`; a failed sim's client sends nothing), and
     // `generator.kept` is the record the page keeps from here (§3.6); the notice and the change wait for the reveal.
     const generator = saved === null ? null : openOlderGenerator({ kept: saved.kept, readyGenKey: firstReady.genKey, sim: simClient! });
-    // A save from before SP7c (SP7c §8.2, D38): the sim migrated its water entries at the load; the kept record with
-    // `fluidSim: 1` goes with them in the next flush (an older generator's record above already carries it).
-    if (saved !== null && !saved.load.fluidSim && !generator!.older) simClient!.record(generator!.kept);
+    // A save from before SP7c (SP7c §8.2, D38) or SP7e (its §12.3): the sim migrated its water or lava entries at the
+    // load; the kept record with `fluidSim: 1` and `lavaSim: 1` goes with them in the next flush (an older generator's
+    // record above already carries both).
+    if (saved !== null && (!saved.load.fluidSim || !saved.load.lavaSim) && !generator!.older) simClient!.record(generator!.kept);
 
     // 4. The centre, the renderer and the load.
     let at: { x: number; z: number };
@@ -6548,8 +6552,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       teardown.push(worldLock!.onRelease(() => a.dispose()));
       // An older generator's open: D8's notice, and its `record` saved by the first tick (ruling P27).
       revealOlderGenerator(generator!, { notices, autosave: a });
-      // An old save's migration (SP7c D38): its record and migrated entries saved by the first tick, in one transaction.
-      if (!opened.load.fluidSim) a.markChanged();
+      // An old save's migration (SP7c D38, SP7e §12.3): its record and migrated entries saved by the first tick, in one
+      // transaction.
+      if (!opened.load.fluidSim || !opened.load.lavaSim) a.markChanged();
       // A place added, edited or removed is saved by the next tick (its list is new at each change, rulings R9).
       teardown.push(worldPlaces.subscribe(() => a.markChanged()));
     }

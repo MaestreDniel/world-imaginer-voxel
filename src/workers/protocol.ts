@@ -850,13 +850,14 @@ export interface DiffRequestMsg { readonly type: 'diff'; readonly id: number; re
  * when the stored table is not a prefix of today's, every column re-encoded under today's ids and the history ←
  * `rewrite.history` (a whole write: its index and every step, SP5c spec §5), in one transaction before answering.
  * `fluidSim` is the world record's (SP7c §8.2, D38): false for a save from before SP7c, whose water entries without bit 7
- * gain it as they load, their columns marked dirty.
+ * gain it as they load, their columns marked dirty. `lavaSim` says the same of lava (SP7e §12.3).
  */
 export interface LoadMsg {
   readonly type: 'load'; readonly id: number; readonly db: string; readonly worldId: string; readonly flushSeq: number;
   readonly genKey: string; readonly updated: number; readonly stateTable: readonly string[];
   readonly rewrite: { readonly world: WorldRecord; readonly history: HistoryWrite | null } | null;
   readonly fluidSim: boolean;
+  readonly lavaSim: boolean;
 }
 /**
  * A save of the open world (SP5b spec §3.2, D18): the sim writes its dirty columns, `state` (its `flushSeq` the sim's:
@@ -1080,13 +1081,14 @@ const historyWriteOk = (h: unknown, whole: boolean): boolean => {
 };
 
 /**
- * A `load`'s scalars, its stored table an array of strings, `fluidSim` a boolean, and `rewrite` null or `{world,
- * history}` with a string `world.id` and a null or whole `HistoryWrite` history.
+ * A `load`'s scalars, its stored table an array of strings, `fluidSim` and `lavaSim` booleans, and `rewrite` null or
+ * `{world, history}` with a string `world.id` and a null or whole `HistoryWrite` history.
  */
 const loadOk = (m: Record<string, unknown>): boolean => {
   const rw = m['rewrite'];
   return isInt(m['id']) && typeof m['db'] === 'string' && typeof m['worldId'] === 'string' && isInt(m['flushSeq']) && m['flushSeq'] >= 0
-    && isGenKeyHex(m['genKey']) && isFiniteNum(m['updated']) && isStrings(m['stateTable']) && typeof m['fluidSim'] === 'boolean'
+    && isGenKeyHex(m['genKey']) && isFiniteNum(m['updated']) && isStrings(m['stateTable'])
+    && typeof m['fluidSim'] === 'boolean' && typeof m['lavaSim'] === 'boolean'
     && (rw === null || (isObj(rw) && isObj(rw['world']) && typeof rw['world']['id'] === 'string' && (rw['history'] === null || historyWriteOk(rw['history'], true))));
 };
 
