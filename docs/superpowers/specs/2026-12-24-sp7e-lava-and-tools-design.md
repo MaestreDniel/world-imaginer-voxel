@@ -1,8 +1,8 @@
 # SP7e — Lava, and the tools meet the water (Design)
 
 Date: 2026-12-24
-Status: **Draft, revised twice (four reviews; three questions from a builder who read it); awaiting the user's approval.** Nothing is built.
-Size: **L, 45-61 plan tasks, 70-94 real ones** at the ratio of the last three SPs (estimate, §17). One sub-project, one merge (the user's 1b). Branch `sp7e/lava-and-tools`, at 75bafe4a.
+Status: **Approved by the user on 2026-12-25**, with A (a), B (a) and the consequences of §3, except number 2, which the user changed: the empty bucket fills at an endless pool (U9, §7.7). Revised twice before that (four reviews; three questions from a builder who read it). Nothing is built yet.
+Size: **L, 46-62 plan tasks, 70-95 real ones** at the ratio of the last three SPs (estimate, §17). One sub-project, one merge (the user's 1b). Branch `sp7e/lava-and-tools`, at 75bafe4a.
 
 Parent: master spec `2026-09-26-architecture-design.md` ("M"), §10's SP7e entry. Cited: `2026-11-01-sp5c-selection-tool-design.md` ("S5c"), `2026-11-17-sp7a-water-design.md` ("S7a"), `2026-11-28-sp7b-water-reveal-design.md` ("S7b"), `2026-12-04-sp7c-water-sim-design.md` ("S7c"), `2026-12-15-sp7d-water-simple-measure-design.md` ("S7d"), `2026-12-19-sp7f-water-fronts-design.md` ("S7f").
 
@@ -53,6 +53,10 @@ How to read the labels:
 - **Small pools drain** through the hole you open. Thick lava does not level out: it leaves an uneven, glowing crust. The crust does not dry.
 - **A lava bucket** pours one block of lava, which spreads over four cells and stops.
 
+**The empty bucket fills**
+- At the sea, a river, a spring or a huge lava pool, the empty bucket becomes a full one and the pool loses nothing. At a small lake or pool it takes the block it finds, as today, and becomes full too.
+- A layer thinner than a block is wiped away, as today, and the bucket stays empty.
+
 **Water on lava**
 - Water on still lava gives **obsidian**. Water on flowing lava gives **cobblestone**. Lava with water right below it turns that water into **stone**. The water that causes it is not used up.
 - **A full bucket, of either fluid, pours on top of a lava pool,** not at its bottom as today.
@@ -74,6 +78,7 @@ How to read the labels:
 | U6 | 2026-12-24 | **Evaporation:** resting layers of 1/8 and 2/8 dry, starting after about 30 s at rest. The user knows that shallow walled ponds dry too. | same message (2a) |
 | U7 | 2026-12-24 | **Push:** falls, streams and draining water. Not the sea, not the rivers. | same message (3a) |
 | U8 | 2026-12-24 | **Thick lava.** One block each 1.5 s. Huge pools never run out (R-A' on lava bodies, by size and footprint). Small pools drain, but small lava only falls and shares with its neighbours: no drain map, an uneven crust stays and glows, it does not dry. Bucket lava is a finite amount. This knowingly amends S7b's "same model as water, slower". | "El b" |
+| U9 | 2026-12-25 | **Design approved** with the recommended options (A a, B a). **The empty bucket fills at an endless pool** of water or lava without draining it. | "Apruebo con las opciones recomendadas y que en el efecto de que el cubo vacío no recoge agua ni lava, quiero que no vacíe la piscina de agua o lava, pero que la «recoja», pasando a ser un cubo lleno" |
 
 ### 2.2 Proposals, shown and not objected to
 
@@ -88,7 +93,7 @@ How to read the labels:
 
 ## 3. Points for the user
 
-**Two questions, to answer with the approval.**
+**Two questions, answered with the approval on 2026-12-25: A (a) and B (a).** They stay here as they were asked.
 
 **A. A world opened by this version, and an older copy of the app** (a deployment rolled back). Without a guard the older copy silently deletes blocks (§12.1). `docs/backlog.md` ("A world written by a newer build") left this as the user's call.
 - **a (pick). The older copy refuses the world:** it lists it and offers only Delete, and the world is safe until the newer version is back. *Opening* the world here is enough, even without an edit. Presets exported here are refused by older copies too.
@@ -99,25 +104,25 @@ How to read the labels:
 - **a (pick). The spring stays,** as when its block is broken by hand. To stop it, put a block on it. A dry room dug around a spring must cover it.
 - b. Cut and Move remove the spring. Then it stays dry until a block is placed there and broken.
 
-**Neither has been answered yet.** Both need the user's own answer. The consequences below stand unless the user objects. The plan is written on the two picks and on the consequences, and nothing is built before the approval. A late answer costs rework, so this is what each one touches (tasks of §17):
+**If one of these answers changes later**, it costs rework. This is what each one touches (tasks of §17):
 
 | Another answer to | Changes | Settle before |
 |---|---|---|
 | A (b) | The schema number stays 6: no guard, fixtures, pins or part L8, and the older-build lines of G7, §18 and §21 go. `lavaSim` and the export version stay. | task 13 |
 | B (b) | Rule (a) of §6.4 holds for clicks only; the spring tests of Cut and Move turn round; G3 gains an exception. | task 6 |
 | 1 | §9.4 shares by eighths. The proof and the tests' figures move with it. | task 17 |
-| 2 | One row of §7.6. | task 19 |
+| 2 | §7.7. | task 9b |
 | 3, 8 | Rule (b) of §6.4 for lava: by click (3), by Cut and Move (8). | task 17 |
 | 4, 5 | The undo's table (§6.3). | task 5 |
 | 6 | Move's rows (§6.4). | task 6 |
 | 7 | The third row of §10.1. | task 18 |
 
-**Consequences that go further than what was shown.** The left column stands unless the user objects.
+**Consequences that go further than what was shown.** The user accepted them on 2026-12-25, except number 2, which the user changed.
 
 | # | What will happen | The other choice |
 |---|---|---|
 | 1 | **A small pool does not empty to the last block.** Lava stops flowing when two neighbours differ by a quarter of a block or less. In a pool one block deep, only the first 3 cells from the hole go down. Deeper pools leave a slope of about one block in four (by hand; task 3 of §17 measures it on real pools). | Share by eighths: 7 cells go down instead of 3. |
-| 2 | **The empty bucket is refused on endless lava**, as on the sea. | Take a bucket and leave the pool full. |
+| 2 | **Changed by the user (U9): the empty bucket fills at endless water and lava, and the pool stays full.** The draft had it refused, as on the sea today. | (the draft's) Refused, nothing happens. |
 | 3 | **Rock dug out beside endless lava fills with lava again**, and hardens again if water is there: Minecraft's obsidian and cobblestone "machine". | Rock over lava stays dug: a second rule beside U3's. |
 | 4 | **Undoing a move of water leaves that water twice** if it had already run away. It follows from U5. | Refuse that undo, as today. |
 | 5 | **An undo does not repair what the fluid did outside the pasted cells:** torches washed away and rock formed there stay. It follows from U4 and U5. | Record what the water changes too: much larger steps. |
@@ -369,9 +374,27 @@ A full bucket stays in a hole of 1 or 2 cells.
 | Water bucket on lava | 8/8 of small water on top of the lava. The lava under and beside it hardens. | by §10 |
 | Either bucket where its own fluid already is | nothing changes, as water on water today | builder's call |
 | Take from small lava | up to 8 eighths within `GATHER_RADIUS`, one undo step, as water | builder's call |
-| Take from endless lava | refused, nothing changes, no notice, as on the sea | follows from U8 |
+| Take from endless lava | the pool stays full, the bucket fills (§7.7) | the user's (U9) |
 
 Undo of a bucket is a click step: today's exact rule.
+
+### 7.7 The empty bucket fills
+
+Today a take never changes the hotbar: the empty bucket stays empty, and on permanent water nothing happens at all.
+
+| The empty bucket on | The world | The bucket | Status |
+|---|---|---|---|
+| Endless water or lava (sea, river, sea-connected cave, spring and its flow, endless pool) | nothing changes, no undo step | becomes a full bucket of that fluid | the user's (U9) |
+| Small water or lava, 8 eighths gathered | loses them, one undo step, as today | becomes full | builder's call: the same act must not behave in two ways |
+| Small water or lava, fewer than 8 eighths gathered | loses them, as today | stays empty | builder's call: a film can still be wiped with click after click, and a film is not a block |
+| A take refused for any other reason | nothing | stays empty | |
+
+- **The sim still writes nothing** for endless fluid. Its reply `permanent` is what tells the page to fill the bucket; for lava the same reply is added with endless lava (task 17). A voxel whose class is not known yet also answers `permanent`: the bucket fills there and nothing is drained.
+- **Small fluid:** the page must learn how many eighths the take gathered. The plan says how the reply carries it.
+- **The change is made when the reply arrives**, in the slot that made the take, and only if that slot still holds the empty bucket.
+- **A held button stops there.** With "Hold mouse button to repeat" on, the next repeat would pour the fluid straight back.
+- **Pouring (proposal, told to the user on 2026-12-25).** A bucket filled in the world goes back to empty when it is poured, so taking and pouring can go on without the palette. The palette's buckets never run out, as today. The slot keeps a mark for it, which an older build reads as a plain full bucket. *The other choices:* every bucket empties when poured, or none does.
+- Undo and redo change the world, never the hotbar.
 
 ## 8. The current's push
 
@@ -723,6 +746,7 @@ Task numbers are this design's, for its references. The plan sets its own.
 **Block B. Thin water** (pushed green)
 8. Evaporation, its count, its timers and their saving (§7.1-§7.4).
 9. The bucket's film (§7.5).
+   9b. The empty bucket fills (§7.7), for water. Lava joins with tasks 17 and 19.
 10. The flood that never ends, and the saved age (§9.7).
 11. The longer run of the cut cave stream (§9.7).
 12. The notes on columns left behind (§9.7).
@@ -747,7 +771,7 @@ Task numbers are this design's, for its references. The plan sets its own.
 | Block | Plan tasks (**estimate**) |
 |---|---|
 | A | 12-15 |
-| B | 6-8 |
+| B | 7-9 |
 | C | 17-24 |
 | D | 4-5 |
 | E | 6-9 |
@@ -780,7 +804,7 @@ The user's Firefox check of the water-order fix is still open. It joins this SP'
 2. lava over water makes stone (P1; the lava then rests on the water's surface, and hardens to cobblestone if water touches its side) → SP12. **Only with the user's word;**
 3. the current's push (U7) → SP12. **Only with the user's word.**
 
-A slipped item is written into the receiving SP's entry in the master, as M §10 asks. The three are about 5-6 of the 45-61 plan tasks, so the cut line cannot save a late block C.
+A slipped item is written into the receiving SP's entry in the master, as M §10 asks. The three are about 5-6 of the 46-62 plan tasks, so the cut line cannot save a late block C.
 
 Never cut: ticks with their undo, dry rooms, torches, drying, moving lava with obsidian and cobblestone, the save guard.
 
@@ -792,7 +816,7 @@ Never cut: ticks with their undo, dry rooms, torches, drying, moving lava with o
 - **SP11:** the look of moving lava; the cost of its light on weak machines.
 - **SP12:** reactions beyond these three (the master names it for those beyond obsidian and cobblestone; stone is taken here).
 
-**Backlog entries this SP closes:** the slower undo, dry rooms, the frozen water after an Apply, the flood that never ends, the notes on columns left behind, pasted water's colour over air, "For SP7e's design", the shader gap in `select.ts`, and, once question A is answered, the world written by a newer build. *Read again and kept or closed:* the cut cave stream under load, the bucket's film, resting water that is not level.
+**Backlog entries this SP closes:** the slower undo, dry rooms, the frozen water after an Apply, the flood that never ends, the notes on columns left behind, pasted water's colour over air, "For SP7e's design", the shader gap in `select.ts`, and the world written by a newer build (question A, a). *Read again and kept or closed:* the cut cave stream under load, the bucket's film, resting water that is not level.
 
 ## 20. Review links for the user
 
@@ -805,6 +829,7 @@ Each link opens at one place. "Known" places are in the repository's records. Th
 | 3 | Break a torch in a room under the sea, then a wall | dry; then the sea comes in | a small room saved in a test world, to build |
 | 4 | Let a stream into a corridor with torches | they go out one by one | `wallFront5`, known |
 | 5 | Pour and take a bucket at a big lake's shore, wait 40 s | no film | big rim, default (−1408, 33, 1526), known |
+| 5b | Take with the empty bucket from the sea, pour on land, take again | the sea unchanged; the bucket full, then empty, then full | any shore, seed 42, to pick |
 | 6 | Stand in a stream and in a fall, then in a river | carried; not carried | `springFall` (−653, 105, −113), known; a river, to pick |
 | 7 | Open an endless lava pool and plug it; then cut a box from the pool | it pours, then recedes; the box is full again at once | to pick |
 | 8 | Open a small lava pool | it drains and leaves a glowing crust | to pick |
@@ -834,14 +859,14 @@ Each link opens at one place. "Known" places are in the repository's records. Th
 
 **Master (M)**
 - §4.11: lava's own rule; evaporation, in place of "layers of 1/8 kept"; reactions; the cap written as 256, not "8,192 to start"; activation covers paste, cut and move; offsets counted from multiples of 30; ticks dropped at the start of an Apply.
-- §4.12: Pipeline step 2 ("schedule none until SP7e") and Selection tool (a move's source; undo of a tool's step); the lava bucket; torches washed away.
+- §4.12: Pipeline step 2 ("schedule none until SP7e") and Selection tool (a move's source; undo of a tool's step); the lava bucket; the empty bucket that fills; torches washed away.
 - D18: bulk edits wake fluids too.
 - §10, SP7e's entry: header, contents, deliverable, exit and cut line rewritten to this design. The "Received from" lines stay as history, each with its outcome. The false parts go: three "8k cap", "cap 14", "`A2.contacts` resolved", "a river's current carries you". Evaporation and the film enter the contents. "Lagos como Minecraft" points to the backlog.
 - §10, SP8b, SP8c, SP11 and SP12: the lines of §19. The save schema's version, where it is listed.
 
 **S5c:** §2.2, §2.4 (a spring's own voxel; endless lava that comes back in the edit; a source cell that held other fluid is left dry, also when untouched; the loose comparison); §14 (delivered, with 256 in place of 8k).
 **S7b:** "What was agreed" item 7: lava is thick; this replaces "same model as water, slower" (the user, 2026-12-24, "El b"). The same item's "Capas finas que se conservan": resting layers of 1/8 and 2/8 now dry (U6). Its proposal "undo that does not rewind moved water" stays, made precise by §6.3.
-**S7c:** D2 and §3.4 step 4 ("Thin layers stay": they dry, U6); §2.2 (bit 7 on lava; the walk reads it); §3.2 (the break's rule, also for lava, and refused while a lava pool's class is unknown); §3.7 (superseded); §6.1 (tools schedule; the lever); §6.3 and §6.4 (lava); §6.5 (tool steps); §8.1 (timers; the base of 30; the saved age; the clock after a load); §8.3 (when things are dropped, and that the resume keeps newer ticks); §17 (each SP7e note with its outcome).
+**S7c:** D2 and §3.4 step 4 ("Thin layers stay": they dry, U6); §2.2 (bit 7 on lava; the walk reads it); §3.2 (the break's rule, also for lava, and refused while a lava pool's class is unknown); §3.7 (superseded); §6.1 (tools schedule; the lever); §6.3 and §6.4 (lava; the empty bucket fills, §7.7); §6.5 (tool steps); §8.1 (timers; the base of 30; the saved age; the clock after a load); §8.3 (when things are dropped, and that the resume keeps newer ticks); §17 (each SP7e note with its outcome).
 **S7d:** §9.1 (R-A' on lava); §9.3 and §18 (the film's outcome).
 **S5b, S7a:** the save schema's number, 7, and the import (§12.1).
 **S7f:** §6.1 (bit 6 on lava); §7.4 (the waking set covers lava and bulk edits).
