@@ -146,6 +146,8 @@ const DIR = 'test/unit';
  * liveness 4:30, rest 4:40.
  * SP7e Tasks 3, 48 and 8: laptopParts, current and wake join `liveness`, where SP7e's new unit files go first (its spec
  * §16.1: read at 155-159 s).
+ * SP7e Task 67: on a push whose quick matrix lacks their shard, `heavy-a` also runs `caveSavedWorld.test.ts` (about 64 s
+ * alone) and `heavy-b` `loadRun.test.ts` (about 54 s), each as a step of its own: leave them that room.
  */
 const named = (...names) => names.map((n) => `${DIR}/${n}.test.ts`);
 export const SHARDS = {
