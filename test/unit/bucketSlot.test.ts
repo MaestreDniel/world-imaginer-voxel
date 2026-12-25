@@ -8,7 +8,7 @@ import { createHotbar } from '../../src/player/hotbar';
 import type { Slot } from '../../src/player/interaction';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { editAccepts, gatherPlan } from '../../src/sim/edits';
-import { voxelClass } from '../../src/sim/permanence';
+import { voxelClass } from '../../src/sim/fluidSim';
 import { createActionPost, type BlockStep } from '../../src/ui/world/blockHistory';
 import { afterPour, afterTake, createBucketPost } from '../../src/ui/world/bucketSlot';
 import { createEditLatency } from '../../src/ui/world/editLatency';
