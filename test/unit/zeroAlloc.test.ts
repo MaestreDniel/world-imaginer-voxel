@@ -101,7 +101,7 @@ import { SETTINGS_DEFAULTS, type WorldSettings } from '../../src/ui/settings';
 import { createXrayStrip } from '../../src/ui/world/xrayStrip';
 import { fakePayload, revealFall, revealPayload } from './fixtures/payloads';
 import {
-  ATTEMPTS, N, ZERO_ALLOC_MAX, allocationOver, applyLoop, expectAtRest, fakeWorld, filledCoordinator, flush, gc,
+  ATTEMPTS, N, ZERO_ALLOC_MAX, allocationOver, applyLoop, expectAtRest, expectCarriedAtRest, fakeWorld, filledCoordinator, flush, gc,
 } from './fixtures/heapGrowth';
 import { createClipboardStore, type ClipboardStore } from '../../src/ui/world/clipboardStore';
 import { createSelectTool, type SelectTool } from '../../src/ui/world/selectTool';
@@ -1595,6 +1595,10 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     s.exitRead();
     expectAtRest(g);
     expect(sum).toBeGreaterThan(0);
+  }, TIMEOUT_MS);
+
+  test(`${N} walk steps carried by moving water (a stream, then a fall, SP7e spec §8) grow the heap by less than 256 KB more than the same steps not carried`, () => {
+    expectCarriedAtRest();
   }, TIMEOUT_MS);
 
   test(`${N} upload-budget frames (start, exhausted, structural) grow the heap by less than 256 KB`, () => {

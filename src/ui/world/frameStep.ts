@@ -103,6 +103,8 @@ export interface FrameStepDeps {
   held(): ReadonlySet<Action>;
   /** True while the help is open or the map owns the controls (SP4c spec §2.3): the camera does not move. */
   paused(): boolean;
+  /** Whether moving water pushes the walking body now (the page: the canvas holds the pointer lock); absent: never. */
+  carried?(): boolean;
   /** True once the page stopped the loop (a failure after the reveal, SP4b spec §7.4): the tick ends after `update`. */
   stopped(): boolean;
   /** `createFrameClock(limiter, notice, start)`: the rendered delta, or null on a tick the limiter skips. */
@@ -246,7 +248,7 @@ export function createFrameStep(d: FrameStepDeps): { tick(now: number): void } {
         if (fly.mode === 'walk') {
           store.enterRead();
           try {
-            walkStep(d.walk, read, d.held(), fly.yaw, dtS, fly);
+            walkStep(d.walk, read, d.held(), fly.yaw, dtS, fly, d.carried?.() ?? false);
           } finally {
             store.exitRead();
           }

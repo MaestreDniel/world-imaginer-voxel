@@ -16,7 +16,7 @@ import {
   createFrameStep, displayInterval, eyeFluidAt, eyeSkyLight, MAX_STEP_S, NIGHT_VISION_EASE_S, SECONDS_WRAP, type FrameStepDeps,
 } from '../../src/ui/world/frameStep';
 import { createTeleport } from '../../src/ui/world/teleport';
-import { EYE, createWalkState, type WalkState } from '../../src/player/walk';
+import { CURRENT_PUSH, EYE, WATER_DRAG, createWalkState, type WalkState } from '../../src/player/walk';
 import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, GLASS, STONE } from '../../src/world/blocks/index';
 import type { VoxelStore } from '../../src/world/store/store';
@@ -62,7 +62,7 @@ interface Rig {
 }
 
 /** A frame step over fakes: every call it makes is logged in order; the clock, limiter and throttle are real. */
-function rig(o: { cap?: FpsCap; max?: number; y?: number; held?: Action[]; paused?: () => boolean; fatalInUpdate?: () => boolean; hooks?: boolean; mode?: FlyState['mode']; timing?: boolean; timeSpeed?: number; reveal?: Pick<RevealManager, 'fluidAt'> } = {}): Rig {
+function rig(o: { cap?: FpsCap; max?: number; y?: number; held?: Action[]; paused?: () => boolean; fatalInUpdate?: () => boolean; hooks?: boolean; mode?: FlyState['mode']; timing?: boolean; timeSpeed?: number; reveal?: Pick<RevealManager, 'fluidAt'>; carried?: () => boolean } = {}): Rig {
   const log: string[] = [];
   const counts = createCoordinatorCounts();
   const throttle = createThrottle({ max: o.max ?? 3 });
@@ -127,6 +127,8 @@ function rig(o: { cap?: FpsCap; max?: number; y?: number; held?: Action[]; pause
       return held;
     },
     paused: o.paused ?? (() => false),
+    // The page's pointer lock (SP7e spec §8), when the case gives one.
+    ...(o.carried === undefined ? {} : { carried: o.carried }),
     stopped: () => stopped,
     clock: createFrameClock(createFpsLimiter(o.cap ?? 0), { push() {} }, 0),
     coordinator: {
@@ -760,6 +762,27 @@ describe('the frame step\'s dispatch by mode (SP5a spec §3.1, §3.2)', () => {
     expect(r.log.slice(0, r.log.indexOf('enterRead'))).not.toContain('read');
     expect([r.walk.x, r.walk.y, r.walk.z, r.walk.acc]).toEqual([0, 100 - EYE, 0, 0]);
     expect([r.fly.x, r.fly.y, r.fly.z]).toEqual([8, 100, 8]);
+  });
+
+  test('a fall pushes the walking body only while `carried` answers true (absent: never), and only once it is revealed (SP7e spec §8)', () => {
+    // The masked-reader test's fall at (8, 60 … 69, 8), the body inside it; one 20 Hz tick from rest.
+    const vyAfterTick = (carried?: () => boolean, reveal?: Pick<RevealManager, 'fluidAt'>): number => {
+      const r = rig({ mode: 'walk', ...(carried === undefined ? {} : { carried }), ...(reveal === undefined ? {} : { reveal }) });
+      r.fluid = (bx, by, bz) => (bx === 8 && bz === 8 && by >= 60 && by < 70 ? packFluid(FLUID_WATER, 0, true) : NO_FLUID);
+      r.walk.px = r.walk.x = 8.5;
+      r.walk.py = r.walk.y = 64;
+      r.walk.pz = r.walk.z = 8.5;
+      r.step.tick(60);
+      return r.walk.vy;
+    };
+    const still = vyAfterTick();
+    expect(vyAfterTick(() => true)).toBeCloseTo(still - CURRENT_PUSH * WATER_DRAG, 12);
+    expect(vyAfterTick(() => false)).toBe(still);
+    const m = createRevealManager({ backend: { writeQuads: () => true }, remesh: () => true, simDistance: () => 6, rd: () => 12 });
+    const p = revealPayload(0, 0, [], [], [], [4]);
+    m.staged({ ...p, revealVoxels: Uint32Array.from({ length: 10 }, (_, i) => packRevealEntry((60 + i + 64) * 256 + 8 * 16 + 8, 9 - i, 4)) });
+    m.shown(0, 0);
+    expect(vyAfterTick(() => true, m)).toBe(vyAfterTick(undefined, m));
   });
 });
 

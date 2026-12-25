@@ -9,8 +9,8 @@ import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
 import {
-  AIR_DRAG, EYE, GRAVITY, MAX_TICKS, TICK_S, UNSTUCK_MAX_Y, VDRAG, arriveFeet, createWalkState, setFeet, walkStep, walkTick,
-  type WalkReader, type WalkState,
+  AIR_DRAG, CURRENT_PUSH, EYE, GRAVITY, LADDER_V, MAX_TICKS, TICK_S, UNSTUCK_MAX_Y, VDRAG, WATER_DRAG, arriveFeet, createWalkState, setFeet, walkStep,
+  walkTick, type WalkReader, type WalkState,
 } from '../../src/player/walk';
 import { toggleMode, type FlyState } from '../../src/player/fly';
 import { bodyIntersects } from '../../src/player/physics';
@@ -84,13 +84,13 @@ function bodyAt(x: number, y: number, z: number, onGround = true): WalkState {
 interface Keys { wishX?: number; wishZ?: number; jump?: boolean; down?: boolean; sprint?: boolean }
 
 /** Runs `n` ticks; returns the last tick's displacement (dx, dy, dz). */
-function run(w: WalkState, r: WalkReader, n: number, k: Keys = {}): [number, number, number] {
+function run(w: WalkState, r: WalkReader, n: number, k: Keys = {}, carried = false): [number, number, number] {
   let d: [number, number, number] = [0, 0, 0];
   for (let i = 0; i < n; i++) {
     const x = w.x;
     const y = w.y;
     const z = w.z;
-    walkTick(w, r, k.wishX ?? 0, k.wishZ ?? 0, k.jump ?? false, k.down ?? false, k.sprint ?? false);
+    walkTick(w, r, k.wishX ?? 0, k.wishZ ?? 0, k.jump ?? false, k.down ?? false, k.sprint ?? false, carried);
     d = [w.x - x, w.y - y, w.z - z];
   }
   return d;
@@ -421,6 +421,52 @@ describe('walkTick on ladders (SP5a spec §3.2, D5)', () => {
       expect(fastest).toBeCloseTo(water ? -0.025 : -0.1175, water ? 3 : 12);
     }
     expect(2.35 * TICK_S).toBeCloseTo(0.1175, 12);
+  });
+});
+
+describe('moving water carries the body (SP7e spec §8)', () => {
+  /** A stream toward +x: levels 1 … 6 at x −2 … 3, at every height. */
+  const stream = canned({ floorTop: -Infinity, fluid: (x) => (x >= -2 && x <= 3 ? packFluid(FLUID_WATER, x + 3) : 0) });
+  const fall = canned({ floorTop: -Infinity, fluid: () => packFluid(FLUID_WATER, 0, true) });
+  /** Blocks per second on the 100th tick; the body is put back into x 0 … 1 each tick, so the stream never ends. */
+  const speed = (r: WalkReader, k: Keys, carried: boolean): [number, number] => {
+    const w = bodyAt(0.5, 100, 0.5, false);
+    let d: [number, number, number] = [0, 0, 0];
+    for (let i = 0; i < 100; i++) {
+      d = run(w, r, 1, k, carried);
+      w.x -= Math.floor(w.x);
+    }
+    return [20 * d[0], 20 * d[1]];
+  };
+  const near = (v: number, want: number): void => expect(Math.abs(v - want), `${v} vs ${want}`).toBeLessThanOrEqual(0.05);
+
+  test('the table: idle 1.4, against 0.6, along 3.4, sinking in a fall 1.9, Space in a fall 2.1', () => {
+    expect(CURRENT_PUSH).toBe(0.014);
+    near(speed(stream, {}, true)[0], 1.4);
+    near(speed(stream, { wishX: -1 }, true)[0], -0.6);
+    near(speed(stream, { wishX: 1 }, true)[0], 3.4);
+    near(speed(fall, {}, true)[1], -1.9);
+    near(speed(fall, { jump: true }, true)[1], 2.1);
+  });
+  test('not carried: 0, 2.0, 2.0, 0.5, 3.5, as before', () => {
+    near(speed(stream, {}, false)[0], 0);
+    near(speed(stream, { wishX: -1 }, false)[0], -2);
+    near(speed(stream, { wishX: 1 }, false)[0], 2);
+    near(speed(fall, {}, false)[1], -0.5);
+    near(speed(fall, { jump: true }, false)[1], 3.5);
+  });
+  test('not in ankle-deep water, not in lava, not in the sea', () => {
+    const thin = canned({ floorTop: 100, fluid: (x, y) => (y === 100 ? packFluid(FLUID_WATER, x < 0 ? 6 : 7) : 0) });
+    expect(speed(thin, {}, true)[0]).toBe(0);
+    const lava = canned({ floorTop: -Infinity, fluid: (x) => (x >= -2 && x <= 1 ? packFluid(FLUID_LAVA, 2 * (x + 2)) : 0) });
+    expect(speed(lava, {}, true)[0]).toBe(0);
+    expect(speed(canned({ floorTop: -Infinity, fluid: () => WATER_SOURCE }), {}, true)[0]).toBe(0);
+  });
+  test('a ladder in a fall keeps its limits: up and held as without a current, sliding down at most 0.1175 a tick', () => {
+    const r = canned({ floorTop: -Infinity, floor: () => LADDER, fluid: () => packFluid(FLUID_WATER, 0, true) });
+    const ladder: WalkReader = { ...r, blockAt: () => LADDER };
+    for (const k of [{ jump: true }, { down: true }] as Keys[]) expect(speed(ladder, k, true)[1]).toBe(speed(ladder, k, false)[1]);
+    expect(speed(ladder, {}, true)[1]).toBeGreaterThanOrEqual(-20 * LADDER_V - 1e-9);
   });
 });
 
@@ -776,6 +822,20 @@ describe('the walk through the masked reader (SP7b spec §7, D8; the plan\'s Spe
     const wet = bodyAt(0.5, 70, 0.5);
     run(wet, r, 1);
     expect(wet.vy).toBeCloseTo(-0.005, 12);
+  });
+
+  test('a fall not yet revealed does not push (SP7e spec §8): the same `vy` carried and not; revealed, the carried body\'s is lower by 0.014 · 0.8', () => {
+    const store = canned({ fluid: (x, y, z) => (x === 0 && z === 0 && y >= 70 && y < 200 ? packFluid(FLUID_WATER, 0, true) : 0) });
+    const m = unrevealed(Array.from({ length: 130 }, (_, i) => [70 + i, 129 - i] as const));
+    const r = createMaskedReader(store, m);
+    const vyAfterTick = (carried: boolean): number => {
+      const w = bodyAt(0.5, 150, 0.5, false);
+      run(w, r, 1, {}, carried);
+      return w.vy;
+    };
+    expect(vyAfterTick(true)).toBe(vyAfterTick(false));
+    m.openDisc();
+    expect(vyAfterTick(true)).toBeCloseTo(vyAfterTick(false) - CURRENT_PUSH * WATER_DRAG, 12);
   });
 
   test('a body standing in an unarrived lava voxel is not in lava (no lava row: drag 0.5, gravity 0.02, the walk\'s only lava effect); arrived, it is', () => {

@@ -6505,6 +6505,8 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       fly,
       walk,
       held: () => input.held,
+      // With the pointer free (an open menu), streams and falls do not carry the walking body (SP7e spec §8).
+      carried: () => document.pointerLockElement === canvas,
       // The flight pauses while the help, the palette, B's dialog or the Settings screen is open or the map owns the
       // controls (SP4c spec §2.3; SP5a §4.4; SP5b §3.7, §1.4).
       paused: () => help.isOpen || palette.isOpen || placeDialog.isOpen || settingsPanel.isOpen || mapOverlay.owner === 'map',

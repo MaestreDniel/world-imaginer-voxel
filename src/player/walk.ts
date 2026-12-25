@@ -11,6 +11,8 @@
  *   on the ground v += a · wish, a = `WALK_ACCEL` / f³ (× `SPRINT_MUL` sprinting), f = slip · 0.91 with slip 0.98 when
  *   the block under the body's centre at feet − 0.5 is `SLIPPERY`, else 0.6; in the air v += 0.02 (0.026 sprinting) ·
  *   wish;
+ * - the current (SP7e spec §8): while `carried`, in water and not in lava, v += `CURRENT_PUSH` · the mean push of the
+ *   water voxels the body touches (`currentInto`, at most one unit long; the vertical part only when loaded);
  * - the vertical input: in a fluid Space +0.04 and Shift −0.04; out of one, Space on the ground jumps (vy = 0.42); on a
  *   ladder (the body overlaps a `CLIMBABLE` voxel), after the fluid row, vy is clamped to ±0.1175, Space sets +0.1175
  *   and Shift 0;
@@ -31,8 +33,9 @@
  *   at a time to the first free y, at most `UNSTUCK_MAX_Y`, and `vy` is 0.
  *
  * Allocates nothing: the reads are view-free (`VoxelReader`), the wish's forward vector goes into one module-level array
- * and the move's result into one reused object.
+ * and the move's result into one reused object, the current's push into another array.
  */
+import { currentInto } from './current';
 import { lookVectorInto } from './fly';
 import type { Action } from './keymap';
 import { BODY_H, BODY_W, bodyIntersects, moveBody, type MoveOut, type VoxelReader } from './physics';
@@ -71,6 +74,8 @@ export const LAVA_GRAVITY = 0.02;
 export const SWIM_ACCEL = 0.04;
 /** The horizontal acceleration in a fluid, per tick of wish. */
 export const FLUID_MOVE = 0.02;
+/** A current's push, blocks per tick each tick (SP7e spec §8; Minecraft's, from memory). The user judges it: 0.007-0.020. */
+export const CURRENT_PUSH = 0.014;
 /** The hop out of a fluid against a bank. */
 export const BANK_HOP_VY = 0.3;
 /** The ladder's vertical clamp and climbing speed (2.35 blocks/s). */
@@ -148,6 +153,8 @@ const HOP_ROOM = 0.6;
 const out: MoveOut = { x: 0, y: 0, z: 0, hitX: false, hitY: false, hitZ: false, onGround: false };
 /** The yaw's horizontal forward vector (x, y, z), pitch 0. */
 const fwd = new Float64Array(3);
+/** The current's push on the body (x, y, z), at most one unit long. */
+const push = new Float64Array(3);
 
 /**
  * The unstuck scan (SP5a spec §3.2, D29): while the body intersects a colliding voxel, the feet go up one block at a
@@ -170,10 +177,11 @@ function unstuck(w: WalkState, r: VoxelReader): void {
 
 /**
  * One 20 Hz tick (see the module comment). `wishX`, `wishZ` is the horizontal wish (length at most 1), `jump` Space,
- * `down` Shift, `sprint` R or a double-tapped W.
+ * `down` Shift, `sprint` R or a double-tapped W; `carried`, whether moving water pushes the body.
  */
 export function walkTick(
   w: WalkState, r: WalkReader, wishX: number, wishZ: number, jump: boolean, down: boolean, sprint: boolean,
+  carried = false,
 ): void {
   if (w.snapPending) {
     const top = r.heightAt('motionBlocking', Math.floor(w.x), Math.floor(w.z));
@@ -195,6 +203,7 @@ export function walkTick(
   const x1 = Math.ceil(x + HALF) - 1;
   const z0 = Math.floor(z - HALF);
   const z1 = Math.ceil(z + HALF) - 1;
+  const y0 = Math.floor(y);
   const y1 = Math.ceil(y + H) - 1;
   let loaded = true;
   let water = false;
@@ -206,7 +215,7 @@ export function walkTick(
         loaded = false;
         continue;
       }
-      for (let by = Math.floor(y); by <= y1; by++) {
+      for (let by = y0; by <= y1; by++) {
         const f = r.fluidAt(bx, by, bz);
         const t = (f >> 4) & 3;
         // A fluid counts only where its surface is more than the wade depth above the feet (SP7a D15).
@@ -231,6 +240,12 @@ export function walkTick(
     drag = water ? WATER_DRAG : LAVA_DRAG;
     if (jump) vy += SWIM_ACCEL;
     if (down) vy -= SWIM_ACCEL;
+    if (carried && water && !lava) {
+      currentInto(r, x0, y0, z0, x1, y1, z1, push);
+      vx += CURRENT_PUSH * push[0]!;
+      if (loaded) vy += CURRENT_PUSH * push[1]!;
+      vz += CURRENT_PUSH * push[2]!;
+    }
   } else if (w.onGround) {
     const s = r.blockAt(Math.floor(x), Math.floor(y - 0.5), Math.floor(z));
     drag = (s >= 0 && SLIPS[TYPE[s]!] === 1 ? SLIP_ICE : SLIP) * AIR_DRAG;
@@ -284,11 +299,12 @@ export function walkTick(
 /**
  * Advances the walk by `dtS` seconds: runs the ticks owed (at most `MAX_TICKS`; the rest is dropped) with the wish
  * from W A S D along the yaw's horizontal projection (normalised), Space, Shift and Ctrl, then writes the drawn eye (the
- * previous and the current feet interpolated by `acc / TICK_S`, plus `EYE`) into `eye`.
+ * previous and the current feet interpolated by `acc / TICK_S`, plus `EYE`) into `eye`. `carried`: whether moving water
+ * pushes the body, handed to every tick.
  */
 export function walkStep(
   w: WalkState, r: WalkReader, held: ReadonlySet<Action>, yawDeg: number, dtS: number,
-  eye: { x: number; y: number; z: number },
+  eye: { x: number; y: number; z: number }, carried = false,
 ): void {
   if (dtS > 0) w.acc += dtS;
   if (w.acc >= TICK_S) {
@@ -310,7 +326,7 @@ export function walkStep(
     const down = held.has('down');
     const sprint = held.has('sprint');
     for (let n = 0; n < MAX_TICKS && w.acc >= TICK_S; n++) {
-      walkTick(w, r, wx, wz, jump, down, sprint);
+      walkTick(w, r, wx, wz, jump, down, sprint, carried);
       w.acc -= TICK_S;
     }
     if (w.acc >= TICK_S) w.acc %= TICK_S;

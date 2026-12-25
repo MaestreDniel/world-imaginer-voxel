@@ -14,11 +14,12 @@
  * on every tier (about 678 KB per attempt); and the Apply case's reading under 256 KB can only be TurboFan's, since the
  * interpreter boxes each of its ~440 scores per call (it read 165,960 B locally, against 27,560 B with Maglev on).
  * The first test shows the flags are in force (a returned double is boxed); the bound and the measurement are
- * `zeroAlloc.test.ts`' own. Both flags are restored after the file (Node's defaults are on).
+ * `zeroAlloc.test.ts`' own; the walk's case bounds what a current adds (`expectCarriedAtRest`). Both flags are restored
+ * after the file (Node's defaults are on).
  */
 import v8 from 'node:v8';
 import { afterAll, describe, expect, test } from 'vitest';
-import { N, ZERO_ALLOC_MAX, allocationOver, applyLoop, expectAtRest, filledCoordinator } from './fixtures/heapGrowth';
+import { N, ZERO_ALLOC_MAX, allocationOver, applyLoop, expectAtRest, expectCarriedAtRest, filledCoordinator } from './fixtures/heapGrowth';
 
 v8.setFlagsFromString('--no-turbo-inlining');
 v8.setFlagsFromString('--no-maglev');
@@ -48,5 +49,9 @@ describe('zero allocation with no TurboFan inlining (SP4c spec §4.10, SP6a Task
     const cam = { x: 8.5, z: 8.5, yawDeg: 37.5 };
     const c = await filledCoordinator(cam);
     expectAtRest(allocationOver(applyLoop(c, cam), APPLY_N, ZERO_ALLOC_MAX, APPLY_N));
+  }, TIMEOUT_MS);
+
+  test(`${N} walk steps carried by moving water (a stream, then a fall, SP7e spec §8) grow the heap by less than 256 KB more than the same steps not carried`, () => {
+    expectCarriedAtRest();
   }, TIMEOUT_MS);
 });
