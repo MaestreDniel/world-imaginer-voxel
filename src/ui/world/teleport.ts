@@ -24,10 +24,11 @@
  * - **A saved place** (SP5b spec §3.7, D13): `toPlace` asks no landing. It sets x, y, z, yaw and pitch exactly, the
  *   velocity zeroed, the speed and the mode kept; walking, both feet at y − `EYE` through `walk.setFeet` with no snap
  *   (`walk.arrive`'s snap would move the feet to the column's motionBlocking top: a place in a cave, under a roof or in
- *   a building would land on top), and the walk tick's unstuck (SP5a D29) lifts the body out of a block that is now
- *   there; over a column not Published the walk's unloaded rule hovers (SP5a D15). The eye light keeps its value (a
- *   place may be under a roof), which the frame step reads at the place once its column is Published. A `go` still
- *   landing is superseded, as by a later `go`.
+ *   a building would land on top), and the walk tick's unstuck (SP5a D29; SP7e spec §10.4) moves the body out of a
+ *   block that is now there: up at most 3 blocks, else at the same height into its own cell or one of the four beside,
+ *   else up as far as it takes; over a column not Published the walk's unloaded rule hovers (SP5a D15). The eye light
+ *   keeps its value (a place may be under a roof), which the frame step reads at the place once its column is Published.
+ *   A `go` still landing is superseded, as by a later `go`.
  * - **The landing for a map point** (`landAt`): the clamp, the block and the retries above, shared with "+ Add at the
  *   pin" (the place dialog for the pin's column, D13).
  */

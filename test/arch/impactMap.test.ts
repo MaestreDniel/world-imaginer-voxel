@@ -154,9 +154,9 @@ test('the shaders are in the page\'s bundle, in every Chrome unit and in their t
     for (const unit of BENCH_UNITS) expect(rowFiles(ROOT, MAP, unit), `${unit} ${f}`).toContain(f);
   }
   // `packing.test.ts` imports only `packing.glsl`, which imports no other shader; the other two reach all six by `materials/index.ts`.
-  const readers = { water: ['materials', 'nightVision'], packing: ['materials', 'packing', 'nightVision'] };
-  for (const [shader, tests] of Object.entries(readers)) {
-    const keys = selectRows(MAP, [{ path: `src/render/materials/glsl/${shader}.glsl.ts`, status: 'M', oldPath: null }]).rows.map((r) => r.row.key);
-    for (const t of tests) expect(keys, `${shader} → ${t}`).toContain(`unit:test/unit/${t}.test.ts`);
+  for (const f of SHADERS) {
+    const readers = ['materials', 'nightVision', ...(f.endsWith('/packing.glsl.ts') ? ['packing'] : [])];
+    const keys = selectRows(MAP, [{ path: f, status: 'M', oldPath: null }]).rows.map((r) => r.row.key);
+    for (const t of readers) expect(keys, `${f} → ${t}`).toContain(`unit:test/unit/${t}.test.ts`);
   }
 });

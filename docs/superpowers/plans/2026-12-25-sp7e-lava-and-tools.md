@@ -3216,7 +3216,7 @@ And:
 
 ### Task 41: A body inside new rock
 
-Spec: S §10.4, last point. Lava can now turn to rock around a player. Today a body inside a block is lifted to the first free height with no limit: from a cave, to the surface. The new order: up, at most 3 blocks; then the 4 cells beside, at the same height; then, as the last resort, today's full lift, so that the player is never left inside rock.
+Spec: S §10.4, last point. Lava can now turn to rock around a player. Today a body inside a block is lifted to the first free height with no limit: from a cave, to the surface. The new order: up, at most 3 blocks; then the body's own cell and the 4 cells beside, at the same height; then, as the last resort, today's full lift, so that the player is never left inside rock.
 
 **Files:**
 - Modify: `src/player/walk.ts`: `unstuck` (:157), its comment, the module comment (:29-31), a constant beside `UNSTUCK_MAX_Y` (:79)
@@ -3251,7 +3251,7 @@ And: `'3 blocks up is still a lift, 4 is not when a side is free'` (air at 3 abo
 
 - [ ] **Step 2: See them fail**: `npx vitest run --project unit test/unit/walk.test.ts --maxWorkers=4`; the first test reads y 100.
 
-- [ ] **Step 3: Implement.** Not inside a block: return, nothing changed. Then: 1 … `UNSTUCK_NEAR` blocks up (keeping the fraction, never past `UNSTUCK_MAX_Y`), the first free one wins. Then W (x − 1), E (x + 1), N (z − 1), S (z + 1) at the original height, keeping the fractions, the first free one whose cell reads a published column (`r.blockAt(…) ≥ 0`) wins **(plan: an unpublished column never collides, so it would look free)**. Then today's loop from the original feet. Whatever moved the body sets `vy` to 0 and leaves `vx`, `vz` as today **(plan)**. The tick after it starts from there, so `px`, `py`, `pz` are the new place, as today. No array, no closure.
+- [ ] **Step 3: Implement.** Not inside a block: return, nothing changed. Then: 1 … `UNSTUCK_NEAR` blocks up (keeping the fraction, never past `UNSTUCK_MAX_Y`), the first free one wins. Then the body's own cell, W (x − 1), E (x + 1), N (z − 1), S (z + 1) at the original height, keeping the fractions, clamped so that the body fits wholly inside the cell, the first free one whose cell reads a published column (`r.blockAt(…) ≥ 0`) wins **(plan: an unpublished column never collides, so it would look free)**. Then today's loop from the original feet. Whatever moved the body sets `vy` to 0 and leaves `vx`, `vz` as today **(plan)**. The tick after it starts from there, so `px`, `py`, `pz` are the new place, as today. No array, no closure.
 
 - [ ] **Step 4: Run and pass**: `H npx vitest run --project unit test/unit/walk.test.ts test/unit/teleport.test.ts test/unit/zeroAlloc.test.ts --maxWorkers=4`, then `npx vitest run --project arch test/arch/masterSpec.test.ts --maxWorkers=4`. Every older case of the describe stays as it is: they lift 3 or less, or have the 4 cells closed.
 
@@ -3962,8 +3962,12 @@ test('the shaders are in the page\'s bundle, in every Chrome unit and in their t
     expect(bundleFiles(ROOT), f).toContain(f);
     for (const unit of BENCH_UNITS) expect(rowFiles(ROOT, MAP, unit), `${unit} ${f}`).toContain(f);
   }
-  const keys = selectRows(MAP, [{ path: 'src/render/materials/glsl/water.glsl.ts', status: 'M', oldPath: null }]).rows.map((r) => r.key);
-  for (const t of ['materials', 'packing', 'nightVision']) expect(keys.some((k) => k.includes(`test/unit/${t}.test.ts`)), t).toBe(true);
+  // `packing.test.ts` imports only `packing.glsl`, which imports no other shader; the other two reach all six by `materials/index.ts`.
+  for (const f of SHADERS) {
+    const readers = ['materials', 'nightVision', ...(f.endsWith('/packing.glsl.ts') ? ['packing'] : [])];
+    const keys = selectRows(MAP, [{ path: f, status: 'M', oldPath: null }]).rows.map((r) => r.row.key);
+    for (const t of readers) expect(keys, `${f} → ${t}`).toContain(`unit:test/unit/${t}.test.ts`);
+  }
 });
 ```
   Use the row type and the key form that `test/unit/impactMap.test.ts` reads with its `keysOf`.
