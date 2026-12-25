@@ -84,14 +84,14 @@ function stagedWorld(
 
 /**
  * The engine over `engineWorld(w)` (or `o.world`; `w`'s class function as it is now, a drain map, `w.openWater`), its
- * writes into `log`, with `o`'s other options. Strict: a fault that production only counts throws.
+ * writes into `log`, with `o`'s other options. Strict: a fault that production only counts throws. No drying unless `o` says so.
  */
 function simOf(w: SimWorld, o: Partial<Omit<FluidSimOptions, 'log'>> & { log?: Logged[]; world?: EngineWorld } = {}): FluidSim {
   const out = o.log;
   const log: TickLog | undefined = out === undefined ? undefined : (tick, x, y, z, before, after) => { out.push({ tick, x, y, z, before, after }); };
   return createFluidSim({
     classOf: w.classOf, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(),
-    openWater: (x, y, z) => w.openWater(x, y, z), strict: true, ...o, world: o.world ?? engineWorld(w), log,
+    openWater: (x, y, z) => w.openWater(x, y, z), strict: true, drying: null, ...o, world: o.world ?? engineWorld(w), log,
   });
 }
 
@@ -288,6 +288,7 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
     const calls: number[][] = [];
     const sim = createFluidSim({
       world, classOf: () => CLASS_MISSING, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(), maxUpdates: cap,
+      drying: null,
       markDirty: (keys) => { calls.push([...keys]); },
     });
     const ref = new Map<string, { due: number; key: [number, number, number, number]; xyz: number[]; putOff: boolean }>();
@@ -358,6 +359,7 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
   /** The engine over `popWorld(pops)` at `cap`. */
   const popSim = (pops: Array<[number, number, number]>, cap: number): FluidSim => createFluidSim({
     world: popWorld(pops), classOf: () => CLASS_MISSING, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(), maxUpdates: cap,
+    drying: null,
   });
   /**
    * What a busy place asks for, tick by tick: 50 voxels of chunk row 1 before the first tick, then 2 more of chunk row −1
@@ -991,7 +993,7 @@ describe('the tick engine: parking, the kept drain grids, the store-full deferra
       const log: Logged[] = [];
       const sim = createFluidSim({
         world: engineWorld(w), classOf: w.classOf, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(),
-        openWater: open,
+        openWater: open, drying: null,
         log: (tick, x, y, z, before, after) => { log.push({ tick, x, y, z, before, after }); },
       });
       sim.schedule(6, 1, 0, 5);

@@ -393,7 +393,7 @@ function randomEdits(run: StoreSimRun, interior: WaterBox, sum: Work): void {
  */
 export async function restState(site: RestSite, workerDir: string): Promise<RestPhase[]> {
   const { seed, profile, cx0, cz0, size } = site;
-  const run = await storeSimRunOf({ seed, profile, cx0, cz0, w: size, h: size, workerDir, disc: null });
+  const run = await storeSimRunOf({ seed, profile, cx0, cz0, w: size, h: size, workerDir, disc: null, drying: null });
   const within = (margin: number): WaterBox => ({
     x0: 16 * (cx0 + margin), z0: 16 * (cz0 + margin), x1: 16 * (cx0 + size - margin), z1: 16 * (cz0 + size - margin),
   });

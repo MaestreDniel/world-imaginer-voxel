@@ -33,7 +33,7 @@ import { todayStateTable, type StateRecord } from '../../src/persist/saves';
 import { createDiffStore, NO_ENTRY, type DiffStore } from '../../src/sim/diffStore';
 import { createDrainMaps, type DrainKept, type DrainMaps } from '../../src/sim/drainMap';
 import { applyEdits, createEditScratch, entryFor, gatherPlan, type Edit, type EditHooks } from '../../src/sim/edits';
-import { createFluidSim, voxelClass, type FluidSim, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
+import { createFluidSim, voxelClass, type Drying, type FluidSim, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler, type Permanence } from '../../src/sim/permanence';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../../src/sim/simAccess';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -499,9 +499,10 @@ export function engineWorld(w: SimWorld): StepWorld & { readonly noProto: Set<nu
 
 /**
  * The tick engine over `s.world` (`runScenario`'s; nothing scheduled): `createFluidSim` over its engine world, its class
- * function (which names no column it lacks), drain maps and `openWater`, every write handed to `log`.
+ * function (which names no column it lacks), drain maps and `openWater`, every write handed to `log`. No drying unless
+ * `o.drying` gives its waits: the scenarios' rest and volume are those of the water alone (SP7e spec §7.3).
  */
-export function createScenarioSim(s: SimScenario, log?: TickLog): FluidSim {
+export function createScenarioSim(s: SimScenario, log?: TickLog, o: { readonly drying?: Drying | null } = {}): FluidSim {
   const world = s.world;
   return createFluidSim({
     world: engineWorld(world),
@@ -512,6 +513,7 @@ export function createScenarioSim(s: SimScenario, log?: TickLog): FluidSim {
     drain: createDrainMaps(),
     openWater: (x, y, z) => world.openWater(x, y, z),
     strict: true,
+    drying: o.drying ?? null,
     ...(log === undefined ? {} : { log }),
   });
 }
@@ -835,6 +837,8 @@ export interface StoreSimOptions {
    * cache) and set into the fresh DiffStore as the sim handler's load sets them (`setColumn`, nothing marked dirty).
    */
   readonly diff?: ReadonlyMap<number, ColumnDiff>;
+  /** The engine's drying (`FluidSimOptions.drying`); absent: its default, on; null: off. */
+  readonly drying?: Drying | null;
 }
 
 /**
@@ -894,7 +898,7 @@ export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   const sim = createFluidSim({
     world: access, classOf: perm.classOf, lacked: () => perm.lacked, drain, classReady: perm.tickReady, decorated,
     openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys), classes, maxUpdates,
-    strict: true,
+    strict: true, ...(o.drying === undefined ? {} : { drying: o.drying }),
   });
   if (o.disc !== null) sim.setDisc(o.cx0 + (o.w >> 1), o.cz0 + (o.h >> 1), o.disc);
   const cols = new Set<number>();

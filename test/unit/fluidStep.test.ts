@@ -5,7 +5,7 @@ import { springOutlet } from '../../src/gen/fluids/reveal';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
 import type { Edit } from '../../src/sim/edits';
-import { createStepper, finiteCode, voxelClass, type ClassOf, type Stepper } from '../../src/sim/fluidSim';
+import { createFluidSim, createStepper, finiteCode, voxelClass, type ClassOf, type Stepper } from '../../src/sim/fluidSim';
 import { wakeSet } from '../../src/sim/localFlow';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFinite, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -1728,6 +1728,24 @@ describe('moving water takes torches out (SP7e spec §6.5)', () => {
         w.write(2, 1, 0, state << 8);
         expect(runRounds(w, stepperOf(w), [[0, 1, 0]], 50).atRest).toBe(true);
         return { w, at: [2, 1, 0] };
+      },
+    },
+    {
+      name: 'drying (SP7e spec §7)',
+      run(state) {
+        // A closed cell of rock holding the state in 2/8, as an older world may: the eighth drying takes writes the other.
+        const w = rock();
+        w.setBlock(0, 1, 0, AIR);
+        w.generate();
+        w.write(0, 1, 0, (state << 8) | finite(2));
+        const sim = createFluidSim({
+          world: engineWorld(w), classOf: w.classOf, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(),
+          strict: true, drying: { restTicks: 5, stepTicks: 1000 },
+        });
+        sim.schedule(0, 1, 0, 5);
+        for (let t = 0; t < 20; t++) sim.tick();
+        expect([sim.evaporated, volumeOf(fluidAt(w, 0, 1, 0))]).toEqual([1, 1]);
+        return { w, at: [0, 1, 0] };
       },
     },
   ];

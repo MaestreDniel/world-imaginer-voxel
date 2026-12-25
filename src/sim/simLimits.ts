@@ -14,3 +14,8 @@ export const GATHER_RADIUS = 2;
 
 /** The bucket's gather-take (SP7d spec §9.3, D23): the most voxels one take changes, the aimed one included. */
 export const GATHER_MAX_VOXELS = 8;
+
+/** Drying (SP7e spec §7.1): the most eighths that dry, the ticks at rest before the first goes, and between two. */
+export const EVAPORATE_MAX_EIGHTHS = 2;
+export const EVAPORATE_REST_TICKS = 600;
+export const EVAPORATE_STEP_TICKS = 200;

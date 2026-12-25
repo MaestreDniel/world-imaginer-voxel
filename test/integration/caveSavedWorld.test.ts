@@ -675,7 +675,7 @@ test('the version 10 world runs on (SP7f §9)', async () => {
       const b = at(w, p) & 255;
       expect(fluidType(b) === FLUID_WATER && (b & FLUID_FINITE) === 0, `${p.join()} below the dam`).toBe(false);
     }
-    expect(eighths(w) + sim.absorbed, 'the residue, absorbed or not').toBe(finite);
+    expect(eighths(w) + sim.absorbed + sim.evaporated, 'the residue, absorbed, dried or not').toBe(finite);
     expect(at(w, V10.stone)).toBe(STONE << 8);
   } finally {
     w.dispose();

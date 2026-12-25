@@ -357,7 +357,7 @@ describe('the proof (SP7f spec §7.2): permanent water feeds only while permanen
             // As the store: a column without its proto has no generated value either.
             generated: (x, y, z) => (base.noProto.has(colKey(x >> 4, z >> 4)) ? -1 : base.generated(x, y, z)),
           },
-          classOf: w.classOf, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(),
+          classOf: w.classOf, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(), drying: null,
           markDirty: (keys) => { dirty.push(...keys); },
         });
         const set = (p: Pos, state: number): void => applyScenarioEdit(w, sim, { x: p[0], y: p[1], z: p[2], op: 'set', value: state << 8, expect: w.value(...p), looseFluid: true });
@@ -730,7 +730,7 @@ describe('the rule, voxel by voxel (SP7f spec §7.1, §7.2)', () => {
     let reads = 0;
     const sim = createFluidSim({
       world: { ...base, published: (cx, cz) => { reads++; return base.published(cx, cz); } },
-      classOf: w.classOf, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(),
+      classOf: w.classOf, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(), drying: null,
     });
     const last: Pos = [50 + 2 * n, 21 - n, 2 * n];
     sim.schedule(...last, 1);

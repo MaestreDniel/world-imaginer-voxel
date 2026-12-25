@@ -42,6 +42,14 @@
  *   holds it.
  * - **What gives way** (SP7e spec §6.5; `withFluid`). Every fluid written goes through `withFluid`: a `displace` state (a
  *   torch) becomes air in the same write, a `hold` one (a ladder) stays, waterlogged.
+ * - **Drying** (SP7e spec §7; `dries`, `DryTimers`). Small water that a player let loose and that rests at 1/8 or 2/8
+ *   dries: an evaluation that changes nothing, on a voxel with no tick pending, starts a timer of `restTicks`; the timer
+ *   ended, an ordinary tick takes one eighth (`Stepper.evaporate`, counted in `evaporated`), and one that is left waits
+ *   `stepTicks` more. A timer ends on the 5-tick grid, plus 0, 5, 10 or 15 ticks by `(x + z) & 3`, so a wide film does
+ *   not end in one tick. An ended timer stays in the table until the write that takes the eighth is committed, so a
+ *   refused commit does not start the wait again. Any other committed write of the voxel, and any edit of it, cancels its
+ *   timer. Timers are not ticks: `pendingCount` and `nextDue` never count them, `nextTimer` does. Outside the disc they
+ *   stand still.
  * - **Recede and return** (§3.3): a block across a fall leaves the voxel under it without a pull, so it recedes, and its
  *   change schedules the next: one block per water step. Broken, the voxel under it takes its pull and the fall advances
  *   one block per step, to the settle's least fixed point for the standing sources (unique whatever the order), so it
@@ -253,6 +261,7 @@ import { drainCell, drainView, type DrainMaps, type DrainView } from './drainMap
 import { codeOf } from './flowWalk';
 import { createLocalFlow, wakeSet, type LocalFlow } from './localFlow';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, type Permanence } from './permanence';
+import { EVAPORATE_MAX_EIGHTHS, EVAPORATE_REST_TICKS, EVAPORATE_STEP_TICKS } from './simLimits';
 import { standingProto, type SimAccess, type StartView } from './simReader';
 import { wakeBatch, type EditedVoxels } from './wake';
 
@@ -293,6 +302,7 @@ const C_MISSING = CLASS_MISSING;
 const WATER_TICKS = REVEAL_TICKS_WATER;
 const MAX_UPDATES = SIM_MAX_UPDATES;
 const SEARCH_VISITS = SIM_SEARCH_VISITS;
+const DRY_EIGHTHS = EVAPORATE_MAX_EIGHTHS;
 /**
  * The delay from tick `t` to the next water step (§3.4 step 5, §4.2; rulings R55, R59): the smallest tick after `t` on
  * the fixed 5-tick grid (a multiple of `REVEAL_TICKS_WATER`), so 5 from a grid tick and 1 … 4 from a tick between two.
@@ -345,6 +355,28 @@ export function finiteCode(b: number): number {
 /** The byte of permanent water at value code `code` (below dry), bits 6 and 7 clear. */
 function permanentByte(code: number): number {
   return code === VALUE_FALLING ? PACK(WATER, 0, true) : PACK(WATER, code === VALUE_SOURCE ? 0 : code - 1);
+}
+
+/** The waits of drying, in ticks (SP7e spec §7.1): at rest before the first eighth goes, and between two. */
+export interface Drying {
+  readonly restTicks: number;
+  readonly stepTicks: number;
+}
+
+/** The waits the game ships with. */
+const DRYING: Drying = { restTicks: EVAPORATE_REST_TICKS, stepTicks: EVAPORATE_STEP_TICKS };
+
+/** Whether fluid byte `f` is small water of at most `EVAPORATE_MAX_EIGHTHS`, not falling. */
+function thin(f: number): boolean {
+  return TYPE_OF(f) === WATER && (f & FINITE) !== 0 && (f & 8) === 0 && VOLUME_OF(f) <= DRY_EIGHTHS;
+}
+
+/**
+ * Whether a voxel holding `v` over the generated value `generated` dries when it rests (SP7e spec §7.1): thin small water
+ * whose byte is not the generated one, bit 7 aside. Never lava, permanent water or generated water nobody changed.
+ */
+export function dries(v: number, generated: number): boolean {
+  return v >= 0 && generated >= 0 && thin(v & 0xFF) && (v & 0x7F) !== (generated & 0x7F);
 }
 
 /** A voxel's class as generated: `CLASS_FINITE`, `CLASS_PERMANENT` or `CLASS_MISSING` (`Permanence.classOf`). */
@@ -529,6 +561,11 @@ export interface Stepper {
   beginTick(start: StartView): void;
   /** Evaluates voxel (x, y, z) once; on a change, writes and schedules it and its 6 neighbours. Returns whether it changed. */
   step(x: number, y: number, z: number, schedule: (x: number, y: number, z: number) => void): boolean;
+  /**
+   * Takes one eighth of the water at (x, y, z) (drying, SP7e spec §7.1; the caller asked `dries`), an ordinary write: it
+   * schedules the voxel and its 6 neighbours. False, with nothing written, where no water is.
+   */
+  evaporate(x: number, y: number, z: number, schedule: (x: number, y: number, z: number) => void): boolean;
   /** Forgets what the drain maps keep of column (cx, cz). */
   dropColumn(cx: number, cz: number): void;
   /** Forgets every column (a terrain Apply, §8.3). */
@@ -545,7 +582,8 @@ export interface Stepper {
    * `finiteEighths` (`SimWorld`'s, a world quantity) + `absorbed` is conserved exactly across the stepper's writes as the
    * world holds them: at every step's commit over a world that stages a step's writes (`createStoreSimAccess`; between
    * commits `absorbed` already counts the staged ones), at every tick over one that writes at once; an edit or a terrain
-   * Apply changes the finite volume and leaves `absorbed` alone. A refused commit drops writes this count kept:
+   * Apply changes the finite volume and leaves `absorbed` alone, and so does `evaporate`, whose eighths the engine counts
+   * (`FluidSim.evaporated`). A refused commit drops writes this count kept:
    * `FluidSim.absorbed` takes them back (rulings R61 m3).
    */
   readonly absorbed: number;
@@ -857,6 +895,14 @@ class Step implements Stepper {
     schedule(x, y + 1, z);
     schedule(x, y, z - 1);
     schedule(x, y, z + 1);
+  }
+
+  evaporate(x: number, y: number, z: number, schedule: (x: number, y: number, z: number) => void): boolean {
+    const v = this.w.value(x, y, z);
+    if (v < 0 || TYPE_OF(v & 0xFF) !== WATER) return false;
+    const n = VOLUME_OF(v & 0xFF);
+    this.put(x, y, z, WITH_FLUID(v, n > 1 ? finiteByte(n - 1, false) : DRY_BYTE), schedule);
+    return true;
   }
 
   /**
@@ -1192,11 +1238,18 @@ export interface FluidSim {
   /**
    * Finite eighths absorbed by permanent water (§3.5, `Stepper.absorbed`) since the engine was created
    * (`dropAllTicks` keeps it), less a refused commit's (its writes dropped, their absorptions counted again when the
-   * retried evaluations run; rulings R61 m3): the harness's `finiteEighths` + `absorbed` is conserved exactly at every
-   * step's commit, and between steps (inside an open step `absorbed` already counts its staged writes, which a staging
-   * world does not show yet), edits and an Apply excepted (they change the finite volume, not `absorbed`).
+   * retried evaluations run; rulings R61 m3): the harness's `finiteEighths` + `absorbed` + `evaporated` is conserved
+   * exactly at every step's commit, and between steps (inside an open step `absorbed` and `evaporated` already count its
+   * staged writes, which a staging world does not show yet), edits and an Apply excepted (they change the finite volume,
+   * not these).
    */
   readonly absorbed: number;
+  /** Eighths taken by drying (SP7e spec §7.3), cumulative as `absorbed`; a refused commit gives its share back. */
+  readonly evaporated: number;
+  /** The tick the first running timer of drying ends at, −1 for none (one ended, or outside the disc, does not run). */
+  nextTimer(): number;
+  /** The timers of drying: running, standing still outside the disc, and ended. */
+  timerCount(): number;
   /** Evaluations that met `CLASS_MISSING` (§2.2, `Stepper.missing`), since the engine was created (`dropAllTicks` keeps it). */
   readonly missing: number;
   /**
@@ -1225,9 +1278,9 @@ export interface FluidSim {
   loadTicks(cx: number, cz: number, ticks: readonly FluidTick[]): void;
   /**
    * A terrain Apply (§8.3, D27, D40): an open step closed first (`closeStep`), then every pending and parked tick dropped
-   * (the heap, its dedup map, every parked list) and the drain maps emptied (the stepper's `dropAll`); returns the
-   * colKeys that held ticks, ascending (`columnsWithTicks` before the drop), for the caller to mark dirty. Marks nothing
-   * for `markDirty` itself.
+   * (the heap, its dedup map, every parked list), every timer of drying with them, and the drain maps emptied (the
+   * stepper's `dropAll`); returns the colKeys that held ticks, ascending (`columnsWithTicks` before the drop), for the
+   * caller to mark dirty. Marks nothing for `markDirty` itself.
    */
   dropAllTicks(): Float64Array;
 }
@@ -1246,6 +1299,139 @@ const NO_DRAIN = 4;
 interface Sleeper {
   readonly lacks: readonly number[];
   readonly next: number;
+}
+
+/** A timer that ended: its voxel's ordinary tick is on its way, or its eighth is staged (`DryTimers`). */
+const ENDED = 0;
+/** No timer. */
+const NO_TIMER = -1;
+
+/**
+ * The timers of drying (SP7e spec §7.1), one a voxel at most, by the engine's voxel key (`colKey · INDEX_SPAN + index`).
+ * A running one is in its end tick's group too, so neither the first end nor what ends by a tick walks the table: the
+ * ends of a large film fall on few ticks.
+ */
+class DryTimers {
+  /** The columns inside the disc: colKey → (index → the tick it ends at, or `ENDED`). */
+  readonly inside = new Map<number, Map<number, number>>();
+  /** The columns outside it: colKey → (index → the ticks left, or `ENDED`). */
+  readonly outside = new Map<number, Map<number, number>>();
+  /** End tick → the keys of the running timers that end there; never an empty group. */
+  readonly ends = new Map<number, Set<number>>();
+  /** The least end tick of `ends`, −1 for none. */
+  first = -1;
+  /** The timers of both tables. */
+  count = 0;
+
+  /** `key`'s timer, in a column inside the disc: the tick it ends at, `ENDED` or `NO_TIMER`. */
+  get(key: number): number {
+    if (this.count === 0) return NO_TIMER;
+    const col = Math.floor(key / INDEX_SPAN);
+    return this.inside.get(col)?.get(key - col * INDEX_SPAN) ?? NO_TIMER;
+  }
+
+  /** Starts a timer that ends at tick `end` for `key`, which has none, in a column inside the disc. */
+  start(key: number, end: number): void {
+    const col = Math.floor(key / INDEX_SPAN);
+    let m = this.inside.get(col);
+    if (m === undefined) this.inside.set(col, (m = new Map()));
+    m.set(key - col * INDEX_SPAN, end);
+    this.count++;
+    this.group(end, key);
+  }
+
+  /** Forgets `key`'s timer, wherever its column lies. Nothing when it has none. */
+  cancel(key: number): void {
+    if (this.count === 0) return;
+    const col = Math.floor(key / INDEX_SPAN);
+    const idx = key - col * INDEX_SPAN;
+    const table = this.inside.has(col) ? this.inside : this.outside;
+    const m = table.get(col);
+    const at = m?.get(idx);
+    if (m === undefined || at === undefined) return;
+    if (table === this.inside && at !== ENDED) this.ungroup(at, key);
+    m.delete(idx);
+    if (m.size === 0) table.delete(col);
+    this.count--;
+  }
+
+  /** Ends every running timer due by tick `t`: their keys, ascending. */
+  endBy(t: number): Float64Array {
+    const out: number[] = [];
+    while (this.first !== -1 && this.first <= t) {
+      const end = this.first;
+      for (const key of this.ends.get(end)!) {
+        const col = Math.floor(key / INDEX_SPAN);
+        this.inside.get(col)!.set(key - col * INDEX_SPAN, ENDED);
+        out.push(key);
+      }
+      this.ends.delete(end);
+      this.findFirst();
+    }
+    return Float64Array.from(out).sort();
+  }
+
+  /**
+   * The disc moved at tick `now` (`inDisc` answers by colKey): a running timer of a column that left it keeps its ticks
+   * left, and one of a column that entered it ends at the first grid tick at or after `now` + those (its spread is in them
+   * already). `moved` gets the colKeys of both.
+   */
+  setDisc(now: number, inDisc: (col: number) => boolean, moved: (col: number) => void): void {
+    for (const [col, m] of this.inside) {
+      if (inDisc(col)) continue;
+      for (const [idx, end] of m) {
+        if (end === ENDED) continue;
+        this.ungroup(end, col * INDEX_SPAN + idx);
+        m.set(idx, Math.max(1, end - now));
+      }
+      this.inside.delete(col);
+      this.outside.set(col, m);
+      moved(col);
+    }
+    for (const [col, m] of this.outside) {
+      if (!inDisc(col)) continue;
+      for (const [idx, left] of m) {
+        if (left === ENDED) continue;
+        const end = WATER_TICKS * Math.ceil((now + left) / WATER_TICKS);
+        m.set(idx, end);
+        this.group(end, col * INDEX_SPAN + idx);
+      }
+      this.outside.delete(col);
+      this.inside.set(col, m);
+      moved(col);
+    }
+  }
+
+  clear(): void {
+    this.inside.clear();
+    this.outside.clear();
+    this.ends.clear();
+    this.first = -1;
+    this.count = 0;
+  }
+
+  private group(end: number, key: number): void {
+    const g = this.ends.get(end);
+    if (g !== undefined) {
+      g.add(key);
+      return;
+    }
+    this.ends.set(end, new Set([key]));
+    if (this.first === -1 || end < this.first) this.first = end;
+  }
+
+  private ungroup(end: number, key: number): void {
+    const g = this.ends.get(end)!;
+    g.delete(key);
+    if (g.size > 0) return;
+    this.ends.delete(end);
+    if (end === this.first) this.findFirst();
+  }
+
+  private findFirst(): void {
+    this.first = -1;
+    for (const end of this.ends.keys()) if (this.first === -1 || end < this.first) this.first = end;
+  }
 }
 
 /** The engine behind `FluidSim`. */
@@ -1344,6 +1530,14 @@ class Engine implements FluidSim {
   /** `stepper.absorbed` when the open step opened, and the absorptions of the refused commits since the engine began. */
   absorbedAt = 0;
   absorbedRefused = 0;
+  /** `o.drying` (null: off), its timers and the eighths it took. */
+  readonly drying: Drying | null;
+  readonly timers = new DryTimers();
+  evaporatedN = 0;
+  /** The voxels the step took an eighth from (`driedN` of them): their dedup keys and the values written. */
+  driedKeys = new Float64Array(64);
+  driedValues = new Int32Array(64);
+  driedN = 0;
   /** The deferral's scratch: the due entries left unevaluated (store-full, then the cap's), in key order (cz, cx, index). */
   dcz = new Int32Array(256);
   dcx = new Int32Array(256);
@@ -1410,6 +1604,7 @@ class Engine implements FluidSim {
     this.searchBudget = o.searchBudget ?? SEARCH_VISITS;
     this.strict = o.strict ?? false;
     this.markDirty = o.markDirty ?? null;
+    this.drying = o.drying === undefined ? DRYING : o.drying;
     // A world staging the step's writes reads a voxel's start value itself (SP7f R57): the before-values answer where it
     // reads −1, and for a world that stages nothing.
     const startValue = w.startValue;
@@ -1449,7 +1644,10 @@ class Engine implements FluidSim {
   get classifyParked(): number { return this.classifyParkedN; }
   get prepareOverflows(): number { return this.prepareOverflowsN; }
   get absorbed(): number { return this.stepper.absorbed - this.absorbedRefused; }
+  get evaporated(): number { return this.evaporatedN; }
   get missing(): number { return this.stepper.missing; }
+  nextTimer(): number { return this.timers.first; }
+  timerCount(): number { return this.timers.count; }
   pendingCount(): number { return this.size; }
   nextDue(): number { return this.size > 0 ? this.due[0]! : this.inside.size > 0 || this.stepOpenN ? this.tickN + 1 : -1; }
 
@@ -1485,8 +1683,14 @@ class Engine implements FluidSim {
 
   editedBatch(b: EditedVoxels, cols?: Set<number>): number {
     const w = this.world;
-    // Every one, whatever it wakes: the drain maps read solid voxels too.
-    for (let k = 0; k < b.n; k++) this.stepper.invalidate(b.x[k]!, b.y[k]!, b.z[k]!);
+    // Every one, whatever it wakes: the drain maps read solid voxels too, and a voxel edited waits anew to dry.
+    for (let k = 0; k < b.n; k++) {
+      const x = b.x[k]!;
+      const y = b.y[k]!;
+      const z = b.z[k]!;
+      this.stepper.invalidate(x, y, z);
+      this.timers.cancel(KEY(x >> 4, z >> 4) * INDEX_SPAN + (((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15)));
+    }
     // The reads are a section of their own in a store-backed world, left again: the edits wrote outside any.
     w.beginTick?.();
     const visits = WAKE_BATCH(w, b, (x, y, z) => {
@@ -1947,6 +2151,9 @@ class Engine implements FluidSim {
     for (const key of this.parked.keys()) if (this.inDisc(KEY_CX(key), KEY_CZ(key))) this.inside.add(key);
     this.resumeInside();
     this.runDownInside();
+    this.timers.setDisc(this.tickN, (col) => this.inDisc(KEY_CX(col), KEY_CZ(col)), (col) => {
+      if (this.markDirty !== null) this.mark(col);
+    });
     this.flushMarked();
   }
 
@@ -2089,6 +2296,7 @@ class Engine implements FluidSim {
     this.checked.clear();
     this.checkedVer++;
     this.gone.clear();
+    this.timers.clear();
     this.beforeN = 0;
     this.beforeTable.clear();
     this.beforeMarks.clear();
@@ -2183,6 +2391,50 @@ class Engine implements FluidSim {
     this.didx[n] = idx;
   }
 
+  /** Ends the timers of drying due by tick `t`, `simTick` + 1: each voxel's ordinary tick is due then. */
+  endTimers(t: number): void {
+    if (this.timers.first === -1 || this.timers.first > t) return;
+    for (const key of this.timers.endBy(t)) {
+      const col = Math.floor(key / INDEX_SPAN);
+      const idx = key - col * INDEX_SPAN;
+      this.schedule(16 * KEY_CX(col) + (idx & 15), (idx >> 8) + Y_MIN, 16 * KEY_CZ(col) + ((idx >> 4) & 15), 1);
+    }
+  }
+
+  /** The tick at which a timer of `wait` ticks started now at (x, z) ends: on the 5-tick grid, spread by position. */
+  dryEnd(x: number, z: number, wait: number): number {
+    return WATER_TICKS * Math.ceil((this.tickN + wait) / WATER_TICKS) + WATER_TICKS * ((x + z) & 3);
+  }
+
+  /**
+   * Voxel (x, y, z), of dedup key `key`, was evaluated, did not change and has no tick pending: it is at rest. Where it
+   * dries it gets a timer, or, its timer ended, loses an eighth; an ended timer of one that does not dry is dropped.
+   */
+  rests(key: number, x: number, y: number, z: number, drying: Drying): void {
+    const timer = this.timers.get(key);
+    if (timer !== NO_TIMER && timer !== ENDED) return;
+    const w = this.world;
+    const v = w.value(x, y, z);
+    // The generated value is read for thin water alone.
+    if (v < 0 || !thin(v & 0xFF) || !dries(v, w.generated(x, y, z))) {
+      if (timer === ENDED) this.timers.cancel(key);
+      return;
+    }
+    if (timer === NO_TIMER) {
+      this.timers.start(key, this.dryEnd(x, z, drying.restTicks));
+      return;
+    }
+    this.stepper.evaporate(x, y, z, this.scheduleNext);
+    this.wrote = false;
+    this.evaporatedN++;
+    if (this.driedN === this.driedKeys.length) {
+      const k2 = new Float64Array(2 * this.driedN); k2.set(this.driedKeys); this.driedKeys = k2;
+      const v2 = new Int32Array(2 * this.driedN); v2.set(this.driedValues); this.driedValues = v2;
+    }
+    this.driedKeys[this.driedN] = key;
+    this.driedValues[this.driedN++] = w.value(x, y, z);
+  }
+
   tick(reserved = true): TickReport {
     // Cleared at the tick's return: still set after it, the tick threw (`failed`), and the engine never ticks again (a
     // tick would evaluate on, and commit, the half-evaluated step).
@@ -2194,6 +2446,7 @@ class Engine implements FluidSim {
     this.checked.clear();
     this.checkedVer++;
     this.resumeInside();
+    this.endTimers(this.tickN + 1);
     // The held tick (§2.3): decided before anything is popped or written, so nothing is rolled back (an open step stays
     // open).
     if (reserved && this.classes !== null && this.prepareClasses(this.tickN + 1)) {
@@ -2227,6 +2480,7 @@ class Engine implements FluidSim {
       this.stepAt = t;
       this.wokenOut.clear();
       this.absorbedAt = this.stepper.absorbed;
+      this.driedN = 0;
     }
     let updates = 0;
     let parked = 0;
@@ -2279,7 +2533,7 @@ class Engine implements FluidSim {
         this.parkWaiting(cx, cz, idx, this.stepper.lacks, this.stepper.next);
         parked++;
         this.classifyParkedN++;
-      }
+      } else if (this.drying !== null && this.pos.get(key) < 0) this.rests(key, x, y, z, this.drying);
     }
     // The cap reached: every due entry left goes to the next tick, re-keyed in place (`deferDue`).
     const deferred = this.deferDue(t);
@@ -2313,16 +2567,40 @@ class Engine implements FluidSim {
    * Closes the step (§4.2; rulings R59): its writes committed through the world's `endTick`, `committedN` the voxels it
    * wrote (0 when refused); refused, every voxel it wrote and its 6 neighbours re-scheduled at `simTick` + 1. Returns
    * those store-full deferrals (0 when committed). The before-values stay until the next step opens (the retry read
-   * them).
+   * them). Committed, it cancels the drying timer of every voxel it wrote, then starts the next one of those it took an
+   * eighth from; refused, the timers stay as they were, ended, and `evaporated` gives the step's eighths back.
    */
   endStep(): number {
     this.stepOpenN = false;
     this.committedN = this.beforeN;
+    const taken = this.driedN;
+    // Those that still hold what drying wrote, first in the lists: read before the commit, which leaves the world's read
+    // section (`beginTick`).
+    let goOn = 0;
+    for (let i = 0; i < taken; i++) {
+      const key = this.driedKeys[i]!;
+      const col = Math.floor(key / INDEX_SPAN);
+      const idx = key - col * INDEX_SPAN;
+      const x = 16 * KEY_CX(col) + (idx & 15);
+      const y = (idx >> 8) + Y_MIN;
+      const z = 16 * KEY_CZ(col) + ((idx >> 4) & 15);
+      const v = this.world.value(x, y, z);
+      if (v === this.driedValues[i] && dries(v, this.world.generated(x, y, z))) this.driedKeys[goOn++] = key;
+    }
+    this.driedN = 0;
     if (this.world.endTick !== undefined && this.world.endTick() === false) {
       this.committedN = 0;
       // The step's absorptions went with its writes; the retried evaluations count them again (rulings R61 m3).
       this.absorbedRefused += this.stepper.absorbed - this.absorbedAt;
+      this.evaporatedN -= taken;
       return this.retryWrites();
+    }
+    if (this.timers.count > 0) for (let k = 0; k < this.beforeN; k++) this.timers.cancel(this.beforeKeys[k]!);
+    for (let i = 0; i < goOn; i++) {
+      const key = this.driedKeys[i]!;
+      const idx = key % INDEX_SPAN;
+      // A column's x and z are multiples of 16: the spread hangs on the voxel's place in it alone.
+      this.timers.start(key, this.dryEnd(idx & 15, (idx >> 4) & 15, this.drying!.stepTicks));
     }
     return 0;
   }
@@ -2518,6 +2796,11 @@ export interface FluidSimOptions {
   classes?: Pick<Permanence, 'prepare' | 'ready'>;
   /** The held tick's visits per tick (`prepare`'s budget, spread over the columns in colKey order); default `SIM_SEARCH_VISITS`. */
   searchBudget?: number;
+  /**
+   * The waits of drying (SP7e spec §7); absent: `EVAPORATE_REST_TICKS` and `EVAPORATE_STEP_TICKS`; null: off, only tests
+   * set it.
+   */
+  readonly drying?: Drying | null;
   /** Throw where production only counts (`FluidSim.prepareOverflows`): the tests' engines; default false. */
   readonly strict?: boolean;
   /** Called after every tick write. */
