@@ -9,13 +9,13 @@ import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vitest';
 import {
-  AIR_DRAG, CURRENT_PUSH, EYE, GRAVITY, LADDER_V, MAX_TICKS, TICK_S, UNSTUCK_MAX_Y, VDRAG, WATER_DRAG, arriveFeet, createWalkState, setFeet, walkStep,
-  walkTick, type WalkReader, type WalkState,
+  AIR_DRAG, CURRENT_PUSH, EYE, GRAVITY, LADDER_V, MAX_TICKS, TICK_S, UNSTUCK_MAX_Y, UNSTUCK_NEAR, VDRAG, WATER_DRAG, arriveFeet, createWalkState, setFeet,
+  walkStep, walkTick, type WalkReader, type WalkState,
 } from '../../src/player/walk';
 import { toggleMode, type FlyState } from '../../src/player/fly';
 import { bodyIntersects } from '../../src/player/physics';
 import type { Action } from '../../src/player/keymap';
-import { AIR, ICE, LADDER, PACKED_ICE, STONE } from '../../src/world/blocks/index';
+import { AIR, COBBLESTONE, ICE, LADDER, PACKED_ICE, STONE } from '../../src/world/blocks/index';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, WATER_SOURCE, packFluid } from '../../src/world/blocks/fluid';
 import { FLUID_WADE_DEPTH } from '../../src/core/constants';
 import { packRevealEntry } from '../../src/core/revealEntry';
@@ -699,6 +699,78 @@ describe('the unstuck scan (SP5a spec §3.1, §3.2, D29; Review Focus 3)', () =>
     call();
     expect(w.y).toBe(72.5);
     expectNoAllocation(call);
+  });
+
+  /**
+   * Solid rock below y 100 around a corridor 2 high at y 64 and 65 (x 0, and x 1 to its east when `open`), then
+   * cobblestone in both voxels of x 0: the rock that formed on the player (SP7e spec §10.4).
+   */
+  const rockCorridor = (open: boolean): Canned => {
+    const r = canned({ floorTop: 100 });
+    r.set(0, 64, 0, AIR).set(0, 65, 0, AIR);
+    if (open) r.set(1, 64, 0, AIR).set(1, 65, 0, AIR);
+    return r.set(0, 64, 0, COBBLESTONE).set(0, 65, 0, COBBLESTONE);
+  };
+
+  test('rock formed around a body in a corridor 2 high, open to the east: it is set beside, not lifted to the surface (S §10.4)', () => {
+    const r = rockCorridor(true);
+    const w = createWalkState();
+    setFeet(w, 0.5, 64, 0.5);
+    walkTick(w, r, 0, 0, false, false, false);
+    expect([w.px, w.py, w.pz]).toEqual([1.5, 64, 0.5]);
+    expect([w.x, w.z]).toEqual([1.5, 0.5]);
+    expect(w.y).toBeCloseTo(64, 6);
+  });
+
+  test('the 4 cells closed too: today\'s full lift', () => {
+    const r = rockCorridor(false);
+    const w = createWalkState();
+    setFeet(w, 0.5, 64, 0.5);
+    walkTick(w, r, 0, 0, false, false, false);
+    expect([w.px, w.py, w.pz]).toEqual([0.5, 100, 0.5]);
+  });
+
+  test('3 blocks up is still a lift, 4 is not when a side is free', () => {
+    expect(UNSTUCK_NEAR).toBe(3);
+    // Air first at 3 above the feet (y 67 and 68), the east open: lifted 3, x unchanged.
+    const near = rockCorridor(true).set(0, 67, 0, AIR).set(0, 68, 0, AIR);
+    const w = createWalkState();
+    setFeet(w, 0.5, 64, 0.5);
+    walkTick(w, near, 0, 0, false, false, false);
+    expect([w.px, w.py, w.pz]).toEqual([0.5, 67, 0.5]);
+    // Air first at 4 above (y 68 and 69), the east open: set beside.
+    const far = rockCorridor(true).set(0, 68, 0, AIR).set(0, 69, 0, AIR);
+    setFeet(w, 0.5, 64, 0.5);
+    walkTick(w, far, 0, 0, false, false, false);
+    expect([w.px, w.py, w.pz]).toEqual([1.5, 64, 0.5]);
+  });
+
+  test('the order beside is W, E, N, S', () => {
+    const r = rockCorridor(true);
+    for (const [x, z] of [[-1, 0], [0, -1], [0, 1]] as const) r.set(x, 64, z, AIR).set(x, 65, z, AIR);
+    const w = createWalkState();
+    // All four open: west. Then each side taken is closed, and the next one is the way out.
+    for (const [x, z] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+      setFeet(w, 0.5, 64, 0.5);
+      w.vx = 0.01;
+      w.vy = -1;
+      walkTick(w, r, 0, 0, false, false, false);
+      expect([w.px, w.py, w.pz]).toEqual([x + 0.5, 64, z + 0.5]);
+      // The fall is over (the tick started from vy 0), the horizontal velocity goes on.
+      expect(w.vy).toBeCloseTo(-GRAVITY * VDRAG, 12);
+      expect(w.vx).toBeGreaterThan(0);
+      r.set(x, 64, z, STONE).set(x, 65, z, STONE);
+    }
+  });
+
+  test('an unpublished column beside is no way out', () => {
+    // The east open but not Published (its −1 never collides), the north open.
+    const r = rockCorridor(true).set(0, 64, -1, AIR).set(0, 65, -1, AIR).unpublishFromX(1);
+    expect(bodyIntersects(r, 1.5, 64, 0.5)).toBe(false);
+    const w = createWalkState();
+    setFeet(w, 0.5, 64, 0.5);
+    walkTick(w, r, 0, 0, false, false, false);
+    expect([w.px, w.py, w.pz]).toEqual([0.5, 64, -0.5]);
   });
 });
 
