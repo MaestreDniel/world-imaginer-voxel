@@ -3454,7 +3454,7 @@ describe('SP7d\'s review links (SP7d spec §12.1)', () => {
     // A take replayed through the hook's take, any other edit through its edit.
     const actions = body('linkActions');
     expect(actions).toContain('simSecondsAt(simTicksOf(p), sim, a.afterS)');
-    expect(actions).toContain('else if (a.take === true) out.push(await p.eval<string>(`__wiTest.take(${a.at.join(\', \')})`));');
+    expect(actions).toContain('else if (a.take === true) out.push((await p.eval<{ reply: string }>(`__wiTest.take(${a.at.join(\', \')})`)).reply);');
     expect(actions).toContain('__wiTest.edit(${a.at.join(\', \')}, ${a.state}, ${a.fluid})');
     // The shots run right after SP7c's, under --shots only.
     const run = body('runSim');

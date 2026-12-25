@@ -1244,7 +1244,7 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
       filled: () => 11,
       revealActive: () => 3,
       edit: vi.fn(async (x: number, y: number, z: number, state: number, fluid: number) => `${x} ${y} ${z} ${state} ${fluid}`),
-      take: vi.fn(async (x: number, y: number, z: number) => `take ${x} ${y} ${z}`),
+      take: vi.fn(async (x: number, y: number, z: number) => ({ reply: `take ${x} ${y} ${z}`, takenFluid: 1, takenEighths: 8 })),
       blockAt: (x, y, z) => x + y + z,
       mode: () => 'walk',
       aim: () => ({ hit: true, x: 4, y: 69, z: -2, face: 4, outline: false }),
@@ -1286,7 +1286,7 @@ describe('the smoke\'s test hook, window.__wiTest under ?wiTest=1 (SP4c spec §8
     // The SP5a parts (spec §6.4): the edit and the read-back pass through to the page.
     expect(await hook.edit(1, 70, -3, 25, 0)).toBe('1 70 -3 25 0');
     // The empty bucket's take (SP7d §9.3) passes through to the page too.
-    expect(await hook.take(2, 71, -4)).toBe('take 2 71 -4');
+    expect(await hook.take(2, 71, -4)).toEqual({ reply: 'take 2 71 -4', takenFluid: 1, takenEighths: 8 });
     expect((page.take as ReturnType<typeof vi.fn>).mock.calls).toEqual([[2, 71, -4]]);
     expect(hook.blockAt(1, 2, 3)).toBe(6);
     // The build and walk steps' reads (spec §6.4) pass through to the page too.
@@ -2337,10 +2337,11 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     };
     const hotbar = createHotbar(null);
     const times: Array<number | undefined> = [];
-    const clicks = createClickQueue({ post: (e, t) => { posted.push(e); times.push(t); }, hotbar, fly, walk: createWalkState(), editable: () => editable });
+    const slots: number[] = [];
+    const clicks = createClickQueue({ post: (e, t, slot) => { posted.push(e); times.push(t); slots.push(slot); }, hotbar, fly, walk: createWalkState(), editable: () => editable });
     const aim = createAim({ fly, world: world as never, locked: () => true, hud: true, clicks });
     return {
-      aim, clicks, read, posted, hotbar, times,
+      aim, clicks, read, posted, hotbar, times, slots,
       setStone: (on: boolean) => { stone = on; },
       setWater: (on: boolean) => { water = on; },
       setEditable: (on: boolean) => { editable = on; },
@@ -2368,8 +2369,20 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     expect(r.times).toEqual([1000.25, undefined]);
     // The page stamps each queued press (a mousedown, a hold repeat) on the edit path's clock and passes it through.
     const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
-    expect(src).toMatch(/^\s*post: \(edit, t\) => \{ void actionPost\(\[edit\], t\); \},$/m);
+    expect(src).toContain('post: createBucketPost({');
     expect(src).toMatch(/^\s*queue: \(b\) => clicks\.push\(b, performance\.now\(\)\),$/m);
+  });
+
+  test('each press posts with the slot active when it was run (the bucket\'s, SP7e spec §7.7)', () => {
+    const r = rig();
+    r.hotbar.select(7);
+    r.clicks.push(2);
+    r.aim.aim(r.read, false);
+    r.hotbar.select(3);
+    r.clicks.push(2);
+    r.aim.aim(r.read, false);
+    expect(r.posted).toHaveLength(2);
+    expect(r.slots).toEqual([7, 3]);
   });
 
   test('two presses in one frame post two breaks with the same `expect` (the sim refuses the second as changed)', () => {
@@ -2562,8 +2575,8 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     expect([r.history.size, r.history.redoSize]).toEqual([0, 1]);
     expect(r.session.undo).not.toHaveBeenCalled();
     r.dispose();
-    // The page's clicks post through it.
-    expect(src()).toMatch(/post: \(edit, t\) => \{ void actionPost\(\[edit\], t\); \},/);
+    // The page's clicks post through it, by the bucket's post (SP7e spec §7.7).
+    expect(src()).toContain('post: createBucketPost({ hotbar, action: actionPost, stopRepeat: () => holdRepeat.stop() }),');
   });
 
   test('a hook edit (`WiTest.edit`) then Ctrl+Z posts the revert', async () => {
@@ -2583,26 +2596,28 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     expect(src()).toMatch(/read: \(x, y, z\) => voxelValue\(store, x, y, z\),/);
   });
 
-  test('createHookTake posts the empty bucket\'s edit, its expect the voxel\'s value now: \'ok\' or the refusal', async () => {
+  test('createHookTake posts the empty bucket\'s edit, its expect the voxel\'s value now: \'ok\' or the refusal, with what the take gave (SP7e spec §7.7)', async () => {
     const posted: Edit[][] = [];
     const replies: EditOutcome[] = [
       {
         ok: true, prev: Uint32Array.of(NO_ENTRY), next: Uint32Array.of(NO_ENTRY),
         gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
-        takenFluid: 0, takenEighths: 0,
+        takenFluid: 1, takenEighths: 5,
       },
       { ok: false, why: 'permanent', takenFluid: 1, takenEighths: 8 },
+      { ok: false, why: 'changed' },
     ];
     const reads: Array<[number, number, number]> = [];
     const take = createHookTake(
       (edits) => { posted.push([...edits]); return Promise.resolve(replies.shift()!); },
       (x, y, z) => { reads.push([x, y, z]); return (AIR << 8) | 0x93; },
     );
-    expect(await take(1, 70, 2)).toBe('ok');
-    expect(await take(1, 70, 2)).toBe('permanent');
-    expect(reads).toEqual([[1, 70, 2], [1, 70, 2]]);
+    expect(await take(1, 70, 2)).toEqual({ reply: 'ok', takenFluid: 1, takenEighths: 5 });
+    expect(await take(1, 70, 2)).toEqual({ reply: 'permanent', takenFluid: 1, takenEighths: 8 });
+    expect(await take(1, 70, 2)).toEqual({ reply: 'changed', takenFluid: 0, takenEighths: 0 });
+    expect(reads).toEqual([[1, 70, 2], [1, 70, 2], [1, 70, 2]]);
     const edit = { x: 1, y: 70, z: 2, op: 'set', value: AIR << 8, expect: (AIR << 8) | 0x93, looseFluid: true, bucket: 'take' };
-    expect(posted).toEqual([[edit], [edit]]);
+    expect(posted).toEqual([[edit], [edit], [edit]]);
     // `emptyBucketAt`'s shape (the sim gathers for exactly this one-edit batch, SP7d §9.3).
     expect(posted[0]).toEqual([emptyBucketAt({ ...createRayHit(), hit: true, x: 1, y: 70, z: 2 }, { blockAt: () => AIR, fluidAt: () => 0x93 })]);
     // The page's hook takes through the recording post, so the take and its gathered voxels are one history step.

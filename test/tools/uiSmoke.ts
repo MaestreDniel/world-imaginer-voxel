@@ -7886,7 +7886,7 @@ async function linkActions(p: Page, actions: readonly Sp7dAction[], sim: SimCloc
   const out: string[] = [];
   for (const a of actions.filter((x) => x.afterS >= from && x.afterS < to)) {
     if ((await simSecondsAt(simTicksOf(p), sim, a.afterS)) === null) out.push('the sim too slow');
-    else if (a.take === true) out.push(await p.eval<string>(`__wiTest.take(${a.at.join(', ')})`));
+    else if (a.take === true) out.push((await p.eval<{ reply: string }>(`__wiTest.take(${a.at.join(', ')})`)).reply);
     else out.push(await p.eval<string>(`__wiTest.edit(${a.at.join(', ')}, ${a.state}, ${a.fluid})`));
   }
   return out;

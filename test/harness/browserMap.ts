@@ -120,7 +120,7 @@ export const NO_BROWSER_ROW: readonly string[] = [
   'src/ui/hud.ts', 'src/ui/help.ts', 'src/ui/frameStats.ts', 'src/ui/capabilityReport.ts', 'src/ui/palette.ts', 'src/ui/settings.ts',
   'src/ui/settingsPanel.ts', 'src/ui/styles.css', 'src/ui/common/disposers.ts', 'src/ui/common/files.ts', 'src/ui/common/keys.ts',
   'src/ui/common/modeTip.ts', 'src/ui/common/notice.css', 'src/ui/common/notice.ts', 'src/ui/common/urlWriter.ts',
-  'src/ui/world/buildHud.ts', 'src/ui/world/firstView.ts', 'src/ui/world/fogEase.ts', 'src/ui/world/frameNotice.ts',
+  'src/ui/world/bucketSlot.ts', 'src/ui/world/buildHud.ts', 'src/ui/world/firstView.ts', 'src/ui/world/fogEase.ts', 'src/ui/world/frameNotice.ts',
   'src/ui/world/holdRepeat.ts', 'src/ui/world/mapOverlay.ts', 'src/ui/world/placeDialog.ts', 'src/ui/world/places.ts',
   'src/ui/world/reload.ts', 'src/ui/world/selectTool.ts', 'src/ui/world/worldLock.ts', 'src/ui/world/xrayStrip.ts',
   'src/workers/probe.worker.ts',

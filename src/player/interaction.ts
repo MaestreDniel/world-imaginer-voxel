@@ -17,7 +17,8 @@
  *   turns the sea finite), and anything else too. A bucket aimed at a ladder fills the voxel in front of the face.
  *   **Empty bucket:** the first voxel with fluid on the ray (the raycast's `'fluid'` mode) loses it; its edit carries
  *   `bucket: 'take'` (SP7c spec §6.4), so the sim, which alone knows the voxel's class, takes finite water and lava and
- *   refuses permanent water (`'permanent'`: the sea, a river, a sea-connected cave or a spring stays as it was).
+ *   refuses permanent water (`'permanent'`: the sea, a river, a sea-connected cave or a spring stays as it was). What
+ *   the take gave may fill the bucket, and a pour empty it again: `ui/world/bucketSlot.ts` (SP7e spec §7.7).
  * - **Pick:** the hit state's type name, `wall_torch` as `torch`.
  * Every click's edit is `looseFluid` (SP7c spec §6.2, D8): the sim checks it on the block state alone and keeps or
  * clears the voxel's fluid as it stands when the edit lands, by the same modes, so moving water never refuses a click.
@@ -33,10 +34,13 @@ import type { VoxelStore } from '../world/store/store';
 import type { Edit } from '../workers/protocol';
 import type { RayHit } from './raycast';
 
-/** A hotbar slot (SP5a spec §4.3, master §4.12): a block type by name (`pinned` is `{}` in SP5a), a fluid, or a tool. */
+/**
+ * A hotbar slot (SP5a spec §4.3, master §4.12): a block type by name (`pinned` is `{}` in SP5a), a fluid, or a tool.
+ * `once` marks a bucket filled in the world, which empties when poured (SP7e spec §7.7); the palette's have none.
+ */
 export type Slot =
   | { readonly type: string; readonly pinned: Readonly<Record<string, string>> }
-  | { readonly fluid: 'water' | 'lava' }
+  | { readonly fluid: 'water' | 'lava'; readonly once?: true }
   | { readonly tool: 'emptyBucket' };
 
 /** The player's body as an axis-aligned box in world blocks. */
