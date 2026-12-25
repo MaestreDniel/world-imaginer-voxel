@@ -2289,8 +2289,12 @@ const CLICK_QUEUE_CAP = 16;
  * LMB breaks (`breakAt`); RMB places the hotbar's active slot (`placeAt`: a block or a bucket's source, against the
  * body and the look's yaw: flying the eye's, walking the walk state's current tick, rulings R23), or with the empty
  * bucket drains the first fluid on a `'fluid'` ray from the eye within the mode's reach (`emptyBucketAt`); each edit
- * posted through the edit path. MMB picks the aimed type into the hotbar (`pickAt` → `hotbar.pick`). A missed click does
- * nothing, and a refused one changes nothing.
+ * posted through the edit path. A full bucket does not use the frame's target but a `'pour'` ray of its own, as the
+ * empty bucket's, which also stops at lava (SP7e spec §7.6). MMB picks the aimed type into the hotbar (`pickAt` →
+ * `hotbar.pick`). A missed click does nothing, and a refused one changes nothing.
+ * The page's `post` (`createBucketPost`, SP7e spec §7.7) may drop an edit: a second take, or a second pour of a bucket
+ * filled in the world, from a slot whose first has no reply yet. When that reply comes it may change the slot, a take
+ * filling the bucket and such a pour emptying it.
  * With the selection tool on (`tool`, SP5c spec §1.2, D2) the buttons are the tool's, before `breakAt` and `place`:
  * selecting, LMB marks corner 1 and RMB corner 2 at the hit voxel (a miss marks nothing); placing, RMB confirms the
  * paste or move and LMB cancels it; MMB does nothing.
@@ -2303,8 +2307,9 @@ export interface ClickQueue {
   push(b: 0 | 1 | 2, t?: number): void;
   /**
    * Runs every queued button against `hit` and empties the queue. Allocates nothing while it is empty. The empty
-   * bucket's `'fluid'` ray reads `read` (the masked reader: it passes through fluid not yet revealed, SP7b D8); every
-   * edit's value and `expect` read `edits` (absent, `read`; the page: the unmasked store, SP7b spec §7).
+   * bucket's `'fluid'` ray and a full one's `'pour'` ray read `read` (the masked reader: they pass through fluid not yet
+   * revealed, SP7b D8); every edit's value and `expect` read `edits` (absent, `read`; the page: the unmasked store, SP7b
+   * spec §7).
    */
   run(hit: RayHit, read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, edits?: Pick<VoxelStore, 'blockAt' | 'fluidAt'>): void;
   /** Empties the queue unrun (a paused frame: the help, the palette, map mode B). */
@@ -2327,7 +2332,7 @@ export function createClickQueue(o: {
   post(edit: Edit, tClick: number | undefined, slot: number): void;
   /** RMB places its active slot; MMB picks into it. */
   readonly hotbar: Pick<Hotbar, 'slots' | 'active' | 'pick'>;
-  /** The eye, the look and the mode: the body a place must not enter, a ladder's facing, the empty bucket's ray. */
+  /** The eye, the look and the mode: the body a place must not enter, a ladder's facing, the buckets' rays. */
   readonly fly: Pick<FlyState, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'mode'>;
   /** Walking, the body is the walk state's current feet (not the eye drawn between two ticks). */
   readonly walk: Pick<WalkState, 'x' | 'y' | 'z'>;
@@ -2342,19 +2347,21 @@ export function createClickQueue(o: {
   const times = new Float64Array(CLICK_QUEUE_CAP);
   let n = 0;
   const body: BodyBox = { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 };
-  const fluidHit = createRayHit();
+  /** The buckets' hit, the empty one's or a full one's; the frame's hit stays as the aim left it. */
+  const bucketHit = createRayHit();
   const dir = new Float64Array(3);
+  /** Casts a bucket's ray from the eye along the look, within the mode's reach, over the masked world. */
+  const castBucket = (read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, mode: 'fluid' | 'pour'): RayHit => {
+    lookVectorInto(dir, fly.yaw, fly.pitch);
+    return castRay(read, fly.x, fly.y, fly.z, dir[0]!, dir[1]!, dir[2]!, fly.mode === 'walk' ? REACH_WALK : REACH_FLY, mode, bucketHit);
+  };
   const place = (hit: RayHit, read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, edits: Pick<VoxelStore, 'blockAt' | 'fluidAt'>): Edit | null => {
     const slot = o.hotbar.slots[o.hotbar.active]!;
-    if (!('tool' in slot)) {
-      const b = fly.mode === 'walk'
-        ? bodyOf('walk', walk.x, walk.y + EYE, walk.z, body)
-        : bodyOf('fly', fly.x, fly.y, fly.z, body);
-      return placeAt(hit, slot, fly.yaw, b, edits, o.editable);
-    }
-    lookVectorInto(dir, fly.yaw, fly.pitch);
-    castRay(read, fly.x, fly.y, fly.z, dir[0]!, dir[1]!, dir[2]!, fly.mode === 'walk' ? REACH_WALK : REACH_FLY, 'fluid', fluidHit);
-    return emptyBucketAt(fluidHit, edits);
+    if ('tool' in slot) return emptyBucketAt(castBucket(read, 'fluid'), edits);
+    const b = fly.mode === 'walk'
+      ? bodyOf('walk', walk.x, walk.y + EYE, walk.z, body)
+      : bodyOf('fly', fly.x, fly.y, fly.z, body);
+    return placeAt('fluid' in slot ? castBucket(read, 'pour') : hit, slot, fly.yaw, b, edits, o.editable);
   };
   return {
     push(b, t) {

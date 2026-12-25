@@ -72,9 +72,9 @@
  * DiffStore's own dirty-column set (SP5b §3.2) is marked by its `set` and `remove`, the restores included.
  *
  * **The gather-take** (SP7d spec §9.3, D5, D23): a batch of exactly one edit that is an empty bucket's take, accepted
- * by validation with the `currentClass` hook given, also takes from the connected finite water around the aimed voxel
- * (`gatherPlan`, read inside the read section): up to a full block in all, from at most `GATHER_MAX_VOXELS` voxels. The
- * gathered voxels are written after the edit through the same section writer and sub-batch, their entries by the
+ * by validation with the `currentClass` hook given, also takes from the connected finite fluid of the same type (water,
+ * or lava: SP7e spec §7.6) around the aimed voxel (`gatherPlan`, read inside the read section): up to a full block in
+ * all, from at most `GATHER_MAX_VOXELS` voxels. The gathered voxels are written after the edit through the same section writer and sub-batch, their entries by the
  * per-edit rule (`entryFor`), their columns in `dirty`, `entryAdded` and `entryRemoved`, and the batch `hooks.written`
  * gets holds them after the edit's own voxel, in take order; the result returns them with their entries before and after
  * (`gathered`, `gatheredPrev`, `gatheredNext`), which the page records in the same history step, so undo is exact.
@@ -426,11 +426,11 @@ export function editAccepts(e: Edit, current: number, generated: number): boolea
  * - **A `looseFluid` set** (a click, D8): with s the new state and c `current`'s, which is `expect`'s, the loose rule
  *   (§6.2): a **break** (s air, c not) writes air holding `current`'s fluid when c's `FLUID_MODE` is `hold`, else none;
  *   a **place** (c air, s not) by s's `FLUID_MODE`: `block` clears the fluid, `hold` keeps `current`'s, `displace` is
- *   refused where `current` holds fluid and else holds none; a **bucket** (s equals c) writes `value`'s fluid, finite
- *   when it is water, except that water poured where `current` already holds water leaves `current` as it is (a bucket
- *   aimed at water never turns the sea finite); the lava bucket writes its fluid byte as before (§6.4: unchanged); the
- *   empty bucket's take (`bucket: 'take'`, §6.4) writes c with no fluid, refused where `current` holds none (the water
- *   left since the click; its class is `validate`'s). Any other change of state is refused.
+ *   refused where `current` holds fluid and else holds none; a **bucket** (s equals c) writes `value`'s fluid finite,
+ *   water and lava alike (SP7e §7.6), except that a fluid poured where `current` already holds the same leaves `current`
+ *   as it is (a bucket never turns the sea or an endless pool finite); the empty bucket's take (`bucket: 'take'`, §6.4)
+ *   writes c with no fluid, refused where `current` holds none (the fluid left since the click; its class is
+ *   `validate`'s). Any other change of state is refused.
  */
 export function editedValue(e: Edit, current: number, generated: number): number {
   if (!editAccepts(e, current, generated)) return -1;
@@ -446,8 +446,8 @@ export function editedValue(e: Edit, current: number, generated: number): number
   if (e.bucket === 'take') return hasFluid(fluid) ? c << 8 : -1;
   if (s === c) {
     const f = e.value & 0xFF;
-    if (fluidType(f) !== FLUID_WATER) return ((s << 8) | f) >>> 0;
-    return fluidType(fluid) === FLUID_WATER ? current : ((s << 8) | f | FLUID_FINITE) >>> 0;
+    if (!hasFluid(f)) return ((s << 8) | f) >>> 0;
+    return fluidType(fluid) === fluidType(f) ? current : ((s << 8) | f | FLUID_FINITE) >>> 0;
   }
   if (s === AIR) return (AIR << 8) | (FLUID_MODE[c] === FLUID_MODE_HOLD ? fluid : NO_FLUID);
   if (c !== AIR) return -1;
@@ -590,7 +590,7 @@ function returnFluid(
 }
 
 /**
- * What the gather-take reads (SP7d spec §9.3): a voxel's value (`state << 8 | fluid`), the class of the water it holds
+ * What the gather-take reads (SP7d spec §9.3): a voxel's value (`state << 8 | fluid`), the class of the fluid it holds
  * now (`CLASS_FINITE`, `CLASS_PERMANENT` or `CLASS_MISSING`), and whether every column of (cx, cz)'s 3 × 3 is Published
  * (in `applyEdits`, also (cx, cz)'s generated view retained, so its entry can be computed).
  */
@@ -619,19 +619,20 @@ const GATHER_SIDE = 2 * GATHER_RADIUS + 1;
 
 /**
  * The empty bucket's gather-take at (x, y, z) (SP7d spec §9.3, D5, D23): empty (`eighths` 0) unless the aimed voxel
- * holds water of class `CLASS_FINITE` below 8/8 (n0 eighths). Otherwise a FIFO BFS from the aimed voxel, each voxel's
- * neighbours in the order +y, −x, +x, −z, +z, −y (so the take order is by BFS distance, then that order), steps only
- * into voxels within Manhattan distance `GATHER_RADIUS` of the aimed one whose column's 3 × 3 is Published and that
- * hold water of class `CLASS_FINITE` (never through permanent water, lava, a missing class or a column skipped as not
- * Published). It takes whole volumes in take order until 8 − n0 more eighths are taken, from at most
- * `GATHER_MAX_VOXELS − 1` voxels: a whole one is written `state << 8` (its block state kept, no fluid); the last may
- * be partial, m held and k taken, written finite with m − k eighths, not falling, bit 6 clear (the sim fixes its
- * falling bit). The aimed voxel itself is the edit's (`editedValue`), not listed.
+ * holds water or lava of class `CLASS_FINITE` below 8/8 (n0 eighths). Otherwise a FIFO BFS from the aimed voxel, each
+ * voxel's neighbours in the order +y, −x, +x, −z, +z, −y (so the take order is by BFS distance, then that order), steps
+ * only into voxels within Manhattan distance `GATHER_RADIUS` of the aimed one whose column's 3 × 3 is Published and that
+ * hold the aimed voxel's fluid (SP7e spec §7.6) of class `CLASS_FINITE` (never through the other fluid, permanent
+ * fluid, a missing class or a column skipped as not Published). It takes whole volumes in take order until 8 − n0 more
+ * eighths are taken, from at most `GATHER_MAX_VOXELS − 1` voxels: a whole one is written `state << 8` (its block state
+ * kept, no fluid); the last may be partial, m held and k taken, written finite with m − k eighths, not falling, bit 6
+ * clear (the sim fixes its falling bit). The aimed voxel itself is the edit's (`editedValue`), not listed.
  */
 export function gatherPlan(read: GatherRead, x: number, y: number, z: number): GatherPlan {
   const f0 = read.value(x, y, z) & 0xFF;
   const n0 = volumeOf(f0);
-  if (fluidType(f0) !== FLUID_WATER || n0 >= 8 || read.currentClass(x, y, z) !== CLASS_FINITE) {
+  const type = fluidType(f0);
+  if (n0 === 0 || n0 >= 8 || read.currentClass(x, y, z) !== CLASS_FINITE) {
     return { pos: new Int32Array(0), before: new Uint32Array(0), written: new Uint32Array(0), eighths: 0 };
   }
   const most = GATHER_MAX_VOXELS - 1;
@@ -656,14 +657,14 @@ export function gatherPlan(read: GatherRead, x: number, y: number, z: number): G
       if (!read.published3x3(nx >> 4, nz >> 4)) continue;
       const v = read.value(nx, ny, nz);
       const f = v & 0xFF;
-      if (fluidType(f) !== FLUID_WATER || read.currentClass(nx, ny, nz) !== CLASS_FINITE) continue;
+      if (fluidType(f) !== type || read.currentClass(nx, ny, nz) !== CLASS_FINITE) continue;
       const m = volumeOf(f);
       const k = Math.min(m, need);
       need -= k;
       const state = v >>> 8;
       pos.push(nx, ny, nz);
       before.push(v);
-      written.push(k === m ? state << 8 : ((state << 8) | packFluid(FLUID_WATER, 8 - (m - k), false, false, true)) >>> 0);
+      written.push(k === m ? state << 8 : ((state << 8) | packFluid(type, 8 - (m - k), false, false, true)) >>> 0);
       queue.push(nx, ny, nz);
     }
   }

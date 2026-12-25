@@ -1,16 +1,17 @@
 /**
  * The block raycast (SP5a spec §3.5, §4.2): an Amanatides-Woo DDA over a canned reader. `'block'` passes through air and
  * fluids and hits any other state, a `SHAPE` box state by its provisional box (§1.3); `'fluid'` (the empty bucket)
- * stops at the first voxel with fluid before any block and misses at a block (a box state by its box); an unpublished
- * column (−1) ends the ray in both modes. Each hit reports the voxel, the face it entered by, the point and the state.
+ * stops at the first voxel with fluid before any block and misses at a block (a box state by its box); `'pour'` (a full
+ * bucket, SP7e spec §7.6) is `'block'` that also stops at the first lava; an unpublished column (−1) ends the ray in
+ * every mode. Each hit reports the voxel, the face it entered by, the point and the state.
  */
 import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, test, vi } from 'vitest';
 import { lookVectorInto } from '../../src/player/fly';
-import { REACH_FLY, REACH_WALK, castRay, castRayFrom, createRayHit, type RayHit } from '../../src/player/raycast';
+import { REACH_FLY, REACH_WALK, castRay, castRayFrom, createRayHit, type RayHit, type RayMode } from '../../src/player/raycast';
 import { AIR, BEDROCK, LADDER, REGISTRY, STONE, TORCH } from '../../src/world/blocks/index';
-import { WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../src/world/blocks/kinds';
 
 /** A Smi key for |x|, |y − 64|, |z| < 128 (no allocation on a `Map` read). */
@@ -41,7 +42,7 @@ function canned(unpublishedFromX = Infinity): Canned {
 /** The eye at the centre of voxel (0, 70, 0). */
 const EYE = [0.5, 70.5, 0.5] as const;
 
-function cast(r: Canned, o: readonly number[], d: readonly number[], reach: number, mode: 'block' | 'fluid' = 'block'): RayHit {
+function cast(r: Canned, o: readonly number[], d: readonly number[], reach: number, mode: RayMode = 'block'): RayHit {
   return castRay(r, o[0]!, o[1]!, o[2]!, d[0]!, d[1]!, d[2]!, reach, mode, createRayHit());
 }
 
@@ -196,18 +197,21 @@ describe('castRay (SP5a spec §3.5)', () => {
   });
 
   test('castRay allocates nothing over 10,000 rays', () => {
-    // A scene with every path: stone, water, a torch's stick hit and missed, a waterlogged ladder, an unpublished column.
+    // A scene with every path: stone, water, a torch's stick hit and missed, a waterlogged ladder, an unpublished column,
+    // lava on ray 7 and lava that holds the last ray's eye.
     const r = canned(8)
       .set(3, 70, 0, STONE).set(0, 70, -3, STONE).set(0, 66, 0, STONE)
       .set(-2, 70, 0, TORCH).set(-4, 70, 0, STONE)
-      .set(0, 70, 2, LADDER, WATER_SOURCE).set(1, 70, 1, AIR, WATER_SOURCE);
+      .set(0, 70, 2, LADDER, WATER_SOURCE).set(1, 70, 1, AIR, WATER_SOURCE)
+      .set(1, 69, 1, AIR, LAVA_SOURCE).set(5, 75, 0, AIR, LAVA_SOURCE);
     const out = createRayHit();
     const look = new Float64Array(3);
     // Whole degrees (Smis) and literal ray arguments: a double read from an array and passed to a call is boxed at the
     // call site (16 B), which the caller's budget holds (the frame step's, `zeroAlloc.test.ts`), not castRay's.
     const yaws = Int32Array.of(0, 45, 90, 135, 180, 225, 270, 315, 12, 200);
     const pitches = Int32Array.of(0, -30, 10, -89, 60);
-    const ray = (j: number, reach: number, mode: 'block' | 'fluid'): RayHit => {
+    const modes: readonly RayMode[] = ['block', 'fluid', 'pour'];
+    const ray = (j: number, reach: number, mode: RayMode): RayHit => {
       switch (j) {
         case 0: return castRay(r, 0.5, 70.5, 0.5, 1, 0, 0, reach, mode, out);
         case 1: return castRay(r, 0.5, 70.5, 0.5, 0, 0, -1, reach, mode, out);
@@ -224,7 +228,8 @@ describe('castRay (SP5a spec §3.5)', () => {
     let k = 0;
     const call = (): void => {
       lookVectorInto(look, yaws[k % 10]!, pitches[k % 5]!);
-      if (ray(k % 9, (k & 1) === 0 ? REACH_WALK : REACH_FLY, (k & 2) === 0 ? 'block' : 'fluid').hit) hits++;
+      // Every ray in every mode at both reaches, over 54 calls.
+      if (ray(k % 9, (k & 1) === 0 ? REACH_WALK : REACH_FLY, modes[((k / 9) | 0) % 3]!).hit) hits++;
       k++;
     };
     for (let i = 0; i < 100_000; i++) call();
@@ -259,14 +264,14 @@ describe('castRay (SP5a spec §3.5)', () => {
 
   test('castRayFrom reads the ray from an array: castRay\'s results; the frame\'s pattern (the eye and the look written into it, then the cast) allocates nothing over 10,000 casts (Task 35)', () => {
     const r = canned(8)
-      .set(3, 70, 0, STONE).set(0, 66, 0, STONE).set(-2, 70, 0, TORCH).set(0, 70, 2, LADDER, WATER_SOURCE);
+      .set(3, 70, 0, STONE).set(0, 66, 0, STONE).set(-2, 70, 0, TORCH).set(0, 70, 2, LADDER, WATER_SOURCE).set(0, 67, 0, AIR, LAVA_SOURCE);
     const ray = new Float64Array(6);
     const rays: Array<[number, number, number, number, number, number]> = [
       [0.5, 70.5, 0.5, 1, 0, 0], [0.5, 70.5, 0.5, 0, -1, 0], [0.5, 70.5, 0.125, -1, 0, 0], [0.5, 70.5, 0.5, 0, 0, 1],
       [0.5, 70.5, 0.5, 0.6, -0.48, 0.64], [5.5, 75.5, 0.5, 1, 0, 0],
     ];
     for (const [ox, oy, oz, dx, dy, dz] of rays) {
-      for (const mode of ['block', 'fluid'] as const) {
+      for (const mode of ['block', 'fluid', 'pour'] as const) {
         ray.set([ox, oy, oz, dx, dy, dz]);
         const a = hitOf(castRay(r, ox, oy, oz, dx, dy, dz, REACH_FLY, mode, createRayHit()));
         expect(hitOf(castRayFrom(r, ray, REACH_FLY, mode, createRayHit())), `${[ox, oy, oz, dx, dy, dz].join(',')} ${mode}`).toEqual(a);
@@ -291,5 +296,35 @@ describe('castRay (SP5a spec §3.5)', () => {
     heapGrowthOver(call, 'casts');
     // Every cast hit the floor.
     expect([hits, out.hit, out.y]).toEqual([calls, true, 66]);
+  });
+});
+
+describe('mode \'pour\' (SP7e spec §7.6)', () => {
+  // A pool: stone below y 0, lava at y 0 … 2, air above. The eye at (0.5, 6, 0.5) looks straight down.
+  const over = (fluid: number, blockY = -Infinity) => ({
+    blockAt: (_x: number, y: number, _z: number): number => (y < 0 || y === blockY ? STONE : AIR),
+    fluidAt: (_x: number, y: number, _z: number): number => (y >= 0 && y <= 2 ? fluid : 0),
+  });
+  const pool = over(LAVA_SOURCE);
+  const water = over(WATER_SOURCE);
+  const at = (h: RayHit): unknown[] => [h.hit, h.x, h.y, h.z, h.face];
+
+  test('stops at the first lava voxel, by the face it entered', () => {
+    const h = castRay(pool, 0.5, 6, 0.5, 0, -1, 0, 10, 'pour', createRayHit());
+    expect(at(h)).toEqual([true, 0, 2, 0, FACE_UP]);
+  });
+
+  test('passes through water, and through lava with the eye in lava', () => {
+    const h = castRay(water, 0.5, 6, 0.5, 0, -1, 0, 10, 'pour', createRayHit());
+    expect(at(h)).toEqual([true, 0, -1, 0, FACE_UP]);
+    const inside = castRay(pool, 0.5, 1.5, 0.5, 0, -1, 0, 10, 'pour', createRayHit());
+    expect(at(inside)).toEqual([true, 0, -1, 0, FACE_UP]);
+  });
+
+  test('a block before the lava is hit first, as in mode \'block\'', () => {
+    const covered = over(LAVA_SOURCE, 4);
+    for (const mode of ['pour', 'block'] as const) {
+      expect(at(castRay(covered, 0.5, 6, 0.5, 0, -1, 0, 10, mode, createRayHit())), mode).toEqual([true, 0, 4, 0, FACE_UP]);
+    }
   });
 });

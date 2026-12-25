@@ -1,14 +1,17 @@
 /**
  * The block raycast (SP5a spec §3.5, D8): an Amanatides-Woo DDA from the eye along the look (`lookVectorInto`), up to
  * `REACH_WALK` blocks walking or `REACH_FLY` flying, over the store's view-free reads (`blockAt`, `fluidAt`), inside
- * the frame's second read section. Two modes:
+ * the frame's second read section. Three modes:
  * - `'block'` (break, place, pick) passes through air and fluids and hits any other state: a `SHAPE` box state where
  *   the ray meets its provisional box (`world/blocks/provisionalBoxes.ts`, §1.3; a ray past the box goes on), any
  *   other state where the ray enters its cell.
  * - `'fluid'` (the empty bucket, §4.2) stops at the first voxel with fluid before any block (a waterlogged ladder
  *   included, the whole cell) and misses at the first other non-air state, a box state where the ray meets its box.
+ * - `'pour'` (a full bucket, SP7e spec §7.6) is `'block'`, except that the first voxel with lava ends the ray too, hit
+ *   as `'fluid'` hits it, so the bucket pours on top of a pool and not at its floor. With the eye in a voxel of lava
+ *   (its whole cell, not the lava's surface) it passes through lava as through water.
  *
- * In both modes a −1 read (an unpublished column) ends the ray with no hit, and so does a cell below the world's floor
+ * In every mode a −1 read (an unpublished column) ends the ray with no hit, and so does a cell below the world's floor
  * (y −64): the store reads `BEDROCK` there (its padded border), which is no voxel an edit can reach. A hit reports
  * the voxel, the face the ray entered by (`FACE_*`: a ray moving +x enters by the west face), the point and the state.
  * An eye inside a hit (a full cell or a box holding the eye) hits at the eye, by the face the look's main axis enters
@@ -16,7 +19,7 @@
  * passes its ray in an array (`castRayFrom`).
  */
 import { MIN_Y } from '../core/constants';
-import { hasFluid } from '../world/blocks/fluid';
+import { FLUID_LAVA, fluidType, hasFluid } from '../world/blocks/fluid';
 import { AIR, SHAPE } from '../world/blocks/index';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST, SHAPE_BOX } from '../world/blocks/kinds';
 import { boxOf } from '../world/blocks/provisionalBoxes';
@@ -25,6 +28,9 @@ import type { VoxelStore } from '../world/store/store';
 /** Blocks of reach walking and flying (SP5a spec §3.5). */
 export const REACH_WALK = 6;
 export const REACH_FLY = 10;
+
+/** What ends the ray (the module comment). */
+export type RayMode = 'block' | 'fluid' | 'pour';
 
 /** The raycast's result, one object the caller reuses. Only `hit` is meaningful after a miss. */
 export interface RayHit {
@@ -53,6 +59,8 @@ const SHAPE_ = SHAPE;
 const BOX_ = SHAPE_BOX;
 const BOX_OF = boxOf;
 const HAS_FLUID = hasFluid;
+const FLUID_TYPE = fluidType;
+const LAVA_ = FLUID_LAVA;
 const FLOOR = MIN_Y;
 /** The box of the current box state, in eighths (`boxOf`'s output). */
 const box = new Uint8Array(6);
@@ -60,13 +68,23 @@ const box = new Uint8Array(6);
 let boxFace = 0;
 
 /**
- * Where the ray o + t·d meets the box (x0 … x1, y0 … y1, z0 … z1, world blocks): t ≥ 0, or −1 when it misses it. A
- * box holding o gives 0 and `startFace`; otherwise `boxFace` is the face the ray enters by.
+ * Where the ray o + t·d (`ray`, as `castRayFrom`'s) meets `box` in the voxel (x, y, z): t ≥ 0, or −1 when it misses it.
+ * A box holding o gives 0 and `startFace`; otherwise `boxFace` is the face the ray enters by. It reads the doubles from
+ * the arrays: passed one by one they would be boxed wherever TurboFan does not inline this call.
  */
-function boxEntry(
-  ox: number, oy: number, oz: number, dx: number, dy: number, dz: number,
-  x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, startFace: number,
-): number {
+function boxEntry(ray: Float64Array, x: number, y: number, z: number, startFace: number): number {
+  const ox = ray[0]!;
+  const oy = ray[1]!;
+  const oz = ray[2]!;
+  const dx = ray[3]!;
+  const dy = ray[4]!;
+  const dz = ray[5]!;
+  const x0 = x + box[0]! / 8;
+  const y0 = y + box[1]! / 8;
+  const z0 = z + box[2]! / 8;
+  const x1 = x + box[3]! / 8;
+  const y1 = y + box[4]! / 8;
+  const z1 = z + box[5]! / 8;
   let near = -Infinity;
   let far = Infinity;
   let face = startFace;
@@ -127,7 +145,7 @@ const RAY = new Float64Array(6);
 export function castRay(
   read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>,
   ox: number, oy: number, oz: number, dx: number, dy: number, dz: number,
-  reach: number, mode: 'block' | 'fluid', out: RayHit,
+  reach: number, mode: RayMode, out: RayHit,
 ): RayHit {
   RAY[0] = ox;
   RAY[1] = oy;
@@ -144,7 +162,7 @@ export function castRay(
  * 96 B a frame: over a third of the frame step's boxing budget, `zeroAlloc.test.ts`).
  */
 export function castRayFrom(
-  read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, ray: Float64Array, reach: number, mode: 'block' | 'fluid', out: RayHit,
+  read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, ray: Float64Array, reach: number, mode: RayMode, out: RayHit,
 ): RayHit {
   const ox = ray[0]!;
   const oy = ray[1]!;
@@ -177,6 +195,8 @@ export function castRayFrom(
   let tx = ((dx >= 0 ? 1 : 0) - sx * (ox - x)) * ddx;
   let ty = ((dy >= 0 ? 1 : 0) - sy * (oy - y)) * ddy;
   let tz = ((dz >= 0 ? 1 : 0) - sz * (oz - z)) * ddz;
+  // Mode 'pour' stops at lava, unless the eye's own voxel holds it.
+  const lavaStops = mode === 'pour' && FLUID_TYPE(read.fluidAt(x, y, z)) !== LAVA_;
   // Where the ray enters the current cell, and by which face.
   let t = 0;
   let face = startFace;
@@ -185,11 +205,13 @@ export function castRayFrom(
     if (y < FLOOR) return out;
     const s = read.blockAt(x, y, z);
     if (s < 0) return out;
-    if (fluidMode && HAS_FLUID(read.fluidAt(x, y, z))) return setHit(out, x, y, z, face, t, ox, oy, oz, dx, dy, dz, s);
+    if (fluidMode || lavaStops) {
+      const fluid = read.fluidAt(x, y, z);
+      if (fluidMode ? HAS_FLUID(fluid) : FLUID_TYPE(fluid) === LAVA_) return setHit(out, x, y, z, face, t, ox, oy, oz, dx, dy, dz, s);
+    }
     if (s !== AIR_) {
       if (SHAPE_[s] === BOX_ && BOX_OF(s, box)) {
-        const tb = boxEntry(ox, oy, oz, dx, dy, dz,
-          x + box[0]! / 8, y + box[1]! / 8, z + box[2]! / 8, x + box[3]! / 8, y + box[4]! / 8, z + box[5]! / 8, startFace);
+        const tb = boxEntry(ray, x, y, z, startFace);
         if (tb >= 0 && tb <= reach) {
           return fluidMode ? out : setHit(out, x, y, z, boxFace, tb, ox, oy, oz, dx, dy, dz, s);
         }

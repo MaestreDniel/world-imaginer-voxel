@@ -1750,10 +1750,30 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     expect(calls.length, 'the pastes that change nothing are not in it').toBe(2);
   });
 
-  test('the lava bucket (a `looseFluid` set) still writes 0x20', () => {
-    expect(run([loose(A, val(AIR, LAVA_SOURCE), val(AIR))]).refused).toBeNull();
-    expect([at(A), entryAt(A)]).toEqual([val(AIR, 0x20), val(AIR, 0x20)]);
+  test('a lava bucket writes small lava (SP7e spec §7.6)', () => {
+    // As the page posts it, and a plain source's byte: the sim's rule makes both small, as it does the water bucket's.
+    for (const byte of [LAVA_SOURCE | FLUID_FINITE, LAVA_SOURCE]) {
+      expect(run([loose(A, val(AIR, byte), val(AIR))]).refused).toBeNull();
+      expect([at(A), entryAt(A)], `byte ${byte}`).toEqual([val(AIR, 160), val(AIR, 160)]);
+      regen(A);
+    }
+    // Over water that came since the click, whatever its level.
+    expect(run([exact(A, val(AIR, water(3)), val(AIR))]).refused).toBeNull();
+    expect(run([loose(A, val(AIR, 160), val(AIR))]).refused).toBeNull();
+    expect(at(A)).toBe(val(AIR, 160));
     regen(A);
+  });
+
+  test('into lava it changes nothing (SP7e spec §7.6)', () => {
+    // An endless source, an endless flow, small lava of 3/8.
+    for (const held of [LAVA_SOURCE, packFluid(FLUID_LAVA, 4), packFluid(FLUID_LAVA, 5, false, false, true)]) {
+      expect(run([exact(A, val(AIR, held), val(AIR))]).refused).toBeNull();
+      const { calls, hooks } = hooked();
+      const r = run([loose(A, val(AIR, 160), val(AIR))], hooks);
+      expect([r.refused, [...r.next], r.dirty.length], `into ${held}`).toEqual([null, [...r.prev], 0]);
+      expect([at(A), entryAt(A), calls]).toEqual([val(AIR, held), val(AIR, held), []]);
+      regen(A);
+    }
   });
 
   test('a stone placed in the sea clears the fluid; a waterlogged ladder placed in the sea keeps `0x10` with no bit 7', () => {
@@ -2036,6 +2056,46 @@ describe('the gather-take (SP7d spec §9.3, D5, D23)', () => {
     expect(p.eighths).toBe(3);
   });
 
+  describe('of lava (SP7e spec §7.6)', () => {
+    /** Small lava (`L`) and small water (`F`) holding n eighths, not falling. */
+    const L = (n: number): number => val(AIR, packFluid(FLUID_LAVA, 8 - n, false, false, true));
+    /** A fake `GatherRead`: `cells` maps 'x,y,z' to its value, every other voxel dry air; bit 7 finite, else permanent. */
+    const pool = (cells: Readonly<Record<string, number>>): GatherRead => {
+      const value = (x: number, y: number, z: number): number => cells[`${x},${y},${z}`] ?? val(AIR);
+      return { value, currentClass: (x, y, z) => ((value(x, y, z) & FLUID_FINITE) !== 0 ? CLASS_FINITE : CLASS_PERMANENT), published3x3: () => true };
+    };
+
+    test('small lava: whole volumes in take order, the last voxel left small lava', () => {
+      const p = gatherPlan(pool({ '0,70,0': L(3), '-1,70,0': L(2), '1,70,0': L(6) }), 0, 70, 0);
+      expect([...p.pos]).toEqual(pos([-1, 70, 0], [1, 70, 0]));
+      expect([...p.before]).toEqual([L(2), L(6)]);
+      expect([...p.written]).toEqual([val(AIR), val(AIR, packFluid(FLUID_LAVA, 5, false, false, true))]);
+      expect(p.eighths).toBe(8);
+    });
+
+    test('a take on lava never takes small water, nor one on water small lava', () => {
+      const cells = { '-1,70,0': F(2), '1,70,0': L(2), '0,70,-1': L(1), '0,70,1': F(1) };
+      const lava = gatherPlan(pool({ ...cells, '0,70,0': L(3) }), 0, 70, 0);
+      expect([[...lava.pos], lava.eighths]).toEqual([pos([1, 70, 0], [0, 70, -1]), 6]);
+      const water = gatherPlan(pool({ ...cells, '0,70,0': F(3) }), 0, 70, 0);
+      expect([[...water.pos], water.eighths]).toEqual([pos([-1, 70, 0], [0, 70, 1]), 6]);
+    });
+
+    test('endless lava is never taken nor walked through', () => {
+      const p = gatherPlan(pool({ '0,70,0': L(3), '1,70,0': val(AIR, LAVA_SOURCE), '2,70,0': L(4), '-1,70,0': L(1) }), 0, 70, 0);
+      expect([[...p.pos], p.eighths]).toEqual([pos([-1, 70, 0]), 4]);
+      // Aimed at endless lava below 8/8 (a flow) nothing is gathered.
+      expect(gatherPlan(pool({ '0,70,0': val(AIR, packFluid(FLUID_LAVA, 2)), '1,70,0': L(4) }), 0, 70, 0).eighths).toBe(0);
+    });
+
+    test('a poured lava bucket at rest: 8 eighths aimed at the middle, 7 at W and E, 6 at N and S, 4 at an outer cell (S §9.4, example 1)', () => {
+      // With `GATHER_RADIUS` 2; with 4 each of the seven cells would give 8.
+      const rest = pool({ '0,70,0': L(2), '-1,70,0': L(1), '1,70,0': L(1), '0,70,-1': L(1), '0,70,1': L(1), '-2,70,0': L(1), '2,70,0': L(1) });
+      const from = ([x, z]: readonly [number, number]): number => gatherPlan(rest, x, 70, z).eighths;
+      expect(([[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-2, 0], [2, 0]] as const).map(from)).toEqual([8, 7, 7, 6, 6, 4, 4]);
+    });
+  });
+
   describe('in `applyEdits` on the canned store', () => {
     const scratch = createEditScratch();
     /** Lays each cell's eighths of finite water by an exact `set` of `F(n)` (an entry each). */
@@ -2086,6 +2146,19 @@ describe('the gather-take (SP7d spec §9.3, D5, D23)', () => {
       expect([...r.gatheredNext]).toEqual(Array(6).fill(NO_ENTRY));
       expect(calls).toEqual([[0, 70, 0], [-1, 70, 0], [1, 70, 0], [0, 70, -1], [0, 70, 1], [-2, 70, 0], [2, 70, 0]]);
       expect(replaced).toEqual([F(2), ...Array<number>(6).fill(F(1))]);
+    });
+
+    test('a take of small lava gathers as one of water: every voxel dry, 8 eighths of lava given, one step\'s entries (SP7e spec §7.6)', () => {
+      const s = cannedStore();
+      const d = createDiffStore();
+      const L = (n: number): number => val(AIR, packFluid(FLUID_LAVA, 8 - n, false, false, true));
+      const at = Object.entries(PLANE).map(([k, n]) => [...k.split(',').map(Number), n] as [number, number, number, number]);
+      for (const [x, y, z, n] of at) expect(applyEdits(s, d, scratch, [set(x, y, z, L(n), val(AIR))], now).refused).toBeNull();
+      const r = applyEdits(s, d, scratch, [take(0, 70, 0, L(2))], now, hooked(s).hooks);
+      expect([r.refused, r.takenFluid, r.takenEighths]).toEqual([null, FLUID_LAVA, 8]);
+      for (const [x, y, z] of at) expect([valueAt(s, x, y, z), entry(d, x, y, z)]).toEqual([val(AIR), NO_ENTRY]);
+      expect([...r.gatheredPrev]).toEqual(Array(6).fill(L(1)));
+      expect([...r.gatheredNext]).toEqual(Array(6).fill(NO_ENTRY));
     });
 
     test('Review Focus 1: a take at lx 15 gathering from the neighbouring column: its entries, entryRemoved, dirty; the step\'s inverse restores both columns exactly', () => {

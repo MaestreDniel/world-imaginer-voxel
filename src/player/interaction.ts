@@ -10,21 +10,22 @@
  *   axis is the hit face's; a torch on a top face is `torch`, on a side face `wall_torch` facing the face's normal, on
  *   a bottom face refused; a ladder on a side face faces the normal, on a top or bottom face the horizontal direction
  *   nearest the opposite of the look; every other type its default state (with its pinned props). No support checks.
- * - **Buckets** (a fluid slot): a still source into the voxel across the hit face when it is air: water as one full
- *   block of finite water (`WATER_SOURCE | FLUID_FINITE`, 144; SP7c spec §6.4, D6), which the sim then lets flow, lava
- *   as `LAVA_SOURCE` (any fluid replaced); water also into that voxel when its state is `hold` (a ladder takes the water
- *   and stays); water into a voxel already holding water is refused (the sim would keep its water, so a bucket never
- *   turns the sea finite), and anything else too. A bucket aimed at a ladder fills the voxel in front of the face.
+ * - **Buckets** (a fluid slot): one full block of small fluid into the voxel across the hit face when it is air, the
+ *   other fluid there replaced: `BUCKET_WATER` (144; SP7c spec §6.4, D6) or `BUCKET_LAVA` (160; SP7e spec §7.6), which
+ *   the sim then lets flow. Their hit is the raycast's `'pour'` mode's, which also stops at lava. Water goes also into
+ *   that voxel when its state is `hold` (a ladder takes the water and stays). A bucket into a voxel that already holds
+ *   its own fluid is refused (the sim would keep what is there, so a bucket never turns the sea or an endless pool
+ *   finite), and anything else too. A bucket aimed at a ladder fills the voxel in front of the face.
  *   **Empty bucket:** the first voxel with fluid on the ray (the raycast's `'fluid'` mode) loses it; its edit carries
- *   `bucket: 'take'` (SP7c spec §6.4), so the sim, which alone knows the voxel's class, takes finite water and lava and
- *   refuses permanent (`'permanent'`: the sea, a river, a sea-connected cave, a spring or endless lava stays as it was).
+ *   `bucket: 'take'` (SP7c spec §6.4), so the sim, which alone knows the voxel's class, takes finite fluid and refuses
+ *   permanent fluid (`'permanent'`: the sea, a river, a sea-connected cave, a spring or endless lava stays as it was).
  *   What the take gave may fill the bucket, and a pour empty it again: `ui/world/bucketSlot.ts` (SP7e spec §7.7).
  * - **Pick:** the hit state's type name, `wall_torch` as `torch`.
  * Every click's edit is `looseFluid` (SP7c spec §6.2, D8): the sim checks it on the block state alone and keeps or
  * clears the voxel's fluid as it stands when the edit lands, by the same modes, so moving water never refuses a click.
  */
 import { HEIGHT, MIN_Y } from '../core/constants';
-import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../world/blocks/fluid';
 import { AIR, COLLIDE, FLUID_MODE, REGISTRY, STATE_TYPE } from '../world/blocks/index';
 import {
   COLLIDE_NONE, FACE_DOWN, FACE_EAST, FACE_NAMES, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST, FLUID_MODE_BLOCK,
@@ -68,7 +69,9 @@ const LADDER_TYPE = REGISTRY.typeId('ladder');
 const OAK_LOG_TYPE = REGISTRY.typeId('oak_log');
 const FACING4 = KIND_VALUES.facing4;
 /** The water bucket's fluid byte: one full block of finite water, 144 (SP7c spec §6.3, §6.4; D6). */
-const BUCKET_WATER = WATER_SOURCE | FLUID_FINITE;
+export const BUCKET_WATER = WATER_SOURCE | FLUID_FINITE;
+/** The lava bucket's: one full block of small lava, 160 (SP7e spec §7.6). */
+export const BUCKET_LAVA = LAVA_SOURCE | FLUID_FINITE;
 
 /**
  * Writes the body of an eye at (eyeX, eyeY, eyeZ) into `out` (returned): 0.6 × 1.8 with its top 0.18 above the eye,
@@ -171,10 +174,11 @@ export function placeAt(hit: RayHit, slot: Slot, lookYawDeg: number, body: BodyB
   editable: (cx: number, cz: number) => boolean): Edit | null {
   if (!hit.hit || 'tool' in slot) return null;
   if ('fluid' in slot) {
-    // The voxel across the hit face: water (8/8 finite) into air or a `hold` state (kept) holding no water, lava into
-    // air only.
+    // The voxel across the hit face: water into air or a `hold` state (kept) holding no water, lava into air holding no
+    // lava.
     const [x, y, z] = across(hit);
-    if (slot.fluid === 'lava') return target(x, y, z, read, editable, (s) => (s === AIR ? AIR : -1), LAVA_SOURCE);
+    if (slot.fluid === 'lava') return target(x, y, z, read, editable, (s) => (s === AIR ? AIR : -1),
+      (f) => (fluidType(f) === FLUID_LAVA ? -1 : BUCKET_LAVA));
     return target(x, y, z, read, editable, (s) => (s === AIR || FLUID_MODE[s] === FLUID_MODE_HOLD ? s : -1),
       (f) => (fluidType(f) === FLUID_WATER ? -1 : BUCKET_WATER));
   }
@@ -189,18 +193,18 @@ export function placeAt(hit: RayHit, slot: Slot, lookYawDeg: number, body: BodyB
 
 /**
  * The edit of voxel (x, y, z) inside the world's rows and an editable column: `state(s)` maps its current state to the
- * new one, `fluid` is the new fluid byte (or a map of the current one); either gives −1 to refuse. An edit that would
- * leave the voxel's value as it is (a lava bucket into lava's still source) is null too: it would post a no-op and
- * record an empty history step; the water bucket refuses any water for the same reason (the sim keeps it).
+ * new one, `fluid` the current fluid byte to the new one; either gives −1 to refuse. An edit that would leave the
+ * voxel's value as it is is null too: it would post a no-op and record an empty history step; a bucket refuses its own
+ * fluid for the same reason (the sim keeps it).
  */
 function target(x: number, y: number, z: number, read: Read, editable: (cx: number, cz: number) => boolean,
-  state: (s: number) => number, fluid: number | ((f: number) => number)): Edit | null {
+  state: (s: number) => number, fluid: (f: number) => number): Edit | null {
   if (y < MIN_Y || y > TOP_Y || !editable(x >> 4, z >> 4)) return null;
   const expect = valueAt(read, x, y, z);
   if (expect < 0) return null;
   const s = state(expect >>> 8);
   if (s < 0) return null;
-  const f = typeof fluid === 'number' ? fluid : fluid(expect & 255);
+  const f = fluid(expect & 255);
   if (f < 0 || ((s << 8) | f) >>> 0 === expect) return null;
   return setEdit(x, y, z, s, f, expect, true);
 }

@@ -39,8 +39,8 @@ import { createNotices } from '../../src/ui/common/notice';
 import { URL_HASH_MAX, URL_OVERSIZE_NOTICE, createUrlWriter, oversizeNotice } from '../../src/ui/common/urlWriter';
 import { DEFAULT_MAP_STATE, decodeMapState, openMapSession, type MapView } from '../../src/ui/map/mapState';
 import { ownerOf, WORLD_MAP_BPP, worldMapView } from '../../src/ui/world/mapOverlay';
-import { AIR, DIRT, GLASS, LADDER, REGISTRY, STONE } from '../../src/world/blocks/index';
-import { FLUID_FINITE, LAVA_SOURCE, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, DIRT, GLASS, LADDER, OBSIDIAN, REGISTRY, STONE } from '../../src/world/blocks/index';
+import { FLUID_FINITE, FLUID_LAVA, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { createHotbar } from '../../src/player/hotbar';
 import { SPEED_DEFAULT, type FlyState } from '../../src/player/fly';
 import { attachInput } from '../../src/player/input';
@@ -61,12 +61,12 @@ import { SELECT_REACH, createSelectTool, type Corner } from '../../src/ui/world/
 import { GHOST_CYAN, REFUSED_RED, SELECTION_YELLOW } from '../../src/render/selection';
 import { turnClipboard, type Clipboard } from '../../src/ui/world/clipboard';
 import { FACE_UP } from '../../src/world/blocks/kinds';
-import { bodyOf, emptyBucketAt, type BodyBox } from '../../src/player/interaction';
+import { bodyOf, BUCKET_LAVA, BUCKET_WATER, emptyBucketAt, type BodyBox } from '../../src/player/interaction';
 import { createRayHit } from '../../src/player/raycast';
 import type { Action } from '../../src/player/keymap';
 import { createEditLatency } from '../../src/ui/world/editLatency';
 import { EDIT_FULL_NOTICE, createEditPath, type EditOutcome } from '../../src/ui/world/editPath';
-import { createActionPost, createBlockHistory, type BlockStep } from '../../src/ui/world/blockHistory';
+import { createActionPost, createBlockHistory, LAVA_MOVED_UNDO, TURNED_TO_ROCK_UNDO, type BlockStep } from '../../src/ui/world/blockHistory';
 import { createHoldRepeat } from '../../src/ui/world/holdRepeat';
 import { mountPalette } from '../../src/ui/palette';
 import { PLACE_SAVED_NOTICE, PLACES_FULL_NOTICE, createPlaces } from '../../src/ui/world/places';
@@ -74,6 +74,7 @@ import { mountPlaceDialog } from '../../src/ui/world/placeDialog';
 import { BACKUP_NOTICE_MS, backupFailureReason, createModifyMode, createModifySwitch } from '../../src/ui/world/modifyMode';
 import { TELEPORT_FAILED_MS, TELEPORT_FAILED_NOTICE } from '../../src/ui/world/teleport';
 import { NO_ENTRY } from '../../src/sim/diffStore';
+import { editedValue } from '../../src/sim/edits';
 import type { CopiedMsg, Edit, EditedMsg, FlushedMsg, TickedMsg } from '../../src/workers/protocol';
 import { hex64, parseHex64 } from '../../src/core/hash';
 import { migrate, MIGRATIONS, type JsonObject } from '../../src/core/params/migrate';
@@ -2481,6 +2482,79 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     expect(b.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, bucket: 'take', value: AIR << 8, expect: (AIR << 8) | WATER_SOURCE }]);
   });
 
+  describe('a full bucket\'s ray (SP7e spec §7.6)', () => {
+    const WATER_SLOT = 7;
+    const LAVA_SLOT = 8;
+    /**
+     * A pool of endless lava at y 69 and 70 over a stone floor at y 68, `top` the fluid at y 71, under the eye of the rig
+     * above. The aim reads the masked world, which hides the lava with `hidden`; the edits read the store.
+     */
+    function poolRig(o: { hidden?: boolean; top?: number } = {}) {
+      const store = {
+        blockAt: (_x: number, y: number, _z: number) => (y <= 68 ? STONE : AIR),
+        fluidAt: (_x: number, y: number, _z: number) => (y === 69 || y === 70 ? LAVA_SOURCE : y === 71 ? o.top ?? 0 : 0),
+      };
+      const masked = o.hidden === true ? { blockAt: store.blockAt, fluidAt: () => 0 } : store;
+      const posted: Edit[] = [];
+      const hotbar = createHotbar(null);
+      const fly = { x: 0.5, y: 72.5, z: 0.5, yaw: 0, pitch: -90, mode: 'fly' as const };
+      const clicks = createClickQueue({ post: (e) => { posted.push(e); }, hotbar, fly, walk: createWalkState(), editable: () => true });
+      const aim = createAim({ fly, world: { origin: { x: 0, y: 0, z: 0 }, setOutline: () => {}, hideOutline: () => {} } as never, locked: () => true, hud: true, clicks, edits: store });
+      return {
+        hotbar, aim,
+        /** One RMB press, run at the next frame: what it posted, null for nothing. */
+        press(): Edit | null {
+          posted.length = 0;
+          clicks.push(2);
+          aim.aim(masked, false);
+          expect(posted.length).toBeLessThanOrEqual(1);
+          return posted[0] ?? null;
+        },
+      };
+    }
+    const pour = (y: number, byte: number, over: number) => ({ x: 0, y, z: 0, op: 'set', looseFluid: true, value: (AIR << 8) | byte, expect: (AIR << 8) | over });
+
+    test('a full bucket pours on top of a pool, not at its floor', () => {
+      const r = poolRig();
+      r.hotbar.select(WATER_SLOT);
+      expect(r.press()).toEqual(pour(71, BUCKET_WATER, 0));
+      r.hotbar.select(LAVA_SLOT);
+      expect(r.press()).toEqual(pour(71, BUCKET_LAVA, 0));
+      // The frame's own hit, which the outline and the break use, is still the floor.
+      expect([r.aim.hit.hit, r.aim.hit.y]).toEqual([true, 68]);
+    });
+
+    test('through water over the pool: the lava bucket replaces the water on the lava, the water bucket does nothing', () => {
+      const r = poolRig({ top: WATER_SOURCE });
+      r.hotbar.select(LAVA_SLOT);
+      expect(r.press()).toEqual(pour(71, BUCKET_LAVA, WATER_SOURCE));
+      r.hotbar.select(WATER_SLOT);
+      expect(r.press()).toBeNull();
+    });
+
+    test('lava that is not shown yet is passed', () => {
+      const r = poolRig({ hidden: true });
+      r.hotbar.select(WATER_SLOT);
+      expect(r.press()).toEqual(pour(69, BUCKET_WATER, LAVA_SOURCE));
+      // The lava bucket finds the store's lava at the floor: nothing to do.
+      r.hotbar.select(LAVA_SLOT);
+      expect(r.press()).toBeNull();
+    });
+
+    test('a stone placed over a pool still goes to the floor', () => {
+      const r = poolRig();
+      r.hotbar.select(0);
+      expect(r.press()).toEqual({ ...pour(69, 0, LAVA_SOURCE), value: STONE << 8 });
+    });
+
+    test('the empty bucket still casts \'fluid\'', () => {
+      // Water over the lava, which a full bucket's ray passes: the take is the water's.
+      const r = poolRig({ top: WATER_SOURCE });
+      r.hotbar.assign({ tool: 'emptyBucket' });
+      expect(r.press()).toEqual({ ...pour(71, 0, WATER_SOURCE), bucket: 'take' });
+    });
+  });
+
   test('MMB picks the aimed type: the slot holding it becomes active, else the active slot takes it; nothing is posted', () => {
     const r = rig();
     r.hotbar.select(4);
@@ -2577,6 +2651,54 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     r.dispose();
     // The page's clicks post through it, by the bucket's post (SP7e spec §7.7).
     expect(src()).toContain('post: createBucketPost({ hotbar, action: createClickPost({ post: actionPost, notices: editPathNotices(notices) }), stopRepeat: () => holdRepeat.stop() }),');
+  });
+
+  test.each([
+    ['the lava has moved', (AIR << 8) | packFluid(FLUID_LAVA, 6, false, false, true), LAVA_MOVED_UNDO],
+    ['it turned to rock', OBSIDIAN << 8, TURNED_TO_ROCK_UNDO],
+  ])('undo of a lava bucket whose voxel changed since (%s): the notice, nothing written (SP7e spec §7.6)', async (_what, since, notice) => {
+    // The voxel the bucket pours into, (0, 69, 0) on the stone, generated as air; the sim's own rule answers each post.
+    let voxel = AIR << 8;
+    const posted: Edit[] = [];
+    const post = (edits: readonly Edit[]): Promise<EditOutcome> => {
+      const e = edits[0]!;
+      posted.push(e);
+      const v = editedValue(e, voxel, AIR << 8);
+      if (v < 0) return Promise.resolve({ ok: false, why: 'changed' });
+      const entry = (value: number): number => (value === AIR << 8 ? NO_ENTRY : value);
+      const prev = Uint32Array.of(entry(voxel));
+      voxel = v;
+      return Promise.resolve({
+        ok: true, prev, next: Uint32Array.of(entry(v)), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+        takenFluid: 0, takenEighths: 0,
+      });
+    };
+    const shown: Array<[string, number]> = [];
+    const history = createBlockHistory({
+      post, read: () => voxel, generated: () => AIR << 8, pending: () => false, settled: () => Promise.resolve(),
+      notices: { show: (text, ms) => { shown.push([text, ms]); } },
+    });
+    const action = createActionPost({ post, record: history.record });
+    const fly = { x: 0.5, y: 72.5, z: 0.5, yaw: 0, pitch: -90, mode: 'fly' as const };
+    const read = {
+      blockAt: (_x: number, y: number, _z: number) => (y === 68 ? STONE : y === 69 ? voxel >>> 8 : AIR),
+      fluidAt: (_x: number, y: number, _z: number) => (y === 69 ? voxel & 0xFF : 0),
+    };
+    const hotbar = createHotbar(null);
+    hotbar.select(8);
+    const clicks = createClickQueue({ post: (e) => { void action([e]); }, hotbar, fly, walk: createWalkState(), editable: () => true });
+    const aim = createAim({ fly, world: { origin: { x: 0, y: 0, z: 0 }, setOutline: () => {}, hideOutline: () => {} } as never, locked: () => true, hud: true, clicks });
+    clicks.push(2);
+    aim.aim(read, false);
+    await flushMicrotasks();
+    expect([voxel, history.size]).toEqual([(AIR << 8) | BUCKET_LAVA, 1]);
+    voxel = since;
+    history.undo();
+    await history.drained();
+    expect(shown).toEqual([[notice, 4_000]]);
+    // The undo was posted and refused: the voxel keeps what came.
+    expect(posted[1]).toEqual({ x: 0, y: 69, z: 0, op: 'revert', value: 0, expect: (AIR << 8) | BUCKET_LAVA });
+    expect([posted.length, voxel, history.size, history.redoSize]).toEqual([2, since, 0, 0]);
   });
 
   test('a click refused `regenerating` shows it for 4 s; any other outcome shows nothing here (SP7e spec §6.4)', async () => {

@@ -65,6 +65,7 @@ import { createWorkerPool, type WorkerLike } from '../../src/engine/workerPool';
 import { SPEED_DEFAULT, stepFly, toggleMode, type FlyState } from '../../src/player/fly';
 import { createHotbar } from '../../src/player/hotbar';
 import type { Action } from '../../src/player/keymap';
+import { castRayFrom, createRayHit } from '../../src/player/raycast';
 import { EYE, createWalkState, setFeet, walkTick, type WalkReader, type WalkState } from '../../src/player/walk';
 import { firstOrigin } from '../../src/render/floatingOrigin';
 import { createFpsLimiter } from '../../src/render/fpsLimiter';
@@ -106,7 +107,7 @@ import {
 import { expectCarriedAtRest } from './fixtures/walkCurrent';
 import { createClipboardStore, type ClipboardStore } from '../../src/ui/world/clipboardStore';
 import { createSelectTool, type SelectTool } from '../../src/ui/world/selectTool';
-import { WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, COBBLESTONE, GLASS, LADDER, STONE } from '../../src/world/blocks/index';
 import { createStore } from '../../src/world/store/store';
 import { installDom } from './fixtures/domShim';
@@ -1870,6 +1871,29 @@ describe('zero allocation at rest (SP4b spec §3.10, D25)', () => {
     expect(read.fluidAt(99, -64, 96)).toBe(0);
     expect(read.fluidAt(-93, 31 - 64, 15)).toBe(WATER_SOURCE);
     expect(sink).toBeGreaterThan(0);
+  }, TIMEOUT_MS);
+
+  test(`${N} full buckets' rays (mode 'pour', through the masked reader: over a pool, whose lava ends them, and from inside it) grow the heap by less than 256 KB (SP7e spec §7.6)`, () => {
+    // Column (0, 0) seen whole, so the manager masks nothing there: stone up to y 66, water at y 70, lava at y 67 … 69.
+    const m = createRevealManager({ backend: { writeQuads: () => true }, remesh: () => true, simDistance: () => 6, rd: () => 12 });
+    m.staged(fakePayload(0, 0, []));
+    m.shown(0, 0);
+    m.openDisc();
+    const read = createMaskedReader({
+      blockAt: (_x, y) => (y <= 66 ? STONE : AIR), fluidAt: (_x, y) => (y === 70 ? WATER_SOURCE : y >= 67 && y < 70 ? LAVA_SOURCE : 0),
+      publishedAt: () => true, heightAt: () => null,
+    }, m);
+    // The eye above the pool and inside it, the look straight down, as the click queue writes them.
+    const above = Float64Array.of(8.5, 73.5, 8.5, 0, -1, 0);
+    const inside = Float64Array.of(8.5, 68.5, 8.5, 0, -1, 0);
+    const out = createRayHit();
+    let sum = 0;
+    let k = 0;
+    const call = (): void => { sum += castRayFrom(read, (k++ & 1) === 0 ? above : inside, 10, 'pour', out).y; };
+    const g = allocationOver(call, WARM_UP, ZERO_ALLOC_MAX);
+    expectAtRest(g);
+    expect(sum).toBeGreaterThan(0);
+    expect([castRayFrom(read, above, 10, 'pour', out).y, castRayFrom(read, inside, 10, 'pour', out).y]).toEqual([69, 66]);
   }, TIMEOUT_MS);
 
   test(`${N} reveal-manager steps holding 32 revealing sets of 8,000 listed quads each (an arrival step and its writes every 5 calls, a fake backend) grow the heap by less than 256 KB (SP7b spec §4.5, D22)`, () => {
