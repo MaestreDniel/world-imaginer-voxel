@@ -12,11 +12,11 @@ import { validateParamTrees } from '../../src/gen/trees';
 import { draftOf, type Configured } from '../../src/ui/map/previewDriver';
 import { createApplyControl, createEpochs } from '../../src/ui/world/applyControl';
 import { BACKUP_NOTICE_MS, createModifyMode, createModifySwitch, MODIFY_LABEL, MODIFY_ON_NOTICE, type BackupDeps } from '../../src/ui/world/modifyMode';
-import { appliedRecord, installUndoKeys, newWorldRecord, openOlderGenerator } from '../../src/ui/world/worldPage';
+import { appliedRecord, installUndoKeys, newWorldRecord, openOlderGenerator, openRequest } from '../../src/ui/world/worldPage';
 import { GENERATOR_VERSION } from '../../src/core/constants';
 import { SCHEMA_VERSION } from '../../src/core/params/migrate';
 import { paramsHash } from '../../src/core/stage/hash';
-import { wholeWrite, type HistoryWrite, type StateRecord, type WorldRecord } from '../../src/persist/saves';
+import { wholeWrite, writeRecord, type HistoryWrite, type StateRecord, type WorldRecord } from '../../src/persist/saves';
 import type { BackedUpMsg, BackupMsg } from '../../src/workers/protocol';
 import { installDom } from './fixtures/domShim';
 
@@ -395,6 +395,17 @@ describe('the automatic backup: `beforeApply` (SP5b spec §3.6, D11, D26)', () =
     expect(r.copies).toHaveLength(1);
     expect([r.copies[0]!.newWorld.genKey, r.copies[0]!.newWorld.generatorVersion]).toEqual([r.first.genKey, GENERATOR_VERSION]);
     expect(r.copies[0]!.newWorld.genKey).not.toBe('0123456789abcdef');
+  });
+
+  test('the backup of a world opened at schema 6 says 7 (the kept record; SP7e spec §12.1)', async () => {
+    const stored = (s: SessionState): WorldRecord => ({ ...newWorldRecord('w1', 'My world', s, 1), schemaVersion: 6 });
+    const r = backupRig({ kept: (s) => openRequest('wi10', stored(s), STATE, writeRecord(HISTORY)).kept });
+    r.mode.set(true);
+    await r.to(300);
+    r.session.set('climate.scaleMul', 2);
+    r.emit();
+    await r.to(600);
+    expect(r.copies.map((c) => c.newWorld.schemaVersion)).toEqual([7]);
   });
 
   test('no entries → no backup and the latch stays clear; a later change after building makes the copy (Point 1)', async () => {

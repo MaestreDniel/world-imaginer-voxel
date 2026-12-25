@@ -11,7 +11,7 @@ import { WINDOW_HALF } from '../../src/core/coords';
 import { fnv1a64, hex64, type Seed64 } from '../../src/core/hash';
 import { canonicalJSON } from '../../src/core/params/canonical';
 import { checkParams, diffParams } from '../../src/core/params/kit';
-import type { JsonObject } from '../../src/core/params/migrate';
+import { migrate, type JsonObject } from '../../src/core/params/migrate';
 import { resolveProfile } from '../../src/core/params/profiles';
 import { SCHEMA, type Params } from '../../src/core/params/schema';
 import { seedFromInput } from '../../src/core/seed';
@@ -22,7 +22,7 @@ import { worldRange, type KV, type ReadRequest } from '../../src/persist/kv';
 import { CLIPBOARD_KEY, clipboardOps, encodeClipboard } from '../../src/persist/clipboard';
 import { createMemoryKV } from '../../src/persist/memory';
 import {
-  assembleHistory, backupName, copyOps, createSaves, createStepIds, DEFAULT_SPEED, DEFAULT_T, exportFileName, flushOps, HISTORY_STEPS, historyOps,
+  assembleHistory, backupName, copyOps, createSaves, createStepIds, currentSchema, DEFAULT_SPEED, DEFAULT_T, exportFileName, flushOps, HISTORY_STEPS, historyOps,
   loadParams, MAX_HISTORY_EDITS, MAX_NAME, MAX_PLACES, migrateHistoryFluid, newState, newWorldName, NO_VALUE, normalizeHistory, normalizeState, olderGenerator, openSaves,
   parseWorldRecord, remapDiff, remapOf, remapValue, STEP_ID_LIMIT, tableRelation, todayStateTable, wholeWrite, writeRecord, type HistoryEdit, type HistoryRecord,
   type StateBounds, type StateRecord, type WorldRecord,
@@ -74,6 +74,19 @@ const withPlayer = (over: Record<string, unknown>) => goodState({ player: { ...g
 const edit = (over: Partial<HistoryEdit> = {}): HistoryEdit => ({ x: 1, y: 64, z: 2, before: NO_VALUE, after: stone << 8, ...over });
 const step = (over: Partial<HistoryEdit> = {}) => ({ edits: [edit(over)] });
 
+/** Today's genKey for seed [1, 2] and the fixture's params. */
+const key = (() => {
+  const p = loadParams(fixture());
+  if (!p.ok) throw new Error('fixture');
+  return hex64(genKey([1, 2], stageHashes(p.value)));
+})();
+/** A full `worlds` record over the fixture's params (schema 2). */
+const world = (id: string, over: Partial<WorldRecord> = {}): WorldRecord => ({
+  id, name: `World ${id}`, seedText: 'hello', seed: [1, 2], profile: 'default', params: fixture().params, schemaVersion: 2,
+  paramsHash: '0123456789abcdef', generatorVersion: 5, genKey: key, stateTable: todayStateTable(), created: 1_000, backupOf: null,
+  ...over,
+});
+
 describe('loadParams (D33)', () => {
   test('the committed SP5b-era fixture `sp5bWorldParams.json` (a complete default-profile document, `schemaVersion` 2) loads, and equals `resolveProfile(\'default\')`', () => {
     const f = fixture();
@@ -107,8 +120,24 @@ describe('loadParams (D33)', () => {
     }
   });
 
-  test('`schemaVersion` 7 → a `MIGRATION_FAILED` issue', () => {
-    const r = loadParams({ ...fixture(), schemaVersion: 7 });
+  test('currentSchema: at 7 the same object; an older record through migrate, numbered 7', () => {
+    const at7 = world('a', { schemaVersion: 7 });
+    expect(currentSchema(at7)).toBe(at7);
+    // An edited tree at schema 3: the 3 → 4 step writes noodles.thickness 0.11 and maxY 64.
+    const doc = { density: { defs: {} } };
+    const old = world('b', { schemaVersion: 3, params: doc });
+    const out = currentSchema(old);
+    const m = migrate(doc, 3);
+    expect(m.ok && out.params).toEqual(m.ok && m.value);
+    expect(out.params).not.toEqual(doc);
+    expect(out).toEqual({ ...old, params: out.params, schemaVersion: 7 });
+    // A record `migrate` refuses is itself: a 7 never stands over parameters that were not migrated.
+    const newer = world('c', { schemaVersion: 8 });
+    expect(currentSchema(newer)).toBe(newer);
+  });
+
+  test('`schemaVersion` 8 → a `MIGRATION_FAILED` issue', () => {
+    const r = loadParams({ ...fixture(), schemaVersion: 8 });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.issues.map((i) => i.code)).toContain('MIGRATION_FAILED');
   });
@@ -660,16 +689,6 @@ describe('GV9 worlds (schema 5) and SP7a\'s migration (D34, spec §15.4)', () =>
 });
 
 describe('saves over the KV (§1.2, §1.3, §2.4, E7)', () => {
-  const key = (() => {
-    const p = loadParams(fixture());
-    if (!p.ok) throw new Error('fixture');
-    return hex64(genKey([1, 2], stageHashes(p.value)));
-  })();
-  const world = (id: string, over: Partial<WorldRecord> = {}): WorldRecord => ({
-    id, name: `World ${id}`, seedText: 'hello', seed: [1, 2], profile: 'default', params: fixture().params, schemaVersion: 2,
-    paramsHash: '0123456789abcdef', generatorVersion: 5, genKey: key, stateTable: todayStateTable(), created: 1_000, backupOf: null,
-    ...over,
-  });
   const state = (id: string, over: Partial<StateRecord> = {}): StateRecord => ({ ...newState(id, BOUNDS), ...over });
   const history = (id: string): HistoryRecord => ({ worldId: id, done: [step()], undone: [] });
   const bytes = (...b: number[]) => new Uint8Array(b);

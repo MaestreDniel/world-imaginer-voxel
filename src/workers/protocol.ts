@@ -835,11 +835,12 @@ export interface DiffRequestMsg { readonly type: 'diff'; readonly id: number; re
  * The saved world's open (SP5b spec §2.3, §3.3, §3.4 step 3; D19, D22): the sim reads every `diffs` record of `worldId`
  * in database `db`, decodes it against `stateTable` (the stored table), remaps it to today's ids and fills its DiffStore,
  * then answers `loaded`. `flushSeq` and `updated` are the stored state's, `genKey` the world record's 16 hex digits (the
- * header genKey of the columns the sim flushes until a `record` replaces it). With `rewrite` (a stored table that differs
- * from today's) the sim writes `worlds` ← `rewrite.world` and, when the stored table is not a prefix of today's, every
- * column re-encoded under today's ids and the history ← `rewrite.history` (a whole write: its index and every step,
- * SP5c spec §5), in one transaction before answering. `fluidSim` is the world record's (SP7c §8.2, D38): false for a
- * save from before SP7c, whose water entries without bit 7 gain it as they load, their columns marked dirty.
+ * header genKey of the columns the sim flushes until a `record` replaces it). With `rewrite` (a stored table or a stored
+ * schema number that differs from today's; the number: SP7e spec §12.1) the sim writes `worlds` ← `rewrite.world` and,
+ * when the stored table is not a prefix of today's, every column re-encoded under today's ids and the history ←
+ * `rewrite.history` (a whole write: its index and every step, SP5c spec §5), in one transaction before answering.
+ * `fluidSim` is the world record's (SP7c §8.2, D38): false for a save from before SP7c, whose water entries without bit 7
+ * gain it as they load, their columns marked dirty.
  */
 export interface LoadMsg {
   readonly type: 'load'; readonly id: number; readonly db: string; readonly worldId: string; readonly flushSeq: number;

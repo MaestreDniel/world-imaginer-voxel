@@ -549,12 +549,12 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
   /** A saved world with a state `updated` at `updated` (0: never saved) and `places` places; its genKey today's unless given. */
   async function saved(
     kv: MemoryKV, name: string,
-    o: { updated?: number; places?: number; backupOf?: string | null; created?: number; profile?: WorldRecord['profile']; seedText?: string; genKey?: string } = {},
+    o: { updated?: number; places?: number; backupOf?: string | null; created?: number; profile?: WorldRecord['profile']; seedText?: string; genKey?: string; schemaVersion?: number } = {},
   ): Promise<string> {
     const id = crypto.randomUUID();
     const profile = o.profile ?? 'default';
     const world: WorldRecord = {
-      id, name, seedText: o.seedText ?? '7', seed: [7, 0], profile, params: {}, schemaVersion: 2,
+      id, name, seedText: o.seedText ?? '7', seed: [7, 0], profile, params: {}, schemaVersion: o.schemaVersion ?? 2,
       paramsHash: '0'.repeat(16), generatorVersion: 5, genKey: o.genKey ?? todayKey(profile), stateTable: todayStateTable(), created: o.created ?? 1_600_000_000_000,
       backupOf: o.backupOf ?? null,
     };
@@ -667,6 +667,9 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
     const sim = createSimClient(() => inProcessSimWorker(createSimHandler({ openKV: async () => kv }), () => 0), { onFailure() {} });
     const state = newState(stale, STATE_BOUNDS);
     expect((await sim.load(openRequest(SAVES_DB, parsed.world, state, { worldId: stale, done: [], undone: [] }).load)).type).toBe('loaded');
+    // The open wrote today's schema number and kept the genKey (SP7e spec §12.1).
+    const written = () => kv.dump('worlds').map(([, v]) => v as WorldRecord).find((w) => w.id === stale)!;
+    expect([written().schemaVersion, written().genKey]).toEqual([7, 'f'.repeat(16)]);
     const sent = olderGeneratorRecord(parsed.world, todayKey('default'));
     expect(sent).not.toBeNull();
     sim.record(sent!);
@@ -676,6 +679,7 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
     await flush();
     expect(row(stale).textContent).toContain(OLDER);
     expect(await sim.flush({ ...state, updated: 7 }, null)).toMatchObject({ ok: true });
+    expect([written().schemaVersion, written().genKey]).toEqual([7, todayKey('default')]);
     sim.dispose();
     dom.document.dispatchEvent(new Event('visibilitychange'));
     await vi.waitFor(() => expect(row(stale).textContent).not.toContain(OLDER));
@@ -1051,7 +1055,8 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
 
   test('Export names the file `exportFileName`; Import adds the world with `Imported \'name\'`', async () => {
     const kv = createMemoryKV();
-    const id = await saved(kv, 'Alpha/Beta?', { updated: 5, places: 2 });
+    // At schema 7: `wiworldHash` reads the header, and an import raises an older one (SP7e §12.1).
+    const id = await saved(kv, 'Alpha/Beta?', { updated: 5, places: 2, schemaVersion: 7 });
     expect((await kv.write([{ op: 'put', store: 'diffs', key: [id, colKey(1, 2)], value: encodeColumnDiff(oneVoxel(S('stone')), [1, 2]) }])).status).toBe('complete');
     mount(kv);
     await openLoad();
@@ -1117,7 +1122,7 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
     const kv = createMemoryKV();
     const id = await saved(kv, 'Alpha', { updated: 5 });
     const raw = new Uint8Array(gunzipSync(new Uint8Array(await (await writeWiworld((await createSaves(kv).readAll(id))!)).arrayBuffer())));
-    new DataView(raw.buffer, raw.byteOffset).setUint32(4, 2, true);
+    new DataView(raw.buffer, raw.byteOffset).setUint32(4, 3, true);
     mount(kv);
     await openLoad();
     const write = vi.spyOn(kv, 'write');

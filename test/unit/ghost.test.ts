@@ -7,7 +7,7 @@
  */
 import * as v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { FrontSide, Matrix4, Quaternion, Vector3, type BufferAttribute, type MeshBasicMaterial } from 'three';
+import { FrontSide, Matrix4, Quaternion, Vector3, type BufferAttribute, type Material, type MeshBasicMaterial } from 'three';
 import { describe, expect, test } from 'vitest';
 import { PACK_LAYOUT } from '../../src/mesh/packing';
 import {
@@ -19,7 +19,7 @@ import { WATER_SHALLOW } from '../../src/render/materials/uniforms';
 import { GHOST_ORDER, REFUSED_RED, VOLUME_DIM_ORDER } from '../../src/render/selection';
 import { createFlatColorArray } from '../../src/render/textureArray';
 import { LAVA_COLOR } from '../../src/textures/flatColors';
-import { FLUID_LAVA, LAVA_SOURCE, packFluid } from '../../src/world/blocks/fluid';
+import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, packFluid } from '../../src/world/blocks/fluid';
 import { AIR, GLASS, REGISTRY, STONE } from '../../src/world/blocks/index';
 
 const WALL_TORCH = REGISTRY.parseStateKey('wall_torch[facing=north]');
@@ -334,6 +334,125 @@ describe('the ghost\'s fluids (SP7e spec §13)', () => {
     expect([fluidQuads(deep), top(deep)]).toEqual([10, expect.closeTo(1 + 8 / 9, 12)]);
     expect(top(built(1, 2, 1, cells(1, 2, 1, (_x, y) => (y === 0 ? WATER : STONE << 8))))).toBe(1);
   });
+  /** Water or lava of `n` eighths (level 8 − n), its surface at n/9: 8n units of 1/72 block. */
+  const eighths = (n: number, type = FLUID_WATER): number => (AIR << 8) | packFluid(type, 8 - n);
+  /** A quad: its outward direction, then its least and its greatest corner, in 1/72 blocks. */
+  interface Quad { readonly facing: string; readonly lo: readonly number[]; readonly hi: readonly number[] }
+  const quadList = (g: Ghost): Quad[] => {
+    const pos = g.fluids.geometry.getAttribute('position') as BufferAttribute;
+    const index = g.fluids.geometry.getIndex()!;
+    return Array.from({ length: pos.count / 4 }, (_, q) => {
+      const at = (i: number): Vector3 => new Vector3().fromBufferAttribute(pos, i);
+      const [a, b, c] = [0, 1, 2].map((k) => at(index.getX(6 * q + k)));
+      const n = b!.sub(a!).cross(c!.sub(a!)).normalize().toArray().map((v) => Math.round(v));
+      const axis = n.findIndex((v) => v !== 0);
+      const corners = [0, 1, 2, 3].map((k) => at(4 * q + k).toArray());
+      const ends = (f: (...v: number[]) => number): number[] => [0, 1, 2].map((k) => f(...corners.map((v) => v[k]!)));
+      return { facing: `${n[axis]! < 0 ? '-' : '+'}${'xyz'[axis]}`, lo: ends(Math.min), hi: ends(Math.max) };
+    });
+  };
+  /** The side quads that do not start at a voxel's floor: the steps. */
+  const steps = (g: Ghost): Quad[] => quadList(g).filter((q) => !q.facing.endsWith('y') && q.lo[1]! % 72 !== 0);
+  /** Every quad has an area, and no two in one plane share any, whichever way they face. */
+  const expectNoOverlap = (g: Ghost): void => {
+    const all = quadList(g);
+    for (const [i, a] of all.entries()) {
+      const flat = 'xyz'.indexOf(a.facing[1]!);
+      const across = [0, 1, 2].filter((k) => k !== flat);
+      expect(across.every((k) => a.lo[k]! < a.hi[k]!), `quad ${i} has an area`).toBe(true);
+      for (const b of all.slice(i + 1)) {
+        if (b.facing[1] !== a.facing[1] || b.lo[flat] !== a.lo[flat]) continue;
+        const shared = across.every((k) => Math.max(a.lo[k]!, b.lo[k]!) < Math.min(a.hi[k]!, b.hi[k]!));
+        expect(shared, `${JSON.stringify(a)} over ${JSON.stringify(b)}`).toBe(false);
+      }
+    }
+  };
+
+  test('a step between two heights: water of 8 eighths beside 4 beside 4 draws one quad, from the lower top to the higher, facing the lower; equal tops draw none', () => {
+    const g = built(3, 1, 1, cells(3, 1, 1, (x) => eighths(x === 0 ? 8 : 4)));
+    // 3 tops, 3 bottoms, 3 to the north, 3 to the south, 2 ends, 1 step.
+    expect(fluidQuads(g)).toBe(3 + 3 + 3 + 3 + 2 + 1);
+    expect(steps(g)).toEqual([{ facing: '+x', lo: [72, 32, 0], hi: [72, 64, 72] }]);
+    expectNoOverlap(g);
+  });
+  test('a step of lava, 6 eighths beside 2, on each of the four sides', () => {
+    for (const [w, d, high, step] of [
+      [2, 1, 0, { facing: '+x', lo: [72, 16, 0], hi: [72, 48, 72] }], [2, 1, 1, { facing: '-x', lo: [72, 16, 0], hi: [72, 48, 72] }],
+      [1, 2, 0, { facing: '+z', lo: [0, 16, 72], hi: [72, 48, 72] }], [1, 2, 1, { facing: '-z', lo: [0, 16, 72], hi: [72, 48, 72] }],
+    ] as const) {
+      const g = built(w, 1, d, cells(w, 1, d, (x, _y, z) => eighths(x + z === high ? 6 : 2, FLUID_LAVA)));
+      // 2 tops, 2 bottoms, 4 long sides, 2 ends, 1 step.
+      expect(fluidQuads(g), step.facing).toBe(2 + 2 + 4 + 2 + 1);
+      expect(steps(g)).toEqual([step]);
+      expectNoOverlap(g);
+    }
+  });
+  test('a column two high beside one one high: the lower voxel is full to 1, so it steps down to the 8/9 beside it', () => {
+    const g = built(2, 2, 1, cells(2, 2, 1, (x, y) => (x === 1 && y === 1 ? AIR << 8 : WATER)));
+    // Low column 5 (all but the side to the high one), the high one's upper voxel 5 (no bottom), its lower 4, 1 step.
+    expect(fluidQuads(g)).toBe(5 + 5 + 4 + 1);
+    expect(steps(g)).toEqual([{ facing: '+x', lo: [72, 64, 0], hi: [72, 72, 72] }]);
+    expectNoOverlap(g);
+  });
+  test('a voxel with the same fluid on all six sides still steps down to a side without fluid above it', () => {
+    // 3 × 3 × 3 of water without the top layer's east voxel: the centre is buried, and stands 1 beside the 8/9 at its east.
+    const g = built(3, 3, 3, cells(3, 3, 3, (x, y, z) => (x === 2 && y === 2 && z === 1 ? AIR << 8 : WATER)));
+    // The box's 54 less the missing voxel's 2 (top and east), 3 sides and 1 top round the hole, 3 steps down to it.
+    expect(fluidQuads(g)).toBe(54 - 2 + 3 + 1 + 3);
+    const hole = steps(g).map((q) => [q.facing, q.lo[1], q.hi[1]]);
+    expect(hole.sort()).toEqual([['+x', 136, 144], ['+z', 136, 144], ['-z', 136, 144]]);
+    expectNoOverlap(g);
+  });
+  test('a full block above lifts a source to 1, not the flowing water beside it', () => {
+    const g = built(2, 2, 1, cells(2, 2, 1, (x, y) => (y === 1 ? STONE << 8 : eighths(x === 0 ? 8 : 7))));
+    expect(fluidQuads(g)).toBe(2 + 2 + 4 + 2 + 1);
+    expect(steps(g)).toEqual([{ facing: '+x', lo: [72, 56, 0], hi: [72, 72, 72] }]);
+  });
+  test('falling water without water above it stands 1: level with the full voxel at its west, a step down to the 8/9 at its east, no slit and no face twice', () => {
+    // West to east: a column two high, one falling voxel, one still voxel; air over the last two.
+    const g = built(3, 2, 1, cells(3, 2, 1, (x, y) => (x === 0 ? WATER : y === 1 ? AIR << 8 : x === 1 ? (AIR << 8) | packFluid(FLUID_WATER, 0, true) : WATER)));
+    // The column's lower voxel 4 and its upper 5 (no bottom), the falling one's top, bottom, 2 sides and step, the still one 5.
+    expect(fluidQuads(g)).toBe(4 + 5 + 5 + 5);
+    // Every face across x, west to east: the falling voxel has none at its west, and one at its east from 8/9 to 1.
+    const across = quadList(g).filter((q) => q.facing.endsWith('x')).map((q) => [q.facing, q.lo[0], q.lo[1], q.hi[1]] as const);
+    expect(across.sort((a, b) => a[1]! - b[1]! || a[2]! - b[2]!)).toEqual([['-x', 0, 0, 72], ['-x', 0, 72, 136], ['+x', 72, 72, 136], ['+x', 144, 64, 72], ['+x', 216, 0, 64]]);
+    expect(quadList(g).filter((q) => q.facing === '+y').map((q) => [q.lo[0], q.lo[1]])).toEqual([[72, 72], [144, 64], [0, 136]]);
+    expectNoOverlap(g);
+  });
+  test('a step across the border of two 16³ cells: beside it, and with the higher column\'s second voxel in the cell above', () => {
+    const row = built(18, 1, 1, cells(18, 1, 1, (x) => (x === 15 ? eighths(8) : x === 16 ? eighths(4) : AIR << 8)));
+    expect(fluidQuads(row)).toBe(2 + 2 + 4 + 2 + 1);
+    expect(steps(row)).toEqual([{ facing: '+x', lo: [16 * 72, 32, 0], hi: [16 * 72, 64, 72] }]);
+    expectNoOverlap(row);
+    // Two high (y 15 and 16) at z 16, one high at z 15.
+    const tall = built(1, 18, 18, cells(1, 18, 18, (_x, y, z) => ((z === 16 && (y === 15 || y === 16)) || (z === 15 && y === 15) ? WATER : AIR << 8)));
+    expect(fluidQuads(tall)).toBe(5 + 5 + 4 + 1);
+    expect(steps(tall)).toEqual([{ facing: '-z', lo: [0, 15 * 72 + 64, 16 * 72], hi: [72, 16 * 72, 16 * 72] }]);
+    expectNoOverlap(tall);
+  });
+  test('the clipboard\'s edge: outside is air, so an outer side is whole from its floor, and no step is taken from the next row', () => {
+    // (1, 0) is the high one; the voxel after it in the clipboard's index is (0, 1), a low one that is not beside it.
+    const g = built(2, 1, 2, cells(2, 1, 2, (x, _y, z) => eighths(x === 1 && z === 0 ? 8 : 4)));
+    // 4 tops, 4 bottoms, 8 outer sides, the high one's 2 steps.
+    expect(fluidQuads(g)).toBe(4 + 4 + 8 + 2);
+    expect(steps(g)).toEqual([{ facing: '-x', lo: [72, 32, 0], hi: [72, 64, 72] }, { facing: '+z', lo: [72, 32, 72], hi: [144, 64, 72] }]);
+    expect(quadList(g).filter((q) => q.facing === '+x').map((q) => [q.lo[0], q.lo[1], q.hi[1]])).toEqual([[144, 0, 64], [144, 0, 32]]);
+    expectNoOverlap(g);
+  });
+  test('the steps count in the limit: a 64 × 1 × 64 layer of 8 and 4 eighths by turns draws one quad for each pair of sides', () => {
+    const mixed = (x: number, z: number): number => eighths((x + z) % 2 === 0 ? 8 : 4);
+    const one = built(64, 1, 64, cells(64, 1, 64, (x, _y, z) => mixed(x, z)));
+    // 4,096 tops and bottoms, 256 outer sides, 2 · 64 · 63 pairs.
+    const layer = 2 * 4096 + 4 * 64 + 2 * 64 * 63;
+    expect(fluidQuads(one)).toBe(layer);
+    // Nine such layers apart: 148,608 quads, over the limit; without their steps, 76,032.
+    expect([9 * layer > GHOST_MAX_QUADS, 9 * (layer - 2 * 64 * 63) < GHOST_MAX_QUADS]).toEqual([true, true]);
+    const g = createGhost(materials());
+    g.setClipboard(64, 17, 64, cells(64, 17, 64, (x, y, z) => (y % 2 === 0 ? mixed(x, z) : AIR << 8)));
+    buildAll(g);
+    expect([g.build, fluidQuads(g)]).toEqual(['tooMany', 0]);
+    g.dispose();
+  });
   test('water beside lava: both faces drawn, each in its tint', () => {
     const g = built(2, 1, 1, cells(2, 1, 1, (x) => (x === 0 ? WATER : (AIR << 8) | LAVA_SOURCE)));
     expect(fluidQuads(g)).toBe(12);
@@ -412,6 +531,13 @@ describe('the ghost\'s fluids (SP7e spec §13)', () => {
     expect(read(), 'built').toEqual([[4, 24], [4, 24]]);
     g.setClipboard(1, 1, 1, cells(1, 1, 1, () => WATER));
     expect(read(), 'cleared by a new clipboard').toEqual([[4, 0], [4, 0]]);
+    g.dispose();
+  });
+  test('the material is drawn a little toward the eye, so a surface level with the world\'s water does not fight it; the blocks\' is not', () => {
+    const g = createGhost(materials());
+    const offset = (m: Material): unknown[] => [m.polygonOffset, m.polygonOffsetFactor, m.polygonOffsetUnits];
+    expect(offset(g.fluids.material as Material)).toEqual([true, -1, -1]);
+    expect(offset(g.object.material as Material)).toEqual([false, 0, 0]);
     g.dispose();
   });
   test('the material and the geometry: see-through and unlit, every quad\'s front outward, bounds of the whole box', () => {

@@ -19,7 +19,7 @@
 import { WINDOW_HALF, yInWorld } from '../core/coords';
 import { hex64 } from '../core/hash';
 import { applyPatch, isObj, type Result } from '../core/params/kit';
-import { migrate, type JsonObject } from '../core/params/migrate';
+import { migrate, SCHEMA_VERSION, type JsonObject } from '../core/params/migrate';
 import { isProfileId, isProfileReady, resolveProfile, type ProfileId } from '../core/params/profiles';
 import { SCHEMA, type Params } from '../core/params/schema';
 import { genKey, stageHashes } from '../core/stage/hash';
@@ -251,6 +251,17 @@ export function loadParams(w: Pick<WorldRecord, 'params' | 'schemaVersion' | 'pr
   const m = migrate(w.params, w.schemaVersion);
   if (!m.ok) return m;
   return applyPatch(SCHEMA, resolveProfile(profile), m.value);
+}
+
+/**
+ * `w` at today's schema (SP7e spec §12.1): `w` itself at `SCHEMA_VERSION`, else a copy with its params through `migrate`
+ * and today's number, so a record that says today's number always holds migrated params. A record `migrate` refuses is
+ * returned as is (`loadParams` refuses that world).
+ */
+export function currentSchema(w: WorldRecord): WorldRecord {
+  if (w.schemaVersion === SCHEMA_VERSION) return w;
+  const m = migrate(w.params, w.schemaVersion);
+  return m.ok ? { ...w, params: m.value, schemaVersion: SCHEMA_VERSION } : w;
 }
 
 /** Whether the world's stored genKey differs from today's for its seed and params (D8), on `loadParams`' params. */

@@ -6,13 +6,14 @@
  * not decoded); little-endian. The header's `world.stateTable` describes the records' ids (D22).
  *
  * Import (`readWiworld`) refuses the whole file, so nothing is written, on a bad magic or `format` ("Not a .wiworld
- * file"), a newer version, or a header, parameters or record framing that cannot be read ("The file is damaged"); a
- * record that does not decode is skipped and counted, as at an open. The state and history go through §2.1's
- * normaliser, the history remapped; each record is remapped to today's ids, keeping its decoded header genKey (D21)
- * and its trailer's ticks (SP7c §8.1; SP7f §9), so a file under today's table imports its records'
- * bytes unchanged. The world gets today's `stateTable`, a new id and the header's name, trimmed and cut to `MAX_NAME`
- * code points as Rename's (D2; an empty one `newWorldName`'s proposal), and keeps its genKey (an older one follows D8
- * at its open).
+ * file"), a newer version, or a version below `WIWORLD_OLDEST`, a header, parameters or record framing that cannot be
+ * read ("The file is damaged"); a record that does not decode is skipped and counted, as at an open. The state and
+ * history go through §2.1's normaliser, the history remapped; each record is remapped to today's ids, keeping its
+ * decoded header genKey (D21) and its trailer's ticks (SP7c §8.1; SP7f §9), so a file under today's table imports its
+ * records' bytes unchanged. The world gets today's `stateTable` and, with it, today's schema number over migrated
+ * parameters (`currentSchema`, SP7e §12.1: a build from before SP7e refuses that number, where it would delete what it
+ * cannot decode), a new id and the header's name, trimmed and cut to `MAX_NAME` code points as Rename's (D2; an empty
+ * one `newWorldName`'s proposal), and keeps its genKey (an older one follows D8 at its open).
  *
  * E2's hash (`wiworldHash`, D23) reads the content, never the gzip bytes, which `CompressionStream` does not fix byte
  * for byte across engines.
@@ -23,12 +24,17 @@ import { canonicalJSON } from '../core/params/canonical';
 import { isObj } from '../core/params/kit';
 import { decodeColumnDiff, encodeColumnDiff } from './diffCodec';
 import {
-  loadParams, MAX_NAME, newWorldName, normalizeHistory, normalizeState, parseWorldRecord, remapDiff, remapOf, tableRelation,
-  todayStateTable, type HistoryRecord, type StateBounds, type WorldDump,
+  currentSchema, loadParams, MAX_NAME, newWorldName, normalizeHistory, normalizeState, parseWorldRecord, remapDiff, remapOf,
+  tableRelation, todayStateTable, type HistoryRecord, type StateBounds, type WorldDump,
 } from './saves';
 
-/** The file format's version; a file with a larger one is refused (D15). */
-export const WIWORLD_VERSION = 1;
+/**
+ * The version an export writes; a file with a larger one is refused (D15). 2 since SP7e (§12.1), with 1's layout: a
+ * build at 1 says "newer" of a file whose blocks it may not know, not "damaged".
+ */
+export const WIWORLD_VERSION = 2;
+/** The oldest version still read. */
+export const WIWORLD_OLDEST = 1;
 /** The header's `format`. */
 export const WIWORLD_FORMAT = 'wi10-world';
 
@@ -140,11 +146,12 @@ const remapFor = (table: readonly string[]): Int32Array | null => (tableRelation
 /**
  * Reads a `.wiworld` (§2.4) into the world it adds, under `newId`, its `state.updated` `now`; any refusal returns its
  * reason and nothing to write. The checks, in order: the gzip stream (not gzip: "Not a .wiworld file"; a stream that
- * does not decompress: damaged), the magic, the version (newer refused), the header (UTF-8 JSON, `format`), the world
- * record (`parseWorldRecord`) and its parameters (`loadParams`), then every record's framing and bounds (a record past
- * the end, a column outside the world window, or columns not in increasing colKey order: damaged). A record that does
- * not decode against the header's table is skipped and counted in `skippedColumns`; `unknownStates` counts the entries
- * that became air. `taken`: every saved world's name, which an empty name's proposal avoids.
+ * does not decompress: damaged), the magic, the version (newer refused; below `WIWORLD_OLDEST`: damaged), the header
+ * (UTF-8 JSON, `format`), the world record (`parseWorldRecord`) and its parameters (`loadParams`), then every record's
+ * framing and bounds (a record past the end, a column outside the world window, or columns not in increasing colKey
+ * order: damaged). A record that does not decode against the header's table is skipped and counted in `skippedColumns`;
+ * `unknownStates` counts the entries that became air. `taken`: every saved world's name, which an empty name's proposal
+ * avoids.
  */
 export async function readWiworld(
   b: Blob | Uint8Array, bounds: StateBounds, newId: string, now: number, taken: readonly string[] = [],
@@ -162,7 +169,7 @@ export async function readWiworld(
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const version = view.getUint32(4, true);
   if (version > WIWORLD_VERSION) return { ok: false, reason: 'Made by a newer version of world-imaginer-voxel' };
-  if (version < WIWORLD_VERSION) return { ok: false, reason: 'The file is damaged' };
+  if (version < WIWORLD_OLDEST) return { ok: false, reason: 'The file is damaged' };
   const headerLen = view.getUint32(8, true);
   if (PREAMBLE + headerLen > raw.length) return { ok: false, reason: 'The file is damaged' };
 
@@ -214,7 +221,7 @@ export async function readWiworld(
   const name = cut === '' ? newWorldName(taken) : cut;
   return {
     ok: true,
-    dump: { world: { ...stored.world, name, stateTable: todayStateTable() }, state, history, cols },
+    dump: { world: currentSchema({ ...stored.world, name, stateTable: todayStateTable() }), state, history, cols },
     skippedColumns,
     unknownStates,
   };
@@ -224,7 +231,8 @@ export async function readWiworld(
  * E2's hash (§2.4, D23): `hex64(fnv1a64(…))` over the header's canonical JSON with `id`, `worldId` and `updated`
  * removed, then every record in colKey order, framed as in the file (`i32 cx, i32 cz, u32 len`), decoded and
  * re-encoded under today's ids with its decoded genKey and ticks as an import writes it (a record that does not decode
- * is left out, as an import skips it). An export and its import hash equal, whatever the gzip bytes.
+ * is left out, as an import skips it). An export and its import hash equal, whatever the gzip bytes, for a world at
+ * today's schema: the header is hashed as stored, and an import raises an older one.
  */
 export function wiworldHash(d: WorldDump): string {
   const header = headerOf(d);

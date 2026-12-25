@@ -91,8 +91,10 @@ describe('migrations', () => {
     const r = migrate(doc, SCHEMA_VERSION);
     expect(r.ok && r.value).toBe(doc);
   });
-  test('SCHEMA_VERSION 6 (SP7a D34): five migrations, 1 → 2 the identity, 2 → 3 the built-in trees, 3 → 4 SP6a\'s trees and noodles, 4 → 5 GV8\'s trees, 5 → 6 GV9\'s surface trees', () => {
-    expect([SCHEMA_VERSION, MIGRATIONS.length]).toEqual([6, 5]);
+  test('SCHEMA_VERSION 7 (SP7e spec §12.1): six migrations, 1 → 2 the identity, 2 → 3 the built-in trees, 3 → 4 SP6a\'s trees and noodles, 4 → 5 GV8\'s trees, 5 → 6 GV9\'s surface trees, 6 → 7 the identity', () => {
+    expect([SCHEMA_VERSION, MIGRATIONS.length]).toEqual([7, 6]);
+    const doc = { aquifer: { lavaLevel: -48 } } as JsonObject;
+    expect(MIGRATIONS[5]!(doc)).toBe(doc);
   });
   test('1 → 2 (SP3d spec §1.11) is the identity (the trees a v1 document lacks are the profile\'s), and 2 → 3 keeps a document without density.defs', () => {
     const doc = { climate: { scaleMul: 2 }, density: { detailAmpLo: 0.8 } } as JsonObject;
@@ -493,7 +495,7 @@ describe('migrations', () => {
     expect(r.ok && r.value).toEqual({ climate: { scaleMul: 3, C: { octaves: 5 } } });
     expect(migrate({ climate: {} }, 1, [toV2])).toEqual({ ok: true, value: { climate: {} } });
     expect(migrate({}, 3, [toV2]).ok).toBe(false);
-    expect(migrate({}, 7).ok).toBe(false);
+    expect(migrate({}, 8).ok).toBe(false);
     expect(migrate({}, 0).ok).toBe(false);
     const boom = migrate({}, 1, [() => { throw new Error('boom'); }]);
     expect(!boom.ok && boom.issues[0]!.code).toBe('MIGRATION_FAILED');
@@ -550,7 +552,7 @@ describe('presets', () => {
     ['reserved name', (d) => { d.name = 'large_biomes'; }, ['RESERVED_NAME @ name']],
     ['unknown profile', (d) => { d.profile = 'nope'; }, ['UNKNOWN_PROFILE @ profile']],
     ['bad schema version', (d) => { d.schemaVersion = 1.5; }, ['BAD_SCHEMA_VERSION @ schemaVersion']],
-    ['newer schema version', (d) => { d.schemaVersion = 7; }, ['NEWER_SCHEMA_VERSION @ schemaVersion']],
+    ['newer schema version', (d) => { d.schemaVersion = 8; }, ['NEWER_SCHEMA_VERSION @ schemaVersion']],
     ['params not an object', (d) => { d.params = []; }, ['NOT_OBJECT @ params']],
     ['typo in params', (d) => { d.params = { climate: { scaleMull: 4 } }; }, ['UNKNOWN_KEY @ params.climate.scaleMull']],
     ['invalid value', (d) => { d.params = { climate: { scaleMul: 99 } }; }, ['OUT_OF_RANGE @ params.climate.scaleMul']],
