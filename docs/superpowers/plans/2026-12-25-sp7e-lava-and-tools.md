@@ -570,7 +570,7 @@ S §16.2 calls L5 "the flight, 6 and 12"; `measureChrome.ts` has one gated fligh
     const [a, b] = u2PartLeaves(2) as [readonly string[], readonly string[]];
     const three = u2PartLeaves(3);
     const byCost = b.filter((p) => !isIslandLeaf(p)).sort((p, q) => U2_COST[p]! - U2_COST[q]! || (p < q ? -1 : 1));
-    const moved = new Set(Array.from({ length: 20 }, (_, i) => byCost[Math.floor(((i + 0.5) * byCost.length) / 20)]!));
+    const moved = new Set(Array.from({ length: 20 }, (_, i) => byCost[Math.round((i * (byCost.length - 1)) / 19)]!));
     expect(moved.size).toBe(20);
     expect(three).toEqual([a, b.filter((p) => !moved.has(p)), b.filter((p) => moved.has(p))]);
   });
@@ -585,7 +585,7 @@ S §16.2 calls L5 "the flight, 6 and 12"; `measureChrome.ts` has one gated fligh
   ```
   `shards.test.ts`, the table: `region-params` runs `METRICS_U2_PART=0/3`, `caves-presets-params` `1/3`, and `terrain-surface-large-slice-0` has `params.metric.ts` in its files with `2/3`. In "metrics-quick: the same parts as before, each once" the constant `BEFORE` stays; the expected parts are `BEFORE`'s with its two `params` entries (`METRICS_U2_PART=0/2`, `1/2`) replaced by the three new ones, under the comment "SP7e Task 6: U2 in three parts, the same leaves (u2Parts.test.ts)".
 - [ ] **Step 2: Run, see it fail.** `npx vitest run --project unit test/unit/u2Parts.test.ts`, `…/shards.test.ts`. FAIL: three parts are balanced afresh; the table has two halves.
-- [ ] **Step 3: Implement.** In `u2PartLeaves`, for n = 3: take `u2PartLeaves(2, cost)`, sort part 1/2's non-island leaves by cost ascending, ties by path ascending, and move those at the ranks `floor((i + 0.5) · m / 20)`, i = 0 … 19, m their number. Fewer than 20 throws that text **(plan)**. Each part stays in `u2Leaves()` order. The function's comment says why n = 3 is its own case.
+- [ ] **Step 3: Implement.** In `u2PartLeaves`, for n = 3: take `u2PartLeaves(2, cost)`, sort part 1/2's non-island leaves by cost ascending, ties by path ascending, and move those at the ranks `round(i · (m − 1) / 19)`, i = 0 … 19, m their number, so that the costliest leaf is among them. Fewer than 20 throws that text **(plan)**. Each part stays in `u2Leaves()` order. The function's comment says why n = 3 is its own case.
   `metricShards.mjs`: `terrain-surface-large-slice-0` gets `params.metric.ts` in `files` and in `whole` (which already holds the stream file), and `METRICS_U2_PART: '2/3'` in `env` beside its profile and slice. The other two change their value.
 - [ ] **Step 4: Run and pass.** Both files; `node .github/scripts/metricShards.mjs check`. PASS. Under H, the moved part alone: `H env METRICS_U2_PART=2/3 npx vitest run --project metrics-quick test/metrics/params.metric.ts --maxWorkers=4`: green, 20 leaves live. Write its seconds down.
 - [ ] **Step 5: `FILE_COST`.** `params` in `fileCost.ts` is the longest part's time. Read `1/3` the same way and write the longer of `0/3` and `1/3` (today's 172.2 is `0/2`, which has not changed), with the comment's part names.
