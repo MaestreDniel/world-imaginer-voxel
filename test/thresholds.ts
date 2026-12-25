@@ -91,9 +91,9 @@ export const THRESHOLDS: ThresholdTable = {
   },
   // SP7b Task 8 (spec §2; the user's LOOSEN, rulings R15, "Quitar la copia fast", 2026-11-29): `u2()` takes no tier, so
   // fast's U2 was quick's computation again (fast `rest`'s whole job, 337 s on a slow runner); on quick and full only,
-  // and `params.metric.ts` registers it skipped on fast. SP7c spec §1 (lever 1): `params.metric.ts` runs U2 in two leaf
-  // ranges (`METRICS_U2_PART` 0/2 in `region-params`, 1/2 in `render`); the gate is min 1, so each part's verdict implies
-  // the whole's.
+  // and `params.metric.ts` registers it skipped on fast. SP7c spec §1 (lever 1): `params.metric.ts` runs U2 by leaf
+  // range (`METRICS_U2_PART`; since SP7e Task 6 0/3 in `region-params`, 1/3 in `caves-presets-params`, 2/3 in
+  // `terrain-surface-large-slice-0`); the gate is min 1, so each part's verdict implies the whole's.
   U2: { value: { min: 1, activeFrom: 'SP2b', tiers: ['quick', 'full'] } },
   // SP4a spec §9.1 (D25): the light part, the upTo 'L' region hash over threads and orders (`light.metric.ts`).
   // SP6a spec §10.3: the carver path cache's parts, the region hash at an LRU of 1, of 1,024 and warm from another

@@ -61,9 +61,12 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // (a 7763; was 249.5) and `render` (was 161.7). `fluidSim` is its 232.0 s with 'F1 recorded', 140.1 s of it, scaled
     // by the array world's kept sections (Task 23f: that test 52.7 s to 3.2 s locally); was 106.7; read
     // since on CI's cold run 51096407342: 112.1 s.
+    // SP7e Task 6 (its spec §16.1): U2 in three parts, 0/3 (the old 0/2) in `region-params`, 1/3 in `caves-presets-params`
+    // and 2/3 in `terrain-surface-large-slice-0`. The longest is 1/3: alone on the laptop 103.1 s, 0/3 79.0 and 2/3 20.1
+    // (1/2 105.4). So `params` is 1/2's 172.2 s above × 103.1 / 105.4, an estimate until CI's logs are read.
     caves: 216.2, edit: 230.1, persist: 100.9, persistCopies: 89.1, terrain: 229.7, clipboard: 212.3,
     region: 264.9, apply: 199.4,
-    waterfalls: 187.5, surface: 12.5, params: 172.2, light: 164, render: 149.7, fluidSimF2: 201.1, fluidSim: 112.1,
+    waterfalls: 187.5, surface: 12.5, params: 168.4, light: 164, render: 149.7, fluidSimF2: 201.1, fluidSim: 112.1,
     noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, g1: 0.2,
     blocks: 0,
   }),

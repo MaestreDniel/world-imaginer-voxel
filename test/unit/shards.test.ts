@@ -27,7 +27,8 @@
  * (rulings R45, R47) re-places both metric tables once Task 27d generates each scattered column once, folds metrics-fast
  * into three shards and gives the freed job to a fifth unit shard, `heavy-c` (still 20 jobs); the quick shards run under
  * two job keys, the ones that feed `metrics-merge` apart (`matrix split`, `matrix whole`), and the table checks run once,
- * in `check`.
+ * in `check`. SP7e Task 6 (its spec §16.1) moves twenty of U2's leaves from `caves-presets-params` to
+ * `terrain-surface-large-slice-0`: three leaf ranges (`METRICS_U2_PART` k/3).
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -142,20 +143,20 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(METRIC_SHARDS).toEqual({
       'terrain-surface-default': { files: [T, S, m('clipboard'), F2], env: { METRICS_PROFILES: 'default' } },
       // SP7d Task 27d: terrain.metric.ts reads S1-S3, B4 and B2 on T1-T5's columns, so a large slice is one file; R7's
-      // two files ride the two slices whole (they read no split variable).
-      'terrain-surface-large-slice-0': { files: [T, STREAM], env: large('0/2'), whole: [STREAM] },
+      // two files ride the two slices whole (they read no split variable), and U2's part 2/3 the first (SP7e Task 6).
+      'terrain-surface-large-slice-0': { files: [T, STREAM, PARAMS], env: { ...large('0/2'), METRICS_U2_PART: '2/3' }, whole: [STREAM, PARAMS] },
       'terrain-surface-large-slice-1': { files: [T, APPLY], env: large('1/2'), whole: [APPLY] },
       // SP7a Task 55's lever (0): A5.waterfalls' sample in two halves, summed by the merge.
       'waterfalls-light-slice-0': { files: [W, LIGHT], env: large('0/2'), whole: [LIGHT] },
       // SP7d Task 11c (rulings R20): the caves' default group's part 1/2 rides a slice.
       'waterfalls-caves-slice-1': { files: [W, C], env: { ...large('1/2'), METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '1/2' } },
       caves: { files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: '0/2' } },
-      // SP7c spec §1 (lever 1): U2's leaf range 1/2 (`METRICS_U2_PART`); 0/2, with U4, in `region-params`.
-      'caves-presets-params': { files: [C, PARAMS], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/2' } },
+      // SP7c spec §1 (lever 1), SP7e Task 6: U2's leaf range 1/3 (`METRICS_U2_PART`); 0/3, with U4, in `region-params`.
+      'caves-presets-params': { files: [C, PARAMS], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/3' } },
       'caves-biomes-edit': { files: [C, m('edit')], env: { METRICS_CAVE_GROUPS: 'biomes' } },
       // SP7f §10 (lever 2): E6 and E7 in a file of their own, so no worker is held by the whole of E1-E7.
       'persist-render': [m('persist'), m('persistCopies'), m('render'), m('g1')],
-      'region-params': { files: [m('region'), PARAMS], env: { METRICS_U2_PART: '0/2' } },
+      'region-params': { files: [m('region'), PARAMS], env: { METRICS_U2_PART: '0/3' } },
       rest: null,
     });
     // The merges (the `metrics-merge` job): the two sliced files with the slices' profile, reading the two slices; the
@@ -172,7 +173,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(mergeRun(METRIC_MERGES, [C, 'test/metrics/fluidSim.metric.ts'])).toEqual({ files: [C], env: { METRICS_CAVE_GROUPS: 'default', METRICS_CAVE_PART: 'merge/2' } });
     expect(mergeRun(METRIC_MERGES, [W])).toEqual({ files: [W], env: large('merge/2') });
     expect(mergeRun(METRIC_MERGES, ['test/metrics/fluidSim.metric.ts'])).toEqual({ files: [], env: {} });
-    for (const f of [S, F2, APPLY, STREAM, LIGHT]) expect(mergeRun(METRIC_MERGES, [f]), f).toEqual({ files: [], env: {} });
+    for (const f of [S, F2, APPLY, STREAM, LIGHT, PARAMS]) expect(mergeRun(METRIC_MERGES, [f]), f).toEqual({ files: [], env: {} });
     // An env shard selects its files and sets its env; a plain shard sets none.
     expect(shardArgs(METRIC_SHARDS, 'terrain-surface-default')).toEqual([T, S, m('clipboard'), F2]);
     expect(shardEnv(METRIC_SHARDS, 'terrain-surface-default')).toEqual({ METRICS_PROFILES: 'default' });
@@ -236,7 +237,7 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
     // SP7d Task 27e's table.
     expect(r.stdout).toMatch(/^terrain-surface-default: test\/metrics\/clipboard\.metric\.ts test\/metrics\/fluidSimF2\.metric\.ts test\/metrics\/surface\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
-    expect(r.stdout).toMatch(/^terrain-surface-large-slice-0: test\/metrics\/stream\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
+    expect(r.stdout).toMatch(/^terrain-surface-large-slice-0: test\/metrics\/params\.metric\.ts test\/metrics\/stream\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^terrain-surface-large-slice-1: test\/metrics\/apply\.metric\.ts test\/metrics\/terrain\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^waterfalls-light-slice-0: test\/metrics\/light\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
     expect(r.stdout).toMatch(/^waterfalls-caves-slice-1: test\/metrics\/caves\.metric\.ts test\/metrics\/waterfalls\.metric\.ts$/m);
@@ -341,12 +342,17 @@ describe('SP7d Task 27e (rulings R47): every (file, part) that ran before still 
   test('metrics-quick: the same parts as before, each once, the merges\' among them', () => {
     const after = partsOf(METRIC_SHARDS, METRIC_MERGES);
     expect(new Set(after).size, 'a part runs twice').toBe(after.length);
-    expect(after).toEqual(partsOf(BEFORE, BEFORE_MERGES));
+    // SP7e Task 6: U2 in three parts, the same leaves (u2Parts.test.ts).
+    const u2 = (part: string): string => `${m('params')}|METRICS_U2_PART=${part}`;
+    const before = partsOf(BEFORE, BEFORE_MERGES);
+    expect(before.filter((p) => p.startsWith(m('params')))).toEqual([u2('0/2'), u2('1/2')]);
+    const expected = [...before.filter((p) => !p.startsWith(m('params'))), u2('0/3'), u2('1/3'), u2('2/3')].sort();
+    expect(after).toEqual(expected);
     for (const part of [
       `${m('terrain')}|METRICS_PROFILES=default`, `${m('terrain')}|METRICS_PROFILES=large_biomes|METRICS_SLICE=0/2`,
       `${m('terrain')}|METRICS_PROFILES=large_biomes|METRICS_SLICE=1/2`, `${m('surface')}|METRICS_PROFILES=default`,
-      `${m('waterfalls')}|METRICS_SLICE=0/2`, `${m('waterfalls')}|METRICS_SLICE=1/2`, `${m('params')}|METRICS_U2_PART=0/2`,
-      `${m('params')}|METRICS_U2_PART=1/2`, `${m('caves')}|METRICS_CAVE_GROUPS=presets`, `${m('caves')}|METRICS_CAVE_GROUPS=biomes`,
+      `${m('waterfalls')}|METRICS_SLICE=0/2`, `${m('waterfalls')}|METRICS_SLICE=1/2`, u2('0/3'), u2('1/3'), u2('2/3'),
+      `${m('caves')}|METRICS_CAVE_GROUPS=presets`, `${m('caves')}|METRICS_CAVE_GROUPS=biomes`,
       `${m('caves')}|METRICS_CAVE_GROUPS=default|METRICS_CAVE_PART=0/2`, `${m('caves')}|METRICS_CAVE_GROUPS=default|METRICS_CAVE_PART=1/2`,
     ]) expect(after, part).toContain(part);
     // Every metric file runs; one that reads no shard variable, once.
@@ -647,7 +653,10 @@ describe('the selection (SP7d §7.1, D22)', () => {
     expect(sim).toEqual(['waterfalls-caves-slice-1', 'caves', 'caves-presets-params', 'caves-biomes-edit', 'rest']);
     for (const name of sim) expect(name.startsWith('terrain-'), name).toBe(false);
     expect(selectedArgs(METRIC_SHARDS, 'waterfalls-caves-slice-1', quick)).toEqual(['test/metrics/caves.metric.ts']);
-    expect(selectedShards(METRIC_SHARDS, ['test/metrics/params.metric.ts'], onDiskMetrics)).toEqual(['caves-presets-params', 'region-params']);
+    // SP7e Task 6: U2's third part rides a slice whole, so params alone hands no record to the merge.
+    const params = ['test/metrics/params.metric.ts'];
+    expect(selectedShards(METRIC_SHARDS, params, onDiskMetrics)).toEqual(['terrain-surface-large-slice-0', 'caves-presets-params', 'region-params']);
+    expect(runsSplit(METRIC_SHARDS, 'terrain-surface-large-slice-0', params)).toBe(false);
     // SP7d Task 27e: F2's file runs in the default profile's shard, which sets no split variable.
     const f2 = ['test/metrics/fluidSimF2.metric.ts'];
     expect(selectedShards(METRIC_SHARDS, f2, onDiskMetrics)).toEqual(['terrain-surface-default']);
