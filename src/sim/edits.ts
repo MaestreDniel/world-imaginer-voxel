@@ -74,10 +74,11 @@
  * **The gather-take** (SP7d spec §9.3, D5, D23): a batch of exactly one edit that is an empty bucket's take, accepted
  * by validation with the `currentClass` hook given, also takes from the connected finite fluid of the same type (water,
  * or lava: SP7e spec §7.6) around the aimed voxel (`gatherPlan`, read inside the read section): up to a full block in
- * all, from at most `GATHER_MAX_VOXELS` voxels. The gathered voxels are written after the edit through the same section writer and sub-batch, their entries by the
- * per-edit rule (`entryFor`), their columns in `dirty`, `entryAdded` and `entryRemoved`, and the batch `hooks.written`
- * gets holds them after the edit's own voxel, in take order; the result returns them with their entries before and after
- * (`gathered`, `gatheredPrev`, `gatheredNext`), which the page records in the same history step, so undo is exact.
+ * all, from at most `GATHER_MAX_VOXELS` voxels. The gathered voxels are written after the edit through the same section
+ * writer and sub-batch, their entries by the per-edit rule (`entryFor`), their columns in `dirty`, `entryAdded` and
+ * `entryRemoved`, and the batch `hooks.written` gets holds them after the edit's own voxel, in take order; the result
+ * returns them with their entries before and after (`gathered`, `gatheredPrev`, `gatheredNext`), which the page records
+ * in the same history step, so undo is exact.
  *
  * SP5c (spec §3.3, D22): `readVolume` reads a box of at most `MAX_COPY_SIDE` a side for the `copy` message, in one read
  * section, a box outside the world answered `'outside'` with nothing read; `MAX_STEP_EDITS` is the batch's length cap
@@ -111,7 +112,7 @@ import type { EditedVoxels } from './wake';
  * block state alone and written by the loose rule (`editedValue`); `still` marks a paste's, cut's or move's edit, which
  * writes the water or lava it sets as finite and wakes as any other (SP7e spec §6.1, §9.5), a `still` `revert` being a
  * move's source cell; `bucket: 'take'` marks the empty bucket's (always `looseFluid`), which the sim answers by the
- * voxel's class (`validate`: finite water and lava taken, permanent refused `'permanent'`). Undo and redo carry
+ * voxel's class (`validate`: finite fluid taken, permanent fluid refused `'permanent'`). Undo and redo carry
  * none of them (exact values; exact validation, but for a tool's step).
  * SP7e (spec §6.3): `tool` marks an edit of the selection tool, or of its step's undo or redo, compared by `toolAccepts`'
  * table; `generatedExpect` one that expects the voxel's generated value, read by the sim, instead of `expect`
@@ -151,11 +152,11 @@ export type EditRefusal = 'unloaded' | 'changed' | 'noProto' | 'full' | 'permane
 /**
  * A batch's outcome (§2.1). `prev[k]` is edit k's DiffStore entry before it and `next[k]` the entry it left (`NO_ENTRY`
  * for none; a refused batch leaves both at the entries it found); `dirty` the colKeys to remesh (§2.6; empty on a
- * refusal before any write, the columns whose views held a rolled-back or compensated write on a late `'full'`), `entryAdded` and
- * `entryRemoved` the colKeys that gained their first entry or lost their last in the batch (both empty on a refusal;
- * SP5b D20). `limboMax` is the most entries in the calling thread's limbo at the end of any sub-batch, before its
- * `exitRead` (0 for a refusal before any write; on a late `'full'`, the rolled-back sub-batch and the compensating
- * pass's count too), and `subBatchMaxMs` the longest sub-batch on `now` (SP5c spec §3.2).
+ * refusal before any write, the columns whose views held a rolled-back or compensated write on a late `'full'`),
+ * `entryAdded` and `entryRemoved` the colKeys that gained their first entry or lost their last in the batch (both empty
+ * on a refusal; SP5b D20). `limboMax` is the most entries in the calling thread's limbo at the end of any sub-batch,
+ * before its `exitRead` (0 for a refusal before any write; on a late `'full'`, the rolled-back sub-batch and the
+ * compensating pass's count too), and `subBatchMaxMs` the longest sub-batch on `now` (SP5c spec §3.2).
  * SP7d (spec §9.3, D23): `gathered` holds x, y, z of each voxel a take gathered (`gatherPlan`), in take order, and
  * `gatheredPrev[i]` and `gatheredNext[i]` voxel i's DiffStore entries before and after, as `prev` and `next`; all three
  * have length 0 on every batch that gathers nothing (a refused one included), with `gathered.length` 3 ×

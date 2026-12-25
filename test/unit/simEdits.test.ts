@@ -1544,12 +1544,14 @@ describe('a saved torch after a reload (SP5a spec §1.2, D23; SP5b lever 18f)', 
 });
 
 /**
- * SP7c (spec §6.1-§6.3, §3.2; D8, D12, D16; Spec correction 1; Review Focus 1): a click's `looseFluid` edit is checked
- * on the block state and written by the loose rule, a paste's `still` water is written finite, a voxel of the sea emptied
- * by a break holds it again beside a standing permanent source (SP7e spec §6.4), and the accepted batch's changed voxels reach the `written` hook (the sim handler's
- * scheduling). Its own seed-42 region (the same 5 × 5 at the spawn): W is a proto water source of an inner column (an
- * air voxel whose generated and proto fluid are `WATER_SOURCE`), no spring's own (the voxel above or below it is no rock)
- * and beside another generated source, with a solid neighbour R (`FLUID_MODE` block, no fluid); A a dry air voxel over the surface of the centre column. Each case leaves the voxels as it found them.
+ * SP7c (spec §6.1-§6.3, §3.2; D8, D12, D16; Spec correction 1; Review Focus 1): a click's `looseFluid` edit is
+ * checked on the block state and written by the loose rule, a paste's `still` water is written finite, a voxel of the
+ * sea emptied by a break holds it again beside a standing permanent source (SP7e spec §6.4), and the accepted batch's
+ * changed voxels reach the `written` hook (the sim handler's scheduling). Its own seed-42 region (the same 5 × 5 at
+ * the spawn): W is a proto water source of an inner column (an air voxel whose generated and proto fluid are
+ * `WATER_SOURCE`), no spring's own (the voxel above or below it is no rock) and beside another generated source, with
+ * a solid neighbour R (`FLUID_MODE` block, no fluid); A a dry air voxel over the surface of the centre column. Each
+ * case leaves the voxels as it found them.
  */
 describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c spec §6.1-§6.3, §3.2)', () => {
   let store: VoxelStore;
@@ -1801,9 +1803,9 @@ describe('SP7c edits: loose clicks, finite user water, the `written` hook (SP7c 
     regen(A);
   });
 
-  test('a stone placed into the sea, then broken: the break writes the generated `WATER_SOURCE`, its entry is removed (`next` = `NO_ENTRY`), and after 60 rounds every voxel of the spring\'s fall equals its generated value with no fluid entry left (`returnMismatch` 0)', () => {
-    // Every standing source permanent by a fake (the sim handler's hook is the classifier); the 60 rounds run on
-    // `simWorld` in `fluidStep.test.ts`.
+  test('a stone placed into the sea, then broken: the break writes the generated `WATER_SOURCE`, its entry is removed (`next` = `NO_ENTRY`), and `written` hears that one voxel at each edit', () => {
+    // Every standing source permanent by a fake (the sim handler's hook is the classifier). What the water does in the
+    // 60 rounds after such a break is `fluidStep.test.ts`', on `simWorld`.
     const { calls, hooks } = hooked(() => CLASS_PERMANENT);
     const placed = run([loose(W, val(STONE), SOURCE)], hooks);
     expect(placed.refused).toBeNull();

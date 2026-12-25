@@ -224,11 +224,12 @@ describe('runPart', () => {
     expect(between).toMatchObject({ commands: [{ output: 'the figures' }], copies: [], copyErrors: [] });
   });
 
-  test('the result says whether tracked files had changes when the part began', () => {
+  test('the result and the ledger\'s line say whether tracked files had changes when the part began', () => {
     run(part(), 7, () => ({ code: 0, output: '' }));
     run(part(), 8, () => ({ code: 0, output: '' }), healthy, true);
     expect(JSON.parse(text(`${FIRST}.json`))).toMatchObject({ dirty: false });
     expect(JSON.parse(text(`${SECOND}.json`))).toMatchObject({ dirty: true });
+    expect(ledger()).toMatchObject([{ commit: COMMIT, dirty: false }, { commit: COMMIT, dirty: true }]);
   });
 
   test('the closing line names the files that were not written; the part is still ok', () => {

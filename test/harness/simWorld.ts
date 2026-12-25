@@ -58,13 +58,14 @@ export interface SimWorld extends StepWorld {
   write(x: number, y: number, z: number, value: number): void;
   /**
    * Applies edit `e` by the sim's rules (SP7c Task 29, `editedValue`: a `looseFluid` click checked on the block state
-   * and written by the loose rule, a `still` set's water finite, a `revert` the generated value; a break that empties a
-   * generated source by `fluidReturns`, SP7e §6.4, its classes `o.standingClass`'s, else all unknown) and answers
-   * whether it was accepted: false for an unreadable voxel or a refusal (`'changed'`). An accepted edit whose value is
-   * the voxel's writes nothing. It schedules nothing: the caller seeds `runRounds` with the voxel (§6.1). Task 36 reuses it. SP7d (spec §9.3, D23): an
-   * empty bucket's take (`bucket: 'take'`) with `o.currentClass` given also takes from the connected finite water around
-   * it, `gatherPlan` over `gatherReadOf(this, o.currentClass)` read before the edit, each planned voxel written after it
-   * in take order.
+   * and written by the loose rule, a `still` set's fluid finite, a `revert` the generated value, a `still` one without
+   * its fluid; the generated fluid that comes back into a voxel the edit empties by `fluidReturns`, SP7e §6.4, its
+   * classes `o.standingClass`'s, else all unknown) and answers whether it was accepted: false for an unreadable voxel
+   * or a refusal (`'changed'`, `'regenerating'`). An accepted edit whose value is the voxel's writes nothing. It
+   * schedules nothing: the caller seeds `runRounds` with the voxel (§6.1). SP7d (spec §9.3, D23): an empty bucket's
+   * take (`bucket: 'take'`) with `o.currentClass` given also takes from the connected finite fluid around it,
+   * `gatherPlan` over `gatherReadOf(this, o.currentClass)` read before the edit, each planned voxel written after it in
+   * take order.
    */
   edit(e: Edit, o?: { standingClass?(x: number, y: number, z: number): number; currentClass?(x: number, y: number, z: number): number }): boolean;
   /**

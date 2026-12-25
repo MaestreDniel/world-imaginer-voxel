@@ -2317,9 +2317,9 @@ export interface ClickQueue {
 }
 
 /**
- * The page's column gate for a place and a pour (the click queue's `editable`): false only where the column's 3 × 3 is not
- * loaded. Where an Apply is regenerating it the edit is made all the same, and the edit path refuses it `regenerating`,
- * as a break and a take there, so that the click says why (`createClickPost`).
+ * The page's column gate for a place and a pour (the click queue's `editable`): false only where the column's 3 × 3 is
+ * not loaded. Where an Apply is regenerating it the edit is made all the same, and the edit path refuses it
+ * `regenerating`, as a break and a take there, so that the click says why (`createClickPost`).
  */
 export const placeEditable = (coordinator: Pick<Coordinator, 'editState'>) => (cx: number, cz: number): boolean =>
   coordinator.editState(cx, cz) !== 1;
@@ -2832,9 +2832,9 @@ function cutRefusedText(why: Exclude<EditOutcome, { ok: true }>['why']): string 
 
 /**
  * The clicks' post over `post` (the page's action post): a refusal does nothing (SP5a spec §4.1), but for
- * `regenerating`, which shows "Can't edit here: the world is regenerating" for `TOOL_NOTICE_MS`: the edit path's, to any
- * click in a column that an Apply is regenerating, and the sim's, to a break beside an endless lava pool until the refill
- * of the Apply ends (SP7e spec §6.4), over ground that already looks done.
+ * `regenerating`, which shows "Can't edit here: the world is regenerating" for `TOOL_NOTICE_MS`: the edit path's, to
+ * any click in a column that an Apply is regenerating, and the sim's, to a break beside an endless lava pool until the
+ * refill of the Apply ends (SP7e spec §6.4), over ground that already looks done.
  */
 export function createClickPost(o: {
   post(edits: readonly Edit[], tClick?: number): Promise<EditOutcome>;
@@ -4517,7 +4517,7 @@ export function createBenchPaste(o: {
     },
     editState: (cx, cz) => o.editState(cx, cz),
     clipboard,
-    actionPost: (edits, tClick, tool) => o.actionPost(edits, tClick, tool),
+    actionPost: (edits, tClick, kind) => o.actionPost(edits, tClick, kind),
     notices: { show() {} },
     keyName: pageKeyName,
     view: {

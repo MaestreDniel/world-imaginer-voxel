@@ -49,7 +49,8 @@ export const SHARDS = {
   // merge reads them): the streaming flight (stream.metric.ts) and the Apply part (apply.metric.ts, its own default-
   // profile world whatever `METRICS_PROFILES` says). Projected 3:47 and 4:07, the budget 4:40. Since SP7e's Task 6 slice 0
   // also runs, whole too, U2's leaf range 2/3 (params.metric.ts): twenty leaves out of `caves-presets-params`, about
-  // 124 s of one thread on a 7763 beside terrain's four, so slice 0 is projected about 4:20 (not read in CI yet).
+  // 124 s of one thread on a 7763 beside terrain's four. Slice 0's job then read 2:34-4:27 in four runs (51827993060,
+  // 51837205394, 51837953842 and 51846850462).
   'terrain-surface-large-slice-0': {
     files: [`${DIR}/terrain.metric.ts`, `${DIR}/stream.metric.ts`, `${DIR}/params.metric.ts`],
     env: { METRICS_PROFILES: 'large_biomes', METRICS_SLICE: '0/2', METRICS_U2_PART: '2/3' },
@@ -88,8 +89,7 @@ export const SHARDS = {
   // (`reachOverflow`, `endTaper`), with U2's leaf range 1/3 (params.metric.ts, `METRICS_U2_PART`, `u2PartLeaves` in
   // src/metrics/liveness.ts: the island leaves among its 89; not `METRICS_SLICE`, so no merge). It read 5:27 with 1/2, over
   // the budget of 5:00, so SP7e's Task 6 (its spec §16.1) moved twenty of that range's 109 leaves, the costliest among
-  // them, to `terrain-surface-large-slice-0`. Projected 3:30 on a 7763 (4:41 read there with 1/2) and about 4:00 on the
-  // machine of the 5:27 (neither read in CI yet).
+  // them, to `terrain-surface-large-slice-0`. The job then read 2:33-3:45 in the four runs named there.
   'caves-presets-params': {
     files: [`${DIR}/caves.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/3' },
   },
