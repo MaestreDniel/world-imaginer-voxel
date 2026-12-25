@@ -314,7 +314,7 @@ async function measureL3Paste(): Promise<{ values: Record<string, number>; probl
   let last: EditResult | null = null;
   const post = (edits: readonly Edit[]): Promise<EditOutcome> => {
     last = applyEdits(store, diffs, scratch, edits, now);
-    return Promise.resolve(last.refused !== null ? { ok: false, why: last.refused } : { ok: true, prev: last.prev, next: last.next, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) });
+    return Promise.resolve(last.refused !== null ? { ok: false, why: last.refused, takenFluid: 0, takenEighths: 0 } : { ok: true, prev: last.prev, next: last.next, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 });
   };
   const shown: string[] = [];
   const history = createBlockHistory({
@@ -406,7 +406,7 @@ async function measureL3Paste(): Promise<{ values: Record<string, number>; probl
       await new Promise((resolve) => setImmediate(resolve));
       const l = last as EditResult | null;
       if (l === null) return null;
-      return l.refused !== null ? { ok: false, why: l.refused } : { ok: true, prev: l.prev, next: l.next, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) };
+      return l.refused !== null ? { ok: false, why: l.refused, takenFluid: 0, takenEighths: 0 } : { ok: true, prev: l.prev, next: l.next, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 };
     }, n, b);
     if (r === null) return;
     if (history.size !== size - 1) problems.add(`${what}: the undo left ${history.size} steps (${size - 1} expected)`);

@@ -155,6 +155,10 @@ export type EditRefusal = 'unloaded' | 'changed' | 'noProto' | 'full' | 'permane
  * `gatheredPrev[i]` and `gatheredNext[i]` voxel i's DiffStore entries before and after, as `prev` and `next`; all three
  * have length 0 on every batch that gathers nothing (a refused one included), with `gathered.length` 3 ×
  * `gatheredPrev.length` and at most `GATHER_MAX_VOXELS − 1` voxels.
+ * SP7e (spec §7.7): `takenFluid` and `takenEighths` say what a batch of exactly one empty bucket's take gave the bucket:
+ * accepted, the fluid type its voxel held and the eighths taken, the gathered ones included (1 … 8); refused
+ * `'permanent'`, the voxel's fluid type and 8, though nothing was taken; `FLUID_NONE` and 0 on any other refusal and on
+ * any other batch.
  * Every array is fresh (transferable).
  */
 export interface EditResult {
@@ -171,6 +175,8 @@ export interface EditResult {
   readonly gathered: Int32Array;
   readonly gatheredPrev: Uint32Array;
   readonly gatheredNext: Uint32Array;
+  readonly takenFluid: number;
+  readonly takenEighths: number;
 }
 
 /** The 3 × 3's sections: 9 columns (index dz·3 + dx) of 24 sections. */
@@ -479,7 +485,8 @@ const packedPos = (x: number, y: number, z: number): number => colKey(x >> 4, z 
  * comes back put in `written` (`returnFluid`, SP7e §6.4). Linear in the batch (SP5c D20):
  * a batch of more than one edit keeps a `Map` from the voxel's packed position (`packedPos`) to the batch's value so
  * far: the value each edit writes. `prevValue[k]` receives the value edit k replaces (the batch's value so far, else the
- * store's), which a compensating pass writes back, and `written[k]` the value it writes.
+ * store's), which a compensating pass writes back, and `written[k]` the value it writes; an edit refused `'permanent'`
+ * has its `prevValue` too, which says what fluid the take met (SP7e §7.7).
  */
 function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Array, written: Uint32Array, hooks?: EditHooks): EditRefusal | null {
   const inBatch = edits.length > 1 ? new Map<number, number>() : null;
@@ -504,9 +511,9 @@ function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Ar
     const generated = e.op === 'revert' || loose || own || e.still === true ? generatedAt(p, e.x, e.y, e.z) : 0;
     const w = editedValue(e, current, generated);
     if (w < 0) return 'changed';
+    prevValue[k] = current;
     if (e.bucket === 'take' && currentClass !== undefined && fluidType(current & 0xFF) === FLUID_WATER
       && currentClass(e.x, e.y, e.z) !== CLASS_FINITE) return 'permanent';
-    prevValue[k] = current;
     written[k] = w;
     inBatch?.set(key, w);
     const asked = returnRules(e, w, generated);
@@ -1245,6 +1252,9 @@ export function applyEdits(
       else if (before && !after) removed.push(key);
     }
   }
+  // What a single take gave (SP7e §7.7): a full voxel gathers nothing (`plan.eighths` 0), so its own volume counts.
+  const gave = n === 1 && edits[0]!.bucket === 'take' && (refused === null || refused === 'permanent');
+  const met = gave ? prevValue[0]! & 0xFF : NO_FLUID;
   return {
     prev,
     next,
@@ -1260,6 +1270,8 @@ export function applyEdits(
     gathered: refused === null ? plan.pos : new Int32Array(0),
     gatheredPrev: refused === null ? gatheredPrev : new Uint32Array(0),
     gatheredNext: refused === null ? gatheredNext : new Uint32Array(0),
+    takenFluid: fluidType(met),
+    takenEighths: !gave ? 0 : refused === 'permanent' ? 8 : Math.max(volumeOf(met), plan.eighths),
   };
 }
 

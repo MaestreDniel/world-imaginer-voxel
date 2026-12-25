@@ -703,7 +703,7 @@ describe('createRdControl (SP4b spec §5, D18; Review Focus 5)', () => {
       heightAt: () => null,
       live: { set() {}, undo() {}, teleport: () => Promise.resolve(true), settled: () => true },
       edit: {
-        post: () => Promise.resolve({ ok: true, prev: new Uint32Array(0), next: new Uint32Array(0), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) }),
+        post: () => Promise.resolve({ ok: true, prev: new Uint32Array(0), next: new Uint32Array(0), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 }),
         editState: () => 0, read: () => 0,
       },
       setTime() {},
@@ -2251,6 +2251,7 @@ describe('editPathNotices: the streaming route\'s edit path notices (SP5c spec �
       type: 'edited', id: 1, prev: new Uint32Array(32768), next: new Uint32Array(32768), dirty: new Float64Array(0),
       entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      takenFluid: 0, takenEighths: 0,
     });
     expect(await p).toMatchObject({ ok: true });
     expect(text()).not.toContain('Working on');
@@ -2497,7 +2498,7 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     const post = (edits: readonly Edit[]): Promise<EditOutcome> => {
       posted.push([...edits]);
       const next = Uint32Array.from(edits, (e) => (e.op === 'revert' ? NO_ENTRY : e.value));
-      return Promise.resolve({ ok: true, prev: new Uint32Array(edits.length).fill(NO_ENTRY), next, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) });
+      return Promise.resolve({ ok: true, prev: new Uint32Array(edits.length).fill(NO_ENTRY), next, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 });
     };
     const history = createBlockHistory({
       post, read: () => AIR << 8, generated: () => -1, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} },
@@ -2588,8 +2589,9 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
       {
         ok: true, prev: Uint32Array.of(NO_ENTRY), next: Uint32Array.of(NO_ENTRY),
         gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+        takenFluid: 0, takenEighths: 0,
       },
-      { ok: false, why: 'permanent' },
+      { ok: false, why: 'permanent', takenFluid: 1, takenEighths: 8 },
     ];
     const reads: Array<[number, number, number]> = [];
     const take = createHookTake(
@@ -2645,7 +2647,7 @@ describe('hold to repeat in the page (SP5a spec §4.1, D6; Review Focus 1, rulin
         }
         const prev = Uint32Array.from(r.edits, () => NO_ENTRY);
         for (const e of r.edits) set.set(key(e.x, e.y, e.z), e.value);
-        r.resolve({ ok: true, prev, next: Uint32Array.from(r.edits, (e) => e.value), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) });
+        r.resolve({ ok: true, prev, next: Uint32Array.from(r.edits, (e) => e.value), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 });
       }
     };
     const record = vi.fn<(step: BlockStep) => void>();
@@ -3382,7 +3384,7 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
       posted.push([...edits]);
       const ok = edits.every((e) => world.get(`${e.x},${e.y},${e.z}`) === e.expect);
       return Promise.resolve(ok
-        ? { ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) }
+        ? { ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 }
         : { ok: false, why: 'changed' });
     };
     const history = createBlockHistory({ post, read: () => AIR << 8, generated: () => -1, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} } });
@@ -3673,7 +3675,7 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
       posted.push([...edits]);
       if (!edits.every((e) => held.get(`${e.x},${e.y},${e.z}`) === e.expect)) return Promise.resolve({ ok: false, why: 'changed' });
       for (const e of edits) held.set(`${e.x},${e.y},${e.z}`, e.op === 'revert' ? AIR << 8 : e.value);
-      return Promise.resolve({ ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) });
+      return Promise.resolve({ ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 });
     };
     const history = createBlockHistory({ post, read: () => AIR << 8, generated: () => -1, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} } });
     history.restore(o.history.done, o.history.undone);
@@ -4000,6 +4002,7 @@ describe('autosave in the saved world: Reloads reopen /?world, navigations and f
           type: 'edited', id: 1, prev: new Uint32Array(edits.length), next: Uint32Array.from(edits, (e) => e.value), dirty: new Float64Array(0),
           entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0), refused: null, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
           gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+          takenFluid: 0, takenEighths: 0,
         }), replyMs);
       }),
     };
@@ -4307,9 +4310,9 @@ describe('autosave in the saved world: Reloads reopen /?world, navigations and f
     // The edit path's post, counted: an accepted non-empty batch counts one; a refusal and an empty batch none; the
     // promise returned is the path's own.
     const replies: EditOutcome[] = [
-      { ok: true, prev: Uint32Array.of(0), next: Uint32Array.of(256), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) },
+      { ok: true, prev: Uint32Array.of(0), next: Uint32Array.of(256), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 },
       { ok: false, why: 'changed' },
-      { ok: true, prev: new Uint32Array(0), next: new Uint32Array(0), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) },
+      { ok: true, prev: new Uint32Array(0), next: new Uint32Array(0), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0), takenFluid: 0, takenEighths: 0 },
     ];
     const results = replies.map((r) => Promise.resolve(r));
     let k = 0;
@@ -5430,6 +5433,7 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
       type: 'edited', id: posted.length, prev, next, dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
       refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      takenFluid: 0, takenEighths: 0,
     });
     const sim = {
       failed: false,
@@ -5778,6 +5782,7 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
       type: 'edited', id: posted.length, prev, next, dirty: new Float64Array(0), entryAdded: new Float64Array(0), entryRemoved: new Float64Array(0),
       refused, relightMs: 0, editMs: 0, limboMax: 0, subBatchMaxMs: 0, pending: 0,
       gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+      takenFluid: 0, takenEighths: 0,
     });
     const sim = {
       failed: false,

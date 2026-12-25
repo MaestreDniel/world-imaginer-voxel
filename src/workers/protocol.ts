@@ -932,6 +932,8 @@ export type ToSim = AttachMsg | LoadMsg | EditsMsg | PackedEditsMsg | DiffReques
  * `gatheredPrev[i]`, `gatheredNext[i]` voxel i's entry before and after, as `prev`/`next`; length 0 on every batch that
  * gathers nothing, at most `GATHER_MAX_VOXELS − 1` voxels; each transferred.
  * SP7e (spec §14): `pending` is the sim's queue after the batch (`FluidSim.pendingCount`), refused or not.
+ * SP7e (spec §7.7): `takenFluid` (a fluid type, 0 … 2) and `takenEighths` (0 … 8) are what a one-edit batch that is an
+ * empty bucket's take gave the bucket, one refused `permanent` included (the fluid it met and 8); 0 and 0 otherwise.
  */
 export interface EditedMsg {
   readonly type: 'edited'; readonly id: number; readonly prev: Uint32Array; readonly next: Uint32Array; readonly dirty: Float64Array;
@@ -939,6 +941,7 @@ export interface EditedMsg {
   readonly relightMs: number; readonly editMs: number; readonly limboMax: number; readonly subBatchMaxMs: number;
   readonly gathered: Int32Array; readonly gatheredPrev: Uint32Array; readonly gatheredNext: Uint32Array;
   readonly pending: number;
+  readonly takenFluid: number; readonly takenEighths: number;
 }
 /**
  * Column (cx, cz)'s entries in canonical order (§2.4, §2.5): section `sy` (0 … 23), voxel `idx` (0 … 4095) and its
@@ -1208,7 +1211,7 @@ export function parseFromSim(m: unknown): FromSim | null {
         ? (m as unknown as LoadedMsg) : null;
     }
     case 'edited': {
-      const { prev, next, refused, gathered, gatheredPrev, gatheredNext } = m;
+      const { prev, next, refused, gathered, gatheredPrev, gatheredNext, takenFluid, takenEighths } = m;
       return isInt(m['id']) && prev instanceof Uint32Array && next instanceof Uint32Array && next.length === prev.length
         && m['dirty'] instanceof Float64Array && m['entryAdded'] instanceof Float64Array && m['entryRemoved'] instanceof Float64Array
         && (refused === null || (typeof refused === 'string' && Object.hasOwn(EDIT_REFUSALS, refused)))
@@ -1219,6 +1222,8 @@ export function parseFromSim(m: unknown): FromSim | null {
         && gatheredNext.length === gatheredPrev.length && gathered.length === 3 * gatheredPrev.length
         && gatheredPrev.length <= GATHER_MAX_VOXELS - 1
         && isInt(m['pending']) && m['pending'] >= 0
+        // SP7e §7.7: a fluid type and at most a full block.
+        && isInt(takenFluid) && takenFluid >= 0 && takenFluid <= 2 && isInt(takenEighths) && takenEighths >= 0 && takenEighths <= 8
         ? (m as unknown as EditedMsg) : null;
     }
     case 'diff': {
