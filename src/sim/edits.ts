@@ -4,9 +4,10 @@
  * 1. **Validate all first** (§2.1): each voxel's column and its 3 × 3 Published (`'unloaded'`), its value still
  *    `expect` (`'changed'`; an earlier edit of the same voxel in the batch counts as written, found linear in the
  *    batch through a `Map` from the packed voxel position, SP5c D20; a click's `looseFluid` set compares the block
- *    state alone, SP7c §6.2), its column's proto retained (`'noProto'`), and the value it writes (`editedValue`, SP7c
- *    §6.2, §6.3: the loose rule, user water finite) not refused (`'changed'`), and no empty bucket's take aimed at
- *    permanent water (`'permanent'`, SP7c §6.4). Any refusal refuses the batch with nothing written.
+ *    state alone, SP7c §6.2; a tool's step's undo or redo by `toolAccepts`' table, SP7e §6.3), its column's proto
+ *    retained (`'noProto'`), and the value it writes (`editedValue`, SP7c §6.2, §6.3: the loose rule, user water
+ *    finite) not refused (`'changed'`), and no empty bucket's take aimed at permanent water (`'permanent'`, SP7c
+ *    §6.4). Any refusal refuses the batch with nothing written.
  * 2. **Per edit** (§2.2): the column's `EditWriter` (`reopenPublished`); the voxel's section copied into scratch and
  *    the voxel set to `editedValue`'s value (`revert`: the generated value); `replaceBlocks` (copy-on-write, so the proto's shared slot stays the
  *    proto's); `setDiffFlag` (D23); `patchHeightmaps` from the old heights; `relight` over the 3 × 3 (D19) through a
@@ -85,8 +86,9 @@ import {
   type RelightAccess, type RelightReport, type RelightScratch, type RelightSeeds,
 } from '../light/relight';
 import { FLUID_FINITE, FLUID_WATER, fluidFalling, fluidLevel, fluidType, hasFluid, NO_FLUID, packFluid, volumeOf } from '../world/blocks/fluid';
-import { AIR, FLUID_MODE } from '../world/blocks/index';
-import { FLUID_MODE_BLOCK, FLUID_MODE_HOLD } from '../world/blocks/kinds';
+import { AIR, FLUID_MODE, STATE_TYPE } from '../world/blocks/index';
+import { FLUID_MODE_BLOCK, FLUID_MODE_DISPLACE, FLUID_MODE_HOLD } from '../world/blocks/kinds';
+import { REACTION_ROCK } from '../world/blocks/tags';
 import type { ColumnDiff, ColumnView, EditWriter } from '../world/store/api';
 import type { SlabPool } from '../world/store/pool';
 import { StoreFull, type VoxelStore } from '../world/store/store';
@@ -103,9 +105,10 @@ import type { EditedVoxels } from './wake';
  * block state alone and written by the loose rule (`editedValue`); `still` marks a paste's, cut's or move's edit, which
  * schedules no tick and writes the water it sets as finite; `bucket: 'take'` marks the empty bucket's (always
  * `looseFluid`), which the sim answers by the voxel's class (`validate`: finite water and lava taken, permanent water
- * refused `'permanent'`). Undo and redo carry none of them (exact validation and values).
- * SP7e (spec §6.3): `tool` marks an edit of the selection tool, or of its step's undo or redo, to compare as a tool's;
- * `generatedExpect` one that expects the voxel's generated value instead of `expect`. Carried, not yet read here.
+ * refused `'permanent'`). Undo and redo carry none of them (exact values; exact validation, but for a tool's step).
+ * SP7e (spec §6.3): `tool` marks an edit of the selection tool, or of its step's undo or redo, compared by `toolAccepts`'
+ * table; `generatedExpect` one that expects the voxel's generated value, read by the sim, instead of `expect`
+ * (`editAccepts`).
  */
 export interface Edit {
   readonly x: number;
@@ -376,35 +379,59 @@ const airWaterSource = (g: number): boolean => {
 };
 
 /**
+ * Whether the undo or redo of a tool's step takes a voxel that the step left at `left` and that holds `now` (SP7e spec
+ * §6.3): the same block state with any fluid; a `displace` state (a torch) washed away, now air with any fluid; or air or
+ * a `displace` state, with or without fluid, now rock that a reaction makes (`REACTION_ROCK`). Anything else is a change
+ * by hand. A stone put by hand where the step left air or fluid reads as that rock, and is taken (the spec's known limit).
+ */
+export function toolAccepts(left: number, now: number): boolean {
+  const l = left >>> 8;
+  const n = now >>> 8;
+  if (l === n) return true;
+  return FLUID_MODE[l] === FLUID_MODE_DISPLACE && (n === AIR || REACTION_ROCK[STATE_TYPE[n]!] === 1);
+}
+
+/**
+ * Whether edit `e` finds what it expects where the voxel holds `current` (SP7e spec §6.3): it expects `generated`, the
+ * voxel's generated value, with `generatedExpect`, else `expect`; a `tool` edit is compared by `toolAccepts`, a
+ * `looseFluid` set on the block state alone, every other edit exactly. `generated` is read only with `generatedExpect`.
+ */
+export function editAccepts(e: Edit, current: number, generated: number): boolean {
+  const left = e.generatedExpect === true ? generated : e.expect;
+  if (e.tool === true) return toolAccepts(left, current);
+  return e.op === 'set' && e.looseFluid === true ? current >>> 8 === left >>> 8 : current === left;
+}
+
+/**
  * The value edit `e` writes over the voxel's value `current` (the batch's value so far, else the store's), or −1 when
- * it is refused `'changed'` (SP7c spec §6.2, §6.3, §3.2; D8, D12, D16; Spec correction 1). `generated` is the voxel's
- * generated value, read only by a `revert` and a `looseFluid` break (a caller may pass anything else for the others).
- * - **`revert`:** `current` must be `expect`; the generated value.
- * - **An exact `set`** (no `looseFluid`: undo, redo, paste, cut, move): `current` must be `expect`; `value`, except that
- *   a `still` set whose fluid is water writes it finite with bit 6 clear (§6.3; SP7f §7.3), unless its fluid byte's
- *   bits 0-5 equal `current`'s, which keeps `current`'s byte (the voxel keeps its class). Undo and redo write their
- *   history values as they are, bits 6 and 7 included.
- * - **A `looseFluid` set** (a click, D8): `current`'s block state must be `expect`'s (`>>> 8`); with s the new state and
- *   c `current`'s, the loose rule (§6.2): a **break** (s air, c not) writes air holding `current`'s fluid when c's
- *   `FLUID_MODE` is `hold`, else none, and when that leaves air without fluid on a voxel whose generated value is an air
- *   standing water source and `permanentSource(x, y, z)` is true, the generated value instead (Spec correction 1: a
- *   permanent source again; a finite one is not reverted, which would create water); a **place** (c air, s not) by s's
- *   `FLUID_MODE`: `block` clears the fluid, `hold` keeps `current`'s, `displace` is refused where `current` holds fluid
- *   and else holds none; a **bucket** (s equals c) writes `value`'s fluid, finite when it is water, except that water
- *   poured where `current` already holds water leaves `current` as it is (a bucket aimed at water never turns the sea
- *   finite); the lava bucket writes its fluid byte as before (§6.4: unchanged); the empty bucket's take (`bucket:
- *   'take'`, §6.4) writes c with no fluid, refused where `current` holds none (the water left since the click; its
- *   class is `validate`'s). Any other change of state is refused.
+ * it is refused `'changed'` (SP7c spec §6.2, §6.3, §3.2; D8, D12, D16; Spec correction 1): first where `editAccepts` does
+ * not take `current` (SP7e spec §6.3). `generated` is the voxel's generated value, read only by a `revert`, a
+ * `looseFluid` break and an edit with `generatedExpect` (a caller may pass anything else for the others).
+ * - **`revert`:** the generated value.
+ * - **A `set` without `looseFluid`** (undo, redo, paste, cut, move): `value`, except that a `still` set whose fluid is
+ *   water writes it finite with bit 6 clear (§6.3; SP7f §7.3), unless its fluid byte's bits 0-5 equal `current`'s, which
+ *   keeps `current`'s byte (the voxel keeps its class). Undo and redo write their history values as they are, bits 6 and
+ *   7 included.
+ * - **A `looseFluid` set** (a click, D8): with s the new state and c `current`'s, which is `expect`'s, the loose rule
+ *   (§6.2): a **break** (s air, c not) writes air holding `current`'s fluid when c's `FLUID_MODE` is `hold`, else none,
+ *   and when that leaves air without fluid on a voxel whose generated value is an air standing water source and
+ *   `permanentSource(x, y, z)` is true, the generated value instead (Spec correction 1: a permanent source again; a finite
+ *   one is not reverted, which would create water); a **place** (c air, s not) by s's `FLUID_MODE`: `block` clears the
+ *   fluid, `hold` keeps `current`'s, `displace` is refused where `current` holds fluid and else holds none; a
+ *   **bucket** (s equals c) writes `value`'s fluid, finite when it is water, except that water poured where
+ *   `current` already holds water leaves `current` as it is (a bucket aimed at water never turns the sea finite); the lava
+ *   bucket writes its fluid byte as before (§6.4: unchanged); the empty bucket's take (`bucket: 'take'`, §6.4) writes c
+ *   with no fluid, refused where `current` holds none (the water left since the click; its class is `validate`'s). Any
+ *   other change of state is refused.
  */
 export function editedValue(e: Edit, current: number, generated: number, permanentSource?: (x: number, y: number, z: number) => boolean): number {
-  if (e.op === 'revert') return current === e.expect ? generated : -1;
+  if (!editAccepts(e, current, generated)) return -1;
+  if (e.op === 'revert') return generated;
   if (e.looseFluid !== true) {
-    if (current !== e.expect) return -1;
     if (e.still !== true || fluidType(e.value & 0xFF) !== FLUID_WATER) return e.value;
     return ((e.value & 0x3F) === (current & 0x3F) ? (e.value & ~0xFF) | (current & 0xFF) : (e.value & ~0x40) | FLUID_FINITE) >>> 0;
   }
   const c = current >>> 8;
-  if (c !== e.expect >>> 8) return -1;
   const s = e.value >>> 8;
   const fluid = current & 0xFF;
   if (e.bucket === 'take') return hasFluid(fluid) ? c << 8 : -1;
@@ -433,8 +460,9 @@ const packedPos = (x: number, y: number, z: number): number => colKey(x >> 4, z 
 
 /**
  * The batch's refusal, or null (§2.1): every edit's 3 × 3 Published, its value `expect` (the value an earlier edit of
- * the same voxel in the batch leaves, else the store's; a `looseFluid` set compares the block state alone, SP7c §6.2),
- * its column's proto retained, and its written value (`editedValue`) not refused; an empty bucket's take (`bucket:
+ * the same voxel in the batch leaves, else the store's; compared by `editAccepts`: a `looseFluid` set on the block state
+ * alone, SP7c §6.2, a `tool` edit by `toolAccepts`, SP7e §6.3), its column's proto retained (asked first where the edit
+ * expects the generated value), and its written value (`editedValue`) not refused; an empty bucket's take (`bucket:
  * 'take'`, SP7c spec §6.4, D6) whose voxel holds water whose class (`hooks.currentClass`) is not finite refuses the
  * batch `'permanent'` (`CLASS_MISSING` too: it never drains what might be sea; without the hook a take removes any
  * fluid, as before SP7c). Linear in the batch (SP5c D20):
@@ -457,10 +485,10 @@ function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Ar
     const key = packedPos(e.x, e.y, e.z);
     const current = inBatch?.get(key) ?? ((store.blockAt(e.x, e.y, e.z) << 8) | store.fluidAt(e.x, e.y, e.z));
     const loose = e.looseFluid === true && e.op === 'set';
-    if (loose ? current >>> 8 !== e.expect >>> 8 : current !== e.expect) return 'changed';
-    if (p === null) return 'noProto';
-    // The generated value is read only by a revert and a loose break (`editedValue`).
-    const w = editedValue(e, current, e.op === 'revert' || loose ? generatedAt(p, e.x, e.y, e.z) : 0, permanentSource);
+    const own = e.generatedExpect === true;
+    if (p === null) return own || editAccepts(e, current, 0) ? 'noProto' : 'changed';
+    // The generated value is read only by a revert, a loose break and an edit that expects it (`editedValue`).
+    const w = editedValue(e, current, e.op === 'revert' || loose || own ? generatedAt(p, e.x, e.y, e.z) : 0, permanentSource);
     if (w < 0) return 'changed';
     if (e.bucket === 'take' && currentClass !== undefined && fluidType(current & 0xFF) === FLUID_WATER
       && currentClass(e.x, e.y, e.z) !== CLASS_FINITE) return 'permanent';

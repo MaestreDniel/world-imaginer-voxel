@@ -206,6 +206,7 @@ import { createRevealManager, type RevealManager } from '../../render/reveal';
 import { REPLACED_MAX } from '../../render/ghost';
 import { createSectionRendererCounts, selectSectionRenderer, type SectionRenderer, type SectionRendererKind } from '../../render/sectionRenderer';
 import { GHOST_CYAN, REFUSED_RED, SELECTION_YELLOW, outlineBounds } from '../../render/selection';
+import { generatedAt } from '../../sim/edits';
 import type { CopiedMsg, Edit, FlushedMsg, LoadedMsg, LoadMsg, TickedMsg } from '../../workers/protocol';
 import { SIM_THREAD } from '../../world/store/reclaim';
 import { createStore, type StoreHandles, type VoxelStore } from '../../world/store/store';
@@ -453,6 +454,17 @@ function voxelValue(store: VoxelStore, x: number, y: number, z: number): number 
   try {
     const b = store.blockAt(x, y, z);
     return b < 0 ? 0 : ((b << 8) | store.fluidAt(x, y, z)) >>> 0;
+  } finally {
+    store.exitRead();
+  }
+}
+
+/** The voxel's generated value (`generatedAt`), read as `voxelValue` reads; −1 where the column's proto is not kept. */
+function generatedValue(store: VoxelStore, x: number, y: number, z: number): number {
+  store.enterRead();
+  try {
+    const g = store.generated(x >> 4, z >> 4);
+    return g === null ? -1 : generatedAt(g, x, y, z);
   } finally {
     store.exitRead();
   }
@@ -4283,6 +4295,8 @@ export function createBenchSave(o: {
   readonly frame: { readonly t: number };
   readonly edits: Pick<EditPath, 'post' | 'pending' | 'settled' | 'bulkPending'>;
   read(x: number, y: number, z: number): number;
+  /** The voxel's generated value, the block history's (SP7e spec §6.3); not known when not given. */
+  generated?(x: number, y: number, z: number): number;
   readonly sim: Pick<SimClient, 'flush'>;
   readonly clock: AutosaveDeps['clock'];
   /** The page's clock, ms (`performance.now()`): the flushes' and the edits' times. */
@@ -4303,6 +4317,7 @@ export function createBenchSave(o: {
   const blockHistory = createBlockHistory({
     post: accepted.post,
     read: (x, y, z) => o.read(x, y, z),
+    generated: (x, y, z) => o.generated?.(x, y, z) ?? -1,
     pending: o.edits.pending,
     settled: o.edits.settled,
     notices: { show() {} },
@@ -5262,6 +5277,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           frame,
           edits: benchEdits,
           read: (x, y, z) => voxelValue(store, x, y, z),
+          generated: (x, y, z) => generatedValue(store, x, y, z),
           sim: simClient!,
           clock: {
             now: () => performance.now(),
@@ -5710,10 +5726,11 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // The edit path's accepted replies, counted for the autosave (SP5b spec §3.2); every post below goes through it.
     const accepted = countAccepted(editPath.post);
     // The block history (SP5a spec §4.5, D13): every action posts through `actionPost`, which records an accepted one;
-    // a side with no entry takes the voxel's value read now as its `expect`.
+    // a side with no entry takes the voxel's value read now as its `expect` (a tool's step leaves it to the sim).
     const blockHistory = createBlockHistory({
       post: accepted.post,
       read: (x, y, z) => voxelValue(store, x, y, z),
+      generated: (x, y, z) => generatedValue(store, x, y, z),
       pending: editPath.pending,
       settled: editPath.settled,
       notices: { show: (text, ms) => notices.show(text, { timeoutMs: ms }) },

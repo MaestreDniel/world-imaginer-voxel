@@ -1,6 +1,6 @@
 /**
- * Per-type block tags (SP5a spec §1.1; master §2.2): `PLACEABLE`, `CATEGORY`, `SLIPPERY`, `CLIMBABLE` and the display
- * name, indexed by type id (not by state). The tables are built once from the type names and never written after;
+ * Per-type block tags (SP5a spec §1.1; master §2.2): `PLACEABLE`, `CATEGORY`, `SLIPPERY`, `CLIMBABLE`, `REACTION_ROCK`
+ * (SP7e spec §6.3) and the display name, indexed by type id (not by state). The tables are built once from the type names and never written after;
  * they are no registry table, so the SP3a registry digest (`metrics/sp3aGoldens.ts`), which hashes a fixed table
  * list, does not change.
  */
@@ -26,6 +26,7 @@ const BUILDING: ReadonlySet<string> = new Set(['oak_planks', 'oak_log', 'cobbles
 const WOOL_SUFFIX = '_wool';
 const SLIPPERY_NAMES: ReadonlySet<string> = new Set(['ice', 'packed_ice']);
 const CLIMBABLE_NAMES: ReadonlySet<string> = new Set(['ladder']);
+const REACTION_ROCK_NAMES: ReadonlySet<string> = new Set(['cobblestone', 'stone']);
 
 /** 1 when the type can be placed (every type but air and wall_torch). */
 export const PLACEABLE = new Uint8Array(TYPE_COUNT);
@@ -38,6 +39,9 @@ export const CATEGORY = new Uint8Array(TYPE_COUNT);
 export const SLIPPERY = new Uint8Array(TYPE_COUNT);
 /** 1 when the body climbs it (ladder). */
 export const CLIMBABLE = new Uint8Array(TYPE_COUNT);
+const reactionRock = new Uint8Array(TYPE_COUNT);
+/** 1 for the rock that water and lava make where they meet: cobblestone and stone (SP7e spec §6.3, §10.1). */
+export const REACTION_ROCK: Readonly<Uint8Array> = reactionRock;
 const DISPLAY_NAMES: string[] = [];
 
 for (let t = 0; t < TYPE_COUNT; t++) {
@@ -47,6 +51,7 @@ for (let t = 0; t < TYPE_COUNT; t++) {
   CATEGORY[t] = !placeable ? CATEGORY_NONE : BUILDING.has(name) ? CATEGORY_BUILDING : name.endsWith(WOOL_SUFFIX) ? CATEGORY_WOOL : CATEGORY_TERRAIN;
   SLIPPERY[t] = SLIPPERY_NAMES.has(name) ? 1 : 0;
   CLIMBABLE[t] = CLIMBABLE_NAMES.has(name) ? 1 : 0;
+  reactionRock[t] = REACTION_ROCK_NAMES.has(name) ? 1 : 0;
   const spaced = name.replace(/_/g, ' ');
   DISPLAY_NAMES.push(spaced.charAt(0).toUpperCase() + spaced.slice(1));
 }

@@ -6,6 +6,7 @@
  * `StoreFull` cases on a canned 5 × 5 store (stone up to y 69, air above), written with the store's writers, lit by
  * `lightRegion` and Published, protos kept. SP5b (lever 18f): a torch saved by the sim and overlaid by D after a reload
  * lights exactly as the one placed live, while the reload's air and planks overlays leave their columns unflagged.
+ * SP7e (spec §6.3): what a tool's edit accepts (`toolAccepts`), over the canned store.
  */
 import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -22,11 +23,11 @@ import { voxelClass, type ClassOf } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import {
   applyEdits, createEditScratch, createSectionWriter, gatherPlan, generatedAt, headroom, HEADROOM_BLOCK_SLOTS, HEADROOM_BYTE_SLOTS, MAX_COPY_SIDE, MAX_STEP_EDITS, readDiff, readVolume, SUB_BATCH,
-  validateStats, type Edit, type EditHooks, type EditRefusal, type EditResult, type GatherRead,
+  toolAccepts, validateStats, type Edit, type EditHooks, type EditRefusal, type EditResult, type GatherRead,
 } from '../../src/sim/edits';
 import { GATHER_MAX_VOXELS } from '../../src/sim/simLimits';
 import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, DIRT, FLUID_MODE, GLASS, ICE, LADDER, OAK_PLANKS, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
+import { AIR, COBBLESTONE, DIRT, FLUID_MODE, GLASS, ICE, LADDER, OAK_PLANKS, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
 import { FLUID_MODE_BLOCK } from '../../src/world/blocks/kinds';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { protoAt, REC_DIFF_FLAG, REC_GEN_FLUID_MASK, SECTIONS } from '../../src/world/store/columnTable';
@@ -2000,6 +2001,95 @@ describe('the gather-take (SP7d spec §9.3, D5, D23)', () => {
       expect(rt.refused).toBeNull();
       expect(lengths(rt)).toEqual([0, 0, 0]);
       expect([valueAt(plain, 0, 70, 0), valueAt(plain, 1, 70, 0)]).toEqual([val(AIR), F(1)]);
+    });
+  });
+});
+
+/**
+ * SP7e (spec §6.3): what the undo or redo of a tool's step accepts (`toolAccepts`: E the value the step left, N the value
+ * now), and the same over the canned store, where `validate` and `editedValue` read it through `editAccepts`.
+ */
+describe('SP7e edits: a tool\'s step accepts moved fluid (SP7e spec §6.3)', () => {
+  const V = val;
+  const F = WATER_SOURCE;
+  const f = packFluid(FLUID_WATER, 3);
+
+  test.each<[string, number, number, boolean]>([
+    ['nothing happened', V(OAK_PLANKS), V(OAK_PLANKS), true],
+    ['fluid came', V(AIR), V(AIR, f), true],
+    ['fluid went', V(AIR, F), V(AIR), true],
+    ['fluid came into a ladder', V(LADDER), V(LADDER, f), true],
+    ['a torch washed away', V(TORCH), V(AIR, f), true],
+    ['a wall torch washed away, the water gone', V(WALL_TORCH), V(AIR), true],
+    ['water turned to stone', V(AIR, F), V(STONE), true],
+    ['air, then cobblestone', V(AIR), V(COBBLESTONE), true],
+    ['a torch, then stone', V(TORCH), V(STONE), true],
+    ['a block put in air by hand', V(AIR), V(OAK_PLANKS), false],
+    ['a block taken by hand', V(OAK_PLANKS), V(AIR), false],
+    ['a block changed for stone', V(OAK_PLANKS), V(STONE), false],
+    ['a ladder is no torch', V(LADDER), V(AIR, f), false],
+    ['another torch', V(TORCH), V(WALL_TORCH), false],
+  ])('toolAccepts: %s', (_, left, now_, ok) => expect(toolAccepts(left, now_)).toBe(ok));
+
+  describe('over the canned store', () => {
+    let store: VoxelStore;
+    let diffs: DiffStore;
+    const scratch = createEditScratch();
+    const run = (edits: readonly Edit[]): EditResult => applyEdits(store, diffs, scratch, edits, now);
+    const at = (x: number): number => valueAt(store, x, TOP + 1, 5);
+    const put = (x: number, value: number, expectV: number): Edit => set(x, TOP + 1, 5, value, expectV);
+    const back = (x: number, expectV: number): Edit => ({ ...put(x, 0, expectV), op: 'revert' });
+
+    beforeEach(() => {
+      store = cannedStore();
+      diffs = createDiffStore();
+    });
+
+    test('an edit with `tool` over a cell whose fluid moved is taken; on a `revert` it writes the generated value', () => {
+      expect(run([put(3, V(AIR, f), V(AIR)), put(4, V(AIR, f), V(AIR))]).refused).toBeNull();
+      const r = run([{ ...put(3, V(OAK_PLANKS), V(AIR, F)), tool: true }, { ...back(4, V(AIR, F)), tool: true }]);
+      expect(r.refused).toBeNull();
+      expect([[...r.prev], [...r.next]]).toEqual([[V(AIR, f), V(AIR, f)], [V(OAK_PLANKS), NO_ENTRY]]);
+      expect([at(3), at(4)]).toEqual([V(OAK_PLANKS), V(AIR)]);
+    });
+
+    test('one refused cell refuses the batch `\'changed\'` and nothing is written in the others', () => {
+      expect(run([put(3, V(AIR, f), V(AIR)), put(4, V(OAK_PLANKS), V(AIR))]).refused).toBeNull();
+      const r = run([{ ...put(3, V(GLASS), V(AIR, F)), tool: true }, { ...back(4, V(AIR, F)), tool: true }, { ...put(5, V(GLASS), V(AIR)), tool: true }]);
+      expect([r.refused, r.dirty.length]).toEqual(['changed', 0]);
+      expect([at(3), at(4), at(5)]).toEqual([V(AIR, f), V(OAK_PLANKS), V(AIR)]);
+    });
+
+    test('`generatedExpect` compares with the generated value whatever `expect` says, with `tool` by the table, without it exactly', () => {
+      const own = (x: number, expectV: number): Edit => ({ ...put(x, V(GLASS), expectV), generatedExpect: true });
+      expect(run([put(3, V(OAK_PLANKS), V(AIR)), put(4, V(AIR, f), V(AIR))]).refused).toBeNull();
+      expect(run([{ ...own(3, V(OAK_PLANKS)), tool: true }]).refused, 'the hand\'s planks, though `expect` names them').toBe('changed');
+      expect(run([own(4, V(AIR, f))]).refused, 'exact').toBe('changed');
+      expect([at(3), at(4)]).toEqual([V(OAK_PLANKS), V(AIR, f)]);
+      expect(run([{ ...own(4, V(DIRT)), tool: true }, own(5, V(DIRT))]).refused).toBeNull();
+      expect([at(4), at(5)]).toEqual([V(GLASS), V(GLASS)]);
+    });
+
+    test('`generatedExpect` in a column whose proto was freed: `\'noProto\'`, before the comparison', () => {
+      expect(run([put(3, V(OAK_PLANKS), V(AIR))]).refused).toBeNull();
+      store.freeProto(0, 0);
+      expect(run([{ ...put(3, V(GLASS), V(OAK_PLANKS)), tool: true, generatedExpect: true }]).refused).toBe('noProto');
+      expect(run([put(3, V(GLASS), V(DIRT))]).refused, 'an exact edit is compared first, as before').toBe('changed');
+      expect(at(3)).toBe(V(OAK_PLANKS));
+    });
+
+    test('an edit with no flag stays exact', () => {
+      expect(run([put(3, V(AIR, f), V(AIR))]).refused).toBeNull();
+      expect(run([put(3, V(OAK_PLANKS), V(AIR, F))]).refused).toBe('changed');
+      expect(run([back(3, V(AIR, F))]).refused).toBe('changed');
+      expect(at(3)).toBe(V(AIR, f));
+    });
+
+    test('a `still` set with `tool` still writes small water, and keeps the byte of a cell at the same level', () => {
+      expect(run([put(3, V(AIR, f), V(AIR)), put(4, V(AIR, F), V(AIR))]).refused).toBeNull();
+      const paste = (x: number): Edit => ({ ...put(x, V(AIR, F), V(AIR)), still: true, tool: true });
+      expect(run([paste(3), paste(4)]).refused).toBeNull();
+      expect([at(3), at(4)]).toEqual([V(AIR, F | FLUID_FINITE), V(AIR, F)]);
     });
   });
 });
