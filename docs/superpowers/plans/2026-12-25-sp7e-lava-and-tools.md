@@ -20,7 +20,7 @@
 | D Independent | 48-51 | the push and the ghost's fluids; may fill gaps after block A |
 | E To the end | 52-59 | production and the user's check |
 
-Tasks run in the order of their numbers, with three exceptions. Block D may fill gaps after block A. Task 37 waits for Task 7's answer if its two readings part. In block E the order is 52, 53, 54, the review of Task 57 (its Step 1) with its fixes pushed and green in CI, then 55, 56, the rest of 57, 58, 59: a change in `src/` after the measurements makes them stale.
+Tasks run in the order of their numbers, with two exceptions. Block D may fill gaps after block A. In block E the order is 52, 53, 54, the review of Task 57 (its Step 1) with its fixes pushed and green in CI, then 55, 56, the rest of 57, 58, 59: a change in `src/` after the measurements makes them stale.
 
 The earlier specs are cited as S5b, S5c, S7a, S7b, S7c, S7d and S7f.
 
@@ -32,7 +32,7 @@ The earlier specs are cited as S5b, S5c, S7a, S7b, S7c, S7d and S7f.
 - An untouched world, new or saved, never moves, dries or reacts by itself. A load creates no tick and no timer.
 - 256 evaluations a tick for both fluids together (`SIM_MAX_UPDATES`); a water step is 5 ticks (1,280 places); every sixth step is lava's (floor(tick / 5) a multiple of 6: ticks 30-34, 60-64 …).
 - Drying: `EVAPORATE_MAX_EIGHTHS` 2, `EVAPORATE_REST_TICKS` 600, `EVAPORATE_STEP_TICKS` 200, spread 0, 5, 10 or 15 ticks by `(x + z) & 3`. Never lava, never permanent water, never a byte equal to the generated one (bit 7 aside).
-- Endless lava: levels 0, 2, 4, 6, drop search 2 blocks, no new sources. Small lava: fall, then shares of 2 eighths while it holds at least 4 and the side holds at most 4 less; no search, no drain map. (Shares of 1 eighth if Task 7 reads so.)
+- Endless lava: levels 0, 2, 4, 6, drop search 2 blocks, no new sources. Small lava: fall, then shares of 1 eighth (`LAVA_SHARE_EIGHTHS`) while it holds at least 2 and the side holds at most 2 less; no search, no drain map.
 - Small amounts are counted exactly: volume at the start = volume now + absorbed + evaporated + turned to rock.
 - A step of paste, cut or move keeps a mark; its undo accepts by S §6.3's table. Click steps, and steps saved before SP7e, keep today's exact rule.
 - The empty bucket fills at endless water or lava **without draining it** (the user's U9), with no undo step.
@@ -97,7 +97,7 @@ The earlier specs are cited as S5b, S5c, S7a, S7b, S7c, S7d and S7f.
 | `src/sim/simReader.ts`, `src/sim/simAccess.ts` | the sim's view of the world | 2, 8, 37 |
 | `src/sim/edits.ts` | the edit batch | 8-11, 13, 14, 22, 32, 38, 43 |
 | `src/world/blocks/fluid.ts` | the fluid byte | 32 |
-| `src/world/blocks/fluidRules.ts` | shared fluid rules | 15 |
+| `src/world/blocks/fluidRules.ts` | shared fluid rules | 15; 37 (a comment) |
 | `src/world/blocks/defs.ts`, `index.ts`, `tags.ts` | the registry and its tables | 10, 29 |
 | `src/textures/flatColors.ts`, `src/ui/crossSection/voxelPalette.ts` | obsidian's colour | 29 |
 | `src/workers/protocol.ts` | messages and guards | 9, 12, 22, 32, 38, 42 |
@@ -136,7 +136,7 @@ The earlier specs are cited as S5b, S5c, S7a, S7b, S7c, S7d and S7f.
 | `test/tools/olderBundle.ts` | L8: the SP7f bundle against new worlds | 54 |
 | `test/fixtures/preset-v6.json`, `expected-v6.json` | the migration's fixtures | 27 |
 | **Changed in `test/` and `.github/`** | | |
-| `test/harness/sp.ts`, `test/arch/sp.test.ts`, `test/arch/masterSpec.test.ts` | governance | 1, 29, 56 |
+| `test/harness/sp.ts`, `test/arch/sp.test.ts`, `test/arch/masterSpec.test.ts` | governance | 1, 29, 37, 56 |
 | `test/thresholds.ts`, `test/thresholds.lock.json` | the new rows | 20, 33, 44, 45 |
 | `.github/scripts/metricShards.mjs`, `unitShards.mjs`, `test/unit/shards.test.ts`, `test/harness/fileCost.ts` | CI's placement | 6, 20, 45, and each task with a new unit file |
 | `src/metrics/liveness.ts`, `test/unit/u2Parts.test.ts` | U2's parts | 6 |
@@ -153,7 +153,7 @@ The earlier specs are cited as S5b, S5c, S7a, S7b, S7c, S7d and S7f.
 | `test/harness/impactMap.ts` | data edges, fixtures | 15, 27, 29, 53, 55 |
 | `test/arch/scan.ts` | the shader gap | 52 |
 | `test/tools/uiSmoke.ts`, `test/unit/uiSmoke.test.ts` | swatches, links, shots | 23, 29, 51, 53 |
-| `docs/superpowers/specs/2026-09-26-architecture-design.md` and the amended specs, `docs/backlog.md`, `CLAUDE.md`, `README.md` | the documents | 1, 29, 56, 59 |
+| `docs/superpowers/specs/2026-09-26-architecture-design.md` and the amended specs, `docs/backlog.md`, `CLAUDE.md`, `README.md` | the documents | 1, 29, 37, 56, 59 |
 
 ---
 
@@ -235,6 +235,7 @@ Inputs the spec implies and no other test covers, most likely to bite first. Eac
   The master's SP7e entry: twelve lines. Lines [4]-[7] and [11] change only by the table above. The others:
   - [0] ``**SP7e — Lava and the tools meet the water** (L; SP7d, SP5c). Spec: `2026-12-24-sp7e-lava-and-tools-design.md`.``
   - [1] ``- The lava sim at about 1/6 of water's speed by a rule of its own (lava springs and abyss falls permanent, big pools endless, small pools finite: they fall, share in quarters and leave a crust); the reactions obsidian, cobblestone and stone, with `obsidian` appended as a state, the generated contacts at depth turning to rock only from a touch; the selection tool's fluid ticks at 256 updates a tick (`SIM_MAX_UPDATES`: a maximum paste of 32,768 voxels takes at least 6.4 s) and an undo that accepts moved fluid; rooms that stay dry under water; torches washed away; evaporation of resting water of 1/8 or 2/8, the bucket's leftover film with it; an empty bucket that fills at endless fluid; the ghost drawing fluids; a pasted generated waterfall flowing until its water is spent; the push of falls, streams and draining water. The "lagos como Minecraft" option is in the backlog. SP7d's classes (R-A′) give lava pools their class by the same rule if SP7e keeps one classifier.``
+    (Task 37 changes `share in quarters` in this line to `share by eighths`.)
   - [2] `- **Deliverable:** "pour water on lava and get obsidian; paste water and it flows; a room under the sea stays dry; a stream carries you".`
   - [3] as today with `256-updates-per-tick`.
   - [8] as today with "that SP7c's line gives" changed to "that SP7c's line gave".
@@ -636,6 +637,8 @@ S §16.2 calls L5 "the flight, 6 and 12"; `measureChrome.ts` has one gated fligh
 
   Read each place's voxels with a scratch script before it goes on the list. If link 11 has no natural place in the regions scanned, say so and give the nearest lava spring to water, with the blocks to remove.
 - [ ] **Step 5: Nothing is committed.** Give the controller the decision, the seven places and the two file paths.
+
+**Outcome (2026-12-25):** 52 pools read; medians with quarters A 95.0 %, B 68.3 %, with eighths 70.6 % and 18.9 %. So `LAVA_SHARE_EIGHTHS` = 1, confirmed by the user the same day (S §9.4).
 
 **Push:** nothing to push.
 
@@ -2910,28 +2913,27 @@ In `fluidStep.test.ts` :992 keep every assertion; only its last two lines need l
 
 ### Task 37: Small lava falls and shares
 
-Spec: S §9.4. Small lava (bit 7 set: poured, pasted, or a small generated pool) does not flow like water. It falls, then shares in thick steps, and rests.
-
-**First read Task 7's outcome** (its report, and `.superpowers/sp7e/reads/small-lava.json`): A and B, the two medians of the share of a small pool's volume that stays above the level of a break.
-- Both at or under 50 %: `LAVA_SHARE_EIGHTHS = 2`, and every figure below stands.
-- Both above 50 %: `LAVA_SHARE_EIGHTHS = 1`. The gap stays 2 shares, so 2 eighths. The figures become: example 1 → p 2, W 2, E 2, N 1, S 1; example 2 is run again and its result written into the test with the reason; example 3 → 1 … 8, seven cells lower; the thinnest layer is 1/8. The random test does not change.
-- One on each side: this task does not start until the controller gives the value.
+Spec: S §9.4. Small lava (bit 7 set: poured, pasted, or a small generated pool) does not flow like water. It falls, then shares by single eighths, and rests: no search for an edge and no drain map.
 
 **The rule, on lava's step, reading current values:** a voxel p holds n eighths.
 1. **Fall.** The voxel below is dry and open, or small lava with m < 8: move min(n, 8 − m). Endless lava below: all of p goes in and is counted in `absorbedLava`. Water below: closed (Task 40).
-2. **Share.** While p holds at least 4 and some side is dry and open, or small lava, holding at most p − 4: give 2 eighths to the emptiest such side, ties W, E, N, S. Endless lava and water are never sides.
-3. Nothing else: no search for an edge, no drain map. An odd eighth stays.
+2. **Share.** While p holds at least 2 and some side is dry and open, or small lava, holding at most p − 2: give 1 eighth to the emptiest such side, ties W, E, N, S. p's volume is read again after each eighth. Endless lava and water are never sides.
+3. Nothing else.
+
+The size of a share is one constant, `LAVA_SHARE_EIGHTHS` = 1 (Task 7's outcome, confirmed by the user). The figures below come from a model of this rule in the engine's order, checked against the real `shareEighths` and, with water, against the real `createFluidSim`. Do not take water's own figures for lava: water's dry neighbours are evaluated in the same step, lava's are not.
 
 **Files:**
 - Modify: `src/sim/lavaStep.ts`, `src/sim/simLimits.ts`
 - Modify: `src/sim/simAccess.ts` `commit` (`generatedFinite`, :433): it asks for water today; it must accept lava too (`fluidType(generated & 0xFF) !== FLUID_NONE`), or a small pool's voxel refilled to its generated amount keeps an entry for ever
+- Modify: `src/world/blocks/fluidRules.ts`, only the comment of `surfaceHeight` (:80): small lava also stands at levels 1, 3, 5 and 7
+- Modify: `docs/superpowers/specs/2026-09-26-architecture-design.md` (:2042, SP7e's contents: "share in quarters") and its pin in `test/arch/masterSpec.test.ts` (near :5328)
 - Modify: `test/harness/simScenarios.ts` `finiteEighths` (:576), `ScenarioRun` (:518), `runScenario` (:548); `test/harness/lavaScenarios.ts`
-- Test: `test/unit/lavaStep.test.ts`, `test/unit/simWriter.test.ts` (the store-backed access)
+- Test: `test/unit/lavaStep.test.ts`, `test/unit/simWriter.test.ts` (the store-backed access), `test/unit/fluidRules.test.ts` (:103), `test/arch/masterSpec.test.ts`
 
 **Interfaces:**
 - Consumes: `shareEighths(n: number, sides: Int32Array, out: Int32Array, lead = 2): number` (`src/world/blocks/fluidRules.ts:315`; its arrays are in the order N, E, S, W; it answers what is kept; ties W, E, N, S); Task 36's `LavaStep`.
 - Produces:
-  - `simLimits.ts`: `export const LAVA_SHARE_EIGHTHS = 2;`
+  - `simLimits.ts`: `export const LAVA_SHARE_EIGHTHS = 1;`
   - `lavaStep.ts`: `export function planLava(n: number, below: number, sides: Int32Array, out: Int32Array): number`. `below`: the eighths under it, 0 … 8, or −1 for closed. `sides`: 4 volumes in the order **W, E, N, S**, −1 for closed. `out`: 5 ints, down, W, E, N, S. It answers what stays. It allocates nothing.
   - `finiteEighths(world: SimWorld, box: ScenarioBox, type: number = FLUID_WATER): number`
   - `ScenarioRun` gains `readonly absorbedLava: number` and `readonly lavaEditEighths: number` (the small lava the edits added, over `meta.box`).
@@ -2944,33 +2946,48 @@ const plan = (n: number, below: number, sides: number[]): number[] => {
   const kept = planLava(n, below, Int32Array.from(sides), out);
   return [kept, ...out];
 };
-test('planLava: fall first, then shares of 2 (S §9.4)', () => {
-  expect(plan(8, -1, [0, 0, 0, 0])).toEqual([2, 0, 2, 2, 2, 0]);     // kept, down, W, E, N, S
+test('planLava: fall first, then shares of 1 (S §9.4)', () => {
+  expect(plan(8, -1, [0, 0, 0, 0])).toEqual([2, 0, 2, 2, 1, 1]);     // kept, down, W, E, N, S
   expect(plan(8, 0, [0, 0, 0, 0])).toEqual([0, 8, 0, 0, 0, 0]);
   expect(plan(8, 5, [0, -1, -1, -1])).toEqual([3, 3, 2, 0, 0, 0]);
-  expect(plan(8, 8, [4, 6, -1, 2])).toEqual([6, 0, 0, 0, 0, 2]);
-  expect(plan(3, -1, [0, 0, 0, 0])).toEqual([3, 0, 0, 0, 0, 0]);
-  expect(plan(2, -1, [0, 0, 0, 0])).toEqual([2, 0, 0, 0, 0, 0]);
+  expect(plan(7, 6, [0, 0, -1, -1])).toEqual([2, 2, 2, 1, 0, 0]);    // an odd rest after the fall
+  expect(plan(8, 8, [4, 6, -1, 2])).toEqual([5, 0, 1, 0, 0, 2]);     // the emptiest side, read again each time
+  expect(plan(6, -1, [4, -1, -1, -1])).toEqual([5, 0, 1, 0, 0, 0]);  // a gap of 2 gives
+  expect(plan(5, -1, [4, -1, -1, -1])).toEqual([5, 0, 0, 0, 0, 0]);  // a gap of 1 holds
+  expect(plan(4, -1, [1, 1, 1, 1])).toEqual([2, 0, 1, 1, 0, 0]);
+  expect(plan(3, -1, [0, 0, 0, 0])).toEqual([1, 0, 1, 1, 0, 0]);
+  expect(plan(2, -1, [0, 0, 0, 0])).toEqual([1, 0, 1, 0, 0, 0]);
+  expect(plan(2, -1, [-1, -1, 0, 0])).toEqual([1, 0, 0, 0, 1, 0]);   // N before S
+  expect(plan(1, -1, [0, 0, 0, 0])).toEqual([1, 0, 0, 0, 0, 0]);
 });
 ```
-The third line: of 8, 3 fall and 5 are left; one share of 2 goes to W and 3 stay. The fourth: nothing falls onto full lava; S holds least and gets 2; now p holds 6, and a side at 4 is over 6 − 4.
+The third line: of 8, 3 fall and 5 are left; W gets 2, one at a time, and 3 stay, since W's 2 is over 3 − 2. The fifth: nothing falls onto full lava; S goes 2 → 3 → 4 and p is at 6; W at 4 is at most 6 − 2 and comes before S, so it gets 1; p keeps 5.
 
-- [ ] **Step 2: The random test** `'10,000 random boxes: the volume holds exactly, every move lowers (volume, height, squares), and every box rests'`. A box is 4 × 3 × 4 with a closed rim; each cell is stone (1 in 4) or holds 0, 2, 4, 6 or 8 eighths, from a linear congruential generator written in the test (`s = (Math.imul(s, 1664525) + 1013904223) >>> 0`, seed 1); no `Math.random`. A turn visits every cell in index order, plans with `planLava` over the current amounts and applies the plan. After each move compare the triple (total volume, Σ y · volume, Σ volume²): volume equal, and (height, squares) lower in that order. Stop when a whole turn moves nothing. Fail past 1,000 turns. At rest assert, for every two open side neighbours a, b with |a − b| ≥ 4: false; and no cell has room below it.
+- [ ] **Step 2: The random test** `'10,000 random boxes: the volume holds exactly, every move lowers (volume, height, squares), and every box rests'`. A box is 4 × 3 × 4 with a closed rim. The numbers come from a linear congruential generator written in the test (`s = (Math.imul(s, 1664525) + 1013904223) >>> 0`, seed 1); no `Math.random`. A draw of k values is `Math.floor(s / 4294967296 * k)`: the generator's low bits repeat, so never `s % k`. Each cell takes one draw of 4 (0 is stone) and, when it is not stone, one of 9: 0 … 8 eighths, odd amounts too. A turn visits every cell in index order, plans with `planLava` over the current amounts and applies the plan. After each move compare the triple (total volume, Σ y · volume, Σ volume²): volume equal, and (height, squares) lower in that order. Stop when a whole turn moves nothing. Fail past 1,000 turns (the model needs 18 at most). At rest assert, for every two open side neighbours a, b with |a − b| ≥ 2: false; and no cell has room below it.
 
-- [ ] **Step 3: S §9.4's four examples on the engine.** Small lava is placed with `{ op: 'set', value: LAVA_SOURCE, expect: 0, still: true }` (a pasted source becomes small). `n(x, y, z)` is `volumeOf` of the byte. Each ends at rest with `finiteEighths(world, box, FLUID_LAVA) + sim.absorbedLava` equal to what was there at the start plus the edits.
-  1. `'a bucket on level ground'`: a stone plane, 8/8 at (0, 1, 0). At rest p 2, W 2, E 2, N 2, S 0, and every write is at tick 30.
-  2. `'a bucket on a step'`: the floor under x ≥ 1 one block lower. After tick 34: p 2, W 2, E 2, N 2. At rest: p 2, W 2, N 2, (1, 1, 0) dry and (1, 0, 0) holds 2.
-  3. `'a row of 8 full cells open at one end'`: a trench of 8 cells at x 0 … 7 of generated small lava (`classOf` finite), its end at x −1 stone over a shaft 4 deep; break (−1, y, 0). At rest from the opening: 2, 4, 6, 8, 8, 8, 8, 8.
-  4. `'a pool 3 × 3 × 2, its floor broken in the middle over a shaft'`: 144 eighths, a shaft 20 deep. At rest the upper layer is dry; on the lower layer the 4 sides hold at most 2, the 4 corners at most 4, the middle 0; those nine hold 24 or less.
-  And: `'small lava over endless lava goes in and is counted'`: 8/8 above an endless pool's surface: `absorbedLava` 8, the pool as generated, no entry. `'small lava refilled to its generated amount leaves no entry'`: over the store-backed access, a generated small pool voxel taken and given back 8/8 with bit 7: the DiffStore has no entry there.
+- [ ] **Step 3: S §9.4's four examples on the engine.** Small lava is placed with `{ op: 'set', value: LAVA_SOURCE, expect: 0, still: true }` (a pasted source becomes small), at tick 0. `n(x, y, z)` is `volumeOf` of the byte. Each ends at rest with `finiteEighths(world, box, FLUID_LAVA) + sim.absorbedLava` equal to what was there at the start plus the edits. All rest within `rest()`'s 2,000 ticks. Pin the tick of a write only where it is given here: in the pool it hangs on where the chunk borders lie.
+  1. `'a bucket on level ground'`: a stone plane, 8/8 at (0, 1, 0). After tick 34: p 2, W 2, E 2, N 1, S 1. At rest p 2, and 1 in each of W, E, N, S, (−2, 1, 0) and (2, 1, 0), nothing else. Every write is at tick 30 or 60.
+  2. `'a bucket on a step'`: the floor under x ≥ 1 one block lower. In eighths:
 
-- [ ] **Step 4: See them fail** (`planLava` missing; then small lava stays where it is).
+     | After tick | p | W | (−2, 1, 0) | N | S | (1, 1, 0) | (1, 0, 0) | (2, 0, 0) | (1, 0, −1) |
+     |---|---|---|---|---|---|---|---|---|---|
+     | 34 | 2 | 2 | 0 | 1 | 1 | 2, falling | 0 | 0 | 0 |
+     | 64 | 2 | 1 | 1 | 1 | 1 | 0 | 2 | 0 | 0 |
+     | 94 | 1 | 1 | 1 | 1 | 1 | 1, falling | 1 | 1 | 0 |
+     | 124 | 1 | 1 | 1 | 1 | 1 | 0 | 2 | 1 | 0 |
+     | 154, at rest | 1 | 1 | 1 | 1 | 1 | 0 | 1 | 1 | 1 |
+  3. `'a row of 8 full cells open at one end'`: a trench of 8 cells at x 0 … 7, y 1, of generated small lava (`classOf` finite); stone at (−1, 1, 0) over a shaft of 4 cells, y 0 … −3 (28 eighths leave the row; with 3 cells the shaft fills and the row rests otherwise); break (−1, 1, 0). At rest from the opening: 1, 2, 3, 4, 5, 6, 7, 8; the broken cell dry; the shaft 4, 8, 8, 8 from its top.
+  4. `'a pool 3 × 3 × 2, its floor broken in the middle over a shaft'`: 144 eighths at y 1 … 2, the floor block (0, 0, 0) broken over a shaft of 20 cells. At rest the upper layer is dry; on the lower layer the 4 sides hold 1, the 4 corners 2, the middle 0: 12 in all, and 132 in the shaft.
+  And: `'small lava over endless lava goes in and is counted'`: 8/8 above an endless pool's surface: `absorbedLava` 8, the pool as generated, no entry. `'small lava refilled to its generated amount leaves no entry'`: over the store-backed access, a generated small pool voxel taken and given back 8/8 with bit 7: the DiffStore has no entry there. `'a stone set under falling small lava: it stands from its next step'`: a shaft one wide, y 1 … 4, 8/8 at its top; at tick 40 (0, 3, 0) holds `lavaByte(0, true, true)`; a stone goes to (0, 2, 0); at rest (0, 3, 0) holds `lavaByte(0, false, true)`, written at tick 60. Without this, water would later turn it to cobblestone, not obsidian (Task 39).
+  In `fluidRules.test.ts` :103 lava's levels become 0 … 7, each (8 − level) / 9. In `masterSpec.test.ts` the pin reads `they fall, share by eighths and leave a crust`.
 
-- [ ] **Step 5: Implement.** `planLava`: the fall is `min(n, 8 − below)` when `below ≥ 0`. The share calls `shareEighths` in units of q = `LAVA_SHARE_EIGHTHS`: n is `floor(rest / q)`, a side is `ceil(volume / q)` (−1 stays −1), lead 2; its results are multiplied by q and mapped between the two side orders. In `LavaStep.step`, small lava that no endless lava replaced: read `below` and the sides from **current** values; for endless lava below pass `below = 0` and give `h.absorb` what goes down instead of writing it. A missing class of lava below or beside → `LAVA_ASLEEP` with nothing written. Write in the order down, W, E, N, S, then p. The bytes written are `packFluid(FLUID_LAVA, 8 − n, falling, false, true)`, falling while the voxel below it has room, and go through `withFluid`; p at 0 becomes its state with no fluid. The plan's arrays are its own: never `Step`'s scratch.
+- [ ] **Step 4: See them fail** (`planLava` missing; then small lava stays where it is; the master still says "share in quarters"). The heights of `surfaceHeight` pass at once: the function takes every level already, and the test pins it.
 
-- [ ] **Step 6: Run and pass**: `H npx vitest run --project unit test/unit/lavaStep.test.ts test/unit/simWriter.test.ts test/unit/simHarness.test.ts test/unit/fluidStep.test.ts --maxWorkers=4`.
+- [ ] **Step 5: Implement.** The master's line 2042: "share in quarters" becomes "share by eighths". `planLava`: the fall is `min(n, 8 − below)` when `below ≥ 0`. The share calls `shareEighths` in units of q = `LAVA_SHARE_EIGHTHS`: n is `floor(rest / q)`, a side is `ceil(volume / q)` (−1 stays −1), lead 2; its results are multiplied by q and mapped between the two side orders. (With q 1 the rounding does nothing; it keeps the constant the only place that holds the size.) In `LavaStep.step`, small lava that no endless lava replaced: read `below` and the sides from **current** values; for endless lava below pass `below = 0` and give `h.absorb` what goes down instead of writing it. A missing class of lava below or beside → `LAVA_ASLEEP` with nothing written. Write in the order down, W, E, N, S, then p. The bytes written are `packFluid(FLUID_LAVA, 8 − n, falling, false, true)`, falling while the voxel below it has room, and go through `withFluid`; p at 0 becomes its state with no fluid. When nothing moves, p is written again only if it already has bit 7 and its falling bit is wrong, as water does (step 4 in `fluidSim.ts`' module comment). The plan's arrays are its own: never `Step`'s scratch.
 
-- [ ] **Step 7: Commit** `feat(sp7e): small lava falls and shares in quarters`, paths: `src/sim/lavaStep.ts src/sim/simLimits.ts src/sim/simAccess.ts test/harness/simScenarios.ts test/harness/lavaScenarios.ts test/unit/lavaStep.test.ts test/unit/simWriter.test.ts`. Then Select.
+- [ ] **Step 6: Run and pass**: `H npx vitest run --project unit test/unit/lavaStep.test.ts test/unit/simWriter.test.ts test/unit/simHarness.test.ts test/unit/fluidStep.test.ts test/unit/fluidRules.test.ts --maxWorkers=4`, then `npx vitest run --project arch test/arch/masterSpec.test.ts --maxWorkers=4`.
+
+- [ ] **Step 7: Commit** `feat(sp7e): small lava falls and shares by eighths`, paths: `src/sim/lavaStep.ts src/sim/simLimits.ts src/sim/simAccess.ts src/world/blocks/fluidRules.ts test/harness/simScenarios.ts test/harness/lavaScenarios.ts test/unit/lavaStep.test.ts test/unit/simWriter.test.ts test/unit/fluidRules.test.ts docs/superpowers/specs/2026-09-26-architecture-design.md test/arch/masterSpec.test.ts`. Then Select.
 
 **Push:** with 36-47.
 
@@ -3054,7 +3071,7 @@ Spec: S §10.1 (rows 1 and 2), §10.2, §10.3, §10.5. When a lava voxel has wat
 | The lava | It becomes |
 |---|---|
 | **stands**: an endless source, or small lava of 4/8 or more that is not falling | obsidian |
-| any other: flowing, falling, or a crust of 2/8 | cobblestone |
+| any other: flowing, falling, or a crust of 3/8 or less | cobblestone |
 
 **When and what it reads**
 - A lava voxel asks at **every** water step on which it is due (every 5 ticks), not only on lava's steps. So rock comes at most 5 ticks after the water.
@@ -3083,8 +3100,9 @@ Spec: S §10.1 (rows 1 and 2), §10.2, §10.3, §10.5. When a lava voxel has wat
 test('hardensTo: what stands becomes obsidian, the rest cobblestone (S §10.1)', () => {
   expect(hardensTo(LAVA_SOURCE, true)).toBe(OBSIDIAN);
   for (const b of [lavaByte(2), lavaByte(4), lavaByte(6), lavaByte(0, true)]) expect(hardensTo(b, true)).toBe(COBBLESTONE);
-  // Small: 8/8, 6/8 and 4/8 stand; 2/8 is a crust; falling never stands.
-  expect([0, 2, 4, 6].map((l) => hardensTo(lavaByte(l, false, true), false))).toEqual([OBSIDIAN, OBSIDIAN, OBSIDIAN, COBBLESTONE]);
+  // Small: 8/8 … 4/8 stand; 3/8 and less is a crust; falling never stands.
+  expect([0, 1, 2, 3, 4, 5, 6, 7].map((l) => hardensTo(lavaByte(l, false, true), false)))
+    .toEqual([OBSIDIAN, OBSIDIAN, OBSIDIAN, OBSIDIAN, OBSIDIAN, COBBLESTONE, COBBLESTONE, COBBLESTONE]);
   expect(hardensTo(lavaByte(0, true, true), false)).toBe(COBBLESTONE);
 });
 test('one bucket of each, side by side: obsidian in 5 ticks, and the water is still there (S §10.5, example 4)', () => {
@@ -3102,7 +3120,7 @@ And, each on the engine with drying off (`drying: null`, which the scenarios hav
 - `'water that arrives beside lava in the same step in which that lava is evaluated is seen at the next step'`: small water 8/8 two cells from the lava with the lava scheduled for the same tick; rock at most 5 ticks after the water's write.
 - `'a generated contact with no edit stays; touched at one end, the group turns'`. `contactGroup()`: a tunnel 3 wide (z −1 … 1) and 1 high along x −8 … 2 in stone at y 1, `WATER_SOURCE` at x −8 and `LAVA_SOURCE` at x 2 in each of the 3 rows, generated: water reaches 7 blocks, lava 3, so they meet. `meta.box` is the tunnel and the layer above it. First 500 ticks with nothing scheduled: no write, and `contactsLeft` is 3 or more. Then the edit, a click: the stone above the lava voxel of row z −1 that touches water. At rest `contactsLeft` is 0 and each of the 3 rows holds rock.
 - `'a ladder in lava does not react, nor does lava beside water in a ladder'`: no write in 100 ticks, both ways. `'a torch\'s voxel reacts'`: `(TORCH << 8) | lavaByte(2)` beside water becomes `COBBLESTONE << 8`.
-- `'two orders of one step give the same rock'`: a 6 × 1 × 6 floor with lava of every kind and water in a chequered pattern, from the generator `s = (Math.imul(s, 1664525) + 1013904223) >>> 0`, seeds 1 … 200, one world each. `createStepper` on a copy of each; `beginTick(w.snapshot(), false)`; step all its voxels once in index order, on the other copy in reverse. The sets of voxels that are rock, and which rock, are equal.
+- `'two orders of one step give the same rock'`: a 6 × 1 × 6 floor with lava of every kind (endless at levels 0, 2, 4, 6, small at 0 … 7, each also falling) and water in a chequered pattern, from the generator `s = (Math.imul(s, 1664525) + 1013904223) >>> 0`, seeds 1 … 200, one world each. `createStepper` on a copy of each; `beginTick(w.snapshot(), false)`; step all its voxels once in index order, on the other copy in reverse. The sets of voxels that are rock, and which rock, are equal.
 - `'a refused commit gives lavaHardened back'`: `bucketPair()` over the staged world of Task 36's refused-commit test; right after the refusal 0, at rest 8.
 - `'hardened over a spring: its rock dug, the spring runs again'`: `(OBSIDIAN << 8)` over a generated spring's own voxel, broken by a click: `LAVA_SOURCE` again.
 
@@ -3351,7 +3369,7 @@ describe('mode \'pour\' (S §7.6)', () => {
 Write the third test out with those values. Then:
   - `zeroAlloc.test.ts` / `raycast.test.ts` :198: `'pour'` allocates nothing.
   - `interaction.test.ts`: lava bucket into air → `value` 160; into a voxel holding water of any level → 160 over it; into a voxel holding lava of any kind → null; into a ladder → null, as today; water bucket into water → null; water bucket into a lava voxel (the eye in lava) → `BUCKET_WATER`.
-  - `simEdits.test.ts`: `'a lava bucket writes small lava'`: the entry is 160; `'into lava it changes nothing'`: `prev` equal to `next`. The gather case at :1852: small lava 3/8 aimed with 2/8 and 6/8 beside it: `eighths` 8, the last one left with 3/8 as `packFluid(FLUID_LAVA, 5, false, false, true)`; small water among them is never taken by a take on lava, nor lava by a take on water; endless lava is never walked through.
+  - `simEdits.test.ts`: `'a lava bucket writes small lava'`: the entry is 160; `'into lava it changes nothing'`: `prev` equal to `next`. The gather case at :1852: small lava 3/8 aimed with 2/8 at W and 6/8 at E (the walk takes W first): `eighths` 8, the last one left with 3/8 as `packFluid(FLUID_LAVA, 5, false, false, true)`; small water among them is never taken by a take on lava, nor lava by a take on water; endless lava is never walked through. `'a poured lava bucket at rest'`: S §9.4's seven cells (2 in the middle, 1 in W, E, N, S and the second cells W and E): `eighths` 8 aimed at the middle, 7 at W and at E, 6 at N and at S, 4 at an outer cell (S §7.6).
   - `worldPage.test.ts`, queue: `'a full bucket pours on top of a pool, not at its floor'` (the frame's hit is the floor; the edit is at the voxel above the lava's top); `'lava that is not shown yet is passed'` (`read` masks it, `edits` does not: the edit is at the floor); `'a stone placed over a pool still goes to the floor'` (only buckets use the new ray); `'the empty bucket still casts \'fluid\''`.
   - `worldPage.test.ts`, history: undo of a lava bucket (a click step): with the voxel now `(AIR << 8) | lavaByte(6, false, true)` the notice is `LAVA_MOVED_UNDO`; with `OBSIDIAN << 8` it is `TURNED_TO_ROCK_UNDO`; nothing is written in either case.
   - `bucketSlot.test.ts`: `afterTake({ tool: 'emptyBucket' }, FLUID_LAVA, 8)` is `{ fluid: 'lava', once: true }`; with 7 eighths null; `afterPour({ fluid: 'lava', once: true })` is `{ tool: 'emptyBucket' }`; `afterPour({ fluid: 'lava' })` is null.
@@ -3398,6 +3416,7 @@ Spec: S §15. F1 says: after an edit the fluids move, come to rest and keep thei
 | `contactGroup` | Task 39's | the block above one meeting voxel broken |
 
 A cut is one edit step whose edits are what `cutBoxOf` would send. `runScenario` applies a step's edits one by one, so a scenario's cut and paste steps need a mark: `SimScenario.cuts?: ReadonlyMap<number, ScenarioBox>`, by step number, applied through `cutBoxOf` in place of the step's edits. The slab of `lavaPaste` goes edit by edit: nothing ticks in between. `runScenario(s, maxTicks, o: { drying?: Drying } = {})` passes `drying` to `createScenarioSim`; with it, a step is at rest when nothing is pending **and** `nextTimer()` is −1. `ScenarioRun` gains `evaporated: number`. Without `cuts` and `drying` it runs as before: `simHarness.test.ts` and `fluidSim.metric.ts` stay green unedited.
+Every fixture runs with `SCENARIO_REST_MAX`, not `rest()`'s 2,000 ticks: by the model `smallPoolOpened` takes about 6,700 ticks and 25,000 evaluations, `lavaPaste` about 960 and `lavaBucket` 180. In `lavaAndDrying` each fluid reaches 2 cells, so one dry cell stays between them: do not put the two nearer than 6 blocks. No real pool becomes a fixture: 5 of the 52 that Task 7 read would pass 20,000 ticks (S §9.4).
 
 - [ ] **Step 2: The failing metric.** In `lavaSim.metric.ts` one `metricTest('F1', ['lavaTickLogDiffs', 'lavaVolumeDrift', 'lavaReturnMismatch', 'lavaRestTicks', 'lavaRestState', 'contactsLeft'], …, 600_000, { outName: 'F1.lava' })` and one `metricTest('F3', ['lavaIdleTicks', 'lavaIdleDiffEntries', 'lavaTicksOutsideFront'], …, 600_000, { outName: 'F3.lava' })`. On fast the file stays a skipped test, as Task 20 left it.
   - `lavaTickLogDiffs`: every fixture run twice from fresh worlds; the log entries that differ, position by position, plus the difference in length.
@@ -3414,6 +3433,7 @@ A cut is one edit step whose edits are what `cutBoxOf` would send. `runScenario`
   2. `naturalContact(run)`: the first voxel of the window, in the order cz, cx, index in the column, that holds generated lava in air with generated water beside or above it. No such voxel → the test fails with that message.
   3. A box of 5 × 5 × 5 around it is cut (`still`, `tool`) and the world runs to rest; the cut is undone through `run.edit` with the step's entries (`tool`, `expect` the entries after, `generatedExpect` where there was none): **accepted**, every voxel of the box as before the cut. Then rest again **(Review Focus 5, on real terrain)**.
   4. The same box copied and pasted (`still`, `tool`) onto dry air 24 blocks higher or the first height where the box is dry air with a block of dry air around it, run to rest, undone, redone, run to rest: each accepted.
+  Each "run to rest" here stops at `SCENARIO_REST_MAX` ticks and then fails with the count of what is pending **(plan)**: the model gives 11,040 at most for real pools 2 deep or less, as the small ones that touch water here are. A run that passes it is a STOP with its figures, not a higher limit.
   5. The block beside the contact is broken by a click and the world runs to rest. `contactsLeft` over the fluid connected to the edited voxels (`fluidComponent`) is 0. `auditRest` for lava is read here.
 
 - [ ] **Step 4: `auditRest` for lava.** The new last parameter replaces `FLUID_WATER` at each place it is named: `openSources(…)[type === FLUID_LAVA ? 'lava' : 'water']`, `sparseSettle(type, …)`, the `through` test (a voxel holding the other fluid is shut), and the tests of the voxel's own fluid. Its tests are in `test/unit/fluidSim.test.ts` (near :2904, with the helper `runOf(w)`): add `'auditRest reads lava'`: on `endlessPlane()`'s world after one more `generate()`, so that its flows stand, `{ ...NONE, refVoxels: 25 }` (the source and its 24 flow voxels); with the voxel (1, 1, 0) written dry, `stoppedShort` is 1 or more and `sourceless` 0; the same calls without the type still read water (`refVoxels` 0).
@@ -3495,13 +3515,13 @@ expect.soft(r.rock, 'rock made in the run').toBeGreaterThan(0);
 
 Spec: S §9.6, S §14. Lava gives light 15, so a front that enters a dark cave changes light in every voxel it reaches. What that costs in a tick has never been measured.
 
-**The figure:** the time of one tick with its relight, p50, p95 and p99 in ms, for two cases:
+**The figure:** the time of one tick with its relight, p50, p95 and p99 in ms, taken twice, over every busy tick and over the ticks that commit a write of lava. The larger p95 decides: small lava ends in a long, quiet tail that would hide the front in the first (S §9.6). Two cases:
 - `sim.lavaFront`: small and endless lava run out into a dark cave;
 - `sim.lavaContact`: a contact group turns to rock.
 
 **What each outcome changes**
 
-| p95 of the worse case | Then |
+| The larger p95 of the worse case | Then |
 |---|---|
 | 4 ms or less | nothing is changed; the figures are written down |
 | above 4 ms | the writes of one lava step are committed over its 5 ticks (Step 4), and it is read again |
@@ -3513,7 +3533,7 @@ Spec: S §9.6, S §14. Lava gives light 15, so a front that enters a dark cave c
 
 **Interfaces:**
 - Consumes: `storeSimRunOf`, `DT1_LAVA_REGION`, `naturalContact`, the edit at tick 0 of `DT1_LAVA`; `access.reserve()`, `access.takeCommitted(): { relightMs, groups, … }`; the way `busyTick` in the same file times `sim.tick(access.reserve())`.
-- Produces: `test/metrics/.out/lava.bench.json`: `{ front: Row, contact: Row }`, `Row = { ticks, p50, p95, p99, max, relightP95, groupsMax, writesMax }`. No row of `BENCH_ROWS`, no gate, nothing in the gated Chrome script.
+- Produces: `test/metrics/.out/lava.bench.json`: `{ front: Row, contact: Row }`, `Row = { ticks, p50, p95, p99, max, relightP95, groupsMax, writesMax, lava: { ticks, p50, p95, p99 } }`, `lava` over the ticks that commit a write of lava. No row of `BENCH_ROWS`, no gate, nothing in the gated Chrome script.
 
 - [ ] **Step 1: The rows.** `test('sim.lavaFront and sim.lavaContact: a tick with its relight (recorded, SP7e S §9.6)', …)`, skipped unless `LAVA_BENCH=1` **(plan: a full bench run must not grow)**. Front: from a fresh run, first dig a dark room by one `still` batch of air, 12 × 4 × 12, in solid rock beside a standing lava voxel of the window (the first place in the order cz, cx, index), and run to rest; then break the block between. Contact: a fresh run, the block beside `naturalContact` broken. Time each tick with at least one update until rest, at most 1,200 ticks, `takeCommitted()` outside the time. Three fresh runs of each; pool the ticks. Assert only that each case had at least 50 busy ticks and, for the front, at least one write of lava in each of 5 different lava steps; for the contact, that rock was made. Fewer than 50 for the contact is not a failure: print the number and pool 10 runs.
 
@@ -4015,7 +4035,7 @@ export type Sp7eReading = { readonly atS: number } & (
 | `currentFall` | 6 | inside `springFall`'s falling column: x −652.5, z −112.5, feet at y 102 (the generated column holds falling water at (−653, 85 … 104, −113); a lake's surface is near y 87) | none | `feet` `'down'` |
 | `currentRiver` | 6 | T7, a river | none | `feet` `'no'` |
 | `lavaEndless` | 7 | T7 | bank voxel to air at 0, stone at 10; cut a 3 × 2 × 3 box from the pool at 40 | at 9, lava outside the bank; at 35, none; at 41, the box lava, `asBefore` |
-| `lavaSmall` | 8 | T7 | bank voxel to air at 0 | at 60, fewer eighths in the pool, and `smallLava` ≥ 1 left on the floor |
+| `lavaSmall` | 8 | T7 | bank voxel to air at 0 | at 60, fewer eighths in the pool, and `smallLava` ≥ 1 left on the floor. It still moves then: by the model 72 % is left after 1 minute, 28 % after 10, and it rests after about 15 with 21 % |
 | `lavaBucket` | 9 | T7, seen from above | a full water bucket on the pool's surface at 0 | at 5, state 65 where the lava's top was, water above it |
 | `contacts` | 10 | seed 42, x 96-191, z 0-95: the group of the voxel that `naturalContact` gives (Task 44; its coordinates go into the file) | one stone beside the group, broken again, at 0 and 1 | at 30, rock (states 1, 29 or 65) in the group, and no lava with water beside, above or below it |
 | `lavaFall` | 11 | T7 | the spring's outlet closed at 0 and opened at 2 | at 30, stone (1) under the fall in the water with lava on it, and cobblestone (29) where water touches lava's side |
@@ -4120,7 +4140,7 @@ The master and seven earlier specs describe behaviour this sub-project changed. 
 | Where | It must say |
 |---|---|
 | §2.7, wherever the save's version is listed | schema 7; `lavaSim: 1`; an open and an import both write 7; export files at version 2 |
-| §4.11 | lava's own rule (step 2, last level 6, every sixth step; small lava falls and shares, no search); water of 1/8 and 2/8 at rest dries, in place of "layers of 1/8 kept"; the three reactions; the cap is 256 a tick, not "8,192 to start"; paste, cut and move wake fluids; offsets from multiples of 30; an Apply drops the ticks when it starts |
+| §4.11 | lava's own rule (step 2, last level 6, every sixth step; small lava falls and shares by eighths, no search); water of 1/8 and 2/8 at rest dries, in place of "layers of 1/8 kept"; the three reactions; the cap is 256 a tick, not "8,192 to start"; paste, cut and move wake fluids; offsets from multiples of 30; an Apply drops the ticks when it starts |
 | §4.12 | pipeline step 2 no longer says "schedule none until SP7e"; a move's source; the undo of a tool's step; lava from a bucket is small; the empty bucket fills at endless water or lava and does not drain it; water washes torches away |
 | §6.4 | the 12 new rows: `F1.dryRest`, `lavaTickLogDiffs`, `lavaVolumeDrift`, `lavaReturnMismatch`, `lavaRestState`, `lavaRestTicks`, `contactsLeft`; `F3.lavaIdleTicks`, `lavaIdleDiffEntries`, `lavaTicksOutsideFront`; `A2.permanenceLava`; `DT1.simLavaDiffs` |
 | D18 | bulk edits wake fluids too |
@@ -4197,6 +4217,7 @@ gh workflow run ci.yml --ref sp7e/lava-and-tools -f full=true
 - [ ] **Step 4: production.** The served bundle equals a local build of `main`, file by file. After the EC check, headful Chrome on every `SP7E_POSES` link with its actions and readings, the three `feet` ones included; `?selftest=1` 69/69 and "IndexedDB contract: 10/10 passed"; no page error. The three older worlds open with every block in place; the one at rest does not move, dry or react, its placed lava included; the running one goes on to rest; all three now say 7. The record: `docs/superpowers/specs/assets/sp7e/production-check.json`, in the form of `assets/sp7f/production-check.json`, with no name of a person in it.
 - [ ] **Step 5: STOP for the user's check in Firefox.** In Spanish, one message with the links, and for each what to do and what to see (S §20's table, 1-12 and 5b). With them:
   - link 12: one of their own older worlds; nothing moves by itself;
+  - link 8: the small pool takes about 15 minutes to come to rest. While it drains, a cell at its lip can be lava on one step and dry on the next, every 1.5 s: ask whether that blinking annoys them;
   - the check of the water-order fix (2026-12-24), still open: water seen through water while flying over a coast shows no dark patches that come and go;
   - two values that only they can judge: the push of a current, 0.014 blocks per tick each tick (range 0.007-0.020; a computer with a keyboard is needed), and how the bucket's thin film feels, which goes after about 40 s. If it still annoys them, the answer is the bucket's reach (Step 6), not another drying time;
   - `?selftest=1`: 69/69.

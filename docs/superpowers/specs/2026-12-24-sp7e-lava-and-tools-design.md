@@ -1,7 +1,7 @@
 # SP7e — Lava, and the tools meet the water (Design)
 
 Date: 2026-12-24
-Status: **Approved by the user on 2026-12-25**, with A (a), B (a) and the consequences of §3, except number 2, which the user changed: the empty bucket fills at an endless pool (U9, §7.7). Revised twice before that (four reviews; three questions from a builder who read it). Nothing is built yet.
+Status: **Approved by the user on 2026-12-25**, with A (a), B (a) and the consequences of §3, except number 2, which the user changed: the empty bucket fills at an endless pool (U9, §7.7). Number 1 follows §9.4's rule, read and confirmed the same day: small lava shares by eighths (U10). Revised twice before that (four reviews; three questions from a builder who read it). Nothing is built yet.
 Size: **L, 46-62 plan tasks, 70-95 real ones** at the ratio of the last three SPs (estimate, §17). One sub-project, one merge (the user's 1b). Branch `sp7e/lava-and-tools`, at 75bafe4a.
 
 Parent: master spec `2026-09-26-architecture-design.md` ("M"), §10's SP7e entry. Cited: `2026-11-01-sp5c-selection-tool-design.md` ("S5c"), `2026-11-17-sp7a-water-design.md` ("S7a"), `2026-11-28-sp7b-water-reveal-design.md` ("S7b"), `2026-12-04-sp7c-water-sim-design.md` ("S7c"), `2026-12-15-sp7d-water-simple-measure-design.md` ("S7d"), `2026-12-19-sp7f-water-fronts-design.md` ("S7f").
@@ -50,8 +50,8 @@ How to read the labels:
 **Lava**
 - **It moves:** one block each 1.5 seconds, six times slower than water.
 - **Huge pools never run out.** They hold about 75 % of the lava and about 55 % of its still open surface (default worlds). Open one and it pours for ever, up to 3 blocks along level ground from each landing.
-- **Small pools drain** through the hole you open. Thick lava does not level out: it leaves an uneven, glowing crust. The crust does not dry.
-- **A lava bucket** pours one block of lava, which spreads over four cells and stops.
+- **Small pools drain** through the hole you open, slowly: often for a few minutes, and the largest for much longer. Thick lava does not level out: it leaves an uneven, glowing crust. The crust does not dry.
+- **A lava bucket** pours one block of lava, which spreads over seven cells and stops.
 
 **The empty bucket fills**
 - At the sea, a river, a spring or a huge lava pool, the empty bucket becomes a full one and the pool loses nothing. At a small lake or pool it takes the block it finds, as today, and becomes full too.
@@ -79,6 +79,7 @@ How to read the labels:
 | U7 | 2026-12-24 | **Push:** falls, streams and draining water. Not the sea, not the rivers. | same message (3a) |
 | U8 | 2026-12-24 | **Thick lava.** One block each 1.5 s. Huge pools never run out (R-A' on lava bodies, by size and footprint). Small pools drain, but small lava only falls and shares with its neighbours: no drain map, an uneven crust stays and glows, it does not dry. Bucket lava is a finite amount. This knowingly amends S7b's "same model as water, slower". | "El b" |
 | U9 | 2026-12-25 | **Design approved** with the recommended options (A a, B a). **The empty bucket fills at an endless pool** of water or lava without draining it. | "Apruebo con las opciones recomendadas y que en el efecto de que el cubo vacío no recoge agua ni lava, quiero que no vacíe la piscina de agua o lava, pero que la «recoja», pasando a ser un cubo lleno" |
+| U10 | 2026-12-25 | **Small lava shares by single eighths** (§9.4). | "Perfecto, confirmo que me parece bien lo de los octavos en los lagos de lava" |
 
 ### 2.2 Proposals, shown and not objected to
 
@@ -110,18 +111,17 @@ How to read the labels:
 |---|---|---|
 | A (b) | The schema number stays 6: no guard, fixtures, pins or part L8, and the older-build lines of G7, §18 and §21 go. `lavaSim` and the export version stay. | task 13 |
 | B (b) | Rule (a) of §6.4 holds for clicks only; the spring tests of Cut and Move turn round; G3 gains an exception. | task 6 |
-| 1 | §9.4 shares by eighths. The proof and the tests' figures move with it. | task 17 |
 | 2 | §7.7. | task 9b |
 | 3, 8 | Rule (b) of §6.4 for lava: by click (3), by Cut and Move (8). | task 17 |
 | 4, 5 | The undo's table (§6.3). | task 5 |
 | 6 | Move's rows (§6.4). | task 6 |
 | 7 | The third row of §10.1. | task 18 |
 
-**Consequences that go further than what was shown.** The user accepted them on 2026-12-25, except number 2, which the user changed.
+**Consequences that go further than what was shown.** The user accepted them on 2026-12-25, except number 2, which the user changed. Number 1 is as §9.4's rule left it, which the user confirmed (U10).
 
 | # | What will happen | The other choice |
 |---|---|---|
-| 1 | **A small pool does not empty to the last block.** Lava stops flowing when two neighbours differ by a quarter of a block or less. In a pool one block deep, only the first 3 cells from the hole go down. Deeper pools leave a slope of about one block in four (by hand; task 3 of §17 measures it on real pools). | Share by eighths: 7 cells go down instead of 3. |
+| 1 | **A small pool does not empty to the last block, and it takes its time.** Lava stops flowing when two neighbours differ by an eighth of a block or less. In a pool one block deep, the lava goes down up to 7 blocks from the hole: 1/8 is left beside it, and one eighth more at each block. Deeper pools leave a slope of about one block in seven. By a model on 52 real pools, half of them rest within 2.5 minutes, nine in ten within about 14, and the slowest takes 2.3 hours (§9.4). | (the draft's) Share by quarters: only the first 3 cells go down, and the lava rests sooner. |
 | 2 | **Changed by the user (U9): the empty bucket fills at endless water and lava, and the pool stays full.** The draft had it refused, as on the sea today. | (the draft's) Refused, nothing happens. |
 | 3 | **Rock dug out beside endless lava fills with lava again**, and hardens again if water is there: Minecraft's obsidian and cobblestone "machine". | Rock over lava stays dug: a second rule beside U3's. |
 | 4 | **Undoing a move of water leaves that water twice** if it had already run away. It follows from U5. | Refuse that undo, as today. |
@@ -373,10 +373,12 @@ A full bucket stays in a hole of 1 or 2 cells.
 | Lava bucket aimed through water | replaces the water voxel at the bottom, as today. It touches water and becomes obsidian. | by §10 |
 | Water bucket on lava | 8/8 of small water on top of the lava. The lava under and beside it hardens. | by §10 |
 | Either bucket where its own fluid already is | nothing changes, as water on water today | builder's call |
-| Take from small lava | up to 8 eighths within `GATHER_RADIUS`, one undo step, as water | builder's call |
+| Take from small lava | up to 8 eighths within `GATHER_RADIUS`, one undo step, as water (note below) | builder's call |
 | Take from endless lava | the pool stays full, the bucket fills (§7.7) | the user's (U9) |
 
 Undo of a bucket is a click step: today's exact rule.
+
+**Taking a poured bucket back.** At rest it covers seven cells (§9.4, example 1). Aimed at the middle one, a take gathers all 8 eighths and the bucket fills. Aimed at a cell beside it, it gathers 7 (W, E) or 6 (N, S), and at an outer cell 4: the bucket stays empty and that lava is gone (§7.7, third row). Water poured on level ground rests in the same seven cells and already does so.
 
 ### 7.7 The empty bucket fills
 
@@ -454,37 +456,47 @@ The local rule of S7f §7.1 with lava's numbers, which the generator already use
 
 *Worked example.* A block is broken in an endless pool's bank, above a flat floor two blocks lower. At 1.5 s the hole holds 6/8. Then it falls 2 blocks (3 s) and spreads 3 blocks from the landing (4.5 s). Plugged, all of it is gone about 10 s later.
 
-### 9.4 Small lava: fall and share (U8)
+### 9.4 Small lava: fall and share (U8, U10)
 
 A voxel p holds n eighths. On lava's step, reading current values as small water does (S7c §3.4):
 1. **Fall.** The voxel below is dry and open, or small lava with m < 8: move min(n, 8 − m). It holds endless lava: all of p goes in and is counted as absorbed. It holds water: §10.
-2. **Share in quarters.** With what is left, while p holds at least 4 eighths and some side is dry and open, or small lava, holding at most (p's current volume − 4): give **2 eighths** to the emptiest such side; ties go W, E, N, S. Endless lava and water are never sides.
+2. **Share by eighths.** With what is left, while p holds at least 2 eighths and some side is dry and open, or small lava, holding at most (p's current volume − 2): give **1 eighth** to the emptiest such side; ties go W, E, N, S. Endless lava and water are never sides.
 3. Nothing else. No search for an edge, no drain map.
 
-`shareEighths` does step 2 as it is, counting in quarters. An odd eighth, which only an edited import file could bring, stays where it is.
+`shareEighths` does step 2 as it is: it is water's share. The size of a share is one constant, `LAVA_SHARE_EIGHTHS` = 1. What makes lava thick is the rest: a clock six times slower, and no search, so it holds a slope that water would leave.
 
-**Why quarters (builder's call).** Generated lava stands only at 8, 6, 4 and 2 eighths, so small lava keeps those four heights and the mesher and the look need nothing new. It is also what "thick" means: steps of a quarter block that hold.
+**Why eighths.** With coarser shares a real small pool hardly drains: the decision rule below was read, and the user confirmed its result (U10). Small lava can so stand at any of the eight heights, where generated lava has four. By reading, the fluid byte, the mesher, the light and the ghost take every level already, since water uses them all.
 
 **It conserves volume.** Every move takes from one voxel what it gives to another; whatever leaves is counted (absorbed, turned to rock).
 
 **It always comes to rest.** Order the states by: total small volume, then total height, then the sum of the squared volumes. None of the three can go below zero.
 - Being absorbed or turned to rock lowers the first.
 - A fall keeps the first and lowers the second.
-- A share keeps the first two. Giving 2 from a to b with b ≤ a − 4 changes the squares by 4(b − a) + 8, which is −8 or less.
+- A share keeps the first two. Giving 1 from a to b with b ≤ a − 2 changes the squares by 2(b − a) + 2, which is −2 or less.
 
 So each move lowers the triple, and it cannot go on for ever. A turn that is held back moves nothing, and §10.2 shows that those end too. Water needs a fourth quantity only for its drain map (the comment in `fluidSim.ts`), and lava has none.
 
-**At rest:** neighbours on one layer that could share differ by 2 eighths at most, and nothing has room below. The thinnest layer is 2/8. It stays, it glows and it does not dry.
+**At rest:** neighbours on one layer that could share differ by 1 eighth at most, and nothing has room below. The thinnest layer is 1/8. It stays, it glows and it does not dry.
 
-*Worked examples*
-1. **A bucket on level ground.** 8 → p 2, W 2, E 2, N 2, S 0. One step, 1.5 s, then rest.
-2. **A bucket on a step.** 8/8 beside a one-block drop at E. First step: W, E and N get 2 each. Second step: E's 2 fall. Now p has 2 and can give no more. Lava does not look for the edge.
-3. **A row of 8 full cells, open at one end.** At rest from the opening: 2, 4, 6, 8, 8, 8, 8, 8. Three cells went down and the rest stand.
-4. **A pool 3 × 3 × 2, a block broken in its floor's centre over a shaft.** The centre column falls and the upper layer empties. On the lower layer the 4 sides end at 2 at most and the 4 corners at 4 at most: 24 eighths or fewer of the 144 (by hand).
+*Worked examples* (by a model of the rule in the engine's order)
+1. **A bucket on level ground.** First step: p 2, W 2, E 2, N 1, S 1. Second step: W and E give 1 outward each. At rest after 3 s: p 2, and 1 in each of W, E, N, S and the second cells W and E. Seven cells.
+2. **A bucket on a step.** 8/8 beside a one-block drop at E. First step: p 2, W 2, E 2, N 1, S 1. Second step: E's 2 fall, and W gives 1 outward. Third step: p gives its last spare eighth to E, which falls one step later. At rest after 7.5 s: 5 eighths above, in p, W, W's west side, N and S, and 3 below, 1 in each cell. Lava does not look for the edge.
+3. **A row of 8 full cells, open at one end** over a shaft with room for all that leaves. At rest from the opening: 1, 2, 3, 4, 5, 6, 7, 8. Seven cells went down.
+4. **A pool 3 × 3 × 2, a block broken in its floor's centre over a shaft.** The centre column falls and the upper layer empties. On the lower layer the 4 sides end at 1 and the 4 corners at 2: 12 eighths of the 144.
 
-**Decision rule (task 3, before anything is built on it).** A throwaway model of steps 1-2 runs on at least 40 real small pools with 9 or more open voxels, opened in the bank at the lowest layer. Read the share of the volume that stays above the level of the break.
-- Median at or under 50 %: quarters stay.
-- Above: share by single eighths with water's gap of 2. The same proof holds, the thinnest layer becomes 1/8, and a one-deep pool goes down for 7 cells instead of 3.
+**How far and how long** (the same model). In a pool one block deep, a cell k blocks from the hole, counted along the two axes, rests at k eighths, up to 8. A deeper pool leaves a slope of about one block in seven. On the 52 real pools below, opened with the lava led off at the hole, the median time to rest is 2.5 minutes, the 90th percentile 14, and the longest 2.3 hours (820 voxels). The most evaluations in one step were 1,022 of the 1,280 places.
+- That it ends is shown by the proof above, not by a limit in ticks. `F1`'s 20,000 ticks (§15) hold for its fixtures, the slowest of which takes about 6,700. Five of the 52 pools would pass them, so no real pool becomes a fixture.
+- *Known effect:* a small pool's generated flow (8, 6, 4, 2) spreads on to 1/8 once touched. Untouched it stays (P3).
+- *Known effect:* while a pool drains, a cell at the lip or in the fall can be lava on one step and dry on the next. The user judges it at link 8 (§20).
+
+**Decision rule (task 3), read on 2026-12-25 and closed.** A throwaway model of steps 1-2 ran on 52 real small pools with 9 or more open voxels, opened in the bank at the lowest layer. The rule: if the median share of the volume that stays above the level of the break is over 50 % with shares of a quarter, lava shares by single eighths with water's gap of 2.
+
+| Median share that stays | The lowest layer counted | Without it |
+|---|---|---|
+| By quarters | 95 % | 68 % |
+| **By eighths** | 71 % | 19 % |
+
+Both readings were over 50 %, so the rule gave eighths. With the shaft right outside the bank they part (67 % and 31-36 % by quarters), so it went to the user, who confirmed eighths (U10).
 
 ### 9.5 The marks in the byte
 
@@ -498,7 +510,7 @@ Bit 7 (small) becomes legal on lava. Bit 6 has two meanings that collide on lava
 - Lava gives light 15 at any level. So light changes only when lava enters or leaves a voxel, not when its level changes.
 - The falls of lava springs are already revealed at 30 ticks a step (S7b). The sim starts from the shown state, and each sim write ends the reveals of its column, as for water.
 - **The cost of a lava front in light and meshes has never been measured.** No bench row covers it.
-  **Decision rule (task 20):** a recorded Node row, a tick with its relight, for a lava front in a dark cave and for a contact group. The mesh time is read once in Chrome, by hand, outside the gated script. If the tick passes 4 ms at p95, lava's writes of one step are committed over its 5 ticks, which the engine's open steps already allow.
+  **Decision rule (task 20):** a recorded Node row, a tick with its relight, for a lava front in a dark cave and for a contact group. The mesh time is read once in Chrome, by hand, outside the gated script. If the tick passes 4 ms at p95, lava's writes of one step are committed over its 5 ticks, which the engine's open steps already allow. The p95 is taken twice, over every busy tick and over the ticks that commit lava, and the larger decides: small lava's long, quiet end would hide the front in the first.
 
 ### 9.7 One cap, fair shares
 
@@ -515,13 +527,13 @@ Bit 7 (small) becomes legal on lava. Bit 6 has two meanings that collide on lava
 | What meets | Result |
 |---|---|
 | Water on one of the 4 sides or above a lava voxel; the lava **stands**: an endless source, or small lava with 4/8 or more that is not falling | the lava becomes **obsidian** |
-| The same; any other lava: flowing, falling, or a thin crust of 2/8 | the lava becomes **cobblestone** |
+| The same; any other lava: flowing, falling, or a thin crust of 3/8 or less | the lava becomes **cobblestone** |
 | Lava with water **right below** it, and none beside or above | the **water** voxel becomes **stone** |
 
 - The water beside or above stays whole. Only the voxel below the lava is lost, as in Minecraft.
 - **Stone goes by place, not by the flow rules** (builder's call). Those rules treat the sea as a wall for lava, so they never offer it a fall there; read from them, lava would lie on the water for good. The lava may be endless or small, standing or flowing. The water may be the sea.
 - Test for **touching water**, not for the contact mark: only 29 % of the lava that touches water carries it (`lava-scan-check.md`).
-- "4/8 or more" and not "exactly full" (builder's call): thick lava rarely rests at 8/8, and obsidian would almost never appear on a small pool.
+- "4/8 or more" and not "exactly full" (builder's call): thick lava rarely rests at 8/8, and obsidian would almost never appear on a small pool. By the model of §9.4, about half of the lava that moved in a drained pool rests at 4/8 or more.
 - Only fluid in air or in a `displace` state reacts, on both sides. Lava in a ladder's voxel does not destroy the ladder.
 
 ### 10.2 When, and what it reads
@@ -791,6 +803,7 @@ The user's Firefox check of the water-order fix is still open. It joins this SP'
 | Drying removes water a player wants. | Only up to 2/8; four worked basins as tests; the user knows about shallow ponds. |
 | Reload changes the order of the two fluids, or of what waits. | §9.2 and §9.7's saved age, proved by `DT1` and the flood with a reload. |
 | A hole in an endless lava pool never closes, or a dry room in one fills. | §6.4's rule (b), found from the outside in; tests with the box open, walled, and holding the whole pool. |
+| A small pool drains for minutes, one in the model for 2.3 hours: relights, and a save of its columns every 2 s meanwhile. | §9.4's proof that it ends; the shared cap; §9.6's reading of the ticks that commit lava. |
 | Lava asks for ever beside water that never comes. | §10.2: only water that would really enter holds it back, and it is woken; a case in `F1.restTicks`. |
 | Lava never gets its turn under load. | §9.2: held-back lava asks for lava's steps only; two tests. |
 | CI passes 6:00. | §16.1's order and levers. |
@@ -832,7 +845,7 @@ Each link opens at one place. "Known" places are in the repository's records. Th
 | 5b | Take with the empty bucket from the sea, pour on land, take again | the sea unchanged; the bucket full, then empty, then full | any shore, seed 42, to pick |
 | 6 | Stand in a stream and in a fall, then in a river | carried; not carried | `springFall` (−653, 105, −113), known; a river, to pick |
 | 7 | Open an endless lava pool and plug it; then cut a box from the pool | it pours, then recedes; the box is full again at once | to pick |
-| 8 | Open a small lava pool | it drains and leaves a glowing crust | to pick |
+| 8 | Open a small lava pool | it drains, over some minutes, and leaves a glowing crust | to pick |
 | 9 | Pour a water bucket on a lava pool | obsidian on top, the water above it | to pick |
 | 10 | Touch a contact group in the abyss | it turns to rock from the touch | seed 42, x 96-191, z 0-95, known window |
 | 11 | A lava spring's fall into water | stone under it with lava on top; cobblestone where water touches the lava's side | to pick |
@@ -879,7 +892,7 @@ Said so that nobody reads it as known:
 - that drying removes every film in the real sim (task 9);
 - what a paste costs with ticks (task 5);
 - that a cut in the open sea fills to the top, and how long it takes (task 6);
-- how much of a real small pool stays as crust (task 3);
+- how much of a real small pool stays as crust in the running sim, and how long it takes (§9.4's figures are a model's);
 - how long the class searches make a large cut in an endless lava pool (task 17);
 - the light and mesh cost of a lava front (task 20);
 - that quick `persist-render` holds the lava files on a slow machine (§16.1);
