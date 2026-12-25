@@ -1,7 +1,8 @@
 /**
  * The laptop's parts (SP7e spec §16.2; `test/tools/laptopParts.ts`): the conditions' texts and their order, the names a
  * run writes, the table of the parts, and `runPart` in a temporary directory with a fake probe and fake commands (no
- * process is started here).
+ * process is started here). And the pure parts of L8's tool (`olderBundle.ts`): the voxels it builds, the saved columns
+ * it reads.
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,11 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { checkConditions, closingLine, displayProblem, PARTS, resultPath, runPart, type LaptopPart, type LedgerEntry, type Probe } from '../tools/laptopParts';
 import { ASSETS, outputName, parseMeasureArgs } from '../tools/measureChrome';
+import { builtVoxels, savedColumns } from '../tools/olderBundle';
 import { MILESTONE_COMMANDS } from '../tools/select';
+import { encodeColumnDiff } from '../../src/persist/diffCodec';
+import { AIR, OBSIDIAN } from '../../src/world/blocks/index';
+import { BUCKET_LAVA, BUCKET_WATER } from '../../src/player/interaction';
 
 /** A laptop plugged in, quiet and without the CPU cap. */
 const healthy: Probe = {
@@ -232,5 +237,42 @@ describe('runPart', () => {
     expect(closingLine(none, root)).toBe(`L1 ok in 0 s: ${FIRST}.json; not written: out.json, more.json`);
     const all = run(p, 8, () => { writeOut('x', 1_000); writeFileSync(join(root, 'more.json'), 'y'); return { code: 1, output: '' }; })!;
     expect(closingLine(all, root)).toBe(`L1 RED in 0 s: ${SECOND}.json`);
+  });
+});
+
+describe('the older bundle\'s check (`olderBundle.ts`, L8)', () => {
+  test('the small lava stands closed in: obsidian below and at its four sides, set before it, and no water on any face, nor on the water\'s way down', () => {
+    const built = builtVoxels(10, 100, -20);
+    const at = new Map(built.map(([x, y, z, state, fluid], i) => [`${x},${y},${z}`, { i, state, fluid }]));
+    expect(at.size, 'each voxel once').toBe(built.length);
+    const fluids = built.filter(([, , , , fluid]) => fluid !== 0);
+    expect(fluids.map(([, , , state, fluid]) => [state, fluid])).toEqual([[AIR, BUCKET_LAVA], [AIR, BUCKET_WATER]]);
+    const [[lx, ly, lz], [wx, wy, wz]] = fluids as unknown as [[number, number, number], [number, number, number]];
+    const lava = at.get(`${lx},${ly},${lz}`)!.i;
+    for (const [dx, dy, dz] of [[0, -1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]] as const) {
+      const wall = at.get(`${lx + dx},${ly + dy},${lz + dz}`);
+      expect(wall, `${dx},${dy},${dz}`).toMatchObject({ state: OBSIDIAN, fluid: 0 });
+      expect(wall!.i, 'set before the lava').toBeLessThan(lava);
+    }
+    // The water falls straight down its own column, which passes no face of the lava and meets nothing built.
+    expect(Math.abs(wx - lx) + Math.abs(wz - lz)).toBeGreaterThan(1);
+    expect(built.filter(([x, y, z]) => x === wx && z === wz && y !== wy)).toEqual([]);
+  });
+
+  test('`savedColumns` reads one world\'s entries and pending ticks out of the stored bytes; a dense section throws', () => {
+    /** A column with `value` at one voxel per entry of `sy`, its section, as `databaseRecords` gives it. */
+    const column = (sy: readonly number[], value: number, ticks: number): string => JSON.stringify({ $bytes: 'Uint8Array', hex: Buffer.from(encodeColumnDiff(
+      { sy: Uint8Array.from(sy), idx: Uint16Array.from(sy, (_, i) => i), value: new Uint32Array(sy.length).fill(value) }, [1, 2],
+      Array.from({ length: ticks }, (_, i) => ({ packedPos: i, dueOffset: 5 })),
+    )).toString('hex') });
+    const lava = (AIR << 8) | BUCKET_LAVA;
+    const stores = (diffs: Array<[string, string]>) => ({ worlds: [], state: [], history: [], diffs, meta: [], historySteps: [] });
+    const saved = stores([
+      [JSON.stringify(['a', 1]), column([10, 11, 10], OBSIDIAN << 8, 0)], [JSON.stringify(['b', 1]), column([10], lava, 4)], [JSON.stringify(['a', 2]), column([10], lava, 2)],
+    ]);
+    expect(savedColumns(saved, 'a')).toEqual({ values: [OBSIDIAN << 8, OBSIDIAN << 8, OBSIDIAN << 8, lava], ticks: 2 });
+    expect(savedColumns(saved, 'b')).toEqual({ values: [lava], ticks: 4 });
+    expect(savedColumns(saved, 'c')).toEqual({ values: [], ticks: 0 });
+    expect(() => savedColumns(stores([[JSON.stringify(['a', 1]), column(new Array<number>(4096).fill(10), lava, 0)]]), 'a')).toThrow('a dense section');
   });
 });
