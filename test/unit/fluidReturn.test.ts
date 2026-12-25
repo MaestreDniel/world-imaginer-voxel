@@ -476,6 +476,14 @@ describe('endless lava comes back in the edit (SP7e spec §6.4)', () => {
     expect(sim.pendingCount()).toBe(0);
   });
 
+  test('the same box dry already, its walls gone: a cut over the whole place closes it, every cell lava again (S §6.4, "A limit, and a cost")', () => {
+    const { world, box } = lavaPool(false);
+    for (const p of voxels(box)) world.write(...p, DRY);
+    const sim = createScenarioSim({ name: 'cut', world, edits: [], seeds: [], meta: { box } });
+    expect(cutBoxOf(world, sim, box), 'the cells that changed').toBe(16 * 8 * 16);
+    for (const p of voxels(box)) expect([world.value(...p), world.entry(...p)]).toEqual([LAVA, NO_ENTRY]);
+  });
+
   // Until lava flows (Task 36) this pins what is true with no motion: the lava run in through the wall is that task's.
   test('the same box with walls round it is left dry; a wall broken gives that voxel its lava in its own edit', () => {
     const { world, box } = lavaPool(true);
