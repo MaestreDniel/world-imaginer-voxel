@@ -183,6 +183,41 @@ describe('resting thin water dries (SP7e spec §7)', () => {
     sim.setDisc(0, 0, 4);
     expect(sim.nextTimer(), '500 ticks were left').toBe(1105 + 500);
   });
+
+  test('a disc that moves marks the columns whose timers stop or go on for `markDirty`', () => {
+    const w = holes([[4, 4]]);
+    w.write(4, Y, 4, small(1));
+    const marked: number[] = [];
+    const sim = simOver(w, { markDirty: (keys) => { marked.push(...keys); } });
+    sim.setDisc(0, 0, 4);
+    sim.schedule(4, Y, 4, 5);
+    for (let t = 0; t < 105; t++) sim.tick();
+    marked.length = 0;
+    sim.setDisc(1, 0, 4);
+    expect(marked, 'still inside: nothing moved').toEqual([]);
+    sim.setDisc(40, 0, 4);
+    expect(marked, 'left it').toEqual([colKey(0, 0)]);
+    marked.length = 0;
+    sim.setDisc(0, 0, 4);
+    expect(marked, 'back in it').toEqual([colKey(0, 0)]);
+  });
+
+  test('a dried voxel refilled in the same step waits 600 again, not 200', () => {
+    const w = holes([[4, 4], [5, 4]]);
+    w.write(4, Y, 4, small(2));
+    w.write(5, Y, 4, small(3));
+    const sim = simOver(w);
+    sim.schedule(4, Y, 4, 5);
+    sim.schedule(5, Y, 4, 5);
+    for (let t = 0; t < 604; t++) sim.tick();
+    expect([vol(w, 4, 4), vol(w, 5, 4), sim.nextTimer()]).toEqual([2, 3, 605]);
+    // At 605 the film loses an eighth, then its neighbour, evaluated after it, gives it one.
+    sim.schedule(5, Y, 4, 1);
+    sim.tick();
+    expect([vol(w, 4, 4), vol(w, 5, 4), sim.evaporated, sim.timerCount()], 'no wait of 200 started').toEqual([2, 2, 1, 0]);
+    for (let t = 0; t < 5; t++) sim.tick();
+    expect([sim.simTick, sim.nextTimer(), sim.timerCount()], 'evaluated at 610').toEqual([610, 1210, 2]);
+  });
 });
 
 describe('the loop sleeps until the next timer (SP7e spec §7.3)', () => {
@@ -208,6 +243,39 @@ describe('the loop sleeps until the next timer (SP7e spec §7.3)', () => {
     sim.skipTo(604);
     sim.tick();
     expect([sim.simTick, sim.evaporated]).toEqual([605, 1]);
+  });
+
+  test('`skipTo` throws with a step open', () => {
+    const w = holes([[4, 4], [9, 4]]);
+    w.write(4, Y, 4, small(1));
+    w.write(9, Y, 4, small(1));
+    const sim = simOver(w, { maxUpdates: 1 });
+    sim.schedule(4, Y, 4, 5);
+    sim.schedule(9, Y, 4, 5);
+    for (let t = 0; t < 5; t++) sim.tick();
+    expect(sim.stepOpen, 'one of two evaluated').toBe(true);
+    expect(() => sim.skipTo(6)).toThrow(/a step is open/);
+    expect(sim.simTick).toBe(5);
+  });
+
+  test('`skipTo` throws after a tick threw', () => {
+    const w = holes([[4, 4], [5, 4]]);
+    w.write(4, Y, 4, small(8));
+    const sim = simOver(w, { log: () => { throw new Error('boom'); } });
+    sim.schedule(4, Y, 4, 5);
+    for (let t = 0; t < 4; t++) sim.tick();
+    expect(() => sim.tick()).toThrow('boom');
+    expect(sim.failed).toBe(true);
+    expect(() => sim.skipTo(sim.simTick + 1)).toThrow(/a tick threw before/);
+  });
+
+  test('`skipTo` is not stopped by parked entries', () => {
+    const { w, sim } = film();
+    w.unpublish(0, 0);
+    for (let t = 0; t < 5; t++) sim.tick();
+    expect([sim.parkedCount(), sim.pendingCount(), sim.nextDue()], 'looked at again each tick').toEqual([1, 0, 6]);
+    sim.skipTo(500);
+    expect([sim.simTick, sim.parkedCount()]).toEqual([500, 1]);
   });
 
   test('a lone film dries on time with no tick run while it waits', () => {
@@ -369,6 +437,30 @@ describe('timers are saved (SP7e spec §7.4)', () => {
     expect([next.timerCount(), next.nextTimer()], 'ended: it does not run').toEqual([1, -1]);
     for (let t = 0; t < 5; t++) next.tick();
     expect([vol(w, 4, 4), next.evaporated, next.timerCount()]).toEqual([0, 1, 0]);
+  });
+
+  test('a timer that ends beside a parked tick marks its column, saved with offset 0: a reload does not wait again', () => {
+    const w = holes([[4, 4]]);
+    w.write(4, Y, 4, small(1));
+    let marked: number[] = [];
+    const sim = simOver(w, { markDirty: (keys) => { marked.push(...keys); } });
+    sim.setDisc(0, 0, 4);
+    sim.schedule(4, Y, 4, 5);
+    for (let t = 0; t < 590; t++) sim.tick();
+    // The column stays inside the disc but may not tick: the film's next tick parks at its pop.
+    w.unpublish(0, 0);
+    sim.schedule(4, Y, 4, 5);
+    for (let t = 0; t < 14; t++) sim.tick();
+    expect([sim.simTick, sim.parkedCount(), sim.nextTimer()]).toEqual([604, 1, 605]);
+    marked = [];
+    sim.tick();
+    expect([sim.nextTimer(), sim.timerCount(), [...sim.timedColumns()]], 'ended, and no offset moves any more').toEqual([-1, 1, []]);
+    expect(marked, 'marked at the tick it ended').toEqual([colKey(0, 0)]);
+    expect(sim.ticksOf(0, 0)).toEqual([{ packedPos: at(4, 4), dueOffset: 0 }, { packedPos: at(4, 4) | TICK_TIMER, dueOffset: 0 }]);
+    w.publish(0, 0);
+    const next = reload(w, sim);
+    next.tick();
+    expect([vol(w, 4, 4), next.evaporated], 'its eighth goes at the first tick').toEqual([0, 1]);
   });
 
   test('outside the disc a timer is saved and loaded with its ticks left; a voxel that has one keeps it; a load marks nothing', () => {

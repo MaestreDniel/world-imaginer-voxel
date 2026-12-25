@@ -2454,13 +2454,18 @@ class Engine implements FluidSim {
     this.didx[n] = idx;
   }
 
-  /** Ends the timers of drying due by tick `t`, `simTick` + 1: each voxel's ordinary tick is due then. */
+  /**
+   * Ends the timers of drying due by tick `t`, `simTick` + 1: each voxel's ordinary tick is due then. It marks their
+   * columns itself: `schedule` marks none where the voxel's tick is parked at 0 already, and `timedColumns` does not name
+   * a column for an ended timer, so the file would keep the wait of its last save (SP7e spec §7.4).
+   */
   endTimers(t: number): void {
     if (this.timers.first === -1 || this.timers.first > t) return;
     for (const key of this.timers.endBy(t)) {
       const col = Math.floor(key / INDEX_SPAN);
       const idx = key - col * INDEX_SPAN;
       this.schedule(16 * KEY_CX(col) + (idx & 15), (idx >> 8) + Y_MIN, 16 * KEY_CZ(col) + ((idx >> 4) & 15), 1);
+      if (this.markDirty !== null) this.mark(col);
     }
   }
 
@@ -2488,6 +2493,11 @@ class Engine implements FluidSim {
     return WATER_TICKS * Math.ceil((this.tickN + wait) / WATER_TICKS) + WATER_TICKS * ((x + z) & 3);
   }
 
+  /** Whether the open step wrote the voxel of dedup key `key`. */
+  writtenInStep(key: number): boolean {
+    return this.beforeN > 0 && this.beforeTable.get(key) >= 0;
+  }
+
   /**
    * Voxel (x, y, z), of dedup key `key`, was evaluated, did not change and has no tick pending: it is at rest. Where it
    * dries it gets a timer, or, its timer ended, loses an eighth; an ended timer of one that does not dry is dropped.
@@ -2496,8 +2506,8 @@ class Engine implements FluidSim {
    */
   rests(key: number, x: number, y: number, z: number, drying: Drying): void {
     const timer = this.timers.get(key);
-    const written = this.beforeN > 0 && this.beforeTable.get(key) >= 0;
-    if (timer !== NO_TIMER && timer !== ENDED && !written) return;
+    const running = timer !== NO_TIMER && timer !== ENDED;
+    if (running && !this.writtenInStep(key)) return;
     const w = this.world;
     const v = w.value(x, y, z);
     // The generated value is read for thin water alone.
@@ -2505,7 +2515,8 @@ class Engine implements FluidSim {
       if (timer === ENDED) this.timers.cancel(key);
       return;
     }
-    if (written) {
+    // A running timer's voxel comes this far only when written.
+    if (running || this.writtenInStep(key)) {
       this.schedule(x, y, z);
       return;
     }
