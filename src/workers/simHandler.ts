@@ -78,8 +78,9 @@
  *   the ticks there by then are of edits made on the new terrain (a column takes them as soon as its 3 × 3 is back),
  *   and with none nothing moves until an edit. A pause before the first `simResume` drops nothing (no old class, and
  *   the loaded ticks wait for it). A `simResume` with no `simPause` since the last rebuilds the context and drops
- *   nothing. The loop never arms a timer before the first `simResume`, while paused, after a latch or after `stop()`, so a handler that never receives one (every user
- *   before the page posts it) runs no timer. **`view`** (§5.1, §7, D9): between ticks, the engine's disc set
+ *   nothing. The loop never arms a timer before the first `simResume`, while paused, after a latch or after `stop()`,
+ *   so a handler that never receives one (every user before the page posts it) runs no timer.
+ *   **`view`** (§5.1, §7, D9): between ticks, the engine's disc set
  *   (`setDisc`: every pending entry outside the new disc parks at once with its remaining delay, and every entry popped
  *   outside it parks, so no tick writes outside the disc's 3 × 3, the page's `simHoldSet`), the loop woken (parked ticks
  *   may now lie inside it), then `viewed {seq}` at once, after any pending `ticked` (D23): the page releases the holds
