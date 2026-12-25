@@ -2301,7 +2301,8 @@ const U2_MOVED_LEAVES = 20;
  * (ties by first path ascending), each to the least-loaded part (ties to the lower k). More parts than units throws.
  * Three parts are a case of their own (SP7e spec §16.1): two CI jobs hold the halves, and only the one with 1/2 is over
  * its time, while the third has room for a few leaves, not for an equal share. So part 0 is 0/2 as it is, part 2 is
- * `U2_MOVED_LEAVES` leaves of 1/2 at even ranks of its non-island leaves by cost, and part 1 is what 1/2 keeps.
+ * `U2_MOVED_LEAVES` leaves of 1/2 at even ranks of its non-island leaves by cost, the cheapest and the costliest among
+ * them (one leaf holds almost half of 1/2's cost: a rule that skips it moves almost no time), and part 1 is what 1/2 keeps.
  */
 export function u2PartLeaves(n: number, cost: Readonly<Record<string, number>> = U2_COST): readonly (readonly string[])[] {
   if (!(n >= 1) || n !== (n | 0)) throw new Error(`u2PartLeaves: ${n} parts`);
@@ -2314,7 +2315,7 @@ export function u2PartLeaves(n: number, cost: Readonly<Record<string, number>> =
     const [first, second] = u2PartLeaves(2, cost) as [readonly string[], readonly string[]];
     const byCost = second.filter((p) => !isIslandLeaf(p)).sort((a, b) => (costOf(a) - costOf(b)) || (a < b ? -1 : a > b ? 1 : 0));
     if (byCost.length < U2_MOVED_LEAVES) throw new Error(`u2PartLeaves: 3 parts need ${U2_MOVED_LEAVES} leaves in part 1/2`);
-    const moved = new Set(Array.from({ length: U2_MOVED_LEAVES }, (_, i) => byCost[Math.floor(((i + 0.5) * byCost.length) / U2_MOVED_LEAVES)]!));
+    const moved = new Set(Array.from({ length: U2_MOVED_LEAVES }, (_, i) => byCost[Math.round((i * (byCost.length - 1)) / (U2_MOVED_LEAVES - 1))]!));
     return [first, second.filter((p) => !moved.has(p)), second.filter((p) => moved.has(p))];
   }
   const islands = paths.filter(isIslandLeaf);

@@ -96,12 +96,15 @@ describe('u2PartLeaves (SP7c spec §1, lever 1)', () => {
     expect(() => u2PartLeaves(units + 1)).toThrow(`u2PartLeaves: ${units + 1} parts for ${units} units`);
   });
 
-  test('three parts: 0/2 as it is, and twenty leaves out of 1/2, spread over its costs (SP7e spec §16.1)', () => {
+  test('three parts: 0/2 as it is, and twenty leaves out of 1/2, from its cheapest to its costliest (SP7e spec §16.1)', () => {
     const [a, b] = u2PartLeaves(2) as [readonly string[], readonly string[]];
     const three = u2PartLeaves(3);
     const byCost = b.filter((p) => !isIslandLeaf(p)).sort((p, q) => U2_LEAF_COST[p]! - U2_LEAF_COST[q]! || (p < q ? -1 : 1));
-    const moved = new Set(Array.from({ length: 20 }, (_, i) => byCost[Math.floor(((i + 0.5) * byCost.length) / 20)]!));
+    const moved = new Set(Array.from({ length: 20 }, (_, i) => byCost[Math.round((i * (byCost.length - 1)) / 19)]!));
     expect(moved.size).toBe(20);
+    // The costliest leaf holds almost half of 1/2's cost: without it the move saves next to nothing (Task 6's review).
+    expect(moved).toContain(byCost.at(-1)!);
+    expect(sum(three[1]!)).toBeLessThan(0.5 * sum(b));
     expect(three).toEqual([a, b.filter((p) => !moved.has(p)), b.filter((p) => moved.has(p))]);
   });
 
