@@ -813,7 +813,8 @@ describe('the selection (SP7d §7.1, D22)', () => {
     // The metric files that dump regions, each with the call that does it: `genRegion` with `cache: true`, or through a
     // harness that caches (caveSites.ts' measured regions; simScenarios.ts' store runs, cached by default). The others
     // generate without the region cache (terrain's T4 and light's regions with `cache: false`, edit's, clipboard's and
-    // persist's with none) or in an in-process pool (apply, stream).
+    // persist's with none) or in an in-process pool (apply, stream). edit's recorded reads do dump, through undoRun.ts
+    // and pasteRun.ts, but no shard runs them (`READ_EDIT`).
     const DUMPS = ['caves', 'region', 'render', 'dt1Sim', 'fluidSim', 'fluidSimF2'].map((n) => `test/metrics/${n}.metric.ts`);
     for (const f of onDiskMetrics) {
       const text = readFileSync(`${ROOT}${f}`, 'utf8').replace(/^\s*(\*|\/\/).*$/gm, '');
