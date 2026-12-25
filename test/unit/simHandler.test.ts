@@ -1492,72 +1492,70 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
 
   /**
    * One bucket poured over three walled cells of `rock` in `t`'s engine, at 0 ms: it rests at 3, 3 and 2 eighths, so
-   * one film waits for its timer and nothing else is due. `lay` writes through a handler that never ticks, `restore`
-   * puts the rock back.
+   * one film waits for its timer and nothing else is due. `body` runs then, with the middle cell; after it, or after a
+   * failure anywhere, `t`'s handler is stopped and the rock put back, the voxel beside the three (x + 2) included, so
+   * one red test leaves the shared store as it was for the next.
    */
-  const pouredFilm = (t: ReturnType<typeof fresh>) => {
+  const pouredFilm = async (t: ReturnType<typeof fresh>, body: (at: readonly [number, number, number]) => void | Promise<void>): Promise<void> => {
     const [x, y, z] = rock();
-    const cells = [x - 1, x, x + 1].map((cx) => ({ cx, was: valueAt(store, cx, y, z) }));
+    const row = [x - 1, x, x + 1, x + 2].map((cx) => ({ cx, was: valueAt(store, cx, y, z) }));
+    const cells = row.slice(0, 3);
     const still = createMemorySimHandler();
     expect(call(still, { type: 'attach', handles: store.handles(), thread: 15 }).msg).toEqual({ type: 'attached' });
     const lay = (...es: unknown[]): void => { expect((call(still, edits(...es)).msg as EditedMsg).refused).toBeNull(); };
-    lay(...cells.map(({ cx, was }) => set(cx, y, z, val(AIR), was)));
-    t.send(resume);
-    t.send(edits(set(x, y, z, val(AIR, WATER_SOURCE | FLUID_FINITE), val(AIR))));
-    expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
-    t.clock.advance(5000);
-    expect(cells.map(({ cx }) => volumeOf(store.fluidAt(cx, y, z))).sort()).toEqual([2, 3, 3]);
-    expect([t.sim.nextDue(), t.sim.timerCount(), t.clock.pending], 'asleep until the timer').toEqual([-1, 1, 1]);
-    expect(t.sim.simTick, 'no tick runs in the sleep').toBeLessThan(100);
-    return {
-      at: [x, y, z] as const,
-      lay,
-      restore: (): void => {
-        lay(...cells.map(({ cx, was }) => set(cx, y, z, was, valueAt(store, cx, y, z))));
-        still.drain();
-      },
-    };
+    try {
+      lay(...cells.map(({ cx, was }) => set(cx, y, z, val(AIR), was)));
+      t.send(resume);
+      t.send(edits(set(x, y, z, val(AIR, WATER_SOURCE | FLUID_FINITE), val(AIR))));
+      expect((t.got.at(-1) as EditedMsg).refused).toBeNull();
+      t.clock.advance(5000);
+      expect(cells.map(({ cx }) => volumeOf(store.fluidAt(cx, y, z))).sort()).toEqual([2, 3, 3]);
+      expect([t.sim.nextDue(), t.sim.timerCount(), t.clock.pending], 'asleep until the timer').toEqual([-1, 1, 1]);
+      expect(t.sim.simTick, 'no tick runs in the sleep').toBeLessThan(100);
+      await body([x, y, z]);
+    } finally {
+      t.handler.stop();
+      const changed = row.filter(({ cx, was }) => valueAt(store, cx, y, z) !== was);
+      if (changed.length > 0) lay(...changed.map(({ cx, was }) => set(cx, y, z, was, valueAt(store, cx, y, z))));
+      still.drain();
+    }
   };
 
-  test('an edit in a film\'s sleep schedules from the tick the clock shows, not from the one the film came to rest at (SP7e spec §7.3)', () => {
+  test('an edit in a film\'s sleep schedules from the tick the clock shows, not from the one the film came to rest at (SP7e spec §7.3)', async () => {
     const t = fresh();
-    const { at: [x, y, z], restore: putRockBack, lay } = pouredFilm(t);
-    t.clock.advance(100 * 50 + 20);
-    const shown = Math.floor(t.clock.now() / 50);
-    const beside = valueAt(store, x + 2, y, z);
-    t.send(edits(set(x + 2, y, z, val(OAK_PLANKS), beside)));
-    const r = t.got.at(-1) as EditedMsg;
-    expect([r.refused, r.pending]).toEqual([null, 7]);
-    expect(t.sim.simTick).toBe(shown);
-    expect(t.sim.nextDue()).toBeGreaterThan(shown);
-    expect(t.sim.nextDue()).toBeLessThanOrEqual(shown + REVEAL_TICKS_WATER);
-    t.handler.stop();
-    lay(set(x + 2, y, z, beside, val(OAK_PLANKS)));
-    putRockBack();
+    await pouredFilm(t, ([x, y, z]) => {
+      t.clock.advance(100 * 50 + 20);
+      const shown = Math.floor(t.clock.now() / 50);
+      t.send(edits(set(x + 2, y, z, val(OAK_PLANKS), valueAt(store, x + 2, y, z))));
+      const r = t.got.at(-1) as EditedMsg;
+      expect([r.refused, r.pending]).toEqual([null, 7]);
+      expect(t.sim.simTick).toBe(shown);
+      expect(t.sim.nextDue()).toBeGreaterThan(shown);
+      expect(t.sim.nextDue()).toBeLessThanOrEqual(shown + REVEAL_TICKS_WATER);
+    });
   });
 
   test('a `view` and a flush in a film\'s sleep read the tick the clock shows: the timer stands still with what is left of it (SP7e spec §7.3)', async () => {
     const t = fresh();
     t.send(loadMsg(1, 'wt18', { flushSeq: 0 }));
     await vi.waitFor(() => expect(t.got.map((m) => m.type)).toEqual(['loaded']), { timeout: 2000 });
-    const { restore: putRockBack } = pouredFilm(t);
-    const shown = (): number => Math.floor(t.clock.now() / 50);
-    const ends = t.sim.nextTimer();
-    t.clock.advance(100 * 50 + 20);
-    t.send({ type: 'flush', id: 2, state: { ...stateOf('wt18'), flushSeq: 0 }, history: null });
-    expect(t.sim.simTick, 'the flush').toBe(shown());
-    await vi.waitFor(() => expect(t.got.at(-1)!.type).toBe('flushed'), { timeout: 2000 });
-    t.clock.advance(100 * 50);
-    const left = ends - shown();
-    t.send({ type: 'view', seq: 1, cx: C[0] + 40, cz: C[1], simDistance: 2 });
-    expect(t.sim.simTick, 'the view').toBe(shown());
-    expect([t.sim.nextTimer(), t.sim.timerCount(), t.clock.pending], 'outside: nothing to wait for').toEqual([-1, 1, 0]);
-    t.clock.advance(5000);
-    t.send({ type: 'view', seq: 2, cx: C[0], cz: C[1], simDistance: 2 });
-    expect(t.sim.nextTimer() - t.sim.simTick).toBe(left);
-    expect(t.clock.pending).toBe(1);
-    t.handler.stop();
-    putRockBack();
+    await pouredFilm(t, async () => {
+      const shown = (): number => Math.floor(t.clock.now() / 50);
+      const ends = t.sim.nextTimer();
+      t.clock.advance(100 * 50 + 20);
+      t.send({ type: 'flush', id: 2, state: { ...stateOf('wt18'), flushSeq: 0 }, history: null });
+      expect(t.sim.simTick, 'the flush').toBe(shown());
+      await vi.waitFor(() => expect(t.got.at(-1)!.type).toBe('flushed'), { timeout: 2000 });
+      t.clock.advance(100 * 50);
+      const left = ends - shown();
+      t.send({ type: 'view', seq: 1, cx: C[0] + 40, cz: C[1], simDistance: 2 });
+      expect(t.sim.simTick, 'the view').toBe(shown());
+      expect([t.sim.nextTimer(), t.sim.timerCount(), t.clock.pending], 'outside: nothing to wait for').toEqual([-1, 1, 0]);
+      t.clock.advance(5000);
+      t.send({ type: 'view', seq: 2, cx: C[0], cz: C[1], simDistance: 2 });
+      expect(t.sim.nextTimer() - t.sim.simTick).toBe(left);
+      expect(t.clock.pending).toBe(1);
+    });
   });
 
   test('two flushes 40 ticks apart with only a film waiting write its column twice, the timer\'s offset 40 lower (SP7e spec §7.4)', async () => {
@@ -1565,23 +1563,37 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     const t = fresh(kv);
     t.send(loadMsg(1, 'wt19', { flushSeq: 0 }));
     await vi.waitFor(() => expect(t.got.map((m) => m.type)).toEqual(['loaded']), { timeout: 2000 });
-    const { restore: putRockBack } = pouredFilm(t);
-    /** Flushes: the columns written, and C's stored records. */
-    const flushed = async (id: number): Promise<{ columns: number; ticks: readonly FluidTick[] }> => {
-      t.send({ type: 'flush', id, state: { ...stateOf('wt19'), flushSeq: 0 }, history: null });
-      await vi.waitFor(() => expect(t.got.at(-1)).toMatchObject({ type: 'flushed', id, ok: true }), { timeout: 2000 });
-      const stored = kv.dump('diffs') as Array<[readonly [string, number], Uint8Array]>;
-      const bytes = stored.find(([k]) => k[0] === 'wt19' && k[1] === colKey(...C))![1];
-      return { columns: (t.got.at(-1) as FlushedMsg & { ok: true }).columns, ticks: decodeColumnDiff(bytes, todayStateTable().length).ticks };
-    };
-    const first = await flushed(2);
-    expect(first.ticks.map((k) => k.packedPos >= TICK_TIMER), 'the film\'s timer alone').toEqual([true]);
-    t.clock.advance(40 * 50);
-    const second = await flushed(3);
-    expect(second.columns, 'C alone').toBe(1);
-    expect(second.ticks).toEqual(first.ticks.map((k) => ({ ...k, dueOffset: k.dueOffset - 40 })));
-    t.handler.stop();
-    putRockBack();
+    await pouredFilm(t, async () => {
+      /** Flushes: the columns written, and C's stored records. */
+      const flushed = async (id: number): Promise<{ columns: number; ticks: readonly FluidTick[] }> => {
+        t.send({ type: 'flush', id, state: { ...stateOf('wt19'), flushSeq: 0 }, history: null });
+        await vi.waitFor(() => expect(t.got.at(-1)).toMatchObject({ type: 'flushed', id, ok: true }), { timeout: 2000 });
+        const stored = kv.dump('diffs') as Array<[readonly [string, number], Uint8Array]>;
+        const bytes = stored.find(([k]) => k[0] === 'wt19' && k[1] === colKey(...C))![1];
+        return { columns: (t.got.at(-1) as FlushedMsg & { ok: true }).columns, ticks: decodeColumnDiff(bytes, todayStateTable().length).ticks };
+      };
+      const first = await flushed(2);
+      expect(first.ticks.map((k) => k.packedPos >= TICK_TIMER), 'the film\'s timer alone').toEqual([true]);
+      t.clock.advance(40 * 50);
+      const second = await flushed(3);
+      expect(second.columns, 'C alone').toBe(1);
+      expect(second.ticks).toEqual(first.ticks.map((k) => ({ ...k, dueOffset: k.dueOffset - 40 })));
+    });
+  });
+
+  test('a load in a film\'s sleep counts its timers from the tick the clock shows (SP7e spec §7.4)', async () => {
+    const kv = createMemoryKV();
+    // A timer of another column, 50 ticks from its end at the save.
+    await seedTicks(kv, 'wt70', [[C[0] + 1, C[1], diffOf([]), [{ packedPos: 5 | TICK_TIMER, dueOffset: 50 }], GEN]]);
+    const t = fresh(kv);
+    await pouredFilm(t, async () => {
+      t.clock.advance(100 * 50 + 20);
+      const shown = Math.floor(t.clock.now() / 50);
+      t.send(loadMsg(1, 'wt70'));
+      await vi.waitFor(() => expect(t.got.at(-1)!.type).toBe('loaded'), { timeout: 2000 });
+      expect(t.sim.simTick).toBe(shown);
+      expect(t.sim.nextTimer()).toBe(shown - (shown % REVEAL_TICKS_WATER) + 50);
+    });
   });
 
   test('ticked is posted at most every SIM_POST_MS', () => {

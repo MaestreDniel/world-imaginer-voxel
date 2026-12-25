@@ -4,8 +4,8 @@
  */
 
 /**
- * Rule R-A′'s size test (SP7d spec §9.1, D11): a generated water body whose connection search counted more than this
- * many voxels is permanent (strictly greater: a 1,000-voxel body that fits its footprint stays finite).
+ * Rule R-A′'s size test (SP7d spec §9.1, D11): a generated body of water or of lava whose connection search counted more
+ * than this many voxels is permanent (strictly greater: a 1,000-voxel body that fits its footprint stays finite).
  */
 export const PERMANENT_BODY_VOXELS = 1000;
 

@@ -37,13 +37,14 @@
  * - **Waking** (SP7f spec §7.4; `localFlow.ts`' `wakeSet`). A drop search reads up to 4 blocks away, so what lets fluid
  *   through at a voxel, or a source that stands there, decides offers made far from it. Where one of the two changes, the
  *   write also schedules the sides of the water whose search reads the voxel: `put` when a proto source starts or stops
- *   standing (the only block the stepper changes, below, lets fluid through before and after), `FluidSim.editedBatch`
- *   for edits, which wake nothing where no fluid is near (`wake.ts`, SP7e spec §6.2). Straight into the heap, so a save
- *   holds it.
+ *   standing, `FluidSim.editedBatch` for edits, which wake nothing where no fluid is near (`wake.ts`, SP7e spec §6.2).
+ *   Straight into the heap, so a save holds it. `put` need not ask what the voxel lets through: the stepper changes no
+ *   block but a torch, into air ("What gives way", below), and both let fluid through.
  * - **What gives way** (SP7e spec §6.5; `withFluid`). Every fluid written goes through `withFluid`: a `displace` state (a
  *   torch) becomes air in the same write, a `hold` one (a ladder) stays, waterlogged.
  * - **Drying** (SP7e spec §7; `dries`, `DryTimers`). Small water that a player let loose and that rests at 1/8 or 2/8
- *   dries: an evaluation that changes nothing, on a voxel with no tick pending, starts a timer of `restTicks`; the timer
+ *   dries: an evaluation that changes nothing, on a voxel with no tick pending, starts a timer of `restTicks`; a voxel
+ *   written earlier in the same step is evaluated once more, at the next step, before its timer starts. The timer
  *   ended, an ordinary tick takes one eighth (`Stepper.evaporate`, counted in `evaporated`), and one that is left waits
  *   `stepTicks` more. A timer ends on the 5-tick grid, plus 0, 5, 10 or 15 ticks by `(x + z) & 3`, so a wide film does
  *   not end in one tick. An ended timer stays in the table until the write that takes the eighth is committed, so a
@@ -246,9 +247,9 @@
  *   ticks since then, in which nothing is due, and then runs on as the uninterrupted engine on the same 5-tick grid
  *   (§8.1, §10; DT1's reload leg, `fluidSim.test.ts`' reload cases). An entry re-queued since the last tick is the one
  *   exception to the order: it reloads due at the next tick, in that tick's key order, where it ran first.
- * - **A terrain Apply** (§8.3, D27, D40): `dropAllTicks()` empties the heap, its dedup map, every parked list and the
- *   drain maps (the stepper's `dropAll`: grids read from protos the Apply regenerates), and returns the colKeys that
- *   held ticks, so the handler's next flush rewrites them without.
+ * - **A terrain Apply** (§8.3, D27, D40): `dropAllTicks()` empties the heap, its dedup map, every parked list, the
+ *   timers of drying and the drain maps (the stepper's `dropAll`: grids read from protos the Apply regenerates), and
+ *   returns the colKeys that held ticks or timers, so the handler's next flush rewrites them without.
  * - **The loop** (§4.4, `createSimLoop`): on an injected `SimClock` (`sim/` reads no clock), a tick every 50 ms while
  *   `nextDue()` ≠ −1, drift-corrected; a wake that fell behind runs at most `SIM_CATCHUP_TICKS` ticks and drops the
  *   backlog (sim time slows, no burst); `effectiveTps` the ticks of the last 2,000 ms ÷ 2. With only timers of drying
@@ -329,6 +330,14 @@ const TPS_WINDOW_MS = 2000;
 const TPS_RING = 256;
 /** The column-local voxel indices, 384 · 256: a dedup key is `colKey · INDEX_SPAN + index` (§4.1). */
 const INDEX_SPAN = HEIGHT * 256;
+/** The dedup key of voxel (x, y, z), y inside the world. */
+const voxelKey = (x: number, y: number, z: number): number => KEY(x >> 4, z >> 4) * INDEX_SPAN + (((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15));
+/** `f` at the voxel of dedup key `key`. */
+const atVoxel = <T>(key: number, f: (x: number, y: number, z: number) => T): T => {
+  const col = Math.floor(key / INDEX_SPAN);
+  const idx = key - col * INDEX_SPAN;
+  return f(16 * KEY_CX(col) + (idx & 15), (idx >> 8) + Y_MIN, 16 * KEY_CZ(col) + ((idx >> 4) & 15));
+};
 /** The trailer's ticks per column (its u16 count, §8.1) and the largest `dueOffset` (u16). */
 const TRAILER_MAX = 0xFFFF;
 const OFFSET_MAX = 0xFFFF;
@@ -1295,6 +1304,7 @@ export interface FluidSim {
    * A record with `TICK_TIMER` is a drying timer (SP7e spec §7.4): inside the disc, or before the first `setDisc` (which
    * sorts it), it runs and ends at the first grid tick at or after the last one + `dueOffset`; outside, it stands still
    * with `dueOffset` ticks left; 0 is ended either way. A voxel that has a timer keeps it. No other timer is created.
+   * An engine with `drying: null` ignores these records: nothing there would end them.
    */
   loadTicks(cx: number, cz: number, ticks: readonly FluidTick[]): void;
   /**
@@ -1663,7 +1673,7 @@ class Engine implements FluidSim {
           if (s >= 0) return s;
         }
         if (y < Y_MIN || y >= Y_END || this.beforeN === 0 || !this.beforeMarks.may(x, y, z)) return w.value(x, y, z);
-        const b = this.beforeTable.get(KEY(x >> 4, z >> 4) * INDEX_SPAN + (((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15)));
+        const b = this.beforeTable.get(voxelKey(x, y, z));
         return b >= 0 ? b : w.value(x, y, z);
       },
     };
@@ -1706,7 +1716,7 @@ class Engine implements FluidSim {
   write(x: number, y: number, z: number, value: number): void {
     const w = this.world;
     const prev = w.value(x, y, z);
-    const key = KEY(x >> 4, z >> 4) * INDEX_SPAN + (((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15));
+    const key = voxelKey(x, y, z);
     // A written voxel's value is ≥ 0 (its column is Published), so the table's −1 stays "none"; a −1 read here would
     // be taken for none and `valueAt` would answer the current value, so it throws.
     if (prev < 0) throw new Error(`FluidSim.write: (${x}, ${y}, ${z}) holds no value (its column is not Published)`);
@@ -1737,7 +1747,7 @@ class Engine implements FluidSim {
       const y = b.y[k]!;
       const z = b.z[k]!;
       this.stepper.invalidate(x, y, z);
-      this.timers.cancel(KEY(x >> 4, z >> 4) * INDEX_SPAN + (((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15)));
+      this.timers.cancel(voxelKey(x, y, z));
     }
     // The reads are a section of their own in a store-backed world, left again: the edits wrote outside any.
     w.beginTick?.();
@@ -2462,10 +2472,8 @@ class Engine implements FluidSim {
   endTimers(t: number): void {
     if (this.timers.first === -1 || this.timers.first > t) return;
     for (const key of this.timers.endBy(t)) {
-      const col = Math.floor(key / INDEX_SPAN);
-      const idx = key - col * INDEX_SPAN;
-      this.schedule(16 * KEY_CX(col) + (idx & 15), (idx >> 8) + Y_MIN, 16 * KEY_CZ(col) + ((idx >> 4) & 15), 1);
-      if (this.markDirty !== null) this.mark(col);
+      atVoxel(key, (x, y, z) => { this.schedule(x, y, z, 1); });
+      if (this.markDirty !== null) this.mark(Math.floor(key / INDEX_SPAN));
     }
   }
 
@@ -2679,13 +2687,12 @@ class Engine implements FluidSim {
     let goOn = 0;
     for (let i = 0; i < taken; i++) {
       const key = this.driedKeys[i]!;
-      const col = Math.floor(key / INDEX_SPAN);
-      const idx = key - col * INDEX_SPAN;
-      const x = 16 * KEY_CX(col) + (idx & 15);
-      const y = (idx >> 8) + Y_MIN;
-      const z = 16 * KEY_CZ(col) + ((idx >> 4) & 15);
-      const v = this.world.value(x, y, z);
-      if (v === this.driedValues[i] && dries(v, this.world.generated(x, y, z))) this.driedKeys[goOn++] = key;
+      const wrote = this.driedValues[i]!;
+      const still = atVoxel(key, (x, y, z) => {
+        const v = this.world.value(x, y, z);
+        return v === wrote && dries(v, this.world.generated(x, y, z));
+      });
+      if (still) this.driedKeys[goOn++] = key;
     }
     this.driedN = 0;
     if (this.world.endTick !== undefined && this.world.endTick() === false) {
@@ -2698,9 +2705,7 @@ class Engine implements FluidSim {
     if (this.timers.count > 0) for (let k = 0; k < this.beforeN; k++) this.timers.cancel(this.beforeKeys[k]!);
     for (let i = 0; i < goOn; i++) {
       const key = this.driedKeys[i]!;
-      const idx = key % INDEX_SPAN;
-      // A column's x and z are multiples of 16: the spread hangs on the voxel's place in it alone.
-      this.timers.start(key, this.dryEnd(idx & 15, (idx >> 4) & 15, this.drying!.stepTicks));
+      this.timers.start(key, atVoxel(key, (x, _y, z) => this.dryEnd(x, z, this.drying!.stepTicks)));
     }
     return 0;
   }
@@ -2843,29 +2848,22 @@ class Engine implements FluidSim {
   retryWrites(): number {
     const keys = new Set<number>();
     const add = (x: number, y: number, z: number): void => {
-      if (y >= Y_MIN && y < Y_END) keys.add(KEY(x >> 4, z >> 4) * INDEX_SPAN + (((y - Y_MIN) << 8) | ((z & 15) << 4) | (x & 15)));
+      if (y >= Y_MIN && y < Y_END) keys.add(voxelKey(x, y, z));
     };
     for (let k = 0; k < this.beforeN; k++) {
-      const key = this.beforeKeys[k]!;
-      const col = Math.floor(key / INDEX_SPAN);
-      const idx = key - col * INDEX_SPAN;
-      const x = 16 * KEY_CX(col) + (idx & 15);
-      const y = (idx >> 8) + Y_MIN;
-      const z = 16 * KEY_CZ(col) + ((idx >> 4) & 15);
-      add(x, y, z);
-      add(x - 1, y, z);
-      add(x + 1, y, z);
-      add(x, y - 1, z);
-      add(x, y + 1, z);
-      add(x, y, z - 1);
-      add(x, y, z + 1);
+      atVoxel(this.beforeKeys[k]!, (x, y, z) => {
+        add(x, y, z);
+        add(x - 1, y, z);
+        add(x + 1, y, z);
+        add(x, y - 1, z);
+        add(x, y + 1, z);
+        add(x, y, z - 1);
+        add(x, y, z + 1);
+      });
     }
     const sorted = Float64Array.from(keys).sort();
     for (let i = 0; i < sorted.length; i++) {
-      const key = sorted[i]!;
-      const col = Math.floor(key / INDEX_SPAN);
-      const idx = key - col * INDEX_SPAN;
-      this.schedule(16 * KEY_CX(col) + (idx & 15), (idx >> 8) + Y_MIN, 16 * KEY_CZ(col) + ((idx >> 4) & 15), 1);
+      atVoxel(sorted[i]!, (x, y, z) => { this.schedule(x, y, z, 1); });
     }
     return sorted.length;
   }

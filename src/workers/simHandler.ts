@@ -97,8 +97,8 @@
  *   `waterStepDelay`; rulings R55, R59), straight into the engine (it exists from `attach`, so an edit before the first
  *   `simResume` waits there for it), marking their columns dirty at once (the engine's `markDirty` reports with its next
  *   tick, which may not come before a flush); then the loop wakes. While the loop sleeps until a timer of drying (SP7e
- *   spec §7.3) `simTick` stands still, so an edit batch, a `view` and a flush wake it first too: what they schedule,
- *   park or save counts from the tick the clock shows.
+ *   spec §7.3) `simTick` stands still, so an edit batch, a `view`, a flush and a load wake it first too: what they
+ *   schedule, park, save or load counts from the tick the clock shows.
  *   `standingClass(x, y, z)` (SP7e spec §6.4: whether the sea comes back into a voxel that a click's break empties) is
  *   the classifier's `classOf`: `CLASS_MISSING` before the first `simResume` and over an Apply's pause, when such a break
  *   leaves dry air, a spring's own voxel aside.
@@ -1007,6 +1007,8 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     loadSeen = true;
     loading = true;
     const loadTicks = (cx: number, cz: number, ticks: readonly FluidTick[]): void => {
+      // Loaded timers count from `simTick`, which stands still in the sleep that a film of an earlier edit leaves.
+      wake();
       if (engine !== null) engine.sim.loadTicks(cx, cz, ticks);
       else unloaded.push({ cx, cz, ticks });
     };
