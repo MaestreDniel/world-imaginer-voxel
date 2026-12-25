@@ -905,3 +905,4 @@ Said so that nobody reads it as known:
 
 - 2026-12-25 — SP7e Task 1: `STARTED_SPS` gains 'SP7e' in `test/thresholds.lock.json`. No row changes; `CURRENT_SP` moves to 'SP7f' by its own rule.
 - 2026-12-25 — SP7e Task 33: A2.permanenceLava is new, max 0, quick (the biomes group) and full.
+- 2026-12-26 — SP7e Task 20: `F1.dryRest` is new, at its final bound, max 0, quick and full. It reads 0 on both: the ten basins of `DRY_BASINS` on quick, with `lakeRimWide` on full (at rest at tick 7,230, its last timer over at tick 93,130).

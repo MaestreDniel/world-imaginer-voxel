@@ -324,10 +324,14 @@ export const THRESHOLDS: ThresholdTable = {
   // on every tier (the committed `sim.tick` record).
   // SP7f spec §8.2 (Task 18): F1 gains `restState`, the water at rest on real terrain (`.out/F1.restState.json`), on quick
   // and full: fast keeps the three small fixtures.
+  // SP7e spec §7.3 (Task 20): F1 gains `dryRest`, the resting water of 1/8 or 2/8 that could dry and did not, when no timer
+  // is left or 620 ticks per starting eighth and the ticks to rest have passed, summed over the drying basins
+  // (`lavaSim.metric.ts`, `.out/F1.dryRest.json`), on quick and full; full adds the wide lake's rim.
   F1: {
     convergeTicks: { max: 40, activeFrom: 'SP7c' }, tickLogDiffs: { max: 0, activeFrom: 'SP7c' },
     volumeDrift: { max: 0, activeFrom: 'SP7c' }, returnMismatch: { max: 0, activeFrom: 'SP7c' }, restTicks: { max: 20000, activeFrom: 'SP7c' },
     restState: { max: 0, activeFrom: 'SP7f', tiers: ['quick', 'full'] },
+    dryRest: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
   },
   // SP7d approval II ("Sí, la más pesada (Recomendado)"; Task 21): F2 re-posed on SP7d's worst flood, the heavier by updates to rest of a 32,768-voxel water paste released into a ≥ 100k-voxel dry cave net and a big permanent body breached into one; quick: the heaviest whose quick `rest` job fits 5:20 on an EPYC 7763 draw (the user's choice 2026-12-17, 'Más ligera solo en CI'; Task 21b); F2's tests in `fluidSimF2.metric.ts` (Task 21c); bounds unchanged.
   F2: {
