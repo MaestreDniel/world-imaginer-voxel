@@ -536,8 +536,9 @@ describe('the ghost\'s fluids (SP7e spec §13)', () => {
   test('the material is drawn a little toward the eye, so a surface level with the world\'s water does not fight it; the blocks\' is not', () => {
     const g = createGhost(materials());
     const offset = (m: Material): unknown[] => [m.polygonOffset, m.polygonOffsetFactor, m.polygonOffsetUnits];
-    // Units alone: a slope part grows with the distance and draws the surface through the block that hides it.
-    expect(offset(g.fluids.material as Material)).toEqual([true, 0, -5]);
+    // The slope part covers the eye close over the water, where units alone leave streaks. It is kept small: it grows with
+    // the distance, and at -1 it draws the surface through the block that hides it.
+    expect(offset(g.fluids.material as Material)).toEqual([true, -1 / 8, -1]);
     expect(offset(g.object.material as Material)).toEqual([false, 0, 0]);
     g.dispose();
   });
