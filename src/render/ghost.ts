@@ -32,9 +32,10 @@ import { GHOST_ORDER, REFUSED_RED, VOLUME_DIM_ORDER } from './selection';
  * - **The fluids** (SP7e spec §13; `fluids`, a mesh of its own): a flat, tinted, see-through hint, without animation or
  *   flow, not the game's water. Each voxel with a fluid, a waterlogged block's too, is one box from its floor to its
  *   surface height (`surfaceHeight`, above the clipboard air), in water's or lava's tint. A face between two voxels of
- *   the same fluid type is left out, also where their heights differ; every other one is a quad, not merged. They are
- *   read from the clipboard's values directly, across cells too. Positions are in 1/72-block units, where every height
- *   n/9 is whole.
+ *   the same fluid type is left out; where two such side neighbours' surfaces differ, the higher one draws the step, one
+ *   quad on that side from the lower surface to its own. Every other face is a quad, not merged. They are read from the
+ *   clipboard's values directly, across cells too. Positions are in 1/72-block units, where every height n/9 is whole.
+ *   The material's depth is offset a little toward the eye: a surface level with the world's water lies in its plane.
  * - **The slice:** `step(now)` meshes cells until the one that crosses `GHOST_SLICE_MS` (a cell is the unit of work),
  *   reading the injected clock once at the slice's start and once after each cell, its blocks and its fluids; both
  *   geometries are built once, when the last cell is done, in that slice, and the clock is read once more after them,
@@ -123,6 +124,9 @@ const FLUID_CORNERS = new Uint8Array([
   0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0,
   0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1,
 ]);
+
+/** The faces of `FLUID_CORNERS` toward the four sides, bit f for face f: −x, +x, −z and +z. */
+const SIDES = 0b110011;
 
 /** The sRGB colour [r, g, b] (0-255) in linear, as the word whose four bytes in memory are r, g, b and 255. */
 function tintWord([r, g, b]: FlatColor): number {
@@ -218,6 +222,7 @@ export function createGhost(m: MaterialSystem): Ghost {
   const fluidArrays = createArrays(INITIAL_QUADS);
   const fluidMaterial = new MeshBasicMaterial({
     vertexColors: true, transparent: true, opacity: GHOST_FLUID_OPACITY, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   });
   fluidMaterial.name = 'ghostFluids';
   const fluids = new Mesh(emptyFluidGeometry(), fluidMaterial);
@@ -331,14 +336,21 @@ export function createGhost(m: MaterialSystem): Ghost {
   /** The fluid type of the clipboard's voxel `i`. */
   const typeAt = (i: number): number => fluidType(values[i]! & 0xFF);
 
-  /** Appends face `f` of the fluid box at (x, y, z), `top` units high, in `tint`. */
-  const appendFace = (f: number, x: number, y: number, z: number, top: number, tint: number): void => {
+  /** The surface of the fluid voxel `i`, in units over its floor; `sameAbove`: its own fluid is in the voxel above. */
+  const topAt = (i: number, sameAbove: boolean): number => {
+    const above = i + w * d;
+    const occluded = above < values.length && occludesDown(values[above]! >>> 8);
+    return Math.round(FLUID_UNITS * surfaceHeight(values[i]! & 0xFF, sameAbove, occluded));
+  };
+
+  /** Appends face `f` of the fluid box at (x, y, z), from `bottom` to `top` units over its floor, in `tint`. */
+  const appendFace = (f: number, x: number, y: number, z: number, bottom: number, top: number, tint: number): void => {
     const a = fluidArrays;
     reserve(a, 1);
     const { position, data, index, vertices: base, indices: n } = a;
     for (let k = 0, c = 12 * f, o = 4 * base; k < 4; k++, c += 3, o += 4) {
       position[o] = FLUID_UNITS * (x + FLUID_CORNERS[c]!);
-      position[o + 1] = FLUID_UNITS * y + top * FLUID_CORNERS[c + 1]!;
+      position[o + 1] = FLUID_UNITS * y + (FLUID_CORNERS[c + 1]! === 0 ? bottom : top);
       position[o + 2] = FLUID_UNITS * (z + FLUID_CORNERS[c + 2]!);
       position[o + 3] = 0;
       data[base + k] = tint;
@@ -359,6 +371,7 @@ export function createGhost(m: MaterialSystem): Ghost {
     const y1 = Math.min(h, CELL * (cy + 1));
     const z1 = Math.min(d, CELL * (cz + 1));
     const layer = w * d;
+    const sideStep = [-1, 1, 0, 0, -w, w];
     for (let y = CELL * cy; y < y1; y++) {
       for (let z = CELL * cz; z < z1; z++) {
         for (let x = CELL * cx; x < x1; x++) {
@@ -373,18 +386,31 @@ export function createGhost(m: MaterialSystem): Ghost {
           if (y === 0 || typeAt(i - layer) !== type) open |= 4;
           if (z === 0 || typeAt(i - w) !== type) open |= 16;
           if (z + 1 === d || typeAt(i + w) !== type) open |= 32;
-          if (open === 0) continue;
-          const above = y + 1 < h ? values[i + layer]! >>> 8 : AIR;
-          const top = Math.round(FLUID_UNITS * surfaceHeight(values[i]! & 0xFF, sameAbove, occludesDown(above)));
+          // The sides against the same fluid that may stand lower: never one with its fluid above too, which stands 1.
+          let lower = ~open & SIDES;
+          if (lower !== 0 && y + 1 < h) {
+            const up = i + layer;
+            if ((lower & 1) !== 0 && typeAt(up - 1) === type) lower ^= 1;
+            if ((lower & 2) !== 0 && typeAt(up + 1) === type) lower ^= 2;
+            if ((lower & 16) !== 0 && typeAt(up - w) === type) lower ^= 16;
+            if ((lower & 32) !== 0 && typeAt(up + w) === type) lower ^= 32;
+          }
+          if ((open | lower) === 0) continue;
+          const top = topAt(i, sameAbove);
           const tint = type === FLUID_LAVA ? lavaTint : waterTint;
           for (let f = 0; f < 6; f++) {
-            if (((open >> f) & 1) === 0) continue;
+            let bottom = 0;
+            if (((open >> f) & 1) === 0) {
+              if (((lower >> f) & 1) === 0) continue;
+              bottom = topAt(i + sideStep[f]!, false);
+              if (bottom >= top) continue;
+            }
             if (quads === GHOST_MAX_QUADS) {
               build = 'tooMany';
               clear();
               return;
             }
-            appendFace(f, x, y, z, top, tint);
+            appendFace(f, x, y, z, bottom, top, tint);
             quads++;
           }
         }
