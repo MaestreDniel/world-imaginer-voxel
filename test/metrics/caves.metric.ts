@@ -21,7 +21,7 @@ import { f4Parts, measureRegionSeams, type CaveRegionResult } from '../harness/c
 import { CARVER_DEFAULTS, CARVER_MAXIMA } from '../harness/carverParams';
 import {
   BIOME_REGION, biomeTiles, CAVE_PART_SHARES, caveGroupOf, cavePartOf, cavePartSites, caveSites, firstBiomeTile, measureCaveRegions, readCaveParts,
-  seamSitesOf, writeCavePart, type CaveGroup, type Site,
+  permanenceLavaGated, seamSitesOf, writeCavePart, type CaveGroup, type Site,
 } from '../harness/caveSites';
 import { caveZoneGrid, caveZoneParts, ZONE_CELLS, ZONE_DEPTHS, ZONE_LAGS, ZONE_ORIGIN, ZONE_STEP, type ZoneParts } from '../harness/caveZones';
 import { r3PathCounts, r3Paths, r3PoseCounts, r3Poses, r3Region, R3_POSE_COUNTS, type CaveRegion, type R3PathCounts, type R3PoseCounts } from '../harness/cull';
@@ -98,6 +98,9 @@ import { SEAM_PINS, THRESHOLDS, type SeamPin } from '../thresholds';
  *   commit (`.out/A2.permanence.json`, the sums over the run's regions), and the flow classes, `connectSearchAtBound`
  *   and `farSeaCaveShare` recorded per job in `.out/A2.permanence.recorded.<group>.json`; `farSeaCaveShare` gated 0 on
  *   quick and full from SP7d (spec §9.2; `.out/A2.farSeaCave.json`).
+ * - the biomes group on quick, every group on full (SP7e spec §15; Task 33): `A2.permanenceLava`, the same comparison for
+ *   the interior's lava, gated max 0 (`.out/A2.permanenceLava.json`, with each region's lava voxels and those with no
+ *   class); its regions' counts are in every group's recorded file above.
  * - every group (SP7f spec §8.2; Tasks 3, 18): the seam measure, D's own output against the settle of the whole region
  *   with the cut fronts it leaves (`caveRegionWorker.ts`' `measureSeams`, last in the region's pass), and the ponds and
  *   dry hollows below sea level (`water.ts`' `pondCounts`), recorded per job in `.out/C7.seams.<group>.json` and
@@ -1173,6 +1176,21 @@ metricTest('A2', ['farSeaCaveShare'], async () => {
   const p = permanenceParts((await measuredRegions()).filter((m) => m.permanence !== null).map((m) => m.permanence!));
   return { farSeaCaveShare: p.farSeaCaveShare, taggedFinite: p.taggedFinite };
 }, 900_000, { outName: 'A2.farSeaCave' });
+
+// A2's `permanenceLava` (SP7e spec §15; Task 33): the interior's lava, standing and flowing, whose runtime class is not the
+// reference's or is missing, over the run's regions, max 0; called only where it is gated (`permanenceLavaGated`: every
+// group on full, the biomes group on quick), with each region's lava voxels (`n`) and those with no class (`missing`).
+if (permanenceLavaGated(TIER, RUN_GROUPS)) {
+  metricTest('A2', ['permanenceLava'], async () => {
+    const rec: Record<string, number> = {};
+    const measured = (await measuredRegions()).filter((m) => m.permanence !== null);
+    for (const m of measured) {
+      rec[`n.${m.site.label}`] = m.permanence!.lava[0];
+      rec[`missing.${m.site.label}`] = m.permanence!.lavaMissing;
+    }
+    return { permanenceLava: permanenceParts(measured.map((m) => m.permanence!)).permanenceLava, ...rec };
+  }, 900_000, { outName: 'A2.permanenceLava' });
+}
 
 /**
  * A2's recorded permanence figures (SP7c spec §12.1; Task 23), per job over its regions' interiors, in

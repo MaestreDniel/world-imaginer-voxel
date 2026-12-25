@@ -14,8 +14,9 @@ import {
 } from '../harness/caveMetrics';
 import {
   BIOME_REGION, BIOME_SCAN_MIN_POINTS, BIOME_SCAN_SKIPPED, BIOME_TILE_ALL, biomeClimateHolds, biomeRegionClimate, biomeTiles, findBiomeRegion,
-  firstBiomeTile, tileBiomeMask,
+  firstBiomeTile, permanenceLavaGated, tileBiomeMask, type CaveGroup,
 } from '../harness/caveSites';
+import { THRESHOLDS } from '../thresholds';
 
 const K = CAVE_KIND;
 
@@ -51,6 +52,18 @@ describe("the caves-biomes job: the biome region, the pair minimum, the biome po
     expect(biomeClimateHolds({ lush: BIOME_SCAN_MIN_POINTS - 1, dripstone: 64, abyss: 64 })).toBe(false);
     for (const [cx0, cz0] of BIOME_SCAN_SKIPPED) expect(biomeClimateHolds(biomeRegionClimate('42', cx0, cz0)), `(${cx0}, ${cz0})`).toBe(true);
   }, 900_000); // 30 tiles of 8 × 8 chunks up to T, no region cache: about 30 s alone on the laptop
+
+  test('A2.permanenceLava: on quick the biomes group is the one whose run gates it; every group on full, none on fast (SP7e §15, §16.1)', () => {
+    const groups: readonly CaveGroup[] = ['default', 'presets', 'biomes'];
+    const gating = (tier: 'fast' | 'quick' | 'full'): CaveGroup[] => groups.filter((g) => permanenceLavaGated(tier, [g]));
+    expect(gating('quick')).toEqual(['biomes']);
+    expect(gating('full')).toEqual(groups);
+    expect(gating('fast')).toEqual([]);
+    // A run of every group (no METRICS_CAVE_GROUPS) holds the biomes group.
+    expect(permanenceLavaGated('quick', groups)).toBe(true);
+    expect(permanenceLavaGated('fast', groups)).toBe(false);
+    expect(THRESHOLDS.A2?.permanenceLava).toEqual({ max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] });
+  });
 
   test('biomeTileMasks: per tile, in sp6a.region.T.caves\' order (rows from low z), the stored biomes as bits; firstBiomeTile', () => {
     // A 64 × 64-block grid read in tiles of 2 × 2 chunks: tile (1, 0) holds lush and abyss, tile (0, 1) all three.

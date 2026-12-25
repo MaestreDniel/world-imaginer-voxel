@@ -904,3 +904,4 @@ Said so that nobody reads it as known:
 ## Threshold log
 
 - 2026-12-25 — SP7e Task 1: `STARTED_SPS` gains 'SP7e' in `test/thresholds.lock.json`. No row changes; `CURRENT_SP` moves to 'SP7f' by its own rule.
+- 2026-12-25 — SP7e Task 33: A2.permanenceLava is new, max 0, quick (the biomes group) and full.

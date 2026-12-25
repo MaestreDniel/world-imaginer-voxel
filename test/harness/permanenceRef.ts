@@ -30,7 +30,15 @@
  *   and lake water alike (the window searches' path, SP7d spec D12), joined when a voxel of it is a 6-neighbour of open
  *   water anywhere in the region. Under R-A′ a finite body lies inside every window it occupies with its 6-neighbours,
  *   so the flood joins none (SP7d spec §9.2).
- * `permanenceRegionCounts` compares the runtime's classes against it over every interior voxel holding settled water.
+ * - **Lava** (SP7e spec §9.1, §15; Task 33): the bodies of standing tagged lava, 6-connected over the whole region, are
+ *   **small** when they hold at most `PERMANENT_BODY_VOXELS` voxels and lie strictly inside the 3 × 3 columns round every
+ *   column they occupy (a body at that square's outermost blocks may go on past it), else endless; open water beside them
+ *   changes nothing. Untagged lava is a spring's, endless. A generated flow of lava is endless when the settle of the
+ *   endless sources alone gives it the value of its settled byte, else small: no lava flow is an orphan here, since a
+ *   region's settle feeds every one and a contact stays lava. A body the region's edge cuts is judged by what is inside,
+ *   as water's: one that reaches the interior from there is longer than the 3 × 3, so endless either way.
+ * `permanenceRegionCounts` compares the runtime's classes against it over every interior voxel holding settled water or
+ * lava.
  */
 import { buildColumnSample, latticeIndex, newColumnSample, riverWetAt, type ColumnSample } from '../../src/gen/column/columnStage';
 import type { GenContext } from '../../src/gen/context';
@@ -65,6 +73,9 @@ export interface PermanenceRegionCounts {
    * region's outermost ring reads its 3 × 3), as a tick would wait for it. Not a mismatch: no class is wrong.
    */
   flowMissing: number;
+  /** Lava, standing and flowing together (SP7e spec §15), and the voxels of it the runtime gives no class: no mismatch. */
+  lava: [number, number];
+  lavaMissing: number;
   /**
    * The interior columns' search components, and the unjoined permanent ones under their first reason of R-A′ (SP7d
    * spec §9.1): reaching their window's outer ring, over `PERMANENT_BODY_VOXELS`, outside the footprint.
@@ -76,25 +87,25 @@ export interface PermanenceRegionCounts {
   /** Interior tagged water the reference classifies finite, and of it the water whose global body joins open water. */
   taggedFinite: number;
   taggedFiniteJoinedGlobally: number;
-  /** The runtime's connection searches (`Permanence.stats`) and the most voxels one visited. */
+  /** The runtime's connection searches (`Permanence.stats`) for the water, before the lava is asked, and the most voxels one visited. */
   searches: number;
   searchVisitsMax: number;
-  /** Mismatches (and flows with no class): world voxel, class, runtime class (1 permanent, 0 finite, −1 missing), reference class; ≤ 20 per class. */
+  /** Mismatches (and flows and lava with no class): world voxel, class, runtime class (1 permanent, 0 finite, −1 missing), reference class; ≤ 20 per class. */
   examples: Array<[x: number, y: number, z: number, cls: string, runtime: number, ref: number]>;
 }
 
 /** The reference's groups of a voxel of the region (`PermanenceReference.group`). */
-export const GROUP_NONE = 0, GROUP_TAGGED = 1, GROUP_SEA = 2, GROUP_RIVER = 3, GROUP_LAKE = 4, GROUP_SPRING = 5, GROUP_ADJACENT_SPRING = 6;
+export const GROUP_NONE = 0, GROUP_TAGGED = 1, GROUP_SEA = 2, GROUP_RIVER = 3, GROUP_LAKE = 4, GROUP_SPRING = 5, GROUP_ADJACENT_SPRING = 6, GROUP_LAVA = 7;
 
 /** The reference over one region (`permanenceReference`), keyed as `referenceSettleKey(view, …)`. */
 export interface PermanenceReference {
-  /** The proto water's group at a key (`GROUP_*`; `GROUP_NONE` without proto water). */
+  /** The proto fluid's group at a key (`GROUP_*`; `GROUP_LAVA` all proto lava; `GROUP_NONE` without proto fluid). */
   group(key: number): number;
-  /** Whether the reference classifies the proto water at `key` permanent (false without proto water). */
+  /** Whether the reference classifies the proto fluid at `key` permanent (false without proto fluid). */
   protoPermanent(key: number): boolean;
   /**
    * Whether `permanentFlowCodes` withholds the proto source at `key`: tagged or lake water whose body the reference
-   * classifies finite.
+   * classifies finite, or small lava.
    */
   withheld(key: number): boolean;
   /** Whether the tagged or lake water at `key` lies in a body that the global flood joins to open water. */
@@ -110,11 +121,13 @@ export interface PermanenceReference {
 }
 
 const WATER = FLUID_WATER;
+const LAVA = FLUID_LAVA;
 const HEIGHT = 384;
 const Y0 = -64;
 
 const bitAt = (a: Uint8Array, k: number): boolean => (a[k >> 3]! & (1 << (k & 7))) !== 0;
 const setBit = (a: Uint8Array, k: number): void => { a[k >> 3]! |= 1 << (k & 7); };
+const clearBit = (a: Uint8Array, k: number): void => { a[k >> 3]! &= ~(1 << (k & 7)); };
 
 /** The six neighbour steps of the searches, in their order: +x, −x, +z, −z, +y, −y. */
 const STEP_X = [1, -1, 0, 0, 0, 0] as const;
@@ -134,14 +147,20 @@ const fitsFootprint = (lo: number, hi: number): boolean => {
   return lo >= 16 * a + 1 && hi <= 16 * a + 30;
 };
 
+/**
+ * Whether blocks lo … hi on one axis lie strictly inside the 3 columns round column `c`: off the outermost blocks, where
+ * a body may go on past them (SP7e spec §9.1).
+ */
+const insideThree = (lo: number, hi: number, c: number): boolean => lo > 16 * (c - 1) && hi < 16 * (c + 2) - 1;
+
 /** The reference's group of untagged non-spring water at corner `k` of sample `s`, by `waterLevel`'s classes. */
 const cornerGroup = (s: ColumnSample, k: number): number => (s.f.lakeMask[k] === 1 ? GROUP_LAKE : riverWetAt(s, k) ? GROUP_RIVER : GROUP_SEA);
 
 /**
  * The reference over the view's region (the module comment): its groups from the proto and the samples (built from
- * `ctx` for the columns holding untagged water), the window searches of every column, and the global flood. `springs`
- * are `springsOfRegion`'s over the same view (keyed `referenceSettleKey`); `interior` (`interiorOf`) names the columns
- * whose components are counted.
+ * `ctx` for the columns holding untagged water), the window searches of every column, the global flood, and the bodies of
+ * tagged lava with the small ones among them. `springs` are `springsOfRegion`'s over the same view (keyed
+ * `referenceSettleKey`); `interior` (`interiorOf`) names the columns whose components are counted.
  */
 export function permanenceReference(view: RegionView, interior: WaterBox, springs: SpringList, ctx: GenContext): PermanenceReference {
   const W = 16 * view.w;
@@ -155,6 +174,11 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
   /** The window searches' permanent voxels: tagged and lake water alike (SP7d D12), each by its own column's search. */
   const taggedPerm = new Uint8Array(bytes);
   const joined = new Uint8Array(bytes);
+  /** All proto lava, the tagged lava no body has taken yet, and the small bodies' voxels. */
+  const lava = new Uint8Array(bytes);
+  const lavaLeft = new Uint8Array(bytes);
+  const lavaSmall = new Uint8Array(bytes);
+  const lavaTagged: number[] = [];
 
   // The springs: T's water springs, two-faced ones apart (classed below as untagged water by their corner).
   const all = new Set<number>();
@@ -199,14 +223,22 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
       const bz = 16 * (cz - view.cz0);
       for (let sy = 0; sy < 24; sy++) {
         const sf = col.sectionFluid(sy);
-        if (typeof sf === 'number' && !(hasFluid(sf) && fluidType(sf) === WATER)) continue;
+        if (typeof sf === 'number' && !hasFluid(sf)) continue;
         const sc = col.sectionCave(sy);
         for (let i = 0; i < 4096; i++) {
           const f = typeof sf === 'number' ? sf : sf[i]!;
-          if (!hasFluid(f) || fluidType(f) !== WATER) continue;
+          if (!hasFluid(f)) continue;
           const lx = i & 15;
           const lz = (i >> 4) & 15;
           const k = ((16 * sy + (i >> 8)) * D + bz + lz) * W + bx + lx;
+          if (fluidType(f) === LAVA) {
+            setBit(lava, k);
+            if ((typeof sc === 'number' ? sc : sc[i]!) !== 0) {
+              setBit(lavaLeft, k);
+              lavaTagged.push(k);
+            }
+            continue;
+          }
           if ((typeof sc === 'number' ? sc : sc[i]!) !== 0) {
             setBit(tagged, k);
             pathCount++;
@@ -226,6 +258,39 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
         }
       }
     }
+  }
+
+  // The bodies of tagged lava over the whole region, each small or endless as one.
+  for (const k0 of lavaTagged) {
+    if (!bitAt(lavaLeft, k0)) continue;
+    const pool = [k0];
+    clearBit(lavaLeft, k0);
+    let minX = W, maxX = -1, minZ = D, maxZ = -1;
+    const columnsX = new Set<number>();
+    const columnsZ = new Set<number>();
+    for (let head = 0; head < pool.length; head++) {
+      const k = pool[head]!;
+      const x = k % W;
+      const z = Math.floor(k / W) % D;
+      const y = Math.floor(k / layer);
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+      columnsX.add(x >> 4);
+      columnsZ.add(z >> 4);
+      for (let d = 0; d < 6; d++) {
+        const nx = x + STEP_X[d]!, ny = y + STEP_Y[d]!, nz = z + STEP_Z[d]!;
+        if (nx < 0 || nx >= W || nz < 0 || nz >= D || ny < 0 || ny >= HEIGHT) continue;
+        const nk = (ny * D + nz) * W + nx;
+        if (!bitAt(lavaLeft, nk)) continue;
+        clearBit(lavaLeft, nk);
+        pool.push(nk);
+      }
+    }
+    const small = pool.length <= PERMANENT_BODY_VOXELS
+      && [...columnsX].every((c) => insideThree(minX, maxX, c)) && [...columnsZ].every((c) => insideThree(minZ, maxZ, c));
+    if (small) for (const k of pool) setBit(lavaSmall, k);
   }
 
   /** Whether region key `k` is a path of the searches: tagged proto water or lake water (SP7d D12). */
@@ -352,6 +417,7 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
   const group = (k: number): number => {
     if (bitAt(tagged, k)) return GROUP_TAGGED;
     if (bitAt(lake, k)) return GROUP_LAKE;
+    if (bitAt(lava, k)) return GROUP_LAVA;
     if (bitAt(open, k)) {
       const x = k % W;
       const z = Math.floor(k / W) % D;
@@ -364,10 +430,11 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
     protoPermanent: (k) => {
       // Tagged and lake water by their body's class (the window search's `taggedPerm`).
       if (bitAt(tagged, k) || bitAt(lake, k)) return bitAt(taggedPerm, k);
+      if (bitAt(lava, k)) return !bitAt(lavaSmall, k);
       if (bitAt(open, k)) return true;
       return springAt.get(k) === GROUP_SPRING;
     },
-    withheld: (k) => (bitAt(tagged, k) || bitAt(lake, k)) && !bitAt(taggedPerm, k),
+    withheld: (k) => bitAt(lavaSmall, k) || ((bitAt(tagged, k) || bitAt(lake, k)) && !bitAt(taggedPerm, k)),
     joinedGlobally: (k) => bitAt(joined, k),
     components,
     componentsAtBound,
@@ -377,17 +444,23 @@ export function permanenceReference(view: RegionView, interior: WaterBox, spring
 }
 
 /**
- * The value code permanent water gives each voxel of the region's generated water (`fl`, `settledBytes`' array), by
- * `referenceSettleKey(view, …)`; a voxel it does not reach has none. It is the settle (`sparseSettle`) from the proto
- * sources `ref.withheld` leaves standing, and from each orphan at its own code, through water voxels only and never
- * through a withheld source. Orphans are found over the whole region: every water voxel's offers (a proto source's only
- * where it feeds out) mark the neighbours whose own value they are, and a flow left unmarked is one, unless it lies
- * beside a water/lava contact (a lava byte with bit 6: the water that fed it is gone from the bytes).
+ * The value code permanent water (`type` lava: endless lava) gives each voxel of the region's generated water (lava;
+ * `fl`, `settledBytes`' array), by `referenceSettleKey(view, …)`; a voxel it does not reach has none. It is the settle
+ * (`sparseSettle`) from the proto sources `ref.withheld` leaves standing, and from each orphan at its own code, through
+ * water voxels only and never through a withheld source. Orphans are found over the whole region: every water voxel's
+ * offers (a proto source's only where it feeds out) mark the neighbours whose own value they are, and a flow left
+ * unmarked is one, unless it lies beside a water/lava contact (a lava byte with bit 6: the water that fed it is gone
+ * from the bytes). Lava has no orphans (the module comment): its settle starts from the endless sources alone.
  */
-export function permanentFlowCodes(view: RegionView, ref: PermanenceReference, fl: Uint8Array): Map<number, number> {
+export function permanentFlowCodes(view: RegionView, ref: PermanenceReference, fl: Uint8Array, type: number = FLUID_WATER): Map<number, number> {
   const r = protoRuleReader(view);
   const at = (k: number): [number, number, number] => regionVoxelOf(view, k);
   const keyOf = (x: number, y: number, z: number): number => referenceSettleKey(view, x, y, z);
+  if (type === LAVA) {
+    return sparseSettle(LAVA, r, openSources(view, r, (k) => ref.withheld(k)).lava, at, keyOf, {
+      through: (k) => fluidType(fl[k]!) === LAVA && !ref.withheld(k),
+    });
+  }
   const isWater = (k: number): boolean => fluidType(fl[k]!) === WATER;
   const flows: number[] = [];
   for (let k = 0; k < fl.length; k++) if (isWater(k) && fluidType(r.protoFluid(...at(k))) !== WATER) flows.push(k);
@@ -411,7 +484,7 @@ export function permanentFlowCodes(view: RegionView, ref: PermanenceReference, f
     const [x, y, z] = at(k);
     return ([[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]] as const).some(([dx, dy, dz]) => {
       const b = inside(x + dx, y + dy, z + dz) ? fl[keyOf(x + dx, y + dy, z + dz)]! : 0;
-      return fluidType(b) === FLUID_LAVA && fluidUnsettled(b);
+      return fluidType(b) === LAVA && fluidUnsettled(b);
     });
   };
   const orphans = new Set(flows.filter((k) => !bitAt(fed, k) && !besideContact(k)));
@@ -425,6 +498,7 @@ export function permanentFlowCodes(view: RegionView, ref: PermanenceReference, f
  * The class names of `PermanenceRegionCounts`' examples, by reference group and flow class. A two-faced spring holding
  * water takes its corner's group (its tagged, lake or open bit, Task 48 Step 0), so `group` never answers
  * `GROUP_ADJACENT_SPRING` for a counted voxel, and that group has no class here: `permanenceRegionCounts` throws on it.
+ * Lava's are 'lava' (standing) and 'lavaFlow'.
  */
 const CLASS_OF_GROUP = ['flow', 'tagged', 'sea', 'river', 'sea', 'spring'] as const;
 /** The most examples kept per class. */
@@ -435,12 +509,14 @@ const EXAMPLES_PER_CLASS = 20;
  * reference's class (`ref`; for non-proto water, permanent when `codes`, `permanentFlowCodes`' answer, holds its settled
  * byte's value) against `runtime(x, y, z)` (1 permanent, 0 finite, anything else missing: a mismatch, but for a flow,
  * counted in `flowMissing`). Adjacent springs count as untagged water by their corner. `stats` are the runtime
- * classifier's (`Permanence.stats`).
+ * classifier's (`Permanence.stats`). Then every interior voxel holding lava, in the same order, on the same runtime:
+ * `lavaCodes` is `permanentFlowCodes`' answer for lava, and one with no class counts in `lavaMissing`. The water comes
+ * first and its `searches` are read before the lava is asked, so its counts do not depend on the lava's.
  */
 export function permanenceRegionCounts(
   view: Pick<RegionView, 'cx0' | 'cz0' | 'w' | 'h'>, interior: WaterBox, ref: PermanenceReference, fl: Uint8Array,
   runtime: (x: number, y: number, z: number) => number, codes: ReadonlyMap<number, number>,
-  stats: { readonly searches: number; readonly searchVisitsMax: number },
+  stats: { readonly searches: number; readonly searchVisitsMax: number }, lavaCodes: ReadonlyMap<number, number>,
 ): PermanenceRegionCounts {
   const W = 16 * view.w;
   const D = 16 * view.h;
@@ -452,13 +528,25 @@ export function permanenceRegionCounts(
   let flowMissing = 0;
   let taggedFinite = 0;
   let taggedFiniteJoinedGlobally = 0;
+  const keep = (x: number, y: number, z: number, cls: string, rt: number, permanent: boolean): void => {
+    const m = kept.get(cls) ?? 0;
+    if (m >= EXAMPLES_PER_CLASS) return;
+    kept.set(cls, m + 1);
+    examples.push([x, y, z, cls, rt, permanent ? 1 : 0]);
+  };
+  /** The interior's lava voxels, by key. */
+  const lavaKeys: number[] = [];
   // y outer, x inner: the region's index order (the runtime's classes do not depend on the order asked).
   for (let y = Y0; y < Y0 + HEIGHT; y++) {
     for (let z = interior.z0; z < interior.z1; z++) {
       for (let x = interior.x0; x < interior.x1; x++) {
         const k = ((y - Y0) * D + (z - 16 * view.cz0)) * W + (x - 16 * view.cx0);
         const b = fl[k]!;
-        if (!hasFluid(b) || fluidType(b) !== WATER) continue;
+        if (!hasFluid(b)) continue;
+        if (fluidType(b) === LAVA) {
+          lavaKeys.push(k);
+          continue;
+        }
         const g = ref.group(k);
         const rt = runtime(x, y, z);
         let cls: keyof typeof counts;
@@ -481,28 +569,40 @@ export function permanenceRegionCounts(
         if (rt === (permanent ? 1 : 0)) continue;
         if (g === GROUP_NONE && rt !== 0 && rt !== 1) flowMissing++;
         else c[1]++;
-        const m = kept.get(cls) ?? 0;
-        if (m < EXAMPLES_PER_CLASS) {
-          kept.set(cls, m + 1);
-          examples.push([x, y, z, cls, rt, permanent ? 1 : 0]);
-        }
+        keep(x, y, z, cls, rt, permanent);
       }
     }
   }
+  const { searches, searchVisitsMax } = stats;
+  const lava: [number, number] = [lavaKeys.length, 0];
+  let lavaMissing = 0;
+  for (const k of lavaKeys) {
+    const x = 16 * view.cx0 + (k % W);
+    const z = 16 * view.cz0 + (Math.floor(k / W) % D);
+    const y = Y0 + Math.floor(k / (W * D));
+    const standing = ref.group(k) === GROUP_LAVA;
+    const permanent = standing ? ref.protoPermanent(k) : lavaCodes.get(k) === codeOf(fl[k]!);
+    const rt = runtime(x, y, z);
+    if (rt === (permanent ? 1 : 0)) continue;
+    if (rt !== 0 && rt !== 1) lavaMissing++;
+    else lava[1]++;
+    keep(x, y, z, standing ? 'lava' : 'lavaFlow', rt, permanent);
+  }
   return {
-    ...counts, flowMissing, components: ref.components, componentsAtBound: ref.componentsAtBound, componentsBySize: ref.componentsBySize,
+    ...counts, flowMissing, lava, lavaMissing, components: ref.components, componentsAtBound: ref.componentsAtBound, componentsBySize: ref.componentsBySize,
     componentsByFootprint: ref.componentsByFootprint, taggedFinite, taggedFiniteJoinedGlobally,
-    searches: stats.searches, searchVisitsMax: stats.searchVisitsMax, examples,
+    searches, searchVisitsMax, examples,
   };
 }
 
 /**
  * The permanence parts pooled over regions (sums; the shares over the pooled counts). `connectSearchAtBound` reads NaN
  * with no component; `farSeaCaveShare` reads 0 with no finite tagged water (SP7d plan: an empty population joins
- * nothing, so its gate cannot fail on it spuriously).
+ * nothing, so its gate cannot fail on it spuriously). `permanenceLava` is lava's mismatches and its voxels with no class,
+ * together; NaN over regions with no lava.
  */
 export function permanenceParts(rs: readonly PermanenceRegionCounts[]): {
-  permanenceSpring: number; permanenceSea: number; permanenceRiver: number; permanenceTagged: number;
+  permanenceSpring: number; permanenceSea: number; permanenceRiver: number; permanenceTagged: number; permanenceLava: number;
   spring: [number, number]; sea: [number, number]; river: [number, number]; tagged: [number, number];
   flowPermanent: [number, number]; flowFinite: [number, number]; flowMissing: number;
   connectSearchAtBound: number; farSeaCaveShare: number; components: number; componentsBySize: number; componentsByFootprint: number;
@@ -517,6 +617,7 @@ export function permanenceParts(rs: readonly PermanenceRegionCounts[]): {
   const taggedFinite = sum((r) => r.taggedFinite);
   return {
     permanenceSpring: spring[1], permanenceSea: sea[1], permanenceRiver: river[1], permanenceTagged: tagged[1],
+    permanenceLava: sum((r) => r.lava[0]) === 0 ? Number.NaN : sum((r) => r.lava[1] + r.lavaMissing),
     spring, sea, river, tagged, flowPermanent: pair((r) => r.flowPermanent), flowFinite: pair((r) => r.flowFinite),
     flowMissing: sum((r) => r.flowMissing),
     connectSearchAtBound: components === 0 ? Number.NaN : sum((r) => r.componentsAtBound) / components,

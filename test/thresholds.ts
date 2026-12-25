@@ -214,12 +214,16 @@ export const THRESHOLDS: ThresholdTable = {
   // population reads 0); `connectSearchAtBound` reads the components made permanent by the bound.
   // SP7f spec §8.2 (Task 18): `flowClass`, the generated flows the permanent sources feed that the runtime reads as finite
   // (`.out/A2.flowClass.json`), every tier.
+  // SP7e spec §15 (Task 33): `permanenceLava`, the interiors' lava voxels, standing and flowing, whose runtime class is not
+  // the reference's or is missing (`.out/A2.permanenceLava.json`): on quick in the biomes group's job alone, on full in
+  // every group's (`permanenceLavaGated`, `harness/caveSites.ts`).
   A2: {
     unsupported: { max: 0.001, activeFrom: 'SP7a' }, unsettled: { max: 0.001, activeFrom: 'SP7a' },
     permanenceSpring: { max: 0, activeFrom: 'SP7c' }, permanenceSea: { max: 0, activeFrom: 'SP7c' },
     permanenceRiver: { max: 0, activeFrom: 'SP7c' }, permanenceTagged: { max: 0, activeFrom: 'SP7c' },
     farSeaCaveShare: { max: 0, activeFrom: 'SP7d', tiers: ['quick', 'full'] },
     flowClass: { max: 0, activeFrom: 'SP7f' },
+    permanenceLava: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
   },
   // A3: the tagged proto lava above y −10 (`.out/A3.json`), 0 by construction (springs are untagged; rulings P19), gated
   // from Task 22; the other three from the tuning (`.out/A3.tuning.json`; `lavaBelow54` at y < `aquifer.lavaLevel`,
