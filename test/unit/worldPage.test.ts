@@ -83,7 +83,7 @@ import type { KV, KvEvent } from '../../src/persist/kv';
 import { createMemoryKV, type MemoryKV } from '../../src/persist/memory';
 import { decodeColumnDiff, encodeColumnDiff } from '../../src/persist/diffCodec';
 import {
-  createSaves, createStepIds, currentSchema, historyOps, loadParams, newState, NO_VALUE, olderGenerator, parseWorldRecord, todayStateTable, wholeWrite, writeRecord, type HistoryRecord, type HistoryWrite, type HotbarRecord, type Place, type StateRecord, type WorldRecord,
+  createSaves, createStepIds, currentSchema, historyOps, loadParams, newState, NO_VALUE, olderGenerator, parseWorldRecord, todayStateTable, wholeWrite, writeRecord, type HistoryRecord, type HistoryWrite, type HotbarRecord, type Place, type StateRecord, type ToolKind, type WorldRecord,
 } from '../../src/persist/saves';
 import {
   EDIT_FAILED_NOTICE, HISTORY_RESET_NOTICE, SAVED_EDIT_FAILED_NOTICE, STATE_RESET_NOTICE, countAccepted, createPageAutosave, hotbarStorage, lastFlush, leaveAfterSave,
@@ -5464,7 +5464,13 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
       notices,
     });
     const blockHistory = createBlockHistory({ post: editPath.post, read: valueAt, pending: editPath.pending, settled: editPath.settled, notices });
-    const actionPost = createActionPost({ post: editPath.post, record: blockHistory.record });
+    const recording = createActionPost({ post: editPath.post, record: blockHistory.record });
+    /** Each action post's third argument: the tool it names, or undefined (a click's). */
+    const tools: Array<ToolKind | undefined> = [];
+    const actionPost: typeof recording = (edits, tClick, kind) => {
+      tools.push(kind);
+      return recording(edits, tClick, kind);
+    };
     const kv = createMemoryKV({ writeDelayMs: o.writeDelayMs ?? 0 });
     const clipboard = createClipboardStore({ kv: () => Promise.resolve(kv), notices });
     const writes = vi.spyOn(clipboard, 'write');
@@ -5488,7 +5494,7 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
       tool.mark(0, a);
       tool.mark(2, b);
     };
-    return { tool, actions, shown, st, entries, key, valueAt, copies, posted, blockHistory, kv, clipboard, writes, stored, cells, select };
+    return { tool, actions, shown, st, entries, key, valueAt, copies, posted, tools, blockHistory, kv, clipboard, writes, stored, cells, select };
   }
 
   /** Real timers: lets every pending promise and zero-delay timer run. */
@@ -5588,6 +5594,15 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
     expect(r.posted.length).toBe(1);
     expect(await r.stored()).toEqual(before);
     expect(r.shown).toEqual([['Cut 4 × 3 × 5', 1_500]]);
+  });
+
+  test('a cut posts as \'cut\', its step\'s mark (SP7e spec §6.3)', async () => {
+    const r = cutRig();
+    r.select();
+    await r.actions.cut();
+    expect(r.shown).toEqual([['Cut 4 × 3 × 5', 1_500]]);
+    expect(r.tools).toEqual(['cut']);
+    expect(r.blockHistory.snapshot().done.map((s) => s.tool)).toEqual(['cut']);
   });
 
   test('a sim `\'changed\'` after the write: the clipboard holds the selection, every cell unchanged, `Can\'t cut: the blocks changed; try again`', async () => {
@@ -5793,7 +5808,13 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
       notices,
     });
     const blockHistory = createBlockHistory({ post: editPath.post, read: valueAt, pending: editPath.pending, settled: editPath.settled, notices });
-    const actionPost = createActionPost({ post: editPath.post, record: blockHistory.record });
+    const recording = createActionPost({ post: editPath.post, record: blockHistory.record });
+    /** Each action post's third argument: the tool it names, or undefined (a click's). */
+    const tools: Array<ToolKind | undefined> = [];
+    const actionPost: typeof recording = (edits, tClick, kind) => {
+      tools.push(kind);
+      return recording(edits, tClick, kind);
+    };
     const kv = o.kv ?? createMemoryKV();
     const clipboard = o.clipboard ?? createClipboardStore({ kv: () => Promise.resolve(kv), notices });
     // The ghost host, recorded: `calls` in order (its box, the placements, the hides), the clipboard it was given.
@@ -5873,7 +5894,7 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
     const lookAt = (x: number, z: number): void => { fly.x = x + 0.5; fly.z = z + 0.5; fly.pitch = -90; };
     const sky = (): void => { fly.pitch = 90; };
     return {
-      tool, actions, shown, st, entries, valueAt, read, copies, gens, posted, blockHistory, actionPost, kv, clipboard, g, of, last, labels,
+      tool, actions, shown, st, entries, valueAt, read, copies, gens, posted, tools, blockHistory, actionPost, kv, clipboard, g, of, last, labels,
       origin, fly, stopRepeat, hold, clicks, aim, onButton, frame, run, paste, confirm, lookAt, sky, hotbar,
     };
   }
@@ -6620,6 +6641,31 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
       await r.run(20);
       expect(Array.from(r.read(src))).toEqual(house());
       expect(generated(r, at)).toBe(true);
+    });
+
+    test('a paste posts as \'paste\' and a move as \'move\', their steps\' marks; a click names no tool (SP7e spec §6.3)', async () => {
+      const r = pasteRig();
+      await pasted(r);
+      r.actions.placeAt(20, 61, 20, true);
+      r.frame();
+      expect(await r.confirm()).toBe('ok');
+      const src = boxAt(10, 67, 10);
+      build(r, src);
+      await nKey(r, src);
+      r.actions.placeAt(10, 61, 10, true);
+      r.frame();
+      expect(await r.confirm()).toBe('ok');
+      expect(r.tools).toEqual(['paste', 'move']);
+      await r.actionPost([{ x: 40, y: 61, z: 40, op: 'set', value: val(GLASS), expect: 0 }]);
+      expect(r.blockHistory.snapshot().done.map((s) => s.tool)).toEqual(['paste', 'move', undefined]);
+    });
+
+    test('the page\'s, L12\'s and the bench save\'s wrappers pass the tool on (SP7e spec §6.3)', () => {
+      const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
+      expect(src).toMatch(/^\s*actionPost: \(edits, tClick, tool\) => actionPost\(edits, tClick, tool\),$/m);
+      expect(src).toMatch(/^\s*actionPost: \(edits, tClick, tool\) => o\.actionPost\(edits, tClick, tool\),$/m);
+      expect(src).toMatch(/^\s*actionPost: \(edits, tClick, tool\) => benchSaving\.hooks\.post\(edits, tClick, tool\),$/m);
+      expect(src).toMatch(/^\s*post: \(edits, tClick, tool\) => actionPost\(edits, tClick, tool\),$/m);
     });
 
     test('a house moved 3 blocks down (overlapping its source): every cell right, one step', async () => {

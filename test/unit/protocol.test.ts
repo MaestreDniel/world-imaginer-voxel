@@ -20,7 +20,7 @@ import { surfaceProbe } from '../../src/gen/surface/probe';
 import { MAX_STEP_EDITS } from '../../src/sim/editLimits';
 import { AIR, BEDROCK, DEEPSLATE, REGISTRY, SNOW_BLOCK } from '../../src/world/blocks/index';
 import { leafOpts } from '../../src/ui/splineEditor/model';
-import { cellOf, FIND_BIOME_RADIUS, FIND_RADIUS, findCaveProblem, packEdits, PACKED_STILL, parseFromSim, parseFromWorker, parseSpikeStoreFromWorker, parseSpikeStoreToWorker, parseToSim, parseToWorker, pointInWindow, SLICE_ROWS, SLICE_SAMPLES, sliceIndex, slicePartIndex, tileInWindow, unpackEdits, type Edit, type FromWorker, type ScopedJobType } from '../../src/workers/protocol';
+import { cellOf, FIND_BIOME_RADIUS, FIND_RADIUS, findCaveProblem, packEdits, PACKED_GENERATED, PACKED_STILL, PACKED_TOOL, parseFromSim, parseFromWorker, parseSpikeStoreFromWorker, parseSpikeStoreToWorker, parseToSim, parseToWorker, pointInWindow, SLICE_ROWS, SLICE_SAMPLES, sliceIndex, slicePartIndex, tileInWindow, unpackEdits, type Edit, type FromWorker, type ScopedJobType } from '../../src/workers/protocol';
 import { createSliceJob } from '../../src/workers/sliceJob';
 import { createTaskHandler } from '../../src/workers/taskHandler';
 import { createStore } from '../../src/world/store/store';
@@ -1157,7 +1157,7 @@ describe('the packed `edits` form (SP5c spec §10.4, D28\'s lever 1)', () => {
     ['a y of −65', { xyz: Int32Array.of(5, -65, -3, 0, 70, 0, 0, 70, 0) }],
     ['an x outside the window', { xyz: Int32Array.of(524_288, 70, -3, 0, 70, 0, 0, 70, 0) }],
     ['a z outside the window', { xyz: Int32Array.of(5, 70, -524_289, 0, 70, 0, 0, 70, 0) }],
-    ['a flags byte of 4', { revert: Uint8Array.of(0, 4, 0) }],
+    ['a flags byte of 16', { revert: Uint8Array.of(0, 16, 0) }],
     ['a value whose state is stateCount', { value: Uint32Array.of(1 << 8, 0, REGISTRY.stateCount << 8) }],
     ['a value whose fluid byte has bit 7', { value: Uint32Array.of(1 << 8, 0x80, 0) }],
     ['an expect whose state is stateCount', { expect: Uint32Array.of(0, REGISTRY.stateCount << 8, 0) }],
@@ -1221,10 +1221,34 @@ describe('the edits\' SP7c flags (SP7c spec §6.1-§6.3, D8, D12)', () => {
     expect(unpackEdits(packEdits([{ ...es[0]!, still: false }]))[0]!.still).toBeUndefined();
   });
 
-  test('`packedOk` refuses a flags byte of 4', () => {
+  test('`packedOk` accepts flags of 15 (every bit) and refuses a flags byte of 16', () => {
     const p = packEdits([edit() as Edit, edit() as Edit, edit() as Edit]);
-    expect(parseToSim({ type: 'edits', id: 4, packed: { ...p, revert: Uint8Array.of(0, 3, 2) } })).not.toBeNull();
-    expect(parseToSim({ type: 'edits', id: 4, packed: { ...p, revert: Uint8Array.of(0, 4, 0) } })).toBeNull();
+    expect(parseToSim({ type: 'edits', id: 4, packed: { ...p, revert: Uint8Array.of(0, 15, 2) } })).not.toBeNull();
+    expect(parseToSim({ type: 'edits', id: 4, packed: { ...p, revert: Uint8Array.of(0, 16, 0) } })).toBeNull();
+  });
+
+  test('`unpackEdits(packEdits(es))` gives back `still`, `tool` and `generatedExpect`, alone and together, beside the revert bit (SP7e §6.3)', () => {
+    const es: Edit[] = [];
+    for (let f = 0; f < 16; f++) {
+      es.push({
+        x: f, y: 70, z: -3, op: (f & 1) !== 0 ? 'revert' : 'set', value: 1 << 8, expect: 0,
+        ...((f & 2) !== 0 ? { still: true } : {}), ...((f & 4) !== 0 ? { tool: true } : {}), ...((f & 8) !== 0 ? { generatedExpect: true } : {}),
+      });
+    }
+    const p = packEdits(es);
+    expect([PACKED_STILL, PACKED_TOOL, PACKED_GENERATED]).toEqual([2, 4, 8]);
+    expect([...p.revert]).toEqual(Array.from({ length: 16 }, (_, f) => f));
+    // Strict: a flag not given comes back as no key, never as `undefined`.
+    expect(unpackEdits(p)).toStrictEqual(es);
+    expect(parseToSim({ type: 'edits', id: 4, packed: p })).not.toBeNull();
+    expect(unpackEdits(packEdits([{ ...es[0]!, tool: false, generatedExpect: false }]))).toStrictEqual([es[0]]);
+  });
+
+  test('`parseToSim` accepts `tool` and `generatedExpect` as booleans, refuses `tool: 1` and `generatedExpect: \'yes\'` (SP7e §6.3)', () => {
+    expect(parseToSim(edits(edit({ tool: true, generatedExpect: true })))).not.toBeNull();
+    expect(parseToSim(edits(edit({ tool: false, generatedExpect: false })))).not.toBeNull();
+    expect(parseToSim(edits(edit({ tool: 1 })))).toBeNull();
+    expect(parseToSim(edits(edit({ generatedExpect: 'yes' })))).toBeNull();
   });
 
   test('`packEdits` throws on a `looseFluid` edit', () => {

@@ -187,7 +187,7 @@ import { deleteIdb, idbAvailable, openIdbKV } from '../../persist/idb';
 import type { KV } from '../../persist/kv';
 import {
   MAX_PLACES, createSaves, createStepIds, currentSchema, loadParams, migrateHistoryFluid, newState, normalizeHistory, normalizeState, parseWorldRecord, remapOf, tableRelation, todayStateTable, type HistoryIds, type HistoryRecord, type HistoryWrite,
-  type HotbarRecord, type Place, type Saves, type StateBounds, type StateRecord, type WorldRecord,
+  type HotbarRecord, type Place, type Saves, type StateBounds, type StateRecord, type ToolKind, type WorldRecord,
 } from '../../persist/saves';
 import { wiworldHash } from '../../persist/wiworld';
 import { SPEED_DEFAULT, applyCameraRotation, look, lookVectorInto, stepSpeed, toggleMode, type FlyState } from '../../player/fly';
@@ -2830,7 +2830,7 @@ export function createSelectActions(o: {
   sim: Pick<SimClient, 'copy'>;
   editState(cx: number, cz: number): 0 | 1 | 2;
   clipboard: ClipboardStore;
-  actionPost(edits: readonly Edit[]): Promise<EditOutcome>;
+  actionPost(edits: readonly Edit[], tClick?: number, tool?: ToolKind): Promise<EditOutcome>;
   notices: { show(text: string, ms: number): void };
   keyName(a: Action): string;
   /** The renderer's selection box and the build HUD's label (Task 17); no-ops in the harnesses. */
@@ -3103,7 +3103,7 @@ export function createSelectActions(o: {
     const edits = pasteBatch(clip, q, at, r.values);
     if (!Array.isArray(edits)) return refuse(cantPaste(batchRefusalText(edits)));
     // One step. The gate runs again inside the post, after the awaited read (Spec correction 7).
-    const out = await o.actionPost(edits);
+    const out = await o.actionPost(edits, undefined, 'paste');
     if (out.ok) {
       o.notices.show(`Pasted ${at.w} × ${at.h} × ${at.d}`, TOOL_DONE_MS);
       endGhost();
@@ -3134,7 +3134,7 @@ export function createSelectActions(o: {
     const edits = moveBatch(q, src, s.values, s.generated, at, t.values);
     if (!Array.isArray(edits)) return refuse(cantMove(batchRefusalText(edits)));
     // One step. The gate runs again inside the post over every edited column, the source's included.
-    const out = await o.actionPost(edits);
+    const out = await o.actionPost(edits, undefined, 'move');
     if (out.ok) {
       o.notices.show(`Moved ${at.w} × ${at.h} × ${at.d}`, TOOL_DONE_MS);
       endGhost();
@@ -3223,7 +3223,7 @@ export function createSelectActions(o: {
         }
         // 5. One step. The gate runs again inside the post, so an Apply started or a column unloaded during the write
         // refuses it as the sim's own refusals do: nothing cut, the box as it was, the clipboard holding the selection.
-        const out = await o.actionPost(edits);
+        const out = await o.actionPost(edits, undefined, 'cut');
         if (out.ok) {
           o.notices.show(`Cut ${s.w} × ${s.h} × ${s.d}`, TOOL_DONE_MS);
           return;
@@ -4262,6 +4262,11 @@ export function closeBenchSave(o: { readonly sim: Pick<SimClient, 'dispose'> | n
 /** The bench's autosave listens to no page event: the bench's tab stays in front, and only its parts decide (§6.2). */
 const NO_PAGE_EVENTS: AutosaveDeps['events'] = { on: () => () => {}, hidden: () => false };
 
+/** L11's hooks, their action post also taking the tool's mark, which L12's wrapper passes. */
+interface BenchSaveHooks extends NonNullable<BenchWorld['save']> {
+  post(edits: readonly Edit[], tClick?: number, tool?: ToolKind): Promise<EditOutcome>;
+}
+
 /**
  * L11's saving as the bench route composes it (SP5b spec §6.2; ruling P11): a block history over the bench's edit path
  * and the action post that records into it (the post L11's edits take; L1-L10 keep the path's own post, so their cells
@@ -4269,7 +4274,8 @@ const NO_PAGE_EVENTS: AutosaveDeps['events'] = { on: () => () => {}, hidden: () 
  * pose, the clock, the default hotbar, no places and the history; every flush it posts is logged through `flushed` on
  * `now`'s clock, its `mainMs` from the build's start to the post's return; `flushPosted` follows each post's return and
  * `ticked` each fire of the autosave's timer, paused or not (L11's edits beside its schedule, final review GOV-1).
- * `hooks` are the driver's `BenchWorld.save`.
+ * `hooks` are the driver's `BenchWorld.save`, whose L11 names no tool; L12's actions post through the same `post` with
+ * theirs (SP7e spec §6.3).
  */
 export function createBenchSave(o: {
   readonly worldId: string;
@@ -4292,7 +4298,7 @@ export function createBenchSave(o: {
   ticked(): void;
   /** The page's count of the sim's `ticked` posts with changes (SP7c spec §5.5, D26), the autosave's; none (0) when not given. */
   simChanged?(): number;
-}): { readonly autosave: Autosave; readonly blockHistory: BlockHistory; readonly hooks: NonNullable<BenchWorld['save']> } {
+}): { readonly autosave: Autosave; readonly blockHistory: BlockHistory; readonly hooks: BenchSaveHooks } {
   const accepted = countAccepted(o.edits.post);
   const blockHistory = createBlockHistory({
     post: accepted.post,
@@ -4341,7 +4347,7 @@ export function createBenchSave(o: {
     autosave,
     blockHistory,
     hooks: {
-      post: (edits) => actionPost(edits),
+      post: (edits, tClick, tool) => actionPost(edits, tClick, tool),
       pause: (on) => autosave.pause(on),
       flushNow: () => autosave.flushNow(),
       filled: () => o.filled(),
@@ -4367,7 +4373,7 @@ export function createBenchPaste(o: {
   readonly log: Pick<BenchSimLog, 'start' | 'mark' | 'shown' | 'edits' | 'diffs'>;
   editState(cx: number, cz: number): 0 | 1 | 2;
   kv(): Promise<KV | null>;
-  actionPost(edits: readonly Edit[]): Promise<EditOutcome>;
+  actionPost(edits: readonly Edit[], tClick?: number, tool?: ToolKind): Promise<EditOutcome>;
   readonly history: Pick<BlockHistory, 'undo' | 'redo' | 'size' | 'redoSize' | 'version'>;
   /** The edit path's `settled`: an undo or redo is over once it resolves. */
   settled(): Promise<void>;
@@ -4431,7 +4437,7 @@ export function createBenchPaste(o: {
     },
     editState: (cx, cz) => o.editState(cx, cz),
     clipboard,
-    actionPost: (edits) => o.actionPost(edits),
+    actionPost: (edits, tClick, tool) => o.actionPost(edits, tClick, tool),
     notices: { show() {} },
     keyName: pageKeyName,
     view: {
@@ -5284,7 +5290,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
           log: simLog,
           editState: (cx, cz) => coordinator.editState(cx, cz),
           kv: () => Promise.resolve(benchKv),
-          actionPost: (edits) => benchSaving.hooks.post(edits),
+          actionPost: (edits, tClick, tool) => benchSaving.hooks.post(edits, tClick, tool),
           history: benchSaving.blockHistory,
           settled: () => benchEdits.settled(),
           view: world,
@@ -6098,7 +6104,7 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       sim: simClient!,
       editState: (cx, cz) => coordinator.editState(cx, cz),
       clipboard: clipboardStore,
-      actionPost: (edits) => actionPost(edits),
+      actionPost: (edits, tClick, tool) => actionPost(edits, tClick, tool),
       notices: { show: (text, ms) => notices.show(text, { timeoutMs: ms }) },
       keyName: pageKeyName,
       view: {

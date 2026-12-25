@@ -41,7 +41,10 @@
  *   while the total is over the cap, the oldest undo step, then the redo step furthest from the present (`undone[0]`).
  *   The total bounds the `history` record the sim rewrites whole on every history-changing flush (about 2.9 MB at the
  *   cap).
+ * - **A tool's mark** (SP7e spec §6.3): a paste's, cut's or move's step says so in `tool`, on both sides, in `snapshot`
+ *   and through `restore`; a click's step has no such key.
  */
+import type { ToolKind } from '../../persist/saves';
 import { NO_ENTRY } from '../../sim/diffStore';
 import { MAX_STEP_EDITS } from '../../sim/editLimits';
 import type { Edit } from '../../workers/protocol';
@@ -62,8 +65,9 @@ export const WATER_MOVED_UNDO = "Can't undo there: the water has moved";
 /** A `changed` redo's notice where the water moved (SP7c spec §6.5, D7). */
 export const WATER_MOVED_REDO = "Can't redo there: the water has moved";
 
-/** One action's edits, each voxel's DiffStore entry before and after it (`NO_ENTRY` for none). */
+/** One action's edits, each voxel's DiffStore entry before and after it (`NO_ENTRY` for none), and the tool that made it. */
 export interface BlockStep {
+  readonly tool?: ToolKind;
   readonly edits: readonly { readonly x: number; readonly y: number; readonly z: number; readonly before: number; readonly after: number }[];
 }
 
@@ -285,20 +289,21 @@ export function createBlockHistory(o: {
  * accepted non-empty batch one step recorded, per edit k `before` = the reply's `prev[k]` and `after` its `next[k]`,
  * then per voxel i a take gathered (SP7d spec §9.3, D23) `{ x, y, z }` from `gathered[3i …]`, `before` =
  * `gatheredPrev[i]` and `after` `gatheredNext[i]`, in take order, in the reply's own continuation (so the edit path's
- * `settled` waits for it). A refused batch records nothing.
+ * `settled` waits for it). A refused batch records nothing. `tool` is the selection tool's action, the step's mark
+ * (SP7e spec §6.3); a click gives none, and its step has no key `tool`.
  */
 export function createActionPost(o: {
   post(edits: readonly Edit[], tClick?: number): Promise<EditOutcome>;
   record(step: BlockStep): void;
-}): (edits: readonly Edit[], tClick?: number) => Promise<EditOutcome> {
-  return (edits, tClick) => o.post(edits, tClick).then((out) => {
+}): (edits: readonly Edit[], tClick?: number, tool?: ToolKind) => Promise<EditOutcome> {
+  return (edits, tClick, tool) => o.post(edits, tClick).then((out) => {
     if (out.ok && edits.length > 0) {
       const step = edits.map((e, k) => ({ x: e.x, y: e.y, z: e.z, before: out.prev[k]!, after: out.next[k]! }));
       const g = out.gathered;
       for (let i = 0; i < out.gatheredPrev.length; i++) {
         step.push({ x: g[3 * i]!, y: g[3 * i + 1]!, z: g[3 * i + 2]!, before: out.gatheredPrev[i]!, after: out.gatheredNext[i]! });
       }
-      o.record({ edits: step });
+      o.record({ edits: step, ...(tool === undefined ? {} : { tool }) });
     }
     return out;
   });

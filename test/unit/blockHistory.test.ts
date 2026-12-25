@@ -735,6 +735,26 @@ describe('createActionPost (the page\'s recording post, SP5a spec §4.5; rulings
     await post([set(1, STONE_V, AIR_V)]);
     expect(starts).toEqual([42.5, undefined]);
   });
+
+  test('the tool given as the third argument is the step\'s mark, which `snapshot` and `restore` keep; without it the step has no key `tool` (SP7e §6.3)', async () => {
+    const r = rig();
+    const marked = r.act([set(1, STONE_V, AIR_V)], undefined, 'paste');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await marked).toMatchObject({ ok: true });
+    await r.action([set(2, STONE_V, AIR_V)]);
+    const paste = { edits: [{ x: 1, y: Y, z: 0, before: NO_ENTRY, after: STONE_V }], tool: 'paste' };
+    const click = { edits: [{ x: 2, y: Y, z: 0, before: NO_ENTRY, after: STONE_V }] };
+    const s = r.history.snapshot();
+    expect(s).toStrictEqual({ done: [paste, click], undone: [] });
+    expect(Object.keys(s.done[1]!)).toEqual(['edits']);
+    const again = r.fresh();
+    again.restore(s.done, s.done);
+    expect(again.snapshot()).toStrictEqual({ done: [paste, click], undone: [paste, click] });
+    // An undone step keeps its mark on the redo side.
+    await r.press('undo');
+    await r.press('undo');
+    expect(r.history.snapshot()).toStrictEqual({ done: [], undone: [click, paste] });
+  });
 });
 
 describe('the gather-take in the history (SP7d spec §9.3, D5, D23)', () => {

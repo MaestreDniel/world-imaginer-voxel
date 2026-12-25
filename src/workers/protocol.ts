@@ -772,10 +772,10 @@ export interface EditsMsg { readonly type: 'edits'; readonly id: number; readonl
 /**
  * A batch's packed form (SP5c spec §10.4, D28's lever 1): edit k at `xyz[3k]`, `xyz[3k + 1]`, `xyz[3k + 2]` (x, y, z),
  * `value[k]`, `expect[k]` and `revert[k]`, four typed arrays the client transfers, so a bulk batch's post clones no
- * object per edit. `revert[k]` is the edit's flags byte (SP7c spec §6.1, D12): bit 0 a `revert` (else a `set`), bit 1
- * (`PACKED_STILL`) `still`; a packed batch carries no other per-edit field, so a click (`looseFluid`, `bucket`) is
- * never packed (clicks are 1-2 edits, below `PACKED_MIN_EDITS`). The guard checks every element as it checks an `Edit`,
- * the flags byte at most 3.
+ * object per edit. `revert[k]` is the edit's flags byte (SP7c spec §6.1, D12; SP7e spec §6.3): bit 0 a `revert` (else a
+ * `set`), bit 1 (`PACKED_STILL`) `still`, bit 2 (`PACKED_TOOL`) `tool`, bit 3 (`PACKED_GENERATED`) `generatedExpect`; a
+ * packed batch carries no other per-edit field, so a click (`looseFluid`, `bucket`) is never packed (clicks are 1-2
+ * edits, below `PACKED_MIN_EDITS`). The guard checks every element as it checks an `Edit`, the flags byte at most 15.
  */
 export interface PackedEdits {
   readonly xyz: Int32Array;
@@ -793,6 +793,12 @@ export const PACKED_MIN_EDITS = 3;
 
 /** Bit 1 of a packed edit's flags byte (`PackedEdits.revert`): the edit is `still` (SP7c spec §6.1, D12). */
 export const PACKED_STILL = 2;
+/** Bit 2 of a packed edit's flags byte: the edit is a tool's (`tool`, SP7e spec §6.3). */
+export const PACKED_TOOL = 4;
+/** Bit 3 of a packed edit's flags byte: the edit expects the generated value (`generatedExpect`, SP7e spec §6.3). */
+export const PACKED_GENERATED = 8;
+/** Every bit of the flags byte: the most it may be. */
+const PACKED_FLAGS = 1 | PACKED_STILL | PACKED_TOOL | PACKED_GENERATED;
 
 /**
  * `edits` in their packed form, in fresh arrays (transferable); a `looseFluid` or `bucket` edit throws (`RangeError`:
@@ -813,7 +819,8 @@ export function packEdits(edits: readonly Edit[]): PackedEdits {
     expect[k] = e.expect;
     if (e.looseFluid === true) throw new RangeError(`packEdits: edit ${k} is looseFluid (a click is never packed)`);
     if (e.bucket !== undefined) throw new RangeError(`packEdits: edit ${k} is a bucket's (a click is never packed)`);
-    revert[k] = (e.op === 'revert' ? 1 : 0) | (e.still === true ? PACKED_STILL : 0);
+    revert[k] = (e.op === 'revert' ? 1 : 0) | (e.still === true ? PACKED_STILL : 0)
+      | (e.tool === true ? PACKED_TOOL : 0) | (e.generatedExpect === true ? PACKED_GENERATED : 0);
   }
   return { xyz, value, expect, revert };
 }
@@ -824,8 +831,11 @@ export function unpackEdits(p: PackedEdits): Edit[] {
   const out = new Array<Edit>(n);
   for (let k = 0; k < n; k++) {
     const f = p.revert[k]!;
-    const e: Edit = { x: p.xyz[3 * k]!, y: p.xyz[3 * k + 1]!, z: p.xyz[3 * k + 2]!, op: (f & 1) === 1 ? 'revert' : 'set', value: p.value[k]!, expect: p.expect[k]! };
-    out[k] = (f & PACKED_STILL) !== 0 ? { ...e, still: true } : e;
+    const e: { -readonly [K in keyof Edit]: Edit[K] } = { x: p.xyz[3 * k]!, y: p.xyz[3 * k + 1]!, z: p.xyz[3 * k + 2]!, op: (f & 1) === 1 ? 'revert' : 'set', value: p.value[k]!, expect: p.expect[k]! };
+    if ((f & PACKED_STILL) !== 0) e.still = true;
+    if ((f & PACKED_TOOL) !== 0) e.tool = true;
+    if ((f & PACKED_GENERATED) !== 0) e.generatedExpect = true;
+    out[k] = e;
   }
   return out;
 }
@@ -1008,20 +1018,22 @@ const isU32 = (v: unknown): v is number => isInt(v) && v >= 0 && v <= 0xFFFFFFFF
  * unreadable (SP5b PER-1).
  */
 const isVoxelValue = (v: unknown): v is number => isU32(v) && v >>> 8 < REGISTRY.stateCount && fluidFlagOk(v & 0xFF);
-/** Absent or a boolean: an edit's SP7c flags (`looseFluid`, `still`). */
+/** Absent or a boolean: an edit's flags (`looseFluid`, `still`, `tool`, `generatedExpect`). */
 const optBool = (v: unknown): boolean => v === undefined || typeof v === 'boolean';
 /**
  * One edit of a batch: integer coordinates inside the world, a known op, value and expect u32 with a registry state,
- * `looseFluid` and `still` absent or booleans (SP7c spec §6.1-§6.3), `bucket` absent or `'take'` (§6.4).
+ * `looseFluid` and `still` (SP7c spec §6.1-§6.3), `tool` and `generatedExpect` (SP7e spec §6.3) absent or booleans,
+ * `bucket` absent or `'take'` (SP7c spec §6.4).
  */
 const editOk = (e: unknown): boolean =>
   isObj(e) && isInt(e['x']) && isInt(e['z']) && pointInWindow(e['x'], e['z']) && isInt(e['y']) && e['y'] >= -64 && e['y'] <= 319
   && (e['op'] === 'set' || e['op'] === 'revert') && isVoxelValue(e['value']) && isVoxelValue(e['expect'])
-  && optBool(e['looseFluid']) && optBool(e['still']) && (e['bucket'] === undefined || e['bucket'] === 'take');
+  && optBool(e['looseFluid']) && optBool(e['still']) && optBool(e['tool']) && optBool(e['generatedExpect'])
+  && (e['bucket'] === undefined || e['bucket'] === 'take');
 
 /**
  * A packed batch (D28's lever 1): the four typed arrays, at most `MAX_STEP_EDITS` edits, `xyz` three per edit, and every
- * element as `editOk` checks an edit (x and z in the window, y −64 … 319, the flags byte `revert` 0 … 3, value and
+ * element as `editOk` checks an edit (x and z in the window, y −64 … 319, the flags byte `revert` 0 … 15, value and
  * expect voxel values).
  */
 const packedOk = (p: unknown): boolean => {
@@ -1032,7 +1044,7 @@ const packedOk = (p: unknown): boolean => {
   if (n > MAX_STEP_EDITS || xyz.length !== 3 * n || expect.length !== n || revert.length !== n) return false;
   for (let k = 0; k < n; k++) {
     const y = xyz[3 * k + 1]!;
-    if (!pointInWindow(xyz[3 * k]!, xyz[3 * k + 2]!) || y < -64 || y > 319 || revert[k]! > (1 | PACKED_STILL) || !isVoxelValue(value[k]) || !isVoxelValue(expect[k])) return false;
+    if (!pointInWindow(xyz[3 * k]!, xyz[3 * k + 2]!) || y < -64 || y > 319 || revert[k]! > PACKED_FLAGS || !isVoxelValue(value[k]) || !isVoxelValue(expect[k])) return false;
   }
   return true;
 };

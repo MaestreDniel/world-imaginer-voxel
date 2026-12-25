@@ -104,6 +104,8 @@ import type { EditedVoxels } from './wake';
  * schedules no tick and writes the water it sets as finite; `bucket: 'take'` marks the empty bucket's (always
  * `looseFluid`), which the sim answers by the voxel's class (`validate`: finite water and lava taken, permanent water
  * refused `'permanent'`). Undo and redo carry none of them (exact validation and values).
+ * SP7e (spec §6.3): `tool` marks an edit of the selection tool, or of its step's undo or redo, to compare as a tool's;
+ * `generatedExpect` one that expects the voxel's generated value instead of `expect`. Carried, not yet read here.
  */
 export interface Edit {
   readonly x: number;
@@ -114,6 +116,8 @@ export interface Edit {
   readonly expect: number;
   readonly looseFluid?: boolean;
   readonly still?: boolean;
+  readonly tool?: boolean;
+  readonly generatedExpect?: boolean;
   readonly bucket?: 'take';
 }
 
@@ -422,15 +426,20 @@ export function editedValue(e: Edit, current: number, generated: number, permane
 }
 
 /**
+ * The voxel's packed position, `colKey · 98,304 + (y + 64) · 256 + lz · 16 + lx`: one number per voxel of the world,
+ * below 2^53, as `colKey` < 2^32 and `(y + 64) · 256 + 255` ≤ 98,303.
+ */
+const packedPos = (x: number, y: number, z: number): number => colKey(x >> 4, z >> 4) * 98_304 + (y + 64) * 256 + (z & 15) * 16 + (x & 15);
+
+/**
  * The batch's refusal, or null (§2.1): every edit's 3 × 3 Published, its value `expect` (the value an earlier edit of
  * the same voxel in the batch leaves, else the store's; a `looseFluid` set compares the block state alone, SP7c §6.2),
  * its column's proto retained, and its written value (`editedValue`) not refused; an empty bucket's take (`bucket:
  * 'take'`, SP7c spec §6.4, D6) whose voxel holds water whose class (`hooks.currentClass`) is not finite refuses the
  * batch `'permanent'` (`CLASS_MISSING` too: it never drains what might be sea; without the hook a take removes any
  * fluid, as before SP7c). Linear in the batch (SP5c D20):
- * a batch of more than one edit keeps a `Map` from the voxel's packed position, `colKey · 98,304 + (y + 64) · 256 +
- * lz · 16 + lx` (below 2^53, as `colKey` < 2^32 and `(y + 64) · 256 + 255` ≤ 98,303), to the batch's value so far:
- * the value each edit writes. `prevValue[k]` receives the value edit k replaces (the batch's value so far, else the
+ * a batch of more than one edit keeps a `Map` from the voxel's packed position (`packedPos`) to the batch's value so
+ * far: the value each edit writes. `prevValue[k]` receives the value edit k replaces (the batch's value so far, else the
  * store's), which a compensating pass writes back, and `written[k]` the value it writes.
  */
 function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Array, written: Uint32Array, hooks?: EditHooks): EditRefusal | null {
@@ -445,7 +454,7 @@ function validate(store: VoxelStore, edits: readonly Edit[], prevValue: Uint32Ar
     const cz = e.z >> 4;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (!published(store, cx + dx, cz + dz)) return 'unloaded';
     const p = store.generated(cx, cz);
-    const key = colKey(cx, cz) * 98_304 + (e.y + 64) * 256 + (e.z & 15) * 16 + (e.x & 15);
+    const key = packedPos(e.x, e.y, e.z);
     const current = inBatch?.get(key) ?? ((store.blockAt(e.x, e.y, e.z) << 8) | store.fluidAt(e.x, e.y, e.z));
     const loose = e.looseFluid === true && e.op === 'set';
     if (loose ? current >>> 8 !== e.expect >>> 8 : current !== e.expect) return 'changed';
@@ -792,9 +801,10 @@ export function createSectionWriter(store: VoxelStore, s: EditScratch, now: () =
  * accepted whole, outside the read section, with the voxels it changed (`changedVoxels`), `still` edits' left out (paste,
  * cut and move schedule nothing, D12); not at all when there is none, nor for a refused or rolled-back batch;
  * `permanentSource(x, y, z)`, asked during validation inside the read section, answers whether a `looseFluid` break
- * leaving dry air at (x, y, z) reverts a permanent proto source (`editedValue`; absent, never); `currentClass(x, y, z)`, asked there too, the class of the water voxel (x, y, z) holds
- * now (`CLASS_FINITE`, `CLASS_PERMANENT` or `CLASS_MISSING`; the sim handler's `voxelClass` over the store), which a take
- * reads (`validate`; absent, every take removes).
+ * leaving dry air at (x, y, z) reverts a permanent proto source (`editedValue`; absent, never); `currentClass(x, y, z)`,
+ * asked there too, the class of the water voxel (x, y, z) holds now (`CLASS_FINITE`, `CLASS_PERMANENT` or
+ * `CLASS_MISSING`; the sim handler's `voxelClass` over the store), which a take reads (`validate`; absent, every take
+ * removes).
  */
 export interface EditHooks {
   beforeEdit?(k: number): void;
@@ -815,11 +825,11 @@ function changedVoxels(edits: readonly Edit[], prevValue: Uint32Array, written: 
   const z = new Int32Array(most);
   const before = new Uint32Array(most);
   let n = 0;
-  /** The voxels added, by `validate`'s packed position; a batch of one needs none. */
+  /** The voxels added, by `packedPos`; a batch of one needs none. */
   const seen = most > 1 ? new Set<number>() : null;
   const add = (vx: number, vy: number, vz: number, was: number): void => {
     if (seen !== null) {
-      const key = colKey(vx >> 4, vz >> 4) * 98_304 + (vy + 64) * 256 + (vz & 15) * 16 + (vx & 15);
+      const key = packedPos(vx, vy, vz);
       if (seen.has(key)) return;
       seen.add(key);
     }
