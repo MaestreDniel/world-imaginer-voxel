@@ -10,8 +10,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { ALL_LEGS } from '../../src/ui/world/bench';
-import { BENCH_UNIT_LEGS, BENCH_UNITS, browserProblems } from '../harness/browserMap';
-import { BUNDLE_EDGES, buildImpactMap, DATA_EDGES, JS_EXTS, mapProblems, namesDirectory, scanDataReads } from '../harness/impactMap';
+import { BENCH_UNIT_LEGS, BENCH_UNITS, browserProblems, bundleFiles, rowFiles } from '../harness/browserMap';
+import { BUNDLE_EDGES, buildImpactMap, DATA_EDGES, JS_EXTS, mapProblems, namesDirectory, scanDataReads, selectRows } from '../harness/impactMap';
 import { blankJs, extractEdges, listFiles, resolveTarget, ROOT } from './scan';
 
 /**
@@ -34,6 +34,9 @@ const PLAIN_NODE = [
   'test/harness/impactMap.ts', 'test/harness/metricCalls.ts', 'test/harness/browserMap.ts', 'test/arch/scan.ts', 'test/harness/sentinels.ts',
   'test/tools/select.ts',
 ];
+
+/** The shader modules, imported without `.ts` (`'./glsl/water.glsl'`). */
+const SHADERS = ['common', 'packing', 'sky', 'terrain', 'water', 'xray'].map((n) => `src/render/materials/glsl/${n}.glsl.ts`);
 
 const MAP = buildImpactMap(ROOT);
 const PROBLEMS = mapProblems(ROOT);
@@ -143,4 +146,17 @@ test('every browser area exists (SP7d D19)', () => {
 
 test('the bench units cover ALL_LEGS once each, in script order (SP7d D19)', () => {
   expect(BENCH_UNITS.flatMap((u) => BENCH_UNIT_LEGS[u])).toEqual(ALL_LEGS.map((l) => l.name));
+});
+
+test('the shaders are in the page\'s bundle, in every Chrome unit and in their tests\' closures', () => {
+  for (const f of SHADERS) {
+    expect(bundleFiles(ROOT), f).toContain(f);
+    for (const unit of BENCH_UNITS) expect(rowFiles(ROOT, MAP, unit), `${unit} ${f}`).toContain(f);
+  }
+  // `packing.test.ts` imports only `packing.glsl`, which imports no other shader; the other two reach all six by `materials/index.ts`.
+  const readers = { water: ['materials', 'nightVision'], packing: ['materials', 'packing', 'nightVision'] };
+  for (const [shader, tests] of Object.entries(readers)) {
+    const keys = selectRows(MAP, [{ path: `src/render/materials/glsl/${shader}.glsl.ts`, status: 'M', oldPath: null }]).rows.map((r) => r.row.key);
+    for (const t of tests) expect(keys, `${shader} → ${t}`).toContain(`unit:test/unit/${t}.test.ts`);
+  }
 });
