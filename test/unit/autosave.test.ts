@@ -660,7 +660,7 @@ describe('the page\'s autosave and a Ctrl+Z or Ctrl+Y held behind a bulk batch (
       sim, coordinator: { editState: () => 0, simPin() {}, simUnpin() {}, markEdited() {} }, latency: createEditLatency(), now: clock.now,
       notices: { show() {}, hide() {} }, timers: { set: clock.setTimeout, clear: clock.clearTimeout },
     });
-    const history = createBlockHistory({ post: path.post, read: () => 0, pending: path.pending, settled: path.settled, notices: { show() {} } });
+    const history = createBlockHistory({ post: path.post, read: () => 0, generated: () => -1, pending: path.pending, settled: path.settled, notices: { show() {} } });
     const act = createActionPost({ post: path.post, record: history.record });
     const flushes: Array<HistoryWrite | null> = [];
     const autosave = createPageAutosave({

@@ -6216,7 +6216,10 @@ describe('master spec amendments (SP7f §16)', () => {
     expect(s411).toContain('permanent water feeds only while permanent water feeds it');
     expect(s411).toContain('**bit 6** of a sim-written byte means "permanent here, though generated as small water"');
     expect(s411).toContain('**The waking set** (SP7f, its spec §7.4): when what a voxel lets through changes, or a standing source there does, besides the voxel and its 6 neighbours every water voxel without bit 7 within 4 blocks (Manhattan, horizontal) on layers y and y + 1 has its passable sides scheduled, lava and standing sources left out;');
-    expect(s411).toContain('pastes, cuts and moves schedule nothing.');
+    // Since SP7e pastes, cuts and moves wake water too, and an edit wakes only where fluid is near.
+    expect(s411).toContain('since SP7e (its spec §6.1, §6.2; amended by SP7e) pastes, cuts and moves wake water as a click does, and every edit, undo and redo included, schedules only where water or lava lies near it, now or before the edit (`wake.ts`): its 7 voxels with some within 2 steps, the waking set with some in that set\'s reach.');
+    expect(s411).not.toContain('schedule nothing');
+    expect(existsSync(`${ROOT_DIR}src/sim/wake.ts`)).toBe(true);
     // The per-column derivation's bullet is gone (the master never named SP7c's `held` rule).
     expect(s411).not.toContain('permanent flows re-derived each tick');
     expect(s411).not.toContain('cap 12');

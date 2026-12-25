@@ -100,7 +100,7 @@ export function placeOf(run: StoreSimRun, w: number, h: number, d: number, fluid
   throw new Error(`placeOf: no place for ${w} × ${h} × ${d} ${fluidNear ? 'beside fluid' : 'away from fluid'} in the region at (${cx0}, ${cz0})`);
 }
 
-/** The page's paste of `block` at `at`: a `still` set for each cell that is not air, in index order. */
+/** The page's paste of `block` at `at`: a `still`, `tool` set for each cell that is not air, in index order. */
 function pasteEdits(run: StoreSimRun, block: PasteBlock, at: readonly [number, number, number]): Edit[] {
   const { store } = run.view;
   const edits: Edit[] = [];
@@ -110,7 +110,7 @@ function pasteEdits(run: StoreSimRun, block: PasteBlock, at: readonly [number, n
     const x = at[0] + (i % block.w);
     const z = at[2] + (Math.floor(i / block.w) % block.d);
     const y = at[1] + Math.floor(i / (block.w * block.d));
-    edits.push({ x, y, z, op: 'set', value, expect: (store.blockAt(x, y, z) << 8) | store.fluidAt(x, y, z), still: true });
+    edits.push({ x, y, z, op: 'set', value, expect: (store.blockAt(x, y, z) << 8) | store.fluidAt(x, y, z), still: true, tool: true });
   }
   return edits;
 }

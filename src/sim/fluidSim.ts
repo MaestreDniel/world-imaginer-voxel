@@ -1178,17 +1178,13 @@ export interface FluidSim {
   /** How often a due entry was too old for the held tick's group key (`prepareClasses`); 0 always, by reading the code. */
   readonly prepareOverflows: number;
   /**
-   * The drain maps' kept grids that read (x, y, z) are read again (`Stepper.invalidate`), and nothing wakes: for a
-   * caller that writes the world itself; `editedBatch` does so for the voxels an edit batch changed (the module comment).
-   */
-  invalidate(x: number, y: number, z: number): void;
-  /**
    * A batch of edits between ticks changed the voxels `b`, its writes done (§6.1; SP7f spec §7.4; SP7e spec §6.2):
-   * `invalidate` at each, then what the batch wakes (`wakeBatch`) scheduled at the default delay: where fluid is near, an
-   * edited voxel and its 6 neighbours, and the wider set (`wakeSet`) when what the voxel lets through changed, or the
-   * proto source standing there; nothing elsewhere. The colKey of every voxel scheduled joins `cols`, for the caller to
-   * mark dirty: the engine's own `markDirty` comes with the next tick, and a flush may come first. Returns the
-   * schedulings asked for, a voxel woken twice counted twice.
+   * the drain maps' kept grids that read one are read again (`Stepper.invalidate`), then what the batch wakes
+   * (`wakeBatch`) is scheduled at the default delay: where fluid is near, an edited voxel and its 6 neighbours, and the
+   * wider set (`wakeSet`) when what the voxel lets through changed, or the proto source standing there; nothing
+   * elsewhere. The colKey of every voxel scheduled joins `cols`, for the caller to mark dirty: the engine's own
+   * `markDirty` comes with the next tick, and a flush may come first. Returns the schedulings asked for, a voxel woken
+   * twice counted twice.
    */
   editedBatch(b: EditedVoxels, cols?: Set<number>): number;
   /** `editedBatch` for one voxel, (x, y, z), which held `before`. */
@@ -1486,8 +1482,6 @@ class Engine implements FluidSim {
     }
     if (this.log !== null) this.log(this.tickN, x, y, z, prev, value);
   }
-
-  invalidate(x: number, y: number, z: number): void { this.stepper.invalidate(x, y, z); }
 
   editedBatch(b: EditedVoxels, cols?: Set<number>): number {
     const w = this.world;

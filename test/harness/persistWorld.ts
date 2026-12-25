@@ -70,6 +70,7 @@ import type { FlyState } from '../../src/player/fly';
 import { createHotbar } from '../../src/player/hotbar';
 import { bodyOf, type BodyBox } from '../../src/player/interaction';
 import { EYE } from '../../src/player/walk';
+import { generatedAt } from '../../src/sim/edits';
 import { mergePatch } from '../../src/ui/lab/labState';
 import { createPreviewDriver, createReplayingCanvas, draftOf, type DriverClock } from '../../src/ui/map/previewDriver';
 import { createApplyControl, createEpochs, updateAuxPolicy } from '../../src/ui/world/applyControl';
@@ -410,6 +411,15 @@ export async function openPersistWorld(o: {
           store.exitRead();
         }
       },
+      generated: (x, y, z) => {
+        store.enterRead();
+        try {
+          const g = store.generated(x >> 4, z >> 4);
+          return g === null ? -1 : generatedAt(g, x, y, z);
+        } finally {
+          store.exitRead();
+        }
+      },
       pending: editPath.pending,
       settled: editPath.settled,
       notices: show,
@@ -552,7 +562,7 @@ export async function openPersistWorld(o: {
       sim,
       editState: (cx, cz) => coordinator.editState(cx, cz),
       clipboard: createClipboardStore({ kv: async () => clipView, notices: { show: (text) => { notices.push(text); } } }),
-      actionPost: (edits) => actionPost(edits),
+      actionPost: (edits, tClick, kind) => actionPost(edits, tClick, kind),
       notices: { show: (text) => { notices.push(text); } },
       keyName: pageKeyName,
       view: { setSelectionBox() {}, hideSelectionBox() {}, setSelectLabel() {} },

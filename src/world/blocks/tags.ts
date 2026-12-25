@@ -1,8 +1,8 @@
 /**
  * Per-type block tags (SP5a spec §1.1; master §2.2): `PLACEABLE`, `CATEGORY`, `SLIPPERY`, `CLIMBABLE`, `REACTION_ROCK`
- * (SP7e spec §6.3) and the display name, indexed by type id (not by state). The tables are built once from the type names and never written after;
- * they are no registry table, so the SP3a registry digest (`metrics/sp3aGoldens.ts`), which hashes a fixed table
- * list, does not change.
+ * (SP7e spec §6.3) and the display name, indexed by type id (not by state). The tables are built once from the type
+ * names and never written after; they are no registry table, so the SP3a registry digest (`metrics/sp3aGoldens.ts`),
+ * which hashes a fixed table list, does not change.
  */
 import { REGISTRY } from './index';
 

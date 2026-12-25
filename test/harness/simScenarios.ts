@@ -1218,11 +1218,11 @@ function storeValue(store: RegionView['store'], x: number, y: number, z: number)
  * no disc: every column inside it; the cap `o.maxUpdates`); `breach()` breaks the breach voxel with a click (air
  * where the player saw its value, `looseFluid`) through `edit`, whose hooks schedule its 7 voxels. The scan (Step 0)
  * runs its candidates through it. A `'pastedWater'` flood's paste (SP7d approval II) is written before it returns, all
- * untimed: one `edit` batch of the box's `MAX_STEP_EDITS` voxels, each an exact `set` to finite water (`(AIR << 8) |
- * WATER_SOURCE | FLUID_FINITE`, `expect` its value now, `still` as the page's paste writes it: `pasteBatch.ts`; a
- * `looseFluid` set would break the box's rock instead, the loose rule's break), then ticks until nothing is pending,
- * at most `f2TickLimit` ticks (the box's 8/8 water sealed in rock has no room, so nothing is written), so F2,
- * `sim.tick` and `persist.flush.flood` all count from the release.
+ * untimed: one `edit` batch of the box's `MAX_STEP_EDITS` voxels, each a `set` to finite water (`(AIR << 8) |
+ * WATER_SOURCE | FLUID_FINITE`, `expect` its value now, `still` and `tool` as the page's paste writes it:
+ * `pasteBatch.ts`; a `looseFluid` set would break the box's rock instead, the loose rule's break), then ticks until
+ * nothing is pending, at most `f2TickLimit` ticks (the box's 8/8 water sealed in rock has no room, so nothing is
+ * written), so F2, `sim.tick` and `persist.flush.flood` all count from the release.
  */
 export async function floodRunOf(flood: WorstFlood, o: { readonly maxUpdates?: number } = {}): Promise<FloodRun> {
   const tier = process.env.METRICS_TIER ?? 'bench';
@@ -1236,7 +1236,7 @@ export async function floodRunOf(flood: WorstFlood, o: { readonly maxUpdates?: n
     for (let y = y0; y < y1; y++) {
       for (let z = z0; z < z1; z++) {
         for (let x = x0; x < x1; x++) {
-          edits.push({ x, y, z, op: 'set', value: (AIR << 8) | WATER_SOURCE | FLUID_FINITE, expect: storeValue(run.view.store, x, y, z), still: true });
+          edits.push({ x, y, z, op: 'set', value: (AIR << 8) | WATER_SOURCE | FLUID_FINITE, expect: storeValue(run.view.store, x, y, z), still: true, tool: true });
         }
       }
     }

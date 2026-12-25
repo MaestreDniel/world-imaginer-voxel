@@ -389,7 +389,7 @@ beforeAll(async () => {
   const show = { show: (text: string) => { notices.push(text); }, hide() {} };
   const editPath = createEditPath({ sim, coordinator, latency: createEditLatency(), now: () => performance.now(), notices: show });
   const history = createBlockHistory({
-    post: editPath.post, read: valueAt, pending: editPath.pending, settled: editPath.settled, notices: show,
+    post: editPath.post, read: valueAt, generated: () => -1, pending: editPath.pending, settled: editPath.settled, notices: show,
   });
   const actionPost = createActionPost({ post: editPath.post, record: history.record });
   world = {

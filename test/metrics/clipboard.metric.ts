@@ -327,6 +327,7 @@ async function measureL3Paste(): Promise<{ values: Record<string, number>; probl
         store.exitRead();
       }
     },
+    generated: () => -1,
     pending: () => false,
     settled: () => Promise.resolve(),
     notices: { show: (t) => { shown.push(t); } },
@@ -1157,7 +1158,7 @@ async function measureBigHistory(problems: Problems): Promise<{ edits: number; r
   const t0 = now();
   const n = normalizeHistory(read.history, 'big', null, read.steps);
   const history = createBlockHistory({
-    post: () => Promise.resolve({ ok: false, why: 'failed' }), read: () => 0, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} },
+    post: () => Promise.resolve({ ok: false, why: 'failed' }), read: () => 0, generated: () => -1, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} },
   });
   history.restore(n.history.done, n.history.undone);
   const restoreMs = now() - t0;

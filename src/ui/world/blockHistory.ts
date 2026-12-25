@@ -142,8 +142,8 @@ export function createBlockHistory(o: {
   post(edits: readonly Edit[]): Promise<EditOutcome>;
   /** The voxel's value now (`state << 8 | fluid`), read inside a read section. */
   read(x: number, y: number, z: number): number;
-  /** The voxel's generated value, read as `read` does; −1 (as when not given) where it is not known. */
-  generated?(x: number, y: number, z: number): number;
+  /** The voxel's generated value, read as `read` does; −1 where it is not known. */
+  generated(x: number, y: number, z: number): number;
   /** The edit path's: whether a post is waiting for its reply, and the wait for every pending reply to be recorded. */
   pending(): boolean;
   settled(): Promise<void>;
@@ -234,7 +234,7 @@ export function createBlockHistory(o: {
       const to = press === 'undo' ? e.before : e.after;
       if (from !== NO_ENTRY || to === NO_ENTRY || to >>> 8 !== AIR || !hasFluid(to & 0xff)) continue;
       const now = o.read(e.x, e.y, e.z);
-      const generated = o.generated?.(e.x, e.y, e.z) ?? -1;
+      const generated = o.generated(e.x, e.y, e.z);
       if (generated >= 0 && (now & ~FLUID_FINITE) === (generated & ~FLUID_FINITE)) continue;
       const fluid = fluidIn(now);
       if (fluid !== null) return fluid;

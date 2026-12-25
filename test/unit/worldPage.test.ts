@@ -109,7 +109,7 @@ import { parseWorldQuery } from '../../src/ui/world/query';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import { AUTOSAVE_MS, snapshotState } from '../../src/ui/world/autosave';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
-import { createSimApplyGate, createSimDisc, createSimFigures, editsCounted, simHoldSet, startSim } from '../../src/ui/world/worldPage';
+import { createBenchSave, createSimApplyGate, createSimDisc, createSimFigures, editsCounted, simHoldSet, startSim } from '../../src/ui/world/worldPage';
 import { routeSimDirty } from '../../src/ui/world/editPath';
 import { installDom, type FakeElement } from './fixtures/domShim';
 import { densityTree } from './fixtures/editedTrees';
@@ -2500,7 +2500,7 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
       return Promise.resolve({ ok: true, prev: new Uint32Array(edits.length).fill(NO_ENTRY), next, gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) });
     };
     const history = createBlockHistory({
-      post, read: () => AIR << 8, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} },
+      post, read: () => AIR << 8, generated: () => -1, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} },
     });
     const actions = createActionPost({ post, record: history.record });
     const win = new EventTarget();
@@ -3385,7 +3385,7 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
         ? { ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) }
         : { ok: false, why: 'changed' });
     };
-    const history = createBlockHistory({ post, read: () => AIR << 8, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} } });
+    const history = createBlockHistory({ post, read: () => AIR << 8, generated: () => -1, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} } });
     history.restore(o.history.done, o.history.undone);
     history.undo();
     await history.drained();
@@ -3675,7 +3675,7 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
       for (const e of edits) held.set(`${e.x},${e.y},${e.z}`, e.op === 'revert' ? AIR << 8 : e.value);
       return Promise.resolve({ ok: true, prev: Uint32Array.from(edits, (e) => e.expect), next: new Uint32Array(edits.length).fill(NO_ENTRY), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0) });
     };
-    const history = createBlockHistory({ post, read: () => AIR << 8, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} } });
+    const history = createBlockHistory({ post, read: () => AIR << 8, generated: () => -1, pending: () => false, settled: () => Promise.resolve(), notices: { show() {} } });
     history.restore(o.history.done, o.history.undone);
     history.undo();
     await history.drained();
@@ -3879,6 +3879,7 @@ describe('autosave in the saved world: Reloads reopen /?world, navigations and f
     const history = createBlockHistory({
       post: (): Promise<EditOutcome> => Promise.resolve({ ok: false, why: 'failed' }),
       read: () => 0,
+      generated: () => -1,
       pending: () => false,
       settled: () => Promise.resolve(),
       notices: { show() {} },
@@ -4007,7 +4008,7 @@ describe('autosave in the saved world: Reloads reopen /?world, navigations and f
       notices: { show() {}, hide() {} },
     });
     const accepted = countAccepted(editPath.post);
-    const blockHistory = createBlockHistory({ post: accepted.post, read: () => 0, pending: editPath.pending, settled: editPath.settled, notices: { show() {} } });
+    const blockHistory = createBlockHistory({ post: accepted.post, read: () => 0, generated: () => -1, pending: editPath.pending, settled: editPath.settled, notices: { show() {} } });
     const actionPost = createActionPost({ post: accepted.post, record: blockHistory.record });
     const fly = { x: 100.5, y: 80.25, z: -40.75, yaw: 90, pitch: -20, mode: 'fly' as const, speed: 30 };
     const events = new Map<string, () => void>();
@@ -4390,7 +4391,7 @@ describe('the block history kept across reloads (SP5b spec §3.2, §3.4 step 6, 
     const accepted = countAccepted(editPath.post);
     const shown: string[] = [];
     const blockHistory = createBlockHistory({
-      post: accepted.post, read: valueAt, pending: editPath.pending, settled: editPath.settled, notices: { show: (text) => { shown.push(text); } },
+      post: accepted.post, read: valueAt, generated: () => -1, pending: editPath.pending, settled: editPath.settled, notices: { show: (text) => { shown.push(text); } },
     });
     blockHistory.restore(read.history.done, read.history.undone);
     const actionPost = createActionPost({ post: accepted.post, record: blockHistory.record });
@@ -4610,6 +4611,7 @@ describe('the world\'s lock in the page (SP5b spec §3.5, D24)', () => {
     const blockHistory = createBlockHistory({
       post: (): Promise<EditOutcome> => Promise.resolve({ ok: false, why: 'failed' }),
       read: () => 0,
+      generated: () => -1,
       pending: () => false,
       settled: () => Promise.resolve(),
       notices: { show() {} },
@@ -5465,7 +5467,7 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
       now: () => performance.now(),
       notices,
     });
-    const blockHistory = createBlockHistory({ post: editPath.post, read: valueAt, pending: editPath.pending, settled: editPath.settled, notices });
+    const blockHistory = createBlockHistory({ post: editPath.post, read: valueAt, generated: () => -1, pending: editPath.pending, settled: editPath.settled, notices });
     const recording = createActionPost({ post: editPath.post, record: blockHistory.record });
     /** Each action post's third argument: the tool it names, or undefined (a click's). */
     const tools: Array<ToolKind | undefined> = [];
@@ -5819,7 +5821,7 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
       now: () => performance.now(),
       notices,
     });
-    const blockHistory = createBlockHistory({ post: editPath.post, read: valueAt, pending: editPath.pending, settled: editPath.settled, notices });
+    const blockHistory = createBlockHistory({ post: editPath.post, read: valueAt, generated: () => -1, pending: editPath.pending, settled: editPath.settled, notices });
     const recording = createActionPost({ post: editPath.post, record: blockHistory.record });
     /** Each action post's third argument: the tool it names, or undefined (a click's). */
     const tools: Array<ToolKind | undefined> = [];
@@ -6672,12 +6674,38 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
       expect(r.blockHistory.snapshot().done.map((s) => s.tool)).toEqual(['paste', 'move', undefined]);
     });
 
-    test('the page\'s, L12\'s and the bench save\'s wrappers pass the tool on (SP7e spec §6.3)', () => {
+    test('the page\'s action post and the bench route\'s pass the tool on (SP7e spec §6.3; `createBenchPaste`\'s and `createBenchSave`\'s own, `bench.test.ts`)', () => {
       const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
-      expect(src).toMatch(/^\s*actionPost: \(edits, tClick, tool\) => actionPost\(edits, tClick, tool\),$/m);
-      expect(src).toMatch(/^\s*actionPost: \(edits, tClick, tool\) => o\.actionPost\(edits, tClick, tool\),$/m);
+      expect(src).toMatch(/^\s*actionPost: \(edits, tClick, kind\) => actionPost\(edits, tClick, kind\),$/m);
       expect(src).toMatch(/^\s*actionPost: \(edits, tClick, tool\) => benchSaving\.hooks\.post\(edits, tClick, tool\),$/m);
-      expect(src).toMatch(/^\s*post: \(edits, tClick, tool\) => actionPost\(edits, tClick, tool\),$/m);
+    });
+
+    test('the page\'s and the bench save\'s block histories know the generated value: a take from an untouched lake is redone over the lake\'s own water (SP7e spec §6.3)', async () => {
+      const LAKE = val(AIR, WATER_SOURCE);
+      const LEFT = val(AIR, 0x95);
+      const posted: Edit[][] = [];
+      const saving = createBenchSave({
+        worldId: 'b1',
+        fly: { x: 0.5, y: 90, z: 0.5, yaw: 0, pitch: 0, mode: 'fly', speed: SPEED_DEFAULT },
+        frame: { t: 0.5 },
+        edits: {
+          post: (edits) => { posted.push([...edits]); return Promise.resolve({ ok: false, why: 'failed' }); },
+          pending: () => false, settled: () => Promise.resolve(), bulkPending: () => false,
+        },
+        read: () => LAKE,
+        generated: (x, y, z) => (x === 1 && y === 70 && z === 2 ? LAKE : val(STONE)),
+        sim: { flush: () => new Promise<FlushedMsg>(() => {}) },
+        clock: { now: () => 0, setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {} },
+        now: () => 0, wallNow: () => 0, filled: () => true, samples: () => 0, flushed() {}, flushPosted() {}, ticked() {},
+      });
+      saving.blockHistory.restore([], [{ edits: [{ x: 1, y: 70, z: 2, before: NO_ENTRY, after: LEFT }] }]);
+      saving.blockHistory.redo();
+      await saving.blockHistory.drained();
+      // Without the value the lake's water would read as water that came, and the redo be refused before its post.
+      expect(posted).toEqual([[{ x: 1, y: 70, z: 2, op: 'set', value: LEFT, expect: LAKE }]]);
+      // The route's two calls, the bench save's and the page's own history's, give the store's.
+      const src = readFileSync(new URL('../../src/ui/world/worldPage.ts', import.meta.url), 'utf8');
+      expect(src.match(/^\s*generated: \(x, y, z\) => generatedValue\(store, x, y, z\),$/gm)).toHaveLength(2);
     });
 
     test('a house moved 3 blocks down (overlapping its source): every cell right, one step', async () => {
@@ -8112,7 +8140,7 @@ describe('the page and the sim disc: holds, `view`, `ticked` and `simResume` (SP
     expect(src).toContain('            const tS = timing[T_SCRIPT]! - bench.timedFromS;\n');
   });
 
-  test('`createSimFigures().recent(span)` is the newest `ticked` while it is younger than `span` ms, else null: the sim posts only with changes, so a bench unit page\'s quiet-sim barrier reads quiet once no post came for `BENCH_QUIET_SPAN_MS` (SP7d spec §6.2, review I-1)', () => {
+  test('`createSimFigures().recent(span)` is the newest `ticked` while it is younger than `span` ms, else null: the sim posts only with changes or at its queue\'s end, so a bench unit page\'s quiet-sim barrier reads quiet once no post came for `BENCH_QUIET_SPAN_MS` (SP7d spec §6.2, review I-1)', () => {
     let t = 1000;
     const f = createSimFigures(() => t);
     expect(f.recent(2000)).toBeNull();

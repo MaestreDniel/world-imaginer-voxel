@@ -356,7 +356,7 @@ describe('bulk batches (SP5c spec §3.4, D23)', () => {
   test('an undo of a 3,296-edit step through the block history is bulk too (no latency sample, `bulkPending()` true until its reply)', async () => {
     const f = fakes();
     const history = createBlockHistory({
-      post: f.path.post, read: () => 0, pending: f.path.pending, settled: f.path.settled, notices: { show() {} },
+      post: f.path.post, read: () => 0, generated: () => -1, pending: f.path.pending, settled: f.path.settled, notices: { show() {} },
     });
     history.record({ edits: many(3296).map((e) => ({ x: e.x, y: e.y, z: e.z, before: 0, after: STONE })) });
     history.undo();

@@ -492,8 +492,8 @@ export const BENCH_QUIET = { maxS: 30 } as const;
  * L15's start (frames not counted; a teleport that never arrives or a disc never revealed is named in the `flood`
  * block's `timedOut` as `'refill'` and ends the script, as LR's refill does). With a paste (`BENCH_FLOOD_POSE.paste`, SP7d
  * approval II), at the frame the disc is found revealed its box is written through the page's edit path (the L10 hooks'
- * `post`: one batch of `MAX_STEP_EDITS` exact `set`s to finite water, `(AIR << 8) | WATER_SOURCE | FLUID_FINITE`,
- * `expect` the voxel's value now (`read`), `still` as the page's paste writes them, `pasteBatch.ts`), the camera at the
+ * `post`: one batch of `MAX_STEP_EDITS` `set`s to finite water, `(AIR << 8) | WATER_SOURCE | FLUID_FINITE`, `expect`
+ * the voxel's value now (`read`), `still` and `tool` as the page's paste writes them, `pasteBatch.ts`), the camera at the
  * pose; once the batch is accepted the quiet-sim barrier (`simQuiet`: the page's last `ticked`, the sim's queue) is
  * awaited, both within `BENCH_QUIET.maxS` s of the post (frames not counted; a paste refused, or not accepted and quiet
  * by then, is named in `timedOut` as `'paste'` and ends the script). At the measured start (the flood's first
@@ -3298,7 +3298,7 @@ export interface BenchWorld {
   lastTicked?(): Pick<TickedMsg, 'updates' | 'deferred' | 'busyMs'> | null;
   /**
    * The sim's queue as the page last heard it, in a `ticked` or an `edited` reply (SP7e spec §14): the barrier waits
-   * until it is 0. Absent: 0.
+   * until it is 0. It leaves out the parked ticks, and keeps its last value after a `simPause`. Absent: 0.
    */
   simPending?(): number;
   /** The review scenes' clock (SP5a spec §6.5): fixed at `hours` (0 … 24) and paused. */
@@ -4776,14 +4776,14 @@ export function createBenchDriver(o: {
         }
         floodTimes[L15_PASTE] = tS;
         // SP7d approval II: the paste's box written with finite water through the page's edit path, as the page's
-        // paste writes it (exact `still` sets, `pasteBatch.ts`), each `expect` the voxel's value now.
+        // paste writes it (`still` sets of a tool, `pasteBatch.ts`), each `expect` the voxel's value now.
         if (paste !== null) {
           const [x0, y0, z0, x1, y1, z1] = paste;
           const edits: Edit[] = [];
           for (let y = y0; y < y1; y++) {
             for (let z = z0; z < z1; z++) {
               for (let x = x0; x < x1; x++) {
-                edits.push({ x, y, z, op: 'set', value: (AIR << 8) | WATER_SOURCE | FLUID_FINITE, expect: edit!.read(x, y, z), still: true });
+                edits.push({ x, y, z, op: 'set', value: (AIR << 8) | WATER_SOURCE | FLUID_FINITE, expect: edit!.read(x, y, z), still: true, tool: true });
               }
             }
           }
