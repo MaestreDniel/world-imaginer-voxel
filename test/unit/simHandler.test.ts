@@ -2741,6 +2741,20 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       t.handler.stop();
     });
 
+    test('a `simPause` between the load and the first `simResume` drops nothing: the loaded ticks are still parked after it, and after the resume (SP7e spec §12.4)', async () => {
+      const kv = createMemoryKV();
+      await seedFG(kv, 'wa5');
+      const t = fresh(kv);
+      await load(t, 'wa5');
+      const loaded = (): unknown[] => [t.sim.pendingCount(), t.sim.parkedCount(), t.sim.ticksOf(...F()), t.sim.ticksOf(...G())];
+      t.send({ type: 'simPause' });
+      expect(loaded(), 'after the pause').toEqual([0, 5, F_TICKS, G_TICKS]);
+      t.send(resume);
+      expect(loaded(), 'after the resume').toEqual([0, 5, F_TICKS, G_TICKS]);
+      expect((await flush(t, 'wa5')).columns, 'no column marked').toBe(0);
+      t.handler.stop();
+    });
+
     test('an edit beside water during the pause moves it after the resume (SP7e spec §12.4)', () => {
       const t = fresh();
       const r = besideWater();
@@ -2773,14 +2787,14 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     });
 
     test('a flush in the pause writes no old tick (SP7e spec §12.4)', async () => {
-      const { kv, t, p } = await pausedWorld('wa5');
-      expect((await flush(t, 'wa5')).columns).toBe(3);
-      const s = stored(kv, 'wa5');
+      const { kv, t, p } = await pausedWorld('wa6');
+      expect((await flush(t, 'wa6')).columns).toBe(3);
+      const s = stored(kv, 'wa6');
       expect([...s.keys()].sort((a, b) => a - b), 'G, ticks only, is gone').toEqual(ascending(colKey(...C), colKey(...F())));
       expect([entriesOf(s.get(colKey(...C))!.diff), s.get(colKey(...C))!.ticks]).toEqual([[[sectionOf(p[1]), idxOf(...p), UNFED]], []]);
       expect([entriesOf(s.get(colKey(...F()))!.diff), s.get(colKey(...F()))!.ticks]).toEqual([entriesOf(ENTRY), []]);
       t.send(resume);
-      expect((await flush(t, 'wa5')).columns, 'nothing left to rewrite').toBe(0);
+      expect((await flush(t, 'wa6')).columns, 'nothing left to rewrite').toBe(0);
       t.handler.stop();
       restore(p);
     });

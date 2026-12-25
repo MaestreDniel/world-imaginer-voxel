@@ -893,7 +893,10 @@ export interface CopyMsg {
  * a column in the window, `simDistance` an integer `SIM_MIN` … `RD_MAX` (2 … 16).
  */
 export interface ViewMsg { readonly type: 'view'; readonly seq: number; readonly cx: number; readonly cz: number; readonly simDistance: number }
-/** A terrain Apply that regenerates columns starts (SP7c spec §8.3, D23): the sim stops ticking and keeps its heap. No reply. */
+/**
+ * A terrain Apply that regenerates columns starts (SP7c spec §8.3, D23): the sim stops ticking and drops every tick and
+ * every class (SP7e spec §12.4); before the first `simResume` it drops nothing. No reply.
+ */
 export interface SimPauseMsg { readonly type: 'simPause' }
 /**
  * The generator's seed text and params (SP7c spec §5.1, §8.3; D23, D29, Spec correction 3), guarded as `configure`'s

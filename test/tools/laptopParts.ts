@@ -194,9 +194,9 @@ function modifiedAt(file: string): bigint | null {
 
 const lastLines = (text: string, n: number): string => text.trimEnd().split('\n').slice(-n).join('\n');
 
-/** What a red display probe says: its line that starts with `refused:` or `Error:`, else its last one. */
+/** What a red display probe says: its line that starts with `refused:` or an error's name (`Error:`, `TypeError:`), else its last one. */
 export function displayProblem(output: string, code: number): string {
-  return output.split('\n').find((l) => /^(refused|Error):/.test(l)) ?? (lastLines(output, 1) || `the probe ended with ${code}`);
+  return output.split('\n').find((l) => /^(refused|\w*Error):/.test(l)) ?? (lastLines(output, 1) || `the probe ended with ${code}`);
 }
 
 /**

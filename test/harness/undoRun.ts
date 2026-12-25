@@ -70,8 +70,9 @@ const now = (): number => performance.now();
 
 /**
  * The min corner of the first place for a w × h × d block, over x0, then z0 ascending: standing on the highest
- * `worldSurface` voxel under it; with `fluidNear` some fluid beside or under the box and none inside, else none within 8.
- * Throws when the region has none.
+ * `worldSurface` voxel under it; with `fluidNear` some fluid in the box grown by 1 on every side and none inside, else
+ * none within 8. The grown box also takes fluid that only touches an edge or a corner of the box, which an edit there
+ * may not wake (`undoRunOf` then throws). Throws when the region has none.
  */
 export function placeOf(run: StoreSimRun, w: number, h: number, d: number, fluidNear: boolean): readonly [x0: number, y0: number, z0: number] {
   const { store, cx0, cz0, w: cw, h: ch } = run.view;

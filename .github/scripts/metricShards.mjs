@@ -89,7 +89,7 @@ export const SHARDS = {
   // src/metrics/liveness.ts: the island leaves among its 89; not `METRICS_SLICE`, so no merge). It read 5:27 with 1/2, over
   // the budget of 5:00, so SP7e's Task 6 (its spec §16.1) moved twenty of that range's 109 leaves, the costliest among
   // them, to `terrain-surface-large-slice-0`. Projected 3:30 on a 7763 (4:41 read there with 1/2) and about 4:00 on the
-  // machine of the 5:27.
+  // machine of the 5:27 (neither read in CI yet).
   'caves-presets-params': {
     files: [`${DIR}/caves.metric.ts`, `${DIR}/params.metric.ts`], env: { METRICS_CAVE_GROUPS: 'presets', METRICS_U2_PART: '1/3' },
   },

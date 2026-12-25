@@ -134,9 +134,9 @@
  * page holds the disc's 3 × 3 (`simHoldSet`) before each `view` and releases what it no longer needs after `viewed`;
  * each `ticked` post goes to the reveal and the coordinator (`routeSimDirty`), its figures to `createSimFigures`, and a
  * post with dirty columns counts as the autosave's change; the sim's failure releases the disc. A terrain Apply stops
- * the moving water (SP7c spec §8.3, D40): each apply hook posts `simPause` before `coordinator.apply` and each frame
- * step's counts post `simResume` with the applied seed text and params once the refill is done
- * (`createSimApplyGate`), so the sim drops every tick and rewrites their columns. The streaming route's
+ * the moving water (SP7c spec §8.3, D40): each apply hook posts `simPause` before `coordinator.apply`, at which the sim
+ * drops every tick and marks their columns to be rewritten (SP7e spec §12.4), and each frame step's counts post
+ * `simResume` with the applied seed text and params once the refill is done (`createSimApplyGate`). The streaming route's
  * actions (the clicks, the smoke's hook) post through `createActionPost`, which records each accepted one in the block
  * history (`blockHistory.ts`, §4.5), and Ctrl+Z / Ctrl+Y undo and redo blocks while the world owns the controls, the
  * map's settings while the map does. A mouse button goes through the hold repeat (`holdRepeat.ts`, §4.1, D6): a press
