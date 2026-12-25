@@ -143,7 +143,21 @@ describe('what an edit batch wakes (SP7e spec §6.2)', () => {
   });
 
   test('fluid that the batch takes away counts as before: its 7 voxels', () => {
-    expect(one(lone(), 0, 1, 0, AIR << 8)).toEqual(new Set(['0,1,0', '-1,1,0', '1,1,0', '0,0,0', '0,2,0', '0,1,-1', '0,1,1']));
+    const seven = new Set(['0,1,0', '-1,1,0', '1,1,0', '0,0,0', '0,2,0', '0,1,-1', '0,1,1']);
+    expect(one(lone(), 0, 1, 0, AIR << 8)).toEqual(seven);
+    // No section holds fluid any more: what the voxel held still counts.
+    const p = lone();
+    const b = written(p, [[[0, 1, 0], AIR << 8]]);
+    expect(wokenIn(b, withSections(p))).toEqual(seven);
+  });
+
+  test('a source taken away also wakes the dry sides of the water that saw it, though the voxel lets fluid through as before', () => {
+    const p = widePlane().setFluid(0, 1, 0, WATER_SOURCE).setFluid(3, 1, 0, WATER_SOURCE);
+    p.generate();
+    p.clearFlows();
+    expect(one(p, 0, 1, 0, AIR << 8)).toEqual(new Set([
+      '0,1,0', '-1,1,0', '1,1,0', '0,0,0', '0,2,0', '0,1,-1', '0,1,1', '2,1,0', '4,1,0', '3,1,-1', '3,1,1',
+    ]));
   });
 
   test('two groups 80 blocks apart do not read what lies between', () => {
