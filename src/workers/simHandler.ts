@@ -150,13 +150,14 @@
  *   (its `markDirty`), and the flush and the backup's copy encode each column's pending and parked ticks and its drying
  *   timers (SP7e spec §7.4) with it (`TickSource`, the engine), a column holding ticks only included; the ticks past a
  *   column's 65,535 are dropped from its trailer and counted (`trailerDropped`), its timers dropped before any tick and
- *   not counted. The `dueOffset` of a pending tick and of a running timer counts from the last grid tick at encoding
+ *   not counted. The `dueOffset` of a pending tick and of a running timer counts from the last multiple of 30 at encoding
  *   (rulings R56's R-b), so a flush after ticks ran also re-encodes every column holding pending ticks and timers that
  *   run (`timedColumns`), changed or not (Task 27's review: two flushes a few ticks apart would else leave offsets
  *   stale); parked ticks and the timers outside the disc keep theirs.
  * - **At load** (§8.1; SP7f spec §9): each column's ticks, under any genKey, go to the engine's `loadTicks`, parked
  *   with their offsets until the first `view`'s disc sorts them (outside it they stay parked; inside it they resume
- *   when the column may tick, else their offsets run down in the heap as before the save), then the loop is woken; a
+ *   when the column may tick, else their offsets run down in the heap as before the save) and moves the clock on over
+ *   the ticks in which nothing is due (SP7e spec §9.2), then the loop is woken; a
  *   load before the attach (no engine yet) hands them to the engine the attach builds.
  * - **Old saves** (§8.2, D38): a `load` with `fluidSim` false (a world record without it, saved before SP7c) gives
  *   every decoded water entry without bit 7 bit 7 (lava untouched) before the rewrite and `setColumn`, and marks
@@ -527,7 +528,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
   let trailerDropped = 0;
   /** A load's ticks with no engine yet (a load before the attach), handed to the engine the attach builds. */
   const unloaded: Array<{ readonly cx: number; readonly cz: number; readonly ticks: readonly FluidTick[] }> = [];
-  /** The engine's `simTick` at the last flush's encoding (§8.1: a pending tick's `dueOffset` falls each tick). */
+  /** The engine's `simTick` at the last flush's encoding (§8.1: a pending tick's `dueOffset` moves with it). */
   let flushedAtTick = 0;
   /** The messages waiting for the open step's commit, in arrival order (the module comment's "Steps"). */
   const stepWaiting: StepWaiter[] = [];
@@ -859,9 +860,9 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
       closeOpenStep();
       wake();
       const ticks = engine === null ? null : engine.sim;
-      // The `dueOffset` of a pending tick and of a running timer is its remaining delay at encoding, which falls each
-      // tick: a column whose ticks and timers are unchanged since the last flush is encoded again when ticks ran since
-      // (Task 27's review), so a reload never runs them late, nor starts a film's wait again from the last save. Parked
+      // The `dueOffset` of a pending tick and of a running timer counts from the last multiple of 30 at encoding, which
+      // moves with the ticks: a column whose ticks and timers are unchanged since the last flush is encoded again when
+      // ticks ran since (Task 27's review), so a reload never runs them late, nor starts a film's wait again from the last save. Parked
       // ticks and the timers outside the disc keep theirs, and a column whose tick set changed is dirty already.
       if (ticks !== null && ticks.simTick !== flushedAtTick) {
         diffs.markDirty(ticks.timedColumns());

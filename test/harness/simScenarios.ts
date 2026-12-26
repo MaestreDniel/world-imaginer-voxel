@@ -18,7 +18,7 @@
  * run's generation and ticks before the reload with the run it reloads; Task 41b), hashed by `simStateHash`.
  */
 import { performance } from 'node:perf_hooks';
-import { CAVE_KIND, HEIGHT, MIN_Y, REVEAL_TICKS_WATER, SIM_MAX_UPDATES, SIM_POST_MS, SIM_REMESH_MS, SIM_TPS } from '../../src/core/constants';
+import { CAVE_KIND, HEIGHT, MIN_Y, SIM_MAX_UPDATES, SIM_POST_MS, SIM_REMESH_MS, SIM_TPS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
 import { createFnv64, hex64, type Hash64 } from '../../src/core/hash';
 import { resolveProfile, type ProfileId } from '../../src/core/params/profiles';
@@ -36,6 +36,7 @@ import { applyEdits, createEditScratch, entryFor, gatherPlan, type Edit, type Ed
 import { createFluidSim, voxelClass, type Drying, type FluidSim, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler, type Permanence } from '../../src/sim/permanence';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../../src/sim/simAccess';
+import { CLOCK_BASE_TICKS } from '../../src/sim/simLimits';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, isPassable, OFFER_STRIDE, ruleOffers, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
 import { AIR, GRAVEL, SAND, STONE } from '../../src/world/blocks/index';
@@ -1689,7 +1690,7 @@ export interface Dt1SimRun {
   readonly hash: string;
   /** The engine's `classifyParked` at the end (the reload run's: the engine before the reload plus the one after). */
   readonly classifyParked: number;
-  /** At the reload, the decoded ticks with `dueOffset` 1 that were deferred: due by the reload's tick, not run (0 without). */
+  /** At the reload, the decoded ticks due at the next tick that were deferred: due by the reload's tick, not run (0 without). */
   readonly deferredAtReload: number;
   /** At the reload, the decoded columns holding ticks and no entries (0 without). */
   readonly tickOnlyAtReload: number;
@@ -1816,8 +1817,8 @@ export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: 
   const t0 = performance.now();
   if (DT1_SIM_EDITS.some((e) => e.atTick > o.reloadAt)) throw new Error('runDt1Sim: an edit after the reload');
   const first: Dt1Leg = { run: await dt1Engine(o), next: 0, offset: 0 };
-  /** The last grid tick at simTick `t` (rulings R56's R-b: a pending tick's `dueOffset` counts from it). */
-  const gridOf = (t: number): number => t - (t % REVEAL_TICKS_WATER);
+  /** The last multiple of 30 at simTick `t` (rulings R56's R-b: a pending tick's `dueOffset` counts from it). */
+  const gridOf = (t: number): number => t - (t % CLOCK_BASE_TICKS);
   /** The voxels (`voxelKey`) pending and due by the reload's tick, read just before the tick that reaches it. */
   let dueAtReload = new Set<number>();
   dt1Advance(first, o.reloadAt, (t) => {
@@ -1845,8 +1846,9 @@ export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: 
       if (tk.dueOffset === o.reloadAt + 1 - gridOf(o.reloadAt) && dueAtReload.has(colKey(cx, cz) * VOXEL_SPAN + (tk.packedPos & TICK_INDEX_MASK))) deferredAtReload++;
     }
   }
-  // R-b: the reloaded engine's simTick 0 stands for the save's last grid tick, so it first replays the save's ticks
-  // since then (nothing is due in them) and then runs on as the first engine.
+  // R-b: the reloaded engine's simTick 0 stands for the save's last multiple of 30, so it first replays the save's ticks
+  // since then (nothing is due in them; its disc is set before the load, so its clock skips none) and then runs on as the
+  // first engine.
   const second: Dt1Leg = { run: await dt1Engine({ order: 'spiral', threads: 1, cache: false, diff }), next: first.next, offset: gridOf(o.reloadAt) };
   for (const { key, decoded } of saved) second.run.sim.loadTicks(colKeyCx(key), colKeyCz(key), decoded.ticks);
   dt1Advance(second, DT1_SIM_TICKS);

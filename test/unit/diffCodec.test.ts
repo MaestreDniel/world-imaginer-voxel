@@ -10,7 +10,7 @@ import { colKeyCx, colKeyCz } from '../../src/core/coords';
 import type { Hash64 } from '../../src/core/hash';
 import {
   decodeColumnDiff, DENSE_MIN, DiffDecodeError, encodeColumnDiff, encodeColumnSections, encodedSize, TICK_AGE_MAX, TICK_AGE_SHIFT, TICK_INDEX_MASK,
-  TICK_TIMER, tickAge, type FluidTick,
+  TICK_LAVA_TURN, TICK_TIMER, tickAge, type FluidTick,
 } from '../../src/persist/diffCodec';
 import { createDiffStore, type DiffStore } from '../../src/sim/diffStore';
 import { AIR, STONE } from '../../src/world/blocks/index';
@@ -542,7 +542,7 @@ describe('drying timers in the trailer (SP7e spec §7.4)', () => {
   });
 });
 
-describe('the age of a tick put off (SP7e spec §9.7)', () => {
+describe('the age of a tick put off, and lava\'s turn (SP7e spec §9.7)', () => {
   test('bits 18 to 30 of `packedPos` hold it: ages 0, 1 and 8,191 beside a timer round-trip in ascending order', () => {
     expect([TICK_AGE_SHIFT, TICK_AGE_MAX]).toEqual([18, 8191]);
     const aged = (index: number, age: number): number => (index | (age << TICK_AGE_SHIFT)) >>> 0;
@@ -559,6 +559,19 @@ describe('the age of a tick put off (SP7e spec §9.7)', () => {
   test('`tickAge` answers 1 with bit 31 set as without it', () => {
     const one = 7 | (1 << TICK_AGE_SHIFT);
     expect([tickAge(one), tickAge((one | 0x80000000) >>> 0)]).toEqual([1, 1]);
+  });
+
+  test('bit 31 is lava\'s turn: a plain tick, a timer, one of age 8,191 and one with the turn and an age round-trip in ascending order', () => {
+    expect(TICK_LAVA_TURN).toBe(0x80000000);
+    const ticks: FluidTick[] = [
+      { packedPos: 98_303, dueOffset: 5 }, { packedPos: 5 | TICK_TIMER, dueOffset: 600 }, { packedPos: 5 | (8191 << TICK_AGE_SHIFT), dueOffset: 10 },
+      { packedPos: ((9 | (6 << TICK_AGE_SHIFT)) >>> 0) + TICK_LAVA_TURN, dueOffset: 30 },
+    ];
+    const back = decodeColumnDiff(encodeColumnSections(null, [1, 2], [...ticks].reverse()), STATE_COUNT).ticks;
+    expect(back).toEqual(ticks);
+    expect(back.every((t, i) => t.packedPos >= 0 && (i === 0 || t.packedPos > back[i - 1]!.packedPos))).toBe(true);
+    expect(back.map((t) => [t.packedPos & TICK_INDEX_MASK, tickAge(t.packedPos), t.packedPos >= TICK_LAVA_TURN]))
+      .toEqual([[98_303, 0, false], [5, 0, false], [5, 8191, false], [9, 6, true]]);
   });
 });
 

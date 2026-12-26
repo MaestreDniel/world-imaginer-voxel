@@ -36,6 +36,7 @@ import { createDiffStore, NO_ENTRY } from '../../src/sim/diffStore';
 import { applyEdits, generatedAt, MAX_STEP_EDITS, readVolume } from '../../src/sim/edits';
 import { createFluidSim, voxelClass, type FluidSim } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
+import { CLOCK_BASE_TICKS } from '../../src/sim/simLimits';
 import { createSimDisc, simHoldSet } from '../../src/ui/world/worldPage';
 import { FLUID_FINITE, FLUID_WATER, fluidType, hasFluid, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, DIRT, FLUID_MODE, GLASS, OAK_PLANKS, STONE, TORCH } from '../../src/world/blocks/index';
@@ -1157,7 +1158,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     expect(store.shared).toBe(true);
   }, 180_000);
 
-  test('the flush writes the engine\'s ticks: a flush before the tick lands encodes C\'s 7 ticks at dueOffset 5, from the last grid tick (SP7c §5.5, §8.1; R-b)', async () => {
+  test('the flush writes the engine\'s ticks: a flush before the tick lands encodes C\'s 7 ticks at dueOffset 5, from the last multiple of 30 (SP7c §5.5, §8.1; R-b)', async () => {
     const kv = createMemoryKV();
     const t = fresh(kv);
     t.send(loadMsg(1, 'wt1', { flushSeq: 0 }));
@@ -1179,7 +1180,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     const [x, y, z] = p;
     const packed = (px: number, py: number, pz: number): number => ((py + 64) << 8) | ((pz & 15) << 4) | (px & 15);
     const want = [[x, y, z], [x - 1, y, z], [x + 1, y, z], [x, y - 1, z], [x, y + 1, z], [x, y, z - 1], [x, y, z + 1]].map(([a, b, c]) => packed(a!, b!, c!)).sort((u, v) => u - v);
-    // Due at the grid tick 5, saved at simTick 2: R-b counts the offset from the last grid tick, 0 (rulings R56).
+    // Due at the grid tick 5, saved at simTick 2: R-b counts the offset from the last multiple of 30, 0 (rulings R56).
     expect(d.ticks).toEqual(want.map((packedPos) => ({ packedPos, dueOffset: 5 })));
     // The tick lands: the water recedes, leaving the store as it found it.
     t.clock.advance(1000);
@@ -1558,7 +1559,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     });
   });
 
-  test('two flushes 40 ticks apart with only a film waiting write its column twice, the timer\'s offset 40 lower (SP7e spec §7.4)', async () => {
+  test('two flushes 60 ticks apart with only a film waiting write its column twice, the timer\'s offset 60 lower (SP7e spec §7.4)', async () => {
     const kv = createMemoryKV();
     const t = fresh(kv);
     t.send(loadMsg(1, 'wt19', { flushSeq: 0 }));
@@ -1574,10 +1575,10 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       };
       const first = await flushed(2);
       expect(first.ticks.map((k) => k.packedPos >= TICK_TIMER), 'the film\'s timer alone').toEqual([true]);
-      t.clock.advance(40 * 50);
+      t.clock.advance(60 * 50);
       const second = await flushed(3);
       expect(second.columns, 'C alone').toBe(1);
-      expect(second.ticks).toEqual(first.ticks.map((k) => ({ ...k, dueOffset: k.dueOffset - 40 })));
+      expect(second.ticks).toEqual(first.ticks.map((k) => ({ ...k, dueOffset: k.dueOffset - 60 })));
     });
   });
 
@@ -1592,7 +1593,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       t.send(loadMsg(1, 'wt70'));
       await vi.waitFor(() => expect(t.got.at(-1)!.type).toBe('loaded'), { timeout: 2000 });
       expect(t.sim.simTick).toBe(shown);
-      expect(t.sim.nextTimer()).toBe(shown - (shown % REVEAL_TICKS_WATER) + 50);
+      expect(t.sim.nextTimer()).toBe(shown - (shown % CLOCK_BASE_TICKS) + 50);
     });
   });
 
@@ -2419,7 +2420,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       // A view away parks the entries with their remaining 3 ticks; the view back brings C inside, where it may not tick:
       // they re-enter the heap at simTick + 3 (§7: a column entering the disc), run down and park at their pop at tick 5
       // with 0 (so a save and reload there resume them at the same tick, §8.1, §10). Their trailer offset counts from the
-      // last grid tick, 0 (R-b): 5.
+      // last multiple of 30, 0 (R-b): 5.
       t.send({ type: 'view', seq: 1, cx: C[0] + 40, cz: C[1], simDistance: 2 });
       t.send({ type: 'view', seq: 2, cx: C[0], cz: C[1], simDistance: 2 });
       expect(t.got).toEqual([{ type: 'viewed', seq: 1 }, { type: 'viewed', seq: 2 }]);
@@ -2740,16 +2741,16 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       restore(p);
     });
 
-    test('a second flush a few ticks after the first rewrites a column whose pending ticks did not change, its offsets counted from the last grid tick (Task 27 review; R-b)', async () => {
+    test('a second flush a few ticks after the first rewrites a column whose pending ticks did not change, its offsets counted from the last multiple of 30 (Task 27 review; R-b)', async () => {
       const kv = createMemoryKV();
       const t = fresh(kv);
       await load(t, 'wk5', { flushSeq: 0 });
       t.send(resume);
       const p = spot(8, 8);
       place(t, p);
-      // Tick 1, a flush: C's 7 ticks, due at the grid tick 5, at 5 from the last grid tick (R-b). Ticks 2 and 3 pop and
-      // push nothing in C, then a second flush: still C, still at 5 (an offset counts from the last grid tick, 0, so it
-      // moves at the next one; a deferred tick's moves with each tick, so every pending column is encoded again).
+      // Tick 1, a flush: C's 7 ticks, due at the grid tick 5, at 5 from the last multiple of 30 (R-b). Ticks 2 and 3 pop and
+      // push nothing in C, then a second flush: still C, still at 5 (an offset counts from the last multiple of 30, 0, so
+      // it moves at the next one; a deferred tick's moves with each tick, so every pending column is encoded again).
       t.clock.advance(50);
       expect((await flush(t, 'wk5')).columns).toBe(1);
       expect(storedCol(kv, 'wk5', ...C).ticks.map((k) => k.dueOffset)).toEqual(new Array(7).fill(5));

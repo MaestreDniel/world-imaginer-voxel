@@ -24,6 +24,12 @@ export const EVAPORATE_MAX_EIGHTHS = 2;
 export const EVAPORATE_REST_TICKS = 600;
 export const EVAPORATE_STEP_TICKS = 200;
 
+/**
+ * The clock's base (SP7e spec §9.2): a saved tick's or timer's offset counts from the last multiple of this many ticks,
+ * six water steps, so a reload keeps the phase of water's steps and of lava's, every sixth of them.
+ */
+export const CLOCK_BASE_TICKS = 30;
+
 /** Notes on columns left behind (SP7e spec §9.7): the rings kept around the simulated area, and the most dropped in a tick. */
 export const NOTES_KEEP_RINGS = 2;
 export const NOTES_DROPS_PER_TICK = 4;
