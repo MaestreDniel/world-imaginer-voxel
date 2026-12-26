@@ -2165,6 +2165,24 @@ In parallel: SP8a's texture parts after SP4a (alongside SP4b-SP7f; its shape col
 
 Visible value in every SP: a map in SP2a (edited live in SP2b), voxel slices in SP3a, terrain in SP3b, flight in SP4a, streaming in SP4b, teleport and live editing from the map in SP4c, building and walking in SP5a, saved worlds in SP5b, the selection tool in SP5c, caves and the X-ray in SP6a, cave biomes in SP6b, water in SP7a, the water seen falling in SP7b, lakes that drain and falls that pull back in SP7c, big lakes that stay full and a bucket that leaves nothing behind in SP7d, lava and the tools meeting the water in SP7e, the water fronts in SP7f. The riskiest integrations sit early: the SAB store and the u16 state format in SP3a, BatchedMesh in SP4a week 1, and fluid byte → light → mesh → edit → diff → IDB → reload in SP3a-SP5b.
 
+### The remaining sub-projects in parts (2026-12-27)
+
+The user expects SP8 and the later sub-projects to be split, as SP7 was (a to f), and asked for this division to be written here. Seven entries of this section are left after SP7e. The parts below are a **first proposal**: each sub-project's design confirms or changes its own, and the entries above stay the list of what each must deliver.
+
+| Sub-project | Parts proposed |
+|---|---|
+| SP8a | 1. textures: painters, tint, cutout leaves, glass and plants; 2. block shapes: stairs, slabs, doors, fences, torches and the like, with their collision and turning |
+| SP8b | 1. the decoration stage with ores, ice and lava lakes; 2. trees and plants; 3. decorated caves |
+| SP8c | 1. effects and ambience; 2. music and sound packs |
+| SP9 | 1. the structure system and the villages; 2. temples, ruins and igloos |
+| SP10 | 1. inspection, map layers and the metrics dashboard; 2. key remapping, the preset library and the other controls |
+| SP11 | 1. quality presets, sky and clouds; 2. water, shadows and resource packs; 3. far views (LOD) |
+| SP12 | 1. the extreme presets; 2. the volcano, the continental profile and the final tuning |
+
+- **Size:** one subject a part, about 20 to 25 tasks, and its own spec, plan and merge. About 16 parts in all.
+- **Order:** SP8a comes next, textures first. SP8b needs SP8a, and from SP9 on each follows the one before. SP8c does not depend on the textures: it can go before or after them.
+- When a part is designed, its entry is written above under its own name, and the points in "Received from" are shared out among the parts, none dropped.
+
 ## 11. Relationship with world-imaginer
 
 - world-imaginer (projects 01-09) stays untouched as the research history. Its README gets one row pointing to this repository as the successor of `09-density-terrain`, and its copy of this spec is removed so there is a single source of truth.
