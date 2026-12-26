@@ -82,11 +82,12 @@ const HEAVY_B = unitFiles('cavesMetric', 'surfaceFuzz', 'treeMutator', 'terrainS
 // join from heavy-a, about 100 s; SP7d Task 11 (rulings R14): impactMap and select join from heavy-a, the least summed
 // FILE_COST over the other files once trial D's cold runs re-read its unit entries. SP7d Task 27e: livenessCaveBiomes,
 // relight, riverMouth, impactMap and select leave for heavy-c. SP7e Task 3: laptopParts; Task 48: current; Task 8:
-// wake; Task 13: fluidReturn; Task 17: evaporation; Task 23: bucketSlot; Task 29: goldens.sp7e.
+// wake; Task 13: fluidReturn; Task 17: evaporation; Task 23: bucketSlot; Task 29: goldens.sp7e;
+// Task 34: lavaClock.
 const LIVENESS = unitFiles('liveness', 'livenessSp6b', 'livenessSp7a', 'livenessSp7aIsland',
   'livenessSp7aLava', 'densityDefaults', 'floatingIslands', 'fluidSim', 'floatingRules', 'sliceJob',
   'terrainHeap', 'simHandler', 'terrainScatter', 'laptopParts', 'current', 'wake', 'fluidReturn',
-  'evaporation', 'goldens.sp7e', 'bucketSlot');
+  'evaporation', 'goldens.sp7e', 'bucketSlot', 'lavaClock');
 // SP7d Task 27e (rulings R47): the fifth unit shard, in the job metrics-fast frees: two files of heavy-b, five of
 // liveness (impactMap and select again in the shard with the least summed FILE_COST over the other files) and seven of
 // rest. SP7f Task 7: its new cappedOffers joins, the shard with the least summed FILE_COST; Task 23f's simHarness too.
@@ -122,11 +123,11 @@ describe('shardArgs (SP4b spec §1.1)', () => {
     // Task 23's bucketSlot and Task 29's goldens.sp7e join liveness: 20.
     expect([...HEAVY_A, ...HEAVY_B]).toHaveLength(39);
     expect(HEAVY_C).toHaveLength(17);
-    expect(LIVENESS).toHaveLength(20);
+    expect(LIVENESS).toHaveLength(21);
     const named = [...HEAVY_A, ...HEAVY_B, ...HEAVY_C, ...LIVENESS];
-    expect(new Set(named).size).toBe(76);
+    expect(new Set(named).size).toBe(77);
     const rest = shardArgs(SHARDS, 'rest');
-    expect(rest).toHaveLength(2 * 76);
+    expect(rest).toHaveLength(2 * 77);
     expect(rest).toEqual(named.flatMap((f) => ['--exclude', f]));
     for (const f of named) expect(existsSync(`${ROOT}${f}`), `${f} does not exist`).toBe(true);
   });

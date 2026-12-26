@@ -4,7 +4,7 @@ import { colKey, colKeyCx, colKeyCz } from '../../src/core/coords';
 import { decodeColumnDiff, encodeColumnSections, TICK_TIMER } from '../../src/persist/diffCodec';
 import { createDrainMaps } from '../../src/sim/drainMap';
 import { createFluidSim, createSimLoop, dries, type FluidSim, type FluidSimOptions, type StepWorld } from '../../src/sim/fluidSim';
-import { EVAPORATE_MAX_EIGHTHS, EVAPORATE_REST_TICKS, EVAPORATE_STEP_TICKS } from '../../src/sim/simLimits';
+import { CLOCK_BASE_TICKS, EVAPORATE_MAX_EIGHTHS, EVAPORATE_REST_TICKS, EVAPORATE_STEP_TICKS } from '../../src/sim/simLimits';
 import { FLUID_LAVA, FLUID_WATER, packFluid, volumeOf } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { createFakeClock } from '../harness/fakeClock';
@@ -388,8 +388,9 @@ describe('timers are saved (SP7e spec §7.4)', () => {
       while (base + sim.simTick < 1000) {
         if (base === 0 && sim.simTick === save) {
           sim = reload(w, sim);
-          base = save - (save % 5);
-          for (let k = 0; k < save % 5; k++) sim.tick();
+          // The clock may start past the save's tick.
+          base = save - (save % CLOCK_BASE_TICKS);
+          while (base + sim.simTick < save) sim.tick();
         }
         sim.tick();
         if (vol(w, 4, 4) === 0) return base + sim.simTick;
@@ -399,7 +400,7 @@ describe('timers are saved (SP7e spec §7.4)', () => {
     expect([dryAt(-1), dryAt(303), dryAt(700)]).toEqual([805, 805, 805]);
   });
 
-  test('the record: bit 17, the offset from the last grid tick, after the ticks', () => {
+  test('the record: bit 17, the offset from the last multiple of 30, after the ticks', () => {
     const w = holes([[4, 4], [9, 9]]);
     w.write(4, Y, 4, small(1));
     const sim = simOver(w);
@@ -431,7 +432,7 @@ describe('timers are saved (SP7e spec §7.4)', () => {
     sim.tick();
     expect([sim.simTick, vol(w, 4, 4)], 'tick 605 refused').toEqual([605, 1]);
     const saved = sim.ticksOf(0, 0);
-    expect(saved).toContainEqual({ packedPos: at(4, 4), dueOffset: 1 });
+    expect(saved, 'due at tick 606, from 600').toContainEqual({ packedPos: at(4, 4), dueOffset: 6 });
     expect(saved.at(-1)).toEqual({ packedPos: at(4, 4) | TICK_TIMER, dueOffset: 0 });
     const next = reload(w, sim);
     expect([next.timerCount(), next.nextTimer()], 'ended: it does not run').toEqual([1, -1]);

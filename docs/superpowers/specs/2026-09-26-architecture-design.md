@@ -512,7 +512,7 @@ interface MetricDef { id: MetricId; run(region: RegionView): Record<string, numb
 - per section `u8 sy, u8 fmt, u16 n`:
   - fmt 0 (sparse): n × `{u16 idx, u16 state, u8 fluid}` (5 B);
   - fmt 1 (dense, used when n ≥ 2560): a 512 B edit bitmask, then 8192 B of states and 4096 B of fluid; voxels outside the mask are not edits;
-- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`; the ticks are written from SP7c (`dueOffset`: a pending tick's due tick counted from the last grid tick at encoding, a parked tick's frozen delay; kept on every open, whatever the world's genKey, and dropped only after a terrain Apply: a tick only asks for a voxel to be looked at again, so an old one cannot write anything wrong; amended by SP7f, its spec §9).
+- trailer: a u16 count, then pending runtime fluid ticks `{u32 packedPos, u16 dueOffset}`; the ticks are written from SP7c (`dueOffset`: a pending tick's due tick counted from the last multiple of 30 at encoding (SP7e, its spec §9.2), a parked tick's frozen delay; kept on every open, whatever the world's genKey, and dropped only after a terrain Apply: a tick only asks for a voxel to be looked at again, so an old one cannot write anything wrong; amended by SP7f, its spec §9).
 
 Sparse entries are sorted by idx, sections by sy, and trailer ticks by packedPos, so encoding is canonical. All multi-byte integers in ColumnDiffV1 and `.wiworld` are **little-endian** (DataView calls pass `littleEndian = true`). Block-state ids follow the append-only rule of §2.2, and every save and export carries its `stateTable`.
 
@@ -1242,7 +1242,7 @@ MeshPhysicalMaterial transmission and Reflector are never used.
 - changes coalesce per tick into dirty sections plus relight;
 - `ticked` at ≤ 10 Hz;
 - whole-column sim remeshes ≤ 10 Hz per column (hence per section);
-- the trailer's `dueOffset` counted from the last grid tick (water's 5-tick phase kept across a reload, rulings R59);
+- the trailer's `dueOffset` counted from the last multiple of 30 (the phase of water's 5-tick steps and of lava's, every sixth of them, kept across a reload, rulings R59; amended by SP7e, its spec §9.2);
 - ticks kept on every open, whatever the world's genKey, and dropped only after a terrain Apply (amended by SP7f, its spec §9).
 
 ### 4.12 Editing

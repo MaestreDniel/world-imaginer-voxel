@@ -141,15 +141,15 @@
  *   first goes first, work that comes later, from any column, never passes in front of what waits, and, while no step
  *   is over-full, every entry runs in its step: with n waiting, within n ÷ room steps. The order lives in the dueTicks
  *   and the **asked steps** (next), which the trailer saves (below), and a reload counts the same room from the ticks it
- *   loads. While every step fits its room this is the next water step always, as if there were no queue. Ticks that
- *   name their delay (a parked entry's resume, a refused commit's retry, a load) are due when they say, so a step can
- *   still be over-full, and ticks with the store full take nothing from theirs: at the step's last tick its rest takes
- *   the first steps with room in its turn (`deferDue`), behind what waits. An entry put off keeps the step it first
- *   asked for (`asked`; for one left over at a step's end that step, if it had none), and of those due at one tick the
- *   oldest asked step goes first, then the place, those never put off last: so in a flood that never ends the voxels
- *   last in the order of places run too (SP7e spec §9.7). `TickReport.deferred` counts all
- *   that waits: the due entries the cap left, and those put in a later step than they asked for once that one has come
- *   (`lateN`).
+ *   loads, less the steps its clock is moved over (`skipToFirst`), in which nothing is due. While every step fits its
+ *   room this is the next water step always, as if there were no queue. Ticks that name their delay (a parked entry's
+ *   resume, a refused commit's retry, a load) are due when they say, so a step can still be over-full, and ticks with
+ *   the store full take nothing from theirs: at the step's last tick its rest takes the first steps with room in its
+ *   turn (`deferDue`), behind what waits. An entry put off keeps the step it first asked for (`asked`; for one left
+ *   over at a step's end that step, if it had none), and of those due at one tick the oldest asked step goes first,
+ *   then the place, those never put off last: so in a flood that never ends the voxels last in the order of places run
+ *   too (SP7e spec §9.7). `TickReport.deferred` counts all that waits: the due entries the cap left, and those put in a
+ *   later step than they asked for once that one has come (`lateN`).
  * - **The step** (§4.2; rulings R59, the user's O2): a **step** opens at a tick when none is open, normally a grid
  *   tick, and lasts while the cap defers its due entries: its later ticks (the **spillover**, before the next grid
  *   tick) continue it, reading its start view (the before-values kept since it opened, the stepper begun once) and
@@ -232,24 +232,28 @@
  *   stays pure: it reads and writes only its `StepWorld`.
  * - **The trailer** (§5.5, §8.1; D26, D27; rulings R56's R-b): `ticksOf(cx, cz)` reads a column's ticks for its save, a
  *   pending entry's `dueOffset` the tick it runs at (its dueTick, or the next tick for one re-queued since the last
- *   tick) less the **last grid tick** (simTick less simTick mod 5), so a deferred one reads simTick + 1 − that tick, and
- *   a parked entry's its frozen delay, sorted by `packedPos`, the first 65,535 (`trailerOver` counts the
- *   rest). A pending entry put off holds its age in `packedPos` (`tickAge`; SP7e spec §9.7): the step it runs in less the
- *   step it asked for; one that parks loses it. The heap's per-column index is rebuilt by one walk when the heap
- *   changed. The `markDirty` option receives, once per tick and once per `setDisc`, the columns whose tick
- *   set changed (ascending), so the handler's flush re-encodes them; `timedColumns` names the columns whose offsets
- *   move with the ticks. With the ticks come the drying timers (SP7e spec §7.4), as records with `TICK_TIMER` in `packedPos`: a running one's `dueOffset` its end less
- *   the last grid tick, one outside the disc its ticks left, an ended one 0 (its voxel's tick is a record of its own);
- *   past 65,535 records the timers are the ones left out. `loadTicks(cx, cz,
- *   ticks)` (a load, §8.1) restores a saved column's ticks on the save's phase: inside a disc set already, an offset ≥ 1
- *   pending at the engine's last grid tick + `dueOffset` (it was pending, so it runs down as it would have, whether or
- *   not the column may tick), an offset 0 parked (it was parked at its pop); outside the disc, and before the first
- *   `setDisc` (a load precedes the first `view`), parked with its `dueOffset`, which that `setDisc` sorts as above.
- *   Re-queued entries enter in index order. It marks nothing: the loaded set is the saved one. A reloaded engine's
- *   simTick 0 is a grid tick, so it stands for the save's last grid tick: it first replays the save's simTick mod 5
- *   ticks since then, in which nothing is due, and then runs on as the uninterrupted engine on the same 5-tick grid
- *   (§8.1, §10; DT1's reload leg, `fluidSim.test.ts`' reload cases). An entry re-queued since the last tick is the one
- *   exception to the order: it reloads due at the next tick, in that tick's key order, where it ran first.
+ *   tick) less the **last multiple of 30** (`CLOCK_BASE_TICKS`; simTick less simTick mod 30: the phase of water's steps
+ *   and of lava's, SP7e spec §9.2), so a deferred one reads simTick + 1 − that tick, and a parked entry's its frozen
+ *   delay, sorted by `packedPos`, the first 65,535 (`trailerOver` counts the rest). A pending entry put off holds its
+ *   age in `packedPos` (`tickAge`; SP7e spec §9.7): the step it runs in less the step it asked for; one that parks
+ *   loses it. The heap's per-column index is rebuilt by one walk when the heap changed. The `markDirty` option
+ *   receives, once per tick and once per `setDisc`, the columns whose tick set changed (ascending), so the handler's
+ *   flush re-encodes them; `timedColumns` names the columns whose offsets move with the ticks. With the ticks come the
+ *   drying timers (SP7e spec §7.4), as records with `TICK_TIMER` in `packedPos`: a running one's `dueOffset` its end
+ *   less the last multiple of 30, one outside the disc its ticks left, an ended one 0 (its voxel's tick is a record of
+ *   its own); past 65,535 records the timers are the ones left out. `loadTicks(cx, cz, ticks)` (a load, §8.1) restores
+ *   a saved column's ticks on the save's phase: inside a disc set already, an offset ≥ 1 pending at the engine's last
+ *   multiple of 30 + `dueOffset` (it was pending, so it runs down as it would have, whether or not the column may
+ *   tick), an offset 0 parked (it was parked at its pop); outside the disc, and before the first `setDisc` (a load
+ *   precedes the first `view`), parked with its `dueOffset`, which that `setDisc` sorts as above. Re-queued entries
+ *   enter in index order. It marks nothing: the loaded set is the saved one. A reloaded engine's simTick 0 is a
+ *   multiple of 30, so it stands for the save's last one: the save's simTick mod 30 ticks since then hold nothing due,
+ *   and after them it runs on as the uninterrupted engine on the same grid (§8.1, §10; DT1's reload leg,
+ *   `fluidSim.test.ts`' reload cases). So that nothing waits for them again, the first `setDisc` after a load moves the
+ *   clock over ticks in which nothing is due, to the last multiple of 5 before the first tick or timer due
+ *   (`skipToFirst`; SP7e spec §9.2); one parked at its pop inside the disc is due at once, so then it stays. An entry
+ *   re-queued since the last tick is the one exception to the order: it reloads due at the next tick, in that tick's
+ *   key order, where it ran first.
  * - **A terrain Apply** (§8.3, D27, D40): `dropAllTicks()` empties the heap, its dedup map, every parked list, the
  *   timers of drying and the drain maps (the stepper's `dropAll`: grids read from protos the Apply regenerates), and
  *   returns the colKeys that held ticks or timers, so the handler's next flush rewrites them without.
@@ -271,7 +275,7 @@ import { drainCell, drainView, type DrainMaps, type DrainView } from './drainMap
 import { codeOf } from './flowWalk';
 import { createLocalFlow, wakeSet, type LocalFlow } from './localFlow';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, type Permanence } from './permanence';
-import { EVAPORATE_MAX_EIGHTHS, EVAPORATE_REST_TICKS, EVAPORATE_STEP_TICKS } from './simLimits';
+import { CLOCK_BASE_TICKS, EVAPORATE_MAX_EIGHTHS, EVAPORATE_REST_TICKS, EVAPORATE_STEP_TICKS } from './simLimits';
 import { standingProto, type SimAccess, type StartView } from './simReader';
 import { wakeBatch, type EditedVoxels } from './wake';
 
@@ -1198,7 +1202,7 @@ export interface FluidSim {
    * left open. After a tick threw (`failed`) every later one throws without running (§4.5).
    */
   tick(reserved?: boolean): TickReport;
-  /** The ticks run or skipped (`skipTo`) so far. */
+  /** The ticks run or skipped (`skipTo`; the first `setDisc` after a load) so far. */
   readonly simTick: number;
   /**
    * Moves `simTick` on to `tick`, running nothing (SP7e spec §7.3: the loop's sleep); nothing at `simTick` itself.
@@ -1234,6 +1238,8 @@ export interface FluidSim {
    * (`closeStep`: its writes reach the columns while the old disc's holds still keep them, §5.2). Every pending entry
    * outside it parks with its remaining delay, then every parked column inside it that may tick resumes, and every other
    * parked column inside it re-queues its entries with a remaining delay (they run down and park at their pop with 0).
+   * The first one, where `loadTicks` put something in before it, then moves `simTick` on to the last multiple of 5 before
+   * the first tick or timer due, if that is later (SP7e spec §9.2).
    */
   setDisc(cx: number, cz: number, simDistance: number): void;
   /** The colKeys of the columns holding parked entries, ascending. */
@@ -1280,12 +1286,12 @@ export interface FluidSim {
   /**
    * Column (cx, cz)'s records for the save's trailer (§8.1, D27; rulings R56's R-b), a pure read: its pending entries with
    * `dueOffset` the tick each runs at (its dueTick, the next tick for one re-queued since the last tick) less the last
-   * grid tick (`simTick` − `simTick` mod 5), clamped to 0 … 65,535 (a deferred tick, due at the next tick, reads
-   * `simTick` mod 5 + 1), and its parked entries with their frozen delay, then its drying timers (SP7e spec §7.4), each
-   * with `TICK_TIMER` in its `packedPos` and as `dueOffset` its end less the last grid tick (running), its ticks left
-   * (outside the disc) or 0 (ended). A pending entry put off holds its age there (`tickAge`, SP7e spec §9.7), as does
-   * one just loaded that waits for the first `setDisc`. Sorted by `packedPos` (the ticks never put off by column-local index, the timers,
-   * then the ticks by age); at most 65,535, every tick before any timer.
+   * multiple of 30 (`simTick` − `simTick` mod 30, `CLOCK_BASE_TICKS`), clamped to 0 … 65,535 (a deferred tick, due at
+   * the next tick, reads `simTick` mod 30 + 1), and its parked entries with their frozen delay, then its drying timers
+   * (SP7e spec §7.4), each with `TICK_TIMER` in its `packedPos` and as `dueOffset` its end less the last multiple of 30
+   * (running), its ticks left (outside the disc) or 0 (ended). A pending entry put off holds its age there (`tickAge`,
+   * SP7e spec §9.7), as does one just loaded that waits for the first `setDisc`. Sorted by `packedPos` (the ticks never
+   * put off by column-local index, the timers, then the ticks by age); at most 65,535, every tick before any timer.
    */
   ticksOf(cx: number, cz: number): FluidTick[];
   /** Column (cx, cz)'s ticks past the trailer's 65,535 (`ticksOf` drops them; F2's `trailerDropped`); timers not counted. */
@@ -1299,16 +1305,17 @@ export interface FluidSim {
   timedColumns(): Float64Array;
   /**
    * A saved column's ticks at load (§8.1, D27; rulings R56's R-b), on the save's phase: inside a disc set already, a
-   * `dueOffset` ≥ 1 pending at the engine's last grid tick (`simTick` − `simTick` mod 5) + `dueOffset` (it runs down
-   * whether or not column (cx, cz) may tick, parking at its pop if it may not) and an offset 0 parked; outside the disc,
-   * or before the first `setDisc` (a fresh engine: its last grid tick is its simTick 0), parked with its `dueOffset`, so
-   * that `setDisc` parks, re-queues or runs it down as it does any parked entry. A voxel parked already keeps the least
-   * delay, a pending one the earlier dueTick. A `packedPos` whose index names no voxel of the column (≥ 98,304)
-   * is ignored. A tick's age (`tickAge`) gives back the step it asked for, also when that `setDisc` queues it; a tick
-   * that stays parked then has none. The loaded set is the saved one, so no column is marked for `markDirty`.
-   * A record with `TICK_TIMER` is a drying timer (SP7e spec §7.4): inside the disc, or before the first `setDisc` (which
-   * sorts it), it runs and ends at the first grid tick at or after the last one + `dueOffset`; outside, it stands still
-   * with `dueOffset` ticks left; 0 is ended either way. A voxel that has a timer keeps it. No other timer is created.
+   * `dueOffset` ≥ 1 pending at the engine's last multiple of 30 (`simTick` − `simTick` mod 30) + `dueOffset` (it runs
+   * down whether or not column (cx, cz) may tick, parking at its pop if it may not) and an offset 0 parked; outside the
+   * disc, or before the first `setDisc` (a fresh engine: its last multiple of 30 is its simTick 0), parked with its
+   * `dueOffset`, so that `setDisc` parks, re-queues or runs it down as it does any parked entry. A voxel parked already
+   * keeps the least delay, a pending one the earlier dueTick. A `packedPos` whose index names no voxel of the column (≥
+   * 98,304) is ignored. A tick's age (`tickAge`) gives back the step it asked for, also when that `setDisc` queues it;
+   * a tick that stays parked then has none. The loaded set is the saved one, so no column is marked for `markDirty`.
+   * A record with `TICK_TIMER` is a drying timer (SP7e spec §7.4): inside the disc, or before the first `setDisc`
+   * (which sorts it), it runs and ends at the first grid tick at or after the last multiple of 30 + `dueOffset`;
+   * outside, it stands still with `dueOffset` ticks left; 0 is ended either way. A voxel that has a timer keeps it. No
+   * other timer is created.
    * An engine with `drying: null` ignores these records: nothing there would end them.
    */
   loadTicks(cx: number, cz: number, ticks: readonly FluidTick[]): void;
@@ -1624,6 +1631,8 @@ class Engine implements FluidSim {
   discCx = 0;
   discCz = 0;
   discR = 0;
+  /** `loadTicks` put a tick or a timer in before the first `setDisc`, which then moves the clock on (`skipToFirst`). */
+  loadedEarly = false;
   /** The parked entries: colKey → (column-local index → remaining delay); read only through `get` and sorted walks. */
   readonly parked = new Map<number, Map<number, number>>();
   /** The parked columns inside the disc (re-checked each tick, §7); read only through `has` and sorted walks. */
@@ -2259,6 +2268,25 @@ class Engine implements FluidSim {
       if (this.markDirty !== null) this.mark(col);
     });
     this.flushMarked();
+    if (this.loadedEarly) {
+      this.loadedEarly = false;
+      this.skipToFirst();
+    }
+  }
+
+  /**
+   * Moves the clock on to the last multiple of 5 before the first thing due (SP7e spec §9.2): saved offsets count from a
+   * multiple of 30, so up to 29 ticks that had passed at the save come before it, with nothing to do in them. It stays
+   * with nothing due, and with an entry parked inside the disc: that one holds 0, due as soon as its column may tick.
+   */
+  skipToFirst(): void {
+    if (this.inTickN || this.inside.size > 0) return;
+    const timer = this.timers.first;
+    let first = this.size > 0 ? this.due[0]! : timer;
+    if (timer !== -1 && timer < first) first = timer;
+    if (first === -1) return;
+    const target = WATER_TICKS * (Math.ceil(first / WATER_TICKS) - 1);
+    if (target > this.tickN) this.skipTo(target);
   }
 
   parkedColumns(): Float64Array {
@@ -2301,10 +2329,11 @@ class Engine implements FluidSim {
     const n = ticks + this.timers.countOf(key);
     if (n === 0) return [];
     // Each record as packedPos · 2^16 + offset (packedPos < 2^31, offset < 2^16: exact in a double), sorted, so by
-    // packedPos. A pending entry's offset is the tick it runs at (its dueTick; the next tick for one re-queued since the
-    // last) less the last grid tick (R-b), so a reload resumes on the save's phase; its age counts from that tick's step.
+    // packedPos. A pending entry's offset is the tick it runs at (its dueTick; the next tick for one re-queued since
+    // the last) less the last multiple of 30 (R-b), so a reload resumes on the save's phase; its age counts from that
+    // tick's step.
     const packed = new Float64Array(n);
-    const grid = this.tickN - (this.tickN % WATER_TICKS);
+    const base = this.tickN - (this.tickN % CLOCK_BASE_TICKS);
     let k = 0;
     if (list !== undefined) {
       const next = this.tickN + 1;
@@ -2312,7 +2341,7 @@ class Engine implements FluidSim {
         const due = Math.max(list[i + 1]!, next);
         const asked = list[i + 2]!;
         const age = asked === NO_ASK ? 0 : Math.min(Math.floor(due / WATER_TICKS) - asked, TICK_AGE_MAX);
-        packed[k++] = (list[i]! | (age << TICK_AGE_SHIFT)) * 65536 + Math.min(due - grid, OFFSET_MAX);
+        packed[k++] = (list[i]! | (age << TICK_AGE_SHIFT)) * 65536 + Math.min(due - base, OFFSET_MAX);
       }
     }
     if (m !== undefined) {
@@ -2323,7 +2352,7 @@ class Engine implements FluidSim {
       }
     }
     const running = this.timers.inside.get(key);
-    if (running !== undefined) for (const [idx, end] of running) packed[k++] = (idx | TICK_TIMER) * 65536 + (end === ENDED ? 0 : Math.min(end - grid, OFFSET_MAX));
+    if (running !== undefined) for (const [idx, end] of running) packed[k++] = (idx | TICK_TIMER) * 65536 + (end === ENDED ? 0 : Math.min(end - base, OFFSET_MAX));
     const still = this.timers.outside.get(key);
     if (still !== undefined) for (const [idx, left] of still) packed[k++] = (idx | TICK_TIMER) * 65536 + (left === ENDED ? 0 : Math.min(left, OFFSET_MAX));
     const kept = Math.min(n, TRAILER_MAX);
@@ -2367,8 +2396,8 @@ class Engine implements FluidSim {
     const kbase = key * INDEX_SPAN;
     const inside = this.inDisc(cx, cz);
     const runsDown = this.discSet && inside;
-    // R-b: a pending offset counts from the last grid tick, the engine's as the save's.
-    const grid = this.tickN - (this.tickN % WATER_TICKS);
+    // R-b: a pending offset counts from the last multiple of 30, the engine's as the save's.
+    const base = this.tickN - (this.tickN % CLOCK_BASE_TICKS);
     // The loaded set is the saved one: the pushes below leave unmarked a column that was not marked already.
     const wasMarked = this.marked.has(key);
     let m = this.parked.get(key);
@@ -2377,11 +2406,13 @@ class Engine implements FluidSim {
         const at = t.packedPos & TICK_INDEX_MASK;
         if (at >= INDEX_SPAN || this.drying === null) continue;
         const left = t.dueOffset;
-        this.timers.load(kbase + at, inside, left === 0 ? ENDED : inside ? grid + WATER_TICKS * Math.ceil(left / WATER_TICKS) : left);
+        if (!this.discSet) this.loadedEarly = true;
+        this.timers.load(kbase + at, inside, left === 0 ? ENDED : inside ? base + WATER_TICKS * Math.ceil(left / WATER_TICKS) : left);
         continue;
       }
       const idx = t.packedPos & TICK_INDEX_MASK;
       if (idx >= INDEX_SPAN) continue;
+      if (!this.discSet) this.loadedEarly = true;
       const age = tickAge(t.packedPos);
       // A voxel is never pending and parked at once: one parked already keeps the least delay, one pending already
       // (scheduled before the load) the earlier dueTick.
@@ -2394,12 +2425,13 @@ class Engine implements FluidSim {
         continue;
       }
       // Inside a disc set already, an offset ≥ 1 was pending at the save (an entry parked inside the disc holds 0,
-      // `runDownInside`): pending again at the last grid tick + its offset, it runs down as it would have (§8.1, §10). An
-      // offset 0 parks: an entry parked at its pop, which the next tick's start re-queues when its column may tick.
+      // `runDownInside`): pending again at the last multiple of 30 + its offset, it runs down as it would have (§8.1,
+      // §10). An offset 0 parks: an entry parked at its pop, which the next tick's start re-queues when its column may
+      // tick.
       // Before the first `setDisc` (a load precedes the first `view`) every tick parks, and that `setDisc` sorts them:
-      // parked outside it, re-queued or running down inside it (at simTick + offset, simTick 0 being a grid tick).
+      // parked outside it, re-queued or running down inside it (at simTick + offset, simTick 0 being a multiple of 30).
       if (this.pos.get(kbase + idx) >= 0 || (runsDown && t.dueOffset > 0)) {
-        this.enqueue(grid + t.dueOffset, cz, cx, idx, kbase + idx, false, askedOf(grid + t.dueOffset, age));
+        this.enqueue(base + t.dueOffset, cz, cx, idx, kbase + idx, false, askedOf(base + t.dueOffset, age));
         continue;
       }
       if (m === undefined) {
@@ -2433,6 +2465,7 @@ class Engine implements FluidSim {
     this.lateN = 0;
     this.lateIn.clear();
     this.loadedAge.clear();
+    this.loadedEarly = false;
     this.heapVer++;
     this.parked.clear();
     this.inside.clear();
