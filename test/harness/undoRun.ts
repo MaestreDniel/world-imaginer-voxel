@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { HEIGHT, MIN_Y } from '../../src/core/constants';
 import { colKeyCx, colKeyCz } from '../../src/core/coords';
+import { TICK_INDEX_MASK } from '../../src/persist/diffCodec';
 import { applyEdits, createEditScratch, type Edit, type EditHooks, type EditScratch } from '../../src/sim/edits';
 import { benchHouse } from '../../src/ui/world/bench';
 import { pasteLitBlock, type PasteBlock } from '../../src/ui/world/pasteBlocks';
@@ -133,7 +134,7 @@ function wakesFluid(run: StoreSimRun): boolean {
     const z0 = 16 * colKeyCz(key);
     for (const t of sim.ticksOf(colKeyCx(key), colKeyCz(key))) {
       if (isTimer(t)) continue;
-      const p = t.packedPos;
+      const p = t.packedPos & TICK_INDEX_MASK;
       if (hasFluid(store.fluidAt(x0 + (p & 15), MIN_Y + (p >> 8), z0 + ((p >> 4) & 15)))) return true;
     }
   }

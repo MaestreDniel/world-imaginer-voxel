@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { CAVE_KIND, HEIGHT, MIN_Y, SIM_CATCHUP_TICKS } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { springOutlet } from '../../src/gen/fluids/reveal';
-import { decodeColumnDiff, encodeColumnSections, TICK_TIMER } from '../../src/persist/diffCodec';
+import { decodeColumnDiff, encodeColumnSections, TICK_AGE_SHIFT, TICK_TIMER, tickAge } from '../../src/persist/diffCodec';
 import { createDiffStore, NO_ENTRY } from '../../src/sim/diffStore';
 import { createDrainMaps } from '../../src/sim/drainMap';
 import { createFluidSim, createSimLoop, createStepper, SlotTable, waterStepDelay, type FluidSim, type FluidSimOptions, type Stepper, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
@@ -271,9 +271,10 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
 
   test('the deferral re-keyed in place pops the sequence of a sorted reference, with its counts and marks, over 3,000 random schedules at a low cap (rulings R35)', () => {
     // A world whose every value reads −1 (each pop's step reads its own voxel once and stops) over Published columns
-    // with protos, so `value`'s calls are the pop sequence. The reference: per tick, the due entries sorted by the full
-    // key, the first `cap` popped, the rest due at the next tick; at a step's last tick the rest, in key order, each in
-    // the first step from the next with room (5 ticks at the cap; counted over what is pending in it), at its grid tick.
+    // with protos, so `value`'s calls are the pop sequence. The reference: per tick, the due entries sorted by
+    // (dueTick, asked step, place), the first `cap` popped, the rest due at the next tick; at a step's last tick each of
+    // the rest without an asked step gets the step that ends, and in that order they take the first step from the next
+    // with room (5 ticks at the cap; counted over what is pending in it), at its grid tick.
     // Every schedule names its delay, so steps are over-full and later work overtakes only by asking for an earlier tick;
     // scheduling keeps the earlier dueTick. "+n deferred" counts the rest and what a step's end put off past the next.
     const pops: number[][] = [];
@@ -291,7 +292,11 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
       drying: null,
       markDirty: (keys) => { calls.push([...keys]); },
     });
-    const ref = new Map<string, { due: number; key: [number, number, number, number]; xyz: number[]; putOff: boolean }>();
+    interface Ref { due: number; asked: number; readonly place: readonly number[]; readonly xyz: readonly number[]; putOff: boolean }
+    /** Later than every step: never put off. */
+    const NEVER = 1e9;
+    const byKey = (a: Ref, b: Ref): number => compareKeys([a.due, a.asked, ...a.place], [b.due, b.asked, ...b.place]);
+    const ref = new Map<string, Ref>();
     const rnd = lcg(35);
     let marks = new Set<number>();
     let deferredSeen = 0;
@@ -308,11 +313,11 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
         const had = ref.get(id);
         const due = t - 1 + delay;
         if (had === undefined || due < had.due) {
-          ref.set(id, { due, key: fullKey(due, x, y, z), xyz: [x, y, z], putOff: false });
+          ref.set(id, { due, asked: NEVER, place: fullKey(0, x, y, z), xyz: [x, y, z], putOff: false });
           marks.add(colKey(x >> 4, z >> 4));
         }
       }
-      const dueNow = [...ref.values()].filter((e) => e.due <= t).sort((a, b) => compareKeys(a.key, b.key));
+      const dueNow = [...ref.values()].filter((e) => e.due <= t).sort(byKey);
       for (const e of dueNow) marks.add(colKey(e.xyz[0]! >> 4, e.xyz[2]! >> 4));
       const popped = dueNow.slice(0, cap);
       const rest = dueNow.slice(cap);
@@ -322,6 +327,10 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
       const taken = new Map<number, number>();
       for (const e of ref.values()) if (!waits.has(e)) taken.set(Math.floor(e.due / 5), (taken.get(Math.floor(e.due / 5)) ?? 0) + 1);
       for (const e of rest) {
+        e.due = t + 1;
+        if (t % 5 === 4 && e.asked === NEVER) e.asked = (t + 1) / 5 - 1;
+      }
+      for (const e of rest.sort(byKey)) {
         let step = (t + 1) / 5;
         if (t % 5 === 4) {
           while ((taken.get(step) ?? 0) >= 5 * cap) step++;
@@ -330,9 +339,8 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
             e.putOff = true;
             putOff++;
           }
+          e.due = 5 * step;
         }
-        e.due = 5 * step;
-        e.key = fullKey(e.due, e.xyz[0]!, e.xyz[1]!, e.xyz[2]!);
       }
       pops.length = 0;
       const n = calls.length;
@@ -486,6 +494,99 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
     expect(hung, 'the longest it hung').toBeLessThanOrEqual(5 * (Math.ceil(waiting / 80) + 1));
     expect(sim.tick().deferred, 'the lake still drains').toBeGreaterThan(0);
     expect(w.finiteEighths()).toBe(volume);
+  });
+
+  describe('a flood that never ends starves no one (SP7e spec §9.7)', () => {
+    const CAP = 256;
+    /** 4,000 voxels of chunk rows 0 … 1, and one far to the south, the last in the order of places. */
+    const flood = Array.from({ length: 4000 }, (_, i): [number, number, number] => [i % 64, 1 + (i >> 11), (i >> 6) % 32]);
+    const SOUTH: [number, number, number] = [0, 1, 400];
+    /** Runs 6,000 ticks; the ticks at which SOUTH ran, and a line per tick. `save`: the tick of a save and a reload. */
+    const run = (kind: 'storeFull' | 'busy', save = -1): { south: number[]; log: string[] } => {
+      const pops: Array<[number, number, number]> = [];
+      let sim = popSim(pops, CAP);
+      let base = 0;
+      const south: number[] = [];
+      const log: string[] = [];
+      for (const p of [...flood, SOUTH]) sim.schedule(...p);
+      while (base + sim.simTick < 6000) {
+        const t = base + sim.simTick;
+        if (t === save && base === 0) {
+          sim.closeStep();
+          const cols = Array.from(sim.columnsWithTicks(), (key) => {
+            const ticks = sim.ticksOf(colKeyCx(key), colKeyCz(key));
+            return [colKeyCx(key), colKeyCz(key), decodeColumnDiff(encodeColumnSections(null, [0, 0], ticks), 1).ticks] as const;
+          });
+          sim = popSim(pops, CAP);
+          for (const [cx, cz, ticks] of cols) sim.loadTicks(cx, cz, ticks);
+          sim.setDisc(0, 0, 40);
+          base = save - (save % 5);
+          for (let k = 0; k < save % 5; k++) sim.tick();
+        }
+        // 100 voxels of the first chunk row due again at every tick.
+        if (kind === 'busy') for (let i = 0; i < 100; i++) sim.schedule(i % 16, 5 + (i >> 4), -16, 1);
+        pops.length = 0;
+        // One tick in five finds the store full.
+        sim.tick(kind !== 'storeFull' || (t + 1) % 5 !== 0);
+        for (const p of pops) {
+          if (p[2] === 400) south.push(t + 1);
+          if (p[2] !== -16) sim.schedule(...p);
+        }
+        log.push(pops.map((p) => p.join()).join(' '));
+      }
+      return { south, log };
+    };
+
+    test.each(['storeFull', 'busy'] as const)('%s: the southernmost voxel runs, again and again', (kind) => {
+      const { south } = run(kind);
+      expect(south.length).toBeGreaterThan(0);
+      const waits = south.map((t, i) => t - (south[i - 1] ?? 0));
+      expect(Math.max(...waits, 6000 - south.at(-1)!), 'its longest wait, ticks').toBeLessThanOrEqual(200);
+    }, 60_000);
+
+    test.each(['storeFull', 'busy'] as const)('%s: a reload in the middle runs the same voxels at the same ticks', (kind) => {
+      const whole = run(kind).log;
+      for (const save of [3000, 3003]) expect(run(kind, save).log.slice(-(6000 - save)), `save at ${save}`).toEqual(whole.slice(-(6000 - save)));
+    }, 120_000);
+
+    test('a tick that parks drops its age', () => {
+      const sim = popSim([], 4);
+      for (let i = 0; i < 60; i++) sim.schedule(i % 16, 1 + (i >> 4), 0, 1);
+      for (let t = 0; t < 10; t++) sim.tick();
+      expect(sim.ticksOf(0, 0).some((k) => tickAge(k.packedPos) > 0), 'put off').toBe(true);
+      sim.setDisc(40, 0, 4);
+      expect(sim.ticksOf(0, 0).every((k) => tickAge(k.packedPos) === 0), 'parked').toBe(true);
+    });
+
+    test('an age loaded before the first `setDisc` is saved again as it was, before it and after it; parked by it, a tick has none', () => {
+      const ticks = [{ packedPos: 9, dueOffset: 5 }, { packedPos: 3 | (2 << TICK_AGE_SHIFT), dueOffset: 5 }, { packedPos: 4 | (8191 << TICK_AGE_SHIFT), dueOffset: 10 }];
+      const sim = popSim([], 4);
+      sim.loadTicks(0, 0, ticks);
+      sim.loadTicks(20, 0, ticks);
+      expect([sim.ticksOf(0, 0), sim.ticksOf(20, 0)]).toEqual([ticks, ticks]);
+      sim.setDisc(0, 0, 4);
+      expect(sim.ticksOf(0, 0)).toEqual(ticks);
+      expect(sim.ticksOf(20, 0).map((k) => tickAge(k.packedPos)), 'outside the disc').toEqual([0, 0, 0]);
+    });
+
+    test('the held tick prepares the column of what waits longest, though the cap fills before it in the order of places', () => {
+      const ready = new Set<number>();
+      const pops: Array<[number, number, number]> = [];
+      const sim = createFluidSim({
+        world: popWorld(pops), classOf: () => CLASS_MISSING, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(), maxUpdates: 4,
+        drying: null,
+        classes: { ready: (cx, cz) => ready.has(colKey(cx, cz)), prepare: (cx, cz) => { ready.add(colKey(cx, cz)); return 1; } },
+      });
+      for (let i = 0; i < 30; i++) sim.schedule(i % 16, 1 + (i >> 4), 160, 1);
+      for (let t = 0; t < 4; t++) sim.tick();
+      // 14 are left, put off at the end of step 0; 20 of the north are due with them, first in the order of places.
+      for (let i = 0; i < 20; i++) sim.schedule(i % 16, 1 + (i >> 4), 0, 1);
+      ready.clear();
+      pops.length = 0;
+      expect(sim.tick().updates).toBe(4);
+      expect(pops.map((p) => p[2])).toEqual([160, 160, 160, 160]);
+      expect(ready.has(colKey(0, 10)), 'its column was prepared').toBe(true);
+    });
   });
 
   test('start-of-tick reads: a front advances one block per water step whatever the pop order', () => {
@@ -1358,7 +1459,19 @@ describe('the trailer\'s ticks: ticksOf, trailerOver, columnsWithTicks, markDirt
     sim.loadTicks(0, 0, [{ packedPos: 5 | TICK_TIMER, dueOffset: 600 }]);
     expect([sim.pendingCount(), sim.timerCount()]).toEqual([65_535, 1]);
     const got = sim.ticksOf(0, 0);
-    expect([got.length, got.filter((t) => t.packedPos >= TICK_TIMER).length, sim.trailerOver(0, 0)]).toEqual([65_535, 0, 0]);
+    expect([got.length, got.filter((t) => (t.packedPos & TICK_TIMER) !== 0).length, sim.trailerOver(0, 0)]).toEqual([65_535, 0, 0]);
+  });
+
+  test('40,000 ticks with an age and 40,000 timers in one column: every tick kept, though a timer sorts before it (SP7e spec §7.4, §9.7)', () => {
+    const sim = simOf(plane(), { drying: { restTicks: 600, stepTicks: 200 } });
+    sim.setDisc(0, 0, 4);
+    const timers = Array.from({ length: 40_000 }, (_, i) => ({ packedPos: i | TICK_TIMER, dueOffset: 600 }));
+    const ticks = Array.from({ length: 40_000 }, (_, i) => ({ packedPos: (40_000 + i) | (1 << TICK_AGE_SHIFT), dueOffset: 5 }));
+    sim.loadTicks(0, 0, [...timers, ...ticks]);
+    expect([sim.pendingCount(), sim.timerCount(), sim.trailerOver(0, 0)]).toEqual([40_000, 40_000, 0]);
+    const got = sim.ticksOf(0, 0);
+    expect(got).toHaveLength(65_535);
+    expect(got).toEqual([...timers.slice(0, 25_535), ...ticks]);
   });
 
   test('markDirty receives each column whose tick set changed, once per tick, sorted', () => {

@@ -26,7 +26,7 @@ import { seedFromInput } from '../../src/core/seed';
 import { genKey, stageHashes } from '../../src/core/stage/hash';
 import { createSimRing, SIM_MESH_IN_FLIGHT } from '../../src/engine/simRing';
 import { createGenContext } from '../../src/gen/context';
-import { decodeColumnDiff, encodeColumnSections, TICK_TIMER, type DecodedColumn, type FluidTick } from '../../src/persist/diffCodec';
+import { decodeColumnDiff, encodeColumnSections, TICK_INDEX_MASK, TICK_TIMER, type DecodedColumn, type FluidTick } from '../../src/persist/diffCodec';
 import { worldRange } from '../../src/persist/kv';
 import { createMemoryKV } from '../../src/persist/memory';
 import { todayStateTable, type StateRecord } from '../../src/persist/saves';
@@ -694,7 +694,7 @@ export const isTimer = (t: FluidTick): boolean => (t.packedPos & TICK_TIMER) !==
 export function pendingVoxels(sim: FluidSim): Set<number> {
   const out = new Set<number>();
   for (const key of sim.columnsWithTicks()) {
-    for (const t of sim.ticksOf(colKeyCx(key), colKeyCz(key))) if (!isTimer(t)) out.add(key * VOXEL_SPAN + t.packedPos);
+    for (const t of sim.ticksOf(colKeyCx(key), colKeyCz(key))) if (!isTimer(t)) out.add(key * VOXEL_SPAN + (t.packedPos & TICK_INDEX_MASK));
   }
   return out;
 }
@@ -1819,7 +1819,7 @@ export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: 
     for (const key of first.run.sim.timedColumns()) {
       const cx = colKeyCx(key);
       const cz = colKeyCz(key);
-      for (const tk of first.run.sim.ticksOf(cx, cz)) if (!isTimer(tk) && tk.dueOffset <= o.reloadAt - gridOf(t)) dueAtReload.add(key * VOXEL_SPAN + tk.packedPos);
+      for (const tk of first.run.sim.ticksOf(cx, cz)) if (!isTimer(tk) && tk.dueOffset <= o.reloadAt - gridOf(t)) dueAtReload.add(key * VOXEL_SPAN + (tk.packedPos & TICK_INDEX_MASK));
     }
   });
   const t1 = performance.now();
@@ -1835,7 +1835,7 @@ export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: 
     const cz = colKeyCz(key);
     for (const tk of decoded.ticks) {
       if (isTimer(tk)) continue;
-      if (tk.dueOffset === o.reloadAt + 1 - gridOf(o.reloadAt) && dueAtReload.has(colKey(cx, cz) * VOXEL_SPAN + tk.packedPos)) deferredAtReload++;
+      if (tk.dueOffset === o.reloadAt + 1 - gridOf(o.reloadAt) && dueAtReload.has(colKey(cx, cz) * VOXEL_SPAN + (tk.packedPos & TICK_INDEX_MASK))) deferredAtReload++;
     }
   }
   // R-b: the reloaded engine's simTick 0 stands for the save's last grid tick, so it first replays the save's ticks
