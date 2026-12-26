@@ -1043,7 +1043,8 @@ In §23's order:
 
 - **The cause is lava that now moves,** in steps of 30 ticks against water's 5. That phase rests 8,704 ticks after its last edit, and its water with no lava beside it after 3,435. With drying on it is the same (Task 57).
 - **The other phases of the four sites** (Task 83, on full): such water is at rest after 3,630 ticks at most, and everything after 7,614 at most (amplified, the edits), then 7,165 (the biome region, the wake).
-- **The user was asked** whether lava may have 20,000 ticks, with the water kept at 8,000 and checked by itself, and said on 2026-12-26: "Sí, apruebo los 20.000 pasos para la lava". With it, `fluidSim.metric.ts` is green on quick, and on full where the biome region is generated in the run (§24.7).
+- **The user was asked** whether lava may have 20,000 ticks, with the water kept at 8,000 and checked by itself, and said on 2026-12-26: "Sí, apruebo los 20.000 pasos para la lava". With it, `fluidSim.metric.ts` is green on quick and on full.
+- **A second red, older than Task 83, stood behind it.** A tick needs the protos of the columns up to 4 away; a generated region holds the rings round it, and its dump (`test/.cache/regions/`) does not. Read back from its dump, the biome region kept 5 voxels parked in one column outside the interior, so both its phases read "not at rest". `restState` now generates its regions in every run; no bound, sample or input moves. Full is green twice in a row, with the dumps in place.
 - The water's check can fail: with its limit at 1,000 ticks, four of amplified's seven phases are red on quick.
 
 **`sim.tick` during the build** (part L1): between 1.296 and 1.427 ms at p95 in seven runs from Task 8 to Task 47.
@@ -1089,7 +1090,7 @@ Each test job of the pair, in seconds, with the CPU that its log names:
 
 Each line says what is missing and who reads it.
 
-- **The full pass, to be read by Task 57.** Read on cb0e87ff on 2026-12-26: FP2, FP3, FP4, FP5 and FP7 green. FP1's `npm test`, started with no limit of workers, was killed for memory after 33 s; run by hand with 6 it is green, 9,360 passed. Firefox 161, headless, `?selftest=1`: 69 of 69 goldens and IndexedDB 10 of 10. FP6 was red at `F1` (§24.6). Missing: FP6 with the changed test, and its files after `fluidSim`. **One thing stands in its way:** the biome region's phases are at rest only when the region is generated in the run. Read back from its dump (`test/.cache/regions/`), 5 voxels stay parked in one column outside the interior, and both phases read "not at rest", before Task 83's change as after it.
+- **The full pass, to be read by Task 57.** Read on cb0e87ff on 2026-12-26: FP2, FP3, FP4, FP5 and FP7 green. FP1's `npm test`, started with no limit of workers, was killed for memory after 33 s; run by hand with 6 it is green, 9,360 passed. Firefox 161, headless, `?selftest=1`: 69 of 69 goldens and IndexedDB 10 of 10. FP6 was red at `F1` (§24.6). Missing: FP6 with the changed test, and its files after `fluidSim`.
 - **Lava's frames on a real GPU, to be read: the user's answer** in Task 59's check, at the link `lavaSmall`.
 - **The push of a current, to be read: the user's answer** in Task 59's check. It is 0.014 blocks per tick each tick, and may move between 0.007 and 0.020.
 - **The film's feel at a shore, to be read: the user's answer** in Task 59's check. The wait over 60 s is accepted; whether what is left still annoys is not known.
