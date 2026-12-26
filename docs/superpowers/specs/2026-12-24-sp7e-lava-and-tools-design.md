@@ -520,7 +520,7 @@ Bit 7 (small) becomes legal on lava. Bit 6 has two meanings that collide on lava
   **The rule fired (2026-12-26, Task 46; the figures in §14), and what was built is narrower than "lava's writes over 5 ticks":**
   - Only a lava step with entries of lava's turn due is spread. Each of its 5 ticks takes an equal part of what is still due, not under 32 evaluations (`LAVA_TICK_MIN`).
   - A tick of a lava step commits before the step's end only when it wrote lava. Water written in that step by then goes with it.
-  - It stays one step: its evaluations read the start it opened at, and a save or a move of the simulated area waits for its end. Water's own steps still commit once.
+  - It stays one step: its evaluations read the start it opened at, and the autosave, a backup or a move of the simulated area waits for its end (an edit, or the save as the page hides, closes or leaves, commits it at once and ends it: SP7c spec §4.2). Water's own steps still commit once.
   - One natural pool still reads 4.41 ms at p95 against the 4 of this rule. **The user has not decided yet** (§14).
 
 ### 9.7 One cap, fair shares

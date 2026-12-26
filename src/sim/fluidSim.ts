@@ -192,7 +192,8 @@
  *   review I1; `setDisc` and `dropAllTicks` call it too), so no edit is overwritten by a commit, every save lies between
  *   whole steps, and no staged write outlives the holds of the columns it lands in; the rest of its due entries open the
  *   next step at the next tick. `TickReport.changed` counts a
- *   step's voxels at its commit, and `staged` those an open step wrote so far. A tick that threw (`failed`, §4.5) may
+ *   step's voxels at its commit, and `staged` those an open step wrote so far (both from the last part, in a lava step
+ *   committed in parts). A tick that threw (`failed`, §4.5) may
  *   leave its step half evaluated (a giver lowered, its receiver not yet raised): from then on `setDisc`,
  *   `dropAllTicks` and `closeStep` end the step without committing it and every later `tick` throws without running, so
  *   nothing of it reaches the store (rulings R61 m1, Task 48; the handler latches and writes nothing more).

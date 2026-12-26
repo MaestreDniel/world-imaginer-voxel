@@ -6479,7 +6479,7 @@ describe('SP7e: the documents as built (its spec §22)', () => {
     expect(s).toContain('step 2, last level 6');
     expect(s).toContain('on every sixth of water\'s steps');
     expect(s).toContain(`not under ${LAVA_TICK_MIN} evaluations a tick (\`LAVA_TICK_MIN\`)`);
-    expect(s).toContain('every other step commits once, at its end');
+    expect(s).toContain('every step that writes no lava commits once, at its end');
     expect(s).toContain(`still takes up to ${LAVA_STEP_PLACES} entries that wait for lava's turn (\`LAVA_STEP_PLACES\`)`);
     expect(s).toContain('falls, then shares by single eighths');
     expect(s).toContain('with no search for an edge and no drain map');
