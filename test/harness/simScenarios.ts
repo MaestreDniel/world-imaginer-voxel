@@ -16,7 +16,8 @@
  *
  * DT1's `simDiffs` (Task 41; spec §12.1, §10): `runDt1Sim`, `DT1_SIM_EDITS` and 400 ticks on `DT1_SIM_REGION` over a
  * region order, its threads, its warmth and a save and reload at tick 200 (`runDt1SimReloaded`, which shares the reloaded
- * run's generation and ticks before the reload with the run it reloads; Task 41b), hashed by `simStateHash`.
+ * run's generation and ticks before the reload with the run it reloads; Task 41b), hashed by `simStateHash`. With
+ * `Dt1SimOptions.of`, the same run over another region and other edits: `DT1_LAVA` (SP7e Task 45).
  */
 import { performance } from 'node:perf_hooks';
 import { CAVE_KIND, HEIGHT, MIN_Y, SIM_MAX_UPDATES, SIM_POST_MS, SIM_REMESH_MS, SIM_TPS } from '../../src/core/constants';
@@ -27,20 +28,20 @@ import { seedFromInput } from '../../src/core/seed';
 import { genKey, stageHashes } from '../../src/core/stage/hash';
 import { createSimRing, SIM_MESH_IN_FLIGHT } from '../../src/engine/simRing';
 import { createGenContext } from '../../src/gen/context';
-import { decodeColumnDiff, encodeColumnSections, TICK_INDEX_MASK, TICK_TIMER, type DecodedColumn, type FluidTick } from '../../src/persist/diffCodec';
+import { decodeColumnDiff, encodeColumnSections, TICK_INDEX_MASK, TICK_TIMER, tickAge, type DecodedColumn, type FluidTick } from '../../src/persist/diffCodec';
 import { worldRange } from '../../src/persist/kv';
 import { createMemoryKV } from '../../src/persist/memory';
 import { todayStateTable, type StateRecord } from '../../src/persist/saves';
 import { createDiffStore, NO_ENTRY, type DiffStore } from '../../src/sim/diffStore';
 import { createDrainMaps, type DrainKept, type DrainMaps } from '../../src/sim/drainMap';
-import { applyEdits, createEditScratch, entryFor, gatherPlan, type Edit, type EditHooks } from '../../src/sim/edits';
+import { applyEdits, createEditScratch, entryFor, gatherPlan, generatedAt, type Edit, type EditHooks } from '../../src/sim/edits';
 import { createFluidSim, voxelClass, type Drying, type FluidSim, type StepWorld, type TickLog, type TickReport } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT, createPermanence, createSimSampler, type Permanence } from '../../src/sim/permanence';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../../src/sim/simAccess';
 import { CLOCK_BASE_TICKS } from '../../src/sim/simLimits';
 import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidType, hasFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { FLUID_VALUE_DRY, FLUID_VALUE_SOURCE, isPassable, OFFER_STRIDE, ruleOffers, type FluidRuleReader } from '../../src/world/blocks/fluidRules';
-import { AIR, GRAVEL, SAND, STONE } from '../../src/world/blocks/index';
+import { AIR, COBBLESTONE, DEEPSLATE, GRAVEL, OBSIDIAN, SAND, STONE } from '../../src/world/blocks/index';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { flushSyncPart } from '../../src/workers/simHandler';
 import { caveSites } from './caveSites';
@@ -1760,6 +1761,60 @@ export const DT1_SIM_EDITS: readonly { readonly atTick: number; readonly edit: E
   { atTick: 200, edit: dt1Click(1887, 68, -2856, STONE << 8, AIR << 8) },
 ];
 
+/** One batch of a DT1 run, applied once `simTick` reads `atTick`, before the next tick. */
+export interface Dt1Edit { readonly atTick: number; readonly edits: readonly Edit[] }
+
+/** What a DT1 run plays: its region, its batches by tick, and the drying waits (absent: the engine's own). */
+export interface Dt1Case {
+  readonly region: { readonly seed: string; readonly profile: 'default'; readonly cx0: number; readonly cz0: number; readonly w: number; readonly h: number };
+  /** Of its own, since files run side by side: `dt1LavaWorker-<tier>`. */
+  readonly workerDir: string;
+  readonly edits: readonly Dt1Edit[];
+  readonly drying?: Drying;
+}
+
+const DT1_TIER = (process.env.METRICS_TIER ?? 'fast') as 'fast' | 'quick' | 'full';
+
+/** SP7c's case: `DT1_SIM_REGION` and `DT1_SIM_EDITS`, the engine's own drying. */
+const DT1_SIM: Dt1Case = {
+  region: DT1_SIM_REGION, workerDir: dt1SimWorkerDir(DT1_TIER), edits: DT1_SIM_EDITS.map(({ atTick, edit }) => ({ atTick, edits: [edit] })),
+};
+
+/** The least corner of `DT1_LAVA`'s paste. */
+const DT1_PASTE = [110, 101, 9] as const;
+
+/**
+ * DT1 with lava (SP7e spec §15; Task 45), saved and reloaded at tick 109 (`test/metrics/dt1Lava.metric.ts`). Each place is
+ * the first that fits in the window's columns 6 … 11 × 0 … 5 of `DT1_LAVA_REGION`, by cz, cx and the index in the column.
+ * The short drying waits let films dry inside the 400 ticks.
+ */
+export const DT1_LAVA: Dt1Case = {
+  region: DT1_LAVA_REGION,
+  workerDir: `dt1LavaWorker-${DT1_TIER}`,
+  drying: { restTicks: 60, stepTicks: 20 },
+  edits: [
+    // The deepslate between an endless pool's standing lava (source, at x + 1) and dry air (at x − 1 and below that) breaks:
+    // the lava runs out.
+    { atTick: 0, edits: [dt1Click(107, -32, 82, AIR << 8, DEEPSLATE << 8)] },
+    // The deepslate that touches the standing lava (114, −21, 92), beside the generated water (114, −21, 93), breaks: two
+    // voxels of lava turn to rock.
+    { atTick: 20, edits: [dt1Click(115, -21, 92, AIR << 8, DEEPSLATE << 8)] },
+    // A bucket of small water in dry air on flat stone (7 × 7 of it), no fluid within 8 blocks: at rest by tick 75 as 7
+    // films, six of 1/8 and one of 2/8, whose first timers still run at tick 109; the last is dry by tick 200.
+    { atTick: 60, edits: [dt1Click(116, 82, 4, (AIR << 8) | WATER_SOURCE | FLUID_FINITE, AIR << 8)] },
+    // Pasted water, 12 × 2 × 12, over a slope: no dry box of that size lies on flat ground in the disc, so this is the
+    // first with ground under at least half of it (74 of 144). Its 288 cells and their 384 outer neighbours ask for 672
+    // places, and a step has 320 at the cap of 64: 745 ticks wait at tick 109, 742 of them put off.
+    {
+      atTick: 100,
+      edits: Array.from({ length: 288 }, (_, i): Edit => ({
+        x: DT1_PASTE[0] + (i % 12), y: DT1_PASTE[1] + Math.floor(i / 144), z: DT1_PASTE[2] + (Math.floor(i / 12) % 12),
+        op: 'set', value: (AIR << 8) | WATER_SOURCE, expect: AIR << 8, still: true, tool: true,
+      })),
+    },
+  ],
+};
+
 /**
  * DT1's hash of the sim's state (§12.1, §10): FNV-1a 64, hex, over every column holding entries or ticks in ascending
  * colKey order, each folded as its cx, its cz (u32), its record's byte length (u32) and its record,
@@ -1786,6 +1841,8 @@ export interface Dt1SimOptions {
   readonly threads: 1 | 4;
   readonly cache: boolean;
   readonly reloadAt: number | null;
+  /** The region and the edits; absent: SP7c's, `DT1_SIM_REGION` and `DT1_SIM_EDITS`. */
+  readonly of?: Dt1Case;
 }
 
 /** `runDt1Sim`'s answer. */
@@ -1798,24 +1855,34 @@ export interface Dt1SimRun {
   readonly deferredAtReload: number;
   /** At the reload, the decoded columns holding ticks and no entries (0 without). */
   readonly tickOnlyAtReload: number;
+  /** At the reload, the decoded ticks (timers aside) whose voxel, or one of its 6 neighbours, holds lava (0 without). */
+  readonly lavaAtReload: number;
+  /** At the reload, the decoded drying timers (0 without). */
+  readonly timersAtReload: number;
+  /** At the reload, the decoded ticks that a full step put off (`tickAge` above 0; 0 without). */
+  readonly agedAtReload: number;
+  /** The entries at the end that are rock (`OBSIDIAN`, `COBBLESTONE`, `STONE`) over a generated fluid voxel. */
+  readonly rock: number;
   /** The region came from its dump (the first generation's, the one before any reload). */
   readonly cacheHit: boolean;
   /** The run's wall time (s), generation included. */
   readonly seconds: number;
 }
 
+/** `Dt1SimRun`'s figures at the reload, for a run without one. */
+const NO_RELOAD = { deferredAtReload: 0, tickOnlyAtReload: 0, lavaAtReload: 0, timersAtReload: 0, agedAtReload: 0 } as const;
+
 /** The world id DT1's reload flushes under. */
 const DT1_WORLD = 'dt1';
 
 /**
- * DT1's engine over `DT1_SIM_REGION` (`storeSimRunOf`, worker bundle `dt1SimWorkerDir`), at `DT1_SIM_MAX_UPDATES`, the
- * disc of simulation distance 4.
+ * DT1's engine over `c.region` (`storeSimRunOf`, worker bundle `c.workerDir`), at `DT1_SIM_MAX_UPDATES`, the disc of
+ * simulation distance 4, `c.drying`'s waits.
  */
-function dt1Engine(o: { order: RegionOrder; threads: 1 | 4; cache: boolean; diff?: ReadonlyMap<number, ColumnDiff> }): Promise<StoreSimRun> {
-  const tier = (process.env.METRICS_TIER ?? 'fast') as 'fast' | 'quick' | 'full';
+function dt1Engine(c: Dt1Case, o: { order: RegionOrder; threads: 1 | 4; cache: boolean; diff?: ReadonlyMap<number, ColumnDiff> }): Promise<StoreSimRun> {
   return storeSimRunOf({
-    ...DT1_SIM_REGION, workerDir: dt1SimWorkerDir(tier), disc: 4, maxUpdates: DT1_SIM_MAX_UPDATES, order: o.order, threads: o.threads, cache: o.cache,
-    ...(o.diff === undefined ? {} : { diff: o.diff }),
+    ...c.region, workerDir: c.workerDir, disc: 4, maxUpdates: DT1_SIM_MAX_UPDATES, order: o.order, threads: o.threads, cache: o.cache,
+    ...(o.diff === undefined ? {} : { diff: o.diff }), ...(c.drying === undefined ? {} : { drying: c.drying }),
   });
 }
 
@@ -1823,14 +1890,42 @@ function dt1Engine(o: { order: RegionOrder; threads: 1 | 4; cache: boolean; diff
 const dt1Value = (run: StoreSimRun, x: number, y: number, z: number): number => storeValue(run.view.store, x, y, z);
 
 /**
- * Applies `edit` on `run` (`StoreSimRun.edit`, the handler's hooks), throwing when the voxel's value is not its `expect`,
- * when the batch is refused or when it writes nothing: DT1's edits are each accepted and each changes its voxel.
+ * Applies `edits`, one batch, on `run` (`StoreSimRun.edit`, the handler's hooks), throwing when a voxel's value is not its
+ * `expect`, when the batch is refused or when it writes nothing: DT1's batches are each accepted and each changes the world.
  */
-function dt1Apply(run: StoreSimRun, atTick: number, e: Edit): void {
-  const before = dt1Value(run, e.x, e.y, e.z);
-  if (before !== e.expect) throw new Error(`DT1_SIM_EDITS: at tick ${atTick} (${e.x}, ${e.y}, ${e.z}) holds ${before}, not ${e.expect}`);
-  run.edit([e]);
-  if (dt1Value(run, e.x, e.y, e.z) === before) throw new Error(`DT1_SIM_EDITS: the edit at tick ${atTick} (${e.x}, ${e.y}, ${e.z}) wrote nothing`);
+function dt1Apply(run: StoreSimRun, { atTick, edits }: Dt1Edit): void {
+  for (const e of edits) {
+    const before = dt1Value(run, e.x, e.y, e.z);
+    if (before !== e.expect) throw new Error(`DT1's edits: at tick ${atTick} (${e.x}, ${e.y}, ${e.z}) holds ${before}, not ${e.expect}`);
+  }
+  run.edit(edits);
+  if (edits.every((e) => dt1Value(run, e.x, e.y, e.z) === e.expect)) throw new Error(`DT1's edits: the batch at tick ${atTick} wrote nothing`);
+}
+
+/** Whether voxel (x, y, z) of `run`, or one of its 6 neighbours, holds lava now. */
+function dt1NearLava(run: StoreSimRun, x: number, y: number, z: number): boolean {
+  const lava = (a: number, b: number, c: number): boolean => b >= MIN_Y && b < MIN_Y + HEIGHT && fluidType(dt1Value(run, a, b, c) & 0xFF) === FLUID_LAVA;
+  return lava(x, y, z) || lava(x - 1, y, z) || lava(x + 1, y, z) || lava(x, y - 1, z) || lava(x, y + 1, z) || lava(x, y, z - 1) || lava(x, y, z + 1);
+}
+
+/** `Dt1SimRun.rock` of `run` now. */
+function dt1Rock(run: StoreSimRun): number {
+  const { store } = run.view;
+  let n = 0;
+  store.enterRead();
+  try {
+    for (const key of run.diffs.columns()) {
+      const g = store.generated(colKeyCx(key), colKeyCz(key))!;
+      for (const [sy, section] of run.diffs.columnSections(colKeyCx(key), colKeyCz(key))!) for (const [idx, value] of section) {
+        const state = value >>> 8;
+        if (state !== OBSIDIAN && state !== COBBLESTONE && state !== STONE) continue;
+        if (hasFluid(generatedAt(g, idx & 15, MIN_Y + 16 * sy + (idx >> 8), (idx >> 4) & 15) & 0xFF)) n++;
+      }
+    }
+  } finally {
+    store.exitRead();
+  }
+  return n;
 }
 
 /**
@@ -1856,25 +1951,24 @@ async function dt1SaveAndRead(run: StoreSimRun): Promise<Array<{ key: number; de
   return keys.map((k, i) => ({ key: k[1], decoded: decodeColumnDiff(values[i] as Uint8Array, states) }));
 }
 
-/** DT1's engine state between two stretches of ticks: the engine, the next edit and the offset of its `simTick`. */
+/** DT1's engine state between two stretches of ticks: its case, the engine, the next batch and the offset of its `simTick`. */
 interface Dt1Leg {
+  readonly of: Dt1Case;
   readonly run: StoreSimRun;
   next: number;
   readonly offset: number;
 }
 
 /**
- * Ticks `leg` until `offset + simTick` reads `stop` (a held tick, §2.3, does not advance it), applying `DT1_SIM_EDITS`
- * at their ticks before the tick that reaches them and those due at `stop` too; `before(t)` runs before each tick.
+ * Ticks `leg` until `offset + simTick` reads `stop` (a held tick, §2.3, does not advance it), applying the case's
+ * batches at their ticks before the tick that reaches them and those due at `stop` too; `before(t)` runs before each tick.
  */
 function dt1Advance(leg: Dt1Leg, stop: number, before: (t: number) => void = () => {}): void {
+  const { edits } = leg.of;
   for (;;) {
     const t = leg.offset + leg.run.sim.simTick;
-    while (leg.next < DT1_SIM_EDITS.length && DT1_SIM_EDITS[leg.next]!.atTick === t) {
-      const { atTick, edit } = DT1_SIM_EDITS[leg.next++]!;
-      dt1Apply(leg.run, atTick, edit);
-    }
-    if (leg.next < DT1_SIM_EDITS.length && DT1_SIM_EDITS[leg.next]!.atTick < t) throw new Error('runDt1Sim: DT1_SIM_EDITS out of order');
+    while (leg.next < edits.length && edits[leg.next]!.atTick === t) dt1Apply(leg.run, edits[leg.next++]!);
+    if (leg.next < edits.length && edits[leg.next]!.atTick < t) throw new Error('runDt1Sim: the edits are out of order');
     if (t >= stop) return;
     before(t);
     leg.run.tick();
@@ -1883,7 +1977,7 @@ function dt1Advance(leg: Dt1Leg, stop: number, before: (t: number) => void = () 
 
 /** `leg` at `DT1_SIM_TICKS`: every edit applied, and its state's `simStateHash`. */
 function dt1Hash(leg: Dt1Leg): string {
-  if (leg.next < DT1_SIM_EDITS.length) throw new Error(`runDt1Sim: ${DT1_SIM_EDITS.length - leg.next} edits not applied by tick ${DT1_SIM_TICKS}`);
+  if (leg.next < leg.of.edits.length) throw new Error(`runDt1Sim: ${leg.of.edits.length - leg.next} edits not applied by tick ${DT1_SIM_TICKS}`);
   assertDecoratedReads(leg.run, 'runDt1Sim');
   return simStateHash(leg.run.diffs, leg.run.sim, leg.run.genKey);
 }
@@ -1893,15 +1987,16 @@ function dt1Hash(leg: Dt1Leg): string {
  * `o.threads` threads, through the region cache when `o.cache`; the engine as the sim worker wires it (`storeSimRunOf`)
  * at `DT1_SIM_MAX_UPDATES`, the disc over the region; `DT1_SIM_EDITS` at their ticks; ticks until `simTick` reads
  * `DT1_SIM_TICKS` (a held tick, §2.3, does not advance it); `simStateHash`. With `o.reloadAt`, `runDt1SimReloaded`'s
- * reloaded run.
+ * reloaded run. With `o.of`, another case's region, edits and drying waits.
  */
 export async function runDt1Sim(o: Dt1SimOptions): Promise<Dt1SimRun> {
   if (o.reloadAt !== null) return (await runDt1SimReloaded({ ...o, reloadAt: o.reloadAt })).reloaded;
   const t0 = performance.now();
-  const leg: Dt1Leg = { run: await dt1Engine(o), next: 0, offset: 0 };
+  const c = o.of ?? DT1_SIM;
+  const leg: Dt1Leg = { of: c, run: await dt1Engine(c, o), next: 0, offset: 0 };
   dt1Advance(leg, DT1_SIM_TICKS);
   return {
-    hash: dt1Hash(leg), classifyParked: leg.run.sim.classifyParked, deferredAtReload: 0, tickOnlyAtReload: 0, cacheHit: leg.run.cacheHit,
+    hash: dt1Hash(leg), classifyParked: leg.run.sim.classifyParked, ...NO_RELOAD, rock: dt1Rock(leg.run), cacheHit: leg.run.cacheHit,
     seconds: (performance.now() - t0) / 1000,
   };
 }
@@ -1919,8 +2014,9 @@ export async function runDt1Sim(o: Dt1SimOptions): Promise<Dt1SimRun> {
  */
 export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: number }): Promise<{ readonly base: Dt1SimRun; readonly reloaded: Dt1SimRun }> {
   const t0 = performance.now();
-  if (DT1_SIM_EDITS.some((e) => e.atTick > o.reloadAt)) throw new Error('runDt1Sim: an edit after the reload');
-  const first: Dt1Leg = { run: await dt1Engine(o), next: 0, offset: 0 };
+  const c = o.of ?? DT1_SIM;
+  if (c.edits.some((e) => e.atTick > o.reloadAt)) throw new Error('runDt1Sim: an edit after the reload');
+  const first: Dt1Leg = { of: c, run: await dt1Engine(c, o), next: 0, offset: 0 };
   /** The last multiple of 30 at simTick `t` (rulings R56's R-b: a pending tick's `dueOffset` counts from it). */
   const gridOf = (t: number): number => t - (t % CLOCK_BASE_TICKS);
   /** The voxels (`voxelKey`) pending and due by the reload's tick, read just before the tick that reaches it. */
@@ -1939,6 +2035,9 @@ export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: 
   const parkedAtReload = first.run.sim.classifyParked;
   let deferredAtReload = 0;
   let tickOnlyAtReload = 0;
+  let lavaAtReload = 0;
+  let timersAtReload = 0;
+  let agedAtReload = 0;
   const diff = new Map<number, ColumnDiff>();
   for (const { key, decoded } of saved) {
     if (decoded.diff.sy.length > 0) diff.set(key, decoded.diff);
@@ -1946,24 +2045,29 @@ export async function runDt1SimReloaded(o: Dt1SimOptions & { readonly reloadAt: 
     const cx = colKeyCx(key);
     const cz = colKeyCz(key);
     for (const tk of decoded.ticks) {
-      if (isTimer(tk)) continue;
+      if (isTimer(tk)) {
+        timersAtReload++;
+        continue;
+      }
+      if (tickAge(tk.packedPos) > 0) agedAtReload++;
+      if (dt1NearLava(first.run, ...voxelOfKey(key * VOXEL_SPAN + (tk.packedPos & TICK_INDEX_MASK)))) lavaAtReload++;
       if (tk.dueOffset === o.reloadAt + 1 - gridOf(o.reloadAt) && dueAtReload.has(colKey(cx, cz) * VOXEL_SPAN + (tk.packedPos & TICK_INDEX_MASK))) deferredAtReload++;
     }
   }
   // R-b: the reloaded engine's simTick 0 stands for the save's last multiple of 30, so it first replays the save's ticks
   // since then (nothing is due in them; its disc is set before the load, so its clock skips none) and then runs on as the
   // first engine.
-  const second: Dt1Leg = { run: await dt1Engine({ order: 'spiral', threads: 1, cache: false, diff }), next: first.next, offset: gridOf(o.reloadAt) };
+  const second: Dt1Leg = { of: c, run: await dt1Engine(c, { order: 'spiral', threads: 1, cache: false, diff }), next: first.next, offset: gridOf(o.reloadAt) };
   for (const { key, decoded } of saved) second.run.sim.loadTicks(colKeyCx(key), colKeyCz(key), decoded.ticks);
   dt1Advance(second, DT1_SIM_TICKS);
   const reloaded: Dt1SimRun = {
     hash: dt1Hash(second), classifyParked: parkedAtReload + second.run.sim.classifyParked, deferredAtReload, tickOnlyAtReload,
-    cacheHit: first.run.cacheHit, seconds: (performance.now() - t1) / 1000,
+    lavaAtReload, timersAtReload, agedAtReload, rock: dt1Rock(second.run), cacheHit: first.run.cacheHit, seconds: (performance.now() - t1) / 1000,
   };
   const t2 = performance.now();
   dt1Advance(first, DT1_SIM_TICKS);
   const base: Dt1SimRun = {
-    hash: dt1Hash(first), classifyParked: first.run.sim.classifyParked, deferredAtReload: 0, tickOnlyAtReload: 0, cacheHit: first.run.cacheHit,
+    hash: dt1Hash(first), classifyParked: first.run.sim.classifyParked, ...NO_RELOAD, rock: dt1Rock(first.run), cacheHit: first.run.cacheHit,
     seconds: (t1 - t0 + performance.now() - t2) / 1000,
   };
   return { base, reloaded };

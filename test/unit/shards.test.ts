@@ -820,8 +820,8 @@ describe('the selection (SP7d §7.1, D22)', () => {
     // generate without the region cache (terrain's T4 and light's regions with `cache: false`, edit's, clipboard's and
     // persist's with none) or in an in-process pool (apply, stream). edit's recorded reads do dump, through undoRun.ts
     // and pasteRun.ts, but no shard runs them (`READ_EDIT`). lavaSim (SP7e Task 20) is listed by its import of
-    // simScenarios.ts: its array worlds dump nothing, and render, in its shard, does.
-    const DUMPS = ['caves', 'region', 'render', 'dt1Sim', 'fluidSim', 'fluidSimF2', 'lavaSim'].map((n) => `test/metrics/${n}.metric.ts`);
+    // simScenarios.ts: its array worlds dump nothing, and render, in its shard, does. dt1Lava (Task 45) too: it runs cold.
+    const DUMPS = ['caves', 'region', 'render', 'dt1Sim', 'dt1Lava', 'fluidSim', 'fluidSimF2', 'lavaSim'].map((n) => `test/metrics/${n}.metric.ts`);
     for (const f of onDiskMetrics) {
       const text = readFileSync(`${ROOT}${f}`, 'utf8').replace(/^\s*(\*|\/\/).*$/gm, '');
       expect(/cache: true\b/.test(text) || text.includes("from '../harness/simScenarios'"), f).toBe(DUMPS.includes(f));

@@ -1,5 +1,5 @@
 {
-  "sha256": "768dd2c1a735110a9eb0a9503e4fe0839df29ed6f39e614c8e4bfaf336868dc6",
+  "sha256": "96d5d9bce22a5d6bdb22f348a8d2a417c3f8551dfb8761c2949a0bf510c65b35",
   "canonical": {
     "seamPins": {
       "full": {
@@ -617,6 +617,14 @@
         "simDiffs": {
           "activeFrom": "SP7c",
           "max": 0
+        },
+        "simLavaDiffs": {
+          "activeFrom": "SP7e",
+          "max": 0,
+          "tiers": [
+            "quick",
+            "full"
+          ]
         }
       },
       "DT2": {

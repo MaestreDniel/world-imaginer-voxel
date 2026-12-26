@@ -104,11 +104,14 @@ export const THRESHOLDS: ThresholdTable = {
   // SP7c spec §12.1, §10 (Task 41): `simDiffs`, the sim's DiffStore and pending ticks after a scripted edit list and 400
   // ticks, over orders, threads, warmth and a save and reload at tick 200, runs whose hash differs from the first's
   // (`dt1Sim.metric.ts`, out of `region.metric.ts` since Task 41b; `.out/DT1.sim.json`).
+  // SP7e spec §15 (Task 45): `simLavaDiffs`, the same over a second region, with lava, rock made in the run, films that dry
+  // and a save and reload at tick 109, in three runs, on quick and full (`dt1Lava.metric.ts`, `.out/DT1.simLava.json`).
   DT1: {
     mismatches: { max: 0, activeFrom: 'SP3a' }, lightMismatches: { max: 0, activeFrom: 'SP4a' },
     carverCache: { max: 0, activeFrom: 'SP6a' }, isolated: { max: 0, activeFrom: 'SP6a' },
     settleReference: { max: 0, activeFrom: 'SP7a' }, settleIsolated: { max: 0, activeFrom: 'SP7a' },
     simDiffs: { max: 0, activeFrom: 'SP7c' },
+    simLavaDiffs: { max: 0, activeFrom: 'SP7e', tiers: ['quick', 'full'] },
   },
   T1: {
     band: { max: 0.25, activeFrom: 'SP3b' }, span: { min: 60, activeFrom: 'SP3b' },
