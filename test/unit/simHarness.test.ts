@@ -11,7 +11,7 @@ import { CLASS_MISSING } from '../../src/sim/permanence';
 import { FLUID_FINITE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { DRY_BASINS, runDry } from '../harness/dryScenarios';
-import { cutBoxOf, LAVA_FIXTURES, lavaAndDrying, lavaCutWalled } from '../harness/lavaScenarios';
+import { bucketPair, cutBoxOf, LAVA_FIXTURES, lavaAndDrying, lavaCutWalled, lavaOnEndless, lavaOverWater, runLava } from '../harness/lavaScenarios';
 import { assertDecoratedReads, bigLakeRim, fourColumnCave, lakeRim, runScenario, scenarioHash, storeSimRunOf } from '../harness/simScenarios';
 import { createSimWorld, type SimWorld } from '../harness/simWorld';
 
@@ -193,7 +193,21 @@ describe("runScenario's cuts and drying (SP7e spec §15)", () => {
   test("F1's lava fixtures are named by their builders, two builds alike", () => {
     expect(LAVA_FIXTURES.map((make) => make().name)).toEqual([
       'lavaBreakAndPlug', 'lavaCutOpen', 'lavaCutWalled', 'smallPoolOpened', 'lavaBucket', 'lavaPaste', 'lavaAndDrying', 'lavaBesideStream', 'contactGroup',
+      'bucketPair', 'lavaIntoSea', 'lavaOverWater', 'lavaOnEndless',
     ]);
     for (const make of LAVA_FIXTURES) expect(scenarioHash(make()), make.name).toBe(scenarioHash(make()));
+    // The box a step cuts is part of a scenario.
+    const s = lavaCutWalled();
+    const [x0, ...rest] = s.cuts!.get(0)!;
+    expect(scenarioHash({ ...s, cuts: new Map([[0, [x0 + 1, ...rest]]]) })).not.toBe(scenarioHash(s));
+  });
+
+  test("F1's lava fixtures use each count of what the lava and the small water lose (SP7e spec §10.5)", () => {
+    const counts = ([bucketPair, lavaOverWater, lavaOnEndless] as const).map((make) => {
+      const r = runLava(make(), 2_000);
+      expect(r.atRest, make.name).toBe(true);
+      return [r.lavaHardened, r.waterPetrified, r.absorbedLava];
+    });
+    expect(counts).toEqual([[8, 0, 0], [0, 8, 0], [0, 0, 10]]);
   });
 });

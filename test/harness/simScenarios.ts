@@ -105,7 +105,10 @@ const click = (x: number, y: number, z: number, value: number, expectV: number):
 const breakAt = (x: number, y: number, z: number, state = STONE): Edit => click(x, y, z, AIR << 8, state << 8);
 /** Stone placed at (x, y, z) where the player saw `seen` (air with its fluid). */
 const placeStone = (x: number, y: number, z: number, seen: number): Edit => click(x, y, z, STONE << 8, seen);
-/** A paste's `still` set (§6.3) at (x, y, z) writing `value` where the store holds `expect` (water written finite). */
+/**
+ * A paste's `still` set (§6.3) at (x, y, z) writing `value` where the store holds `expect` (water written finite), without
+ * the page's `tool` mark: a voxel that still holds what the paste expects is taken either way (`editAccepts`).
+ */
 const pasteSet = (x: number, y: number, z: number, value: number, expectV: number): Edit => ({ x, y, z, op: 'set', value, expect: expectV, still: true });
 
 /**
@@ -698,7 +701,7 @@ export function roundsReplay(world: SimWorld, sources: SimScenario['seeds']): Ma
 
 /**
  * A hash of a built scenario (FNV-1a over 32-bit words): its name, every band voxel's current and generated value and
- * class, its seeds, its edits and its meta. Two builds of a deterministic builder hash equal.
+ * class, its seeds, its edits, its cuts and its meta. Two builds of a deterministic builder hash equal.
  */
 export function scenarioHash(s: SimScenario): number {
   let h = 0x811c9dc5;
@@ -727,6 +730,7 @@ export function scenarioHash(s: SimScenario): number {
       word(e.looseFluid === true ? 1 : 0); word(e.still === true ? 1 : 0);
     }
   }
+  for (const [step, box] of s.cuts ?? []) for (const n of [step, ...box]) word(n);
   for (const n of s.meta.box) word(n);
   word(s.meta.expected ?? -1);
   word(s.meta.gapY ?? -1);
