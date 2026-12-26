@@ -31,6 +31,8 @@ export type Condition = 'ac' | 'clock' | 'memory' | 'load' | 'display';
 export interface LaptopPart {
   readonly id: PartId;
   readonly what: string;
+  /** How long its commands take on this laptop, as read; its conditions come first (2 to 5 min with the clock). */
+  readonly length: string;
   /** The plain commands; H is added when they run (`throughH`). */
   readonly commands: readonly string[];
   readonly needs: readonly Condition[];
@@ -97,35 +99,47 @@ const METRICS_FULL = MILESTONE_COMMANDS.filter((c) => c.includes('--project metr
 const CAVE_GROUP = 'METRICS_CAVE_GROUPS=';
 const cavesOf = (group: string): readonly string[] => METRICS_FULL.filter((c) => c.includes(`${CAVE_GROUP}${group} `));
 
-const node = (id: PartId, what: string, commands: readonly string[], artifacts: readonly string[] = []): LaptopPart =>
-  ({ id, what, commands, needs: NODE_NEEDS, artifacts });
+/** The full pass's parts that no run timed apart. */
+const FP_LENGTH = 'not read apart (1 h 44 min for the whole full pass)';
+
+const node = (id: PartId, what: string, length: string, commands: readonly string[], artifacts: readonly string[] = []): LaptopPart =>
+  ({ id, what, length, commands, needs: NODE_NEEDS, artifacts });
 /** A Chrome cell: `measureChrome.ts` with `args`, writing `file` in its assets folder. */
-const chrome = (id: PartId, what: string, args: string, file: string): LaptopPart =>
-  ({ id, what, commands: [`npm run measure:chrome -- ${args}`], needs: CHROME_NEEDS, artifacts: [`${ASSETS}/${file}`] });
+const chrome = (id: PartId, what: string, length: string, args: string, file: string): LaptopPart =>
+  ({ id, what, length, commands: [`npm run measure:chrome -- ${args}`], needs: CHROME_NEEDS, artifacts: [`${ASSETS}/${file}`] });
 
 export const PARTS: readonly LaptopPart[] = [
-  node('L0', 'the conditions alone', []),
-  node('L1', 'the Node bench, the sim rows only', ['env SIM_BENCH_ONLY=1 npm run bench'], [SIM_BENCH]),
-  node('L2', 'the Node bench, one of its three runs', ['npm run bench'], [SIM_BENCH]),
-  chrome('L3', 'the Chrome bench, 6 workers', '--route bench --gpu iris', 'bench-iris-chrome.json'),
-  chrome('L4', 'the Chrome bench, 4 workers', '--route bench --gpu iris --workers 4', 'bench-iris-chrome-w4.json'),
-  chrome('L5', 'the flight in Chrome', '--route flight --gpu iris', 'flight-iris-chrome.json'),
-  chrome('L6', 'entering a world in Chrome', '--route enter --gpu iris', 'enter-iris-chrome.json'),
+  node('L0', 'the conditions alone', '2 to 5 min', []),
+  node('L1', 'the Node bench, the sim rows only', 'about 20 s', ['env SIM_BENCH_ONLY=1 npm run bench'], [SIM_BENCH]),
+  node('L2', 'the Node bench, one of its three runs', 'about 10 min', ['npm run bench'], [SIM_BENCH]),
+  chrome('L3', 'the Chrome bench, 6 workers', 'about 11 min', '--route bench --gpu iris', 'bench-iris-chrome.json'),
+  chrome('L4', 'the Chrome bench, 4 workers', 'about 11 min', '--route bench --gpu iris --workers 4', 'bench-iris-chrome-w4.json'),
+  chrome('L5', 'the flight in Chrome', 'about 2 min', '--route flight --gpu iris', 'flight-iris-chrome.json'),
+  chrome('L6', 'entering a world in Chrome', 'about 2 min', '--route enter --gpu iris', 'enter-iris-chrome.json'),
   // The script adds the sentinel unit L0-L6 by itself, so the file names both.
-  chrome('LA', 'the undo\'s and the pastes\' figures in Chrome', '--route bench --gpu iris --legs L7-L14', 'bench-iris-chrome-legs-L0-L6+L7-L14.json'),
-  { id: 'L7', what: 'the review links\' readings', commands: [`${SMOKE} --links sp7e`], needs: ['memory'], artifacts: [] },
+  chrome('LA', 'the undo\'s and the pastes\' figures in Chrome', '9 to 16 min', '--route bench --gpu iris --legs L7-L14', 'bench-iris-chrome-legs-L0-L6+L7-L14.json'),
+  { id: 'L7', what: 'the review links\' readings', length: 'about 23 min', commands: [`${SMOKE} --links sp7e`], needs: ['memory'], artifacts: [] },
   {
-    id: 'L8', what: 'the older bundle\'s check', commands: ['node test/tools/olderBundle.ts'], needs: ['memory'],
+    id: 'L8', what: 'the older bundle\'s check', length: 'about 1 min', commands: ['node test/tools/olderBundle.ts'], needs: ['memory'],
     artifacts: ['docs/superpowers/specs/assets/sp7e/older-bundle.json'],
   },
-  node('FP1', 'the full pass: the types and npm test', ['npm run typecheck', 'npm test']),
-  node('FP2', 'the full pass: the goldens, and Bun', [G_CLEAN, ...G_STEPS, 'npx --yes bun@1 test/tools/goldensJsc.ts']),
-  node('FP3', 'the full pass: the caves, default group', cavesOf('default')),
-  node('FP4', 'the full pass: the caves, presets group', cavesOf('presets')),
-  node('FP5', 'the full pass: the caves, biomes group', cavesOf('biomes')),
-  node('FP6', 'the full pass: the other metric files', METRICS_FULL.filter((c) => !c.includes(CAVE_GROUP))),
-  node('FP7', 'the full pass: the smoke', [SMOKE]),
+  node('FP1', 'the full pass: the types and npm test', 'about 11 min', ['npm run typecheck', 'npm test']),
+  node('FP2', 'the full pass: the goldens, and Bun', FP_LENGTH, [G_CLEAN, ...G_STEPS, 'npx --yes bun@1 test/tools/goldensJsc.ts']),
+  node('FP3', 'the full pass: the caves, default group', FP_LENGTH, cavesOf('default')),
+  node('FP4', 'the full pass: the caves, presets group', FP_LENGTH, cavesOf('presets')),
+  node('FP5', 'the full pass: the caves, biomes group', FP_LENGTH, cavesOf('biomes')),
+  node('FP6', 'the full pass: the other metric files', FP_LENGTH, METRICS_FULL.filter((c) => !c.includes(CAVE_GROUP))),
+  node('FP7', 'the full pass: the smoke', FP_LENGTH, [SMOKE]),
 ];
+
+/** A part as `--list` shows it: its length and conditions, then its commands and the files they write, one a line. */
+export function partText(p: LaptopPart): string {
+  return [
+    `${p.id.padEnd(4)} ${p.what}: ${p.length}, after ${p.needs.join(', ')}`,
+    ...p.commands.map((c) => `     $ ${c}`),
+    ...p.artifacts.map((a) => `     writes ${a}`),
+  ].join('\n');
+}
 
 // ---------------------------------------------------------------- the conditions
 
@@ -383,7 +397,7 @@ const REAL_PROBE: Probe = {
 
 function main(argv: readonly string[]): number {
   if (argv.length === 1 && argv[0] === '--list') {
-    for (const p of PARTS) console.log(`${p.id.padEnd(4)} ${p.what} (${p.needs.join(', ')})`);
+    for (const p of PARTS) console.log(partText(p));
     return 0;
   }
   const check = argv[0] === '--check';

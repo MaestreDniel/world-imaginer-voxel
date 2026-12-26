@@ -11,22 +11,27 @@ import { unitBandVerdict } from '../tools/measureChrome';
 const ASSETS_SP6A = new URL('../../docs/superpowers/specs/assets/sp6a/', import.meta.url);
 /** SP7b's cells (SP7b spec §1.3, §13.4): the sim = RD run and SP7b's RTX bench cell (both recorded). */
 const ASSETS_SP7B = new URL('../../docs/superpowers/specs/assets/sp7b/', import.meta.url);
-/** SP7c's cells (SP7c spec §12.3): the RTX bench file's third choice. */
+/** SP7c's cells (SP7c spec §12.3): the RTX bench file's fourth choice. */
 const ASSETS_SP7C = new URL('../../docs/superpowers/specs/assets/sp7c/', import.meta.url);
-/** SP7d's cells (SP7d spec §6.3, Task 26): a gated Iris Xe Chrome cell not re-measured since SP7d is read from here. */
+/** SP7d's cells (SP7d spec §6.3, Task 26): the RTX bench file's third choice. */
 const ASSETS_SP7D = new URL('../../docs/superpowers/specs/assets/sp7d/', import.meta.url);
 /**
- * The gated Iris Xe Chrome cells, re-measured on SP7f's code (SP7f spec §10, Task 23) and again on the water-motion
- * batch's (14917ee0; SP7f spec §17, "After SP7f"), whose files these are now: a gated read takes
- * `assets/sp7f/<file>` when that file is committed there, else `assets/sp7d/<file>` (a cell that is not stale stays where
- * it was measured); older copies in `assets/sp7c/`, `assets/sp7b/`, `assets/sp7a/` and `assets/sp6b/` are not read.
+ * SP7f's cells (SP7f spec §10, Task 23), measured again on the water-motion batch's code (14917ee0; SP7f spec §17, "After
+ * SP7f"): a gated Iris Xe Chrome cell not re-measured since is read from here, and so is the leg run that
+ * `benchUnitBands.ts` cites.
  */
 const ASSETS_SP7F = new URL('../../docs/superpowers/specs/assets/sp7f/', import.meta.url);
-/** Where the gated Iris Xe `file` is read: `assets/sp7f/` when committed there, else `assets/sp7d/`. */
-const irisDir = (file: string): URL => (existsSync(new URL(file, ASSETS_SP7F)) ? ASSETS_SP7F : ASSETS_SP7D);
+/**
+ * The gated Iris Xe Chrome cells, re-measured on SP7e's code (SP7e spec §14, Task 55): a gated read takes
+ * `assets/sp7e/<file>` when that file is committed there, else `assets/sp7f/<file>`; older copies in `assets/sp7d/`,
+ * `assets/sp7c/`, `assets/sp7b/`, `assets/sp7a/` and `assets/sp6b/` are not read.
+ */
+const ASSETS_SP7E = new URL('../../docs/superpowers/specs/assets/sp7e/', import.meta.url);
+/** Where the gated Iris Xe `file` is read: `assets/sp7e/` when committed there, else `assets/sp7f/`. */
+const irisDir = (file: string): URL => (existsSync(new URL(file, ASSETS_SP7E)) ? ASSETS_SP7E : ASSETS_SP7F);
 const read = <T>(file: string, dir: URL = irisDir(file)): T => JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as T;
-/** The RTX bench file: the newest measured, SP7f's, SP7d's, SP7c's, else SP7b's (SP7b spec §13.4, recorded), else SP6a's. */
-const RTX_BENCH_DIR = [ASSETS_SP7F, ASSETS_SP7D, ASSETS_SP7C, ASSETS_SP7B].find((d) => existsSync(new URL('bench-rtx-chrome.json', d))) ?? ASSETS_SP6A;
+/** The RTX bench file: the newest measured, SP7e's, SP7f's, SP7d's, SP7c's, else SP7b's (SP7b spec §13.4, recorded), else SP6a's. */
+const RTX_BENCH_DIR = [ASSETS_SP7E, ASSETS_SP7F, ASSETS_SP7D, ASSETS_SP7C, ASSETS_SP7B].find((d) => existsSync(new URL('bench-rtx-chrome.json', d))) ?? ASSETS_SP6A;
 
 const FULL = { window: { width: 1920, height: 1080, windowState: 'fullscreen' }, viewport: { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1 } };
 
@@ -41,10 +46,10 @@ function enterFile(saved: readonly number[], over: Partial<EnterFileOf> = {}): E
 }
 
 describe('the committed browser files\' derived figures (SP5b spec §6.2; final review GOV-4)', () => {
-  test('the gated Iris Xe Chrome bench cell is read from assets/sp7f/, re-measured on the water-motion batch\'s code (SP7f spec §10, §17); a cell not re-measured falls back to assets/sp7d/', () => {
-    expect(existsSync(new URL('bench-iris-chrome.json', ASSETS_SP7F)), 'assets/sp7f/bench-iris-chrome.json (npm run measure:chrome -- --route bench --gpu iris)').toBe(true);
-    expect(irisDir('bench-iris-chrome.json')).toBe(ASSETS_SP7F);
-    expect(irisDir('no-such-cell.json')).toBe(ASSETS_SP7D);
+  test('the gated Iris Xe Chrome bench cell is read from assets/sp7e/, re-measured on SP7e\'s code (SP7e spec §14); a cell not re-measured falls back to assets/sp7f/', () => {
+    expect(existsSync(new URL('bench-iris-chrome.json', ASSETS_SP7E)), 'assets/sp7e/bench-iris-chrome.json (npm run measure:chrome -- --route bench --gpu iris)').toBe(true);
+    expect(irisDir('bench-iris-chrome.json')).toBe(ASSETS_SP7E);
+    expect(irisDir('no-such-cell.json')).toBe(ASSETS_SP7F);
   });
 
   test('screenFailures: fullscreen 1920 × 1080 and a 1920 × 1080 @ 1 viewport pass; the RTX enter cell\'s end state does not', () => {
