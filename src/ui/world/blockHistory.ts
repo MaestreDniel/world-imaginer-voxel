@@ -342,9 +342,9 @@ export function createBlockHistory(o: {
  * then per voxel i a take gathered (SP7d spec §9.3, D23) `{ x, y, z }` from `gathered[3i …]`, `before` =
  * `gatheredPrev[i]` and `after` `gatheredNext[i]`, in take order, in the reply's own continuation (so the edit path's
  * `settled` waits for it). A refused batch records nothing. `tool` is the selection tool's action, the step's mark
- * (SP7e spec §6.3); a click gives none, and its step has no key `tool`. A tool's step leaves out each edit whose entry
- * stayed as it was (a cut of a spring's own voxel, SP7e spec §6.4), and with none left nothing is recorded: the redo side
- * stays, and the next undo takes the step before.
+ * (SP7e spec §6.3); a click gives none, and its step has no key `tool`. A step leaves out each edit whose entry stayed as
+ * it was (a cut of a spring's own voxel, SP7e spec §6.4; a pour the same fluid ran into before the sim took it), and with
+ * none left nothing is recorded: the redo side stays, and the next undo takes the step before.
  */
 export function createActionPost(o: {
   post(edits: readonly Edit[], tClick?: number): Promise<EditOutcome>;
@@ -352,8 +352,8 @@ export function createActionPost(o: {
 }): (edits: readonly Edit[], tClick?: number, tool?: ToolKind) => Promise<EditOutcome> {
   return (edits, tClick, tool) => o.post(edits, tClick).then((out) => {
     if (out.ok && edits.length > 0) {
-      const all = edits.map((e, k) => ({ x: e.x, y: e.y, z: e.z, before: out.prev[k]!, after: out.next[k]! }));
-      const step = tool === undefined ? all : all.filter((e) => e.before !== e.after);
+      const step = edits.map((e, k) => ({ x: e.x, y: e.y, z: e.z, before: out.prev[k]!, after: out.next[k]! }))
+        .filter((e) => e.before !== e.after);
       const g = out.gathered;
       for (let i = 0; i < out.gatheredPrev.length; i++) {
         step.push({ x: g[3 * i]!, y: g[3 * i + 1]!, z: g[3 * i + 2]!, before: out.gatheredPrev[i]!, after: out.gatheredNext[i]! });
