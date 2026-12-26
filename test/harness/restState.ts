@@ -76,7 +76,8 @@ const REST_MARGIN = 6;
 /**
  * The rings the wake leaves out, one fewer: the reference runs over the whole region, so a seam just outside the interior
  * must be filled too, or the water it would let in is missing at the interior's edge (the biome region's
- * (−1377, −50, 1514), fed past the edge across a seam). Nothing parks at 5 rings; at 4 some voxels' classes do.
+ * (−1377, −50, 1514), fed past the edge across a seam). Nothing parks at 5 rings where the region is generated in the run
+ * (`restState`); at 4 some voxels' classes do.
  */
 const WAKE_MARGIN = 5;
 /** The edits phase: how many, the xorshift's seed, how far inside the interior their flow voxels lie, the ticks between (below). */
@@ -444,7 +445,9 @@ function randomEdits(run: StoreSimRun, interior: WaterBox, sum: Work): void {
  */
 export async function restState(site: RestSite, workerDir: string): Promise<RestPhase[]> {
   const { seed, profile, cx0, cz0, size } = site;
-  const run = await storeSimRunOf({ seed, profile, cx0, cz0, w: size, h: size, workerDir, disc: null, drying: null });
+  // Always generated: a tick needs the protos 4 columns out (`FluidSim`'s `classReady`), and a dump holds none of the rings
+  // round the region, so water that flows on into its last columns parks there for ever (the biome region's column (28, 13)).
+  const run = await storeSimRunOf({ seed, profile, cx0, cz0, w: size, h: size, workerDir, disc: null, drying: null, cache: false });
   const within = (margin: number): WaterBox => ({
     x0: 16 * (cx0 + margin), z0: 16 * (cz0 + margin), x1: 16 * (cx0 + size - margin), z1: 16 * (cz0 + size - margin),
   });
