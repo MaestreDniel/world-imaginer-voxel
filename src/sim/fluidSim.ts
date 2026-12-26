@@ -3083,8 +3083,8 @@ class Engine implements FluidSim {
       if (moved) continue;
       // A neighbour changed earlier in this step, and this flow read the step's start: from the next one on it may be fed
       // or held with no change of byte, which no neighbour's `probe` sees. The wake-up its entry took in counts: it is
-      // evaluated again at the next step. So is any voxel that a block changed in this step named: over the start, where that
-      // block was still the old one, it found nothing new, and no neighbour of its own need ask it again.
+      // evaluated again at the next step. So is any voxel that a block changed in this step named: over the start, where
+      // that block was still the old one, it found nothing new, and no neighbour of its own need ask it again.
       if (woken && (this.stepper.isFlow(x, y, z) || (named && !waits))) this.scheduleNext(x, y, z);
       // It met missing data (its own class or its feeder's, whose walk upstream left the 9 × 9, or a column the joint
       // needs): its tick waits for it, parked and asleep.

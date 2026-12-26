@@ -897,7 +897,7 @@ describe('lava hardens beside water (SP7e spec §10)', () => {
     if (beside) w.setBlock(17, 2, 1, AIR).setFluid(17, 2, 1, LAVA_SOURCE);
     w.generate();
     // The second one is small, and has not moved yet.
-    if (beside) for (const p of [[16, 2, 1], [16, 2, 2], [16, 2, 3]] as const) w.write(...p, DRY);
+    if (beside) for (let z = 1; z <= 3; z++) w.write(16, 2, z, DRY);
     expect(byteAt(w, 16, 2, 1)).toBe(NO_FLUID);
     w.write(14, 3, 0, DRY | small(8));
     const seen: number[] = [];
