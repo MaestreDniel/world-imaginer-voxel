@@ -135,16 +135,16 @@
  * - **The engine** (`createFluidSim`, §4.1-§4.3, D21): a binary heap of pending voxel ticks keyed **(dueTick, asked
  *   step, cz, cx, column-local index (y + 64)·256 + lz·16 + lx)** (the asked step: "The queue" below), a total order,
  *   so ties between columns are deterministic and the tick log is the same on every run; a table keyed
- *   `colKey(cx, cz)·98,304 + index` (applyEdits' form, below 2^53; `SlotTable`) deduplicates it, scheduling a pending voxel
- *   keeping the earlier dueTick (the table holds each entry's handle, whose slot an array keeps, so moving an entry writes no table: rulings R35). A tick: `simTick` += 1; a tick
- *   that opens a step (below) clears the map of before-values and begins the stepper over the step's start view; due
- *   entries (dueTick ≤ `simTick`) popped in key order and stepped while fewer than the cap (`maxUpdates`, a count: the
- *   result depends on tick counts only); then every due entry left is **deferred** to `simTick` + 1, so a save and
- *   reload keeps the order (§4.2, D27): re-keyed in place, leaving the heap as popping them in key order and pushing them
- *   again would (`deferDue`; rulings R35). The stepper schedules at the next water step on the **5-tick grid**
- *   (`waterStepDelay`: the next tick ≡ 0 mod `REVEAL_TICKS_WATER` after `simTick`), and so does `schedule` by default
- *   (an edit's first evaluation, §6.1), so whatever the cap defers, a flood's evaluations all start on the grid's ticks
- *   (§3.4 step 5; rulings R55, R59).
+ *   `colKey(cx, cz)·98,304 + index` (applyEdits' form, below 2^53; `SlotTable`) deduplicates it, scheduling a pending
+ *   voxel keeping the earlier dueTick (the table holds each entry's handle, whose slot an array keeps, so moving an
+ *   entry writes no table: rulings R35). A tick: `simTick` += 1; a tick that opens a step (below) clears the map of
+ *   before-values and begins the stepper over the step's start view; due entries (dueTick ≤ `simTick`) popped in key
+ *   order and stepped while fewer than the cap (`maxUpdates`, a count: the result depends on tick counts only); then
+ *   every due entry left is **deferred** to `simTick` + 1, so a save and reload keeps the order (§4.2, D27): re-keyed in
+ *   place, leaving the heap as popping them in key order and pushing them again would (`deferDue`; rulings R35). The
+ *   stepper schedules at the next water step on the **5-tick grid** (`waterStepDelay`: the next tick ≡ 0 mod
+ *   `REVEAL_TICKS_WATER` after `simTick`), and so does `schedule` by default (an edit's first evaluation, §6.1), so
+ *   whatever the cap defers, a flood's evaluations all start on the grid's ticks (§3.4 step 5; rulings R55, R59).
  * - **The queue** (who waits when more is due than the cap takes): a step takes its 5 ticks at the cap, its **room**
  *   (`stepRoom`, 1,280 at 256). What asks for the next water step takes it while it has room, else the first later step
  *   with room (`placeDue`; `dueIn` counts the entries due in each step to come), and keeps that place. So what asked
@@ -240,9 +240,9 @@
  *   disc (§4.4: re-checked each tick, as the sim worker sees no Publish), else −1.
  * - **Notes on columns left behind** (SP7e spec §9.7; `dropNotes`): with `notes`, the ticks after a `setDisc` drop the
  *   caches of columns more than `NOTES_KEEP_RINGS` outside the disc that hold no tick and no timer, at most
- *   `NOTES_DROPS_PER_TICK` a tick, never one the classifier's work in progress may read. Every note is a pure function of
- *   what it was read from, so no result depends on what is dropped. No tick is run for this alone, and `skipTo` drops
- *   nothing.
+ *   `NOTES_DROPS_PER_TICK` a tick, never one in the 9 × 9 of the classifier's work in progress (`searching`); a walk that
+ *   goes on past the 9 × 9 asks again for what was dropped there. Every note is a pure function of what it was read
+ *   from, so no result depends on what is dropped. No tick is run for this alone, and `skipTo` drops nothing.
  * - **Store limits** (§4.2): `tick(false)` takes the due entries as a tick does, up to the cap, parking as above, and
  *   re-keys the rest of them to simTick + 1 unevaluated (`storeFullDefers`). A reserved tick that closes its step ends
  *   with the world's `endTick`: over the store, `createStoreSimAccess`'s (`simAccess.ts`), whose `endTick` is the commit
@@ -263,19 +263,18 @@
  *   with the ticks. With the ticks come the drying timers (SP7e spec §7.4), as records with `TICK_TIMER` in
  *   `packedPos`: a running one's `dueOffset` its end less the last multiple of 30, one outside the disc its ticks left,
  *   an ended one 0 (its voxel's tick is a record of its own); past 65,535 records the timers are the ones left out.
- *   `loadTicks(cx, cz, ticks)` (a load, §8.1) restores
- *   a saved column's ticks on the save's phase: inside a disc set already, an offset ≥ 1 pending at the engine's last
- *   multiple of 30 + `dueOffset` (it was pending, so it runs down as it would have, whether or not the column may
- *   tick), an offset 0 parked (it was parked at its pop); outside the disc, and before the first `setDisc` (a load
- *   precedes the first `view`), parked with its `dueOffset`, which that `setDisc` sorts as above. Re-queued entries
- *   enter in index order. It marks nothing: the loaded set is the saved one. A reloaded engine's simTick 0 is a
- *   multiple of 30, so it stands for the save's last one: the save's simTick mod 30 ticks since then hold nothing due,
- *   and after them it runs on as the uninterrupted engine on the same grid (§8.1, §10; DT1's reload leg,
- *   `fluidSim.test.ts`' reload cases). So that nothing waits for them again, the first `setDisc` after a load moves the
- *   clock over ticks in which nothing is due, to the last multiple of 5 before the first tick or timer due
- *   (`skipToFirst`; SP7e spec §9.2); one parked at its pop inside the disc is due at once, so then it stays. An entry
- *   re-queued since the last tick is the one exception to the order: it reloads due at the next tick, in that tick's
- *   key order, where it ran first.
+ *   `loadTicks(cx, cz, ticks)` (a load, §8.1) restores a saved column's ticks on the save's phase: inside a disc set
+ *   already, an offset ≥ 1 pending at the engine's last multiple of 30 + `dueOffset` (it was pending, so it runs down as
+ *   it would have, whether or not the column may tick), an offset 0 parked (it was parked at its pop); outside the disc,
+ *   and before the first `setDisc` (a load precedes the first `view`), parked with its `dueOffset`, which that `setDisc`
+ *   sorts as above. Re-queued entries enter in index order. It marks nothing: the loaded set is the saved one. A
+ *   reloaded engine's simTick 0 is a multiple of 30, so it stands for the save's last one: the save's simTick mod 30
+ *   ticks since then hold nothing due, and after them it runs on as the uninterrupted engine on the same grid (§8.1,
+ *   §10; DT1's reload leg, `fluidSim.test.ts`' reload cases). So that nothing waits for them again, the first `setDisc`
+ *   after a load moves the clock over ticks in which nothing is due, to the last multiple of 5 before the first tick or
+ *   timer due (`skipToFirst`; SP7e spec §9.2); one parked at its pop inside the disc is due at once, so then it stays.
+ *   An entry re-queued since the last tick is the one exception to the order: it reloads due at the next tick, in that
+ *   tick's key order, where it ran first.
  * - **A terrain Apply** (§8.3, D27, D40): `dropAllTicks()` empties the heap, its dedup map, every parked list, the
  *   timers of drying and the drain maps (the stepper's `dropAll`: grids read from protos the Apply regenerates), and
  *   returns the colKeys that held ticks or timers, so the handler's next flush rewrites them without.
@@ -1393,10 +1392,11 @@ export interface FluidSim {
   readonly failed: boolean;
   /**
    * Ends the open step at once (§4.2; rulings R59: the handler's, before an edit batch, a flush that cannot wait or a
-   * `simPause` while a step is open, and at the bound of a wait for it): its writes committed through the world's `endTick` (refused: every voxel the step
-   * wrote and its 6 neighbours re-scheduled at simTick + 1, store-full deferrals), so the next tick opens a new step,
-   * and the columns whose tick set changed handed to `markDirty`. Returns the voxels committed (0 with no step open, or
-   * refused). The rest of the step's due entries stay due and run in the next step.
+   * `simPause` while a step is open, and at the bound of a wait for it): its writes committed through the world's
+   * `endTick` (refused: every voxel the step wrote and its 6 neighbours re-scheduled at simTick + 1, store-full
+   * deferrals), so the next tick opens a new step, and the columns whose tick set changed handed to `markDirty`. Returns
+   * the voxels committed (0 with no step open, or refused). The rest of the step's due entries stay due and run in the
+   * next step.
    */
   closeStep(): number;
   /** The pending entries (the heap; parked entries are not counted). */
@@ -1518,7 +1518,10 @@ export interface FluidSim {
 /** A tick write: its tick, the voxel, its value just before the write and the value written (F1's and DT1's log). */
 export type TickLog = (simTick: number, x: number, y: number, z: number, before: number, after: number) => void;
 
-/** `check`'s answers: the column may tick; outside the disc; its 3 × 3 not Published (or a proto gone); a proto the classifier reads missing; a column the drain map reads not Published. */
+/**
+ * `check`'s answers: the column may tick; outside the disc; its 3 × 3 not Published (or a proto gone); a proto the
+ * classifier reads missing; a column the drain map reads not Published.
+ */
 const OK = 0;
 const OUTSIDE = 1;
 const UNPUBLISHED = 2;
@@ -1541,6 +1544,10 @@ const NO_ASK = 0x7FFFFFFF;
 
 /** The asked step of an entry due at tick `due` with the saved age `age` (`tickAge`). */
 const askedOf = (due: number, age: number): number => (age === 0 ? NO_ASK : Math.floor(due / WATER_TICKS) - age);
+
+/** The asked step of an entry with `asked` that tick `t` puts off; with none, the step of `t` where that step `ends`. */
+const askedPutOff = (asked: number, t: number, ends: boolean): number =>
+  (ends && asked === NO_ASK ? Math.floor(t / WATER_TICKS) : asked);
 
 /** `packedPos` >>> `TICK_AGE_SHIFT` (`Engine.loadedBits`): the age, plus this for lava's turn. */
 const LAVA_BIT = TICK_AGE_MAX + 1;
@@ -1957,10 +1964,10 @@ class Engine implements FluidSim {
     });
     this.scheduleNext = (x, y, z, turn) => {
       // A mere probe of a voxel asleep with that same next value: whether it wakes it, the evaluation's end tells (`tick`).
-      // `probed` is this call's own only when a `probe` made it. The others with nothing written: `tick`, for a woken
-      // flow, and `lavaAt`, each for the voxel just popped, which is not parked, so it does not sleep and whatever `probed`
-      // still holds is not read; and lava that leaves a dry voxel to water (`wakeWater`), whose evaluation does not wait,
-      // so what it wakes is woken either way.
+      // `probed` is this call's own only when a `probe` made it. The others with nothing written: `tick`, for a woken flow
+      // or a voxel that a changed block named, and `lavaAt`, each for the voxel just popped, which is not parked, so it
+      // does not sleep and whatever `probed` still holds is not read; and lava that leaves a dry voxel to water
+      // (`wakeWater`), whose evaluation does not wait, so what it wakes is woken either way.
       if (!this.wrote && this.asleep.size > 0 && this.sleeper(x, y, z)?.next === this.stepper.probed) this.met.push(x, y, z);
       else this.schedule(x, y, z, undefined, turn);
     };
@@ -2871,7 +2878,6 @@ class Engine implements FluidSim {
     if (this.walk.length < this.size) this.walk = new Int32Array(Math.max(2 * this.walk.length, this.size));
     const slots = this.walk;
     const ends = (t + 1) % WATER_TICKS === 0;
-    const step = Math.floor(t / WATER_TICKS);
     let n = 0;
     let lava = 0;
     for (let i = 0; i < this.size; i++) {
@@ -2879,13 +2885,14 @@ class Engine implements FluidSim {
       slots[n++] = i;
       this.due[i] = t + 1;
       const h = this.hh[i]!;
-      if (ends && this.asked[h] === NO_ASK) this.setAsked(h, step);
-      if (this.asked[h] !== NO_ASK) this.lateMet++;
+      const asked = askedPutOff(this.asked[h]!, t, ends);
+      if (asked !== this.asked[h]) this.setAsked(h, asked);
+      if (asked !== NO_ASK) this.lateMet++;
       lava += this.lavaTurn[h]!;
       if (this.markDirty !== null) this.mark(KEY(this.hcx[i]!, this.hcz[i]!));
     }
     if (ends) {
-      const room = this.stepRoom - (this.dueIn.get(step + 1) ?? 0);
+      const room = this.stepRoom - (this.dueIn.get((t + 1) / WATER_TICKS) ?? 0);
       if (lava === 0 && n <= room) this.countDue(t + 1, n);
       else {
         // Sorted, so that who goes first does not depend on the heap's layout (all are due at t + 1 now: `less` is the
@@ -2932,9 +2939,9 @@ class Engine implements FluidSim {
       const cz = this.dcz[i]!;
       const cx = this.dcx[i]!;
       const idx = this.didx[i]!;
-      const asked = this.dask[i]!;
+      const asked = askedPutOff(this.dask[i]!, t, ends);
       const due = lava === 1 && ends ? this.placeDue(t + 1, true) : t + 1;
-      this.push(due, cz, cx, idx, KEY(cx, cz) * INDEX_SPAN + idx, asked === NO_ASK && ends ? Math.floor(t / WATER_TICKS) : asked, lava === 1);
+      this.push(due, cz, cx, idx, KEY(cx, cz) * INDEX_SPAN + idx, asked, lava === 1);
       pushed++;
     }
     return pushed;
@@ -3135,9 +3142,9 @@ class Engine implements FluidSim {
     if (held > 0) this.pushHeld(held, t, 0);
     // The step closes when none of its due entries is left deferred, or at its last tick before the next grid tick (its
     // rest then joins the next steps with room): the commit (§4.2 step 4), refused (the store filled after `reserve`),
-    // every voxel the step wrote and its 6 neighbours due at the next tick, each a store-full deferral. Else it stays open, its
-    // writes staged, and the world's read section is left (`beginTick`) so none stays open between ticks. A tick not
-    // reserved evaluated nothing: it commits nothing and leaves an open step open.
+    // every voxel the step wrote and its 6 neighbours due at the next tick, each a store-full deferral. Else it stays
+    // open, its writes staged, and the world's read section is left (`beginTick`) so none stays open between ticks. A
+    // tick not reserved evaluated nothing: it commits nothing and leaves an open step open.
     if (reserved) {
       if (deferred === 0 || (t + 1) % WATER_TICKS === 0) {
         storeFull += this.endStep();

@@ -118,9 +118,10 @@ export interface LavaHooks {
 
 export interface LavaStep {
   /**
-   * The value the last `step` gave its voxel, by the endless rule, by small lava's move or as rock. While a class is
-   * missing: −1 where the rule itself lacks it; the voxel's own value where small lava's move or the water below it does;
-   * the lava it would take where that of water that may come first does.
+   * The value the last `step` gave its voxel: the endless rule's, what small lava's move left, or the rock the lava turned
+   * to. While a class is missing: −1 where the rule itself lacks it, or the lava its own (which rock it turns to goes by
+   * it); the voxel's own value where small lava's move or the water below it does; the lava it would take where that of
+   * water that may come first does.
    */
   readonly next: number;
   /**

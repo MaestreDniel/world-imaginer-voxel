@@ -72,8 +72,8 @@
  *   cost map lookups. A view reads its column's record live, so a held view is read only after the presence test
  *   passes; `drop` releases the column's view, and with it every window holding the column, `dropAll` every view.
  * - **Columns left behind** (SP7e spec §9.7): the engine drops the notes of columns far from the simulated area, by
- *   `columns` (what holds some) and `searching` (what the work in progress may still read). A `drop` starts that work
- *   again only where `searching` says it may read the column.
+ *   `columns` (what holds some) and `searching` (the 9 × 9 of the work in progress). A `drop` starts that work again only
+ *   where `searching` holds; a walk past its 9 × 9 asks again for what was dropped there.
  */
 import { HEIGHT, MIN_Y, REVEAL_HEADER_WORDS, SETTLE_RADIUS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz, SECTION_VOXELS, SECTIONS } from '../core/coords';
@@ -215,8 +215,9 @@ export interface Permanence {
   /** The colKeys of the columns with notes (an entry, a held view, what one lacks, a walk's answers), ascending. */
   columns(): Float64Array;
   /**
-   * Whether a search or walk in progress may read column (cx, cz): it belongs to a column within 4 of it on both axes
-   * (a walk reads the 9 × 9). False with none in progress.
+   * Whether column (cx, cz) lies in the 9 × 9 of a search or walk in progress: the work belongs to a column within 4 of
+   * it on both axes. A walk may leave the 9 × 9; what it reads past that and finds dropped it asks for again. False with
+   * none in progress.
    */
   searching(cx: number, cz: number): boolean;
   /**
