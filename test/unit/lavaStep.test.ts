@@ -9,7 +9,7 @@ import { describe, expect, test } from 'vitest';
 import { colKey } from '../../src/core/coords';
 import { createDrainMaps } from '../../src/sim/drainMap';
 import { NO_ENTRY } from '../../src/sim/diffStore';
-import { createFluidSim, createStepper, isLavaTick, type FluidSim, type StepWorld } from '../../src/sim/fluidSim';
+import { createFluidSim, createStepper, isLavaTick, type FluidSim, type FluidSimOptions, type StepWorld } from '../../src/sim/fluidSim';
 import { hardensTo, planLava } from '../../src/sim/lavaStep';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
@@ -850,6 +850,128 @@ describe('lava hardens beside water (SP7e spec §10)', () => {
     rest(b.sim);
     expect(water.value(3, 1, 0)).toBe(COBBLESTONE << 8);
     expect(byteAt(water, 0, 1, 1)).toBe(packFluid(FLUID_WATER, 1));
+  });
+
+  /**
+   * An endless fall let down on lava at rest on a plane, over (x, 1, z), the lava's other side in its column: on the field of
+   * an endless source at (x − 1, 1, z − 1) or on the middle of a small one's puddle. `wet` counts the water at rest on the
+   * layer over the plane and the one above it, `owed` the writes that evaluating every voxel there once more still makes.
+   */
+  function fallOn(on: 'field' | 'bucket', x: number, z: number): { readonly under: number; readonly wet: number; readonly owed: number } {
+    const w = createSimWorld({ x0: -9, y0: 0, z0: -9, w: 34, h: 7, d: 34 }, (y) => (y <= 0 ? STONE : AIR));
+    if (on === 'field') w.setFluid(x - 1, 1, z - 1, LAVA_SOURCE);
+    // The spring over (x, 1, z), walled in and plugged below.
+    w.setFluid(x, 6, z, WATER_SOURCE).setBlock(x, 5, z, STONE);
+    for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) w.setBlock(x + dx, 6, z + dz, STONE);
+    w.generate();
+    const { sim, log } = logged(w);
+    if (on === 'bucket') applyScenarioEdit(w, sim, { x, y: 1, z, op: 'set', value: LAVA_SOURCE, expect: DRY, still: true });
+    rest(sim);
+    applyScenarioEdit(w, sim, { x, y: 5, z, op: 'set', value: DRY, expect: STONE << 8, looseFluid: true });
+    rest(sim);
+    const near: readonly (readonly [number, number, number])[] = [...voxels([x - 9, 1, z - 9, x + 10, 3, z + 10])];
+    const wet = near.filter((p) => fluidType(byteAt(w, ...p)) === FLUID_WATER).length;
+    const written = log.length;
+    for (const p of near) sim.schedule(...p);
+    rest(sim);
+    return { under: blockAt(w, x, 1, z), wet, owed: log.length - written };
+  }
+
+  test.each(['field', 'bucket'] as const)('endless water that falls on the middle of moving lava (%s) runs on over the rock it makes, wherever it lies in its chunk', (on) => {
+    // (6, 8) lies inside its chunk: the lava under the fall turns before the water over it and the water's sides are looked at.
+    const inner = fallOn(on, 6, 8);
+    expect(inner).toEqual({ under: COBBLESTONE, wet: expect.any(Number), owed: 0 });
+    expect(inner.wet, 'more than a column').toBeGreaterThan(20);
+    for (let z = 0; z < 16; z += 3) for (let x = 0; x < 16; x += 3) expect(fallOn(on, x, z), `(${x}, ${z})`).toEqual(inner);
+  });
+
+  /**
+   * An endless source at (16, 2, 0) heads for the drop at x 14 alone, so its side (16, 2, 1), over a column's border from it,
+   * stays dry. Water stands over that drop, and the lava there turns to rock at tick `at`, which opens a step, the fourth
+   * voxel evaluated in it; the side is due as the fifth, unless `sideDue` says another tick, and 10 voxels of stone after
+   * it. At the cap 4 the side's turn comes at the step's second tick, and the step stays open to its fourth. With `beside`
+   * a second source stands at (17, 2, 1), on the side's other side. `seen`: the ticks the side was evaluated at.
+   */
+  function dropTurns(o: Partial<FluidSimOptions> = {}, at = 5, sideDue = at, beside = false): { readonly w: SimWorld; readonly sim: FluidSim; readonly seen: number[] } {
+    const w = dug([[16, 2, 0], [15, 2, 0], [14, 2, 0], [14, 1, 0], [14, 3, 0], [16, 2, 1], [16, 2, 2], [16, 2, 3]]).setFluid(16, 2, 0, LAVA_SOURCE);
+    if (beside) w.setBlock(17, 2, 1, AIR).setFluid(17, 2, 1, LAVA_SOURCE);
+    w.generate();
+    // The second one is small, and has not moved yet.
+    if (beside) for (const p of [[16, 2, 1], [16, 2, 2], [16, 2, 3]] as const) w.write(...p, DRY);
+    expect(byteAt(w, 16, 2, 1)).toBe(NO_FLUID);
+    w.write(14, 3, 0, DRY | small(8));
+    const seen: number[] = [];
+    const sim = createFluidSim({
+      world: engineWorld(w), classOf: w.classOf, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(), strict: true, drying: null,
+      onEvaluate: (tick, x, y, z) => { if (x === 16 && y === 2 && z === 1) seen.push(tick); }, ...o,
+    });
+    for (let x = 0; x < 3; x++) sim.schedule(x, 0, -1, at);
+    sim.schedule(14, 2, 0, at);
+    sim.schedule(16, 2, 1, sideDue);
+    for (let x = 0; x < 10; x++) sim.schedule(x, 0, 16, at);
+    return { w, sim, seen };
+  }
+  /** Runs to rest: the drop is rock, the side holds the source's lava, and evaluating every voxel there once more writes nothing. */
+  function expectSideFed(w: SimWorld, sim: FluidSim): void {
+    rest(sim);
+    expect(blockAt(w, 14, 2, 0)).toBe(COBBLESTONE);
+    expect(byteAt(w, 16, 2, 1)).toBe(lavaByte(2));
+    const all = (): number[] => [...band(w)].map(([x, y, z]) => w.value(x, y, z));
+    const before = all();
+    for (const p of voxels([12, 0, -2, 18, 6, 6])) sim.schedule(...p);
+    rest(sim);
+    expect(all()).toEqual(before);
+  }
+  const run = (sim: FluidSim, ticks: number): void => { for (let t = 0; t < ticks; t++) sim.tick(); };
+  /** The first ticks of `seen`: `inStep` of them in the rock's step, then one more, given as the first tick of its step. */
+  const looks = (seen: readonly number[], inStep = 1): number[] => seen.slice(0, inStep + 1).map((t, i) => (i < inStep ? t : t - (t % 5)));
+
+  test('the dry side of an endless source, due in the step in which lava two blocks away turns to rock, takes its lava', () => {
+    const { w, sim, seen } = dropTurns();
+    expectSideFed(w, sim);
+    expect(looks(seen), 'looked at again at the next step').toEqual([5, 10]);
+  });
+
+  test('so it does when it is out of the queue for a part of that step: held with the store full, parked, or asleep for a class', () => {
+    // The store is full when its turn comes.
+    const held = dropTurns({ maxUpdates: 4 });
+    run(held.sim, 5);
+    held.sim.tick(false);
+    expect([held.seen, held.sim.stepOpen]).toEqual([[], true]);
+    expectSideFed(held.w, held.sim);
+    expect(looks(held.seen), 'held').toEqual([7, 10]);
+
+    // Its column may not tick when its turn comes.
+    let ready = true;
+    const classReady = (cx: number): boolean => ready || cx !== 1;
+    const parked = dropTurns({ maxUpdates: 4, classReady });
+    run(parked.sim, 5);
+    ready = false;
+    run(parked.sim, 1);
+    expect([parked.seen, parked.sim.parkedCount(), parked.sim.stepOpen]).toEqual([[], 1, true]);
+    ready = true;
+    expectSideFed(parked.w, parked.sim);
+    expect(looks(parked.seen), 'parked at its turn').toEqual([7, 10]);
+
+    // It is parked already when the rock names it.
+    ready = false;
+    const before = dropTurns({ maxUpdates: 4, classReady }, 5, 1);
+    run(before.sim, 5);
+    expect([before.seen, before.sim.parkedCount(), before.sim.stepOpen]).toEqual([[], 1, true]);
+    ready = true;
+    expectSideFed(before.w, before.sim);
+    expect(looks(before.seen), 'parked before').toEqual([6, 10]);
+
+    // The class of a second source beside it is missing when its turn comes, in a step of lava's: that one is small.
+    let there = false;
+    const asleep = dropTurns({
+      maxUpdates: 4, classOf: (x) => (x !== 17 ? CLASS_PERMANENT : there ? CLASS_FINITE : CLASS_MISSING), lacked: () => colKey(1, 0), decorated: () => there,
+    }, 30, 30, true);
+    run(asleep.sim, 31);
+    expect([asleep.seen, asleep.sim.parkedCount(), asleep.sim.stepOpen]).toEqual([[31], 1, true]);
+    there = true;
+    expectSideFed(asleep.w, asleep.sim);
+    expect(looks(asleep.seen, 2), 'asleep').toEqual([31, 32, 35]);
   });
 });
 
