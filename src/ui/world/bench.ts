@@ -108,13 +108,14 @@ import { encodeColumnDiff } from '../../persist/diffCodec';
 import { deleteIdb, openIdbKV } from '../../persist/idb';
 import { createSaves, DEFAULT_SPEED, newState, type WorldDump, type WorldRecord } from '../../persist/saves';
 import { lookVector } from '../../player/fly';
+import { BUCKET_LAVA, BUCKET_WATER } from '../../player/interaction';
 import { EYE } from '../../player/walk';
 import type { ColumnDiff } from '../../world/store/api';
 import type { Edit, EditedMsg, TickedMsg } from '../../workers/protocol';
 import {
   AIR, BRICKS, COBBLESTONE, GLASS, ICE, OAK_PLANKS, REGISTRY, RED_WOOL, STONE, TORCH, WHITE_WOOL,
 } from '../../world/blocks';
-import { FLUID_FINITE, LAVA_SOURCE, WATER_SOURCE } from '../../world/blocks/fluid';
+import { FLUID_FINITE, WATER_SOURCE } from '../../world/blocks/fluid';
 import { DEFAULT_MAP_STATE, encodeMapState, openMapSession } from '../map/mapState';
 import { cryptoSeed } from '../seedBox';
 import type { EditLatencySamples } from './editLatency';
@@ -3148,21 +3149,22 @@ export const REVIEW_HOUSE: readonly SceneVoxel[] = (() => {
 
 /**
  * The pool and the lava (plan): a 9 × 9 × 4 pit west of the house (dx −10 … −2, dy −4 … −1, dz −4 … 4) of bucket water
- * (still sources); its south side a glass wall (dz 5) with a trench of air dug beyond it (dz 6 … 9), so the glass shows
- * against the water from the trench's side (the aquarium); an ice block in the east rim (dx −1, dy −1, dz 0); and a
- * 3 × 3 pool of bucket lava in the ground south of the house (dx 4 … 6, dy −1, dz 6 … 8), which lights it at night.
+ * (small and full, so the sim leaves it as it is; endless water here has no source and runs dry); its south side a glass
+ * wall (dz 5) with a trench of air dug beyond it (dz 6 … 9), so the glass shows against the water from the trench's side
+ * (the aquarium); an ice block in the east rim (dx −1, dy −1, dz 0); and a 3 × 3 pool of bucket lava in the ground south
+ * of the house (dx 4 … 6, dy −1, dz 6 … 8), which lights it at night.
  */
 export const REVIEW_POOL: readonly SceneVoxel[] = (() => {
   const out: SceneVoxel[] = [];
   for (let dy = -4; dy <= -1; dy++) {
     for (let dx = -10; dx <= -2; dx++) {
-      for (let dz = -4; dz <= 4; dz++) out.push([dx, dy, dz, WATER_SOURCE]);
+      for (let dz = -4; dz <= 4; dz++) out.push([dx, dy, dz, BUCKET_WATER]);
       out.push([dx, dy, 5, blockValue(GLASS)]);
       for (let dz = 6; dz <= 9; dz++) out.push([dx, dy, dz, 0]);
     }
   }
   out.push([-1, -1, 0, blockValue(ICE)]);
-  for (let dz = 6; dz <= 8; dz++) for (let dx = 4; dx <= 6; dx++) out.push([dx, -1, dz, LAVA_SOURCE]);
+  for (let dz = 6; dz <= 8; dz++) for (let dx = 4; dx <= 6; dx++) out.push([dx, -1, dz, BUCKET_LAVA]);
   return out;
 })();
 
