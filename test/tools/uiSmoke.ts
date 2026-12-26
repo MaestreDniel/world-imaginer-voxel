@@ -230,7 +230,8 @@
  * SP7e's review links (`SP7E_SHOTS`, SP7e spec §20, 1400 × 900) come last through the same `linkShots` at
  * `sp7eShotQuery`: their actions also cut or fill a box as one tool step (`__wiTest.tool`) and undo it (Ctrl+Z), and
  * each link has readings that must hold (`SP7E_READINGS`): voxels, counts, a box as it was before, and what a current
- * does to the feet (that one under the pointer lock: "not tested here" when headless Chrome does not grant it). Their
+ * does to the feet (that one under the pointer lock: "not tested here" when headless Chrome does not grant it).
+ * Without --shots, `lavaSmall`'s frame times and column meshes a second are recorded too (`SP7E_FRAMES_S`). Their
  * pictures are committed in `assets/sp7e/`. `--links sp7e` runs these links and readings alone, with or without
  * --shots, and no other step: the whole `--shots` run no longer fits in 6 GB.
  * Every command to a page is bounded (`guardedCdp`, SP6a ruling R16): a page-side wait by its own time plus a minute,
@@ -2472,6 +2473,13 @@ export const SP7E_SEQUENCES: Readonly<Partial<Record<Sp7ePoseId, readonly number
   lavaFall: [0, 30],
 };
 
+/**
+ * The links whose frames are read, and for how many seconds of the wall clock: at rest before the first action, then from
+ * just before it (`watchFrames`). `lavaSmall`: a lava step commits over its 5 ticks (SP7e spec §9.6), so while the pool
+ * drains its columns are meshed more often than with one commit a step. Recorded, never checked.
+ */
+export const SP7E_FRAMES_S: Readonly<Partial<Record<Sp7ePoseId, number>>> = { lavaSmall: 30 };
+
 /** The links shot with night vision: those under rock or inside the room. */
 export const SP7E_NIGHT_VISION: readonly Sp7ePoseId[] = [
   'seaRoom', 'torchCorridor', 'bucketShore', 'currentStream', 'lavaEndless', 'lavaSmall', 'lavaBucket', 'contacts', 'lavaFall',
@@ -2575,6 +2583,20 @@ export function readingHolds(r: Exclude<Sp7eReading, { readonly kind: 'feet' }>,
   }
   const changed = values.flatMap((v, i) => (v === before[i] ? [] : [i]));
   return { ok: changed.length === 0, read: `${changed.length} of ${values.length} changed${list(changed)}` };
+}
+
+/**
+ * What `watchFrames` read: the seconds from its first frame to its last, the requestAnimationFrame intervals between
+ * (ms), the MESH jobs posted to the workers and the ticks the sim's posts carried.
+ */
+export interface LinkFrames { readonly seconds: number; readonly intervals: readonly number[]; readonly meshes: number; readonly ticks: number }
+
+/** A frames reading as the smoke prints it (percentiles by the nearest rank). */
+export function framesText(f: LinkFrames): string {
+  const s = [...f.intervals].sort((a, b) => a - b);
+  const ms = (p: number): string => (s.length === 0 ? 'n/a' : `${s[Math.ceil(p * s.length) - 1]!.toFixed(1)} ms`);
+  return `${s.length} frames in ${f.seconds.toFixed(1)} s: p50 ${ms(0.5)}, p95 ${ms(0.95)}, longest ${ms(1)}; `
+    + `${(f.meshes / f.seconds).toFixed(2)} column meshes a second (${f.meshes}); ${(f.ticks / f.seconds).toFixed(1)} ticks a second`;
 }
 
 /** How long a `feet` reading walks (s of the walk's own clock), and how long it may take on the wall clock (ms). */
@@ -8315,6 +8337,8 @@ interface LinkShotSet<Id extends string> {
   readonly sequences: Readonly<Partial<Record<Id, readonly number[]>>>;
   /** What must hold at each link, checked at its simulated second (SP7e spec §20). */
   readonly readings?: Readonly<Record<Id, readonly Sp7eReading[]>>;
+  /** The links whose frames are read, and for how many seconds (`SP7E_FRAMES_S`). */
+  readonly framesS?: Readonly<Partial<Record<Id, number>>>;
   readonly nightVision: readonly Id[];
   readonly file: (id: Id, t: number | null) => string;
   /** How long a link waits for its reveals to end (ms). */
@@ -8335,7 +8359,7 @@ const SP7F_LINK_SET: LinkShotSet<Sp7fPoseId> = {
 
 /** SP7e's review links as `linkShots` runs them (SP7e spec §20): each with its readings. */
 const SP7E_LINK_SET: LinkShotSet<Sp7ePoseId> = {
-  label: 'SP7e links', ids: SP7E_POSE_IDS, query: sp7eShotQuery, actions: SP7E_ACTIONS, sequences: SP7E_SEQUENCES, readings: SP7E_READINGS,
+  label: 'SP7e links', ids: SP7E_POSE_IDS, query: sp7eShotQuery, actions: SP7E_ACTIONS, sequences: SP7E_SEQUENCES, readings: SP7E_READINGS, framesS: SP7E_FRAMES_S,
   nightVision: SP7E_NIGHT_VISION, file: sp7eShotFile, revealsIdleMs: SP7F_REVEALS_IDLE_MS,
 };
 
@@ -8349,6 +8373,8 @@ const readVoxels = (p: Page, reading: Sp7eReading): Promise<number[]> =>
  */
 interface TakenReading { readonly ticks: number; readonly skipped: number; readonly values: readonly number[] }
 
+/** How long over its own seconds a frames reading may take (ms): its last frame may be a long one. */
+const FRAMES_SLACK_MS = 60_000;
 /** How long after a jump at rest the page has to take the readings now due (ms; it looks every 10 ms), before the shot. */
 const READING_TAKE_MS = 100;
 
@@ -8380,6 +8406,44 @@ export async function watchReadings(p: Pick<Page, 'eval'>, readings: readonly Sp
     }, 10);
     return true;
   })()`);
+}
+
+/**
+ * Has the page read its own frames for `seconds` of the wall clock from the next one (`LinkFrames`, in
+ * `window.__wiFrames`, `done` at the end). The meshes are counted as the page posts them: the pool calls each worker's
+ * `postMessage` through the prototype, which is put back at the end.
+ */
+export async function watchFrames(p: Pick<Page, 'eval'>, seconds: number): Promise<void> {
+  await p.eval(`(() => {
+    const post = Worker.prototype.postMessage;
+    const r = { done: false, seconds: 0, intervals: [], meshes: 0, ticks: 0 };
+    window.__wiFrames = r;
+    Worker.prototype.postMessage = function (m, ...rest) {
+      if (m?.type === 'meshColumn') r.meshes++;
+      return post.call(this, m, ...rest);
+    };
+    const ticks = __wiTest.simTicks();
+    let first = null;
+    let last = 0;
+    const frame = (now) => {
+      if (first === null) first = now;
+      else r.intervals.push(now - last);
+      last = now;
+      if (now - first < ${seconds * 1000}) { requestAnimationFrame(frame); return; }
+      Worker.prototype.postMessage = post;
+      r.seconds = (now - first) / 1000;
+      r.ticks = __wiTest.simTicks() - ticks;
+      r.done = true;
+    };
+    requestAnimationFrame(frame);
+    return true;
+  })()`);
+}
+
+/** Waits for the page's reading (`watchFrames`) and records it: a reading, never a check, so one that does not end is recorded too. */
+async function recordFrames(t: Smoke, what: string, seconds: number): Promise<void> {
+  const done = await t.page.until('window.__wiFrames.done', `${what}: ${seconds} s of frames`, 1000 * seconds + FRAMES_SLACK_MS).then(() => true, () => false);
+  t.record(`${what}: ${done ? framesText(await t.page.eval<LinkFrames>('window.__wiFrames')) : `its ${seconds} s of frames did not end`}`);
 }
 
 /**
@@ -8457,8 +8521,9 @@ async function checkReading(t: Smoke, what: string, reading: Sp7eReading, i: num
  * `'permanent'`, fails) and a shot at each second of its sequence after the first edit (`set.sequences`), else one 2 s
  * after its action (or at once, with none), every time on the link's simulated clock (`simSecondsAt`). A set with
  * `readings` (SP7e's, SP7e spec §20) checks each at its own second, with the values the page took then
- * (`watchReadings`), after that second's shot, and waits out every rest on the wall clock (`waitOutRest`); it runs without --shots too, and then takes no frame. The stored settings are put
- * back as read (an absent tier deleted).
+ * (`watchReadings`), after that second's shot, and waits out every rest on the wall clock (`waitOutRest`); it runs
+ * without --shots too, and then takes no picture and records the frame times of `set.framesS`' links before and from
+ * their action. The stored settings are put back as read (an absent tier deleted).
  */
 async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Promise<void> {
   const p = t.page;
@@ -8480,8 +8545,15 @@ async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Pro
       const times = [...new Set([...shotTimes, ...readings.map((r) => r.atS)])].sort((a, b) => a - b);
       const before = new Map<Sp7eReading, readonly number[]>();
       for (const r of readings) if (r.kind === 'asBefore') before.set(r, await readVoxels(p, r));
+      // A screenshot stops the frames, so they are read only without --shots: the place at rest first.
+      const framesS = t.shots === null ? set.framesS?.[id] : undefined;
+      if (framesS !== undefined) {
+        await watchFrames(p, framesS);
+        await recordFrames(t, `${set.label}: ${id}, before its action`, framesS);
+      }
       // The link's simulated clock (SP7c §13.1): its first edit at tick `base`, each time below in simulated seconds.
       const sim: SimClockState = { base: await simTicksOf(p)(), skipped: 0 };
+      if (framesS !== undefined) await watchFrames(p, framesS);
       if (readings.length > 0) await watchReadings(p, readings, sim.base);
       const t0 = Date.now();
       const replies: string[] = [];
@@ -8515,6 +8587,7 @@ async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Pro
         for (const x of due) await checkReading(t, `${set.label}: ${id}`, x, readings.indexOf(x), before.get(x), set.revealsIdleMs);
       }
       replies.push(...await linkActions(p, actions, sim, from, Infinity));
+      if (framesS !== undefined) await recordFrames(t, `${set.label}: ${id}, from its action on`, framesS);
       const expected = sp7dReplies(actions);
       t.check(replies.length === expected.length && replies.every((r, i) => r === expected[i]), `${set.label}: ${id}'s action through the edit path (${replies.join(', ') || 'none'}; expected ${expected.join(', ') || 'none'})`, replies);
       console.log(`  ${id}'s shots after its first edit: ${taken.join('; ')}`);

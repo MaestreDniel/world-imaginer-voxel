@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { checkConditions, closingLine, displayProblem, PARTS, resultPath, runPart, type LaptopPart, type LedgerEntry, type Probe } from '../tools/laptopParts';
+import { checkConditions, closingLine, displayProblem, partText, PARTS, resultPath, runPart, type LaptopPart, type LedgerEntry, type Probe } from '../tools/laptopParts';
 import { ASSETS, outputName, parseMeasureArgs } from '../tools/measureChrome';
 import { builtVoxels, savedColumns } from '../tools/olderBundle';
 import { MILESTONE_COMMANDS } from '../tools/select';
@@ -97,6 +97,19 @@ describe('the table', () => {
     }
   });
 
+  test('`--list` names each part with its commands, its length, its conditions and the files it writes', () => {
+    const text = (id: string): string => partText(PARTS.find((p) => p.id === id)!);
+    expect(text('L4').split('\n')).toEqual([
+      'L4   the Chrome bench, 4 workers: about 11 min, after ac, memory, load, display, clock',
+      '     $ npm run measure:chrome -- --route bench --gpu iris --workers 4',
+      `     writes ${ASSETS}/bench-iris-chrome-w4.json`,
+    ]);
+    expect(text('L0')).toBe('L0   the conditions alone: 2 to 5 min, after ac, memory, load, clock');
+    expect(text('L7')).not.toContain('writes');
+    for (const p of PARTS) for (const c of p.commands) expect(partText(p), p.id).toContain(`$ ${c}`);
+    for (const p of PARTS) expect(p.length, p.id).not.toBe('');
+  });
+
   test('FP3 to FP6 are the milestone pass\'s metrics-full lines, each once', () => {
     const lines = PARTS.filter((p) => ['FP3', 'FP4', 'FP5', 'FP6'].includes(p.id)).flatMap((p) => p.commands);
     expect([...lines].sort()).toEqual(MILESTONE_COMMANDS.filter((c) => c.includes('--project metrics-full')).sort());
@@ -111,7 +124,7 @@ describe('runPart', () => {
   const RUNS = '.superpowers/sp7e/runs';
   const FIRST = `${RUNS}/L1-7e84dedc-20261226-090507`;
   const SECOND = `${RUNS}/L1-7e84dedc-20261226-090508`;
-  const part = (o: Partial<LaptopPart> = {}): LaptopPart => ({ id: 'L1', what: 'a part', commands: ['one'], needs: ['ac', 'clock'], artifacts: [], ...o });
+  const part = (o: Partial<LaptopPart> = {}): LaptopPart => ({ id: 'L1', what: 'a part', length: 'a second', commands: ['one'], needs: ['ac', 'clock'], artifacts: [], ...o });
   let root = '';
   let ran: string[] = [];
   beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'wi10-laptop-parts-')); ran = []; });

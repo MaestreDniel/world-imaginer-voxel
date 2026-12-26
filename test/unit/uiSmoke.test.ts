@@ -138,7 +138,8 @@ import {
   SP7F_ACTIONS, SP7F_AT, SP7F_NIGHT_VISION, SP7F_POSE_IDS, SP7F_POSES, SP7F_REVEALS_IDLE_MS, SP7F_SEQUENCES, SP7F_SHOTS, sp7fLink, sp7fPose, sp7fShotFile,
   sp7fShotQuery, type Sp7fPoseId,
   feetReading, readingHolds, readingVoxels, SP7E_ACTIONS, SP7E_AT, SP7E_NIGHT_VISION, SP7E_POSE_IDS, SP7E_POSES, SP7E_READINGS, SP7E_SEQUENCES, SP7E_SHOTS,
-  sp7eLink, sp7ePose, sp7eShotFile, sp7eShotQuery, tellSkipped, waitOutRest, watchReadings, type Sp7ePoseId, type Sp7eReading,
+  framesText, SP7E_FRAMES_S, sp7eLink, sp7ePose, sp7eShotFile, sp7eShotQuery, tellSkipped, waitOutRest, watchFrames, watchReadings, type LinkFrames, type Sp7ePoseId,
+  type Sp7eReading,
   SHOT_MIN_TPS, SHOT_POLL_MS, SHOT_QUIET_MS, SHOT_TPS, simSecondsAt, type SimClockState,
 } from '../tools/uiSmoke';
 import { SIM_TPS } from '../../src/core/constants';
@@ -4013,5 +4014,64 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
     expect(links.indexOf('await tellSkipped(p, sim.skipped);')).toBeGreaterThan(links.indexOf('await waitOutRest('));
     expect(links.indexOf('await dismissSlow(p);', links.indexOf('await waitOutRest('))).toBeGreaterThan(links.indexOf('await tellSkipped(p, sim.skipped);'));
     expect(body('linkActions')).toContain('await tellSkipped(p, sim.skipped);');
+  });
+
+  test('`lavaSmall`\'s frames are read for 30 s before its bank is broken and 30 s from the break, recorded and never checked', () => {
+    expect(SP7E_FRAMES_S).toEqual({ lavaSmall: 30 });
+    const start = src.indexOf('async function linkShots<');
+    const links = src.slice(start, src.indexOf('\n}\n', start));
+    const at = (what: string, from = 0): number => {
+      const i = links.indexOf(what, from);
+      expect(i, what).toBeGreaterThan(-1);
+      return i;
+    };
+    // The still place first, before the link's clock starts; then from just before the first action.
+    const still = at('await watchFrames(p, framesS);');
+    expect(still).toBeLessThan(at('const sim: SimClockState'));
+    const draining = at('await watchFrames(p, framesS);', still + 1);
+    expect(draining).toBeGreaterThan(at('const sim: SimClockState'));
+    expect(draining).toBeLessThan(at('await linkActions('));
+    // A screenshot stops the frames, so a run with --shots reads none.
+    expect(links).toContain('t.shots === null ? set.framesS?.[id] : undefined');
+    expect(body('recordFrames')).toContain('t.record(');
+    expect(body('recordFrames')).not.toContain('t.check(');
+    // A reading that does not end is recorded as such, so the links after it still run.
+    expect(body('recordFrames')).toContain('.then(() => true, () => false)');
+  });
+
+  test('`framesText`: the nearest-rank p50 and p95, the longest, and the column meshes and ticks a second', () => {
+    const intervals = Array.from({ length: 100 }, (_, i) => 100 - i);
+    expect(framesText({ seconds: 20, intervals, meshes: 35, ticks: 400 }))
+      .toBe('100 frames in 20.0 s: p50 50.0 ms, p95 95.0 ms, longest 100.0 ms; 1.75 column meshes a second (35); 20.0 ticks a second');
+    expect(framesText({ seconds: 30, intervals: [], meshes: 0, ticks: 0 })).toBe('0 frames in 30.0 s: p50 n/a, p95 n/a, longest n/a; 0.00 column meshes a second (0); 0.0 ticks a second');
+  });
+
+  test('`watchFrames` counts the frames, the MESH jobs posted to the workers and the ticks of its own seconds only', async () => {
+    let now = 1000;
+    let ticks = 7;
+    let step: ((t: number) => void) | null = null;
+    const posted: unknown[] = [];
+    class FakeWorker { postMessage(m: unknown): void { posted.push(m); } }
+    const real = FakeWorker.prototype.postMessage;
+    const win: { __wiFrames?: LinkFrames & { done: boolean } } = {};
+    const page = { eval: async (js: string) => new Function('window', '__wiTest', 'Worker', 'requestAnimationFrame', `return ${js}`)(
+      win, { simTicks: () => ticks }, FakeWorker, (f: (t: number) => void) => { step = f; }) as never };
+    const frame = (ms: number): void => { now += ms; const f = step!; step = null; f(now); };
+    const worker = new FakeWorker();
+    worker.postMessage({ type: 'meshColumn' });
+    await watchFrames(page, 1);
+    frame(16);
+    worker.postMessage({ type: 'meshColumn' });
+    worker.postMessage({ type: 'light' });
+    frame(400);
+    ticks = 19;
+    worker.postMessage({ type: 'meshColumn' });
+    expect(win.__wiFrames!.done).toBe(false);
+    frame(600);
+    expect(win.__wiFrames).toEqual({ done: true, seconds: 1, intervals: [400, 600], meshes: 2, ticks: 12 });
+    // Every message reached its worker, and afterwards the page posts as before.
+    expect(posted).toHaveLength(4);
+    expect(step).toBeNull();
+    expect(FakeWorker.prototype.postMessage).toBe(real);
   });
 });
