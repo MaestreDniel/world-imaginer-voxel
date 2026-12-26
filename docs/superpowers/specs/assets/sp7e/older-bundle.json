@@ -1,0 +1,85 @@
+{
+  "id": "sp7e.older-bundle",
+  "date": "2026-12-26",
+  "head": "7c4308dfa7db294a086402504a503785423b949b",
+  "olderCommit": "6f64dcac",
+  "chrome": "Chrome/158.0.8127.107",
+  "worlds": [
+    {
+      "how": "opened",
+      "id": "928abe9a-2566-428f-b6d5-f85a2d6a5765",
+      "schemaVersion": 7,
+      "stateTableLength": 66
+    },
+    {
+      "how": "imported",
+      "id": "50a9d74a-460b-4af1-90ae-2266a23c8bfc",
+      "schemaVersion": 7,
+      "stateTableLength": 66
+    }
+  ],
+  "older": [
+    {
+      "id": "928abe9a-2566-428f-b6d5-f85a2d6a5765",
+      "listed": true,
+      "text": "This world could not be opened: invalid params (<root> MIGRATION_FAILED)Delete",
+      "buttons": [
+        "Delete"
+      ]
+    },
+    {
+      "id": "50a9d74a-460b-4af1-90ae-2266a23c8bfc",
+      "listed": true,
+      "text": "This world could not be opened: invalid params (<root> MIGRATION_FAILED)Delete",
+      "buttons": [
+        "Delete"
+      ]
+    }
+  ],
+  "direct": [
+    {
+      "id": "928abe9a-2566-428f-b6d5-f85a2d6a5765",
+      "url": "/",
+      "notice": "This world could not be opened: invalid params (<root> MIGRATION_FAILED)"
+    },
+    {
+      "id": "50a9d74a-460b-4af1-90ae-2266a23c8bfc",
+      "url": "/",
+      "notice": "This world could not be opened: invalid params (<root> MIGRATION_FAILED)"
+    }
+  ],
+  "stores": {
+    "worlds": {
+      "records": 2,
+      "hashBefore": "b578f2e9d869a81c2aba1e5f3f4b2769264ab9ffdbade27f9c34deb18c0b8eb4",
+      "hashAfter": "b578f2e9d869a81c2aba1e5f3f4b2769264ab9ffdbade27f9c34deb18c0b8eb4"
+    },
+    "state": {
+      "records": 2,
+      "hashBefore": "35570e0fb2a69338ff7505d1c0eecaf3b5c5a8c006c281c93033c191a885f0f5",
+      "hashAfter": "35570e0fb2a69338ff7505d1c0eecaf3b5c5a8c006c281c93033c191a885f0f5"
+    },
+    "history": {
+      "records": 2,
+      "hashBefore": "e1bca6da7a48647d0f3745e8d511fbe854b2ab2bf3694d48dd7d45e87c1538d7",
+      "hashAfter": "e1bca6da7a48647d0f3745e8d511fbe854b2ab2bf3694d48dd7d45e87c1538d7"
+    },
+    "diffs": {
+      "records": 2,
+      "hashBefore": "aea49d5c24792157934ba0e3b10a518cf492e682fb55cc88e27d41d971719a8e",
+      "hashAfter": "aea49d5c24792157934ba0e3b10a518cf492e682fb55cc88e27d41d971719a8e"
+    },
+    "meta": {
+      "records": 0,
+      "hashBefore": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "hashAfter": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "historySteps": {
+      "records": 14,
+      "hashBefore": "4c20c0df930aba1de179e3a39e03c471fe9b2661f599e0f6e4b4abd1abfea699",
+      "hashAfter": "4c20c0df930aba1de179e3a39e03c471fe9b2661f599e0f6e4b4abd1abfea699"
+    }
+  },
+  "equal": true,
+  "pageErrors": []
+}

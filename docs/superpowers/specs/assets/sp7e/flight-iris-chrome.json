@@ -1,0 +1,152 @@
+{
+  "route": "flight=sp4a",
+  "seed": "42",
+  "profile": "default",
+  "rd": 12,
+  "workers": 6,
+  "sectionRenderer": "batch",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+  "renderer": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL ES 3.2)",
+  "vendor": "Google Inc. (Intel)",
+  "multiDraw": true,
+  "timerQuery": true,
+  "screen": {
+    "width": 1920,
+    "height": 1080
+  },
+  "dpr": 1,
+  "pixelRatio": 1,
+  "displayIntervalMs": 4.164999999999964,
+  "load": {
+    "revealMs": 4529.844999998808,
+    "stageMs": {
+      "T": 4128.235000014305,
+      "D": 4128.245000004768,
+      "L": 4132.169999986887,
+      "MESH": 4140.645000010729
+    },
+    "mergeMs": 117.03999984264374,
+    "longTasks": {
+      "count": 2,
+      "maxMs": 54
+    },
+    "first120MaxMs": 4.194999999999709
+  },
+  "frames": {
+    "count": 14398,
+    "p50": 4.164999999999964,
+    "p95": 4.164999999999964,
+    "p99": 4.164999999999964,
+    "max": 8.329999999999927,
+    "over33": 0
+  },
+  "main": {
+    "p50": 1.0150000154972076,
+    "p95": 1.4650000035762787,
+    "max": 3.229999989271164
+  },
+  "gpuMs": {
+    "p50": 1.426614,
+    "p95": 1.993072,
+    "samples": 14331
+  },
+  "drawCalls": {
+    "max": 18,
+    "mean": 11.085914710376441
+  },
+  "triangles": {
+    "max": 430305
+  },
+  "heapMB": 194.38847637176514,
+  "sabMB": 119.78440856933594,
+  "longFrames": [],
+  "durationMs": 60000,
+  "waypoints": [
+    {
+      "x": 0,
+      "y": 121,
+      "z": -109
+    },
+    {
+      "x": 50,
+      "y": 153,
+      "z": -50
+    },
+    {
+      "x": 109,
+      "y": 156,
+      "z": 0
+    },
+    {
+      "x": 50,
+      "y": 184,
+      "z": 50
+    },
+    {
+      "x": 0,
+      "y": 204,
+      "z": 109
+    },
+    {
+      "x": -50,
+      "y": 195,
+      "z": 50
+    },
+    {
+      "x": -109,
+      "y": 175,
+      "z": 0
+    },
+    {
+      "x": -50,
+      "y": 114,
+      "z": -50
+    }
+  ],
+  "waypointsAbove": [
+    40,
+    50,
+    60,
+    70,
+    80,
+    65,
+    50,
+    35
+  ],
+  "measuredBy": "measureChrome",
+  "loadAvg1Before": 0.95,
+  "loadAvg1After": 1.29,
+  "chromeVersion": "Chrome/158.0.8127.107",
+  "shaderCache": "cold",
+  "ozonePlatform": "wayland",
+  "paceProbeMs": 4.2000000000000455,
+  "window": {
+    "left": 0,
+    "top": 0,
+    "width": 1920,
+    "height": 1080,
+    "windowState": "fullscreen"
+  },
+  "viewport": {
+    "innerWidth": 1920,
+    "innerHeight": 1080,
+    "devicePixelRatio": 1
+  },
+  "consoleErrors": [],
+  "provenance": {
+    "gitSha": "7c4308dfa7db294a086402504a503785423b949b",
+    "dirty": true,
+    "srcFingerprint": {
+      "flight": "d72be3ccd4bbd0fa"
+    },
+    "env": {
+      "kernel": "7.0.0-48-generic",
+      "node": "v24.21.0",
+      "chrome": "Google Chrome 158.0.8127.107",
+      "mesa": "26.0.8-1ubuntu0.3",
+      "prime": "on-demand",
+      "renderer": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL ES 3.2)",
+      "panelHz": 238.1
+    }
+  }
+}
