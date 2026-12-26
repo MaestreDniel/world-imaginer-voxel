@@ -31,7 +31,7 @@ import { MIN_Y } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { applyEdits, createEditScratch, generatedAt, type Edit, type EditHooks } from '../../src/sim/edits';
-import { voxelClass } from '../../src/sim/fluidSim';
+import { voxelClass, type FluidSim } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { GATHER_RADIUS } from '../../src/sim/simLimits';
 import { cutBatch, pasteBatch, type Box } from '../../src/ui/world/pasteBatch';
@@ -49,9 +49,9 @@ import {
 import { currentTier, metricTest } from '../harness/metric';
 import { auditRest, type RestAudit } from '../harness/restState';
 import {
-  applyScenarioEdit, assertDecoratedReads, createScenarioSim, DT1_LAVA_REGION, finiteEighths, fluidComponent, lakeRimWide, pendingVoxels,
-  SCENARIO_REST_MAX, shellOf, standingChanged, storeSimRunOf, voxelKey, voxelOfKey, wokenBy,
-  type ScenarioRun, type SimScenario, type StoreSimRun,
+  assertDecoratedReads, DT1_LAVA_REGION, finiteEighths, fluidComponent, frontRun, lakeRimWide, logDiffs, SCENARIO_REST_MAX, shellOf,
+  storeSimRunOf, voxelKey, voxelOfKey,
+  type FrontRun, type ScenarioRun, type SimScenario, type StoreSimRun,
 } from '../harness/simScenarios';
 import { placeOf } from '../harness/undoRun';
 
@@ -263,17 +263,6 @@ function lavaRun(s: SimScenario): LavaRun {
   const before = eighths();
   const r = runLava(s, SCENARIO_REST_MAX);
   return { s, before, after: eighths(), r };
-}
-
-/** The entries of two logs that differ, position by position, plus the longer one's excess. */
-function logDiffs(a: ScenarioRun['log'], b: ScenarioRun['log']): number {
-  let n = Math.abs(a.length - b.length);
-  for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    const p = a[i]!;
-    const q = b[i]!;
-    if (p.tick !== q.tick || p.x !== q.x || p.y !== q.y || p.z !== q.z || p.before !== q.before || p.after !== q.after) n++;
-  }
-  return n;
 }
 
 /** |before + edits − after − left| of small water plus the same of small lava. */
@@ -572,45 +561,10 @@ let realMemo: ReturnType<typeof readRealPlace> | null = null;
 /** `readRealPlace`, once a file: F1 and F3 read it both. */
 const realPlace = (): ReturnType<typeof readRealPlace> => realMemo ??= readRealPlace();
 
-/** A woken lava front: its ticks, and the voxels pending after some tick outside what may be (`frontRun`). */
-interface LavaFront { readonly name: string; readonly ticks: number; readonly atRest: boolean; readonly allowed: number; readonly outside: readonly Pos[] }
-
-/**
- * `fluidSim.metric.ts`' `frontRun` for both fluids: `s`'s edit steps run to rest, every voxel pending after some tick
- * against the allowed set: the fluid connected to `front` after each step, the edited voxel with its 6 neighbours, each
- * voxel the run changes with its 6, and what an edit or a standing source that changed wakes, of water and of lava.
- */
-function lavaFront(s: SimScenario, front: Pos, extra?: (sim: ReturnType<typeof createScenarioSim>) => void): LavaFront {
-  const changed = new Set<number>();
-  const allowed = new Set<number>();
-  const allow = (keys: Iterable<number>): void => { for (const k of keys) allowed.add(k); };
-  const wokenAt = (x: number, y: number, z: number): void => { for (const type of [FLUID_WATER, FLUID_LAVA]) allow(wokenBy(s.world, x, y, z, type)); };
-  const sim = createScenarioSim(s, (_tick, x, y, z, before, after) => {
-    if (before === after) return;
-    changed.add(voxelKey(x, y, z));
-    if (standingChanged(s.world, x, y, z, before)) wokenAt(x, y, z);
-  });
-  const ever = new Set<number>();
-  let ticks = 0;
-  for (const [i, step] of s.edits.entries()) {
-    for (const e of step) {
-      applyScenarioEdit(s.world, sim, e);
-      allow(shellOf(new Set([voxelKey(e.x, e.y, e.z)])));
-      wokenAt(e.x, e.y, e.z);
-    }
-    if (i === 0) extra?.(sim);
-    const connected = fluidComponent(s.world, ...front);
-    if (connected.size === 0) throw new Error(`lavaFront: ${s.name} holds no fluid at ${front.join(', ')}`);
-    allow(connected);
-    while (sim.pendingCount() > 0 && ticks < SCENARIO_REST_MAX) {
-      sim.tick();
-      ticks++;
-      for (const k of pendingVoxels(sim)) ever.add(k);
-    }
-  }
-  allow(shellOf(changed));
-  const outside = [...ever].filter((k) => !allowed.has(k)).sort((a, b) => a - b).map(voxelOfKey);
-  return { name: s.name, ticks, atRest: sim.pendingCount() === 0, allowed: allowed.size, outside };
+/** `frontRun` for both fluids over a fresh `make()`, with the scenario's name. */
+function lavaFront(make: () => SimScenario, front: Pos, extra?: (sim: FluidSim) => void): FrontRun & { readonly name: string } {
+  const s = make();
+  return { name: s.name, ...frontRun(s, front, extra, [FLUID_WATER, FLUID_LAVA]) };
 }
 
 /** The bank of the endless pool broken and plugged, and a small pool's bank broken; each front the lava beside the break. */
@@ -655,14 +609,14 @@ else {
   test('lavaTicksOutsideFront counts an extra tick two voxels inside the rock', () => {
     for (const [make, [x, y, z]] of LAVA_FRONTS) {
       const far = [x, y - 3, z] as const;
-      const r = lavaFront(make(), [x, y, z], (sim) => sim.schedule(...far, 5));
+      const r = lavaFront(make, [x, y, z], (sim) => sim.schedule(...far, 5));
       expect(r.outside, r.name).toEqual([far]);
     }
   });
 
   metricTest('F3', ['lavaIdleTicks', 'lavaIdleDiffEntries', 'lavaTicksOutsideFront'], async () => {
     const { population, untouched, dryPaste, olderSave } = await realPlace();
-    const fronts = LAVA_FRONTS.map(([make, front]) => lavaFront(make(), front));
+    const fronts = LAVA_FRONTS.map(([make, front]) => lavaFront(make, front));
     mkdirSync(OUT_DIR, { recursive: true });
     writeFileSync(join(OUT_DIR, 'F3.lavaRuns.json'), `${JSON.stringify({ id: 'F3', tier, population, untouched, dryPaste, olderSave, fronts }, null, 2)}\n`);
     expect.soft(population.touching, 'generated lava that touches water').toBeGreaterThan(0);

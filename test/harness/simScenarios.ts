@@ -10,8 +10,9 @@
  * F3 (Task 37; spec §12.1, approval II, D36) reads, beside the fronts above (`longSpringStair`, `seamStair`,
  * `pluggedLakeSpill`; SP7f spec §8.3): `idleStoreWorld` and `idleCoastWorld`, the tick engine over a generated region's
  * store (`StoreSimRun`, the sim worker's wiring: the store-backed world, the permanence classifier, the edits' hooks)
- * with nothing pending; `pendingVoxels`, `fluidComponent`, `shellOf` and `wokenBy`, the sets a woken front's ticks are
- * read against; and the edit `REST_LAKE_EDIT` (stone inside a resting lake).
+ * with nothing pending; `frontRun`, a woken front's run (of water, or of the fluids it is given), and `pendingVoxels`,
+ * `fluidComponent`, `shellOf` and `wokenBy`, the sets its ticks are read against; and the edit `REST_LAKE_EDIT` (stone
+ * inside a resting lake).
  *
  * DT1's `simDiffs` (Task 41; spec §12.1, §10): `runDt1Sim`, `DT1_SIM_EDITS` and 400 ticks on `DT1_SIM_REGION` over a
  * region order, its threads, its warmth and a save and reload at tick 200 (`runDt1SimReloaded`, which shares the reloaded
@@ -552,6 +553,17 @@ export interface ScenarioRun {
   readonly missing: number;
 }
 
+/** The entries of two tick logs that differ, position by position, plus the longer log's excess. */
+export function logDiffs(a: ScenarioRun['log'], b: ScenarioRun['log']): number {
+  let n = Math.abs(a.length - b.length);
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const p = a[i]!;
+    const q = b[i]!;
+    if (p.tick !== q.tick || p.x !== q.x || p.y !== q.y || p.z !== q.z || p.before !== q.before || p.after !== q.after) n++;
+  }
+  return n;
+}
+
 /** The SP7c spec §12.1's rest bound (F1's `restTicks`; F2's lake-rim drain reads the same): ticks to rest at most. */
 export const SCENARIO_REST_MAX = 20_000;
 
@@ -808,6 +820,59 @@ export function wokenBy(w: SimWorld, x: number, y: number, z: number, type: numb
     }
   }
   return out;
+}
+
+/** One woken front's run (approval II): its length, whether it ended with nothing pending, and the pending voxels outside. */
+export interface FrontRun {
+  readonly ticks: number;
+  readonly atRest: boolean;
+  /** The size of the allowed set (`frontRun`). */
+  readonly allowed: number;
+  /** The distinct voxels pending after some tick outside the allowed set, as (x, y, z), ascending by `voxelKey`. */
+  readonly outside: ReadonlyArray<readonly [number, number, number]>;
+}
+
+/**
+ * The front of `s` at `front` woken (approval II, the exact rule; rulings R22, R23; SP7f spec §7.4): each edit step
+ * applied, `extra` (a test's mutation hook) after the first, then run until nothing is pending. Every voxel pending after
+ * some tick, against the allowed set: the fluid connected to `front` (`fluidComponent`) right after each step, where one
+ * that holds none throws; the edited voxel with its 6 neighbours, and what it wakes (`wokenBy`); each voxel the run
+ * changes with its 6 neighbours (§3.3 rule 4 schedules them), and what it wakes where a standing source changed. What
+ * wakes is read for each fluid of `types` (SP7e spec §15: F3's lava fronts read both).
+ */
+export function frontRun(
+  s: SimScenario, front: readonly [number, number, number], extra?: (sim: FluidSim) => void, types: readonly number[] = [FLUID_WATER],
+): FrontRun {
+  const changed = new Set<number>();
+  const allowed = new Set<number>();
+  const allow = (keys: Iterable<number>): void => { for (const k of keys) allowed.add(k); };
+  const allowWoken = (x: number, y: number, z: number): void => { for (const type of types) allow(wokenBy(s.world, x, y, z, type)); };
+  const sim = createScenarioSim(s, (_tick, x, y, z, before, after) => {
+    if (before === after) return;
+    changed.add(voxelKey(x, y, z));
+    if (standingChanged(s.world, x, y, z, before)) allowWoken(x, y, z);
+  });
+  const ever = new Set<number>();
+  let ticks = 0;
+  for (const [i, step] of s.edits.entries()) {
+    for (const e of step) {
+      applyScenarioEdit(s.world, sim, e);
+      allow(shellOf(new Set([voxelKey(e.x, e.y, e.z)])));
+      allowWoken(e.x, e.y, e.z);
+    }
+    if (i === 0) extra?.(sim);
+    const connected = fluidComponent(s.world, ...front);
+    if (connected.size === 0) throw new Error(`frontRun: ${s.name} holds no fluid at ${front.join(', ')}`);
+    allow(connected);
+    while (sim.pendingCount() > 0 && ticks < SCENARIO_REST_MAX) {
+      sim.tick();
+      ticks++;
+      for (const k of pendingVoxels(sim)) ever.add(k);
+    }
+  }
+  allow(shellOf(changed));
+  const outside = [...ever].filter((k) => !allowed.has(k)).sort((a, b) => a - b).map(voxelOfKey);
+  return { ticks, atRest: sim.pendingCount() === 0, allowed: allowed.size, outside };
 }
 
 /**
