@@ -4,7 +4,9 @@
  * Any other pushes down its levels: over the 4 sides, the difference in eighths (this voxel minus the side) along each
  * side holding water that does not fall, and this voxel's whole volume along a dry open side with water right below it
  * (the lip of a fall); the sum is made one unit long. Small water (bit 7 on this voxel) counts either only from
- * `SMALL_MIN_DIFF` on, so a pond at rest, whose voxels differ by 1 at most where they can share, does not push.
+ * `SMALL_MIN_DIFF` on, so a pond at rest, whose voxels differ by 1 at most where they can share, almost never pushes.
+ * The exception is small water that rests uneven (rulings R45): 2 eighths or more at a dry lip, or beside water that
+ * differs by 2 or more.
  *
  * Lava counts as no water. A side in an unpublished column (−1 from `blockAt`) counts nothing.
  */

@@ -408,7 +408,7 @@ Today a take never changes the hotbar: the empty bucket stays empty, and on perm
 
 - **What pushes (U7):** a water voxel that is falling, or whose level is not 0. Sea, rivers and lakes stand at level 0, so they never push.
 - **Direction in a stream.** For each of the 4 sides holding water that does not fall: the difference in eighths, this voxel minus that one, along that side. A side that is dry, open, and has water right below counts with this voxel's full volume (the lip of a fall). The sum, made one unit long, is the direction. Zero means no push.
-- **Small water** (bit 7) counts a side only when the difference is **2 eighths or more**. Resting small water differs by 1 at most where it can share, so a pond at rest does not push.
+- **Small water** (bit 7) counts a side only when the difference is **2 eighths or more**; at the lip of a fall it counts only from a volume of 2 eighths. Resting small water differs by 1 at most where it can share, so a pond at rest almost never pushes. The exception is small water that rests uneven (SDD rulings R45, in the backlog): 2 eighths or more at a dry lip, or beside water that differs by 2 or more.
 - **Falling water** pushes straight down.
 - **Strength:** the mean over the water voxels the body touches, at most one unit, times **0.014 blocks per tick each tick** (Minecraft's figure, from memory; in `src/player/walk.ts`).
 
