@@ -3,7 +3,7 @@
  * that the walk scales. A voxel that falls pushes straight down. One at level 0 (the sea, rivers, lakes) does not push.
  * Any other pushes down its levels: over the 4 sides, the difference in eighths (this voxel minus the side) along each
  * side holding water that does not fall, and this voxel's whole volume along a dry open side with water right below it
- * (the lip of a fall); the sum is made one unit long. Small water (bit 7 on this voxel) counts a difference only from
+ * (the lip of a fall); the sum is made one unit long. Small water (bit 7 on this voxel) counts either only from
  * `SMALL_MIN_DIFF` on, so a pond at rest, whose voxels differ by 1 at most where they can share, does not push.
  *
  * Lava counts as no water. A side in an unpublished column (−1 from `blockAt`) counts nothing.
@@ -21,7 +21,7 @@ const typeOf = fluidType;
 const holdsFluid = hasFluid;
 const PASSABLE = isPassable;
 
-/** The least difference in eighths, either way, that small water counts. */
+/** The least difference in eighths, either way, that small water counts; at a lip, the least volume. */
 const SMALL_MIN_DIFF = 2;
 /** The horizontal sides: N −z, E +x, S +z, W −x. */
 const SIDE_DX = [0, 1, 0, -1] as const;
@@ -38,6 +38,8 @@ function sideEighths(r: VoxelReader, sx: number, y: number, sz: number, volume: 
     const diff = volume - (8 - levelOf(b));
     return small && diff < SMALL_MIN_DIFF && diff > -SMALL_MIN_DIFF ? 0 : diff;
   }
+  // A lip is a difference too: a film of 1 eighth rests on full water beside a dry voxel (spec §8, "Small water").
+  if (small && volume < SMALL_MIN_DIFF) return 0;
   const s = r.blockAt(sx, y, sz);
   return s >= 0 && PASSABLE(s) && typeOf(r.fluidAt(sx, y - 1, sz)) === WATER ? volume : 0;
 }
