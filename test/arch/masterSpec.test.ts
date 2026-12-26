@@ -6692,6 +6692,7 @@ describe('SP7e: the documents as built (its spec §22)', () => {
       '105.3-109.3', '180.0-184.8', '101.6-104.6', '177.3-181.1', // the undo, by both measures
       '5.28', 'software', // L7
       '| 52008953758 | 5:20 |', '| 52009622984 | 5:19 |', '| 51971196990 | 6:04 |', // CI
+      '"Sí, apruebo los 20.000 pasos para la lava"', '8,704', '3,435', // the full pass's red (R66)
     ]) expect(measured, p).toContain(p);
     // Task 58: each test job of the cold pair, its seconds and its CPU.
     const jobs = measured.split('\n').filter((l) => /^\| `(check|unit|metrics-)/.test(l)).map((l) => l.split('|').map((c) => c.trim()));

@@ -696,6 +696,8 @@ SP7e's column was read on 2026-12-26 at 7c4308df, whose `src/` equals cb0e87ff's
 
 **No existing gate is loosened, no sample is cut, no fixture's input changes.** New parts start at their final bound.
 
+**One condition changed, with the user's word (2026-12-26).** `F1.restState` keeps its bound, 0. Each of its phases must also come to rest, and SP7f gave it 8,000 ticks for that, when lava did not move. Water with no lava in itself or its 6 neighbours keeps the 8,000, now checked by itself; lava, and the water beside it, gets 20,000, the bound of `F1.lavaRestTicks` (§24.6).
+
 | Row | Today | SP7e |
 |---|---|---|
 | `F1.convergeTicks` ≤ 40 | water | unchanged, water only |
@@ -884,7 +886,7 @@ Each link opens at one place, with a written reading of what it must show. The p
 | Criterion | Checked by |
 |---|---|
 | Links 1-12 show what they say | scripted readings and shots; the user in Firefox |
-| Every row of §15 within its bound, none loosened | metrics, quick and full |
+| Every row of §15 within its bound, none loosened; `F1.restState`'s time to rest as §15 says | metrics, quick and full |
 | The 68 goldens equal, `sp7e.registry` added, in Node, Bun, Chrome and Firefox | the golden tests; `?selftest=1` |
 | A dry paste with no fluid near schedules 0 ticks; the sealed water paste writes nothing and is quiet within 30 s; the undo within §6.2's figures | a test; the bench |
 | Lava rests in every case; volume exact with all counters | `F1` |
@@ -1037,6 +1039,13 @@ In §23's order:
 - **The older build (L8, 19:55):** the published version (6f64dcac) lists both new worlds, one opened here and one imported, offers only Delete, and leaves its whole database as it was (`older-bundle.json`, `equal` true).
 - **The ghost's cold slice over a box of water** was not read in Chrome. In Node, the first build in a fresh process, 64 × 64 × 64 of full water passed 4 ms in 2 of 20 (4.45 at most; Task 62). The bench's slices, 1.91 ms at most, are of its own clipboards. It is in the backlog.
 
+**The full pass on cb0e87ff had one red (Task 57, part FP6): `F1` on full, "default, edits: at rest".** The rows read 0; the phase was still moving after its 8,000 ticks.
+
+- **The cause is lava that now moves,** in steps of 30 ticks against water's 5. That phase rests 8,704 ticks after its last edit, and its water with no lava beside it after 3,435. With drying on it is the same (Task 57).
+- **The other phases of the four sites** (Task 83, on full): such water is at rest after 3,630 ticks at most, and everything after 7,614 at most (amplified, the edits), then 7,165 (the biome region, the wake).
+- **The user was asked** whether lava may have 20,000 ticks, with the water kept at 8,000 and checked by itself, and said on 2026-12-26: "Sí, apruebo los 20.000 pasos para la lava". With it, `fluidSim.metric.ts` is green on quick, and on full where the biome region is generated in the run (§24.7).
+- The water's check can fail: with its limit at 1,000 ticks, four of amplified's seven phases are red on quick.
+
 **`sim.tick` during the build** (part L1): between 1.296 and 1.427 ms at p95 in seven runs from Task 8 to Task 47.
 
 **CI (Task 58): two cold full passes on cb0e87ff, both green, 20 jobs that test each, no lever used.** The wall runs from the run's creation to its end, against 6:00.
@@ -1080,7 +1089,7 @@ Each test job of the pair, in seconds, with the CPU that its log names:
 
 Each line says what is missing and who reads it.
 
-- **The full pass, to be read by Task 57:** it is running on cb0e87ff since 22:05 on 2026-12-26. One row for each part of its ledger, and the goldens in Node, Bun, Chrome and Firefox. Its `npm test`, started with no limit of workers, was killed for memory after 33 s; that part runs again with 6.
+- **The full pass, to be read by Task 57.** Read on cb0e87ff on 2026-12-26: FP2, FP3, FP4, FP5 and FP7 green. FP1's `npm test`, started with no limit of workers, was killed for memory after 33 s; run by hand with 6 it is green, 9,360 passed. Firefox 161, headless, `?selftest=1`: 69 of 69 goldens and IndexedDB 10 of 10. FP6 was red at `F1` (§24.6). Missing: FP6 with the changed test, and its files after `fluidSim`. **One thing stands in its way:** the biome region's phases are at rest only when the region is generated in the run. Read back from its dump (`test/.cache/regions/`), 5 voxels stay parked in one column outside the interior, and both phases read "not at rest", before Task 83's change as after it.
 - **Lava's frames on a real GPU, to be read: the user's answer** in Task 59's check, at the link `lavaSmall`.
 - **The push of a current, to be read: the user's answer** in Task 59's check. It is 0.014 blocks per tick each tick, and may move between 0.007 and 0.020.
 - **The film's feel at a shore, to be read: the user's answer** in Task 59's check. The wait over 60 s is accepted; whether what is left still annoys is not known.
@@ -1104,3 +1113,4 @@ Each line says what is missing and who reads it.
 - 2026-12-26 — SP7e Task 44: `F3.lavaTicksOutsideFront` is new, max 0, quick and full: voxels pending outside what the fronts of `lavaBreakAndPlug` and `smallPoolOpened` may wake. It reads 0.
 - 2026-12-26 — SP7e Task 44: no row; quick `persist-render` read on an EPYC 7763 (Task 20 Step 10). CI 51884918289 (9f1b54e4, before `lavaSim`): persist 185.9 s, persistCopies 166.1, render 259.2, g1 0.4, the files' sum 611.6, vitest 261.2, the job 274. CI 51887570921 (5031e175, with `lavaSim` 0.3): 166.9, 135.9, 203.1, 0.5, sum 506.7, vitest 205.3, the job 227. The laptop (55b5b313): 70.4, 62.8, 83.2, 0.2, `lavaSim` 0.1, sum 216.6, vitest 84.3; so the ratios are 2.82 and 2.34. With this task `lavaSim` takes 12.4 s on the laptop: 274 + 12.3 × 2.82 = 309 s, over the 300 s. It moves to `caves-presets-params`, the shortest quick job on that CPU (217 s in 51887570921, 221 in 51837953842): 221 + 12.4 × 2.82 = 256 s.
 - 2026-12-26 — SP7e Task 45: `DT1.simLavaDiffs` is new, max 0, quick and full: of three runs of `DT1_LAVA` (400 ticks in seed 42's window, drying at 60 and 20 ticks), straight, shuffled on 4 threads, and saved and reloaded at tick 109, those whose hash differs from the first's. It reads 0; the reload carries 3 ticks at lava, 7 running timers and 742 ticks put off by a full step, and the run makes 2 voxels of rock.
+- 2026-12-26 — SP7e Task 83: `F1.restState` keeps max 0; the time its phases have to rest changes, with the user's word ("Sí, apruebo los 20.000 pasos para la lava"). Water with no lava beside it keeps 8,000 ticks, checked by itself; lava, and the water beside it, gets 20,000. Read on full: 3,630 at most for that water, 8,704 for everything (default, the edits).
