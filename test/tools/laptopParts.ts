@@ -124,7 +124,8 @@ export const PARTS: readonly LaptopPart[] = [
     id: 'L8', what: 'the older bundle\'s check', length: 'about 20 s', commands: ['node test/tools/olderBundle.ts'], needs: ['memory'],
     artifacts: ['docs/superpowers/specs/assets/sp7e/older-bundle.json'],
   },
-  node('FP1', 'the full pass: the types and npm test', 'about 11 min', ['npm run typecheck', 'npm test']),
+  // With no worker limit `npm test` is killed for memory under H's 6 GB (exit 137 after 33 s, 2026-12-26).
+  node('FP1', 'the full pass: the types and npm test', 'about 11 min', ['npm run typecheck', 'npm test -- --maxWorkers=6']),
   node('FP2', 'the full pass: the goldens, and Bun', FP_LENGTH, [G_CLEAN, ...G_STEPS, 'npx --yes bun@1 test/tools/goldensJsc.ts']),
   node('FP3', 'the full pass: the caves, default group', FP_LENGTH, cavesOf('default')),
   node('FP4', 'the full pass: the caves, presets group', FP_LENGTH, cavesOf('presets')),

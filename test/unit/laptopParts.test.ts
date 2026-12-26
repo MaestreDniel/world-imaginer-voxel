@@ -129,6 +129,10 @@ describe('the table', () => {
     for (const p of PARTS) expect(p.length, p.id).not.toBe('');
   });
 
+  test('FP1 gives npm test at most 6 workers: with no limit it was killed for memory under the 6 GB scope', () => {
+    expect(PARTS.find((p) => p.id === 'FP1')!.commands).toEqual(['npm run typecheck', 'npm test -- --maxWorkers=6']);
+  });
+
   test('FP3 to FP6 are the milestone pass\'s metrics-full lines, each once', () => {
     const lines = PARTS.filter((p) => ['FP3', 'FP4', 'FP5', 'FP6'].includes(p.id)).flatMap((p) => p.commands);
     expect([...lines].sort()).toEqual(MILESTONE_COMMANDS.filter((c) => c.includes('--project metrics-full')).sort());
