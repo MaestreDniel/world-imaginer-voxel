@@ -243,6 +243,57 @@ describe('lava\'s steps (SP7e spec §9.2)', () => {
     expect(Math.max(...L.map((e) => e.tick))).toBeLessThanOrEqual(94);
   });
 
+  test('a lava step under a flood keeps 160 places for lava', () => {
+    // The flood fills steps 1 to 15 and asks first; 230 of lava ask for step 6, the first of lava's.
+    const run = (save: number): Seen[] => {
+      let { sim, seen } = lavaSim();
+      for (const p of stone(20_000)) sim.schedule(...p);
+      for (const p of lava(230)) sim.schedule(...p, undefined, 'lava');
+      while (sim.simTick < 100) {
+        sim.tick();
+        if (sim.simTick !== save) continue;
+        sim.closeStep();
+        const saved = Array.from(sim.columnsWithTicks(), (key) => [colKeyCx(key), colKeyCz(key)] as const)
+          .map(([cx, cz]) => [cx, cz, decodeColumnDiff(encodeColumnSections(null, [1, 2], sim.ticksOf(cx, cz)), 65536).ticks] as const);
+        const base = save - (save % 30);
+        const before = seen;
+        ({ sim, seen } = lavaSim());
+        for (const [cx, cz, ticks] of saved) sim.loadTicks(cx, cz, ticks);
+        while (sim.simTick < 100 - base) sim.tick();
+        return [...before, ...seen.map((e) => ({ tick: base + e.tick, key: e.key }))];
+      }
+      return seen;
+    };
+    const seen = run(-1);
+    const steps = Array.from({ length: 20 }, (_, step) => seen.filter((e) => Math.floor(e.tick / 5) === step));
+    const lavas = steps.map((es) => es.filter((e) => isLavaKey(e.key)).length);
+    expect(lavas, '160 of the 230 due, then the 70 left').toEqual(steps.map((_, step) => (step === 6 ? 160 : step === 12 ? 70 : 0)));
+    expect(steps.map((es) => es.length), 'every place of a step used').toEqual(steps.map((_, step) => (step === 0 || step > 16 ? 0 : step === 16 ? 1030 : 1280)));
+    expect(new Set(seen.map((e) => e.key)).size, 'each once').toBe(20_230);
+    const alone = lavaSim();
+    for (const p of stone(20_000)) alone.sim.schedule(...p);
+    while (alone.sim.simTick < 29) alone.sim.tick();
+    expect(seen.filter((e) => e.tick < 30), 'water\'s steps as with no lava').toEqual(alone.seen);
+    for (const save of [28, 31, 45]) expect(run(save), `a save at tick ${save}`).toEqual(seen);
+  });
+
+  test('the held tick prepares the columns of the lava that goes first, though water fills the cap before them in the order of places', () => {
+    const w = lavaLayer();
+    const ready = new Set<string>();
+    const unprepared: string[] = [];
+    const sim = simOf(w, [], {
+      classes: { ready: (cx, cz) => ready.has(`${cx},${cz}`), prepare: (cx, cz) => { ready.add(`${cx},${cz}`); return 1; } },
+      onEvaluate: (_tick, x, y, z) => { if (!ready.has(`${x >> 4},${z >> 4}`)) unprepared.push(keyOf([x, y, z])); },
+    });
+    sim.setDisc(1, 1, 4);
+    // A full step of water in column (0, 0), none of it put off, and lava in column (2, 2).
+    for (let i = 0; i < 1280; i++) sim.schedule(i & 15, 2 + (i >> 8), (i >> 4) & 15, 30);
+    for (let i = 0; i < 40; i++) sim.schedule(32 + (i & 15), 1, 32 + (i >> 4), 30, 'lava');
+    while (sim.simTick < 30) sim.tick();
+    expect(sim.ticksOf(2, 2), 'a tick\'s part of the lava went first').toHaveLength(8);
+    expect(unprepared).toEqual([]);
+  });
+
   test('looking for lava\'s room leaves water\'s alone: a stone voxel asked after 1,500 of lava runs at the next water step', () => {
     const { sim, seen } = lavaSim();
     for (const [x, y, z] of lava(1500)) sim.schedule(x, y, z, undefined, 'lava');
@@ -383,6 +434,23 @@ describe('lava\'s steps (SP7e spec §9.2)', () => {
     sim.schedule(...all[42]!, undefined, 'lava');
     sim.schedule(...all[43]!, undefined, 'lava');
     expect([1, 42, 43].map((i) => due(sim, all[i]!))).toEqual([5, 30, 90]);
+  });
+
+  test('a full step of lava\'s keeps as many places as its share: one that water takes over is free again', () => {
+    // The cap 4: 20 places a step, 5 of them kept, one for each tick.
+    const { sim, seen } = lavaSim({ maxUpdates: 4 });
+    // In column (2, 0), after the water in the order of places.
+    const all = lava(39).slice(32);
+    const dueOf = (p: Pos): number => sim.ticksOf(2, 0).find((e) => (e.packedPos & TICK_INDEX_MASK) === idxOf(p))!.dueOffset;
+    for (const p of stone(20)) sim.schedule(...p, 30);
+    for (const p of all.slice(0, 6)) sim.schedule(...p, undefined, 'lava');
+    expect(all.slice(0, 6).map(dueOf)).toEqual([30, 30, 30, 30, 30, 60]);
+    sim.schedule(...all[0]!, 30);
+    sim.schedule(...all[6]!, undefined, 'lava');
+    expect(dueOf(all[6]!)).toBe(30);
+    while (sim.simTick < 34) sim.tick();
+    expect(perTick(seen)).toEqual([[30, 4], [31, 4], [32, 4], [33, 4], [34, 4]]);
+    expect(seen.filter((e, i) => i % 4 === 0).map((e) => e.key), 'each tick\'s first').toEqual([1, 2, 3, 4, 6].map((i) => keyOf(all[i]!)));
   });
 
   test('held with the store full at the last tick of lava\'s step, lava waits for the next one, before what the cap left', () => {

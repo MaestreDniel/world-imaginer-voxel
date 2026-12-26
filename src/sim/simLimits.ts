@@ -36,6 +36,9 @@ export const CLOCK_BASE_TICKS = 30;
 /** Lava's step, spread over its ticks (SP7e spec §9.6): the fewest evaluations a tick of it takes while that many are due. */
 export const LAVA_TICK_MIN = 32;
 
+/** Lava beside a flood (SP7e spec §9.7): of the 1,280 places of a step of lava's, those kept for entries of lava's turn. */
+export const LAVA_STEP_PLACES = 160;
+
 /** Notes on columns left behind (SP7e spec §9.7): the rings kept around the simulated area, and the most dropped in a tick. */
 export const NOTES_KEEP_RINGS = 2;
 export const NOTES_DROPS_PER_TICK = 4;

@@ -165,6 +165,11 @@
  *   of lava's steps with room, also when it is left over at a step's end and the next water step has room, and orders in
  *   it as any other. A voxel asked for with both turns is `'any'`, so a check for water is never delayed. A change
  *   wakes with `'any'`; what lava's step puts off, and what its probes find, waits for `'lava'`.
+ * - **Lava's places** (SP7e spec §9.7; `keptPlaces`, `lavaFirst`). Water asks for the next step and lava for one up to 30
+ *   ticks away, so a flood would fill lava's steps before it. Up to `LAVA_STEP_PLACES` entries of lava's turn therefore take
+ *   a step of lava's that is full, which is then over-full, and each tick of an over-full one evaluates a fifth of them
+ *   first. The water that finds no place left is put off as any step's rest. Lava that leaves places free leaves them to
+ *   water, as nothing is held empty. What is due at a tick decides it alone, so a reload goes on as it would have.
  * - **Lava's step, spread** (SP7e spec §9.6; `mostOf`, `commitPart`). Relighting a wide front of lava in one commit makes
  *   too long a tick, so a step of lava's with entries of lava's turn due takes what is due in equal parts over its ticks,
  *   not under `LAVA_TICK_MIN` a tick, and a tick of a step of lava's that leaves a write of lava staged commits all that
@@ -309,6 +314,7 @@ import {
   EVAPORATE_MAX_EIGHTHS,
   EVAPORATE_REST_TICKS,
   EVAPORATE_STEP_TICKS,
+  LAVA_STEP_PLACES,
   LAVA_TICK_MIN,
   NOTES_DROPS_PER_TICK,
   NOTES_KEEP_RINGS,
@@ -358,6 +364,7 @@ const DRY_EIGHTHS = EVAPORATE_MAX_EIGHTHS;
 const KEEP_RINGS = NOTES_KEEP_RINGS;
 const DROPS_PER_TICK = NOTES_DROPS_PER_TICK;
 const LAVA_MIN = LAVA_TICK_MIN;
+const LAVA_PLACES = LAVA_STEP_PLACES;
 /**
  * The delay from tick `t` to the next water step (§3.4 step 5, §4.2; rulings R55, R59): the smallest tick after `t` on
  * the fixed 5-tick grid (a multiple of `REVEAL_TICKS_WATER`), so 5 from a grid tick and 1 … 4 from a tick between two.
@@ -1796,10 +1803,12 @@ class Engine implements FluidSim {
    * The room of the steps to come (the module comment's "The queue"): the evaluations a step can take (its ticks at the
    * cap); water step (tick ÷ 5, whole) → the pending entries due in it, for the steps after `simTick`'s; and a step
    * before which none has room (a step's grid tick or before it: `placeDue` looks from there); the same of lava's steps
-   * alone.
+   * alone, for lava. `lavaIn`: as `dueIn`, those of lava's turn; `keptPlaces`: how many of them a full step still takes.
    */
   readonly stepRoom: number;
+  readonly keptPlaces: number;
   readonly dueIn = new Map<number, number>();
+  readonly lavaIn = new Map<number, number>();
   roomFrom = 0;
   lavaRoomFrom = 0;
   /**
@@ -1946,6 +1955,8 @@ class Engine implements FluidSim {
     this.world = w;
     this.cap = o.maxUpdates ?? MAX_UPDATES;
     this.stepRoom = WATER_TICKS * this.cap;
+    // The same share of a step at another cap, whole for each tick.
+    this.keptPlaces = WATER_TICKS * Math.ceil((LAVA_PLACES * this.cap) / (WATER_TICKS * MAX_UPDATES));
     this.log = o.log ?? null;
     this.onEvaluate = o.onEvaluate ?? null;
     this.drain = o.drain;
@@ -2163,6 +2174,7 @@ class Engine implements FluidSim {
   /** `simTick` comes to step `step`: what is counted for the steps up to it (`dueIn`, `lateIn`) is of the past. */
   reachStep(step: number): void {
     for (const s of this.dueIn.keys()) if (s <= step) this.dueIn.delete(s);
+    for (const s of this.lavaIn.keys()) if (s <= step) this.lavaIn.delete(s);
     for (const [s, n] of this.lateIn) {
       if (s > step) continue;
       this.lateN += n;
@@ -2170,20 +2182,26 @@ class Engine implements FluidSim {
     }
   }
 
-  /** `n` more (or fewer) pending entries due at tick `due`; only the steps after `simTick`'s are counted. */
-  countDue(due: number, n: number): void {
+  /** `n` more (or fewer) pending entries due at tick `due`, of lava's turn or not; only the steps after `simTick`'s count. */
+  countDue(due: number, n: number, lava: boolean): void {
     const step = Math.floor(due / WATER_TICKS);
     if (step <= Math.floor(this.tickN / WATER_TICKS)) return;
     this.dueIn.set(step, (this.dueIn.get(step) ?? 0) + n);
+    if (lava) this.lavaIn.set(step, (this.lavaIn.get(step) ?? 0) + n);
     if (n >= 0) return;
     if (step < this.roomFrom) this.roomFrom = step;
     if (step < this.lavaRoomFrom) this.lavaRoomFrom = step;
   }
 
+  /** Whether step `step`, one of lava's, has room for an entry of lava's turn: a place free, or one of those kept for it. */
+  lavaFits(step: number): boolean {
+    return (this.dueIn.get(step) ?? 0) < this.stepRoom || (this.lavaIn.get(step) ?? 0) < this.keptPlaces;
+  }
+
   /**
    * The grid tick of the first water step with room from the one of tick `due` on, a step after `simTick`'s; with `lava`
-   * the first of lava's, which passes steps with room, so `roomFrom` stays and `lavaRoomFrom` moves, but not for a
-   * search that begins past the first of lava's steps that may have room (a request with a delay of its own).
+   * the first of lava's (`lavaFits`), which passes steps with room, so `roomFrom` stays and `lavaRoomFrom` moves, but not
+   * for a search that begins past the first of lava's steps that may have room (a request with a delay of its own).
    */
   placeDue(due: number, lava = false): number {
     let step = Math.floor(due / WATER_TICKS);
@@ -2194,7 +2212,7 @@ class Engine implements FluidSim {
       if (!isLavaTick(at)) at += lavaStepDelay(at);
       const near = at <= first;
       if (near) at = first;
-      while ((this.dueIn.get(at / WATER_TICKS) ?? 0) >= this.stepRoom) at += lavaStepDelay(at);
+      while (!this.lavaFits(at / WATER_TICKS)) at += lavaStepDelay(at);
       if (near) this.lavaRoomFrom = at / WATER_TICKS;
       return at;
     }
@@ -2288,7 +2306,7 @@ class Engine implements FluidSim {
     if (lava) this.lavaTurn[h] = 1;
     this.wokenAt[h] = this.wokenOut.size > 0 && this.wokenOut.delete(key) ? this.stepAt : -1;
     this.namedAt[h] = this.namedOut.size > 0 && this.namedOut.delete(key) ? this.stepAt : -1;
-    this.countDue(dueTick, 1);
+    this.countDue(dueTick, 1, lava);
     this.siftUp(at);
     this.heapVer++;
     if (this.markDirty !== null) this.mark(KEY(cx, cz));
@@ -2335,14 +2353,16 @@ class Engine implements FluidSim {
     }
     const at = this.slotOf[h]!;
     if (!lava && this.lavaTurn[h] === 1) {
+      this.countDue(this.due[at]!, -1, true);
       this.lavaTurn[h] = 0;
+      this.countDue(this.due[at]!, 1, false);
       this.heapVer++;
       if (this.markDirty !== null) this.mark(KEY(cx, cz));
     }
     const due = queued && dueTick < this.due[at]! ? this.placeDue(dueTick, lava) : dueTick;
     if (due < this.due[at]!) {
-      this.countDue(this.due[at]!, -1);
-      this.countDue(due, 1);
+      this.countDue(this.due[at]!, -1, this.lavaTurn[h] === 1);
+      this.countDue(due, 1, this.lavaTurn[h] === 1);
       if (due === dueTick) this.setAsked(h, asked);
       else if (asked !== NO_ASK) this.setAsked(h, Math.min(asked, this.asked[h]!));
       else this.setAsked(h, Math.min(this.asked[h]!, dueTick / WATER_TICKS));
@@ -2616,8 +2636,8 @@ class Engine implements FluidSim {
       const ecz = this.hcz[i]!;
       if (!this.inDisc(ecx, ecz)) {
         this.pos.delete(this.hkey[i]!);
+        this.countDue(this.due[i]!, -1, this.lavaTurn[this.hh[i]!] === 1);
         this.freeHandle(this.hh[i]!);
-        this.countDue(this.due[i]!, -1);
         const left = this.due[i]! - this.tickN;
         this.park(ecx, ecz, this.hidx[i]!, left > 0 ? left : 0);
         continue;
@@ -2849,6 +2869,7 @@ class Engine implements FluidSim {
     this.nFree = 0;
     this.nextHandle = 0;
     this.dueIn.clear();
+    this.lavaIn.clear();
     this.roomFrom = 0;
     this.lavaRoomFrom = 0;
     this.asked.fill(NO_ASK);
@@ -2931,14 +2952,15 @@ class Engine implements FluidSim {
     }
     if (ends) {
       const room = this.stepRoom - (this.dueIn.get((t + 1) / WATER_TICKS) ?? 0);
-      if (lava === 0 && n <= room) this.countDue(t + 1, n);
+      if (lava === 0 && n <= room) this.countDue(t + 1, n, false);
       else {
         // Sorted, so that who goes first does not depend on the heap's layout (all are due at t + 1 now: `less` is the
         // order of the asked steps, then of the voxels).
         const order = Array.from(slots.subarray(0, n)).sort((a, b) => (this.less(a, b) ? -1 : 1));
         for (const i of order) {
-          const due = this.placeDue(t + 1, this.lavaTurn[this.hh[i]!] === 1);
-          this.countDue(due, 1);
+          const ofLava = this.lavaTurn[this.hh[i]!] === 1;
+          const due = this.placeDue(t + 1, ofLava);
+          this.countDue(due, 1, ofLava);
           this.due[i] = due;
         }
       }
@@ -3036,24 +3058,43 @@ class Engine implements FluidSim {
    * The most evaluations tick `t` takes: the cap, or in a step of lava's with entries of lava's turn among what is due
    * (the module comment's "Lava's step, spread") what is due in equal parts over the ticks the step has left, `t`
    * included, at least `LAVA_TICK_MIN` and at most the cap. What is due at `t` decides it alone, so a step that is
-   * closed and opened again, or reloaded, goes on as it would have.
+   * closed and opened again, or reloaded, goes on as it would have. With more due than the step has places left, lava
+   * goes first in those kept for it (`lavaFirst`).
    */
   mostOf(t: number): number {
-    if (!this.spreadLava || !isLavaTick(t) || this.size === 0 || this.due[0]! > t) return this.cap;
+    if (!isLavaTick(t) || this.size === 0 || this.due[0]! > t) return this.cap;
     if (this.walk.length < this.size) this.walk = new Int32Array(Math.max(2 * this.walk.length, this.size));
     // The due part of the heap, each slot's due children behind it.
     const slots = this.walk;
     slots[0] = 0;
     let n = 1;
-    let lava = 0;
+    const lava: number[] = [];
     for (let k = 0; k < n; k++) {
       const i = slots[k]!;
-      lava += this.lavaTurn[this.hh[i]!]!;
+      if (this.lavaTurn[this.hh[i]!] === 1) lava.push(i);
       const l = 2 * i + 1;
       if (l < this.size && this.due[l]! <= t) slots[n++] = l;
       if (l + 1 < this.size && this.due[l + 1]! <= t) slots[n++] = l + 1;
     }
-    return lava === 0 ? this.cap : Math.min(this.cap, Math.max(LAVA_MIN, Math.ceil(n / (WATER_TICKS - (t % WATER_TICKS)))));
+    if (lava.length === 0) return this.cap;
+    const left = WATER_TICKS - (t % WATER_TICKS);
+    if (n > left * this.cap) this.lavaFirst(lava);
+    return this.spreadLava ? Math.min(this.cap, Math.max(LAVA_MIN, Math.ceil(n / left))) : this.cap;
+  }
+
+  /**
+   * An over-full step of lava's: of the due entries of lava's turn, at the heap's slots `lava`, a tick's part of the
+   * places kept for them goes before all else, in the heap's order. They get a due tick before every other's, and this
+   * tick pops them all, since the part is at most the cap.
+   */
+  lavaFirst(lava: number[]): void {
+    const first = lava.sort((a, b) => (this.less(a, b) ? -1 : 1)).slice(0, this.keptPlaces / WATER_TICKS).map((i) => this.hh[i]!);
+    for (const h of first) {
+      const at = this.slotOf[h]!;
+      this.due[at] = -1;
+      this.siftUp(at);
+    }
+    this.heapVer++;
   }
 
   /**
@@ -3325,7 +3366,8 @@ class Engine implements FluidSim {
    * (dueTick, column); every due column that may tick having its 3 × 3 ready (the common case) settles it at once. Else
    * the evaluated entries are found exactly: the groups in key order (dueTick, cz, cx), those whose column may tick
    * (`check`, the pops' own memo: the others park unevaluated) counted up to the cap; with entries put off among what
-   * waits (`lateN`) the pops go by asked step first, so every due group counts: more columns prepared, never fewer.
+   * waits (`lateN`) the pops go by asked step first, and in a step of lava's its lava may go first (`lavaFirst`), so then
+   * every due group counts: more columns prepared, never fewer.
    */
   prepareClasses(t: number): boolean {
     if (this.size === 0 || this.due[0]! > t) return false;
@@ -3336,6 +3378,7 @@ class Engine implements FluidSim {
     // The group of the entry walked last (most are its subtree's: the same dueTick and column).
     let lastGk = -1;
     let lastG = -1;
+    let lava = 0;
     // The due part of the heap, by a walk from the root.
     let sp = 0;
     this.walk[sp++] = 0;
@@ -3364,6 +3407,7 @@ class Engine implements FluidSim {
       }
       lastG = g;
       this.groupCount[g]!++;
+      lava += this.lavaTurn[this.hh[i]!]!;
       if (sp + 2 > this.walk.length) { const w2 = new Int32Array(2 * this.walk.length); w2.set(this.walk); this.walk = w2; }
       const l = 2 * i + 1;
       if (l < this.size && this.due[l]! <= t) this.walk[sp++] = l;
@@ -3387,8 +3431,8 @@ class Engine implements FluidSim {
       for (let dz = -1; dz <= 1 && all; dz++) for (let dx = -1; dx <= 1; dx++) if (!cls.ready(cx + dx, cz + dz)) { all = false; break; }
     }
     if (all) return false;
-    // Exactly: the evaluated entries' columns, up to the cap (all, when some were put off).
-    const upTo = this.lateN > 0 ? Infinity : this.cap;
+    // Exactly: the evaluated entries' columns, up to the cap (all, when some were put off or lava may go first).
+    const upTo = this.lateN > 0 || (lava > 0 && isLavaTick(t)) ? Infinity : this.cap;
     let n = 0;
     let evaluated = 0;
     for (let g = 0; g < groups && evaluated < upTo; g++) {

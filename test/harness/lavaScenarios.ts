@@ -5,7 +5,7 @@
  * examples of small lava: `smallLavaOnPlain`, `smallLavaOnStep`, `smallRowOpened` and `smallPoolOverShaft`; and lava
  * beside water (§10): `bucketPair`, `bucketOnPool`, `streamIntoLake` and `contactGroup`, with `contactsLeft`, the lava
  * that could still react; lava over water, `lavaIntoSea`; and a dry voxel that both reach, `lavaBesideStream` and
- * `gapBetween`.
+ * `gapBetween`; and a spring's stream beside water that fills every place of the queue, `floodBesideLava` (§9.7).
  *
  * `LAVA_FIXTURES` are the ones F1 reads (§15; `lavaSim.metric.ts`), each run by `runLava`, and `naturalContact` and
  * `naturalBank` are the lava beside water and the endless pool's bank of the generated world, on `DT1_LAVA_REGION`, that
@@ -348,6 +348,32 @@ export function lavaAndDrying(): SimScenario {
   const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR));
   const pour = (x: number, value: number): SimScenario['edits'][number][number] => ({ x, y: 1, z: 0, op: 'set', value, expect: 0, still: true });
   return { name: 'lavaAndDrying', world, seeds: [], meta: { box: bandOf(world) }, edits: [[pour(-3, WATER_SOURCE), pour(3, LAVA_SOURCE)]] };
+}
+
+/** The channel of `floodBesideLava`: x and z of its box, its first floor's layer; it goes down a block every 2. */
+const FLOODED_CHANNEL = { x0: -60, x1: 60, z0: 40, z1: 56, y: -3 } as const;
+
+/**
+ * A plain of stone, 128 × 128, and under its rock a channel 16 wide that goes down in steps toward +x, a row of lava's
+ * springs at its west end and nothing flowing yet; the springs woken at tick 0. At the same tick the heaviest paste there
+ * is lands on the plain, a cube of 32 of small water (`MAX_STEP_EDITS`): as it falls apart it fills every place of the
+ * queue for thousands of ticks. The two never meet.
+ */
+export function floodBesideLava(): SimScenario {
+  const { x0, x1, z0, z1, y } = FLOODED_CHANNEL;
+  const world = createSimWorld({ x0: -64, y0: -72, z0: -64, w: 128, h: 112, d: 128 }, (layer) => (layer <= 0 ? STONE : AIR));
+  for (let x = x0 + 1; x < x1; x++) {
+    const floor = y - ((x - x0) >> 1);
+    for (const p of voxels([x, floor, z0, x + 1, floor + 2, z1])) world.setBlock(...p, AIR);
+  }
+  const springs = [...voxels([x0, y, z0, x0 + 1, y + 1, z1])];
+  for (const p of springs) world.setFluid(...p, LAVA_SOURCE);
+  world.generate();
+  world.clearFlows();
+  return {
+    name: 'floodBesideLava', world, seeds: springs, meta: { box: [x0, y - ((x1 - x0) >> 1), z0, x1, y + 2, z1] },
+    edits: [[...voxels([-16, 1, -16, 16, 33, 16])].map(([px, py, pz]) => ({ x: px, y: py, z: pz, op: 'set', value: WATER_SOURCE, expect: 0, still: true, tool: true }))],
+  };
 }
 
 /** F1's lava fixtures (SP7e spec §15), each from a fresh world. */

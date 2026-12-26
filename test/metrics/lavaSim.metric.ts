@@ -24,6 +24,9 @@
  * - **F3 with lava** (`.out/F3.lava.json`): 2,000 ticks with no edit over the generated lava, over a dry paste and over an
  *   older save's thin water and lava; and the voxels pending outside what two lava fronts woke (as `fluidSim.metric.ts`'
  *   `ticksOutsideFront`, for both fluids). Each reading is in `.out/F3.lavaRuns.json`.
+ * - **Lava's wait beside a flood** (Task 47; SP7e spec §9.7), only recorded (`.out/F1.lavaWait.json`): the ticks from the
+ *   first of the step a voxel of lava first asked for to its evaluation in one of lava's steps, while a paste's water
+ *   fills every place (`floodBesideLava`). It decides whether places of lava's steps are kept for lava.
  * - **The real place** (`realPlace`): one engine on `DT1_LAVA_REGION`, idle first, then the box round the first contact of
  *   lava and water cut, undone, pasted in the air, undone and redone, and a block broken there. That contact is a small
  *   pool's, with no endless lava in reach, so an endless pool's bank is broken too, for `lavaRestState`.
@@ -32,11 +35,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { MIN_Y } from '../../src/core/constants';
+import { MIN_Y, REVEAL_TICKS_WATER, SIM_MAX_UPDATES } from '../../src/core/constants';
 import { colKey, colKeyCx, colKeyCz, inSimDisc } from '../../src/core/coords';
+import { TICK_INDEX_MASK, tickAge } from '../../src/persist/diffCodec';
 import { NO_ENTRY } from '../../src/sim/diffStore';
+import { createDrainMaps } from '../../src/sim/drainMap';
 import { applyEdits, createEditScratch, generatedAt, type Edit, type EditHooks } from '../../src/sim/edits';
-import { voxelClass, type FluidSim } from '../../src/sim/fluidSim';
+import { createFluidSim, isLavaTick, voxelClass, type FluidSim } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { GATHER_RADIUS } from '../../src/sim/simLimits';
 import { cutBatch, pasteBatch, type Box } from '../../src/ui/world/pasteBatch';
@@ -48,14 +53,14 @@ import { AIR, STONE } from '../../src/world/blocks/index';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { DRY_BASINS, runDry, type DryBasin, type DryRun } from '../harness/dryScenarios';
 import {
-  contactsLeft, generatedOf, LAVA_FIXTURES, LAVA_WINDOW, lavaBreakAndPlug, lavaCutOpen, lavaCutWalled, naturalBank, naturalContact,
-  runLava, smallPoolOpened, touchesWater, voxels,
+  contactsLeft, floodBesideLava, generatedOf, LAVA_FIXTURES, LAVA_WINDOW, lavaBreakAndPlug, lavaCutOpen, lavaCutWalled,
+  naturalBank, naturalContact, runLava, smallPoolOpened, touchesWater, voxels,
 } from '../harness/lavaScenarios';
 import { currentTier, metricTest } from '../harness/metric';
 import { auditRest, type RestAudit } from '../harness/restState';
 import {
-  assertDecoratedReads, DT1_LAVA_REGION, F2_QUICK_FLOOD, finiteEighths, floodRunOf, fluidComponent, frontRun, isWater, lakeRimWide,
-  logDiffs, runFlood, SCENARIO_REST_MAX, shellOf, storeSimRunOf, voxelKey, voxelOfKey,
+  applyScenarioEdit, assertDecoratedReads, DT1_LAVA_REGION, engineWorld, F2_QUICK_FLOOD, finiteEighths, floodRunOf,
+  fluidComponent, frontRun, isWater, lakeRimWide, logDiffs, runFlood, SCENARIO_REST_MAX, shellOf, storeSimRunOf, voxelKey, voxelOfKey,
   type FloodFigures, type FrontRun, type ScenarioRun, type SimScenario, type StoreSimRun,
 } from '../harness/simScenarios';
 import { placeOf } from '../harness/undoRun';
@@ -439,6 +444,58 @@ function fixtureFigures() {
   };
 }
 
+/** Lava's wait beside a flood is read over this many ticks, 60 of lava's steps. */
+const WAIT_TICKS = 1_800;
+/** A water step's ticks, and the evaluations it has room for at the cap. */
+const STEP_TICKS = REVEAL_TICKS_WATER;
+const STEP_PLACES = STEP_TICKS * SIM_MAX_UPDATES;
+
+/**
+ * The waits, in ticks, of `floodBesideLava`'s lava: for each evaluation of a voxel that holds lava in one of lava's
+ * steps, from the first tick of the step it first asked for (`tickAge`, read as the step opens) to its own. With them the
+ * share of the steps that used every place.
+ */
+function lavaWaits(): { readonly waits: number[]; readonly floodAtCap: number } {
+  const { world, seeds, edits, meta: { box: [x0, y0, z0, x1, y1, z1] } } = floodBesideLava();
+  const waits: number[] = [];
+  /** Per voxel of the channel with an entry, the steps it has waited as the step opened. */
+  const waited = new Map<number, number>();
+  let used = 0;
+  const sim = createFluidSim({
+    world: engineWorld(world), classOf: world.classOf, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(),
+    openWater: (x, y, z) => world.openWater(x, y, z), strict: true, drying: null,
+    onEvaluate: (tick, x, y, z) => {
+      used++;
+      if (!isLavaTick(tick) || fluidType(world.value(x, y, z) & 0xFF) !== FLUID_LAVA) return;
+      const steps = waited.get(voxelKey(x, y, z));
+      if (steps === undefined) throw new Error(`lava's wait: (${x}, ${y}, ${z}) runs at tick ${tick} with no entry as its step opened`);
+      waits.push(STEP_TICKS * steps + (tick % STEP_TICKS));
+    },
+  });
+  for (const p of seeds) for (const q of [p, ...around(p)]) sim.schedule(...q);
+  for (const e of edits[0]!) applyScenarioEdit(world, sim, e);
+  let steps = 0;
+  let full = 0;
+  while (sim.simTick < WAIT_TICKS - 1) {
+    if ((sim.simTick + 1) % STEP_TICKS === 0) {
+      waited.clear();
+      for (let cz = z0 >> 4; cz <= (z1 - 1) >> 4; cz++) for (let cx = x0 >> 4; cx <= (x1 - 1) >> 4; cx++) {
+        for (const { packedPos } of sim.ticksOf(cx, cz)) {
+          const i = packedPos & TICK_INDEX_MASK;
+          const [x, y, z] = [16 * cx + (i & 15), (i >> 8) + MIN_Y, 16 * cz + ((i >> 4) & 15)];
+          if (y >= y0 && y < y1) waited.set(voxelKey(x, y, z), tickAge(packedPos));
+        }
+      }
+      used = 0;
+    }
+    sim.tick();
+    if ((sim.simTick + 1) % STEP_TICKS !== 0 || sim.simTick < STEP_TICKS) continue;
+    steps++;
+    if (used === STEP_PLACES) full++;
+  }
+  return { waits: waits.sort((a, b) => a - b), floodAtCap: full / steps };
+}
+
 /** Voxel (x, y, z) of `run`'s store now, −1 where its column is not Published. */
 const valueOf = (run: StoreSimRun) => (x: number, y: number, z: number): number => {
   const b = run.view.store.blockAt(x, y, z);
@@ -739,6 +796,18 @@ else {
       expect(r.outside, r.name).toEqual([far]);
     }
   });
+
+  test('F1 recorded: lava\'s wait beside a flood that holds the cap', () => {
+    const { waits, floodAtCap } = lavaWaits();
+    /** The least wait that a share p of them does not pass. */
+    const at = (p: number): number => waits[Math.ceil(p * waits.length) - 1]!;
+    mkdirSync(OUT_DIR, { recursive: true });
+    writeFileSync(join(OUT_DIR, 'F1.lavaWait.json'), `${JSON.stringify({
+      evaluated: waits.length, p50: at(0.5), p95: at(0.95), max: at(1), floodAtCap,
+    }, null, 2)}\n`);
+    expect(floodAtCap, 'steps that used every place').toBeGreaterThanOrEqual(0.9);
+    expect(waits.length, 'lava evaluations read').toBeGreaterThanOrEqual(200);
+  }, 120_000);
 
   metricTest('F3', ['lavaIdleTicks', 'lavaIdleDiffEntries', 'lavaTicksOutsideFront'], async () => {
     const { population, untouched, dryPaste, olderSave } = await realPlace();
