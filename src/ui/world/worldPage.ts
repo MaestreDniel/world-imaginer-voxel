@@ -600,6 +600,17 @@ function blockRead(store: VoxelStore, x: number, y: number, z: number): number {
   }
 }
 
+/** The value `state << 8 | fluid` at block (x, y, z) read inside a read section; −1 when its column is not Published. */
+export function valueRead(store: Pick<VoxelStore, 'enterRead' | 'exitRead' | 'blockAt' | 'fluidAt'>, x: number, y: number, z: number): number {
+  store.enterRead();
+  try {
+    const b = store.blockAt(x, y, z);
+    return b < 0 ? -1 : ((b << 8) | store.fluidAt(x, y, z)) >>> 0;
+  } finally {
+    store.exitRead();
+  }
+}
+
 /** The raw light byte at block (x, y, z) read inside a read section (`VoxelStore.lightAt`). */
 function lightRead(store: VoxelStore, x: number, y: number, z: number): number {
   store.enterRead();
@@ -1290,7 +1301,8 @@ export function installWorldLock(
  * HUD (one decimal, no yaw) and a saved world's fixed address cannot show (SP5b spec §6.5); it reads the selection tool,
  * the stored clipboard and the ghost, sets the corners (headless Chrome may refuse the pointer lock), pins the ghost and
  * confirms a paste or a move through the page's own path (SP5c spec §10.8); it takes water with the empty bucket through
- * the page's edit path (SP7d spec §9.3).
+ * the page's edit path (SP7d spec §9.3); it cuts or fills a box as one tool step and reads a voxel's whole value (SP7e's
+ * review links, spec §20).
  */
 export interface WiTest {
   /** The session's listeners (`WorldSession.listenerCount`). */
@@ -1338,8 +1350,17 @@ export interface WiTest {
    * §7.7), 0 and 0 for a refusal other than 'permanent'. It never touches the hotbar.
    */
   take(x: number, y: number, z: number): Promise<{ reply: string; takenFluid: number; takenEighths: number }>;
+  /**
+   * One tool step over the box between two corners (SP7e spec §20): `cut` posts the page's own `cutBatch`, `paste` its
+   * `pasteBatch` of a clipboard filled with `value` (`state << 8 | fluid`; a cut ignores it), with the tool's kind: 'ok',
+   * or the refusal (`EditOutcome`'s or the batch's `why`). It uses neither the selection nor the clipboard, and the body
+   * rule of a paste does not apply.
+   */
+  tool(kind: 'cut' | 'paste', from: readonly [number, number, number], to: readonly [number, number, number], value: number): Promise<string>;
   /** The state at block (x, y, z), read inside a read section (`VoxelStore.blockAt`: −1 when its column is not Published). */
   blockAt(x: number, y: number, z: number): number;
+  /** The value `state << 8 | fluid` at block (x, y, z), read as `blockAt` reads; −1 when its column is not Published. */
+  valueAt(x: number, y: number, z: number): number;
   /** Flying or walking (`FlyState.mode`, SP5a spec §3.1). */
   mode(): 'fly' | 'walk';
   /**
@@ -1425,7 +1446,7 @@ export interface WiTest {
 
 /** The parts of the hook the world page supplies once its streaming route runs. */
 export type WiTestPage = Pick<WiTest,
-  'listenerCount' | 'closeOverlay' | 'disposeTool' | 'forceFatal' | 'owner' | 'stale' | 'rd' | 'filled' | 'revealActive' | 'edit' | 'take' | 'blockAt' | 'mode' | 'aim' | 'hotbar' | 'blockHistory'
+  'listenerCount' | 'closeOverlay' | 'disposeTool' | 'forceFatal' | 'owner' | 'stale' | 'rd' | 'filled' | 'revealActive' | 'edit' | 'take' | 'tool' | 'blockAt' | 'valueAt' | 'mode' | 'aim' | 'hotbar' | 'blockHistory'
   | 'lightAt' | 'feet' | 'heightAt' | 'worldId' | 'flushNow' | 'places' | 'modify' | 'worldHash' | 'pose' | 'clock' | 'fov' | 'markOlderGenerator'
   | 'simTicked' | 'simTicks' | SelectionHook>;
 
@@ -1531,6 +1552,29 @@ export function createHookTake(
   };
 }
 
+/**
+ * The hook's `tool` (SP7e spec §20): the box between the two corners read (`copy`, a cut's with the generated values, as
+ * the page's own cut reads it), then one batch posted with the tool's kind: `cutBatch`, or `pasteBatch` of a clipboard of
+ * the box's size filled with `value`. 'ok', or why nothing was posted ('unloaded', the batch's refusal) or accepted.
+ */
+export function createHookTool(
+  copy: (b: Box, generated: boolean) => Promise<Pick<CopiedMsg, 'values' | 'generated'>>,
+  post: (edits: readonly Edit[], tClick?: number, tool?: ToolKind) => Promise<EditOutcome>,
+): WiTest['tool'] {
+  return async (kind, from, to, value) => {
+    const [x0, y0, z0] = [Math.min(from[0], to[0]), Math.min(from[1], to[1]), Math.min(from[2], to[2])];
+    const b: Box = { x0, y0, z0, w: Math.abs(from[0] - to[0]) + 1, h: Math.abs(from[1] - to[1]) + 1, d: Math.abs(from[2] - to[2]) + 1 };
+    const r = await copy(b, kind === 'cut');
+    if (r.values === null || (kind === 'cut' && r.generated === null)) return 'unloaded';
+    const edits = kind === 'cut'
+      ? cutBatch(b, r.values, r.generated!)
+      : pasteBatch({ w: b.w, h: b.h, d: b.d, values: new Uint32Array(b.w * b.h * b.d).fill(value) }, 0, b, r.values);
+    if (!Array.isArray(edits)) return edits.why;
+    const out = await post(edits, undefined, kind);
+    return out.ok ? 'ok' : out.why;
+  };
+}
+
 /** The smoke's clipboard hash (`WiTest.clipboard`): `hex64` of FNV-1a 64 over the values, each as 4 bytes little-endian. */
 export function clipboardHash(values: Uint32Array): string {
   const h = createFnv64();
@@ -1625,7 +1669,9 @@ export function installWiTest(win: TimerHost & { __wiTest?: WiTest }): WiTestIns
     lastLanding: () => landing,
     edit: (x, y, z, state, fluid) => attached().edit(x, y, z, state, fluid),
     take: (x, y, z) => attached().take(x, y, z),
+    tool: (kind, from, to, value) => attached().tool(kind, from, to, value),
     blockAt: (x, y, z) => attached().blockAt(x, y, z),
+    valueAt: (x, y, z) => attached().valueAt(x, y, z),
     mode: () => attached().mode(),
     aim: () => attached().aim(),
     hotbar: () => attached().hotbar(),
@@ -6482,7 +6528,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       revealActive: () => reveal.active,
       edit: createHookEdit(actionPost, (x, y, z) => voxelValue(store, x, y, z)),
       take: createHookTake(actionPost, (x, y, z) => voxelValue(store, x, y, z)),
+      tool: createHookTool((b, generated) => simClient!.copy(b, generated), actionPost),
       blockAt: (x, y, z) => blockRead(store, x, y, z),
+      valueAt: (x, y, z) => valueRead(store, x, y, z),
       // The build and walk steps' reads (SP5a spec §6.4); the aim is created below, before the first frame.
       mode: () => fly.mode,
       aim: () => {

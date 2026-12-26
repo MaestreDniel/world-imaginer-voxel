@@ -227,10 +227,16 @@
  * SP7f's (`SP7F_SHOTS`, SP7f spec §12, 1400 × 900) follow them through the same `linkShots` at `sp7fShotQuery`
  * (`SP7F_ACTIONS`, `SP7F_SEQUENCES`: `seam` 0 and 30 s, `bigRim` 0, 25 and 60 s, `floatingBreak` 0 and 60 s,
  * `springFall` 5, 25 and 45 s, one shot at each other link); all are committed, in `assets/sp7f/`.
+ * SP7e's review links (`SP7E_SHOTS`, SP7e spec §20, 1400 × 900) come last through the same `linkShots` at
+ * `sp7eShotQuery`: their actions also cut or fill a box as one tool step (`__wiTest.tool`) and undo it (Ctrl+Z), and
+ * each link has readings that must hold (`SP7E_READINGS`): voxels, counts, a box as it was before, and what a current
+ * does to the feet (that one under the pointer lock: "not tested here" when headless Chrome does not grant it). Their
+ * pictures are committed in `assets/sp7e/`. `--links sp7e` runs these links and readings alone, with or without
+ * --shots, and no other step: the whole `--shots` run no longer fits in 6 GB.
  * Every command to a page is bounded (`guardedCdp`, SP6a ruling R16): a page-side wait by its own time plus a minute,
  * any other command by 5 minutes, and every command in flight fails at once when the page's renderer crashes
  * (`Inspector.targetCrashed`), so a dead renderer fails its step with a message instead of hanging the smoke.
- * Options: --skip-build, --profile-dir DIR, --shots DIR. The exit code is 0 only when every check passes.
+ * Options: --skip-build, --profile-dir DIR, --shots DIR, --links sp7e. The exit code is 0 only when every check passes.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -2248,6 +2254,267 @@ export function sp7fShotFile(pose: Sp7fPoseId, t: number | null): string {
 /** SP7f's review shots (spec §12, 1400 × 900, committed in `assets/sp7f/`), per link in order: its sequence, else one. */
 export const SP7F_SHOTS: readonly string[] = SP7F_POSE_IDS.flatMap((id) => (SP7F_SEQUENCES[id] ?? [null]).map((t) => sp7fShotFile(id, t)));
 
+// ---------------------------------------------------------------- SP7e's review links, their readings and shots (SP7e spec §20)
+
+/**
+ * SP7e's review poses at seed '42' (spec §20), each on its own profile, committed as
+ * `docs/superpowers/specs/assets/sp7e/water.examples.json` (each pose with its action, the generated world's `seen` at
+ * each action's voxel, its readings, its sequence and a note for doing it by hand; a unit test keeps them equal to it).
+ * The scans were scratch, never committed; the file records each one's rule and candidates:
+ * - `slopePaste`: SP7d's `springFall` pose, facing the box: 4 × 3 × 4 of water pasted on the hill's ledge, then undone;
+ * - `seaCut`: a 6 × 6 × 6 box of an arm of the sea 7 deep, with a block to mark on at each end (over the open sea the
+ *   selection's ray, which passes through water, finds none within its reach);
+ * - `seaRoom`: the same water, the eye inside the room that the action builds on its bed;
+ * - `torchCorridor`: near `wallFront5`, a corridor dug beside a permanent stream; its rule finds nothing that floods
+ *   within 24 blocks of that pose, so this is the nearest stream voxel that does;
+ * - `bucketShore`: the nearest bank to the big rim (−1408, 33, 1526) at a lake over 1,000 voxels: the rim's own lake fills
+ *   its cave to the roof and has no shore;
+ * - `bucketFill`: Task 7's shore, the eye 3 blocks further back so that the sea and the land are both in view;
+ * - `currentStream`, `currentFall`, `currentRiver`: the eye 1.62 above the feet, which F puts under it.
+ */
+export const SP7E_POSES = {
+  slopePaste: { x: -632, y: 99.5, z: -100, yaw: 291, pitch: -14.1, profile: 'amplified' },
+  seaCut: { x: -918, y: 65.62, z: -912, yaw: 110, pitch: -25.6, profile: 'default' },
+  seaRoom: { x: -910, y: 57.62, z: -909, yaw: 345.4, pitch: -6.8, profile: 'default' },
+  torchCorridor: { x: -130, y: 97.1, z: -2, yaw: 265.9, pitch: -5.7, profile: 'cave_heavy' },
+  bucketShore: { x: -1412, y: 24.5, z: 1462, yaw: 135, pitch: -34.5, profile: 'default' },
+  bucketFill: { x: -945, y: 66.62, z: -940, yaw: 189.5, pitch: -23.3, profile: 'default' },
+  currentStream: { x: -654, y: 65.62, z: -113, yaw: 215, pitch: -25, profile: 'amplified' },
+  currentFall: { x: -652.5, y: 103.62, z: -112.5, yaw: 60, pitch: -50, profile: 'amplified' },
+  currentRiver: { x: 61, y: 63.62, z: 464, yaw: 85.6, pitch: 5, profile: 'default' },
+} as const satisfies Record<string, CaveExamplePose & { readonly profile: Sp7aProfile }>;
+export type Sp7ePoseId = keyof typeof SP7E_POSES;
+/** The SP7e poses in the file's order. */
+export const SP7E_POSE_IDS = Object.keys(SP7E_POSES) as readonly Sp7ePoseId[];
+
+/**
+ * One action of an SP7e link: `Sp7dAction`'s, or with `tool` one tool step over the box `at` … `to` (`__wiTest.tool`: a
+ * cut, or a paste of the action's `state` and `fluid` in every cell), or with `undo` Ctrl+Z (`at` the corner of what it
+ * undoes, `state` and `fluid` unused).
+ */
+export interface Sp7eAction extends Sp7dAction { readonly tool?: 'cut' | 'paste'; readonly to?: readonly [number, number, number]; readonly undo?: true }
+
+/** What must hold at a link, `atS` simulated seconds after its first action (spec §20). `smallWater` and `smallLava` carry bit 7. */
+export type Sp7eReading = { readonly atS: number } & (
+  | { readonly kind: 'voxel'; readonly at: readonly [number, number, number]; readonly is: 'dry' | 'water' | 'lava' | { readonly state: number } }
+  | {
+    readonly kind: 'count'; readonly from: readonly [number, number, number]; readonly to: readonly [number, number, number];
+    readonly of: 'water' | 'smallWater' | 'lava' | 'smallLava' | { readonly state: number }; readonly min: number; readonly max: number;
+  }
+  /** Equal to the values read before the first action. */
+  | { readonly kind: 'asBefore'; readonly from: readonly [number, number, number]; readonly to: readonly [number, number, number] }
+  /**
+   * Walking, no key, over 3 s. 'sideways': at least 0.5 blocks along the ground. 'no': under 0.05 in every direction.
+   * 'down': sinks more than 3.6 blocks and less than 8, in the water all the time (1.9 a second with the push, 0.5 without).
+   */
+  | { readonly kind: 'feet'; readonly moves: 'sideways' | 'down' | 'no' });
+
+/** Each link's action (spec §20), in order, through the page's edit path, its cut and paste, and its undo. */
+export const SP7E_ACTIONS: Readonly<Record<Sp7ePoseId, readonly Sp7eAction[]>> = {
+  slopePaste: [
+    { at: [-660, 91, -112], state: SMOKE_STATE.air, fluid: SMOKE_WATER_SOURCE, afterS: 0, tool: 'paste', to: [-657, 93, -109] },
+    { at: [-660, 91, -112], state: SMOKE_STATE.air, fluid: 0, afterS: 10, undo: true },
+  ],
+  seaCut: [{ at: [-910, 57, -911], state: SMOKE_STATE.air, fluid: 0, afterS: 0, tool: 'cut', to: [-905, 62, -906] }],
+  seaRoom: [
+    { at: [-914, 55, -914], state: SMOKE_STATE.stone, fluid: 0, afterS: 0, tool: 'paste', to: [-908, 59, -908] },
+    { at: [-913, 56, -913], state: SMOKE_STATE.air, fluid: 0, afterS: 0, tool: 'cut', to: [-909, 58, -909] },
+    { at: [-912, 56, -912], state: SMOKE_STATE.torch, fluid: 0, afterS: 0 },
+    { at: [-912, 56, -912], state: SMOKE_STATE.air, fluid: 0, afterS: 5 },
+    { at: [-911, 57, -914], state: SMOKE_STATE.air, fluid: 0, afterS: 15 },
+  ],
+  torchCorridor: [
+    { at: [-134, 96, -2], state: SMOKE_STATE.air, fluid: 0, afterS: 0, tool: 'cut', to: [-140, 97, -2] },
+    { at: [-135, 96, -2], state: SMOKE_STATE.torch, fluid: 0, afterS: 0 },
+    { at: [-136, 96, -2], state: SMOKE_STATE.torch, fluid: 0, afterS: 0 },
+    { at: [-137, 96, -2], state: SMOKE_STATE.torch, fluid: 0, afterS: 0 },
+    { at: [-138, 96, -2], state: SMOKE_STATE.torch, fluid: 0, afterS: 0 },
+    { at: [-139, 96, -2], state: SMOKE_STATE.torch, fluid: 0, afterS: 0 },
+    { at: [-133, 96, -2], state: SMOKE_STATE.air, fluid: 0, afterS: 5 },
+  ],
+  bucketShore: [
+    { at: [-1409, 21, 1465], state: SMOKE_STATE.air, fluid: SMOKE_FULL_BUCKET, afterS: 0 },
+    { at: [-1409, 21, 1465], state: SMOKE_STATE.air, fluid: 0, afterS: 3, take: true },
+  ],
+  bucketFill: [
+    { at: [-950, 63, -934], state: SMOKE_STATE.air, fluid: 0, afterS: 0, take: true },
+    { at: [-943, 65, -934], state: SMOKE_STATE.air, fluid: SMOKE_FULL_BUCKET, afterS: 2 },
+    { at: [-943, 65, -934], state: SMOKE_STATE.air, fluid: 0, afterS: 4, take: true },
+  ],
+  currentStream: [],
+  currentFall: [],
+  currentRiver: [],
+};
+
+/** What must hold at each link (spec §20). A red one is a bug or a wrong place: it is never edited to match. */
+export const SP7E_READINGS: Readonly<Record<Sp7ePoseId, readonly Sp7eReading[]>> = {
+  slopePaste: [
+    { atS: 9, kind: 'count', from: [-664, 64, -116], to: [-654, 90, -104], of: 'smallWater', min: 1, max: 3861 },
+    { atS: 20, kind: 'asBefore', from: [-660, 91, -112], to: [-657, 93, -109] },
+  ],
+  seaCut: [
+    { atS: 1, kind: 'count', from: [-910, 57, -911], to: [-905, 62, -906], of: 'water', min: 0, max: 215 },
+    { atS: 60, kind: 'count', from: [-910, 57, -911], to: [-905, 62, -906], of: 'water', min: 216, max: 216 },
+  ],
+  seaRoom: [
+    { atS: 14, kind: 'count', from: [-913, 56, -913], to: [-909, 58, -909], of: 'water', min: 0, max: 0 },
+    { atS: 30, kind: 'count', from: [-913, 56, -913], to: [-909, 58, -909], of: 'water', min: 1, max: 75 },
+  ],
+  torchCorridor: [
+    { atS: 4, kind: 'count', from: [-140, 96, -2], to: [-134, 97, -2], of: { state: SMOKE_STATE.torch }, min: 5, max: 5 },
+    { atS: 4, kind: 'count', from: [-140, 96, -2], to: [-134, 97, -2], of: 'water', min: 0, max: 0 },
+    { atS: 15, kind: 'count', from: [-140, 96, -2], to: [-134, 97, -2], of: { state: SMOKE_STATE.torch }, min: 0, max: 0 },
+    { atS: 15, kind: 'count', from: [-140, 96, -2], to: [-134, 97, -2], of: 'water', min: 1, max: 14 },
+  ],
+  bucketShore: [{ atS: 45, kind: 'count', from: [-1417, 13, 1457], to: [-1401, 29, 1473], of: 'smallWater', min: 0, max: 0 }],
+  bucketFill: [
+    { atS: 3, kind: 'voxel', at: [-943, 65, -934], is: 'water' },
+    { atS: 5, kind: 'asBefore', from: [-950, 63, -934], to: [-950, 63, -934] },
+    { atS: 5, kind: 'voxel', at: [-943, 65, -934], is: 'dry' },
+  ],
+  currentStream: [{ atS: 0, kind: 'feet', moves: 'sideways' }],
+  currentFall: [{ atS: 0, kind: 'feet', moves: 'down' }],
+  currentRiver: [{ atS: 0, kind: 'feet', moves: 'no' }],
+};
+
+/**
+ * Where an SP7e link puts its eye: `SP7A_AT`'s rule on the eye's voxel, on the pose's own profile (`uiSmoke.test.ts`
+ * computes each with `terrainSolidAt`).
+ */
+export const SP7E_AT = {
+  slopePaste: [-632, -100],
+  seaCut: [-918, -912],
+  seaRoom: [-910, -909],
+  torchCorridor: [-130, -2],
+  bucketShore: [-1412, 1462],
+  bucketFill: [-945, -940],
+  currentStream: [-654, -113],
+  currentFall: [-653, -112],
+  currentRiver: [61, 464],
+} as const satisfies Record<Sp7ePoseId, readonly [number, number]>;
+
+/**
+ * The seconds after a link's first action at which its shots are taken: one before the action's effect and one at each
+ * reading's time, and `torchCorridor`'s three as the water runs in. The `current` links have none: one shot.
+ */
+export const SP7E_SEQUENCES: Readonly<Partial<Record<Sp7ePoseId, readonly number[]>>> = {
+  slopePaste: [0, 9, 20],
+  seaCut: [0, 1, 60],
+  seaRoom: [4, 14, 30],
+  torchCorridor: [4, 5.5, 6, 7, 15],
+  bucketShore: [0, 45],
+  bucketFill: [0, 3, 5],
+};
+
+/** The links shot with night vision: those under rock or inside the room. */
+export const SP7E_NIGHT_VISION: readonly Sp7ePoseId[] = ['seaRoom', 'torchCorridor', 'bucketShore', 'currentStream'];
+
+/** An SP7e review pose as its link opens it: its eye at its corner (`SP7E_AT`), its profile. */
+export function sp7ePose(id: Sp7ePoseId): CaveExamplePose & { readonly profile: Sp7aProfile } {
+  return { ...SP7E_POSES[id], at: SP7E_AT[id] };
+}
+
+/** An SP7e review link as the spec's §20 lists it: its pose on its profile's world, in flight at `SHOT_RD`. */
+export function sp7eLink(id: Sp7ePoseId): string {
+  const pose = sp7ePose(id);
+  return `/${caveQuery(pose, `&rd=${SHOT_RD}`, profileHash(pose.profile))}`;
+}
+
+/** The query of an SP7e link's page in the smoke: the link's place at SHOT_RD on batch with the hook, in the capture mode (`shot=1`). */
+export function sp7eShotQuery(id: Sp7ePoseId): string {
+  const pose = sp7ePose(id);
+  return caveQuery(pose, `&rd=${SHOT_RD}&renderer=batch&wiTest=1&shot=1`, profileHash(pose.profile));
+}
+
+/** A shot's file, `sp7fShotFile`'s rule: `review-<link in kebab case>[-<t>s].png` (`review-torch-corridor-5.5s.png`). */
+export function sp7eShotFile(pose: Sp7ePoseId, t: number | null): string {
+  return `review-${pose.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}${t === null ? '' : `-${t}s`}.png`;
+}
+
+/** SP7e's review shots (spec §20, 1400 × 900, committed in `assets/sp7e/`), per link in order: its sequence, else one. */
+export const SP7E_SHOTS: readonly string[] = SP7E_POSE_IDS.flatMap((id) => (SP7E_SEQUENCES[id] ?? [null]).map((t) => sp7eShotFile(id, t)));
+
+/** The voxels a reading reads: its one, or its box's, y ascending, then z, then x; none for `feet`. */
+export function readingVoxels(r: Sp7eReading): Array<[number, number, number]> {
+  if (r.kind === 'feet') return [];
+  const [from, to] = r.kind === 'voxel' ? [r.at, r.at] : [r.from, r.to];
+  const out: Array<[number, number, number]> = [];
+  for (let y = from[1]; y <= to[1]; y++) for (let z = from[2]; z <= to[2]; z++) for (let x = from[0]; x <= to[0]; x++) out.push([x, y, z]);
+  return out;
+}
+
+/** Whether value `v` (`state << 8 | fluid`; −1 off the loaded area, which is nothing) is what a reading names; small fluid is its bit 7. */
+function valueIs(v: number, what: 'dry' | 'water' | 'smallWater' | 'lava' | 'smallLava' | { readonly state: number }): boolean {
+  if (v < 0) return false;
+  if (typeof what === 'object') return v >>> 8 === what.state;
+  const type = (v >> 4) & 3;
+  switch (what) {
+    case 'dry': return type === 0;
+    case 'water': return type === 1;
+    case 'smallWater': return type === 1 && (v & 128) !== 0;
+    case 'lava': return type === 2;
+    case 'smallLava': return type === 2 && (v & 128) !== 0;
+  }
+}
+
+const voxelText = (v: readonly number[]): string => `(${v.join(', ')})`;
+const valueText = (v: number): string => (v < 0 ? 'not loaded' : `state ${v >>> 8} fluid ${v & 0xFF}`);
+
+/** What a reading asks, as the smoke prints it. */
+export function readingText(r: Sp7eReading): string {
+  switch (r.kind) {
+    case 'voxel': return `${voxelText(r.at)} is ${typeof r.is === 'object' ? `state ${r.is.state}` : r.is}`;
+    case 'count': return `${r.min === r.max ? r.min : `${r.min} … ${r.max}`} ${typeof r.of === 'object' ? `of state ${r.of.state}` : r.of} in ${voxelText(r.from)} … ${voxelText(r.to)}`;
+    case 'asBefore': return `${voxelText(r.from)} … ${voxelText(r.to)} as before the first action`;
+    case 'feet': return r.moves === 'no' ? 'the feet stay' : `the feet are carried ${r.moves}`;
+  }
+}
+
+/**
+ * Whether a reading of voxels holds for `values` (`readingVoxels`' order), and what was read. A voxel off the loaded area
+ * fails every kind; `before` are the values `asBefore` compares with.
+ */
+export function readingHolds(r: Exclude<Sp7eReading, { readonly kind: 'feet' }>, values: readonly number[], before: readonly number[] = []): { readonly ok: boolean; readonly read: string } {
+  const voxels = readingVoxels(r);
+  const lost = values.filter((v) => v < 0).length;
+  if (lost > 0 || values.length !== voxels.length) return { ok: false, read: `${lost} of ${voxels.length} voxels not loaded` };
+  /** The first voxels of a list, so a red reading names where. */
+  const list = (at: readonly number[]): string => (at.length === 0 ? '' : `: ${at.slice(0, 6).map((i) => `${voxelText(voxels[i]!)} ${valueText(values[i]!)}`).join('; ')}${at.length > 6 ? '; …' : ''}`);
+  if (r.kind === 'voxel') return { ok: valueIs(values[0]!, r.is), read: valueText(values[0]!) };
+  if (r.kind === 'count') {
+    const at = values.flatMap((v, i) => (valueIs(v, r.of) ? [i] : []));
+    const ok = at.length >= r.min && at.length <= r.max;
+    return { ok, read: `${at.length} of ${values.length}${ok ? '' : list(at)}` };
+  }
+  const changed = values.flatMap((v, i) => (v === before[i] ? [] : [i]));
+  return { ok: changed.length === 0, read: `${changed.length} of ${values.length} changed${list(changed)}` };
+}
+
+/** How long a `feet` reading walks (s of the walk's own clock), and how long it may take on the wall clock (ms). */
+export const FEET_READ_S = 3;
+export const FEET_WAIT_MS = 120_000;
+/** How long an undone step may take to leave the history (ms). */
+export const UNDO_LINK_MS = 10_000;
+
+/** What the page saw of the feet over a `feet` reading: where from and to, the largest move per axis, in water at every frame. */
+export interface FeetTrack {
+  readonly seconds: number;
+  readonly start: readonly number[];
+  readonly end: readonly number[];
+  readonly max: readonly number[];
+  readonly wet: boolean;
+}
+
+/** Whether the feet moved as a `feet` reading says (`Sp7eReading`'s bounds), and what was read. */
+export function feetReading(moves: 'sideways' | 'down' | 'no', t: FeetTrack): { readonly ok: boolean; readonly read: string } {
+  const [dx, dy, dz] = [t.end[0]! - t.start[0]!, t.end[1]! - t.start[1]!, t.end[2]! - t.start[2]!];
+  const along = Math.hypot(dx, dz);
+  const ok = moves === 'sideways' ? along >= 0.5
+    : moves === 'down' ? -dy > 3.6 && -dy < 8 && t.wet
+      : t.max.every((d) => d < 0.05);
+  return { ok, read: `(${dx.toFixed(2)}, ${dy.toFixed(2)}, ${dz.toFixed(2)}) in ${t.seconds.toFixed(2)} s, ${along.toFixed(2)} along the ground, ${t.wet ? 'in water all the time' : 'not in water all the time'}` };
+}
+
 /**
  * The HUD's sim line (SP7c spec §12.4, D13; `simLine` in `src/ui/hud.ts`): "sim 20.0 TPS · tick p95 1.2 ms · 340 upd"
  * with " · +n deferred" while the cap holds work back, or, the figures cut, "sim · +n deferred"; never a bare "sim"
@@ -2305,6 +2572,21 @@ export async function simSecondsAt(
     await clock.sleep(SHOT_POLL_MS);
     ticks = await read();
   }
+}
+
+/**
+ * Waits out what `simSecondsAt` jumped (SP7e's links): after a jump at rest `s` seconds is still ahead on the wall clock,
+ * and thin small water dries by timers no tick counts (SP7e spec §7), so a reading at the jump would come too early.
+ * `skipped0` is `state.skipped` before that wait; of the seconds it grew by, `SHOT_QUIET_MS` have passed already and the
+ * rest is slept. The ticks run meanwhile are the same seconds, so the clock is then set to read `s`.
+ */
+export async function waitOutRest(
+  read: () => Promise<number>, state: SimClockState, s: number, skipped0: number,
+  clock: { sleep(ms: number): Promise<void> } = { sleep },
+): Promise<void> {
+  const owed = 1000 * (state.skipped - skipped0) - SHOT_QUIET_MS;
+  if (owed > 0) await clock.sleep(owed);
+  state.skipped = s - ((await read()) - state.base) / SHOT_TPS;
 }
 
 // ---------------------------------------------------------------- the reveal step (SP7b spec §8, §13.6, §19)
@@ -2908,12 +3190,19 @@ export interface SmokeArgs {
   readonly profileDir: string | null;
   /** Where the spec §12 screenshots go; null: none. */
   readonly shots: string | null;
+  /** The one set of review links to run in place of every step (`--links sp7e`); null: the whole smoke. */
+  readonly links: LinkSetName | null;
 }
+
+/** The sets of review links `--links` runs alone. */
+export const LINK_SET_NAMES = ['sp7e'] as const;
+export type LinkSetName = (typeof LINK_SET_NAMES)[number];
 
 export function parseArgs(argv: readonly string[]): SmokeArgs {
   let build = true;
   let profileDir: string | null = null;
   let shots: string | null = null;
+  let links: LinkSetName | null = null;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const value = (): string => {
@@ -2924,9 +3213,13 @@ export function parseArgs(argv: readonly string[]): SmokeArgs {
     if (a === '--skip-build') build = false;
     else if (a === '--profile-dir') profileDir = value();
     else if (a === '--shots') shots = value();
-    else throw new Error(`unknown argument ${a}`);
+    else if (a === '--links') {
+      const v = value();
+      links = LINK_SET_NAMES.find((n) => n === v) ?? null;
+      if (links === null) throw new Error(`--links takes ${LINK_SET_NAMES.join(' or ')}, not ${v}`);
+    } else throw new Error(`unknown argument ${a}`);
   }
-  return { build, profileDir, shots };
+  return { build, profileDir, shots, links };
 }
 
 // ---------------------------------------------------------------- the page side (sent as source text)
@@ -7877,15 +8170,27 @@ async function simShots(t: Smoke): Promise<void> {
   }
 }
 
+/** Ctrl+Z on the world's page: 'ok' once the block history has one step fewer to undo, else why not. */
+async function undoLinkStep(p: Page): Promise<string> {
+  const { size } = await hookHistory(p);
+  if (size === 0) return 'nothing to undo';
+  await p.blur();
+  await p.undoKey();
+  return p.until(`__wiTest.blockHistory().size === ${size - 1}`, 'the undone step', UNDO_LINK_MS).then(() => 'ok', () => 'not undone');
+}
+
 /**
- * The edits of `actions` with `afterS` in [from, to) replayed through the hook (an SP7d or SP7f link's), each once the
- * link's simulated clock reads its `afterS` (`simSecondsAt`): a take through `__wiTest.take`, any other edit through
- * `__wiTest.edit`; the replies ('the sim too slow' for one whose wait gave up).
+ * The edits of `actions` with `afterS` in [from, to) replayed through the hook (an SP7d, SP7f or SP7e link's), each once
+ * the link's simulated clock reads its `afterS` (`simSecondsAt`): a tool's box through `__wiTest.tool`, an undo by
+ * Ctrl+Z, a take through `__wiTest.take`, any other edit through `__wiTest.edit`; the replies ('the sim too slow' for
+ * one whose wait gave up).
  */
-async function linkActions(p: Page, actions: readonly Sp7dAction[], sim: SimClockState, from: number, to: number): Promise<string[]> {
+async function linkActions(p: Page, actions: readonly Sp7eAction[], sim: SimClockState, from: number, to: number): Promise<string[]> {
   const out: string[] = [];
   for (const a of actions.filter((x) => x.afterS >= from && x.afterS < to)) {
     if ((await simSecondsAt(simTicksOf(p), sim, a.afterS)) === null) out.push('the sim too slow');
+    else if (a.tool !== undefined) out.push(await p.eval<string>(`__wiTest.tool('${a.tool}', ${JSON.stringify(a.at)}, ${JSON.stringify(a.to ?? a.at)}, ${(a.state << 8) | a.fluid})`));
+    else if (a.undo === true) out.push(await undoLinkStep(p));
     else if (a.take === true) out.push((await p.eval<{ reply: string }>(`__wiTest.take(${a.at.join(', ')})`)).reply);
     else out.push(await p.eval<string>(`__wiTest.edit(${a.at.join(', ')}, ${a.state}, ${a.fluid})`));
   }
@@ -7893,9 +8198,9 @@ async function linkActions(p: Page, actions: readonly Sp7dAction[], sim: SimCloc
 }
 
 /**
- * The replies an SP7d link's actions expect (spec §12.1, D4): 'ok', but a take aimed at a voxel no earlier edit of the
- * link put water into is a take on generated water, and every generated body SP7d's links take from is permanent, so it
- * is refused `'permanent'` (`bucketPlain`'s take on the lake).
+ * The replies a link's actions expect (SP7d spec §12.1, D4): 'ok', but a take aimed at a voxel no earlier edit of the
+ * link put water into is a take on generated water, and every generated body the links take from is permanent, so it
+ * is refused `'permanent'` (`bucketPlain`'s take on the lake, `bucketFill`'s from the sea).
  */
 function sp7dReplies(actions: readonly Sp7dAction[]): string[] {
   const poured = new Set<string>();
@@ -7910,15 +8215,17 @@ function sp7dReplies(actions: readonly Sp7dAction[]): string[] {
 }
 
 /**
- * A set of review links `linkShots` shoots (SP7d's, SP7f's): the checks' label, the links in order, each link's shot
- * page, action, sequence and file, and the links shot with night vision.
+ * A set of review links `linkShots` shoots (SP7d's, SP7f's, SP7e's): the checks' label, the links in order, each link's
+ * shot page, action, sequence and file, the links shot with night vision and, for a set that has them, its readings.
  */
 interface LinkShotSet<Id extends string> {
   readonly label: string;
   readonly ids: readonly Id[];
   readonly query: (id: Id) => string;
-  readonly actions: Readonly<Record<Id, readonly Sp7dAction[]>>;
+  readonly actions: Readonly<Record<Id, readonly Sp7eAction[]>>;
   readonly sequences: Readonly<Partial<Record<Id, readonly number[]>>>;
+  /** What must hold at each link, checked at its simulated second (SP7e spec §20). */
+  readonly readings?: Readonly<Record<Id, readonly Sp7eReading[]>>;
   readonly nightVision: readonly Id[];
   readonly file: (id: Id, t: number | null) => string;
   /** How long a link waits for its reveals to end (ms). */
@@ -7937,6 +8244,105 @@ const SP7F_LINK_SET: LinkShotSet<Sp7fPoseId> = {
   nightVision: SP7F_NIGHT_VISION, file: sp7fShotFile, revealsIdleMs: SP7F_REVEALS_IDLE_MS,
 };
 
+/** SP7e's review links as `linkShots` runs them (SP7e spec §20): each with its readings. */
+const SP7E_LINK_SET: LinkShotSet<Sp7ePoseId> = {
+  label: 'SP7e links', ids: SP7E_POSE_IDS, query: sp7eShotQuery, actions: SP7E_ACTIONS, sequences: SP7E_SEQUENCES, readings: SP7E_READINGS,
+  nightVision: SP7E_NIGHT_VISION, file: sp7eShotFile, revealsIdleMs: SP7F_REVEALS_IDLE_MS,
+};
+
+/** The values (`state << 8 | fluid`, −1 off the loaded area) of a reading's voxels now, in `readingVoxels`' order. */
+const readVoxels = (p: Page, reading: Sp7eReading): Promise<number[]> =>
+  p.eval<number[]>(`${JSON.stringify(readingVoxels(reading))}.map(([x, y, z]) => __wiTest.valueAt(x, y, z))`);
+
+/** What the page read by itself when a reading's second came: the ticks since the link's first action, and the values. */
+interface TakenReading { readonly ticks: number; readonly values: readonly number[] }
+
+/**
+ * Has the page take each reading's values by itself once the sim's posts have carried its ticks since `base`: a shot
+ * between the clock and the reading costs about a second here, and a cut in the sea is full again 1.25 s after it. A
+ * reading the clock reaches by a rest is not taken so (its ticks never come) and is read when the clock gets there.
+ */
+export async function watchReadings(p: Pick<Page, 'eval'>, readings: readonly Sp7eReading[], base: number): Promise<void> {
+  const due = readings.map((r) => ({ ticks: r.atS * SHOT_TPS, voxels: r.kind === 'feet' ? null : readingVoxels(r) }));
+  await p.eval(`(() => {
+    const due = ${JSON.stringify(due)};
+    const taken = due.map(() => null);
+    window.__wiReadings = taken;
+    const timer = setInterval(() => {
+      const ticks = __wiTest.simTicks() - ${base};
+      due.forEach((d, i) => {
+        if (taken[i] === null && d.voxels !== null && ticks >= d.ticks) taken[i] = { ticks, values: d.voxels.map(([x, y, z]) => __wiTest.valueAt(x, y, z)) };
+      });
+      if (due.every((d, i) => d.voxels === null || taken[i] !== null)) clearInterval(timer);
+    }, 10);
+    return true;
+  })()`);
+}
+
+/**
+ * A `feet` reading's walk (SP7e spec §8, §20): the pointer lock taken as the `walk` step takes it (without it no current
+ * pushes), the reveals ended (water that has not come yet pushes nobody), then F puts the feet under the eye the link
+ * opened at and `FEET_READ_S` of the walk's own clock pass with no key held: each frame's time up to 0.25 s, which is what
+ * the walk takes of it, since SwiftShader's frames may take longer. Null when headless Chrome did not grant the lock.
+ */
+async function feetTrack(t: Smoke, what: string, revealsIdleMs: number): Promise<FeetTrack | null> {
+  const p = t.page;
+  if (!(await takeLock(p))) return null;
+  if (!(await holds(t, REVEALS_IDLE, `${what}: no reveal is running`, revealsIdleMs, () => p.eval('__wiTest.revealActive()')))) return null;
+  await p.eval(`(() => {
+    const wetAt = (f) => {
+      for (const x of [f.x - 0.29, f.x + 0.29]) for (const z of [f.z - 0.29, f.z + 0.29]) for (const y of [f.y, f.y + 0.9, f.y + 1.79]) {
+        if (((__wiTest.valueAt(Math.floor(x), Math.floor(y), Math.floor(z)) >> 4) & 3) === 1) return true;
+      }
+      return false;
+    };
+    const s = { seconds: 0, start: null, end: null, max: [0, 0, 0], wet: true, locked: true };
+    window.__wiFeet = s;
+    let last = 0;
+    const track = (now) => {
+      const f = __wiTest.feet();
+      if (f !== null) {
+        const at = [f.x, f.y, f.z];
+        if (s.start === null) s.start = at;
+        else s.seconds += Math.min((now - last) / 1000, 0.25);
+        s.end = at;
+        for (let i = 0; i < 3; i++) s.max[i] = Math.max(s.max[i], Math.abs(at[i] - s.start[i]));
+        s.wet = s.wet && wetAt(f);
+        s.locked = s.locked && (${LOCKED});
+      }
+      last = now;
+      if (s.seconds < ${FEET_READ_S}) requestAnimationFrame(track);
+    };
+    requestAnimationFrame(track);
+    return true;
+  })()`);
+  await p.blur();
+  await p.key('f', 'KeyF', 70, 0, 'f');
+  await p.until(`window.__wiFeet.seconds >= ${FEET_READ_S}`, `${what}: ${FEET_READ_S} s of walking`, FEET_WAIT_MS);
+  const track = await p.eval<FeetTrack & { readonly locked: boolean }>('window.__wiFeet');
+  return track.locked ? track : null;
+}
+
+/**
+ * Checks reading `i` of a link at its second, with the values the page took then (`watchReadings`), else those it holds
+ * now; `before` holds what `asBefore` compares with.
+ */
+async function checkReading(t: Smoke, what: string, reading: Sp7eReading, i: number, before: readonly number[] | undefined, revealsIdleMs: number): Promise<void> {
+  if (reading.kind === 'feet') {
+    const track = await feetTrack(t, what, revealsIdleMs);
+    if (track === null) {
+      t.record(`${what}: ${readingText(reading)}: not tested here (headless Chrome did not keep the pointer lock, and a current pushes only under it)`);
+      return;
+    }
+    const r = feetReading(reading.moves, track);
+    t.check(r.ok, `${what}: ${readingText(reading)}: ${r.read}`, track);
+    return;
+  }
+  const taken = await t.page.eval<TakenReading | null>(`window.__wiReadings[${i}]`);
+  const r = readingHolds(reading, taken?.values ?? await readVoxels(t.page, reading), before);
+  t.check(r.ok, `${what}: at ${reading.atS} s ${readingText(reading)}: read ${r.read} (${taken === null ? 'at rest' : `at tick ${taken.ticks}`})`);
+}
+
 /**
  * A set's review shots (SP7d's `SP7D_SHOTS`, SP7d spec §12.1; SP7f's `SP7F_SHOTS`, SP7f spec §12), with --shots only,
  * `simShots`' form: each link on a page of its own at its place (`set.query`: RD 12, the capture mode), night vision
@@ -7944,8 +8350,10 @@ const SP7F_LINK_SET: LinkShotSet<Sp7fPoseId> = {
  * (`REVEALS_IDLE`, within `set.revealsIdleMs`); then its action replayed (each edit or take at its `afterS` after the
  * first, `linkActions`; a reply other than `sp7dReplies`' 'ok', or a take on a permanent body not refused
  * `'permanent'`, fails) and a shot at each second of its sequence after the first edit (`set.sequences`), else one 2 s
- * after its action (or at once, with none), every time on the link's simulated clock (`simSecondsAt`). The stored
- * settings are put back as read (an absent tier deleted).
+ * after its action (or at once, with none), every time on the link's simulated clock (`simSecondsAt`). A set with
+ * `readings` (SP7e's, SP7e spec §20) checks each at its own second, with the values the page took then
+ * (`watchReadings`), after that second's shot, and waits out every rest on the wall clock (`waitOutRest`); it runs without --shots too, and then takes no frame. The stored settings are put
+ * back as read (an absent tier deleted).
  */
 async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Promise<void> {
   const p = t.page;
@@ -7962,9 +8370,14 @@ async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Pro
       await dismissSlow(p);
       const actions = set.actions[id];
       const sequence = set.sequences[id];
-      const times = sequence ?? [actions.length === 0 ? 0 : (actions.at(-1)!.afterS + 2)];
+      const shotTimes = sequence ?? [actions.length === 0 ? 0 : (actions.at(-1)!.afterS + 2)];
+      const readings = set.readings?.[id] ?? [];
+      const times = [...new Set([...shotTimes, ...readings.map((r) => r.atS)])].sort((a, b) => a - b);
+      const before = new Map<Sp7eReading, readonly number[]>();
+      for (const r of readings) if (r.kind === 'asBefore') before.set(r, await readVoxels(p, r));
       // The link's simulated clock (SP7c §13.1): its first edit at tick `base`, each time below in simulated seconds.
       const sim: SimClockState = { base: await simTicksOf(p)(), skipped: 0 };
+      if (readings.length > 0) await watchReadings(p, readings, sim.base);
       const t0 = Date.now();
       const replies: string[] = [];
       const taken: string[] = [];
@@ -7972,8 +8385,16 @@ async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Pro
       for (const s of times) {
         replies.push(...await linkActions(p, actions, sim, from, s + 1e-9));
         from = s + 1e-9;
+        const skipped0 = sim.skipped;
         const at = await simSecondsAt(simTicksOf(p), sim, s);
+        if (set.readings !== undefined && at !== null && at.rest) await waitOutRest(simTicksOf(p), sim, s, skipped0);
         await dismissSlow(p);
+        const due = readings.filter((x) => x.atS === s);
+        if (t.shots === null || !shotTimes.includes(s)) {
+          t.check(at !== null, `${set.label}: ${id} at ${s} s simulated`, 'the sim too slow');
+          for (const x of due) await checkReading(t, `${set.label}: ${id}`, x, readings.indexOf(x), before.get(x), set.revealsIdleMs);
+          continue;
+        }
         const r = await p.cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
         const after = (await simTicksOf(p)()) - sim.base;
         const file = set.file(id, sequence === undefined ? null : s);
@@ -7982,6 +8403,7 @@ async function linkShots<Id extends string>(t: Smoke, set: LinkShotSet<Id>): Pro
         t.save(file, Buffer.from(String(r['data']), 'base64'));
         const lateS = after / SHOT_TPS + sim.skipped - s;
         t.check(at !== null && (at.rest || lateS <= SHOT_LATE_MAX_S), `${set.label}: ${file} at ${s} s simulated: ${how}, ${after} ticks after the frame, ${lateS.toFixed(2)} s late (≤ ${SHOT_LATE_MAX_S} s unless at rest)`, { at, after, lateS });
+        for (const x of due) await checkReading(t, `${set.label}: ${id}`, x, readings.indexOf(x), before.get(x), set.revealsIdleMs);
       }
       replies.push(...await linkActions(p, actions, sim, from, Infinity));
       const expected = sp7dReplies(actions);
@@ -8020,7 +8442,22 @@ async function runSim(t: Smoke): Promise<void> {
   } catch (e) {
     t.check(false, `sim: SP7f's shots stopped: ${e instanceof Error ? e.message : String(e)}`);
   }
+  try {
+    await linkShots(t, SP7E_LINK_SET);
+  } catch (e) {
+    t.check(false, `sim: SP7e's links stopped: ${e instanceof Error ? e.message : String(e)}`);
+  }
   t.check(t.errors.length === errors0, 'sim: no page error during the shots', t.errors.slice(errors0));
+}
+
+/** `--links`: that set's review links alone, with their readings (and, under --shots, their pictures). */
+async function runLinks(t: Smoke, links: LinkSetName): Promise<void> {
+  t.step(`sim: the review links of ${links} alone (--links)`);
+  // The settings are stored on the page's own origin, so a page of it is opened first.
+  await t.page.goto(t.page.base, `document.readyState === 'complete'`);
+  switch (links) {
+    case 'sp7e': return linkShots(t, SP7E_LINK_SET);
+  }
 }
 
 // ---------------------------------------------------------------- screenshots (spec §12)
@@ -8355,16 +8792,17 @@ async function main(argv: readonly string[]): Promise<number> {
     const page = new Page(cdp, server.url, target.id);
     const smoke = new Smoke(page, downloads, pageErrors, args.shots, tabs);
     try {
-      await runSmoke(smoke);
+      if (args.links === null) await runSmoke(smoke);
+      else await runLinks(smoke, args.links);
     } catch (e) {
       smoke.check(false, `the step stopped: ${e instanceof Error ? e.message : String(e)}`);
     }
     smoke.step('console: no page errors (the favicon.ico 404 aside)');
     const missing = SMOKE_STEPS.filter((s) => !smoke.ran.includes(s));
-    smoke.check(missing.length === 0, `every step of SMOKE_STEPS ran (${smoke.ran.length})`, missing);
+    if (args.links === null) smoke.check(missing.length === 0, `every step of SMOKE_STEPS ran (${smoke.ran.length})`, missing);
     for (const l of ignored) console.log(`  ignored ${l}`);
     smoke.check(pageErrors.length === 0, `${pageErrors.length} page error(s)`, pageErrors);
-    if (args.shots !== null) await runShots(smoke.page, args.shots);
+    if (args.shots !== null && args.links === null) await runShots(smoke.page, args.shots);
     if (args.shots !== null && pageErrors.length > 0) smoke.check(false, 'page errors during the screenshots', pageErrors);
     for (const r of smoke.recorded) console.log(`recorded: ${r}`);
     const failed = smoke.checks.filter((c) => !c.ok);

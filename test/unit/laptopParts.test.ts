@@ -82,6 +82,11 @@ describe('the table', () => {
     expect(PARTS.filter((p) => p.commands.length === 0).map((p) => p.id)).toEqual(['L0']);
   });
 
+  test('L7 runs SP7e\'s review links alone, each with its readings; FP7 keeps the whole smoke', () => {
+    expect(PARTS.find((p) => p.id === 'L7')!.commands).toEqual(['node test/tools/uiSmoke.ts --links sp7e']);
+    expect(PARTS.find((p) => p.id === 'FP7')!.commands).toContain('node test/tools/uiSmoke.ts');
+  });
+
   test('the artifacts are the files that the commands write', () => {
     for (const id of ['L3', 'L4', 'L5', 'L6', 'LA'] as const) {
       const p = PARTS.find((q) => q.id === id)!;
