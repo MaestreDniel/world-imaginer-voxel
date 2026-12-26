@@ -112,24 +112,25 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // 38.1), `localFlow` 41.5 (an EPYC 7763; was 11), and on a 9V45, about 0.55 of a 7763's time, `refsSettle` 37.4 (was
     // 25.1), `regionHarness` 26.2 (23.2), `decorateStage` 24.8 (5.6), `surfaceScatter` 24.7 (7.3), `settle` 13.6 (5.6) and
     // the new `cappedOffers` 0.3. `simHarness` is newer than that run: 5.3 s on cold run 51096407342 (was 4.6, estimated).
-    // SP7e Task 82, from the two runs named on quick, SP7e's new files and the sim's `fluidSim` and `localFlow`. In `liveness`,
-    // on an EPYC 7763 both times: `fluidSim` 59.1 and 58.5 s (was 22.2), `lavaStep` 7.5 and 7.1 (1.5), `lavaClock` 5.0 and
-    // 4.1 (1), `wake` 4.4 and 4.3 (1.3), `evaporation` 2.6 and 2.9 (1.1), `fluidReturn` 1.9 and 1.5 (0.1), `current` 0.1
-    // (0.3), `bucketSlot` 0.1 (0.3), `laptopParts` 0.1 and `goldens.sp7e` 0.01 (1). In `heavy-b` `localFlow` 49.9 s on a
-    // Xeon 6975P-C and 64.2 on an 8573C (was 41.5). And `simHandler`, 43.1 and 43.5 s beside `fluidSim` (was 17.9): left
-    // there, `fluidSim`'s new place would start it last and end `liveness` 6 to 9 s later (four workers modelled).
+    // SP7e Task 82, from the two runs named on quick, SP7e's new files and `localFlow`. In `liveness`, on an EPYC 7763 both
+    // times: `lavaStep` 7.5 and 7.1 s (was 1.5), `lavaClock` 5.0 and 4.1 (1), `wake` 4.4 and 4.3 (1.3), `evaporation` 2.6
+    // and 2.9 (1.1), `fluidReturn` 1.9 and 1.5 (0.1), `current` 0.1 (0.3), `bucketSlot` 0.1 (0.3), `laptopParts` 0.1 and
+    // `goldens.sp7e` 0.01 (1). In `heavy-b` `localFlow` 49.9 s on a Xeon 6975P-C and 64.2 on an 8573C (was 41.5).
+    // Read there too and left as they were, both together: `fluidSim` 59.1 and 58.5 s (22.2 here) and `simHandler` 43.1 and
+    // 43.5 (17.9). `simHandler` is a sentinel, and at 43.3 the sentinels' sum passes its 60 s (`select.test.ts`); `fluidSim`
+    // alone at 58.8 would start `simHandler` last and end `liveness` 6 to 9 s later (four workers modelled).
     surfaceFuzz: 193.7, cavesMetric: 185.1, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
     cavesBiomes: 90.8, treeMutator: 90.1, zeroAlloc: 89.2, livenessCaveBiomes: 88.8, water: 87.1, relight: 77.9,
     livenessSp7aIsland: 84.9, liveness: 77.2, floatingRules: 75.3, springs: 68.2, terrainScatter: 66.8,
-    fieldSlice: 65, workerPool: 64.8, fluidSim: 58.8,
-    densityFast: 57.6, localFlow: 57.1, terrainStage: 54.5, simEdits: 53.3, terrainHeap: 53.3, refsReveal: 43.3, simHandler: 43.3,
+    fieldSlice: 65, workerPool: 64.8,
+    densityFast: 57.6, localFlow: 57.1, terrainStage: 54.5, simEdits: 53.3, terrainHeap: 53.3, refsReveal: 43.3,
     'goldens.sp7a': 39, refsSettle: 37.4, livenessBands: 34.9, livenessSp7aLava: 34.5, 'goldens.sp6b': 30,
     aquifer: 29.8, carve: 29,
     reviewSlices: 28, caveTerms: 26.2, regionHarness: 26.2, tile: 25.1, 'goldens.sp3e': 24.9, decorateStage: 24.8,
     surfaceScatter: 24.7, protocol: 24.4,
     caveTags: 24.3, riverMouth: 22.8, crossSectionVoxels: 22.5, caveContinuity: 22.3,
-    livenessSp7a: 21.7, densityDefaults: 21.2, meshColumn: 20.2, presetTrees: 18.9, fluidStep: 18.2,
-    surfaceProbe: 17.7, refsCarve: 17.3, floatingIslands: 16.9, dt2Column: 16.8, fieldSlicePool: 16.4,
+    fluidSim: 22.2, livenessSp7a: 21.7, densityDefaults: 21.2, meshColumn: 20.2, presetTrees: 18.9, fluidStep: 18.2,
+    simHandler: 17.9, surfaceProbe: 17.7, refsCarve: 17.3, floatingIslands: 16.9, dt2Column: 16.8, fieldSlicePool: 16.4,
     bench: 16.1, worldPage: 15.9, aquiferPoint: 15.3, 'goldens.sp3a': 15, splineFixtures: 15, surfacePass: 13.7,
     settle: 13.6, columnStage: 13.6, carverPaths: 13, 'goldens.sp6a': 12.9, surfaceCompile: 12.7, 'goldens.sp2a': 12.6,
     modifyMode: 12.3, meshXray: 12, stressScene: 11.7, shards: 11.2, impactMap: 11, region: 10.4, worldProtocol: 10,
