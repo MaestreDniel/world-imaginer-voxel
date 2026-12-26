@@ -21,6 +21,14 @@
  *   `displace` state, not in a ladder's voxel. Whether water touches and which rock forms are read from the step's start,
  *   so the order inside a step cannot change them; how much small lava went is read as it is written (`harden`). Lava that
  *   came into its voxel during the step, which the start does not show, reacts at the next one.
+ * - **Over water** (§10.1, §10.2), with none beside it or above it, the lava turns the voxel of water right below it to
+ *   stone, on lava's steps only, as it stands for lava that moves down. It goes by place: the flow rules treat water as a
+ *   wall and would never offer lava a fall there. The start shows what touches; water that has gone since is not turned, and
+ *   the small water that is lost is read as it is written (`petrify`).
+ * - **Water comes first** into a dry voxel (§10.2). Lava does not enter one that water is about to enter
+ *   (`waterWouldEnter`): endless lava leaves it dry, small lava plans its move again as if it were closed. The lava wakes
+ *   that voxel and the water above it and beside it, and asks again at its next step; by then the water has come in or
+ *   something else has moved, so it comes to rest.
  * - **The clock.** Lava moves on lava's steps only (`isLavaTick`): on another one a voxel of lava looks for water alone, and
  *   it, or a dry one lava is offered to, asks for lava's next (`LAVA_AGAIN`).
  * - **Unchanged**, it wakes for lava's next step each neighbour whose own value would change, or hangs on a class that is
@@ -28,7 +36,7 @@
  */
 import { endlessLavaByte, FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, packFluid, volumeOf } from '../world/blocks/fluid';
 import { FLUID_VALUE_DRY, isPassable, shareEighths, withFluid } from '../world/blocks/fluidRules';
-import { AIR, COBBLESTONE, FLUID_MODE, OBSIDIAN } from '../world/blocks/index';
+import { AIR, COBBLESTONE, FLUID_MODE, OBSIDIAN, STONE } from '../world/blocks/index';
 import { FLUID_MODE_DISPLACE } from '../world/blocks/kinds';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, codeOf, finiteCode } from './flowWalk';
 import type { ClassOf, StepWorld } from './fluidSim';
@@ -50,6 +58,7 @@ const DISPLACE = FLUID_MODE_DISPLACE;
 const EMPTY = AIR;
 const STOOD = OBSIDIAN;
 const RAN = COBBLESTONE;
+const SUNK = STONE;
 const DRY = FLUID_VALUE_DRY;
 const SMALL = CLASS_FINITE;
 const PERMANENT = CLASS_PERMANENT;
@@ -69,10 +78,11 @@ const SHARE_SIDE = [3, 1, 0, 2] as const;
 const CLOSED = -1;
 const TAKES_ALL = -2;
 const UNKNOWN = -3;
-/** What `Lava.move` did: nothing, wrote, or nothing for want of a class. */
+/** What `Lava.move` and `Lava.sink` did: nothing, wrote, nothing for want of a class, or nothing as water comes first. */
 const STAYED = 0;
 const MOVED = 1;
 const WAITS = 2;
+const HELD = 3;
 
 export const LAVA_DONE = 0;
 /** Schedule the voxel for lava's next step. */
@@ -100,14 +110,22 @@ export interface LavaHooks {
   start(x: number, y: number, z: number): number;
   /** Counts small lava that turned to rock. */
   harden(eighths: number): void;
+  /** Counts small water that turned to stone. */
+  petrify(eighths: number): void;
+  /** Whether water is about to enter dry voxel (x, y, z): 1, 0, or `CLASS_MISSING`, whose columns are then in `lacks`. */
+  waterWouldEnter(x: number, y: number, z: number): number;
 }
 
 export interface LavaStep {
-  /** The value the last `step` gave its voxel, by the endless rule or by small lava's move; −1 while a class is missing. */
+  /**
+   * The value the last `step` gave its voxel, by the endless rule, by small lava's move or as rock. While a class is
+   * missing: −1 where the rule itself lacks it; the voxel's own value where small lava's move or the water below it does;
+   * the lava it would take where that of water that may come first does.
+   */
   readonly next: number;
   /**
-   * Evaluates voxel (x, y, z), `lavaTurn` in one of lava's steps: `LAVA_DONE` (written when `next` is not the value it
-   * held), `LAVA_AGAIN` or `LAVA_ASLEEP`.
+   * Evaluates voxel (x, y, z), `lavaTurn` in one of lava's steps: `LAVA_DONE` (the voxel written when `next` is not the
+   * value it held), `LAVA_AGAIN` or `LAVA_ASLEEP`.
    */
   step(x: number, y: number, z: number, lavaTurn: boolean): number;
 }
@@ -186,6 +204,8 @@ class Lava implements LavaStep {
         this.next = -1;
         return LAVA_ASLEEP;
       }
+      const r = reacts(s, LAVA) ? this.sink(x, y - 1, z) : STAYED;
+      if (r !== STAYED) return r === WAITS ? LAVA_ASLEEP : LAVA_DONE;
     } else if (!this.besideLava(x, y, z, v)) return LAVA_DONE;
     const next = lava ? this.lavaNext(x, y, z, v) : this.dryNext(x, y, z, v);
     this.next = next;
@@ -195,11 +215,20 @@ class Lava implements LavaStep {
       if (r === MOVED) return LAVA_DONE;
       this.probeAll(x, y, z);
       if (r === WAITS) return LAVA_ASLEEP;
+      if (r === HELD) return LAVA_AGAIN;
     } else if (!lavaTurn) return LAVA_AGAIN;
     // The joint, as water's step asks it (`Step.step`): data missing on its way, the voxel waits as it is, for that alone.
     h.lacks.length = 0;
     if (h.flow.joint(x, y, z, this.visit, h.lacks)) return LAVA_ASLEEP;
     if (next === v) return LAVA_DONE;
+    if (!lava) {
+      const water = h.waterWouldEnter(x, y, z);
+      if (water === MISSING) return LAVA_ASLEEP;
+      if (water === 1) {
+        this.wakeWater(x, y, z);
+        return LAVA_AGAIN;
+      }
+    }
     if (lava && h.classAt(v, x, y, z) === SMALL) h.absorb(VOLUME_OF(v & 0xFF));
     h.put(x, y, z, next);
     return LAVA_DONE;
@@ -227,24 +256,71 @@ class Lava implements LavaStep {
   }
 
   /**
+   * Water at (x, y, z), right below lava, turns to stone when it reacts, at the step's start and still (`MOVED`);
+   * `WAITS` while its class is missing.
+   */
+  private sink(x: number, y: number, z: number): number {
+    const { h } = this;
+    const v = this.w.value(x, y, z);
+    if (!reacts(v, WATER) || !reacts(h.start(x, y, z), WATER)) return STAYED;
+    const c = h.classAt(v, x, y, z);
+    if (c === MISSING) return WAITS;
+    if (c === SMALL) h.petrify(VOLUME_OF(v & 0xFF));
+    h.put(x, y, z, SUNK << 8);
+    return MOVED;
+  }
+
+  /** Wakes dry voxel (x, y, z), which lava leaves to water, and all the water above it and beside it. */
+  private wakeWater(x: number, y: number, z: number): void {
+    this.h.wake(x, y, z, 'any');
+    this.wakeWet(x, y + 1, z);
+    for (let i = 0; i < 4; i++) this.wakeWet(x + SIDE_DX[i]!, y, z + SIDE_DZ[i]!);
+  }
+
+  private wakeWet(x: number, y: number, z: number): void {
+    const v = this.w.value(x, y, z);
+    if (v >= 0 && TYPE_OF(v & 0xFF) === WATER) this.h.wake(x, y, z, 'any');
+  }
+
+  /**
    * The move of small lava v at (x, y, z) (the module comment), planned whole and then written: down, W, E, N, S, then the
    * voxel itself, whose value `next` then holds. `WAITS`, with nothing written, while the class of lava below it, beside
-   * it, or below a voxel it would write is missing.
+   * it, or below a voxel it would write is missing, or one that decides whether water comes first; `HELD` when nothing is
+   * written and water comes first somewhere.
    */
   private move(x: number, y: number, z: number, v: number): number {
     const { h, sides, given, bytes } = this;
     const n = VOLUME_OF(v & 0xFF);
-    const below = this.takes(x, y - 1, z);
+    let below = this.takes(x, y - 1, z);
     if (below === UNKNOWN) return WAITS;
-    const room = below === TAKES_ALL ? 0 : below;
-    // The sides are asked only when the fall leaves something to share.
-    const shares = n - (room < 0 ? 0 : 8 - room) >= 2 * SHARE_SIZE;
-    for (let i = 0; i < 4; i++) {
-      const side = shares ? this.takes(x + SIDE_DX[i]!, y, z + SIDE_DZ[i]!) : CLOSED;
-      if (side === UNKNOWN) return WAITS;
-      sides[i] = side === TAKES_ALL ? CLOSED : side;
+    let room = 0;
+    let kept = 0;
+    /** The targets asked about water, and those it is about to enter, which count as closed: bit 0 below, then W, E, N, S. */
+    let asked = 0;
+    let wet = 0;
+    for (let again = true; again;) {
+      again = false;
+      if ((wet & 1) !== 0) below = CLOSED;
+      room = below === TAKES_ALL ? 0 : below;
+      // The sides are asked only when the fall leaves something to share.
+      const shares = n - (room < 0 ? 0 : 8 - room) >= 2 * SHARE_SIZE;
+      for (let i = 0; i < 4; i++) {
+        const side = shares && (wet & (2 << i)) === 0 ? this.takes(x + SIDE_DX[i]!, y, z + SIDE_DZ[i]!) : CLOSED;
+        if (side === UNKNOWN) return WAITS;
+        sides[i] = side === TAKES_ALL ? CLOSED : side;
+      }
+      kept = planLava(n, room, sides, given);
+      // A dry target that water is about to enter is closed, and the plan made again without it.
+      for (let k = 0; k < 5; k++) {
+        if (given[k] === 0 || (asked & (1 << k)) !== 0 || (k === 0 ? below : sides[k - 1]) !== 0) continue;
+        const water = k === 0 ? h.waterWouldEnter(x, y - 1, z) : h.waterWouldEnter(x + SIDE_DX[k - 1]!, y, z + SIDE_DZ[k - 1]!);
+        if (water === MISSING) return WAITS;
+        asked |= 1 << k;
+        if (water === 0) continue;
+        wet |= 1 << k;
+        again = true;
+      }
     }
-    const kept = planLava(n, room, sides, given);
     for (let k = 0; k < 5; k++) {
       bytes[k] = -1;
       if (given[k] === 0 || (k === 0 && below === TAKES_ALL)) continue;
@@ -252,8 +328,14 @@ class Lava implements LavaStep {
       if (falls === MISSING) return WAITS;
       bytes[k] = PACK(LAVA, 8 - (k === 0 ? room : sides[k - 1]!) - given[k]!, falls === 1, false, true);
     }
-    // What stays has no room below it: the fall took all that fitted. Unmoved, only a falling bit the sim wrote is mended.
-    if (kept === n && ((v & FINITE) === 0 || (v & 8) === 0)) return STAYED;
+    for (let k = 0; k < 5; k++) {
+      if ((wet & (1 << k)) === 0) continue;
+      if (k === 0) this.wakeWater(x, y - 1, z);
+      else this.wakeWater(x + SIDE_DX[k - 1]!, y, z + SIDE_DZ[k - 1]!);
+    }
+    // What stays has no room below it: the fall took all that fitted, or water comes there first. Unmoved, only a falling
+    // bit the sim wrote is mended.
+    if (kept === n && ((v & FINITE) === 0 || (v & 8) === 0)) return wet === 0 ? STAYED : HELD;
     if (below === TAKES_ALL) h.absorb(given[0]!);
     if (bytes[0]! >= 0) this.fill(x, y - 1, z, bytes[0]!);
     for (let i = 0; i < 4; i++) if (bytes[1 + i]! >= 0) this.fill(x + SIDE_DX[i]!, y, z + SIDE_DZ[i]!, bytes[1 + i]!);

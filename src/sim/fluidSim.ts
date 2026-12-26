@@ -4,7 +4,9 @@
  * spec §9): an evaluation of a voxel that holds lava, and of a dry one that water leaves as it is, goes on there, so where
  * both could enter a dry voxel water does. It reads the permanent rule with lava's numbers over the same start, and
  * counts the small lava that endless lava replaced, or that fell into it, in `absorbedLava`. Lava beside water turns to
- * rock at any water step (SP7e spec §10), the small lava that did counted in `lavaHardened`.
+ * rock at any water step (SP7e spec §10), the small lava that did counted in `lavaHardened`; lava over water turns that
+ * water to stone at one of lava's steps, the small water that did counted in `waterPetrified`. Lava enters no dry voxel
+ * that water is about to enter: `waterWouldEnter` asks water's own rule and its finite step's plan, writing nothing.
  * - **A voxel's class** (§2.2, Spec correction 8) reads its fluid byte, never its DiffStore entry (`voxelClass`): bit 7
  *   set → finite; else the fluid byte equal to the generated fluid byte → classified (`classOf`, §2.3); else
  *   permanent, the mark (below) included. So an edit that keeps a voxel's water keeps its class: a waterlogging block
@@ -506,6 +508,11 @@ export interface StepperOptions {
    * while the stepper reads `w` itself.
    */
   write?: (x: number, y: number, z: number, value: number) => void;
+  /**
+   * Whether column (cx, cz) takes its turn now (the engine's `check`): the water of one that does not holds no lava back
+   * from a dry voxel (SP7e spec §10.2). None: true everywhere.
+   */
+  ticks?(cx: number, cz: number): boolean;
 }
 
 /**
@@ -649,6 +656,8 @@ export interface Stepper {
   readonly absorbedLava: number;
   /** The eighths of small lava that turned to rock beside water, counted as `absorbed` is (SP7e spec §10.5). */
   readonly lavaHardened: number;
+  /** The eighths of small water that turned to stone under lava, counted as `absorbed` is (SP7e spec §10.5). */
+  readonly waterPetrified: number;
   /**
    * Evaluations that met `CLASS_MISSING`: the voxel's own, of water that could feed it, or of the water generated there,
    * or for small water one that could decide where it moves; or whose joint met missing data (`LocalFlow.joint`).
@@ -694,6 +703,8 @@ class Step implements Stepper {
   /** The stepper's writes (`StepperOptions.write`, else `w.write`). */
   readonly writeTo: (x: number, y: number, z: number, value: number) => void;
   readonly classOf: ClassOf;
+  /** `StepperOptions.ticks`. */
+  readonly ticks: (cx: number, cz: number) => boolean;
   /** The permanent rule over the tick's start (`localFlow.ts`). */
   readonly local: LocalFlow;
   /** The same rule for lava, over the same start, and lava's step, which reads it (`lavaStep.ts`). */
@@ -731,6 +742,7 @@ class Step implements Stepper {
   absorbed = 0;
   absorbedLava = 0;
   lavaHardened = 0;
+  waterPetrified = 0;
   missing = 0;
   readonly lacks: number[] = [];
   next = 0;
@@ -749,6 +761,7 @@ class Step implements Stepper {
       if (c === C_MISSING) this.lack(lacked === undefined ? NaN : 2 * lacked());
       return c;
     };
+    this.ticks = o.ticks !== undefined ? o.ticks.bind(o) : () => true;
     this.keepDrain = o.keepDrain === true;
     this.drain = o.drain ?? null;
     // Bit 7 clear and another fluid byte than the generated one (sim-written permanent water), or the generated one
@@ -783,6 +796,8 @@ class Step implements Stepper {
       absorb: (eighths) => { this.absorbedLava += eighths; },
       start: (x, y, z) => this.startValue(x, y, z),
       harden: (eighths) => { this.lavaHardened += eighths; },
+      petrify: (eighths) => { this.waterPetrified += eighths; },
+      waterWouldEnter: (x, y, z) => this.waterWouldEnter(x, y, z),
     });
     this.rooms = {
       passable: (x, y, z) => {
@@ -1159,6 +1174,50 @@ class Step implements Stepper {
     return true;
   }
 
+  /**
+   * Whether water is about to enter dry voxel (x, y, z), writing and scheduling nothing (SP7e spec §10.2): 1 when
+   * endless water is offered to it, or when small water above it or beside it would give it something at that water's own
+   * next step (`planFinite`, over the current values); `CLASS_MISSING` when that hangs on a class that is missing, whose
+   * columns then join `lacks`; else 0. Water enters at its own turn, so what lies in a column that does not tick counts
+   * for nothing: the voxel's for the offer, the small water's for its step.
+   */
+  waterWouldEnter(x: number, y: number, z: number): number {
+    let answer = 0;
+    if (this.ticks(x >> 4, z >> 4)) {
+      const v = this.w.value(x, y, z);
+      const next = this.nextOf(x, y, z, v);
+      if (next < 0) return C_MISSING;
+      if (next !== v) return 1;
+    }
+    // The voxel above, then the sides W, E, N, S.
+    for (let i = -1; i < 4; i++) {
+      const f = MAP_ORDER[i];
+      const g = f === undefined ? this.gives(x, y + 1, z, -1) : this.gives(x + SIDE_DX[f]!, y, z + SIDE_DZ[f]!, f ^ 2);
+      if (g === 1) return 1;
+      if (g === C_MISSING) answer = C_MISSING;
+    }
+    return answer;
+  }
+
+  /**
+   * Whether small water at (x, y, z) would give the dry voxel on its side f (−1: below it) something at its own next step:
+   * 1, 0 or `CLASS_MISSING`. No other water does, nor small water that its pull would replace.
+   */
+  private gives(x: number, y: number, z: number, f: number): number {
+    const v = this.w.value(x, y, z);
+    if (v < 0 || TYPE_OF(v & 0xFF) !== WATER || !this.ticks(x >> 4, z >> 4)) return 0;
+    const c = this.classAt(v, x, y, z);
+    if (c !== C_FINITE) return c === C_MISSING ? C_MISSING : 0;
+    const pull = this.local.offer(x, y, z);
+    const next = pull < 0 ? -1 : this.pulled(x, y, z, v, pull);
+    if (next !== v) return next < 0 ? C_MISSING : 0;
+    this.supposed.length = 0;
+    this.planFinite(x, y, z, v);
+    if (this.supposed.length > 0 && this.undecided(x, y, z, v)) return C_MISSING;
+    const plan = this.plan;
+    return (f < 0 ? plan[PLAN_FALL]! >= 0 : plan[PLAN_SHARE + f]! >= 0 || plan[PLAN_MAP_SIDE] === f) ? 1 : 0;
+  }
+
   step(x: number, y: number, z: number, schedule: (x: number, y: number, z: number, turn?: Turn) => void): boolean {
     this.lacks.length = 0;
     this.ownX = x;
@@ -1388,6 +1447,8 @@ export interface FluidSim {
    * commit gives its share back.
    */
   readonly lavaHardened: number;
+  /** The eighths of small water that turned to stone under lava (SP7e spec §10.5), as `lavaHardened`. */
+  readonly waterPetrified: number;
   /** Eighths taken by drying (SP7e spec §7.3), cumulative as `absorbed`; a refused commit gives its share back. */
   readonly evaporated: number;
   /** The tick the first running timer of drying ends at, −1 for none (one ended, or outside the disc, does not run). */
@@ -1735,7 +1796,7 @@ class Engine implements FluidSim {
   inTickN = false;
   /**
    * `stepper.absorbed` when the open step opened, and the absorptions of the refused commits since the engine began; the
-   * same of `stepper.absorbedLava` and `stepper.lavaHardened`.
+   * same of `stepper.absorbedLava`, `stepper.lavaHardened` and `stepper.waterPetrified`.
    */
   absorbedAt = 0;
   absorbedRefused = 0;
@@ -1743,6 +1804,8 @@ class Engine implements FluidSim {
   absorbedLavaRefused = 0;
   hardenedAt = 0;
   hardenedRefused = 0;
+  petrifiedAt = 0;
+  petrifiedRefused = 0;
   /** `o.drying` (null: off), its timers and the eighths it took. */
   readonly drying: Drying | null;
   readonly timers = new DryTimers();
@@ -1852,11 +1915,14 @@ class Engine implements FluidSim {
     this.stepper = createStepper(w, o.classOf, {
       drain: o.drain, openWater: o.openWater, keepDrain: this.keepDrain, lacked: o.lacked,
       write: (x, y, z, value) => this.write(x, y, z, value),
+      ticks: (cx, cz) => this.check(cx, cz) === OK,
     });
     this.scheduleNext = (x, y, z, turn) => {
       // A mere probe of a voxel asleep with that same next value: whether it wakes it, the evaluation's end tells (`tick`).
-      // `probed` is this call's own only when a `probe` made it. The other caller with nothing written is `tick`, for a
-      // woken flow: just popped, it is not parked, so it does not sleep and whatever `probed` still holds is not read.
+      // `probed` is this call's own only when a `probe` made it. The others with nothing written: `tick`, for a woken
+      // flow, and `lavaAt`, each for the voxel just popped, which is not parked, so it does not sleep and whatever `probed`
+      // still holds is not read; and lava that leaves a dry voxel to water (`wakeWater`), whose evaluation does not wait,
+      // so what it wakes is woken either way.
       if (!this.wrote && this.asleep.size > 0 && this.sleeper(x, y, z)?.next === this.stepper.probed) this.met.push(x, y, z);
       else this.schedule(x, y, z, undefined, turn);
     };
@@ -1870,6 +1936,7 @@ class Engine implements FluidSim {
   get absorbed(): number { return this.stepper.absorbed - this.absorbedRefused; }
   get absorbedLava(): number { return this.stepper.absorbedLava - this.absorbedLavaRefused; }
   get lavaHardened(): number { return this.stepper.lavaHardened - this.hardenedRefused; }
+  get waterPetrified(): number { return this.stepper.waterPetrified - this.petrifiedRefused; }
   get evaporated(): number { return this.evaporatedN; }
   get missing(): number { return this.stepper.missing; }
   nextTimer(): number { return this.timers.first; }
@@ -2939,6 +3006,7 @@ class Engine implements FluidSim {
       this.absorbedAt = this.stepper.absorbed;
       this.absorbedLavaAt = this.stepper.absorbedLava;
       this.hardenedAt = this.stepper.lavaHardened;
+      this.petrifiedAt = this.stepper.waterPetrified;
       this.driedN = 0;
     }
     let updates = 0;
@@ -3056,6 +3124,7 @@ class Engine implements FluidSim {
       this.absorbedRefused += this.stepper.absorbed - this.absorbedAt;
       this.absorbedLavaRefused += this.stepper.absorbedLava - this.absorbedLavaAt;
       this.hardenedRefused += this.stepper.lavaHardened - this.hardenedAt;
+      this.petrifiedRefused += this.stepper.waterPetrified - this.petrifiedAt;
       this.evaporatedN -= taken;
       return this.retryWrites();
     }

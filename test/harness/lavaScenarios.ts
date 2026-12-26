@@ -4,12 +4,13 @@
  * lava that flows (§9.3): `lavaHill`, whose bank `lavaBreakAndPlug` opens and closes, and `endlessPlane`; and §9.4's worked
  * examples of small lava: `smallLavaOnPlain`, `smallLavaOnStep`, `smallRowOpened` and `smallPoolOverShaft`; and lava
  * beside water (§10): `bucketPair`, `bucketOnPool`, `streamIntoLake` and `contactGroup`, with `contactsLeft`, the lava
- * that could still react.
+ * that could still react; lava over water, `lavaIntoSea`; and a dry voxel that both reach, `lavaBesideStream` and
+ * `gapBetween`.
  */
 import { editedValue, returnRules } from '../../src/sim/edits';
 import { fluidReturns, springOwnVoxel, type GeneratedRead, type ReturnRead } from '../../src/sim/fluidReturn';
 import type { FluidSim } from '../../src/sim/fluidSim';
-import { CLASS_FINITE } from '../../src/sim/permanence';
+import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { cutBatch } from '../../src/ui/world/pasteBatch';
 import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, FLUID_MODE, GLASS, STONE } from '../../src/world/blocks/index';
@@ -169,6 +170,54 @@ export function contactGroup(): SimScenario {
     name: 'contactGroup', world, seeds: [], meta: { box: [-8, 1, -1, 3, 3, 2] },
     edits: [[{ x: touch[0], y: 2, z: -1, op: 'set', value: AIR << 8, expect: STONE << 8, looseFluid: true }]],
   };
+}
+
+/** The stone at (x, y, z) of `world` broken by a click, at tick 0. */
+function stoneBroken(name: string, world: SimWorld, x: number, y: number, z: number): SimScenario {
+  return {
+    name, world, seeds: [], meta: { box: bandOf(world) },
+    edits: [[{ x, y, z, op: 'set', value: AIR << 8, expect: STONE << 8, looseFluid: true }]],
+  };
+}
+
+/**
+ * An open sea of sources (y −3 … 0) on stone, and in the air over it an endless lava source at (0, 6, 0), held by single
+ * stones at its sides and below it; the one at (1, 6, 0) broken: the lava falls down x 1 from y 5 to y 1.
+ */
+export function lavaIntoSea(): SimScenario {
+  const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= -4 ? STONE : AIR));
+  for (const p of voxels([-16, -3, -16, 16, 1, 16])) world.setFluid(...p, WATER_SOURCE);
+  world.setFluid(0, 6, 0, LAVA_SOURCE);
+  for (const [x, y, z] of [[-1, 6, 0], [0, 6, -1], [0, 6, 1], [0, 5, 0], [1, 6, 0]] as const) world.setBlock(x, y, z, STONE);
+  world.generate();
+  return stoneBroken('lavaIntoSea', world, 1, 6, 0);
+}
+
+/**
+ * A small stream in solid stone (y 1, z 0): its source at x −2, its levels 1 … 7 to x 5, and at x 6 a drop 3 deep, which
+ * it runs toward and which its last level does not reach: a generated fall is full, and full small water has no room for
+ * more, so over one the stream would take its dry sides. A side corridor (x 3, z −1 … −4) with an endless lava source at
+ * its end; the stone before the source broken. `side` digs the cells beside the corridor's mouth too, (2, 1, −1) and
+ * (4, 1, −1), which the stream runs past.
+ */
+export function lavaBesideStream(side = false): SimScenario {
+  const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, () => STONE);
+  for (const p of voxels([-1, 1, 0, 7, 2, 1])) world.setBlock(...p, AIR);
+  for (const p of voxels([6, -2, 0, 7, 1, 1])) world.setBlock(...p, AIR);
+  for (const p of voxels([3, 1, -2, 4, 2, 0])) world.setBlock(...p, AIR);
+  if (side) world.setBlock(2, 1, -1, AIR).setBlock(4, 1, -1, AIR);
+  world.setFluid(-2, 1, 0, WATER_SOURCE).setFluid(3, 1, -4, LAVA_SOURCE);
+  world.generate();
+  world.classOf = (x, y, z) => (fluidType(world.generated(x, y, z) & 0xFF) === FLUID_WATER ? CLASS_FINITE : CLASS_PERMANENT);
+  return stoneBroken('lavaBesideStream', world, 3, 1, -3);
+}
+
+/** A trench one wide in stone: endless lava at (−1, 1, 0), endless water at (1, 1, 0), and the stone between them broken. */
+export function gapBetween(): SimScenario {
+  const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 1 ? STONE : AIR));
+  world.setFluid(-1, 1, 0, LAVA_SOURCE).setFluid(1, 1, 0, WATER_SOURCE);
+  world.generate();
+  return stoneBroken('gapBetween', world, 0, 1, 0);
 }
 
 /**
