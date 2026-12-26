@@ -134,8 +134,8 @@ describe('measureChrome: the bench route (SP4b spec §8.3, §8.7)', () => {
     expect(RESULT_TIMEOUT_MS).toBeGreaterThanOrEqual((Math.floor(BENCH_FRAME_CAPACITY / 240) + 600) * 1000);
   });
 
-  test('every route writes to assets/sp7f since SP7f (SP7f spec §10: every cell re-measured on SP7f\'s code); SP4a\'s-SP7d\'s files stay where they are', () => {
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7f');
+  test('every route writes to assets/sp7e since SP7e (SP7e spec §14: every cell re-measured on SP7e\'s code); SP4a\'s-SP7f\'s files stay where they are', () => {
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7e');
   });
 
   test('the bench summary line, read defensively', () => {
@@ -185,10 +185,10 @@ describe('measureChrome: the enter route (SP5b spec §6.2)', () => {
     expect(enterSummary([], { gpu: 'iris', renderer: IRIS, shaderCache: 'cold', newWorldRevealMs: ms }).newWorldRevealMs).toBe(2345.5);
   });
 
-  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp7f/`', () => {
+  test('`outputName({ route: \'enter\', gpu: \'iris\' })` is `enter-iris-chrome.json` in `assets/sp7e/`', () => {
     expect(outputName(args({ route: 'enter', gpu: 'iris' }))).toBe('enter-iris-chrome.json');
     expect(outputName(args({ route: 'enter', gpu: 'rtx' }))).toBe('enter-rtx-chrome.json');
-    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7f');
+    expect(ASSETS).toBe('docs/superpowers/specs/assets/sp7e');
   });
 
   test('`enterRatio` of pairs whose first is 10× slower is the median of the five kept pairs\' ratios (the first discarded)', () => {

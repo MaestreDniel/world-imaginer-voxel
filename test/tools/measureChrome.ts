@@ -4,10 +4,11 @@
  * streaming bench (`?bench=medium`: SP4c's live legs, SP5a's edit, SP5b's save, SP5c's paste, SP6a's cave and X-ray legs,
  * SP7a's water segment, SP7b's reveal leg, SP7c's flood leg) or the
  * enter bench (`?bench=enter`, `runEnter`) in our own headful Chrome on a hardware GPU, or a review link's frames
- * (`--route link`, SP7f spec §10), reads the page's JSON over CDP and writes it into `docs/superpowers/specs/assets/sp7f/`
- * (every route since SP7f, spec §10; SP4a's-SP7d's files stay in `assets/sp4a/` … `assets/sp7d/`). With `--shot` the bench freezes at a review shot's moment and the
- * tool saves a 1920 × 1080 PNG there instead (§8.7, amended while planning: the shots need the GPU). A page cannot write
- * files, which is why this tool exists; the Firefox cells are the user's, by hand (the enter bench's `&auto=1` form).
+ * (`--route link`, SP7f spec §10), reads the page's JSON over CDP and writes it into `docs/superpowers/specs/assets/sp7e/`
+ * (every route since SP7e, spec §14; SP4a's-SP7f's files stay in `assets/sp4a/` … `assets/sp7f/`). With `--shot` the
+ * bench freezes at a review shot's moment and the tool saves a 1920 × 1080 PNG there instead (§8.7, amended while
+ * planning: the shots need the GPU). A page cannot write files, which is why this tool exists; the Firefox cells are the
+ * user's, by hand (the enter bench's `&auto=1` form).
  *
  * Run it with `npm run measure:chrome -- --route spike|flight|bench|enter|link [--gpu iris|rtx] [--workers 4]
  * [--renderer batch|mesh] [--shot <name>] [--skip-build] [--probe-only] [--ozone-platform x11] [--sim rd]
@@ -95,13 +96,14 @@ const WINDOW_READS = 8;
 /** The pause between two steps of the sequence, so the window manager applies each one before the next. */
 const WINDOW_STEP_MS = 300;
 /**
- * Where every route writes (SP7f spec §10: GENERATOR_VERSION 11 stales every cell, re-measured on SP7f's code, the leg
- * run and the link frames included; SP7d spec §6.3 moved them to `assets/sp7d/` for SP7d's cells, SP7c spec §12.3 to
- * `assets/sp7c/`, SP7b spec §1.3 to `assets/sp7b/` for SP7b's and the OS cells of Ubuntu 26.04). SP4a's-SP7d's files stay
- * in `assets/sp4a/`, `assets/sp4b/`, `assets/sp4c/`, `assets/sp5a/`, `assets/sp5b/`, `assets/sp5c/`, `assets/sp6a/`,
- * `assets/sp6b/`, `assets/sp7a/`, `assets/sp7b/`, `assets/sp7c/` and `assets/sp7d/`.
+ * Where every route writes (SP7e spec §14: the code changed, so every cell is re-measured on SP7e's; SP7f spec §10 moved
+ * them to `assets/sp7f/` for SP7f's cells, the leg run and the link frames included; SP7d spec §6.3 to `assets/sp7d/`
+ * for SP7d's cells, SP7c spec §12.3 to `assets/sp7c/`, SP7b spec §1.3 to `assets/sp7b/` for SP7b's and the OS cells of
+ * Ubuntu 26.04). SP4a's-SP7f's files stay in `assets/sp4a/`, `assets/sp4b/`, `assets/sp4c/`, `assets/sp5a/`,
+ * `assets/sp5b/`, `assets/sp5c/`, `assets/sp6a/`, `assets/sp6b/`, `assets/sp7a/`, `assets/sp7b/`, `assets/sp7c/`,
+ * `assets/sp7d/` and `assets/sp7f/`.
  */
-export const ASSETS = 'docs/superpowers/specs/assets/sp7f';
+export const ASSETS = 'docs/superpowers/specs/assets/sp7e';
 
 /**
  * The display's frame interval the cells are measured at (SP7b spec §1.3): the panel eDP-1 at 240 Hz, ± the tolerance.

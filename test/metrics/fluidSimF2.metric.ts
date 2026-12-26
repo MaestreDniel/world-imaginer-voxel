@@ -23,9 +23,9 @@
  *   every pinned worst flood; quick: its own); a paste holds `MAX_STEP_EDITS` voxels, each side at most `MAX_COPY_SIDE`.
  * - **`tickP95Ms`** (`.out/F2.tick.json`, every tier, parked at 'SP7e' until S2 switched it on; Task 39, D30): the
  *   worst flood's busy-tick p95 read from the committed `sim.tick` record of the reference laptop
- *   (`docs/superpowers/specs/assets/sp7f/sim-tick.json`, written by `npm run bench:record`: on SP7f's code, SP7f §10,
- *   Task 23, and again on the water-motion batch's, 14917ee0, SP7f §17, "After SP7f"; SP7d's stays in
- *   `assets/sp7d/`, SP7c's in `assets/sp7c/`), recorded at the shipping cap over at least 1,200 busy ticks.
+ *   (`docs/superpowers/specs/assets/sp7e/sim-tick.json`, written by `npm run bench:record`: on SP7e's code, SP7e §14,
+ *   Task 55; SP7f's stays in `assets/sp7f/`, SP7d's in `assets/sp7d/`, SP7c's in `assets/sp7c/`), recorded at the
+ *   shipping cap over at least 1,200 busy ticks.
  *
  * SP7d Task 21c (rulings R33): F2's tests moved here from `fluidSim.metric.ts`, unchanged (the same harness calls, tests,
  * `.out` records, thresholds and tiers), so CI can run them apart from F1 and F3. Quick `rest` ran F2's quick flood (one
@@ -246,10 +246,10 @@ if (currentTier() === 'fast') {
 }
 
 /**
- * The committed `sim.tick` record (Task 39; SP7c §12.3, D30), `npm run bench:record`'s, re-recorded on SP7f's code
- * (SP7f §10) and again on the water-motion batch's (14917ee0; SP7f §17, "After SP7f").
+ * The committed `sim.tick` record (Task 39; SP7c §12.3, D30), `npm run bench:record`'s, re-recorded on SP7e's code
+ * (SP7e §14, Task 55).
  */
-const SIM_TICK_JSON = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7f/sim-tick.json', import.meta.url));
+const SIM_TICK_JSON = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7e/sim-tick.json', import.meta.url));
 interface SimTickRecord {
   readonly date: string;
   readonly machine: string;
@@ -266,7 +266,7 @@ interface SimTickRecord {
 
 // F2.tickP95Ms reads the reference laptop's committed bench record (D30), so every tier reads the same file.
 metricTest('F2', ['tickP95Ms'], () => {
-  expect(existsSync(SIM_TICK_JSON), 'assets/sp7f/sim-tick.json is committed (npm run bench:record)').toBe(true);
+  expect(existsSync(SIM_TICK_JSON), 'assets/sp7e/sim-tick.json is committed (npm run bench:record)').toBe(true);
   const r = JSON.parse(readFileSync(SIM_TICK_JSON, 'utf8')) as SimTickRecord & { readonly selectedLegs?: unknown };
   expect(legRunProblem(r), 'the bench\'s record, not a leg run of the browser\'s').toBeNull();
   expect(r.cap, 'recorded at the shipping cap').toBe(SIM_MAX_UPDATES);

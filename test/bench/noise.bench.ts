@@ -111,11 +111,11 @@ const STEP_WALK = stepWalk;
 const BASELINE_PATH = fileURLToPath(new URL('../baselines.json', import.meta.url));
 /**
  * SP7c §12.3 (D30): the committed `sim.tick` record F2.tickP95Ms reads, and the sim rows' recorded figures (git-ignored).
- * SP7d D21: the record and `test/baselines.json` carry the bench's provenance (`benchProvenance`). SP7f §10 (Task 23):
- * the record is written into `assets/sp7f/`, re-measured on SP7f's code; SP7d's stays in `assets/sp7d/`, SP7c's in
- * `assets/sp7c/`.
+ * SP7d D21: the record and `test/baselines.json` carry the bench's provenance (`benchProvenance`). SP7e §14 (Task 55):
+ * the record is written into `assets/sp7e/`, re-measured on SP7e's code; SP7f's stays in `assets/sp7f/`, SP7d's in
+ * `assets/sp7d/`, SP7c's in `assets/sp7c/`.
  */
-const SIM_TICK_PATH = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7f/sim-tick.json', import.meta.url));
+const SIM_TICK_PATH = fileURLToPath(new URL('../../docs/superpowers/specs/assets/sp7e/sim-tick.json', import.meta.url));
 const SIM_BENCH_OUT = fileURLToPath(new URL('../metrics/.out/', import.meta.url));
 const N = 4096;
 let sink = 0;
@@ -472,7 +472,7 @@ test('SP1, SP2a, SP2b, SP3a, SP3b, SP3c, SP3d, SP3e, SP4a, SP5a, SP5b, SP5c, SP6
   type SimRows = NonNullable<Awaited<ReturnType<typeof simRows>>>;
   /**
    * The sim rows' lines and their figures in `test/metrics/.out/sim.bench-<cap>.json` (recorded, git-ignored). The
-   * committed record `assets/sp7f/sim-tick.json` (SP7f §10, Task 23; SP7d's stays in `assets/sp7d/`) is written apart
+   * committed record `assets/sp7e/sim-tick.json` (SP7e §14, Task 55; SP7f's stays in `assets/sp7f/`) is written apart
    * (`writeSimTick`): by `bench:record` and, under
    * `SIM_TICK_OUT=1`, by a full run, each only after the gates pass (rulings R37: a run that later fails a gate never
    * overwrites it; SP7d §6.1: a filtered run never writes it).
