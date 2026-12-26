@@ -246,10 +246,14 @@ describe('what lava waits for', () => {
     const w = s.world;
     let there = false;
     w.classOf = (_x, y) => (y === 3 && !there ? CLASS_MISSING : CLASS_PERMANENT);
-    const sim = createScenarioSim(s);
+    const log: TickLogEntry[] = [];
+    const sim = createScenarioSim(s, (tick, x, y, z, before, after) => { log.push({ tick, x, y, z, before, after }); });
     // The scenario's edit reads no class: nothing generated stood in the hole.
     applyScenarioEdit(w, sim, s.edits[0]![0]!);
-    for (let t = 0; t < 100; t++) sim.tick();
+    let written = 0;
+    for (let t = 0; t < 100; t++) written += sim.tick().changed;
+    expect(log, 'nothing written').toEqual([]);
+    expect([written, sim.absorbed, sim.absorbedLava, sim.lavaHardened, sim.waterPetrified, sim.evaporated]).toEqual([0, 0, 0, 0, 0, 0]);
     expect(byteAt(w, 0, 3, 0)).toBe(NO_FLUID);
     expect(sim.parkedCount()).toBeGreaterThan(0);
     there = true;
@@ -1136,11 +1140,16 @@ describe('water wins a dry voxel (SP7e spec §10.2)', () => {
 
   test('lava reaches a small stream nobody has touched: it enters the dry side, is cobblestone at most 5 ticks later, and the stream runs on (example 5)', () => {
     const s = lavaBesideStream();
+    const drop = (): number[] => [0, -1, -2].map((y) => eighthsAt(s.world, 6, y, 0));
     const before = finiteEighths(s.world, s.meta.box);
+    expect(drop()).toEqual([0, 0, 0]);
     const r = runScenario(s, 4000);
     const at = r.log.filter((e) => e.x === 3 && e.y === 1 && e.z === -1);
     expect(at.map((e) => [e.tick, e.after])).toEqual([[90, lavaByte(6)], [95, COBBLESTONE << 8]]);
     expect(r.atRest).toBe(true);
+    // The drop that the generated stream does not reach fills an eighth a water step, still long after the stone.
+    expect(drop(), 'the stream has run on').toEqual([8, 8, 8]);
+    expect(r.log.filter((e) => e.x === 6 && e.y === 0).at(-1)!.tick).toBe(120);
     expect(finiteEighths(s.world, s.meta.box)).toBe(before);
     expect(contactsLeft(s.world, s.meta.box)).toBe(0);
   });

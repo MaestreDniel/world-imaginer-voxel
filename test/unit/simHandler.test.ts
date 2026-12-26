@@ -1518,7 +1518,11 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     } finally {
       t.handler.stop();
       const changed = row.filter(({ cx, was }) => valueAt(store, cx, y, z) !== was);
-      if (changed.length > 0) lay(...changed.map(({ cx, was }) => set(cx, y, z, was, valueAt(store, cx, y, z))));
+      if (changed.length > 0) {
+        // Soft, so a refused restore is told beside the body's own failure and not in its place.
+        const back = call(still, edits(...changed.map(({ cx, was }) => set(cx, y, z, was, valueAt(store, cx, y, z))))).msg as EditedMsg;
+        expect.soft(back.refused, 'the rock put back').toBeNull();
+      }
       still.drain();
     }
   };
@@ -2018,14 +2022,24 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect(r.refused).toBeNull();
       return r;
     };
-    /** Runs to rest, where nothing can react and rock is there; rock and water do not wake each other for ever. */
-    const settle = (rock: boolean): void => {
+    /** The tray's eighths of `type`. */
+    const eighths = (type: number): number => read(tray).reduce((n, v) => n + (fluidType(v & 0xFF) === type ? volumeOf(v & 0xFF) : 0), 0);
+    /** What the engine counts as gone: water absorbed, evaporated or turned to stone; lava absorbed. */
+    const gone = (): number[] => [t.sim.absorbed, t.sim.evaporated, t.sim.waterPetrified, t.sim.absorbedLava];
+    /**
+     * Runs to rest, where nothing can react and rock is there; rock and water do not wake each other for ever. The water
+     * is what it was, and `hardened` eighths of lava, all there was, turned to rock.
+     */
+    const settle = (rock: boolean, hardened: number): void => {
       const from = t.sim.simTick;
+      const [water0, hardened0, gone0] = [eighths(FLUID_WATER), t.sim.lavaHardened, gone()];
+      expect(eighths(FLUID_LAVA)).toBe(hardened);
       while (t.sim.pendingCount() > 0 && t.sim.simTick - from < 2000) t.clock.advance(50);
       expect(t.sim.simTick - from, 'ticks to rest').toBeLessThan(2000);
       expect(t.sim.parkedCount()).toBe(0);
       expect(contacts()).toBe(0);
       expect(read(tray).some((v) => v >> 8 === OBSIDIAN || v >> 8 === COBBLESTONE)).toBe(rock);
+      expect([eighths(FLUID_WATER), eighths(FLUID_LAVA), t.sim.lavaHardened - hardened0, gone()], 'water, lava, rock').toEqual([water0, 0, hardened, gone0]);
     };
     /** A tool's step as the page keeps it, and the edits of its undo or redo (`blockHistory.ts`' `editsOf`). */
     interface Step { readonly cells: readonly Cell[]; readonly prev: Uint32Array; readonly next: Uint32Array }
@@ -2047,31 +2061,31 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
     const paste = tool(six, (k) => val(AIR, k < 3 ? LAVA_SOURCE : WATER_SOURCE));
     const pasted = read(six);
     expect([kinds(), contacts()]).toEqual([BOTH, 3]);
-    settle(true);
+    settle(true, 24);
     undo(paste);
     expect(read(six)).toEqual(empty);
     redo(paste);
     expect(read(six), 'the fluids are there again').toEqual(pasted);
-    settle(true);
+    settle(true, 24);
 
     // The tray cut at rest, its rock and the water left; then the cut undone.
     const rested = read(tray);
     const first = cut();
     expect(read(tray)).toEqual(tray.map(() => val(AIR)));
-    settle(false);
+    settle(false, 0);
     undo(first);
     expect(read(tray)).toEqual(rested);
-    settle(true);
+    settle(true, 0);
 
     // Cut with the two fluids side by side, before they react: the undo brings both back, and they turn again.
     cut();
-    settle(false);
+    settle(false, 0);
     tool(six, (k) => val(AIR, k < 3 ? LAVA_SOURCE : WATER_SOURCE));
     const second = cut();
-    settle(false);
+    settle(false, 0);
     undo(second);
     expect([read(six), contacts()]).toEqual([pasted, 3]);
-    settle(true);
+    settle(true, 24);
     const problems: string[] = [];
     expect(freshLightMismatches(store, [colKey(...C)], (m) => problems.push(m), 'rock'), problems.slice(0, 5).join('\n')).toBe(0);
     t.handler.stop();
@@ -3220,7 +3234,7 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       return r;
     };
 
-    test('a break beside endless lava in the Apply pause is refused regenerating, one far from lava is not', () => {
+    test('a break beside generated lava in the Apply pause is refused regenerating, one far from lava is not', () => {
       const t = fresh();
       t.send(resume);
       const LAVA = val(AIR, LAVA_SOURCE);
@@ -3239,9 +3253,10 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       // The classes are read again after the resume: the same break is accepted.
       t.send(resume);
       click(t, p, val(AIR));
+      expect([t.perm.classOf(...p), valueAt(store, ...p)], 'a small body\'s: nothing brings it back').toEqual([CLASS_FINITE, val(AIR)]);
       t.handler.stop();
       putBack(ground, was);
-      if (valueAt(store, ...p) !== LAVA) putBack(p, LAVA);
+      putBack(p, LAVA);
     });
 
     test('a break of a permanent source that is no spring\'s own, after `simResume`: the sea and the endless lava beside it bring it back by the classifier\'s answer (SP7e spec §6.4)', () => {
