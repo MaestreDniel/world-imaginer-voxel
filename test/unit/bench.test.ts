@@ -13,6 +13,7 @@ import { loadParams, normalizeState, olderGenerator, parseWorldRecord, todayStat
 import { discOffsets } from '../../src/engine/rings';
 import { AIR, GLASS, ICE, REGISTRY, STONE, TORCH } from '../../src/world/blocks';
 import { FLUID_FINITE, FLUID_WATER, fluidType, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { isPassable } from '../../src/world/blocks/fluidRules';
 import type { CopiedMsg, Edit, EditedMsg, FlushedMsg } from '../../src/workers/protocol';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { CLIPBOARD_KEY, decodeClipboard, encodeClipboard } from '../../src/persist/clipboard';
@@ -2034,7 +2035,7 @@ describe('the review scenes (SP5a spec §6.5; plan)', () => {
     }
   });
 
-  test('`REVIEW_POOL`: a 9 × 9 × 4 pit of bucket water, a glass wall on one side, ice at its rim, a 3 × 3 pool of bucket lava; apart from the house', () => {
+  test('`REVIEW_POOL`: a 9 × 9 × 4 pit of bucket water, a glass wall on one side, ice at its rim, a 3 × 3 pool of bucket lava, each in its own shell; apart from the house', () => {
     const at = new Map(REVIEW_POOL.map((b) => [keyOf(b), b[3]]));
     expect(at.size).toBe(REVIEW_POOL.length);
     const water = REVIEW_POOL.filter((b) => b[3] === BUCKET_WATER);
@@ -2056,6 +2057,13 @@ describe('the review scenes (SP5a spec §6.5; plan)', () => {
     const lava = REVIEW_POOL.filter((b) => b[3] === BUCKET_LAVA);
     expect(lava).toHaveLength(9);
     expect(new Set(lava.map((b) => b[1]))).toEqual(new Set([-1]));
+    // The shell: beside and under each fluid voxel the same fluid, or a block of the scene's own that stops it.
+    for (const [dx, dy, dz, v] of [...water, ...lava]) {
+      for (const [sx, sy, sz] of [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1], [0, -1, 0]] as const) {
+        const side = at.get(`${dx + sx},${dy + sy},${dz + sz}`);
+        expect(side === v || (side !== undefined && !isPassable(side >>> 8)), `${dx},${dy},${dz} → ${sx},${sy},${sz}`).toBe(true);
+      }
+    }
     const house = new Set(REVIEW_HOUSE.map(keyOf));
     for (const b of REVIEW_POOL) expect(house.has(keyOf(b))).toBe(false);
   });
@@ -2075,6 +2083,31 @@ describe('the review scenes (SP5a spec §6.5; plan)', () => {
     for (let t = 0; t < REVIEW_SETTLE_S * SIM_TPS; t++) sim.tick();
     expect(moved).toEqual([]);
     for (const [dx, dy, dz, v] of REVIEW_POOL) expect(w.value(dx, 70 + dy, dz), `${dx},${dy},${dz}`).toBe(v);
+  });
+
+  test('over the hollow hillside at L10\'s hover point the pools stay full: nothing of them runs out while the scene is built, nor after', async () => {
+    // A crust 3 to 5 blocks thick over a cave: the anchor on its surface, the 2 × 2 columns that hold the scene.
+    const [bx, ay, bz] = [20_400, 199, -4_800];
+    const { view } = await genRegion({ seed: BENCH_SEED, params: resolveProfile(BENCH_PROFILE), cx0: (bx >> 4) - 1, cz0: (bz >> 4) - 1, w: 2, h: 2, upTo: 'D', order: 'spiral', threads: 1 });
+    const box = { x0: (bx >> 4) * 16 - 16, y0: ay - 40, z0: (bz >> 4) * 16 - 16, w: 32, h: 64, d: 32 };
+    const w = createSimWorld(box);
+    for (let y = box.y0; y < box.y0 + box.h; y++) for (let z = box.z0; z < box.z0 + box.d; z++) for (let x = box.x0; x < box.x0 + box.w; x++) {
+      if (view.fluid(x, y, z) !== 0) w.setFluid(x, y, z, view.fluid(x, y, z));
+      else w.setBlock(x, y, z, view.block(x, y, z));
+    }
+    w.generate();
+    expect([w.value(bx, ay, bz), w.value(bx, ay - 1, bz) === 0, w.value(bx - 6, ay - 5, bz)]).toEqual([0, false, 0]);
+    const moved: string[] = [];
+    const sim = createScenarioSim({ name: 'review', world: w, seeds: [], edits: [], meta: { box: bandOf(w) } },
+      (tick, x, y, z, before, after) => { moved.push(`${tick}: ${x},${y},${z} ${before} → ${after}`); });
+    const edits = reviewSceneEdits(bx, ay, bz, (x, y, z) => w.value(x, y, z));
+    for (let i = 0; i < edits.length; i += REVIEW_SCENE_BATCH) {
+      for (const ed of edits.slice(i, i + REVIEW_SCENE_BATCH)) applyScenarioEdit(w, sim, ed);
+      for (let t = 0; t < 2; t++) sim.tick();
+    }
+    for (let t = 0; t < REVIEW_SETTLE_S * SIM_TPS; t++) sim.tick();
+    expect(moved).toEqual([]);
+    expect(REVIEW_POOL.filter(([dx, dy, dz, v]) => w.value(bx + dx, ay + dy, bz + dz) !== v)).toEqual([]);
   });
 
   test('the poses: the house from 12 blocks; swimming at the pool\'s surface; the glass wall and the ice in view from the trench\'s side', () => {

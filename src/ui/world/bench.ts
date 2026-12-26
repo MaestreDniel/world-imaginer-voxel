@@ -115,7 +115,8 @@ import type { Edit, EditedMsg, TickedMsg } from '../../workers/protocol';
 import {
   AIR, BRICKS, COBBLESTONE, GLASS, ICE, OAK_PLANKS, REGISTRY, RED_WOOL, STONE, TORCH, WHITE_WOOL,
 } from '../../world/blocks';
-import { FLUID_FINITE, WATER_SOURCE } from '../../world/blocks/fluid';
+import { FLUID_FINITE, hasFluid, WATER_SOURCE } from '../../world/blocks/fluid';
+import { isPassable } from '../../world/blocks/fluidRules';
 import { DEFAULT_MAP_STATE, encodeMapState, openMapSession } from '../map/mapState';
 import { cryptoSeed } from '../seedBox';
 import type { EditLatencySamples } from './editLatency';
@@ -3149,21 +3150,29 @@ export const REVIEW_HOUSE: readonly SceneVoxel[] = (() => {
 
 /**
  * The pool and the lava (plan): a 9 × 9 × 4 pit west of the house (dx −10 … −2, dy −4 … −1, dz −4 … 4) of bucket water
- * (small and full, so the sim leaves it as it is; endless water here has no source and runs dry); its south side a glass
- * wall (dz 5) with a trench of air dug beyond it (dz 6 … 9), so the glass shows against the water from the trench's side
- * (the aquarium); an ice block in the east rim (dx −1, dy −1, dz 0); and a 3 × 3 pool of bucket lava in the ground south
- * of the house (dx 4 … 6, dy −1, dz 6 … 8), which lights it at night.
+ * (small and full; endless water here has no source and runs dry); its south side a glass wall (dz 5) with a trench of
+ * air dug beyond it (dz 6 … 9), so the glass shows against the water from the trench's side (the aquarium); an ice block
+ * in the east rim (dx −1, dy −1, dz 0); and a 3 × 3 pool of bucket lava in the ground south of the house (dx 4 … 6,
+ * dy −1, dz 6 … 8), which lights it at night. Each has its own cobblestone shell (rulings R58), a floor and the walls
+ * that are neither glass nor ice, since the ground at L10's hover point is a thin crust over a cave and holds nothing.
+ * The shell comes before the fluids, so they are closed in when they arrive and the sim leaves them as they are.
  */
 export const REVIEW_POOL: readonly SceneVoxel[] = (() => {
   const out: SceneVoxel[] = [];
+  const shell = blockValue(COBBLESTONE);
+  for (let dx = -10; dx <= -2; dx++) for (let dz = -4; dz <= 5; dz++) out.push([dx, -5, dz, shell]);
   for (let dy = -4; dy <= -1; dy++) {
+    for (let dz = -4; dz <= 4; dz++) out.push([-11, dy, dz, shell], [-1, dy, dz, dy === -1 && dz === 0 ? blockValue(ICE) : shell]);
     for (let dx = -10; dx <= -2; dx++) {
-      for (let dz = -4; dz <= 4; dz++) out.push([dx, dy, dz, BUCKET_WATER]);
-      out.push([dx, dy, 5, blockValue(GLASS)]);
+      out.push([dx, dy, -5, shell], [dx, dy, 5, blockValue(GLASS)]);
       for (let dz = 6; dz <= 9; dz++) out.push([dx, dy, dz, 0]);
     }
   }
-  out.push([-1, -1, 0, blockValue(ICE)]);
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) out.push([4 + i, -2, 6 + j, shell]);
+    out.push([4 + i, -1, 5, shell], [4 + i, -1, 9, shell], [3, -1, 6 + i, shell], [7, -1, 6 + i, shell]);
+  }
+  for (let dy = -4; dy <= -1; dy++) for (let dx = -10; dx <= -2; dx++) for (let dz = -4; dz <= 4; dz++) out.push([dx, dy, dz, BUCKET_WATER]);
   for (let dz = 6; dz <= 8; dz++) for (let dx = 4; dx <= 6; dx++) out.push([dx, -1, dz, BUCKET_LAVA]);
   return out;
 })();
@@ -3205,7 +3214,8 @@ export const REVIEW_SETTLE_S = 2;
 /**
  * The scene's edits at anchor (ax, ay, az) (plan): the site cleared, then the pool, then the house (a later voxel
  * replaces an earlier one), each a `set` whose `expect` is the voxel's value now (`read`), voxels already at their value
- * and voxels outside the world's height left out.
+ * and voxels outside the world's height left out. An open voxel that a pool's fluid takes is filled with stone first,
+ * before the rest: the sim ticks between the batches, and a fluid beside a pit's voxel still open would run into it.
  */
 export function reviewSceneEdits(ax: number, ay: number, az: number, read: (x: number, y: number, z: number) => number): Edit[] {
   const want = new Map<string, SceneVoxel>();
@@ -3214,16 +3224,22 @@ export function reviewSceneEdits(ax: number, ay: number, az: number, read: (x: n
   for (let dy = s.dy0; dy <= s.dy1; dy++) for (let dz = s.dz0; dz <= s.dz1; dz++) for (let dx = s.dx0; dx <= s.dx1; dx++) put([dx, dy, dz, 0]);
   for (const b of REVIEW_POOL) put(b);
   for (const b of REVIEW_HOUSE) put(b);
+  const plugs: Edit[] = [];
   const edits: Edit[] = [];
   for (const [dx, dy, dz, value] of want.values()) {
     const x = ax + dx;
     const y = ay + dy;
     const z = az + dz;
     if (y < MIN_Y || y > MAX_Y) continue;
-    const expect = read(x, y, z);
-    if (expect !== value) edits.push({ x, y, z, op: 'set', value, expect });
+    let expect = read(x, y, z);
+    if (expect === value) continue;
+    if (hasFluid(value & 255) && isPassable(expect >>> 8)) {
+      plugs.push({ x, y, z, op: 'set', value: STONE_VALUE, expect });
+      expect = STONE_VALUE;
+    }
+    edits.push({ x, y, z, op: 'set', value, expect });
   }
-  return edits;
+  return [...plugs, ...edits];
 }
 
 /** Where the driver's output goes: `window.__wiBench` and the panel in the page, a list in a test. */
