@@ -494,7 +494,13 @@ describe('the connection search (SP7c spec §2.3, Point 2 (b))', () => {
     expect(Array.from(p.columns())).toEqual(sorted([...around(0).filter((k) => k !== colKey(0, 0)), ...around(10)]));
     p.dropAll();
     expect(Array.from(p.columns())).toEqual([]);
-    // A column with nothing but what it lacks (no proto in its 3 × 3: no view, no entry) is listed too.
+    // A column with nothing but its held view: `openWater` over a dry voxel reads the column's proto and no sample.
+    expect(p.openWater(645, 40, 8)).toBe(false);
+    expect(p.stats.columns, 'no entry').toBe(0);
+    expect(Array.from(p.columns())).toEqual([colKey(40, 0)]);
+    p.drop(40, 0);
+    expect(Array.from(p.columns())).toEqual([]);
+    // One with nothing but what it lacks (no proto in its 3 × 3: no view, no entry) is listed too.
     w.protosIn(-2, 2, -2, 2);
     p.prepare(20, 0, Infinity);
     expect(p.stats.columns, 'no entry').toBe(0);

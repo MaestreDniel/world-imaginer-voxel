@@ -71,6 +71,10 @@ const LAKE_RIM_WIDE_EIGHTHS = 17_280;
 
 type Pos = readonly [x: number, y: number, z: number];
 
+/** The voxel of entry i of `d`, the diff of the column `key`. */
+const entryPos = (key: number, d: ColumnDiff, i: number): Pos =>
+  [16 * colKeyCx(key) + (d.idx[i]! & 15), MIN_Y + 16 * d.sy[i]! + (d.idx[i]! >> 8), 16 * colKeyCz(key) + ((d.idx[i]! >> 4) & 15)];
+
 /** The region round the bank SP7d measured, and that bank's middle and lake level. */
 const FILM_REGION = { seed: '42', profile: 'floating_islands', cx0: -20, cz0: -3, w: 11, h: 11, workerDir: 'filmRegionWorker', disc: null } as const;
 const FILM_BANK = { x0: -252, x1: -236, z0: 32, z1: 48, x: -243, z: 40, lakeY: 120, reach: 4 } as const;
@@ -165,10 +169,8 @@ function filmCases(run: StoreSimRun): {
     for (const key of diffs.columns()) {
       const d = diffs.columnDiff(colKeyCx(key), colKeyCz(key))!;
       for (let i = 0; i < d.value.length; i++) {
-        const x = 16 * colKeyCx(key) + (d.idx[i]! & 15);
-        const y = 16 * d.sy[i]! - 64 + (d.idx[i]! >> 8);
-        const z = 16 * colKeyCz(key) + ((d.idx[i]! >> 4) & 15);
-        voxels.set(`${x},${y},${z}`, [x, y, z]);
+        const at = entryPos(key, d, i);
+        voxels.set(at.join(','), at);
       }
     }
     const back = reading(() => [...voxels.values()].map(([x, y, z]): Edit => ({ x, y, z, op: 'set', value: generated(x, y, z), expect: value(x, y, z) })));
@@ -320,12 +322,10 @@ function pulledBack(run: StoreSimRun): Pos[] {
   store.enterRead();
   try {
     for (const key of diffs.columns()) {
-      const cx = colKeyCx(key);
-      const cz = colKeyCz(key);
-      const d = diffs.columnDiff(cx, cz)!;
-      const g = store.generated(cx, cz)!;
+      const d = diffs.columnDiff(colKeyCx(key), colKeyCz(key))!;
+      const g = store.generated(colKeyCx(key), colKeyCz(key))!;
       for (let i = 0; i < d.value.length; i++) {
-        const at: Pos = [16 * cx + (d.idx[i]! & 15), 16 * d.sy[i]! - 64 + (d.idx[i]! >> 8), 16 * cz + ((d.idx[i]! >> 4) & 15)];
+        const at = entryPos(key, d, i);
         if (at.every((c, k) => c === STREAM_CUT[k])) continue;
         if (isWater(generatedAt(g, ...at)) && !hasFluid(d.value[i]! & 0xFF)) out.push(at);
       }
@@ -507,10 +507,7 @@ function entriesOf(run: StoreSimRun): Map<number, number> {
   const out = new Map<number, number>();
   for (const key of run.diffs.columns()) {
     const d = run.diffs.columnDiff(colKeyCx(key), colKeyCz(key))!;
-    for (let i = 0; i < d.value.length; i++) {
-      const at = d.idx[i]!;
-      out.set(voxelKey(16 * colKeyCx(key) + (at & 15), MIN_Y + 16 * d.sy[i]! + (at >> 8), 16 * colKeyCz(key) + ((at >> 4) & 15)), d.value[i]!);
-    }
+    for (let i = 0; i < d.value.length; i++) out.set(voxelKey(...entryPos(key, d, i)), d.value[i]!);
   }
   return out;
 }
@@ -554,10 +551,11 @@ function takeBack(run: StoreSimRun, step: Changed, redo = false): void {
 const around = ([x, y, z]: Pos): readonly Pos[] => [[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1], [x, y + 1, z], [x, y - 1, z]];
 
 /**
- * The lava that could still react in the fluid connected to the voxels `edited` or beside them (`fluidComponent`), at
- * rest. The sea joins groups of contacts that nothing came near, and those stay as generated (SP7e spec §10.3), so a
- * contact is `left` unless its generated group, the contacts joined face to face with it, holds no voxel that the run
- * changed or edited, nor touches one; those are counted in `untouched`. `group` is the size of `first`'s generated group.
+ * The lava that could still react in the fluid connected to the voxels `edited` or changed, or beside them
+ * (`fluidComponent`), at rest. The sea joins groups of contacts that nothing came near, and those stay as generated (SP7e
+ * spec §10.3), so a contact is `left` unless its generated group, the contacts joined face to face with it, holds no voxel
+ * that the run changed or edited, nor touches one; those are counted in `untouched`. `group` is the size of `first`'s
+ * generated group.
  */
 function groupsLeft(run: StoreSimRun, edited: ReadonlySet<number>, first: Pos): { left: Pos[]; untouched: number; group: number } {
   const value = valueOf(run);
@@ -568,7 +566,7 @@ function groupsLeft(run: StoreSimRun, edited: ReadonlySet<number>, first: Pos): 
   const asGenerated = (x: number, y: number, z: number): number => (inside(x, z) ? generated(x, y, z) : -1);
   const near = shellOf(new Set([...edited, ...entriesOf(run).keys()]));
   const connected = new Set<number>();
-  for (const k of shellOf(edited)) if (!connected.has(k)) for (const c of fluidComponent({ value }, ...voxelOfKey(k))) connected.add(c);
+  for (const k of near) if (!connected.has(k)) for (const c of fluidComponent({ value }, ...voxelOfKey(k))) connected.add(c);
   /** Per generated contact, whether its group was touched. */
   const groups = new Map<number, boolean>();
   const groupOf = (from: Pos): number[] => {

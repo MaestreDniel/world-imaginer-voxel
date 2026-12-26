@@ -9,8 +9,8 @@
  *   buckets have no `once` and never run out. Undo and redo change the world, never the hotbar.
  * - **One at a time:** while a slot's take or once pour has no reply, another one from that slot is dropped, not queued:
  *   two takes would lose 16 eighths for one bucket, and two pours make a block of fluid from nothing.
- * - **At the reply:** the slot changes only if it still holds the very object that acted, and then the held button's
- *   repeat stops, which would pour or take the fluid straight back.
+ * - **At the reply:** the slot changes only if it still holds the very object that acted, and then RMB's repeat stops,
+ *   which would pour or take the fluid straight back.
  */
 import type { Hotbar } from '../../player/hotbar';
 import type { Slot } from '../../player/interaction';
@@ -59,7 +59,7 @@ function slotAfter(acted: Slot, out: EditOutcome): Slot | null {
 export function createBucketPost(o: {
   readonly hotbar: Pick<Hotbar, 'slots' | 'set'>;
   action(edits: readonly Edit[], tClick?: number): Promise<EditOutcome>;
-  /** Ends the held button's repeat (`HoldRepeat.stop`). */
+  /** Ends the repeat of RMB, the button that takes and pours, and of no other (`HoldRepeat.up`). */
   stopRepeat(): void;
 }): (edit: Edit, tClick: number | undefined, slot: number) => void {
   /** The slots whose take or once pour has no reply yet. */

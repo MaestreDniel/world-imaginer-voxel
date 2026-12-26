@@ -94,8 +94,12 @@ export function refusalText(r: OpenRefusal): string {
   return r.notice === 'locked' ? LOCKED_NOTICE : `This world could not be opened: ${r.reason}`;
 }
 
-/** Why params `loadParams` refuses do not open, as the world page and the list's broken row say it (D14). */
-export function invalidParamsReason(issues: readonly Issue[]): string {
+/**
+ * Why world `w`, whose params `loadParams` refused with `issues`, does not open, as the world page and the list's broken
+ * row say it (D14): a schema number above this build's means a newer build saved it, and nothing in it is broken.
+ */
+export function invalidParamsReason(w: Pick<WorldRecord, 'schemaVersion'>, issues: readonly Issue[]): string {
+  if (w.schemaVersion > SCHEMA_VERSION) return 'made by a newer version of world-imaginer-voxel';
   const i = issues[0];
   return i === undefined ? 'invalid params' : `invalid params (${i.path === '' ? '<root>' : i.path} ${i.code})`;
 }
@@ -557,7 +561,7 @@ export function mountWorldsMenu(root: HTMLElement, o: WorldsMenuOptions): { disp
     if (row.broken) return brokenRow(row.id, row.id, row.reason);
     const w = row.world;
     const params = loadParams(w);
-    if (!params.ok) return brokenRow(w.id, w.name, invalidParamsReason(params.issues));
+    if (!params.ok) return brokenRow(w.id, w.name, invalidParamsReason(w, params.issues));
     const saves = o.saves!;
     const li = el('li', 'world-row');
     const actions = el('div', 'start-actions world-actions');

@@ -6,16 +6,17 @@
  * not decoded); little-endian. The header's `world.stateTable` describes the records' ids (D22).
  *
  * Import (`readWiworld`) refuses the whole file, so nothing is written, on a bad magic or `format` ("Not a .wiworld
- * file"), a newer version, or a version below `WIWORLD_OLDEST`, a header, parameters or record framing that cannot be
- * read ("The file is damaged"); a record that does not decode is skipped and counted, as at an open. The state and
- * history go through §2.1's normaliser, the history remapped; each record is remapped to today's ids, keeping its
- * decoded header genKey (D21) and its trailer's ticks (SP7c §8.1; SP7f §9), so a file under today's table imports its
- * records' bytes unchanged. The world gets today's `stateTable` and, with it, today's schema number over migrated
- * parameters (`currentSchema`, SP7e §12.1: a build from before SP7e refuses that number, where it would delete what it
- * cannot decode), a new id and the header's name, trimmed and cut to `MAX_NAME` code points as Rename's (D2; an empty
- * one `newWorldName`'s proposal), and keeps its genKey (an older one follows D8 at its open). A file whose record lacks
- * `lavaSim` (or `fluidSim`) goes through the old saves' step here (SP7e §12.3): that fluid's values gain bit 7 in the
- * columns and in the history, and the record it adds carries both fields.
+ * file"), a newer version of the file or a newer schema number of its world ("Made by a newer version …"), or a version
+ * below `WIWORLD_OLDEST`, a header, parameters or record framing that cannot be read ("The file is damaged"); a record
+ * that does not decode is skipped and counted, as at an open. The state and history go through §2.1's normaliser, the
+ * history remapped; each record is remapped to today's ids, keeping its decoded header genKey (D21) and its trailer's
+ * ticks (SP7c §8.1; SP7f §9), so a file under today's table imports its records' bytes unchanged. The world gets
+ * today's `stateTable` and, with it, today's schema number over migrated parameters (`currentSchema`, SP7e §12.1: a
+ * build from before SP7e refuses that number, where it would delete what it cannot decode), a new id and the header's
+ * name, trimmed and cut to `MAX_NAME` code points as Rename's (D2; an empty one `newWorldName`'s proposal), and keeps
+ * its genKey (an older one follows D8 at its open). A file whose record lacks `lavaSim` (or `fluidSim`) goes through the
+ * old saves' step here (SP7e §12.3): that fluid's values gain bit 7 in the columns and in the history, and the record it
+ * adds carries both fields.
  *
  * E2's hash (`wiworldHash`, D23) reads the content, never the gzip bytes, which `CompressionStream` does not fix byte
  * for byte across engines.
@@ -24,6 +25,7 @@ import { colKey, colKeyCx, colKeyCz, columnInWindow } from '../core/coords';
 import { createFnv64, hex64, utf8Bytes } from '../core/hash';
 import { canonicalJSON } from '../core/params/canonical';
 import { isObj } from '../core/params/kit';
+import { SCHEMA_VERSION } from '../core/params/migrate';
 import { decodeColumnDiff, encodeColumnDiff } from './diffCodec';
 import {
   currentSchema, fluidsToMigrate, loadParams, MAX_NAME, migrateColumn, migrateHistoryFluid, newWorldName, normalizeHistory,
@@ -151,11 +153,11 @@ const remapFor = (table: readonly string[]): Int32Array | null => (tableRelation
  * Reads a `.wiworld` (§2.4) into the world it adds, under `newId`, its `state.updated` `now`; any refusal returns its
  * reason and nothing to write. The checks, in order: the gzip stream (not gzip: "Not a .wiworld file"; a stream that
  * does not decompress: damaged), the magic, the version (newer refused; below `WIWORLD_OLDEST`: damaged), the header
- * (UTF-8 JSON, `format`), the world record (`parseWorldRecord`) and its parameters (`loadParams`), then every record's
- * framing and bounds (a record past the end, a column outside the world window, or columns not in increasing colKey
- * order: damaged). A record that does not decode against the header's table is skipped and counted in `skippedColumns`;
- * `unknownStates` counts the entries that became air. `taken`: every saved world's name, which an empty name's proposal
- * avoids.
+ * (UTF-8 JSON, `format`), the world's schema number (above this build's: newer, whatever else its record holds), the
+ * world record (`parseWorldRecord`) and its parameters (`loadParams`), then every record's framing and bounds (a record
+ * past the end, a column outside the world window, or columns not in increasing colKey order: damaged). A record that
+ * does not decode against the header's table is skipped and counted in `skippedColumns`; `unknownStates` counts the
+ * entries that became air. `taken`: every saved world's name, which an empty name's proposal avoids.
  */
 export async function readWiworld(
   b: Blob | Uint8Array, bounds: StateBounds, newId: string, now: number, taken: readonly string[] = [],
@@ -184,7 +186,11 @@ export async function readWiworld(
     return { ok: false, reason: 'The file is damaged' };
   }
   if (!isObj(header) || header['format'] !== WIWORLD_FORMAT) return { ok: false, reason: 'Not a .wiworld file' };
-  const stored = isObj(header['world']) ? parseWorldRecord({ ...header['world'], id: newId }) : null;
+  const world = header['world'];
+  if (isObj(world) && typeof world['schemaVersion'] === 'number' && world['schemaVersion'] > SCHEMA_VERSION) {
+    return { ok: false, reason: 'Made by a newer version of world-imaginer-voxel' };
+  }
+  const stored = isObj(world) ? parseWorldRecord({ ...world, id: newId }) : null;
   if (stored === null || !stored.ok || !loadParams(stored.world).ok) return { ok: false, reason: 'The file is damaged' };
 
   // Every record's framing and bounds first: a file whose records cannot be separated adds nothing (D15).

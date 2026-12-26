@@ -56,6 +56,8 @@ import {
   caveShotQuery, nightSurfaceQuery, SHOT_RD, STREAM_SETTLED, OVERLAY_CLOSED, OVERLAY_SHOWN,
 } from '../tools/uiSmoke';
 import { EXAMPLE_IDS } from '../harness/caveMetrics';
+import { generatedOf, naturalContact, touchesWater } from '../harness/lavaScenarios';
+import { genRegion } from '../harness/region';
 import { applyScenarioEdit, createScenarioSim } from '../harness/simScenarios';
 import { createSimWorld } from '../harness/simWorld';
 import { createDensityContext } from '../../src/gen/density/context';
@@ -3775,23 +3777,28 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
     expect(column.map((r) => r.at.map((v, i) => v - column[0]!.at[i]!))).toEqual([[0, 0, 0], [0, 1, 0], [0, -1, 0]]);
   });
 
-  test('`contacts`\' group is the generated one of `naturalContact`\'s voxel: 65 lava voxels with water beside or above them, joined face to face', () => {
+  test('`contacts`\' group is the generated one of `naturalContact`\'s voxel: 65 lava voxels with water beside or above them, joined face to face', async () => {
     const r = SP7E_READINGS.contacts.find((q) => q.kind === 'count' && q.of === 'contacts')!;
-    const voxels = readingVoxels(r);
-    const world = new Map(generatedAt('default', voxels).map((v, i) => [voxels[i]!.join(','), (v.fluid >> 4) & 3]));
-    const near = ([x, y, z]: readonly number[]) => [[x! - 1, y!, z!], [x! + 1, y!, z!], [x!, y!, z! - 1], [x!, y!, z! + 1], [x!, y! + 1, z!]] as P3[];
-    const contact = (p: P3) => world.get(p.join(',')) === 2 && near(p).some((q) => world.get(q.join(',')) === 1);
-    const group = new Map<string, P3>();
-    const queue: P3[] = [[151, -51, 10]];
-    for (let p = queue.pop(); p !== undefined; p = queue.pop()) {
-      if (group.has(p.join(',')) || !contact(p)) continue;
-      group.set(p.join(','), p);
-      const [x, y, z] = p;
-      queue.push(...near(p), [x, y - 1, z]);
+    if (r.kind !== 'count') throw new Error('a count');
+    // The columns of the lava's window up to the first contact's and its group's, and one more round them: it reads no other.
+    const { view } = await genRegion({ seed: '42', params: resolveProfile('default'), cx0: 5, cz0: -1, w: 6, h: 4, upTo: 'D', order: 'spiral', threads: 1 });
+    const first = naturalContact({ view });
+    const value = generatedOf({ view });
+    const group = new Map<string, Readonly<P3>>();
+    const queue: Readonly<P3>[] = [first];
+    view.store.enterRead();
+    try {
+      for (let p = queue.pop(); p !== undefined; p = queue.pop()) {
+        const [x, y, z] = p;
+        if (group.has(p.join(',')) || !touchesWater(value, x, y, z)) continue;
+        group.set(p.join(','), p);
+        queue.push([x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1], [x, y + 1, z], [x, y - 1, z]);
+      }
+    } finally {
+      view.store.exitRead();
     }
     expect(group.size).toBe(65);
-    // The box holds the group and touches it on each side: a contact beyond it (148, −51, 13) is of no face of the group's.
-    if (r.kind !== 'count') throw new Error('a count');
+    // The reading's box holds the group and touches it on each side.
     for (const k of [0, 1, 2]) expect([Math.min(...[...group.values()].map((p) => p[k]!)), Math.max(...[...group.values()].map((p) => p[k]!))], `axis ${k}`).toEqual([r.from[k], r.to[k]]);
   });
 

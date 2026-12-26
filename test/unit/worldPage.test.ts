@@ -79,7 +79,7 @@ import { NO_ENTRY } from '../../src/sim/diffStore';
 import { editedValue } from '../../src/sim/edits';
 import type { CopiedMsg, Edit, EditedMsg, FlushedMsg, TickedMsg } from '../../src/workers/protocol';
 import { hex64, parseHex64 } from '../../src/core/hash';
-import { migrate, MIGRATIONS, type JsonObject } from '../../src/core/params/migrate';
+import { migrate, MIGRATIONS, SCHEMA_VERSION, type JsonObject } from '../../src/core/params/migrate';
 import { genKey, paramsHash, stageHashes } from '../../src/core/stage/hash';
 import { GENERATOR_VERSION } from '../../src/core/constants';
 import type { KV, KvEvent } from '../../src/persist/kv';
@@ -2660,7 +2660,7 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     expect(r.session.undo).not.toHaveBeenCalled();
     r.dispose();
     // The page's clicks post through it, by the bucket's post (SP7e spec §7.7).
-    expect(src()).toContain('post: createBucketPost({ hotbar, action: createClickPost({ post: actionPost, notices: editPathNotices(notices) }), stopRepeat: () => holdRepeat.stop() }),');
+    expect(src()).toContain('post: createBucketPost({ hotbar, action: createClickPost({ post: actionPost, notices: editPathNotices(notices) }), stopRepeat: () => holdRepeat.up(2, nowS()) }),');
   });
 
   test.each([
@@ -3361,6 +3361,14 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     expect(parsed.ok).toBe(false);
     expect(r).toEqual({ ok: false, reason: parsed.ok ? '' : parsed.reason });
     expect(r.ok ? '' : r.reason).toContain('seed');
+  });
+
+  test('a record a newer build saved → `{ok: false}`, its reason says so; any other refusal of its params names the issue', async () => {
+    const { kv, saves } = await created();
+    await put(kv, 'worlds', record({ schemaVersion: SCHEMA_VERSION + 1 }));
+    expect(await readSavedWorld(saves, ID, STATE_BOUNDS)).toEqual({ ok: false, reason: 'made by a newer version of world-imaginer-voxel' });
+    await put(kv, 'worlds', record({ schemaVersion: 0 }));
+    expect(await readSavedWorld(saves, ID, STATE_BOUNDS)).toEqual({ ok: false, reason: 'invalid params (<root> MIGRATION_FAILED)' });
   });
 
   test('a state `\'garbage\'` → the reset notice and defaults; a history `7` → the history notice and none', async () => {
@@ -6203,7 +6211,7 @@ describe('the selection tool in the page III: Ctrl+V, the ghost, turn, raise and
     const worldRead = { blockAt: (x: number, y: number, z: number) => valueAt(x, y, z) >>> 8, fluidAt: (x: number, y: number, z: number) => valueAt(x, y, z) & 0xff };
     const hotbar = createHotbar(null);
     const clicks = createClickQueue({
-      post: (edit, t) => { void actionPost([edit], t); }, hotbar, fly, walk: createWalkState(), editable: () => st.editState === 0,
+      post: (edit, t) => { void actionPost([edit], t); }, hotbar, fly, walk: createWalkState(), editable: placeEditable({ editState: () => st.editState }),
       tool: toolClicks(tool, actions),
     });
     let t = 0;

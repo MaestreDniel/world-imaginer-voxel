@@ -7,12 +7,12 @@
  *   reply's arrival), checked on the frame clock. While a reply is pending it waits, so a repeat never carries a stale
  *   `expect` (no `changed` refusals from repeats, §2.1).
  * - The page's aim ticks it after the frame's DDA and before the queued clicks run, so each repeat is aimed by that
- *   frame's DDA and is one history step like a click.
+ *   frame's DDA and, like a click, is one history step when it changed something.
  * - It keeps which of LMB and RMB are down. Pressing LMB or RMB makes it the held one; `up` of the held button falls
  *   back to the other one when it is still down (repeating "until mouseup", §4.1), its rate counted from the release,
  *   and otherwise ends it. `stop` ends it and forgets both buttons: the page calls it at the lock's release, the
- *   palette, the map and a mode switch, after which only a new press acts. MMB (1) never repeats, and pressing it
- *   leaves a held button repeating.
+ *   palette, the map and a mode switch, after which only a new press acts. A reply that filled or emptied the bucket
+ *   (SP7e spec §7.7) ends RMB alone, by `up`. MMB (1) never repeats, and pressing it leaves a held button repeating.
  *
  * `tick` allocates nothing while idle or waiting for a reply.
  */

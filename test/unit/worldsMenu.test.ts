@@ -27,6 +27,7 @@ import {
   type StorageLike, type WorldsMenuOptions,
 } from '../../src/ui/worldsMenu';
 import { REGISTRY } from '../../src/world/blocks';
+import { SCHEMA_VERSION } from '../../src/core/params/migrate';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { installDom, FakeElement } from './fixtures/domShim';
 
@@ -702,17 +703,20 @@ describe('mountWorldsMenu: Load world (SP5b spec §1.1, §1.3, D3, D7, D14, D24)
     expect(row(id).textContent).not.toContain(OLDER);
   });
 
-  test('a record whose `loadParams` is refused shows a broken row: its reason, Delete only', async () => {
+  test.each([
+    ['a newer build\'s schema number', { schemaVersion: SCHEMA_VERSION + 1 }, 'made by a newer version of world-imaginer-voxel'],
+    ['a schema number no build wrote', { schemaVersion: 0 }, 'invalid params (<root> MIGRATION_FAILED)'],
+  ])('a record whose `loadParams` is refused shows a broken row: its reason, Delete only (%s)', async (_what, over, reason) => {
     const kv = createMemoryKV();
     const id = await saved(kv, 'Fine', { updated: 5 });
-    const raw = { ...(await createSaves(kv).readAll(id))!.world, id: 'bad', schemaVersion: 99 };
+    const raw = { ...(await createSaves(kv).readAll(id))!.world, id: 'bad', ...over };
     expect(parseWorldRecord(raw).ok).toBe(true);
     expect(loadParams(raw).ok).toBe(false);
     expect((await kv.write([{ op: 'put', store: 'worlds', key: 'bad', value: raw }, { op: 'put', store: 'state', key: 'bad', value: { ...newState('bad', STATE_BOUNDS), updated: 1 } }])).status).toBe('complete');
     mount(kv);
     await openLoad();
     expect(rows().map((r) => r.dataset['id'])).toEqual([id, 'bad']);
-    expect(row('bad').textContent).toContain('This world could not be opened: invalid params (<root> MIGRATION_FAILED)');
+    expect(row('bad').textContent).toContain(`This world could not be opened: ${reason}`);
     expect(row('bad').textContent).not.toContain(OLDER);
     expect(buttons(row('bad'))).toEqual(['world-delete']);
   });

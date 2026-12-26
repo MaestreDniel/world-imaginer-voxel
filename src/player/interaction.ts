@@ -194,8 +194,8 @@ export function placeAt(hit: RayHit, slot: Slot, lookYawDeg: number, body: BodyB
 /**
  * The edit of voxel (x, y, z) inside the world's rows and an editable column: `state(s)` maps its current state to the
  * new one, `fluid` the current fluid byte to the new one; either gives −1 to refuse. An edit that would leave the
- * voxel's value as it is is null too: it would post a no-op and record an empty history step; a bucket refuses its own
- * fluid for the same reason (the sim keeps it).
+ * voxel's value as it is is null too: it would post a no-op (which the block history leaves out, `createActionPost`); a
+ * bucket refuses its own fluid for the same reason (the sim keeps it).
  */
 function target(x: number, y: number, z: number, read: Read, editable: (cx: number, cz: number) => boolean,
   state: (s: number) => number, fluid: (f: number) => number): Edit | null {

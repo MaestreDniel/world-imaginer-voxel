@@ -41,7 +41,7 @@ How to read the labels:
 - **Flowing water and lava take torches out.**
 
 **Thin water dries**
-- A layer of one or two eighths that has not moved for about 30 seconds begins to dry, and is gone about 10 seconds after that. The thin film left by a bucket on a shore goes with it.
+- A layer of one or two eighths that has not moved for about 30 seconds begins to dry, and is gone about 10 seconds after that. The thin film left by a bucket on a shore goes with it, one part after another: the last of it can take from one minute to a minute and a half.
 - Shallow walled ponds dry too. Deeper ones stay.
 
 **The current**
@@ -199,7 +199,7 @@ The controller proposed two: tools, thin water and bucket first, lava second. Th
 Today every edited voxel schedules itself and 6 neighbours, whatever they hold, and an undo also reads up to 82 voxels for each edit (`wakeSet`). In the bench's paste leg this keeps the sim at its cap for about 90 s with no water near (S7c §17).
 
 **Rule (builder's call).** For a whole batch, in one read section:
-1. Mark which voxels hold fluid, before or after the edit, in the batch's box grown by 4 blocks sideways and 2 up and down. Sections that hold no fluid are skipped whole.
+1. Know which voxels hold fluid, before or after the edit. As built, this is kept for each 16³ section, made as the batch reaches it, and never over one box round the batch, since a move's source and target can lie far apart. A section that holds no fluid, with none in the 26 around it, is skipped whole.
 2. No fluid marked: schedule nothing. This is the common case and costs one look per section.
 3. Otherwise an edited voxel schedules its 7 voxels only when some fluid lies within 2 steps of it (25 voxels), and asks `wakeSet` only when some lies in the set's own reach (4 sideways, on its layer or the one above).
 
@@ -213,7 +213,7 @@ It covers clicks, tools, undo and redo alike. Fluid means water or lava.
 
 ### 6.3 Undo and redo of a tool's step
 
-**What a step stores.** Today: each changed cell with its entry before and after. New: an optional mark `tool: 'paste' | 'cut' | 'move'` on the step, saved with it. Five places rebuild a step from its edits alone and must keep the mark: `normalizeStep`, `createStepIds`' `recordOf`, `writeRecord`, `historyOps` and `migrateHistoryFluid` (`src/persist/saves.ts`). The mark is tested through flush, reload, backup, export and import. Cells equal to the target are already left out of a paste, so the step holds changed cells only.
+**What a step stores.** Today: each changed cell with its entry before and after. New: an optional mark `tool: 'paste' | 'cut' | 'move'` on the step, saved with it. Five places rebuild a step from its edits alone and must keep the mark: `normalizeStep`, `createStepIds`' `recordOf`, `writeRecord`, `historyOps` and `migrateHistoryFluid` (`src/persist/saves.ts`). The mark is tested through flush, reload, backup, export and import. Cells equal to the target are already left out of a paste. As built, every edit that changed nothing is left out of its step, a click's too, and an action that changed nothing records no step.
 
 **What the undo accepts.** For each cell, let E be the value the step left and N the value there now. Where the step left no entry, E is the **generated** value, read by the sim. (Today the page sends the value it reads at that moment, so the sim would compare the world with itself and accept anything. Most cells of a cut above ground are like this.) The cell is accepted when any of these holds:
 
@@ -228,13 +228,13 @@ Anything else is a real change by hand: the whole step is refused, nothing is wr
 
 **What it writes.** Exactly the entries from before the step, bit for bit. The sim is not rewound. The cells wake the fluid around them by §6.2.
 
-**Redo** uses the same table with the two sides swapped, and writes the after-entries. Redone pasted water starts to flow again.
+**Redo** uses the same table with the two sides swapped, and writes the after-entries: where the step had no entry before, E is the generated value there too. Redone pasted water starts to flow again.
 
 **Click steps** keep today's exact rule (U5). So do steps saved before SP7e: they have no mark, and their water had not run.
 
 **After a reload** the step is the same: the mark is saved, and the comparison reads only the world.
 
-**How it travels (builder's call).** The edit gains a flag, bit 2 of the packed flags byte beside `PACKED_STILL`, and a bit 3 for "E is the generated value"; the message guard (`packedOk`) allows both. The sim does the comparison in `validate`, where the current value is read under the lock. The page's early check `filledSince` is skipped for marked steps. For click steps it stays and learns two more cases, lava that came back and rock that formed; today it knows only water, and such an undo would lose the lava without a notice.
+**How it travels (builder's call).** The edit gains a flag, bit 2 of the packed flags byte beside `PACKED_STILL`, and a bit 3 for "E is the generated value"; the message guard (`packedOk`) allows both. Paste, cut and move send the first flag too, for the comparison of §6.1. The sim does the comparison in `validate`, where the current value is read under the lock. The page's early check `filledSince` is skipped for marked steps. For click steps it stays and learns two more cases, lava that came back and rock that formed; today it knows only water, and such an undo would lose the lava without a notice.
 
 **Notices**
 - Tool step refused: "Can't undo there: the blocks changed". Same with "redo".
@@ -355,7 +355,7 @@ Water at rest keeps a slope of up to 1/8 a block, so a pool holds only when ever
 
 ### 7.4 Saving the timers
 
-- A timer is saved in the column's trailer beside its ticks, as the same 6-byte record with **bit 17 of `packedPos` set** (a spare bit); an ended one has offset 0. A flush encodes the columns that hold timers again whenever ticks ran, as it does for pending ticks; otherwise the file would keep the wait of its last save. Records stay in ascending order: ticks first, then timers. If a column passes 65,535 records, ticks are kept and timers dropped; a dropped film dries when next touched.
+- A timer is saved in the column's trailer beside its ticks, as the same 6-byte record with **bit 17 of `packedPos` set** (a spare bit); an ended one has offset 0. A flush encodes the columns that hold timers again whenever ticks ran, as it does for pending ticks; otherwise the file would keep the wait of its last save. Records stay in ascending order of the whole `packedPos`, so the ticks with neither an age nor lava's turn (§9.7) come first, then the timers, then the other ticks. If a column passes 65,535 records, every tick is kept before any timer; a dropped film dries when next touched.
 - A timer outside the simulated area stands still, as ticks do, and goes on when the column comes back.
 - **Nothing starts by itself (P3).** Loading creates no timer. A film in an older world has none until an evaluation reaches it. So an old world dries only where something is touched.
 - Memory: one map entry per thin resting voxel. A 32,768-voxel paste spread thin is about 1-2 MB (estimate) and goes back to 0 as it dries.
@@ -363,9 +363,11 @@ Water at rest keeps a slope of up to 1/8 a block, so a pool holds only when ever
 ### 7.5 The bucket's film
 
 - **Judge it after evaporation**, as the backlog says. Before (S7d's diagnosis): with no take, all 75 pours on a big lake's bank left water. After a take on the poured voxel, 4 of 75 left a 1/8 film; on another wet voxel, 51 of 122.
-- **Decision rule (task 9).** Run those cases again in Node with drying on. All must be dry within 60 s of the last movement. Then:
-  - all dry: `GATHER_RADIUS` stays 2, and the user judges the 40 s in the final check;
+- **Decision rule (task 9), read and closed.** Run those cases again in Node with drying on. All must be dry within 60 s of the last movement. Then:
+  - all dry: `GATHER_RADIUS` stays 2, and the user judges the wait in the final check;
   - some stay wet, or the user still finds the film annoying: `GATHER_RADIUS` goes to 4, which read 0 of 75 and 0 of 122 on the prototype, with the gather's own tests moved. Nothing else is tried in SP7e.
+- **What was read:** every film dries in the end, but not all within the 60 s. Of 75 pours left alone, 37 were dry 60 s after the water came to rest, 30 more at 62 s, 3 at about 70 s and the last 5 at 91-92 s. After a take, 1 of 63 and 1 of 122 were still wet at 60 s. So `GATHER_RADIUS` is 4.
+- **The user accepted the wait over the 60 s** (2026-12-26: "Elijo a sobre los 60 s del secado"). The drying times stay as they are, and nothing more is built.
 
 ### 7.6 Buckets and lava
 
@@ -382,7 +384,7 @@ Water at rest keeps a slope of up to 1/8 a block, so a pool holds only when ever
 
 Undo of a bucket is a click step: today's exact rule.
 
-**Taking a poured bucket back.** At rest it covers seven cells (§9.4, example 1). Aimed at the middle one, a take gathers all 8 eighths and the bucket fills. Aimed at a cell beside it, it gathers 7 (W, E) or 6 (N, S), and at an outer cell 4: the bucket stays empty and that lava is gone (§7.7, third row). Water poured on level ground rests in the same seven cells and already does so. This is with `GATHER_RADIUS` 2: with 4 (§7.5) every one of the seven gathers all 8.
+**Taking a poured bucket back.** At rest it covers seven cells (§9.4, example 1). With `GATHER_RADIUS` 4 (§7.5) a take aimed at any of the seven gathers all 8 eighths and the bucket fills. Water poured on level ground rests in the same seven cells and does the same.
 
 ### 7.7 The empty bucket fills
 
@@ -406,7 +408,7 @@ Today a take never changes the hotbar: the empty bucket stays empty, and on perm
 
 - **What pushes (U7):** a water voxel that is falling, or whose level is not 0. Sea, rivers and lakes stand at level 0, so they never push.
 - **Direction in a stream.** For each of the 4 sides holding water that does not fall: the difference in eighths, this voxel minus that one, along that side. A side that is dry, open, and has water right below counts with this voxel's full volume (the lip of a fall). The sum, made one unit long, is the direction. Zero means no push.
-- **Small water** (bit 7) counts a side only when the difference is **2 eighths or more**. Resting small water differs by 1 at most where it can share, so a pond at rest does not push.
+- **Small water** (bit 7) counts a side only when the difference is **2 eighths or more**; at the lip of a fall it counts only from a volume of 2 eighths. Resting small water differs by 1 at most where it can share, so a pond at rest almost never pushes. The exception is small water that rests uneven (SDD rulings R45, in the backlog): 2 eighths or more at a dry lip, or beside water that differs by 2 or more.
 - **Falling water** pushes straight down.
 - **Strength:** the mean over the water voxels the body touches, at most one unit, times **0.014 blocks per tick each tick** (Minecraft's figure, from memory; in `src/player/walk.ts`).
 
@@ -551,7 +553,7 @@ Bit 7 (small) becomes legal on lava. Bit 6 has two meanings that collide on lava
   - endless water is offered to it; or
   - small water above it or beside it would give it something at that water's own next step. The sim asks the water's own plan, which writes nothing (`planFinite`), and only when such water is there. It reads current values, as every move of small fluid does.
 - **Held-back lava wakes that water and the dry voxel, and asks again at lava's next step** (builder's call). By then the water has come in, or the world has changed, because woken water acts at a water step in between, or as soon as a step has room. So lava asks again only while something else moves, and it always comes to rest.
-- **Water that would not enter holds nothing back.** A small stream that runs past, toward a drop, leaves its dry sides alone, even at 2/8 or more and even if nobody ever woke it. Lava enters beside it at its first turn and hardens there, by §10.1. No dry gap is left for good.
+- **Water that would not enter holds nothing back.** A small stream that runs past, toward a drop with room, leaves its dry sides alone, even at 2/8 or more and even if nobody ever woke it. Lava enters beside it at its first turn and hardens there, by §10.1. No dry gap is left for good. *Not so over a full generated fall:* a full voxel below counts as no room, so when an edit wakes such a stream it finds no drop and takes its dry sides at tick 5, before any turn of lava's. The lava then meets that water, by §10.1.
 - Water in a column that does not tick now takes no turn, so it holds nothing back. If the answer hangs on a class that is missing, lava waits asleep for that data, as water does.
 - *Known effect:* a gap opened between endless lava and endless water fills with water, and the lava beside it hardens.
 - The block change wakes its surroundings exactly as a placed block does, `wakeSet` included.
@@ -567,7 +569,7 @@ Bit 7 (small) becomes legal on lava. Bit 6 has two meanings that collide on lava
 - Rock made by a reaction is an ordinary block and an ordinary entry.
 - **Over a source:** §6.4 decides, for both fluids. Obsidian dug at an endless pool's surface touches endless lava, so lava comes back, and hardens again if water is there. Dug at a small pool: dry.
 - **A spring that hardened** runs again when its rock is dug, since it is a spring's own voxel.
-- **A player inside new rock** would be lifted by today's `unstuck` to the first free height, with no limit: from a cave, to the surface. New order (builder's call): up, at most 3 blocks; then, at the same height, the body's own cell and the 4 cells beside, its place in the cell clamped so that the whole body fits inside it; then, as the last resort, today's full lift, so that the player is never left inside rock. Tests: a corridor 2 high under solid rock, open and with the 4 cells closed.
+- **A player inside new rock** would be lifted by today's `unstuck` to the first free height, with no limit: from a cave, to the surface. New order (builder's call): up, at most 3 blocks; then, at the same height, the body's own cell first and then the 4 cells beside (W, E, N, S), its place in the cell clamped so that the whole body fits inside it; then, as the last resort, today's full lift, so that the player is never left inside rock. Tests: a corridor 2 high under solid rock, open and with the 4 cells closed.
 
 ### 10.5 Counting
 
@@ -578,7 +580,7 @@ Two counters beside `absorbed` and `evaporated`: `lavaHardened` (small lava turn
 2. **A lava spring's stream runs into a lake.** The stream's end voxel becomes cobblestone. The stream stops there or finds another side.
 3. **A lava fall into the open sea.** The sea voxel under it becomes stone. The lava now stands on it, one block above the water, with air beside it, so it does not harden. It spreads 3 blocks, and each voxel turns the water under it to stone: up to 25 blocks of stone with flowing lava on top. A fall that ends *inside* water, with water beside it, becomes cobblestone.
 4. **One bucket of each, side by side.** Obsidian, and the water is still there.
-5. **Lava reaches a small stream nobody has touched.** The stream runs east to a drop, and lava comes from the north. The stream would give nothing to its dry north side, so lava enters there. It becomes cobblestone at most 5 ticks later. The stream, now touched, runs on.
+5. **Lava reaches a small stream nobody has touched.** The stream runs east to a drop, and lava comes from the north. Where the drop has room, the stream gives nothing to its dry north side, so lava enters there. It becomes cobblestone at most 5 ticks later. The stream, now touched, runs on and fills its drop. Where the drop is a full generated fall, the stream takes its dry sides first once it is woken (§10.2): the lava finds water there and hardens at its own place.
 
 ## 11. Obsidian
 
@@ -715,7 +717,7 @@ The backlog's pasted water that changes colour over air ends with §6.1; the tes
 
 | Shard | Seconds, budget 300 unless said | SP7e's load |
 |---|---|---|
-| quick `persist-render` | 224 and 223 read on an EPYC 9V74; not read on a 7763, the slow machine | nothing: 274 was then read on a 7763, and 309 projected with the F1 and F3 cases, so both lava files went to `caves-presets-params` |
+| quick `persist-render` | 224 and 223 read on an EPYC 9V74; 274 and 227 on a 7763, the slow machine | nothing: 309 was projected on a 7763 with the F1 and F3 cases, so both lava files went to `caves-presets-params` |
 | quick `rest` | 254 read on a 7763 | nothing: it already holds F1, F3 and `DT1`'s sim part; `DT1`'s lava case would take it past 300 on a 7763 |
 | quick `caves-biomes-edit` | 246 read | `A2.permanenceLava`, its three regions, gated there by itself |
 | quick `caves` (part 0), `waterfalls-caves-slice-1` | 244 and 256 projected, budget 280: the merge waits for them | nothing |
@@ -748,7 +750,7 @@ Long passes are a problem: one fault once cost almost 4 hours. The cause was a s
 | L5 | the flight, 6 and 12 | not read | same |
 | L6 | entering a world | not read | same |
 | LA | Chrome, one page with `--legs L7-L14`: the undo's and the pastes' figures (§6.2, §14) | not read; one page load | as L3 |
-| L7 | review links and shots | not read | none special |
+| L7 | the review links' readings | not read | none special |
 | L8 | the older bundle's check (§12.1) | not read | a build of SP7f |
 | FP1-FP7 | **the full pass**, each a part by itself: `npm test`; the goldens and Bun; the caves by their three groups; the other metric files; the smoke | 1 h 44 in all, in 36 commands (S7f §17) | L0, one heavy command at a time |
 
@@ -849,22 +851,22 @@ Never cut: ticks with their undo, dry rooms, torches, drying, moving lava with o
 
 ## 20. Review links for the user
 
-Each link opens at one place. "Known" places are in the repository's records. The others are picked by the scan of task 3 from fixed seeds, each with a written reading of what it must show before it goes on the list.
+Each link opens at one place, with a written reading of what it must show. The places, how each was picked and what was read there are in `docs/superpowers/specs/assets/sp7e/water.examples.json`, which holds the exact boxes and poses.
 
-| # | What to do | What to see | Place |
+| # | What to do | What to see | Place (seed 42; `assets/sp7e/water.examples.json`) |
 |---|---|---|---|
-| 1 | Paste a block of water on a slope, then undo | it runs; the pasted cells go back | `springFall`'s hill, known |
-| 2 | Cut a box from the open sea | it fills again | open sea, seed 42, to pick |
-| 3 | Break a torch in a room under the sea, then a wall | dry; then the sea comes in | a small room saved in a test world, to build |
-| 4 | Let a stream into a corridor with torches | they go out one by one | `wallFront5`, known |
-| 5 | Pour and take a bucket at a big lake's shore, wait 40 s | no film | big rim, default (−1408, 33, 1526), known |
-| 5b | Take with the empty bucket from the sea, pour on land, take again | the sea unchanged; the bucket full, then empty, then full | any shore, seed 42, to pick |
-| 6 | Stand in a stream and in a fall, then in a river | carried; not carried | `springFall` (−653, 105, −113), known; a river, to pick |
-| 7 | Open an endless lava pool and plug it; then cut a box from the pool | it pours, then recedes; the box is full again at once | to pick |
-| 8 | Open a small lava pool | it drains, over some minutes, and leaves a glowing crust | to pick |
-| 9 | Pour a water bucket on a lava pool | obsidian on top, the water above it | to pick |
-| 10 | Touch a contact group in the abyss | it turns to rock from the touch | seed 42, x 96-191, z 0-95, known window |
-| 11 | A lava spring's fall into water | stone under it with lava on top; cobblestone where water touches the lava's side | to pick |
+| 1 | Paste a block of water on a slope, then undo at 10 s | it runs; the pasted cells go back | amplified, `springFall`'s hill: 4 × 3 × 4 at (−660, 91, −112) |
+| 2 | Cut a box from an arm of the sea | it fills again, in a little over 1 s | default, 7 deep: 6 × 6 × 6 at (−910, 57, −911), seen from (−918, 65.6, −912). Not the open sea: a mark needs a block, and the ray passes through water |
+| 3 | Break a torch in a room under the sea, then a wall | dry; then the sea comes in | default: a room at (−914, 55, −914) … (−908, 59, −908) |
+| 4 | Let a stream into a corridor with torches | five go out, a block each quarter of a second | cave_heavy: a corridor at (−140, 96, −2) … (−134, 97, −2), 39 blocks from `wallFront5`; nearer, no stream enters a corridor |
+| 5 | Pour a bucket at a big lake's shore and take it back after 3 s, wait 45 s | no film. A bucket left alone there dries too, in 60 to about 92 s (§7.5) | default: the bank at (−1409, 21, 1465), 62 blocks from the big rim (−1408, 33, 1526), whose own lake has no shore |
+| 5b | Take with the empty bucket from the sea, pour on land, take again | the sea unchanged; the bucket full, then empty, then full | default: the sea at (−950, 63, −934), the sand at x −943 |
+| 6 | Stand in a stream and in a fall, then in a river | carried, about 2 blocks along the stream and 5-6 down the fall in 3 s; not carried in the river | amplified: the stream at (−654, 64, −113), the fall at (−652.5, 103.6, −112.5); default: a river at (61, 63.6, 464) |
+| 7 | Open an endless lava pool and plug it at 10 s; then cut a box from the pool | it falls 6 blocks, then recedes, all gone by 30 s; the box is full again at once | default: the bank block (−1252, −39, −13964); 3 × 2 × 3 at (−1237, −24, −13964) |
+| 8 | Open a small lava pool | it drains, over some minutes, and leaves a glowing crust: about 84 % is left at 1 min, 58 % at 3, 43 % at 5, 30 % at 10 | default: the bank block (−1363, −14, 1583), a pool of 357 lava voxels |
+| 9 | Pour a water bucket on a lava pool | obsidian under the water, cobblestone at its sides; the water on top is gone in a minute | default: (−1335, −22, 1551) |
+| 10 | Touch a contact group in the abyss | it turns to rock from the touch, all of it within 10 s; a stone in dry air beside it wakes nothing. A contact that meets the group only at a corner stays | default: 65 lava voxels at (149, −51, 10) … (157, −51, 26), the stone at (156, −50, 26) |
+| 11 | A lava spring's fall into water pasted under it | stone under it with lava on top; cobblestone where water touches the lava's side | default: the spring at (−536, 11, −399), 2 × 2 × 6 of water at (−532, 2, −403). Of 145 lava springs scanned none falls on water by itself |
 | 12 | Open one of the user's older worlds | nothing moves by itself | the user's |
 
 ## 21. Exit criteria
@@ -887,17 +889,20 @@ Each link opens at one place. "Known" places are in the repository's records. Th
 ## 22. Amendments to other specs
 
 **Master (M)**
-- §4.11: lava's own rule; evaporation, in place of "layers of 1/8 kept"; reactions; the cap written as 256, not "8,192 to start"; activation covers paste, cut and move; offsets counted from multiples of 30; ticks dropped at the start of an Apply.
+- §4.11: lava's own rule; evaporation, in place of "layers of 1/8 kept"; reactions; the cap written as 256, not "8,192 to start"; activation covers paste, cut and move; offsets counted from multiples of 30; the heap's key gains the asked step (§9.7); the bucket's reach is 4 blocks; ticks dropped at the start of an Apply.
 - §4.12: Pipeline step 2 ("schedule none until SP7e") and Selection tool (a move's source; undo of a tool's step); the lava bucket; the empty bucket that fills; torches washed away.
-- D18: bulk edits wake fluids too.
+- D18: bulk edits wake fluids too, and lava moves.
+- §2.2: bits 6 and 7 on lava; the walk reads bit 7.
+- §2.7: schema number 7, `lavaSim`, the export file's version 2, the trailer's timers, age and turn.
+- §6.4: the twelve new parts of §15, in the rows F1, F3, A2 and DT1.
 - §10, SP7e's entry: header, contents, deliverable, exit and cut line rewritten to this design. The "Received from" lines stay as history, each with its outcome. The false parts go: three "8k cap", "cap 14", "`A2.contacts` resolved", "a river's current carries you". Evaporation and the film enter the contents. "Lagos como Minecraft" points to the backlog.
 - §10, SP8b, SP8c, SP11 and SP12: the lines of §19. The save schema's version, where it is listed.
 
 **S5c:** §2.2, §2.4 (a spring's own voxel; endless lava that comes back in the edit; a source cell that held other fluid is left dry, also when untouched; the loose comparison); §14 (delivered, with 256 in place of 8k).
 **S7b:** "What was agreed" item 7: lava is thick; this replaces "same model as water, slower" (the user, 2026-12-24, "El b"). The same item's "Capas finas que se conservan": resting layers of 1/8 and 2/8 now dry (U6). Its proposal "undo that does not rewind moved water" stays, made precise by §6.3.
-**S7c:** D2 and §3.4 step 4 ("Thin layers stay": they dry, U6); §2.2 (bit 7 on lava; the walk reads it); §3.2 (the break's rule, also for lava, and refused while a lava pool's class is unknown); §3.7 (superseded); §6.1 (tools schedule; the lever); §6.3 and §6.4 (lava; the empty bucket fills, §7.7); §6.5 (tool steps); §8.1 (timers; the base of 30; the saved age; the clock after a load); §8.3 (when things are dropped, and that the resume keeps newer ticks); §17 (each SP7e note with its outcome).
-**S7d:** §9.1 (R-A' on lava); §9.3 and §18 (the film's outcome).
-**S5b, S7a:** the save schema's number, 7, and the import (§12.1).
+**S7c:** D2 and §3.4 step 4 ("Thin layers stay": they dry, U6); §2.2 (bit 7 on lava; the walk reads it); §3.2 (the break's rule, also for lava, and refused while a lava pool's class is unknown); §3.7 (superseded); §4 (the heap's key gains the asked step); §6.1 (tools schedule; the lever); §6.3 and §6.4 (lava; the empty bucket fills, §7.7); §6.5 (tool steps); §8.1 (timers; the base of 30; the saved age; the clock after a load); §8.3 (when things are dropped, and that the resume keeps newer ticks); §17 (each SP7e note with its outcome).
+**S7d:** §9.1 (R-A' on lava); §9.3 and §18 (`GATHER_RADIUS` 4, the film's outcome).
+**S5b, S7a:** the save schema's number, 7, and the import (§12.1). S5b also the export file's number, 2 (its §2.4).
 **S7f:** §6.1 (bit 6 on lava); §7.4 (the waking set covers lava and bulk edits).
 
 **The seven stale pins** in `test/arch/masterSpec.test.ts`, which hold the "8k" wording: lines **2126, 3606, 4600, 5219, 5255, 5324 and 5502**. Rewriting the entry also meets the pins at 1536, 3847, 4680 and 5512 ("schedule none until SP7e"), and those around 3614, 4327, 4608, 4623, 5207, 5319-5345, 5752-5790, 5886-5910, 6007, 6112-6128 and 6325. Keeping the "Received from" lines as history leaves most of them true.

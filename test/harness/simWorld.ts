@@ -18,7 +18,7 @@ import { arrivalTable, createRevealOut, createRevealScratch, findSprings, packRe
 import { createSettleScratch, settleWindow } from '../../src/gen/fluids/settle';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { editedValue, gatherPlan, returnRules, type Edit, type GatherRead } from '../../src/sim/edits';
-import { fluidReturns, springOwnVoxel, type GeneratedRead } from '../../src/sim/fluidReturn';
+import { fluidReturns, springOwnVoxel, type GeneratedRead, type ReturnRead } from '../../src/sim/fluidReturn';
 import { isLavaTick, voxelClass, type ClassOf, type Stepper, type StepWorld } from '../../src/sim/fluidSim';
 import type { Turn } from '../../src/sim/lavaStep';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, createPermanence, type Permanence } from '../../src/sim/permanence';
@@ -239,13 +239,10 @@ class ArrayWorld implements SimWorld {
     const rules = returnRules(e, v, generated);
     if (rules !== 0) {
       const one = (n: number): Int32Array => Int32Array.of(n);
-      const g: GeneratedRead = { value: (x, y, z) => this.generated(x, y, z), cave: (x, y, z) => this.proto.cave(x, y, z) };
-      const back = fluidReturns({ n: 1, x: one(e.x), y: one(e.y), z: one(e.z), rules: Uint8Array.of(rules) }, {
-        value: (x, y, z) => this.value(x, y, z),
-        generated: g.value,
-        ownSpring: (x, y, z) => springOwnVoxel(g, x, y, z),
-        standingClass: (x, y, z) => o.standingClass?.(x, y, z) ?? CLASS_MISSING,
-      });
+      const back = fluidReturns(
+        { n: 1, x: one(e.x), y: one(e.y), z: one(e.z), rules: Uint8Array.of(rules) },
+        worldReturnRead(this, (x, y, z) => o.standingClass?.(x, y, z) ?? CLASS_MISSING),
+      );
       if (back === 'regenerating') return false;
       if (back[0] === 1) v = generated;
     }
@@ -424,6 +421,15 @@ class ArrayWorld implements SimWorld {
     packRevealWords(out, words);
     return words;
   }
+}
+
+/**
+ * What `fluidReturns` reads over `w` as it stands (`SimWorld.edit`'s; `lavaScenarios.ts`' `returnReadOf` puts a batch's
+ * own values over it).
+ */
+export function worldReturnRead(w: SimWorld, standingClass: ReturnRead['standingClass']): ReturnRead {
+  const g: GeneratedRead = { value: (x, y, z) => w.generated(x, y, z), cave: (x, y, z) => w.proto.cave(x, y, z) };
+  return { value: (x, y, z) => w.value(x, y, z), generated: g.value, ownSpring: (x, y, z) => springOwnVoxel(g, x, y, z), standingClass };
 }
 
 /**

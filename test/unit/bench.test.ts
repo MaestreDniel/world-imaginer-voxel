@@ -12,10 +12,12 @@ import { decodeColumnDiff } from '../../src/persist/diffCodec';
 import { loadParams, normalizeState, olderGenerator, parseWorldRecord, todayStateTable, type HistoryWrite, type ToolKind } from '../../src/persist/saves';
 import { discOffsets } from '../../src/engine/rings';
 import { AIR, GLASS, ICE, REGISTRY, STONE, TORCH } from '../../src/world/blocks';
-import { FLUID_FINITE, FLUID_WATER, fluidType, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_WATER, fluidType, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { isPassable } from '../../src/world/blocks/fluidRules';
 import type { CopiedMsg, Edit, EditedMsg, FlushedMsg } from '../../src/workers/protocol';
 import type { ColumnDiff } from '../../src/world/store/api';
 import { CLIPBOARD_KEY, decodeClipboard, encodeClipboard } from '../../src/persist/clipboard';
+import { BUCKET_LAVA, BUCKET_WATER } from '../../src/player/interaction';
 import type { RayHit } from '../../src/player/raycast';
 import { EYE } from '../../src/player/walk';
 import { MAX_COPY_SIDE, MAX_STEP_EDITS } from '../../src/sim/editLimits';
@@ -47,6 +49,8 @@ import {
 import { ENTER_PAIRS as TOOL_ENTER_PAIRS, enterOrder as toolEnterOrder, enterPaths as toolEnterPaths, enterSummary, type EnterPair } from '../tools/measureChrome';
 import { BENCH_UNIT_LEGS as BROWSER_BENCH_UNIT_LEGS } from '../harness/browserMap';
 import { genRegion } from '../harness/region';
+import { applyScenarioEdit, bandOf, createScenarioSim } from '../harness/simScenarios';
+import { createSimWorld } from '../harness/simWorld';
 import { seedFromInput } from '../../src/core/seed';
 import { revealEntryHop, revealEntryIndex, revealEntryOffset, revealPairBit } from '../../src/core/revealEntry';
 import { findSpawn } from '../../src/gen/column/spawn';
@@ -2031,13 +2035,13 @@ describe('the review scenes (SP5a spec §6.5; plan)', () => {
     }
   });
 
-  test('`REVIEW_POOL`: a 9 × 9 × 4 pit of water sources, a glass wall on one side, ice at its rim, a 3 × 3 lava pool; apart from the house', () => {
+  test('`REVIEW_POOL`: a 9 × 9 × 4 pit of bucket water, a glass wall on one side, ice at its rim, a 3 × 3 pool of bucket lava, each in its own shell; apart from the house', () => {
     const at = new Map(REVIEW_POOL.map((b) => [keyOf(b), b[3]]));
     expect(at.size).toBe(REVIEW_POOL.length);
-    const water = REVIEW_POOL.filter((b) => b[3] === WATER_SOURCE);
+    const water = REVIEW_POOL.filter((b) => b[3] === BUCKET_WATER);
     expect(water).toHaveLength(9 * 9 * 4);
     expect(new Set(water.map((b) => b[1]))).toEqual(new Set([-4, -3, -2, -1]));
-    const isWater = (dx: number, dy: number, dz: number): boolean => at.get(`${dx},${dy},${dz}`) === WATER_SOURCE;
+    const isWater = (dx: number, dy: number, dz: number): boolean => at.get(`${dx},${dy},${dz}`) === BUCKET_WATER;
     const glass = REVIEW_POOL.filter((b) => b[3] === (GLASS << 8) >>> 0);
     expect(glass).toHaveLength(9 * 4);
     // One side: every glass voxel faces water on the same side (−z), and air (the trench) on the other.
@@ -2050,11 +2054,60 @@ describe('the review scenes (SP5a spec §6.5; plan)', () => {
     const [ix, iy, iz] = ice[0]!;
     expect(iy).toBe(-1);
     expect([isWater(ix - 1, iy, iz), isWater(ix + 1, iy, iz), isWater(ix, iy, iz - 1), isWater(ix, iy, iz + 1)]).toContain(true);
-    const lava = REVIEW_POOL.filter((b) => b[3] === LAVA_SOURCE);
+    const lava = REVIEW_POOL.filter((b) => b[3] === BUCKET_LAVA);
     expect(lava).toHaveLength(9);
     expect(new Set(lava.map((b) => b[1]))).toEqual(new Set([-1]));
+    // The shell: beside and under each fluid voxel the same fluid, or a block of the scene's own that stops it.
+    for (const [dx, dy, dz, v] of [...water, ...lava]) {
+      for (const [sx, sy, sz] of [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1], [0, -1, 0]] as const) {
+        const side = at.get(`${dx + sx},${dy + sy},${dz + sz}`);
+        expect(side === v || (side !== undefined && !isPassable(side >>> 8)), `${dx},${dy},${dz} → ${sx},${sy},${sz}`).toBe(true);
+      }
+    }
     const house = new Set(REVIEW_HOUSE.map(keyOf));
     for (const b of REVIEW_POOL) expect(house.has(keyOf(b))).toBe(false);
+  });
+
+  test('the pools stand still: the sim ticks while the scene is built and after, and moves nothing', () => {
+    // Flat stone up to the anchor's level; the scene in the bench's batches, two ticks after each.
+    const w = createSimWorld({ x0: -16, y0: 64, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y < 70 ? STONE : AIR));
+    w.generate();
+    const moved: string[] = [];
+    const sim = createScenarioSim({ name: 'review', world: w, seeds: [], edits: [], meta: { box: bandOf(w) } },
+      (tick, x, y, z, before, after) => { moved.push(`${tick}: ${x},${y},${z} ${before} → ${after}`); });
+    const edits = reviewSceneEdits(0, 70, 0, (x, y, z) => w.value(x, y, z));
+    for (let i = 0; i < edits.length; i += REVIEW_SCENE_BATCH) {
+      for (const ed of edits.slice(i, i + REVIEW_SCENE_BATCH)) applyScenarioEdit(w, sim, ed);
+      for (let t = 0; t < 2; t++) sim.tick();
+    }
+    for (let t = 0; t < REVIEW_SETTLE_S * SIM_TPS; t++) sim.tick();
+    expect(moved).toEqual([]);
+    for (const [dx, dy, dz, v] of REVIEW_POOL) expect(w.value(dx, 70 + dy, dz), `${dx},${dy},${dz}`).toBe(v);
+  });
+
+  test('over the hollow hillside at L10\'s hover point the pools stay full: nothing of them runs out while the scene is built, nor after', async () => {
+    // A crust 3 to 5 blocks thick over a cave: the anchor on its surface, the 2 × 2 columns that hold the scene.
+    const [bx, ay, bz] = [20_400, 199, -4_800];
+    const { view } = await genRegion({ seed: BENCH_SEED, params: resolveProfile(BENCH_PROFILE), cx0: (bx >> 4) - 1, cz0: (bz >> 4) - 1, w: 2, h: 2, upTo: 'D', order: 'spiral', threads: 1 });
+    const box = { x0: (bx >> 4) * 16 - 16, y0: ay - 40, z0: (bz >> 4) * 16 - 16, w: 32, h: 64, d: 32 };
+    const w = createSimWorld(box);
+    for (let y = box.y0; y < box.y0 + box.h; y++) for (let z = box.z0; z < box.z0 + box.d; z++) for (let x = box.x0; x < box.x0 + box.w; x++) {
+      if (view.fluid(x, y, z) !== 0) w.setFluid(x, y, z, view.fluid(x, y, z));
+      else w.setBlock(x, y, z, view.block(x, y, z));
+    }
+    w.generate();
+    expect([w.value(bx, ay, bz), w.value(bx, ay - 1, bz) === 0, w.value(bx - 6, ay - 5, bz)]).toEqual([0, false, 0]);
+    const moved: string[] = [];
+    const sim = createScenarioSim({ name: 'review', world: w, seeds: [], edits: [], meta: { box: bandOf(w) } },
+      (tick, x, y, z, before, after) => { moved.push(`${tick}: ${x},${y},${z} ${before} → ${after}`); });
+    const edits = reviewSceneEdits(bx, ay, bz, (x, y, z) => w.value(x, y, z));
+    for (let i = 0; i < edits.length; i += REVIEW_SCENE_BATCH) {
+      for (const ed of edits.slice(i, i + REVIEW_SCENE_BATCH)) applyScenarioEdit(w, sim, ed);
+      for (let t = 0; t < 2; t++) sim.tick();
+    }
+    for (let t = 0; t < REVIEW_SETTLE_S * SIM_TPS; t++) sim.tick();
+    expect(moved).toEqual([]);
+    expect(REVIEW_POOL.filter(([dx, dy, dz, v]) => w.value(bx + dx, ay + dy, bz + dz) !== v)).toEqual([]);
   });
 
   test('the poses: the house from 12 blocks; swimming at the pool\'s surface; the glass wall and the ice in view from the trench\'s side', () => {
@@ -2065,7 +2118,7 @@ describe('the review scenes (SP5a spec §6.5; plan)', () => {
     // The eye just above the water's top (dy −1's top face, y 0), over the pool.
     expect(swim.y).toBeGreaterThan(0);
     expect(swim.y).toBeLessThan(0.5);
-    expect(REVIEW_POOL.some((b) => b[3] === WATER_SOURCE && b[0] === Math.floor(swim.x) && b[2] === Math.floor(swim.z) && b[1] === -1)).toBe(true);
+    expect(REVIEW_POOL.some((b) => b[3] === BUCKET_WATER && b[0] === Math.floor(swim.x) && b[2] === Math.floor(swim.z) && b[1] === -1)).toBe(true);
     const glass = REVIEW_SCENES['glass-water'].pose;
     expect(glass.pitch).toBeLessThan(0);
     expect(glass.y).toBeGreaterThan(0);

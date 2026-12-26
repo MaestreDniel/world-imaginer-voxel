@@ -797,7 +797,7 @@ describe('createActionPost (the page\'s recording post, SP5a spec §4.5; rulings
     expect(r.history.snapshot()).toStrictEqual({ done: [], undone: [click, paste] });
   });
 
-  test('a tool\'s step leaves out the edits that changed nothing; a click\'s keeps them (SP7e spec §6.4)', async () => {
+  test('a step leaves out the edits that changed nothing, a tool\'s (SP7e spec §6.4) and a click\'s alike', async () => {
     const steps: BlockStep[] = [];
     const [a, b, c, x] = [NO_ENTRY, STONE_V, DIRT_V, AIR_V];
     const post = createActionPost({
@@ -812,10 +812,7 @@ describe('createActionPost (the page\'s recording post, SP5a spec §4.5; rulings
     expect(await post(three, undefined, 'cut')).toMatchObject({ ok: true });
     expect(await post(three)).toMatchObject({ ok: true });
     const second = { x: 2, y: Y, z: 0, before: b, after: x };
-    expect(steps).toStrictEqual([
-      { edits: [second], tool: 'cut' },
-      { edits: [{ x: 1, y: Y, z: 0, before: a, after: a }, second, { x: 3, y: Y, z: 0, before: c, after: c }] },
-    ]);
+    expect(steps).toStrictEqual([{ edits: [second], tool: 'cut' }, { edits: [second] }]);
   });
 
   test('a tool\'s action that changed nothing is answered `ok` and is no step: both sides and `version` stay, and the next undo takes the step before (SP7e, Review Focus 2)', async () => {
@@ -832,6 +829,23 @@ describe('createActionPost (the page\'s recording post, SP5a spec §4.5; rulings
     expect(state()).toEqual(before);
     await r.press('undo');
     expect([r.value(1, Y, 0), r.history.size, r.history.redoSize]).toEqual([AIR_V, 0, 2]);
+  });
+
+  test('a pour that met its own fluid, which ran in while the click was on its way, is no step: both sides and `version` stay', async () => {
+    const r = rig();
+    const WATER_V = AIR_V | 0x90;
+    await r.action([set(1, STONE_V, AIR_V)]);
+    await r.action([set(2, STONE_V, AIR_V)]);
+    await r.press('undo');
+    const state = () => [r.history.size, r.history.redoSize, r.history.version];
+    const before = state();
+    expect(before.slice(0, 2)).toEqual([1, 1]);
+    // The page saw air; the sim's tick filled the voxel before the click arrived, and a click ignores the fluid it finds.
+    r.entries.set(r.key(5, Y, 0), WATER_V);
+    expect(await r.action([{ ...set(5, WATER_V, AIR_V), looseFluid: true }])).toMatchObject({ ok: true });
+    expect(state()).toEqual(before);
+    await r.press('undo');
+    expect([r.value(1, Y, 0), r.value(5, Y, 0), r.history.size, r.history.redoSize]).toEqual([AIR_V, WATER_V, 0, 2]);
   });
 });
 

@@ -4,8 +4,9 @@
  * lava that flows (§9.3): `lavaHill`, whose bank `lavaBreakAndPlug` opens and closes, and `endlessPlane`; and §9.4's worked
  * examples of small lava: `smallLavaOnPlain`, `smallLavaOnStep`, `smallRowOpened` and `smallPoolOverShaft`; and lava
  * beside water (§10): `bucketPair`, `bucketOnPool`, `streamIntoLake` and `contactGroup`, with `contactsLeft`, the lava
- * that could still react; lava over water, `lavaIntoSea`; and a dry voxel that both reach, `lavaBesideStream` and
- * `gapBetween`; and a spring's stream beside water that fills every place of the queue, `floodBesideLava` (§9.7).
+ * that could still react; lava over water, `lavaOverWater` and `lavaIntoSea`; a dry voxel that both reach,
+ * `lavaBesideStream` and `gapBetween`; small lava that endless lava takes in, `lavaOnEndless`; and a spring's stream
+ * beside water that fills every place of the queue, `floodBesideLava` (§9.7).
  *
  * `LAVA_FIXTURES` are the ones F1 reads (§15; `lavaSim.metric.ts`), each run by `runLava`, and `naturalContact` and
  * `naturalBank` are the lava beside water and the endless pool's bank of the generated world, on `DT1_LAVA_REGION`, that
@@ -13,7 +14,7 @@
  */
 import { MIN_Y } from '../../src/core/constants';
 import { editedValue, generatedAt, returnRules } from '../../src/sim/edits';
-import { fluidReturns, springOwnVoxel, type GeneratedRead, type ReturnRead } from '../../src/sim/fluidReturn';
+import { fluidReturns, type ReturnRead } from '../../src/sim/fluidReturn';
 import type { FluidSim } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { cutBatch } from '../../src/ui/world/pasteBatch';
@@ -22,7 +23,7 @@ import { isPassable } from '../../src/world/blocks/fluidRules';
 import { AIR, FLUID_MODE, GLASS, STONE } from '../../src/world/blocks/index';
 import { FLUID_MODE_DISPLACE } from '../../src/world/blocks/kinds';
 import { bandOf, runScenario, voxelKey, type ScenarioBox, type ScenarioRun, type SimScenario, type StoreSimRun } from './simScenarios';
-import { createSimWorld, type SimWorld } from './simWorld';
+import { createSimWorld, worldReturnRead, type SimWorld } from './simWorld';
 
 /** The voxels of `box`, y ascending, then z, then x (a `copy` reply's order). */
 export function* voxels([x0, y0, z0, x1, y1, z1]: ScenarioBox): Generator<readonly [x: number, y: number, z: number]> {
@@ -137,6 +138,28 @@ const waterAt = (x: number): SimScenario['edits'][number][number] => ({ x, y: 1,
 export function bucketPair(): SimScenario {
   const s = smallLavaOnPlain();
   return { ...s, name: 'bucketPair', edits: [[...s.edits[0]!, waterAt(1)]] };
+}
+
+/** A shaft one wide in stone (y 1 … 2, x and z 0), a bucket of water poured at its foot and one of lava on it, in one edit step. */
+export function lavaOverWater(): SimScenario {
+  const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 2 ? STONE : AIR));
+  world.setBlock(0, 1, 0, AIR).setBlock(0, 2, 0, AIR).generate();
+  return { name: 'lavaOverWater', world, seeds: [], meta: { box: bandOf(world) }, edits: [[waterAt(0), { ...waterAt(0), y: 2, value: LAVA_SOURCE }]] };
+}
+
+/**
+ * An endless source at (0, 1, 0) on a stone plane, its radius-3 diamond round it, and two buckets of small lava: one over
+ * the source, which falls into it whole, and one on the diamond's tip at (3, 1, 0), whose last 2/8 the endless flow takes
+ * once the rest has run off.
+ */
+export function lavaOnEndless(): SimScenario {
+  const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR)).setFluid(0, 1, 0, LAVA_SOURCE);
+  world.generate();
+  const pour = { z: 0, op: 'set', value: LAVA_SOURCE, still: true } as const;
+  return {
+    name: 'lavaOnEndless', world, seeds: [], meta: { box: bandOf(world) },
+    edits: [[{ ...pour, x: 0, y: 2, expect: AIR << 8 }, { ...pour, x: 3, y: 1, expect: (AIR << 8) | lavaByte(6) }]],
+  };
 }
 
 /** An endless pool of 7 × 7 × 2 sunk in a stone plane (x, z −3 … 3, y −1 … 0), a bucket of water poured on it at (0, 1, 0). */
@@ -254,13 +277,7 @@ export function returnReadOf(
   world: SimWorld, cells: readonly (readonly [x: number, y: number, z: number])[], left: (k: number) => number, standingClass: ReturnRead['standingClass'],
 ): ReturnRead {
   const inBatch = new Map(cells.map((p, k) => [voxelKey(...p), left(k)]));
-  const g: GeneratedRead = { value: (x, y, z) => world.generated(x, y, z), cave: (x, y, z) => world.proto.cave(x, y, z) };
-  return {
-    value: (x, y, z) => inBatch.get(voxelKey(x, y, z)) ?? world.value(x, y, z),
-    generated: g.value,
-    ownSpring: (x, y, z) => springOwnVoxel(g, x, y, z),
-    standingClass,
-  };
+  return { ...worldReturnRead(world, standingClass), value: (x, y, z) => inBatch.get(voxelKey(x, y, z)) ?? world.value(x, y, z) };
 }
 
 /**
@@ -376,9 +393,10 @@ export function floodBesideLava(): SimScenario {
   };
 }
 
-/** F1's lava fixtures (SP7e spec §15), each from a fresh world. */
+/** F1's lava fixtures (SP7e spec §15), each from a fresh world; in the last four a fluid turns to rock or goes into endless lava. */
 export const LAVA_FIXTURES: readonly (() => SimScenario)[] = [
   lavaBreakAndPlug, lavaCutOpen, lavaCutWalled, smallPoolOpened, lavaBucket, lavaPaste, lavaAndDrying, lavaBesideStream, contactGroup,
+  bucketPair, lavaIntoSea, lavaOverWater, lavaOnEndless,
 ];
 
 /** `runScenario` for one of `LAVA_FIXTURES`: its cuts the page's, and `lavaAndDrying`'s water drying, at short waits. */
@@ -396,7 +414,7 @@ export function touchesWater(value: (x: number, y: number, z: number) => number,
 }
 
 /** The generated value of voxel (x, y, z) of `run`'s region, inside a read section. */
-export function generatedOf(run: StoreSimRun): (x: number, y: number, z: number) => number {
+export function generatedOf(run: Pick<StoreSimRun, 'view'>): (x: number, y: number, z: number) => number {
   return (x, y, z) => {
     const g = run.view.store.generated(x >> 4, z >> 4);
     if (g === null) throw new Error(`generatedOf: column (${x >> 4}, ${z >> 4}) is not in the region`);
@@ -405,7 +423,9 @@ export function generatedOf(run: StoreSimRun): (x: number, y: number, z: number)
 }
 
 /** The first voxel of `LAVA_WINDOW`, by cz, cx and the index in its column, with generated lava in it, for which `is` holds; null when none. */
-function firstLava(run: StoreSimRun, is: (value: ReturnType<typeof generatedOf>, x: number, y: number, z: number) => boolean): readonly [number, number, number] | null {
+function firstLava(
+  run: Pick<StoreSimRun, 'view'>, is: (value: ReturnType<typeof generatedOf>, x: number, y: number, z: number) => boolean,
+): readonly [number, number, number] | null {
   const { store } = run.view;
   const { cx0, cz0, cx1, cz1 } = LAVA_WINDOW;
   const value = generatedOf(run);
@@ -428,7 +448,7 @@ function firstLava(run: StoreSimRun, is: (value: ReturnType<typeof generatedOf>,
 }
 
 /** The first voxel of `LAVA_WINDOW`, in `firstLava`'s order, where generated lava in air has generated water beside it or above it. */
-export function naturalContact(run: StoreSimRun): readonly [number, number, number] {
+export function naturalContact(run: Pick<StoreSimRun, 'view'>): readonly [number, number, number] {
   const p = firstLava(run, touchesWater);
   if (p === null) throw new Error('naturalContact: no generated lava in air of the window touches water');
   return p;

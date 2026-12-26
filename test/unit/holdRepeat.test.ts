@@ -119,14 +119,14 @@ describe('createHoldRepeat (SP5a spec §4.1, D6)', () => {
     expect(mmb.queued).toEqual([[1, 0]]);
   });
 
-  test('`stop` from a reply (a bucket filled or emptied, SP7e spec §7.7): the button held on, 3 s of ticks queue nothing more until it goes up and down again', () => {
+  test('RMB ended by a reply as if it went up (a bucket filled or emptied, SP7e spec §7.7): the button held on, 3 s of ticks queue nothing more until it goes up and down again', () => {
     const r = rig({ enabled: true, replyS: 0.05 });
     r.at(0);
     r.repeat.down(2, 0);
     r.run(0, 49);
     // The reply lands at 50 ms, before that frame's tick.
     r.at(50);
-    r.repeat.stop();
+    r.repeat.up(2, 0.05);
     r.run(50, 3050);
     expect(r.queued).toEqual([[2, 0]]);
     r.repeat.up(2, 3.06);
@@ -134,6 +134,20 @@ describe('createHoldRepeat (SP5a spec §4.1, D6)', () => {
     r.repeat.down(2, 3.1);
     r.run(3100, 3300);
     expect(r.queued).toEqual([[2, 0], [2, 3.1], [2, 3.3]]);
+  });
+
+  test('that reply leaves a held LMB repeating: RMB pressed and let go, then LMB held before the reply lands', () => {
+    // The page's wiring of a bucket's reply (`worldPage.ts`): RMB alone takes and pours.
+    const r = rig({ enabled: true, replyS: 0.02 });
+    r.at(0);
+    r.repeat.down(2, 0);
+    r.repeat.up(2, 0.01);
+    r.at(30);
+    r.repeat.down(0, 0.03);
+    r.at(50);
+    r.repeat.up(2, 0.05);
+    r.run(50, 700);
+    expect(r.queued).toEqual([[2, 0], [0, 0.03], [0, 0.33], [0, 0.63]]);
   });
 
   test('a release of the other button leaves the held one repeating; MMB pressed while LMB is held does not end it', () => {
