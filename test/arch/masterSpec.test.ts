@@ -460,6 +460,13 @@ describe('master spec sub-projects (SP3a §11)', () => {
     }
   });
 
+  test('the table of the remaining sub-projects in parts names every one after SP7, in order', () => {
+    const from = text.indexOf('### The remaining sub-projects in parts');
+    expect(from, 'the section').toBeGreaterThan(-1);
+    const rows = text.slice(from, text.indexOf('\n## ', from)).split('\n').flatMap((l) => /^\| (SP\d+[a-z]?) \| 1\. /.exec(l)?.[1] ?? []);
+    expect(rows).toEqual(SUB_PROJECTS.slice(SUB_PROJECTS.indexOf('SP7f') + 1));
+  });
+
   test('the critical path is a chain of SP_DEPS edges from SP0 to SP12', () => {
     const line = text.split('\n').find((l) => l.startsWith('Critical path: '));
     expect(line, 'no `Critical path:` line in the master spec').toBeDefined();
