@@ -1500,9 +1500,9 @@ export interface FluidSim {
    * also when that `setDisc` queues it; a tick that stays parked then has neither. One of lava's turn whose step has
    * passed waits for lava's next. The loaded set is the saved one, so no column is marked for `markDirty`.
    * A record with `TICK_TIMER` is a drying timer (SP7e spec §7.4): inside the disc, or before the first `setDisc`
-   * (which sorts it), it runs and ends at the first grid tick at or after the last multiple of 30 + `dueOffset`;
-   * outside, it stands still with `dueOffset` ticks left; 0 is ended either way. A voxel that has a timer keeps it. No
-   * other timer is created.
+   * (which sorts it), it runs and ends at the first grid tick at or after the last multiple of 30 + `dueOffset`, and
+   * the first `setDisc` finds that offset unrounded, for a column it leaves outside; outside, it stands still with
+   * `dueOffset` ticks left; 0 is ended either way. A voxel that has a timer keeps it. No other timer is created.
    * An engine with `drying: null` ignores these records: nothing there would end them.
    */
   loadTicks(cx: number, cz: number, ticks: readonly FluidTick[]): void;
@@ -1561,6 +1561,8 @@ class DryTimers {
   first = -1;
   /** The timers of both tables. */
   count = 0;
+  /** Some running timer may end off the 5-tick grid: loaded before the first disc, until `toGrid`. */
+  offGrid = false;
 
   /** `key`'s timer, in a column inside the disc: the tick it ends at, `ENDED` or `NO_TIMER`. */
   get(key: number): number {
@@ -1576,7 +1578,8 @@ class DryTimers {
 
   /**
    * A saved timer of `key` (`loadTicks`): in a column inside the disc (`inDisc`) `at` is the tick it ends at, outside it
-   * the ticks left; `ENDED` either way. Nothing when `key` has one.
+   * the ticks left; `ENDED` either way. Before the first disc every column is inside, and `at` may lie off the grid: a
+   * disc that leaves the column outside then finds the ticks left as they were saved. Nothing when `key` has one.
    */
   load(key: number, inDisc: boolean, at: number): void {
     const table = inDisc ? this.inside : this.outside;
@@ -1587,7 +1590,26 @@ class DryTimers {
     else if (m.has(idx)) return;
     m.set(idx, at);
     this.count++;
-    if (inDisc && at !== ENDED) this.group(at, key);
+    if (!inDisc || at === ENDED) return;
+    this.group(at, key);
+    if (at % WATER_TICKS !== 0) this.offGrid = true;
+  }
+
+  /** Puts the running timers that end off the grid on its next tick. */
+  toGrid(): void {
+    if (!this.offGrid) return;
+    this.offGrid = false;
+    for (const [end, keys] of [...this.ends]) {
+      if (end % WATER_TICKS === 0) continue;
+      const at = WATER_TICKS * Math.ceil(end / WATER_TICKS);
+      this.ends.delete(end);
+      for (const key of keys) {
+        const col = Math.floor(key / INDEX_SPAN);
+        this.inside.get(col)!.set(key - col * INDEX_SPAN, at);
+        this.group(at, key);
+      }
+    }
+    this.findFirst();
   }
 
   /** Column `col`'s timers. */
@@ -1654,6 +1676,7 @@ class DryTimers {
       this.outside.set(col, m);
       moved(col);
     }
+    this.toGrid();
     for (const [col, m] of this.outside) {
       if (!inDisc(col)) continue;
       for (const [idx, left] of m) {
@@ -1674,6 +1697,7 @@ class DryTimers {
     this.ends.clear();
     this.first = -1;
     this.count = 0;
+    this.offGrid = false;
   }
 
   private group(end: number, key: number): void {
@@ -2705,7 +2729,9 @@ class Engine implements FluidSim {
         if (at >= INDEX_SPAN || this.drying === null) continue;
         const left = t.dueOffset;
         if (!this.discSet) this.loadedEarly = true;
-        this.timers.load(kbase + at, inside, left === 0 ? ENDED : inside ? base + WATER_TICKS * Math.ceil(left / WATER_TICKS) : left);
+        // Before the first disc unrounded: a column that disc leaves outside stands still with the ticks it was saved with.
+        const ends = runsDown ? base + WATER_TICKS * Math.ceil(left / WATER_TICKS) : base + left;
+        this.timers.load(kbase + at, inside, left === 0 ? ENDED : inside ? ends : left);
         continue;
       }
       const idx = t.packedPos & TICK_INDEX_MASK;
@@ -3001,6 +3027,8 @@ class Engine implements FluidSim {
     this.checkedVer++;
     this.resumeInside();
     this.dropNotes();
+    // A tick before the first disc takes every column as inside.
+    this.timers.toGrid();
     this.endTimers(this.tickN + 1);
     // The held tick (§2.3): decided before anything is popped or written, so nothing is rolled back (an open step stays
     // open).

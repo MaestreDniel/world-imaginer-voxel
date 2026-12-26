@@ -487,4 +487,63 @@ describe('timers are saved (SP7e spec §7.4)', () => {
     expect([...next.dropAllTicks()], 'a column with a timer only').toEqual([colKey(0, 0)]);
     expect(next.ticksOf(0, 0)).toEqual([]);
   });
+
+  test('outside the disc a timer off the 5-tick grid keeps its ticks through a save and a reload', () => {
+    const w = holes([[4, 4]]);
+    w.write(4, Y, 4, small(1));
+    const sim = simOver(w);
+    sim.setDisc(0, 0, 4);
+    sim.schedule(4, Y, 4, 5);
+    // The timer ends at 605; its column leaves the disc 3 ticks before that.
+    while (sim.simTick < 602) sim.tick();
+    sim.setDisc(40, 0, 4);
+    const saved = [{ packedPos: at(4, 4) | TICK_TIMER, dueOffset: 3 }];
+    expect(sim.ticksOf(0, 0)).toEqual(saved);
+    // As the page loads: the ticks first, then the first disc, here still away from the column.
+    const next = simOver(w);
+    next.loadTicks(0, 0, saved);
+    expect(next.ticksOf(0, 0), 'before the first disc').toEqual(saved);
+    next.setDisc(40, 0, 4);
+    expect(next.ticksOf(0, 0), 'outside it').toEqual(saved);
+    // Its column enters 5 ticks later in the one, 7 in the other: at tick 607 and at tick 7, the same ticks of a step.
+    for (const [engine, enters, ends] of [[sim, 607, 610], [next, 7, 10]] as const) {
+      while (engine.simTick < enters) engine.tick();
+      engine.setDisc(0, 0, 4);
+      expect(engine.nextTimer(), `entered at ${enters}`).toBe(ends);
+    }
+  });
+
+  test('a tick before the first disc finds the loaded timers: an ended one takes its eighth and none starts the wait again', () => {
+    const w = holes([[4, 4], [8, 8]]);
+    w.write(4, Y, 4, small(1));
+    w.write(8, Y, 8, small(1));
+    const sim = simOver(w);
+    sim.loadTicks(0, 0, [
+      { packedPos: at(4, 4), dueOffset: 0 }, { packedPos: at(4, 4) | TICK_TIMER, dueOffset: 0 }, { packedPos: at(8, 8) | TICK_TIMER, dueOffset: 8 },
+    ]);
+    sim.schedule(8, Y, 8, 1);
+    sim.tick();
+    expect([vol(w, 4, 4), sim.evaporated, sim.timerCount(), sim.nextTimer()]).toEqual([0, 1, 1, 10]);
+    sim.setDisc(0, 0, 4);
+    expect([sim.timerCount(), sim.nextTimer()]).toEqual([1, 10]);
+  });
+
+  test('a timer loaded before the first disc joins one that an edit started in its column; a voxel that has one keeps it', () => {
+    for (const ticked of [false, true]) {
+      const w = holes([[4, 4], [8, 8]]);
+      w.write(4, Y, 4, small(1));
+      w.write(8, Y, 8, small(1));
+      const sim = simOver(w);
+      sim.schedule(4, Y, 4, 5);
+      for (let t = 0; t < 5; t++) sim.tick();
+      expect(sim.nextTimer()).toBe(605);
+      sim.loadTicks(0, 0, [{ packedPos: at(4, 4) | TICK_TIMER, dueOffset: 9 }, { packedPos: at(8, 8) | TICK_TIMER, dueOffset: 8 }]);
+      expect(sim.timerCount()).toBe(2);
+      if (ticked) sim.tick();
+      sim.setDisc(0, 0, 4);
+      expect([sim.timerCount(), sim.nextTimer(), sim.ticksOf(0, 0).length]).toEqual([2, 10, 2]);
+      runDry(sim, 700);
+      expect([vol(w, 4, 4), vol(w, 8, 8), sim.evaporated, sim.timerCount()]).toEqual([0, 0, 2, 0]);
+    }
+  });
 });
