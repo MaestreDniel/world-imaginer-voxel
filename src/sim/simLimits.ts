@@ -22,3 +22,7 @@ export const GATHER_MAX_VOXELS = 8;
 export const EVAPORATE_MAX_EIGHTHS = 2;
 export const EVAPORATE_REST_TICKS = 600;
 export const EVAPORATE_STEP_TICKS = 200;
+
+/** Notes on columns left behind (SP7e spec §9.7): the rings kept around the simulated area, and the most dropped in a tick. */
+export const NOTES_KEEP_RINGS = 2;
+export const NOTES_DROPS_PER_TICK = 4;

@@ -761,7 +761,7 @@ export function createSimHandler(o: SimHandlerOptions): SimHandler {
     };
     const sim = createFluidSim({
       world: access, classOf: perm.classOf, lacked: () => perm.lacked, drain: createDrainMaps(), classReady: perm.tickReady, decorated,
-      openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys), classes,
+      openWater: perm.openWater, onColumnGone: perm.drop, notes: perm, markDirty: (keys) => diffs.markDirty(keys), classes,
       ...(o.searchBudget === undefined ? {} : { searchBudget: o.searchBudget }),
       ...(o.maxUpdates === undefined ? {} : { maxUpdates: o.maxUpdates }),
     });

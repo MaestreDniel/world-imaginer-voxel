@@ -361,6 +361,61 @@ describe('the tick engine: heap, dedup, cap and deferral (SP7c §4.1-§4.3, D21)
     world: popWorld(pops), classOf: () => CLASS_MISSING, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(), maxUpdates: cap,
     drying: null,
   });
+  test('notes on columns left behind are dropped, at most 4 a tick, only in ticks that run (SP7e spec §9.7)', () => {
+    const kept = new Set<number>();
+    for (let cz = -6; cz <= 6; cz++) for (let cx = -6; cx <= 6; cx++) kept.add(colKey(cx, cz));
+    const busy = colKey(-6, 0);
+    let searching = true;
+    const drops: number[] = [];
+    const sim = createFluidSim({
+      world: popWorld([]), classOf: () => CLASS_MISSING, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(),
+      onColumnGone: (cx, cz) => { drops.push(colKey(cx, cz)); kept.delete(colKey(cx, cz)); },
+      notes: { columns: () => Float64Array.from(kept).sort(), searching: (cx, cz) => searching && colKey(cx, cz) === busy },
+    });
+    sim.setDisc(0, 0, 4);
+    // A tick waits in column (6, 0), outside the disc: parked, so its notes stay.
+    sim.schedule(96, 1, 0, 1000);
+    sim.setDisc(40, 0, 4);
+    expect(drops, 'a view alone drops nothing').toEqual([]);
+    let most = 0;
+    for (let t = 0; t < 60; t++) {
+      const n = drops.length;
+      sim.tick();
+      most = Math.max(most, drops.length - n);
+    }
+    expect(most).toBe(4);
+    expect([...kept].sort((a, b) => a - b)).toEqual([busy, colKey(6, 0)].sort((a, b) => a - b));
+    searching = false;
+    for (let t = 0; t < 2; t++) sim.tick();
+    expect([...kept]).toEqual([colKey(6, 0)]);
+  });
+
+  test('the simulated area and 2 rings around it keep their notes', () => {
+    const near = [colKey(0, 0), colKey(4, 0), colKey(6, 0)];
+    const kept = new Set<number>([...near, colKey(7, 0)]);
+    const sim = createFluidSim({
+      world: popWorld([]), classOf: () => CLASS_MISSING, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(),
+      onColumnGone: (cx, cz) => { kept.delete(colKey(cx, cz)); }, notes: { columns: () => Float64Array.from(kept).sort(), searching: () => false },
+    });
+    sim.setDisc(0, 0, 4);
+    sim.tick();
+    expect([...kept]).toEqual(near);
+  });
+
+  test('a drying timer that stands still keeps its column\'s notes, and `skipTo` drops none (SP7e spec §9.7)', () => {
+    const kept = new Set<number>([colKey(20, 0), colKey(21, 0)]);
+    const sim = createFluidSim({
+      world: popWorld([]), classOf: () => CLASS_MISSING, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(),
+      onColumnGone: (cx, cz) => { kept.delete(colKey(cx, cz)); }, notes: { columns: () => Float64Array.from(kept).sort(), searching: () => false },
+    });
+    sim.setDisc(0, 0, 4);
+    sim.loadTicks(20, 0, [{ packedPos: TICK_TIMER | (65 << 8), dueOffset: 100 }]);
+    sim.skipTo(50);
+    expect([...kept]).toEqual([colKey(20, 0), colKey(21, 0)]);
+    sim.tick();
+    expect([...kept]).toEqual([colKey(20, 0)]);
+  });
+
   /**
    * What a busy place asks for, tick by tick: 50 voxels of chunk row 1 before the first tick, then 2 more of chunk row −1
    * (first in the key order) before each of the ticks 1 … 20; at the cap 4 a step takes 20.

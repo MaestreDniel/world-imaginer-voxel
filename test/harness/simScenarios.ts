@@ -900,7 +900,7 @@ export async function storeSimRunOf(o: StoreSimOptions): Promise<StoreSimRun> {
   const drain = createDrainMaps();
   const sim = createFluidSim({
     world: access, classOf: perm.classOf, lacked: () => perm.lacked, drain, classReady: perm.tickReady, decorated,
-    openWater: perm.openWater, onColumnGone: perm.drop, markDirty: (keys) => diffs.markDirty(keys), classes, maxUpdates,
+    openWater: perm.openWater, onColumnGone: perm.drop, notes: perm, markDirty: (keys) => diffs.markDirty(keys), classes, maxUpdates,
     strict: true, ...(o.drying === undefined ? {} : { drying: o.drying }),
   });
   if (o.disc !== null) sim.setDisc(o.cx0 + (o.w >> 1), o.cz0 + (o.h >> 1), o.disc);

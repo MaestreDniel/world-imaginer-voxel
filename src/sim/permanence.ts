@@ -71,6 +71,9 @@
  *   column's proto view is held once fetched, so a window's nine views, `tickReady`'s 81 tests and `openWater`'s read
  *   cost map lookups. A view reads its column's record live, so a held view is read only after the presence test
  *   passes; `drop` releases the column's view, and with it every window holding the column, `dropAll` every view.
+ * - **Columns left behind** (SP7e spec §9.7): the engine drops the notes of columns far from the simulated area, by
+ *   `columns` (what holds some) and `searching` (what the work in progress may still read). A `drop` starts that work
+ *   again only where `searching` says it may read the column.
  */
 import { HEIGHT, MIN_Y, REVEAL_HEADER_WORDS, SETTLE_RADIUS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz, SECTION_VOXELS, SECTIONS } from '../core/coords';
@@ -209,7 +212,17 @@ export interface Permanence {
    * that voxel the same. NaN when a sample was missing, or before any.
    */
   readonly lacked: number;
-  /** Forgets column (cx, cz)'s cache entry, its sample included; nothing when it holds none. */
+  /** The colKeys of the columns with notes (an entry, a held view, what one lacks, a walk's answers), ascending. */
+  columns(): Float64Array;
+  /**
+   * Whether a search or walk in progress may read column (cx, cz): it belongs to a column within 4 of it on both axes
+   * (a walk reads the 9 × 9). False with none in progress.
+   */
+  searching(cx: number, cz: number): boolean;
+  /**
+   * Forgets column (cx, cz)'s notes (its cache entry, its sample included, its held view, its walks' answers); the work
+   * in progress starts again only where it may read the column (`searching`).
+   */
   drop(cx: number, cz: number): void;
   /** Forgets every column's entry (a terrain Apply). */
   dropAll(): void;
@@ -285,7 +298,7 @@ const ENTRY_INDEX = revealEntryIndex;
 const TABLE_HEADER = REVEAL_HEADER_WORDS;
 const TABLE_COUNT = 0xFFFF;
 const TABLE_TRUNCATED = 1 << 16;
-/** `tickReady`'s reach in columns: the 3 × 3 a tick reads, the walk's columns and a source's 3 × 3 (SP7f spec §7.5). */
+/** `tickReady`'s and `searching`'s reach in columns: the 3 × 3 a tick reads, the walk's columns and a source's 3 × 3 (SP7f spec §7.5). */
 const TICK_REACH = SETTLE_RADIUS + 2;
 /** A work step's outcomes (the module comment, "Resumable work"): done; data missing (nothing marked); out of budget. */
 const DONE = 0;
@@ -1111,6 +1124,11 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
     return e.walked ? DONE : ruleTwoWork(cx, cz, e);
   };
 
+  /** Whether column `key` (`colKey`; NaN for none) lies within a walk's reach of column (cx, cz). */
+  const near = (key: number, cx: number, cz: number): boolean =>
+    key === key && Math.abs(colKeyCx(key) - cx) <= TICK_REACH && Math.abs(colKeyCz(key) - cz) <= TICK_REACH;
+  const searching = (cx: number, cz: number): boolean => near(sKey, cx, cz) || near(rKey, cx, cz);
+
   /** `close` was called and no `open` since: the classes are of terrain that is going (a terrain Apply's pause). */
   let closed = false;
 
@@ -1244,19 +1262,27 @@ export function createPermanence(inp: PermanenceInputs, o: PermanenceOptions = {
       }
       return true;
     },
+    columns() {
+      const keys = new Set<number>(cache.keys());
+      for (const from of [held.keys(), stuck.keys(), waterWalk.columnKeys(), lavaWalk.columnKeys()]) for (const key of from) keys.add(key);
+      return Float64Array.from(keys).sort();
+    },
+    searching,
     drop(cx, cz) {
       const key = KEY(cx, cz);
       if (cache.delete(key)) stats.columns--;
       openMemo = false;
       // The column's held view, and with it every window holding the column (`win` is one at most), and the work in
-      // progress whatever column it serves (it restarts from scratch when asked again). Rare: once per gone column;
-      // dropping only work whose window reaches the column is the lever if a hold grows long.
+      // progress where it may read the column (it restarts from scratch when asked again).
       held.delete(key);
       if (winKey === winKey && Math.abs(colKeyCx(winKey) - cx) <= 1 && Math.abs(colKeyCz(winKey) - cz) <= 1) releaseWindow();
-      dropSearch();
-      dropRuleTwo();
-      waterWalk.drop(cx, cz);
-      lavaWalk.drop(cx, cz);
+      const restart = searching(cx, cz);
+      if (restart) {
+        dropSearch();
+        dropRuleTwo();
+      }
+      waterWalk.drop(cx, cz, restart);
+      lavaWalk.drop(cx, cz, restart);
       stuck.delete(key);
     },
     dropAll,
