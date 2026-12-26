@@ -124,7 +124,8 @@ export const PARTS: readonly LaptopPart[] = [
     id: 'L8', what: 'the older bundle\'s check', length: 'about 20 s', commands: ['node test/tools/olderBundle.ts'], needs: ['memory'],
     artifacts: ['docs/superpowers/specs/assets/sp7e/older-bundle.json'],
   },
-  node('FP1', 'the full pass: the types and npm test', 'about 11 min', ['npm run typecheck', 'npm test']),
+  // With no worker limit `npm test` is killed for memory under H's 6 GB (exit 137 after 33 s, 2026-12-26).
+  node('FP1', 'the full pass: the types and npm test', 'about 11 min', ['npm run typecheck', 'npm test -- --maxWorkers=6']),
   node('FP2', 'the full pass: the goldens, and Bun', FP_LENGTH, [G_CLEAN, ...G_STEPS, 'npx --yes bun@1 test/tools/goldensJsc.ts']),
   node('FP3', 'the full pass: the caves, default group', FP_LENGTH, cavesOf('default')),
   node('FP4', 'the full pass: the caves, presets group', FP_LENGTH, cavesOf('presets')),
@@ -158,8 +159,8 @@ function clockProblems(probe: Probe): readonly string[] {
 
 /**
  * The failed conditions, one text each, in the order asked; empty when all hold. The waits for the load (at its own
- * condition, and after a clock that passed) and the clock's 32 s run only when nothing before them failed; else the
- * load is read once.
+ * condition, and after a clock that passed), the display's probe, which opens Chrome, and the clock's 32 s run only when
+ * nothing before them failed; else the load is read once, and the display and the clock are not looked at.
  */
 export function checkConditions(needs: readonly Condition[], probe: Probe): readonly string[] {
   const out: string[] = [];
@@ -173,7 +174,7 @@ export function checkConditions(needs: readonly Condition[], probe: Probe): read
       const busy = out.length === 0 ? probe.settle() : loadProblem(probe.load1());
       if (busy !== null) out.push(busy);
     } else if (need === 'display') {
-      const problem = probe.display();
+      const problem = out.length === 0 ? probe.display() : null;
       if (problem !== null) out.push(`display: ${problem}`);
     } else if (out.length === 0) {
       out.push(...clockProblems(probe));

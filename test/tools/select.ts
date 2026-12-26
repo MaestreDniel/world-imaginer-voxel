@@ -118,7 +118,7 @@ export interface SelectReport {
 }
 
 /** The whole H (the milestone's, and a full selection's). */
-const FULL_H = 'npm run typecheck && npm test';
+const FULL_H = 'npm run typecheck && npm test -- --maxWorkers=6';
 
 /**
  * G's steps (the plan's Global Constraints; SDD rulings R8, R11): the unit and metrics-quick projects without the caves

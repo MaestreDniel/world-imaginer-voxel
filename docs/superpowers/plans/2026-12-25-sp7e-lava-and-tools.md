@@ -369,7 +369,7 @@ Inputs the spec implies and no other test covers, most likely to bite first. Eac
 | LA | `npm run measure:chrome -- --route bench --gpu iris --legs L7-L14` | all five |
 | L7 | `node test/tools/uiSmoke.ts` | memory |
 | L8 | `node test/tools/olderBundle.ts` (Task 54 makes the file) | memory |
-| FP1 | `npm run typecheck`, `npm test` | ac, memory, load, clock |
+| FP1 | `npm run typecheck`, `npm test -- --maxWorkers=6` (as built: with no limit it is killed for memory) | ac, memory, load, clock |
 | FP2 | the goldens' steps of `select.ts` (`G_CLEAN`, `G_STEPS`), then `npx --yes bun@1 test/tools/goldensJsc.ts` | same |
 | FP3, FP4, FP5 | the caves by group: the `MILESTONE_COMMANDS` line with `METRICS_CAVE_GROUPS=default`, `presets`, `biomes` | same |
 | FP6 | every other `metrics-full` line of `MILESTONE_COMMANDS`, in its order | same |
@@ -1163,8 +1163,8 @@ Moved water is not copied: today `moveBatch` sends nothing for a source cell tha
 
   | Figure | Before | Must be | If not |
   |---|---|---|---|
-  | undo over 9 columns, reply | 179-204 ms | ≤ 108 (SP7d 102-108) | the cause below |
-  | undo over 22 columns, reply | 274-292 ms | ≤ 196 (SP7d 186-196) | the cause below |
+  | undo over 9 columns, the edit's time (`editMs`) | 179-204 ms | ≤ 108 (SP7d 102-108) | the cause below |
+  | undo over 22 columns, the edit's time (`editMs`) | 274-292 ms | ≤ 196 (SP7d 186-196) | the cause below |
   | largest paste → visible | 426.6 ms | ≤ 2,000 (a gate) | **STOP** |
   | every other gated part of those legs | in band | in band | run once more alone; red twice: STOP, with both files |
 
@@ -4124,7 +4124,7 @@ All six committed measurements are stale: the code changed. They are recorded ag
 | L7 | `uiSmoke.ts --links sp7e` (Task 53) | Task 53's readings, on the measured build |
 | L8 | `olderBundle.ts` (Task 54) | its record: `equal` true, `head` the measured commit |
 
-  A part that is red **for frames of about 150 ms** (seen on 2026-12-23, cause unknown) runs once more. Red twice: STOP, both files to the user: the two copies in `.superpowers/sp7e/runs/`, since the second run wrote over the first one's file in `assets/sp7e/`. The bound does not move. The heap's + 10 MB is no metric row: over it, STOP all the same.
+  A part that is red **for frames of about 150 ms** (seen on 2026-12-23; the cause, found on 2026-12-26, is probably the laptop's drive waking: `docs/backlog.md`, "Performance") runs once more. Red twice: STOP, both files to the user: the two copies in `.superpowers/sp7e/runs/`, since the second run wrote over the first one's file in `assets/sp7e/`. The bound does not move. The heap's + 10 MB is no metric row: over it, STOP all the same.
 - [ ] **Step 6: the undo.** From L3's file: undo over 9 and 22 columns against S §6.2's figures (102-108 and 186-196 ms before SP7f; 179-204 and 274-292 after it). Written down with Task 16's reading beside it.
 - [ ] **Step 7: verify.** H `npx vitest run --project metrics-quick test/metrics/g1.metric.ts --maxWorkers=4` and `test/metrics/fluidSimF2.metric.ts`: green. `benchFiles.test.ts` green. After the commit, `node test/tools/select.ts --base HEAD --json` shows `staleCells` empty.
 - [ ] **Step 8: commit** `perf(bench): every measurement on SP7e's code (SP7e §14)`: each JSON by path; the figures and conditions go into the spec's "as built" section (Task 56).

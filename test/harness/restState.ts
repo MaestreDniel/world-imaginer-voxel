@@ -5,15 +5,18 @@
  * - `restState` runs the tick engine over a site (`storeSimRunOf`, 32 × 32 columns, nothing parked by a disc) through its
  *   phases: every permanent voxel of the interior and of one column more round it woken, each of the site's breaks, 250
  *   random edits beside permanent flows. The interior is the region less `REST_MARGIN` columns, so the classes of every
- *   voxel read there find their protos.
+ *   voxel read there find their protos. Water has `REST_STATE_TICKS` ticks to rest, lava and the water beside it
+ *   `SCENARIO_REST_MAX` (SP7e spec §15): lava steps every 30 ticks, water every 5.
  * - `auditRest` then compares the world with its **reference**: the settle (`sparseSettle`) of the
  *   permanent sources that still stand, over the blocks as they are. Codes are the settle's, the lower the fuller. Lava
  *   stops the reference; small water does not, unless it is a source of its own, which stands and gives nothing.
  * - The fixtures (`pumpScenario`, `stallScenario`, `mixedPoolScenario`) hold the three known faults of the runtime's water
  *   in a few voxels each (§7.2, §7.3). They are not among `REST_FIXTURES`, whose every member must come to rest.
  */
+import { REVEAL_TICKS_WATER } from '../../src/core/constants';
 import { colKeyCx, colKeyCz } from '../../src/core/coords';
 import type { ProfileId } from '../../src/core/params/profiles';
+import { TICK_INDEX_MASK } from '../../src/persist/diffCodec';
 import type { Edit } from '../../src/sim/edits';
 import { voxelClass } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_PERMANENT } from '../../src/sim/permanence';
@@ -23,7 +26,10 @@ import { AIR, STONE } from '../../src/world/blocks/index';
 import type { ColumnView } from '../../src/world/store/api';
 import { referenceSettleKey } from './refs';
 import { codeOf, openSources, sparseSettle, wholeSettle, type SourceColumn, type WholeSettle } from './seams';
-import { applyScenarioEdit, assertDecoratedReads, bandOf, createScenarioSim, isWater, storeSimRunOf, type SimScenario, type StoreSimRun } from './simScenarios';
+import {
+  applyScenarioEdit, assertDecoratedReads, bandOf, createScenarioSim, isTimer, isWater, SCENARIO_REST_MAX, storeSimRunOf,
+  type SimScenario, type StoreSimRun,
+} from './simScenarios';
 import { createSimWorld, type SimWorld } from './simWorld';
 import { regionVoxelOf, type WaterBox } from './water';
 
@@ -58,7 +64,11 @@ export const REST_SITES: readonly RestSite[] = [
   { label: 'biome region', seed: '42', profile: 'default', cx0: -112, cz0: 80, size: 32, breaks: [] },
 ];
 
-/** A phase's tick limit to rest; the prototype's slowest rest took 5,095 ticks, at (−752, 82, −243). */
+/**
+ * A phase's tick limit for the water with no lava beside it (`waterPending`); the prototype's slowest rest took 5,095
+ * ticks, at (−752, 82, −243). SP7e keeps it, and gives lava and the water beside it `SCENARIO_REST_MAX`: since lava moves,
+ * default's edits rest 8,704 ticks after the last one, their water by 3,435 (the user, 2026-12-26; SP7e spec §24.6).
+ */
 export const REST_STATE_TICKS = 8_000;
 
 /** The rings of columns a site's interior leaves out. */
@@ -66,7 +76,8 @@ const REST_MARGIN = 6;
 /**
  * The rings the wake leaves out, one fewer: the reference runs over the whole region, so a seam just outside the interior
  * must be filled too, or the water it would let in is missing at the interior's edge (the biome region's
- * (−1377, −50, 1514), fed past the edge across a seam). Nothing parks at 5 rings; at 4 some voxels' classes do.
+ * (−1377, −50, 1514), fed past the edge across a seam). Nothing parks at 5 rings where the region is generated in the run
+ * (`restState`); at 4 some voxels' classes do.
  */
 const WAKE_MARGIN = 5;
 /** The edits phase: how many, the xorshift's seed, how far inside the interior their flow voxels lie, the ticks between (below). */
@@ -100,6 +111,14 @@ export interface RestPhase {
   phase: string;
   /** Nothing pending or parked at its end. */
   atRest: boolean;
+  /** No water with no lava beside it pending from `REST_STATE_TICKS` ticks after its last edit on (`waterPending`). */
+  waterAtRest: boolean;
+  /**
+   * The ticks from its last edit until nothing is pending, and until no such water is, looked at once a water step;
+   * `SCENARIO_REST_MAX` at most.
+   */
+  restTicks: number;
+  waterRestTicks: number;
   /** Its ticks, evaluations and committed writes. */
   ticks: number;
   updates: number;
@@ -334,6 +353,34 @@ export function offSeamOf(run: Pick<StoreSimRun, 'view' | 'diffs' | 'perm'>, int
   });
 }
 
+/** Whether a voxel with a tick, pending or parked, is water, or dry beside water, with no lava in itself or its 6 neighbours. */
+function waterPending(run: StoreSimRun): boolean {
+  return reading(run, (w) => {
+    for (const key of run.sim.columnsWithTicks()) {
+      const cx = colKeyCx(key);
+      const cz = colKeyCz(key);
+      for (const t of run.sim.ticksOf(cx, cz)) {
+        if (isTimer(t)) continue;
+        const idx = t.packedPos & TICK_INDEX_MASK;
+        const x = 16 * cx + (idx & 15);
+        const y = (idx >> 8) - 64;
+        const z = 16 * cz + ((idx >> 4) & 15);
+        let water = false;
+        let lava = false;
+        for (const [nx, ny, nz] of [[x, y, z], [x - 1, y, z], [x + 1, y, z], [x, y - 1, z], [x, y + 1, z], [x, y, z - 1], [x, y, z + 1]] as const) {
+          const v = w.value(nx, ny, nz);
+          if (v < 0) continue;
+          const type = fluidType(v & 0xFF);
+          if (type === FLUID_WATER) water = true;
+          else if (type === FLUID_LAVA) lava = true;
+        }
+        if (water && !lava) return true;
+      }
+    }
+    return false;
+  });
+}
+
 // ---------------------------------------------------------------- the phases
 
 /** Sets (x, y, z) to `state` with a click, where it holds `expect`. */
@@ -392,12 +439,15 @@ function randomEdits(run: StoreSimRun, interior: WaterBox, sum: Work): void {
 
 /**
  * `site`'s phases in order: `'wake'` (`wakePermanent`), one per break, `'edits'`. Each starts where the one before
- * stopped, runs until nothing is pending or `REST_STATE_TICKS` ticks have passed (after the last edit, in `'edits'`),
- * and is audited as it then stands. `workerDir` is `genRegion`'s worker bundle directory.
+ * stopped, runs until nothing is pending or `SCENARIO_REST_MAX` ticks have passed (after the last edit, in `'edits'`),
+ * and is audited as it then stands; from `REST_STATE_TICKS` on none of its water may be pending (`waterPending`). `workerDir` is
+ * `genRegion`'s worker bundle directory.
  */
 export async function restState(site: RestSite, workerDir: string): Promise<RestPhase[]> {
   const { seed, profile, cx0, cz0, size } = site;
-  const run = await storeSimRunOf({ seed, profile, cx0, cz0, w: size, h: size, workerDir, disc: null, drying: null });
+  // Always generated: a tick needs the protos 4 columns out (`FluidSim`'s `classReady`), and a dump holds none of the rings
+  // round the region, so water that flows on into its last columns parks there for ever (the biome region's column (28, 13)).
+  const run = await storeSimRunOf({ seed, profile, cx0, cz0, w: size, h: size, workerDir, disc: null, drying: null, cache: false });
   const within = (margin: number): WaterBox => ({
     x0: 16 * (cx0 + margin), z0: 16 * (cz0 + margin), x1: 16 * (cx0 + size - margin), z1: 16 * (cz0 + size - margin),
   });
@@ -406,11 +456,17 @@ export async function restState(site: RestSite, workerDir: string): Promise<Rest
   const phase = (name: string, start: (sum: Work) => void, offSeam: () => number = () => 0): void => {
     const sum: Work = { ticks: 0, updates: 0, changed: 0 };
     start(sum);
-    for (let t = 0; run.sim.pendingCount() > 0 && t < REST_STATE_TICKS; t++) tickOnce(run, sum);
+    let restTicks = 0;
+    let waterRestTicks = 0;
+    for (; run.sim.pendingCount() > 0 && restTicks < SCENARIO_REST_MAX; restTicks++) {
+      // One look a water step sees all that is pending; a look at each tick took two fifths of quick's phases.
+      if (restTicks % REVEAL_TICKS_WATER === 0 && waterPending(run)) waterRestTicks = restTicks + REVEAL_TICKS_WATER;
+      tickOnce(run, sum);
+    }
     // The audit reads the store: a step still open at the limit is committed first.
     sum.changed += run.sim.closeStep();
     const atRest = run.sim.pendingCount() === 0 && run.sim.parkedCount() === 0;
-    phases.push({ phase: name, atRest, ...sum, offSeam: offSeam(), audit: auditRest(run, interior) });
+    phases.push({ phase: name, atRest, waterAtRest: waterRestTicks <= REST_STATE_TICKS, restTicks, waterRestTicks: Math.min(waterRestTicks, restTicks), ...sum, offSeam: offSeam(), audit: auditRest(run, interior) });
   };
   phase('wake', () => { wakePermanent(run, within(WAKE_MARGIN)); }, () => offSeamOf(run, interior, wholeSettle(run.view)));
   for (const p of site.breaks) phase(`break ${p.join(' ')}`, () => run.edit([click(p, AIR, reading(run, (w) => w.value(...p)))]));

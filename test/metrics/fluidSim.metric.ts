@@ -45,9 +45,10 @@
  *   `REST_FIXTURE_TICKS` ticks.
  * - **`F1.restState`** (`.out/F1.restState.json`, max 0 from SP7f), on quick amplified alone, on full the four of
  *   `REST_SITES`, on fast a skipped test: per site the worst phase's voxels stopped short and permanent water with no
- *   source, plus the wake phase's changes off the seams; the worst site's. Every phase must come to rest. Beside it, not
- *   counted: `weaker` and `underSmallWater` (the spec's exemption) and `behindSmall`, which must read 0 too. Each phase's
- *   audit is in `.out/F1.restPhases.json`.
+ *   source, plus the wake phase's changes off the seams; the worst site's. Every phase must come to rest: its water with
+ *   no lava beside it within `REST_STATE_TICKS` ticks, everything within `SCENARIO_REST_MAX` (SP7e spec §15). Beside it,
+ *   not counted: `weaker` and `underSmallWater` (the spec's exemption) and `behindSmall`, which must read 0 too. Each
+ *   phase's audit and its ticks to rest are in `.out/F1.restPhases.json`.
  *
  * F2, the worst flood, runs in `fluidSimF2.metric.ts` (SP7d Task 21c, rulings R33): a file of its own, so CI runs its
  * quick flood in another shard (`terrain-surface-default`) than `noise.metric.ts`' quick `rest`.
@@ -67,7 +68,7 @@ import { createStore } from '../../src/world/store/store';
 import { currentTier, metricTest } from '../harness/metric';
 import { referenceReveal, referenceSettle, referenceSettleKey } from '../harness/refs';
 import { regionView } from '../harness/region';
-import { mixedPoolScenario, pumpScenario, REST_SITES, restFixture, restState, stallScenario, type RestPhase } from '../harness/restState';
+import { mixedPoolScenario, pumpScenario, REST_SITES, REST_STATE_TICKS, restFixture, restState, stallScenario, type RestPhase } from '../harness/restState';
 import {
   createScenarioSim, finiteEighths, fluidComponent, frontRun, idleCoastWorld, idleStoreWorld, isWater, lakeRim, logDiffs,
   loneSourcePlane, longSpringStair, pendingVoxels, pluggedLakeSpill, REST_FIXTURES, REST_LAKE_EDIT, roundsReplay,
@@ -572,9 +573,11 @@ else {
     for (const site of REST_SITES.filter((s) => tier === 'full' || s.label === 'amplified')) {
       const phases = await restState(site, `fluidSimRestWorker-${tier}`);
       expect(phases.length, `${site.label}: the wake, each break and the edits`).toBe(site.breaks.length + 2);
+      expect(phases[0]!.waterRestTicks, `${site.label}: the wake's water seen pending`).toBeGreaterThan(0);
       for (const p of phases) {
         expect(p.audit.refVoxels, `${site.label}, ${p.phase}: permanent water to read`).toBeGreaterThan(0);
-        expect.soft(p.atRest, `${site.label}, ${p.phase}: at rest`).toBe(true);
+        expect.soft(p.atRest, `${site.label}, ${p.phase}: at rest within ${SCENARIO_REST_MAX} ticks`).toBe(true);
+        expect.soft(p.waterAtRest, `${site.label}, ${p.phase}: its water with no lava beside it at rest within ${REST_STATE_TICKS} ticks`).toBe(true);
         expect.soft(p.audit.behindSmall, `${site.label}, ${p.phase}: dry past fuller small water`).toBe(0);
       }
       sites.push({ label: site.label, phases });

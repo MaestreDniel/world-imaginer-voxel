@@ -69,15 +69,30 @@ describe('the conditions', () => {
     expect(calls).toEqual([]);
   });
 
+  test('a part already refused does not look at the screen: the probe would open Chrome for nothing', () => {
+    const calls: string[] = [];
+    const rec: Probe = {
+      ...healthy,
+      display: () => { calls.push('display'); return 'the screen is not at 240 Hz'; },
+      settle: () => { calls.push('settle'); return 'load: 1.40 after 240 s, at most 1.00'; },
+    };
+    expect(checkConditions(['ac', 'memory', 'load', 'display', 'clock'], rec)).toEqual(['load: 1.40 after 240 s, at most 1.00']);
+    expect(calls).toEqual(['settle']);
+    calls.length = 0;
+    expect(checkConditions(['ac', 'load', 'display'], { ...rec, acOnline: () => false })).toEqual(['ac: not plugged in']);
+    expect(calls).toEqual([]);
+  });
+
   test('20 threads at 1.3 GHz and 55 °C refuse: the cap is on', () => {
     expect(checkConditions(['clock'], { ...healthy, clock: (n) => (n === 20 ? { ghz: 1.3, celsius: 55 } : { ghz: 3, celsius: 70 }) }))
       .toEqual(['clock: 20 threads at 1.30 GHz and 55 °C: the CPU cap is on, ask the user for the reset']);
   });
 
-  test('each condition that fails says so, in the order asked', () => {
+  test('each condition that fails says so, in the order asked; the display when nothing before it failed', () => {
     const bad: Probe = { ...healthy, acOnline: () => false, availableMb: () => 5_999, load1: () => 1.01, display: () => 'the screen is not at 240 Hz' };
     expect(checkConditions(['ac', 'memory', 'load', 'display'], bad)).toEqual([
-      'ac: not plugged in', 'memory: 5,999 MB available, 6,000 needed', 'load: 1.01, at most 1.00', 'display: the screen is not at 240 Hz']);
+      'ac: not plugged in', 'memory: 5,999 MB available, 6,000 needed', 'load: 1.01, at most 1.00']);
+    expect(checkConditions(['ac', 'memory', 'load', 'display'], { ...healthy, display: bad.display })).toEqual(['display: the screen is not at 240 Hz']);
   });
 
   test('a red display probe tells the line that names the cause, the last one only when there is none', () => {
@@ -127,6 +142,10 @@ describe('the table', () => {
     expect(text('L7')).not.toContain('writes');
     for (const p of PARTS) for (const c of p.commands) expect(partText(p), p.id).toContain(`$ ${c}`);
     for (const p of PARTS) expect(p.length, p.id).not.toBe('');
+  });
+
+  test('FP1 gives npm test at most 6 workers: with no limit it was killed for memory under the 6 GB scope', () => {
+    expect(PARTS.find((p) => p.id === 'FP1')!.commands).toEqual(['npm run typecheck', 'npm test -- --maxWorkers=6']);
   });
 
   test('FP3 to FP6 are the milestone pass\'s metrics-full lines, each once', () => {
