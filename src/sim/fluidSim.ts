@@ -3,7 +3,8 @@
  * §4.3, D21), owned by the sim worker. The rules below are water's; lava takes a branch of its own (`lavaStep.ts`; SP7e
  * spec §9): an evaluation of a voxel that holds lava, and of a dry one that water leaves as it is, goes on there, so where
  * both could enter a dry voxel water does. It reads the permanent rule with lava's numbers over the same start, and
- * counts the small lava that endless lava replaced, or that fell into it, in `absorbedLava`.
+ * counts the small lava that endless lava replaced, or that fell into it, in `absorbedLava`. Lava beside water turns to
+ * rock at any water step (SP7e spec §10), the small lava that did counted in `lavaHardened`.
  * - **A voxel's class** (§2.2, Spec correction 8) reads its fluid byte, never its DiffStore entry (`voxelClass`): bit 7
  *   set → finite; else the fluid byte equal to the generated fluid byte → classified (`classOf`, §2.3); else
  *   permanent, the mark (below) included. So an edit that keeps a voxel's water keeps its class: a waterlogging block
@@ -41,10 +42,9 @@
  * - **Waking** (SP7f spec §7.4; `localFlow.ts`' `wakeSet`). A drop search reads up to 4 blocks away, so what lets fluid
  *   through at a voxel, or a source that stands there, decides offers made far from it. Where one of the two changes, the
  *   write also schedules the sides of the fluid whose search reads the voxel, water and lava alike, as a source of one is
- *   a wall to the other's search: `put` when a proto source starts or stops standing, `FluidSim.editedBatch` for edits,
- *   which wake nothing where no fluid is near (`wake.ts`, SP7e spec §6.2).
- *   Straight into the heap, so a save holds it. `put` need not ask what the voxel lets through: the stepper changes no
- *   block but a torch, into air ("What gives way", below), and both let fluid through.
+ *   a wall to the other's search: `put` when lava turns to rock or a proto source starts or stops standing,
+ *   `FluidSim.editedBatch` for edits, which wake nothing where no fluid is near (`wake.ts`, SP7e spec §6.2).
+ *   Straight into the heap, so a save holds it.
  * - **What gives way** (SP7e spec §6.5; `withFluid`). Every fluid written goes through `withFluid`: a `displace` state (a
  *   torch) becomes air in the same write, a `hold` one (a ladder) stays, waterlogged.
  * - **Drying** (SP7e spec §7; `dries`, `DryTimers`). Small water that a player let loose and that rests at 1/8 or 2/8
@@ -647,6 +647,8 @@ export interface Stepper {
   readonly absorbed: number;
   /** The eighths of small lava that endless lava replaced or that fell into it, counted as `absorbed` is (SP7e spec §9.3, §9.4). */
   readonly absorbedLava: number;
+  /** The eighths of small lava that turned to rock beside water, counted as `absorbed` is (SP7e spec §10.5). */
+  readonly lavaHardened: number;
   /**
    * Evaluations that met `CLASS_MISSING`: the voxel's own, of water that could feed it, or of the water generated there,
    * or for small water one that could decide where it moves; or whose joint met missing data (`LocalFlow.joint`).
@@ -728,6 +730,7 @@ class Step implements Stepper {
   readonly view: DrainView;
   absorbed = 0;
   absorbedLava = 0;
+  lavaHardened = 0;
   missing = 0;
   readonly lacks: number[] = [];
   next = 0;
@@ -778,6 +781,8 @@ class Step implements Stepper {
         this.ask(x, y, z, turn);
       },
       absorb: (eighths) => { this.absorbedLava += eighths; },
+      start: (x, y, z) => this.startValue(x, y, z),
+      harden: (eighths) => { this.lavaHardened += eighths; },
     });
     this.rooms = {
       passable: (x, y, z) => {
@@ -969,13 +974,16 @@ class Step implements Stepper {
   }
 
   /**
-   * Writes `value` at (x, y, z) and schedules it and its 6 neighbours; where a proto source stops standing there, or
-   * stands again, the wake sets of water and of lava too (the module comment).
+   * Writes `value` at (x, y, z) and schedules it and its 6 neighbours; where the voxel now stops fluid or lets it through
+   * again, or a proto source stops standing there or stands again, the wake sets of water and of lava too (the module
+   * comment).
    */
   put(x: number, y: number, z: number, value: number, schedule: (x: number, y: number, z: number) => void): void {
     const w = this.w;
     const proto = w.protoFluid(x, y, z);
-    const wakes = proto > 0 && STANDING(w, w.value(x, y, z), x, y, z) !== STANDING(w, value, x, y, z);
+    const before = w.value(x, y, z);
+    const wakes = PASSABLE(before >> 8, MODES) !== PASSABLE(value >> 8, MODES)
+      || (proto > 0 && STANDING(w, before, x, y, z) !== STANDING(w, value, x, y, z));
     this.writeTo(x, y, z, value);
     if (wakes) {
       WAKE_SET(w, x, y, z, schedule);
@@ -1375,6 +1383,11 @@ export interface FluidSim {
    * `absorbed`; a refused commit gives its share back.
    */
   readonly absorbedLava: number;
+  /**
+   * The eighths of small lava that turned to rock beside water (SP7e spec §10.5), cumulative as `absorbed`; a refused
+   * commit gives its share back.
+   */
+  readonly lavaHardened: number;
   /** Eighths taken by drying (SP7e spec §7.3), cumulative as `absorbed`; a refused commit gives its share back. */
   readonly evaporated: number;
   /** The tick the first running timer of drying ends at, −1 for none (one ended, or outside the disc, does not run). */
@@ -1722,12 +1735,14 @@ class Engine implements FluidSim {
   inTickN = false;
   /**
    * `stepper.absorbed` when the open step opened, and the absorptions of the refused commits since the engine began; the
-   * same of `stepper.absorbedLava`.
+   * same of `stepper.absorbedLava` and `stepper.lavaHardened`.
    */
   absorbedAt = 0;
   absorbedRefused = 0;
   absorbedLavaAt = 0;
   absorbedLavaRefused = 0;
+  hardenedAt = 0;
+  hardenedRefused = 0;
   /** `o.drying` (null: off), its timers and the eighths it took. */
   readonly drying: Drying | null;
   readonly timers = new DryTimers();
@@ -1854,6 +1869,7 @@ class Engine implements FluidSim {
   get prepareOverflows(): number { return this.prepareOverflowsN; }
   get absorbed(): number { return this.stepper.absorbed - this.absorbedRefused; }
   get absorbedLava(): number { return this.stepper.absorbedLava - this.absorbedLavaRefused; }
+  get lavaHardened(): number { return this.stepper.lavaHardened - this.hardenedRefused; }
   get evaporated(): number { return this.evaporatedN; }
   get missing(): number { return this.stepper.missing; }
   nextTimer(): number { return this.timers.first; }
@@ -2922,6 +2938,7 @@ class Engine implements FluidSim {
       this.wokenOut.clear();
       this.absorbedAt = this.stepper.absorbed;
       this.absorbedLavaAt = this.stepper.absorbedLava;
+      this.hardenedAt = this.stepper.lavaHardened;
       this.driedN = 0;
     }
     let updates = 0;
@@ -3038,6 +3055,7 @@ class Engine implements FluidSim {
       // The step's absorptions went with its writes; the retried evaluations count them again (rulings R61 m3).
       this.absorbedRefused += this.stepper.absorbed - this.absorbedAt;
       this.absorbedLavaRefused += this.stepper.absorbedLava - this.absorbedLavaAt;
+      this.hardenedRefused += this.stepper.lavaHardened - this.hardenedAt;
       this.evaporatedN -= taken;
       return this.retryWrites();
     }

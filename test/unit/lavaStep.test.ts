@@ -1,19 +1,20 @@
 /**
- * Lava in the sim (SP7e spec §9.2-§9.4; `src/sim/lavaStep.ts`). Endless lava flows, falls and recedes by the local rule
+ * Lava in the sim (SP7e spec §9.2-§9.4, §10; `src/sim/lavaStep.ts`). Endless lava flows, falls and recedes by the local rule
  * with lava's numbers, on lava's steps alone, to the state the generator makes; what it does with small lava, with water,
  * with a class that is missing and with a refused commit. Small lava falls, shares by eighths and rests: `planLava` by
- * itself, over random boxes too, and the spec's worked examples on the engine.
+ * itself, over random boxes too, and the spec's worked examples on the engine. Lava beside water turns to rock.
  */
 import { describe, expect, test } from 'vitest';
 import { createDrainMaps } from '../../src/sim/drainMap';
 import { NO_ENTRY } from '../../src/sim/diffStore';
-import { createFluidSim, isLavaTick, type FluidSim, type StepWorld } from '../../src/sim/fluidSim';
-import { planLava } from '../../src/sim/lavaStep';
+import { createFluidSim, createStepper, isLavaTick, type FluidSim, type StepWorld } from '../../src/sim/fluidSim';
+import { hardensTo, planLava } from '../../src/sim/lavaStep';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
-import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
-import { AIR, STONE } from '../../src/world/blocks/index';
+import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, COBBLESTONE, LADDER, OBSIDIAN, STONE, TORCH } from '../../src/world/blocks/index';
 import {
-  band, endlessPlane, lavaBreakAndPlug, lavaByte, lavaHill, rest, smallLavaOnPlain, smallLavaOnStep, smallPoolOverShaft, smallRowOpened,
+  band, bucketOnPool, bucketPair, contactGroup, contactsLeft, endlessPlane, lavaBreakAndPlug, lavaByte, lavaHill, rest, smallLavaOnPlain,
+  smallLavaOnStep, smallPoolOverShaft, smallRowOpened, streamIntoLake, voxels,
 } from '../harness/lavaScenarios';
 import {
   applyScenarioEdit, bandOf, createScenarioSim, engineWorld, finiteEighths, runScenario, type ScenarioRun, type SimScenario,
@@ -28,17 +29,18 @@ function expectGenerated(w: SimWorld): void {
   for (const [x, y, z] of band(w)) expect(w.value(x, y, z), `${x},${y},${z}`).toBe(w.generated(x, y, z));
 }
 
-/** `engineWorld(w)` staging a step's writes until `endTick`; the first commit that has any is refused, and they are dropped. */
-function refusingWorld(w: SimWorld): { world: StepWorld; refused(): number } {
+/** `engineWorld(w)` staging a step's writes until `endTick`; of the commits that have any, one is refused after the first `pass`, and its writes dropped. */
+function refusingWorld(w: SimWorld, pass = 0): { world: StepWorld; refused(): number } {
   const base = engineWorld(w);
   const staged = new Map<string, readonly [number, number, number, number]>();
   let refused = 0;
+  let commits = 0;
   const world: StepWorld = {
     ...base,
     value: (x, y, z) => staged.get(`${x},${y},${z}`)?.[3] ?? base.value(x, y, z),
     write: (x, y, z, value) => { staged.set(`${x},${y},${z}`, [x, y, z, value]); },
     endTick: () => {
-      const refuse = refused === 0 && staged.size > 0;
+      const refuse = staged.size > 0 && commits++ === pass;
       if (refuse) refused++;
       else for (const [x, y, z, value] of staged.values()) base.write(x, y, z, value);
       staged.clear();
@@ -565,5 +567,286 @@ describe('small lava and what is under it (SP7e spec §9.4)', () => {
     const ref = pit(false);
     for (let x = 0; x <= 9; x++) expect(byteAt(w, x, 1, 0), `x ${x}`).toBe(ref.generated(x, 1, 0) & 0xFF);
     expect(ref.generated(5, 1, 1) & 0xFF).toBe(NO_FLUID);
+  });
+});
+
+describe('lava hardens beside water (SP7e spec §10)', () => {
+  const plane = (): SimWorld => createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR));
+  const small = (n: number): number => packFluid(FLUID_WATER, 8 - n, false, false, true);
+  const blockAt = (w: SimWorld, x: number, y: number, z: number): number => w.value(x, y, z) >> 8;
+  const isRock = (v: number): boolean => v >> 8 === OBSIDIAN || v >> 8 === COBBLESTONE;
+  /** The engine over `w` with nothing scheduled, and what it writes. */
+  function logged(w: SimWorld): { readonly sim: FluidSim; readonly log: TickLogEntry[] } {
+    const log: TickLogEntry[] = [];
+    return { sim: createScenarioSim(seeded(w, []), (tick, x, y, z, before, after) => { log.push({ tick, x, y, z, before, after }); }), log };
+  }
+
+  test('hardensTo: what stands becomes obsidian, the rest cobblestone (S §10.1)', () => {
+    expect(hardensTo(LAVA_SOURCE, true)).toBe(OBSIDIAN);
+    for (const b of [lavaByte(2), lavaByte(4), lavaByte(6), lavaByte(0, true)]) expect(hardensTo(b, true)).toBe(COBBLESTONE);
+    // Small: 8/8 … 4/8 stand; 3/8 and less is a crust; falling never stands.
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((l) => hardensTo(lavaByte(l, false, true), false)))
+      .toEqual([OBSIDIAN, OBSIDIAN, OBSIDIAN, OBSIDIAN, OBSIDIAN, COBBLESTONE, COBBLESTONE, COBBLESTONE]);
+    expect(hardensTo(lavaByte(0, true, true), false)).toBe(COBBLESTONE);
+  });
+
+  test('one bucket of each, side by side: obsidian in 5 ticks, and the water is still there (S §10.5, example 4)', () => {
+    const s = bucketPair();
+    const r = runScenario(s, 2000);
+    expect(r.log.find((e) => e.x === 0 && e.y === 1 && e.z === 0)).toMatchObject({ tick: 5, after: OBSIDIAN << 8 });
+    expect([r.atRest, r.lavaHardened, finiteEighths(s.world, s.meta.box), finiteEighths(s.world, s.meta.box, FLUID_LAVA)]).toEqual([true, 8, 8, 0]);
+    expect(contactsLeft(s.world, s.meta.box)).toBe(0);
+  });
+
+  test('water on any of the 4 sides or above turns the lava', () => {
+    for (const [dx, dy, dz] of [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1], [0, 1, 0]] as const) {
+      const w = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, () => STONE);
+      w.setFluid(0, 1, 0, LAVA_SOURCE).setFluid(dx, 1 + dy, dz, WATER_SOURCE);
+      w.generate();
+      const { sim, log } = logged(w);
+      sim.schedule(0, 1, 0);
+      rest(sim);
+      expect(log.map((e) => [e.tick, e.x, e.y, e.z, e.after]), `${dx},${dy},${dz}`).toEqual([[5, 0, 1, 0, OBSIDIAN << 8]]);
+    }
+  });
+
+  test('which rock is read from the step\'s start, how much from when it is written (S §10.2)', () => {
+    // On a step of lava's: 8/8 at x 0, evaluated first, gives 2 eighths to the crust of 3/8 at x 1, which has water at x 2.
+    const w = trench().setBlock(-1, 1, 0, STONE).setBlock(3, 1, 0, STONE);
+    w.write(0, 1, 0, DRY | lavaByte(0, false, true));
+    w.write(1, 1, 0, DRY | lavaByte(5, false, true));
+    w.write(2, 1, 0, DRY | small(8));
+    const { sim, log } = logged(w);
+    sim.schedule(0, 1, 0, 30);
+    sim.schedule(1, 1, 0, 30);
+    rest(sim);
+    expect(log.map((e) => [e.tick, e.x, e.after])).toEqual([
+      [30, 1, lavaByte(3, false, true)], [30, 0, lavaByte(2, false, true)], [30, 1, COBBLESTONE << 8],
+    ]);
+    expect(sim.lavaHardened).toBe(5);
+  });
+
+  test('a water bucket on an endless pool: one layer hardens to obsidian and the water stays on top (example 1)', () => {
+    const s = bucketOnPool();
+    const w = s.world;
+    const r = runScenario(s, 2000);
+    expect(r.log.find((e) => e.x === 0 && e.y === 0 && e.z === 0)).toMatchObject({ tick: 5, after: OBSIDIAN << 8 });
+    expect(r.atRest).toBe(true);
+    for (const [x, y, z] of voxels([-3, -1, -3, 4, 1, 4])) {
+      const v = w.value(x, y, z);
+      expect(y === -1 ? v === LAVA_SOURCE : v >> 8 === OBSIDIAN || fluidType(v & 0xFF) === FLUID_LAVA, `${x},${y},${z}`).toBe(true);
+    }
+    for (const [x, y, z] of band(w)) {
+      expect(blockAt(w, x, y, z), `${x},${y},${z}`).not.toBe(COBBLESTONE);
+      if (fluidType(byteAt(w, x, y, z)) === FLUID_WATER) expect(y).toBe(1);
+    }
+    expect([finiteEighths(w, s.meta.box), r.lavaHardened, contactsLeft(w, s.meta.box)]).toEqual([8, 0, 0]);
+  });
+
+  test('a lava spring\'s stream meets a lake: its end voxel becomes cobblestone and the rest stands (example 2)', () => {
+    const s = streamIntoLake();
+    const w = s.world;
+    expect([1, 2, 3].map((x) => byteAt(w, x, 1, 0))).toEqual([lavaByte(2), lavaByte(4), lavaByte(6)]);
+    const r = runScenario(s, 2000);
+    const first = (x: number): TickLogEntry => r.log.find((e) => e.x === x && e.y === 1 && e.z === 0)!;
+    expect([first(4).tick, fluidType(first(4).after & 0xFF)]).toEqual([5, FLUID_WATER]);
+    expect(first(3)).toMatchObject({ tick: 10, after: COBBLESTONE << 8 });
+    expect(r.atRest).toBe(true);
+    for (const x of [1, 2]) expect(w.value(x, 1, 0), `x ${x}`).toBe(w.generated(x, 1, 0));
+    expect(contactsLeft(w, s.meta.box)).toBe(0);
+  });
+
+  test('the reaction comes at most 5 ticks after the water', () => {
+    const waits = [201, 203, 229].map((at) => {
+      const s = endlessPlane();
+      const { sim, log } = logged(s.world);
+      sim.edited(0, 1, 0, DRY);
+      rest(sim, 200);
+      while (sim.simTick < at) sim.tick();
+      log.length = 0;
+      applyScenarioEdit(s.world, sim, { x: 1, y: 1, z: 0, op: 'set', value: WATER_SOURCE, expect: lavaByte(2), still: true });
+      rest(sim);
+      const e = log.find((l) => l.x === 0 && l.y === 1 && l.z === 0)!;
+      expect(e.after).toBe(OBSIDIAN << 8);
+      return e.tick - at;
+    });
+    expect(waits).toEqual([4, 2, 1]);
+  });
+
+  test('water that arrives beside lava in the same step in which that lava is evaluated is seen at the next step', () => {
+    // The lava is walled in but for the side the water comes from.
+    const w = trench().setBlock(-1, 1, 0, STONE).setBlock(3, 1, 0, STONE);
+    w.write(0, 1, 0, DRY | lavaByte(0, false, true));
+    w.write(2, 1, 0, DRY | small(8));
+    const { sim, log } = logged(w);
+    sim.schedule(2, 1, 0, 5);
+    sim.schedule(0, 1, 0, 5);
+    rest(sim);
+    const water = log.find((e) => e.x === 1)!;
+    const rock = log.find((e) => e.x === 0)!;
+    expect([water.tick, fluidType(water.after & 0xFF)]).toEqual([5, FLUID_WATER]);
+    expect([rock.tick, rock.after]).toEqual([10, OBSIDIAN << 8]);
+  });
+
+  test('a generated contact with no edit stays; touched at one end, the group turns', () => {
+    const s = contactGroup();
+    const w = s.world;
+    const { sim, log } = logged(w);
+    for (let t = 0; t < 500; t++) sim.tick();
+    expect(log).toEqual([]);
+    expect(contactsLeft(w, s.meta.box)).toBeGreaterThanOrEqual(3);
+    applyScenarioEdit(w, sim, s.edits[0]![0]!);
+    rest(sim);
+    expect(contactsLeft(w, s.meta.box)).toBe(0);
+    for (let z = -1; z <= 1; z++) {
+      expect(Array.from({ length: 11 }, (_, i) => w.value(i - 8, 1, z)).some(isRock), `row ${z}`).toBe(true);
+    }
+  });
+
+  test('a ladder in lava does not react, nor does lava beside water in a ladder', () => {
+    for (const ladder of ['lava', 'water']) {
+      const w = trench().setBlock(-1, 1, 0, STONE).setBlock(2, 1, 0, STONE);
+      w.setFluid(0, 1, 0, LAVA_SOURCE).setFluid(1, 1, 0, WATER_SOURCE);
+      w.generate();
+      if (ladder === 'lava') w.write(0, 1, 0, (LADDER << 8) | LAVA_SOURCE);
+      else w.write(1, 1, 0, (LADDER << 8) | WATER_SOURCE);
+      const { sim, log } = logged(w);
+      sim.schedule(0, 1, 0);
+      sim.schedule(1, 1, 0);
+      for (let t = 0; t < 100; t++) sim.tick();
+      expect(log, ladder).toEqual([]);
+    }
+  });
+
+  test('a torch\'s voxel reacts', () => {
+    const w = trench().setBlock(-1, 1, 0, STONE).setBlock(2, 1, 0, STONE).setFluid(1, 1, 0, WATER_SOURCE);
+    w.generate();
+    w.write(0, 1, 0, (TORCH << 8) | lavaByte(2));
+    const { sim, log } = logged(w);
+    sim.schedule(0, 1, 0);
+    rest(sim);
+    expect(log[0]).toMatchObject({ tick: 5, x: 0, after: COBBLESTONE << 8 });
+  });
+
+  test('two orders of one step give the same rock', () => {
+    const cells = [...voxels([0, 1, 0, 6, 2, 6])];
+    let turned = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      let s = seed;
+      /** A draw of k values: by the high bits, as the generator's low ones repeat. */
+      const draw = (k: number): number => {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        return Math.floor(s / 4294967296 * k);
+      };
+      const values = cells.map(([x, , z]) => {
+        if ((x + z) % 2 === 1) return DRY | (draw(2) === 0 ? WATER_SOURCE : small(1 + draw(8)));
+        return DRY | (draw(2) === 0 ? lavaByte(2 * draw(4), draw(2) === 1) : lavaByte(draw(8), draw(2) === 1, true));
+      });
+      const run = (order: typeof cells): number[] => {
+        const w = plane();
+        cells.forEach((p, i) => w.write(...p, values[i]!));
+        const step = createStepper(w, w.classOf);
+        step.beginTick(w.snapshot(), false);
+        for (const p of order) step.step(...p, () => {});
+        return cells.map((p) => (isRock(w.value(...p)) ? blockAt(w, ...p) : 0));
+      };
+      const forward = run(cells);
+      expect(run([...cells].reverse()), `seed ${seed}`).toEqual(forward);
+      turned += forward.filter((b) => b !== 0).length;
+    }
+    // Half the cells are lava, and each has water on a side.
+    expect(turned).toBe(200 * 18);
+  });
+
+  test('a refused commit gives lavaHardened back', () => {
+    const s = bucketPair();
+    const w = s.world;
+    const { world, refused } = refusingWorld(w);
+    const sim = createFluidSim({
+      world, classOf: w.classOf, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(), strict: true, drying: null,
+    });
+    for (const e of s.edits[0]!) applyScenarioEdit(w, sim, e);
+    while (refused() === 0 && sim.simTick < 100) sim.tick();
+    expect([sim.simTick, refused(), sim.lavaHardened]).toEqual([5, 1, 0]);
+    expect(byteAt(w, 0, 1, 0), 'nothing written').toBe(lavaByte(0, false, true));
+    rest(sim);
+    expect([sim.lavaHardened, w.value(0, 1, 0)]).toEqual([8, OBSIDIAN << 8]);
+  });
+
+  test('a refused commit gives back its own share alone', () => {
+    // Lava at x 0 beside water at x 1, which comes beside the lava at x 3 in the step in which the first turns.
+    const w = trench().setBlock(-1, 1, 0, STONE).setBlock(4, 1, 0, STONE);
+    for (const x of [0, 3]) w.write(x, 1, 0, DRY | lavaByte(0, false, true));
+    w.write(1, 1, 0, DRY | small(8));
+    const { world, refused } = refusingWorld(w, 1);
+    const sim = createFluidSim({
+      world, classOf: w.classOf, lacked: () => NaN, decorated: () => true, drain: createDrainMaps(), strict: true, drying: null,
+    });
+    sim.schedule(0, 1, 0);
+    sim.schedule(1, 1, 0);
+    while (refused() === 0 && sim.simTick < 100) sim.tick();
+    expect([sim.simTick, w.value(0, 1, 0), byteAt(w, 3, 1, 0), sim.lavaHardened]).toEqual([10, OBSIDIAN << 8, lavaByte(0, false, true), 8]);
+    rest(sim);
+    expect([w.value(3, 1, 0), sim.lavaHardened]).toEqual([OBSIDIAN << 8, 16]);
+  });
+
+  test('hardened over a spring: its rock dug, the spring runs again', () => {
+    // A spring in a stone face x ≤ 0, its stream on the plane before it.
+    const w = plane();
+    for (const p of voxels([-16, 1, -16, 1, 4, 16])) w.setBlock(...p, STONE);
+    w.setFluid(0, 1, 0, LAVA_SOURCE);
+    w.generate();
+    w.write(0, 1, 0, OBSIDIAN << 8);
+    const { sim } = logged(w);
+    applyScenarioEdit(w, sim, { x: 0, y: 1, z: 0, op: 'set', value: DRY, expect: OBSIDIAN << 8, looseFluid: true });
+    expect(w.value(0, 1, 0)).toBe(DRY | LAVA_SOURCE);
+    rest(sim);
+    expectGenerated(w);
+  });
+
+  test('a class that is missing: the lava beside water waits asleep, and turns when it is there', () => {
+    const w = trench().setBlock(-1, 1, 0, STONE).setBlock(2, 1, 0, STONE).setFluid(0, 1, 0, LAVA_SOURCE);
+    w.generate();
+    let there = false;
+    w.classOf = (x) => (x === 0 && !there ? CLASS_MISSING : CLASS_PERMANENT);
+    w.write(1, 1, 0, DRY | small(8));
+    const { sim, log } = logged(w);
+    sim.schedule(0, 1, 0);
+    for (let t = 0; t < 50; t++) sim.tick();
+    expect([log.length, sim.parkedCount()]).toEqual([0, 1]);
+    there = true;
+    for (let t = 0; t < 10; t++) sim.tick();
+    expect(w.value(0, 1, 0)).toBe(OBSIDIAN << 8);
+    expect(sim.lavaHardened, 'endless lava is not counted').toBe(0);
+  });
+
+  test('lava that turns to rock wakes the lava, and the water, whose drop search passed there', () => {
+    // A source at x 0 heads for the pit under x `at`, so its side cell (0, 1, 1) stays dry. The lava on that way turns.
+    const pit = (source: number, at: number): SimWorld => {
+      const w = trench().setBlock(-1, 1, 0, STONE).setBlock(0, 1, 1, AIR).setBlock(at, 0, 0, AIR).setBlock(at + 1, 1, 0, STONE);
+      w.setFluid(0, 1, 0, source);
+      w.generate();
+      expect(byteAt(w, 0, 1, 1)).toBe(NO_FLUID);
+      return w;
+    };
+    const lava = pit(LAVA_SOURCE, 2);
+    // Water in place of the stone past the pit.
+    lava.write(3, 1, 0, DRY | small(8));
+    const a = logged(lava);
+    a.sim.schedule(2, 1, 0);
+    rest(a.sim);
+    expect(lava.value(2, 1, 0)).toBe(COBBLESTONE << 8);
+    expect(byteAt(lava, 0, 1, 1)).toBe(lavaByte(2));
+
+    const water = pit(WATER_SOURCE, 4);
+    // The way to the pit runs through a crust of lava, and nothing has gone past it yet.
+    water.write(3, 1, 0, DRY | lavaByte(7, false, true));
+    water.write(4, 1, 0, DRY);
+    water.write(4, 0, 0, DRY);
+    const b = logged(water);
+    b.sim.schedule(3, 1, 0);
+    rest(b.sim);
+    expect(water.value(3, 1, 0)).toBe(COBBLESTONE << 8);
+    expect(byteAt(water, 0, 1, 1)).toBe(packFluid(FLUID_WATER, 1));
   });
 });

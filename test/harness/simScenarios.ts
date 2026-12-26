@@ -533,6 +533,8 @@ export interface ScenarioRun {
   readonly editEighths: number;
   /** The eighths of small lava that endless lava took in (SP7e spec §9.3, §9.4). */
   readonly absorbedLava: number;
+  /** The eighths of small lava that turned to rock beside water (SP7e spec §10.5). */
+  readonly lavaHardened: number;
   /** The eighths of small lava the edits added, as `editEighths`. */
   readonly lavaEditEighths: number;
   /** Per voxel (`voxelKey`), the tick of its first write that left it holding water. */
@@ -583,7 +585,7 @@ export function runScenario(s: SimScenario, maxTicks: number): ScenarioRun {
   }
   return {
     ticks, atRest: sim.pendingCount() === 0 && sim.parkedCount() === 0, log, absorbed: sim.absorbed, editEighths,
-    absorbedLava: sim.absorbedLava, lavaEditEighths, firstArrival, missing: sim.missing,
+    absorbedLava: sim.absorbedLava, lavaHardened: sim.lavaHardened, lavaEditEighths, firstArrival, missing: sim.missing,
   };
 }
 

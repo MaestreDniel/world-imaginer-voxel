@@ -1,5 +1,5 @@
 /**
- * Lava's part of the sim's stepper (SP7e spec §9.2-§9.4), owned by the sim worker: one voxel evaluated once, over the
+ * Lava's part of the sim's stepper (SP7e spec §9.2-§9.4, §10), owned by the sim worker: one voxel evaluated once, over the
  * step's start for the rule and the current values for what the voxel holds. `fluidSim.ts`' `Step` calls it for a voxel of
  * lava, and for a dry one that water leaves as it is; this module writes and schedules through its hooks alone.
  * - **Endless lava** is lava's permanent kind. It takes the best offer of its neighbours by the local rule with lava's
@@ -16,14 +16,20 @@
  * - **A dry voxel** that fluid passes takes its offer. Where no lava stands above it or beside it, nothing else is read:
  *   the water's evaluations come through here too.
  * - **Water** is a wall: a voxel that holds it takes no lava, and lava does not enter it.
- * - **The clock.** Lava changes a voxel on lava's steps only (`isLavaTick`): on another one a voxel of lava, or a dry one it
- *   is offered to, asks for lava's next (`LAVA_AGAIN`).
+ * - **Beside water** (§10.1, §10.2), on one of its 4 sides or above it, the lava turns to rock and the water stays whole:
+ *   lava that stands to obsidian, any other to cobblestone (`hardensTo`). Lava and water react only in air or in a
+ *   `displace` state, not in a ladder's voxel. Whether water touches and which rock forms are read from the step's start,
+ *   so the order inside a step cannot change them; how much small lava went is read as it is written (`harden`). Lava that
+ *   came into its voxel during the step, which the start does not show, reacts at the next one.
+ * - **The clock.** Lava moves on lava's steps only (`isLavaTick`): on another one a voxel of lava looks for water alone, and
+ *   it, or a dry one lava is offered to, asks for lava's next (`LAVA_AGAIN`).
  * - **Unchanged**, it wakes for lava's next step each neighbour whose own value would change, or hangs on a class that is
  *   missing, and does what water's step does for the flows below it (the joint).
  */
-import { endlessLavaByte, FLUID_FINITE, FLUID_LAVA, FLUID_NONE, fluidType, packFluid, volumeOf } from '../world/blocks/fluid';
+import { endlessLavaByte, FLUID_FINITE, FLUID_LAVA, FLUID_NONE, FLUID_WATER, fluidType, packFluid, volumeOf } from '../world/blocks/fluid';
 import { FLUID_VALUE_DRY, isPassable, shareEighths, withFluid } from '../world/blocks/fluidRules';
-import { FLUID_MODE } from '../world/blocks/index';
+import { AIR, COBBLESTONE, FLUID_MODE, OBSIDIAN } from '../world/blocks/index';
+import { FLUID_MODE_DISPLACE } from '../world/blocks/kinds';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT, codeOf, finiteCode } from './flowWalk';
 import type { ClassOf, StepWorld } from './fluidSim';
 import type { LocalFlow } from './localFlow';
@@ -32,6 +38,7 @@ import { standingProto } from './simReader';
 
 // Imported values are read through top-level aliases (hot module: vitest turns an import binding into a getter).
 const LAVA = FLUID_LAVA;
+const WATER = FLUID_WATER;
 const NONE = FLUID_NONE;
 const TYPE_OF = fluidType;
 const VOLUME_OF = volumeOf;
@@ -39,6 +46,10 @@ const ENDLESS = endlessLavaByte;
 const PASSABLE = isPassable;
 const WITH_FLUID = withFluid;
 const MODES = FLUID_MODE;
+const DISPLACE = FLUID_MODE_DISPLACE;
+const EMPTY = AIR;
+const STOOD = OBSIDIAN;
+const RAN = COBBLESTONE;
 const DRY = FLUID_VALUE_DRY;
 const SMALL = CLASS_FINITE;
 const PERMANENT = CLASS_PERMANENT;
@@ -85,6 +96,10 @@ export interface LavaHooks {
   /** Schedules a voxel; `next` is the value a probe found for it. */
   wake(x: number, y: number, z: number, turn: Turn, next?: number): void;
   absorb(eighths: number): void;
+  /** A voxel's value at the step's start; −1 as `value`. */
+  start(x: number, y: number, z: number): number;
+  /** Counts small lava that turned to rock. */
+  harden(eighths: number): void;
 }
 
 export interface LavaStep {
@@ -121,6 +136,20 @@ export function planLava(n: number, below: number, sides: Int32Array, out: Int32
   return kept;
 }
 
+/**
+ * The rock that lava of fluid byte `byte` turns to beside water (SP7e spec §10.1): obsidian where it stands, an endless
+ * source or small lava of 4/8 or more that is not falling; else cobblestone.
+ */
+export function hardensTo(byte: number, endless: boolean): number {
+  const falling = (byte & 8) !== 0;
+  return !falling && VOLUME_OF(byte) >= (endless ? 8 : 4) ? STOOD : RAN;
+}
+
+/** Whether value v holds fluid `type` that reacts: in air, or in a state that fluid washes away. */
+function reacts(v: number, type: number): boolean {
+  return v >= 0 && TYPE_OF(v & 0xFF) === type && (v >> 8 === EMPTY || MODES[v >> 8] === DISPLACE);
+}
+
 class Lava implements LavaStep {
   next = 0;
   private readonly w: StepWorld;
@@ -150,6 +179,8 @@ class Lava implements LavaStep {
     if (v < 0) return LAVA_DONE;
     const lava = TYPE_OF(v & 0xFF) === LAVA;
     if (lava) {
+      const s = h.start(x, y, z);
+      if (reacts(s, LAVA) && this.besideWater(x, y, z)) return this.turnToRock(x, y, z, v, s);
       if (!lavaTurn) {
         if (h.classAt(v, x, y, z) !== MISSING) return LAVA_AGAIN;
         this.next = -1;
@@ -171,6 +202,27 @@ class Lava implements LavaStep {
     if (next === v) return LAVA_DONE;
     if (lava && h.classAt(v, x, y, z) === SMALL) h.absorb(VOLUME_OF(v & 0xFF));
     h.put(x, y, z, next);
+    return LAVA_DONE;
+  }
+
+  /** Whether water that reacts stood on a side of (x, y, z) or above it at the step's start. */
+  private besideWater(x: number, y: number, z: number): boolean {
+    const { h } = this;
+    return reacts(h.start(x - 1, y, z), WATER) || reacts(h.start(x + 1, y, z), WATER) || reacts(h.start(x, y, z - 1), WATER)
+      || reacts(h.start(x, y, z + 1), WATER) || reacts(h.start(x, y + 1, z), WATER);
+  }
+
+  /** Lava v at (x, y, z), s at the step's start, turns to the rock s names; it waits while the class of s is missing. */
+  private turnToRock(x: number, y: number, z: number, v: number, s: number): number {
+    const { h } = this;
+    const c = h.classAt(s, x, y, z);
+    if (c === MISSING) {
+      this.next = -1;
+      return LAVA_ASLEEP;
+    }
+    if (h.classAt(v, x, y, z) === SMALL) h.harden(VOLUME_OF(v & 0xFF));
+    this.next = hardensTo(s & 0xFF, c === PERMANENT) << 8;
+    h.put(x, y, z, this.next);
     return LAVA_DONE;
   }
 

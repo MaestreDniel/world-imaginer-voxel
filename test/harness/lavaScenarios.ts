@@ -2,15 +2,18 @@
  * SP7e's lava fixtures over `simWorld.ts` (spec §6.4, §9): `lavaPool`, a pool of endless lava in rock with a box inside it
  * to cut, and `cutBoxOf`, the page's Cut of that box by the sim's rules between two ticks (`returnReadOf` its read); and
  * lava that flows (§9.3): `lavaHill`, whose bank `lavaBreakAndPlug` opens and closes, and `endlessPlane`; and §9.4's worked
- * examples of small lava: `smallLavaOnPlain`, `smallLavaOnStep`, `smallRowOpened` and `smallPoolOverShaft`.
+ * examples of small lava: `smallLavaOnPlain`, `smallLavaOnStep`, `smallRowOpened` and `smallPoolOverShaft`; and lava
+ * beside water (§10): `bucketPair`, `bucketOnPool`, `streamIntoLake` and `contactGroup`, with `contactsLeft`, the lava
+ * that could still react.
  */
 import { editedValue, returnRules } from '../../src/sim/edits';
 import { fluidReturns, springOwnVoxel, type GeneratedRead, type ReturnRead } from '../../src/sim/fluidReturn';
 import type { FluidSim } from '../../src/sim/fluidSim';
 import { CLASS_FINITE } from '../../src/sim/permanence';
 import { cutBatch } from '../../src/ui/world/pasteBatch';
-import { FLUID_LAVA, LAVA_SOURCE, packFluid } from '../../src/world/blocks/fluid';
-import { AIR, GLASS, STONE } from '../../src/world/blocks/index';
+import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, FLUID_MODE, GLASS, STONE } from '../../src/world/blocks/index';
+import { FLUID_MODE_DISPLACE } from '../../src/world/blocks/kinds';
 import { bandOf, voxelKey, type ScenarioBox, type SimScenario } from './simScenarios';
 import { createSimWorld, type SimWorld } from './simWorld';
 
@@ -104,6 +107,69 @@ export const smallRowOpened = (): SimScenario => smallPoolBroken('smallRowOpened
 
 /** A pool of 3 × 3 × 2 (y 1 … 2), its floor broken in the middle over a shaft of 20 cells (y −1 … −20). */
 export const smallPoolOverShaft = (): SimScenario => smallPoolBroken('smallPoolOverShaft', [-1, 1, -1, 2, 3, 2], [0, -20, 0, 1, 0, 1], 0, 0, 0);
+
+/** Whether value v holds fluid `type` that reacts (SP7e spec §10.1): in air or in a `displace` state. */
+const reacts = (v: number, type: number): boolean =>
+  v >= 0 && fluidType(v & 0xFF) === type && (v >> 8 === AIR || FLUID_MODE[v >> 8] === FLUID_MODE_DISPLACE);
+
+/** The lava voxels of `box` that may react and have water that may beside, above or right below them. */
+export function contactsLeft(w: { value(x: number, y: number, z: number): number }, box: ScenarioBox): number {
+  let n = 0;
+  for (const [x, y, z] of voxels(box)) {
+    if (!reacts(w.value(x, y, z), FLUID_LAVA)) continue;
+    const near = [[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1], [x, y + 1, z], [x, y - 1, z]] as const;
+    if (near.some((p) => reacts(w.value(...p), FLUID_WATER))) n++;
+  }
+  return n;
+}
+
+/** A bucket's 8/8 of small water at (x, 1, 0) where air stands. */
+const waterAt = (x: number): SimScenario['edits'][number][number] => ({ x, y: 1, z: 0, op: 'set', value: WATER_SOURCE, expect: 0, still: true });
+
+/** `smallLavaOnPlain` with a bucket of water beside it, at (1, 1, 0), in the same edit step. */
+export function bucketPair(): SimScenario {
+  const s = smallLavaOnPlain();
+  return { ...s, name: 'bucketPair', edits: [[...s.edits[0]!, waterAt(1)]] };
+}
+
+/** An endless pool of 7 × 7 × 2 sunk in a stone plane (x, z −3 … 3, y −1 … 0), a bucket of water poured on it at (0, 1, 0). */
+export function bucketOnPool(): SimScenario {
+  const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 0 ? STONE : AIR));
+  for (const p of voxels([-3, -1, -3, 4, 1, 4])) world.setFluid(...p, LAVA_SOURCE);
+  world.generate();
+  return { name: 'bucketOnPool', world, seeds: [], meta: { box: bandOf(world) }, edits: [[waterAt(0)]] };
+}
+
+/** A trench one wide in stone (y 1, z 0): lava's source at x 0 and its stream to x 3, a block at x 4, a lake at x 5 … 9; the block broken. */
+export function streamIntoLake(): SimScenario {
+  const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, (y) => (y <= 1 ? STONE : AIR));
+  for (let x = 1; x <= 3; x++) world.setBlock(x, 1, 0, AIR);
+  world.setFluid(0, 1, 0, LAVA_SOURCE);
+  for (let x = 5; x <= 9; x++) world.setFluid(x, 1, 0, WATER_SOURCE);
+  world.generate();
+  return {
+    name: 'streamIntoLake', world, seeds: [], meta: { box: bandOf(world) },
+    edits: [[{ x: 4, y: 1, z: 0, op: 'set', value: AIR << 8, expect: STONE << 8, looseFluid: true }]],
+  };
+}
+
+/**
+ * A tunnel in stone (x −8 … 2, y 1, z −1 … 1), water's sources at its west end and lava's at its east one: generated,
+ * the two streams meet, a contact in each row. The stone over the lava of row z −1 that touches water is broken. The box
+ * is the tunnel and the layer above it.
+ */
+export function contactGroup(): SimScenario {
+  const world = createSimWorld({ x0: -16, y0: -4, z0: -16, w: 32, h: 24, d: 32 }, () => STONE);
+  for (const p of voxels([-7, 1, -1, 2, 2, 2])) world.setBlock(...p, AIR);
+  for (let z = -1; z <= 1; z++) world.setFluid(-8, 1, z, WATER_SOURCE).setFluid(2, 1, z, LAVA_SOURCE);
+  world.generate();
+  const touch = [...voxels([-8, 1, -1, 3, 2, 0])].find((p) => contactsLeft(world, [...p, p[0] + 1, p[1] + 1, p[2] + 1]) > 0);
+  if (touch === undefined) throw new Error('contactGroup: the streams do not meet');
+  return {
+    name: 'contactGroup', world, seeds: [], meta: { box: [-8, 1, -1, 3, 3, 2] },
+    edits: [[{ x: touch[0], y: 2, z: -1, op: 'set', value: AIR << 8, expect: STONE << 8, looseFluid: true }]],
+  };
+}
 
 /**
  * A pool of 24 × 12 × 24 generated lava sources (x, z −12 … 11, y −12 … −1) in a world of stone, endless (the world's
