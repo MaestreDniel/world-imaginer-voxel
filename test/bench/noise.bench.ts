@@ -2151,6 +2151,11 @@ type Pos = readonly [x: number, y: number, z: number];
 const ROOM_SIDE = 12;
 const ROOM_HEIGHT = 4;
 const LAVA_TICKS_MAX = 1_200;
+/**
+ * The place of `sim.lavaPool`, the review link `lavaSmall`'s (SP7e spec §20): the engine's region round a small lava pool,
+ * the block of its bank that breaks, and the ticks read, past tick 1,200, from which on the pool's front is at its widest.
+ */
+const LAVA_POOL = { region: { seed: '42', profile: 'default', cx0: -94, cz0: 90, w: 17, h: 17 }, bank: [-1363, -14, 1583], ticks: 2_600 } as const;
 
 /** The busy ticks (at least one update) of a lava case, pooled over its runs. */
 interface LavaTicks {
@@ -2227,11 +2232,11 @@ function lavaWatch(run: StoreSimRun) {
   };
 }
 
-/** Ticks `watch` until nothing is pending, at most `LAVA_TICKS_MAX` ticks, its busy ticks into `into`; the lava steps that wrote lava, and the rock made. */
-function readLava(run: StoreSimRun, watch: ReturnType<typeof lavaWatch>, into: LavaTicks): { lavaSteps: number; rock: number } {
+/** Ticks `watch` until nothing is pending, at most `max` ticks, its busy ticks into `into`; the lava steps that wrote lava, and the rock made. */
+function readLava(run: StoreSimRun, watch: ReturnType<typeof lavaWatch>, into: LavaTicks, max = LAVA_TICKS_MAX): { lavaSteps: number; rock: number } {
   const steps = new Set<number>();
   let rock = 0;
-  for (let i = 0; i < LAVA_TICKS_MAX && run.sim.pendingCount() > 0; i++) {
+  for (let i = 0; i < max && run.sim.pendingCount() > 0; i++) {
     const t = watch.tick();
     if (t.r.held) into.held.push(t.ms);
     // A commit in a tick without an update would be left out of the row.
@@ -2307,19 +2312,23 @@ function blockBesideContact(run: StoreSimRun): Pos {
  * `test/metrics/.out/lava.bench.json` and gated by nothing. Only with `LAVA_BENCH=1`, so a full bench run does not grow.
  * - `front`: a dark room dug beside small lava and one beside endless lava (`darkRoom`), at rest; then both walls broken.
  * - `contact`: a block beside the generated lava that touches water broken (`blockBesideContact`), so that both react.
+ * - `pool`: the bank of a small lava pool broken (`LAVA_POOL`), read while it drains.
  * Three fresh runs of each, their busy ticks pooled (ten for the contact where three give fewer than 50).
  */
-test.skipIf(process.env.LAVA_BENCH !== '1')('sim.lavaFront and sim.lavaContact: a tick with its relight (recorded, SP7e S §9.6)', async () => {
+test.skipIf(process.env.LAVA_BENCH !== '1')('sim.lavaFront, sim.lavaContact and sim.lavaPool: a tick with its relight (recorded, SP7e S §9.6)', async () => {
   const fresh = (): Promise<StoreSimRun> => storeSimRunOf({ ...DT1_LAVA_REGION, workerDir: 'lavaBenchWorker', disc: 4 });
   const ticksOf = (): LavaTicks => ({ ms: [], relightMs: [], groups: [], writes: [], lava: [], held: [] });
-  const [front, contact] = [ticksOf(), ticksOf()];
+  const [front, contact, pool] = [ticksOf(), ticksOf(), ticksOf()];
   for (let k = 0; k < 3; k++) {
     const run = await fresh();
     const { store } = run.view;
     const watch = lavaWatch(run);
     const rooms = [darkRoom(run, CLASS_FINITE), darkRoom(run, CLASS_PERMANENT)];
     watch.edit(rooms.flatMap(({ room }) => room).map((p) => ({ ...setEdit(...p, AIR << 8, valueAt(store, ...p)), still: true, tool: true })));
-    while (run.sim.pendingCount() > 0) watch.tick();
+    for (let i = 0; run.sim.pendingCount() > 0; i++) {
+      if (i === LAVA_TICKS_MAX) throw new Error('sim.lavaFront: the rooms do not come to rest');
+      watch.tick();
+    }
     expect(rooms.every(({ room }) => room.every((p) => store.lightAt(...p) === 0)), 'sim.lavaFront: both rooms are dark').toBe(true);
     watch.edit(rooms.map(({ wall }) => breakEdit(store, wall)));
     expect(readLava(run, watch, front).lavaSteps, 'sim.lavaFront: the lava steps that write lava').toBeGreaterThanOrEqual(5);
@@ -2333,9 +2342,16 @@ test.skipIf(process.env.LAVA_BENCH !== '1')('sim.lavaFront and sim.lavaContact: 
     watch.edit([breakEdit(store, blockBesideContact(run))]);
     expect(readLava(run, watch, contact).rock, 'sim.lavaContact: the rock made').toBeGreaterThan(0);
   }
-  const rows = { front: lavaRow(front), contact: lavaRow(contact) };
-  for (const [name, t] of [['sim.lavaFront', front], ['sim.lavaContact', contact]] as const) {
-    console.log(`${name}: ${JSON.stringify(lavaRow(t))}; held ticks ${t.held.length}, max ${r3(Math.max(0, ...t.held))} ms`);
+  for (let k = 0; k < 3; k++) {
+    const run = await storeSimRunOf({ ...LAVA_POOL.region, workerDir: 'lavaBenchWorker', disc: 4 });
+    const watch = lavaWatch(run);
+    watch.edit([breakEdit(run.view.store, LAVA_POOL.bank)]);
+    expect(readLava(run, watch, pool, LAVA_POOL.ticks).lavaSteps, 'sim.lavaPool: the lava steps that write lava').toBeGreaterThanOrEqual(50);
+    expect(run.sim.pendingCount(), 'sim.lavaPool: it still drains').toBeGreaterThan(0);
+  }
+  const rows = { front: lavaRow(front), contact: lavaRow(contact), pool: lavaRow(pool) };
+  for (const [name, t, row] of [['sim.lavaFront', front, rows.front], ['sim.lavaContact', contact, rows.contact], ['sim.lavaPool', pool, rows.pool]] as const) {
+    console.log(`${name}: ${JSON.stringify(row)}; held ticks ${t.held.length}, max ${r3(Math.max(0, ...t.held))} ms`);
   }
   if (contact.ms.length < 50) console.log(`sim.lavaContact: only ${contact.ms.length} busy ticks in ${runs} runs`);
   mkdirSync(SIM_BENCH_OUT, { recursive: true });

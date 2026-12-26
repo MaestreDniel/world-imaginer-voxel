@@ -15,7 +15,9 @@
  *   a band check, rulings R16).
  * - **Layer reads** (rulings R35): `startLayer` and `generatedLayer` read a column's 256 voxels at a layer at once,
  *   through the same held sections; `startLayer` reads the final sets without the staged writes, which no other reader
- *   writes in a step (an edit batch closes an open step first, rulings R59), so it answers the step's start (§4.3);
+ *   writes in a step (an edit batch closes an open step first, rulings R59), so it answers the step's start (§4.3), or
+ *   its last commit where one of lava's steps has committed a part (SP7e spec §9.6; the engine then puts its before-values
+ *   over it);
  *   `startValue` reads one voxel so (SP7f R57).
  *   `hasProto` finds the proto as `protoFluid` does (`protoFluid(16cx, −64, 16cz) ≥ 0`).
  * - **Whole sections** (SP7e spec §6.2): `fluidFree` answers from a held section with no voxel read: true where the final
@@ -31,8 +33,9 @@
  * - **`write`** stages the value (rulings R35) in its (column, section)'s array of the section's voxels (−1 none), which
  *   `value` reads through the held column, and its key `colKey · 98,304 + index` (the engine's dedup key, §4.1) at its
  *   first write: the store is not written before the commit, which sorts the keys and empties the arrays for reuse. The
- *   staging spans a step's ticks (§4.2; rulings R59: the engine commits once per step), so between two ticks of an open
- *   step the store and the DiffStore hold the step's start and `value` the staged writes.
+ *   staging spans a step's ticks (§4.2; rulings R59: the engine commits once per step, one of lava's in up to 5 parts), so
+ *   between two ticks of an open step the store and the DiffStore hold the step's start, or its last part, and `value`
+ *   the staged writes.
  * - **`reserve`** (§4.2 "Store limits"): both pools' headroom (`headroom`) reaches `applyEdits`' batch headroom,
  *   `HEADROOM_BLOCK_SLOTS` and `HEADROOM_BYTE_SLOTS`; the loop calls it before each tick (`tick(reserve())`).
  * - **`commit`** (§4.2 step 4, §5.6, D22): the evaluation's read section left, so the writer runs at read depth 0, as

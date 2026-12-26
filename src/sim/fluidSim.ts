@@ -165,13 +165,20 @@
  *   of lava's steps with room, also when it is left over at a step's end and the next water step has room, and orders in
  *   it as any other. A voxel asked for with both turns is `'any'`, so a check for water is never delayed. A change
  *   wakes with `'any'`; what lava's step puts off, and what its probes find, waits for `'lava'`.
+ * - **Lava's step, spread** (SP7e spec §9.6; `mostOf`, `commitPart`). Relighting a wide front of lava in one commit makes
+ *   too long a tick, so a step of lava's with entries of lava's turn due takes what is due in equal parts over its ticks,
+ *   not under `LAVA_TICK_MIN` a tick, and a tick of a step of lava's that leaves a write of lava staged commits all that
+ *   is staged, water's writes too. It stays one step: its evaluations read the start it opened at (the before-values,
+ *   which then go over the world's own start reads) in the same order, so it ends as if committed at once, and a save and
+ *   a `view` still wait for its end. A step in which no lava is written commits once ("The step", next).
  * - **The step** (§4.2; rulings R59, the user's O2): a **step** opens at a tick when none is open, normally a grid
  *   tick, and lasts while the cap defers its due entries: its later ticks (the **spillover**, before the next grid
  *   tick) continue it, reading its start view (the before-values kept since it opened, the stepper begun once) and
  *   current values through the world, which stages every write (`simAccess.ts`). Its writes reach the world's commit
  *   (`endTick`) once, at the end of the tick that leaves none of its due entries deferred, or at the latest at the end of
  *   its last tick before the next grid tick (a step that holds more than its ticks can take: its rest joins the next
- *   steps with room, "The queue"). So the store, the DiffStore and the page see whole steps only, and a capped run
+ *   steps with room, "The queue"). So the store, the DiffStore and the page see whole steps only (but for lava's step,
+ *   spread, above), and a capped run
  *   equals the uncapped one step for step while every step fits in its ticks. A tick not reserved (`tick(false)`) leaves
  *   an open step open (nothing evaluated, nothing committed); a reserved tick finding a step still open after a grid tick
  *   passed commits it before the new step opens. `closeStep()` commits an open step at once and ends it (the handler's
@@ -302,6 +309,7 @@ import {
   EVAPORATE_MAX_EIGHTHS,
   EVAPORATE_REST_TICKS,
   EVAPORATE_STEP_TICKS,
+  LAVA_TICK_MIN,
   NOTES_DROPS_PER_TICK,
   NOTES_KEEP_RINGS,
 } from './simLimits';
@@ -349,6 +357,7 @@ const SEARCH_VISITS = SIM_SEARCH_VISITS;
 const DRY_EIGHTHS = EVAPORATE_MAX_EIGHTHS;
 const KEEP_RINGS = NOTES_KEEP_RINGS;
 const DROPS_PER_TICK = NOTES_DROPS_PER_TICK;
+const LAVA_MIN = LAVA_TICK_MIN;
 /**
  * The delay from tick `t` to the next water step (§3.4 step 5, §4.2; rulings R55, R59): the smallest tick after `t` on
  * the fixed 5-tick grid (a multiple of `REVEAL_TICKS_WATER`), so 5 from a grid tick and 1 … 4 from a tick between two.
@@ -449,9 +458,10 @@ export interface StepWorld extends SimAccess {
   /**
    * Called by the engine when a step closes (§4.2 step 4: the commit, `createStoreSimAccess`'s; rulings R59): after the
    * last evaluation of the tick that closes it, before a reserved tick opens a new step over one left open, and by
-   * `closeStep`; `false` when the commit was refused (the store filled after `reserve`, or a written column is no
-   * longer Published): the engine re-schedules every voxel the step wrote and its 6 neighbours at `simTick` + 1, each
-   * a store-full deferral. Not called by `tick(false)`. The writes of a step, over its ticks, are staged until then.
+   * `closeStep`; also after the earlier ticks of a step of lava's that wrote lava (SP7e spec §9.6). `false` when the
+   * commit was refused (the store filled after `reserve`, or a written column is no longer Published): the engine
+   * re-schedules every voxel written since the last call and its 6 neighbours at `simTick` + 1, each a store-full
+   * deferral. Not called by `tick(false)`. A step's writes, over its ticks, are staged until then.
    */
   endTick?(): boolean | void;
   /**
@@ -462,14 +472,15 @@ export interface StepWorld extends SimAccess {
   beginTick?(): void;
   /**
    * Optional, for a world that stages a step's writes until `endTick` (`createStoreSimAccess`): column (cx, cz)'s 256
-   * voxels at layer y as they stood at the step's start (§4.3), before any of its writes, into `out[at + lz·16 + lx]`;
+   * voxels at layer y without the staged writes, so as they stood at the step's start (§4.3) or at its last commit, over
+   * which the engine puts its before-values, into `out[at + lz·16 + lx]`;
    * −1 as `value`. The engine's start view reads layers through it (rulings R35).
    */
   startLayer?(cx: number, cz: number, y: number, out: Int32Array, at: number): void;
   /**
-   * Optional, as `startLayer` (`createStoreSimAccess`): voxel (x, y, z)'s value as it stood at the step's start, before
-   * any of its writes; −1 as `value`. The engine's start view reads it first, and its own before-values only where it
-   * reads −1 (a written voxel's column no longer Published, which the page's holds keep from happening) (SP7f R57).
+   * Optional, as `startLayer` (`createStoreSimAccess`): voxel (x, y, z)'s value without the staged writes; −1 as `value`.
+   * The engine's start view reads it first, and its own before-values only where it reads −1 (a written voxel's column no
+   * longer Published, which the page's holds keep from happening) (SP7f R57) or once the step has committed a part.
    */
   startValue?(x: number, y: number, z: number): number;
 }
@@ -1327,8 +1338,9 @@ export interface TickReport {
   /** Popped evaluations (an "update"), at most the cap. */
   readonly updates: number;
   /**
-   * What the cap holds back: the due entries it left, and those pending in a later step than the one they asked for,
-   * once that one has come.
+   * What the cap holds back: the due entries it left (not those that a tick of lava's step, spread, leaves to the next
+   * one with room for them under the cap), and those pending in a later step than the one they asked for, once that one
+   * has come.
    */
   readonly deferred: number;
   /** Popped entries parked instead of evaluated (§4.2, §7), or evaluated over missing data (counted in `updates` too). */
@@ -1340,11 +1352,12 @@ export interface TickReport {
   readonly storeFullDefers: number;
   /**
    * Voxels the tick committed (§4.2; rulings R59): at the tick that closes a step, every voxel the step wrote (0 when its
-   * commit was refused); 0 at a tick that leaves its step open (`staged` counts those).
+   * commit was refused); 0 at a tick that leaves its step open (`staged` counts those). A step of lava's that commits in
+   * parts counts at each what was written since the one before.
    */
   readonly changed: number;
   /**
-   * Voxels the step left open by this tick wrote so far, staged and not yet committed (0 when the tick closed its step
+   * Voxels the step left open by this tick wrote, staged and not yet committed (0 when the tick closed its step
    * or none is open): a tick with `changed` 0 and `staged` > 0 is not rest, its writes reach the world at the step's
    * commit.
    */
@@ -1393,7 +1406,7 @@ export interface FluidSim {
   /**
    * Ends the open step at once (§4.2; rulings R59: the handler's, before an edit batch, a flush that cannot wait or a
    * `simPause` while a step is open, and at the bound of a wait for it): its writes committed through the world's
-   * `endTick` (refused: every voxel the step wrote and its 6 neighbours re-scheduled at simTick + 1, store-full
+   * `endTick` (refused: every voxel written since its last commit and its 6 neighbours re-scheduled at simTick + 1, store-full
    * deferrals), so the next tick opens a new step, and the columns whose tick set changed handed to `markDirty`. Returns
    * the voxels committed (0 with no step open, or refused). The rest of the step's due entries stay due and run in the
    * next step.
@@ -1752,6 +1765,8 @@ class Engine implements FluidSim {
   readonly searchBudget: number;
   /** `o.strict`. */
   readonly strict: boolean;
+  /** `o.spreadLava`. */
+  readonly spreadLava: boolean;
   /**
    * The pre-pass's scratch (`prepareClasses`): the due entries' groups (key → index), each group's key and count, the
    * needed columns, the heap walk's stack.
@@ -1822,17 +1837,25 @@ class Engine implements FluidSim {
   nFree = 0;
   nextHandle = 0;
   /**
-   * The voxels written in this tick: dedup key → the voxel's value before its first write in the tick (§4.3), read
-   * only by key; their keys in write order (`beforeN` of them, the tick's changed voxels); the sections holding one of
-   * them (a filter in front of the table, for `start`'s reads).
+   * The voxels written in this step: dedup key → the voxel's value before its first write in the step (§4.3), read
+   * only by key; the sections holding one of them (a filter in front of the table, for `start`'s reads).
    */
   readonly beforeTable = new SlotTable();
-  beforeKeys = new Float64Array(256);
-  beforeN = 0;
   readonly beforeMarks = new SectionMarks();
   /**
+   * The voxels written since the step's last commit, or since it opened: their dedup keys in write order (`partN` of
+   * them). `partCommits`: the open step has committed a part (the module comment's "Lava's step, spread"), so the world
+   * no longer holds its start and `partTable` tells the voxels of `partKeys` (the before-values do until then).
+   */
+  partKeys = new Float64Array(256);
+  partN = 0;
+  partCommits = false;
+  readonly partTable = new SlotTable();
+  /** One of `partKeys`' writes put lava in, changed it or took it (never without `spreadLava`). */
+  partLava = false;
+  /**
    * The step (§4.2; rulings R59): one is open (its writes staged, the before-values and the stepper's tick kept for its
-   * next tick), the tick it opened at, and the voxels the last step closed (`endStep`) committed.
+   * next tick), the tick it opened at, and the voxels the last `commitPart` committed.
    */
   stepOpenN = false;
   stepAt = 0;
@@ -1840,8 +1863,8 @@ class Engine implements FluidSim {
   /** A tick is running; still set outside one, a tick threw (`failed`). */
   inTickN = false;
   /**
-   * `stepper.absorbed` when the open step opened, and the absorptions of the refused commits since the engine began; the
-   * same of `stepper.absorbedLava`, `stepper.lavaHardened` and `stepper.waterPetrified`.
+   * `stepper.absorbed` when the open step opened or last committed, and the absorptions of the refused commits since the
+   * engine began; the same of `stepper.absorbedLava`, `stepper.lavaHardened` and `stepper.waterPetrified`.
    */
   absorbedAt = 0;
   absorbedRefused = 0;
@@ -1855,7 +1878,7 @@ class Engine implements FluidSim {
   readonly drying: Drying | null;
   readonly timers = new DryTimers();
   evaporatedN = 0;
-  /** The voxels the step took an eighth from (`driedN` of them): their dedup keys and the values written. */
+  /** The voxels of `partKeys` that drying took an eighth from (`driedN` of them): their dedup keys and the values written. */
   driedKeys = new Float64Array(64);
   driedValues = new Int32Array(64);
   driedN = 0;
@@ -1935,26 +1958,38 @@ class Engine implements FluidSim {
     this.classes = o.classes ?? null;
     this.searchBudget = o.searchBudget ?? SEARCH_VISITS;
     this.strict = o.strict ?? false;
+    this.spreadLava = o.spreadLava !== false;
     this.markDirty = o.markDirty ?? null;
     this.drying = o.drying === undefined ? DRYING : o.drying;
     // A world staging the step's writes reads a voxel's start value itself (SP7f R57): the before-values answer where it
-    // reads −1, and for a world that stages nothing.
+    // reads −1, for a world that stages nothing, and once the step has committed a part, which that world then holds.
     const startValue = w.startValue;
     const start: StartView = {
       valueAt: (x, y, z) => {
-        if (startValue !== undefined) {
+        if (startValue !== undefined && !(this.partCommits && this.beforeMarks.may(x, y, z))) {
           const s = startValue.call(w, x, y, z);
           if (s >= 0) return s;
         }
-        if (y < Y_MIN || y >= Y_END || this.beforeN === 0 || !this.beforeMarks.may(x, y, z)) return w.value(x, y, z);
+        if (y < Y_MIN || y >= Y_END || this.beforeTable.size === 0 || !this.beforeMarks.may(x, y, z)) return w.value(x, y, z);
         const b = this.beforeTable.get(voxelKey(x, y, z));
         return b >= 0 ? b : w.value(x, y, z);
       },
     };
     // A world staging the tick's writes reads a layer's start values itself: a written voxel's before-value is the
-    // value it held before the tick's first write, which the world has not changed.
+    // value it held before the tick's first write, which the world has not changed; once the step has committed a part,
+    // the before-values go over it.
     const startLayer = w.startLayer;
-    if (startLayer !== undefined) start.layerAt = (cx, cz, y, out, at) => startLayer.call(w, cx, cz, y, out, at);
+    if (startLayer !== undefined) {
+      start.layerAt = (cx, cz, y, out, at) => {
+        startLayer.call(w, cx, cz, y, out, at);
+        if (!this.partCommits || y < Y_MIN || y >= Y_END || !this.beforeMarks.may(16 * cx, y, 16 * cz)) return;
+        const first = voxelKey(16 * cx, y, 16 * cz);
+        for (let i = 0; i < 256; i++) {
+          const b = this.beforeTable.get(first + i);
+          if (b >= 0) out[at + i] = b;
+        }
+      };
+    }
     this.start = start;
     // The stepper reads the world itself and writes through `write` (the before-values, the invalidation, the log).
     this.stepper = createStepper(w, o.classOf, {
@@ -1990,8 +2025,8 @@ class Engine implements FluidSim {
   nextDue(): number { return this.size > 0 ? this.due[0]! : this.inside.size > 0 || this.stepOpenN ? this.tickN + 1 : -1; }
 
   /**
-   * The stepper's write: the before-value kept at the voxel's first write in the tick, then the write, the drain maps'
-   * invalidation and the log.
+   * The stepper's write: the before-value kept at the voxel's first write in the step, its key at its first since the
+   * step's last commit, then the write, the drain maps' invalidation and the log.
    */
   write(x: number, y: number, z: number, value: number): void {
     const w = this.world;
@@ -2001,12 +2036,17 @@ class Engine implements FluidSim {
     // be taken for none and `valueAt` would answer the current value, so it throws.
     if (prev < 0) throw new Error(`FluidSim.write: (${x}, ${y}, ${z}) holds no value (its column is not Published)`);
     this.wrote = true;
-    if (this.beforeTable.get(key) < 0) {
-      if (this.beforeN === this.beforeKeys.length) { const k2 = new Float64Array(2 * this.beforeN); k2.set(this.beforeKeys); this.beforeKeys = k2; }
-      this.beforeKeys[this.beforeN++] = key;
+    const first = this.beforeTable.get(key) < 0;
+    if (first) {
       this.beforeTable.set(key, prev);
       this.beforeMarks.mark(x, y, z);
     }
+    if (this.partCommits ? this.partTable.get(key) < 0 : first) {
+      if (this.partN === this.partKeys.length) { const k2 = new Float64Array(2 * this.partN); k2.set(this.partKeys); this.partKeys = k2; }
+      this.partKeys[this.partN++] = key;
+      if (this.partCommits) this.partTable.set(key, 0);
+    }
+    if (this.spreadLava && (TYPE_OF(value & 0xFF) === LAVA || TYPE_OF(prev & 0xFF) === LAVA)) this.partLava = true;
     w.write(x, y, z, value);
     if (this.keepDrain) {
       const g = w.generated(x, y, z);
@@ -2826,9 +2866,7 @@ class Engine implements FluidSim {
     this.checkedVer++;
     this.gone.clear();
     this.timers.clear();
-    this.beforeN = 0;
-    this.beforeTable.clear();
-    this.beforeMarks.clear();
+    this.forgetStep();
     this.stepOpenN = false;
     this.stepper.dropAll();
     return keys;
@@ -2982,7 +3020,40 @@ class Engine implements FluidSim {
 
   /** Whether the open step wrote the voxel of dedup key `key`. */
   writtenInStep(key: number): boolean {
-    return this.beforeN > 0 && this.beforeTable.get(key) >= 0;
+    return this.beforeTable.size > 0 && this.beforeTable.get(key) >= 0;
+  }
+
+  /** Forgets the last step's writes. */
+  forgetStep(): void {
+    this.beforeTable.clear();
+    this.beforeMarks.clear();
+    this.partN = 0;
+    this.partLava = false;
+    this.partCommits = false;
+  }
+
+  /**
+   * The most evaluations tick `t` takes: the cap, or in a step of lava's with entries of lava's turn among what is due
+   * (the module comment's "Lava's step, spread") what is due in equal parts over the ticks the step has left, `t`
+   * included, at least `LAVA_TICK_MIN` and at most the cap. What is due at `t` decides it alone, so a step that is
+   * closed and opened again, or reloaded, goes on as it would have.
+   */
+  mostOf(t: number): number {
+    if (!this.spreadLava || !isLavaTick(t) || this.size === 0 || this.due[0]! > t) return this.cap;
+    if (this.walk.length < this.size) this.walk = new Int32Array(Math.max(2 * this.walk.length, this.size));
+    // The due part of the heap, each slot's due children behind it.
+    const slots = this.walk;
+    slots[0] = 0;
+    let n = 1;
+    let lava = 0;
+    for (let k = 0; k < n; k++) {
+      const i = slots[k]!;
+      lava += this.lavaTurn[this.hh[i]!]!;
+      const l = 2 * i + 1;
+      if (l < this.size && this.due[l]! <= t) slots[n++] = l;
+      if (l + 1 < this.size && this.due[l + 1]! <= t) slots[n++] = l + 1;
+    }
+    return lava === 0 ? this.cap : Math.min(this.cap, Math.max(LAVA_MIN, Math.ceil(n / (WATER_TICKS - (t % WATER_TICKS)))));
   }
 
   /**
@@ -3042,7 +3113,7 @@ class Engine implements FluidSim {
     if (reserved && this.classes !== null && this.prepareClasses(this.tickN + 1)) {
       this.flushMarked();
       this.inTickN = false;
-      return { updates: 0, deferred: 0, parked: 0, storeFullDefers: 0, changed: 0, staged: this.stepOpenN ? this.beforeN : 0, held: true };
+      return { updates: 0, deferred: 0, parked: 0, storeFullDefers: 0, changed: 0, staged: this.stepOpenN ? this.partN : 0, held: true };
     }
     let storeFull = 0;
     let changed = 0;
@@ -3059,25 +3130,22 @@ class Engine implements FluidSim {
     // A step opens (§4.2; rulings R59): the before-values and the stepper's tick begin over its start, and serve its
     // spillover ticks.
     if (!this.stepOpenN) {
-      this.beforeN = 0;
-      this.beforeTable.clear();
-      this.beforeMarks.clear();
+      this.forgetStep();
       this.stepper.beginTick(this.start, isLavaTick(t));
       this.stepAt = t;
       this.wokenOut.clear();
       this.namedOut.clear();
-      this.absorbedAt = this.stepper.absorbed;
-      this.absorbedLavaAt = this.stepper.absorbedLava;
-      this.hardenedAt = this.stepper.lavaHardened;
-      this.petrifiedAt = this.stepper.waterPetrified;
+      this.countFrom();
       this.driedN = 0;
     }
+    // A tick not reserved evaluates nothing, so it spreads nothing.
+    const most = reserved ? this.mostOf(t) : this.cap;
     let updates = 0;
     let parked = 0;
     let held = 0;
-    // The due entries in key order, while fewer than the cap were taken: parked when their column may not tick,
+    // The due entries in key order, while fewer than `most` were taken: parked when their column may not tick,
     // deferred unevaluated when the store is full, else evaluated.
-    while (this.size > 0 && this.due[0]! <= t && updates + storeFull < this.cap) {
+    while (this.size > 0 && this.due[0]! <= t && updates + storeFull < most) {
       const cz = this.hcz[0]!;
       const cx = this.hcx[0]!;
       const idx = this.hidx[0]!;
@@ -3136,39 +3204,59 @@ class Engine implements FluidSim {
     const late = this.lateN;
     if (held > 0) this.pushHeld(held, t, 1);
     const heldLate = this.lateN - late;
-    // The cap reached: every due entry left goes to the next tick, re-keyed in place (`deferDue`).
+    // The cap (or `most`) reached: every due entry left goes to the next tick, re-keyed in place (`deferDue`). Those the
+    // cap had room for do not wait for it.
     const deferred = this.deferDue(t);
-    const waiting = deferred + this.lateN - heldLate - this.lateMet;
+    const waiting = Math.max(0, deferred - this.lateMet - (this.cap - most)) + this.lateN - heldLate;
     if (held > 0) this.pushHeld(held, t, 0);
     // The step closes when none of its due entries is left deferred, or at its last tick before the next grid tick (its
     // rest then joins the next steps with room): the commit (§4.2 step 4), refused (the store filled after `reserve`),
     // every voxel the step wrote and its 6 neighbours due at the next tick, each a store-full deferral. Else it stays
-    // open, its writes staged, and the world's read section is left (`beginTick`) so none stays open between ticks. A
-    // tick not reserved evaluated nothing: it commits nothing and leaves an open step open.
+    // open, its writes staged, and the world's read section is left (`beginTick`) so none stays open between ticks; one of
+    // lava's that wrote lava commits first, and a refusal closes it. A tick not reserved evaluated nothing: it
+    // commits nothing and leaves an open step open.
     if (reserved) {
       if (deferred === 0 || (t + 1) % WATER_TICKS === 0) {
         storeFull += this.endStep();
         changed += this.committedN;
       } else {
         this.stepOpenN = true;
+        if (this.partLava && isLavaTick(t)) {
+          storeFull += this.commitPart();
+          changed += this.committedN;
+        }
         this.world.beginTick?.();
       }
     }
     this.flushMarked();
     this.inTickN = false;
-    return { updates, deferred: waiting, parked, storeFullDefers: storeFull, changed, staged: this.stepOpenN ? this.beforeN : 0, held: false };
+    return { updates, deferred: waiting, parked, storeFullDefers: storeFull, changed, staged: this.stepOpenN ? this.partN : 0, held: false };
+  }
+
+  /** The stepper's counters as they stand: a refused commit gives back what they count from here on. */
+  countFrom(): void {
+    this.absorbedAt = this.stepper.absorbed;
+    this.absorbedLavaAt = this.stepper.absorbedLava;
+    this.hardenedAt = this.stepper.lavaHardened;
+    this.petrifiedAt = this.stepper.waterPetrified;
+  }
+
+  /** Closes the step (§4.2; rulings R59) and commits what it wrote since its last commit: `commitPart`. */
+  endStep(): number {
+    this.stepOpenN = false;
+    return this.commitPart();
   }
 
   /**
-   * Closes the step (§4.2; rulings R59): its writes committed through the world's `endTick`, `committedN` the voxels it
-   * wrote (0 when refused); refused, every voxel it wrote and its 6 neighbours re-scheduled at `simTick` + 1. Returns
-   * those store-full deferrals (0 when committed). The before-values stay until the next step opens (the retry read
-   * them). Committed, it cancels the drying timer of every voxel it wrote, then starts the next one of those it took an
-   * eighth from; refused, the timers stay as they were, ended, and `evaporated` gives the step's eighths back.
+   * Commits what the step wrote since it opened or last committed, through the world's `endTick`, `committedN` the
+   * voxels written (0 when refused); refused, every one of them and its 6 neighbours re-scheduled at `simTick` + 1, and
+   * the step closed: what it still had due opens the next one with them. Returns those store-full deferrals (0 when
+   * committed). The before-values stay until the next step opens: the start of a step that goes on. Committed, it
+   * cancels the drying timer of every voxel written, then starts the next one of those it took an eighth from; refused,
+   * the timers stay as they were, ended, and `evaporated` gives those eighths back.
    */
-  endStep(): number {
-    this.stepOpenN = false;
-    this.committedN = this.beforeN;
+  commitPart(): number {
+    this.committedN = this.partN;
     const taken = this.driedN;
     // Those that still hold what drying wrote, first in the lists: read before the commit, which leaves the world's read
     // section (`beginTick`).
@@ -3185,7 +3273,8 @@ class Engine implements FluidSim {
     this.driedN = 0;
     if (this.world.endTick !== undefined && this.world.endTick() === false) {
       this.committedN = 0;
-      // The step's absorptions went with its writes; the retried evaluations count them again (rulings R61 m3).
+      this.stepOpenN = false;
+      // The absorptions went with its writes; the retried evaluations count them again (rulings R61 m3).
       this.absorbedRefused += this.stepper.absorbed - this.absorbedAt;
       this.absorbedLavaRefused += this.stepper.absorbedLava - this.absorbedLavaAt;
       this.hardenedRefused += this.stepper.lavaHardened - this.hardenedAt;
@@ -3193,10 +3282,17 @@ class Engine implements FluidSim {
       this.evaporatedN -= taken;
       return this.retryWrites();
     }
-    if (this.timers.count > 0) for (let k = 0; k < this.beforeN; k++) this.timers.cancel(this.beforeKeys[k]!);
+    if (this.timers.count > 0) for (let k = 0; k < this.partN; k++) this.timers.cancel(this.partKeys[k]!);
     for (let i = 0; i < goOn; i++) {
       const key = this.driedKeys[i]!;
       this.timers.start(key, atVoxel(key, (x, _y, z) => this.dryEnd(x, z, this.drying!.stepTicks)));
+    }
+    this.partN = 0;
+    this.partLava = false;
+    if (this.stepOpenN) {
+      this.partCommits = true;
+      this.partTable.clear();
+      this.countFrom();
     }
     return 0;
   }
@@ -3337,14 +3433,14 @@ class Engine implements FluidSim {
     return false;
   }
 
-  /** Schedules every voxel this step wrote and its 6 neighbours at `simTick` + 1, ascending; returns how many. */
+  /** Schedules every voxel of `partKeys` and its 6 neighbours at `simTick` + 1, ascending; returns how many. */
   retryWrites(): number {
     const keys = new Set<number>();
     const add = (x: number, y: number, z: number): void => {
       if (y >= Y_MIN && y < Y_END) keys.add(voxelKey(x, y, z));
     };
-    for (let k = 0; k < this.beforeN; k++) {
-      atVoxel(this.beforeKeys[k]!, (x, y, z) => {
+    for (let k = 0; k < this.partN; k++) {
+      atVoxel(this.partKeys[k]!, (x, y, z) => {
         add(x, y, z);
         add(x - 1, y, z);
         add(x + 1, y, z);
@@ -3392,6 +3488,11 @@ export interface FluidSimOptions {
    * set it.
    */
   readonly drying?: Drying | null;
+  /**
+   * Whether lava's steps are spread over their ticks (the module comment's "Lava's step, spread"); default true (false: a
+   * test hook, they run and commit as water's do).
+   */
+  readonly spreadLava?: boolean;
   /** Throw where production only counts (`FluidSim.prepareOverflows`): the tests' engines; default false. */
   readonly strict?: boolean;
   /** Called after every tick write. */

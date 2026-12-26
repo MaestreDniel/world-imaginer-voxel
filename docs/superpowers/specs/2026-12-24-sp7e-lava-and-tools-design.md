@@ -667,7 +667,17 @@ The backlog's pasted water that changes colour over air ends with §6.1; the tes
   - a **dry** paste with no fluid near schedules **0** ticks. If not, the wake test is wrong and is fixed before anything is built on it;
   - the bench's sealed paste is 32,768 voxels of *water* in rock, so it does tick (§6.1). It must write nothing and be at 0 pending within its 30 s wait; 8.4 s by arithmetic.
 - **The bench's wait must read the pending count.** Today it takes "no message from the sim" as quiet, and the sim sends none when nothing changed. The rim would be broken with the queue still full, and L15 would measure something else.
-- A new recorded Node row for a lava front (§9.6). It joins no gate and does not lengthen the gated Chrome script. **Read on 2026-12-26** (`LAVA_BENCH=1`, `test/metrics/.out/lava.bench.json`; two reads, p95 in ms over every busy tick / over the ticks that commit lava): `sim.lavaFront` 0.71 / 0.82 and 0.71 / 0.86, at most 31 voxels a commit; `sim.lavaContact` 1.86 / 2.29 and 2.00 / 2.43. Both are under 4, so nothing is changed for them. A bigger pool reads over it: the bank of the review link `lavaSmall` broken (§20; a scratch probe, not in the row) gives 2.9 / 9.2 and 3.0 / 9.3, with up to 1,246 voxels a commit and a relight p95 of 7.6-7.9.
+- New recorded Node rows for lava (§9.6). They join no gate and do not lengthen the gated Chrome script. **Read on 2026-12-26** (`LAVA_BENCH=1`, `test/metrics/.out/lava.bench.json`; three fresh runs pooled, two reads). A bigger pool than the two cases of §9.6 passed 4 ms, so §9.6's remedy is in: a step of lava's takes its evaluations in equal parts over its 5 ticks, and each tick that wrote lava commits. A step in which no lava is written still commits once.
+
+  | p95 in ms | every busy tick | ticks that commit lava | most voxels a commit |
+  |---|---|---|---|
+  | `sim.lavaFront`: two dark rooms opened | 0.65, 0.64 | 0.75, 0.77 | 23 |
+  | `sim.lavaContact`: a contact group touched | 1.84, 1.74 | 2.38, 2.28 | 12 |
+  | `sim.lavaPool`: the bank of the review link `lavaSmall` broken at (−1363, −14, 1583), read to tick 2,600 | 3.78, 3.79 | **4.41, 4.41** | 412 |
+
+  - **The pool is still over 4 ms, by a tenth; the user decides.** Its longest tick is 5.2 ms, of the 50 a tick has.
+  - *By a scratch probe, not in the rows:* the first engine of a process reads 2.8 ms in the last column, every later one 4.3-4.4; the row pools later ones alone. The game's sim worker builds one engine and keeps it. Committed at once, the same probe read 7.0 and 12.0, with up to 1,486 voxels a commit.
+  - *The contact's limits:* its longest ticks, the first after each break, read up to 5.3 ms; three runs give 3 of them among 57, just outside the p95. Held ticks search classes, evaluate nothing and are in no row: up to 7.3 ms.
 - New memory: timers (§7.4), lava classes (as water's, freed by §9.7), one texture layer.
 
 ## 15. Gates, metrics and goldens

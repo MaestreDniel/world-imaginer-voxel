@@ -107,7 +107,8 @@
  *   value with the classifier's `classOf`, absent before the first `simResume` (a take then removes, as before SP7c);
  *   over an Apply's pause it stays, answering `CLASS_MISSING` for untouched water and lava, so a take there is refused.
  * - **Steps** (§4.2; rulings R59, the user's O2): the engine commits a step's writes once, when the step closes, so the
- *   store and the page see whole steps. No save and no disc change may meet a step's staged writes, so a message that
+ *   store and the page see whole steps, but for one of lava's, committed over its ticks (SP7e spec §9.6), which stays
+ *   open to its end all the same. No save and no disc change may meet a step's staged writes, so a message that
  *   would is settled against an open step one of two ways (Task 45h's review I1):
  *   - **It waits for the step's commit** (at most the step's ticks, ≤ 200 ms): the autosave timer's flush
  *     (`atStepEnd`), a backup, a `view` and a `record` arriving behind one of them wait in arrival order and run when

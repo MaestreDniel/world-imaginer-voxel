@@ -4,9 +4,9 @@ import { colKeyCx, colKeyCz } from '../../src/core/coords';
 import {
   decodeColumnDiff, encodeColumnSections, TICK_AGE_SHIFT, TICK_INDEX_MASK, TICK_LAVA_TURN, TICK_TIMER, tickAge, type FluidTick,
 } from '../../src/persist/diffCodec';
-import { createDrainMaps } from '../../src/sim/drainMap';
-import { createFluidSim, isLavaTick, lavaStepDelay, type FluidSim, type FluidSimOptions, type TickLog } from '../../src/sim/fluidSim';
-import { FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, packFluid } from '../../src/world/blocks/fluid';
+import { createDrainMaps, type DrainView } from '../../src/sim/drainMap';
+import { createFluidSim, isLavaTick, lavaStepDelay, type FluidSim, type FluidSimOptions, type StepWorld, type TickLog } from '../../src/sim/fluidSim';
+import { FLUID_LAVA, FLUID_WATER, fluidType, LAVA_SOURCE, packFluid, volumeOf } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { engineWorld } from '../harness/simScenarios';
 import { createSimWorld, type SimWorld } from '../harness/simWorld';
@@ -213,7 +213,7 @@ describe('lava\'s steps (SP7e spec §9.2)', () => {
     const { sim, seen } = lavaSim();
     for (const [x, y, z] of lava(1500)) sim.schedule(x, y, z, 30, 'lava');
     for (let t = 0; t < 100; t++) sim.tick();
-    expect(perTick(seen)).toEqual([[30, 256], [31, 256], [32, 256], [33, 256], [34, 256], [60, 220]]);
+    expect(perTick(seen)).toEqual([[30, 256], [31, 256], [32, 256], [33, 256], [34, 256], [60, 44], [61, 44], [62, 44], [63, 44], [64, 44]]);
     expect(new Set(seen.map((e) => e.key)).size).toBe(1500);
   });
 
@@ -226,8 +226,8 @@ describe('lava\'s steps (SP7e spec §9.2)', () => {
     for (let t = 0; t < 31; t++) sim.tick();
     for (const [x, y, z] of all.slice(0, 100)) sim.schedule(x, y, z, undefined, 'lava');
     for (let t = 31; t < 100; t++) sim.tick();
-    expect(perTick(seen)).toEqual([[30, 256], [31, 256], [32, 256], [33, 256], [34, 256], [60, 220]]);
-    expect(seen.filter((e) => e.tick === 60).slice(0, 120).every((e) => first.has(e.key))).toBe(true);
+    expect(perTick(seen)).toEqual([[30, 256], [31, 256], [32, 256], [33, 256], [34, 256], [60, 44], [61, 44], [62, 44], [63, 44], [64, 44]]);
+    expect(seen.filter((e) => e.tick >= 60).slice(0, 120).every((e) => first.has(e.key))).toBe(true);
   });
 
   test('beside a flood that holds the cap', () => {
@@ -496,5 +496,212 @@ describe('lava\'s steps (SP7e spec §9.2)', () => {
     }
     expect(wrong).toEqual([]);
     expect(aged, 'some waited').toBeGreaterThan(0);
+  });
+});
+
+/** One commit of `stagingWorld`: its tick, and the voxels it wrote with their values. */
+interface Commit { readonly tick: number; readonly wrote: ReadonlyMap<string, number> }
+
+/**
+ * `w` as the store-backed world serves the engine: the writes staged until `endTick`, and the start reads
+ * (`startValue`, `startLayer`) answered from what is committed. `tick` tells the time; commit number `refused` (from 0,
+ * of those with writes) is refused, its writes dropped.
+ */
+function stagingWorld(w: SimWorld, commits: Commit[], tick: () => number, refused = -1): StepWorld {
+  const base = engineWorld(w);
+  const staged = new Map<string, number>();
+  const layer = (read: StepWorld['value']) => (cx: number, cz: number, y: number, out: Int32Array, at: number): void => {
+    for (let i = 0; i < 256; i++) out[at + i] = read(16 * cx + (i & 15), y, 16 * cz + (i >> 4));
+  };
+  let n = 0;
+  return {
+    ...base,
+    value: (x, y, z) => staged.get(`${x},${y},${z}`) ?? base.value(x, y, z),
+    write: (x, y, z, value) => { staged.set(`${x},${y},${z}`, value); },
+    startValue: base.value,
+    startLayer: layer(base.value),
+    generatedLayer: layer(base.generated),
+    endTick: () => {
+      if (staged.size === 0) return true;
+      const refuse = n++ === refused;
+      if (!refuse) {
+        for (const [key, value] of staged) base.write(...(key.split(',').map(Number) as [number, number, number]), value);
+        commits.push({ tick: tick(), wrote: new Map(staged) });
+      }
+      staged.clear();
+      return !refuse;
+    },
+  };
+}
+
+const smallLava = (n: number): number => (AIR << 8) | packFluid(FLUID_LAVA, 8 - n, false, false, true);
+const smallWater = (n: number): number => (AIR << 8) | packFluid(FLUID_WATER, 8 - n, false, false, true);
+
+/** A plain of stone up to y 0, 128 × 128, with `sources` of endless lava standing on it and nothing flowing yet. */
+function plain(sources: readonly Pos[] = []): SimWorld {
+  const w = createSimWorld({ x0: -64, y0: -4, z0: -64, w: 128, h: 12, d: 128 }, (y) => (y <= 0 ? STONE : AIR));
+  for (const p of sources) w.setFluid(...p, LAVA_SOURCE);
+  w.generate();
+  w.clearFlows();
+  return w;
+}
+
+/** Fills the box from (x0, y0, z0), `sx` × `sy` × `sz`, with `value`, one batch of edits. */
+function fill(w: SimWorld, sim: FluidSim, [x0, y0, z0]: Pos, [sx, sy, sz]: Pos, value: number): void {
+  const n = sx * sy * sz;
+  const b = { n, x: new Int32Array(n), y: new Int32Array(n), z: new Int32Array(n), before: new Uint32Array(n) };
+  for (let i = 0; i < n; i++) {
+    const [x, y, z] = [x0 + (i % sx), y0 + Math.floor(i / (sx * sz)), z0 + (Math.floor(i / sx) % sz)];
+    b.x[i] = x;
+    b.y[i] = y;
+    b.z[i] = z;
+    b.before[i] = w.value(x, y, z);
+    w.write(x, y, z, value);
+  }
+  sim.editedBatch(b);
+}
+
+/** The eighths of small fluid of `type` on `w`. */
+function eighths(w: SimWorld, type: number): number {
+  const { x0, y0, z0, w: sx, h, d } = w.box;
+  let sum = 0;
+  for (let y = y0; y < y0 + h; y++) for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + sx; x++) {
+    const f = w.value(x, y, z) & 0xFF;
+    if (fluidType(f) === type && (f & 128) !== 0) sum += volumeOf(f);
+  }
+  return sum;
+}
+
+describe('lava\'s step, spread over its 5 ticks (SP7e spec §9.6)', () => {
+  test('a lava step committed over its 5 ticks ends as one committed at once', () => {
+    // A front of more than 1,500 voxels: 64 endless sources run out over a plain, 3 blocks each way; beside them a slab
+    // of small lava spreads, and one of small water drains into a hole. The ground round 16 of the sources is due whole at
+    // tick 30, so that what a tick evaluates lies beside what an earlier one of the step wrote.
+    const sources = Array.from({ length: 64 }, (_, i): Pos => [-60 + 7 * (i % 8), 1, -60 + 7 * (i >> 3)]);
+    const run = (spreadLava: boolean): { w: SimWorld; sim: FluidSim; commits: Commit[] } => {
+      const w = plain(sources);
+      w.setBlock(40, 0, 40, AIR).setBlock(40, -1, 40, AIR);
+      const commits: Commit[] = [];
+      const sim: FluidSim = simOf(w, [], { spreadLava, world: stagingWorld(w, commits, () => sim.simTick) });
+      sim.setDisc(0, 0, 4);
+      for (const p of sources) sim.schedule(...p);
+      for (let z = -64; z < -48; z++) for (let x = -64; x < -4; x++) sim.schedule(x, 1, z, 30, 'lava');
+      fill(w, sim, [20, 1, -40], [16, 2, 24], smallLava(8));
+      fill(w, sim, [34, 1, 34], [14, 1, 14], smallWater(6));
+      return { w, sim, commits };
+    };
+    const spread = run(true);
+    const whole = run(false);
+    const lava = new Set<string>();
+    let several = 0;
+    for (let t = 1; t < 330; t++) {
+      spread.sim.tick();
+      whole.sim.tick();
+      if (t % 5 !== 4) continue;
+      const [a, b] = [spread, whole].map(({ w, commits }) => {
+        const keys = new Set(commits.flatMap(({ wrote }) => [...wrote.keys()]));
+        if (w === spread.w && isLavaTick(t) && commits.length > 1) several++;
+        if (w === whole.w) expect(commits.length, `tick ${t}: at once`).toBeLessThanOrEqual(1);
+        commits.length = 0;
+        return new Map([...keys].sort().map((key) => [key, w.value(...(key.split(',').map(Number) as [number, number, number]))]));
+      }) as [Map<string, number>, Map<string, number>];
+      expect(a, `the step that ends at tick ${t}`).toEqual(b);
+      for (const [key, value] of a) if (fluidType(value & 0xFF) === FLUID_LAVA) lava.add(key);
+      expect([spread.sim.stepOpen, spread.sim.pendingCount(), spread.sim.absorbedLava], `tick ${t}`)
+        .toEqual([false, whole.sim.pendingCount(), whole.sim.absorbedLava]);
+    }
+    expect(lava.size, 'the front').toBeGreaterThan(1500);
+    expect(several, 'lava\'s steps with more than one commit').toBeGreaterThanOrEqual(5);
+  }, 30_000);
+
+  test('the start view answers the step\'s start after its commits, voxel by voxel and by layers', () => {
+    const w = plain([[0, 1, 0]]);
+    const commits: Commit[] = [];
+    let view: DrainView | null = null;
+    const maps = createDrainMaps();
+    const begin = maps.beginTick.bind(maps);
+    maps.beginTick = (v, keep) => {
+      view = v;
+      begin(v, keep);
+    };
+    const sim: FluidSim = simOf(w, [], { drain: maps, world: stagingWorld(w, commits, () => sim.simTick) });
+    sim.setDisc(0, 0, 4);
+    fill(w, sim, [-8, 1, -8], [16, 2, 16], smallLava(8));
+    while (sim.simTick < 29) sim.tick();
+    /** Layers 1 and 2 of the four columns round the origin. */
+    const layers = (read: (cx: number, cz: number, y: number) => number[]): number[][] =>
+      [1, 2].flatMap((y) => [[-1, -1], [0, -1], [-1, 0], [0, 0]].map(([cx, cz]) => read(cx!, cz!, y)));
+    const voxelwise = (value: (x: number, y: number, z: number) => number) => layers((cx, cz, y) =>
+      Array.from({ length: 256 }, (_, i) => value(16 * cx + (i & 15), y, 16 * cz + (i >> 4))));
+    const start = voxelwise((x, y, z) => w.value(x, y, z));
+    for (let t = 30; t < 34; t++) {
+      sim.tick();
+      expect([sim.stepOpen, commits.length], `tick ${t}`).toEqual([true, t - 29]);
+      expect(voxelwise((x, y, z) => w.value(x, y, z)), `tick ${t}: the world has moved on`).not.toEqual(start);
+      expect(voxelwise((x, y, z) => view!.startValue(x, y, z)), `tick ${t}: startValue`).toEqual(start);
+      expect(layers((cx, cz, y) => {
+        const values = new Int32Array(256);
+        view!.readLayer!(cx, cz, y, values, new Int32Array(256), 0);
+        return [...values];
+      }), `tick ${t}: readLayer`).toEqual(start);
+    }
+  });
+
+  test('a tick of lava\'s step takes a fifth of what is due, not under 32, while some of it waited for that step; any other takes the cap', () => {
+    const counts = (cells: readonly Pos[], at: number): [number, number][] => {
+      const { sim, seen } = lavaSim();
+      for (const p of cells) sim.schedule(...p, at, at === 30 && p[1] === 1 ? 'lava' : 'any');
+      const waits: number[] = [];
+      for (let t = 0; t < at + 5; t++) waits.push(sim.tick().deferred);
+      expect(Math.max(...waits), 'nothing waits for the cap').toBe(0);
+      return perTick(seen);
+    };
+    expect(counts(lava(32), 30)).toEqual([[30, 32]]);
+    expect(counts(lava(100), 30)).toEqual([[30, 32], [31, 32], [32, 32], [33, 4]]);
+    expect(counts(lava(203), 30)).toEqual([[30, 41], [31, 41], [32, 41], [33, 40], [34, 40]]);
+    expect(counts(lava(203), 35), 'water\'s step').toEqual([[35, 203]]);
+    expect(counts(stone(203), 30), 'no lava in it').toEqual([[30, 203]]);
+    // The lava of the second row of columns, the last by place, keeps the step spread to its end.
+    expect(counts([...stone(202), [0, 1, 20]], 30)).toEqual([[30, 41], [31, 41], [32, 41], [33, 40], [34, 40]]);
+  });
+
+  test('a commit refused within lava\'s step drops that tick\'s writes alone: the step ends there, and no eighth is lost', () => {
+    // Small lava over a plain and over a row of endless sources, which take in what falls on them, one a row of z.
+    const w = plain(Array.from({ length: 16 }, (_, i): Pos => [1, 1, i - 8]));
+    const commits: Commit[] = [];
+    // The third commit: tick 32.
+    const sim: FluidSim = simOf(w, [], { world: stagingWorld(w, commits, () => sim.simTick, 2) });
+    sim.setDisc(0, 0, 4);
+    fill(w, sim, [1, 2, -8], [16, 2, 16], smallLava(8));
+    while (sim.simTick < 31) sim.tick();
+    expect([commits.map((c) => c.tick), sim.absorbedLava > 0]).toEqual([[30, 31], true]);
+    const r = sim.tick();
+    expect([r.updates > 0, r.changed, r.staged, r.storeFullDefers > 0, sim.stepOpen]).toEqual([true, 0, 0, true, false]);
+    expect(eighths(w, FLUID_LAVA) + sim.absorbedLava).toBe(8 * 512);
+    while (sim.simTick < 200) {
+      sim.tick();
+      if (!sim.stepOpen) expect(eighths(w, FLUID_LAVA) + sim.absorbedLava, `tick ${sim.simTick}`).toBe(8 * 512);
+    }
+  });
+
+  test('films that dry in lava\'s step keep the timer of their next eighth through its later commits', () => {
+    // 100 films of 2/8 in cells of their own, whose first eighth goes at tick 600, one of lava's; over each a cell of small
+    // lava due then, marked falling, which its evaluation writes once, landed.
+    const cells = Array.from({ length: 100 }, (_, i): Pos => [4 * (i % 10), 2, 4 * Math.floor(i / 10)]);
+    const over = cells.map(([x, y, z]): Pos => [x, y + 3, z]);
+    const w = createSimWorld({ x0: 0, y0: 0, z0: 0, w: 48, h: 8, d: 48 }, () => STONE);
+    for (const p of [...cells, ...over]) w.setBlock(...p, AIR);
+    for (const p of cells) w.write(...p, smallWater(2));
+    for (const p of over) w.write(...p, (AIR << 8) | packFluid(FLUID_LAVA, 7, true, false, true));
+    const commits: Commit[] = [];
+    const sim: FluidSim = simOf(w, [], { drying: { restTicks: 595, stepTicks: 200 }, world: stagingWorld(w, commits, () => sim.simTick) });
+    sim.setDisc(1, 1, 4);
+    for (const p of cells) sim.schedule(...p);
+    for (const p of over) sim.schedule(...p, 600, 'lava');
+    while (sim.simTick < 604) sim.tick();
+    expect(commits.map((c) => [c.tick, c.wrote.size])).toEqual([600, 601, 602, 603, 604].map((tick) => [tick, 40]));
+    expect([sim.evaporated, sim.timerCount()]).toEqual([100, 100]);
+    while (sim.simTick < 820) sim.tick();
+    expect([sim.evaporated, sim.timerCount(), eighths(w, FLUID_WATER)]).toEqual([200, 0, 0]);
   });
 });

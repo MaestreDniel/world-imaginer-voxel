@@ -33,6 +33,9 @@ export const LAVA_SHARE_EIGHTHS = 1;
  */
 export const CLOCK_BASE_TICKS = 30;
 
+/** Lava's step, spread over its ticks (SP7e spec §9.6): the fewest evaluations a tick of it takes while that many are due. */
+export const LAVA_TICK_MIN = 32;
+
 /** Notes on columns left behind (SP7e spec §9.7): the rings kept around the simulated area, and the most dropped in a tick. */
 export const NOTES_KEEP_RINGS = 2;
 export const NOTES_DROPS_PER_TICK = 4;
