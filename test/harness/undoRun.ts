@@ -141,13 +141,16 @@ function wakesFluid(run: StoreSimRun): boolean {
   return false;
 }
 
-/** The undo of `pasted`, timed: every cell reverted, last first, as the sim's worker applies it. */
+/**
+ * The undo of `pasted`, timed: every cell reverted, last first, marked `tool` as the page's undo of a paste's step is
+ * (SP7e spec §6.3), as the sim's worker applies it.
+ */
 function timedUndo(run: StoreSimRun, scratch: EditScratch, pasted: readonly Edit[]): UndoRun {
   const { sim, perm, diffs, view } = run;
   const edits: Edit[] = [];
   for (let k = pasted.length - 1; k >= 0; k--) {
     const { x, y, z, value } = pasted[k]!;
-    edits.push({ x, y, z, op: 'revert', value: 0, expect: value });
+    edits.push({ x, y, z, op: 'revert', value: 0, expect: value, tool: true });
   }
   const cols = new Set<number>();
   let wakeMs = 0;

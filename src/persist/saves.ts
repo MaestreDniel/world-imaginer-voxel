@@ -9,7 +9,8 @@
  * over the KV (§1.2, §1.3, §2.4, E7): the worlds menu's list, create, rename, delete and export and import batches, the
  * sim's flush and copy batches, and the names the menu proposes (D2, D11, D15); `openSaves` is null when storage
  * cannot open (§3.8, D14). SP7c (§8.2, D38): the world record's optional `fluidSim` marks a world SP7c saved; an old
- * save's values gain bit 7 on water once at its open (`migrateFluidValue`, `migrateHistoryFluid`).
+ * save's values gain bit 7 on water once at its open (`migrateFluidValue`, `migrateHistoryFluid`). SP7e (§12.3): its
+ * `lavaSim` marks the same step done for lava.
  *
  * `persist/` value-imports the L2 core only, so the bounds that live in `player/`, `daynight/` and `ui/` (the hotbar's
  * `normalizeHotbar`, `TIME_SPEEDS`, the flying speed's range, the camera's y range) come in as `StateBounds`, which the
@@ -26,7 +27,7 @@ import { genKey, stageHashes } from '../core/stage/hash';
 import { NO_ENTRY } from '../sim/diffStore';
 import { MAX_STEP_EDITS } from '../sim/editLimits';
 import { REGISTRY } from '../world/blocks';
-import { FLUID_FINITE, FLUID_WATER, fluidFlagOk, fluidType } from '../world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, fluidFlagOk, fluidType } from '../world/blocks/fluid';
 import type { ColumnDiff } from '../world/store/api';
 import { worldRange, type KV, type WriteOp, type WriteResult } from './kv';
 
@@ -53,6 +54,12 @@ export interface WorldRecord {
    * record without it is a save from before SP7c, migrated once at its open (`migrateHistoryFluid`, the sim's `load`).
    */
   fluidSim?: 1;
+  /**
+   * 1 once SP7e's first flush of the world wrote it (SP7e §12.3): its lava entries carry bit 7 where small. A record
+   * without it holds lava that a bucket or a paste of an earlier version placed, migrated once at its open as water's; a
+   * record without `fluidSim` also lacks this.
+   */
+  lavaSim?: 1;
 }
 
 /** The saved pose: `y` is the eye (`player/fly.ts`). */
@@ -243,6 +250,7 @@ export function parseWorldRecord(raw: unknown): { ok: true; world: WorldRecord }
       stateTable: [...r.stateTable], created: r.created, backupOf: r.backupOf,
       // Any other value reads as an old save (SP7c D38): the migration only adds bit 7 where missing, so it is idempotent.
       ...(raw['fluidSim'] === 1 ? { fluidSim: 1 as const } : {}),
+      ...(raw['lavaSim'] === 1 ? { lavaSim: 1 as const } : {}),
     },
   };
 }
@@ -636,29 +644,47 @@ function stepsOf(all: { keys: readonly (readonly [string, number])[]; values: re
   return new Map(all.keys.map((k, i) => [k[1], all.values[i]]));
 }
 
-// ---------------------------------------------------------------- old saves (SP7c §8.2, D38)
+// ---------------------------------------------------------------- old saves (SP7c §8.2, D38; SP7e §12.3)
+
+/** The fluid types whose values a world's record says are still to migrate: water without `fluidSim`, lava without `lavaSim`. */
+export function fluidsToMigrate(w: Pick<WorldRecord, 'fluidSim' | 'lavaSim'>): number[] {
+  return [...(w.fluidSim === 1 ? [] : [FLUID_WATER]), ...(w.lavaSim === 1 ? [] : [FLUID_LAVA])];
+}
 
 /**
- * A value of a save from before SP7c (a world record without `fluidSim`) as SP7c reads it (§2.2, D38): water without
- * bit 7, all of it a user's edit (a bucket's source, pasted bytes), gains it and is finite from now on; anything else
- * (`NO_VALUE`, lava, no fluid, water that already has it) is returned as it is.
+ * A value of an old save as today's sim reads it, for the fluid `type` its record lacks the mark of (water: `fluidSim`,
+ * SP7c §2.2, D38; lava: `lavaSim`, SP7e §12.3): that fluid without bit 7, all of it a user's edit (a bucket's source,
+ * pasted bytes), gains it and is finite from now on; anything else (`NO_VALUE`, the other fluid, no fluid, a value that
+ * already has it) is returned as it is. A ladder placed inside natural lava has an entry too, so its lava becomes small.
  */
-export function migrateFluidValue(v: number): number {
-  if (v === NO_VALUE || fluidType(v & 0xFF) !== FLUID_WATER || (v & FLUID_FINITE) !== 0) return v;
+export function migrateFluidValue(v: number, type: number = FLUID_WATER): number {
+  if (v === NO_VALUE || fluidType(v & 0xFF) !== type || (v & FLUID_FINITE) !== 0) return v;
   return (v | FLUID_FINITE) >>> 0;
+}
+
+/** `d`'s values through `migrateFluidValue`, in place (a freshly decoded column); whether any changed. */
+export function migrateColumn(d: ColumnDiff, type: number): boolean {
+  let changed = false;
+  for (let k = 0; k < d.value.length; k++) {
+    const v = migrateFluidValue(d.value[k]!, type);
+    if (v === d.value[k]) continue;
+    d.value[k] = v;
+    changed = true;
+  }
+  return changed;
 }
 
 /**
  * An old save's history steps with every `before` and `after` through `migrateFluidValue` (§6.5, D38), so a step that
- * placed water still matches the migrated entry and undoes as before. The input is not mutated: a step with a changed
+ * placed the fluid still matches the migrated entry and undoes as before. The input is not mutated: a step with a changed
  * value is a new step, one without is returned as it is (the caller tells the two apart by identity).
  */
-export function migrateHistoryFluid(steps: readonly HistoryStep[]): HistoryStep[] {
+export function migrateHistoryFluid(steps: readonly HistoryStep[], type: number = FLUID_WATER): HistoryStep[] {
   return steps.map((s) => {
     let changed = false;
     const edits = s.edits.map((e) => {
-      const before = migrateFluidValue(e.before);
-      const after = migrateFluidValue(e.after);
+      const before = migrateFluidValue(e.before, type);
+      const after = migrateFluidValue(e.after, type);
       if (before === e.before && after === e.after) return e;
       changed = true;
       return { ...e, before, after };

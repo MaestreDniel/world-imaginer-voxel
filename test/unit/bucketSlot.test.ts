@@ -27,11 +27,14 @@ const WATER_ONCE = { fluid: 'water', once: true } as const;
 test('afterTake: 8 eighths fill, fewer do not, other slots are left', () => {
   expect(afterTake(EMPTY, FLUID_WATER, 8)).toEqual(WATER_ONCE);
   expect(afterTake(EMPTY, FLUID_LAVA, 8)).toEqual({ fluid: 'lava', once: true });
+  expect(afterTake(EMPTY, FLUID_LAVA, 7)).toBeNull();
   expect([afterTake(EMPTY, FLUID_WATER, 7), afterTake(EMPTY, FLUID_NONE, 0), afterTake(EMPTY, FLUID_NONE, 8)]).toEqual([null, null, null]);
   expect(afterTake({ fluid: 'water' }, FLUID_WATER, 8)).toBeNull();
 });
 test('afterPour: only a bucket filled in the world empties', () => {
   expect(afterPour(WATER_ONCE)).toEqual({ tool: 'emptyBucket' });
+  expect(afterPour({ fluid: 'lava', once: true })).toEqual({ tool: 'emptyBucket' });
+  expect(afterPour({ fluid: 'lava' })).toBeNull();
   expect([afterPour({ fluid: 'water' }), afterPour(EMPTY), afterPour({ type: 'stone', pinned: {} })]).toEqual([null, null, null]);
 });
 

@@ -3,7 +3,8 @@
  * and `updated`, and `wiworldHash` equal), the hash's independence from the gzip bytes, each column's bytes and header
  * genKey kept, D15's refusals writing nothing, an undecodable record skipped and counted, the normaliser on the
  * imported `state` and `history`, and Review Focus 3: a file from another `stateTable` and an older generator. SP7e
- * (§12.1): the file's number 2, 1 still read, and an import at schema 7 with migrated parameters and today's table.
+ * (§12.1): the file's number 2, 1 still read, and an import at schema 7 with migrated parameters and today's table; and
+ * §12.3: a file from before SP7e has its lava made small inside the import, columns and history.
  */
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { describe, expect, test, vi } from 'vitest';
@@ -23,6 +24,7 @@ import {
 import { readWiworld, WIWORLD_OLDEST, WIWORLD_VERSION, wiworldHash, writeWiworld } from '../../src/persist/wiworld';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import { REGISTRY } from '../../src/world/blocks';
+import { FLUID_FINITE, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { gv8DensityTrees, gv8SurfaceTrees } from '../harness/gv8Trees';
 import { gv9SurfaceTrees } from '../harness/gv9Trees';
 import { sp6aTrees } from '../harness/sp6aTrees';
@@ -32,8 +34,8 @@ const NOW = 1_900_000_000_000;
 
 /**
  * A saved world's record as the menu's Create writes it: the profile's parameters, their hash and genKey. At today's
- * schema: `wiworldHash` hashes the header, and an import raises an older one (SP7e §12.1), so only a source at 7 keeps
- * its hash through an export and its import.
+ * schema and with both fluid fields: `wiworldHash` hashes the header, and an import raises an older one (SP7e §12.1,
+ * §12.3), so only such a source keeps its hash through an export and its import.
  */
 function worldOf(id: string, profile: ProfileId, seed: Seed64): WorldRecord {
   const params = JSON.parse(canonicalJSON(resolveProfile(profile))) as JsonObject;
@@ -42,7 +44,7 @@ function worldOf(id: string, profile: ProfileId, seed: Seed64): WorldRecord {
   return {
     id, name: 'Alpha', seedText: String(seed[0]), seed: [seed[0], seed[1]], profile, params, schemaVersion: SCHEMA_VERSION,
     paramsHash: hex64(paramsHash(loaded.value)), generatorVersion: GENERATOR_VERSION, genKey: hex64(genKey(seed, stageHashes(loaded.value))),
-    stateTable: todayStateTable(), created: 1_600_000_000_000, backupOf: null,
+    stateTable: todayStateTable(), created: 1_600_000_000_000, backupOf: null, fluidSim: 1, lavaSim: 1,
   };
 }
 
@@ -297,6 +299,87 @@ describe('.wiworld and the trailer\'s ticks (SP7c spec §8.1, D27)', () => {
     const m: WorldDump = { ...src, world, cols: cols(storedId, T0, T1) };
     expect(wiworldHash({ ...m, cols: cols(storedId, T0, []) })).not.toBe(wiworldHash(m));
     expect(wiworldHash({ ...m, cols: cols(storedId, [], T1) })).not.toBe(wiworldHash(m));
+  });
+});
+
+describe('.wiworld and lava placed in older worlds (SP7e spec §12.3)', () => {
+  const T: FluidTick[] = [{ packedPos: 5, dueOffset: 1 }, { packedPos: 70_000, dueOffset: 4 }];
+  const OTHER: Hash64 = [0x11111111, 0x22222222];
+  const SMALL = LAVA_SOURCE | FLUID_FINITE;
+  const STONE = S('stone') << 8;
+  /** `sourceDump` with lava (its fluid byte `lava`) and water `water` in two columns and both sides of the history. */
+  function lavaDump(lava: number, water: number, fields: Pick<WorldRecord, 'fluidSim' | 'lavaSim'>): WorldDump {
+    const src = sourceDump();
+    const { fluidSim: _f, lavaSim: _l, ...world } = src.world;
+    const bytes = (gk: Hash64, entries: readonly (readonly [number, number, number])[]): Uint8Array => encodeColumnDiff({
+      sy: Uint8Array.from(entries, (e) => e[0]), idx: Uint16Array.from(entries, (e) => e[1]), value: Uint32Array.from(entries, (e) => e[2]),
+    }, gk, T);
+    const e = { x: 1, y: 64, z: 2 };
+    return {
+      ...src, world: { ...world, ...fields },
+      history: {
+        worldId: 'source',
+        done: [{ edits: [{ ...e, before: NO_VALUE, after: lava }] }, { edits: [{ ...e, before: lava, after: water }], tool: 'cut' }],
+        undone: [{ edits: [{ ...e, before: water, after: lava }] }],
+      },
+      cols: [
+        { key: colKey(1, 1), bytes: bytes(parseHex64(src.world.genKey), [[3, 9, lava], [3, 10, STONE], [3, 11, water]]) },
+        { key: colKey(1, 2), bytes: bytes(OTHER, [[3, 9, lava]]) },
+        { key: colKey(1, 3), bytes: bytes(OTHER, [[3, 9, STONE]]) },
+      ],
+    };
+  }
+  async function imported(d: WorldDump): Promise<WorldDump> {
+    const kv = createMemoryKV();
+    expect((await importInto(kv, await writeWiworld(d))).ok).toBe(true);
+    return (await createSaves(kv).readAll('imported'))!;
+  }
+
+  test('a file without the field: the import turns its lava small, in the columns and in the history, and the record says lavaSim 1 and number 7', async () => {
+    // A world SP7f saved: its bit-7-clear water is permanent and stays.
+    const old = lavaDump(LAVA_SOURCE, WATER_SOURCE, { fluidSim: 1 });
+    const want = lavaDump(SMALL, WATER_SOURCE, { fluidSim: 1, lavaSim: 1 });
+    const back = await imported({ ...old, world: { ...old.world, schemaVersion: 6 } });
+    expect([back.world.fluidSim, back.world.lavaSim, back.world.schemaVersion]).toEqual([1, 1, 7]);
+    expect(back.history).toStrictEqual({ ...want.history!, worldId: 'imported' });
+    // The bytes hold each column's genKey and ticks: only the lava's values moved.
+    expect(back.cols).toEqual(want.cols);
+    const parts = (d: WorldDump) => d.cols.map((c) => decodeColumnDiff(c.bytes, REGISTRY.stateCount)).map((c) => [c.genKey, c.ticks]);
+    expect(parts(back)).toEqual(parts(old));
+  });
+
+  test('a file with neither field (before SP7c) has its water made finite and its lava small in the same step', async () => {
+    const back = await imported(lavaDump(LAVA_SOURCE, WATER_SOURCE, {}));
+    const want = lavaDump(SMALL, WATER_SOURCE | FLUID_FINITE, { fluidSim: 1, lavaSim: 1 });
+    expect([back.world.fluidSim, back.world.lavaSim]).toEqual([1, 1]);
+    expect(back.history).toStrictEqual({ ...want.history!, worldId: 'imported' });
+    expect(back.cols).toEqual(want.cols);
+  });
+
+  test('a file without the field and with another table: remapped and migrated, each column\'s genKey and ticks kept', async () => {
+    const table = [...todayStateTable()].reverse();
+    const id = (v: number): number => (v === NO_VALUE ? v : (((table.length - 1 - (v >>> 8)) << 8) | (v & 0xFF)) >>> 0);
+    const old = lavaDump(LAVA_SOURCE, WATER_SOURCE, { fluidSim: 1 });
+    const cols = old.cols.map((c) => {
+      const d = decodeColumnDiff(c.bytes, REGISTRY.stateCount);
+      return { key: c.key, bytes: encodeColumnDiff({ ...d.diff, value: d.diff.value.map(id) }, d.genKey, d.ticks) };
+    });
+    const back = await imported({ ...old, world: { ...old.world, stateTable: table }, history: null, cols });
+    expect(back.cols).toEqual(lavaDump(SMALL, WATER_SOURCE, {}).cols);
+  });
+
+  test('a file with the field gives its columns and its history back byte for byte, endless lava included, and hashes equal', async () => {
+    const d = lavaDump(LAVA_SOURCE, WATER_SOURCE, { fluidSim: 1, lavaSim: 1 });
+    const back = await imported(d);
+    expect(back.cols).toEqual(d.cols);
+    expect(back.history).toStrictEqual({ ...d.history!, worldId: 'imported' });
+    expect(wiworldHash(back)).toBe(wiworldHash(d));
+  });
+
+  test('`wiworldHash` of a dump without the field does not migrate it', () => {
+    const old = lavaDump(LAVA_SOURCE, WATER_SOURCE, { fluidSim: 1 });
+    const { cols } = lavaDump(SMALL, WATER_SOURCE, {});
+    expect(wiworldHash({ ...old, cols })).not.toBe(wiworldHash(old));
   });
 });
 

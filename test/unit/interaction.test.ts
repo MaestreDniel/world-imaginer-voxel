@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import { lookVectorInto } from '../../src/player/fly';
 import {
-  acrossInto, bodyOf, breakAt, emptyBucketAt, pickAt, placeAt, type BodyBox, type Slot,
+  acrossInto, bodyOf, breakAt, BUCKET_LAVA, BUCKET_WATER, emptyBucketAt, pickAt, placeAt, type BodyBox, type Slot,
 } from '../../src/player/interaction';
 import { REACH_FLY, castRay, createRayHit, type RayHit } from '../../src/player/raycast';
 import { AIR, BEDROCK, GLASS, LADDER, REGISTRY, STONE, TORCH, WALL_TORCH } from '../../src/world/blocks/index';
@@ -58,6 +58,8 @@ const LAVA: Slot = { fluid: 'lava' };
 const EMPTY: Slot = { tool: 'emptyBucket' };
 /** The water bucket's byte (SP7c spec §6.4, D6): 8/8 finite, `WATER_SOURCE | FLUID_FINITE` = 144. */
 const FULL = WATER_SOURCE | FLUID_FINITE;
+/** The lava bucket's byte (SP7e spec §7.6): 8/8 small, `LAVA_SOURCE | FLUID_FINITE` = 160. */
+const FULL_LAVA = LAVA_SOURCE | FLUID_FINITE;
 const always = (): boolean => true;
 /** A body far from every target of these tests. */
 const FAR: BodyBox = bodyOf('fly', 1000.5, 200, 1000.5, { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 });
@@ -256,16 +258,16 @@ describe('placeAt: oriented states (SP5a spec §4.2)', () => {
 });
 
 describe('placeAt: buckets (SP5a spec §4.2)', () => {
-  test('water or lava into air: a still source (water 8/8 finite), lava replacing any fluid there', () => {
+  test('water or lava into air: one full block of small fluid, lava replacing water of any level there', () => {
     const r = canned().set(0, 68, 0, STONE).set(1, 68, 0, AIR, packFluid(1, 5));
     expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), WATER, 0, FAR, r, always)).toEqual(
       { x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: value(AIR, FULL), expect: value(AIR) });
-    expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), LAVA, 0, FAR, r, always)?.value).toBe(value(AIR, LAVA_SOURCE));
+    expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), LAVA, 0, FAR, r, always)?.value).toBe(value(AIR, FULL_LAVA));
     expect(placeAt(hitOf(r, 0, 68, 0, FACE_EAST), LAVA, 0, FAR, r, always)).toEqual(
-      { x: 1, y: 68, z: 0, op: 'set', looseFluid: true, value: value(AIR, LAVA_SOURCE), expect: value(AIR, packFluid(1, 5)) });
+      { x: 1, y: 68, z: 0, op: 'set', looseFluid: true, value: value(AIR, FULL_LAVA), expect: value(AIR, packFluid(1, 5)) });
   });
 
-  test('a bucket into the same still source is a no-op → null (water into any water too: the sim keeps it); into the other fluid\'s source it replaces it', () => {
+  test('a bucket into its own fluid is a no-op → null (the sim keeps what is there); into the other fluid\'s source it replaces it', () => {
     // A lake bed's top face under water: the block ray passes the water and the target holds air + WATER_SOURCE.
     const r = canned().set(0, 10, 0, STONE).set(0, 11, 0, AIR, WATER_SOURCE).set(1, 10, 0, STONE).set(1, 11, 0, AIR, LAVA_SOURCE)
       .set(2, 10, 0, STONE).set(2, 11, 0, facing(LADDER, 'north'), WATER_SOURCE);
@@ -276,7 +278,7 @@ describe('placeAt: buckets (SP5a spec §4.2)', () => {
     const f = canned().set(0, 10, 0, STONE).set(0, 11, 0, AIR, packFluid(1, 5));
     expect(placeAt(hitOf(f, 0, 10, 0, FACE_UP), WATER, 0, FAR, f, always)).toBeNull();
     expect(placeAt(hitOf(r, 0, 10, 0, FACE_UP), LAVA, 0, FAR, r, always)).toEqual(
-      { x: 0, y: 11, z: 0, op: 'set', looseFluid: true, value: value(AIR, LAVA_SOURCE), expect: value(AIR, WATER_SOURCE) });
+      { x: 0, y: 11, z: 0, op: 'set', looseFluid: true, value: value(AIR, FULL_LAVA), expect: value(AIR, WATER_SOURCE) });
     expect(placeAt(hitOf(r, 1, 10, 0, FACE_UP), WATER, 0, FAR, r, always)).toEqual(
       { x: 1, y: 11, z: 0, op: 'set', looseFluid: true, value: value(AIR, FULL), expect: value(AIR, LAVA_SOURCE) });
   });
@@ -295,7 +297,7 @@ describe('placeAt: buckets (SP5a spec §4.2)', () => {
     expect(placeAt(hitOf(r, 0, 68, 0, FACE_NORTH), WATER, 0, FAR, r, always)).toEqual(
       { x: 0, y: 68, z: -1, op: 'set', looseFluid: true, value: value(AIR, FULL), expect: value(AIR) });
     expect(placeAt(hitOf(r, 0, 68, 0, FACE_NORTH), LAVA, 0, FAR, r, always)).toEqual(
-      { x: 0, y: 68, z: -1, op: 'set', looseFluid: true, value: value(AIR, LAVA_SOURCE), expect: value(AIR) });
+      { x: 0, y: 68, z: -1, op: 'set', looseFluid: true, value: value(AIR, FULL_LAVA), expect: value(AIR) });
   });
 
   test('a bucket into a block is refused, and so is one into a column that is not editable or past y 319', () => {
@@ -377,10 +379,33 @@ describe('the bucket (SP7c spec §6.4, D6; O16, O22)', () => {
     expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), WATER, 0, FAR, r, always)?.value).toBe(((ladder << 8) | 144) >>> 0);
   });
 
-  test('the lava slot: `LAVA_SOURCE` unchanged', () => {
+  test('the lava slot (SP7e spec §7.6): `(AIR << 8) | 160`, over water of any level too; into lava of any kind and into a ladder null', () => {
+    expect([BUCKET_WATER, BUCKET_LAVA]).toEqual([144, 160]);
     const r = canned().set(0, 68, 0, STONE);
-    expect(placeAt(hitOf(r, 0, 68, 0, FACE_UP), LAVA, 0, FAR, r, always)).toEqual(
-      { x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: value(AIR, LAVA_SOURCE), expect: value(AIR) });
+    const pour = (slot: Slot) => placeAt(hitOf(r, 0, 68, 0, FACE_UP), slot, 0, FAR, r, always);
+    expect(pour(LAVA)).toEqual({ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, value: (AIR << 8) | 160, expect: value(AIR) });
+    for (const small of [false, true]) {
+      for (let level = 0; level < 8; level++) {
+        r.set(0, 69, 0, AIR, packFluid(1, level, false, false, small));
+        expect(pour(LAVA)?.value, `water ${level}, small ${small}`).toBe((AIR << 8) | 160);
+        for (const falling of [false, true]) {
+          r.set(0, 69, 0, AIR, packFluid(2, level, falling, false, small));
+          expect(pour(LAVA), `lava ${level}, falling ${falling}, small ${small}`).toBeNull();
+        }
+      }
+    }
+    r.set(0, 69, 0, facing(LADDER, 'north'));
+    expect(pour(LAVA)).toBeNull();
+  });
+
+  test('the water slot: into water null; into a lava voxel (the eye in lava) `BUCKET_WATER`', () => {
+    const r = canned().set(0, 68, 0, STONE).set(0, 69, 0, AIR, FULL);
+    const pour = () => placeAt(hitOf(r, 0, 68, 0, FACE_UP), WATER, 0, FAR, r, always);
+    expect(pour()).toBeNull();
+    for (const lava of [LAVA_SOURCE, packFluid(2, 4), FULL_LAVA]) {
+      r.set(0, 69, 0, AIR, lava);
+      expect(pour()?.value, `over ${lava}`).toBe((AIR << 8) | BUCKET_WATER);
+    }
   });
 
   test('`emptyBucketAt` on water: `bucket: \'take\'`, `looseFluid: true`, the state with `NO_FLUID`', () => {

@@ -29,6 +29,9 @@
  * saved beside cut water fronts: a stone where the lengthened stream will run, a dam with its water still receding (so
  * the save holds ticks) and a finite residue. It opens with its blocks, the receded water gone and the residue kept.
  * Task 16 runs it on, the sim ticking: every saved tick is there at each open, and a touch of the lengthened front rests.
+ *
+ * SP7e's lava placed in older worlds (Task 42; its spec §12.3): a world with `fluidSim: 1` and no `lavaSim` holds a lava
+ * bucket's source, bit 7 clear, and the step that placed it. Each open makes both small, still, until a flush stores it.
  */
 import { expect, test, vi } from 'vitest';
 import { CAVE_KIND, caveKindOf } from '../../src/core/constants';
@@ -52,12 +55,12 @@ import { unpackXray } from '../../src/mesh/packing';
 import { meshXray } from '../../src/mesh/xray';
 import { decodeColumnDiff, encodeColumnDiff } from '../../src/persist/diffCodec';
 import { createMemoryKV, type MemoryKV } from '../../src/persist/memory';
-import { createSaves, loadParams, newState, type WorldRecord } from '../../src/persist/saves';
+import { createSaves, historyOps, loadParams, newState, NO_VALUE, wholeWrite, type WorldRecord } from '../../src/persist/saves';
 import { DEFAULT_MAP_STATE, openMapSession } from '../../src/ui/map/mapState';
 import { createFluidSim, type FluidSim } from '../../src/sim/fluidSim';
 import { STATE_BOUNDS } from '../../src/ui/world/stateBounds';
 import { newWorldRecord, OLDER_GENERATOR_NOTICE } from '../../src/ui/world/worldPage';
-import { FLUID_FINITE, FLUID_NONE, FLUID_WATER, fluidType, NO_FLUID, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_NONE, FLUID_WATER, fluidType, LAVA_SOURCE, NO_FLUID, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, FULL_FACES, PASS, REGISTRY, STONE } from '../../src/world/blocks/index';
 import { ALL_FACES, PASS_OPAQUE } from '../../src/world/blocks/kinds';
 import type { NeighborhoodReader } from '../../src/world/store/api';
@@ -679,5 +682,101 @@ test('the version 10 world runs on (SP7f §9)', async () => {
     expect(at(w, V10.stone)).toBe(STONE << 8);
   } finally {
     w.dispose();
+  }
+});
+
+/** Open ground of seed 42 (default) near (0, 0): dry air on a solid voxel, its 4 sides the same, nothing over it. */
+async function findOpenGround(): Promise<Voxel> {
+  const store = (await genRegion({ seed: '42', params: resolveProfile('default'), cx0: -1, cz0: -1, w: 3, h: 3, upTo: 'D', order: 'spiral', threads: 1 })).view.store;
+  for (let cz = -1; cz <= 1; cz++) {
+    for (let cx = -1; cx <= 1; cx++) {
+      const v = store.proto(cx, cz)!;
+      const dry = (lx: number, y: number, lz: number): boolean => v.block(lx, y, lz) === AIR && v.fluid(lx, y, lz) === NO_FLUID;
+      for (let lz = 1; lz < 15; lz++) {
+        for (let lx = 1; lx < 15; lx++) {
+          let y = 318;
+          while (y > 0 && dry(lx, y - 1, lz)) y--;
+          const open = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dz]) =>
+            dry(lx + dx!, y, lz + dz!) && FULL_FACES[v.block(lx + dx!, y - 1, lz + dz!)] === ALL_FACES);
+          if (open) return { x: 16 * cx + lx, y, z: 16 * cz + lz };
+        }
+      }
+    }
+  }
+  throw new Error('no open ground within 1 column of (0, 0)');
+}
+
+test('an older world with a lava bucket opens still, is migrated once, and once more when it closed before its first flush', async () => {
+  const at = await findOpenGround();
+  const key = colKey(at.x >> 4, at.z >> 4);
+  const small = LAVA_SOURCE | FLUID_FINITE;
+  const kv = createMemoryKV();
+  const id = 'lava';
+  const session = openMapSession({ ...DEFAULT_MAP_STATE, seed: '42', profile: 'default' }, () => [1, 2]);
+  const world = newWorldRecord(id, 'A world with a lava bucket', session.state, 1_700_000_000_000);
+  delete world.lavaSim;
+  expect(world.fluidSim).toBe(1);
+  const state = { ...newState(id, STATE_BOUNDS), player: { x: at.x + 0.5, y: 140.25, z: at.z + 0.5, yaw: 0, pitch: -10, mode: 'fly' as const, speed: 12 } };
+  expect((await createSaves(kv).create(world, state)).status).toBe('complete');
+  const entry = { sy: Uint8Array.of((at.y + 64) >> 4), idx: Uint16Array.of((((at.y + 64) & 15) << 8) | ((at.z & 15) << 4) | (at.x & 15)), value: Uint32Array.of(LAVA_SOURCE) };
+  expect((await kv.write([
+    { op: 'put', store: 'diffs', key: [id, key], value: encodeColumnDiff(entry, parseHex64(world.genKey)) },
+    ...historyOps(id, wholeWrite({ worldId: id, done: [{ edits: [{ ...at, before: NO_VALUE, after: LAVA_SOURCE }] }], undone: [] })),
+  ])).status).toBe('complete');
+
+  const stored = () => (['worlds', 'state', 'history', 'historySteps', 'diffs'] as const).map((s) => structuredClone(kv.dump(s)));
+  const storedEntry = (): number[] => [...decodeColumnDiff(kv.dump('diffs')[0]![1] as Uint8Array, world.stateTable.length).diff.value];
+  const valueNow = (p: PersistWorld): number => {
+    p.store.enterRead();
+    try {
+      return ((p.store.blockAt(at.x, at.y, at.z) << 8) | p.store.fluidAt(at.x, at.y, at.z)) >>> 0;
+    } finally {
+      p.store.exitRead();
+    }
+  };
+  /** An open with the sim running: the lava small in the world and in the sim's entries, and 100 ticks that write nothing. */
+  const open = async (): Promise<PersistWorld> => {
+    const p = await openPersistWorld({ kv, worldId: id, rd: 4, simResume: true });
+    const sim = vi.mocked(createFluidSim).mock.results.at(-1)!.value as FluidSim;
+    const entries = async (): Promise<number[]> => [...(await p.settle(p.simClient.diff(at.x >> 4, at.z >> 4), 'the column\'s diff'))!.value];
+    expect([valueNow(p), await entries()]).toEqual([small, [small]]);
+    expect([sim.pendingCount(), sim.parkedCount(), sim.nextDue()], 'no tick from the load').toEqual([0, 0, -1]);
+    // The loop sleeps with nothing due, so the engine is ticked by hand.
+    const from = sim.simTick;
+    for (let i = 0; i < 100; i++) sim.tick();
+    expect([sim.simTick - from, sim.pendingCount(), sim.failed]).toEqual([100, 0, false]);
+    expect([valueNow(p), await entries(), p.ticked()], 'nothing written').toEqual([small, [small], 0]);
+    return p;
+  };
+
+  // Closed before its first flush: nothing stored, so the next open does the same again.
+  const before = stored();
+  const first = await open();
+  first.dispose();
+  expect(stored()).toEqual(before);
+  const second = await open();
+  try {
+    expect(stored()).toEqual(before);
+    expect(await second.flushNow()).toMatchObject({ ok: true, columns: 1 });
+  } finally {
+    second.dispose();
+  }
+  expect(kv.dump('worlds')).toEqual([[id, { ...world, lavaSim: 1 }]]);
+  expect(storedEntry()).toEqual([small]);
+
+  // Stored: the third open has nothing to change, and the bucket's step still undoes.
+  const migrated = stored();
+  const third = await open();
+  try {
+    expect(third.posted('record')).toBe(0);
+    expect(await third.flushNow()).toMatchObject({ ok: true, columns: 0 });
+    const [worlds, , history, steps, diffs] = stored();
+    expect([worlds, history, steps, diffs]).toEqual([migrated[0], migrated[2], migrated[3], migrated[4]]);
+    third.history.undo();
+    await third.settle(third.history.drained(), 'the undo');
+    expect([third.history.size, third.history.redoSize]).toEqual([0, 1]);
+    expect(valueNow(third)).toBe(AIR << 8);
+  } finally {
+    third.dispose();
   }
 });

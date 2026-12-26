@@ -127,7 +127,8 @@ export async function seaCutRun({ cx, cz, top }: { readonly cx: number; readonly
       for (let x = x0 - 16; x < x0 + 32; x++) if (((store.blockAt(x, y, z) << 8) | store.fluidAt(x, y, z)) !== SEA) notSea++;
     }
   }
-  const edits = cutBatch({ x0, y0: top - 15, z0, w: 16, h: 16, d: 16 }, new Uint32Array(16 ** 3).fill(SEA));
+  const sea = new Uint32Array(16 ** 3).fill(SEA);
+  const edits = cutBatch({ x0, y0: top - 15, z0, w: 16, h: 16, d: 16 }, sea, sea);
   if (!Array.isArray(edits)) throw new Error(`seaCutRun: refused, '${edits.why}'`);
   const t = now();
   run.edit(edits);

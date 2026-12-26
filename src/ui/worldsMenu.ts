@@ -200,8 +200,9 @@ function createdRecord(id: string, name: string, seed: { text: string; seed: See
     id, name, seedText: seed.text, seed: [seed.seed[0], seed.seed[1]], profile, params: stored, schemaVersion: SCHEMA_VERSION,
     paramsHash: hex64(paramsHash(loaded.value)), generatorVersion: GENERATOR_VERSION, genKey: hex64(genKey(seed.seed, stageHashes(loaded.value))),
     stateTable: todayStateTable(), created, backupOf: null,
-    // A new world skips the old-save migration (SP7c §8.2, D38).
+    // A new world skips the old-save migration (SP7c §8.2, D38; SP7e §12.3).
     fluidSim: 1,
+    lavaSim: 1,
   };
 }
 

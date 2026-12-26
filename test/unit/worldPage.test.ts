@@ -39,8 +39,8 @@ import { createNotices } from '../../src/ui/common/notice';
 import { URL_HASH_MAX, URL_OVERSIZE_NOTICE, createUrlWriter, oversizeNotice } from '../../src/ui/common/urlWriter';
 import { DEFAULT_MAP_STATE, decodeMapState, openMapSession, type MapView } from '../../src/ui/map/mapState';
 import { ownerOf, WORLD_MAP_BPP, worldMapView } from '../../src/ui/world/mapOverlay';
-import { AIR, DIRT, GLASS, LADDER, REGISTRY, STONE } from '../../src/world/blocks/index';
-import { FLUID_FINITE, NO_FLUID, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { AIR, DIRT, GLASS, LADDER, OBSIDIAN, REGISTRY, STONE } from '../../src/world/blocks/index';
+import { FLUID_FINITE, FLUID_LAVA, LAVA_SOURCE, NO_FLUID, packFluid, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { createHotbar } from '../../src/player/hotbar';
 import { SPEED_DEFAULT, type FlyState } from '../../src/player/fly';
 import { attachInput } from '../../src/player/input';
@@ -49,11 +49,11 @@ import { EYE, createWalkState } from '../../src/player/walk';
 import { NEAR_FLY, NEAR_WALK } from '../../src/render/renderer';
 import { createReloader, createWorldUrl, savedWorldUrl, worldHash, type HereState } from '../../src/ui/world/reload';
 import {
-  closeOverlays, countPendingTimers, countTileCalls, createAim, createClickQueue, createHookEdit, createHookTake, createRdControl, createUndoNotice, createWorldNotices, everyFrameUntil, failBeforeReveal, flushOnPageHide, handleContextLoss,
+  closeOverlays, countPendingTimers, countTileCalls, createAim, createClickPost, createClickQueue, createHookEdit, createHookTake, createRdControl, createUndoNotice, createWorldNotices, everyFrameUntil, failBeforeReveal, flushOnPageHide, handleContextLoss,
   benchSetTime, benchWalk, handleStreamEvent, settingsChange, installRepeatStop, installUndoKeys, installWiTest, mapKey, offerLowerRd, paletteFirst, onDriverStatus, onSimFailure, pushCoordinatorTeardown, rdShownOnLoad, releaseOnFailure, reloadRd, runTeardown, speedKey, stopAfterFailure, switchMode,
   UNDO_NOTICE_MS, editPathNotices, hookFlushed, markOlderGenerator, type WiTest, type WiTestPage, clipboardHash, selectionHooks,
   CLIPBOARD_FAILED_MS, NO_GHOST, SELECTION_TOO_LARGE, SELECTION_UNLOADED, TOOL_DONE_MS, TOOL_NOTICE_MS, aimReach, createClipboardKv, createSelectActions,
-  markTwoCorners, pageKeyName, routeButton, selectToolAction, toolClicks, type ClickTool,
+  markTwoCorners, pageKeyName, placeEditable, routeButton, selectToolAction, toolClicks, type ClickTool,
 } from '../../src/ui/world/worldPage';
 import { CLIPBOARD_KEY, clipboardOps, decodeClipboard, encodeClipboard } from '../../src/persist/clipboard';
 import { createClipboardStore, NO_STORAGE_NOTICE, type ClipboardStore } from '../../src/ui/world/clipboardStore';
@@ -61,12 +61,13 @@ import { SELECT_REACH, createSelectTool, type Corner } from '../../src/ui/world/
 import { GHOST_CYAN, REFUSED_RED, SELECTION_YELLOW } from '../../src/render/selection';
 import { turnClipboard, type Clipboard } from '../../src/ui/world/clipboard';
 import { FACE_UP } from '../../src/world/blocks/kinds';
-import { bodyOf, emptyBucketAt, type BodyBox } from '../../src/player/interaction';
+import { bodyOf, BUCKET_LAVA, BUCKET_WATER, emptyBucketAt, type BodyBox, type Slot } from '../../src/player/interaction';
 import { createRayHit } from '../../src/player/raycast';
 import type { Action } from '../../src/player/keymap';
 import { createEditLatency } from '../../src/ui/world/editLatency';
 import { EDIT_FULL_NOTICE, createEditPath, type EditOutcome } from '../../src/ui/world/editPath';
-import { createActionPost, createBlockHistory, type BlockStep } from '../../src/ui/world/blockHistory';
+import { createActionPost, createBlockHistory, LAVA_MOVED_UNDO, TURNED_TO_ROCK_UNDO, type BlockStep } from '../../src/ui/world/blockHistory';
+import { createBucketPost } from '../../src/ui/world/bucketSlot';
 import { createHoldRepeat } from '../../src/ui/world/holdRepeat';
 import { mountPalette } from '../../src/ui/palette';
 import { PLACE_SAVED_NOTICE, PLACES_FULL_NOTICE, createPlaces } from '../../src/ui/world/places';
@@ -74,6 +75,7 @@ import { mountPlaceDialog } from '../../src/ui/world/placeDialog';
 import { BACKUP_NOTICE_MS, backupFailureReason, createModifyMode, createModifySwitch } from '../../src/ui/world/modifyMode';
 import { TELEPORT_FAILED_MS, TELEPORT_FAILED_NOTICE } from '../../src/ui/world/teleport';
 import { NO_ENTRY } from '../../src/sim/diffStore';
+import { editedValue } from '../../src/sim/edits';
 import type { CopiedMsg, Edit, EditedMsg, FlushedMsg, TickedMsg } from '../../src/workers/protocol';
 import { hex64, parseHex64 } from '../../src/core/hash';
 import { migrate, MIGRATIONS, type JsonObject } from '../../src/core/params/migrate';
@@ -2481,6 +2483,79 @@ describe('createClickQueue: the queued clicks run in the aim (SP5a spec §4.1, �
     expect(b.posted).toEqual([{ x: 0, y: 69, z: 0, op: 'set', looseFluid: true, bucket: 'take', value: AIR << 8, expect: (AIR << 8) | WATER_SOURCE }]);
   });
 
+  describe('a full bucket\'s ray (SP7e spec §7.6)', () => {
+    const WATER_SLOT = 7;
+    const LAVA_SLOT = 8;
+    /**
+     * A pool of endless lava at y 69 and 70 over a stone floor at y 68, `top` the fluid at y 71, under the eye of the rig
+     * above. The aim reads the masked world, which hides the lava with `hidden`; the edits read the store.
+     */
+    function poolRig(o: { hidden?: boolean; top?: number } = {}) {
+      const store = {
+        blockAt: (_x: number, y: number, _z: number) => (y <= 68 ? STONE : AIR),
+        fluidAt: (_x: number, y: number, _z: number) => (y === 69 || y === 70 ? LAVA_SOURCE : y === 71 ? o.top ?? 0 : 0),
+      };
+      const masked = o.hidden === true ? { blockAt: store.blockAt, fluidAt: () => 0 } : store;
+      const posted: Edit[] = [];
+      const hotbar = createHotbar(null);
+      const fly = { x: 0.5, y: 72.5, z: 0.5, yaw: 0, pitch: -90, mode: 'fly' as const };
+      const clicks = createClickQueue({ post: (e) => { posted.push(e); }, hotbar, fly, walk: createWalkState(), editable: () => true });
+      const aim = createAim({ fly, world: { origin: { x: 0, y: 0, z: 0 }, setOutline: () => {}, hideOutline: () => {} } as never, locked: () => true, hud: true, clicks, edits: store });
+      return {
+        hotbar, aim,
+        /** One RMB press, run at the next frame: what it posted, null for nothing. */
+        press(): Edit | null {
+          posted.length = 0;
+          clicks.push(2);
+          aim.aim(masked, false);
+          expect(posted.length).toBeLessThanOrEqual(1);
+          return posted[0] ?? null;
+        },
+      };
+    }
+    const pour = (y: number, byte: number, over: number) => ({ x: 0, y, z: 0, op: 'set', looseFluid: true, value: (AIR << 8) | byte, expect: (AIR << 8) | over });
+
+    test('a full bucket pours on top of a pool, not at its floor', () => {
+      const r = poolRig();
+      r.hotbar.select(WATER_SLOT);
+      expect(r.press()).toEqual(pour(71, BUCKET_WATER, 0));
+      r.hotbar.select(LAVA_SLOT);
+      expect(r.press()).toEqual(pour(71, BUCKET_LAVA, 0));
+      // The frame's own hit, which the outline and the break use, is still the floor.
+      expect([r.aim.hit.hit, r.aim.hit.y]).toEqual([true, 68]);
+    });
+
+    test('through water over the pool: the lava bucket replaces the water on the lava, the water bucket does nothing', () => {
+      const r = poolRig({ top: WATER_SOURCE });
+      r.hotbar.select(LAVA_SLOT);
+      expect(r.press()).toEqual(pour(71, BUCKET_LAVA, WATER_SOURCE));
+      r.hotbar.select(WATER_SLOT);
+      expect(r.press()).toBeNull();
+    });
+
+    test('lava that is not shown yet is passed', () => {
+      const r = poolRig({ hidden: true });
+      r.hotbar.select(WATER_SLOT);
+      expect(r.press()).toEqual(pour(69, BUCKET_WATER, LAVA_SOURCE));
+      // The lava bucket finds the store's lava at the floor: nothing to do.
+      r.hotbar.select(LAVA_SLOT);
+      expect(r.press()).toBeNull();
+    });
+
+    test('a stone placed over a pool still goes to the floor', () => {
+      const r = poolRig();
+      r.hotbar.select(0);
+      expect(r.press()).toEqual({ ...pour(69, 0, LAVA_SOURCE), value: STONE << 8 });
+    });
+
+    test('the empty bucket still casts \'fluid\'', () => {
+      // Water over the lava, which a full bucket's ray passes: the take is the water's.
+      const r = poolRig({ top: WATER_SOURCE });
+      r.hotbar.assign({ tool: 'emptyBucket' });
+      expect(r.press()).toEqual({ ...pour(71, 0, WATER_SOURCE), bucket: 'take' });
+    });
+  });
+
   test('MMB picks the aimed type: the slot holding it becomes active, else the active slot takes it; nothing is posted', () => {
     const r = rig();
     r.hotbar.select(4);
@@ -2576,7 +2651,116 @@ describe('block undo and redo by who has the controls (SP5a spec §4.5, D13)', (
     expect(r.session.undo).not.toHaveBeenCalled();
     r.dispose();
     // The page's clicks post through it, by the bucket's post (SP7e spec §7.7).
-    expect(src()).toContain('post: createBucketPost({ hotbar, action: actionPost, stopRepeat: () => holdRepeat.stop() }),');
+    expect(src()).toContain('post: createBucketPost({ hotbar, action: createClickPost({ post: actionPost, notices: editPathNotices(notices) }), stopRepeat: () => holdRepeat.stop() }),');
+  });
+
+  test.each([
+    ['the lava has moved', (AIR << 8) | packFluid(FLUID_LAVA, 6, false, false, true), LAVA_MOVED_UNDO],
+    ['it turned to rock', OBSIDIAN << 8, TURNED_TO_ROCK_UNDO],
+  ])('undo of a lava bucket whose voxel changed since (%s): the notice, nothing written (SP7e spec §7.6)', async (_what, since, notice) => {
+    // The voxel the bucket pours into, (0, 69, 0) on the stone, generated as air; the sim's own rule answers each post.
+    let voxel = AIR << 8;
+    const posted: Edit[] = [];
+    const post = (edits: readonly Edit[]): Promise<EditOutcome> => {
+      const e = edits[0]!;
+      posted.push(e);
+      const v = editedValue(e, voxel, AIR << 8);
+      if (v < 0) return Promise.resolve({ ok: false, why: 'changed' });
+      const entry = (value: number): number => (value === AIR << 8 ? NO_ENTRY : value);
+      const prev = Uint32Array.of(entry(voxel));
+      voxel = v;
+      return Promise.resolve({
+        ok: true, prev, next: Uint32Array.of(entry(v)), gathered: new Int32Array(0), gatheredPrev: new Uint32Array(0), gatheredNext: new Uint32Array(0),
+        takenFluid: 0, takenEighths: 0,
+      });
+    };
+    const shown: Array<[string, number]> = [];
+    const history = createBlockHistory({
+      post, read: () => voxel, generated: () => AIR << 8, pending: () => false, settled: () => Promise.resolve(),
+      notices: { show: (text, ms) => { shown.push([text, ms]); } },
+    });
+    const action = createActionPost({ post, record: history.record });
+    const fly = { x: 0.5, y: 72.5, z: 0.5, yaw: 0, pitch: -90, mode: 'fly' as const };
+    const read = {
+      blockAt: (_x: number, y: number, _z: number) => (y === 68 ? STONE : y === 69 ? voxel >>> 8 : AIR),
+      fluidAt: (_x: number, y: number, _z: number) => (y === 69 ? voxel & 0xFF : 0),
+    };
+    const hotbar = createHotbar(null);
+    hotbar.select(8);
+    const clicks = createClickQueue({ post: (e) => { void action([e]); }, hotbar, fly, walk: createWalkState(), editable: () => true });
+    const aim = createAim({ fly, world: { origin: { x: 0, y: 0, z: 0 }, setOutline: () => {}, hideOutline: () => {} } as never, locked: () => true, hud: true, clicks });
+    clicks.push(2);
+    aim.aim(read, false);
+    await flushMicrotasks();
+    expect([voxel, history.size]).toEqual([(AIR << 8) | BUCKET_LAVA, 1]);
+    voxel = since;
+    history.undo();
+    await history.drained();
+    expect(shown).toEqual([[notice, 4_000]]);
+    // The undo was posted and refused: the voxel keeps what came.
+    expect(posted[1]).toEqual({ x: 0, y: 69, z: 0, op: 'revert', value: 0, expect: (AIR << 8) | BUCKET_LAVA });
+    expect([posted.length, voxel, history.size, history.redoSize]).toEqual([2, since, 0, 0]);
+  });
+
+  test('a click refused `regenerating` shows it for 4 s; any other outcome shows nothing here (SP7e spec §6.4)', async () => {
+    const shown: Array<[string, number]> = [];
+    const outs: EditOutcome[] = [
+      { ok: false, why: 'regenerating' }, { ok: false, why: 'changed' }, { ok: false, why: 'unloaded' }, { ok: false, why: 'full' },
+      { ok: false, why: 'permanent', takenFluid: 2, takenEighths: 8 },
+    ];
+    const posted: unknown[] = [];
+    let next = 0;
+    const post = createClickPost({ post: (edits, t) => { posted.push([edits, t]); return Promise.resolve(outs[next++]!); }, notices: { show: (text, ms) => { shown.push([text, ms]); } } });
+    const edit: Edit = { x: 1, y: 2, z: 3, op: 'set', value: 0, expect: STONE << 8, looseFluid: true };
+    for (const out of outs) expect(await post([edit], 7)).toBe(out);
+    expect(posted).toEqual(outs.map(() => [[edit], 7]));
+    expect(shown).toEqual([['Can\'t edit here: the world is regenerating', 4_000]]);
+  });
+
+  test('a break, a place, a pour and a take in a column that an Apply regenerates each show that notice once, post nothing and leave the hotbar; not loaded, nothing shows; open, each is posted', async () => {
+    // The page's own wiring: the click queue, the bucket's post, the clicks' post, the action post and the edit path.
+    let state: 0 | 1 | 2 = 2;
+    let water = false;
+    const sent: Edit[] = [];
+    const steps: unknown[] = [];
+    const shown: Array<[string, number]> = [];
+    const notices = { show: (text: string, ms: number) => { shown.push([text, ms]); }, hide: () => {} };
+    const coordinator = { editState: () => state, simPin: () => {}, simUnpin: () => {}, markEdited: () => {} };
+    const sim = { failed: false, edits: (edits: readonly Edit[]) => { sent.push(...edits); return new Promise<EditedMsg>(() => {}); } };
+    const path = createEditPath({ sim, coordinator, latency: createEditLatency(), now: () => 0, notices });
+    const hotbar = createHotbar(null);
+    const post = createBucketPost({
+      hotbar, action: createClickPost({ post: createActionPost({ post: path.post, record: (s) => { steps.push(s); } }), notices }), stopRepeat: () => {},
+    });
+    const fly = { x: 0.5, y: 72.5, z: 0.5, yaw: 0, pitch: -90, mode: 'fly' as const };
+    const read = {
+      blockAt: (x: number, y: number, z: number) => (x === 0 && y === 68 && z === 0 ? STONE : AIR),
+      fluidAt: (x: number, y: number, z: number) => (water && x === 0 && y === 69 && z === 0 ? WATER_SOURCE : 0),
+    };
+    const clicks = createClickQueue({ post, hotbar, fly, walk: createWalkState(), editable: placeEditable(coordinator) });
+    const aim = createAim({ fly, world: { origin: { x: 0, y: 0, z: 0 }, setOutline: () => {}, hideOutline: () => {} } as never, locked: () => true, hud: true, clicks });
+    const STONES: Slot = { type: 'stone', pinned: {} };
+    const actions: ReadonlyArray<readonly [what: string, button: 0 | 2, slot: Slot, water: boolean]> = [
+      ['a break', 0, STONES, false], ['a place', 2, STONES, false], ['a palette bucket\'s pour', 2, { fluid: 'water' }, false],
+      ['a filled bucket\'s pour', 2, { fluid: 'lava', once: true }, false], ['a take', 2, { tool: 'emptyBucket' }, true],
+    ];
+    const NOTICE = ['Can\'t edit here: the world is regenerating', 4_000];
+    for (const [now, notice, posts] of [[2, [NOTICE], 0], [1, [], 0], [0, [], 1]] as const) {
+      state = now;
+      for (const [i, [what, button, slot, wet]] of actions.entries()) {
+        // A slot of its own: a take or a filled bucket's pour without a reply holds its slot.
+        hotbar.select(i);
+        hotbar.set(i, slot);
+        water = wet;
+        shown.length = sent.length = 0;
+        clicks.push(button);
+        aim.aim(read, false);
+        await flushMicrotasks();
+        expect([shown, sent.length, hotbar.slots[i]], `${what}, editState ${now}`).toEqual([notice, posts, slot]);
+      }
+    }
+    expect(steps).toEqual([]);
+    expect(src()).toContain('editable: placeEditable(coordinator),');
   });
 
   test('a hook edit (`WiTest.edit`) then Ctrl+Z posts the revert', async () => {
@@ -3233,11 +3417,11 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     const p = loadParams(record());
     expect(p.ok && o.session.state.params).toEqual(p.ok ? p.value : null);
     expect(hex64(genKey([1, 2], stageHashes(o.session.state.params)))).toBe(key);
-    expect(o.load).toEqual({ db: 'wi10', worldId: ID, flushSeq: 4, genKey: key, updated: 9_000, stateTable: todayStateTable(), rewrite: { world: currentSchema(record()), history: null }, fluidSim: false });
+    expect(o.load).toEqual({ db: 'wi10', worldId: ID, flushSeq: 4, genKey: key, updated: 9_000, stateTable: todayStateTable(), rewrite: { world: currentSchema(record()), history: null }, fluidSim: false, lavaSim: false });
     // The fixture is at schema 2: the open writes it at 7 (SP7e spec §12.1).
     expect(o.load.rewrite!.world.schemaVersion).toBe(7);
-    // A record without `fluidSim` is an old save's (SP7c D38): the kept record carries it from the open.
-    expect(o.kept).toEqual({ ...currentSchema(record()), fluidSim: 1 });
+    // A record without `fluidSim` and `lavaSim` is an old save's (SP7c D38, SP7e §12.3): the kept record carries both from the open.
+    expect(o.kept).toEqual({ ...currentSchema(record()), fluidSim: 1, lavaSim: 1 });
     expect(o.notices).toEqual([]);
     // The opened world holds its lock until the page releases it (§3.5).
     await jobs();
@@ -3274,7 +3458,7 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     if (!r.ok) return;
     const { kept, load } = r.opened;
     expect(kept.stateTable).toEqual(todayStateTable());
-    expect(kept).toEqual({ ...currentSchema(record()), stateTable: todayStateTable(), fluidSim: 1 });
+    expect(kept).toEqual({ ...currentSchema(record()), stateTable: todayStateTable(), fluidSim: 1, lavaSim: 1 });
     // The sim reads the stored ids through the stored table and writes today's record and the remapped history (D22).
     expect(load.stateTable).toEqual(permuted());
     // The history as a whole write (SP5c spec §5): every step under the id the page keeps for it, all stored by the rewrite.
@@ -3290,14 +3474,14 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     const today = currentSchema(record());
     const equal = openRequest('db', today, state, history);
     expect(equal.load.rewrite).toBeNull();
-    expect(equal.kept).toEqual({ ...today, fluidSim: 1 });
+    expect(equal.kept).toEqual({ ...today, fluidSim: 1, lavaSim: 1 });
     // A prefix rewrite writes `worlds` alone: it keeps the stored `fluidSim` (none), which the next flush writes with
     // the migrated entries (SP7c D38); a non-prefix one re-encodes every column, migrated, in the same transaction.
     const prefix = openRequest('db', record({ stateTable: todayStateTable().slice(0, -1) }), state, history);
     expect(prefix.load.rewrite).toEqual({ world: today, history: null });
-    expect(prefix.kept).toEqual({ ...today, fluidSim: 1 });
+    expect(prefix.kept).toEqual({ ...today, fluidSim: 1, lavaSim: 1 });
     const other = openRequest('db', record({ stateTable: permuted() }), state, history);
-    expect(other.load.rewrite).toEqual({ world: { ...today, fluidSim: 1 }, history: { ...history, steps: [] } });
+    expect(other.load.rewrite).toEqual({ world: { ...today, fluidSim: 1, lavaSim: 1 }, history: { ...history, steps: [] } });
     expect(other.load).toMatchObject({ db: 'db', worldId: ID, flushSeq: 2, updated: 5, genKey: key, stateTable: permuted() });
     // The fixture's schema 2 params through every step (SP7e spec §12.1).
     const m = migrate(record().params, record().schemaVersion);
@@ -3358,9 +3542,27 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     expect([old.load.fluidSim, old.kept.fluidSim]).toEqual([false, 1]);
     const marked = openRequest('db', record({ fluidSim: 1 }), state, history);
     expect([marked.load.fluidSim, marked.kept.fluidSim]).toEqual([true, 1]);
-    expect(marked.kept).toEqual(currentSchema(record({ fluidSim: 1 })));
+    expect(marked.kept).toEqual({ ...currentSchema(record({ fluidSim: 1 })), lavaSim: 1 });
     // A prefix rewrite of a marked world keeps its mark.
     expect(openRequest('db', record({ fluidSim: 1, stateTable: todayStateTable().slice(0, -1) }), state, history).load.rewrite?.world).toEqual(currentSchema(record({ fluidSim: 1 })));
+  });
+
+  test('`openRequest` of a record without `lavaSim`: `load.lavaSim` false, the kept record 1, and a rewrite of `worlds` alone does not carry it; with it, true (SP7e §12.3)', () => {
+    const state = { ...newState(ID, STATE_BOUNDS), flushSeq: 2, updated: 5 };
+    const history: HistoryRecord = { worldId: ID, done: [], undone: [] };
+    // A world SP7f saved: at the number 6, and with a prefix of today's table.
+    for (const stored of [record({ schemaVersion: 6, fluidSim: 1 }), record({ fluidSim: 1, stateTable: todayStateTable().slice(0, -1) })]) {
+      const { load, kept } = openRequest('db', stored, state, history);
+      expect([load.fluidSim, load.lavaSim, kept.fluidSim, kept.lavaSim]).toEqual([true, false, 1, 1]);
+      expect(load.rewrite!.world.fluidSim).toBe(1);
+      expect('lavaSim' in load.rewrite!.world, 'a tab closed before the first flush migrates again').toBe(false);
+      expect(openRequest('db', load.rewrite!.world, state, history).load.lavaSim).toBe(false);
+    }
+    // Another table: every column is re-encoded, migrated, in the rewrite's transaction, so its record carries it.
+    expect(openRequest('db', record({ fluidSim: 1, stateTable: permuted() }), state, history).load.rewrite!.world.lavaSim).toBe(1);
+    const marked = openRequest('db', currentSchema(record({ fluidSim: 1, lavaSim: 1 })), state, history);
+    expect([marked.load.lavaSim, marked.load.rewrite]).toEqual([true, null]);
+    expect(marked.kept).toEqual(currentSchema(record({ fluidSim: 1, lavaSim: 1 })));
   });
 
   test('an old save\'s history values gain bit 7 and its `stored` set is empty; an old bucket step (`after` `0x90` now) still undoes against the migrated entry (SP7c §6.5, §8.2, D38)', async () => {
@@ -3413,18 +3615,18 @@ describe('opening a saved world (SP5b spec §3.4 steps 2-3, D14, D22)', () => {
     o.lock.release();
   });
 
-  test('a new world\'s record carries `fluidSim: 1` (SP7c §8.2, D38)', async () => {
+  test('a new world\'s record carries `fluidSim: 1` and `lavaSim: 1` (SP7c §8.2, D38; SP7e §12.3)', async () => {
     const session = openMapSession(DEFAULT_MAP_STATE, random);
     const w = newWorldRecord('n1', 'New', session.state, 1);
-    expect(w.fluidSim).toBe(1);
+    expect([w.fluidSim, w.lavaSim]).toEqual([1, 1]);
     expect(parseWorldRecord(w)).toEqual({ ok: true, world: w });
-    // Opened, it is never migrated: its `load` carries `fluidSim` true and the kept record is the record.
+    // Opened, it is never migrated: its `load` carries both true and the kept record is the record.
     const kv = createMemoryKV();
     expect((await createSaves(kv).create(w, newState('n1', STATE_BOUNDS))).status).toBe('complete');
     const r = await openSavedWorld({ locks: free.locks, open: () => Promise.resolve(kv), db: 'wi10', id: 'n1', bounds: STATE_BOUNDS, random });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect([r.opened.load.fluidSim, r.opened.kept]).toEqual([true, w]);
+    expect([r.opened.load.fluidSim, r.opened.load.lavaSim, r.opened.kept]).toEqual([true, true, w]);
     r.opened.lock.release();
     // The enter bench's world is a `newWorldRecord` too (the menu's Create: `worldsMenu.test.ts`).
     expect(readFileSync(new URL('../../src/ui/world/bench.ts', import.meta.url), 'utf8')).toContain('newWorldRecord(crypto.randomUUID(), \'Enter bench\', session, Date.now())');
@@ -3461,16 +3663,17 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
   const todayHash = hex64(paramsHash(loaded));
   const STALE = 'ffffffffffffffff';
   const ID = 'w1';
-  /** A world SP7c saved (`fluidSim: 1`), so the older-generator cases see no old-save migration (SP7c D38). */
+  /** A world with both fluid fields, so the older-generator cases see no old-save migration (SP7c D38, SP7e §12.3). */
   const record = (over: Partial<WorldRecord> = {}): WorldRecord => ({
     id: ID, name: 'My world', seedText: 'hello', seed: [1, 2], profile: 'default', params: fixture().params,
     schemaVersion: fixture().schemaVersion, paramsHash: '0123456789abcdef', generatorVersion: 4, genKey: STALE,
-    stateTable: todayStateTable(), created: 1_000, backupOf: null, fluidSim: 1, ...over,
+    stateTable: todayStateTable(), created: 1_000, backupOf: null, fluidSim: 1, lavaSim: 1, ...over,
   });
-  /** The same world saved before SP7c: no `fluidSim`. */
+  /** The same world saved before SP7c: neither field. */
   const oldRecord = (over: Partial<WorldRecord> = {}): WorldRecord => {
     const r = record(over);
     delete r.fluidSim;
+    delete r.lavaSim;
     return r;
   };
   const locks: LockManagerLike = { request: (_name, _o, cb) => Promise.resolve().then(() => cb({})) };
@@ -3480,7 +3683,7 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
    * The saved world's page from the open to the reveal, as `run()` composes it: `openSavedWorld` over a MemoryKV holding
    * `world`, the sim (the real handler, in process) loaded, `openOlderGenerator` with today's genKey as the first
    * configure's `ReadyMsg` carries it, the autosave (its timer's tick driven by the test), and `revealOlderGenerator`;
-   * an old save's (no `fluidSim`) `record` after the load and its change at the reveal (SP7c D38). `cols` are stored
+   * an old save's (no `fluidSim` or no `lavaSim`) `record` after the load and its change at the reveal. `cols` are stored
    * as the world's `diffs` first, and `history`'s steps one by one (wi10 v2). `types` lists every message the sim receives.
    */
   async function openPage(world: WorldRecord, cols: ReadonlyArray<readonly [key: number, bytes: Uint8Array]> = [], history: HistoryRecord | null = null) {
@@ -3503,7 +3706,7 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
     }, () => 0), { onFailure: (e) => { failures.push(e); } });
     expect((await sim.load(opened.load)).type).toBe('loaded');
     const generator = openOlderGenerator({ kept: opened.kept, readyGenKey: today, sim });
-    if (!opened.load.fluidSim && !generator.older) sim.record(generator.kept);
+    if ((!opened.load.fluidSim || !opened.load.lavaSim) && !generator.older) sim.record(generator.kept);
     const results: FlushedMsg[] = [];
     const autosave = createPageAutosave({
       worldId: ID,
@@ -3532,7 +3735,7 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
     });
     const shown: Array<[string, unknown]> = [];
     revealOlderGenerator(generator, { notices: { show: (text, o) => { shown.push([text, o]); } }, autosave });
-    if (!opened.load.fluidSim) autosave.markChanged();
+    if (!opened.load.fluidSim || !opened.load.lavaSim) autosave.markChanged();
     return {
       kv, opened, generator, autosave, results, shown, types, failures,
       close() {
@@ -3612,8 +3815,8 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
     expect(src).toMatch(/const firstReady = await workers\.configure\(session\.state\.seedText, session\.state\.params\);\n\s+await simAttached;\n\s+if \(state !== 'loading'\) return;\n(\s+\/\/.*\n)+\s+const generator = saved === null \? null : openOlderGenerator\(\{ kept: saved\.kept, readyGenKey: firstReady\.genKey, sim: simClient! \}\);/);
     expect(src).toMatch(/teardown\.push\(worldLock!\.onRelease\(\(\) => a\.dispose\(\)\)\);\n(\s+\/\/.*\n)*\s+revealOlderGenerator\(generator!, \{ notices, autosave: a \}\);/);
     // An old save (SP7c D38): its record right after the generator check, its change right after the notice's.
-    expect(src).toMatch(/openOlderGenerator\(\{ kept: saved\.kept, readyGenKey: firstReady\.genKey, sim: simClient! \}\);\n(\s+\/\/.*\n)+\s+if \(saved !== null && !saved\.load\.fluidSim && !generator!\.older\) simClient!\.record\(generator!\.kept\);/);
-    expect(src).toMatch(/revealOlderGenerator\(generator!, \{ notices, autosave: a \}\);\n(\s+\/\/.*\n)+\s+if \(!opened\.load\.fluidSim\) a\.markChanged\(\);/);
+    expect(src).toMatch(/openOlderGenerator\(\{ kept: saved\.kept, readyGenKey: firstReady\.genKey, sim: simClient! \}\);\n(\s+\/\/.*\n)+\s+if \(saved !== null && \(!saved\.load\.fluidSim \|\| !saved\.load\.lavaSim\) && !generator!\.older\) simClient!\.record\(generator!\.kept\);/);
+    expect(src).toMatch(/revealOlderGenerator\(generator!, \{ notices, autosave: a \}\);\n(\s+\/\/.*\n)+\s+if \(!opened\.load\.fluidSim \|\| !opened\.load\.lavaSim\) a\.markChanged\(\);/);
     // Its migrated history owed to the first flush (D38).
     expect(src).toMatch(/historyIds: opened\.historyIds,\n(\s+\/\/.*\n)*\s+historyOwed: opened\.historyOwed,\n\s+sim: simClient!,/);
   });
@@ -3634,11 +3837,37 @@ describe('a world from an older generator (SP5b spec §3.4 step 4, §3.6, D8)', 
     const stores = write.mock.calls[0]![0].map((op) => `${op.op} ${op.store}`);
     expect(stores).toContain('put worlds');
     expect(stores).toContain('put diffs');
-    expect(p.kv.dump('worlds')).toEqual([[ID, { ...world, fluidSim: 1 }]]);
+    expect(p.kv.dump('worlds')).toEqual([[ID, { ...world, fluidSim: 1, lavaSim: 1 }]]);
     const [[, bytes]] = p.kv.dump('diffs') as Array<[unknown, Uint8Array]>;
     expect([...decodeColumnDiff(bytes!, todayStateTable().length).diff.value]).toEqual([bucket | FLUID_FINITE]);
     expect(p.shown, 'no older-generator notice').toEqual([]);
     p.close();
+  });
+
+  test('a save without `lavaSim` alone: one `record` with it after the load, and the first tick\'s one transaction holds it, the small lava and the history, owed with no edit; reopened, nothing is left to do (SP7e §12.3)', async () => {
+    const [x, y, z] = [3, 70, 5];
+    const small = LAVA_SOURCE | FLUID_FINITE;
+    const entry = { sy: Uint8Array.of((y + 64) >> 4), idx: Uint16Array.of((((y + 64) & 15) << 8) | ((z & 15) << 4) | (x & 15)), value: Uint32Array.of(LAVA_SOURCE) };
+    const world = currentSchema(record({ genKey: today, generatorVersion: GENERATOR_VERSION }));
+    delete world.lavaSim;
+    const stored: HistoryRecord = { worldId: ID, done: [{ edits: [{ x, y, z, before: NO_VALUE, after: LAVA_SOURCE }], tool: 'paste' }], undone: [] };
+    const p = await openPage(world, [[colKey(0, 0), encodeColumnDiff(entry, [0, 0])]], stored);
+    expect([p.opened.load.fluidSim, p.opened.load.lavaSim, p.opened.historyOwed, p.generator.older]).toEqual([true, false, true, false]);
+    await vi.waitFor(() => expect(p.types.filter((t) => t === 'record')).toEqual(['record']));
+    expect(p.kv.dump('worlds')).toEqual([[ID, world]]);
+    const write = vi.spyOn(p.kv, 'write');
+    await p.autosave.tick();
+    await vi.waitFor(() => expect(p.results.map((r) => r.ok)).toEqual([true]));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(p.kv.dump('worlds')).toEqual([[ID, { ...world, lavaSim: 1 }]]);
+    const [[, bytes]] = p.kv.dump('diffs') as Array<[unknown, Uint8Array]>;
+    expect([...decodeColumnDiff(bytes!, todayStateTable().length).diff.value]).toEqual([small]);
+    expect(p.kv.dump('historySteps')).toEqual([[[ID, 0], { edits: [{ x, y, z, before: NO_VALUE, after: small }], tool: 'paste' }]]);
+    p.close();
+    const r = await openSavedWorld({ locks, open: () => Promise.resolve(p.kv), db: 'wi10', id: ID, bounds: STATE_BOUNDS, random: () => [7, 7] });
+    if (!r.ok) throw new Error('not reopened');
+    expect([r.opened.load.lavaSim, r.opened.historyOwed, r.opened.load.rewrite]).toEqual([true, false, null]);
+    r.opened.lock.release();
   });
 
   test('an old save\'s migrated history is written by the first tick with no edit, beside `fluidSim: 1` and the migrated entries; reopened, the old bucket step undoes and redoes against the entry (SP7c §6.5, §8.2, D38)', async () => {
@@ -5418,28 +5647,28 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
    * whose `copy` reads it and whose `edits` apply a batch all or nothing (`'changed'` at the first `expect` that differs,
    * each edit's entry before and after as the sim's `prev` and `next`, a set equal to the generated value leaving no
    * entry), the real edit path with its gate over `st.editState`, the real block history and `createActionPost`, and the
-   * real clipboard store over a `MemoryKV` (its `write` spied).
+   * real clipboard store over a `MemoryKV` (its `write` spied). `lava` names voxels ("x,y,z") generated as endless lava.
    */
-  function cutRig(o: { writeDelayMs?: number } = {}) {
+  function cutRig(o: { writeDelayMs?: number; lava?: readonly string[] } = {}) {
     const tool = createSelectTool();
     const shown: Array<[string, number]> = [];
     const notices = { show: (text: string, ms: number) => { shown.push([text, ms]); }, hide: () => {} };
     const st = {
       editState: 0 as 0 | 1 | 2,
-      refuse: null as 'changed' | 'full' | 'noProto' | 'unloaded' | null,
+      refuse: null as 'changed' | 'full' | 'noProto' | 'unloaded' | 'regenerating' | null,
       failEdits: false,
       unloadedCopy: false,
       /** The sim gives every cell its generated value back, as a cut of a spring's own voxel (SP7e spec §6.4). */
       givesBack: false,
     };
-    const gen = (_x: number, y: number, _z: number): number => (y <= 60 ? val(STONE) : val(AIR));
     const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
+    const gen = (x: number, y: number, z: number): number => o.lava?.includes(key(x, y, z)) === true ? val(AIR, LAVA_SOURCE) : y <= 60 ? val(STONE) : val(AIR);
     const entries = new Map<string, number>([[key(0, 60, 0), val(AIR)], [key(1, 61, 1), LADDER_WATER], [key(2, 61, 3), val(GLASS)]]);
     const valueAt = (x: number, y: number, z: number): number => entries.get(key(x, y, z)) ?? gen(x, y, z);
-    const read = (b: CutBox): Uint32Array => {
+    const read = (b: CutBox, at = valueAt): Uint32Array => {
       const v = new Uint32Array(b.w * b.h * b.d);
       let i = 0;
-      for (let y = 0; y < b.h; y++) for (let z = 0; z < b.d; z++) for (let x = 0; x < b.w; x++) v[i++] = valueAt(b.x0 + x, b.y0 + y, b.z0 + z);
+      for (let y = 0; y < b.h; y++) for (let z = 0; z < b.d; z++) for (let x = 0; x < b.w; x++) v[i++] = at(b.x0 + x, b.y0 + y, b.z0 + z);
       return v;
     };
     const copies: CutBox[] = [];
@@ -5452,11 +5681,11 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
     });
     const sim = {
       failed: false,
-      copy: (b: CutBox, _gen: boolean): Promise<CopiedMsg> => {
+      copy: (b: CutBox, generated: boolean): Promise<CopiedMsg> => {
         copies.push({ x0: b.x0, y0: b.y0, z0: b.z0, w: b.w, h: b.h, d: b.d });
         return Promise.resolve(st.unloadedCopy
           ? { type: 'copied', id: copies.length, values: null, generated: null, why: 'unloaded' }
-          : { type: 'copied', id: copies.length, values: read(b), generated: null, why: null });
+          : { type: 'copied', id: copies.length, values: read(b), generated: generated ? read(b, gen) : null, why: null });
       },
       edits: (e: readonly Edit[]): Promise<EditedMsg> => {
         posted.push([...e]);
@@ -5517,7 +5746,7 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
       tool.mark(0, a);
       tool.mark(2, b);
     };
-    return { tool, actions, shown, st, entries, key, valueAt, copies, posted, tools, blockHistory, kv, clipboard, writes, stored, cells, select };
+    return { tool, actions, click: recording, shown, st, entries, key, valueAt, copies, posted, tools, blockHistory, kv, clipboard, writes, stored, cells, select };
   }
 
   /** Real timers: lets every pending promise and zero-delay timer run. */
@@ -5638,6 +5867,34 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
     expect([r.blockHistory.size, r.blockHistory.version]).toEqual([0, 0]);
   });
 
+  test('a cut that gives everything back: the notice says Cut, the history and its version do not move, and the next undo takes the step before', async () => {
+    const r = cutRig({ lava: ['20,50,20', '21,50,20'] });
+    // One click's step, elsewhere.
+    expect((await r.click([{ x: 9, y: 61, z: 9, op: 'set', value: val(GLASS), expect: val(AIR), looseFluid: true }])).ok).toBe(true);
+    const version = r.blockHistory.version;
+    expect(r.blockHistory.size).toBe(1);
+    r.st.givesBack = true;
+    r.select({ x: 20, y: 50, z: 20 }, { x: 21, y: 50, z: 20 });
+    await r.actions.cut();
+    expect(r.shown).toEqual([['Cut 2 × 1 × 1', 1_500]]);
+    expect(r.posted[1]!.map((e) => [e.x, e.value, e.expect, e.still, e.tool])).toEqual([[20, 0, val(AIR, LAVA_SOURCE), true, true], [21, 0, val(AIR, LAVA_SOURCE), true, true]]);
+    expect([r.blockHistory.size, r.blockHistory.version]).toEqual([1, version]);
+    r.st.givesBack = false;
+    r.blockHistory.undo();
+    await jobs();
+    expect(r.posted[2]).toEqual([{ x: 9, y: 61, z: 9, op: 'revert', value: 0, expect: val(GLASS) }]);
+    expect([r.blockHistory.size, r.valueAt(9, 61, 9)]).toEqual([0, val(AIR)]);
+  });
+
+  test('a cut sends the dry cells generated as endless lava, and the clipboard holds what was there (SP7e spec §6.4)', async () => {
+    const r = cutRig({ lava: ['20,50,20', '21,50,20'] });
+    r.entries.set('20,50,20', val(AIR));
+    r.select({ x: 20, y: 50, z: 20 }, { x: 21, y: 50, z: 20 });
+    await r.actions.cut();
+    expect(r.posted[0]!.map((e) => [e.x, e.expect])).toEqual([[20, val(AIR)], [21, val(AIR, LAVA_SOURCE)]]);
+    expect(await r.stored()).toEqual({ w: 2, h: 1, d: 1, values: [val(AIR), val(AIR, LAVA_SOURCE)] });
+  });
+
   test('a sim `\'changed\'` after the write: the clipboard holds the selection, every cell unchanged, `Can\'t cut: the blocks changed; try again`', async () => {
     vi.useFakeTimers();
     const r = cutRig({ writeDelayMs: 200 });
@@ -5684,10 +5941,11 @@ describe('the selection tool in the page II: Ctrl+X (SP5c spec §2.2, §10.5; D6
     expect(r.valueAt(1, 61, 1)).toBe(LADDER_WATER);
   });
 
-  test('the sim\'s other refusals after the write: `\'unloaded\'` and `\'noProto\'` read `Can\'t cut: part of it is not loaded`, `\'full\'` only the edit path\'s notice, the sim\'s failure nothing; each leaves the clipboard holding the selection and every cell unchanged', async () => {
+  test('the sim\'s other refusals after the write: `\'unloaded\'` and `\'noProto\'` read `Can\'t cut: part of it is not loaded`, `\'regenerating\'` `Can\'t cut: the world is regenerating` (SP7e spec §6.4), `\'full\'` only the edit path\'s notice, the sim\'s failure nothing; each leaves the clipboard holding the selection and every cell unchanged', async () => {
     const cases: Array<[string, (r: ReturnType<typeof cutRig>) => void, Array<[string, number]>]> = [
       ['unloaded', (r) => { r.st.refuse = 'unloaded'; }, [['Can\'t cut: part of it is not loaded', 4_000]]],
       ['noProto', (r) => { r.st.refuse = 'noProto'; }, [['Can\'t cut: part of it is not loaded', 4_000]]],
+      ['regenerating', (r) => { r.st.refuse = 'regenerating'; }, [['Can\'t cut: the world is regenerating', 4_000]]],
       ['full', (r) => { r.st.refuse = 'full'; }, [[EDIT_FULL_NOTICE, 4_000]]],
       ['failed', (r) => { r.st.failEdits = true; }, []],
     ];

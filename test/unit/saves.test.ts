@@ -23,7 +23,7 @@ import { CLIPBOARD_KEY, clipboardOps, encodeClipboard } from '../../src/persist/
 import { createMemoryKV } from '../../src/persist/memory';
 import {
   assembleHistory, backupName, copyOps, createSaves, createStepIds, currentSchema, DEFAULT_SPEED, DEFAULT_T, exportFileName, flushOps, HISTORY_STEPS, historyOps,
-  loadParams, MAX_HISTORY_EDITS, MAX_NAME, MAX_PLACES, migrateHistoryFluid, newState, newWorldName, NO_VALUE, normalizeHistory, normalizeState, olderGenerator, openSaves,
+  loadParams, MAX_HISTORY_EDITS, MAX_NAME, MAX_PLACES, migrateFluidValue, migrateHistoryFluid, newState, newWorldName, NO_VALUE, normalizeHistory, normalizeState, olderGenerator, openSaves,
   parseWorldRecord, remapDiff, remapOf, remapValue, STEP_ID_LIMIT, tableRelation, todayStateTable, wholeWrite, writeRecord, type HistoryEdit, type HistoryRecord,
   type StateBounds, type StateRecord, type WorldRecord,
 } from '../../src/persist/saves';
@@ -32,7 +32,7 @@ import { normalizeHotbar } from '../../src/player/hotbar';
 import { NO_ENTRY } from '../../src/sim/diffStore';
 import { Y_MAX, Y_MIN } from '../../src/ui/world/query';
 import { REGISTRY } from '../../src/world/blocks';
-import { LAVA_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, LAVA_SOURCE, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, STONE } from '../../src/world/blocks/index';
 import { gv8DensityTrees, gv8SurfaceTrees, type Gv8DensityKind } from '../harness/gv8Trees';
 import { gv9SurfaceTrees } from '../harness/gv9Trees';
@@ -457,6 +457,15 @@ describe('parseWorldRecord', () => {
     }
   });
 
+  test('`parseWorldRecord` keeps `lavaSim: 1`, drops `lavaSim: 2` and `\'1\'` (SP7e §12.2)', () => {
+    expect(parseWorldRecord({ ...good(), fluidSim: 1, lavaSim: 1 })).toEqual({ ok: true, world: { ...good(), fluidSim: 1, lavaSim: 1 } });
+    for (const v of [2, '1']) {
+      const r = parseWorldRecord({ ...good(), fluidSim: 1, lavaSim: v });
+      expect(r, JSON.stringify(v)).toEqual({ ok: true, world: { ...good(), fluidSim: 1 } });
+      expect(r.ok && 'lavaSim' in r.world).toBe(false);
+    }
+  });
+
   const wrong: [field: keyof WorldRecord, value: unknown][] = [
     ['id', 7], ['name', null], ['seedText', 1], ['seed', [1]], ['seed', [1, 2 ** 32]], ['seed', [1.5, 2]], ['profile', 'nope'],
     ['params', []], ['params', 'x'], ['schemaVersion', 1.5], ['paramsHash', '0123456789ABCDEF'], ['paramsHash', 'abc'],
@@ -487,6 +496,29 @@ describe('migrateHistoryFluid (SP7c §6.5, §8.2, D38)', () => {
     expect(out[1], 'a step with nothing to migrate is returned as it is').toBe(steps[1]);
     // Idempotent: a second pass changes nothing.
     expect(migrateHistoryFluid(out)).toEqual(out);
+  });
+});
+
+describe('lava placed in older worlds (SP7e §12.3)', () => {
+  test('migrateFluidValue on lava: bit 7 is added once, and only to lava (S §12.3)', () => {
+    const lava = LAVA_SOURCE;                                  // AIR << 8 is 0
+    expect(migrateFluidValue(lava, FLUID_LAVA)).toBe(lava | FLUID_FINITE);
+    expect(migrateFluidValue(lava | FLUID_FINITE, FLUID_LAVA)).toBe(lava | FLUID_FINITE);
+    for (const v of [NO_VALUE, WATER_SOURCE, STONE << 8]) expect(migrateFluidValue(v, FLUID_LAVA)).toBe(v);
+    expect(migrateFluidValue(lava)).toBe(lava);                // water's pass leaves lava alone
+  });
+
+  test('`migrateHistoryFluid` on lava changes `before` and `after`, keeps `tool`, and returns an untouched step as the same object', () => {
+    const small = LAVA_SOURCE | FLUID_FINITE;
+    const cut = { edits: [edit({ before: LAVA_SOURCE, after: AIR << 8 })], tool: 'cut' as const };
+    const placed = { edits: [edit({ after: LAVA_SOURCE })] };
+    const water = { edits: [edit({ before: WATER_SOURCE, after: small })], tool: 'paste' as const };
+    const steps = [cut, placed, water];
+    const before = structuredClone(steps);
+    const out = migrateHistoryFluid(steps, FLUID_LAVA);
+    expect(out).toStrictEqual([{ edits: [edit({ before: small, after: AIR << 8 })], tool: 'cut' }, { edits: [edit({ after: small })] }, water]);
+    expect(out[2]).toBe(water);
+    expect(steps, 'the input is not mutated').toEqual(before);
   });
 });
 

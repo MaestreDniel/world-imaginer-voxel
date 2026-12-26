@@ -1765,14 +1765,18 @@ describe('moving water takes torches out (SP7e spec §6.5)', () => {
   });
 
   test('every fluid the sim writes goes through withFluid (SP7e spec §6.5)', () => {
+    /** A line of code that puts a fluid byte into a value: `s << 8 | b` or `v & ~0xFF | b`, with or without parentheses. */
+    const byHand = (line: string): boolean => /<< 8\)?\s*\|(?!\|)|& ~(?:0xFF|255)\)?\s*\|(?!\|)/i.test(line);
+    for (const form of ['(s << 8) | b', 's << 8 | b', '(v & ~0xFF) | b', 'v & ~0xff | b', '(v & ~255) | b']) expect(byHand(form), form).toBe(true);
+    for (const form of ['s << 8', 'v & ~0xFF', '(v & 0xFF) | b', 'v >>> 8 | b']) expect(byHand(form), form).toBe(false);
     const bad: string[] = [];
     // These three read values or apply an edit's own; every other file of src/sim writes only through the helper.
     const READERS = new Set(['edits.ts', 'permanence.ts', 'simAccess.ts']);
     for (const f of readdirSync('src/sim')) {
       if (READERS.has(f)) continue;
       readFileSync(`src/sim/${f}`, 'utf8').split('\n').forEach((line, i) => {
-        const code = line.replace(/\/\/.*$/, '');
-        if (/^\s*\*/.test(code) || !/<< 8\)\s*\|/.test(code)) return;
+        const code = line.replace(/\/\*.*?(\*\/|$)/g, '').replace(/\/\/.*$/, '');
+        if (/^\s*\*/.test(code) || !byHand(code)) return;
         if (/& 15\)/.test(code)) return; // a voxel's index, not a value
         bad.push(`${f}:${i + 1}`);
       });

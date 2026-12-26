@@ -130,7 +130,7 @@ async function seedCorrupt(kv: KV, worldId: string, cx: number, cz: number): Pro
   expect((await kv.write([{ op: 'put', store: 'diffs', key: [worldId, colKey(cx, cz)], value: Uint8Array.of(9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) }])).status).toBe('complete');
 }
 const loadMsg = (id: number, worldId: string, o: Record<string, unknown> = {}) => ({
-  type: 'load', id, db: 'wi10-test', worldId, flushSeq: 4, genKey: hex64(GEN), updated: UPDATED, stateTable: todayStateTable(), rewrite: null, fluidSim: true, ...o,
+  type: 'load', id, db: 'wi10-test', worldId, flushSeq: 4, genKey: hex64(GEN), updated: UPDATED, stateTable: todayStateTable(), rewrite: null, fluidSim: true, lavaSim: true, ...o,
 });
 /** A handler over `kv` and the replies it posts, in order; `until(n)` waits for the n-th. */
 function over(kv: KV | (() => Promise<KV>), h?: SimHandler) {
@@ -3068,26 +3068,95 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       restore(p);
     });
 
+    /**
+     * The lowest untouched voxel generated as `air` holding the source `byte`, for which `ok` holds: in column C, else in
+     * the others of the 5 × 5 round it, the ones that take edits.
+     */
+    const standing = (byte: number, ok: (x: number, y: number, z: number) => boolean): [number, number, number] => {
+      const cols = [-2, -1, 0, 1, 2].flatMap((dz) => [-2, -1, 0, 1, 2].map((dx) => [dx, dz] as const));
+      for (const [dx, dz] of [[0, 0] as const, ...cols]) {
+        const [cx, cz] = [C[0] + dx, C[1] + dz];
+        const g = store.generated(cx, cz)!;
+        for (let y = -64; y < 320; y++) {
+          for (let z = 16 * cz; z < 16 * cz + 16; z++) {
+            for (let x = 16 * cx; x < 16 * cx + 16; x++) {
+              if (generatedAt(g, x, y, z) === val(AIR, byte) && valueAt(store, x, y, z) === val(AIR, byte) && ok(x, y, z)) return [x, y, z];
+            }
+          }
+        }
+      }
+      throw new Error(`no such source of byte ${byte} round C`);
+    };
+    /** Whether (x, y, z) is no spring's own voxel and one of its 6 neighbours, for which `ok` holds, is a like source. */
+    const besideLike = (x: number, y: number, z: number, ok: (x: number, y: number, z: number) => boolean = () => true): boolean => {
+      const own = generatedAt(store.generated(x >> 4, z >> 4)!, x, y, z);
+      const g = (vy: number): number => generatedAt(store.generated(x >> 4, z >> 4)!, x, vy, z);
+      if ([y - 1, y + 1].every((vy) => vy < -64 || FLUID_MODE[g(vy) >>> 8] === FLUID_MODE_BLOCK)) return false;
+      return ([[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]] as const)
+        .some(([dx, dy, dz]) => y + dy >= -64 && generatedAt(store.generated((x + dx) >> 4, (z + dz) >> 4)!, x + dx, y + dy, z + dz) === own && ok(x + dx, y + dy, z + dz));
+    };
+    /** A click's edit through `t` that leaves `value` at p, accepted or refused as `refused` says. */
+    const click = (t: ReturnType<typeof fresh>, p: [number, number, number], value: number, refused: string | null = null): EditedMsg => {
+      t.send(edits({ ...set(...p, value, valueAt(store, ...p)), looseFluid: true }));
+      const r = t.got.at(-1) as EditedMsg;
+      expect(r.refused, JSON.stringify(r)).toBe(refused);
+      return r;
+    };
+
+    test('a break beside endless lava in the Apply pause is refused regenerating, one far from lava is not', () => {
+      const t = fresh();
+      t.send(resume);
+      const LAVA = val(AIR, LAVA_SOURCE);
+      const p = standing(LAVA_SOURCE, besideLike);
+      click(t, p, val(STONE));
+      t.send({ type: 'simPause' });
+      const r = click(t, p, val(AIR), 'regenerating');
+      expect([[...r.prev], [...r.next], r.dirty.length, r.takenFluid, r.takenEighths]).toEqual([[val(STONE)], [val(STONE)], 0, 0, 0]);
+      expect(valueAt(store, ...p), 'nothing written').toBe(val(STONE));
+      // The ground at C's middle, far from any lava.
+      const [x, y, z] = spot(8, 8);
+      const ground: [number, number, number] = [x, y - 1, z];
+      const was = valueAt(store, ...ground);
+      click(t, ground, val(AIR));
+      expect(valueAt(store, ...ground)).toBe(val(AIR));
+      // The classes are read again after the resume: the same break is accepted.
+      t.send(resume);
+      click(t, p, val(AIR));
+      t.handler.stop();
+      putBack(ground, was);
+      if (valueAt(store, ...p) !== LAVA) putBack(p, LAVA);
+    });
+
+    test('a break of a permanent source that is no spring\'s own, after `simResume`: the sea and the endless lava beside it bring it back by the classifier\'s answer (SP7e spec §6.4)', () => {
+      const t = fresh();
+      t.send(resume);
+      const permanent = (x: number, y: number, z: number): boolean => t.perm.classOf(x, y, z) === CLASS_PERMANENT;
+      for (const byte of [WATER_SOURCE, LAVA_SOURCE]) {
+        const p = standing(byte, (x, y, z) => permanent(x, y, z) && besideLike(x, y, z, permanent));
+        click(t, p, val(STONE));
+        const r = click(t, p, val(AIR));
+        expect([valueAt(store, ...p), [...r.next]], `byte ${byte}`).toEqual([val(AIR, byte), [NO_ENTRY]]);
+      }
+      t.handler.stop();
+    });
+
+    test('an accepted take answers the fluid it took and its eighths (SP7e spec §7.7)', () => {
+      const t = fresh();
+      t.send(resume);
+      const p = standing(WATER_SOURCE, (x, y, z) => t.perm.classOf(x, y, z) === CLASS_FINITE);
+      t.send(edits({ ...set(...p, val(AIR), val(AIR, WATER_SOURCE)), looseFluid: true, bucket: 'take' }));
+      const r = t.got.at(-1) as EditedMsg;
+      expect([r.refused, r.takenFluid, r.takenEighths]).toEqual([null, FLUID_WATER, 8]);
+      expect(valueAt(store, ...p)).toBe(val(AIR));
+      t.handler.stop();
+      putBack(p, val(AIR, WATER_SOURCE));
+    });
+
     test('the empty bucket in the pause: a take on water joined to the sea and on a small body of water between `simPause` and `simResume` answers `permanent` and writes nothing (SP7e spec §12.4)', () => {
       const t = fresh();
       t.send(resume);
       const SOURCE = val(AIR, WATER_SOURCE);
-      /** The lowest generated source of class `cls` in the 3 × 3 columns round C, the ones that take edits. */
-      const source = (cls: number): [number, number, number] => {
-        for (let cz = C[1] - 1; cz <= C[1] + 1; cz++) {
-          for (let cx = C[0] - 1; cx <= C[0] + 1; cx++) {
-            const g = store.generated(cx, cz)!;
-            for (let y = -64; y < 320; y++) {
-              for (let z = 16 * cz; z < 16 * cz + 16; z++) {
-                for (let x = 16 * cx; x < 16 * cx + 16; x++) {
-                  if (generatedAt(g, x, y, z) === SOURCE && valueAt(store, x, y, z) === SOURCE && t.perm.classOf(x, y, z) === cls) return [x, y, z];
-                }
-              }
-            }
-          }
-        }
-        throw new Error(`no generated source of class ${cls} round C`);
-      };
+      const source = (cls: number): [number, number, number] => standing(WATER_SOURCE, (x, y, z) => t.perm.classOf(x, y, z) === cls);
       // The region holds no open sea and no surface lake: W is cave water joined to the sea (permanent, as the sea), L a
       // flooded cave's own small body (finite, as a small lake: with its class read, its take is accepted).
       const W = source(CLASS_PERMANENT);
@@ -3209,6 +3278,31 @@ describe('the sim\'s tick loop (SP7c §4.4, §5.1)', () => {
       expect(waterVolume(box), 'the volume after 2 water steps').toBe(5);
       t.handler.stop();
       write(box);
+    });
+
+    test('after it, 2 s of ticks write nothing', async () => {
+      const p = spot(8, 8);
+      const SMALL = val(AIR, LAVA_SOURCE | FLUID_FINITE);
+      const kv = createMemoryKV();
+      await seed(kv, 'wl4', [[...C, diffOf([[sectionOf(p[1]), idxOf(...p), val(AIR, LAVA_SOURCE)]])]]);
+      // The store as D builds it from the loaded (migrated) entry.
+      write([[...p, SMALL]]);
+      const t = fresh(kv);
+      t.send(resume);
+      await load(t, 'wl4', { lavaSim: false });
+      t.send({ type: 'diff', id: ++id, cx: C[0], cz: C[1] });
+      expect(entriesOf(t.got.pop() as DiffMsg), 'migrated').toEqual([[sectionOf(p[1]), idxOf(...p), SMALL]]);
+      t.send(view(++id));
+      expect([t.sim.pendingCount(), t.sim.parkedCount()], 'no ticks at load').toEqual([0, 0]);
+      const versions = (): number[] => [-1, 0, 1].flatMap((dz) => [-1, 0, 1].map((dx) => blockVersion(store, C[0] + dx, C[1] + dz)));
+      const vs = versions();
+      t.got.length = 0;
+      t.clock.advance(2000);
+      expect(t.ticked(), 'no ticked over 2 s').toEqual([]);
+      expect(versions(), 'nothing written').toEqual(vs);
+      expect(valueAt(store, ...p)).toBe(SMALL);
+      t.handler.stop();
+      write([[...p, val(AIR)]]);
     });
 
     test('dry until touched: an old save of a world with a dry pocket beside flooded cave water loads with no ticks and posts no `ticked` over 2 s of the fake clock; a block broken between them lets the water in: within 10 water steps a pocket voxel holds water', async () => {
@@ -3553,6 +3647,53 @@ describe('old saves at `load` (SP7c §8.2, D38)', () => {
     await twice.until(1);
     expect(entriesAt(twice.handler, 0, 0)).toEqual(entriesOf(MIGRATED));
     expect(await flushed(twice, 2, 'wo3')).toMatchObject({ ok: true, columns: 0 });
+  });
+
+  const SMALL_LAVA = val(AIR, LAVA_SOURCE | FLUID_FINITE);
+  /** `d` (`OLD` or `LAVA`) with its endless lava small. */
+  const lavaMigrated = (d: ColumnDiff): ColumnDiff => ({ ...d, value: d.value.map((v) => (v === val(AIR, LAVA_SOURCE) ? SMALL_LAVA : v)) });
+
+  test('a load with lavaSim false turns every lava entry without bit 7 into small lava, leaves water, and marks those columns dirty', async () => {
+    const kv = createMemoryKV();
+    const already = diffOf([[4, 10, SMALL_LAVA]]);
+    await seed(kv, 'wl1', [[0, 0, OLD], [1, 0, LAVA], [2, 0, diffOf([[0, 0, WATER]])], [3, 0, already]]);
+    const before = stored(kv, 'wl1');
+    const o = over(kv);
+    o.send(loadMsg(1, 'wl1', { lavaSim: false }));
+    await o.until(1);
+    expect(loadedOf(o.got[0]!).entries).toBe(5 + 2 + 1 + 1);
+    expect(entriesAt(o.handler, 0, 0)).toEqual(entriesOf(lavaMigrated(OLD)));
+    expect(entriesAt(o.handler, 1, 0)).toEqual([[4, 10, SMALL_LAVA], [4, 11, val(STONE)]]);
+    expect(entriesAt(o.handler, 2, 0)).toEqual([[0, 0, WATER]]);
+    expect(await flushed(o, 2, 'wl1')).toMatchObject({ ok: true, columns: 2 });
+    const after = stored(kv, 'wl1');
+    expect(entriesOf(decodeColumnDiff(after.get(colKey(0, 0))!, todayStateTable().length).diff)).toEqual(entriesOf(lavaMigrated(OLD)));
+    expect(entriesOf(decodeColumnDiff(after.get(colKey(1, 0))!, todayStateTable().length).diff)).toEqual(entriesOf(lavaMigrated(LAVA)));
+    for (const cx of [2, 3]) expect(after.get(colKey(cx, 0))).toEqual(before.get(colKey(cx, 0)));
+  });
+
+  test('with lavaSim true nothing changes and nothing is dirty', async () => {
+    const kv = createMemoryKV();
+    await seed(kv, 'wl2', [[0, 0, OLD], [1, 0, LAVA]]);
+    const before = stored(kv, 'wl2');
+    const o = over(kv);
+    o.send(loadMsg(1, 'wl2', { lavaSim: true }));
+    await o.until(1);
+    expect(entriesAt(o.handler, 0, 0)).toEqual(entriesOf(OLD));
+    expect(entriesAt(o.handler, 1, 0)).toEqual(entriesOf(LAVA));
+    expect(await flushed(o, 2, 'wl2')).toMatchObject({ ok: true, columns: 0 });
+    expect(stored(kv, 'wl2')).toEqual(before);
+  });
+
+  test('a load with neither field runs both steps', async () => {
+    const kv = createMemoryKV();
+    await seed(kv, 'wl3', [[0, 0, OLD], [1, 0, LAVA], [2, 0, diffOf([[0, 0, val(DIRT)]])]]);
+    const o = over(kv);
+    o.send(loadMsg(1, 'wl3', { fluidSim: false, lavaSim: false }));
+    await o.until(1);
+    expect(entriesAt(o.handler, 0, 0)).toEqual(entriesOf(lavaMigrated(MIGRATED)));
+    expect(entriesAt(o.handler, 1, 0)).toEqual(entriesOf(lavaMigrated(LAVA)));
+    expect(await flushed(o, 2, 'wl3')).toMatchObject({ ok: true, columns: 2 });
   });
 
   test('a non-prefix rewrite of an old save re-encodes its columns migrated, in the transaction that writes the record', async () => {

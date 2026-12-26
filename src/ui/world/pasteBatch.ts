@@ -6,10 +6,11 @@
  *   as copied.
  * - **Move** (§2.4): one pass over the union of the source and target boxes, one edit per voxel: a target cell takes the
  *   turned source value read at RMB (`srcNow`) where it differs, a source cell outside the target is `revert`ed where
- *   its generated value differs from its read value, or it holds fluid (SP7e spec §6.4): moved water leaves its place,
- *   as the sim writes a `still` `revert` without the generated water. A voxel appears once, so the sim's in-batch rule is
+ *   its generated value differs from its read value, or it holds fluid (SP7e spec §6.4): moved fluid leaves its place,
+ *   as the sim writes a `still` `revert` without the generated fluid. A voxel appears once, so the sim's in-batch rule is
  *   never needed.
- * - **Cut** (§2.2): every cell of the box whose value is not 0 becomes `{op: 'set', value: 0, expect: v}`.
+ * - **Cut** (§2.2): every cell of the box whose value is not 0, or that was generated as standing lava (SP7e spec §6.4),
+ *   becomes `{op: 'set', value: 0, expect: v}`.
  * - Every edit of the three carries `still: true` (SP7c spec §6.3): the sim writes the water or lava it sets as finite,
  *   which tells it from an undo's; it wakes the fluid near it as a click does (SP7e spec §6.1). And `tool: true`: the sim
  *   compares it by the table of its undo (`toolAccepts`), so fluid that moved since the read refuses nothing, and the
@@ -29,7 +30,7 @@ import { MIN_Y } from '../../core/constants';
 import { cellIntersects, type BodyBox } from '../../player/interaction';
 import { MAX_STEP_EDITS } from '../../sim/editLimits';
 import type { Edit } from '../../sim/edits';
-import { hasFluid } from '../../world/blocks/fluid';
+import { hasFluid, LAVA_SOURCE } from '../../world/blocks/fluid';
 import { COLLIDE } from '../../world/blocks/index';
 import { COLLIDE_NONE } from '../../world/blocks/kinds';
 import { turnedCell, turnedSize, type Clipboard } from './clipboard';
@@ -135,8 +136,8 @@ export function pasteBatch(c: Clipboard, q: number, at: Box, target: Uint32Array
  * the batch order: a target cell a `set` of the turned `srcNow` value (the source as read at RMB) where it differs from
  * `target`'s read value; a source cell outside the target `{op: 'revert', value: 0, expect: srcNow}` where `srcGen`
  * (its generated value) differs from `srcNow`, or the cell holds fluid, now or as generated (SP7e spec §6.4: the sim
- * writes no water back, and leaves a spring's own voxel and generated lava as they are). More than `MAX_STEP_EDITS` over
- * both → `tooMany`.
+ * brings back a spring's own voxel and the endless lava beside standing lava, and no other fluid). More than
+ * `MAX_STEP_EDITS` over both → `tooMany`.
  */
 export function moveBatch(q: number, src: Box, srcNow: Uint32Array, srcGen: Uint32Array, at: Box,
   target: Uint32Array): Edit[] | Refusal {
@@ -193,11 +194,14 @@ export function moveBatch(q: number, src: Box, srcNow: Uint32Array, srcGen: Uint
 }
 
 /**
- * The cut's batch (§2.2 step 2): `{op: 'set', value: 0, expect: v}` for each cell of `b` whose read value v is not 0,
- * in the batch order. More than `MAX_STEP_EDITS` → `tooMany`.
+ * The cut's batch (§2.2 step 2): `{op: 'set', value: 0, expect: v}` for each cell of `b` whose read value v is not 0, or
+ * whose `generated` value is standing lava, in the batch order: so a cut over a dry room in an endless lava pool, its
+ * walls gone, closes it (SP7e spec §6.4; the sim decides which cells are lava again). More than `MAX_STEP_EDITS` →
+ * `tooMany`.
  */
-export function cutBatch(b: Box, values: Uint32Array): Edit[] | Refusal {
+export function cutBatch(b: Box, values: Uint32Array, generated: Uint32Array): Edit[] | Refusal {
   checkValues('cutBatch', b, values);
+  checkValues('cutBatch generated', b, generated);
   const edits: Edit[] = [];
   let n = 0;
   let i = 0;
@@ -205,7 +209,7 @@ export function cutBatch(b: Box, values: Uint32Array): Edit[] | Refusal {
     for (let z = 0; z < b.d; z++) {
       for (let x = 0; x < b.w; x++, i++) {
         const expect = values[i]!;
-        if (expect === 0) continue;
+        if (expect === 0 && (generated[i]! & 0x3F) !== LAVA_SOURCE) continue;
         if (++n <= MAX_STEP_EDITS) edits.push({ x: b.x0 + x, y: b.y0 + y, z: b.z0 + z, op: 'set', value: 0, expect, still: true, tool: true });
       }
     }

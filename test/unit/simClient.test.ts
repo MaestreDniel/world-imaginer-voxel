@@ -143,7 +143,7 @@ describe('the sim client (SP5a spec §2.1, §2.5)', () => {
     expect(sim.failed).toBe(false);
   });
 
-  const loadArgs = { db: 'wi10', worldId: 'w1', flushSeq: 2, genKey: '0123456789abcdef', updated: 1_700_000_000_000, stateTable: ['air'], rewrite: null, fluidSim: true } as const;
+  const loadArgs = { db: 'wi10', worldId: 'w1', flushSeq: 2, genKey: '0123456789abcdef', updated: 1_700_000_000_000, stateTable: ['air'], rewrite: null, fluidSim: true, lavaSim: true } as const;
   const loadedReply = (id: number, cols: Array<[number, number]>) => ({
     type: 'loaded', id, entryCols: keysOf(cols), entries: 3 * cols.length, unknownStates: 1, skippedColumns: 0, decodeMs: 0.5,
   });
@@ -345,7 +345,6 @@ describe('the sim client (SP5a spec §2.1, §2.5)', () => {
     const gathering = (id: number, n: number) => ({
       ...editedReply(id, [], [], n),
       gathered: Int32Array.from([4, 70, -20]), gatheredPrev: Uint32Array.from([0xFFFFFFFF]), gatheredNext: Uint32Array.from([0xFFFFFFFF]),
-      takenFluid: 0, takenEighths: 0,
     });
     // A batch of one take may gather (SP7d spec §9.3, D23).
     const w1 = fakeSim();

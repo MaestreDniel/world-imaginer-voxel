@@ -99,12 +99,13 @@
  *   tick, which may not come before a flush); then the loop wakes. While the loop sleeps until a timer of drying (SP7e
  *   spec §7.3) `simTick` stands still, so an edit batch, a `view`, a flush and a load wake it first too: what they
  *   schedule, park, save or load counts from the tick the clock shows.
- *   `standingClass(x, y, z)` (SP7e spec §6.4: whether the sea comes back into a voxel that a click's break empties) is
- *   the classifier's `classOf`: `CLASS_MISSING` before the first `simResume` and over an Apply's pause, when such a break
- *   leaves dry air, a spring's own voxel aside.
+ *   `standingClass(x, y, z)` (SP7e spec §6.4: whether the sea comes back into a voxel that a click's break empties, or
+ *   endless lava into one that a click or a tool does) is the classifier's `classOf`: `CLASS_MISSING` before the first
+ *   `simResume` and over an Apply's pause, when such a voxel of the sea is left dry and one of a lava pool refuses its
+ *   batch (`'regenerating'`), a spring's own voxel aside.
  *   `currentClass(x, y, z)` (§6.4, D6: the empty bucket's take) is `voxelClass` over the store's value and generated
  *   value with the classifier's `classOf`, absent before the first `simResume` (a take then removes, as before SP7c);
- *   over an Apply's pause it stays, answering `CLASS_MISSING` for untouched water, so a take there is refused.
+ *   over an Apply's pause it stays, answering `CLASS_MISSING` for untouched water and lava, so a take there is refused.
  * - **Steps** (§4.2; rulings R59, the user's O2): the engine commits a step's writes once, when the step closes, so the
  *   store and the page see whole steps. No save and no disc change may meet a step's staged writes, so a message that
  *   would is settled against an open step one of two ways (Task 45h's review I1):
@@ -162,7 +163,8 @@
  * - **Old saves** (§8.2, D38): a `load` with `fluidSim` false (a world record without it, saved before SP7c) gives
  *   every decoded water entry without bit 7 bit 7 (lava untouched) before the rewrite and `setColumn`, and marks
  *   those columns dirty, so the next flush writes them with the page's `record` carrying `fluidSim: 1`; with `fluidSim`
- *   true the entries load as they are, so a permanent entry the sim wrote stays permanent across reloads.
+ *   true the entries load as they are, so a permanent entry the sim wrote stays permanent across reloads. `lavaSim`
+ *   does the same for lava (SP7e §12.3), beside it: a load may run either step, both or none.
  */
 import { REVEAL_TICKS_WATER, SIM_POST_MS } from '../core/constants';
 import { colKey, colKeyCx, colKeyCz } from '../core/coords';
@@ -176,13 +178,14 @@ import { validateParamTrees } from '../gen/trees';
 import { decodeColumnDiff, encodeColumnDiff, encodeColumnSections, type DecodedColumn, type FluidTick } from '../persist/diffCodec';
 import { worldRange, type KV, type WriteOp, type WriteResult } from '../persist/kv';
 import { createMemoryKV, type MemoryKV } from '../persist/memory';
-import { copyOps, flushOps, historyOps, migrateFluidValue, remapDiff, remapOf, tableRelation, type HistoryWrite, type StateRecord, type WorldRecord } from '../persist/saves';
+import { copyOps, flushOps, historyOps, migrateColumn, remapDiff, remapOf, tableRelation, type HistoryWrite, type StateRecord, type WorldRecord } from '../persist/saves';
 import { createDiffStore, type DiffStore } from '../sim/diffStore';
 import { createDrainMaps } from '../sim/drainMap';
 import { applyEdits, createEditScratch, generatedAt, readDiff, readVolume, type EditHooks, type EditScratch } from '../sim/edits';
 import { createFluidSim, createSimLoop, voxelClass, type FluidSim, type SimClock, type SimLoop, type TickReport } from '../sim/fluidSim';
 import { createPermanence, createSimSampler } from '../sim/permanence';
 import { createStoreSimAccess, type CommitReport, type StoreSimAccess } from '../sim/simAccess';
+import { FLUID_LAVA, FLUID_WATER } from '../world/blocks/fluid';
 import type { ColumnDiff } from '../world/store/api';
 import { R_STORE_ID, SIM_THREAD } from '../world/store/reclaim';
 import { attachStore, StoreCorrupt, type VoxelStore } from '../world/store/store';
@@ -376,18 +379,6 @@ interface LoadedColumn {
   readonly ticks: readonly FluidTick[];
 }
 
-/** `d`'s values through `migrateFluidValue`, in place (a freshly decoded column); whether any changed (SP7c D38). */
-function migrateColumn(d: ColumnDiff): boolean {
-  let changed = false;
-  for (let k = 0; k < d.value.length; k++) {
-    const v = migrateFluidValue(d.value[k]!);
-    if (v === d.value[k]) continue;
-    d.value[k] = v;
-    changed = true;
-  }
-  return changed;
-}
-
 /**
  * Runs a `load` (see the module comment): resolves its `loaded` reply once the read and the rewrite's write settled,
  * the DiffStore holds the world's entries and `loadTicks` received each column's ticks; rejects (an INTERNAL
@@ -427,8 +418,11 @@ async function runLoad(
       diff = r.diff;
       unknownStates += r.unknown;
     }
-    // A save from before SP7c (D38): its water entries without bit 7 gain it, before a rewrite re-encodes the column.
-    if (!m.fluidSim && migrateColumn(diff)) migrated.push(key);
+    // A save from before SP7c (D38), or before SP7e for lava (its §12.3): the entries of that fluid without bit 7 gain
+    // it, before a rewrite re-encodes the column.
+    const water = !m.fluidSim && migrateColumn(diff, FLUID_WATER);
+    const lava = !m.lavaSim && migrateColumn(diff, FLUID_LAVA);
+    if (water || lava) migrated.push(key);
     cols.push({ key, diff, genKey: decoded.genKey, ticks });
   }
   let decodeMs = now() - t0;

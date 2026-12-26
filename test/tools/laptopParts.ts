@@ -54,6 +54,8 @@ export interface Probe {
 export interface LedgerEntry {
   readonly id: PartId;
   readonly commit: string;
+  /** Tracked files had changes when the part began, so `commit` alone does not name what ran. */
+  readonly dirty: boolean;
   readonly at: string;
   /** Every command ended with 0, and every file they wrote was copied. */
   readonly ok: boolean;
@@ -204,8 +206,8 @@ export function displayProblem(output: string, code: number): string {
  * run's ledger entry. The commands run one after another and stop at the first that does not end with 0. The result is
  * created before the first command and written again after each; an artifact whose modification time a command changed is
  * then copied beside it, also when that command ended red, and the result is written once more. A copy that fails is
- * named in `copyErrors` and on stderr, and ends the part as not ok. The ledger's line comes last. `o.dirty` is asked when
- * the part begins: whether tracked files have changes, so `commit` alone does not name what ran.
+ * named in `copyErrors` and on stderr, and ends the part as not ok. The ledger's line comes last. `o.dirty` (whether
+ * tracked files have changes) is asked when the part begins; the result and the ledger's line hold the answer.
  */
 export function runPart(part: LaptopPart, o: {
   readonly probe: Probe; readonly commit: string; readonly dirty: () => boolean; readonly now: () => Date;
@@ -259,7 +261,7 @@ export function runPart(part: LaptopPart, o: {
     ok = code === 0 && copyErrors.length === 0;
     if (!ok) break;
   }
-  const entry: LedgerEntry = { id: part.id, commit: o.commit, at: started.toISOString(), ok, seconds: secondsSince(started), result };
+  const entry: LedgerEntry = { id: part.id, commit: o.commit, dirty, at: started.toISOString(), ok, seconds: secondsSince(started), result };
   appendLedgerIn(o.root, entry);
   return entry;
 }

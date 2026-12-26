@@ -6,8 +6,8 @@
  * Run it with `node test/tools/laptopParts.ts L8`, or alone under H: `node test/tools/olderBundle.ts [--prove-red]`. In order:
  * 1. it refuses to start when a file the build reads is changed or untracked; it builds this checkout, and the older
  *    commit in a worktree of its own (a fresh temporary directory, removed at the end);
- * 2. this build creates a world, writes obsidian, small lava and water into it, waits for a save that holds a pending
- *    tick, exports it, imports the file as a second world, and opens and closes that one;
+ * 2. this build creates a world, writes small lava walled in obsidian and water into it, waits for a save that holds a
+ *    pending tick, exports it, imports the file as a second world, and opens and closes that one;
  * 3. the six stores are read whole from a page of the origin that runs no app code (`NO_APP`);
  * 4. the older build, on the same port and profile: Load world lists both with `REFUSAL` and Delete only, and
  *    `/?world=<id>` of each goes back to the start screen with the same notice. Nothing in a row is clicked;
@@ -69,9 +69,26 @@ const SAVED_TICK_MS = 30_000;
 /** A store's records in key order, each key and value in the canonical form of `databaseRecords`, as JSON. */
 type Stores = Readonly<Record<StoreName, ReadonlyArray<readonly [key: string, value: string]>>>;
 
+/** A voxel the new world gets: its place, its block state and its fluid byte. */
+type BuiltVoxel = readonly [x: number, y: number, z: number, state: number, fluid: number];
+
 interface OlderRow { readonly id: string; readonly listed: boolean; readonly text: string; readonly buttons: readonly string[] }
 interface Direct { readonly id: string; readonly url: string; readonly notice: string }
 interface NewWorld { readonly how: 'opened' | 'imported'; readonly id: string; readonly schemaVersion: number; readonly stateTableLength: number }
+
+/**
+ * What the new world gets around (x, y, z), in the air, in writing order: small lava at (x, y, z) in a cup of obsidian,
+ * its floor and its four walls set first, so that it can neither fall nor share before the save; and water three blocks
+ * east, which falls straight down two blocks from the lava, so that they never touch and the lava never hardens.
+ */
+export function builtVoxels(x: number, y: number, z: number): readonly BuiltVoxel[] {
+  const cup = [[0, -1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]] as const;
+  return [
+    ...cup.map(([dx, dy, dz]): BuiltVoxel => [x + dx, y + dy, z + dz, OBSIDIAN, 0]),
+    [x, y, z, 0, SMALL_LAVA],
+    [x + 3, y, z, 0, SMOKE_FULL_BUCKET],
+  ];
+}
 
 // ---------------------------------------------------------------- the page side (sent as source text)
 
@@ -211,7 +228,7 @@ function worldRecord(stores: Stores, id: string): { readonly schemaVersion: numb
  * The entries (`state << 8 | fluid`) and the pending ticks of world `id`'s saved columns: `ColumnDiffV1`
  * (`src/persist/diffCodec.ts`) read without its checks, sparse sections only, which a handful of edits makes.
  */
-function savedColumns(stores: Stores, id: string): { readonly values: readonly number[]; readonly ticks: number } {
+export function savedColumns(stores: Stores, id: string): { readonly values: readonly number[]; readonly ticks: number } {
   const values: number[] = [];
   let ticks = 0;
   for (const [key, value] of stores.diffs) {
@@ -285,19 +302,19 @@ async function makeWorlds(t: Tab, base: string, downloads: string, c: Checks): P
   if (opened === null) throw new Error('Create did not reach /?world=<id>');
 
   await openWithHook(t, base, opened);
-  const edits = await t.eval<string[]>(`(async () => {
+  const at = await t.eval<[x: number, y: number, z: number] | null>(`(() => {
     const p = __wiTest.pose();
     const x = Math.floor(p.x) + 2, z = Math.floor(p.z) + 2;
     const top = __wiTest.heightAt(x, z);
-    if (top === null) return ['the column is not Published'];
-    const y = Math.min(top + ${ABOVE_GROUND}, ${EDIT_MAX_Y});
-    return [
-      await __wiTest.edit(x, y, z, ${OBSIDIAN}, 0),
-      await __wiTest.edit(x + 1, y, z, 0, ${SMALL_LAVA}),
-      await __wiTest.edit(x + 2, y, z, 0, ${SMOKE_FULL_BUCKET}),
-    ];
+    return top === null ? null : [x, Math.min(top + ${ABOVE_GROUND}, ${EDIT_MAX_Y}), z];
   })()`);
-  c.check(edits.length === 3 && edits.every((r) => r === 'ok'), 'obsidian, small lava and water beside it are written', edits);
+  if (at === null) throw new Error('the column to build in is not Published');
+  const edits = await t.eval<string[]>(`(async () => {
+    const out = [];
+    for (const [x, y, z, state, fluid] of ${JSON.stringify(builtVoxels(...at))}) out.push(await __wiTest.edit(x, y, z, state, fluid));
+    return out;
+  })()`);
+  c.check(edits.every((r) => r === 'ok'), 'small lava walled in obsidian, and water away from it, are written', edits);
   let saved: ReturnType<typeof savedColumns> = { values: [], ticks: 0 };
   for (const t0 = Date.now(); saved.ticks === 0 && Date.now() - t0 < SAVED_TICK_MS; await sleep(100)) {
     const flushed = await t.eval<{ ok: boolean }>('__wiTest.flushNow()');

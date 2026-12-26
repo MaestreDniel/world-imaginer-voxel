@@ -819,7 +819,7 @@ describe('the sim worker\'s messages (SP5a spec §2.1)', () => {
   const world = { id: 'w1', name: 'My world', stateTable: ['air'] };
   const load = (o: Record<string, unknown> = {}) => ({
     type: 'load', id: 7, db: 'wi10', worldId: 'w1', flushSeq: 3, genKey: '0123456789abcdef', updated: 1_700_000_000_000,
-    stateTable: ['air', 'stone'], rewrite: null, fluidSim: true, ...o,
+    stateTable: ['air', 'stone'], rewrite: null, fluidSim: true, lavaSim: true, ...o,
   });
   const loaded = (o: Record<string, unknown> = {}) => ({
     type: 'loaded', id: 7, entryCols: new Float64Array([colKey(0, -1), colKey(3, 2)]), entries: 12, unknownStates: 0, skippedColumns: 1, decodeMs: 0.8, ...o,
@@ -829,6 +829,7 @@ describe('the sim worker\'s messages (SP5a spec §2.1)', () => {
     expect(parseToSim(load())).not.toBeNull();
     expect(parseToSim(load({ flushSeq: 0, updated: 0, stateTable: [] }))).not.toBeNull();
     expect(parseToSim(load({ fluidSim: false }))).not.toBeNull();
+    expect(parseToSim(load({ lavaSim: false }))).not.toBeNull();
     expect(parseToSim(load({ rewrite: { world, history: null } }))).not.toBeNull();
     expect(parseToSim(load({ rewrite: { world, history: { worldId: 'w1', done: [], undone: [], steps: [] } } }))).not.toBeNull();
     expect(parseToSim(load({ rewrite: { world, history: { worldId: 'w1', done: [0], undone: [1], steps: [{ id: 0, edits: [] }, { id: 1, edits: [] }] } } }))).not.toBeNull();
@@ -859,6 +860,12 @@ describe('the sim worker\'s messages (SP5a spec §2.1)', () => {
     for (const fluidSim of [undefined, 1, 0, 'true', null]) expect(parseToSim(load({ fluidSim })), JSON.stringify(fluidSim)).toBeNull();
     const without: Record<string, unknown> = load();
     delete without['fluidSim'];
+    expect(parseToSim(without)).toBeNull();
+  });
+  test('`parseToSim` refuses a `load` without a boolean `lavaSim` (SP7e §12.3)', () => {
+    for (const lavaSim of [undefined, 1, 0, 'true', null]) expect(parseToSim(load({ lavaSim })), JSON.stringify(lavaSim)).toBeNull();
+    const without: Record<string, unknown> = load();
+    delete without['lavaSim'];
     expect(parseToSim(without)).toBeNull();
   });
   test.each<[string, unknown]>([
@@ -1277,6 +1284,10 @@ describe('the bucket\'s take and the `permanent` refusal (SP7c spec §6.4, D6)',
     expect(parseFromSim(edited())).not.toBeNull();
     expect(parseFromSim(edited({ refused: 'permanent' }))).not.toBeNull();
     expect(parseFromSim(edited({ refused: 'permanentWater' }))).toBeNull();
+  });
+
+  test('`parseFromSim` accepts `edited` with `refused: \'regenerating\'` (SP7e spec §6.4)', () => {
+    expect(parseFromSim(edited({ refused: 'regenerating' }))).not.toBeNull();
   });
 
   test('parseFromSim accepts `edited` with gathered arrays of 3n, n and n entries, n ≤ 7 (SP7d §9.3)', () => {

@@ -1,18 +1,19 @@
 /**
  * When an emptied voxel's generated fluid comes back in the edit (SP7e spec §6.4, `fluidReturn.ts`): `fluidReturns` over
  * maps of voxels, `springOwnVoxel`, a block put on a spring and broken, cut or moved away, the spec's glass room on the
- * sea floor, a small lake moved and a box cut in a small sea, by `SimWorld.edit` and the tick engine. The rule over the
- * store is `simEdits.test.ts`'.
+ * sea floor, a small lake moved, a box cut in a small sea and one in a lava pool, by `SimWorld.edit` and the tick engine.
+ * The rule over the store is `simEdits.test.ts`'.
  */
 import { describe, expect, test } from 'vitest';
 import { NO_ENTRY } from '../../src/sim/diffStore';
-import { returnRules, type Edit } from '../../src/sim/edits';
+import { editedValue, returnRules, type Edit } from '../../src/sim/edits';
 import { fluidReturns, RETURN_OWN, RETURN_TOUCH, springOwnVoxel, type EmptiedCells, type GeneratedRead, type ReturnRead } from '../../src/sim/fluidReturn';
 import type { FluidSim } from '../../src/sim/fluidSim';
 import { CLASS_FINITE, CLASS_MISSING, CLASS_PERMANENT } from '../../src/sim/permanence';
 import { cutBatch, moveBatch, type Box, type Refusal } from '../../src/ui/world/pasteBatch';
-import { FLUID_FINITE, FLUID_WATER, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
+import { FLUID_FINITE, FLUID_LAVA, FLUID_WATER, LAVA_SOURCE, packFluid, volumeOf, WATER_SOURCE } from '../../src/world/blocks/fluid';
 import { AIR, GLASS, STONE, TORCH } from '../../src/world/blocks/index';
+import { cutBoxOf, lavaPool, voxels } from '../harness/lavaScenarios';
 import { applyScenarioEdit, createScenarioSim } from '../harness/simScenarios';
 import { createSimWorld, type SimWorld } from '../harness/simWorld';
 import { testRng } from '../harness/stats';
@@ -39,14 +40,19 @@ class FakeWorld implements ReturnRead {
   ownSpring(x: number, y: number, z: number): boolean { return this.springs.has(keyOf(x, y, z)); }
   standingClass(x: number, y: number, z: number): number { return this.classes.get(keyOf(x, y, z)) ?? CLASS_MISSING; }
 
-  /** The cells emptied in `now`, asked by `rules` (one for all, or one each), answered as positions → came back. */
-  returns(cells: readonly Pos[], rules: number | readonly number[]): Map<string, number> {
+  /** `fluidReturns` over the cells, emptied in `now` and asked by `rules` (one for all, or one each). */
+  ask(cells: readonly Pos[], rules: number | readonly number[]): Uint8Array | 'regenerating' {
     for (const p of cells) this.now.set(keyOf(...p), DRY);
     const axis = (a: 0 | 1 | 2): Int32Array => Int32Array.from(cells, (p) => p[a]);
     const batch: EmptiedCells = {
       n: cells.length, x: axis(0), y: axis(1), z: axis(2), rules: Uint8Array.from(cells, (_, i) => (typeof rules === 'number' ? rules : rules[i]!)),
     };
-    const back = fluidReturns(batch, this);
+    return fluidReturns(batch, this);
+  }
+
+  /** `ask`'s answer as positions → came back. */
+  returns(cells: readonly Pos[], rules: number | readonly number[]): Map<string, number> {
+    const back = this.ask(cells, rules);
     if (back === 'regenerating') throw new Error('regenerating');
     expect(back).toHaveLength(cells.length);
     return new Map(cells.map((p, i) => [keyOf(...p), back[i]!]));
@@ -70,7 +76,7 @@ const accepted = (r: Edit[] | Refusal): Edit[] => {
   return r;
 };
 /** The page's Cut of `b`, and its Move of `b` to `at`, over what `w` holds now. */
-const cutOf = (w: SimWorld, b: Box): Edit[] => accepted(cutBatch(b, valuesIn(b, w.value.bind(w))));
+const cutOf = (w: SimWorld, b: Box): Edit[] => accepted(cutBatch(b, valuesIn(b, w.value.bind(w)), valuesIn(b, w.generated.bind(w))));
 const moveOf = (w: SimWorld, b: Box, at: Box): Edit[] =>
   accepted(moveBatch(0, b, valuesIn(b, w.value.bind(w)), valuesIn(b, w.generated.bind(w)), at, valuesIn(at, w.value.bind(w))));
 /** A tool's batch between ticks: every edit written, then what the changed voxels wake, once (`applyEdits`' `written`). */
@@ -172,6 +178,76 @@ describe('fluidReturns (SP7e spec §6.4)', () => {
   });
 });
 
+describe('fluidReturns, lava (SP7e spec §6.4)', () => {
+  /** `lavaPool(walled)` as a `FakeWorld`, every class `cls`, and the box's cells. */
+  const pool = (walled: boolean, cls = CLASS_PERMANENT): { w: FakeWorld; cells: Pos[] } => {
+    const { world, box } = lavaPool(walled);
+    const w = new FakeWorld();
+    for (const p of voxels([-13, -13, -13, 13, 1, 13])) {
+      w.gen.set(keyOf(...p), world.generated(...p));
+      w.now.set(keyOf(...p), world.value(...p));
+      w.classes.set(keyOf(...p), cls);
+    }
+    return { w, cells: [...voxels(box)] };
+  };
+
+  test('a box that takes the whole pool leaves it dry', () => {
+    const { w } = pool(false);
+    const cells: Pos[] = [...voxels([-12, -12, -12, 12, 0, 12])];
+    expect(new Set(w.returns(cells, BOTH).values())).toEqual(new Set([0]));
+  });
+
+  test('the answer does not hang on the order', () => {
+    const next = testRng(38);
+    const { w, cells } = pool(false);
+    for (let round = 0; round < 20; round++) {
+      const order = [...cells];
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = next() % (i + 1);
+        [order[i], order[j]] = [order[j]!, order[i]!];
+      }
+      expect(new Set(w.returns(order, BOTH).values()), `order ${round}`).toEqual(new Set([1]));
+    }
+  });
+
+  test('lava comes back by lava alone: water beside it does not count, nor small lava', () => {
+    for (const [beside, cls, back] of [[LAVA, CLASS_PERMANENT, 1], [WATER, CLASS_PERMANENT, 0], [LAVA, CLASS_FINITE, 0]] as const) {
+      const w = new FakeWorld();
+      w.gen.set(keyOf(0, 0, 0), LAVA);
+      w.gen.set(keyOf(1, 0, 0), beside);
+      w.classes.set(keyOf(1, 0, 0), cls);
+      expect([...w.returns([[0, 0, 0]], BOTH).values()], `${beside}, class ${cls}`).toEqual([back]);
+    }
+  });
+
+  test('an unknown class refuses only where a cell touches standing lava', () => {
+    const open = pool(false, CLASS_MISSING);
+    expect(open.w.ask(open.cells, BOTH)).toBe('regenerating');
+    const walled = pool(true, CLASS_MISSING);
+    expect(new Set(walled.w.returns(walled.cells, BOTH).values()), 'walled in').toEqual(new Set([0]));
+    // A spring's own voxel beside another spring whose class is unknown: back by rule (a), so nothing is refused.
+    const spring = new FakeWorld();
+    spring.gen.set(keyOf(0, 0, 0), LAVA);
+    spring.gen.set(keyOf(1, 0, 0), LAVA);
+    spring.springs.add(keyOf(0, 0, 0));
+    expect([...spring.returns([[0, 0, 0]], BOTH).values()], 'a spring').toEqual([1]);
+    // The same voxel, no spring: refused by its own rule (b) alone.
+    spring.springs.clear();
+    expect(spring.ask([[0, 0, 0]], RETURN_OWN), 'touching is not asked').toEqual(Uint8Array.of(0));
+    expect(spring.ask([[0, 0, 0]], RETURN_TOUCH)).toBe('regenerating');
+    // Water refuses nothing.
+    spring.gen.set(keyOf(0, 0, 0), WATER);
+    spring.gen.set(keyOf(1, 0, 0), WATER);
+    expect(spring.ask([[0, 0, 0]], BOTH), 'water').toEqual(Uint8Array.of(0));
+  });
+
+  test('a cell that comes back through the others refuses nothing, in either order: only x −13 … −9 is known', () => {
+    const { w, cells } = pool(false, CLASS_MISSING);
+    for (const p of voxels([-13, -13, -13, -8, 1, 13])) w.classes.set(keyOf(...p), CLASS_PERMANENT);
+    for (const order of [cells, [...cells].reverse()]) expect(new Set(w.returns(order, BOTH).values())).toEqual(new Set([1]));
+  });
+});
+
 describe('returnRules (SP7e spec §6.4)', () => {
   test('both rules for a click that breaks a block and leaves dry air where a water source was generated; else none', () => {
     const e: Edit = { x: 0, y: 0, z: 0, op: 'set', value: DRY, expect: ROCK, looseFluid: true };
@@ -182,7 +258,6 @@ describe('returnRules (SP7e spec §6.4)', () => {
     expect(returnRules({ ...e, op: 'revert' }, DRY, WATER), 'a revert').toBe(0);
     expect(returnRules(e, FLOW, WATER), 'a ladder that held a flow').toBe(0);
     expect(returnRules(e, DRY, FLOW), 'generated as a flow').toBe(0);
-    expect(returnRules(e, DRY, LAVA), 'generated as lava').toBe(0);
   });
 
   test('a spring\'s own voxel alone for a tool\'s `still` edit, `set` or `revert`, that leaves dry air where a water source was generated', () => {
@@ -193,7 +268,33 @@ describe('returnRules (SP7e spec §6.4)', () => {
     expect(returnRules({ ...cut, op: 'revert', still: false }, DRY, WATER), 'an undo\'s').toBe(0);
     expect(returnRules({ ...cut, value: ROCK }, ROCK, WATER), 'a block pasted').toBe(0);
     expect(returnRules(cut, DRY, FLOW), 'generated as a flow').toBe(0);
-    expect(returnRules(cut, DRY, LAVA), 'generated as lava').toBe(0);
+  });
+
+  test('lava (SP7e spec §6.4): both rules for a click\'s break and for every `still` edit that leaves dry air where standing lava was generated', () => {
+    const click: Edit = { x: 0, y: 0, z: 0, op: 'set', value: DRY, expect: ROCK, looseFluid: true };
+    const cut: Edit = { x: 0, y: 0, z: 0, op: 'set', value: DRY, expect: LAVA, still: true, tool: true };
+    const CONTACT = LAVA | 0x40;
+    for (const generated of [LAVA, CONTACT]) {
+      expect(returnRules(click, DRY, generated), 'a click').toBe(BOTH);
+      expect(returnRules(cut, DRY, generated), 'a cut').toBe(BOTH);
+      expect(returnRules({ ...cut, expect: DRY }, DRY, generated), 'a cut of a dry cell').toBe(BOTH);
+      expect(returnRules({ ...cut, op: 'revert' }, DRY, generated), 'a move\'s source cell').toBe(BOTH);
+    }
+    expect(returnRules({ ...cut, still: false }, DRY, LAVA), 'an undo').toBe(0);
+    expect(returnRules({ ...cut, op: 'revert', still: false }, DRY, LAVA), 'an undo\'s revert').toBe(0);
+    expect(returnRules({ ...click, expect: LAVA, bucket: 'take' }, DRY, LAVA), 'the empty bucket').toBe(0);
+    expect(returnRules({ ...cut, value: ROCK }, ROCK, LAVA), 'a block pasted').toBe(0);
+    expect(returnRules(cut, DRY, (AIR << 8) | packFluid(FLUID_LAVA, 2)), 'generated as a flow').toBe(0);
+    expect(returnRules(cut, DRY, (AIR << 8) | packFluid(FLUID_LAVA, 0, true)), 'generated as a fall').toBe(0);
+  });
+
+  test('dug rock beside endless lava stays air', () => {
+    const click: Edit = { x: 0, y: 0, z: 0, op: 'set', value: DRY, expect: ROCK, looseFluid: true };
+    expect(returnRules(click, DRY, ROCK)).toBe(0);
+    expect(returnRules({ ...click, looseFluid: false, still: true, tool: true }, DRY, ROCK)).toBe(0);
+    const { world } = lavaPool(false);
+    expect(world.edit(breakIt(world, [12, -6, 0]), { standingClass: () => CLASS_PERMANENT })).toBe(true);
+    expect([world.value(11, -6, 0), world.value(12, -6, 0)]).toEqual([LAVA, DRY]);
   });
 });
 
@@ -363,5 +464,50 @@ describe('dry rooms by tool (SP7e spec §6.4)', () => {
       }
     }
     expect([differ, entries]).toEqual([0, 0]);
+  });
+});
+
+describe('endless lava comes back in the edit (SP7e spec §6.4)', () => {
+  test('a 16 × 16 × 8 box cut from an endless lava pool: every cell is lava again in the same edit, no entry, nothing scheduled (S §6.4, example 5)', () => {
+    const { world, box } = lavaPool(false);
+    const sim = createScenarioSim({ name: 'cut', world, edits: [], seeds: [], meta: { box } });
+    expect(cutBoxOf(world, sim, box)).toBe(0);
+    for (const [x, y, z] of voxels(box)) expect([world.value(x, y, z), world.entry(x, y, z)]).toEqual([LAVA_SOURCE, NO_ENTRY]);
+    expect(sim.pendingCount()).toBe(0);
+  });
+
+  test('the same box dry already, its walls gone: a cut over the whole place closes it, every cell lava again (S §6.4, "A limit, and a cost")', () => {
+    const { world, box } = lavaPool(false);
+    for (const p of voxels(box)) world.write(...p, DRY);
+    const sim = createScenarioSim({ name: 'cut', world, edits: [], seeds: [], meta: { box } });
+    expect(cutBoxOf(world, sim, box), 'the cells that changed').toBe(16 * 8 * 16);
+    for (const p of voxels(box)) expect([world.value(...p), world.entry(...p)]).toEqual([LAVA, NO_ENTRY]);
+  });
+
+  // Until lava flows (Task 36) this pins what is true with no motion: the lava run in through the wall is that task's.
+  test('the same box with walls round it is left dry; a wall broken gives that voxel its lava in its own edit', () => {
+    const { world, box } = lavaPool(true);
+    const sim = createScenarioSim({ name: 'cut', world, edits: [], seeds: [], meta: { box } });
+    expect(cutBoxOf(world, sim, box)).toBe(2048);
+    for (const [x, y, z] of voxels(box)) expect(world.value(x, y, z)).toBe(AIR << 8);
+    // The wall voxel (−9, −10, 0), at the room's floor.
+    applyScenarioEdit(world, sim, { x: -9, y: -10, z: 0, op: 'set', value: AIR << 8, expect: GLASS << 8, looseFluid: true });
+    expect([world.value(-9, -10, 0), world.entry(-9, -10, 0)]).toEqual([LAVA_SOURCE, NO_ENTRY]);
+  });
+
+  test('a move\'s source cell generated as standing lava: lava again in an open pool, dry in a walled room', () => {
+    for (const walled of [false, true]) {
+      const { world, box: [x0, y0, z0, x1, y1, z1] } = lavaPool(walled);
+      const inside = boxOf(x0, y0, z0, 2, 1, 1);
+      const cells: Pos[] = [[x0, y0, z0], [x0 + 1, y0, z0]];
+      // In the walled room the whole box is dry before the move.
+      if (walled) for (const p of voxels([x0, y0, z0, x1, y1, z1])) world.write(...p, DRY);
+      const sim = createScenarioSim({ name: 'move', world, edits: [], seeds: [], meta: { box: [0, 0, 0, 0, 0, 0] } });
+      const edits = moveOf(world, inside, { ...inside, y0: 2 });
+      expect(edits.filter((e) => e.op === 'revert'), 'both source cells are sent').toHaveLength(2);
+      for (const e of edits) if (e.op === 'revert') expect(editedValue(e, e.expect, LAVA), 'dry air before the rule').toBe(DRY);
+      applyBatch(world, sim, edits);
+      expect(cells.map((p) => world.value(...p)), walled ? 'walled' : 'open').toEqual(walled ? [DRY, DRY] : [LAVA, LAVA]);
+    }
   });
 });

@@ -186,7 +186,7 @@ import { JobCancelled, StoreFullError, WorkerFailed, createBrowserPool, poolSize
 import { deleteIdb, idbAvailable, openIdbKV } from '../../persist/idb';
 import type { KV } from '../../persist/kv';
 import {
-  MAX_PLACES, createSaves, createStepIds, currentSchema, loadParams, migrateHistoryFluid, newState, normalizeHistory, normalizeState, parseWorldRecord, remapOf, tableRelation, todayStateTable, type HistoryIds, type HistoryRecord, type HistoryWrite,
+  MAX_PLACES, createSaves, createStepIds, currentSchema, fluidsToMigrate, loadParams, migrateHistoryFluid, newState, normalizeHistory, normalizeState, parseWorldRecord, remapOf, tableRelation, todayStateTable, type HistoryIds, type HistoryRecord, type HistoryWrite,
   type HotbarRecord, type Place, type Saves, type StateBounds, type StateRecord, type ToolKind, type WorldRecord,
 } from '../../persist/saves';
 import { wiworldHash } from '../../persist/wiworld';
@@ -2289,8 +2289,12 @@ const CLICK_QUEUE_CAP = 16;
  * LMB breaks (`breakAt`); RMB places the hotbar's active slot (`placeAt`: a block or a bucket's source, against the
  * body and the look's yaw: flying the eye's, walking the walk state's current tick, rulings R23), or with the empty
  * bucket drains the first fluid on a `'fluid'` ray from the eye within the mode's reach (`emptyBucketAt`); each edit
- * posted through the edit path. MMB picks the aimed type into the hotbar (`pickAt` → `hotbar.pick`). A refused or
- * missed click does nothing.
+ * posted through the edit path. A full bucket does not use the frame's target but a `'pour'` ray of its own, as the
+ * empty bucket's, which also stops at lava (SP7e spec §7.6). MMB picks the aimed type into the hotbar (`pickAt` →
+ * `hotbar.pick`). A missed click does nothing, and a refused one changes nothing.
+ * The page's `post` (`createBucketPost`, SP7e spec §7.7) may drop an edit: a second take, or a second pour of a bucket
+ * filled in the world, from a slot whose first has no reply yet. When that reply comes it may change the slot, a take
+ * filling the bucket and such a pour emptying it.
  * With the selection tool on (`tool`, SP5c spec §1.2, D2) the buttons are the tool's, before `breakAt` and `place`:
  * selecting, LMB marks corner 1 and RMB corner 2 at the hit voxel (a miss marks nothing); placing, RMB confirms the
  * paste or move and LMB cancels it; MMB does nothing.
@@ -2303,13 +2307,22 @@ export interface ClickQueue {
   push(b: 0 | 1 | 2, t?: number): void;
   /**
    * Runs every queued button against `hit` and empties the queue. Allocates nothing while it is empty. The empty
-   * bucket's `'fluid'` ray reads `read` (the masked reader: it passes through fluid not yet revealed, SP7b D8); every
-   * edit's value and `expect` read `edits` (absent, `read`; the page: the unmasked store, SP7b spec §7).
+   * bucket's `'fluid'` ray and a full one's `'pour'` ray read `read` (the masked reader: they pass through fluid not yet
+   * revealed, SP7b D8); every edit's value and `expect` read `edits` (absent, `read`; the page: the unmasked store, SP7b
+   * spec §7).
    */
   run(hit: RayHit, read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, edits?: Pick<VoxelStore, 'blockAt' | 'fluidAt'>): void;
   /** Empties the queue unrun (a paused frame: the help, the palette, map mode B). */
   clear(): void;
 }
+
+/**
+ * The page's column gate for a place and a pour (the click queue's `editable`): false only where the column's 3 × 3 is
+ * not loaded. Where an Apply is regenerating it the edit is made all the same, and the edit path refuses it
+ * `regenerating`, as a break and a take there, so that the click says why (`createClickPost`).
+ */
+export const placeEditable = (coordinator: Pick<Coordinator, 'editState'>) => (cx: number, cz: number): boolean =>
+  coordinator.editState(cx, cz) !== 1;
 
 /** The selection tool as the click queue sees it (SP5c spec §1.2): its mode and what LMB and RMB do. */
 export interface ClickTool {
@@ -2327,11 +2340,11 @@ export function createClickQueue(o: {
   post(edit: Edit, tClick: number | undefined, slot: number): void;
   /** RMB places its active slot; MMB picks into it. */
   readonly hotbar: Pick<Hotbar, 'slots' | 'active' | 'pick'>;
-  /** The eye, the look and the mode: the body a place must not enter, a ladder's facing, the empty bucket's ray. */
+  /** The eye, the look and the mode: the body a place must not enter, a ladder's facing, the buckets' rays. */
   readonly fly: Pick<FlyState, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'mode'>;
   /** Walking, the body is the walk state's current feet (not the eye drawn between two ticks). */
   readonly walk: Pick<WalkState, 'x' | 'y' | 'z'>;
-  /** A place's column gate (the page: `editState === 0`). */
+  /** A place's and a pour's column gate (the page: `placeEditable`). */
   editable(cx: number, cz: number): boolean;
   /** The selection tool (SP5c spec §1.2): with its mode not `off` the buttons are its (the page's `toolClicks`). */
   readonly tool?: ClickTool;
@@ -2342,19 +2355,21 @@ export function createClickQueue(o: {
   const times = new Float64Array(CLICK_QUEUE_CAP);
   let n = 0;
   const body: BodyBox = { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 };
-  const fluidHit = createRayHit();
+  /** The buckets' hit, the empty one's or a full one's; the frame's hit stays as the aim left it. */
+  const bucketHit = createRayHit();
   const dir = new Float64Array(3);
+  /** Casts a bucket's ray from the eye along the look, within the mode's reach, over the masked world. */
+  const castBucket = (read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, mode: 'fluid' | 'pour'): RayHit => {
+    lookVectorInto(dir, fly.yaw, fly.pitch);
+    return castRay(read, fly.x, fly.y, fly.z, dir[0]!, dir[1]!, dir[2]!, fly.mode === 'walk' ? REACH_WALK : REACH_FLY, mode, bucketHit);
+  };
   const place = (hit: RayHit, read: Pick<VoxelStore, 'blockAt' | 'fluidAt'>, edits: Pick<VoxelStore, 'blockAt' | 'fluidAt'>): Edit | null => {
     const slot = o.hotbar.slots[o.hotbar.active]!;
-    if (!('tool' in slot)) {
-      const b = fly.mode === 'walk'
-        ? bodyOf('walk', walk.x, walk.y + EYE, walk.z, body)
-        : bodyOf('fly', fly.x, fly.y, fly.z, body);
-      return placeAt(hit, slot, fly.yaw, b, edits, o.editable);
-    }
-    lookVectorInto(dir, fly.yaw, fly.pitch);
-    castRay(read, fly.x, fly.y, fly.z, dir[0]!, dir[1]!, dir[2]!, fly.mode === 'walk' ? REACH_WALK : REACH_FLY, 'fluid', fluidHit);
-    return emptyBucketAt(fluidHit, edits);
+    if ('tool' in slot) return emptyBucketAt(castBucket(read, 'fluid'), edits);
+    const b = fly.mode === 'walk'
+      ? bodyOf('walk', walk.x, walk.y + EYE, walk.z, body)
+      : bodyOf('fly', fly.x, fly.y, fly.z, body);
+    return placeAt('fluid' in slot ? castBucket(read, 'pour') : hit, slot, fly.yaw, b, edits, o.editable);
   };
   return {
     push(b, t) {
@@ -2800,9 +2815,10 @@ function editGate(edits: readonly Edit[], editState: (cx: number, cz: number) =>
 }
 
 /**
- * A cut's notice for a refused post (§2.2 step 5): the gate's `unloaded` (or the sim's, or `noProto`) and `regenerating`,
- * the sim's `changed`; `full` already has the edit path's notice and `failed` the sim's failure notice, so null;
- * `permanent` is only the empty bucket's (SP7c spec §6.4), never a cut's, so null.
+ * A cut's notice for a refused post (§2.2 step 5): the gate's `unloaded` (or the sim's, or `noProto`) and
+ * `regenerating` (or the sim's, SP7e spec §6.4), the sim's `changed`; `full` already has the edit path's notice and
+ * `failed` the sim's failure notice, so null; `permanent` is only the empty bucket's (SP7c spec §6.4), never a cut's,
+ * so null.
  */
 function cutRefusedText(why: Exclude<EditOutcome, { ok: true }>['why']): string | null {
   switch (why) {
@@ -2815,11 +2831,28 @@ function cutRefusedText(why: Exclude<EditOutcome, { ok: true }>['why']): string 
 }
 
 /**
+ * The clicks' post over `post` (the page's action post): a refusal does nothing (SP5a spec §4.1), but for
+ * `regenerating`, which shows "Can't edit here: the world is regenerating" for `TOOL_NOTICE_MS`: the edit path's, to
+ * any click in a column that an Apply is regenerating, and the sim's, to a break beside an endless lava pool until the
+ * refill of the Apply ends (SP7e spec §6.4), over ground that already looks done.
+ */
+export function createClickPost(o: {
+  post(edits: readonly Edit[], tClick?: number): Promise<EditOutcome>;
+  notices: { show(text: string, ms: number): void };
+}): (edits: readonly Edit[], tClick?: number) => Promise<EditOutcome> {
+  return async (edits, tClick) => {
+    const out = await o.post(edits, tClick);
+    if (!out.ok && out.why === 'regenerating') o.notices.show(`Can't edit here: ${batchRefusalText(GATE_REGENERATING)}`, TOOL_NOTICE_MS);
+    return out;
+  };
+}
+
+/**
  * A paste's or a move's refused post (§2.3, §2.4, D13; Spec correction 7), `cant` its "Can't paste here: …" or "Can't
  * move here: …": the gate's `unloaded` (or the sim's, or `noProto`: a move's source column whose generated values are
- * gone for a `revert`) and `regenerating`, the sim's `changed`, each shown; `full` is the edit path's own notice (shown
- * by it) and `failed` the sim's failure notice, so null; `permanent` is only the empty bucket's (SP7c spec §6.4), so
- * null.
+ * gone for a `revert`) and `regenerating` (or the sim's), the sim's `changed`, each shown; `full` is the edit path's
+ * own notice (shown by it) and `failed` the sim's failure notice, so null; `permanent` is only the empty bucket's (SP7c
+ * spec §6.4), so null.
  */
 function placeRefusedText(why: Exclude<EditOutcome, { ok: true }>['why'], cant: (reason: string) => string): string | null {
   switch (why) {
@@ -3238,15 +3271,15 @@ export function createSelectActions(o: {
       const s = checkedSelection();
       if (s === null) return Promise.resolve();
       return operation(async () => {
-        // 1. The box read (§2.2).
-        const r: CopiedMsg = await o.sim.copy(s, false);
-        if (r.values === null) {
+        // 1. The box read (§2.2), with its generated values: the dry cells of an endless lava pool are cut too.
+        const r: CopiedMsg = await o.sim.copy(s, true);
+        if (r.values === null || r.generated === null) {
           o.notices.show(SELECTION_UNLOADED, TOOL_NOTICE_MS);
           return;
         }
         // 2-3. The batch, and the page's checks before anything is written (the cap, then the edit path's gate): a
         // refusal here leaves the previous clipboard as it was.
-        const edits = cutBatch(s, r.values);
+        const edits = cutBatch(s, r.values, r.generated);
         if (!Array.isArray(edits)) {
           o.notices.show(cantCut(batchRefusalText(edits)), TOOL_NOTICE_MS);
           return;
@@ -3725,7 +3758,7 @@ export type SavedLoad = Omit<LoadMsg, 'type' | 'id'>;
  * A rewrite for a prefix or for the schema number writes `worlds` alone, so its record keeps the stored `fluidSim`
  * (none): a session that ends before that flush leaves an old save that migrates again, never a marked record over
  * unmigrated entries. A non-prefix rewrite re-encodes every column, migrated, and the history in the same transaction,
- * so its record carries the field.
+ * so its record carries the field. `lavaSim` is the same for lava, at every place (SP7e §12.3).
  *
  * SP7e (§12.1): both records start from `currentSchema(world)`, and a stored schema number that is not today's is a
  * rewrite too, of `worlds` alone when the table is today's: the open writes the number before any new data can be saved,
@@ -3735,13 +3768,13 @@ export function openRequest(db: string, world: WorldRecord, state: StateRecord, 
   const relation = tableRelation(world.stateTable);
   const current = currentSchema(world);
   const tabled = relation === 'equal' ? current : { ...current, stateTable: todayStateTable() };
-  const kept: WorldRecord = world.fluidSim === 1 ? tabled : { ...tabled, fluidSim: 1 };
+  const kept: WorldRecord = fluidsToMigrate(world).length === 0 ? tabled : { ...tabled, fluidSim: 1, lavaSim: 1 };
   const rewritten = relation === 'other' ? createStepIds(ids).write(world.id, history.done, history.undone, true) : null;
   const rewrite = relation === 'equal' && current === world ? null : { world: relation === 'other' ? kept : tabled, history: rewritten };
   return {
     load: {
       db, worldId: world.id, flushSeq: state.flushSeq, genKey: world.genKey, updated: state.updated, stateTable: world.stateTable, rewrite,
-      fluidSim: world.fluidSim === 1,
+      fluidSim: world.fluidSim === 1, lavaSim: world.lavaSim === 1,
     },
     kept,
   };
@@ -3815,8 +3848,9 @@ export interface SavedOpen {
   readonly kept: WorldRecord;
   /**
    * True when `history` is not what is stored and no rewrite stored it (an old save's steps migrated to finite water,
-   * SP7c spec §6.5, §8.2, D38): the autosave's first flush writes it (`createPageAutosave`'s `historyOwed`), in the
-   * transaction that writes `fluidSim: 1` and the migrated entries.
+   * SP7c spec §6.5, §8.2, D38, or to small lava, SP7e spec §12.3): the autosave's first flush writes it
+   * (`createPageAutosave`'s `historyOwed`), in the transaction that writes `fluidSim: 1`, `lavaSim: 1` and the migrated
+   * entries.
    */
   readonly historyOwed: boolean;
   /** The world's lock (§3.5), held until the page releases it on `pagehide` or at its teardown. */
@@ -3882,17 +3916,17 @@ export async function openSavedWorld(o: {
 }
 
 /**
- * The history of a world opened without `fluidSim` (a save from before SP7c; §6.5, §8.2, D38): both sides through
- * `migrateHistoryFluid`, each step keeping its id; when any value changed (`migrated`), no id counts as stored
- * **(plan)**, so the first flush writes every step whole, in the transaction that writes `fluidSim: 1` and the migrated
- * entries: the page's autosave is told the history is owed (`SavedOpen.historyOwed`), so that flush carries it even
- * when the history never moves. A world with `fluidSim`, or a history with no water value to migrate, is returned as
- * read.
+ * The history of a world opened without `fluidSim` (a save from before SP7c; §6.5, §8.2, D38) or without `lavaSim` (one
+ * from before SP7e; its §12.3): both sides through `migrateHistoryFluid` for each fluid not marked, each step keeping
+ * its id; when any value changed (`migrated`), no id counts as stored **(plan)**, so the first flush writes every step
+ * whole, in the transaction that writes the fields and the migrated entries: the page's autosave is told the history is
+ * owed (`SavedOpen.historyOwed`), so that flush carries it even when the history never moves. A world with both fields,
+ * or a history with no value to migrate, is returned as read.
  */
 function oldSaveHistory(world: WorldRecord, history: HistoryRecord, ids: HistoryIds): { history: HistoryRecord; ids: HistoryIds; migrated: boolean } {
-  if (world.fluidSim === 1) return { history, ids, migrated: false };
-  const done = migrateHistoryFluid(history.done);
-  const undone = migrateHistoryFluid(history.undone);
+  const types = fluidsToMigrate(world);
+  const done = types.reduce(migrateHistoryFluid, history.done);
+  const undone = types.reduce(migrateHistoryFluid, history.undone);
   const of = new Map(ids.of);
   let changed = false;
   const keep = (from: readonly object[], to: readonly object[]): void => {
@@ -4252,15 +4286,17 @@ export { BENCH_DB };
 
 /**
  * A `worlds` record of the session's seed and parameters (§2.1), as a new world's: today's schema, generator, genKey
- * and state table, `created` the given wall-clock time, no backup, `fluidSim: 1` (SP7c D38).
+ * and state table, `created` the given wall-clock time, no backup, `fluidSim: 1` (SP7c D38) and `lavaSim: 1`
+ * (SP7e §12.3).
  */
 export function newWorldRecord(id: string, name: string, s: Pick<SessionState, 'seedText' | 'seed' | 'profile' | 'params'>, created: number): WorldRecord {
   return {
     id, name, seedText: s.seedText, seed: [s.seed[0], s.seed[1]], profile: s.profile, params: s.params as unknown as JsonObject,
     schemaVersion: SCHEMA_VERSION, paramsHash: hex64(paramsHash(s.params)), generatorVersion: GENERATOR_VERSION,
     genKey: hex64(genKey(s.seed, stageHashes(s.params))), stateTable: todayStateTable(), created, backupOf: null,
-    // A new world skips the old-save migration (SP7c §8.2, D38).
+    // A new world skips the old-save migration (SP7c §8.2, D38; SP7e §12.3).
     fluidSim: 1,
+    lavaSim: 1,
   };
 }
 
@@ -4481,7 +4517,7 @@ export function createBenchPaste(o: {
     },
     editState: (cx, cz) => o.editState(cx, cz),
     clipboard,
-    actionPost: (edits, tClick, tool) => o.actionPost(edits, tClick, tool),
+    actionPost: (edits, tClick, kind) => o.actionPost(edits, tClick, kind),
     notices: { show() {} },
     keyName: pageKeyName,
     view: {
@@ -4889,9 +4925,10 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
     // now that its diffs are loaded (the sim refuses a `record` before `loaded`; a failed sim's client sends nothing), and
     // `generator.kept` is the record the page keeps from here (§3.6); the notice and the change wait for the reveal.
     const generator = saved === null ? null : openOlderGenerator({ kept: saved.kept, readyGenKey: firstReady.genKey, sim: simClient! });
-    // A save from before SP7c (SP7c §8.2, D38): the sim migrated its water entries at the load; the kept record with
-    // `fluidSim: 1` goes with them in the next flush (an older generator's record above already carries it).
-    if (saved !== null && !saved.load.fluidSim && !generator!.older) simClient!.record(generator!.kept);
+    // A save from before SP7c (SP7c §8.2, D38) or SP7e (its §12.3): the sim migrated its water or lava entries at the
+    // load; the kept record with `fluidSim: 1` and `lavaSim: 1` goes with them in the next flush (an older generator's
+    // record above already carries both).
+    if (saved !== null && (!saved.load.fluidSim || !saved.load.lavaSim) && !generator!.older) simClient!.record(generator!.kept);
 
     // 4. The centre, the renderer and the load.
     let at: { x: number; z: number };
@@ -6251,14 +6288,15 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
         default: break; // movement and sprint are held; Esc (releasePointer) is the browser's
       }
     };
-    // A mouse button only queues its action; the frame's aim runs it (SP5a spec §4.1). A refusal does nothing; an
-    // accepted click is one block-history step (§4.5). A take may fill the bucket and a pour empty it (SP7e spec §7.7).
+    // A mouse button only queues its action; the frame's aim runs it (SP5a spec §4.1). A refusal does nothing but show
+    // `regenerating` (`createClickPost`); an accepted click is one block-history step (§4.5). A take may fill the
+    // bucket and a pour empty it (SP7e spec §7.7).
     const clicks = createClickQueue({
-      post: createBucketPost({ hotbar, action: actionPost, stopRepeat: () => holdRepeat.stop() }),
+      post: createBucketPost({ hotbar, action: createClickPost({ post: actionPost, notices: editPathNotices(notices) }), stopRepeat: () => holdRepeat.stop() }),
       hotbar,
       fly,
       walk,
-      editable: (cx, cz) => coordinator.editState(cx, cz) === 0,
+      editable: placeEditable(coordinator),
       // With the selection tool on, LMB and RMB are its (SP5c spec §1.2), each ignored while an operation runs.
       tool: toolClicks(tool, selectActions),
     });
@@ -6548,8 +6586,9 @@ export function mountWorldPage(root: HTMLElement, q: WorldQuery, hash: string, o
       teardown.push(worldLock!.onRelease(() => a.dispose()));
       // An older generator's open: D8's notice, and its `record` saved by the first tick (ruling P27).
       revealOlderGenerator(generator!, { notices, autosave: a });
-      // An old save's migration (SP7c D38): its record and migrated entries saved by the first tick, in one transaction.
-      if (!opened.load.fluidSim) a.markChanged();
+      // An old save's migration (SP7c D38, SP7e §12.3): its record and migrated entries saved by the first tick, in one
+      // transaction.
+      if (!opened.load.fluidSim || !opened.load.lavaSim) a.markChanged();
       // A place added, edited or removed is saved by the next tick (its list is new at each change, rulings R9).
       teardown.push(worldPlaces.subscribe(() => a.markChanged()));
     }
