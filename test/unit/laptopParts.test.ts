@@ -36,19 +36,36 @@ describe('the conditions', () => {
     }
   });
 
+  test('a part started straight after another waits for the load, then looks at the screen; with a condition failed before, the load is read and not waited for', () => {
+    // The 1-minute load is still 3.2 from the part before; the display probe refuses above 2, as `measureChrome.ts` does.
+    let load = 3.2;
+    const calls: string[] = [];
+    const busy: Probe = {
+      ...healthy,
+      load1: () => load,
+      display: () => { calls.push('display'); return load > 2 ? 'refused: the 1-minute load average is above 2' : null; },
+      settle: () => { calls.push('settle'); load = 0.9; return null; },
+    };
+    expect(checkConditions(['ac', 'memory', 'load', 'display'], busy)).toEqual([]);
+    expect(calls).toEqual(['settle', 'display']);
+    calls.length = 0;
+    load = 1.4;
+    expect(checkConditions(['ac', 'load'], { ...busy, acOnline: () => false })).toEqual(['ac: not plugged in', 'load: 1.40, at most 1.00']);
+    expect(calls).toEqual([]);
+  });
+
   test('after the clock the load must fall again; a condition that failed before ends it without that wait', () => {
     const calls: string[] = [];
     const rec: Probe = {
       ...healthy,
-      load1: () => { calls.push('load'); return 0.4; },
       display: () => { calls.push('display'); return null; },
       clock: (n) => { calls.push(`clock ${n}`); return healthy.clock(n); },
-      settle: () => { calls.push('settle'); return 'load: 1.40 after 240 s, at most 1.00'; },
+      settle: () => { calls.push('settle'); return calls.includes('clock 20') ? 'load: 1.40 after 240 s, at most 1.00' : null; },
     };
     expect(checkConditions(['load', 'display', 'clock'], rec)).toEqual(['load: 1.40 after 240 s, at most 1.00']);
-    expect(calls).toEqual(['load', 'display', 'clock 6', 'clock 20', 'settle']);
+    expect(calls).toEqual(['settle', 'display', 'clock 6', 'clock 20', 'settle']);
     calls.length = 0;
-    expect(checkConditions(['ac', 'clock'], { ...rec, acOnline: () => false })).toEqual(['ac: not plugged in']);
+    expect(checkConditions(['ac', 'load', 'clock'], { ...rec, acOnline: () => false })).toEqual(['ac: not plugged in']);
     expect(calls).toEqual([]);
   });
 
@@ -84,6 +101,8 @@ describe('the table', () => {
 
   test('L7 runs SP7e\'s review links alone, each with its readings; FP7 keeps the whole smoke', () => {
     expect(PARTS.find((p) => p.id === 'L7')!.commands).toEqual(['node test/tools/uiSmoke.ts --links sp7e']);
+    // It reads frame times (`SP7E_FRAMES_S`), so it waits for a quiet machine.
+    expect(PARTS.find((p) => p.id === 'L7')!.needs).toEqual(['memory', 'load']);
     // It takes no shots, so its text does not say so.
     expect(PARTS.find((p) => p.id === 'L7')!.what).toBe('the review links\' readings');
     expect(PARTS.find((p) => p.id === 'FP7')!.commands).toContain('node test/tools/uiSmoke.ts');

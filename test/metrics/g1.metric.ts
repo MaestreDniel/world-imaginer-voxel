@@ -308,8 +308,9 @@ const BENCH_OTHERS = ['bench-rtx-chrome.json', 'bench-iris-firefox.json', 'bench
  * `assets/sp7f/` (SP7f spec §10), else `assets/sp7d/` (SP7d spec §6.3), else `assets/sp7c/` (SP7c spec §12.3), else
  * `assets/sp7b/` (SP7b spec §1.3: SP7b's RTX bench and Firefox files), else `assets/sp7a/` (the w4 file, SP7a's Firefox
  * bench, SP7a Task 47), else `assets/sp6b/` (SP6b's Firefox bench, Task 52's), else `assets/sp6a/` (the RTX Chrome files
- * and SP6a's Firefox bench, not re-measured since SP6a, so their records stay in `.out/*.others.json`); null when none holds it. The newest directory wins, so an older copy never shadows a
- * file re-measured later. The w4 file never falls back past sp7c: it is gated from sp7e or sp7f (`gatedDir`).
+ * and SP6a's Firefox bench, not re-measured since SP6a, so their records stay in `.out/*.others.json`); null when none
+ * holds it. The newest directory wins, so an older copy never shadows a file re-measured later. The w4 file never falls
+ * back past sp7c: it is gated from sp7e or sp7f (`gatedDir`).
  */
 function othersDir(file: string): string | null {
   if (existsSync(join(ASSETS_SP7E, file))) return ASSETS_SP7E;
