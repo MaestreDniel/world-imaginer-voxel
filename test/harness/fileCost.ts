@@ -66,11 +66,12 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // and 2/3 in `terrain-surface-large-slice-0`. The longest is 0/3: alone on the laptop 80.0 s, 1/3 75.2 and 2/3 49.8
     // (1/2 105.4). So `params` is the median of 0/2's two CI reads above, 135.8 and 172.6 s (was 172.2, 1/2's).
     // SP7e Task 44: `lavaSim` 12.4, read on the laptop with its regions not cached (was 20, estimated at Task 20).
-    // SP7e Task 45: `dt1Lava` 18.9, read on the laptop.
+    // SP7e Task 45: `dt1Lava` 44.1, estimated: it and `dt1Sim`, nearly the same work, both read 18.9 s on the laptop, so it
+    // takes `dt1Sim`'s CI time. At 18.9 it would start last in quick `rest`, projected past the job's 5:00 on a 7763.
     caves: 216.2, edit: 230.1, persist: 100.9, persistCopies: 89.1, terrain: 229.7, clipboard: 212.3,
     region: 264.9, apply: 199.4,
     waterfalls: 187.5, surface: 12.5, params: 154.2, light: 164, render: 149.7, fluidSimF2: 201.1, fluidSim: 112.1,
-    noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, water: 26.9, relief: 20.5, dt1Lava: 18.9, lavaSim: 12.4, g1: 0.2,
+    noise: 128.7, stream: 89.6, biomes: 55.2, presets: 49.5, dt1Sim: 44.1, dt1Lava: 44.1, water: 26.9, relief: 20.5, lavaSim: 12.4, g1: 0.2,
     blocks: 0,
   }),
   ...costs('metrics-fast', 'test/metrics', '.metric.ts', {
