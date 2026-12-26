@@ -704,11 +704,11 @@ The backlog's pasted water that changes colour over air ends with §6.1; the tes
 
 | Shard | Seconds, budget 300 unless said | SP7e's load |
 |---|---|---|
-| quick `persist-render` | 224 and 223 read on an EPYC 9V74; not read on a 7763, the slow machine | **the F1 and F3 cases (`lavaSim.metric.ts`) and `DT1`'s lava case.** It feeds no merge. Read on a 7763 before the second file lands. |
-| quick `rest` | 254 read on a 7763 | nothing: it already holds F1, F3 and `DT1`'s sim part |
+| quick `persist-render` | 224 and 223 read on an EPYC 9V74; not read on a 7763, the slow machine | nothing: 274 was then read on a 7763, and 309 projected with the F1 and F3 cases, so both lava files went to `caves-presets-params` |
+| quick `rest` | 254 read on a 7763 | nothing: it already holds F1, F3 and `DT1`'s sim part; `DT1`'s lava case would take it past 300 on a 7763 |
 | quick `caves-biomes-edit` | 246 read | `A2.permanenceLava`, its three regions, gated there by itself |
 | quick `caves` (part 0), `waterfalls-caves-slice-1` | 244 and 256 projected, budget 280: the merge waits for them | nothing |
-| quick `caves-presets-params` | 327 read | nothing; about 20 of U2's 109 leaves move out first |
+| quick `caves-presets-params` | 327 read; 217 and 221 on a 7763 once about 20 of U2's 109 leaves had moved out | **the F1 and F3 cases (`lavaSim.metric.ts`, Task 44) and `DT1`'s lava case (`dt1Lava.metric.ts`, rulings R52).** It feeds no merge. The files' times added up give 313, but one of its three workers is idle, and a model of vitest's sequencer gives 201 s of files. The job must read at most 300 on a 7763 in CI, or the file moves. |
 | quick `terrain-surface-large-slice-0` | 227 projected, budget 280 | those leaves (builder's call) |
 | quick `region-params` | 285 read | nothing |
 | fast `rest`, `terrain-surface`, `caves-clipboard-dt1` | 287, 286, 281 read | **nothing new**: every new fixture is quick and full only |
