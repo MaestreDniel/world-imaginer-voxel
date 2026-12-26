@@ -3777,7 +3777,7 @@ export async function readSavedWorld(saves: Saves, id: string, bounds: StateBoun
   if (!parsed.ok) return { ok: false, reason: parsed.reason };
   const world = parsed.world;
   const params = loadParams(world);
-  if (!params.ok) return { ok: false, reason: invalidParamsReason(params.issues) };
+  if (!params.ok) return { ok: false, reason: invalidParamsReason(world, params.issues) };
   const notices: string[] = [];
   const state = normalizeState(raw.state, id, bounds);
   if (state.reset) notices.push(STATE_RESET_NOTICE);
