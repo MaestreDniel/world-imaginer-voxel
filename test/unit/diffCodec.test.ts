@@ -9,7 +9,8 @@ import { describe, expect, test } from 'vitest';
 import { colKeyCx, colKeyCz } from '../../src/core/coords';
 import type { Hash64 } from '../../src/core/hash';
 import {
-  decodeColumnDiff, DENSE_MIN, DiffDecodeError, encodeColumnDiff, encodeColumnSections, encodedSize, TICK_INDEX_MASK, TICK_TIMER, type FluidTick,
+  decodeColumnDiff, DENSE_MIN, DiffDecodeError, encodeColumnDiff, encodeColumnSections, encodedSize, TICK_AGE_MAX, TICK_AGE_SHIFT, TICK_INDEX_MASK,
+  TICK_TIMER, tickAge, type FluidTick,
 } from '../../src/persist/diffCodec';
 import { createDiffStore, type DiffStore } from '../../src/sim/diffStore';
 import { AIR, STONE } from '../../src/world/blocks/index';
@@ -538,6 +539,26 @@ describe('drying timers in the trailer (SP7e spec §7.4)', () => {
     expect([TICK_INDEX_MASK, TICK_TIMER]).toEqual([0x1FFFF, 0x20000]);
     const ticks: FluidTick[] = [{ packedPos: 5, dueOffset: 3 }, { packedPos: 5 | TICK_TIMER, dueOffset: 600 }];
     expect(decodeColumnDiff(encodeColumnSections(null, [1, 2], ticks), STATE_COUNT).ticks).toEqual(ticks);
+  });
+});
+
+describe('the age of a tick put off (SP7e spec §9.7)', () => {
+  test('bits 18 to 30 of `packedPos` hold it: ages 0, 1 and 8,191 beside a timer round-trip in ascending order', () => {
+    expect([TICK_AGE_SHIFT, TICK_AGE_MAX]).toEqual([18, 8191]);
+    const aged = (index: number, age: number): number => (index | (age << TICK_AGE_SHIFT)) >>> 0;
+    const ticks: FluidTick[] = [
+      { packedPos: 98_303, dueOffset: 5 }, { packedPos: 5 | TICK_TIMER, dueOffset: 600 }, { packedPos: aged(7, 1), dueOffset: 3 },
+      { packedPos: aged(5, 8191), dueOffset: 10 },
+    ];
+    const back = decodeColumnDiff(encodeColumnSections(null, [1, 2], [...ticks].reverse()), STATE_COUNT).ticks;
+    expect(back).toEqual(ticks);
+    expect(back.map((t) => tickAge(t.packedPos))).toEqual([0, 0, 1, 8191]);
+    expect(back.map((t) => t.packedPos & TICK_INDEX_MASK)).toEqual([98_303, 5, 7, 5]);
+  });
+
+  test('`tickAge` answers 1 with bit 31 set as without it', () => {
+    const one = 7 | (1 << TICK_AGE_SHIFT);
+    expect([tickAge(one), tickAge((one | 0x80000000) >>> 0)]).toEqual([1, 1]);
   });
 });
 

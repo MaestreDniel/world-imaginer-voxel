@@ -9,7 +9,8 @@
  * was written and is informative (D8: entries apply under any generator). The trailer is written with the engine's
  * pending ticks from SP7c (its spec §8.1); before, with count 0; any count decodes. SP5b's callers dropped the decoded
  * ticks (D21); from SP7c the sim's load keeps them, since SP7f under any genKey (its spec §9). Since SP7e (its spec
- * §7.4) the trailer holds the drying timers too, after the ticks: the same record, with `TICK_TIMER` in `packedPos`.
+ * §7.4) the trailer holds the drying timers too: the same record, with `TICK_TIMER` in `packedPos`; and a tick put off
+ * carries its age there (`tickAge`, its §9.7), 0 in older records.
  */
 import type { Hash64 } from '../core/hash';
 import { fluidFlagOk } from '../world/blocks/fluid';
@@ -24,6 +25,14 @@ export interface FluidTick {
 /** A trailer record's `packedPos` (SP7e spec §7.4, §9.7): the voxel's index in its column, and the timer mark. */
 export const TICK_INDEX_MASK = 0x1FFFF;
 export const TICK_TIMER = 0x20000;
+/**
+ * Bits 18 to 30: a tick's age, the step it is due in less the step it first asked for, at most `TICK_AGE_MAX`; 0 for one
+ * never put off and for a timer. Bit 31 stays 0.
+ */
+export const TICK_AGE_SHIFT = 18;
+export const TICK_AGE_MAX = 8191;
+/** The age in a tick's `packedPos` (SP7e spec §9.7). */
+export const tickAge = (packedPos: number): number => (packedPos >>> TICK_AGE_SHIFT) & TICK_AGE_MAX;
 
 export interface DecodedColumn {
   readonly diff: ColumnDiff;
