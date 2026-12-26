@@ -117,7 +117,8 @@ export const FILE_COST: Readonly<Record<string, number>> = Object.freeze({
     // and 2.9 (1.1), `fluidReturn` 1.9 and 1.5 (0.1), `current` 0.1 (0.3), `bucketSlot` 0.1 (0.3), `laptopParts` 0.1 and
     // `goldens.sp7e` 0.01 (1). In `heavy-b` `localFlow` 49.9 s on a Xeon 6975P-C and 64.2 on an 8573C (was 41.5).
     // Read there too and left as they were, both together: `fluidSim` 59.1 and 58.5 s (22.2 here) and `simHandler` 43.1 and
-    // 43.5 (17.9). `simHandler` is a sentinel, and at 43.3 the sentinels' sum passes its 60 s (`select.test.ts`); `fluidSim`
+    // 43.5 (17.9). `simHandler` is a sentinel, and at 43.3 the sentinels' sum passes its 60 s (`select.test.ts`), which are
+    // meant on the laptop (SP7d spec §5.2) while this table holds CI's seconds: no limit is broken. `fluidSim`
     // alone at 58.8 would start `simHandler` last and end `liveness` 6 to 9 s later (four workers modelled).
     surfaceFuzz: 193.7, cavesMetric: 185.1, sliceJob: 167.9, livenessSp7aWater: 128.1, surfaceFuzzCaves: 116.3,
     cavesBiomes: 90.8, treeMutator: 90.1, zeroAlloc: 89.2, livenessCaveBiomes: 88.8, water: 87.1, relight: 77.9,

@@ -159,8 +159,8 @@ function clockProblems(probe: Probe): readonly string[] {
 
 /**
  * The failed conditions, one text each, in the order asked; empty when all hold. The waits for the load (at its own
- * condition, and after a clock that passed) and the clock's 32 s run only when nothing before them failed; else the
- * load is read once.
+ * condition, and after a clock that passed), the display's probe, which opens Chrome, and the clock's 32 s run only when
+ * nothing before them failed; else the load is read once, and the display and the clock are not looked at.
  */
 export function checkConditions(needs: readonly Condition[], probe: Probe): readonly string[] {
   const out: string[] = [];
@@ -174,7 +174,7 @@ export function checkConditions(needs: readonly Condition[], probe: Probe): read
       const busy = out.length === 0 ? probe.settle() : loadProblem(probe.load1());
       if (busy !== null) out.push(busy);
     } else if (need === 'display') {
-      const problem = probe.display();
+      const problem = out.length === 0 ? probe.display() : null;
       if (problem !== null) out.push(`display: ${problem}`);
     } else if (out.length === 0) {
       out.push(...clockProblems(probe));
