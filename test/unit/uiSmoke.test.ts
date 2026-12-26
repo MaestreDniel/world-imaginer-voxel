@@ -138,7 +138,7 @@ import {
   SP7F_ACTIONS, SP7F_AT, SP7F_NIGHT_VISION, SP7F_POSE_IDS, SP7F_POSES, SP7F_REVEALS_IDLE_MS, SP7F_SEQUENCES, SP7F_SHOTS, sp7fLink, sp7fPose, sp7fShotFile,
   sp7fShotQuery, type Sp7fPoseId,
   feetReading, readingHolds, readingVoxels, SP7E_ACTIONS, SP7E_AT, SP7E_NIGHT_VISION, SP7E_POSE_IDS, SP7E_POSES, SP7E_READINGS, SP7E_SEQUENCES, SP7E_SHOTS,
-  framesText, SP7E_FRAMES_S, sp7eLink, sp7ePose, sp7eShotFile, sp7eShotQuery, tellSkipped, waitOutRest, watchFrames, watchReadings, type LinkFrames, type Sp7ePoseId,
+  framesText, recordFrames, SP7E_FRAMES_S, sp7eLink, sp7ePose, sp7eShotFile, sp7eShotQuery, tellSkipped, waitOutRest, watchFrames, watchReadings, type LinkFrames, type Sp7ePoseId,
   type Sp7eReading,
   SHOT_MIN_TPS, SHOT_POLL_MS, SHOT_QUIET_MS, SHOT_TPS, simSecondsAt, type SimClockState,
 } from '../tools/uiSmoke';
@@ -4035,8 +4035,15 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
     expect(links).toContain('t.shots === null ? set.framesS?.[id] : undefined');
     expect(body('recordFrames')).toContain('t.record(');
     expect(body('recordFrames')).not.toContain('t.check(');
-    // A reading that does not end is recorded as such, so the links after it still run.
-    expect(body('recordFrames')).toContain('.then(() => true, () => false)');
+  });
+
+  test('`recordFrames` records what the page read, and why a reading did not end, so the links after it still run', async () => {
+    const recorded: string[] = [];
+    const read: LinkFrames = { seconds: 30, intervals: [16], meshes: 0, ticks: 0 };
+    const smoke = (until: () => Promise<number>) => ({ page: { until, eval: async () => read }, record: (text: string) => { recorded.push(text); } }) as unknown as Parameters<typeof recordFrames>[0];
+    await recordFrames(smoke(async () => 1), 'a link', 30);
+    await recordFrames(smoke(async () => { throw new Error('the page crashed'); }), 'a link', 30);
+    expect(recorded).toEqual([`a link: ${framesText(read)}`, 'a link: its 30 s of frames did not end: the page crashed']);
   });
 
   test('`framesText`: the nearest-rank p50 and p95, the longest, and the column meshes and ticks a second', () => {
@@ -4072,6 +4079,31 @@ describe('SP7e\'s review links, each with its readings (SP7e spec §20)', () => 
     // Every message reached its worker, and afterwards the page posts as before.
     expect(posted).toHaveLength(4);
     expect(step).toBeNull();
+    expect(FakeWorker.prototype.postMessage).toBe(real);
+  });
+
+  test('`watchFrames`: a reading still going ends before the next starts, so the next counts its own meshes to its end', async () => {
+    let now = 1000;
+    let steps: Array<(t: number) => void> = [];
+    class FakeWorker { postMessage(_m: unknown): void { /* the real one */ } }
+    const real = FakeWorker.prototype.postMessage;
+    const win: { __wiFrames?: LinkFrames & { done: boolean } } = {};
+    const page = { eval: async (js: string) => new Function('window', '__wiTest', 'Worker', 'requestAnimationFrame', `return ${js}`)(
+      win, { simTicks: () => 0 }, FakeWorker, (f: (t: number) => void) => { steps.push(f); }) as never };
+    const frame = (ms: number): void => { now += ms; const due = steps; steps = []; for (const f of due) f(now); };
+    const worker = new FakeWorker();
+    await watchFrames(page, 1);
+    frame(16);
+    frame(400);
+    const first = win.__wiFrames!;
+    await watchFrames(page, 1);
+    // The first one's second would end here.
+    frame(700);
+    worker.postMessage({ type: 'meshColumn' });
+    frame(1000);
+    expect(win.__wiFrames).toEqual({ done: true, seconds: 1, intervals: [1000], meshes: 1, ticks: 0 });
+    expect(first).toMatchObject({ done: false, meshes: 0 });
+    expect(steps).toEqual([]);
     expect(FakeWorker.prototype.postMessage).toBe(real);
   });
 });

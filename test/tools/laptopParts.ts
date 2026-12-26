@@ -5,8 +5,9 @@
  *
  * Run it with `node test/tools/laptopParts.ts <id> | --list | --check <id>`, never under H: each command runs through H
  * (the heavy-command lock and the 6 GB scope), which this tool adds. In order:
- * 1. the part's conditions (`checkConditions`), the clock last: it busies the processor for 32 s, then the load must
- *    fall again (`Probe.settle`), since `measureChrome.ts` refuses to start on a busy machine;
+ * 1. the part's conditions (`checkConditions`): the load before the display, whose probe `measureChrome.ts` refuses on a
+ *    busy machine, and the clock last. The load is waited for (`Probe.settle`), as the part before this one leaves it
+ *    high, and again after the clock, which busies the processor for 32 s;
  * 2. the part's commands one after another, stopping at the first red one; after each, `RUNS/<id>-<commit>-<time>.json`
  *    is written again with what is known so far, the artifacts it wrote are copied beside it, and the file is written once
  *    more with the copies;
@@ -49,7 +50,7 @@ export interface Probe {
   load1(): number;
   /** null when the display is as the Chrome bench needs it, else what is wrong. */
   display(): string | null;
-  /** Waits until the 1-minute load is at most 1.0 again after the clock's threads; null when it is, else what it reads. */
+  /** Waits until the 1-minute load is at most 1.0 (after another part, or the clock's threads); null when it is, else what it reads. */
   settle(): string | null;
 }
 
@@ -81,7 +82,7 @@ const CAP_CELSIUS = 70;
 /** How long the clock's threads spin, and when the cores are sampled while they do. */
 const SPIN_MS = 16_000;
 const SAMPLE_AT_MS = [5_000, 10_000, 14_000] as const;
-/** The wait for the load after the clock (plan: from about 6 it takes 105 to 170 s). */
+/** Each wait for the load (plan: from about 6, as after the clock, it takes 105 to 170 s). */
 const SETTLE_MAX_S = 240;
 const SETTLE_POLL_S = 5;
 /** How many of a command's last lines its result keeps. */
@@ -111,16 +112,16 @@ const chrome = (id: PartId, what: string, length: string, args: string, file: st
 export const PARTS: readonly LaptopPart[] = [
   node('L0', 'the conditions alone', '2 to 5 min', []),
   node('L1', 'the Node bench, the sim rows only', 'about 20 s', ['env SIM_BENCH_ONLY=1 npm run bench'], [SIM_BENCH]),
-  node('L2', 'the Node bench, one of its three runs', 'about 10 min', ['npm run bench'], [SIM_BENCH]),
+  node('L2', 'the Node bench, one of its three runs', 'about 3 min 15 s', ['npm run bench'], [SIM_BENCH]),
   chrome('L3', 'the Chrome bench, 6 workers', 'about 11 min', '--route bench --gpu iris', 'bench-iris-chrome.json'),
   chrome('L4', 'the Chrome bench, 4 workers', 'about 11 min', '--route bench --gpu iris --workers 4', 'bench-iris-chrome-w4.json'),
-  chrome('L5', 'the flight in Chrome', 'about 2 min', '--route flight --gpu iris', 'flight-iris-chrome.json'),
-  chrome('L6', 'entering a world in Chrome', 'about 2 min', '--route enter --gpu iris', 'enter-iris-chrome.json'),
+  chrome('L5', 'the flight in Chrome', 'about 1 min 20 s', '--route flight --gpu iris', 'flight-iris-chrome.json'),
+  chrome('L6', 'entering a world in Chrome', 'about 1 min 30 s', '--route enter --gpu iris', 'enter-iris-chrome.json'),
   // The script adds the sentinel unit L0-L6 by itself, so the file names both.
   chrome('LA', 'the undo\'s and the pastes\' figures in Chrome', '9 to 16 min', '--route bench --gpu iris --legs L7-L14', 'bench-iris-chrome-legs-L0-L6+L7-L14.json'),
-  { id: 'L7', what: 'the review links\' readings', length: 'about 23 min', commands: [`${SMOKE} --links sp7e`], needs: ['memory'], artifacts: [] },
+  { id: 'L7', what: 'the review links\' readings', length: 'about 23 min', commands: [`${SMOKE} --links sp7e`], needs: ['memory', 'load'], artifacts: [] },
   {
-    id: 'L8', what: 'the older bundle\'s check', length: 'about 1 min', commands: ['node test/tools/olderBundle.ts'], needs: ['memory'],
+    id: 'L8', what: 'the older bundle\'s check', length: 'about 20 s', commands: ['node test/tools/olderBundle.ts'], needs: ['memory'],
     artifacts: ['docs/superpowers/specs/assets/sp7e/older-bundle.json'],
   },
   node('FP1', 'the full pass: the types and npm test', 'about 11 min', ['npm run typecheck', 'npm test']),
@@ -143,6 +144,9 @@ export function partText(p: LaptopPart): string {
 
 // ---------------------------------------------------------------- the conditions
 
+/** What is wrong with a load read once; null when nothing is. */
+const loadProblem = (load: number): string | null => (load > LOAD_MAX ? `load: ${load.toFixed(2)}, at most ${LOAD_MAX.toFixed(2)}` : null);
+
 /** What is wrong with the clock at 6 and at 20 threads. */
 function clockProblems(probe: Probe): readonly string[] {
   return ([6, 20] as const).flatMap((threads) => {
@@ -153,8 +157,9 @@ function clockProblems(probe: Probe): readonly string[] {
 }
 
 /**
- * The failed conditions, one text each, in the order asked; empty when all hold. The clock's 32 s, and the wait for the
- * load after a clock that passed, run only when nothing before them failed.
+ * The failed conditions, one text each, in the order asked; empty when all hold. The waits for the load (at its own
+ * condition, and after a clock that passed) and the clock's 32 s run only when nothing before them failed; else the
+ * load is read once.
  */
 export function checkConditions(needs: readonly Condition[], probe: Probe): readonly string[] {
   const out: string[] = [];
@@ -165,8 +170,8 @@ export function checkConditions(needs: readonly Condition[], probe: Probe): read
       const mb = probe.availableMb();
       if (mb < MEMORY_MIN_MB) out.push(`memory: ${mb.toLocaleString('en-US')} MB available, ${MEMORY_MIN_MB.toLocaleString('en-US')} needed`);
     } else if (need === 'load') {
-      const load = probe.load1();
-      if (load > LOAD_MAX) out.push(`load: ${load.toFixed(2)}, at most ${LOAD_MAX.toFixed(2)}`);
+      const busy = out.length === 0 ? probe.settle() : loadProblem(probe.load1());
+      if (busy !== null) out.push(busy);
     } else if (need === 'display') {
       const problem = probe.display();
       if (problem !== null) out.push(`display: ${problem}`);

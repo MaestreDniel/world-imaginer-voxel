@@ -8411,11 +8411,18 @@ export async function watchReadings(p: Pick<Page, 'eval'>, readings: readonly Sp
 /**
  * Has the page read its own frames for `seconds` of the wall clock from the next one (`LinkFrames`, in
  * `window.__wiFrames`, `done` at the end). The meshes are counted as the page posts them: the pool calls each worker's
- * `postMessage` through the prototype, which is put back at the end.
+ * `postMessage` through the prototype, which is put back at the end. A reading still going is ended first, not `done`:
+ * its end would put the prototype back in the middle of this one.
  */
 export async function watchFrames(p: Pick<Page, 'eval'>, seconds: number): Promise<void> {
   await p.eval(`(() => {
+    window.__wiFramesEnd?.();
     const post = Worker.prototype.postMessage;
+    let ended = false;
+    window.__wiFramesEnd = () => {
+      if (!ended) Worker.prototype.postMessage = post;
+      ended = true;
+    };
     const r = { done: false, seconds: 0, intervals: [], meshes: 0, ticks: 0 };
     window.__wiFrames = r;
     Worker.prototype.postMessage = function (m, ...rest) {
@@ -8426,11 +8433,12 @@ export async function watchFrames(p: Pick<Page, 'eval'>, seconds: number): Promi
     let first = null;
     let last = 0;
     const frame = (now) => {
+      if (ended) return;
       if (first === null) first = now;
       else r.intervals.push(now - last);
       last = now;
       if (now - first < ${seconds * 1000}) { requestAnimationFrame(frame); return; }
-      Worker.prototype.postMessage = post;
+      window.__wiFramesEnd();
       r.seconds = (now - first) / 1000;
       r.ticks = __wiTest.simTicks() - ticks;
       r.done = true;
@@ -8440,10 +8448,11 @@ export async function watchFrames(p: Pick<Page, 'eval'>, seconds: number): Promi
   })()`);
 }
 
-/** Waits for the page's reading (`watchFrames`) and records it: a reading, never a check, so one that does not end is recorded too. */
-async function recordFrames(t: Smoke, what: string, seconds: number): Promise<void> {
-  const done = await t.page.until('window.__wiFrames.done', `${what}: ${seconds} s of frames`, 1000 * seconds + FRAMES_SLACK_MS).then(() => true, () => false);
-  t.record(`${what}: ${done ? framesText(await t.page.eval<LinkFrames>('window.__wiFrames')) : `its ${seconds} s of frames did not end`}`);
+/** Waits for the page's reading (`watchFrames`) and records it: a reading, never a check, so one that does not end is recorded too, with why. */
+export async function recordFrames(t: Pick<Smoke, 'record'> & { readonly page: Pick<Page, 'eval' | 'until'> }, what: string, seconds: number): Promise<void> {
+  const why = await t.page.until('window.__wiFrames.done', `${what}: ${seconds} s of frames`, 1000 * seconds + FRAMES_SLACK_MS)
+    .then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e)));
+  t.record(`${what}: ${why === null ? framesText(await t.page.eval<LinkFrames>('window.__wiFrames')) : `its ${seconds} s of frames did not end: ${why}`}`);
 }
 
 /**
